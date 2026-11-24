@@ -40,7 +40,7 @@ pub struct VTermEncodingInstance {
     pub enc: Option<::core::ptr::NonNull<VTermEncoding>>,
     pub data: [u8; 16],
 }
-pub type VTermEncodingType = ::core::ffi::c_uint;
+pub(crate) type VTermEncodingType = ::core::ffi::c_uint;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub struct VTermKeyEncodingFlags {
@@ -61,7 +61,7 @@ pub struct VTermKeyEncodingStack {
     pub items: [VTermKeyEncodingFlags; 16],
     pub size: u8,
 }
-pub type VTermParserState = ::core::ffi::c_uint;
+pub(crate) type VTermParserState = ::core::ffi::c_uint;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub struct VTermPen {

@@ -25,8 +25,8 @@ use crate::option::SB_MAX;
 use crate::types::{LineNr, OptInt};
 use crate::winlayer::Buf;
 use core::ffi::c_int;
-use vterm::screen::ZERO_SCREEN_CELL;
-use vterm::types::{VTermPos, VTermScreenCell};
+use vterm::ZERO_SCREEN_CELL;
+use vterm::{VTermPos, VTermScreenCell};
 
 use super::Term;
 use super::refresh::invalidate_terminal;

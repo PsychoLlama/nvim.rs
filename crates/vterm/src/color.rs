@@ -31,7 +31,7 @@ pub(crate) const UNSET: VTermColor = VTermColor {
 
 /// What a colour actually names.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum ColorValue {
+pub(crate) enum ColorValue {
     /// A literal 24-bit colour.
     Rgb { red: u8, green: u8, blue: u8 },
     /// A slot in the terminal's 256-entry palette.
@@ -40,7 +40,7 @@ pub enum ColorValue {
 
 impl ColorValue {
     /// A literal colour.
-    pub const fn rgb(red: u8, green: u8, blue: u8) -> Self {
+    pub(crate) const fn rgb(red: u8, green: u8, blue: u8) -> Self {
         ColorValue::Rgb { red, green, blue }
     }
 
@@ -84,7 +84,7 @@ const GREYS: [u8; 24] = [
 
 /// The colour ANSI palette slot `index` holds before the host repaints it,
 /// or `None` outside the sixteen ANSI slots.
-pub fn ansi_default(index: c_long) -> Option<ColorValue> {
+pub(crate) fn ansi_default(index: c_long) -> Option<ColorValue> {
     usize::try_from(index)
         .ok()
         .and_then(|i| ANSI_DEFAULTS.get(i))
@@ -94,7 +94,7 @@ pub fn ansi_default(index: c_long) -> Option<ColorValue> {
 /// The colour of palette slot `index`, for the part of the palette the host
 /// cannot repaint: the 6x6x6 cube at 16-231 and the grey ramp at 232-255.
 /// Slots 0-15 live in the terminal state, so they are not answered here.
-pub fn fixed_palette(index: c_long) -> Option<ColorValue> {
+pub(crate) fn fixed_palette(index: c_long) -> Option<ColorValue> {
     match index {
         16..=231 => {
             let cube = usize::try_from(index - 16).expect("the arm bounds it to 0..=215");

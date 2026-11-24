@@ -72,15 +72,15 @@ use crate::types::{
 };
 use crate::winlayer::{self, Buf, Win, tab_windows, windows};
 use core::ffi::{CStr, c_int};
+use vterm::ZERO_SCREEN_CELL;
 use vterm::host::Value;
-use vterm::screen::ZERO_SCREEN_CELL;
-use vterm::types::{VTerm, VTermColor, VTermColor_rgb, VTermScreenCell, VTermScreenCellAttrs};
-use vterm::vterm::{
+use vterm::{
     VTERM_COLOR_DEFAULT_BG, VTERM_COLOR_DEFAULT_FG, VTERM_COLOR_INDEXED, VTERM_COLOR_RGB,
     VTERM_COLOR_TYPE_MASK, VTERM_DAMAGE_SCROLL, VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE,
     VTERM_PROP_CURSORSHAPE_BAR_LEFT, VTERM_PROP_CURSORSHAPE_BLOCK,
     VTERM_PROP_CURSORSHAPE_UNDERLINE,
 };
+use vterm::{VTerm, VTermColor, VTermColor_rgb, VTermScreenCell, VTermScreenCellAttrs};
 
 use scrollback::{fetch_cell, refresh_scrollback, term_may_alloc_scrollback};
 

@@ -53,7 +53,8 @@ pub trait Glyphs: ::core::fmt::Debug {
 }
 
 /// The plainest [`Glyphs`]: every codepoint is a cluster of its own, one
-/// column wide, and a glyph is its UTF-8 bytes packed into the handle (four
+/// column wide, and a glyph is its UTF-8 bytes packed into the handle, first
+/// byte lowest (four
 /// at most, which is every codepoint Unicode has). Enough to drive the
 /// emulator where no wide or combining text is expected, and for its tests.
 #[derive(Clone, Copy, Debug, Default)]
@@ -71,7 +72,7 @@ impl Glyphs for PlainGlyphs {
         for (to, from) in packed.iter_mut().zip(bytes) {
             *to = *from;
         }
-        Glyph::from_ne_bytes(packed)
+        Glyph::from_le_bytes(packed)
     }
 }
 

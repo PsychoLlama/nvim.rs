@@ -39,7 +39,7 @@ pub static display_tick: GlobalCell<DispTick> = GlobalCell::new(0);
 /// the battery's `vtsweep`) expect the editor's -- they read a cell's glyph
 /// back with `schar_get`.
 #[unsafe(no_mangle)]
-pub extern "C" fn vterm_new(rows: c_int, cols: c_int) -> *mut vterm::types::VTerm {
+pub extern "C" fn vterm_new(rows: c_int, cols: c_int) -> *mut vterm::VTerm {
     vterm::abi::new_leaked(rows, cols, Box::new(crate::terminal::state::EditorGlyphs))
 }
 

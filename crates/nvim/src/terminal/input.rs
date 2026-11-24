@@ -41,14 +41,14 @@ use crate::types::{Key, KeyKind};
 use crate::winlayer::graph::switch_to;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
-use vterm::keycodes::{VTermKey, VTermModifier};
-use vterm::types::VTerm;
+use vterm::VTerm;
+use vterm::{VTermKey, VTermModifier};
 
 use super::refresh::invalidate_terminal;
 use super::{Term, terminal_send, with_vt};
 // vterm's key names, from libvterm's `VTermKey`. Function keys are not
 // named individually: they are `FUNCTION_0 + n`, see [`function_key`].
-use vterm::vterm::{
+use vterm::{
     VTERM_KEY_BACKSPACE, VTERM_KEY_DEL, VTERM_KEY_DOWN, VTERM_KEY_END, VTERM_KEY_ENTER,
     VTERM_KEY_ESCAPE, VTERM_KEY_FUNCTION_0, VTERM_KEY_HOME, VTERM_KEY_INS, VTERM_KEY_KP_0,
     VTERM_KEY_KP_1, VTERM_KEY_KP_2, VTERM_KEY_KP_3, VTERM_KEY_KP_4, VTERM_KEY_KP_5, VTERM_KEY_KP_6,

@@ -12,7 +12,7 @@ use crate::types::{Handle, RefcountSize};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use vterm::host::{Glyph, Glyphs};
-use vterm::types::{VTerm, VTermScreenCell, VTermTerminator};
+use vterm::{VTerm, VTermScreenCell, VTermTerminator};
 
 /// How much of a selection sequence vterm decodes before it hands a chunk
 /// over.

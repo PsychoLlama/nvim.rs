@@ -98,7 +98,7 @@ fn palette_color(state: &VTermState, index: c_long) -> Option<VTermColor> {
 ///
 /// A repainted ANSI slot that itself holds an indexed colour stays indexed:
 /// upstream resolves one step, not the whole chain, and so does this.
-pub fn convert_color_to_rgb(state: &VTermState, col: &mut VTermColor) {
+pub(crate) fn convert_color_to_rgb(state: &VTermState, col: &mut VTermColor) {
     let (flags, value) = color_parts(col);
     if flags & VTERM_COLOR_TYPE_MASK == VTERM_COLOR_INDEXED
         && let ColorValue::Indexed(idx) = value
@@ -112,7 +112,7 @@ pub fn convert_color_to_rgb(state: &VTermState, col: &mut VTermColor) {
 
 /// Repaints one of the sixteen ANSI palette slots. Indices outside them are
 /// ignored.
-pub fn set_palette_color(state: &mut VTermState, index: c_int, col: &VTermColor) {
+pub(crate) fn set_palette_color(state: &mut VTermState, index: c_int, col: &VTermColor) {
     if (0..16).contains(&index) {
         state.colors[as_index(index)] = *col;
     }
@@ -121,7 +121,7 @@ pub fn set_palette_color(state: &mut VTermState, index: c_int, col: &VTermColor)
 /// Gives a fresh terminal its default colours: a 90% grey foreground, so
 /// that a pure white still reads as brighter, on black, plus the built-in
 /// ANSI palette.
-pub fn init_pen(state: &mut VTermState) {
+pub(crate) fn init_pen(state: &mut VTermState) {
     state.default_fg = mark_default(
         plain_color(ColorValue::rgb(240, 240, 240)),
         VTERM_COLOR_DEFAULT_FG,
@@ -191,7 +191,7 @@ pub(crate) fn reset_pen(state: &mut StateCx<'_>) {
 }
 
 /// Stashes the pen for a later [`restore_pen`], as DECSC does.
-pub fn save_pen(state: &mut VTermState) {
+pub(crate) fn save_pen(state: &mut VTermState) {
     state.saved.pen = state.pen;
 }
 
@@ -534,7 +534,7 @@ fn push_color_params(col: &VTermColor, foreground: bool, out: &mut Vec<c_long>) 
 }
 
 /// The SGR parameters that would reproduce `pen`, for a DECRQSS report.
-pub fn pen_sgr_params(pen: &VTermPen) -> Vec<c_long> {
+pub(crate) fn pen_sgr_params(pen: &VTermPen) -> Vec<c_long> {
     let mut out = Vec::new();
     if pen.bold() != 0 {
         out.push(1);

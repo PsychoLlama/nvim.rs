@@ -1,11 +1,33 @@
 //! A terminal emulator: libvterm, ported to Rust.
 //!
-//! Bytes a program wrote for a terminal go in ([`types::VTerm`]'s
-//! `input_write`); what comes out is a screen of cells, the damage to it,
+//! Bytes a program wrote for a terminal go in ([`VTerm::input_write`]); what comes out is a screen of cells, the damage to it,
 //! scrollback, and the replies the program is owed. The host hears about it
 //! through the traits of [`host`], and answers the one family of questions
 //! the emulator cannot -- how text clusters, how wide it is, what a cell
 //! stores for it -- through [`host::Glyphs`].
+//!
+//! ```
+//! use vterm::host::PlainGlyphs;
+//! use vterm::{VTerm, VTermPos, ZERO_SCREEN_CELL};
+//!
+//! let mut term = VTerm::new(24, 80, Box::new(PlainGlyphs));
+//! term.set_utf8(true);
+//! term.obtain_screen();
+//! term.screen_reset(true);
+//!
+//! // What the terminal answers goes to the output sink.
+//! let replies = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+//! let sink = replies.clone();
+//! term.set_output(move |bytes| sink.borrow_mut().extend_from_slice(bytes));
+//!
+//! // "hi", then a move to row 2, column 5 and a cursor position query.
+//! term.input_write(b"hi\x1b[2;5H\x1b[6n");
+//!
+//! let mut cell = ZERO_SCREEN_CELL;
+//! assert!(term.get_cell(VTermPos { row: 0, col: 1 }, &mut cell));
+//! assert_eq!(cell.schar, u32::from(b'i'));
+//! assert_eq!(*replies.borrow(), b"\x1b[2;5R");
+//! ```
 //!
 //! [`abi`] is libvterm's C interface over the same emulator, and the only
 //! unsafe code here.
@@ -21,24 +43,31 @@ mod narrow;
 
 pub mod abi;
 mod cell;
-pub mod color;
+mod color;
 mod csi;
 mod damage;
 mod dcs;
 mod encoding;
 mod geometry;
 pub mod host;
-pub mod internal;
+mod internal;
 mod keyboard;
-pub mod keycodes;
+mod keycodes;
 mod mode;
 mod mouse;
 mod output;
 mod parser;
-pub mod pen;
-pub mod screen;
+mod pen;
+mod screen;
 mod selection;
-pub mod state;
+mod state;
 mod text;
-pub mod types;
-pub mod vterm;
+mod types;
+mod vterm;
+
+pub use crate::keycodes::{VTermKey, VTermModifier};
+pub use crate::pen::set_pen_attr;
+pub use crate::screen::{ScreenRow, ZERO_SCREEN_CELL};
+pub use crate::state::StateCx;
+pub use crate::types::*;
+pub use crate::vterm::*;

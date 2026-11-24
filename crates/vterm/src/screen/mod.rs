@@ -18,7 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod callbacks;
-pub mod resize;
+pub(crate) mod resize;
 
 use crate::narrow::as_index;
 use crate::narrow::count_as_int;
@@ -37,8 +37,8 @@ use crate::vterm::{ScrollTarget, VTERM_DAMAGE_CELL, VTERM_DAMAGE_SCROLL, scroll_
 /// Which of the screen's two cell buffers a call means: the one the child
 /// normally paints into, or the alternate one `VTERM_PROP_ALTSCREEN` swaps
 /// in.
-pub const BUFIDX_PRIMARY: usize = 0;
-pub const BUFIDX_ALTSCREEN: usize = 1;
+pub(crate) const BUFIDX_PRIMARY: usize = 0;
+pub(crate) const BUFIDX_ALTSCREEN: usize = 1;
 
 /// A cell with every byte zero, as libvterm's zeroed allocations started.
 const ZERO_CELL: ScreenCell = ScreenCell {
