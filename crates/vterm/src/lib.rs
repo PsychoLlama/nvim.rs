@@ -69,6 +69,8 @@ mod pen;
 mod screen;
 mod selection;
 mod state;
+#[cfg(test)]
+mod sweep;
 mod text;
 mod types;
 mod vterm;
