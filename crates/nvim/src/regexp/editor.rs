@@ -165,11 +165,10 @@ impl Host for EditorHost {
         })
     }
 
-    fn in_visual(&self, multi: bool, lnum: LineNr, col: ColNr, line: &[u8]) -> bool {
+    fn in_visual(&self, lnum: LineNr, col: ColNr, line: &[u8]) -> bool {
         let wp = self.window();
-        // `\%V` is a buffer-position test, so it only applies to a
-        // multi-line match in the current buffer.
-        if Some(self.buf) != Buf::current_or_none() || !visual_ever_started() || !multi {
+        // `\%V` only applies to a match in the current buffer.
+        if Some(self.buf) != Buf::current_or_none() || !visual_ever_started() {
             return false;
         }
 

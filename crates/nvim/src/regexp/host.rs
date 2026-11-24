@@ -83,8 +83,8 @@ pub(crate) trait Host: Env {
     /// Where mark `name` is (`\%'m`).
     fn mark(&self, name: u8) -> Option<LPos>;
     /// Is byte `col` of buffer line `lnum`, whose text is `line`, inside
-    /// the Visual area (`\%V`)? `multi` says the match is a buffer match.
-    fn in_visual(&self, multi: bool, lnum: LineNr, col: ColNr, line: &[u8]) -> bool;
+    /// the Visual area (`\%V`)? Only a buffer match asks.
+    fn in_visual(&self, lnum: LineNr, col: ColNr, line: &[u8]) -> bool;
 
     /// Has the user interrupted?
     fn interrupted(&self) -> bool;

@@ -144,15 +144,12 @@ pub(crate) fn reg_prev_class<H: Host>(rex: Rex<'_, H>) -> Option<c_int> {
 
 /// Is the position being matched inside the Visual area? Backs `\%V`.
 pub(crate) fn reg_match_visual<H: Host>(rex: Rex<'_, H>) -> bool {
-    let col = rex.col();
-    // Answering can read other lines, which moved the line out from under
-    // the match upstream: fetch it again, as upstream did.
-    let line = reg_getline(rex, rex.lnum()).unwrap_or(PAST_THE_END);
-    let inside = rex.host().in_visual(rex.multi(), rex.buf_lnum(), col, line);
-    if rex.multi() {
-        rex.seek(line, col);
+    // `\%V` is a buffer-position test: a string match has no position, and
+    // must not go looking for a buffer line.
+    if !rex.multi() {
+        return false;
     }
-    inside
+    rex.host().in_visual(rex.buf_lnum(), rex.col(), rex.line())
 }
 
 /// Reset the `\1`..`\9` slots, or with `z` the `\z1`..`\z9` ones. Lazy: an
