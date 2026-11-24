@@ -11,20 +11,21 @@
 
 use core::ffi::{c_int, c_uint};
 
-use crate::abi::{ForeignOutput, ForeignParser};
+use crate::abi::ForeignOutput;
 use crate::host::{
-    Fallbacks, Glyphs, NoParserHandler, ParserHandler, ScreenHost, SelectionHost, Value,
+    Fallbacks, Glyphs, NoParserHandler, ParserHandler, ScreenHost, SelectionHost, StateHost, Value,
 };
-use crate::internal::VTermParserState;
+use crate::internal::{VTermParserState, VTermPen};
 use crate::keycodes::{VTermKey, VTermModifier};
 use crate::output::EscapeSeq;
 use crate::pen::{convert_color_to_rgb, set_palette_color};
 use crate::screen::ScreenRow;
 use crate::state::StateCx;
 use crate::types::{
-    ParserScratch, VTerm, VTerm_mode, VTerm_parser, VTermAttr, VTermColor, VTermDamageSize,
-    VTermPos, VTermProp, VTermRect, VTermScreen, VTermScreenCell, VTermSelectionMask, VTermState,
-    VTermState_mouse_protocol, VTermState_tmp_selection_state, VTermTerminator, VTermValueType,
+    ParserScratch, ScreenCell, VTerm, VTerm_mode, VTerm_parser, VTermAttr, VTermColor,
+    VTermDamageSize, VTermLineInfo, VTermPos, VTermProp, VTermRect, VTermScreen, VTermScreenCell,
+    VTermSelectionMask, VTermState, VTermState_mouse_protocol, VTermState_tmp_selection_state,
+    VTermTerminator, VTermValueType,
 };
 use crate::{mode, parser};
 
@@ -235,13 +236,23 @@ impl Output {
 }
 
 /// Who the parser reports to.
-#[derive(Debug)]
 pub(crate) enum ParserTarget {
     None,
     /// The terminal's own state machine, once it has one.
     State,
-    /// A C consumer's callback table.
-    Foreign(ForeignParser),
+    /// The host's own handler, in place of the state machine.
+    Host(Box<dyn ParserHandler>),
+}
+
+/// By hand: a handler is not required to be `Debug`.
+impl core::fmt::Debug for ParserTarget {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::None => "None",
+            Self::State => "State",
+            Self::Host(_) => "Host(..)",
+        })
+    }
 }
 
 /// What a terminal owns that C does not read.
@@ -339,10 +350,10 @@ impl VTerm {
         }
         self.rows = rows;
         self.cols = cols;
-        match &self.inner.parser_target {
+        match &mut self.inner.parser_target {
             ParserTarget::None => {}
-            ParserTarget::Foreign(foreign) => {
-                let _ = { *foreign }.resize(rows, cols);
+            ParserTarget::Host(handler) => {
+                let _ = handler.resize(rows, cols);
             }
             ParserTarget::State => {
                 if let Some(mut state) = state_cx(&mut self.mode, &mut self.inner) {
@@ -369,10 +380,58 @@ impl VTerm {
         self.inner.output.sink = sink;
     }
 
-    /// Installs a C consumer's parser callbacks in place of the state
-    /// machine's.
-    pub(crate) fn set_parser_target(&mut self, target: ParserTarget) {
-        self.inner.parser_target = target;
+    /// Has the parser report to `handler` in place of the state machine:
+    /// the terminal then only recognises sequences, and what they mean is
+    /// the handler's. `None` leaves the parser reporting to nobody.
+    pub fn set_parser_handler(&mut self, handler: Option<Box<dyn ParserHandler>>) {
+        self.inner.parser_target = handler.map_or(ParserTarget::None, ParserTarget::Host);
+    }
+
+    /// Has the state machine paint through `host` in place of the
+    /// terminal's own screen: see [`StateHost`].
+    pub fn set_state_host(&mut self, host: Option<Box<dyn StateHost>>) {
+        self.obtain_state().set_host(host);
+    }
+
+    /// Returns the state machine to its power-on settings (`hard`) or to
+    /// what a soft reset (DECSTR) leaves, creating it if need be.
+    pub fn state_reset(&mut self, hard: bool) {
+        self.obtain_state();
+        if let Some(mut state) = self.state_cx() {
+            mode::reset(&mut state, hard);
+        }
+    }
+
+    /// Where the cursor is; the origin before there is a state machine.
+    pub fn cursor_pos(&self) -> VTermPos {
+        self.inner
+            .state
+            .as_deref()
+            .map_or(VTermPos { row: 0, col: 0 }, |state| state.pos)
+    }
+
+    /// The double-width, double-height and continuation marks of `row`.
+    pub fn line_info(&self, row: c_int) -> Option<VTermLineInfo> {
+        let state = self.inner.state.as_deref()?;
+        state.lineinfo().get(usize::try_from(row).ok()?).copied()
+    }
+
+    /// The pen text is being drawn with.
+    pub fn pen(&self) -> Option<&VTermPen> {
+        self.inner.state.as_deref().map(|state| &state.pen)
+    }
+
+    /// Whether a bold colour from the low eight is drawn as its bright
+    /// counterpart.
+    pub fn set_bold_highbright(&mut self, on: bool) {
+        self.obtain_state().bold_is_highbright = c_int::from(on);
+    }
+
+    /// The screen's cell at `pos` as it is stored: its glyph (0 for a blank,
+    /// `Glyph::MAX` behind a double-width one) and the pen it was drawn
+    /// with. [`VTerm::get_cell`] is the same cell resolved for display.
+    pub fn stored_cell(&self, pos: VTermPos) -> Option<&ScreenCell> {
+        self.inner.screen.as_deref()?.cell(pos.row, pos.col)
     }
 
     /// Feeds bytes of the child's output to the parser, which reports what it
@@ -385,12 +444,9 @@ impl VTerm {
             ..
         } = self;
         let utf8 = mode.utf8() != 0;
-        match &inner.parser_target {
+        match &mut inner.parser_target {
             ParserTarget::None => parser::write(parser, utf8, bytes, &mut NoParserHandler),
-            ParserTarget::Foreign(foreign) => {
-                let mut foreign = *foreign;
-                parser::write(parser, utf8, bytes, &mut foreign);
-            }
+            ParserTarget::Host(handler) => parser::write(parser, utf8, bytes, &mut **handler),
             ParserTarget::State => match state_cx(mode, inner) {
                 Some(mut state) => parser::write(parser, utf8, bytes, &mut state),
                 None => parser::write(parser, utf8, bytes, &mut NoParserHandler),
@@ -486,9 +542,9 @@ impl VTerm {
     }
 
     /// Installs what the state machine offers the sequences it does not
-    /// recognise to.
-    pub fn set_fallbacks(&mut self, fallbacks: Box<dyn Fallbacks>) {
-        self.obtain_state().set_fallbacks(Some(fallbacks));
+    /// recognise to; `None` has it drop them.
+    pub fn set_fallbacks(&mut self, fallbacks: Option<Box<dyn Fallbacks>>) {
+        self.obtain_state().set_fallbacks(fallbacks);
     }
 
     /// Installs OSC 52 handling, decoding through a staging buffer of

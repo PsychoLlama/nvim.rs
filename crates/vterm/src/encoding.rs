@@ -448,3 +448,8 @@ mod tests {
         assert!(lookup(ENC_SINGLE_94, 0).is_none());
     }
 }
+
+/// libvterm's own decoder suite.
+#[cfg(test)]
+#[path = "encoding_spec.rs"]
+mod spec;

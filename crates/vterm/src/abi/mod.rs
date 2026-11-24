@@ -37,18 +37,17 @@ use core::slice;
 
 use core::sync::atomic::{AtomicU8, Ordering};
 
-use crate::host::{Fallbacks, Glyphs, ScreenHost, SelectionHost};
+use crate::host::{Fallbacks, Glyphs, ParserHandler, ScreenHost, SelectionHost, StateHost};
 use crate::keycodes::{VTermKey, VTermModifier};
 use crate::mode;
 use crate::pen::convert_color_to_rgb;
-use crate::state::Consumer;
 use crate::types::VTermOutputCallback;
 use crate::types::{
     ScreenCell, VTerm, VTermColor, VTermLineInfo, VTermParserCallbacks, VTermPos, VTermScreen,
     VTermScreenCallbacks, VTermScreenCell, VTermSelectionCallbacks, VTermState,
     VTermStateCallbacks, VTermStateFallbacks,
 };
-use crate::vterm::{OutputSink, ParserTarget};
+use crate::vterm::OutputSink;
 
 pub use charset::vterm_lookup_encoding;
 pub(crate) use charset::{ENCODING_DEC_DRAWING, ENCODING_USASCII, ENCODING_UTF8};
@@ -193,11 +192,10 @@ pub unsafe extern "C" fn vterm_parser_set_callbacks(
     let vt = unsafe { &mut *vt };
     vt.parser.callbacks = callbacks;
     vt.parser.cbdata = user;
-    let target = match NonNull::new(callbacks.cast_mut()) {
-        Some(table) => ParserTarget::Foreign(ForeignParser { table, data: user }),
-        None => ParserTarget::None,
-    };
-    vt.set_parser_target(target);
+    vt.set_parser_handler(
+        NonNull::new(callbacks.cast_mut())
+            .map(|table| Box::new(ForeignParser { table, data: user }) as Box<dyn ParserHandler>),
+    );
 }
 
 /// # Safety
@@ -332,10 +330,7 @@ pub unsafe extern "C" fn vterm_state_set_callbacks(
     } else {
         core::ptr::null_mut()
     };
-    state.set_consumer(consumer.map_or(Consumer::None, Consumer::Foreign));
-    if let Some(consumer) = consumer {
-        let _ = consumer.initpen();
-    }
+    state.set_host(consumer.map(|consumer| Box::new(consumer) as Box<dyn StateHost>));
 }
 
 /// # Safety

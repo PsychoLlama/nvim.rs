@@ -27,16 +27,14 @@ use crate::deref::deref_to_field;
 use crate::narrow::{as_index, count_as_int};
 use core::ffi::{c_int, c_long, c_uint};
 
-use crate::abi::ForeignState;
 use crate::encoding::{self, Charset};
-use crate::host::{Fallbacks, Fragment, Glyph, Glyphs, SelectionHost, Value};
+use crate::host::{Fallbacks, Fragment, Glyph, Glyphs, SelectionHost, StateHost, Value};
 use crate::output::{EscapeSeq, encode_utf8};
 use crate::pen::{apply_sgr, reset_pen, restore_pen};
 use crate::screen::{BUFIDX_ALTSCREEN, BUFIDX_PRIMARY};
 use crate::types::{
     VTerm_mode, VTermAttr, VTermGlyphInfo, VTermLineInfo, VTermPos, VTermProp, VTermRect,
     VTermScreen, VTermSelectionMask, VTermState, VTermState_tmp, VTermState_tmp_selection,
-    VTermStateFields,
 };
 use crate::vterm::{Output, ScrollTarget, scroll_rect};
 
@@ -71,13 +69,13 @@ fn tabstop_bytes(cols: c_int) -> usize {
 }
 
 /// Who the state machine paints through.
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Consumer {
     None,
     /// The terminal's own screen.
     Screen,
-    /// A C consumer's callback table.
-    Foreign(ForeignState),
+    /// The host's own screen: [`StateOwned::host`].
+    Host,
 }
 
 /// What a state machine owns that C does not read.
@@ -95,6 +93,9 @@ pub(crate) struct StateOwned {
     /// Where an OSC 52 write is decoded into, a chunk at a time.
     selection_buffer: Vec<u8>,
     pub(crate) consumer: Consumer,
+    /// Who [`Consumer::Host`] reports to. Taken out for the length of a
+    /// report, so a host that reaches back into the terminal finds none.
+    pub(crate) host: Option<Box<dyn StateHost>>,
     pub(crate) fallbacks: Option<Box<dyn Fallbacks>>,
     pub(crate) selection: Option<Box<dyn SelectionHost>>,
 }
@@ -110,6 +111,7 @@ impl StateOwned {
             active_lineinfo: BUFIDX_PRIMARY,
             selection_buffer: Vec::new(),
             consumer: Consumer::None,
+            host: None,
             fallbacks: None,
             selection: None,
         }
@@ -198,10 +200,19 @@ impl VTermState {
         self.owned.consumer = Consumer::Screen;
     }
 
-    /// Installs a consumer, telling it to reset its pen when it is a C one
-    /// that asked to be told.
-    pub(crate) fn set_consumer(&mut self, consumer: Consumer) {
-        self.owned.consumer = consumer;
+    /// Makes `host` the screen this state paints through, in place of the
+    /// terminal's own; `None` leaves it painting through nothing. A new host
+    /// is told to reset its pen.
+    pub(crate) fn set_host(&mut self, host: Option<Box<dyn StateHost>>) {
+        self.owned.consumer = if host.is_some() {
+            Consumer::Host
+        } else {
+            Consumer::None
+        };
+        self.owned.host = host;
+        if let Some(host) = &mut self.owned.host {
+            let _ = host.initpen();
+        }
     }
 
     /// Installs the sequences this state does not recognise.
@@ -450,8 +461,8 @@ impl StateCx<'_> {
             (Consumer::Screen, Some(screen), _) => {
                 screen.put_glyph(&info, pos);
             }
-            (Consumer::Foreign(foreign), ..) => {
-                let _ = foreign.putglyph(&mut info, pos);
+            (Consumer::Host, ..) => {
+                self.with_host(|host, _| host.putglyph(&info, pos));
             }
             _ => {}
         }
@@ -477,8 +488,8 @@ impl StateCx<'_> {
             (Consumer::Screen, Some(screen), _) => {
                 screen.movecursor(pos, oldpos, visible);
             }
-            (Consumer::Foreign(foreign), ..) => {
-                let _ = foreign.movecursor(pos, oldpos, visible);
+            (Consumer::Host, ..) => {
+                self.with_host(|host, _| host.movecursor(pos, oldpos, visible));
             }
             _ => {}
         }
@@ -498,8 +509,8 @@ impl StateCx<'_> {
             (Consumer::Screen, Some(screen), state) => {
                 screen.erase(rect, selective, state.rows, state.lineinfo());
             }
-            (Consumer::Foreign(foreign), ..) => {
-                let _ = foreign.erase(rect, c_int::from(selective));
+            (Consumer::Host, ..) => {
+                self.with_host(|host, _| host.erase(rect, selective));
             }
             _ => {}
         }
@@ -537,14 +548,16 @@ impl StateCx<'_> {
             (Consumer::Screen, Some(screen), state) => {
                 screen.scroll_rect(rect, downward, rightward, state.rows, state.lineinfo());
             }
-            (Consumer::Foreign(mut foreign), ..) => {
-                let taken = foreign.scrollrect(rect, downward, rightward);
-                if taken.is_none_or(|taken| taken == 0) {
-                    // The consumer did not take the scroll whole, so drive it
-                    // out of the move and erase primitives instead.
-                    assert!(foreign.has_erase(), "scrolling without a way to erase");
-                    scroll_rect(rect, downward, rightward, &mut foreign);
-                }
+            (Consumer::Host, ..) => {
+                self.with_host(|host, _| {
+                    let taken = host.scrollrect(rect, downward, rightward);
+                    if taken.is_none_or(|taken| taken == 0) {
+                        // The host did not take the scroll whole, so drive it
+                        // out of the move and erase primitives instead.
+                        assert!(host.takes_erase(), "scrolling without a way to erase");
+                        scroll_rect(rect, downward, rightward, &mut HostScroll(host));
+                    }
+                });
             }
             _ => {}
         }
@@ -568,10 +581,10 @@ impl StateCx<'_> {
                 let lines = state.lineinfo();
                 screen.set_lineinfo(row, &info, &lines[as_index(row)], state.rows, lines) != 0
             }
-            (Consumer::Foreign(foreign), _, state) => {
-                let current = &state.lineinfo()[as_index(row)];
-                foreign
-                    .setlineinfo(row, &info, current)
+            (Consumer::Host, _, state) => {
+                let current = state.lineinfo()[as_index(row)];
+                self.with_host(|host, _| host.setlineinfo(row, &info, &current))
+                    .flatten()
                     .is_some_and(|accepted| accepted != 0)
             }
             _ => false,
@@ -587,8 +600,8 @@ impl StateCx<'_> {
             (Consumer::Screen, Some(screen), _) => {
                 screen.bell();
             }
-            (Consumer::Foreign(foreign), ..) => {
-                let _ = foreign.bell();
+            (Consumer::Host, ..) => {
+                self.with_host(|host, _| host.bell());
             }
             _ => {}
         }
@@ -598,7 +611,10 @@ impl StateCx<'_> {
     pub(super) fn clear_scrollback(&mut self) -> bool {
         match self.consumer() {
             (Consumer::Screen, Some(screen), _) => screen.sb_clear() != 0,
-            (Consumer::Foreign(foreign), ..) => foreign.sb_clear().is_some_and(|taken| taken != 0),
+            (Consumer::Host, ..) => self
+                .with_host(|host, _| host.sb_clear())
+                .flatten()
+                .is_some_and(|taken| taken != 0),
             _ => false,
         }
     }
@@ -609,7 +625,7 @@ impl StateCx<'_> {
         let mut dark = false;
         let known = match self.consumer() {
             (Consumer::Screen, Some(screen), _) => screen.theme(&mut dark),
-            (Consumer::Foreign(foreign), ..) => foreign.theme(&mut dark)?,
+            (Consumer::Host, ..) => self.with_host(|host, _| host.theme(&mut dark)).flatten()?,
             _ => return None,
         };
         (known != 0).then_some(dark)
@@ -617,8 +633,8 @@ impl StateCx<'_> {
 
     /// Tells the consumer to return its own pen to the defaults.
     pub(super) fn init_consumer_pen(&mut self) {
-        if let (Consumer::Foreign(foreign), ..) = self.consumer() {
-            let _ = foreign.initpen();
+        if let (Consumer::Host, ..) = self.consumer() {
+            self.with_host(|host, _| host.initpen());
         }
     }
 
@@ -628,8 +644,8 @@ impl StateCx<'_> {
             (Consumer::Screen, Some(screen), _) => {
                 screen.set_pen_attr(attr, &val);
             }
-            (Consumer::Foreign(foreign), ..) => {
-                let _ = foreign.setpenattr(attr, &val);
+            (Consumer::Host, ..) => {
+                self.with_host(|host, _| host.setpenattr(attr, &val));
             }
             _ => {}
         }
@@ -640,7 +656,11 @@ impl StateCx<'_> {
     fn offer_termprop(&mut self, prop: VTermProp, val: &Value<'_>) -> bool {
         match self.consumer() {
             (Consumer::Screen, Some(screen), _) => screen.set_termprop(prop, val) != 0,
-            (Consumer::Foreign(foreign), ..) => foreign.settermprop(prop, val) != Some(0),
+            (Consumer::Host, ..) => {
+                self.with_host(|host, _| host.settermprop(prop, val))
+                    .flatten()
+                    != Some(0)
+            }
             _ => true,
         }
     }
@@ -659,15 +679,17 @@ impl StateCx<'_> {
         for lines in &mut self.state.owned.lineinfos {
             lines.resize(as_index(rows.max(0)), BLANK_LINE);
         }
-        if let Consumer::Foreign(foreign) = consumer {
-            let [primary, altscreen] = &mut self.state.owned.lineinfos;
-            let mut fields = VTermStateFields {
-                pos: self.state.pos,
-                lineinfos: [primary.as_mut_ptr(), altscreen.as_mut_ptr()],
-            };
-            if foreign.resize(rows, cols, &mut fields).is_some() {
-                self.state.pos = fields.pos;
-            }
+        if consumer == Consumer::Host {
+            self.with_host(|host, state| {
+                let state = &mut *state.state;
+                let mut pos = state.pos;
+                if host
+                    .resize(rows, cols, &mut pos, &mut state.owned.lineinfos)
+                    .is_some()
+                {
+                    state.pos = pos;
+                }
+            });
         }
     }
 
@@ -765,6 +787,18 @@ impl StateCx<'_> {
         self.reply(&seq);
     }
 
+    /// Runs `call` against the host that keeps the screen, if there is one;
+    /// it is out of the state while `call` runs.
+    fn with_host<T>(
+        &mut self,
+        call: impl FnOnce(&mut dyn StateHost, &mut StateCx<'_>) -> T,
+    ) -> Option<T> {
+        let mut host = self.state.owned.host.take()?;
+        let answer = call(&mut *host, self);
+        self.state.owned.host = Some(host);
+        Some(answer)
+    }
+
     /// Runs `call` against the consumer's fallbacks with the state machine
     /// in hand, if there are fallbacks; the table is out of the state while
     /// it runs, so a fallback that reaches back into the state finds none.
@@ -779,13 +813,16 @@ impl StateCx<'_> {
     }
 }
 
-impl ScrollTarget for ForeignState {
+/// A host as the target of a scroll it declined to take whole.
+struct HostScroll<'a>(&'a mut dyn StateHost);
+
+impl ScrollTarget for HostScroll<'_> {
     fn moverect(&mut self, dest: VTermRect, src: VTermRect) {
-        let _ = ForeignState::moverect(*self, dest, src);
+        let _ = self.0.moverect(dest, src);
     }
 
     fn erase(&mut self, rect: VTermRect) {
-        let _ = ForeignState::erase(*self, rect, 0);
+        let _ = self.0.erase(rect, false);
     }
 }
 

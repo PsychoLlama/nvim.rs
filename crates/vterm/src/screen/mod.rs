@@ -138,6 +138,12 @@ impl VTermScreen {
         Some(as_index(self.cols * row + col))
     }
 
+    /// The cell at `row`/`col`; `None` outside the grid.
+    pub(crate) fn cell(&self, row: c_int, col: c_int) -> Option<&ScreenCell> {
+        let at = self.index(row, col)?;
+        self.grid().get(at)
+    }
+
     /// The cell at `row`/`col`, to write through; `None` outside the grid.
     pub(crate) fn cell_mut(&mut self, row: c_int, col: c_int) -> Option<&mut ScreenCell> {
         let at = self.index(row, col)?;

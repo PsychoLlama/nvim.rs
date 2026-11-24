@@ -29,6 +29,13 @@
 //! assert_eq!(*replies.borrow(), b"\x1b[2;5R");
 //! ```
 //!
+//! The emulator is three layers, and a host may take over at any of them:
+//! the parser alone ([`VTerm::set_parser_handler`]), the state machine
+//! painting through the host's own screen ([`VTerm::set_state_host`]), or
+//! -- the usual choice -- the terminal's own screen reporting damage
+//! ([`VTerm::set_screen_host`]). [`host::GlyphTable`] is a ready-made
+//! [`host::Glyphs`] for a host with no text model of its own.
+//!
 //! [`abi`] is libvterm's C interface over the same emulator, and the only
 //! unsafe code here.
 //!
@@ -49,6 +56,7 @@ mod damage;
 mod dcs;
 mod encoding;
 mod geometry;
+mod glyphs;
 pub mod host;
 mod internal;
 mod keyboard;
@@ -65,6 +73,7 @@ mod text;
 mod types;
 mod vterm;
 
+pub use crate::internal::VTermPen;
 pub use crate::keycodes::{VTermKey, VTermModifier};
 pub use crate::pen::set_pen_attr;
 pub use crate::screen::{ScreenRow, ZERO_SCREEN_CELL};

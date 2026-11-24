@@ -31,6 +31,9 @@ version = "0.0.0"
 [[package]]
 name = "nvim-vterm"
 version = "0.0.0"
+dependencies = [
+ "nvim-unicode",
+]
 
 [[package]]
 name = "nvim-xdiff"

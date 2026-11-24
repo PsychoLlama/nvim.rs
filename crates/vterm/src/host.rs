@@ -21,11 +21,14 @@
 use core::ffi::{CStr, c_int, c_long};
 
 use crate::types::{
-    VTermColor, VTermPos, VTermProp, VTermRect, VTermScreenCell, VTermSelectionMask,
-    VTermTerminator,
+    VTermAttr, VTermColor, VTermGlyphInfo, VTermLineInfo, VTermPos, VTermProp, VTermRect,
+    VTermScreenCell, VTermSelectionMask, VTermTerminator,
 };
 
 use super::state::StateCx;
+
+pub use crate::glyphs::GlyphTable;
+pub use crate::parser::{CSI_ARG_FLAG_MORE, CSI_ARG_MASK, CSI_ARG_MISSING};
 
 /// The handle a screen cell holds its text under: whatever
 /// [`Glyphs::intern`] answered for the cell's grapheme cluster.
@@ -299,6 +302,90 @@ pub trait ScreenHost: ::core::fmt::Debug {
         None
     }
     fn sb_popline(&mut self, _cells: &mut [VTermScreenCell]) -> Option<c_int> {
+        None
+    }
+    fn sb_clear(&mut self) -> Option<c_int> {
+        None
+    }
+}
+
+/// What the state machine reports to a host that keeps its own screen: the
+/// layer below [`ScreenHost`], where the terminal says what to draw and
+/// where instead of keeping the cells itself. Installed with
+/// `VTerm::set_state_host`, in place of the terminal's own screen.
+///
+/// As with the other host traits, `None` is "not listening" and `Some(0)`
+/// "heard it and declined". Two of the answers steer the terminal: a
+/// declined [`scrollrect`](StateHost::scrollrect) is replayed as
+/// [`moverect`](StateHost::moverect) and [`erase`](StateHost::erase), and a
+/// declined [`setlineinfo`](StateHost::setlineinfo) leaves the line as it
+/// was.
+pub trait StateHost: ::core::fmt::Debug {
+    /// Whether [`erase`](StateHost::erase) is listening; a host that
+    /// declines scrolls has to be.
+    fn takes_erase(&self) -> bool {
+        true
+    }
+    /// Draw one glyph at `pos`.
+    fn putglyph(&mut self, _info: &VTermGlyphInfo, _pos: VTermPos) -> Option<c_int> {
+        None
+    }
+    fn movecursor(&mut self, _pos: VTermPos, _oldpos: VTermPos, _visible: c_int) -> Option<c_int> {
+        None
+    }
+    /// Scroll `rect` whole, by rows and columns; decline to have it replayed
+    /// as moves and erases.
+    fn scrollrect(
+        &mut self,
+        _rect: VTermRect,
+        _downward: c_int,
+        _rightward: c_int,
+    ) -> Option<c_int> {
+        None
+    }
+    fn moverect(&mut self, _dest: VTermRect, _src: VTermRect) -> Option<c_int> {
+        None
+    }
+    /// Blank `rect`; `selective` spares protected cells.
+    fn erase(&mut self, _rect: VTermRect, _selective: bool) -> Option<c_int> {
+        None
+    }
+    /// Return the host's own pen to its defaults.
+    fn initpen(&mut self) -> Option<c_int> {
+        None
+    }
+    fn setpenattr(&mut self, _attr: VTermAttr, _val: &Value<'_>) -> Option<c_int> {
+        None
+    }
+    fn settermprop(&mut self, _prop: VTermProp, _val: &Value<'_>) -> Option<c_int> {
+        None
+    }
+    fn bell(&mut self) -> Option<c_int> {
+        None
+    }
+    /// The terminal is now `rows` by `cols`. The host may move the cursor
+    /// (`pos`) and rewrite the line marks of the primary and alternate
+    /// screens, which already have `rows` entries each.
+    fn resize(
+        &mut self,
+        _rows: c_int,
+        _cols: c_int,
+        _pos: &mut VTermPos,
+        _lineinfos: &mut [Vec<VTermLineInfo>; 2],
+    ) -> Option<c_int> {
+        None
+    }
+    fn theme(&mut self, _dark: &mut bool) -> Option<c_int> {
+        None
+    }
+    /// Row `row` is changing its double-width/height marks from `old` to
+    /// `new`.
+    fn setlineinfo(
+        &mut self,
+        _row: c_int,
+        _new: &VTermLineInfo,
+        _old: &VTermLineInfo,
+    ) -> Option<c_int> {
         None
     }
     fn sb_clear(&mut self) -> Option<c_int> {

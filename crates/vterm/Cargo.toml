@@ -12,8 +12,15 @@ include = ["**/*.rs", "Cargo.toml"]
 [lib]
 name = "vterm"
 
-# No dependencies: what the emulator cannot know about text (cluster
-# boundaries, widths, what a cell stores) it asks its host, `host::Glyphs`.
+# What the emulator cannot know about text (cluster boundaries, widths,
+# what a cell stores) it asks its host, `host::Glyphs`. `nvim-unicode` is
+# behind `host::GlyphTable` only: the answers for a host that has none.
+[dependencies]
+nvim-unicode = { path = "../unicode" }
+
+[[test]]
+name = "libvterm"
+path = "tests/libvterm/main.rs"
 
 # See crates/nvim/Cargo.toml for each of these. Unsafe code is denied, and
 # `abi/` -- libvterm's C interface -- is the one module that allows it back

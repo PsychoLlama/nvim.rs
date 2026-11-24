@@ -195,7 +195,7 @@ pub(crate) fn terminal_alloc(buffer: Buf, opts: TerminalOptions) -> Term {
     term.read()
         .vt
         .borrow_mut()
-        .set_fallbacks(Box::new(termrequest::Requests(handle)));
+        .set_fallbacks(Some(Box::new(termrequest::Requests(handle))));
     // Merge damage reports up to a whole scrolled region before they are
     // delivered; the refresh works in row ranges anyway.
     term.read()

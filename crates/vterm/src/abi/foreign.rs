@@ -14,7 +14,9 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr::NonNull;
 
-use crate::host::{Csi, Fallbacks, Fragment, ParserHandler, ScreenHost, SelectionHost, Value};
+use crate::host::{
+    Csi, Fallbacks, Fragment, ParserHandler, ScreenHost, SelectionHost, StateHost, Value,
+};
 use crate::state::StateCx;
 use crate::types::VTermOutputCallback;
 use crate::types::{
@@ -171,109 +173,112 @@ pub(crate) struct ForeignState {
 
 impl ForeignState {
     fn table(&self) -> &VTermStateCallbacks {
-        // SAFETY: installed by `vterm_state_set_callbacks`, whose caller
-        // keeps the table live while it is installed.
+        // SAFETY: the table outlives its installation, by the contract of
+        // `vterm_state_set_callbacks`.
         unsafe { self.table.as_ref() }
     }
+}
 
-    pub(crate) fn has_erase(&self) -> bool {
+// SAFETY (every call below): the slot is a function the C consumer installed
+// to be called with these arguments and its own data pointer.
+impl StateHost for ForeignState {
+    fn takes_erase(&self) -> bool {
         self.table().erase.is_some()
     }
 
-    pub(crate) fn putglyph(self, info: &mut VTermGlyphInfo, pos: VTermPos) -> Option<c_int> {
+    fn putglyph(&mut self, info: &VTermGlyphInfo, pos: VTermPos) -> Option<c_int> {
         let f = self.table().putglyph?;
-        // SAFETY: the consumer's own callback (see the module docs), handed a
-        // glyph that outlives the call.
-        Some(unsafe { f(info, pos, self.data) })
+        // The slot takes a mutable pointer and reads through it.
+        let mut info = VTermGlyphInfo {
+            schar: info.schar,
+            width: info.width,
+            protected_cell_dwl_dhl: info.protected_cell_dwl_dhl,
+            _pad: info._pad,
+        };
+        Some(unsafe { f(&raw mut info, pos, self.data) })
     }
 
-    pub(crate) fn movecursor(self, pos: VTermPos, old: VTermPos, visible: c_int) -> Option<c_int> {
+    fn movecursor(&mut self, pos: VTermPos, old: VTermPos, visible: c_int) -> Option<c_int> {
         let f = self.table().movecursor?;
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(pos, old, visible, self.data) })
     }
 
-    pub(crate) fn scrollrect(self, rect: VTermRect, down: c_int, right: c_int) -> Option<c_int> {
+    fn scrollrect(&mut self, rect: VTermRect, down: c_int, right: c_int) -> Option<c_int> {
         let f = self.table().scrollrect?;
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(rect, down, right, self.data) })
     }
 
-    pub(crate) fn moverect(self, dest: VTermRect, src: VTermRect) -> Option<c_int> {
+    fn moverect(&mut self, dest: VTermRect, src: VTermRect) -> Option<c_int> {
         let f = self.table().moverect?;
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(dest, src, self.data) })
     }
 
-    pub(crate) fn erase(self, rect: VTermRect, selective: c_int) -> Option<c_int> {
+    fn erase(&mut self, rect: VTermRect, selective: bool) -> Option<c_int> {
         let f = self.table().erase?;
-        // SAFETY: as for `putglyph`.
-        Some(unsafe { f(rect, selective, self.data) })
+        Some(unsafe { f(rect, c_int::from(selective), self.data) })
     }
 
-    pub(crate) fn initpen(self) -> Option<c_int> {
+    fn initpen(&mut self) -> Option<c_int> {
         let f = self.table().initpen?;
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(self.data) })
     }
 
-    pub(crate) fn setpenattr(self, attr: VTermAttr, val: &Value<'_>) -> Option<c_int> {
+    fn setpenattr(&mut self, attr: VTermAttr, val: &Value<'_>) -> Option<c_int> {
         let f = self.table().setpenattr?;
         let mut val = value_to_c(val);
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(attr, &raw mut val, self.data) })
     }
 
-    pub(crate) fn settermprop(self, prop: VTermProp, val: &Value<'_>) -> Option<c_int> {
+    fn settermprop(&mut self, prop: VTermProp, val: &Value<'_>) -> Option<c_int> {
         let f = self.table().settermprop?;
         let mut val = value_to_c(val);
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(prop, &raw mut val, self.data) })
     }
 
-    pub(crate) fn bell(self) -> Option<c_int> {
+    fn bell(&mut self) -> Option<c_int> {
         let f = self.table().bell?;
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(self.data) })
     }
 
-    pub(crate) fn resize(
-        self,
+    fn resize(
+        &mut self,
         rows: c_int,
         cols: c_int,
-        fields: &mut VTermStateFields,
+        pos: &mut VTermPos,
+        lineinfos: &mut [Vec<VTermLineInfo>; 2],
     ) -> Option<c_int> {
         let f = self.table().resize?;
-        // SAFETY: as for `putglyph`; the line-mark arrays in `fields` hold
-        // `rows` marks each.
-        Some(unsafe { f(rows, cols, fields, self.data) })
+        let [primary, altscreen] = lineinfos;
+        let mut fields = VTermStateFields {
+            pos: *pos,
+            lineinfos: [primary.as_mut_ptr(), altscreen.as_mut_ptr()],
+        };
+        let answer = unsafe { f(rows, cols, &raw mut fields, self.data) };
+        *pos = fields.pos;
+        Some(answer)
     }
 
-    pub(crate) fn theme(self, dark: &mut bool) -> Option<c_int> {
+    fn theme(&mut self, dark: &mut bool) -> Option<c_int> {
         let f = self.table().theme?;
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(dark, self.data) })
     }
 
-    pub(crate) fn setlineinfo(
-        self,
+    fn setlineinfo(
+        &mut self,
         row: c_int,
         new: &VTermLineInfo,
         old: &VTermLineInfo,
     ) -> Option<c_int> {
         let f = self.table().setlineinfo?;
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(row, new, old, self.data) })
     }
 
-    pub(crate) fn sb_clear(self) -> Option<c_int> {
+    fn sb_clear(&mut self) -> Option<c_int> {
         let f = self.table().sb_clear?;
-        // SAFETY: as for `putglyph`.
         Some(unsafe { f(self.data) })
     }
 }
 
-/// A C consumer's fallbacks for the sequences the state does not recognise.
 #[derive(Debug)]
 pub(super) struct ForeignFallbacks {
     pub(super) table: NonNull<VTermStateFallbacks>,
