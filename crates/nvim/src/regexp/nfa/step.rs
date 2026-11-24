@@ -8,6 +8,7 @@
 
 use crate::mbyte::Codepoint;
 use crate::regexp::NfaOp;
+use crate::regexp::host::Host;
 use crate::types::LineNr;
 use core::ffi::c_int;
 
@@ -18,7 +19,7 @@ use super::list::{BLANK_SUBS, NfaPim, ThreadList, addstate_here};
 use super::program::{NfaRegProg, NfaState, StateId, States};
 use super::run::{check_char_class, match_backref, match_zref, recursive_regmatch};
 use super::sub::{copy_sub, copy_sub_off, copy_ze_off, has_zsubexpr};
-use crate::mbyte::{class_in, utf_iscomposing_legacy};
+use crate::mbyte::utf_iscomposing_legacy;
 use crate::regexp::{NFA_TOO_EXPENSIVE, PimResult, RegSubs, Rex, reg_prev_class};
 
 /// Where a thread's state leaves it.
@@ -108,7 +109,7 @@ pub(crate) fn lookaround_held(state: &NfaState, result: c_int) -> bool {
 }
 
 /// Copy the normal and — when the pattern has any — the `\z(` captures.
-fn copy_both(rex: Rex, to: &mut RegSubs, from: &RegSubs) {
+fn copy_both<H: Host>(rex: Rex<'_, H>, to: &mut RegSubs, from: &RegSubs) {
     copy_sub(&mut to.norm, &from.norm);
     if has_zsubexpr(rex) {
         copy_sub(&mut to.synt, &from.synt);
@@ -117,7 +118,7 @@ fn copy_both(rex: Rex, to: &mut RegSubs, from: &RegSubs) {
 
 /// As [`copy_both`], but leaving group 0 alone: a lookaround must not move
 /// the whole match's start or end.
-fn copy_both_off(rex: Rex, to: &mut RegSubs, from: &RegSubs) {
+fn copy_both_off<H: Host>(rex: Rex<'_, H>, to: &mut RegSubs, from: &RegSubs) {
     copy_sub_off(&mut to.norm, &from.norm);
     if has_zsubexpr(rex) {
         copy_sub_off(&mut to.synt, &from.synt);
@@ -129,11 +130,11 @@ fn copy_both_off(rex: Rex, to: &mut RegSubs, from: &RegSubs) {
 /// `clen` is the character's encoded length, which a couple of arms adjust,
 /// and `go_to_nextline` is set by the arm that steps over a line break.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn step<'p>(
-    rex: Rex,
+pub(crate) fn step<'p, H: Host>(
+    rex: Rex<'_, H>,
     states: States<'p>,
-    thislist: &mut ThreadList<'_, 'p>,
-    nextlist: &ThreadList<'_, 'p>,
+    thislist: &mut ThreadList<'_, 'p, H>,
+    nextlist: &ThreadList<'_, 'p, H>,
     listidx: &mut c_int,
     run: &mut Run<'_, 'p>,
     curc: c_int,
@@ -350,31 +351,37 @@ fn spanning(states: States, out: StateId, bytelen: c_int, clen: c_int) -> Step {
 }
 
 /// Is the input where the lookaround that is running was told to stop?
-fn at_sub_match_end(rex: Rex) -> bool {
+fn at_sub_match_end<H: Host>(rex: Rex<'_, H>) -> bool {
     rex.nfa_endp().is_none_or(|endp| rex.is_at(endp))
 }
 
 /// `\<`: a keyword character with something that is not one in front of it.
-fn at_word_start(rex: Rex, curc: c_int) -> bool {
+fn at_word_start<H: Host>(rex: Rex<'_, H>, curc: c_int) -> bool {
     if curc == 0 {
         return false;
     }
-    let this_class = class_in(rex.rest(), rex.reg_buf());
+    let this_class = rex.host().words().class_at(rex.rest());
     this_class > 1 && reg_prev_class(rex) != Some(this_class)
 }
 
 /// `\>`: a keyword character behind the position and something else at it.
-fn at_word_end(rex: Rex) -> bool {
+fn at_word_end<H: Host>(rex: Rex<'_, H>) -> bool {
     if rex.at_bol() {
         return false;
     }
-    let this_class = class_in(rex.rest(), rex.reg_buf());
+    let this_class = rex.host().words().class_at(rex.rest());
     reg_prev_class(rex).is_none_or(|prev| this_class != prev && prev != 0 && prev != 1)
 }
 
 /// Walk a collection's members, looking for one that accepts `curc`.
 /// `start` is its `NFA_START_COLL`/`NFA_START_NEG_COLL` state.
-fn collection_matches(rex: Rex, prog: States, start: &NfaState, curc: c_int, clen: c_int) -> bool {
+fn collection_matches<H: Host>(
+    rex: Rex<'_, H>,
+    prog: States,
+    start: &NfaState,
+    curc: c_int,
+    clen: c_int,
+) -> bool {
     // A negated collection accepts exactly what its members reject.
     let member_wins = start.c == NfaOp::StartColl.code();
     let mut member = prog.state(start.out);
@@ -425,10 +432,10 @@ fn collection_matches(rex: Rex, prog: States, start: &NfaState, curc: c_int, cle
 /// A lookaround: run its pattern as a match of its own, either now or —
 /// when the loop would rather try the cheaper rest of the pattern first —
 /// postponed as a `NfaPim` carried along with the thread.
-fn start_lookaround<'p>(
-    rex: Rex,
+fn start_lookaround<'p, H: Host>(
+    rex: Rex<'_, H>,
     states: States<'p>,
-    thislist: &mut ThreadList<'_, 'p>,
+    thislist: &mut ThreadList<'_, 'p, H>,
     idx: usize,
     listidx: &mut c_int,
     run: &mut Run<'_, 'p>,
@@ -490,11 +497,11 @@ fn start_lookaround<'p>(
 }
 
 /// `\@>`: like a lookahead, except that what it matched is consumed.
-fn start_pattern<'p>(
-    rex: Rex,
+fn start_pattern<'p, H: Host>(
+    rex: Rex<'_, H>,
     states: States<'p>,
-    thislist: &mut ThreadList<'_, 'p>,
-    nextlist: &ThreadList<'_, 'p>,
+    thislist: &mut ThreadList<'_, 'p, H>,
+    nextlist: &ThreadList<'_, 'p, H>,
     idx: usize,
     run: &mut Run<'_, 'p>,
     clen: c_int,

@@ -7,19 +7,16 @@
 use super::program::{NfaRegProg, NfaState, StateId};
 use super::step::Run;
 use super::sub::slots;
-use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::narrow::len_as_int;
+use crate::regexp::host::{Host, Problem};
 use crate::regexp::{NfaOp, byte_count};
-use crate::siemsg;
 use crate::types::LineNr;
 use core::ffi::c_int;
 
 use super::matcher::nfa_regmatch;
 use crate::ascii::{ascii_isdigit, ascii_isxdigit};
-use crate::charset::{vim_is_ident_char, vim_isfilec, vim_isprintc};
 use crate::mbyte::{utf_char2len, utf_iscomposing_legacy};
-use crate::profile::profile_passed_limit;
 use crate::regexp::{
     ESC, MatchPos, NFA_TOO_EXPENSIVE, RegSub, Rex, Verdict, char_at_nul, char_len_at,
     cleanup_subexpr, cleanup_zsubexpr, cstrchr_line, cstrncmp, head_off_at, match_with_backref,
@@ -36,7 +33,11 @@ use crate::types::{ColNr, Failed, LPos};
 // are pure, and inlined into the match loop they are hoisted into the
 // per-character prologue.
 #[inline(never)]
-pub(crate) fn check_char_class(rex: Rex, cls: c_int, c: c_int) -> Result<(), Failed> {
+pub(crate) fn check_char_class<H: Host>(
+    rex: Rex<'_, H>,
+    cls: c_int,
+    c: c_int,
+) -> Result<(), Failed> {
     // Upstream asks the C library's `isalnum` and kin, only ever for ASCII,
     // where every locale answers what `u8`'s own tests do.
     let ascii = |test: fn(&u8) -> bool| u8::try_from(c).is_ok_and(|b| test(&b));
@@ -49,24 +50,21 @@ pub(crate) fn check_char_class(rex: Rex, cls: c_int, c: c_int) -> Result<(), Fai
         Ok(NfaOp::ClassGraph) => (1..=127).contains(&c) && ascii(u8::is_ascii_graphic),
         // U+00AA and U+00BA are the ordinal indicators: lowercase
         // letters, but not the lower half of a case pair.
-        Ok(NfaOp::ClassLower) => Codepoint::new(c).is_lower() && c != 170 && c != 186,
-        Ok(NfaOp::ClassPrint) => vim_isprintc(Codepoint::new(c)),
+        Ok(NfaOp::ClassLower) => rex.host().is_lower(Codepoint::new(c)) && c != 170 && c != 186,
+        Ok(NfaOp::ClassPrint) => rex.host().is_print(Codepoint::new(c)),
         Ok(NfaOp::ClassPunct) => (1..128).contains(&c) && ascii(u8::is_ascii_punctuation),
         Ok(NfaOp::ClassSpace) => (9..=13).contains(&c) || c == c_int::from(b' '),
-        Ok(NfaOp::ClassUpper) => Codepoint::new(c).is_upper(),
+        Ok(NfaOp::ClassUpper) => rex.host().is_upper(Codepoint::new(c)),
         Ok(NfaOp::ClassXdigit) => ascii_isxdigit(c),
         Ok(NfaOp::ClassTab) => c == c_int::from(b'\t'),
         Ok(NfaOp::ClassReturn) => c == c_int::from(b'\r'),
         Ok(NfaOp::ClassBackspace) => c == 0x08,
         Ok(NfaOp::ClassEscape) => c == c_int::from(ESC),
-        Ok(NfaOp::ClassIdent) => vim_is_ident_char(Codepoint::new(c)),
+        Ok(NfaOp::ClassIdent) => rex.host().is_ident(Codepoint::new(c)),
         Ok(NfaOp::ClassKeyword) => reg_iswordc(rex, c),
-        Ok(NfaOp::ClassFname) => vim_isfilec(Codepoint::new(c)),
+        Ok(NfaOp::ClassFname) => rex.host().is_fname(Codepoint::new(c)),
         _ => {
-            siemsg!(
-                "E877: (NFA regexp) Invalid character class: {}",
-                i64::from(cls)
-            );
+            rex.host().report(Problem::InvalidClass(i64::from(cls)));
             return Err(Failed);
         }
     };
@@ -75,7 +73,12 @@ pub(crate) fn check_char_class(rex: Rex, cls: c_int, c: c_int) -> Result<(), Fai
 
 /// Match what capture group `subidx` captured. On success `*bytelen` is how
 /// far to advance — on the *last* line, for a capture that spans lines.
-pub(crate) fn match_backref(rex: Rex, sub: &RegSub, subidx: usize, bytelen: &mut c_int) -> bool {
+pub(crate) fn match_backref<H: Host>(
+    rex: Rex<'_, H>,
+    sub: &RegSub,
+    subidx: usize,
+    bytelen: &mut c_int,
+) -> bool {
     // An unset group matches the empty string rather than failing.
     if slots(sub.in_use) <= subidx {
         *bytelen = 0;
@@ -107,7 +110,7 @@ pub(crate) fn match_backref(rex: Rex, sub: &RegSub, subidx: usize, bytelen: &mut
 }
 
 /// Match what the enclosing syntax item's `\z(` group captured.
-pub(crate) fn match_zref(rex: Rex, subidx: usize, bytelen: &mut c_int) -> bool {
+pub(crate) fn match_zref<H: Host>(rex: Rex<'_, H>, subidx: usize, bytelen: &mut c_int) -> bool {
     cleanup_zsubexpr(rex);
     rex.with_ext_capture(subidx, |captured| {
         let Some(captured) = captured else {
@@ -154,8 +157,8 @@ pub(crate) fn nfa_re_num_cmp(val: u64, op: c_int, pos: u64) -> bool {
 /// in which case the match runs from there rather than from the current
 /// position. `run` is the outer match's, whose capture sets and scratch the
 /// sub-match shares.
-pub(crate) fn recursive_regmatch<'p>(
-    rex: Rex,
+pub(crate) fn recursive_regmatch<'p, H: Host>(
+    rex: Rex<'_, H>,
     state: &'p NfaState,
     postponed: Option<MatchPos>,
     run: &mut Run<'_, 'p>,
@@ -229,7 +232,7 @@ pub(crate) fn recursive_regmatch<'p>(
 /// width is unknown.
 ///
 /// `val` is the lookbehind state's operand.
-fn start_lookbehind(rex: Rex, val: c_int) {
+fn start_lookbehind<H: Host>(rex: Rex<'_, H>, val: c_int) {
     if val <= 0 {
         // Unknown width: try from the start of the previous line.
         if rex.multi() {
@@ -341,7 +344,11 @@ pub(crate) fn failure_chance(states: &[NfaState], state: StateId, depth: c_int) 
 /// Move `*colp` forward to the next occurrence of `c` in the line, or fail
 /// if there is none. The whole machine cannot match before the character
 /// every match must start with.
-pub(crate) fn skip_to_start(rex: Rex, c: c_int, colp: &mut ColNr) -> Result<(), Failed> {
+pub(crate) fn skip_to_start<H: Host>(
+    rex: Rex<'_, H>,
+    c: c_int,
+    colp: &mut ColNr,
+) -> Result<(), Failed> {
     let line = rex.line();
     // A column past the line (or before it) searches from its NUL.
     let last = line.len() - 1;
@@ -356,8 +363,8 @@ pub(crate) fn skip_to_start(rex: Rex, c: c_int, colp: &mut ColNr) -> Result<(), 
 /// text directly. Returns 1 and fills in the capture slots on a match.
 ///
 /// `match_text` is that run, NUL-terminated.
-pub(crate) fn find_match_text(
-    rex: Rex,
+pub(crate) fn find_match_text<H: Host>(
+    rex: Rex<'_, H>,
     startcol: &mut ColNr,
     regstart: c_int,
     match_text: &[u8],
@@ -423,8 +430,8 @@ pub(crate) fn find_match_text(
 
 /// Has the caller's time limit passed? Records the fact for the caller when
 /// it has.
-pub(crate) fn nfa_did_time_out(rex: Rex) -> bool {
-    if !rex.deadline().is_some_and(profile_passed_limit) {
+pub(crate) fn nfa_did_time_out<H: Host>(rex: Rex<'_, H>) -> bool {
+    if !rex.host().deadline_passed() {
         return false;
     }
     rex.set_timed_out();

@@ -38,13 +38,11 @@
 use core::cell::Cell;
 use core::ffi::{CStr, c_int};
 
+use super::host::Host;
 use super::pos::{MatchPos, PosKind, SavedInput};
-use super::word_char_at;
 use super::{ExtMatch, ExtMatchRef, ExtOut, NSUBEXP, TimeBudget};
 use super::{char_at_nul, char_len_at, cluster_len_at};
-use crate::memline::HeldLines;
-use crate::types::{ColNr, LPos, LineNr, ProfTime};
-use crate::winlayer::{Buf, Win};
+use crate::types::{ColNr, LPos, LineNr};
 
 /// A length in bytes as the `int` the engines count in. A character, a line
 /// and a pattern are all well below 2 GiB, so the conversion never
@@ -59,23 +57,17 @@ const SLOTS: usize = NSUBEXP as usize;
 
 /// One running match: see the module docs.
 #[derive(Debug)]
-pub(crate) struct RegExec<'t> {
+pub(crate) struct RegExec<'t, H: Host> {
     // ------------------------------------------------ fixed for the match
     /// A buffer match (positions are line and column) rather than a string
     /// match (positions are columns of the one string).
     multi: bool,
-    /// The buffer whose lines a buffer match reads, and whose 'iskeyword'
-    /// `\k` and friends read in either kind of match.
-    buf: &'t Buf,
-    /// The window the match runs in, if there is one: `\%#` and `\%V`
-    /// need one, and a string match has none.
-    win: Option<Win>,
+    /// Whoever owns the text: the lines a buffer match reads, the
+    /// character policy, the window's positions, the limits.
+    host: &'t H,
     /// The buffer line the match's line 0 sits on. A [`Cell`] because a
     /// line walk ([`RegExec::seat`]) moves it from one line to the next.
     firstlnum: Cell<LineNr>,
-    /// The buffer's lines, held for as long as the context: see the
-    /// module docs.
-    lines: HeldLines,
     /// The last line the match may reach, relative to `firstlnum`.
     maxline: Cell<LineNr>,
     /// Is a line break in the text a character to match rather than the
@@ -85,8 +77,6 @@ pub(crate) struct RegExec<'t> {
     nobreak: bool,
     /// Give up once a match starts past this column, or 0 for no bound.
     maxcol: ColNr,
-    /// The caller's deadline, if it gave one.
-    deadline: Option<ProfTime>,
     /// What `\z1`..`\z9` match: a syntax region's start captures.
     ext_in: Option<&'t ExtMatch>,
 
@@ -241,15 +231,12 @@ impl Slot<'_> {
 
 /// What every match is set up with, whichever kind it is.
 #[derive(Debug)]
-pub(crate) struct MatchSetup<'t> {
-    /// The buffer: lines for a buffer match, 'iskeyword' for both.
-    pub(crate) buf: &'t Buf,
-    pub(crate) win: Option<Win>,
+pub(crate) struct MatchSetup<'t, H: Host> {
+    pub(crate) host: &'t H,
     /// 'ignorecase', as the caller's match structure asked.
     pub(crate) ic: bool,
     /// The program's `RE_NOBREAK`.
     pub(crate) nobreak: bool,
-    pub(crate) deadline: Option<ProfTime>,
     pub(crate) ext_in: Option<&'t ExtMatch>,
     /// Where a successful match leaves its `\z(` captures, if the caller
     /// wants them.
@@ -258,25 +245,22 @@ pub(crate) struct MatchSetup<'t> {
     pub(crate) zslots: Option<&'t GroupSlots>,
 }
 
-impl<'t> RegExec<'t> {
+impl<'t, H: Host> RegExec<'t, H> {
     fn new(
-        setup: MatchSetup<'t>,
+        setup: MatchSetup<'t, H>,
         multi: bool,
         line: &'t [u8],
         starts: &'t Slots,
         ends: &'t Slots,
-    ) -> RegExec<'t> {
+    ) -> RegExec<'t, H> {
         RegExec {
             multi,
-            buf: setup.buf,
-            lines: HeldLines::new(*setup.buf),
-            win: setup.win,
+            host: setup.host,
             firstlnum: Cell::new(LineNr::ZERO),
             maxline: Cell::new(LineNr::ZERO),
             line_lbr: false,
             nobreak: setup.nobreak,
             maxcol: ColNr::ZERO,
-            deadline: setup.deadline,
             ext_in: setup.ext_in,
             caller_ic: setup.ic,
             ic: Cell::new(setup.ic),
@@ -308,7 +292,7 @@ impl<'t> RegExec<'t> {
     /// # Panics
     /// If `text` does not end in a NUL.
     pub(crate) fn for_string(
-        setup: MatchSetup<'t>,
+        setup: MatchSetup<'t, H>,
         text: &'t [u8],
         line_lbr: bool,
         firstlnum: LineNr,
@@ -327,13 +311,13 @@ impl<'t> RegExec<'t> {
     /// The capture slots are `starts`/`ends`, the caller's match
     /// structure's own, which the match writes in place as upstream's did.
     pub(crate) fn for_buffer(
-        setup: MatchSetup<'t>,
+        setup: MatchSetup<'t, H>,
         lnum: LineNr,
         maxcol: ColNr,
         starts: &'t Slots,
         ends: &'t Slots,
     ) -> Self {
-        let line_count = setup.buf.line_count();
+        let line_count = setup.host.line_count();
         let mut ctx = RegExec::for_lines(setup, maxcol, starts, ends);
         ctx.firstlnum = Cell::new(lnum);
         ctx.maxline = Cell::new(LineNr::new(line_count - lnum));
@@ -344,7 +328,7 @@ impl<'t> RegExec<'t> {
     /// walk sets it up once and [`RegExec::seat`]s it on each line it
     /// tries, rather than setting up a match per line.
     pub(crate) fn for_lines(
-        setup: MatchSetup<'t>,
+        setup: MatchSetup<'t, H>,
         maxcol: ColNr,
         starts: &'t Slots,
         ends: &'t Slots,
@@ -362,7 +346,7 @@ impl<'t> RegExec<'t> {
     #[inline(always)]
     pub(crate) fn seat(&self, lnum: LineNr) {
         self.firstlnum.set(lnum);
-        self.maxline.set(LineNr::new(self.buf.line_count() - lnum));
+        self.maxline.set(LineNr::new(self.host.line_count() - lnum));
         self.ic.set(self.caller_ic);
         self.icombine.set(false);
         self.lnum.set(LineNr::ZERO);
@@ -385,7 +369,7 @@ impl<'t> RegExec<'t> {
 
     /// The handle the engines run the match through.
     #[inline(always)]
-    pub(crate) fn rex(&'t self) -> Rex<'t> {
+    pub(crate) fn rex(&'t self) -> Rex<'t, H> {
         Rex(self)
     }
 
@@ -405,10 +389,20 @@ impl<'t> RegExec<'t> {
 /// A running match's context, by shared borrow: `Copy`, one word, passed
 /// down by value. It deliberately has no `Deref`, so every field the
 /// engines touch is named by an accessor here.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Rex<'t>(&'t RegExec<'t>);
+#[derive(Debug)]
+pub(crate) struct Rex<'t, H: Host>(&'t RegExec<'t, H>);
 
-impl<'t> Rex<'t> {
+// By hand: a derive would ask `H: Copy`, and the handle is a reference.
+impl<H: Host> Clone for Rex<'_, H> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<H: Host> Copy for Rex<'_, H> {}
+
+impl<'t, H: Host> Rex<'t, H> {
     // ------------------------------------------------------- the cursor
 
     /// The line the match is on, counted from `reg_firstlnum`.
@@ -534,22 +528,15 @@ impl<'t> Rex<'t> {
     /// current one.
     #[inline(always)]
     pub(crate) fn iswordp(self) -> bool {
-        word_char_at(self.rest(), self.reg_buf())
+        self.0.host.words().contains_at(self.rest())
     }
 
     // --------------------------------------------- what is being matched
 
-    /// The buffer the match runs against. Set even for a string match, so
-    /// that `\k` and friends have an 'iskeyword' to read.
+    /// Whoever owns the text: see [`Host`].
     #[inline(always)]
-    pub(crate) fn reg_buf(self) -> Buf {
-        *self.0.buf
-    }
-
-    /// The window the match runs in, if there is one.
-    #[inline(always)]
-    pub(crate) fn reg_win(self) -> Option<Win> {
-        self.0.win
+    pub(crate) fn host(self) -> &'t H {
+        self.0.host
     }
 
     /// The buffer line `lnum` 0 of the match sits on.
@@ -580,7 +567,7 @@ impl<'t> Rex<'t> {
     /// context: see the module docs.
     #[inline(always)]
     pub(crate) fn buffer_line(self, lnum: LineNr) -> &'t [u8] {
-        self.0.lines.line(lnum)
+        self.0.host.line(lnum)
     }
 
     // -------------------------------------------------------- the flags
@@ -914,12 +901,6 @@ impl<'t> Rex<'t> {
     }
 
     // ------------------------------------------------------- the clock
-
-    /// The caller's deadline, if it gave one.
-    #[inline(always)]
-    pub(crate) fn deadline(self) -> Option<ProfTime> {
-        self.0.deadline
-    }
 
     /// Report that the deadline passed.
     #[inline(always)]

@@ -81,11 +81,11 @@ use crate::keycodes::KS_SPECIAL;
 use crate::os::libc::int8_t;
 use core::fmt::Write as _;
 
-use crate::ascii::{NL, TAB, ascii_iswhite};
+use crate::ascii::{NL, TAB};
 use crate::cstr;
 use crate::winlayer::{Buf, Win};
 
-use crate::charset::{ptr2cells_at, vim_isprintc, vim_iswordc_tab};
+use crate::charset::{ptr2cells_at, vim_isprintc};
 use crate::cmdexpand::defs::Expand;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_all_later};
 use crate::eval::funcs::builtin::EvalFuncData;

@@ -10,6 +10,7 @@
 
 use crate::mbyte::Codepoint;
 use crate::regexp::NfaOp;
+use crate::regexp::host::Host;
 use core::ffi::c_int;
 
 use super::program::{StateId, States};
@@ -20,8 +21,8 @@ use crate::regexp::Rex;
 /// Does the grapheme at the input match the group whose first member state
 /// is `sta`, a member of an `NFA_COMPOSING` group of `prog`? `clen` is the
 /// grapheme's encoded length.
-pub(crate) fn matches_composing(
-    rex: Rex,
+pub(crate) fn matches_composing<H: Host>(
+    rex: Rex<'_, H>,
     prog: States,
     mut sta: StateId,
     curc: c_int,

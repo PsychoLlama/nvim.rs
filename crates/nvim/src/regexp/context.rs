@@ -9,38 +9,30 @@
 
 use crate::cstr;
 use crate::mbyte::Codepoint;
-use crate::option::vars::P_SEL;
 use crate::regexp::RegCompiler;
+use crate::regexp::host::Host;
 use core::ffi::{CStr, c_int};
 
 use super::{
     CompileError, Compiled, MatchPos, Multi, NSUBEXP, PosKind, Rex, Verdict, cstrncmp, head_off_at,
     multi_kind, peekchr, prefix_at,
 };
-use crate::charset::vim_iswordc_buf;
-use crate::getchar::state::GOT_INT;
-use crate::mbyte::{class_in, strnicmp_in};
-use crate::normal::{VisualMode, visual_ever_started, visual_selection};
-use crate::os::input::fast_breakcheck;
-use crate::plines::win_linetabsize;
-use crate::pos::lt;
+use crate::mbyte::strnicmp_in;
 use crate::types::{ColNr, LineNr};
-
-use crate::winlayer::{Buf, Win};
 
 /// Let the user interrupt a long match, unless the caller asked for an
 /// uninterruptible one (`RE_NOBREAK`, for matches run where input cannot
 /// be read).
-pub(crate) fn reg_breakcheck(rex: Rex) {
+pub(crate) fn reg_breakcheck<H: Host>(rex: Rex<'_, H>) {
     if !rex.reg_nobreak() {
-        fast_breakcheck();
+        rex.host().breakcheck();
     }
 }
 
 /// Is `c` a keyword character? 'iskeyword' is buffer-local and the buffer
 /// being matched is not always the current one.
-pub(crate) fn reg_iswordc(rex: Rex, c: c_int) -> bool {
-    vim_iswordc_buf(Codepoint::new(c), rex.reg_buf())
+pub(crate) fn reg_iswordc<H: Host>(rex: Rex<'_, H>, c: c_int) -> bool {
+    rex.host().words().contains(Codepoint::new(c))
 }
 
 /// What an empty line past the match's last one reads as.
@@ -52,7 +44,7 @@ const PAST_THE_END: &[u8] = b"\0";
 ///
 /// A string match asks this only from `\%'m`, and then — as upstream — of
 /// the current buffer, from the line the last buffer match started on.
-pub(crate) fn reg_getline<'t>(rex: Rex<'t>, lnum: LineNr) -> Option<&'t [u8]> {
+pub(crate) fn reg_getline<'t, H: Host>(rex: Rex<'t, H>, lnum: LineNr) -> Option<&'t [u8]> {
     let first = rex.reg_firstlnum();
     if first + lnum.get() < LineNr::ONE {
         None
@@ -65,7 +57,7 @@ pub(crate) fn reg_getline<'t>(rex: Rex<'t>, lnum: LineNr) -> Option<&'t [u8]> {
 
 /// The length of [`reg_getline`]'s line, its NUL left out; 0 for either
 /// stand-in.
-pub(crate) fn reg_getline_len(rex: Rex, lnum: LineNr) -> ColNr {
+pub(crate) fn reg_getline_len<H: Host>(rex: Rex<'_, H>, lnum: LineNr) -> ColNr {
     reg_getline(rex, lnum).map_or(ColNr::ZERO, |line| {
         ColNr::try_from(line.len() - 1).unwrap_or(ColNr::MAX)
     })
@@ -135,7 +127,7 @@ pub(crate) struct ExtMatchIo<'a> {
 
 /// The character class of the character before the cursor; `None` at the
 /// start of the line. Backs `\<` and `\>`.
-pub(crate) fn reg_prev_class(rex: Rex) -> Option<c_int> {
+pub(crate) fn reg_prev_class<H: Host>(rex: Rex<'_, H>) -> Option<c_int> {
     if rex.at_bol() {
         return None;
     }
@@ -143,79 +135,29 @@ pub(crate) fn reg_prev_class(rex: Rex) -> Option<c_int> {
     // the line and the walk back stops at the line's start.
     let line = rex.line();
     let prev = rex.input() - 1;
-    Some(class_in(
-        &line[prev - head_off_at(line, prev)..],
-        rex.reg_buf(),
-    ))
+    Some(
+        rex.host()
+            .words()
+            .class_at(&line[prev - head_off_at(line, prev)..]),
+    )
 }
 
 /// Is the position being matched inside the Visual area? Backs `\%V`.
-pub(crate) fn reg_match_visual(rex: Rex) -> bool {
-    // `reg_win` is the window the match is running for, or `curwin` when it
-    // has none; both stay live for the length of the match.
-    let wp = rex.reg_win().unwrap_or_else(Win::current);
-    // `\%V` is a buffer-position test, so it only applies to a multi-line
-    // match in the current buffer.
-    if Some(rex.reg_buf()) != Buf::current_or_none() || !visual_ever_started() || !rex.multi() {
-        return false;
-    }
-
-    let (top, bot, mode, curswant) = if let Some(sel) = visual_selection() {
-        let (top, bot) = if lt(sel.anchor, wp.w_cursor()) {
-            (sel.anchor, wp.w_cursor())
-        } else {
-            (wp.w_cursor(), sel.anchor)
-        };
-        (top, bot, sel.mode, wp.w_curswant())
-    } else {
-        let buf = Buf::current();
-        let (start, end) = (buf.b_visual().vi_start, buf.b_visual().vi_end);
-        let (top, mut bot) = if lt(start, end) {
-            (start, end)
-        } else {
-            (end, start)
-        };
-        bot.lnum = bot.lnum.min(buf.line_count());
-        (
-            top,
-            bot,
-            VisualMode::from_raw(buf.b_visual().vi_mode),
-            buf.b_visual().vi_curswant,
-        )
-    };
-
-    let lnum = rex.buf_lnum();
-    if lnum < top.lnum || lnum > bot.lnum {
-        return false;
-    }
+pub(crate) fn reg_match_visual<H: Host>(rex: Rex<'_, H>) -> bool {
     let col = rex.col();
-    if mode.is_char() {
-        // 'selection' decides whether the last character is included.
-        let inclusive = i32::from(P_SEL.first_byte() != b'e');
-        !((lnum == top.lnum && col < top.col) || (lnum == bot.lnum && col >= bot.col + inclusive))
-    } else if mode.is_block() {
-        let (start, end) = wp.virtual_vcol_span_at(top);
-        let (start2, end2) = wp.virtual_vcol_span_at(bot);
-        let start = start.min(start2);
-        let mut end = end.max(end2);
-        // `$` in blockwise Visual stretches the block to end of line.
-        if top.col == ColNr::MAX || bot.col == ColNr::MAX || curswant == ColNr::MAX {
-            end = ColNr::MAX;
-        }
-        // The virtual columns read other lines, which moves the line out
-        // from under the match: fetch it again.
-        let line = reg_getline(rex, rex.lnum()).unwrap_or(PAST_THE_END);
+    // Answering can read other lines, which moved the line out from under
+    // the match upstream: fetch it again, as upstream did.
+    let line = reg_getline(rex, rex.lnum()).unwrap_or(PAST_THE_END);
+    let inside = rex.host().in_visual(rex.multi(), rex.buf_lnum(), col, line);
+    if rex.multi() {
         rex.seek(line, col);
-        let cols = win_linetabsize(wp, rex.buf_lnum(), line, col);
-        cols >= start.get() && cols <= (end - i32::from(P_SEL.first_byte() == b'e')).get()
-    } else {
-        true
     }
+    inside
 }
 
 /// Reset the `\1`..`\9` slots, or with `z` the `\z1`..`\z9` ones. Lazy: an
 /// engine only pays for this if a match reaches a back-reference.
-fn cleanup(rex: Rex, z: bool) {
+fn cleanup<H: Host>(rex: Rex<'_, H>, z: bool) {
     let need = if z {
         rex.need_clear_zsubexpr()
     } else {
@@ -241,16 +183,16 @@ fn cleanup(rex: Rex, z: bool) {
     }
 }
 
-pub(crate) fn cleanup_subexpr(rex: Rex) {
+pub(crate) fn cleanup_subexpr<H: Host>(rex: Rex<'_, H>) {
     cleanup(rex, false);
 }
 
-pub(crate) fn cleanup_zsubexpr(rex: Rex) {
+pub(crate) fn cleanup_zsubexpr<H: Host>(rex: Rex<'_, H>) {
     cleanup(rex, true);
 }
 
 /// Step the match on to the next line.
-pub(crate) fn reg_nextline(rex: Rex) {
+pub(crate) fn reg_nextline<H: Host>(rex: Rex<'_, H>) {
     rex.set_lnum(rex.lnum() + 1);
     rex.set_line(reg_getline(rex, rex.lnum()).unwrap_or(PAST_THE_END));
     rex.set_input(0);
@@ -260,8 +202,8 @@ pub(crate) fn reg_nextline(rex: Rex) {
 /// Match the text a back-reference captured, which may span lines. On
 /// success `*bytelen` is the length matched on the *last* line, which is
 /// what the caller advances by.
-pub(crate) fn match_with_backref(
-    rex: Rex,
+pub(crate) fn match_with_backref<H: Host>(
+    rex: Rex<'_, H>,
     start_lnum: LineNr,
     start_col: ColNr,
     end_lnum: LineNr,
@@ -326,7 +268,7 @@ pub(crate) fn match_with_backref(
         }
         clnum += 1;
         ccol = ColNr::ZERO;
-        if GOT_INT.get() {
+        if rex.host().interrupted() {
             return Verdict::Fail;
         }
     }

@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 use crate::narrow::len_as_int;
+use crate::regexp::host::Host;
 use crate::types::LineNr;
 use core::ffi::c_int;
 
@@ -16,7 +17,6 @@ use super::compile::BtProg;
 use super::op::BtOp;
 use super::repeat::regrepeat;
 use super::state::{BackPos, Braces, RegStack, capture_slot};
-use crate::getchar::state::GOT_INT;
 
 use crate::os::libc::int64_t;
 use crate::regexp::{
@@ -29,8 +29,8 @@ use crate::types::ColNr;
 
 /// Pop frames until one of them has something new to try, or the stack runs
 /// out. Updates `scan` and `status` in place.
-pub(crate) fn resume(
-    rex: Rex,
+pub(crate) fn resume<H: Host>(
+    rex: Rex<'_, H>,
     prog: BtProg<'_>,
     stack: &mut RegStack,
     backpos: &mut BackPos,
@@ -160,8 +160,8 @@ pub(crate) fn resume(
 ///
 /// The top frame is an `RS_BEHIND1` one this match pushed, so it names a
 /// look-behind node of the running program and carries a `RegBehind`.
-fn behind_start(
-    rex: Rex,
+fn behind_start<H: Host>(
+    rex: Rex<'_, H>,
     stack: &mut RegStack,
     backpos: &mut BackPos,
     scan: &mut usize,
@@ -187,8 +187,8 @@ fn behind_start(
 /// operand runs again.
 ///
 /// As [`behind_start`], for an `RS_BEHIND2` frame.
-fn behind_step(
-    rex: Rex,
+fn behind_step<H: Host>(
+    rex: Rex<'_, H>,
     prog: BtProg<'_>,
     stack: &mut RegStack,
     backpos: &mut BackPos,
@@ -249,8 +249,8 @@ fn behind_step(
 ///
 /// False when there is nowhere left to look — `stop` has been reached, or the
 /// `\{n}` limit has.
-fn step_back_lines(
-    rex: Rex,
+fn step_back_lines<H: Host>(
+    rex: Rex<'_, H>,
     backpos: &mut BackPos,
     start: &mut SavedInput,
     stop: MatchPos,
@@ -297,7 +297,12 @@ fn line_len(line: &[u8]) -> ColNr {
 }
 
 /// [`step_back_lines`] for a string match, where there is one line.
-fn step_back_string(rex: Rex, start: &mut SavedInput, stop: MatchPos, limit: int64_t) -> bool {
+fn step_back_string<H: Host>(
+    rex: Rex<'_, H>,
+    start: &mut SavedInput,
+    stop: MatchPos,
+    limit: int64_t,
+) -> bool {
     let was = start.pos.as_pos().col;
     if was <= ColNr::ZERO {
         return false;
@@ -315,8 +320,8 @@ fn step_back_string(rex: Rex, start: &mut SavedInput, stop: MatchPos, limit: int
 ///
 /// The top frame must be an `RS_STAR_*` one this match pushed, so that it
 /// names a repeat node of the running program and carries a `RegStar`.
-fn star(
-    rex: Rex,
+fn star<H: Host>(
+    rex: Rex<'_, H>,
     prog: BtProg<'_>,
     stack: &mut RegStack,
     backpos: &mut BackPos,
@@ -369,7 +374,7 @@ fn star(
                 }
                 rst.count += 1;
             }
-            if GOT_INT.get() {
+            if rex.host().interrupted() {
                 break;
             }
         } else {

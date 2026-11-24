@@ -8,10 +8,10 @@
 
 use crate::mbyte::Codepoint;
 use crate::regexp::NfaOp;
+use crate::regexp::host::Host;
 use core::ffi::c_int;
 
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
-use crate::charset::{vim_is_ident_char, vim_isfilec, vim_isprintc};
 use crate::regexp::{ByteClass, RI_FLAGS, Rex};
 
 /// Is `c` in the Latin-1 class `flag` names? The table only covers the
@@ -23,11 +23,11 @@ fn ri(c: c_int, flag: ByteClass) -> bool {
 /// The character at the input, which for the keyword and file-name classes
 /// has to be read from the text rather than taken as a code point: they are
 /// buffer-option-driven and look at the bytes.
-fn input(rex: Rex) -> c_int {
+fn input<H: Host>(rex: Rex<'_, H>) -> c_int {
     rex.char_here()
 }
 
-fn is_word_char(rex: Rex) -> bool {
+fn is_word_char<H: Host>(rex: Rex<'_, H>) -> bool {
     rex.iswordp()
 }
 
@@ -35,11 +35,11 @@ fn is_word_char(rex: Rex) -> bool {
 /// the twin of [`is_word_char`], because inlining it into [`class_matches`]
 /// costs the NFA's class states: measured +0.13 % on rebench's `nfa` phase
 /// and +0.21 % on `search` with the two `vim_isprintc` calls in place.
-fn is_printable(rex: Rex) -> bool {
-    vim_isprintc(Codepoint::new(input(rex)))
+fn is_printable<H: Host>(rex: Rex<'_, H>) -> bool {
+    rex.host().is_print(Codepoint::new(input(rex)))
 }
 
-fn ignoring_case(rex: Rex) -> bool {
+fn ignoring_case<H: Host>(rex: Rex<'_, H>) -> bool {
     rex.reg_ic()
 }
 
@@ -51,14 +51,14 @@ fn ignoring_case(rex: Rex) -> bool {
 // into the per-character prologue and paid for at every character, class
 // state or not.
 #[inline(never)]
-pub(crate) fn class_matches(rex: Rex, op: NfaOp, curc: c_int) -> bool {
+pub(crate) fn class_matches<H: Host>(rex: Rex<'_, H>, op: NfaOp, curc: c_int) -> bool {
     match op {
-        NfaOp::Ident => vim_is_ident_char(Codepoint::new(curc)),
-        NfaOp::Sident => !ascii_isdigit(curc) && vim_is_ident_char(Codepoint::new(curc)),
+        NfaOp::Ident => rex.host().is_ident(Codepoint::new(curc)),
+        NfaOp::Sident => !ascii_isdigit(curc) && rex.host().is_ident(Codepoint::new(curc)),
         NfaOp::Kword => is_word_char(rex),
         NfaOp::Skword => !ascii_isdigit(curc) && is_word_char(rex),
-        NfaOp::Fname => vim_isfilec(Codepoint::new(curc)),
-        NfaOp::Sfname => !ascii_isdigit(curc) && vim_isfilec(Codepoint::new(curc)),
+        NfaOp::Fname => rex.host().is_fname(Codepoint::new(curc)),
+        NfaOp::Sfname => !ascii_isdigit(curc) && rex.host().is_fname(Codepoint::new(curc)),
         NfaOp::Print => is_printable(rex),
         NfaOp::Sprint => !ascii_isdigit(curc) && is_printable(rex),
         NfaOp::White => ascii_iswhite(curc),
@@ -90,10 +90,10 @@ pub(crate) fn class_matches(rex: Rex, op: NfaOp, curc: c_int) -> bool {
     }
 }
 
-fn lower_ic(rex: Rex, curc: c_int) -> bool {
+fn lower_ic<H: Host>(rex: Rex<'_, H>, curc: c_int) -> bool {
     ri(curc, ByteClass::LOWER) || (ignoring_case(rex) && ri(curc, ByteClass::UPPER))
 }
 
-fn upper_ic(rex: Rex, curc: c_int) -> bool {
+fn upper_ic<H: Host>(rex: Rex<'_, H>, curc: c_int) -> bool {
     ri(curc, ByteClass::UPPER) || (ignoring_case(rex) && ri(curc, ByteClass::LOWER))
 }

@@ -20,12 +20,10 @@
 use core::ffi::{CStr, c_int, c_uint};
 
 use super::bt::BtEmitter;
+use super::host::Env;
 use super::nfa::Postfix;
 use super::{MAGIC_OFF, MAGIC_ON, Magic, NSUBEXP, NfaState, RE_MAGIC, RE_STRICT, RE_STRING};
-use crate::option::cpo_has;
-use crate::option::defs::CpoFlag;
 use crate::os::libc::uint8_t;
-use crate::winlayer::Buf;
 
 /// One compile's state. See the module docs.
 #[derive(Debug)]
@@ -90,7 +88,7 @@ pub(crate) struct RegCompiler<'p> {
     /// A `\%[` member is being parsed: one atom, not a literal run.
     pub(crate) one_exactly: c_int,
     /// What `\k` and the other 'iskeyword' classes read.
-    pub(crate) buf: Buf,
+    pub(crate) env: &'p dyn Env,
 
     // ------------------------------------------------ the backtracker
     pub(crate) code: BtEmitter,
@@ -131,7 +129,7 @@ impl<'p> RegCompiler<'p> {
     pub(crate) fn new(
         pattern: &'p CStr,
         re_flags: c_int,
-        buffer: Buf,
+        env: &'p dyn Env,
         extmatch: c_int,
     ) -> RegCompiler<'p> {
         RegCompiler {
@@ -160,7 +158,7 @@ impl<'p> RegCompiler<'p> {
             had_eol: 0,
             closed_groups: [0; NSUBEXP as usize],
             one_exactly: 0,
-            buf: buffer,
+            env,
             code: BtEmitter::new(),
             complex_braces: 0,
             wants_nfa: false,
@@ -192,7 +190,7 @@ impl<'p> RegCompiler<'p> {
         };
         self.string_match = self.re_flags & RE_STRING;
         self.strict = self.re_flags & RE_STRICT;
-        self.cpo_lit = cpo_has(CpoFlag::LITERAL);
+        self.cpo_lit = self.env.collection_backslash_literal();
         self.complex_braces = 0;
         self.next_group = 1;
         self.closed_groups = [0; NSUBEXP as usize];

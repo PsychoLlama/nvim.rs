@@ -14,6 +14,7 @@
 
 use super::program::{NfaState, StateId, States};
 use crate::regexp::NfaOp;
+use crate::regexp::host::Host;
 use core::ffi::c_int;
 
 use super::list::NfaPim;
@@ -25,7 +26,7 @@ const MATCH_FOLLOWS_DEPTH: c_int = 10;
 /// Does the pattern have `\z(` groups? They are carried in a second capture
 /// set beside the ordinary one, and only copied when there are any.
 #[inline(always)]
-pub(crate) fn has_zsubexpr(rex: Rex) -> bool {
+pub(crate) fn has_zsubexpr<H: Host>(rex: Rex<'_, H>) -> bool {
     rex.nfa_has_zsubexpr()
 }
 
@@ -33,13 +34,13 @@ pub(crate) fn has_zsubexpr(rex: Rex) -> bool {
 /// capture's end while the match is still running, and so the only thing that
 /// can tell two threads on one state apart by their ends.
 #[inline(always)]
-pub(crate) fn has_backref(rex: Rex) -> bool {
+pub(crate) fn has_backref<H: Host>(rex: Rex<'_, H>) -> bool {
     rex.nfa_has_backref()
 }
 
 /// How many captures the pattern can fill.
 #[inline(always)]
-fn nsubexpr(rex: Rex) -> usize {
+fn nsubexpr<H: Host>(rex: Rex<'_, H>) -> usize {
     slots(rex.nfa_nsubexpr())
 }
 
@@ -57,7 +58,7 @@ pub(crate) fn slots(in_use: c_int) -> usize {
 /// per thread or per match attempt over one or two captures, and in a debug
 /// build -- the one the suites time -- `fill` or a `for` over a range is a
 /// chain of calls per element that costs more than the copy.
-pub(crate) fn clear_sub(rex: Rex, sub: &mut RegSub) {
+pub(crate) fn clear_sub<H: Host>(rex: Rex<'_, H>, sub: &mut RegSub) {
     let n = nsubexpr(rex);
     let unset = Capture::unset(rex.pos_kind());
     let mut i = 0;
@@ -103,7 +104,7 @@ pub(crate) fn copy_sub_off(to: &mut RegSub, from: &RegSub) {
 
 /// Carry group 0's *end* over, which is the one thing a `\ze` inside a
 /// lookaround is allowed to move.
-pub(crate) fn copy_ze_off(rex: Rex, to: &mut RegSub, from: &RegSub) {
+pub(crate) fn copy_ze_off<H: Host>(rex: Rex<'_, H>, to: &mut RegSub, from: &RegSub) {
     let kind = rex.pos_kind();
     if rex.nfa_has_zend() && from.list[0].end.is_set(kind) {
         to.list[0].end = from.list[0].end;
@@ -115,7 +116,7 @@ pub(crate) fn copy_ze_off(rex: Rex, to: &mut RegSub, from: &RegSub) {
 /// A capture past a set's `in_use` counts as unset, so the comparison runs to
 /// the longer of the two. Ends only count when the pattern has a
 /// back-reference, which is the only thing that reads them mid-match.
-pub(crate) fn sub_equal(rex: Rex, sub1: &RegSub, sub2: &RegSub) -> bool {
+pub(crate) fn sub_equal<H: Host>(rex: Rex<'_, H>, sub1: &RegSub, sub2: &RegSub) -> bool {
     let kind = rex.pos_kind();
     let ends_matter = has_backref(rex);
     let unset = Capture::unset(kind);
@@ -136,7 +137,7 @@ pub(crate) fn sub_equal(rex: Rex, sub1: &RegSub, sub2: &RegSub) -> bool {
 }
 
 /// Copy a postponed lookaround, captures and all.
-pub(crate) fn copy_pim<'p>(rex: Rex, to: &mut NfaPim<'p>, from: &NfaPim<'p>) {
+pub(crate) fn copy_pim<'p, H: Host>(rex: Rex<'_, H>, to: &mut NfaPim<'p>, from: &NfaPim<'p>) {
     to.result = from.result;
     to.state = from.state;
     copy_sub(&mut to.subs.norm, &from.subs.norm);
@@ -148,7 +149,11 @@ pub(crate) fn copy_pim<'p>(rex: Rex, to: &mut NfaPim<'p>, from: &NfaPim<'p>) {
 
 /// Are two threads carrying the same postponed lookaround? A lookaround that
 /// has already been decided, or none at all, counts as "no lookaround".
-pub(crate) fn pim_equal(rex: Rex, one: Option<&NfaPim>, two: Option<&NfaPim>) -> bool {
+pub(crate) fn pim_equal<H: Host>(
+    rex: Rex<'_, H>,
+    one: Option<&NfaPim>,
+    two: Option<&NfaPim>,
+) -> bool {
     let unused = |p: Option<&NfaPim>| p.is_none_or(|p| p.result == PimResult::Unused);
     let (Some(one), Some(two)) = (one, two) else {
         return unused(one) && unused(two);

@@ -4,8 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::mark::MARK_BUF_LOCAL;
 use crate::mbyte::Codepoint;
+use crate::regexp::host::Host;
 use crate::regexp::{byte_count, low_byte};
 use crate::types::ColNr;
 use core::ffi::c_int;
@@ -14,19 +14,14 @@ use super::compile::BtProg;
 use super::exec::re_num_cmp;
 use super::op::BtOp;
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
-use crate::charset::{vim_is_ident_char, vim_isfilec, vim_isprintc};
-use crate::mark::mark_get;
-use crate::mbyte::{class_in, utf_iscomposing_legacy};
+use crate::mbyte::utf_iscomposing_legacy;
 use crate::os::libc::uint32_t;
-use crate::plines::win_linetabsize;
 use crate::regexp::{
     ByteClass, RI_FLAGS, Rex, Verdict, char_at_nul, char_len_at, cleanup_subexpr, cleanup_zsubexpr,
     cluster_len_at, composes_at, cstrchr, cstrncmp, match_with_backref, nul_terminated_len,
     reg_getline, reg_getline_len, reg_match_visual, reg_nextline, reg_prev_class,
 };
-use crate::types::{LineNr, Pos};
-
-use crate::winlayer::Win;
+use crate::types::{LPos, LineNr};
 
 /// The code each reference run is measured from. `const` items, because
 /// `BtOp::Backref.code()` is a call at opt-level 0.
@@ -38,8 +33,8 @@ const ZREF: c_int = BtOp::Zref.code();
 ///
 /// `c` is the character at the cursor, decoded once by the caller; `next` is
 /// the node after `scan`, which only `EXACTLY` looks at.
-pub(crate) fn match_one(
-    rex: Rex,
+pub(crate) fn match_one<H: Host>(
+    rex: Rex<'_, H>,
     prog: BtProg<'_>,
     op: BtOp,
     scan: usize,
@@ -108,15 +103,15 @@ pub(crate) fn match_one(
         }
 
         BtOp::Any => return take(c != 0),
-        BtOp::Ident => return take(vim_is_ident_char(Codepoint::new(c))),
-        BtOp::Sident => return take(!digit_here() && vim_is_ident_char(Codepoint::new(c))),
+        BtOp::Ident => return take(rex.host().is_ident(Codepoint::new(c))),
+        BtOp::Sident => return take(!digit_here() && rex.host().is_ident(Codepoint::new(c))),
         BtOp::Kword => return take(rex.iswordp()),
         BtOp::Skword => return take(!digit_here() && rex.iswordp()),
-        BtOp::Fname => return take(vim_isfilec(Codepoint::new(c))),
-        BtOp::Sfname => return take(!digit_here() && vim_isfilec(Codepoint::new(c))),
-        BtOp::Print => return take(vim_isprintc(Codepoint::new(rex.char_here()))),
+        BtOp::Fname => return take(rex.host().is_fname(Codepoint::new(c))),
+        BtOp::Sfname => return take(!digit_here() && rex.host().is_fname(Codepoint::new(c))),
+        BtOp::Print => return take(rex.host().is_print(Codepoint::new(rex.char_here()))),
         BtOp::Sprint => {
-            return take(!digit_here() && vim_isprintc(Codepoint::new(rex.char_here())));
+            return take(!digit_here() && rex.host().is_print(Codepoint::new(rex.char_here())));
         }
         BtOp::White => return take(ascii_iswhite(c)),
         BtOp::Nwhite => return take(c != 0 && !ascii_iswhite(c)),
@@ -196,8 +191,8 @@ pub(crate) fn match_one(
 
 /// The cursor of the window the match runs in, if it runs in one. `\%#`
 /// needs a window and a string match has none.
-fn cursor_of(rex: Rex) -> Option<Pos> {
-    rex.reg_win().map(|win| win.w_cursor())
+fn cursor_of<H: Host>(rex: Rex<'_, H>) -> Option<LPos> {
+    rex.host().cursor()
 }
 
 fn nomatch_unless(ok: bool) -> Verdict {
@@ -210,41 +205,32 @@ fn nomatch_unless(ok: bool) -> Verdict {
 
 /// The character class of the character at the cursor, per the buffer's
 /// 'iskeyword'.
-fn char_class(rex: Rex) -> c_int {
-    class_in(rex.rest(), rex.reg_buf())
+fn char_class<H: Host>(rex: Rex<'_, H>) -> c_int {
+    rex.host().words().class_at(rex.rest())
 }
 
 /// `\%23v` compares against this: the screen column the cursor sits in.
-fn virtual_column(rex: Rex) -> uint32_t {
-    let wp = rex.reg_win().unwrap_or_else(Win::current);
-    let mut lnum: LineNr = if rex.multi() {
-        rex.buf_lnum()
-    } else {
-        LineNr::ONE
-    };
-    // A string match has no line numbers, and a multi-line match may be
-    // running over a line that has since been deleted.
-    if rex.multi() && (lnum <= LineNr::ZERO || lnum > wp.buffer().line_count()) {
-        lnum = LineNr::ONE;
-    }
-    win_linetabsize(wp, lnum, rex.line(), rex.col()).cast_unsigned()
+fn virtual_column<H: Host>(rex: Rex<'_, H>) -> uint32_t {
+    let lnum = rex.multi().then(|| rex.buf_lnum());
+    rex.host()
+        .virtual_col(lnum, rex.line(), rex.col())
+        .get()
+        .cast_unsigned()
 }
 
 /// `\%'m`, `\%<'m`, `\%>'m`: is the cursor at, before or after mark `m`?
-fn at_mark(rex: Rex, prog: BtProg<'_>, scan: usize) -> Verdict {
+fn at_mark<H: Host>(rex: Rex<'_, H>, prog: BtProg<'_>, scan: usize) -> Verdict {
     // The operand is the mark name and the comparison character.
     let (mark, cmp) = (prog.byte(scan, 3), c_int::from(prog.byte(scan, 4)));
     let col = if rex.multi() { rex.col() } else { ColNr::ZERO };
-    // `mark_get` computes a motion mark (`'{`, `'(`) on the spot.
-    let fm = mark_get(rex.reg_buf(), Win::current(), MARK_BUF_LOCAL, mark);
+    let found = rex.host().mark(mark);
     // Looking the mark up can move the buffer's line, so fetch it again.
     if rex.multi() {
         rex.seek(reg_getline(rex, rex.lnum()).unwrap_or(b"\0"), col);
     }
-    let Some(fm) = fm else {
+    let Some(pos) = found else {
         return Verdict::NoMatch;
     };
-    let pos = fm.mark;
     if pos.lnum <= LineNr::ZERO {
         return Verdict::NoMatch;
     }
@@ -279,7 +265,7 @@ fn at_mark(rex: Rex, prog: BtProg<'_>, scan: usize) -> Verdict {
 
 /// A literal string. The operand is NUL-terminated, so an empty one always
 /// matches.
-fn exactly(rex: Rex, prog: BtProg<'_>, scan: usize, next: usize) -> Verdict {
+fn exactly<H: Host>(rex: Rex<'_, H>, prog: BtProg<'_>, scan: usize, next: usize) -> Verdict {
     let opnd = prog.operand(scan);
     if opnd[0] != rex.byte() && !rex.reg_ic() {
         return Verdict::NoMatch;
@@ -314,7 +300,7 @@ fn exactly(rex: Rex, prog: BtProg<'_>, scan: usize, next: usize) -> Verdict {
 
 /// `[abc]` / `[^abc]`. The base character has to be in (or out of) the set,
 /// and any combining characters the set's own entry carries must follow it.
-fn collection(rex: Rex, operand: &[u8], c: c_int, positive: bool) -> Verdict {
+fn collection<H: Host>(rex: Rex<'_, H>, operand: &[u8], c: c_int, positive: bool) -> Verdict {
     if c == 0 {
         return Verdict::NoMatch;
     }
@@ -341,7 +327,7 @@ fn collection(rex: Rex, operand: &[u8], c: c_int, positive: bool) -> Verdict {
 
 /// One multibyte character, possibly a bare combining character — which
 /// matches anywhere in the grapheme at the cursor.
-fn multibyte(rex: Rex, opnd: &[u8]) -> Verdict {
+fn multibyte<H: Host>(rex: Rex<'_, H>, opnd: &[u8]) -> Verdict {
     let mut len = byte_count(cluster_len_at(opnd, 0));
     if len < 2 {
         return Verdict::NoMatch;
@@ -383,7 +369,7 @@ fn multibyte(rex: Rex, opnd: &[u8]) -> Verdict {
 }
 
 /// `\1`..`\9`: the text group `no` captured, again.
-fn back_reference(rex: Rex, no: usize) -> Verdict {
+fn back_reference<H: Host>(rex: Rex<'_, H>, no: usize) -> Verdict {
     cleanup_subexpr(rex);
     let kind = rex.pos_kind();
     let (start, end) = (rex.start(no).get(), rex.end(no).get());
@@ -424,7 +410,7 @@ fn back_reference(rex: Rex, no: usize) -> Verdict {
 
 /// `\z1`..`\z9`: the text the enclosing syntax region captured. Missing
 /// captures match the empty string rather than failing.
-fn external_reference(rex: Rex, no: usize) -> Verdict {
+fn external_reference<H: Host>(rex: Rex<'_, H>, no: usize) -> Verdict {
     cleanup_zsubexpr(rex);
     rex.with_ext_capture(no, |text| {
         let Some(text) = text else {

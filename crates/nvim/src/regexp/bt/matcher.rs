@@ -14,8 +14,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
+use crate::regexp::host::{Host, Problem};
 use core::ffi::c_int;
 
 use super::compile::BtProg;
@@ -23,12 +23,7 @@ use super::op::BtOp;
 use super::resume::resume;
 use super::single::match_one;
 use super::state::{BackPos, Braces, BtState, RegStack, capture_slot};
-use crate::getchar::state::GOT_INT;
-use crate::message::E_RE_CORR;
-use crate::message::{iemsg, internal_error};
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
-use crate::profile::profile_passed_limit;
 use crate::regexp::low_byte;
 use crate::regexp::{
     MAX_LIMIT, RS_BEHIND1, RS_BRANCH, RS_BRCPLX_LONG, RS_BRCPLX_MORE, RS_BRCPLX_SHORT, RS_MCLOSE,
@@ -50,23 +45,32 @@ const BRACE_COMPLEX: c_int = BtOp::BraceComplex.code();
 ///
 /// The caller's deadline, when it gave one, caps how long the search may
 /// run; the clock is only read every hundredth node.
-pub(crate) fn regmatch(rex: Rex, prog: BtProg<'_>, state: &mut BtState, start: usize) -> bool {
+pub(crate) fn regmatch<H: Host>(
+    rex: Rex<'_, H>,
+    prog: BtProg<'_>,
+    state: &mut BtState,
+    start: usize,
+) -> bool {
     // The working state is threaded down by `&mut`: `reg_save` and
     // `reg_restore` are called far too often to pay for a borrow each, and
     // the three fields are handed over separately so that saving *into* the
     // back-edge record does not borrow the whole of it.
-    state.begin();
+    state.begin(rex.host().max_pattern_kb());
     let BtState {
         stack,
         backpos,
         braces,
     } = state;
-    walk(rex, prog, stack, backpos, braces, start)
+    let matched = walk(rex, prog, stack, backpos, braces, start);
+    if stack.take_refused() {
+        rex.host().report(Problem::OutOfMemory);
+    }
+    matched
 }
 
 /// [`regmatch`]'s loop, with the working state already borrowed.
-fn walk(
-    rex: Rex,
+fn walk<H: Host>(
+    rex: Rex<'_, H>,
     prog: BtProg<'_>,
     stack: &mut RegStack,
     backpos: &mut BackPos,
@@ -76,25 +80,23 @@ fn walk(
     let mut scan = start;
     let mut tm_count = 0;
     let mut status;
-    let deadline = rex.deadline();
+    let deadline = rex.host().has_deadline();
 
     loop {
         reg_breakcheck(rex);
 
         // Walk forward until something needs deciding.
         loop {
-            if GOT_INT.get() || scan == 0 {
+            if rex.host().interrupted() || scan == 0 {
                 status = Verdict::Fail;
                 break;
             }
-            if let Some(deadline) = deadline
-                && {
-                    tm_count += 1;
-                    tm_count == 100
-                }
-            {
+            if deadline && {
+                tm_count += 1;
+                tm_count == 100
+            } {
                 tm_count = 0;
-                if profile_passed_limit(deadline) {
+                if rex.host().deadline_passed() {
                     rex.set_timed_out();
                     status = Verdict::Fail;
                     break;
@@ -146,7 +148,7 @@ fn walk(
             if scan == 0 {
                 // Should not happen. Providing a message and failing is
                 // better than a crash.
-                iemsg(gettext(E_RE_CORR));
+                rex.host().report(Problem::CorruptInternal);
             }
             return status == Verdict::Match;
         }
@@ -162,8 +164,8 @@ fn walk(
     clippy::too_many_arguments,
     reason = "the walk's working state, threaded down"
 )]
-fn push_frame(
-    rex: Rex,
+fn push_frame<H: Host>(
+    rex: Rex<'_, H>,
     prog: BtProg<'_>,
     stack: &mut RegStack,
     backpos: &mut BackPos,
@@ -275,7 +277,7 @@ fn push_frame(
                 brace.count = 0;
                 Verdict::Continue
             } else {
-                internal_error(c"BRACE_LIMITS");
+                rex.host().report(Problem::BraceLimits);
                 Verdict::Fail
             }
         }
@@ -325,7 +327,7 @@ fn push_frame(
         _ => {
             // Should not happen: the compiler emitted something the
             // matcher does not know.
-            iemsg(gettext(E_RE_CORR));
+            rex.host().report(Problem::CorruptInternal);
             Verdict::Fail
         }
     }
@@ -336,7 +338,13 @@ fn push_frame(
 ///
 /// `state` is a capture state and `no` a group number decoded from one of
 /// the capture opcodes: see [`capture_slot`].
-fn push_capture(rex: Rex, stack: &mut RegStack, state: RegState, scan: usize, no: u8) -> Verdict {
+fn push_capture<H: Host>(
+    rex: Rex<'_, H>,
+    stack: &mut RegStack,
+    state: RegState,
+    scan: usize,
+    no: u8,
+) -> Verdict {
     let slot = capture_slot(rex, state, usize::from(no));
     let Some(rp) = stack.push(state, scan) else {
         return Verdict::Fail;
@@ -352,8 +360,8 @@ fn push_capture(rex: Rex, stack: &mut RegStack, state: RegState, scan: usize, no
 /// whether the bound is greedy (`min <= max`) and on whether the minimum has
 /// been reached yet.
 ///
-fn brace_complex(
-    rex: Rex,
+fn brace_complex<H: Host>(
+    rex: Rex<'_, H>,
     stack: &mut RegStack,
     backpos: &mut BackPos,
     braces: &mut Braces,
@@ -397,8 +405,8 @@ fn brace_complex(
 /// `*`, `+` or `\{n,m}` around a `SIMPLE` item: count the matches in one go
 /// and push a frame that can give them back one at a time.
 ///
-fn counted_repeat(
-    rex: Rex,
+fn counted_repeat<H: Host>(
+    rex: Rex<'_, H>,
     prog: BtProg<'_>,
     stack: &mut RegStack,
     op: BtOp,
@@ -418,10 +426,10 @@ fn counted_repeat(
         rst.nextb = c_int::from(prog.byte(next, 3));
         rst.nextb_ic = if !rex.reg_ic() {
             rst.nextb
-        } else if Codepoint::new(rst.nextb).is_upper() {
-            Codepoint::new(rst.nextb).to_lower().get()
+        } else if rex.host().is_upper(Codepoint::new(rst.nextb)) {
+            rex.host().to_lower(Codepoint::new(rst.nextb)).get()
         } else {
-            Codepoint::new(rst.nextb).to_upper().get()
+            rex.host().to_upper(Codepoint::new(rst.nextb)).get()
         };
     }
     if op != BtOp::BraceSimple {
@@ -432,7 +440,7 @@ fn counted_repeat(
     }
 
     rst.count = super::repeat::regrepeat(rex, prog, scan + 3, rst.maxval);
-    if GOT_INT.get() {
+    if rex.host().interrupted() {
         return Verdict::Fail;
     }
     // A reversed bound (`\{-n,m}`) is the non-greedy form, and then the

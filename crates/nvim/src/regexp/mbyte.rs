@@ -6,16 +6,15 @@
 
 use crate::cstr;
 use crate::mbyte::Codepoint;
+use crate::regexp::host::Host;
 use crate::regexp::{byte_count, low_byte};
 use core::ffi::c_int;
 
 use super::Rex;
-use crate::charset::{is_word_at, vim_iswordc_buf};
 use crate::mbyte::GraphemeState;
 use crate::mbyte::{c_cluster_len, char_at, char_len, head_off, iscomposing, strnicmp_in};
 use crate::memory::{memchr_in, strchr_in, strlen_in};
 use crate::strings::find_char;
-use crate::winlayer::Buf;
 
 /// The base characters of U+FB20..U+FB4F, the Hebrew presentation forms, so
 /// that `\Z` can treat a precomposed form and its parts as equal. Entries
@@ -103,7 +102,7 @@ fn compare_prefix(s1: &[u8], s2: &[u8], n: usize) -> c_int {
 /// case fold or a decomposition changed the encoded length.
 ///
 /// Both are NUL-terminated slices; nothing past a terminator is read.
-pub(crate) fn cstrncmp(rex: Rex, s1: &[u8], s2: &[u8], n: &mut c_int) -> c_int {
+pub(crate) fn cstrncmp<H: Host>(rex: Rex<'_, H>, s1: &[u8], s2: &[u8], n: &mut c_int) -> c_int {
     // A negative count was a huge `size_t` upstream: no bound but the NUL.
     let bound = |n: c_int| usize::try_from(n).unwrap_or(usize::MAX);
     let mut result = if !rex.reg_ic() {
@@ -179,7 +178,7 @@ pub(crate) fn cstrncmp(rex: Rex, s1: &[u8], s2: &[u8], n: &mut c_int) -> c_int {
 /// # Panics
 /// If `s` does not end in a NUL.
 #[inline(always)]
-pub(crate) fn cstrchr(rex: Rex, s: &[u8], c: c_int) -> Option<usize> {
+pub(crate) fn cstrchr<H: Host>(rex: Rex<'_, H>, s: &[u8], c: c_int) -> Option<usize> {
     if !rex.reg_ic() && (0..0x80).contains(&c) {
         return u8::try_from(c).ok().and_then(|c| strchr_in(s, c));
     }
@@ -190,13 +189,13 @@ pub(crate) fn cstrchr(rex: Rex, s: &[u8], c: c_int) -> Option<usize> {
 /// byte: the string is all of it but that, so no search for the end is
 /// needed and the plain search is the C library's `memchr`.
 #[inline(always)]
-pub(crate) fn cstrchr_line(rex: Rex, rest: &[u8], c: c_int) -> Option<usize> {
+pub(crate) fn cstrchr_line<H: Host>(rex: Rex<'_, H>, rest: &[u8], c: c_int) -> Option<usize> {
     cstrchr_in(rex, &rest[..rest.len() - 1], c)
 }
 
 /// [`cstrchr`] over the string itself, its terminator left off.
 #[inline(always)]
-fn cstrchr_in(rex: Rex, text: &[u8], c: c_int) -> Option<usize> {
+fn cstrchr_in<H: Host>(rex: Rex<'_, H>, text: &[u8], c: c_int) -> Option<usize> {
     if rex.reg_ic() {
         find_char_ic(text, c)
     } else {
@@ -347,16 +346,6 @@ pub(crate) fn prefix_at(text: &[u8], i: usize, n: usize) -> &[u8] {
     let rest = text.get(i..).unwrap_or(&[]);
     let rest = &rest[..n.min(rest.len())];
     &rest[..nul_at(rest)]
-}
-
-/// Is the character `text` starts with a keyword character of `buffer`'s?
-/// [`is_word_at`] with ASCII answered first, without decoding.
-#[inline(always)]
-pub(crate) fn word_char_at(text: &[u8], buffer: Buf) -> bool {
-    match text.first() {
-        Some(&byte) if byte < 0x80 => vim_iswordc_buf(Codepoint::from(byte), buffer),
-        _ => is_word_at(text, buffer),
-    }
 }
 
 #[cfg(test)]

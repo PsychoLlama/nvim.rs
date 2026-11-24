@@ -24,7 +24,7 @@ use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 
 use crate::global_cell::GlobalCell;
-use crate::mbyte::{char_at, utf_class_tab, utf_printable, utf8len_tab};
+use crate::mbyte::{char_at, utf_printable, utf8len_tab};
 use crate::option::vars::{BREAKAT_FLAGS, DY_FLAGS, p_isf, p_isi, p_isp};
 use crate::options::OPT_DY_FLAG_UHEX;
 use crate::optionstr::OptStringRef;
@@ -330,14 +330,7 @@ pub fn vim_iswordc(c: Codepoint) -> bool {
 /// Characters past U+00FF are decided by their Unicode class instead.
 #[inline]
 pub fn vim_iswordc_tab(c: Codepoint, chartab: &[uint64_t; 4]) -> bool {
-    if c.get() >= 0x100 {
-        return utf_class_tab(c, chartab) >= 2;
-    }
-    // Below 0x100 here; a negative `c` is not a word character.
-    let Ok(byte) = u8::try_from(c) else {
-        return false;
-    };
-    byte > 0 && chartab[usize::from(byte >> 6)] & (1u64 << (byte & 0x3f)) != 0
+    unicode::WordSet(*chartab).contains(c)
 }
 
 /// Whether `c` belongs to a word in `buffer`.

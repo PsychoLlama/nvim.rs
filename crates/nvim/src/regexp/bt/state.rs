@@ -36,14 +36,11 @@
 #![forbid(unsafe_code)]
 
 use crate::global_cell::GlobalCell;
-use crate::message::emsg;
-use crate::option::vars::p_mmp;
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
+use crate::regexp::host::Host;
 use crate::regexp::{
-    BACKPOS_INITIAL, E_PATTERN_USES_MORE_MEMORY_THAN_MAXMEMPATTERN, MatchPos, NSUBEXP,
-    REGSTACK_INITIAL, RS_MCLOSE, RS_MOPEN, RS_ZOPEN, RegBehind, RegItem, RegStar, RegState, Rex,
-    SavedInput, Slot, reg_getline,
+    BACKPOS_INITIAL, MatchPos, NSUBEXP, REGSTACK_INITIAL, RS_MCLOSE, RS_MOPEN, RS_ZOPEN, RegBehind,
+    RegItem, RegStar, RegState, Rex, SavedInput, Slot, reg_getline,
 };
 use crate::types::Failed;
 
@@ -132,8 +129,8 @@ impl BtState {
     }
 
     /// Start a match with nothing remembered.
-    pub(crate) fn begin(&mut self) {
-        self.stack.begin();
+    pub(crate) fn begin(&mut self, limit_kb: i64) {
+        self.stack.begin(limit_kb);
         self.backpos.begin();
     }
 
@@ -223,7 +220,7 @@ impl BackPos {
     /// is now and reports whether it moved since the last time the walk was
     /// here — a loop that did not move can only spin, so `false` means the
     /// match has to fail at this node.
-    pub(crate) fn stepped(&mut self, rex: Rex, scan: usize) -> bool {
+    pub(crate) fn stepped<H: Host>(&mut self, rex: Rex<'_, H>, scan: usize) -> bool {
         let found = self.seen[..self.live].iter().position(|e| e.scan == scan);
         match found {
             Some(i) if rex.is_at(self.seen[i].pos) => false,
@@ -302,6 +299,9 @@ pub(crate) struct RegStack {
     /// `'maxmempattern'` (KiB), read once when the match begins rather than
     /// per frame pushed: a match runs no code that could set it.
     limit_kb: i64,
+    /// A push went over the limit: the matcher says so (E363) when the
+    /// attempt it abandoned returns.
+    refused: bool,
 }
 
 impl RegStack {
@@ -312,16 +312,18 @@ impl RegStack {
             behinds: Vec::new(),
             bytes: 0,
             limit_kb: i64::MAX,
+            refused: false,
         }
     }
 
     /// Start a match with an empty stack.
-    pub(crate) fn begin(&mut self) {
+    pub(crate) fn begin(&mut self, limit_kb: i64) {
         self.frames.clear();
         self.stars.clear();
         self.behinds.clear();
         self.bytes = 0;
-        self.limit_kb = p_mmp();
+        self.limit_kb = limit_kb;
+        self.refused = false;
         if self.frames.capacity() < KEEP_FRAMES {
             self.frames.reserve(KEEP_FRAMES);
         }
@@ -347,16 +349,21 @@ impl RegStack {
         self.frames.len()
     }
 
-    /// Would `bytes` more put the stack over 'maxmempattern'? Reports E363
-    /// and refuses if so: the matcher gives up the attempt where it stands,
+    /// Would `bytes` more put the stack over 'maxmempattern'? Refuses if
+    /// so, and the matcher reports E363: the matcher gives up the attempt where it stands,
     /// and the next start column tries (and says it) again, as upstream's
     /// does.
+    /// Did a push go over the limit since the match began? Asked once.
+    pub(crate) fn take_refused(&mut self) -> bool {
+        core::mem::take(&mut self.refused)
+    }
+
     fn charge(&mut self, bytes: usize) -> Result<(), Failed> {
         // 'maxmempattern' is bounded far below `i64::MAX`, so a stack that
         // does not fit in one is over any limit there could be.
         let kbytes = i64::try_from(self.bytes >> 10).unwrap_or(i64::MAX);
         if kbytes >= self.limit_kb {
-            emsg(gettext(E_PATTERN_USES_MORE_MEMORY_THAN_MAXMEMPATTERN));
+            self.refused = true;
             return Err(Failed);
         }
         self.bytes += bytes;
@@ -455,7 +462,7 @@ impl RegStack {
 /// caller that saves *into* the record ([`BackPos::stepped`]) would otherwise
 /// be borrowing it twice.
 #[inline(always)]
-pub(crate) fn reg_save(rex: Rex, backpos: &BackPos) -> SavedInput {
+pub(crate) fn reg_save<H: Host>(rex: Rex<'_, H>, backpos: &BackPos) -> SavedInput {
     SavedInput {
         pos: rex.here(),
         backpos_len: backpos.len(),
@@ -466,7 +473,7 @@ pub(crate) fn reg_save(rex: Rex, backpos: &BackPos) -> SavedInput {
 /// line if the match has moved off it since, and forget the loop positions
 /// discovered after it.
 #[inline(always)]
-pub(crate) fn reg_restore(rex: Rex, save: &SavedInput, backpos: &mut BackPos) {
+pub(crate) fn reg_restore<H: Host>(rex: Rex<'_, H>, save: &SavedInput, backpos: &mut BackPos) {
     if rex.multi() && rex.lnum() != save.pos.as_pos().lnum {
         rex.set_lnum(save.pos.as_pos().lnum);
         rex.set_line(reg_getline(rex, rex.lnum()).unwrap_or(b"\0"));
@@ -481,7 +488,7 @@ pub(crate) fn reg_restore(rex: Rex, save: &SavedInput, backpos: &mut BackPos) {
 /// # Panics
 /// If `no` is not a group, `\0`..`\9`; the compiler bounds the operand.
 #[inline(always)]
-pub(crate) fn capture_slot<'t>(rex: Rex<'t>, state: RegState, no: usize) -> Slot<'t> {
+pub(crate) fn capture_slot<'t, H: Host>(rex: Rex<'t, H>, state: RegState, no: usize) -> Slot<'t> {
     match state {
         RS_MOPEN => rex.start(no),
         RS_MCLOSE => rex.end(no),
@@ -493,7 +500,7 @@ pub(crate) fn capture_slot<'t>(rex: Rex<'t>, state: RegState, no: usize) -> Slot
 /// Move the current position into `slot`, keeping what it held in `savep` so
 /// the unwinder can put it back.
 #[inline(always)]
-pub(crate) fn save_capture(rex: Rex, savep: &mut MatchPos, slot: Slot) {
+pub(crate) fn save_capture<H: Host>(rex: Rex<'_, H>, savep: &mut MatchPos, slot: Slot) {
     *savep = slot.replace(rex.here());
 }
 
@@ -502,7 +509,7 @@ pub(crate) fn save_capture(rex: Rex, savep: &mut MatchPos, slot: Slot) {
 ///
 /// `need_clear_subexpr` means the captures have not been touched yet this
 /// match, and then there is nothing to copy — the flag alone restores them.
-pub(crate) fn save_subexpr(rex: Rex, behind: &mut RegBehind) {
+pub(crate) fn save_subexpr<H: Host>(rex: Rex<'_, H>, behind: &mut RegBehind) {
     behind.save_need_clear_subexpr = c_int_from(rex.need_clear_subexpr());
     if rex.need_clear_subexpr() {
         return;
@@ -512,7 +519,7 @@ pub(crate) fn save_subexpr(rex: Rex, behind: &mut RegBehind) {
 }
 
 /// Undo [`save_subexpr`].
-pub(crate) fn restore_subexpr(rex: Rex, behind: &RegBehind) {
+pub(crate) fn restore_subexpr<H: Host>(rex: Rex<'_, H>, behind: &RegBehind) {
     rex.set_need_clear_subexpr(behind.save_need_clear_subexpr != 0);
     if behind.save_need_clear_subexpr != 0 {
         return;

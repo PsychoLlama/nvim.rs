@@ -10,20 +10,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
+use crate::regexp::host::{Host, Problem};
 use crate::regexp::{ExtMatch, ExtMatchRef, TIME_CHECK_INTERVAL};
 use crate::types::LineNr;
 
 use super::compile::BtProg;
 use super::matcher::regmatch;
 use super::state::{BT_STATE, BtState};
-use crate::getchar::state::GOT_INT;
-use crate::message::{E_NULL, E_RE_CORR};
-use crate::message::{emsg, iemsg};
-use crate::os::cshim::gettext;
 use crate::os::libc::{int64_t, uint32_t};
-use crate::profile::profile_passed_limit;
 use crate::regexp::{
     BtRegProg, MatchPos, NSUBEXP, REGMAGIC, RF_ICASE, RF_ICOMBINE, RF_NOICASE, Rex, char_at_nul,
     cleanup_subexpr, cleanup_zsubexpr, cluster_len_at, cstrchr_line, cstrncmp, reg_getline,
@@ -44,7 +39,7 @@ fn rest_from(line: &[u8], col: ColNr) -> &[u8] {
 ///
 /// Answers how many lines the match spans, counting the one it starts in;
 /// zero for no match.
-fn regtry(rex: Rex, prog: BtProg, state: &mut BtState, at: usize) -> LineNr {
+fn regtry<H: Host>(rex: Rex<'_, H>, prog: BtProg, state: &mut BtState, at: usize) -> LineNr {
     rex.set_input(at);
     rex.set_need_clear_subexpr(true);
     rex.set_need_clear_zsubexpr(prog.has_z());
@@ -71,7 +66,7 @@ fn regtry(rex: Rex, prog: BtProg, state: &mut BtState, at: usize) -> LineNr {
 /// A `\zs` before the start, or a `\ze` before the end, can leave it unset;
 /// it then covers what the matcher actually walked. A buffer match counts
 /// its lines from the one it started on, so the start is on line zero.
-fn settle_group_zero(rex: Rex, col: ColNr) {
+fn settle_group_zero<H: Host>(rex: Rex<'_, H>, col: ColNr) {
     let kind = rex.pos_kind();
     let (start, end) = (rex.start(0), rex.end(0));
     if !start.get().is_set(kind) {
@@ -91,7 +86,7 @@ fn settle_group_zero(rex: Rex, col: ColNr) {
 /// Copy what the `\z(` groups matched into the set the highlighter reads.
 ///
 /// The match context must still be the one that filled the `\z` slots.
-fn z_captures(rex: Rex) -> ExtMatch {
+fn z_captures<H: Host>(rex: Rex<'_, H>) -> ExtMatch {
     let mut captures = ExtMatch::default();
     for i in 0..NSUBEXP as usize {
         let (start, end) = (rex.zstart(i).get().as_pos(), rex.zend(i).get().as_pos());
@@ -129,7 +124,7 @@ fn span(line: &[u8], start: ColNr, end: ColNr) -> &[u8] {
 /// Run the backtracking program `prog` over the match `rex` is set up for,
 /// starting at column `col`. Answers how many lines the match spans, zero
 /// for no match.
-pub(crate) fn bt_regexec(rex: Rex, prog: &BtRegProg, col: ColNr) -> LineNr {
+pub(crate) fn bt_regexec<H: Host>(rex: Rex<'_, H>, prog: &BtRegProg, col: ColNr) -> LineNr {
     // The working state is the cell's own between matches; this match
     // borrows it for its whole run -- nothing the matcher runs starts
     // another backtracking match -- and leaves it trimmed.
@@ -141,7 +136,12 @@ pub(crate) fn bt_regexec(rex: Rex, prog: &BtRegProg, col: ColNr) -> LineNr {
 }
 
 /// Match `rex`'s program against its first line, starting at `startcol`.
-fn bt_regexec_both(rex: Rex, prog: BtProg, state: &mut BtState, startcol: ColNr) -> LineNr {
+fn bt_regexec_both<H: Host>(
+    rex: Rex<'_, H>,
+    prog: BtProg,
+    state: &mut BtState,
+    startcol: ColNr,
+) -> LineNr {
     let mut col = startcol;
     // A buffer match starts on its line 0; a string match is already on its
     // string.
@@ -154,7 +154,9 @@ fn bt_regexec_both(rex: Rex, prog: BtProg, state: &mut BtState, startcol: ColNr)
     let mut retval = LineNr::ZERO;
     match line {
         Some(line) => {
-            if !magic_wrong(prog) && !(rex.reg_maxcol() > ColNr::ZERO && col >= rex.reg_maxcol()) {
+            if !magic_wrong(rex, prog)
+                && !(rex.reg_maxcol() > ColNr::ZERO && col >= rex.reg_maxcol())
+            {
                 // The pattern's own `\c`/`\C`/`\Z` override what the caller
                 // asked for.
                 if prog.regflags() & RF_ICASE as u32 != 0 {
@@ -179,7 +181,7 @@ fn bt_regexec_both(rex: Rex, prog: BtProg, state: &mut BtState, startcol: ColNr)
                 }
             }
         }
-        None => iemsg(gettext(E_NULL)),
+        None => rex.host().report(Problem::Null),
     }
 
     if retval > LineNr::ZERO {
@@ -190,9 +192,9 @@ fn bt_regexec_both(rex: Rex, prog: BtProg, state: &mut BtState, startcol: ColNr)
 }
 
 /// Has the program's magic number not survived? Reports so when it has not.
-fn magic_wrong(prog: BtProg<'_>) -> bool {
+fn magic_wrong<H: Host>(rex: Rex<'_, H>, prog: BtProg<'_>) -> bool {
     if prog.magic() != REGMAGIC {
-        emsg(gettext(E_RE_CORR));
+        rex.host().report(Problem::Corrupt);
         return true;
     }
     false
@@ -200,7 +202,7 @@ fn magic_wrong(prog: BtProg<'_>) -> bool {
 
 /// A `\ze` can put the end before the start; report an empty match rather
 /// than a backwards one.
-fn clamp_group_zero(rex: Rex) {
+fn clamp_group_zero<H: Host>(rex: Rex<'_, H>) {
     let kind = rex.pos_kind();
     let (start, end) = (rex.start(0).get(), rex.end(0));
     if end.get().is_before(start, kind) {
@@ -209,7 +211,7 @@ fn clamp_group_zero(rex: Rex) {
 }
 
 /// Does `line` hold the pattern's `regmust` run at or after `col`?
-fn has_regmust(rex: Rex, prog: BtProg, line: &[u8], col: ColNr) -> bool {
+fn has_regmust<H: Host>(rex: Rex<'_, H>, prog: BtProg, line: &[u8], col: ColNr) -> bool {
     let Some(run) = prog.regmust() else {
         return true;
     };
@@ -236,7 +238,7 @@ fn has_regmust(rex: Rex, prog: BtProg, line: &[u8], col: ColNr) -> bool {
 
 /// An anchored pattern can only match at `col`, and only if the character
 /// there is the one it starts with.
-fn try_anchored(rex: Rex, prog: BtProg, state: &mut BtState, col: ColNr) -> LineNr {
+fn try_anchored<H: Host>(rex: Rex<'_, H>, prog: BtProg, state: &mut BtState, col: ColNr) -> LineNr {
     let start = prog.regstart();
     let c = char_at_nul(rest_from(rex.line(), col), 0);
     let matches = start == 0
@@ -244,7 +246,7 @@ fn try_anchored(rex: Rex, prog: BtProg, state: &mut BtState, col: ColNr) -> Line
         || (rex.reg_ic()
             && (Codepoint::new(start).fold() == c.fold()
                 // Latin-1 has case pairs that do not fold together.
-                || (c < 255 && start < 255 && Codepoint::new(start).to_lower() == c.to_lower())));
+                || (c < 255 && start < 255 && rex.host().to_lower(Codepoint::new(start)) == rex.host().to_lower(c))));
     if matches {
         regtry(rex, prog, state, usize::try_from(col).unwrap_or(0))
     } else {
@@ -255,7 +257,12 @@ fn try_anchored(rex: Rex, prog: BtProg, state: &mut BtState, col: ColNr) -> Line
 /// Try every column from `col` on, until one matches or the line runs out.
 ///
 /// `col` comes back holding the column the reported match starts at.
-fn scan_columns(rex: Rex, prog: BtProg, state: &mut BtState, col: &mut ColNr) -> LineNr {
+fn scan_columns<H: Host>(
+    rex: Rex<'_, H>,
+    prog: BtProg,
+    state: &mut BtState,
+    col: &mut ColNr,
+) -> LineNr {
     let (retval, at) = scan_from(rex, prog, state, usize::try_from(*col).unwrap_or(0));
     *col = ColNr::try_from(at).unwrap_or(ColNr::MAX);
     retval
@@ -263,8 +270,8 @@ fn scan_columns(rex: Rex, prog: BtProg, state: &mut BtState, col: &mut ColNr) ->
 
 /// [`scan_columns`] over byte offsets, which is what the walk steps in:
 /// the answer, and the byte the last attempt started at.
-fn scan_from<'t>(
-    rex: Rex<'t>,
+fn scan_from<'t, H: Host>(
+    rex: Rex<'t, H>,
     prog: BtProg,
     state: &mut BtState,
     mut at: usize,
@@ -272,7 +279,7 @@ fn scan_from<'t>(
     let mut tm_count = 0;
     // The line from `at` on; past its end, its NUL.
     let rest = |line: &'t [u8], at: usize| line.get(at..).unwrap_or(&line[line.len() - 1..]);
-    while !GOT_INT.get() {
+    while !rex.host().interrupted() {
         // The pattern's first character is known: skip straight to the
         // next place it occurs.
         if prog.regstart() != 0 {
@@ -301,11 +308,11 @@ fn scan_from<'t>(
         }
         at += cluster_len_at(rest, 0);
 
-        if let Some(deadline) = rex.deadline() {
+        if rex.host().has_deadline() {
             tm_count += 1;
             if tm_count == TIME_CHECK_INTERVAL {
                 tm_count = 0;
-                if profile_passed_limit(deadline) {
+                if rex.host().deadline_passed() {
                     rex.set_timed_out();
                     return (LineNr::ZERO, at);
                 }

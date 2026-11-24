@@ -31,6 +31,7 @@ use super::{
     NFA_TOO_EXPENSIVE, NfaRegProg, RE_NOBREAK, REGMAGIC, REX_ALL, RF_HAD_EOL, RF_HASNL, RegExec,
     Rex, bt_regexec, nfa_regexec,
 };
+use super::{EditorEnv, EditorHost};
 use crate::message::emsg_not_now;
 use crate::message::{emsg, msg_str, verbose_enter, verbose_leave};
 use crate::option::vars::{P_RE, p_re, p_verbose};
@@ -155,7 +156,7 @@ impl OwnedProg {
     /// Run the program over the match `rex` is set up for, from column
     /// `col`: the engine the program came from runs it.
     #[inline(always)]
-    fn run(&self, rex: Rex, col: ColNr) -> c_int {
+    fn run(&self, rex: Rex<'_, EditorHost>, col: ColNr) -> c_int {
         match &self.0.program {
             Program::Bt(bt) => bt_regexec(rex, bt, col).get(),
             Program::Nfa(nfa) => nfa_regexec(rex, nfa, col),
@@ -250,11 +251,16 @@ pub(crate) fn vim_regcomp_ext(
     let buf = Buf::current();
 
     let program = if engine == BACKTRACKING_ENGINE {
-        bt_compile(expr, re_flags, buf, extmatch)?
+        bt_compile(expr, re_flags, &EditorEnv(buf), extmatch)?
     } else {
         let automatic = engine == AUTOMATIC_ENGINE;
         let auto = if automatic { RE_AUTO } else { 0 };
-        match nfa_regcomp(&mut RegCompiler::new(expr, re_flags + auto, buf, extmatch)) {
+        match nfa_regcomp(&mut RegCompiler::new(
+            expr,
+            re_flags + auto,
+            &EditorEnv(buf),
+            extmatch,
+        )) {
             Ok(mut nfa) => {
                 nfa.automatic = automatic;
                 Program::Nfa(nfa)
@@ -278,7 +284,7 @@ pub(crate) fn vim_regcomp_ext(
                     msg_str(expr);
                     verbose_leave();
                 }
-                bt_compile(expr, re_flags, buf, extmatch)?
+                bt_compile(expr, re_flags, &EditorEnv(buf), extmatch)?
             }
         }
     };
@@ -295,10 +301,10 @@ pub(crate) fn vim_regcomp_ext(
 fn bt_compile(
     expr: &CStr,
     re_flags: c_int,
-    buffer: Buf,
+    env: &EditorEnv,
     extmatch: c_int,
 ) -> Result<Program, Refused> {
-    let mut rc = RegCompiler::new(expr, re_flags, buffer, extmatch);
+    let mut rc = RegCompiler::new(expr, re_flags, env, extmatch);
     bt_regcomp(&mut rc).map(Program::Bt).map_err(|err| {
         err.report();
         if rc.code.too_long && !matches!(err, CompileError::TooLong) {
@@ -389,12 +395,11 @@ impl StringRun<'_> {
     #[inline(always)]
     fn once(&self, prog: &OwnedProg, matches: &mut RegMatch, firstlnum: LineNr) -> i32 {
         let zslots;
+        let host = EditorHost::new(*self.buffer, None, None);
         let setup = MatchSetup {
-            buf: self.buffer,
-            win: None,
+            host: &host,
             ic: matches.rm_ic,
             nobreak: prog.nobreak(),
-            deadline: None,
             ext_in: None,
             ext_out: None,
             zslots: if prog.has_z() {
@@ -600,12 +605,11 @@ fn walk_with<R>(
     // A recompile keeps the pattern, and with it its `\z(` groups and its
     // `RE_NOBREAK`: what is set up for the first program serves the next.
     let zslots;
+    let host = EditorHost::new(*buffer, win, tm.copied());
     let setup = MatchSetup {
-        buf: buffer,
-        win,
+        host: &host,
         ic,
         nobreak: prog.nobreak(),
-        deadline: tm.copied(),
         ext_in: io.input,
         ext_out: io.output.map(ExtOut::new),
         zslots: if prog.has_z() {
@@ -632,7 +636,7 @@ fn walk_with<R>(
 /// A buffer match set up by [`walk_lines`], run one line at a time.
 #[derive(Debug)]
 pub(crate) struct LineMatcher<'t> {
-    ctx: &'t RegExec<'t>,
+    ctx: &'t RegExec<'t, EditorHost>,
     prog: &'t mut OwnedProg,
     matchcol: &'t mut ColNr,
 }

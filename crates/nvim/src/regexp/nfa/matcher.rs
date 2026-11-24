@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::mbyte::Codepoint;
+use crate::regexp::host::Host;
 use crate::regexp::{NfaOp, TIME_CHECK_INTERVAL};
 use crate::types::{ColNr, LineNr};
 use core::ffi::c_int;
@@ -23,7 +24,6 @@ use super::program::{NfaRegProg, NfaState, StateId};
 use super::run::nfa_did_time_out;
 use super::step::{Run, Step, lookaround_held, step};
 use super::sub::{copy_sub, copy_sub_off, has_zsubexpr, match_follows_from};
-use crate::getchar::state::GOT_INT;
 use crate::regexp::{
     NFA_MAX_STATES, NFA_TOO_EXPENSIVE, PimResult, RegSubs, Rex, recursive_regmatch, reg_breakcheck,
     reg_nextline, skip_to_start,
@@ -35,8 +35,8 @@ use crate::regexp::{
 /// scratch set the threads carry; `listids` is scratch for a nested
 /// lookaround's generation counters. Returns 1 on a match, 0 on none, or
 /// `NFA_TOO_EXPENSIVE` when the pattern outgrew the automatic engine.
-pub(crate) fn nfa_regmatch(
-    rex: Rex,
+pub(crate) fn nfa_regmatch<H: Host>(
+    rex: Rex<'_, H>,
     prog: &NfaRegProg,
     start: StateId,
     submatch: &mut RegSubs,
@@ -44,7 +44,7 @@ pub(crate) fn nfa_regmatch(
     listids: &mut Vec<c_int>,
 ) -> c_int {
     reg_breakcheck(rex);
-    if GOT_INT.get() || nfa_did_time_out(rex) {
+    if rex.host().interrupted() || nfa_did_time_out(rex) {
         return 0;
     }
     rex.set_nfa_match(0);
@@ -98,7 +98,7 @@ pub(crate) fn nfa_regmatch(
 }
 
 /// Record where group 0 starts, `off` bytes past the input.
-fn record_match_start(rex: Rex, m: &mut RegSubs, off: c_int) {
+fn record_match_start<H: Host>(rex: Rex<'_, H>, m: &mut RegSubs, off: c_int) {
     m.norm.list[0].start = rex.at_offset(off);
     if rex.multi() {
         // The column a `:substitute` resumes scanning from.
@@ -108,9 +108,9 @@ fn record_match_start(rex: Rex, m: &mut RegSubs, off: c_int) {
 
 /// The main loop: one pass per input character, restarting threads at
 /// `entry`.
-fn scan<'p>(
-    rex: Rex,
-    list: &mut [ThreadList<'_, 'p>; 2],
+fn scan<'p, H: Host>(
+    rex: Rex<'_, H>,
+    list: &mut [ThreadList<'_, 'p, H>; 2],
     entry: &'p NfaState,
     toplevel: bool,
     run: &mut Run<'_, 'p>,
@@ -158,7 +158,7 @@ fn scan<'p>(
         let mut listidx: c_int = 0;
         while usize::try_from(listidx).is_ok_and(|idx| idx < thislist.len()) {
             reg_breakcheck(rex);
-            if GOT_INT.get() || out_of_time(rex) {
+            if rex.host().interrupted() || out_of_time(rex) {
                 break;
             }
             let outcome = step(
@@ -207,7 +207,7 @@ fn scan<'p>(
             reg_nextline(rex);
         }
         reg_breakcheck(rex);
-        if GOT_INT.get() || out_of_time(rex) {
+        if rex.host().interrupted() || out_of_time(rex) {
             return;
         }
     }
@@ -215,15 +215,15 @@ fn scan<'p>(
 
 /// Has the caller's time limit passed? Checked one character in
 /// [`TIME_CHECK_INTERVAL`], because reading the clock is not free.
-fn out_of_time(rex: Rex) -> bool {
-    if rex.deadline().is_none() || !rex.time_check_due(TIME_CHECK_INTERVAL) {
+fn out_of_time<H: Host>(rex: Rex<'_, H>) -> bool {
+    if !rex.host().has_deadline() || !rex.time_check_due(TIME_CHECK_INTERVAL) {
         return false;
     }
     nfa_did_time_out(rex)
 }
 
 /// Does the lookaround being matched still have input left on a later line?
-fn sub_match_spans_lines(rex: Rex) -> bool {
+fn sub_match_spans_lines<H: Host>(rex: Rex<'_, H>) -> bool {
     rex.nfa_endp()
         .is_some_and(|endp| rex.multi() && rex.lnum() < endp.as_pos().lnum)
 }
@@ -233,10 +233,10 @@ fn sub_match_spans_lines(rex: Rex) -> bool {
 /// A thread carrying a postponed lookaround has to settle it first: the
 /// lookaround is run here, once whatever came after it has proved itself.
 /// Returns false when the lists could not grow.
-fn deliver<'p>(
-    rex: Rex,
-    thislist: &mut ThreadList<'_, 'p>,
-    nextlist: &mut ThreadList<'_, 'p>,
+fn deliver<'p, H: Host>(
+    rex: Rex<'_, H>,
+    thislist: &mut ThreadList<'_, 'p, H>,
+    nextlist: &mut ThreadList<'_, 'p, H>,
     listidx: &mut c_int,
     run: &mut Run<'_, 'p>,
     clen: c_int,
@@ -334,11 +334,11 @@ fn deliver<'p>(
 /// is reported as `NFA_TOO_EXPENSIVE` so the caller falls back to the
 /// backtracking engine rather than believing there was no match.
 /// `entry` is where a thread starts.
-fn restart<'p>(
-    rex: Rex,
+fn restart<'p, H: Host>(
+    rex: Rex<'_, H>,
     entry: &'p NfaState,
     toplevel: bool,
-    nextlist: &mut ThreadList<'_, 'p>,
+    nextlist: &mut ThreadList<'_, 'p, H>,
     run: &mut Run<'_, 'p>,
     clen: c_int,
 ) -> bool {
@@ -380,9 +380,9 @@ fn restart<'p>(
 
 /// Put `state` on the next list, reporting `NFA_TOO_EXPENSIVE` if it would
 /// not fit.
-fn seed<'p>(
-    rex: Rex,
-    nextlist: &mut ThreadList<'_, 'p>,
+fn seed<'p, H: Host>(
+    rex: Rex<'_, H>,
+    nextlist: &mut ThreadList<'_, 'p, H>,
     state: &'p NfaState,
     run: &mut Run<'_, 'p>,
     clen: c_int,
@@ -396,7 +396,7 @@ fn seed<'p>(
 }
 
 /// Is there anywhere left for a match to start?
-fn wants_restart(rex: Rex, toplevel: bool, clen: c_int) -> bool {
+fn wants_restart<H: Host>(rex: Rex<'_, H>, toplevel: bool, clen: c_int) -> bool {
     // The outer match may start at any column of the first line, up to
     // 'reg_maxcol' where the caller set one.
     if toplevel

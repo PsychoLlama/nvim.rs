@@ -22,7 +22,6 @@ use crate::regexp::{
     ungetchr, unmagic,
 };
 
-use crate::winlayer::Win;
 /// `\z(`, `\z1`..`\z9`, `\zs` and `\ze`.
 pub(crate) fn z_atom(rc: &mut RegCompiler, flagp: &mut c_int) -> Compiled<Node> {
     match low_byte(unmagic(getchr(rc))) {
@@ -261,7 +260,7 @@ fn compare_atom(
     let ret = match low_byte(c) {
         b'l' => {
             if cur {
-                n = cursor_value(b'l');
+                n = cursor_value(rc, b'l');
             }
             let ret = rc.code.node(BtOp::ReLnum);
             // A line assertion matches an empty string, so a `^` after it is
@@ -273,13 +272,13 @@ fn compare_atom(
         }
         b'c' => {
             if cur {
-                n = cursor_value(b'c');
+                n = cursor_value(rc, b'c');
             }
             rc.code.node(BtOp::ReCol)
         }
         _ => {
             if cur {
-                n = cursor_value(b'v');
+                n = cursor_value(rc, b'v');
             }
             rc.code.node(BtOp::ReVcol)
         }
@@ -291,18 +290,12 @@ fn compare_atom(
 
 /// The cursor's own line, column or virtual column, as `\%.l`, `\%.c` and
 /// `\%.v` read it at compile time. Columns are one-based in a pattern.
-fn cursor_value(kind: u8) -> uint32_t {
-    let win = Win::current();
+fn cursor_value(rc: &RegCompiler, kind: u8) -> uint32_t {
+    let at = rc.env.cursor_at();
     match kind {
-        b'l' => win.cursor().lnum().get().cast_unsigned(),
-        b'c' => win.cursor().col().get().cast_unsigned() + 1,
+        b'l' => at.lnum.get().cast_unsigned(),
+        b'c' => at.col.get().cast_unsigned() + 1,
         // The last screen column of the character under the cursor.
-        _ => {
-            win.virtual_vcol_span_at(win.w_cursor())
-                .1
-                .get()
-                .cast_unsigned()
-                + 1
-        }
+        _ => at.vcol.get().cast_unsigned() + 1,
     }
 }

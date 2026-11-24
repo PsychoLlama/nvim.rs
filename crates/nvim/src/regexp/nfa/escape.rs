@@ -18,7 +18,6 @@ use crate::regexp::{
     getoctchrs, pat_byte, peekchr, re_mult_next, spelled, unmagic,
 };
 
-use crate::winlayer::Win;
 /// `\z`: the highlighter's own captures, plus `\zs`/`\ze`.
 pub(crate) fn z_atom(rc: &mut RegCompiler) -> Parsed {
     let c = unmagic(getchr(rc));
@@ -188,7 +187,7 @@ fn position_atom(rc: &mut RegCompiler, cmp: c_int, save_prev_at_start: c_int) ->
         match unit {
             b'l' => {
                 if cur {
-                    n = cursor_lnum();
+                    n = i64::from(rc.env.cursor_at().lnum);
                 }
                 rc.post.emit(compare(
                     cmp,
@@ -204,7 +203,7 @@ fn position_atom(rc: &mut RegCompiler, cmp: c_int, save_prev_at_start: c_int) ->
             }
             b'c' => {
                 if cur {
-                    n = cursor_col() + 1;
+                    n = i64::from(rc.env.cursor_at().col) + 1;
                 }
                 rc.post.emit(compare(
                     cmp,
@@ -215,7 +214,7 @@ fn position_atom(rc: &mut RegCompiler, cmp: c_int, save_prev_at_start: c_int) ->
             }
             _ => {
                 if cur {
-                    n = cursor_vcol() + 1;
+                    n = i64::from(rc.env.cursor_at().vcol) + 1;
                 }
                 rc.post.emit(compare(
                     cmp,
@@ -249,18 +248,4 @@ fn position_atom(rc: &mut RegCompiler, cmp: c_int, save_prev_at_start: c_int) ->
     }
 
     Err(CompileError::UnknownPercentOperator(low_byte(unmagic(c))))
-}
-
-fn cursor_lnum() -> i64 {
-    i64::from(Win::current().cursor().lnum())
-}
-
-fn cursor_col() -> i64 {
-    i64::from(Win::current().cursor().col())
-}
-
-fn cursor_vcol() -> i64 {
-    // The last column the character under the cursor covers.
-    let win = Win::current();
-    i64::from(win.virtual_vcol_span(win.cursor()).1)
 }

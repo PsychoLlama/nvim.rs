@@ -27,18 +27,15 @@
 use crate::regexp::NfaOp;
 use crate::regexp::NotAnOpcode;
 use crate::regexp::byte_count;
+use crate::regexp::host::{Host, Problem};
 use crate::types::{ColNr, Failed};
 use core::cell::Cell;
 use core::ffi::c_int;
 
 use super::program::{NfaState, StateId, States};
 use super::sub::{copy_pim, copy_sub, has_backref, has_zsubexpr, pim_equal, slots, sub_equal};
-use crate::message::emsg;
-use crate::option::vars::p_mmp;
-use crate::os::cshim::gettext;
 use crate::regexp::{
-    ADDSTATE_HERE_OFFSET, Capture, E_PATTERN_USES_MORE_MEMORY_THAN_MAXMEMPATTERN, MatchPos,
-    NSUBEXP, PimResult, PosKind, RegSub, RegSubs, Rex,
+    ADDSTATE_HERE_OFFSET, Capture, MatchPos, NSUBEXP, PimResult, PosKind, RegSub, RegSubs, Rex,
 };
 
 /// How deep `addstate` may follow itself before giving up. A machine with a
@@ -173,7 +170,7 @@ fn relabel<'a, 'b>(mut list: Vec<NfaThread<'a>>) -> Vec<NfaThread<'b>> {
 /// The threads alive at one input position, in the priority order the
 /// submatch rules need: the first thread to reach `NFA_MATCH` wins.
 #[derive(Debug)]
-pub(crate) struct ThreadList<'t, 'p> {
+pub(crate) struct ThreadList<'t, 'p, H: Host> {
     /// The slots that have ever been used. Everything below `n` is live;
     /// everything from `n` to the end is a slot a previous character left
     /// behind and this one may reuse.
@@ -192,23 +189,23 @@ pub(crate) struct ThreadList<'t, 'p> {
     pub(crate) has_pim: bool,
     /// The match this list belongs to. A list is built for one match and
     /// discarded with it, so the context is the list's, not each walk's.
-    pub(crate) rex: Rex<'t>,
+    pub(crate) rex: Rex<'t, H>,
     /// The states of the program running it, which the threads name.
     pub(crate) states: States<'p>,
 }
 
-impl<'t, 'p> ThreadList<'t, 'p> {
+impl<'t, 'p, H: Host> ThreadList<'t, 'p, H> {
     /// A list for the match `rex` describes, holding `slots` threads before
     /// it has to grow.
     ///
     /// The storage comes from `spare`, the running program's, and goes back
     /// there with [`ThreadList::release`].
     pub(crate) fn new(
-        rex: Rex<'t>,
+        rex: Rex<'t, H>,
         states: States<'p>,
         spare: &SpareLists,
         slots: usize,
-    ) -> ThreadList<'t, 'p> {
+    ) -> ThreadList<'t, 'p, H> {
         let mut threads = spare.take();
         threads.reserve_exact(slots);
         ThreadList {
@@ -261,8 +258,10 @@ impl<'t, 'p> ThreadList<'t, 'p> {
     /// gives up, as upstream's does.
     fn grow(&mut self) -> Result<(), Failed> {
         let newlen = self.slots * 3 / 2 + 50;
-        if i64::try_from((newlen * NFA_THREAD_BYTES) >> 10).unwrap_or(i64::MAX) >= p_mmp() {
-            emsg(gettext(E_PATTERN_USES_MORE_MEMORY_THAN_MAXMEMPATTERN));
+        if i64::try_from((newlen * NFA_THREAD_BYTES) >> 10).unwrap_or(i64::MAX)
+            >= self.rex.host().max_pattern_kb()
+        {
+            self.rex.host().report(Problem::OutOfMemory);
             return Err(Failed);
         }
         self.threads.reserve_exact(newlen - self.threads.len());
@@ -350,8 +349,8 @@ impl<'t, 'p> ThreadList<'t, 'p> {
 ///
 /// Returns false when the list could not grow, which the match loop reports
 /// as `NFA_TOO_EXPENSIVE`.
-pub(crate) fn addstate<'p>(
-    l: &mut ThreadList<'_, 'p>,
+pub(crate) fn addstate<'p, H: Host>(
+    l: &mut ThreadList<'_, 'p, H>,
     state: &'p NfaState,
     subs: &mut RegSubs,
     pim: Option<&NfaPim<'p>>,
@@ -369,8 +368,8 @@ pub(crate) fn addstate<'p>(
 ///
 /// `subs` must be the caller's own copy of the thread's captures: the shuffle
 /// below both reads and rewrites the list, so nothing may point into it.
-pub(crate) fn addstate_here<'p>(
-    l: &mut ThreadList<'_, 'p>,
+pub(crate) fn addstate_here<'p, H: Host>(
+    l: &mut ThreadList<'_, 'p, H>,
     state: &'p NfaState,
     subs: &mut RegSubs,
     pim: Option<&NfaPim<'p>>,
@@ -414,8 +413,8 @@ pub(crate) fn addstate_here<'p>(
 }
 
 /// The body of [`addstate`], with the recursion depth it has reached.
-fn walk<'p>(
-    l: &mut ThreadList<'_, 'p>,
+fn walk<'p, H: Host>(
+    l: &mut ThreadList<'_, 'p, H>,
     s: &'p NfaState,
     subs: &mut RegSubs,
     pim: Option<&NfaPim<'p>>,
@@ -499,8 +498,8 @@ enum Place {
 }
 
 /// Put `state` on `l` unless it is already there.
-fn place<'p>(
-    l: &mut ThreadList<'_, 'p>,
+fn place<'p, H: Host>(
+    l: &mut ThreadList<'_, 'p, H>,
     s: &'p NfaState,
     subs: &RegSubs,
     pim: Option<&NfaPim<'p>>,
@@ -544,7 +543,7 @@ fn place<'p>(
 ///
 /// The extra condition is upstream's: inside a multi-line lookaround the
 /// `^` may belong to a later line than the one the lookaround started on.
-fn past_line_start(rex: Rex) -> bool {
+fn past_line_start<H: Host>(rex: Rex<'_, H>) -> bool {
     let endp = rex.nfa_endp();
     rex.input() > 0
         && rex.byte() != 0
@@ -557,8 +556,8 @@ fn past_line_start(rex: Rex) -> bool {
 /// `c` is `state`'s opcode, which [`walk`] has already read: converting it
 /// twice per state is measurable in this loop.
 #[allow(clippy::too_many_arguments)]
-fn follow<'p>(
-    l: &mut ThreadList<'_, 'p>,
+fn follow<'p, H: Host>(
+    l: &mut ThreadList<'_, 'p, H>,
     c: Result<NfaOp, NotAnOpcode>,
     out: StateId,
     out1: StateId,
@@ -602,7 +601,7 @@ fn follow<'p>(
 }
 
 /// Has a `\ze` already put group 0's end somewhere?
-fn has_zend_set(rex: Rex, subs: &RegSubs) -> bool {
+fn has_zend_set<H: Host>(rex: Rex<'_, H>, subs: &RegSubs) -> bool {
     rex.nfa_has_zend() && subs.norm.list[0].end.is_set(rex.pos_kind())
 }
 
@@ -685,8 +684,8 @@ enum Saved {
 // `ADDSTATE_MAX_DEPTH` deep through that frame -- a test thread's stack
 // overflowed.
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn open<'p>(
-    l: &mut ThreadList<'_, 'p>,
+fn open<'p, H: Host>(
+    l: &mut ThreadList<'_, 'p, H>,
     c: NfaOp,
     out: StateId,
     subs: &mut RegSubs,
@@ -742,8 +741,8 @@ fn open<'p>(
 // `ADDSTATE_MAX_DEPTH` deep through that frame -- a test thread's stack
 // overflowed.
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn close<'p>(
-    l: &mut ThreadList<'_, 'p>,
+fn close<'p, H: Host>(
+    l: &mut ThreadList<'_, 'p, H>,
     c: NfaOp,
     out: StateId,
     subs: &mut RegSubs,

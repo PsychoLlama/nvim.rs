@@ -9,9 +9,7 @@
 #![forbid(unsafe_code)]
 
 use super::compile::Node;
-use crate::charset::vim_iswordc_buf;
 use crate::cstr;
-use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::regexp::RegCompiler;
 use core::ffi::c_int;
@@ -20,7 +18,6 @@ use super::equi_class::reg_equi_class;
 use super::op::BtOp;
 use super::piece::coll_get_char;
 use crate::ascii::{ascii_isdigit, ascii_isxdigit};
-use crate::charset::{vim_is_ident_char, vim_isfilec, vim_isprintc};
 use crate::mbyte::utf_char2len;
 use crate::regexp::{
     CharClass, CompileError, Compiled, ESC, HASNL, HASWIDTH, MAGIC_OFF, REGEXP_ABBR,
@@ -291,13 +288,13 @@ fn in_class(rc: &RegCompiler, class: CharClass, c: c_int) -> bool {
         Punct => ascii(u8::is_ascii_punctuation),
         // U+00AA and U+00BA are the ordinal indicators: lowercase
         // letters, but not the lower half of a case pair.
-        Lower => Codepoint::new(c).is_lower() && c != 170 && c != 186,
-        Print => vim_isprintc(Codepoint::new(c)),
-        Upper => Codepoint::new(c).is_upper(),
+        Lower => rc.env.is_lower(Codepoint::new(c)) && c != 170 && c != 186,
+        Print => rc.env.is_print(Codepoint::new(c)),
+        Upper => rc.env.is_upper(Codepoint::new(c)),
         Xdigit => ascii_isxdigit(c),
-        Ident => vim_is_ident_char(Codepoint::new(c)),
-        Keyword => vim_iswordc_buf(Codepoint::new(c), rc.buf),
-        Fname => vim_isfilec(Codepoint::new(c)),
+        Ident => rc.env.is_ident(Codepoint::new(c)),
+        Keyword => rc.env.words().contains(Codepoint::new(c)),
+        Fname => rc.env.is_fname(Codepoint::new(c)),
         _ => false,
     }
 }

@@ -12,6 +12,7 @@ use crate::regexp::ExtMatch;
 use crate::regexp::ExtMatchRef;
 use crate::regexp::RF_HAD_EOL;
 use crate::regexp::RegCompiler;
+use crate::regexp::host::{Host, Problem};
 use crate::types::LineNr;
 use core::ffi::c_int;
 
@@ -22,9 +23,6 @@ use super::matcher::nfa_regmatch;
 use super::parse::re2post;
 use super::run::{find_match_text, skip_to_start};
 use super::sub::{clear_sub, slots};
-use crate::message::E_NULL;
-use crate::message::iemsg;
-use crate::os::cshim::gettext;
 use crate::regexp::{
     MatchPos, NFA_TOO_EXPENSIVE, NfaRegProg, REX_SET, RF_ICASE, RF_ICOMBINE, RF_NOICASE, RegSubs,
     Rex, TimeBudget, cleanup_subexpr, cleanup_zsubexpr, reg_getline,
@@ -35,7 +33,7 @@ use crate::types::{ColNr, LPos};
 ///
 /// Returns 0 for no match, `NFA_TOO_EXPENSIVE`, or one more than the line
 /// the match ended on.
-fn nfa_regtry(rex: Rex, prog: &NfaRegProg, col: ColNr) -> c_int {
+fn nfa_regtry<H: Host>(rex: Rex<'_, H>, prog: &NfaRegProg, col: ColNr) -> c_int {
     let mut subs = BLANK_SUBS;
     let mut m = BLANK_SUBS;
     rex.set_col(col);
@@ -66,7 +64,7 @@ fn nfa_regtry(rex: Rex, prog: &NfaRegProg, col: ColNr) -> c_int {
 }
 
 /// Copy the capture positions into the match's slots.
-fn report_match(rex: Rex, subs: &RegSubs, col: ColNr) {
+fn report_match<H: Host>(rex: Rex<'_, H>, subs: &RegSubs, col: ColNr) {
     let (starts, ends) = (
         rex.starts().as_array_of_cells(),
         rex.ends().as_array_of_cells(),
@@ -100,7 +98,7 @@ fn report_match(rex: Rex, subs: &RegSubs, col: ColNr) {
 }
 
 /// Copy what the `\z(` groups matched into the set the highlighter reads.
-fn z_captures(rex: Rex, subs: &RegSubs) -> ExtMatch {
+fn z_captures<H: Host>(rex: Rex<'_, H>, subs: &RegSubs) -> ExtMatch {
     let mut captures = ExtMatch::default();
     // Group 0 is the whole match, which the highlighter does not want.
     for (i, &capture) in subs
@@ -143,7 +141,7 @@ fn z_captures(rex: Rex, subs: &RegSubs) -> ExtMatch {
 /// at column `col`. Returns 0 for no match, `NFA_TOO_EXPENSIVE` when the
 /// pattern has to go to the backtracking engine, or one more than the line
 /// the match ended on.
-pub(crate) fn nfa_regexec(rex: Rex, prog: &NfaRegProg, startcol: ColNr) -> c_int {
+pub(crate) fn nfa_regexec<H: Host>(rex: Rex<'_, H>, prog: &NfaRegProg, startcol: ColNr) -> c_int {
     let mut col = startcol;
     let line = if rex.multi() {
         reg_getline(rex, LineNr::ZERO)
@@ -180,7 +178,7 @@ pub(crate) fn nfa_regexec(rex: Rex, prog: &NfaRegProg, startcol: ColNr) -> c_int
                 Attempt::Done(retval) => return retval,
             };
         }
-        None => iemsg(gettext(E_NULL)),
+        None => rex.host().report(Problem::Null),
     }
 
     if retval > 0 {
@@ -208,7 +206,7 @@ enum Attempt {
 }
 
 /// The shortcuts, and the match itself.
-fn try_match(rex: Rex, prog: &NfaRegProg, col: &mut ColNr) -> Attempt {
+fn try_match<H: Host>(rex: Rex<'_, H>, prog: &NfaRegProg, col: &mut ColNr) -> Attempt {
     // An anchored pattern can only match at the start of the line.
     if prog.reganch && *col > ColNr::ZERO {
         return Attempt::Done(0);

@@ -9,22 +9,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
+use crate::regexp::host::{Host, Problem};
 use core::ffi::c_int;
 
 use super::compile::BtProg;
 use super::op::BtOp;
 use crate::ascii::ascii_isdigit;
-use crate::charset::{vim_is_ident_char, vim_isfilec, vim_isprintc};
-use crate::getchar::state::GOT_INT;
-use crate::message::E_RE_CORR;
-use crate::message::iemsg;
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
-use crate::regexp::{
-    ByteClass, RI_FLAGS, Rex, char_at_nul, cluster_len_at, cstrchr, reg_nextline, word_char_at,
-};
+use crate::regexp::{ByteClass, RI_FLAGS, Rex, char_at_nul, cluster_len_at, cstrchr, reg_nextline};
 
 /// What stepping onto the next line produced.
 #[derive(Debug)]
@@ -44,7 +37,12 @@ enum Line {
 /// The walk holds the line it is on and an offset into it, and takes the
 /// line again from the match only when it crosses onto the next one: the
 /// per-character loops index one slice.
-pub(crate) fn regrepeat(rex: Rex, prog: BtProg<'_>, p: usize, maxcount: int64_t) -> int64_t {
+pub(crate) fn regrepeat<H: Host>(
+    rex: Rex<'_, H>,
+    prog: BtProg<'_>,
+    p: usize,
+    maxcount: int64_t,
+) -> int64_t {
     let opcode = BtOp::decode(prog.op_byte(p));
     let opnd = prog.operand(p);
 
@@ -61,7 +59,7 @@ pub(crate) fn regrepeat(rex: Rex, prog: BtProg<'_>, p: usize, maxcount: int64_t)
         crosses_lines: false,
     };
     let Ok((op, crosses_lines)) = opcode else {
-        iemsg(gettext(E_RE_CORR));
+        rex.host().report(Problem::CorruptInternal);
         return walk.finish();
     };
     walk.crosses_lines = crosses_lines;
@@ -82,23 +80,23 @@ pub(crate) fn regrepeat(rex: Rex, prog: BtProg<'_>, p: usize, maxcount: int64_t)
 
         // `\i`/`\I`: 'isident' characters.
         BtOp::Ident | BtOp::Sident => walk.class(false, |text: &[u8]| {
-            vim_is_ident_char(char_at_nul(text, 0)) && digit_ok(text)
+            rex.host().is_ident(char_at_nul(text, 0)) && digit_ok(text)
         }),
 
         // `\k`/`\K`: 'iskeyword' characters, which are buffer-local.
         BtOp::Kword | BtOp::Skword => walk.class(false, |text: &[u8]| {
-            word_char_at(text, rex.reg_buf()) && digit_ok(text)
+            rex.host().words().contains_at(text) && digit_ok(text)
         }),
 
         // `\f`/`\F`: 'isfname' characters.
         BtOp::Fname | BtOp::Sfname => walk.class(false, |text: &[u8]| {
-            vim_isfilec(char_at_nul(text, 0)) && digit_ok(text)
+            rex.host().is_fname(char_at_nul(text, 0)) && digit_ok(text)
         }),
 
         // `\p`/`\P`: printable characters. This one tests for the end of
         // the line before the class, where the three above do it after.
         BtOp::Print | BtOp::Sprint => walk.class(true, |text: &[u8]| {
-            vim_isprintc(char_at_nul(text, 0)) && digit_ok(text)
+            rex.host().is_print(char_at_nul(text, 0)) && digit_ok(text)
         }),
 
         BtOp::Exactly => walk.exactly(opnd[0]),
@@ -110,7 +108,7 @@ pub(crate) fn regrepeat(rex: Rex, prog: BtProg<'_>, p: usize, maxcount: int64_t)
         // Everything else is one of the `RI_*` byte classes.
         _ => {
             let Some((mask, positive)) = byte_class(op) else {
-                iemsg(gettext(E_RE_CORR));
+                rex.host().report(Problem::CorruptInternal);
                 return walk.finish();
             };
             walk.bytes(mask, positive);
@@ -122,8 +120,8 @@ pub(crate) fn regrepeat(rex: Rex, prog: BtProg<'_>, p: usize, maxcount: int64_t)
 
 /// One [`regrepeat`] count in progress: the line the walk is on, the
 /// offset into it, and the matches so far.
-struct Count<'t> {
-    rex: Rex<'t>,
+struct Count<'t, H: Host> {
+    rex: Rex<'t, H>,
     line: &'t [u8],
     scan: usize,
     count: int64_t,
@@ -132,7 +130,7 @@ struct Count<'t> {
     crosses_lines: bool,
 }
 
-impl Count<'_> {
+impl<H: Host> Count<'_, H> {
     /// Leave `rex.input` at the walk's position and answer the count.
     fn finish(&self) -> int64_t {
         self.rex.set_input(self.scan);
@@ -210,8 +208,8 @@ impl Count<'_> {
     /// (`use_multibytecode` sends the rest to `MULTIBYTECODE`).
     fn exactly(&mut self, want: u8) {
         if self.rex.reg_ic() {
-            let upper = Codepoint::from(want).to_upper();
-            let lower = Codepoint::from(want).to_lower();
+            let upper = self.rex.host().to_upper(Codepoint::from(want));
+            let lower = self.rex.host().to_lower(Codepoint::from(want));
             while self.count < self.maxcount
                 && (c_int::from(self.byte()) == upper.get()
                     || c_int::from(self.byte()) == lower.get())
@@ -296,7 +294,7 @@ impl Count<'_> {
                 reg_nextline(rex);
             }
             (self.line, self.scan) = (rex.line(), rex.input());
-            if GOT_INT.get() {
+            if rex.host().interrupted() {
                 break;
             }
         }
@@ -339,12 +337,12 @@ impl Count<'_> {
 // Inline, as the closure it was: called out of line from the five walks
 // it cost rebench `bt` +0.10 % (measured, callgrind on line tables).
 #[inline]
-fn next_line(rex: Rex, crosses_lines: bool) -> Line {
+fn next_line<H: Host>(rex: Rex<'_, H>, crosses_lines: bool) -> Line {
     if !rex.multi() || !crosses_lines || rex.lnum() > rex.reg_maxline() || rex.reg_line_lbr() {
         return Line::End;
     }
     reg_nextline(rex);
-    if GOT_INT.get() {
+    if rex.host().interrupted() {
         Line::Interrupted
     } else {
         Line::Crossed
