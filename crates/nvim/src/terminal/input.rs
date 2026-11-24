@@ -38,17 +38,17 @@ use crate::options::{
 };
 use crate::types::{Key, KeyKind};
 
-use crate::vterm::keycodes::{VTermKey, VTermModifier};
-use crate::vterm::types::VTerm;
 use crate::winlayer::graph::switch_to;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
+use vterm::keycodes::{VTermKey, VTermModifier};
+use vterm::types::VTerm;
 
 use super::refresh::invalidate_terminal;
 use super::{Term, terminal_send, with_vt};
 // vterm's key names, from libvterm's `VTermKey`. Function keys are not
 // named individually: they are `FUNCTION_0 + n`, see [`function_key`].
-use crate::vterm::vterm::{
+use vterm::vterm::{
     VTERM_KEY_BACKSPACE, VTERM_KEY_DEL, VTERM_KEY_DOWN, VTERM_KEY_END, VTERM_KEY_ENTER,
     VTERM_KEY_ESCAPE, VTERM_KEY_FUNCTION_0, VTERM_KEY_HOME, VTERM_KEY_INS, VTERM_KEY_KP_0,
     VTERM_KEY_KP_1, VTERM_KEY_KP_2, VTERM_KEY_KP_3, VTERM_KEY_KP_4, VTERM_KEY_KP_5, VTERM_KEY_KP_6,
@@ -447,7 +447,6 @@ pub(super) fn send_mouse_event(term: Term, c: Key) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vterm::vterm::OutputSink;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -462,13 +461,13 @@ mod tests {
     /// The bytes the child is sent for `key` with `mods`.
     fn bytes(key: Key, mods: ModMask) -> Vec<u8> {
         let sent = Rc::new(RefCell::new(Vec::new()));
-        let mut vt = VTerm::new(24, 80);
+        let mut vt = VTerm::new(24, 80, Box::new(crate::terminal::state::EditorGlyphs));
         vt.set_utf8(true);
         vt.obtain_state();
         let sink = Rc::clone(&sent);
-        vt.set_output(OutputSink::Rust(Box::new(move |out: &[u8]| {
+        vt.set_output(move |out: &[u8]| {
             sink.borrow_mut().extend_from_slice(out);
-        })));
+        });
         send_key(&mut vt, key, mods);
         sent.take()
     }

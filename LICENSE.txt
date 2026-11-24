@@ -206,8 +206,7 @@ The externally maintained libraries used by Neovim are:
     (c) 2007-2011 Paul Evans <leonerd@leonerd.org.uk>; the notice is
     reproduced in licenses/libtermkey-LICENSE.txt
   - libuv. Copyright Joyent, Inc. and other Node contributors. Node.js license.
-  - libvterm (ported to Rust as crates/nvim/src/vterm/, with its types
-    in crates/nvim/src/types/vterm*.rs): MIT license, Copyright (c)
+  - libvterm (ported to Rust as crates/vterm/): MIT license, Copyright (c)
     2008 Paul Evans <leonerd@leonerd.org.uk>; the notice is reproduced in
     licenses/libvterm-LICENSE.txt
   - lua-bitop: MIT license

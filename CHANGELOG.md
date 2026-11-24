@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The diff engine (libxdiff) is a crate of its own, `nvim-xdiff`: safe Rust with no dependencies, taking two texts and its options and answering line-range hunks or a unified diff. Which bytes are whitespace is the caller's table rather than a read of the C locale.
+- The terminal emulator behind `:terminal` (libvterm) is a crate of its own, `nvim-vterm`, with no dependencies: what it cannot know about text — how codepoints cluster, how wide a cluster is, what a cell stores for one — it asks its host through a `Glyphs` trait instead of reading the editor's options and glyph cache.
 - `vim.diff()`: a negative `interhunkctxlen` is treated as zero.
 
 ## [2026.11.24-95d83729e6]

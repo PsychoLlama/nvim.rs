@@ -44,6 +44,9 @@ test = false
 libc = "0.2"
 # The main-thread assertion behind `GlobalCell`; a crate of this repo's own.
 nvim-mainthread = { path = "../mainthread" }
+# The terminal emulator behind `:terminal`: libvterm, ported; a crate of
+# this repo's own.
+nvim-vterm = { path = "../vterm" }
 # The line diff behind `:diffupdate` and `vim.diff()`: libxdiff, ported; a
 # crate of this repo's own.
 nvim-xdiff = { path = "../xdiff" }

@@ -32,6 +32,17 @@ use core::slice;
 #[unsafe(no_mangle)]
 pub static display_tick: GlobalCell<DispTick> = GlobalCell::new(0);
 
+/// libvterm's `vterm_new`: a terminal `rows` by `cols`, never freed. The rest
+/// of libvterm's C interface is the emulator crate's own (`vterm::abi`); the
+/// constructor is here because a terminal is made with the host's answers
+/// about text, and the C harnesses (`test/unit/vterm_spec.lua`, its fixture,
+/// the battery's `vtsweep`) expect the editor's -- they read a cell's glyph
+/// back with `schar_get`.
+#[unsafe(no_mangle)]
+pub extern "C" fn vterm_new(rows: c_int, cols: c_int) -> *mut vterm::types::VTerm {
+    vterm::abi::new_leaked(rows, cols, Box::new(crate::terminal::state::EditorGlyphs))
+}
+
 /// How far through startup the editor is (`startup::starting` re-exports
 /// it). Exported as data: the oldtest harness (`test/old/testdir/runtest.vim`)
 /// writes it through `test_override('starting', ..)` by symbol name.

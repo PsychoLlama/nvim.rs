@@ -5,11 +5,14 @@
 //! One terminal's state: the emulator and its pending output, the scrollback
 //! ring, the cursor, and the options a channel opens it with.
 
+use crate::grid::schar_from_buf;
+use crate::mbyte::{Codepoint, c_partial_cells_in, iscomposing};
 use crate::os::libc::uint16_t;
 use crate::types::{Handle, RefcountSize};
-use crate::vterm::types::{VTerm, VTermScreenCell, VTermTerminator};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use vterm::host::{Glyph, Glyphs};
+use vterm::types::{VTerm, VTermScreenCell, VTermTerminator};
 
 /// How much of a selection sequence vterm decodes before it hands a chunk
 /// over.
@@ -81,6 +84,7 @@ impl terminal {
         let vt = VTerm::new(
             ::core::ffi::c_int::from(opts.height),
             ::core::ffi::c_int::from(opts.width),
+            Box::new(EditorGlyphs),
         );
         Self {
             opts,
@@ -301,3 +305,27 @@ pub(crate) type terminal_resume_cb = Option<fn(u64)>;
 pub(crate) type terminal_write_cb = Option<fn(&[u8], u64)>;
 
 pub(crate) type Terminal = terminal;
+
+/// The editor's answers to the emulator's questions about text: clusters
+/// gather as they do in a buffer, a cluster is as wide as the grid would draw
+/// it ('ambiwidth', 'emoji', `setcellwidths()`), and a cell stores the
+/// `schar` the grid itself would, so a terminal's row copies straight into
+/// one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EditorGlyphs;
+
+impl Glyphs for EditorGlyphs {
+    fn joins(&self, prev: u32, next: u32, state: &mut i32) -> bool {
+        iscomposing(
+            Codepoint::new(prev.cast_signed()),
+            Codepoint::new(next.cast_signed()),
+            Some(state),
+        )
+    }
+    fn width(&self, bytes: &[u8]) -> usize {
+        usize::try_from(c_partial_cells_in(bytes, 0, bytes.len())).unwrap_or(0)
+    }
+    fn intern(&self, bytes: &[u8]) -> Glyph {
+        schar_from_buf(bytes)
+    }
+}

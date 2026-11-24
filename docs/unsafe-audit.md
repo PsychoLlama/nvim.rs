@@ -12,7 +12,8 @@ code, where the programmer promises what the compiler cannot verify. In this
 tree that code is confined to **67 files**, holding **1,498 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,281 of the editor's 1,348 source files (`crates/nvim/src`) contain no
+other 1,284 of the editor's 1,351 source files (`crates/nvim/src`, and the
+emulator's `crates/vterm/src`, which places its unsafe code the same way) contain no
 unsafe code, and all but 9 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 10 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
@@ -94,7 +95,7 @@ in the sections below are the same measurement, by hand.
 | `slot.rs`, `slot/`                          | memory   |     2 |         42 |           10 | type-stable slots and their checked handles      |
 | `winlayer.rs`, `winlayer/`                  | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles        |
 | `eval/typval/{handle,store}.rs`             | memory   |     2 |         36 |            5 | Vimscript value handles                          |
-| `vterm/abi/`                                | test ABI |     3 |         90 |           31 | libvterm's C interface                           |
+| `crates/vterm/src/abi/`                     | test ABI |     3 |         90 |           31 | libvterm's C interface                           |
 | `harness.rs`                                | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve             |
 
 Paths are relative to `crates/nvim/src/`. "files" counts the files that
@@ -387,9 +388,10 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   whole still owns each of its items once.
 - **Retires:** only with a different value model.
 
-### `vterm/abi/` — libvterm's C interface
+### `crates/vterm/src/abi/` — libvterm's C interface
 
-- **What:** the 30 exports [docs/abi-ledger.md](abi-ledger.md) lists, each a
+- **What:** 29 of the 30 exports [docs/abi-ledger.md](abi-ledger.md) lists
+  (`vterm_new` is `harness.rs`'s, over this module's `new_leaked`), each a
   front over a method of the Rust emulator (`mod.rs` 33); the callback tables
   a C client installs, wrapped as the emulator's report traits (`foreign.rs`
   48); the character-set tables the specs call (`charset.rs` 9). The emulator
@@ -430,7 +432,7 @@ the `&mut TUIData` the painters borrow, S14, and a lent buffer line
 counted in its memfile, which refuses every walk while it is out, S13.)
 
 Nothing is left on this list: the emulator's offset keepers, the last
-row, are a type now (`LineInfoSlots`/`BufferSlot` in `vterm/types.rs`:
+row, are a type now (`LineInfoSlots`/`BufferSlot` in `crates/vterm/src/types.rs`:
 private words whose one value is zero, so no Rust code can leave a pointer
 where a C reader of libvterm's layout would look; the offsets themselves
 are compile-time asserts).
@@ -460,7 +462,7 @@ each is its section in [safe-surface.md](safe-surface.md).
 | S13     | line cache slices                 | always-on check                    | `LineText` + `MemFile::lend_text` (`winlayer/deref.rs`, `memfile/`); `MemPin` for `HeldLines` |
 | S14     | TUI libuv handles under `&mut`    | type                               | `tui::tui::Handles`                                                                           |
 | S15     | emergency abandons                | type                               | `global_cell::Emergency`                                                                      |
-| keepers | emulator offset keepers           | type                               | `vterm/types.rs`                                                                              |
+| keepers | emulator offset keepers           | type                               | `crates/vterm/src/types.rs`                                                                   |
 
 ## Listed for later
 
@@ -487,7 +489,7 @@ Editor-shaped residue on the perimeter, each with what removes it.
   re-entry: a libuv callback reaches a child while a caller up the stack
   holds it. Roughly a hundred statements of `event/` by estimate.
 - **The 46 `test` rows of [docs/abi-ledger.md](abi-ledger.md).** The 30
-  libvterm exports (`vterm/abi/`) and the 16 editor symbols (14 defined in
+  libvterm exports (`crates/vterm/src/abi/`) and the 16 editor symbols (14 defined in
   `harness.rs`, plus `curwin` and `win_col_off` in `winlayer/graph.rs`)
   exist for C and Lua clients in this repository: upstream's unit spec and
   fixture, the functional specs' FFI, the old-style harness, the battery's
@@ -496,11 +498,11 @@ Editor-shaped residue on the perimeter, each with what removes it.
   re-expressed in Rust; that retires the Lua unit harness, ffigen and the
   seven harness rows only the unit suite resolves (`early_init`,
   `event_init`, the three UTF-8 readers, `utf8len_tab`, `schar_get`).
-  `vterm/abi/` itself stays while `vtsweep` (a differential against kept C
+  `crates/vterm/src/abi/` itself stays while `vtsweep` (a differential against kept C
   builds) and `tui_spec` read it, and the rest of `harness.rs` row by row
   with the spec that resolves each name.
 - **The emulator's offset keepers.** `LineInfoSlots`/`BufferSlot` in
-  `vterm/types.rs` are a type with no unsafe code (private words whose one
+  `crates/vterm/src/types.rs` are a type with no unsafe code (private words whose one
   value is zero), kept only so the structs keep the byte layout the
   battery's cut `vtsweep` declarations read. Removed at the next battery
   `BASE` bump, by re-cutting those declarations without them.

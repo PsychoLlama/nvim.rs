@@ -24,14 +24,14 @@ use crate::options::OPT_BO_FLAG_TERM;
 use crate::os::libc::ptrdiff_t;
 use crate::types::{ApiString, Error, LIST_LEN_MAY_KNOW, Object};
 use crate::ui::vim_beep;
-use crate::vterm::host::{Fragment, ScreenHost, SelectionHost, Value};
-use crate::vterm::types::{VTermPos, VTermProp, VTermRect, VTermScreenCell, VTermSelectionMask};
-use crate::vterm::vterm::{
+use core::ffi::c_int;
+use vterm::host::{Fragment, ScreenHost, SelectionHost, Value};
+use vterm::types::{VTermPos, VTermProp, VTermRect, VTermScreenCell, VTermSelectionMask};
+use vterm::vterm::{
     VTERM_PROP_ALTSCREEN, VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE, VTERM_PROP_CURSORVISIBLE,
     VTERM_PROP_MOUSE, VTERM_PROP_SYNCOUTPUT, VTERM_PROP_THEMEUPDATES, VTERM_PROP_TITLE,
     VTERM_SELECTION_PRIMARY,
 };
-use core::ffi::c_int;
 
 use crate::winlayer::Buf;
 

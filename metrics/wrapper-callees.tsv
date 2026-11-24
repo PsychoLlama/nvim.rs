@@ -50,7 +50,7 @@ count	callee	no_raw	defs	def
 3	lend_part_at	0	1	crates/nvim/src/slot/guards.rs
 3	process_events	0	1	crates/nvim/src/event/loop.rs
 3	rstream_init	0	1	crates/nvim/src/event/rstream.rs
-3	state_terminal	0	1	crates/nvim/src/vterm/abi/mod.rs
+3	state_terminal	0	1	crates/vterm/src/abi/mod.rs
 3	ts_tree_root_node	0	0	
 3	uv_fs_access	0	0	
 3	uv_fs_req_cleanup	0	0	
@@ -95,7 +95,7 @@ count	callee	no_raw	defs	def
 2	push_c_string	0	1	crates/nvim/src/lua/treesitter/mod.rs
 2	query_string	0	1	crates/nvim/src/lua/treesitter/query.rs
 2	rstream_may_close	0	1	crates/nvim/src/event/rstream.rs
-2	screen_terminal	0	1	crates/nvim/src/vterm/abi/mod.rs
+2	screen_terminal	0	1	crates/vterm/src/abi/mod.rs
 2	seam_calloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_malloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_realloc	0	1	crates/nvim/src/memory/mod.rs
@@ -144,7 +144,7 @@ count	callee	no_raw	defs	def
 1	bind_textdomain_codeset	0	0	
 1	calloc	0	0	
 1	copy	0	0	
-1	decode_bridge	0	1	crates/nvim/src/vterm/abi/charset.rs
+1	decode_bridge	0	1	crates/vterm/src/abi/charset.rs
 1	endpwent	0	0	
 1	execvp	0	0	
 1	fclose	0	0	

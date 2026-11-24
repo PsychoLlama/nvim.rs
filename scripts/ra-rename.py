@@ -148,7 +148,7 @@ SRC = ROOT / "crates" / "nvim" / "src"
 # out of it -- ports whose parameter names are the upstream project's, same as
 # the ratchet's `ABBREV_PARAM_EXEMPT`.
 PARAM_ROOTS = ("crates/nvim/src", "crates/nvim/tests")
-PARAM_EXEMPT = ("crates/nvim/src/lua/", "crates/nvim/src/vterm/")
+PARAM_EXEMPT = ("crates/nvim/src/lua/", "crates/vterm/src/")
 # The third carve-out is by function rather than by directory, and it is not
 # a matter of taste: apigen publishes an API method's parameter names in the
 # api-info blob and in every `Invalid '<name>'` message, so renaming one is a

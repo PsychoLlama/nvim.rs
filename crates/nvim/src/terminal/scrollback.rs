@@ -23,10 +23,10 @@ use crate::memline::{ml_append_buf_terminated, ml_delete_buf};
 use crate::narrow::{as_index, count_as_int, len_as_int};
 use crate::option::SB_MAX;
 use crate::types::{LineNr, OptInt};
-use crate::vterm::screen::ZERO_SCREEN_CELL;
-use crate::vterm::types::{VTermPos, VTermScreenCell};
 use crate::winlayer::Buf;
 use core::ffi::c_int;
+use vterm::screen::ZERO_SCREEN_CELL;
+use vterm::types::{VTermPos, VTermScreenCell};
 
 use super::Term;
 use super::refresh::invalidate_terminal;

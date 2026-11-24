@@ -42,8 +42,7 @@ typedef struct VTermStateFields VTermStateFields;
 typedef struct VTermStringFragment VTermStringFragment;
 typedef union VTermValue VTermValue;
 typedef size_t BufferSlot;
-typedef int32_t utf8proc_int32_t;
-typedef utf8proc_int32_t GraphemeState;
+typedef uint32_t Glyph;
 typedef size_t LineInfoSlots[3];
 typedef uint32_t ScreenChar;
 typedef unsigned int VTermAttr;
@@ -104,7 +103,7 @@ struct ScreenPen {
   unsigned int dhl : 2;
 };
 struct ScreenCell {
-  ScreenChar schar;
+  Glyph schar;
   ScreenPen pen;
 };
 struct StrCharInfo {
@@ -142,7 +141,7 @@ struct VTermEncodingInstance {
   uint8_t data[16];
 };
 struct VTermGlyphInfo {
-  ScreenChar schar;
+  Glyph schar;
   int width;
   unsigned int protected_cell : 1;
   unsigned int dwl : 1;
@@ -249,7 +248,7 @@ struct __attribute__((aligned(4))) VTermScreenCellAttrs {
   unsigned int overline : 1;
 };
 struct VTermScreenCell {
-  ScreenChar schar;
+  Glyph schar;
   char width;
   VTermScreenCellAttrs attrs;
   VTermColor fg;
@@ -327,7 +326,7 @@ struct VTermState {
   char grapheme_buf[32];
   size_t grapheme_len;
   uint32_t grapheme_last;
-  GraphemeState grapheme_state;
+  int32_t grapheme_state;
   int combine_width;
   VTermPos combine_pos;
   VTermState_mode mode;

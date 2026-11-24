@@ -30,15 +30,15 @@ use crate::event_queue::{self, ParkingQueue, QueueId};
 use crate::highlight::hl_add_url;
 use crate::types::builders::{ArrayBuf, DictBuf};
 use crate::types::{ApiString, Handle, Object, RefcountSize, Vv};
-use crate::vterm::host::{Fallbacks, Fragment, Value};
-use crate::vterm::pen::set_pen_attr;
-use crate::vterm::state::StateCx;
-use crate::vterm::types::VTermTerminator;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
+use vterm::host::{Fallbacks, Fragment, Value};
+use vterm::pen::set_pen_attr;
+use vterm::state::StateCx;
+use vterm::types::VTermTerminator;
 
 use super::{Term, buf_for_handle, row_to_linenr, terminal_send};
-use crate::vterm::vterm::{VTERM_ATTR_URI, VTERM_TERMINATOR_BEL};
+use vterm::vterm::{VTERM_ATTR_URI, VTERM_TERMINATOR_BEL};
 
 /// The sequences vterm hands over rather than acting on itself, for the
 /// terminal they arrive at.

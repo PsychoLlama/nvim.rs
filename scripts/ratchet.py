@@ -991,6 +991,20 @@ API_SPEC = ROOT / "tools" / "apigen" / "functions.txt"
 # asks both: a top-level module is covered when something under it writes a
 # `#[test]`, or when the unit suite drives it from `crates/nvim/tests/unit`.
 CRATE_SRC = "crates/nvim/src/"
+# The crates that deny `unsafe_code` in their manifest and allow it back per
+# file: the placement rules and the perimeter's row tables run over these.
+# (The other crates forbid it outright, which rustc holds them to.) A row
+# outside the editor's crate is spelled from the repository root, in
+# `PERIMETER`, in the docs' tables and in the comment above an allow.
+UNSAFE_PLACED_SRCS = (CRATE_SRC, "crates/vterm/src/")
+
+
+def perimeter_path(spelled):
+    """The repo-relative path a perimeter row spells: under the editor's
+    crate unless it names another crate's."""
+    return spelled if spelled.startswith("crates/") else CRATE_SRC + spelled
+
+
 UNIT_TESTS = ROOT / "crates" / "nvim" / "tests" / "unit"
 # A unit file named for one top-level module that also drives another, which
 # its name cannot say: `options.rs` round-trips values through `options/`'s
@@ -1143,7 +1157,7 @@ PERIMETER = {
     "processes are C objects registered by address",
     "crates/nvim/src/os/": "the operating system: syscalls through libc and "
     "libuv, the PTY, spawning a child, the environment",
-    "crates/nvim/src/vterm/abi/": "libvterm's C interface: the 30 exports "
+    "crates/vterm/src/abi/": "libvterm's C interface: the 30 exports "
     "and the callback tables a C consumer installs (the emulator itself is "
     "Rust)",
     "crates/nvim/src/tui/tui.rs": "the terminal's lifecycle: the output "
@@ -1208,9 +1222,9 @@ PERIMETER = {
 FOREIGN_ABI_TYPES = {
     "crates/nvim/src/event/uv.rs": "libuv's own structs: the loop, handles, "
     "requests and process options, all registered with the library by address",
-    "crates/nvim/src/vterm/types.rs": "libvterm's public types -- the ported "
+    "crates/vterm/src/types.rs": "libvterm's public types -- the ported "
     "library keeps its C ABI, so these are its interface",
-    "crates/nvim/src/vterm/internal.rs": "the same library's internal "
+    "crates/vterm/src/internal.rs": "the same library's internal "
     "state, reached through the same ABI",
     "crates/nvim/src/tui/termkey/types.rs": "libtermkey's instance and driver, "
     "ported with its ABI intact and driven from `tui/`",
@@ -1745,7 +1759,7 @@ BUFFER_TYPE = re.compile(r"\b(?:Buffer|BufferRef|BufferHandle|Buf)\b")
 # they are read against.
 ABBREV_PARAM_EXEMPT = {
     "crates/nvim/src/lua/": "the Lua bindings keep LuaJIT's own spellings",
-    "crates/nvim/src/vterm/": "a port of libvterm, read against its C",
+    "crates/vterm/src/": "a port of libvterm, read against its C",
 }
 # The third carve-out, and the only one keyed by a function rather than a
 # directory: apigen turns an API function's *parameter names* into the RPC
@@ -2174,6 +2188,7 @@ DENY_CASTS = re.compile(r"#!\[deny\([^\]]*\bclippy::cast_lossless\b", re.DOTALL)
 # children too, so each of them carries the deny again.
 CAST_ALLOW_FLOOR = {
     "crates/nvim/src/narrow.rs": "home: the named, documented narrowings",
+    "crates/vterm/src/narrow.rs": "home: the emulator crate's named narrowings",
     "crates/nvim/src/os/input.rs": "perimeter: option widths, mouse codes, key bytes (35)",
     "crates/nvim/src/os/fs/meta.rs": "perimeter: stat mode, xattr sizes (6)",
     "crates/nvim/src/lua/treesitter/ranges.rs": "perimeter: a Lua number as a TSPoint row (2)",
@@ -2359,12 +2374,12 @@ COPY_KEEPERS = {
     "crates/nvim/src/viml/parser/expressions/mod.rs::LexExprTokenBrace": "value",
     "crates/nvim/src/viml/parser/expressions/mod.rs::LexExprTokenMultiplication": "value",
     "crates/nvim/src/viml/parser/expressions/mod.rs::LexExprTokenComparison": "value",
-    "crates/nvim/src/vterm/abi/foreign.rs": "ffi: the C callers' parser/state callbacks",
-    "crates/nvim/src/vterm/host.rs::Fragment": "value",
-    "crates/nvim/src/vterm/internal.rs": "ffi: libvterm's internal state",
-    "crates/nvim/src/vterm/keyboard.rs::Keycode": "value",
-    "crates/nvim/src/vterm/keyboard.rs::KeyModes": "value",
-    "crates/nvim/src/vterm/types.rs": "ffi: libvterm's public types",
+    "crates/vterm/src/abi/foreign.rs": "ffi: the C callers' parser/state callbacks",
+    "crates/vterm/src/host.rs::Fragment": "value",
+    "crates/vterm/src/internal.rs": "ffi: libvterm's internal state",
+    "crates/vterm/src/keyboard.rs::Keycode": "value",
+    "crates/vterm/src/keyboard.rs::KeyModes": "value",
+    "crates/vterm/src/types.rs": "ffi: libvterm's public types",
     "crates/nvim/src/window/arith.rs::MinSize": "value",
     "crates/nvim/src/winlayer.rs::Win": "handle: the window's {pointer, stamp}",
     "crates/nvim/src/winlayer.rs::Buf": "handle: the buffer's {pointer, stamp}",
@@ -2395,8 +2410,8 @@ REPR_C_FLOOR = {
     "crates/nvim/src/memline/blocks.rs::PointerBlockLayout": "codec: the swap file's pointer block on disk",
     "crates/nvim/src/memline/blocks.rs::PointerEntry": "codec: a pointer block's entry on disk",
     "crates/nvim/src/memline/blocks.rs::DataBlockLayout": "codec: the swap file's data block on disk",
-    "crates/nvim/src/vterm/types.rs": "ffi: libvterm's public types",
-    "crates/nvim/src/vterm/internal.rs": "ffi: libvterm's internal state",
+    "crates/vterm/src/types.rs": "ffi: libvterm's public types",
+    "crates/vterm/src/internal.rs": "ffi: libvterm's internal state",
     "crates/nvim/src/lua/abi.rs": "ffi: LuaJIT's `lua_State`",
     "crates/nvim/src/spellsuggest/walk/mod.rs::Frame": "layout: the z= walk's 32-byte frame in declaration order; Rust's reordering under repr(align(32)) costs spellbench +1.2 % Ir",
 }
@@ -3877,7 +3892,7 @@ def row_measure(cell, allowing, stats, unsafe_fns):
     """(entries, files allowing unsafe, unchecked statements, `unsafe fn`s)
     under the PERIMETER entries a table row's first cell spells."""
     entries = {
-        CRATE_SRC + path
+        perimeter_path(path)
         for spelled in BACKTICKED.findall(cell)
         for path in expand_braces(spelled.strip())
     }
@@ -3903,9 +3918,9 @@ def check_row_tables(stats, tree, unsafe_fns):
     allowing = sorted(
         f
         for f, m in tree.items()
-        if f.startswith(CRATE_SRC) and FILE_ALLOWS_UNSAFE in m
+        if f.startswith(UNSAFE_PLACED_SRCS) and FILE_ALLOWS_UNSAFE in m
     )
-    crate_files = [f for f in tree if f.startswith(CRATE_SRC)]
+    crate_files = [f for f in tree if f.startswith(UNSAFE_PLACED_SRCS)]
     forbidding = sum(FORBID in tree[f] for f in crate_files)
     bad = []
     classes = collections.defaultdict(lambda: [0, 0])
@@ -4015,10 +4030,10 @@ def names_its_row(file, comment):
     if not PERIMETER_ROW_COMMENT.search(comment):
         return False
     return any(
-        in_perimeter_entry(file, CRATE_SRC + path)
+        in_perimeter_entry(file, perimeter_path(path))
         for spelled in BACKTICKED.findall(comment)
         for path in expand_braces(spelled.strip())
-        if CRATE_SRC + path in PERIMETER
+        if perimeter_path(path) in PERIMETER
     )
 
 
@@ -4036,7 +4051,7 @@ def module_dir(file):
 def placement_findings(tree, sources):
     """repo-relative file -> the placement rules it breaks. See the doc block.
 
-    Three rules, over `crates/nvim/src` only:
+    Three rules, over the crates of `UNSAFE_PLACED_SRCS`:
 
     1. a file carrying `#![allow(unsafe_code)]` is on PERIMETER;
     2. every other file carries `#![forbid(unsafe_code)]`, unless it is a
@@ -4050,7 +4065,7 @@ def placement_findings(tree, sources):
     A finding is one broken rule, so a file can hold more than one.
     """
     allow = FILE_ALLOWS_UNSAFE
-    files = {f: m for f, m in tree.items() if f.startswith(CRATE_SRC)}
+    files = {f: m for f, m in tree.items() if f.startswith(UNSAFE_PLACED_SRCS)}
     allowing = {f for f, m in files.items() if allow in m}
     found = {}
     for file, masked in files.items():
@@ -5909,7 +5924,7 @@ SELF_TEST_VOCABULARY = [
             "fn r(ptr: *mut c_void) {\n}\n",
             "crates/nvim/src/b.rs": "fn e(buf: &mut NumBuf, bp: *mut Buffer) {\n}\n",
             "crates/nvim/src/lua/b.rs": "fn g(buf: *mut Buffer) {\n}\n",
-            "crates/nvim/src/vterm/c.rs": "fn h(cp: *mut c_char) {\n}\n",
+            "crates/vterm/src/c.rs": "fn h(cp: *mut c_char) {\n}\n",
             "crates/nvim/src/api/buffer.rs": "fn nvim_buf_line_count(buf: Buffer) {\n}\n"
             "fn unpack(buf: *mut Buffer) {\n}\n",
             "crates/nvim/src/eval/c.rs": "fn nvim_buf_line_count(buf: Buffer) {\n}\n",

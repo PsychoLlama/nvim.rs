@@ -70,19 +70,17 @@ use crate::types::builders::DictBuf;
 use crate::types::{
     BufferHandle, ColNr, Handle, LineNr, Object, Pos, RefcountSize, SaveVEvent, VarNumber,
 };
-use crate::vterm::host::Value;
-use crate::vterm::screen::ZERO_SCREEN_CELL;
-use crate::vterm::types::{
-    VTerm, VTermColor, VTermColor_rgb, VTermScreenCell, VTermScreenCellAttrs,
-};
-use crate::vterm::vterm::{
-    OutputSink, VTERM_COLOR_DEFAULT_BG, VTERM_COLOR_DEFAULT_FG, VTERM_COLOR_INDEXED,
-    VTERM_COLOR_RGB, VTERM_COLOR_TYPE_MASK, VTERM_DAMAGE_SCROLL, VTERM_PROP_CURSORBLINK,
-    VTERM_PROP_CURSORSHAPE, VTERM_PROP_CURSORSHAPE_BAR_LEFT, VTERM_PROP_CURSORSHAPE_BLOCK,
-    VTERM_PROP_CURSORSHAPE_UNDERLINE,
-};
 use crate::winlayer::{self, Buf, Win, tab_windows, windows};
 use core::ffi::{CStr, c_int};
+use vterm::host::Value;
+use vterm::screen::ZERO_SCREEN_CELL;
+use vterm::types::{VTerm, VTermColor, VTermColor_rgb, VTermScreenCell, VTermScreenCellAttrs};
+use vterm::vterm::{
+    VTERM_COLOR_DEFAULT_BG, VTERM_COLOR_DEFAULT_FG, VTERM_COLOR_INDEXED, VTERM_COLOR_RGB,
+    VTERM_COLOR_TYPE_MASK, VTERM_DAMAGE_SCROLL, VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE,
+    VTERM_PROP_CURSORSHAPE_BAR_LEFT, VTERM_PROP_CURSORSHAPE_BLOCK,
+    VTERM_PROP_CURSORSHAPE_UNDERLINE,
+};
 
 use scrollback::{fetch_cell, refresh_scrollback, term_may_alloc_scrollback};
 
@@ -205,12 +203,9 @@ pub(crate) fn terminal_alloc(buffer: Buf, opts: TerminalOptions) -> Term {
         .borrow_mut()
         .set_damage_merge(VTERM_DAMAGE_SCROLL);
     term.read().vt.borrow_mut().screen_reset(true);
-    term.read()
-        .vt
-        .borrow_mut()
-        .set_output(OutputSink::Rust(Box::new(move |bytes: &[u8]| {
-            collect_output(handle, bytes);
-        })));
+    term.read().vt.borrow_mut().set_output(move |bytes: &[u8]| {
+        collect_output(handle, bytes);
+    });
     term.read()
         .vt
         .borrow_mut()

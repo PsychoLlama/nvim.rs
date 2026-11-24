@@ -610,7 +610,7 @@ fn named_fields(fields: &syn::FieldsNamed, bits: Option<&BitfieldAccessors>) -> 
             // members, and the `_pad` arrays that follow them disappear: C's
             // own storage-unit rounding provides those bytes. `_pad` is the
             // crate's name for exactly that field -- see the note at the top
-            // of `crates/nvim/src/vterm/types.rs` -- so matching on it is
+            // of `crates/vterm/src/types.rs` -- so matching on it is
             // exact.
             let (bits, padding) = match bits {
                 Some(acc) if name == acc.storage => (acc.specs.clone(), false),
@@ -1448,12 +1448,12 @@ fn value_deps(def: &Def, out: &mut BTreeSet<String>) {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let mut root = PathBuf::from(".");
+    let mut roots: Vec<PathBuf> = Vec::new();
     let mut out_path = None;
     let mut use_paths: Vec<PathBuf> = Vec::new();
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--root" => root = PathBuf::from(args.next().expect("--root DIR")),
+            "--root" => roots.push(PathBuf::from(args.next().expect("--root DIR"))),
             "--out" => out_path = Some(PathBuf::from(args.next().expect("--out FILE"))),
             "--uses" => use_paths.push(PathBuf::from(args.next().expect("--uses FILE"))),
             other => panic!("unknown arg: {}", other),
@@ -1478,19 +1478,34 @@ fn main() {
 
     let mut world = World::default();
 
-    eprintln!("ffigen: parsing crate under {} ...", root.display());
-    for path in discover(&root) {
-        let rel = path
-            .strip_prefix(&root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
-        let text = std::fs::read_to_string(&path).expect("read source");
-        let ast = match syn::parse_file(&text) {
-            Ok(a) => a,
-            Err(e) => panic!("ffigen: parse error in {}: {}", rel, e),
+    if roots.is_empty() {
+        roots.push(PathBuf::from("."));
+    }
+    // The first root is the crate whose exports the readers resolve; a later
+    // one is a crate it takes C-layout types and exports from. A file's key
+    // is its path under its own root ("src/..."), and a later root's carries
+    // the crate directory's name in front, so that two crates' `src/lib.rs`
+    // stay two files.
+    for (nth, root) in roots.iter().enumerate() {
+        eprintln!("ffigen: parsing crate under {} ...", root.display());
+        let prefix = match (nth, root.file_name()) {
+            (0, _) | (_, None) => String::new(),
+            (_, Some(name)) => format!("{}/", name.to_string_lossy()),
         };
-        collect_file(&mut world, &rel, ast);
+        for path in discover(root) {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let rel = format!("{prefix}{rel}");
+            let text = std::fs::read_to_string(&path).expect("read source");
+            let ast = match syn::parse_file(&text) {
+                Ok(a) => a,
+                Err(e) => panic!("ffigen: parse error in {}: {}", rel, e),
+            };
+            collect_file(&mut world, &rel, ast);
+        }
     }
     for f in &world.fns {
         let mut names = BTreeSet::new();

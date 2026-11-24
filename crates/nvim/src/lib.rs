@@ -144,7 +144,6 @@ pub mod utf8proc;
 pub mod variadic;
 pub(crate) mod version;
 pub mod viml;
-pub mod vterm;
 pub mod window;
 pub(crate) mod winfloat;
 pub mod winlayer;
