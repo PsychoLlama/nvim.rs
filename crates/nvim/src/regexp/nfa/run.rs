@@ -7,6 +7,7 @@
 use super::program::{NfaRegProg, NfaState, StateId};
 use super::step::Run;
 use super::sub::slots;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::narrow::len_as_int;
 use crate::regexp::{NfaOp, byte_count};

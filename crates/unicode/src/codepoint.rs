@@ -1,7 +1,7 @@
 //! [`Codepoint`]: one character of decoded text.
 //!
-//! What [`char_at`](super::char_at) answers and what
-//! [`encode_char`](super::encode_char) writes back: the number a UTF-8
+//! What [`char_at`](crate::char_at) answers and what
+//! [`encode_char`](crate::encode_char) writes back: the number a UTF-8
 //! sequence carries. The codec is the original six-byte UTF-8, and a reader
 //! of text gets back whatever the bytes say -- a surrogate, a value past
 //! `U+10FFFF`, the lead byte's own value for a sequence it could not decode
@@ -144,7 +144,7 @@ impl From<char> for Codepoint {
 
 impl From<Codepoint> for i32 {
     /// The number, for a reader that takes anything that widens to an
-    /// `int` (the [`crate::ascii`] predicates).
+    /// `int` (the editor's `ascii` predicates).
     #[inline]
     fn from(c: Codepoint) -> i32 {
         c.0

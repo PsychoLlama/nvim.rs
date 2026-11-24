@@ -44,6 +44,9 @@ test = false
 libc = "0.2"
 # The main-thread assertion behind `GlobalCell`; a crate of this repo's own.
 nvim-mainthread = { path = "../mainthread" }
+# Unicode text primitives (codec, clusters, folding, width classes) over
+# the vendored utf8proc tables; a crate of this repo's own.
+nvim-unicode = { path = "../unicode" }
 # The terminal emulator behind `:terminal`: libvterm, ported; a crate of
 # this repo's own.
 nvim-vterm = { path = "../vterm" }

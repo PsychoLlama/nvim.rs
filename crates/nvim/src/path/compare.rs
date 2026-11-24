@@ -13,6 +13,7 @@
 
 use crate::cstr;
 use crate::env::expand_env_within;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use core::ffi::c_int;
 use std::ffi::CStr;

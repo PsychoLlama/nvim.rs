@@ -16,6 +16,7 @@ use crate::api::private::validate::{
 use crate::api_error;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::message_fmt::msg_cstr;
 use crate::types::ExArgt;

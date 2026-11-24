@@ -13,6 +13,7 @@
 use crate::ascii::CAR;
 use crate::cstr;
 use crate::fileio::EOL_MAC;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::types::Key;
 use core::ffi::CStr;

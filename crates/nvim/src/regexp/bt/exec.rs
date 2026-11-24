@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::regexp::{ExtMatch, ExtMatchRef, TIME_CHECK_INTERVAL};
 use crate::types::LineNr;

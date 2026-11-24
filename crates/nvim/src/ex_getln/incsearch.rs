@@ -11,6 +11,7 @@
 use super::*;
 use crate::charset::skip;
 use crate::cstr;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::strings::has_char;
 use crate::winlayer::{Buf, Win};

@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::mbyte::MB_MAXCHAR;
 use crate::mbyte::{char_info_at, encode_char};

@@ -11,6 +11,7 @@
 
 use crate::charset::{backslash_halved, escapes_next};
 use crate::cstr;
+use crate::mbyte::CaseMap;
 use crate::memory::XString;
 use crate::option::split_option_part;
 use crate::option::vars::P_SU;

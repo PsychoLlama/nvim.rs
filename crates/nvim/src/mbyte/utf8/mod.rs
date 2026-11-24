@@ -47,18 +47,30 @@ use super::*;
 use core::ffi::{CStr, c_int};
 
 // The carve of the transpiled module; see each child's docs.
-mod slice;
-mod tables;
 mod text;
 
-pub use self::slice::{
-    char_at, char_info_at, char_len, encode_char, promised_char_len, strict_char_at,
+use self::text::{ambiguous_width_in, cells_in, string_cells_in};
+use crate::arabic::arabic_combine;
+pub use crate::harness::utf8len_tab;
+use unicode::text::{
+    CBytes, Prefix, Text, char_at_in, char_info_in, cluster_len_in, head_off_in, joins_with,
+    next_cluster_in,
 };
-pub use self::tables::*;
-use self::text::{
-    CBytes, Prefix, Text, ambiguous_width_in, cells_in, char_at_in, char_info_in, cluster_len_in,
-    head_off_in, next_cluster_in, string_cells_in,
+pub use unicode::{
+    GRAPHEME_STATE_INIT, UTF8LEN_TAB_ZERO, char_at, char_info_at, char_len, encode_char,
+    is_combining_mark as utf_iscomposing_legacy, is_composing_first as utf_iscomposing_first,
+    is_trail_byte as utf_is_trail_byte, lead_byte_lengths, promised_char_len, sequence_value,
+    strict_char_at,
 };
+
+/// Do `c1` and `c2` belong to one cluster? Unicode's answer
+/// (`unicode::joins`), with Arabic's extra rule on top: two letters that a
+/// shaper would join are one character here even though Unicode breaks
+/// between them. `None` is a walk with no state to carry -- the caller is
+/// asking about two characters in isolation.
+pub fn iscomposing(c1: Codepoint, c2: Codepoint, state: Option<&mut GraphemeState>) -> bool {
+    joins_with(c1, c2, state, arabic_combine)
+}
 
 /// The characters of `s`, as `MB_PTR_ADV` steps over them: one item per base
 /// character, with any composing characters folded into the step.
@@ -67,95 +79,6 @@ use self::text::{
 /// rather than its bytes.
 pub fn chars(s: &CStr) -> Clusters<'_> {
     clusters(s.to_bytes())
-}
-
-/// A grapheme-break state that has seen nothing yet.
-pub const GRAPHEME_STATE_INIT: c_int = 0;
-
-/// The bits a lead byte contributes, per sequence length.
-///
-/// Index 0 and 1 are never used: a one-byte sequence is ASCII and handled
-/// before any of this. A six-byte lead is `0xFC`/`0xFD`, so only its bottom
-/// bit survives — the rest is shifted out of a 32-bit result, which is why
-/// upstream's correction table leaves the `0xFC << 30` term commented out.
-const LEAD_PAYLOAD: [u32; 7] = [0, 0, 0x1f, 0x0f, 0x07, 0x03, 0x01];
-
-/// The bits a lead byte announces, per sequence length: `0b110xxxxx` for two
-/// bytes, `0b1110xxxx` for three, and so on.
-const LEAD_PREFIX: [u32; 7] = [0, 0, 0xc0, 0xe0, 0xf0, 0xf8, 0xfc];
-
-/// What [`sequence_value`] adds to its accumulated bits, per length.
-///
-/// The accumulator sums whole bytes rather than masking each one, so what is
-/// left over is the sum of the UTF-8 framing bits, and this subtracts it. For
-/// lengths 0 and 1 — which mean "not a character" — it instead *sets* bit 31,
-/// so the answer comes back negative. That is safe to add rather than test
-/// for: two bytes cannot reach bit 31 on their own.
-const CORRECTIONS: [u32; 7] = {
-    let mut corr = [0u32; 7];
-    corr[0] = 1 << 31;
-    corr[1] = 1 << 31;
-    let mut len = 2;
-    while len < 7 {
-        // The lead's own framing bits, plus 0x80 for every continuation byte.
-        let mut framing = LEAD_PREFIX[len] << (6 * (len - 1));
-        let mut i = 1;
-        while i < len {
-            framing = framing.wrapping_add(0x80 << (6 * (len - 1 - i)));
-            i += 1;
-        }
-        corr[len] = framing.wrapping_neg();
-        len += 1;
-    }
-    corr
-};
-
-/// Is this a UTF-8 continuation byte, `0b10xxxxxx`?
-#[inline(always)]
-pub(crate) fn utf_is_trail_byte(byte: u8) -> bool {
-    byte & 0xc0 == 0x80
-}
-
-/// Decode the multibyte sequence `bytes` starts with, which is `len` bytes
-/// long: the arithmetic of upstream's `utf_ptr2char_info_impl`, which the C
-/// fixture resolves by name (`harness.rs` exports it).
-///
-/// **Does not handle ASCII**: a `len` of 0 or 1 means "not a character" and
-/// makes the answer negative, which is also what a bad continuation byte
-/// produces. So a negative answer means "this is not a character here", and
-/// the caller displays the byte rather than the codepoint. The second byte
-/// is read whatever `len` says; past the end of `bytes` it reads as a NUL.
-pub(crate) fn sequence_value(bytes: &[u8], len: usize) -> i32 {
-    text::sequence_value_in(bytes, 0, len)
-}
-
-/// Can `c` combine onto a character before it, whatever that character is?
-///
-/// Asked of a character in isolation, by testing it against a space: if it
-/// does not break a grapheme cluster even after a space, it combines with
-/// anything.
-pub fn utf_iscomposing_first(c: Codepoint) -> bool {
-    c >= 128 && !utf8proc_grapheme_break(' ' as utf8proc_int32_t, c.get())
-}
-
-/// Upstream's `utf_iscomposing` with the walk state borrowed rather than pointed at,
-/// which is all the pointer ever meant. `None` is a walk with no state to
-/// carry -- the caller is asking about two characters in isolation.
-///
-/// Arabic gets an extra rule of its own: two letters that a shaper would join
-/// are treated as one character here even though Unicode breaks between them.
-pub fn iscomposing(c1: Codepoint, c2: Codepoint, state: Option<&mut GraphemeState>) -> bool {
-    !utf8proc_grapheme_break_stateful(c1.get(), c2.get(), state)
-        || crate::arabic::arabic_combine(c1, c2)
-}
-
-/// Is `c` a combining mark by Unicode's *category*?
-///
-/// The pre-grapheme-cluster test, kept for the regexp engine, which matches
-/// composing characters one at a time rather than as clusters.
-pub fn utf_iscomposing_legacy(c: Codepoint) -> bool {
-    let category = utf8proc_get_property(c.get()).category;
-    category == UTF8PROC_CATEGORY_MN || category == UTF8PROC_CATEGORY_ME
 }
 
 /// The whole grapheme cluster at the start of `bytes`, the bytes of a C
@@ -169,7 +92,7 @@ pub fn c_cluster_schar(bytes: &[u8]) -> (ScreenChar, Codepoint) {
     let c = char_at_in(text, 0);
     let first_compose = utf_iscomposing_first(c);
     let maxlen = (MAX_SCHAR_SIZE - 1) - usize::from(first_compose);
-    let len = cluster_len_in(Prefix::new(text, 0, maxlen), 0);
+    let len = cluster_len_in(Prefix::new(text, 0, maxlen), 0, arabic_combine);
     if len == 1 && text.byte(0) >= 0x80 {
         return (0, c);
     }
@@ -200,14 +123,14 @@ fn pack_cluster(cluster: &[u8], first_compose: bool) -> ScreenChar {
 #[inline]
 pub(crate) fn c_cluster_cell(bytes: &[u8]) -> (usize, ScreenChar, Codepoint) {
     let text = CBytes(bytes);
-    let len = cluster_len_in(text, 0);
+    let len = cluster_len_in(text, 0, arabic_combine);
     let c = char_at_in(text, 0);
     let first_compose = utf_iscomposing_first(c);
     let maxlen = (MAX_SCHAR_SIZE - 1) - usize::from(first_compose);
     let cell_len = if len + 6 <= maxlen {
         len
     } else {
-        cluster_len_in(Prefix::new(text, 0, maxlen), 0)
+        cluster_len_in(Prefix::new(text, 0, maxlen), 0, arabic_combine)
     };
     if cell_len == 1 && text.byte(0) >= 0x80 {
         return (len, 0, c);
@@ -244,7 +167,7 @@ pub fn c_char_info(bytes: &[u8], at: usize) -> CharInfo {
 /// is. At the end of the text that is the NUL past it.
 #[inline(always)]
 pub fn c_next_cluster(bytes: &[u8], at: usize, cur: CharInfo) -> (usize, CharInfo) {
-    next_cluster_in(CBytes(bytes), at, cur)
+    next_cluster_in(CBytes(bytes), at, cur, arabic_combine)
 }
 
 /// How many bytes the sequence introduced by byte `b` occupies.
@@ -265,7 +188,7 @@ pub fn utf_byte2len(b: u8) -> c_int {
 /// ordinary byte, one character long, not the end of the string.
 #[inline]
 pub fn cluster_len(bytes: &[u8]) -> usize {
-    cluster_len_in(bytes, 0)
+    cluster_len_in(bytes, 0, arabic_combine)
 }
 
 /// [`cluster_len`] of the bytes of a C string: the cluster length the
@@ -275,7 +198,7 @@ pub fn cluster_len(bytes: &[u8]) -> usize {
 /// form byte for byte.
 #[inline]
 pub fn c_cluster_len(bytes: &[u8]) -> usize {
-    cluster_len_in(CBytes(bytes), 0)
+    cluster_len_in(CBytes(bytes), 0, arabic_combine)
 }
 
 /// The display width of the characters that start in the first `len` bytes
@@ -342,13 +265,13 @@ pub fn utf_char2len(c: Codepoint) -> c_int {
 /// The walk stays inside `text` in both directions: a sequence the slice
 /// cuts short is an illegal one, and its bytes are their own characters.
 pub fn head_off(text: &[u8], at: usize) -> usize {
-    head_off_in(text, at)
+    head_off_in(text, at, arabic_combine)
 }
 
 /// [`head_off`] over the bytes of a C string, which end at their first NUL:
 /// upstream's `utf_head_off`.
 pub fn c_head_off(bytes: &[u8], at: usize) -> usize {
-    head_off_in(CBytes(bytes), at)
+    head_off_in(CBytes(bytes), at, arabic_combine)
 }
 
 /// How many bytes forward from byte `at` of the bytes of a C string the next
@@ -356,11 +279,11 @@ pub fn c_head_off(bytes: &[u8], at: usize) -> usize {
 /// start. Upstream's `mb_off_next`.
 pub fn c_off_next(bytes: &[u8], at: usize) -> usize {
     let text = CBytes(bytes);
-    let back = head_off_in(text, at);
+    let back = head_off_in(text, at, arabic_combine);
     if back == 0 {
         return 0;
     }
-    cluster_len_in(text, at - back) - back
+    cluster_len_in(text, at - back, arabic_combine) - back
 }
 
 /// Where the character before byte `at` of the bytes of a C string starts,
@@ -369,7 +292,7 @@ pub fn c_prev_start(bytes: &[u8], at: usize) -> usize {
     if at == 0 {
         return 0;
     }
-    at - 1 - head_off_in(CBytes(bytes), at - 1)
+    at - 1 - head_off_in(CBytes(bytes), at - 1, arabic_combine)
 }
 
 /// Count the characters in `text[..len]`: how many codepoints, and how many
@@ -383,13 +306,13 @@ pub fn c_prev_start(bytes: &[u8], at: usize) -> usize {
 /// straddling the cut is still counted as a surrogate pair. Upstream's body
 /// does the same.
 pub fn utf_lengths(text: &[u8], len: usize) -> (usize, usize) {
-    text::utf_lengths_in(text, len)
+    unicode::text::utf_lengths_in(text, len)
 }
 
 /// [`utf_lengths`] over the bytes of a C string, which end at their first
 /// NUL: upstream's `mb_utflen`.
 pub fn c_utf_lengths(bytes: &[u8], len: usize) -> (usize, usize) {
-    text::utf_lengths_in(CBytes(bytes), len)
+    unicode::text::utf_lengths_in(CBytes(bytes), len)
 }
 
 /// The byte offset just past the character at index `index` of `text[..len]`,
@@ -401,7 +324,7 @@ pub fn utf_index_to_byte(
     index: usize,
     use_utf16_units: bool,
 ) -> Option<usize> {
-    text::utf_index_to_byte_in(text, len, index, use_utf16_units)
+    unicode::text::utf_index_to_byte_in(text, len, index, use_utf16_units)
 }
 
 /// [`utf_index_to_byte`] over the bytes of a C string, which end at their
@@ -412,7 +335,7 @@ pub fn c_utf_index_to_byte(
     index: usize,
     use_utf16_units: bool,
 ) -> Option<usize> {
-    text::utf_index_to_byte_in(CBytes(bytes), len, index, use_utf16_units)
+    unicode::text::utf_index_to_byte_in(CBytes(bytes), len, index, use_utf16_units)
 }
 
 /// How many cells the character at the start of `bytes` occupies.
@@ -469,103 +392,4 @@ pub fn ambiguous_width_at(bytes: &[u8]) -> bool {
 /// first NUL: upstream's `utf_ambiguous_width`.
 pub fn c_ambiguous_width(bytes: &[u8]) -> bool {
     ambiguous_width_in(CBytes(bytes), 0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Masking the lead byte and subtracting upstream's correction are the
-    /// same arithmetic, for every lead byte that can reach each length.
-    /// [`utf_ptr2char`] does the first and [`utf_ptr2char_info_impl`] the
-    /// second, so this is what says the two decoders agree.
-    #[test]
-    fn lead_masking_matches_the_corrections() {
-        for len in 2..=6usize {
-            let shift = u32::try_from(6 * (len - 1)).expect("a small shift");
-            for first in 0u32..256 {
-                if utf8len_tab[first as usize] as usize != len {
-                    continue;
-                }
-                let masked = (first & LEAD_PAYLOAD[len]).wrapping_shl(shift);
-                let biased = first
-                    .wrapping_shl(shift)
-                    .wrapping_sub(LEAD_PREFIX[len].wrapping_shl(shift));
-                assert_eq!(masked, biased, "len {len}, lead {first:#04x}");
-            }
-        }
-    }
-
-    /// Every length's correction is exactly the framing bits its own lead
-    /// prefix and continuation bytes contribute.
-    #[test]
-    fn corrections_undo_the_framing() {
-        assert_eq!(CORRECTIONS[0], 1 << 31);
-        assert_eq!(CORRECTIONS[1], 1 << 31);
-        assert_eq!(CORRECTIONS[2], (0x80u32 + (0xc0 << 6)).wrapping_neg());
-        assert_eq!(
-            CORRECTIONS[3],
-            (0x80u32 + (0x80 << 6) + (0xe0 << 12)).wrapping_neg()
-        );
-        assert_eq!(
-            CORRECTIONS[4],
-            (0x80u32 + (0x80 << 6) + (0x80 << 12) + (0xf0 << 18)).wrapping_neg()
-        );
-        assert_eq!(
-            CORRECTIONS[5],
-            (0x80u32 + (0x80 << 6) + (0x80 << 12) + (0x80 << 18) + (0xf8u32.wrapping_shl(24)))
-                .wrapping_neg()
-        );
-        // The `0xFC << 30` term is absent by construction: it is zero in 32
-        // bits, which is exactly why upstream leaves it commented out.
-        assert_eq!(
-            CORRECTIONS[6],
-            (0x80u32 + (0x80 << 6) + (0x80 << 12) + (0x80 << 18) + (0x80u32.wrapping_shl(24)))
-                .wrapping_neg()
-        );
-        assert_eq!(0xfcu32.wrapping_shl(30), 0);
-    }
-
-    /// Encode then decode, over every codepoint the six-byte form reaches —
-    /// sampled, plus every boundary of every length.
-    #[test]
-    fn encode_decode_round_trip() {
-        let mut buf = [0u8; MB_MAXCHAR + 1];
-        let mut check = |c: c_int| {
-            let len = encode_char(Codepoint::new(c), &mut buf);
-            assert_eq!(len, Codepoint::new(c).utf8_len(), "{c:#x} length");
-            assert_eq!(char_at(&buf[..len]).get(), c, "{c:#x}");
-            assert_eq!(char_len(&buf[..len]), len, "{c:#x} char_len");
-        };
-        for c in 0..0x2000 {
-            check(c);
-        }
-        for boundary in [0x80, 0x800, 0x10000, 0x200000, 0x4000000] {
-            for c in boundary - 2..boundary + 2 {
-                check(c);
-            }
-        }
-        for c in (0x10000..0x7fff_ffff).step_by(0x9_1d31) {
-            check(c);
-        }
-    }
-
-    /// A NUL, a continuation byte and `0xFE` are all "one byte, its own
-    /// value" to the forgiving decoder, and all negative to the strict one.
-    #[test]
-    fn not_a_character() {
-        for &bytes in &[
-            b"\x00\x00".as_slice(),
-            b"\x80\x80",
-            b"\xfe\x80",
-            b"\xc3\x41",
-        ] {
-            assert_eq!(char_at(bytes), Codepoint::from(bytes[0]), "{bytes:?}");
-            let info = char_info_at(bytes);
-            if bytes[0] >= 0x80 {
-                assert!(info.value < 0, "{bytes:?}");
-                assert_eq!(info.len, 1, "{bytes:?}");
-            }
-        }
-    }
 }

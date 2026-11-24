@@ -10,6 +10,7 @@ use super::*;
 use crate::guard::{Allow, Suppress};
 use crate::input::prompt_for_key;
 use crate::keycodes::ModMask;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{char_at, cluster_len};
 use crate::types::{Key, KeyKind};

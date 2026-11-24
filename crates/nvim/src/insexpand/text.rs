@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::cstr::{self, byte_at};
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::mbyte::c_cluster_len;
 use crate::mbyte::{char_at, class_in, cluster_len, encode_char};

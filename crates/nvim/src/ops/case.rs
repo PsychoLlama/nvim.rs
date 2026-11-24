@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 use crate::ex_docmd::cmdmod_has;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::message_fmt::report_msg;
 use crate::normal::defs::MotionType;

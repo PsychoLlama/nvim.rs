@@ -2252,7 +2252,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/mark/adjust.rs::ColShift": "value",
     "crates/nvim/src/marktree/check.rs::MarkEnd": "value",
     "crates/nvim/src/mbyte/cells.rs::CellWidthRange": "value",
-    "crates/nvim/src/mbyte/utf8/text.rs::Prefix": "value",
+    "crates/unicode/src/text.rs::Prefix": "value",
     "crates/nvim/src/memfile/table.rs::BlockId": "value",
     "crates/nvim/src/memline/blocks.rs::PointerEntry": "value",
     "crates/nvim/src/mouse/geom.rs::MousePos": "value",
@@ -2335,7 +2335,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/marktree/mod.rs::MTPair": "value",
     "crates/nvim/src/marktree/mod.rs::MTPos": "value",
     "crates/nvim/src/marktree/mod.rs::PathStep": "value",
-    "crates/nvim/src/mbyte/mod.rs::CharInfo": "value",
+    "crates/unicode/src/lib.rs::CharInfo": "value",
     "crates/nvim/src/mbyte/mod.rs::StrCharInfo": "handle: a text position and its char",
     "crates/nvim/src/memline/state.rs::ChunkSize": "value",
     "crates/nvim/src/memline/state.rs::InfoPtr": "value",
@@ -2404,7 +2404,7 @@ COPY_KEEPERS = {
 # perimeter only, so the perimeter row is what excuses it (`os/libc.rs`,
 # `event/uv.rs`, `event/objects.rs`).
 REPR_C_FLOOR = {
-    "crates/nvim/src/mbyte/mod.rs::CharInfo": "abi: the C fixtures build it by value (`shim.h`)",
+    "crates/unicode/src/lib.rs::CharInfo": "abi: the C fixtures build it by value (`shim.h`)",
     "crates/nvim/src/mbyte/mod.rs::StrCharInfo": "abi: the C fixtures build it by value (`shim.h`)",
     "crates/nvim/src/memline/blocks.rs::ZeroBlockLayout": "codec: the swap file's block 0 on disk",
     "crates/nvim/src/memline/blocks.rs::PointerBlockLayout": "codec: the swap file's pointer block on disk",

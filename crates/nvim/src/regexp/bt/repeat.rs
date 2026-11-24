@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use core::ffi::c_int;
 

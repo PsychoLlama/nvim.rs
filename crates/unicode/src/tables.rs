@@ -3,7 +3,7 @@
 //! Both answer how many bytes the UTF-8 sequence introduced by a byte
 //! occupies. They differ only in what they say about a byte that introduces
 //! nothing — a continuation byte (`0x80`–`0xBF`) or `0xFE`/`0xFF`, which are
-//! not valid anywhere in UTF-8. [`utf8len_tab`] answers 1 there, so a caller
+//! not valid anywhere in UTF-8. [`UTF8LEN_TAB`] answers 1 there, so a caller
 //! stepping through a string always advances and never loops; [`UTF8LEN_TAB_ZERO`]
 //! answers 0, for the callers whose job is to *detect* the invalid sequence.
 //!
@@ -13,16 +13,13 @@
 //! text carrying such a sequence steps over the whole thing rather than
 //! stopping inside it; the decoders reject the value separately.
 //!
-//! `utf8len_tab` is exported by name: `test/unit/fixtures/shim.h` indexes it
-//! directly from C, so it must stay a 256-byte array under that symbol. The
-//! static itself is defined in `harness.rs`, the home of the exported names,
-//! and re-exported here.
+//! [`lead_byte_lengths`] is `const`, for a host that needs the same table
+//! under a symbol of its own.
 
 #![forbid(unsafe_code)]
-// The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 /// One of the two tables, given the answer for a byte that introduces nothing.
-pub(crate) const fn lead_byte_lengths(introduces_nothing: u8) -> [u8; 256] {
+pub const fn lead_byte_lengths(introduces_nothing: u8) -> [u8; 256] {
     let mut tab = [0u8; 256];
     let mut b = 0;
     while b < 256 {
@@ -40,7 +37,7 @@ pub(crate) const fn lead_byte_lengths(introduces_nothing: u8) -> [u8; 256] {
     tab
 }
 
-pub use crate::harness::utf8len_tab;
+pub static UTF8LEN_TAB: [u8; 256] = lead_byte_lengths(1);
 
 /// Sequence length per lead byte, answering **0** for a byte that introduces
 /// nothing — so a caller can tell a valid lead byte from any other.
@@ -79,7 +76,7 @@ mod tests {
             let zero = UPSTREAM[b >> 4][b & 0xf];
             assert_eq!(UTF8LEN_TAB_ZERO[b], zero, "utf8len_tab_zero[{b:#04x}]");
             let one = if zero == 0 { 1 } else { zero };
-            assert_eq!(utf8len_tab[b], one, "utf8len_tab[{b:#04x}]");
+            assert_eq!(UTF8LEN_TAB[b], one, "utf8len_tab[{b:#04x}]");
         }
     }
 
@@ -88,10 +85,10 @@ mod tests {
     fn tables_differ_only_where_nothing_is_introduced() {
         for b in 0..256 {
             if UTF8LEN_TAB_ZERO[b] == 0 {
-                assert_eq!(utf8len_tab[b], 1);
+                assert_eq!(UTF8LEN_TAB[b], 1);
                 assert!(matches!(b, 0x80..=0xbf | 0xfe | 0xff));
             } else {
-                assert_eq!(utf8len_tab[b], UTF8LEN_TAB_ZERO[b]);
+                assert_eq!(UTF8LEN_TAB[b], UTF8LEN_TAB_ZERO[b]);
             }
         }
     }

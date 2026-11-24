@@ -37,6 +37,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::narrow::float_as_int;
 use core::ffi::c_int;

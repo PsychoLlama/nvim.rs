@@ -59,7 +59,7 @@ typedef unsigned int VTermTerminator;
 typedef unsigned int VTermValueType;
 struct CharInfo {
   int32_t value;
-  int len;
+  int32_t len;
 };
 struct ParserScratch {
   int leaderlen;

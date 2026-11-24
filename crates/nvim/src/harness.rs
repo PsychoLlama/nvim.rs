@@ -18,7 +18,7 @@
 use crate::global_cell::GlobalCell;
 use crate::grid::{SCHAR_BUF_SIZE, SCharBuf, schar_copy};
 use crate::mbyte::MB_MAXCHAR;
-use crate::mbyte::{char_at, char_len, lead_byte_lengths, sequence_value};
+use crate::mbyte::{char_at, char_len, sequence_value};
 use crate::os::libc::{int32_t, size_t, uint8_t, uintptr_t};
 use crate::types::ApiString;
 use crate::types::{DispTick, ScreenChar};
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn schar_get(buf_out: *mut c_char, sc: ScreenChar) -> size
 /// Exported as data: `test/unit/fixtures/shim.h` indexes it from C, so it
 /// stays a 256-byte array under this symbol.
 #[unsafe(no_mangle)]
-pub static utf8len_tab: [u8; 256] = lead_byte_lengths(1);
+pub static utf8len_tab: [u8; 256] = unicode::lead_byte_lengths(1);
 
 /// The bytes of the C string at `p` that one character can occupy: up to its
 /// NUL, and never more than the longest sequence.

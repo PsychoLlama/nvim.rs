@@ -78,7 +78,7 @@
 
 use crate::grid::schar::MAX_SCHAR_SIZE;
 use crate::keycodes::KS_SPECIAL;
-use crate::os::libc::{int8_t, int32_t};
+use crate::os::libc::int8_t;
 use core::fmt::Write as _;
 
 use crate::ascii::{NL, TAB, ascii_iswhite};
@@ -103,18 +103,12 @@ use crate::optionstr::{OptStringRef, check_chars_options};
 use crate::os::cshim::gettext;
 use crate::os::libc::uint64_t;
 use crate::types::{ColNr, List, ScreenChar, TypVal, VarNumber};
-use crate::utf8proc::utf8proc_int32_t;
-use crate::utf8proc::{
-    UTF8PROC_CASEFOLD, UTF8PROC_CATEGORY_ME, UTF8PROC_CATEGORY_MN, utf8proc_decompose_char,
-    utf8proc_get_property, utf8proc_grapheme_break, utf8proc_grapheme_break_stateful,
-    utf8proc_property_t, utf8proc_tolower, utf8proc_toupper,
-};
+use unicode::utf8proc::{utf8proc_get_property, utf8proc_tolower, utf8proc_toupper};
 
 // The carve of the transpiled module; see each child's docs.
 mod case;
 mod cells;
 mod class;
-mod codepoint;
 mod convert;
 mod encoding;
 mod linebreak;
@@ -124,12 +118,13 @@ mod walk;
 pub use self::case::*;
 pub use self::cells::*;
 pub use self::class::*;
-pub use self::codepoint::Codepoint;
 pub use self::convert::*;
 pub use self::encoding::*;
 pub use self::linebreak::*;
 pub use self::utf8::*;
 pub use self::walk::*;
+pub(crate) use unicode::is_emojilike as prop_is_emojilike;
+pub use unicode::{CharInfo, Codepoint, GraphemeState, MB_MAXCHAR, strcmp_ic_in, strnicmp_in};
 
 /// The second byte of an escaped literal `K_SPECIAL`; see [`unescape_at`].
 use crate::cursor::with_cursor_rest;
@@ -322,13 +317,6 @@ pub struct CharBoundsOff {
 }
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
-pub struct CharInfo {
-    pub value: int32_t,
-    pub len: ::core::ffi::c_int,
-}
-pub type GraphemeState = utf8proc_int32_t;
-#[derive(Copy, Clone, Debug)]
-#[repr(C)]
 pub struct StrCharInfo {
     pub ptr: *mut ::core::ffi::c_char,
     pub chr: CharInfo,
@@ -350,14 +338,6 @@ pub struct VimConv {
 /// `usize` because most of its uses are array lengths; the transpiled sites
 /// spell the cast out.
 pub const MB_MAXBYTES: usize = 21;
-
-/// The most bytes one *character* — a base plus its composing marks — can
-/// occupy in the places that only need to round-trip a single character:
-/// six, one over the longest legal UTF-8 sequence `utf_char2bytes` writes.
-///
-/// `usize`, as `MB_MAXBYTES` is, because every use is an array length. Three
-/// modules had grown a private copy.
-pub const MB_MAXCHAR: usize = 6;
 
 /// `VimConv::vc_type` — upstream's `ConvFlags`.
 ///

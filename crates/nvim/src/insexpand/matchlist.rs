@@ -15,6 +15,7 @@
 
 use super::*;
 use crate::cstr;
+use crate::mbyte::CaseMap;
 use crate::mbyte::{char_at, cluster_len};
 use crate::memory::XString;
 use crate::types::{Failed, VarLock};

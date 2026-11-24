@@ -19,9 +19,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::utf8proc::{
-    UTF8PROC_BOUNDCLASS_EXTENDED_PICTOGRAPHIC, UTF8PROC_BOUNDCLASS_REGIONAL_INDICATOR,
-};
 use crate::winlayer::Buf;
 use core::cmp::Ordering;
 use core::ffi::c_int;
@@ -195,18 +192,6 @@ fn table_class(c: u32) -> Option<c_int> {
         })
         .ok()
         .map(|i| CLASSES[i].2)
-}
-
-/// Is this character an emoji, or a flag's regional-indicator half?
-///
-/// Both are "extended pictographic" as far as word motions care: a run of
-/// them is one word, and a flag is two regional indicators that must not be
-/// split. Takes the property by reference, which is what
-/// `utf8proc_get_property` hands back, so the whole test is safe code.
-pub(crate) fn prop_is_emojilike(prop: &utf8proc_property_t) -> bool {
-    let class = i32::from(prop.boundclass);
-    class == UTF8PROC_BOUNDCLASS_EXTENDED_PICTOGRAPHIC
-        || class == UTF8PROC_BOUNDCLASS_REGIONAL_INDICATOR
 }
 
 /// Does `c` have a visible glyph?

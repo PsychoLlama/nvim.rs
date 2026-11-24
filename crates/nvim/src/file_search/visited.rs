@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{c_cluster_len, char_at};
 use crate::memory::XString;

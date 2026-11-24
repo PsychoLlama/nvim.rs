@@ -25,8 +25,6 @@
 
 mod tables;
 
-use crate::narrow::as_index;
-use crate::os::libc::int32_t;
 use tables::{PROPERTIES, SEQUENCES, STAGE1, STAGE2};
 
 /// The properties of a single codepoint. Field names and meanings match the
@@ -131,11 +129,17 @@ const HANGUL_TCOUNT: i32 = 28;
 const HANGUL_NCOUNT: i32 = 588;
 const HANGUL_SCOUNT: i32 = 11172;
 
+/// A table index from a value the caller has range-checked.
+#[inline(always)]
+fn index(n: i32) -> usize {
+    usize::try_from(n).unwrap_or(0)
+}
+
 /// C `unsafe_get_property`: the two-stage table walk, valid for
 /// `0 <= uc < 0x110000`.
 #[inline]
 fn property_unchecked(uc: i32) -> &'static utf8proc_property_t {
-    &PROPERTIES[STAGE2[STAGE1[as_index(uc >> 8)] as usize + as_index(uc & 0xFF)] as usize]
+    &PROPERTIES[STAGE2[STAGE1[index(uc >> 8)] as usize + index(uc & 0xFF)] as usize]
 }
 
 /// Looks up the properties of `uc`. Out-of-range codepoints (including
@@ -517,7 +521,7 @@ pub fn utf8proc_decompose_char(
     1
 }
 
-pub type utf8proc_int32_t = int32_t;
+pub type utf8proc_int32_t = i32;
 
 #[cfg(test)]
 mod tests {

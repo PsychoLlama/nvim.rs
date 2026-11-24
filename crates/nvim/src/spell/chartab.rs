@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cstr::byte_at;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::spell::WordFlags;
 use crate::strings::find_char;

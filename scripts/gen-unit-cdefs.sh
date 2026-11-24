@@ -52,7 +52,7 @@ for f in "${readers[@]}"; do
 done
 
 if [[ $mode == if-stale && -f $out ]]; then
-  newer=$(find "$root/crates/nvim" "$root/crates/vterm" "$root/tools/ffigen/src" \
+  newer=$(find "$root/crates/nvim" "$root/crates/vterm" "$root/crates/unicode" "$root/tools/ffigen/src" \
     -name '*.rs' -newer "$out" -print -quit 2>/dev/null)
   readers_newer=$(find "${readers[@]}" -newer "$out" -print -quit)
   if [[ -z $newer && -z $readers_newer ]]; then
@@ -78,10 +78,12 @@ echo "generating unit-test cdefs from the crate" >&2
 # cimport paths the unit specs pass are labels testutil rewrites away — so
 # they stayed stable across the crates/nvim move and the src/nvim flatten.
 # The emulator's crate follows the editor's: libvterm's C interface and the
-# C-layout types the specs declare are defined there.
+# C-layout types the specs declare are defined there. The Unicode crate
+# defines `CharInfo`, which the mbyte specs build by value.
 "$root/tools/ffigen/target/release/ffigen" \
   --root "$root/crates/nvim" \
   --root "$root/crates/vterm" \
+  --root "$root/crates/unicode" \
   "${uses[@]}" \
   --out "$dest" \
   2> >(grep -Ev '^ffigen: (parsing|[0-9]+ type names|emitted)' >&2 || true)

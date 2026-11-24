@@ -25,11 +25,7 @@ use crate::tr;
 use crate::types::VAR_NUMBER;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_uint};
-
-/// Below this codepoint, `'emoji'` leaves widths alone: the older symbol
-/// blocks have traditionally been drawn one cell wide and widening them
-/// causes more trouble than it fixes.
-const FIRST_EMOJI_BLOCK: c_int = 0x1f000;
+use unicode::{WidthClass, width_class};
 
 /// One `setcellwidths()` override: every codepoint in `first..=last` is
 /// `width` cells wide.
@@ -85,18 +81,12 @@ pub fn utf_char2cells(c: Codepoint) -> c_int {
         return overridden;
     }
 
-    let prop = utf8proc_get_property(c.get());
-    if prop.charwidth == 2 {
-        return 2;
+    match width_class(c) {
+        WidthClass::Narrow => 1,
+        WidthClass::Wide => 2,
+        WidthClass::Ambiguous => 1 + c_int::from(P_AMBW.first_byte() == b'd'),
+        WidthClass::Emoji => 1 + c_int::from(p_emoji()),
     }
-    if P_AMBW.first_byte() == b'd' && prop.ambiguous_width {
-        return 2;
-    }
-    if p_emoji() && c.get() >= FIRST_EMOJI_BLOCK && !prop.ambiguous_width && prop_is_emojilike(prop)
-    {
-        return 2;
-    }
-    1
 }
 
 /// Whether `c`, one cell wide on its own, is an emoji-like character that a

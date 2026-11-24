@@ -18,6 +18,7 @@
 
 use crate::ascii::{NL, TAB, ascii_isdigit, ascii_isxdigit};
 use crate::cstr;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};

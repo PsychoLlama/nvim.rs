@@ -222,7 +222,7 @@ The externally maintained libraries used by Neovim are:
     with the full notice retained in that file
   - unibilium (ported to Rust as crates/nvim/src/tui/unibi.rs): LGPL v3
     or later
-  - utf8proc (ported to Rust as crates/nvim/src/utf8proc/): MIT
+  - utf8proc (ported to Rust as crates/unicode/src/utf8proc/): MIT
     license, with Unicode-derived data tables under the Unicode, Inc.
     license; both notices are reproduced in licenses/utf8proc-LICENSE.md
 

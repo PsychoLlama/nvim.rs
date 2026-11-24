@@ -11,6 +11,7 @@
 use super::compile::Node;
 use crate::charset::vim_iswordc_buf;
 use crate::cstr;
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::regexp::RegCompiler;
 use core::ffi::c_int;

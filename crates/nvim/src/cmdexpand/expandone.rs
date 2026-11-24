@@ -15,6 +15,7 @@ use crate::ex_getln::{cursorcmd, redrawcmd};
 use crate::getchar::beep_flush;
 use crate::getchar::state::GOT_INT;
 use crate::lua::executor::nlua_expand_pat;
+use crate::mbyte::CaseMap;
 use crate::mbyte::char_at;
 use crate::mbyte::cluster_len;
 use crate::message::state::CMD_SILENT;

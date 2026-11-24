@@ -20,6 +20,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::message_fmt::msg_cstr;
 use crate::narrow::len_as_int;
