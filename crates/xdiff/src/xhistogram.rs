@@ -64,9 +64,10 @@
     clippy::ptr_as_ptr
 )]
 
-use crate::xdiff::xprepare::prepare_env;
-use crate::xdiff::xtypes::{Aborted, Block, Env, Params, XdFile, XdResult};
-use crate::xdiff::xutils::{fall_back_diff, hashbits, recmatch};
+use crate::Error;
+use crate::xprepare::prepare_env;
+use crate::xtypes::{Block, Env, Params, XdFile, XdResult};
+use crate::xutils::{fall_back_diff, hashbits, recmatch};
 
 /// Largest line number the index can hold; upstream's `MAX_PTR`.
 const MAX_PTR: i64 = i32::MAX as i64;
@@ -124,7 +125,7 @@ struct Region {
 
 /// Do line `l1` of `a` and line `l2` of `b` match? Both are 1-based.
 fn cmp_recs(xpp: &Params<'_>, a: &XdFile<'_>, l1: i64, b: &XdFile<'_>, l2: i64) -> bool {
-    a.ha_at(l1 - 1) == b.ha_at(l2 - 1) && recmatch(a.line(l1 - 1), b.line(l2 - 1), xpp.flags)
+    a.ha_at(l1 - 1) == b.ha_at(l2 - 1) && recmatch(a.line(l1 - 1), b.line(l2 - 1), xpp.rules)
 }
 
 /// `XDL_HASHLONG` over a record's hash.
@@ -177,7 +178,7 @@ impl HistIndex {
 
             if !matched {
                 if chain_len == MAX_CHAIN_LENGTH {
-                    return Err(Aborted);
+                    return Err(Error::HashChainTooLong);
                 }
                 // First time we have seen this line; start a new chain.
                 let id = self.pool.len() as u32;
@@ -332,7 +333,7 @@ fn histogram_diff(xpp: &Params<'_>, env: &mut Env<'_>, mut blk: Block) -> XdResu
             return Ok(());
         }
         if blk.end1() >= MAX_PTR {
-            return Err(Aborted);
+            return Err(Error::TooManyLines);
         }
         if blk.count1 == 0 {
             for i in 0..blk.count2 {

@@ -1,4 +1,5 @@
-//! `xdiffi.c`: the classic algorithm, hunk compaction, and the entry point.
+//! `xdiffi.c`: the classic algorithm, hunk compaction, and the engine's entry
+//! point.
 //!
 //! [`split`] and [`recs_cmp`] are Myers' O(ND) walk — "An O(ND) Difference
 //! Algorithm and its Variations", Eugene Myers — run as divide and conquer:
@@ -12,7 +13,7 @@
 //! this port stays under that license (text: licenses/LGPL-2.1.txt).
 //!
 //! The second half — sliding each run of changed lines to wherever it reads
-//! best, which is where `'diffopt'`'s `indent-heuristic` lives — is in
+//! best, which is where the indent heuristic lives — is in
 //! [`compact`].
 
 #![forbid(unsafe_code)]
@@ -28,15 +29,13 @@
 
 use core::ops::{Index, IndexMut};
 
-use crate::xdiff::ffi::Emit;
-use crate::xdiff::xemit::{emit_diff, get_hunk};
-use crate::xdiff::xprepare::prepare_env;
-use crate::xdiff::xtypes::{
-    Algorithm, Change, DiffData, EmitConf, Env, Params, XDF_IGNORE_BLANK_LINES, XDF_NEED_MINIMAL,
+use crate::xprepare::prepare_env;
+use crate::xtypes::{
+    Algorithm, Change, DiffData, Env, Params, Rules, XDF_IGNORE_BLANK_LINES, XDF_NEED_MINIMAL,
     XdResult,
 };
-use crate::xdiff::xutils::{blankline, bogosqrt};
-use crate::xdiff::{xhistogram, xpatience};
+use crate::xutils::{blankline, bogosqrt};
+use crate::{xhistogram, xpatience};
 
 mod compact;
 
@@ -498,7 +497,7 @@ pub(crate) fn do_diff<'a>(text1: &'a [u8], text2: &'a [u8], xpp: &Params<'_>) ->
         snake_cnt: XDL_SNAKE_CNT,
         heur_min: XDL_HEUR_MIN_COST,
     };
-    let need_min = xpp.flags & XDF_NEED_MINIMAL != 0;
+    let need_min = xpp.rules.flags & XDF_NEED_MINIMAL != 0;
 
     let mut dd1 = xe.xdf1.diff_data();
     let mut dd2 = xe.xdf2.diff_data();
@@ -551,68 +550,40 @@ fn build_script(xe: &Env<'_>) -> Vec<Change> {
 }
 
 /// Mark the changes whose every line is blank, for `XDF_IGNORE_BLANK_LINES`.
-fn mark_ignorable_lines(script: &mut [Change], xe: &Env<'_>, flags: u64) {
+fn mark_ignorable_lines(script: &mut [Change], xe: &Env<'_>, rules: Rules<'_>) {
     for ch in script {
         let mut ignore = true;
         let mut i = 0;
         while i < ch.chg1 && ignore {
-            ignore = blankline(xe.xdf1.line(ch.i1 + i), flags);
+            ignore = blankline(xe.xdf1.line(ch.i1 + i), rules);
             i += 1;
         }
         let mut i = 0;
         while i < ch.chg2 && ignore {
-            ignore = blankline(xe.xdf2.line(ch.i2 + i), flags);
+            ignore = blankline(xe.xdf2.line(ch.i2 + i), rules);
             i += 1;
         }
         ch.ignore = ignore;
     }
 }
 
-/// Report each hunk's extent through `xdemitconf_t.hunk_func` instead of
-/// writing a diff. Both `:diffupdate` and `vim.diff{on_hunk=}` take this
-/// path; nothing here reads a line.
-fn call_hunk_func(script: &[Change], xecfg: &EmitConf, emit: &mut Emit<'_>) -> XdResult {
-    let mut at = 0usize;
-    while at < script.len() {
-        let mut first = at;
-        let Some(last) = get_hunk(script, &mut first, xecfg) else {
-            break;
-        };
-        let (start, end) = (&script[first], &script[last]);
-        emit.hunk(
-            start.i1,
-            end.i1 + end.chg1 - start.i1,
-            start.i2,
-            end.i2 + end.chg2 - start.i2,
-        )?;
-        at = last + 1;
-    }
-    Ok(())
-}
-
-/// `xdl_diff`'s body: diff the two texts and report through `emit`.
-pub(crate) fn diff(
-    text1: &[u8],
-    text2: &[u8],
+/// `xdl_diff`'s first half: diff the two texts, slide each change to where
+/// it reads best, and answer the prepared files with their edit script.
+/// What is done with the script — hunk extents or a unified diff — is
+/// [`crate::Diff`]'s.
+pub(crate) fn diff<'a>(
+    text1: &'a [u8],
+    text2: &'a [u8],
     xpp: &Params<'_>,
-    xecfg: &EmitConf,
-    emit: &mut Emit<'_>,
-) -> XdResult {
+) -> XdResult<(Env<'a>, Vec<Change>)> {
     let mut xe = do_diff(text1, text2, xpp)?;
 
-    change_compact(&mut xe.xdf1, &xe.xdf2, xpp.flags);
-    change_compact(&mut xe.xdf2, &xe.xdf1, xpp.flags);
+    change_compact(&mut xe.xdf1, &xe.xdf2, xpp.rules);
+    change_compact(&mut xe.xdf2, &xe.xdf1, xpp.rules);
     let mut script = build_script(&xe);
 
-    if script.is_empty() {
-        return Ok(());
+    if xpp.rules.flags & XDF_IGNORE_BLANK_LINES != 0 {
+        mark_ignorable_lines(&mut script, &xe, xpp.rules);
     }
-    if xpp.flags & XDF_IGNORE_BLANK_LINES != 0 {
-        mark_ignorable_lines(&mut script, &xe, xpp.flags);
-    }
-    if emit.has_hunk_func() {
-        call_hunk_func(&script, xecfg, emit)
-    } else {
-        emit_diff(&xe, &script, xecfg, emit)
-    }
+    Ok((xe, script))
 }

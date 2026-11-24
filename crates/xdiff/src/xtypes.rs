@@ -27,6 +27,8 @@
     clippy::ptr_as_ptr
 )]
 
+use crate::{Error, Spaces};
+
 /// `xpparam_t.flags`: ask for the minimal edit script rather than a
 /// heuristic one.
 pub(crate) const XDF_NEED_MINIMAL: u64 = 1 << 0;
@@ -36,9 +38,7 @@ pub(crate) const XDF_IGNORE_WHITESPACE: u64 = 1 << 1;
 pub(crate) const XDF_IGNORE_WHITESPACE_CHANGE: u64 = 1 << 2;
 /// Compare lines ignoring trailing whitespace.
 pub(crate) const XDF_IGNORE_WHITESPACE_AT_EOL: u64 = 1 << 3;
-/// Compare lines ignoring a CR immediately before the line's newline. The
-/// only spelling of this flag in the tree is `vim.diff{ignore_cr_at_eol=}`;
-/// `'diffopt'` has no name for it.
+/// Compare lines ignoring a CR immediately before the line's newline.
 pub(crate) const XDF_IGNORE_CR_AT_EOL: u64 = 1 << 4;
 /// The four flags above. Their presence is what switches
 /// [`super::xutils::recmatch`] and [`super::xutils::hash_record`] out of
@@ -58,10 +58,8 @@ pub(crate) const XDF_DIFF_ALGORITHM_MASK: u64 = XDF_PATIENCE_DIFF | XDF_HISTOGRA
 /// Slide a shiftable hunk to the position the indent heuristic scores best.
 pub(crate) const XDF_INDENT_HEURISTIC: u64 = 1 << 23;
 
-/// `xdemitconf_t.flags`: emit the hunk bodies with no `@@` header.
-pub(crate) const XDL_EMIT_NO_HUNK_HDR: u64 = 1 << 1;
-
-/// Which of the three engines [`super::xdiffi::do_diff`] dispatches to.
+/// Which of the three engines [`super::xdiffi::do_diff`] dispatches to. (Not
+/// [`crate::Algorithm`], which also names the minimal variant of Myers.)
 ///
 /// The mapping is upstream's `XDF_DIFF_ALG`, which reads the two bits as a
 /// *value*, not as a pair of independent switches: patience wins when both
@@ -76,60 +74,63 @@ pub(crate) enum Algorithm {
     Histogram,
 }
 
-/// `xpparam_t`, with the anchors already read off the C `char **`.
-#[derive(Debug)]
-pub(crate) struct Params<'a> {
+/// What makes two lines the same line: the `XDF_*` bits above, and which
+/// bytes the whitespace ones call whitespace.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rules<'a> {
     /// The `XDF_*` bits above.
     pub flags: u64,
-    /// Line prefixes that patience must keep as anchors. Always empty in
-    /// nvim: `'diffanchors'` is implemented in `diff.rs` by splitting the
-    /// buffers, and neither caller of [`super::ffi::xdl_diff`] fills
-    /// `xpparam_t.anchors`.
-    pub anchors: Vec<&'a [u8]>,
+    /// libxdiff's `XDL_ISSPACE`, as a table the caller chose.
+    pub spaces: &'a Spaces,
 }
 
-impl Params<'_> {
+/// `xpparam_t`: what one run of the engine was asked for.
+#[derive(Clone, Debug)]
+pub(crate) struct Params<'a> {
+    pub rules: Rules<'a>,
+    /// Line prefixes that patience must keep as anchors.
+    pub anchors: &'a [Vec<u8>],
+}
+
+impl<'a> Params<'a> {
     /// `XDF_DIFF_ALG(flags)`.
     pub(crate) fn algorithm(&self) -> Algorithm {
-        match self.flags & XDF_DIFF_ALGORITHM_MASK {
+        match self.rules.flags & XDF_DIFF_ALGORITHM_MASK {
             XDF_PATIENCE_DIFF => Algorithm::Patience,
             XDF_HISTOGRAM_DIFF => Algorithm::Histogram,
             // Both bits set is `XDF_PATIENCE_DIFF | XDF_HISTOGRAM_DIFF`,
             // which upstream's `if (alg == XDF_PATIENCE_DIFF) ... else if
             // (alg == XDF_HISTOGRAM_DIFF)` chain answers *neither* of — it
-            // falls through to Myers. Reproduced, not tidied.
+            // falls through to Myers. [`crate::Options`] cannot spell it.
             _ => Algorithm::Myers,
         }
     }
 
     /// The parameters a fall-back to the classic algorithm runs under: the
     /// caller's flags with the engine bits cleared, and no anchors.
-    pub(crate) fn without_algorithm(&self) -> Params<'static> {
+    pub(crate) fn without_algorithm(&self) -> Params<'a> {
         Params {
-            flags: self.flags & !XDF_DIFF_ALGORITHM_MASK,
-            anchors: Vec::new(),
+            rules: Rules {
+                flags: self.rules.flags & !XDF_DIFF_ALGORITHM_MASK,
+                spaces: self.rules.spaces,
+            },
+            anchors: &[],
         }
     }
 }
 
-/// `xdemitconf_t`, less the two `#if 0`-ed function-name hooks.
-#[derive(Debug)]
+/// `xdemitconf_t`, less the two `#if 0`-ed function-name hooks and the flag
+/// that drops hunk headers, which nothing set.
+#[derive(Clone, Debug)]
 pub(crate) struct EmitConf {
     /// Unchanged lines to show either side of a hunk.
     pub ctxlen: i64,
     /// Unchanged lines two hunks may share before they are emitted as one.
     pub interhunkctxlen: i64,
-    /// The `XDL_EMIT_*` bits.
-    pub flags: u64,
 }
 
-/// A callback answered with a negative number, which is the only way any of
-/// this fails: every allocation goes through `xmalloc`, which aborts.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Aborted;
-
-/// The result every emit path carries.
-pub(crate) type XdResult<T = ()> = Result<T, Aborted>;
+/// The result the engines carry: see [`Error`] for the two ways one fails.
+pub(crate) type XdResult<T = ()> = Result<T, Error>;
 
 /// One line of a prepared file: where it starts in [`XdFile::text`], how long
 /// it is (its newline included, when it has one) and its hash.

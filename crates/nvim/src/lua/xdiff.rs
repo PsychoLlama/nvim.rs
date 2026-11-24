@@ -4,9 +4,8 @@
 //! *string* (the default), *nothing* with an `on_hunk` callback run per hunk,
 //! or a *list* of `{start_a, count_a, start_b, count_b}` tuples
 //! (`result_type = 'indices'`). The engine runs over the two strings where
-//! they sit on the stack, through [`diff_with`]; a hunk callback is called
-//! once the walk is done, over the hunks it collected, which is the order
-//! and the stopping rule the engine's own callback had.
+//! they sit on the stack; a hunk callback is called once the diff is made,
+//! over its hunks in order, and stops the walk by answering below zero.
 
 #![forbid(unsafe_code)]
 
@@ -15,6 +14,7 @@ use core::ffi::c_int;
 
 use crate::api::keysets::KeyDict_xdl_diff;
 use crate::api_error;
+use crate::diff::locale_spaces;
 use crate::linematch::{block_from_lnum, linematch_nbuffers};
 use crate::lua::abi::lua_Integer;
 use crate::lua::converter::pop_keydict;
@@ -23,12 +23,6 @@ use crate::lua::stack::{At, CFunction, Kind, Raise, Stack};
 use crate::lua_functions;
 use crate::message_fmt::msg_bytes_opt;
 use crate::types::{Error, LineNr, Object};
-use crate::xdiff::ffi::{Emit, diff_with};
-use crate::xdiff::xtypes::{
-    XDF_HISTOGRAM_DIFF, XDF_IGNORE_BLANK_LINES, XDF_IGNORE_CR_AT_EOL, XDF_IGNORE_WHITESPACE,
-    XDF_IGNORE_WHITESPACE_AT_EOL, XDF_IGNORE_WHITESPACE_CHANGE, XDF_INDENT_HEURISTIC,
-    XDF_NEED_MINIMAL, XDF_PATIENCE_DIFF,
-};
 
 lua_functions! {
     /// `vim.diff`.
@@ -54,7 +48,7 @@ enum Mode {
 }
 
 /// A hunk's four coordinates: where the change starts in each document and
-/// how many lines it covers there. Zero-based, as `xdl_diff` reports them;
+/// how many lines it covers there. Zero-based, as the engine reports them;
 /// the `+ 1` that makes a non-empty side one-based happens on the way out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Hunk {
@@ -102,23 +96,27 @@ const COMPARED_BUFFER1: c_int = 1 << 1;
 /// What the options table asked of the engine, beyond the [`Mode`].
 #[derive(Default, Debug)]
 struct Config {
-    /// The `XDF_*` bits.
-    flags: u64,
-    ctxlen: i64,
-    interhunkctxlen: i64,
+    options: xdiff::Options,
+    context: xdiff::Context,
     linematch: i64,
 }
 
-/// A hunk extent as the engine reports it, narrowed to the `int`s upstream's
-/// callback took.
-fn as_hunk(start_a: i64, count_a: i64, start_b: i64, count_b: i64) -> Hunk {
-    #[allow(clippy::cast_possible_truncation)]
-    let narrow = |n: i64| n as c_int;
+/// A context length as the engine counts one. A negative length is none: it
+/// is not "less than none", and upstream's arithmetic on one describes a
+/// hunk that is nowhere near the body it then writes (O-B15-1).
+fn context_len(given: i64) -> usize {
+    usize::try_from(given.max(0)).unwrap_or(usize::MAX)
+}
+
+/// A hunk as the engine reports it, in the `int`s the answer is made of.
+/// Both documents are at most `INT_MAX` bytes, so no line number saturates.
+fn as_hunk(hunk: &xdiff::Hunk) -> Hunk {
+    let int = |n: usize| c_int::try_from(n).unwrap_or(c_int::MAX);
     Hunk::from_cb(
-        narrow(start_a),
-        narrow(count_a),
-        narrow(start_b),
-        narrow(count_b),
+        int(hunk.before.start),
+        int(hunk.before.len()),
+        int(hunk.after.start),
+        int(hunk.after.len()),
     )
 }
 
@@ -201,14 +199,14 @@ fn apply_opts(
         && named.as_cstr() != c"myers"
     {
         let algorithm = [
-            (c"minimal", XDF_NEED_MINIMAL),
-            (c"patience", XDF_PATIENCE_DIFF),
-            (c"histogram", XDF_HISTOGRAM_DIFF),
+            (c"minimal", xdiff::Algorithm::Minimal),
+            (c"patience", xdiff::Algorithm::Patience),
+            (c"histogram", xdiff::Algorithm::Histogram),
         ]
         .into_iter()
         .find(|(name, _)| *name == named.as_cstr());
         match algorithm {
-            Some((_, flag)) => config.flags |= flag,
+            Some((_, algorithm)) => config.options.algorithm = algorithm,
             None => {
                 let why = Error::validation(c"not a valid algorithm");
                 return (Mode::Unified, Some(why));
@@ -217,10 +215,10 @@ fn apply_opts(
     }
 
     if let Some(ctxlen) = opts.ctxlen {
-        config.ctxlen = ctxlen;
+        config.context.lines = context_len(ctxlen);
     }
     if let Some(interhunkctxlen) = opts.interhunkctxlen {
-        config.interhunkctxlen = interhunkctxlen;
+        config.context.interhunk = context_len(interhunkctxlen);
     }
     if let Some(given) = opts.linematch.as_ref() {
         match given {
@@ -233,21 +231,15 @@ fn apply_opts(
         }
     }
 
-    for (given, flag) in [
-        (opts.ignore_whitespace, XDF_IGNORE_WHITESPACE),
-        (opts.ignore_whitespace_change, XDF_IGNORE_WHITESPACE_CHANGE),
-        (
-            opts.ignore_whitespace_change_at_eol,
-            XDF_IGNORE_WHITESPACE_AT_EOL,
-        ),
-        (opts.ignore_cr_at_eol, XDF_IGNORE_CR_AT_EOL),
-        (opts.ignore_blank_lines, XDF_IGNORE_BLANK_LINES),
-        (opts.indent_heuristic, XDF_INDENT_HEURISTIC),
-    ] {
-        if given.unwrap_or(false) {
-            config.flags |= flag;
-        }
-    }
+    let on = |given: Option<bool>| given.unwrap_or(false);
+    config.options.ignore = xdiff::Ignore {
+        whitespace: on(opts.ignore_whitespace),
+        whitespace_change: on(opts.ignore_whitespace_change),
+        whitespace_at_eol: on(opts.ignore_whitespace_change_at_eol),
+        cr_at_eol: on(opts.ignore_cr_at_eol),
+        blank_lines: on(opts.ignore_blank_lines),
+    };
+    config.options.indent_heuristic = on(opts.indent_heuristic);
 
     if let Some(on_hunk) = opts.on_hunk {
         // The callback is left on the stack for the hunk walk to copy.
@@ -331,47 +323,32 @@ fn xdl_diff(stack: &mut Stack) -> Result<c_int, Raise> {
         }
     }
 
-    // What the walk produced, pushed or called back once it is done.
+    // What the diff came to, pushed or called back once it is made.
     let mut unified = Vec::new();
     let mut hunks = Vec::new();
     if !err.is_set() {
         let text_a = stack.string(At::arg(1)).unwrap_or_default();
         let text_b = stack.string(At::arg(2)).unwrap_or_default();
-        let iwhite = config.flags & XDF_IGNORE_WHITESPACE > 0;
+        config.options.spaces = locale_spaces();
+        let iwhite = config.options.ignore.whitespace;
         let linematch = config.linematch;
-        let mut on_line = |parts: &[&[u8]]| {
-            for part in parts {
-                unified.extend_from_slice(part);
+        match xdiff::diff(text_a, text_b, &config.options) {
+            Err(_) => err = Error::exception(c"diff operation failed"),
+            Ok(diff) if mode == Mode::Unified => unified = diff.unified(config.context),
+            Ok(diff) => {
+                for hunk in diff.hunks(config.context) {
+                    let hunk = as_hunk(&hunk);
+                    // A hunk wider than `linematch` is not worth refining.
+                    if mode == Mode::Locations
+                        && linematch > 0
+                        && i64::from(hunk.count_a) + i64::from(hunk.count_b) <= linematch
+                    {
+                        linematch_hunks(text_a, text_b, hunk, iwhite, |finer| hunks.push(finer));
+                    } else {
+                        hunks.push(hunk);
+                    }
+                }
             }
-            Ok(())
-        };
-        let mut on_hunk = |start_a, count_a, start_b, count_b| {
-            let hunk = as_hunk(start_a, count_a, start_b, count_b);
-            // A hunk wider than `linematch` is not worth refining.
-            if mode == Mode::Locations
-                && linematch > 0
-                && i64::from(hunk.count_a + hunk.count_b) <= linematch
-            {
-                linematch_hunks(text_a, text_b, hunk, iwhite, |finer| hunks.push(finer));
-            } else {
-                hunks.push(hunk);
-            }
-            Ok(())
-        };
-        let mut emit = match mode {
-            Mode::Unified => Emit::Lines(&mut on_line),
-            Mode::OnHunk | Mode::Locations => Emit::Hunks(&mut on_hunk),
-        };
-        let walked = diff_with(
-            text_a,
-            text_b,
-            config.flags,
-            config.ctxlen,
-            config.interhunkctxlen,
-            &mut emit,
-        );
-        if walked.is_err() {
-            err = Error::exception(c"diff operation failed");
         }
     }
     if !err.is_set()

@@ -26,8 +26,8 @@
     clippy::ptr_as_ptr
 )]
 
-use crate::xdiff::xtypes::{Algorithm, Changed, Env, Params, Rec, XdFile};
-use crate::xdiff::xutils::{bogosqrt, guess_lines, hash_record, hashbits, recmatch};
+use crate::xtypes::{Algorithm, Changed, Env, Params, Rec, Rules, XdFile};
+use crate::xutils::{bogosqrt, guess_lines, hash_record, hashbits, recmatch};
 
 /// A run of similar lines shorter than this fraction is not worth keeping;
 /// see the ratio at the end of [`clean_mmatch`].
@@ -67,7 +67,7 @@ struct Class<'a> {
 
 /// `xdlclassifier_t`: hash-to-class-id, shared across both files.
 #[derive(Debug)]
-struct Classifier<'a> {
+struct Classifier<'a, 'r> {
     /// Width of [`Self::buckets`], in bits.
     hbits: u32,
     /// Newest class id per hash bucket, or [`Self::NONE`].
@@ -75,22 +75,22 @@ struct Classifier<'a> {
     /// Every class, in the order they were first seen; the index *is* the
     /// class id, which is what makes the ids dense and comparable.
     classes: Vec<Class<'a>>,
-    /// The `XDF_*` flags [`recmatch`] runs under.
-    flags: u64,
+    /// What [`recmatch`] counts as a match.
+    rules: Rules<'r>,
 }
 
-impl<'a> Classifier<'a> {
+impl<'a, 'r> Classifier<'a, 'r> {
     /// End of a bucket chain. No class can have this id: `hbits` caps the
     /// table at 2^32 buckets and the class count at the line count.
     const NONE: u32 = u32::MAX;
 
-    fn new(size: i64, flags: u64) -> Self {
+    fn new(size: i64, rules: Rules<'r>) -> Self {
         let hbits = hashbits(size as u32);
         Self {
             hbits,
             buckets: vec![Self::NONE; 1usize << hbits],
             classes: Vec::with_capacity(size.max(0) as usize),
-            flags,
+            rules,
         }
     }
 
@@ -107,7 +107,7 @@ impl<'a> Classifier<'a> {
         let mut id = self.buckets[bucket];
         while id != Self::NONE {
             let class = &self.classes[id as usize];
-            if class.ha == rec.ha && recmatch(class.line, line, self.flags) {
+            if class.ha == rec.ha && recmatch(class.line, line, self.rules) {
                 break;
             }
             id = class.next;
@@ -147,14 +147,14 @@ fn prepare_ctx<'a>(
     text: &'a [u8],
     narec: i64,
     xpp: &Params<'_>,
-    cf: Option<&mut Classifier<'a>>,
+    cf: Option<&mut Classifier<'a, '_>>,
 ) -> XdFile<'a> {
     let mut recs: Vec<Rec> = Vec::with_capacity(narec.max(0) as usize);
     let mut cf = cf;
     let mut cur = 0usize;
 
     while cur < text.len() {
-        let (ha, used) = hash_record(&text[cur..], xpp.flags);
+        let (ha, used) = hash_record(&text[cur..], xpp.rules);
         let mut rec = Rec {
             start: cur,
             size: used,
@@ -178,7 +178,7 @@ fn prepare_ctx<'a>(
         // lines that survive, and for patience and histogram — which never
         // run it — nothing ever reads them. Upstream mallocs `nrec + 1`
         // uninitialised entries here, so zeroing them would be work the C
-        // does not do, on the one path `:diffupdate` runs per redraw.
+        // does not do, on a path an editor runs per redraw.
         rindex: Vec::with_capacity(nrec + 1),
         ha: Vec::with_capacity(nrec + 1),
         nreff: 0,
@@ -202,7 +202,7 @@ pub(crate) fn prepare_env<'a>(text1: &'a [u8], text2: &'a [u8], xpp: &Params<'_>
     let enl2 = guess_lines(text2, sample) + 1;
 
     let mut cf =
-        (algorithm != Algorithm::Histogram).then(|| Classifier::new(enl1 + enl2 + 1, xpp.flags));
+        (algorithm != Algorithm::Histogram).then(|| Classifier::new(enl1 + enl2 + 1, xpp.rules));
 
     let mut xdf1 = prepare_ctx(1, text1, enl1, xpp, cf.as_mut());
     let mut xdf2 = prepare_ctx(2, text2, enl2, xpp, cf.as_mut());
@@ -270,7 +270,7 @@ fn clean_mmatch(dis: &[i8], i: i64, mut s: i64, mut e: i64) -> bool {
 
 /// Discard records that have no match on the other side, and the
 /// multi-match ones [`clean_mmatch`] rejects; what is left is `rindex`/`ha`.
-fn cleanup_records(cf: &Classifier<'_>, xdf1: &mut XdFile<'_>, xdf2: &mut XdFile<'_>) {
+fn cleanup_records(cf: &Classifier<'_, '_>, xdf1: &mut XdFile<'_>, xdf2: &mut XdFile<'_>) {
     let dis1 = match_counts(cf, xdf1, |class| class.len2);
     let dis2 = match_counts(cf, xdf2, |class| class.len1);
     keep_matched(xdf1, &dis1);
@@ -280,7 +280,7 @@ fn cleanup_records(cf: &Classifier<'_>, xdf1: &mut XdFile<'_>, xdf2: &mut XdFile
 /// Per line of `xdf`, how interesting it is: 0 for no match on the other
 /// side, 1 for a usable number, 2 for too many to mean anything.
 fn match_counts(
-    cf: &Classifier<'_>,
+    cf: &Classifier<'_, '_>,
     xdf: &XdFile<'_>,
     other_side: impl Fn(&Class<'_>) -> i64,
 ) -> Vec<i8> {

@@ -216,13 +216,14 @@ doc *args:
 
 # Run the crate's Rust tests: the #[cfg(test)] modules (safe cores' pure
 # logic below the C-ABI shims), the doctests, then the integration tests
-# under tests/unit (`cargo-unit`). The doctests are all `compile_fail`: each
-# is a call the compiler must refuse (the variadic gate in `variadic.rs`),
-# which no `#[cfg(test)]` can express. Cargo will not mix `--doc` with
+# under tests/unit (`cargo-unit`). The editor's doctests are all
+# `compile_fail`: each is a call the compiler must refuse (the variadic gate
+# in `variadic.rs`), which no `#[cfg(test)]` can express; a library crate's
+# (`nvim-xdiff`) are its documented examples. Cargo will not mix `--doc` with
 # `--lib`, so it is a run of its own.
 cargo-test: && cargo-unit
   cargo test --lib --quiet
-  cargo test --doc -p neovim --quiet
+  cargo test --doc -p neovim -p nvim-xdiff --quiet
 
 # Run tests/unit (ports of former test/unit specs; they call the same exported
 # surface the LuaJIT FFI harness did, minus the child process) under

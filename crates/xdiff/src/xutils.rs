@@ -1,13 +1,12 @@
 //! `xutils.c`: line hashing, line comparison and the unified-diff writer.
 //!
-//! Three of these are the whole of the `'diffopt'` whitespace family:
+//! Three of these are the whole of the whitespace rules ([`crate::Ignore`]):
 //! [`hash_record`] decides which lines land in the same equivalence class,
 //! [`recmatch`] confirms it, and the two must agree or the classifier builds
 //! classes whose members do not match each other.
 //!
-//! [`emit_hunk_hdr`] and [`emit_diffrec`] are reached only from `vim.diff()`
-//! without an `on_hunk` callback: `:diffupdate` installs
-//! `xdemitconf_t.hunk_func`, which routes around the whole writer.
+//! [`emit_hunk_hdr`] and [`emit_diffrec`] are the unified-diff writer's two
+//! line shapes; a caller that only wants hunk extents never reaches them.
 //!
 //! Ported from LibXDiff by Davide Libenzi (File Differential Library),
 //! Copyright (C) 2003 Davide Libenzi. LibXDiff is LGPL-2.1-or-later, and
@@ -15,11 +14,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::xdiff::ffi::{Emit, is_space};
-use crate::xdiff::xdiffi::do_diff;
-use crate::xdiff::xtypes::{
-    Block, Env, Params, XDF_IGNORE_CR_AT_EOL, XDF_IGNORE_WHITESPACE, XDF_IGNORE_WHITESPACE_AT_EOL,
-    XDF_IGNORE_WHITESPACE_CHANGE, XDF_WHITESPACE_FLAGS, XdResult,
+use crate::xdiffi::do_diff;
+use crate::xtypes::{
+    Block, Env, Params, Rules, XDF_IGNORE_CR_AT_EOL, XDF_IGNORE_WHITESPACE,
+    XDF_IGNORE_WHITESPACE_AT_EOL, XDF_IGNORE_WHITESPACE_CHANGE, XDF_WHITESPACE_FLAGS, XdResult,
 };
 
 /// What the writer appends when the last line of a file has no newline.
@@ -78,11 +76,11 @@ pub(crate) fn guess_lines(text: &[u8], sample: i64) -> i64 {
 
 /// Is this line blank? Without a whitespace flag that means "empty or just a
 /// newline"; with one, "nothing but whitespace".
-pub(crate) fn blankline(line: &[u8], flags: u64) -> bool {
-    if flags & XDF_WHITESPACE_FLAGS == 0 {
+pub(crate) fn blankline(line: &[u8], rules: Rules<'_>) -> bool {
+    if rules.flags & XDF_WHITESPACE_FLAGS == 0 {
         return line.len() <= 1;
     }
-    line.iter().all(|&b| is_space(b))
+    line.iter().all(|&b| rules.spaces.contains(b))
 }
 
 /// Have we eaten everything on the line, except for an optional CR at the
@@ -104,23 +102,23 @@ fn ends_with_optional_cr(line: &[u8], i: usize) -> bool {
 /// `--ignore-cr-at-eol` matches — but each needs its own way of skipping
 /// whitespace while both sides are still in hand, so they are four loops
 /// rather than one.
-pub(crate) fn recmatch(l1: &[u8], l2: &[u8], flags: u64) -> bool {
+pub(crate) fn recmatch(l1: &[u8], l2: &[u8], rules: Rules<'_>) -> bool {
     if l1 == l2 {
         return true;
     }
-    if flags & XDF_WHITESPACE_FLAGS == 0 {
+    if rules.flags & XDF_WHITESPACE_FLAGS == 0 {
         return false;
     }
 
     let (s1, s2) = (l1.len(), l2.len());
     let (mut i1, mut i2) = (0usize, 0usize);
 
-    if flags & XDF_IGNORE_WHITESPACE != 0 {
+    if rules.flags & XDF_IGNORE_WHITESPACE != 0 {
         loop {
-            while i1 < s1 && is_space(l1[i1]) {
+            while i1 < s1 && rules.spaces.contains(l1[i1]) {
                 i1 += 1;
             }
-            while i2 < s2 && is_space(l2[i2]) {
+            while i2 < s2 && rules.spaces.contains(l2[i2]) {
                 i2 += 1;
             }
             if i1 >= s1 || i2 >= s2 {
@@ -132,14 +130,14 @@ pub(crate) fn recmatch(l1: &[u8], l2: &[u8], flags: u64) -> bool {
             i1 += 1;
             i2 += 1;
         }
-    } else if flags & XDF_IGNORE_WHITESPACE_CHANGE != 0 {
+    } else if rules.flags & XDF_IGNORE_WHITESPACE_CHANGE != 0 {
         while i1 < s1 && i2 < s2 {
-            if is_space(l1[i1]) && is_space(l2[i2]) {
+            if rules.spaces.contains(l1[i1]) && rules.spaces.contains(l2[i2]) {
                 // Skip matching spaces and try again.
-                while i1 < s1 && is_space(l1[i1]) {
+                while i1 < s1 && rules.spaces.contains(l1[i1]) {
                     i1 += 1;
                 }
-                while i2 < s2 && is_space(l2[i2]) {
+                while i2 < s2 && rules.spaces.contains(l2[i2]) {
                     i2 += 1;
                 }
                 continue;
@@ -150,14 +148,14 @@ pub(crate) fn recmatch(l1: &[u8], l2: &[u8], flags: u64) -> bool {
             i1 += 1;
             i2 += 1;
         }
-    } else if flags & (XDF_IGNORE_WHITESPACE_AT_EOL | XDF_IGNORE_CR_AT_EOL) != 0 {
+    } else if rules.flags & (XDF_IGNORE_WHITESPACE_AT_EOL | XDF_IGNORE_CR_AT_EOL) != 0 {
         // Find the first difference; where it falls is the whole answer for
         // the CR flavour, and the tail scan below settles the other.
         while i1 < s1 && i2 < s2 && l1[i1] == l2[i2] {
             i1 += 1;
             i2 += 1;
         }
-        if flags & XDF_IGNORE_WHITESPACE_AT_EOL == 0 {
+        if rules.flags & XDF_IGNORE_WHITESPACE_AT_EOL == 0 {
             return ends_with_optional_cr(l1, i1) && ends_with_optional_cr(l2, i2);
         }
     }
@@ -167,7 +165,7 @@ pub(crate) fn recmatch(l1: &[u8], l2: &[u8], flags: u64) -> bool {
     // ignore-whitespace-at-eol case may break out of its loop while there
     // still are characters remaining on both lines.
     if i1 < s1 {
-        while i1 < s1 && is_space(l1[i1]) {
+        while i1 < s1 && rules.spaces.contains(l1[i1]) {
             i1 += 1;
         }
         if s1 != i1 {
@@ -175,7 +173,7 @@ pub(crate) fn recmatch(l1: &[u8], l2: &[u8], flags: u64) -> bool {
         }
     }
     if i2 < s2 {
-        while i2 < s2 && is_space(l2[i2]) {
+        while i2 < s2 && rules.spaces.contains(l2[i2]) {
             i2 += 1;
         }
         return s2 == i2;
@@ -189,16 +187,16 @@ pub(crate) fn recmatch(l1: &[u8], l2: &[u8], flags: u64) -> bool {
 /// `text` is the rest of the *file*, not one line: the whitespace flavours
 /// need to see the byte after a whitespace run to know whether the run is at
 /// end of line, and that byte may be the newline itself.
-pub(crate) fn hash_record(text: &[u8], flags: u64) -> (u64, usize) {
+pub(crate) fn hash_record(text: &[u8], rules: Rules<'_>) -> (u64, usize) {
     // Where this line ends, and where the next one starts. Splitting the
     // line off first is what keeps the fold loop below index-free: it is the
     // one place in the engine that runs per *byte* of both files.
     let end = text.iter().position(|&b| b == b'\n').unwrap_or(text.len());
     let used = if end < text.len() { end + 1 } else { end };
-    if flags & XDF_WHITESPACE_FLAGS != 0 {
+    if rules.flags & XDF_WHITESPACE_FLAGS != 0 {
         let complete = end < text.len();
         return (
-            hash_record_with_whitespace(&text[..end], complete, flags),
+            hash_record_with_whitespace(&text[..end], complete, rules),
             used,
         );
     }
@@ -224,9 +222,9 @@ fn fold(ha: u64, byte: u8) -> u64 {
 /// that test is just "is this the last byte of the line", which is the same
 /// answer and needs no lookahead past the slice. `complete` says whether the
 /// line *had* a newline, which the CR rule below still has to know.
-fn hash_record_with_whitespace(line: &[u8], complete: bool, flags: u64) -> u64 {
+fn hash_record_with_whitespace(line: &[u8], complete: bool, rules: Rules<'_>) -> u64 {
     let mut ha = 5381u64;
-    let cr_at_eol_only = flags & XDF_WHITESPACE_FLAGS == XDF_IGNORE_CR_AT_EOL;
+    let cr_at_eol_only = rules.flags & XDF_WHITESPACE_FLAGS == XDF_IGNORE_CR_AT_EOL;
     let top = line.len();
     let mut p = 0usize;
 
@@ -239,17 +237,17 @@ fn hash_record_with_whitespace(line: &[u8], complete: bool, flags: u64) -> u64 {
                 p += 1;
                 continue;
             }
-        } else if is_space(line[p]) {
+        } else if rules.spaces.contains(line[p]) {
             let run_start = p;
-            while p + 1 < top && is_space(line[p + 1]) {
+            while p + 1 < top && rules.spaces.contains(line[p + 1]) {
                 p += 1;
             }
             let at_eol = p + 1 >= top;
-            if flags & XDF_IGNORE_WHITESPACE != 0 {
+            if rules.flags & XDF_IGNORE_WHITESPACE != 0 {
                 // Already handled: the whole run contributes nothing.
-            } else if flags & XDF_IGNORE_WHITESPACE_CHANGE != 0 && !at_eol {
+            } else if rules.flags & XDF_IGNORE_WHITESPACE_CHANGE != 0 && !at_eol {
                 ha = fold(ha, b' ');
-            } else if flags & XDF_IGNORE_WHITESPACE_AT_EOL != 0 && !at_eol {
+            } else if rules.flags & XDF_IGNORE_WHITESPACE_AT_EOL != 0 && !at_eol {
                 for &byte in &line[run_start..=p] {
                     ha = fold(ha, byte);
                 }
@@ -269,8 +267,9 @@ fn hash_record_with_whitespace(line: &[u8], complete: bool, flags: u64) -> u64 {
 /// Upstream writes the sign into its scratch buffer *first* and then prepends
 /// the digits in front of it, so a negative value comes out with the minus on
 /// the wrong end: `-199` renders as `199-`. Spelled correctly here (O-B15-1).
-/// Nothing reaches it negative any longer either — [`super::ffi::xdl_diff`]
-/// clamps `ctxlen`, which was the only way to compute a negative count.
+/// Nothing reaches it negative any longer either — a context length is
+/// unsigned now, and a negative one was the only way to compute a negative
+/// count.
 fn push_num(out: &mut Vec<u8>, val: i64) {
     let mut digits = [0u8; 21];
     // `unsigned_abs`, so `i64::MIN` does not overflow the negation.
@@ -294,37 +293,29 @@ fn push_num(out: &mut Vec<u8>, val: i64) {
 /// Write `@@ -s1,c1 +s2,c2 @@` as a line, the way `diff -u` does: an empty
 /// side names the line *before* the insertion point, and a one-line side
 /// drops the count.
-fn format_hunk_hdr(s1: i64, c1: i64, s2: i64, c2: i64, emit: &mut Emit) -> XdResult {
-    let mut buf = Vec::with_capacity(32);
-    buf.extend_from_slice(b"@@ -");
-    push_num(&mut buf, if c1 != 0 { s1 } else { s1 - 1 });
+pub(crate) fn emit_hunk_hdr(s1: i64, c1: i64, s2: i64, c2: i64, out: &mut Vec<u8>) {
+    out.extend_from_slice(b"@@ -");
+    push_num(out, if c1 != 0 { s1 } else { s1 - 1 });
     if c1 != 1 {
-        buf.push(b',');
-        push_num(&mut buf, c1);
+        out.push(b',');
+        push_num(out, c1);
     }
-    buf.extend_from_slice(b" +");
-    push_num(&mut buf, if c2 != 0 { s2 } else { s2 - 1 });
+    out.extend_from_slice(b" +");
+    push_num(out, if c2 != 0 { s2 } else { s2 - 1 });
     if c2 != 1 {
-        buf.push(b',');
-        push_num(&mut buf, c2);
+        out.push(b',');
+        push_num(out, c2);
     }
-    buf.extend_from_slice(b" @@\n");
-    emit.line(&[&buf])
-}
-
-/// Report a hunk's extent as a formatted `@@` line. (libxdiff's
-/// `xdemitcb_t.out_hunk` hook, which would take it instead, has no caller.)
-pub(crate) fn emit_hunk_hdr(s1: i64, c1: i64, s2: i64, c2: i64, emit: &mut Emit) -> XdResult {
-    format_hunk_hdr(s1, c1, s2, c2, emit)
+    out.extend_from_slice(b" @@\n");
 }
 
 /// Write one body line: its ` `/`-`/`+` marker, the line, and the
 /// no-final-newline marker when the line has no newline of its own.
-pub(crate) fn emit_diffrec(rec: &[u8], pre: &[u8], emit: &mut Emit) -> XdResult {
+pub(crate) fn emit_diffrec(rec: &[u8], pre: u8, out: &mut Vec<u8>) {
+    out.push(pre);
+    out.extend_from_slice(rec);
     if rec.last().is_some_and(|&b| b != b'\n') {
-        emit.line(&[pre, rec, NO_NEWLINE])
-    } else {
-        emit.line(&[pre, rec])
+        out.extend_from_slice(NO_NEWLINE);
     }
 }
 
@@ -351,6 +342,15 @@ pub(crate) fn fall_back_diff(env: &mut Env<'_>, xpp: &Params<'_>, blk: Block) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Spaces;
+
+    /// The rules `flags` spell, over the C locale's whitespace.
+    fn rules(flags: u64) -> Rules<'static> {
+        Rules {
+            flags,
+            spaces: &Spaces::C_LOCALE,
+        }
+    }
 
     #[test]
     fn bogosqrt_is_a_power_of_two_bracketing_the_root() {
@@ -383,9 +383,9 @@ mod tests {
 
     #[test]
     fn hash_record_consumes_the_newline() {
-        let (_, used) = hash_record(b"abc\ndef\n", 0);
+        let (_, used) = hash_record(b"abc\ndef\n", rules(0));
         assert_eq!(used, 4);
-        let (_, used) = hash_record(b"abc", 0);
+        let (_, used) = hash_record(b"abc", rules(0));
         assert_eq!(used, 3);
     }
 
@@ -393,7 +393,7 @@ mod tests {
     fn hash_record_sign_extends_high_bytes() {
         // 0xC3 enters as -61, so the fold sets the top bits; an unsigned
         // byte would leave them clear.
-        let (ha, _) = hash_record(&[0xC3, b'\n'], 0);
+        let (ha, _) = hash_record(&[0xC3, b'\n'], rules(0));
         assert_eq!(ha, fold(5381, 0xC3));
         assert!(ha > u64::from(u32::MAX));
     }
@@ -410,11 +410,11 @@ mod tests {
             (b"ab\r", b"ab", XDF_IGNORE_CR_AT_EOL, false),
         ];
         for &(l1, l2, flags, matches) in cases {
-            assert_eq!(recmatch(l1, l2, flags), matches, "{l1:?} vs {l2:?}");
+            assert_eq!(recmatch(l1, l2, rules(flags)), matches, "{l1:?} vs {l2:?}");
             if matches {
                 assert_eq!(
-                    hash_record(l1, flags).0,
-                    hash_record(l2, flags).0,
+                    hash_record(l1, rules(flags)).0,
+                    hash_record(l2, rules(flags)).0,
                     "hash disagrees with recmatch for {l1:?} vs {l2:?}"
                 );
             }
@@ -423,10 +423,10 @@ mod tests {
 
     #[test]
     fn blankline_needs_a_flag_to_see_spaces() {
-        assert!(blankline(b"\n", 0));
-        assert!(!blankline(b"  \n", 0));
-        assert!(blankline(b"  \n", XDF_IGNORE_WHITESPACE));
-        assert!(!blankline(b" x\n", XDF_IGNORE_WHITESPACE));
+        assert!(blankline(b"\n", rules(0)));
+        assert!(!blankline(b"  \n", rules(0)));
+        assert!(blankline(b"  \n", rules(XDF_IGNORE_WHITESPACE)));
+        assert!(!blankline(b" x\n", rules(XDF_IGNORE_WHITESPACE)));
     }
 
     #[test]

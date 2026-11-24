@@ -44,6 +44,9 @@ test = false
 libc = "0.2"
 # The main-thread assertion behind `GlobalCell`; a crate of this repo's own.
 nvim-mainthread = { path = "../mainthread" }
+# The line diff behind `:diffupdate` and `vim.diff()`: libxdiff, ported; a
+# crate of this repo's own.
+nvim-xdiff = { path = "../xdiff" }
 # The error derive. It replaces hand-written `Display`/`std::error::Error`
 # impls — starting with `api::Error`, whose message an editor shows rather
 # than reports. Pure Rust, proc-macro only, nothing of it survives into the

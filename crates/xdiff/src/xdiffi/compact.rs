@@ -7,8 +7,7 @@
 //! [`change_compact`] spends that freedom on making the diff read better.
 //!
 //! Preference order, per group: line up with a group in the other file if
-//! one is reachable at all; otherwise, under `'diffopt'`'s
-//! `indent-heuristic`, take the shift whose two split positions score
+//! one is reachable at all; otherwise, under the indent heuristic, take the shift whose two split positions score
 //! lowest; otherwise leave it where the slide-down loop left it.
 //!
 //! Ported from LibXDiff by Davide Libenzi (File Differential Library),
@@ -26,9 +25,8 @@
     clippy::ptr_as_ptr
 )]
 
-use crate::xdiff::ffi::is_space;
-use crate::xdiff::xtypes::{XDF_INDENT_HEURISTIC, XdFile};
-use crate::xdiff::xutils::recmatch;
+use crate::xtypes::{Rules, XDF_INDENT_HEURISTIC, XdFile};
+use crate::xutils::recmatch;
 
 /// If a line is indented more than this, [`line_indent`] just answers this.
 /// Keeps the work bounded on data that is not human-readable text.
@@ -39,8 +37,8 @@ const MAX_BLANKS: i32 = 20;
 const INDENT_HEURISTIC_MAX_SLIDING: i64 = 100;
 
 /// Do lines `a` and `b` of the same file match?
-fn recs_match(xdf: &XdFile<'_>, a: i64, b: i64, flags: u64) -> bool {
-    xdf.ha_at(a) == xdf.ha_at(b) && recmatch(xdf.line(a), xdf.line(b), flags)
+fn recs_match(xdf: &XdFile<'_>, a: i64, b: i64, rules: Rules<'_>) -> bool {
+    xdf.ha_at(a) == xdf.ha_at(b) && recmatch(xdf.line(a), xdf.line(b), rules)
 }
 
 /// A run of changed lines, or the empty run above an unchanged line.
@@ -95,8 +93,8 @@ fn group_previous(xdf: &XdFile<'_>, g: &mut Group) -> bool {
 
 /// Slide `g` one line toward the end of the file, absorbing any group it
 /// bumps into. False when it cannot be slid.
-fn group_slide_down(xdf: &mut XdFile<'_>, g: &mut Group, flags: u64) -> bool {
-    if g.end < xdf.nrec() && recs_match(xdf, g.start, g.end, flags) {
+fn group_slide_down(xdf: &mut XdFile<'_>, g: &mut Group, rules: Rules<'_>) -> bool {
+    if g.end < xdf.nrec() && recs_match(xdf, g.start, g.end, rules) {
         xdf.rchg.set(g.start, false);
         g.start += 1;
         xdf.rchg.set(g.end, true);
@@ -111,8 +109,8 @@ fn group_slide_down(xdf: &mut XdFile<'_>, g: &mut Group, flags: u64) -> bool {
 }
 
 /// Slide `g` one line toward the start of the file. False when it cannot.
-fn group_slide_up(xdf: &mut XdFile<'_>, g: &mut Group, flags: u64) -> bool {
-    if g.start > 0 && recs_match(xdf, g.start - 1, g.end - 1, flags) {
+fn group_slide_up(xdf: &mut XdFile<'_>, g: &mut Group, rules: Rules<'_>) -> bool {
+    if g.start > 0 && recs_match(xdf, g.start - 1, g.end - 1, rules) {
         g.start -= 1;
         xdf.rchg.set(g.start, true);
         g.end -= 1;
@@ -128,18 +126,18 @@ fn group_slide_up(xdf: &mut XdFile<'_>, g: &mut Group, flags: u64) -> bool {
 
 /// The two files' group walks have gone out of step, which they cannot: they
 /// are stepped together and every slide is matched. Upstream prints and
-/// exits rather than carrying on with a corrupt script; so do we.
+/// exits rather than carrying on with a corrupt script; a library panics
+/// instead, and leaves what a panic means to whoever links it.
 fn bug(msg: &str) -> ! {
-    eprintln!("BUG: {msg}");
-    std::process::exit(1);
+    panic!("xdiff: the two files' change groups are in step: {msg}");
 }
 
 /// Amount of indentation on this line, with TAB at 8 columns; -1 if the line
 /// is empty or nothing but whitespace, clamped at [`MAX_INDENT`].
-fn line_indent(line: &[u8]) -> i32 {
+fn line_indent(line: &[u8], rules: Rules<'_>) -> i32 {
     let mut ret = 0i32;
     for &c in line {
-        if !is_space(c) {
+        if !rules.spaces.contains(c) {
             return ret;
         } else if c == b' ' {
             ret += 1;
@@ -178,13 +176,13 @@ struct SplitScore {
     penalty: i32,
 }
 
-fn measure_split(xdf: &XdFile<'_>, at: i64) -> SplitMeasurement {
+fn measure_split(xdf: &XdFile<'_>, at: i64, rules: Rules<'_>) -> SplitMeasurement {
     let mut m = SplitMeasurement {
         end_of_file: at >= xdf.nrec(),
         indent: if at >= xdf.nrec() {
             -1
         } else {
-            line_indent(xdf.line(at))
+            line_indent(xdf.line(at), rules)
         },
         pre_blank: 0,
         pre_indent: -1,
@@ -194,7 +192,7 @@ fn measure_split(xdf: &XdFile<'_>, at: i64) -> SplitMeasurement {
 
     let mut i = at - 1;
     while i >= 0 {
-        m.pre_indent = line_indent(xdf.line(i));
+        m.pre_indent = line_indent(xdf.line(i), rules);
         if m.pre_indent != -1 {
             break;
         }
@@ -208,7 +206,7 @@ fn measure_split(xdf: &XdFile<'_>, at: i64) -> SplitMeasurement {
 
     let mut i = at + 1;
     while i < xdf.nrec() {
-        m.post_indent = line_indent(xdf.line(i));
+        m.post_indent = line_indent(xdf.line(i), rules);
         if m.post_indent != -1 {
             break;
         }
@@ -317,7 +315,7 @@ fn score_cmp(s1: &SplitScore, s2: &SplitScore) -> i32 {
 /// reachable; otherwise, if `indent-heuristic` is on, take the
 /// lowest-scoring shift; otherwise leave the group where the slide-down
 /// loop left it.
-pub(crate) fn change_compact(xdf: &mut XdFile<'_>, xdfo: &XdFile<'_>, flags: u64) {
+pub(crate) fn change_compact(xdf: &mut XdFile<'_>, xdfo: &XdFile<'_>, rules: Rules<'_>) {
     let mut g = group_init(xdf);
     let mut go = group_init(xdfo);
 
@@ -332,7 +330,7 @@ pub(crate) fn change_compact(xdf: &mut XdFile<'_>, xdfo: &XdFile<'_>, flags: u64
                 // of changed lines in the other file; -1 for "none yet".
                 end_matching_other = -1i64;
 
-                while group_slide_up(xdf, &mut g, flags) {
+                while group_slide_up(xdf, &mut g, rules) {
                     if !group_previous(xdfo, &mut go) {
                         bug("group sync broken sliding up");
                     }
@@ -344,7 +342,7 @@ pub(crate) fn change_compact(xdf: &mut XdFile<'_>, xdfo: &XdFile<'_>, flags: u64
                     end_matching_other = g.end;
                 }
 
-                while group_slide_down(xdf, &mut g, flags) {
+                while group_slide_down(xdf, &mut g, rules) {
                     if !group_next(xdfo, &mut go) {
                         bug("group sync broken sliding down");
                     }
@@ -366,17 +364,17 @@ pub(crate) fn change_compact(xdf: &mut XdFile<'_>, xdfo: &XdFile<'_>, flags: u64
                 // Move the (possibly merged) group back to line up with the
                 // last group of changes from the other file it can reach.
                 while go.end == go.start {
-                    if !group_slide_up(xdf, &mut g, flags) {
+                    if !group_slide_up(xdf, &mut g, rules) {
                         bug("match disappeared");
                     }
                     if !group_previous(xdfo, &mut go) {
                         bug("group sync broken sliding to match");
                     }
                 }
-            } else if flags & XDF_INDENT_HEURISTIC != 0 {
-                let best_shift = best_indent_shift(xdf, &g, earliest_end, groupsize);
+            } else if rules.flags & XDF_INDENT_HEURISTIC != 0 {
+                let best_shift = best_indent_shift(xdf, &g, earliest_end, groupsize, rules);
                 while g.end > best_shift {
-                    if !group_slide_up(xdf, &mut g, flags) {
+                    if !group_slide_up(xdf, &mut g, rules) {
                         bug("best shift unreached");
                     }
                     if !group_previous(xdfo, &mut go) {
@@ -406,7 +404,13 @@ pub(crate) fn change_compact(xdf: &mut XdFile<'_>, xdfo: &XdFile<'_>, flags: u64
 /// below — so each candidate position is scored as the sum of the two, and
 /// the lowest wins. Ties go to the *latest* shift, because the comparison is
 /// `<=`.
-fn best_indent_shift(xdf: &XdFile<'_>, g: &Group, earliest_end: i64, groupsize: i64) -> i64 {
+fn best_indent_shift(
+    xdf: &XdFile<'_>,
+    g: &Group,
+    earliest_end: i64,
+    groupsize: i64,
+    rules: Rules<'_>,
+) -> i64 {
     let mut shift = earliest_end;
     shift = shift.max(g.end - groupsize - 1);
     shift = shift.max(g.end - INDENT_HEURISTIC_MAX_SLIDING);
@@ -421,8 +425,8 @@ fn best_indent_shift(xdf: &XdFile<'_>, g: &Group, earliest_end: i64, groupsize: 
             effective_indent: 0,
             penalty: 0,
         };
-        score_add_split(&measure_split(xdf, shift), &mut score);
-        score_add_split(&measure_split(xdf, shift - groupsize), &mut score);
+        score_add_split(&measure_split(xdf, shift, rules), &mut score);
+        score_add_split(&measure_split(xdf, shift - groupsize, rules), &mut score);
         if best_shift == -1 || score_cmp(&score, &best_score) <= 0 {
             best_score = score;
             best_shift = shift;

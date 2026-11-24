@@ -391,7 +391,10 @@ fn change_for(new_diff: &DiffBlock, linemap: &LineMap) -> DiffLineChange {
 pub(crate) fn diff_find_change_inline_diff(dp: &mut DiffBlock, slots: &DiffSlots) {
     let save_diff_algorithm = DIFF_ALGORITHM.get();
     // Always slide diff splits along whitespace.
-    DIFF_ALGORITHM.set(save_diff_algorithm | XDF_INDENT_HEURISTIC);
+    DIFF_ALGORITHM.set(DiffAlgorithm {
+        indent_heuristic: true,
+        ..save_diff_algorithm
+    });
     tokenize_and_diff(dp, slots);
     DIFF_ALGORITHM.set(save_diff_algorithm);
     dp.has_changes = true;

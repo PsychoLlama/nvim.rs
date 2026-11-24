@@ -43,12 +43,12 @@ const FLAG_ITEMS: &[(&[u8], c_int)] = &[
     (b"internal", DIFF_INTERNAL),
 ];
 
-/// `algorithm:` values, and the `XDF_*` bits they select.
-const ALGORITHMS: &[(&[u8], u64)] = &[
-    (b"myers", 0),
-    (b"minimal", XDF_NEED_MINIMAL),
-    (b"patience", XDF_PATIENCE_DIFF),
-    (b"histogram", XDF_HISTOGRAM_DIFF),
+/// `algorithm:` values.
+const ALGORITHMS: &[(&[u8], xdiff::Algorithm)] = &[
+    (b"myers", xdiff::Algorithm::Myers),
+    (b"minimal", xdiff::Algorithm::Minimal),
+    (b"patience", xdiff::Algorithm::Patience),
+    (b"histogram", xdiff::Algorithm::Histogram),
 ];
 
 /// `inline:` values.  Each *replaces* the others, so the whole `ALL_INLINE`
@@ -199,8 +199,10 @@ pub fn diffopt_changed() -> Result<(), Failed> {
     let mut foldcolumn_new = 2;
     let mut linematch_new = 0;
     let mut flags_new = 0;
-    let mut algorithm_new: u64 = 0;
-    let mut indent_heuristic: u64 = 0;
+    let mut algorithm_new = DiffAlgorithm {
+        algorithm: xdiff::Algorithm::Myers,
+        indent_heuristic: false,
+    };
 
     // A copy: `number_at` below walks it past the end of a projection's
     // borrow.
@@ -224,13 +226,14 @@ pub fn diffopt_changed() -> Result<(), Failed> {
             flags_new |= DIFF_LINEMATCH | DIFF_FILLER;
         } else if rest.starts_with(b"indent-heuristic") {
             at += b"indent-heuristic".len();
-            indent_heuristic = XDF_INDENT_HEURISTIC;
+            algorithm_new.indent_heuristic = true;
         } else if let Some(rest) = rest.strip_prefix(b"algorithm:") {
-            let Some((name, bits)) = ALGORITHMS.iter().find(|(n, _)| rest.starts_with(n)) else {
+            let Some((name, algorithm)) = ALGORITHMS.iter().find(|(n, _)| rest.starts_with(n))
+            else {
                 return Err(Failed);
             };
             at += b"algorithm:".len() + name.len();
-            algorithm_new = *bits;
+            algorithm_new.algorithm = *algorithm;
         } else if let Some(rest) = rest.strip_prefix(b"inline:") {
             let Some((name, bit)) = INLINE_MODES.iter().find(|(n, _)| rest.starts_with(n)) else {
                 return Err(Failed);
@@ -248,7 +251,6 @@ pub fn diffopt_changed() -> Result<(), Failed> {
         }
     }
 
-    algorithm_new |= indent_heuristic;
     // The two layouts are mutually exclusive; neither wins.
     if flags_new & DIFF_HORIZONTAL != 0 && flags_new & DIFF_VERTICAL != 0 {
         return Err(Failed);

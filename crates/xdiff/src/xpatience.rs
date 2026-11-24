@@ -26,9 +26,9 @@
     clippy::ptr_as_ptr
 )]
 
-use crate::xdiff::xprepare::prepare_env;
-use crate::xdiff::xtypes::{Block, Env, Params, XdResult};
-use crate::xdiff::xutils::fall_back_diff;
+use crate::xprepare::prepare_env;
+use crate::xtypes::{Block, Env, Params, XdResult};
+use crate::xutils::fall_back_diff;
 
 /// `line2` for a line that is not unique in one of the two files.
 const NON_UNIQUE: u64 = u64::MAX;
@@ -73,9 +73,7 @@ struct HashMap {
 ///
 /// Upstream compares with `strncmp` against a NUL-terminated anchor, so an
 /// anchor longer than the line reads on into the next one; comparing slices
-/// stops at the line's end instead. Unobservable in nvim, which never fills
-/// `xpparam_t.anchors` — `'diffanchors'` is implemented in `diff.rs` by
-/// splitting the buffers before they get here.
+/// stops at the line's end instead.
 fn is_anchor(xpp: &Params<'_>, line: &[u8]) -> bool {
     xpp.anchors.iter().any(|anchor| line.starts_with(anchor))
 }

@@ -53,6 +53,9 @@ pub(crate) const IS_ALPHA: ::core::ffi::c_ushort = 1024;
 /// `isalnum()` reads.  Locale-dependent by construction.
 pub(crate) const IS_ALNUM: ::core::ffi::c_ushort = 8;
 
+/// The whitespace bit, the one `isspace()` reads.  Locale-dependent.
+pub(crate) const IS_SPACE: ::core::ffi::c_ushort = 8192;
+
 /// The character-class bits glibc's table holds for byte `c` in the process
 /// locale -- what `isalnum(c)` and friends test, `IS_ALNUM` and the rest.
 pub(crate) fn ctype_bits(c: u8) -> ::core::ffi::c_ushort {

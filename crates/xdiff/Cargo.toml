@@ -1,0 +1,33 @@
+[package]
+name = "nvim-xdiff"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "A line diff: git's diff engine (libxdiff), in safe Rust"
+# libxdiff is LGPL-2.1-or-later; the histogram engine is JGit's, under the
+# Eclipse Distribution License (BSD-3-Clause). See LICENSE.txt.
+license = "LGPL-2.1-or-later AND BSD-3-Clause"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "xdiff"
+
+# No dependencies, and none wanted: the engine is bytes in, line ranges out.
+
+# See crates/nvim/Cargo.toml: `pub` means externally reachable, tree-wide.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+# See crates/nvim/Cargo.toml: the cast family is denied crate-wide. The files
+# that keep libxdiff's `long` arithmetic allow it back, each a row of
+# `CAST_ALLOW_FLOOR` in scripts/ratchet.py.
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

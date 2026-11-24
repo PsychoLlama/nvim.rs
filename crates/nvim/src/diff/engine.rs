@@ -12,11 +12,10 @@ use super::*;
 use crate::cstr;
 use crate::fileio::Fgets;
 use crate::option::vars::P_DEX;
+use crate::os::cshim::{IS_SPACE, ctype_bits};
 use crate::os::env::{env_exists, env_unset};
 use crate::shell::call_shell_text;
 use crate::types::Failed;
-use crate::xdiff::ffi::diff_hunks;
-use crate::xdiff::xtypes::Aborted;
 use core::ffi::{CStr, c_int};
 use std::ffi::OsStr;
 use std::fs::File;
@@ -105,37 +104,61 @@ pub(crate) fn diff_file_internal(
     hunks: &mut Vec<DiffHunk>,
 ) -> Result<(), Failed> {
     let flags = DIFF_FLAGS.get();
-    // `'diffopt'`'s ignore flags map onto xdiff's own; `icase` does not, and
-    // is applied while writing the buffers out instead. `'diffanchors'` is
-    // implemented by splitting the buffers, not by xdiff's anchor list.
-    let xdiff_flags = DIFF_ALGORITHM.get()
-        | [
-            (DIFF_IWHITE, XDF_IGNORE_WHITESPACE_CHANGE),
-            (DIFF_IWHITEALL, XDF_IGNORE_WHITESPACE),
-            (DIFF_IWHITEEOL, XDF_IGNORE_WHITESPACE_AT_EOL),
-            (DIFF_IBLANK, XDF_IGNORE_BLANK_LINES),
-        ]
-        .into_iter()
-        .filter(|&(bit, _)| flags & bit != 0)
-        .fold(0, |all, (_, xdf)| all | xdf);
-    let too_big = |text: &[u8]| i64::try_from(text.len()).map_or(true, |n| n > MAX_XDIFF_SIZE);
-    // Each hunk comes back with zero-based starts; the list wants line
-    // numbers.
-    let mut push = |start_a: i64, count_a: i64, start_b: i64, count_b: i64| {
-        let int = |n: i64| c_int::try_from(n).map_err(|_| Aborted);
-        hunks.push(DiffHunk {
-            lnum_orig: LineNr::new(int(start_a + 1)?),
-            count_orig: int(count_a)?,
-            lnum_new: LineNr::new(int(start_b + 1)?),
-            count_new: int(count_b)?,
-        });
-        Ok(())
+    let DiffAlgorithm {
+        algorithm,
+        indent_heuristic,
+    } = DIFF_ALGORITHM.get();
+    // `'diffopt'`'s ignore flags map onto the engine's own; `icase` does not,
+    // and is applied while writing the buffers out instead. `'diffanchors'`
+    // is implemented by splitting the buffers, not by the engine's anchors.
+    let options = xdiff::Options {
+        algorithm,
+        indent_heuristic,
+        ignore: xdiff::Ignore {
+            whitespace: flags & DIFF_IWHITEALL != 0,
+            whitespace_change: flags & DIFF_IWHITE != 0,
+            whitespace_at_eol: flags & DIFF_IWHITEEOL != 0,
+            cr_at_eol: false,
+            blank_lines: flags & DIFF_IBLANK != 0,
+        },
+        spaces: locale_spaces(),
+        anchors: Vec::new(),
     };
-    if too_big(orig) || too_big(new) || diff_hunks(orig, new, xdiff_flags, &mut push).is_err() {
+    let too_big = |text: &[u8]| i64::try_from(text.len()).map_or(true, |n| n > MAX_XDIFF_SIZE);
+    // Each hunk comes back as zero-based line ranges; the list wants line
+    // numbers and counts.
+    let as_hunk = |hunk: xdiff::Hunk| {
+        let int = |n: usize| c_int::try_from(n).ok();
+        Some(DiffHunk {
+            lnum_orig: LineNr::new(int(hunk.before.start + 1)?),
+            count_orig: int(hunk.before.len())?,
+            lnum_new: LineNr::new(int(hunk.after.start + 1)?),
+            count_new: int(hunk.after.len())?,
+        })
+    };
+    let found = (!too_big(orig) && !too_big(new))
+        .then(|| xdiff::diff(orig, new, &options).ok())
+        .flatten()
+        .and_then(|diff| {
+            diff.hunks(xdiff::Context::NONE)
+                .map(as_hunk)
+                .collect::<Option<Vec<_>>>()
+        });
+    let Some(found) = found else {
         emsg(gettext(E_PROBLEM_CREATING_INTERNAL_DIFF));
         return Err(Failed);
-    }
+    };
+    hunks.extend(found);
     Ok(())
+}
+
+/// Which bytes are whitespace to the diff engine: `isspace(3)`'s answer in
+/// the user's locale, which is what libxdiff asks. `setlocale(LC_ALL, "")`
+/// at startup leaves `LC_CTYPE` under the user's control, so the set is
+/// observable through `'diffopt'`'s `iwhite` family, and `:language ctype`
+/// can change it between two diffs: it is read per diff.
+pub(crate) fn locale_spaces() -> xdiff::Spaces {
+    xdiff::Spaces::from_fn(|byte| ctype_bits(byte) & IS_SPACE != 0)
 }
 
 /// Diff whichever way `'diffopt'` and `'diffexpr'` say.

@@ -148,4 +148,3 @@ pub mod vterm;
 pub mod window;
 pub(crate) mod winfloat;
 pub mod winlayer;
-pub(crate) mod xdiff;

@@ -9,18 +9,18 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **68 files**, holding **1,499 unchecked
+tree that code is confined to **67 files**, holding **1,498 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,290 of the editor's 1,358 source files (`crates/nvim/src`) contain no
-unsafe code, and all but 10 say so with `#![forbid(unsafe_code)]`, which the
+other 1,281 of the editor's 1,348 source files (`crates/nvim/src`) contain no
+unsafe code, and all but 9 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 10 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
-- **A foreign ABI — 34 files, 932 statements.** Calls into C libraries the
+- **A foreign ABI — 33 files, 931 statements.** Calls into C libraries the
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
-  sockets, the terminal's I/O), tree-sitter and libxdiff. The unsafe is the
+  sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
 - **The operating system — 14 files, 223 statements.** System calls the
   standard library does not offer, or offers with different error text:
@@ -87,7 +87,6 @@ in the sections below are the same measurement, by hand.
 | `lua/treesitter/`                           | foreign  |    10 |        205 |           10 | the tree-sitter library                          |
 | `event/`                                    | foreign  |    11 |        462 |           73 | libuv: loop, streams, timers, signals, children  |
 | `tui/{tui,input,output,events}.rs`          | foreign  |     4 |         47 |            3 | the terminal's libuv handles                     |
-| `xdiff/`                                    | foreign  |     1 |          1 |            0 | `isspace(3)`'s table                             |
 | `os/`                                       | OS       |    14 |        223 |           14 | system calls                                     |
 | `allocator.rs`                              | memory   |     1 |         16 |            4 | the global allocator                             |
 | `memory/`                                   | memory   |     3 |         66 |           20 | `xmalloc`, owned C strings                       |
@@ -195,13 +194,6 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   wait. termkey's parser, the terminfo description, negotiation and painting
   are safe Rust beside these files.
 - **Retires:** with libuv. Not planned.
-
-### `xdiff/` — libxdiff's whitespace
-
-- **What:** one read of glibc's character-class table (`xdiff/ffi.rs`):
-  which bytes are whitespace is `isspace(3)`'s answer in the user's locale.
-- **Retires:** if the diff engine's whitespace became ASCII-only — a
-  behaviour change, so kept.
 
 ### `os/` — the operating system
 
@@ -513,6 +505,6 @@ Editor-shaped residue on the perimeter, each with what removes it.
   battery's cut `vtsweep` declarations read. Removed at the next battery
   `BASE` bump, by re-cutting those declarations without them.
 - **The cast floor's perimeter files.** `os/input.rs`, `os/fs/meta.rs`,
-  `lua/treesitter/ranges.rs` and `xdiff/`'s vendored files still allow
+  `lua/treesitter/ranges.rs` and `crates/xdiff`'s vendored files still allow
   clippy's cast lints (`CAST_ALLOW_FLOOR` in `scripts/ratchet.py`).
   Removed by finishing each file's casts, which drops its row.

@@ -94,7 +94,7 @@ edit with no diagnostic. rust-analyzer's default `cargo.cfgs` is
 gates with `#![cfg(not(miri))]` (32 of the unit specs) is skipped; the `p27-4`
 batch that "under-renamed `tests/unit/{memline,indent}.rs`" was this, not
 staleness. Turning `miri` off only trades the loss the other way, for the
-`#[cfg(miri)]` shims in `os/cshim.rs` and `xdiff/ffi.rs`.
+`#[cfg(miri)]` shims in `os/cshim.rs`.
 
 So the run asks a fresh server per configuration in `CFG_PROFILES` -- one
 matching `cargo build`/`cargo test`, one matching `just miri` -- and unions the

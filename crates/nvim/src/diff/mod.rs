@@ -9,7 +9,7 @@
 //! | cell | written by | meaning |
 //! | --- | --- | --- |
 //! | `DIFF_FLAGS` | `diffopt_changed` | the parsed `'diffopt'` bit set |
-//! | `DIFF_ALGORITHM` | `diffopt_changed` | the `XDF_*` bits for `algorithm:` |
+//! | `DIFF_ALGORITHM` | `diffopt_changed` | `algorithm:` and `indent-heuristic` |
 //! | `LINEMATCH_LINES` | `diffopt_changed` | `linematch:`, 0 when off |
 //! | `DIFF_A_WORKS` | `check_external_diff` | does the host's `diff(1)` take `-a`? |
 //! | `DIFF_BUSY` | `diff_try_update` | a recompute is on the stack |
@@ -94,11 +94,6 @@ use crate::ui::vim_beep;
 use crate::undo::{u_save, u_sync};
 use crate::window::{
     WSP_VERT, frames_locked, scroll_to_fraction, set_fraction, win_split, win_valid,
-};
-use crate::xdiff::xtypes::{
-    XDF_HISTOGRAM_DIFF, XDF_IGNORE_BLANK_LINES, XDF_IGNORE_WHITESPACE,
-    XDF_IGNORE_WHITESPACE_AT_EOL, XDF_IGNORE_WHITESPACE_CHANGE, XDF_INDENT_HEURISTIC,
-    XDF_NEED_MINIMAL, XDF_PATIENCE_DIFF,
 };
 
 // The carve of the transpiled module; see each child's docs.
@@ -212,7 +207,17 @@ pub const ALL_INLINE_DIFF: ::core::ffi::c_int = DIFF_INLINE_CHAR | DIFF_INLINE_W
 static DIFF_FLAGS: GlobalCell<::core::ffi::c_int> = GlobalCell::new(
     DIFF_INTERNAL | DIFF_FILLER | DIFF_CLOSE_OFF | DIFF_LINEMATCH | DIFF_INLINE_CHAR,
 );
-static DIFF_ALGORITHM: GlobalCell<u64> = GlobalCell::new(XDF_INDENT_HEURISTIC);
+/// How the built-in engine is run: `'diffopt'`'s `algorithm:` and
+/// `indent-heuristic`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DiffAlgorithm {
+    algorithm: xdiff::Algorithm,
+    indent_heuristic: bool,
+}
+static DIFF_ALGORITHM: GlobalCell<DiffAlgorithm> = GlobalCell::new(DiffAlgorithm {
+    algorithm: xdiff::Algorithm::Myers,
+    indent_heuristic: true,
+});
 /// `inline:word`'s gap threshold, in bytes.
 ///
 /// A `static int` upstream, with no setter: `'diffopt'` has no spelling that

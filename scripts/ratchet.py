@@ -268,7 +268,7 @@ plus these whole-tree metrics, which are not per-file:
 
                     The perimeter is where unsafe *bottoms out* in something
                     the migration cannot rewrite: a C library's ABI (LuaJIT,
-                    libuv, libc, libvterm, termkey, tree-sitter, xdiff), the
+                    libuv, libc, libvterm, termkey, tree-sitter), the
                     operating system, the C symbols this tree exports for
                     others to call, and the raw-memory primitives every safe
                     abstraction above them is built on (the allocator,
@@ -1156,8 +1156,6 @@ PERIMETER = {
     "output handle, run to completion on the write loop",
     "crates/nvim/src/tui/events.rs": "the UI events that reach libuv: tty "
     "mode, the visual bell's sleep, `ui_send`'s direct write, `uv_chdir`",
-    "crates/nvim/src/xdiff/": "libxdiff, vendored: which bytes are whitespace "
-    "is `isspace(3)`'s answer in the user's locale",
     "crates/nvim/src/harness.rs": "the C symbols the in-repo test harnesses "
     "resolve by name (docs/abi-ledger.md's editor rows): fronts over the "
     "modules' slice forms that read the C side's pointers, and the data "
@@ -2172,18 +2170,18 @@ DENY_CASTS = re.compile(r"#!\[deny\([^\]]*\bclippy::cast_lossless\b", re.DOTALL)
 #              deliberate narrowings once (a float-to-integer conversion has
 #              no cast-free spelling), so that everything else can deny them.
 #              It is permanent.
-# A row on a module root (`xdiff/xdiffi/mod.rs`) lifts the lints for its
+# A row on a module root (`crates/xdiff/src/xdiffi/mod.rs`) lifts the lints for its
 # children too, so each of them carries the deny again.
 CAST_ALLOW_FLOOR = {
     "crates/nvim/src/narrow.rs": "home: the named, documented narrowings",
     "crates/nvim/src/os/input.rs": "perimeter: option widths, mouse codes, key bytes (35)",
     "crates/nvim/src/os/fs/meta.rs": "perimeter: stat mode, xattr sizes (6)",
     "crates/nvim/src/lua/treesitter/ranges.rs": "perimeter: a Lua number as a TSPoint row (2)",
-    "crates/nvim/src/xdiff/xdiffi/mod.rs": "perimeter: vendored libxdiff (32)",
-    "crates/nvim/src/xdiff/xhistogram.rs": "perimeter: vendored libxdiff (20)",
-    "crates/nvim/src/xdiff/xpatience.rs": "perimeter: vendored libxdiff (18)",
-    "crates/nvim/src/xdiff/xprepare.rs": "perimeter: vendored libxdiff (19)",
-    "crates/nvim/src/xdiff/xtypes.rs": "perimeter: vendored libxdiff (21)",
+    "crates/xdiff/src/xdiffi/mod.rs": "perimeter: vendored libxdiff (32)",
+    "crates/xdiff/src/xhistogram.rs": "perimeter: vendored libxdiff (20)",
+    "crates/xdiff/src/xpatience.rs": "perimeter: vendored libxdiff (18)",
+    "crates/xdiff/src/xprepare.rs": "perimeter: vendored libxdiff (19)",
+    "crates/xdiff/src/xtypes.rs": "perimeter: vendored libxdiff (21)",
 }
 CAST_ALLOW_CLASSES = ("perimeter", "home")
 # The types that keep `#[derive(Copy)]` (`derive_copy`) and `#[repr(C)]`
@@ -2233,6 +2231,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/insexpand/mod.rs::CptSource": "value",
     "crates/nvim/src/lua/treesitter/mod.rs": "ffi: tree-sitter's public structs",
     "crates/nvim/src/lua/xdiff.rs::Hunk": "value",
+    "crates/nvim/src/diff/mod.rs::DiffAlgorithm": "value",
     "crates/nvim/src/mapping/table.rs::MapAt": "value",
     "crates/nvim/src/mark/adjust.rs::LineShift": "value",
     "crates/nvim/src/mark/adjust.rs::ColShift": "value",
@@ -2372,8 +2371,10 @@ COPY_KEEPERS = {
     "crates/nvim/src/winlayer.rs::FrameRef": "handle: a frame's {pointer, stamp}",
     "crates/nvim/src/winlayer.rs::TabPage": "handle: the tab page's {pointer, stamp}",
     "crates/nvim/src/winlayer.rs::PosRef": "handle: a window's cursor, named by the window's handle",
-    "crates/nvim/src/xdiff/xdiffi/mod.rs": "ffi: vendored libxdiff's values",
-    "crates/nvim/src/xdiff/xtypes.rs": "ffi: vendored libxdiff's values",
+    "crates/xdiff/src/lib.rs::Ignore": "value",
+    "crates/xdiff/src/lib.rs::Context": "value",
+    "crates/xdiff/src/xdiffi/mod.rs": "ffi: vendored libxdiff's values",
+    "crates/xdiff/src/xtypes.rs": "ffi: vendored libxdiff's values",
 }
 # REPR_C_FLOOR classes:
 #   abi     laid out by this tree's own C side: ffigen renders it into
@@ -5183,14 +5184,12 @@ SELF_TEST_ALLOW_CASTS = [
 # (repo-relative file, the module roots whose inner attributes reach it)
 SELF_TEST_MODULE_ROOTS = [
     (
-        "crates/nvim/src/xdiff/xdiffi/compact.rs",
+        "crates/xdiff/src/xdiffi/compact.rs",
         [
-            "crates/nvim/src/xdiff/xdiffi/mod.rs",
-            "crates/nvim/src/xdiff/xdiffi.rs",
-            "crates/nvim/src/xdiff/mod.rs",
-            "crates/nvim/src/xdiff.rs",
-            "crates/nvim/src/lib.rs",
-            "crates/nvim/src/main.rs",
+            "crates/xdiff/src/xdiffi/mod.rs",
+            "crates/xdiff/src/xdiffi.rs",
+            "crates/xdiff/src/lib.rs",
+            "crates/xdiff/src/main.rs",
         ],
     ),
     (
