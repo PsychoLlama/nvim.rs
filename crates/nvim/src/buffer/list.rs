@@ -850,7 +850,7 @@ mod tests {
             assert!(b.memline().ml_mfp.is_none());
             assert!(!b.memline().line_is_dirty());
             assert!(b.memline().cached_bytes().is_empty());
-            assert!(b.b_marktree.id2node.is_empty());
+            assert!(b.b_marktree.is_empty());
             assert!(b.b_extmark_ns.is_empty());
             assert!(b.b_start_fenc.is_none());
             assert!(b.b_prompt_text.is_none());

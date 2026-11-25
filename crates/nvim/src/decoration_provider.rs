@@ -209,7 +209,7 @@ pub(crate) fn decor_providers_invoke_spell(
 /// Ask every `_on_conceal_line` callback about `row`.
 #[inline(never)]
 pub(crate) fn decor_providers_invoke_conceal_line(window: Win, row: c_int) -> bool {
-    let keys = window.buffer().read().b_marktree.n_keys;
+    let keys = window.buffer().read().b_marktree.len();
     for idx in 0..provider_count() {
         let p = provider(idx);
         if p.state != DECOR_PROVIDER_DISABLED && p.conceal_line != LUA_NOREF {
@@ -223,7 +223,7 @@ pub(crate) fn decor_providers_invoke_conceal_line(window: Win, row: c_int) -> bo
             decor_provider_invoke(idx, name, cb, args, true, None);
         }
     }
-    let now = window.buffer().read().b_marktree.n_keys;
+    let now = window.buffer().read().b_marktree.len();
     now > keys
 }
 

@@ -15,6 +15,7 @@ dependencies = [
  "libc",
  "nvim-keys",
  "nvim-mainthread",
+ "nvim-marktree",
  "nvim-msgpack",
  "nvim-pos",
  "nvim-regexp",
@@ -36,6 +37,10 @@ dependencies = [
 
 [[package]]
 name = "nvim-mainthread"
+version = "0.0.0"
+
+[[package]]
+name = "nvim-marktree"
 version = "0.0.0"
 
 [[package]]

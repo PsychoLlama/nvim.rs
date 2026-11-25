@@ -16,7 +16,7 @@ reader who is not a specialist: what each row holds, the contract that keeps
 it sound, and what would retire it.
 
 Today: **1,406** unchecked statements inside the perimeter (62 files),
-**0** outside it (0 files, of 1,408 measured). It was 138,877 when this
+**0** outside it (0 files, of 1,413 measured). It was 138,877 when this
 file was written, at the end of phase 23's slice 15 — in _lines_, which is what
 this metric counted until phase 31 changed the unit to statements.
 
@@ -40,7 +40,7 @@ rewriting something this tree does not own:
 Nothing else qualifies, however raw it looks today. A transpiled algorithm
 over pointers, a codec, an in-memory data structure and an on-disk parse can
 all become safe Rust, and listing them here would retire them by fiat. So
-`memline/` (including the on-disk block structs), `marktree/`, `shada/`,
+`memline/` (including the on-disk block structs), `shada/`,
 `spellfile/`, `undo/`, `msgpack_rpc/`, `mpack/`'s own codec, `grid/` and
 `log.rs` are **outside** the perimeter and are expected to leave the debt
 column the ordinary way. `memline/`, `undo/`, `shada/`, `spellfile/`,
@@ -269,7 +269,7 @@ everything; `lua/mod.rs` and `lua/executor/mod.rs` (over `lua/ffi.rs`,
 `tui/mod.rs` (over its four handle files); and `eval/mod.rs` and
 `eval/typval/mod.rs` (over `eval/typval/{handle,store}.rs`). Every other module file
 forbids — `charset/`, `getchar/`, `mbyte/`, `startup/`, `strings/`,
-`terminal/`, `memfile/` and `marktree/` among the last, each in
+`terminal/` and `memfile/` among the last, each in
 the commit that finished the last of its descendants. This is the same rule as
 "take a `mod.rs` last", stated for the attribute rather than for the lint.
 

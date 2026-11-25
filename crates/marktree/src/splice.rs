@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 //! Adjusting every mark for a buffer edit.
 //!
 //! `marktree_splice` is given the start of the edited region, the extent that
@@ -24,32 +22,31 @@
 //! the order and [`check_damage`] records the pairs whose ends crossed, so
 //! [`marktree_restore_pair`] can put them back once the walk is done.
 
-use crate::narrow::as_index;
-use crate::narrow::count_as_int;
-use crate::os::libc::{int32_t, uint64_t};
-use core::ffi::c_int;
-
-use crate::map::DenseMap;
-use crate::marktree::iter::{
-    MT_MAX_DEPTH, marktree_itr_current, marktree_itr_get_ext, marktree_itr_next,
-    marktree_itr_next_skip, marktree_itr_pos, marktree_itr_prev, marktree_itr_set_node, raw_key,
-};
-use crate::marktree::key::{
-    MARKTREE_END_FLAG, mt_end, mt_lookup_key_side, mt_paired, mt_right, pos_leq, relative,
-    unrelative,
-};
-use crate::marktree::meta::{meta_apply_delta, meta_describe_key};
-use crate::marktree::node::NodeId;
-use crate::marktree::pair::{marktree_intersect_pair, marktree_restore_pair};
-use crate::marktree::{MTKey, MTPos, MarkTree, MarkTreeIter};
-use crate::types::ColNr;
-
-use super::{marktree_del_itr, marktree_lookup, marktree_put_key};
+use crate::prelude::*;
 
 /// What a splice recorded about pairs whose halves crossed while it ran: per
 /// start id, where each half was and where it went. Walked in insertion
 /// order, as upstream's `map_foreach` walks it.
-type DamageMap = DenseMap<uint64_t, MTDamagePair>;
+#[derive(Default)]
+struct DamageMap {
+    pairs: Vec<(u64, MTDamagePair)>,
+    index: IdMap<u64, usize>,
+}
+
+impl DamageMap {
+    /// The record for `start_id`, which starts as `fresh`.
+    fn get_or_insert(&mut self, start_id: u64, fresh: MTDamagePair) -> &mut MTDamagePair {
+        let at = *self.index.entry(start_id).or_insert_with(|| {
+            self.pairs.push((start_id, fresh));
+            self.pairs.len() - 1
+        });
+        &mut self.pairs[at].1
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &(u64, MTDamagePair)> {
+        self.pairs.iter()
+    }
+}
 
 /// Neither half has moved.
 const NO_DAMAGE: MTDamage = MTDamage {
@@ -66,36 +63,36 @@ const NO_DAMAGE: MTDamage = MTDamage {
 /// This is `iter.rs`'s `itr_eq`, stated over the node and the index rather
 /// than over the key address the two compute: the addresses are equal exactly
 /// when both parts are.
-fn same_key(a: &MarkTreeIter, b: &MarkTreeIter) -> bool {
+fn same_key(a: &Cursor, b: &Cursor) -> bool {
     a.node == b.node && a.index == b.index
 }
 
 /// [`marktree_itr_get_ext`] with the two arguments this file never varies:
 /// right gravity, and no metadata filter.
-fn iter_get_ext(
-    tree: &mut MarkTree,
-    p: MTPos,
-    iter: &mut MarkTreeIter,
+fn iter_get_ext<P: Payload>(
+    tree: &mut MarkTree<P>,
+    p: Pos,
+    iter: &mut Cursor,
     last: bool,
-    oldbase: Option<&mut [MTPos; MT_MAX_DEPTH]>,
+    oldbase: Option<&mut [Pos; MT_MAX_DEPTH]>,
 ) {
     marktree_itr_get_ext(tree, p, iter, last, true, oldbase, None);
 }
 
 /// Step to the next key, optionally skipping over whole subtrees and recording
 /// where each one used to be.
-fn iter_next_skip(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
+fn iter_next_skip<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &mut Cursor,
     skip: bool,
-    oldbase: Option<&mut [MTPos; MT_MAX_DEPTH]>,
+    oldbase: Option<&mut [Pos; MT_MAX_DEPTH]>,
 ) {
     marktree_itr_next_skip(tree, iter, skip, false, oldbase, None);
 }
 
 /// Park `iter` on key `i` of node `n`, which the damage map recorded earlier in
 /// this splice.
-fn iter_set_node(tree: &mut MarkTree, iter: &mut MarkTreeIter, n: Option<NodeId>, i: c_int) {
+fn iter_set_node<P: Payload>(tree: &mut MarkTree<P>, iter: &mut Cursor, n: Option<NodeId>, i: i32) {
     let n = n.expect("a recorded half of a damaged pair");
     marktree_itr_set_node(tree, Some(iter), n, i);
 }
@@ -105,7 +102,7 @@ fn iter_set_node(tree: &mut MarkTree, iter: &mut MarkTreeIter, n: Option<NodeId>
 /// Record that the key `iter1` is on has swapped places with the one `iter2`
 /// is on, so that the pair it belongs to can be re-intersected once the walk is
 /// done. `key` is the key `iter1` is parked on.
-fn check_damage(damage: &mut DamageMap, key: MTKey, iter1: &MarkTreeIter, iter2: &MarkTreeIter) {
+fn check_damage<P: Payload>(damage: &mut DamageMap, key: Key<P>, iter1: &Cursor, iter2: &Cursor) {
     let start_id = mt_lookup_key_side(key, false);
     let untouched = MTDamagePair {
         start: NO_DAMAGE,
@@ -132,10 +129,10 @@ fn check_damage(damage: &mut DamageMap, key: MTKey, iter1: &MarkTreeIter, iter2:
 ///
 /// The meta counts move with the keys, up to the two nodes' common ancestor,
 /// and any pair whose halves crossed is recorded in `damage`.
-fn swap_keys(
-    tree: &mut MarkTree,
-    iter1: &MarkTreeIter,
-    iter2: &MarkTreeIter,
+fn swap_keys<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter1: &Cursor,
+    iter2: &Cursor,
     damage: &mut DamageMap,
 ) {
     let x1 = iter1.node.expect("a positioned iterator");
@@ -181,14 +178,14 @@ fn swap_keys(
 
     tree[x1].set_key(
         i1,
-        MTKey {
+        Key {
             pos: key1.pos,
             ..key2
         },
     );
     tree[x2].set_key(
         i2,
-        MTKey {
+        Key {
             pos: key2.pos,
             ..key1
         },
@@ -199,24 +196,24 @@ fn swap_keys(
 
 /// Apply a text change to every mark at or after `start_line`, `start_col`,
 /// and answer whether any of them moved.
-pub fn marktree_splice(
-    tree: &mut MarkTree,
-    start_line: int32_t,
-    start_col: c_int,
-    old_extent_line: c_int,
-    old_extent_col: c_int,
-    new_extent_line: c_int,
-    new_extent_col: c_int,
+pub(crate) fn marktree_splice<P: Payload>(
+    tree: &mut MarkTree<P>,
+    start_line: i32,
+    start_col: i32,
+    old_extent_line: i32,
+    old_extent_col: i32,
+    new_extent_line: i32,
+    new_extent_col: i32,
 ) -> bool {
-    let start = MTPos {
+    let start = Pos {
         row: start_line,
         col: start_col,
     };
-    let mut old_extent = MTPos {
+    let mut old_extent = Pos {
         row: old_extent_line,
         col: old_extent_col,
     };
-    let mut new_extent = MTPos {
+    let mut new_extent = Pos {
         row: new_extent_line,
         col: new_extent_col,
     };
@@ -225,16 +222,16 @@ pub fn marktree_splice(
     let same_line = old_extent.row == 0 && new_extent.row == 0;
     unrelative(start, &mut old_extent);
     unrelative(start, &mut new_extent);
-    let mut iter = MarkTreeIter::default();
-    let mut end_iter = MarkTreeIter::default();
-    let mut oldbase = [MTPos::default(); MT_MAX_DEPTH];
+    let mut iter = Cursor::default();
+    let mut end_iter = Cursor::default();
+    let mut oldbase = [Pos::default(); MT_MAX_DEPTH];
 
     iter_get_ext(tree, start, &mut iter, false, Some(&mut oldbase));
     if !iter.is_positioned() {
         // den e FÄRDIG
         return false;
     }
-    let delta = MTPos {
+    let delta = Pos {
         row: new_extent.row - old_extent.row,
         col: new_extent.col - old_extent.col,
     };
@@ -253,7 +250,7 @@ pub fn marktree_splice(
     }
 
     let mut moved = false;
-    let mut damage = DamageMap::new();
+    let mut damage = DamageMap::default();
 
     // Follow the general strategy of messing things up and fixing them later.
     // `oldbase` carries what is needed to work out a child's old position.
@@ -280,14 +277,14 @@ pub fn marktree_splice(
 /// right-gravity keys past left-gravity ones (back from `end_iter`, the
 /// last key in the region) and recording the pairs that crossed in
 /// `damage`. Answers whether any key moved.
-fn collapse_deleted(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
-    end_iter: &mut MarkTreeIter,
-    oldbase: &mut [MTPos; MT_MAX_DEPTH],
+fn collapse_deleted<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &mut Cursor,
+    end_iter: &mut Cursor,
+    oldbase: &mut [Pos; MT_MAX_DEPTH],
     damage: &mut DamageMap,
-    start: MTPos,
-    old_extent: MTPos,
+    start: Pos,
+    old_extent: Pos,
 ) -> bool {
     let mut past_right = false;
     let mut moved = false;
@@ -352,12 +349,12 @@ fn collapse_deleted(
 /// The right-gravity keys of the deleted region that the collapse left
 /// behind ride to the new end: from `iter`, every key before the old
 /// extent goes to `new_extent`. Answers whether any key moved.
-fn shift_deleted(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
-    oldbase: &mut [MTPos; MT_MAX_DEPTH],
-    old_extent: MTPos,
-    new_extent: MTPos,
+fn shift_deleted<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &mut Cursor,
+    oldbase: &mut [Pos; MT_MAX_DEPTH],
+    old_extent: Pos,
+    new_extent: Pos,
 ) -> bool {
     let mut moved = false;
     while iter.is_positioned() {
@@ -397,12 +394,12 @@ fn shift_deleted(
 /// keys on the old extent's last row by its column too. With `same_line`
 /// (a change within one line) the walk stops at the first key on a later
 /// row. Answers whether any key moved.
-fn shift_tail(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
-    oldbase: &[MTPos; MT_MAX_DEPTH],
-    old_extent: MTPos,
-    delta: MTPos,
+fn shift_tail<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &mut Cursor,
+    oldbase: &[Pos; MT_MAX_DEPTH],
+    old_extent: Pos,
+    delta: Pos,
     same_line: bool,
 ) -> bool {
     let mut moved = false;
@@ -450,13 +447,13 @@ fn shift_tail(
 /// Re-intersect the pairs whose halves crossed during the splice, as
 /// `damage` recorded them: retract each pair's records where its halves
 /// were, and make them again where they went.
-fn repair_damage(
-    tree: &mut MarkTree,
+fn repair_damage<P: Payload>(
+    tree: &mut MarkTree<P>,
     damage: &DamageMap,
-    iter: &mut MarkTreeIter,
-    end_iter: &mut MarkTreeIter,
+    iter: &mut Cursor,
+    end_iter: &mut Cursor,
 ) {
-    for (&start_id, &d) in damage.iter() {
+    for &(start_id, d) in damage.iter() {
         if d.start.old.is_some() && d.end.old.is_some() {
             // Both ends of the pair moved.
             iter_set_node(tree, iter, d.start.old, d.start.old_i);
@@ -467,7 +464,7 @@ fn repair_damage(
             marktree_intersect_pair(tree, start_id, iter, end_iter, false);
         } else if d.start.old.is_some() {
             // Only the start moved.
-            let mut endpos = MarkTreeIter::default();
+            let mut endpos = Cursor::default();
             marktree_lookup(tree, start_id | MARKTREE_END_FLAG, Some(&mut endpos));
             if endpos.is_positioned() {
                 iter_set_node(tree, iter, d.start.old, d.start.old_i);
@@ -479,7 +476,7 @@ fn repair_damage(
             }
         } else if d.end.old.is_some() {
             // Only the end moved.
-            let mut startpos = MarkTreeIter::default();
+            let mut startpos = Cursor::default();
             marktree_lookup(tree, start_id, Some(&mut startpos));
             if startpos.is_positioned() {
                 // The intersection walks `iter`: start the second from fresh.
@@ -498,29 +495,29 @@ fn repair_damage(
 ///
 /// The marks inside the region are lifted out, the two splices shift
 /// everything else, and then they go back in at the destination.
-pub fn marktree_move_region(
-    tree: &mut MarkTree,
-    start_row: c_int,
-    start_col: ColNr,
-    extent_row: c_int,
-    extent_col: ColNr,
-    new_row: c_int,
-    new_col: ColNr,
+pub(crate) fn marktree_move_region<P: Payload>(
+    tree: &mut MarkTree<P>,
+    start_row: i32,
+    start_col: i32,
+    extent_row: i32,
+    extent_col: i32,
+    new_row: i32,
+    new_col: i32,
 ) {
-    let start = MTPos {
+    let start = Pos {
         row: start_row,
-        col: start_col.get(),
+        col: start_col,
     };
-    let size = MTPos {
+    let size = Pos {
         row: extent_row,
-        col: extent_col.get(),
+        col: extent_col,
     };
     let mut end = size;
     unrelative(start, &mut end);
-    let mut iter = MarkTreeIter::default();
+    let mut iter = Cursor::default();
     iter_get_ext(tree, start, &mut iter, false, None);
 
-    let mut saved: Vec<MTKey> = Vec::new();
+    let mut saved: Vec<Key<P>> = Vec::new();
     while iter.is_positioned() {
         let mut k = marktree_itr_current(tree, &iter);
         if !pos_leq(k.pos, end) || (k.pos.row == end.row && k.pos.col == end.col && mt_right(k)) {
@@ -532,9 +529,9 @@ pub fn marktree_move_region(
     }
 
     marktree_splice(tree, start.row, start.col, size.row, size.col, 0, 0);
-    let new = MTPos {
+    let new = Pos {
         row: new_row,
-        col: new_col.get(),
+        col: new_col,
     };
     marktree_splice(tree, new.row, new.col, 0, 0, size.row, size.col);
 
@@ -551,15 +548,15 @@ pub fn marktree_move_region(
 
 /// Where one half of a pair was, and where a splice moved it to.
 #[derive(Copy, Clone, Debug)]
-pub struct MTDamage {
-    pub old: Option<NodeId>,
-    pub new: Option<NodeId>,
-    pub old_i: ::core::ffi::c_int,
-    pub new_i: ::core::ffi::c_int,
+struct MTDamage {
+    old: Option<NodeId>,
+    new: Option<NodeId>,
+    old_i: i32,
+    new_i: i32,
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct MTDamagePair {
-    pub start: MTDamage,
-    pub end: MTDamage,
+struct MTDamagePair {
+    start: MTDamage,
+    end: MTDamage,
 }

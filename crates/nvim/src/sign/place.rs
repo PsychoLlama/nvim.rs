@@ -45,7 +45,7 @@ impl Buf {
 
         let has_hl = def.line_hl != 0 || def.num_hl != 0 || def.cul_hl != 0;
         let decor_flags =
-            MtFlags::DECOR_SIGNTEXT.when(def.text[0] != 0) | MtFlags::DECOR_SIGNHL.when(has_hl);
+            mark_tag::DECOR_SIGNTEXT.when(def.text[0] != 0) | mark_tag::DECOR_SIGNHL.when(has_hl);
 
         let decor = DecorInline::Ext(DecorExt {
             sh_idx: decor_put_sh(sign),
@@ -270,7 +270,7 @@ pub(crate) fn sort_signs(signs: &mut [MTKey]) {
 
 /// Whether `mark` is a sign placement this walk should report, in `ns`.
 fn wanted_sign(mark: MTKey, ns: int64_t) -> bool {
-    !mt_end(mark) && mt_decor_sign(mark) && (ns == ALL_GROUPS || int64_t::from(mark.ns) == ns)
+    !mark.is_end() && mt_decor_sign(mark) && (ns == ALL_GROUPS || int64_t::from(mark.ns) == ns)
 }
 
 /// What [`Buf::placed_signs`]' filter says about one mark.

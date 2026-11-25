@@ -31,7 +31,7 @@
 //! * **Checked** -- `len_as_int`. The C's `(int)strlen(...)` yields a negative
 //!   length past 2 GiB and every consumer then treats it as a byte count, so
 //!   there is no behaviour to preserve; a panic replaces corruption.
-//! * **Bounded** -- `count_as_int`, `count_as_u8`. The length of a table the editor itself
+//! * **Bounded** -- `count_as_int`. The length of a table the editor itself
 //!   caps far below `INT_MAX` (the syntax state stack, the pattern and
 //!   group tables), read on a per-character path where `len_as_int`'s test
 //!   measurably costs (p41-10b: +1.4 % Ir on scrbench's syntax phase).
@@ -138,15 +138,6 @@ pub(crate) fn len_as_int(len: usize) -> c_int {
 pub(crate) const fn count_as_int(len: usize) -> c_int {
     debug_assert!(len <= c_int::MAX as usize, "a bounded table past a C int");
     len as c_int
-}
-
-/// The same bounded count in the byte a packed node keeps it in: the marktree's
-/// key count and child slot, which `MAX_KEYS`/`MAX_CHILDREN` cap at a few
-/// dozen. Unchecked as the C's `(uint8_t)` was; a debug build asserts it.
-#[inline(always)]
-pub(crate) const fn count_as_u8(len: usize) -> u8 {
-    debug_assert!(len <= u8::MAX as usize, "a bounded count past a byte");
-    len as u8
 }
 
 /// An index or length kept in a C `int`, as the subscript it is: the C's

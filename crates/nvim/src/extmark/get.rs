@@ -18,10 +18,7 @@ use super::{
     itr_step_overlap, ns_destroy, tree_clear, tree_get_alt, tree_lookup_ns, type_flags,
 };
 use crate::extmark::ExtmarkType;
-use crate::marktree::key::{
-    MT_INVALID_KEY, mt_decor, mt_decor_any, mt_end, mt_paired, mtpair_from,
-};
-use crate::marktree::{MTPair, MTPos, MarkTreeIter};
+use crate::extmark::mark::{MTPair, MTPos, MarkTreeIter, mt_decor, mt_decor_any};
 use crate::os::libc::{int64_t, uint32_t};
 use crate::types::ColNr;
 
@@ -52,12 +49,9 @@ pub fn extmark_get(
         }
 
         while under_limit(&array) {
-            // Invalid until `itr_step_overlap` writes it, which it does
-            // whenever it answers true (upstream leaves it uninitialised).
-            let mut pair = mtpair_from(MT_INVALID_KEY, MT_INVALID_KEY);
-            if !itr_step_overlap(&mut buffer.marktree(), &mut iter, &mut pair) {
+            let Some(pair) = itr_step_overlap(&mut buffer.marktree(), &mut iter) else {
                 break;
-            }
+            };
             push_mark(&mut array, ns_id, type_filter, pair);
         }
     } else {
@@ -77,9 +71,9 @@ pub fn extmark_get(
         {
             break;
         }
-        if !mt_end(mark) {
+        if !mark.is_end() {
             let end = tree_get_alt(&mut buffer.marktree(), mark, None);
-            push_mark(&mut array, ns_id, type_filter, mtpair_from(mark, end));
+            push_mark(&mut array, ns_id, type_filter, MTPair::new(mark, end));
         }
         itr_next(&mut buffer.marktree(), &mut iter);
     }
@@ -109,12 +103,12 @@ pub fn extmark_from_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> MTPair {
     let mark = tree_lookup_ns(&mut buffer.marktree(), ns_id, id, false, None);
     if mark.id == 0 {
         // Invalid.
-        return mtpair_from(mark, mark);
+        return MTPair::new(mark, mark);
     }
     debug_assert!(mark.pos.row >= 0, "mark.pos.row >= 0");
     let end = tree_get_alt(&mut buffer.marktree(), mark, None);
 
-    mtpair_from(mark, end)
+    MTPair::new(mark, end)
 }
 
 /// Release every mark of a buffer, as it is freed.
@@ -128,7 +122,7 @@ pub fn extmark_free_all(buffer: Buf) {
         }
 
         // Don't free mark.decor twice for a paired mark.
-        if !(mt_paired(mark) && mt_end(mark)) {
+        if !(mark.is_paired() && mark.is_end()) {
             free_decor(mt_decor(mark));
         }
 

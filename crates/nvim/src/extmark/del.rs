@@ -19,8 +19,7 @@ use super::{
     Buf, decor_remove, free_decor, invalidate_decor_state, itr_current, itr_get, itr_next, ns_del,
     ns_destroy, ns_has, tree_del_itr, tree_lookup, tree_lookup_ns,
 };
-use crate::marktree::key::{mt_decor, mt_decor_any, mt_end, mt_invalid};
-use crate::marktree::{MTKey, MarkTreeIter};
+use crate::extmark::mark::{MTKey, MarkTreeIter, mt_decor, mt_decor_any, mt_invalid};
 use crate::os::libc::uint32_t;
 use crate::types::ColNr;
 
@@ -60,7 +59,7 @@ pub(crate) fn del(buffer: Buf, iter: &mut MarkTreeIter, mut key: MTKey, restore:
         if mt_invalid(key) {
             free_decor(mt_decor(key));
         } else {
-            if mt_end(key) {
+            if key.is_end() {
                 mem::swap(&mut key, &mut key2);
             }
             decor_remove(

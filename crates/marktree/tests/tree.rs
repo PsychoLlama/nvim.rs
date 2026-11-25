@@ -1,4 +1,4 @@
-//! The extmark B-tree, driven through the same entry points the editor uses.
+//! The tree, driven through the entry points its users call.
 //!
 //! This is a port of the shape of `test/unit/marktree_spec.lua`: build a tree
 //! and a plain-`Vec` shadow of where every mark ought to be, then after each
@@ -14,23 +14,51 @@
 //! the rebalancing paths (borrow from a sibling, merge with one, shrink the
 //! root) are all reached without depending on the platform's hasher.
 
-use std::ffi::{c_int, c_uint};
+use marktree::{Cursor, FILTER_SELECT, Flags, Key, MarkTree, Payload, Pos};
 
-use neovim::marktree::check::{
-    MarkEnd, marktree_check, marktree_check_intersections, marktree_del_pair_test,
-    marktree_put_test, mt_right_test,
-};
-use neovim::marktree::iter::{
-    marktree_itr_current, marktree_itr_first, marktree_itr_get, marktree_itr_get_filter,
-    marktree_itr_get_overlap, marktree_itr_next, marktree_itr_next_filter,
-    marktree_itr_step_overlap,
-};
-use neovim::marktree::key::MT_INVALID_KEY;
-use neovim::marktree::key::mt_end;
-use neovim::marktree::meta::META_COUNT;
-use neovim::marktree::splice::marktree_splice;
-use neovim::marktree::{MTKey, MTPair, MTPos, MarkTree, MarkTreeIter};
-use neovim::marktree::{marktree_clear, marktree_del_itr, marktree_lookup_ns, marktree_move};
+/// What a mark carries here: nothing. The tree counts two kinds of them.
+#[derive(Copy, Clone, Debug)]
+struct Mark;
+
+/// The first kind, which the filtered walk below selects on.
+const INLINE: Flags = Flags::tag(0);
+const OTHER: Flags = Flags::tag(1);
+const META_COUNT: usize = 2;
+
+impl Payload for Mark {
+    type Counts = [u32; META_COUNT];
+    const KINDS: [Flags; META_COUNT] = [INLINE, OTHER];
+    const UNCOUNTED: Flags = Flags::NONE;
+    const VACANT: Mark = Mark;
+}
+
+type MTKey = Key<Mark>;
+
+/// One end of a mark, as the suite spells it.
+#[derive(Copy, Clone, Debug)]
+struct MarkEnd {
+    row: i32,
+    col: i32,
+    right_gravity: bool,
+}
+
+/// Put a mark, or a range where `end` is given; `meta_inline` tags it as the
+/// first kind.
+fn put_test(
+    tree: &mut MarkTree<Mark>,
+    ns: u32,
+    id: u32,
+    start: MarkEnd,
+    end: Option<MarkEnd>,
+    meta_inline: bool,
+) {
+    let flags = Flags::RIGHT_GRAVITY.when(start.right_gravity) | INLINE.when(meta_inline);
+    let key = Key::new(Pos::new(start.row, start.col), ns, id, flags, Mark);
+    match end {
+        Some(end) => tree.put_range(key, Pos::new(end.row, end.col), end.right_gravity),
+        None => tree.put(key),
+    }
+}
 
 /// The namespace every mark in this file lives in.
 const NS: u32 = 10;
@@ -51,20 +79,12 @@ fn at(row: i32, col: i32, right_gravity: bool) -> MarkEnd {
 /// Select inline virtual text and nothing else.
 fn inline_filter() -> MetaFilter {
     let mut filter: MetaFilter = [0; META_COUNT];
-    filter[0] = u32::MAX;
+    filter[0] = FILTER_SELECT;
     filter
 }
 
-/// An empty tree. `MarkTreeIter` is still valid all-zero — the Lua spec
-/// relied on it, `ffi.new` zero-initializes — but `MarkTree` is not: its
-/// `id2node` is a `HashMap` now. `marktree_clear` restores this state, so a
-/// tree can be dropped by clearing it.
-fn zeroed_tree() -> MarkTree {
-    MarkTree::default()
-}
-
-fn zeroed_iter() -> MarkTreeIter {
-    MarkTreeIter::EMPTY
+fn zeroed_iter() -> Cursor {
+    Cursor::new()
 }
 
 /// Where one mark is expected to be.
@@ -78,7 +98,7 @@ struct Shadow {
 
 /// A tree plus the model of what it should hold.
 struct Tree {
-    tree: Box<MarkTree>,
+    tree: MarkTree<Mark>,
     shadow: Vec<Shadow>,
     next_id: u32,
 }
@@ -86,7 +106,7 @@ struct Tree {
 impl Tree {
     fn new() -> Self {
         Tree {
-            tree: Box::new(zeroed_tree()),
+            tree: MarkTree::new(),
             shadow: Vec::new(),
             next_id: 0,
         }
@@ -95,7 +115,7 @@ impl Tree {
     fn put(&mut self, row: i32, col: i32, right: bool) -> u32 {
         self.next_id += 1;
         let id = self.next_id;
-        marktree_put_test(&mut self.tree, NS, id, at(row, col, right), None, false);
+        put_test(&mut self.tree, NS, id, at(row, col, right), None, false);
         self.shadow.push(Shadow {
             id,
             row,
@@ -110,7 +130,7 @@ impl Tree {
     fn put_pair(&mut self, row: i32, col: i32, end_row: i32, end_col: i32) -> u32 {
         self.next_id += 1;
         let id = self.next_id;
-        marktree_put_test(
+        put_test(
             &mut self.tree,
             NS,
             id,
@@ -139,7 +159,7 @@ impl Tree {
     fn put_pair_gravity(&mut self, start: MarkEnd, stop: MarkEnd) -> u32 {
         self.next_id += 1;
         let id = self.next_id;
-        marktree_put_test(&mut self.tree, NS, id, start, Some(stop), false);
+        put_test(&mut self.tree, NS, id, start, Some(stop), false);
         for half in [start, stop] {
             self.shadow.push(Shadow {
                 id,
@@ -156,7 +176,7 @@ impl Tree {
     fn put_meta(&mut self, row: i32, col: i32, right: bool, meta: bool) -> u32 {
         self.next_id += 1;
         let id = self.next_id;
-        marktree_put_test(&mut self.tree, NS, id, at(row, col, right), None, meta);
+        put_test(&mut self.tree, NS, id, at(row, col, right), None, meta);
         self.shadow.push(Shadow {
             id,
             row,
@@ -170,9 +190,9 @@ impl Tree {
     /// does when a provider revises a mark in place.
     fn move_half(&mut self, id: u32, end: bool, row: i32, col: i32) {
         let mut itr = zeroed_iter();
-        marktree_lookup_ns(&mut self.tree, NS, id, end, Some(&mut itr));
+        self.tree.lookup_ns(NS, id, end, Some(&mut itr));
         assert!(itr.is_positioned(), "id {id} not found");
-        marktree_move(&mut self.tree, &mut itr, row, col);
+        self.tree.move_to(&mut itr, Pos::new(row, col));
         let half = self
             .shadow
             .iter_mut()
@@ -186,21 +206,16 @@ impl Tree {
     /// The tree's own invariants, without the shadow walk -- for the cases
     /// whose marks the shadow model cannot describe.
     fn check_tree(&mut self) {
-        marktree_check(&mut self.tree);
-        assert!(marktree_check_intersections(&mut self.tree));
+        self.tree.check();
+        assert!(self.tree.check_intersections());
     }
 
     /// Every range covering (row, col), by id, sorted.
     fn overlapping(&mut self, row: i32, col: i32) -> Vec<u32> {
         let mut itr = zeroed_iter();
-        let mut pair = MTPair {
-            start: MT_INVALID_KEY,
-            end_pos: MTPos { row: -1, col: -1 },
-            end_right_gravity: false,
-        };
         let mut ids = Vec::new();
-        if marktree_itr_get_overlap(&mut self.tree, row, col, &mut itr) {
-            while marktree_itr_step_overlap(&mut self.tree, &mut itr, &mut pair) {
+        if self.tree.seek_overlap(&mut itr, Pos::new(row, col)) {
+            while let Some(pair) = self.tree.next_overlap(&mut itr) {
                 ids.push(pair.start.id);
             }
         }
@@ -213,14 +228,17 @@ impl Tree {
     fn filtered(&mut self, filter: &MetaFilter) -> Vec<(u32, i32, i32)> {
         let mut itr = zeroed_iter();
         let mut seen = Vec::new();
-        let stop = (i32::MAX, 0);
-        if !marktree_itr_get_filter(&mut self.tree, 0, 0, stop.0, stop.1, filter, &mut itr) {
+        let stop = Pos::new(i32::MAX, 0);
+        if !self
+            .tree
+            .seek_filtered(&mut itr, Pos::new(0, 0), stop, filter)
+        {
             return seen;
         }
         loop {
-            let k: MTKey = marktree_itr_current(&self.tree, &itr);
+            let k: MTKey = self.tree.key(&itr).expect("a positioned cursor");
             seen.push((k.id, k.pos.row, k.pos.col));
-            if !marktree_itr_next_filter(&mut self.tree, &mut itr, stop.0, stop.1, filter) {
+            if !self.tree.next_filtered(&mut itr, stop, filter) {
                 break;
             }
         }
@@ -230,29 +248,37 @@ impl Tree {
     /// Delete the mark with this id, through a lookup by namespace and id.
     fn del(&mut self, id: u32) {
         let mut itr = zeroed_iter();
-        marktree_lookup_ns(&mut self.tree, NS, id, false, Some(&mut itr));
-        marktree_del_itr(&mut self.tree, &mut itr, false);
+        self.tree.lookup_ns(NS, id, false, Some(&mut itr));
+        self.tree.delete(&mut itr, false);
         let at = self.shadow.iter().position(|s| s.id == id).unwrap();
         self.shadow.remove(at);
     }
 
     fn del_pair(&mut self, id: u32) {
-        marktree_del_pair_test(&mut self.tree, NS, id);
+        let mut itr = zeroed_iter();
+        self.tree.lookup_ns(NS, id, false, Some(&mut itr));
+        let other = self.tree.delete(&mut itr, false).expect("a range");
+        self.tree.lookup(other, Some(&mut itr));
+        self.tree.delete(&mut itr, false);
         self.shadow.retain(|s| s.id != id);
     }
 
     /// The edit `marktree_splice` models: at `start`, `old` was replaced by
     /// `new`, both extents being (rows, cols) relative to the start.
     fn splice(&mut self, start: (i32, i32), old: (i32, i32), new: (i32, i32)) {
-        marktree_splice(&mut self.tree, start.0, start.1, old.0, old.1, new.0, new.1);
+        self.tree.splice(
+            Pos::new(start.0, start.1),
+            Pos::new(old.0, old.1),
+            Pos::new(new.0, new.1),
+        );
         shadow_splice(&mut self.shadow, start, old, new);
     }
 
     /// Assert the tree's own invariants and that an in-order walk matches the
     /// shadow. Answers the ids in tree order.
     fn check(&mut self) -> Vec<u32> {
-        marktree_check(&mut self.tree);
-        assert!(marktree_check_intersections(&mut self.tree));
+        self.tree.check();
+        assert!(self.tree.check_intersections());
 
         let mut expected = self.shadow.clone();
         expected.sort_by_key(|s| (s.row, s.col, s.right));
@@ -260,24 +286,24 @@ impl Tree {
         let mut itr = zeroed_iter();
         let mut seen: Vec<Shadow> = Vec::new();
         let mut order: Vec<u32> = Vec::new();
-        if marktree_itr_first(&mut self.tree, &mut itr) {
+        if self.tree.first(&mut itr) {
             loop {
-                let k: MTKey = marktree_itr_current(&self.tree, &itr);
+                let k: MTKey = self.tree.key(&itr).expect("a positioned cursor");
                 seen.push(Shadow {
                     id: k.id,
                     row: k.pos.row,
                     col: k.pos.col,
-                    right: mt_right_test(k),
+                    right: k.is_right_gravity(),
                 });
                 order.push(k.id);
-                if !marktree_itr_next(&mut self.tree, &mut itr) {
+                if !self.tree.next(&mut itr) {
                     break;
                 }
             }
         }
 
         assert_eq!(seen.len(), expected.len(), "mark count");
-        assert_eq!(self.tree.n_keys, expected.len(), "n_keys");
+        assert_eq!(self.tree.len(), expected.len(), "n_keys");
         for (got, want) in seen.iter().zip(expected.iter()) {
             assert_eq!(
                 (got.row, got.col, got.right),
@@ -297,21 +323,18 @@ impl Tree {
             if want.right {
                 continue;
             }
-            let k = marktree_lookup_ns(&mut self.tree, NS, want.id, false, Some(&mut itr));
+            let k = self
+                .tree
+                .lookup_ns(NS, want.id, false, Some(&mut itr))
+                .expect("a mark the shadow holds");
             assert_eq!(
                 (k.pos.row, k.pos.col),
                 (want.row, want.col),
                 "id {}",
                 want.id
             );
-            assert!(!mt_end(k));
+            assert!(!k.is_end());
         }
-    }
-}
-
-impl Drop for Tree {
-    fn drop(&mut self) {
-        marktree_clear(&mut self.tree);
     }
 }
 
@@ -414,7 +437,7 @@ fn deleting_in_a_scrambled_order_rebalances_without_losing_a_mark() {
     }
     let order = t.check();
     assert!(order.is_empty());
-    assert_eq!(t.tree.n_keys, 0);
+    assert_eq!(t.tree.len(), 0);
 }
 
 #[test]
@@ -482,7 +505,7 @@ fn ranges_keep_their_two_halves_paired_across_a_rebalance() {
         t.del_pair(live.swap_remove(at));
         t.check();
     }
-    assert_eq!(t.tree.n_keys, 0);
+    assert_eq!(t.tree.len(), 0);
 }
 
 #[test]
@@ -494,25 +517,26 @@ fn an_iterator_positioned_by_coordinates_lands_on_the_first_mark_at_or_after_it(
     t.check();
 
     let mut itr = zeroed_iter();
-    marktree_itr_get(&mut t.tree, 0, 0, &mut itr);
-    let k = marktree_itr_current(&t.tree, &itr);
+    t.tree.seek(&mut itr, Pos::new(0, 0));
+    let k = t.tree.key(&itr).expect("a mark at or after the start");
     assert_eq!((k.pos.row, k.pos.col), (0, 5));
 
     // Between two marks: lands on the later one.
-    marktree_itr_get(&mut t.tree, 1, 0, &mut itr);
-    let k = marktree_itr_current(&t.tree, &itr);
+    t.tree.seek(&mut itr, Pos::new(1, 0));
+    let k = t.tree.key(&itr).expect("a mark after row 1");
     assert_eq!((k.pos.row, k.pos.col), (2, 5));
 
     // Past the end: the iterator is exhausted.
-    marktree_itr_get(&mut t.tree, 1 << 20, 0, &mut itr);
+    t.tree.seek(&mut itr, Pos::new(1 << 20, 0));
     assert!(!itr.is_positioned());
+    assert!(t.tree.key(&itr).is_none());
 }
 
 #[test]
 fn an_empty_tree_has_nothing_to_walk() {
     let mut t = Tree::new();
     let mut itr = zeroed_iter();
-    assert!(!marktree_itr_first(&mut t.tree, &mut itr));
+    assert!(!t.tree.first(&mut itr));
     assert_eq!(t.check(), Vec::<u32>::new());
 }
 
@@ -524,9 +548,9 @@ fn clearing_a_tree_leaves_it_reusable() {
     for i in 0..int(scale(30, 300)) {
         t.put(i, i, false);
     }
-    marktree_clear(&mut t.tree);
+    t.tree.clear();
     t.shadow.clear();
-    assert_eq!(t.tree.n_keys, 0);
+    assert_eq!(t.tree.len(), 0);
     assert_eq!(t.tree.node_count(), 0);
     assert_eq!(t.tree.root_level(), None);
 
@@ -563,13 +587,6 @@ fn a_splice_that_touches_nothing_leaves_every_mark_alone() {
     t.splice((1 << 16, 0), (0, 1), (0, 2));
     assert_eq!(t.check(), before);
 }
-
-/// `c_int`/`c_uint` are what the entry points take; this fails to compile if
-/// the platform ever disagrees with the `i32`/`u32` used throughout.
-const _: () = {
-    assert!(size_of::<c_int>() == size_of::<i32>());
-    assert!(size_of::<c_uint>() == size_of::<u32>());
-};
 
 /// `marktree_move` re-inserts a key at a new position rather than editing it in
 /// place, so the case that matters is the one where the new slot looks like the
@@ -645,7 +662,7 @@ fn the_overlap_iterator_finds_every_range_covering_a_row() {
             }
         }
     }
-    assert_eq!(t.tree.n_keys, 2 * size);
+    assert_eq!(t.tree.len(), 2 * size);
     assert!(t.tree.root_level().unwrap() >= scale(1, 2));
     t.check_tree();
 
@@ -697,7 +714,7 @@ fn splicing_inside_a_deep_tree_of_ranges_keeps_the_covering_records() {
             }
         }
     }
-    assert_eq!(t.tree.n_keys, 2 * size);
+    assert_eq!(t.tree.len(), 2 * size);
     assert!(t.tree.root_level().unwrap() >= scale(1, 2));
     t.check_tree();
 
@@ -743,16 +760,17 @@ fn a_filtered_walk_visits_only_the_marked_keys() {
     for row in 0..=first_row {
         let mut itr = zeroed_iter();
         assert!(
-            marktree_itr_get_filter(&mut t.tree, row, 0, rows, 0, &filter, &mut itr),
+            t.tree
+                .seek_filtered(&mut itr, Pos::new(row, 0), Pos::new(rows, 0), &filter),
             "no filtered mark at or after row {row}"
         );
-        let k = marktree_itr_current(&t.tree, &itr);
+        let k = t.tree.key(&itr).expect("a filtered mark");
         assert_eq!((k.pos.row, k.pos.col), (first_row, first_col), "from {row}");
     }
 
     // A filter for a kind nothing carries walks nothing at all.
     let mut other: MetaFilter = [0; META_COUNT];
-    other[1] = u32::MAX;
+    other[1] = FILTER_SELECT;
     assert_eq!(t.filtered(&other), Vec::new());
 
     // The counts survive an edit: deleting every marked key empties the walk.
@@ -788,7 +806,7 @@ fn deleting_ranges_in_a_strided_order_keeps_the_covering_records() {
             }
         }
     }
-    assert_eq!(t.tree.n_keys, 0);
+    assert_eq!(t.tree.len(), 0);
     t.check_tree();
 }
 
@@ -821,7 +839,7 @@ fn splicing_over_ranges_whose_ends_precede_their_starts() {
     ] {
         t.put_pair_gravity(at(row, 48, right), at(end_row, 48, false));
     }
-    assert!(marktree_check_intersections(&mut t.tree));
+    assert!(t.tree.check_intersections());
     t.splice((48, 0), (139, 0), (0, 0));
-    assert!(marktree_check_intersections(&mut t.tree));
+    assert!(t.tree.check_intersections());
 }

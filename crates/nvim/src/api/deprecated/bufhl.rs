@@ -11,7 +11,7 @@
 use super::*;
 use crate::api::private::helpers::find_buffer_by_handle;
 use crate::api::private::validate::{Bad, err_invalid};
-use crate::marktree::key::MtFlags;
+use crate::extmark::mark::{MtFlags, mark_tag};
 use crate::narrow::{number_as_int, number_as_u32};
 use crate::winlayer::Buf;
 
@@ -108,7 +108,7 @@ pub fn nvim_buf_add_highlight(
         end_line,
         ColNr::new(number_as_int(col_end)),
         decor_inline_hl(hl_id),
-        MtFlags::DECOR_HL,
+        mark_tag::DECOR_HL,
     );
     Ok(ns_id)
 }

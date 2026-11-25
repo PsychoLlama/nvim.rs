@@ -19,14 +19,12 @@ use super::set::extmark_setraw;
 use super::splice::{move_region, splice_impl};
 use super::{
     Buf, EXTMARK_NO_UNDO, EXTMARK_UNDO, Extent, current_buf, decor_remove, itr_current, itr_get,
-    itr_next, itr_rawkey, tree_get_altpos, tree_revise_meta,
+    itr_next, tree_get_altpos, tree_revise_meta, tree_set_tags,
+};
+use crate::extmark::mark::{
+    MTPos, MarkTreeIter, mark_tag, mt_decor, mt_invalid, mt_invalidate, mt_no_undo,
 };
 use crate::extmark::{ExtmarkOp, ExtmarkSavePos, ExtmarkUndoObject};
-use crate::marktree::key::{
-    MtFlags, mt_decor, mt_end, mt_invalid, mt_invalidate, mt_lookup_key, mt_no_undo, mt_paired,
-    mt_right,
-};
-use crate::marktree::{MTPos, MarkTreeIter};
 use crate::types::ColNr;
 
 impl Buf {
@@ -76,25 +74,27 @@ impl Buf {
             // Left gravity marks at the start of the range and right gravity
             // marks at its end need no copy, unless they are invalidated.
             let mut copy = true;
-            if mark.pos.row == lo.row && mark.pos.col - c_int::from(!mt_right(mark)) < lo.col {
+            if mark.pos.row == lo.row
+                && mark.pos.col - c_int::from(!mark.is_right_gravity()) < lo.col
+            {
                 copy = false;
             } else if mark.pos.row == hi.row {
                 if mark.pos.col > hi.col + 1 {
                     break;
                 }
-                if mark.pos.col + c_int::from(mt_right(mark)) > hi.col {
+                if mark.pos.col + c_int::from(mark.is_right_gravity()) > hi.col {
                     copy = false;
                 }
             }
 
             let mut invalidated = false;
-            if !only_copy && !mt_invalid(mark) && mt_invalidate(mark) && !mt_end(mark) {
+            if !only_copy && !mt_invalid(mark) && mt_invalidate(mark) && !mark.is_end() {
                 let mut end_iter = iter.clone();
                 let endpos = tree_get_altpos(&mut self.marktree(), mark, Some(&mut end_iter));
                 // Invalidate unpaired marks in deleted lines, and paired marks
                 // whose entire range has been deleted.
-                let unpaired_gone = !mt_paired(mark) && mark.pos.row < hi.row;
-                let pair_gone = mt_paired(mark)
+                let unpaired_gone = !mark.is_paired() && mark.pos.row < hi.row;
+                let pair_gone = mark.is_paired()
                     && (mark.pos.row > lo.row
                         || (mark.pos.row == lo.row && mark.pos.col >= lo.col))
                     && (endpos.row < hi.row || (endpos.row == hi.row && endpos.col <= hi.col));
@@ -105,8 +105,8 @@ impl Buf {
                     }
                     copy = true;
                     invalidated = true;
-                    itr_rawkey(&mut self.marktree(), &iter).flags |= MtFlags::INVALID;
-                    itr_rawkey(&mut self.marktree(), &end_iter).flags |= MtFlags::INVALID;
+                    tree_set_tags(&mut self.marktree(), &iter, mark_tag::INVALID);
+                    tree_set_tags(&mut self.marktree(), &end_iter, mark_tag::INVALID);
                     tree_revise_meta(&mut self.marktree(), &mut iter, mark);
                     decor_remove(
                         self,
@@ -128,7 +128,7 @@ impl Buf {
                 && let Some(saved) = saved.as_deref_mut()
             {
                 let pos = ExtmarkSavePos {
-                    mark: mt_lookup_key(mark),
+                    mark: mark.lookup_id(),
                     old_row: mark.pos.row,
                     old_col: ColNr::new(mark.pos.col),
                     invalidated,

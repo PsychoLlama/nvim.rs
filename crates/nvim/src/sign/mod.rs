@@ -20,6 +20,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::extmark::mark::{MTKey, MarkTreeIter, mark_tag, mt_decor, mt_decor_sign};
 use crate::os::libc::uint32_t;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
@@ -47,14 +48,12 @@ use crate::eval::typval::{
     tv_get_number_chk, tv_list_alloc, tv_list_alloc_ret,
 };
 use crate::ex_docmd::do_cmdline_cmd;
+use crate::extmark::cursor::{Cursor, lookup_ns};
 use crate::extmark::{self, extmark_del_id};
 use crate::fold::fold_open_cursor;
 use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
 use crate::highlight_group::{HLF_D, get_highlight_name_ext, syn_check_group};
-use crate::marktree::cursor::{Cursor, lookup_ns};
-use crate::marktree::key::{MtFlags, mt_decor, mt_decor_sign, mt_end};
-use crate::marktree::{MTKey, MarkTreeIter};
 use crate::memory::ThinCString;
 use crate::message::{msg_str, msg_title};
 use crate::message_fmt::{emsg_text, msg_bytes};

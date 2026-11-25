@@ -29,16 +29,9 @@ use crate::slot::EditPart;
 use crate::types::Buffer;
 use core::ffi::c_int;
 
-use crate::marktree::iter::{
-    marktree_itr_current, marktree_itr_get, marktree_itr_get_filter, marktree_itr_get_overlap,
-    marktree_itr_next, marktree_itr_next_filter, marktree_itr_step_out_filter,
-    marktree_itr_step_overlap,
+use crate::extmark::mark::{
+    MT_INVALID_KEY, MTKey, MTPair, MTPos, MarkTree, MarkTreeIter, MetaCount,
 };
-use crate::marktree::key::MT_INVALID_KEY;
-use crate::marktree::marktree_lookup_ns;
-use crate::marktree::meta::MetaCount;
-use crate::marktree::pair::marktree_get_altpos;
-use crate::marktree::{MTKey, MTPair, MTPos, MarkTree, MarkTreeIter};
 use crate::os::libc::{int32_t, uint32_t};
 use crate::winlayer::Buf;
 
@@ -56,7 +49,11 @@ pub struct Cursor<'a> {
 /// The mark `ns`/`id` names in `buffer` — the `end` half when asked for it —
 /// without moving any walk.
 pub fn lookup_ns(buffer: Buf, ns: uint32_t, id: uint32_t, end: bool) -> MTKey {
-    marktree_lookup_ns(&mut buffer.edit().b_marktree, ns, id, end, None)
+    buffer
+        .read()
+        .b_marktree
+        .lookup_ns(ns, id, end, None)
+        .unwrap_or(MT_INVALID_KEY)
 }
 
 impl<'a> Cursor<'a> {
@@ -82,8 +79,8 @@ impl<'a> Cursor<'a> {
 
     /// Position the walk at the first mark at or after (`row`, `col`).
     pub fn seek(&mut self, row: int32_t, col: c_int) -> bool {
-        let (mut tree, iter) = self.parts();
-        marktree_itr_get(&mut tree, row, col, iter)
+        let (tree, iter) = self.parts();
+        tree.seek(iter, MTPos::new(row, col))
     }
 
     /// [`Cursor::seek`], descending only into subtrees `filter` wants and
@@ -96,8 +93,13 @@ impl<'a> Cursor<'a> {
         stop_col: c_int,
         filter: &MetaCount,
     ) -> bool {
-        let (mut tree, iter) = self.parts();
-        marktree_itr_get_filter(&mut tree, row, col, stop_row, stop_col, filter, iter)
+        let (tree, iter) = self.parts();
+        tree.seek_filtered(
+            iter,
+            MTPos::new(row, col),
+            MTPos::new(stop_row, stop_col),
+            filter,
+        )
     }
 
     /// Position the walk to enumerate the ranges *covering* (`row`, `col`) —
@@ -105,58 +107,50 @@ impl<'a> Cursor<'a> {
     /// [`Cursor::step_overlap`] until it answers `None`, which leaves the
     /// walk an ordinary one positioned at (`row`, `col`).
     pub fn seek_overlap(&mut self, row: c_int, col: c_int) -> bool {
-        let (mut tree, iter) = self.parts();
-        marktree_itr_get_overlap(&mut tree, row, col, iter)
+        let (tree, iter) = self.parts();
+        tree.seek_overlap(iter, MTPos::new(row, col))
     }
 
     /// One more range covering the position [`Cursor::seek_overlap`] was
     /// given, or `None` once they are exhausted.
     pub fn step_overlap(&mut self) -> Option<MTPair> {
-        // Only read back when the step answers true, which is when it has
-        // written every field; the seed is the family's own "no mark".
-        let mut pair = MTPair {
-            start: MT_INVALID_KEY,
-            end_pos: MTPos::default(),
-            end_right_gravity: false,
-        };
-        let (mut tree, iter) = self.parts();
-        let more = marktree_itr_step_overlap(&mut tree, iter, &mut pair);
-        more.then_some(pair)
+        let (tree, iter) = self.parts();
+        tree.next_overlap(iter)
     }
 
     /// Leave the subtrees `filter` has nothing in, and answer whether the
     /// walk still names a node.
     pub fn step_out_filter(&mut self, filter: &MetaCount) -> bool {
-        let (mut tree, iter) = self.parts();
-        marktree_itr_step_out_filter(&mut tree, iter, filter)
+        let (tree, iter) = self.parts();
+        tree.step_out_filtered(iter, filter)
     }
 
     /// The mark the walk is on, or [`MT_INVALID_KEY`]
     /// once it has run off the end.
     pub fn current(&mut self) -> MTKey {
         let (tree, iter) = self.parts();
-        marktree_itr_current(&tree, iter)
+        tree.key(iter).unwrap_or(MT_INVALID_KEY)
     }
 
     /// Step to the next mark. Not `Iterator::next` — a cursor answers
     /// "is there one" and leaves the mark itself to [`current`](Self::current).
     pub fn step(&mut self) -> bool {
-        let (mut tree, iter) = self.parts();
-        marktree_itr_next(&mut tree, iter)
+        let (tree, iter) = self.parts();
+        tree.next(iter)
     }
 
     /// Step to the next mark `filter` wants, giving up at (`stop_row`,
     /// `stop_col`).
     pub fn step_filter(&mut self, stop_row: c_int, stop_col: c_int, filter: &MetaCount) -> bool {
-        let (mut tree, iter) = self.parts();
-        marktree_itr_next_filter(&mut tree, iter, stop_row, stop_col, filter)
+        let (tree, iter) = self.parts();
+        tree.next_filtered(iter, MTPos::new(stop_row, stop_col), filter)
     }
 
     /// Where the other half of `mark`'s pair sits — `mark`'s own position
     /// when it is unpaired. Does not move the walk.
     pub fn altpos(&mut self, mark: MTKey) -> MTPos {
-        let mut tree = self.parts().0;
-        marktree_get_altpos(&mut tree, mark, None)
+        let tree = self.parts().0;
+        tree.other_pos(mark, None)
     }
 }
 

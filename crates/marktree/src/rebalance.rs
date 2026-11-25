@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 //! Keeping the tree balanced across an insertion or a deletion.
 //!
 //! A node holds between `MT_BRANCH_FACTOR - 1` and `2 * MT_BRANCH_FACTOR - 1`
@@ -31,20 +29,9 @@
 //! two points — no callback runs and no other node refers to it — so the tree
 //! every caller sees afterwards is byte-for-byte the one the C leaves.
 
-use core::mem;
+use crate::prelude::*;
 
-use crate::marktree::intersect::{
-    IdSet, intersect_add, intersect_common, intersect_merge, intersect_mov, intersect_sub,
-};
-use crate::marktree::key::{
-    MARKTREE_END_FLAG, MT_BRANCH_FACTOR, key_cmp, mt_end, mt_lookup_id, mt_lookup_key,
-    mt_lookup_key_side, mt_start, relative, unrelative,
-};
-use crate::marktree::meta::{MetaCount, meta_add, meta_describe_key, meta_sub};
-use crate::marktree::node::{MAX_CHILDREN, MAX_KEYS, NodeId, find_key};
-use crate::marktree::pair::{intersect_node, pseudo_index_for_id, unintersect_node};
-use crate::marktree::{MTKey, MTPos, MarkTree};
-use crate::os::libc::uint64_t;
+use core::mem;
 
 mod sizes {
     use super::MT_BRANCH_FACTOR;
@@ -59,7 +46,7 @@ use sizes::T;
 /// Where the mark `id` sits, to within a leaf — see [`pseudo_index_for_id`].
 /// Every caller here only needs to know which side of a moving node boundary
 /// the mark is on.
-fn sloppy_index(tree: &MarkTree, id: uint64_t) -> uint64_t {
+fn sloppy_index<P: Payload>(tree: &MarkTree<P>, id: u64) -> u64 {
     pseudo_index_for_id(tree, id, true)
 }
 
@@ -70,12 +57,12 @@ fn sloppy_index(tree: &MarkTree, id: uint64_t) -> uint64_t {
 /// must not be recorded as covering the new half yet, since
 /// [`marktree_intersect_pair`](super::marktree_intersect_pair) records it once
 /// both halves are in.
-pub fn split_node(tree: &mut MarkTree, x: NodeId, i: usize, next: MTKey) {
+pub(crate) fn split_node<P: Payload>(tree: &mut MarkTree<P>, x: NodeId, i: usize, next: Key<P>) {
     let y = tree[x].child(i);
     let z = tree.alloc_node(tree[y].level());
     tree[z].set_key_count(T - 1);
     let last_start = if mt_end(next) {
-        mt_lookup_id(next.ns, next.id, false)
+        lookup_id(next.ns, next.id, false)
     } else {
         MARKTREE_END_FLAG
     };
@@ -89,17 +76,17 @@ pub fn split_node(tree: &mut MarkTree, x: NodeId, i: usize, next: MTKey) {
         let pi = tree.pseudo_index(y, 0); // note: sloppy pseudo-index
         for j in 0..T {
             let k = tree[y].key(j);
-            let pi_end = sloppy_index(tree, mt_lookup_id(k.ns, k.id, true));
+            let pi_end = sloppy_index(tree, lookup_id(k.ns, k.id, true));
             if mt_start(k) && pi_end > pi && mt_lookup_key(k) != last_start {
-                intersect_node(tree, z, mt_lookup_id(k.ns, k.id, false));
+                intersect_node(tree, z, lookup_id(k.ns, k.id, false));
             }
         }
         // note: y's key at `T - 1` moves up, and so is checked for both halves
         for j in T - 1..MAX_KEYS {
             let k = tree[y].key(j);
-            let pi_start = sloppy_index(tree, mt_lookup_id(k.ns, k.id, false));
+            let pi_start = sloppy_index(tree, lookup_id(k.ns, k.id, false));
             if mt_end(k) && pi_start > 0 && pi_start < pi {
-                intersect_node(tree, y, mt_lookup_id(k.ns, k.id, false));
+                intersect_node(tree, y, lookup_id(k.ns, k.id, false));
             }
         }
     }
@@ -156,7 +143,7 @@ pub fn split_node(tree: &mut MarkTree, x: NodeId, i: usize, next: MTKey) {
 
 /// Merge child `i + 1` of `p` into child `i`, with the key that separated them
 /// between the two halves, and answer the node that is left.
-pub fn merge_node(tree: &mut MarkTree, p: NodeId, i: usize) -> NodeId {
+pub(crate) fn merge_node<P: Payload>(tree: &mut MarkTree<P>, p: NodeId, i: usize) -> NodeId {
     let x = tree[p].child(i);
     let y = tree[p].child(i + 1);
     let (xn, yn) = (tree[x].key_count(), tree[y].key_count());
@@ -228,7 +215,7 @@ pub fn merge_node(tree: &mut MarkTree, p: NodeId, i: usize) -> NodeId {
 }
 
 /// Move one key from child `i` of `p` to child `i + 1`, through `p`.
-pub fn pivot_right(tree: &mut MarkTree, _p_pos: MTPos, p: NodeId, i: usize) {
+pub(crate) fn pivot_right<P: Payload>(tree: &mut MarkTree<P>, _p_pos: Pos, p: NodeId, i: usize) {
     let x = tree[p].child(i);
     let y = tree[p].child(i + 1);
     let (xn, yn) = (tree[x].key_count(), tree[y].key_count());
@@ -323,7 +310,7 @@ pub fn pivot_right(tree: &mut MarkTree, _p_pos: MTPos, p: NodeId, i: usize) {
 }
 
 /// Move one key from child `i + 1` of `p` to child `i`, through `p`.
-pub fn pivot_left(tree: &mut MarkTree, _p_pos: MTPos, p: NodeId, i: usize) {
+pub(crate) fn pivot_left<P: Payload>(tree: &mut MarkTree<P>, _p_pos: Pos, p: NodeId, i: usize) {
     let x = tree[p].child(i);
     let y = tree[p].child(i + 1);
     let (xn, yn) = (tree[x].key_count(), tree[y].key_count());
@@ -423,7 +410,7 @@ pub fn pivot_left(tree: &mut MarkTree, _p_pos: MTPos, p: NodeId, i: usize) {
 
 /// `x` shrank, or is one half of a split. Ranges that used to cover every one
 /// of its children now cover `x` itself, so hoist them one level.
-fn bubble_up(tree: &mut MarkTree, x: NodeId) {
+fn bubble_up<P: Payload>(tree: &mut MarkTree<P>, x: NodeId) {
     let mut common = IdSet::EMPTY;
     let n = tree[x].key_count();
     // By the tree's invariants the largest subset of *all* the children is the
@@ -446,7 +433,12 @@ fn bubble_up(tree: &mut MarkTree, x: NodeId) {
 /// Insert `k` into the subtree rooted at `x`, which must not be a full node
 /// (even if there might be internal space).
 #[inline]
-pub fn marktree_putp_aux(tree: &mut MarkTree, x: NodeId, mut k: MTKey, meta_inc: &MetaCount) {
+pub(crate) fn marktree_putp_aux<P: Payload>(
+    tree: &mut MarkTree<P>,
+    x: NodeId,
+    mut k: Key<P>,
+    meta_inc: &P::Counts,
+) {
     // TODO(bfredl): ugh, make sure this is the _last_ valid (pos, gravity)
     // position, to minimize movement
     let node = &mut tree[x];

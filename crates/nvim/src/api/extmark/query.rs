@@ -82,9 +82,9 @@ fn extmark_to_array(
     if let Some(dict) = details {
         debug_assert!(dict.is_empty() && dict.capacity() >= DETAILS_KEYS);
         dict.insert(c"ns_id", Object::integer(Integer::from(start.ns)));
-        let d_right_gravity = Object::boolean(mt_right(start));
+        let d_right_gravity = Object::boolean(start.is_right_gravity());
         dict.insert(c"right_gravity", d_right_gravity);
-        if mt_paired(start) {
+        if start.is_paired() {
             let d_end_row = Object::integer(Integer::from(extmark.end_pos.row));
             dict.insert(c"end_row", d_end_row);
             let d_end_col = Object::integer(Integer::from(extmark.end_pos.col));
@@ -273,5 +273,9 @@ pub fn nvim__buf_debug_extmarks(
     let Some(b) = find_buffer_by_handle(buf)? else {
         return Ok(ApiString::NULL);
     };
-    Ok(mt_inspect(&b.read().b_marktree, keys, dot))
+    // An empty tree renders as nothing at all, which is a null string.
+    let dump = b.read().b_marktree.inspect(keys, dot);
+    Ok(dump.map_or(ApiString::NULL, |dump| {
+        ApiString::from_vec(dump.into_bytes())
+    }))
 }

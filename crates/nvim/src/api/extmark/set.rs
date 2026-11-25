@@ -329,24 +329,24 @@ impl Decoration {
         let mut decor_alloc = NO_ENTRY;
         if !self.virt_text.data.text().is_empty() {
             if self.virt_text.pos == V_POS_INLINE {
-                decor_flags |= MtFlags::DECOR_VIRT_TEXT_INLINE;
+                decor_flags |= mark_tag::DECOR_VIRT_TEXT_INLINE;
             }
             decor_alloc = decor_put_vt(take_virt(&mut self.virt_text), decor_alloc);
         }
         if !self.virt_lines.data.lines().is_empty() {
             decor_alloc = decor_put_vt(take_virt(&mut self.virt_lines), decor_alloc);
-            decor_flags |= MtFlags::DECOR_VIRT_LINES;
+            decor_flags |= mark_tag::DECOR_VIRT_LINES;
         }
         let mut decor_indexed: uint32_t = NO_ENTRY;
         if self.sign.flags & SH_IS_SIGN != 0 {
             if self.sign.text[0] != 0 {
-                decor_flags |= MtFlags::DECOR_SIGNTEXT;
+                decor_flags |= mark_tag::DECOR_SIGNTEXT;
             }
             if self.sign.number_hl_id != 0
                 || self.sign.line_hl_id != 0
                 || self.sign.cursorline_hl_id != 0
             {
-                decor_flags |= MtFlags::DECOR_SIGNHL;
+                decor_flags |= mark_tag::DECOR_SIGNHL;
             }
             self.sign.next = decor_indexed;
             decor_indexed = decor_put_sh(self.sign.clone());
@@ -373,12 +373,12 @@ impl Decoration {
                     };
                     sh.next = decor_indexed;
                     decor_indexed = decor_put_sh(sh);
-                    decor_flags |= MtFlags::DECOR_HL;
+                    decor_flags |= mark_tag::DECOR_HL;
                 }
             }
         }
         if self.hl.flags & SH_CONCEAL_LINES != 0 {
-            decor_flags |= MtFlags::DECOR_CONCEAL_LINES;
+            decor_flags |= mark_tag::DECOR_CONCEAL_LINES;
         }
         let decor = if decor_alloc != NO_ENTRY
             || decor_indexed != NO_ENTRY
@@ -399,7 +399,7 @@ impl Decoration {
             DecorInline::Hl(self.hl)
         };
         if self.has_hl {
-            decor_flags |= MtFlags::DECOR_HL;
+            decor_flags |= mark_tag::DECOR_HL;
         }
         // The mark takes over the decoration this call owned.
         buffer.set_extmark(

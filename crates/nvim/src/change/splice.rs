@@ -428,7 +428,7 @@ pub fn changed_lines_redraw_buf(buffer: Buf, lnum: LineNr, mut lnume: LineNr, xt
     // A decoration whose mark moved has to be re-measured and redrawn at
     // wherever it moved to, so widen by one line; a virt_line mark may be
     // drawn two lines below, so a deletion widens by one more.
-    if xtra != 0 && buffer.read().b_marktree.n_keys > 0 {
+    if xtra != 0 && buffer.read().b_marktree.len() > 0 {
         let lines = buf_meta_total(buffer, MT_META_LINES);
         lnume += 1 + i32::from(xtra < 0 && lines != 0);
     }

@@ -28,8 +28,8 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::{Buf, BufId, FrameId, Stamp, TabId, TabPage, Win, WinId};
+use crate::extmark::mark::MarkTree;
 use crate::global_cell::GlobalCell;
-use crate::marktree::MarkTree;
 use crate::memline::state::MemLine;
 use crate::memory::XString;
 use crate::optionstr::BUF_STRING_OPTIONS;

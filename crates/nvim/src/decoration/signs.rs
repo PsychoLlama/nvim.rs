@@ -20,13 +20,12 @@ use core::cmp::{Ordering, Reverse};
 use super::{SH_IS_SIGN, ns_in_win, sh_chain, with_decor_item, with_decor_item_mut};
 use crate::decoration::defs::{DecorInline, DecorPriority, DecorSignHighlight};
 use crate::decoration::{MT_META_SIGN_TEXT, SCL_NUM, SIGN_WIDTH};
-use crate::global_cell::GlobalCell;
-use crate::marktree::cursor::Cursor;
-use crate::marktree::key::{
-    MT_FILTER_SELECT, MtFlags, mt_decor, mt_decor_sign, mt_end, mt_invalid,
+use crate::extmark::cursor::Cursor;
+use crate::extmark::mark::{
+    MT_FILTER_SELECT, MTKey, MTPos, MarkTreeIter, MetaCount, mark_tag, mt_decor, mt_decor_sign,
+    mt_invalid,
 };
-use crate::marktree::meta::MetaCount;
-use crate::marktree::{MTKey, MTPos, MarkTreeIter};
+use crate::global_cell::GlobalCell;
 use crate::os::libc::uint32_t;
 use crate::sign::buf_has_signs;
 use crate::sign::{SignItem, SignTextAttrs};
@@ -163,7 +162,7 @@ fn row_signs(buffer: Buf, window: Win, row: c_int) -> Vec<SignItem> {
             break;
         }
         if !mt_invalid(mark)
-            && !mt_end(mark)
+            && !mark.is_end()
             && mt_decor_sign(mark)
             && ns_in_win(mark.ns, window)
             && let Some(item) = sign_item(mark)
@@ -318,7 +317,7 @@ fn buf_signcols_count(buffer: Buf, row1: c_int, row2: c_int, add: c_int, half: S
     // Signs that start before `row1` but reach into the range.
     walk.seek_overlap(row1, 0);
     while let Some(pair) = walk.step_overlap() {
-        if pair.start.flags.has(MtFlags::DECOR_SIGNTEXT) && !mt_invalid(pair.start) {
+        if pair.start.flags.has(mark_tag::DECOR_SIGNTEXT) && !mt_invalid(pair.start) {
             for i in row1..=row2.min(pair.end_pos.row) {
                 count[row_index(i)] += 1;
             }
@@ -332,7 +331,7 @@ fn buf_signcols_count(buffer: Buf, row1: c_int, row2: c_int, add: c_int, half: S
         if mark.pos.row > row2 {
             break;
         }
-        if mark.flags.has(MtFlags::DECOR_SIGNTEXT) && !mt_invalid(mark) && !mt_end(mark) {
+        if mark.flags.has(mark_tag::DECOR_SIGNTEXT) && !mt_invalid(mark) && !mark.is_end() {
             let end: MTPos = walk.altpos(mark);
             for i in mark.pos.row..=row2.min(end.row) {
                 count[row_index(i)] += 1;

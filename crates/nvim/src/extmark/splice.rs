@@ -25,8 +25,8 @@ use super::{
     splice_pending, tree_move_region, tree_splice, undo_header,
 };
 use crate::decoration::SignCountHalf;
+use crate::extmark::mark::MTPos;
 use crate::extmark::{BCount, ExtmarkMove, ExtmarkOp, ExtmarkSplice, ExtmarkUndoObject};
-use crate::marktree::MTPos;
 use crate::pos::MAXLNUM;
 use crate::types::{ColNr, LineNr};
 

@@ -25,12 +25,10 @@ use crate::decoration::{
 };
 use crate::decoration::{MT_META_LINES, VT_IS_LINES};
 use crate::diff::{diff_check_fill, diffopt_filler};
+use crate::extmark::cursor::Cursor;
+use crate::extmark::mark::{MT_FILTER_SELECT, MarkTreeIter, MetaCount, mt_invalid};
 use crate::fold::line_folded;
 use crate::indent::get_breakindent_win;
-use crate::marktree::MarkTreeIter;
-use crate::marktree::cursor::Cursor;
-use crate::marktree::key::{MT_FILTER_SELECT, mt_invalid, mt_right};
-use crate::marktree::meta::MetaCount;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{CharInfo, MB_MAXCHAR};
 use crate::mbyte::{c_cells_in, c_char_info, c_cluster_len, c_next_cluster, char_at};
@@ -403,7 +401,7 @@ fn add_inline_virt_text(
                 })
             });
             for width in inline {
-                if mt_right(mark) {
+                if mark.is_right_gravity() {
                     *cur_text_width_right += width;
                 } else {
                     *cur_text_width_left += width;

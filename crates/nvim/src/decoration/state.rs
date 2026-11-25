@@ -57,12 +57,11 @@ use crate::decoration::{
     DECOR_KIND_HIGHLIGHT, DECOR_KIND_UI_WATCHED, DECOR_KIND_VIRT_LINES, DECOR_KIND_VIRT_TEXT,
     V_POS_END_OF_LINE, V_POS_INLINE, V_POS_OVERLAY,
 };
+use crate::extmark::cursor::Cursor;
+use crate::extmark::mark::{MTKey, MTPos, MarkTreeIter, mt_decor, mt_decor_any, mt_invalid};
 use crate::global_cell::GlobalCell;
 use crate::highlight::{hl_add_url, hl_combine_attr};
 use crate::highlight_group::syn_id2attr;
-use crate::marktree::cursor::Cursor;
-use crate::marktree::key::{mt_decor, mt_decor_any, mt_end, mt_invalid};
-use crate::marktree::{MTKey, MTPos, MarkTreeIter};
 use crate::os::libc::{uint16_t, uint32_t};
 use crate::pos::MAXCOL;
 use crate::types::ScreenChar;
@@ -272,7 +271,7 @@ impl Win {
             state.new_range_ordering = 0;
         });
 
-        self.buffer().read().b_marktree.n_keys != 0
+        self.buffer().read().b_marktree.len() != 0
     }
 }
 
@@ -688,7 +687,7 @@ pub fn decor_redraw_col_impl(
             break;
         }
 
-        if !mt_invalid(mark) && !mt_end(mark) && mt_decor_any(mark) && ns_in_win(mark.ns, window) {
+        if !mt_invalid(mark) && !mark.is_end() && mt_decor_any(mark) && ns_in_win(mark.ns, window) {
             let endpos: MTPos = with_state(|state| state.walk(buf).altpos(mark));
             // Outside the state's borrow: adding a range resolves its
             // highlight, which can run Lua.

@@ -43,14 +43,8 @@ use crate::decoration::{
     SignCountHalf, buf_decor_remove, buf_put_decor, buf_signcols_count_range, decor_free,
     decor_redraw, decor_type_flags,
 };
+use crate::extmark::mark::{MT_INVALID_KEY, MTKey, MTPair, MTPos, MarkTree, MarkTreeIter, MtFlags};
 use crate::global_cell::GlobalCell;
-use crate::marktree::{MTKey, MTPair, MTPos, MarkTree, MarkTreeIter};
-use crate::marktree::{
-    marktree_clear, marktree_del_itr, marktree_get_alt, marktree_get_altpos, marktree_itr_current,
-    marktree_itr_get, marktree_itr_get_ext, marktree_itr_get_overlap, marktree_itr_next,
-    marktree_itr_step_overlap, marktree_lookup, marktree_lookup_ns, marktree_move,
-    marktree_move_region, marktree_put, marktree_revise_meta, marktree_splice,
-};
 use crate::os::libc::{int32_t, uint32_t};
 use crate::types::buffer::ExtmarkNs;
 use crate::types::{ColNr, LineNr};
@@ -59,8 +53,10 @@ use crate::undo::u_force_get_undo_header;
 use crate::winlayer::Buf;
 
 // The carve of the transpiled module; see each child's docs.
+pub mod cursor;
 mod del;
 mod get;
+pub mod mark;
 mod set;
 mod splice;
 mod undo;
@@ -99,31 +95,38 @@ fn current_buf() -> Buf {
 }
 
 // ---------------------------------------------------------------------------
-// `marktree.h`, in safe form
+// The tree, as this family calls it
 //
-// One wrapper per entry point. Each needs a live tree and, where it takes
-// one, an iterator; `&mut MarkTree` and `&mut MarkTreeIter` are exactly those
-// promises, so every wrapper below is safe and its `unsafe` is the call
-// itself. An `Option<&mut MarkTreeIter>` is the C's "or NULL" argument.
+// The tree answers `Option`s; the code here still reads upstream's sentinels
+// (a key with row -1 and id 0, a pair id of zero), so these wrappers are
+// where the two meet. An `Option<&mut MarkTreeIter>` is the C's "or NULL"
+// argument.
 
-/// The iterator's raw key -- `mt_itr_rawkey(itr)`, `itr->x->key[itr->i]`.
-///
-/// Only valid while the iterator is positioned on a key, which every caller
-/// here has just established with a lookup or a `marktree_itr_current`.
-fn itr_rawkey<'t>(tree: &'t mut MarkTree, iter: &MarkTreeIter) -> &'t mut MTKey {
-    tree.key_mut(iter)
+/// Set `tags` on the key the iterator is on; [`tree_revise_meta`] follows.
+fn tree_set_tags(tree: &mut MarkTree, iter: &MarkTreeIter, tags: MtFlags) {
+    tree.set_tags(iter, tags)
+}
+
+/// Clear `tags` on the key the iterator is on; [`tree_revise_meta`] follows.
+fn tree_clear_tags(tree: &mut MarkTree, iter: &MarkTreeIter, tags: MtFlags) {
+    tree.clear_tags(iter, tags)
 }
 
 fn tree_put(tree: &mut MarkTree, key: MTKey, end_row: c_int, end_col: c_int, end_right: bool) {
-    marktree_put(tree, key, end_row, end_col, end_right)
+    if end_row < 0 {
+        tree.put(key)
+    } else {
+        tree.put_range(key, MTPos::new(end_row, end_col), end_right)
+    }
 }
 
+/// Delete the key the iterator is on; the other half's lookup id, or zero.
 fn tree_del_itr(tree: &mut MarkTree, iter: &mut MarkTreeIter, rev: bool) -> uint64_t {
-    marktree_del_itr(tree, iter, rev)
+    tree.delete(iter, rev).unwrap_or(0)
 }
 
 fn tree_lookup(tree: &mut MarkTree, id: uint64_t, iter: Option<&mut MarkTreeIter>) -> MTKey {
-    marktree_lookup(tree, id, iter)
+    tree.lookup(id, iter).unwrap_or(MT_INVALID_KEY)
 }
 
 fn tree_lookup_ns(
@@ -133,27 +136,27 @@ fn tree_lookup_ns(
     end: bool,
     iter: Option<&mut MarkTreeIter>,
 ) -> MTKey {
-    marktree_lookup_ns(tree, ns, id, end, iter)
+    tree.lookup_ns(ns, id, end, iter).unwrap_or(MT_INVALID_KEY)
 }
 
 fn tree_get_alt(tree: &mut MarkTree, mark: MTKey, iter: Option<&mut MarkTreeIter>) -> MTKey {
-    marktree_get_alt(tree, mark, iter)
+    tree.other_half(mark, iter)
 }
 
 fn tree_get_altpos(tree: &mut MarkTree, mark: MTKey, iter: Option<&mut MarkTreeIter>) -> MTPos {
-    marktree_get_altpos(tree, mark, iter)
+    tree.other_pos(mark, iter)
 }
 
 fn tree_move(tree: &mut MarkTree, iter: &mut MarkTreeIter, row: c_int, col: c_int) {
-    marktree_move(tree, iter, row, col)
+    tree.move_to(iter, MTPos::new(row, col))
 }
 
-fn tree_revise_meta(tree: &mut MarkTree, iter: &mut MarkTreeIter, old_key: MTKey) {
-    marktree_revise_meta(tree, iter, old_key)
+fn tree_revise_meta(tree: &mut MarkTree, iter: &MarkTreeIter, old_key: MTKey) {
+    tree.recount(iter, old_key)
 }
 
 fn tree_clear(tree: &mut MarkTree) {
-    marktree_clear(tree)
+    tree.clear()
 }
 
 fn tree_splice(
@@ -164,8 +167,10 @@ fn tree_splice(
     new_row: c_int,
     new_col: c_int,
 ) -> bool {
-    marktree_splice(
-        tree, start.row, start.col, old_row, old_col, new_row, new_col,
+    tree.splice(
+        start,
+        MTPos::new(old_row, old_col),
+        MTPos::new(new_row, new_col),
     )
 }
 
@@ -177,42 +182,37 @@ fn tree_move_region(
     new_row: c_int,
     new_col: ColNr,
 ) {
-    marktree_move_region(
-        tree,
-        start.row,
-        ColNr::new(start.col),
-        extent_row,
-        extent_col,
-        new_row,
-        new_col,
+    tree.move_region(
+        start,
+        MTPos::new(extent_row, extent_col.get()),
+        MTPos::new(new_row, new_col.get()),
     )
 }
 
 fn itr_get(tree: &mut MarkTree, row: int32_t, col: c_int, iter: &mut MarkTreeIter) -> bool {
-    marktree_itr_get(tree, row, col, iter)
+    tree.seek(iter, MTPos::new(row, col))
 }
 
-/// `marktree_itr_get_ext` with the two arguments this family never varies:
-/// no `oldbase` out-parameter and no metadata filter.
 fn itr_get_ext(tree: &mut MarkTree, p: MTPos, iter: &mut MarkTreeIter) -> bool {
-    marktree_itr_get_ext(tree, p, iter, false, false, None, None)
+    tree.seek(iter, p)
 }
 
 fn itr_get_overlap(tree: &mut MarkTree, row: c_int, col: c_int, iter: &mut MarkTreeIter) -> bool {
-    marktree_itr_get_overlap(tree, row, col, iter)
+    tree.seek_overlap(iter, MTPos::new(row, col))
 }
 
-fn itr_step_overlap(tree: &mut MarkTree, iter: &mut MarkTreeIter, pair: &mut MTPair) -> bool {
-    marktree_itr_step_overlap(tree, iter, pair)
+/// One more range covering the position [`itr_get_overlap`] was given.
+fn itr_step_overlap(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> Option<MTPair> {
+    tree.next_overlap(iter)
 }
 
 /// The key the iterator is on, or `MT_INVALID_KEY` (row -1) past the end.
 fn itr_current(tree: &MarkTree, iter: &MarkTreeIter) -> MTKey {
-    marktree_itr_current(tree, iter)
+    tree.key(iter).unwrap_or(MT_INVALID_KEY)
 }
 
 fn itr_next(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> bool {
-    marktree_itr_next(tree, iter)
+    tree.next(iter)
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 //! The B-tree's nodes, and the slab that owns them.
 //!
 //! Every node of a tree lives in that tree's [`NodeSlab`] and is named by a
@@ -22,17 +20,9 @@
 //! operations that touch two nodes at once (copying keys or children across, the
 //! parent links) are methods on the tree.
 
-use crate::narrow::count_as_int;
-use crate::narrow::count_as_u8;
-use core::ffi::c_int;
+use crate::prelude::*;
+
 use core::ops::{Index, IndexMut, Range};
-
-use crate::marktree::{MTKey, MTPos, MarkTree, MarkTreeIter};
-use crate::os::libc::uint64_t;
-
-use super::intersect::IdSet;
-use super::key::{MT_BRANCH_FACTOR, MT_LOG2_BRANCH, MtFlags, key_cmp, mt_lookup_key};
-use super::meta::{META_COUNT, MetaCount, meta_add, meta_add_key};
 
 // Sizes that are part of the node layout.
 
@@ -47,7 +37,7 @@ pub(crate) const MAX_CHILDREN: usize = MAX_KEYS + 1;
 ///
 /// Equality is slot identity — the tree's own notion of "the same node".
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
-pub struct NodeId(u32);
+pub(crate) struct NodeId(u32);
 
 impl NodeId {
     #[inline(always)]
@@ -57,21 +47,11 @@ impl NodeId {
 }
 
 /// The per-child meta counts of an internal node.
-type ChildMeta = [MetaCount; MAX_CHILDREN];
-
-/// What a vacant key slot holds. Only the slots below a node's key count are
-/// ever read as keys.
-const VACANT_KEY: MTKey = MTKey {
-    pos: MTPos { row: 0, col: 0 },
-    ns: 0,
-    id: 0,
-    flags: MtFlags::NONE,
-    decor_data: super::key::MT_INVALID_KEY.decor_data,
-};
+type ChildMeta<P> = [<P as Payload>::Counts; MAX_CHILDREN];
 
 /// One node of a marktree.
 #[derive(Debug)]
-pub struct Node {
+pub(crate) struct Node<P: Payload> {
     key_count: u8,
     /// Distance from the leaves.
     level: u8,
@@ -85,13 +65,23 @@ pub struct Node {
     children: [NodeId; MAX_CHILDREN],
     /// How many keys of each meta kind each subtree holds. `Some` exactly when
     /// `level` is non-zero.
-    child_meta: Option<Box<ChildMeta>>,
-    keys: [MTKey; MAX_KEYS],
+    child_meta: Option<Box<ChildMeta<P>>>,
+    keys: [Key<P>; MAX_KEYS],
 }
 
-impl Node {
-    fn new(level: usize) -> Node {
-        let child_meta = (level > 0).then(|| Box::new([[0; META_COUNT]; MAX_CHILDREN]));
+impl<P: Payload> Node<P> {
+    /// What a vacant key slot holds. Only the slots below a node's key count
+    /// are ever read as keys.
+    const VACANT_KEY: Key<P> = Key {
+        pos: Pos { row: 0, col: 0 },
+        ns: 0,
+        id: 0,
+        flags: Flags::NONE,
+        data: P::VACANT,
+    };
+
+    fn new(level: usize) -> Node<P> {
+        let child_meta = (level > 0).then(|| Box::new([P::Counts::ZERO; MAX_CHILDREN]));
         Node {
             key_count: 0,
             level: u8::try_from(level).expect("a marktree is only a few levels deep"),
@@ -100,7 +90,7 @@ impl Node {
             intersection: IdSet::EMPTY,
             children: [NodeId(0); MAX_CHILDREN],
             child_meta,
-            keys: [VACANT_KEY; MAX_KEYS],
+            keys: [Self::VACANT_KEY; MAX_KEYS],
         }
     }
 
@@ -108,12 +98,12 @@ impl Node {
 
     /// How many keys the node currently holds.
     #[inline(always)]
-    pub fn key_count(&self) -> usize {
+    pub(crate) fn key_count(&self) -> usize {
         usize::from(self.key_count)
     }
 
     #[inline]
-    pub fn set_key_count(&mut self, count: usize) {
+    pub(crate) fn set_key_count(&mut self, count: usize) {
         debug_assert!(count <= MAX_KEYS, "count <= MAX_KEYS");
         self.key_count = count_as_u8(count);
     }
@@ -121,35 +111,35 @@ impl Node {
     /// Distance from the leaves: zero for a leaf, one for a node whose children
     /// are leaves, and so on.
     #[inline(always)]
-    pub fn level(&self) -> usize {
+    pub(crate) fn level(&self) -> usize {
         usize::from(self.level)
     }
 
     /// Leaves hold keys and no children.
     #[inline(always)]
-    pub fn is_leaf(&self) -> bool {
+    pub(crate) fn is_leaf(&self) -> bool {
         self.level == 0
     }
 
     /// The node this one hangs off, or `None` at the root.
     #[inline(always)]
-    pub fn parent(&self) -> Option<NodeId> {
+    pub(crate) fn parent(&self) -> Option<NodeId> {
         self.parent
     }
 
     #[inline]
-    pub fn set_parent(&mut self, parent: Option<NodeId>) {
+    pub(crate) fn set_parent(&mut self, parent: Option<NodeId>) {
         self.parent = parent;
     }
 
     /// Which of its parent's children this node is. Meaningless at the root.
     #[inline(always)]
-    pub fn parent_index(&self) -> usize {
+    pub(crate) fn parent_index(&self) -> usize {
         usize::from(self.parent_index)
     }
 
     #[inline]
-    pub fn set_parent_index(&mut self, index: usize) {
+    pub(crate) fn set_parent_index(&mut self, index: usize) {
         debug_assert!(index < MAX_CHILDREN, "index < MAX_CHILDREN");
         self.parent_index = count_as_u8(index);
     }
@@ -158,42 +148,42 @@ impl Node {
 
     /// The keys the node currently holds, in order.
     #[inline(always)]
-    pub fn keys(&self) -> &[MTKey] {
+    pub(crate) fn keys(&self) -> &[Key<P>] {
         &self.keys[..self.key_count()]
     }
 
     /// Key slot `i`. Slots past the key count are legitimate mid-rebalance.
     #[inline(always)]
-    pub fn key(&self, i: usize) -> MTKey {
+    pub(crate) fn key(&self, i: usize) -> Key<P> {
         self.keys[i]
     }
 
     #[inline(always)]
-    pub fn key_mut(&mut self, i: usize) -> &mut MTKey {
+    pub(crate) fn key_mut(&mut self, i: usize) -> &mut Key<P> {
         &mut self.keys[i]
     }
 
     #[inline]
-    pub fn set_key(&mut self, i: usize, key: MTKey) {
+    pub(crate) fn set_key(&mut self, i: usize, key: Key<P>) {
         self.keys[i] = key;
     }
 
     /// Shift `src` of the key array to start at `dest`, as the C's `memmove`
     /// did. Overlapping ranges are fine; the key count is the caller's to fix.
     #[inline]
-    pub fn copy_keys_within(&mut self, src: Range<usize>, dest: usize) {
+    pub(crate) fn copy_keys_within(&mut self, src: Range<usize>, dest: usize) {
         self.keys.copy_within(src, dest);
     }
 
     // -- children ----------------------------------------------------------
 
     #[inline(always)]
-    fn metas(&self) -> &ChildMeta {
+    fn metas(&self) -> &ChildMeta<P> {
         self.child_meta.as_deref().expect("a leaf has no children")
     }
 
     #[inline(always)]
-    fn metas_mut(&mut self) -> &mut ChildMeta {
+    fn metas_mut(&mut self) -> &mut ChildMeta<P> {
         self.child_meta
             .as_deref_mut()
             .expect("a leaf has no children")
@@ -201,24 +191,24 @@ impl Node {
 
     /// The `i`th subtree. Valid for `i <= key_count()` of an internal node.
     #[inline(always)]
-    pub fn child(&self, i: usize) -> NodeId {
+    pub(crate) fn child(&self, i: usize) -> NodeId {
         debug_assert!(!self.is_leaf() && i <= self.key_count(), "i <= key_count");
         self.children[i]
     }
 
     #[inline]
-    pub fn set_child(&mut self, i: usize, child: NodeId) {
+    pub(crate) fn set_child(&mut self, i: usize, child: NodeId) {
         self.children[i] = child;
     }
 
     /// How many keys of each meta kind the `i`th subtree holds.
     #[inline(always)]
-    pub fn child_meta(&self, i: usize) -> &MetaCount {
+    pub(crate) fn child_meta(&self, i: usize) -> &P::Counts {
         &self.metas()[i]
     }
 
     #[inline]
-    pub fn child_meta_mut(&mut self, i: usize) -> &mut MetaCount {
+    pub(crate) fn child_meta_mut(&mut self, i: usize) -> &mut P::Counts {
         &mut self.metas_mut()[i]
     }
 
@@ -226,7 +216,7 @@ impl Node {
     /// `dest`. The children's own parent index is the caller's to fix, through
     /// [`MarkTree::reparent_children`].
     #[inline]
-    pub fn copy_children_within(&mut self, src: Range<usize>, dest: usize) {
+    pub(crate) fn copy_children_within(&mut self, src: Range<usize>, dest: usize) {
         self.children.copy_within(src.clone(), dest);
         self.metas_mut().copy_within(src, dest);
     }
@@ -235,20 +225,20 @@ impl Node {
 
     /// The ids of the paired marks whose ranges cover the whole of this node.
     #[inline(always)]
-    pub fn intersection(&self) -> &IdSet {
+    pub(crate) fn intersection(&self) -> &IdSet {
         &self.intersection
     }
 
     #[inline]
-    pub fn intersection_mut(&mut self) -> &mut IdSet {
+    pub(crate) fn intersection_mut(&mut self) -> &mut IdSet {
         &mut self.intersection
     }
 
     // -- derived -----------------------------------------------------------
 
     /// Recompute the node's own meta counts from its keys and its children's.
-    pub fn meta(&self) -> MetaCount {
-        let mut meta = [0; META_COUNT];
+    pub(crate) fn meta(&self) -> P::Counts {
+        let mut meta = P::Counts::ZERO;
         for &key in self.keys() {
             meta_add_key(&mut meta, key);
         }
@@ -264,14 +254,14 @@ impl Node {
 /// Every node of one tree, by [`NodeId`], with the vacated slots kept for
 /// reuse.
 #[derive(Debug)]
-pub struct NodeSlab {
-    slots: Vec<Node>,
+pub(crate) struct NodeSlab<P: Payload> {
+    slots: Vec<Node<P>>,
     /// Vacated slots, most recently freed last.
     free: Vec<NodeId>,
 }
 
-impl NodeSlab {
-    pub const fn new() -> NodeSlab {
+impl<P: Payload> NodeSlab<P> {
+    pub(crate) const fn new() -> NodeSlab<P> {
         NodeSlab {
             slots: Vec::new(),
             free: Vec::new(),
@@ -279,7 +269,7 @@ impl NodeSlab {
     }
 
     /// How many nodes are live.
-    pub fn live(&self) -> usize {
+    pub(crate) fn live(&self) -> usize {
         self.slots.len() - self.free.len()
     }
 
@@ -310,38 +300,38 @@ impl NodeSlab {
     }
 }
 
-impl Default for NodeSlab {
+impl<P: Payload> Default for NodeSlab<P> {
     fn default() -> Self {
         NodeSlab::new()
     }
 }
 
-impl Index<NodeId> for MarkTree {
-    type Output = Node;
+impl<P: Payload> Index<NodeId> for MarkTree<P> {
+    type Output = Node<P>;
 
     #[inline(always)]
-    fn index(&self, id: NodeId) -> &Node {
+    fn index(&self, id: NodeId) -> &Node<P> {
         &self.nodes.slots[id.slot()]
     }
 }
 
-impl IndexMut<NodeId> for MarkTree {
+impl<P: Payload> IndexMut<NodeId> for MarkTree<P> {
     #[inline(always)]
-    fn index_mut(&mut self, id: NodeId) -> &mut Node {
+    fn index_mut(&mut self, id: NodeId) -> &mut Node<P> {
         &mut self.nodes.slots[id.slot()]
     }
 }
 
-impl MarkTree {
+impl<P: Payload> MarkTree<P> {
     /// Allocate an empty node at `level` (children are allocated with it for
     /// an internal one).
-    pub fn alloc_node(&mut self, level: usize) -> NodeId {
+    pub(crate) fn alloc_node(&mut self, level: usize) -> NodeId {
         self.nodes.alloc(level)
     }
 
     /// Free one node, detached from the tree — nothing may name it afterwards
     /// except a stale iterator.
-    pub fn free_node(&mut self, x: NodeId) {
+    pub(crate) fn free_node(&mut self, x: NodeId) {
         self.nodes.release(x);
     }
 
@@ -361,7 +351,7 @@ impl MarkTree {
     }
 
     /// Two distinct nodes at once.
-    fn pair_mut(&mut self, a: NodeId, b: NodeId) -> [&mut Node; 2] {
+    fn pair_mut(&mut self, a: NodeId, b: NodeId) -> [&mut Node<P>; 2] {
         self.nodes
             .slots
             .get_disjoint_mut([a.slot(), b.slot()])
@@ -369,7 +359,7 @@ impl MarkTree {
     }
 
     /// Copy `src`'s keys in `range` into `dst` starting at `dest`.
-    pub fn copy_keys_between(
+    pub(crate) fn copy_keys_between(
         &mut self,
         dst: NodeId,
         dest: usize,
@@ -382,7 +372,7 @@ impl MarkTree {
 
     /// Copy `src`'s children in `range` — ids and counts — into `dst` starting
     /// at `dest`.
-    pub fn copy_children_between(
+    pub(crate) fn copy_children_between(
         &mut self,
         dst: NodeId,
         dest: usize,
@@ -397,7 +387,7 @@ impl MarkTree {
 
     /// Tell every child of `x` in `range` where it now sits, after the
     /// children moved.
-    pub fn reparent_children(&mut self, x: NodeId, range: Range<usize>) {
+    pub(crate) fn reparent_children(&mut self, x: NodeId, range: Range<usize>) {
         for i in range {
             let child = self[x].child(i);
             let node = &mut self[child];
@@ -409,23 +399,23 @@ impl MarkTree {
     /// Record that `x` is the node holding key `i`, so `marktree_lookup` can
     /// find it by id without a walk.
     #[inline]
-    pub fn refkey(&mut self, x: NodeId, i: usize) {
+    pub(crate) fn refkey(&mut self, x: NodeId, i: usize) {
         let id = mt_lookup_key(self[x].key(i));
         self.id2node.insert(id, x);
     }
 
     /// The node holding the key with this lookup handle.
     #[inline]
-    pub fn id2node(&self, id: uint64_t) -> Option<NodeId> {
+    pub(crate) fn id2node(&self, id: u64) -> Option<NodeId> {
         self.id2node.get(&id).copied()
     }
 
     /// The key a positioned iterator stands on, for a consumer to edit in
-    /// place (the external flags, the decoration).
+    /// place (its tags, its payload).
     ///
     /// # Panics
     /// If the iterator is not positioned.
-    pub fn key_mut(&mut self, iter: &MarkTreeIter) -> &mut MTKey {
+    pub(crate) fn key_mut(&mut self, iter: &Cursor) -> &mut Key<P> {
         let node = iter.node.expect("a positioned iterator");
         let slot = usize::try_from(iter.index).expect("an iterator's slot is never negative");
         self[node].key_mut(slot)
@@ -445,13 +435,13 @@ impl MarkTree {
     /// Depth is bounded by `MT_MAX_DEPTH` and the branch by
     /// `2 * MT_BRANCH_FACTOR`, so the path fits in 64 bits with room for the
     /// "immediately before this node" index zero.
-    pub fn pseudo_index(&self, x: NodeId, i: usize) -> uint64_t {
-        let mut index: uint64_t = 0;
+    pub(crate) fn pseudo_index(&self, x: NodeId, i: usize) -> u64 {
+        let mut index: u64 = 0;
         let mut node = &self[x];
         let mut off = MT_LOG2_BRANCH as usize * node.level();
         let mut i = i;
         loop {
-            index |= ((i + 1) as uint64_t) << off;
+            index |= ((i + 1) as u64) << off;
             off += MT_LOG2_BRANCH as usize;
             let Some(parent) = node.parent() else {
                 return index;
@@ -468,7 +458,7 @@ impl MarkTree {
 /// that key compares equal. An empty node answers `-1`, and so does a `k` that
 /// sorts before every key present — the caller reads the result as "the gap
 /// after index `n`", so `-1` means "before everything".
-pub fn find_key(keys: &[MTKey], k: MTKey) -> (c_int, bool) {
+pub(crate) fn find_key<P: Payload>(keys: &[Key<P>], k: Key<P>) -> (i32, bool) {
     if keys.is_empty() {
         return (-1, false);
     }
@@ -486,38 +476,34 @@ pub fn find_key(keys: &[MTKey], k: MTKey) -> (c_int, bool) {
         return (count_as_int(keys.len()) - 1, false);
     }
     let found = key_cmp(k, keys[begin]) == 0;
-    (count_as_int(begin) - c_int::from(!found), found)
+    (count_as_int(begin) - i32::from(!found), found)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decoration::DECOR_HIGHLIGHT_INLINE_INIT;
-    use crate::decoration::defs::DecorInline;
-    use crate::marktree::MTPos;
-    use crate::marktree::key::MtFlags;
 
-    fn key(row: i32, col: i32, flags: MtFlags) -> MTKey {
-        MTKey {
-            pos: MTPos { row, col },
+    fn key(row: i32, col: i32, flags: Flags) -> Key<()> {
+        Key {
+            pos: Pos { row, col },
             ns: 0,
             id: 0,
             flags,
-            decor_data: DecorInline::Hl(DECOR_HIGHLIGHT_INLINE_INIT),
+            data: (),
         }
     }
 
     #[test]
     fn a_leaf_has_no_children_and_an_internal_node_has_all_of_them() {
-        assert!(Node::new(0).child_meta.is_none());
-        let node = Node::new(1);
+        assert!(Node::<()>::new(0).child_meta.is_none());
+        let node = Node::<()>::new(1);
         assert_eq!(node.metas().len(), MAX_CHILDREN);
         assert_eq!(node.keys.len(), MAX_KEYS);
     }
 
     #[test]
     fn a_freed_slot_is_handed_out_again_before_the_slab_grows() {
-        let mut slab = NodeSlab::new();
+        let mut slab = NodeSlab::<()>::new();
         let a = slab.alloc(0);
         let b = slab.alloc(1);
         assert_eq!(slab.live(), 2);
@@ -535,43 +521,43 @@ mod tests {
 
     #[test]
     fn an_empty_node_answers_before_everything() {
-        assert_eq!(find_key(&[], key(0, 0, MtFlags::REAL)), (-1, false));
+        assert_eq!(find_key(&[], key(0, 0, Flags::REAL)), (-1, false));
     }
 
     #[test]
     fn finds_an_exact_match_and_reports_it() {
         let keys = [
-            key(1, 0, MtFlags::REAL),
-            key(1, 5, MtFlags::REAL),
-            key(3, 2, MtFlags::REAL),
+            key(1, 0, Flags::REAL),
+            key(1, 5, Flags::REAL),
+            key(3, 2, Flags::REAL),
         ];
-        assert_eq!(find_key(&keys, key(1, 5, MtFlags::REAL)), (1, true));
-        assert_eq!(find_key(&keys, key(3, 2, MtFlags::REAL)), (2, true));
+        assert_eq!(find_key(&keys, key(1, 5, Flags::REAL)), (1, true));
+        assert_eq!(find_key(&keys, key(3, 2, Flags::REAL)), (2, true));
     }
 
     #[test]
     fn a_key_between_two_others_lands_on_the_earlier_one() {
         let keys = [
-            key(1, 0, MtFlags::REAL),
-            key(1, 5, MtFlags::REAL),
-            key(3, 2, MtFlags::REAL),
+            key(1, 0, Flags::REAL),
+            key(1, 5, Flags::REAL),
+            key(3, 2, Flags::REAL),
         ];
-        assert_eq!(find_key(&keys, key(1, 3, MtFlags::REAL)), (0, false));
-        assert_eq!(find_key(&keys, key(9, 9, MtFlags::REAL)), (2, false));
+        assert_eq!(find_key(&keys, key(1, 3, Flags::REAL)), (0, false));
+        assert_eq!(find_key(&keys, key(9, 9, Flags::REAL)), (2, false));
         // Before the first key at all.
-        assert_eq!(find_key(&keys, key(0, 0, MtFlags::REAL)), (-1, false));
+        assert_eq!(find_key(&keys, key(0, 0, Flags::REAL)), (-1, false));
     }
 
     #[test]
     fn gravity_breaks_a_tie_the_way_the_order_does() {
         let keys = [
-            key(1, 1, MtFlags::REAL),
-            key(1, 1, MtFlags::REAL | MtFlags::RIGHT_GRAVITY),
+            key(1, 1, Flags::REAL),
+            key(1, 1, Flags::REAL | Flags::RIGHT_GRAVITY),
         ];
         assert_eq!(
-            find_key(&keys, key(1, 1, MtFlags::REAL | MtFlags::RIGHT_GRAVITY)),
+            find_key(&keys, key(1, 1, Flags::REAL | Flags::RIGHT_GRAVITY)),
             (1, true)
         );
-        assert_eq!(find_key(&keys, key(1, 1, MtFlags::REAL)), (0, true));
+        assert_eq!(find_key(&keys, key(1, 1, Flags::REAL)), (0, true));
     }
 }

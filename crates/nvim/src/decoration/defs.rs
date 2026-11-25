@@ -2,7 +2,7 @@
 // c2rust's names for the decoration structs' anonymous members.
 #![allow(non_camel_case_types)]
 
-use crate::marktree::MarkTreeIter;
+use crate::extmark::mark::MarkTreeIter;
 use crate::os::libc::uint8_t;
 use crate::os::libc::{uint16_t, uint32_t};
 use crate::types::{LuaRef, NS, ScreenChar};
@@ -40,7 +40,7 @@ pub enum DecorInline {
 
 impl DecorInline {
     /// Whether this is the `ext` arm, which is what the mark's
-    /// `MtFlags::DECOR_EXT` says too.
+    /// `mark_tag::DECOR_EXT` says too.
     #[inline(always)]
     pub fn is_ext(self) -> bool {
         matches!(self, DecorInline::Ext(_))

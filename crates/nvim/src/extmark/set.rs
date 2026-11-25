@@ -15,16 +15,15 @@ use core::ffi::c_int;
 
 use super::del::del_id;
 use super::{
-    Buf, current_buf, decor_remove, invalidate_decor_state, itr_rawkey, ns_counter, ns_set_counter,
-    put_decor, redraw_decor, signcols_count_range, tree_del_itr, tree_get_alt, tree_lookup,
-    tree_lookup_ns, tree_move, tree_put, tree_revise_meta,
+    Buf, current_buf, decor_remove, invalidate_decor_state, ns_counter, ns_set_counter, put_decor,
+    redraw_decor, signcols_count_range, tree_clear_tags, tree_del_itr, tree_get_alt, tree_lookup,
+    tree_lookup_ns, tree_move, tree_put, tree_revise_meta, tree_set_tags,
 };
 use crate::decoration::SignCountHalf;
 use crate::decoration::defs::DecorInline;
-use crate::marktree::key::{
-    MtFlags, mt_decor, mt_decor_any, mt_end, mt_flags, mt_invalid, mt_paired, mt_right,
+use crate::extmark::mark::{
+    MTKey, MTPos, MarkTreeIter, MtFlags, mark_tag, mt_decor, mt_decor_any, mt_flags, mt_invalid,
 };
-use crate::marktree::{MTKey, MTPos, MarkTreeIter};
 use crate::os::libc::{uint32_t, uint64_t};
 use crate::types::ColNr;
 
@@ -64,13 +63,13 @@ impl Buf {
             let mut iter = MarkTreeIter::default();
             let old_mark = tree_lookup_ns(&mut self.marktree(), ns_id, id, false, Some(&mut iter));
             if old_mark.id != 0 {
-                if mt_paired(old_mark) || end_row > -1 {
+                if old_mark.is_paired() || end_row > -1 {
                     del_id(self, ns_id, id);
                 } else {
                     debug_assert!(iter.is_positioned(), "marktree_itr_valid(iter)");
                     if old_mark.pos.row == row
                         && old_mark.pos.col == col.get()
-                        && mt_right(old_mark) == right_gravity
+                        && old_mark.is_right_gravity() == right_gravity
                     {
                         // Not paired: the key can be revised where it lies.
                         // Not with a new gravity, though: that is part of the
@@ -79,11 +78,12 @@ impl Buf {
                         // cleared it and, setting it, left the key out of
                         // order.)
                         if !mt_invalid(old_mark) && mt_decor_any(old_mark) {
-                            itr_rawkey(&mut self.marktree(), &iter).flags -= MtFlags::EXTERNAL_MASK;
+                            tree_clear_tags(&mut self.marktree(), &iter, MtFlags::TAGS);
                             decor_remove(self, row, row, col.get(), mt_decor(old_mark), true);
                         }
-                        itr_rawkey(&mut self.marktree(), &iter).flags |= flags;
-                        itr_rawkey(&mut self.marktree(), &iter).decor_data = decor;
+                        // The gravity is the key's own already.
+                        tree_set_tags(&mut self.marktree(), &iter, flags.masked(MtFlags::TAGS));
+                        self.marktree().set_data(&iter, decor);
                         tree_revise_meta(&mut self.marktree(), &mut iter, old_mark);
                         revised = true;
                     } else {
@@ -115,7 +115,7 @@ impl Buf {
                 ns: ns_id,
                 id,
                 flags,
-                decor_data: decor,
+                data: decor,
             };
             tree_put(
                 &mut self.marktree(),
@@ -164,16 +164,16 @@ pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr
     let alt = tree_get_alt(&mut buffer.marktree(), key, Some(&mut alt_iter));
 
     if invalid {
-        itr_rawkey(&mut buffer.marktree(), &iter).flags -= MtFlags::INVALID;
-        itr_rawkey(&mut buffer.marktree(), &alt_iter).flags -= MtFlags::INVALID;
-        let (revised, old) = if mt_end(key) {
+        tree_clear_tags(&mut buffer.marktree(), &iter, mark_tag::INVALID);
+        tree_clear_tags(&mut buffer.marktree(), &alt_iter, mark_tag::INVALID);
+        let (revised, old) = if key.is_end() {
             (&mut alt_iter, alt)
         } else {
             (&mut iter, key)
         };
         tree_revise_meta(&mut buffer.marktree(), revised, old);
     } else if !mt_invalid(key)
-        && key.flags.has(MtFlags::DECOR_SIGNTEXT)
+        && key.flags.has(mark_tag::DECOR_SIGNTEXT)
         && buffer.read().b_signcols.autom
     {
         row1 = alt.pos.row.min(key.pos.row.min(row));
@@ -199,7 +199,7 @@ pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr
             row.max(alt.pos.row),
         );
     } else if !mt_invalid(key)
-        && key.flags.has(MtFlags::DECOR_SIGNTEXT)
+        && key.flags.has(mark_tag::DECOR_SIGNTEXT)
         && buffer.read().b_signcols.autom
     {
         signcols_count_range(buffer, row1, last_line().min(row2), 0, SignCountHalf::Add);

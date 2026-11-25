@@ -41,10 +41,9 @@ use crate::decoration::defs::{
 };
 use crate::decoration_provider::decor_provider_running;
 use crate::drawscreen::{redraw_buf_line_later, redraw_buf_range_later};
+use crate::extmark::mark::{MTKey, MetaIndex, mark_tag};
 use crate::global_cell::GlobalCell;
 use crate::grid::{schar_from_char, schar_get_first_codepoint, schar_high};
-use crate::marktree::key::MtFlags;
-use crate::marktree::{MTKey, MetaIndex};
 use crate::mbyte::Codepoint;
 use crate::r#move::changed_window_setting;
 use crate::os::libc::{uint8_t, uint16_t, uint32_t};
@@ -188,8 +187,8 @@ pub(crate) const fn decor_inline_hl(hl_id: c_int) -> DecorInline {
 /// The head of `mark`'s virtual-text chain, [`NO_ENTRY`] when it has
 /// no `ext` decoration.
 pub(crate) fn mt_decor_virt(mark: MTKey) -> uint32_t {
-    match mark.decor_data {
-        DecorInline::Ext(ext) if mark.flags.has(MtFlags::DECOR_EXT) => ext.vt_idx,
+    match mark.data {
+        DecorInline::Ext(ext) if mark.flags.has(mark_tag::DECOR_EXT) => ext.vt_idx,
         _ => NO_ENTRY,
     }
 }
@@ -442,7 +441,7 @@ pub fn bufhl_add_hl_pos_offset(
 
         let ns = u32::try_from(src_id).expect("a namespace id fits its own handle type");
         let (row, end_row) = (lnum.get() - 1, lnum.get() - 1 + end_off);
-        let flags = MtFlags::DECOR_HL;
+        let flags = mark_tag::DECOR_HL;
         buffer.set_extmark(
             ns, None, row, hl_start, end_row, hl_end, decor, flags, true, false, true, false,
         );

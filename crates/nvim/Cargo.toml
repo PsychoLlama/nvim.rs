@@ -50,6 +50,9 @@ nvim-unicode = { path = "../unicode" }
 # Keys, their `<>` notation and their `K_SPECIAL` bytes, asking a host
 # the editor implements (`keycodes/mod.rs`); a crate of this repo's own.
 nvim-keys = { path = "../keys" }
+# The extmark tree: a B-tree of marks at (row, col) that follow text edits,
+# generic over what a mark carries; a crate of this repo's own.
+nvim-marktree = { path = "../marktree" }
 # The MessagePack codec (tokens, the resumable reader and writer, the
 # object walk, msgpack-RPC envelopes) under `vim.mpack`, the RPC unpacker,
 # ShaDa and `msgpackparse()`; a crate of this repo's own.

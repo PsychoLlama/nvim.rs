@@ -1,0 +1,32 @@
+[package]
+name = "nvim-marktree"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "A B-tree of marks at (row, col) positions that follow text edits: ranges, overlap queries, and per-subtree tag counts for filtered walks"
+# A derivative work, via Neovim's marktree.c, of klib's kbtree, Copyright
+# 1997-1999, 2001, John-Mark Gurney and 2008-2009, Attractive Chaos, under
+# the 2-clause BSD license; the notice is retained in src/lib.rs. See
+# LICENSE.txt.
+license = "Apache-2.0 AND BSD-2-Clause"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "marktree"
+
+# No dependencies: the tree stores whatever payload its user gives a mark.
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

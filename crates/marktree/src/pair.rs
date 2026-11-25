@@ -1,9 +1,7 @@
-#![forbid(unsafe_code)]
-
 //! Paired marks: the second key, and the records of what a range covers.
 //!
 //! A range is two keys sharing a `(ns, id)`, the later one carrying
-//! [`MtFlags::END`]. Everything that keeps the two halves consistent with each
+//! [`Flags::END`]. Everything that keeps the two halves consistent with each
 //! other, and with the covering records the nodes between them carry, lives
 //! here; the parent module owns the tree's per-key operations.
 //!
@@ -16,27 +14,21 @@
 //! records, and [`pseudo_index_for_id`] is how the rebalancer decides which
 //! side of a moving boundary a half sits on without walking to it.
 
-use crate::narrow::as_index;
-use core::ffi::c_int;
-
-use crate::marktree::iter::marktree_itr_next_skip;
-use crate::marktree::key::{
-    MARKTREE_END_FLAG, MtFlags, mt_end, mt_lookup_key, mt_lookup_key_side, mt_paired,
-};
-use crate::marktree::node::NodeId;
-use crate::marktree::{MTKey, MTPos, MarkTree, MarkTreeIter};
-use crate::os::libc::uint64_t;
-
-use super::{marktree_lookup, marktree_lookup_ns};
+use crate::prelude::*;
 
 /// Record that the range `id` covers the whole of `x`.
-pub fn intersect_node(tree: &mut MarkTree, x: NodeId, id: uint64_t) {
+pub(crate) fn intersect_node<P: Payload>(tree: &mut MarkTree<P>, x: NodeId, id: u64) {
     debug_assert!(id & MARKTREE_END_FLAG == 0, "!(id & MARKTREE_END_FLAG)");
     tree[x].intersection_mut().insert_sorted(id);
 }
 
 /// Drop that record. `strict` asserts the id was there to drop.
-pub fn unintersect_node(tree: &mut MarkTree, x: NodeId, id: uint64_t, strict: bool) {
+pub(crate) fn unintersect_node<P: Payload>(
+    tree: &mut MarkTree<P>,
+    x: NodeId,
+    id: u64,
+    strict: bool,
+) {
     debug_assert!(id & MARKTREE_END_FLAG == 0, "!(id & MARKTREE_END_FLAG)");
     tree[x].intersection_mut().remove(id, strict);
 }
@@ -47,7 +39,7 @@ pub fn unintersect_node(tree: &mut MarkTree, x: NodeId, id: uint64_t, strict: bo
 /// The two iterators of a pair are compared level by level, and only the one
 /// standing *on* a level has a meaningful `i` there; for every level above it
 /// the answer is the step it took on the way down.
-fn iat(iter: &MarkTreeIter, depth: c_int, q: c_int) -> c_int {
+fn iat(iter: &Cursor, depth: i32, q: i32) -> i32 {
     if depth == iter.depth {
         iter.index + q
     } else {
@@ -64,11 +56,11 @@ fn iat(iter: &MarkTreeIter, depth: c_int, q: c_int) -> c_int {
 /// keeps a range spanning a million lines out of a million nodes' sets.
 ///
 /// `itr` is left wherever the walk ended; `end_itr` is only read.
-pub fn marktree_intersect_pair(
-    tree: &mut MarkTree,
-    id: uint64_t,
-    iter: &mut MarkTreeIter,
-    end_iter: &MarkTreeIter,
+pub(crate) fn marktree_intersect_pair<P: Payload>(
+    tree: &mut MarkTree<P>,
+    id: u64,
+    iter: &mut Cursor,
+    end_iter: &Cursor,
     delete: bool,
 ) {
     let mut depth = 0;
@@ -117,17 +109,17 @@ pub fn marktree_intersect_pair(
 
 /// Re-record the intersections for the pair `key` belongs to, after one of its
 /// halves has been re-inserted.
-pub fn marktree_restore_pair(tree: &mut MarkTree, key: MTKey) {
-    let mut iter = MarkTreeIter::default();
-    let mut end_iter = MarkTreeIter::default();
+pub(crate) fn marktree_restore_pair<P: Payload>(tree: &mut MarkTree<P>, key: Key<P>) {
+    let mut iter = Cursor::default();
+    let mut end_iter = Cursor::default();
     marktree_lookup(tree, mt_lookup_key_side(key, false), Some(&mut iter));
     marktree_lookup(tree, mt_lookup_key_side(key, true), Some(&mut end_iter));
     if !iter.is_positioned() || !end_iter.is_positioned() {
         // The other end is waiting to be restored later; this runs again for it.
         return;
     }
-    tree.key_mut(&iter).flags -= MtFlags::ORPHANED;
-    tree.key_mut(&end_iter).flags -= MtFlags::ORPHANED;
+    tree.key_mut(&iter).flags -= Flags::ORPHANED;
+    tree.key_mut(&end_iter).flags -= Flags::ORPHANED;
 
     let id = mt_lookup_key_side(key, false);
     marktree_intersect_pair(tree, id, &mut iter, &end_iter, false);
@@ -138,7 +130,7 @@ pub fn marktree_restore_pair(tree: &mut MarkTree, key: MTKey) {
 ///
 /// With `sloppy`, two keys in the same *leaf* share an index; the callers that
 /// pass it only need to know which side of a node boundary the mark is on.
-pub fn pseudo_index_for_id(tree: &MarkTree, id: uint64_t, sloppy: bool) -> uint64_t {
+pub(crate) fn pseudo_index_for_id<P: Payload>(tree: &MarkTree<P>, id: u64, sloppy: bool) -> u64 {
     let Some(n) = tree.id2node(id) else {
         return 0;
     };
@@ -161,20 +153,20 @@ pub fn pseudo_index_for_id(tree: &MarkTree, id: uint64_t, sloppy: bool) -> uint6
 
 /// Where the other half of `mark`'s pair sits, or `mark`'s own position if it
 /// is unpaired.
-pub fn marktree_get_altpos(
-    tree: &mut MarkTree,
-    mark: MTKey,
-    iter: Option<&mut MarkTreeIter>,
-) -> MTPos {
+pub(crate) fn marktree_get_altpos<P: Payload>(
+    tree: &MarkTree<P>,
+    mark: Key<P>,
+    iter: Option<&mut Cursor>,
+) -> Pos {
     marktree_get_alt(tree, mark, iter).pos
 }
 
 /// The other half of `mark`'s pair, or `mark` itself if it is unpaired.
-pub fn marktree_get_alt(
-    tree: &mut MarkTree,
-    mark: MTKey,
-    iter: Option<&mut MarkTreeIter>,
-) -> MTKey {
+pub(crate) fn marktree_get_alt<P: Payload>(
+    tree: &MarkTree<P>,
+    mark: Key<P>,
+    iter: Option<&mut Cursor>,
+) -> Key<P> {
     if mt_paired(mark) {
         marktree_lookup_ns(tree, mark.ns, mark.id, !mt_end(mark), iter)
     } else {

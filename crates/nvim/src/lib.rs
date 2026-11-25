@@ -83,7 +83,6 @@ pub mod map;
 pub(crate) mod map_glyph_cache;
 pub mod mapping;
 pub mod mark;
-pub mod marktree;
 pub(crate) mod r#match;
 pub(crate) mod math;
 pub mod mbyte;

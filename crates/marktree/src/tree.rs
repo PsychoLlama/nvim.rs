@@ -1,85 +1,25 @@
-#![forbid(unsafe_code)]
+//! The tree itself, its cursor, and the operations that change it: put,
+//! delete, move, lookup.
 
-//! The extmark store: a wide B-tree keyed by (row, col).
-//!
-//! Marks go in with [`marktree_put`]; a text change is applied to all of them
-//! at once with [`marktree_splice`]; everything else —
-//! reading, deleting — goes through `MarkTreeIter`. Position an iterator with
-//! [`marktree_itr_get`], or find a mark by its id with
-//! [`marktree_lookup`], then read with
-//! [`marktree_itr_current`] and step with
-//! [`marktree_itr_next`]. [`marktree_del_itr`] deletes
-//! the mark under the iterator and leaves it on the next one.
-//!
-//! Three design decisions account for most of the code:
-//!
-//! * **Positions are relative.** A key's position is stored relative to the key
-//!   before it in the same node, and a node's to its parent's. So a change
-//!   affecting a whole subtree can be applied to one node instead of to every
-//!   mark in it, which is what makes a splice near the top of a large buffer
-//!   cheap. Everything that moves a key between nodes has to rebase it.
-//! * **Ranges are two keys.** A `(ns, id)` pair with [`MtFlags::END`] set on
-//!   the second. They are ordered like any other key, and the tree keeps them
-//!   consistent across splices that would otherwise reverse them. Everything
-//!   that maintains the second key lives in [`pair`].
-//! * **Covering ranges are recorded on nodes, not smeared over keys.** A node
-//!   carries the ids of the ranges that cover the whole of it; see
-//!   [`intersect`]. That is what makes "which ranges cover this position" a
-//!   walk down the tree.
-//!
-//! A tree is reached as `&mut MarkTree`, and its nodes live in the tree's own
-//! slab, named by [`NodeId`] — see [`node`]. An iterator names
-//! its node by id too, so one handed alongside the wrong tree, or one a change
-//! left stale, reads a wrong key or panics; it never reaches freed memory.
-//!
-//! Derived from kbtree in klib, and from the marker tree of the Atom editor.
-
-pub mod check;
-pub mod cursor;
-pub mod inspect;
-pub mod intersect;
-pub mod iter;
-pub mod key;
-pub mod meta;
-pub mod node;
-pub mod pair;
-pub mod rebalance;
-pub mod splice;
-
-use crate::decoration::defs::DecorInline;
-use crate::marktree::node::{NodeId, NodeSlab};
-use crate::narrow::{as_index, count_as_int};
-use crate::os::libc::{int32_t, size_t, uint32_t, uint64_t};
-use crate::registry::{IdMap, id_map};
-use core::ffi::c_int;
-
-pub use crate::marktree::check::*;
-pub(crate) use crate::marktree::inspect::*;
-pub use crate::marktree::iter::*;
-use crate::marktree::key::*;
-use crate::marktree::meta::*;
-use crate::marktree::node::*;
-pub use crate::marktree::pair::*;
-pub use crate::marktree::rebalance::*;
-pub use crate::marktree::splice::*;
+use crate::prelude::*;
 
 /// Insert `key`, and — where `end_row` is non-negative — the end key that makes
 /// it a range.
-pub fn marktree_put(
-    tree: &mut MarkTree,
-    mut key: MTKey,
-    end_row: c_int,
-    end_col: c_int,
+pub(crate) fn marktree_put<P: Payload>(
+    tree: &mut MarkTree<P>,
+    mut key: Key<P>,
+    end_row: i32,
+    end_col: i32,
     end_right: bool,
 ) {
     assert!(
         key.flags
-            .without(MtFlags::EXTERNAL_MASK | MtFlags::RIGHT_GRAVITY)
+            .without(Flags::TAGS | Flags::RIGHT_GRAVITY)
             .is_empty(),
         "key.flags names only externally settable bits"
     );
     if end_row >= 0 {
-        key.flags |= MtFlags::PAIRED;
+        key.flags |= Flags::PAIRED;
     }
     marktree_put_key(tree, key);
     if end_row < 0 {
@@ -87,17 +27,16 @@ pub fn marktree_put(
     }
 
     let mut end_key = key;
-    end_key.flags = key.flags.without(MtFlags::RIGHT_GRAVITY)
-        | MtFlags::END
-        | MtFlags::RIGHT_GRAVITY.when(end_right);
-    end_key.pos = MTPos {
+    end_key.flags =
+        key.flags.without(Flags::RIGHT_GRAVITY) | Flags::END | Flags::RIGHT_GRAVITY.when(end_right);
+    end_key.pos = Pos {
         row: end_row,
         col: end_col,
     };
     marktree_put_key(tree, end_key);
 
-    let mut iter = MarkTreeIter::default();
-    let mut end_iter = MarkTreeIter::default();
+    let mut iter = Cursor::default();
+    let mut end_iter = Cursor::default();
     marktree_lookup(tree, mt_lookup_key(key), Some(&mut iter));
     marktree_lookup(tree, mt_lookup_key(end_key), Some(&mut end_iter));
     marktree_intersect_pair(tree, mt_lookup_key(key), &mut iter, &end_iter, false);
@@ -108,8 +47,8 @@ pub fn marktree_put(
 /// Upstream allocated the first root at the internal node's size even though it
 /// starts at level zero; here a level-zero node is a leaf, and the tree's
 /// first internal node is the root a split creates above it.
-pub fn marktree_put_key(tree: &mut MarkTree, mut k: MTKey) {
-    k.flags |= MtFlags::REAL; // let's be real.
+pub(crate) fn marktree_put_key<P: Payload>(tree: &mut MarkTree<P>, mut k: Key<P>) {
+    k.flags |= Flags::REAL; // let's be real.
     let mut r = match tree.root {
         Some(root) => root,
         None => {
@@ -155,7 +94,7 @@ enum Lasti {
 }
 
 impl Lasti {
-    fn bump(self, iter: &mut MarkTreeIter, by: c_int) {
+    fn bump(self, iter: &mut Cursor, by: i32) {
         match self {
             Lasti::Cur => iter.index += by,
             Lasti::Level(depth) => iter.path[depth].index += by,
@@ -185,7 +124,11 @@ impl Lasti {
 /// `rev` says the caller intends to keep iterating backwards and deleting keys
 /// before this one. Iterating forward is the recommended strategy and passes
 /// false.
-pub fn marktree_del_itr(tree: &mut MarkTree, iter: &mut MarkTreeIter, rev: bool) -> uint64_t {
+pub(crate) fn marktree_del_itr<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &mut Cursor,
+    rev: bool,
+) -> u64 {
     let cur = iter.node.expect("a positioned iterator");
     let curi = as_index(iter.index);
     let raw = tree[cur].key(curi);
@@ -231,8 +174,8 @@ pub fn marktree_del_itr(tree: &mut MarkTree, iter: &mut MarkTreeIter, rev: bool)
         meta_sub(tree[p].child_meta_mut(at), &meta_inc);
         lnode = p;
     }
-    for (m, &inc) in meta_inc.iter().enumerate() {
-        debug_assert!(tree.meta_root[m] >= inc, "b->meta_root[m] >= meta_inc[m]");
+    for (&total, &inc) in tree.meta_root.as_slice().iter().zip(meta_inc.as_slice()) {
+        debug_assert!(total >= inc, "b->meta_root[m] >= meta_inc[m]");
     }
     meta_sub(&mut tree.meta_root, &meta_inc);
 
@@ -268,19 +211,19 @@ pub fn marktree_del_itr(tree: &mut MarkTree, iter: &mut MarkTreeIter, rev: bool)
 /// retract the records of what the range covered. NB: the retraction must
 /// name exactly the pair the records were made for. Answers the other half's
 /// id: zero for an unpaired mark, or one already orphaned.
-fn orphan_other_half(
-    tree: &mut MarkTree,
-    iter: &MarkTreeIter,
-    raw: MTKey,
-    id: uint64_t,
-) -> uint64_t {
-    if !mt_paired(raw) || raw.flags.has(MtFlags::ORPHANED) {
+fn orphan_other_half<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &Cursor,
+    raw: Key<P>,
+    id: u64,
+) -> u64 {
+    if !mt_paired(raw) || raw.flags.has(Flags::ORPHANED) {
         return 0;
     }
     let other = mt_lookup_key_side(raw, !mt_end(raw));
-    let mut other_iter = MarkTreeIter::default();
+    let mut other_iter = Cursor::default();
     marktree_lookup(tree, other, Some(&mut other_iter));
-    tree.key_mut(&other_iter).flags |= MtFlags::ORPHANED;
+    tree.key_mut(&other_iter).flags |= Flags::ORPHANED;
     if mt_start(raw) {
         let mut this_iter = iter.clone(); // a copy: the walk moves the one it is handed
         marktree_intersect_pair(tree, id, &mut this_iter, &other_iter, true);
@@ -296,15 +239,15 @@ fn orphan_other_half(
 /// covering records the move disturbed. Takes `meta_inc` (the leaf key's
 /// counts) off every node on the way up; answers the counts of the key that
 /// leaves the tree. The iterator ends on the hole in the leaf.
-fn replace_internal_key(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
+fn replace_internal_key<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &mut Cursor,
     cur: NodeId,
     curi: usize,
     x: NodeId,
-    mut intkey: MTKey,
-    meta_inc: &MetaCount,
-) -> MetaCount {
+    mut intkey: Key<P>,
+    meta_inc: &P::Counts,
+) -> P::Counts {
     let mut depth = iter.depth - 1;
     let mut lnode = x;
     let mut start_id = 0;
@@ -384,7 +327,7 @@ fn replace_internal_key(
 /// big enough, stop; else steal from the left sibling, else from the right;
 /// else merge with a sibling, which may leave the parent undersized, so repeat
 /// for the parent. Answers whether the iterator's position needs fixing.
-fn repair_upward(tree: &mut MarkTree, iter: &mut MarkTreeIter, mut x: NodeId) -> bool {
+fn repair_upward<P: Payload>(tree: &mut MarkTree<P>, iter: &mut Cursor, mut x: NodeId) -> bool {
     let mut iter_dirty = false;
     let mut rdepth = iter.depth - 1;
     let mut lasti = Lasti::Cur;
@@ -451,7 +394,7 @@ fn repair_upward(tree: &mut MarkTree, iter: &mut MarkTreeIter, mut x: NodeId) ->
 
 /// Step 6 of [`marktree_del_itr`]: when the root has run out of keys, drop it
 /// and promote its only child.
-fn drop_empty_root(tree: &mut MarkTree, iter: &mut MarkTreeIter) {
+fn drop_empty_root<P: Payload>(tree: &mut MarkTree<P>, iter: &mut Cursor) {
     let root = tree
         .root
         .expect("a tree that held the deleted key has a root");
@@ -480,7 +423,11 @@ fn drop_empty_root(tree: &mut MarkTree, iter: &mut MarkTreeIter) {
 
 /// Re-count the meta kinds of the key under the iterator, up to the root, after
 /// a consumer edited its flags in place.
-pub fn marktree_revise_meta(tree: &mut MarkTree, iter: &mut MarkTreeIter, old_key: MTKey) {
+pub(crate) fn marktree_revise_meta<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &Cursor,
+    old_key: Key<P>,
+) {
     let x = iter.node.expect("a positioned iterator");
     let meta_old = meta_describe_key(old_key);
     let meta_new = meta_describe_key(tree[x].key(as_index(iter.index)));
@@ -501,7 +448,7 @@ pub fn marktree_revise_meta(tree: &mut MarkTree, iter: &mut MarkTreeIter, old_ke
 ///
 /// An iterator taken out of the tree before is stale afterwards: stepping it
 /// panics on its node id.
-pub fn marktree_clear(tree: &mut MarkTree) {
+pub(crate) fn marktree_clear<P: Payload>(tree: &mut MarkTree<P>) {
     tree.root = None;
     tree.free_all_nodes();
 
@@ -511,7 +458,7 @@ pub fn marktree_clear(tree: &mut MarkTree) {
     tree.id2node.clear();
 
     tree.n_keys = 0;
-    tree.meta_root = [0; META_COUNT];
+    tree.meta_root = P::Counts::ZERO;
     debug_assert!(tree.node_count() == 0, "b->n_nodes == 0");
 }
 
@@ -520,12 +467,12 @@ pub fn marktree_clear(tree: &mut MarkTree) {
 /// Answers false when the new position is outside the span `x` covers, which is
 /// when the caller has to delete and re-insert the mark instead. Nothing is
 /// written in that case.
-fn move_within_leaf(
-    tree: &mut MarkTree,
+fn move_within_leaf<P: Payload>(
+    tree: &mut MarkTree<P>,
     x: NodeId,
-    iter: &MarkTreeIter,
-    mut key: MTKey,
-    mut newpos: MTPos,
+    iter: &Cursor,
+    mut key: Key<P>,
+    mut newpos: Pos,
 ) -> bool {
     let leaf = &mut tree[x];
     if leaf.parent().is_some() {
@@ -570,10 +517,15 @@ fn move_within_leaf(
 ///
 /// The iterator is invalid after the call unless the mark stayed put within its
 /// own leaf.
-pub fn marktree_move(tree: &mut MarkTree, iter: &mut MarkTreeIter, row: c_int, col: c_int) {
+pub(crate) fn marktree_move<P: Payload>(
+    tree: &mut MarkTree<P>,
+    iter: &mut Cursor,
+    row: i32,
+    col: i32,
+) {
     let x = iter.node.expect("a positioned iterator");
     let mut key = tree[x].key(as_index(iter.index));
-    let newpos = MTPos { row, col };
+    let newpos = Pos { row, col };
     if tree[x].is_leaf() && move_within_leaf(tree, x, iter, key, newpos) {
         return;
     }
@@ -587,29 +539,29 @@ pub fn marktree_move(tree: &mut MarkTree, iter: &mut MarkTreeIter, row: c_int, c
     iter.node = None; // the put may have invalidated it
 }
 
-/// The key with this `(ns, id, end)`, or `MT_INVALID_KEY`.
-pub fn marktree_lookup_ns(
-    tree: &mut MarkTree,
-    ns: uint32_t,
-    id: uint32_t,
+/// The key with this `(ns, id, end)`, or [`Key::INVALID`].
+pub(crate) fn marktree_lookup_ns<P: Payload>(
+    tree: &MarkTree<P>,
+    ns: u32,
+    id: u32,
     end: bool,
-    iter: Option<&mut MarkTreeIter>,
-) -> MTKey {
-    marktree_lookup(tree, mt_lookup_id(ns, id, end), iter)
+    iter: Option<&mut Cursor>,
+) -> Key<P> {
+    marktree_lookup(tree, lookup_id(ns, id, end), iter)
 }
 
-/// The key with this lookup handle, or `MT_INVALID_KEY`. `iter`, where given,
+/// The key with this lookup handle, or [`Key::INVALID`]. `iter`, where given,
 /// is left on the key — or emptied when there is none.
-pub fn marktree_lookup(
-    tree: &mut MarkTree,
-    id: uint64_t,
-    iter: Option<&mut MarkTreeIter>,
-) -> MTKey {
+pub(crate) fn marktree_lookup<P: Payload>(
+    tree: &MarkTree<P>,
+    id: u64,
+    iter: Option<&mut Cursor>,
+) -> Key<P> {
     let Some(n) = tree.id2node(id) else {
         if let Some(iter) = iter {
             iter.node = None;
         }
-        return MT_INVALID_KEY;
+        return Key::INVALID;
     };
     let Some(i) = tree[n].keys().iter().position(|&k| mt_lookup_key(k) == id) else {
         // The id map named a node that does not hold the key, so the tree is
@@ -619,55 +571,36 @@ pub fn marktree_lookup(
     marktree_itr_set_node(tree, iter, n, count_as_int(i))
 }
 
-#[derive(Copy, Clone, Debug)]
-pub struct MTKey {
-    pub pos: MTPos,
-    pub ns: uint32_t,
-    pub id: uint32_t,
-    pub flags: MtFlags,
-    pub decor_data: DecorInline,
-}
-#[derive(Copy, Clone, Debug)]
-pub struct MTPair {
-    pub start: MTKey,
-    pub end_pos: MTPos,
-    pub end_right_gravity: bool,
-}
-#[derive(Copy, Clone, Default, Debug)]
-pub struct MTPos {
-    pub row: int32_t,
-    pub col: int32_t,
-}
-/// The extmark B-tree of one buffer.
+/// A B-tree of marks; see the [crate] documentation.
 ///
 /// Its nodes live in [`NodeSlab`], addressed by [`NodeId`]: a node names its
 /// parent and children by id, and so does an iterator, so nothing outside the
 /// slab holds a node's address.
 #[derive(Debug)]
-pub struct MarkTree {
+pub struct MarkTree<P: Payload> {
     /// The top node, or `None` for a tree that has never held a key or has
     /// been emptied by `marktree_clear`.
     pub(crate) root: Option<NodeId>,
-    pub meta_root: [uint32_t; 5],
-    pub n_keys: size_t,
-    pub(crate) nodes: NodeSlab,
+    pub(crate) meta_root: P::Counts,
+    pub(crate) n_keys: usize,
+    pub(crate) nodes: NodeSlab<P>,
     /// Every key's lookup handle to the node it lives in, so a mark can be
     /// found without a walk. Asked, never iterated.
-    pub(crate) id2node: IdMap<uint64_t, NodeId>,
+    pub(crate) id2node: IdMap<u64, NodeId>,
 }
 
-impl MarkTree {
+impl<P: Payload> MarkTree<P> {
     /// A tree with nothing in it.
-    pub const EMPTY: MarkTree = MarkTree {
+    pub const EMPTY: MarkTree<P> = MarkTree {
         root: None,
-        meta_root: [0; 5],
+        meta_root: P::Counts::ZERO,
         n_keys: 0,
         nodes: NodeSlab::new(),
         id2node: id_map(),
     };
 }
 
-impl Default for MarkTree {
+impl<P: Payload> Default for MarkTree<P> {
     fn default() -> Self {
         MarkTree::EMPTY
     }
@@ -679,27 +612,27 @@ impl Default for MarkTree {
 /// down to it by child index, so it holds nothing a tree change can leave
 /// dangling: a stale iterator reads a wrong key, never freed memory.
 #[derive(Clone, Default, Debug)]
-pub struct MarkTreeIter {
+pub struct Cursor {
     /// The absolute position the keys of `node` are relative to.
-    pub pos: MTPos,
+    pub(crate) pos: Pos,
     /// How far below the root `node` is.
-    pub depth: ::core::ffi::c_int,
+    pub(crate) depth: i32,
     /// The node the iterator stands in, or `None` once a walk has run off the
     /// end (or before one has started).
-    pub node: Option<NodeId>,
+    pub(crate) node: Option<NodeId>,
     /// The key within `node`.
-    pub index: ::core::ffi::c_int,
+    pub(crate) index: i32,
     /// The child index taken at each level above `node`.
-    pub path: [PathStep; 20],
-    pub intersect_idx: size_t,
-    pub intersect_pos: MTPos,
-    pub intersect_pos_x: MTPos,
+    pub(crate) path: [PathStep; 20],
+    pub(crate) intersect_idx: usize,
+    pub(crate) intersect_pos: Pos,
+    pub(crate) intersect_pos_x: Pos,
 }
 
-impl MarkTreeIter {
+impl Cursor {
     /// An iterator positioned nowhere — what a walk starts from.
-    pub const EMPTY: MarkTreeIter = MarkTreeIter {
-        pos: MTPos { row: 0, col: 0 },
+    pub const EMPTY: Cursor = Cursor {
+        pos: Pos { row: 0, col: 0 },
         depth: 0,
         node: None,
         index: 0,
@@ -708,8 +641,8 @@ impl MarkTreeIter {
             index: 0,
         }; 20],
         intersect_idx: 0,
-        intersect_pos: MTPos { row: 0, col: 0 },
-        intersect_pos_x: MTPos { row: 0, col: 0 },
+        intersect_pos: Pos { row: 0, col: 0 },
+        intersect_pos_x: Pos { row: 0, col: 0 },
     };
 
     /// Whether the iterator names a key at all.
@@ -718,11 +651,10 @@ impl MarkTreeIter {
     }
 }
 
-/// One level of a [`MarkTreeIter`]'s path: which child it descended into, and
+/// One level of a [`Cursor`]'s path: which child it descended into, and
 /// the column its position had before it did.
 #[derive(Copy, Clone, Default, Debug)]
-pub struct PathStep {
-    pub old_col: ::core::ffi::c_int,
-    pub index: ::core::ffi::c_int,
+pub(crate) struct PathStep {
+    pub(crate) old_col: i32,
+    pub(crate) index: i32,
 }
-pub type MetaIndex = ::core::ffi::c_uint;

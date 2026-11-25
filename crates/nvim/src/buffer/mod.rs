@@ -68,10 +68,10 @@ use crate::autocmd::{
 use crate::change::unchanged;
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::ex_eval::aborting;
+use crate::extmark::mark::MetaIndex;
 use crate::fold::{clear_folding, fold_update_all};
 use crate::global_cell::GlobalCell;
 use crate::mark::setpcmark;
-use crate::marktree::MetaIndex;
 use crate::memory::XString;
 use crate::message::emsg;
 use crate::normal::end_visual_mode;
@@ -294,7 +294,7 @@ pub(crate) const DOBUF_LAST: DoBufStart = 2;
 /// The buffer's running total of one kind of extmark metadata, kept at the
 /// root of its marktree. `buffer.h` had this as a `static inline`.
 pub fn buf_meta_total(b: Buf, m: MetaIndex) -> uint32_t {
-    b.read().b_marktree.meta_root[m as usize]
+    b.read().b_marktree.counts()[m as usize]
 }
 
 // ---------------------------------------------------------------------------

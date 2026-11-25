@@ -1,8 +1,6 @@
-#![forbid(unsafe_code)]
-
 //! Walking the tree.
 //!
-//! `MarkTreeIter` is a cursor: the node and index it currently names, plus the
+//! `Cursor` is a cursor: the node and index it currently names, plus the
 //! path it took to get there (`path[depth]`, one entry per level) and the
 //! absolute position of that node, since positions in the tree are stored
 //! relative to the enclosing key. Callers all over the editor hold one across
@@ -13,65 +11,44 @@
 //!
 //! * the plain one, [`marktree_itr_next`]/[`marktree_itr_prev`];
 //! * the filtered one, which reads a node's meta counts and skips any subtree
-//!   that holds none of the decoration kinds the caller asked for;
+//!   that holds none of the kinds the caller asked for;
 //! * the overlap walk, which answers "which ranges cover this position" by
 //!   reading the intersection set on each node of the path down.
 
-use crate::narrow::as_index;
-use crate::narrow::count_as_int;
-use core::ffi::c_int;
-
-use crate::decoration::defs::{DecorHighlightInline, DecorInline};
-use crate::marktree::key::{
-    MARKTREE_END_FLAG, MT_INVALID_KEY, MtFlags, compose, mt_end, mt_lookup_id, mt_start,
-    mtpair_from, pos_leq, pos_less, relative, unrelative,
-};
-use crate::marktree::meta::{MetaCount, filtered_key_flags, meta_has};
-use crate::marktree::node::{NodeId, find_key};
-use crate::marktree::{MTKey, MTPair, MTPos, MarkTree, MarkTreeIter};
-use crate::os::libc::int32_t;
-
-use super::marktree_lookup;
+use crate::prelude::*;
 
 /// The deepest the tree can get: the C's `MT_MAX_DEPTH`, which is also the
-/// length of `MarkTreeIter::path` and so the range `MarkTreeIter::depth`
+/// length of `Cursor::path` and so the range `Cursor::depth`
 /// indexes. It bounds an `oldbase` array for the same reason.
-pub const MT_MAX_DEPTH: usize = 20;
+pub(crate) const MT_MAX_DEPTH: usize = 20;
 
 /// A bare key at `pos`, for [`find_key`] to compare against.
 ///
-/// Only the position and the flags take part in the ordering, so the
-/// decoration is left zeroed — deliberately *not*
-/// `DECOR_HIGHLIGHT_INLINE_INIT`, whose priority is not zero.
-fn search_key(pos: MTPos, flags: MtFlags) -> MTKey {
-    MTKey {
+/// Only the position and the flags take part in the ordering.
+fn search_key<P: Payload>(pos: Pos, flags: Flags) -> Key<P> {
+    Key {
         pos,
         ns: 0,
         id: 0,
         flags,
-        decor_data: DecorInline::Hl(DecorHighlightInline {
-            flags: 0,
-            priority: 0,
-            hl_id: 0,
-            conceal_char: 0,
-        }),
+        data: P::VACANT,
     }
 }
 
 /// The iterator's path entry at its own depth.
 #[inline(always)]
-fn here(iter: &mut MarkTreeIter) -> &mut crate::marktree::PathStep {
+fn here(iter: &mut Cursor) -> &mut PathStep {
     &mut iter.path[as_index(iter.depth)]
 }
 
 /// Position `iter` at the first key at or after (row, col).
-pub fn marktree_itr_get(
-    tree: &mut MarkTree,
-    row: int32_t,
-    col: c_int,
-    iter: &mut MarkTreeIter,
+pub(crate) fn marktree_itr_get<P: Payload>(
+    tree: &MarkTree<P>,
+    row: i32,
+    col: i32,
+    iter: &mut Cursor,
 ) -> bool {
-    let p = MTPos { row, col };
+    let p = Pos { row, col };
     marktree_itr_get_ext(tree, p, iter, false, false, None, None)
 }
 
@@ -80,25 +57,25 @@ pub fn marktree_itr_get(
 /// `last` asks for the key *before* `p` instead of the one at or after it,
 /// `gravity` breaks a tie at `p` on the right-gravity side, `oldbase` records
 /// the absolute position of every node on the way down, and `filter` stops the
-/// descent at the first subtree holding none of the wanted decoration kinds.
-pub fn marktree_itr_get_ext(
-    tree: &mut MarkTree,
-    p: MTPos,
-    iter: &mut MarkTreeIter,
+/// descent at the first subtree holding none of the wanted kinds.
+pub(crate) fn marktree_itr_get_ext<P: Payload>(
+    tree: &MarkTree<P>,
+    p: Pos,
+    iter: &mut Cursor,
     last: bool,
     gravity: bool,
-    mut oldbase: Option<&mut [MTPos; MT_MAX_DEPTH]>,
-    filter: Option<&MetaCount>,
+    mut oldbase: Option<&mut [Pos; MT_MAX_DEPTH]>,
+    filter: Option<&P::Counts>,
 ) -> bool {
     let Some(root) = tree.root.filter(|_| tree.n_keys != 0) else {
         iter.node = None;
         return false;
     };
-    let mut k = search_key(p, MtFlags::RIGHT_GRAVITY.when(gravity));
+    let mut k = search_key(p, Flags::RIGHT_GRAVITY.when(gravity));
     if last && !gravity {
-        k.flags = MtFlags::LAST;
+        k.flags = Flags::LAST;
     }
-    iter.pos = MTPos::default();
+    iter.pos = Pos::default();
     let mut x = root;
     iter.node = Some(x);
     iter.depth = 0;
@@ -143,7 +120,7 @@ pub fn marktree_itr_get_ext(
 }
 
 /// Position `iter` at the tree's first key.
-pub fn marktree_itr_first(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> bool {
+pub(crate) fn marktree_itr_first<P: Payload>(tree: &MarkTree<P>, iter: &mut Cursor) -> bool {
     let Some(root) = tree.root.filter(|_| tree.n_keys != 0) else {
         iter.node = None;
         return false;
@@ -152,7 +129,7 @@ pub fn marktree_itr_first(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> bool 
     iter.node = Some(x);
     iter.index = 0;
     iter.depth = 0;
-    iter.pos = MTPos::default();
+    iter.pos = Pos::default();
     while !tree[x].is_leaf() {
         let step = here(iter);
         step.index = 0;
@@ -165,7 +142,7 @@ pub fn marktree_itr_first(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> bool 
 }
 
 /// Step to the next key.
-pub fn marktree_itr_next(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> bool {
+pub(crate) fn marktree_itr_next<P: Payload>(tree: &MarkTree<P>, iter: &mut Cursor) -> bool {
     marktree_itr_next_skip(tree, iter, false, false, None, None)
 }
 
@@ -173,17 +150,17 @@ pub fn marktree_itr_next(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> bool {
 ///
 /// `skip` leaves the node the iterator is on instead of descending into it,
 /// and `filter` sets `skip` by itself for a subtree holding none of the wanted
-/// decoration kinds. `preload` stops one level short of a leaf, leaving
+/// kinds. `preload` stops one level short of a leaf, leaving
 /// `iter.index` at -1, which is what the pair walk wants. `oldbase` records
 /// where each level started.
 #[inline]
-pub fn marktree_itr_next_skip(
-    tree: &MarkTree,
-    iter: &mut MarkTreeIter,
+pub(crate) fn marktree_itr_next_skip<P: Payload>(
+    tree: &MarkTree<P>,
+    iter: &mut Cursor,
     mut skip: bool,
     preload: bool,
-    mut oldbase: Option<&mut [MTPos; MT_MAX_DEPTH]>,
-    filter: Option<&MetaCount>,
+    mut oldbase: Option<&mut [Pos; MT_MAX_DEPTH]>,
+    filter: Option<&P::Counts>,
 ) -> bool {
     let Some(mut x) = iter.node else {
         return false;
@@ -262,19 +239,19 @@ pub fn marktree_itr_next_skip(
 
 /// Position `iter` at the first key at or after (row, col) that the filter
 /// wants, giving up at (stop_row, stop_col).
-pub fn marktree_itr_get_filter(
-    tree: &mut MarkTree,
-    row: int32_t,
-    col: c_int,
-    stop_row: c_int,
-    stop_col: c_int,
-    filter: &MetaCount,
-    iter: &mut MarkTreeIter,
+pub(crate) fn marktree_itr_get_filter<P: Payload>(
+    tree: &MarkTree<P>,
+    row: i32,
+    col: i32,
+    stop_row: i32,
+    stop_col: i32,
+    filter: &P::Counts,
+    iter: &mut Cursor,
 ) -> bool {
     if !meta_has(&tree.meta_root, filter) {
         return false;
     }
-    let p = MTPos { row, col };
+    let p = Pos { row, col };
     if !marktree_itr_get_ext(tree, p, iter, false, false, None, Some(filter)) {
         return false;
     }
@@ -283,10 +260,10 @@ pub fn marktree_itr_get_filter(
 
 /// Leave the subtrees the filter has nothing in, stepping out of each one
 /// whose parent says so, and answer whether the iterator still names a node.
-pub fn marktree_itr_step_out_filter(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
-    filter: &MetaCount,
+pub(crate) fn marktree_itr_step_out_filter<P: Payload>(
+    tree: &MarkTree<P>,
+    iter: &mut Cursor,
+    filter: &P::Counts,
 ) -> bool {
     if !meta_has(&tree.meta_root, filter) {
         iter.node = None;
@@ -306,12 +283,12 @@ pub fn marktree_itr_step_out_filter(
 }
 
 /// Step to the next key the filter wants, giving up at (stop_row, stop_col).
-pub fn marktree_itr_next_filter(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
-    stop_row: c_int,
-    stop_col: c_int,
-    filter: &MetaCount,
+pub(crate) fn marktree_itr_next_filter<P: Payload>(
+    tree: &MarkTree<P>,
+    iter: &mut Cursor,
+    stop_row: i32,
+    stop_col: i32,
+    filter: &P::Counts,
 ) -> bool {
     if !marktree_itr_next_skip(tree, iter, false, false, None, Some(filter)) {
         return false;
@@ -322,18 +299,18 @@ pub fn marktree_itr_next_filter(
 /// Advance until the iterator is on a key the filter actually wants — the meta
 /// counts only promise that the *subtree* holds one — or past the stop
 /// position, which empties the iterator.
-fn marktree_itr_check_filter(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
-    stop_row: c_int,
-    stop_col: c_int,
-    filter: &MetaCount,
+fn marktree_itr_check_filter<P: Payload>(
+    tree: &MarkTree<P>,
+    iter: &mut Cursor,
+    stop_row: i32,
+    stop_col: i32,
+    filter: &P::Counts,
 ) -> bool {
-    let stop_pos = MTPos {
+    let stop_pos = Pos {
         row: stop_row,
         col: stop_col,
     };
-    let key_filter = filtered_key_flags(filter);
+    let key_filter = filtered_key_flags::<P>(filter);
     loop {
         let pos = marktree_itr_pos(tree, iter);
         if pos_leq(stop_pos, pos) {
@@ -351,7 +328,7 @@ fn marktree_itr_check_filter(
 }
 
 /// Step to the previous key.
-pub fn marktree_itr_prev(tree: &MarkTree, iter: &mut MarkTreeIter) -> bool {
+pub(crate) fn marktree_itr_prev<P: Payload>(tree: &MarkTree<P>, iter: &mut Cursor) -> bool {
     let Some(mut x) = iter.node else {
         return false;
     };
@@ -408,23 +385,23 @@ pub fn marktree_itr_prev(tree: &MarkTree, iter: &mut MarkTreeIter) -> bool {
 /// # Panics
 /// If the iterator is not positioned.
 #[inline]
-pub(crate) fn raw_key(tree: &MarkTree, iter: &MarkTreeIter) -> MTKey {
+pub(crate) fn raw_key<P: Payload>(tree: &MarkTree<P>, iter: &Cursor) -> Key<P> {
     let node = iter.node.expect("a positioned iterator");
     tree[node].key(as_index(iter.index))
 }
 
 /// The absolute position of the key `iter` is on.
-pub fn marktree_itr_pos(tree: &MarkTree, iter: &MarkTreeIter) -> MTPos {
+pub(crate) fn marktree_itr_pos<P: Payload>(tree: &MarkTree<P>, iter: &Cursor) -> Pos {
     let mut pos = raw_key(tree, iter).pos;
     unrelative(iter.pos, &mut pos);
     pos
 }
 
-/// The key `iter` is on, at its absolute position, or [`MT_INVALID_KEY`] once
+/// The key `iter` is on, at its absolute position, or [`Key::INVALID`] once
 /// the walk has run off the end.
-pub fn marktree_itr_current(tree: &MarkTree, iter: &MarkTreeIter) -> MTKey {
+pub(crate) fn marktree_itr_current<P: Payload>(tree: &MarkTree<P>, iter: &Cursor) -> Key<P> {
     if !iter.is_positioned() {
-        return MT_INVALID_KEY;
+        return Key::INVALID;
     }
     let mut key = raw_key(tree, iter);
     unrelative(iter.pos, &mut key.pos);
@@ -442,11 +419,11 @@ pub fn marktree_itr_current(tree: &MarkTree, iter: &MarkTreeIter) -> MTKey {
 ///
 /// Answers false when no mark can possibly be found. True is not a promise:
 /// the first `step_overlap` may still answer false.
-pub fn marktree_itr_get_overlap(
-    tree: &mut MarkTree,
-    row: c_int,
-    col: c_int,
-    iter: &mut MarkTreeIter,
+pub(crate) fn marktree_itr_get_overlap<P: Payload>(
+    tree: &MarkTree<P>,
+    row: i32,
+    col: i32,
+    iter: &mut Cursor,
 ) -> bool {
     if tree.n_keys == 0 {
         iter.node = None;
@@ -455,9 +432,9 @@ pub fn marktree_itr_get_overlap(
     iter.node = tree.root;
     iter.index = -1;
     iter.depth = 0;
-    iter.pos = MTPos::default();
-    iter.intersect_pos = MTPos { row, col };
-    iter.intersect_pos_x = MTPos { row, col };
+    iter.pos = Pos::default();
+    iter.intersect_pos = Pos { row, col };
+    iter.intersect_pos_x = Pos { row, col };
     iter.intersect_idx = 0;
     true
 }
@@ -475,10 +452,10 @@ pub fn marktree_itr_get_overlap(
 ///
 /// Answers false once every overlapping pair has been handed back, at which
 /// point the iterator is an ordinary one positioned at (row, col).
-pub fn marktree_itr_step_overlap(
-    tree: &mut MarkTree,
-    iter: &mut MarkTreeIter,
-    pair: &mut MTPair,
+pub(crate) fn marktree_itr_step_overlap<P: Payload>(
+    tree: &MarkTree<P>,
+    iter: &mut Cursor,
+    pair: &mut Pair<P>,
 ) -> bool {
     let Some(mut x) = iter.node else {
         return false;
@@ -501,7 +478,7 @@ pub fn marktree_itr_step_overlap(
             here(iter).index = iter.index;
             break;
         }
-        let k = search_key(iter.intersect_pos_x, MtFlags::NONE);
+        let k = search_key(iter.intersect_pos_x, Flags::NONE);
         iter.index = find_key(tree[x].keys(), k).0 + 1;
         let (index, old_col) = (iter.index, iter.pos.col);
         let step = here(iter);
@@ -529,7 +506,7 @@ pub fn marktree_itr_step_overlap(
         if !mt_start(k) {
             continue;
         }
-        let end = marktree_lookup(tree, mt_lookup_id(k.ns, k.id, true), None);
+        let end = marktree_lookup(tree, lookup_id(k.ns, k.id, true), None);
         if pos_less(end.pos, iter.intersect_pos) {
             continue;
         }
@@ -545,7 +522,7 @@ pub fn marktree_itr_step_overlap(
         if !mt_end(k) {
             continue;
         }
-        let id = mt_lookup_id(k.ns, k.id, false);
+        let id = lookup_id(k.ns, k.id, false);
         if tree.id2node(id) == Some(x) {
             continue;
         }
@@ -571,12 +548,12 @@ pub fn marktree_itr_step_overlap(
 /// The position comes from walking `n`'s ancestors, which is also where the
 /// iterator's path is rebuilt, so this works for a node reached any way at all
 /// — an id-map lookup, or a node a splice recorded earlier.
-pub fn marktree_itr_set_node(
-    tree: &MarkTree,
-    iter: Option<&mut MarkTreeIter>,
+pub(crate) fn marktree_itr_set_node<P: Payload>(
+    tree: &MarkTree<P>,
+    iter: Option<&mut Cursor>,
     mut n: NodeId,
-    i: c_int,
-) -> MTKey {
+    i: i32,
+) -> Key<P> {
     let mut key = tree[n].key(as_index(i));
     let root_level = tree.root_level().expect("a tree holding `n` has a root");
     let mut iter = iter;
@@ -608,8 +585,8 @@ pub fn marktree_itr_set_node(
 /// path the iterator recorded, after something moved the keys it was rebased
 /// on.
 #[inline]
-pub fn marktree_itr_fix_pos(tree: &MarkTree, iter: &mut MarkTreeIter) {
-    let mut pos = MTPos::default();
+pub(crate) fn marktree_itr_fix_pos<P: Payload>(tree: &MarkTree<P>, iter: &mut Cursor) {
+    let mut pos = Pos::default();
     let mut x = tree.root.expect("a positioned iterator's tree has a root");
     for step in &mut iter.path[..as_index(iter.depth)] {
         step.old_col = pos.col;

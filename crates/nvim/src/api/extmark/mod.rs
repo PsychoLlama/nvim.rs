@@ -25,16 +25,14 @@ use crate::decoration_provider::{
     DECOR_PROVIDER_ACTIVE, decor_provider_clear, with_decor_provider,
 };
 use crate::drawscreen::{UPD_NOT_VALID, redraw_all_later};
+use crate::extmark::mark::{
+    MTKey, MTPair, MtFlags, mark_tag, mt_decor, mt_invalid, mt_invalidate, mt_no_undo,
+};
 use crate::extmark::{
     EXTMARK_HIGHLIGHT, EXTMARK_SIGN, EXTMARK_VIRT_LINES, EXTMARK_VIRT_TEXT, ExtmarkType,
 };
 use crate::extmark::{extmark_clear, extmark_del_id, extmark_from_id, extmark_get};
 use crate::grid::schar_high;
-use crate::marktree::key::{
-    MtFlags, mt_decor, mt_invalid, mt_invalidate, mt_no_undo, mt_paired, mt_right,
-};
-use crate::marktree::mt_inspect;
-use crate::marktree::{MTKey, MTPair};
 use crate::mbyte::c_cluster_schar;
 use crate::r#move::changed_window_setting;
 use crate::os::libc::{int32_t, size_t, uint8_t, uint32_t};

@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 //! The intersection sets that make range queries local.
 //!
 //! A node records the ids of every paired mark whose range covers the *whole*
@@ -16,22 +14,20 @@
 //! Every set is an [`IdSet`]: up to four ids inline in the node, a `Vec`
 //! beyond that — klib's `kvec_withinit_t`, minus its pointer into itself.
 
-use crate::os::libc::uint64_t;
-
 /// How many ids a set holds before it goes to the heap.
 const INTERSECT_INLINE: usize = 4;
 
 /// One node's set of covering mark ids.
 #[derive(Clone, Debug)]
-pub enum IdSet {
+pub(crate) enum IdSet {
     /// Short sets, which is nearly all of them.
     Inline {
         len: u8,
-        ids: [uint64_t; INTERSECT_INLINE],
+        ids: [u64; INTERSECT_INLINE],
     },
     /// A set that once outgrew the inline array. It stays on the heap when it
     /// shrinks again, as the kvec did.
-    Heap(Vec<uint64_t>),
+    Heap(Vec<u64>),
 }
 
 impl Default for IdSet {
@@ -42,26 +38,27 @@ impl Default for IdSet {
 
 impl IdSet {
     /// An empty inline set.
-    pub const EMPTY: IdSet = IdSet::Inline {
+    pub(crate) const EMPTY: IdSet = IdSet::Inline {
         len: 0,
         ids: [0; INTERSECT_INLINE],
     };
 
     /// A set holding `ids`, in the order given.
     #[cfg(test)]
-    fn from_slice(ids: &[uint64_t]) -> IdSet {
+    fn from_slice(ids: &[u64]) -> IdSet {
         let mut set = IdSet::EMPTY;
         set.extend_from_slice(ids);
         set
     }
 
     /// Still living in the node's own array, not on the heap.
-    pub fn is_inline(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_inline(&self) -> bool {
         matches!(self, IdSet::Inline { .. })
     }
 
     #[inline]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match self {
             IdSet::Inline { len, .. } => usize::from(*len),
             IdSet::Heap(ids) => ids.len(),
@@ -69,12 +66,12 @@ impl IdSet {
     }
 
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     #[inline]
-    pub fn as_slice(&self) -> &[uint64_t] {
+    pub(crate) fn as_slice(&self) -> &[u64] {
         match self {
             IdSet::Inline { len, ids } => &ids[..usize::from(*len)],
             IdSet::Heap(ids) => ids,
@@ -82,7 +79,7 @@ impl IdSet {
     }
 
     #[inline]
-    fn as_mut_slice(&mut self) -> &mut [uint64_t] {
+    fn as_mut_slice(&mut self) -> &mut [u64] {
         match self {
             IdSet::Inline { len, ids } => &mut ids[..usize::from(*len)],
             IdSet::Heap(ids) => ids,
@@ -90,7 +87,7 @@ impl IdSet {
     }
 
     /// Append, without regard for the ordering.
-    pub fn push(&mut self, id: uint64_t) {
+    pub(crate) fn push(&mut self, id: u64) {
         match self {
             IdSet::Inline { len, ids } if usize::from(*len) < INTERSECT_INLINE => {
                 ids[usize::from(*len)] = id;
@@ -106,14 +103,14 @@ impl IdSet {
         }
     }
 
-    pub fn extend_from_slice(&mut self, ids: &[uint64_t]) {
+    pub(crate) fn extend_from_slice(&mut self, ids: &[u64]) {
         for &id in ids {
             self.push(id);
         }
     }
 
     /// Insert at `at`, shifting the tail up.
-    pub fn insert(&mut self, at: usize, id: uint64_t) {
+    pub(crate) fn insert(&mut self, at: usize, id: u64) {
         if let IdSet::Heap(ids) = self {
             ids.insert(at, id);
         } else {
@@ -122,7 +119,7 @@ impl IdSet {
         }
     }
 
-    pub fn truncate(&mut self, new_len: usize) {
+    pub(crate) fn truncate(&mut self, new_len: usize) {
         debug_assert!(new_len <= self.len());
         match self {
             IdSet::Inline { len, .. } => {
@@ -132,13 +129,9 @@ impl IdSet {
         }
     }
 
-    pub fn clear(&mut self) {
-        self.truncate(0);
-    }
-
     /// Is `id` in the set? Bails at the first larger id, as the C did — the
     /// sets are short enough that the scan beats a binary search.
-    pub fn contains(&self, id: uint64_t) -> bool {
+    pub(crate) fn contains(&self, id: u64) -> bool {
         for &have in self.as_slice() {
             if have == id {
                 return true;
@@ -153,13 +146,13 @@ impl IdSet {
     /// as upstream's shift from the end placed it. A set covering a long
     /// stretch of a big buffer holds hundreds of ids, so the place is found by
     /// bisection and the tail moves in one copy.
-    pub fn insert_sorted(&mut self, id: uint64_t) {
+    pub(crate) fn insert_sorted(&mut self, id: u64) {
         let at = self.as_slice().partition_point(|&have| have <= id);
         self.insert(at, id);
     }
 
     /// Remove `id` if present. `strict` asserts that it was.
-    pub fn remove(&mut self, id: uint64_t, strict: bool) {
+    pub(crate) fn remove(&mut self, id: u64, strict: bool) {
         let items = self.as_mut_slice();
         let mut at = items.len();
         let mut seen = false;
@@ -184,7 +177,7 @@ impl IdSet {
 
 /// Move what `x` and `y` have in common into `m`, leaving each of them with
 /// only what the other lacked. All three stay sorted.
-pub fn intersect_merge(m: &mut IdSet, x: &mut IdSet, y: &mut IdSet) {
+pub(crate) fn intersect_merge(m: &mut IdSet, x: &mut IdSet, y: &mut IdSet) {
     let (mut xi, mut yi, mut xn, mut yn) = (0, 0, 0, 0);
     while xi < x.len() && yi < y.len() {
         let (a, b) = (x.as_slice()[xi], y.as_slice()[yi]);
@@ -225,7 +218,7 @@ fn compact_tail(set: &mut IdSet, to: usize, from: usize) -> usize {
 ///
 /// `d` collects the ids that `y`'s *other* children have to take on, because
 /// `y` can only keep an id that every one of its children now shares.
-pub fn intersect_mov(x: &IdSet, y: &mut IdSet, w: &mut IdSet, d: &mut IdSet) {
+pub(crate) fn intersect_mov(x: &IdSet, y: &mut IdSet, w: &mut IdSet, d: &mut IdSet) {
     let (mut wi, mut yi, mut wn, mut yn, mut xi) = (0, 0, 0, 0, 0);
     while wi < w.len() || xi < x.len() {
         let take_w = wi < w.len() && (xi >= x.len() || x.as_slice()[xi] >= w.as_slice()[wi]);
@@ -283,7 +276,7 @@ pub fn intersect_mov(x: &IdSet, y: &mut IdSet, w: &mut IdSet, d: &mut IdSet) {
 }
 
 /// `i = x & y`, appended to whatever `i` already holds.
-pub fn intersect_common(i: &mut IdSet, x: &IdSet, y: &IdSet) {
+pub(crate) fn intersect_common(i: &mut IdSet, x: &IdSet, y: &IdSet) {
     let (mut xi, mut yi) = (0, 0);
     while xi < x.len() && yi < y.len() {
         let (a, b) = (x.as_slice()[xi], y.as_slice()[yi]);
@@ -300,7 +293,7 @@ pub fn intersect_common(i: &mut IdSet, x: &IdSet, y: &IdSet) {
 }
 
 /// `x |= y`, in place and in order.
-pub fn intersect_add(x: &mut IdSet, y: &IdSet) {
+pub(crate) fn intersect_add(x: &mut IdSet, y: &IdSet) {
     let (mut xi, mut yi) = (0, 0);
     while xi < x.len() && yi < y.len() {
         let (a, b) = (x.as_slice()[xi], y.as_slice()[yi]);
@@ -321,7 +314,7 @@ pub fn intersect_add(x: &mut IdSet, y: &IdSet) {
 }
 
 /// `x &= ~y`, in place.
-pub fn intersect_sub(x: &mut IdSet, y: &IdSet) {
+pub(crate) fn intersect_sub(x: &mut IdSet, y: &IdSet) {
     let (mut xi, mut yi, mut xn) = (0, 0, 0);
     while xi < x.len() && yi < y.len() {
         let (a, b) = (x.as_slice()[xi], y.as_slice()[yi]);
@@ -344,7 +337,7 @@ pub fn intersect_sub(x: &mut IdSet, y: &IdSet) {
 mod tests {
     use super::*;
 
-    fn set(ids: &[uint64_t]) -> IdSet {
+    fn set(ids: &[u64]) -> IdSet {
         IdSet::from_slice(ids)
     }
 
@@ -461,12 +454,12 @@ mod tests {
     #[test]
     fn a_move_redistributes_what_each_side_no_longer_covers() {
         #[track_caller]
-        fn mov(x: &[uint64_t], y: &[uint64_t], w: &[uint64_t]) -> (Vec<uint64_t>, Vec<uint64_t>) {
+        fn mov(x: &[u64], y: &[u64], w: &[u64]) -> (Vec<u64>, Vec<u64>) {
             let (x, mut y, mut w, mut d) = (set(x), set(y), set(w), set(&[]));
             intersect_mov(&x, &mut y, &mut w, &mut d);
             (w.as_slice().to_vec(), d.as_slice().to_vec())
         }
-        let none: Vec<uint64_t> = Vec::new();
+        let none: Vec<u64> = Vec::new();
 
         // Nothing to inherit and nothing to shed.
         assert_eq!(mov(&[], &[2, 3], &[2, 3]), (none.clone(), none.clone()));

@@ -1,6 +1,4 @@
-#![forbid(unsafe_code)]
-
-//! Rendering a tree for a human: `:lua vim.api.nvim__buf_debug_extmarks()`.
+//! Rendering a tree for a human (the editor's `nvim__buf_debug_extmarks()`).
 //!
 //! Two formats. The default is a nested parenthesised dump, one node per line,
 //! with each node's intersection set in braces. With `dot` it emits a Graphviz
@@ -9,16 +7,11 @@
 //!
 //! The C built both in a growarray, formatting each number through a
 //! function-local 1 KiB `snprintf` scratch buffer. Here the whole dump is one
-//! `String` and the numbers go in with `write!`; only the hand-off to the API
-//! layer, which frees the block itself, still needs the C allocator.
+//! `String` and the numbers go in with `write!`.
 
 use core::fmt::Write as _;
 
-use crate::marktree::key::{mt_end, mt_paired, mt_start, unrelative};
-use crate::marktree::node::NodeId;
-use crate::marktree::{MTPos, MarkTree};
-use crate::os::libc::uint64_t;
-use crate::types::ApiString;
+use crate::prelude::*;
 
 /// The most bytes a node's Graphviz identifier can occupy. The C formatted
 /// it with `snprintf` into a 64-byte buffer, and since each level appends
@@ -29,26 +22,26 @@ const DOT_NAME_MAX: usize = 63;
 /// Dump the whole tree, as text or as a Graphviz digraph.
 ///
 /// The result is an `xmalloc`'d block the caller owns.
-pub(crate) fn mt_inspect(tree: &MarkTree, keys: bool, dot: bool) -> ApiString {
+pub(crate) fn mt_inspect<P: Payload>(tree: &MarkTree<P>, keys: bool, dot: bool) -> Option<String> {
     let Some(root) = tree.root else {
         // An empty tree renders as nothing at all: the C handed back its
         // untouched growarray, which is a null string.
-        return ApiString::NULL;
+        return None;
     };
     let mut out = String::new();
     if dot {
         out.push_str("digraph D {\n\n");
-        dotfile_node(&mut out, tree, root, MTPos::default(), None);
+        dotfile_node(&mut out, tree, root, Pos::default(), None);
         out.push_str("\n}");
     } else {
-        inspect_node(&mut out, tree, keys, root, MTPos::default());
+        inspect_node(&mut out, tree, keys, root, Pos::default());
     }
-    ApiString::from_vec(out.into_bytes())
+    Some(out)
 }
 
 /// The id a paired mark is known by in the dump: the `(ns, id)` handle with
 /// the end-half flag shifted off and the namespace masked away.
-fn mt_dbg_id(id: uint64_t) -> uint64_t {
+fn mt_dbg_id(id: u64) -> u64 {
     id >> 1 & 0xffffffff
 }
 
@@ -56,7 +49,7 @@ fn mt_dbg_id(id: uint64_t) -> uint64_t {
 ///
 /// A node is `[`, its intersection set in braces where it has one, and then
 /// its keys' absolute positions interleaved with the subtrees between them.
-fn inspect_node(out: &mut String, tree: &MarkTree, keys: bool, n: NodeId, off: MTPos) {
+fn inspect_node<P: Payload>(out: &mut String, tree: &MarkTree<P>, keys: bool, n: NodeId, off: Pos) {
     let n = &tree[n];
     out.push('[');
     let set = n.intersection();
@@ -96,7 +89,13 @@ fn inspect_node(out: &mut String, tree: &MarkTree, keys: bool, n: NodeId, off: M
 
 /// One node as a Graphviz record — its intersection set on one row and its
 /// keys on the next — plus an edge from its parent, and then its children.
-fn dotfile_node(out: &mut String, tree: &MarkTree, n: NodeId, off: MTPos, parent: Option<&str>) {
+fn dotfile_node<P: Payload>(
+    out: &mut String,
+    tree: &MarkTree<P>,
+    n: NodeId,
+    off: Pos,
+    parent: Option<&str>,
+) {
     let n = &tree[n];
     let name = dot_name(parent, n.level(), n.parent_index());
     let _ = writeln!(out, "  {name}[shape=plaintext, label=<");
