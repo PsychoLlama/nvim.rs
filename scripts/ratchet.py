@@ -268,7 +268,7 @@ plus these whole-tree metrics, which are not per-file:
 
                     The perimeter is where unsafe *bottoms out* in something
                     the migration cannot rewrite: a C library's ABI (LuaJIT,
-                    libuv, libc, termkey, tree-sitter), the
+                    libuv, libc, tree-sitter), the
                     operating system, the C symbols this tree exports for
                     others to call, and the raw-memory primitives every safe
                     abstraction above them is built on (the allocator,
@@ -378,7 +378,7 @@ plus these whole-tree metrics, which are not per-file:
                       repr_c_ffi_types  `#[repr(C)]` in the FOREIGN_ABI_TYPES
                         files: the per-library type definitions c2rust
                         hoisted under `types/`, whose layout belongs to
-                        libuv, libtermkey, LuaJIT or libc. Not
+                        libuv, LuaJIT or libc. Not
                         debt -- but ratcheted anyway, the way a perimeter
                         module's `unsafe_stmts` are, so a new one is visible.
                       repr_c_editor_state  `#[repr(C)]` everywhere else

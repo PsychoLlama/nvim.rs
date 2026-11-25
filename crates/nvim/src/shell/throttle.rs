@@ -170,7 +170,7 @@ fn draw_chunk(text: &[u8], fd: c_int) {
 ///
 /// This is deliberately not exact: a continuation byte that is already
 /// invalid is still buffered, and characters are not composed across a chunk
-/// boundary. Both are corrected when this moves to the vterm implementation.
+/// boundary.
 pub(crate) fn out_data_append_to_screen(output: &[u8], count: &mut usize, fd: c_int, eof: bool) {
     let mut at = 0;
     while at < *count {

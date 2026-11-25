@@ -26,7 +26,7 @@ A module belongs on the perimeter when removing its unchecked code would mean
 rewriting something this tree does not own:
 
 - **A foreign ABI.** It calls into, or is called by, a C library — LuaJIT,
-  libuv, libc, termkey, unibilium, tree-sitter — or it
+  libuv, libc, tree-sitter — or it
   exports C symbols someone else resolves.
 - **The operating system.** Syscalls, the PTY, process control, the
   environment.

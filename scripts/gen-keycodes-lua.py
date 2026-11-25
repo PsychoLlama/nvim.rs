@@ -66,8 +66,9 @@ def key_to_lua(key: str) -> str:
     key = key.removesuffix(" as c_int").removesuffix(".code()")
     if m := re.fullmatch(r"Key::ascii\(b('.*')\)", key):
         return m.group(1)
-    if key.startswith("Key::from_code(") and key.endswith(")"):
-        key = key[len("Key::from_code(") : -1]
+    for wrapper in ("Key::from_code(", "Key::from_raw("):
+        if key.startswith(wrapper) and key.endswith(")"):
+            key = key[len(wrapper) : -1]
     key = key.removeprefix("Key::")
     if key.startswith("extra(KE_") and key.endswith(")"):
         return "K_" + key[len("extra(KE_") : -1]
