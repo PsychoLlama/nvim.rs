@@ -533,7 +533,7 @@ pub fn ins_typebuf(
 /// Answers how many bytes went in.
 pub fn ins_char_typebuf(c: Key, modifiers: ModMask, on_key_ignore: bool) -> usize {
     // The modifier prefix plus a K_SPECIAL-escaped character.
-    let key = special_key_bytes(c, modifiers, true);
+    let key = encode_key(c, modifiers, KsBytes::Escaped);
     let len = key.as_bytes().len();
     // Upstream hands `KEY_NOREMAP`'s flag value on as a count of bytes not to
     // remap.

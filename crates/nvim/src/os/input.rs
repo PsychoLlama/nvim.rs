@@ -41,13 +41,13 @@ use crate::event_queue::{self, ChildQueue, QueueId, queue_in};
 use crate::getchar::state::{CTRL_C_INTERRUPTS, GOT_INT, MAPPED_CTRL_C, TYPEBUF_WAS_FILLED};
 use crate::getchar::{before_blocking, typebuf_changed};
 use crate::global_cell::GlobalCell;
-use crate::keycodes::{FSK_KEYCODE, KeyExtra};
+use crate::keycodes::ParseFlags;
 use crate::keycodes::{
     K_SPECIAL, KE_EVENT, KE_FILLER, KE_LEFTMOUSE, KE_MIDDLEMOUSE, KE_MOUSEDOWN, KE_MOUSEMOVE,
     KE_MOUSERIGHT, KE_RIGHTMOUSE, KE_RIGHTRELEASE, KE_X1MOUSE, KE_X2MOUSE, KE_X2RELEASE, KS_EXTRA,
     KS_MODIFIER, KS_SPECIAL,
 };
-use crate::keycodes::{ModMask, special_key_at, special_key_bytes};
+use crate::keycodes::{KsBytes, ModMask, translate_key};
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::msgpack_rpc::channel::CH_BEFORE_BLOCKING_EVENTS;
@@ -526,7 +526,7 @@ fn check_multiclick(code: c_int, grid: c_int, row: c_int, col: c_int) -> Option<
         KE_X1MOUSE,
         KE_X2MOUSE,
     ]
-    .contains(&(code as KeyExtra))
+    .contains(&(code as u8))
     {
         // For a click event the run length is updated; a drag or a release
         // keeps whatever the click before it established.
@@ -853,9 +853,8 @@ fn read_error_exit() -> ! {
 /// of `text` it took, and how many of `buf` its encoding fills -- both zero
 /// when `text` does not start with one.
 fn trans_key(text: &[u8], buf: &mut [u8; MAX_TRANS_SPECIAL]) -> (usize, c_uint) {
-    match special_key_at(text, FSK_KEYCODE, None) {
-        Ok(Some((key, modifiers, used))) => {
-            let encoded = special_key_bytes(key, modifiers, true);
+    match translate_key(text, ParseFlags::KEYCODE, KsBytes::Escaped) {
+        Ok(Some((encoded, used))) => {
             let encoded = encoded.as_bytes();
             buf[..encoded.len()].copy_from_slice(encoded);
             (used, c_uint::try_from(encoded.len()).unwrap_or(0))

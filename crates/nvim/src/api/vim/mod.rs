@@ -58,8 +58,8 @@ use crate::highlight_group::{
     syn_check_group, syn_id2name,
 };
 use crate::insexpand::get_cot_flags;
-use crate::keycodes::{REPTERM_DO_LT, REPTERM_FROM_PART, REPTERM_NO_SPECIAL};
-use crate::keycodes::{name_to_mod_mask, replace_termcodes};
+use crate::keycodes::ReplaceFlags;
+use crate::keycodes::replace_termcodes;
 use crate::log::{G_STATS, LOGLVL_DBG};
 use crate::lua::executor::{nlua_exec, nlua_get_global_ref_count, nlua_is_deferred_safe};
 use crate::lua::ffi::LUA_NOREF;

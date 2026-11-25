@@ -30,7 +30,6 @@ use crate::charset::{getwhitecols_curline, vim_is_ident_char, vim_iswordc};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::tv_get_lnum;
 use crate::indent::{fixthisline, get_indent, get_indent_lnum, get_sw_value};
-use crate::keycodes::special_key_code;
 use crate::mbyte::cluster_len;
 use crate::memline::Lines;
 use crate::option::vars::p_paste;

@@ -13,7 +13,7 @@
 pub(crate) mod mode;
 use crate::autocmd::defs::AutoEvent;
 use crate::cstr;
-use crate::keycodes::{SpecialKey, get_special_key_name};
+use crate::keycodes::{SpecialKey, key_notation};
 use crate::memory::XString;
 use crate::types::{Key, SaveVEvent};
 use crate::winlayer::Buf;
@@ -40,7 +40,7 @@ use crate::global_cell::GlobalCell;
 use crate::insexpand::{ctrl_x_mode_not_defined_yet, ins_compl_active};
 use crate::log::{LOG_DEBUG, LOGLVL_DBG, logmsg};
 use crate::message::state::NEED_WAIT_RETURN;
-use crate::message_fmt::msg_cstr;
+use crate::message_fmt::{msg_bytes, msg_cstr};
 use crate::normal::{
     NormalState, normal_check, normal_execute, visual_active, visual_mode, visual_select,
 };
@@ -191,13 +191,13 @@ pub(crate) fn state_enter(mut s: ModeState<'_>) {
             // only for a build that logs it.
             if LOG_DEBUG {
                 let keyname_buf;
-                let keyname = if key == SpecialKey::Event {
-                    c"K_EVENT"
+                let keyname: &[u8] = if key == SpecialKey::Event {
+                    b"K_EVENT"
                 } else {
-                    keyname_buf = get_special_key_name(key, MOD_MASK.get());
-                    cstr::in_bytes(&keyname_buf)
+                    keyname_buf = key_notation(key, MOD_MASK.get());
+                    keyname_buf.as_bytes()
                 };
-                let keyname = msg_cstr(keyname);
+                let keyname = msg_bytes(keyname);
                 logmsg!(LOGLVL_DBG, c"state_enter", 97, "input: {keyname}");
             }
             match s.execute(key) {

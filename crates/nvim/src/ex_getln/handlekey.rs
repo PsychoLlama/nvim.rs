@@ -10,7 +10,6 @@
 use super::*;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::{Expanded, WildMode, WildOpts};
-use crate::cstr;
 use crate::getchar::typeahead;
 use crate::guard::Keys;
 use crate::keycodes::{ModMask, SpecialKey};
@@ -668,8 +667,8 @@ pub(crate) fn command_line_handle_key(s: &mut CommandLineState) -> Step {
     // C's `end:` — put the character in the command line.
     match s.c.codepoint().filter(|_| MOD_MASK.get().is_empty()) {
         None => {
-            let name = get_special_key_name(s.c, MOD_MASK.get());
-            put_on_cmdline(cstr::in_bytes(&name).to_bytes(), true);
+            let name = key_notation(s.c, MOD_MASK.get());
+            put_on_cmdline(name.as_bytes(), true);
         }
         Some(c) => {
             // One character, its own buffer, without its composing characters.

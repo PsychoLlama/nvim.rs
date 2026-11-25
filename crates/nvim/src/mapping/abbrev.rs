@@ -39,7 +39,7 @@ fn abbr_matches(mp: &MapBlock, word: &[u8]) -> bool {
     if !keys.contains(&K_SPECIAL) {
         return keys == word;
     }
-    unescape_ks(keys) == word
+    unescape_k_special(keys) == word
 }
 
 /// What an `<expr>` mapping or abbreviation evaluates, copied out of the
@@ -59,7 +59,7 @@ impl MapExpr {
     /// The expression `mp` evaluates.
     pub(crate) fn of(mp: &MapBlock) -> Self {
         let mut text = mp.rhs().to_vec();
-        let len = unescape_ks_in(&mut text);
+        let len = unescape_k_special_in_place(&mut text);
         text.truncate(len);
         Self {
             text,
@@ -180,7 +180,7 @@ pub fn check_abbr(c: Key, literal: bool, text: Vec<u8>, mincol: c_int) -> bool {
                     typed.push(CTRL_V_BYTE); // a special char needs CTRL-V
                 }
                 // The character, with K_SPECIAL escaped.
-                push_char_escaped(code, &mut typed);
+                typed.extend_from_slice(escape_char(code).as_bytes());
             }
         }
         typed.push(0);
@@ -249,10 +249,10 @@ pub(crate) fn eval_map_expr(expr: &MapExpr, c: Key) -> Option<MapStr> {
     let bytes = answer?;
     if !expr.replace_keycodes {
         // Escape K_SPECIAL so the result can be used as typeahead.
-        return Some(MapStr::new(&escape_ks_bytes(&bytes)));
+        return Some(MapStr::new(&escape_k_special(&bytes)));
     }
-    let dolt = REPTERM_DO_LT;
-    let replaced = p_cpo(|cpo| replace_termcodes(&bytes, 0, dolt, None, cpo, None));
+    let dolt = ReplaceFlags::DO_LT;
+    let replaced = p_cpo(|cpo| replace_termcodes(&bytes, 0, dolt, cpo, None));
     let replaced = replaced.unwrap_or_default();
     Some(MapStr::new(c_prefix(&replaced)))
 }

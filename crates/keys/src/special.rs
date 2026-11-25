@@ -1,377 +1,422 @@
-//! The key codes themselves: the `K_*` families and the bytes they are built
-//! from.
+//! [`SpecialKey`]: the keys that are not characters, by name.
 //!
-//! A key that is not a character is a negative `c_int`, encoded as two bytes:
-//! a `KS_*` "termcap name" byte in the low half and a second byte in the
-//! high half, negated. Most keys use `KS_EXTRA` plus a `KE_*` code of their
-//! own ([`extra`](super::extra)); the rest carry a two-character termcap
-//! name ([`termcap`](super::termcap)). In a byte stream the same key is
-//! `K_SPECIAL` followed by those two bytes.
+//! A key that is not a character is a negative number made of two bytes: a
+//! `KS_*` byte or the first letter of a termcap name in the low half, a
+//! second byte in the high half, the whole negated. Most keys use `KS_EXTRA`
+//! plus a code of their own ([`extra`](crate::extra)); the rest carry a
+//! two-character termcap name. In a byte stream the same key is `K_SPECIAL`
+//! followed by those two bytes.
 
 #![forbid(unsafe_code)]
-// The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use core::ffi::c_int;
-
-use crate::keycodes::KeyExtra;
-use crate::types::Key;
-
-use super::{extra, termcap};
-
-/// The ASCII characters the `<>` notation has names for.
-pub const CSI: c_int = 0x9b;
-
-/// The byte that introduces a special key in a byte stream. A literal 0x80
-/// in text is escaped as `K_SPECIAL KS_SPECIAL KE_FILLER`.
-pub const K_SPECIAL: u8 = 0x80;
-/// Termcap-name bytes that are not termcap names: the second byte of an
-/// escape that says what the third one means.
-pub const KS_SPECIAL: u8 = 254;
-pub const KS_EXTRA: u8 = 253;
-pub const KS_MODIFIER: u8 = 252;
-pub const KS_KEY: u8 = 242;
-/// The second byte of a key whose first byte already says everything.
-pub const KE_FILLER: u8 = b'X';
+use crate::encoding::{KE_FILLER, KS_EXTRA, KS_ZERO};
+use crate::extra::*;
 
 /// First bytes used by keys that are neither `KS_EXTRA` nor a termcap name.
-/// `KS_ZERO` is the escaped NUL.
-pub(crate) const KS_ZERO: u8 = 255;
 const KS_MOUSE: u8 = 251;
 const KS_VER_SCROLLBAR: u8 = 249;
 const KS_HOR_SCROLLBAR: u8 = 248;
 const KS_SELECT: u8 = 245;
 
-/// The three bytes a key code, a NUL or a literal `K_SPECIAL` is stored as in
-/// a byte stream: upstream's `K_SPECIAL`, `K_SECOND(c)`, `K_THIRD(c)`.
-///
-/// Only these three need escaping; every other byte stands for itself. A NUL
-/// cannot be stored literally because the streams are NUL-terminated, and a
-/// literal 0x80 cannot because it is the escape byte.
-pub fn key_escape(key: Key) -> [u8; 3] {
-    let (second, third) = if key == Key::byte(K_SPECIAL) {
-        (KS_SPECIAL, KE_FILLER)
-    } else if key.is_nul() {
-        (KS_ZERO, KE_FILLER)
-    } else {
-        let name = super::tables::termcap_name(key);
-        (name[0], name[1])
-    };
-    [K_SPECIAL, second, third]
+/// The key code of a `KS_EXTRA` key.
+pub(crate) const fn extra(code: u8) -> i32 {
+    termcap(KS_EXTRA, code)
 }
 
-/// The key an escape's two trailing bytes stand for: upstream's `TO_SPECIAL`.
-///
-/// The inverse of [`key_escape`], except that a NUL comes back as the key
-/// code `K_ZERO` rather than as 0 — the streams cannot carry a bare NUL, so
-/// callers that want the byte back test for `K_ZERO` themselves.
-pub fn key_unescape(second: u8, third: u8) -> Key {
-    if second == KS_SPECIAL {
-        Key::byte(K_SPECIAL)
-    } else if second == KS_ZERO {
-        Key::from_special(SpecialKey::Zero)
-    } else {
-        super::tables::termcap_key([second, third])
-    }
+/// The key code of a two-character termcap name (C's `TERMCAP2KEY`).
+pub(crate) const fn termcap(first: u8, second: u8) -> i32 {
+    -i32::from_le_bytes([first, second, 0, 0])
 }
-
-/// The second byte of a `KS_EXTRA` key. Upstream's `enum key_extra`.
-pub const KE_S_UP: KeyExtra = 4;
-pub const KE_S_DOWN: KeyExtra = 5;
-pub const KE_S_F1: KeyExtra = 6;
-pub const KE_S_F2: KeyExtra = 7;
-pub const KE_S_F3: KeyExtra = 8;
-pub const KE_S_F4: KeyExtra = 9;
-pub const KE_S_F5: KeyExtra = 10;
-pub const KE_S_F6: KeyExtra = 11;
-pub const KE_S_F7: KeyExtra = 12;
-pub const KE_S_F8: KeyExtra = 13;
-pub const KE_S_F9: KeyExtra = 14;
-pub const KE_S_F10: KeyExtra = 15;
-pub const KE_S_F11: KeyExtra = 16;
-pub const KE_S_F12: KeyExtra = 17;
-pub const KE_S_F13: KeyExtra = 18;
-pub const KE_S_F14: KeyExtra = 19;
-pub const KE_S_F15: KeyExtra = 20;
-pub const KE_S_F16: KeyExtra = 21;
-pub const KE_S_F17: KeyExtra = 22;
-pub const KE_S_F18: KeyExtra = 23;
-pub const KE_S_F19: KeyExtra = 24;
-pub const KE_S_F20: KeyExtra = 25;
-pub const KE_S_F21: KeyExtra = 26;
-pub const KE_S_F22: KeyExtra = 27;
-pub const KE_S_F23: KeyExtra = 28;
-pub const KE_S_F24: KeyExtra = 29;
-pub const KE_S_F25: KeyExtra = 30;
-pub const KE_S_F26: KeyExtra = 31;
-pub const KE_S_F27: KeyExtra = 32;
-pub const KE_S_F28: KeyExtra = 33;
-pub const KE_S_F29: KeyExtra = 34;
-pub const KE_S_F30: KeyExtra = 35;
-pub const KE_S_F31: KeyExtra = 36;
-pub const KE_S_F32: KeyExtra = 37;
-pub const KE_S_F33: KeyExtra = 38;
-pub const KE_S_F34: KeyExtra = 39;
-pub const KE_S_F35: KeyExtra = 40;
-pub const KE_S_F36: KeyExtra = 41;
-pub const KE_S_F37: KeyExtra = 42;
-pub const KE_LEFTMOUSE: KeyExtra = 44;
-pub const KE_LEFTDRAG: KeyExtra = 45;
-pub const KE_LEFTRELEASE: KeyExtra = 46;
-pub const KE_MIDDLEMOUSE: KeyExtra = 47;
-pub const KE_MIDDLEDRAG: KeyExtra = 48;
-pub const KE_MIDDLERELEASE: KeyExtra = 49;
-pub const KE_RIGHTMOUSE: KeyExtra = 50;
-pub const KE_RIGHTDRAG: KeyExtra = 51;
-pub const KE_RIGHTRELEASE: KeyExtra = 52;
-pub const KE_IGNORE: KeyExtra = 53;
-pub const KE_TAB: KeyExtra = 54;
-pub const KE_XF1: KeyExtra = 57;
-pub const KE_XF2: KeyExtra = 58;
-pub const KE_XF3: KeyExtra = 59;
-pub const KE_XF4: KeyExtra = 60;
-pub const KE_XEND: KeyExtra = 61;
-pub const KE_ZEND: KeyExtra = 62;
-pub const KE_XHOME: KeyExtra = 63;
-pub const KE_ZHOME: KeyExtra = 64;
-pub const KE_XUP: KeyExtra = 65;
-pub const KE_XDOWN: KeyExtra = 66;
-pub const KE_XLEFT: KeyExtra = 67;
-pub const KE_XRIGHT: KeyExtra = 68;
-pub const KE_LEFTMOUSE_NM: KeyExtra = 69;
-pub const KE_LEFTRELEASE_NM: KeyExtra = 70;
-pub const KE_S_XF1: KeyExtra = 71;
-pub const KE_S_XF2: KeyExtra = 72;
-pub const KE_S_XF3: KeyExtra = 73;
-pub const KE_S_XF4: KeyExtra = 74;
-pub const KE_MOUSEDOWN: KeyExtra = 75;
-pub const KE_MOUSEUP: KeyExtra = 76;
-pub const KE_MOUSELEFT: KeyExtra = 77;
-pub const KE_MOUSERIGHT: KeyExtra = 78;
-pub const KE_KINS: KeyExtra = 79;
-pub const KE_KDEL: KeyExtra = 80;
-pub const KE_SNR: KeyExtra = 82;
-pub const KE_PLUG: KeyExtra = 83;
-pub const KE_C_LEFT: KeyExtra = 85;
-pub const KE_C_RIGHT: KeyExtra = 86;
-pub const KE_C_HOME: KeyExtra = 87;
-pub const KE_C_END: KeyExtra = 88;
-pub const KE_X1MOUSE: KeyExtra = 89;
-pub const KE_X1DRAG: KeyExtra = 90;
-pub const KE_X1RELEASE: KeyExtra = 91;
-pub const KE_X2MOUSE: KeyExtra = 92;
-pub const KE_X2DRAG: KeyExtra = 93;
-pub const KE_X2RELEASE: KeyExtra = 94;
-pub const KE_DROP: KeyExtra = 95;
-pub const KE_CMDWIN: KeyExtra = 84;
-pub const KE_NOP: KeyExtra = 97;
-pub const KE_MOUSEMOVE: KeyExtra = 100;
-pub const KE_EVENT: KeyExtra = 102;
-pub const KE_LUA: KeyExtra = 103;
-pub const KE_COMMAND: KeyExtra = 104;
-pub const KE_WILD: KeyExtra = 108;
 
 /// A key that is not a character: everything the `<>` notation has a name
 /// for and no code point stands for.
 ///
 /// The discriminants are the key codes themselves, written the way
-/// upstream writes them -- a `KS_EXTRA` byte plus a [`KeyExtra`] code, or a
-/// two-character termcap name -- so the enum *is* the definition and not a
-/// second copy of it. They are all negative, which is what
-/// [`Key::is_special`] tests and what lets a key and a character share one `c_int`: `vgetc` and
-/// the typeahead carry either, and [`SpecialKey::from_code`] is the seam between
-/// them. Raw bytes stay bytes; only the *named* codes are in here.
+/// upstream writes them -- a `KS_EXTRA` byte plus a code of
+/// [`extra`](crate::extra), or a two-character termcap name -- so the enum
+/// *is* the definition and not a second copy of it. They are all negative,
+/// which is what [`Key::is_special`](crate::Key::is_special) tests and what
+/// lets a key and a character share one `i32`; [`SpecialKey::from_code`] is
+/// the seam between them. Raw bytes stay bytes; only the *named* codes are
+/// in here.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 #[repr(i32)]
 pub enum SpecialKey {
-    /// The "extra" keys: everything with no termcap name of its own, which
-    /// is most of what a modern terminal sends.
+    // The "extra" keys: everything with no termcap name of its own, which
+    // is most of what a modern terminal sends.
+    /// `<Cmd>`.
     Command = extra(KE_COMMAND),
+    /// Opens the command-line window.
     Cmdwin = extra(KE_CMDWIN),
+    /// `<C-End>`.
     CEnd = extra(KE_C_END),
+    /// `<C-Home>`.
     CHome = extra(KE_C_HOME),
+    /// `<C-Left>`.
     CLeft = extra(KE_C_LEFT),
+    /// `<C-Right>`.
     CRight = extra(KE_C_RIGHT),
+    /// An event is waiting: what a read answers when it was woken by
+    /// something other than a key.
     Event = extra(KE_EVENT),
+    /// `<Ignore>`.
     Ignore = extra(KE_IGNORE),
+    /// `<kDel>` (also `<KPPeriod>`).
     Kdel = extra(KE_KDEL),
+    /// `<kInsert>` (also `<KP0>`).
     Kins = extra(KE_KINS),
+    /// `<LeftDrag>`.
     Leftdrag = extra(KE_LEFTDRAG),
+    /// `<LeftMouse>`.
     Leftmouse = extra(KE_LEFTMOUSE),
+    /// `<LeftMouseNM>`.
     LeftmouseNm = extra(KE_LEFTMOUSE_NM),
+    /// `<LeftRelease>`.
     Leftrelease = extra(KE_LEFTRELEASE),
+    /// `<LeftReleaseNM>`.
     LeftreleaseNm = extra(KE_LEFTRELEASE_NM),
+    /// The right-hand side of a mapping that is a Lua function.
     Lua = extra(KE_LUA),
+    /// `<MiddleDrag>`.
     Middledrag = extra(KE_MIDDLEDRAG),
+    /// `<MiddleMouse>`.
     Middlemouse = extra(KE_MIDDLEMOUSE),
+    /// `<MiddleRelease>`.
     Middlerelease = extra(KE_MIDDLERELEASE),
+    /// `<ScrollWheelUp>` (also `<MouseDown>`).
     Mousedown = extra(KE_MOUSEDOWN),
+    /// `<ScrollWheelRight>`.
     Mouseleft = extra(KE_MOUSELEFT),
+    /// `<MouseMove>`.
     Mousemove = extra(KE_MOUSEMOVE),
+    /// `<ScrollWheelLeft>`.
     Mouseright = extra(KE_MOUSERIGHT),
+    /// `<ScrollWheelDown>` (also `<MouseUp>`).
     Mouseup = extra(KE_MOUSEUP),
+    /// A key that does nothing, put in the input to wake a reader.
     Nop = extra(KE_NOP),
+    /// `<RightDrag>`.
     Rightdrag = extra(KE_RIGHTDRAG),
+    /// `<RightMouse>`.
     Rightmouse = extra(KE_RIGHTMOUSE),
+    /// `<RightRelease>`.
     Rightrelease = extra(KE_RIGHTRELEASE),
+    /// `<Plug>`: the prefix of a mapping no key types.
     Plug = extra(KE_PLUG),
+    /// `<SNR>`: the prefix of a script-local function's name.
     Snr = extra(KE_SNR),
     /// `<Tab>` as a special key: what `<S-Tab>` is without its shift.
     Tab = extra(KE_TAB),
+    /// `<S-Down>`.
     SDown = extra(KE_S_DOWN),
+    /// `<S-F1>`.
     SF1 = extra(KE_S_F1),
+    /// `<S-F2>`.
     SF2 = extra(KE_S_F2),
+    /// `<S-F3>`.
     SF3 = extra(KE_S_F3),
+    /// `<S-F4>`.
     SF4 = extra(KE_S_F4),
+    /// `<S-F5>`.
     SF5 = extra(KE_S_F5),
+    /// `<S-F6>`.
     SF6 = extra(KE_S_F6),
+    /// `<S-F7>`.
     SF7 = extra(KE_S_F7),
+    /// `<S-F8>`.
     SF8 = extra(KE_S_F8),
+    /// `<S-F9>`.
     SF9 = extra(KE_S_F9),
+    /// `<S-F10>`.
     SF10 = extra(KE_S_F10),
+    /// `<S-F11>`.
     SF11 = extra(KE_S_F11),
+    /// `<S-F12>`.
     SF12 = extra(KE_S_F12),
+    /// `<S-Up>`.
     SUp = extra(KE_S_UP),
+    /// `<S-xF1>`.
     SXf1 = extra(KE_S_XF1),
+    /// `<S-xF2>`.
     SXf2 = extra(KE_S_XF2),
+    /// `<S-xF3>`.
     SXf3 = extra(KE_S_XF3),
+    /// `<S-xF4>`.
     SXf4 = extra(KE_S_XF4),
+    /// `<X1Drag>`.
     X1drag = extra(KE_X1DRAG),
+    /// `<X1Mouse>`.
     X1mouse = extra(KE_X1MOUSE),
+    /// `<X1Release>`.
     X1release = extra(KE_X1RELEASE),
+    /// `<X2Drag>`.
     X2drag = extra(KE_X2DRAG),
+    /// `<X2Mouse>`.
     X2mouse = extra(KE_X2MOUSE),
+    /// `<X2Release>`.
     X2release = extra(KE_X2RELEASE),
+    /// `<xDown>`.
     Xdown = extra(KE_XDOWN),
+    /// `<xEnd>`.
     Xend = extra(KE_XEND),
+    /// `<xF1>`.
     Xf1 = extra(KE_XF1),
+    /// `<xF2>`.
     Xf2 = extra(KE_XF2),
+    /// `<xF3>`.
     Xf3 = extra(KE_XF3),
+    /// `<xF4>`.
     Xf4 = extra(KE_XF4),
+    /// `<xHome>`.
     Xhome = extra(KE_XHOME),
+    /// `<xLeft>`.
     Xleft = extra(KE_XLEFT),
+    /// `<xRight>`.
     Xright = extra(KE_XRIGHT),
+    /// `<xUp>`.
     Xup = extra(KE_XUP),
+    /// The 'wildchar' key, as command-line completion feeds it to itself.
     Wild = extra(KE_WILD),
+    /// `<zEnd>`.
     Zend = extra(KE_ZEND),
+    /// `<zHome>`.
     Zhome = extra(KE_ZHOME),
 
-    /// The keys named by a two-character termcap entry.
+    // The keys named by a two-character termcap entry.
+    /// `<BS>` (also `<BackSpace>`).
     Bs = termcap(b'k', b'b'),
+    /// `<Del>` (also `<Delete>`).
     Del = termcap(b'k', b'D'),
+    /// `<Down>`.
     Down = termcap(b'k', b'd'),
+    /// `<End>`.
     End = termcap(b'@', b'7'),
+    /// `<F1>`.
     F1 = termcap(b'k', b'1'),
+    /// `<F2>`.
     F2 = termcap(b'k', b'2'),
+    /// `<F3>`.
     F3 = termcap(b'k', b'3'),
+    /// `<F4>`.
     F4 = termcap(b'k', b'4'),
+    /// `<F5>`.
     F5 = termcap(b'k', b'5'),
+    /// `<F6>`.
     F6 = termcap(b'k', b'6'),
+    /// `<F7>`.
     F7 = termcap(b'k', b'7'),
+    /// `<F8>`.
     F8 = termcap(b'k', b'8'),
+    /// `<F9>`.
     F9 = termcap(b'k', b'9'),
+    /// `<F10>`.
     F10 = termcap(b'k', b';'),
+    /// `<F11>`.
     F11 = termcap(b'F', b'1'),
+    /// `<F12>`.
     F12 = termcap(b'F', b'2'),
+    /// `<F13>`.
     F13 = termcap(b'F', b'3'),
+    /// `<F14>`.
     F14 = termcap(b'F', b'4'),
+    /// `<F15>`.
     F15 = termcap(b'F', b'5'),
+    /// `<F16>`.
     F16 = termcap(b'F', b'6'),
+    /// `<F17>`.
     F17 = termcap(b'F', b'7'),
+    /// `<F18>`.
     F18 = termcap(b'F', b'8'),
+    /// `<F19>`.
     F19 = termcap(b'F', b'9'),
+    /// `<F20>`.
     F20 = termcap(b'F', b'A'),
+    /// `<F21>`.
     F21 = termcap(b'F', b'B'),
+    /// `<F22>`.
     F22 = termcap(b'F', b'C'),
+    /// `<F23>`.
     F23 = termcap(b'F', b'D'),
+    /// `<F24>`.
     F24 = termcap(b'F', b'E'),
+    /// `<F25>`.
     F25 = termcap(b'F', b'F'),
+    /// `<F26>`.
     F26 = termcap(b'F', b'G'),
+    /// `<F27>`.
     F27 = termcap(b'F', b'H'),
+    /// `<F28>`.
     F28 = termcap(b'F', b'I'),
+    /// `<F29>`.
     F29 = termcap(b'F', b'J'),
+    /// `<F30>`.
     F30 = termcap(b'F', b'K'),
+    /// `<F31>`.
     F31 = termcap(b'F', b'L'),
+    /// `<F32>`.
     F32 = termcap(b'F', b'M'),
+    /// `<F33>`.
     F33 = termcap(b'F', b'N'),
+    /// `<F34>`.
     F34 = termcap(b'F', b'O'),
+    /// `<F35>`.
     F35 = termcap(b'F', b'P'),
+    /// `<F36>`.
     F36 = termcap(b'F', b'Q'),
+    /// `<F37>`.
     F37 = termcap(b'F', b'R'),
+    /// `<F38>`.
     F38 = termcap(b'F', b'S'),
+    /// `<F39>`.
     F39 = termcap(b'F', b'T'),
+    /// `<F40>`.
     F40 = termcap(b'F', b'U'),
+    /// `<F41>`.
     F41 = termcap(b'F', b'V'),
+    /// `<F42>`.
     F42 = termcap(b'F', b'W'),
+    /// `<F43>`.
     F43 = termcap(b'F', b'X'),
+    /// `<F44>`.
     F44 = termcap(b'F', b'Y'),
+    /// `<F45>`.
     F45 = termcap(b'F', b'Z'),
+    /// `<F46>`.
     F46 = termcap(b'F', b'a'),
+    /// `<F47>`.
     F47 = termcap(b'F', b'b'),
+    /// `<F48>`.
     F48 = termcap(b'F', b'c'),
+    /// `<F49>`.
     F49 = termcap(b'F', b'd'),
+    /// `<F50>`.
     F50 = termcap(b'F', b'e'),
+    /// `<F51>`.
     F51 = termcap(b'F', b'f'),
+    /// `<F52>`.
     F52 = termcap(b'F', b'g'),
+    /// `<F53>`.
     F53 = termcap(b'F', b'h'),
+    /// `<F54>`.
     F54 = termcap(b'F', b'i'),
+    /// `<F55>`.
     F55 = termcap(b'F', b'j'),
+    /// `<F56>`.
     F56 = termcap(b'F', b'k'),
+    /// `<F57>`.
     F57 = termcap(b'F', b'l'),
+    /// `<F58>`.
     F58 = termcap(b'F', b'm'),
+    /// `<F59>`.
     F59 = termcap(b'F', b'n'),
+    /// `<F60>`.
     F60 = termcap(b'F', b'o'),
+    /// `<F61>`.
     F61 = termcap(b'F', b'p'),
+    /// `<F62>`.
     F62 = termcap(b'F', b'q'),
+    /// `<F63>`.
     F63 = termcap(b'F', b'r'),
+    /// `<Find>`.
     Find = termcap(b'@', b'0'),
+    /// `<Help>`.
     Help = termcap(b'%', b'1'),
+    /// `<Home>`.
     Home = termcap(b'k', b'h'),
+    /// A horizontal scrollbar event.
     HorScrollbar = termcap(KS_HOR_SCROLLBAR, KE_FILLER),
+    /// `<Insert>` (also `<Ins>`).
     Ins = termcap(b'k', b'I'),
+    /// `<k0>`.
     K0 = termcap(b'K', b'C'),
+    /// `<k1>`.
     K1 = termcap(b'K', b'D'),
+    /// `<k2>`.
     K2 = termcap(b'K', b'E'),
+    /// `<k3>`.
     K3 = termcap(b'K', b'F'),
+    /// `<k4>`.
     K4 = termcap(b'K', b'G'),
+    /// `<k5>`.
     K5 = termcap(b'K', b'H'),
+    /// `<k6>`.
     K6 = termcap(b'K', b'I'),
+    /// `<k7>`.
     K7 = termcap(b'K', b'J'),
+    /// `<k8>`.
     K8 = termcap(b'K', b'K'),
+    /// `<k9>`.
     K9 = termcap(b'K', b'L'),
+    /// `<kComma>` (also `<KPComma>`).
     Kcomma = termcap(b'K', b'M'),
+    /// `<kDivide>` (also `<KPDiv>`).
     Kdivide = termcap(b'K', b'8'),
+    /// `<kDown>` (also `<KP2>`).
     Kdown = termcap(b'K', b'd'),
+    /// `<kEnd>` (also `<KP1>`).
     Kend = termcap(b'K', b'4'),
+    /// `<kEnter>` (also `<KPEnter>`).
     Kenter = termcap(b'K', b'A'),
+    /// `<kEqual>` (also `<KPEquals>`).
     Kequal = termcap(b'K', b'N'),
+    /// `<kHome>` (also `<KP7>`).
     Khome = termcap(b'K', b'1'),
+    /// `<kLeft>` (also `<KP4>`).
     Kleft = termcap(b'K', b'l'),
+    /// `<kMinus>` (also `<KPMinus>`).
     Kminus = termcap(b'K', b'7'),
+    /// `<kMultiply>` (also `<KPMult>`).
     Kmultiply = termcap(b'K', b'9'),
+    /// `<kOrigin>` (also `<KP5>`).
     Korigin = termcap(b'K', b'2'),
+    /// `<kPageDown>` (also `<KP3>`).
     Kpagedown = termcap(b'K', b'5'),
+    /// `<kPageUp>` (also `<KP9>`).
     Kpageup = termcap(b'K', b'3'),
+    /// `<kPlus>` (also `<KPPlus>`).
     Kplus = termcap(b'K', b'6'),
+    /// `<kPoint>`.
     Kpoint = termcap(b'K', b'B'),
+    /// `<kRight>` (also `<KP6>`).
     Kright = termcap(b'K', b'r'),
+    /// `<Select>`.
     Kselect = termcap(b'*', b'6'),
+    /// `<kUp>` (also `<KP8>`).
     Kup = termcap(b'K', b'u'),
+    /// `<Left>`.
     Left = termcap(b'k', b'l'),
+    /// `<Mouse>`.
     Mouse = termcap(KS_MOUSE, KE_FILLER),
+    /// `<PageDown>`.
     Pagedown = termcap(b'k', b'N'),
+    /// `<PageUp>`.
     Pageup = termcap(b'k', b'P'),
+    /// A bracketed paste ends.
     PasteEnd = termcap(b'P', b'E'),
+    /// A bracketed paste begins.
     PasteStart = termcap(b'P', b'S'),
+    /// `<Right>`.
     Right = termcap(b'k', b'r'),
+    /// The selection key of a GUI.
     Select = termcap(KS_SELECT, KE_FILLER),
+    /// `<S-End>`.
     SEnd = termcap(b'*', b'7'),
+    /// `<S-Home>`.
     SHome = termcap(b'#', b'2'),
+    /// `<S-Left>`.
     SLeft = termcap(b'#', b'4'),
+    /// `<S-Right>`.
     SRight = termcap(b'%', b'i'),
+    /// `<S-Tab>`.
     STab = termcap(b'k', b'B'),
+    /// `<Undo>`.
     Undo = termcap(b'&', b'8'),
+    /// `<Up>`.
     Up = termcap(b'k', b'u'),
+    /// A vertical scrollbar event.
     VerScrollbar = termcap(KS_VER_SCROLLBAR, KE_FILLER),
+    /// `<Nul>`: the NUL character as a key, which a NUL-terminated stream
+    /// cannot carry as itself.
     Zero = termcap(KS_ZERO, KE_FILLER),
 }
 
@@ -570,9 +615,10 @@ impl SpecialKey {
     ];
 
     /// The key code itself, for the many places that still carry one as a
-    /// `c_int` beside the characters.
-    pub const fn code(self) -> c_int {
-        self as c_int
+    /// `i32` beside the characters.
+    #[inline]
+    pub const fn code(self) -> i32 {
+        self as i32
     }
 }
 
@@ -592,93 +638,11 @@ const _: () = {
 impl SpecialKey {
     /// The named key whose code is `code`, if any: most numbers are
     /// characters, which share the space.
-    pub fn from_code(code: c_int) -> Option<SpecialKey> {
+    #[inline]
+    pub fn from_code(code: i32) -> Option<SpecialKey> {
         SpecialKey::ALL
             .binary_search_by_key(&code, |key| key.code())
             .ok()
             .map(|i| SpecialKey::ALL[i])
     }
 }
-
-crate::flag_set! {
-    /// Modifier bits, as they travel in a `K_SPECIAL KS_MODIFIER <bits>`
-    /// sequence and in `MOD_MASK`.
-    ///
-    /// Two of the eight bits are not a flag at all: together they are a
-    /// *count*, and [`Self::MULTI_CLICK`] is the sub-field they occupy.
-    /// `mouse_click_count` is the only thing that should read them.
-    pub struct ModMask;
-
-    const SHIFT = 0x02;
-    const CTRL = 0x04;
-    const ALT = 0x08;
-    const META = 0x10;
-    /// Click count 1 in the two-bit sub-field.
-    const TWO_CLICK = 0x20;
-    /// Click count 2 -- *not* [`Self::TWO_CLICK`] with another bit set.
-    const THREE_CLICK = 0x40;
-    /// Click count 3, which is both bits at once and so overlaps the two
-    /// above.
-    const FOUR_CLICK = 0x60;
-    const CMD = 0x80;
-
-    /// The two bits the click counts live in.
-    const MULTI_CLICK = Self::TWO_CLICK.bits() | Self::THREE_CLICK.bits();
-}
-
-impl ModMask {
-    /// The modifiers as the one byte they travel as after `KS_MODIFIER`.
-    /// Every flag lives in the low byte, so nothing is lost.
-    #[inline]
-    pub const fn byte(self) -> u8 {
-        self.bits().to_le_bytes()[0]
-    }
-
-    /// The modifiers a `KS_MODIFIER` byte carries.
-    #[inline]
-    pub const fn from_byte(byte: u8) -> Self {
-        Self::from_bits(c_int::from_le_bytes([byte, 0, 0, 0]))
-    }
-}
-
-/// Which mouse button an event is about.
-pub const MOUSE_LEFT: c_int = 0x00;
-pub const MOUSE_MIDDLE: c_int = 0x01;
-pub const MOUSE_RIGHT: c_int = 0x02;
-pub const MOUSE_X1: c_int = 0x300;
-pub const MOUSE_X2: c_int = 0x400;
-/// Not a button: a release or a move with no button down.
-pub const MOUSE_RELEASE: c_int = 0x03;
-
-/// Flags for [`special_key_at`](super::special_key_at) and
-/// [`trans_special_into`](super::trans_special_into).
-///
-/// * `FSK_KEYCODE` — answer with a key code rather than a single byte, so
-///   `<BS>` stays `K_BS` instead of collapsing to 0x08.
-/// * `FSK_KEEP_X_KEY` — leave `<xUp>` as `K_XUP` instead of folding it to
-///   `K_UP`.
-/// * `FSK_IN_STRING` — the source is a double-quoted string, where a bare `"`
-///   ends the string and `\"` is the way to name it.
-/// * `FSK_SIMPLIFY` — fold `<C-H>` to 0x08 and friends.
-pub const FSK_KEYCODE: c_int = 1;
-pub const FSK_KEEP_X_KEY: c_int = 2;
-pub const FSK_IN_STRING: c_int = 4;
-pub const FSK_SIMPLIFY: c_int = 8;
-
-/// Flags for [`replace_termcodes`](super::replace_termcodes).
-///
-/// * `REPTERM_FROM_PART` — this is the lhs of a mapping, so a trailing
-///   CTRL-V is kept rather than dropped.
-/// * `REPTERM_DO_LT` — translate `<lt>` as well; without it a literal
-///   `<lt>` is passed through.
-/// * `REPTERM_NO_SPECIAL` — do not accept `<key>` notation at all.
-/// * `REPTERM_NO_SIMPLIFY` — keep `<C-H>` as a key code.
-pub const REPTERM_FROM_PART: c_int = 1;
-/// `replace_termcodes()`: also translate `<lt>`.
-pub const REPTERM_DO_LT: c_int = 2;
-pub const REPTERM_NO_SPECIAL: c_int = 4;
-pub const REPTERM_NO_SIMPLIFY: c_int = 8;
-
-/// The longest `<...>` a key can print as, `<` and `>` included. Adding a
-/// longer key name, or another modifier letter, means raising this.
-pub const MAX_KEY_NAME_LEN: usize = 32;

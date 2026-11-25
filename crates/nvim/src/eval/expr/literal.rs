@@ -18,8 +18,8 @@ use crate::eval::name::END;
 use crate::eval::typval::{tv_blob_alloc, tv_blob_set_ret};
 use crate::eval::vars::eval_one_expr_in_text;
 use crate::eval::{Cursor, char_len_at, env_name_len, option_var_end};
-use crate::keycodes::{FSK_IN_STRING, FSK_KEYCODE, FSK_SIMPLIFY};
-use crate::keycodes::{special_key_at, trans_special_into};
+use crate::keycodes::ParseFlags;
+use crate::keycodes::{KsBytes, parse_key, translate_key};
 use crate::mbyte::Codepoint;
 use crate::mbyte::{MB_MAXCHAR, encode_char};
 use crate::memory::{ThinCString, XString};
@@ -237,10 +237,8 @@ fn string_body(
                 extra += 5;
                 // Skip to the `>` so a `{` inside is not read as the
                 // start of an interpolated expression.
-                if let Ok(Some((_, _, used))) =
-                    special_key_at(&text[p..], key_flags(at(p + 1)), None)
-                {
-                    p += used - 1; // leave `p` on the `>`
+                if let Ok(Some(found)) = parse_key(&text[p..], key_flags(at(p + 1))) {
+                    p += found.len - 1; // leave `p` on the `>`
                 }
             }
         } else if interpolate && (at(p) == b'{' || at(p) == b'}') {
@@ -352,8 +350,9 @@ fn string_body(
             }
             // a special key, e.g. `\<C-W>`
             // A `<Char->` name that said E474 is kept as typed.
-            b'<' => match trans_special_into(&text[p..], key_flags(at(p + 1)), false, out) {
-                Ok(Some(used)) => {
+            b'<' => match translate_key(&text[p..], key_flags(at(p + 1)), KsBytes::Verbatim) {
+                Ok(Some((key, used))) => {
+                    out.extend_from_slice(key.as_bytes());
                     p += used;
                     if out.len() - base >= room {
                         iemsg(c"eval_string() used more space than allocated");
@@ -377,12 +376,12 @@ fn string_body(
 
 /// The `find_special_key` flags for `\<...>` in a string: a key code, in a
 /// string, and simplified unless the name opens `<*`.
-fn key_flags(after_lt: u8) -> c_int {
-    let flags = FSK_KEYCODE | FSK_IN_STRING;
+fn key_flags(after_lt: u8) -> ParseFlags {
+    let flags = ParseFlags::KEYCODE | ParseFlags::IN_STRING;
     if after_lt == b'*' {
         flags
     } else {
-        flags | FSK_SIMPLIFY
+        flags | ParseFlags::SIMPLIFY
     }
 }
 

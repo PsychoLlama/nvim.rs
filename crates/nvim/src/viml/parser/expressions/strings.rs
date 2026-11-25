@@ -10,7 +10,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::keycodes::{FSK_IN_STRING, trans_special_into};
+use crate::keycodes::{KsBytes, ParseFlags, translate_key};
 use crate::mbyte::Codepoint;
 use core::ffi::{CStr, c_int};
 
@@ -318,12 +318,15 @@ fn decode_double(
             }
             // A special key, e.g. `\<C-W>`.
             b'<' => {
-                let mut flags = FSK_KEYCODE | FSK_IN_STRING;
+                let mut flags = ParseFlags::KEYCODE | ParseFlags::IN_STRING;
                 if body.get(i + 1) != Some(&b'*') {
-                    flags |= FSK_SIMPLIFY;
+                    flags |= ParseFlags::SIMPLIFY;
                 }
-                match trans_special_into(&body[i..], flags, false, &mut out) {
-                    Ok(Some(consumed)) => i += consumed,
+                match translate_key(&body[i..], flags, KsBytes::Verbatim) {
+                    Ok(Some((key, consumed))) => {
+                        out.extend_from_slice(key.as_bytes());
+                        i += consumed;
+                    }
                     Ok(None) | Err(_) => {
                         unknown = true;
                         i += copy_one_char(&mut out, &tail[i..]);

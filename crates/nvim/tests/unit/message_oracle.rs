@@ -10,7 +10,7 @@
 use std::ffi::{CString, c_int};
 
 use neovim::ex_docmd::do_cmdline_cmd;
-use neovim::keycodes::escape_ks_bytes;
+use neovim::keycodes::escape_k_special;
 
 use crate::support::corpus::{Digest, corpus};
 use crate::support::editor_lock;
@@ -39,7 +39,7 @@ fn texts() -> Vec<Vec<u8>> {
     out.push("一二三四五六七八九十".repeat(4).into_bytes());
     out.push(b"abcdefghijklmnopqrstuvwxyz".repeat(5));
     out.push("e\u{301}abcdefghijklmnop".repeat(3).into_bytes());
-    let escaped: Vec<Vec<u8>> = corpus().iter().map(|text| escape_ks_bytes(text)).collect();
+    let escaped: Vec<Vec<u8>> = corpus().iter().map(|text| escape_k_special(text)).collect();
     out.extend(escaped);
     for keys in [
         &b"\x80\xfc\x04a"[..],

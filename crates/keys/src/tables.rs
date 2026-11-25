@@ -1,4 +1,4 @@
-//! The four key tables, and every lookup over them.
+//! The key tables, and every lookup over them.
 //!
 //! Upstream keeps the key names in `src/nvim/keycodes.lua` and turns them
 //! into a C array plus a perfect-hash dispatch at build time (`v0.12.4`'s
@@ -8,29 +8,20 @@
 //! [`KEY_NAMES`] carries a `const` assertion that it is still in order, so
 //! adding a name is a matter of putting the row in the right place.
 //!
-//! Everything in this module is data plus total functions over it. The
-//! raw-pointer entry points the rest of the editor calls stay in the parent,
-//! which is what lets this half carry `forbid(unsafe_code)`.
+//! Everything in this module is data plus total functions over it.
 
 #![forbid(unsafe_code)]
 
-use crate::keycodes::ModMask;
-use crate::types::Key;
-use core::ffi::c_int;
 use core::iter;
 
-use super::*;
-use crate::keycodes::{
-    KE_C_END, KE_C_HOME, KE_C_LEFT, KE_C_RIGHT, KE_DROP, KE_IGNORE, KE_LEFTDRAG, KE_LEFTMOUSE,
-    KE_LEFTRELEASE, KE_MIDDLEDRAG, KE_MIDDLEMOUSE, KE_MIDDLERELEASE, KE_MOUSEMOVE, KE_PLUG,
-    KE_RIGHTDRAG, KE_RIGHTMOUSE, KE_RIGHTRELEASE, KE_S_DOWN, KE_S_F1, KE_S_F2, KE_S_F3, KE_S_F4,
-    KE_S_F5, KE_S_F6, KE_S_F7, KE_S_F8, KE_S_F9, KE_S_F10, KE_S_F11, KE_S_F12, KE_S_F13, KE_S_F14,
-    KE_S_F15, KE_S_F16, KE_S_F17, KE_S_F18, KE_S_F19, KE_S_F20, KE_S_F21, KE_S_F22, KE_S_F23,
-    KE_S_F24, KE_S_F25, KE_S_F26, KE_S_F27, KE_S_F28, KE_S_F29, KE_S_F30, KE_S_F31, KE_S_F32,
-    KE_S_F33, KE_S_F34, KE_S_F35, KE_S_F36, KE_S_F37, KE_S_UP, KE_S_XF1, KE_S_XF2, KE_S_XF3,
-    KE_S_XF4, KE_SNR, KE_TAB, KE_X1DRAG, KE_X1MOUSE, KE_X1RELEASE, KE_X2DRAG, KE_X2MOUSE,
-    KE_X2RELEASE, KE_XF1, KE_XF2, KE_XF3, KE_XF4,
-};
+use crate::encoding::KS_EXTRA;
+use crate::extra::*;
+use crate::special::extra;
+use crate::{Key, ModMask, SpecialKey};
+
+/// The 8-bit control sequence introducer, which the notation has a name
+/// for.
+const CSI: i32 = 0x9b;
 
 /// A modifier prefix letter and the bits it stands for.
 #[derive(Debug)]
@@ -66,14 +57,14 @@ static PRINTED_MOD_MASKS: [ModPrefix; 8] = [
 static ALT_MOD_MASK: ModPrefix = mod_prefix(ModMask::ALT, ModMask::ALT, b'A');
 
 /// The modifier bit a `<X-Key>` prefix letter names — `S` for shift, `C` for
-/// ctrl — or 0 when it names no modifier. ASCII case is folded.
-pub fn name_to_mod_mask(c: u8) -> ModMask {
+/// ctrl — or `None` when it names no modifier. ASCII case is folded.
+pub(crate) fn modifier_for_letter(c: u8) -> Option<ModMask> {
     let c = c.to_ascii_uppercase();
     PRINTED_MOD_MASKS
         .iter()
         .chain(iter::once(&ALT_MOD_MASK))
         .find(|m| c == m.name)
-        .map_or(ModMask::NONE, |m| m.flag)
+        .map(|m| m.flag)
 }
 
 /// The modifier prefixes `modifiers` calls for, in printing order.
@@ -191,19 +182,6 @@ static MODIFIER_KEYS: [ModifierKey; 75] = [
     mod_key(SHIFT, *b"kB", [EXTRA, KE_TAB]),
 ];
 
-/// The two termcap-name bytes of a key code, read the way C's `KEY2TERMCAP*`
-/// macros read them: the low two bytes of the code's negation. Nothing checks
-/// that `key` is negative — see [`simplify`].
-pub(crate) fn termcap_name(key: Key) -> [u8; 2] {
-    let bits = key.raw().wrapping_neg().to_le_bytes();
-    [bits[0], bits[1]]
-}
-
-/// The key code a two-byte termcap name stands for (C's `TERMCAP2KEY`).
-pub(crate) const fn termcap_key(name: [u8; 2]) -> Key {
-    Key::from_raw(termcap(name[0], name[1]))
-}
-
 /// The single code that stands for `key` with one of `modifiers` held down,
 /// and the modifiers left over — `None` when no terminal code covers it.
 ///
@@ -212,19 +190,19 @@ pub(crate) const fn termcap_key(name: [u8; 2]) -> Key {
 /// table's codes modulo 65536 therefore matches: `<S-U+8A95>` comes out as
 /// `<S-Up>`. Faithful to upstream, and left that way deliberately.
 pub(crate) fn simplify(key: Key, modifiers: ModMask) -> Option<(Key, ModMask)> {
-    let name = termcap_name(key);
+    let name = key.termcap_name();
     let row = MODIFIER_KEYS
         .iter()
         .find(|m| name == m.without && modifiers.has(m.modifier))?;
-    Some((termcap_key(row.with), modifiers.without(row.modifier)))
+    Some((Key::from_termcap(row.with), modifiers.without(row.modifier)))
 }
 
 /// The unmodified key a shifted terminal code stands for, and the modifier it
 /// carries — the reverse of [`simplify`], used when a code is printed.
 pub(crate) fn unshift(key: Key) -> Option<(Key, ModMask)> {
-    let name = termcap_name(key);
+    let name = key.termcap_name();
     let row = MODIFIER_KEYS.iter().find(|m| name == m.with)?;
-    Some((termcap_key(row.without), row.modifier))
+    Some((Key::from_termcap(row.without), row.modifier))
 }
 
 /// One name of one key code.
@@ -250,7 +228,7 @@ const fn special(key: SpecialKey, is_alt: bool, name: &'static str) -> KeyName {
 }
 
 /// Every name the `<>` notation knows, **sorted by lower-cased name** — the
-/// order [`code_for_name`] binary searches and the `_SORTED` block below
+/// order [`key_for_name`] binary searches and the `_SORTED` block below
 /// asserts at compile time.
 ///
 /// Where two rows share a name (`TAB` and `K_TAB` are both `Tab`) the first
@@ -450,7 +428,7 @@ const KEY_NAME_ROWS: [KeyName; 187] = [
 ];
 
 /// `true` when `a` sorts before `b` with ASCII case folded — the order
-/// [`KEY_NAMES`] is in, and the comparison [`code_for_name`] searches with.
+/// [`KEY_NAMES`] is in, and the comparison [`key_for_name`] searches with.
 const fn before_ignore_case(a: &[u8], b: &[u8]) -> bool {
     let mut i = 0;
     while i < a.len() && i < b.len() {
@@ -479,14 +457,14 @@ const _SORTED: () = {
     }
 };
 
-/// The code `name` spells, or 0 when the table has no such name. ASCII case is
-/// folded, and `name` must be the whole name: `Esc` and `Escape` are separate
-/// rows, and `Esc` does not match `Escape`.
-pub(crate) fn code_for_name(name: &[u8]) -> Key {
+/// The key `name` spells, or `None` when the table has no such name. ASCII
+/// case is folded, and `name` must be the whole name: `Esc` and `Escape` are
+/// separate rows, and `Esc` does not match `Escape`.
+pub(crate) fn key_for_name(name: &[u8]) -> Option<Key> {
     let at = KEY_NAMES.partition_point(|e| before_ignore_case(e.name.as_bytes(), name));
     match KEY_NAMES.get(at) {
-        Some(e) if e.name.as_bytes().eq_ignore_ascii_case(name) => e.key,
-        _ => Key::NUL,
+        Some(e) if e.name.as_bytes().eq_ignore_ascii_case(name) => Some(e.key),
+        _ => None,
     }
 }
 
@@ -497,70 +475,4 @@ pub(crate) fn name_of_code(key: Key) -> Option<&'static str> {
         .iter()
         .find(|e| e.key == key && !e.is_alt)
         .map(|e| e.name)
-}
-
-/// Whether the table has a name for `key`.
-pub fn has_key_name(key: Key) -> bool {
-    name_of_code(key).is_some()
-}
-
-/// What a mouse pseudo-code means.
-#[derive(Debug)]
-pub(crate) struct MouseEvent {
-    /// Which button, as a `MOUSE_*` code.
-    pub button: c_int,
-    /// A button going down.
-    pub is_click: bool,
-    /// The mouse moving with a button held.
-    pub is_drag: bool,
-}
-
-/// A mouse pseudo-code and what it means.
-#[derive(Debug)]
-struct MouseCode {
-    code: KeyExtra,
-    event: MouseEvent,
-}
-
-const fn mouse_code(code: KeyExtra, button: c_int, is_click: bool, is_drag: bool) -> MouseCode {
-    MouseCode {
-        code,
-        event: MouseEvent {
-            button,
-            is_click,
-            is_drag,
-        },
-    }
-}
-
-/// Every mouse pseudo-code the terminal layer produces.
-static MOUSE_CODES: [MouseCode; 17] = [
-    mouse_code(KE_LEFTMOUSE, MOUSE_LEFT, true, false),
-    mouse_code(KE_LEFTDRAG, MOUSE_LEFT, false, true),
-    mouse_code(KE_LEFTRELEASE, MOUSE_LEFT, false, false),
-    mouse_code(KE_MIDDLEMOUSE, MOUSE_MIDDLE, true, false),
-    mouse_code(KE_MIDDLEDRAG, MOUSE_MIDDLE, false, true),
-    mouse_code(KE_MIDDLERELEASE, MOUSE_MIDDLE, false, false),
-    mouse_code(KE_RIGHTMOUSE, MOUSE_RIGHT, true, false),
-    mouse_code(KE_RIGHTDRAG, MOUSE_RIGHT, false, true),
-    mouse_code(KE_RIGHTRELEASE, MOUSE_RIGHT, false, false),
-    mouse_code(KE_X1MOUSE, MOUSE_X1, true, false),
-    mouse_code(KE_X1DRAG, MOUSE_X1, false, true),
-    mouse_code(KE_X1RELEASE, MOUSE_X1, false, false),
-    mouse_code(KE_X2MOUSE, MOUSE_X2, true, false),
-    mouse_code(KE_X2DRAG, MOUSE_X2, false, true),
-    mouse_code(KE_X2RELEASE, MOUSE_X2, false, false),
-    // A drag with no click before it.
-    mouse_code(KE_MOUSEMOVE, MOUSE_RELEASE, false, true),
-    // A release with no click before it.
-    mouse_code(KE_IGNORE, MOUSE_RELEASE, false, false),
-];
-
-/// What the `KE_*` byte `code` means as a mouse event, or `None` when it is
-/// not one.
-pub(crate) fn mouse_event(code: KeyExtra) -> Option<&'static MouseEvent> {
-    MOUSE_CODES
-        .iter()
-        .find(|m| m.code == code)
-        .map(|m| &m.event)
 }

@@ -210,15 +210,15 @@ doc *args:
 # under tests/unit (`cargo-unit`). The editor's doctests are all
 # `compile_fail`: each is a call the compiler must refuse (the variadic gate
 # in `variadic.rs`), which no `#[cfg(test)]` can express; a library crate's
-# (`nvim-xdiff`, `nvim-vterm`, `nvim-unicode`, `nvim-terminfo`,
-# `nvim-termkey`) are its documented examples. Cargo will not mix `--doc` with
-# `--lib`, so it is a run of its own, as are the library crates' integration
-# tests that the editor's unit lane used to hold (`crates/terminfo/tests`,
-# `crates/termkey/tests`).
+# (`nvim-xdiff`, `nvim-vterm`, `nvim-unicode`, `nvim-pos`, `nvim-regexp`,
+# `nvim-terminfo`, `nvim-termkey`, `nvim-keys`) are its documented examples.
+# Cargo will not mix `--doc` with `--lib`, so it is a run of its own, as are
+# the library crates' integration tests (`crates/*/tests`), which neither of
+# the two reaches.
 cargo-test: && cargo-unit
   cargo test --lib --quiet
-  cargo test --doc -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-terminfo -p nvim-termkey --quiet
-  cargo test --test '*' -p nvim-terminfo -p nvim-termkey --quiet
+  cargo test --doc -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-pos -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys --quiet
+  cargo test --test '*' -p nvim-vterm -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys --quiet
 
 # Run tests/unit (ports of former test/unit specs; they call the same exported
 # surface the LuaJIT FFI harness did, minus the child process) under
@@ -307,7 +307,7 @@ apigen *args:
   @scripts/gen-api-dispatch.sh {{ args }}
 
 # Regenerate crates/nvim/src/keycodes.lua from the Rust key-name table
-# (crates/nvim/src/keycodes/tables.rs). Nothing in the editor reads it —
+# (crates/keys/src/tables.rs). Nothing in the editor reads it —
 # the port answers key-name lookups from the Rust table directly — but
 # test/benchmark/keycodes_spec.lua does, and generating beats letting a
 # benchmark keep its own copy of a 187-row table. `--check` fails on drift.

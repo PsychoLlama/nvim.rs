@@ -19,7 +19,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cstr::{self, byte_at};
+use crate::cstr::byte_at;
 use crate::keycodes::ModMask;
 use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
@@ -186,8 +186,8 @@ pub(crate) fn insert_special(c: Key, mut allow_modmask: bool, mut ctrlv: bool) {
     let c = match c.codepoint().filter(|_| !modified) {
         Some(c) => c,
         None => {
-            let name = get_special_key_name(c, MOD_MASK.get());
-            let name = cstr::until_nul(&name);
+            let name = key_notation(c, MOD_MASK.get());
+            let name = name.as_bytes();
             let (&last, head) = name.split_last().expect("a key name is never empty");
             if name.len() > 2 {
                 if stop_arrow().is_err() {

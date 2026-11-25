@@ -12,7 +12,7 @@ use crate::eval::typval::{
 use crate::ex_getln::{VSE_NONE, fnameescape};
 use crate::highlight::Hlf;
 use crate::highlight_group::{HLF_COUNT, HLF_SPB, HLF_SPC, HLF_SPL, HLF_SPR};
-use crate::keycodes::escape_ks_bytes;
+use crate::keycodes::escape_k_special;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{Converter, char_at, cluster_len, enc_locale, encode_char};
 use crate::memline::Lines;
@@ -89,7 +89,7 @@ pub fn f_keytrans(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let Some(text) = args[0].string_ref() else {
         return;
     };
-    let escaped = XString::from_vec(escape_ks_bytes(text.as_cstr().to_bytes()));
+    let escaped = XString::from_vec(escape_k_special(text.as_cstr().to_bytes()));
     let readable = special_keys_text(escaped.as_cstr().to_bytes(), true, true);
     result.write_string(Some(readable.into()));
 }

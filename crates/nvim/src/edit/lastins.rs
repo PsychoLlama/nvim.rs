@@ -33,7 +33,7 @@ pub(crate) fn set_last_insert(c: Codepoint) {
     if c < b' ' || c == 0x7f {
         text.push(0x16); // Ctrl_V
     }
-    push_char_escaped(c, &mut text);
+    text.extend_from_slice(escape_char(c).as_bytes());
     text.push(0x1b); // ESC
     LAST_INSERT.set(ApiString::from_bytes(&text));
     LAST_INSERT_SKIP.set(0);

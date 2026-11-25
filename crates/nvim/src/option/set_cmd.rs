@@ -21,8 +21,8 @@ use crate::charset::Str2NrBases;
 use crate::charset::skip;
 use crate::charset::{str2nr_in, trans_characters_in};
 use crate::cstr;
-use crate::keycodes::{FSK_KEEP_X_KEY, FSK_KEYCODE, FSK_SIMPLIFY};
-use crate::keycodes::{SpecialKey, special_key_at};
+use crate::keycodes::ParseFlags;
+use crate::keycodes::{SpecialKey, parse_key};
 use crate::memory::ThinCString;
 use crate::option::defs::{OPT_VAL_TYPE_BOOLEAN, OPT_VAL_TYPE_NUMBER};
 use crate::optionstr::OptString;
@@ -604,10 +604,10 @@ fn find_key_len(arg: &[u8], len: usize, text: &[u8], has_lt: bool) -> c_int {
     if !has_lt {
         return 0;
     }
-    let how = FSK_KEYCODE | FSK_KEEP_X_KEY | FSK_SIMPLIFY;
-    match special_key_at(text, how, None) {
+    let how = ParseFlags::KEYCODE | ParseFlags::KEEP_X_KEY | ParseFlags::SIMPLIFY;
+    match parse_key(text, how) {
         // A key with a modifier left over does not fit in one option value.
-        Ok(Some((key, modifiers, _))) if modifiers.is_empty() => key.raw(),
+        Ok(Some(found)) if found.modifiers.is_empty() => found.key.raw(),
         _ => 0,
     }
 }

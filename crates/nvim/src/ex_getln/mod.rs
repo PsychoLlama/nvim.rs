@@ -66,7 +66,7 @@ use crate::global_cell::GlobalCell;
 use crate::guard::{ALLBUF_LOCK, TEXTLOCK};
 use crate::highlight_group::{HLF_E, syn_id2attr, syn_name2id};
 use crate::keycodes::KS_EXTRA;
-use crate::keycodes::{K_SPECIAL, get_special_key_name};
+use crate::keycodes::{K_SPECIAL, key_notation};
 use crate::mapping::{add_map, check_abbr, map_to_exists_mode};
 use crate::mark::setpcmark;
 use crate::mbyte::{

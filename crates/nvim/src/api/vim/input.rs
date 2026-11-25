@@ -64,7 +64,7 @@ pub fn nvim_feedkeys(keys: ApiString, mode: ApiString, escape_ks: Boolean) {
     let keys = &keys[..keys.iter().position(|&b| b == 0).unwrap_or(keys.len())];
     let escaped;
     let keys_esc: &[u8] = if escape_ks {
-        escaped = crate::keycodes::escape_ks_bytes(keys);
+        escaped = crate::keycodes::escape_k_special(keys);
         &escaped
     } else {
         keys
@@ -145,8 +145,7 @@ pub fn nvim_input_mouse(
     let mut modmask = ModMask::NONE;
     for &raw in modifier.as_bytes() {
         if raw != b'-' {
-            let mod_0 = name_to_mod_mask(raw);
-            if mod_0.is_empty() {
+            let Some(mod_0) = ModMask::from_letter(raw) else {
                 // `%c` wrote the one byte, whatever it was; the adaptor keeps
                 // it rather than widening it to a char.
                 let byte = msg_bytes(core::slice::from_ref(&raw));
@@ -154,7 +153,7 @@ pub fn nvim_input_mouse(
                     ERROR_TYPE_VALIDATION,
                     "Invalid modifier: {byte}"
                 ));
-            }
+            };
             modmask |= mod_0;
         }
     }
@@ -177,18 +176,18 @@ pub fn nvim_replace_termcodes(
     if str.len() == 0 as size_t {
         return ApiString::NULL;
     }
-    let mut flags: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
+    let mut flags = ReplaceFlags::NONE;
     if from_part {
-        flags |= REPTERM_FROM_PART;
+        flags |= ReplaceFlags::FROM_PART;
     }
     if do_lt {
-        flags |= REPTERM_DO_LT;
+        flags |= ReplaceFlags::DO_LT;
     }
     if !special {
-        flags |= REPTERM_NO_SPECIAL;
+        flags |= ReplaceFlags::NO_SPECIAL;
     }
     let text = str.as_bytes();
-    let replaced = p_cpo(|cpo| replace_termcodes(text, 0 as ScriptId, flags, None, cpo, None));
+    let replaced = p_cpo(|cpo| replace_termcodes(text, 0 as ScriptId, flags, cpo, None));
     let replaced = replaced.unwrap_or_default();
     // What a C reader of the answer saw: up to its first NUL.
     let mut replaced = replaced;

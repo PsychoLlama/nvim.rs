@@ -27,7 +27,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::autocmd::defs::AutoEvent;
-use crate::keycodes::REPTERM_DO_LT;
+use crate::keycodes::ReplaceFlags;
 use crate::mbyte::Codepoint;
 use crate::memory::{ThinCString, XString};
 use crate::narrow::as_index;

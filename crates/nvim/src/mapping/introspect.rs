@@ -176,9 +176,8 @@ fn get_maparg(args: &[TypVal], result: &mut TypVal, exact: bool) {
         return;
     };
 
-    let mut did_simplify = false;
-    let flags = REPTERM_FROM_PART | REPTERM_DO_LT;
-    let nosimp = flags | REPTERM_NO_SIMPLIFY;
+    let flags = ReplaceFlags::FROM_PART | ReplaceFlags::DO_LT;
+    let nosimp = flags | ReplaceFlags::NO_SIMPLIFY;
     let (mode, _) = get_map_mode(which.to_bytes(), false);
 
     // A copy, because the second `replace_termcodes` below is past the end
@@ -190,15 +189,10 @@ fn get_maparg(args: &[TypVal], result: &mut TypVal, exact: bool) {
         bytes.truncate(end);
         bytes
     };
-    let simplify = Some(&mut did_simplify);
-    let keys_simplified = c_prefix(replace_termcodes(
-        keys,
-        0,
-        flags,
-        simplify,
-        cpo.as_cstr(),
-        None,
-    ));
+    let (keys_simplified, did_simplify) =
+        replace_termcodes_simplified(keys, 0, flags, cpo.as_cstr(), None).unzip();
+    let keys_simplified = c_prefix(keys_simplified);
+    let did_simplify = did_simplify.unwrap_or(false);
     // When the lhs is being simplified the not-simplified keys are preferred
     // for printing, like in do_map(). Upstream looks the simplified keys up
     // first and then replaces the match with this one's -- leaving the
@@ -206,14 +200,7 @@ fn get_maparg(args: &[TypVal], result: &mut TypVal, exact: bool) {
     // `rhs_lua`, and every reader of `mp` is behind a test on one of those --
     // so looking up only the one it ends with is the same answer.
     let lookup = if did_simplify {
-        c_prefix(replace_termcodes(
-            keys,
-            0,
-            nosimp,
-            None,
-            cpo.as_cstr(),
-            None,
-        ))
+        c_prefix(replace_termcodes(keys, 0, nosimp, cpo.as_cstr(), None))
     } else {
         keys_simplified.clone()
     };
@@ -250,7 +237,7 @@ fn get_maparg(args: &[TypVal], result: &mut TypVal, exact: bool) {
 
 /// `maplist()`: every mapping, global then buffer-local, as a list of dicts.
 pub fn f_maplist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let flags = REPTERM_FROM_PART | REPTERM_DO_LT;
+    let flags = ReplaceFlags::FROM_PART | ReplaceFlags::DO_LT;
     // A copy: the walk below hands each mapping to a closure.
     let cpo = P_CPO.get();
     let abbr = args.first().is_some_and(|tv| tv_get_bool(tv) != 0);
@@ -263,14 +250,11 @@ pub fn f_maplist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
             if mp.m_simplified {
                 return None;
             }
-            let mut did_simplify = false;
-
             let lhs = special_keys_text(mp.m_keys.as_bytes(), true, false);
-            let simplify = Some(&mut did_simplify);
-            let keys = replace_termcodes(&lhs, 0, flags, simplify, cpo.as_cstr(), None);
+            let keys = replace_termcodes_simplified(&lhs, 0, flags, cpo.as_cstr(), None);
             let alt = keys
-                .filter(|_| did_simplify)
-                .map(|keys| MapStr::new(keys.split(|&b| b == 0).next().unwrap_or_default()));
+                .filter(|&(_, did_simplify)| did_simplify)
+                .map(|(keys, _)| MapStr::new(keys.split(|&b| b == 0).next().unwrap_or_default()));
 
             let dict = mapblock_fill_dict(mp, alt.as_ref(), buffer_local, abbr, true);
             let mut d = TypVal::from(Object::dict(dict));

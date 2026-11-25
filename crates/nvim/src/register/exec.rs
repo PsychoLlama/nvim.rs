@@ -119,7 +119,7 @@ pub fn do_record(c: Key) -> Result<(), Failed> {
 
     // Stop recording.
     let mut recorded = get_recorded();
-    let unescaped = unescape_ks_in(&mut recorded);
+    let unescaped = unescape_k_special_in_place(&mut recorded);
     recorded.truncate(unescaped);
     let p = XString::from_vec(recorded);
     // The autocommands this fires are the ones the caller allows.
@@ -156,7 +156,7 @@ fn put_in_typebuf(s: &[u8], esc: bool, colon: bool, silent: bool) -> Result<(), 
         let text = until_nul(s);
         let escaped;
         let p: &[u8] = if esc {
-            escaped = escape_ks_bytes(text);
+            escaped = escape_k_special(text);
             &escaped
         } else {
             text
@@ -343,7 +343,7 @@ pub fn do_execreg(regname: RegName, colon: bool, addcr: bool, silent: bool) -> R
             }
         }
         // Escaping reads the text as a C string, to its first NUL.
-        let escaped = escape_ks_bytes(text);
+        let escaped = escape_k_special(text);
         retval = ins_typebuf(&escaped, remap, 0, true, silent);
         retval?;
         if colon && ins_typebuf(b":", remap, 0, true, silent).is_err() {

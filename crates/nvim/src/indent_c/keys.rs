@@ -153,7 +153,7 @@ pub fn in_cinkeys(keytyped: Key, when: u8, line_is_empty: bool) -> bool {
                 if b"<>!*oOe0:".contains(&named) && keytyped == Key::byte(named) {
                     return true;
                 }
-                if keytyped == special_key_code(&look[i + 1..]) {
+                if keytyped == Key::from_name(&look[i + 1..]).unwrap_or(Key::NUL) {
                     return true;
                 }
             }

@@ -56,7 +56,7 @@ use crate::cmdexpand::defs::{Expand, ExpandContext};
 use crate::cstr;
 use crate::ex_docmd::ends_excmd;
 use crate::global_cell::GlobalCell;
-use crate::keycodes::replace_termcodes;
+use crate::keycodes::{ReplaceFlags, replace_termcodes};
 use crate::lua::executor::nlua_set_sctx;
 use crate::lua::ffi::LUA_NOREF;
 use crate::memory::{ThinCString, XString};
@@ -423,7 +423,7 @@ pub(crate) fn uc_add_command(
 ) -> Result<(), UserCmdError> {
     let (text, rep) = (cstr::until_nul(text), cstr::until_nul(rep));
     let name = &text[..name_len.min(text.len())];
-    let replaced = p_cpo(|cpo| replace_termcodes(rep, 0, 0, None, cpo, None));
+    let replaced = p_cpo(|cpo| replace_termcodes(rep, 0, ReplaceFlags::NONE, cpo, None));
     let replacement = Rc::from(cstr::owned(cstr::until_nul(&replaced.unwrap_or_default())));
 
     let table = if buffer_local {

@@ -11,7 +11,7 @@ use crate::charset::{CharDisplay, skip};
 use crate::cstr;
 use crate::env::home_to_tilde;
 use crate::keycodes::ModMask;
-use crate::keycodes::{key_unescape, termcap_name};
+use crate::keycodes::key_unescape;
 use crate::mbyte::Codepoint;
 use crate::mbyte::MB_MAXCHAR;
 use crate::mbyte::{cells_at, char_at, cluster_len, encode_char, unescape_at};
@@ -45,7 +45,7 @@ pub fn msg_putchar_hl(c: Codepoint, hl_id: c_int) {
         // `K_SECOND`/`K_THIRD`, less their `c == K_SPECIAL`/`c == NUL`
         // arms: both of those codes are positive, so neither is reachable
         // here.
-        let name = termcap_name(Key::from_code(c));
+        let name = Key::from_code(c).termcap_name();
         buf[0] = K_SPECIAL;
         buf[1] = name[0];
         buf[2] = name[1];
@@ -373,7 +373,7 @@ pub(crate) fn special_key_into(
             // Illegal byte.
             None => *at = str + 1,
             Some((ch, used)) => {
-                // `special` is set, so get_special_key_name() renders it.
+                // `special` is set, so key_notation() renders it.
                 c = char_at(cstr::in_bytes(&ch).to_bytes()).get();
                 *at = str + used;
             }
@@ -388,8 +388,8 @@ pub(crate) fn special_key_into(
         || (replace_spaces && c == c_int::from(b' '))
         || (replace_lt && c == c_int::from(b'<'))
     {
-        let name = get_special_key_name(Key::from_raw(c), modifiers);
-        out.extend_from_slice(cstr::in_bytes(&name).to_bytes());
+        let name = key_notation(Key::from_raw(c), modifiers);
+        out.extend_from_slice(name.as_bytes());
         return;
     }
     // Below 256 here: a multibyte character either came back whole above or

@@ -1,0 +1,35 @@
+[package]
+name = "nvim-keys"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vim's keys: the `<>` notation that names them and the byte stream that carries them"
+# Vim's keycodes.c and its tables, under the Vim license. See LICENSE.txt.
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "keys"
+
+[dependencies]
+# Codepoints as Vim's lenient UTF-8 decodes them, and the lengths of a
+# character and of its composing marks.
+nvim-unicode = { path = "../unicode" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+missing_docs = "deny"
+# The size assertions are skipped where field order is randomised.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(randomized_layout)'] }
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

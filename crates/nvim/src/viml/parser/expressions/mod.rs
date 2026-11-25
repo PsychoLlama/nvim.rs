@@ -28,7 +28,6 @@ pub use ast::{ASSIGNMENT_NAMES, CASE_STRATEGY_NAMES, COMPARISON_NAMES, NODE_TYPE
 pub use lexer::viml_pexpr_next_token;
 pub use parse::viml_pexpr_parse;
 
-use crate::keycodes::{FSK_KEYCODE, FSK_SIMPLIFY};
 use crate::os::libc::{size_t, uint8_t};
 use ast::{Slot, viml_pexpr_handle_bop};
 use strings::{parse_quoted_string, shifted_pos};

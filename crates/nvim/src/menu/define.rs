@@ -288,7 +288,7 @@ fn add_menus(menu_path: &[u8], map_to: &[u8], arg: &MenuArg, pri_tab: &[c_int; M
 /// to the first NUL a C reader would stop at.
 fn translate_termcodes(rhs: &[u8]) -> Vec<u8> {
     let mut translated =
-        p_cpo(|cpo| replace_termcodes(rhs, 0, REPTERM_DO_LT, None, cpo, None)).unwrap_or_default();
+        p_cpo(|cpo| replace_termcodes(rhs, 0, ReplaceFlags::DO_LT, cpo, None)).unwrap_or_default();
     let end = translated
         .iter()
         .position(|&b| b == 0)

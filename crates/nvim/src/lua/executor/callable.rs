@@ -18,7 +18,7 @@ use crate::env::home_to_tilde;
 use crate::eval::userfunc::register_luafunc;
 use crate::getchar::state::{GOT_INT, MOD_MASK};
 use crate::global_cell::GlobalCell;
-use crate::keycodes::{special_key_bytes, unescape_ks_in};
+use crate::keycodes::{KsBytes, encode_key, unescape_k_special_in_place};
 use crate::lua::ffi::LUA_NOREF;
 use crate::lua::stack::{At, Kind};
 use crate::memory::ThinCString;
@@ -93,10 +93,10 @@ pub fn nlua_execute_on_key(c: Key, typed: &mut Vec<u8>) -> bool {
     }
     RECURSIVE.set(true);
 
-    let key = special_key_bytes(c, MOD_MASK.get(), false);
+    let key = encode_key(c, MOD_MASK.get(), KsBytes::Verbatim);
     let up_to_nul = |bytes: &[u8]| bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     typed.truncate(up_to_nul(typed));
-    let unescaped = unescape_ks_in(typed);
+    let unescaped = unescape_k_special_in_place(typed);
     typed.truncate(unescaped);
     let typed = &typed[..up_to_nul(typed)];
 

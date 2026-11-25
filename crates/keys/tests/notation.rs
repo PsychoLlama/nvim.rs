@@ -1,30 +1,19 @@
 //! Port of `test/unit/keycodes_spec.lua`, widened into a golden-source test
 //! of the key-name tables.
 //!
-//! The two tables below are the pre-rewrite behaviour of record, and exist so
-//! a rewrite of `keycodes.rs`'s four frozen tables and its generated hash
-//! dispatch has an entry-for-entry gate that does not need a running editor.
+//! The two tables below are the behaviour of record, and exist so a rewrite
+//! of the key tables has an entry-for-entry gate that needs no editor.
 //!
 //! * [`TERMCODES`] is section 8 of the `keysweep` differential (106 key names
 //!   x the four `replace_termcodes` flag combinations `nvim_replace_termcodes`
-//!   can ask for), lifted verbatim from that sweep's pre-batch baseline.
-//! * [`KEY_CODES`] is one row per entry of `key_names_table` — every name the
-//!   table carries, the code `special_key_code` answers for it, and the
-//!   name `get_special_key_name` gives that code back. Together those pin the
-//!   name -> code direction, the code -> preferred-name direction (which is
-//!   what the `is_alt` column selects), and the table's alternative names.
+//!   can ask for), lifted verbatim from that sweep's baseline.
+//! * [`KEY_CODES`] is one row per entry of the name table — every name the
+//!   table carries, the code [`Key::from_name`] answers for it, and the name
+//!   [`Key::notation`] gives that code back. Together those pin the name ->
+//!   code direction, the code -> preferred-name direction (which is what the
+//!   `is_alt` column selects), and the table's alternative names.
 
-use std::ffi::{CStr, c_int};
-
-use neovim::keycodes::{
-    FSK_IN_STRING, ModMask, REPTERM_DO_LT, REPTERM_FROM_PART, REPTERM_NO_SPECIAL,
-    get_special_key_name, replace_termcodes, special_key_at, special_key_code,
-};
-use neovim::types::Key;
-
-/// `'cpoptions'` as `keysweep` set it — the default, which contains `B`, so
-/// `replace_termcodes` does *not* treat a backslash as CTRL-V.
-const CPO: &CStr = c"aABceFs_";
+use keys::{Key, ModMask, ParseFlags, PlainHost, ReplaceFlags, parse_key, replace_termcodes};
 
 /// One row of [`TERMCODES`]: `(name, termcodes, no_special, no_lt,
 /// no_from_part)`.
@@ -152,7 +141,7 @@ const TERMCODES: &[Encodings] = &[
 /// `(name, special_key_code(name), get_special_key_name(code, ModMask::NONE))`, one row
 /// per distinct name in `key_names_table`. Two entries share the name `Tab`
 /// (`TAB` and `K_TAB`); only the first is reachable by name, so it appears once.
-const KEY_CODES: &[(&str, c_int, &str)] = &[
+const KEY_CODES: &[(&str, i32, &str)] = &[
     ("k0", -17227, "<k0>"),
     ("F1", -12651, "<F1>"),
     ("k1", -17483, "<k1>"),
@@ -341,56 +330,46 @@ const KEY_CODES: &[(&str, c_int, &str)] = &[
     ("ScrollWheelRight", -19965, "<ScrollWheelRight>"),
 ];
 
-/// `replace_termcodes` over an owned buffer, as `nvim_replace_termcodes` calls
-/// it: `bufp` starts NULL, so the result is allocated and must be freed.
+/// `replace_termcodes` as `nvim_replace_termcodes` calls it, under the
+/// default 'cpoptions': it contains `B`, so a backslash is not CTRL-V.
 fn termcodes(src: &str, from_part: bool, do_lt: bool, special: bool) -> Vec<u8> {
-    let mut flags: c_int = 0;
-    if from_part {
-        flags |= REPTERM_FROM_PART as c_int;
-    }
-    if do_lt {
-        flags |= REPTERM_DO_LT as c_int;
-    }
-    if !special {
-        flags |= REPTERM_NO_SPECIAL as c_int;
-    }
-    let out = replace_termcodes(src.as_bytes(), 0, flags, None, CPO, None)
-        .expect("an unbounded translation always answers");
+    let flags = ReplaceFlags::FROM_PART.when(from_part)
+        | ReplaceFlags::DO_LT.when(do_lt)
+        | ReplaceFlags::NO_SPECIAL.when(!special);
+    let out = replace_termcodes(src.as_bytes(), flags, &PlainHost::new()).bytes;
     // What a C reader of the answer saw: up to its first NUL.
     out.split(|&b| b == 0).next().unwrap_or_default().to_vec()
 }
 
-/// The code `name` resolves to, and the name that code prints as.
-fn key_code(name: &str) -> c_int {
-    special_key_code(name.as_bytes()).raw()
+/// The code `name` resolves to, 0 when it is no key.
+fn key_code(name: &str) -> i32 {
+    Key::from_name(name.as_bytes()).map_or(0, Key::raw)
 }
 
-fn key_name(code: c_int, modifiers: ModMask) -> String {
-    let name = get_special_key_name(Key::from_raw(code), modifiers);
-    CStr::from_bytes_until_nul(&name)
-        .expect("the name is NUL-terminated")
-        .to_string_lossy()
-        .into_owned()
+fn key_name(code: i32, modifiers: ModMask) -> String {
+    Key::from_raw(code).notation(modifiers).to_string()
 }
 
-/// Wrapper over `find_special_key`: returns the key code and the modifier
-/// mask it reported.
-fn special_key(src: &str, flags: c_int) -> (c_int, ModMask) {
-    special_key_at(src.as_bytes(), flags, None)
+/// Wrapper over `parse_key`: returns the key code and the modifier mask it
+/// reported.
+fn special_key(src: &str, flags: ParseFlags) -> (i32, ModMask) {
+    parse_key(src.as_bytes(), flags)
         .ok()
         .flatten()
-        .map_or((0, ModMask::NONE), |(key, mods, _)| (key.raw(), mods))
+        .map_or((0, ModMask::NONE), |found| {
+            (found.key.raw(), found.modifiers)
+        })
 }
 
 #[test]
 fn find_special_key_no_keycode() {
-    let (key, _) = special_key("abc", 0);
+    let (key, _) = special_key("abc", ParseFlags::NONE);
     assert_eq!(0, key);
 }
 
 #[test]
 fn find_special_key_keycode_with_multiple_modifiers() {
-    let (key, modifiers) = special_key("<C-M-S-A>", 0);
+    let (key, modifiers) = special_key("<C-M-S-A>", ParseFlags::NONE);
     assert_ne!(0, key);
     assert!(!modifiers.is_empty());
 }
@@ -398,28 +377,37 @@ fn find_special_key_keycode_with_multiple_modifiers() {
 #[test]
 fn find_special_key_is_case_insensitive() {
     // Compare other capitalizations to this.
-    let (all_caps_key, all_caps_mod) = special_key("<C-A>", 0);
-    assert_eq!((all_caps_key, all_caps_mod), special_key("<C-a>", 0));
-    assert_eq!((all_caps_key, all_caps_mod), special_key("<c-A>", 0));
-    assert_eq!((all_caps_key, all_caps_mod), special_key("<c-a>", 0));
+    let (all_caps_key, all_caps_mod) = special_key("<C-A>", ParseFlags::NONE);
+    assert_eq!(
+        (all_caps_key, all_caps_mod),
+        special_key("<C-a>", ParseFlags::NONE)
+    );
+    assert_eq!(
+        (all_caps_key, all_caps_mod),
+        special_key("<c-A>", ParseFlags::NONE)
+    );
+    assert_eq!(
+        (all_caps_key, all_caps_mod),
+        special_key("<c-a>", ParseFlags::NONE)
+    );
 }
 
 #[test]
 fn find_special_key_double_quote_in_keycode() {
-    let in_string = FSK_IN_STRING as c_int;
+    let in_string = ParseFlags::IN_STRING;
 
     // Unescaped with in_string=false
-    assert_eq!('"' as c_int, special_key("<C-\">", 0).0);
+    assert_eq!(i32::from(b'"'), special_key("<C-\">", ParseFlags::NONE).0);
 
     // Unescaped with in_string=true
     assert_eq!(0, special_key("<C-\">", in_string).0);
 
     // Escaped with in_string=false: should fail because the key is invalid
     // (more than 1 non-modifier character).
-    assert_eq!(0, special_key("<C-\\\">", 0).0);
+    assert_eq!(0, special_key("<C-\\\">", ParseFlags::NONE).0);
 
     // Escaped with in_string=true
-    assert_eq!('"' as c_int, special_key("<C-\\\">", in_string).0);
+    assert_eq!(i32::from(b'"'), special_key("<C-\\\">", in_string).0);
 }
 
 /// Every `<name>` keysweep records, through all four encodings.
@@ -475,13 +463,13 @@ fn key_names_table_round_trips() {
     // An unnamed special key prints as t_xx.
     assert_eq!("<t_zz>", key_name(key_code("t_zz"), ModMask::NONE));
     // A printable character prints as itself; a control one gains <C-.
-    assert_eq!("<a>", key_name('a' as c_int, ModMask::NONE));
+    assert_eq!("<a>", key_name(i32::from(b'a'), ModMask::NONE));
     assert_eq!("<C-A>", key_name(1, ModMask::NONE));
     // Above 0x7f it is a codepoint, not an Alt-ed byte: the un-alting branch
     // asks for `utf_char2len(c) == 1 && (c & 0x80)`, which nothing satisfies.
     assert_eq!("<\u{e1}>", key_name(0xe1, ModMask::NONE));
     // Modifiers on a plain character are still spelled out.
-    assert_eq!("<M-a>", key_name('a' as c_int, ModMask::ALT));
+    assert_eq!("<M-a>", key_name(i32::from(b'a'), ModMask::ALT));
 }
 
 /// The name lookup folds ASCII case, both ways, for every name in the table.
@@ -506,7 +494,7 @@ fn special_key_code_delimits_and_takes_termcaps() {
     assert_eq!(key_code("Up"), key_code("t_ku"));
     assert_eq!(key_code("F1"), key_code("t_k1"));
     assert_eq!(
-        -(c_int::from(b'z') + (c_int::from(b'z') << 8)),
+        -(i32::from(b'z') + (i32::from(b'z') << 8)),
         key_code("t_zz")
     );
     // Too short to be a termcap name: falls through to the table and misses.

@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The two regexp engines are a crate of their own, `nvim-regexp`, depending only on `nvim-unicode` and the new `nvim-pos` (line and column numbers): what a match needs from an editor it asks a `Host` trait, and a `Regex` type matches Vim patterns against plain strings with no editor at all.
 - The terminal key parser is a crate of its own, `nvim-termkey`: a `Reader` that is pushed bytes and read for `Key`s (an enum of characters, named keys, mouse events, reports and control strings, borrowing the reader), in place of libtermkey's key record and result codes.
 - Terminal descriptions are a crate of their own, `nvim-terminfo`, with no dependencies: the system terminfo database (`Description`), the built-in fallbacks and the working subset a screen painter keeps (`Entry`, indexed by a `Cap` enum), and `tparm` as `expand`/`expand_into`.
+- Keys and their `<>` notation are a crate of their own, `nvim-keys`, depending only on `nvim-unicode`: `Key`, `SpecialKey` and `ModMask`, reading and writing `<C-S-Up>`, `replace_termcodes`, and the `K_SPECIAL` byte encoding, with no editor. What only an editor knows ('isprint', the running script for `<SID>`, the leader keys) it asks a `Host` trait, and what it refuses is an error value rather than a message.
 - `vim.diff()`: a negative `interhunkctxlen` is treated as zero.
 
 ## [2026.11.24-95d83729e6]

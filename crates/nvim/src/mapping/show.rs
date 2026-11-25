@@ -140,8 +140,8 @@ pub(crate) fn translate_mapping(str_in: &[u8], cpo: &CStr) -> Vec<u8> {
             }
             if c.is_special() || !modifiers.is_empty() {
                 // A special key.
-                let name = get_special_key_name(c, modifiers);
-                out.extend_from_slice(cstr::in_bytes(&name).to_bytes());
+                let name = key_notation(c, modifiers);
+                out.extend_from_slice(name.as_bytes());
                 at += 1;
                 continue;
             }

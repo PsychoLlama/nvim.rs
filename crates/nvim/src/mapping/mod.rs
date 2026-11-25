@@ -28,8 +28,8 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::fuzzy::{FUZZY_SCORE_NONE, fuzzy_match_str};
+use crate::keycodes::ReplaceFlags;
 use crate::keycodes::{KS_EXTRA, KS_MODIFIER};
-use crate::keycodes::{REPTERM_DO_LT, REPTERM_FROM_PART};
 use crate::lua::ffi::LUA_NOREF;
 use crate::types::ScriptCtx;
 use core::ffi::{CStr, c_int};
@@ -55,8 +55,8 @@ use crate::global_cell::GlobalCell;
 use crate::guard::SECURE;
 use crate::highlight_group::HLF_8;
 use crate::keycodes::{
-    K_SPECIAL, escape_ks_bytes, get_special_key_name, push_char_escaped, replace_termcodes,
-    unescape_ks, unescape_ks_in,
+    K_SPECIAL, escape_char, escape_k_special, key_notation, replace_termcodes,
+    replace_termcodes_simplified, unescape_k_special, unescape_k_special_in_place,
 };
 use crate::lua::executor::api_new_luaref;
 use crate::mbyte::cluster_len;
@@ -105,7 +105,6 @@ pub use self::abbrev::*;
 mod langmap;
 pub use self::langmap::*;
 pub use crate::getchar::MAXMAPLEN;
-pub use crate::keycodes::REPTERM_NO_SIMPLIFY;
 /// The `:map` arguments being parsed, and the owner of everything a parse
 /// allocates.
 ///

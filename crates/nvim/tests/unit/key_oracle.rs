@@ -13,7 +13,7 @@
 #![cfg(not(miri))]
 
 use neovim::keycodes::{
-    K_SPECIAL, KS_MODIFIER, ModMask, SpecialKey, key_escape, key_unescape, special_key_bytes,
+    K_SPECIAL, KS_MODIFIER, KsBytes, ModMask, SpecialKey, encode_key, key_escape, key_unescape,
 };
 use neovim::types::Key;
 
@@ -67,7 +67,7 @@ fn every_special_key_converts_both_ways() {
         assert_eq!(key_unescape(second, third), key, "{special:?}");
         // With every modifier set: the prefix carries the bits as one byte.
         for modifiers in MODIFIERS {
-            let bytes = special_key_bytes(key, modifiers, true);
+            let bytes = encode_key(key, modifiers, KsBytes::Escaped);
             let bytes = bytes.as_bytes();
             let body = if modifiers.is_empty() {
                 bytes
@@ -147,14 +147,14 @@ fn every_special_key_round_trips_through_the_typeahead() {
     fx.run("let g:keys = []");
     for &key in &keys {
         for modifiers in MODIFIERS {
-            let bytes = special_key_bytes(key, modifiers, true);
+            let bytes = encode_key(key, modifiers, KsBytes::Escaped);
             fx.run(&format!("call add(g:keys, \"{}\")", hex(bytes.as_bytes())));
         }
     }
     // A NUL is spelled as its escape (a string cannot hold the byte), alone
     // and after a modifier.
     for modifiers in MODIFIERS {
-        let mut bytes = special_key_bytes(Key::ascii(b'x'), modifiers, true)
+        let mut bytes = encode_key(Key::ascii(b'x'), modifiers, KsBytes::Escaped)
             .as_bytes()
             .to_vec();
         let at = bytes.len() - 1;

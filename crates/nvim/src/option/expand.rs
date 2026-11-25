@@ -24,7 +24,6 @@ use crate::cmdexpand::defs::{BackslashEscape, Expand, ExpandContext, XpPrefix};
 use crate::cmdexpand::{Scored, cmdline_fuzzy_complete, fuzzy_sorted};
 use crate::ex_docmd::state::ESCAPE_CHARS;
 use crate::global_cell::GlobalCell;
-use crate::keycodes::{special_key_code, termcap_name};
 use crate::memory::XString;
 use crate::option::defs::{OptExpand, OptIndex, OptionSetFlags};
 use crate::options::{
@@ -36,6 +35,7 @@ use crate::os::libc::uint32_t;
 use crate::path::MAXPATHL;
 use crate::regexp::{RegMatch, vim_regexec};
 use crate::strings::escaped_bytes;
+use crate::types::Key;
 
 use super::{
     OPT_FLAG_COLON, OPT_FLAG_COMMA, OPT_FLAG_EXPAND, OPT_FLAG_FLAG_LIST, find_option_len,
@@ -251,15 +251,14 @@ fn take_option_name(
             }
         }
         let name = CString::new(&line[arg + 1..*p]).unwrap_or_default();
-        let key = special_key_code(name.as_bytes());
-        if key.is_nul() {
+        let Some(key) = Key::from_name(name.as_bytes()) else {
             expand.context = ExpandContext::Nothing;
             return None;
-        }
+        };
         *p += 1;
         let nextchar = at(*p);
         // The two termcap bytes the key code packs.
-        let [lo, hi] = termcap_name(key);
+        let [lo, hi] = key.termcap_name();
         NAME.set([b't', b'_', lo, hi]);
         return Some((nextchar, OPT_ALEPH, 0, true));
     }

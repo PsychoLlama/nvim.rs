@@ -110,19 +110,19 @@ pub(crate) fn set_maparg_lhs_rhs(
     // pair.
     // The fixed buffer upstream reads a mapping's lhs into.
     const LHS_ROOM: usize = 128;
-    let mut did_simplify = false;
-    let flags = REPTERM_FROM_PART | REPTERM_DO_LT;
-    let nosimp = flags | REPTERM_NO_SIMPLIFY;
+    let flags = ReplaceFlags::FROM_PART | ReplaceFlags::DO_LT;
+    let nosimp = flags | ReplaceFlags::NO_SIMPLIFY;
     let lhs = orig_lhs;
-    let simplify = Some(&mut did_simplify);
-    let Some(replaced) = replace_termcodes(lhs, 0, flags, simplify, cpo, Some(LHS_ROOM)) else {
+    let Some((replaced, did_simplify)) =
+        replace_termcodes_simplified(lhs, 0, flags, cpo, Some(LHS_ROOM))
+    else {
         return false;
     };
     let replaced = c_prefix(&replaced);
     args.lhs_len = replaced.len();
     args.lhs = MapStr::new(&replaced[..replaced.len().min(MAXMAPLEN)]);
     if did_simplify {
-        let Some(alt) = replace_termcodes(lhs, 0, nosimp, None, cpo, Some(LHS_ROOM)) else {
+        let Some(alt) = replace_termcodes(lhs, 0, nosimp, cpo, Some(LHS_ROOM)) else {
             return false;
         };
         let alt = c_prefix(&alt);
@@ -181,8 +181,8 @@ pub(crate) fn set_maparg_rhs(
         // "<Nop>" means nothing.
         MapStr::empty()
     } else {
-        let dolt = REPTERM_DO_LT;
-        let replaced = replace_termcodes(orig_rhs, sid, dolt, None, cpo, None).unwrap_or_default();
+        let dolt = ReplaceFlags::DO_LT;
+        let replaced = replace_termcodes(orig_rhs, sid, dolt, cpo, None).unwrap_or_default();
         MapStr::new(c_prefix(&replaced))
     };
     // "<Nop>" is a noop, and so is a single ^V: `replace_termcodes` may

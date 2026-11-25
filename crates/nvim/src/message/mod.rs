@@ -102,7 +102,7 @@ use crate::highlight_group::{
 };
 use crate::input::get_keystroke;
 use crate::keycodes::KS_MODIFIER;
-use crate::keycodes::{K_SPECIAL, get_special_key_name};
+use crate::keycodes::{K_SPECIAL, key_notation};
 use crate::log::{LOGLVL_DBG, LOGLVL_INF};
 use crate::mbyte::Codepoint;
 use crate::mbyte::{
