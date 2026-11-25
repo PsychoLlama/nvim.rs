@@ -427,7 +427,7 @@ impl msgpack::Decode<Building> for BodyWalk<'_> {
             self.store(parent, Building::Value(object), is_key);
             return Building::Nothing;
         }
-        let len = token.len().unwrap_or(0) as usize;
+        let len = token.count().unwrap_or(0) as usize;
         match token.kind() {
             // A key goes straight into its slot's own storage; a value
             // collects into a string the API will hand out terminated.

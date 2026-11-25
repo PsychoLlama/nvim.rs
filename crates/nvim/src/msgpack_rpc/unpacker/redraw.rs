@@ -93,7 +93,7 @@ impl<'a> Cursor<'a> {
 
     /// An array header: how many items it announces.
     fn array(&mut self) -> Result<u32, Halt> {
-        Ok(self.next(Kind::Array)?.len().unwrap_or(0))
+        Ok(self.next(Kind::Array)?.count().unwrap_or(0))
     }
 
     /// A string (or blob): its bytes.

@@ -116,7 +116,7 @@ impl Token {
     /// The count a header or a chunk carries: an array's items, a map's
     /// pairs, the bytes of a `bin`/`str`/`ext` or of a chunk. `None` for a
     /// scalar.
-    pub const fn len(&self) -> Option<u32> {
+    pub const fn count(&self) -> Option<u32> {
         match *self {
             Token::Array(len)
             | Token::Map(len)

@@ -24,7 +24,7 @@ use core::mem;
 /// Check every invariant of the whole tree, aborting on the first violation.
 pub(crate) fn marktree_check<P: Payload>(tree: &MarkTree<P>) {
     let Some(root) = tree.root else {
-        debug_assert!(tree.n_keys == 0 as usize, "b->n_keys == 0");
+        debug_assert!(tree.n_keys == 0, "b->n_keys == 0");
         debug_assert!(tree.node_count() == 0, "b->n_nodes == 0");
         // The C's `b->id2node == NULL` arm is dead — `id2node` was a
         // one-element array, so its address was never null — and stays dead

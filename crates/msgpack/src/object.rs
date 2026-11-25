@@ -48,7 +48,7 @@ impl<D> Node<D> {
     /// Whether every child the token announced has been seen.
     fn is_complete(&self) -> bool {
         self.token
-            .len()
+            .count()
             .is_none_or(|len| self.token.kind() == Kind::Chunk || self.pos >= len as usize)
     }
 }
