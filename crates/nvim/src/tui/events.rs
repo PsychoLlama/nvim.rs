@@ -30,9 +30,9 @@ use crate::tui::negotiate::{
 use crate::tui::output::{TERMINFO_SEQ_LIMIT, flush, out, terminfo_out};
 use crate::tui::paint::invalidate;
 use crate::tui::state::TUIData;
-use crate::tui::terminfo::caps::{TERM_FROM_STATUS_LINE, TERM_TO_STATUS_LINE};
 use crate::tui::terminfo::terminfo_info_msg;
 use crate::types::{ApiString, Array, ArrayBuf, DictBuf, Integer, Object};
+use ::terminfo::Cap;
 
 /// The longest title worth sending. Terminals truncate long ones anyway, and
 /// a title that does not fit the staging buffer would be cut mid-sequence.
@@ -218,9 +218,9 @@ pub fn tui_set_title(tui: &mut TUIData, title: ApiString) {
         if tui.staging.room() < title.len() + 2 * TERMINFO_SEQ_LIMIT {
             flush(tui);
         }
-        terminfo_out(tui, TERM_TO_STATUS_LINE);
+        terminfo_out(tui, Cap::ToStatusLine);
         out(tui, title.as_bytes());
-        terminfo_out(tui, TERM_FROM_STATUS_LINE);
+        terminfo_out(tui, Cap::FromStatusLine);
     } else if tui.title_enabled {
         out(tui, b"\x1b[23;0t");
         tui.title_enabled = false;

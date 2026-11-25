@@ -22,18 +22,9 @@
 use crate::os::env::{env_exists, getenv_owned};
 use crate::tui::state::KEY_ENCODING_XTERM;
 use crate::tui::state::{KeyEncoding, TerminfoExt};
-use crate::tui::terminfo::caps::{
-    TERM_CARRIAGE_RETURN, TERM_CURSOR_INVISIBLE, TERM_CURSOR_NORMAL, TERM_ENTER_CA_MODE,
-    TERM_ENTER_ITALICS_MODE, TERM_EXIT_CA_MODE, TERM_FROM_STATUS_LINE, TERM_PARM_DOWN_CURSOR,
-    TERM_PARM_LEFT_CURSOR, TERM_PARM_RIGHT_CURSOR, TERM_PARM_UP_CURSOR, TERM_RESET_CURSOR_COLOR,
-    TERM_RESET_CURSOR_STYLE, TERM_SET_A_BACKGROUND, TERM_SET_A_FOREGROUND, TERM_SET_CURSOR_COLOR,
-    TERM_SET_CURSOR_STYLE, TERM_SET_LR_MARGIN, TERM_SET_RGB_BACKGROUND, TERM_SET_RGB_FOREGROUND,
-    TERM_SET_UNDERLINE_STYLE, TERM_TO_STATUS_LINE, TerminfoDef,
-};
-use crate::tui::terminfo::entry::TerminfoEntry;
-use crate::tui::terminfo::{is_term_family, terminfo_is_bsd_console};
+use crate::tui::terminfo::terminfo_is_bsd_console;
+use ::terminfo::{Cap, Entry, is_term_family};
 use core::ffi::{CStr, c_int};
-use std::borrow::Cow;
 
 /// The two key-encoding schemes this module chooses between. `KeyEncoding`
 /// is a bare integer alias, so name the values rather than spelling them.
@@ -71,34 +62,34 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 /// The capability in `slot` as bytes, or `None` when the description has no
 /// entry.
-fn cap(ti: &TerminfoEntry, slot: TerminfoDef) -> Option<&[u8]> {
-    ti.def(slot)
+fn cap(ti: &Entry, slot: Cap) -> Option<&[u8]> {
+    ti.get(slot)
 }
 
-fn set(ti: &mut TerminfoEntry, slot: TerminfoDef, val: &'static CStr) {
-    ti.set_def(slot, val);
+fn set(ti: &mut Entry, slot: Cap, val: &'static CStr) {
+    ti.set(slot, val.to_bytes());
 }
 
-fn set_if_empty(ti: &mut TerminfoEntry, slot: TerminfoDef, val: &'static CStr) {
+fn set_if_empty(ti: &mut Entry, slot: Cap, val: &'static CStr) {
     if !ti.has(slot) {
         set(ti, slot, val);
     }
 }
 
-fn clear(ti: &mut TerminfoEntry, slot: TerminfoDef) {
-    ti.defs[slot as usize] = None;
+fn clear(ti: &mut Entry, slot: Cap) {
+    ti.clear(slot);
 }
 
 /// Replace capability `slot` with what `trim` leaves of it, when that is
 /// less than the whole.
-fn trim(ti: &mut TerminfoEntry, slot: TerminfoDef, trim: impl FnOnce(&[u8]) -> &[u8]) {
+fn trim(ti: &mut Entry, slot: Cap, trim: impl FnOnce(&[u8]) -> &[u8]) {
     let Some(full) = cap(ti, slot) else {
         return;
     };
     let trimmed = trim(full);
     if trimmed.len() != full.len() {
         let owned = trimmed.to_vec();
-        ti.defs[slot as usize] = Some(Cow::Owned(owned));
+        ti.set(slot, owned);
     }
 }
 
@@ -183,7 +174,7 @@ pub struct Terminal {
     /// features these two grew without their descriptions keeping up.
     pub vte_version: c_int,
     pub konsole_version: c_int,
-    /// WezTerm's `$TERM_PROGRAM_VERSION`, which is a date -- hence the
+    /// WezTerm's `$Cap::ProgramVersion`, which is a date -- hence the
     /// string comparison rather than a number.
     pub wezterm_version: Option<Vec<u8>>,
     /// `$COLORTERM`. Its mere presence means at least 16 colours; two
@@ -200,8 +191,8 @@ impl Terminal {
             |v: &Option<Vec<u8>>, needle: &[u8]| v.as_deref().is_some_and(|b| contains(b, needle));
 
         let colorterm = env(c"COLORTERM");
-        let term_program = env(c"TERM_PROGRAM");
-        let term_program_version = env(c"TERM_PROGRAM_VERSION");
+        let term_program = env(c"Cap::Program");
+        let term_program_version = env(c"Cap::ProgramVersion");
         let has_xterm_version = env(c"XTERM_VERSION").is_some();
 
         let iterm_env = has(&term_program, b"iTerm.app");
@@ -274,24 +265,24 @@ impl Terminal {
     ///
     /// Either `$COLORTERM` says so, or the description carries the `Tc`/`RGB`
     /// extension, or it has both RGB setter capabilities.
-    pub fn has_truecolor(&self, ti: &TerminfoEntry) -> bool {
+    pub fn has_truecolor(&self, ti: &Entry) -> bool {
         if matches!(self.colorterm.as_deref(), Some(b"truecolor" | b"24bit")) {
             return true;
         }
-        ti.has_tc_or_rgb
-            || (cap(ti, TERM_SET_RGB_FOREGROUND).is_some()
-                && cap(ti, TERM_SET_RGB_BACKGROUND).is_some())
+        ti.truecolor()
+            || (cap(ti, Cap::SetRgbForeground).is_some()
+                && cap(ti, Cap::SetRgbBackground).is_some())
     }
 }
 
 // ------------------------------------------------------------------ patching
 
 /// Correct the description's outright errors and omissions, in place.
-pub fn patch_terminfo_bugs(ti: &mut TerminfoEntry, t: &Terminal) {
+pub fn patch_terminfo_bugs(ti: &mut Entry, t: &Terminal) {
     // A `cursor_normal` that starts by re-enabling blink, or (on the linux
     // console) ends by resetting the shape, fights nvim's own cursor
     // handling. Trim both.
-    trim(ti, TERM_CURSOR_NORMAL, |full| {
+    trim(ti, Cap::CursorNormal, |full| {
         let bytes = full.strip_prefix(SHOW_CURSOR_BLINK_PREFIX).unwrap_or(full);
         match bytes.strip_suffix(LINUX_SET_SHAPE_0) {
             Some(trimmed) if t.linuxvt => trimmed,
@@ -299,7 +290,7 @@ pub fn patch_terminfo_bugs(ti: &mut TerminfoEntry, t: &Terminal) {
         }
     });
     if t.linuxvt {
-        trim(ti, TERM_CURSOR_INVISIBLE, |full| {
+        trim(ti, Cap::CursorInvisible, |full| {
             full.strip_suffix(LINUX_SET_SHAPE_1).unwrap_or(full)
         });
     }
@@ -307,7 +298,7 @@ pub fn patch_terminfo_bugs(ti: &mut TerminfoEntry, t: &Terminal) {
     // Multiplexers and kitty advertise back-colour-erase but do not honour
     // it, leaving cleared regions painted in the wrong colour.
     if t.tmux || t.screen || t.kitty {
-        ti.bce = false;
+        ti.set_back_color_erase(false);
     }
 
     // Status-line, italics and margin capabilities descriptions routinely omit.
@@ -315,57 +306,57 @@ pub fn patch_terminfo_bugs(ti: &mut TerminfoEntry, t: &Terminal) {
         if !t.hterm {
             // hterm has no status line; leaving these unset is what stops
             // nvim trying to set a title it cannot set.
-            set_if_empty(ti, TERM_TO_STATUS_LINE, c"\x1b]0;");
-            set_if_empty(ti, TERM_FROM_STATUS_LINE, c"\x07");
+            set_if_empty(ti, Cap::ToStatusLine, c"\x1b]0;");
+            set_if_empty(ti, Cap::FromStatusLine, c"\x07");
         }
-        set_if_empty(ti, TERM_ENTER_ITALICS_MODE, c"\x1b[3m");
-        set_if_empty(ti, TERM_SET_LR_MARGIN, c"\x1b[%i%p1%d;%p2%ds");
+        set_if_empty(ti, Cap::EnterItalicsMode, c"\x1b[3m");
+        set_if_empty(ti, Cap::SetLrMargin, c"\x1b[%i%p1%d;%p2%ds");
     } else if t.rxvt {
-        set_if_empty(ti, TERM_ENTER_ITALICS_MODE, c"\x1b[3m");
-        set_if_empty(ti, TERM_TO_STATUS_LINE, c"\x1b]2");
-        set_if_empty(ti, TERM_FROM_STATUS_LINE, c"\x07");
+        set_if_empty(ti, Cap::EnterItalicsMode, c"\x1b[3m");
+        set_if_empty(ti, Cap::ToStatusLine, c"\x1b]2");
+        set_if_empty(ti, Cap::FromStatusLine, c"\x07");
         // rxvt's own alternate-screen entries do not save the cursor.
-        set(ti, TERM_ENTER_CA_MODE, c"\x1b[?1049h");
-        set(ti, TERM_EXIT_CA_MODE, c"\x1b[?1049l");
+        set(ti, Cap::EnterCaMode, c"\x1b[?1049h");
+        set(ti, Cap::ExitCaMode, c"\x1b[?1049l");
         // urxvt starts with a steady block cursor (unless configured for an
         // underline, which nothing here can see), and `\x1b[0 q` gives a
         // *blinking* block rather than that default. So "reset" sets a
         // steady block, the likeliest starting shape; and rxvt stays out of
         // the DECSCUSR list below, which would put `\x1b[0 q` back.
-        set(ti, TERM_RESET_CURSOR_STYLE, c"\x1b[2 q");
-        set(ti, TERM_SET_CURSOR_STYLE, c"\x1b[%p1%d q");
+        set(ti, Cap::ResetCursorStyle, c"\x1b[2 q");
+        set(ti, Cap::SetCursorStyle, c"\x1b[%p1%d q");
     } else if t.screen {
-        set_if_empty(ti, TERM_TO_STATUS_LINE, c"\x1b_");
-        set_if_empty(ti, TERM_FROM_STATUS_LINE, c"\x1b\\");
+        set_if_empty(ti, Cap::ToStatusLine, c"\x1b_");
+        set_if_empty(ti, Cap::FromStatusLine, c"\x1b\\");
     } else if t.tmux {
         // Deliberately not merged with the `screen` arm above: screen
         // running inside tmux matches both, and taking the `screen` arm
         // first is what leaves italics unset there. Merging the two and
         // testing `tmux` inside gives screen-in-tmux italics it has never
         // had.
-        set_if_empty(ti, TERM_TO_STATUS_LINE, c"\x1b_");
-        set_if_empty(ti, TERM_FROM_STATUS_LINE, c"\x1b\\");
-        set_if_empty(ti, TERM_ENTER_ITALICS_MODE, c"\x1b[3m");
+        set_if_empty(ti, Cap::ToStatusLine, c"\x1b_");
+        set_if_empty(ti, Cap::FromStatusLine, c"\x1b\\");
+        set_if_empty(ti, Cap::EnterItalicsMode, c"\x1b[3m");
     } else if t.interix {
-        set_if_empty(ti, TERM_CARRIAGE_RETURN, c"\r");
+        set_if_empty(ti, Cap::CarriageReturn, c"\r");
     } else if t.linuxvt {
-        set_if_empty(ti, TERM_PARM_UP_CURSOR, c"\x1b[%p1%dA");
-        set_if_empty(ti, TERM_PARM_DOWN_CURSOR, c"\x1b[%p1%dB");
-        set_if_empty(ti, TERM_PARM_RIGHT_CURSOR, c"\x1b[%p1%dC");
-        set_if_empty(ti, TERM_PARM_LEFT_CURSOR, c"\x1b[%p1%dD");
+        set_if_empty(ti, Cap::ParmUpCursor, c"\x1b[%p1%dA");
+        set_if_empty(ti, Cap::ParmDownCursor, c"\x1b[%p1%dB");
+        set_if_empty(ti, Cap::ParmRightCursor, c"\x1b[%p1%dC");
+        set_if_empty(ti, Cap::ParmLeftCursor, c"\x1b[%p1%dD");
     } else if !t.putty && t.iterm {
-        set(ti, TERM_ENTER_CA_MODE, c"\x1b[?1049h");
-        set(ti, TERM_EXIT_CA_MODE, c"\x1b[?1049l");
-        set_if_empty(ti, TERM_ENTER_ITALICS_MODE, c"\x1b[3m");
+        set(ti, Cap::EnterCaMode, c"\x1b[?1049h");
+        set(ti, Cap::ExitCaMode, c"\x1b[?1049l");
+        set_if_empty(ti, Cap::EnterItalicsMode, c"\x1b[3m");
     }
 
     // Colour counts. A description stuck at 8 or 16 colours on a terminal
     // that has had 256 for a decade is the commonest terminfo bug of all.
-    if ti.max_colors < 256 {
+    if ti.max_colors() < 256 {
         if t.true_xterm || t.iterm || t.iterm_pretending_xterm {
-            ti.max_colors = 256;
-            set(ti, TERM_SET_A_FOREGROUND, XTERM_SETAF_256_COLON);
-            set(ti, TERM_SET_A_BACKGROUND, XTERM_SETAB_256_COLON);
+            ti.set_max_colors(256);
+            set(ti, Cap::SetAForeground, XTERM_SETAF_256_COLON);
+            set(ti, Cap::SetABackground, XTERM_SETAB_256_COLON);
         } else if t.konsole_version != 0
             || t.xterm
             || t.gnome
@@ -379,21 +370,21 @@ pub fn patch_terminfo_bugs(ti: &mut TerminfoEntry, t: &Terminal) {
             || t.colorterm.as_deref().is_some_and(|c| contains(c, b"256"))
             || t.term_says_256
         {
-            ti.max_colors = 256;
-            set(ti, TERM_SET_A_FOREGROUND, XTERM_SETAF_256);
-            set(ti, TERM_SET_A_BACKGROUND, XTERM_SETAB_256);
+            ti.set_max_colors(256);
+            set(ti, Cap::SetAForeground, XTERM_SETAF_256);
+            set(ti, Cap::SetABackground, XTERM_SETAB_256);
         }
     }
-    if ti.max_colors < 16 && t.colorterm.is_some() {
-        ti.max_colors = 16;
-        set_if_empty(ti, TERM_SET_A_FOREGROUND, XTERM_SETAF_16);
-        set_if_empty(ti, TERM_SET_A_BACKGROUND, XTERM_SETAB_16);
+    if ti.max_colors() < 16 && t.colorterm.is_some() {
+        ti.set_max_colors(16);
+        set_if_empty(ti, Cap::SetAForeground, XTERM_SETAF_16);
+        set_if_empty(ti, Cap::SetABackground, XTERM_SETAB_16);
     }
 
     // These reset the cursor to a blinking block rather than to the shape it
     // had, so nvim must not use their `reset_cursor_style`.
     if t.st || (t.vte_version != 0 && t.vte_version < 3900) || t.konsole_version != 0 {
-        clear(ti, TERM_RESET_CURSOR_STYLE);
+        clear(ti, Cap::ResetCursorStyle);
     }
 
     // DECSCUSR: nearly universal, described almost nowhere.
@@ -416,17 +407,17 @@ pub fn patch_terminfo_bugs(ti: &mut TerminfoEntry, t: &Terminal) {
             || t.ghostty
             || (t.linuxvt && (t.has_xterm_version || t.colorterm.is_some())));
     if has_decscusr {
-        set(ti, TERM_SET_CURSOR_STYLE, c"\x1b[%p1%d q");
-        set(ti, TERM_RESET_CURSOR_STYLE, c"\x1b[0 q");
+        set(ti, Cap::SetCursorStyle, c"\x1b[%p1%d q");
+        set(ti, Cap::ResetCursorStyle, c"\x1b[0 q");
     } else if t.linuxvt {
         // The linux console spells cursor shape with a private sequence, and
         // numbers the shapes differently.
         set(
             ti,
-            TERM_SET_CURSOR_STYLE,
+            Cap::SetCursorStyle,
             c"\x1b[?%?%p1%{2}%<%t%{8}%e%p1%{2}%=%t%{112}%e%p1%{3}%=%t%{4}%e%p1%{4}%=%t%{4}%e%p1%{5}%=%t%{2}%e%p1%{6}%=%t%{2}%e%{0}%;%dc",
         );
-        set(ti, TERM_RESET_CURSOR_STYLE, c"\x1b[?c");
+        set(ti, Cap::ResetCursorStyle, c"\x1b[?c");
     }
 }
 
@@ -449,7 +440,7 @@ pub struct Augmentation {
 }
 
 /// Add the capabilities terminfo has no way to describe.
-pub fn augment_terminfo(ti: &mut TerminfoEntry, t: &Terminal) -> Augmentation {
+pub fn augment_terminfo(ti: &mut Entry, t: &Terminal) -> Augmentation {
     let ext = TerminfoExt {
         // Every terminal nvim supports spells alternate-font this way, and
         // terminfo has no slot for it.
@@ -478,7 +469,7 @@ pub fn augment_terminfo(ti: &mut TerminfoEntry, t: &Terminal) -> Augmentation {
         && (t.iterm || t.iterm_pretending_xterm || t.true_xterm);
     set_if_empty(
         ti,
-        TERM_SET_RGB_FOREGROUND,
+        Cap::SetRgbForeground,
         if colon_rgb {
             c"\x1b[38:2:%p1%d:%p2%d:%p3%dm"
         } else {
@@ -487,7 +478,7 @@ pub fn augment_terminfo(ti: &mut TerminfoEntry, t: &Terminal) -> Augmentation {
     );
     set_if_empty(
         ti,
-        TERM_SET_RGB_BACKGROUND,
+        Cap::SetRgbBackground,
         if colon_rgb {
             c"\x1b[48:2:%p1%d:%p2%d:%p3%dm"
         } else {
@@ -497,11 +488,11 @@ pub fn augment_terminfo(ti: &mut TerminfoEntry, t: &Terminal) -> Augmentation {
 
     // Cursor colour. iTerm uses the linux-console-style `Pl` sequence, which
     // needs wrapping when tmux is in the way; everything else uses OSC 12.
-    if cap(ti, TERM_SET_CURSOR_COLOR).is_none() {
+    if cap(ti, Cap::SetCursorColor).is_none() {
         if t.iterm || t.iterm_pretending_xterm {
             set(
                 ti,
-                TERM_SET_CURSOR_COLOR,
+                Cap::SetCursorColor,
                 if t.tmux {
                     c"\x1bPtmux;\x1b\x1b]Pl%p1%06x\x1b\\\x1b\\"
                 } else {
@@ -511,27 +502,27 @@ pub fn augment_terminfo(ti: &mut TerminfoEntry, t: &Terminal) -> Augmentation {
         } else if (t.xterm || t.hterm || t.rxvt || t.tmux || t.alacritty || t.st)
             && (t.vte_version == 0 || t.vte_version >= 3900)
         {
-            set(ti, TERM_SET_CURSOR_COLOR, c"\x1b]12;%p1%s\x07");
+            set(ti, Cap::SetCursorColor, c"\x1b]12;%p1%s\x07");
         }
     }
     let set_cursor_color_as_str =
-        cap(ti, TERM_SET_CURSOR_COLOR).is_some_and(|setter| contains(setter, b"%s"));
-    if ti.has(TERM_SET_CURSOR_COLOR) {
-        set_if_empty(ti, TERM_RESET_CURSOR_COLOR, c"\x1b]112\x07");
+        cap(ti, Cap::SetCursorColor).is_some_and(|setter| contains(setter, b"%s"));
+    if ti.has(Cap::SetCursorColor) {
+        set_if_empty(ti, Cap::ResetCursorColor, c"\x1b]112\x07");
     }
 
     Augmentation {
         can_resize_screen: t.dtterm || t.xterm || t.konsole_version != 0 || t.teraterm || t.rxvt,
-        can_set_title: cap(ti, TERM_TO_STATUS_LINE).is_some()
-            && cap(ti, TERM_FROM_STATUS_LINE).is_some(),
+        can_set_title: cap(ti, Cap::ToStatusLine).is_some()
+            && cap(ti, Cap::FromStatusLine).is_some(),
         set_cursor_color_as_str,
         // A description that already knows `set_underline_style` settles it.
         // Otherwise only versions known to have grown the feature qualify,
         // and everything else has to be asked at runtime.
-        extended_underline: cap(ti, TERM_SET_UNDERLINE_STYLE).is_some()
+        extended_underline: cap(ti, Cap::SetUnderlineStyle).is_some()
             || t.vte_version >= 5102
             || t.konsole_version >= 221170
-            || ti.su
+            || ti.extended_underline()
             || t.wezterm_version
                 .as_deref()
                 .is_some_and(|v| v > b"20210203-095643".as_slice()),

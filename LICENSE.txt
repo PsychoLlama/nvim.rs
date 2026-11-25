@@ -197,6 +197,10 @@ The externally maintained libraries used by Neovim are:
     ported to Rust as crates/regexp/src/bt/): Copyright (c) 1986 by
     University of Toronto, with the full notice retained in
     crates/regexp/src/bt/mod.rs
+  - libterminfo (NetBSD's; its parameterised-string interpreter, ported
+    to Rust as crates/terminfo/src/param.rs): 2-clause BSD license,
+    Copyright (c) 2009, 2011, 2013 The NetBSD Foundation, Inc., with the
+    full notice retained in that file
   - Lua: MIT license
   - LuaJIT: a Just-In-Time Compiler for Lua. Copyright Mike Pall. MIT license.
   - Luv: Apache 2.0 license. Linked in as a library; not ported.
@@ -205,8 +209,7 @@ The externally maintained libraries used by Neovim are:
   - libmpack (ported to Rust as crates/nvim/src/mpack/): MIT license,
     Copyright (c) 2016 Thiago de Arruda; the notice is reproduced in
     licenses/libmpack-LICENSE.txt
-  - libtermkey (ported to Rust as crates/nvim/src/tui/termkey/, with its
-    types in crates/nvim/src/types/termkey*.rs): MIT license, Copyright
+  - libtermkey (ported to Rust as crates/termkey/): MIT license, Copyright
     (c) 2007-2011 Paul Evans <leonerd@leonerd.org.uk>; the notice is
     reproduced in licenses/libtermkey-LICENSE.txt
   - libuv. Copyright Joyent, Inc. and other Node contributors. Node.js license.
@@ -224,8 +227,8 @@ The externally maintained libraries used by Neovim are:
   - xdiff (ported to Rust as crates/xdiff/): LGPL v2.1 or later,
     except xhistogram.rs: Eclipse Distribution License v1.0 (3-clause BSD),
     with the full notice retained in that file
-  - unibilium (ported to Rust as crates/nvim/src/tui/unibi.rs): LGPL v3
-    or later
+  - unibilium (ported to Rust as crates/terminfo/src/database.rs): LGPL
+    v3 or later
   - utf8proc (ported to Rust as crates/unicode/src/utf8proc/): MIT
     license, with Unicode-derived data tables under the Unicode, Inc.
     license; both notices are reproduced in licenses/utf8proc-LICENSE.md

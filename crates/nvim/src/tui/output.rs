@@ -26,11 +26,7 @@ use crate::log::{LOGLVL_ERR, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::os::fs::os_strerror;
 use crate::tui::state::{BUF_SIZE, TUIData};
-use crate::tui::terminfo::caps::{
-    TERM_COUNT, TERM_CURSOR_INVISIBLE, TERM_CURSOR_NORMAL, TerminfoDef,
-};
-use crate::tui::terminfo::param::Param;
-use crate::tui::terminfo::terminfo_fmt;
+use ::terminfo::{Cap, Param, expand_into};
 use core::ffi::{CStr, c_int};
 use std::io::Write;
 
@@ -46,13 +42,6 @@ const WRAP_BUF: usize = 32;
 /// paints the whole frame at once instead of as it arrives.
 const SYNC_START: &CStr = c"\x1b[?2026h";
 const SYNC_END: &CStr = c"\x1b[?2026l";
-
-/// terminfo's parameter stack, all nine slots empty. Capabilities that take
-/// no parameters still have to be handed one of these.
-const NO_PARAMS: [Param<'static>; 9] = [Param {
-    num: 0,
-    string: None,
-}; 9];
 
 /// Should the cursor be hidden right now? It is, while the editor is busy
 /// and whenever the editor has asked for it.
@@ -126,9 +115,8 @@ pub fn out_fmt(tui: &mut TUIData, args: core::fmt::Arguments<'_>) {
 // -------------------------------------------------------------- capabilities
 
 /// Stage capability `what`, which takes no parameters.
-pub fn terminfo_out(tui: &mut TUIData, what: TerminfoDef) {
-    let mut params = NO_PARAMS;
-    terminfo_print(tui, what, &mut params);
+pub fn terminfo_out(tui: &mut TUIData, what: Cap) {
+    terminfo_print(tui, what, &[]);
 }
 
 /// Stage `count` copies of `byte`.
@@ -152,39 +140,34 @@ pub fn out_repeat(tui: &mut TUIData, byte: u8, count: usize) {
 /// is zero, which is what a capability that ignores a parameter expects to
 /// find.
 ///
-pub fn terminfo_print_nums(tui: &mut TUIData, what: TerminfoDef, nums: &[c_int]) {
-    let mut params = NO_PARAMS;
+pub fn terminfo_print_nums(tui: &mut TUIData, what: Cap, nums: &[c_int]) {
+    let mut params = [Param::Num(0); 9];
     for (slot, &n) in params.iter_mut().zip(nums) {
-        slot.num = i64::from(n);
+        *slot = Param::from(n);
     }
-    terminfo_print(tui, what, &mut params);
+    terminfo_print(tui, what, &params[..nums.len().min(9)]);
 }
 
 /// Stage capability `what` with a single string parameter.
 ///
 /// The parameter is read during the expansion and not kept, which is why a
 /// borrow is enough.
-pub fn terminfo_print_str(tui: &mut TUIData, what: TerminfoDef, s: &CStr) {
-    let mut params = NO_PARAMS;
-    params[0].string = Some(s.to_bytes());
-    terminfo_print(tui, what, &mut params);
+pub fn terminfo_print_str(tui: &mut TUIData, what: Cap, s: &CStr) {
+    terminfo_print(tui, what, &[Param::Str(s.to_bytes())]);
 }
 
 /// Expand capability `what` against `params` and stage the result.
 ///
 /// The expansion writes straight into the staging buffer, so it is tried
 /// twice: once where the buffer stands, and -- if there was not obviously
-/// room -- again after a flush. `terminfo_fmt` consumes the parameter stack,
-/// which is why the first attempt gets a copy.
+/// room -- again after a flush.
 ///
-fn terminfo_print(tui: &mut TUIData, what: TerminfoDef, params: &mut [Param<'_>; 9]) {
-    assert!(what < TERM_COUNT, "capability {what} out of range");
-    if tui.ti.def(what).is_none_or(<[u8]>::is_empty) {
+fn terminfo_print(tui: &mut TUIData, what: Cap, params: &[Param<'_>]) {
+    if tui.ti.get(what).is_none_or(<[u8]>::is_empty) {
         return;
     }
     if tui.staging.room() > TERMINFO_SEQ_LIMIT {
-        let mut copy = *params;
-        let len = expand_staged(tui, what, &mut copy);
+        let len = expand_staged(tui, what, params);
         if len > 0 {
             tui.staging.commit(len);
             return;
@@ -200,15 +183,22 @@ fn terminfo_print(tui: &mut TUIData, what: TerminfoDef, params: &mut [Param<'_>;
 /// Expand capability `what` into the staging buffer's spare room, answering
 /// how much it wrote; [`Staging::commit`](crate::tui::state::Staging::commit)
 /// stages it.
-fn expand_staged(tui: &mut TUIData, what: TerminfoDef, params: &mut [Param<'_>; 9]) -> usize {
+fn expand_staged(tui: &mut TUIData, what: Cap, params: &[Param<'_>]) -> usize {
     let TUIData { ti, staging, .. } = tui;
-    terminfo_fmt(staging.spare(), ti.def(what).unwrap_or_default(), params)
+    terminfo_fmt(staging.spare(), ti.get(what).unwrap_or_default(), params)
+}
+
+/// Expand a parameterised capability into `buf`.
+///
+/// Returns the number of bytes written, or 0 for any failure -- an output
+/// that would not fit, or a capability that overflows the operand stack.
+fn terminfo_fmt(buf: &mut [u8], capability: &[u8], params: &[Param<'_>]) -> usize {
+    expand_into(capability, params, buf).unwrap_or(0)
 }
 
 /// Expand a no-parameter capability into `buf`, returning how much it used.
 fn fmt_into(capability: &[u8], buf: &mut [u8]) -> usize {
-    let mut params = NO_PARAMS;
-    terminfo_fmt(buf, capability, &mut params)
+    terminfo_fmt(buf, capability, &[])
 }
 
 // ------------------------------------------------------------------ flushing
@@ -223,7 +213,7 @@ fn flush_buf_start(tui: &mut TUIData, buf: &mut [u8]) -> usize {
     }
     if !tui.is_invisible {
         tui.is_invisible = true;
-        if let Some(seq) = tui.ti.def(TERM_CURSOR_INVISIBLE) {
+        if let Some(seq) = tui.ti.get(Cap::CursorInvisible) {
             return fmt_into(seq, buf);
         }
     }
@@ -242,14 +232,14 @@ fn flush_buf_end(tui: &mut TUIData, buf: &mut [u8]) -> usize {
     let want_hidden = should_invisible(tui);
     let slot = if tui.is_invisible && !want_hidden {
         tui.is_invisible = false;
-        Some(TERM_CURSOR_NORMAL)
+        Some(Cap::CursorNormal)
     } else if !tui.is_invisible && want_hidden {
         tui.is_invisible = true;
-        Some(TERM_CURSOR_INVISIBLE)
+        Some(Cap::CursorInvisible)
     } else {
         None
     };
-    if let Some(seq) = slot.and_then(|slot| tui.ti.def(slot)) {
+    if let Some(seq) = slot.and_then(|slot| tui.ti.get(slot)) {
         offset += fmt_into(seq, &mut buf[offset..]);
     }
     offset

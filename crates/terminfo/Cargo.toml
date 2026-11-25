@@ -1,0 +1,33 @@
+[package]
+name = "nvim-terminfo"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "What a terminal can do and how to say it: the terminfo database, built-in descriptions, and parameterised capabilities"
+# The database reader (src/database.rs) is a port of unibilium, under the
+# LGPL; the parameter interpreter (src/param.rs) descends from NetBSD's
+# libterminfo, under the 2-clause BSD license reproduced in that file. See
+# LICENSE.txt.
+license = "Apache-2.0 AND LGPL-3.0-or-later AND BSD-2-Clause"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "terminfo"
+
+# No dependencies: bytes in the database's format in, bytes for the terminal
+# out.
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

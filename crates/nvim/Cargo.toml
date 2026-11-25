@@ -53,6 +53,13 @@ nvim-pos = { path = "../pos" }
 # The two regular-expression engines, generic over a host the editor
 # implements (`regexp/editor.rs`); a crate of this repo's own.
 nvim-regexp = { path = "../regexp" }
+# What the terminal the TUI paints can do: the terminfo database, the
+# built-in descriptions and the parameter interpreter; a crate of this
+# repo's own.
+nvim-terminfo = { path = "../terminfo" }
+# What the terminal sends back: its bytes read as keys, mouse events and
+# reports (libtermkey, ported); a crate of this repo's own.
+nvim-termkey = { path = "../termkey" }
 # The terminal emulator behind `:terminal`: libvterm, ported; a crate of
 # this repo's own.
 nvim-vterm = { path = "../vterm" }
@@ -169,10 +176,9 @@ ptr_as_ptr = "deny"
 # Starting a thread or installing a panic hook: the paths off the main thread
 # that `GlobalCell`'s soundness rests on keeping audited (clippy.toml).
 disallowed_methods = "deny"
-# `tui/tui.rs`, `vterm/vterm.rs`, `tui/termkey/termkey.rs`,
-# `viml/parser/parser.rs` and `types/types.rs` are ports of upstream's
-# `tui/tui.c`, `vterm/vterm.c`, `tui/termkey/termkey.c`, `viml/parser/parser.c`
-# and `types_defs.h`. The repeated name is the mapping back to the C, which is
+# `tui/tui.rs`, `vterm/vterm.rs`, `viml/parser/parser.rs` and
+# `types/types.rs` are ports of upstream's `tui/tui.c`, `vterm/vterm.c`,
+# `viml/parser/parser.c` and `types_defs.h`. The repeated name is the mapping back to the C, which is
 # worth more than the nesting costs.
 module_inception = "allow"
 # A guard marked `#[clippy::has_significant_drop]` (a memline line, a slot's

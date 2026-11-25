@@ -44,25 +44,18 @@ use crate::msgpack_rpc::channel::rpc_send_event;
 use crate::option::vars::{p_ttimeout, p_ttm};
 use crate::os::libc::{STDIN_FILENO, termios};
 use crate::startup::{UI_CLIENT_CHANNEL_ID, os_exit};
-use crate::tui::keys::{KEYMOD_RECOGNIZED, modified_utf8, mouse_event, simple_utf8};
+use crate::tui::keys::{KEYMOD_RECOGNIZED, KeyText, modified_utf8, mouse_event, simple_utf8};
 use crate::tui::negotiate::{
     tui_enable_extended_underline, tui_handle_term_mode, tui_query_bg_color, tui_tk_ti_getstr,
 };
 use crate::tui::state::{KEY_BUFFER_SIZE, TermInput, TermInputCallbacks, TermMode, TermModeState};
 use crate::tui::state::{KEY_ENCODING_KITTY, TUIData};
-use crate::tui::terminfo::entry::TerminfoEntry;
-use crate::tui::termkey::termkey::{
-    TERMKEY_CANON_DELBS, TERMKEY_EVENT_PRESS, TERMKEY_EVENT_REPEAT, TERMKEY_FLAG_KEEPC0,
-    TERMKEY_FLAG_NOSTART, TERMKEY_FLAG_UTF8, TERMKEY_RES_AGAIN, TERMKEY_RES_KEY, TERMKEY_TYPE_APC,
-    TERMKEY_TYPE_DCS, TERMKEY_TYPE_FUNCTION, TERMKEY_TYPE_KEYSYM, TERMKEY_TYPE_MODEREPORT,
-    TERMKEY_TYPE_MOUSE, TERMKEY_TYPE_OSC, TERMKEY_TYPE_UNICODE, TERMKEY_TYPE_UNKNOWN_CSI, TermKey,
-    csi_param_value, interpret_modereport,
-};
-use crate::tui::termkey::types::TermKeyKey;
 use crate::tui::tui::{Handles, tui_set_size, with_started_tui};
 use crate::types::builders::ArrayBuf;
 use crate::types::{ApiString, Array, Integer, Object};
 use ::libc::tcgetattr;
+use ::terminfo::Entry;
+use ::termkey::{Canon, EventKind, Flags, Key, Read, Reader, UnknownCsi};
 use core::ffi::{CStr, c_int};
 use core::fmt::Write;
 
@@ -90,6 +83,11 @@ const END_PASTE: &[u8; 6] = b"\x1b[201~";
 /// What a terminal reporting focus sends when its window gains or loses it.
 const FOCUS_GAINED: &[u8; 3] = b"\x1b[I";
 const FOCUS_LOST: &[u8; 3] = b"\x1b[O";
+
+/// What introduces each kind of string a terminal answers a query with.
+const OSC: &[u8; 2] = b"\x1b]";
+const DCS: &[u8; 2] = b"\x1bP";
+const APC: &[u8; 2] = b"\x1b_";
 
 /// How long to sit on background-colour queries before making another.
 const BG_QUERY_DELAY_MS: u64 = 100;
@@ -131,7 +129,7 @@ impl TermInput {
 /// `handles` are the started TUI's own, pinned: the timers and the read
 /// stream registered here keep their addresses, and their callbacks look
 /// the TUI up again rather than carrying one.
-pub fn tinput_init(input: &mut TermInput, handles: &Handles, ti: &TerminfoEntry) {
+pub fn tinput_init(input: &mut TermInput, handles: &Handles, ti: &Entry) {
     assert!(input.tk.is_none(), "input layer initialised twice");
     input.paste = PASTE_NONE;
     input.in_fd = STDIN_FILENO;
@@ -142,25 +140,21 @@ pub fn tinput_init(input: &mut TermInput, handles: &Handles, ti: &TerminfoEntry)
     // every handle.
     unsafe { handles.read_stream().open_fd(input.in_fd) };
 
-    // UTF-8 because that is all nvim reads; C0 kept because the editor wants
-    // the control characters themselves rather than termkey's names for
-    // them; NOSTART because starting is separate, below.
-    let mut tk = TermKey::new(
-        None,
-        (TERMKEY_FLAG_UTF8 | TERMKEY_FLAG_NOSTART | TERMKEY_FLAG_KEEPC0) as c_int,
-    );
-    tk.set_buffer_size(INPUT_BUFFER_SIZE);
     // The line discipline's erase character decides what backspace is,
     // whatever terminfo says; it is read once, here, before termkey loads
     // its keys.
     let erase = stty_erase(input.in_fd);
-    tk.set_terminfo_hook(Box::new(move |name, value| {
-        tui_tk_ti_getstr(erase, name, value)
-    }));
-    tk.start(Some(ti));
+    // UTF-8 because that is all nvim reads; C0 kept because the editor wants
+    // the control characters themselves rather than termkey's names for
+    // them.
+    let mut tk =
+        Reader::for_terminal_with(Some(ti), Flags::UTF8 | Flags::KEEPC0, move |name, value| {
+            tui_tk_ti_getstr(erase, name, value)
+        });
+    tk.set_buffer_size(INPUT_BUFFER_SIZE);
     // Backspace and delete are one key as far as the editor is concerned,
     // whichever byte this terminal sends for it.
-    tk.set_canonflags(tk.canonflags() | TERMKEY_CANON_DELBS as c_int);
+    tk.set_canon(tk.canon() | Canon::DELBS);
     input.tk = Some(tk);
 
     // SAFETY: the editor's loop, and the TUI's own two timers.
@@ -392,21 +386,20 @@ fn take_one_sequence(tui: &mut TUIData, rest: &[u8]) -> usize {
     }
     let tk = parser(input);
     grow_parser_buffer(tk, count);
-    let pushed = tk
-        .push_bytes(&rest[..count])
-        .expect("the parser's buffer was grown to fit");
+    let pushed = tk.push_bytes(&rest[..count]);
+    assert!(pushed > 0, "the parser's buffer was grown to fit");
     tk_getkeys(tui, false);
     pushed
 }
 
 /// The input layer's parser, which exists from [`tinput_init`] to
 /// [`tinput_destroy`].
-fn parser(input: &mut TermInput) -> &mut TermKey {
+fn parser(input: &mut TermInput) -> &mut Reader {
     input.tk.as_mut().expect("the input layer is initialised")
 }
 
 /// Make room in the parser's buffer for `wanted` more bytes.
-fn grow_parser_buffer(tk: &mut TermKey, wanted: usize) {
+fn grow_parser_buffer(tk: &mut Reader, wanted: usize) {
     let remaining = tk.buffer_remaining();
     if wanted <= remaining {
         return;
@@ -416,7 +409,7 @@ fn grow_parser_buffer(tk: &mut TermKey, wanted: usize) {
 }
 
 /// Give back the room a burst of input needed.
-fn shrink_parser_buffer(tk: &mut TermKey) {
+fn shrink_parser_buffer(tk: &mut Reader) {
     let size = tk.buffer_size();
     let used = size - tk.buffer_remaining();
     if used < INPUT_BUFFER_SIZE && size > INPUT_BUFFER_SIZE {
@@ -431,23 +424,28 @@ fn shrink_parser_buffer(tk: &mut TermKey) {
 /// `force` takes an incomplete sequence as whatever it already spells, which
 /// is how a lone `<Esc>` eventually arrives.
 fn tk_getkeys(tui: &mut TUIData, force: bool) {
-    let mut key = TermKeyKey::default();
-    let result = loop {
+    let half_read = loop {
         let tk = parser(&mut tui.input);
-        let result = if force {
-            tk.getkey_force(&mut key)
+        let read = if force {
+            tk.read_forced().map_or(Read::None, Read::Key)
         } else {
-            tk.getkey(&mut key)
+            tk.read()
         };
-        if result != TERMKEY_RES_KEY {
-            break result;
-        }
+        let key = match read {
+            Read::Key(key) => key,
+            Read::Again => break true,
+            Read::None => break false,
+        };
         // A key going up is not something the editor has a notion of.
-        if key.event == TERMKEY_EVENT_PRESS || key.event == TERMKEY_EVENT_REPEAT {
-            dispatch_key(tui, &key);
+        if !matches!(key.event(), EventKind::Press | EventKind::Repeat) {
+            continue;
         }
+        // The key borrows the parser, and so the TUI: what it asks for is
+        // worked out first and acted on once the key is let go.
+        let said = Said::by(&key);
+        dispatch(tui, said);
     };
-    if result != TERMKEY_RES_AGAIN {
+    if !half_read {
         return;
     }
     // Half a sequence: either it is worth waiting for the rest, or
@@ -459,26 +457,83 @@ fn tk_getkeys(tui: &mut TUIData, force: bool) {
     }
 }
 
-/// Send `key` where it belongs: to the editor, or to the TUI.
-fn dispatch_key(tui: &mut TUIData, key: &TermKeyKey) {
-    match key.kind {
-        TERMKEY_TYPE_UNICODE if key.modifiers & KEYMOD_RECOGNIZED == 0 => {
-            tinput_enqueue(&mut tui.input, simple_utf8(key).as_bytes());
-        }
-        TERMKEY_TYPE_UNICODE | TERMKEY_TYPE_FUNCTION | TERMKEY_TYPE_KEYSYM => {
-            tinput_enqueue(&mut tui.input, modified_utf8(key).as_bytes());
-        }
-        TERMKEY_TYPE_MOUSE => {
-            if let Some(text) = mouse_event(key) {
-                tinput_enqueue(&mut tui.input, text.as_bytes());
+/// What a key asks of the TUI, copied out of the parser's buffers.
+#[derive(Debug)]
+enum Said {
+    /// Typed: the key's name, for the editor.
+    Typed(KeyText),
+    /// The terminal answering a question about one of its modes.
+    ModeReport {
+        mode: TermMode,
+        state: TermModeState,
+    },
+    /// Anything else the terminal says in a CSI sequence: the values of its
+    /// parameters, its final byte and its private-use marker.
+    Csi {
+        args: Vec<c_int>,
+        command: u8,
+        initial: u8,
+    },
+    /// Everything the terminal says outside a CSI sequence: the string, and
+    /// the introducer of its kind.
+    Response {
+        introducer: &'static [u8; 2],
+        text: Vec<u8>,
+    },
+    /// Nothing the editor or the TUI has a use for.
+    Nothing,
+}
+
+impl Said {
+    fn by(key: &Key<'_>) -> Self {
+        match *key {
+            Key::Char { modifiers, .. } if !modifiers.intersects(KEYMOD_RECOGNIZED) => {
+                Said::Typed(simple_utf8(key))
             }
+            Key::Char { .. } | Key::Function { .. } | Key::Sym { .. } => {
+                Said::Typed(modified_utf8(key))
+            }
+            Key::Mouse { .. } => mouse_event(key).map_or(Said::Nothing, Said::Typed),
+            Key::ModeReport { mode, value, .. } => Said::ModeReport {
+                mode: TermMode::from(mode),
+                state: TermModeState::from(value),
+            },
+            Key::UnknownCsi(csi) => Said::csi(&csi),
+            Key::Osc(text) => Said::response(OSC, text),
+            Key::Dcs(text) => Said::response(DCS, text),
+            Key::Apc(text) => Said::response(APC, text),
+            Key::Position { .. } => Said::Nothing,
         }
-        TERMKEY_TYPE_MODEREPORT => handle_modereport(tui, key),
-        TERMKEY_TYPE_UNKNOWN_CSI => handle_unknown_csi(tui, key),
-        TERMKEY_TYPE_OSC | TERMKEY_TYPE_DCS | TERMKEY_TYPE_APC => {
-            handle_term_response(tui, key);
+    }
+
+    fn csi(csi: &UnknownCsi<'_>) -> Self {
+        Said::Csi {
+            args: csi.values().collect(),
+            command: csi.final_byte(),
+            initial: csi.initial(),
         }
-        _ => {}
+    }
+
+    fn response(introducer: &'static [u8; 2], text: &[u8]) -> Self {
+        Said::Response {
+            introducer,
+            text: text.to_vec(),
+        }
+    }
+}
+
+/// Send what a key said where it belongs: to the editor, or to the TUI.
+fn dispatch(tui: &mut TUIData, said: Said) {
+    match said {
+        Said::Typed(text) => tinput_enqueue(&mut tui.input, text.as_bytes()),
+        Said::ModeReport { mode, state } => tui_handle_term_mode(tui, mode, state),
+        Said::Csi {
+            args,
+            command,
+            initial,
+        } => handle_unknown_csi(tui, &args, command, initial),
+        Said::Response { introducer, text } => handle_term_response(tui, introducer, &text),
+        Said::Nothing => {}
     }
 }
 
@@ -543,31 +598,14 @@ fn handle_bracketed_paste(input: &mut TermInput, data: &[u8]) -> (usize, bool) {
     (START_PASTE.len(), false)
 }
 
-/// The terminal answering a question about one of its modes.
-fn handle_modereport(tui: &mut TUIData, key: &TermKeyKey) {
-    // Both are unpacked from bytes, so neither is ever negative.
-    if let Some((_initial, mode, value)) = interpret_modereport(key)
-        && let (Ok(mode), Ok(value)) = (TermMode::try_from(mode), TermModeState::try_from(value))
-    {
-        tui_handle_term_mode(tui, mode, value);
-    }
-}
-
-/// Anything else the terminal says in a CSI sequence.
-fn handle_unknown_csi(tui: &mut TUIData, key: &TermKeyKey) {
-    // The sequence's parameters are read out of the parser's buffer into
-    // values here, so nothing borrows the parser while the TUI is reached.
-    let Some(csi) = tui.input.tk.as_ref().and_then(|tk| tk.interpret_csi(key)) else {
-        return;
-    };
-    let args: Vec<c_int> = csi.params().iter().map(|&p| csi_param_value(p)).collect();
-    let initial = (csi.command >> 8 & 0xff) as u8;
-    let command = (csi.command & 0xff) as u8;
+/// Anything else the terminal says in a CSI sequence: its parameters'
+/// values, its final byte and its private-use marker.
+fn handle_unknown_csi(tui: &mut TUIData, args: &[c_int], command: u8, initial: u8) {
     match (command, initial) {
         // The terminal supports the kitty keyboard protocol, which the TUI
         // has by now asked it to speak.
         (b'u', b'?') => tui.input.key_encoding = KEY_ENCODING_KITTY,
-        (b'c', b'?') => handle_primary_device_attr(tui, &args),
+        (b'c', b'?') => handle_primary_device_attr(tui, args),
         // A resize the terminal is reporting itself.
         (b't', _) if args.len() == 5 => {
             if args[0] == REPORT_SIZE_IN_CELLS {
@@ -626,37 +664,19 @@ fn handle_primary_device_attr(tui: &mut TUIData, params: &[c_int]) {
 
 /// Everything the terminal says outside a CSI sequence: the answers to
 /// colour and capability queries, and whatever else it volunteers.
-fn handle_term_response(tui: &mut TUIData, key: &TermKeyKey) {
-    // The string is copied out of the parser before the TUI is reached.
-    let Some(text) = tui
-        .input
-        .tk
-        .as_ref()
-        .and_then(|tk| tk.interpret_string(key))
-        .map(<[u8]>::to_vec)
-    else {
-        return;
-    };
-
+/// `introducer` says which kind of string `text` came in.
+fn handle_term_response(tui: &mut TUIData, introducer: &[u8; 2], text: &[u8]) {
     // A terminal that answers the underline-style query with a style has
     // extended underlines, whatever its terminfo entry says.
-    if key.kind == TERMKEY_TYPE_DCS
-        && (text.starts_with(b"1$r4:3m") || text.starts_with(b"1$r0;4:3m"))
-    {
+    if introducer == DCS && (text.starts_with(b"1$r4:3m") || text.starts_with(b"1$r0;4:3m")) {
         tui_enable_extended_underline(tui);
     }
 
     // The editor is told what was said, introducer and all, so that a
     // plugin can recognise the answer to its own query.
-    let introducer: &[u8] = match key.kind {
-        TERMKEY_TYPE_OSC => b"\x1b]",
-        TERMKEY_TYPE_DCS => b"\x1bP",
-        TERMKEY_TYPE_APC => b"\x1b_",
-        _ => unreachable!("not a key carrying a string"),
-    };
     let mut response = Vec::with_capacity(introducer.len() + text.len());
     response.extend_from_slice(introducer);
-    response.extend_from_slice(&text);
+    response.extend_from_slice(text);
     send_term_event(&mut response);
 }
 

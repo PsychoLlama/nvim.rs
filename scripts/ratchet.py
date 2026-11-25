@@ -1207,7 +1207,7 @@ PERIMETER = {
 #
 # The bar is PERIMETER's first bullet and nothing softer: the layout is
 # defined by a library this tree links against or ports with its C ABI intact
-# (libuv, libtermkey, LuaJIT, libc), so `#[repr(C)]` here is that
+# (libuv, LuaJIT, libc), so `#[repr(C)]` here is that
 # library's interface and not transpiler residue. A type this tree defines
 # and only this tree reads does *not* qualify however C-shaped it looks --
 # `api/keysets.rs` is written through byte offsets by our own generated
@@ -1219,8 +1219,6 @@ PERIMETER = {
 FOREIGN_ABI_TYPES = {
     "crates/nvim/src/event/uv.rs": "libuv's own structs: the loop, handles, "
     "requests and process options, all registered with the library by address",
-    "crates/nvim/src/tui/termkey/types.rs": "libtermkey's instance and driver, "
-    "ported with its ABI intact and driven from `tui/`",
     "crates/nvim/src/lua/abi.rs": "LuaJIT's `lua_State`, `luaL_Buffer` and "
     "`luaL_Reg` -- the interpreter defines every one of them",
     "crates/nvim/src/os/libc.rs": "the C library's nominal aggregates, "
@@ -2288,10 +2286,10 @@ COPY_KEEPERS = {
     "crates/nvim/src/syntax/mod.rs::SynGroup": "value",
     "crates/nvim/src/syntax/mod.rs::PatOffsets": "value",
     "crates/nvim/src/textformat/para.rs::Leader": "value",
-    "crates/nvim/src/tui/terminfo/param.rs::Param": "value",
-    "crates/nvim/src/tui/terminfo/param.rs::Slot": "value",
-    "crates/nvim/src/tui/termkey/keyinfo.rs::keyinfo": "value",
-    "crates/nvim/src/tui/termkey/types.rs": "ffi: libtermkey's key record",
+    "crates/terminfo/src/param.rs::Slot": "value",
+    "crates/termkey/src/key.rs::Utf8": "value",
+    "crates/termkey/src/key.rs::UnknownCsi": "value",
+    "crates/termkey/src/keyinfo.rs::KeyInfo": "value",
     "crates/nvim/src/tui/ugrid.rs::UCell": "value",
     "crates/nvim/src/types/buffer.rs::BufferRef": "value",
     "crates/nvim/src/types/buffer.rs::DiffLineChange": "value",

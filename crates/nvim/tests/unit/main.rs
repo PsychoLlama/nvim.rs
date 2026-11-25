@@ -114,8 +114,6 @@ mod strings_oracle;
 mod syntax;
 mod tag;
 mod tempfile;
-mod terminfo;
-mod termkey;
 mod textobject;
 mod typval;
 mod typval_dict;

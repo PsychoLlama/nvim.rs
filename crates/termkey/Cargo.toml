@@ -1,0 +1,33 @@
+[package]
+name = "nvim-termkey"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Terminal input bytes to key, mouse and report events: libtermkey, in safe Rust"
+# A port of libtermkey, under its MIT license; the notice is in
+# licenses/libtermkey-LICENSE.txt. See LICENSE.txt.
+license = "Apache-2.0 AND MIT"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "termkey"
+
+[dependencies]
+# The terminal's description, for the sequences it says its special keys
+# send.
+nvim-terminfo = { path = "../terminfo" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

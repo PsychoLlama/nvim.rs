@@ -16,7 +16,7 @@ reader who is not a specialist: what each row holds, the contract that keeps
 it sound, and what would retire it.
 
 Today: **1,406** unchecked statements inside the perimeter (62 files),
-**0** outside it (0 files, of 1,391 measured). It was 138,877 when this
+**0** outside it (0 files, of 1,394 measured). It was 138,877 when this
 file was written, at the end of phase 23's slice 15 — in _lines_, which is what
 this metric counted until phase 31 changed the unit to statements.
 
@@ -269,7 +269,7 @@ everything; `lua/mod.rs` and `lua/executor/mod.rs` (over `lua/ffi.rs`,
 `tui/mod.rs` (over its four handle files); and `eval/mod.rs` and
 `eval/typval/mod.rs` (over `eval/typval/{handle,store}.rs`). Every other module file
 forbids — `charset/`, `getchar/`, `mbyte/`, `startup/`, `strings/`,
-`tui/termkey/`, `terminal/`, `memfile/` and `marktree/` among the last, each in
+`terminal/`, `memfile/` and `marktree/` among the last, each in
 the commit that finished the last of its descendants. This is the same rule as
 "take a `mod.rs` last", stated for the attribute rather than for the lint.
 
@@ -292,15 +292,14 @@ population it structurally cannot describe: the type definitions of the
 libraries this tree links or ports with their C ABI intact. c2rust hoisted
 each library's structs into a per-library file under `types/`; they now live
 beside the code that calls the library — a `uv_loop_t`'s layout in
-`event/uv.rs` next to the `uv_run` that needs it, a `TermKey`'s in
-`tui/termkey/types.rs` next to termkey's parser. Those files hold **zero**
+`event/uv.rs` next to the `uv_run` that needs it. Those files hold **zero**
 unchecked lines, so a file row would be rejected by `check_perimeter`; some
 sit inside a perimeter module anyway (`event/`, `os/`). Either way their
-`#[repr(C)]` is libuv's and libtermkey's layout, not this tree's.
+`#[repr(C)]` is the library's layout, not this tree's.
 
 `FOREIGN_ABI_TYPES` in `scripts/ratchet.py` names them, on exactly the "a
 foreign ABI" bullet above and nothing softer: `event/uv.rs`,
-`tui/termkey/types.rs`, `lua/abi.rs`, `os/libc.rs`, and
+`lua/abi.rs`, `os/libc.rs`, and
 the two perimeter files a one-struct type joined (`event/libuv_proc.rs`'s
 `LibuvProc`, `os/pty_proc_unix/mod.rs`'s `PtyProc`). It splits
 one metric in two:

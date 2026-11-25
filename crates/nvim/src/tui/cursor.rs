@@ -22,10 +22,8 @@ use crate::narrow::number_as_int;
 use crate::os::libc::int32_t;
 use crate::tui::output::{terminfo_out, terminfo_print_nums, terminfo_print_str};
 use crate::tui::state::TUIData;
-use crate::tui::terminfo::caps::{
-    TERM_RESET_CURSOR_COLOR, TERM_RESET_CURSOR_STYLE, TERM_SET_CURSOR_COLOR, TERM_SET_CURSOR_STYLE,
-};
 use crate::types::{ApiDict, ApiString, Object};
+use ::terminfo::Cap;
 use core::ffi::{CStr, c_int};
 
 /// Does the editor want the TUI driving cursor style at all? `'guicursor'`
@@ -96,7 +94,7 @@ pub fn decode_cursor_entry(args: &ApiDict) -> CursorEntry {
 
 /// Put the cursor style back to the terminal's default.
 pub fn reset_style(tui: &mut TUIData) {
-    terminfo_out(tui, TERM_RESET_CURSOR_STYLE);
+    terminfo_out(tui, Cap::ResetCursorStyle);
 }
 
 /// Emit the cursor the editor wants for `mode`.
@@ -108,7 +106,7 @@ pub fn set_mode(tui: &mut TUIData, mode: usize) {
     // `mode` indexes the fixed-size shape array, whose bounds Rust checks.
     let entry = tui.cursor_shapes[mode].clone();
     apply_color(tui, &entry);
-    terminfo_print_nums(tui, TERM_SET_CURSOR_STYLE, &[decscusr_code(&entry)]);
+    terminfo_print_nums(tui, Cap::SetCursorStyle, &[decscusr_code(&entry)]);
 }
 
 /// Colour the cursor to match the highlight group its mode names, or undo a
@@ -126,7 +124,7 @@ fn apply_color(tui: &mut TUIData, entry: &CursorEntry) {
         if entry.id == 0 && (tui.want_invisible || tui.cursor_has_color) {
             tui.want_invisible = false;
             tui.cursor_has_color = false;
-            terminfo_out(tui, TERM_RESET_CURSOR_COLOR);
+            terminfo_out(tui, Cap::ResetCursorColor);
         }
         return;
     }
@@ -140,7 +138,7 @@ fn apply_color(tui: &mut TUIData, entry: &CursorEntry) {
     if ae_attr.has(HlAttrFlags::INVERSE) {
         // The terminal's own inverse video is the cursor; any colour we set
         // would fight it.
-        terminfo_out(tui, TERM_RESET_CURSOR_COLOR);
+        terminfo_out(tui, Cap::ResetCursorColor);
     } else if bg_color >= 0 as RgbValue {
         // Some terminals want `#rrggbb`, the rest a bare number; which one
         // was settled when the description was augmented.
@@ -154,9 +152,9 @@ fn apply_color(tui: &mut TUIData, entry: &CursorEntry) {
                 hex[1 + as_index(i)] = char::from_digit(nibble, 16).unwrap_or('0') as u8;
             }
             let s = CStr::from_bytes_with_nul(&hex).expect("hex buffer is NUL-terminated");
-            terminfo_print_str(tui, TERM_SET_CURSOR_COLOR, s);
+            terminfo_print_str(tui, Cap::SetCursorColor, s);
         } else {
-            terminfo_print_nums(tui, TERM_SET_CURSOR_COLOR, &[bg_color as c_int]);
+            terminfo_print_nums(tui, Cap::SetCursorColor, &[bg_color as c_int]);
         }
         tui.cursor_has_color = true;
     }

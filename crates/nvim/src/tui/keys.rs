@@ -1,7 +1,7 @@
 //! Naming keys.
 //!
-//! What termkey hands back is a [`TermKeyKey`]: a type, a codepoint or a
-//! symbol, and modifier bits. What the editor reads is text — `a`, `<C-A>`,
+//! What termkey hands back is a [`Key`]: a character, a symbol or a report,
+//! and modifier bits. What the editor reads is text — `a`, `<C-A>`,
 //! `<LeftDrag><12,4>`. Turning the first into the second is all this module
 //! does; the bytes it produces go to the editor unchanged, so the spellings
 //! here are the ones `:help key-notation` documents.
@@ -13,28 +13,25 @@
 #![forbid(unsafe_code)]
 
 use crate::global_cell::GlobalCell;
-use crate::tui::termkey::termkey::{
-    TERMKEY_FORMAT_ALTISMETA, TERMKEY_FORMAT_WRAPBRACKET, TERMKEY_KEYMOD_ALT, TERMKEY_KEYMOD_CTRL,
-    TERMKEY_KEYMOD_SHIFT, TERMKEY_MOUSE_DRAG, TERMKEY_MOUSE_PRESS, TERMKEY_MOUSE_RELEASE,
-    TERMKEY_SYM_SUSPEND, TERMKEY_TYPE_KEYSYM, TERMKEY_TYPE_UNICODE, interpret_mouse, strfkey,
-};
-use crate::tui::termkey::types::TermKeyKey;
+use ::termkey::{Format, Key, Modifiers, MouseEvent, Sym};
 use core::ffi::c_int;
 use core::fmt::Write;
 
-/// The modifiers termkey reports, as the bits a key carries them in.
-const MOD_SHIFT: c_int = TERMKEY_KEYMOD_SHIFT;
-const MOD_ALT: c_int = TERMKEY_KEYMOD_ALT;
-const MOD_CTRL: c_int = TERMKEY_KEYMOD_CTRL;
+/// The modifiers termkey names.
+const MOD_SHIFT: Modifiers = Modifiers::SHIFT;
+const MOD_ALT: Modifiers = Modifiers::ALT;
+const MOD_CTRL: Modifiers = Modifiers::CTRL;
 
-/// The modifiers termkey does not report, in the same bits the kitty
+/// The modifiers termkey does not name, in the same bits the kitty
 /// keyboard protocol sends them.
-const MOD_SUPER: c_int = 8;
-const MOD_META: c_int = 32;
+const MOD_SUPER: Modifiers = Modifiers::from_bits(8);
+const MOD_META: Modifiers = Modifiers::from_bits(32);
 
 /// Every modifier this layer can name. A key carrying none of them is
 /// ordinary text and needs no `<>` around it.
-pub(super) const KEYMOD_RECOGNIZED: c_int = MOD_SHIFT | MOD_ALT | MOD_CTRL | MOD_SUPER | MOD_META;
+pub(super) const KEYMOD_RECOGNIZED: Modifiers = Modifiers::from_bits(
+    MOD_SHIFT.bits() | MOD_ALT.bits() | MOD_CTRL.bits() | MOD_SUPER.bits() | MOD_META.bits(),
+);
 
 /// The private-use area, where the kitty keyboard protocol puts the keys
 /// Unicode has no codepoint for.
@@ -42,7 +39,7 @@ const PRIVATE_USE: core::ops::RangeInclusive<c_int> = 0xe000..=0xf8ff;
 
 /// How termkey is asked to spell a key: alt as meta, and the whole thing
 /// wrapped in `<>`.
-const KEY_FORMAT: core::ffi::c_uint = TERMKEY_FORMAT_ALTISMETA | TERMKEY_FORMAT_WRAPBRACKET;
+const KEY_FORMAT: Format = Format::ALTISMETA.with(Format::WRAPBRACKET);
 
 // ------------------------------------------------------------------- buffer
 
@@ -108,10 +105,10 @@ impl Write for KeyText {
 
 // ---------------------------------------------------------------- modifiers
 
-/// The modifiers termkey reports, in the order the editor spells them.
-fn write_modifiers(key: &TermKeyKey, text: &mut KeyText) {
-    for (bit, name) in [(MOD_SHIFT, "S-"), (MOD_ALT, "A-"), (MOD_CTRL, "C-")] {
-        if key.modifiers & bit != 0 {
+/// The modifiers termkey names, in the order the editor spells them.
+fn write_modifiers(modifiers: Modifiers, text: &mut KeyText) {
+    for (modifier, name) in [(MOD_SHIFT, "S-"), (MOD_ALT, "A-"), (MOD_CTRL, "C-")] {
+        if modifiers.contains(modifier) {
             text.push_str(name);
         }
     }
@@ -119,11 +116,8 @@ fn write_modifiers(key: &TermKeyKey, text: &mut KeyText) {
 
 /// The modifiers only the kitty keyboard protocol reports, which termkey
 /// passes through as bits without naming.
-fn more_modifiers(key: &TermKeyKey) -> &'static str {
-    match (
-        key.modifiers & MOD_SUPER != 0,
-        key.modifiers & MOD_META != 0,
-    ) {
+fn more_modifiers(modifiers: Modifiers) -> &'static str {
+    match (modifiers.contains(MOD_SUPER), modifiers.contains(MOD_META)) {
         (true, true) => "D-T-",
         (true, false) => "D-",
         (false, true) => "T-",
@@ -227,17 +221,15 @@ fn kitty_key_name(codepoint: c_int) -> Option<&'static str> {
 ///
 /// Keys outside the private-use area, and codepoints in it that the protocol
 /// does not define, are not this module's to name.
-fn kitty_protocol(key: &TermKeyKey) -> Option<KeyText> {
-    // Every caller here has already established this is a unicode key.
-    let codepoint = key.code.codepoint();
+fn kitty_protocol(codepoint: c_int, modifiers: Modifiers) -> Option<KeyText> {
     if !PRIVATE_USE.contains(&codepoint) {
         return None;
     }
     let name = kitty_key_name(codepoint)?;
     let mut text = KeyText::new();
     text.push(b'<');
-    write_modifiers(key, &mut text);
-    text.push_str(more_modifiers(key));
+    write_modifiers(modifiers, &mut text);
+    text.push_str(more_modifiers(modifiers));
     text.push_str(name);
     text.push(b'>');
     Some(text)
@@ -247,14 +239,24 @@ fn kitty_protocol(key: &TermKeyKey) -> Option<KeyText> {
 
 /// Name a key carrying no modifiers: its own UTF-8, with the one character
 /// the editor cannot read literally spelled out.
-pub(super) fn simple_utf8(key: &TermKeyKey) -> KeyText {
-    if let Some(text) = kitty_protocol(key) {
+///
+/// Only a character key has any; another kind is named as nothing.
+pub(super) fn simple_utf8(key: &Key<'_>) -> KeyText {
+    let mut text = KeyText::new();
+    let Key::Char {
+        codepoint,
+        utf8,
+        modifiers,
+        ..
+    } = *key
+    else {
+        return text;
+    };
+    if let Some(text) = kitty_protocol(codepoint, modifiers) {
         return text;
     }
-    let mut text = KeyText::new();
-    for &byte in &key.utf8 {
+    for &byte in utf8.as_bytes() {
         match byte {
-            0 => break,
             b'<' => text.push_str("<lt>"),
             byte => text.push(byte),
         }
@@ -263,40 +265,45 @@ pub(super) fn simple_utf8(key: &TermKeyKey) -> KeyText {
 }
 
 /// Name a key carrying modifiers, or one termkey has a name for.
-pub(super) fn modified_utf8(key: &TermKeyKey) -> KeyText {
-    let mut text = {
-        if key.kind == TERMKEY_TYPE_KEYSYM && key.code.sym() == TERMKEY_SYM_SUSPEND {
+pub(super) fn modified_utf8(key: &Key<'_>) -> KeyText {
+    let mut text = match *key {
+        Key::Sym {
+            sym: Sym::Suspend, ..
+        } => {
             // The editor's own suspend, rather than a key named `Suspend`.
             let mut text = KeyText::new();
             text.push_str("<C-Z>");
             text
-        } else if key.kind != TERMKEY_TYPE_UNICODE {
-            spell(key)
-        } else {
-            debug_assert!(key.modifiers != 0, "an unmodified key is not this one");
-            if let Some(text) = kitty_protocol(key) {
+        }
+        Key::Char {
+            codepoint,
+            modifiers,
+            ..
+        } => {
+            debug_assert!(!modifiers.is_empty(), "an unmodified key is not this one");
+            if let Some(text) = kitty_protocol(codepoint, modifiers) {
                 return text;
             }
             let mut text = spell(key);
             // termkey spells a control key in its uppercase form, so the
             // shift that tells `<C-S-A>` from `<C-A>` has to be put back.
-            let codepoint = key.code.codepoint();
-            let shifted_control = key.modifiers & MOD_CTRL != 0
-                && key.modifiers & MOD_SHIFT == 0
+            let shifted_control = modifiers.contains(MOD_CTRL)
+                && !modifiers.contains(MOD_SHIFT)
                 && (c_int::from(b'A')..=c_int::from(b'Z')).contains(&codepoint);
             if shifted_control {
                 text.insert_str(1, "S-");
             }
             text
         }
+        _ => spell(key),
     };
-    text.insert_str(1, more_modifiers(key));
+    text.insert_str(1, more_modifiers(key.modifiers()));
     text
 }
 
 /// Let termkey spell `key` itself.
-fn spell(key: &TermKeyKey) -> KeyText {
-    let spelled = strfkey(key, KEY_FORMAT);
+fn spell(key: &Key<'_>) -> KeyText {
+    let spelled = key.format(KEY_FORMAT);
     assert!(spelled.len() < KEY_TEXT_MAX, "key name too long");
     let mut text = KeyText::new();
     text.buf[..spelled.len()].copy_from_slice(&spelled);
@@ -314,24 +321,31 @@ static LAST_PRESSED_BUTTON: GlobalCell<c_int> = GlobalCell::new(0);
 ///
 /// Returns `None` for the events the editor has no notation for — anything
 /// that is not a press, a drag or a release.
-pub(super) fn mouse_event(key: &TermKeyKey) -> Option<KeyText> {
-    let (event, mut button, row, col) = interpret_mouse(key)?;
+pub(super) fn mouse_event(key: &Key<'_>) -> Option<KeyText> {
+    let Key::Mouse {
+        event,
+        button,
+        line,
+        col,
+        modifiers,
+    } = *key
+    else {
+        return None;
+    };
+    let mut button = c_int::from(button);
+    let (row, col) = (c_int::from(line), c_int::from(col));
 
     // A drag or a release names no button; it is whichever one went down.
-    if (event == TERMKEY_MOUSE_RELEASE || event == TERMKEY_MOUSE_DRAG) && button == 0 {
+    if matches!(event, MouseEvent::Release | MouseEvent::Drag) && button == 0 {
         button = LAST_PRESSED_BUTTON.get();
     }
-    if button == 0 && event != TERMKEY_MOUSE_RELEASE
-        || event != TERMKEY_MOUSE_PRESS
-            && event != TERMKEY_MOUSE_DRAG
-            && event != TERMKEY_MOUSE_RELEASE
-    {
+    if button == 0 && event != MouseEvent::Release || event == MouseEvent::Unknown {
         return None;
     }
 
     let mut text = KeyText::new();
     text.push(b'<');
-    write_modifiers(key, &mut text);
+    write_modifiers(modifiers, &mut text);
     text.push_str(match button {
         1 => "Left",
         2 => "Middle",
@@ -341,7 +355,7 @@ pub(super) fn mouse_event(key: &TermKeyKey) -> Option<KeyText> {
         _ => "",
     });
     match event {
-        TERMKEY_MOUSE_PRESS => match button {
+        MouseEvent::Press => match button {
             // The wheel arrives as a press of a button that cannot be held.
             4 => text.push_str("ScrollWheelUp"),
             5 => text.push_str("ScrollWheelDown"),
@@ -352,13 +366,13 @@ pub(super) fn mouse_event(key: &TermKeyKey) -> Option<KeyText> {
                 LAST_PRESSED_BUTTON.set(button);
             }
         },
-        TERMKEY_MOUSE_DRAG => text.push_str("Drag"),
-        TERMKEY_MOUSE_RELEASE => {
+        MouseEvent::Drag => text.push_str("Drag"),
+        MouseEvent::Release => {
             // A release with nothing held is the pointer having moved.
             text.push_str(if button != 0 { "Release" } else { "MouseMove" });
             LAST_PRESSED_BUTTON.set(0);
         }
-        _ => unreachable!("mouse event {event} is not one of the three"),
+        MouseEvent::Unknown => unreachable!("an event with no reading was turned away above"),
     }
     // The terminal counts from one, the editor from zero.
     let _ = write!(text, "><{},{}>", col - 1, row - 1);

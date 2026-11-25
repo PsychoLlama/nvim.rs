@@ -11,10 +11,10 @@
 
 use crate::cursor_shape::CursorEntry;
 use crate::highlight::HlAttrs;
-use crate::tui::terminfo::entry::TerminfoEntry;
 use crate::tui::tui::Handles;
 use crate::tui::ugrid::UGrid;
 use crate::types::{Integer, OptInt};
+use ::terminfo::Entry;
 use core::ffi::{CStr, c_char, c_int};
 use std::borrow::Cow;
 use std::pin::Pin;
@@ -58,7 +58,7 @@ pub struct TUIData {
     /// in, and a pinned `!Unpin` value lends no `&mut`.
     pub handles: Pin<Box<Handles>>,
     /// This terminal's capabilities.
-    pub ti: TerminfoEntry,
+    pub ti: Entry,
     /// `$TERM`, or the name of the built-in entry standing in for it; `None`
     /// until the terminal is started and after it is stopped.
     pub term: Option<Cow<'static, CStr>>,
@@ -273,7 +273,7 @@ pub struct TermInput {
     pub ttimeoutlen: OptInt,
     /// termkey's parser, holding whatever sequence is half-read. `None`
     /// until the input layer is initialised and after it is destroyed.
-    pub tk: Option<crate::tui::termkey::termkey::TermKey>,
+    pub tk: Option<::termkey::Reader>,
     /// Keys named but not yet sent. One `nvim_input` carries as many as have
     /// accumulated by the end of a read.
     pub key_buffer: [u8; KEY_BUFFER_SIZE],

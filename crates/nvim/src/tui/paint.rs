@@ -31,16 +31,10 @@ use crate::tui::output::{
     flush, out, out_cstr, out_fmt, out_repeat, terminfo_out, terminfo_print_nums,
 };
 use crate::tui::state::{Rect, TUIData};
-use crate::tui::terminfo::caps::{
-    TERM_CARRIAGE_RETURN, TERM_CHANGE_SCROLL_REGION, TERM_CLEAR_SCREEN, TERM_CLR_EOL, TERM_CLR_EOS,
-    TERM_CURSOR_ADDRESS, TERM_CURSOR_DOWN, TERM_CURSOR_HOME, TERM_CURSOR_LEFT, TERM_CURSOR_RIGHT,
-    TERM_CURSOR_UP, TERM_DELETE_LINE, TERM_ERASE_CHARS, TERM_EXIT_ATTRIBUTE_MODE, TERM_INSERT_LINE,
-    TERM_PARM_DELETE_LINE, TERM_PARM_DOWN_CURSOR, TERM_PARM_INSERT_LINE, TERM_PARM_LEFT_CURSOR,
-    TERM_PARM_RIGHT_CURSOR, TERM_PARM_UP_CURSOR, TERM_SET_LR_MARGIN, TerminfoDef,
-};
 use crate::tui::ugrid::UCell;
 use crate::types::{ApiString, Integer, ScreenAttr, ScreenChar};
 use crate::ui::state::LineFlags;
+use ::terminfo::Cap;
 use core::ffi::c_int;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
@@ -134,7 +128,7 @@ pub(crate) fn cursor_goto(tui: &mut TUIData, row: c_int, col: c_int) {
         tui.print_attr_id = -1;
     }
     if row == 0 && col == 0 {
-        emit(tui, TERM_CURSOR_HOME, &[]);
+        emit(tui, Cap::CursorHome, &[]);
         tui.grid.goto(row, col);
         return;
     }
@@ -142,7 +136,7 @@ pub(crate) fn cursor_goto(tui: &mut TUIData, row: c_int, col: c_int) {
     // relative to it can be trusted.
     if tui.grid.row != -1 {
         if carriage_return_helps(tui, row, col) {
-            emit(tui, TERM_CARRIAGE_RETURN, &[]);
+            emit(tui, Cap::CarriageReturn, &[]);
             let grid_row = tui.grid.row;
             tui.grid.goto(grid_row, 0);
         }
@@ -156,8 +150,8 @@ pub(crate) fn cursor_goto(tui: &mut TUIData, row: c_int, col: c_int) {
                     tui,
                     tui.grid.col - col,
                     MAX_REPEATED_BACK,
-                    TERM_CURSOR_LEFT,
-                    TERM_PARM_LEFT_CURSOR,
+                    Cap::CursorLeft,
+                    Cap::ParmLeftCursor,
                 );
                 tui.grid.goto(row, col);
                 return;
@@ -166,8 +160,8 @@ pub(crate) fn cursor_goto(tui: &mut TUIData, row: c_int, col: c_int) {
                     tui,
                     col - tui.grid.col,
                     MAX_REPEATED_FORWARD,
-                    TERM_CURSOR_RIGHT,
-                    TERM_PARM_RIGHT_CURSOR,
+                    Cap::CursorRight,
+                    Cap::ParmRightCursor,
                 );
                 tui.grid.goto(row, col);
                 return;
@@ -179,8 +173,8 @@ pub(crate) fn cursor_goto(tui: &mut TUIData, row: c_int, col: c_int) {
                     tui,
                     row - tui.grid.row,
                     MAX_REPEATED_BACK,
-                    TERM_CURSOR_DOWN,
-                    TERM_PARM_DOWN_CURSOR,
+                    Cap::CursorDown,
+                    Cap::ParmDownCursor,
                 );
                 tui.grid.goto(row, col);
                 return;
@@ -189,21 +183,21 @@ pub(crate) fn cursor_goto(tui: &mut TUIData, row: c_int, col: c_int) {
                     tui,
                     tui.grid.row - row,
                     MAX_REPEATED_FORWARD,
-                    TERM_CURSOR_UP,
-                    TERM_PARM_UP_CURSOR,
+                    Cap::CursorUp,
+                    Cap::ParmUpCursor,
                 );
                 tui.grid.goto(row, col);
                 return;
             }
         }
     }
-    emit(tui, TERM_CURSOR_ADDRESS, &[row, col]);
+    emit(tui, Cap::CursorAddress, &[row, col]);
     tui.grid.goto(row, col);
 }
 
 /// Move `count` cells in one direction, as repeated single steps while that
 /// is shorter than the parameterised form.
-fn step(tui: &mut TUIData, count: c_int, max_repeats: c_int, one: TerminfoDef, many: TerminfoDef) {
+fn step(tui: &mut TUIData, count: c_int, max_repeats: c_int, one: Cap, many: Cap) {
     if count <= max_repeats {
         for _ in 0..count {
             emit(tui, one, &[]);
@@ -214,7 +208,7 @@ fn step(tui: &mut TUIData, count: c_int, max_repeats: c_int, one: TerminfoDef, m
 }
 
 /// Stage capability `what` with `params`.
-fn emit(tui: &mut TUIData, what: TerminfoDef, params: &[c_int]) {
+fn emit(tui: &mut TUIData, what: Cap, params: &[c_int]) {
     terminfo_print_nums(tui, what, params);
 }
 
@@ -289,15 +283,15 @@ pub(crate) fn clear_region(
     } else {
         // Default colours are not known yet, so nothing can be assumed about
         // what a clear would paint; fall back to the terminal's own.
-        emit_out(tui, TERM_EXIT_ATTRIBUTE_MODE);
+        emit_out(tui, Cap::ExitAttributeMode);
     }
     if tui.can_clear_attr && left == 0 && right == tui.width && bot == tui.height {
         if top == 0 {
-            emit_out(tui, TERM_CLEAR_SCREEN);
+            emit_out(tui, Cap::ClearScreen);
             tui.grid.goto(top, left);
         } else {
             cursor_goto(tui, top, 0);
-            emit_out(tui, TERM_CLR_EOS);
+            emit_out(tui, Cap::ClrEos);
         }
         return;
     }
@@ -305,9 +299,9 @@ pub(crate) fn clear_region(
     for row in top..bot {
         cursor_goto(tui, row, left);
         if tui.can_clear_attr && right == tui.width {
-            emit_out(tui, TERM_CLR_EOL);
+            emit_out(tui, Cap::ClrEol);
         } else if tui.can_erase_chars && tui.can_clear_attr && width >= 5 {
-            emit(tui, TERM_ERASE_CHARS, &[width]);
+            emit(tui, Cap::EraseChars, &[width]);
         } else {
             print_spaces(tui, width);
         }
@@ -315,7 +309,7 @@ pub(crate) fn clear_region(
 }
 
 /// Stage a capability that takes no parameters.
-fn emit_out(tui: &mut TUIData, what: TerminfoDef) {
+fn emit_out(tui: &mut TUIData, what: Cap) {
     terminfo_out(tui, what);
 }
 
@@ -323,10 +317,10 @@ fn emit_out(tui: &mut TUIData, what: TerminfoDef) {
 
 /// Confine the terminal's own scrolling to `[top, bot] x [left, right]`.
 fn set_scroll_region(tui: &mut TUIData, top: c_int, bot: c_int, left: c_int, right: c_int) {
-    emit(tui, TERM_CHANGE_SCROLL_REGION, &[top, bot]);
+    emit(tui, Cap::ChangeScrollRegion, &[top, bot]);
     if left != 0 || right != tui.width - 1 {
         tui_set_term_mode(tui, LEFT_AND_RIGHT_MARGINS, true);
-        emit(tui, TERM_SET_LR_MARGIN, &[left, right]);
+        emit(tui, Cap::SetLrMargin, &[left, right]);
     }
     // Terminals differ on where the cursor lands after this.
     tui.grid.row = -1;
@@ -337,10 +331,10 @@ fn reset_scroll_region(tui: &mut TUIData, fullwidth: bool) {
     if let Some(cap) = tui.terminfo_ext.reset_scroll_region {
         out_cstr(tui, Some(cap));
     } else {
-        emit(tui, TERM_CHANGE_SCROLL_REGION, &[0, tui.height - 1]);
+        emit(tui, Cap::ChangeScrollRegion, &[0, tui.height - 1]);
     }
     if !fullwidth {
-        emit(tui, TERM_SET_LR_MARGIN, &[0, tui.width - 1]);
+        emit(tui, Cap::SetLrMargin, &[0, tui.width - 1]);
         tui_set_term_mode(tui, LEFT_AND_RIGHT_MARGINS, false);
     }
     tui.grid.row = -1;
@@ -461,10 +455,10 @@ pub fn tui_grid_scroll(
     cursor_goto(tui, top, left);
     update_attrs(tui, 0);
     match rows {
-        1 => emit_out(tui, TERM_DELETE_LINE),
-        -1 => emit_out(tui, TERM_INSERT_LINE),
-        _ if rows > 0 => emit(tui, TERM_PARM_DELETE_LINE, &[rows]),
-        _ => emit(tui, TERM_PARM_INSERT_LINE, &[-rows]),
+        1 => emit_out(tui, Cap::DeleteLine),
+        -1 => emit_out(tui, Cap::InsertLine),
+        _ if rows > 0 => emit(tui, Cap::ParmDeleteLine, &[rows]),
+        _ => emit(tui, Cap::ParmInsertLine, &[-rows]),
     }
     if !full_screen {
         reset_scroll_region(tui, fullwidth);
@@ -611,7 +605,7 @@ pub fn tui_screenshot(tui: &mut TUIData, path: ApiString) {
     let _ = writeln!(file, "{height},{width}");
     tui.grid.goto(0, 0);
     tui.screenshot = Some(file);
-    emit_out(tui, TERM_CLEAR_SCREEN);
+    emit_out(tui, Cap::ClearScreen);
     for row in 0..tui.grid.height {
         cursor_goto(tui, row, 0);
         for col in 0..tui.grid.width {

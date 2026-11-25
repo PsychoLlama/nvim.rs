@@ -210,11 +210,15 @@ doc *args:
 # under tests/unit (`cargo-unit`). The editor's doctests are all
 # `compile_fail`: each is a call the compiler must refuse (the variadic gate
 # in `variadic.rs`), which no `#[cfg(test)]` can express; a library crate's
-# (`nvim-xdiff`, `nvim-vterm`, `nvim-unicode`) are its documented examples. Cargo will not mix `--doc` with
-# `--lib`, so it is a run of its own.
+# (`nvim-xdiff`, `nvim-vterm`, `nvim-unicode`, `nvim-terminfo`,
+# `nvim-termkey`) are its documented examples. Cargo will not mix `--doc` with
+# `--lib`, so it is a run of its own, as are the library crates' integration
+# tests that the editor's unit lane used to hold (`crates/terminfo/tests`,
+# `crates/termkey/tests`).
 cargo-test: && cargo-unit
   cargo test --lib --quiet
-  cargo test --doc -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode --quiet
+  cargo test --doc -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-terminfo -p nvim-termkey --quiet
+  cargo test --test '*' -p nvim-terminfo -p nvim-termkey --quiet
 
 # Run tests/unit (ports of former test/unit specs; they call the same exported
 # surface the LuaJIT FFI harness did, minus the child process) under
@@ -231,7 +235,7 @@ cargo-unit *args:
 # minimal-ci or the pre-commit hooks; run it before merging any rewrite.
 # Runs on the nightly toolchain (Miri ships only there).
 # Uses its own target dir (target/miri), so it doesn't clobber normal builds.
-# Isolation is off because the unibi terminfo tests build real directory trees
+# Isolation is off because nvim-terminfo's database tests build real directory trees
 # in a tempdir; UB detection is unaffected.
 miri *args:
   {{ nightly }} MIRIFLAGS=-Zmiri-disable-isolation cargo miri test --lib --tests {{ args }}

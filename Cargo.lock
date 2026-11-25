@@ -16,6 +16,8 @@ dependencies = [
  "nvim-mainthread",
  "nvim-pos",
  "nvim-regexp",
+ "nvim-terminfo",
+ "nvim-termkey",
  "nvim-unicode",
  "nvim-vterm",
  "nvim-xdiff",
@@ -36,6 +38,17 @@ version = "0.0.0"
 dependencies = [
  "nvim-pos",
  "nvim-unicode",
+]
+
+[[package]]
+name = "nvim-terminfo"
+version = "0.0.0"
+
+[[package]]
+name = "nvim-termkey"
+version = "0.0.0"
+dependencies = [
+ "nvim-terminfo",
 ]
 
 [[package]]

@@ -24,15 +24,9 @@ use crate::os::libc::int32_t;
 use crate::tui::output::{out, out_cstr, out_fmt, terminfo_out, terminfo_print_nums};
 use crate::tui::paint::invalidate;
 use crate::tui::state::TUIData;
-use crate::tui::terminfo::caps::{
-    TERM_ENTER_BLINK_MODE, TERM_ENTER_BOLD_MODE, TERM_ENTER_DIM_MODE, TERM_ENTER_ITALICS_MODE,
-    TERM_ENTER_REVERSE_MODE, TERM_ENTER_SECURE_MODE, TERM_ENTER_STANDOUT_MODE,
-    TERM_ENTER_STRIKETHROUGH_MODE, TERM_ENTER_UNDERLINE_MODE, TERM_EXIT_ATTRIBUTE_MODE,
-    TERM_SET_A_BACKGROUND, TERM_SET_A_FOREGROUND, TERM_SET_ATTRIBUTES, TERM_SET_RGB_BACKGROUND,
-    TERM_SET_RGB_FOREGROUND, TERM_SET_UNDERLINE_STYLE,
-};
 use crate::tui::tui::DEFAULT_ATTRS;
 use crate::types::{Array, Integer};
+use ::terminfo::Cap;
 use core::ffi::{CStr, c_int};
 
 /// The underline style parameter each `UNDER*` bit asks the terminal for,
@@ -173,7 +167,7 @@ pub(crate) fn update_attrs(tui: &mut TUIData, attr_id: c_int) {
 
     // Terminals that can style an underline get the exact style asked for;
     // the rest get a plain underline for any of them.
-    let styled_underline = tui.ti.has(TERM_SET_UNDERLINE_STYLE);
+    let styled_underline = tui.ti.has(Cap::SetUnderlineStyle);
     let underline_bits = attr.masked(HlAttrFlags::UNDERLINE_MASK);
     let underline = if styled_underline {
         underline_bits == HlAttrFlags::UNDERLINE
@@ -183,13 +177,13 @@ pub(crate) fn update_attrs(tui: &mut TUIData, attr_id: c_int) {
     let style_of = |bit: HlAttrFlags| styled_underline && underline_bits == bit;
     let any_underline = underline || UNDERLINE_STYLES.iter().any(|&(bit, _)| style_of(bit));
 
-    if tui.ti.has(TERM_SET_ATTRIBUTES) {
+    if tui.ti.has(Cap::SetAttributes) {
         // One sequence describes the six attributes `sgr` covers, so
         // whatever it does not mention is turned off for free.
         if bold || dim || blink || reverse || underline || standout {
             terminfo_print_nums(
                 tui,
-                TERM_SET_ATTRIBUTES,
+                Cap::SetAttributes,
                 &[
                     c_int::from(standout),
                     c_int::from(underline),
@@ -200,21 +194,21 @@ pub(crate) fn update_attrs(tui: &mut TUIData, attr_id: c_int) {
                 ],
             );
         } else if !tui.default_attr {
-            terminfo_out(tui, TERM_EXIT_ATTRIBUTE_MODE);
+            terminfo_out(tui, Cap::ExitAttributeMode);
         }
     } else {
         // Without `sgr` there is no way to say "only these": reset, then
         // build the set back up one capability at a time.
         if !tui.default_attr {
-            terminfo_out(tui, TERM_EXIT_ATTRIBUTE_MODE);
+            terminfo_out(tui, Cap::ExitAttributeMode);
         }
         for (on, cap) in [
-            (bold, TERM_ENTER_BOLD_MODE),
-            (underline, TERM_ENTER_UNDERLINE_MODE),
-            (standout, TERM_ENTER_STANDOUT_MODE),
-            (reverse, TERM_ENTER_REVERSE_MODE),
-            (dim, TERM_ENTER_DIM_MODE),
-            (blink, TERM_ENTER_BLINK_MODE),
+            (bold, Cap::EnterBoldMode),
+            (underline, Cap::EnterUnderlineMode),
+            (standout, Cap::EnterStandoutMode),
+            (reverse, Cap::EnterReverseMode),
+            (dim, Cap::EnterDimMode),
+            (blink, Cap::EnterBlinkMode),
         ] {
             if on {
                 terminfo_out(tui, cap);
@@ -224,24 +218,24 @@ pub(crate) fn update_attrs(tui: &mut TUIData, attr_id: c_int) {
 
     // Attributes `sgr` never covered, whichever branch ran.
     if italic {
-        terminfo_out(tui, TERM_ENTER_ITALICS_MODE);
+        terminfo_out(tui, Cap::EnterItalicsMode);
     }
     if altfont {
         let cap = tui.terminfo_ext.enter_altfont_mode;
         out_cstr(tui, cap);
     }
     if strikethrough {
-        terminfo_out(tui, TERM_ENTER_STRIKETHROUGH_MODE);
+        terminfo_out(tui, Cap::EnterStrikethroughMode);
     }
     if conceal {
-        terminfo_out(tui, TERM_ENTER_SECURE_MODE);
+        terminfo_out(tui, Cap::EnterSecureMode);
     }
     if overline {
         out(tui, b"\x1b[53m");
     }
     for (bit, style) in UNDERLINE_STYLES {
         if style_of(bit) {
-            terminfo_print_nums(tui, TERM_SET_UNDERLINE_STYLE, &[style]);
+            terminfo_print_nums(tui, Cap::SetUnderlineStyle, &[style]);
         }
     }
     if any_underline && tui.can_set_underline_color {
@@ -310,9 +304,9 @@ fn set_color(tui: &mut TUIData, role: ColorRole, attrs: &HlAttrs, attr: HlAttrFl
         let color = if want != -1 { want } else { fallback };
         if color != -1 {
             let cap = if foreground {
-                TERM_SET_RGB_FOREGROUND
+                Cap::SetRgbForeground
             } else {
-                TERM_SET_RGB_BACKGROUND
+                Cap::SetRgbBackground
             };
             terminfo_print_nums(
                 tui,
@@ -332,9 +326,9 @@ fn set_color(tui: &mut TUIData, role: ColorRole, attrs: &HlAttrs, attr: HlAttrFl
         let color = c_int::from(if want != 0 { want } else { fallback }) - 1;
         if color != -1 {
             let cap = if foreground {
-                TERM_SET_A_FOREGROUND
+                Cap::SetAForeground
             } else {
-                TERM_SET_A_BACKGROUND
+                Cap::SetABackground
             };
             terminfo_print_nums(tui, cap, &[color]);
         }

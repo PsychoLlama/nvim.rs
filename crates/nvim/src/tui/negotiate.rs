@@ -20,8 +20,7 @@ use crate::startup::NVIM_TESTING;
 use crate::tui::output::{flush, out, out_fmt};
 use crate::tui::state::{KEY_ENCODING_KITTY, KEY_ENCODING_XTERM};
 use crate::tui::state::{TUIData, TermMode, TermModeState};
-use crate::tui::terminfo::caps::TERM_SET_UNDERLINE_STYLE;
-use core::ffi::CStr;
+use ::terminfo::Cap;
 
 /// DEC private modes the TUI asks about or sets. The numbers are the
 /// terminal's own.
@@ -115,8 +114,8 @@ pub(crate) fn tui_query_extended_underline(tui: &mut TUIData) {
 
 /// Record that this terminal can style and colour underlines.
 pub fn tui_enable_extended_underline(tui: &mut TUIData) {
-    if !tui.ti.has(TERM_SET_UNDERLINE_STYLE) {
-        tui.ti.set_def(TERM_SET_UNDERLINE_STYLE, c"\x1b[4:%p1%dm");
+    if !tui.ti.has(Cap::SetUnderlineStyle) {
+        tui.ti.set(Cap::SetUnderlineStyle, &b"\x1b[4:%p1%dm"[..]);
     }
     tui.can_set_underline_color = true;
 }
@@ -171,18 +170,18 @@ pub fn tui_query_bg_color(tui: &mut TUIData) {
 ///
 /// Given a capability's `name` and the `value` the terminal's description
 /// holds for it, answers the sequence termkey is to register instead.
-pub(crate) fn tui_tk_ti_getstr(erase: u8, name: &CStr, value: Option<&[u8]>) -> Option<Vec<u8>> {
+pub(crate) fn tui_tk_ti_getstr(erase: u8, name: &str, value: Option<&[u8]>) -> Option<Vec<u8>> {
     // The erase character as the one-character string it is compared and
     // registered as; none at all is the empty string.
     let erase_str: &[u8] = if erase == 0 { b"" } else { &[erase] };
-    match name.to_bytes() {
-        b"key_backspace" => {
+    match name {
+        "key_backspace" => {
             log_termkey("kbs", value);
             if erase != 0 {
                 return Some(erase_str.to_vec());
             }
         }
-        b"key_dc" => {
+        "key_dc" => {
             log_termkey("kdch1", value);
             if value == Some(erase_str) {
                 // Both keys would send the same thing: give this one the
@@ -190,7 +189,7 @@ pub(crate) fn tui_tk_ti_getstr(erase: u8, name: &CStr, value: Option<&[u8]>) -> 
                 return Some(vec![if erase == DEL { CTRL_H } else { DEL }]);
             }
         }
-        b"key_mouse" => {
+        "key_mouse" => {
             log_termkey("kmous", value);
             return None;
         }

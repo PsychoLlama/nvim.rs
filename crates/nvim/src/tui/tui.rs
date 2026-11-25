@@ -60,19 +60,11 @@ use crate::tui::output::{flush, out, out_cstr, terminfo_out};
 use crate::tui::paint::cursor_goto;
 use crate::tui::quirks::{Terminal, augment_terminfo, patch_terminfo_bugs};
 use crate::tui::state::{Staging, TUIData, TermInput, TerminfoExt};
-use crate::tui::terminfo::caps::{
-    TERM_CHANGE_SCROLL_REGION, TERM_CLEAR_SCREEN, TERM_CURSOR_NORMAL, TERM_DELETE_LINE,
-    TERM_ENTER_CA_MODE, TERM_ERASE_CHARS, TERM_EXIT_ATTRIBUTE_MODE, TERM_EXIT_CA_MODE,
-    TERM_INSERT_LINE, TERM_KEYPAD_LOCAL, TERM_KEYPAD_XMIT, TERM_PARM_DELETE_LINE,
-    TERM_PARM_INSERT_LINE, TERM_RESET_CURSOR_COLOR, TERM_RESET_CURSOR_STYLE, TERM_SET_LR_MARGIN,
-    TERM_SET_UNDERLINE_STYLE, TerminfoDef,
-};
-use crate::tui::terminfo::entry::TerminfoEntry;
-use crate::tui::terminfo::{terminfo_from_builtin, terminfo_from_database};
 use crate::types::ApiString;
 use crate::ui::state::T_COLORS;
 use crate::ui_client::{ui_client_attach, ui_client_detach, ui_client_set_size};
 use ::libc::{abort, kill};
+use ::terminfo::{Builtin, Cap, Entry};
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_int};
 use core::marker::PhantomPinned;
@@ -356,7 +348,7 @@ impl TUIData {
                 staging: Staging::new(),
                 input: TermInput::new(),
                 handles: Handles::new(),
-                ti: TerminfoEntry::default(),
+                ti: Entry::default(),
                 term: None,
                 out_isatty: false,
                 grid: core::mem::zeroed(),
@@ -437,16 +429,19 @@ fn terminfo_start(tui: &mut TUIData) {
     let term_name = term.as_ref().map(XString::as_cstr);
     tui.terminfo_found_in_db = false;
     if let Some(name) = term_name
-        && let Some(entry) = terminfo_from_database(name)
+        && let Ok(entry) = Entry::from_database(name.to_bytes())
     {
         tui.ti = entry;
         tui.term = Some(Cow::Owned(name.to_owned()));
         tui.terminfo_found_in_db = true;
     }
     if !tui.terminfo_found_in_db {
-        let (builtin_name, entry) = terminfo_from_builtin(term_name);
-        tui.ti = entry;
-        tui.term = Some(Cow::Borrowed(builtin_name));
+        // The fallback for termcap systems, an unrecognised `$TERM`, and
+        // anything else that leaves the database empty-handed; nvim reports
+        // the terminal under the built-in description's name.
+        let builtin = Builtin::for_term(term_name.map_or(&b""[..], CStr::to_bytes));
+        tui.ti = builtin.entry();
+        tui.term = Some(Cow::Owned(crate::cstr::owned(builtin.name().as_bytes())));
     }
 
     let quirks = Terminal::identify(term_name);
@@ -463,21 +458,21 @@ fn terminfo_start(tui: &mut TUIData) {
         tui_enable_extended_underline(tui);
     }
 
-    let defined = |tui: &TUIData, cap: TerminfoDef| tui.ti.has(cap);
-    tui.can_change_scroll_region = defined(tui, TERM_CHANGE_SCROLL_REGION);
-    tui.can_set_lr_margin = defined(tui, TERM_SET_LR_MARGIN);
-    tui.can_scroll = defined(tui, TERM_DELETE_LINE)
-        && defined(tui, TERM_PARM_DELETE_LINE)
-        && defined(tui, TERM_INSERT_LINE)
-        && defined(tui, TERM_PARM_INSERT_LINE);
-    tui.can_erase_chars = defined(tui, TERM_ERASE_CHARS);
+    let defined = |tui: &TUIData, cap: Cap| tui.ti.has(cap);
+    tui.can_change_scroll_region = defined(tui, Cap::ChangeScrollRegion);
+    tui.can_set_lr_margin = defined(tui, Cap::SetLrMargin);
+    tui.can_scroll = defined(tui, Cap::DeleteLine)
+        && defined(tui, Cap::ParmDeleteLine)
+        && defined(tui, Cap::InsertLine)
+        && defined(tui, Cap::ParmInsertLine);
+    tui.can_erase_chars = defined(tui, Cap::EraseChars);
     tui.immediate_wrap_after_last_column = quirks.wraps_after_last_column;
-    tui.bce = tui.ti.bce;
-    T_COLORS.set(tui.ti.max_colors);
+    tui.bce = tui.ti.back_color_erase();
+    T_COLORS.set(tui.ti.max_colors());
 
-    terminfo_out(tui, TERM_ENTER_CA_MODE);
-    terminfo_out(tui, TERM_KEYPAD_XMIT);
-    terminfo_out(tui, TERM_CLEAR_SCREEN);
+    terminfo_out(tui, Cap::EnterCaMode);
+    terminfo_out(tui, Cap::KeypadXmit);
+    terminfo_out(tui, Cap::ClearScreen);
     tui_set_term_mode(tui, BRACKETED_PASTE, true);
 
     // What the terminal supports is only known once it answers; assume
@@ -497,7 +492,7 @@ fn terminfo_start(tui: &mut TUIData) {
             tui_request_term_mode(tui, mode);
         }
     }
-    if !defined(tui, TERM_SET_UNDERLINE_STYLE) && !quirks.screen && !quirks.tmux && !quirks.nsterm {
+    if !defined(tui, Cap::SetUnderlineStyle) && !quirks.screen && !quirks.tmux && !quirks.nsterm {
         tui_query_extended_underline(tui);
     }
     tui_query_kitty_keyboard(tui);
@@ -565,10 +560,10 @@ fn terminfo_disable(tui: &mut TUIData) {
     }
     tui_mode_change(tui, ApiString::NULL, 0);
     tui_mouse_off(tui);
-    terminfo_out(tui, TERM_EXIT_ATTRIBUTE_MODE);
-    terminfo_out(tui, TERM_CURSOR_NORMAL);
-    terminfo_out(tui, TERM_RESET_CURSOR_STYLE);
-    terminfo_out(tui, TERM_KEYPAD_LOCAL);
+    terminfo_out(tui, Cap::ExitAttributeMode);
+    terminfo_out(tui, Cap::CursorNormal);
+    terminfo_out(tui, Cap::ResetCursorStyle);
+    terminfo_out(tui, Cap::KeypadLocal);
     tui_reset_key_encoding(tui);
     if tui.modes.resize_events() {
         tui_set_term_mode(tui, RESIZE_EVENTS, false);
@@ -578,7 +573,7 @@ fn terminfo_disable(tui: &mut TUIData) {
     }
     tui_set_title(tui, ApiString::NULL);
     if tui.cursor_has_color {
-        terminfo_out(tui, TERM_RESET_CURSOR_COLOR);
+        terminfo_out(tui, Cap::ResetCursorColor);
     }
     tui_set_term_mode(tui, BRACKETED_PASTE, false);
     let focus_off = tui.terminfo_ext.disable_focus_reporting;
@@ -597,7 +592,7 @@ fn terminfo_stop(tui: &mut TUIData) {
     }
     if UI_CLIENT_EXIT_STATUS.get() == UI_CLIENT_ERROR_EXIT.get().max(0) {
         cursor_goto(tui, tui.height - 1, 0);
-        terminfo_out(tui, TERM_EXIT_CA_MODE);
+        terminfo_out(tui, Cap::ExitCaMode);
     }
     flush(tui);
     let handles = &tui.handles;
@@ -618,7 +613,7 @@ fn terminfo_stop(tui: &mut TUIData) {
             abort();
         }
     }
-    tui.ti = TerminfoEntry::default();
+    tui.ti = Entry::default();
     tui.term = None;
 }
 
@@ -778,7 +773,7 @@ fn tui_guess_size(tui: &mut TUIData) {
     if !from_tty {
         match (env_size(c"LINES"), env_size(c"COLUMNS")) {
             (Some(lines), Some(columns)) => (height, width) = (lines, columns),
-            _ => (height, width) = (tui.ti.lines, tui.ti.columns),
+            _ => (height, width) = (tui.ti.lines(), tui.ti.columns()),
         }
     }
     if width <= 0 || height <= 0 {
