@@ -17,11 +17,7 @@ use crate::types::{
     ApiDict, ApiString, Array, Boolean, ERROR_TYPE_VALIDATION, Error, Integer, Object, TypVal,
     VAR_FUNC, VAR_PARTIAL,
 };
-use crate::viml::parser::expressions::{
-    ASSIGNMENT_NAMES, CASE_STRATEGY_NAMES, COMPARISON_NAMES, NODE_TYPE_NAMES, viml_pexpr_parse,
-};
-use crate::viml::parser::expressions::{ExprAST, ExprASTNode};
-use crate::viml::parser::parser::ParserState;
+use crate::viml::{self, AssignOp, Ast, Input, Node, NodeId, NodeKind, ParseFlags};
 
 // The carve of the transpiled module; see each child's docs.
 mod eval;

@@ -50,6 +50,10 @@ nvim-unicode = { path = "../unicode" }
 # Keys, their `<>` notation and their `K_SPECIAL` bytes, asking a host
 # the editor implements (`keycodes/mod.rs`); a crate of this repo's own.
 nvim-keys = { path = "../keys" }
+# The expression parser behind `nvim_parse_expression()` and the colouring
+# of `<C-r>=`, and Vim's number-literal reader, which `charset` re-exports;
+# a crate of this repo's own.
+nvim-vimlexpr = { path = "../vimlexpr" }
 # Line numbers and columns; a crate of this repo's own, so that the crates
 # below the editor can speak the editor's positions.
 nvim-pos = { path = "../pos" }

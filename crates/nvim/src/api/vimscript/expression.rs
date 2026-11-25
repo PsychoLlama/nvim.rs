@@ -18,22 +18,6 @@ use crate::api_error;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::len_as_integer;
 use crate::types::DictBuilder;
-use crate::viml::parser::expressions::EXPR_ASGN_PLAIN;
-use crate::viml::parser::expressions::EXPR_FLAGS_DISALLOW_EOC;
-use crate::viml::parser::expressions::EXPR_FLAGS_MULTI;
-use crate::viml::parser::expressions::EXPR_FLAGS_PARSE_LET;
-use crate::viml::parser::expressions::EXPR_NODE_ASSIGNMENT;
-use crate::viml::parser::expressions::EXPR_NODE_COMPARISON;
-use crate::viml::parser::expressions::EXPR_NODE_DOUBLE_QUOTED_STRING;
-use crate::viml::parser::expressions::EXPR_NODE_ENVIRONMENT;
-use crate::viml::parser::expressions::EXPR_NODE_FLOAT;
-use crate::viml::parser::expressions::EXPR_NODE_INTEGER;
-use crate::viml::parser::expressions::EXPR_NODE_OPTION;
-use crate::viml::parser::expressions::EXPR_NODE_PLAIN_IDENTIFIER;
-use crate::viml::parser::expressions::EXPR_NODE_PLAIN_KEY;
-use crate::viml::parser::expressions::EXPR_NODE_REGISTER;
-use crate::viml::parser::expressions::EXPR_NODE_SINGLE_QUOTED_STRING;
-use crate::viml::parser::expressions::NodeId;
 use core::ffi::{CStr, c_int, c_uint};
 
 pub fn nvim_parse_expression(
@@ -46,38 +30,41 @@ pub fn nvim_parse_expression(
     // One line; a null string is no line at all, as a null `data` ended
     // upstream's reader before it began.
     let line = [expr.as_bytes()];
-    let input: &[&[u8]] = if expr.is_null() { &[] } else { &line };
-    let mut pstate = ParserState::new(input, hl);
-    let east = viml_pexpr_parse(&mut pstate, pflags);
+    let mut input = Input::from_lines(if expr.is_null() { &[] } else { &line });
+    if hl {
+        input = input.with_highlights();
+    }
+    let east = viml::parse(&mut input, pflags);
 
     // "len" and "ast", plus "error" and "highlight" when they apply.
-    let ret_size = 2 + size_t::from(east.err.is_some()) + size_t::from(hl);
+    let ret_size = 2 + size_t::from(east.error().is_some()) + size_t::from(hl);
     let mut ret = DictBuilder::with_capacity(ret_size);
     // A multi-line expression stops at the end of the first line.
-    let consumed = if pstate.pos.line == 1 {
-        expr.len()
-    } else {
-        pstate.pos.col
-    };
+    let end = input.position();
+    let consumed = if end.line == 1 { expr.len() } else { end.col };
     ret.insert(c"len", Object::integer(len_as_integer(consumed)));
 
-    if let Some(err) = &east.err {
+    if let Some(err) = east.error() {
         let mut err_dict = DictBuilder::with_capacity(2);
+        let message = viml::error_message(err);
         let arg = err.arg.map_or(ApiString::NULL, ApiString::from_bytes);
-        err_dict.insert(c"message", Object::string(ApiString::from_cstr(err.msg)));
+        err_dict.insert(
+            c"message",
+            Object::string(ApiString::from_bytes(message.as_bytes())),
+        );
         err_dict.insert(c"arg", Object::string(arg));
         ret.insert(c"error", Object::dict(err_dict));
     }
 
     if hl {
-        let colors = pstate.take_highlight();
+        let colors = input.take_highlights();
         let mut hl_arr = Vec::with_capacity(colors.len());
         for chunk in &colors {
             let chunk_arr = vec![
                 Object::integer(len_as_integer(chunk.start.line)),
                 Object::integer(len_as_integer(chunk.start.col)),
                 Object::integer(len_as_integer(chunk.end_col)),
-                Object::string(ApiString::from_cstr(chunk.group)),
+                name(chunk.name()),
             ];
             hl_arr.push(Object::array(chunk_arr));
         }
@@ -89,14 +76,19 @@ pub fn nvim_parse_expression(
     Ok(ret.into())
 }
 
-/// The `flags` argument as `ExprParserFlags`, or which character was not one.
-fn parse_flags(flags: &ApiString) -> Result<c_int, Error> {
-    let mut pflags: c_int = 0;
+/// One of the parser's names, as a string object.
+fn name(name: &'static str) -> Object {
+    Object::string(ApiString::from_bytes(name.as_bytes()))
+}
+
+/// The `flags` argument as [`ParseFlags`], or which character was not one.
+fn parse_flags(flags: &ApiString) -> Result<ParseFlags, Error> {
+    let mut pflags = ParseFlags::NONE;
     for &ch in flags.as_bytes() {
         match ch {
-            b'm' => pflags |= EXPR_FLAGS_MULTI.cast_signed(),
-            b'E' => pflags |= EXPR_FLAGS_DISALLOW_EOC.cast_signed(),
-            b'l' => pflags |= EXPR_FLAGS_PARSE_LET.cast_signed(),
+            b'm' => pflags |= ParseFlags::MULTI,
+            b'E' => pflags |= ParseFlags::DISALLOW_EOC,
+            b'l' => pflags |= ParseFlags::PARSE_LET,
             // A NUL has no `%c` spelling worth printing.
             0 => {
                 let code = c_uint::from(ch);
@@ -124,13 +116,13 @@ fn parse_flags(flags: &ApiString) -> Result<c_int, Error> {
 /// Iterative, because an expression nests as deep as the input says: each
 /// node is entered once, its children rendered first, and its dictionary
 /// built when it is left from the rendered children on top of `done`.
-fn convert_ast(east: &ExprAST<'_>) -> Object {
+fn convert_ast(east: &Ast<'_>) -> Object {
     #[derive(Debug)]
     enum Step {
         Enter(NodeId),
         Leave(NodeId),
     }
-    let Some(root) = east.root else {
+    let Some(root) = east.root() else {
         return Object::Nil;
     };
     let mut steps = vec![Step::Enter(root)];
@@ -170,38 +162,38 @@ fn convert_ast(east: &ExprAST<'_>) -> Object {
 
 /// How many pairs [`finish_node`] will put in a node's dictionary. The three
 /// every node gets are "type", "start" and "len".
-fn node_dict_size(node: &ExprASTNode) -> size_t {
-    let type_0 = node.type_0;
-    let has_scope = type_0 == EXPR_NODE_OPTION || type_0 == EXPR_NODE_PLAIN_IDENTIFIER;
-    let has_ident = has_scope || type_0 == EXPR_NODE_PLAIN_KEY || type_0 == EXPR_NODE_ENVIRONMENT;
-    3 + size_t::from(node.children.is_some())
-        + size_t::from(has_scope)
-        + size_t::from(has_ident)
-        + size_t::from(type_0 == EXPR_NODE_REGISTER)
+fn node_dict_size(node: &Node<'_>) -> size_t {
+    let own = match node.kind {
+        // scope and ident.
+        NodeKind::Option { .. } | NodeKind::PlainIdentifier { .. } => 2,
         // cmp_type, ccs_strategy and invert.
-        + 3 * size_t::from(type_0 == EXPR_NODE_COMPARISON)
-        + size_t::from(type_0 == EXPR_NODE_INTEGER)
-        + size_t::from(type_0 == EXPR_NODE_FLOAT)
-        + size_t::from(
-            type_0 == EXPR_NODE_DOUBLE_QUOTED_STRING || type_0 == EXPR_NODE_SINGLE_QUOTED_STRING,
-        )
-        + size_t::from(type_0 == EXPR_NODE_ASSIGNMENT)
+        NodeKind::Comparison { .. } => 3,
+        NodeKind::PlainKey { .. }
+        | NodeKind::Environment { .. }
+        | NodeKind::Register { .. }
+        | NodeKind::Integer(_)
+        | NodeKind::Float(_)
+        | NodeKind::DoubleQuotedString { .. }
+        | NodeKind::SingleQuotedString { .. }
+        | NodeKind::Assignment(_) => 1,
+        _ => 0,
+    };
+    3 + size_t::from(node.first_child().is_some()) + own
 }
 
 /// The pairs a node contributes once its children have been rendered: the
-/// three every node has, then whatever its own variant carries. `ret_node`
+/// three every node has, then whatever its own kind carries. `ret_node`
 /// was sized by [`node_dict_size`].
-fn finish_node(node: &ExprASTNode<'_>, ret_node: &mut DictBuilder) {
-    let type_0 = node.type_0;
+fn finish_node(node: &Node<'_>, ret_node: &mut DictBuilder) {
     let put = |dict: &mut DictBuilder, key: &'static CStr, value: Object| {
         dict.insert(key, value);
     };
-    // The three name tables hold static C strings.
-    let table_name = |name: &CStr| Object::string(ApiString::from_cstr(name));
     let bytes = |value: &[u8]| Object::string(ApiString::from_bytes(value));
+    // A scope is reported as its letter's code, and as zero when there is
+    // none.
+    let letter = |letter: Option<u8>| Object::integer(Integer::from(letter.unwrap_or(0)));
 
-    let type_name = NODE_TYPE_NAMES[type_0 as usize];
-    put(ret_node, c"type", table_name(type_name));
+    put(ret_node, c"type", name(node.kind.name()));
 
     let start_array = vec![
         Object::integer(len_as_integer(node.start.line)),
@@ -210,70 +202,49 @@ fn finish_node(node: &ExprASTNode<'_>, ret_node: &mut DictBuilder) {
     put(ret_node, c"start", Object::array(start_array));
     put(ret_node, c"len", Object::integer(len_as_integer(node.len)));
 
-    let data = &node.data;
-    match type_0 {
-        EXPR_NODE_DOUBLE_QUOTED_STRING | EXPR_NODE_SINGLE_QUOTED_STRING => {
+    match &node.kind {
+        NodeKind::DoubleQuotedString { value } | NodeKind::SingleQuotedString { value } => {
             // An unterminated or empty literal may have no body at all.
-            let value = data.string().value.as_deref();
-            let str = value.map_or(Object::string(ApiString::NULL), bytes);
+            let str = value
+                .as_deref()
+                .map_or(Object::string(ApiString::NULL), bytes);
             put(ret_node, c"svalue", str);
         }
-        EXPR_NODE_OPTION => {
-            put(
-                ret_node,
-                c"scope",
-                Object::integer(Integer::from(data.option().scope)),
-            );
-            put(ret_node, c"ident", bytes(data.option().ident));
+        NodeKind::Option { scope, ident } => {
+            put(ret_node, c"scope", letter(scope.letter()));
+            put(ret_node, c"ident", bytes(ident));
         }
-        EXPR_NODE_PLAIN_IDENTIFIER => {
-            put(
-                ret_node,
-                c"scope",
-                Object::integer(Integer::from(data.variable().scope)),
-            );
-            put(ret_node, c"ident", bytes(data.variable().ident));
+        NodeKind::PlainIdentifier { scope, ident } => {
+            put(ret_node, c"scope", letter(scope.letter()));
+            put(ret_node, c"ident", bytes(ident));
         }
-        EXPR_NODE_PLAIN_KEY => {
-            put(ret_node, c"ident", bytes(data.variable().ident));
+        NodeKind::PlainKey { ident } | NodeKind::Environment { ident } => {
+            put(ret_node, c"ident", bytes(ident));
         }
-        EXPR_NODE_ENVIRONMENT => {
-            put(ret_node, c"ident", bytes(data.environment().ident));
+        NodeKind::Register { name } => {
+            // A lone `@` names no register, which is -1 on the wire.
+            let name = name.map_or(-1, Integer::from);
+            put(ret_node, c"name", Object::integer(name));
         }
-        EXPR_NODE_REGISTER => {
-            put(
-                ret_node,
-                c"name",
-                Object::integer(Integer::from(data.register().name)),
-            );
+        NodeKind::Comparison { op, case, invert } => {
+            put(ret_node, c"cmp_type", name(op.name()));
+            put(ret_node, c"ccs_strategy", name(case.name()));
+            put(ret_node, c"invert", Object::boolean(*invert));
         }
-        EXPR_NODE_COMPARISON => {
-            let cmp = COMPARISON_NAMES[data.comparison().type_0 as usize];
-            put(ret_node, c"cmp_type", table_name(cmp));
-            let ccs = CASE_STRATEGY_NAMES[data.comparison().ccs as usize];
-            put(
-                ret_node,
-                c"ccs_strategy",
-                ccs.map_or(Object::string(ApiString::NULL), table_name),
-            );
-            put(ret_node, c"invert", Object::boolean(data.comparison().inv));
+        NodeKind::Float(value) => {
+            put(ret_node, c"fvalue", Object::float(*value));
         }
-        EXPR_NODE_FLOAT => {
-            put(ret_node, c"fvalue", Object::float(data.float().value));
-        }
-        EXPR_NODE_INTEGER => {
+        NodeKind::Integer(value) => {
             // The lexer's value is unsigned; the wire's is not.
-            let value = Integer::try_from(data.integer().value).unwrap_or(Integer::MAX);
+            let value = Integer::try_from(*value).unwrap_or(Integer::MAX);
             put(ret_node, c"ivalue", Object::integer(value));
         }
-        EXPR_NODE_ASSIGNMENT => {
-            let asgn_type = data.assignment().type_0;
-            // Plain "=" has no augmentation, and the table's slot for it is
-            // the empty string rather than a name.
-            let augmentation = if asgn_type == EXPR_ASGN_PLAIN {
-                Object::string(ApiString::NULL)
-            } else {
-                table_name(ASSIGNMENT_NAMES[asgn_type as usize])
+        NodeKind::Assignment(op) => {
+            // Plain "=" has no augmentation: a null string rather than a
+            // name.
+            let augmentation = match op {
+                AssignOp::Plain => Object::string(ApiString::NULL),
+                op => name(op.name()),
             };
             put(ret_node, c"augmentation", augmentation);
         }

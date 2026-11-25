@@ -43,11 +43,6 @@ pub(crate) fn ascii_isbdigit(c: impl Into<c_int>) -> bool {
     as_byte(c.into()).is_some_and(|b| b == b'0' || b == b'1')
 }
 
-/// An octal digit.
-pub(crate) fn ascii_isodigit(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| (b'0'..=b'7').contains(&b))
-}
-
 /// A hexadecimal digit, in either case.
 pub(crate) fn ascii_isxdigit(c: impl Into<c_int>) -> bool {
     as_byte(c.into()).is_some_and(|b| b.is_ascii_hexdigit())

@@ -163,8 +163,6 @@ use crate::ui::{
 use crate::undo::node::UndoLink;
 use crate::undo::{u_blockfree, u_clearall, u_sync, u_undo_and_forget};
 use crate::usercmd::{cmdcomplete_type_to_str, parse_compl_arg};
-use crate::viml::parser::expressions::viml_pexpr_parse;
-use crate::viml::parser::parser::ParserState;
 use crate::window::state::SKIP_WIN_FIX_CURSOR;
 use crate::window::{
     WSP_BOT, close_windows, global_stl_height, last_window, lastwin_nofloating, win_close,

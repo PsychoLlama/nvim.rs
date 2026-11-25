@@ -13,12 +13,13 @@ use crate::cstr;
 use crate::eval::typval::TV_INITIAL_VALUE;
 use crate::eval::typval::{CallbackRefused, NumBuf, index_of, list_items, list_iter};
 use crate::guard::Suppress;
+use crate::highlight_group::syn_name2id_bytes;
 use crate::message::msg_put_ascii;
 use crate::message_fmt::msg_cstr;
 use crate::narrow::{len_as_int, number_as_int};
 use crate::tr_plural;
 use crate::types::VAR_LIST;
-use crate::viml::parser::expressions::EXPR_FLAGS_DISALLOW_EOC;
+use crate::viml::{self, Input, ParseFlags};
 use core::ffi::CStr;
 
 /// Colour a `=` expression command line with the Vimscript expression parser,
@@ -27,11 +28,10 @@ use core::ffi::CStr;
 pub(crate) fn color_expr_cmdline(colored_ccline: Cc) {
     let bytes = colored_ccline.bytes();
     let colors = {
-        let text = cstr::until_nul(&bytes);
-        let line = [text];
-        let mut pstate = ParserState::new(&line, true);
-        let _ = viml_pexpr_parse(&mut pstate, EXPR_FLAGS_DISALLOW_EOC.cast_signed());
-        pstate.take_highlight()
+        let line = [cstr::until_nul(&bytes)];
+        let mut input = Input::from_lines(&line).with_highlights();
+        let _ = viml::parse(&mut input, ParseFlags::DISALLOW_EOC);
+        input.take_highlights()
     };
 
     // C's `kv_resize`: reserve exactly what the parser produced. The
@@ -49,7 +49,7 @@ pub(crate) fn color_expr_cmdline(colored_ccline: Cc) {
         chunks.push(CmdlineColorChunk {
             start: len_as_int(chunk.start.col),
             end: len_as_int(chunk.end_col),
-            hl_id: syn_name2id(chunk.group),
+            hl_id: syn_name2id_bytes(chunk.name().as_bytes()),
         });
         prev_end = chunk.end_col;
     }

@@ -30,13 +30,18 @@ use crate::options::OPT_DY_FLAG_UHEX;
 use crate::optionstr::OptStringRef;
 use crate::os::libc::{uint8_t, uint64_t};
 use crate::path::has_wildcard;
-use crate::types::{Failed, UVarNumber, VarNumber};
+use crate::types::Failed;
 
 pub mod display;
 pub mod skip;
 pub mod str2nr;
-pub use str2nr::Str2NrBases;
 pub(crate) use str2nr::atoi;
+// Vim's reader of number literals (`vim_str2nr`) lives with the expression
+// lexer, its one user below the editor; these are its names here.
+pub(crate) use ::vimlexpr::number::read as str2nr_in;
+pub use ::vimlexpr::number::{
+    Bases as Str2NrBases, Parsed as ParsedNumber, hex2nr, read_within as str2nr_scan,
+};
 pub mod transchar;
 
 // The display half was split out for size; its callers are spread over three
@@ -381,119 +386,6 @@ pub fn vim_isprintc(c: Codepoint) -> bool {
         Err(_) => c.get() >= 0x100 && utf_printable(c),
     }
 }
-/// A lazy cursor over the digits of a number, bounded either by `maxlen`
-/// bytes or by the first byte that is not a digit. The end of `text` reads
-/// as the NUL a C string would have there.
-#[derive(Debug)]
-struct Scan<'a> {
-    text: &'a [u8],
-    at: usize,
-    maxlen: c_int,
-}
-
-impl Scan<'_> {
-    #[inline(always)]
-    fn consumed(&self) -> c_int {
-        c_int::try_from(self.at).unwrap_or(c_int::MAX)
-    }
-
-    /// Whether `offset` more bytes are still within `maxlen`. A `maxlen` of
-    /// zero means "to the end of the text".
-    #[inline(always)]
-    fn within(&self, offset: usize) -> bool {
-        self.maxlen == 0 || usize::try_from(self.maxlen).is_ok_and(|max| self.at + offset < max)
-    }
-
-    /// The byte `offset` further on.
-    #[inline(always)]
-    fn at(&self, offset: usize) -> uint8_t {
-        cstr::byte_at(self.text, self.at + offset)
-    }
-
-    #[inline(always)]
-    fn advance(&mut self, n: isize) {
-        self.at = self.at.wrapping_add_signed(n);
-    }
-}
-
-/// What [`str2nr_in`] read: the number of bytes the number took (zero when
-/// there was none, or a strict parse rejected it), its value signed and
-/// unsigned, and whether the signed value was clamped.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct ParsedNumber {
-    pub len: usize,
-    /// The prefix letter that named the base (`x`, `b`, `o`, ...), `0` for a
-    /// leading-zero octal, or zero for none.
-    pub prefix: u8,
-    pub value: VarNumber,
-    pub magnitude: UVarNumber,
-    pub overflow: bool,
-    /// A strict parse found a letter or digit after the number: nothing but
-    /// `len` (zero) and `overflow` is set.
-    pub rejected: bool,
-}
-
-/// Parse the number `text` starts with, in the bases `what` allows.
-///
-/// `maxlen` bounds the scan (zero means "to the end of `text`"), and
-/// `strict` makes a trailing letter or digit reject the parse outright,
-/// leaving `len` at zero. `want_signed` says the caller reads the signed
-/// value, which is the only case in which clamping it raises `overflow` --
-/// upstream reports a clamp from the branch that writes `nptr` alone.
-///
-/// The slice form of `vim_str2nr`, whose scan is [`str2nr::scan`].
-pub fn str2nr_scan(
-    text: &[u8],
-    maxlen: c_int,
-    what: Str2NrBases,
-    strict: bool,
-    want_signed: bool,
-) -> ParsedNumber {
-    let negative = cstr::byte_at(text, 0) == b'-';
-    let mut scan = Scan {
-        text,
-        at: usize::from(negative),
-        maxlen,
-    };
-    let Some(parsed) = str2nr::scan(&mut scan, what) else {
-        // `what` forces a base its remaining flags do not name.
-        std::process::abort();
-    };
-
-    // A strict parse only accepts a number that ends the string (or fills
-    // `maxlen`); anything alphanumeric after it means this was not a number.
-    let rejected = strict && scan.consumed() != maxlen && str2nr::strict_reject(scan.at(0));
-    let (value, clamped) = str2nr::signed(parsed.magnitude, negative);
-    let overflow = parsed.overflowed || (clamped && !rejected && want_signed);
-    if rejected {
-        return ParsedNumber {
-            overflow,
-            rejected,
-            ..ParsedNumber::default()
-        };
-    }
-    ParsedNumber {
-        len: scan.at,
-        prefix: parsed.pre,
-        value,
-        magnitude: parsed.magnitude,
-        overflow,
-        rejected,
-    }
-}
-
-/// The number at the start of `text`, read in the bases `what` allows. The
-/// end of the slice ends the number, as the NUL did for the pointer form;
-/// `strict` rejects one followed by a letter or a digit.
-pub(crate) fn str2nr_in(text: &[u8], what: Str2NrBases, strict: bool) -> ParsedNumber {
-    // Zero would mean "to the end", and an empty slice has no first byte to
-    // read; neither holds a number.
-    let Ok(maxlen @ 1..) = c_int::try_from(text.len()) else {
-        return ParsedNumber::default();
-    };
-    str2nr_scan(text, maxlen, what, strict, true)
-}
-
 /// Read a Float out of `text`, answering it and how many bytes it consumed.
 /// The three named values are recognised ahead of `strtod`, which does not
 /// know them in every locale. The float ends where the slice does.
@@ -511,15 +403,6 @@ pub(crate) fn string2float_in(text: &[u8]) -> (crate::types::Float, usize) {
         }
     }
     crate::os::cshim::strtod_prefix(text)
-}
-
-/// The value of the hexadecimal digit `c`. Anything else is nonsense.
-pub fn hex2nr(c: u8) -> c_int {
-    match c {
-        b'a'..=b'f' => c_int::from(c - b'a') + 10,
-        b'A'..=b'F' => c_int::from(c - b'A') + 10,
-        _ => c_int::from(c) - c_int::from(b'0'),
-    }
 }
 
 /// The byte the two hexadecimal digits `text` starts with spell, or -1. The

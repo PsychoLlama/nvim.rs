@@ -668,4 +668,21 @@ mod tests {
             assert!(defined.insert(group), "entry {i} redefines {group}");
         }
     }
+
+    /// Every group the expression parser can name, in both of its forms, is
+    /// one this table defines: a chunk whose group is unknown would be
+    /// drawn with no highlight at all, and nothing would say so.
+    #[test]
+    fn every_group_the_expression_parser_names_is_defined() {
+        let defined: HashSet<&str> = HIGHLIGHT_INIT_CMDLINE
+            .iter()
+            .map(|line| defines(line))
+            .collect();
+        for group in crate::viml::Group::ALL {
+            for invalid in [false, true] {
+                let name = group.name(invalid);
+                assert!(defined.contains(name), "{name} is not defined");
+            }
+        }
+    }
 }

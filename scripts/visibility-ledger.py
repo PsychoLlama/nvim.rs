@@ -90,6 +90,8 @@ FLAG_SET = re.compile(
 FLAG_SET_HEAD = re.compile(r"^\s*pub struct ([A-Za-z0-9_]+)\s*(?::[^;]*)?;", re.M)
 # A `pub use` at column 0, up to its `;`. Multi-line trees included.
 REEXPORT = re.compile(r"^pub use ([^;]*);", re.M | re.S)
+# `Name as Alias` inside a `use` tree.
+RENAME = re.compile(r"\b(\w+)\s+as\s+(\w+)")
 # Comment lines, which are stripped before any of the above run.
 COMMENT = re.compile(r"^\s*//.*$", re.M)
 
@@ -194,16 +196,18 @@ def declarations(path: Path):
     through = {}
     globbed = False
     for tree in REEXPORT.findall(text):
-        paths, _ = parse_use_tree(tree + ";", 0)
-        for p in paths:
-            if not p:
-                continue
-            if "as" in p:
-                p = p[: p.index("as")]
-            if p[-1] == "*":
-                globbed = True
-            else:
-                through.setdefault(p[-1], p[:-1])
+        # `pub use a::Name as Alias` exports `Alias`, and a test names it by
+        # that; the chase for it ends at this module unless the origin
+        # declares the alias too. The tree is read once under each name.
+        for spelling in (RENAME.sub(r"\1", tree), RENAME.sub(r"\2", tree)):
+            paths, _ = parse_use_tree(spelling + ";", 0)
+            for p in paths:
+                if not p:
+                    continue
+                if p[-1] == "*":
+                    globbed = True
+                else:
+                    through.setdefault(p[-1], p[:-1])
     return declared, through, globbed
 
 
