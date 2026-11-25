@@ -11,7 +11,7 @@
 //! and never held across one. That is deliberate:
 //!
 //! * an iterator outlives the calls it is stepped by — `DecorState` keeps one
-//!   between rows of a redraw — so a `&mut MarkTreeIter` would have to live
+//!   between rows of a redraw — so a `&mut MarkCursor` would have to live
 //!   inside a `GlobalCell` that other code reaches through the same cell;
 //! * the walks here run decoration providers, which is Lua, which can place
 //!   and delete marks. Upstream keeps walking afterwards (and
@@ -25,13 +25,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::slot::EditPart;
+use crate::slot::ReadPart;
 use crate::types::Buffer;
 use core::ffi::c_int;
 
-use crate::extmark::mark::{
-    MT_INVALID_KEY, MTKey, MTPair, MTPos, MarkTree, MarkTreeIter, MetaCount,
-};
+use crate::extmark::mark::{MarkCursor, MarkKey, MarkPair, MarkPos, MarkTree, MetaCount};
 use crate::os::libc::{int32_t, uint32_t};
 use crate::winlayer::Buf;
 
@@ -43,31 +41,31 @@ use crate::winlayer::Buf;
 #[derive(Debug)]
 pub struct Cursor<'a> {
     buffer: Buf,
-    iter: &'a mut MarkTreeIter,
+    iter: &'a mut MarkCursor,
 }
 
 /// The mark `ns`/`id` names in `buffer` — the `end` half when asked for it —
 /// without moving any walk.
-pub fn lookup_ns(buffer: Buf, ns: uint32_t, id: uint32_t, end: bool) -> MTKey {
+pub fn lookup_ns(buffer: Buf, ns: uint32_t, id: uint32_t, end: bool) -> MarkKey {
     buffer
         .read()
         .b_marktree
         .lookup_ns(ns, id, end, None)
-        .unwrap_or(MT_INVALID_KEY)
+        .unwrap_or(MarkKey::INVALID)
 }
 
 impl<'a> Cursor<'a> {
     /// A walk over `buffer`'s marks, stepped with `iter` — either fresh
     /// (positioned nowhere, which is where a walk starts) or one this same
     /// buffer positioned earlier.
-    pub fn in_buffer(buffer: Buf, iter: &'a mut MarkTreeIter) -> Self {
+    pub fn in_buffer(buffer: Buf, iter: &'a mut MarkCursor) -> Self {
         Self { buffer, iter }
     }
 
     /// The tree and the iterator, for the length of one call.
-    fn parts(&mut self) -> (EditPart<'static, Buffer, MarkTree>, &mut MarkTreeIter) {
+    fn parts(&mut self) -> (ReadPart<'static, Buffer, MarkTree>, &mut MarkCursor) {
         (
-            self.buffer.edit().map(|buffer| &mut buffer.b_marktree),
+            self.buffer.read().map(|buffer| &buffer.b_marktree),
             &mut *self.iter,
         )
     }
@@ -80,7 +78,7 @@ impl<'a> Cursor<'a> {
     /// Position the walk at the first mark at or after (`row`, `col`).
     pub fn seek(&mut self, row: int32_t, col: c_int) -> bool {
         let (tree, iter) = self.parts();
-        tree.seek(iter, MTPos::new(row, col))
+        tree.seek(iter, MarkPos::new(row, col))
     }
 
     /// [`Cursor::seek`], descending only into subtrees `filter` wants and
@@ -96,8 +94,8 @@ impl<'a> Cursor<'a> {
         let (tree, iter) = self.parts();
         tree.seek_filtered(
             iter,
-            MTPos::new(row, col),
-            MTPos::new(stop_row, stop_col),
+            MarkPos::new(row, col),
+            MarkPos::new(stop_row, stop_col),
             filter,
         )
     }
@@ -108,12 +106,12 @@ impl<'a> Cursor<'a> {
     /// walk an ordinary one positioned at (`row`, `col`).
     pub fn seek_overlap(&mut self, row: c_int, col: c_int) -> bool {
         let (tree, iter) = self.parts();
-        tree.seek_overlap(iter, MTPos::new(row, col))
+        tree.seek_overlap(iter, MarkPos::new(row, col))
     }
 
     /// One more range covering the position [`Cursor::seek_overlap`] was
     /// given, or `None` once they are exhausted.
-    pub fn step_overlap(&mut self) -> Option<MTPair> {
+    pub fn step_overlap(&mut self) -> Option<MarkPair> {
         let (tree, iter) = self.parts();
         tree.next_overlap(iter)
     }
@@ -125,11 +123,11 @@ impl<'a> Cursor<'a> {
         tree.step_out_filtered(iter, filter)
     }
 
-    /// The mark the walk is on, or [`MT_INVALID_KEY`]
+    /// The mark the walk is on, or [`MarkKey::INVALID`]
     /// once it has run off the end.
-    pub fn current(&mut self) -> MTKey {
+    pub fn current(&mut self) -> MarkKey {
         let (tree, iter) = self.parts();
-        tree.key(iter).unwrap_or(MT_INVALID_KEY)
+        tree.key(iter).unwrap_or(MarkKey::INVALID)
     }
 
     /// Step to the next mark. Not `Iterator::next` — a cursor answers
@@ -143,12 +141,12 @@ impl<'a> Cursor<'a> {
     /// `stop_col`).
     pub fn step_filter(&mut self, stop_row: c_int, stop_col: c_int, filter: &MetaCount) -> bool {
         let (tree, iter) = self.parts();
-        tree.next_filtered(iter, MTPos::new(stop_row, stop_col), filter)
+        tree.next_filtered(iter, MarkPos::new(stop_row, stop_col), filter)
     }
 
     /// Where the other half of `mark`'s pair sits — `mark`'s own position
     /// when it is unpaired. Does not move the walk.
-    pub fn altpos(&mut self, mark: MTKey) -> MTPos {
+    pub fn altpos(&mut self, mark: MarkKey) -> MarkPos {
         let tree = self.parts().0;
         tree.other_pos(mark, None)
     }
@@ -180,9 +178,9 @@ enum Step {
 }
 
 impl<'c, 'a> Iterator for Marks<'c, 'a> {
-    type Item = MTKey;
+    type Item = MarkKey;
 
-    fn next(&mut self) -> Option<MTKey> {
+    fn next(&mut self) -> Option<MarkKey> {
         if self.done || self.cursor.is_empty() {
             return None;
         }
@@ -229,7 +227,7 @@ impl<'a> Cursor<'a> {
     }
 
     /// Every range covering the position [`Cursor::seek_overlap`] was given.
-    pub fn overlaps<'c>(&'c mut self) -> impl Iterator<Item = MTPair> + 'c
+    pub fn overlaps<'c>(&'c mut self) -> impl Iterator<Item = MarkPair> + 'c
     where
         'a: 'c,
     {

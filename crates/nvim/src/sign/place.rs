@@ -108,9 +108,9 @@ impl Buf {
         self,
         first_row: int32_t,
         ns: int64_t,
-        mut keep: impl FnMut(MTKey) -> Keep,
-    ) -> Vec<MTKey> {
-        let mut itr = MarkTreeIter::default();
+        mut keep: impl FnMut(MarkKey) -> Keep,
+    ) -> Vec<MarkKey> {
+        let mut itr = MarkCursor::default();
         let mut walk = Cursor::in_buffer(self, &mut itr);
         walk.seek(first_row, 0);
         let mut out = Vec::new();
@@ -142,13 +142,13 @@ impl Buf {
             return Err(SignError::Quiet);
         }
 
-        let mut itr = MarkTreeIter::default();
+        let mut itr = MarkCursor::default();
         let row = if atlnum > LineNr::ZERO {
             atlnum.get() - 1
         } else {
             0
         };
-        let mut signs: Vec<MTKey> = Vec::new();
+        let mut signs: Vec<MarkKey> = Vec::new();
 
         {
             let mut walk = Cursor::in_buffer(self, &mut itr);
@@ -246,7 +246,7 @@ fn placed_ns(group: Option<&[u8]>) -> Option<uint32_t> {
 ///
 /// # Panics
 /// When it carries none: every walk here only keeps sign marks.
-pub(super) fn sign_of(mark: MTKey) -> DecorSignHighlight {
+pub(super) fn sign_of(mark: MarkKey) -> DecorSignHighlight {
     let idx = decor_sign(mt_decor(mark)).expect("sign mark without a sign");
     with_decor_item(idx, DecorSignHighlight::clone)
 }
@@ -258,18 +258,18 @@ pub(super) fn sign_of(mark: MTKey) -> DecorSignHighlight {
 /// A stable sort is provably the permutation the `qsort` upstream uses
 /// produced: `buf_put_decor_sh` hands every placed sign a distinct
 /// `sign_add_id`, so the comparator is a total order and no two entries tie.
-pub(crate) fn sort_signs(signs: &mut [MTKey]) {
+pub(crate) fn sort_signs(signs: &mut [MarkKey]) {
     signs.sort_by(|a, b| {
         if a.pos.row != b.pos.row {
             return a.pos.row.cmp(&b.pos.row);
         }
-        let item = |mark: MTKey| sign_item(mark).expect("sign mark without a sign");
+        let item = |mark: MarkKey| sign_item(mark).expect("sign mark without a sign");
         sign_item_cmp(&item(*a), &item(*b))
     });
 }
 
 /// Whether `mark` is a sign placement this walk should report, in `ns`.
-fn wanted_sign(mark: MTKey, ns: int64_t) -> bool {
+fn wanted_sign(mark: MarkKey, ns: int64_t) -> bool {
     !mark.is_end() && mt_decor_sign(mark) && (ns == ALL_GROUPS || int64_t::from(mark.ns) == ns)
 }
 

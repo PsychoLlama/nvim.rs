@@ -41,7 +41,7 @@ use crate::decoration::defs::{
 };
 use crate::decoration_provider::decor_provider_running;
 use crate::drawscreen::{redraw_buf_line_later, redraw_buf_range_later};
-use crate::extmark::mark::{MTKey, MetaIndex, mark_tag};
+use crate::extmark::mark::{MarkKey, MetaIndex, mark_tag};
 use crate::global_cell::GlobalCell;
 use crate::grid::{schar_from_char, schar_get_first_codepoint, schar_high};
 use crate::mbyte::Codepoint;
@@ -186,7 +186,7 @@ pub(crate) const fn decor_inline_hl(hl_id: c_int) -> DecorInline {
 
 /// The head of `mark`'s virtual-text chain, [`NO_ENTRY`] when it has
 /// no `ext` decoration.
-pub(crate) fn mt_decor_virt(mark: MTKey) -> uint32_t {
+pub(crate) fn mt_decor_virt(mark: MarkKey) -> uint32_t {
     match mark.data {
         DecorInline::Ext(ext) if mark.flags.has(mark_tag::DECOR_EXT) => ext.vt_idx,
         _ => NO_ENTRY,
@@ -285,7 +285,7 @@ pub(crate) fn virt_chain(head: uint32_t) -> impl Iterator<Item = uint32_t> {
 }
 
 /// Every virtual text `mark` carries, in chain order.
-pub(crate) fn mark_virt_chain(mark: MTKey) -> impl Iterator<Item = uint32_t> {
+pub(crate) fn mark_virt_chain(mark: MarkKey) -> impl Iterator<Item = uint32_t> {
     virt_chain(mt_decor_virt(mark))
 }
 

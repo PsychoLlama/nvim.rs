@@ -14,15 +14,13 @@ use marktree::{Flags, Payload};
 use crate::decoration::defs::DecorInline;
 use crate::decoration::{DECOR_HIGHLIGHT_INLINE_INIT, MT_META_COUNT};
 
-pub use marktree::{
-    Cursor as MarkTreeIter, FILTER_SELECT as MT_FILTER_SELECT, Flags as MtFlags, Pos as MTPos,
-};
+pub use marktree::{Cursor as MarkCursor, FILTER_SELECT, Flags as MarkFlags, Pos as MarkPos};
 
 /// One buffer's extmarks.
 pub type MarkTree = marktree::MarkTree<DecorInline>;
 /// An extmark, or one end of a ranged one.
-pub type MTKey = marktree::Key<DecorInline>;
-pub type MTPair = marktree::Pair<DecorInline>;
+pub type MarkKey = marktree::Key<DecorInline>;
+pub type MarkPair = marktree::Pair<DecorInline>;
 
 /// Which of the tree's counts: an `MT_META_*`.
 pub type MetaIndex = u32;
@@ -30,12 +28,8 @@ pub type MetaIndex = u32;
 pub const META_COUNT: usize = MT_META_COUNT as usize;
 
 /// One count per meta kind, indexed by `MT_META_*`; also the shape of a
-/// filter, which holds [`MT_FILTER_SELECT`] for each kind it wants.
+/// filter, which holds [`FILTER_SELECT`] for each kind it wants.
 pub type MetaCount = [u32; META_COUNT];
-
-/// What reading an exhausted iterator answers, and what a failed lookup
-/// returns. Not a valid position, so callers can test `pos.row`.
-pub const MT_INVALID_KEY: MTKey = MTKey::INVALID;
 
 /// The tags of an extmark's key -- upstream's `MT_FLAG_*` outside the six
 /// bits that are the tree's own.
@@ -88,38 +82,43 @@ impl Payload for DecorInline {
     const VACANT: DecorInline = DecorInline::Hl(DECOR_HIGHLIGHT_INLINE_INIT);
 }
 
-pub fn mt_no_undo(key: MTKey) -> bool {
+pub fn mt_no_undo(key: MarkKey) -> bool {
     key.flags.has(mark_tag::NO_UNDO)
 }
 
-pub fn mt_invalidate(key: MTKey) -> bool {
+pub fn mt_invalidate(key: MarkKey) -> bool {
     key.flags.has(mark_tag::INVALIDATE)
 }
 
-pub fn mt_invalid(key: MTKey) -> bool {
+pub fn mt_invalid(key: MarkKey) -> bool {
     key.flags.has(mark_tag::INVALID)
 }
 
-pub fn mt_decor_any(key: MTKey) -> bool {
+pub fn mt_decor_any(key: MarkKey) -> bool {
     key.flags.has(mark_tag::DECOR_MASK)
 }
 
-pub fn mt_decor_sign(key: MTKey) -> bool {
+pub fn mt_decor_sign(key: MarkKey) -> bool {
     key.flags
         .has(mark_tag::DECOR_SIGNTEXT.or(mark_tag::DECOR_SIGNHL))
 }
 
-pub fn mt_conceal_lines(key: MTKey) -> bool {
+pub fn mt_conceal_lines(key: MarkKey) -> bool {
     key.flags.has(mark_tag::DECOR_CONCEAL_LINES)
 }
 
-pub fn mt_decor(key: MTKey) -> DecorInline {
+pub fn mt_decor(key: MarkKey) -> DecorInline {
     key.data
 }
 
 /// The flags of a mark about to be put: its gravity and its lifecycle tags.
-pub fn mt_flags(right_gravity: bool, no_undo: bool, invalidate: bool, decor_ext: bool) -> MtFlags {
-    MtFlags::RIGHT_GRAVITY.when(right_gravity)
+pub fn mt_flags(
+    right_gravity: bool,
+    no_undo: bool,
+    invalidate: bool,
+    decor_ext: bool,
+) -> MarkFlags {
+    MarkFlags::RIGHT_GRAVITY.when(right_gravity)
         | mark_tag::NO_UNDO.when(no_undo)
         | mark_tag::INVALIDATE.when(invalidate)
         | mark_tag::DECOR_EXT.when(decor_ext)
@@ -131,10 +130,13 @@ mod tests {
 
     #[test]
     fn the_flag_builder_sets_exactly_the_four_requested_bits() {
-        assert_eq!(mt_flags(false, false, false, false), MtFlags::NONE);
+        assert_eq!(mt_flags(false, false, false, false), MarkFlags::NONE);
         assert_eq!(
             mt_flags(true, true, true, true),
-            MtFlags::RIGHT_GRAVITY | mark_tag::NO_UNDO | mark_tag::INVALIDATE | mark_tag::DECOR_EXT
+            MarkFlags::RIGHT_GRAVITY
+                | mark_tag::NO_UNDO
+                | mark_tag::INVALIDATE
+                | mark_tag::DECOR_EXT
         );
     }
 

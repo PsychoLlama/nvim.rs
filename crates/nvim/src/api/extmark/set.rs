@@ -325,7 +325,7 @@ impl Decoration {
         id: &mut uint32_t,
         right_gravity: bool,
     ) {
-        let mut decor_flags = MtFlags::NONE;
+        let mut decor_flags = MarkFlags::NONE;
         let mut decor_alloc = NO_ENTRY;
         if !self.virt_text.data.text().is_empty() {
             if self.virt_text.pos == V_POS_INLINE {

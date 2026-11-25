@@ -22,7 +22,7 @@ use crate::decoration::defs::{DecorInline, DecorPriority, DecorSignHighlight};
 use crate::decoration::{MT_META_SIGN_TEXT, SCL_NUM, SIGN_WIDTH};
 use crate::extmark::cursor::Cursor;
 use crate::extmark::mark::{
-    MT_FILTER_SELECT, MTKey, MTPos, MarkTreeIter, MetaCount, mark_tag, mt_decor, mt_decor_sign,
+    FILTER_SELECT, MarkCursor, MarkKey, MarkPos, MetaCount, mark_tag, mt_decor, mt_decor_sign,
     mt_invalid,
 };
 use crate::global_cell::GlobalCell;
@@ -36,8 +36,8 @@ use core::ffi::{CStr, c_int};
 
 /// Marktree filters: which meta counts a walk is allowed to descend into.
 /// The index is a `MetaIndex`; `MT_META_SIGN_TEXT` is 3 and `MT_META_SIGN_HL` 2.
-static SIGN_FILTER: MetaCount = [0, 0, MT_FILTER_SELECT, MT_FILTER_SELECT, 0];
-static SIGNTEXT_FILTER: MetaCount = [0, 0, 0, MT_FILTER_SELECT, 0];
+static SIGN_FILTER: MetaCount = [0, 0, FILTER_SELECT, FILTER_SELECT, 0];
+static SIGNTEXT_FILTER: MetaCount = [0, 0, 0, FILTER_SELECT, 0];
 
 impl DecorSignHighlight {
     /// Whether this item is a sign rather than a bare highlight.
@@ -124,7 +124,7 @@ pub fn sign_item_cmp(a: &SignItem, b: &SignItem) -> Ordering {
 
 /// The sort key and store index of the sign `mark` carries, if it carries
 /// one.
-pub(crate) fn sign_item(mark: MTKey) -> Option<SignItem> {
+pub(crate) fn sign_item(mark: MarkKey) -> Option<SignItem> {
     let idx = decor_sign(mt_decor(mark))?;
     Some(with_decor_item(idx, |sh| SignItem {
         idx,
@@ -141,7 +141,7 @@ pub(crate) fn sign_item(mark: MTKey) -> Option<SignItem> {
 fn row_signs(buffer: Buf, window: Win, row: c_int) -> Vec<SignItem> {
     // TODO(bfredl): integrate with main decor loop.
     let mut signs: Vec<SignItem> = Vec::new();
-    let mut itr = MarkTreeIter::default();
+    let mut itr = MarkCursor::default();
     let mut walk = Cursor::in_buffer(buffer, &mut itr);
 
     walk.seek_overlap(row, 0);
@@ -311,7 +311,7 @@ fn buf_signcols_count(buffer: Buf, row1: c_int, row2: c_int, add: c_int, half: S
     // Row `row1 + i` is `count[i]`; the test above made the range non-empty.
     let row_index = |row: c_int| usize::try_from(row - row1).expect("a row of the range");
     let mut count = vec![0 as c_int; row_index(row2) + 1];
-    let mut itr = MarkTreeIter::default();
+    let mut itr = MarkCursor::default();
     let mut walk = Cursor::in_buffer(buffer, &mut itr);
 
     // Signs that start before `row1` but reach into the range.
@@ -332,7 +332,7 @@ fn buf_signcols_count(buffer: Buf, row1: c_int, row2: c_int, add: c_int, half: S
             break;
         }
         if mark.flags.has(mark_tag::DECOR_SIGNTEXT) && !mt_invalid(mark) && !mark.is_end() {
-            let end: MTPos = walk.altpos(mark);
+            let end: MarkPos = walk.altpos(mark);
             for i in mark.pos.row..=row2.min(end.row) {
                 count[row_index(i)] += 1;
             }

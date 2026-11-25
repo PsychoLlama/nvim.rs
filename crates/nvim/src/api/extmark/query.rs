@@ -67,12 +67,12 @@ pub fn virt_text_to_array(items: &[VirtTextChunk], hl_name: bool) -> Array {
 /// is an exact copy of however many keys the mark has, where freezing the
 /// reservation itself would shrink it with a `realloc` per mark.
 fn extmark_to_array(
-    extmark: MTPair,
+    extmark: MarkPair,
     id: bool,
     details: Option<&mut DictBuilder>,
     hl_name: bool,
 ) -> Array {
-    let start: MTKey = extmark.start;
+    let start: MarkKey = extmark.start;
     let mut rv = Vec::with_capacity(2 + usize::from(id) + usize::from(details.is_some()));
     if id {
         rv.push(Object::integer(Integer::from(start.id)));
@@ -122,7 +122,7 @@ pub fn nvim_buf_get_extmark_by_id(
     }
     let details: bool = opts.details.unwrap_or(false);
     let hl_name: bool = opts.hl_name.unwrap_or(true);
-    let extmark: MTPair = extmark_from_id(b, number_as_u32(ns_id), number_as_u32(id));
+    let extmark: MarkPair = extmark_from_id(b, number_as_u32(ns_id), number_as_u32(id));
     if extmark.start.pos.row < 0 as int32_t {
         return Ok(rv);
     }
@@ -175,7 +175,7 @@ pub fn nvim_buf_get_extmarks(
         ::core::mem::swap(&mut l_row, &mut u_row);
         ::core::mem::swap(&mut l_col, &mut u_col);
     }
-    let found: Vec<MTPair> = extmark_get(
+    let found: Vec<MarkPair> = extmark_get(
         b,
         number_as_u32(ns_id),
         l_row,
@@ -230,7 +230,7 @@ fn extmark_index_from_obj(
         if id < 0 {
             return Err(err_bad_number(c"mark id", id));
         }
-        let extmark: MTPair = extmark_from_id(buffer, number_as_u32(ns_id), number_as_u32(id));
+        let extmark: MarkPair = extmark_from_id(buffer, number_as_u32(ns_id), number_as_u32(id));
         if extmark.start.pos.row < 0 as int32_t {
             return Err(err_bad_number(c"mark id (not found)", id));
         }

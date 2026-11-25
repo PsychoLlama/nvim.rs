@@ -26,7 +26,7 @@ use crate::decoration::{
 use crate::decoration::{MT_META_LINES, VT_IS_LINES};
 use crate::diff::{diff_check_fill, diffopt_filler};
 use crate::extmark::cursor::Cursor;
-use crate::extmark::mark::{MT_FILTER_SELECT, MarkTreeIter, MetaCount, mt_invalid};
+use crate::extmark::mark::{FILTER_SELECT, MarkCursor, MetaCount, mt_invalid};
 use crate::fold::line_folded;
 use crate::indent::get_breakindent_win;
 use crate::mbyte::Codepoint;
@@ -56,7 +56,7 @@ const VPOS_INLINE: uint32_t = 2;
 pub(crate) const CHAR_CELLS_SPAN: usize = 2 * MB_MAXCHAR;
 
 /// The marktree filter that selects inline virtual text and nothing else.
-static INLINE_FILTER: MetaCount = [MT_FILTER_SELECT, 0, 0, 0, 0];
+static INLINE_FILTER: MetaCount = [FILTER_SELECT, 0, 0, 0, 0];
 
 impl Win {
     /// Whether a tab is expanded to a tabstop rather than shown as a
@@ -202,7 +202,7 @@ impl<'a> CharsizeArg<'a> {
         let mut virt_row = -1;
         let mut iter = None;
         if lnum > LineNr::ZERO && window.buffer().meta_total(MT_META_INLINE) != 0 {
-            let mut itr = MarkTreeIter::default();
+            let mut itr = MarkCursor::default();
             let mut walk = Cursor::in_buffer(window.buffer(), &mut itr);
             if walk.seek_filter((lnum - 1).get(), 0, lnum.get(), 0, &INLINE_FILTER) {
                 virt_row = (lnum - 1).get();
@@ -802,7 +802,7 @@ pub(crate) struct CharsizeArg<'a> {
     pub max_head_vcol: ::core::ffi::c_int,
     /// The inline-virtual-text walk, positioned on `virt_row`; `None` when
     /// the line has no inline virtual text. Boxed because it is the rare
-    /// case and a `MarkTreeIter` is ~200 bytes: inline, every walk state
+    /// case and a `MarkCursor` is ~200 bytes: inline, every walk state
     /// paid two copies of it on the way out of its constructor.
-    pub iter: Option<Box<MarkTreeIter>>,
+    pub iter: Option<Box<MarkCursor>>,
 }

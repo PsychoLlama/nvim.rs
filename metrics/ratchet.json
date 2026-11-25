@@ -426,7 +426,7 @@
     "crates/nvim/src/extmark/cursor.rs": {"pub_items": 3},
     "crates/nvim/src/extmark/del.rs": {"pub_items": 2},
     "crates/nvim/src/extmark/get.rs": {"pub_items": 3},
-    "crates/nvim/src/extmark/mark.rs": {"pub_items": 17},
+    "crates/nvim/src/extmark/mark.rs": {"pub_items": 16},
     "crates/nvim/src/extmark/mod.rs": {"pub_items": 24},
     "crates/nvim/src/extmark/undo.rs": {"pub_items": 1},
     "crates/nvim/src/fileio/buffered.rs": {"pub_items": 8},

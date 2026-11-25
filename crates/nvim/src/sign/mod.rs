@@ -20,7 +20,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::extmark::mark::{MTKey, MarkTreeIter, mark_tag, mt_decor, mt_decor_sign};
+use crate::extmark::mark::{MarkCursor, MarkKey, mark_tag, mt_decor, mt_decor_sign};
 use crate::os::libc::uint32_t;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;

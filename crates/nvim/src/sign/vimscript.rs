@@ -121,7 +121,7 @@ pub(crate) fn sign_get_info_dict(sign: &Sign) -> DictRef {
 }
 
 /// `sign_getplaced()`'s dictionary for one placed sign.
-pub(crate) fn sign_get_placed_info_dict(mark: MTKey) -> DictRef {
+pub(crate) fn sign_get_placed_info_dict(mark: MarkKey) -> DictRef {
     let held = tv_dict_alloc();
     let mut d = held.edit();
     let sh = sign_of(mark);

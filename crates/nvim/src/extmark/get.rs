@@ -18,7 +18,7 @@ use super::{
     itr_step_overlap, ns_destroy, tree_clear, tree_get_alt, tree_lookup_ns, type_flags,
 };
 use crate::extmark::ExtmarkType;
-use crate::extmark::mark::{MTPair, MTPos, MarkTreeIter, mt_decor, mt_decor_any};
+use crate::extmark::mark::{MarkCursor, MarkPair, MarkPos, mt_decor, mt_decor_any};
 use crate::os::libc::{int64_t, uint32_t};
 use crate::types::ColNr;
 
@@ -35,10 +35,10 @@ pub fn extmark_get(
     amount: int64_t,
     type_filter: ExtmarkType,
     overlap: bool,
-) -> Vec<MTPair> {
-    let mut array: Vec<MTPair> = Vec::new();
-    let mut iter = MarkTreeIter::default();
-    let under_limit = |array: &Vec<MTPair>| {
+) -> Vec<MarkPair> {
+    let mut array: Vec<MarkPair> = Vec::new();
+    let mut iter = MarkCursor::default();
+    let under_limit = |array: &Vec<MarkPair>| {
         int64_t::try_from(array.len()).expect("a mark answer never outgrows an i64") < amount
     };
 
@@ -56,7 +56,7 @@ pub fn extmark_get(
         }
     } else {
         // Every mark beginning at or after the start position.
-        let start = MTPos {
+        let start = MarkPos {
             row: l_row,
             col: l_col.get(),
         };
@@ -73,7 +73,7 @@ pub fn extmark_get(
         }
         if !mark.is_end() {
             let end = tree_get_alt(&mut buffer.marktree(), mark, None);
-            push_mark(&mut array, ns_id, type_filter, MTPair::new(mark, end));
+            push_mark(&mut array, ns_id, type_filter, MarkPair::new(mark, end));
         }
         itr_next(&mut buffer.marktree(), &mut iter);
     }
@@ -82,7 +82,7 @@ pub fn extmark_get(
 
 /// Add `mark` to the answer, unless a namespace or decoration-type filter
 /// rules it out. `ns_id` is `UINT32_MAX` for "any namespace".
-fn push_mark(array: &mut Vec<MTPair>, ns_id: uint32_t, type_filter: ExtmarkType, mark: MTPair) {
+fn push_mark(array: &mut Vec<MarkPair>, ns_id: uint32_t, type_filter: ExtmarkType, mark: MarkPair) {
     if !(ns_id == uint32_t::MAX || mark.start.ns == ns_id) {
         return;
     }
@@ -99,21 +99,21 @@ fn push_mark(array: &mut Vec<MTPair>, ns_id: uint32_t, type_filter: ExtmarkType,
 }
 
 /// The extmark `id` of namespace `ns_id`, paired with its end position.
-pub fn extmark_from_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> MTPair {
+pub fn extmark_from_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> MarkPair {
     let mark = tree_lookup_ns(&mut buffer.marktree(), ns_id, id, false, None);
     if mark.id == 0 {
         // Invalid.
-        return MTPair::new(mark, mark);
+        return MarkPair::new(mark, mark);
     }
     debug_assert!(mark.pos.row >= 0, "mark.pos.row >= 0");
     let end = tree_get_alt(&mut buffer.marktree(), mark, None);
 
-    MTPair::new(mark, end)
+    MarkPair::new(mark, end)
 }
 
 /// Release every mark of a buffer, as it is freed.
 pub fn extmark_free_all(buffer: Buf) {
-    let mut iter = MarkTreeIter::default();
+    let mut iter = MarkCursor::default();
     itr_get(&mut buffer.marktree(), 0, 0, &mut iter);
     loop {
         let mark = itr_current(&buffer.marktree(), &iter);

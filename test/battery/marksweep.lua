@@ -1683,7 +1683,7 @@ for _, span in ipairs({ { 0, 20 }, { 40, 60 }, { 100, 130 }, { 190, 210 }, { 300
 end
 
 -- Column-precise, because the overlap tests are `pos_leq` / `pos_less`
--- over a whole MTPos: the short pairs run from `i*12`/1 to `i*12+4`/2, so
+-- over a whole MarkPos: the short pairs run from `i*12`/1 to `i*12+4`/2, so
 -- these ask one column either side of a pair's own end and start.
 case("m7/at/pair-end-col", 400, function(buf, ns)
   overlap_fixture(buf, ns)

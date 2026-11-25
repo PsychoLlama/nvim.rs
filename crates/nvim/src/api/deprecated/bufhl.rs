@@ -11,7 +11,7 @@
 use super::*;
 use crate::api::private::helpers::find_buffer_by_handle;
 use crate::api::private::validate::{Bad, err_invalid};
-use crate::extmark::mark::{MtFlags, mark_tag};
+use crate::extmark::mark::{MarkFlags, mark_tag};
 use crate::narrow::{number_as_int, number_as_u32};
 use crate::winlayer::Buf;
 
@@ -46,7 +46,7 @@ fn set_decor(
     end_line: ::core::ffi::c_int,
     end_col: ColNr,
     decor: DecorInline,
-    flags: MtFlags,
+    flags: MarkFlags,
 ) {
     // The mark is new, so it is given no id slot.
     buffer.set_extmark(
@@ -163,7 +163,7 @@ pub fn nvim_buf_set_virtual_text(
         -1 as ::core::ffi::c_int,
         ColNr::NONE,
         decor,
-        MtFlags::NONE,
+        MarkFlags::NONE,
     );
     Ok(src_id)
 }

@@ -26,7 +26,7 @@ use crate::decoration_provider::{
 };
 use crate::drawscreen::{UPD_NOT_VALID, redraw_all_later};
 use crate::extmark::mark::{
-    MTKey, MTPair, MtFlags, mark_tag, mt_decor, mt_invalid, mt_invalidate, mt_no_undo,
+    MarkFlags, MarkKey, MarkPair, mark_tag, mt_decor, mt_invalid, mt_invalidate, mt_no_undo,
 };
 use crate::extmark::{
     EXTMARK_HIGHLIGHT, EXTMARK_SIGN, EXTMARK_VIRT_LINES, EXTMARK_VIRT_TEXT, ExtmarkType,

@@ -43,7 +43,7 @@ use crate::decoration::{
     SignCountHalf, buf_decor_remove, buf_put_decor, buf_signcols_count_range, decor_free,
     decor_redraw, decor_type_flags,
 };
-use crate::extmark::mark::{MT_INVALID_KEY, MTKey, MTPair, MTPos, MarkTree, MarkTreeIter, MtFlags};
+use crate::extmark::mark::{MarkCursor, MarkFlags, MarkKey, MarkPair, MarkPos, MarkTree};
 use crate::global_cell::GlobalCell;
 use crate::os::libc::{int32_t, uint32_t};
 use crate::types::buffer::ExtmarkNs;
@@ -99,34 +99,34 @@ fn current_buf() -> Buf {
 //
 // The tree answers `Option`s; the code here still reads upstream's sentinels
 // (a key with row -1 and id 0, a pair id of zero), so these wrappers are
-// where the two meet. An `Option<&mut MarkTreeIter>` is the C's "or NULL"
+// where the two meet. An `Option<&mut MarkCursor>` is the C's "or NULL"
 // argument.
 
 /// Set `tags` on the key the iterator is on; [`tree_revise_meta`] follows.
-fn tree_set_tags(tree: &mut MarkTree, iter: &MarkTreeIter, tags: MtFlags) {
+fn tree_set_tags(tree: &mut MarkTree, iter: &MarkCursor, tags: MarkFlags) {
     tree.set_tags(iter, tags)
 }
 
 /// Clear `tags` on the key the iterator is on; [`tree_revise_meta`] follows.
-fn tree_clear_tags(tree: &mut MarkTree, iter: &MarkTreeIter, tags: MtFlags) {
+fn tree_clear_tags(tree: &mut MarkTree, iter: &MarkCursor, tags: MarkFlags) {
     tree.clear_tags(iter, tags)
 }
 
-fn tree_put(tree: &mut MarkTree, key: MTKey, end_row: c_int, end_col: c_int, end_right: bool) {
+fn tree_put(tree: &mut MarkTree, key: MarkKey, end_row: c_int, end_col: c_int, end_right: bool) {
     if end_row < 0 {
         tree.put(key)
     } else {
-        tree.put_range(key, MTPos::new(end_row, end_col), end_right)
+        tree.put_range(key, MarkPos::new(end_row, end_col), end_right)
     }
 }
 
 /// Delete the key the iterator is on; the other half's lookup id, or zero.
-fn tree_del_itr(tree: &mut MarkTree, iter: &mut MarkTreeIter, rev: bool) -> uint64_t {
+fn tree_del_itr(tree: &mut MarkTree, iter: &mut MarkCursor, rev: bool) -> uint64_t {
     tree.delete(iter, rev).unwrap_or(0)
 }
 
-fn tree_lookup(tree: &mut MarkTree, id: uint64_t, iter: Option<&mut MarkTreeIter>) -> MTKey {
-    tree.lookup(id, iter).unwrap_or(MT_INVALID_KEY)
+fn tree_lookup(tree: &mut MarkTree, id: uint64_t, iter: Option<&mut MarkCursor>) -> MarkKey {
+    tree.lookup(id, iter).unwrap_or(MarkKey::INVALID)
 }
 
 fn tree_lookup_ns(
@@ -134,24 +134,25 @@ fn tree_lookup_ns(
     ns: uint32_t,
     id: uint32_t,
     end: bool,
-    iter: Option<&mut MarkTreeIter>,
-) -> MTKey {
-    tree.lookup_ns(ns, id, end, iter).unwrap_or(MT_INVALID_KEY)
+    iter: Option<&mut MarkCursor>,
+) -> MarkKey {
+    tree.lookup_ns(ns, id, end, iter)
+        .unwrap_or(MarkKey::INVALID)
 }
 
-fn tree_get_alt(tree: &mut MarkTree, mark: MTKey, iter: Option<&mut MarkTreeIter>) -> MTKey {
+fn tree_get_alt(tree: &mut MarkTree, mark: MarkKey, iter: Option<&mut MarkCursor>) -> MarkKey {
     tree.other_half(mark, iter)
 }
 
-fn tree_get_altpos(tree: &mut MarkTree, mark: MTKey, iter: Option<&mut MarkTreeIter>) -> MTPos {
+fn tree_get_altpos(tree: &mut MarkTree, mark: MarkKey, iter: Option<&mut MarkCursor>) -> MarkPos {
     tree.other_pos(mark, iter)
 }
 
-fn tree_move(tree: &mut MarkTree, iter: &mut MarkTreeIter, row: c_int, col: c_int) {
-    tree.move_to(iter, MTPos::new(row, col))
+fn tree_move(tree: &mut MarkTree, iter: &mut MarkCursor, row: c_int, col: c_int) {
+    tree.move_to(iter, MarkPos::new(row, col))
 }
 
-fn tree_revise_meta(tree: &mut MarkTree, iter: &MarkTreeIter, old_key: MTKey) {
+fn tree_revise_meta(tree: &mut MarkTree, iter: &MarkCursor, old_key: MarkKey) {
     tree.recount(iter, old_key)
 }
 
@@ -161,7 +162,7 @@ fn tree_clear(tree: &mut MarkTree) {
 
 fn tree_splice(
     tree: &mut MarkTree,
-    start: MTPos,
+    start: MarkPos,
     old_row: c_int,
     old_col: c_int,
     new_row: c_int,
@@ -169,14 +170,14 @@ fn tree_splice(
 ) -> bool {
     tree.splice(
         start,
-        MTPos::new(old_row, old_col),
-        MTPos::new(new_row, new_col),
+        MarkPos::new(old_row, old_col),
+        MarkPos::new(new_row, new_col),
     )
 }
 
 fn tree_move_region(
     tree: &mut MarkTree,
-    start: MTPos,
+    start: MarkPos,
     extent_row: c_int,
     extent_col: ColNr,
     new_row: c_int,
@@ -184,34 +185,34 @@ fn tree_move_region(
 ) {
     tree.move_region(
         start,
-        MTPos::new(extent_row, extent_col.get()),
-        MTPos::new(new_row, new_col.get()),
+        MarkPos::new(extent_row, extent_col.get()),
+        MarkPos::new(new_row, new_col.get()),
     )
 }
 
-fn itr_get(tree: &mut MarkTree, row: int32_t, col: c_int, iter: &mut MarkTreeIter) -> bool {
-    tree.seek(iter, MTPos::new(row, col))
+fn itr_get(tree: &mut MarkTree, row: int32_t, col: c_int, iter: &mut MarkCursor) -> bool {
+    tree.seek(iter, MarkPos::new(row, col))
 }
 
-fn itr_get_ext(tree: &mut MarkTree, p: MTPos, iter: &mut MarkTreeIter) -> bool {
+fn itr_get_ext(tree: &mut MarkTree, p: MarkPos, iter: &mut MarkCursor) -> bool {
     tree.seek(iter, p)
 }
 
-fn itr_get_overlap(tree: &mut MarkTree, row: c_int, col: c_int, iter: &mut MarkTreeIter) -> bool {
-    tree.seek_overlap(iter, MTPos::new(row, col))
+fn itr_get_overlap(tree: &mut MarkTree, row: c_int, col: c_int, iter: &mut MarkCursor) -> bool {
+    tree.seek_overlap(iter, MarkPos::new(row, col))
 }
 
 /// One more range covering the position [`itr_get_overlap`] was given.
-fn itr_step_overlap(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> Option<MTPair> {
+fn itr_step_overlap(tree: &mut MarkTree, iter: &mut MarkCursor) -> Option<MarkPair> {
     tree.next_overlap(iter)
 }
 
-/// The key the iterator is on, or `MT_INVALID_KEY` (row -1) past the end.
-fn itr_current(tree: &MarkTree, iter: &MarkTreeIter) -> MTKey {
-    tree.key(iter).unwrap_or(MT_INVALID_KEY)
+/// The key the iterator is on, or `MarkKey::INVALID` (row -1) past the end.
+fn itr_current(tree: &MarkTree, iter: &MarkCursor) -> MarkKey {
+    tree.key(iter).unwrap_or(MarkKey::INVALID)
 }
 
-fn itr_next(tree: &mut MarkTree, iter: &mut MarkTreeIter) -> bool {
+fn itr_next(tree: &mut MarkTree, iter: &mut MarkCursor) -> bool {
     tree.next(iter)
 }
 

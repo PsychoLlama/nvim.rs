@@ -22,7 +22,7 @@ use super::{
     itr_next, tree_get_altpos, tree_revise_meta, tree_set_tags,
 };
 use crate::extmark::mark::{
-    MTPos, MarkTreeIter, mark_tag, mt_decor, mt_invalid, mt_invalidate, mt_no_undo,
+    MarkCursor, MarkPos, mark_tag, mt_decor, mt_invalid, mt_invalidate, mt_no_undo,
 };
 use crate::extmark::{ExtmarkOp, ExtmarkSavePos, ExtmarkUndoObject};
 use crate::types::ColNr;
@@ -42,11 +42,11 @@ impl Buf {
         only_copy: bool,
         op: ExtmarkOp,
     ) {
-        let lo = MTPos {
+        let lo = MarkPos {
             row: l_row,
             col: l_col.get(),
         };
-        let hi = MTPos {
+        let hi = MarkPos {
             row: u_row,
             col: u_col.get(),
         };
@@ -56,13 +56,13 @@ impl Buf {
     /// [`Buf::splice_delete_extmarks`] for the callers that already hold a [`Buf`].
     pub(crate) fn splice_delete(
         self,
-        lo: MTPos,
-        hi: MTPos,
+        lo: MarkPos,
+        hi: MarkPos,
         mut saved: Option<&mut Vec<ExtmarkUndoObject>>,
         only_copy: bool,
         op: ExtmarkOp,
     ) {
-        let mut iter = MarkTreeIter::default();
+        let mut iter = MarkCursor::default();
 
         itr_get(&mut self.marktree(), lo.row, lo.col, &mut iter);
         loop {

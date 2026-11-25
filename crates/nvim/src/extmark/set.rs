@@ -22,7 +22,7 @@ use super::{
 use crate::decoration::SignCountHalf;
 use crate::decoration::defs::DecorInline;
 use crate::extmark::mark::{
-    MTKey, MTPos, MarkTreeIter, MtFlags, mark_tag, mt_decor, mt_decor_any, mt_flags, mt_invalid,
+    MarkCursor, MarkFlags, MarkKey, MarkPos, mark_tag, mt_decor, mt_decor_any, mt_flags, mt_invalid,
 };
 use crate::os::libc::{uint32_t, uint64_t};
 use crate::types::ColNr;
@@ -43,7 +43,7 @@ impl Buf {
         end_row: c_int,
         end_col: ColNr,
         decor: DecorInline,
-        decor_flags: MtFlags,
+        decor_flags: MarkFlags,
         right_gravity: bool,
         end_right_gravity: bool,
         no_undo: bool,
@@ -60,7 +60,7 @@ impl Buf {
             id = ns_counter(&mut self.extmark_ns(), ns_id) + 1;
             ns_set_counter(&mut self.extmark_ns(), ns_id, id);
         } else {
-            let mut iter = MarkTreeIter::default();
+            let mut iter = MarkCursor::default();
             let old_mark = tree_lookup_ns(&mut self.marktree(), ns_id, id, false, Some(&mut iter));
             if old_mark.id != 0 {
                 if old_mark.is_paired() || end_row > -1 {
@@ -78,11 +78,11 @@ impl Buf {
                         // cleared it and, setting it, left the key out of
                         // order.)
                         if !mt_invalid(old_mark) && mt_decor_any(old_mark) {
-                            tree_clear_tags(&mut self.marktree(), &iter, MtFlags::TAGS);
+                            tree_clear_tags(&mut self.marktree(), &iter, MarkFlags::TAGS);
                             decor_remove(self, row, row, col.get(), mt_decor(old_mark), true);
                         }
                         // The gravity is the key's own already.
-                        tree_set_tags(&mut self.marktree(), &iter, flags.masked(MtFlags::TAGS));
+                        tree_set_tags(&mut self.marktree(), &iter, flags.masked(MarkFlags::TAGS));
                         self.marktree().set_data(&iter, decor);
                         tree_revise_meta(&mut self.marktree(), &mut iter, old_mark);
                         revised = true;
@@ -107,8 +107,8 @@ impl Buf {
         }
 
         if !revised {
-            let mark = MTKey {
-                pos: MTPos {
+            let mark = MarkKey {
+                pos: MarkPos {
                     row,
                     col: col.get(),
                 },
@@ -144,7 +144,7 @@ impl Buf {
 /// `static` upstream; only [`extmark_apply_undo`](super::extmark_apply_undo)
 /// reaches it.
 pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr, invalid: bool) {
-    let mut iter = MarkTreeIter::default();
+    let mut iter = MarkCursor::default();
     let key = tree_lookup(&mut buffer.marktree(), mark, Some(&mut iter));
     let move_0 = key.pos.row != row || key.pos.col != col.get();
     if key.pos.row < 0 || (!move_0 && !invalid) {

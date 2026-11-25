@@ -25,7 +25,7 @@ use super::{
     splice_pending, tree_move_region, tree_splice, undo_header,
 };
 use crate::decoration::SignCountHalf;
-use crate::extmark::mark::MTPos;
+use crate::extmark::mark::MarkPos;
 use crate::extmark::{BCount, ExtmarkMove, ExtmarkOp, ExtmarkSplice, ExtmarkUndoObject};
 use crate::pos::MAXLNUM;
 use crate::types::{ColNr, LineNr};
@@ -123,11 +123,11 @@ pub(crate) fn splice_impl(buffer: Buf, start: Extent, old: Extent, new: Extent, 
         let end_row = start.row + old.row;
         let end_col = old.col + if old.row != 0 { 0 } else { start.col.get() };
         let header = undo_header(buffer);
-        let lo = MTPos {
+        let lo = MarkPos {
             row: start.row,
             col: start.col.get(),
         };
-        let hi = MTPos {
+        let hi = MarkPos {
             row: end_row,
             col: end_col.get(),
         };
@@ -160,7 +160,7 @@ pub(crate) fn splice_impl(buffer: Buf, start: Extent, old: Extent, new: Extent, 
         buffer.set_b_prev_line_count(0);
     }
 
-    let at = MTPos {
+    let at = MarkPos {
         row: start.row,
         col: start.col.get(),
     };
@@ -260,7 +260,7 @@ pub(crate) fn move_region(
     let row2 = start.row.max(new.row) + extent.row;
     signcols_count_range(buffer, row1, row2, 0, SignCountHalf::Subtract);
 
-    let at = MTPos {
+    let at = MarkPos {
         row: start.row,
         col: start.col.get(),
     };

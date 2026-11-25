@@ -19,9 +19,7 @@ use crate::decoration::{MT_META_CONCEAL_LINES, MT_META_LINES};
 use crate::decoration_provider::decor_providers_invoke_conceal_line;
 use crate::drawscreen::conceal_cursor_line;
 use crate::extmark::cursor::Cursor;
-use crate::extmark::mark::{
-    MT_FILTER_SELECT, MarkTreeIter, MetaCount, mt_conceal_lines, mt_invalid,
-};
+use crate::extmark::mark::{FILTER_SELECT, MarkCursor, MetaCount, mt_conceal_lines, mt_invalid};
 use crate::highlight::hl_combine_attr;
 use crate::highlight_group::syn_id2attr;
 use crate::memory::XString;
@@ -33,8 +31,8 @@ use core::ffi::{CStr, c_int};
 
 /// Marktree filters, indexed by `MetaIndex`: `MT_META_LINES` is 1 and
 /// `MT_META_CONCEAL_LINES` 4.
-static LINES_FILTER: MetaCount = [0, MT_FILTER_SELECT, 0, 0, 0];
-static CONCEAL_FILTER: MetaCount = [0, 0, 0, 0, MT_FILTER_SELECT];
+static LINES_FILTER: MetaCount = [0, FILTER_SELECT, 0, 0, 0];
+static CONCEAL_FILTER: MetaCount = [0, 0, 0, 0, FILTER_SELECT];
 
 impl Win {
     /// Whether `'concealcursor'` says the cursor line conceals too.
@@ -96,7 +94,7 @@ pub fn next_virt_text_chunk<'a>(
 /// namespace when that is 0: its index in the virtual-text store, `None` if
 /// the row has none.
 pub fn decor_find_virttext(buffer: Buf, row: c_int, ns_id: uint64_t) -> Option<uint32_t> {
-    let mut itr = MarkTreeIter::default();
+    let mut itr = MarkCursor::default();
     let mut walk = Cursor::in_buffer(buffer, &mut itr);
     walk.seek(row, 0);
     loop {
@@ -141,7 +139,7 @@ pub fn decor_conceal_line(window: Win, row: c_int, check_cursor: bool) -> bool {
         return window.providers_conceal_line(row);
     }
 
-    let mut itr = MarkTreeIter::default();
+    let mut itr = MarkCursor::default();
     let mut walk = Cursor::in_buffer(buf, &mut itr);
 
     walk.seek_overlap(row, 0);
@@ -196,7 +194,7 @@ impl Win {
             return 0;
         }
 
-        let mut itr = MarkTreeIter::default();
+        let mut itr = MarkCursor::default();
         let mut walk = Cursor::in_buffer(buf, &mut itr);
         if !walk.seek_filter((start_row - 1).max(0), 0, end_row, 0, &LINES_FILTER) {
             return 0;

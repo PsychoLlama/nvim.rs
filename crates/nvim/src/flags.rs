@@ -46,7 +46,7 @@
 /// ```ignore
 /// crate::flag_set! {
 ///     /// The flag word of a mark-tree key, which is a `uint16_t` field.
-///     pub struct MtFlags: u16;
+///     pub struct MarkFlags: u16;
 ///
 ///     const REAL = 1 << 0;
 /// }

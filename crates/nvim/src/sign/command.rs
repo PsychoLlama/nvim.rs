@@ -83,7 +83,7 @@ pub(crate) fn sign_list_placed(rbuf: Option<Buf>, group: Option<&[u8]>) {
 
 /// The `line=`/`id=`/`group=`/`name=`/`priority=` lines `:sign place`
 /// prints for one buffer's signs, already sorted.
-fn report_signs(signs: &[MTKey]) {
+fn report_signs(signs: &[MarkKey]) {
     msg_put_ascii(b'\n');
     for (i, mark) in signs.iter().enumerate() {
         let sh = sign_of(*mark);

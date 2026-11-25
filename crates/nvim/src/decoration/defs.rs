@@ -2,7 +2,7 @@
 // c2rust's names for the decoration structs' anonymous members.
 #![allow(non_camel_case_types)]
 
-use crate::extmark::mark::MarkTreeIter;
+use crate::extmark::mark::MarkCursor;
 use crate::os::libc::uint8_t;
 use crate::os::libc::{uint16_t, uint32_t};
 use crate::types::{LuaRef, NS, ScreenChar};
@@ -171,7 +171,7 @@ pub struct DecorSignHighlight {
 /// rather than the struct copy upstream does.
 #[derive(Default, Debug)]
 pub struct DecorState {
-    pub itr: [MarkTreeIter; 1],
+    pub itr: [MarkCursor; 1],
     /// The `DecorRange` slab, with a freelist through `next_free_i`.
     pub slots: Vec<DecorRangeSlot>,
     /// Two sorted index lists over `slots`; see `decoration::state`.

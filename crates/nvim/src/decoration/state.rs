@@ -58,7 +58,7 @@ use crate::decoration::{
     V_POS_END_OF_LINE, V_POS_INLINE, V_POS_OVERLAY,
 };
 use crate::extmark::cursor::Cursor;
-use crate::extmark::mark::{MTKey, MTPos, MarkTreeIter, mt_decor, mt_decor_any, mt_invalid};
+use crate::extmark::mark::{MarkCursor, MarkKey, MarkPos, mt_decor, mt_decor_any, mt_invalid};
 use crate::global_cell::GlobalCell;
 use crate::highlight::{hl_add_url, hl_combine_attr};
 use crate::highlight_group::syn_id2attr;
@@ -72,7 +72,7 @@ use core::ffi::c_int;
 /// The decoration state the redraw walks. See the module docs for why it is
 /// borrowed per step.
 static DECOR_STATE: GlobalCell<DecorState> = GlobalCell::new(DecorState {
-    itr: [MarkTreeIter::EMPTY],
+    itr: [MarkCursor::EMPTY],
     slots: Vec::new(),
     ranges_i: Vec::new(),
     current_end: 0,
@@ -126,7 +126,7 @@ impl DecorState {
 
     /// The mark the state's walk over `buffer` is on — an invalid key once it
     /// has run off the end.
-    fn mark(&mut self, buffer: Buf) -> MTKey {
+    fn mark(&mut self, buffer: Buf) -> MarkKey {
         self.walk(buffer).current()
     }
 
@@ -688,7 +688,7 @@ pub fn decor_redraw_col_impl(
         }
 
         if !mt_invalid(mark) && !mark.is_end() && mt_decor_any(mark) && ns_in_win(mark.ns, window) {
-            let endpos: MTPos = with_state(|state| state.walk(buf).altpos(mark));
+            let endpos: MarkPos = with_state(|state| state.walk(buf).altpos(mark));
             // Outside the state's borrow: adding a range resolves its
             // highlight, which can run Lua.
             decor_range_add_from_inline(

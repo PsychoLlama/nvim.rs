@@ -19,7 +19,7 @@ use super::{
     Buf, decor_remove, free_decor, invalidate_decor_state, itr_current, itr_get, itr_next, ns_del,
     ns_destroy, ns_has, tree_del_itr, tree_lookup, tree_lookup_ns,
 };
-use crate::extmark::mark::{MTKey, MarkTreeIter, mt_decor, mt_decor_any, mt_invalid};
+use crate::extmark::mark::{MarkCursor, MarkKey, mt_decor, mt_decor_any, mt_invalid};
 use crate::os::libc::uint32_t;
 use crate::types::ColNr;
 
@@ -32,7 +32,7 @@ pub fn extmark_del_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> bool {
 
 /// [`extmark_del_id`] for the callers that already hold a [`Buf`].
 pub(crate) fn del_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> bool {
-    let mut iter = MarkTreeIter::default();
+    let mut iter = MarkCursor::default();
     let key = tree_lookup_ns(&mut buffer.marktree(), ns_id, id, false, Some(&mut iter));
     if key.id != 0 {
         del(buffer, &mut iter, key, false);
@@ -41,7 +41,7 @@ pub(crate) fn del_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> bool {
 }
 
 /// Remove the (possibly paired) extmark `key` that `itr` is on.
-pub(crate) fn del(buffer: Buf, iter: &mut MarkTreeIter, mut key: MTKey, restore: bool) {
+pub(crate) fn del(buffer: Buf, iter: &mut MarkCursor, mut key: MarkKey, restore: bool) {
     debug_assert!(key.pos.row >= 0, "key.pos.row >= 0");
 
     let mut key2 = key;
@@ -101,7 +101,7 @@ pub fn extmark_clear(
     let mut marks_cleared_any = false;
     let mut marks_cleared_all = l_row == 0 && l_col == ColNr::ZERO;
 
-    let mut iter = MarkTreeIter::default();
+    let mut iter = MarkCursor::default();
     itr_get(&mut buffer.marktree(), l_row, l_col.get(), &mut iter);
     loop {
         let mark = itr_current(&buffer.marktree(), &iter);
