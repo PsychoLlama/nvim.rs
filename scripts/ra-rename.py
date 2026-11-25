@@ -114,8 +114,7 @@ if a `cfg` ever hides code from both.
   unmasked tree-wide `s///`, which is the mistake this tool exists to avoid.
 * **Non-Rust followers.** `tools/apigen/src` spells a few type names, and
   `scripts/ratchet.py`'s `RAW_WIN_BUF` needle names the window/buffer/tabpage
-  structs. Fix them in the same commit; `tools/ffigen` reads the Rust and
-  needs nothing. `scripts/ratchet.py` must be *excluded* from any sweep: its
+  structs. Fix them in the same commit. `scripts/ratchet.py` must be *excluded* from any sweep: its
   self-test fixtures spell `_T` names as data for the counts they assert.
 * **Build scripts must stay off.** With `cargo.buildScripts.enable` on, the
   first rename request hung for six minutes and never answered. A rename needs

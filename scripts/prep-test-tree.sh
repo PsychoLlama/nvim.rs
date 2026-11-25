@@ -4,7 +4,7 @@
 # starting them). Safe to run beside another suite's prep: one lock per
 # build dir, and nothing a running suite reads is ever briefly missing.
 #
-# Usage: prep-test-tree.sh [functional|unit|benchmark|oldtest...]
+# Usage: prep-test-tree.sh [functional|benchmark|oldtest...]
 #
 # Always: lays out the build dir like the CMake one the suites expect
 # ($BUILD_DIR in test/old/testdir/runnvim.sh, test_build_dir in
@@ -13,9 +13,8 @@
 #   <build>/runtime   -> doc/ link to the in-tree docs + generated syntax files
 #   <build>/lib/nvim  -> Nix-built treesitter parsers
 # and generates runtime/doc/tags. Per suite named: functional/benchmark build
-# the C fixture programs next to the tested nvim; unit refreshes the ffi cdefs
-# chunk. (oldtest needs nothing more here; its testdir copy
-# is per run, made by run-oldtest.sh.)
+# the C fixture programs next to the tested nvim. (oldtest needs nothing more
+# here; its testdir copy is per run, made by run-oldtest.sh.)
 #
 # The build dir is $NVIM_TEST_BUILD_DIR (default target/); the ASan recipes
 # give it target/asan/tree, so an ASan run never relinks the target/bin/nvim
@@ -112,12 +111,6 @@ build_fixtures() {
 for suite in "$@"; do
   case $suite in
     functional | benchmark) build_fixtures ;;
-    unit)
-      # The ffi.cdef surface (tools/ffigen) that test/unit/testutil.lua
-      # loads from <build>/ffi.
-      "$root/scripts/gen-unit-cdefs.sh" --if-stale
-      if [[ $build != "$root/target" ]]; then link "$root/target/ffi" "$build/ffi"; fi
-      ;;
     oldtest) ;;
     *)
       echo "prep-test-tree.sh: unknown suite: $suite" >&2

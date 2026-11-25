@@ -15,9 +15,7 @@ end
 
 local root = repo_root()
 
--- C header include paths for the unit tests' FFI preprocessor. Only system
--- headers still go through it: the crate's own declarations are generated
--- by tools/ffigen, so './src/...' imports never reach the preprocessor.
+-- C header include paths; nothing in this tree preprocesses C any more.
 local deps_prefix = os.getenv('NVIM_DEPS_PREFIX')
 M.include_paths = {} --- @type string[]
 if deps_prefix then

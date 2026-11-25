@@ -11,28 +11,15 @@ candidates per file), classifying every export as:
 
   external  referenced by the linked C archives or a dlopened library from
             the deps prefix. The linker/loader needs the name.
-  test      referenced by test/unit — FFI'd from the harness's or a spec's
-            Lua (ffi.C.<name> against the running nvim, which links with
-            --export-dynamic) — or by a functional spec's `ffi.cdef`.
-            The name must stay exported while the spec exists, but
-            the consumer is in-repo, so it can be migrated together with a
+  test      named by a functional spec's or the oldtest harness's `ffi.cdef`
+            (against the running nvim, which links with --export-dynamic).
+            The name must stay exported while the spec exists, but the
+            consumer is in-repo, so it can be migrated together with a
             signature change.
   internal  nobody resolves the name. Only in-crate callers, which the
             compiler resolves regardless of mangling. Safe to de-export.
 
-Spec references are found by intersecting export names with the *reach
-shapes* a unit spec can actually use against the running binary: `lib.name`
-(the table `cimport` returns, and `ffi.C.name`), `lib['name']`/`lib["name"]`,
-and anything a spec `ffi.cdef`s itself. A bare identifier no longer counts:
-in Lua it is a local, a test title (`itp('63screen_resize', ...)`) or prose,
-and a whole-file token scan kept eight symbols exported for a comment. The
-scan still over-approximates -- every `.field` in the lane counts, whatever
-the table -- but it no longer counts English. Dynamically constructed names
-('mem_' .. name) remain invisible and must be listed in DYNAMIC_SPEC_REFS by
-hand. The unit suite is the backstop: a symbol that is needed and gone makes
-`cimport` fail loudly on the first spec that reaches for it.
-
-A few *functional* specs and the oldtest harness also resolve symbols by
+A few functional specs and the oldtest harness resolve symbols by
 name — ffi_spec, tui_spec, job_spec, preload.lua and runtest.vim's
 Ntest_override `ffi.cdef` a handful of declarations and access them through
 ffi.C against the running binary (the phase-5c de-export surfaced this as
@@ -139,15 +126,6 @@ def deps_libraries():
     return sorted(libs)
 
 
-# Spec references built with string concatenation, which the token scan
-# cannot see: a spec that reaches an export as `lib['pre' .. 'fix']` has to
-# be listed here by hand. Empty since the allocator seam went — testutil.lua's
-# alloc_log_new rebound `mem_malloc`/`mem_free`/`mem_calloc`/`mem_realloc`
-# through `self.lib['mem_' .. funcname]`, and the specs that used it now
-# record allocations through `crate::memory::alloc_log` instead.
-DYNAMIC_SPEC_REFS: set[str] = set()
-
-
 # A declaration inside a cdef chunk: a return type, then the name, then `(`.
 CDEF_DECL_RE = re.compile(r"\b[A-Za-z_]\w*[\s\*]+([A-Za-z_]\w*)\s*\(")
 # `extern <type> name;`
@@ -162,32 +140,11 @@ CRATE_ITEM_RE = re.compile(
 
 # ffi.cdef arguments in functional specs: a long-bracket string (optionally
 # parenthesized) or a plain quoted string. The chunk contents are tokenized;
-# type names over-match harmlessly (same safe direction as the unit scan).
+# type names over-match harmlessly.
 CDEF_RE = re.compile(
     r"cdef\s*\(?\s*(?:\[(=*)\[(?P<long>.*?)\]\1\]|'(?P<sq>[^']*)'|\"(?P<dq>[^\"]*)\")",
     re.S,
 )
-
-
-# The two ways a unit spec names a symbol of the running binary: as a field
-# of the table `cimport`/`ffi.C` hands back, or as a string subscript of it.
-SPEC_REF_RE = re.compile(
-    r"""\.\s*([A-Za-z_][A-Za-z0-9_]*)"""
-    r"""|\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\]"""
-)
-
-
-def spec_tokens():
-    tokens = set(DYNAMIC_SPEC_REFS)
-    for spec in ROOT.glob("test/unit/**/*.lua"):
-        text = spec.read_text()
-        for m in SPEC_REF_RE.finditer(text):
-            tokens.add(m.group(1) or m.group(2))
-        # A spec that declares its own prototypes reaches them bare.
-        for m in CDEF_RE.finditer(text):
-            chunk = m.group("long") or m.group("sq") or m.group("dq") or ""
-            tokens.update(TOKEN_RE.findall(chunk))
-    return tokens
 
 
 def cdef_chunks():
@@ -254,13 +211,10 @@ def build_ledger():
         for name in undefined_symbols(lib) & exports.keys():
             refs[name].append(lib.name)
 
-    for name in spec_tokens() & exports.keys():
-        refs[name].append("unit-specs")
-
     for name in functional_cdef_tokens() & exports.keys():
         refs[name].append("functional-specs")
 
-    test_refs = {"unit-specs", "functional-specs"}
+    test_refs = {"functional-specs"}
     counts = {cls: 0 for cls in ("external", "test", "internal")}
     lines = []
     for name in sorted(exports):

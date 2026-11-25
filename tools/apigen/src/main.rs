@@ -57,7 +57,7 @@
 // diffs against the committed files, so drift is a build failure rather than
 // a silent hazard (scripts/gen-api-dispatch.sh, `just apigen`).
 //
-// Build with the repo dev shell; syn is pinned exactly, as in tools/ffigen.
+// Build with the repo dev shell; syn is pinned exactly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

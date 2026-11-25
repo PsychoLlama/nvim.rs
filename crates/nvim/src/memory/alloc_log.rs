@@ -1,12 +1,11 @@
 //! The allocation recorder: an exact log of what the `xmalloc` family asked
 //! the platform allocator for, in order.
 //!
-//! `test/unit`'s LuaJIT harness rebinds the four `mem_*` function pointers to
-//! Lua callbacks and asserts, case by case, the exact sequence of
-//! `malloc`/`calloc`/`realloc`/`free` calls a typval operation makes — the
-//! sizes as much as the order. That assertion is the sole remaining reason
-//! the `mem_*` seam exists. This is its Rust twin, so the cases can move
-//! into the crate and the seam can go.
+//! The LuaJIT unit harness (since retired) rebound four `mem_*` function
+//! pointers to Lua callbacks and asserted, case by case, the exact sequence
+//! of `malloc`/`calloc`/`realloc`/`free` calls a typval operation makes —
+//! the sizes as much as the order. This is its Rust twin, which the cargo
+//! unit cases assert against.
 //!
 //! What it does *not* see is Rust's own allocator, which is where a list's
 //! items and a dictionary's items now live. A case about a container's

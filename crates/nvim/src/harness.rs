@@ -79,19 +79,6 @@ pub static starting: GlobalCell<c_int> = GlobalCell::new(2);
 #[unsafe(no_mangle)]
 pub static test_disable_char_avail: GlobalCell<bool> = GlobalCell::new(false);
 
-/// [`crate::startup::early_init`], by name: `test/unit/testutil.lua`
-/// boots an editor without a `main`.
-#[unsafe(no_mangle)]
-pub extern "C" fn early_init(clean: bool) {
-    crate::startup::early_init(clean);
-}
-
-/// [`crate::startup::event_init`], by name, for the same harness.
-#[unsafe(no_mangle)]
-pub extern "C" fn event_init() {
-    crate::startup::event_init();
-}
-
 /// [`crate::autocmd::block_autocmds`], by name:
 /// `test/functional/terminal/tui_spec.lua` blocks autocommands through the
 /// FFI.

@@ -19,8 +19,7 @@ pub type Float = ::core::ffi::c_double;
 /// narrows to one is [`TryFrom`]: an id past C `int` names nothing, where
 /// upstream's `(handle_T)` cast wrapped it onto another object.
 ///
-/// `#[repr(transparent)]` over `c_int`, so `tools/ffigen` still renders it as
-/// `typedef int Handle` and the structs that carry one keep their layout.
+/// `#[repr(transparent)]` over `c_int`, so the structs that carry one keep their layout.
 #[repr(transparent)]
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Debug)]
 pub struct Handle(c_int);

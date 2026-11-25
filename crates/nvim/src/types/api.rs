@@ -295,10 +295,9 @@ pub type WindowHandle = Handle;
 /// identifier almost without exception, and a `ApiString` is an `xmalloc` and
 /// an `xfree` for every one of them. The same inline-or-boxed shape a
 /// Vimscript dictionary item's key has, for the same reason, and the type is
-/// free to differ because `key_value_pair` has no C image -- `tools/ffigen`
-/// declares it opaque.
+/// free to differ because `key_value_pair` has no C image.
 // The type keeps upstream's spelling; `KeyValuePair` is the alias the tree
-// uses and `tools/ffigen` reads this name off the C header it mirrors.
+// uses.
 #[allow(non_camel_case_types)]
 #[derive(Clone, Debug)]
 pub struct key_value_pair {

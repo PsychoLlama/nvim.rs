@@ -13,15 +13,15 @@ classifies every export by _who resolves it_:
 - **external** — the linked C archives or a dlopened library from the deps
   prefix has it as an undefined symbol. The loader needs the name. **Zero
   today.**
-- **test** — `test/unit`, one of the handful of functional specs that
-  `ffi.cdef` against the running binary. The consumer is
+- **test** — one of the handful of functional specs (or the oldtest
+  harness) that `ffi.cdef` against the running binary. The consumer is
   in-repo, so the symbol can be migrated together with the thing that reaches
-  it. **All 12 rows.**
+  it. **All 10 rows.**
 - **internal** — nobody resolves the name. Safe to de-export. **Zero today**,
   and `internal_exports` in `metrics/ratchet.json` is the shrink-only number
   that keeps it there.
 
-The ratchet's `no_mangle` count and this file's row count are the same 12. A
+The ratchet's `no_mangle` count and this file's row count are the same 10. A
 new export therefore has to earn its row here.
 
 ## Why a row is not free
@@ -50,7 +50,7 @@ own interface now (`crates/vterm/tests/libvterm`, `crates/vterm/src/sweep`),
 and the interface is gone; `vterm_primary_device_attr` is the one name that
 outlived it, as an editor row.
 
-**The editor — 12 rows.**
+**The editor — 10 rows.**
 
 | symbol                               | file                | reached by                                         | why it stays, and what retires it                                                                                                                                                                                                                                                                                |
 | ------------------------------------ | ------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,7 +60,6 @@ outlived it, as an editor row.
 | `test_disable_char_avail`            | `harness.rs`        | `test/old/testdir/runtest.vim:178`                 | Same override, same harness: it makes `char_avail()` answer false so a test can drive input deterministically.                                                                                                                                                                                                   |
 | `block_autocmds`, `unblock_autocmds` | `harness.rs`        | `test/functional/terminal/tui_spec.lua:2967`       | Asserts a `TermResponse` that arrives _while autocommands are blocked_ is delivered on unblock. Blocking is not reachable from Lua or the API; retires when it is, or when the test drops down to a Rust-side test.                                                                                              |
 | `ui_call_chdir`, `ui_call_set_title` | `harness.rs`        | `test/functional/terminal/tui_spec.lua:4602, 4626` | Both fire a UI event the editor itself will not produce: a 65,536-byte title (`maketitle()` caps it at 65,535) and a `chdir` to a non-directory. The spec says so in its own comments. Retires when the failure paths are provoked some other way.                                                               |
-| `early_init`, `event_init`           | `harness.rs`        | `test/unit/testutil.lua:99`                        | The unit harness boots the editor by hand before each spec, and has no spec left to boot it for. Retires with the Lua unit harness (`test/unit/*.lua`, `ffigen`, `just unittest`).                                                                                                                               |
 | `vterm_primary_device_attr`          | `harness.rs`        | `test/functional/terminal/tui_spec.lua:4316`       | A `char[9]` holding the DA1 answer a `:terminal` is made with (`VTerm::set_primary_device_attr`); the spec `ffi.copy`s another terminal's answer over it to see the TUI query OSC 52 support the other way. Retires when the answer is settable from Lua or the API.                                             |
 
 ## Adding or removing a row
@@ -69,5 +68,3 @@ outlived it, as an editor row.
 - `check_cdef_declarations` fails the run if a functional spec `ffi.cdef`s a
   crate item that is _not_ exported, because the alternative is an "undefined
   symbol" at runtime in one spec, a long way from the commit that caused it.
-- A symbol reached by a name the scan cannot see (`lib['mem_' .. name]`) has to
-  be listed in `DYNAMIC_SPEC_REFS` by hand. That set is empty today.

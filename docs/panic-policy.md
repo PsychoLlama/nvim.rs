@@ -55,9 +55,7 @@ starts.
 `cargo test` installs no hook (only the binary's `main` does), and the test
 harness unwinds, so a failing `assert!` fails its own test case.
 `std::panic::catch_unwind` in lib tests (`guard.rs`'s
-`a_panic_releases_the_guard`) keeps working with no extra setup. The FFI unit
-suite (`test/unit`) calls exported symbols without running `main`, so it has no
-hook either.
+`a_panic_releases_the_guard`) keeps working with no extra setup.
 
 ## What the hook guarantees
 

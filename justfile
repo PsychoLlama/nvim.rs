@@ -96,14 +96,6 @@ functionaltest *args: build
 oldtest +args: build
   scripts/run-oldtest.sh {{ args }}
 
-# Run unit tests. Args: same shape as functionaltest. The LuaJIT FFI
-# declarations are generated from the Rust crate itself (tools/ffigen via
-# scripts/gen-unit-cdefs.sh), and the tests call the exported symbols of the
-# nvim binary. test/unit holds no spec today (the last, libvterm's suite, is
-# crates/vterm/tests/libvterm), so this runs nothing and says so.
-unittest *args: build
-  scripts/run-tests.sh unit {{ args }}
-
 # Run benchmarks. Args: same shape as functionaltest.
 benchmark *args: build
   scripts/run-tests.sh benchmark {{ args }}
@@ -167,8 +159,8 @@ bench-ab bench *args:
 battery *args:
   test/battery/battery.sh "$@"
 
-# Run clippy over the two generators (tools/apigen, tools/ffigen). They carry
-# their own workspace and lockfile on purpose — membership would make every
+# Run clippy over the generator (tools/apigen). It carries
+# its own workspace and lockfile on purpose — membership would make every
 # `just build` compile syn — so `cargo clippy` in the root workspace never sees
 # them, and this recipe names their manifests explicitly.
 #
@@ -180,7 +172,6 @@ battery *args:
 # them.
 lint-tools:
   @cargo clippy --quiet --all-targets --manifest-path tools/apigen/Cargo.toml -- -D warnings
-  @cargo clippy --quiet --all-targets --manifest-path tools/ffigen/Cargo.toml -- -D warnings
 
 # Run clippy over every target, in the dev and the release profile (their
 # cfgs differ: `soundness_checks`), and ratchet the warning count
@@ -311,14 +302,6 @@ randomize-layout seed='1':
 apigen *args:
   @scripts/gen-api-dispatch.sh {{ args }}
 
-# Regenerate the unit suite's ffi.cdef chunk (tools/ffigen/unit-cdefs.h) from
-# the crate's #[repr(C)] types and #[unsafe(no_mangle)] exports. The committed
-# copy is a golden, not an input: the harness regenerates its own under
-# target/ffi, and this one exists so `--check` can fail when ffigen's output
-# drifts — the tool's only test. `--check` regenerates and diffs.
-ffigen *args:
-  @scripts/gen-unit-cdefs.sh {{ args }}
-
 # Regenerate crates/nvim/src/keycodes.lua from the Rust key-name table
 # (crates/nvim/src/keycodes/tables.rs). Nothing in the editor reads it —
 # the port answers key-name lookups from the Rust table directly — but
@@ -393,7 +376,7 @@ ratchet *args:
 # fixed point that the pre-commit hook can't move.
 #
 # Args are forwarded to the ratchet and lint, e.g. `just refresh --allow-growth`.
-refresh *args: apigen keycodes-lua fmt ffigen abi-ledger visibility-ledger (ratchet args) (lint args)
+refresh *args: apigen keycodes-lua fmt abi-ledger visibility-ledger (ratchet args) (lint args)
   @treefmt --no-cache --fail-on-change --quiet
 
 # This is the gate CI runs on every push. It deliberately skips the slow
@@ -416,5 +399,5 @@ refresh *args: apigen keycodes-lua fmt ffigen abi-ledger visibility-ledger (ratc
 # minutes, and rustdoc's ~10 s wants the crate already compiled. `lint-tools`
 # stays listed on its own so the seconds-long generator lint still runs before
 # anything expensive; just runs a recipe once per invocation, so naming it
-# twice costs nothing. `unittest` has no spec left to run (see its recipe).
-minimal-ci: fmt-check (apigen "--check") (ffigen "--check") (keycodes-lua "--check") (abi-ledger "--check") (visibility-ledger "--check") (ratchet "--check") lint-tools build build-release cargo-test unittest lint doc
+# twice costs nothing.
+minimal-ci: fmt-check (apigen "--check") (keycodes-lua "--check") (abi-ledger "--check") (visibility-ledger "--check") (ratchet "--check") lint-tools build build-release cargo-test lint doc

@@ -54,8 +54,7 @@
 ///
 /// Name the width the *field* has: the newtype is `#[repr(transparent)]`, so
 /// declaring it is what keeps a flag word inside a `#[repr(C)]` struct laid
-/// out the way the C header laid it out — and what keeps the cdefs ffigen
-/// writes for that struct honest.
+/// out the way the C header laid it out.
 ///
 /// Every generated item takes the *declared* visibility, not a blanket `pub`:
 /// an associated item cannot be seen further than its type, so a `pub fn` on a

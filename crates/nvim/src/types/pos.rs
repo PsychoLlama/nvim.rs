@@ -72,8 +72,7 @@ ordered_by_number!(LineNr);
 /// [`NONE`](Self::NONE) (`-1`) is "no column" or "not yet known", and
 /// [`MAX`](Self::MAX) (`MAXCOL`) is "the end of the line" or "unbounded".
 ///
-/// `#[repr(transparent)]` over `c_int`, so `tools/ffigen` still renders it as
-/// `typedef int ColNr` and the structs that carry one keep their layout.
+/// `#[repr(transparent)]` over `c_int`, so the structs that carry one keep their layout.
 #[repr(transparent)]
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Default)]
 pub struct ColNr(c_int);
@@ -285,8 +284,7 @@ impl fmt::Debug for ColNr {
 /// `:0`, `appended_lines(0, ..)` and an `:append` target. The newtype keeps
 /// the value, not a reading of it.
 ///
-/// `#[repr(transparent)]` over `i32`, so `tools/ffigen` still renders it as
-/// `typedef int32_t LineNr` and the structs that carry one keep their layout.
+/// `#[repr(transparent)]` over `i32`, so the structs that carry one keep their layout.
 #[repr(transparent)]
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Default)]
 pub struct LineNr(i32);

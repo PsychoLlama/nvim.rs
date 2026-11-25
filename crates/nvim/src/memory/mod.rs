@@ -17,9 +17,8 @@
 //!
 //! # Boundary
 //!
-//! Five exports (`xmalloc`/`xcalloc`/`xfree`/`xstrdup`/`xmemdupz`) are still
-//! pinned by the ABI ledger and named from `test/unit`. Their signatures are
-//! observable, and so is the allocation sequence — through [`alloc_log`], for
+//! Nothing outside the crate names the `xmalloc` family any more. The
+//! allocation sequence is still observable — through [`alloc_log`], for
 //! every caller in the crate.
 
 #![deny(unsafe_op_in_unsafe_fn)]

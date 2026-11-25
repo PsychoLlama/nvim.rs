@@ -8,16 +8,14 @@
 // declaration there and a call site here agree by construction instead of by
 // inspection.
 //
-// The scalar typedefs stay spelled out on purpose. A type alias is
-// transparent, so `time_t = c_long` already *is* `libc::time_t`; re-exporting
-// would buy no type identity and would cost the unit-test chunk its
-// derivation (tools/ffigen treats a `::libc::` path as owned by the harness's
-// system preamble, which does not declare all of these).
+// The scalar typedefs stay spelled out. A type alias is transparent, so
+// `time_t = c_long` already *is* `libc::time_t`; re-exporting would buy no
+// type identity.
 //
 // `pthread_mutex_t`/`pthread_rwlock_t` stay for the same reason plus one
 // more: nothing here hands one to libc. They are reached only as libuv's
 // `uv_mutex_t`/`uv_rwlock_t`, embedded by value in `uv_loop_t` and friends,
-// so the chunk needs their layout and this crate is the only place that
+// so their layout is needed and this crate is the only place that
 // describes libuv's ABI.
 
 // The standard descriptors, which a dozen modules had each spelled out.

@@ -1,7 +1,6 @@
 //! Ports of the pure-logic `test/unit` specs. Like the LuaJIT FFI harness
 //! they replaced, these call the crate's `extern "C"` surface directly —
-//! no editor state, no child process. Specs that need a live editor
-//! (`early_init`) stay in `test/unit`.
+//! no child process.
 
 // The harness calls the editor's `extern "C"` surface through raw pointers --
 // that is what a port of the LuaJIT FFI specs is -- so the whole crate needs

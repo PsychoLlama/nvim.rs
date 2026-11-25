@@ -470,15 +470,11 @@ Editor-shaped residue on the perimeter, each with what removes it.
   `ReadStream` and `SignalWatcher` are -- which first needs a design for
   re-entry: a libuv callback reaches a child while a caller up the stack
   holds it. Roughly a hundred statements of `event/` by estimate.
-- **The 12 `test` rows of [docs/abi-ledger.md](abi-ledger.md).** Ten are
+- **The 10 `test` rows of [docs/abi-ledger.md](abi-ledger.md).** Eight are
   defined in `harness.rs`, plus `curwin` and `win_col_off` in
   `winlayer/graph.rs`; they exist for Lua clients in this repository: the
-  functional specs' FFI, the old-style harness and the unit harness. The
-  last has no spec left -- the emulator's suite runs against its crate's
-  own interface -- so the Lua unit harness (`test/unit/*.lua`), `ffigen`,
-  `just unittest` and the two rows only it resolves (`early_init`,
-  `event_init`) are ready to be deleted together. The rest of `harness.rs`
-  retires row by row with the spec that resolves each name.
+  functional specs' FFI and the old-style harness. `harness.rs` retires row
+  by row with the spec that resolves each name.
 - **`harness.rs`'s four C-string readers.** `utf_ptr2char`, `utf_ptr2len`,
   `utf_ptr2char_info_impl` and `schar_get` are no longer exports, and
   `crates/nvim/tests/unit` is their only caller. Removed by having those

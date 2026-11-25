@@ -437,7 +437,7 @@
     "crates/nvim/src/grid/mod.rs": {"pub_items": 19},
     "crates/nvim/src/grid/schar.rs": {"pub_items": 14},
     "crates/nvim/src/guard.rs": {"pub_items": 7},
-    "crates/nvim/src/harness.rs": {"extern_abi": 6, "no_mangle": 10, "pub_items": 15, "unsafe_stmts": 8},
+    "crates/nvim/src/harness.rs": {"extern_abi": 4, "no_mangle": 8, "pub_items": 13, "unsafe_stmts": 8},
     "crates/nvim/src/hashtab.rs": {"pub_items": 10},
     "crates/nvim/src/highlight/blend.rs": {"pub_items": 3},
     "crates/nvim/src/highlight/cache.rs": {"pub_items": 1},

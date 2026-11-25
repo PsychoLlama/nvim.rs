@@ -2384,8 +2384,8 @@ COPY_KEEPERS = {
     "crates/xdiff/src/xtypes.rs": "ffi: vendored libxdiff's values",
 }
 # REPR_C_FLOOR classes:
-#   abi     laid out by this tree's own C side: ffigen renders it into
-#           `unit-cdefs.h` *and* a spec or C fixture reads or builds it;
+#   abi     laid out by this tree's own C side: a spec or C fixture reads
+#           or builds it;
 #   libuv   embeds a libuv handle whose address libuv keeps (`event/objects.rs`'s
 #           eight are on the perimeter and need no row);
 #   codec   a swap-file block's on-disk layout;
