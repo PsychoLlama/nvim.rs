@@ -22,7 +22,7 @@ use super::{
 use crate::decoration::SignCountHalf;
 use crate::decoration::defs::DecorInline;
 use crate::marktree::key::{
-    MtFlags, mt_decor, mt_decor_any, mt_end, mt_flags, mt_invalid, mt_paired,
+    MtFlags, mt_decor, mt_decor_any, mt_end, mt_flags, mt_invalid, mt_paired, mt_right,
 };
 use crate::marktree::{MTKey, MTPos, MarkTreeIter};
 use crate::os::libc::{uint32_t, uint64_t};
@@ -68,8 +68,16 @@ impl Buf {
                     del_id(self, ns_id, id);
                 } else {
                     debug_assert!(iter.is_positioned(), "marktree_itr_valid(iter)");
-                    if old_mark.pos.row == row && old_mark.pos.col == col.get() {
+                    if old_mark.pos.row == row
+                        && old_mark.pos.col == col.get()
+                        && mt_right(old_mark) == right_gravity
+                    {
                         // Not paired: the key can be revised where it lies.
+                        // Not with a new gravity, though: that is part of the
+                        // key's place in the tree, so it goes the long way
+                        // round. (Upstream OR-ed the bit in here, which never
+                        // cleared it and, setting it, left the key out of
+                        // order.)
                         if !mt_invalid(old_mark) && mt_decor_any(old_mark) {
                             itr_rawkey(&mut self.marktree(), &iter).flags -= MtFlags::EXTERNAL_MASK;
                             decor_remove(self, row, row, col.get(), mt_decor(old_mark), true);
