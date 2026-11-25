@@ -26,7 +26,6 @@ use super::{BUFIDX_ALTSCREEN, BUFIDX_PRIMARY, ZERO_CELL, line_popcount};
 /// A line with no double-width, double-height or continuation marks.
 const BLANK_LINEINFO: VTermLineInfo = VTermLineInfo {
     doublewidth_doubleheight_continuation: [0; 1],
-    _pad: [0; 3],
 };
 
 /// The cell grid and line marks a resize builds before installing them.

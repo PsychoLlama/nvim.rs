@@ -6,8 +6,7 @@
 //! Kitty keyboard protocol's disambiguation level, when the host has pushed it
 //! onto the key-encoding stack, replaces almost everything with `CSI <code>;<mod>u`.
 //!
-//! The four entry points are methods on [`VTerm`]; the unit specs reach them
-//! through the C entry points in [`super::abi`].
+//! The four entry points are methods on [`VTerm`].
 //!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
 //! license; the notice is reproduced in licenses/libvterm-LICENSE.txt.

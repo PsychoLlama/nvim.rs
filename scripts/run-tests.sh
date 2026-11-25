@@ -33,6 +33,18 @@ case "$test_type" in
     ;;
 esac
 
+# test/unit holds the harness and no spec: the last one, libvterm's suite,
+# runs against the emulator crate's own interface now
+# (crates/vterm/tests/libvterm). The runner fails on an empty suite, so say
+# what there is to say here.
+if [[ $test_type == unit ]]; then
+  unit_specs=("$root"/test/unit/*_spec.lua)
+  if [[ ! -e ${unit_specs[0]} ]]; then
+    echo "run-tests.sh: test/unit holds no specs; nothing to run"
+    exit 0
+  fi
+fi
+
 # The spec files a sharded run keeps off the parallel part: they run one by
 # one after it, each with the reason it cannot share the machine. A test
 # that fails only under load is fixed first (wait on a condition, not a
@@ -268,7 +280,6 @@ export HOME=$run_dir/home
 export NVIM_RPLUGIN_MANIFEST=$run_dir/Xtest_rplugin_manifest
 unset XDG_DATA_DIRS NVIM TMUX
 export NVIM_LOG_FILE=${NVIM_LOG_FILE:-$run_dir/nvim.log}
-export VTERM_TEST_FILE=$run_dir/vterm_test_output
 export NVIM_TEST_TIMINGS=$run_dir/timings.rows
 export TMPDIR=$tmpdir
 export HISTFILE=/dev/null

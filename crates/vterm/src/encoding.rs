@@ -2,20 +2,16 @@
 //!
 //! A decoder pulls bytes off the parser's input and appends codepoints to a
 //! caller-owned array, keeping any partially decoded sequence in a 16-byte
-//! scratch area the caller supplies. The unit specs reach the same decoders
-//! through `VTermEncoding` tables of C function pointers, which live with the
-//! rest of the C surface in [`super::abi`]; a state machine's slot names its
-//! set by which of those tables it holds.
+//! scratch area the caller supplies. A state machine's slot names its set as
+//! a [`Charset`].
 //!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
 //! license; the notice is reproduced in licenses/libvterm-LICENSE.txt.
 
 #![forbid(unsafe_code)]
 
-use crate::abi::{ENCODING_DEC_DRAWING, ENCODING_USASCII, ENCODING_UTF8};
-use crate::internal::{VTermEncoding, VTermEncodingType};
+use crate::internal::VTermEncodingType;
 use core::ffi::c_int;
-use core::ptr::NonNull;
 
 /// U+FFFD, what an undecodable sequence reads as.
 const REPLACEMENT: c_int = 0xfffd;
@@ -192,18 +188,6 @@ pub(crate) enum Charset {
 }
 
 impl Charset {
-    /// The set `enc` is the table of. Every table a slot holds came from
-    /// [`lookup`], so it is one of the three.
-    pub(crate) fn of(enc: NonNull<VTermEncoding>) -> Self {
-        if enc == NonNull::from(&ENCODING_UTF8) {
-            Charset::Utf8
-        } else if enc == NonNull::from(&ENCODING_DEC_DRAWING) {
-            Charset::DecDrawing
-        } else {
-            Charset::UsAscii
-        }
-    }
-
     /// Gives a slot's scratch its starting state.
     pub(crate) fn init(self, data: &mut [u8; 16]) {
         if self == Charset::Utf8 {
@@ -268,18 +252,14 @@ const fn dec_drawing_chars() -> [u32; 128] {
     chars
 }
 
-/// The table of the set `designation` names, among those of kind `type_0`.
-///
-/// The table is a static nothing writes; C is handed it as the non-`const`
-/// pointer libvterm declared.
-pub(crate) fn lookup(type_0: VTermEncodingType, designation: u8) -> Option<NonNull<VTermEncoding>> {
-    let table = match (type_0, designation) {
-        (ENC_UTF8, b'u') => &ENCODING_UTF8,
-        (ENC_SINGLE_94, b'0') => &ENCODING_DEC_DRAWING,
-        (ENC_SINGLE_94, b'B') => &ENCODING_USASCII,
-        _ => return None,
-    };
-    Some(NonNull::from(table))
+/// The set `designation` names, among those of kind `kind`.
+pub(crate) fn lookup(kind: VTermEncodingType, designation: u8) -> Option<Charset> {
+    match (kind, designation) {
+        (ENC_UTF8, b'u') => Some(Charset::Utf8),
+        (ENC_SINGLE_94, b'0') => Some(Charset::DecDrawing),
+        (ENC_SINGLE_94, b'B') => Some(Charset::UsAscii),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -434,15 +414,9 @@ mod tests {
 
     #[test]
     fn lookup_rejects_unknown_designations() {
-        assert_eq!(lookup(ENC_UTF8, b'u').map(Charset::of), Some(Charset::Utf8));
-        assert_eq!(
-            lookup(ENC_SINGLE_94, b'0').map(Charset::of),
-            Some(Charset::DecDrawing)
-        );
-        assert_eq!(
-            lookup(ENC_SINGLE_94, b'B').map(Charset::of),
-            Some(Charset::UsAscii)
-        );
+        assert_eq!(lookup(ENC_UTF8, b'u'), Some(Charset::Utf8));
+        assert_eq!(lookup(ENC_SINGLE_94, b'0'), Some(Charset::DecDrawing));
+        assert_eq!(lookup(ENC_SINGLE_94, b'B'), Some(Charset::UsAscii));
         assert!(lookup(ENC_UTF8, b'0').is_none());
         assert!(lookup(ENC_SINGLE_94, b'u').is_none());
         assert!(lookup(ENC_SINGLE_94, 0).is_none());

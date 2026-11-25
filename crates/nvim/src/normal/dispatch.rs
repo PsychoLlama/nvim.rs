@@ -36,7 +36,7 @@ use crate::keycodes::{SpecialKey, simplify_mod_mask};
 use crate::mapping::langmap_char;
 use crate::mark::checkpcmark;
 use crate::mbyte::{GRAPHEME_STATE_INIT, GraphemeState};
-use crate::mbyte::{encode_char, iscomposing, utf8len_tab};
+use crate::mbyte::{UTF8LEN_TAB, encode_char, iscomposing};
 use crate::message::state::{MSG_COL, MSG_DIDOUT, MSG_NOWAIT};
 use crate::normal::defs::{CmdArg, Outcome};
 use crate::normal::{
@@ -278,7 +278,7 @@ fn read_composing_tail(ns: &mut NormalState) {
             || ns
                 .c
                 .as_byte()
-                .is_some_and(|b| b != 0 && utf8len_tab[usize::from(b)] > 1);
+                .is_some_and(|b| b != 0 && UTF8LEN_TAB[usize::from(b)] > 1);
         if !multibyte {
             break;
         }

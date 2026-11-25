@@ -9,13 +9,13 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **67 files**, holding **1,498 unchecked
+tree that code is confined to **64 files**, holding **1,408 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,298 of the editor's 1,365 source files (`crates/nvim/src`, and the
-emulator's `crates/vterm/src`, which places its unsafe code the same way) contain no
-unsafe code, and all but 9 say so with `#![forbid(unsafe_code)]`, which the
-compiler enforces; the 10 are module roots that cannot carry the attribute
+other 1,298 of the editor's 1,362 source files (`crates/nvim/src`, and the
+emulator's `crates/vterm/src`, which has none at all) contain no
+unsafe code, and all but 8 say so with `#![forbid(unsafe_code)]`, which the
+compiler enforces; the 8 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
@@ -33,11 +33,10 @@ four classes:
   type-stable slots handles check their target's liveness against, and
   the handles through which the editor reaches windows, buffers and
   Vimscript values.
-- **Exported test ABI — 4 files, 98 statements.** C functions and data the
-  in-repo test harnesses resolve by name: the terminal emulator's C interface
-  (its unit tests are upstream's, written in C and Lua against libvterm's
-  API) and a handful of editor entry points the unit and old-style test
-  harnesses call.
+- **Exported test ABI — 1 file, 8 statements.** C functions and data the
+  in-repo test harnesses resolve by name: a handful of editor entry points
+  the functional specs' FFI, the unit harness and the old-style test harness
+  reach, and the C-string readers the cargo unit suite still calls.
 
 ## How it is held
 
@@ -52,7 +51,7 @@ four classes:
 - Every file's count of unchecked statements is ratcheted: it may shrink and
   never grow without an explicit, justified override. A statement is what the
   code _does_ — splitting a block into smaller ones does not lower it.
-- Every `unsafe fn` (200) carries a `# Safety` section saying what its caller
+- Every `unsafe fn` (169) carries a `# Safety` section saying what its caller
   must guarantee; the ratchet fails on one without. An `unsafe fn` whose
   signature shows no raw pointer needs a row in
   [docs/unsafe-fn-allowlist.md](unsafe-fn-allowlist.md), with the class of
@@ -95,7 +94,6 @@ in the sections below are the same measurement, by hand.
 | `slot.rs`, `slot/`                          | memory   |     2 |         42 |           10 | type-stable slots and their checked handles      |
 | `winlayer.rs`, `winlayer/`                  | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles        |
 | `eval/typval/{handle,store}.rs`             | memory   |     2 |         36 |            5 | Vimscript value handles                          |
-| `crates/vterm/src/abi/`                     | test ABI |     3 |         90 |           31 | libvterm's C interface                           |
 | `harness.rs`                                | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve             |
 
 Paths are relative to `crates/nvim/src/`. "files" counts the files that
@@ -388,36 +386,22 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   whole still owns each of its items once.
 - **Retires:** only with a different value model.
 
-### `crates/vterm/src/abi/` — libvterm's C interface
-
-- **What:** 29 of the 30 exports [docs/abi-ledger.md](abi-ledger.md) lists
-  (`vterm_new` is `harness.rs`'s, over this module's `new_leaked`), each a
-  front over a method of the Rust emulator (`mod.rs` 33); the callback tables
-  a C client installs, wrapped as the emulator's report traits (`foreign.rs`
-  48); the character-set tables the specs call (`charset.rs` 9). The emulator
-  itself — parser, state machine, screen, pen, encodings, keyboard, mouse —
-  is safe Rust.
-- **Contract:** a pointer an export receives is one the emulator handed out;
-  a table's data pointer is kept alive by whoever installed it. The structs
-  C reads keep libvterm's byte layout, because the C fixture and the
-  battery's `vtsweep` read their fields directly; owned data sits behind
-  `Box`es in pointer slots no reader reads.
-- **Retires:** together with its three C clients (upstream's unit fixture,
-  the unit spec and `vtsweep`), which means re-expressing upstream's
-  libvterm tests in Rust.
-
 ### `harness.rs` — editor symbols the harnesses resolve
 
 - **What:** the editor rows of [docs/abi-ledger.md](abi-ledger.md):
   `starting` and `test_disable_char_avail` (the old-style harness's
   overrides), `early_init`/`event_init` (the unit harness boots the editor),
-  the UTF-8 readers and `utf8len_tab`, `schar_get`, `display_tick`, the
-  autocommand block pair and two UI events (8 statements).
+  `display_tick`, `vterm_primary_device_attr` (the DA1 answer a `:terminal`
+  is made with), the autocommand block pair and two UI events; and four
+  functions that were exports until their C callers went -- the UTF-8
+  readers and `schar_get` -- which `crates/nvim/tests/unit` still calls as
+  Rust (8 statements).
 - **Contract:** each function is a front over its module's safe slice form
-  that reads the C caller's pointer here — the UTF-8 readers read at most one
+  that reads the caller's pointer here — the UTF-8 readers read at most one
   sequence, stopping at the NUL. Each data symbol is defined here and
-  re-exported by its module, so the module forbids unsafe code.
-- **Retires:** row by row, with the spec or fixture that resolves the name.
+  read or re-exported by its module, so the module forbids unsafe code.
+- **Retires:** row by row, with the spec that resolves the name; the four
+  readers when the cargo unit cases that call them read slices.
 
 ## Soundness by contract
 
@@ -432,10 +416,8 @@ the `&mut TUIData` the painters borrow, S14, and a lent buffer line
 counted in its memfile, which refuses every walk while it is out, S13.)
 
 Nothing is left on this list: the emulator's offset keepers, the last
-row, are a type now (`LineInfoSlots`/`BufferSlot` in `crates/vterm/src/types.rs`:
-private words whose one value is zero, so no Rust code can leave a pointer
-where a C reader of libvterm's layout would look; the offsets themselves
-are compile-time asserts).
+row, went with its C interface -- nothing reads libvterm's layout any
+more, so the structs carry no slot for one.
 
 ## Every row closed
 
@@ -462,7 +444,7 @@ each is its section in [safe-surface.md](safe-surface.md).
 | S13     | line cache slices                 | always-on check                    | `LineText` + `MemFile::lend_text` (`winlayer/deref.rs`, `memfile/`); `MemPin` for `HeldLines` |
 | S14     | TUI libuv handles under `&mut`    | type                               | `tui::tui::Handles`                                                                           |
 | S15     | emergency abandons                | type                               | `global_cell::Emergency`                                                                      |
-| keepers | emulator offset keepers           | type                               | `crates/vterm/src/types.rs`                                                                   |
+| keepers | emulator offset keepers           | deleted with the C interface       | —                                                                                             |
 
 ## Listed for later
 
@@ -488,24 +470,20 @@ Editor-shaped residue on the perimeter, each with what removes it.
   `ReadStream` and `SignalWatcher` are -- which first needs a design for
   re-entry: a libuv callback reaches a child while a caller up the stack
   holds it. Roughly a hundred statements of `event/` by estimate.
-- **The 46 `test` rows of [docs/abi-ledger.md](abi-ledger.md).** The 30
-  libvterm exports (`crates/vterm/src/abi/`) and the 16 editor symbols (14 defined in
-  `harness.rs`, plus `curwin` and `win_col_off` in `winlayer/graph.rs`)
-  exist for C and Lua clients in this repository: upstream's unit spec and
-  fixture, the functional specs' FFI, the old-style harness, the battery's
-  `vtsweep`. When
-  the emulator becomes a crate of its own, its unit spec and fixture are
-  re-expressed in Rust; that retires the Lua unit harness, ffigen and the
-  seven harness rows only the unit suite resolves (`early_init`,
-  `event_init`, the three UTF-8 readers, `utf8len_tab`, `schar_get`).
-  `crates/vterm/src/abi/` itself stays while `vtsweep` (a differential against kept C
-  builds) and `tui_spec` read it, and the rest of `harness.rs` row by row
-  with the spec that resolves each name.
-- **The emulator's offset keepers.** `LineInfoSlots`/`BufferSlot` in
-  `crates/vterm/src/types.rs` are a type with no unsafe code (private words whose one
-  value is zero), kept only so the structs keep the byte layout the
-  battery's cut `vtsweep` declarations read. Removed at the next battery
-  `BASE` bump, by re-cutting those declarations without them.
+- **The 12 `test` rows of [docs/abi-ledger.md](abi-ledger.md).** Ten are
+  defined in `harness.rs`, plus `curwin` and `win_col_off` in
+  `winlayer/graph.rs`; they exist for Lua clients in this repository: the
+  functional specs' FFI, the old-style harness and the unit harness. The
+  last has no spec left -- the emulator's suite runs against its crate's
+  own interface -- so the Lua unit harness (`test/unit/*.lua`), `ffigen`,
+  `just unittest` and the two rows only it resolves (`early_init`,
+  `event_init`) are ready to be deleted together. The rest of `harness.rs`
+  retires row by row with the spec that resolves each name.
+- **`harness.rs`'s four C-string readers.** `utf_ptr2char`, `utf_ptr2len`,
+  `utf_ptr2char_info_impl` and `schar_get` are no longer exports, and
+  `crates/nvim/tests/unit` is their only caller. Removed by having those
+  cases read the slice forms, which leaves the file's unsafe code to the
+  `HarnessString` reader alone.
 - **The cast floor's perimeter files.** `os/input.rs`, `os/fs/meta.rs`,
   `lua/treesitter/ranges.rs` and `crates/xdiff`'s vendored files still allow
   clippy's cast lints (`CAST_ALLOW_FLOOR` in `scripts/ratchet.py`).

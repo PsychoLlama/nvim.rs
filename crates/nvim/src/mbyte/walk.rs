@@ -61,7 +61,7 @@ pub fn cp_bounds(bytes: &[u8], at: usize) -> CharBoundsOff {
     }
 
     // The sequence has to be complete *and* within what is left.
-    let end_off = usize::from(utf8len_tab[usize::from(bytes[at - back])]);
+    let end_off = usize::from(UTF8LEN_TAB[usize::from(bytes[at - back])]);
     if end_off <= back || end_off - back > rest.len() {
         return JUST_THIS_BYTE;
     }

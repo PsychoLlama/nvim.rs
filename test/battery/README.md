@@ -1,6 +1,6 @@
 # The differential battery
 
-Thirty-seven baselined oracles plus a paired startup probe. Each row drives the
+Thirty-six baselined oracles plus a paired startup probe. Each row drives the
 binary this tree builds through a fixed corpus, scrubs everything that names
 _where_ or _when_ the run happened, and diffs the result against the same
 corpus run through the binary of a **pinned reference commit**. A row says
@@ -89,7 +89,6 @@ its children through `scr`'s harness (the functional suite's `testnvim` +
 | `menu`     | `menu.rs` — `:menu`, `menu_get`/`menu_info`, `:emenu`, `:popup`                               |
 | `win`      | `window.rs` + `winfloat.rs` — every `wincmd`, the float config matrix, tabpages               |
 | `buf`      | `buffer.rs` — `:ls`, addressing, the delete/unload lifecycle, `getbufinfo()`                  |
-| `vt`       | `vterm/` — the escape parser, the pen, modes, mouse encoders, damage merging                  |
 | `term`     | `terminal.rs` and its submodules, including a real pty                                        |
 | `mark`     | `marktree.rs` and `marktree/` — the tree's SHAPE, via `nvim__buf_debug_extmarks`              |
 | `re`       | `regexp.rs` and `regexp/` — both engines side by side under `'regexpengine'`                  |

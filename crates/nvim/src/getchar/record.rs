@@ -88,7 +88,7 @@ pub(crate) fn gotchars_add_byte(state: &mut GotcharsState, byte: u8) -> bool {
             // `delete_tail` would not be able to undo half of one.
             let len = key
                 .as_byte()
-                .map_or(1, |b| usize::from(utf8len_tab[usize::from(b)]));
+                .map_or(1, |b| usize::from(UTF8LEN_TAB[usize::from(b)]));
             state.pending_mbyte = len - 1;
         }
         whole = state.pending_mbyte == 0;

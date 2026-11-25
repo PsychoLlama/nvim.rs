@@ -1,7 +1,7 @@
 //! Accessors for C bit-packed struct fields.
 //!
 //! The transpiled tree stores C bitfields as little `[u8; N]` arrays inside
-//! `repr(C)` structs, with numbered bits (bit `i` lives in byte `i / 8` at
+//! its structs, with numbered bits (bit `i` lives in byte `i / 8` at
 //! bit `i % 8` — LSB-first, matching C bitfield layout on little-endian
 //! targets). [`bitfield_accessors!`] generates the `name()`/`set_name()`
 //! methods that read and write those bit ranges.
@@ -13,9 +13,6 @@
 //!   higher bits; `bool` fills the whole range with the flag.
 //! - Only unsigned value types are supported. No signed bitfield exists in
 //!   the tree; add the sign-extension here if one ever appears.
-//!
-//! [`untagged_union_debug!`] is the other C-layout helper: the `Debug` of a
-//! union whose live arm is recorded somewhere else, or nowhere.
 #![forbid(unsafe_code)]
 
 /// Marker for types a bitfield range can be read as / written from.
@@ -138,26 +135,7 @@ macro_rules! bitfield_accessors {
     };
 }
 
-/// `Debug` for C unions that carry no tag of their own: which arm is live is
-/// the owner's business (a libuv handle's type, a value's type code), so the
-/// impl names the type and prints no arm rather than guess one.
-///
-/// ```ignore
-/// untagged_union_debug!(VTermValue);
-/// ```
-macro_rules! untagged_union_debug {
-    ($($Union:ident),+ $(,)?) => {
-        $(
-            impl ::core::fmt::Debug for $Union {
-                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-                    f.debug_struct(stringify!($Union)).finish_non_exhaustive()
-                }
-            }
-        )+
-    };
-}
-
-pub(crate) use {bitfield_accessors, untagged_union_debug};
+pub(crate) use bitfield_accessors;
 
 #[cfg(test)]
 mod tests {

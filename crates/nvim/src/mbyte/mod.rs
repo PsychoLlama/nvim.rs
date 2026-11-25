@@ -25,7 +25,7 @@
 //!
 //! Three of this family's readers are exported by name and may not change
 //! signature (`utf_ptr2char`, `utf_ptr2len`, `utf_ptr2char_info_impl`), and
-//! `utf8len_tab` is compiled *against* by `unit-fixtures.so`; all four live
+//! `UTF8LEN_TAB` is compiled *against* by `unit-fixtures.so`; all four live
 //! in `harness.rs`, as fronts over the slice forms below.
 //!
 //! # The slice API
@@ -316,7 +316,6 @@ pub struct CharBoundsOff {
     pub end_off: int8_t,
 }
 #[derive(Copy, Clone, Debug)]
-#[repr(C)]
 pub struct StrCharInfo {
     pub ptr: *mut ::core::ffi::c_char,
     pub chr: CharInfo,

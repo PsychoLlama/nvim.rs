@@ -27,7 +27,7 @@ use crate::deref::deref_to_field;
 use crate::narrow::{as_index, count_as_int};
 use core::ffi::{c_int, c_long, c_uint};
 
-use crate::encoding::{self, Charset};
+use crate::encoding;
 use crate::host::{Fallbacks, Fragment, Glyph, Glyphs, SelectionHost, StateHost, Value};
 use crate::output::{EscapeSeq, encode_utf8};
 use crate::pen::{apply_sgr, reset_pen, restore_pen};
@@ -60,7 +60,6 @@ pub(super) enum PenChange<'a> {
 /// A line with no double-width, double-height or continuation marking.
 pub(super) const BLANK_LINE: VTermLineInfo = VTermLineInfo {
     doublewidth_doubleheight_continuation: [0; 1],
-    _pad: [0; 3],
 };
 
 /// How many bytes the tab-stop bit vector needs for `cols` columns.
@@ -98,7 +97,14 @@ pub(crate) struct StateOwned {
     pub(crate) host: Option<Box<dyn StateHost>>,
     pub(crate) fallbacks: Option<Box<dyn Fallbacks>>,
     pub(crate) selection: Option<Box<dyn SelectionHost>>,
+    /// What a primary device attributes query (DA1) is answered with: the
+    /// parameters between `CSI ?` and `c`.
+    pub(crate) primary_device_attr: Vec<u8>,
 }
+
+/// The DA1 answer of a terminal nobody configured: a VT100-family device at
+/// level 1, with ANSI colour (22) and clipboard access (52).
+pub(crate) const PRIMARY_DEVICE_ATTR: &[u8] = b"61;22;52";
 
 impl StateOwned {
     pub(super) fn new(rows: c_int, cols: c_int) -> Self {
@@ -114,6 +120,7 @@ impl StateOwned {
             host: None,
             fallbacks: None,
             selection: None,
+            primary_device_attr: PRIMARY_DEVICE_ATTR.to_vec(),
         }
     }
 }
@@ -124,13 +131,18 @@ impl VTermState_tmp {
     /// libvterm's union had it: only one of the two is ever part-way through.
     pub(super) fn decrqss(&self) -> [u8; 4] {
         let [low, high] = self.selection.mask.to_ne_bytes();
-        [low, high, self.selection.state[0], self.selection._pad[0]]
+        [
+            low,
+            high,
+            self.selection.state[0],
+            self.selection.request_tail[0],
+        ]
     }
 
     pub(super) fn set_decrqss(&mut self, request: [u8; 4]) {
         self.selection.mask = u16::from_ne_bytes([request[0], request[1]]);
         self.selection.state = [request[2]];
-        self.selection._pad = [request[3]];
+        self.selection.request_tail = [request[3]];
     }
 }
 
@@ -195,8 +207,6 @@ impl VTermState {
     /// Makes the terminal's own screen this state's consumer, as libvterm's
     /// `vterm_obtain_screen` installed the screen's callback table.
     pub(crate) fn attach_screen(&mut self) {
-        self.callbacks = core::ptr::null();
-        self.cbdata = core::ptr::null_mut();
         self.owned.consumer = Consumer::Screen;
     }
 
@@ -225,11 +235,6 @@ impl VTermState {
         self.owned.selection = host;
         self.owned.selection_buffer = vec![0; buflen];
         self.selection.buflen = buflen;
-    }
-
-    /// The line-mark array the state is reading, for a C caller to index.
-    pub(crate) fn lineinfo_base(&self) -> *const VTermLineInfo {
-        self.lineinfo().as_ptr()
     }
 
     // ------------------------------------------------- the grapheme buffer
@@ -278,7 +283,7 @@ impl VTermState {
     /// Resets slot `slot`'s decoder scratch.
     fn init_encoding(&mut self, slot: usize) {
         let instance = &mut self.encoding[slot];
-        if let Some(charset) = instance.enc.map(Charset::of) {
+        if let Some(charset) = instance.enc {
             charset.init(&mut instance.data);
         }
     }
@@ -452,7 +457,6 @@ impl StateCx<'_> {
             schar,
             width,
             protected_cell_dwl_dhl: [0; 1],
-            _pad: [0; 3],
         };
         info.set_protected_cell(self.protected_cell());
         info.set_dwl(line.doublewidth());

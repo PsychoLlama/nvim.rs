@@ -11,10 +11,10 @@ candidates per file), classifying every export as:
 
   external  referenced by the linked C archives or a dlopened library from
             the deps prefix. The linker/loader needs the name.
-  test      referenced by test/unit — either FFI'd from the specs' Lua
-            (ffi.C.<name> against the running nvim, which links with
-            --export-dynamic) or an undefined symbol of unit-fixtures.so.
-            The name must stay exported while the spec/fixture exists, but
+  test      referenced by test/unit — FFI'd from the harness's or a spec's
+            Lua (ffi.C.<name> against the running nvim, which links with
+            --export-dynamic) — or by a functional spec's `ffi.cdef`.
+            The name must stay exported while the spec exists, but
             the consumer is in-repo, so it can be migrated together with a
             signature change.
   internal  nobody resolves the name. Only in-crate callers, which the
@@ -52,8 +52,7 @@ Usage: abi-ledger.py [--check]
   --check   regenerate and diff against the committed ledger; exit 1 on
             drift instead of writing.
 
-Needs the flake dev shell ($NVIM_DEPS_PREFIX, cc, nm) and builds
-unit-fixtures.so (see build-unit-fixtures.sh).
+Needs the flake dev shell ($NVIM_DEPS_PREFIX, nm).
 """
 
 import json
@@ -65,7 +64,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = ROOT / "metrics" / "abi-ledger.jsonl"
-FIXTURE_SO = ROOT / "target" / "bin" / "unit-fixtures.so"
 
 # Order matters: "static mut" must precede "static" or the name group would
 # swallow "mut". Safe `pub extern "C" fn` and non-mut `pub static` appear as
@@ -256,19 +254,13 @@ def build_ledger():
         for name in undefined_symbols(lib) & exports.keys():
             refs[name].append(lib.name)
 
-    subprocess.run(
-        [ROOT / "scripts" / "build-unit-fixtures.sh", FIXTURE_SO], check=True
-    )
-    for name in undefined_symbols(FIXTURE_SO) & exports.keys():
-        refs[name].append("unit-fixtures.so")
-
     for name in spec_tokens() & exports.keys():
         refs[name].append("unit-specs")
 
     for name in functional_cdef_tokens() & exports.keys():
         refs[name].append("functional-specs")
 
-    test_refs = {"unit-specs", "functional-specs", FIXTURE_SO.name}
+    test_refs = {"unit-specs", "functional-specs"}
     counts = {cls: 0 for cls in ("external", "test", "internal")}
     lines = []
     for name in sorted(exports):

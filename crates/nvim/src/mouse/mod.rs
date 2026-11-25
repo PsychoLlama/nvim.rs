@@ -41,7 +41,7 @@ use crate::eval::typval::tv_dict_alloc_ret;
 use crate::ex_docmd::{tabpage_close, tabpage_close_other};
 use crate::global_cell::GlobalCell;
 use crate::grid::grid_adjust;
-use crate::mbyte::{c_cluster_len, char_at, class_of, cluster_len, utf8len_tab};
+use crate::mbyte::{UTF8LEN_TAB, c_cluster_len, char_at, class_of, cluster_len};
 use crate::mouse::state::{MOUSE_COL, MOUSE_ROW};
 use crate::narrow::len_as_int;
 use crate::normal::defs::CmdArg;
@@ -313,7 +313,7 @@ fn with_line<R>(lnum: LineNr, f: impl FnOnce(&[u8]) -> R) -> R {
 fn mouse_class(line: &[u8], idx: usize) -> c_int {
     let rest = &line[idx..];
     let byte = rest[0];
-    if utf8len_tab[usize::from(byte)] > 1 {
+    if UTF8LEN_TAB[usize::from(byte)] > 1 {
         return class_of(byte, || char_at(rest), &Buf::current().b_chartab());
     }
 

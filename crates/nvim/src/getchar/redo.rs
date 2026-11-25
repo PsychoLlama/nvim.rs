@@ -200,7 +200,7 @@ impl RedoReader {
         // three bytes that stand for one, so only a byte that is *not* the
         // start of an escape can begin a multibyte sequence.
         let n = if first != K_SPECIAL || self.byte(1) == KS_SPECIAL {
-            usize::from(utf8len_tab[usize::from(first)])
+            usize::from(UTF8LEN_TAB[usize::from(first)])
         } else {
             1
         };

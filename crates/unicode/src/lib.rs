@@ -65,10 +65,8 @@ pub const MB_MAXCHAR: usize = 6;
 
 /// A codepoint and the bytes it occupies, as the strict decoder reports
 /// them: a negative `value` (with a `len` of one) is a byte that is not a
-/// character. C layout, because the editor's test fixtures build one by
-/// value.
+/// character.
 #[derive(Copy, Clone, Debug)]
-#[repr(C)]
 pub struct CharInfo {
     pub value: i32,
     pub len: i32,

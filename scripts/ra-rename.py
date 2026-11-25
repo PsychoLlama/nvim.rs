@@ -112,8 +112,7 @@ if a `cfg` ever hides code from both.
   `[`vimoption_T`]` intra-doc link is left alone, so follow a batch with a
   word-boundary sweep over comments only (`xform.masked` inverted) -- never an
   unmasked tree-wide `s///`, which is the mistake this tool exists to avoid.
-* **Non-Rust followers.** `tools/apigen/src` spells a few type names,
-  `test/unit/fixtures/*.{c,h}` spell the ones the FFI fixtures use, and
+* **Non-Rust followers.** `tools/apigen/src` spells a few type names, and
   `scripts/ratchet.py`'s `RAW_WIN_BUF` needle names the window/buffer/tabpage
   structs. Fix them in the same commit; `tools/ffigen` reads the Rust and
   needs nothing. `scripts/ratchet.py` must be *excluded* from any sweep: its

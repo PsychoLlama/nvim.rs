@@ -23,8 +23,7 @@ name = "libvterm"
 path = "tests/libvterm/main.rs"
 
 # See crates/nvim/Cargo.toml for each of these. Unsafe code is denied, and
-# `abi/` -- libvterm's C interface -- is the one module that allows it back
-# (its row in docs/perimeter.md).
+# no file allows it back: every one carries `forbid(unsafe_code)`.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

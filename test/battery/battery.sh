@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run all thirty-seven baselined differentials + the paired startup probe.
+# Run all thirty-six baselined differentials + the paired startup probe.
 #
 # THIS IS THE CANONICAL COPY.  Every close before phase 20 kept the
 # battery in its own session scratchpad and copied it forward, which is
@@ -57,20 +57,10 @@
 # b91 and b5's `'wildmode'` block run ONE FRESH CHILD PER CASE, because
 # a raw bufnr is part of the answer and only a fresh editor makes it
 # stable.
-# B21-3 added `vtsweep` (crates/nvim/src/nvim/vterm/ -- the escape
-# sequence parser and its split-write resumption, every CSI, the SGR pen
-# alphabet incl. 256/RGB/colon sub-parameters and DECRQSS, the mode
-# table and DECSTBM/DECOM/DECAWM/altscreen/kitty stack, the UTF-8
-# decoder and the charset designators, OSC/DCS/APC/PM/SOS and the OSC 52
-# selection decoder, the X10/UTF8/RXVT/SGR mouse encoders, every
-# VTermKey over DECCKM/DECKPAM/LNM, DAMAGE MERGING at all four
-# VTermDamageSize levels -- the one thing upstream's own vterm_spec
-# leaves `pending()` -- resize/reflow/scrollback, and the layout of all
-# 33 `repr(C)` types), baselined at 74ff723db9.  It costs ~5 s.  It is
-# the only oracle here that needs NO editor state: `nvim -u NONE -i NONE
-# -l` plus a self-contained `ffi.cdef` reaching the emulator's thirty
-# `no_mangle` entry points through `ffi.C`.  Its 32 v91 children are
-# plain `-l` processes; no pty, no RPC, no orphans possible.
+# B21-3 added `vtsweep`, the terminal emulator's differential. It is not a
+# row here any more: it drove libvterm's C interface, which is gone, and
+# its cases and digest are the emulator crate's own test now
+# (crates/vterm/src/sweep, `cargo test -p nvim-vterm`).
 # B21-4 added `termsweep` (terminal.rs + terminal/{mode,refresh,
 # callbacks,input,scrollback,termrequest}.rs -- `terminal_open` and the
 # `g:terminal_color_N` palette, `terminal_receive` and the vterm feed,
@@ -331,25 +321,24 @@ run mousesweep "$T/mouseverify.sh"
 run menusweep "$T/menuverify.sh"
 run winsweep  "$T/winverify.sh"
 run bufsweep  "$T/bufverify.sh"
-run vtsweep   "$T/vtverify.sh"
 run termsweep "$T/termverify.sh"
 run marksweep "$T/markverify.sh"
 run resweep   "$T/reverify.sh"
 run optsweep  "$T/optverify.sh"
 # The three P20-4 additions.  Appended rather than slotted in beside
-# their subsystems so the twenty-four rows above keep their order and a
+# their subsystems so the twenty-three rows above keep their order and a
 # run of this battery can still be diffed against p19-close's logs.
 run spellsweep "$T/spellverify.sh"
 run spellmem  "$T/spellmemverify.sh"
 run perssweep  "$T/persverify.sh"
 run undosweep  "$T/undoverify.sh"
 # The two P20-12 additions, appended for the same reason: the
-# twenty-seven rows above keep their order and a run can still be
+# twenty-six rows above keep their order and a run can still be
 # diffed against p20-4's logs.
 run foldsweep  "$T/foldverify.sh"
 run jmarksweep "$T/jmarkverify.sh"
 # The P20-13 addition, appended for the same reason once more: the
-# twenty-nine rows above keep their order.  `navsweep`
+# twenty-eight rows above keep their order.  `navsweep`
 # (navsweep.sh -- file_search.rs, path.rs, quickfix.rs,
 # search.rs, tag.rs, baselined at d086fb238f back in B11) has been
 # GREEN BUT UNWIRED ever since; p20-12 surfaced it while retiring
@@ -358,7 +347,7 @@ run jmarksweep "$T/jmarkverify.sh"
 # without this row that subsystem is watched by nothing at all.  Cost:
 # ~13 s.
 run navsweep   "$T/navverify.sh"
-# The P21-3 addition, appended for the same reason: the thirty rows
+# The P21-3 addition, appended for the same reason: the twenty-nine rows
 # above keep their order.  `decodesweep` is `1785820781-decodediff.sh`
 # turned into a stored-baseline row -- json, msgpack, vim.json,
 # vim.mpack and the msgpack-RPC transport, baselined at 068df58956.

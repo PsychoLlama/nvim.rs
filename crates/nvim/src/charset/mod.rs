@@ -5,7 +5,7 @@
 //! - `G_CHARTAB`, one byte per 8-bit character, holding its display width in
 //!   the low three bits plus the 'isident' / 'isprint' / 'isfname' flags.
 //! - each buffer's `b_chartab`, a 256-bit set built from 'iskeyword'.
-//! - `utf8len_tab` and the `utf_*` classifiers in `mbyte.rs`, for anything
+//! - `UTF8LEN_TAB` and the `utf_*` classifiers in `mbyte.rs`, for anything
 //!   past U+00FF.
 //!
 //! Nearly every function here runs per character on a parsing or drawing
@@ -24,7 +24,7 @@ use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 
 use crate::global_cell::GlobalCell;
-use crate::mbyte::{char_at, utf_printable, utf8len_tab};
+use crate::mbyte::{UTF8LEN_TAB, char_at, utf_printable};
 use crate::option::vars::{BREAKAT_FLAGS, DY_FLAGS, p_isf, p_isi, p_isp};
 use crate::options::OPT_DY_FLAG_UHEX;
 use crate::optionstr::OptStringRef;
@@ -343,7 +343,7 @@ pub fn vim_iswordc_buf(c: Codepoint, buffer: Buf) -> bool {
 #[inline]
 pub fn is_word_at(bytes: &[u8], buffer: Buf) -> bool {
     let lead = cstr::byte_at(bytes, 0);
-    let c = if utf8len_tab[usize::from(lead)] > 1 {
+    let c = if UTF8LEN_TAB[usize::from(lead)] > 1 {
         char_at(bytes)
     } else {
         Codepoint::from(lead)

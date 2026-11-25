@@ -16,16 +16,15 @@ use crate::narrow::as_index;
 use crate::narrow::len_as_int;
 use core::ffi::c_int;
 
-use crate::encoding::{self, Charset};
+use crate::encoding::Charset;
 use crate::host::{Csi, Fragment, ParserHandler, Value};
 use crate::internal::{
     VTermEncodingInstance, VTermKeyEncodingFlags, VTermKeyEncodingStack, VTermPen,
 };
 use crate::pen::init_pen;
 use crate::types::{
-    BufferSlot, LineInfoSlots, VTerm, VTermPos, VTermProp, VTermRect, VTermState, VTermState_mode,
-    VTermState_saved, VTermState_saved_mode, VTermState_selection, VTermState_tmp,
-    VTermState_tmp_selection,
+    VTermPos, VTermProp, VTermRect, VTermState, VTermState_mode, VTermState_saved,
+    VTermState_saved_mode, VTermState_selection, VTermState_tmp, VTermState_tmp_selection,
 };
 use crate::vterm::{
     MOUSE_X10, VTERM_PROP_ALTSCREEN, VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE,
@@ -54,7 +53,6 @@ const fn blank_pen() -> VTermPen {
         bg: crate::color::UNSET,
         uri: 0,
         bold_underline_italic_blink_reverse_conceal_strike_font_small_baseline_dim_overline: [0; 3],
-        _pad: [0; 1],
     }
 }
 
@@ -62,9 +60,8 @@ const fn blank_pen() -> VTermPen {
 
 impl VTermState {
     /// A state machine for a terminal `rows` by `cols`, with its power-on
-    /// settings. `vt` is the terminal it belongs to, kept for the C entry
-    /// points that start from a state pointer.
-    pub(crate) fn new(rows: c_int, cols: c_int, vt: *mut VTerm) -> Self {
+    /// settings.
+    pub(crate) fn new(rows: c_int, cols: c_int) -> Self {
         let no_flags = VTermKeyEncodingFlags {
             disambiguate_report_events_report_alternate_report_all_keys_report_associated: [0; 1],
         };
@@ -73,11 +70,6 @@ impl VTermState {
             data: [0; 16],
         };
         let mut state = VTermState {
-            vt,
-            callbacks: core::ptr::null(),
-            cbdata: core::ptr::null_mut(),
-            fallbacks: core::ptr::null(),
-            fbdata: core::ptr::null_mut(),
             rows,
             cols,
             pos: VTermPos { row: 0, col: 0 },
@@ -87,7 +79,6 @@ impl VTermState {
             scrollregion_left: 0,
             scrollregion_right: 0,
             owned: Box::new(StateOwned::new(rows, cols)),
-            _lineinfo_slots: LineInfoSlots::EMPTY,
             mouse_col: 0,
             mouse_row: 0,
             mouse_buttons: 0,
@@ -101,11 +92,10 @@ impl VTermState {
             combine_pos: VTermPos { row: -1, col: 0 },
             mode: VTermState_mode {
                 keypad_cursor_autowrap_insert_newline_cursor_visible_cursor_blink_cursor_shape_alt_screen_origin_screen_leftrightmargin_bracketpaste_report_focus_theme_updates_synchronized_output: [0; 3],
-                _pad: [0; 1],
             },
             encoding: [no_charset; 4],
             encoding_utf8: VTermEncodingInstance {
-                enc: encoding::lookup(encoding::ENC_UTF8, b'u'),
+                enc: Some(Charset::Utf8),
                 data: [0; 16],
             },
             gl_set: 0,
@@ -117,28 +107,23 @@ impl VTermState {
             colors: [crate::color::UNSET; 16],
             bold_is_highbright: 0,
             protected_cell: [0; 1],
-            _pad: [0; 3],
             saved: VTermState_saved {
                 pos: VTermPos { row: 0, col: 0 },
                 pen: blank_pen(),
                 mode: VTermState_saved_mode {
                     cursor_visible_cursor_blink_cursor_shape: [0; 1],
-                    _pad: [0; 3],
                 },
             },
             tmp: VTermState_tmp {
                 selection: VTermState_tmp_selection {
                     mask: 0,
                     state: [0; 1],
-                    _pad: [0; 1],
+                    request_tail: [0; 1],
                     recvpartial: 0,
                     sendpartial: 0,
                 },
             },
             selection: VTermState_selection {
-                callbacks: core::ptr::null(),
-                user: core::ptr::null_mut(),
-                _buffer_slot: BufferSlot::EMPTY,
                 buflen: 0,
             },
             key_encoding_stacks: [(); 2].map(|()| VTermKeyEncodingStack {
@@ -148,7 +133,7 @@ impl VTermState {
         };
         init_pen(&mut state);
         let utf8 = &mut state.encoding_utf8;
-        if let Some(charset) = utf8.enc.map(Charset::of) {
+        if let Some(charset) = utf8.enc {
             charset.init(&mut utf8.data);
         }
         state
@@ -177,7 +162,7 @@ impl ParserHandler for StateCx<'_> {
         };
         let utf8 = self.encoding_utf8.enc;
         let shared = match self.encoding.get(slot) {
-            Some(instance) => same_charset(instance.enc, utf8),
+            Some(instance) => instance.enc == utf8,
             None => true,
         };
         let room = if self.gsingle_set != 0 {
@@ -194,8 +179,8 @@ impl ParserHandler for StateCx<'_> {
         } else {
             &mut self.encoding[slot]
         };
-        let enc = instance.enc.expect("character set without a decoder");
-        let (got, eaten) = Charset::of(enc).decode(&mut instance.data, bytes, &mut scratch[..room]);
+        let charset = instance.enc.expect("character set without a decoder");
+        let (got, eaten) = charset.decode(&mut instance.data, bytes, &mut scratch[..room]);
 
         // A stateful set may not have seen enough bytes for even one
         // codepoint.
@@ -273,15 +258,6 @@ impl ParserHandler for StateCx<'_> {
     fn resize(&mut self, rows: c_int, cols: c_int) -> Option<c_int> {
         StateCx::resize(self, rows, cols)
     }
-}
-
-/// Whether two slots name the same character set: the same table, as
-/// libvterm compared them.
-fn same_charset(
-    a: Option<core::ptr::NonNull<crate::internal::VTermEncoding>>,
-    b: Option<core::ptr::NonNull<crate::internal::VTermEncoding>>,
-) -> bool {
-    a == b
 }
 
 // ------------------------------------------------------ terminal properties

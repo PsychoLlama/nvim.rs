@@ -11,7 +11,6 @@
 
 use core::ffi::{c_int, c_uint};
 
-use crate::abi::ForeignOutput;
 use crate::host::{
     Fallbacks, Glyphs, NoParserHandler, ParserHandler, ScreenHost, SelectionHost, StateHost, Value,
 };
@@ -185,7 +184,7 @@ pub const VTERM_PROP_MOUSE_MOVE: c_int = 3;
 /// How much room the reply buffer and the text decoder's scratch get.
 const VTERM_BUFFER_SIZE: usize = 4096;
 
-/// A Rust consumer's reply sink.
+/// A host's reply sink.
 pub(crate) type ReplySink = Box<dyn FnMut(&[u8])>;
 
 /// Where replies to the host go.
@@ -193,19 +192,16 @@ pub(crate) enum OutputSink {
     /// Nowhere yet: they collect in the terminal's own buffer until it is
     /// full, and a reply that does not fit is dropped whole.
     Buffer,
-    /// A C consumer's callback.
-    Foreign(ForeignOutput),
-    /// A Rust consumer's.
-    Rust(ReplySink),
+    /// The host's.
+    Host(ReplySink),
 }
-// By hand: a Rust consumer's sink is a closure, which has no `Debug`.
+// By hand: a host's sink is a closure, which has no `Debug`.
 impl ::core::fmt::Debug for OutputSink {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         match self {
             Self::Buffer => f.write_str("Buffer"),
-            Self::Foreign(output) => f.debug_tuple("Foreign").field(output).finish(),
-            Self::Rust(_) => f
-                .debug_tuple("Rust")
+            Self::Host(_) => f
+                .debug_tuple("Host")
                 .field(&format_args!("<closure>"))
                 .finish(),
         }
@@ -224,8 +220,7 @@ impl Output {
     /// Writes a reply back to the host.
     pub(crate) fn push(&mut self, bytes: &[u8]) {
         match &mut self.sink {
-            OutputSink::Foreign(sink) => sink.write(bytes),
-            OutputSink::Rust(sink) => sink(bytes),
+            OutputSink::Host(sink) => sink(bytes),
             OutputSink::Buffer => {
                 if bytes.len() <= VTERM_BUFFER_SIZE - self.buffer.len() {
                     self.buffer.extend_from_slice(bytes);
@@ -255,7 +250,7 @@ impl core::fmt::Debug for ParserTarget {
     }
 }
 
-/// What a terminal owns that C does not read.
+/// What a terminal owns on the heap.
 #[derive(Debug)]
 pub(crate) struct VTermInner {
     pub(crate) output: Output,
@@ -304,12 +299,10 @@ impl VTerm {
             cols,
             mode: VTerm_mode {
                 utf8_ctrl8bit: [0; 1],
-                _pad: [0; 3],
             },
             parser: VTerm_parser {
                 state: NORMAL,
                 in_esc: [0; 1],
-                _pad: [0; 3],
                 intermedlen: 0,
                 intermed: [0; 16],
                 v: ParserScratch {
@@ -318,8 +311,6 @@ impl VTerm {
                     argi: 0,
                     args: [0; 32],
                 },
-                callbacks: core::ptr::null(),
-                cbdata: core::ptr::null_mut(),
                 string_initial: false,
                 emit_nul: false,
             },
@@ -372,7 +363,7 @@ impl VTerm {
     /// would send back to the program driving it (key presses, mouse
     /// reports, answers to queries).
     pub fn set_output(&mut self, sink: impl FnMut(&[u8]) + 'static) {
-        self.set_output_sink(OutputSink::Rust(Box::new(sink)));
+        self.set_output_sink(OutputSink::Host(Box::new(sink)));
     }
 
     /// [`VTerm::set_output`], for any kind of sink.
@@ -458,12 +449,9 @@ impl VTerm {
     /// first ask.
     pub fn obtain_state(&mut self) -> &mut VTermState {
         if self.inner.state.is_none() {
-            let back = core::ptr::from_mut(self);
-            let state = VTermState::new(self.rows, self.cols, back);
+            let state = VTermState::new(self.rows, self.cols);
             self.inner.state = Some(Box::new(state));
             self.inner.parser_target = ParserTarget::State;
-            self.parser.callbacks = core::ptr::null();
-            self.parser.cbdata = core::ptr::null_mut();
         }
         self.inner
             .state
@@ -475,9 +463,7 @@ impl VTerm {
     /// machine's consumer.
     pub fn obtain_screen(&mut self) -> &mut VTermScreen {
         if self.inner.screen.is_none() {
-            let back = core::ptr::from_mut(self);
-            let state = core::ptr::from_mut(self.obtain_state());
-            let screen = VTermScreen::new(self.rows, self.cols, back, state);
+            let screen = VTermScreen::new(self.rows, self.cols);
             self.inner.screen = Some(Box::new(screen));
             self.obtain_state().attach_screen();
         }
@@ -598,6 +584,14 @@ impl VTerm {
         self.obtain_state();
         self.state_cx()
             .is_some_and(|mut state| state.set_termprop(prop, &val))
+    }
+
+    /// Sets what a primary device attributes query (DA1, `CSI c`) is answered
+    /// with: `attr` is the parameters between `CSI ?` and `c`, `61;22;52`
+    /// until a host says otherwise. An answer too long for a reply is not
+    /// sent at all.
+    pub fn set_primary_device_attr(&mut self, attr: &[u8]) {
+        self.obtain_state().owned.primary_device_attr = attr.to_vec();
     }
 
     /// Tells the child whether its window has focus, if it asked to hear.

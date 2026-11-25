@@ -99,8 +99,8 @@ oldtest +args: build
 # Run unit tests. Args: same shape as functionaltest. The LuaJIT FFI
 # declarations are generated from the Rust crate itself (tools/ffigen via
 # scripts/gen-unit-cdefs.sh), and the tests call the exported symbols of the
-# nvim binary. The C fixture helpers (unit-fixtures.so) compile against that
-# same generated chunk (test/unit/fixtures/shim.h).
+# nvim binary. test/unit holds no spec today (the last, libvterm's suite, is
+# crates/vterm/tests/libvterm), so this runs nothing and says so.
 unittest *args: build
   scripts/run-tests.sh unit {{ args }}
 
@@ -145,7 +145,7 @@ state-exports binary='target/release/nvim':
 bench-ab bench *args:
   @test/benchmark/ab/{{ bench }}.sh {{ args }}
 
-# Thirty-five differential oracles plus the startup probe, run over the binary
+# Thirty-six differential oracles plus the startup probe, run over the binary
 # this tree builds. Every row must say IDENTICAL and the last line must be
 # `BATTERY_EXIT=0`; anything else is a behaviour change, intended or not, and
 # the pin it is measured against (test/battery/BASE) moves in a commit of its
@@ -416,7 +416,5 @@ refresh *args: apigen keycodes-lua fmt ffigen abi-ledger visibility-ledger (ratc
 # minutes, and rustdoc's ~10 s wants the crate already compiled. `lint-tools`
 # stays listed on its own so the seconds-long generator lint still runs before
 # anything expensive; just runs a recipe once per invocation, so naming it
-# twice costs nothing. `unittest` (the libvterm spec, its C fixture and the
-# generated cdefs they compile against) takes ~4 s on the debug build, and no
-# other lane runs it.
+# twice costs nothing. `unittest` has no spec left to run (see its recipe).
 minimal-ci: fmt-check (apigen "--check") (ffigen "--check") (keycodes-lua "--check") (abi-ledger "--check") (visibility-ledger "--check") (ratchet "--check") lint-tools build build-release cargo-test unittest lint doc

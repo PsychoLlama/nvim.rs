@@ -80,7 +80,7 @@ use vterm::{
     VTERM_PROP_CURSORSHAPE_BAR_LEFT, VTERM_PROP_CURSORSHAPE_BLOCK,
     VTERM_PROP_CURSORSHAPE_UNDERLINE,
 };
-use vterm::{VTerm, VTermColor, VTermColor_rgb, VTermScreenCell, VTermScreenCellAttrs};
+use vterm::{VTerm, VTermColor, VTermScreenCell, VTermScreenCellAttrs};
 
 use scrollback::{fetch_cell, refresh_scrollback, term_may_alloc_scrollback};
 
@@ -187,6 +187,12 @@ pub(crate) fn terminal_alloc(buffer: Buf, opts: TerminalOptions) -> Term {
         .borrow_mut()
         .obtain_screen()
         .enable_reflow(true);
+    // The DA1 answer is the editor's, which a spec may have replaced.
+    let (attr, len) = crate::harness::primary_device_attr();
+    term.read()
+        .vt
+        .borrow_mut()
+        .set_primary_device_attr(&attr[..len]);
     let handle = term;
     term.read()
         .vt
@@ -337,14 +343,7 @@ pub(crate) fn terminal_open(term: Term, buffer: Buf, attached: &dyn Fn() -> bool
             continue;
         }
         let [blue, green, red, _] = rgb.to_le_bytes();
-        let color = VTermColor {
-            rgb: VTermColor_rgb {
-                type_0: VTERM_COLOR_RGB,
-                red,
-                green,
-                blue,
-            },
-        };
+        let color = VTermColor::rgb(VTERM_COLOR_RGB, red, green, blue);
         with_vt(term, |vt| vt.set_palette_color(i, &color));
         let mut color_set = term.read().color_set.get();
         color_set[as_index(i)] = true;

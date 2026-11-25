@@ -106,7 +106,7 @@ use crate::keycodes::{K_SPECIAL, get_special_key_name};
 use crate::log::{LOGLVL_DBG, LOGLVL_INF};
 use crate::mbyte::Codepoint;
 use crate::mbyte::{
-    c_cluster_len, c_display_width, cells_at, head_off, utf_char2cells, utf8len_tab,
+    UTF8LEN_TAB, c_cluster_len, c_display_width, cells_at, head_off, utf_char2cells,
 };
 use crate::memory::XString;
 use crate::message::state::{

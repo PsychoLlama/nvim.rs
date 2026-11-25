@@ -36,19 +36,18 @@
 //! ([`VTerm::set_screen_host`]). [`host::GlyphTable`] is a ready-made
 //! [`host::Glyphs`] for a host with no text model of its own.
 //!
-//! [`abi`] is libvterm's C interface over the same emulator, and the only
-//! unsafe code here.
+//! There is no unsafe code here, and no C interface: libvterm's own test
+//! suite runs against these methods (`tests/libvterm`).
 //!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
 //! license; the notice is reproduced in licenses/libvterm-LICENSE.txt.
 
-#![deny(unsafe_op_in_unsafe_fn)]
+#![forbid(unsafe_code)]
 
 mod bitfield;
 mod deref;
 mod narrow;
 
-pub mod abi;
 mod cell;
 mod color;
 mod csi;

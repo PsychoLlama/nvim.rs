@@ -14,14 +14,14 @@ classifies every export by _who resolves it_:
   prefix has it as an undefined symbol. The loader needs the name. **Zero
   today.**
 - **test** — `test/unit`, one of the handful of functional specs that
-  `ffi.cdef` against the running binary, or `unit-fixtures.so`. The consumer is
+  `ffi.cdef` against the running binary. The consumer is
   in-repo, so the symbol can be migrated together with the thing that reaches
-  it. **All 46 rows.**
+  it. **All 12 rows.**
 - **internal** — nobody resolves the name. Safe to de-export. **Zero today**,
   and `internal_exports` in `metrics/ratchet.json` is the shrink-only number
   that keeps it there.
 
-The ratchet's `no_mangle` count and this file's row count are the same 46. A
+The ratchet's `no_mangle` count and this file's row count are the same 12. A
 new export therefore has to earn its row here.
 
 ## Why a row is not free
@@ -43,47 +43,25 @@ written down, and what would retire it is written down with it.
 
 ## The list
 
-**vterm — 30 rows.** `crates/vterm` is libvterm, ported to Rust with its C ABI
-kept as a front (the `crates/vterm/src/abi/` row in `docs/perimeter.md`): every
-export but one is defined in `crates/vterm/src/abi/`, over the emulator's own
-methods. `vterm_new` is the editor's (`harness.rs`), because a terminal is made
-with its host's answers about text (`vterm::host::Glyphs`) and these consumers
-expect the editor's. Three consumers drive it through that ABI:
+The terminal emulator (`crates/vterm`, libvterm ported to Rust) had 30 rows
+here while it kept libvterm's C interface for upstream's unit spec, its C
+fixture and the battery's `vtsweep`. Those suites run against the crate's
+own interface now (`crates/vterm/tests/libvterm`, `crates/vterm/src/sweep`),
+and the interface is gone; `vterm_primary_device_attr` is the one name that
+outlived it, as an editor row.
 
-| file                              | rows | symbols                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------------------------------- | ---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `crates/vterm/src/abi/mod.rs`     |   28 | `getcell`, `vterm_input_write`, `vterm_keyboard_end_paste`, `vterm_keyboard_key`, `vterm_keyboard_start_paste`, `vterm_keyboard_unichar`, `vterm_mouse_button`, `vterm_mouse_move`, `vterm_obtain_screen`, `vterm_obtain_state`, `vterm_output_set_callback`, `vterm_parser_set_callbacks`, `vterm_primary_device_attr`, `vterm_screen_convert_color_to_rgb`, `vterm_screen_enable_altscreen`, `vterm_screen_enable_reflow`, `vterm_screen_get_cell`, `vterm_screen_reset`, `vterm_screen_set_callbacks`, `vterm_set_size`, `vterm_set_utf8`, `vterm_state_focus_in`, `vterm_state_focus_out`, `vterm_state_get_lineinfo`, `vterm_state_reset`, `vterm_state_set_callbacks`, `vterm_state_set_selection_callbacks`, `vterm_state_set_unrecognised_fallbacks` |
-| `crates/vterm/src/abi/charset.rs` |    1 | `vterm_lookup_encoding`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `harness.rs`                      |    1 | `vterm_new`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+**The editor — 12 rows.**
 
-28 are reached by `test/unit/vterm_spec.lua` through `cimport`; `getcell` is an
-undefined symbol of `unit-fixtures.so` (`test/unit/fixtures/vterm_test.c`,
-which is upstream's own libvterm test driver compiled against this port);
-`vterm_primary_device_attr` is a `char[]` that `test/functional/terminal/tui_spec.lua`
-`ffi.copy`s into to fake a terminal's device attributes.
-`test/battery/vtsweep.lua` `ffi.cdef`s the same surface a _fourth_ time,
-deliberately self-contained so that it is an independent statement of the ABI —
-the abi-ledger's own scan does not read `test/battery`, so that copy pins
-nothing but would break loudly.
-
-**They retire together, and only with the port.** The unit spec and the C
-fixture are upstream's libvterm tests; re-expressing them in Rust is the same
-work as deciding this is no longer a C library.
-
-**The editor — 16 rows.**
-
-| symbol                                  | file                | reached by                                                        | why it stays, and what retires it                                                                                                                                                                                                                                                                                |
-| --------------------------------------- | ------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `curwin`, `win_col_off`                 | `winlayer/graph.rs` | `test/functional/lua/ffi_spec.lua:23`                             | The spec's subject **is** the export: "can use Neovim core functions" `ffi.cdef`s `win_T *curwin` and `win_col_off` and calls one on the other. `curwin` is read as a _data_ symbol, which is why the graph's setter funnel keeps mirroring into a `static` (p28 ruling (a)). Retires only by deleting the spec. |
-| `display_tick`                          | `harness.rs`        | `test/functional/lua/ffi_spec.lua:39`                             | Same spec, second half — "Check that extern symbols are exported and accessible". It asserts `>= 0`, so the _value_ is not the point; being resolvable is.                                                                                                                                                       |
-| `starting`                              | `harness.rs`        | `test/old/testdir/runtest.vim:177`                                | The oldtest harness's `Ntest_override('starting', ..)` writes it to fake "startup finished". A Vim compatibility knob with no API spelling.                                                                                                                                                                      |
-| `test_disable_char_avail`               | `harness.rs`        | `test/old/testdir/runtest.vim:178`                                | Same override, same harness: it makes `char_avail()` answer false so a test can drive input deterministically.                                                                                                                                                                                                   |
-| `block_autocmds`, `unblock_autocmds`    | `harness.rs`        | `test/functional/terminal/tui_spec.lua:2967`                      | Asserts a `TermResponse` that arrives _while autocommands are blocked_ is delivered on unblock. Blocking is not reachable from Lua or the API; retires when it is, or when the test drops down to a Rust-side test.                                                                                              |
-| `ui_call_chdir`, `ui_call_set_title`    | `harness.rs`        | `test/functional/terminal/tui_spec.lua:4602, 4626`                | Both fire a UI event the editor itself will not produce: a 65,536-byte title (`maketitle()` caps it at 65,535) and a `chdir` to a non-directory. The spec says so in its own comments. Retires when the failure paths are provoked some other way.                                                               |
-| `early_init`, `event_init`              | `harness.rs`        | `test/unit/testutil.lua:99`                                       | The unit harness boots the editor by hand before each spec. Retires when the unit suite stops linking the binary as a C library.                                                                                                                                                                                 |
-| `utf_ptr2char`, `utf_ptr2len`           | `harness.rs`        | `test/unit/vterm_spec.lua:416`                                    | The vterm spec decodes UTF-8 with the editor's own decoder rather than a second copy. Retires with the vterm rows.                                                                                                                                                                                               |
-| `utf_ptr2char_info_impl`, `utf8len_tab` | `harness.rs`        | `test/unit/fixtures/shim.h:148`                                   | The C fixture re-implements `utf_ptr2char_len` against the port's own table so the two cannot drift. Retires with the fixture.                                                                                                                                                                                   |
-| `schar_get`                             | `harness.rs`        | `test/unit/fixtures/vterm_test.c:208`, `test/unit/vterm_spec.lua` | The fixture renders a screen cell to bytes. Retires with the vterm rows.                                                                                                                                                                                                                                         |
+| symbol                               | file                | reached by                                         | why it stays, and what retires it                                                                                                                                                                                                                                                                                |
+| ------------------------------------ | ------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `curwin`, `win_col_off`              | `winlayer/graph.rs` | `test/functional/lua/ffi_spec.lua:23`              | The spec's subject **is** the export: "can use Neovim core functions" `ffi.cdef`s `win_T *curwin` and `win_col_off` and calls one on the other. `curwin` is read as a _data_ symbol, which is why the graph's setter funnel keeps mirroring into a `static` (p28 ruling (a)). Retires only by deleting the spec. |
+| `display_tick`                       | `harness.rs`        | `test/functional/lua/ffi_spec.lua:39`              | Same spec, second half — "Check that extern symbols are exported and accessible". It asserts `>= 0`, so the _value_ is not the point; being resolvable is.                                                                                                                                                       |
+| `starting`                           | `harness.rs`        | `test/old/testdir/runtest.vim:177`                 | The oldtest harness's `Ntest_override('starting', ..)` writes it to fake "startup finished". A Vim compatibility knob with no API spelling.                                                                                                                                                                      |
+| `test_disable_char_avail`            | `harness.rs`        | `test/old/testdir/runtest.vim:178`                 | Same override, same harness: it makes `char_avail()` answer false so a test can drive input deterministically.                                                                                                                                                                                                   |
+| `block_autocmds`, `unblock_autocmds` | `harness.rs`        | `test/functional/terminal/tui_spec.lua:2967`       | Asserts a `TermResponse` that arrives _while autocommands are blocked_ is delivered on unblock. Blocking is not reachable from Lua or the API; retires when it is, or when the test drops down to a Rust-side test.                                                                                              |
+| `ui_call_chdir`, `ui_call_set_title` | `harness.rs`        | `test/functional/terminal/tui_spec.lua:4602, 4626` | Both fire a UI event the editor itself will not produce: a 65,536-byte title (`maketitle()` caps it at 65,535) and a `chdir` to a non-directory. The spec says so in its own comments. Retires when the failure paths are provoked some other way.                                                               |
+| `early_init`, `event_init`           | `harness.rs`        | `test/unit/testutil.lua:99`                        | The unit harness boots the editor by hand before each spec, and has no spec left to boot it for. Retires with the Lua unit harness (`test/unit/*.lua`, `ffigen`, `just unittest`).                                                                                                                               |
+| `vterm_primary_device_attr`          | `harness.rs`        | `test/functional/terminal/tui_spec.lua:4316`       | A `char[9]` holding the DA1 answer a `:terminal` is made with (`VTerm::set_primary_device_attr`); the spec `ffi.copy`s another terminal's answer over it to see the TUI query OSC 52 support the other way. Retires when the answer is settable from Lua or the API.                                             |
 
 ## Adding or removing a row
 
@@ -91,7 +69,5 @@ work as deciding this is no longer a C library.
 - `check_cdef_declarations` fails the run if a functional spec `ffi.cdef`s a
   crate item that is _not_ exported, because the alternative is an "undefined
   symbol" at runtime in one spec, a long way from the commit that caused it.
-- The unit suite is the backstop for the other direction: a symbol that is
-  needed and gone makes `cimport` fail loudly on the first spec that wants it.
 - A symbol reached by a name the scan cannot see (`lib['mem_' .. name]`) has to
   be listed in `DYNAMIC_SPEC_REFS` by hand. That set is empty today.

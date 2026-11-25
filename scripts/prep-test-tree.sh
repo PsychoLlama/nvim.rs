@@ -13,8 +13,8 @@
 #   <build>/runtime   -> doc/ link to the in-tree docs + generated syntax files
 #   <build>/lib/nvim  -> Nix-built treesitter parsers
 # and generates runtime/doc/tags. Per suite named: functional/benchmark build
-# the C fixture programs next to the tested nvim; unit builds unit-fixtures.so
-# and the ffi cdefs chunk. (oldtest needs nothing more here; its testdir copy
+# the C fixture programs next to the tested nvim; unit refreshes the ffi cdefs
+# chunk. (oldtest needs nothing more here; its testdir copy
 # is per run, made by run-oldtest.sh.)
 #
 # The build dir is $NVIM_TEST_BUILD_DIR (default target/); the ASan recipes
@@ -113,11 +113,9 @@ for suite in "$@"; do
   case $suite in
     functional | benchmark) build_fixtures ;;
     unit)
-      # The unit-test helper library; see build-unit-fixtures.sh (shared
-      # with the ABI ledger, which reads its undefined-symbol list). It
-      # also refreshes the ffi.cdef surface (tools/ffigen) that
-      # test/unit/testutil.lua loads from <build>/ffi.
-      "$root/scripts/build-unit-fixtures.sh" "$(dirname "${NVIM_PRG:-$build/bin/nvim}")/unit-fixtures.so"
+      # The ffi.cdef surface (tools/ffigen) that test/unit/testutil.lua
+      # loads from <build>/ffi.
+      "$root/scripts/gen-unit-cdefs.sh" --if-stale
       if [[ $build != "$root/target" ]]; then link "$root/target/ffi" "$build/ffi"; fi
       ;;
     oldtest) ;;

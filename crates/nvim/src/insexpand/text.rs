@@ -312,7 +312,7 @@ pub(crate) fn find_common_prefix(curbuf_only: bool) -> Option<(XString, usize)> 
 /// cluster at a time.
 fn shared_prefix_len(prefix: &[u8], len: usize, text: &[u8]) -> usize {
     // C's MB_BYTE2LEN: bytes in the sequence this byte starts.
-    let byte2len = |b: u8| usize::from(utf8len_tab[usize::from(b)]);
+    let byte2len = |b: u8| usize::from(UTF8LEN_TAB[usize::from(b)]);
     let (mut j, mut s1, mut s2) = (0, 0, 0);
     while j < len && s1 < prefix.len() && s2 < text.len() {
         let n = byte2len(prefix[s1]);

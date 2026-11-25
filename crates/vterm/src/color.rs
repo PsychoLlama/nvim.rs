@@ -5,9 +5,9 @@
 //! live in the terminal state; everything above them is fixed — a 6x6x6 RGB
 //! cube followed by 24 greys.
 //!
-//! The C-facing `VTermColor` union stays out of this module. Everything here
-//! is expressed as a [`ColorValue`], the payload that union's type byte
-//! selects.
+//! `VTermColor` -- libvterm's packed form -- stays out of this module.
+//! Everything here is expressed as a [`ColorValue`], the payload that
+//! colour's type byte selects.
 //!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
 //! license; the notice is reproduced in licenses/libvterm-LICENSE.txt.
@@ -16,18 +16,11 @@
 
 use core::ffi::c_long;
 
-use crate::types::{VTermColor, VTermColor_rgb};
+use crate::types::VTermColor;
 
 /// A colour with all four of its bytes zero: what libvterm's zeroed
 /// allocations held before anything set one.
-pub(crate) const UNSET: VTermColor = VTermColor {
-    rgb: VTermColor_rgb {
-        type_0: 0,
-        red: 0,
-        green: 0,
-        blue: 0,
-    },
-};
+pub(crate) const UNSET: VTermColor = VTermColor::rgb(0, 0, 0, 0);
 
 /// What a colour actually names.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

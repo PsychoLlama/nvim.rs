@@ -29,8 +29,8 @@ use crate::color::UNSET;
 use crate::damage::{Damage, NO_RECT, follow_scroll, intersects, merge_damage};
 use crate::host::ScreenHost;
 use crate::types::{
-    ScreenCell, ScreenPen, VTerm, VTermDamageSize, VTermLineInfo, VTermPos, VTermRect, VTermScreen,
-    VTermScreenCell, VTermScreenCellAttrs, VTermState,
+    ScreenCell, ScreenPen, VTermDamageSize, VTermLineInfo, VTermPos, VTermRect, VTermScreen,
+    VTermScreenCell, VTermScreenCellAttrs,
 };
 use crate::vterm::{ScrollTarget, VTERM_DAMAGE_CELL, VTERM_DAMAGE_SCROLL, scroll_rect};
 
@@ -53,7 +53,6 @@ pub const ZERO_SCREEN_CELL: VTermScreenCell = VTermScreenCell {
     attrs: VTermScreenCellAttrs {
         bold_underline_italic_blink_reverse_conceal_strike_font_dwl_dhl_small_baseline_dim_overline:
             [0; 3],
-        _pad: [0; 1],
     },
     fg: UNSET,
     bg: UNSET,
@@ -77,14 +76,9 @@ pub(crate) struct ScreenOwned {
 }
 
 impl VTermScreen {
-    /// A screen `rows` by `cols` for the terminal `vt`, whose state machine is
-    /// `state`; both are kept only for a C reader.
-    pub(crate) fn new(rows: c_int, cols: c_int, vt: *mut VTerm, state: *mut VTermState) -> Self {
+    /// A screen `rows` by `cols`.
+    pub(crate) fn new(rows: c_int, cols: c_int) -> Self {
         let mut screen = VTermScreen {
-            vt,
-            state,
-            callbacks: core::ptr::null(),
-            cbdata: core::ptr::null_mut(),
             damage_merge: VTERM_DAMAGE_CELL,
             damaged: VTermRect {
                 start_row: NO_RECT,
@@ -103,7 +97,6 @@ impl VTermScreen {
             rows,
             cols,
             global_reverse_reflow: [0; 1],
-            _pad: [0; 3],
             owned: Box::new(ScreenOwned {
                 buffers: [Vec::new(), Vec::new()],
                 has_altscreen: false,

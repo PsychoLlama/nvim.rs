@@ -19,7 +19,7 @@ use crate::guard::{Keys, Suppress};
 use crate::highlight_group::HLF_R;
 use crate::keycodes::ModMask;
 use crate::keycodes::{K_SPECIAL, KS_MODIFIER, SpecialKey, key_unescape};
-use crate::mbyte::{char_at, utf8len_tab};
+use crate::mbyte::{UTF8LEN_TAB, char_at};
 use crate::memory::XString;
 use crate::message::IOSIZE;
 use crate::message::msg_put_ascii;
@@ -144,7 +144,7 @@ pub(crate) fn get_keystroke(events: Option<&'static GlobalCell<Option<ChildQueue
         // Handle a modifier and/or special key code.
         let first = buf[0];
         if first != K_SPECIAL {
-            if c_int::from(utf8len_tab[first as usize]) > len {
+            if c_int::from(UTF8LEN_TAB[first as usize]) > len {
                 continue; // More bytes to get.
             }
             let end = if len >= buflen { buflen - 1 } else { len };

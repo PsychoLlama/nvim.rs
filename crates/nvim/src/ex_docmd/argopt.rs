@@ -27,7 +27,7 @@ use crate::ex_docmd::lookup::check_for_word;
 use crate::arglist::state::ARG_HAD_LAST;
 use crate::ex_docmd::window::current_tab_nr;
 use crate::ex_docmd::{DIALOG_MSG_SIZE, QUITMORE, cmdmod_has};
-use crate::mbyte::{get_encoding_name, utf8len_tab};
+use crate::mbyte::{UTF8LEN_TAB, get_encoding_name};
 use crate::message::{E_INVARG2, E_INVARGVAL, E_INVRANGE};
 use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::narrow::number_as_int;
@@ -84,7 +84,7 @@ pub(crate) fn get_bad_opt(value: &[u8]) -> Result<c_int, Failed> {
     } else if value.eq_ignore_ascii_case(b"drop") {
         Ok(BAD_DROP)
     } else if let [byte] = value
-        && utf8len_tab[usize::from(*byte)] == 1
+        && UTF8LEN_TAB[usize::from(*byte)] == 1
     {
         Ok(c_int::from(*byte))
     } else {

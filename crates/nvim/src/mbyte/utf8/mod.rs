@@ -33,13 +33,10 @@
 //! and they are those spellings' replacements; `tests/unit/mbyte_oracle.rs`
 //! holds them to the digests recorded from the pointer forms.
 //!
-//! Four items are exported by name and may not change signature:
-//! `utf_ptr2char`, `utf_ptr2len` and `utf_ptr2char_info_impl` are
-//! `metrics/abi-ledger.jsonl` rows, and `utf8len_tab` (in `tables`) is
-//! compiled *against* by `unit-fixtures.so`. They live in `harness.rs`, as
-//! fronts over [`char_at`], [`char_len`] and [`sequence_value`] (and the
-//! table as a data symbol re-exported here), so nothing in this family
-//! reads through a pointer.
+//! The pointer spellings `tests/unit` still reads through (`utf_ptr2char`,
+//! `utf_ptr2len`, `utf_ptr2char_info_impl`) live in `harness.rs`, as fronts
+//! over [`char_at`], [`char_len`] and [`sequence_value`], so nothing in this
+//! family reads through a pointer.
 
 #![forbid(unsafe_code)]
 
@@ -49,9 +46,12 @@ use core::ffi::{CStr, c_int};
 // The carve of the transpiled module; see each child's docs.
 mod text;
 
+/// Sequence length per lead byte, answering **1** for a byte that introduces
+/// nothing — so a walk over invalid text always makes progress.
+pub static UTF8LEN_TAB: [u8; 256] = lead_byte_lengths(1);
+
 use self::text::{ambiguous_width_in, cells_in, string_cells_in};
 use crate::arabic::arabic_combine;
-pub use crate::harness::utf8len_tab;
 use unicode::text::{
     CBytes, Prefix, Text, char_at_in, char_info_in, cluster_len_in, head_off_in, joins_with,
     next_cluster_in,
@@ -172,7 +172,7 @@ pub fn c_next_cluster(bytes: &[u8], at: usize, cur: CharInfo) -> (usize, CharInf
 
 /// How many bytes the sequence introduced by byte `b` occupies.
 pub fn utf_byte2len(b: u8) -> c_int {
-    c_int::from(utf8len_tab[usize::from(b)])
+    c_int::from(UTF8LEN_TAB[usize::from(b)])
 }
 
 /// How many bytes the grapheme cluster at the start of `bytes` occupies --

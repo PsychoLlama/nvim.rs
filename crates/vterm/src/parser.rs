@@ -33,9 +33,7 @@ pub const CSI_ARG_MISSING: c_long = 2147483647;
 /// Set on a parameter that is followed by a sub-parameter, i.e. one written
 /// `38:5:1` rather than `38;5;1`: separated from the next by `:`, not `;`.
 pub const CSI_ARG_FLAG_MORE: c_long = 1 << 31;
-/// The value bits of a parameter, below the flag. Spelled as an expression
-/// ffigen does not evaluate, so the unit fixtures' `CSI_ARG_MASK` macro
-/// (`shim.h`) is the only C spelling.
+/// The value bits of a parameter, below the flag.
 pub const CSI_ARG_MASK: c_uint = !((1 as c_uint) << 31);
 
 /// Where the parser is in a sequence.

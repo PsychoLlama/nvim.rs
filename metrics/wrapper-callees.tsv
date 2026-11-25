@@ -1,11 +1,10 @@
 count	callee	no_raw	defs	def
-41	f	0	0	
-20	.as_ref	0	0	
 19	CStr::from_ptr	0	0	
+15	.as_ref	0	0	
 13	Box::from_raw	0	6	
 12	Reader::new	0	1	crates/nvim/src/event/rstream.rs
-12	from_raw_parts	0	0	
 11	zeroed	0	0	
+10	from_raw_parts	0	0	
 9	Child::new	0	1	crates/nvim/src/event/proc.rs
 8	Conn::new	0	1	crates/nvim/src/event/stream.rs
 7	c_bytes	0	1	crates/nvim/src/lua/treesitter/mod.rs
@@ -50,7 +49,6 @@ count	callee	no_raw	defs	def
 3	lend_part_at	0	1	crates/nvim/src/slot/guards.rs
 3	process_events	0	1	crates/nvim/src/event/loop.rs
 3	rstream_init	0	1	crates/nvim/src/event/rstream.rs
-3	state_terminal	0	1	crates/vterm/src/abi/mod.rs
 3	ts_tree_root_node	0	0	
 3	uv_fs_access	0	0	
 3	uv_fs_req_cleanup	0	0	
@@ -74,7 +72,6 @@ count	callee	no_raw	defs	def
 2	copy_nonoverlapping	0	0	
 2	decref	0	1	crates/nvim/src/event/proc.rs
 2	free	0	0	
-2	from_raw_parts_mut	0	0	
 2	gettext_raw	0	1	crates/nvim/src/os/cshim.rs
 2	iconv	0	0	
 2	install_luv	0	1	crates/nvim/src/lua/executor/luv.rs
@@ -95,7 +92,6 @@ count	callee	no_raw	defs	def
 2	push_c_string	0	1	crates/nvim/src/lua/treesitter/mod.rs
 2	query_string	0	1	crates/nvim/src/lua/treesitter/query.rs
 2	rstream_may_close	0	1	crates/nvim/src/event/rstream.rs
-2	screen_terminal	0	1	crates/vterm/src/abi/mod.rs
 2	seam_calloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_malloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_realloc	0	1	crates/nvim/src/memory/mod.rs
@@ -144,13 +140,13 @@ count	callee	no_raw	defs	def
 1	bind_textdomain_codeset	0	0	
 1	calloc	0	0	
 1	copy	0	0	
-1	decode_bridge	0	1	crates/vterm/src/abi/charset.rs
 1	endpwent	0	0	
 1	execvp	0	0	
 1	fclose	0	0	
 1	fdopen	0	0	
 1	fopen	0	0	
 1	forkpty	0	0	
+1	from_raw_parts_mut	0	0	
 1	getgid	0	0	
 1	getuid	0	0	
 1	getxattr	0	0	
@@ -228,7 +224,6 @@ count	callee	no_raw	defs	def
 1	strncasecmp	0	1	crates/nvim/src/os/cshim.rs
 1	strptime	0	0	
 1	test	0	0	
-1	text	0	0	
 1	towlower	1	1	crates/nvim/src/os/cshim.rs
 1	towupper	1	1	crates/nvim/src/os/cshim.rs
 1	try_lend_part_at	0	1	crates/nvim/src/slot/guards.rs

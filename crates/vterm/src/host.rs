@@ -1,10 +1,8 @@
 //! What the emulator tells whoever drives it, in Rust's terms.
 //!
-//! libvterm reports through tables of C function pointers, each handed a
-//! `void *` of the consumer's. Those tables are still the interface a C
-//! consumer installs (see [`super::abi`]); inside the emulator every report
-//! goes through the traits here instead, and a C table is just one more
-//! implementation of them. `:terminal` implements them directly.
+//! libvterm reported through tables of C function pointers, each handed a
+//! `void *` of the consumer's. Every report goes through the traits here
+//! instead, which `:terminal` implements directly.
 //!
 //! Each trait mirrors one of libvterm's tables. A table slot can be empty,
 //! and the emulator behaves differently when it is (a scroll the consumer

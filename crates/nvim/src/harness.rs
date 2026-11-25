@@ -1,15 +1,19 @@
-//! The names the in-repo test harnesses resolve in the binary, and nothing
-//! else.
+//! The names the in-repo test harnesses resolve in the binary, and the
+//! C-string readers the cargo unit suite still checks the slice forms
+//! against.
 //!
-//! Each item here is a `metrics/abi-ledger.jsonl` row of the `test` class
-//! (see `docs/abi-ledger.md` for who reaches it and what would retire it).
-//! `#[unsafe(no_mangle)]` is itself an unsafe attribute, which a file that
+//! Each `#[unsafe(no_mangle)]` item here is a `metrics/abi-ledger.jsonl` row
+//! of the `test` class (see `docs/abi-ledger.md` for who reaches it and what
+//! would retire it). The attribute is itself unsafe, which a file that
 //! forbids unsafe code refuses, so the exports live in this one file and the
-//! modules whose behaviour they reach -- `autocmd/`, `drawscreen/`, `grid/`,
-//! `mbyte/`, `ui/` -- can forbid it. The functions are fronts over the
-//! modules' own slice forms, and read the C side's pointers here and nowhere
-//! else; `display_tick` and `utf8len_tab` are data symbols, so the static
-//! itself lives here and its module re-exports it.
+//! modules whose behaviour they reach -- `autocmd/`, `drawscreen/`,
+//! `terminal/`, `ui/` -- can forbid it. `display_tick` is a data symbol, so
+//! the static itself lives here and its module re-exports it.
+//!
+//! `schar_get`, `utf_ptr2char`, `utf_ptr2len` and `utf_ptr2char_info_impl`
+//! were exports while a C harness called them. They are plain functions now,
+//! fronts over `grid/`'s and `mbyte/`'s slice forms that read a caller's
+//! pointer here and nowhere else, and `tests/unit` is their only caller.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 // Unsafe perimeter: the `harness.rs` row in docs/perimeter.md.
@@ -24,6 +28,7 @@ use crate::types::ApiString;
 use crate::types::{DispTick, ScreenChar};
 use core::ffi::{c_char, c_int};
 use core::slice;
+use core::sync::atomic::{AtomicU8, Ordering};
 
 /// The redraw pass counter a decoration provider compares against to know it
 /// has already been asked about this pass (`drawscreen::state` re-exports
@@ -32,15 +37,34 @@ use core::slice;
 #[unsafe(no_mangle)]
 pub static display_tick: GlobalCell<DispTick> = GlobalCell::new(0);
 
-/// libvterm's `vterm_new`: a terminal `rows` by `cols`, never freed. The rest
-/// of libvterm's C interface is the emulator crate's own (`vterm::abi`); the
-/// constructor is here because a terminal is made with the host's answers
-/// about text, and the C harnesses (`test/unit/vterm_spec.lua`, its fixture,
-/// the battery's `vtsweep`) expect the editor's -- they read a cell's glyph
-/// back with `schar_get`.
+/// What a `:terminal` answers a primary device attributes query (DA1) with:
+/// `61;22;52` and its terminator. Exported as data:
+/// `test/functional/terminal/tui_spec.lua` `ffi.copy`s another terminal's
+/// answer over it, which is why it is the `char[9]` the wire wants -- an
+/// atomic byte has a `char`'s layout, and is what lets C write one while Rust
+/// reads. A terminal takes the answer as it stands when it is made
+/// ([`primary_device_attr`]).
 #[unsafe(no_mangle)]
-pub extern "C" fn vterm_new(rows: c_int, cols: c_int) -> *mut vterm::VTerm {
-    vterm::abi::new_leaked(rows, cols, Box::new(crate::terminal::state::EditorGlyphs))
+pub static vterm_primary_device_attr: [AtomicU8; 9] = [
+    AtomicU8::new(b'6'),
+    AtomicU8::new(b'1'),
+    AtomicU8::new(b';'),
+    AtomicU8::new(b'2'),
+    AtomicU8::new(b'2'),
+    AtomicU8::new(b';'),
+    AtomicU8::new(b'5'),
+    AtomicU8::new(b'2'),
+    AtomicU8::new(0),
+];
+
+/// [`vterm_primary_device_attr`] as it stands: the bytes and how many of them
+/// precede the terminator.
+pub(crate) fn primary_device_attr() -> ([u8; 9], usize) {
+    let bytes = vterm_primary_device_attr
+        .each_ref()
+        .map(|byte| byte.load(Ordering::Relaxed));
+    let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    (bytes, len)
 }
 
 /// How far through startup the editor is (`startup::starting` re-exports
@@ -122,30 +146,19 @@ pub extern "C" fn unblock_autocmds() {
 
 /// Write `sc` to `buf_out` and terminate it, answering the byte length.
 ///
-/// The C harness's spelling (`test/unit/fixtures/vterm_test.c`,
-/// `vterm_spec.lua`, the battery's `vtsweep`); Rust copies a glyph out with
-/// `grid::schar_copy` or `grid::schar_text`.
+/// The spelling `tests/unit` reads a glyph back with; the editor copies one
+/// out with `grid::schar_copy` or `grid::schar_text`.
 ///
 /// # Safety
 /// `buf_out` must have room for [`crate::grid::MAX_SCHAR_SIZE`] bytes and
 /// the terminator -- the room a glyph a release build interns can need.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn schar_get(buf_out: *mut c_char, sc: ScreenChar) -> size_t {
+pub unsafe fn schar_get(buf_out: *mut c_char, sc: ScreenChar) -> size_t {
     let mut buf: SCharBuf = [0; SCHAR_BUF_SIZE];
     let len = schar_copy(&mut buf, sc);
     // SAFETY: the caller's room, which holds any glyph and its terminator.
     unsafe { core::ptr::copy_nonoverlapping(buf.as_ptr().cast::<c_char>(), buf_out, len + 1) };
     len
 }
-
-/// Sequence length per lead byte, answering **1** for a byte that introduces
-/// nothing — so a walk over invalid text always makes progress
-/// (`mbyte::utf8len_tab` re-exports it).
-///
-/// Exported as data: `test/unit/fixtures/shim.h` indexes it from C, so it
-/// stays a 256-byte array under this symbol.
-#[unsafe(no_mangle)]
-pub static utf8len_tab: [u8; 256] = unicode::lead_byte_lengths(1);
 
 /// The bytes of the C string at `p` that one character can occupy: up to its
 /// NUL, and never more than the longest sequence.
@@ -166,12 +179,9 @@ unsafe fn character_bytes<'a>(p: *const c_char) -> &'a [u8] {
 /// The codepoint at `p`, or the first byte's own value if there is no
 /// complete sequence there; [`char_at`] over a C string.
 ///
-/// `test/unit/vterm_spec.lua` decodes with it.
-///
 /// # Safety
 /// `p` points at a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn utf_ptr2char(p: *const c_char) -> c_int {
+pub unsafe fn utf_ptr2char(p: *const c_char) -> c_int {
     // SAFETY: the caller's string. A sequence its NUL cuts short is not one,
     // which is what `char_at` answers for one the slice's end cuts short.
     char_at(unsafe { character_bytes(p) }).get()
@@ -182,24 +192,21 @@ pub unsafe extern "C" fn utf_ptr2char(p: *const c_char) -> c_int {
 ///
 /// # Safety
 /// `p` points at a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn utf_ptr2len(p: *const c_char) -> c_int {
+pub unsafe fn utf_ptr2len(p: *const c_char) -> c_int {
     // SAFETY: as for `utf_ptr2char`. A sequence is at most six bytes.
     let len = char_len(unsafe { character_bytes(p) });
     c_int::try_from(len).expect("a sequence is at most six bytes")
 }
 
 /// Decode the multibyte sequence at `p`, which is `len` bytes long; see
-/// [`crate::mbyte::sequence_value`]. `test/unit/fixtures/shim.h` calls it
-/// for every non-ASCII lead byte.
+/// [`crate::mbyte::sequence_value`].
 ///
 /// # Safety
 /// `p` points at `max(2, len)` readable bytes -- the second byte is read
 /// unconditionally, which is sound for every sequence this is called for
 /// because an incomplete one cannot be the last byte of a NUL-terminated
 /// string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn utf_ptr2char_info_impl(p: *const uint8_t, len: uintptr_t) -> int32_t {
+pub unsafe fn utf_ptr2char_info_impl(p: *const uint8_t, len: uintptr_t) -> int32_t {
     // SAFETY: the caller's bytes.
     let bytes = unsafe { slice::from_raw_parts(p, len.max(2)) };
     sequence_value(bytes, len)
@@ -209,7 +216,7 @@ pub unsafe extern "C" fn utf_ptr2char_info_impl(p: *const uint8_t, len: uintptr_
 mod tests {
     use super::*;
 
-    /// The two exported string readers, at every offset of strings that end
+    /// The two C-string readers, at every offset of strings that end
     /// in the middle of a sequence, a cluster or an emoji, each in an
     /// allocation that ends exactly at its NUL: under Miri, a reader that
     /// looked one byte past the terminator would be an out-of-bounds read.

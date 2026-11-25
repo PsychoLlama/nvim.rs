@@ -27,7 +27,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::mbyte::{c_cluster_len, char_at, utf_iscomposing_legacy, utf8len_tab};
+use crate::mbyte::{UTF8LEN_TAB, c_cluster_len, char_at, utf_iscomposing_legacy};
 use crate::narrow::as_index;
 use crate::spell::WordFlags;
 use crate::spellsuggest::score::{SOUND_VOWEL, similar_chars};
@@ -44,7 +44,7 @@ use core::ffi::c_int;
 /// encoding's own table.
 #[inline]
 fn byte2len(c: c_int) -> u8 {
-    utf8len_tab[as_index(c)]
+    UTF8LEN_TAB[as_index(c)]
 }
 
 impl Walk<'_> {

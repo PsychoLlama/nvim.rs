@@ -268,7 +268,7 @@ plus these whole-tree metrics, which are not per-file:
 
                     The perimeter is where unsafe *bottoms out* in something
                     the migration cannot rewrite: a C library's ABI (LuaJIT,
-                    libuv, libc, libvterm, termkey, tree-sitter), the
+                    libuv, libc, termkey, tree-sitter), the
                     operating system, the C symbols this tree exports for
                     others to call, and the raw-memory primitives every safe
                     abstraction above them is built on (the allocator,
@@ -378,7 +378,7 @@ plus these whole-tree metrics, which are not per-file:
                       repr_c_ffi_types  `#[repr(C)]` in the FOREIGN_ABI_TYPES
                         files: the per-library type definitions c2rust
                         hoisted under `types/`, whose layout belongs to
-                        libuv, libvterm, libtermkey, LuaJIT or libc. Not
+                        libuv, libtermkey, LuaJIT or libc. Not
                         debt -- but ratcheted anyway, the way a perimeter
                         module's `unsafe_stmts` are, so a new one is visible.
                       repr_c_editor_state  `#[repr(C)]` everywhere else
@@ -1157,9 +1157,6 @@ PERIMETER = {
     "processes are C objects registered by address",
     "crates/nvim/src/os/": "the operating system: syscalls through libc and "
     "libuv, the PTY, spawning a child, the environment",
-    "crates/vterm/src/abi/": "libvterm's C interface: the 30 exports "
-    "and the callback tables a C consumer installs (the emulator itself is "
-    "Rust)",
     "crates/nvim/src/tui/tui.rs": "the terminal's lifecycle: the output "
     "tty/pipe handle on a private write loop, the startup timer, the SIGWINCH "
     "watcher, and stopping the process group on suspend",
@@ -1210,7 +1207,7 @@ PERIMETER = {
 #
 # The bar is PERIMETER's first bullet and nothing softer: the layout is
 # defined by a library this tree links against or ports with its C ABI intact
-# (libuv, libvterm, libtermkey, LuaJIT, libc), so `#[repr(C)]` here is that
+# (libuv, libtermkey, LuaJIT, libc), so `#[repr(C)]` here is that
 # library's interface and not transpiler residue. A type this tree defines
 # and only this tree reads does *not* qualify however C-shaped it looks --
 # `api/keysets.rs` is written through byte offsets by our own generated
@@ -1222,10 +1219,6 @@ PERIMETER = {
 FOREIGN_ABI_TYPES = {
     "crates/nvim/src/event/uv.rs": "libuv's own structs: the loop, handles, "
     "requests and process options, all registered with the library by address",
-    "crates/vterm/src/types.rs": "libvterm's public types -- the ported "
-    "library keeps its C ABI, so these are its interface",
-    "crates/vterm/src/internal.rs": "the same library's internal "
-    "state, reached through the same ABI",
     "crates/nvim/src/tui/termkey/types.rs": "libtermkey's instance and driver, "
     "ported with its ABI intact and driven from `tui/`",
     "crates/nvim/src/lua/abi.rs": "LuaJIT's `lua_State`, `luaL_Buffer` and "
@@ -2374,12 +2367,11 @@ COPY_KEEPERS = {
     "crates/nvim/src/viml/parser/expressions/mod.rs::LexExprTokenBrace": "value",
     "crates/nvim/src/viml/parser/expressions/mod.rs::LexExprTokenMultiplication": "value",
     "crates/nvim/src/viml/parser/expressions/mod.rs::LexExprTokenComparison": "value",
-    "crates/vterm/src/abi/foreign.rs": "ffi: the C callers' parser/state callbacks",
     "crates/vterm/src/host.rs::Fragment": "value",
-    "crates/vterm/src/internal.rs": "ffi: libvterm's internal state",
+    "crates/vterm/src/internal.rs": "value: libvterm's pen and its packed flag words",
     "crates/vterm/src/keyboard.rs::Keycode": "value",
     "crates/vterm/src/keyboard.rs::KeyModes": "value",
-    "crates/vterm/src/types.rs": "ffi: libvterm's public types",
+    "crates/vterm/src/types.rs": "value: libvterm's cells, colours, positions and packed flag words",
     "crates/nvim/src/window/arith.rs::MinSize": "value",
     "crates/nvim/src/winlayer.rs::Win": "handle: the window's {pointer, stamp}",
     "crates/nvim/src/winlayer.rs::Buf": "handle: the buffer's {pointer, stamp}",
@@ -2404,14 +2396,10 @@ COPY_KEEPERS = {
 # perimeter only, so the perimeter row is what excuses it (`os/libc.rs`,
 # `event/uv.rs`, `event/objects.rs`).
 REPR_C_FLOOR = {
-    "crates/unicode/src/lib.rs::CharInfo": "abi: the C fixtures build it by value (`shim.h`)",
-    "crates/nvim/src/mbyte/mod.rs::StrCharInfo": "abi: the C fixtures build it by value (`shim.h`)",
     "crates/nvim/src/memline/blocks.rs::ZeroBlockLayout": "codec: the swap file's block 0 on disk",
     "crates/nvim/src/memline/blocks.rs::PointerBlockLayout": "codec: the swap file's pointer block on disk",
     "crates/nvim/src/memline/blocks.rs::PointerEntry": "codec: a pointer block's entry on disk",
     "crates/nvim/src/memline/blocks.rs::DataBlockLayout": "codec: the swap file's data block on disk",
-    "crates/vterm/src/types.rs": "ffi: libvterm's public types",
-    "crates/vterm/src/internal.rs": "ffi: libvterm's internal state",
     "crates/nvim/src/lua/abi.rs": "ffi: LuaJIT's `lua_State`",
     "crates/nvim/src/spellsuggest/walk/mod.rs::Frame": "layout: the z= walk's 32-byte frame in declaration order; Rust's reordering under repr(align(32)) costs spellbench +1.2 % Ir",
 }
@@ -3965,8 +3953,8 @@ def check_row_tables(stats, tree, unsafe_fns):
     ]
     for label, cls in AUDIT_CLASSES.items():
         files, stmts = classes[cls]
-        expected.append((rf"\*\*{label} — ([\d,]+) files,", files))
-        expected.append((rf"\*\*{label} — [\d,]+ files, ([\d,]+) statements", stmts))
+        expected.append((rf"\*\*{label} — ([\d,]+) files?,", files))
+        expected.append((rf"\*\*{label} — [\d,]+ files?, ([\d,]+) statements", stmts))
     for pattern, value in expected:
         m = re.search(pattern, audit)
         if m is None:

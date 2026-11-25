@@ -171,7 +171,7 @@ fn vgetc_from_typeahead() -> Key {
         // This loops until every one of them has arrived.
         let n = c
             .as_byte()
-            .map_or(1, |lead| usize::from(utf8len_tab[usize::from(lead)]));
+            .map_or(1, |lead| usize::from(UTF8LEN_TAB[usize::from(lead)]));
         if n > 1 {
             let unmapped = Keys::unmapped();
             let mut buf = [0u8; MB_MAXBYTES + 1];

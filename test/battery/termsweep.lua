@@ -5,8 +5,9 @@
 --
 -- The subsystem is terminal.rs (820 lines) and terminal/{mode, refresh,
 -- callbacks, input, scrollback, termrequest}.rs (2,334 more): the half
--- of B21 that vtsweep cannot see, because vtsweep drives the emulator
--- through `ffi.C` and never opens a terminal at all.
+-- of B21 that the emulator's own differential (crates/vterm/src/sweep)
+-- cannot see, because it drives the emulator alone and never opens a
+-- terminal at all.
 --
 -- ADOPTED from the phase-15 tool `1785449630-termsweep.{sh,lua}`
 -- (B8/B9, twenty scenarios, never baselined).  All twenty scenario

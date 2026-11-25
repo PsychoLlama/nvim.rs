@@ -2,16 +2,15 @@
 # Generate the unit tests' LuaJIT ffi.cdef chunk from the Rust crate.
 #
 # tools/ffigen parses crates/nvim/src/**/*.rs and emits a C declaration chunk
-# holding what the unit specs and C fixtures name (closed over the types those
-# declarations reach), so a crate change outside that reach leaves it alone.
-# test/unit/testutil.lua cdefs it and the C fixture helpers compile against it
-# (test/unit/fixtures/shim.h), so the declarations the specs run against always
-# describe the code actually built.
+# holding what the unit harness and its specs name (closed over the types
+# those declarations reach), so a crate change outside that reach leaves it
+# alone. test/unit/testutil.lua cdefs it, so the declarations the specs run
+# against always describe the code actually built.
 #
 # The chunk lives in two places. tools/ffigen/unit-cdefs.h is the committed
 # golden: the assertion that ffigen still runs and still says the same thing,
 # in a tool that otherwise has no test at all. target/ffi/unit-cdefs.h is the
-# copy the harness compiles and cdefs, regenerated on demand.
+# copy the harness cdefs, regenerated on demand.
 #
 # Usage: gen-unit-cdefs.sh [--if-stale|--check]
 #
@@ -41,18 +40,19 @@ if [[ -n ${exit_usage:-} || $# -gt 1 ]]; then
   exit 2
 fi
 
-# The chunk's readers, whose identifiers root it: the specs, the harness
-# (testutil.lua initialises the editor through exported fns) and the C
-# fixtures. test/unit/viml is a functional spec's helper, not a reader.
-readers=("$root"/test/unit/*_spec.lua "$root"/test/unit/testutil.lua
-  "$root"/test/unit/fixtures/*.[ch])
+# The chunk's readers, whose identifiers root it: the harness (testutil.lua
+# initialises the editor through exported fns) and whatever specs there are.
+# test/unit/viml is a functional spec's helper, not a reader.
+shopt -s nullglob
+readers=("$root"/test/unit/*_spec.lua "$root"/test/unit/testutil.lua)
+shopt -u nullglob
 uses=()
 for f in "${readers[@]}"; do
   uses+=(--uses "$f")
 done
 
 if [[ $mode == if-stale && -f $out ]]; then
-  newer=$(find "$root/crates/nvim" "$root/crates/vterm" "$root/crates/unicode" "$root/tools/ffigen/src" \
+  newer=$(find "$root/crates/nvim" "$root/crates/unicode" "$root/tools/ffigen/src" \
     -name '*.rs' -newer "$out" -print -quit 2>/dev/null)
   readers_newer=$(find "${readers[@]}" -newer "$out" -print -quit)
   if [[ -z $newer && -z $readers_newer ]]; then
@@ -77,12 +77,10 @@ echo "generating unit-test cdefs from the crate" >&2
 # derives its keys ("src/...") relative to it. Those keys are internal — the
 # cimport paths the unit specs pass are labels testutil rewrites away — so
 # they stayed stable across the crates/nvim move and the src/nvim flatten.
-# The emulator's crate follows the editor's: libvterm's C interface and the
-# C-layout types the specs declare are defined there. The Unicode crate
-# defines `CharInfo`, which the mbyte specs build by value.
+# The Unicode crate follows the editor's: it defines types the editor's
+# exports name.
 "$root/tools/ffigen/target/release/ffigen" \
   --root "$root/crates/nvim" \
-  --root "$root/crates/vterm" \
   --root "$root/crates/unicode" \
   "${uses[@]}" \
   --out "$dest" \

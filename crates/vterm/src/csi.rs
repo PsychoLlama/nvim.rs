@@ -12,7 +12,6 @@
 use core::ffi::{c_int, c_long};
 use core::fmt::Write;
 
-use crate::abi::primary_device_attr;
 use crate::geometry::{DHL_OFF, DWL_OFF};
 use crate::mode;
 use crate::output::EscapeSeq;
@@ -310,12 +309,12 @@ fn erase_chars(state: &mut StateCx<'_>, count: c_int) {
     state.erase(rect, false);
 }
 
-/// `DA`: answer the primary device attributes the consumer configured.
+/// `DA`: answer the primary device attributes the host configured
+/// ([`crate::VTerm::set_primary_device_attr`]).
 fn primary_device_attributes(state: &mut StateCx<'_>) {
-    let (attr, len) = primary_device_attr();
     let mut seq = EscapeSeq::csi(state.ctrl8bit());
     seq.push(b'?');
-    seq.extend(&attr[..len]);
+    seq.extend(&state.owned.primary_device_attr);
     seq.push(b'c');
     state.reply(&seq);
 }

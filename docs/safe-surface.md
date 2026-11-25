@@ -1074,7 +1074,6 @@ libuv's static or leaked strings); `memory/`'s owned strings (`XString`,
 whose writes need the caller's own `unsafe`); `allocator.rs`;
 the `lua/ffi.rs`, `event/libuv.rs` and `os/cshim.rs` declarations (in
 `unsafe extern` blocks: unsafe to call); the `lua/treesitter/` `check_*`
-readers (answer raw pointers); the `vterm/abi/` exports and callback
-tables (constructed by `unsafe` code from C's tables); `harness.rs`;
+readers (answer raw pointers); `harness.rs`;
 `proc_init`/`libuv_proc_init`/`pty_proc_init` (store pointers only — the
 `unsafe` spawn reads them); `GlobalCell::ptr`/`as_raw`, `Field`.

@@ -110,7 +110,7 @@ use crate::keycodes::{K_SPECIAL, get_special_key_name, push_char_escaped};
 use crate::mapping::{check_abbr, langmap_char, map_to_exists_mode};
 use crate::mark::mark_view_make;
 use crate::mbyte::MB_MAXBYTES;
-use crate::mbyte::{mb_adjust_cursor, utf8len_tab};
+use crate::mbyte::{UTF8LEN_TAB, mb_adjust_cursor};
 use crate::memline::{Lines, gchar_pos, ml_append_text, ml_get_len, ml_replace_buf_text};
 use crate::message::state::{EMSG_ON_DISPLAY, MSG_SCROLL, MSG_SILENT};
 use crate::message::{E_NOINSTEXT, E_SANDBOX, E_TEXTLOCK};

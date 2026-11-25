@@ -6,8 +6,7 @@
 //! how a reportable event is spelled, in whichever of the four protocols the
 //! host selected.
 //!
-//! The two entry points are methods on [`VTerm`]; the unit specs reach them
-//! through the C entry points in [`super::abi`].
+//! The two entry points are methods on [`VTerm`].
 //!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
 //! license; the notice is reproduced in licenses/libvterm-LICENSE.txt.

@@ -301,7 +301,7 @@ fn search_maphash(
                     // changing 'encoding'. Beware that 0x80 is escaped.
                     if lhs[0] >= 0x80
                         && let Some((ch, _)) = unescape_at(&lhs[..lhs.len() - 1])
-                        && usize::from(utf8len_tab[usize::from(lhs[0])]) > lead_len(&ch)
+                        && usize::from(UTF8LEN_TAB[usize::from(lhs[0])]) > lead_len(&ch)
                     {
                         mlen = 0;
                     }

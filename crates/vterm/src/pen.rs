@@ -22,7 +22,7 @@ use crate::color::{ColorValue, ansi_default, fixed_palette};
 use crate::host::Value;
 use crate::internal::VTermPen;
 use crate::state::StateCx;
-use crate::types::{VTermAttr, VTermColor, VTermColor_rgb, VTermState, VTermValueType};
+use crate::types::{VTermAttr, VTermColor, VTermState, VTermValueType};
 use crate::vterm::{
     VTERM_ATTR_BACKGROUND, VTERM_ATTR_BASELINE, VTERM_ATTR_BLINK, VTERM_ATTR_BOLD,
     VTERM_ATTR_CONCEAL, VTERM_ATTR_DIM, VTERM_ATTR_FONT, VTERM_ATTR_FOREGROUND, VTERM_ATTR_ITALIC,
@@ -39,8 +39,6 @@ use crate::vterm::{
 /// Splits a colour into its type byte and the payload that byte selects.
 fn color_parts(col: &VTermColor) -> (u8, ColorValue) {
     let flags = col.type_byte();
-    // The type bit names the only arm that may be read: the indexed arm is
-    // two bytes where the RGB arm is four.
     let value = if flags & VTERM_COLOR_TYPE_MASK == VTERM_COLOR_INDEXED {
         ColorValue::Indexed(col.index())
     } else {
@@ -53,23 +51,16 @@ fn color_parts(col: &VTermColor) -> (u8, ColorValue) {
 /// Rebuilds a colour from a type byte and a payload. The payload owns the
 /// type bit; the marks above it ride through unchanged.
 ///
-/// Both payloads are written through the RGB arm so the whole union ends up
-/// initialised — an indexed colour's index shares its byte with the red
-/// channel, and upstream left the two bytes past it as whatever was there.
+/// An indexed colour's index sits where a literal colour's red channel does;
+/// upstream left the two bytes past it as whatever was there, and they are
+/// zero here.
 fn make_color(flags: u8, value: ColorValue) -> VTermColor {
     let marks = flags & !VTERM_COLOR_TYPE_MASK;
     let (kind, red, green, blue) = match value {
         ColorValue::Rgb { red, green, blue } => (VTERM_COLOR_RGB, red, green, blue),
         ColorValue::Indexed(idx) => (VTERM_COLOR_INDEXED, idx, 0, 0),
     };
-    VTermColor {
-        rgb: VTermColor_rgb {
-            type_0: marks | kind,
-            red,
-            green,
-            blue,
-        },
-    }
+    VTermColor::rgb(marks | kind, red, green, blue)
 }
 
 /// A colour carrying no default-foreground/background mark.
@@ -596,7 +587,6 @@ mod tests {
             uri: 0,
             bold_underline_italic_blink_reverse_conceal_strike_font_small_baseline_dim_overline: [0;
                 3],
-            _pad: [0; 1],
         }
     }
 

@@ -6,12 +6,10 @@
 //   - #[no_mangle] fns and statics (the linkable ABI surface),
 //   - integer `pub const`s (c2rust's rendering of C enums and #defines),
 // and emits one C-syntax declaration chunk (`unit-cdefs.h`) that ffi.cdef can
-// digest. The chunk holds only what the unit suite names (`--uses`: the specs
-// and C fixtures, scanned for identifiers) and the types those declarations
-// reach, so an editor type the suite never touches is free to move or change
-// without regenerating it. The chunk is also compiled as C into unit-fixtures.so (see
-// test/unit/fixtures/shim.h), so a chunk that stops being valid C fails the
-// test build immediately.
+// digest. The chunk holds only what the unit suite names (`--uses`: the
+// harness and its specs, scanned for identifiers) and the types those
+// declarations reach, so an editor type the suite never touches is free to
+// move or change without regenerating it.
 //
 // The chunk is cdef'd after the harness's system preamble (string.h,
 // unistd.h, ...), and LuaJIT refuses a second definition of a struct tag, so
@@ -609,8 +607,7 @@ fn named_fields(fields: &syn::FieldsNamed, bits: Option<&BitfieldAccessors>) -> 
             // In a bitfield struct the storage array expands to C bitfield
             // members, and the `_pad` arrays that follow them disappear: C's
             // own storage-unit rounding provides those bytes. `_pad` is the
-            // crate's name for exactly that field -- see the note at the top
-            // of `crates/vterm/src/types.rs` -- so matching on it is
+            // crate's name for exactly that field, so matching on it is
             // exact.
             let (bits, padding) = match bits {
                 Some(acc) if name == acc.storage => (acc.specs.clone(), false),
@@ -1465,7 +1462,7 @@ fn main() {
         "--uses is required: the chunk is rooted at what its readers name"
     );
     // Every identifier the unit suite's code spells (strings included, as
-    // `ffi.new('VTermPos')` names its type in one): the roots. Reserved
+    // `ffi.new('Pos')` names its type in one): the roots. Reserved
     // `__` names belong to the compiler and libc, as with the constants.
     let mut used: BTreeSet<String> = BTreeSet::new();
     for p in &use_paths {
@@ -1967,8 +1964,8 @@ fn main() {
             skipped_statics.join(" ")
         );
     }
-    // The `unknown` types (plain Rust structs a rendered type points at, such
-    // as the emulator's `VTermInner` behind `VTerm.inner`) are not listed:
+    // The `unknown` types (plain Rust structs a rendered type points at) are
+    // not listed:
     // behind a pointer an incomplete declaration is exactly right, and a
     // by-value use already reports itself below ("field skipped", "type left
     // incomplete"). Listing them printed the same three names on every run,

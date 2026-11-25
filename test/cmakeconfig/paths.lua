@@ -31,10 +31,6 @@ M.translations_enabled = false
 -- must skip under ASan because redzones/quarantine distort their measurements.
 M.is_asan = os.getenv('NVIM_TEST_ASAN') == '1'
 M.is_zig_build = false
--- The vterm fixture (unit-fixtures.so) logs its callbacks to
--- $VTERM_TEST_FILE (scripts/run-tests.sh puts it in the run's root), else to
--- the VTERM_TEST_FILE define in scripts/build-unit-fixtures.sh.
-M.vterm_test_file = os.getenv('VTERM_TEST_FILE') or (root .. '/target/vterm_test_output')
 M.test_lua_prg = deps_prefix and (deps_prefix .. '/bin/luajit') or nil
 M.test_luajit_prg = M.test_lua_prg
 -- target/ is dressed up as a CMake-style build dir (bin/, runtime/,

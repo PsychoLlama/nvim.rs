@@ -38,7 +38,7 @@ use crate::insexpand::{compl_status_local, ctrl_x_mode_not_default, vim_is_ctrl_
 use crate::keycodes::{K_SPECIAL, KS_EXTRA, KS_MODIFIER, KS_SPECIAL, special_key_bytes};
 use crate::lua::executor::nlua_execute_on_key;
 use crate::mapping::{MapAt, MapExpr, eval_map_expr, with_maphash_lists};
-use crate::mbyte::utf8len_tab;
+use crate::mbyte::UTF8LEN_TAB;
 use crate::memfile::DID_SWAPWRITE_MSG;
 use crate::memline::ml_sync_all;
 use crate::memory::DID_OUTOFMEM_MSG;

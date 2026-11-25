@@ -367,7 +367,7 @@ pub(crate) fn special_key_into(
         }
     }
 
-    if c >= 0 && utf8len_tab[as_index(c)] > 1 {
+    if c >= 0 && UTF8LEN_TAB[as_index(c)] > 1 {
         // Try to un-escape a multi-byte character after the modifiers.
         match unescape_at(&text[str.min(text.len())..]) {
             // Illegal byte.
