@@ -47,6 +47,12 @@ nvim-mainthread = { path = "../mainthread" }
 # Unicode text primitives (codec, clusters, folding, width classes) over
 # the vendored utf8proc tables; a crate of this repo's own.
 nvim-unicode = { path = "../unicode" }
+# Line numbers and columns; a crate of this repo's own, so that the crates
+# below the editor can speak the editor's positions.
+nvim-pos = { path = "../pos" }
+# The two regular-expression engines, generic over a host the editor
+# implements (`regexp/editor.rs`); a crate of this repo's own.
+nvim-regexp = { path = "../regexp" }
 # The terminal emulator behind `:terminal`: libvterm, ported; a crate of
 # this repo's own.
 nvim-vterm = { path = "../vterm" }

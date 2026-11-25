@@ -1,0 +1,538 @@
+//! One thread of the match loop: what the state it sits on says about the
+//! character under the input, and where that leaves it.
+//!
+//! Everything here answers with a [`Step`]; the loop in
+//! [`super::matcher`] is what acts on it.
+
+#![forbid(unsafe_code)]
+
+use crate::LineNr;
+use crate::NfaOp;
+use crate::host::Host;
+use core::ffi::c_int;
+use unicode::Codepoint;
+
+use super::assertions::{at_col, at_cursor, at_line, at_mark, at_vcol, in_visual};
+use super::classes::class_matches;
+use super::composing::matches_composing;
+use super::list::{BLANK_SUBS, NfaPim, ThreadList, addstate_here};
+use super::program::{NfaRegProg, NfaState, StateId, States};
+use super::run::{check_char_class, match_backref, match_zref, recursive_regmatch};
+use super::sub::{copy_sub, copy_sub_off, copy_ze_off, has_zsubexpr};
+use crate::{NFA_TOO_EXPENSIVE, PimResult, RegSubs, Rex, reg_prev_class};
+use unicode::is_combining_mark;
+
+/// Where a thread's state leaves it.
+#[derive(Debug)]
+pub(crate) enum Step<'p> {
+    /// Nothing further: the thread does not survive this character.
+    Dead,
+    /// Add `state` to the *current* list, at this position — the state
+    /// consumes no input.
+    Here(&'p NfaState),
+    /// Add `state` to the next list, `off` bytes on. `count` is how many
+    /// more bytes it has still to consume before it may advance again,
+    /// which is how a back-reference longer than one character waits.
+    Next {
+        state: &'p NfaState,
+        off: c_int,
+        count: c_int,
+    },
+    /// The pattern matched here; stop scanning this list.
+    Matched,
+    /// Give up on the whole match.
+    TooExpensive,
+}
+
+impl<'p> Step<'p> {
+    #[inline]
+    fn next(state: &'p NfaState, off: c_int) -> Step<'p> {
+        Step::Next {
+            state,
+            off,
+            count: 0,
+        }
+    }
+
+    /// A test that either advances over the character to the state `id`
+    /// names, or kills the thread.
+    #[inline(always)]
+    fn consuming(matched: bool, states: States<'p>, id: StateId, clen: c_int) -> Step<'p> {
+        if matched {
+            Step::next(states.state(id), clen)
+        } else {
+            Step::Dead
+        }
+    }
+
+    /// A test that either continues at this position, at the state `id`
+    /// names, or kills the thread.
+    #[inline(always)]
+    fn zero_width(matched: bool, states: States<'p>, id: StateId) -> Step<'p> {
+        if matched {
+            Step::Here(states.state(id))
+        } else {
+            Step::Dead
+        }
+    }
+}
+
+/// The state of the match this step belongs to, for the arms that run a
+/// sub-match of their own.
+#[derive(Debug)]
+pub(crate) struct Run<'a, 'p> {
+    pub(crate) prog: &'p NfaRegProg,
+    /// Where a successful match leaves its captures.
+    pub(crate) submatch: &'a mut RegSubs,
+    /// The scratch set a lookaround's sub-match shares with this one.
+    pub(crate) m: &'a mut RegSubs,
+    pub(crate) listids: &'a mut Vec<c_int>,
+    /// Scratch for the capture set `addstate_here` is handed, which may not
+    /// be one that lives in the list it rewrites.
+    pub(crate) here: &'a mut RegSubs,
+}
+
+/// Is `state` one of the negated lookarounds, whose sub-match must *fail*
+/// for the thread to survive?
+#[inline]
+fn is_negated(state: &NfaState) -> bool {
+    matches!(
+        NfaOp::try_from(state.c),
+        Ok(NfaOp::StartInvisibleNeg
+            | NfaOp::StartInvisibleNegFirst
+            | NfaOp::StartInvisibleBeforeNeg
+            | NfaOp::StartInvisibleBeforeNegFirst)
+    )
+}
+
+/// Did a sub-match come out the way its lookaround wanted?
+#[inline]
+pub(crate) fn lookaround_held(state: &NfaState, result: c_int) -> bool {
+    (result != 0) != is_negated(state)
+}
+
+/// Copy the normal and — when the pattern has any — the `\z(` captures.
+fn copy_both<H: Host>(rex: Rex<'_, H>, to: &mut RegSubs, from: &RegSubs) {
+    copy_sub(&mut to.norm, &from.norm);
+    if has_zsubexpr(rex) {
+        copy_sub(&mut to.synt, &from.synt);
+    }
+}
+
+/// As [`copy_both`], but leaving group 0 alone: a lookaround must not move
+/// the whole match's start or end.
+fn copy_both_off<H: Host>(rex: Rex<'_, H>, to: &mut RegSubs, from: &RegSubs) {
+    copy_sub_off(&mut to.norm, &from.norm);
+    if has_zsubexpr(rex) {
+        copy_sub_off(&mut to.synt, &from.synt);
+    }
+}
+
+/// Take one thread of the current list forward over `curc`.
+///
+/// `clen` is the character's encoded length, which a couple of arms adjust,
+/// and `go_to_nextline` is set by the arm that steps over a line break.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn step<'p, H: Host>(
+    rex: Rex<'_, H>,
+    states: States<'p>,
+    thislist: &mut ThreadList<'_, 'p, H>,
+    nextlist: &ThreadList<'_, 'p, H>,
+    listidx: &mut c_int,
+    run: &mut Run<'_, 'p>,
+    curc: c_int,
+    clen: &mut c_int,
+    go_to_nextline: &mut bool,
+) -> Step<'p> {
+    let idx = usize::try_from(*listidx).expect("the thread index counts up from zero");
+    let s = thislist.thread(idx).state;
+    let out = s.out;
+    let code = s.c;
+    match NfaOp::try_from(code) {
+        Ok(NfaOp::Match) => {
+            // Not in the middle of a grapheme: a match may not stop
+            // between a base character and its combining marks.
+            if !rex.reg_icombine() && !rex.at_bol() && is_combining_mark(Codepoint::new(curc)) {
+                return Step::Dead;
+            }
+            rex.set_nfa_match(1);
+            copy_both(rex, run.submatch, &thislist.thread(idx).subs);
+            if nextlist.len() == 0 {
+                *clen = 0;
+            }
+            Step::Matched
+        }
+
+        Ok(NfaOp::EndInvisible | NfaOp::EndInvisibleNeg | NfaOp::EndPattern) => {
+            // The lookaround's own match has to end exactly where the
+            // outer match asked it to.
+            if !at_sub_match_end(rex) {
+                return Step::Dead;
+            }
+            // A negated lookaround discards what it captured: it only
+            // has to have matched, and its groups did not really match.
+            if code != NfaOp::EndInvisibleNeg.code() {
+                copy_both(rex, run.m, &thislist.thread(idx).subs);
+            }
+            rex.set_nfa_match(1);
+            if nextlist.len() == 0 {
+                *clen = 0;
+            }
+            Step::Matched
+        }
+
+        Ok(
+            NfaOp::StartInvisible
+            | NfaOp::StartInvisibleFirst
+            | NfaOp::StartInvisibleNeg
+            | NfaOp::StartInvisibleNegFirst
+            | NfaOp::StartInvisibleBefore
+            | NfaOp::StartInvisibleBeforeFirst
+            | NfaOp::StartInvisibleBeforeNeg
+            | NfaOp::StartInvisibleBeforeNegFirst,
+        ) => start_lookaround(rex, states, thislist, idx, listidx, run),
+
+        Ok(NfaOp::StartPattern) => start_pattern(rex, states, thislist, nextlist, idx, run, *clen),
+
+        Ok(NfaOp::Bol) => Step::zero_width(rex.at_bol(), states, out),
+        Ok(NfaOp::Eol) => Step::zero_width(curc == 0, states, out),
+        Ok(NfaOp::Bow) => Step::zero_width(at_word_start(rex, curc), states, out),
+        Ok(NfaOp::Eow) => Step::zero_width(at_word_end(rex), states, out),
+        Ok(NfaOp::Bof) => Step::zero_width(
+            rex.lnum() == LineNr::ZERO
+                && rex.at_bol()
+                && (!rex.multi() || rex.reg_firstlnum() == LineNr::ONE),
+            states,
+            out,
+        ),
+        Ok(NfaOp::Eof) => {
+            Step::zero_width(rex.lnum() == rex.reg_maxline() && curc == 0, states, out)
+        }
+
+        Ok(NfaOp::Composing) => {
+            let matched = matches_composing(rex, states, out, curc, *clen);
+            // The group's end, and what follows it, hang off `out1`.
+            Step::consuming(matched, states, states.out(s.out1), *clen)
+        }
+
+        Ok(NfaOp::Newl) => {
+            if curc == 0 && !rex.reg_line_lbr() && rex.multi() && rex.lnum() <= rex.reg_maxline() {
+                // A real line break: the next list starts on the next
+                // line, so it is added at offset -1.
+                *go_to_nextline = true;
+                Step::next(states.state(out), -1)
+            } else if curc == c_int::from(b'\n') && rex.reg_line_lbr() {
+                // A string match with 'linebreak' semantics: the break
+                // is just a byte.
+                Step::next(states.state(out), 1)
+            } else {
+                Step::Dead
+            }
+        }
+
+        Ok(NfaOp::StartColl | NfaOp::StartNegColl) => {
+            if curc == 0 {
+                return Step::Dead;
+            }
+            let matched = collection_matches(rex, states, s, curc, *clen);
+            Step::consuming(matched, states, states.out(s.out1), *clen)
+        }
+
+        Ok(NfaOp::Any) => Step::consuming(curc > 0, states, out, *clen),
+
+        Ok(NfaOp::AnyComposing) => {
+            // `\%C`: a combining character is consumed, anything else
+            // leaves the position alone for the group that follows.
+            if is_combining_mark(Codepoint::new(curc)) {
+                Step::next(states.state(out), *clen)
+            } else {
+                Step::Here(states.state(out))
+            }
+        }
+
+        Ok(class) if class.is_class() => {
+            Step::consuming(class_matches(rex, class, curc), states, out, *clen)
+        }
+
+        Ok(reference) if reference.is_reference() => {
+            let mut bytelen = 0;
+            let matched = match reference.index_in(&NfaOp::BACKREFS) {
+                Some(i) => match_backref(
+                    rex,
+                    &thislist.thread(idx).subs.norm,
+                    group_number(i),
+                    &mut bytelen,
+                ),
+                None => {
+                    let i = reference.index_in(&NfaOp::ZREFS).expect("a \\z reference");
+                    match_zref(rex, group_number(i), &mut bytelen)
+                }
+            };
+            if !matched {
+                return Step::Dead;
+            }
+            // What it matched may be longer than one character, in
+            // which case the thread waits behind an `NFA_SKIP`.
+            spanning(states, out, bytelen, *clen)
+        }
+
+        Ok(NfaOp::Skip) => {
+            // Consume the bytes a back-reference still owes.
+            let owed = thislist.thread(idx).count - *clen;
+            if owed <= 0 {
+                Step::next(states.state(out), *clen)
+            } else {
+                Step::Next {
+                    state: s,
+                    off: 0,
+                    count: owed,
+                }
+            }
+        }
+
+        Ok(NfaOp::Lnum | NfaOp::LnumGt | NfaOp::LnumLt) => {
+            Step::zero_width(at_line(rex, s), states, out)
+        }
+        Ok(NfaOp::Col | NfaOp::ColGt | NfaOp::ColLt) => {
+            Step::zero_width(at_col(rex, s), states, out)
+        }
+        Ok(NfaOp::Vcol | NfaOp::VcolGt | NfaOp::VcolLt) => {
+            Step::zero_width(at_vcol(rex, s), states, out)
+        }
+        Ok(NfaOp::Mark | NfaOp::MarkGt | NfaOp::MarkLt) => {
+            Step::zero_width(at_mark(rex, s), states, out)
+        }
+        Ok(NfaOp::Cursor) => Step::zero_width(at_cursor(rex), states, out),
+        Ok(NfaOp::Visual) => Step::zero_width(in_visual(rex), states, out),
+
+        // The capture brackets are recorded by `addstate` as it walks
+        // past them, so a thread sitting on one has nothing to do.
+        // `NfaOp::Mopen` itself is deliberately absent: upstream leaves it
+        // to the literal-character arm below, which never matches it.
+        Ok(NfaOp::Nopen | NfaOp::Zstart) => Step::Dead,
+        Ok(marker) if marker != NfaOp::Mopen && marker.opens_capture() => Step::Dead,
+
+        // A literal character, and every opcode upstream leaves to it.
+        _ => {
+            let c = code;
+            let mut matched = c == curc;
+            if !matched && rex.reg_ic() {
+                matched = Codepoint::new(c).fold() == Codepoint::new(curc).fold();
+            }
+            if matched && !rex.reg_icombine() {
+                // The pattern named the base character only, so the
+                // combining marks after it are not consumed with it.
+                *clen = rex.base_len();
+            }
+            Step::consuming(matched, states, out, *clen)
+        }
+    }
+}
+
+/// The group a `\\1`-style reference names: its opcode's position in the run
+/// of nine, plus one.
+#[inline]
+fn group_number(index: usize) -> usize {
+    index + 1
+}
+
+/// A thread that matched `bytelen` bytes: it may be shorter than the
+/// character under the input, exactly it, or longer — in which case an
+/// `NFA_SKIP` waits out the remainder.
+#[inline]
+fn spanning(states: States, out: StateId, bytelen: c_int, clen: c_int) -> Step {
+    if bytelen == 0 {
+        Step::Here(states.state(states.out(out)))
+    } else if bytelen <= clen {
+        Step::next(states.state(states.out(out)), clen)
+    } else {
+        Step::Next {
+            state: states.state(out),
+            off: bytelen,
+            count: bytelen - clen,
+        }
+    }
+}
+
+/// Is the input where the lookaround that is running was told to stop?
+fn at_sub_match_end<H: Host>(rex: Rex<'_, H>) -> bool {
+    rex.nfa_endp().is_none_or(|endp| rex.is_at(endp))
+}
+
+/// `\<`: a keyword character with something that is not one in front of it.
+fn at_word_start<H: Host>(rex: Rex<'_, H>, curc: c_int) -> bool {
+    if curc == 0 {
+        return false;
+    }
+    let this_class = rex.host().words().class_at(rex.rest());
+    this_class > 1 && reg_prev_class(rex) != Some(this_class)
+}
+
+/// `\>`: a keyword character behind the position and something else at it.
+fn at_word_end<H: Host>(rex: Rex<'_, H>) -> bool {
+    if rex.at_bol() {
+        return false;
+    }
+    let this_class = rex.host().words().class_at(rex.rest());
+    reg_prev_class(rex).is_none_or(|prev| this_class != prev && prev != 0 && prev != 1)
+}
+
+/// Walk a collection's members, looking for one that accepts `curc`.
+/// `start` is its `NFA_START_COLL`/`NFA_START_NEG_COLL` state.
+fn collection_matches<H: Host>(
+    rex: Rex<'_, H>,
+    prog: States,
+    start: &NfaState,
+    curc: c_int,
+    clen: c_int,
+) -> bool {
+    // A negated collection accepts exactly what its members reject.
+    let member_wins = start.c == NfaOp::StartColl.code();
+    let mut member = prog.state(start.out);
+    loop {
+        let c = member.c;
+        if c == NfaOp::Composing.code() {
+            // A member that is a whole grapheme.
+            return matches_composing(rex, prog, prog.out(start.out), curc, clen) == member_wins;
+        }
+        if c == NfaOp::EndColl.code() {
+            // Nothing accepted it.
+            return !member_wins;
+        }
+        if c == NfaOp::RangeMin.code() {
+            let mut lo = member.val;
+            // The range's other end is the next state.
+            member = prog.state(member.out);
+            let hi = member.val;
+            if (lo..=hi).contains(&curc) {
+                return member_wins;
+            }
+            if rex.reg_ic() {
+                // Folding is not monotonic, so the range has to be
+                // walked rather than folded at its ends.
+                let folded = Codepoint::new(curc).fold();
+                while lo <= hi {
+                    if Codepoint::new(lo).fold() == folded {
+                        return member_wins;
+                    }
+                    lo += 1;
+                }
+            }
+        } else {
+            let accepted = if c < 0 {
+                check_char_class(rex, c, curc).is_ok()
+            } else {
+                c == curc
+                    || (rex.reg_ic() && Codepoint::new(curc).fold() == Codepoint::new(c).fold())
+            };
+            if accepted {
+                return member_wins;
+            }
+        }
+        member = prog.state(member.out);
+    }
+}
+
+/// A lookaround: run its pattern as a match of its own, either now or —
+/// when the loop would rather try the cheaper rest of the pattern first —
+/// postponed as a `NfaPim` carried along with the thread.
+fn start_lookaround<'p, H: Host>(
+    rex: Rex<'_, H>,
+    states: States<'p>,
+    thislist: &mut ThreadList<'_, 'p, H>,
+    idx: usize,
+    listidx: &mut c_int,
+    run: &mut Run<'_, 'p>,
+) -> Step<'p> {
+    let state = thislist.thread(idx).state;
+    // Postponing is only worth it when the compiler said so, and a
+    // thread that already carries one runs it now.
+    let run_now = thislist.thread(idx).pim.result != PimResult::Unused
+        || matches!(
+            NfaOp::try_from(state.c),
+            Ok(NfaOp::StartInvisibleFirst
+                | NfaOp::StartInvisibleNegFirst
+                | NfaOp::StartInvisibleBeforeFirst
+                | NfaOp::StartInvisibleBeforeNegFirst)
+        );
+    // What follows the lookaround hangs off its end state.
+    let after = states.state(states.out(state.out1));
+    if !run_now {
+        // Hand the lookaround to whatever comes after it.
+        let pim = NfaPim {
+            result: PimResult::Todo,
+            state,
+            subs: BLANK_SUBS,
+            end: rex.here(),
+        };
+        // `addstate_here` rewrites this list, so it may not be handed a
+        // capture set that lives in it.
+        let has_z = has_zsubexpr(rex);
+        let t = thislist.thread(idx);
+        copy_sub(&mut run.here.norm, &t.subs.norm);
+        if has_z {
+            copy_sub(&mut run.here.synt, &t.subs.synt);
+        }
+        if !addstate_here(thislist, after, run.here, Some(&pim), listidx) {
+            return Step::TooExpensive;
+        }
+        return Step::Dead;
+    }
+
+    // `m` is scratch shared with the sub-match; group 0 is the outer
+    // match's and must survive.
+    let in_use = run.m.norm.in_use;
+    copy_both_off(rex, run.m, &thislist.thread(idx).subs);
+    let result = recursive_regmatch(rex, state, None, run);
+    if result == NFA_TOO_EXPENSIVE {
+        rex.set_nfa_match(result);
+        return Step::TooExpensive;
+    }
+    let step = if lookaround_held(state, result) {
+        copy_both_off(rex, &mut thislist.thread_mut(idx).subs, run.m);
+        // `\ze` inside the lookaround may have moved the match's end.
+        copy_ze_off(rex, &mut thislist.thread_mut(idx).subs.norm, &run.m.norm);
+        Step::Here(after)
+    } else {
+        Step::Dead
+    };
+    run.m.norm.in_use = in_use;
+    step
+}
+
+/// `\@>`: like a lookahead, except that what it matched is consumed.
+fn start_pattern<'p, H: Host>(
+    rex: Rex<'_, H>,
+    states: States<'p>,
+    thislist: &mut ThreadList<'_, 'p, H>,
+    nextlist: &ThreadList<'_, 'p, H>,
+    idx: usize,
+    run: &mut Run<'_, 'p>,
+    clen: c_int,
+) -> Step<'p> {
+    let state = thislist.thread(idx).state;
+    let after = states.out(state.out1);
+    // If the state this would land on is already queued with the same
+    // captures, running the sub-match again would prove nothing.
+    let subs = &thislist.thread(idx).subs;
+    let already = nextlist.holds(after, subs)
+        || nextlist.holds(states.out(after), subs)
+        || thislist.holds(states.out(after), subs);
+    if already {
+        return Step::Dead;
+    }
+
+    copy_both_off(rex, run.m, &thislist.thread(idx).subs);
+    let result = recursive_regmatch(rex, state, None, run);
+    if result == NFA_TOO_EXPENSIVE {
+        rex.set_nfa_match(result);
+        return Step::TooExpensive;
+    }
+    if result == 0 {
+        return Step::Dead;
+    }
+    copy_both_off(rex, &mut thislist.thread_mut(idx).subs, run.m);
+    // How far the sub-match reached, which is what the thread consumes.
+    let bytelen = rex.bytes_ahead(run.m.norm.list[0].end);
+    spanning(states, after, bytelen, clen)
+}

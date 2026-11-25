@@ -330,13 +330,7 @@ pub struct VimConv {
     pub vc_fail: bool,
 }
 
-/// The most bytes one multi-byte character can occupy: a 16-bit character of
-/// up to three bytes plus six composing characters of three bytes each, or a
-/// 32-bit character of up to six.
-///
-/// `usize` because most of its uses are array lengths; the transpiled sites
-/// spell the cast out.
-pub const MB_MAXBYTES: usize = 21;
+pub use unicode::MB_MAXBYTES;
 
 /// `VimConv::vc_type` — upstream's `ConvFlags`.
 ///

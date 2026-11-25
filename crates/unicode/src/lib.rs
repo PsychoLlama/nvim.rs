@@ -50,7 +50,7 @@ pub use crate::case::{strcmp_ic_in, strnicmp_in};
 pub use crate::class::{CLASS_BLANK, CLASS_EMOJI, CLASS_PUNCT, CLASS_WORD, WordSet, is_printable};
 pub use crate::codepoint::Codepoint;
 pub use crate::slice::{
-    char_at, char_info_at, char_len, encode_char, promised_char_len, strict_char_at,
+    char_at, char_info_at, char_len, encode_char, find_char, promised_char_len, strict_char_at,
 };
 pub use crate::tables::{UTF8LEN_TAB, UTF8LEN_TAB_ZERO, lead_byte_lengths};
 pub use crate::width::{WidthClass, is_emojilike, width_class};
@@ -62,6 +62,15 @@ use crate::utf8proc::{
 
 /// The most bytes one character can occupy: the six of the original UTF-8.
 pub const MB_MAXCHAR: usize = 6;
+
+/// The fixed value of Vim's 'maxcombine': the most composing characters a
+/// reader keeps after a base character.
+pub const MAX_MCO: i32 = 6;
+
+/// The most bytes a character and the composing characters kept with it
+/// take: a base character of up to three bytes and [`MAX_MCO`] marks of
+/// up to three.
+pub const MB_MAXBYTES: usize = 21;
 
 /// A codepoint and the bytes it occupies, as the strict decoder reports
 /// them: a negative `value` (with a `len` of one) is a byte that is not a

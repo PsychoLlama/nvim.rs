@@ -29,10 +29,10 @@ use core::ffi::{CStr, c_int};
 use super::api::in_match_scope;
 use super::submatch::call_replacement;
 use super::{
-    CAN_F_SUBMATCH, CAR, E_SUBSTITUTE_NESTING_TOO_DEEP, NL, REG_PREV_SUB, REGSUB_BACKSLASH,
-    REGSUB_COPY, REGSUB_MAGIC, RSM, RegSubMatch, TAB,
+    CAN_F_SUBMATCH, E_SUBSTITUTE_NESTING_TOO_DEEP, REG_PREV_SUB, REGSUB_BACKSLASH, REGSUB_COPY,
+    REGSUB_MAGIC, RSM, RegSubMatch,
 };
-use crate::ascii::CTRL_H;
+use crate::ascii::{CAR, CTRL_H, NL, TAB};
 use crate::eval::eval_to_string;
 use crate::global_cell::GlobalCell;
 use crate::keycodes::K_SPECIAL;

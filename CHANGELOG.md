@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The diff engine (libxdiff) is a crate of its own, `nvim-xdiff`: safe Rust with no dependencies, taking two texts and its options and answering line-range hunks or a unified diff. Which bytes are whitespace is the caller's table rather than a read of the C locale.
 - The terminal emulator behind `:terminal` (libvterm) is a crate of its own, `nvim-vterm`, with no dependencies: what it cannot know about text — how codepoints cluster, how wide a cluster is, what a cell stores for one — it asks its host through a `Glyphs` trait instead of reading the editor's options and glyph cache.
 - Unicode text primitives are a crate of their own, `nvim-unicode`: the lenient six-byte UTF-8 codec, `Codepoint`, grapheme clusters, case folding, width classes and the utf8proc tables. What depends on settings stays in the editor: case mapping ('casemap', the locale) is a `CaseMap` trait on `Codepoint`, display width applies 'ambiwidth'/'emoji'/`setcellwidths()` to the crate's width class, and Arabic's lam-alef join is passed to the cluster readers.
+- The two regexp engines are a crate of their own, `nvim-regexp`, depending only on `nvim-unicode` and the new `nvim-pos` (line and column numbers): what a match needs from an editor it asks a `Host` trait, and a `Regex` type matches Vim patterns against plain strings with no editor at all.
 - `vim.diff()`: a negative `interhunkctxlen` is treated as zero.
 
 ## [2026.11.24-95d83729e6]

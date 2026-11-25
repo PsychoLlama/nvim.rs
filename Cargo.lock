@@ -14,6 +14,8 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "nvim-mainthread",
+ "nvim-pos",
+ "nvim-regexp",
  "nvim-unicode",
  "nvim-vterm",
  "nvim-xdiff",
@@ -23,6 +25,18 @@ dependencies = [
 [[package]]
 name = "nvim-mainthread"
 version = "0.0.0"
+
+[[package]]
+name = "nvim-pos"
+version = "0.0.0"
+
+[[package]]
+name = "nvim-regexp"
+version = "0.0.0"
+dependencies = [
+ "nvim-pos",
+ "nvim-unicode",
+]
 
 [[package]]
 name = "nvim-unicode"

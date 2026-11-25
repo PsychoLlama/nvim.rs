@@ -193,6 +193,10 @@ The externally maintained libraries used by Neovim are:
     upstream's map.c): MIT license, Copyright
     (c) 2008, 2009, 2011 Attractive Chaos <attractor@live.co.uk>; the
     notice is reproduced in licenses/klib-LICENSE.txt
+  - Henry Spencer's regexp (the backtracking engine, as Vim reshaped it;
+    ported to Rust as crates/regexp/src/bt/): Copyright (c) 1986 by
+    University of Toronto, with the full notice retained in
+    crates/regexp/src/bt/mod.rs
   - Lua: MIT license
   - LuaJIT: a Just-In-Time Compiler for Lua. Copyright Mike Pall. MIT license.
   - Luv: Apache 2.0 license. Linked in as a library; not ported.

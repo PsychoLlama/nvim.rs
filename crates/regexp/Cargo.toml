@@ -1,0 +1,38 @@
+[package]
+name = "nvim-regexp"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vim's regular expressions: the backtracking and NFA engines, in safe Rust"
+# Vim's regexp.c and its two engines, under the Vim license; the
+# backtracking engine descends from Henry Spencer's regexp (its notice is in
+# src/bt/mod.rs). See LICENSE.txt.
+license = "Apache-2.0 AND Vim AND Spencer-86"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "regexp"
+
+[dependencies]
+# Line numbers and columns, which a match's positions are made of.
+nvim-pos = { path = "../pos" }
+# The lenient UTF-8 codec, grapheme clusters, case folding and the keyword
+# set the engines read text with.
+nvim-unicode = { path = "../unicode" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+# The size assertions are skipped where field order is randomised.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(randomized_layout)'] }
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

@@ -7,8 +7,7 @@
 
 use crate::eval::typval::tv_get_bool_chk;
 use crate::mbyte::Codepoint;
-use crate::mbyte::MB_MAXCHAR;
-use crate::mbyte::{cluster_len, encode_char};
+use crate::mbyte::cluster_len;
 use crate::memory::XString;
 use crate::semsg;
 use crate::types::{Failed, Key, TypVal};
@@ -60,28 +59,11 @@ pub fn trailing_spaces_start(s: &[u8]) -> usize {
     end
 }
 
-/// The byte offset of codepoint `c` in `haystack`, or `None`.
-///
-/// `c` is a *codepoint*, not a byte: below `0x80` this is a byte search,
-/// and above it the needle is `c`'s UTF-8 encoding, so the answer is where
-/// that whole sequence starts. A non-positive `c` is never found — upstream
-/// spells `strchr(s, 0)` when it wants the terminator, and that offset is
+/// The byte offset of codepoint `c` in `haystack`, or `None`: the Unicode
+/// crate's. A non-positive `c` is never found — upstream spells
+/// `strchr(s, 0)` when it wants the terminator, and that offset is
 /// `haystack.len()`, which this deliberately does not answer.
-pub fn find_char(haystack: &[u8], c: Codepoint) -> Option<usize> {
-    if c <= 0 {
-        return None;
-    }
-    let mut encoded = [0u8; MB_MAXCHAR];
-    let len = encode_char(c, &mut encoded);
-    if len == 1 {
-        let byte = encoded[0];
-        haystack.iter().position(|&b| b == byte)
-    } else {
-        haystack
-            .windows(len)
-            .position(|window| window == &encoded[..len])
-    }
-}
+pub use unicode::find_char;
 
 /// Whether codepoint `c` occurs in `set`.
 ///

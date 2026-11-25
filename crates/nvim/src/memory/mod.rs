@@ -27,7 +27,6 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::global_cell::GlobalCell;
-use crate::mbyte::Codepoint;
 use crate::memory::alloc_log::AllocEvent;
 use crate::semsg;
 use core::ffi::{CStr, c_char, c_ulong, c_void};
@@ -169,42 +168,6 @@ pub(crate) fn memchr_in(hay: &[u8], needle: u8) -> Option<usize> {
     let needle = ::core::ffi::c_int::from(needle);
     let found = unsafe { ::libc::memchr(hay.as_ptr().cast(), needle, hay.len()) };
     (!found.is_null()).then(|| found.addr() - hay.as_ptr().addr())
-}
-
-/// Where the first `needle` in the NUL-terminated `hay` is, before its first
-/// NUL: the C library's `strchr`, which finds the needle and the terminator
-/// in one vectorised pass.
-///
-/// # Panics
-/// If `hay` does not end in a NUL -- which is what keeps the search inside
-/// it.
-pub(crate) fn strchr_in(hay: &[u8], needle: u8) -> Option<usize> {
-    assert_eq!(hay.last(), Some(&0), "strchr wants a terminated string");
-    if needle == 0 {
-        return None;
-    }
-    if needle >= 0x80 {
-        // A codepoint past ASCII is searched for as its UTF-8 sequence, as
-        // upstream's `vim_strchr` did; only the ASCII search is libc's.
-        let text = &hay[..strlen_in(hay)];
-        return crate::strings::find_char(text, Codepoint::from(needle));
-    }
-    // SAFETY: `hay` holds a NUL, which the search stops at; the answer is
-    // null or a pointer into `hay` before it.
-    let found =
-        unsafe { crate::os::cshim::strchr(hay.as_ptr().cast(), ::core::ffi::c_int::from(needle)) };
-    (!found.is_null()).then(|| found.addr() - hay.as_ptr().addr())
-}
-
-/// How long the NUL-terminated `hay` is, its NUL left out: the C library's
-/// `strlen`.
-///
-/// # Panics
-/// If `hay` does not end in a NUL.
-pub(crate) fn strlen_in(hay: &[u8]) -> usize {
-    assert_eq!(hay.last(), Some(&0), "strlen wants a terminated string");
-    // SAFETY: `hay` holds a NUL, which the count stops at.
-    unsafe { CStr::from_ptr(hay.as_ptr().cast()) }.count_bytes()
 }
 
 /// Sort `items` with the C library's `qsort`, ordered by `cmp`.

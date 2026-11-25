@@ -14,31 +14,29 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cstr;
-use crate::global_cell::GlobalCell;
-use crate::regexp::RegCompiler;
-use crate::regexp::bt_regcomp;
-use crate::regexp::nfa_regcomp;
-use crate::regexp::{ExtMatchIo, ExtOut};
-use crate::winlayer::Buf;
-use crate::winlayer::Win;
 use core::cell::Cell;
 use core::ffi::{CStr, c_int, c_uint};
 use std::ffi::CString;
 
-use super::{
-    AUTOMATIC_ENGINE, BACKTRACKING_ENGINE, BtRegProg, GroupSlots, MatchSetup, NFA_ENGINE,
-    NFA_TOO_EXPENSIVE, NfaRegProg, RE_NOBREAK, REGMAGIC, REX_ALL, RF_HAD_EOL, RF_HASNL, RegExec,
-    Rex, bt_regexec, nfa_regexec,
+use ::regexp::{
+    BtRegProg, CompileError, Engine, ExtMatchIo, ExtOut, GroupSlots, MatchSetup, NFA_TOO_EXPENSIVE,
+    NfaRegProg, RE_AUTO, RE_NOBREAK, REX_ALL, REX_SET, RF_HAD_EOL, RF_HASNL, RegCompiler, RegExec,
+    Rex, bt_regcomp, bt_regexec, nfa_regcomp, nfa_regexec,
 };
-use super::{EditorEnv, EditorHost};
+
+use super::error::{refused, report};
+use super::{AUTOMATIC_ENGINE, BACKTRACKING_ENGINE, NFA_ENGINE};
+use super::{EditorEnv, EditorHost, Refused};
+use crate::cstr;
+use crate::global_cell::GlobalCell;
 use crate::message::emsg_not_now;
 use crate::message::{emsg, msg_str, verbose_enter, verbose_leave};
 use crate::option::vars::{P_RE, p_re, p_verbose};
 use crate::os::cshim::gettext;
-use crate::regexp::{CompileError, Engine, RE_AUTO, REX_SET, Refused};
 use crate::regexp::{RE_GROUPS, RegMMatch, RegMatch};
 use crate::types::{ColNr, LPos, LineNr, OptInt, ProfTime};
+use crate::winlayer::Buf;
+use crate::winlayer::Win;
 
 /// The first line of the last buffer match, which upstream's `rex` kept
 /// after the match was over: a string match never set it, so `\%'m` in one
@@ -112,8 +110,8 @@ impl OwnedProg {
     /// The `RF_*` flags the compiler found.
     fn regflags(&self) -> c_uint {
         match &self.0.program {
-            Program::Bt(bt) => bt.regflags,
-            Program::Nfa(nfa) => nfa.regflags,
+            Program::Bt(bt) => bt.flags(),
+            Program::Nfa(nfa) => nfa.flags(),
         }
     }
 
@@ -131,7 +129,7 @@ impl OwnedProg {
     /// Does the program belong to the backtracking engine, and has its magic
     /// number not survived? Only that engine's programs carry one.
     pub(crate) fn magic_wrong(&self) -> bool {
-        matches!(&self.0.program, Program::Bt(bt) if c_int::from(bt.program[0]) != REGMAGIC)
+        matches!(&self.0.program, Program::Bt(bt) if !bt.is_stamped())
     }
 
     /// Was it compiled with `RE_NOBREAK`?
@@ -148,8 +146,8 @@ impl OwnedProg {
     #[inline(always)]
     fn has_z(&self) -> bool {
         match &self.0.program {
-            Program::Bt(bt) => c_int::from(bt.reghasz) == REX_SET,
-            Program::Nfa(nfa) => nfa.reghasz == REX_SET,
+            Program::Bt(bt) => bt.z_groups() == REX_SET,
+            Program::Nfa(nfa) => nfa.z_groups() == REX_SET,
         }
     }
 
@@ -262,7 +260,7 @@ pub(crate) fn vim_regcomp_ext(
             extmatch,
         )) {
             Ok(mut nfa) => {
-                nfa.automatic = automatic;
+                nfa.set_automatic(automatic);
                 Program::Nfa(nfa)
             }
             Err(err) => {
@@ -271,9 +269,9 @@ pub(crate) fn vim_regcomp_ext(
                 // engine. Upstream told the two apart by counting messages,
                 // so a refusal said while messages are off is retried too.
                 let said = !matches!(err, CompileError::Declined) && !emsg_not_now();
-                err.report();
+                report(&err);
                 if said || !automatic {
-                    return Err(err.refused(Engine::Nfa));
+                    return Err(refused(&err, Engine::Nfa));
                 }
                 engine = BACKTRACKING_ENGINE;
                 if p_verbose() > 0 as OptInt {
@@ -306,11 +304,11 @@ fn bt_compile(
 ) -> Result<Program, Refused> {
     let mut rc = RegCompiler::new(expr, re_flags, env, extmatch);
     bt_regcomp(&mut rc).map(Program::Bt).map_err(|err| {
-        err.report();
-        if rc.code.too_long && !matches!(err, CompileError::TooLong) {
-            CompileError::TooLong.report();
+        report(&err);
+        if rc.too_long() && !matches!(err, CompileError::TooLong) {
+            report(&CompileError::TooLong);
         }
-        err.refused(Engine::Backtracking)
+        refused(&err, Engine::Backtracking)
     })
 }
 
@@ -320,7 +318,7 @@ fn recompile_backtracking(prog: &OwnedProg, extmatch: bool) -> Option<OwnedProg>
     let Program::Nfa(nfa) = &prog.0.program else {
         return None;
     };
-    let pat: CString = nfa.pattern.clone();
+    let pat: CString = nfa.pattern().to_owned();
     let save_p_re = p_re();
     P_RE.set(OptInt::from(BACKTRACKING_ENGINE));
     if p_verbose() > 0 as OptInt {
@@ -706,14 +704,14 @@ impl LineMatcher<'_> {
     /// was run from.
     #[inline(always)]
     pub(crate) fn start(&self, no: usize) -> LPos {
-        self.ctx.rex().start(no).get().as_pos()
+        self.ctx.start(no)
     }
 
     /// Where group `no` of the last match ends, relative to the line it
     /// was run from.
     #[inline(always)]
     pub(crate) fn end(&self, no: usize) -> LPos {
-        self.ctx.rex().end(no).get().as_pos()
+        self.ctx.end(no)
     }
 }
 

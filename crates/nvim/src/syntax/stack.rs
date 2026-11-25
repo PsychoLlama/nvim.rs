@@ -605,9 +605,9 @@ fn extmatch_equal(
         _ => return false,
     };
     let ic = ic();
-    a.matches
+    a.captures()
         .iter()
-        .zip(&b.matches)
+        .zip(b.captures())
         .all(|(am, bm)| match (am, bm) {
             (None, None) => true,
             (Some(am), Some(bm)) => strcmp_ic_in(ic, am.to_bytes(), bm.to_bytes()) == 0,

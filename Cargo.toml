@@ -5,6 +5,8 @@ resolver = "3"
 members = [
   "crates/mainthread",
   "crates/nvim",
+  "crates/pos",
+  "crates/regexp",
   "crates/unicode",
   "crates/vterm",
   "crates/xdiff",

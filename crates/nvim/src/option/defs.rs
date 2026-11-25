@@ -662,7 +662,7 @@ crate::char_flags! {
 
 /// The fixed value of `'maxcombine'`: the most composing characters that can
 /// follow a base character.
-pub const MAX_MCO: ::core::ffi::c_int = 6;
+pub const MAX_MCO: ::core::ffi::c_int = unicode::MAX_MCO;
 
 /// No value at all -- the option is not set here.
 pub const OPT_VAL_TYPE_NIL: OptValType = -1;

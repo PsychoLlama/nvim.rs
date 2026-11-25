@@ -1,5 +1,5 @@
 count	callee	no_raw	defs	def
-19	CStr::from_ptr	0	0	
+18	CStr::from_ptr	0	0	
 15	.as_ref	0	0	
 13	Box::from_raw	0	6	
 12	Reader::new	0	1	crates/nvim/src/event/rstream.rs
@@ -219,7 +219,6 @@ count	callee	no_raw	defs	def
 1	setxattr	0	0	
 1	signal	0	0	
 1	step	0	0	
-1	strchr	0	1	crates/nvim/src/os/cshim.rs
 1	strftime	0	0	
 1	strncasecmp	0	1	crates/nvim/src/os/cshim.rs
 1	strptime	0	0	

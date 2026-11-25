@@ -9,10 +9,10 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **64 files**, holding **1,408 unchecked
+tree that code is confined to **64 files**, holding **1,406 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,298 of the editor's 1,362 source files (`crates/nvim/src`, and the
+other 1,252 of the editor's 1,316 source files (`crates/nvim/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 8 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 8 are module roots that cannot carry the attribute
@@ -27,7 +27,7 @@ four classes:
   standard library does not offer, or offers with different error text:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, the PTY, signals, `dlopen` and `iconv`.
-- **Raw memory — 16 files, 246 statements.** The few primitives every safe
+- **Raw memory — 16 files, 244 statements.** The few primitives every safe
   type above them is built on: the allocator, the `xmalloc` family and the
   owned C strings, the checked cell that replaces C's global variables, the
   type-stable slots handles check their target's liveness against, and
@@ -89,7 +89,7 @@ in the sections below are the same measurement, by hand.
 | `tui/{tui,input,output,events}.rs`          | foreign  |     4 |         47 |            3 | the terminal's libuv handles                     |
 | `os/`                                       | OS       |    14 |        223 |           14 | system calls                                     |
 | `allocator.rs`                              | memory   |     1 |         16 |            4 | the global allocator                             |
-| `memory/`                                   | memory   |     3 |         66 |           20 | `xmalloc`, owned C strings                       |
+| `memory/`                                   | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                       |
 | `global_cell.rs`                            | memory   |     1 |         13 |            1 | the cell under every global                      |
 | `slot.rs`, `slot/`                          | memory   |     2 |         42 |           10 | type-stable slots and their checked handles      |
 | `winlayer.rs`, `winlayer/`                  | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles        |
@@ -235,7 +235,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 - **What:** the `xmalloc` family with its out-of-memory retry and the
   allocation log the unit suite asserts sequences against, and the C-shaped
   string helpers (`xstrdup`, `xmemdupz`, …) the perimeter's
-  callers and the unit specs still call (`mod.rs` 39); `XString` and
+  callers and the unit specs still call (`mod.rs` 37); `XString` and
   `ThinCString`, the owned NUL-terminated strings that adopt a `malloc`
   block from C and hand one back (`thin_cstring.rs` 18, `xstring.rs` 9). The
   block pool (`blocks.rs`, a list of spent `Vec<u8>` blocks) and a

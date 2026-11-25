@@ -103,7 +103,7 @@
 #     BEHAVIOURAL divergence and an upstream defect (the `[[=x=]]` tables
 #     are kept once per engine and drifted -- `regexp-equi-class-engines-
 #     disagree.md`).  Do not "fix" it: the port reproduces it deliberately
-#     and `regexp/equi_class.rs` names it in `EquiClass::nfa_only`.
+#     and `crates/regexp/src/equi_class.rs` names it in `EquiClass::nfa_only`.
 #   * `r0/magicagree agree=9/9` -- `\v`, `\m`, `\M` and `\V` spelling ONE
 #     meaning answer one thing.  The magic level is a parser-wide mode;
 #     this is the cheapest possible statement that it is still one.

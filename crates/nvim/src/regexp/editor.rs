@@ -3,8 +3,10 @@
 
 #![forbid(unsafe_code)]
 
-use super::E_PATTERN_USES_MORE_MEMORY_THAN_MAXMEMPATTERN;
-use super::host::{CursorAt, Env, Host, Problem};
+use ::regexp::{CursorAt, Env, Host, Problem};
+
+use super::{E_PATTERN_USES_MORE_MEMORY_THAN_MAXMEMPATTERN, REG_PREV_SUB};
+use crate::arabic::arabic_combine;
 use crate::charset::{vim_is_ident_char, vim_isfilec, vim_isprintc};
 use crate::getchar::state::GOT_INT;
 use crate::mark::{MARK_BUF_LOCAL, mark_get};
@@ -61,8 +63,15 @@ macro_rules! editor_policy {
         fn is_lower(&self, c: Codepoint) -> bool {
             CaseMap::is_lower(c)
         }
+        #[inline(always)]
+        fn joins(&self, c1: Codepoint, c2: Codepoint) -> bool {
+            arabic_combine(c1, c2)
+        }
         fn collection_backslash_literal(&self) -> bool {
             cpo_has(CpoFlag::LITERAL)
+        }
+        fn previous_substitute(&self) -> Option<Vec<u8>> {
+            REG_PREV_SUB.with(|sub| sub.as_ref().map(|sub| sub.to_vec()))
         }
         fn cursor_at(&self) -> CursorAt {
             let win = Win::current();

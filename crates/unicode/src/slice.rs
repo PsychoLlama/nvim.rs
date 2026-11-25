@@ -189,8 +189,32 @@ pub fn encode_char(c: Codepoint, out: &mut [u8]) -> usize {
 
 /// The low byte of `bits`. Every caller has already masked or shifted the
 /// value into a byte; this is where that is said once.
+#[inline]
 fn truncate(bits: u32) -> u8 {
     u8::try_from(bits & 0xff).expect("masked to a byte")
+}
+
+/// The byte offset of codepoint `c` in `haystack`, or `None`.
+///
+/// `c` is a *codepoint*, not a byte: below `0x80` this is a byte search,
+/// and above it the needle is `c`'s UTF-8 encoding, so the answer is where
+/// that whole sequence starts. A non-positive `c` is never found: a search
+/// for the terminator of a C string is not a search for a character.
+#[inline]
+pub fn find_char(haystack: &[u8], c: Codepoint) -> Option<usize> {
+    if c <= 0 {
+        return None;
+    }
+    let mut encoded = [0u8; crate::MB_MAXCHAR];
+    let len = encode_char(c, &mut encoded);
+    if len == 1 {
+        let byte = encoded[0];
+        haystack.iter().position(|&b| b == byte)
+    } else {
+        haystack
+            .windows(len)
+            .position(|window| window == &encoded[..len])
+    }
 }
 
 #[cfg(test)]
