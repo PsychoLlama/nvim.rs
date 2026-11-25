@@ -177,9 +177,6 @@ copy_getters!(Qfl {
     cursor: usize;
     index: c_int;
     no_valid: bool;
-    multiline: bool;
-    multiignore: bool;
-    multiscan: bool;
     changedtick: c_int;
     is_empty(): bool;
     count(): c_int;

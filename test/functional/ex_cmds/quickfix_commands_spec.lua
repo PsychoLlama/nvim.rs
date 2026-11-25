@@ -213,6 +213,32 @@ describe('quickfix', function()
       (1 of 1): foobar                        |
     ]])
   end)
+
+  it('a %Q whose %r tail is the whole line pops one file, however the line is read', function()
+    local files = {}
+    for _, name in ipairs({ 'a', 'b', 'c', 'err' }) do
+      files[name] = ('%s_tail_%s'):format(file_base, name)
+      write_file(files[name], '')
+    end
+    finally(function()
+      for _, file in pairs(files) do
+        os.remove(file)
+      end
+    end)
+    write_file(
+      files.err,
+      ('[%s]\n[%s]\n[%s]\npop\njunk\n5:msg\n'):format(files.a, files.b, files.c)
+    )
+    command('set errorformat=%P[%f],%l:%m,%Q%rpop')
+    local function last_file()
+      local list = fn.getqflist()
+      return fn.bufname(list[#list].bufnr)
+    end
+    command('cfile ' .. files.err)
+    eq(files.b, last_file())
+    command(('cexpr readfile("%s")'):format(files.err))
+    eq(files.b, last_file())
+  end)
 end)
 
 it(':vimgrep can specify Unicode pattern without delimiters', function()

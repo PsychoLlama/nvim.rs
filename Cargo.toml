@@ -3,6 +3,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/errorformat",
   "crates/keys",
   "crates/mainthread",
   "crates/marktree",

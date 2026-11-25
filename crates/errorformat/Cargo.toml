@@ -1,0 +1,32 @@
+[package]
+name = "nvim-errorformat"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vim's 'errorformat': compile the option into patterns, match lines of compiler output against them, and track multi-line messages"
+# Vim's quickfix.c, under the Vim license. See LICENSE.txt.
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "errorformat"
+
+[dependencies]
+# Vim's regular expressions, which a format is translated into; `Plain`
+# matches with them as they come.
+nvim-regexp = { path = "../regexp" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

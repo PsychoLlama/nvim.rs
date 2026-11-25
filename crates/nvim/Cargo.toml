@@ -50,6 +50,10 @@ nvim-unicode = { path = "../unicode" }
 # Keys, their `<>` notation and their `K_SPECIAL` bytes, asking a host
 # the editor implements (`keycodes/mod.rs`); a crate of this repo's own.
 nvim-keys = { path = "../keys" }
+# 'errorformat': the option compiled into patterns and matched against lines
+# of compiler output, asking a host the quickfix reader implements
+# (`quickfix/efm.rs`); a crate of this repo's own.
+nvim-errorformat = { path = "../errorformat" }
 # The extmark tree: a B-tree of marks at (row, col) that follow text edits,
 # generic over what a mark carries; a crate of this repo's own.
 nvim-marktree = { path = "../marktree" }

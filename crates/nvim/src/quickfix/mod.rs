@@ -21,7 +21,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::ascii::PATHSEP;
-use crate::ascii::{TAB, ascii_iswhite};
+use crate::ascii::ascii_iswhite;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{
     au_event_disable, au_event_restore, block_autocmds, fire_autocmds_for, unblock_autocmds,
@@ -95,10 +95,9 @@ use crate::pos::MAXLNUM;
 use crate::quickfix::model::{
     DirStack, QFLT_INTERNAL, QFLT_LOCATION, QFLT_QUICKFIX, QfEntry, QfList, QfListType, QfStack,
 };
-use crate::regexp::{RegMMatch, RegMatch};
+use crate::regexp::RegMMatch;
 use crate::search::{BACKWARD, BACKWARD_FILE, FORWARD, FORWARD_FILE};
 use crate::state::mode::RESTART_EDIT;
-use crate::tag::CMDBUFFSIZE;
 use crate::tr;
 use crate::types::Failed;
 use crate::types::{
@@ -117,10 +116,7 @@ use core::ffi::{CStr, c_int, c_uint};
 
 // The carve of the transpiled module; see each child's docs.
 mod efm;
-pub(crate) use self::efm::EfmError;
 pub(crate) use self::efm::*;
-mod parse;
-pub(crate) use self::parse::*;
 mod read;
 pub(crate) use self::read::*;
 mod stack;
@@ -211,8 +207,8 @@ pub(crate) enum QfError {
     #[error("{}", tr!("E40: Can't open errorfile {}", msg_bytes(.0.as_bytes())))]
     CannotOpen(ThinCString),
     /// A part of `'errorformat'` that does not compile.
-    #[error(transparent)]
-    Format(#[from] EfmError),
+    #[error("{}", format_message(*.0))]
+    Format(errorformat::FormatError),
     /// The errorfile could not be read to its end.
     #[error("{}", tr!("E47: Error while reading errorfile"))]
     ReadError,

@@ -287,9 +287,7 @@ pub(crate) fn qf_free_items(qfl: &mut QfList) {
     qfl.no_valid = true;
     qfl.dir_stack.dirs.clear();
     qfl.file_stack.dirs.clear();
-    qfl.multiline = false;
-    qfl.multiignore = false;
-    qfl.multiscan = false;
+    qfl.efm_state = errorformat::State::new();
 }
 
 /// Free a list: its entries, its title and its context. What kind of list

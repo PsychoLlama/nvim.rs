@@ -137,12 +137,9 @@ pub struct QfList {
     pub dir_stack: DirStack,
     /// The files `%P`/`%Q` pushed while parsing.
     pub file_stack: DirStack,
-    /// A `%A`…`%N` message is open, for `%C` and `%Z` lines to continue.
-    pub multiline: bool,
-    /// The open multi-line message is being dropped (`%-`).
-    pub multiignore: bool,
-    /// The tail of the last line is to be re-scanned (`%O`/`%P`/`%Q`).
-    pub multiscan: bool,
+    /// Whether a `%A`…`%N` message is open, for `%C` and `%Z` lines —
+    /// from this read or a later one adding to the list — to continue.
+    pub efm_state: errorformat::State,
     /// Bumped on every change, for `getqflist({'changedtick': 1})` and for
     /// a command that ran user code to tell whether the list moved.
     pub changedtick: ::core::ffi::c_int,
@@ -170,9 +167,7 @@ impl QfList {
             text_func: Callback::None,
             dir_stack: DirStack { dirs: Vec::new() },
             file_stack: DirStack { dirs: Vec::new() },
-            multiline: false,
-            multiignore: false,
-            multiscan: false,
+            efm_state: errorformat::State::new(),
             changedtick: 0,
         }
     }

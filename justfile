@@ -212,15 +212,15 @@ doc *args:
 # in `variadic.rs`), which no `#[cfg(test)]` can express; a library crate's
 # (`nvim-xdiff`, `nvim-vterm`, `nvim-unicode`, `nvim-pos`, `nvim-regexp`,
 # `nvim-terminfo`, `nvim-termkey`, `nvim-keys`, `nvim-vimlexpr`,
-# `nvim-msgpack`, `nvim-marktree`) are its
+# `nvim-msgpack`, `nvim-marktree`, `nvim-errorformat`) are its
 # documented examples.
 # Cargo will not mix `--doc` with `--lib`, so it is a run of its own, as are
 # the library crates' integration tests (`crates/*/tests`), which neither of
 # the two reaches.
 cargo-test: && cargo-unit
   cargo test --lib --quiet
-  cargo test --doc -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-pos -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-msgpack -p nvim-marktree --quiet
-  cargo test --test '*' -p nvim-vterm -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-marktree --quiet
+  cargo test --doc -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-pos -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-msgpack -p nvim-marktree -p nvim-errorformat --quiet
+  cargo test --test '*' -p nvim-vterm -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-marktree -p nvim-errorformat --quiet
 
 # Run tests/unit (ports of former test/unit specs; they call the same exported
 # surface the LuaJIT FFI harness did, minus the child process) under

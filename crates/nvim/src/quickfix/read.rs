@@ -31,6 +31,17 @@ use std::ffi::CString;
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 
+/// What became of an attempt to read the next line.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Status {
+    /// A line is ready.
+    Ok,
+    /// The source is a value that is no text.
+    Fail,
+    /// The input ran out.
+    EndOfInput,
+}
+
 /// The most of one line that is kept. A longer line is truncated one byte
 /// short of this, because that last byte is not the newline.
 const LINE_MAXLEN: usize = 4096;
@@ -509,7 +520,7 @@ pub(crate) fn qf_init_ext(
             let mut compiled = EFM_CACHE.take().filter(|(had, _)| had == text);
             let built = match compiled.as_mut() {
                 Some((_, parsed)) => read_lines(qfl, &mut reader, parsed),
-                None => match Efm::compile(efm) {
+                None => match compile_efm(efm) {
                     Ok(parsed) => {
                         let (_, parsed) = compiled.insert((text.to_vec(), parsed));
                         read_lines(qfl, &mut reader, parsed)
@@ -547,7 +558,7 @@ pub(crate) fn qf_init_ext(
 /// accepts. A read error, or a line the parser rejected outright, means
 /// the list was not built.
 fn read_lines(qfl: Qfl, reader: &mut Reader, efm: &mut Efm) -> Result<(), QfError> {
-    let mut fields = Fields::new();
+    let mut fields = errorformat::Fields::new();
     // `GOT_INT` is reset here because it was probably set when killing the
     // ":make" command, and the error file should still be read.
     GOT_INT.set(false);
@@ -558,14 +569,11 @@ fn read_lines(qfl: Qfl, reader: &mut Reader, efm: &mut Efm) -> Result<(), QfErro
             // A value that is no text, which no caller passes.
             _ => return Err(QfError::Unparsable),
         }
-        let parsed = parse_line(qfl, reader.line(), reader.len, efm, &mut fields);
-        if parsed == Status::Fail {
-            // E379 is out, or a continuation line had nothing to continue.
-            return Err(QfError::Unparsable);
-        }
-        if parsed == Status::Ok {
-            let entry = fields.entry(qfl);
-            qf_add_entry(qfl, &entry);
+        // An error is E379, already out, or a continuation line that had
+        // nothing to continue.
+        if parse_line(qfl, reader.line(), efm, &mut fields)? == Line::Entry {
+            let mut text = EntryText::new(&fields);
+            qf_add_entry(qfl, &text.entry(qfl));
         }
         line_breakcheck();
     }
