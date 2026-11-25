@@ -17,7 +17,6 @@
 #![forbid(unsafe_code)]
 
 use crate::narrow::float_as_u32;
-use crate::narrow::number_as_int;
 use core::ffi::{CStr, c_int};
 
 use super::{
@@ -27,17 +26,14 @@ use crate::lua::abi::{lua_Integer, lua_Number};
 use crate::lua::ffi::{LUA_NOREF, LUA_REFNIL};
 use crate::lua::stack::{At, Kind, Raise, Stack, Userdata};
 use crate::lua_functions;
-use crate::mpack::mpack_core::Stop;
-use crate::mpack::rpc::{self, MessageKind, RpcMessage, Unreceived};
-
-/// The scratch a whole envelope fits in: an array header, a one-byte type
-/// and a five-byte id at most.
-const ENVELOPE_MAX: usize = 16;
+use msgpack::rpc::{self, Message, Unreceived};
 
 /// One `mpack.Session` instance. Its private table is its environment.
 #[derive(Debug)]
 pub struct Session {
-    session: Option<Box<rpc::Session>>,
+    /// The envelope framer; what a request leaves for its response is the
+    /// reference of its handle in the private table.
+    session: Option<Box<rpc::Session<c_int>>>,
     unpacked: Unpacked,
     /// The `unpack` option: an [`Unpacker`] to read message bodies with.
     unpacker: c_int,
@@ -49,7 +45,6 @@ impl Default for Session {
             session: None,
             unpacked: Unpacked {
                 envelope: Err(Unreceived::Pending),
-                msg: RpcMessage::default(),
                 method_or_error: LUA_NOREF,
                 args_or_result: LUA_NOREF,
             },
@@ -66,8 +61,8 @@ impl Userdata for Session {
 #[derive(Debug)]
 pub struct Unpacked {
     /// The envelope read so far: [`Unreceived::Pending`] until it closes.
-    pub envelope: Result<MessageKind, Unreceived>,
-    pub msg: RpcMessage,
+    /// A response carries the reference of its request's handle.
+    pub envelope: Result<Message<c_int>, Unreceived>,
     pub method_or_error: c_int,
     pub args_or_result: c_int,
 }
@@ -91,7 +86,7 @@ fn session(stack: &mut Stack) -> Result<&mut Session, Raise> {
 /// `mpack.Session([{unpack = <Unpacker>}])`.
 pub fn new(stack: &mut Stack) -> Result<c_int, Raise> {
     stack.new_userdata(Session {
-        session: Some(Box::new(rpc::Session::new(0))),
+        session: Some(Box::new(rpc::Session::new())),
         ..Session::default()
     });
     let reg = new_private_table(stack);
@@ -190,7 +185,7 @@ fn read_message(
                 .session
                 .as_mut()
                 .expect("a session not collected has its framer");
-            current.unpacked.envelope = framer.receive(input, &mut current.unpacked.msg);
+            current.unpacked.envelope = framer.receive(input);
             // With no unpacker the envelope *is* the message.
             if unpacker.is_none() || current.unpacked.envelope == Err(Unreceived::Pending) {
                 return Ok(());
@@ -219,18 +214,16 @@ fn read_message(
 /// request carried). Answers `false` for an envelope kind that is not one of
 /// the three.
 fn push_message(stack: &mut Stack, reg: At) -> Result<bool, Raise> {
-    let unpacked = &session(stack)?.unpacked;
-    let (envelope, id, data) = (unpacked.envelope, unpacked.msg.id, unpacked.msg.data);
-    match envelope {
-        Ok(MessageKind::Request) => {
+    match session(stack)?.unpacked.envelope {
+        Ok(Message::Request { id }) => {
             stack.push_bytes(b"request");
             stack.push_number(lua_Number::from(id));
         }
-        Ok(MessageKind::Response) => {
+        Ok(Message::Response { data, .. }) => {
             stack.push_bytes(b"response");
-            geti(stack, reg, number_as_int(data));
+            geti(stack, reg, data);
         }
-        Ok(MessageKind::Notification) => {
+        Ok(Message::Notification) => {
             stack.push_bytes(b"notification");
             stack.push_nil();
         }
@@ -273,21 +266,12 @@ pub fn request(stack: &mut Stack) -> Result<c_int, Raise> {
         stack.pop(1);
         handle
     };
-    let mut buf = [0u8; ENVELOPE_MAX];
-    let framer = session(stack)?
+    let envelope = session(stack)?
         .session
         .as_mut()
-        .expect("a session not collected has its framer");
-    let used = loop {
-        let (result, used) = framer.request(&mut buf, i64::from(handle));
-        if result != Err(Stop::Full) {
-            debug_assert_eq!(result, Ok(()));
-            break used;
-        }
-        // Every slot holds an outstanding request; double the table.
-        framer.grow();
-    };
-    stack.push_bytes(&buf[..used]);
+        .expect("a session not collected has its framer")
+        .request(handle);
+    stack.push_bytes(envelope.as_bytes());
     Ok(1)
 }
 
@@ -301,14 +285,7 @@ pub fn reply(stack: &mut Stack) -> Result<c_int, Raise> {
     if !(id.trunc() == id && (0.0..=4294967295.0).contains(&id)) {
         return Err(Raise::argument(2, "invalid request id"));
     }
-    let mut buf = [0u8; ENVELOPE_MAX];
-    let framer = session(stack)?
-        .session
-        .as_mut()
-        .expect("a session not collected has its framer");
-    let (result, used) = framer.reply(&mut buf, float_as_u32(id));
-    debug_assert_eq!(result, Ok(()));
-    stack.push_bytes(&buf[..used]);
+    stack.push_bytes(rpc::reply(float_as_u32(id)).as_bytes());
     Ok(1)
 }
 
@@ -318,13 +295,6 @@ pub fn notify(stack: &mut Stack) -> Result<c_int, Raise> {
         return Err(Raise::message("expecting exactly 1 argument"));
     }
     stack.check_userdata::<Session>(At::arg(1))?;
-    let mut buf = [0u8; ENVELOPE_MAX];
-    let framer = session(stack)?
-        .session
-        .as_mut()
-        .expect("a session not collected has its framer");
-    let (result, used) = framer.notify(&mut buf);
-    debug_assert_eq!(result, Ok(()));
-    stack.push_bytes(&buf[..used]);
+    stack.push_bytes(rpc::notification().as_bytes());
     Ok(1)
 }

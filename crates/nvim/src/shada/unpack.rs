@@ -17,10 +17,9 @@ use crate::api::private::keyset::{KeySet, Slot};
 use crate::eval::decode::unpack_typval;
 use crate::fileio::buffered::ReadFile;
 use crate::memory::claimed::read_claimed;
-use crate::mpack::mpack_core::Stop;
-use crate::mpack::token::{self, Kind, Read, Tok};
 use crate::types::{ApiString, Integer, TypVal};
 use core::ffi::c_int;
+use msgpack::{Stop, Token};
 use std::borrow::Cow;
 use std::ffi::CString;
 
@@ -47,21 +46,6 @@ pub(crate) enum Parsed {
     Error,
 }
 
-/// How deep `mpack_parse` nests before it gives up: every token takes a
-/// frame while it is open, a string's chunk included.
-const SKIP_FRAMES: usize = 32;
-
-/// One open frame of [`Cursor::skip`]'s walk: a token, and how many of its
-/// children (items, pairs or bytes) have been seen.
-#[derive(Debug)]
-struct Frame {
-    kind: Kind,
-    len: u64,
-    seen: u64,
-    /// For a map: whether the next child closes a pair.
-    key_seen: bool,
-}
-
 /// A msgpack cursor over the bytes of one entry.
 #[derive(Debug)]
 pub(crate) struct Cursor<'a> {
@@ -86,130 +70,52 @@ impl<'a> Cursor<'a> {
     /// One whole token, consumed. A type byte whose payload is short, or a
     /// byte that is not msgpack, is consumed and answers `None`, as
     /// `mpack_rtoken` steps over it; at the end nothing is consumed.
-    fn token(&mut self) -> Option<Tok> {
-        match token::decode_token(self.rest) {
-            Read::Done { tok, used } => {
-                self.rest = &self.rest[used..];
-                Some(tok)
-            }
-            Read::Partial { .. } | Read::Invalid => {
-                self.rest = &self.rest[1..];
-                None
-            }
-            Read::Empty => None,
+    fn token(&mut self) -> Option<Token> {
+        let token = Token::take(&mut self.rest).ok();
+        if token.is_none() && !self.rest.is_empty() {
+            self.rest = &self.rest[1..];
         }
+        token
     }
 
     /// The element count of an array, or `None` if the next token is not one.
     pub(crate) fn array(&mut self) -> Option<usize> {
-        let tok = self.token()?;
-        (tok.kind == Some(Kind::Array)).then_some(tok.len as usize)
+        match self.token()? {
+            Token::Array(len) => Some(len as usize),
+            _ => None,
+        }
     }
 
     /// A string or binary token's bytes, or `None` (consuming nothing) if
     /// the next token is neither, or its bytes are not all there.
     pub(crate) fn string(&mut self) -> Option<&'a [u8]> {
-        let Read::Done { tok, used } = token::decode_token(self.rest) else {
+        let mut body = self.rest;
+        let Ok(Token::Str(len) | Token::Bin(len)) = Token::take(&mut body) else {
             return None;
         };
-        if tok.kind != Some(Kind::Str) && tok.kind != Some(Kind::Bin) {
-            return None;
-        }
-        let body = &self.rest[used..];
-        let len = tok.len as usize;
-        if body.len() < len {
-            return None;
-        }
-        self.rest = &body[len..];
-        Some(&body[..len])
+        let (string, rest) = body.split_at_checked(len as usize)?;
+        self.rest = rest;
+        Some(string)
     }
 
     /// An integer token, or `None` if the next token is not one.
     pub(crate) fn integer(&mut self) -> Option<Integer> {
-        let tok = self.token()?;
-        match tok.kind {
-            Some(Kind::Uint) => Some(token::unpack_uint(&tok).cast_signed()),
-            Some(Kind::Sint) => Some(token::unpack_sint(&tok)),
+        match self.token()? {
+            // One past `i64::MAX` wraps, as it always has here.
+            Token::Uint(value) => Some(value.cast_signed()),
+            Token::Int(value) => Some(value),
             _ => None,
         }
     }
 
-    /// Step over one whole value, however deep, as `mpack_parse` with a
-    /// parser that builds nothing does. On [`Parsed::Error`] the cursor is
-    /// left before the token that failed; on [`Parsed::Eof`] it has
-    /// consumed everything.
+    /// Step over one whole value, however deep the codec's default depth
+    /// allows. On [`Parsed::Error`] the cursor is left before the token
+    /// that failed; on [`Parsed::Eof`] it has consumed everything.
     pub(crate) fn skip(&mut self) -> Parsed {
-        if self.rest.is_empty() {
-            return Parsed::Eof;
-        }
-        let mut stack: Vec<Frame> = Vec::new();
-        // The bytes of a string, binary or extension still to come, read
-        // as chunks of whatever is there.
-        let mut passthrough = 0usize;
-        loop {
-            if self.rest.is_empty() {
-                return Parsed::Eof;
-            }
-            let before = self.rest;
-            let (kind, len) = if passthrough > 0 {
-                let chunk = passthrough.min(self.rest.len());
-                self.rest = &self.rest[chunk..];
-                passthrough -= chunk;
-                (Kind::Chunk, chunk as u64)
-            } else {
-                match token::decode_token(self.rest) {
-                    Read::Done { tok, used } => {
-                        self.rest = &self.rest[used..];
-                        let kind = tok.kind.expect("a decoded token has a kind");
-                        if kind > Kind::Map {
-                            passthrough = tok.len as usize;
-                        }
-                        (kind, u64::from(tok.len))
-                    }
-                    // `mpack_read` keeps the partial token and asks for more,
-                    // which there is not.
-                    Read::Partial { .. } => {
-                        self.rest = &[];
-                        return Parsed::Eof;
-                    }
-                    Read::Empty => unreachable!("the cursor is not empty"),
-                    Read::Invalid => {
-                        self.rest = before;
-                        return Parsed::Error;
-                    }
-                }
-            };
-            if stack.len() == SKIP_FRAMES {
-                self.rest = before;
-                return Parsed::Error;
-            }
-            stack.push(Frame {
-                kind,
-                len,
-                seen: 0,
-                key_seen: false,
-            });
-            // Close every frame that has all its children.
-            loop {
-                let top = stack.last().expect("a frame was just pushed");
-                if top.kind > Kind::Chunk && top.seen < top.len {
-                    break;
-                }
-                let done = stack.pop().expect("the frame just looked at");
-                let Some(parent) = stack.last_mut() else {
-                    return Parsed::Ok;
-                };
-                if done.kind == Kind::Chunk {
-                    parent.seen += done.len;
-                } else if parent.kind == Kind::Map {
-                    if parent.key_seen {
-                        parent.seen += 1;
-                    }
-                    parent.key_seen = !parent.key_seen;
-                } else {
-                    parent.seen += 1;
-                }
-            }
+        match msgpack::skip(&mut self.rest) {
+            Ok(()) => Parsed::Ok,
+            Err(Stop::Pending) => Parsed::Eof,
+            Err(_) => Parsed::Error,
         }
     }
 
@@ -232,7 +138,7 @@ impl<'a> Cursor<'a> {
         into: &mut dyn KeySet,
         extra: &mut Option<ShadaExtra>,
     ) -> Result<(), Option<CString>> {
-        let Some(tok) = self.token().filter(|tok| tok.kind == Some(Kind::Map)) else {
+        let Some(Token::Map(pairs)) = self.token() else {
             return Err(Some(c"is not a dict".to_owned()));
         };
 
@@ -240,7 +146,7 @@ impl<'a> Cursor<'a> {
         // the caller pre-filled (a search pattern arrives holding its
         // defaults) is already `Some` before the map is read at all.
         let mut filled: Vec<usize> = Vec::new();
-        for _ in 0..tok.len {
+        for _ in 0..pairs {
             let item_start = self.rest;
             let Some(key) = self.string() else {
                 return Err(Some(complaint(b"has key value which is not a string", b"")));

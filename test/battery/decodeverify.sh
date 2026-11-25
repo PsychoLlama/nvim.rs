@@ -37,7 +37,7 @@
 #   luajson          crates/nvim/src/cjson/ (incl. `fpconv.rs`, a
 #                    hand-rolled grisu whose exact output is a byte
 #                    contract no test asserts).
-#   lumpack          crates/nvim/src/mpack/ -- every token width, the ext
+#   lumpack          crates/msgpack/ + lua/mpack/ -- every token width, the ext
 #                    types, the Packer/Unpacker objects.
 #   rpc              THE FULL Object TYPE MATRIX, in both directions,
 #                    over a real msgpack-RPC job channel -- which makes

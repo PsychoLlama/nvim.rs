@@ -103,8 +103,8 @@ mod tests {
     use super::unpack_typval;
     use crate::eval::encode::tv2string_bytes;
     use crate::global_cell::editor_state_lock;
-    use crate::mpack::mpack_core::Stop;
     use crate::types::TypVal;
+    use msgpack::Stop;
 
     fn unpack(bytes: &[u8]) -> (Result<TypVal, Stop>, usize) {
         let mut data = bytes;

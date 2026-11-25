@@ -8,7 +8,7 @@
 //! read cursor is only committed once a stage has been decoded in full. See
 //! [`protocol`] for the stages.
 //!
-//! Message bodies go through libmpack's tree walk ([`Parser`]), with
+//! Message bodies go through the codec's tree walk ([`Parser`]), with
 //! [`BodyWalk`] building owned `Object`s as the tokens arrive: each node of
 //! the walk holds the object it is building, and hands it to its parent when
 //! it is complete. `redraw` notifications from a UI server bypass that — a
@@ -24,15 +24,13 @@ use crate::api::private::dispatch::{NO_HANDLER, msgpack_rpc_get_handler_for};
 use crate::eval::typval::DictKey;
 use crate::grid::defs::GridLineEvent;
 use crate::memory::XString;
-use crate::mpack::mpack_core::{Next, Stop, TokBuf, read_token};
-use crate::mpack::object::{Node, Parser};
-use crate::mpack::token::{self, Kind, Tok};
 use crate::msgpack_rpc::handler::{ApiDispatchFn, MsgpackRpcRequestHandler};
 use crate::msgpack_rpc::packer::{EXT_BUFFER, EXT_TABPAGE, EXT_WINDOW};
 use crate::narrow::msgpack_uint_as_u32;
 use crate::types::{ApiDict, ApiString, Error, Integer, KeyValuePair, MessageType, Object};
 use crate::ui::state::UIClientHandler;
 use crate::ui_client::handle_ui_client_redraw;
+use msgpack::{Event, Kind, Node, Parser, Reader, Stop, Token};
 
 pub mod protocol;
 pub mod redraw;
@@ -55,7 +53,7 @@ pub struct Unpacker {
     pub(crate) parser: Parser<Building>,
     /// The header's own tokenizer, reset whenever a header has to wait for
     /// more bytes.
-    reader: TokBuf,
+    reader: Reader,
     pub state: c_int,
     pub type_0: MessageType,
     pub request_id: u32,
@@ -81,8 +79,8 @@ impl Unpacker {
     /// A decoder between messages.
     pub fn new() -> Self {
         Unpacker {
-            parser: Parser::new(0),
-            reader: TokBuf::new(),
+            parser: Parser::new(),
+            reader: Reader::new(),
             state: protocol::HEADER,
             type_0: 0,
             request_id: 0,
@@ -205,7 +203,7 @@ impl Unpacker {
             Err(HeaderStop::Incomplete) => {
                 // Recover by retrying from scratch once more data is
                 // available.
-                self.reader = TokBuf::new();
+                self.reader = Reader::new();
                 false
             }
             Err(HeaderStop::Invalid) => {
@@ -220,47 +218,47 @@ impl Unpacker {
     /// running out of bytes; see [`HeaderStop`].
     fn read_header(&mut self, data: &mut &[u8]) -> Result<(), HeaderStop> {
         let reader = &mut self.reader;
-        let tok = next_header_token(reader, data)?.0;
-        if tok.kind != Some(Kind::Array) || tok.len < 3 || tok.len > 4 {
+        let Event::Token(Token::Array(array_length @ 3..=4)) = next_header_event(reader, data)?
+        else {
             return Err(HeaderStop::Invalid);
-        }
-        let array_length = tok.len as usize;
+        };
 
-        let tok = next_header_token(reader, data)?.0;
-        if tok.kind != Some(Kind::Uint) {
+        let Event::Token(Token::Uint(message_type)) = next_header_event(reader, data)? else {
             return Err(HeaderStop::Invalid);
-        }
-        let message_type = msgpack_uint_as_u32(token::unpack_uint(&tok));
-        if !protocol::header_shape_is_valid(array_length, message_type) {
+        };
+        let message_type = msgpack_uint_as_u32(message_type);
+        if !protocol::header_shape_is_valid(array_length as usize, message_type) {
             return Err(HeaderStop::Invalid);
         }
         self.type_0 = message_type.cast_signed();
         self.request_id = 0;
 
         if self.type_0 != MESSAGE_TYPE_NOTIFICATION {
-            let tok = next_header_token(reader, data)?.0;
-            if tok.kind != Some(Kind::Uint) {
+            let Event::Token(Token::Uint(id)) = next_header_event(reader, data)? else {
                 return Err(HeaderStop::Invalid);
-            }
-            self.request_id = msgpack_uint_as_u32(token::unpack_uint(&tok));
+            };
+            self.request_id = msgpack_uint_as_u32(id);
         }
 
         if self.type_0 != MESSAGE_TYPE_RESPONSE {
-            let tok = next_header_token(reader, data)?.0;
-            if !matches!(tok.kind, Some(Kind::Str | Kind::Bin))
-                || tok.len > protocol::METHOD_NAME_MAX
-            {
-                return Err(HeaderStop::Invalid);
+            let len = match next_header_event(reader, data)? {
+                Event::Token(Token::Str(len) | Token::Bin(len))
+                    if len <= protocol::METHOD_NAME_MAX =>
+                {
+                    len as usize
+                }
+                _ => return Err(HeaderStop::Invalid),
+            };
+            self.method_name_len = len;
+            // An empty name has no bytes to wait for.
+            let mut name = &[][..];
+            if len > 0 {
+                let Event::Chunk(bytes) = next_header_event(reader, data)? else {
+                    unreachable!("a string's bytes follow its header");
+                };
+                name = bytes;
             }
-            self.method_name_len = tok.len as usize;
-            // An empty name is the header token itself, whose length is 0.
-            let (mut got, mut name) = (tok.len, &[][..]);
-            if self.method_name_len > 0 {
-                let (chunk, bytes) = next_header_token(reader, data)?;
-                debug_assert!(chunk.kind == Some(Kind::Chunk));
-                (got, name) = (chunk.len, bytes);
-            }
-            if (got as usize) < self.method_name_len {
+            if name.len() < len {
                 return Err(HeaderStop::Incomplete);
             }
             // An unknown method leaves `handler.fn` null, which the dispatch
@@ -287,22 +285,15 @@ enum HeaderStop {
     Invalid,
 }
 
-/// The header's next token and, for a chunk, its bytes.
-fn next_header_token<'a>(
-    reader: &mut TokBuf,
+/// The header's next token, or the bytes of its method name.
+fn next_header_event<'a>(
+    reader: &mut Reader,
     data: &mut &'a [u8],
-) -> Result<(Tok, &'a [u8]), HeaderStop> {
-    match reader.read(data) {
-        Next::Token(tok) => Ok((tok, &[])),
-        Next::Chunk(bytes) => Ok((chunk_token(bytes.len()), bytes)),
-        Next::Eof => Err(HeaderStop::Incomplete),
-        Next::Error => Err(HeaderStop::Invalid),
-    }
-}
-
-fn chunk_token(len: usize) -> Tok {
-    let len = u32::try_from(len).expect("a chunk is at most a token's length");
-    Tok::new(Kind::Chunk, len, 0, 0)
+) -> Result<Event<'a>, HeaderStop> {
+    reader.read(data).map_err(|stop| match stop {
+        Stop::Invalid => HeaderStop::Invalid,
+        _ => HeaderStop::Incomplete,
+    })
 }
 
 /// Decodes one complete object from `data`.
@@ -310,7 +301,7 @@ fn chunk_token(len: usize) -> Tok {
 /// Unlike the streaming path this needs the whole value up front; anything
 /// left over is an error rather than the start of the next message.
 pub fn unpack(data: &[u8]) -> Result<Object, Error> {
-    let mut parser = Parser::<Building>::new(0);
+    let mut parser = Parser::<Building>::new();
     let mut value = Object::Nil;
     let mut rest = data;
     let result = parser.parse(&mut rest, &mut BodyWalk { result: &mut value });
@@ -329,14 +320,14 @@ pub fn unpack(data: &[u8]) -> Result<Object, Error> {
 /// container, a payload or a chunk instead.
 ///
 /// Pure: a token is a value.
-pub(super) fn scalar_object(tok: Tok) -> Option<Object> {
-    Some(match tok.kind {
-        Some(Kind::Nil) => Object::Nil,
-        Some(Kind::Boolean) => Object::Boolean(token::unpack_boolean(&tok)),
-        Some(Kind::Sint | Kind::Uint) => {
-            Object::Integer(unpack_integer_token(tok).expect("token is an integer"))
+pub(super) fn scalar_object(token: Token) -> Option<Object> {
+    Some(match token {
+        Token::Nil => Object::Nil,
+        Token::Bool(value) => Object::Boolean(value),
+        Token::Int(_) | Token::Uint(_) => {
+            Object::Integer(unpack_integer_token(token).expect("token is an integer"))
         }
-        Some(Kind::Float) => Object::Float(token::unpack_float(&tok)),
+        Token::Float(value) => Object::Float(value),
         _ => return None,
     })
 }
@@ -423,41 +414,39 @@ impl BodyWalk<'_> {
     }
 }
 
-impl crate::mpack::object::Decode<Building> for BodyWalk<'_> {
+impl msgpack::Decode<Building> for BodyWalk<'_> {
     #[inline]
-    fn enter(&mut self, tok: Tok, parents: &mut [Node<Building>], chunk: &[u8]) -> Building {
+    fn enter(&mut self, token: Token, parents: &mut [Node<Building>], chunk: &[u8]) -> Building {
         let parent = parents.last_mut();
         // Whether the parent is a map that is about to be handed a key: on
         // the way in, before the pop has flipped its phase.
         let is_key = parent
             .as_ref()
-            .is_some_and(|parent| parent.tok.kind == Some(Kind::Map) && !parent.key_visited);
-        if let Some(object) = scalar_object(tok) {
+            .is_some_and(|parent| parent.kind() == Kind::Map && !parent.key_visited);
+        if let Some(object) = scalar_object(token) {
             self.store(parent, Building::Value(object), is_key);
             return Building::Nothing;
         }
-        let len = tok.len as usize;
-        match tok.kind {
+        let len = token.len().unwrap_or(0) as usize;
+        match token.kind() {
             // A key goes straight into its slot's own storage; a value
             // collects into a string the API will hand out terminated.
             // The length is the peer's claim, and the bytes may still be on
             // their way: reserve no more than a step of it up front.
-            Some(Kind::Bin | Kind::Str) if is_key && len <= DictKey::INLINE_MAX => {
+            Kind::Bin | Kind::Str if is_key && len <= DictKey::INLINE_MAX => {
                 Building::Key(DictKey::zeroed(len))
             }
-            Some(Kind::Bin | Kind::Str) if is_key => {
+            Kind::Bin | Kind::Str if is_key => {
                 Building::LongKey(Vec::with_capacity(len.min(RESERVE_MAX)))
             }
-            Some(Kind::Bin | Kind::Str) => {
-                Building::Text(XString::with_capacity(len.min(RESERVE_MAX)))
-            }
-            Some(Kind::Ext) => Building::Ext(Box::new(ExtPayload {
+            Kind::Bin | Kind::Str => Building::Text(XString::with_capacity(len.min(RESERVE_MAX))),
+            Kind::Ext => Building::Ext(Box::new(ExtPayload {
                 bytes: [0; EXT_PAYLOAD_MAX],
                 value: Object::Nil,
             })),
-            Some(Kind::Array) => Building::Array(Vec::with_capacity(len.min(RESERVE_MAX))),
-            Some(Kind::Map) => Building::Dict(Vec::with_capacity(len.min(RESERVE_MAX))),
-            Some(Kind::Chunk) => {
+            Kind::Array => Building::Array(Vec::with_capacity(len.min(RESERVE_MAX))),
+            Kind::Map => Building::Dict(Vec::with_capacity(len.min(RESERVE_MAX))),
+            Kind::Chunk => {
                 copy_chunk(parent.expect("a chunk always has a parent"), chunk);
                 Building::Nothing
             }
@@ -500,8 +489,11 @@ fn finished(data: Building) -> Option<Object> {
 /// failing the message.
 fn copy_chunk(parent: &mut Node<Building>, chunk: &[u8]) {
     let pos = parent.pos;
-    let total = parent.tok.len as usize;
-    let ext_type = parent.tok.lo.cast_signed();
+    let total = parent.token.body_len() as usize;
+    let ext_type = match parent.token {
+        Token::Ext { ty, .. } => ty,
+        _ => 0,
+    };
     match &mut parent.data {
         Building::Text(text) => text.push_bytes(chunk),
         Building::Key(key) => key.bytes_mut()[pos..pos + chunk.len()].copy_from_slice(chunk),
@@ -525,15 +517,11 @@ fn copy_chunk(parent: &mut Node<Building>, chunk: &[u8]) {
 /// Only the three handle types are recognised; anything else — including a
 /// payload that is not a plain unsigned integer — decodes as nil rather than
 /// failing the message.
-fn ext_object(payload: &[u8], ext_type: c_int) -> Object {
-    let mut rest = payload;
-    let Ok(tok) = read_token(&mut rest) else {
+fn ext_object(payload: &[u8], ext_type: u8) -> Object {
+    let Ok((Token::Uint(handle), _)) = msgpack::decode(payload) else {
         return Object::Nil;
     };
-    if tok.kind != Some(Kind::Uint) {
-        return Object::Nil;
-    }
-    let handle = token::unpack_uint(&tok).cast_signed();
+    let handle = handle.cast_signed();
     match i8::try_from(ext_type) {
         Ok(EXT_BUFFER) => Object::Buffer(handle),
         Ok(EXT_WINDOW) => Object::Window(handle),
@@ -543,10 +531,11 @@ fn ext_object(payload: &[u8], ext_type: c_int) -> Object {
 }
 
 /// The value of an integer token, whichever sign it was encoded with.
-pub(super) fn unpack_integer_token(tok: Tok) -> Option<Integer> {
-    match tok.kind {
-        Some(Kind::Uint) => Some(token::unpack_uint(&tok).cast_signed()),
-        Some(Kind::Sint) => Some(token::unpack_sint(&tok)),
+pub(super) fn unpack_integer_token(token: Token) -> Option<Integer> {
+    match token {
+        // One past `i64::MAX` wraps, as it always has here.
+        Token::Uint(value) => Some(value.cast_signed()),
+        Token::Int(value) => Some(value),
         _ => None,
     }
 }

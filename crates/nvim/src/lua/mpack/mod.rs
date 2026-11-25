@@ -42,10 +42,7 @@ use crate::lua::abi::{lua_Integer, lua_Number};
 use crate::lua::ffi::{LUA_NOREF, LUA_REFNIL};
 use crate::lua::stack::{At, Kind, Raise, Stack, Userdata};
 use crate::lua_functions;
-use crate::mpack::mpack_core::Stop;
-use crate::mpack::object::{MPACK_MAX_OBJECT_DEPTH, Parser};
-use crate::mpack::rpc::MPACK_RPC_MAX_REQUESTS;
-use crate::mpack::typedefs::mpack_uint32_t;
+use msgpack::{Parser, Stop};
 
 /// The walk every instance drives: a node holds the references of the value
 /// it stands for, in the instance's private table.
@@ -280,7 +277,7 @@ pub fn start_offset(stack: &Stack, len: usize) -> Result<usize, Raise> {
 /// that costs a full traversal, which is also where the count comes from.
 /// An *empty* table tells the caller nothing, so `is_array` is left as the
 /// caller set it. Adapted from lua-cmsgpack.
-pub fn objlen(stack: &mut Stack, is_array: Option<&mut bool>) -> mpack_uint32_t {
+pub fn objlen(stack: &mut Stack, is_array: Option<&mut bool>) -> u32 {
     let mut len: usize = 0;
     if stack.kind(At::TOP) != Kind::Table {
         len = stack.raw_len(At::TOP);
@@ -307,7 +304,7 @@ pub fn objlen(stack: &mut Stack, is_array: Option<&mut bool>) -> mpack_uint32_t 
         }
     }
     // msgpack lengths are 32-bit; upstream saturates rather than failing.
-    mpack_uint32_t::try_from(len).unwrap_or(mpack_uint32_t::MAX)
+    u32::try_from(len).unwrap_or(u32::MAX)
 }
 
 // ---------------------------------------------------------------------------
@@ -320,7 +317,7 @@ fn unpacker_new(stack: &mut Stack) -> Result<c_int, Raise> {
         return Err(Raise::message("expecting at most 1 table argument"));
     }
     stack.new_userdata(Unpacker {
-        parser: Some(Box::new(LuaParser::new(0))),
+        parser: Some(Box::new(LuaParser::new())),
         ..Unpacker::default()
     });
     let reg = new_private_table(stack);
@@ -445,7 +442,7 @@ fn packer_new(stack: &mut Stack) -> Result<c_int, Raise> {
         return Err(Raise::message("expecting at most 1 table argument"));
     }
     stack.new_userdata(Packer {
-        parser: Some(Box::new(LuaParser::new(0))),
+        parser: Some(Box::new(LuaParser::new())),
         ..Packer::default()
     });
     let reg = new_private_table(stack);
@@ -507,8 +504,10 @@ fn unparse_all(
     loop {
         let start = out.len();
         out.resize(start + BUFFER_SIZE, 0);
-        let (status, written) = parser.unparse(&mut out[start..], encoder);
-        out.truncate(start + written);
+        let mut room = &mut out[start..];
+        let status = parser.unparse(&mut room, encoder);
+        let unused = room.len();
+        out.truncate(out.len() - unused);
         match status {
             Err(Stop::Stopped) => return Err(Unfinished::Stopped),
             Err(Stop::Full) if !may_grow => return Err(Unfinished::TooDeep),
@@ -589,7 +588,7 @@ fn decode(stack: &mut Stack) -> Result<c_int, Raise> {
     view.get_field(At::REGISTRY, EMPTY_DICT_NAME);
     let mtdict = reference(&mut view, reg);
 
-    let mut parser = LuaParser::new(0);
+    let mut parser = LuaParser::new();
     let mut decoder = LuaDecoder::new(&mut view, reg, LUA_NOREF, mtdict, Vec::new());
     let status = parser.parse(&mut input, &mut decoder);
     let (_, failure) = decoder.finish();
@@ -625,7 +624,7 @@ fn encode(stack: &mut Stack) -> Result<c_int, Raise> {
     stack.get_field(At::REGISTRY, EMPTY_DICT_NAME);
     let mtdict = reference(stack, reg);
 
-    let mut parser = LuaParser::new(0);
+    let mut parser = LuaParser::new();
     let options = walk::PackOptions {
         ext: LUA_NOREF,
         mtdict,
@@ -695,10 +694,3 @@ pub fn luaopen_mpack(stack: &mut Stack) {
     stack.get_field(At::REGISTRY, NIL_NAME);
     stack.set_field(At::from_top(2), c"NIL");
 }
-
-/// Keep the depth and slot-count defaults visible next to the code that
-/// doubles them.
-const _: () = {
-    assert!(MPACK_MAX_OBJECT_DEPTH == 32);
-    assert!(MPACK_RPC_MAX_REQUESTS == 32);
-};

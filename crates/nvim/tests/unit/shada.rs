@@ -11,7 +11,7 @@
 //! them; so are the header's pid and version, and the sandbox's path.
 //!
 //! Written against the behaviour before the writer leaves `PackerBuffer` for
-//! `mpack/token.rs` and the reader its `Cursor` over raw chunks; a row that
+//! `crates/msgpack/src/token.rs` and the reader its `Cursor` over raw chunks; a row that
 //! moves is a format change.
 
 #![cfg(not(miri))]

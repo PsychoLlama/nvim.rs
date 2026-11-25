@@ -1,7 +1,7 @@
 //! msgpack bytes into a `TypVal`: upstream's `mpack_parse()` walk with its
 //! two typval callbacks, as one owned state machine.
 //!
-//! Tokens come off the safe tokenizer in [`crate::mpack::mpack_core`]; the
+//! Tokens come off [`msgpack::Reader`]; the
 //! walk keeps an explicit stack of the containers still open, at most
 //! [`MAX_NESTING`] deep as upstream's parser is. Each node *owns* what it is
 //! building -- a list, a map's decoded pairs, a string's bytes -- and hands
@@ -22,11 +22,10 @@ use super::{
 use crate::eval::encode::encode_list_write;
 use crate::eval::typval::DictItem;
 use crate::eval::typval::{ListRef, tv_dict_alloc, tv_list_alloc};
-use crate::mpack::mpack_core::{Step, Stop, TokBuf, read_step};
-use crate::mpack::token::{Kind, Tok, unpack_boolean, unpack_float, unpack_sint, unpack_uint};
 use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, LIST_LEN_MAY_KNOW, SPECIAL_VAR_NULL, TypVal, VarNumber,
 };
+use msgpack::{Event, Reader, Stop, Token};
 
 /// How deep a value may nest, counting each string's bytes as one more
 /// level: upstream's `MPACK_MAX_OBJECT_DEPTH`.
@@ -54,8 +53,8 @@ enum Node {
     },
     /// A `str`, `bin` or `ext`, its bytes arriving in chunks.
     Bytes {
-        kind: Kind,
-        ext_type: u32,
+        /// An `ext`'s type.
+        ext: Option<u8>,
         bytes: Vec<u8>,
         len: u32,
     },
@@ -77,8 +76,7 @@ impl Node {
             Node::Array { list, .. } => TypVal::list(Some(list)),
             Node::Map { pairs, .. } => map_value(pairs),
             Node::Bytes {
-                kind: Kind::Ext,
-                ext_type,
+                ext: Some(ext_type),
                 bytes,
                 ..
             } => {
@@ -166,14 +164,14 @@ fn map_value(mut pairs: Vec<TypVal>) -> TypVal {
 /// slices as it takes.
 #[derive(Debug)]
 pub(crate) struct MsgpackDecoder {
-    tokbuf: TokBuf,
+    reader: Reader,
     stack: Vec<Node>,
 }
 
 impl MsgpackDecoder {
     pub(crate) fn new() -> Self {
         MsgpackDecoder {
-            tokbuf: TokBuf::new(),
+            reader: Reader::new(),
             stack: Vec::new(),
         }
     }
@@ -205,23 +203,19 @@ impl MsgpackDecoder {
 
     /// One token: open a node for it, or finish a value with it. Answers the
     /// whole object once the token completes it.
-    fn token(&mut self, tok: Tok) -> Result<Option<TypVal>, Stop> {
+    fn token(&mut self, token: Token) -> Result<Option<TypVal>, Stop> {
         // Every token takes a level while it is entered, a scalar too.
         if self.stack.len() == MAX_NESTING {
             return Err(Stop::Full);
         }
-        let len = tok.len;
-        let value = match tok.kind {
-            Some(Kind::Nil) => TypVal::Special(SPECIAL_VAR_NULL),
-            Some(Kind::Boolean) => TypVal::Bool(if unpack_boolean(&tok) {
-                BOOL_VAR_TRUE
-            } else {
-                BOOL_VAR_FALSE
-            }),
-            Some(Kind::Sint) => TypVal::Number(unpack_sint(&tok)),
-            Some(Kind::Uint) => positive_integer_to_special_typval(unpack_uint(&tok)),
-            Some(Kind::Float) => TypVal::Float(unpack_float(&tok)),
-            Some(Kind::Array) => {
+        let value = match token {
+            Token::Nil => TypVal::Special(SPECIAL_VAR_NULL),
+            Token::Bool(true) => TypVal::Bool(BOOL_VAR_TRUE),
+            Token::Bool(false) => TypVal::Bool(BOOL_VAR_FALSE),
+            Token::Int(number) => TypVal::Number(number),
+            Token::Uint(number) => positive_integer_to_special_typval(number),
+            Token::Float(float) => TypVal::Float(float),
+            Token::Array(len) => {
                 let reserve = (len as usize).min(MAX_RESERVE);
                 let node = Node::Array {
                     list: tv_list_alloc(reserve.cast_signed()),
@@ -229,7 +223,7 @@ impl MsgpackDecoder {
                 };
                 return Ok(self.open(node));
             }
-            Some(Kind::Map) => {
+            Token::Map(len) => {
                 let node = Node::Map {
                     pairs: Vec::with_capacity(2 * (len as usize).min(MAX_RESERVE)),
                     len,
@@ -237,18 +231,20 @@ impl MsgpackDecoder {
                 };
                 return Ok(self.open(node));
             }
-            Some(kind @ (Kind::Bin | Kind::Str | Kind::Ext)) => {
+            Token::Bin(len) | Token::Str(len) | Token::Ext { len, .. } => {
                 // One more byte than the payload, for the string's NUL.
                 let reserve = (len as usize).min(MAX_RESERVE << 4) + 1;
                 let node = Node::Bytes {
-                    kind,
-                    ext_type: tok.lo,
+                    ext: match token {
+                        Token::Ext { ty, .. } => Some(ty),
+                        _ => None,
+                    },
                     bytes: Vec::with_capacity(reserve),
                     len,
                 };
                 return Ok(self.open(node));
             }
-            Some(Kind::Chunk) | None => unreachable!("the tokenizer answers chunks apart"),
+            Token::Chunk(_) => unreachable!("the reader answers chunks apart"),
         };
         Ok(self.deliver(value))
     }
@@ -290,13 +286,13 @@ impl MsgpackDecoder {
     /// either.
     pub(crate) fn feed(&mut self, data: &mut &[u8]) -> Result<Option<TypVal>, Stop> {
         while !data.is_empty() {
-            let (step, used) = read_step(&mut self.tokbuf, data);
-            let (taken, rest) = data.split_at(used);
-            let done = match step {
-                Step::Eof => None,
-                Step::Error => return Err(Stop::Invalid),
-                Step::Token(tok) => self.token(tok)?,
-                Step::Chunk => self.chunk(taken)?,
+            // A refused token is left unread.
+            let mut rest = *data;
+            let done = match self.reader.read(&mut rest) {
+                Err(Stop::Pending) => None,
+                Err(stop) => return Err(stop),
+                Ok(Event::Token(token)) => self.token(token)?,
+                Ok(Event::Chunk(bytes)) => self.chunk(bytes)?,
             };
             *data = rest;
             if done.is_some() {

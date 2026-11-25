@@ -16,7 +16,7 @@ reader who is not a specialist: what each row holds, the contract that keeps
 it sound, and what would retire it.
 
 Today: **1,406** unchecked statements inside the perimeter (62 files),
-**0** outside it (0 files, of 1,409 measured). It was 138,877 when this
+**0** outside it (0 files, of 1,408 measured). It was 138,877 when this
 file was written, at the end of phase 23's slice 15 — in _lines_, which is what
 this metric counted until phase 31 changed the unit to statements.
 
@@ -315,8 +315,6 @@ one metric in two:
 The two partition what `repr_c_outside_perimeter` used to total. A type this
 tree defines and only this tree reads is not on the list however C-shaped it
 looks: `api/keysets.rs` is written through byte offsets by our own generated
-keydict codec, `mpack/typedefs.rs` names a codec that was vendored and ported
-rather than linked — the same reason `mpack/`'s codec is outside the
-perimeter — and `terminal/state.rs` is `#[repr(C)]` only because the
+keydict codec, and `terminal/state.rs` is `#[repr(C)]` only because the
 FFI-safety lint follows a pointer out of `Buffer`. All of those
 are still expected to leave the residue column the ordinary way.

@@ -14,10 +14,10 @@ use core::ffi::c_int;
 
 use crate::global_cell::GlobalCell;
 use crate::grid::defs::{GridLineEvent, RawLine};
-use crate::mpack::mpack_core::{Stop, read_token};
-use crate::mpack::token::{self, Kind, Tok};
+use msgpack::{DecodeError, Kind, Token};
 
-use crate::msgpack_rpc::unpacker::Unpacker;
+use crate::msgpack_rpc::unpacker::{Unpacker, unpack_integer_token};
+use crate::narrow::number_as_int;
 use crate::os::libc::size_t;
 use crate::types::{Array, Error, ScreenAttr, ScreenChar};
 use crate::ui_client::{ui_client_event_grid_line, ui_client_get_redraw_handler};
@@ -83,12 +83,32 @@ impl<'a> Cursor<'a> {
     }
 
     /// Reads one token and checks it is the kind this position calls for.
-    fn next(&mut self, expected: Kind) -> Result<Tok, Halt> {
-        match read_token(&mut self.data) {
-            Err(Stop::Pending) => Err(Halt::Incomplete),
-            Ok(tok) if protocol::token_matches(expected, tok.kind) => Ok(tok),
-            Ok(_) | Err(_) => Err(Halt::Invalid),
+    fn next(&mut self, expected: Kind) -> Result<Token, Halt> {
+        match Token::take(&mut self.data) {
+            Err(DecodeError::Incomplete { .. }) => Err(Halt::Incomplete),
+            Ok(token) if protocol::token_matches(expected, token.kind()) => Ok(token),
+            Ok(_) | Err(DecodeError::Invalid) => Err(Halt::Invalid),
         }
+    }
+
+    /// An array header: how many items it announces.
+    fn array(&mut self) -> Result<u32, Halt> {
+        Ok(self.next(Kind::Array)?.len().unwrap_or(0))
+    }
+
+    /// A string (or blob): its bytes.
+    fn string(&mut self) -> Result<&'a [u8], Halt> {
+        let len = self.next(Kind::Str)?.body_len();
+        self.take(len as size_t)
+    }
+
+    /// An integer of the sign `expected` says, as the `int` every redraw
+    /// argument is -- by wrapping, for a server that sends one too wide.
+    fn int(&mut self, expected: Kind) -> Result<c_int, Halt> {
+        let token = self.next(expected)?;
+        Ok(number_as_int(
+            unpack_integer_token(token).expect("an integer token"),
+        ))
     }
 
     /// Consumes `len` bytes of payload and hands them back, or answers that
@@ -151,20 +171,19 @@ fn parse_redraw<'a>(
     );
 
     if stage == protocol::REDRAW_EVENTS {
-        *nevents = array_len(cursor.next(Kind::Array)?.len)?;
+        *nevents = array_len(cursor.array()?)?;
         stage = protocol::REDRAW_CALL;
     }
 
     if stage == protocol::REDRAW_CALL {
-        *ncalls = array_len(cursor.next(Kind::Array)?.len)?;
+        *ncalls = array_len(cursor.array()?)?;
         let had_calls = *ncalls;
         *ncalls -= 1;
         if had_calls == 0 {
             return Err(Halt::Invalid);
         }
 
-        let tok = cursor.next(Kind::Str)?;
-        let name = cursor.take(tok.len as size_t)?;
+        let name = cursor.string()?;
         *ui_handler = ui_client_get_redraw_handler(name);
 
         *nevents -= 1;
@@ -183,13 +202,13 @@ fn parse_redraw<'a>(
 
     if stage == protocol::GRID_LINE_EVENT {
         // [grid, row, startcol, [cells], wrap]
-        if cursor.next(Kind::Array)?.len != 5 {
+        if cursor.array()? != 5 {
             return Err(Halt::Invalid);
         }
         for slot in &mut g.args {
-            *slot = cursor.next(Kind::Uint)?.lo.cast_signed();
+            *slot = cursor.int(Kind::Uint)?;
         }
-        g.ncells = array_len(cursor.next(Kind::Array)?.len)?;
+        g.ncells = array_len(cursor.array()?)?;
         g.icell = 0;
         g.coloff = 0;
         g.cur_attr = -1;
@@ -210,7 +229,7 @@ fn parse_redraw<'a>(
         *state = protocol::GRID_LINE_WRAP;
     }
 
-    g.wrap = token::unpack_boolean(&cursor.next(Kind::Boolean)?);
+    g.wrap = cursor.next(Kind::Bool)? == Token::Bool(true);
     *input = cursor.data;
     Ok(true)
 }
@@ -221,19 +240,18 @@ fn parse_redraw<'a>(
 /// form compact. A run of spaces at the end of the line is not written at
 /// all: it becomes the event's `clear_width`.
 fn parse_grid_line_cell(g: &mut GridLineEvent, cursor: &mut Cursor) -> Result<(), Halt> {
-    let arity = array_len(cursor.next(Kind::Array)?.len)?;
+    let arity = array_len(cursor.array()?)?;
     if !(1..=3).contains(&arity) {
         return Err(Halt::Invalid);
     }
 
-    let tok = cursor.next(Kind::Str)?;
-    let cell_bytes = cursor.take(tok.len as size_t)?;
+    let cell_bytes = cursor.string()?;
 
     if arity >= 2 {
-        g.cur_attr = cursor.next(Kind::Sint)?.lo.cast_signed();
+        g.cur_attr = cursor.int(Kind::Int)?;
     }
     let repeat = if arity >= 3 {
-        cursor.next(Kind::Uint)?.lo.cast_signed()
+        cursor.int(Kind::Uint)?
     } else {
         1
     };
@@ -270,7 +288,7 @@ fn parse_grid_line_cell(g: &mut GridLineEvent, cursor: &mut Cursor) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::msgpack_rpc::unpacker::{scalar_object, unpack_integer_token};
+    use crate::msgpack_rpc::unpacker::scalar_object;
     use crate::types::{Integer, Object};
 
     fn cursor(bytes: &[u8]) -> Cursor<'_> {
@@ -289,7 +307,7 @@ mod tests {
         assert!(matches!(array_len(0x8000_0000), Err(Halt::Invalid)));
         // An `array 32` header of 2^31 items, as a hostile server sends it.
         let bytes = [0xddu8, 0x80, 0x00, 0x00, 0x00];
-        let len = cursor(&bytes).next(Kind::Array).ok().map(|t| t.len);
+        let len = cursor(&bytes).array().ok();
         assert!(matches!(array_len(len.unwrap()), Err(Halt::Invalid)));
     }
 
@@ -298,7 +316,7 @@ mod tests {
         // [1, 2] then a bare 3, as three separate reads.
         let bytes = [0x92u8, 0x01, 0x02, 0x03];
         let mut c = cursor(&bytes);
-        assert_eq!(c.next(Kind::Array).ok().map(|t| t.len), Some(2));
+        assert_eq!(c.array().ok(), Some(2));
         assert_eq!(c.data.len(), 3);
         assert_eq!(
             integer_of(scalar_object(c.next(Kind::Uint).unwrap()).unwrap()),
@@ -353,7 +371,7 @@ mod tests {
         ));
         // An unsigned integer where a signed one is wanted: a non-negative
         // highlight id encodes as unsigned.
-        assert!(cursor(&[0x07u8]).next(Kind::Sint).is_ok());
+        assert!(cursor(&[0x07u8]).next(Kind::Int).is_ok());
         assert!(matches!(
             cursor(&[0xffu8]).next(Kind::Uint),
             Err(Halt::Invalid)
@@ -364,7 +382,7 @@ mod tests {
     fn take_hands_back_the_payload_and_advances() {
         let bytes = [0xa3u8, b'a', b'b', b'c'];
         let mut c = cursor(&bytes);
-        let len = c.next(Kind::Str).unwrap().len as usize;
+        let len = c.next(Kind::Str).unwrap().body_len() as usize;
         assert_eq!(len, 3);
         assert!(matches!(
             Cursor::new(c.data).take(len + 1),
@@ -381,14 +399,14 @@ mod tests {
         assert!(scalar_object(c.next(Kind::Nil).unwrap()).unwrap().is_nil());
 
         let mut c = cursor(&[0xc3u8]);
-        let boolean = scalar_object(c.next(Kind::Boolean).unwrap()).unwrap();
+        let boolean = scalar_object(c.next(Kind::Bool).unwrap()).unwrap();
         assert_eq!(boolean.as_boolean(), Some(true));
 
         // Both signs reach the same `Integer`, which is what `msgpackparse()`
         // and the RPC decoder agree on.
         let mut c = cursor(&[0xffu8]);
         assert_eq!(
-            integer_of(scalar_object(c.next(Kind::Sint).unwrap()).unwrap()),
+            integer_of(scalar_object(c.next(Kind::Int).unwrap()).unwrap()),
             Some(-1)
         );
         let mut c = cursor(&[0xcfu8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
@@ -412,10 +430,7 @@ mod tests {
         let mut c = cursor(&[0x7fu8]);
         assert_eq!(unpack_integer_token(c.next(Kind::Uint).unwrap()), Some(127));
         let mut c = cursor(&[0xd0u8, 0x80]);
-        assert_eq!(
-            unpack_integer_token(c.next(Kind::Sint).unwrap()),
-            Some(-128)
-        );
+        assert_eq!(unpack_integer_token(c.next(Kind::Int).unwrap()), Some(-128));
         // A string token carries no integer at all.
         let mut c = cursor(&[0xa0u8]);
         assert_eq!(unpack_integer_token(c.next(Kind::Str).unwrap()), None);

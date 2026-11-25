@@ -1,0 +1,31 @@
+[package]
+name = "nvim-msgpack"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "A streaming MessagePack codec: tokens, a resumable reader and writer, a depth-first object walk, and msgpack-RPC framing"
+# A port of libmpack, Copyright (c) 2016 Thiago de Arruda, under the MIT
+# license; the notice is reproduced in licenses/libmpack-LICENSE.txt. See
+# LICENSE.txt.
+license = "Apache-2.0 AND MIT"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "msgpack"
+
+# No dependencies: bytes in, tokens out, and back.
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

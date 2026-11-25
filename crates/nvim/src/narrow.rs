@@ -203,12 +203,6 @@ pub(crate) fn float_as_usize(n: f64) -> usize {
     n as usize
 }
 
-/// A `double` rounded to the nearest `float`, as the C's `(float)` does in
-/// range; out of range Rust answers an infinity where the C was undefined.
-pub(crate) fn float_as_f32(n: f64) -> f32 {
-    n as f32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

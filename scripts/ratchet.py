@@ -1211,9 +1211,7 @@ PERIMETER = {
 # library's interface and not transpiler residue. A type this tree defines
 # and only this tree reads does *not* qualify however C-shaped it looks --
 # `api/keysets.rs` is written through byte offsets by our own generated
-# keydict codec, `mpack/typedefs.rs` names a codec that was vendored and
-# ported rather than linked (docs/perimeter.md keeps `mpack/`'s codec outside
-# for the same reason), and `terminal/state.rs` is `repr(C)` only because the
+# keydict codec, and `terminal/state.rs` is `repr(C)` only because the
 # FFI-safety lint follows a pointer out of `Buffer`. All of those stay in `repr_c_editor_state`, where a rewrite is
 # still expected to retire them.
 FOREIGN_ABI_TYPES = {
@@ -2180,6 +2178,7 @@ DENY_CASTS = re.compile(r"#!\[deny\([^\]]*\bclippy::cast_lossless\b", re.DOTALL)
 CAST_ALLOW_FLOOR = {
     "crates/nvim/src/narrow.rs": "home: the named, documented narrowings",
     "crates/vterm/src/narrow.rs": "home: the emulator crate's named narrowings",
+    "crates/msgpack/src/narrow.rs": "home: a double as msgpack's integers and float",
     "crates/nvim/src/os/input.rs": "perimeter: option widths, mouse codes, key bytes (35)",
     "crates/nvim/src/os/fs/meta.rs": "perimeter: stat mode, xattr sizes (6)",
     "crates/nvim/src/lua/treesitter/ranges.rs": "perimeter: a Lua number as a TSPoint row (2)",
@@ -2249,11 +2248,6 @@ COPY_KEEPERS = {
     "crates/nvim/src/mouse/geom.rs::MousePos": "value",
     "crates/nvim/src/mouse/mod.rs::Landed": "value",
     "crates/nvim/src/move/page.rs::Saved": "value",
-    "crates/nvim/src/mpack/mpack_core.rs::TokBuf": "value",
-    "crates/nvim/src/mpack/rpc.rs::RpcMessage": "value",
-    "crates/nvim/src/mpack/rpc.rs::Slot": "value",
-    "crates/nvim/src/mpack/rpc.rs::Header": "value",
-    "crates/nvim/src/mpack/token.rs::Tok": "value",
     "crates/nvim/src/normal/showcmd.rs::ShowCmd": "value",
     "crates/nvim/src/normal/visual.rs::VisualSelection": "value",
     "crates/nvim/src/normal/visual.rs::VisualState": "value",

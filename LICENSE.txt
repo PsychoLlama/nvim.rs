@@ -206,7 +206,7 @@ The externally maintained libraries used by Neovim are:
   - Luv: Apache 2.0 license. Linked in as a library; not ported.
   - gettext
   - libiconv
-  - libmpack (ported to Rust as crates/nvim/src/mpack/): MIT license,
+  - libmpack (ported to Rust as crates/msgpack/): MIT license,
     Copyright (c) 2016 Thiago de Arruda; the notice is reproduced in
     licenses/libmpack-LICENSE.txt
   - libtermkey (ported to Rust as crates/termkey/): MIT license, Copyright

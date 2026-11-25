@@ -8,7 +8,7 @@
 use crate::types::api::MESSAGE_TYPE_NOTIFICATION;
 use core::ffi::c_int;
 
-use crate::mpack::token::Kind;
+use msgpack::Kind;
 
 // Parse stages. The unpacker resumes mid-message whenever the stream runs
 // out, so its position is one of these plus the byte offset it stopped at.
@@ -46,10 +46,10 @@ pub(crate) const GRID_LINE_WRAP: c_int = 16;
 /// is wanted (clients differ on which one they send for method names and
 /// cell contents), and an unsigned integer wherever a signed one is wanted
 /// (a non-negative highlight id encodes as unsigned).
-pub fn token_matches(expected: Kind, actual: Option<Kind>) -> bool {
-    actual == Some(expected)
-        || (expected == Kind::Str && actual == Some(Kind::Bin))
-        || (expected == Kind::Sint && actual == Some(Kind::Uint))
+pub fn token_matches(expected: Kind, actual: Kind) -> bool {
+    actual == expected
+        || (expected == Kind::Str && actual == Kind::Bin)
+        || (expected == Kind::Int && actual == Kind::Uint)
 }
 
 /// Whether a message header of `array_length` elements may carry this type.
@@ -122,12 +122,12 @@ mod tests {
 
     #[test]
     fn interchangeable_token_types() {
-        assert!(token_matches(Kind::Array, Some(Kind::Array)));
-        assert!(token_matches(Kind::Str, Some(Kind::Bin)));
-        assert!(!token_matches(Kind::Bin, Some(Kind::Str)));
-        assert!(token_matches(Kind::Sint, Some(Kind::Uint)));
-        assert!(!token_matches(Kind::Uint, Some(Kind::Sint)));
-        assert!(!token_matches(Kind::Array, Some(Kind::Map)));
+        assert!(token_matches(Kind::Array, Kind::Array));
+        assert!(token_matches(Kind::Str, Kind::Bin));
+        assert!(!token_matches(Kind::Bin, Kind::Str));
+        assert!(token_matches(Kind::Int, Kind::Uint));
+        assert!(!token_matches(Kind::Uint, Kind::Int));
+        assert!(!token_matches(Kind::Array, Kind::Map));
     }
 
     #[test]

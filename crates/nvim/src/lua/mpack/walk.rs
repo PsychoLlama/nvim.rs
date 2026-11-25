@@ -1,6 +1,6 @@
 //! The four walk callbacks: msgpack tokens to Lua values and back.
 //!
-//! [`crate::mpack::object`] drives a stack of nodes and calls in twice
+//! [`msgpack::Parser`] drives a stack of nodes and calls in twice
 //! per node — once descending, once ascending. These callbacks are what make
 //! it mean something: [`LuaDecoder`] builds Lua values from tokens,
 //! [`LuaEncoder`] reads tokens out of Lua values.
@@ -32,25 +32,13 @@ use super::{geti, is_nil_sentinel, objlen, push_nil_sentinel, reference, unrefer
 use crate::lua::abi::lua_Number;
 use crate::lua::ffi::{LUA_NOREF, LUA_REFNIL};
 use crate::lua::stack::{At, Kind, Raise, Stack};
-use crate::mpack::conv::{
-    mpack_pack_array, mpack_pack_bin, mpack_pack_boolean, mpack_pack_chunk, mpack_pack_ext,
-    mpack_pack_map, mpack_pack_nil, mpack_pack_number, mpack_pack_str, mpack_unpack_boolean,
-    mpack_unpack_number,
-};
-use crate::mpack::object::{Decode, Encode};
-use crate::mpack::token::{Kind as TokenKind, Tok};
+use msgpack::{Decode, Encode, Kind as TokenKind, Token};
 
 /// The references a node holds: its object, and a map's pending key (or,
 /// encoding, the key `lua_next` resumes from).
 pub type NodeRefs = [c_int; 2];
 
-type Node = crate::mpack::object::Node<NodeRefs>;
-
-/// A node's token kind; `None` (no token yet) orders below every kind, as
-/// the C's 0 did against the `MPACK_TOKEN_*` numbers.
-fn kind(node: &Node) -> Option<TokenKind> {
-    node.tok.kind
-}
+type Node = msgpack::Node<NodeRefs>;
 
 /// Why a walk stopped: what the binding raises once the codec returns.
 #[derive(Debug)]
@@ -115,16 +103,16 @@ impl<'s> LuaDecoder<'s> {
 
 impl Decode<NodeRefs> for LuaDecoder<'_> {
     /// A decoded token becomes a Lua value.
-    fn enter(&mut self, tok: Tok, parents: &mut [Node], chunk: &[u8]) -> NodeRefs {
+    fn enter(&mut self, token: Token, parents: &mut [Node], chunk: &[u8]) -> NodeRefs {
         let mut refs = NodeRefs::default();
         let stack = &mut *self.stack;
-        match tok.kind {
-            Some(TokenKind::Nil) => push_nil_sentinel(stack),
-            Some(TokenKind::Boolean) => stack.push_boolean(mpack_unpack_boolean(tok)),
-            Some(TokenKind::Uint | TokenKind::Sint | TokenKind::Float) => {
-                stack.push_number(mpack_unpack_number(tok));
+        match token {
+            Token::Nil => push_nil_sentinel(stack),
+            Token::Bool(value) => stack.push_boolean(value),
+            Token::Uint(_) | Token::Int(_) | Token::Float(_) => {
+                stack.push_number(token.as_number().expect("a number token"));
             }
-            Some(TokenKind::Chunk) => {
+            Token::Chunk(_) => {
                 // A blob's body arrives in pieces; the parent's `pos` is how
                 // much of it has landed. The buffer was sized by the header
                 // token, which is the frame below this one.
@@ -133,21 +121,20 @@ impl Decode<NodeRefs> for LuaDecoder<'_> {
                 self.buffer.truncate(offset);
                 self.buffer.extend_from_slice(chunk);
             }
-            Some(TokenKind::Bin | TokenKind::Str | TokenKind::Ext) => {
+            Token::Bin(len) | Token::Str(len) | Token::Ext { len, .. } => {
                 // Only the header is known here; `exit` pushes the string
                 // once every chunk has been copied in.
                 // The length is the input's claim; the chunks grow the
                 // buffer as they land.
                 self.buffer.clear();
-                self.buffer.reserve((tok.len as usize).min(CLAIM_STEP));
+                self.buffer.reserve((len as usize).min(CLAIM_STEP));
             }
-            Some(TokenKind::Array | TokenKind::Map) => {
+            Token::Array(_) | Token::Map(_) => {
                 // The container has to outlive this call, so it goes into the
                 // private table and the node keeps the reference.
                 stack.new_table(0, 0);
                 refs[0] = reference(stack, self.reg);
             }
-            _ => {}
         }
         refs
     }
@@ -160,14 +147,13 @@ impl Decode<NodeRefs> for LuaDecoder<'_> {
             return;
         }
         let reg = self.reg;
-        let tok = node.tok;
-        match kind(&node) {
-            Some(TokenKind::Bin | TokenKind::Str | TokenKind::Ext) => {
+        match node.token {
+            Token::Bin(_) | Token::Str(_) | Token::Ext { .. } => {
                 self.stack.push_bytes(&self.buffer);
                 self.buffer.clear();
-                if kind(&node) == Some(TokenKind::Ext)
+                if let Token::Ext { ty, .. } = node.token
                     && self.ext != LUA_NOREF
-                    && !self.apply_ext_handler(tok.lo.cast_signed())
+                    && !self.apply_ext_handler(c_int::from(ty))
                 {
                     // The handler failed: the walk stops here, the string
                     // goes, and the parent is left as it is.
@@ -175,13 +161,13 @@ impl Decode<NodeRefs> for LuaDecoder<'_> {
                     return;
                 }
             }
-            Some(TokenKind::Array | TokenKind::Map) => {
+            Token::Array(_) | Token::Map(_) => {
                 // Take the container back out of the private table.
                 geti(self.stack, reg, node.data[0]);
                 unreference(self.stack, reg, node.data[0]);
                 // A map that never saw a key is an *empty dict*, not an empty
                 // list; the `vim.empty_dict()` metatable is what says so.
-                if !node.key_visited && kind(&node) == Some(TokenKind::Map) {
+                if !node.key_visited && node.kind() == TokenKind::Map {
                     geti(self.stack, reg, self.mtdict); // [table, mtdict]
                     self.stack.set_metatable(At::from_top(2)); // [table]
                 }
@@ -192,7 +178,7 @@ impl Decode<NodeRefs> for LuaDecoder<'_> {
         // Chunks are consumed by their blob and a blob's parent sees only the
         // finished string, so only a container adopts what is on top.
         if let Some(parent) = parents.last_mut()
-            && kind(parent) < Some(TokenKind::Bin)
+            && parent.kind().is_container()
         {
             store_in_parent(self.stack, reg, parent);
         }
@@ -237,14 +223,14 @@ impl LuaDecoder<'_> {
 /// Stack in `[value]`, out `[]`.
 fn store_in_parent(stack: &mut Stack, reg: At, parent: &mut Node) {
     geti(stack, reg, parent.data[0]); // [value, container]
-    if kind(parent) == Some(TokenKind::Array) {
+    if parent.kind() == TokenKind::Array {
         // `pos` was bumped past this element by the pop, so it is already
         // the one-based index.
         stack.push_number(parent.pos as lua_Number);
         stack.push_value(At::from_top(3));
         stack.set_table(At::from_top(3));
     } else {
-        debug_assert_eq!(kind(parent), Some(TokenKind::Map));
+        debug_assert_eq!(parent.kind(), TokenKind::Map);
         if parent.key_visited {
             // This value is a key; park it until its value arrives.
             stack.push_value(At::from_top(2));
@@ -305,7 +291,7 @@ impl<'s> LuaEncoder<'s> {
 impl Encode<NodeRefs> for LuaEncoder<'_> {
     /// A Lua value becomes the token that opens it.
     ///
-    /// Nothing is written here — the token goes into `node.tok` and the walk
+    /// Nothing is written here — the token goes into `node.token` and the walk
     /// hands it to the writer. A container is opened and its elements are
     /// fetched on later calls, which is what makes encoding suspendable too.
     fn enter(&mut self, node: &mut Node, parents: &mut [Node]) {
@@ -322,21 +308,19 @@ impl Encode<NodeRefs> for LuaEncoder<'_> {
         // [value]
         let value_type = self.stack.kind(At::TOP);
         match value_type {
-            Kind::Boolean => {
-                node.tok = mpack_pack_boolean(u32::from(self.stack.to_boolean(At::TOP)))
-            }
-            Kind::Number => node.tok = mpack_pack_number(self.stack.to_number(At::TOP)),
+            Kind::Boolean => node.token = Token::Bool(self.stack.to_boolean(At::TOP)),
+            Kind::Number => node.token = Token::number(self.stack.to_number(At::TOP)),
             Kind::String => {
                 let binary = self.is_binary();
                 let len = objlen(self.stack, None);
-                node.tok = if binary {
-                    mpack_pack_bin(len)
+                node.token = if binary {
+                    Token::Bin(len)
                 } else {
-                    mpack_pack_str(len)
+                    Token::Str(len)
                 };
             }
             Kind::Table => self.pack_table(node, parents),
-            Kind::Userdata if is_nil_sentinel(self.stack, At::TOP) => node.tok = mpack_pack_nil(),
+            Kind::Userdata if is_nil_sentinel(self.stack, At::TOP) => node.token = Token::Nil,
             _ => self.fail(Failure::Message(match value_type {
                 // `"can't serialize object of type %d"`, of `lua_type`.
                 Kind::None => "can't serialize object of type -1",
@@ -355,9 +339,9 @@ impl Encode<NodeRefs> for LuaEncoder<'_> {
     /// Release the references a finished node holds.
     fn exit(&mut self, node: Node, _parents: &mut [Node]) {
         // A chunk borrows its parent's string and never took a reference.
-        if kind(&node) != Some(TokenKind::Chunk) {
+        if node.kind() != TokenKind::Chunk {
             unreference(self.stack, self.reg, node.data[0]);
-            if kind(&node) == Some(TokenKind::Map) {
+            if node.kind() == TokenKind::Map {
                 unreference(self.stack, self.reg, node.data[1]);
             }
         }
@@ -370,7 +354,7 @@ impl Encode<NodeRefs> for LuaEncoder<'_> {
         let parent = parents.last().expect("a chunk has a parent");
         geti(self.stack, self.reg, parent.data[0]); // [string]
         let bytes = self.stack.string(At::TOP).unwrap_or_default();
-        let len = bytes.len().min(parent.tok.len as usize);
+        let len = bytes.len().min(parent.token.body_len() as usize);
         self.chunk.clear();
         self.chunk.extend_from_slice(&bytes[..len]);
         self.stack.pop(1);
@@ -436,7 +420,7 @@ impl LuaEncoder<'_> {
         for ancestor in parents.iter().rev() {
             geti(self.stack, reg, ancestor.data[0]);
             if self.stack.raw_equal(At::TOP, At::from_top(2)) {
-                node.tok = mpack_pack_nil();
+                node.token = Token::Nil;
                 self.stack.pop(2);
                 push_nil_sentinel(self.stack);
                 return;
@@ -449,9 +433,9 @@ impl LuaEncoder<'_> {
         let mut is_array = !is_empty_dict;
         let len = objlen(self.stack, Some(&mut is_array));
         if is_array {
-            node.tok = mpack_pack_array(len);
+            node.token = Token::Array(len);
         } else {
-            node.tok = mpack_pack_map(len);
+            node.token = Token::Map(len);
             // `lua_next` starts from nil.
             node.data[1] = LUA_REFNIL;
         }
@@ -502,7 +486,10 @@ impl LuaEncoder<'_> {
             self.fail(Failure::Message(message));
             return true;
         }
-        node.tok = mpack_pack_ext(float_as_int(ext), objlen(stack, None));
+        node.token = Token::Ext {
+            ty: u8::try_from(float_as_int(ext)).expect("an integer between 0 and 127"),
+            len: objlen(stack, None),
+        };
         // Leave only the returned string, where the table was.
         stack.replace(At::from_top(5));
         stack.pop(3);
@@ -515,19 +502,19 @@ impl LuaEncoder<'_> {
 ///
 /// Answers false for the chunk case, where the node is already complete.
 fn next_child(stack: &mut Stack, reg: At, parent: &mut Node, node: &mut Node) -> bool {
-    if kind(parent) > Some(TokenKind::Map) {
+    if parent.kind().has_body() {
         // A string is written as one chunk node borrowing the Lua string's
         // own bytes, which stay alive because the parent's reference does;
         // `chunk` reads them.
-        node.tok = mpack_pack_chunk(parent.tok.len);
+        node.token = Token::Chunk(parent.token.body_len());
         return false;
     }
     geti(stack, reg, parent.data[0]); // [parent]
 
-    if kind(parent) == Some(TokenKind::Array) {
+    if parent.kind() == TokenKind::Array {
         stack.push_number((parent.pos + 1) as lua_Number);
         stack.get_table(At::from_top(2)); // [parent, element]
-    } else if kind(parent) == Some(TokenKind::Map) {
+    } else if parent.kind() == TokenKind::Map {
         // `lua_next` resumes from the previous key, which is parked in the
         // private table precisely because this call is not the last.
         geti(stack, reg, parent.data[1]); // [parent, prev key]

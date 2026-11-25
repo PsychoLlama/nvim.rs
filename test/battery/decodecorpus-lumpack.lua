@@ -1,5 +1,5 @@
--- decodediff section 4: `vim.mpack`, i.e. crates/nvim/src/mpack/ (5
--- files, ~4,000 lines), which B15-11 rewrites.
+-- decodediff section 4: `vim.mpack`, i.e. crates/msgpack/ behind its Lua binding
+-- (crates/nvim/src/lua/mpack/).
 --
 -- The existing msgpack corpus drives `msgpackparse()`, the *Vimscript*
 -- front end in eval/decode.rs.  `vim.mpack` is the vendored libmpack

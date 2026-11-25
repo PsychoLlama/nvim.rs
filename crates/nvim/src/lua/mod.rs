@@ -9,6 +9,7 @@ pub mod base64;
 pub mod converter;
 pub mod executor;
 pub mod ffi;
+pub mod mpack;
 pub mod secure;
 pub mod spell;
 pub mod stack;

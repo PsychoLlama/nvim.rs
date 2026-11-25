@@ -50,6 +50,10 @@ nvim-unicode = { path = "../unicode" }
 # Keys, their `<>` notation and their `K_SPECIAL` bytes, asking a host
 # the editor implements (`keycodes/mod.rs`); a crate of this repo's own.
 nvim-keys = { path = "../keys" }
+# The MessagePack codec (tokens, the resumable reader and writer, the
+# object walk, msgpack-RPC envelopes) under `vim.mpack`, the RPC unpacker,
+# ShaDa and `msgpackparse()`; a crate of this repo's own.
+nvim-msgpack = { path = "../msgpack" }
 # The expression parser behind `nvim_parse_expression()` and the colouring
 # of `<C-r>=`, and Vim's number-literal reader, which `charset` re-exports;
 # a crate of this repo's own.

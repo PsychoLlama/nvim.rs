@@ -297,4 +297,62 @@ describe('lua vim.mpack', function()
       end)
     )
   end)
+
+  -- An Unpacker grows its parser when a value nests deeper than it; the
+  -- token that did not fit is read again, which upstream does from the wrong
+  -- place for a string (it segfaults).
+  it('unpacks a string nested as deep as the parser', function()
+    eq(
+      { 32, 'abc', 37, 64, 'abc' },
+      exec_lua(function()
+        local function depth(x)
+          local d = 0
+          while type(x) == 'table' do
+            x, d = x[1], d + 1
+          end
+          return d, x
+        end
+        local u = vim.mpack.Unpacker()
+        local value, pos = u(string.rep('\145', 32) .. '\163abc')
+        local d1, s1 = depth(value)
+        -- Split inside the header of the string that does not fit.
+        local doc = string.rep('\145', 64) .. '\218\0\3abc'
+        local u2 = vim.mpack.Unpacker()
+        local first = u2(doc:sub(1, 65))
+        assert(first == nil)
+        local d2, s2 = depth((u2(doc:sub(66))))
+        return { d1, s1, pos, d2, s2 }
+      end)
+    )
+  end)
+
+  it('frames msgpack-rpc envelopes', function()
+    eq(
+      {
+        '\148\0\0',
+        '\148\0\1',
+        '\148\1\7',
+        '\147\2',
+        { 'response', 'second', 4 },
+        { 'request', 300, 6 },
+        { 'notification', vim.NIL, 3 },
+        false,
+      },
+      exec_lua(function()
+        local s = vim.mpack.Session()
+        local r1, r2 = s:request('first'), s:request('second')
+        local nothing = pcall(s.receive, vim.mpack.Session(), '\148\1\0')
+        return {
+          r1,
+          r2,
+          s:reply(7),
+          s:notify(),
+          { s:receive('\148\1\1') },
+          { s:receive('\148\0\205\1\44') },
+          { s:receive('\147\2') },
+          nothing,
+        }
+      end)
+    )
+  end)
 end)

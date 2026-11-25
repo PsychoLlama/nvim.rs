@@ -95,7 +95,6 @@ pub mod message;
 pub(crate) mod message_fmt;
 pub(crate) mod mouse;
 pub mod r#move;
-pub mod mpack;
 pub mod msgpack_rpc;
 pub(crate) mod narrow;
 pub(crate) mod normal;

@@ -16,7 +16,7 @@
 //! regressions (#25184). Its third case — the width
 //! `mpack_pack_number` picks at each signed boundary (#37202) — is pure
 //! arithmetic over a token, so it went in beside `pack_number` itself in
-//! `mpack/token.rs` and took the unsigned boundaries with it.
+//! `crates/msgpack/src/token.rs` and took the unsigned boundaries with it.
 
 #![cfg(not(miri))]
 

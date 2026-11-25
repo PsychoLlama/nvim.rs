@@ -11,12 +11,12 @@ use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{NumBuf, tv_list_alloc};
 use crate::event::rstream::ARENA_BLOCK_SIZE;
 use crate::message_fmt::msg_bytes;
-use crate::mpack::mpack_core::Stop;
 use crate::msgpack_rpc::packer::pack_to_bytes;
 use crate::semsg;
 use crate::types::{LIST_LEN_MAY_KNOW, List, TypVal, VAR_BLOB, VAR_LIST, VAR_STRING, VAR_UNKNOWN};
 use core::ffi::CStr;
 use core::fmt::Write as _;
+use msgpack::Stop;
 
 /// `json_decode({expr})` — parse JSON from a String, or from a List of
 /// lines joined by NLs.
