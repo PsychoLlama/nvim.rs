@@ -196,6 +196,7 @@ timeout -k 5 "$LIMIT" \
 status=$?
 set -e
 
+# `:undo` says how long ago the change was, which reads the machine's load.
 scrub() { # in out
   sed -E \
     -e "s#$WORK#<WORK>#g" \
@@ -205,6 +206,7 @@ scrub() { # in out
     -e 's#0x[0-9a-f]+#<ADDR>#g' \
     -e 's#\.rs:[0-9]+:[0-9]+#.rs:<LINE>#g' \
     -e 's#\.rs:[0-9]+#.rs:<LINE>#g' \
+    -e 's/[0-9]+ (second|minute|hour|day)s? ago/N ago/g' \
     <"$1" >"$2"
 }
 
