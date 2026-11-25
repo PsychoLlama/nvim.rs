@@ -10,8 +10,7 @@
 
 use super::Rows;
 use super::term::{CSI, Setup, Term, cat};
-use crate::keycodes::VTermModifier;
-use crate::vterm::{VTERM_MOD_ALT, VTERM_MOD_CTRL, VTERM_MOD_NONE, VTERM_MOD_SHIFT};
+use crate::keyboard::Modifiers;
 
 const PROTOCOLS: [(&str, &str); 4] = [
     ("x10", ""),
@@ -27,12 +26,12 @@ const REPORTING: [(&str, &str); 4] = [
     ("off", "?1000l"),
 ];
 
-const MODIFIERS: [(&str, VTermModifier); 5] = [
-    ("none", VTERM_MOD_NONE),
-    ("shift", VTERM_MOD_SHIFT),
-    ("alt", VTERM_MOD_ALT),
-    ("ctrl", VTERM_MOD_CTRL),
-    ("all", 7),
+const MODIFIERS: [(&str, Modifiers); 5] = [
+    ("none", Modifiers::NONE),
+    ("shift", Modifiers::SHIFT),
+    ("alt", Modifiers::ALT),
+    ("ctrl", Modifiers::CTRL),
+    ("all", Modifiers::from_bits(7)),
 ];
 
 /// The order the protocol modes are switched in.
@@ -58,7 +57,7 @@ pub(super) fn run(rows: &mut Rows) {
                 for button in [1, 2, 3, 4, 5, 8] {
                     let mut term = Term::new(Setup::state());
                     term.write(cat![CSI, mode, select]);
-                    term.vt.mouse_move(2, 3, VTERM_MOD_NONE);
+                    term.vt.mouse_move(2, 3, Modifiers::NONE);
                     term.forget();
                     term.vt.mouse_button(button, true, mods);
                     term.vt.mouse_button(button, false, mods);
@@ -68,7 +67,7 @@ pub(super) fn run(rows: &mut Rows) {
                 }
                 let mut term = Term::new(Setup::state());
                 term.write(cat![CSI, mode, select]);
-                term.vt.mouse_move(1, 1, VTERM_MOD_NONE);
+                term.vt.mouse_move(1, 1, Modifiers::NONE);
                 term.forget();
                 term.vt.mouse_move(4, 9, mods);
                 let label = format!("v7/move/{protocol}/{reporting}/{modifier}");
@@ -76,8 +75,8 @@ pub(super) fn run(rows: &mut Rows) {
 
                 let mut term = Term::new(Setup::state());
                 term.write(cat![CSI, mode, select]);
-                term.vt.mouse_move(1, 1, VTERM_MOD_NONE);
-                term.vt.mouse_button(1, true, VTERM_MOD_NONE);
+                term.vt.mouse_move(1, 1, Modifiers::NONE);
+                term.vt.mouse_button(1, true, Modifiers::NONE);
                 term.forget();
                 term.vt.mouse_move(3, 7, mods);
                 term.vt.mouse_button(1, false, mods);
@@ -91,8 +90,8 @@ pub(super) fn run(rows: &mut Rows) {
             let mut term = Term::new(Setup::state().size(6, 20));
             term.write(cat![CSI, "?1003h", select]);
             term.forget();
-            term.vt.mouse_move(at, at, VTERM_MOD_NONE);
-            term.vt.mouse_button(1, true, VTERM_MOD_NONE);
+            term.vt.mouse_move(at, at, Modifiers::NONE);
+            term.vt.mouse_button(1, true, Modifiers::NONE);
             rows.state(format!("v7/pos/{protocol}/{at}_{at}"), &term, "");
         }
     }
@@ -105,8 +104,8 @@ pub(super) fn run(rows: &mut Rows) {
             term.write(cat![CSI, seq]);
         }
         term.forget();
-        term.vt.mouse_move(5, 5, VTERM_MOD_NONE);
-        term.vt.mouse_button(1, true, VTERM_MOD_NONE);
+        term.vt.mouse_move(5, 5, Modifiers::NONE);
+        term.vt.mouse_button(1, true, Modifiers::NONE);
         rows.state(format!("v7/proto/{name}"), &term, "");
     }
 }

@@ -13,67 +13,54 @@
 #![forbid(unsafe_code)]
 
 use crate::narrow::as_index;
-use crate::narrow::len_as_int;
-use core::ffi::c_int;
 
 use crate::encoding::Charset;
-use crate::host::{Csi, Fragment, ParserHandler, Value};
+use crate::host::{Csi, Fragment, ParserHandler};
 use crate::internal::{
-    VTermEncodingInstance, VTermKeyEncodingFlags, VTermKeyEncodingStack, VTermPen,
+    EncodingInstance, KeyEncodingFlags, KeyEncodingStack, MouseProtocol, SavedCursor, StateMode,
+    StringScratch,
 };
 use crate::pen::init_pen;
-use crate::types::{
-    VTermPos, VTermProp, VTermRect, VTermState, VTermState_mode, VTermState_saved,
-    VTermState_saved_mode, VTermState_selection, VTermState_tmp, VTermState_tmp_selection,
-};
-use crate::vterm::{
-    MOUSE_X10, VTERM_PROP_ALTSCREEN, VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE,
-    VTERM_PROP_CURSORVISIBLE, VTERM_PROP_FOCUSREPORT, VTERM_PROP_ICONNAME, VTERM_PROP_MOUSE,
-    VTERM_PROP_MOUSE_DRAG, VTERM_PROP_MOUSE_MOVE, VTERM_PROP_REVERSE, VTERM_PROP_SYNCOUTPUT,
-    VTERM_PROP_THEMEUPDATES, VTERM_PROP_TITLE,
-};
+use crate::types::{CellAttrs, CursorShape, MouseMode, Pen, Pos, Prop, Rect};
 use crate::{csi, dcs, selection, text};
 
-use super::{MOUSE_WANT_CLICK, MOUSE_WANT_DRAG, MOUSE_WANT_MOVE, StateCx, StateOwned};
+use super::{State, StateCx, StateOwned};
 
 /// A leader or intermediate run, of which only a single byte means anything
 /// here, so two bytes decide it.
-fn two_bytes(bytes: Option<&core::ffi::CStr>) -> [u8; 2] {
-    match bytes.map(core::ffi::CStr::to_bytes) {
-        None | Some([]) => [0, 0],
-        Some([only]) => [*only, 0],
-        Some([first, second, ..]) => [*first, *second],
+fn two_bytes(bytes: &[u8]) -> [u8; 2] {
+    match bytes {
+        [] => [0, 0],
+        [only] => [*only, 0],
+        [first, second, ..] => [*first, *second],
     }
 }
 
 /// A pen with every attribute off and both colours unset.
-const fn blank_pen() -> VTermPen {
-    VTermPen {
+const fn blank_pen() -> Pen {
+    Pen {
         fg: crate::color::UNSET,
         bg: crate::color::UNSET,
         uri: 0,
-        bold_underline_italic_blink_reverse_conceal_strike_font_small_baseline_dim_overline: [0; 3],
+        attrs: CellAttrs::NONE,
     }
 }
 
 // ------------------------------------------------------------------ lifetime
 
-impl VTermState {
+impl State {
     /// A state machine for a terminal `rows` by `cols`, with its power-on
     /// settings.
-    pub(crate) fn new(rows: c_int, cols: c_int) -> Self {
-        let no_flags = VTermKeyEncodingFlags {
-            disambiguate_report_events_report_alternate_report_all_keys_report_associated: [0; 1],
-        };
-        let no_charset = VTermEncodingInstance {
+    pub(crate) fn new(rows: i32, cols: i32) -> Self {
+        let no_charset = EncodingInstance {
             enc: None,
             data: [0; 16],
         };
-        let mut state = VTermState {
+        let mut state = State {
             rows,
             cols,
-            pos: VTermPos { row: 0, col: 0 },
-            at_phantom: 0,
+            pos: Pos { row: 0, col: 0 },
+            at_phantom: false,
             scrollregion_top: 0,
             scrollregion_bottom: 0,
             scrollregion_left: 0,
@@ -82,19 +69,17 @@ impl VTermState {
             mouse_col: 0,
             mouse_row: 0,
             mouse_buttons: 0,
-            mouse_flags: 0,
-            mouse_protocol: MOUSE_X10,
+            mouse_mode: MouseMode::None,
+            mouse_protocol: MouseProtocol::X10,
             grapheme_buf: [0; 32],
             grapheme_len: 0,
             grapheme_last: 0,
             grapheme_state: 0,
             combine_width: 0,
-            combine_pos: VTermPos { row: -1, col: 0 },
-            mode: VTermState_mode {
-                keypad_cursor_autowrap_insert_newline_cursor_visible_cursor_blink_cursor_shape_alt_screen_origin_screen_leftrightmargin_bracketpaste_report_focus_theme_updates_synchronized_output: [0; 3],
-            },
+            combine_pos: Pos { row: -1, col: 0 },
+            mode: StateMode::default(),
             encoding: [no_charset; 4],
-            encoding_utf8: VTermEncodingInstance {
+            encoding_utf8: EncodingInstance {
                 enc: Some(Charset::Utf8),
                 data: [0; 16],
             },
@@ -105,29 +90,19 @@ impl VTermState {
             default_fg: crate::color::UNSET,
             default_bg: crate::color::UNSET,
             colors: [crate::color::UNSET; 16],
-            bold_is_highbright: 0,
-            protected_cell: [0; 1],
-            saved: VTermState_saved {
-                pos: VTermPos { row: 0, col: 0 },
+            bold_is_highbright: false,
+            protected_cell: false,
+            saved: SavedCursor {
+                pos: Pos { row: 0, col: 0 },
                 pen: blank_pen(),
-                mode: VTermState_saved_mode {
-                    cursor_visible_cursor_blink_cursor_shape: [0; 1],
-                },
+                cursor_visible: false,
+                cursor_blink: false,
+                cursor_shape: CursorShape::Unset,
             },
-            tmp: VTermState_tmp {
-                selection: VTermState_tmp_selection {
-                    mask: 0,
-                    state: [0; 1],
-                    request_tail: [0; 1],
-                    recvpartial: 0,
-                    sendpartial: 0,
-                },
-            },
-            selection: VTermState_selection {
-                buflen: 0,
-            },
-            key_encoding_stacks: [(); 2].map(|()| VTermKeyEncodingStack {
-                items: [no_flags; 16],
+            tmp: StringScratch::new(),
+            selection_buflen: 0,
+            key_encoding_stacks: [(); 2].map(|()| KeyEncodingStack {
+                items: [KeyEncodingFlags::default(); 16],
                 size: 1,
             }),
         };
@@ -146,7 +121,7 @@ impl ParserHandler for StateCx<'_> {
     /// Decodes a run of input bytes through the live character set and prints
     /// the graphemes it yields. Answers how many input bytes were consumed,
     /// which is short of the run when it ends part-way through a sequence.
-    fn text(&mut self, bytes: &[u8]) -> Option<c_int> {
+    fn text(&mut self, bytes: &[u8]) -> Option<usize> {
         // A high bit selects the right-hand set, a single shift overrides
         // both, and any slot designated UTF-8 collapses onto the one shared
         // decoder so that a multi-byte sequence can span calls.
@@ -189,22 +164,22 @@ impl ParserHandler for StateCx<'_> {
             text::print(self, &scratch[..got]);
         }
         self.scratch = scratch;
-        Some(len_as_int(eaten))
+        Some(eaten)
     }
 
-    fn control(&mut self, control: u8) -> Option<c_int> {
+    fn control(&mut self, control: u8) -> Option<bool> {
         if text::control(self, control) {
-            return Some(1);
+            return Some(true);
         }
         let taken = self.with_fallbacks(|fallbacks, _| fallbacks.control(control));
-        Some(c_int::from(taken.is_some_and(|taken| taken != 0)))
+        Some(taken == Some(true))
     }
 
-    fn escape(&mut self, sequence: &[u8]) -> Option<c_int> {
-        Some(text::escape(self, sequence))
+    fn escape(&mut self, sequence: &[u8]) -> Option<bool> {
+        Some(text::escape(self, sequence) != 0)
     }
 
-    fn csi(&mut self, csi: &Csi<'_>) -> Option<c_int> {
+    fn csi(&mut self, csi: &Csi<'_>) -> Option<bool> {
         let outcome = csi::dispatch(
             self,
             two_bytes(csi.leader),
@@ -213,49 +188,49 @@ impl ParserHandler for StateCx<'_> {
             csi.command,
         );
         match outcome {
-            csi::Outcome::Handled => Some(1),
-            csi::Outcome::Ignored => Some(0),
+            csi::Outcome::Handled => Some(true),
+            csi::Outcome::Ignored => Some(false),
             csi::Outcome::Unrecognised => {
                 let taken = self.with_fallbacks(|fallbacks, _| fallbacks.csi(csi));
-                Some(c_int::from(taken.is_some_and(|taken| taken != 0)))
+                Some(taken == Some(true))
             }
         }
     }
 
     /// Upstream offers every OSC to the fallback, even the ones it handled
     /// itself, and reports only what the fallback made of it.
-    fn osc(&mut self, command: c_int, frag: Fragment<'_>) -> Option<c_int> {
+    fn osc(&mut self, command: i32, frag: Fragment<'_>) -> Option<bool> {
         selection::osc(self, command, frag);
         let taken = self.with_fallbacks(|fallbacks, state| fallbacks.osc(command, frag, state));
-        Some(c_int::from(taken.is_some_and(|taken| taken != 0)))
+        Some(taken == Some(true))
     }
 
-    fn dcs(&mut self, command: &[u8], frag: Fragment<'_>) -> Option<c_int> {
+    fn dcs(&mut self, command: &[u8], frag: Fragment<'_>) -> Option<bool> {
         if dcs::device_control(self, command, frag) {
-            return Some(1);
+            return Some(true);
         }
         let taken = self.with_fallbacks(|fallbacks, _| fallbacks.dcs(command, frag));
-        Some(c_int::from(taken.is_some_and(|taken| taken != 0)))
+        Some(taken == Some(true))
     }
 
     // APC, PM and SOS carry nothing this terminal understands, so each only
     // reaches for its own fallback.
-    fn apc(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn apc(&mut self, frag: Fragment<'_>) -> Option<bool> {
         let taken = self.with_fallbacks(|fallbacks, _| fallbacks.apc(frag));
-        Some(c_int::from(taken.is_some_and(|taken| taken != 0)))
+        Some(taken == Some(true))
     }
 
-    fn pm(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn pm(&mut self, frag: Fragment<'_>) -> Option<bool> {
         let taken = self.with_fallbacks(|fallbacks, _| fallbacks.pm(frag));
-        Some(c_int::from(taken.is_some_and(|taken| taken != 0)))
+        Some(taken == Some(true))
     }
 
-    fn sos(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn sos(&mut self, frag: Fragment<'_>) -> Option<bool> {
         let taken = self.with_fallbacks(|fallbacks, _| fallbacks.sos(frag));
-        Some(c_int::from(taken.is_some_and(|taken| taken != 0)))
+        Some(taken == Some(true))
     }
 
-    fn resize(&mut self, rows: c_int, cols: c_int) -> Option<c_int> {
+    fn resize(&mut self, rows: i32, cols: i32) -> Option<bool> {
         StateCx::resize(self, rows, cols)
     }
 }
@@ -266,24 +241,21 @@ impl StateCx<'_> {
     /// Applies a terminal property, offering it to the consumer first, which
     /// may refuse it. Refusal matters most for the alternate screen: the
     /// state must not believe it switched if the screen did not.
-    pub(crate) fn set_termprop(&mut self, prop: VTermProp, val: &Value<'_>) -> bool {
-        if !self.offer_termprop(prop, val) {
+    pub(crate) fn set_termprop(&mut self, prop: Prop<'_>) -> bool {
+        if !self.offer_termprop(prop) {
             return false;
         }
-        let boolean = val.int().cast_unsigned();
-        let number = val.int();
         match prop {
-            // Titles are passed straight through, never stored.
-            VTERM_PROP_TITLE | VTERM_PROP_ICONNAME => {}
-            VTERM_PROP_CURSORVISIBLE => self.mode.set_cursor_visible(boolean),
-            VTERM_PROP_CURSORBLINK => self.mode.set_cursor_blink(boolean),
-            VTERM_PROP_CURSORSHAPE => self.mode.set_cursor_shape(number.cast_unsigned()),
-            VTERM_PROP_REVERSE => self.mode.set_screen(boolean),
-            VTERM_PROP_ALTSCREEN => {
-                self.mode.set_alt_screen(boolean);
+            Prop::Title(_) | Prop::IconName(_) => {}
+            Prop::CursorVisible(on) => self.mode.cursor_visible = on,
+            Prop::CursorBlink(on) => self.mode.cursor_blink = on,
+            Prop::CursorShape(shape) => self.mode.cursor_shape = shape,
+            Prop::Reverse(on) => self.mode.screen = on,
+            Prop::AltScreen(on) => {
+                self.mode.alt_screen = on;
                 self.follow_active_buffer();
-                if self.mode.alt_screen() != 0 {
-                    let rect = VTermRect {
+                if on {
+                    let rect = Rect {
                         start_row: 0,
                         end_row: self.rows,
                         start_col: 0,
@@ -292,22 +264,10 @@ impl StateCx<'_> {
                     self.erase(rect, false);
                 }
             }
-            VTERM_PROP_MOUSE => {
-                self.mouse_flags = 0;
-                if number != 0 {
-                    self.mouse_flags |= MOUSE_WANT_CLICK;
-                }
-                if number == VTERM_PROP_MOUSE_DRAG {
-                    self.mouse_flags |= MOUSE_WANT_DRAG;
-                }
-                if number == VTERM_PROP_MOUSE_MOVE {
-                    self.mouse_flags |= MOUSE_WANT_MOVE;
-                }
-            }
-            VTERM_PROP_FOCUSREPORT => self.mode.set_report_focus(boolean),
-            VTERM_PROP_THEMEUPDATES => self.mode.set_theme_updates(boolean),
-            VTERM_PROP_SYNCOUTPUT => self.mode.set_synchronized_output(boolean),
-            _ => return false,
+            Prop::Mouse(mode) => self.mouse_mode = mode,
+            Prop::FocusReport(on) => self.mode.report_focus = on,
+            Prop::ThemeUpdates(on) => self.mode.theme_updates = on,
+            Prop::SyncOutput(on) => self.mode.synchronized_output = on,
         }
         true
     }

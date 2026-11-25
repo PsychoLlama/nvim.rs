@@ -11,8 +11,7 @@
 
 use super::Rows;
 use super::term::{CSI, ESC, Setup, Term, cat};
-use crate::keycodes::VTermKey;
-use crate::vterm::{VTERM_KEY_FUNCTION_0, VTERM_KEY_KP_0};
+use crate::keyboard::{KEY_FUNCTION_0, KEY_KP_0, Key, Modifiers};
 
 const NAMED_KEYS: [&str; 15] = [
     "NONE",
@@ -64,16 +63,18 @@ const CHARS: [(&str, u32); 24] = [
     ("past-max", 0x0011_0000),
 ];
 
-/// Every key the encoder knows, and one past the keypad's end.
-fn keys() -> Vec<(String, VTermKey)> {
-    let mut keys: Vec<(String, VTermKey)> = Vec::new();
+/// Every key the encoder knows, and one past the keypad's end, by the
+/// number libvterm gave it. A number with no key behind it (`NONE`,
+/// `PAST_END`) is a key press that never happens.
+fn keys() -> Vec<(String, u32)> {
+    let mut keys: Vec<(String, u32)> = Vec::new();
     keys.extend(
         (0..)
             .zip(NAMED_KEYS)
             .map(|(key, name)| (name.to_owned(), key)),
     );
-    keys.extend((1..=20).map(|number| (format!("F{number}"), VTERM_KEY_FUNCTION_0 + number)));
-    let keypad = (VTERM_KEY_KP_0..).zip(KEYPAD_NAMES);
+    keys.extend((1..=20).map(|number| (format!("F{number}"), KEY_FUNCTION_0 + number)));
+    let keypad = (KEY_KP_0..).zip(KEYPAD_NAMES);
     keys.extend(keypad.map(|(key, name)| (format!("KP_{name}"), key)));
     keys.push(("PAST_END".to_owned(), 1024));
     keys
@@ -92,7 +93,9 @@ pub(super) fn run(rows: &mut Rows) {
                 let mut term = Term::new(Setup::state());
                 term.write(&before);
                 term.forget();
-                term.vt.keyboard_key(*key, mods);
+                if let Some(key) = Key::from_code(*key) {
+                    term.vt.keyboard_key(key, Modifiers::from_bits(mods));
+                }
                 let label = format!("v8/key/{setup_name}/{key_name}/m{mods}");
                 rows.state(label, &term, "");
             }
@@ -108,7 +111,8 @@ pub(super) fn run(rows: &mut Rows) {
                 let mut term = Term::new(Setup::state());
                 term.write(&before);
                 term.forget();
-                term.vt.keyboard_unichar(codepoint, mods);
+                term.vt
+                    .keyboard_unichar(codepoint, Modifiers::from_bits(mods));
                 let label = format!("v8/uni/{setup_name}/{char_name}/m{mods}");
                 rows.state(label, &term, "");
             }
@@ -123,7 +127,7 @@ pub(super) fn run(rows: &mut Rows) {
         term.write(before);
         term.forget();
         term.vt.keyboard_start_paste();
-        term.vt.keyboard_unichar(97, 0);
+        term.vt.keyboard_unichar(97, Modifiers::NONE);
         term.vt.keyboard_end_paste();
         rows.state(format!("v8/paste/{name}"), &term, "");
     }

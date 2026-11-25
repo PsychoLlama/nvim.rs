@@ -1,188 +1,47 @@
 //! The terminal object: its size, the buffer replies are collected in, and
 //! the storage its state machine and screen are built out of.
 //!
-//! This is also where the vocabulary the rest of the subtree shares lives —
-//! the property, attribute and selection numbers, and the parser's states.
-//!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
 //! license; the notice is reproduced in licenses/libvterm-LICENSE.txt.
 
 #![forbid(unsafe_code)]
 
-use core::ffi::{c_int, c_uint};
-
 use crate::host::{
-    Fallbacks, Glyphs, NoParserHandler, ParserHandler, ScreenHost, SelectionHost, StateHost, Value,
+    Fallbacks, Glyphs, NoParserHandler, ParserHandler, ScreenHost, SelectionHost, StateHost,
 };
-use crate::internal::{VTermParserState, VTermPen};
-use crate::keycodes::{VTermKey, VTermModifier};
+use crate::internal::{ParserBlock, TerminalMode};
 use crate::output::EscapeSeq;
-use crate::pen::{convert_color_to_rgb, set_palette_color};
-use crate::screen::ScreenRow;
-use crate::state::StateCx;
-use crate::types::{
-    ParserScratch, ScreenCell, VTerm, VTerm_mode, VTerm_parser, VTermAttr, VTermColor,
-    VTermDamageSize, VTermLineInfo, VTermPos, VTermProp, VTermRect, VTermScreen, VTermScreenCell,
-    VTermSelectionMask, VTermState, VTermState_mouse_protocol, VTermState_tmp_selection_state,
-    VTermTerminator, VTermValueType,
-};
+use crate::pen::{resolve_color, set_palette_color};
+use crate::screen::{Screen, ScreenRow};
+use crate::state::{State, StateCx};
+use crate::types::{Cell, Color, Damage, LineInfo, Pen, Pos, Prop, Rect};
 use crate::{mode, parser};
 
-/// How much of the screen a single damaged cell is reported as.
-pub const VTERM_DAMAGE_CELL: VTermDamageSize = 0;
-pub const VTERM_DAMAGE_ROW: VTermDamageSize = 1;
-pub const VTERM_DAMAGE_SCREEN: VTermDamageSize = 2;
-pub const VTERM_DAMAGE_SCROLL: VTermDamageSize = 3;
-/// How a control string was ended.
-pub const VTERM_TERMINATOR_BEL: VTermTerminator = 0;
-pub const VTERM_TERMINATOR_ST: VTermTerminator = 1;
+/// The libvterm version this emulator was ported from, which is what it
+/// answers a version query (XTVERSION) with.
+pub(crate) const VERSION_MAJOR: i32 = 0;
+pub(crate) const VERSION_MINOR: i32 = 3;
 
-/// The properties a consumer is told about.
-pub const VTERM_PROP_CURSORVISIBLE: VTermProp = 1;
-pub const VTERM_PROP_CURSORBLINK: VTermProp = 2;
-pub const VTERM_PROP_ALTSCREEN: VTermProp = 3;
-pub const VTERM_PROP_TITLE: VTermProp = 4;
-pub const VTERM_PROP_ICONNAME: VTermProp = 5;
-pub const VTERM_PROP_REVERSE: VTermProp = 6;
-pub const VTERM_PROP_CURSORSHAPE: VTermProp = 7;
-pub const VTERM_PROP_MOUSE: VTermProp = 8;
-pub const VTERM_PROP_FOCUSREPORT: VTermProp = 9;
-pub const VTERM_PROP_THEMEUPDATES: VTermProp = 10;
-pub const VTERM_PROP_SYNCOUTPUT: VTermProp = 11;
-pub const VTERM_N_PROPS: VTermProp = 12;
-
-/// Which selection buffer an OSC 52 names. The eight cut buffers run upwards
-/// from `CUT0`.
-pub const VTERM_SELECTION_CLIPBOARD: VTermSelectionMask = 1;
-pub const VTERM_SELECTION_PRIMARY: VTermSelectionMask = 2;
-pub const VTERM_SELECTION_SECONDARY: VTermSelectionMask = 4;
-pub const VTERM_SELECTION_SELECT: VTermSelectionMask = 8;
-pub const VTERM_SELECTION_CUT0: VTermSelectionMask = 16;
-
-/// How far an OSC 52 has been read.
-pub const SELECTION_INITIAL: VTermState_tmp_selection_state = 0;
-pub const SELECTION_SELECTED: VTermState_tmp_selection_state = 1;
-pub const SELECTION_QUERY: VTermState_tmp_selection_state = 2;
-pub const SELECTION_SET_INITIAL: VTermState_tmp_selection_state = 3;
-pub const SELECTION_SET: VTermState_tmp_selection_state = 4;
-pub const SELECTION_INVALID: VTermState_tmp_selection_state = 5;
-
-/// How pointer events are encoded on the wire.
-pub const MOUSE_X10: VTermState_mouse_protocol = 0;
-/// X10 with the three bytes UTF-8 encoded, lifting the 223-column ceiling.
-pub const MOUSE_UTF8: VTermState_mouse_protocol = 1;
-/// Decimal fields plus a final `M`/`m` distinguishing press from release.
-pub const MOUSE_SGR: VTermState_mouse_protocol = 2;
-/// rxvt's decimal variant, which cannot distinguish which button was released.
-pub const MOUSE_RXVT: VTermState_mouse_protocol = 3;
-
-/// The pen attributes a consumer is told about.
-pub const VTERM_ATTR_BOLD: VTermAttr = 1;
-pub const VTERM_ATTR_UNDERLINE: VTermAttr = 2;
-pub const VTERM_ATTR_ITALIC: VTermAttr = 3;
-pub const VTERM_ATTR_BLINK: VTermAttr = 4;
-pub const VTERM_ATTR_REVERSE: VTermAttr = 5;
-pub const VTERM_ATTR_CONCEAL: VTermAttr = 6;
-pub const VTERM_ATTR_STRIKE: VTermAttr = 7;
-pub const VTERM_ATTR_FONT: VTermAttr = 8;
-pub const VTERM_ATTR_FOREGROUND: VTermAttr = 9;
-pub const VTERM_ATTR_BACKGROUND: VTermAttr = 10;
-pub const VTERM_ATTR_SMALL: VTermAttr = 11;
-pub const VTERM_ATTR_BASELINE: VTermAttr = 12;
-pub const VTERM_ATTR_URI: VTermAttr = 13;
-pub const VTERM_ATTR_DIM: VTermAttr = 14;
-pub const VTERM_ATTR_OVERLINE: VTermAttr = 15;
-pub const VTERM_N_ATTRS: VTermAttr = 16;
-
-/// Where the escape-sequence parser is in a sequence. Everything from
-/// `OSC_COMMAND` down collects a control string.
-pub const NORMAL: VTermParserState = 0;
-pub const OSC_COMMAND: VTermParserState = 5;
-pub const OSC: VTermParserState = 6;
-pub const APC: VTermParserState = 8;
-pub const PM: VTermParserState = 9;
-pub const SOS: VTermParserState = 10;
-
-/// What a `VTermValue` holds, which the attribute or property it accompanies
-/// decides.
-pub const VTERM_VALUETYPE_BOOL: VTermValueType = 1;
-pub const VTERM_VALUETYPE_INT: VTermValueType = 2;
-pub const VTERM_VALUETYPE_STRING: VTermValueType = 3;
-pub const VTERM_VALUETYPE_COLOR: VTermValueType = 4;
-pub const VTERM_N_VALUETYPES: VTermValueType = 5;
-/// The libvterm version this emulator was ported from.
-pub const VTERM_VERSION_MAJOR: c_int = 0;
-pub const VTERM_VERSION_MINOR: c_int = 3;
-/// The emulator's key names, from libvterm's `VTermKey`.
-pub const VTERM_KEY_NONE: VTermKey = 0;
-pub const VTERM_KEY_ENTER: VTermKey = 1;
-pub const VTERM_KEY_TAB: VTermKey = 2;
-pub const VTERM_KEY_BACKSPACE: VTermKey = 3;
-pub const VTERM_KEY_ESCAPE: VTermKey = 4;
-pub const VTERM_KEY_UP: VTermKey = 5;
-pub const VTERM_KEY_DOWN: VTermKey = 6;
-pub const VTERM_KEY_LEFT: VTermKey = 7;
-pub const VTERM_KEY_RIGHT: VTermKey = 8;
-pub const VTERM_KEY_INS: VTermKey = 9;
-pub const VTERM_KEY_DEL: VTermKey = 10;
-pub const VTERM_KEY_HOME: VTermKey = 11;
-pub const VTERM_KEY_END: VTermKey = 12;
-pub const VTERM_KEY_PAGEUP: VTermKey = 13;
-pub const VTERM_KEY_PAGEDOWN: VTermKey = 14;
-pub const VTERM_KEY_FUNCTION_0: VTermKey = 256;
-pub const VTERM_KEY_FUNCTION_MAX: VTermKey = 511;
-pub const VTERM_KEY_KP_0: VTermKey = 512;
-pub const VTERM_KEY_KP_1: VTermKey = 513;
-pub const VTERM_KEY_KP_2: VTermKey = 514;
-pub const VTERM_KEY_KP_3: VTermKey = 515;
-pub const VTERM_KEY_KP_4: VTermKey = 516;
-pub const VTERM_KEY_KP_5: VTermKey = 517;
-pub const VTERM_KEY_KP_6: VTermKey = 518;
-pub const VTERM_KEY_KP_7: VTermKey = 519;
-pub const VTERM_KEY_KP_8: VTermKey = 520;
-pub const VTERM_KEY_KP_9: VTermKey = 521;
-pub const VTERM_KEY_KP_MULT: VTermKey = 522;
-pub const VTERM_KEY_KP_PLUS: VTermKey = 523;
-pub const VTERM_KEY_KP_MINUS: VTermKey = 525;
-pub const VTERM_KEY_KP_PERIOD: VTermKey = 526;
-pub const VTERM_KEY_KP_DIVIDE: VTermKey = 527;
-pub const VTERM_KEY_KP_ENTER: VTermKey = 528;
-/// The modifier bits a key or mouse event carries.
-pub const VTERM_MOD_NONE: VTermModifier = 0;
-pub const VTERM_MOD_SHIFT: VTermModifier = 1;
-pub const VTERM_MOD_ALT: VTermModifier = 2;
-pub const VTERM_MOD_CTRL: VTermModifier = 4;
-/// How a `VTermColor` is to be read, and which default it stands for.
+/// A terminal: the parser, and -- once asked for -- the state machine it
+/// drives and the screen that paints.
 ///
-/// Bit 0 of the type byte says which representation is live. Bits 1-2 mark
-/// a colour as *being* the terminal's default foreground or background,
-/// which keeps it out of an SGR report entirely.
-pub const VTERM_COLOR_RGB: u8 = 0;
-pub const VTERM_COLOR_INDEXED: u8 = 1;
-pub const VTERM_COLOR_TYPE_MASK: u8 = 1;
-pub const VTERM_COLOR_DEFAULT_FG: u8 = 2;
-pub const VTERM_COLOR_DEFAULT_BG: u8 = 4;
-pub const VTERM_COLOR_DEFAULT_MASK: u8 = 6;
-/// The underline styles a cell's pen can ask for.
-pub const VTERM_UNDERLINE_OFF: c_uint = 0;
-pub const VTERM_UNDERLINE_SINGLE: c_uint = 1;
-pub const VTERM_UNDERLINE_DOUBLE: c_uint = 2;
-pub const VTERM_UNDERLINE_CURLY: c_uint = 3;
-/// Superscript/subscript positioning of a cell's glyph.
-pub const VTERM_BASELINE_NORMAL: c_uint = 0;
-pub const VTERM_BASELINE_RAISE: c_uint = 1;
-pub const VTERM_BASELINE_LOWER: c_uint = 2;
-/// The values the cursor-shape and mouse termprops take.
-pub const VTERM_PROP_MOUSE_NONE: c_int = 0;
-pub const VTERM_PROP_CURSORSHAPE_BLOCK: c_int = 1;
-pub const VTERM_PROP_MOUSE_CLICK: c_int = 1;
-pub const VTERM_PROP_CURSORSHAPE_UNDERLINE: c_int = 2;
-pub const VTERM_PROP_MOUSE_DRAG: c_int = 2;
-pub const VTERM_PROP_CURSORSHAPE_BAR_LEFT: c_int = 3;
-pub const VTERM_PROP_MOUSE_MOVE: c_int = 3;
+/// Bytes a program wrote go in through [`Terminal::write`]; what the
+/// terminal answers comes out of the sink given to
+/// [`Terminal::set_output`]; and what there is to draw is reported to the
+/// host installed at the layer of its choosing
+/// ([`Terminal::set_screen_host`], [`Terminal::set_state_host`],
+/// [`Terminal::set_parser_handler`]).
+#[derive(Debug)]
+pub struct Terminal {
+    rows: i32,
+    cols: i32,
+    pub(crate) mode: TerminalMode,
+    pub(crate) parser: ParserBlock,
+    pub(crate) inner: Box<TerminalInner>,
+}
 
 /// How much room the reply buffer and the text decoder's scratch get.
-const VTERM_BUFFER_SIZE: usize = 4096;
+const BUFFER_SIZE: usize = 4096;
 
 /// A host's reply sink.
 pub(crate) type ReplySink = Box<dyn FnMut(&[u8])>;
@@ -222,7 +81,7 @@ impl Output {
         match &mut self.sink {
             OutputSink::Host(sink) => sink(bytes),
             OutputSink::Buffer => {
-                if bytes.len() <= VTERM_BUFFER_SIZE - self.buffer.len() {
+                if bytes.len() <= BUFFER_SIZE - self.buffer.len() {
                     self.buffer.extend_from_slice(bytes);
                 }
             }
@@ -252,12 +111,12 @@ impl core::fmt::Debug for ParserTarget {
 
 /// What a terminal owns on the heap.
 #[derive(Debug)]
-pub(crate) struct VTermInner {
+pub(crate) struct TerminalInner {
     pub(crate) output: Output,
     /// Where the text decoder writes codepoints, sized as libvterm's scratch.
     scratch: Box<[u32]>,
-    pub(crate) state: Option<Box<VTermState>>,
-    pub(crate) screen: Option<Box<VTermScreen>>,
+    pub(crate) state: Option<Box<State>>,
+    pub(crate) screen: Option<Box<Screen>>,
     pub(crate) parser_target: ParserTarget,
     /// The host's answers about text: see [`Glyphs`].
     glyphs: Box<dyn Glyphs>,
@@ -266,10 +125,10 @@ pub(crate) struct VTermInner {
 /// The state machine's view of `inner`, borrowing the mode bits beside it:
 /// what every entry point that drives the state machine builds first.
 pub(crate) fn state_cx<'a>(
-    mode: &'a mut VTerm_mode,
-    inner: &'a mut VTermInner,
+    mode: &'a mut TerminalMode,
+    inner: &'a mut TerminalInner,
 ) -> Option<StateCx<'a>> {
-    let VTermInner {
+    let TerminalInner {
         output,
         scratch,
         state,
@@ -288,38 +147,23 @@ pub(crate) fn state_cx<'a>(
     ))
 }
 
-impl VTerm {
+impl Terminal {
     /// A terminal `rows` by `cols`, with no state machine or screen yet --
-    /// those are built on first ask by [`VTerm::obtain_state`] and
-    /// [`VTerm::obtain_screen`]. `glyphs` is what it asks about the text it
+    /// those are built on first ask by [`Terminal::obtain_state`] and
+    /// [`Terminal::obtain_screen`]. `glyphs` is what it asks about the text it
     /// prints.
-    pub fn new(rows: c_int, cols: c_int, glyphs: Box<dyn Glyphs>) -> Box<VTerm> {
-        Box::new(VTerm {
+    pub fn new(rows: i32, cols: i32, glyphs: Box<dyn Glyphs>) -> Box<Terminal> {
+        Box::new(Terminal {
             rows,
             cols,
-            mode: VTerm_mode {
-                utf8_ctrl8bit: [0; 1],
-            },
-            parser: VTerm_parser {
-                state: NORMAL,
-                in_esc: [0; 1],
-                intermedlen: 0,
-                intermed: [0; 16],
-                v: ParserScratch {
-                    leaderlen: 0,
-                    leader: [0; 16],
-                    argi: 0,
-                    args: [0; 32],
-                },
-                string_initial: false,
-                emit_nul: false,
-            },
-            inner: Box::new(VTermInner {
+            mode: TerminalMode::default(),
+            parser: ParserBlock::new(),
+            inner: Box::new(TerminalInner {
                 output: Output {
                     sink: OutputSink::Buffer,
-                    buffer: Vec::with_capacity(VTERM_BUFFER_SIZE),
+                    buffer: Vec::with_capacity(BUFFER_SIZE),
                 },
-                scratch: vec![0; VTERM_BUFFER_SIZE / size_of::<u32>()].into_boxed_slice(),
+                scratch: vec![0; BUFFER_SIZE / size_of::<u32>()].into_boxed_slice(),
                 state: None,
                 screen: None,
                 parser_target: ParserTarget::None,
@@ -329,13 +173,13 @@ impl VTerm {
     }
 
     /// The terminal's size, rows first.
-    pub fn size(&self) -> (c_int, c_int) {
+    pub fn size(&self) -> (i32, i32) {
         (self.rows, self.cols)
     }
 
     /// Resizes the terminal, telling the parser's consumer so that it can
     /// move the cursor and the screen contents. A degenerate size is refused.
-    pub fn set_size(&mut self, rows: c_int, cols: c_int) {
+    pub fn set_size(&mut self, rows: i32, cols: i32) {
         if rows < 1 || cols < 1 {
             return;
         }
@@ -356,7 +200,7 @@ impl VTerm {
 
     /// Selects whether input bytes are decoded as UTF-8.
     pub fn set_utf8(&mut self, utf8: bool) {
-        self.mode.set_utf8(c_uint::from(utf8));
+        self.mode.utf8 = utf8;
     }
 
     /// Installs where the terminal's replies go: the bytes a real terminal
@@ -366,7 +210,7 @@ impl VTerm {
         self.set_output_sink(OutputSink::Host(Box::new(sink)));
     }
 
-    /// [`VTerm::set_output`], for any kind of sink.
+    /// [`Terminal::set_output`], for any kind of sink.
     pub(crate) fn set_output_sink(&mut self, sink: OutputSink) {
         self.inner.output.sink = sink;
     }
@@ -381,60 +225,54 @@ impl VTerm {
     /// Has the state machine paint through `host` in place of the
     /// terminal's own screen: see [`StateHost`].
     pub fn set_state_host(&mut self, host: Option<Box<dyn StateHost>>) {
-        self.obtain_state().set_host(host);
+        self.ensure_state().set_host(host);
     }
 
     /// Returns the state machine to its power-on settings (`hard`) or to
     /// what a soft reset (DECSTR) leaves, creating it if need be.
     pub fn state_reset(&mut self, hard: bool) {
-        self.obtain_state();
+        self.ensure_state();
         if let Some(mut state) = self.state_cx() {
             mode::reset(&mut state, hard);
         }
     }
 
     /// Where the cursor is; the origin before there is a state machine.
-    pub fn cursor_pos(&self) -> VTermPos {
+    pub fn cursor_pos(&self) -> Pos {
         self.inner
             .state
             .as_deref()
-            .map_or(VTermPos { row: 0, col: 0 }, |state| state.pos)
+            .map_or(Pos { row: 0, col: 0 }, |state| state.pos)
     }
 
     /// The double-width, double-height and continuation marks of `row`.
-    pub fn line_info(&self, row: c_int) -> Option<VTermLineInfo> {
+    pub fn line_info(&self, row: i32) -> Option<LineInfo> {
         let state = self.inner.state.as_deref()?;
         state.lineinfo().get(usize::try_from(row).ok()?).copied()
     }
 
     /// The pen text is being drawn with.
-    pub fn pen(&self) -> Option<&VTermPen> {
+    pub fn pen(&self) -> Option<&Pen> {
         self.inner.state.as_deref().map(|state| &state.pen)
     }
 
     /// Whether a bold colour from the low eight is drawn as its bright
     /// counterpart.
     pub fn set_bold_highbright(&mut self, on: bool) {
-        self.obtain_state().bold_is_highbright = c_int::from(on);
+        self.ensure_state().bold_is_highbright = on;
     }
 
-    /// The screen's cell at `pos` as it is stored: its glyph (0 for a blank,
-    /// `Glyph::MAX` behind a double-width one) and the pen it was drawn
-    /// with. [`VTerm::get_cell`] is the same cell resolved for display.
-    pub fn stored_cell(&self, pos: VTermPos) -> Option<&ScreenCell> {
-        self.inner.screen.as_deref()?.cell(pos.row, pos.col)
-    }
-
-    /// Feeds bytes of the child's output to the parser, which reports what it
-    /// recognises to its consumer.
-    pub fn input_write(&mut self, bytes: &[u8]) {
-        let VTerm {
+    /// Feeds the terminal bytes a program wrote for it. The parser reports
+    /// what it recognises to its consumer -- the state machine, once there
+    /// is one -- before this returns.
+    pub fn write(&mut self, bytes: &[u8]) {
+        let Terminal {
             mode,
             parser,
             inner,
             ..
         } = self;
-        let utf8 = mode.utf8() != 0;
+        let utf8 = mode.utf8;
         match &mut inner.parser_target {
             ParserTarget::None => parser::write(parser, utf8, bytes, &mut NoParserHandler),
             ParserTarget::Host(handler) => parser::write(parser, utf8, bytes, &mut **handler),
@@ -445,11 +283,28 @@ impl VTerm {
         }
     }
 
-    /// The terminal's state machine, created and wired to the parser on
-    /// first ask.
-    pub fn obtain_state(&mut self) -> &mut VTermState {
+    /// Builds the terminal's state machine and wires it to the parser, if
+    /// that has not happened yet. A terminal that never asks stays a bare
+    /// parser.
+    pub fn obtain_state(&mut self) {
+        self.ensure_state();
+    }
+
+    /// Builds the terminal's screen and installs it as the state machine's
+    /// consumer (building that too), if that has not happened yet.
+    pub fn obtain_screen(&mut self) {
+        self.ensure_screen();
+    }
+
+    /// Whether the screen reflows its lines when the terminal is resized.
+    pub fn set_reflow(&mut self, reflow: bool) {
+        self.ensure_screen().enable_reflow(reflow);
+    }
+
+    /// The state machine, created and wired to the parser on first ask.
+    pub(crate) fn ensure_state(&mut self) -> &mut State {
         if self.inner.state.is_none() {
-            let state = VTermState::new(self.rows, self.cols);
+            let state = State::new(self.rows, self.cols);
             self.inner.state = Some(Box::new(state));
             self.inner.parser_target = ParserTarget::State;
         }
@@ -459,13 +314,13 @@ impl VTerm {
             .expect("the state machine was just made")
     }
 
-    /// The terminal's screen, created on first ask and installed as its state
-    /// machine's consumer.
-    pub fn obtain_screen(&mut self) -> &mut VTermScreen {
+    /// The screen, created on first ask and installed as the state machine's
+    /// consumer.
+    pub(crate) fn ensure_screen(&mut self) -> &mut Screen {
         if self.inner.screen.is_none() {
-            let screen = VTermScreen::new(self.rows, self.cols);
+            let screen = Screen::new(self.rows, self.cols);
             self.inner.screen = Some(Box::new(screen));
-            self.obtain_state().attach_screen();
+            self.ensure_state().attach_screen();
         }
         self.inner
             .screen
@@ -480,7 +335,7 @@ impl VTerm {
     }
 
     /// The terminal's screen, if it has one.
-    pub(crate) fn screen_mut(&mut self) -> Option<&mut VTermScreen> {
+    pub(crate) fn screen_mut(&mut self) -> Option<&mut Screen> {
         self.inner.screen.as_deref_mut()
     }
 
@@ -513,7 +368,7 @@ impl VTerm {
 
 // ------------------------------------------------- the front for the editor
 
-impl VTerm {
+impl Terminal {
     /// Allocates the screen's alternate buffer, at the terminal's size.
     pub fn screen_enable_altscreen(&mut self) {
         let (rows, cols) = self.size();
@@ -524,19 +379,19 @@ impl VTerm {
 
     /// Installs what the screen reports to.
     pub fn set_screen_host(&mut self, host: Box<dyn ScreenHost>) {
-        self.obtain_screen().set_host(Some(host));
+        self.ensure_screen().set_host(Some(host));
     }
 
     /// Installs what the state machine offers the sequences it does not
     /// recognise to; `None` has it drop them.
     pub fn set_fallbacks(&mut self, fallbacks: Option<Box<dyn Fallbacks>>) {
-        self.obtain_state().set_fallbacks(fallbacks);
+        self.ensure_state().set_fallbacks(fallbacks);
     }
 
     /// Installs OSC 52 handling, decoding through a staging buffer of
     /// `buflen` bytes.
     pub fn set_selection_host(&mut self, host: Box<dyn SelectionHost>, buflen: usize) {
-        self.obtain_state().set_selection(Some(host), buflen);
+        self.ensure_state().set_selection(Some(host), buflen);
     }
 
     /// Hands the screen's host everything held back by the merge level.
@@ -547,43 +402,42 @@ impl VTerm {
     }
 
     /// Changes how the screen batches damage.
-    pub fn set_damage_merge(&mut self, size: VTermDamageSize) {
+    pub fn set_damage_merge(&mut self, size: Damage) {
         if let Some(screen) = self.screen_mut() {
             screen.set_damage_merge(size);
         }
     }
 
-    /// The reported form of the screen's cell at `pos`, into `out`; false,
-    /// leaving `out` alone, outside the screen.
-    pub fn get_cell(&self, pos: VTermPos, out: &mut VTermScreenCell) -> bool {
-        self.inner
-            .screen
-            .as_deref()
-            .is_some_and(|screen| screen.export_cell(pos, out) != 0)
+    /// The screen's cell at `pos` as a host draws it; `None` outside the
+    /// screen, or before there is one.
+    pub fn cell(&self, pos: Pos) -> Option<Cell> {
+        self.inner.screen.as_deref()?.export_cell(pos)
     }
 
     /// Row `row` of the screen, to read cells out of; `None` outside it or
     /// before there is a screen.
-    pub fn screen_row(&self, row: c_int) -> Option<ScreenRow<'_>> {
+    pub fn screen_row(&self, row: i32) -> Option<ScreenRow<'_>> {
         self.inner.screen.as_deref()?.row(row)
     }
 
     /// Repaints one of the sixteen ANSI palette slots.
-    pub fn set_palette_color(&mut self, index: c_int, color: &VTermColor) {
-        set_palette_color(self.obtain_state(), index, color);
+    pub fn set_palette_color(&mut self, index: i32, color: Color) {
+        set_palette_color(self.ensure_state(), index, color);
     }
 
-    /// `color` resolved against the palette to a literal colour.
-    pub fn rgb_of(&mut self, mut color: VTermColor) -> VTermColor {
-        convert_color_to_rgb(self.obtain_state(), &mut color);
-        color
+    /// `color` as the palette resolves it, with neither default mark: the
+    /// literal colour a palette slot holds, or `color` itself if it was
+    /// literal already. Resolves one step, so a slot the host repainted
+    /// with another slot's number answers that number.
+    pub fn resolve_color(&mut self, color: Color) -> Color {
+        resolve_color(self.ensure_state(), color)
     }
 
     /// Applies a terminal property; false if the screen refused it.
-    pub fn set_termprop(&mut self, prop: VTermProp, val: Value<'_>) -> bool {
-        self.obtain_state();
+    pub fn set_termprop(&mut self, prop: Prop<'_>) -> bool {
+        self.ensure_state();
         self.state_cx()
-            .is_some_and(|mut state| state.set_termprop(prop, &val))
+            .is_some_and(|mut state| state.set_termprop(prop))
     }
 
     /// Sets what a primary device attributes query (DA1, `CSI c`) is answered
@@ -591,7 +445,7 @@ impl VTerm {
     /// until a host says otherwise. An answer too long for a reply is not
     /// sent at all.
     pub fn set_primary_device_attr(&mut self, attr: &[u8]) {
-        self.obtain_state().owned.primary_device_attr = attr.to_vec();
+        self.ensure_state().owned.primary_device_attr = attr.to_vec();
     }
 
     /// Tells the child whether its window has focus, if it asked to hear.
@@ -602,36 +456,18 @@ impl VTerm {
     }
 }
 
-/// What a `VTermValue` accompanying `attr` holds.
-pub(crate) fn attr_value_type(attr: VTermAttr) -> VTermValueType {
-    match attr {
-        VTERM_ATTR_UNDERLINE | VTERM_ATTR_FONT | VTERM_ATTR_BASELINE | VTERM_ATTR_URI => {
-            VTERM_VALUETYPE_INT
-        }
-        VTERM_ATTR_FOREGROUND | VTERM_ATTR_BACKGROUND => VTERM_VALUETYPE_COLOR,
-        VTERM_ATTR_BOLD | VTERM_ATTR_ITALIC | VTERM_ATTR_BLINK | VTERM_ATTR_REVERSE
-        | VTERM_ATTR_CONCEAL | VTERM_ATTR_STRIKE | VTERM_ATTR_SMALL | VTERM_ATTR_DIM
-        | VTERM_ATTR_OVERLINE => VTERM_VALUETYPE_BOOL,
-        _ => 0,
-    }
-}
-
 /// The two primitives a scroll can be driven out of, for a consumer that
 /// does not take the whole scroll itself.
 pub(crate) trait ScrollTarget {
     /// Moves the cells of `src` to `dest`.
-    fn moverect(&mut self, dest: VTermRect, src: VTermRect);
+    fn move_rect(&mut self, dest: Rect, src: Rect);
     /// Blanks `rect`.
-    fn erase(&mut self, rect: VTermRect);
+    fn erase(&mut self, rect: Rect);
 }
 
 /// The two rectangles a scroll moves between, or `None` when the shift is at
 /// least as large as the rectangle and nothing survives it.
-fn scroll_split(
-    rect: VTermRect,
-    downward: c_int,
-    rightward: c_int,
-) -> Option<(VTermRect, VTermRect)> {
+fn scroll_split(rect: Rect, downward: i32, rightward: i32) -> Option<(Rect, Rect)> {
     if downward.abs() >= rect.end_row - rect.start_row
         || rightward.abs() >= rect.end_col - rect.start_col
     {
@@ -659,13 +495,13 @@ fn scroll_split(
             rect.start_row..rect.end_row + downward,
         )
     };
-    let dest = VTermRect {
+    let dest = Rect {
         start_row: dest_rows.start,
         end_row: dest_rows.end,
         start_col: dest_cols.start,
         end_col: dest_cols.end,
     };
-    let src = VTermRect {
+    let src = Rect {
         start_row: src_rows.start,
         end_row: src_rows.end,
         start_col: src_cols.start,
@@ -675,7 +511,7 @@ fn scroll_split(
 }
 
 /// The part of `rect` the scroll leaves behind, which has to be erased.
-fn scroll_vacated(mut rect: VTermRect, downward: c_int, rightward: c_int) -> VTermRect {
+fn scroll_vacated(mut rect: Rect, downward: i32, rightward: i32) -> Rect {
     if downward > 0 {
         rect.start_row = rect.end_row - downward;
     } else if downward < 0 {
@@ -691,16 +527,16 @@ fn scroll_vacated(mut rect: VTermRect, downward: c_int, rightward: c_int) -> VTe
 
 /// Drives a scroll out of a consumer's move and erase primitives.
 pub(crate) fn scroll_rect(
-    rect: VTermRect,
-    downward: c_int,
-    rightward: c_int,
+    rect: Rect,
+    downward: i32,
+    rightward: i32,
     target: &mut impl ScrollTarget,
 ) {
     let Some((dest, src)) = scroll_split(rect, downward, rightward) else {
         target.erase(rect);
         return;
     };
-    target.moverect(dest, src);
+    target.move_rect(dest, src);
     target.erase(scroll_vacated(rect, downward, rightward));
 }
 
@@ -708,8 +544,8 @@ pub(crate) fn scroll_rect(
 mod tests {
     use super::*;
 
-    fn rect(start_row: c_int, end_row: c_int, start_col: c_int, end_col: c_int) -> VTermRect {
-        VTermRect {
+    fn rect(start_row: i32, end_row: i32, start_col: i32, end_col: i32) -> Rect {
+        Rect {
             start_row,
             end_row,
             start_col,
@@ -744,12 +580,12 @@ mod tests {
 
     /// A terminal with a screen, `rows` by `cols`, set up as `:terminal`
     /// sets up its own.
-    fn screen_term(rows: c_int, cols: c_int) -> Box<VTerm> {
-        let mut vt = VTerm::new(rows, cols, Box::new(crate::host::PlainGlyphs));
+    fn screen_term(rows: i32, cols: i32) -> Box<Terminal> {
+        let mut vt = Terminal::new(rows, cols, Box::new(crate::host::PlainGlyphs));
         vt.set_utf8(true);
-        vt.obtain_screen();
+        vt.ensure_screen();
         vt.screen_enable_altscreen();
-        vt.obtain_screen().enable_reflow(true);
+        vt.ensure_screen().enable_reflow(true);
         vt.screen_reset(true);
         vt
     }
@@ -757,40 +593,27 @@ mod tests {
     #[test]
     fn a_cursor_saved_below_a_shrunk_screen_is_restored_onto_it() {
         let mut vt = screen_term(12, 20);
-        vt.input_write(b"\x1b[12;20H\x1b7");
+        vt.write(b"\x1b[12;20H\x1b7");
         vt.set_size(5, 10);
-        vt.input_write(b"\x1b8x");
-        let pos = vt.obtain_state().pos;
+        vt.write(b"\x1b8x");
+        let pos = vt.ensure_state().pos;
         assert_eq!((pos.row, pos.col), (4, 9));
     }
 
     #[test]
     fn a_margin_left_past_a_shrunk_screen_drops_the_region() {
         let mut vt = screen_term(12, 66);
-        vt.input_write(b"\x1b[7r");
+        vt.write(b"\x1b[7r");
         vt.set_size(4, 81);
-        vt.input_write(&[b'x'; 400]);
-        let state = vt.obtain_state();
+        vt.write(&[b'x'; 400]);
+        let state = vt.ensure_state();
         assert_eq!((state.scrollregion_top, state.scrollregion_bottom), (0, -1));
 
         let mut vt = screen_term(4, 20);
-        vt.input_write(b"\x1b[?69h\x1b[15s");
+        vt.write(b"\x1b[?69h\x1b[15s");
         vt.set_size(4, 10);
-        vt.input_write(&[b'x'; 100]);
-        let state = vt.obtain_state();
+        vt.write(&[b'x'; 100]);
+        let state = vt.ensure_state();
         assert_eq!((state.scrollregion_left, state.scrollregion_right), (0, -1));
-    }
-
-    #[test]
-    fn every_attribute_reports_the_kind_of_value_it_carries() {
-        assert_eq!(attr_value_type(VTERM_ATTR_BOLD), VTERM_VALUETYPE_BOOL);
-        assert_eq!(attr_value_type(VTERM_ATTR_FONT), VTERM_VALUETYPE_INT);
-        assert_eq!(
-            attr_value_type(VTERM_ATTR_FOREGROUND),
-            VTERM_VALUETYPE_COLOR
-        );
-        // Past the last attribute there is no value at all.
-        assert_eq!(attr_value_type(VTERM_N_ATTRS), 0);
-        assert_eq!(attr_value_type(0), 0);
     }
 }

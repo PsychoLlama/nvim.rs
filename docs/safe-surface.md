@@ -297,11 +297,11 @@ line's bytes for the life of a `&Buf`, i.e. a local)~~.
   `Deref` lends only `&Terminal`: every field that changes is a `Cell` or a
   `RefCell` (`terminal/state.rs`), `opts` is never written. Two copies in
   use at once share the terminal as two `&RefCell`s do; the emulator is
-  `vt: RefCell<Box<VTerm>>`, so a vterm callback reaching `vt` through its
-  own copy while `input_write` holds it panics instead of aliasing. That
+  `vt: RefCell<Box<vterm::Terminal>>`, so a vterm callback reaching `vt` through its
+  own copy while `write` holds it panics instead of aliasing. That
   found a real one: vterm's output sink called the driver's write callback
   from inside the emulator call, and `nvim_open_term`'s `on_input` (Lua)
-  can feed the terminal from there — two live `&mut VTerm` before. The
+  can feed the terminal from there — two live `&mut vterm::Terminal` before. The
   sink now collects (`Terminal::output`, or the in-flight `TermRequest`'s
   hold, keeping its order) and `terminal::with_vt` sends once `vt` is let
   go. Not measured: no bench drives a terminal,

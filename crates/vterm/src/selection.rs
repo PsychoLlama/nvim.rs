@@ -9,32 +9,25 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::c_int;
-
 use crate::host::Fragment;
+use crate::internal::SelectionState;
 use crate::state::StateCx;
-use crate::types::VTermSelectionMask;
-use crate::vterm::{
-    SELECTION_INITIAL, SELECTION_INVALID, SELECTION_QUERY, SELECTION_SELECTED, SELECTION_SET,
-    SELECTION_SET_INITIAL, VTERM_PROP_ICONNAME, VTERM_PROP_TITLE, VTERM_SELECTION_CLIPBOARD,
-    VTERM_SELECTION_CUT0, VTERM_SELECTION_PRIMARY, VTERM_SELECTION_SECONDARY,
-    VTERM_SELECTION_SELECT,
-};
+use crate::types::{Prop, SelectionMask};
 
 /// Handles one Operating System Command. Whether the sequence counts as
 /// handled is not this module's call: upstream offers every OSC to the
 /// consumer's fallback afterwards and reports only what that made of it.
-pub(super) fn osc(state: &mut StateCx<'_>, command: c_int, frag: Fragment<'_>) {
+pub(super) fn osc(state: &mut StateCx<'_>, command: i32, frag: Fragment<'_>) {
     match command {
         0 => {
-            state.set_termprop_string(VTERM_PROP_ICONNAME, frag);
-            state.set_termprop_string(VTERM_PROP_TITLE, frag);
+            state.set_termprop(Prop::IconName(frag));
+            state.set_termprop(Prop::Title(frag));
         }
         1 => {
-            state.set_termprop_string(VTERM_PROP_ICONNAME, frag);
+            state.set_termprop(Prop::IconName(frag));
         }
         2 => {
-            state.set_termprop_string(VTERM_PROP_TITLE, frag);
+            state.set_termprop(Prop::Title(frag));
         }
         52 if state.selection_enabled() => {
             clipboard(state, frag);
@@ -55,13 +48,6 @@ fn unbase64one(c: u8) -> Option<u8> {
     }
 }
 
-/// Selection bits as the 16-bit mask the progress record keeps them in;
-/// every bit OSC 52 can name (`CUT7` is bit 11) fits.
-const fn progress_bits(mask: VTermSelectionMask) -> u16 {
-    let [lo, hi, ..] = mask.to_le_bytes();
-    u16::from_le_bytes([lo, hi])
-}
-
 /// The low eight bits of a base64 group: the byte they decode to.
 const fn low_byte(bits: u32) -> u8 {
     bits.to_le_bytes()[0]
@@ -72,26 +58,27 @@ const fn low_byte(bits: u32) -> u8 {
 fn clipboard(state: &mut StateCx<'_>, frag: Fragment<'_>) {
     let mut progress = state.selection_progress();
     if frag.initial {
-        progress.mask = 0;
-        progress.set_state(SELECTION_INITIAL);
+        progress.set_mask(SelectionMask::NONE);
+        progress.set_selection_state(SelectionState::Initial);
         state.set_selection_progress(progress);
     }
 
     let mut rest = frag.bytes();
     // The selection name: any number of buffer letters, ended by a semicolon.
-    while progress.state() == SELECTION_INITIAL && !rest.is_empty() {
+    while progress.selection_state() == SelectionState::Initial && !rest.is_empty() {
         match rest[0] {
-            b'c' => progress.mask |= progress_bits(VTERM_SELECTION_CLIPBOARD),
-            b'p' => progress.mask |= progress_bits(VTERM_SELECTION_PRIMARY),
-            b'q' => progress.mask |= progress_bits(VTERM_SELECTION_SECONDARY),
-            b's' => progress.mask |= progress_bits(VTERM_SELECTION_SELECT),
+            b'c' => progress.set_mask(progress.mask() | SelectionMask::CLIPBOARD),
+            b'p' => progress.set_mask(progress.mask() | SelectionMask::PRIMARY),
+            b'q' => progress.set_mask(progress.mask() | SelectionMask::SECONDARY),
+            b's' => progress.set_mask(progress.mask() | SelectionMask::SELECT),
             digit @ b'0'..=b'7' => {
-                progress.mask |= progress_bits(VTERM_SELECTION_CUT0 << (digit - b'0'));
+                let cut = SelectionMask::cut(digit - b'0').unwrap_or(SelectionMask::NONE);
+                progress.set_mask(progress.mask() | cut);
             }
             b';' => {
-                progress.set_state(SELECTION_SELECTED);
-                if progress.mask == 0 {
-                    progress.mask = progress_bits(VTERM_SELECTION_SELECT | VTERM_SELECTION_CUT0);
+                progress.set_selection_state(SelectionState::Selected);
+                if progress.mask().is_empty() {
+                    progress.set_mask(SelectionMask::SELECT | SelectionMask::CUT0);
                 }
             }
             _ => {}
@@ -100,32 +87,37 @@ fn clipboard(state: &mut StateCx<'_>, frag: Fragment<'_>) {
         state.set_selection_progress(progress);
     }
 
-    let mask = VTermSelectionMask::from(progress.mask);
+    let mask = progress.mask();
     if rest.is_empty() {
         // Nothing followed the name, so a finished command clears the
         // selection rather than setting it.
         if frag.last {
-            state.selection_set(mask, None, progress.state() != SELECTION_SET, true);
+            state.selection_set(
+                mask,
+                None,
+                progress.selection_state() != SelectionState::Set,
+                true,
+            );
         }
         return;
     }
 
-    if progress.state() == SELECTION_SELECTED {
+    if progress.selection_state() == SelectionState::Selected {
         if rest[0] == b'?' {
-            progress.set_state(SELECTION_QUERY);
+            progress.set_selection_state(SelectionState::Query);
         } else {
-            progress.set_state(SELECTION_SET_INITIAL);
+            progress.set_selection_state(SelectionState::SetInitial);
             progress.recvpartial = 0;
         }
         state.set_selection_progress(progress);
     }
 
-    match progress.state() {
-        SELECTION_QUERY => {
+    match progress.selection_state() {
+        SelectionState::Query => {
             state.selection_query(mask);
             return;
         }
-        SELECTION_INVALID => return,
+        SelectionState::Invalid => return,
         _ => {}
     }
     if !state.selection_accepts_set() {
@@ -174,7 +166,7 @@ fn clipboard(state: &mut StateCx<'_>, frag: Fragment<'_>) {
             }
         } else {
             // Not base64 at all: give up on the whole selection.
-            progress.set_state(SELECTION_INVALID);
+            progress.set_selection_state(SelectionState::Invalid);
             state.set_selection_progress(progress);
             state.selection_set(mask, None, true, true);
             break;
@@ -182,10 +174,10 @@ fn clipboard(state: &mut StateCx<'_>, frag: Fragment<'_>) {
 
         if rest.is_empty() || buflen - bufcur < 3 {
             if bufcur > 0 {
-                let initial = progress.state() == SELECTION_SET_INITIAL;
+                let initial = progress.selection_state() == SelectionState::SetInitial;
                 let last = frag.last && rest.is_empty();
                 state.selection_set(mask, Some(bufcur), initial, last);
-                progress.set_state(SELECTION_SET);
+                progress.set_selection_state(SelectionState::Set);
                 state.set_selection_progress(progress);
             }
             bufcur = 0;

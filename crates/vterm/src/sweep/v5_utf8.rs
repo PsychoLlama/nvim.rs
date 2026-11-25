@@ -1,5 +1,5 @@
 //! v5: text. Wide, combining, joined, invalid and truncated UTF-8 with the
-//! decoder on and off; clusters cut across `input_write` calls; and the
+//! decoder on and off; clusters cut across `write` calls; and the
 //! 94/96 charset designators with their locking and single shifts.
 //!
 //! `v5/split` is the only gate on the recombination window at the top of the
@@ -97,7 +97,7 @@ pub(super) fn run(rows: &mut Rows) {
             rows.screen(format!("v5/str/{name}/{flavour}"), &term, "");
         }
     }
-    // Recombination across an `input_write` boundary.
+    // Recombination across a `write` boundary.
     for (name, bytes) in split_strings() {
         for split in Split::ALL {
             let mut term = Term::new(Setup::screen().size(4, 20));

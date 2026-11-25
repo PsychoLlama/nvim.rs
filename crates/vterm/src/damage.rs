@@ -10,23 +10,20 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::c_int;
-
-use crate::types::{VTermDamageSize, VTermRect};
-use crate::vterm::{VTERM_DAMAGE_CELL, VTERM_DAMAGE_ROW, VTERM_DAMAGE_SCREEN, VTERM_DAMAGE_SCROLL};
+use crate::types::{Damage, Rect};
 
 /// The `start_row` a screen's pending rectangle carries when there is none.
-pub(crate) const NO_RECT: c_int = -1;
+pub(crate) const NO_RECT: i32 = -1;
 
 /// What a freshly damaged rectangle means for the host.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub(crate) enum Damage {
+pub(crate) enum Merged {
     /// Held back; there is nothing to report yet.
     Pending,
     /// Report this rectangle.
-    Emit(VTermRect),
+    Emit(Rect),
     /// Report this rectangle, but flush what is already pending first.
-    FlushFirst(VTermRect),
+    FlushFirst(Rect),
 }
 
 /// Folds newly damaged cells into what the screen is already holding back.
@@ -35,44 +32,39 @@ pub(crate) enum Damage {
 /// kept pending and widened while the damage stays on it, so that a line
 /// being typed reports once rather than per character. At screen and scroll
 /// granularity only the bounding box is kept, until the host asks for it.
-pub(crate) fn merge_damage(
-    pending: &mut VTermRect,
-    rect: VTermRect,
-    merge: VTermDamageSize,
-) -> Damage {
+pub(crate) fn merge_damage(pending: &mut Rect, rect: Rect, merge: Damage) -> Merged {
     match merge {
-        VTERM_DAMAGE_CELL => Damage::Emit(rect),
-        VTERM_DAMAGE_ROW => {
+        Damage::Cell => Merged::Emit(rect),
+        Damage::Row => {
             if rect.end_row > rect.start_row + 1 {
-                Damage::FlushFirst(rect)
+                Merged::FlushFirst(rect)
             } else if pending.start_row == NO_RECT {
                 *pending = rect;
-                Damage::Pending
+                Merged::Pending
             } else if rect.start_row == pending.start_row {
                 pending.start_col = pending.start_col.min(rect.start_col);
                 pending.end_col = pending.end_col.max(rect.end_col);
-                Damage::Pending
+                Merged::Pending
             } else {
                 let previous = *pending;
                 *pending = rect;
-                Damage::Emit(previous)
+                Merged::Emit(previous)
             }
         }
-        VTERM_DAMAGE_SCREEN | VTERM_DAMAGE_SCROLL => {
+        Damage::Screen | Damage::Scroll => {
             if pending.start_row == NO_RECT {
                 *pending = rect;
             } else {
                 expand(pending, &rect);
             }
-            Damage::Pending
+            Merged::Pending
         }
-        _ => Damage::Pending,
     }
 }
 
 /// Whether two rectangles cover exactly the same area.
 #[cfg(test)]
-pub(crate) fn equal(a: &VTermRect, b: &VTermRect) -> bool {
+pub(crate) fn equal(a: &Rect, b: &Rect) -> bool {
     a.start_row == b.start_row
         && a.start_col == b.start_col
         && a.end_row == b.end_row
@@ -80,7 +72,7 @@ pub(crate) fn equal(a: &VTermRect, b: &VTermRect) -> bool {
 }
 
 /// Whether `small` lies entirely inside `big`.
-pub(crate) fn contains(big: &VTermRect, small: &VTermRect) -> bool {
+pub(crate) fn contains(big: &Rect, small: &Rect) -> bool {
     small.start_row >= big.start_row
         && small.start_col >= big.start_col
         && small.end_row <= big.end_row
@@ -92,7 +84,7 @@ pub(crate) fn contains(big: &VTermRect, small: &VTermRect) -> bool {
 /// The comparison is inclusive of the exclusive edges, so rectangles that
 /// merely touch count as intersecting. That is upstream's test, and it errs
 /// towards flushing damage rather than dropping it.
-pub(crate) fn intersects(a: &VTermRect, b: &VTermRect) -> bool {
+pub(crate) fn intersects(a: &Rect, b: &Rect) -> bool {
     a.start_row <= b.end_row
         && b.start_row <= a.end_row
         && a.start_col <= b.end_col
@@ -100,7 +92,7 @@ pub(crate) fn intersects(a: &VTermRect, b: &VTermRect) -> bool {
 }
 
 /// Grows `dst` until it covers `src` as well.
-pub(crate) fn expand(dst: &mut VTermRect, src: &VTermRect) {
+pub(crate) fn expand(dst: &mut Rect, src: &Rect) {
     dst.start_row = dst.start_row.min(src.start_row);
     dst.start_col = dst.start_col.min(src.start_col);
     dst.end_row = dst.end_row.max(src.end_row);
@@ -109,7 +101,7 @@ pub(crate) fn expand(dst: &mut VTermRect, src: &VTermRect) {
 
 /// Trims `dst` to `bounds`, leaving it empty rather than negatively sized if
 /// the two do not overlap.
-pub(crate) fn clip(dst: &mut VTermRect, bounds: &VTermRect) {
+pub(crate) fn clip(dst: &mut Rect, bounds: &Rect) {
     dst.start_row = dst.start_row.max(bounds.start_row);
     dst.start_col = dst.start_col.max(bounds.start_col);
     dst.end_row = dst.end_row.min(bounds.end_row);
@@ -119,7 +111,7 @@ pub(crate) fn clip(dst: &mut VTermRect, bounds: &VTermRect) {
 }
 
 /// Slides `rect` by whole rows and columns.
-pub(crate) fn shift(rect: &mut VTermRect, rows: c_int, cols: c_int) {
+pub(crate) fn shift(rect: &mut Rect, rows: i32, cols: i32) {
     rect.start_row += rows;
     rect.end_row += rows;
     rect.start_col += cols;
@@ -129,18 +121,13 @@ pub(crate) fn shift(rect: &mut VTermRect, rows: c_int, cols: c_int) {
 /// Drags the pending damage along with a scroll of `region`, so that it still
 /// names the cells it named before the contents moved.
 ///
-/// Two cases are worth the arithmetic. Damage wholly inside the scrolled
-/// region moves with it and is clipped back to the region. Damage that a
+/// Two cases are worth the arithmetic. Merged wholly inside the scrolled
+/// region moves with it and is clipped back to the region. Merged that a
 /// purely vertical scroll cuts cleanly — the region spans its columns — has
 /// its row range dragged and pinned to the region. Anything else is left
 /// alone: upstream logs a note and moves on, which over-reports damage
 /// rather than losing it.
-pub(crate) fn follow_scroll(
-    damaged: &mut VTermRect,
-    region: &VTermRect,
-    downward: c_int,
-    rightward: c_int,
-) {
+pub(crate) fn follow_scroll(damaged: &mut Rect, region: &Rect, downward: i32, rightward: i32) {
     if contains(region, damaged) {
         shift(damaged, -downward, -rightward);
         clip(damaged, region);
@@ -163,8 +150,8 @@ pub(crate) fn follow_scroll(
 mod tests {
     use super::*;
 
-    fn rect(start_row: c_int, start_col: c_int, end_row: c_int, end_col: c_int) -> VTermRect {
-        VTermRect {
+    fn rect(start_row: i32, start_col: i32, end_row: i32, end_col: i32) -> Rect {
+        Rect {
             start_row,
             start_col,
             end_row,
@@ -217,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_clean_vertical_cut_drags_only_the_row_range() {
-        // Damage wider than the scrolled region, so it is not contained.
+        // Merged wider than the scrolled region, so it is not contained.
         let mut damaged = rect(4, 0, 6, 80);
         follow_scroll(&mut damaged, &rect(2, 0, 8, 80), 1, 0);
         assert!(equal(&damaged, &rect(3, 0, 5, 80)));
@@ -228,8 +215,8 @@ mod tests {
         let mut pending = rect(NO_RECT, 0, 0, 0);
         let one = rect(1, 1, 2, 2);
         assert_eq!(
-            merge_damage(&mut pending, one, VTERM_DAMAGE_CELL),
-            Damage::Emit(one)
+            merge_damage(&mut pending, one, Damage::Cell),
+            Merged::Emit(one)
         );
         assert_eq!(pending.start_row, NO_RECT);
     }
@@ -239,42 +226,42 @@ mod tests {
         let mut pending = rect(NO_RECT, 0, 0, 0);
         let first = rect(3, 10, 4, 11);
         assert_eq!(
-            merge_damage(&mut pending, first, VTERM_DAMAGE_ROW),
-            Damage::Pending
+            merge_damage(&mut pending, first, Damage::Row),
+            Merged::Pending
         );
         // Same row: widened, still held back.
         assert_eq!(
-            merge_damage(&mut pending, rect(3, 4, 4, 6), VTERM_DAMAGE_ROW),
-            Damage::Pending
+            merge_damage(&mut pending, rect(3, 4, 4, 6), Damage::Row),
+            Merged::Pending
         );
         assert!(equal(&pending, &rect(3, 4, 4, 11)));
         // A different row: the held row goes out and this one takes its place.
         let next = rect(5, 0, 6, 1);
         assert_eq!(
-            merge_damage(&mut pending, next, VTERM_DAMAGE_ROW),
-            Damage::Emit(rect(3, 4, 4, 11))
+            merge_damage(&mut pending, next, Damage::Row),
+            Merged::Emit(rect(3, 4, 4, 11))
         );
         assert!(equal(&pending, &next));
         // Taller than a row: the caller flushes first, then reports it.
         let tall = rect(0, 0, 24, 80);
         assert_eq!(
-            merge_damage(&mut pending, tall, VTERM_DAMAGE_ROW),
-            Damage::FlushFirst(tall)
+            merge_damage(&mut pending, tall, Damage::Row),
+            Merged::FlushFirst(tall)
         );
     }
 
     #[test]
     fn coarse_granularity_only_grows_the_bounding_box() {
         let mut pending;
-        for merge in [VTERM_DAMAGE_SCREEN, VTERM_DAMAGE_SCROLL] {
+        for merge in [Damage::Screen, Damage::Scroll] {
             pending = rect(NO_RECT, 0, 0, 0);
             assert_eq!(
                 merge_damage(&mut pending, rect(2, 2, 3, 3), merge),
-                Damage::Pending
+                Merged::Pending
             );
             assert_eq!(
                 merge_damage(&mut pending, rect(5, 0, 6, 9), merge),
-                Damage::Pending
+                Merged::Pending
             );
             assert!(equal(&pending, &rect(2, 0, 6, 9)));
         }

@@ -102,7 +102,7 @@ pub(crate) fn set_bits(storage: &mut [u8], lo: u32, hi: u32, bits: u64) {
 ///
 /// ```ignore
 /// crate::bitfield_accessors! {
-///     impl VTermGlyphInfo.protected_cell_dwl_dhl {
+///     impl GlyphFlags.protected_cell_dwl_dhl {
 ///         0..=0 => protected_cell, set_protected_cell: ::core::ffi::c_uint;
 ///         1..=1 => dwl, set_dwl: ::core::ffi::c_uint;
 ///         2..=3 => dhl, set_dhl: ::core::ffi::c_uint;

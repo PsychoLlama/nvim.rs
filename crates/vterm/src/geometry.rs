@@ -2,7 +2,7 @@
 //!
 //! The scroll region, the width of a row and the tab stops all come from
 //! plain fields of the state plus the line marks, so all of it is arithmetic
-//! over [`VTermState`] -- except a linefeed on the last line of the region,
+//! over [`State`] -- except a linefeed on the last line of the region,
 //! which scrolls it, and so is a [`StateCx`] method.
 //!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
@@ -10,25 +10,13 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::{c_int, c_uint};
+use crate::state::{State, StateCx};
+use crate::types::Rect;
 
-use crate::state::StateCx;
-use crate::types::{VTermRect, VTermState};
-
-/// A row is drawn at its normal width, or at half of it when the line is
-/// marked double-width.
-pub(crate) const DWL_OFF: bool = false;
-pub(crate) const DWL_ON: bool = true;
-
-/// A double-height line is drawn as a top half and a bottom half.
-pub(crate) const DHL_OFF: c_uint = 0;
-pub(crate) const DHL_TOP: c_uint = 1;
-pub(crate) const DHL_BOTTOM: c_uint = 2;
-
-impl VTermState {
+impl State {
     /// The first row below the scroll region. An unset bottom margin means
     /// the region runs to the bottom of the screen.
-    pub(super) fn scroll_bottom(&self) -> c_int {
+    pub(super) fn scroll_bottom(&self) -> i32 {
         if self.scrollregion_bottom > -1 {
             self.scrollregion_bottom
         } else {
@@ -38,8 +26,8 @@ impl VTermState {
 
     /// The leftmost column of the scroll region. The margins only bite while
     /// left/right margin mode is on.
-    pub(super) fn scroll_left(&self) -> c_int {
-        if self.mode.leftrightmargin() != 0 {
+    pub(super) fn scroll_left(&self) -> i32 {
+        if self.mode.leftrightmargin {
             self.scrollregion_left
         } else {
             0
@@ -47,8 +35,8 @@ impl VTermState {
     }
 
     /// The first column right of the scroll region.
-    pub(super) fn scroll_right(&self) -> c_int {
-        if self.mode.leftrightmargin() != 0 && self.scrollregion_right > -1 {
+    pub(super) fn scroll_right(&self) -> i32 {
+        if self.mode.leftrightmargin && self.scrollregion_right > -1 {
             self.scrollregion_right
         } else {
             self.cols
@@ -56,8 +44,8 @@ impl VTermState {
     }
 
     /// The whole scroll region as a rectangle.
-    pub(super) fn scroll_region(&self) -> VTermRect {
-        VTermRect {
+    pub(super) fn scroll_region(&self) -> Rect {
+        Rect {
             start_row: self.scrollregion_top,
             end_row: self.scroll_bottom(),
             start_col: self.scroll_left(),
@@ -67,9 +55,9 @@ impl VTermState {
 
     /// How many columns row `row` holds: half the screen when the line is
     /// marked double-width.
-    pub(super) fn row_width(&self, row: c_int) -> c_int {
+    pub(super) fn row_width(&self, row: i32) -> i32 {
         let row = usize::try_from(row).expect("a screen row is never negative");
-        if self.lineinfo()[row].doublewidth() != 0 {
+        if self.lineinfo()[row].double_width {
             self.cols / 2
         } else {
             self.cols
@@ -77,7 +65,7 @@ impl VTermState {
     }
 
     /// How many columns the cursor's own row holds.
-    pub(super) fn cursor_row_width(&self) -> c_int {
+    pub(super) fn cursor_row_width(&self) -> i32 {
         self.row_width(self.pos.row)
     }
 
@@ -95,7 +83,7 @@ impl VTermState {
         // cell lands on its far edge exactly as upstream left it. The row is
         // settled before the column, because the row decides how wide the
         // column's own row is.
-        if self.mode.origin() != 0 {
+        if self.mode.origin {
             let (top, bottom) = (self.scrollregion_top, self.scroll_bottom());
             let (left, right) = (self.scroll_left(), self.scroll_right());
             self.pos.row = self.pos.row.max(top).min(bottom - 1);
@@ -108,7 +96,7 @@ impl VTermState {
 
     /// Moves the cursor to the `count`th tab stop, forwards when `forward`.
     /// Running out of row stops the walk short.
-    pub(super) fn tab(&mut self, count: c_int, forward: bool) {
+    pub(super) fn tab(&mut self, count: i32, forward: bool) {
         let mut count = count;
         while count > 0 {
             if forward {
@@ -129,22 +117,22 @@ impl VTermState {
     }
 
     /// Which byte of the tab-stop bitmap holds `col`, and its bit in it.
-    fn tabstop_bit(col: c_int) -> (usize, u8) {
+    fn tabstop_bit(col: i32) -> (usize, u8) {
         let col = usize::try_from(col).expect("a screen column is never negative");
         (col >> 3, 1 << (col & 7))
     }
 
-    pub(super) fn is_tabstop(&mut self, col: c_int) -> bool {
+    pub(super) fn is_tabstop(&mut self, col: i32) -> bool {
         let (byte, bit) = Self::tabstop_bit(col);
         self.tabstops_mut()[byte] & bit != 0
     }
 
-    pub(super) fn set_tabstop(&mut self, col: c_int) {
+    pub(super) fn set_tabstop(&mut self, col: i32) {
         let (byte, bit) = Self::tabstop_bit(col);
         self.tabstops_mut()[byte] |= bit;
     }
 
-    pub(super) fn clear_tabstop(&mut self, col: c_int) {
+    pub(super) fn clear_tabstop(&mut self, col: i32) {
         let (byte, bit) = Self::tabstop_bit(col);
         self.tabstops_mut()[byte] &= !bit;
     }
@@ -177,7 +165,7 @@ impl StateCx<'_> {
 #[cfg(test)]
 mod tests {
     use crate::state::test_cx::with_state;
-    use crate::types::VTermPos;
+    use crate::types::Pos;
 
     #[test]
     fn an_unset_margin_reaches_the_edge_of_the_screen() {
@@ -192,7 +180,7 @@ mod tests {
             state.scrollregion_left = 2;
             state.scrollregion_right = 12;
             assert_eq!((state.scroll_left(), state.scroll_right()), (0, 16));
-            state.mode.set_leftrightmargin(1);
+            state.mode.leftrightmargin = true;
             assert_eq!((state.scroll_left(), state.scroll_right()), (2, 12));
         });
     }
@@ -201,7 +189,7 @@ mod tests {
     fn a_row_marked_double_width_is_half_as_wide() {
         with_state(4, 16, |state| {
             assert_eq!(state.row_width(1), 16);
-            state.lineinfo_mut()[1].set_doublewidth(1);
+            state.lineinfo_mut()[1].double_width = true;
             assert_eq!(state.row_width(1), 8);
             assert_eq!(state.row_width(0), 16);
 
@@ -213,7 +201,7 @@ mod tests {
     #[test]
     fn the_cursor_is_pulled_inside_the_screen_or_the_origin() {
         with_state(8, 16, |state| {
-            state.pos = VTermPos { row: 99, col: -3 };
+            state.pos = Pos { row: 99, col: -3 };
             state.clamp_cursor();
             assert_eq!((state.pos.row, state.pos.col), (7, 0));
 
@@ -222,16 +210,16 @@ mod tests {
             state.scrollregion_bottom = 6;
             state.scrollregion_left = 4;
             state.scrollregion_right = 10;
-            state.mode.set_origin(1);
-            state.mode.set_leftrightmargin(1);
-            state.pos = VTermPos { row: 0, col: 99 };
+            state.mode.origin = true;
+            state.mode.leftrightmargin = true;
+            state.pos = Pos { row: 0, col: 99 };
             state.clamp_cursor();
             assert_eq!((state.pos.row, state.pos.col), (2, 9));
 
             // A double-width row halves the column bound outside origin mode.
-            state.mode.set_origin(0);
-            state.mode.set_leftrightmargin(0);
-            state.lineinfo_mut()[2].set_doublewidth(1);
+            state.mode.origin = false;
+            state.mode.leftrightmargin = false;
+            state.lineinfo_mut()[2].double_width = true;
             state.pos.col = 99;
             state.clamp_cursor();
             assert_eq!(state.pos.col, 7);
@@ -245,15 +233,15 @@ mod tests {
             state.scrollregion_bottom = 6;
             state.scrollregion_left = 4;
             state.scrollregion_right = 10;
-            state.mode.set_leftrightmargin(1);
+            state.mode.leftrightmargin = true;
 
-            state.pos = VTermPos { row: 3, col: 5 };
+            state.pos = Pos { row: 3, col: 5 };
             assert!(state.cursor_in_scroll_region());
             state.pos.row = 6;
             assert!(!state.cursor_in_scroll_region());
             state.pos.row = 1;
             assert!(!state.cursor_in_scroll_region());
-            state.pos = VTermPos { row: 3, col: 10 };
+            state.pos = Pos { row: 3, col: 10 };
             assert!(!state.cursor_in_scroll_region());
             state.pos.col = 3;
             assert!(!state.cursor_in_scroll_region());
@@ -294,14 +282,14 @@ mod tests {
             // scrolls.
             state.scrollregion_bottom = 5;
             state.pos.row = 4;
-            state.lineinfo_mut()[3].set_doublewidth(1);
+            state.lineinfo_mut()[3].double_width = true;
             state.linefeed();
             assert_eq!(state.pos.row, 4);
             // The marks moved up with their rows, leaving a blank line
             // behind.
-            assert_eq!(state.lineinfo()[2].doublewidth(), 1);
-            assert_eq!(state.lineinfo()[3].doublewidth(), 0);
-            assert_eq!(state.lineinfo()[4].doublewidth(), 0);
+            assert!(state.lineinfo()[2].double_width);
+            assert!(!state.lineinfo()[3].double_width);
+            assert!(!state.lineinfo()[4].double_width);
         });
     }
 }

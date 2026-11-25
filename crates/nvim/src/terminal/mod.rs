@@ -26,7 +26,7 @@
 //! [`terminal_destroy`] only frees at zero. The terminal itself is reached
 //! through [`Term`], the handle `winlayer` keeps beside `Win` and `Buf`,
 //! which hands out one short-lived borrow per use; the emulator is a
-//! [`VTerm`] the terminal owns and drives through its methods.
+//! [`vterm::Terminal`] the terminal owns and drives through its methods.
 
 #![forbid(unsafe_code)]
 
@@ -72,15 +72,7 @@ use crate::types::{
 };
 use crate::winlayer::{self, Buf, Win, tab_windows, windows};
 use core::ffi::{CStr, c_int};
-use vterm::ZERO_SCREEN_CELL;
-use vterm::host::Value;
-use vterm::{
-    VTERM_COLOR_DEFAULT_BG, VTERM_COLOR_DEFAULT_FG, VTERM_COLOR_INDEXED, VTERM_COLOR_RGB,
-    VTERM_COLOR_TYPE_MASK, VTERM_DAMAGE_SCROLL, VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE,
-    VTERM_PROP_CURSORSHAPE_BAR_LEFT, VTERM_PROP_CURSORSHAPE_BLOCK,
-    VTERM_PROP_CURSORSHAPE_UNDERLINE,
-};
-use vterm::{VTerm, VTermColor, VTermScreenCell, VTermScreenCellAttrs};
+use vterm::{ColorKind, CursorShape, Damage, Prop, Underline};
 
 use scrollback::{fetch_cell, refresh_scrollback, term_may_alloc_scrollback};
 
@@ -106,8 +98,13 @@ impl Terminal {
     }
 
     /// `color` as a packed 24-bit RGB value, resolving the palette.
-    fn rgb(&self, color: VTermColor) -> c_int {
-        let (red, green, blue) = self.vt.borrow_mut().rgb_of(color).channels();
+    fn rgb(&self, color: vterm::Color) -> c_int {
+        // A palette slot that is itself indexed stays so; its number then
+        // stands in the red channel, as it did in vterm's colour union.
+        let (red, green, blue) = match self.vt.borrow_mut().resolve_color(color).kind() {
+            ColorKind::Rgb(red, green, blue) => (red, green, blue),
+            ColorKind::Indexed(index) => (index, 0, 0),
+        };
         (c_int::from(red) << 16) | (c_int::from(green) << 8) | c_int::from(blue)
     }
 }
@@ -119,7 +116,7 @@ impl Terminal {
 /// is sent here, after `vt` is let go: sending runs the driver's write
 /// callback, which may be Lua that feeds this terminal again
 /// (`nvim_chan_send` from `nvim_open_term`'s `on_input`).
-pub(super) fn with_vt<R>(term: Term, f: impl FnOnce(&mut VTerm) -> R) -> R {
+pub(super) fn with_vt<R>(term: Term, f: impl FnOnce(&mut vterm::Terminal) -> R) -> R {
     let answer = f(&mut term.read().vt.borrow_mut());
     flush_output(term);
     answer
@@ -151,7 +148,7 @@ fn flush_output(term: Term) {
 /// reports what changed through the screen callbacks, which reach this
 /// terminal again through their own copy of the handle.
 fn write_to_emulator(term: Term, bytes: &[u8]) {
-    with_vt(term, |vt| vt.input_write(bytes));
+    with_vt(term, |vt| vt.write(bytes));
 }
 
 /// The buffer this terminal draws into, `None` once it has been wiped.
@@ -182,11 +179,7 @@ pub(crate) fn terminal_alloc(buffer: Buf, opts: TerminalOptions) -> Term {
     term.read().vt.borrow_mut().set_utf8(true);
     term.read().vt.borrow_mut().obtain_screen();
     term.read().vt.borrow_mut().screen_enable_altscreen();
-    term.read()
-        .vt
-        .borrow_mut()
-        .obtain_screen()
-        .enable_reflow(true);
+    term.read().vt.borrow_mut().set_reflow(true);
     // The DA1 answer is the editor's, which a spec may have replaced.
     let (attr, len) = crate::harness::primary_device_attr();
     term.read()
@@ -204,10 +197,7 @@ pub(crate) fn terminal_alloc(buffer: Buf, opts: TerminalOptions) -> Term {
         .set_fallbacks(Some(Box::new(termrequest::Requests(handle))));
     // Merge damage reports up to a whole scrolled region before they are
     // delivered; the refresh works in row ranges anyway.
-    term.read()
-        .vt
-        .borrow_mut()
-        .set_damage_merge(VTERM_DAMAGE_SCROLL);
+    term.read().vt.borrow_mut().set_damage_merge(Damage::Scroll);
     term.read().vt.borrow_mut().screen_reset(true);
     term.read().vt.borrow_mut().set_output(move |bytes: &[u8]| {
         collect_output(handle, bytes);
@@ -222,23 +212,23 @@ pub(crate) fn terminal_alloc(buffer: Buf, opts: TerminalOptions) -> Term {
     let shape = shape_entry(SHAPE_IDX_TERM);
     // vterm's shapes are DECSCUSR's rather than the editor's.
     let cursor_shape = match shape.shape {
-        0 => VTERM_PROP_CURSORSHAPE_BLOCK,
-        1 => VTERM_PROP_CURSORSHAPE_UNDERLINE,
-        2 => VTERM_PROP_CURSORSHAPE_BAR_LEFT,
-        // Not a shape vterm knows; leave its default alone.
-        _ => 0,
+        0 => CursorShape::Block,
+        1 => CursorShape::Underline,
+        2 => CursorShape::BarLeft,
+        // Not a shape vterm knows.
+        _ => CursorShape::Unset,
     };
     let cursor_blink = shape.blinkon != 0 && shape.blinkoff != 0;
     let _ = term
         .read()
         .vt
         .borrow_mut()
-        .set_termprop(VTERM_PROP_CURSORSHAPE, Value::Int(cursor_shape));
+        .set_termprop(Prop::CursorShape(cursor_shape));
     let _ = term
         .read()
         .vt
         .borrow_mut()
-        .set_termprop(VTERM_PROP_CURSORBLINK, Value::Bool(cursor_blink));
+        .set_termprop(Prop::CursorBlink(cursor_blink));
     // Anything the setup made vterm write goes out now, as it did when the
     // sink sent directly.
     flush_output(term);
@@ -343,8 +333,8 @@ pub(crate) fn terminal_open(term: Term, buffer: Buf, attached: &dyn Fn() -> bool
             continue;
         }
         let [blue, green, red, _] = rgb.to_le_bytes();
-        let color = VTermColor::rgb(VTERM_COLOR_RGB, red, green, blue);
-        with_vt(term, |vt| vt.set_palette_color(i, &color));
+        let color = vterm::Color::rgb(red, green, blue);
+        with_vt(term, |vt| vt.set_palette_color(i, color));
         let mut color_set = term.read().color_set.get();
         color_set[as_index(i)] = true;
         term.read().color_set.set(color_set);
@@ -617,27 +607,19 @@ pub(crate) fn terminal_receive(term: Term, bytes: &[u8]) {
     }
 }
 
-/// A vterm colour's type byte, which every arm of the union shares.
-///
-/// vterm fills a colour in whole, so the reads below all rest on the same
-/// thing; it is booked here once instead of at each of the eight uses.
-fn color_type(color: &VTermColor) -> u8 {
-    color.type_byte()
-}
-
 /// The palette entry an indexed colour names.
-fn color_index(color: &VTermColor) -> int16_t {
-    int16_t::from(color.index())
+fn color_index(color: vterm::Color) -> Option<int16_t> {
+    color.as_indexed().map(int16_t::from)
 }
 
 /// The highlight bit for a cell's underline style. vterm names more styles
 /// than the editor draws, so anything else becomes a plain underline.
-fn get_underline_hl_flag(attrs: VTermScreenCellAttrs) -> HlAttrFlags {
+fn get_underline_hl_flag(attrs: vterm::CellAttrs) -> HlAttrFlags {
     match attrs.underline() {
-        0 => HlAttrFlags::NONE,
-        2 => HlAttrFlags::UNDERDOUBLE,
-        3 => HlAttrFlags::UNDERCURL,
-        _ => HlAttrFlags::UNDERLINE,
+        Underline::Off => HlAttrFlags::NONE,
+        Underline::Double => HlAttrFlags::UNDERDOUBLE,
+        Underline::Curly => HlAttrFlags::UNDERCURL,
+        Underline::Single => HlAttrFlags::UNDERLINE,
     }
 }
 
@@ -671,24 +653,20 @@ pub(crate) fn terminal_get_line_attributes(
         // the terminal was narrower; such a cell has no colours at all.
         //
         // `fetch_cell` fills it in whole either way.
-        let mut cell: VTermScreenCell = ZERO_SCREEN_CELL;
+        let mut cell = vterm::Cell::BLANK;
         let color_valid = fetch_cell(term, row, col, &mut cell);
-        let fg_default = !color_valid || color_type(&cell.fg) & VTERM_COLOR_DEFAULT_FG != 0;
-        let bg_default = !color_valid || color_type(&cell.bg) & VTERM_COLOR_DEFAULT_BG != 0;
-        let fg_indexed = color_type(&cell.fg) & VTERM_COLOR_TYPE_MASK == VTERM_COLOR_INDEXED;
-        let bg_indexed = color_type(&cell.bg) & VTERM_COLOR_TYPE_MASK == VTERM_COLOR_INDEXED;
+        let fg_default = !color_valid || cell.fg.is_default_fg();
+        let bg_default = !color_valid || cell.bg.is_default_bg();
+        let (fg_index, bg_index) = (color_index(cell.fg), color_index(cell.bg));
+        let (fg_indexed, bg_indexed) = (fg_index.is_some(), bg_index.is_some());
 
         // The cterm colour is one-based so that zero can mean "unset".
-        let vt_fg_idx: int16_t = if !fg_default && fg_indexed {
-            color_index(&cell.fg) + 1
-        } else {
-            0
+        let one_based = |default: bool, index: Option<int16_t>| match index {
+            Some(index) if !default => index + 1,
+            _ => 0,
         };
-        let vt_bg_idx: int16_t = if !bg_default && bg_indexed {
-            color_index(&cell.bg) + 1
-        } else {
-            0
-        };
+        let vt_fg_idx = one_based(fg_default, fg_index);
+        let vt_bg_idx = one_based(bg_default, bg_index);
         // A palette entry the user configured resolves to a real RGB value
         // here; one they did not stays indexed, so that the UI's own palette
         // applies instead.
@@ -700,14 +678,14 @@ pub(crate) fn terminal_get_line_attributes(
         let attrs = cell.attrs;
         let mut hl_attrs = get_underline_hl_flag(attrs);
         for (set, bit) in [
-            (attrs.bold() != 0, HlAttrFlags::BOLD),
-            (attrs.dim() != 0, HlAttrFlags::DIM),
-            (attrs.blink() != 0, HlAttrFlags::BLINK),
-            (attrs.conceal() != 0, HlAttrFlags::CONCEALED),
-            (attrs.overline() != 0, HlAttrFlags::OVERLINE),
-            (attrs.italic() != 0, HlAttrFlags::ITALIC),
-            (attrs.reverse() != 0, HlAttrFlags::INVERSE),
-            (attrs.strike() != 0, HlAttrFlags::STRIKETHROUGH),
+            (attrs.bold(), HlAttrFlags::BOLD),
+            (attrs.dim(), HlAttrFlags::DIM),
+            (attrs.blink(), HlAttrFlags::BLINK),
+            (attrs.conceal(), HlAttrFlags::CONCEALED),
+            (attrs.overline(), HlAttrFlags::OVERLINE),
+            (attrs.italic(), HlAttrFlags::ITALIC),
+            (attrs.reverse(), HlAttrFlags::INVERSE),
+            (attrs.strike(), HlAttrFlags::STRIKETHROUGH),
             (fg_indexed && !fg_set, HlAttrFlags::FG_INDEXED),
             (bg_indexed && !bg_set, HlAttrFlags::BG_INDEXED),
         ] {

@@ -13,7 +13,7 @@
 //! a `RefCell` (see `Terminal`), so two copies of the handle in use at once
 //! share it the way two `&RefCell`s do: a store is a `set`, and a borrow
 //! held across a call that re-enters -- the emulator's `vt.borrow_mut()`
-//! across `input_write`, whose callbacks reach the terminal through their
+//! across `write`, whose callbacks reach the terminal through their
 //! own copy -- makes a second `borrow_mut` of the same field panic instead
 //! of aliasing.
 //!

@@ -12,7 +12,6 @@ use crate::types::{Handle, RefcountSize};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use vterm::host::{Glyph, Glyphs};
-use vterm::{VTerm, VTermScreenCell, VTermTerminator};
 
 /// How much of a selection sequence vterm decodes before it hands a chunk
 /// over.
@@ -29,13 +28,13 @@ pub(crate) const SELECTIONBUF_SIZE: usize = 0x400;
 /// value borrowed across a call), so a write through one copy of the handle
 /// while another copy is mid-call is a `set`, or a borrow the `RefCell`
 /// refuses with a panic -- never a second `&mut`. The emulator is the one
-/// that matters: `vt.borrow_mut().input_write(..)` runs vterm's callbacks,
+/// that matters: `vt.borrow_mut().write(..)` runs vterm's callbacks,
 /// which reach this terminal again through their own copy.
 #[derive(Debug)]
 pub(crate) struct terminal {
     pub opts: TerminalOptions,
     /// The emulator the child's output is written into.
-    pub vt: RefCell<Box<VTerm>>,
+    pub vt: RefCell<Box<vterm::Terminal>>,
     /// Where a screen row is rendered to text before being written into
     /// the buffer's lines. Grown to fit the widest row seen and then
     /// reused, so the refresh does not allocate per line.
@@ -66,7 +65,7 @@ pub(crate) struct terminal {
     /// The escape sequence currently being reassembled from the fragments
     /// vterm hands over, terminator excluded.
     pub termrequest_buffer: RefCell<Vec<u8>>,
-    pub termrequest_terminator: Cell<VTermTerminator>,
+    pub termrequest_terminator: Cell<vterm::Terminator>,
     pub refcount: Cell<RefcountSize>,
     /// What vterm wrote for the child during the emulator call in progress
     /// (key and mouse encodings, query replies). Sent once the call has
@@ -81,7 +80,7 @@ impl terminal {
     /// field starts as the all-zeroes value C would have produced, so the
     /// initialisation that follows is the same one the C did.
     pub(crate) fn new(opts: TerminalOptions, buf_handle: Handle) -> Self {
-        let vt = VTerm::new(
+        let vt = vterm::Terminal::new(
             ::core::ffi::c_int::from(opts.height),
             ::core::ffi::c_int::from(opts.width),
             Box::new(EditorGlyphs),
@@ -111,7 +110,7 @@ impl terminal {
             color_set: Cell::new([false; 16]),
             selection: RefCell::default(),
             termrequest_buffer: RefCell::default(),
-            termrequest_terminator: Cell::new(0),
+            termrequest_terminator: Cell::new(vterm::Terminator::Bel),
             refcount: Cell::new(RefcountSize::ZERO),
             output: RefCell::default(),
         }
@@ -144,7 +143,7 @@ impl terminal {
 /// waits until there is a buffer to read `'scrollback'` from.
 #[derive(Default, Debug)]
 pub(crate) struct Scrollback {
-    rows: VecDeque<Box<[VTermScreenCell]>>,
+    rows: VecDeque<Box<[vterm::Cell]>>,
     capacity: usize,
     /// Rows pushed but not yet mirrored into the buffer by the refresh.
     pending: ::core::ffi::c_int,
@@ -179,7 +178,7 @@ impl Scrollback {
     }
 
     /// The row `index` places above the top of the screen, newest first.
-    pub(crate) fn row(&self, index: usize) -> Option<&[VTermScreenCell]> {
+    pub(crate) fn row(&self, index: usize) -> Option<&[vterm::Cell]> {
         self.rows.get(index).map(|row| &**row)
     }
 
@@ -188,7 +187,7 @@ impl Scrollback {
     /// When the scrollback is full the oldest row makes way, and its
     /// allocation is reused if it is the right width — the common case,
     /// since a terminal that is not being resized pushes one width forever.
-    pub(crate) fn push(&mut self, cells: &[VTermScreenCell]) {
+    pub(crate) fn push(&mut self, cells: &[vterm::Cell]) {
         let mut reused = None;
         if self.rows.len() >= self.capacity
             && let Some(oldest) = self.rows.pop_back()
@@ -220,7 +219,7 @@ impl Scrollback {
     /// the tail blank; a wider one is truncated.
     pub(crate) fn pop(
         &mut self,
-        cells: &mut [VTermScreenCell],
+        cells: &mut [vterm::Cell],
         old_height: &mut ::core::ffi::c_int,
     ) -> bool {
         let Some(row) = self.rows.pop_front() else {
@@ -236,7 +235,7 @@ impl Scrollback {
         let copied = row.len().min(cells.len());
         cells[..copied].copy_from_slice(&row[..copied]);
         for cell in &mut cells[copied..] {
-            cell.schar = 0;
+            cell.glyph = 0;
             cell.width = 1;
         }
         true
@@ -278,7 +277,7 @@ pub(crate) struct TerminalPending {
 pub(crate) struct TerminalCursor {
     pub row: Cell<::core::ffi::c_int>,
     pub col: Cell<::core::ffi::c_int>,
-    pub shape: Cell<::core::ffi::c_int>,
+    pub shape: Cell<vterm::CursorShape>,
     pub visible: Cell<bool>,
     pub blink: Cell<bool>,
 }

@@ -3,12 +3,12 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::c_int;
 use std::rc::Rc;
 
 use crate::host::GlyphTable;
-use crate::screen::ZERO_SCREEN_CELL;
-use crate::types::{VTerm, VTermDamageSize, VTermPos, VTermState};
+use crate::state::State;
+use crate::types::{Damage, Pos};
+use crate::vterm::Terminal;
 
 use super::hosts::{
     FallbackRecorder, ParserRecorder, Recording, ScreenRecorder, SelectionRecorder, StateRecorder,
@@ -47,14 +47,14 @@ enum Layer {
 #[derive(Clone, Debug)]
 pub(super) struct Setup {
     layer: Layer,
-    rows: c_int,
-    cols: c_int,
+    rows: i32,
+    cols: i32,
     utf8: bool,
     fallbacks: bool,
     selection: Option<usize>,
     altscreen: bool,
     reflow: Option<bool>,
-    damage: Option<VTermDamageSize>,
+    damage: Option<Damage>,
     want_moverect: bool,
 }
 
@@ -82,7 +82,7 @@ impl Setup {
     pub(super) const fn screen() -> Self {
         Self::on(Layer::Screen)
     }
-    pub(super) const fn size(mut self, rows: c_int, cols: c_int) -> Self {
+    pub(super) const fn size(mut self, rows: i32, cols: i32) -> Self {
         self.rows = rows;
         self.cols = cols;
         self
@@ -109,7 +109,7 @@ impl Setup {
         self.reflow = Some(reflow);
         self
     }
-    pub(super) const fn damage(mut self, merge: VTermDamageSize) -> Self {
+    pub(super) const fn damage(mut self, merge: Damage) -> Self {
         self.damage = Some(merge);
         self
     }
@@ -122,7 +122,7 @@ impl Setup {
 /// The staging buffer OSC 52 gets unless a case says otherwise.
 pub(super) const SELECTION_BUFFER: usize = 128;
 
-/// How an input is cut across `input_write` calls. A parser that keeps no
+/// How an input is cut across `write` calls. A parser that keeps no
 /// state it should not answers the same for every cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Split {
@@ -148,10 +148,10 @@ impl Split {
 /// A terminal and the recorder its hosts write to.
 #[derive(Debug)]
 pub(super) struct Term {
-    pub(super) vt: Box<VTerm>,
+    pub(super) vt: Box<Terminal>,
     /// The size the grid is read at: the terminal's, kept by the case.
-    pub(super) rows: c_int,
-    pub(super) cols: c_int,
+    pub(super) rows: i32,
+    pub(super) cols: i32,
     pub(super) rec: Recording,
     glyphs: Rc<GlyphTable>,
 }
@@ -163,7 +163,7 @@ impl Term {
     pub(super) fn new(setup: Setup) -> Term {
         let glyphs = GlyphTable::shared();
         let rec = Recording::new(Rc::clone(&glyphs), setup.want_moverect);
-        let mut vt = VTerm::new(setup.rows, setup.cols, Box::new(Rc::clone(&glyphs)));
+        let mut vt = Terminal::new(setup.rows, setup.cols, Box::new(Rc::clone(&glyphs)));
         vt.set_utf8(setup.utf8);
         let replies = rec.clone();
         vt.set_output(move |bytes| replies.reply(bytes));
@@ -182,12 +182,12 @@ impl Term {
                 vt.state_reset(true);
             }
             Layer::Screen => {
-                vt.obtain_screen();
+                vt.ensure_screen();
                 if setup.altscreen {
                     vt.screen_enable_altscreen();
                 }
                 if let Some(reflow) = setup.reflow {
-                    vt.obtain_screen().enable_reflow(reflow);
+                    vt.ensure_screen().enable_reflow(reflow);
                 }
                 vt.set_screen_host(Box::new(ScreenRecorder(rec.clone())));
                 if let Some(buflen) = setup.selection {
@@ -197,7 +197,7 @@ impl Term {
                 if let Some(merge) = setup.damage {
                     // The field, not `set_damage_merge`: that flushes first,
                     // and the first implementation could only assign.
-                    vt.obtain_screen().damage_merge = merge;
+                    vt.ensure_screen().damage_merge = merge;
                 }
             }
         }
@@ -215,7 +215,7 @@ impl Term {
     /// them.
     pub(super) fn write(&mut self, bytes: impl AsRef<[u8]>) -> usize {
         let bytes = bytes.as_ref();
-        self.vt.input_write(bytes);
+        self.vt.write(bytes);
         bytes.len()
     }
 
@@ -256,7 +256,7 @@ impl Term {
     }
 
     /// Resizes the terminal, and reads the grid at the new size from here on.
-    pub(super) fn set_size(&mut self, rows: c_int, cols: c_int) {
+    pub(super) fn set_size(&mut self, rows: i32, cols: i32) {
         self.vt.set_size(rows, cols);
         self.rows = rows;
         self.cols = cols;
@@ -267,7 +267,7 @@ impl Term {
         self.rec.with(|recorder| recorder.scrollback.len())
     }
 
-    pub(super) fn state(&self) -> &VTermState {
+    pub(super) fn state(&self) -> &State {
         self.vt
             .inner
             .state
@@ -301,15 +301,13 @@ impl Term {
     /// is two runs.
     pub(super) fn grid_sig(&self) -> String {
         let mut rows = Vec::new();
-        let mut cell = ZERO_SCREEN_CELL;
         for row in 0..self.rows {
             let mut runs: Vec<String> = Vec::new();
             let mut run: Option<(String, usize)> = None;
             for col in 0..self.cols {
-                let sig = if self.vt.get_cell(VTermPos { row, col }, &mut cell) {
-                    cell_sig(&cell, &self.glyphs)
-                } else {
-                    "OOB".to_owned()
+                let sig = match self.vt.cell(Pos { row, col }) {
+                    Some(cell) => cell_sig(&cell, &self.glyphs),
+                    None => "OOB".to_owned(),
                 };
                 match &mut run {
                     Some((prev, count)) if *prev == sig => *count += 1,

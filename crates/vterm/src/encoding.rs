@@ -10,14 +10,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::internal::VTermEncodingType;
-use core::ffi::c_int;
-
 /// U+FFFD, what an undecodable sequence reads as.
-const REPLACEMENT: c_int = 0xfffd;
+const REPLACEMENT: i32 = 0xfffd;
 
-pub(crate) const ENC_UTF8: VTermEncodingType = 0;
-pub(crate) const ENC_SINGLE_94: VTermEncodingType = 1;
+pub(crate) const ENC_UTF8: u32 = 0;
+pub(crate) const ENC_SINGLE_94: u32 = 1;
 
 /// The caller's codepoint array plus the count written into it so far.
 ///
@@ -46,16 +43,16 @@ impl Codepoints<'_> {
 
 /// A partially decoded UTF-8 sequence, carried between `decode` calls.
 ///
-/// Lives in `VTermEncodingInstance::data`, a 16-byte inline buffer, so the
+/// Lives in `EncodingInstance::data`, a 16-byte inline buffer, so the
 /// layout is dictated by that.
 #[derive(Debug)]
 struct Utf8Decoder {
     /// Continuation bytes still expected for the sequence in progress.
-    bytes_remaining: c_int,
+    bytes_remaining: i32,
     /// Total length of the sequence in progress, for the overlong check.
-    bytes_total: c_int,
+    bytes_total: i32,
     /// Codepoint accumulated so far.
-    this_cp: c_int,
+    this_cp: i32,
 }
 
 impl Utf8Decoder {
@@ -63,7 +60,7 @@ impl Utf8Decoder {
     /// them out.
     fn load(data: &[u8; 16]) -> Self {
         let int =
-            |at: usize| c_int::from_ne_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+            |at: usize| i32::from_ne_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
         Utf8Decoder {
             bytes_remaining: int(0),
             bytes_total: int(4),
@@ -86,11 +83,11 @@ impl Utf8Decoder {
     ///
     /// A sequence already in progress is abandoned, and its replacement
     /// character emitted, exactly as upstream did.
-    fn begin(&mut self, out: &mut Codepoints, total: c_int, bits: u8) {
+    fn begin(&mut self, out: &mut Codepoints, total: i32, bits: u8) {
         if self.bytes_remaining != 0 {
             out.push(REPLACEMENT.cast_unsigned());
         }
-        self.this_cp = c_int::from(bits);
+        self.this_cp = i32::from(bits);
         self.bytes_total = total;
         self.bytes_remaining = total - 1;
     }
@@ -133,7 +130,7 @@ impl Utf8Decoder {
                     if self.bytes_remaining == 0 {
                         out.push(REPLACEMENT.cast_unsigned());
                     } else {
-                        self.this_cp = (self.this_cp << 6) | c_int::from(c & 0x3f);
+                        self.this_cp = (self.this_cp << 6) | i32::from(c & 0x3f);
                         self.bytes_remaining -= 1;
                         if self.bytes_remaining == 0 {
                             out.push(self.finish());
@@ -253,7 +250,7 @@ const fn dec_drawing_chars() -> [u32; 128] {
 }
 
 /// The set `designation` names, among those of kind `kind`.
-pub(crate) fn lookup(kind: VTermEncodingType, designation: u8) -> Option<Charset> {
+pub(crate) fn lookup(kind: u32, designation: u8) -> Option<Charset> {
     match (kind, designation) {
         (ENC_UTF8, b'u') => Some(Charset::Utf8),
         (ENC_SINGLE_94, b'0') => Some(Charset::DecDrawing),

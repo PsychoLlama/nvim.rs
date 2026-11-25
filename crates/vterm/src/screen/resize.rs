@@ -16,29 +16,33 @@
 #![forbid(unsafe_code)]
 
 use crate::narrow::as_index;
-use core::ffi::c_int;
 
 use crate::cell::{blank_cells, import_row};
-use crate::types::{ScreenCell, VTermLineInfo, VTermPos, VTermScreen};
+use crate::internal::ScreenCell;
+use crate::types::{DoubleHeight, LineInfo, Pos};
+
+use super::Screen;
 
 use super::{BUFIDX_ALTSCREEN, BUFIDX_PRIMARY, ZERO_CELL, line_popcount};
 
 /// A line with no double-width, double-height or continuation marks.
-const BLANK_LINEINFO: VTermLineInfo = VTermLineInfo {
-    doublewidth_doubleheight_continuation: [0; 1],
+const BLANK_LINEINFO: LineInfo = LineInfo {
+    double_width: false,
+    double_height: DoubleHeight::Off,
+    continuation: false,
 };
 
 /// The cell grid and line marks a resize builds before installing them.
 #[derive(Debug)]
 struct NewBuffer {
     cells: Vec<ScreenCell>,
-    lineinfo: Vec<VTermLineInfo>,
-    cols: c_int,
+    lineinfo: Vec<LineInfo>,
+    cols: i32,
 }
 
 impl NewBuffer {
     /// A grid and its marks for `rows` x `cols`, every byte zero.
-    fn alloc(rows: c_int, cols: c_int) -> Self {
+    fn alloc(rows: i32, cols: i32) -> Self {
         let (rows, width) = (as_index(rows.max(0)), as_index(cols.max(0)));
         NewBuffer {
             cells: vec![ZERO_CELL; rows * width],
@@ -48,20 +52,20 @@ impl NewBuffer {
     }
 
     /// Row `row` of the new grid.
-    fn row(&mut self, row: c_int) -> &mut [ScreenCell] {
+    fn row(&mut self, row: i32) -> &mut [ScreenCell] {
         let width = as_index(self.cols);
         let start = as_index(row) * width;
         &mut self.cells[start..start + width]
     }
 
     /// The line marks of row `row`.
-    fn info(&mut self, row: c_int) -> &mut VTermLineInfo {
+    fn info(&mut self, row: i32) -> &mut LineInfo {
         &mut self.lineinfo[as_index(row)]
     }
 
     /// Slides `count` rows starting at row 0 down by `downwards` rows, cells
     /// and line marks together.
-    fn shift_down(&mut self, downwards: c_int, count: c_int) {
+    fn shift_down(&mut self, downwards: i32, count: i32) {
         let width = as_index(self.cols);
         let (downwards, count) = (as_index(downwards), as_index(count));
         self.cells.copy_within(..count * width, downwards * width);
@@ -69,7 +73,7 @@ impl NewBuffer {
     }
 
     /// Slides the `count` rows starting at row `from` up to row 0.
-    fn shift_up(&mut self, from: c_int, count: c_int) {
+    fn shift_up(&mut self, from: i32, count: i32) {
         let width = as_index(self.cols);
         let (from, count) = (as_index(from), as_index(count));
         self.cells
@@ -82,28 +86,28 @@ impl NewBuffer {
 #[derive(Debug)]
 struct OldBuffer<'a> {
     cells: &'a [ScreenCell],
-    lineinfo: &'a [VTermLineInfo],
-    rows: c_int,
-    cols: c_int,
+    lineinfo: &'a [LineInfo],
+    rows: i32,
+    cols: i32,
 }
 
 impl OldBuffer<'_> {
     /// Row `row` of the old grid.
-    fn row(&self, row: c_int) -> &[ScreenCell] {
+    fn row(&self, row: i32) -> &[ScreenCell] {
         let width = as_index(self.cols);
         let start = as_index(row) * width;
         &self.cells[start..start + width]
     }
 
     /// Whether row `row` continues the line above it.
-    fn continues(&self, row: c_int) -> bool {
+    fn continues(&self, row: i32) -> bool {
         self.lineinfo
             .get(as_index(row))
-            .is_some_and(|info| info.continuation() != 0)
+            .is_some_and(|info| info.continuation)
     }
 }
 
-impl VTermScreen {
+impl Screen {
     /// Rebuilds one of the screen's buffers at a new size.
     ///
     /// Rows are laid out from the bottom up, so that the content nearest the
@@ -116,19 +120,19 @@ impl VTermScreen {
     fn resize_buffer(
         &mut self,
         bufidx: usize,
-        size: (c_int, c_int),
+        size: (i32, i32),
         active: bool,
-        pos: &mut VTermPos,
-        lineinfos: &mut [Vec<VTermLineInfo>; 2],
+        pos: &mut Pos,
+        lineinfos: &mut [Vec<LineInfo>; 2],
     ) {
         let (new_rows, new_cols) = size;
         let mut new = NewBuffer::alloc(new_rows, new_cols);
         let pen = self.pen;
         let (old_rows, old_cols) = (self.rows, self.cols);
         let old_cursor = *pos;
-        let do_reflow = self.reflow() != 0 && bufidx == BUFIDX_PRIMARY;
+        let do_reflow = self.reflow && bufidx == BUFIDX_PRIMARY;
 
-        let mut new_cursor = VTermPos { row: -1, col: -1 };
+        let mut new_cursor = Pos { row: -1, col: -1 };
         // The topmost row known to be blank, i.e. how much room there is to
         // scroll content down into.
         let mut final_blank_row = new_rows;
@@ -213,7 +217,7 @@ impl VTermScreen {
                     while count != 0 {
                         new.row(new_row)[as_index(new_col)] = old.row(old_row)[as_index(old_col)];
                         if old_cursor.row == old_row && old_cursor.col == old_col {
-                            new_cursor = VTermPos {
+                            new_cursor = Pos {
                                 row: new_row,
                                 col: new_col,
                             };
@@ -236,8 +240,7 @@ impl VTermScreen {
                         new_cursor.col = (old_cursor.col - old_col + new_col).min(new_cols - 1);
                     }
                     blank_cells(&mut new.row(new_row)[as_index(new_col)..], &pen);
-                    let continuation = u32::from(new_row > new_row_start);
-                    new.info(new_row).set_continuation(continuation);
+                    new.info(new_row).continuation = new_row > new_row_start;
                     new_row += 1;
                 }
 
@@ -299,12 +302,12 @@ impl VTermScreen {
     fn backfill_from_scrollback(
         &mut self,
         new: &mut NewBuffer,
-        new_row: &mut c_int,
-        old_cols: c_int,
-    ) -> c_int {
+        new_row: &mut i32,
+        old_cols: i32,
+    ) -> i32 {
         let mut popped_rows = 0;
         while *new_row >= 0 {
-            let (global_reverse, pen) = (self.global_reverse() != 0, self.pen);
+            let (global_reverse, pen) = (self.global_reverse, self.pen);
             let Some(popped) = self.pop_line(old_cols) else {
                 break;
             };
@@ -317,11 +320,11 @@ impl VTermScreen {
 
     /// Asks the host for the line above the top of the screen, as `old_cols`
     /// cells in the staging buffer. `None` once its scrollback is empty.
-    fn pop_line(&mut self, old_cols: c_int) -> Option<&[crate::types::VTermScreenCell]> {
+    fn pop_line(&mut self, old_cols: i32) -> Option<&[crate::types::Cell]> {
         let owned = &mut *self.owned;
         let host = owned.host.as_deref_mut()?;
         let cells = &mut owned.sb_buffer[..as_index(old_cols)];
-        if host.sb_popline(cells)? == 0 {
+        if !host.sb_pop_line(cells)? {
             return None;
         }
         Some(&owned.sb_buffer[..as_index(old_cols)])
@@ -331,11 +334,11 @@ impl VTermScreen {
     /// cursor moved, and the host told.
     pub(crate) fn resize(
         &mut self,
-        new_rows: c_int,
-        new_cols: c_int,
-        pos: &mut VTermPos,
-        lineinfos: &mut [Vec<VTermLineInfo>; 2],
-    ) -> c_int {
+        new_rows: i32,
+        new_cols: i32,
+        pos: &mut Pos,
+        lineinfos: &mut [Vec<LineInfo>; 2],
+    ) {
         let has_altscreen = self.owned.has_altscreen;
         let altscreen_active = self.altscreen_active();
         let (old_rows, old_cols) = (self.rows, self.cols);
@@ -367,8 +370,8 @@ impl VTermScreen {
         }
 
         self.damage_screen();
-        self.host()
-            .and_then(|host| host.resize(new_rows, new_cols))
-            .unwrap_or(1)
+        if let Some(host) = self.host() {
+            let _ = host.resize(new_rows, new_cols);
+        }
     }
 }

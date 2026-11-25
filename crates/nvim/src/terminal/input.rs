@@ -3,7 +3,7 @@
 //! The editor and the emulator disagree about what a key is. The editor
 //! delivers one integer per key, with modifiers in a separate global and
 //! anything beyond ASCII spelled as a negative "extra" code; vterm wants a
-//! [`VTermKey`] or a Unicode codepoint, plus an explicit modifier set.
+//! [`vterm::Key`] or a Unicode codepoint, plus an explicit modifier set.
 //! [`convert_key`] and [`convert_modifiers`] do that translation, and
 //! [`terminal_send_key`] hands the result over.
 //!
@@ -41,26 +41,13 @@ use crate::types::{Key, KeyKind};
 use crate::winlayer::graph::switch_to;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
-use vterm::VTerm;
-use vterm::{VTermKey, VTermModifier};
+use vterm::{Keypad, Modifiers};
 
 use super::refresh::invalidate_terminal;
 use super::{Term, terminal_send, with_vt};
-// vterm's key names, from libvterm's `VTermKey`. Function keys are not
-// named individually: they are `FUNCTION_0 + n`, see [`function_key`].
-use vterm::{
-    VTERM_KEY_BACKSPACE, VTERM_KEY_DEL, VTERM_KEY_DOWN, VTERM_KEY_END, VTERM_KEY_ENTER,
-    VTERM_KEY_ESCAPE, VTERM_KEY_FUNCTION_0, VTERM_KEY_HOME, VTERM_KEY_INS, VTERM_KEY_KP_0,
-    VTERM_KEY_KP_1, VTERM_KEY_KP_2, VTERM_KEY_KP_3, VTERM_KEY_KP_4, VTERM_KEY_KP_5, VTERM_KEY_KP_6,
-    VTERM_KEY_KP_7, VTERM_KEY_KP_8, VTERM_KEY_KP_9, VTERM_KEY_KP_DIVIDE, VTERM_KEY_KP_ENTER,
-    VTERM_KEY_KP_MINUS, VTERM_KEY_KP_MULT, VTERM_KEY_KP_PERIOD, VTERM_KEY_KP_PLUS, VTERM_KEY_LEFT,
-    VTERM_KEY_NONE, VTERM_KEY_PAGEDOWN, VTERM_KEY_PAGEUP, VTERM_KEY_RIGHT, VTERM_KEY_TAB,
-    VTERM_KEY_UP, VTERM_MOD_ALT, VTERM_MOD_CTRL, VTERM_MOD_NONE, VTERM_MOD_SHIFT,
-};
-
 /// vterm's name for function key `n`.
-const fn function_key(n: c_int) -> VTermKey {
-    VTERM_KEY_FUNCTION_0 + n.cast_unsigned()
+const fn function_key(n: u8) -> Option<vterm::Key> {
+    Some(vterm::Key::Function(n))
 }
 
 /// vterm's button numbers: 1-3 are the real buttons, 4-7 are the wheel's
@@ -80,12 +67,12 @@ const BUTTON_X2: c_int = 9;
 /// Control-uppercase is lowercased first: the editor reports `<C-A>` as
 /// Ctrl plus `A`, but a terminal's control codes are computed from the
 /// lowercase letter.
-fn convert_modifiers(key: &mut Key, mods: ModMask, state: &mut VTermModifier) {
+fn convert_modifiers(key: &mut Key, mods: ModMask, state: &mut Modifiers) {
     if mods.has(ModMask::SHIFT) {
-        *state |= VTERM_MOD_SHIFT;
+        *state |= Modifiers::SHIFT;
     }
     if mods.has(ModMask::CTRL) {
-        *state |= VTERM_MOD_CTRL;
+        *state |= Modifiers::CTRL;
         if !mods.has(ModMask::SHIFT)
             && let Some(upper) = key.as_byte().filter(u8::is_ascii_uppercase)
         {
@@ -93,54 +80,76 @@ fn convert_modifiers(key: &mut Key, mods: ModMask, state: &mut VTermModifier) {
         }
     }
     if mods.has(ModMask::ALT) {
-        *state |= VTERM_MOD_ALT;
+        *state |= Modifiers::ALT;
     }
 }
 
 /// Apply the editor's modifiers `mods` to `key`, and name the vterm key it
-/// stands for — [`VTERM_KEY_NONE`] if it is an ordinary character rather
-/// than a named key.
+/// stands for — `None` if it is an ordinary character rather than a named
+/// key.
 ///
 /// A key that is itself a modified code (`<S-Del>`, `<C-Left>`) is split
 /// back into the plain key and its modifier first, so every such code the
 /// editor has reaches the child, not only a hand-picked few.
-fn convert_key(key: &mut Key, mods: ModMask, state: &mut VTermModifier) -> VTermKey {
+fn convert_key(key: &mut Key, mods: ModMask, state: &mut Modifiers) -> Option<vterm::Key> {
     let (unsimplified, mods) = unsimplify_key(*key, mods);
     *key = unsimplified;
     convert_modifiers(key, mods, state);
     match key.kind() {
-        KeyKind::Special(SpecialKey::Bs) => VTERM_KEY_BACKSPACE,
-        KeyKind::Special(SpecialKey::Tab) | KeyKind::Char(Key::TAB) => VTERM_KEY_TAB,
-        KeyKind::Char(Key::CAR) => VTERM_KEY_ENTER,
-        KeyKind::Char(Key::ESC) => VTERM_KEY_ESCAPE,
-        KeyKind::Special(SpecialKey::Up) => VTERM_KEY_UP,
-        KeyKind::Special(SpecialKey::Down) => VTERM_KEY_DOWN,
-        KeyKind::Special(SpecialKey::Left) => VTERM_KEY_LEFT,
-        KeyKind::Special(SpecialKey::Right) => VTERM_KEY_RIGHT,
-        KeyKind::Special(SpecialKey::Ins) => VTERM_KEY_INS,
-        KeyKind::Special(SpecialKey::Del) => VTERM_KEY_DEL,
-        KeyKind::Special(SpecialKey::Home) => VTERM_KEY_HOME,
-        KeyKind::Special(SpecialKey::End) => VTERM_KEY_END,
-        KeyKind::Special(SpecialKey::Pageup) => VTERM_KEY_PAGEUP,
-        KeyKind::Special(SpecialKey::Pagedown) => VTERM_KEY_PAGEDOWN,
+        KeyKind::Special(SpecialKey::Bs) => Some(vterm::Key::Backspace),
+        KeyKind::Special(SpecialKey::Tab) | KeyKind::Char(Key::TAB) => Some(vterm::Key::Tab),
+        KeyKind::Char(Key::CAR) => Some(vterm::Key::Enter),
+        KeyKind::Char(Key::ESC) => Some(vterm::Key::Escape),
+        KeyKind::Special(SpecialKey::Up) => Some(vterm::Key::Up),
+        KeyKind::Special(SpecialKey::Down) => Some(vterm::Key::Down),
+        KeyKind::Special(SpecialKey::Left) => Some(vterm::Key::Left),
+        KeyKind::Special(SpecialKey::Right) => Some(vterm::Key::Right),
+        KeyKind::Special(SpecialKey::Ins) => Some(vterm::Key::Ins),
+        KeyKind::Special(SpecialKey::Del) => Some(vterm::Key::Del),
+        KeyKind::Special(SpecialKey::Home) => Some(vterm::Key::Home),
+        KeyKind::Special(SpecialKey::End) => Some(vterm::Key::End),
+        KeyKind::Special(SpecialKey::Pageup) => Some(vterm::Key::PageUp),
+        KeyKind::Special(SpecialKey::Pagedown) => Some(vterm::Key::PageDown),
         // The keypad's keys double as cursor keys when NumLock is off, and
         // the editor reports which face was used; vterm wants the keypad.
-        KeyKind::Special(SpecialKey::K0 | SpecialKey::Kins) => VTERM_KEY_KP_0,
-        KeyKind::Special(SpecialKey::K1 | SpecialKey::Kend) => VTERM_KEY_KP_1,
-        KeyKind::Special(SpecialKey::K2 | SpecialKey::Kdown) => VTERM_KEY_KP_2,
-        KeyKind::Special(SpecialKey::K3 | SpecialKey::Kpagedown) => VTERM_KEY_KP_3,
-        KeyKind::Special(SpecialKey::K4 | SpecialKey::Kleft) => VTERM_KEY_KP_4,
-        KeyKind::Special(SpecialKey::K5 | SpecialKey::Korigin) => VTERM_KEY_KP_5,
-        KeyKind::Special(SpecialKey::K6 | SpecialKey::Kright) => VTERM_KEY_KP_6,
-        KeyKind::Special(SpecialKey::K7 | SpecialKey::Khome) => VTERM_KEY_KP_7,
-        KeyKind::Special(SpecialKey::K8 | SpecialKey::Kup) => VTERM_KEY_KP_8,
-        KeyKind::Special(SpecialKey::K9 | SpecialKey::Kpageup) => VTERM_KEY_KP_9,
-        KeyKind::Special(SpecialKey::Kdel | SpecialKey::Kpoint) => VTERM_KEY_KP_PERIOD,
-        KeyKind::Special(SpecialKey::Kenter) => VTERM_KEY_KP_ENTER,
-        KeyKind::Special(SpecialKey::Kplus) => VTERM_KEY_KP_PLUS,
-        KeyKind::Special(SpecialKey::Kminus) => VTERM_KEY_KP_MINUS,
-        KeyKind::Special(SpecialKey::Kmultiply) => VTERM_KEY_KP_MULT,
-        KeyKind::Special(SpecialKey::Kdivide) => VTERM_KEY_KP_DIVIDE,
+        KeyKind::Special(SpecialKey::K0 | SpecialKey::Kins) => {
+            Some(vterm::Key::Keypad(Keypad::Zero))
+        }
+        KeyKind::Special(SpecialKey::K1 | SpecialKey::Kend) => {
+            Some(vterm::Key::Keypad(Keypad::One))
+        }
+        KeyKind::Special(SpecialKey::K2 | SpecialKey::Kdown) => {
+            Some(vterm::Key::Keypad(Keypad::Two))
+        }
+        KeyKind::Special(SpecialKey::K3 | SpecialKey::Kpagedown) => {
+            Some(vterm::Key::Keypad(Keypad::Three))
+        }
+        KeyKind::Special(SpecialKey::K4 | SpecialKey::Kleft) => {
+            Some(vterm::Key::Keypad(Keypad::Four))
+        }
+        KeyKind::Special(SpecialKey::K5 | SpecialKey::Korigin) => {
+            Some(vterm::Key::Keypad(Keypad::Five))
+        }
+        KeyKind::Special(SpecialKey::K6 | SpecialKey::Kright) => {
+            Some(vterm::Key::Keypad(Keypad::Six))
+        }
+        KeyKind::Special(SpecialKey::K7 | SpecialKey::Khome) => {
+            Some(vterm::Key::Keypad(Keypad::Seven))
+        }
+        KeyKind::Special(SpecialKey::K8 | SpecialKey::Kup) => {
+            Some(vterm::Key::Keypad(Keypad::Eight))
+        }
+        KeyKind::Special(SpecialKey::K9 | SpecialKey::Kpageup) => {
+            Some(vterm::Key::Keypad(Keypad::Nine))
+        }
+        KeyKind::Special(SpecialKey::Kdel | SpecialKey::Kpoint) => {
+            Some(vterm::Key::Keypad(Keypad::Period))
+        }
+        KeyKind::Special(SpecialKey::Kenter) => Some(vterm::Key::Keypad(Keypad::Enter)),
+        KeyKind::Special(SpecialKey::Kplus) => Some(vterm::Key::Keypad(Keypad::Plus)),
+        KeyKind::Special(SpecialKey::Kminus) => Some(vterm::Key::Keypad(Keypad::Minus)),
+        KeyKind::Special(SpecialKey::Kmultiply) => Some(vterm::Key::Keypad(Keypad::Multiply)),
+        KeyKind::Special(SpecialKey::Kdivide) => Some(vterm::Key::Keypad(Keypad::Divide)),
         KeyKind::Special(SpecialKey::F1) => function_key(1),
         KeyKind::Special(SpecialKey::F2) => function_key(2),
         KeyKind::Special(SpecialKey::F3) => function_key(3),
@@ -204,7 +213,7 @@ fn convert_key(key: &mut Key, mods: ModMask, state: &mut VTermModifier) -> VTerm
         KeyKind::Special(SpecialKey::F61) => function_key(61),
         KeyKind::Special(SpecialKey::F62) => function_key(62),
         KeyKind::Special(SpecialKey::F63) => function_key(63),
-        _ => VTERM_KEY_NONE,
+        _ => None,
     }
 }
 
@@ -218,13 +227,13 @@ pub(super) fn terminal_send_key(term: Term, c: Key) {
 
 /// [`terminal_send_key`] with the emulator and the editor's modifiers named,
 /// so the key-to-bytes mapping can be driven without a live terminal.
-fn send_key(vt: &mut VTerm, c: Key, mods: ModMask) {
-    let mut state = VTERM_MOD_NONE;
+fn send_key(vt: &mut vterm::Terminal, c: Key, mods: ModMask) {
+    let mut state = Modifiers::NONE;
     // The editor spells NUL as an extra so it survives being a C string;
     // vterm wants the control character back.
     let mut key = if c == SpecialKey::Zero { Key::NUL } else { c };
     let named = convert_key(&mut key, mods, &mut state);
-    if named != VTERM_KEY_NONE {
+    if let Some(named) = named {
         vt.keyboard_key(named, state);
     } else if !key.is_special() {
         vt.keyboard_unichar(key.raw().cast_unsigned(), state);
@@ -399,7 +408,7 @@ pub(super) fn send_mouse_event(term: Term, c: Key) -> bool {
             let Some((button, pressed)) = mouse_button(c) else {
                 return false;
             };
-            let mut state = VTERM_MOD_NONE;
+            let mut state = Modifiers::NONE;
             convert_modifiers(&mut { c }, MOD_MASK.get(), &mut state);
             with_vt(term, |vt| vt.mouse_move(row, col - offset, state));
             if button != 0 {
@@ -452,8 +461,8 @@ mod tests {
 
     /// `convert_key`'s three answers: the vterm key, the modifier state and
     /// the key code it left behind.
-    fn converted(key: Key, mods: ModMask) -> (VTermKey, VTermModifier, Key) {
-        let (mut key, mut state) = (key, VTERM_MOD_NONE);
+    fn converted(key: Key, mods: ModMask) -> (Option<vterm::Key>, Modifiers, Key) {
+        let (mut key, mut state) = (key, Modifiers::NONE);
         let named = convert_key(&mut key, mods, &mut state);
         (named, state, key)
     }
@@ -461,7 +470,7 @@ mod tests {
     /// The bytes the child is sent for `key` with `mods`.
     fn bytes(key: Key, mods: ModMask) -> Vec<u8> {
         let sent = Rc::new(RefCell::new(Vec::new()));
-        let mut vt = VTerm::new(24, 80, Box::new(crate::terminal::state::EditorGlyphs));
+        let mut vt = vterm::Terminal::new(24, 80, Box::new(crate::terminal::state::EditorGlyphs));
         vt.set_utf8(true);
         vt.obtain_state();
         let sink = Rc::clone(&sent);
@@ -479,75 +488,104 @@ mod tests {
 
     #[test]
     fn an_ordinary_character_is_no_named_key() {
-        assert_eq!(
-            converted(LOWER_A, NONE),
-            (VTERM_KEY_NONE, VTERM_MOD_NONE, LOWER_A)
-        );
-        assert_eq!(
-            converted(E_ACUTE, NONE),
-            (VTERM_KEY_NONE, VTERM_MOD_NONE, E_ACUTE)
-        );
+        assert_eq!(converted(LOWER_A, NONE), (None, Modifiers::NONE, LOWER_A));
+        assert_eq!(converted(E_ACUTE, NONE), (None, Modifiers::NONE, E_ACUTE));
     }
 
     #[test]
     fn control_lowercases_a_letter_unless_shift_is_held() {
         assert_eq!(
             converted(A, ModMask::CTRL),
-            (VTERM_KEY_NONE, VTERM_MOD_CTRL, LOWER_A)
+            (None, Modifiers::CTRL, LOWER_A)
         );
         assert_eq!(
             converted(A, ModMask::CTRL | ModMask::SHIFT),
-            (VTERM_KEY_NONE, VTERM_MOD_CTRL | VTERM_MOD_SHIFT, A)
+            (None, Modifiers::CTRL | Modifiers::SHIFT, A)
         );
         assert_eq!(
             converted(LOWER_A, ModMask::ALT),
-            (VTERM_KEY_NONE, VTERM_MOD_ALT, LOWER_A)
+            (None, Modifiers::ALT, LOWER_A)
         );
     }
 
     #[test]
     fn the_raw_control_bytes_are_named_keys() {
-        assert_eq!(converted(Key::TAB, NONE).0, VTERM_KEY_TAB);
-        assert_eq!(converted(Key::CAR, NONE).0, VTERM_KEY_ENTER);
-        assert_eq!(converted(Key::ESC, NONE).0, VTERM_KEY_ESCAPE);
+        assert_eq!(converted(Key::TAB, NONE).0, Some(vterm::Key::Tab));
+        assert_eq!(converted(Key::CAR, NONE).0, Some(vterm::Key::Enter));
+        assert_eq!(converted(Key::ESC, NONE).0, Some(vterm::Key::Escape));
         assert_eq!(
             converted(Key::from(SpecialKey::Bs), NONE).0,
-            VTERM_KEY_BACKSPACE
+            Some(vterm::Key::Backspace)
         );
-        assert_eq!(converted(Key::from(SpecialKey::Tab), NONE).0, VTERM_KEY_TAB);
+        assert_eq!(
+            converted(Key::from(SpecialKey::Tab), NONE).0,
+            Some(vterm::Key::Tab)
+        );
     }
 
     #[test]
     fn a_shifted_key_code_is_split_into_the_key_and_shift() {
         assert_eq!(
             converted(Key::from(SpecialKey::SUp), NONE),
-            (VTERM_KEY_UP, VTERM_MOD_SHIFT, Key::from(SpecialKey::Up))
+            (
+                Some(vterm::Key::Up),
+                Modifiers::SHIFT,
+                Key::from(SpecialKey::Up)
+            )
         );
         assert_eq!(
             converted(Key::from(SpecialKey::CLeft), NONE),
-            (VTERM_KEY_LEFT, VTERM_MOD_CTRL, Key::from(SpecialKey::Left))
+            (
+                Some(vterm::Key::Left),
+                Modifiers::CTRL,
+                Key::from(SpecialKey::Left)
+            )
         );
         assert_eq!(
             converted(Key::from(SpecialKey::STab), NONE),
-            (VTERM_KEY_TAB, VTERM_MOD_SHIFT, Key::from(SpecialKey::Tab))
+            (
+                Some(vterm::Key::Tab),
+                Modifiers::SHIFT,
+                Key::from(SpecialKey::Tab)
+            )
         );
     }
 
     #[test]
     fn both_faces_of_a_keypad_key_reach_the_keypad() {
         for (number, cursor, want) in [
-            (SpecialKey::K0, SpecialKey::Kins, VTERM_KEY_KP_0),
-            (SpecialKey::K1, SpecialKey::Kend, VTERM_KEY_KP_1),
-            (SpecialKey::K5, SpecialKey::Korigin, VTERM_KEY_KP_5),
-            (SpecialKey::K9, SpecialKey::Kpageup, VTERM_KEY_KP_9),
-            (SpecialKey::Kpoint, SpecialKey::Kdel, VTERM_KEY_KP_PERIOD),
+            (
+                SpecialKey::K0,
+                SpecialKey::Kins,
+                Some(vterm::Key::Keypad(Keypad::Zero)),
+            ),
+            (
+                SpecialKey::K1,
+                SpecialKey::Kend,
+                Some(vterm::Key::Keypad(Keypad::One)),
+            ),
+            (
+                SpecialKey::K5,
+                SpecialKey::Korigin,
+                Some(vterm::Key::Keypad(Keypad::Five)),
+            ),
+            (
+                SpecialKey::K9,
+                SpecialKey::Kpageup,
+                Some(vterm::Key::Keypad(Keypad::Nine)),
+            ),
+            (
+                SpecialKey::Kpoint,
+                SpecialKey::Kdel,
+                Some(vterm::Key::Keypad(Keypad::Period)),
+            ),
         ] {
             assert_eq!(converted(Key::from(number), NONE).0, want);
             assert_eq!(converted(Key::from(cursor), NONE).0, want);
         }
         assert_eq!(
             converted(Key::from(SpecialKey::Kenter), NONE).0,
-            VTERM_KEY_KP_ENTER
+            Some(vterm::Key::Keypad(Keypad::Enter))
         );
     }
 

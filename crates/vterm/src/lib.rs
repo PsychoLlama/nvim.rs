@@ -1,6 +1,7 @@
 //! A terminal emulator: libvterm, ported to Rust.
 //!
-//! Bytes a program wrote for a terminal go in ([`VTerm::input_write`]); what comes out is a screen of cells, the damage to it,
+//! Bytes a program wrote for a terminal go in ([`Terminal::write`]); what
+//! comes out is a screen of cells ([`Terminal::cell`]), the damage to it,
 //! scrollback, and the replies the program is owed. The host hears about it
 //! through the traits of [`host`], and answers the one family of questions
 //! the emulator cannot -- how text clusters, how wide it is, what a cell
@@ -8,9 +9,9 @@
 //!
 //! ```
 //! use vterm::host::PlainGlyphs;
-//! use vterm::{VTerm, VTermPos, ZERO_SCREEN_CELL};
+//! use vterm::{Pos, Terminal};
 //!
-//! let mut term = VTerm::new(24, 80, Box::new(PlainGlyphs));
+//! let mut term = Terminal::new(24, 80, Box::new(PlainGlyphs));
 //! term.set_utf8(true);
 //! term.obtain_screen();
 //! term.screen_reset(true);
@@ -21,19 +22,19 @@
 //! term.set_output(move |bytes| sink.borrow_mut().extend_from_slice(bytes));
 //!
 //! // "hi", then a move to row 2, column 5 and a cursor position query.
-//! term.input_write(b"hi\x1b[2;5H\x1b[6n");
+//! term.write(b"hi\x1b[2;5H\x1b[6n");
 //!
-//! let mut cell = ZERO_SCREEN_CELL;
-//! assert!(term.get_cell(VTermPos { row: 0, col: 1 }, &mut cell));
-//! assert_eq!(cell.schar, u32::from(b'i'));
+//! let cell = term.cell(Pos { row: 0, col: 1 }).expect("a cell of the screen");
+//! assert_eq!(cell.glyph, u32::from(b'i'));
+//! assert_eq!(term.cell(Pos { row: 24, col: 0 }), None);
 //! assert_eq!(*replies.borrow(), b"\x1b[2;5R");
 //! ```
 //!
 //! The emulator is three layers, and a host may take over at any of them:
-//! the parser alone ([`VTerm::set_parser_handler`]), the state machine
-//! painting through the host's own screen ([`VTerm::set_state_host`]), or
+//! the parser alone ([`Terminal::set_parser_handler`]), the state machine
+//! painting through the host's own screen ([`Terminal::set_state_host`]), or
 //! -- the usual choice -- the terminal's own screen reporting damage
-//! ([`VTerm::set_screen_host`]). [`host::GlyphTable`] is a ready-made
+//! ([`Terminal::set_screen_host`]). [`host::GlyphTable`] is a ready-made
 //! [`host::Glyphs`] for a host with no text model of its own.
 //!
 //! There is no unsafe code here, and no C interface: libvterm's own test
@@ -43,8 +44,8 @@
 //! license; the notice is reproduced in licenses/libvterm-LICENSE.txt.
 
 #![forbid(unsafe_code)]
+#![deny(missing_docs)]
 
-mod bitfield;
 mod deref;
 mod narrow;
 
@@ -59,7 +60,6 @@ mod glyphs;
 pub mod host;
 mod internal;
 mod keyboard;
-mod keycodes;
 mod mode;
 mod mouse;
 mod output;
@@ -74,10 +74,10 @@ mod text;
 mod types;
 mod vterm;
 
-pub use crate::internal::VTermPen;
-pub use crate::keycodes::{VTermKey, VTermModifier};
-pub use crate::pen::set_pen_attr;
-pub use crate::screen::{ScreenRow, ZERO_SCREEN_CELL};
-pub use crate::state::StateCx;
-pub use crate::types::*;
-pub use crate::vterm::*;
+pub use crate::keyboard::{Key, Keypad, Modifiers};
+pub use crate::screen::ScreenRow;
+pub use crate::types::{
+    Attr, Baseline, Cell, CellAttrs, Color, ColorKind, CursorShape, Damage, DoubleHeight,
+    GlyphInfo, LineInfo, MouseMode, Pen, Pos, Prop, Rect, SelectionMask, Terminator, Underline,
+};
+pub use crate::vterm::Terminal;

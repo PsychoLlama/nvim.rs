@@ -24,14 +24,8 @@ use crate::options::OPT_BO_FLAG_TERM;
 use crate::os::libc::ptrdiff_t;
 use crate::types::{ApiString, Error, LIST_LEN_MAY_KNOW, Object};
 use crate::ui::vim_beep;
-use core::ffi::c_int;
-use vterm::host::{Fragment, ScreenHost, SelectionHost, Value};
-use vterm::{
-    VTERM_PROP_ALTSCREEN, VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE, VTERM_PROP_CURSORVISIBLE,
-    VTERM_PROP_MOUSE, VTERM_PROP_SYNCOUTPUT, VTERM_PROP_THEMEUPDATES, VTERM_PROP_TITLE,
-    VTERM_SELECTION_PRIMARY,
-};
-use vterm::{VTermPos, VTermProp, VTermRect, VTermScreenCell, VTermSelectionMask};
+use vterm::host::{Fragment, ScreenHost, SelectionHost};
+use vterm::{MouseMode, Prop, SelectionMask};
 
 use crate::winlayer::Buf;
 
@@ -51,57 +45,56 @@ impl ScreenHost for ScreenReports {
         true
     }
 
-    fn damage(&mut self, rect: VTermRect) -> Option<c_int> {
+    fn damage(&mut self, rect: vterm::Rect) -> Option<bool> {
         invalidate_terminal(self.0, Some((rect.start_row, rect.end_row)));
-        Some(1)
+        Some(true)
     }
 
-    fn moverect(&mut self, dest: VTermRect, src: VTermRect) -> Option<c_int> {
+    fn move_rect(&mut self, dest: vterm::Rect, src: vterm::Rect) -> Option<bool> {
         let rows = (
             dest.start_row.min(src.start_row),
             dest.end_row.max(src.end_row),
         );
         invalidate_terminal(self.0, Some(rows));
-        Some(1)
+        Some(true)
     }
 
-    fn movecursor(
+    fn move_cursor(
         &mut self,
-        new_pos: VTermPos,
-        _old_pos: VTermPos,
-        _visible: c_int,
-    ) -> Option<c_int> {
+        new_pos: vterm::Pos,
+        _old_pos: vterm::Pos,
+        _visible: bool,
+    ) -> Option<bool> {
         let term = self.0;
         term.read().cursor.row.set(new_pos.row);
         term.read().cursor.col.set(new_pos.col);
         invalidate_terminal(term, None);
-        Some(1)
+        Some(true)
     }
 
-    fn settermprop(&mut self, prop: VTermProp, val: &Value<'_>) -> Option<c_int> {
-        Some(apply_termprop(self.0, prop, val))
+    fn set_termprop(&mut self, prop: Prop<'_>) -> Option<bool> {
+        Some(apply_termprop(self.0, prop))
     }
 
-    fn bell(&mut self) -> Option<c_int> {
+    fn bell(&mut self) -> Option<bool> {
         vim_beep(OPT_BO_FLAG_TERM as ::core::ffi::c_uint);
-        Some(1)
+        Some(true)
     }
 
     /// Answer vterm's "is the background dark?" query from `'background'`.
-    fn theme(&mut self, dark: &mut bool) -> Option<c_int> {
-        p_bg(|value| *dark = value.to_bytes().first() == Some(&b'd'));
-        Some(1)
+    fn theme(&mut self) -> Option<Option<bool>> {
+        Some(Some(p_bg(|value| value.to_bytes().first() == Some(&b'd'))))
     }
 
-    fn sb_pushline(&mut self, cells: &[VTermScreenCell]) -> Option<c_int> {
+    fn sb_push_line(&mut self, cells: &[vterm::Cell]) -> Option<bool> {
         Some(scrollback::scrollback_push(self.0, cells))
     }
 
-    fn sb_popline(&mut self, cells: &mut [VTermScreenCell]) -> Option<c_int> {
+    fn sb_pop_line(&mut self, cells: &mut [vterm::Cell]) -> Option<bool> {
         Some(scrollback::scrollback_pop(self.0, cells))
     }
 
-    fn sb_clear(&mut self) -> Option<c_int> {
+    fn sb_clear(&mut self) -> Option<bool> {
         Some(scrollback::scrollback_clear(self.0))
     }
 }
@@ -150,52 +143,46 @@ fn accumulate_title(term: Term, frag: &Fragment<'_>) {
     }
 }
 
-fn apply_termprop(term: Term, prop: VTermProp, val: &Value<'_>) -> c_int {
-    if prop == VTERM_PROP_TITLE {
-        if let Value::Str(frag) = val {
-            accumulate_title(term, frag);
-        }
-        return 1;
-    }
-    // Every property below is integer-typed.
-    let number = val.int();
-    let flag = number != 0;
+/// Acts on a property the emulator changed; false for one the editor has
+/// no use for.
+fn apply_termprop(term: Term, prop: Prop<'_>) -> bool {
     match prop {
-        VTERM_PROP_ALTSCREEN => term.read().in_altscreen.set(flag),
-        VTERM_PROP_CURSORVISIBLE => {
-            term.read().cursor.visible.set(flag);
+        Prop::Title(frag) => accumulate_title(term, &frag),
+        Prop::AltScreen(on) => term.read().in_altscreen.set(on),
+        Prop::CursorVisible(visible) => {
+            term.read().cursor.visible.set(visible);
             invalidate_terminal(term, None);
         }
-        VTERM_PROP_MOUSE => term.read().forward_mouse.set(flag),
-        VTERM_PROP_CURSORBLINK => {
-            term.read().cursor.blink.set(flag);
+        Prop::Mouse(mode) => term.read().forward_mouse.set(mode != MouseMode::None),
+        Prop::CursorBlink(blink) => {
+            term.read().cursor.blink.set(blink);
             term.read().pending.cursor.set(true);
             invalidate_terminal(term, None);
         }
-        VTERM_PROP_CURSORSHAPE => {
-            term.read().cursor.shape.set(number);
+        Prop::CursorShape(shape) => {
+            term.read().cursor.shape.set(shape);
             term.read().pending.cursor.set(true);
             invalidate_terminal(term, None);
         }
-        VTERM_PROP_THEMEUPDATES => term.read().theme_updates.set(flag),
-        VTERM_PROP_SYNCOUTPUT => {
+        Prop::ThemeUpdates(on) => term.read().theme_updates.set(on),
+        Prop::SyncOutput(on) => {
             // While synchronized output is on, damage is recorded but not
             // refreshed; leaving it owes the screen one flush.
-            term.read().synchronized_output.set(flag);
-            if !flag {
+            term.read().synchronized_output.set(on);
+            if !on {
                 term.read().sync_flush_pending.set(true);
             }
         }
-        _ => return 0,
+        Prop::IconName(_) | Prop::Reverse(_) | Prop::FocusReport(_) => return false,
     }
-    1
+    true
 }
 
 /// Hand a finished OSC 52 write to the clipboard provider: `payload` (up
 /// to its first NUL, as the C string it was) into the register `mask`
 /// names.
-fn term_clipboard_set(mask: VTermSelectionMask, payload: &[u8]) {
-    let regname = if mask == VTERM_SELECTION_PRIMARY {
+fn term_clipboard_set(mask: SelectionMask, payload: &[u8]) {
+    let regname = if mask == SelectionMask::PRIMARY {
         b'*'
     } else {
         b'+'
@@ -228,7 +215,7 @@ impl SelectionHost for Clipboard {
     }
 
     /// Accumulate a clipboard write, queueing it once complete.
-    fn set(&mut self, mask: VTermSelectionMask, frag: Fragment<'_>) -> Option<c_int> {
+    fn set(&mut self, mask: SelectionMask, frag: Fragment<'_>) -> Option<bool> {
         let term = self.0;
         if frag.initial {
             term.read().selection.borrow_mut().clear();
@@ -241,10 +228,10 @@ impl SelectionHost for Clipboard {
             let payload = term.read().selection.borrow().clone();
             put_job_on_main_loop(move || term_clipboard_set(mask, &payload));
         }
-        Some(1)
+        Some(true)
     }
 
-    fn query(&mut self, _mask: VTermSelectionMask) -> Option<c_int> {
+    fn query(&mut self, _mask: SelectionMask) -> Option<bool> {
         None
     }
 }

@@ -11,6 +11,7 @@
 
 use super::Rows;
 use super::term::{CSI, ESC, Setup, Term, cat};
+use crate::types::Damage;
 
 fn scripts() -> Vec<(&'static str, Vec<u8>)> {
     vec![
@@ -88,11 +89,12 @@ fn scripts() -> Vec<(&'static str, Vec<u8>)> {
 
 pub(super) fn run(rows: &mut Rows) {
     let scripts = scripts();
-    for merge in 0..=3 {
+    let sizes = [Damage::Cell, Damage::Row, Damage::Screen, Damage::Scroll];
+    for (merge, size) in (0..).zip(sizes) {
         for (name, script) in &scripts {
             for (want, moves) in [(false, "nomv"), (true, "mv")] {
                 let setup = Setup::screen()
-                    .damage(merge)
+                    .damage(size)
                     .altscreen(true)
                     .want_moverect(want);
                 let mut term = Term::new(setup);

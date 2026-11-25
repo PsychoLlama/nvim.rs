@@ -344,16 +344,16 @@ pub(crate) fn refresh_cursor(term: Term, cursor_visible: &mut bool) {
         // vterm's DECSCUSR shapes, which do not line up with the editor's.
         // An unknown shape leaves the previous one in place.
         match shape {
-            1 => entry.shape = SHAPE_BLOCK,
-            2 => {
+            vterm::CursorShape::Block => entry.shape = SHAPE_BLOCK,
+            vterm::CursorShape::Underline => {
                 entry.shape = SHAPE_HOR;
                 entry.percentage = 20;
             }
-            3 => {
+            vterm::CursorShape::BarLeft => {
                 entry.shape = SHAPE_VER;
                 entry.percentage = 25;
             }
-            _ => {}
+            vterm::CursorShape::Unset => {}
         }
     });
     // Publishes the shape table just written to every attached UI.

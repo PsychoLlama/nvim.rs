@@ -10,18 +10,14 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::c_long;
 use core::fmt::Write;
 
 use crate::host::Fragment;
 use crate::output::EscapeSeq;
 use crate::parser::{CSI_ARG_FLAG_MORE, CSI_ARG_MASK};
 use crate::pen::pen_sgr_params;
-use crate::state::StateCx;
-use crate::types::VTermState;
-use crate::vterm::{
-    VTERM_PROP_CURSORSHAPE_BAR_LEFT, VTERM_PROP_CURSORSHAPE_BLOCK, VTERM_PROP_CURSORSHAPE_UNDERLINE,
-};
+use crate::state::{State, StateCx};
+use crate::types::CursorShape;
 
 /// Handles a device control string, reporting whether it was recognised.
 pub(super) fn device_control(state: &mut StateCx<'_>, command: &[u8], frag: Fragment<'_>) -> bool {
@@ -76,19 +72,19 @@ fn request_status_string(state: &mut StateCx<'_>, frag: Fragment<'_>) {
         }
         [b' ', b'q', 0] => {
             // DECSCUSR numbers the shapes in pairs, steady then blinking.
-            let mut reply = match state.mode.cursor_shape().cast_signed() {
-                VTERM_PROP_CURSORSHAPE_BLOCK => 2,
-                VTERM_PROP_CURSORSHAPE_UNDERLINE => 4,
-                VTERM_PROP_CURSORSHAPE_BAR_LEFT => 6,
-                _ => 0,
+            let mut reply = match state.mode.cursor_shape {
+                CursorShape::Block => 2,
+                CursorShape::Underline => 4,
+                CursorShape::BarLeft => 6,
+                CursorShape::Unset => 0,
             };
-            if state.mode.cursor_blink() != 0 {
+            if state.mode.cursor_blink {
                 reply -= 1;
             }
             let _ = write!(seq, "1$r{reply} q");
         }
         [b'"', b'q', 0] => {
-            let protection = if state.protected_cell() != 0 { 1 } else { 2 };
+            let protection = if state.protected_cell { 1 } else { 2 };
             let _ = write!(seq, "1$r{protection}\"q");
         }
         // Anything else: "no, that is not a setting I have".
@@ -102,7 +98,7 @@ fn request_status_string(state: &mut StateCx<'_>, frag: Fragment<'_>) {
 
 /// The SGR parameters that would reproduce the current pen, colon-separated
 /// where one parameter carries sub-parameters.
-fn report_pen(state: &VTermState, seq: &mut EscapeSeq) {
+fn report_pen(state: &State, seq: &mut EscapeSeq) {
     let params = pen_sgr_params(&state.pen);
     let _ = write!(seq, "1$r");
     for (i, &param) in params.iter().enumerate() {
@@ -113,7 +109,7 @@ fn report_pen(state: &VTermState, seq: &mut EscapeSeq) {
         } else {
             ";"
         };
-        let _ = write!(seq, "{}{separator}", param & c_long::from(CSI_ARG_MASK));
+        let _ = write!(seq, "{}{separator}", param & i64::from(CSI_ARG_MASK));
     }
     let _ = write!(seq, "m");
 }

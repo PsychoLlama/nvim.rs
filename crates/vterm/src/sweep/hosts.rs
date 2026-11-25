@@ -12,20 +12,18 @@
 #![forbid(unsafe_code)]
 
 use core::cell::RefCell;
-use core::ffi::c_int;
 use std::rc::Rc;
 
 use crate::host::{
-    Csi, Fallbacks, Fragment, GlyphTable, ParserHandler, ScreenHost, SelectionHost, StateHost,
-    Value,
+    Csi, Fallbacks, Fragment, GlyphTable, ParserHandler, ScreenHost, SelectionHost, StateCx,
+    StateHost,
 };
-use crate::state::StateCx;
-use crate::types::{
-    VTermAttr, VTermGlyphInfo, VTermLineInfo, VTermPos, VTermProp, VTermRect, VTermScreenCell,
-    VTermSelectionMask,
-};
+use crate::types::{Attr, Cell, GlyphInfo, LineInfo, Pos, Prop, Rect, SelectionMask};
 
-use super::sig::{ValueKind, csi_sig, esc, fragment_sig, glyph_text, pos_sig, rect_sig, value_sig};
+use super::sig::{
+    attr_sig, csi_sig, double_height_number, esc, fragment_sig, glyph_text, pos_sig, prop_sig,
+    rect_sig,
+};
 
 /// How many events a case keeps before the rest are dropped.
 const EVENT_LIMIT: usize = 400;
@@ -95,119 +93,51 @@ impl Recording {
     }
 }
 
-const PROP_NAMES: [&str; 11] = [
-    "CURSORVISIBLE",
-    "CURSORBLINK",
-    "ALTSCREEN",
-    "TITLE",
-    "ICONNAME",
-    "REVERSE",
-    "CURSORSHAPE",
-    "MOUSE",
-    "FOCUSREPORT",
-    "THEMEUPDATES",
-    "SYNCOUTPUT",
-];
-
-const ATTR_NAMES: [&str; 15] = [
-    "BOLD",
-    "UNDERLINE",
-    "ITALIC",
-    "BLINK",
-    "REVERSE",
-    "CONCEAL",
-    "STRIKE",
-    "FONT",
-    "FOREGROUND",
-    "BACKGROUND",
-    "SMALL",
-    "BASELINE",
-    "URI",
-    "DIM",
-    "OVERLINE",
-];
-
-/// A numbered name from a table that starts at 1, or `?N` past it.
-fn numbered_name(names: &[&str], number: u32) -> String {
-    usize::try_from(number)
-        .ok()
-        .and_then(|number| number.checked_sub(1))
-        .and_then(|index| names.get(index))
-        .map_or_else(|| format!("?{number}"), |name| (*name).to_owned())
-}
-
-/// A property and its value, read as the kind the property's number names.
-fn prop_sig(prop: VTermProp, val: &Value<'_>) -> String {
-    let kind = match prop {
-        4 | 5 => ValueKind::Text,
-        1..=3 | 6 | 9..=11 => ValueKind::Bool,
-        _ => ValueKind::Int,
-    };
-    format!(
-        "{} {}",
-        numbered_name(&PROP_NAMES, prop),
-        value_sig(kind, val)
-    )
-}
-
-fn attr_sig(attr: VTermAttr, val: &Value<'_>) -> String {
-    let kind = match attr {
-        9 | 10 => ValueKind::Color,
-        1 | 3..=7 | 11 | 14 | 15 => ValueKind::Bool,
-        _ => ValueKind::Int,
-    };
-    format!(
-        "{} {}",
-        numbered_name(&ATTR_NAMES, attr),
-        value_sig(kind, val)
-    )
-}
-
 /// The parser's consumer, for a case that drives the parser alone.
 pub(super) struct ParserRecorder(pub(super) Recording);
 
 impl ParserHandler for ParserRecorder {
-    fn text(&mut self, bytes: &[u8]) -> Option<c_int> {
+    fn text(&mut self, bytes: &[u8]) -> Option<usize> {
         self.0.event(format!("text {}", esc(bytes)));
-        Some(c_int::try_from(bytes.len()).expect("a write fits an int"))
+        Some(bytes.len())
     }
-    fn control(&mut self, control: u8) -> Option<c_int> {
+    fn control(&mut self, control: u8) -> Option<bool> {
         self.0.event(format!("control {control:02x}"));
-        Some(1)
+        Some(true)
     }
-    fn escape(&mut self, sequence: &[u8]) -> Option<c_int> {
+    fn escape(&mut self, sequence: &[u8]) -> Option<bool> {
         self.0.event(format!("escape {}", esc(sequence)));
-        Some(1)
+        Some(true)
     }
-    fn csi(&mut self, csi: &Csi<'_>) -> Option<c_int> {
+    fn csi(&mut self, csi: &Csi<'_>) -> Option<bool> {
         self.0.event(format!("csi {}", csi_sig(csi)));
-        Some(1)
+        Some(true)
     }
-    fn osc(&mut self, command: c_int, frag: Fragment<'_>) -> Option<c_int> {
+    fn osc(&mut self, command: i32, frag: Fragment<'_>) -> Option<bool> {
         self.0
             .event(format!("osc {command} {}", fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn dcs(&mut self, command: &[u8], frag: Fragment<'_>) -> Option<c_int> {
+    fn dcs(&mut self, command: &[u8], frag: Fragment<'_>) -> Option<bool> {
         self.0
             .event(format!("dcs {} {}", esc(command), fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn apc(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn apc(&mut self, frag: Fragment<'_>) -> Option<bool> {
         self.0.event(format!("apc {}", fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn pm(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn pm(&mut self, frag: Fragment<'_>) -> Option<bool> {
         self.0.event(format!("pm {}", fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn sos(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn sos(&mut self, frag: Fragment<'_>) -> Option<bool> {
         self.0.event(format!("sos {}", fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn resize(&mut self, rows: c_int, cols: c_int) -> Option<c_int> {
+    fn resize(&mut self, rows: i32, cols: i32) -> Option<bool> {
         self.0.event(format!("presize {rows} {cols}"));
-        Some(1)
+        Some(true)
     }
 }
 
@@ -217,98 +147,93 @@ impl ParserHandler for ParserRecorder {
 pub(super) struct StateRecorder(pub(super) Recording);
 
 impl StateHost for StateRecorder {
-    fn putglyph(&mut self, info: &VTermGlyphInfo, pos: VTermPos) -> Option<c_int> {
+    fn put_glyph(&mut self, info: &GlyphInfo, pos: Pos) -> Option<bool> {
         self.0.event(format!(
             "putglyph {} w{} p{} dwl{} dhl{} @{}",
-            esc(&self.0.glyph_text(info.schar)),
+            esc(&self.0.glyph_text(info.glyph)),
             info.width,
-            info.protected_cell(),
-            info.dwl(),
-            info.dhl(),
+            u8::from(info.protected),
+            u8::from(info.double_width),
+            double_height_number(info.double_height),
             pos_sig(pos)
         ));
-        Some(1)
+        Some(true)
     }
-    fn movecursor(&mut self, pos: VTermPos, oldpos: VTermPos, visible: c_int) -> Option<c_int> {
+    fn move_cursor(&mut self, pos: Pos, oldpos: Pos, visible: bool) -> Option<bool> {
         self.0.event(format!(
-            "movecursor {} <- {} vis={visible}",
+            "movecursor {} <- {} vis={}",
             pos_sig(pos),
-            pos_sig(oldpos)
+            pos_sig(oldpos),
+            u8::from(visible)
         ));
-        Some(1)
+        Some(true)
     }
-    fn scrollrect(&mut self, rect: VTermRect, downward: c_int, rightward: c_int) -> Option<c_int> {
+    fn scroll_rect(&mut self, rect: Rect, downward: i32, rightward: i32) -> Option<bool> {
         self.0.event(format!(
             "scrollrect {} d={downward} r={rightward}",
             rect_sig(rect)
         ));
-        Some(0)
+        Some(false)
     }
-    fn moverect(&mut self, dest: VTermRect, src: VTermRect) -> Option<c_int> {
+    fn move_rect(&mut self, dest: Rect, src: Rect) -> Option<bool> {
         self.0
             .event(format!("moverect {} <- {}", rect_sig(dest), rect_sig(src)));
-        Some(0)
+        Some(false)
     }
-    fn erase(&mut self, rect: VTermRect, selective: bool) -> Option<c_int> {
+    fn erase(&mut self, rect: Rect, selective: bool) -> Option<bool> {
         self.0.event(format!(
             "erase {} sel={}",
             rect_sig(rect),
             u8::from(selective)
         ));
-        Some(1)
+        Some(true)
     }
-    fn initpen(&mut self) -> Option<c_int> {
+    fn init_pen(&mut self) -> Option<bool> {
         self.0.event("initpen".to_owned());
-        Some(1)
+        Some(true)
     }
-    fn setpenattr(&mut self, attr: VTermAttr, val: &Value<'_>) -> Option<c_int> {
-        self.0.event(format!("setpenattr {}", attr_sig(attr, val)));
-        Some(1)
+    fn set_pen_attr(&mut self, attr: Attr) -> Option<bool> {
+        self.0.event(format!("setpenattr {}", attr_sig(attr)));
+        Some(true)
     }
-    fn settermprop(&mut self, prop: VTermProp, val: &Value<'_>) -> Option<c_int> {
-        self.0.event(format!("settermprop {}", prop_sig(prop, val)));
-        Some(1)
+    fn set_termprop(&mut self, prop: Prop<'_>) -> Option<bool> {
+        self.0.event(format!("settermprop {}", prop_sig(prop)));
+        Some(true)
     }
-    fn bell(&mut self) -> Option<c_int> {
+    fn bell(&mut self) -> Option<bool> {
         self.0.event("bell".to_owned());
-        Some(1)
+        Some(true)
     }
     fn resize(
         &mut self,
-        rows: c_int,
-        cols: c_int,
-        pos: &mut VTermPos,
-        _lineinfos: &mut [Vec<VTermLineInfo>; 2],
-    ) -> Option<c_int> {
+        rows: i32,
+        cols: i32,
+        pos: &mut Pos,
+        _lineinfos: &mut [Vec<LineInfo>; 2],
+    ) -> Option<bool> {
         self.0
             .event(format!("sresize {rows} {cols} pos={}", pos_sig(*pos)));
-        Some(1)
+        Some(true)
     }
-    fn theme(&mut self, dark: &mut bool) -> Option<c_int> {
-        *dark = true;
+    fn theme(&mut self) -> Option<Option<bool>> {
         self.0.event("theme".to_owned());
-        Some(1)
+        Some(Some(true))
     }
-    fn setlineinfo(
-        &mut self,
-        row: c_int,
-        new: &VTermLineInfo,
-        old: &VTermLineInfo,
-    ) -> Option<c_int> {
+    fn set_line_info(&mut self, row: i32, new: &LineInfo, old: &LineInfo) -> Option<bool> {
         self.0.event(format!(
             "setlineinfo {row} dw{} dh{} co{} <- dw{} dh{} co{}",
-            new.doublewidth(),
-            new.doubleheight(),
-            new.continuation(),
-            old.doublewidth(),
-            old.doubleheight(),
-            old.continuation()
+            u8::from(new.double_width),
+            double_height_number(new.double_height),
+            u8::from(new.continuation),
+            u8::from(old.double_width),
+            double_height_number(old.double_height),
+            u8::from(old.continuation)
         ));
-        Some(1)
+        Some(true)
     }
-    fn sb_clear(&mut self) -> Option<c_int> {
+    fn sb_clear(&mut self) -> Option<bool> {
         self.0.event("state_sb_clear".to_owned());
-        Some(1)
+        Some(true)
     }
 }
 
@@ -317,35 +242,35 @@ impl StateHost for StateRecorder {
 pub(super) struct FallbackRecorder(pub(super) Recording);
 
 impl Fallbacks for FallbackRecorder {
-    fn control(&mut self, control: u8) -> Option<c_int> {
+    fn control(&mut self, control: u8) -> Option<bool> {
         self.0.event(format!("fb_control {control:02x}"));
-        Some(1)
+        Some(true)
     }
-    fn csi(&mut self, csi: &Csi<'_>) -> Option<c_int> {
+    fn csi(&mut self, csi: &Csi<'_>) -> Option<bool> {
         self.0.event(format!("fb_csi {}", csi_sig(csi)));
-        Some(1)
+        Some(true)
     }
-    fn osc(&mut self, command: c_int, frag: Fragment<'_>, _: &mut StateCx<'_>) -> Option<c_int> {
+    fn osc(&mut self, command: i32, frag: Fragment<'_>, _: &mut StateCx<'_>) -> Option<bool> {
         self.0
             .event(format!("fb_osc {command} {}", fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn dcs(&mut self, command: &[u8], frag: Fragment<'_>) -> Option<c_int> {
+    fn dcs(&mut self, command: &[u8], frag: Fragment<'_>) -> Option<bool> {
         self.0
             .event(format!("fb_dcs {} {}", esc(command), fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn apc(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn apc(&mut self, frag: Fragment<'_>) -> Option<bool> {
         self.0.event(format!("fb_apc {}", fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn pm(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn pm(&mut self, frag: Fragment<'_>) -> Option<bool> {
         self.0.event(format!("fb_pm {}", fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
-    fn sos(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn sos(&mut self, frag: Fragment<'_>) -> Option<bool> {
         self.0.event(format!("fb_sos {}", fragment_sig(frag)));
-        Some(1)
+        Some(true)
     }
 }
 
@@ -357,14 +282,14 @@ impl SelectionHost for SelectionRecorder {
     fn takes_set(&self) -> bool {
         true
     }
-    fn set(&mut self, mask: VTermSelectionMask, frag: Fragment<'_>) -> Option<c_int> {
+    fn set(&mut self, mask: SelectionMask, frag: Fragment<'_>) -> Option<bool> {
         self.0
-            .event(format!("sel_set {mask} {}", fragment_sig(frag)));
-        Some(1)
+            .event(format!("sel_set {} {}", mask.bits(), fragment_sig(frag)));
+        Some(true)
     }
-    fn query(&mut self, mask: VTermSelectionMask) -> Option<c_int> {
-        self.0.event(format!("sel_query {mask}"));
-        Some(1)
+    fn query(&mut self, mask: SelectionMask) -> Option<bool> {
+        self.0.event(format!("sel_query {}", mask.bits()));
+        Some(true)
     }
 }
 
@@ -381,74 +306,73 @@ impl ScreenHost for ScreenRecorder {
     fn takes_scrollback(&self) -> bool {
         true
     }
-    fn damage(&mut self, rect: VTermRect) -> Option<c_int> {
+    fn damage(&mut self, rect: Rect) -> Option<bool> {
         self.0.event(format!("damage {}", rect_sig(rect)));
-        Some(1)
+        Some(true)
     }
-    fn moverect(&mut self, dest: VTermRect, src: VTermRect) -> Option<c_int> {
+    fn move_rect(&mut self, dest: Rect, src: Rect) -> Option<bool> {
         self.0.event(format!(
             "c_moverect {} <- {}",
             rect_sig(dest),
             rect_sig(src)
         ));
-        Some(c_int::from(self.0.with(|recorder| recorder.want_moverect)))
+        Some(self.0.with(|recorder| recorder.want_moverect))
     }
-    fn movecursor(&mut self, pos: VTermPos, oldpos: VTermPos, visible: c_int) -> Option<c_int> {
+    fn move_cursor(&mut self, pos: Pos, oldpos: Pos, visible: bool) -> Option<bool> {
         self.0.event(format!(
-            "c_movecursor {} <- {} vis={visible}",
+            "c_movecursor {} <- {} vis={}",
             pos_sig(pos),
-            pos_sig(oldpos)
+            pos_sig(oldpos),
+            u8::from(visible)
         ));
-        Some(1)
+        Some(true)
     }
-    fn settermprop(&mut self, prop: VTermProp, val: &Value<'_>) -> Option<c_int> {
-        self.0
-            .event(format!("c_settermprop {}", prop_sig(prop, val)));
-        Some(1)
+    fn set_termprop(&mut self, prop: Prop<'_>) -> Option<bool> {
+        self.0.event(format!("c_settermprop {}", prop_sig(prop)));
+        Some(true)
     }
-    fn bell(&mut self) -> Option<c_int> {
+    fn bell(&mut self) -> Option<bool> {
         self.0.event("c_bell".to_owned());
-        Some(1)
+        Some(true)
     }
-    fn resize(&mut self, rows: c_int, cols: c_int) -> Option<c_int> {
+    fn resize(&mut self, rows: i32, cols: i32) -> Option<bool> {
         self.0.event(format!("c_resize {rows} {cols}"));
-        Some(1)
+        Some(true)
     }
-    fn theme(&mut self, dark: &mut bool) -> Option<c_int> {
-        *dark = true;
+    fn theme(&mut self) -> Option<Option<bool>> {
         self.0.event("c_theme".to_owned());
-        Some(1)
+        Some(Some(true))
     }
-    fn sb_pushline(&mut self, cells: &[VTermScreenCell]) -> Option<c_int> {
+    fn sb_push_line(&mut self, cells: &[Cell]) -> Option<bool> {
         let mut line = Vec::new();
         for cell in cells {
-            line.extend_from_slice(&self.0.glyph_text(cell.schar));
+            line.extend_from_slice(&self.0.glyph_text(cell.glyph));
         }
         let event = format!("sb_pushline {} {}", cells.len(), esc(&line));
         let mut recorder = self.0.0.borrow_mut();
         recorder.scrollback.push(line);
         recorder.event(event);
-        Some(1)
+        Some(true)
     }
-    fn sb_popline(&mut self, cells: &mut [VTermScreenCell]) -> Option<c_int> {
+    fn sb_pop_line(&mut self, cells: &mut [Cell]) -> Option<bool> {
         let mut recorder = self.0.0.borrow_mut();
         let Some(line) = recorder.scrollback.pop() else {
             recorder.event(format!("sb_popline {} EMPTY", cells.len()));
-            return Some(0);
+            return Some(false);
         };
         // Only the glyph and the width are written: the rest of each cell is
         // whatever the screen's staging row held.
         for (index, cell) in cells.iter_mut().enumerate() {
-            cell.schar = line.get(index).map_or(0, |&byte| u32::from(byte));
+            cell.glyph = line.get(index).map_or(0, |&byte| u32::from(byte));
             cell.width = 1;
         }
         recorder.event(format!("sb_popline {} {}", cells.len(), esc(&line)));
-        Some(1)
+        Some(true)
     }
-    fn sb_clear(&mut self) -> Option<c_int> {
+    fn sb_clear(&mut self) -> Option<bool> {
         let mut recorder = self.0.0.borrow_mut();
         recorder.scrollback.clear();
         recorder.event("sb_clear".to_owned());
-        Some(1)
+        Some(true)
     }
 }

@@ -32,13 +32,10 @@ use crate::types::builders::{ArrayBuf, DictBuf};
 use crate::types::{ApiString, Handle, Object, RefcountSize, Vv};
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
-use vterm::StateCx;
-use vterm::VTermTerminator;
-use vterm::host::{Fallbacks, Fragment, Value};
-use vterm::set_pen_attr;
+use vterm::host::{Fallbacks, Fragment, StateCx};
+use vterm::{Attr, Terminator};
 
 use super::{Term, buf_for_handle, row_to_linenr, terminal_send};
-use vterm::{VTERM_ATTR_URI, VTERM_TERMINATOR_BEL};
 
 /// The sequences vterm hands over rather than acting on itself, for the
 /// terminal they arrive at.
@@ -50,20 +47,15 @@ use vterm::{VTERM_ATTR_URI, VTERM_TERMINATOR_BEL};
 pub(crate) struct Requests(pub(crate) Term);
 
 impl Fallbacks for Requests {
-    fn osc(
-        &mut self,
-        command: c_int,
-        frag: Fragment<'_>,
-        state: &mut StateCx<'_>,
-    ) -> Option<c_int> {
+    fn osc(&mut self, command: c_int, frag: Fragment<'_>, state: &mut StateCx<'_>) -> Option<bool> {
         Some(on_osc(self.0, command, frag, state))
     }
 
-    fn dcs(&mut self, command: &[u8], frag: Fragment<'_>) -> Option<c_int> {
+    fn dcs(&mut self, command: &[u8], frag: Fragment<'_>) -> Option<bool> {
         Some(on_dcs(self.0, command, frag))
     }
 
-    fn apc(&mut self, frag: Fragment<'_>) -> Option<c_int> {
+    fn apc(&mut self, frag: Fragment<'_>) -> Option<bool> {
         Some(on_apc(self.0, frag))
     }
 }
@@ -84,7 +76,7 @@ pub(crate) struct TermRequest {
     col: c_int,
     /// Scrollback rows evicted as of then. Rows evicted since shift `line`.
     sb_deleted: usize,
-    terminator: VTermTerminator,
+    terminator: Terminator,
     /// Writes to the child made while the handler runs. See
     /// [`TerminalPending::send`](crate::terminal::state::TerminalPending).
     pending_send: Rc<RefCell<Vec<u8>>>,
@@ -146,7 +138,7 @@ fn report(request: &mut TermRequest, term: Term, buffer: Buf) {
     data.insert(c"cursor", cursor.object());
     data.insert(
         c"terminator",
-        Object::literal(if request.terminator == VTERM_TERMINATOR_BEL {
+        Object::literal(if request.terminator == Terminator::Bel {
             "\x07"
         } else {
             "\x1b\\"
@@ -270,16 +262,16 @@ fn apply_osc8(term: Term, state: &mut StateCx<'_>) {
     };
     drop(accumulated);
     drop(terminal);
-    set_pen_attr(state, VTERM_ATTR_URI, Value::Int(attr));
+    state.set_pen(Attr::Uri(attr));
 }
 
-fn on_osc(term: Term, command: c_int, frag: Fragment<'_>, state: &mut StateCx<'_>) -> c_int {
+fn on_osc(term: Term, command: c_int, frag: Fragment<'_>, state: &mut StateCx<'_>) -> bool {
     if frag.bytes().is_empty() {
-        return 0;
+        return false;
     }
     // OSC 8 is handled here whether or not anyone is listening.
     if command != 8 && !listening() {
-        return 1;
+        return true;
     }
     accumulate(term, &frag, format!("\x1b]{command};").as_bytes());
     if frag.last {
@@ -290,15 +282,15 @@ fn on_osc(term: Term, command: c_int, frag: Fragment<'_>, state: &mut StateCx<'_
             apply_osc8(term, state);
         }
     }
-    1
+    true
 }
 
-fn on_dcs(term: Term, command: &[u8], frag: Fragment<'_>) -> c_int {
+fn on_dcs(term: Term, command: &[u8], frag: Fragment<'_>) -> bool {
     if frag.buffer().is_none() {
-        return 0;
+        return false;
     }
     if !listening() {
-        return 1;
+        return true;
     }
     let mut prefix = b"\x1bP".to_vec();
     prefix.extend_from_slice(command);
@@ -306,21 +298,21 @@ fn on_dcs(term: Term, command: &[u8], frag: Fragment<'_>) -> c_int {
     if frag.last {
         schedule_termrequest(term);
     }
-    1
+    true
 }
 
-fn on_apc(term: Term, frag: Fragment<'_>) -> c_int {
+fn on_apc(term: Term, frag: Fragment<'_>) -> bool {
     if frag.bytes().is_empty() {
-        return 0;
+        return false;
     }
     if !listening() {
-        return 1;
+        return true;
     }
     accumulate(term, &frag, b"\x1b_");
     if frag.last {
         schedule_termrequest(term);
     }
-    1
+    true
 }
 
 /// Whether any autocommand is waiting for a `TermRequest`.

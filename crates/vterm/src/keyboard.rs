@@ -6,24 +6,222 @@
 //! Kitty keyboard protocol's disambiguation level, when the host has pushed it
 //! onto the key-encoding stack, replaces almost everything with `CSI <code>;<mod>u`.
 //!
-//! The four entry points are methods on [`VTerm`].
+//! The four entry points are methods on [`Terminal`].
 //!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
 //! license; the notice is reproduced in licenses/libvterm-LICENSE.txt.
 
 #![forbid(unsafe_code)]
 
-use crate::internal::VTermKeyEncodingFlags;
-use crate::keycodes::{VTermKey, VTermModifier};
+use core::ops::{BitOr, BitOrAssign};
+
+use crate::internal::KeyEncodingFlags;
 use crate::output::EscapeSeq;
-use crate::types::{VTerm, VTermState};
-use crate::vterm::{
-    VTERM_KEY_BACKSPACE, VTERM_KEY_ENTER, VTERM_KEY_FUNCTION_0, VTERM_KEY_FUNCTION_MAX,
-    VTERM_KEY_KP_0, VTERM_KEY_NONE, VTERM_KEY_TAB, VTERM_MOD_ALT, VTERM_MOD_CTRL, VTERM_MOD_NONE,
-    VTERM_MOD_SHIFT,
-};
-use core::ffi::c_int;
+use crate::state::State;
+use crate::vterm::Terminal;
 use core::fmt::Write;
+
+/// A key that is not a character: what [`Terminal::keyboard_key`] sends.
+/// A key that types a character goes through
+/// [`Terminal::keyboard_unichar`] instead.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Key {
+    /// Return.
+    Enter,
+    /// Tab.
+    Tab,
+    /// Backspace, which sends DEL (0x7f).
+    Backspace,
+    /// Escape.
+    Escape,
+    /// Cursor up.
+    Up,
+    /// Cursor down.
+    Down,
+    /// Cursor left.
+    Left,
+    /// Cursor right.
+    Right,
+    /// Insert.
+    Ins,
+    /// Delete.
+    Del,
+    /// Home.
+    Home,
+    /// End.
+    End,
+    /// Page Up.
+    PageUp,
+    /// Page Down.
+    PageDown,
+    /// A function key by its number: `Function(1)` is F1. F1 to F12 have
+    /// encodings; any other number sends nothing.
+    Function(u8),
+    /// A key of the numeric keypad.
+    Keypad(Keypad),
+}
+
+/// The keys of the numeric keypad, which send their own sequences while the
+/// program has the keypad in application mode (DECKPAM) and their
+/// characters otherwise.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Keypad {
+    /// `0`.
+    Zero,
+    /// `1`.
+    One,
+    /// `2`.
+    Two,
+    /// `3`.
+    Three,
+    /// `4`.
+    Four,
+    /// `5`.
+    Five,
+    /// `6`.
+    Six,
+    /// `7`.
+    Seven,
+    /// `8`.
+    Eight,
+    /// `9`.
+    Nine,
+    /// `*`.
+    Multiply,
+    /// `+`.
+    Plus,
+    /// `,`.
+    Comma,
+    /// `-`.
+    Minus,
+    /// `.`.
+    Period,
+    /// `/`.
+    Divide,
+    /// Enter.
+    Enter,
+    /// `=`.
+    Equal,
+}
+
+/// The first function key's number in libvterm's numbering of the keys.
+#[cfg(test)]
+pub(crate) const KEY_FUNCTION_0: u32 = 256;
+/// The first keypad key's.
+#[cfg(test)]
+pub(crate) const KEY_KP_0: u32 = 512;
+
+#[cfg(test)]
+impl Key {
+    /// The key libvterm numbers `code`; `None` for 0 (no key) and for a
+    /// number with no key behind it.
+    pub(crate) fn from_code(code: u32) -> Option<Key> {
+        const NAMED: [Key; 14] = [
+            Key::Enter,
+            Key::Tab,
+            Key::Backspace,
+            Key::Escape,
+            Key::Up,
+            Key::Down,
+            Key::Left,
+            Key::Right,
+            Key::Ins,
+            Key::Del,
+            Key::Home,
+            Key::End,
+            Key::PageUp,
+            Key::PageDown,
+        ];
+        const KEYPAD_KEYS: [Keypad; 18] = [
+            Keypad::Zero,
+            Keypad::One,
+            Keypad::Two,
+            Keypad::Three,
+            Keypad::Four,
+            Keypad::Five,
+            Keypad::Six,
+            Keypad::Seven,
+            Keypad::Eight,
+            Keypad::Nine,
+            Keypad::Multiply,
+            Keypad::Plus,
+            Keypad::Comma,
+            Keypad::Minus,
+            Keypad::Period,
+            Keypad::Divide,
+            Keypad::Enter,
+            Keypad::Equal,
+        ];
+        let at = |base: u32| usize::try_from(code - base).ok();
+        match code {
+            1..=14 => NAMED.get(at(1)?).copied(),
+            KEY_FUNCTION_0..KEY_KP_0 => u8::try_from(code - KEY_FUNCTION_0).ok().map(Key::Function),
+            KEY_KP_0.. => KEYPAD_KEYS.get(at(KEY_KP_0)?).copied().map(Key::Keypad),
+            _ => None,
+        }
+    }
+}
+
+/// The modifier keys held with a key or a pointer event.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Modifiers(u8);
+
+impl Modifiers {
+    /// None held.
+    pub const NONE: Modifiers = Modifiers(0);
+    /// Shift.
+    pub const SHIFT: Modifiers = Modifiers(1);
+    /// Alt (Meta).
+    pub const ALT: Modifiers = Modifiers(2);
+    /// Control.
+    pub const CTRL: Modifiers = Modifiers(4);
+
+    /// Whether every modifier of `other` is held.
+    pub const fn contains(self, other: Modifiers) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Whether none is held.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The modifiers as the wire numbers them: shift 1, alt 2, control 4.
+    /// A report carries this plus one.
+    pub(crate) const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// The modifiers the wire numbers `bits`; anything above the three is
+    /// dropped.
+    #[cfg(test)]
+    pub(crate) const fn from_bits(bits: u8) -> Modifiers {
+        Modifiers(bits & 7)
+    }
+
+    /// These without `other`.
+    const fn without(self, other: Modifiers) -> Modifiers {
+        Modifiers(self.0 & !other.0)
+    }
+
+    /// The parameter a report carries for these.
+    fn param(self) -> u32 {
+        u32::from(self.0) + 1
+    }
+}
+
+impl BitOr for Modifiers {
+    type Output = Modifiers;
+    fn bitor(self, other: Modifiers) -> Modifiers {
+        Modifiers(self.0 | other.0)
+    }
+}
+
+impl BitOrAssign for Modifiers {
+    fn bitor_assign(&mut self, other: Modifiers) {
+        self.0 |= other.0;
+    }
+}
 
 /// How a special key is spelled on the wire.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -51,8 +249,8 @@ enum KeyForm {
 #[derive(Clone, Copy, Debug)]
 struct Keycode {
     form: KeyForm,
-    literal: c_int,
-    csinum: c_int,
+    literal: i32,
+    csinum: i32,
 }
 
 impl Keycode {
@@ -63,15 +261,15 @@ impl Keycode {
     }
 }
 
-const fn key(form: KeyForm, literal: u8, csinum: c_int) -> Keycode {
+const fn key(form: KeyForm, literal: u8, csinum: i32) -> Keycode {
     Keycode {
         form,
-        literal: literal as c_int,
+        literal: literal as i32,
         csinum,
     }
 }
 
-/// Keys below `VTERM_KEY_FUNCTION_0`, indexed by their `VTermKey`.
+/// The keys that are neither function nor keypad keys, indexed by [`named_index`].
 const KEYCODES: [Keycode; 15] = [
     key(KeyForm::Absent, 0, 0),
     key(KeyForm::Enter, b'\r', 0),
@@ -90,7 +288,7 @@ const KEYCODES: [Keycode; 15] = [
     key(KeyForm::CsiNum, b'~', 6),
 ];
 
-/// Function keys, indexed by `VTermKey - VTERM_KEY_FUNCTION_0`. F1-F4 keep
+/// Function keys, indexed by their number. F1-F4 keep
 /// the VT100 SS3 forms; the rest are numbered, with gaps where DEC left them.
 const FUNCTION_KEYCODES: [Keycode; 13] = [
     key(KeyForm::Absent, 0, 0),
@@ -108,10 +306,10 @@ const FUNCTION_KEYCODES: [Keycode; 13] = [
     key(KeyForm::CsiNum, b'~', 24),
 ];
 
-/// Keypad keys, indexed by `VTermKey - VTERM_KEY_KP_0`: the byte the numeric
+/// Keypad keys, indexed by [`Keypad`]: the byte the numeric
 /// keypad sends, the private-use codepoint the disambiguating protocol reports
 /// instead, and the final byte of the application-keypad form.
-const KEYPAD: [(u8, c_int, u8); 18] = [
+const KEYPAD: [(u8, i32, u8); 18] = [
     (b'0', 57399, b'p'),
     (b'1', 57400, b'q'),
     (b'2', 57401, b'r'),
@@ -149,13 +347,13 @@ struct KeyModes {
 }
 
 impl KeyModes {
-    fn read(vt: &VTerm, state: &VTermState) -> Self {
+    fn read(vt: &Terminal, state: &State) -> Self {
         KeyModes {
-            cursor: state.mode.cursor() != 0,
-            keypad: state.mode.keypad() != 0,
-            newline: state.mode.newline() != 0,
-            ctrl8bit: vt.mode.ctrl8bit() != 0,
-            disambiguate: key_encoding_flags(state).disambiguate(),
+            cursor: state.mode.cursor,
+            keypad: state.mode.keypad,
+            newline: state.mode.newline,
+            ctrl8bit: vt.mode.ctrl8bit,
+            disambiguate: key_encoding_flags(state).disambiguate,
         }
     }
 }
@@ -164,41 +362,60 @@ impl KeyModes {
 ///
 /// Each screen keeps its own stack so that a full-screen program's push is
 /// undone when it switches back, and each stack always has a base entry.
-fn key_encoding_flags(state: &VTermState) -> VTermKeyEncodingFlags {
-    let stack = &state.key_encoding_stacks[state.mode.alt_screen() as usize];
+fn key_encoding_flags(state: &State) -> KeyEncodingFlags {
+    let stack = &state.key_encoding_stacks[state.active_buffer()];
     debug_assert!(stack.size > 0, "key-encoding stack lost its base entry");
     stack.items[usize::from(stack.size) - 1]
 }
 
 /// The keycode table entry for `key`, or `None` if it falls outside every
 /// table.
-fn lookup(key: VTermKey, disambiguate: bool) -> Option<Keycode> {
-    if key < VTERM_KEY_FUNCTION_0 {
-        KEYCODES.get(key as usize).copied()
-    } else if key <= VTERM_KEY_FUNCTION_MAX {
-        FUNCTION_KEYCODES
-            .get((key - VTERM_KEY_FUNCTION_0) as usize)
-            .copied()
-    } else {
-        KEYPAD
-            .get((key - VTERM_KEY_KP_0) as usize)
-            .map(|&(legacy, disambiguated, csinum)| Keycode {
+fn lookup(key: Key, disambiguate: bool) -> Option<Keycode> {
+    match key {
+        Key::Function(number) => FUNCTION_KEYCODES.get(usize::from(number)).copied(),
+        Key::Keypad(keypad) => {
+            let (legacy, disambiguated, csinum) = KEYPAD[keypad as usize];
+            Some(Keycode {
                 form: KeyForm::Keypad,
                 literal: if disambiguate {
                     disambiguated
                 } else {
-                    c_int::from(legacy)
+                    i32::from(legacy)
                 },
-                csinum: c_int::from(csinum),
+                csinum: i32::from(csinum),
             })
+        }
+        named => Some(KEYCODES[named_index(named)]),
+    }
+}
+
+/// Where a key that is neither a function key nor a keypad one sits in
+/// [`KEYCODES`].
+fn named_index(key: Key) -> usize {
+    match key {
+        Key::Enter => 1,
+        Key::Tab => 2,
+        Key::Backspace => 3,
+        Key::Escape => 4,
+        Key::Up => 5,
+        Key::Down => 6,
+        Key::Left => 7,
+        Key::Right => 8,
+        Key::Ins => 9,
+        Key::Del => 10,
+        Key::Home => 11,
+        Key::End => 12,
+        Key::PageUp => 13,
+        Key::PageDown => 14,
+        Key::Function(_) | Key::Keypad(_) => 0,
     }
 }
 
 /// `CSI <params> <literal>`, the fallback once a key carries modifiers.
-fn csi_form(k: Keycode, mod_0: VTermModifier, ctrl8bit: bool) -> EscapeSeq {
+fn csi_form(k: Keycode, mods: Modifiers, ctrl8bit: bool) -> EscapeSeq {
     let mut seq = EscapeSeq::csi(ctrl8bit);
-    if mod_0 != 0 {
-        let _ = write!(seq, "1;{}", mod_0 + 1);
+    if !mods.is_empty() {
+        let _ = write!(seq, "1;{}", mods.param());
     }
     seq.push(k.literal_byte());
     seq
@@ -206,21 +423,20 @@ fn csi_form(k: Keycode, mod_0: VTermModifier, ctrl8bit: bool) -> EscapeSeq {
 
 /// The literal spelling: the key's own byte, prefixed with ESC for Alt, or
 /// the disambiguating protocol's `CSI <code>;<mod>u`.
-fn literal_form(key: VTermKey, k: Keycode, mod_0: VTermModifier, modes: KeyModes) -> EscapeSeq {
+fn literal_form(key: Key, k: Keycode, mods: Modifiers, modes: KeyModes) -> EscapeSeq {
     // Enter, Tab and Backspace keep their legacy bytes when unmodified even
     // under the disambiguating protocol, so that a bare Return still ends a
     // line for programs that never asked for the new encoding.
     let disambiguate = modes.disambiguate
-        && (!matches!(key, VTERM_KEY_ENTER | VTERM_KEY_TAB | VTERM_KEY_BACKSPACE)
-            || mod_0 != VTERM_MOD_NONE);
+        && (!matches!(key, Key::Enter | Key::Tab | Key::Backspace) || !mods.is_empty());
 
     if disambiguate {
         let mut seq = EscapeSeq::csi(modes.ctrl8bit);
-        let _ = write!(seq, "{};{}u", k.literal, mod_0 + 1);
+        let _ = write!(seq, "{};{}u", k.literal, mods.param());
         seq
     } else {
         let mut seq = EscapeSeq::new();
-        if mod_0 & VTERM_MOD_ALT != 0 {
+        if mods.contains(Modifiers::ALT) {
             seq.push(0x1b);
         }
         seq.push(k.literal_byte());
@@ -229,18 +445,18 @@ fn literal_form(key: VTermKey, k: Keycode, mod_0: VTermModifier, modes: KeyModes
 }
 
 /// Spell one special key, or `None` when there is nothing to send.
-fn encode_key(key: VTermKey, mod_0: VTermModifier, modes: KeyModes) -> Option<EscapeSeq> {
+fn encode_key(key: Key, mods: Modifiers, modes: KeyModes) -> Option<EscapeSeq> {
     let mut k = lookup(key, modes.disambiguate)?;
 
     // Resolve the mode-dependent forms down to Literal, Csi or Ss3.
     let form = match k.form {
         KeyForm::Absent => return None,
-        KeyForm::Tab if !modes.disambiguate && mod_0 & VTERM_MOD_SHIFT != 0 => {
+        KeyForm::Tab if !modes.disambiguate && mods.contains(Modifiers::SHIFT) => {
             // Shift-Tab is CSI Z, which takes its modifiers in the leading
             // parameter rather than the usual trailing one.
             let mut seq = EscapeSeq::csi(modes.ctrl8bit);
-            if mod_0 != VTERM_MOD_SHIFT {
-                let _ = write!(seq, "1;{}", mod_0 + 1);
+            if mods != Modifiers::SHIFT {
+                let _ = write!(seq, "1;{}", mods.param());
             }
             seq.push(b'Z');
             return Some(seq);
@@ -252,10 +468,10 @@ fn encode_key(key: VTermKey, mod_0: VTermModifier, modes: KeyModes) -> Option<Es
         }
         KeyForm::CsiNum => {
             let mut seq = EscapeSeq::csi(modes.ctrl8bit);
-            if mod_0 == 0 {
+            if mods.is_empty() {
                 let _ = write!(seq, "{}", k.csinum);
             } else {
-                let _ = write!(seq, "{};{}", k.csinum, mod_0 + 1);
+                let _ = write!(seq, "{};{}", k.csinum, mods.param());
             }
             seq.push(k.literal_byte());
             return Some(seq);
@@ -274,13 +490,13 @@ fn encode_key(key: VTermKey, mod_0: VTermModifier, modes: KeyModes) -> Option<Es
 
     Some(match form {
         // SS3 has no room for parameters, so a modified key falls back to CSI.
-        KeyForm::Ss3 if mod_0 == 0 => {
+        KeyForm::Ss3 if mods.is_empty() => {
             let mut seq = EscapeSeq::ss3(modes.ctrl8bit);
             seq.push(k.literal_byte());
             seq
         }
-        KeyForm::Ss3 | KeyForm::Csi => csi_form(k, mod_0, modes.ctrl8bit),
-        _ => literal_form(key, k, mod_0, modes),
+        KeyForm::Ss3 | KeyForm::Csi => csi_form(k, mods, modes.ctrl8bit),
+        _ => literal_form(key, k, mods, modes),
     })
 }
 
@@ -302,14 +518,14 @@ fn ctrl_fold(c: u32) -> u32 {
 }
 
 /// Spell one ordinary character keypress.
-fn encode_unichar(c: u32, mod_0: VTermModifier, modes: KeyModes) -> Option<EscapeSeq> {
+fn encode_unichar(c: u32, mods: Modifiers, modes: KeyModes) -> Option<EscapeSeq> {
     // A character with no modifier beyond Shift is already the character the
     // host wants. Space is the exception: Shift-Space has to stay
     // distinguishable from Ctrl-Space, which is NUL.
     let passthru = if c == u32::from(b' ') {
-        mod_0 == VTERM_MOD_NONE
+        mods.is_empty()
     } else {
-        mod_0 & !VTERM_MOD_SHIFT == 0
+        mods.without(Modifiers::SHIFT).is_empty()
     };
     if passthru {
         let mut seq = EscapeSeq::new();
@@ -318,25 +534,25 @@ fn encode_unichar(c: u32, mod_0: VTermModifier, modes: KeyModes) -> Option<Escap
     }
 
     let mut c = c;
-    let mut mod_0 = mod_0;
+    let mut mods = mods;
     if modes.disambiguate {
         if (u32::from(b'A')..=u32::from(b'Z')).contains(&c) {
             // CSI-u reports the unshifted key plus an explicit Shift.
             c += u32::from(b'a' - b'A');
-            mod_0 |= VTERM_MOD_SHIFT;
+            mods |= Modifiers::SHIFT;
         }
         let mut seq = EscapeSeq::csi(modes.ctrl8bit);
-        let _ = write!(seq, "{};{}u", c, mod_0 + 1);
+        let _ = write!(seq, "{};{}u", c, mods.param());
         return Some(seq);
     }
 
-    if mod_0 & VTERM_MOD_CTRL != 0 {
+    if mods.contains(Modifiers::CTRL) {
         c = ctrl_fold(c);
     }
     // The legacy encoding has one byte for the character, so anything above
     // U+00FF is truncated exactly as the `%c` conversion used to truncate it.
     let mut seq = EscapeSeq::new();
-    if mod_0 & VTERM_MOD_ALT != 0 {
+    if mods.contains(Modifiers::ALT) {
         seq.push(0x1b);
     }
     seq.push(c.to_le_bytes()[0]);
@@ -344,8 +560,8 @@ fn encode_unichar(c: u32, mod_0: VTermModifier, modes: KeyModes) -> Option<Escap
 }
 
 /// The bracketed-paste brackets, sent only when the host turned the mode on.
-fn paste_marker(state: &VTermState, ctrl8bit: bool, body: &[u8]) -> Option<EscapeSeq> {
-    if state.mode.bracketpaste() == 0 {
+fn paste_marker(state: &State, ctrl8bit: bool, body: &[u8]) -> Option<EscapeSeq> {
+    if !state.mode.bracketpaste {
         return None;
     }
     let mut seq = EscapeSeq::csi(ctrl8bit);
@@ -353,7 +569,7 @@ fn paste_marker(state: &VTermState, ctrl8bit: bool, body: &[u8]) -> Option<Escap
     Some(seq)
 }
 
-impl VTerm {
+impl Terminal {
     /// The modes that decide how a key is spelled; `None` before the
     /// terminal has a state machine, when nothing is sent.
     fn key_modes(&self) -> Option<KeyModes> {
@@ -362,7 +578,7 @@ impl VTerm {
     }
 
     /// Sends the character `c`, with modifiers.
-    pub fn keyboard_unichar(&mut self, c: u32, mods: VTermModifier) {
+    pub fn keyboard_unichar(&mut self, c: u32, mods: Modifiers) {
         let Some(modes) = self.key_modes() else {
             return;
         };
@@ -370,10 +586,7 @@ impl VTerm {
     }
 
     /// Sends the special key `key`, with modifiers.
-    pub fn keyboard_key(&mut self, key: VTermKey, mods: VTermModifier) {
-        if key == VTERM_KEY_NONE {
-            return;
-        }
+    pub fn keyboard_key(&mut self, key: Key, mods: Modifiers) {
         let Some(modes) = self.key_modes() else {
             return;
         };
@@ -382,7 +595,7 @@ impl VTerm {
 
     /// Writes one bracketed-paste marker back to the host.
     fn push_paste_marker(&mut self, body: &[u8]) {
-        let ctrl8bit = self.mode.ctrl8bit() != 0;
+        let ctrl8bit = self.mode.ctrl8bit;
         let Some(state) = self.inner.state.as_deref() else {
             return;
         };
@@ -413,14 +626,14 @@ mod tests {
         disambiguate: false,
     };
 
-    fn key_bytes(key: VTermKey, mod_0: VTermModifier, modes: KeyModes) -> Vec<u8> {
-        encode_key(key, mod_0, modes)
+    fn key_bytes(key: Key, mods: Modifiers, modes: KeyModes) -> Vec<u8> {
+        encode_key(key, mods, modes)
             .and_then(|seq| seq.finish().map(<[u8]>::to_vec))
             .unwrap_or_default()
     }
 
-    fn char_bytes(c: u32, mod_0: VTermModifier, modes: KeyModes) -> Vec<u8> {
-        encode_unichar(c, mod_0, modes)
+    fn char_bytes(c: u32, mods: Modifiers, modes: KeyModes) -> Vec<u8> {
+        encode_unichar(c, mods, modes)
             .and_then(|seq| seq.finish().map(<[u8]>::to_vec))
             .unwrap_or_default()
     }
@@ -428,11 +641,21 @@ mod tests {
     #[test]
     fn unknown_keys_send_nothing() {
         // The gap between the named keys and the function keys.
-        assert!(encode_key(15, 0, LEGACY).is_none());
-        assert!(encode_key(255, 0, LEGACY).is_none());
-        // The function-key and keypad table bases are placeholders.
-        assert!(encode_key(VTERM_KEY_FUNCTION_0, 0, LEGACY).is_none());
-        assert!(encode_key(VTERM_KEY_KP_0 + 18, 0, LEGACY).is_none());
+        assert_eq!(Key::from_code(0), None);
+        assert_eq!(Key::from_code(15), None);
+        assert_eq!(Key::from_code(255), None);
+        assert_eq!(Key::from_code(KEY_KP_0 + 18), None);
+        assert_eq!(Key::from_code(u32::MAX), None);
+        assert_eq!(Key::from_code(14), Some(Key::PageDown));
+        assert_eq!(Key::from_code(KEY_FUNCTION_0 + 5), Some(Key::Function(5)));
+        assert_eq!(
+            Key::from_code(KEY_KP_0 + 17),
+            Some(Key::Keypad(Keypad::Equal))
+        );
+        // The function-key table's base is a placeholder, and it ends at F12.
+        assert!(encode_key(Key::Function(0), Modifiers::NONE, LEGACY).is_none());
+        assert!(encode_key(Key::Function(13), Modifiers::NONE, LEGACY).is_none());
+        assert!(encode_key(Key::Function(255), Modifiers::NONE, LEGACY).is_none());
     }
 
     #[test]
@@ -441,56 +664,68 @@ mod tests {
             cursor: true,
             ..LEGACY
         };
-        assert_eq!(key_bytes(5, 0, LEGACY), b"\x1b[A");
-        assert_eq!(key_bytes(5, 0, app), b"\x1bOA");
+        assert_eq!(key_bytes(Key::Up, Modifiers::NONE, LEGACY), b"\x1b[A");
+        assert_eq!(key_bytes(Key::Up, Modifiers::NONE, app), b"\x1bOA");
         // Modifiers have no room in SS3, so both modes fall back to CSI.
-        assert_eq!(key_bytes(5, VTERM_MOD_SHIFT, app), b"\x1b[1;2A");
-        assert_eq!(key_bytes(5, VTERM_MOD_CTRL, LEGACY), b"\x1b[1;5A");
+        assert_eq!(key_bytes(Key::Up, Modifiers::SHIFT, app), b"\x1b[1;2A");
+        assert_eq!(key_bytes(Key::Up, Modifiers::CTRL, LEGACY), b"\x1b[1;5A");
     }
 
     #[test]
     fn numbered_keys_carry_their_modifier_after_the_number() {
         // Insert, Delete, PageUp, PageDown.
-        assert_eq!(key_bytes(9, 0, LEGACY), b"\x1b[2~");
-        assert_eq!(key_bytes(10, VTERM_MOD_SHIFT, LEGACY), b"\x1b[3;2~");
-        assert_eq!(key_bytes(13, 0, LEGACY), b"\x1b[5~");
+        assert_eq!(key_bytes(Key::Ins, Modifiers::NONE, LEGACY), b"\x1b[2~");
+        assert_eq!(key_bytes(Key::Del, Modifiers::SHIFT, LEGACY), b"\x1b[3;2~");
+        assert_eq!(key_bytes(Key::PageUp, Modifiers::NONE, LEGACY), b"\x1b[5~");
         // F1 is SS3, F5 is numbered.
-        assert_eq!(key_bytes(VTERM_KEY_FUNCTION_0 + 1, 0, LEGACY), b"\x1bOP");
-        assert_eq!(key_bytes(VTERM_KEY_FUNCTION_0 + 5, 0, LEGACY), b"\x1b[15~");
+        assert_eq!(
+            key_bytes(Key::Function(1), Modifiers::NONE, LEGACY),
+            b"\x1bOP"
+        );
+        assert_eq!(
+            key_bytes(Key::Function(5), Modifiers::NONE, LEGACY),
+            b"\x1b[15~"
+        );
     }
 
     #[test]
     fn shift_tab_has_its_own_final_byte() {
-        assert_eq!(key_bytes(VTERM_KEY_TAB, 0, LEGACY), b"\t");
-        assert_eq!(key_bytes(VTERM_KEY_TAB, VTERM_MOD_SHIFT, LEGACY), b"\x1b[Z");
+        assert_eq!(key_bytes(Key::Tab, Modifiers::NONE, LEGACY), b"\t");
+        assert_eq!(key_bytes(Key::Tab, Modifiers::SHIFT, LEGACY), b"\x1b[Z");
         assert_eq!(
-            key_bytes(VTERM_KEY_TAB, VTERM_MOD_SHIFT | VTERM_MOD_ALT, LEGACY),
+            key_bytes(Key::Tab, Modifiers::SHIFT | Modifiers::ALT, LEGACY),
             b"\x1b[1;4Z"
         );
         // Alt alone still takes the literal path.
-        assert_eq!(key_bytes(VTERM_KEY_TAB, VTERM_MOD_ALT, LEGACY), b"\x1b\t");
+        assert_eq!(key_bytes(Key::Tab, Modifiers::ALT, LEGACY), b"\x1b\t");
     }
 
     #[test]
     fn enter_follows_lnm() {
-        assert_eq!(key_bytes(VTERM_KEY_ENTER, 0, LEGACY), b"\r");
+        assert_eq!(key_bytes(Key::Enter, Modifiers::NONE, LEGACY), b"\r");
         let lnm = KeyModes {
             newline: true,
             ..LEGACY
         };
-        assert_eq!(key_bytes(VTERM_KEY_ENTER, 0, lnm), b"\r\n");
+        assert_eq!(key_bytes(Key::Enter, Modifiers::NONE, lnm), b"\r\n");
     }
 
     #[test]
     fn the_keypad_switches_between_digits_and_application_codes() {
-        assert_eq!(key_bytes(VTERM_KEY_KP_0, 0, LEGACY), b"0");
+        assert_eq!(
+            key_bytes(Key::Keypad(Keypad::Zero), Modifiers::NONE, LEGACY),
+            b"0"
+        );
         let app = KeyModes {
             keypad: true,
             ..LEGACY
         };
-        assert_eq!(key_bytes(VTERM_KEY_KP_0, 0, app), b"\x1bOp");
         assert_eq!(
-            key_bytes(VTERM_KEY_KP_0, VTERM_MOD_SHIFT, app),
+            key_bytes(Key::Keypad(Keypad::Zero), Modifiers::NONE, app),
+            b"\x1bOp"
+        );
+        assert_eq!(
+            key_bytes(Key::Keypad(Keypad::Zero), Modifiers::SHIFT, app),
             b"\x1b[1;2p"
         );
     }
@@ -501,13 +736,19 @@ mod tests {
             disambiguate: true,
             ..LEGACY
         };
-        assert_eq!(key_bytes(VTERM_KEY_KP_0, 0, csiu), b"\x1b[57399;1u");
+        assert_eq!(
+            key_bytes(Key::Keypad(Keypad::Zero), Modifiers::NONE, csiu),
+            b"\x1b[57399;1u"
+        );
         // With DECKPAM the application code still wins over the codepoint.
         let both = KeyModes {
             keypad: true,
             ..csiu
         };
-        assert_eq!(key_bytes(VTERM_KEY_KP_0, 0, both), b"\x1bOp");
+        assert_eq!(
+            key_bytes(Key::Keypad(Keypad::Zero), Modifiers::NONE, both),
+            b"\x1bOp"
+        );
     }
 
     #[test]
@@ -516,15 +757,12 @@ mod tests {
             disambiguate: true,
             ..LEGACY
         };
-        assert_eq!(key_bytes(VTERM_KEY_ENTER, 0, csiu), b"\r");
-        assert_eq!(key_bytes(VTERM_KEY_TAB, 0, csiu), b"\t");
-        assert_eq!(key_bytes(VTERM_KEY_BACKSPACE, 0, csiu), b"\x7f");
-        assert_eq!(
-            key_bytes(VTERM_KEY_ENTER, VTERM_MOD_CTRL, csiu),
-            b"\x1b[13;5u"
-        );
+        assert_eq!(key_bytes(Key::Enter, Modifiers::NONE, csiu), b"\r");
+        assert_eq!(key_bytes(Key::Tab, Modifiers::NONE, csiu), b"\t");
+        assert_eq!(key_bytes(Key::Backspace, Modifiers::NONE, csiu), b"\x7f");
+        assert_eq!(key_bytes(Key::Enter, Modifiers::CTRL, csiu), b"\x1b[13;5u");
         // Escape has no such exemption.
-        assert_eq!(key_bytes(4, 0, csiu), b"\x1b[27;1u");
+        assert_eq!(key_bytes(Key::Escape, Modifiers::NONE, csiu), b"\x1b[27;1u");
     }
 
     #[test]
@@ -533,27 +771,27 @@ mod tests {
             ctrl8bit: true,
             ..LEGACY
         };
-        assert_eq!(key_bytes(5, 0, c1), b"\x9bA");
-        assert_eq!(key_bytes(9, 0, c1), b"\x9b2~");
+        assert_eq!(key_bytes(Key::Up, Modifiers::NONE, c1), b"\x9bA");
+        assert_eq!(key_bytes(Key::Ins, Modifiers::NONE, c1), b"\x9b2~");
         let app = KeyModes { cursor: true, ..c1 };
-        assert_eq!(key_bytes(5, 0, app), b"\x8fA");
+        assert_eq!(key_bytes(Key::Up, Modifiers::NONE, app), b"\x8fA");
     }
 
     #[test]
     fn characters_pass_through_unless_they_carry_a_modifier() {
-        assert_eq!(char_bytes(u32::from(b'a'), 0, LEGACY), b"a");
-        assert_eq!(char_bytes(u32::from(b'A'), VTERM_MOD_SHIFT, LEGACY), b"A");
-        assert_eq!(char_bytes(0x20ac, 0, LEGACY), "€".as_bytes());
-        assert_eq!(char_bytes(u32::from(b' '), 0, LEGACY), b" ");
+        assert_eq!(char_bytes(u32::from(b'a'), Modifiers::NONE, LEGACY), b"a");
+        assert_eq!(char_bytes(u32::from(b'A'), Modifiers::SHIFT, LEGACY), b"A");
+        assert_eq!(char_bytes(0x20ac, Modifiers::NONE, LEGACY), "€".as_bytes());
+        assert_eq!(char_bytes(u32::from(b' '), Modifiers::NONE, LEGACY), b" ");
         // Space is the one character whose Shift form is not a pass-through,
         // so that Ctrl-Space can reach the folding path below and become NUL.
         // It still ends up as a plain space.
-        assert_eq!(char_bytes(u32::from(b' '), VTERM_MOD_SHIFT, LEGACY), b" ");
+        assert_eq!(char_bytes(u32::from(b' '), Modifiers::SHIFT, LEGACY), b" ");
     }
 
     #[test]
     fn control_folds_the_dec_keyboard_way() {
-        let ctrl = |c: u8| char_bytes(u32::from(c), VTERM_MOD_CTRL, LEGACY);
+        let ctrl = |c: u8| char_bytes(u32::from(c), Modifiers::CTRL, LEGACY);
         assert_eq!(ctrl(b'a'), b"\x01");
         assert_eq!(ctrl(b'A'), b"\x01");
         assert_eq!(ctrl(b'2'), b"\0");
@@ -568,9 +806,12 @@ mod tests {
 
     #[test]
     fn alt_prefixes_escape() {
-        assert_eq!(char_bytes(u32::from(b'a'), VTERM_MOD_ALT, LEGACY), b"\x1ba");
         assert_eq!(
-            char_bytes(u32::from(b'a'), VTERM_MOD_ALT | VTERM_MOD_CTRL, LEGACY),
+            char_bytes(u32::from(b'a'), Modifiers::ALT, LEGACY),
+            b"\x1ba"
+        );
+        assert_eq!(
+            char_bytes(u32::from(b'a'), Modifiers::ALT | Modifiers::CTRL, LEGACY),
             b"\x1b\x01"
         );
     }
@@ -583,16 +824,16 @@ mod tests {
         };
         // An uppercase letter is reported as its key plus an explicit Shift.
         assert_eq!(
-            char_bytes(u32::from(b'A'), VTERM_MOD_CTRL, csiu),
+            char_bytes(u32::from(b'A'), Modifiers::CTRL, csiu),
             b"\x1b[97;6u"
         );
         assert_eq!(
-            char_bytes(u32::from(b'a'), VTERM_MOD_CTRL, csiu),
+            char_bytes(u32::from(b'a'), Modifiers::CTRL, csiu),
             b"\x1b[97;5u"
         );
         // Characters carrying nothing but Shift still pass through untouched,
         // so the protocol never sees them.
-        assert_eq!(char_bytes(u32::from(b'a'), 0, csiu), b"a");
-        assert_eq!(char_bytes(u32::from(b'A'), VTERM_MOD_SHIFT, csiu), b"A");
+        assert_eq!(char_bytes(u32::from(b'a'), Modifiers::NONE, csiu), b"a");
+        assert_eq!(char_bytes(u32::from(b'A'), Modifiers::SHIFT, csiu), b"A");
     }
 }

@@ -30,7 +30,7 @@
 //!
 //! - `v1`, `v5/split`: the split strategies must agree wherever the input is
 //!   a complete sequence. A difference on the `bytes` rows alone is a
-//!   resumption bug -- state kept, or lost, across an `input_write` boundary.
+//!   resumption bug -- state kept, or lost, across a `write` boundary.
 //! - `v2/erasecont`: some row's line marks must show a continuation; it is
 //!   the only gate on the erase's continuation arm.
 //! - `v7`, `v8`: the four mouse protocols must answer four different

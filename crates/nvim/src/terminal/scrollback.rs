@@ -25,19 +25,17 @@ use crate::option::SB_MAX;
 use crate::types::{LineNr, OptInt};
 use crate::winlayer::Buf;
 use core::ffi::c_int;
-use vterm::ZERO_SCREEN_CELL;
-use vterm::{VTermPos, VTermScreenCell};
 
 use super::Term;
 use super::refresh::invalidate_terminal;
 use crate::pos::MAXLNUM;
 
-/// A cell holding nothing. vterm reports an empty cell as a zero `schar`;
+/// A cell holding nothing. vterm reports an empty cell as a zero `glyph`;
 /// the width still has to be 1 or the row scan below would not advance.
-fn blank_cell() -> VTermScreenCell {
-    VTermScreenCell {
+fn blank_cell() -> vterm::Cell {
+    vterm::Cell {
         width: 1,
-        ..ZERO_SCREEN_CELL
+        ..vterm::Cell::BLANK
     }
 }
 
@@ -69,33 +67,33 @@ fn scrollback_limit(buffer: Buf) -> usize {
 }
 
 /// A row scrolled off the top of the screen.
-pub(crate) fn scrollback_push(term: Term, row: &[VTermScreenCell]) -> c_int {
+pub(crate) fn scrollback_push(term: Term, row: &[vterm::Cell]) -> bool {
     if !term_may_alloc_scrollback(term, None) {
-        return 0;
+        return false;
     }
     term.read().sb.borrow_mut().push(row);
     if !term.read().synchronized_output.get() {
         invalidate_terminal(term, None);
     }
-    1
+    true
 }
 
 /// The screen grew: give back the row most recently scrolled off, into
 /// `row`.
-pub(crate) fn scrollback_pop(term: Term, row: &mut [VTermScreenCell]) -> c_int {
+pub(crate) fn scrollback_pop(term: Term, row: &mut [vterm::Cell]) -> bool {
     let mut old_height = term.read().old_height.get();
     if !term.read().sb.borrow_mut().pop(row, &mut old_height) {
-        return 0;
+        return false;
     }
     term.read().old_height.set(old_height);
     if !term.read().synchronized_output.get() {
         invalidate_terminal(term, None);
     }
-    1
+    true
 }
 
 /// The child asked for the scrollback to go.
-pub(crate) fn scrollback_clear(term: Term) -> c_int {
+pub(crate) fn scrollback_clear(term: Term) -> bool {
     // On the alternate screen the scrollback belongs to the screen
     // underneath, which is about to be restored; clearing it there would
     // lose history the program never touched.
@@ -103,11 +101,11 @@ pub(crate) fn scrollback_clear(term: Term) -> c_int {
         || !term.read().sb.borrow().is_sized()
         || term.read().sb.borrow().is_empty()
     {
-        return 1;
+        return true;
     }
     term.read().sb.borrow_mut().clear();
     invalidate_terminal(term, None);
-    1
+    true
 }
 
 /// Render row `row` of the screen into the terminal's line buffer.
@@ -133,8 +131,8 @@ pub(crate) fn fetch_row(term: Term, row: c_int, end_col: c_int) {
         let vt = terminal.vt.borrow();
         let screen = vt.screen_row(row);
         let len = render_row(&mut text, end_col, |col, cell| {
-            if let Some(screen) = &screen {
-                screen.export(col, cell);
+            if let Some(found) = screen.as_ref().and_then(|screen| screen.cell(col)) {
+                *cell = found;
             }
             true
         });
@@ -156,7 +154,7 @@ pub(crate) fn fetch_row(term: Term, row: c_int, end_col: c_int) {
 fn render_row(
     text: &mut [u8],
     end_col: c_int,
-    mut cell_at: impl FnMut(c_int, &mut VTermScreenCell) -> bool,
+    mut cell_at: impl FnMut(c_int, &mut vterm::Cell) -> bool,
 ) -> usize {
     let mut at = 0usize;
     let mut line_len = 0usize;
@@ -164,10 +162,10 @@ fn render_row(
     while col < end_col {
         let mut cell = blank_cell();
         cell_at(col, &mut cell);
-        if cell.schar != 0 {
+        if cell.glyph != 0 {
             // The bytes past the glyph are overwritten by the next cell or
             // lie past the terminator.
-            at += schar_put_scratch(text, at, cell.schar);
+            at += schar_put_scratch(text, at, cell.glyph);
             line_len = at;
         } else {
             // Written but not counted, so that trailing blanks are dropped
@@ -184,12 +182,11 @@ fn render_row(
 ///
 /// Returns false for a scrollback cell past the end of a row that was
 /// stored while the terminal was narrower; the cell is left blank.
-pub(crate) fn fetch_cell(term: Term, row: c_int, col: c_int, cell: &mut VTermScreenCell) -> bool {
+pub(crate) fn fetch_cell(term: Term, row: c_int, col: c_int, cell: &mut vterm::Cell) -> bool {
     if row >= 0 {
-        term.read()
-            .vt
-            .borrow()
-            .get_cell(VTermPos { row, col }, cell);
+        if let Some(found) = term.read().vt.borrow().cell(vterm::Pos { row, col }) {
+            *cell = found;
+        }
         return true;
     }
     let terminal = term.read();
@@ -319,15 +316,15 @@ mod tests {
     use crate::grid::schar_from_ascii;
     use crate::terminal::state::Scrollback;
 
-    fn cell(c: u8) -> VTermScreenCell {
-        VTermScreenCell {
-            schar: schar_from_ascii(c),
+    fn cell(c: u8) -> vterm::Cell {
+        vterm::Cell {
+            glyph: schar_from_ascii(c),
             ..blank_cell()
         }
     }
 
     /// A row of `text`, one cell per byte; a space is an empty cell.
-    fn row(text: &str) -> Vec<VTermScreenCell> {
+    fn row(text: &str) -> Vec<vterm::Cell> {
         text.bytes()
             .map(|c| if c == b' ' { blank_cell() } else { cell(c) })
             .collect()
@@ -336,7 +333,7 @@ mod tests {
     /// The first cell of each kept row, newest first.
     fn kept(sb: &Scrollback) -> String {
         (0..sb.len())
-            .map(|i| char::from(sb.row(i).expect("a kept row")[0].schar.to_le_bytes()[0]))
+            .map(|i| char::from(sb.row(i).expect("a kept row")[0].glyph.to_le_bytes()[0]))
             .collect()
     }
 
@@ -376,12 +373,12 @@ mod tests {
         let mut screen_row = row("zz");
         let mut old_height = 10;
         assert!(sb.pop(&mut screen_row, &mut old_height));
-        assert_eq!(screen_row[0].schar, schar_from_ascii(b'b'));
+        assert_eq!(screen_row[0].glyph, schar_from_ascii(b'b'));
         assert_eq!((sb.pending(), old_height), (1, 10), "owed, so cancelled");
         sb.mark_mirrored();
         assert_eq!(sb.pending(), 0);
         assert!(sb.pop(&mut screen_row, &mut old_height));
-        assert_eq!(screen_row[0].schar, schar_from_ascii(b'a'));
+        assert_eq!(screen_row[0].glyph, schar_from_ascii(b'a'));
         assert_eq!(
             (sb.pending(), old_height),
             (0, 11),
@@ -421,14 +418,14 @@ mod tests {
         screen_row[3].width = 2;
         let mut old_height = 0;
         assert!(sb.pop(&mut screen_row, &mut old_height));
-        let cells: Vec<_> = screen_row.iter().map(|c| (c.schar, c.width)).collect();
+        let cells: Vec<_> = screen_row.iter().map(|c| (c.glyph, c.width)).collect();
         let (a, b) = (schar_from_ascii(b'a'), schar_from_ascii(b'b'));
         assert_eq!(cells, vec![(a, 1), (b, 1), (0, 1), (0, 1)]);
 
         sb.push(&row("abcd"));
         let mut narrow = row("zz");
         assert!(sb.pop(&mut narrow, &mut old_height));
-        assert_eq!((narrow[0].schar, narrow[1].schar), (a, b));
+        assert_eq!((narrow[0].glyph, narrow[1].glyph), (a, b));
     }
 
     #[test]
@@ -438,7 +435,7 @@ mod tests {
         sb.push(&row("abc"));
         sb.push(&row("xyz"));
         assert_eq!(sb.row(0).map(<[_]>::len), Some(3));
-        assert_eq!(sb.row(0).expect("kept")[2].schar, schar_from_ascii(b'z'));
+        assert_eq!(sb.row(0).expect("kept")[2].glyph, schar_from_ascii(b'z'));
         sb.push(&row("pq"));
         assert_eq!(sb.row(0).map(<[_]>::len), Some(2));
         assert_eq!(sb.deleted(), 2);
@@ -468,7 +465,7 @@ mod tests {
 
     /// [`render_row`] over `cells`, answering the text up to the length it
     /// reports and the columns it asked for.
-    fn render(cells: &[VTermScreenCell], end_col: c_int) -> (String, Vec<c_int>) {
+    fn render(cells: &[vterm::Cell], end_col: c_int) -> (String, Vec<c_int>) {
         let mut text = vec![0u8; 64];
         let mut asked = Vec::new();
         let len = render_row(&mut text, end_col, |col, out| {

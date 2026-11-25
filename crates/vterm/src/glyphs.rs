@@ -27,24 +27,23 @@ const STORED: Glyph = 0xff00_0000;
 ///
 /// It is shared (`Rc`) because a host that reads cells back needs the same
 /// table the terminal wrote them through: hand a clone to
-/// [`VTerm::new`](crate::VTerm::new) and keep one for [`GlyphTable::text`].
+/// [`Terminal::new`](crate::Terminal::new) and keep one for [`GlyphTable::text`].
 ///
 /// ```
 /// use vterm::host::GlyphTable;
-/// use vterm::{VTerm, VTermPos, ZERO_SCREEN_CELL};
+/// use vterm::{Pos, Terminal};
 ///
 /// let glyphs = GlyphTable::shared();
-/// let mut term = VTerm::new(24, 80, Box::new(glyphs.clone()));
+/// let mut term = Terminal::new(24, 80, Box::new(glyphs.clone()));
 /// term.set_utf8(true);
 /// term.obtain_screen();
 /// term.screen_reset(true);
-/// term.input_write("e\u{301}漢".as_bytes());
+/// term.write("e\u{301}漢".as_bytes());
 ///
-/// let mut cell = ZERO_SCREEN_CELL;
-/// term.get_cell(VTermPos { row: 0, col: 0 }, &mut cell);
-/// assert_eq!(glyphs.text(cell.schar), "e\u{301}".as_bytes());
-/// term.get_cell(VTermPos { row: 0, col: 1 }, &mut cell);
-/// assert_eq!((glyphs.text(cell.schar), cell.width), ("漢".as_bytes().to_vec(), 2));
+/// let cell = term.cell(Pos { row: 0, col: 0 }).unwrap();
+/// assert_eq!(glyphs.text(cell.glyph), "e\u{301}".as_bytes());
+/// let cell = term.cell(Pos { row: 0, col: 1 }).unwrap();
+/// assert_eq!((glyphs.text(cell.glyph), cell.width), ("漢".as_bytes().to_vec(), 2));
 /// ```
 #[derive(Debug, Default)]
 pub struct GlyphTable {

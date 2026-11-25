@@ -15,8 +15,8 @@ use super::Rows;
 use super::sig::{Json, canon};
 use super::term::{CSI, ESC, ST, Setup, Term, cat};
 use crate::host::GlyphTable;
-use crate::types::VTerm;
-use crate::vterm::OutputSink;
+use crate::keyboard::{Key, Modifiers};
+use crate::vterm::{OutputSink, Terminal};
 
 type Probe = fn() -> usize;
 
@@ -147,15 +147,19 @@ const PROBES: [(&str, Probe); 32] = [
     ("mouse-negative", || {
         let mut term = Term::new(Setup::state());
         term.write(cat![CSI, "?1003h", CSI, "?1006h"]);
-        term.vt.mouse_move(-5, -5, 0);
-        term.vt.mouse_button(-1, true, 0);
-        term.vt.mouse_button(99, true, 0);
+        term.vt.mouse_move(-5, -5, Modifiers::NONE);
+        term.vt.mouse_button(-1, true, Modifiers::NONE);
+        term.vt.mouse_button(99, true, Modifiers::NONE);
         1
     }),
     ("key-past-max", || {
         let mut term = Term::new(Setup::state());
-        term.vt.keyboard_key(u32::MAX, 7);
-        term.vt.keyboard_unichar(u32::MAX, 7);
+        let all = Modifiers::from_bits(7);
+        if let Some(key) = Key::from_code(u32::MAX) {
+            term.vt.keyboard_key(key, all);
+        }
+        term.vt.keyboard_key(Key::Function(u8::MAX), all);
+        term.vt.keyboard_unichar(u32::MAX, all);
         1
     }),
     ("output-overflow", || {
@@ -169,11 +173,11 @@ const PROBES: [(&str, Probe); 32] = [
         1
     }),
     ("no-callbacks", || {
-        let mut vt = VTerm::new(6, 20, Box::new(GlyphTable::shared()));
+        let mut vt = Terminal::new(6, 20, Box::new(GlyphTable::shared()));
         vt.set_utf8(true);
         vt.state_reset(true);
         let input = cat!["abc", CSI, "2J", ESC, "]0;t", ST];
-        vt.input_write(&input);
+        vt.write(&input);
         input.len()
     }),
 ];

@@ -6,15 +6,11 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::c_int;
-
-use crate::geometry::{DHL_BOTTOM, DHL_OFF, DHL_TOP, DWL_OFF, DWL_ON};
 use crate::host::Glyph;
 use crate::mode;
 use crate::pen::save_pen;
 use crate::state::{PenChange, StateCx};
-use crate::types::VTermRect;
-use crate::vterm::{VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE, VTERM_PROP_CURSORVISIBLE};
+use crate::types::{DoubleHeight, Prop, Rect};
 
 /// Prints a decoded run of codepoints, gathering each grapheme cluster and
 /// stamping it as one glyph.
@@ -34,7 +30,7 @@ pub(super) fn print(state: &mut StateCx<'_>, codepoints: &[u32]) {
         len = state.grapheme_len;
         grapheme = state.grapheme_state;
         state.pos.col = state.combine_pos.col;
-        state.at_phantom = 0;
+        state.at_phantom = false;
         recombine = true;
     }
 
@@ -59,19 +55,19 @@ pub(super) fn print(state: &mut StateCx<'_>, codepoints: &[u32]) {
         // Nothing below changes the cursor row's width but the wrap, so it
         // is read once per glyph and again only after wrapping.
         let mut row_width = state.cursor_row_width();
-        if state.at_phantom != 0 || state.pos.col + width > row_width {
+        if state.at_phantom || state.pos.col + width > row_width {
             state.linefeed();
             state.pos.col = 0;
-            state.at_phantom = 0;
+            state.at_phantom = false;
             let row = usize::try_from(state.pos.row).expect("a row is never negative");
-            state.lineinfo_mut()[row].set_continuation(1);
+            state.lineinfo_mut()[row].continuation = true;
             row_width = state.cursor_row_width();
         }
 
-        if state.mode.insert() != 0 && !recombine {
+        if state.mode.insert && !recombine {
             // TODO(vterm): one insert per glyph is wasteful for a long run;
             // the run could be scanned ahead and inserted for in one go.
-            let rect = VTermRect {
+            let rect = Rect {
                 start_row: state.pos.row,
                 end_row: state.pos.row + 1,
                 start_col: state.pos.col,
@@ -99,8 +95,8 @@ pub(super) fn print(state: &mut StateCx<'_>, codepoints: &[u32]) {
         if state.pos.col + width >= row_width {
             // Sit on the phantom column past the right edge, so that the wrap
             // only happens once something else is printed.
-            if state.mode.autowrap() != 0 {
-                state.at_phantom = 1;
+            if state.mode.autowrap {
+                state.at_phantom = true;
             }
         } else {
             state.pos.col += width;
@@ -126,7 +122,7 @@ pub(super) fn control(state: &mut StateCx<'_>, control: u8) -> bool {
         // LF, VT and FF all just feed a line; LNM makes them return as well.
         0x0a..=0x0c => {
             state.linefeed();
-            if state.mode.newline() != 0 {
+            if state.mode.newline {
                 state.pos.col = 0;
             }
         }
@@ -164,7 +160,7 @@ pub(super) fn control(state: &mut StateCx<'_>, control: u8) -> bool {
 /// Handles an escape sequence — the intermediates followed by the final byte.
 /// Returns how many of those bytes it consumed, zero when it recognised
 /// nothing.
-pub(super) fn escape(state: &mut StateCx<'_>, seq: &[u8]) -> c_int {
+pub(super) fn escape(state: &mut StateCx<'_>, seq: &[u8]) -> i32 {
     // The first byte decides the sequence even though the last one ends it.
     match seq.first().copied().unwrap_or(0) {
         b' ' => {
@@ -184,12 +180,20 @@ pub(super) fn escape(state: &mut StateCx<'_>, seq: &[u8]) -> c_int {
             }
             // The line-size controls are meaningless while the left and right
             // margins are in play, so they are dropped there.
-            let margins = state.mode.leftrightmargin() != 0;
+            let margins = state.mode.leftrightmargin;
             match seq[1] {
-                b'3' if !margins => state.set_lineinfo(state.pos.row, false, DWL_ON, DHL_TOP),
-                b'4' if !margins => state.set_lineinfo(state.pos.row, false, DWL_ON, DHL_BOTTOM),
-                b'5' if !margins => state.set_lineinfo(state.pos.row, false, DWL_OFF, DHL_OFF),
-                b'6' if !margins => state.set_lineinfo(state.pos.row, false, DWL_ON, DHL_OFF),
+                b'3' if !margins => {
+                    state.set_lineinfo(state.pos.row, false, true, DoubleHeight::Top)
+                }
+                b'4' if !margins => {
+                    state.set_lineinfo(state.pos.row, false, true, DoubleHeight::Bottom)
+                }
+                b'5' if !margins => {
+                    state.set_lineinfo(state.pos.row, false, false, DoubleHeight::Off)
+                }
+                b'6' if !margins => {
+                    state.set_lineinfo(state.pos.row, false, true, DoubleHeight::Off)
+                }
                 b'3' | b'4' | b'5' | b'6' => {}
                 b'8' => screen_alignment_test(state), // DECALN
                 _ => return 0,
@@ -218,12 +222,12 @@ pub(super) fn escape(state: &mut StateCx<'_>, seq: &[u8]) -> c_int {
         b'<' => 1,
         b'=' => {
             // DECKPAM
-            state.mode.set_keypad(1);
+            state.mode.keypad = true;
             1
         }
         b'>' => {
             // DECKPNM
-            state.mode.set_keypad(0);
+            state.mode.keypad = false;
             1
         }
         b'c' => {
@@ -268,7 +272,7 @@ fn screen_alignment_test(state: &mut StateCx<'_>) {
     let e = Glyph::from(b'E');
     for row in 0..state.rows {
         for col in 0..state.row_width(row) {
-            let pos = crate::types::VTermPos { row, col };
+            let pos = crate::types::Pos { row, col };
             state.put_glyph(e, 1, pos);
         }
     }
@@ -279,26 +283,21 @@ fn screen_alignment_test(state: &mut StateCx<'_>) {
 pub(super) fn save_cursor(state: &mut StateCx<'_>, save: bool) {
     if save {
         state.saved.pos = state.pos;
-        let (visible, blink, shape) = (
-            state.mode.cursor_visible(),
-            state.mode.cursor_blink(),
-            state.mode.cursor_shape(),
-        );
-        state.saved.mode.set_cursor_visible(visible);
-        state.saved.mode.set_cursor_blink(blink);
-        state.saved.mode.set_cursor_shape(shape);
+        state.saved.cursor_visible = state.mode.cursor_visible;
+        state.saved.cursor_blink = state.mode.cursor_blink;
+        state.saved.cursor_shape = state.mode.cursor_shape;
         save_pen(state);
     } else {
         let oldpos = state.pos;
         state.pos = state.saved.pos;
         let (visible, blink, shape) = (
-            state.saved.mode.cursor_visible() != 0,
-            state.saved.mode.cursor_blink() != 0,
-            state.saved.mode.cursor_shape().cast_signed(),
+            state.saved.cursor_visible,
+            state.saved.cursor_blink,
+            state.saved.cursor_shape,
         );
-        state.set_termprop_bool(VTERM_PROP_CURSORVISIBLE, visible);
-        state.set_termprop_bool(VTERM_PROP_CURSORBLINK, blink);
-        state.set_termprop_int(VTERM_PROP_CURSORSHAPE, shape);
+        state.set_termprop(Prop::CursorVisible(visible));
+        state.set_termprop(Prop::CursorBlink(blink));
+        state.set_termprop(Prop::CursorShape(shape));
         state.change_pen(PenChange::Restore);
         state.update_cursor(oldpos, true);
     }

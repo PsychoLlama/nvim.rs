@@ -25,32 +25,87 @@ pub(crate) mod entry;
 
 use crate::deref::deref_to_field;
 use crate::narrow::{as_index, count_as_int};
-use core::ffi::{c_int, c_long, c_uint};
 
 use crate::encoding;
-use crate::host::{Fallbacks, Fragment, Glyph, Glyphs, SelectionHost, StateHost, Value};
+use crate::host::{Fallbacks, Fragment, Glyph, Glyphs, SelectionHost, StateHost};
+use crate::internal::{
+    EncodingInstance, KeyEncodingStack, MouseProtocol, SavedCursor, StateMode, StringScratch,
+    TerminalMode,
+};
 use crate::output::{EscapeSeq, encode_utf8};
-use crate::pen::{apply_sgr, reset_pen, restore_pen};
-use crate::screen::{BUFIDX_ALTSCREEN, BUFIDX_PRIMARY};
+use crate::pen::{apply_sgr, reset_pen, restore_pen, set_pen_attr};
+use crate::screen::{BUFIDX_ALTSCREEN, BUFIDX_PRIMARY, Screen};
 use crate::types::{
-    VTerm_mode, VTermAttr, VTermGlyphInfo, VTermLineInfo, VTermPos, VTermProp, VTermRect,
-    VTermScreen, VTermSelectionMask, VTermState, VTermState_tmp, VTermState_tmp_selection,
+    Attr, Color, DoubleHeight, GlyphInfo, LineInfo, MouseMode, Pen, Pos, Prop, Rect, SelectionMask,
+    Terminator,
 };
 use crate::vterm::{Output, ScrollTarget, scroll_rect};
 
-/// What the host asked to be told about the pointer, as
-/// `VTERM_PROP_MOUSE` reduces to.
-pub(crate) const MOUSE_WANT_CLICK: c_int = 0x1;
-/// The host wants motion reported while a button is held.
-pub(crate) const MOUSE_WANT_DRAG: c_int = 0x2;
-/// The host wants motion reported unconditionally.
-pub(crate) const MOUSE_WANT_MOVE: c_int = 0x4;
+/// The state machine: everything a terminal remembers apart from the cells
+/// of its screen -- the cursor, the modes, the scroll region and tab stops,
+/// the character sets, the pen and the palette.
+///
+/// A [`Terminal`](crate::Terminal) makes one on first ask
+/// ([`Terminal::obtain_state`](crate::Terminal::obtain_state)) and drives it
+/// from then on; everything a host does to it goes through the terminal.
+#[derive(Debug)]
+pub struct State {
+    pub(crate) rows: i32,
+    pub(crate) cols: i32,
+    /// The cursor.
+    pub(crate) pos: Pos,
+    /// The cursor is past the last column, waiting to wrap.
+    pub(crate) at_phantom: bool,
+    pub(crate) scrollregion_top: i32,
+    /// One past the last row of the scroll region; -1 for the screen's.
+    pub(crate) scrollregion_bottom: i32,
+    pub(crate) scrollregion_left: i32,
+    /// One past the last column of the scroll region; -1 for the screen's.
+    pub(crate) scrollregion_right: i32,
+    /// The tab stops, the line marks, the selection buffer and the hosts.
+    pub(crate) owned: Box<StateOwned>,
+    pub(crate) mouse_col: i32,
+    pub(crate) mouse_row: i32,
+    /// The buttons held, a bit each.
+    pub(crate) mouse_buttons: i32,
+    /// What the program asked to be told about the pointer.
+    pub(crate) mouse_mode: MouseMode,
+    pub(crate) mouse_protocol: MouseProtocol,
+    /// The UTF-8 of the grapheme cluster being printed.
+    pub(crate) grapheme_buf: [u8; 32],
+    pub(crate) grapheme_len: usize,
+    pub(crate) grapheme_last: u32,
+    pub(crate) grapheme_state: i32,
+    pub(crate) combine_width: i32,
+    pub(crate) combine_pos: Pos,
+    pub(crate) mode: StateMode,
+    /// G0 to G3.
+    pub(crate) encoding: [EncodingInstance; 4],
+    pub(crate) encoding_utf8: EncodingInstance,
+    pub(crate) gl_set: i32,
+    pub(crate) gr_set: i32,
+    pub(crate) gsingle_set: i32,
+    pub(crate) pen: Pen,
+    pub(crate) default_fg: Color,
+    pub(crate) default_bg: Color,
+    /// The sixteen ANSI palette slots.
+    pub(crate) colors: [Color; 16],
+    pub(crate) bold_is_highbright: bool,
+    /// DECSCA: glyphs printed now are spared by a selective erase.
+    pub(crate) protected_cell: bool,
+    pub(crate) saved: SavedCursor,
+    pub(crate) tmp: StringScratch,
+    /// The size the host gave the OSC 52 staging buffer.
+    pub(crate) selection_buflen: usize,
+    /// One for the primary screen and one for the alternate.
+    pub(crate) key_encoding_stacks: [KeyEncodingStack; 2],
+}
 
 /// A change to the pen that the consumer is told about.
 #[derive(Debug)]
 pub(super) enum PenChange<'a> {
     /// Apply an SGR control sequence.
-    Sgr(&'a [c_long]),
+    Sgr(&'a [i64]),
     /// Put back the pen saved under DEC mode 1048.
     Restore,
     /// Return the pen to its defaults.
@@ -58,12 +113,14 @@ pub(super) enum PenChange<'a> {
 }
 
 /// A line with no double-width, double-height or continuation marking.
-pub(super) const BLANK_LINE: VTermLineInfo = VTermLineInfo {
-    doublewidth_doubleheight_continuation: [0; 1],
+pub(super) const BLANK_LINE: LineInfo = LineInfo {
+    double_width: false,
+    double_height: DoubleHeight::Off,
+    continuation: false,
 };
 
 /// How many bytes the tab-stop bit vector needs for `cols` columns.
-fn tabstop_bytes(cols: c_int) -> usize {
+fn tabstop_bytes(cols: i32) -> usize {
     as_index(cols.max(0)).div_ceil(8)
 }
 
@@ -84,7 +141,7 @@ pub(crate) struct StateOwned {
     tabstops: Vec<u8>,
     /// Per-row double-width, double-height and continuation marks, for the
     /// primary screen and the alternate one.
-    pub(crate) lineinfos: [Vec<VTermLineInfo>; 2],
+    pub(crate) lineinfos: [Vec<LineInfo>; 2],
     /// Which of `lineinfos` the state is reading. Moved by the alternate
     /// screen switch and by a resize, and by nothing else -- a reset leaves
     /// it where it was, as libvterm's pointer was left.
@@ -107,7 +164,7 @@ pub(crate) struct StateOwned {
 pub(crate) const PRIMARY_DEVICE_ATTR: &[u8] = b"61;22;52";
 
 impl StateOwned {
-    pub(super) fn new(rows: c_int, cols: c_int) -> Self {
+    pub(super) fn new(rows: i32, cols: i32) -> Self {
         let rows = as_index(rows.max(0));
         StateOwned {
             tabstops: vec![0; tabstop_bytes(cols)],
@@ -125,34 +182,13 @@ impl StateOwned {
     }
 }
 
-impl VTermState_tmp {
-    /// The bytes of a DECRQSS request gathered so far, NUL-terminated. They
-    /// share their four bytes with the selection decoder's progress, as
-    /// libvterm's union had it: only one of the two is ever part-way through.
-    pub(super) fn decrqss(&self) -> [u8; 4] {
-        let [low, high] = self.selection.mask.to_ne_bytes();
-        [
-            low,
-            high,
-            self.selection.state[0],
-            self.selection.request_tail[0],
-        ]
-    }
-
-    pub(super) fn set_decrqss(&mut self, request: [u8; 4]) {
-        self.selection.mask = u16::from_ne_bytes([request[0], request[1]]);
-        self.selection.state = [request[2]];
-        self.selection.request_tail = [request[3]];
-    }
-}
-
 // ------------------------------------------------- what the state owns alone
 
-impl VTermState {
+impl State {
     /// Which of the two buffers the live screen is: the key-encoding stacks
     /// are kept per buffer.
     pub(super) fn active_buffer(&self) -> usize {
-        if self.mode.alt_screen() != 0 {
+        if self.mode.alt_screen {
             BUFIDX_ALTSCREEN
         } else {
             BUFIDX_PRIMARY
@@ -160,11 +196,11 @@ impl VTermState {
     }
 
     /// Per-row double-width and double-height marks, one entry per screen row.
-    pub(crate) fn lineinfo(&self) -> &[VTermLineInfo] {
+    pub(crate) fn lineinfo(&self) -> &[LineInfo] {
         &self.owned.lineinfos[self.owned.active_lineinfo]
     }
 
-    pub(super) fn lineinfo_mut(&mut self) -> &mut [VTermLineInfo] {
+    pub(super) fn lineinfo_mut(&mut self) -> &mut [LineInfo] {
         let active = self.owned.active_lineinfo;
         &mut self.owned.lineinfos[active]
     }
@@ -183,7 +219,7 @@ impl VTermState {
     /// Reallocates the tab-stop vector for a new column count, keeping the
     /// stops that survive and giving fresh columns the default stop every
     /// eighth column.
-    fn resize_tabstops(&mut self, cols: c_int) {
+    fn resize_tabstops(&mut self, cols: i32) {
         let bytes = tabstop_bytes(cols);
         let mut stops = Vec::with_capacity(bytes);
         for byte in 0..bytes {
@@ -221,7 +257,7 @@ impl VTermState {
         };
         self.owned.host = host;
         if let Some(host) = &mut self.owned.host {
-            let _ = host.initpen();
+            let _ = host.init_pen();
         }
     }
 
@@ -234,7 +270,7 @@ impl VTermState {
     pub(crate) fn set_selection(&mut self, host: Option<Box<dyn SelectionHost>>, buflen: usize) {
         self.owned.selection = host;
         self.owned.selection_buffer = vec![0; buflen];
-        self.selection.buflen = buflen;
+        self.selection_buflen = buflen;
     }
 
     // ------------------------------------------------- the grapheme buffer
@@ -250,7 +286,7 @@ impl VTermState {
         let len = encode_utf8(codepoint.cast_signed(), &mut encoded);
         let len = len.min(self.grapheme_buf.len() - at);
         for (to, &from) in self.grapheme_buf[at..at + len].iter_mut().zip(&encoded) {
-            *to = from.cast_signed();
+            *to = from;
         }
         len
     }
@@ -292,12 +328,12 @@ impl VTermState {
 
     /// How far the OSC 52 decoder has got. It shares its storage with the
     /// DECRQSS request, so only one of the two can be part-way through.
-    pub(super) fn selection_progress(&self) -> VTermState_tmp_selection {
-        self.tmp.selection
+    pub(super) fn selection_progress(&self) -> StringScratch {
+        self.tmp
     }
 
-    pub(super) fn set_selection_progress(&mut self, progress: VTermState_tmp_selection) {
-        self.tmp.selection = progress;
+    pub(super) fn set_selection_progress(&mut self, progress: StringScratch) {
+        self.tmp = progress;
     }
 
     /// Whether the consumer wants to hear about OSC 52 selection traffic.
@@ -322,7 +358,7 @@ impl VTermState {
     /// selection with no content at all, which clears it.
     pub(super) fn selection_set(
         &mut self,
-        mask: VTermSelectionMask,
+        mask: SelectionMask,
         len: Option<usize>,
         initial: bool,
         last: bool,
@@ -336,14 +372,14 @@ impl VTermState {
             return;
         };
         let frag = match len {
-            Some(len) => Fragment::new(&selection_buffer[..len], initial, last, 0),
+            Some(len) => Fragment::new(&selection_buffer[..len], initial, last, Terminator::Bel),
             None => Fragment::absent(initial, true),
         };
         let _ = host.set(mask, frag);
     }
 
     /// Asks the consumer to report the current selection back to the host.
-    pub(super) fn selection_query(&mut self, mask: VTermSelectionMask) {
+    pub(super) fn selection_query(&mut self, mask: SelectionMask) {
         if let Some(host) = &mut self.owned.selection {
             let _ = host.query(mask);
         }
@@ -352,35 +388,38 @@ impl VTermState {
 
 // --------------------------------------------- the state, driven for a call
 
-/// A state machine and what it borrows of its terminal for the length of one
-/// call: everything that call can reach.
+/// The state machine in the middle of a call: what a
+/// [`Fallbacks::osc`](crate::host::Fallbacks::osc) is handed along with the
+/// sequence, so that it can act before the next glyph is printed.
 ///
-/// Dereferences to the [`VTermState`], so the sequence handlers read and write
-/// its fields directly; what goes past the state -- a reply on the wire, a
-/// glyph on the screen, a report to the consumer -- is a method here.
+/// Inside the crate this is the state and what it borrows of its terminal
+/// for the length of one call, and dereferences to the [`State`]: the
+/// sequence handlers read and write its fields directly, and what goes past
+/// the state -- a reply on the wire, a glyph on the screen, a report to the
+/// consumer -- is a method here.
 #[derive(Debug)]
 pub struct StateCx<'a> {
-    state: &'a mut VTermState,
+    state: &'a mut State,
     /// The terminal's mode bits: whether input is UTF-8, and whether C1
     /// controls are sent 8-bit.
-    vt_mode: &'a mut VTerm_mode,
+    vt_mode: &'a mut TerminalMode,
     output: &'a mut Output,
     /// Where the text decoder writes codepoints.
     pub(super) scratch: &'a mut [u32],
-    screen: Option<&'a mut VTermScreen>,
+    screen: Option<&'a mut Screen>,
     /// The host's answers about text.
     pub(super) glyphs: &'a dyn Glyphs,
 }
 
-deref_to_field!(StateCx<'_> => mut VTermState, state);
+deref_to_field!(StateCx<'_> => mut State, state);
 
 impl<'a> StateCx<'a> {
     pub(crate) fn new(
-        state: &'a mut VTermState,
-        vt_mode: &'a mut VTerm_mode,
+        state: &'a mut State,
+        vt_mode: &'a mut TerminalMode,
         output: &'a mut Output,
         scratch: &'a mut [u32],
-        screen: Option<&'a mut VTermScreen>,
+        screen: Option<&'a mut Screen>,
         glyphs: &'a dyn Glyphs,
     ) -> Self {
         StateCx {
@@ -395,9 +434,8 @@ impl<'a> StateCx<'a> {
 
     /// How many columns the first `len` bytes of the pending grapheme occupy,
     /// and the handle the screen stores that grapheme under.
-    pub(super) fn grapheme_metrics(&self, len: usize) -> (c_int, Glyph) {
-        let bytes = self.grapheme_buf.map(core::ffi::c_char::cast_unsigned);
-        let cluster = &bytes[..len];
+    pub(super) fn grapheme_metrics(&self, len: usize) -> (i32, Glyph) {
+        let cluster = &self.grapheme_buf[..len];
         (
             count_as_int(self.glyphs.width(cluster)),
             self.glyphs.intern(cluster),
@@ -417,17 +455,17 @@ impl<'a> StateCx<'a> {
 impl StateCx<'_> {
     /// Whether the host asked for single-byte C1 controls on the wire.
     pub(super) fn ctrl8bit(&self) -> bool {
-        self.vt_mode.ctrl8bit() != 0
+        self.vt_mode.ctrl8bit
     }
 
     /// Selects between the 7-bit and 8-bit forms of the C1 controls.
     pub(super) fn set_ctrl8bit(&mut self, eight_bit: bool) {
-        self.vt_mode.set_ctrl8bit(c_uint::from(eight_bit));
+        self.vt_mode.ctrl8bit = eight_bit;
     }
 
     /// Whether the terminal is decoding its input as UTF-8.
     pub(super) fn utf8(&self) -> bool {
-        self.vt_mode.utf8() != 0
+        self.vt_mode.utf8
     }
 
     /// Writes a reply back to the host. A sequence that outgrew its builder is
@@ -439,7 +477,7 @@ impl StateCx<'_> {
     }
 
     /// The consumer to report to, and the screen if that is the consumer.
-    fn consumer(&mut self) -> (Consumer, Option<&mut VTermScreen>, &VTermState) {
+    fn consumer(&mut self) -> (Consumer, Option<&mut Screen>, &State) {
         let consumer = self.state.owned.consumer;
         let screen = match consumer {
             Consumer::Screen => self.screen.as_deref_mut(),
@@ -451,22 +489,21 @@ impl StateCx<'_> {
     // -------------------------------------------------------- screen effects
 
     /// Stamps one grapheme onto the screen at `pos`.
-    pub(super) fn put_glyph(&mut self, schar: Glyph, width: c_int, pos: VTermPos) {
+    pub(super) fn put_glyph(&mut self, schar: Glyph, width: i32, pos: Pos) {
         let line = self.lineinfo()[as_index(pos.row)];
-        let mut info = VTermGlyphInfo {
-            schar,
+        let info = GlyphInfo {
+            glyph: schar,
             width,
-            protected_cell_dwl_dhl: [0; 1],
+            protected: self.protected_cell,
+            double_width: line.double_width,
+            double_height: line.double_height,
         };
-        info.set_protected_cell(self.protected_cell());
-        info.set_dwl(line.doublewidth());
-        info.set_dhl(line.doubleheight());
         match self.consumer() {
             (Consumer::Screen, Some(screen), _) => {
                 screen.put_glyph(&info, pos);
             }
             (Consumer::Host, ..) => {
-                self.with_host(|host, _| host.putglyph(&info, pos));
+                self.with_host(|host, _| host.put_glyph(&info, pos));
             }
             _ => {}
         }
@@ -474,39 +511,39 @@ impl StateCx<'_> {
 
     /// Reports a cursor move away from `oldpos`. A move that did not happen is
     /// not reported, and does not cancel a pending wrap.
-    pub(super) fn update_cursor(&mut self, oldpos: VTermPos, cancel_phantom: bool) {
+    pub(super) fn update_cursor(&mut self, oldpos: Pos, cancel_phantom: bool) {
         if self.pos.col == oldpos.col && self.pos.row == oldpos.row {
             return;
         }
         if cancel_phantom {
-            self.at_phantom = 0;
+            self.at_phantom = false;
         }
         self.force_cursor_report(oldpos);
     }
 
     /// Reports the cursor's position whether or not it moved, which is what a
     /// full reset needs so that the consumer redraws it.
-    pub(super) fn force_cursor_report(&mut self, oldpos: VTermPos) {
-        let (pos, visible) = (self.pos, self.mode.cursor_visible().cast_signed());
+    pub(super) fn force_cursor_report(&mut self, oldpos: Pos) {
+        let (pos, visible) = (self.pos, self.mode.cursor_visible);
         match self.consumer() {
             (Consumer::Screen, Some(screen), _) => {
-                screen.movecursor(pos, oldpos, visible);
+                screen.move_cursor(pos, oldpos, visible);
             }
             (Consumer::Host, ..) => {
-                self.with_host(|host, _| host.movecursor(pos, oldpos, visible));
+                self.with_host(|host, _| host.move_cursor(pos, oldpos, visible));
             }
             _ => {}
         }
     }
 
     /// Blanks a rectangle. `selective` spares cells marked protected.
-    pub(super) fn erase(&mut self, rect: VTermRect, selective: bool) {
+    pub(super) fn erase(&mut self, rect: Rect, selective: bool) {
         if rect.end_col == self.cols {
             // Erasing the final cells of a line cancels the continuation mark
             // on the line that followed it.
             let last = (rect.end_row + 1).min(self.rows);
             for row in (rect.start_row + 1).max(0)..last {
-                self.lineinfo_mut()[as_index(row)].set_continuation(0);
+                self.lineinfo_mut()[as_index(row)].continuation = false;
             }
         }
         match self.consumer() {
@@ -523,7 +560,7 @@ impl StateCx<'_> {
     /// Scrolls a rectangle by `downward` rows and `rightward` columns, either
     /// of which may be negative. A shift at least as large as the rectangle
     /// erases it instead.
-    pub(super) fn scroll(&mut self, rect: VTermRect, downward: c_int, rightward: c_int) {
+    pub(super) fn scroll(&mut self, rect: Rect, downward: i32, rightward: i32) {
         if downward == 0 && rightward == 0 {
             return;
         }
@@ -554,8 +591,8 @@ impl StateCx<'_> {
             }
             (Consumer::Host, ..) => {
                 self.with_host(|host, _| {
-                    let taken = host.scrollrect(rect, downward, rightward);
-                    if taken.is_none_or(|taken| taken == 0) {
+                    let taken = host.scroll_rect(rect, downward, rightward);
+                    if taken != Some(true) {
                         // The host did not take the scroll whole, so drive it
                         // out of the move and erase primitives instead.
                         assert!(host.takes_erase(), "scrolling without a way to erase");
@@ -572,24 +609,24 @@ impl StateCx<'_> {
     /// on a screen that would rather keep them.
     pub(super) fn set_lineinfo(
         &mut self,
-        row: c_int,
+        row: i32,
         force: bool,
-        doublewidth: bool,
-        doubleheight: c_uint,
+        double_width: bool,
+        double_height: DoubleHeight,
     ) {
         let mut info = self.lineinfo()[as_index(row)];
-        info.set_doublewidth(c_uint::from(doublewidth));
-        info.set_doubleheight(doubleheight);
+        info.double_width = double_width;
+        info.double_height = double_height;
         let accepted = match self.consumer() {
             (Consumer::Screen, Some(screen), state) => {
                 let lines = state.lineinfo();
-                screen.set_lineinfo(row, &info, &lines[as_index(row)], state.rows, lines) != 0
+                screen.set_lineinfo(row, &info, &lines[as_index(row)], state.rows, lines)
             }
             (Consumer::Host, _, state) => {
                 let current = state.lineinfo()[as_index(row)];
-                self.with_host(|host, _| host.setlineinfo(row, &info, &current))
+                self.with_host(|host, _| host.set_line_info(row, &info, &current))
                     .flatten()
-                    .is_some_and(|accepted| accepted != 0)
+                    == Some(true)
             }
             _ => false,
         };
@@ -614,11 +651,10 @@ impl StateCx<'_> {
     /// Drops the scrollback, reporting whether the consumer took the request.
     pub(super) fn clear_scrollback(&mut self) -> bool {
         match self.consumer() {
-            (Consumer::Screen, Some(screen), _) => screen.sb_clear() != 0,
-            (Consumer::Host, ..) => self
-                .with_host(|host, _| host.sb_clear())
-                .flatten()
-                .is_some_and(|taken| taken != 0),
+            (Consumer::Screen, Some(screen), _) => screen.sb_clear(),
+            (Consumer::Host, ..) => {
+                self.with_host(|host, _| host.sb_clear()).flatten() == Some(true)
+            }
             _ => false,
         }
     }
@@ -626,30 +662,28 @@ impl StateCx<'_> {
     /// Asks the consumer whether it is showing a dark colour scheme; `None`
     /// when it does not know.
     pub(super) fn theme_is_dark(&mut self) -> Option<bool> {
-        let mut dark = false;
-        let known = match self.consumer() {
-            (Consumer::Screen, Some(screen), _) => screen.theme(&mut dark),
-            (Consumer::Host, ..) => self.with_host(|host, _| host.theme(&mut dark)).flatten()?,
-            _ => return None,
-        };
-        (known != 0).then_some(dark)
+        match self.consumer() {
+            (Consumer::Screen, Some(screen), _) => screen.theme(),
+            (Consumer::Host, ..) => self.with_host(|host, _| host.theme()).flatten()?,
+            _ => None,
+        }
     }
 
     /// Tells the consumer to return its own pen to the defaults.
     pub(super) fn init_consumer_pen(&mut self) {
         if let (Consumer::Host, ..) = self.consumer() {
-            self.with_host(|host, _| host.initpen());
+            self.with_host(|host, _| host.init_pen());
         }
     }
 
     /// Tells the consumer one attribute of the pen changed.
-    pub(super) fn report_pen(&mut self, attr: VTermAttr, val: Value<'_>) {
+    pub(crate) fn report_pen(&mut self, attr: Attr) {
         match self.consumer() {
             (Consumer::Screen, Some(screen), _) => {
-                screen.set_pen_attr(attr, &val);
+                screen.set_pen_attr(attr);
             }
             (Consumer::Host, ..) => {
-                self.with_host(|host, _| host.setpenattr(attr, &val));
+                self.with_host(|host, _| host.set_pen_attr(attr));
             }
             _ => {}
         }
@@ -657,13 +691,11 @@ impl StateCx<'_> {
 
     /// Offers a terminal property to the consumer, which may refuse it.
     /// Answers whether it was accepted; no consumer accepts everything.
-    fn offer_termprop(&mut self, prop: VTermProp, val: &Value<'_>) -> bool {
+    fn offer_termprop(&mut self, prop: Prop<'_>) -> bool {
         match self.consumer() {
-            (Consumer::Screen, Some(screen), _) => screen.set_termprop(prop, val) != 0,
+            (Consumer::Screen, Some(screen), _) => screen.set_termprop(prop),
             (Consumer::Host, ..) => {
-                self.with_host(|host, _| host.settermprop(prop, val))
-                    .flatten()
-                    != Some(0)
+                self.with_host(|host, _| host.set_termprop(prop)).flatten() != Some(false)
             }
             _ => true,
         }
@@ -671,7 +703,7 @@ impl StateCx<'_> {
 
     /// Resizes the consumer's screen, letting it move the cursor and replace
     /// the line-mark arrays.
-    fn resize_consumer(&mut self, rows: c_int, cols: c_int) {
+    fn resize_consumer(&mut self, rows: i32, cols: i32) {
         let consumer = self.state.owned.consumer;
         if let (Consumer::Screen, Some(screen)) = (consumer, self.screen.as_deref_mut()) {
             let state = &mut *self.state;
@@ -698,7 +730,7 @@ impl StateCx<'_> {
     }
 
     /// The parser's resize: the screen changed size underneath the state.
-    pub(crate) fn resize(&mut self, rows: c_int, cols: c_int) -> Option<c_int> {
+    pub(crate) fn resize(&mut self, rows: i32, cols: i32) -> Option<bool> {
         let oldpos = self.pos;
         if cols != self.cols {
             self.resize_tabstops(cols);
@@ -736,14 +768,14 @@ impl StateCx<'_> {
         self.resize_consumer(rows, cols);
         self.follow_active_buffer();
 
-        if self.at_phantom != 0 && self.pos.col < cols - 1 {
-            self.at_phantom = 0;
+        if self.at_phantom && self.pos.col < cols - 1 {
+            self.at_phantom = false;
             self.pos.col += 1;
         }
         self.pos.row = self.pos.row.clamp(0, (rows - 1).max(0));
         self.pos.col = self.pos.col.clamp(0, (cols - 1).max(0));
         self.update_cursor(oldpos, true);
-        Some(1)
+        Some(true)
     }
 
     // -------------------------------------------------------------- the pen
@@ -759,31 +791,27 @@ impl StateCx<'_> {
 
     // --------------------------------------------------------- character sets
 
-    /// [`VTermState::reset_charsets`] for the terminal's own UTF-8 setting.
+    /// [`State::reset_charsets`] for the terminal's own UTF-8 setting.
     pub(super) fn reset_charsets(&mut self) {
         let utf8 = self.utf8();
         self.state.reset_charsets(utf8);
     }
 
-    // ------------------------------------------------------- terminal properties
+    // -------------------------------------------------------------- the host
 
-    pub(super) fn set_termprop_bool(&mut self, prop: VTermProp, value: bool) -> bool {
-        self.set_termprop(prop, &Value::Bool(value))
-    }
-
-    pub(super) fn set_termprop_int(&mut self, prop: VTermProp, value: c_int) -> bool {
-        self.set_termprop(prop, &Value::Int(value))
-    }
-
-    pub(super) fn set_termprop_string(&mut self, prop: VTermProp, s: Fragment<'_>) -> bool {
-        self.set_termprop(prop, &Value::Str(s))
+    /// Sets one attribute of the pen, as an SGR sequence would have, and
+    /// tells whoever paints. This is how a host gives text a hyperlink: its
+    /// [`Fallbacks::osc`](crate::host::Fallbacks::osc) hears OSC 8 and sets
+    /// [`Attr::Uri`] for the glyphs that follow.
+    pub fn set_pen(&mut self, attr: Attr) {
+        set_pen_attr(self, attr);
     }
 
     // ------------------------------------------------------------- fallbacks
 
     /// `CSI I` / `CSI O`, the focus reports.
     pub(crate) fn report_focus(&mut self, command: u8) {
-        if self.mode.report_focus() == 0 {
+        if !self.mode.report_focus {
             return;
         }
         let mut seq = EscapeSeq::csi(self.ctrl8bit());
@@ -821,11 +849,11 @@ impl StateCx<'_> {
 struct HostScroll<'a>(&'a mut dyn StateHost);
 
 impl ScrollTarget for HostScroll<'_> {
-    fn moverect(&mut self, dest: VTermRect, src: VTermRect) {
-        let _ = self.0.moverect(dest, src);
+    fn move_rect(&mut self, dest: Rect, src: Rect) {
+        let _ = self.0.move_rect(dest, src);
     }
 
-    fn erase(&mut self, rect: VTermRect) {
+    fn erase(&mut self, rect: Rect) {
         let _ = self.0.erase(rect, false);
     }
 }
@@ -836,13 +864,13 @@ pub(super) mod test_cx {
     //! and nobody listening for replies.
 
     use super::*;
+    use crate::Terminal;
     use crate::host::PlainGlyphs;
-    use crate::types::VTerm;
 
     /// Runs `body` against a state machine `rows` by `cols`.
-    pub(crate) fn with_state(rows: c_int, cols: c_int, body: impl FnOnce(&mut StateCx<'_>)) {
-        let mut vt = VTerm::new(rows, cols, Box::new(PlainGlyphs));
-        vt.obtain_state();
+    pub(crate) fn with_state(rows: i32, cols: i32, body: impl FnOnce(&mut StateCx<'_>)) {
+        let mut vt = Terminal::new(rows, cols, Box::new(PlainGlyphs));
+        vt.ensure_state();
         let mut cx = vt.state_cx().expect("a state machine was just made");
         cx.scrollregion_bottom = -1;
         cx.scrollregion_right = -1;

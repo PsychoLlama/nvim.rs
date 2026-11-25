@@ -9,19 +9,13 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::{c_int, c_long};
 use core::fmt::Write;
 
-use crate::geometry::{DHL_OFF, DWL_OFF};
 use crate::mode;
 use crate::output::EscapeSeq;
 use crate::parser::{CSI_ARG_MASK, CSI_ARG_MISSING};
 use crate::state::{PenChange, StateCx};
-use crate::types::VTermRect;
-use crate::vterm::{
-    VTERM_PROP_CURSORBLINK, VTERM_PROP_CURSORSHAPE, VTERM_PROP_CURSORSHAPE_BAR_LEFT,
-    VTERM_PROP_CURSORSHAPE_BLOCK, VTERM_PROP_CURSORSHAPE_UNDERLINE,
-};
+use crate::types::{CursorShape, DoubleHeight, Prop, Rect};
 
 /// What became of a control sequence.
 #[derive(Debug)]
@@ -36,20 +30,20 @@ pub(super) enum Outcome {
 
 /// The `n`th parameter, or `None` when the sequence omitted it. The
 /// sub-parameter flag is not part of the value.
-fn param(args: &[c_long], n: usize) -> Option<c_int> {
-    let raw = args.get(n).copied().unwrap_or(CSI_ARG_MISSING) & c_long::from(CSI_ARG_MASK);
-    let value = c_int::try_from(raw).expect("`CSI_ARG_MASK` leaves at most `INT_MAX`");
+fn param(args: &[i64], n: usize) -> Option<i32> {
+    let raw = args.get(n).copied().unwrap_or(CSI_ARG_MISSING) & i64::from(CSI_ARG_MASK);
+    let value = i32::try_from(raw).expect("`CSI_ARG_MASK` leaves at most `INT_MAX`");
     (raw != CSI_ARG_MISSING).then_some(value)
 }
 
 /// The `n`th parameter, or `default` when it was omitted.
-fn param_or(args: &[c_long], n: usize, default: c_int) -> c_int {
+fn param_or(args: &[i64], n: usize, default: i32) -> i32 {
     param(args, n).unwrap_or(default)
 }
 
 /// The `n`th parameter read as a repeat count, where both an omitted
 /// parameter and an explicit zero mean once.
-fn repeat(args: &[c_long], n: usize) -> c_int {
+fn repeat(args: &[i64], n: usize) -> i32 {
     match param(args, n) {
         Some(0) | None => 1,
         Some(count) => count,
@@ -60,7 +54,7 @@ fn repeat(args: &[c_long], n: usize) -> c_int {
 pub(super) fn dispatch(
     state: &mut StateCx<'_>,
     leader: [u8; 2],
-    args: &[c_long],
+    args: &[i64],
     intermed: [u8; 2],
     command: u8,
 ) -> Outcome {
@@ -166,17 +160,17 @@ pub(super) fn dispatch(
         (0, 0 | b'?', 0x6e) => device_status(state, param_or(args, 0, 0), leader),
         (b'!', 0, 0x70) => mode::reset(state, false), // DECSTR - soft terminal reset
         (b'$', b'?', 0x70) => {
-            // `c_int::MAX` is `CSI_ARG_MISSING` in the width a parameter
+            // `i32::MAX` is `CSI_ARG_MISSING` in the width a parameter
             // is answered in.
-            mode::request_dec_mode(state, param_or(args, 0, c_int::MAX))
+            mode::request_dec_mode(state, param_or(args, 0, i32::MAX))
         }
         (0, b'>', 0x71) => mode::request_version_string(state), // XTVERSION
         (b' ', 0, 0x71) => set_cursor_style(state, param_or(args, 0, 1)), // DECSCUSR
         (b'"', 0, 0x71) => {
             // DECSCA - whether following cells resist a selective erase.
             match param_or(args, 0, 0) {
-                0 | 2 => state.set_protected_cell(0),
-                1 => state.set_protected_cell(1),
+                0 | 2 => state.protected_cell = false,
+                1 => state.protected_cell = true,
                 _ => {}
             }
         }
@@ -199,51 +193,51 @@ pub(super) fn dispatch(
 }
 
 /// Pulls the cursor back inside its bounds and reports the move.
-fn finish(state: &mut StateCx<'_>, oldpos: crate::types::VTermPos, cancel: bool) -> Outcome {
+fn finish(state: &mut StateCx<'_>, oldpos: crate::types::Pos, cancel: bool) -> Outcome {
     state.clamp_cursor();
     state.update_cursor(oldpos, cancel);
     Outcome::Handled
 }
 
 /// `CHA` / `HPA`: put the cursor in a column of its line.
-fn column_to(state: &mut StateCx<'_>, col: c_int) {
+fn column_to(state: &mut StateCx<'_>, col: i32) {
     state.pos.col = col;
-    state.at_phantom = 0;
+    state.at_phantom = false;
 }
 
 /// `VPA`: put the cursor on a row, counted from the scroll region's top in
 /// origin mode.
-fn row_to(state: &mut StateCx<'_>, row: c_int) {
+fn row_to(state: &mut StateCx<'_>, row: i32) {
     state.pos.row = row;
-    if state.mode.origin() != 0 {
+    if state.mode.origin {
         state.pos.row = state.pos.row.wrapping_add(state.scrollregion_top);
     }
-    state.at_phantom = 0;
+    state.at_phantom = false;
 }
 
 /// `CUP` / `HVP`: put the cursor at a row and column, counted from the
 /// scroll region's corner in origin mode.
-fn cursor_to(state: &mut StateCx<'_>, row: c_int, col: c_int) {
+fn cursor_to(state: &mut StateCx<'_>, row: i32, col: i32) {
     state.pos.row = row;
     state.pos.col = col;
-    if state.mode.origin() != 0 {
+    if state.mode.origin {
         state.pos.row = state.pos.row.wrapping_add(state.scrollregion_top);
         state.pos.col = state.pos.col.wrapping_add(state.scroll_left());
     }
-    state.at_phantom = 0;
+    state.at_phantom = false;
 }
 
 /// `ICH` and `DCH`: shift the rest of the cursor's line right (a negative
 /// count, opening blanks) or left (closing cells), inside the margins.
-fn shift_chars(state: &mut StateCx<'_>, rightward: c_int) {
+fn shift_chars(state: &mut StateCx<'_>, rightward: i32) {
     if !state.cursor_in_scroll_region() {
         return;
     }
-    let rect = VTermRect {
+    let rect = Rect {
         start_row: state.pos.row,
         end_row: state.pos.row + 1,
         start_col: state.pos.col,
-        end_col: if state.mode.leftrightmargin() != 0 {
+        end_col: if state.mode.leftrightmargin {
             state.scroll_right()
         } else {
             state.cursor_row_width()
@@ -254,11 +248,11 @@ fn shift_chars(state: &mut StateCx<'_>, rightward: c_int) {
 
 /// `DECIC` and `DECDC`: open (a negative count) or close a column at the
 /// cursor across the whole scroll region.
-fn shift_columns(state: &mut StateCx<'_>, rightward: c_int) {
+fn shift_columns(state: &mut StateCx<'_>, rightward: i32) {
     if !state.cursor_in_scroll_region() {
         return;
     }
-    let rect = VTermRect {
+    let rect = Rect {
         start_row: state.scrollregion_top,
         end_row: state.scroll_bottom(),
         start_col: state.pos.col,
@@ -268,14 +262,14 @@ fn shift_columns(state: &mut StateCx<'_>, rightward: c_int) {
 }
 
 /// `SU` and `SD`: scroll the whole region up (positive) or down.
-fn scroll_lines(state: &mut StateCx<'_>, downward: c_int) {
+fn scroll_lines(state: &mut StateCx<'_>, downward: i32) {
     let rect = state.scroll_region();
     state.scroll(rect, downward, 0);
 }
 
 /// `EL` / `DECEL`: erase part of the cursor's line. `None` when the
 /// parameter names no part, which upstream ignores.
-fn erase_line(state: &mut StateCx<'_>, which: Option<c_int>, selective: bool) -> Option<()> {
+fn erase_line(state: &mut StateCx<'_>, which: Option<i32>, selective: bool) -> Option<()> {
     let (start_col, end_col) = match which {
         None | Some(0) => (state.pos.col, state.cursor_row_width()),
         Some(1) => (0, state.pos.col + 1),
@@ -283,7 +277,7 @@ fn erase_line(state: &mut StateCx<'_>, which: Option<c_int>, selective: bool) ->
         Some(_) => return None,
     };
     if end_col > start_col {
-        let rect = VTermRect {
+        let rect = Rect {
             start_row: state.pos.row,
             end_row: state.pos.row + 1,
             start_col,
@@ -295,8 +289,8 @@ fn erase_line(state: &mut StateCx<'_>, which: Option<c_int>, selective: bool) ->
 }
 
 /// `ECH`: blank `count` cells from the cursor, without moving anything.
-fn erase_chars(state: &mut StateCx<'_>, count: c_int) {
-    let rect = VTermRect {
+fn erase_chars(state: &mut StateCx<'_>, count: i32) {
+    let rect = Rect {
         start_row: state.pos.row,
         end_row: state.pos.row + 1,
         start_col: state.pos.col,
@@ -310,7 +304,7 @@ fn erase_chars(state: &mut StateCx<'_>, count: c_int) {
 }
 
 /// `DA`: answer the primary device attributes the host configured
-/// ([`crate::VTerm::set_primary_device_attr`]).
+/// ([`crate::Terminal::set_primary_device_attr`]).
 fn primary_device_attributes(state: &mut StateCx<'_>) {
     let mut seq = EscapeSeq::csi(state.ctrl8bit());
     seq.push(b'?');
@@ -322,7 +316,7 @@ fn primary_device_attributes(state: &mut StateCx<'_>) {
 /// `TBC`: clear the tab stop at the cursor, or all of them. Line tab stops
 /// are not modelled, so the three parameters that clear them do nothing;
 /// `None` for a parameter that names nothing, which upstream ignores.
-fn clear_tabstops(state: &mut StateCx<'_>, which: c_int) -> Option<()> {
+fn clear_tabstops(state: &mut StateCx<'_>, which: i32) -> Option<()> {
     match which {
         0 => {
             let col = state.pos.col;
@@ -341,7 +335,7 @@ fn clear_tabstops(state: &mut StateCx<'_>, which: c_int) -> Option<()> {
 
 /// `DECSGR`. No DEC terminal recognised these, but some printers did; they
 /// are another way to ask for super- and subscript.
-fn dec_sgr(state: &mut StateCx<'_>, args: &[c_long]) {
+fn dec_sgr(state: &mut StateCx<'_>, args: &[i64]) {
     for i in 0..args.len() {
         let replacement = match param(args, i) {
             Some(4) => 73,  // superscript on
@@ -355,35 +349,35 @@ fn dec_sgr(state: &mut StateCx<'_>, args: &[c_long]) {
 
 /// `DECSCUSR`: the cursor's shape, and whether it blinks. An unknown style
 /// changes nothing.
-fn set_cursor_style(state: &mut StateCx<'_>, style: c_int) {
+fn set_cursor_style(state: &mut StateCx<'_>, style: i32) {
     let (blink, shape) = match style {
-        0 | 1 => (true, VTERM_PROP_CURSORSHAPE_BLOCK),
-        2 => (false, VTERM_PROP_CURSORSHAPE_BLOCK),
-        3 => (true, VTERM_PROP_CURSORSHAPE_UNDERLINE),
-        4 => (false, VTERM_PROP_CURSORSHAPE_UNDERLINE),
-        5 => (true, VTERM_PROP_CURSORSHAPE_BAR_LEFT),
-        6 => (false, VTERM_PROP_CURSORSHAPE_BAR_LEFT),
+        0 | 1 => (true, CursorShape::Block),
+        2 => (false, CursorShape::Block),
+        3 => (true, CursorShape::Underline),
+        4 => (false, CursorShape::Underline),
+        5 => (true, CursorShape::BarLeft),
+        6 => (false, CursorShape::BarLeft),
         _ => return,
     };
-    state.set_termprop_bool(VTERM_PROP_CURSORBLINK, blink);
-    state.set_termprop_int(VTERM_PROP_CURSORSHAPE, shape);
+    state.set_termprop(Prop::CursorBlink(blink));
+    state.set_termprop(Prop::CursorShape(shape));
 }
 
 /// Moves the cursor relatively. A host may name a distance far larger than
 /// the screen, so the arithmetic wraps rather than trapping; the caller pulls
 /// the cursor back inside afterwards.
-fn cursor_by(state: &mut StateCx<'_>, rows: c_int, cols: c_int) {
+fn cursor_by(state: &mut StateCx<'_>, rows: i32, cols: i32) {
     state.pos.row = state.pos.row.wrapping_add(rows);
     state.pos.col = state.pos.col.wrapping_add(cols);
-    state.at_phantom = 0;
+    state.at_phantom = false;
 }
 
 /// `IL` and `DL`: open or close whole lines at the cursor.
-fn scroll_region_by(state: &mut StateCx<'_>, downward: c_int) {
+fn scroll_region_by(state: &mut StateCx<'_>, downward: i32) {
     if !state.cursor_in_scroll_region() {
         return;
     }
-    let rect = VTermRect {
+    let rect = Rect {
         start_row: state.pos.row,
         end_row: state.scroll_bottom(),
         start_col: state.scroll_left(),
@@ -394,13 +388,13 @@ fn scroll_region_by(state: &mut StateCx<'_>, downward: c_int) {
 
 /// `ED` / `DECSED`. Reports whether the sequence is already complete, which
 /// only happens when the consumer swallowed a scrollback clear.
-fn erase_display(state: &mut StateCx<'_>, args: &[c_long], selective: bool) -> bool {
+fn erase_display(state: &mut StateCx<'_>, args: &[i64], selective: bool) -> bool {
     let (rows, cols) = (state.rows, state.cols);
     match param(args, 0) {
         // Below the cursor: the rest of its line, then everything under it.
         None | Some(0) => {
             if cols > state.pos.col {
-                let rect = VTermRect {
+                let rect = Rect {
                     start_row: state.pos.row,
                     end_row: state.pos.row + 1,
                     start_col: state.pos.col,
@@ -408,14 +402,14 @@ fn erase_display(state: &mut StateCx<'_>, args: &[c_long], selective: bool) -> b
                 };
                 state.erase(rect, selective);
             }
-            let rect = VTermRect {
+            let rect = Rect {
                 start_row: state.pos.row + 1,
                 end_row: rows,
                 start_col: 0,
                 end_col: cols,
             };
             for row in rect.start_row..rect.end_row {
-                state.set_lineinfo(row, true, DWL_OFF, DHL_OFF);
+                state.set_lineinfo(row, true, false, DoubleHeight::Off);
             }
             if rect.end_row > rect.start_row {
                 state.erase(rect, selective);
@@ -423,19 +417,19 @@ fn erase_display(state: &mut StateCx<'_>, args: &[c_long], selective: bool) -> b
         }
         // Above the cursor: everything over it, then the start of its line.
         Some(1) => {
-            let rect = VTermRect {
+            let rect = Rect {
                 start_row: 0,
                 end_row: state.pos.row,
                 start_col: 0,
                 end_col: cols,
             };
             for row in rect.start_row..rect.end_row {
-                state.set_lineinfo(row, true, DWL_OFF, DHL_OFF);
+                state.set_lineinfo(row, true, false, DoubleHeight::Off);
             }
             if rect.end_col > rect.start_col {
                 state.erase(rect, selective);
             }
-            let rect = VTermRect {
+            let rect = Rect {
                 start_row: state.pos.row,
                 end_row: state.pos.row + 1,
                 start_col: 0,
@@ -446,14 +440,14 @@ fn erase_display(state: &mut StateCx<'_>, args: &[c_long], selective: bool) -> b
             }
         }
         Some(2) => {
-            let rect = VTermRect {
+            let rect = Rect {
                 start_row: 0,
                 end_row: rows,
                 start_col: 0,
                 end_col: cols,
             };
             for row in 0..rows {
-                state.set_lineinfo(row, true, DWL_OFF, DHL_OFF);
+                state.set_lineinfo(row, true, false, DoubleHeight::Off);
             }
             state.erase(rect, selective);
         }
@@ -464,7 +458,7 @@ fn erase_display(state: &mut StateCx<'_>, args: &[c_long], selective: bool) -> b
 }
 
 /// `REP`: print the last glyph again, `count` more times.
-fn repeat_glyph(state: &mut StateCx<'_>, count: c_int, cancel_phantom: &mut bool) {
+fn repeat_glyph(state: &mut StateCx<'_>, count: i32, cancel_phantom: &mut bool) {
     let row_width = state.cursor_row_width();
     let last_col = state.pos.col.wrapping_add(count).min(row_width);
     let (_, schar) = state.grapheme_metrics(state.grapheme_len);
@@ -479,14 +473,14 @@ fn repeat_glyph(state: &mut StateCx<'_>, count: c_int, cancel_phantom: &mut bool
             state.pos.col += width;
         }
     }
-    if state.pos.col + width >= row_width && state.mode.autowrap() != 0 {
-        state.at_phantom = 1;
+    if state.pos.col + width >= row_width && state.mode.autowrap {
+        state.at_phantom = true;
         *cancel_phantom = false;
     }
 }
 
 /// `DSR` / `DECDSR`: the status and cursor-position reports.
-fn device_status(state: &mut StateCx<'_>, request: c_int, leader: u8) {
+fn device_status(state: &mut StateCx<'_>, request: i32, leader: u8) {
     let private = leader == b'?';
     let mut seq = EscapeSeq::csi(state.ctrl8bit());
     match request {
@@ -517,7 +511,7 @@ fn device_status(state: &mut StateCx<'_>, request: c_int, leader: u8) {
 }
 
 /// `DECSTBM`: the top and bottom margins, which also homes the cursor.
-fn set_vertical_margins(state: &mut StateCx<'_>, args: &[c_long]) {
+fn set_vertical_margins(state: &mut StateCx<'_>, args: &[i64]) {
     state.scrollregion_top = (param_or(args, 0, 1) - 1).max(0).min(state.rows);
     state.scrollregion_bottom = match param(args, 1) {
         Some(bottom) if args.len() >= 2 => bottom.max(-1),
@@ -538,7 +532,7 @@ fn set_vertical_margins(state: &mut StateCx<'_>, args: &[c_long]) {
 
 /// `DECSLRM`: the left and right margins. They are always accepted, but only
 /// take effect once DECVSSM turns margin mode on.
-fn set_horizontal_margins(state: &mut StateCx<'_>, args: &[c_long]) {
+fn set_horizontal_margins(state: &mut StateCx<'_>, args: &[i64]) {
     state.scrollregion_left = (param_or(args, 0, 1) - 1).max(0).min(state.cols);
     state.scrollregion_right = match param(args, 1) {
         Some(right) if args.len() >= 2 => right.max(-1),
@@ -560,7 +554,7 @@ fn set_horizontal_margins(state: &mut StateCx<'_>, args: &[c_long]) {
 fn home_cursor(state: &mut StateCx<'_>) {
     state.pos.row = 0;
     state.pos.col = 0;
-    if state.mode.origin() != 0 {
+    if state.mode.origin {
         state.pos.row += state.scrollregion_top;
         state.pos.col += state.scroll_left();
     }

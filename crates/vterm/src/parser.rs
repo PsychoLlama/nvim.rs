@@ -4,7 +4,7 @@
 //! [`ParserHandler`] the terminal reports to — text, control characters,
 //! escape sequences, control sequences, and the fragments of the
 //! string-carrying sequences (OSC, DCS, APC, PM, SOS). The only state kept
-//! between calls is the small block in `VTerm::parser`, so a sequence split
+//! between calls is the small block in `Terminal::parser`, so a sequence split
 //! across two writes resumes where it left off.
 //!
 //! Ported from libvterm, Copyright (c) 2008 Paul Evans, under the MIT
@@ -14,12 +14,10 @@
 
 use crate::deref::deref_to_field;
 use crate::host::{Csi, Fragment, ParserHandler};
-use crate::internal::VTermParserState;
+use crate::internal::ParserBlock;
 use crate::narrow::as_index;
 use crate::narrow::const_len_as_int;
-use crate::types::{VTerm_parser, VTermTerminator};
-use crate::vterm::{VTERM_TERMINATOR_BEL, VTERM_TERMINATOR_ST};
-use core::ffi::{CStr, c_int, c_long, c_uint};
+use crate::types::Terminator;
 
 /// Intermediate bytes held for an escape or control sequence.
 const INTERMED_MAX: usize = 16;
@@ -29,21 +27,19 @@ const CSI_LEADER_MAX: usize = 16;
 const CSI_ARGS_MAX: usize = 32;
 
 /// The value stored for a parameter the sender left empty.
-pub const CSI_ARG_MISSING: c_long = 2147483647;
+pub const CSI_ARG_MISSING: i64 = 2147483647;
 /// Set on a parameter that is followed by a sub-parameter, i.e. one written
 /// `38:5:1` rather than `38;5;1`: separated from the next by `:`, not `;`.
-pub const CSI_ARG_FLAG_MORE: c_long = 1 << 31;
+pub const CSI_ARG_FLAG_MORE: i64 = 1 << 31;
 /// The value bits of a parameter, below the flag.
-pub const CSI_ARG_MASK: c_uint = !((1 as c_uint) << 31);
+pub const CSI_ARG_MASK: u32 = !(1 << 31);
 
 /// Where the parser is in a sequence.
 ///
-/// The discriminants are the values stored in `VTerm::parser::state`, and
-/// their order matters: everything from `OscCommand` up is accumulating a
+/// The order matters: everything from `OscCommand` up is accumulating a
 /// string, which is what [`ParserState::is_string`] tests.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-#[repr(u32)]
-enum ParserState {
+pub(crate) enum ParserState {
     Normal = 0,
     CsiLeader = 1,
     CsiArgs = 2,
@@ -58,26 +54,6 @@ enum ParserState {
 }
 
 impl ParserState {
-    fn from_raw(raw: VTermParserState) -> Self {
-        match raw {
-            1 => ParserState::CsiLeader,
-            2 => ParserState::CsiArgs,
-            3 => ParserState::CsiIntermed,
-            4 => ParserState::DcsCommand,
-            5 => ParserState::OscCommand,
-            6 => ParserState::Osc,
-            7 => ParserState::Dcs,
-            8 => ParserState::Apc,
-            9 => ParserState::Pm,
-            10 => ParserState::Sos,
-            _ => ParserState::Normal,
-        }
-    }
-
-    fn raw(self) -> VTermParserState {
-        self as VTermParserState
-    }
-
     /// True while the parser is collecting the payload of a string-carrying
     /// sequence, which changes how control characters and ESC are handled.
     fn is_string(self) -> bool {
@@ -97,7 +73,7 @@ enum ParserEvent<'a> {
     /// A control character the parser does not act on itself.
     Control(u8),
     /// A complete control sequence; the byte is its final character, and the
-    /// leader, parameters and intermediates are in `VTerm::parser`.
+    /// leader, parameters and intermediates are in `Terminal::parser`.
     Csi(u8),
     /// A complete escape sequence; the byte is its final character.
     Escape(u8),
@@ -106,7 +82,7 @@ enum ParserEvent<'a> {
         bytes: &'a [u8],
         /// The terminator has been seen; this is the last piece.
         last: bool,
-        terminator: VTermTerminator,
+        terminator: Terminator,
     },
     /// Ordinary text; the callback reports how much of it it consumed.
     Text(&'a [u8]),
@@ -116,14 +92,14 @@ enum ParserEvent<'a> {
 /// length of one write.
 #[derive(Debug)]
 struct Parser<'a, H: ParserHandler + ?Sized> {
-    block: &'a mut VTerm_parser,
+    block: &'a mut ParserBlock,
     handler: &'a mut H,
     /// Whether the input is decoded as UTF-8, in which case 8-bit C1 control
     /// bytes are continuation bytes and are left to the text callback.
     utf8: bool,
 }
 
-deref_to_field!(impl[H: ParserHandler + ?Sized] Parser<'_, H> => mut VTerm_parser, block);
+deref_to_field!(impl[H: ParserHandler + ?Sized] Parser<'_, H> => mut ParserBlock, block);
 
 impl<H: ParserHandler + ?Sized> Parser<'_, H> {
     /// Whether an 8-bit C1 control byte is recognised as one.
@@ -161,12 +137,16 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
                 let csi = &block.v;
                 // A missing leader or intermediate is reported as absent,
                 // not as an empty string.
-                let leader = (csi.leaderlen != 0)
-                    .then(|| CStr::from_bytes_until_nul(&csi.leader).ok())
-                    .flatten();
-                let intermed = (block.intermedlen != 0)
-                    .then(|| CStr::from_bytes_until_nul(&block.intermed).ok())
-                    .flatten();
+                let leader = if csi.leaderlen != 0 {
+                    until_nul(&csi.leader)
+                } else {
+                    &[]
+                };
+                let intermed = if block.intermedlen != 0 {
+                    until_nul(&block.intermed)
+                } else {
+                    &[]
+                };
                 let argc = as_index(csi.argi.max(0)).min(csi.args.len());
                 let csi = Csi {
                     leader,
@@ -191,7 +171,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
                 terminator,
             } => {
                 let frag = Fragment::new(bytes, block.string_initial, last, terminator);
-                match ParserState::from_raw(block.state) {
+                match block.state {
                     ParserState::Osc => {
                         let _ = handler.osc(block.v.leaderlen, frag);
                     }
@@ -217,11 +197,21 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
             }
             ParserEvent::Text(text) => {
                 if let Some(eaten) = handler.text(text) {
-                    return as_index(eaten.max(0));
+                    return eaten;
                 }
             }
         }
         0
+    }
+}
+
+/// The bytes of `buffer` ahead of its first NUL: the marker bytes a
+/// control sequence gathered, which are kept NUL-terminated. Nothing at all
+/// when there is no NUL to end them.
+fn until_nul(buffer: &[u8]) -> &[u8] {
+    match buffer.iter().position(|&byte| byte == 0) {
+        Some(end) => &buffer[..end],
+        None => &[],
     }
 }
 
@@ -272,7 +262,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
                 self.dispatch(ParserEvent::StringFragment {
                     bytes: cur.pending(),
                     last: false,
-                    terminator: VTERM_TERMINATOR_ST,
+                    terminator: Terminator::St,
                 });
                 cur.start_string_after();
             }
@@ -283,8 +273,8 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
         }
         // CAN and SUB abandon whatever was in progress.
         if c == 0x18 || c == 0x1a {
-            self.set_in_esc(false);
-            self.state = ParserState::Normal.raw();
+            self.in_esc = false;
+            self.state = ParserState::Normal;
             cur.string_start = None;
             if self.emit_nul {
                 self.dispatch(ParserEvent::Control(c));
@@ -294,9 +284,9 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
         if c == 0x1b {
             self.intermedlen = 0;
             if !state.is_string() {
-                self.state = ParserState::Normal.raw();
+                self.state = ParserState::Normal;
             }
-            self.set_in_esc(true);
+            self.in_esc = true;
             return true;
         }
         // Inside a string BEL stands in for ST, so it is handled with the
@@ -310,11 +300,11 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
                 self.dispatch(ParserEvent::StringFragment {
                     bytes: cur.pending(),
                     last: false,
-                    terminator: VTERM_TERMINATOR_ST,
+                    terminator: Terminator::St,
                 });
             }
             self.dispatch(ParserEvent::Control(c));
-            if ParserState::from_raw(self.state).is_string() {
+            if self.state.is_string() {
                 cur.start_string_after();
             }
             return true;
@@ -330,7 +320,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
             .string_start
             .map_or(0, |start| cur.pos.saturating_sub(start));
 
-        if self.in_esc() {
+        if self.in_esc {
             // `ESC X` is the 7-bit spelling of the C1 control X + 0x40.
             // Inside a string only `ESC \` (ST) is recognised, so that a
             // stray ESC can't be mistaken for a new sequence.
@@ -342,11 +332,11 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
                 c1_allowed = true;
                 // The ESC itself is not part of the payload.
                 string_len = string_len.saturating_sub(1);
-                self.set_in_esc(false);
+                self.in_esc = false;
             } else {
                 cur.string_start = None;
                 state = ParserState::Normal;
-                self.state = state.raw();
+                self.state = state;
             }
         }
 
@@ -397,7 +387,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
         csi.leader[as_index(csi.leaderlen)] = 0;
         csi.argi = 0;
         csi.args[0] = CSI_ARG_MISSING;
-        self.state = ParserState::CsiArgs.raw();
+        self.state = ParserState::CsiArgs;
         Some(ParserState::CsiArgs)
     }
 
@@ -414,7 +404,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
             // rather than trap, as the C did.
             csi.args[argi] = csi.args[argi]
                 .wrapping_mul(10)
-                .wrapping_add(c_long::from(c - b'0'));
+                .wrapping_add(i64::from(c - b'0'));
             return None;
         }
         // A colon separates sub-parameters of one parameter; it is
@@ -435,7 +425,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
         }
         csi.argi = (csi.argi + 1).min(const_len_as_int(CSI_ARGS_MAX));
         self.intermedlen = 0;
-        self.state = ParserState::CsiIntermed.raw();
+        self.state = ParserState::CsiIntermed;
         Some(ParserState::CsiIntermed)
     }
 
@@ -451,7 +441,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
             self.terminate_intermed();
             self.dispatch(ParserEvent::Csi(c));
         }
-        self.state = ParserState::Normal.raw();
+        self.state = ParserState::Normal;
         cur.string_start = None;
     }
 
@@ -472,18 +462,18 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
             } else {
                 command.wrapping_mul(10)
             };
-            *command = base.wrapping_add(c_int::from(c - b'0'));
+            *command = base.wrapping_add(i32::from(c - b'0'));
             return None;
         }
         if c == b';' {
-            self.state = ParserState::Osc.raw();
+            self.state = ParserState::Osc;
             cur.start_string_after();
             return None;
         }
         // No command digits at all: the payload starts here.
         cur.string_start = Some(cur.pos);
         *string_len = 0;
-        self.state = ParserState::Osc.raw();
+        self.state = ParserState::Osc;
         Some(ParserState::Osc)
     }
 
@@ -498,7 +488,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
         }
         if (0x40..=0x7e).contains(&c) {
             cur.start_string_after();
-            self.state = ParserState::Dcs.raw();
+            self.state = ParserState::Dcs;
         }
     }
 
@@ -511,12 +501,12 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
                 bytes: &cur.input[start..(start + string_len).min(cur.input.len())],
                 last: true,
                 terminator: if c == 0x07 {
-                    VTERM_TERMINATOR_BEL
+                    Terminator::Bel
                 } else {
-                    VTERM_TERMINATOR_ST
+                    Terminator::St
                 },
             });
-            self.state = ParserState::Normal.raw();
+            self.state = ParserState::Normal;
             cur.string_start = None;
         }
     }
@@ -524,13 +514,13 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
     /// A byte outside any sequence: an escape sequence's intermediates and
     /// final byte, a C1 control, or text.
     fn normal_byte(&mut self, cur: &mut Cursor<'_>, c: u8, c1_allowed: bool) {
-        if self.in_esc() {
+        if self.in_esc {
             if is_intermed(c) {
                 self.push_intermed(c);
             } else if (0x30..0x7f).contains(&c) {
                 self.dispatch(ParserEvent::Escape(c));
-                self.set_in_esc(false);
-                self.state = ParserState::Normal.raw();
+                self.in_esc = false;
+                self.state = ParserState::Normal;
                 cur.string_start = None;
             }
             return;
@@ -555,38 +545,38 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
             0x90 => {
                 self.string_initial = true;
                 self.v.leaderlen = 0;
-                self.state = ParserState::DcsCommand.raw();
+                self.state = ParserState::DcsCommand;
                 cur.string_start = None;
             }
             // SOS
             0x98 => {
                 self.string_initial = true;
-                self.state = ParserState::Sos.raw();
+                self.state = ParserState::Sos;
                 cur.start_string_after();
             }
             // CSI
             0x9b => {
                 self.v.leaderlen = 0;
-                self.state = ParserState::CsiLeader.raw();
+                self.state = ParserState::CsiLeader;
                 cur.string_start = None;
             }
             // OSC
             0x9d => {
                 self.v.leaderlen = -1;
                 self.string_initial = true;
-                self.state = ParserState::OscCommand.raw();
+                self.state = ParserState::OscCommand;
                 cur.string_start = None;
             }
             // PM
             0x9e => {
                 self.string_initial = true;
-                self.state = ParserState::Pm.raw();
+                self.state = ParserState::Pm;
                 cur.start_string_after();
             }
             // APC
             0x9f => {
                 self.string_initial = true;
-                self.state = ParserState::Apc.raw();
+                self.state = ParserState::Apc;
                 cur.start_string_after();
             }
             _ => {
@@ -604,13 +594,13 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
         if string_len > 0 {
             // A trailing ESC may yet turn out to be the ST that ends the
             // string, so it is not part of the payload.
-            if self.in_esc() {
+            if self.in_esc {
                 string_len -= 1;
             }
             self.dispatch(ParserEvent::StringFragment {
                 bytes: &cur.input[start..start + string_len],
                 last: false,
-                terminator: VTERM_TERMINATOR_ST,
+                terminator: Terminator::St,
             });
         }
     }
@@ -620,7 +610,7 @@ impl<H: ParserHandler + ?Sized> Parser<'_, H> {
 /// recognises to `handler`. A sequence `input` ends in the middle of resumes
 /// on the next call.
 pub(crate) fn write<H: ParserHandler + ?Sized>(
-    block: &mut VTerm_parser,
+    block: &mut ParserBlock,
     utf8: bool,
     input: &[u8],
     handler: &mut H,
@@ -634,14 +624,12 @@ pub(crate) fn write<H: ParserHandler + ?Sized>(
     let mut cur = Cursor {
         input,
         pos: 0,
-        string_start: ParserState::from_raw(parser.state)
-            .is_string()
-            .then_some(0usize),
+        string_start: parser.state.is_string().then_some(0usize),
     };
 
     while cur.pos < input.len() {
         let c = input[cur.pos];
-        let state = ParserState::from_raw(parser.state);
+        let state = parser.state;
         if !parser.filler_or_control(&mut cur, c, state) {
             parser.sequence_byte(&mut cur, c, state);
         }
@@ -672,27 +660,6 @@ mod tests {
         ] {
             assert!(state.is_string(), "{state:?}");
         }
-    }
-
-    #[test]
-    fn states_round_trip_through_their_stored_value() {
-        for state in [
-            ParserState::Normal,
-            ParserState::CsiLeader,
-            ParserState::CsiArgs,
-            ParserState::CsiIntermed,
-            ParserState::DcsCommand,
-            ParserState::OscCommand,
-            ParserState::Osc,
-            ParserState::Dcs,
-            ParserState::Apc,
-            ParserState::Pm,
-            ParserState::Sos,
-        ] {
-            assert_eq!(ParserState::from_raw(state as VTermParserState), state);
-        }
-        // Anything the field could not have held reads back as Normal.
-        assert_eq!(ParserState::from_raw(11), ParserState::Normal);
     }
 
     #[test]

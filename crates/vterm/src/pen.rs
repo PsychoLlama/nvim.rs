@@ -3,7 +3,7 @@
 //! Three jobs live here. Applying an SGR control sequence to the pen
 //! ([`apply_sgr`]), reporting the pen back as SGR parameters
 //! ([`pen_sgr_params`]) for a DECRQSS query, and resolving a pen colour
-//! against the terminal's palette ([`convert_color_to_rgb`]).
+//! against the terminal's palette ([`resolve_color`]).
 //!
 //! Every change is echoed to the state's consumer as it is made.
 //!
@@ -14,175 +14,124 @@
 
 use crate::narrow::as_index;
 use crate::narrow::len_as_integer;
-use crate::narrow::number_as_u32;
 use crate::parser::{CSI_ARG_FLAG_MORE, CSI_ARG_MASK, CSI_ARG_MISSING};
-use core::ffi::{c_int, c_long, c_uint};
 
-use crate::color::{ColorValue, ansi_default, fixed_palette};
-use crate::host::Value;
-use crate::internal::VTermPen;
-use crate::state::StateCx;
-use crate::types::{VTermAttr, VTermColor, VTermState, VTermValueType};
-use crate::vterm::{
-    VTERM_ATTR_BACKGROUND, VTERM_ATTR_BASELINE, VTERM_ATTR_BLINK, VTERM_ATTR_BOLD,
-    VTERM_ATTR_CONCEAL, VTERM_ATTR_DIM, VTERM_ATTR_FONT, VTERM_ATTR_FOREGROUND, VTERM_ATTR_ITALIC,
-    VTERM_ATTR_OVERLINE, VTERM_ATTR_REVERSE, VTERM_ATTR_SMALL, VTERM_ATTR_STRIKE,
-    VTERM_ATTR_UNDERLINE, VTERM_ATTR_URI, VTERM_BASELINE_LOWER, VTERM_BASELINE_NORMAL,
-    VTERM_BASELINE_RAISE, VTERM_COLOR_DEFAULT_BG, VTERM_COLOR_DEFAULT_FG, VTERM_COLOR_DEFAULT_MASK,
-    VTERM_COLOR_INDEXED, VTERM_COLOR_RGB, VTERM_COLOR_TYPE_MASK, VTERM_UNDERLINE_CURLY,
-    VTERM_UNDERLINE_DOUBLE, VTERM_UNDERLINE_OFF, VTERM_UNDERLINE_SINGLE, VTERM_VALUETYPE_BOOL,
-    VTERM_VALUETYPE_COLOR, VTERM_VALUETYPE_INT, VTERM_VALUETYPE_STRING, attr_value_type,
-};
+use crate::color::{ansi_default, fixed_palette};
+use crate::state::{State, StateCx};
+use crate::types::{Attr, Baseline, CellAttrs, Color, ColorKind, Pen, Underline};
 
 // ---------------------------------------------------------------- colours
 
-/// Splits a colour into its type byte and the payload that byte selects.
-fn color_parts(col: &VTermColor) -> (u8, ColorValue) {
-    let flags = col.type_byte();
-    let value = if flags & VTERM_COLOR_TYPE_MASK == VTERM_COLOR_INDEXED {
-        ColorValue::Indexed(col.index())
-    } else {
-        let (red, green, blue) = col.channels();
-        ColorValue::Rgb { red, green, blue }
-    };
-    (flags, value)
-}
-
-/// Rebuilds a colour from a type byte and a payload. The payload owns the
-/// type bit; the marks above it ride through unchanged.
-///
-/// An indexed colour's index sits where a literal colour's red channel does;
-/// upstream left the two bytes past it as whatever was there, and they are
-/// zero here.
-fn make_color(flags: u8, value: ColorValue) -> VTermColor {
-    let marks = flags & !VTERM_COLOR_TYPE_MASK;
-    let (kind, red, green, blue) = match value {
-        ColorValue::Rgb { red, green, blue } => (VTERM_COLOR_RGB, red, green, blue),
-        ColorValue::Indexed(idx) => (VTERM_COLOR_INDEXED, idx, 0, 0),
-    };
-    VTermColor::rgb(marks | kind, red, green, blue)
-}
-
-/// A colour carrying no default-foreground/background mark.
-fn plain_color(value: ColorValue) -> VTermColor {
-    make_color(0, value)
-}
-
-/// Stamps a colour as *being* the terminal's default foreground or
-/// background, replacing any mark it already carried.
-fn mark_default(col: VTermColor, mark: u8) -> VTermColor {
-    let (flags, value) = color_parts(&col);
-    make_color((flags & !VTERM_COLOR_DEFAULT_MASK) | mark, value)
-}
-
-/// The colour palette slot `index` resolves to: the state's repaintable ANSI
-/// slots below 16, the fixed cube and grey ramp above, nothing outside.
-fn palette_color(state: &VTermState, index: c_long) -> Option<VTermColor> {
-    if (0..16).contains(&index) {
-        return state.colors.get(usize::try_from(index).ok()?).copied();
+/// The colour palette slot `index` holds: the state's repaintable ANSI
+/// slots below 16, the fixed cube and grey ramp above.
+fn palette_color(state: &State, index: u8) -> Option<Color> {
+    match state.colors.get(usize::from(index)) {
+        Some(color) => Some(*color),
+        None => fixed_palette(i64::from(index)),
     }
-    fixed_palette(index).map(plain_color)
 }
 
-/// Resolves `col` against the palette and clears every mark but the type
-/// bit, so that afterwards it is a literal colour.
+/// `col` resolved against the palette, with neither default mark: a
+/// literal colour afterwards.
 ///
 /// A repainted ANSI slot that itself holds an indexed colour stays indexed:
 /// upstream resolves one step, not the whole chain, and so does this.
-pub(crate) fn convert_color_to_rgb(state: &VTermState, col: &mut VTermColor) {
-    let (flags, value) = color_parts(col);
-    if flags & VTERM_COLOR_TYPE_MASK == VTERM_COLOR_INDEXED
-        && let ColorValue::Indexed(idx) = value
-        && let Some(resolved) = palette_color(state, c_long::from(idx))
-    {
-        *col = resolved;
-    }
-    let (_, value) = color_parts(col);
-    *col = plain_color(value);
+pub(crate) fn resolve_color(state: &State, col: Color) -> Color {
+    let resolved = match col.kind() {
+        ColorKind::Indexed(index) => palette_color(state, index).unwrap_or(col),
+        ColorKind::Rgb(..) => col,
+    };
+    resolved.unmarked()
 }
 
 /// Repaints one of the sixteen ANSI palette slots. Indices outside them are
 /// ignored.
-pub(crate) fn set_palette_color(state: &mut VTermState, index: c_int, col: &VTermColor) {
+pub(crate) fn set_palette_color(state: &mut State, index: i32, col: Color) {
     if (0..16).contains(&index) {
-        state.colors[as_index(index)] = *col;
+        state.colors[as_index(index)] = col;
     }
 }
 
 /// Gives a fresh terminal its default colours: a 90% grey foreground, so
 /// that a pure white still reads as brighter, on black, plus the built-in
 /// ANSI palette.
-pub(crate) fn init_pen(state: &mut VTermState) {
-    state.default_fg = mark_default(
-        plain_color(ColorValue::rgb(240, 240, 240)),
-        VTERM_COLOR_DEFAULT_FG,
-    );
-    state.default_bg = mark_default(
-        plain_color(ColorValue::rgb(0, 0, 0)),
-        VTERM_COLOR_DEFAULT_BG,
-    );
+pub(crate) fn init_pen(state: &mut State) {
+    state.default_fg = Color::rgb(240, 240, 240).as_default_fg();
+    state.default_bg = Color::rgb(0, 0, 0).as_default_bg();
     for slot in 0..state.colors.len() {
-        if let Some(value) = ansi_default(len_as_integer(slot)) {
-            state.colors[slot] = plain_color(value);
+        if let Some(color) = ansi_default(len_as_integer(slot)) {
+            state.colors[slot] = color;
         }
     }
 }
 
-// ------------------------------------------------------- reporting changes
-
-/// The boolean form of an attribute value.
-fn flag(on: bool) -> Value<'static> {
-    Value::Bool(on)
-}
-
-/// The integer form of an attribute value.
-fn number(n: c_uint) -> Value<'static> {
-    Value::Int(n.cast_signed())
-}
-
-/// The colour form of an attribute value.
-fn color(col: VTermColor) -> Value<'static> {
-    Value::Color(col)
-}
-
 // ------------------------------------------------------------ pen changes
+
+/// Every attribute of `pen` as the consumer is told about it, in the order
+/// libvterm reports them.
+fn pen_attrs(pen: &Pen) -> [Attr; 15] {
+    let attrs = pen.attrs;
+    [
+        Attr::Bold(attrs.bold()),
+        Attr::Underline(attrs.underline()),
+        Attr::Italic(attrs.italic()),
+        Attr::Blink(attrs.blink()),
+        Attr::Reverse(attrs.reverse()),
+        Attr::Conceal(attrs.conceal()),
+        Attr::Strike(attrs.strike()),
+        Attr::Font(attrs.font()),
+        Attr::Small(attrs.small()),
+        Attr::Baseline(attrs.baseline()),
+        Attr::Dim(attrs.dim()),
+        Attr::Overline(attrs.overline()),
+        Attr::Foreground(pen.fg),
+        Attr::Background(pen.bg),
+        Attr::Uri(pen.uri),
+    ]
+}
+
+/// Writes one attribute into `pen`.
+fn apply_attr(pen: &mut Pen, attr: Attr) {
+    match attr {
+        Attr::Bold(on) => pen.attrs.set_bold(on),
+        Attr::Underline(underline) => pen.attrs.set_underline(underline),
+        Attr::Italic(on) => pen.attrs.set_italic(on),
+        Attr::Blink(on) => pen.attrs.set_blink(on),
+        Attr::Reverse(on) => pen.attrs.set_reverse(on),
+        Attr::Conceal(on) => pen.attrs.set_conceal(on),
+        Attr::Strike(on) => pen.attrs.set_strike(on),
+        Attr::Font(font) => pen.attrs.set_font(font),
+        Attr::Foreground(color) => pen.fg = color,
+        Attr::Background(color) => pen.bg = color,
+        Attr::Small(on) => pen.attrs.set_small(on),
+        Attr::Baseline(baseline) => pen.attrs.set_baseline(baseline),
+        Attr::Uri(uri) => pen.uri = uri,
+        Attr::Dim(on) => pen.attrs.set_dim(on),
+        Attr::Overline(on) => pen.attrs.set_overline(on),
+    }
+}
+
+/// Sets one attribute of the pen and tells the consumer.
+pub(crate) fn set_pen_attr(state: &mut StateCx<'_>, attr: Attr) {
+    apply_attr(&mut state.pen, attr);
+    state.report_pen(attr);
+}
 
 /// Returns the pen to its defaults, as SGR 0 does.
 pub(crate) fn reset_pen(state: &mut StateCx<'_>) {
-    state.pen.set_bold(0);
-    state.report_pen(VTERM_ATTR_BOLD, flag(false));
-    state.pen.set_underline(VTERM_UNDERLINE_OFF);
-    state.report_pen(VTERM_ATTR_UNDERLINE, number(0));
-    state.pen.set_italic(0);
-    state.report_pen(VTERM_ATTR_ITALIC, flag(false));
-    state.pen.set_blink(0);
-    state.report_pen(VTERM_ATTR_BLINK, flag(false));
-    state.pen.set_reverse(0);
-    state.report_pen(VTERM_ATTR_REVERSE, flag(false));
-    state.pen.set_conceal(0);
-    state.report_pen(VTERM_ATTR_CONCEAL, flag(false));
-    state.pen.set_strike(0);
-    state.report_pen(VTERM_ATTR_STRIKE, flag(false));
-    state.pen.set_font(0);
-    state.report_pen(VTERM_ATTR_FONT, number(0));
-    state.pen.set_small(0);
-    state.report_pen(VTERM_ATTR_SMALL, flag(false));
-    state.pen.set_baseline(VTERM_BASELINE_NORMAL);
-    state.report_pen(VTERM_ATTR_BASELINE, number(0));
-    state.pen.set_dim(0);
-    state.report_pen(VTERM_ATTR_DIM, flag(false));
-    state.pen.set_overline(0);
-    state.report_pen(VTERM_ATTR_OVERLINE, flag(false));
-    state.pen.fg = state.default_fg;
-    state.report_pen(VTERM_ATTR_FOREGROUND, color(state.default_fg));
-    state.pen.bg = state.default_bg;
-    state.report_pen(VTERM_ATTR_BACKGROUND, color(state.default_bg));
-    state.pen.uri = 0;
-    state.report_pen(VTERM_ATTR_URI, number(0));
+    let blank = Pen {
+        fg: state.default_fg,
+        bg: state.default_bg,
+        uri: 0,
+        attrs: CellAttrs::NONE,
+    };
+    for attr in pen_attrs(&blank) {
+        set_pen_attr(state, attr);
+    }
 }
 
 /// Stashes the pen for a later [`restore_pen`], as DECSC does.
-pub(crate) fn save_pen(state: &mut VTermState) {
+pub(crate) fn save_pen(state: &mut State) {
     state.saved.pen = state.pen;
 }
 
@@ -190,73 +139,22 @@ pub(crate) fn save_pen(state: &mut VTermState) {
 /// as DECRC does.
 pub(crate) fn restore_pen(state: &mut StateCx<'_>) {
     state.pen = state.saved.pen;
-    let pen = state.pen;
-    state.report_pen(VTERM_ATTR_BOLD, flag(pen.bold() != 0));
-    state.report_pen(VTERM_ATTR_UNDERLINE, number(pen.underline()));
-    state.report_pen(VTERM_ATTR_ITALIC, flag(pen.italic() != 0));
-    state.report_pen(VTERM_ATTR_BLINK, flag(pen.blink() != 0));
-    state.report_pen(VTERM_ATTR_REVERSE, flag(pen.reverse() != 0));
-    state.report_pen(VTERM_ATTR_CONCEAL, flag(pen.conceal() != 0));
-    state.report_pen(VTERM_ATTR_STRIKE, flag(pen.strike() != 0));
-    state.report_pen(VTERM_ATTR_FONT, number(pen.font()));
-    state.report_pen(VTERM_ATTR_SMALL, flag(pen.small() != 0));
-    state.report_pen(VTERM_ATTR_BASELINE, number(pen.baseline()));
-    state.report_pen(VTERM_ATTR_DIM, flag(pen.dim() != 0));
-    state.report_pen(VTERM_ATTR_OVERLINE, flag(pen.overline() != 0));
-    state.report_pen(VTERM_ATTR_FOREGROUND, color(pen.fg));
-    state.report_pen(VTERM_ATTR_BACKGROUND, color(pen.bg));
-    state.report_pen(VTERM_ATTR_URI, number(pen.uri.cast_unsigned()));
+    for attr in pen_attrs(&state.saved.pen) {
+        state.report_pen(attr);
+    }
 }
 
 /// Points the pen's foreground or background at an ANSI palette slot.
-fn set_pen_col_ansi(state: &mut StateCx<'_>, attr: VTermAttr, index: c_long) {
-    let col = plain_color(ColorValue::Indexed(index.to_le_bytes()[0]));
-    if attr == VTERM_ATTR_BACKGROUND {
-        state.pen.bg = col;
-    } else {
-        state.pen.fg = col;
-    }
-    state.report_pen(attr, color(col));
-}
-
-/// What kind of value `val` is, as the attribute it is set on would say.
-fn value_type(val: &Value<'_>) -> VTermValueType {
-    match val {
-        Value::Bool(_) => VTERM_VALUETYPE_BOOL,
-        Value::Int(_) => VTERM_VALUETYPE_INT,
-        Value::Str(_) => VTERM_VALUETYPE_STRING,
-        Value::Color(_) => VTERM_VALUETYPE_COLOR,
-    }
-}
-
-/// Sets one attribute of the pen directly, bypassing SGR. Rejects a value
-/// whose type does not match the attribute's.
-pub fn set_pen_attr(state: &mut StateCx<'_>, attr: VTermAttr, val: Value<'_>) -> bool {
-    if value_type(&val) != attr_value_type(attr) {
-        return false;
-    }
-    let boolean = val.int().cast_unsigned();
-    let number = val.int();
-    match attr {
-        VTERM_ATTR_BOLD => state.pen.set_bold(boolean),
-        VTERM_ATTR_UNDERLINE => state.pen.set_underline(number.cast_unsigned()),
-        VTERM_ATTR_ITALIC => state.pen.set_italic(boolean),
-        VTERM_ATTR_BLINK => state.pen.set_blink(boolean),
-        VTERM_ATTR_REVERSE => state.pen.set_reverse(boolean),
-        VTERM_ATTR_CONCEAL => state.pen.set_conceal(boolean),
-        VTERM_ATTR_STRIKE => state.pen.set_strike(boolean),
-        VTERM_ATTR_FONT => state.pen.set_font(number.cast_unsigned()),
-        VTERM_ATTR_FOREGROUND => state.pen.fg = val.color(),
-        VTERM_ATTR_BACKGROUND => state.pen.bg = val.color(),
-        VTERM_ATTR_SMALL => state.pen.set_small(boolean),
-        VTERM_ATTR_BASELINE => state.pen.set_baseline(number.cast_unsigned()),
-        VTERM_ATTR_URI => state.pen.uri = number,
-        VTERM_ATTR_DIM => state.pen.set_dim(boolean),
-        VTERM_ATTR_OVERLINE => state.pen.set_overline(boolean),
-        _ => return false,
-    }
-    state.report_pen(attr, val);
-    true
+fn set_pen_col_ansi(state: &mut StateCx<'_>, foreground: bool, index: i64) {
+    let col = Color::indexed(index.to_le_bytes()[0]);
+    set_pen_attr(
+        state,
+        if foreground {
+            Attr::Foreground(col)
+        } else {
+            Attr::Background(col)
+        },
+    );
 }
 
 // -------------------------------------------------------- SGR parameters
@@ -266,13 +164,13 @@ pub fn set_pen_attr(state: &mut StateCx<'_>, attr: VTermAttr, val: Value<'_>) ->
 /// Upstream indexed one past the parameter list in two places and got
 /// whatever its fixed-size array still held from an earlier sequence; an
 /// omitted parameter is the well-defined stand-in.
-fn arg_at(args: &[c_long], i: usize) -> c_long {
+fn arg_at(args: &[i64], i: usize) -> i64 {
     args.get(i).copied().unwrap_or(CSI_ARG_MISSING)
 }
 
 /// [`arg_at`] without the sub-parameter flag.
-fn arg_value(args: &[c_long], i: usize) -> c_long {
-    arg_at(args, i) & c_long::from(CSI_ARG_MASK)
+fn arg_value(args: &[i64], i: usize) -> i64 {
+    arg_at(args, i) & i64::from(CSI_ARG_MASK)
 }
 
 /// Decodes the colour selector that follows SGR 38 or 48, returning the
@@ -280,7 +178,7 @@ fn arg_value(args: &[c_long], i: usize) -> c_long {
 ///
 /// A malformed selector still reports the span upstream would have skipped,
 /// so that the caller stays in step with the rest of the sequence.
-fn parse_sgr_color(palette: c_long, args: &[c_long]) -> (Option<ColorValue>, usize) {
+fn parse_sgr_color(palette: i64, args: &[i64]) -> (Option<Color>, usize) {
     match palette {
         // Three parameters holding the channels directly. ITU-T T.416 puts a
         // colour space id before them, as in `38:2::R:G:B`; it is skipped when
@@ -297,7 +195,7 @@ fn parse_sgr_color(palette: c_long, args: &[c_long]) -> (Option<ColorValue>, usi
                 return (None, args.len());
             };
             let channel = |i: usize| channels[i].to_le_bytes()[0];
-            let value = ColorValue::rgb(channel(0), channel(1), channel(2));
+            let value = Color::rgb(channel(0), channel(1), channel(2));
             (Some(value), skip + 3)
         }
         // One parameter holding a palette index.
@@ -305,10 +203,10 @@ fn parse_sgr_color(palette: c_long, args: &[c_long]) -> (Option<ColorValue>, usi
             let Some(&index) = args.first() else {
                 return (None, 0);
             };
-            if index & c_long::from(CSI_ARG_MASK) == CSI_ARG_MISSING {
+            if index & i64::from(CSI_ARG_MASK) == CSI_ARG_MISSING {
                 return (None, 1);
             }
-            (Some(ColorValue::Indexed(index.to_le_bytes()[0])), 1)
+            (Some(Color::indexed(index.to_le_bytes()[0])), 1)
         }
         _ => (None, 0),
     }
@@ -316,167 +214,108 @@ fn parse_sgr_color(palette: c_long, args: &[c_long]) -> (Option<ColorValue>, usi
 
 /// Applies an SGR (Select Graphic Rendition) control sequence to the pen,
 /// reporting each attribute it touches.
-pub(crate) fn apply_sgr(state: &mut StateCx<'_>, args: &[c_long]) {
+pub(crate) fn apply_sgr(state: &mut StateCx<'_>, args: &[i64]) {
     let mut argi = 0;
     while argi < args.len() {
         let raw = arg_at(args, argi);
-        let arg = raw & c_long::from(CSI_ARG_MASK);
+        let arg = raw & i64::from(CSI_ARG_MASK);
         match arg {
             CSI_ARG_MISSING | 0 => reset_pen(state),
             1 => {
                 // Bold. On a terminal that conflates bold with brightness,
                 // it also promotes one of the low eight palette colours.
-                let (flags, value) = color_parts(&state.pen.fg);
-                state.pen.set_bold(1);
-                state.report_pen(VTERM_ATTR_BOLD, flag(true));
-                if flags & VTERM_COLOR_DEFAULT_FG == 0
-                    && flags & VTERM_COLOR_TYPE_MASK == VTERM_COLOR_INDEXED
-                    && state.bold_is_highbright != 0
-                    && let ColorValue::Indexed(idx) = value
+                let fg = state.pen.fg;
+                set_pen_attr(state, Attr::Bold(true));
+                if !fg.is_default_fg()
+                    && state.bold_is_highbright
+                    && let ColorKind::Indexed(idx) = fg.kind()
                     && idx < 8
                 {
-                    set_pen_col_ansi(state, VTERM_ATTR_FOREGROUND, c_long::from(idx) + 8);
+                    set_pen_col_ansi(state, true, i64::from(idx) + 8);
                 }
             }
-            2 => {
-                state.pen.set_dim(1);
-                state.report_pen(VTERM_ATTR_DIM, flag(true));
-            }
-            3 => {
-                state.pen.set_italic(1);
-                state.report_pen(VTERM_ATTR_ITALIC, flag(true));
-            }
+            2 => set_pen_attr(state, Attr::Dim(true)),
+            3 => set_pen_attr(state, Attr::Italic(true)),
             4 => {
                 // A sub-parameter picks the underline style.
-                state.pen.set_underline(VTERM_UNDERLINE_SINGLE);
+                let mut underline = Underline::Single;
                 if raw & CSI_ARG_FLAG_MORE != 0 {
                     argi += 1;
                     match arg_value(args, argi) {
-                        0 => state.pen.set_underline(VTERM_UNDERLINE_OFF),
-                        1 => state.pen.set_underline(VTERM_UNDERLINE_SINGLE),
-                        2 => state.pen.set_underline(VTERM_UNDERLINE_DOUBLE),
-                        3 => state.pen.set_underline(VTERM_UNDERLINE_CURLY),
+                        0 => underline = Underline::Off,
+                        1 => underline = Underline::Single,
+                        2 => underline = Underline::Double,
+                        3 => underline = Underline::Curly,
                         _ => {}
                     }
                 }
-                state.report_pen(VTERM_ATTR_UNDERLINE, number(state.pen.underline()));
+                set_pen_attr(state, Attr::Underline(underline));
             }
-            5 => {
-                state.pen.set_blink(1);
-                state.report_pen(VTERM_ATTR_BLINK, flag(true));
-            }
-            7 => {
-                state.pen.set_reverse(1);
-                state.report_pen(VTERM_ATTR_REVERSE, flag(true));
-            }
-            8 => {
-                state.pen.set_conceal(1);
-                state.report_pen(VTERM_ATTR_CONCEAL, flag(true));
-            }
-            9 => {
-                state.pen.set_strike(1);
-                state.report_pen(VTERM_ATTR_STRIKE, flag(true));
-            }
-            10..=19 => {
-                state.pen.set_font(number_as_u32(arg - 10));
-                state.report_pen(VTERM_ATTR_FONT, number(state.pen.font()));
-            }
-            21 => {
-                state.pen.set_underline(VTERM_UNDERLINE_DOUBLE);
-                state.report_pen(VTERM_ATTR_UNDERLINE, number(state.pen.underline()));
-            }
+            5 => set_pen_attr(state, Attr::Blink(true)),
+            7 => set_pen_attr(state, Attr::Reverse(true)),
+            8 => set_pen_attr(state, Attr::Conceal(true)),
+            9 => set_pen_attr(state, Attr::Strike(true)),
+            10..=19 => set_pen_attr(state, Attr::Font((arg - 10).to_le_bytes()[0])),
+            21 => set_pen_attr(state, Attr::Underline(Underline::Double)),
             22 => {
-                state.pen.set_bold(0);
-                state.report_pen(VTERM_ATTR_BOLD, flag(false));
-                state.pen.set_dim(0);
-                state.report_pen(VTERM_ATTR_DIM, flag(false));
+                set_pen_attr(state, Attr::Bold(false));
+                set_pen_attr(state, Attr::Dim(false));
             }
-            23 => {
-                state.pen.set_italic(0);
-                state.report_pen(VTERM_ATTR_ITALIC, flag(false));
-            }
-            24 => {
-                state.pen.set_underline(VTERM_UNDERLINE_OFF);
-                state.report_pen(VTERM_ATTR_UNDERLINE, number(0));
-            }
-            25 => {
-                state.pen.set_blink(0);
-                state.report_pen(VTERM_ATTR_BLINK, flag(false));
-            }
-            27 => {
-                state.pen.set_reverse(0);
-                state.report_pen(VTERM_ATTR_REVERSE, flag(false));
-            }
-            28 => {
-                state.pen.set_conceal(0);
-                state.report_pen(VTERM_ATTR_CONCEAL, flag(false));
-            }
-            29 => {
-                state.pen.set_strike(0);
-                state.report_pen(VTERM_ATTR_STRIKE, flag(false));
-            }
+            23 => set_pen_attr(state, Attr::Italic(false)),
+            24 => set_pen_attr(state, Attr::Underline(Underline::Off)),
+            25 => set_pen_attr(state, Attr::Blink(false)),
+            27 => set_pen_attr(state, Attr::Reverse(false)),
+            28 => set_pen_attr(state, Attr::Conceal(false)),
+            29 => set_pen_attr(state, Attr::Strike(false)),
             30..=37 => {
                 let mut slot = arg - 30;
-                if state.pen.bold() != 0 && state.bold_is_highbright != 0 {
+                if state.pen.attrs.bold() && state.bold_is_highbright {
                     slot += 8;
                 }
-                set_pen_col_ansi(state, VTERM_ATTR_FOREGROUND, slot);
+                set_pen_col_ansi(state, true, slot);
             }
             38 | 48 => {
-                let (attr, foreground) = if arg == 38 {
-                    (VTERM_ATTR_FOREGROUND, true)
-                } else {
-                    (VTERM_ATTR_BACKGROUND, false)
-                };
+                let foreground = arg == 38;
                 let palette = arg_value(args, argi + 1);
                 let rest = args.get(argi + 2..).unwrap_or(&[]);
                 let (found, consumed) = parse_sgr_color(palette, rest);
                 argi += 1 + consumed;
-                if let Some(value) = found {
-                    let col = plain_color(value);
-                    if foreground {
-                        state.pen.fg = col;
-                    } else {
-                        state.pen.bg = col;
-                    }
-                }
-                let col = if foreground {
+                // A selector that named nothing still reports the colour
+                // the pen already has.
+                let current = if foreground {
                     state.pen.fg
                 } else {
                     state.pen.bg
                 };
-                state.report_pen(attr, color(col));
+                let col = found.unwrap_or(current);
+                set_pen_attr(
+                    state,
+                    if foreground {
+                        Attr::Foreground(col)
+                    } else {
+                        Attr::Background(col)
+                    },
+                );
             }
-            39 => {
-                state.pen.fg = state.default_fg;
-                state.report_pen(VTERM_ATTR_FOREGROUND, color(state.pen.fg));
-            }
-            40..=47 => set_pen_col_ansi(state, VTERM_ATTR_BACKGROUND, arg - 40),
-            49 => {
-                state.pen.bg = state.default_bg;
-                state.report_pen(VTERM_ATTR_BACKGROUND, color(state.pen.bg));
-            }
-            53 => {
-                state.pen.set_overline(1);
-                state.report_pen(VTERM_ATTR_OVERLINE, flag(true));
-            }
-            55 => {
-                state.pen.set_overline(0);
-                state.report_pen(VTERM_ATTR_OVERLINE, flag(false));
-            }
+            39 => set_pen_attr(state, Attr::Foreground(state.default_fg)),
+            40..=47 => set_pen_col_ansi(state, false, arg - 40),
+            49 => set_pen_attr(state, Attr::Background(state.default_bg)),
+            53 => set_pen_attr(state, Attr::Overline(true)),
+            55 => set_pen_attr(state, Attr::Overline(false)),
             // Superscript, subscript, and off. All three share a body.
             73..=75 => {
-                state.pen.set_small(c_uint::from(arg != 75));
-                state.pen.set_baseline(match arg {
-                    73 => VTERM_BASELINE_RAISE,
-                    74 => VTERM_BASELINE_LOWER,
-                    _ => VTERM_BASELINE_NORMAL,
-                });
-                state.report_pen(VTERM_ATTR_SMALL, number(state.pen.small()));
-                state.report_pen(VTERM_ATTR_BASELINE, number(state.pen.baseline()));
+                set_pen_attr(state, Attr::Small(arg != 75));
+                set_pen_attr(
+                    state,
+                    Attr::Baseline(match arg {
+                        73 => Baseline::Raise,
+                        74 => Baseline::Lower,
+                        _ => Baseline::Normal,
+                    }),
+                );
             }
-            90..=97 => set_pen_col_ansi(state, VTERM_ATTR_FOREGROUND, arg - 90 + 8),
-            100..=107 => set_pen_col_ansi(state, VTERM_ATTR_BACKGROUND, arg - 100 + 8),
+            90..=97 => set_pen_col_ansi(state, true, arg - 90 + 8),
+            100..=107 => set_pen_col_ansi(state, false, arg - 100 + 8),
             _ => {}
         }
         // Step past this parameter and any sub-parameters it carried.
@@ -490,86 +329,86 @@ pub(crate) fn apply_sgr(state: &mut StateCx<'_>, args: &[c_long]) {
 /// Appends the SGR parameters that name `col` as a foreground or background.
 /// A colour that *is* the terminal default contributes nothing: the report
 /// leaves it out and the receiver falls back to its own default.
-fn push_color_params(col: &VTermColor, foreground: bool, out: &mut Vec<c_long>) {
-    let (flags, value) = color_parts(col);
-    let default_mark = if foreground {
-        VTERM_COLOR_DEFAULT_FG
+fn push_color_params(col: Color, foreground: bool, out: &mut Vec<i64>) {
+    let is_default = if foreground {
+        col.is_default_fg()
     } else {
-        VTERM_COLOR_DEFAULT_BG
+        col.is_default_bg()
     };
-    if flags & default_mark != 0 {
+    if is_default {
         return;
     }
     let more = CSI_ARG_FLAG_MORE;
     let selector = if foreground { 38 } else { 48 };
-    match value {
-        ColorValue::Indexed(idx) if idx < 8 => {
-            out.push(c_long::from(idx) + if foreground { 30 } else { 40 });
+    match col.kind() {
+        ColorKind::Indexed(idx) if idx < 8 => {
+            out.push(i64::from(idx) + if foreground { 30 } else { 40 });
         }
-        ColorValue::Indexed(idx) if idx < 16 => {
-            out.push(c_long::from(idx) - 8 + if foreground { 90 } else { 100 });
+        ColorKind::Indexed(idx) if idx < 16 => {
+            out.push(i64::from(idx) - 8 + if foreground { 90 } else { 100 });
         }
-        ColorValue::Indexed(idx) => {
+        ColorKind::Indexed(idx) => {
             out.push(more | selector);
             out.push(more | 5);
-            out.push(c_long::from(idx));
+            out.push(i64::from(idx));
         }
-        ColorValue::Rgb { red, green, blue } => {
+        ColorKind::Rgb(red, green, blue) => {
             out.push(more | selector);
             out.push(more | 2);
-            out.push(more | c_long::from(red));
-            out.push(more | c_long::from(green));
-            out.push(c_long::from(blue));
+            out.push(more | i64::from(red));
+            out.push(more | i64::from(green));
+            out.push(i64::from(blue));
         }
     }
 }
 
 /// The SGR parameters that would reproduce `pen`, for a DECRQSS report.
-pub(crate) fn pen_sgr_params(pen: &VTermPen) -> Vec<c_long> {
+pub(crate) fn pen_sgr_params(pen: &Pen) -> Vec<i64> {
+    let attrs = pen.attrs;
     let mut out = Vec::new();
-    if pen.bold() != 0 {
+    if attrs.bold() {
         out.push(1);
     }
-    if pen.dim() != 0 {
+    if attrs.dim() {
         out.push(2);
     }
-    if pen.italic() != 0 {
+    if attrs.italic() {
         out.push(3);
     }
-    if pen.underline() == VTERM_UNDERLINE_SINGLE {
+    if attrs.underline() == Underline::Single {
         out.push(4);
     }
-    if pen.underline() == VTERM_UNDERLINE_CURLY {
+    if attrs.underline() == Underline::Curly {
         out.push(4 | CSI_ARG_FLAG_MORE);
         out.push(3);
     }
-    if pen.blink() != 0 {
+    if attrs.blink() {
         out.push(5);
     }
-    if pen.reverse() != 0 {
+    if attrs.reverse() {
         out.push(7);
     }
-    if pen.conceal() != 0 {
+    if attrs.conceal() {
         out.push(8);
     }
-    if pen.strike() != 0 {
+    if attrs.strike() {
         out.push(9);
     }
-    if pen.font() != 0 {
-        out.push(10 + c_long::from(pen.font()));
+    if attrs.font() != 0 {
+        out.push(10 + i64::from(attrs.font()));
     }
-    if pen.underline() == VTERM_UNDERLINE_DOUBLE {
+    if attrs.underline() == Underline::Double {
         out.push(21);
     }
-    push_color_params(&pen.fg, true, &mut out);
-    push_color_params(&pen.bg, false, &mut out);
-    if pen.overline() != 0 {
+    push_color_params(pen.fg, true, &mut out);
+    push_color_params(pen.bg, false, &mut out);
+    if attrs.overline() {
         out.push(53);
     }
-    if pen.small() != 0 {
-        if pen.baseline() == VTERM_BASELINE_RAISE {
+    if attrs.small() {
+        if attrs.baseline() == Baseline::Raise {
             out.push(73);
-        } else if pen.baseline() == VTERM_BASELINE_LOWER {
+        } else if attrs.baseline() == Baseline::Lower {
             out.push(74);
         }
     }
@@ -580,49 +419,20 @@ pub(crate) fn pen_sgr_params(pen: &VTermPen) -> Vec<c_long> {
 mod tests {
     use super::*;
 
-    fn blank_pen() -> VTermPen {
-        VTermPen {
-            fg: plain_color(ColorValue::rgb(0, 0, 0)),
-            bg: plain_color(ColorValue::rgb(0, 0, 0)),
+    fn blank_pen() -> Pen {
+        Pen {
+            fg: Color::rgb(0, 0, 0),
+            bg: Color::rgb(0, 0, 0),
             uri: 0,
-            bold_underline_italic_blink_reverse_conceal_strike_font_small_baseline_dim_overline: [0;
-                3],
+            attrs: CellAttrs::NONE,
         }
-    }
-
-    #[test]
-    fn a_colour_survives_a_round_trip_through_the_union() {
-        let rgb = plain_color(ColorValue::rgb(1, 2, 3));
-        assert_eq!(
-            color_parts(&rgb),
-            (VTERM_COLOR_RGB, ColorValue::rgb(1, 2, 3))
-        );
-        let indexed = plain_color(ColorValue::Indexed(200));
-        assert_eq!(
-            color_parts(&indexed),
-            (VTERM_COLOR_INDEXED, ColorValue::Indexed(200))
-        );
-    }
-
-    #[test]
-    fn default_marks_replace_each_other_and_keep_the_payload() {
-        let fg = mark_default(
-            plain_color(ColorValue::rgb(9, 8, 7)),
-            VTERM_COLOR_DEFAULT_FG,
-        );
-        let (flags, value) = color_parts(&fg);
-        assert_eq!(flags, VTERM_COLOR_DEFAULT_FG | VTERM_COLOR_RGB);
-        assert_eq!(value, ColorValue::rgb(9, 8, 7));
-
-        let bg = mark_default(fg, VTERM_COLOR_DEFAULT_BG);
-        assert_eq!(color_parts(&bg).0, VTERM_COLOR_DEFAULT_BG | VTERM_COLOR_RGB);
     }
 
     #[test]
     fn rgb_selector_wants_three_channels() {
         assert_eq!(
             parse_sgr_color(2, &[10, 20, 30, 40]),
-            (Some(ColorValue::rgb(10, 20, 30)), 3)
+            (Some(Color::rgb(10, 20, 30)), 3)
         );
         // Too few: nothing is set, but the whole remainder is skipped.
         assert_eq!(parse_sgr_color(2, &[10, 20]), (None, 2));
@@ -642,12 +452,12 @@ mod tests {
                     30
                 ]
             ),
-            (Some(ColorValue::rgb(10, 20, 30)), 4)
+            (Some(Color::rgb(10, 20, 30)), 4)
         );
         // `38:2:10:20:30;40`: three in the group, so nothing is skipped.
         assert_eq!(
             parse_sgr_color(2, &[10 | CSI_ARG_FLAG_MORE, 20 | CSI_ARG_FLAG_MORE, 30, 40]),
-            (Some(ColorValue::rgb(10, 20, 30)), 3)
+            (Some(Color::rgb(10, 20, 30)), 3)
         );
     }
 
@@ -655,7 +465,7 @@ mod tests {
     fn indexed_selector_takes_one_parameter() {
         assert_eq!(
             parse_sgr_color(5, &[123, 99]),
-            (Some(ColorValue::Indexed(123)), 1)
+            (Some(Color::indexed(123)), 1)
         );
         // An omitted index is skipped without setting anything.
         assert_eq!(parse_sgr_color(5, &[CSI_ARG_MISSING]), (None, 1));
@@ -692,29 +502,29 @@ mod tests {
     #[test]
     fn default_colours_stay_out_of_the_report() {
         let mut pen = blank_pen();
-        pen.fg = mark_default(pen.fg, VTERM_COLOR_DEFAULT_FG);
-        pen.bg = mark_default(pen.bg, VTERM_COLOR_DEFAULT_BG);
+        pen.fg = pen.fg.as_default_fg();
+        pen.bg = pen.bg.as_default_bg();
         assert!(pen_sgr_params(&pen).is_empty());
     }
 
     #[test]
     fn palette_colours_pick_the_shortest_form() {
         let mut pen = blank_pen();
-        pen.bg = mark_default(pen.bg, VTERM_COLOR_DEFAULT_BG);
+        pen.bg = pen.bg.as_default_bg();
 
-        pen.fg = plain_color(ColorValue::Indexed(3));
+        pen.fg = Color::indexed(3);
         assert_eq!(pen_sgr_params(&pen), vec![33]);
 
-        pen.fg = plain_color(ColorValue::Indexed(11));
+        pen.fg = Color::indexed(11);
         assert_eq!(pen_sgr_params(&pen), vec![93]);
 
-        pen.fg = plain_color(ColorValue::Indexed(200));
+        pen.fg = Color::indexed(200);
         assert_eq!(
             pen_sgr_params(&pen),
             vec![CSI_ARG_FLAG_MORE | 38, CSI_ARG_FLAG_MORE | 5, 200]
         );
 
-        pen.fg = plain_color(ColorValue::rgb(1, 2, 3));
+        pen.fg = Color::rgb(1, 2, 3);
         assert_eq!(
             pen_sgr_params(&pen),
             vec![
@@ -730,20 +540,20 @@ mod tests {
     #[test]
     fn every_attribute_at_once_stays_within_the_reply_buffer() {
         let mut pen = blank_pen();
-        pen.set_bold(1);
-        pen.set_dim(1);
-        pen.set_italic(1);
-        pen.set_underline(VTERM_UNDERLINE_CURLY);
-        pen.set_blink(1);
-        pen.set_reverse(1);
-        pen.set_conceal(1);
-        pen.set_strike(1);
-        pen.set_font(3);
-        pen.set_overline(1);
-        pen.set_small(1);
-        pen.set_baseline(VTERM_BASELINE_RAISE);
-        pen.fg = plain_color(ColorValue::rgb(1, 2, 3));
-        pen.bg = plain_color(ColorValue::rgb(4, 5, 6));
+        pen.attrs.set_bold(true);
+        pen.attrs.set_dim(true);
+        pen.attrs.set_italic(true);
+        pen.attrs.set_underline(Underline::Curly);
+        pen.attrs.set_blink(true);
+        pen.attrs.set_reverse(true);
+        pen.attrs.set_conceal(true);
+        pen.attrs.set_strike(true);
+        pen.attrs.set_font(3);
+        pen.attrs.set_overline(true);
+        pen.attrs.set_small(true);
+        pen.attrs.set_baseline(Baseline::Raise);
+        pen.fg = Color::rgb(1, 2, 3);
+        pen.bg = Color::rgb(4, 5, 6);
         let params = pen_sgr_params(&pen);
         assert_eq!(params.len(), 22);
         assert_eq!(params[0], 1);
@@ -753,14 +563,14 @@ mod tests {
     #[test]
     fn underline_styles_are_mutually_exclusive() {
         let mut pen = blank_pen();
-        pen.bg = mark_default(pen.bg, VTERM_COLOR_DEFAULT_BG);
-        pen.fg = mark_default(pen.fg, VTERM_COLOR_DEFAULT_FG);
+        pen.bg = pen.bg.as_default_bg();
+        pen.fg = pen.fg.as_default_fg();
 
-        pen.set_underline(VTERM_UNDERLINE_SINGLE);
+        pen.attrs.set_underline(Underline::Single);
         assert_eq!(pen_sgr_params(&pen), vec![4]);
-        pen.set_underline(VTERM_UNDERLINE_CURLY);
+        pen.attrs.set_underline(Underline::Curly);
         assert_eq!(pen_sgr_params(&pen), vec![CSI_ARG_FLAG_MORE | 4, 3]);
-        pen.set_underline(VTERM_UNDERLINE_DOUBLE);
+        pen.attrs.set_underline(Underline::Double);
         assert_eq!(pen_sgr_params(&pen), vec![21]);
     }
 
