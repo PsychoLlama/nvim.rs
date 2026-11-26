@@ -37,7 +37,9 @@ esac
 # one after it, each with the reason it cannot share the machine. A test
 # that fails only under load is fixed first (wait on a condition, not a
 # clock); this list is for what cannot be.
-SERIAL_TAIL=()
+SERIAL_TAIL=(
+  "test/functional/terminal/tui_spec.lua: startup waits a fixed 100 ms (runtime/lua/vim/_core/defaults.lua) for the terminal's background answer before the user's config; a child beside eleven workers answers later and OptionSet fires"
+)
 
 # One spec file of a sharded run, in worker slot <slot>'s root. Runs in GNU
 # parallel's shell (exported); appends "<result> <secs> <spec>" to
