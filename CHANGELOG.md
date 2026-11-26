@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `'errorformat'` is a crate of its own, `nvim-errorformat`, depending only on `nvim-regexp`: `Errorformat::compile` translates the option and `parse_line` matches a line into plain `Fields`, with the regexp engine (`Engine`) and the files, buffers, directory stack and list (`Host`) left to the caller; `Plain` is both for a caller with no editor. A `%O`/`%P`/`%Q` format whose `%r` tail is the whole line now acts once, where it used to act twice on a line read with its newline.
 - Fuzzy matching is a crate of its own, `nvim-fuzzy`, depending only on `nvim-unicode`: `find` scores a pattern against a candidate, both as codepoints, and answers the score with the positions behind it or `None`; case and what a word is are a `CharClass` the editor answers from 'casemap' and 'iskeyword'.
 - The `linematch` diff refinement is a crate of its own, `nvim-linematch`, with no dependencies: `align` answers a `Decision` (the set of buffers that show a line) per line of the aligned block.
+- `linematch` takes the alignment with the fewest changes of decision when several tie, as it was meant to: unrelated lines no longer get a filler line in the middle of the block.
 - `vim.diff()`: a negative `interhunkctxlen` is treated as zero.
 
 ## [2026.11.24-95d83729e6]
