@@ -843,7 +843,11 @@ describe('buffer cursor position is correct in terminal without number column', 
       :aaaaaaaa    ^                                                         |
       {5:-- TERMINAL --}                                                        |
     ]])
-    matches('^:aaaaaaaa    [ ]*$', eval('nvim_get_current_line()'))
+    -- Trailing blanks look the same on screen whether or not the buffer has
+    -- them yet, so the screen can match before the terminal's refresh does.
+    retry(nil, nil, function()
+      matches('^:aaaaaaaa    [ ]*$', eval('nvim_get_current_line()'))
+    end)
     eq({ 6, 13 }, eval('nvim_win_get_cursor(0)'))
     feed([[<C-\><C-N>]])
     screen:expect([[
@@ -1236,7 +1240,11 @@ describe('buffer cursor position is correct in terminal with number column', fun
       {121:  6 }:aaaaaaaa    ^                                                     |
       {5:-- TERMINAL --}                                                        |
     ]])
-    matches('^:aaaaaaaa    [ ]*$', eval('nvim_get_current_line()'))
+    -- Trailing blanks look the same on screen whether or not the buffer has
+    -- them yet, so the screen can match before the terminal's refresh does.
+    retry(nil, nil, function()
+      matches('^:aaaaaaaa    [ ]*$', eval('nvim_get_current_line()'))
+    end)
     eq({ 6, 13 }, eval('nvim_win_get_cursor(0)'))
     feed([[<C-\><C-N>]])
     screen:expect([[
