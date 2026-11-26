@@ -660,6 +660,17 @@ end
 -- =========================================================================
 
 --- Populate the state shada is supposed to persist.
+-- ShaDa stamps every mark with the second it was set in, and orders what it
+-- merges and lists by that stamp. Where a second's boundary falls among the
+-- marks set below is the machine's load to decide unless the sweep decides
+-- it, so each file's marks are set at the start of a second of their own.
+local function next_second()
+  local now = os.time()
+  vim.wait(2000, function()
+    return os.time() ~= now
+  end, 10)
+end
+
 local function shada_state(tag)
   local dir = mkdir(work .. '/shada')
   local f1 = dir .. '/' .. tag .. '-one.txt'
@@ -667,10 +678,12 @@ local function shada_state(tag)
   spew(f1, 'first file line one\nfirst file line two\nfirst file line three\n')
   spew(f2, 'second file\nwith two lines\n')
 
+  next_second()
   exec('edit ' .. vim.fn.fnameescape(f1))
   vim.api.nvim_win_set_cursor(0, { 2, 3 })
   exec('normal! majmb')
   exec('mark A')
+  next_second()
   exec('edit ' .. vim.fn.fnameescape(f2))
   vim.api.nvim_win_set_cursor(0, { 2, 1 })
   exec('mark B')
