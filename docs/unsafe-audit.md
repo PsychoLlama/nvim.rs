@@ -9,7 +9,7 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **64 files**, holding **1,410 unchecked
+tree that code is confined to **64 files**, holding **1,403 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
 other 1,195 of the editor's 1,259 source files (`crates/nvim/src`, the libuv
@@ -20,11 +20,11 @@ compiler enforces; the 9 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
-- **A foreign ABI — 33 files, 935 statements.** Calls into C libraries the
+- **A foreign ABI — 33 files, 931 statements.** Calls into C libraries the
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
-- **The operating system — 14 files, 223 statements.** System calls the
+- **The operating system — 14 files, 220 statements.** System calls the
   standard library does not offer, or offers with different error text:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, the PTY, signals, `dlopen` and `iconv`.
@@ -83,13 +83,13 @@ in the sections below are the same measurement, by hand.
 
 | row                                         | class    | files | statements | `unsafe fn`s | what it holds                                    |
 | ------------------------------------------- | -------- | ----: | ---------: | -----------: | ------------------------------------------------ |
-| `lua/ffi.rs`, `lua/executor/{luv,state}.rs` | foreign  |     3 |        104 |            8 | LuaJIT's declarations, luv's hooks, state making |
+| `lua/ffi.rs`, `lua/executor/{luv,state}.rs` | foreign  |     3 |        102 |            8 | LuaJIT's declarations, luv's hooks, state making |
 | `lua/stack/`                                | foreign  |     5 |        113 |            7 | the typed Lua stack                              |
 | `lua/treesitter/`                           | foreign  |    10 |        205 |           10 | the tree-sitter library                          |
 | `crates/uv/src/ffi.rs`                      | foreign  |     1 |         97 |            0 | libuv's declarations                             |
-| `event/`                                    | foreign  |    10 |        369 |           73 | libuv: loop, streams, timers, signals, children  |
-| `tui/{tui,input,output,events}.rs`          | foreign  |     4 |         47 |            3 | the terminal's libuv handles                     |
-| `os/`                                       | OS       |    14 |        223 |           14 | system calls                                     |
+| `event/`                                    | foreign  |    10 |        368 |           73 | libuv: loop, streams, timers, signals, children  |
+| `tui/{tui,input,output,events}.rs`          | foreign  |     4 |         46 |            3 | the terminal's libuv handles                     |
+| `os/`                                       | OS       |    14 |        220 |           14 | system calls                                     |
 | `allocator.rs`                              | memory   |     1 |         16 |            4 | the global allocator                             |
 | `memory/`                                   | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                       |
 | `global_cell.rs`                            | memory   |     1 |         13 |            1 | the cell under every global                      |
@@ -161,7 +161,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 
 - **What:** libuv's loop, streams, timers, signal watchers and child
   processes are C objects libuv holds _by address_ (`proc.rs` 65, `socket/mod.rs` 65,
-  `loop.rs` 58, `channel.rs` 37, `libuv_proc.rs` 32, `rstream.rs` 34, `stream.rs` 34,
+  `loop.rs` 58, `channel.rs` 37, `libuv_proc.rs` 32, `rstream.rs` 34, `stream.rs` 33,
   `signal.rs` 14, `time.rs` 16, `wstream.rs` 14). Each region is a libuv
   call, a handle rebuilt from the address libuv hands back to a callback, or
   a pin projection.
@@ -187,7 +187,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 - **What:** the output tty/pipe handle on a private write loop, the startup
   timer, the window-size signal and the suspend `kill` (`tui.rs` 18); stdin's
   read stream's opening, the escape and query timers and `tcgetattr` (`input.rs` 14);
-  the UI events that reach libuv (`events.rs` 11); the flush's one
+  the UI events that reach libuv (`events.rs` 10); the flush's one
   `uv_write` (`output.rs` 4).
 - **Contract:** the TUI's state is one cell for the life of the process;
   every callback looks it up rather than carrying its address, and the
@@ -204,7 +204,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   (`fs/` 43), the environment, `uv_random`, `uname` and the `environ` walk
   (`env/mod.rs` 13), `setlocale`/`nl_langinfo`/gettext's binds (`lang.rs` 5),
   the `getpw*` family (`users.rs` 8), the clocks and `strftime`/`strptime`
-  (`time.rs` 10), opening stdin's read stream and the loop polls (`input.rs` 5), the
+  (`time.rs` 8), opening stdin's read stream and the loop polls (`input.rs` 4), the
   PTY — `forkpty`, `ioctl`, `ptsname`, and in the forked child
   `setsid`/`execvp` (`pty_proc_unix/mod.rs` 35) — signals (`signal.rs` 5),
   `dlopen` for `libcall()` (`dl.rs` 13), `iconv` (`iconv.rs` 7), process

@@ -62,11 +62,8 @@ pub fn os_hrtime() -> u64 {
         static EPOCH: OnceLock<Instant> = OnceLock::new();
         EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
     }
-    // SAFETY: uv_hrtime has no preconditions.
     #[cfg(not(miri))]
-    unsafe {
-        uv_hrtime()
-    }
+    uv_hrtime()
 }
 
 /// The current system time from a high-resolution real-time clock, in
@@ -124,8 +121,7 @@ pub(crate) fn sleep_serving_events(ms: i64) {
 /// This blocks even "fast" events, which is disruptive; prefer [`os_delay`].
 pub fn os_sleep(ms: u64) {
     let ms = u32::try_from(ms.min(u64::from(u32::MAX))).expect("clamped to a u32 above");
-    // SAFETY: uv_sleep has no preconditions.
-    unsafe { uv_sleep(ms) }
+    uv_sleep(ms);
 }
 
 /// The TZ value `tzset` was last called for. POSIX does not require

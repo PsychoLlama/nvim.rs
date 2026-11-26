@@ -397,8 +397,7 @@ pub fn veryfast_breakcheck() {
 
 /// Whether file descriptor `fd` refers to a terminal.
 pub fn os_isatty(fd: c_int) -> bool {
-    // SAFETY: libuv classifies a descriptor without dereferencing anything.
-    unsafe { uv_guess_handle(fd) == UV_TTY }
+    uv_guess_handle(fd) == UV_TTY
 }
 
 /// Wait until everything written to the terminal on `fd` has gone out --

@@ -204,9 +204,9 @@ unsafe extern "C" {
         hints: *const addrinfo,
     ) -> ::core::ffi::c_int;
     pub fn uv_gettimeofday(tv: *mut uv_timeval64_t) -> ::core::ffi::c_int;
-    pub fn uv_guess_handle(file: uv_file) -> uv_handle_type;
+    pub safe fn uv_guess_handle(file: uv_file) -> uv_handle_type;
     pub fn uv_clock_gettime(clock_id: uv_clock_id, ts: *mut uv_timespec64_t) -> ::core::ffi::c_int;
-    pub fn uv_hrtime() -> u64;
+    pub safe fn uv_hrtime() -> u64;
     pub fn uv_idle_init(_: *mut uv_loop_t, idle: *mut uv_idle_t) -> ::core::ffi::c_int;
     pub fn uv_idle_start(idle: *mut uv_idle_t, cb: uv_idle_cb) -> ::core::ffi::c_int;
     pub fn uv_idle_stop(idle: *mut uv_idle_t) -> ::core::ffi::c_int;
@@ -270,7 +270,7 @@ unsafe extern "C" {
         value: *mut ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
     pub fn uv_run(_: *mut uv_loop_t, mode: uv_run_mode) -> ::core::ffi::c_int;
-    pub fn uv_thread_self() -> uv_thread_t;
+    pub safe fn uv_thread_self() -> uv_thread_t;
     pub fn uv_thread_equal(t1: *const uv_thread_t, t2: *const uv_thread_t) -> ::core::ffi::c_int;
     pub fn uv_signal_init(loop_0: *mut uv_loop_t, handle: *mut uv_signal_t) -> ::core::ffi::c_int;
     pub fn uv_signal_start(
@@ -279,7 +279,7 @@ unsafe extern "C" {
         signum: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
     pub fn uv_signal_stop(handle: *mut uv_signal_t) -> ::core::ffi::c_int;
-    pub fn uv_sleep(msec: ::core::ffi::c_uint);
+    pub safe fn uv_sleep(msec: ::core::ffi::c_uint);
     pub fn uv_spawn(
         loop_0: *mut uv_loop_t,
         handle: *mut uv_process_t,
@@ -319,7 +319,7 @@ unsafe extern "C" {
         repeat: u64,
     ) -> ::core::ffi::c_int;
     pub fn uv_timer_stop(handle: *mut uv_timer_t) -> ::core::ffi::c_int;
-    pub fn uv_translate_sys_error(sys_errno: ::core::ffi::c_int) -> ::core::ffi::c_int;
+    pub safe fn uv_translate_sys_error(sys_errno: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn uv_tty_get_winsize(
         _: *mut uv_tty_t,
         width: *mut ::core::ffi::c_int,

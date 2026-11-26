@@ -106,7 +106,6 @@ count	callee	no_raw	defs	def
 2	uv_loop_init	0	0	
 2	uv_signal_start	0	0	
 2	uv_signal_stop	0	0	
-2	uv_sleep	0	0	
 2	uv_tty_set_mode	0	0	
 2	watcher_of	0	1	crates/nvim/src/event/signal.rs
 2	word_at	0	1	crates/nvim/src/slot.rs
@@ -282,8 +281,6 @@ count	callee	no_raw	defs	def
 1	uv_fs_unlink	0	0	
 1	uv_fs_utime	0	0	
 1	uv_fs_write	0	0	
-1	uv_guess_handle	0	0	
-1	uv_hrtime	0	0	
 1	uv_idle_stop	0	0	
 1	uv_now	0	0	
 1	uv_os_homedir	0	0	
@@ -299,7 +296,6 @@ count	callee	no_raw	defs	def
 1	uv_stream_get_write_queue_size	0	0	
 1	uv_tcp_bind	0	0	
 1	uv_tcp_getsockname	0	0	
-1	uv_thread_self	0	0	
 1	uv_timer_get_due_in	0	0	
 1	uv_timer_init	0	0	
 1	uv_tty_init	0	0	

@@ -246,9 +246,8 @@ pub fn nlua_init(argv: &[CString], lua_arg0: c_int) {
         // which touches a `GlobalCell`.
         unsafe { luv_set_thread_cb(Some(nlua_thread_acquire_vm), Some(nlua_common_free_all_mem)) };
 
-        // SAFETY: libuv's thread id of the caller, which needs nothing.
         // The first call wins; `nlua_init` runs once per process.
-        let _ = MAIN_THREAD.set(unsafe { uv_thread_self() });
+        let _ = MAIN_THREAD.set(uv_thread_self());
         init_argv(stack, argv, lua_arg0);
     })
 }
@@ -291,11 +290,11 @@ pub fn nlua_run_script(argv: &[CString], lua_arg0: c_int) -> ! {
 /// debug build runs with every cell access checked for the main thread.
 pub(crate) fn nlua_init_state(thread: bool) -> *mut lua_State {
     // The runtime path is shared, so only the main thread may rebuild it.
-    // SAFETY: libuv's id of the calling thread, and two ids compared.
     // Before `nlua_init` names the main thread, no thread is it.
-    let on_main_thread = MAIN_THREAD.get().is_some_and(|main| unsafe {
+    let on_main_thread = MAIN_THREAD.get().is_some_and(|main| {
         let this_thread: uv_thread_t = uv_thread_self();
-        uv_thread_equal(main, &raw const this_thread) != 0
+        // SAFETY: two thread ids, both live for the call, compared.
+        unsafe { uv_thread_equal(main, &raw const this_thread) != 0 }
     });
     if !IN_SCRIPT.load(Ordering::Relaxed) && on_main_thread {
         runtime_search_path_validate();

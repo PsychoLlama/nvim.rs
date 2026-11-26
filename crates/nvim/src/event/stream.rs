@@ -208,8 +208,7 @@ pub unsafe fn stream_init(
         // SAFETY: the caller's loop, given because `fd` was.
         let uv_loop = unsafe { EventLoop::new(uv_loop) }.uv();
         stream.set_fd(fd);
-        // SAFETY: the caller's open descriptor.
-        let handle_type = unsafe { uv_guess_handle(fd) };
+        let handle_type = uv_guess_handle(fd);
         if handle_type == UV_FILE {
             // A regular file has no readiness to wait on: an idle handle
             // drives the synchronous reads instead.

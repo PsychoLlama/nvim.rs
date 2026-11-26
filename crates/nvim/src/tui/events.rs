@@ -149,8 +149,7 @@ pub fn tui_visual_bell(tui: &mut TUIData) {
         // Reverse the screen, hold it long enough to be seen, undo it.
         out(tui, b"\x1b[?5h");
         flush(tui);
-        // SAFETY: libuv's sleep takes no state of ours.
-        unsafe { uv_sleep(VISUAL_BELL_MS) };
+        uv_sleep(VISUAL_BELL_MS);
         out(tui, b"\x1b[?5l");
     }
     flush(tui);
