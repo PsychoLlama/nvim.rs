@@ -224,13 +224,13 @@ fn a_partial_in_a_list_converts_to_nil_without_ending_the_walk() {
 mod lua {
     use core::ffi::c_int;
 
+    use luajit::abi::lua_State;
+    use luajit::stack::{At, Kind, Raise, Stack};
     use neovim::eval::typval::tv_clear;
-    use neovim::lua::abi::lua_State;
     use neovim::lua::converter::{
         pop_dict, pop_integer, pop_object, pop_string, pop_typval, push_object, push_typval,
     };
     use neovim::lua::executor::with_main_stack;
-    use neovim::lua::stack::{At, Kind, Raise, Stack};
     use neovim::types::Object;
 
     use crate::support::tv::{Obj, Tv, read, read_object};

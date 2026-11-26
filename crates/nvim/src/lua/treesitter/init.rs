@@ -22,9 +22,9 @@ use super::{
     Node, Query, TREE_SITTER_LANGUAGE_VERSION, TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION,
     register_class, ts_set_allocator,
 };
-use crate::lua::stack::{Raise, Stack};
-use crate::lua_functions;
 use crate::memory::{xcalloc, xfree, xmalloc, xrealloc};
+use luajit::lua_functions;
+use luajit::stack::{Raise, Stack};
 
 lua_functions! {
     /// The module functions, set on the `vim` table.

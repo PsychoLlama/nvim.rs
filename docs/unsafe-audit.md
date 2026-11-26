@@ -9,18 +9,18 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **64 files**, holding **1,403 unchecked
+tree that code is confined to **64 files**, holding **1,401 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,195 of the editor's 1,259 source files (`crates/nvim/src`, the libuv
+other 1,197 of the editor's 1,261 source files (`crates/nvim/src`, the libuv
 declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
-unsafe code, and all but 9 say so with `#![forbid(unsafe_code)]`, which the
+unsafe code, and all but 10 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 9 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
-- **A foreign ABI — 33 files, 931 statements.** Calls into C libraries the
+- **A foreign ABI — 33 files, 929 statements.** Calls into C libraries the
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
@@ -81,47 +81,49 @@ in the sections below are the same measurement, by hand.
 
 ## The rows
 
-| row                                         | class    | files | statements | `unsafe fn`s | what it holds                                    |
-| ------------------------------------------- | -------- | ----: | ---------: | -----------: | ------------------------------------------------ |
-| `lua/ffi.rs`, `lua/executor/{luv,state}.rs` | foreign  |     3 |        102 |            8 | LuaJIT's declarations, luv's hooks, state making |
-| `lua/stack/`                                | foreign  |     5 |        113 |            7 | the typed Lua stack                              |
-| `lua/treesitter/`                           | foreign  |    10 |        205 |           10 | the tree-sitter library                          |
-| `crates/uv/src/ffi.rs`                      | foreign  |     1 |         97 |            0 | libuv's declarations                             |
-| `event/`                                    | foreign  |    10 |        368 |           73 | libuv: loop, streams, timers, signals, children  |
-| `tui/{tui,input,output,events}.rs`          | foreign  |     4 |         46 |            3 | the terminal's libuv handles                     |
-| `os/`                                       | OS       |    14 |        220 |           14 | system calls                                     |
-| `allocator.rs`                              | memory   |     1 |         16 |            4 | the global allocator                             |
-| `memory/`                                   | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                       |
-| `crates/globalcell/src/lib.rs`              | memory   |     1 |         13 |            1 | the cell under every global                      |
-| `crates/slot/src/`                          | memory   |     2 |         42 |           10 | type-stable slots and their checked handles      |
-| `winlayer.rs`, `winlayer/`                  | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles        |
-| `eval/typval/{handle,store}.rs`             | memory   |     2 |         36 |            5 | Vimscript value handles                          |
-| `harness.rs`                                | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve             |
+| row                                | class    | files | statements | `unsafe fn`s | what it holds                                   |
+| ---------------------------------- | -------- | ----: | ---------: | -----------: | ----------------------------------------------- |
+| `crates/luajit/src/ffi.rs`         | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations         |
+| `lua/executor/{luv,state}.rs`      | foreign  |     2 |         35 |            8 | luv's hooks, state making                       |
+| `crates/luajit/src/stack/`         | foreign  |     5 |        111 |            7 | the typed Lua stack                             |
+| `lua/treesitter/`                  | foreign  |    10 |        205 |           10 | the tree-sitter library                         |
+| `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                            |
+| `event/`                           | foreign  |    10 |        368 |           73 | libuv: loop, streams, timers, signals, children |
+| `tui/{tui,input,output,events}.rs` | foreign  |     4 |         46 |            3 | the terminal's libuv handles                    |
+| `os/`                              | OS       |    14 |        220 |           14 | system calls                                    |
+| `allocator.rs`                     | memory   |     1 |         16 |            4 | the global allocator                            |
+| `memory/`                          | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                      |
+| `crates/globalcell/src/lib.rs`     | memory   |     1 |         13 |            1 | the cell under every global                     |
+| `crates/slot/src/`                 | memory   |     2 |         42 |           10 | type-stable slots and their checked handles     |
+| `winlayer.rs`, `winlayer/`         | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles       |
+| `eval/typval/{handle,store}.rs`    | memory   |     2 |         36 |            5 | Vimscript value handles                         |
+| `harness.rs`                       | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve            |
 
 Paths are relative to `crates/nvim/src/`. "files" counts the files that
 carry `#![allow(unsafe_code)]`; `winlayer/`'s two field-getter files hold no
 counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 
-### `lua/ffi.rs`, `lua/executor/{luv,state}.rs` — LuaJIT, luv, lpeg
+### `crates/luajit/src/ffi.rs`, `lua/executor/{luv,state}.rs` — LuaJIT, luv, lpeg
 
 - **What:** `ffi.rs` (67) declares LuaJIT's, luv's and lpeg's C functions —
   a declaration is an unchecked promise about a C signature, and costs one
   statement each — and the inline shims over LuaJIT's header macros.
   `luv.rs` (19) holds the four hooks luv calls to run a libuv callback on the
-  right Lua state; `state.rs` (18) creates and closes Lua states and opens
+  right Lua state; `state.rs` (16) creates and closes Lua states and opens
   the C libraries onto them.
 - **Contract:** a hook runs on the frame luv calls it on, with the state luv
   hands it; a state is closed once, by the code that made it.
 - **Retires:** with the embedded Lua interpreter. Not planned.
 
-### `lua/stack/` — the Lua stack
+### `crates/luajit/src/stack/` — the Lua stack
 
 - **What:** the one module that pushes, pops and reads LuaJIT's value stack
-  (`mod.rs` 60, `dispatch.rs` 24, `userdata.rs` 18, `debug.rs` 9,
+  (`mod.rs` 58, `dispatch.rs` 24, `userdata.rs` 18, `debug.rs` 9,
   `table.rs` 2). Every region is one LuaJIT call, a read of what one
   answered, a userdata block, or the read of the state's `top`/`base`
-  fields. The rest of `lua/` reaches Lua only through this module and
-  forbids unsafe code.
+  fields. The editor's `lua/` reaches Lua only through this module and
+  forbids unsafe code; its counted registry references (`lua/refs.rs`)
+  are built on `reference_in`/`unreference_in`.
 - **Contract:** a `Stack` is a view of a C function's frame rooted at a
   base slot. Dropping or moving a slot at or below the base aborts in every
   build. An operation that consumes values off the top (`set_field`,
@@ -151,7 +153,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   every use (a node through its tree's `CollectedMark`), and a parse lends
   its parser and old tree out of their userdata while the Lua log callback
   can run. A query's strings and capture arrays are read only while the
-  query is alive; the Lua stack is reached through `lua/stack/` only.
+  query is alive; the Lua stack is reached through `nvim-luajit`'s `Stack` only.
 - **Known, upstream too:** `_ts_inspect_language`'s subtype off-by-one is
   upstream's behaviour, kept. (A parse re-entered from its own logger is
   refused: the parser is lent out.)
@@ -438,7 +440,7 @@ each is its section in [safe-surface.md](safe-surface.md).
 | S4      | `ConstTable<T>`                   | type                               | `global_cell.rs`                                                                              |
 | S5      | `Copy` handles lending `&`/`&mut` | type (checked guards)              | `crates/slot/src/`, `winlayer/`                                                               |
 | S6      | value-handle edits                | always-on check, type for partials | `eval/typval/handle.rs`                                                                       |
-| S7      | Lua stack consuming operations    | always-on check                    | `lua/stack/`                                                                                  |
+| S7      | Lua stack consuming operations    | always-on check                    | `crates/luajit/src/stack/`                                                                    |
 | S8      | event handles' `DerefMut`         | type                               | `event/stream.rs` field writers, `Incoming`                                                   |
 | S9      | a safe fn adopting a raw pointer  | `unsafe fn` contract               | `treesitter::push_tree`                                                                       |
 | S10     | value bit copies                  | type                               | `CallFrame`, copies                                                                           |

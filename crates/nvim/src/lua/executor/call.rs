@@ -20,12 +20,12 @@ use crate::eval::typval::{CallFrame, TV_INITIAL_VALUE, tv_clear};
 use crate::eval::userfunc::{CallWith, call_func_with};
 use crate::ex_eval::state::{DID_THROW, FORCE_ABORT, SUPPRESS_ERRTHROW};
 use crate::lua::converter::{pop_object, pop_typval, push_object, push_typval};
-use crate::lua::stack::{At, Raise, Stack};
 use crate::message::E_FAST_API_DISABLED;
 use crate::message::state::DID_EMSG;
 use crate::msgpack_rpc::channel::{rpc_call_with, rpc_send_event};
 use crate::narrow::len_as_int;
 use crate::types::{ERROR_TYPE_VALIDATION, Error};
+use luajit::stack::{At, Raise, Stack};
 
 /// How much of a rejected function's name the "not allowed in a fast event"
 /// message quotes.

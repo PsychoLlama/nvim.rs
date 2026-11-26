@@ -58,7 +58,6 @@ use crate::ex_docmd::ends_excmd;
 use crate::global_cell::GlobalCell;
 use crate::keycodes::{ReplaceFlags, replace_termcodes};
 use crate::lua::executor::nlua_set_sctx;
-use crate::lua::ffi::LUA_NOREF;
 use crate::memory::{ThinCString, XString};
 use crate::message_fmt::{emsg_text, msg_bytes, msg_cstr};
 use crate::option::vars::p_cpo;
@@ -74,6 +73,7 @@ use crate::winlayer::Buf;
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_int};
 use core::mem;
+use luajit::ffi::LUA_NOREF;
 use std::ffi::CString;
 use std::rc::Rc;
 

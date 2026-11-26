@@ -19,13 +19,14 @@ use super::{
 };
 use crate::api::extmark::ns_initialized;
 use crate::lua::converter::{pop_array, push_array};
-use crate::lua::stack::{At, Function, Kind, Raise, Stack};
+use crate::lua::refs::StackRefs;
 use crate::lua::state::{MAIN_REFS, NLUA_DISABLE_PRELOAD};
-use crate::lua_functions;
 use crate::runtime::runtime_get_named_thread;
 use crate::ui::state::UI_LINEGRID;
 use crate::ui::state::{UI_EXT_NAMES, UI_REFRESH_CMDHEIGHT};
 use crate::ui::{ui_add_cb, ui_remove_cb};
+use luajit::lua_functions;
+use luajit::stack::{At, Function, Kind, Raise, Stack};
 
 lua_functions! {
     /// The `vim.*` functions the executor implements, in the order they are

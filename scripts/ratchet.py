@@ -1002,6 +1002,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/uv/src/",
     "crates/globalcell/src/",
     "crates/slot/src/",
+    "crates/luajit/src/",
 )
 
 
@@ -1147,9 +1148,9 @@ CELL_DECL = r"\bstatic\s+{}\s*:\s*(?:GlobalCell|RawStatic)\b"
 PERIMETER = {
     # -- Foreign ABIs. The unsafe is the call, and it retires when the
     # library does.
-    "crates/nvim/src/lua/ffi.rs": "LuaJIT's C API, declared: the functions, "
+    "crates/luajit/src/ffi.rs": "LuaJIT's C API, declared: the functions, "
     "`lua_Debug` and the `luaL_Reg` tables C reads",
-    "crates/nvim/src/lua/stack/": "the typed `Stack`: the one module that "
+    "crates/luajit/src/stack/": "the typed `Stack`: the one module that "
     "pushes, pops and reads the `lua_State` stack, and reads LuaJIT's "
     "`lua_State` head directly (LuaJIT pinned by nix/deps.json; "
     "`check_state_layout` aborts on drift)",
@@ -1223,7 +1224,7 @@ PERIMETER = {
 FOREIGN_ABI_TYPES = {
     "crates/uv/src/types.rs": "libuv's own structs: the loop, handles, "
     "requests and process options, all registered with the library by address",
-    "crates/nvim/src/lua/abi.rs": "LuaJIT's `lua_State`, `luaL_Buffer` and "
+    "crates/luajit/src/abi.rs": "LuaJIT's `lua_State`, `luaL_Buffer` and "
     "`luaL_Reg` -- the interpreter defines every one of them",
     "crates/nvim/src/os/libc.rs": "the C library's nominal aggregates",
     "crates/nvim/src/event/libuv_proc.rs": "a `uv_process_t` and its options "
@@ -2376,7 +2377,7 @@ REPR_C_FLOOR = {
     "crates/nvim/src/memline/blocks.rs::PointerBlockLayout": "codec: the swap file's pointer block on disk",
     "crates/nvim/src/memline/blocks.rs::PointerEntry": "codec: a pointer block's entry on disk",
     "crates/nvim/src/memline/blocks.rs::DataBlockLayout": "codec: the swap file's data block on disk",
-    "crates/nvim/src/lua/abi.rs": "ffi: LuaJIT's `lua_State`",
+    "crates/luajit/src/abi.rs": "ffi: LuaJIT's `lua_State`",
     "crates/nvim/src/spellsuggest/walk/mod.rs::Frame": "layout: the z= walk's 32-byte frame in declaration order; Rust's reordering under repr(align(32)) costs spellbench +1.2 % Ir",
 }
 KEEPER_CLASSES = {
@@ -5614,7 +5615,7 @@ SELF_TEST_RAW_ALIAS = [
 # subtree and nothing else; an exact-path entry claims exactly itself.
 SELF_TEST_PERIMETER = [
     ("crates/nvim/src/lua/executor/state.rs", True),
-    ("crates/nvim/src/lua/stack/mod.rs", True),
+    ("crates/luajit/src/stack/mod.rs", True),
     ("crates/nvim/src/os/fs/mod.rs", True),
     ("crates/nvim/src/memory/arena.rs", True),
     ("crates/nvim/src/winlayer/deref.rs", True),
@@ -5637,7 +5638,7 @@ SELF_TEST_PERIMETER = [
 SELF_TEST_PERIMETER_SPLIT = [
     (
         {
-            "crates/nvim/src/lua/ffi.rs": {"unsafe_stmts": 150},
+            "crates/luajit/src/ffi.rs": {"unsafe_stmts": 150},
             "crates/nvim/src/memory/arena.rs": {"unsafe_stmts": 400},
             "crates/nvim/src/memline/mod.rs": {"unsafe_stmts": 183},
             "crates/nvim/src/types/memline.rs": {"unsafe_stmts": 0},
@@ -5778,7 +5779,7 @@ SELF_TEST_VOCABULARY = [
             "crates/nvim/src/os/b.rs": "#[repr(C)]\nstruct H {\n    x: u8,\n}\n",
             # ... and the same goes for a foreign ABI's type file, which
             # counts on the other side of the split rather than not at all.
-            "crates/nvim/src/lua/abi.rs": "#[repr(C)]\n"
+            "crates/nvim/src/os/libc.rs": "#[repr(C)]\n"
             "pub struct uv_loop_s {\n    x: u8,\n}\n"
             "#[repr(C)]\npub struct uv_idle_s {\n    y: u8,\n}\n",
         },

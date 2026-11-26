@@ -23,14 +23,15 @@ use core::ffi::CStr;
 use super::pop::TURN_SLOTS;
 use super::{API_INTEGER_MAX, API_INTEGER_MIN, classify_table};
 use crate::eval::typval::DictKey;
-use crate::lua::abi::lua_Number;
-use crate::lua::stack::{At, Kind, Stack};
+use crate::lua::refs::StackRefs;
 use crate::narrow::{float_as_i64, len_as_int};
 use crate::os::libc::size_t;
 use crate::types::{
     ApiDict, ApiString, Array, Error, OBJECT_TYPE_ARRAY, OBJECT_TYPE_DICT, OBJECT_TYPE_FLOAT,
     OBJECT_TYPE_NIL, Object,
 };
+use luajit::abi::lua_Number;
+use luajit::stack::{At, Kind, Stack};
 
 /// Refused for a Lua value with no api image.
 const CANNOT_CONVERT: &CStr = c"Cannot convert given Lua type";

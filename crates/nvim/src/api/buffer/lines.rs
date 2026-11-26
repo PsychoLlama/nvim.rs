@@ -13,12 +13,12 @@ use super::*;
 use crate::api::private::helpers::api_try;
 use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
-use crate::lua::stack::{At, Stack};
 use crate::mark::MARK_ADJUST_API;
 use crate::memory::memchr_in;
 use crate::narrow::{len_as_int, len_as_integer};
 use crate::normal::{visual_active, visual_anchor, with_visual_anchor};
 use crate::winlayer::{Buf, tab_windows};
+use luajit::stack::{At, Stack};
 
 pub fn nvim_buf_line_count(buf: BufferHandle) -> Result<Integer, Error> {
     let Some(b) = find_buffer_by_handle(buf)? else {

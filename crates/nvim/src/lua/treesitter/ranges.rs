@@ -23,8 +23,8 @@ use core::ffi::{c_int, c_void};
 use super::node::check_node;
 use super::parser::check_parser;
 use super::*;
-use crate::lua::stack::{Kind, Raise};
 use crate::memory::xfree;
+use luajit::stack::{Kind, Raise};
 
 /// Push `ranges` as a list of lists: `{start_row, start_col, end_row,
 /// end_col}`, with the two byte offsets after each point's pair when

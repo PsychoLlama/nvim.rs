@@ -62,7 +62,6 @@ use crate::keycodes::ReplaceFlags;
 use crate::keycodes::replace_termcodes;
 use crate::log::{G_STATS, LOGLVL_DBG};
 use crate::lua::executor::{nlua_exec, nlua_get_global_ref_count, nlua_is_deferred_safe};
-use crate::lua::ffi::LUA_NOREF;
 use crate::lua::state::TSLUA_QUERY_PARSE_COUNT;
 use crate::mapping::{keymap_array, modify_keymap};
 use crate::mark::mark_get_global;
@@ -116,6 +115,7 @@ use crate::ui::state::COLUMNS;
 use crate::ui::{ui_array, ui_call_screenshot, ui_flush};
 use crate::window::{goto_tabpage_tp, goto_tabpage_win, win_find_tabpage};
 use crate::winlayer::graph::CMDWIN_BUF;
+use luajit::ffi::LUA_NOREF;
 
 // The carve of the transpiled module; see each child's docs.
 mod client;

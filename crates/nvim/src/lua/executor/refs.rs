@@ -2,7 +2,7 @@
 //!
 //! A `LuaRef` is an index into the main state's registry, taken by
 //! [`Stack::reference`] and given back by [`Stack::unreference`] (or by
-//! dropping the [`OwnedLuaRef`](crate::lua::stack::OwnedLuaRef) that holds
+//! dropping the [`OwnedLuaRef`](crate::lua::refs::OwnedLuaRef) that holds
 //! it); [`MAIN_REFS`] counts them. This is the api's side of that: copying a
 //! reference, giving one back, and asking what it refers to.
 
@@ -11,10 +11,11 @@
 use core::ffi::c_int;
 
 use super::with_main_stack;
-use crate::lua::ffi::LUA_NOREF;
-use crate::lua::stack::{At, Kind};
+use crate::lua::refs::StackRefs;
 use crate::lua::state::MAIN_REFS;
 use crate::types::LuaRef;
+use luajit::ffi::LUA_NOREF;
+use luajit::stack::{At, Kind};
 use std::sync::atomic::Ordering;
 
 /// How many references the main state is holding — what the functional tests

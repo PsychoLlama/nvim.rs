@@ -34,7 +34,6 @@ use crate::highlight::state::NS_HL_ACTIVE;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::lua::executor::LuaRetMode;
 use crate::lua::executor::{nlua_call_ref_reporting, release_luaref};
-use crate::lua::ffi::LUA_NOREF;
 use crate::message_fmt::msg_bytes;
 use crate::r#move::validate_botline_win;
 use crate::msg_schedule_semsg_multiline;
@@ -43,6 +42,7 @@ use crate::types::Handle;
 use crate::types::builders::ArrayBuf;
 use crate::types::{Array, Error, Integer, LineNr, LuaRef, NS, Object};
 use crate::winlayer::{Buf, Win};
+use luajit::ffi::LUA_NOREF;
 
 use core::ffi::{CStr, c_int};
 

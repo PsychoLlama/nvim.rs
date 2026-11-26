@@ -22,10 +22,10 @@ use core::ffi::{CStr, c_int};
 use super::{
     Unpacker, geti, new_private_table, reference, start_offset, unpack_into_registry, unreference,
 };
-use crate::lua::abi::{lua_Integer, lua_Number};
-use crate::lua::ffi::{LUA_NOREF, LUA_REFNIL};
-use crate::lua::stack::{At, Kind, Raise, Stack, Userdata};
-use crate::lua_functions;
+use luajit::abi::{lua_Integer, lua_Number};
+use luajit::ffi::{LUA_NOREF, LUA_REFNIL};
+use luajit::lua_functions;
+use luajit::stack::{At, Kind, Raise, Stack, Userdata};
 use msgpack::rpc::{self, Message, Unreceived};
 
 /// One `mpack.Session` instance. Its private table is its environment.

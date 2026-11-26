@@ -20,10 +20,10 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::api::private::helpers::LUA_INTERNAL_CALL;
-use crate::lua::ffi::LUA_NOREF;
 use crate::narrow::len_as_integer;
 use crate::types::Buffer;
 use core::ffi::{CStr, c_int};
+use luajit::ffi::LUA_NOREF;
 use slot::EditPart;
 
 use crate::api::buffer::LineSink;

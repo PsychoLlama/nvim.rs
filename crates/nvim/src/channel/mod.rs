@@ -31,8 +31,8 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::lua::ffi::LUA_NOREF;
 use core::ffi::{CStr, c_int};
+use luajit::ffi::LUA_NOREF;
 
 use crate::channel::defs::{
     CHANNEL_STREAM_INTERNAL, CHANNEL_STREAM_PROC, CHANNEL_STREAM_SOCKET, CHANNEL_STREAM_STDERR,

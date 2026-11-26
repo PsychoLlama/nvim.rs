@@ -47,6 +47,9 @@ nvim-mainthread = { path = "../mainthread" }
 # `GlobalCell`, the checked cell every piece of editor-wide state sits in; a
 # crate of this repo's own.
 nvim-globalcell = { path = "../globalcell" }
+# LuaJIT's C API and the typed view of its stack; a crate of this repo's own,
+# which links LuaJIT, luv and lpeg.
+nvim-luajit = { path = "../luajit" }
 # Type-stable slot pools and their generation-checked handles, which the
 # editor's buffers, windows and values live in; a crate of this repo's own.
 nvim-slot = { path = "../slot" }

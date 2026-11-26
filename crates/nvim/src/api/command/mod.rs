@@ -12,8 +12,8 @@ use crate::ex_docmd::{
     set_cmd_dflall_range, undo_cmdmod,
 };
 use crate::ex_eval::aborting;
-use crate::lua::ffi::LUA_NOREF;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
+use luajit::ffi::LUA_NOREF;
 
 use crate::api::keysets::{
     KeyDict_cmd, KeyDict_cmd_magic, KeyDict_cmd_mods, KeyDict_cmd_mods_filter, KeyDict_cmd_opts,

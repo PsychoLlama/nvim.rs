@@ -12,7 +12,7 @@
 //! The editor-wide cells every one of those children reads live here; the
 //! states themselves are [`state`]'s, which lends them out as a [`Stack`].
 //!
-//! [`Stack`]: crate::lua::stack::Stack
+//! [`Stack`]: luajit::stack::Stack
 
 // No `forbid(unsafe_code)`: it would reach `luv` and `state`, the two
 // children that stay on the perimeter (luv's C hooks, and making and closing
@@ -24,8 +24,8 @@ use core::ffi::c_int;
 use std::sync::atomic::{AtomicBool, AtomicI32};
 
 use crate::global_cell::GlobalCell;
-use crate::lua::ffi::LUA_REFNIL;
 use crate::types::LuaRef;
+use luajit::ffi::LUA_REFNIL;
 
 mod call;
 mod callable;
@@ -89,7 +89,7 @@ static REQUIRE_REF: GlobalCell<LuaRef> = GlobalCell::new(LUA_REFNIL);
 
 /// The main state's reference bookkeeping ([`MAIN_REFS`](crate::lua::state::MAIN_REFS)).
 ///
-/// Atomics rather than a `GlobalCell`: [`Stack::reference`](crate::lua::stack::Stack::reference)
+/// Atomics rather than a `GlobalCell`: [`StackRefs::reference`](crate::lua::refs::StackRefs::reference)
 /// counts here, and a luv thread's state makes references too (a function
 /// in `vim.diff`'s options), on its own thread.
 #[derive(Debug)]

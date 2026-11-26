@@ -5,7 +5,7 @@
 //! against the static LuaJIT/luv/lpeg libraries at link time.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/ffi.rs`, `lua/executor/{luv,state}.rs` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/luajit/src/ffi.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 // LuaJIT's own symbol names: `L` for the state and the `luaL_*` functions.
 // Renaming them would hide which C function each one is. The header's
@@ -16,8 +16,7 @@
 // extern block below, and declaring the foreign surface is this file's
 // entire job.
 
-use crate::lua::abi::{lua_CFunction, lua_Integer, lua_Number, lua_State};
-use crate::os::libc::size_t;
+use crate::abi::{lua_CFunction, lua_Integer, lua_Number, lua_State};
 use uv::uv_loop_t;
 
 /// "Return every value the call produced", for `lua_pcall`/`lua_call`.
@@ -60,7 +59,7 @@ unsafe extern "C-unwind" {
     pub fn luaL_checklstring(
         L: *mut lua_State,
         numArg: ::core::ffi::c_int,
-        l: *mut size_t,
+        l: *mut usize,
     ) -> *const ::core::ffi::c_char;
     pub fn luaL_checknumber(L: *mut lua_State, numArg: ::core::ffi::c_int) -> lua_Number;
     pub fn luaL_checktype(L: *mut lua_State, narg: ::core::ffi::c_int, t: ::core::ffi::c_int);
@@ -82,7 +81,7 @@ unsafe extern "C-unwind" {
     pub fn luaL_loadbuffer(
         L: *mut lua_State,
         buff: *const ::core::ffi::c_char,
-        sz: size_t,
+        sz: usize,
         name: *const ::core::ffi::c_char,
     ) -> ::core::ffi::c_int;
     pub fn luaL_newmetatable(
@@ -109,9 +108,9 @@ unsafe extern "C-unwind" {
     pub fn lua_iscfunction(L: *mut lua_State, idx: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn lua_isnumber(L: *mut lua_State, idx: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn lua_isstring(L: *mut lua_State, idx: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn lua_newuserdata(L: *mut lua_State, sz: size_t) -> *mut ::core::ffi::c_void;
+    pub fn lua_newuserdata(L: *mut lua_State, sz: usize) -> *mut ::core::ffi::c_void;
     pub fn lua_next(L: *mut lua_State, idx: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn lua_objlen(L: *mut lua_State, idx: ::core::ffi::c_int) -> size_t;
+    pub fn lua_objlen(L: *mut lua_State, idx: ::core::ffi::c_int) -> usize;
     pub fn lua_pcall(
         L: *mut lua_State,
         nargs: ::core::ffi::c_int,
@@ -122,7 +121,7 @@ unsafe extern "C-unwind" {
     pub fn lua_pushcclosure(L: *mut lua_State, fn_0: lua_CFunction, n: ::core::ffi::c_int);
     pub fn lua_pushinteger(L: *mut lua_State, n: lua_Integer);
     pub fn lua_pushlightuserdata(L: *mut lua_State, p: *mut ::core::ffi::c_void);
-    pub fn lua_pushlstring(L: *mut lua_State, s: *const ::core::ffi::c_char, l: size_t);
+    pub fn lua_pushlstring(L: *mut lua_State, s: *const ::core::ffi::c_char, l: usize);
     pub fn lua_pushnil(L: *mut lua_State);
     pub fn lua_pushnumber(L: *mut lua_State, n: lua_Number);
     pub fn lua_pushvalue(L: *mut lua_State, idx: ::core::ffi::c_int);
@@ -148,7 +147,7 @@ unsafe extern "C-unwind" {
     pub fn lua_tolstring(
         L: *mut lua_State,
         idx: ::core::ffi::c_int,
-        len: *mut size_t,
+        len: *mut usize,
     ) -> *const ::core::ffi::c_char;
     pub fn lua_tonumber(L: *mut lua_State, idx: ::core::ffi::c_int) -> lua_Number;
     pub fn lua_topointer(L: *mut lua_State, idx: ::core::ffi::c_int) -> *const ::core::ffi::c_void;

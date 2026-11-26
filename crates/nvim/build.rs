@@ -245,15 +245,11 @@ fn main() {
         );
     }
 
-    // Static archives from the deps prefix, in neovim's link order. `luv`
-    // depends on `uv`, `luajit` on `m`, so ordering matters for the static
-    // linker.
-    for lib in ["luv", "lpeg", "tree-sitter", "luajit-5.1"] {
-        println!("cargo:rustc-link-lib=static={lib}");
-    }
+    // The one static archive that is the editor's own to link. LuaJIT, luv
+    // and lpeg are `nvim-luajit`'s and libuv is `nvim-uv`'s.
+    println!("cargo:rustc-link-lib=static=tree-sitter");
 
-    // System libraries, as neovim links them. libuv itself is `nvim-uv`'s to
-    // link; as a dependency's library it lands after `luv`, which needs it.
+    // System libraries, as neovim links them.
     println!("cargo:rustc-link-lib=dylib=m");
     println!("cargo:rustc-link-lib=dylib=util");
     println!("cargo:rustc-link-lib=dylib=dl");

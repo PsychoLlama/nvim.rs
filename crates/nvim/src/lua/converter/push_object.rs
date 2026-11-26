@@ -12,13 +12,14 @@
 #![forbid(unsafe_code)]
 
 use super::{TYPE_IDX_VALUE, VAL_IDX_VALUE};
-use crate::lua::abi::lua_Number;
-use crate::lua::stack::{At, Stack};
+use crate::lua::refs::StackRefs;
 use crate::narrow::number_as_int;
 use crate::types::{
     ApiDict, ApiString, Array, Boolean, Float, Handle, Integer, OBJECT_TYPE_FLOAT, Object,
     ObjectType,
 };
+use luajit::abi::lua_Number;
+use luajit::stack::{At, Stack};
 
 /// Push the key a special table's type tag is stored under.
 #[inline]

@@ -1,0 +1,36 @@
+[package]
+name = "nvim-luajit"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "LuaJIT's C API (with luv's and lpeg's entry points) and a typed, balance-checked view of its stack"
+license = "Apache-2.0"
+links = "luajit-5.1"
+build = "build.rs"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "luajit"
+
+[dependencies]
+# `luv_set_loop` takes libuv's loop, and luv's archive needs libuv's after
+# it on the link line, which a dependency's library is.
+nvim-uv = { path = "../uv" }
+
+# See crates/nvim/Cargo.toml for each of these. Unsafe code is denied and
+# each file that declares or calls the C API allows it back.
+# `scripts/ratchet.py` holds that placement (`UNSAFE_PLACED_SRCS`).
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

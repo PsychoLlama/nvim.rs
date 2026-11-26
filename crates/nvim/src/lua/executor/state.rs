@@ -28,12 +28,10 @@ use super::{
 };
 use crate::global_cell::GlobalCell;
 use crate::guard::Restore;
-use crate::lua::abi::lua_State;
 use crate::lua::converter::binding::add_api_functions;
 use crate::lua::converter::init_types;
-use crate::lua::ffi::{lua_close, luaL_newstate, luaL_openlibs};
 use crate::lua::mpack::luaopen_mpack;
-use crate::lua::stack::{At, Stack};
+use crate::lua::refs::StackRefs;
 use crate::lua::stdlib::{add_editor_stdlib, share_module};
 use crate::lua::treesitter::nlua_treesitter_init;
 use crate::lua::xdiff::diff_function;
@@ -41,6 +39,9 @@ use crate::os::cshim::gettext;
 use crate::profile::startup_timing;
 use crate::runtime::runtime_search_path_validate;
 use crate::startup::os_exit;
+use luajit::abi::lua_State;
+use luajit::ffi::{lua_close, luaL_newstate, luaL_openlibs};
+use luajit::stack::{At, Stack};
 use uv::uv_thread_t;
 use uv::{uv_thread_equal, uv_thread_self};
 

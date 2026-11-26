@@ -44,7 +44,6 @@ use crate::highlight_group::{
     set_hl_group, syn_check_group, syn_id2name, syn_ns_id2attr,
 };
 use crate::lua::executor::{LuaRetMode, nlua_call_ref_reporting};
-use crate::lua::ffi::LUA_NOREF;
 use crate::option::check_blending;
 use crate::option::vars::p_pb;
 use crate::popupmenu::pum_drawn;
@@ -55,6 +54,7 @@ use crate::types::{ApiString, NS, Object};
 use crate::winlayer::Win;
 use core::ffi::c_int;
 use core::hash::BuildHasherDefault;
+use luajit::ffi::LUA_NOREF;
 use std::collections::HashMap;
 use std::hash::DefaultHasher;
 

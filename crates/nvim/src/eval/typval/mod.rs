@@ -11,7 +11,6 @@ use crate::eval::{callback_call, callback_from_typval, func_equal, var2fpos};
 use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
 use crate::lua::executor::release_luaref;
-use crate::lua::ffi::LUA_NOREF;
 use crate::mbyte::VimConv;
 use crate::message::emsg;
 use crate::message::state::DID_EMSG;
@@ -28,6 +27,7 @@ use crate::types::{
     VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NO_SCOPE, VAR_NUMBER,
     VAR_PARTIAL, VAR_SPECIAL, VAR_STRING, VAR_UNKNOWN, VarLock, VarNumber,
 };
+use luajit::ffi::LUA_NOREF;
 
 // The carve of the transpiled module; see each child's docs.
 mod access;

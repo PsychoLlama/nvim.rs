@@ -42,7 +42,7 @@
 //! `vim.mpack`'s userdata too.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/stack/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/luajit/src/stack/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::any::TypeId;
@@ -52,8 +52,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use super::{At, Check, Raise, Stack};
-use crate::lua::abi::lua_State;
-use crate::lua::ffi::{lua_getfenv, lua_newuserdata, lua_setfenv, luaL_testudata};
+use crate::abi::lua_State;
+use crate::ffi::{lua_getfenv, lua_newuserdata, lua_setfenv, luaL_testudata};
 
 /// A Rust value Lua holds as full userdata, under a metatable of its own.
 ///
@@ -101,6 +101,7 @@ impl CollectedMark {
     /// keeps the userdatum reachable (its environment refers to it), so the
     /// collector has not freed it. A `__gc`, by hand or by the collector,
     /// only sets the record.
+    #[inline]
     pub unsafe fn is_collected(self) -> bool {
         // SAFETY: the caller's; nothing holds a reference to the block
         // while this reads (each access re-derives its own from the block
@@ -197,6 +198,7 @@ impl Stack {
 
     /// Push the environment table of the userdata (or function, or thread)
     /// at `at`: `lua_getfenv`.
+    #[inline]
     pub fn push_environment(&mut self, at: At) {
         unsafe { lua_getfenv(self.l(), at.0) };
     }
@@ -204,6 +206,7 @@ impl Stack {
     /// Pop the table on top and make it the environment of the userdata (or
     /// function, or thread) at `at`: `lua_setfenv`. `false` when the value
     /// there can have none (the table is popped all the same).
+    #[inline]
     pub fn set_environment(&mut self, at: At) -> bool {
         soundness_check!(self.depth() >= 1, "a view sets an environment it pushed");
         unsafe { lua_setfenv(self.l(), at.0) != 0 }
@@ -211,6 +214,7 @@ impl Stack {
 
     /// Push a full userdata of no bytes and no metatable: a value that is
     /// equal only to itself, for a sentinel such as `vim.NIL`.
+    #[inline]
     pub fn new_empty_userdata(&mut self) {
         unsafe { lua_newuserdata(self.l(), 0) };
     }

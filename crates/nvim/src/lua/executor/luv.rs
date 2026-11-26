@@ -24,11 +24,11 @@ use std::io::Write;
 
 use super::{LuvError, fast_pcall, nlua_init_state, report_luv_error};
 use crate::event::r#loop::{main_loop_raw, schedule_deferred_job};
-use crate::lua::abi::{lua_CFunction, lua_State};
-use crate::lua::ffi::{LUA_MULTRET, lua_close, luaopen_luv, luv_set_loop};
-use crate::lua::stack::{At, Stack};
 use crate::message::E_OUTOFMEM;
 use ::libc::pthread_exit;
+use luajit::abi::{lua_CFunction, lua_State};
+use luajit::ffi::{LUA_MULTRET, lua_close, luaopen_luv, luv_set_loop};
+use luajit::stack::{At, Stack};
 
 unsafe extern "C" {
     fn luv_set_callback(L: *mut lua_State, pcall: luv_CFpcall);

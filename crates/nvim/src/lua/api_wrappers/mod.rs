@@ -143,5 +143,6 @@ use crate::lua::converter::{
     push_keydict, push_object, push_string,
 };
 use crate::lua::executor::ActiveState;
-use crate::lua::stack::{At, Stack};
+use crate::lua::refs::StackRefs;
 use crate::types::Error;
+use luajit::stack::{At, Stack};

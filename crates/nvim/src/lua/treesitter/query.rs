@@ -15,9 +15,9 @@ use core::ptr::NonNull;
 
 use super::lang::check_language;
 use super::*;
-use crate::lua::stack::Raise;
 use crate::lua::state::TSLUA_QUERY_PARSE_COUNT;
-use crate::lua_functions;
+use luajit::lua_functions;
+use luajit::stack::Raise;
 
 /// A compiled query, as its userdatum owns it. Empty once collected.
 #[derive(Default, Debug)]

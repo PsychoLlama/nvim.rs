@@ -89,17 +89,15 @@
 //! Rust half is written to fail exactly when the C half does.
 //!
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/stack/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/luajit/src/stack/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::deref::deref_to_field;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 
-use crate::lua::abi::{lua_Integer, lua_Number, lua_State};
-use crate::lua::executor::release_luaref;
-use crate::lua::ffi::{
+use crate::abi::{lua_Integer, lua_Number, lua_State};
+use crate::ffi::{
     LUA_GLOBALSINDEX, LUA_REGISTRYINDEX, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TLIGHTUSERDATA, LUA_TNIL,
     LUA_TNONE, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE, LUA_TTHREAD, LUA_TUSERDATA, lua_checkstack,
     lua_concat, lua_createtable, lua_getfield, lua_getmetatable, lua_gettable, lua_gettop,
@@ -108,12 +106,8 @@ use crate::lua::ffi::{
     lua_pushnumber, lua_pushvalue, lua_rawequal, lua_rawget, lua_rawgeti, lua_rawset, lua_rawseti,
     lua_remove, lua_replace, lua_setfield, lua_setmetatable, lua_settable, lua_settop,
     lua_toboolean, lua_tointeger, lua_tolstring, lua_tonumber, lua_topointer, lua_type,
-    lua_typename, luaL_loadbuffer, luaL_newmetatable, luaL_ref, luaL_unref,
+    lua_typename, luaL_loadbuffer, luaL_newmetatable,
 };
-use crate::lua::state::MAIN_REFS;
-use crate::os::libc::size_t;
-use crate::types::LuaRef;
-use std::sync::atomic::Ordering;
 
 /// A check the soundness of a `Stack` operation rests on: an operation
 /// that consumes values off the top consumes values its view pushed.
@@ -133,7 +127,7 @@ mod userdata;
 
 pub use self::debug::Frame;
 use self::dispatch::Check;
-pub(crate) use self::dispatch::dispatch_entry;
+pub use self::dispatch::dispatch_entry;
 pub use self::dispatch::{Dispatch, Function, Raise};
 pub use self::userdata::{CollectedMark, Userdata};
 
@@ -164,28 +158,33 @@ impl At {
     pub const GLOBALS: At = At(LUA_GLOBALSINDEX);
 
     /// The slot `n` down from the top: `from_top(1)` is [`At::TOP`].
+    #[inline]
     pub const fn from_top(n: c_int) -> At {
         At(-n)
     }
 
     /// A C function's `n`th argument, counting from 1; also any absolute slot.
+    #[inline]
     pub const fn arg(n: c_int) -> At {
         At(n)
     }
 
     /// Upvalue `n` of the running C closure, counting from 1:
     /// `lua_upvalueindex(n)`.
+    #[inline]
     pub const fn upvalue(n: c_int) -> At {
         At(LUA_GLOBALSINDEX - n)
     }
 
     /// The slot `n` above this absolute one.
+    #[inline]
     pub const fn above(self, n: c_int) -> At {
         debug_assert!(self.0 > 0, "only an absolute slot has a fixed neighbour");
         At(self.0 + n)
     }
 
     /// The raw index, for the `lua_*` calls that have not moved here yet.
+    #[inline]
     pub const fn index(self) -> c_int {
         self.0
     }
@@ -233,25 +232,6 @@ impl Kind {
     }
 }
 
-/// A reference into the main state's registry that this value owns, made by
-/// [`Stack::take_reference`]. Dropping it gives the reference back, so every
-/// way out of the frame that took it releases it exactly once.
-#[derive(Debug)]
-pub struct OwnedLuaRef(LuaRef);
-
-impl OwnedLuaRef {
-    /// The reference, for a callee that copies what it keeps.
-    pub fn get(&self) -> LuaRef {
-        self.0
-    }
-}
-
-impl Drop for OwnedLuaRef {
-    fn drop(&mut self) {
-        release_luaref(self.0);
-    }
-}
-
 /// A [`Stack::pcall`] or [`Stack::load`] that failed: LuaJIT's status code.
 /// The error value is on top of the stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,6 +252,10 @@ pub struct Stack {
     base: c_int,
 }
 
+// Every method here is `#[inline]`: each is one LuaJIT call and a check,
+// and its callers are in another crate, where a body without the attribute
+// is a call. Out of line they cost the Lua-heavy paths 1.5 % instructions
+// (converters, the API bindings); the workspace builds without LTO.
 impl Stack {
     /// A `Stack` over the whole of `state`'s current frame.
     ///
@@ -280,6 +264,7 @@ impl Stack {
     /// reference bookkeeping installed), on the thread that runs it, and it
     /// outlives the returned `Stack`; no other view over the same frame is
     /// in use while this one lives, but the ones it lends.
+    #[inline]
     pub unsafe fn from_raw(state: *mut lua_State) -> Stack {
         debug_assert!(!state.is_null(), "a Stack over no Lua state");
         Stack {
@@ -297,6 +282,7 @@ impl Stack {
     /// As [`Stack::from_raw`], except that views over the same frame may be
     /// live: none is used until this one is gone (a closure is how the
     /// editor's main-state view keeps that order).
+    #[inline]
     pub unsafe fn above_top(state: *mut lua_State) -> Stack {
         // SAFETY: the caller's promise.
         let mut stack = unsafe { Stack::from_raw(state) };
@@ -305,6 +291,7 @@ impl Stack {
     }
 
     /// The raw state, for the callees that still take one.
+    #[inline]
     pub fn lua_state(&self) -> *mut lua_State {
         self.state.as_ptr()
     }
@@ -318,6 +305,7 @@ impl Stack {
     /// The slot below this view's first own one, as an absolute index:
     /// `At(0)` for a view over the whole frame. [`Stack::set_top`] to it
     /// drops everything this view owns.
+    #[inline]
     pub fn base(&self) -> At {
         At(self.base)
     }
@@ -327,6 +315,7 @@ impl Stack {
     /// one, but not drop or move `at` or anything below, and it lends the
     /// strings there for as long as this view's borrow
     /// ([`Above::check_c_string_below`]).
+    #[inline]
     pub fn above(&mut self, at: At) -> Above<'_> {
         let base = self.absolute(at).0;
         if base < self.base {
@@ -383,6 +372,7 @@ impl Stack {
     /// with LuaJIT's own `lua_gettop`: a LuaJIT built with another
     /// `lua_State` layout (32-bit references, say) fails here, when the
     /// state is made, rather than misreading every balance check after.
+    #[inline]
     pub fn check_state_layout(&mut self) {
         self.push_nil();
         self.push_nil();
@@ -397,6 +387,7 @@ impl Stack {
     }
 
     /// The absolute form of `at` (a pseudo-index stays as it is).
+    #[inline]
     pub fn absolute(&self, at: At) -> At {
         if at.0 < 0 && at.0 > LUA_REGISTRYINDEX {
             At(self.top().0 + at.0 + 1)
@@ -407,6 +398,7 @@ impl Stack {
 
     /// Make `at` the top: drop what is above it, or pad with nils. `at` is
     /// this view's base or above it.
+    #[inline]
     pub fn set_top(&mut self, at: At) {
         let at = self.absolute(at).0;
         if at < self.base {
@@ -433,18 +425,21 @@ impl Stack {
     }
 
     /// Move the top value down to `at`, shifting what was there up.
+    #[inline]
     pub fn insert(&mut self, at: At) {
         let at = self.own(at);
         unsafe { lua_insert(self.l(), at) };
     }
 
     /// Remove the value at `at`, shifting what was above it down.
+    #[inline]
     pub fn remove(&mut self, at: At) {
         let at = self.own(at);
         unsafe { lua_remove(self.l(), at) };
     }
 
     /// Pop the top value into `at`.
+    #[inline]
     pub fn replace(&mut self, at: At) {
         let at = self.own(at);
         unsafe { lua_replace(self.l(), at) };
@@ -452,6 +447,7 @@ impl Stack {
 
     /// `lua_checkstack(L, slots)`: make sure `slots` more values fit above
     /// the top, answering whether they do.
+    #[inline]
     pub fn reserve(&mut self, slots: c_int) -> bool {
         unsafe { lua_checkstack(self.l(), slots) != 0 }
     }
@@ -459,42 +455,50 @@ impl Stack {
     // -- reading slots ----------------------------------------------------
 
     /// What kind of value `at` holds.
+    #[inline]
     pub fn kind(&self, at: At) -> Kind {
         Kind::from_raw(unsafe { lua_type(self.l(), at.0) })
     }
 
     /// Whether `at` holds nil.
+    #[inline]
     pub fn is_nil(&self, at: At) -> bool {
         self.kind(at) == Kind::Nil
     }
 
     /// Whether `at` is past the top, or holds nil.
+    #[inline]
     pub fn is_none_or_nil(&self, at: At) -> bool {
         matches!(self.kind(at), Kind::None | Kind::Nil)
     }
 
     /// Whether `at` holds a number, or a string that converts to one.
+    #[inline]
     pub fn is_number(&self, at: At) -> bool {
         unsafe { lua_isnumber(self.l(), at.0) != 0 }
     }
 
     /// Whether `at` holds a string, or a number (which converts to one).
+    #[inline]
     pub fn is_string(&self, at: At) -> bool {
         unsafe { lua_isstring(self.l(), at.0) != 0 }
     }
 
     /// The value's truthiness: false only for nil and `false`.
+    #[inline]
     pub fn to_boolean(&self, at: At) -> bool {
         unsafe { lua_toboolean(self.l(), at.0) != 0 }
     }
 
     /// The value as a number; 0 when it is neither a number nor a numeric
     /// string.
+    #[inline]
     pub fn to_number(&self, at: At) -> lua_Number {
         unsafe { lua_tonumber(self.l(), at.0) }
     }
 
     /// The value as an integer (truncated); 0 when it is not a number.
+    #[inline]
     pub fn to_integer(&self, at: At) -> lua_Integer {
         unsafe { lua_tointeger(self.l(), at.0) }
     }
@@ -505,6 +509,7 @@ impl Stack {
     /// (which would derail a `lua_next` walking the table it is a key of).
     /// The bytes are borrowed for as long as the `Stack` is; copy them before
     /// popping the slot.
+    #[inline]
     pub fn string(&self, at: At) -> Option<&[u8]> {
         if self.kind(at) != Kind::String {
             return None;
@@ -514,8 +519,9 @@ impl Stack {
 
     /// The bytes of `at` converted to a string, as `lua_tolstring` does: a
     /// number is converted *in place*. `None` for any other kind.
+    #[inline]
     pub fn to_bytes(&mut self, at: At) -> Option<&[u8]> {
-        let mut len: size_t = 0;
+        let mut len: usize = 0;
         let bytes = unsafe { lua_tolstring(self.l(), at.0, &raw mut len) };
         if bytes.is_null() {
             return None;
@@ -527,6 +533,7 @@ impl Stack {
 
     /// The string at `at` as the C string `lua_tostring` answers: cut at its
     /// first NUL. `None` for any other kind, as [`Stack::string`].
+    #[inline]
     pub fn c_string(&self, at: At) -> Option<&CStr> {
         if self.kind(at) != Kind::String {
             return None;
@@ -539,11 +546,12 @@ impl Stack {
 
     /// [`Stack::string`] with the terminating NUL every Lua string carries
     /// after its bytes, for a reader that walks it as C strings.
+    #[inline]
     pub fn string_with_nul(&self, at: At) -> Option<&[u8]> {
         if self.kind(at) != Kind::String {
             return None;
         }
-        let mut len: size_t = 0;
+        let mut len: usize = 0;
         let bytes = unsafe { lua_tolstring(self.l(), at.0, &raw mut len) };
         // SAFETY: a Lua string is `len` bytes and a NUL, alive while its slot
         // is, which the borrow of `self` keeps.
@@ -552,7 +560,7 @@ impl Stack {
 
     /// [`Stack::string`] for a slot already known to hold a string.
     fn string_bytes(&self, at: At) -> &[u8] {
-        let mut len: size_t = 0;
+        let mut len: usize = 0;
         let bytes = unsafe { lua_tolstring(self.l(), at.0, &raw mut len) };
         debug_assert!(!bytes.is_null());
         // SAFETY: as in `to_bytes`; `lua_tolstring` on a string converts
@@ -561,23 +569,27 @@ impl Stack {
     }
 
     /// Whether the two slots hold the very same value, metamethods aside.
+    #[inline]
     pub fn raw_equal(&self, a: At, b: At) -> bool {
         unsafe { lua_rawequal(self.l(), a.0, b.0) != 0 }
     }
 
     /// `#value` without metamethods: a string's length, a table's border,
     /// a userdata's size.
+    #[inline]
     pub fn raw_len(&self, at: At) -> usize {
         unsafe { lua_objlen(self.l(), at.0) }
     }
 
     /// The value's identity, for a table, function, thread or userdata;
     /// null for anything else. Only ever compared, never dereferenced.
+    #[inline]
     pub fn identity(&self, at: At) -> *const c_void {
         unsafe { lua_topointer(self.l(), at.0) }
     }
 
     /// The name of `kind`, as Lua's own messages spell it.
+    #[inline]
     pub fn kind_name(&self, kind: Kind) -> &'static CStr {
         // SAFETY: `lua_typename` answers a static, NUL-terminated name for
         // every kind, `LUA_TNONE` included.
@@ -586,23 +598,28 @@ impl Stack {
 
     // -- pushing ----------------------------------------------------------
 
+    #[inline]
     pub fn push_nil(&mut self) {
         unsafe { lua_pushnil(self.l()) };
     }
 
+    #[inline]
     pub fn push_boolean(&mut self, value: bool) {
         unsafe { lua_pushboolean(self.l(), c_int::from(value)) };
     }
 
+    #[inline]
     pub fn push_number(&mut self, value: lua_Number) {
         unsafe { lua_pushnumber(self.l(), value) };
     }
 
+    #[inline]
     pub fn push_integer(&mut self, value: lua_Integer) {
         unsafe { lua_pushinteger(self.l(), value) };
     }
 
     /// Push `bytes` as a Lua string, which copies them — NULs included.
+    #[inline]
     pub fn push_bytes(&mut self, bytes: &[u8]) {
         // An empty slice may dangle, which `lua_pushlstring` does not mind
         // for zero bytes, but a null pointer it would.
@@ -610,17 +627,20 @@ impl Stack {
     }
 
     /// Push a copy of the value at `at`.
+    #[inline]
     pub fn push_value(&mut self, at: At) {
         unsafe { lua_pushvalue(self.l(), at.0) };
     }
 
     /// Push `function` as a Lua function with no upvalues.
+    #[inline]
     pub fn push_function(&mut self, function: CFunction) {
         self.push_closure(function, 0);
     }
 
     /// Push `function` as a C closure over the top `upvalues` values, which it
     /// pops; the closure reads them back through [`At::upvalue`].
+    #[inline]
     pub fn push_closure(&mut self, function: CFunction, upvalues: c_int) {
         unsafe { lua_pushcclosure(self.l(), Some(function), upvalues) };
     }
@@ -630,18 +650,21 @@ impl Stack {
     // Clippy reads the pointer reaching an FFI call as a dereference; Lua
     // only stores it.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
+    #[inline]
     pub fn push_light_userdata(&mut self, pointer: *mut c_void) {
         unsafe { lua_pushlightuserdata(self.l(), pointer) };
     }
 
     /// Push a fresh table with room for `array` sequence and `record` keyed
     /// entries.
+    #[inline]
     pub fn new_table(&mut self, array: usize, record: usize) {
         let (array, record) = (saturate(array), saturate(record));
         unsafe { lua_createtable(self.l(), array, record) };
     }
 
     /// Concatenate the top `n` values into one string, as `..` does.
+    #[inline]
     pub fn concat(&mut self, n: c_int) {
         soundness_check!(self.depth() >= n, "consumes a slot below the base");
         unsafe { lua_concat(self.l(), n) };
@@ -650,17 +673,20 @@ impl Stack {
     // -- tables -----------------------------------------------------------
 
     /// Push `table[key]` for the table at `at`, metamethods included.
+    #[inline]
     pub fn get_field(&mut self, at: At, key: &CStr) {
         unsafe { lua_getfield(self.l(), at.0, key.as_ptr()) };
     }
 
     /// Pop a value into `table[key]` for the table at `at`.
+    #[inline]
     pub fn set_field(&mut self, at: At, key: &CStr) {
         soundness_check!(self.depth() >= 1, "consumes a slot below the base");
         unsafe { lua_setfield(self.l(), at.0, key.as_ptr()) };
     }
 
     /// Pop a key and push `table[key]`, metamethods included.
+    #[inline]
     pub fn get_table(&mut self, at: At) {
         soundness_check!(self.depth() >= 1, "consumes a slot below the base");
         unsafe { lua_gettable(self.l(), at.0) };
@@ -668,29 +694,34 @@ impl Stack {
 
     /// Pop a value and a key and set `table[key] = value`, metamethods
     /// included.
+    #[inline]
     pub fn set_table(&mut self, at: At) {
         soundness_check!(self.depth() >= 2, "consumes a slot below the base");
         unsafe { lua_settable(self.l(), at.0) };
     }
 
     /// [`Stack::get_table`] without metamethods.
+    #[inline]
     pub fn raw_get(&mut self, at: At) {
         soundness_check!(self.depth() >= 1, "consumes a slot below the base");
         unsafe { lua_rawget(self.l(), at.0) };
     }
 
     /// [`Stack::set_table`] without metamethods.
+    #[inline]
     pub fn raw_set(&mut self, at: At) {
         soundness_check!(self.depth() >= 2, "consumes a slot below the base");
         unsafe { lua_rawset(self.l(), at.0) };
     }
 
     /// Push `table[n]`, without metamethods.
+    #[inline]
     pub fn raw_get_index(&mut self, at: At, n: c_int) {
         unsafe { lua_rawgeti(self.l(), at.0, n) };
     }
 
     /// Pop a value into `table[n]`, without metamethods.
+    #[inline]
     pub fn raw_set_index(&mut self, at: At, n: c_int) {
         soundness_check!(self.depth() >= 1, "consumes a slot below the base");
         unsafe { lua_rawseti(self.l(), at.0, n) };
@@ -698,11 +729,13 @@ impl Stack {
 
     /// Push the metatable of the value at `at` and answer `true`, or push
     /// nothing and answer `false` when it has none.
+    #[inline]
     pub fn get_metatable(&mut self, at: At) -> bool {
         unsafe { lua_getmetatable(self.l(), at.0) != 0 }
     }
 
     /// Pop a table and make it the metatable of the value at `at`.
+    #[inline]
     pub fn set_metatable(&mut self, at: At) {
         soundness_check!(self.depth() >= 1, "consumes a slot below the base");
         unsafe { lua_setmetatable(self.l(), at.0) };
@@ -714,23 +747,27 @@ impl Stack {
     ///
     /// The key left below the value is what the next step pops, so it must
     /// not be converted in place in between — [`Stack::string`] never does.
+    #[inline]
     pub fn next(&mut self, at: At) -> bool {
         soundness_check!(self.depth() >= 1, "consumes a slot below the base");
         unsafe { lua_next(self.l(), at.0) != 0 }
     }
 
     /// Push the global `name`.
+    #[inline]
     pub fn get_global(&mut self, name: &CStr) {
         self.get_field(At::GLOBALS, name);
     }
 
     /// Pop a value into the global `name`.
+    #[inline]
     pub fn set_global(&mut self, name: &CStr) {
         self.set_field(At::GLOBALS, name);
     }
 
     /// Set each `(name, function)` as a field of the table on top, as
     /// `luaL_register(L, NULL, ..)` does.
+    #[inline]
     pub fn register(&mut self, functions: &[(&CStr, CFunction)]) {
         for &(name, function) in functions {
             self.push_function(function);
@@ -740,6 +777,7 @@ impl Stack {
 
     /// Push the registry metatable called `name`, creating it when it does
     /// not exist yet; `true` when it was created.
+    #[inline]
     pub fn new_metatable(&mut self, name: &CStr) -> bool {
         unsafe { luaL_newmetatable(self.l(), name.as_ptr()) != 0 }
     }
@@ -747,51 +785,9 @@ impl Stack {
     // -- the registry -----------------------------------------------------
 
     /// Push what `reference` refers to (nil for `LUA_NOREF`/`LUA_REFNIL`).
-    pub fn push_reference(&mut self, reference: LuaRef) {
+    #[inline]
+    pub fn push_reference(&mut self, reference: c_int) {
         self.raw_get_index(At::REGISTRY, reference);
-    }
-
-    /// A new reference to the value at `at`, counted in the editor's
-    /// reference bookkeeping. The caller owns it and gives it back with
-    /// [`Stack::unreference`] (or by dropping the value that holds it).
-    ///
-    /// Only a *positive* reference counts: `LUA_REFNIL` and `LUA_NOREF` are
-    /// sentinels, not registry entries.
-    pub fn reference(&mut self, at: At) -> LuaRef {
-        self.push_value(at);
-        let reference = unsafe { luaL_ref(self.l(), LUA_REGISTRYINDEX) };
-        if reference > 0 {
-            MAIN_REFS.ref_count.fetch_add(1, Ordering::Relaxed);
-        }
-        reference
-    }
-
-    /// Give `reference` back. A sentinel is a no-op.
-    pub fn unreference(&mut self, reference: LuaRef) {
-        if reference > 0 {
-            MAIN_REFS.ref_count.fetch_sub(1, Ordering::Relaxed);
-            unsafe { luaL_unref(self.l(), LUA_REGISTRYINDEX, reference) };
-        }
-    }
-
-    /// Pop the value on top as a reference the result owns: dropping it
-    /// gives the reference back.
-    pub fn take_reference(&mut self) -> OwnedLuaRef {
-        let reference = self.reference(At::TOP);
-        self.pop(1);
-        OwnedLuaRef(reference)
-    }
-
-    /// Push `vim.NIL`, the userdata Lua code sees for a Vimscript or API nil.
-    pub fn push_vim_nil(&mut self) {
-        let reference = MAIN_REFS.nil_ref.load(Ordering::Relaxed);
-        self.push_reference(reference);
-    }
-
-    /// Push the metatable `vim.empty_dict()` marks an empty dictionary with.
-    pub fn push_empty_dict_metatable(&mut self) {
-        let reference = MAIN_REFS.empty_dict_ref.load(Ordering::Relaxed);
-        self.push_reference(reference);
     }
 
     // -- calling ----------------------------------------------------------
@@ -801,6 +797,7 @@ impl Stack {
     ///
     /// On failure the error value is on top and [`LuaFailed`] carries the
     /// status. `handler`, when given, is the message handler's slot.
+    #[inline]
     pub fn pcall(
         &mut self,
         args: c_int,
@@ -821,6 +818,7 @@ impl Stack {
     /// Compile `chunk` and push it as a function, or push the error message.
     /// `name` is the chunk name its messages carry; with none, LuaJIT names
     /// it after the text (or a bytecode chunk keeps its own).
+    #[inline]
     pub fn load(&mut self, chunk: &[u8], name: Option<&CStr>) -> Result<(), LuaFailed> {
         let text = chunk.as_ptr().cast::<c_char>();
         let name = name.map_or(ptr::null(), CStr::as_ptr);
@@ -834,6 +832,7 @@ impl Stack {
 
     /// `luaL_checkinteger`: the argument at `at` as an integer, or the error
     /// LuaJIT raises for it.
+    #[inline]
     pub fn check_integer(&self, at: At) -> Result<lua_Integer, Raise> {
         let value = self.to_integer(at);
         // `luaL_checkinteger`'s own test: zero is ambiguous, so ask again.
@@ -844,6 +843,7 @@ impl Stack {
     }
 
     /// `luaL_checknumber`.
+    #[inline]
     pub fn check_number(&self, at: At) -> Result<lua_Number, Raise> {
         let value = self.to_number(at);
         if value == 0.0 && !self.is_number(at) {
@@ -854,8 +854,9 @@ impl Stack {
 
     /// `luaL_checklstring`: the argument's bytes, converting a number in
     /// place as LuaJIT does.
+    #[inline]
     pub fn check_bytes(&mut self, at: At) -> Result<&[u8], Raise> {
-        let mut len: size_t = 0;
+        let mut len: usize = 0;
         let bytes = unsafe { lua_tolstring(self.l(), at.0, &raw mut len) };
         if bytes.is_null() {
             return Err(Raise::check(at, Check::String));
@@ -866,6 +867,7 @@ impl Stack {
     }
 
     /// `luaL_checktype`.
+    #[inline]
     pub fn check_kind(&self, at: At, kind: Kind) -> Result<(), Raise> {
         if self.kind(at) != kind {
             return Err(Raise::check(at, Check::Kind(kind)));
@@ -908,11 +910,12 @@ impl<'a> Above<'a> {
     /// NUL) and its full length, a number converted in place. Lent for as
     /// long as the lending view's borrow, which no view above can end: the
     /// slot is not theirs to drop.
+    #[inline]
     pub fn check_c_string_below(&self, at: At) -> Result<(&'a CStr, usize), Raise> {
         if at.0 <= 0 || at.0 > self.stack.base {
             below_base();
         }
-        let mut len: size_t = 0;
+        let mut len: usize = 0;
         let bytes = unsafe { lua_tolstring(self.stack.l(), at.0, &raw mut len) };
         if bytes.is_null() {
             return Err(Raise::check(at, Check::String));
@@ -927,6 +930,7 @@ impl<'a> Above<'a> {
 impl<'a> Above<'a> {
     /// `luaL_checklstring` on `at`, a slot at or below this view's base, as
     /// bytes: [`Above::check_c_string_below`] without the cut at a NUL.
+    #[inline]
     pub fn check_bytes_below(&self, at: At) -> Result<&'a [u8], Raise> {
         let (string, len) = self.check_c_string_below(at)?;
         // SAFETY: a Lua string's `len` bytes from its start, alive as long
@@ -935,7 +939,21 @@ impl<'a> Above<'a> {
     }
 }
 
-deref_to_field!(Above<'_> => mut Stack, stack);
+impl core::ops::Deref for Above<'_> {
+    type Target = Stack;
+
+    #[inline(always)]
+    fn deref(&self) -> &Stack {
+        &self.stack
+    }
+}
+
+impl core::ops::DerefMut for Above<'_> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut Stack {
+        &mut self.stack
+    }
+}
 
 /// A view tried to drop or move a slot at or below its base: one an outer
 /// view owns, and may have lent out. Nothing safe can follow.

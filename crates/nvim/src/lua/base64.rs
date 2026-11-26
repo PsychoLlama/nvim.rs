@@ -8,8 +8,8 @@
 use core::ffi::c_int;
 
 use crate::base64::{decode, encode};
-use crate::lua::stack::{At, Kind, Raise, Stack};
-use crate::lua_functions;
+use luajit::lua_functions;
+use luajit::stack::{At, Kind, Raise, Stack};
 
 lua_functions! {
     /// `vim.base64`.

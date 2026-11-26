@@ -20,9 +20,9 @@ use crate::api_error;
 use crate::ex_getln::get_text_locked_msg;
 use crate::lua::api_wrappers::BINDINGS;
 use crate::lua::executor::nlua_is_deferred_safe;
-use crate::lua::stack::{At, CFunction, Dispatch, Raise, Stack, dispatch_entry};
 use crate::message::{E_FAST_API_DISABLED, E_TEXTLOCK};
 use crate::types::{ERROR_TYPE_VALIDATION, Error};
+use luajit::stack::{At, CFunction, Dispatch, Raise, Stack, dispatch_entry};
 
 /// How a result goes back to Lua: `PUSH_SPECIAL` converts `nil` and the
 /// other special values the pre-0.11 way, which is what clients of methods

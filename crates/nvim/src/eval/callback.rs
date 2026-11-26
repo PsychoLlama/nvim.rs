@@ -7,11 +7,11 @@
 use crate::eval::typval::{PartialRef, partial_name};
 use crate::guard::Depth;
 use crate::lua::executor::LuaRetMode;
-use crate::lua::ffi::LUA_NOREF;
 use crate::memory::ThinCString;
 use crate::types::{Array, Failed};
 use core::ffi::{CStr, c_int};
 use core::mem::ManuallyDrop;
+use luajit::ffi::LUA_NOREF;
 
 use crate::ascii::ascii_isdigit;
 use crate::eval::collect::{DictStack, ListStack, set_ref_in_item_partial};

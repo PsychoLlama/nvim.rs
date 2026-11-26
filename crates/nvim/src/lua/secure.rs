@@ -3,9 +3,9 @@
 //! `:trust`, the ex-command face of `vim.secure.trust`.
 
 use crate::lua::executor::{nlua_error, nlua_pcall, until_nul, with_main_stack};
-use crate::lua::stack::At;
 use crate::types::ExArg;
 use core::ffi::CStr;
+use luajit::stack::At;
 
 /// What `:trust` asks `vim.secure.trust` to do with the path.
 #[derive(Clone, Copy, Debug)]

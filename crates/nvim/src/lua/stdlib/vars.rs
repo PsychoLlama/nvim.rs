@@ -25,10 +25,10 @@ use crate::eval::vars::{VvarStore, before_set_vvar, globvar_dict, vimvar_dict};
 use crate::ex_eval::aborting;
 use crate::lua::converter::{pop_typval, push_typval};
 use crate::lua::executor::until_nul;
-use crate::lua::stack::{At, Raise, Stack};
 use crate::narrow::number_as_int;
 use crate::runtime::script_autoload_named;
 use crate::types::{ApiString, Error, Handle};
+use luajit::stack::{At, Raise, Stack};
 
 /// The dictionary a scope entry holds, if it holds one yet.
 fn scope_dict(entry: &ScopeDictItem) -> Option<DictRef> {

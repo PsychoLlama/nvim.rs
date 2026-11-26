@@ -215,7 +215,7 @@ and the rest are callable from any thread.
     the thread hooks (`install_luv`; errors are posted), `thread_api`
     (`nvim__get_runtime`, against its own mutex-guarded snapshot of the
     search path), the standard library. None reaches a cell now; the
-    userdata claims were already a lock (`lua/stack/userdata.rs`).
+    userdata claims were already a lock (`crates/luajit/src/stack/userdata.rs`).
   - _Rust threads and the panic hook_: `std::thread::{spawn, scope}`,
     `Builder::{spawn, spawn_scoped}` and `std::panic::set_hook` are
     `disallowed_methods` (`crates/nvim/clippy.toml`, denied in
@@ -717,7 +717,7 @@ its view pushed.
   of the view below it, or below the C frame's base — LuaJIT then reads and
   writes outside the frame.
 - **Closed:** the compare of `top - base` is an `assert!` in every build
-  (`soundness_check!` in `lua/stack/mod.rs` no longer looks at the cfg).
+  (`soundness_check!` in `crates/luajit/src/stack/mod.rs` no longer looks at the cfg).
   Cost, release, codegen-units = 1, cachegrind Ir against the build without
   it: evalbench +0.25 % (three runs a side, inside its 0.36 % run-to-run
   spread; parser phase +0.00 %), markbench +0.68 %, rpcbench +0.31 %. A
@@ -1072,7 +1072,7 @@ or borrowed slices in, owned values out; `os_strerror`/`os_err_name` answer
 libuv's static or leaked strings); `memory/`'s owned strings (`XString`,
 `ThinCString`: `as_cstr` scans for the NUL, `filled` hands a raw pointer
 whose writes need the caller's own `unsafe`); `allocator.rs`;
-the `lua/ffi.rs`, `crates/uv/src/ffi.rs` and `os/cshim.rs` declarations (in
+the `crates/luajit/src/ffi.rs`, `crates/uv/src/ffi.rs` and `os/cshim.rs` declarations (in
 `unsafe extern` blocks: unsafe to call); the `lua/treesitter/` `check_*`
 readers (answer raw pointers); `harness.rs`;
 `proc_init`/`libuv_proc_init`/`pty_proc_init` (store pointers only — the

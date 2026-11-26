@@ -36,8 +36,8 @@ pub mod encode;
 
 use core::ffi::{CStr, c_int, c_void};
 
-use crate::lua::stack::{At, Kind, Raise, Stack, Userdata};
-use crate::lua_functions;
+use luajit::lua_functions;
+use luajit::stack::{At, Kind, Raise, Stack, Userdata};
 
 /// Reported as `vim.json._NAME` / `._VERSION`.
 const MODULE_NAME: &CStr = c"cjson";

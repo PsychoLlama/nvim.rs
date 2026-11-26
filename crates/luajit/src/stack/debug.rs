@@ -2,13 +2,13 @@
 //! function identity, and the debug interface's frames and sources.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/stack/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/luajit/src/stack/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::ffi::{CStr, c_int};
 
 use super::{At, CFunction, Stack};
-use crate::lua::ffi::{
+use crate::ffi::{
     lua_Debug, lua_getinfo, lua_getstack, lua_iscfunction, lua_tocfunction, luaL_callmeta,
     luaL_getmetafield,
 };
@@ -30,6 +30,7 @@ impl Stack {
     /// `luaL_getmetafield`: push field `name` of the metatable of the value
     /// at `at` and answer `true`, or push nothing and answer `false` when
     /// there is no metatable or no such field.
+    #[inline]
     pub fn get_metafield(&mut self, at: At, name: &CStr) -> bool {
         unsafe { luaL_getmetafield(self.l(), at.0, name.as_ptr()) != 0 }
     }
@@ -40,12 +41,14 @@ impl Stack {
     ///
     /// The call is not protected: an error in the metamethod unwinds through
     /// the caller, as `lua_call` does.
+    #[inline]
     pub fn call_meta(&mut self, at: At, name: &CStr) -> bool {
         unsafe { luaL_callmeta(self.l(), at.0, name.as_ptr()) != 0 }
     }
 
     /// Whether the value at `at` is the C function `function`, closure or
     /// not.
+    #[inline]
     pub fn is_c_function(&self, at: At, function: CFunction) -> bool {
         // SAFETY: a live state.
         if unsafe { lua_iscfunction(self.l(), at.0) } == 0 {
@@ -58,6 +61,7 @@ impl Stack {
 
     /// Frame `level` of the running call stack, 0 being the running
     /// function; `None` past the bottom.
+    #[inline]
     pub fn frame(&mut self, level: c_int) -> Option<Frame> {
         let mut record = lua_Debug::default();
         // SAFETY: a live state and a record for it to fill.
@@ -80,6 +84,7 @@ impl Stack {
 
     /// Pop the function on top and answer where it was defined: its chunk
     /// name and the line its definition starts on (`lua_getinfo(L, ">S")`).
+    #[inline]
     pub fn pop_function_source(&mut self) -> Option<(Vec<u8>, c_int)> {
         soundness_check!(self.depth() >= 1, "consumes a slot below the base");
         let mut record = lua_Debug::default();

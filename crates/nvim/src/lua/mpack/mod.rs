@@ -38,10 +38,10 @@ use crate::narrow::float_as_usize;
 use core::ffi::{CStr, c_int};
 
 use self::walk::{LuaDecoder, LuaEncoder};
-use crate::lua::abi::{lua_Integer, lua_Number};
-use crate::lua::ffi::{LUA_NOREF, LUA_REFNIL};
-use crate::lua::stack::{At, Kind, Raise, Stack, Userdata};
-use crate::lua_functions;
+use luajit::abi::{lua_Integer, lua_Number};
+use luajit::ffi::{LUA_NOREF, LUA_REFNIL};
+use luajit::lua_functions;
+use luajit::stack::{At, Kind, Raise, Stack, Userdata};
 use msgpack::{Parser, Stop};
 
 /// The walk every instance drives: a node holds the references of the value
@@ -662,7 +662,7 @@ fn nil_tostring(stack: &mut Stack) -> Result<c_int, Raise> {
 
 /// Install `T`'s metatable, which is also its own `__index`, so the class's
 /// methods are reachable on an instance.
-fn register_class<T: Userdata>(stack: &mut Stack, methods: &[crate::lua::stack::Function]) {
+fn register_class<T: Userdata>(stack: &mut Stack, methods: &[luajit::stack::Function]) {
     stack.new_userdata_metatable::<T>();
     stack.push_value(At::TOP);
     stack.set_field(At::from_top(2), c"__index");

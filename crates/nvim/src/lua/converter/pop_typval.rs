@@ -29,9 +29,7 @@ use crate::eval::decode::{decode_create_map_special_dict, decode_string};
 use crate::eval::typval::{DictRef, ListRef, tv_dict_alloc, tv_list_alloc};
 use crate::eval::userfunc::register_luafunc;
 use crate::global_cell::GlobalCell;
-use crate::lua::abi::lua_Number;
-use crate::lua::ffi::LUA_NOREF;
-use crate::lua::stack::{At, Kind, Stack};
+use crate::lua::refs::StackRefs;
 use crate::message::emsg;
 use crate::narrow::{float_as_i64, len_as_int};
 use crate::os::cshim::gettext;
@@ -40,6 +38,9 @@ use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, Failed, ListItem, LuaRef, OBJECT_TYPE_ARRAY, OBJECT_TYPE_DICT,
     OBJECT_TYPE_FLOAT, OBJECT_TYPE_NIL, SPECIAL_VAR_NULL, TypVal,
 };
+use luajit::abi::lua_Number;
+use luajit::ffi::LUA_NOREF;
+use luajit::stack::{At, Kind, Stack};
 
 /// Refused for a table that is neither a list nor a dictionary.
 const E5100_MIXED_KEYS: &CStr = c"E5100: Cannot convert given Lua table: table should contain \

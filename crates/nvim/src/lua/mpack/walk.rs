@@ -29,9 +29,9 @@ use crate::narrow::float_as_int;
 use core::ffi::c_int;
 
 use super::{geti, is_nil_sentinel, objlen, push_nil_sentinel, reference, unreference};
-use crate::lua::abi::lua_Number;
-use crate::lua::ffi::{LUA_NOREF, LUA_REFNIL};
-use crate::lua::stack::{At, Kind, Raise, Stack};
+use luajit::abi::lua_Number;
+use luajit::ffi::{LUA_NOREF, LUA_REFNIL};
+use luajit::stack::{At, Kind, Raise, Stack};
 use msgpack::{Decode, Encode, Kind as TokenKind, Token};
 
 /// The references a node holds: its object, and a map's pending key (or,

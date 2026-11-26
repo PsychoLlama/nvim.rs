@@ -18,12 +18,13 @@ use crate::event_queue::put_id_event_on_main_loop;
 use crate::getchar::state::GOT_INT;
 use crate::getchar::vgetc;
 use crate::guard::Allow;
-use crate::lua::abi::lua_Integer;
-use crate::lua::ffi::LUA_MULTRET;
-use crate::lua::stack::{At, Kind, Raise, Stack};
+use crate::lua::refs::StackRefs;
 use crate::types::LuaRef;
 use crate::ui::state::UI_EVENT_NS_ID;
 use crate::ui::{ui_flush, ui_remove_cb};
+use luajit::abi::lua_Integer;
+use luajit::ffi::LUA_MULTRET;
+use luajit::stack::{At, Kind, Raise, Stack};
 
 /// How often `vim.wait` wakes to re-test its condition, in milliseconds.
 const DEFAULT_INTERVAL: u64 = 200;

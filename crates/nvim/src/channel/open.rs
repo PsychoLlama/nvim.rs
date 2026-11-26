@@ -10,8 +10,8 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::channel::CHAN_STDIO;
-use crate::lua::ffi::LUA_NOREF;
 use core::ffi::{CStr, c_int};
+use luajit::ffi::LUA_NOREF;
 use std::ffi::CString;
 
 use crate::channel::defs::CHANNEL_STDIN_PIPE;

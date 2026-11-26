@@ -14,7 +14,7 @@ use crate::cursor::{check_cursor_col, check_cursor_lnum, check_visual_pos};
 use crate::decoration::MT_META_LINES;
 use crate::ex_cmds::rename_buffer;
 use crate::extmark::{BCount, extmark_splice};
-use crate::lua::ffi::LUA_NOREF;
+use luajit::ffi::LUA_NOREF;
 
 use crate::lua::executor::nlua_call_ref_reporting;
 use crate::mapping::{keymap_array, modify_keymap};

@@ -20,11 +20,11 @@ use super::logger::{LogScope, Logger, parser_get_logger, parser_set_logger};
 use super::ranges::{parser_get_ranges, parser_set_ranges, push_owned_ranges};
 use super::tree::{check_tree, push_tree};
 use super::*;
-use crate::lua::stack::{Kind, Raise};
-use crate::lua_functions;
 use crate::os::time::os_hrtime;
 use crate::types::LineNr;
 use crate::winlayer;
+use luajit::lua_functions;
+use luajit::stack::{Kind, Raise};
 
 /// A parser, as its userdatum owns it, with the logger it was given.
 /// Empty once collected.

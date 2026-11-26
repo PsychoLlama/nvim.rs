@@ -8,6 +8,7 @@ members = [
   "crates/globalcell",
   "crates/keys",
   "crates/linematch",
+  "crates/luajit",
   "crates/mainthread",
   "crates/marktree",
   "crates/msgpack",

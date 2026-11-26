@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 use std::ffi::CString;
 
 use super::*;
-use crate::lua::stack::{Kind, Raise};
+use luajit::stack::{Kind, Raise};
 use uv::uv_lib_t;
 use uv::{uv_dlclose, uv_dlerror, uv_dlopen, uv_dlsym};
 

@@ -19,13 +19,13 @@ use crate::api::private::helpers::object_to_hl_id;
 use crate::api::private::keyset::{FieldKind, KeySet, Slot};
 use crate::api_error;
 use crate::highlight_group::syn_check_group;
-use crate::lua::abi::{lua_Integer, lua_Number};
-use crate::lua::stack::{At, Kind, Stack};
 use crate::message_fmt::msg_bytes;
 use crate::types::{
     ERROR_TYPE_VALIDATION, Error, Integer, OBJECT_TYPE_ARRAY, OBJECT_TYPE_DICT, OBJECT_TYPE_FLOAT,
     Object,
 };
+use luajit::abi::{lua_Integer, lua_Number};
+use luajit::stack::{At, Kind, Stack};
 
 /// The three api types that need a name of their own on the Lua side, both
 /// ways round: `vim.types.float` is the tag and `vim.types[tag]` the name.

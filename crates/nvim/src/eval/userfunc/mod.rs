@@ -6,9 +6,9 @@ use crate::eval::GLV_READ_ONLY;
 use crate::eval::typval::{DO_NOT_FREE_CNT, DictItem};
 use crate::ex_eval::flag::CSTP_RETURN;
 use crate::keycodes::{K_SPECIAL, KS_EXTRA};
-use crate::lua::ffi::LUA_NOREF;
 use crate::profile::{DO_PROFILING, PROF_YES};
 use core::ffi::{CStr, c_int};
+use luajit::ffi::LUA_NOREF;
 
 use crate::ascii::{ascii_isident, ascii_iswhite, ascii_iswhite_nl_or_nul};
 use crate::charset::skip;

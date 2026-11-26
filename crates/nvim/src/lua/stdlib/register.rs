@@ -18,11 +18,11 @@ use super::{
 use crate::fold::fold_update;
 use crate::lua::base64::push_base64;
 use crate::lua::spell::push_spell;
-use crate::lua::stack::{At, Raise, Stack};
-use crate::lua_functions;
 use crate::narrow::number_as_int;
 use crate::types::LineNr;
 use crate::winlayer;
+use luajit::lua_functions;
+use luajit::stack::{At, Raise, Stack};
 
 lua_functions! {
     /// The string functions and `vim.regex`, in the order they are set.

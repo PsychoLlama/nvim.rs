@@ -7,8 +7,6 @@
 //! LuaJIT's C API types: the interpreter state every binding is handed, and
 //! the scalars it passes across.
 
-use crate::os::libc::ptrdiff_t;
-
 // Opaque C type: layout unknown here, only ever used behind a pointer.
 #[repr(C)]
 #[derive(Debug)]
@@ -18,5 +16,5 @@ pub struct lua_State {
 }
 
 pub type lua_CFunction = Option<unsafe extern "C-unwind" fn(*mut lua_State) -> ::core::ffi::c_int>;
-pub type lua_Integer = ptrdiff_t;
+pub type lua_Integer = isize;
 pub type lua_Number = ::core::ffi::c_double;

@@ -24,8 +24,8 @@ use std::rc::Rc;
 
 use super::parser::{Parser, check_parser};
 use super::*;
-use crate::lua::abi::lua_State;
-use crate::lua::stack::{Kind, Raise};
+use luajit::abi::lua_State;
+use luajit::stack::{Kind, Raise};
 
 /// One installed logger: the payload tree-sitter hands back to
 /// [`logger_cb`].

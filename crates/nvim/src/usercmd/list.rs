@@ -26,7 +26,6 @@ use crate::eval::last_set_msg;
 use crate::getchar::state::GOT_INT;
 use crate::highlight_group::{HLF_8, HLF_D};
 use crate::lua::executor::{api_new_luaref, funcref_description};
-use crate::lua::ffi::LUA_NOREF;
 use crate::mbyte::Codepoint;
 use crate::message::msg_display_bytes;
 use crate::message::msg_put_ascii;
@@ -46,6 +45,7 @@ use crate::usercmd::UserCmd;
 use crate::winlayer::Buf;
 use core::ffi::CStr;
 use core::fmt::Write as _;
+use luajit::ffi::LUA_NOREF;
 use std::rc::Rc;
 
 /// One command, copied out of its table for rendering.

@@ -19,10 +19,11 @@ use crate::eval::userfunc::register_luafunc;
 use crate::getchar::state::{GOT_INT, MOD_MASK};
 use crate::global_cell::GlobalCell;
 use crate::keycodes::{KsBytes, encode_key, unescape_k_special_in_place};
-use crate::lua::ffi::LUA_NOREF;
-use crate::lua::stack::{At, Kind};
+use crate::lua::refs::StackRefs;
 use crate::memory::ThinCString;
 use crate::types::{ApiString, Array, Key, LuaRef, Object, TypVal, VAR_DICT, VAR_LIST};
+use luajit::ffi::LUA_NOREF;
+use luajit::stack::{At, Kind};
 
 /// The Lua table `arg` came from, if it came from one at all.
 fn lua_table_ref(arg: &TypVal) -> LuaRef {

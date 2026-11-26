@@ -2,7 +2,7 @@
 //! editor's value types.
 //!
 //! Two value types, both directions, all of it over the typed
-//! [`Stack`](crate::lua::stack::Stack). [`push_typval`] converts a `TypVal`
+//! [`Stack`](luajit::stack::Stack). [`push_typval`] converts a `TypVal`
 //! to a Lua value and [`pop_typval`] converts one back; [`push_object`] and
 //! [`pop_object`] do the same for the api's [`Object`](crate::types::Object),
 //! with one `push_*`/`pop_*` per api leaf type beside them for the bindings.
@@ -22,9 +22,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::lua::abi::lua_Number;
 use crate::os::libc::size_t;
 use crate::types::{OBJECT_TYPE_NIL, ObjectType};
+use luajit::abi::lua_Number;
 
 // The typval-to-Lua direction, carved out of this module's
 // `typval_encode.c.h` instantiation.

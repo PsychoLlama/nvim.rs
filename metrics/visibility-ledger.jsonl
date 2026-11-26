@@ -213,7 +213,6 @@
 {"path":"neovim::log::LOGLVL_WRN","kind":"const","file":"crates/nvim/src/log.rs","tests":["crates/nvim/tests/unit/log.rs"]}
 {"path":"neovim::log::log_init","kind":"fn","file":"crates/nvim/src/log.rs","tests":["crates/nvim/tests/unit/log.rs"]}
 {"path":"neovim::log::logmsg_line","kind":"fn","file":"crates/nvim/src/log.rs","tests":["crates/nvim/tests/unit/log.rs"]}
-{"path":"neovim::lua::abi::lua_State","kind":"struct","file":"crates/nvim/src/lua/abi.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
 {"path":"neovim::lua::converter::pop_dict","kind":"fn","file":"crates/nvim/src/lua/converter/pop.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
 {"path":"neovim::lua::converter::pop_integer","kind":"fn","file":"crates/nvim/src/lua/converter/pop.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
 {"path":"neovim::lua::converter::pop_string","kind":"fn","file":"crates/nvim/src/lua/converter/pop.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
@@ -223,10 +222,6 @@
 {"path":"neovim::lua::converter::push_object","kind":"mod","file":"crates/nvim/src/lua/converter/push_object.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
 {"path":"neovim::lua::executor::nlua_init","kind":"fn","file":"crates/nvim/src/lua/executor/state.rs","tests":["crates/nvim/tests/unit/support.rs"]}
 {"path":"neovim::lua::executor::with_main_stack","kind":"fn","file":"crates/nvim/src/lua/executor/state.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
-{"path":"neovim::lua::stack::At","kind":"struct","file":"crates/nvim/src/lua/stack/mod.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
-{"path":"neovim::lua::stack::Kind","kind":"enum","file":"crates/nvim/src/lua/stack/mod.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
-{"path":"neovim::lua::stack::Raise","kind":"struct","file":"crates/nvim/src/lua/stack/dispatch.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
-{"path":"neovim::lua::stack::Stack","kind":"struct","file":"crates/nvim/src/lua/stack/mod.rs","tests":["crates/nvim/tests/unit/api_converter.rs"]}
 {"path":"neovim::map::DenseMap","kind":"struct","file":"crates/nvim/src/map/mod.rs","tests":["crates/nvim/tests/unit/map.rs"]}
 {"path":"neovim::map::DenseSet","kind":"struct","file":"crates/nvim/src/map/mod.rs","tests":["crates/nvim/tests/unit/map.rs"]}
 {"path":"neovim::mbyte::CONV_NONE_INIT","kind":"const","file":"crates/nvim/src/mbyte/mod.rs","tests":["crates/nvim/tests/unit/typval_dict.rs","crates/nvim/tests/unit/typval_list.rs"]}

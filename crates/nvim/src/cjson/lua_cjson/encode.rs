@@ -27,8 +27,8 @@ use super::{
     fetch_config, push_registry,
 };
 use crate::cjson::fpconv::append_g_fmt;
-use crate::lua::stack::{At, Kind, Raise, Stack};
 use crate::narrow::len_as_int;
+use luajit::stack::{At, Kind, Raise, Stack};
 
 /// The JSON escape for `byte`, or `None` to emit it unchanged.
 ///

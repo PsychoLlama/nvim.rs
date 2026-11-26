@@ -24,7 +24,7 @@ and no unwind reaches an `extern "C"` frame.
 
 Lua errors travel through Rust frames. LuaJIT on x86-64 raises an error with
 the system unwinder (`_Unwind_RaiseException`). An error raised inside a C
-function written in Rust (`lua/stack/dispatch.rs`'s `extern "C-unwind"`
+function written in Rust (`crates/luajit/src/stack/dispatch.rs`'s `extern "C-unwind"`
 trampoline, `Stack::entry`) unwinds through those Rust frames on its way to the
 `lua_pcall` that catches it. With `panic = "abort"` those frames refuse a
 foreign unwind, as the `C-unwind` rules specify for an abort build. Phase 1 of

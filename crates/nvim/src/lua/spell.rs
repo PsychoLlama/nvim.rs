@@ -7,14 +7,14 @@ use core::ffi::{CStr, c_int};
 
 use crate::highlight::Hlf;
 use crate::highlight_group::{HLF_COUNT, HLF_SPB, HLF_SPC, HLF_SPL, HLF_SPR};
-use crate::lua::abi::lua_Integer;
-use crate::lua::stack::{At, Kind, Raise, Stack};
-use crate::lua_functions;
 use crate::message::{E_NO_SPELL, emsg};
 use crate::optionstr::OptString;
 use crate::os::cshim::gettext;
 use crate::spell::parse_spelllang;
 use crate::winlayer::Win;
+use luajit::abi::lua_Integer;
+use luajit::lua_functions;
+use luajit::stack::{At, Kind, Raise, Stack};
 
 lua_functions! {
     /// `vim.spell`.

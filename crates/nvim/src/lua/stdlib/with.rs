@@ -18,12 +18,12 @@ use crate::autocmd::{aucmd_prepbuf, aucmd_restbuf};
 use crate::eval::window::{win_execute_after, win_execute_before};
 use crate::ex_docmd::CmdModScope;
 use crate::log::G_MIN_LOG_LEVEL;
-use crate::lua::ffi::LUA_MULTRET;
-use crate::lua::stack::{At, Kind, Raise, Stack};
 use crate::narrow::number_as_int;
 use crate::types::{CmdMod, CmdModFlags, Error, Pos, SwitchWin, WinExecute};
 use crate::window::win_find_tabpage;
 use crate::winlayer::{self, Buf, Win};
+use luajit::ffi::LUA_MULTRET;
+use luajit::stack::{At, Kind, Raise, Stack};
 
 /// The context keys that are plain `:command` modifiers: a truthy value ors
 /// the flag in, anything else is ignored.

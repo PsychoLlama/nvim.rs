@@ -15,14 +15,15 @@ use core::ffi::c_int;
 use crate::api::keysets::KeyDict_xdl_diff;
 use crate::api_error;
 use crate::diff::locale_spaces;
-use crate::lua::abi::lua_Integer;
 use crate::lua::converter::pop_keydict;
 use crate::lua::executor::until_nul;
-use crate::lua::stack::{At, CFunction, Kind, Raise, Stack};
-use crate::lua_functions;
+use crate::lua::refs::StackRefs;
 use crate::message_fmt::msg_bytes_opt;
 use crate::types::{Error, Object};
 use linematch::{Decision, skip_lines};
+use luajit::abi::lua_Integer;
+use luajit::lua_functions;
+use luajit::stack::{At, CFunction, Kind, Raise, Stack};
 
 lua_functions! {
     /// `vim.diff`.

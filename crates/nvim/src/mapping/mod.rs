@@ -30,9 +30,9 @@
 use crate::fuzzy::{FUZZY_SCORE_NONE, fuzzy_match_str};
 use crate::keycodes::ReplaceFlags;
 use crate::keycodes::{KS_EXTRA, KS_MODIFIER};
-use crate::lua::ffi::LUA_NOREF;
 use crate::types::ScriptCtx;
 use core::ffi::{CStr, c_int};
+use luajit::ffi::LUA_NOREF;
 
 use crate::api::keysets::KeyDict_keymap;
 use crate::api::private::helpers::{api_set_sctx, find_buffer_by_handle};

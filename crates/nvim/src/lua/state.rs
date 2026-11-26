@@ -9,8 +9,8 @@
 
 use crate::global_cell::GlobalCell;
 use crate::lua::executor::NluaRefState;
-use crate::lua::ffi::LUA_NOREF;
 use crate::os::libc::uint64_t;
+use luajit::ffi::LUA_NOREF;
 use std::sync::atomic::{AtomicBool, AtomicI32};
 
 /// The main state's reference bookkeeping: how many references it holds

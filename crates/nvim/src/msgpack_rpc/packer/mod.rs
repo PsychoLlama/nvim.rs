@@ -13,8 +13,8 @@
 //! The encodings themselves live in [`mod@format`], which is pure and tested
 //! against fixed byte sequences.
 
-use crate::lua::ffi::LUA_NOREF;
 use core::ffi::{c_double, c_int};
+use luajit::ffi::LUA_NOREF;
 
 use crate::lua::executor::release_luaref;
 use crate::os::libc::{int8_t, size_t, uint32_t, uint64_t};

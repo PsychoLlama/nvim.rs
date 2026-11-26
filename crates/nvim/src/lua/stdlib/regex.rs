@@ -12,15 +12,15 @@ use core::ffi::{CStr, c_int};
 
 use crate::api::private::helpers::{try_enter, try_leave};
 use crate::cstr;
-use crate::lua::abi::lua_Integer;
-use crate::lua::stack::{At, Raise, Stack, Userdata};
-use crate::lua_functions;
 use crate::regexp::RegMatch;
 use crate::regexp::{
     OwnedProg, RE_AUTO, RE_MAGIC, RE_NOBREAK, RE_STRICT, vim_regcomp, vim_regexec,
 };
 use crate::types::{Error, Handle, LineNr};
 use crate::winlayer::{self, Buf};
+use luajit::abi::lua_Integer;
+use luajit::lua_functions;
+use luajit::stack::{At, Raise, Stack, Userdata};
 
 /// A compiled program, as the userdatum `vim.regex()` answers holds it.
 /// Empty once collected -- or, transiently, while a match has it out.

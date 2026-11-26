@@ -17,13 +17,14 @@ use super::{fast_pcall, nlua_error, nlua_pcall, with_main_stack};
 use crate::ex_cmds::check_secure;
 use crate::lua::converter::{pop_object, pop_typval, push_object, push_typval};
 use crate::lua::executor::LuaRetMode;
-use crate::lua::ffi::LUA_MULTRET;
-use crate::lua::stack::{At, Kind, Stack};
+use crate::lua::refs::StackRefs;
 use crate::message_fmt::msg_bytes_opt;
 use crate::narrow::len_as_int;
 use crate::types::{
     Array, ERROR_TYPE_VALIDATION, Error, ErrorType, LuaRef, Object, TypVal, VAR_UNKNOWN, VarNumber,
 };
+use luajit::ffi::LUA_MULTRET;
+use luajit::stack::{At, Kind, Stack};
 
 /// `luaeval("expr")` becomes this chunk with the expression appended and a
 /// `)` closed after it, so the expression is evaluated with `_A` bound to

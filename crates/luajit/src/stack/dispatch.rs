@@ -19,15 +19,15 @@
 //! from Lua (`debug.setupvalue`).
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/stack/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/luajit/src/stack/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr::{self, NonNull};
 
 use super::{At, CFunction, Kind, Stack};
-use crate::lua::abi::lua_State;
-use crate::lua::ffi::{
+use crate::abi::lua_State;
+use crate::ffi::{
     lua_call, lua_concat, lua_error, lua_pushlstring, lua_tolstring, luaL_argerror,
     luaL_checkinteger, luaL_checklstring, luaL_checknumber, luaL_checktype, luaL_checkudata,
     luaL_where,
@@ -41,7 +41,7 @@ pub trait Dispatch: 'static {
 }
 
 /// Entry `N` of `D`, as the C function Lua calls.
-pub(crate) const fn dispatch_entry<D: Dispatch, const N: usize>() -> CFunction {
+pub const fn dispatch_entry<D: Dispatch, const N: usize>() -> CFunction {
     trampoline::<D, N>
 }
 
@@ -90,11 +90,13 @@ impl Function {
     }
 
     /// The name Lua knows the function by.
+    #[inline]
     pub fn name(&self) -> &'static CStr {
         self.name
     }
 
     /// The C function Lua calls.
+    #[inline]
     pub fn entry(&self) -> CFunction {
         self.entry
     }
@@ -107,6 +109,7 @@ impl Stack {
     /// # Panics
     /// If an entry is not in the slot its index names, which would make it
     /// run another entry's body.
+    #[inline]
     pub fn register_functions(&mut self, functions: &[Function]) {
         for (index, function) in functions.iter().enumerate() {
             assert_eq!(
@@ -150,12 +153,12 @@ macro_rules! lua_functions {
         #[derive(Debug)]
         $vis enum $name {}
 
-        impl $crate::lua::stack::Dispatch for $name {
+        impl $crate::stack::Dispatch for $name {
             #[inline(always)]
             fn run(
-                stack: &mut $crate::lua::stack::Stack,
+                stack: &mut $crate::stack::Stack,
                 index: usize,
-            ) -> ::core::result::Result<::core::ffi::c_int, $crate::lua::stack::Raise> {
+            ) -> ::core::result::Result<::core::ffi::c_int, $crate::stack::Raise> {
                 match index {
                     $($index => $body(stack),)*
                     _ => ::core::unreachable!("only the table names an entry"),
@@ -163,8 +166,8 @@ macro_rules! lua_functions {
             }
         }
 
-        $vis static $table: &[$crate::lua::stack::Function] = &[
-            $($crate::lua::stack::Function::new::<$name, $index>($lua_name),)*
+        $vis static $table: &[$crate::stack::Function] = &[
+            $($crate::stack::Function::new::<$name, $index>($lua_name),)*
         ];
     };
 }
@@ -211,6 +214,7 @@ impl Raise {
     /// a binding this is the message alone).
     ///
     /// Unlike `luaL_error`'s `%s`, a NUL inside the message is kept.
+    #[inline]
     pub fn message(message: impl Into<Vec<u8>>) -> Raise {
         Raise(Thrown::Message(message.into()))
     }
@@ -218,6 +222,7 @@ impl Raise {
     /// `luaL_argerror(L, arg, message)`: `bad argument #arg to 'f' (message)`.
     ///
     /// The message is cut at its first NUL, as `luaL_argerror`'s `%s` cuts it.
+    #[inline]
     pub fn argument(arg: c_int, message: impl Into<Vec<u8>>) -> Raise {
         Raise(Thrown::Argument {
             arg,
@@ -227,6 +232,7 @@ impl Raise {
 
     /// Raise the value on top of the stack as the error, as `lua_error` does:
     /// what a failed [`Stack::pcall`] leaves there, re-raised.
+    #[inline]
     pub fn top_value() -> Raise {
         Raise(Thrown::Value)
     }
@@ -237,6 +243,7 @@ impl Raise {
     /// once the body's frame is gone, so an error in it unwinds as Lua raised
     /// it (a message handler further out sees the frames where it happened)
     /// and finds nothing of the body's to strand.
+    #[inline]
     pub fn tail_call(args: c_int, results: c_int) -> Raise {
         debug_assert!(results >= 0, "a tail call answers a fixed count");
         Raise(Thrown::TailCall { args, results })
@@ -259,6 +266,7 @@ impl Stack {
     /// # Safety
     /// As [`Stack::from_raw`]: `state` is the state Lua called the C function
     /// on, which is LuaJIT's contract for a `lua_CFunction`.
+    #[inline]
     pub unsafe fn entry(
         state: *mut lua_State,
         body: impl FnOnce(&mut Stack) -> Result<c_int, Raise>,

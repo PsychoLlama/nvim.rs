@@ -25,9 +25,10 @@ use super::create_typed_table;
 use crate::eval::typval_encode::{Container, ConvPath, ConvType, Flow, TypvalSink, encode_typval};
 use crate::eval::userfunc::FuncFlags;
 use crate::eval::userfunc::find_func;
-use crate::lua::abi::lua_Number;
-use crate::lua::stack::{At, Stack};
+use crate::lua::refs::StackRefs;
 use crate::types::{Failed, Float, OBJECT_TYPE_DICT, TypVal};
+use luajit::abi::lua_Number;
+use luajit::stack::{At, Stack};
 
 /// How many Lua slots opening a container needs: its table, the key or index
 /// it is about to set, and the value that will land on top of them.

@@ -15,8 +15,8 @@ use core::ptr::NonNull;
 
 use super::ranges::push_owned_ranges;
 use super::*;
-use crate::lua::stack::Raise;
-use crate::lua_functions;
+use luajit::lua_functions;
+use luajit::stack::Raise;
 
 /// A tree, as its userdatum owns it. Empty once collected.
 #[derive(Default, Debug)]

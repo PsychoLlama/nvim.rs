@@ -13,9 +13,9 @@
 use core::ffi::{CStr, c_int, c_void};
 
 use super::*;
-use crate::lua::stack::{CollectedMark, Kind, Raise};
-use crate::lua_functions;
 use crate::memory::xfree;
+use luajit::lua_functions;
+use luajit::stack::{CollectedMark, Kind, Raise};
 
 /// A node, as its userdatum holds it, with the mark of the tree userdatum
 /// its environment keeps (and whose `TSTree` it points into).

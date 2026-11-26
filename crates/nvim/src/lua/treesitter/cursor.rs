@@ -23,8 +23,8 @@ use core::ptr::NonNull;
 use super::node::{check_node, env_tree_mark, push_node};
 use super::query::check_query;
 use super::*;
-use crate::lua::stack::{Kind, Raise};
-use crate::lua_functions;
+use luajit::lua_functions;
+use luajit::stack::{Kind, Raise};
 
 /// A query cursor, as its userdatum owns it. Empty once collected.
 #[derive(Default, Debug)]

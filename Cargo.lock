@@ -18,6 +18,7 @@ dependencies = [
  "nvim-globalcell",
  "nvim-keys",
  "nvim-linematch",
+ "nvim-luajit",
  "nvim-mainthread",
  "nvim-marktree",
  "nvim-msgpack",
@@ -66,6 +67,13 @@ dependencies = [
 [[package]]
 name = "nvim-linematch"
 version = "0.0.0"
+
+[[package]]
+name = "nvim-luajit"
+version = "0.0.0"
+dependencies = [
+ "nvim-uv",
+]
 
 [[package]]
 name = "nvim-mainthread"

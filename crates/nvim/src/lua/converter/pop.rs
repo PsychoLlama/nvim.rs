@@ -21,8 +21,7 @@ use super::{API_INTEGER_MAX, API_INTEGER_MIN, LuaTableProps, TYPE_IDX_VALUE, pop
 use crate::api::private::helpers::api_typename;
 use crate::api_error;
 use crate::eval::typval::DictKey;
-use crate::lua::abi::lua_Number;
-use crate::lua::stack::{At, Kind, Stack};
+use crate::lua::refs::StackRefs;
 use crate::memory::memchr_in;
 use crate::message_fmt::msg_cstr;
 use crate::os::libc::size_t;
@@ -30,6 +29,8 @@ use crate::types::{
     ApiDict, ApiString, Array, Boolean, ERROR_TYPE_VALIDATION, Error, Float, Handle, Integer,
     LuaRef, OBJECT_TYPE_ARRAY, OBJECT_TYPE_DICT, OBJECT_TYPE_FLOAT, OBJECT_TYPE_NIL, ObjectType,
 };
+use luajit::abi::lua_Number;
+use luajit::stack::{At, Kind, Stack};
 
 /// How many Lua slots one turn of a `pop` walk may need: a table's next key
 /// and value, plus room for the `vim.NIL` a userdata leaf compares itself

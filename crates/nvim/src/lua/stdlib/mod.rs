@@ -1,6 +1,6 @@
 //! `vim.*`: the C half of Neovim's Lua standard library.
 //!
-//! Every function here is a safe body over a [`Stack`](crate::lua::stack::Stack),
+//! Every function here is a safe body over a [`Stack`](luajit::stack::Stack),
 //! set on the `vim` table by [`add_editor_stdlib`], plus the zero value for a
 //! [`TryState`](crate::api::private::helpers::TryState) they share.
 //!

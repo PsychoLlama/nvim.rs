@@ -2523,10 +2523,20 @@ fn generate_lua(
     );
     use_from("lua::executor", &["ActiveState"]);
     use_from("api::private::helpers", &["LUA_INTERNAL_CALL"]);
-    use_from("lua::stack", &["At", "Stack"]);
     let types: Vec<String> = referenced_names(&["Error"]);
     uses.push(format!("use crate::types::{{{}}};", types.join(", ")));
     uses.extend(keyset_use(&referenced));
+    // `take_reference` is a method of the editor's trait over the stack.
+    if referenced.contains("take_reference") {
+        uses.push("use crate::lua::refs::StackRefs;".to_string());
+    }
+    let stack_names = referenced_names(&["At", "Stack"]);
+    if !stack_names.is_empty() {
+        uses.push(format!(
+            "use luajit::stack::{{{}}};",
+            stack_names.join(", ")
+        ));
+    }
 
     let mut out = String::from(LUA_HEADER);
     out.push('\n');
