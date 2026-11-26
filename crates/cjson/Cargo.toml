@@ -1,0 +1,32 @@
+[package]
+name = "nvim-cjson"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Lua CJSON ported to Rust over a typed LuaJIT stack: the `vim.json` module, and the C-locale number parsing and formatting it rests on"
+license = "Apache-2.0 AND MIT"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "cjson"
+
+[dependencies]
+# The Lua stack every value is read from and pushed onto.
+nvim-luajit = { path = "../luajit" }
+
+# See crates/nvim/Cargo.toml for each of these. Every source file forbids
+# unsafe code; it is `deny` here only so `tests/fpconv.rs` can call libc's
+# `snprintf` and `strtod`, the specification the number code is held to.
+[lints.rust]
+unsafe_code = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

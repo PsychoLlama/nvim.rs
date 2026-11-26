@@ -28,7 +28,6 @@ pub mod bufwrite;
 pub mod change;
 pub mod channel;
 pub mod charset;
-pub mod cjson;
 pub(crate) mod clipboard;
 pub mod cmdexpand;
 pub mod cmdhist;

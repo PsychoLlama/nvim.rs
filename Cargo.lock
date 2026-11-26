@@ -13,6 +13,7 @@ name = "neovim"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "nvim-cjson",
  "nvim-errorformat",
  "nvim-fuzzy",
  "nvim-globalcell",
@@ -34,6 +35,13 @@ dependencies = [
  "nvim-vterm",
  "nvim-xdiff",
  "thiserror",
+]
+
+[[package]]
+name = "nvim-cjson"
+version = "0.0.0"
+dependencies = [
+ "nvim-luajit",
 ]
 
 [[package]]

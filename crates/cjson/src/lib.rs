@@ -4,3 +4,4 @@
 
 pub mod fpconv;
 pub mod lua_cjson;
+mod narrow;

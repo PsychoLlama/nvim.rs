@@ -22,7 +22,7 @@
 use core::ffi::{CStr, c_int};
 
 use super::{DECODE_MAX_DEPTH, fetch_config};
-use crate::cjson::fpconv::strtod;
+use crate::fpconv::strtod;
 use crate::narrow::number_as_int;
 use luajit::abi::lua_Integer;
 use luajit::stack::{At, Kind, Raise, Stack};

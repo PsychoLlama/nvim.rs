@@ -16,7 +16,7 @@ reader who is not a specialist: what each row holds, the contract that keeps
 it sound, and what would retire it.
 
 Today: **1,401** unchecked statements inside the perimeter (62 files),
-**0** outside it (0 files, of 1,426 measured). It was 138,877 when this
+**0** outside it (0 files, of 1,427 measured). It was 138,877 when this
 file was written, at the end of phase 23's slice 15 — in _lines_, which is what
 this metric counted until phase 31 changed the unit to statements.
 
@@ -45,7 +45,7 @@ all become safe Rust, and listing them here would retire them by fiat. So
 `log.rs` are **outside** the perimeter and are expected to leave the debt
 column the ordinary way. `memline/`, `undo/`, `shada/`, `spellfile/`,
 `msgpack_rpc/` and the whole of `mpack/` (the codec and `vim.mpack`'s binding),
-with `cjson/` (`vim.json`), have: each forbids unsafe code (the `:mkspell` word tree is an index slab that
+with `vim.json` (now the `nvim-cjson` crate), have: each forbids unsafe code (the `:mkspell` word tree is an index slab that
 charges the arena's old byte counts, so compression runs where it did). `memline/` reads its pages through bounds-checked block views
 over the `Box<[u8]>` pages `memfile/` owns, and holds a block by a
 generation-checked id; `memfile/` itself keeps its swap file as a

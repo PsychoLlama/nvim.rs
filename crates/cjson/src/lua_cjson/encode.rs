@@ -26,7 +26,7 @@ use super::{
     ENCODE_MAX_DEPTH, NUMBER_PRECISION, SPARSE_RATIO, SPARSE_SAFE, array_key, empty_array_key,
     fetch_config, push_registry,
 };
-use crate::cjson::fpconv::append_g_fmt;
+use crate::fpconv::append_g_fmt;
 use crate::narrow::len_as_int;
 use luajit::stack::{At, Kind, Raise, Stack};
 

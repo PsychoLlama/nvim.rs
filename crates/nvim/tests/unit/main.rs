@@ -47,7 +47,6 @@ mod fileio;
 mod fileio_names;
 mod filename_oracle;
 mod fold;
-mod fpconv;
 mod fs;
 mod fuzzy;
 mod getchar_oracle;

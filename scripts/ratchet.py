@@ -2188,6 +2188,7 @@ CAST_ALLOW_FLOOR = {
     "crates/marktree/src/narrow.rs": "home: a node's counts and an iterator's index",
     "crates/errorformat/src/narrow.rs": "home: C's `(int)atol()` of a number in the output",
     "crates/fuzzy/src/narrow.rs": "home: a scaled fzy score as an `int`",
+    "crates/cjson/src/narrow.rs": "home: a Lua number as an array index, C's `(int)` of a count",
     "crates/nvim/src/os/input.rs": "perimeter: option widths, mouse codes, key bytes (35)",
     "crates/nvim/src/os/fs/meta.rs": "perimeter: stat mode, xattr sizes (6)",
     "crates/nvim/src/lua/treesitter/ranges.rs": "perimeter: a Lua number as a TSPoint row (2)",

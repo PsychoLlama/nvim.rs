@@ -1,4 +1,4 @@
-//! `cjson/fpconv.rs` against libc, which is the only real specification it
+//! `fpconv.rs` against libc, which is the only real specification it
 //! has.
 //!
 //! The module reimplements C's `%.*g` and `strtod` in safe Rust rather than
@@ -13,9 +13,13 @@
 //! the module is `forbid(unsafe_code)`. They are Miri-ignored for the same
 //! reason: `snprintf` and `strtod` are foreign functions.
 
+// libc's `snprintf` and `strtod` are the specification: calling them is
+// what this file is for.
+#![allow(unsafe_code)]
+
 use core::ffi::{c_char, c_double, c_int};
 
-use neovim::cjson::fpconv::{append_g_fmt, strtod};
+use cjson::fpconv::{append_g_fmt, strtod};
 
 unsafe extern "C" {
     fn snprintf(s: *mut c_char, n: usize, format: *const c_char, ...) -> c_int;

@@ -3,6 +3,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/cjson",
   "crates/errorformat",
   "crates/fuzzy",
   "crates/globalcell",

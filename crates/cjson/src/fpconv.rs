@@ -26,7 +26,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cstr;
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
 use core::fmt::Write as _;
@@ -198,17 +197,17 @@ pub fn strtod(s: &[u8]) -> (f64, usize) {
     };
     let body = &s[at..];
 
-    let (magnitude, used) = if cstr::starts_with_ignore_ascii_case(body, b"0x") {
+    let (magnitude, used) = if starts_with_ignore_ascii_case(body, b"0x") {
         // `0x` with no hex digit after it is not a failed conversion — the
         // longest valid prefix is the leading `0`, and `x` is left for the
         // caller. That distinction is what tells the decoder `0x` is the
         // number 0 followed by junk rather than an invalid number.
         parse_hex(&body[2..]).map_or_else(|| parse_decimal(body), |(v, n)| (v, n + 2))
-    } else if cstr::starts_with_ignore_ascii_case(body, b"infinity") {
+    } else if starts_with_ignore_ascii_case(body, b"infinity") {
         (f64::INFINITY, 8)
-    } else if cstr::starts_with_ignore_ascii_case(body, b"inf") {
+    } else if starts_with_ignore_ascii_case(body, b"inf") {
         (f64::INFINITY, 3)
-    } else if cstr::starts_with_ignore_ascii_case(body, b"nan") {
+    } else if starts_with_ignore_ascii_case(body, b"nan") {
         // `nan(n-char-sequence)` is one token; the payload is discarded, and
         // it only counts when it closes and holds nothing but identifier
         // characters.
@@ -447,6 +446,12 @@ fn scale_to_f64(significand: u128, sticky: bool, scale: i32) -> f64 {
 fn power_of_two(exponent: i32) -> f64 {
     debug_assert!((-1022..=1023).contains(&exponent));
     f64::from_bits(u64::from((exponent + 1023).cast_unsigned()) << 52)
+}
+
+/// Whether `text` begins with `prefix`, ignoring ASCII case.
+fn starts_with_ignore_ascii_case(text: &[u8], prefix: &[u8]) -> bool {
+    text.get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
 }
 
 #[cfg(test)]

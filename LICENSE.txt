@@ -225,7 +225,7 @@ The externally maintained libraries used by Neovim are:
     2008 Paul Evans <leonerd@leonerd.org.uk>; the notice is reproduced in
     licenses/libvterm-LICENSE.txt
   - lua-bitop: MIT license
-  - lua-cjson (ported to Rust as crates/nvim/src/cjson/): MIT license,
+  - lua-cjson (ported to Rust as crates/cjson/): MIT license,
     Copyright (c) 2010-2012 Mark Pulford <mark@kyne.com.au>; the notice
     is reproduced in licenses/lua-cjson-LICENSE.txt
   - lua-compat: MIT license

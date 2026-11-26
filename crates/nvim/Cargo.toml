@@ -47,6 +47,9 @@ nvim-mainthread = { path = "../mainthread" }
 # `GlobalCell`, the checked cell every piece of editor-wide state sits in; a
 # crate of this repo's own.
 nvim-globalcell = { path = "../globalcell" }
+# Lua CJSON ported to Rust (`vim.json`), over `nvim-luajit`'s stack; a
+# crate of this repo's own.
+nvim-cjson = { path = "../cjson" }
 # LuaJIT's C API and the typed view of its stack; a crate of this repo's own,
 # which links LuaJIT, luv and lpeg.
 nvim-luajit = { path = "../luajit" }

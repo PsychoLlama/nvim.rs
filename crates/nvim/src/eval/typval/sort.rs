@@ -24,7 +24,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::cjson::fpconv::strtod;
 use crate::eval::encode::tv2string_bytes;
 use crate::eval::userfunc::{CallWith, call_func_with};
 use crate::memory::ThinCString;
@@ -36,6 +35,7 @@ use ::core::cmp::Ordering;
 use ::core::ffi::{CStr, c_int};
 use ::std::borrow::Cow;
 use ::std::ffi::CString;
+use cjson::fpconv::strtod;
 
 /// What a comparison answers once the user's function has failed: anything
 /// but zero, so that `uniq()` keeps the item, and big enough to stand out.

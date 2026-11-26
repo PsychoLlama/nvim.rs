@@ -41,8 +41,6 @@
 {"path":"neovim::charset::display::transstr_into","kind":"fn","file":"crates/nvim/src/charset/display.rs","tests":["crates/nvim/tests/unit/charset_oracle.rs"]}
 {"path":"neovim::charset::display::transstr_owned","kind":"fn","file":"crates/nvim/src/charset/display.rs","tests":["crates/nvim/tests/unit/charset_oracle.rs"]}
 {"path":"neovim::charset::skip","kind":"mod","file":"crates/nvim/src/charset/skip.rs","tests":["crates/nvim/tests/unit/charset_oracle.rs"]}
-{"path":"neovim::cjson::fpconv::append_g_fmt","kind":"fn","file":"crates/nvim/src/cjson/fpconv.rs","tests":["crates/nvim/tests/unit/fpconv.rs"]}
-{"path":"neovim::cjson::fpconv::strtod","kind":"fn","file":"crates/nvim/src/cjson/fpconv.rs","tests":["crates/nvim/tests/unit/fpconv.rs"]}
 {"path":"neovim::cmdhist::Ring","kind":"struct","file":"crates/nvim/src/cmdhist/ring.rs","tests":["crates/nvim/tests/unit/cmdhist.rs"]}
 {"path":"neovim::cursor::arith::ColAdd","kind":"enum","file":"crates/nvim/src/cursor/arith.rs","tests":["crates/nvim/tests/unit/cursor.rs"]}
 {"path":"neovim::cursor::arith::carried_coladd","kind":"fn","file":"crates/nvim/src/cursor/arith.rs","tests":["crates/nvim/tests/unit/cursor.rs"]}

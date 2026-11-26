@@ -168,7 +168,7 @@ fn add_vendored(stack: &mut Stack) {
     stack.set_field(At::from_top(2), c"diff");
 
     // vim.json
-    crate::cjson::lua_cjson::lua_cjson_new(stack);
+    cjson::lua_cjson::lua_cjson_new(stack);
     stack.set_field(At::from_top(2), c"json");
 }
 
