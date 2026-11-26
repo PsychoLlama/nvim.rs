@@ -167,7 +167,7 @@ pub(crate) fn refresh_terminal(term: Term) {
     // Events the child's output produced were held back until the buffer
     // agreed with the screen; it does now.
     if let Some(events) = &*term.read().pending.events.borrow() {
-        event_queue::move_events(QueueId::MAIN, events.id());
+        event_queue::move_events(event_queue::MAIN, events.id());
     }
 }
 

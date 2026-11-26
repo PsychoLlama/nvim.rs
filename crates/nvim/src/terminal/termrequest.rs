@@ -26,7 +26,7 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{apply_autocmds_group, has_event};
 use crate::eval::vars::set_vim_var_string;
 use crate::event::objects::Event;
-use crate::event_queue::{self, ParkingQueue, QueueId};
+use crate::event_queue::{self, ParkingQueue};
 use crate::highlight::hl_add_url;
 use crate::types::builders::{ArrayBuf, DictBuf};
 use crate::types::{ApiString, Handle, Object, RefcountSize, Vv};
@@ -205,7 +205,7 @@ pub(crate) fn schedule_termrequest(term: Term) {
     // Shared with the request until `report` flushes it.
     term.read().pending.send.replace(Some(pending_send));
     let event = Event::Job(Box::new(move || emit_termrequest(request)));
-    event_queue::put(QueueId::MAIN, event);
+    event_queue::put(event_queue::MAIN, event);
 }
 
 /// Start or continue reassembling a sequence. `prefix` is what vterm ate

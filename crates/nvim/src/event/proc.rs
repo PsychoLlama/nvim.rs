@@ -348,7 +348,7 @@ pub(crate) fn proc_teardown() {
         if child.detach || child.is_pty() {
             let arg = child.as_ptr().cast();
             // SAFETY: the loop's own queue, and the child the handler wants.
-            unsafe { create_event(Some(QueueId::MAIN), proc_close_handles, arg) };
+            unsafe { create_event(Some(event_queue::MAIN), proc_close_handles, arg) };
         } else {
             // SAFETY: a live child.
             unsafe { proc_stop(child.as_ptr()) };
@@ -359,10 +359,10 @@ pub(crate) fn proc_teardown() {
     let drained = || {
         // SAFETY: the editor's own loop, which outlives the process's children.
         let no_children = unsafe { (*loop_children(uv_loop)).is_empty() };
-        no_children && event_queue::is_empty(QueueId::MAIN)
+        no_children && event_queue::is_empty(event_queue::MAIN)
     };
     // SAFETY: the editor's own loop, which outlives the process's children.
-    unsafe { process_events_until(uv_loop, Some(QueueId::MAIN), -1, drained) };
+    unsafe { process_events_until(uv_loop, Some(event_queue::MAIN), -1, drained) };
     stop_children_watcher();
 }
 
@@ -477,7 +477,7 @@ pub fn exit_on_closed_chan(status: c_int) {
         440,
         "self-exit triggered by closed RPC channel..."
     );
-    event_queue::put(QueueId::FAST, exit_event(status));
+    event_queue::put(event_queue::FAST, exit_event(status));
 }
 
 // ---------------------------------------------------------------------------
@@ -723,7 +723,7 @@ static DELAYED_EXIT_STATUS: GlobalCell<c_int> = GlobalCell::new(0);
 unsafe extern "C" fn exit_delay_cb(handle: *mut uv_timer_t) {
     // SAFETY: the main loop's own timer, which libuv handed back.
     unsafe { uv_timer_stop(handle) };
-    event_queue::put(QueueId::FAST, exit_event(DELAYED_EXIT_STATUS.get()));
+    event_queue::put(event_queue::FAST, exit_event(DELAYED_EXIT_STATUS.get()));
 }
 
 /// The event that exits the editor with `status`, once the fast queue
@@ -781,7 +781,7 @@ unsafe fn on_proc_exit(proc: *mut Proc) {
         status
     );
 
-    let queue = child.events.unwrap_or(QueueId::MAIN);
+    let queue = child.events.unwrap_or(event_queue::MAIN);
     // SAFETY: the child's queue, and `proc_close_handles` wants the child.
     unsafe { create_event(Some(queue), proc_close_handles, child.as_ptr().cast()) };
 }

@@ -130,7 +130,7 @@
 {"path":"neovim::eval::typval::tv_list_alloc_ret","kind":"fn","file":"crates/nvim/src/eval/typval/list.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::typval::value_check_lock","kind":"fn","file":"crates/nvim/src/eval/typval/value.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::event::objects::Event","kind":"enum","file":"crates/nvim/src/event/objects.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
-{"path":"neovim::event_queue::QueueId","kind":"struct","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
+{"path":"neovim::event_queue::QueueId","kind":"use","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
 {"path":"neovim::event_queue::free","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
 {"path":"neovim::event_queue::is_empty","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
 {"path":"neovim::event_queue::move_events","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
@@ -139,7 +139,6 @@
 {"path":"neovim::event_queue::process","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
 {"path":"neovim::event_queue::purge","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
 {"path":"neovim::event_queue::put","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
-{"path":"neovim::event_queue::replace_parent","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
 {"path":"neovim::event_queue::size","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
 {"path":"neovim::event_queue::take","kind":"fn","file":"crates/nvim/src/event_queue.rs","tests":["crates/nvim/tests/unit/multiqueue.rs"]}
 {"path":"neovim::ex_docmd::do_cmdline_cmd","kind":"fn","file":"crates/nvim/src/ex_docmd/cmdline.rs","tests":["crates/nvim/tests/unit/charset_oracle.rs","crates/nvim/tests/unit/ex_docmd.rs","crates/nvim/tests/unit/fold.rs","crates/nvim/tests/unit/mbyte_oracle.rs","crates/nvim/tests/unit/message_oracle.rs","crates/nvim/tests/unit/normal.rs","crates/nvim/tests/unit/options.rs","crates/nvim/tests/unit/regexp.rs","crates/nvim/tests/unit/strings_oracle.rs","crates/nvim/tests/unit/support.rs"]}

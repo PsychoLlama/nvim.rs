@@ -43,7 +43,7 @@ use crate::event::rstream::{
 use crate::event::socket::socket_connect;
 use crate::event::stream::stream_may_close;
 use crate::event::wstream::{SharedBuffer, wstream_init, wstream_init_fd, wstream_write};
-use crate::event_queue::{self, ParkingQueue, QueueId};
+use crate::event_queue::{self, ParkingQueue};
 use crate::os::pty_proc_unix::PtyProc;
 use crate::os::pty_proc_unix::{
     pty_proc_close_master, pty_proc_resize, pty_proc_resume, pty_proc_tty_name,
@@ -573,7 +573,7 @@ pub(crate) fn process_channel_events(id: u64) {
 /// the job, back onto the main loop's queue with `None`.
 pub(crate) fn park_channel_events(id: u64, parking: Option<&ParkingQueue>) {
     let events = with(id, |channel| channel.events.id());
-    let parent = parking.map_or(QueueId::MAIN, ParkingQueue::id);
+    let parent = parking.map_or(event_queue::MAIN, ParkingQueue::id);
     event_queue::replace_parent(events, parent);
 }
 

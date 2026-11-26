@@ -2316,7 +2316,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/memline/state.rs::ChunkSize": "value",
     "crates/nvim/src/memline/state.rs::InfoPtr": "value",
     "crates/nvim/src/log.rs::NvimStats": "value",
-    "crates/nvim/src/event_queue/list.rs::Handle": "value",
+    "crates/multiqueue/src/list.rs::Handle": "value",
     "crates/vimlexpr/src/input.rs::Position": "value",
     "crates/pos/src/lib.rs::LPos": "value",
     "crates/pos/src/lib.rs::Pos": "value",

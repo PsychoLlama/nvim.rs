@@ -1,8 +1,8 @@
 //! The editor's event loop: a libuv loop plus the multi-level event queue.
 //!
-//! The loop drains two queues of [`crate::event_queue`]'s: [`QueueId::MAIN`],
+//! The loop drains two queues of [`crate::event_queue`]'s: [`event_queue::MAIN`],
 //! the deferred queue the editor drains from its main state machine, and
-//! [`QueueId::FAST`], its child, drained as soon as `uv_run` returns. Other
+//! [`event_queue::FAST`], its child, drained as soon as `uv_run` returns. Other
 //! threads post jobs to an inbox behind a mutex, which the async handle
 //! moves onto the fast queue.
 //!
@@ -181,10 +181,10 @@ pub(super) fn main_uv_loop() -> *mut uv_loop_t {
 /// answer whether the queue is empty afterwards: one step of the main
 /// loop's `K_EVENT` drain, which checks for input between steps.
 pub(crate) fn run_next_main_event() -> bool {
-    if let Some(event) = event_queue::take(QueueId::MAIN) {
+    if let Some(event) = event_queue::take(event_queue::MAIN) {
         event.run();
     }
-    event_queue::is_empty(QueueId::MAIN)
+    event_queue::is_empty(event_queue::MAIN)
 }
 
 /// How many jobs other threads have posted to the editor's loop and it has
@@ -197,7 +197,7 @@ pub(crate) fn main_loop_size() -> usize {
 /// other threads' jobs and the fast queue.
 pub(crate) fn main_loop_purge() {
     inbox().clear();
-    event_queue::purge(QueueId::FAST);
+    event_queue::purge(event_queue::FAST);
 }
 
 /// [`loop_init`] of the editor's own loop. Once, at startup.
@@ -236,7 +236,7 @@ pub(crate) fn poll_main_loop(ms: i64) -> bool {
 /// Run what is already queued on the editor's loop, then poll it once
 /// without waiting -- the drain before the loop is taken down.
 pub(crate) fn main_loop_drain() {
-    event_queue::process(QueueId::MAIN);
+    event_queue::process(event_queue::MAIN);
     // SAFETY: the static loop, up (the caller checked [`main_loop_is_up`]).
     unsafe { loop_poll_events(main_loop_raw(), 0) };
 }
@@ -403,7 +403,7 @@ pub unsafe fn loop_poll_events(uv_loop: *mut Loop, ms: i64) -> bool {
     // Read before the queue is drained: a handler may poll again.
     // SAFETY: as above.
     let expired = unsafe { *timeout_expired };
-    event_queue::process(QueueId::FAST);
+    event_queue::process(event_queue::FAST);
     expired
 }
 
@@ -486,8 +486,8 @@ impl Drain {
     /// The queue this drains, which lives at least as long as `self`.
     pub(crate) fn queue(&self) -> Option<QueueId> {
         match self {
-            Drain::Events => Some(QueueId::MAIN),
-            Drain::FastOnly => Some(QueueId::FAST),
+            Drain::Events => Some(event_queue::MAIN),
+            Drain::FastOnly => Some(event_queue::FAST),
             Drain::Nothing => None,
             Drain::Queue(queue) => Some(*queue),
         }
@@ -680,10 +680,10 @@ unsafe extern "C" fn async_cb(_handle: *mut uv_async_t) {
         let event = match lane {
             Lane::Fast => Event::Job(job),
             Lane::Deferred => Event::Job(Box::new(move || {
-                event_queue::put(QueueId::MAIN, Event::Job(job));
+                event_queue::put(event_queue::MAIN, Event::Job(job));
             })),
         };
-        event_queue::put(QueueId::FAST, event);
+        event_queue::put(event_queue::FAST, event);
     }
 }
 

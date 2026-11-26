@@ -164,7 +164,7 @@ fn create_cursorhold_event(events_enabled: bool) {
     // If events are enabled and the queue has any items, this should not
     // have been reached — `inbuf_poll` would have answered `Ready`.
     debug_assert!(!events_enabled || !main_loop_has_events());
-    event_queue::put(QueueId::MAIN, Event::Job(Box::new(cursorhold_event)));
+    event_queue::put(event_queue::MAIN, Event::Job(Box::new(cursorhold_event)));
 }
 
 fn reset_cursorhold_wait(tb_change_cnt: c_int) {
@@ -202,7 +202,7 @@ impl InputEvents {
     fn queue(self) -> Option<QueueId> {
         match self {
             InputEvents::None => None,
-            InputEvents::MainLoop => Some(QueueId::MAIN),
+            InputEvents::MainLoop => Some(event_queue::MAIN),
             InputEvents::Queue(cell) => queue_in(cell),
         }
     }
@@ -221,7 +221,7 @@ impl InputEvents {
 
 /// Whether the main loop's event queue holds anything.
 pub(crate) fn main_loop_has_events() -> bool {
-    !event_queue::is_empty(QueueId::MAIN)
+    !event_queue::is_empty(event_queue::MAIN)
 }
 
 /// Read OS input into `buf`, consuming pending events while waiting (when

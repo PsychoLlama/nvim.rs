@@ -1,8 +1,8 @@
 //! A doubly-linked list over a slab, so that any element can be unlinked in
 //! constant time given the handle its insertion returned.
 //!
-//! The multi-level queue needs exactly that. An event pushed onto a child
-//! queue also takes a slot in the parent's list, and taking that event from
+//! The two-level queue needs exactly that. An event put on a child queue
+//! also takes a slot in the parent's list, and taking that event from
 //! either side has to unlink the other's slot without walking to it.
 //! Upstream got there with libuv's intrusive `QUEUE`, where each node's
 //! address is its own handle; a slab expresses the same structure with
@@ -12,26 +12,6 @@
 //! its element has been removed is a no-op rather than a hit on whatever
 //! took the slot over.
 #![forbid(unsafe_code)]
-
-use super::QueueId;
-use crate::event::objects::Event;
-
-/// A queue's items, in order.
-pub type ItemList = List<Item>;
-
-/// A slot in a queue's list.
-#[derive(Debug)]
-pub enum Item {
-    /// An event on the queue it was pushed to. `parent_slot` names the link
-    /// standing for it in the parent's list, when there is a parent.
-    Event {
-        event: Event,
-        parent_slot: Option<Handle>,
-    },
-    /// A placeholder in a parent's list, standing for the head event of
-    /// `child` at the time the parent reaches it.
-    Link { child: QueueId },
-}
 
 /// Where an element sits in a [`List`]. Only meaningful for the list that
 /// produced it, and only until that element is removed.
@@ -96,7 +76,7 @@ impl<T> List<T> {
                 index
             }
             None => {
-                let index = u32::try_from(self.slots.len()).expect("event queue slot overflow");
+                let index = u32::try_from(self.slots.len()).expect("fewer than 2^32 elements");
                 self.slots.push(Slot {
                     prev,
                     next: None,

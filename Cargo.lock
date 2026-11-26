@@ -20,6 +20,7 @@ dependencies = [
  "nvim-mainthread",
  "nvim-marktree",
  "nvim-msgpack",
+ "nvim-multiqueue",
  "nvim-pos",
  "nvim-regexp",
  "nvim-terminfo",
@@ -67,6 +68,10 @@ version = "0.0.0"
 
 [[package]]
 name = "nvim-msgpack"
+version = "0.0.0"
+
+[[package]]
+name = "nvim-multiqueue"
 version = "0.0.0"
 
 [[package]]

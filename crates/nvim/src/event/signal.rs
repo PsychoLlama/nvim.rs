@@ -16,7 +16,7 @@ use core::ffi::c_int;
 
 use crate::event::r#loop::main_uv_loop;
 use crate::event::objects::Event;
-use crate::event_queue::{self, QueueId};
+use crate::event_queue;
 use uv::{uv_close, uv_signal_init, uv_signal_start, uv_signal_stop};
 use uv::{uv_handle_t, uv_signal_t};
 
@@ -177,7 +177,10 @@ unsafe extern "C" fn signal_watcher_cb(handle: *mut uv_signal_t, _signum: c_int)
     // while it runs this callback.
     let (cb, signum) = unsafe { ((*watcher.0.get()).cb, (*watcher.uv()).signum) };
     let notify = cb.expect("a started watcher has a callback");
-    event_queue::put(QueueId::FAST, Event::Job(Box::new(move || notify(signum))));
+    event_queue::put(
+        event_queue::FAST,
+        Event::Job(Box::new(move || notify(signum))),
+    );
 }
 
 /// libuv: the handle is closed, and libuv is done with the watcher.
