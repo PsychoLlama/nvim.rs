@@ -88,9 +88,10 @@ struct PathNode {
     choice: [u8; DECISION_MAX],
     /// The cell each recorded path came from.
     predecessor: [usize; DECISION_MAX],
-    /// Index into `choice`/`predecessor` of the path that reaches the end
-    /// with the fewest changes of decision.
-    optimal_choice: usize,
+    /// Index into `choice`/`predecessor` of the path that reaches the
+    /// origin with the fewest changes of decision, for each decision taken
+    /// *out* of this cell: which way in is best depends on the way out.
+    optimal_choice: [u8; DECISION_MAX + 1],
 }
 
 impl PathNode {
@@ -101,7 +102,7 @@ impl PathNode {
             choice_mem: [UNKNOWN; DECISION_MAX + 1],
             choice: [0; DECISION_MAX],
             predecessor: [0; DECISION_MAX],
-            optimal_choice: 0,
+            optimal_choice: [0; DECISION_MAX + 1],
         }
     }
 }
@@ -316,7 +317,8 @@ impl Tensor<'_> {
 
     /// Fewest changes of decision on any path from `idx` back to the
     /// origin, given that the step *out* of `idx` was `last_decision`.
-    /// Records the winning path in the cell's `optimal_choice`.
+    /// Records the winning path in the cell's `optimal_choice` for that
+    /// decision.
     fn min_turns(&mut self, idx: usize, last_decision: u8) -> u32 {
         let memo = self.nodes[idx].choice_mem[usize::from(last_decision)];
         if memo != UNKNOWN {
@@ -327,7 +329,8 @@ impl Tensor<'_> {
             let (choice, from) = (self.nodes[idx].choice[i], self.nodes[idx].predecessor[i]);
             let turns = self.min_turns(from, choice) + u32::from(last_decision != choice);
             if i == 0 || turns < minimum {
-                self.nodes[idx].optimal_choice = i;
+                self.nodes[idx].optimal_choice[usize::from(last_decision)] =
+                    u8::try_from(i).expect("a cell records at most DECISION_MAX paths");
                 minimum = turns;
             }
         }
@@ -368,12 +371,16 @@ pub fn align(blocks: &[&[u8]], lines: &[usize], ignore_white: bool) -> Vec<Decis
     tensor.populate(&mut at[..buffers], 0);
 
     // Walk back from the far corner along the cheapest of the best paths.
+    // Each step takes the way in that `min_turns` chose for the decision
+    // the walk just took out.
     let mut node = unwrap_indexes(lines, lines);
-    tensor.min_turns(node, 0);
+    let mut last_decision = 0;
+    tensor.min_turns(node, last_decision);
     let mut decisions = Vec::with_capacity(lines.iter().sum());
     while tensor.nodes[node].path_n > 0 {
-        let j = tensor.nodes[node].optimal_choice;
-        decisions.push(Decision(tensor.nodes[node].choice[j]));
+        let j = usize::from(tensor.nodes[node].optimal_choice[usize::from(last_decision)]);
+        last_decision = tensor.nodes[node].choice[j];
+        decisions.push(Decision(last_decision));
         node = tensor.nodes[node].predecessor[j];
     }
     decisions.reverse();
@@ -472,6 +479,12 @@ mod tests {
         // Nothing in common, so every path scores the same: the one that
         // never changes its decision is taken.
         assert_eq!(masks(&[b"aa\nbb\n", b"11\n22\n"], &[2, 2]), [3, 3]);
+        // One buffer has lines to spare: they come out as one run at one
+        // end, not in the middle of the pairs.
+        assert_eq!(masks(&[b"aa\nbb\ncc\n", b"11\n22\n"], &[3, 2]), [1, 3, 3]);
+        let got = masks(&[b"aa\nbb\ncc\ndd\n", b"11\n22\n"], &[4, 2]);
+        let turns = got.windows(2).filter(|pair| pair[0] != pair[1]).count();
+        assert_eq!((got.len(), turns), (4, 1), "{got:?}");
     }
 
     #[test]
