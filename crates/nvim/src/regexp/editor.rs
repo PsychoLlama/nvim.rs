@@ -229,7 +229,9 @@ impl Host for EditorHost {
         }
     }
 
-    #[inline(always)]
+    // Not `#[inline]`: an inline method of a trait impl is shippable to
+    // other crates, and a shipped body exports the cell it names
+    // (docs/exported-cells.md). It is one load; LLVM inlines it here anyway.
     fn interrupted(&self) -> bool {
         GOT_INT.get()
     }
