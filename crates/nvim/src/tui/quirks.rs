@@ -191,8 +191,8 @@ impl Terminal {
             |v: &Option<Vec<u8>>, needle: &[u8]| v.as_deref().is_some_and(|b| contains(b, needle));
 
         let colorterm = env(c"COLORTERM");
-        let term_program = env(c"Cap::Program");
-        let term_program_version = env(c"Cap::ProgramVersion");
+        let term_program = env(c"TERM_PROGRAM");
+        let term_program_version = env(c"TERM_PROGRAM_VERSION");
         let has_xterm_version = env(c"XTERM_VERSION").is_some();
 
         let iterm_env = has(&term_program, b"iTerm.app");
