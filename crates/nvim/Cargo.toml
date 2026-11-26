@@ -50,6 +50,12 @@ nvim-unicode = { path = "../unicode" }
 # Keys, their `<>` notation and their `K_SPECIAL` bytes, asking a host
 # the editor implements (`keycodes/mod.rs`); a crate of this repo's own.
 nvim-keys = { path = "../keys" }
+# Fuzzy matching: fzy's scorer over characters, asking a `CharClass` the
+# editor implements (`fuzzy.rs`); a crate of this repo's own.
+nvim-fuzzy = { path = "../fuzzy" }
+# The `linematch` refinement of one diff block's lines, for 'diffopt' and
+# `vim.text.diff()`; a crate of this repo's own, with no dependencies.
+nvim-linematch = { path = "../linematch" }
 # 'errorformat': the option compiled into patterns and matched against lines
 # of compiler output, asking a host the quickfix reader implements
 # (`quickfix/efm.rs`); a crate of this repo's own.

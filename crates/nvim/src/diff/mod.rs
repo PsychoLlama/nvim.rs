@@ -61,7 +61,6 @@ use crate::getchar::state::KEY_TYPED;
 use crate::global_cell::GlobalCell;
 use crate::highlight::Hlf;
 use crate::highlight_group::{HLF_ADD, HLF_CHD, HLF_NONE, HLF_TXA, HLF_TXD};
-use crate::linematch::linematch_nbuffers;
 use crate::mark::{mark_adjust, setpcmark};
 use crate::mbyte::{head_off, utf_char2len};
 use crate::memline::{Lines, ml_append_cstr, ml_delete};
@@ -95,6 +94,7 @@ use crate::undo::{u_save, u_sync};
 use crate::window::{
     WSP_VERT, frames_locked, scroll_to_fraction, set_fraction, win_split, win_valid,
 };
+use linematch::Decision;
 
 // The carve of the transpiled module; see each child's docs.
 mod block;

@@ -59,7 +59,6 @@ mod indent;
 mod key_oracle;
 mod keycodes_oracle;
 mod keys_number;
-mod linematch;
 mod log;
 mod map;
 mod mapping;

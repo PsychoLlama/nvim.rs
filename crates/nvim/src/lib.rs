@@ -76,7 +76,6 @@ pub mod indent_c;
 pub(crate) mod input;
 pub mod insexpand;
 pub mod keycodes;
-pub mod linematch;
 pub mod log;
 pub mod lua;
 pub mod map;

@@ -198,6 +198,9 @@ The externally maintained libraries used by Neovim are:
     Copyright 1997-1999, 2001, John-Mark Gurney, 2008-2009, Attractive
     Chaos <attractor@live.co.uk>, with the full notice retained in
     crates/marktree/src/lib.rs
+  - fzy (the fuzzy-match scorer, which upstream's fuzzy.c adapts; ported
+    to Rust as crates/fuzzy/): MIT license, Copyright (c) 2014 John
+    Hawthorn; the notice is reproduced in licenses/fzy-LICENSE.txt
   - Henry Spencer's regexp (the backtracking engine, as Vim reshaped it;
     ported to Rust as crates/regexp/src/bt/): Copyright (c) 1986 by
     University of Toronto, with the full notice retained in

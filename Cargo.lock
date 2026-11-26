@@ -14,7 +14,9 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "nvim-errorformat",
+ "nvim-fuzzy",
  "nvim-keys",
+ "nvim-linematch",
  "nvim-mainthread",
  "nvim-marktree",
  "nvim-msgpack",
@@ -37,11 +39,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nvim-fuzzy"
+version = "0.0.0"
+dependencies = [
+ "nvim-unicode",
+]
+
+[[package]]
 name = "nvim-keys"
 version = "0.0.0"
 dependencies = [
  "nvim-unicode",
 ]
+
+[[package]]
+name = "nvim-linematch"
+version = "0.0.0"
 
 [[package]]
 name = "nvim-mainthread"

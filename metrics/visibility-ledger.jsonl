@@ -207,7 +207,6 @@
 {"path":"neovim::keycodes::replace_termcodes_simplified","kind":"fn","file":"crates/nvim/src/keycodes/mod.rs","tests":["crates/nvim/tests/unit/keycodes_oracle.rs"]}
 {"path":"neovim::keycodes::translate_key","kind":"fn","file":"crates/nvim/src/keycodes/mod.rs","tests":["crates/nvim/tests/unit/keycodes_oracle.rs"]}
 {"path":"neovim::keycodes::unescape_k_special_in_place","kind":"use","file":"crates/nvim/src/keycodes/mod.rs","tests":["crates/nvim/tests/unit/keycodes_oracle.rs"]}
-{"path":"neovim::linematch::linematch_nbuffers","kind":"fn","file":"crates/nvim/src/linematch.rs","tests":["crates/nvim/tests/unit/linematch.rs"]}
 {"path":"neovim::log::G_MIN_LOG_LEVEL","kind":"static","file":"crates/nvim/src/log.rs","tests":["crates/nvim/tests/unit/log.rs"]}
 {"path":"neovim::log::LOGLVL_DBG","kind":"const","file":"crates/nvim/src/log.rs","tests":["crates/nvim/tests/unit/log.rs"]}
 {"path":"neovim::log::LOGLVL_ERR","kind":"const","file":"crates/nvim/src/log.rs","tests":["crates/nvim/tests/unit/log.rs"]}

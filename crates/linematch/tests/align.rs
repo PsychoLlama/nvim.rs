@@ -1,16 +1,29 @@
-//! End-to-end checks of the diff linematch alignment. Pure logic: no
-//! editor state, no FFI, so it runs under Miri too.
-
-use std::ffi::c_int;
-
-use neovim::linematch::linematch_nbuffers;
+//! End-to-end checks of the alignment.
 
 /// Both buffers advance together, one line at a time.
-const BOTH: c_int = 0b11;
+const BOTH: u8 = 0b11;
 /// Only the first buffer advances: its line has no counterpart.
-const FIRST: c_int = 0b01;
+const FIRST: u8 = 0b01;
 /// Only the second buffer advances.
-const SECOND: c_int = 0b10;
+const SECOND: u8 = 0b10;
+
+/// The alignment, as a bit set per line.
+fn linematch_nbuffers(blocks: &[&[u8]], lines: &[usize], ignore_white: bool) -> Vec<u8> {
+    let decisions = linematch::align(blocks, lines, ignore_white);
+    decisions.iter().map(|decision| decision.bits()).collect()
+}
+
+#[test]
+fn a_decision_is_made_of_the_buffers_it_takes() {
+    use linematch::{Decision, MAX_BUFFERS};
+    let both = Decision::of(&[0, 1]).unwrap();
+    assert_eq!(both.bits(), BOTH);
+    assert!(both.takes(0) && both.takes(1) && !both.takes(2));
+    assert!(!both.takes(MAX_BUFFERS));
+    assert_eq!(Decision::of(&[]), None);
+    assert_eq!(Decision::of(&[MAX_BUFFERS]), None);
+    assert_eq!(linematch::align(&[b"a\n", b"a\n"], &[1, 1], false), [both]);
+}
 
 #[test]
 fn identical_blocks_pair_up_line_by_line() {

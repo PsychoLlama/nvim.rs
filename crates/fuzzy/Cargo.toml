@@ -1,0 +1,33 @@
+[package]
+name = "nvim-fuzzy"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vim's fuzzy matching: fzy's scorer over characters, with the positions behind a score"
+# Vim's fuzzy.c, under the Vim license, adapted from fzy (MIT; its notice is
+# in src/lib.rs). See LICENSE.txt.
+license = "Apache-2.0 AND Vim AND MIT"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "fuzzy"
+
+[dependencies]
+# Codepoints, the lenient UTF-8 decoder, and the case and word tables
+# `Unicode` answers from.
+nvim-unicode = { path = "../unicode" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

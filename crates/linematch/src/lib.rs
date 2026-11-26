@@ -2,55 +2,92 @@
 //! differ across two or more buffers, choose which of those lines to
 //! align against each other so the rendered diff reads well.
 //!
+//! ```
+//! use linematch::align;
+//!
+//! // One changed line and one added line: which of the two new lines is
+//! // the old one, changed?
+//! let old: &[u8] = b"let total = a + b;\n";
+//! let new: &[u8] = b"// the sum\nlet total = a + b + c;\n";
+//! let decisions = align(&[old, new], &[1, 2], false);
+//! // The comment stands alone in the second buffer; then both advance.
+//! assert!(!decisions[0].takes(0) && decisions[0].takes(1));
+//! assert!(decisions[1].takes(0) && decisions[1].takes(1));
+//! ```
+//!
 //! The algorithm walks an n-dimensional tensor whose axes are the buffers
 //! and whose extent along each axis is that buffer's line count in the
-//! block, plus one. Moving from one cell to a neighbour is a *decision*:
-//! a bitmask naming the buffers whose next line is consumed by this step.
-//! Each decision scores the characters the consumed lines have in common,
-//! and the best path from the origin to the far corner is the alignment.
-//! Among equally scored paths the one with the fewest changes of decision
-//! wins, so runs of the same decision stay contiguous.
+//! block, plus one. Moving from one cell to a neighbour is a [`Decision`]:
+//! the set of buffers whose next line is consumed by this step. Each
+//! decision scores the characters the consumed lines have in common, and
+//! the best path from the origin to the far corner is the alignment. Among
+//! equally scored paths the one with the fewest changes of decision wins,
+//! so runs of the same decision stay contiguous.
+//!
+//! The tensor has a cell per combination of line counts, so the work grows
+//! with their *product*: a caller bounds the block it hands in (Vim's
+//! `linematch:N` in `'diffopt'`).
 //!
 //! For questions about the algorithm itself please contact its author,
 //! Jonathon White (jonathonwhite@protonmail.com).
-//!
-//! # Boundary
-//!
-//! Nothing here touches C. Callers hand in the block text of each buffer
-//! as a byte slice — the `mmfile_t`s the diff machinery passes around
-//! convert at the call site — and get the decisions back as a `Vec`.
 
-#![forbid(unsafe_code)]
-
-use crate::narrow::as_index;
-use crate::narrow::count_as_int;
-use crate::types::LineNr;
-use core::ffi::c_int;
-
-/// Buffers a diff block can span (`DB_COUNT`).
-const LN_MAX_BUFS: usize = 8;
+/// The most buffers one block can span.
+pub const MAX_BUFFERS: usize = 8;
 /// Distinct decisions: one per non-empty subset of the buffers, so
-/// `2^LN_MAX_BUFS - 1`. Also the longest path recorded per tensor cell.
-const LN_DECISION_MAX: usize = 255;
+/// `2^MAX_BUFFERS - 1`. Also the longest path recorded per tensor cell.
+const DECISION_MAX: usize = 255;
 /// Only this many leading bytes of a line take part in character
 /// matching, capping the quadratic comparison below.
 const MATCH_CHAR_MAX_LEN: usize = 800;
+/// A memo slot nothing has been written to.
+const UNKNOWN: u32 = u32::MAX;
+
+/// One line of the aligned block: the buffers that show a line of their own
+/// there. The others show a filler line.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Decision(u8);
+
+impl Decision {
+    /// Does buffer `buffer` — an index into what [`align`] was given —
+    /// contribute its next line?
+    pub fn takes(self, buffer: usize) -> bool {
+        buffer < MAX_BUFFERS && self.0 & (1 << buffer) != 0
+    }
+
+    /// The decision that takes a line from each of `buffers`. `None` for no
+    /// buffer at all, which is not a line, and for one past [`MAX_BUFFERS`].
+    pub fn of(buffers: &[usize]) -> Option<Decision> {
+        let mut bits = 0;
+        for &buffer in buffers {
+            if buffer >= MAX_BUFFERS {
+                return None;
+            }
+            bits |= 1 << buffer;
+        }
+        (bits != 0).then_some(Decision(bits))
+    }
+
+    /// The set as a bit per buffer, buffer 0 lowest. Never zero.
+    pub fn bits(self) -> u8 {
+        self.0
+    }
+}
 
 /// One cell of the tensor: the best score reached here, and every
 /// equally-scored way of reaching it.
 #[derive(Clone, Debug)]
 struct PathNode {
-    /// Total score of the paths recorded below.
-    score: c_int,
+    /// Total score of the paths recorded below; -1 before any is.
+    score: i32,
     /// How many entries of `choice`/`predecessor` are populated.
     path_n: usize,
     /// Memoized [`Tensor::min_turns`] result, indexed by the decision
-    /// taken *out* of this cell. `-1` means "not computed yet".
-    choice_mem: [c_int; LN_DECISION_MAX + 1],
+    /// taken *out* of this cell. [`UNKNOWN`] means "not computed yet".
+    choice_mem: [u32; DECISION_MAX + 1],
     /// The decision taken to arrive here along each recorded path.
-    choice: [c_int; LN_DECISION_MAX],
+    choice: [u8; DECISION_MAX],
     /// The cell each recorded path came from.
-    predecessor: [usize; LN_DECISION_MAX],
+    predecessor: [usize; DECISION_MAX],
     /// Index into `choice`/`predecessor` of the path that reaches the end
     /// with the fewest changes of decision.
     optimal_choice: usize,
@@ -61,9 +98,9 @@ impl PathNode {
         Self {
             score: 0,
             path_n: 0,
-            choice_mem: [-1; LN_DECISION_MAX + 1],
-            choice: [0; LN_DECISION_MAX],
-            predecessor: [0; LN_DECISION_MAX],
+            choice_mem: [UNKNOWN; DECISION_MAX + 1],
+            choice: [0; DECISION_MAX],
+            predecessor: [0; DECISION_MAX],
             optimal_choice: 0,
         }
     }
@@ -91,13 +128,13 @@ fn leading_line(block: &[u8]) -> &[u8] {
 ///   `matching_chars("abcdefg", "gfedcba")`         -> 1, every character
 ///                                                     is common but no
 ///                                                     two are in order
-fn matching_chars(a: &[u8], b: &[u8]) -> c_int {
+fn matching_chars(a: &[u8], b: &[u8]) -> i32 {
     let s1 = leading_line(a);
     let s2 = leading_line(b);
     // Only two rows of the table are ever live, so they alternate.
-    let mut buf = ([0 as c_int; MATCH_CHAR_MAX_LEN], [0; MATCH_CHAR_MAX_LEN]);
-    let mut prev: &mut [c_int] = &mut buf.0;
-    let mut cur: &mut [c_int] = &mut buf.1;
+    let mut buf = ([0i32; MATCH_CHAR_MAX_LEN], [0; MATCH_CHAR_MAX_LEN]);
+    let mut prev: &mut [i32] = &mut buf.0;
+    let mut cur: &mut [i32] = &mut buf.1;
     for &c1 in s1 {
         for (j, &c2) in s2.iter().enumerate() {
             // Skip a character in either string, or consume one from
@@ -120,7 +157,7 @@ fn matching_chars(a: &[u8], b: &[u8]) -> c_int {
 /// final line with no newline contributes nothing in its place: upstream
 /// read one byte past the end of the block there, which this cannot and
 /// does not reproduce.
-fn matching_chars_iwhite(a: &[u8], b: &[u8]) -> c_int {
+fn matching_chars_iwhite(a: &[u8], b: &[u8]) -> i32 {
     let mut buf = [[0u8; MATCH_CHAR_MAX_LEN]; 2];
     let mut lens = [0usize; 2];
     for (k, block) in [a, b].into_iter().enumerate() {
@@ -142,7 +179,7 @@ fn matching_chars_iwhite(a: &[u8], b: &[u8]) -> c_int {
 /// A match across three or more buffers is worth the same as a match
 /// across two, so a wide decision doesn't beat a narrow one on breadth
 /// alone.
-fn count_matched_chars(lines: &[Option<&[u8]>], iwhite: bool) -> c_int {
+fn count_matched_chars(lines: &[Option<&[u8]>], iwhite: bool) -> i32 {
     let mut matched_chars = 0;
     let mut matched = 0;
     for (i, first) in lines.iter().enumerate() {
@@ -163,11 +200,11 @@ fn count_matched_chars(lines: &[Option<&[u8]>], iwhite: bool) -> c_int {
     matched_chars
 }
 
-/// The block text from line `lnum` (1-based) onward, or `None` when the
-/// block ends before that line starts.
-pub fn block_from_lnum(block: &[u8], lnum: LineNr) -> Option<&[u8]> {
+/// `block` past its first `count` lines, or `None` when it ends before
+/// that many newlines.
+pub fn skip_lines(block: &[u8], count: usize) -> Option<&[u8]> {
     let mut rest = block;
-    for _ in 1..lnum.get() {
+    for _ in 0..count {
         let end = rest.iter().position(|&b| b == b'\n')?;
         rest = &rest[end + 1..];
     }
@@ -175,12 +212,12 @@ pub fn block_from_lnum(block: &[u8], lnum: LineNr) -> Option<&[u8]> {
 }
 
 /// Flatten a per-buffer line index into an index of the flattened tensor.
-fn unwrap_indexes(values: &[c_int], diff_len: &[c_int]) -> usize {
-    let mut stride: usize = diff_len.iter().map(|&len| as_index(len) + 1).product();
+fn unwrap_indexes(values: &[usize], lines: &[usize]) -> usize {
+    let mut stride: usize = lines.iter().map(|&len| len + 1).product();
     let mut idx = 0;
     for (k, &n) in values.iter().enumerate() {
-        stride /= as_index(diff_len[k]) + 1;
-        idx += stride * as_index(n);
+        stride /= lines[k] + 1;
+        idx += stride * n;
     }
     idx
 }
@@ -192,77 +229,77 @@ struct Tensor<'a> {
     /// Block text of each buffer, one entry per axis.
     blocks: &'a [&'a [u8]],
     /// Lines each buffer contributes, i.e. the extent of each axis less one.
-    diff_len: &'a [c_int],
-    iwhite: bool,
+    lines: &'a [usize],
+    ignore_white: bool,
 }
 
 impl Tensor<'_> {
-    fn ndiffs(&self) -> usize {
-        self.diff_len.len()
+    fn buffers(&self) -> usize {
+        self.lines.len()
     }
 
     /// Fill every cell along axis `dim` and everything below it, then
-    /// score the decisions that lead into the cell `df_iters` names.
-    fn populate(&mut self, df_iters: &mut [c_int], dim: usize) {
-        if dim < self.ndiffs() {
-            for i in 0..=self.diff_len[dim] {
-                df_iters[dim] = i;
-                self.populate(df_iters, dim + 1);
+    /// score the decisions that lead into the cell `at` names.
+    fn populate(&mut self, at: &mut [usize], dim: usize) {
+        if dim < self.buffers() {
+            for i in 0..=self.lines[dim] {
+                at[dim] = i;
+                self.populate(at, dim + 1);
             }
             return;
         }
         // A buffer can only be consumed if it still has a line here.
-        let mut paths = [0usize; LN_MAX_BUFS];
+        let mut paths = [0usize; MAX_BUFFERS];
         let mut npaths = 0;
-        for (j, &iter) in df_iters.iter().enumerate() {
-            if iter > 0 {
+        for (j, &line) in at.iter().enumerate() {
+            if line > 0 {
                 paths[npaths] = j;
                 npaths += 1;
             }
         }
-        let to = unwrap_indexes(df_iters, self.diff_len);
+        let to = unwrap_indexes(at, self.lines);
         self.nodes[to].score = -1;
-        self.try_possible_paths(df_iters, &paths[..npaths], 0, &mut 0);
+        self.try_possible_paths(at, &paths[..npaths], 0, &mut 0);
     }
 
     /// Walk every subset of `paths` — every decision that could lead into
-    /// the cell `df_iters` names — and score each one.
+    /// the cell `at` names — and score each one.
     fn try_possible_paths(
         &mut self,
-        df_iters: &[c_int],
+        at: &[usize],
         paths: &[usize],
         path_idx: usize,
-        choice: &mut c_int,
+        choice: &mut u8,
     ) {
         let Some(&bit) = paths.get(path_idx) else {
             if *choice > 0 {
-                self.record_path(df_iters, *choice);
+                self.record_path(at, *choice);
             }
             return;
         };
         *choice |= 1 << bit;
-        self.try_possible_paths(df_iters, paths, path_idx + 1, choice);
+        self.try_possible_paths(at, paths, path_idx + 1, choice);
         *choice &= !(1 << bit);
-        self.try_possible_paths(df_iters, paths, path_idx + 1, choice);
+        self.try_possible_paths(at, paths, path_idx + 1, choice);
     }
 
-    /// Score `choice` as a way into the cell `df_iters` names, and keep it
-    /// if it ties or beats what is already recorded there.
-    fn record_path(&mut self, df_iters: &[c_int], choice: c_int) {
-        let (blocks, diff_len) = (self.blocks, self.diff_len);
-        let mut from_vals = [0 as c_int; LN_MAX_BUFS];
-        let mut lines = [None; LN_MAX_BUFS];
-        for (k, &iter) in df_iters.iter().enumerate() {
-            from_vals[k] = iter;
+    /// Score `choice` as a way into the cell `at` names, and keep it if it
+    /// ties or beats what is already recorded there.
+    fn record_path(&mut self, at: &[usize], choice: u8) {
+        let (blocks, lines) = (self.blocks, self.lines);
+        let mut from_vals = [0usize; MAX_BUFFERS];
+        let mut consumed = [None; MAX_BUFFERS];
+        for (k, &line) in at.iter().enumerate() {
+            from_vals[k] = line;
             if choice & (1 << k) != 0 {
                 from_vals[k] -= 1;
-                lines[k] = block_from_lnum(blocks[k], LineNr::new(iter));
+                consumed[k] = skip_lines(blocks[k], line - 1);
             }
         }
-        let n = df_iters.len();
-        let from = unwrap_indexes(&from_vals[..n], diff_len);
-        let to = unwrap_indexes(df_iters, diff_len);
-        let score = self.nodes[from].score + count_matched_chars(&lines[..n], self.iwhite);
+        let n = at.len();
+        let from = unwrap_indexes(&from_vals[..n], lines);
+        let to = unwrap_indexes(at, lines);
+        let score = self.nodes[from].score + count_matched_chars(&consumed[..n], self.ignore_white);
         let node = &mut self.nodes[to];
         if score > node.score {
             node.path_n = 1;
@@ -280,64 +317,63 @@ impl Tensor<'_> {
     /// Fewest changes of decision on any path from `idx` back to the
     /// origin, given that the step *out* of `idx` was `last_decision`.
     /// Records the winning path in the cell's `optimal_choice`.
-    fn min_turns(&mut self, idx: usize, last_decision: c_int) -> usize {
-        let memo = self.nodes[idx].choice_mem[as_index(last_decision)];
-        if memo >= 0 {
-            return as_index(memo);
+    fn min_turns(&mut self, idx: usize, last_decision: u8) -> u32 {
+        let memo = self.nodes[idx].choice_mem[usize::from(last_decision)];
+        if memo != UNKNOWN {
+            return memo;
         }
         let mut minimum = 0;
         for i in 0..self.nodes[idx].path_n {
             let (choice, from) = (self.nodes[idx].choice[i], self.nodes[idx].predecessor[i]);
-            let turns = self.min_turns(from, choice) + usize::from(last_decision != choice);
+            let turns = self.min_turns(from, choice) + u32::from(last_decision != choice);
             if i == 0 || turns < minimum {
                 self.nodes[idx].optimal_choice = i;
                 minimum = turns;
             }
         }
-        self.nodes[idx].choice_mem[as_index(last_decision)] = count_as_int(minimum);
+        self.nodes[idx].choice_mem[usize::from(last_decision)] = minimum;
         minimum
     }
 }
 
-/// Align the lines of one diff block across `diff_blk.len()` buffers.
+/// Align the lines of one diff block across `blocks.len()` buffers.
 ///
-/// `diff_blk` is each buffer's block text, `diff_len` the number of lines
-/// each contributes. The result is one decision per output line, in
-/// order: a bitmask of the buffers whose next line that output line
-/// shows.
-pub fn linematch_nbuffers(diff_blk: &[&[u8]], diff_len: &[c_int], iwhite: bool) -> Vec<c_int> {
-    let ndiffs = diff_len.len();
-    debug_assert!(ndiffs <= LN_MAX_BUFS);
+/// `blocks` is each buffer's text for the block, newline-terminated lines
+/// one after another, and `lines` the number of lines each contributes.
+/// With `ignore_white`, spaces and tabs do not count towards how alike two
+/// lines are. The answer is one [`Decision`] per line of the aligned block,
+/// in order.
+///
+/// # Panics
+///
+/// When `blocks` and `lines` differ in length, or name more than
+/// [`MAX_BUFFERS`] buffers.
+pub fn align(blocks: &[&[u8]], lines: &[usize], ignore_white: bool) -> Vec<Decision> {
+    let buffers = lines.len();
+    assert!(buffers <= MAX_BUFFERS, "at most {MAX_BUFFERS} buffers");
     assert_eq!(
-        diff_blk.len(),
-        ndiffs,
+        blocks.len(),
+        buffers,
         "one block of text per buffer line count"
     );
 
-    let mut memsize = 1usize;
-    let mut max_decisions = 0usize;
-    for &len in diff_len {
-        debug_assert!(len >= 0);
-        memsize *= as_index(len) + 1;
-        max_decisions += as_index(len);
-    }
-
+    let cells = lines.iter().map(|&len| len + 1).product();
     let mut tensor = Tensor {
-        nodes: vec![PathNode::new(); memsize],
-        blocks: diff_blk,
-        diff_len,
-        iwhite,
+        nodes: vec![PathNode::new(); cells],
+        blocks,
+        lines,
+        ignore_white,
     };
-    let mut df_iters = [0 as c_int; LN_MAX_BUFS];
-    tensor.populate(&mut df_iters[..ndiffs], 0);
+    let mut at = [0usize; MAX_BUFFERS];
+    tensor.populate(&mut at[..buffers], 0);
 
     // Walk back from the far corner along the cheapest of the best paths.
-    let mut node = unwrap_indexes(diff_len, diff_len);
+    let mut node = unwrap_indexes(lines, lines);
     tensor.min_turns(node, 0);
-    let mut decisions = Vec::with_capacity(max_decisions);
+    let mut decisions = Vec::with_capacity(lines.iter().sum());
     while tensor.nodes[node].path_n > 0 {
         let j = tensor.nodes[node].optimal_choice;
-        decisions.push(tensor.nodes[node].choice[j]);
+        decisions.push(Decision(tensor.nodes[node].choice[j]));
         node = tensor.nodes[node].predecessor[j];
     }
     decisions.reverse();
@@ -392,17 +428,14 @@ mod tests {
     }
 
     #[test]
-    fn block_from_lnum_walks_lines() {
+    fn skip_lines_walks_lines() {
         let block = b"one\ntwo\nthree\n";
-        assert_eq!(block_from_lnum(block, LineNr::ONE), Some(&block[..]));
-        assert_eq!(
-            block_from_lnum(block, LineNr::new(3)),
-            Some(&b"three\n"[..])
-        );
+        assert_eq!(skip_lines(block, 0), Some(&block[..]));
+        assert_eq!(skip_lines(block, 2), Some(&b"three\n"[..]));
         // The trailing newline leaves an empty — but present — remainder.
-        assert_eq!(block_from_lnum(block, LineNr::new(4)), Some(&b""[..]));
-        assert_eq!(block_from_lnum(block, LineNr::new(5)), None);
-        assert_eq!(block_from_lnum(b"", LineNr::new(2)), None);
+        assert_eq!(skip_lines(block, 3), Some(&b""[..]));
+        assert_eq!(skip_lines(block, 4), None);
+        assert_eq!(skip_lines(b"", 1), None);
     }
 
     #[test]
@@ -411,5 +444,60 @@ mod tests {
         assert_eq!(unwrap_indexes(&[0, 1], &[2, 3]), 1);
         assert_eq!(unwrap_indexes(&[1, 0], &[2, 3]), 4);
         assert_eq!(unwrap_indexes(&[2, 3], &[2, 3]), 11);
+    }
+
+    fn masks(blocks: &[&[u8]], lines: &[usize]) -> Vec<u8> {
+        align(blocks, lines, false)
+            .iter()
+            .map(|d| d.bits())
+            .collect()
+    }
+
+    #[test]
+    fn similar_lines_are_aligned_and_the_rest_stand_alone() {
+        // The inserted line stands alone; the two that resemble each other
+        // share an output line.
+        assert_eq!(
+            masks(&[b"hello world\n", b"new\nhello word\n"], &[1, 2]),
+            [2, 3]
+        );
+        assert_eq!(
+            masks(&[b"hello world\nold\n", b"hello word\n"], &[2, 1]),
+            [3, 1]
+        );
+    }
+
+    #[test]
+    fn the_fewest_changes_of_decision_win_a_tie() {
+        // Nothing in common, so every path scores the same: the one that
+        // never changes its decision is taken.
+        assert_eq!(masks(&[b"aa\nbb\n", b"11\n22\n"], &[2, 2]), [3, 3]);
+    }
+
+    #[test]
+    fn three_buffers_align_at_once() {
+        let got = align(&[b"same\n", b"same\n", b"other\nsame\n"], &[1, 1, 2], false);
+        assert_eq!(got.last().map(|d| d.bits()), Some(0b111));
+        assert!(got[0].takes(2) && !got[0].takes(0) && !got[0].takes(1));
+    }
+
+    #[test]
+    fn white_space_can_be_ignored() {
+        // With white space counted, the indented line resembles the wrong
+        // neighbour.
+        let a: &[u8] = b"    x\n";
+        let b: &[u8] = b"    y\nx\n";
+        assert_eq!(masks(&[a, b], &[1, 2]), [3, 2]);
+        let ignoring: Vec<u8> = align(&[a, b], &[1, 2], true)
+            .iter()
+            .map(|d| d.bits())
+            .collect();
+        assert_eq!(ignoring, [2, 3]);
+    }
+
+    #[test]
+    fn an_empty_block_has_no_decisions() {
+        assert!(align(&[b"", b""], &[0, 0], false).is_empty());
+        assert_eq!(masks(&[b"", b"x\n"], &[0, 1]), [2]);
     }
 }

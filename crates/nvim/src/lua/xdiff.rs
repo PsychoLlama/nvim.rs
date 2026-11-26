@@ -15,14 +15,14 @@ use core::ffi::c_int;
 use crate::api::keysets::KeyDict_xdl_diff;
 use crate::api_error;
 use crate::diff::locale_spaces;
-use crate::linematch::{block_from_lnum, linematch_nbuffers};
 use crate::lua::abi::lua_Integer;
 use crate::lua::converter::pop_keydict;
 use crate::lua::executor::until_nul;
 use crate::lua::stack::{At, CFunction, Kind, Raise, Stack};
 use crate::lua_functions;
 use crate::message_fmt::msg_bytes_opt;
-use crate::types::{Error, LineNr, Object};
+use crate::types::{Error, Object};
+use linematch::{Decision, skip_lines};
 
 lua_functions! {
     /// `vim.diff`.
@@ -88,11 +88,6 @@ impl Hunk {
     }
 }
 
-/// The bits `linematch_nbuffers` reports a decision with: which of the two
-/// buffers the step consumed a line from.
-const COMPARED_BUFFER0: c_int = 1 << 0;
-const COMPARED_BUFFER1: c_int = 1 << 1;
-
 /// What the options table asked of the engine, beyond the [`Mode`].
 #[derive(Default, Debug)]
 struct Config {
@@ -123,9 +118,11 @@ fn as_hunk(hunk: &xdiff::Hunk) -> Hunk {
 /// The finer hunks `linematch` finds inside `hunk`, reported to `emit`. Runs
 /// only when `linematch` is on and the hunk is small enough.
 fn linematch_hunks(text_a: &[u8], text_b: &[u8], hunk: Hunk, iwhite: bool, emit: impl FnMut(Hunk)) {
-    let block_a = block_from_lnum(text_a, LineNr::new(hunk.start_a) + 1).unwrap_or_default();
-    let block_b = block_from_lnum(text_b, LineNr::new(hunk.start_b) + 1).unwrap_or_default();
-    let decisions = linematch_nbuffers(&[block_a, block_b], &[hunk.count_a, hunk.count_b], iwhite);
+    let count = |n: c_int| usize::try_from(n).unwrap_or(0);
+    let block_a = skip_lines(text_a, count(hunk.start_a)).unwrap_or_default();
+    let block_b = skip_lines(text_b, count(hunk.start_b)).unwrap_or_default();
+    let lines = [count(hunk.count_a), count(hunk.count_b)];
+    let decisions = linematch::align(&[block_a, block_b], &lines, iwhite);
     walk_decisions(hunk, &decisions, emit);
 }
 
@@ -135,7 +132,7 @@ fn linematch_hunks(text_a: &[u8], text_b: &[u8], hunk: Hunk, iwhite: bool, emit:
 /// from, so runs of the same decision are one hunk: the walk closes a hunk
 /// when the decision changes and once more at the end. It therefore always
 /// emits at least one hunk, even for no decisions at all.
-fn walk_decisions(hunk: Hunk, decisions: &[c_int], mut emit: impl FnMut(Hunk)) {
+fn walk_decisions(hunk: Hunk, decisions: &[Decision], mut emit: impl FnMut(Hunk)) {
     let mut lnuma = hunk.start_a;
     let mut lnumb = hunk.start_b;
     let mut current = Hunk::from_cb(lnuma, 0, lnumb, 0);
@@ -144,11 +141,11 @@ fn walk_decisions(hunk: Hunk, decisions: &[c_int], mut emit: impl FnMut(Hunk)) {
             emit(current);
             current = Hunk::from_cb(lnuma, 0, lnumb, 0);
         }
-        if decision & COMPARED_BUFFER0 != 0 {
+        if decision.takes(0) {
             lnuma += 1;
             current.count_a += 1;
         }
-        if decision & COMPARED_BUFFER1 != 0 {
+        if decision.takes(1) {
             lnumb += 1;
             current.count_b += 1;
         }
@@ -386,11 +383,25 @@ fn xdl_diff(stack: &mut Stack) -> Result<c_int, Raise> {
 mod tests {
     use super::*;
 
-    /// Both buffers consumed a line: the step is an unchanged line.
-    const BOTH: c_int = COMPARED_BUFFER0 | COMPARED_BUFFER1;
+    /// A decision consuming a line from each of `buffers`.
+    fn takes(buffers: &[usize]) -> Decision {
+        Decision::of(buffers).expect("a decision names a buffer")
+    }
+
+    /// The step consumed a line from the first buffer, the second, or both
+    /// (an unchanged line).
+    fn first() -> Decision {
+        takes(&[0])
+    }
+    fn second() -> Decision {
+        takes(&[1])
+    }
+    fn both() -> Decision {
+        takes(&[0, 1])
+    }
 
     /// The hunks `walk_decisions` carves out of `hunk`, collected.
-    fn walk(hunk: Hunk, decisions: &[c_int]) -> Vec<Hunk> {
+    fn walk(hunk: Hunk, decisions: &[Decision]) -> Vec<Hunk> {
         let mut hunks = Vec::new();
         walk_decisions(hunk, decisions, |finer| hunks.push(finer));
         hunks
@@ -431,15 +442,15 @@ mod tests {
     #[test]
     fn one_run_is_one_hunk() {
         assert_eq!(
-            walk(Hunk::from_cb(0, 3, 0, 3), &[BOTH; 3]),
+            walk(Hunk::from_cb(0, 3, 0, 3), &[both(); 3]),
             [Hunk::from_cb(0, 3, 0, 3)]
         );
         assert_eq!(
-            walk(Hunk::from_cb(0, 2, 0, 0), &[COMPARED_BUFFER0; 2]),
+            walk(Hunk::from_cb(0, 2, 0, 0), &[first(); 2]),
             [Hunk::from_cb(0, 2, 0, 0)]
         );
         assert_eq!(
-            walk(Hunk::from_cb(0, 0, 0, 2), &[COMPARED_BUFFER1; 2]),
+            walk(Hunk::from_cb(0, 0, 0, 2), &[second(); 2]),
             [Hunk::from_cb(0, 0, 0, 2)]
         );
     }
@@ -450,7 +461,7 @@ mod tests {
     #[test]
     fn a_changed_decision_closes_the_hunk_at_the_lines_consumed() {
         let hunk = Hunk::from_cb(10, 2, 20, 2);
-        let deletion_then_addition = [COMPARED_BUFFER0, COMPARED_BUFFER0, 2, 2];
+        let deletion_then_addition = [first(), first(), second(), second()];
         assert_eq!(
             walk(hunk, &deletion_then_addition),
             [Hunk::from_cb(10, 2, 20, 0), Hunk::from_cb(12, 0, 20, 2),]
@@ -461,7 +472,7 @@ mod tests {
     /// line its decision consumed, and the starts chain through.
     #[test]
     fn every_alternation_is_its_own_hunk() {
-        let alternating = [COMPARED_BUFFER0, COMPARED_BUFFER1, COMPARED_BUFFER0];
+        let alternating = [first(), second(), first()];
         assert_eq!(
             walk(Hunk::from_cb(0, 2, 0, 1), &alternating),
             [
@@ -477,7 +488,7 @@ mod tests {
     #[test]
     fn the_finer_hunks_tile_the_original() {
         let hunk = Hunk::from_cb(7, 3, 11, 3);
-        let decisions = [BOTH, COMPARED_BUFFER0, COMPARED_BUFFER1, BOTH];
+        let decisions = [both(), first(), second(), both()];
         let hunks = walk(hunk, &decisions);
         assert_eq!(hunks.iter().map(|h| h.count_a).sum::<c_int>(), hunk.count_a);
         assert_eq!(hunks.iter().map(|h| h.count_b).sum::<c_int>(), hunk.count_b);

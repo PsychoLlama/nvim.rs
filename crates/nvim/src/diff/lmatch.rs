@@ -8,7 +8,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use core::ffi::c_int;
 
 /// Whether `dp` is short enough for the line-matching pass.
 ///
@@ -38,7 +37,7 @@ fn apply_linematch_results(
     blocks: &mut Vec<DiffBlock>,
     at: usize,
     slots: &DiffSlots,
-    decisions: &[c_int],
+    decisions: &[Decision],
 ) {
     let mut line_numbers = [LineNr::ZERO; DB_COUNT as usize];
     let mut outputmap = [0usize; DB_COUNT as usize];
@@ -68,7 +67,7 @@ fn apply_linematch_results(
             blocks.insert(cur, next);
         }
         for (j, &buf) in outputmap[..ndiffs].iter().enumerate() {
-            if decision & (1 << j) != 0 {
+            if decision.takes(j) {
                 blocks[cur].df_count[buf] += 1;
                 line_numbers[buf] += 1;
             }
@@ -84,7 +83,7 @@ fn apply_linematch_results(
 /// the block.
 pub(crate) fn run_linematch_algorithm(blocks: &mut Vec<DiffBlock>, at: usize, slots: &DiffSlots) {
     let mut images: [Vec<u8>; DB_COUNT as usize] = ::core::array::from_fn(|_| Vec::new());
-    let mut lengths = [0 as c_int; DB_COUNT as usize];
+    let mut lengths = [0usize; DB_COUNT as usize];
     let mut ndiffs = 0;
     let dp = &blocks[at];
     for i in 0..DB_COUNT as usize {
@@ -95,13 +94,13 @@ pub(crate) fn run_linematch_algorithm(blocks: &mut Vec<DiffBlock>, at: usize, sl
         if count > 0 {
             used_slot(slots, i).write_for_diff(&mut images[ndiffs], lnum, lnum + count - 1);
         }
-        lengths[ndiffs] = count;
+        lengths[ndiffs] = usize::try_from(count).unwrap_or(0);
         ndiffs += 1;
     }
 
     let iwhite = DIFF_FLAGS.get() & (DIFF_IWHITEALL | DIFF_IWHITE) != 0;
     let images_in: [&[u8]; DB_COUNT as usize] = ::core::array::from_fn(|i| images[i].as_slice());
-    let decisions = linematch_nbuffers(&images_in[..ndiffs], &lengths[..ndiffs], iwhite);
+    let decisions = linematch::align(&images_in[..ndiffs], &lengths[..ndiffs], iwhite);
     drop(images);
     apply_linematch_results(blocks, at, slots, &decisions);
 }
