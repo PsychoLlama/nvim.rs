@@ -12,9 +12,9 @@ code, where the programmer promises what the compiler cannot verify. In this
 tree that code is confined to **64 files**, holding **1,403 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,194 of the editor's 1,258 source files (`crates/nvim/src`, the libuv
-declarations' `crates/uv/src`, and the emulator's `crates/vterm/src`, which
-has none at all) contain no
+other 1,195 of the editor's 1,259 source files (`crates/nvim/src`, the libuv
+declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, and the
+emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 9 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 9 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
@@ -92,7 +92,7 @@ in the sections below are the same measurement, by hand.
 | `os/`                                       | OS       |    14 |        220 |           14 | system calls                                     |
 | `allocator.rs`                              | memory   |     1 |         16 |            4 | the global allocator                             |
 | `memory/`                                   | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                       |
-| `global_cell.rs`                            | memory   |     1 |         13 |            1 | the cell under every global                      |
+| `crates/globalcell/src/lib.rs`              | memory   |     1 |         13 |            1 | the cell under every global                      |
 | `slot.rs`, `slot/`                          | memory   |     2 |         42 |           10 | type-stable slots and their checked handles      |
 | `winlayer.rs`, `winlayer/`                  | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles        |
 | `eval/typval/{handle,store}.rs`             | memory   |     2 |         36 |            5 | Vimscript value handles                          |
@@ -252,7 +252,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 - **Retires:** the pointer-form string helpers go with their last perimeter
   and unit-spec callers; the family and the pool stay.
 
-### `global_cell.rs` — the cell under every global
+### `crates/globalcell/src/lib.rs` — the cell under every global
 
 - **What:** `GlobalCell<T>`, the replacement for the C globals c2rust
   rendered as mutable statics: one `UnsafeCell` and the `Sync` promise

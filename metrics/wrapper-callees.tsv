@@ -77,7 +77,7 @@ count	callee	no_raw	defs	def
 2	install_luv	0	1	crates/nvim/src/lua/executor/luv.rs
 2	list_free_list	0	1	crates/nvim/src/eval/typval/handle.rs
 2	listxattr	0	0	
-2	loans	0	1	crates/nvim/src/global_cell.rs
+2	loans	0	1	crates/globalcell/src/lib.rs
 2	luaL_ref	0	0	
 2	luaL_unref	0	0	
 2	lua_getinfo	0	0	

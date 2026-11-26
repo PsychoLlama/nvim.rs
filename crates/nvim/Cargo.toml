@@ -42,8 +42,11 @@ test = false
 # The libc bindings the transpiled tree calls through. Not a shape: this is
 # the C standard library, and it predates the policy.
 libc = "0.2"
-# The main-thread assertion behind `GlobalCell`; a crate of this repo's own.
+# The main-thread flag, which the panic hook asks; a crate of this repo's own.
 nvim-mainthread = { path = "../mainthread" }
+# `GlobalCell`, the checked cell every piece of editor-wide state sits in; a
+# crate of this repo's own.
+nvim-globalcell = { path = "../globalcell" }
 # Unicode text primitives (codec, clusters, folding, width classes) over
 # the vendored utf8proc tables; a crate of this repo's own.
 nvim-unicode = { path = "../unicode" }
@@ -107,10 +110,10 @@ thiserror = { version = "2", default-features = false, features = ["std"] }
 # main-thread check, the only one still switched (the cell borrows, the value
 # handles' edit loans and the Lua stack checks are in every build) -- in a
 # build without debug assertions too.
-# build.rs turns either into the `soundness_checks` cfg the sites test.
+# The check is the cell crate's, and so is the switch.
 # `cargo build --release --features soundness-checks` is a release binary
 # that panics where a debug one would.
-soundness-checks = []
+soundness-checks = ["nvim-globalcell/soundness-checks"]
 
 # Edition 2024 warns when an `unsafe fn` body uses unsafe operations without an
 # explicit `unsafe {}` block. Allowed here only for the sibling bin/test/bench
@@ -188,7 +191,7 @@ non_upper_case_globals = "deny"
 # and nowhere else.
 [lints.rust.unexpected_cfgs]
 level = "warn"
-check-cfg = ['cfg(randomized_layout)', 'cfg(soundness_checks)']
+check-cfg = ['cfg(randomized_layout)']
 
 [lints.clippy]
 # A cast says nothing about what it does to a value that does not fit: `as`

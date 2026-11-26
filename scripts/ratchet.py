@@ -996,7 +996,12 @@ CRATE_SRC = "crates/nvim/src/"
 # (The other crates forbid it outright, which rustc holds them to.) A row
 # outside the editor's crate is spelled from the repository root, in
 # `PERIMETER`, in the docs' tables and in the comment above an allow.
-UNSAFE_PLACED_SRCS = (CRATE_SRC, "crates/vterm/src/", "crates/uv/src/")
+UNSAFE_PLACED_SRCS = (
+    CRATE_SRC,
+    "crates/vterm/src/",
+    "crates/uv/src/",
+    "crates/globalcell/src/",
+)
 
 
 def perimeter_path(spelled):
@@ -1179,7 +1184,7 @@ PERIMETER = {
     "crates/nvim/src/memory/": "xmalloc and the owned C strings that adopt "
     "and hand back malloc blocks — the floor under every owned type in the "
     "tree",
-    "crates/nvim/src/global_cell.rs": "the checked wrapper over c2rust's "
+    "crates/globalcell/src/lib.rs": "the checked wrapper over c2rust's "
     "mutable statics; the raw static is touched here so it is nowhere else",
     "crates/nvim/src/slot.rs": "type-stable slots: values in memory never "
     "given back, so a handle's generation check reads live memory however "
@@ -4705,7 +4710,7 @@ def check_cast_attributes(tree, report=False):
 MIRI_PERIMETER_FILES = (
     "crates/nvim/src/allocator.rs",
     "crates/nvim/src/memory/",
-    "crates/nvim/src/global_cell.rs",
+    "crates/globalcell/src/lib.rs",
     "crates/nvim/src/slot.rs",
     "crates/nvim/src/slot/",
     "crates/nvim/src/winlayer.rs",
@@ -4760,6 +4765,12 @@ def check_miri_perimeter(tree):
             continue
         if "#[test]" not in masked:
             bad.append(f"{file}: no #[test] of its own")
+        elif not file.startswith(CRATE_SRC):
+            # Another crate's file: the recipe runs that crate's lib tests
+            # whole, by package.
+            package = f"nvim-{file.split('/')[1]}"
+            if not re.search(rf"-p {re.escape(package)}(?!\S)", recipe.group(1)):
+                bad.append(f"{file}: the recipe has no `-p {package}` run")
         elif f"{module_path(file)}::tests::" not in filters:
             bad.append(f"{file}: its `tests` module is not a miri-perimeter filter")
     if bad:

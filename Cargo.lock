@@ -15,6 +15,7 @@ dependencies = [
  "libc",
  "nvim-errorformat",
  "nvim-fuzzy",
+ "nvim-globalcell",
  "nvim-keys",
  "nvim-linematch",
  "nvim-mainthread",
@@ -45,6 +46,13 @@ name = "nvim-fuzzy"
 version = "0.0.0"
 dependencies = [
  "nvim-unicode",
+]
+
+[[package]]
+name = "nvim-globalcell"
+version = "0.0.0"
+dependencies = [
+ "nvim-mainthread",
 ]
 
 [[package]]

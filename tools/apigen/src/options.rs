@@ -808,7 +808,7 @@ const VARS_SUPPORT: &str = r##"
 use core::ffi::{CStr, c_char};
 use core::mem::offset_of;
 
-use crate::global_cell::{Field, GlobalCell, field};
+use crate::global_cell::{CellFields, Field, GlobalCell, field};
 use crate::memory::XString;
 use crate::option::vars::option_defaults_set;
 use crate::optionstr::empty_option;

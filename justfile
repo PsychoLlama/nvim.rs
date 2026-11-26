@@ -259,7 +259,8 @@ miri-lib *args:
 
 # Miri where it still finds what nothing else does: the lib tests of the
 # raw-memory perimeter (docs/unsafe-audit.md's "memory" rows -- the
-# allocator, `memory/`, `GlobalCell`, the `winlayer` handles, the Vimscript
+# allocator, `memory/`, `GlobalCell` -- a crate of its own, so its lib tests
+# run whole, first -- the `winlayer` handles, the Vimscript
 # value handles) and of the modules beside them that drive those handles
 # through the safe API. A few minutes rather than miri-lib's hours. Each
 # filter is a whole test module's path: libtest matches a filter anywhere in
@@ -271,8 +272,9 @@ miri-lib *args:
 # slower here. `args` go to the test binary, e.g. `-Z unstable-options
 # --report-time` or `--skip x`.
 miri-perimeter *args:
+  {{ nightly }} cargo miri test -p nvim-globalcell --lib -- {{ args }}
   {{ nightly }} MIRIFLAGS=-Zmiri-disable-isolation cargo miri test --lib -- \
-    allocator::tests:: global_cell::tests:: slot::tests:: slot::guards::tests:: \
+    allocator::tests:: slot::tests:: slot::guards::tests:: \
     memory::tests:: memory::alloc_log::tests:: memory::blocks::tests:: memory::cstr_vec::tests:: \
     memory::thin_cstring::tests:: memory::xstring::tests:: \
     winlayer::tests:: winlayer::deref::tests:: winlayer::deref::buf_fields::tests:: winlayer::deref::win_fields::tests:: winlayer::graph::tests:: winlayer::grid::tests:: \

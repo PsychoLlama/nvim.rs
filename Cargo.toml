@@ -5,6 +5,7 @@ resolver = "3"
 members = [
   "crates/errorformat",
   "crates/fuzzy",
+  "crates/globalcell",
   "crates/keys",
   "crates/linematch",
   "crates/mainthread",

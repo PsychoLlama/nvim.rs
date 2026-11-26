@@ -1,0 +1,39 @@
+[package]
+name = "nvim-globalcell"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "A checked cell for the static state of a single-threaded program: RefCell's rules, in a static"
+license = "Apache-2.0"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "globalcell"
+
+[dependencies]
+# The main-thread flag, in a crate of its own so that it is optimised in
+# every profile (see its docs).
+nvim-mainthread = { path = "../mainthread" }
+
+[features]
+# Ask the main-thread question on every access in a build without debug
+# assertions too (one with them always asks).
+soundness-checks = []
+
+# See crates/nvim/Cargo.toml for each of these. Unsafe code is denied and
+# the one file allows it back: the cell is what the unsafe is for.
+# `scripts/ratchet.py` holds that placement (`UNSAFE_PLACED_SRCS`).
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"
