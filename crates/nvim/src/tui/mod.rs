@@ -17,7 +17,6 @@ pub mod keys;
 pub mod negotiate;
 pub mod output;
 pub mod paint;
-pub mod quirks;
 pub mod state;
 pub(crate) mod terminfo;
 pub mod tui;

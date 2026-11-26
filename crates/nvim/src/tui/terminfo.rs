@@ -13,17 +13,6 @@ use crate::types::ApiString;
 use ::terminfo::{Cap, Entry, KeyCap, MAX_FUNCTION_KEY};
 use core::ffi::CStr;
 
-/// Is this one of the BSD system consoles, which claim to be a terminal they
-/// are not?
-///
-/// Always false here: the check only ever had a body on the BSDs, where it
-/// recognises `vt220`/`vt100` and a FreeBSD console pretending to be an xterm
-/// (#8644). The callers' workarounds are kept so a BSD build can switch it
-/// back on.
-pub(crate) fn terminfo_is_bsd_console(_term: Option<&CStr>) -> bool {
-    false
-}
-
 /// The terminal description as `:verbose` dumps it, for the "what does nvim
 /// think this terminal can do" question. Serves the purpose Vim's `:set
 /// termcap` did.

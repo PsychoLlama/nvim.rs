@@ -290,15 +290,10 @@ pub struct TermInputCallbacks {
 }
 
 /// The extra capability strings nvim carries because terminfo has no slot
-/// for them. All are fixed sequences chosen by terminal, never parameterised.
-#[derive(Default, Debug)]
-pub struct TerminfoExt {
-    pub enable_focus_reporting: Option<&'static CStr>,
-    pub disable_focus_reporting: Option<&'static CStr>,
-    pub reset_scroll_region: Option<&'static CStr>,
-    pub enter_altfont_mode: Option<&'static CStr>,
-}
+/// for them.
+pub type TerminfoExt = ::terminfo::quirks::Extensions;
 
+/// How the terminal reports modified keys: 0 for nothing asked of it.
 pub type KeyEncoding = ::core::ffi::c_uint;
 pub(crate) const KEY_ENCODING_XTERM: KeyEncoding = 2;
 /// The terminal speaks the kitty keyboard protocol.

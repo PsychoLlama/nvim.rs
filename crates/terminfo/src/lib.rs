@@ -83,6 +83,7 @@ mod caps;
 mod database;
 mod entry;
 mod param;
+pub mod quirks;
 
 pub use builtin::Builtin;
 pub use caps::{BoolCap, Cap, KeyCap, MAX_FUNCTION_KEY, NumCap, StrCap};

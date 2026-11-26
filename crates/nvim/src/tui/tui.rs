@@ -9,7 +9,7 @@
 //! What lives where: painting and the grid are in [`paint`](super::paint),
 //! attribute state in [`attrs`](super::attrs), the write path in
 //! [`output`](super::output), cursor shape in [`cursor`](super::cursor),
-//! terminal quirks in [`quirks`](super::quirks), and input in
+//! terminal quirks in `terminfo::quirks`, and input in
 //! [`input`](super::input). This module keeps the shared state and the
 //! lifecycle: starting the terminal up, negotiating what it supports,
 //! and putting it back the way it was found.
@@ -58,12 +58,12 @@ use crate::tui::negotiate::{
 };
 use crate::tui::output::{flush, out, out_cstr, terminfo_out};
 use crate::tui::paint::cursor_goto;
-use crate::tui::quirks::{Terminal, augment_terminfo, patch_terminfo_bugs};
-use crate::tui::state::{Staging, TUIData, TermInput, TerminfoExt};
+use crate::tui::state::{KEY_ENCODING_XTERM, Staging, TUIData, TermInput, TerminfoExt};
 use crate::types::ApiString;
 use crate::ui::state::T_COLORS;
 use crate::ui_client::{ui_client_attach, ui_client_detach, ui_client_set_size};
 use ::libc::{abort, kill};
+use ::terminfo::quirks::{self, Terminal};
 use ::terminfo::{Builtin, Cap, Entry};
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_int};
@@ -444,16 +444,22 @@ fn terminfo_start(tui: &mut TUIData) {
         tui.term = Some(Cow::Owned(crate::cstr::owned(builtin.name().as_bytes())));
     }
 
-    let quirks = Terminal::identify(term_name);
+    let quirks = Terminal::identify(term_name.map_or(&b""[..], CStr::to_bytes), |name| {
+        let name = std::ffi::CString::new(name).expect("a variable's name has no NUL");
+        getenv_owned(&name).map(|value| value.to_vec())
+    });
     tui.screen_or_tmux = quirks.screen || quirks.tmux;
     tui.rgb = quirks.has_truecolor(&tui.ti);
-    patch_terminfo_bugs(&mut tui.ti, &quirks);
-    let augmented = augment_terminfo(&mut tui.ti, &quirks);
+    quirks::patch(&mut tui.ti, &quirks);
+    let augmented = quirks::augment(&mut tui.ti, &quirks);
     tui.can_resize_screen = augmented.can_resize_screen;
     tui.can_set_title = augmented.can_set_title;
     tui.set_cursor_color_as_str = augmented.set_cursor_color_as_str;
-    tui.terminfo_ext = augmented.ext;
-    tui.input.key_encoding = augmented.key_encoding;
+    tui.terminfo_ext = augmented.extensions;
+    tui.input.key_encoding = match augmented.key_encoding {
+        quirks::KeyEncoding::Legacy => 0,
+        quirks::KeyEncoding::Xterm => KEY_ENCODING_XTERM,
+    };
     if augmented.extended_underline {
         tui_enable_extended_underline(tui);
     }
