@@ -32,16 +32,16 @@ use core::num::NonZero;
 
 use crate::global_cell::GlobalCell;
 use crate::registry::{HandleRegistry, OwnedRegistry, PendingFree};
-use crate::slot::{Parked, Pooled, SlotBox, SlotPool, SlotRef};
 use crate::types::{Buffer, Frame, Handle, Tabpage, Window};
 use crate::winlayer::graph::ParkedWindow;
 use crate::winlayer::{Buf, FrameRef, TabPage, Win};
+use slot::{Parked, Pooled, SlotBox, SlotPool, SlotRef};
 
 // ---------------------------------------------------------------------------
 // Where the objects live
 //
 // Every window, buffer, tab page and frame is a value in a type-stable slot
-// of its type's pool (`crate::slot`): the slot's memory is never given back,
+// of its type's pool (the `slot` crate): the slot's memory is never given back,
 // so a handle that outlives its object still points at a slot, whose
 // generation word says whether the object it was made for is still there.
 // Freeing one ends the value in its slot at the moment the `xfree` used to

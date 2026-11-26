@@ -32,9 +32,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::slot::{EditPart, ReadPart};
 use crate::types::Buffer;
 use core::ffi::c_int;
+use slot::{EditPart, ReadPart};
 
 use crate::registry::{IdMap, id_map};
 use crate::undo::node::{UndoHeader, UndoLink};

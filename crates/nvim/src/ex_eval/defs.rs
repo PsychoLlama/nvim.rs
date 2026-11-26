@@ -182,7 +182,17 @@ impl CondSummary {
 }
 
 /// A condition stack's place in the condition-stack table.
-pub(crate) type CondId = crate::id_table::TableId<CondStack>;
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) struct CondId(pub(crate) crate::id_table::TableId<CondStack>);
+
+impl ::core::ops::Deref for CondId {
+    type Target = crate::id_table::TableId<CondStack>;
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
 
 pub(crate) type ExceptType = ::core::ffi::c_uint;
 #[derive(Debug)]
@@ -239,4 +249,14 @@ pub(crate) struct Exception {
 }
 
 /// An exception's place in the exception table.
-pub(crate) type ExcId = crate::id_table::TableId<Exception>;
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) struct ExcId(pub(crate) crate::id_table::TableId<Exception>);
+
+impl ::core::ops::Deref for ExcId {
+    type Target = crate::id_table::TableId<Exception>;
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}

@@ -663,7 +663,7 @@ mod tests {
             }
         }
 
-        fn cache(&self) -> crate::slot::ReadPart<'static, crate::types::Buffer, StateCache> {
+        fn cache(&self) -> slot::ReadPart<'static, crate::types::Buffer, StateCache> {
             self.buffer
                 .read()
                 .try_map(|b| Some(&b.b_s.b_sst))

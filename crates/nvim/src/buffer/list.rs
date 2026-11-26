@@ -48,7 +48,6 @@ use crate::pos::MAXLNUM;
 use crate::regexp::RE_MAGIC;
 use crate::regexp::RegMatch;
 use crate::semsg;
-use crate::slot::SlotBox;
 use crate::types::{
     Buffer, Callback, ColNr, Failed, Handle, LineNr, OptInt, Pos, Timestamp, VAR_SCOPE, WinInfo,
 };
@@ -57,6 +56,7 @@ use crate::window::{WSP_VERT, swbuf_goto_win_with_buf, win_split};
 pub(crate) use crate::winlayer::graph::alloc_unregistered_buffer;
 use crate::winlayer::graph::{FIRSTBUF, LASTBUF};
 use crate::winlayer::{Buf, Win, buffers_back, register_buffer, windows};
+use slot::SlotBox;
 
 use super::expand::buflist_match;
 

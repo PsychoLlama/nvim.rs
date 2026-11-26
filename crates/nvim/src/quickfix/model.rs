@@ -11,7 +11,17 @@ use crate::types::{Callback, Handle, LineNr, Refcount, TypVal};
 /// A stack's place in the quickfix stack table: what a window holds for its
 /// location list, and what the quickfix code re-finds a stack by after
 /// anything that can run user code.
-pub(crate) type QfId = crate::id_table::TableId<QfStack>;
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) struct QfId(pub(crate) crate::id_table::TableId<QfStack>);
+
+impl ::core::ops::Deref for QfId {
+    type Target = crate::id_table::TableId<QfStack>;
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
 
 /// A stack of quickfix (or location) lists.
 ///

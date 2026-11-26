@@ -21,9 +21,9 @@
 //!
 //! The table is not itself a global: an owner keeps one in its own cell.
 //!
-//! It is not [`crate::registry`]'s `SlotTable`, which files objects under
-//! the handle the user sees, in khash's order; nor its `Owned<T>`, which
-//! always runs `T`'s destructor. Here nothing user-visible names the value.
+//! It is not a registry that files objects under the handle a user sees
+//! (the editor's `registry::SlotTable`), nor an owner that always runs
+//! `T`'s destructor. Here nothing user-visible names the value.
 
 #![forbid(unsafe_code)]
 
@@ -31,11 +31,11 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::num::NonZeroU32;
 
-use super::SlotPool;
-pub(crate) use super::{Detached, SlotRef};
+use crate::SlotPool;
+pub use crate::{Detached, SlotRef};
 
 /// A value's place in a [`IdTable<T>`] (or an [`RcTable<T>`]).
-pub(crate) struct TableId<T> {
+pub struct TableId<T> {
     index: u32,
     generation: NonZeroU32,
     kind: PhantomData<fn() -> T>,
@@ -65,13 +65,19 @@ impl<T> fmt::Debug for TableId<T> {
 
 /// Values of type `T`, owned at fixed addresses, named by [`TableId`].
 #[derive(Debug)]
-pub(crate) struct IdTable<T> {
+pub struct IdTable<T> {
     pool: SlotPool<T>,
+}
+
+impl<T> Default for IdTable<T> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<T> IdTable<T> {
     /// An empty table.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         IdTable {
             pool: SlotPool::new(),
         }
@@ -98,7 +104,7 @@ impl<T> IdTable<T> {
     }
 
     /// Take ownership of `value`. Answers its id and its fixed address.
-    pub(crate) fn insert(&mut self, value: T) -> (TableId<T>, *mut T) {
+    pub fn insert(&mut self, value: T) -> (TableId<T>, *mut T) {
         let r = self.pool.insert(value);
         (Self::id_of(r), r.raw())
     }
@@ -108,7 +114,7 @@ impl<T> IdTable<T> {
     ///
     /// # Panics
     /// When `id`'s value is gone already.
-    pub(crate) fn free(&mut self, id: TableId<T>) {
+    pub fn free(&mut self, id: TableId<T>) {
         let r = self.live(id);
         self.pool.forget(r);
     }
@@ -118,7 +124,7 @@ impl<T> IdTable<T> {
     ///
     /// # Panics
     /// When `id`'s value is gone already.
-    pub(crate) fn remove(&mut self, id: TableId<T>) -> T {
+    pub fn remove(&mut self, id: TableId<T>) -> T {
         let r = self.live(id);
         self.pool.remove(r)
     }
@@ -128,18 +134,18 @@ impl<T> IdTable<T> {
     ///
     /// # Panics
     /// When `id`'s value is gone already.
-    pub(crate) fn detach(&mut self, id: TableId<T>) -> Detached<T> {
+    pub fn detach(&mut self, id: TableId<T>) -> Detached<T> {
         let r = self.live(id);
         self.pool.detach(r)
     }
 
     /// File a detached value again, under a new id.
-    pub(crate) fn attach(&mut self, value: Detached<T>) -> TableId<T> {
+    pub fn attach(&mut self, value: Detached<T>) -> TableId<T> {
         Self::id_of(self.pool.attach(value))
     }
 
     /// Give a detached value's slot back, answering the value.
-    pub(crate) fn release(&mut self, value: Detached<T>) -> T {
+    pub fn release(&mut self, value: Detached<T>) -> T {
         self.pool.release(value)
     }
 
@@ -147,7 +153,7 @@ impl<T> IdTable<T> {
     ///
     /// # Panics
     /// When `id`'s value is gone.
-    pub(crate) fn get_mut(&mut self, id: TableId<T>) -> &mut T {
+    pub fn get_mut(&mut self, id: TableId<T>) -> &mut T {
         let r = self.live(id);
         self.pool.get_mut(r)
     }
@@ -159,20 +165,26 @@ impl<T> IdTable<T> {
 /// operator). A [`ViewTable::view`] is a [`SlotRef`], which lends its value
 /// only through counted guards; there is no `get_mut`.
 #[derive(Debug)]
-pub(crate) struct ViewTable<T> {
+pub struct ViewTable<T> {
     table: IdTable<T>,
+}
+
+impl<T> Default for ViewTable<T> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<T> ViewTable<T> {
     /// An empty table.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         ViewTable {
             table: IdTable::new(),
         }
     }
 
     /// Take ownership of `value`, answering its id.
-    pub(crate) fn insert(&mut self, value: T) -> TableId<T> {
+    pub fn insert(&mut self, value: T) -> TableId<T> {
         self.table.insert(value).0
     }
 
@@ -180,7 +192,7 @@ impl<T> ViewTable<T> {
     ///
     /// # Panics
     /// When `id`'s value is gone already, or a guard of it is out.
-    pub(crate) fn free(&mut self, id: TableId<T>) {
+    pub fn free(&mut self, id: TableId<T>) {
         self.table.free(id);
     }
 
@@ -188,7 +200,7 @@ impl<T> ViewTable<T> {
     ///
     /// # Panics
     /// When `id`'s value is gone already, or a guard of it is out.
-    pub(crate) fn remove(&mut self, id: TableId<T>) -> T {
+    pub fn remove(&mut self, id: TableId<T>) -> T {
         self.table.remove(id)
     }
 
@@ -197,7 +209,7 @@ impl<T> ViewTable<T> {
     ///
     /// # Panics
     /// When `id`'s value is gone.
-    pub(crate) fn view(&self, id: TableId<T>) -> SlotRef<T> {
+    pub fn view(&self, id: TableId<T>) -> SlotRef<T> {
         self.table.live(id)
     }
 }
@@ -210,7 +222,7 @@ impl<T> ViewTable<T> {
 /// reference, an id resolves to another, and emptying the slot drops the
 /// table's -- the value goes when its last holder does.
 #[derive(Debug)]
-pub(crate) struct RcTable<T, M = ()> {
+pub struct RcTable<T, M = ()> {
     slots: Vec<RcSlot<T, M>>,
     vacant: Vec<u32>,
 }
@@ -222,9 +234,15 @@ struct RcSlot<T, M> {
     meta: M,
 }
 
+impl<T, M: Default> Default for RcTable<T, M> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T, M: Default> RcTable<T, M> {
     /// An empty table.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         RcTable {
             slots: Vec::new(),
             vacant: Vec::new(),
@@ -233,7 +251,7 @@ impl<T, M: Default> RcTable<T, M> {
 
     /// Share `value`, whose id `make` is told before it builds it, and set
     /// `meta` beside it.
-    pub(crate) fn insert_with(
+    pub fn insert_with(
         &mut self,
         meta: M,
         make: impl FnOnce(TableId<T>) -> ::std::rc::Rc<T>,
@@ -262,7 +280,7 @@ impl<T, M: Default> RcTable<T, M> {
     ///
     /// # Panics
     /// When `id`'s value is gone already.
-    pub(crate) fn remove(&mut self, id: TableId<T>) -> ::std::rc::Rc<T> {
+    pub fn remove(&mut self, id: TableId<T>) -> ::std::rc::Rc<T> {
         let slot = &mut self.slots[id.index as usize];
         assert!(
             slot.generation == id.generation && slot.value.is_some(),
@@ -289,7 +307,7 @@ impl<T, M> RcTable<T, M> {
     ///
     /// # Panics
     /// When `id`'s value is gone.
-    pub(crate) fn get(&self, id: TableId<T>) -> &::std::rc::Rc<T> {
+    pub fn get(&self, id: TableId<T>) -> &::std::rc::Rc<T> {
         self.live(id)
             .value
             .as_ref()
@@ -297,7 +315,7 @@ impl<T, M> RcTable<T, M> {
     }
 
     /// `id`'s value, or `None` when it is gone.
-    pub(crate) fn try_get(&self, id: TableId<T>) -> Option<&::std::rc::Rc<T>> {
+    pub fn try_get(&self, id: TableId<T>) -> Option<&::std::rc::Rc<T>> {
         let slot = self.slots.get(id.index as usize)?;
         (slot.generation == id.generation)
             .then_some(slot.value.as_ref())
@@ -305,7 +323,7 @@ impl<T, M> RcTable<T, M> {
     }
 
     /// What was set beside `id`'s value.
-    pub(crate) fn meta(&self, id: TableId<T>) -> &M {
+    pub fn meta(&self, id: TableId<T>) -> &M {
         &self.live(id).meta
     }
 }
@@ -359,8 +377,8 @@ mod tests {
     #[test]
     fn a_view_lends_through_counted_guards() {
         use std::panic::{AssertUnwindSafe, catch_unwind};
-        static TABLE: crate::global_cell::GlobalCell<ViewTable<u64>> =
-            crate::global_cell::GlobalCell::new(ViewTable::new());
+        static TABLE: globalcell::GlobalCell<ViewTable<u64>> =
+            globalcell::GlobalCell::new(ViewTable::new());
         let id = TABLE.with_mut(|table| table.insert(1));
         let view = TABLE.with(|table| table.view(id));
         let copy = view;

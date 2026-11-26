@@ -34,8 +34,8 @@ use crate::log::{LOGLVL_ERR, logmsg};
 use crate::mbyte::{c_cluster_len, char_at};
 use crate::memline::{ml_close, ml_open, ml_open_file};
 use crate::os::libc::{uint8_t, uint16_t};
-use crate::slot::SlotBox;
 use crate::spell::SpellLang;
+use slot::SlotBox;
 
 use super::{MAXWLEN, MAXWLEN_INT, MAXWORDCOUNT, SY_MAXLEN, SylItem, WordEnd, WordTree};
 

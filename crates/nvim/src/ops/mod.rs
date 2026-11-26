@@ -154,7 +154,17 @@ pub struct RedoVisual {
 /// panics there -- which matters, because `op_pending` reads the frame's
 /// operator from wherever user code runs. The operators themselves
 /// take an `&mut OpArg`, and [`Op::on_copy`] is how a frame hands one over.
-pub(crate) type Op = crate::slot::SlotRef<OpArg>;
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Op(pub(crate) slot::SlotRef<OpArg>);
+
+impl ::core::ops::Deref for Op {
+    type Target = slot::SlotRef<OpArg>;
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
 
 /// A by-value getter per field of the frame's operator: each takes a read
 /// and lets it go before it returns, so a getter in a call's arguments holds

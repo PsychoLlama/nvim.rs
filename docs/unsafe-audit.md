@@ -13,7 +13,7 @@ tree that code is confined to **64 files**, holding **1,403 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
 other 1,195 of the editor's 1,259 source files (`crates/nvim/src`, the libuv
-declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, and the
+declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 9 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 9 are module roots that cannot carry the attribute
@@ -93,7 +93,7 @@ in the sections below are the same measurement, by hand.
 | `allocator.rs`                              | memory   |     1 |         16 |            4 | the global allocator                             |
 | `memory/`                                   | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                       |
 | `crates/globalcell/src/lib.rs`              | memory   |     1 |         13 |            1 | the cell under every global                      |
-| `slot.rs`, `slot/`                          | memory   |     2 |         42 |           10 | type-stable slots and their checked handles      |
+| `crates/slot/src/`                          | memory   |     2 |         42 |           10 | type-stable slots and their checked handles      |
 | `winlayer.rs`, `winlayer/`                  | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles        |
 | `eval/typval/{handle,store}.rs`             | memory   |     2 |         36 |            5 | Vimscript value handles                          |
 | `harness.rs`                                | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve             |
@@ -283,15 +283,15 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   `getout`, losing `VimLeave` and the ShaDa write.
 - **Retires:** never; it is the replacement.
 
-### `slot.rs`, `slot/` — type-stable slots
+### `crates/slot/src/` — type-stable slots
 
 - **What:** `SlotPool<T>`, which allocates each slot once and never gives
   its memory back, `SlotRef<T>`, a `Copy` handle of the slot's address and
   the generation its value was handed out under, and `SlotBox<T>`, the one
   owner of a value in its type's pool, and the guards a value is lent
-  through (`slot/guards.rs`): `SlotEdit` (the edit bit), `SlotRead` (a
+  through (`guards.rs`): `SlotEdit` (the edit bit), `SlotRead` (a
   counted borrow) and `SlotPart` (one interior part lent mutably beside
-  reads of the rest -- a buffer's memline) (`slot.rs` 22, `guards.rs` 20):
+  reads of the rest -- a buffer's memline) (`lib.rs` 22, `guards.rs` 20):
   the header reads (generation, index, reader count), the value's writes,
   reads and drops as it enters and leaves a slot, the dereferences of a
   live handle, a detached slot, a vacant place being filled, the pool's own
@@ -299,7 +299,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   apart (`slot_of`, `generation_at`, `word_at`, `SlotRef::from_parts`; the
   graph handles' constructors and checks from a bare address) or lend
   through one (`edit_at`, `read_at`, `check_write`), with their tests.
-  `IdTable`/`ViewTable` (`slot/id_table.rs`, forbid) are built on it, and
+  `IdTable`/`ViewTable` (`id_table.rs`, forbid) are built on it, and
   so are the window, buffer, tab page, frame and terminal pools
   (`winlayer/handles.rs`, forbid; `winlayer/terminal.rs`).
 - **Contract:** a slot's value is initialised exactly while its generation
@@ -321,7 +321,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   `global_cell::emergency` makes, which never returns (their guards'
   frames never resume). A `SlotRef` lends only through
   those guards (no `Deref`), and `get_mut` (the pool's uncounted borrow) is
-  private to `slot/`, used only by `IdTable`, which hands out no handle.
+  private to the crate, used only by `IdTable`, which hands out no handle.
 - **Retires:** never; it is the floor the window, buffer and tab page
   handles stand on.
 
@@ -436,7 +436,7 @@ each is its section in [safe-surface.md](safe-surface.md).
 | S2      | main-thread confinement           | `unsafe fn` contract               | the ways off the main thread (`nlua_init`'s thread states, libuv work)                        |
 | S3      | `SharedCell<T>`                   | type                               | `global_cell.rs`                                                                              |
 | S4      | `ConstTable<T>`                   | type                               | `global_cell.rs`                                                                              |
-| S5      | `Copy` handles lending `&`/`&mut` | type (checked guards)              | `slot.rs`, `slot/`, `winlayer/`                                                               |
+| S5      | `Copy` handles lending `&`/`&mut` | type (checked guards)              | `crates/slot/src/`, `winlayer/`                                                               |
 | S6      | value-handle edits                | always-on check, type for partials | `eval/typval/handle.rs`                                                                       |
 | S7      | Lua stack consuming operations    | always-on check                    | `lua/stack/`                                                                                  |
 | S8      | event handles' `DerefMut`         | type                               | `event/stream.rs` field writers, `Incoming`                                                   |

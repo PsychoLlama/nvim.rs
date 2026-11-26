@@ -31,12 +31,12 @@ use super::*;
 use crate::id_table::ViewTable;
 use crate::memory::XString;
 use crate::quickfix::model::QfId;
-use crate::slot::SlotRef;
-use crate::slot::{EditPart, ReadPart, SlotEdit, SlotRead};
 use crate::types::Handle;
 use crate::types::{CmdIdx, Failed, Refcount};
 use crate::winlayer::{Buf, Win, windows};
 use core::ffi::{CStr, c_int, c_uint};
+use slot::SlotRef;
+use slot::{EditPart, ReadPart, SlotEdit, SlotRead};
 
 /// Every stack, and what the table's owner keeps beside them.
 #[derive(Debug)]
@@ -92,7 +92,7 @@ impl QfId {
     pub(crate) fn stack(self) -> Qi {
         Qi {
             id: self,
-            live: QF_STACKS.with(|stacks| stacks.table.view(self)),
+            live: QF_STACKS.with(|stacks| stacks.table.view(self.0)),
         }
     }
 }
@@ -213,7 +213,7 @@ fn global_id() -> QfId {
     let mut stack = QfStack::new(QFLT_QUICKFIX);
     stack.bufnr = None;
     QF_STACKS.with_mut(|stacks| {
-        let id = stacks.table.insert(stack);
+        let id = QfId(stacks.table.insert(stack));
         stacks.global = Some(id);
         id
     })
@@ -481,7 +481,7 @@ pub(crate) fn new_location_stack(kind: QfListType, n: OptInt) -> QfId {
     stack.refcount = Refcount::one();
     stack.bufnr = None;
     stack.lists = new_slots(n);
-    QF_STACKS.with_mut(|stacks| stacks.table.insert(stack))
+    QfId(QF_STACKS.with_mut(|stacks| stacks.table.insert(stack)))
 }
 
 /// Give the quickfix stack its `'chistory'` slots. Called once, during
@@ -598,7 +598,7 @@ fn release(id: QfId) {
 /// Take a location list stack out of the table and free it, lists and all.
 fn free_stack(id: QfId) {
     debug_assert!(QF_STACKS.with(|stacks| stacks.global != Some(id)));
-    let stack = QF_STACKS.with_mut(|stacks| stacks.table.remove(id));
+    let stack = QF_STACKS.with_mut(|stacks| stacks.table.remove(id.0));
     // Dropped out here rather than in the table's cell: what the lists hold
     // is released as they go.
     drop(stack);

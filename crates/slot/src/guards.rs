@@ -4,7 +4,7 @@
 //! "Reads and edits".
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `slot.rs`, `slot/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/slot/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::fmt;
@@ -12,7 +12,7 @@ use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
 use core::ptr::NonNull;
 
-use super::{SLOT_EDIT_BIT, Slot, header, index_of, readers, slot_of, stale_slot, value_ptr};
+use crate::{SLOT_EDIT_BIT, Slot, header, index_of, readers, slot_of, stale_slot, value_ptr};
 
 /// Why a slot refused a handle, for the message: gone, lent out to an edit,
 /// or read by a guard that the asked-for write would invalidate.
@@ -41,10 +41,10 @@ pub(super) fn refused<T>(word: u32, generation: u32, readers: u32) -> ! {
 /// what a field written in place through a handle asks first.
 ///
 /// # Safety
-/// As [`generation_at`].
+/// As [`generation_at`](crate::generation_at).
 #[inline(always)]
 #[track_caller]
-pub(crate) unsafe fn check_write<T>(value: *const T, generation: u32) {
+pub unsafe fn check_write<T>(value: *const T, generation: u32) {
     // SAFETY: the caller's promise.
     let slot = unsafe { slot_of(value) };
     let (word, readers) = (header(slot).get(), readers(slot).get());
@@ -62,10 +62,10 @@ pub(crate) unsafe fn check_write<T>(value: *const T, generation: u32) {
 /// When the value is gone, already lent to an edit, or read by a guard.
 ///
 /// # Safety
-/// As [`generation_at`].
+/// As [`generation_at`](crate::generation_at).
 #[inline]
 #[track_caller]
-pub(crate) unsafe fn edit_at<'a, T>(value: *mut T, generation: u32) -> SlotEdit<'a, T> {
+pub unsafe fn edit_at<'a, T>(value: *mut T, generation: u32) -> SlotEdit<'a, T> {
     // SAFETY: the caller's promise.
     let slot = unsafe { slot_of(value) };
     let (word, readers) = (header(slot).get(), readers(slot).get());
@@ -87,10 +87,10 @@ pub(crate) unsafe fn edit_at<'a, T>(value: *mut T, generation: u32) -> SlotEdit<
 /// When the value is gone or lent to an edit.
 ///
 /// # Safety
-/// As [`generation_at`].
+/// As [`generation_at`](crate::generation_at).
 #[inline]
 #[track_caller]
-pub(crate) unsafe fn read_at<'a, T>(value: *mut T, generation: u32) -> SlotRead<'a, T> {
+pub unsafe fn read_at<'a, T>(value: *mut T, generation: u32) -> SlotRead<'a, T> {
     // SAFETY: the caller's promise.
     let slot = unsafe { slot_of(value) };
     let (word, count) = (header(slot).get(), readers(slot).get());
@@ -140,13 +140,13 @@ fn refused_part<T>(word: u32, generation: u32, readers: u32) -> ! {
 /// When the value is gone or lent to an edit, or the part is already lent.
 ///
 /// # Safety
-/// `value` as [`generation_at`]. `part` must point into an `UnsafeCell` of
+/// `value` as [`generation_at`](crate::generation_at). `part` must point into an `UnsafeCell` of
 /// the value at `value`, derived from `value` with its provenance, and every
 /// way to it other than through a [`SlotEdit`] must be this loan or a read
 /// [`check_part_unlent`] allowed.
 #[inline(always)]
 #[track_caller]
-pub(crate) unsafe fn lend_part_at<'a, T, U>(
+pub unsafe fn lend_part_at<'a, T, U>(
     value: *mut T,
     generation: u32,
     part: NonNull<U>,
@@ -167,7 +167,7 @@ pub(crate) unsafe fn lend_part_at<'a, T, U>(
 /// # Safety
 /// As [`lend_part_at`].
 #[track_caller]
-pub(crate) unsafe fn try_lend_part_at<'a, T, U>(
+pub unsafe fn try_lend_part_at<'a, T, U>(
     value: *mut T,
     generation: u32,
     part: NonNull<U>,
@@ -204,10 +204,10 @@ fn lend_checked_part<'a, T, U>(
 /// [`lend_part_at`] loan: what a read of the part by value asks first.
 ///
 /// # Safety
-/// As [`generation_at`].
+/// As [`generation_at`](crate::generation_at).
 #[inline(always)]
 #[track_caller]
-pub(crate) unsafe fn check_part_unlent<T>(value: *const T, generation: u32) {
+pub unsafe fn check_part_unlent<T>(value: *const T, generation: u32) {
     // SAFETY: the caller's promise.
     let slot = unsafe { slot_of(value) };
     let (word, count) = (header(slot).get(), readers(slot).get());
@@ -219,7 +219,7 @@ pub(crate) unsafe fn check_part_unlent<T>(value: *const T, generation: u32) {
 /// A value's part lent by [`lend_part_at`]: its slot carries the part bit
 /// and one reader until this is dropped.
 #[clippy::has_significant_drop]
-pub(crate) struct SlotPart<'a, T, U> {
+pub struct SlotPart<'a, T, U> {
     slot: NonNull<Slot<T>>,
     part: NonNull<U>,
     _lent: PhantomData<&'a mut U>,
@@ -256,7 +256,7 @@ impl<T, U> Drop for SlotPart<'_, T, U> {
 impl<T, U> SlotPart<'_, T, U> {
     /// The lent part's address, for asking which part a loan is of.
     #[inline(always)]
-    pub(crate) fn part_ptr(&self) -> *const U {
+    pub fn part_ptr(&self) -> *const U {
         self.part.as_ptr()
     }
 }
@@ -272,7 +272,7 @@ impl<T, U> fmt::Debug for SlotPart<'_, T, U> {
 /// guard is moved into a call (`drop(edit)`), and the drop's write of the
 /// header beside it would then be undefined behaviour.
 #[clippy::has_significant_drop]
-pub(crate) struct SlotEdit<'a, T> {
+pub struct SlotEdit<'a, T> {
     slot: NonNull<Slot<T>>,
     generation: u32,
     _lent: PhantomData<&'a mut T>,
@@ -313,7 +313,7 @@ impl<T> fmt::Debug for SlotEdit<'_, T> {
 
 /// A value borrowed by [`read_at`]: counted in its slot until dropped.
 #[clippy::has_significant_drop]
-pub(crate) struct SlotRead<'a, T> {
+pub struct SlotRead<'a, T> {
     slot: NonNull<Slot<T>>,
     _shared: PhantomData<&'a T>,
 }
@@ -347,10 +347,7 @@ impl<'a, T> SlotEdit<'a, T> {
     /// Narrow the guard to one part of the value -- a field, an element --
     /// still holding the whole value lent: the part's borrow is the guard's.
     #[inline(always)]
-    pub(crate) fn map<U: ?Sized>(
-        mut self,
-        part: impl FnOnce(&mut T) -> &mut U,
-    ) -> EditPart<'a, T, U> {
+    pub fn map<U: ?Sized>(mut self, part: impl FnOnce(&mut T) -> &mut U) -> EditPart<'a, T, U> {
         let part = NonNull::from(part(&mut self));
         EditPart { _edit: self, part }
     }
@@ -360,7 +357,7 @@ impl<'a, T> SlotEdit<'a, T> {
     /// [`SlotEdit::map`] for a part that may be missing: `None` lets the
     /// edit go.
     #[inline(always)]
-    pub(crate) fn try_map<U: ?Sized>(
+    pub fn try_map<U: ?Sized>(
         mut self,
         part: impl FnOnce(&mut T) -> Option<&mut U>,
     ) -> Option<EditPart<'a, T, U>> {
@@ -373,7 +370,7 @@ impl<'a, T> SlotRead<'a, T> {
     /// Narrow the read to one part of the value: the part stays counted as
     /// the whole.
     #[inline(always)]
-    pub(crate) fn map<U: ?Sized>(self, part: impl FnOnce(&T) -> &U) -> ReadPart<'a, T, U> {
+    pub fn map<U: ?Sized>(self, part: impl FnOnce(&T) -> &U) -> ReadPart<'a, T, U> {
         let part = NonNull::from(part(&self));
         ReadPart { _read: self, part }
     }
@@ -381,7 +378,7 @@ impl<'a, T> SlotRead<'a, T> {
     /// Narrow the read to one part of the value, when it has one: the part
     /// stays counted as the whole; `None` lets the read go.
     #[inline(always)]
-    pub(crate) fn try_map<U: ?Sized>(
+    pub fn try_map<U: ?Sized>(
         self,
         part: impl FnOnce(&T) -> Option<&U>,
     ) -> Option<ReadPart<'a, T, U>> {
@@ -394,7 +391,7 @@ impl<'a, T> SlotRead<'a, T> {
 /// held until the part is dropped. The part is kept as an address taken from
 /// the guard's own borrow, which nothing else can reach while the edit bit is
 /// set.
-pub(crate) struct EditPart<'a, T, U: ?Sized> {
+pub struct EditPart<'a, T, U: ?Sized> {
     _edit: SlotEdit<'a, T>,
     part: NonNull<U>,
 }
@@ -419,7 +416,7 @@ impl<T, U: ?Sized> DerefMut for EditPart<'_, T, U> {
 
 /// A part of a value borrowed by [`read_at`] ([`SlotRead::try_map`]): counted
 /// until dropped.
-pub(crate) struct ReadPart<'a, T, U: ?Sized> {
+pub struct ReadPart<'a, T, U: ?Sized> {
     _read: SlotRead<'a, T>,
     part: NonNull<U>,
 }
@@ -440,8 +437,8 @@ mod tests {
     use core::mem::offset_of;
 
     use super::*;
-    use crate::global_cell::GlobalCell;
-    use crate::slot::{SlotPool, SlotRef, generation_at};
+    use crate::{SlotPool, SlotRef, generation_at};
+    use globalcell::GlobalCell;
 
     fn edit_of<T>(r: SlotRef<T>) -> SlotEdit<'static, T> {
         // SAFETY: a handle's address is its slot's value address.
@@ -580,7 +577,7 @@ mod tests {
         assert!(catch_unwind(AssertUnwindSafe(|| drop(read_of(a)))).is_err());
         assert!(catch_unwind(AssertUnwindSafe(|| write_check_of(b))).is_err());
         assert!(catch_unwind(AssertUnwindSafe(|| drop(part_of(c)))).is_err());
-        POOL.with(|pool| pool.abandon_loans(&crate::global_cell::Emergency::for_test()));
+        POOL.with(SlotPool::forget_loans);
         assert!(a.is_live() && b.is_live() && c.is_live());
         edit_of(a).head = 10;
         write_check_of(b);

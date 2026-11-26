@@ -11,51 +11,11 @@
 //! - `state_record!`, one record of state behind one cell with a selector
 //!   per field under the field's own name;
 //! - [`Level`], a counter a `crate::guard` guard raises and puts back;
-//! - [`Emergency`], the proof an emergency exit is under way that the slot
-//!   pools and the memfile ask for before forgetting a loan;
 //! - the lib harness's `editor_state_lock`.
 
 #![forbid(unsafe_code)]
 
-pub use globalcell::{GlobalCell, RawStatic, init_main_thread};
-
-/// Proof that an emergency exit is under way: made only by [`emergency`],
-/// which never returns, so no frame that held a borrow, guard or pin when
-/// it began ever runs again. Everything that forgets such a loan as if it
-/// had been given back -- the slot pools' `abandon_loans`, the memfile's
-/// `abandon_pins` -- asks for one, which is what makes forgetting sound.
-#[derive(Debug)]
-pub(crate) struct Emergency {
-    _made_by_emergency: (),
-}
-
-impl Emergency {
-    /// A token for a test that abandons loans and then drops nothing they
-    /// lent.
-    #[cfg(test)]
-    pub(crate) fn for_test() -> Self {
-        Self {
-            _made_by_emergency: (),
-        }
-    }
-}
-
-/// End the process through `exit`, every open borrow abandoned first, and
-/// `exit` gets the [`Emergency`] the other abandons ask for. It never
-/// returns -- its type says so -- which is the whole contract: the frames
-/// that hold the open borrows and guards never resume, so forgetting them
-/// lets the swap-file cleanup reach everything without tripping over a
-/// loan whose owner can no longer give it back.
-///
-/// `globalcell::emergency` is what abandons the cells' borrows, and says
-/// which.
-pub(crate) fn emergency(exit: impl FnOnce(&Emergency) -> core::convert::Infallible) -> ! {
-    globalcell::emergency(|| {
-        exit(&Emergency {
-            _made_by_emergency: (),
-        })
-    })
-}
+pub use globalcell::{Emergency, GlobalCell, RawStatic, emergency, init_main_thread};
 
 /// One field of a record `S` that holds a `T`: a `const` selector.
 ///

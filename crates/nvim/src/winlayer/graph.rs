@@ -34,10 +34,10 @@ use crate::memline::state::MemLine;
 use crate::memory::XString;
 use crate::optionstr::BUF_STRING_OPTIONS;
 use crate::registry::id_map;
-use crate::slot::{Parked, Pooled, SlotBox};
 use crate::types::{BufName, Buffer, Handle, Key, Tabpage, Window};
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
+use slot::{Parked, Pooled, SlotBox};
 
 pub(crate) static FIRSTWIN: GlobalCell<Option<WinId>> = GlobalCell::new(None);
 pub(crate) static LASTWIN: GlobalCell<Option<WinId>> = GlobalCell::new(None);

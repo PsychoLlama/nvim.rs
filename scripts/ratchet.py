@@ -1001,6 +1001,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/vterm/src/",
     "crates/uv/src/",
     "crates/globalcell/src/",
+    "crates/slot/src/",
 )
 
 
@@ -1186,11 +1187,9 @@ PERIMETER = {
     "tree",
     "crates/globalcell/src/lib.rs": "the checked wrapper over c2rust's "
     "mutable statics; the raw static is touched here so it is nowhere else",
-    "crates/nvim/src/slot.rs": "type-stable slots: values in memory never "
+    "crates/slot/src/": "type-stable slots: values in memory never "
     "given back, so a handle's generation check reads live memory however "
-    "long it outlives its value",
-    "crates/nvim/src/slot/": "the same, split out: the guards a slot lends "
-    "its value through",
+    "long it outlives its value; and the guards a slot lends through",
     "crates/nvim/src/winlayer.rs": "the window/buffer/position handles, the "
     "screen grid handle and the terminal handle: constructing one is the "
     "unsafe step, dereferencing it is not",
@@ -4711,8 +4710,7 @@ MIRI_PERIMETER_FILES = (
     "crates/nvim/src/allocator.rs",
     "crates/nvim/src/memory/",
     "crates/globalcell/src/lib.rs",
-    "crates/nvim/src/slot.rs",
-    "crates/nvim/src/slot/",
+    "crates/slot/src/",
     "crates/nvim/src/winlayer.rs",
     "crates/nvim/src/winlayer/",
     "crates/nvim/src/eval/typval/handle.rs",

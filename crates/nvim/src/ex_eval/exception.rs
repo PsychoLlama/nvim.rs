@@ -361,7 +361,7 @@ impl ExcId {
     /// # Panics
     /// When the exception has been discarded.
     pub(crate) fn with<R>(self, f: impl FnOnce(&mut Exception) -> R) -> R {
-        EXCEPTIONS.with_mut(|table| f(table.get_mut(self)))
+        EXCEPTIONS.with_mut(|table| f(table.get_mut(self.0)))
     }
 }
 
@@ -428,6 +428,7 @@ pub(super) fn throw_exception(thrown: Thrown, cmdname: Option<&CStr>) -> Result<
         stacktrace: stacktrace_create(),
     };
     let (id, _) = EXCEPTIONS.with_mut(|table| table.insert(exception));
+    let id = ExcId(id);
 
     verbose_exception(Fate::Thrown, id);
 
@@ -513,7 +514,7 @@ pub(super) fn discard_exception(id: ExcId, was_finished: bool) {
         verbose_exception(fate, id);
     }
     // Its value, name, messages and stack trace go with it.
-    drop(EXCEPTIONS.with_mut(|table| table.remove(id)));
+    drop(EXCEPTIONS.with_mut(|table| table.remove(id.0)));
 }
 
 /// Discard the exception currently being thrown.

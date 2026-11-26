@@ -15,6 +15,7 @@ members = [
   "crates/nvim",
   "crates/pos",
   "crates/regexp",
+  "crates/slot",
   "crates/terminfo",
   "crates/termkey",
   "crates/unicode",

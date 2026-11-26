@@ -23,9 +23,9 @@ use crate::memory::XString;
 use crate::option::defs::{OptIndex, OptStr, OptVal};
 use crate::options::vars::{BoolOpt, NumOpt, StrOpt};
 use crate::optionstr::OptString;
-use crate::slot::EditPart;
 use crate::types::{Buffer, OptInt, SynBlock, WinOpt, Window};
 use crate::winlayer::{Buf, Win};
+use slot::EditPart;
 
 use super::{option_default, replace_option_default, tristate, with_option_default};
 

@@ -44,7 +44,6 @@ use crate::normal::visual_active;
 use crate::optionstr::OptString;
 use crate::pos::MAXLNUM;
 use crate::semsg;
-use crate::slot::SlotBox;
 use crate::startup::EXITING;
 use crate::state::MAP_ALL_MODES;
 use crate::syntax::syntax_clear;
@@ -56,6 +55,7 @@ use crate::usercmd::{Table, uc_clear};
 use crate::window::{free_wininfo, goto_tabpage_win, one_window};
 use crate::winlayer::graph::{FIRSTBUF, LASTBUF, leave_curbuf};
 use crate::winlayer::{Buf, TabPage, Win, defer_free_buffer, forget_buffer, tab_windows, windows};
+use slot::SlotBox;
 
 /// A mark that has never been set, as `CLEAR_FIELD()` leaves one: all zero,
 /// which is *not* `INIT_FMARK` (that seeds `topline_offset` with `MAXLNUM`).

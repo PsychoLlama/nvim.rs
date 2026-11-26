@@ -58,8 +58,8 @@ use core::ffi::c_int;
 use core::hash::{BuildHasherDefault, Hash, Hasher};
 use std::collections::{HashMap, HashSet};
 
-use crate::slot::{Pooled, SlotBox, SlotRef};
 use crate::types::Handle;
+use slot::{Pooled, SlotBox, SlotRef};
 
 /// A `HashMap` on [`IdHasher`]: `const`-constructible, so one can be a
 /// `static` or a field with a `const` initializer, which
@@ -554,8 +554,8 @@ impl Hasher for IdHasher {
 mod tests {
     use super::{HandleMap, HandleRegistry, OwnedRegistry, PendingFree, SlotTable};
     use crate::global_cell::GlobalCell;
-    use crate::slot::{Pooled, SlotBox, SlotPool};
     use crate::types::Handle;
+    use slot::{Pooled, SlotBox, SlotPool};
 
     /// The table's own view of itself, checked after every mutation: the
     /// index agrees with the slots, and every key is findable.

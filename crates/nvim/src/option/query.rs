@@ -35,9 +35,9 @@ use crate::os::env::env_set;
 use crate::os::libc::{int64_t, uint8_t};
 use crate::path::{full_name_save, tail_index};
 use crate::search::state::MAGIC_OVERRULED;
-use crate::slot::EditPart;
 use crate::state::mode::STATE;
 use crate::types::{Buffer, Callback, ExArg, Failed, OptInt, ScriptId, TypVal};
+use slot::EditPart;
 
 use super::{
     OPT_SCOPE_BUF, OPT_SCOPE_WIN, get_option, get_varp, option_has_scope, set_option_direct,

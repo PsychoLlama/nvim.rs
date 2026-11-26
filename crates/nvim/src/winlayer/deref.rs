@@ -5,7 +5,7 @@
 //!
 //! A [`Win`], [`Buf`], [`TabPage`] or [`FrameRef`] holds its object's slot
 //! address and the generation the slot had when the handle was made
-//! ([`crate::slot`]). A slot's memory is never given back, so its generation
+//! ([`slot`]). A slot's memory is never given back, so its generation
 //! word is readable through any handle ever made, and every access here
 //! reads it and compares: **one load, one compare**, and a
 //! cold panic when the object the handle was made for has gone. That turns
@@ -47,9 +47,9 @@ use core::ptr::{self, NonNull};
 use crate::memfile::{MemFile, MemPin};
 use crate::memline::MlFlags;
 use crate::memline::state::MemLine;
-use crate::slot::{self, SlotEdit, SlotRead};
 use crate::types::{Buffer, ColNr, LineNr, OptInt, Pos, SynBlock, Tabpage, Window};
 use crate::winlayer::{Buf, FrameId, FrameRef, PosRef, Stamp, TabId, TabPage, Win, WinId};
+use slot::{self, SlotEdit, SlotRead};
 
 /// What each handle kind is called in a panic, by `checked_handles!`'s
 /// index.

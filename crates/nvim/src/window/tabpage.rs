@@ -39,7 +39,6 @@ use crate::option::set_option_value;
 use crate::option::vars::{p_ch, p_tpm};
 use crate::options::OPT_CMDHEIGHT;
 use crate::os::libc::int64_t;
-use crate::slot::SlotBox;
 use crate::startup::starting;
 use crate::tag::state::POSTPONED_SPLIT_TAB;
 use crate::types::{Failed, Handle, OptInt, SwitchWin, Tabpage, VAR_SCOPE};
@@ -50,6 +49,7 @@ use crate::winlayer::graph::{
     CMDWIN_TYPE, FIRST_TABPAGE, FIRSTWIN, LASTUSED_TABPAGE, LASTWIN, PREVWIN, TOPFRAME,
 };
 use crate::winlayer::{WinId, forget_tabpage, register_tabpage, tabs};
+use slot::SlotBox;
 
 pub fn unuse_tabpage(tabpage: TabPage) {
     stash_tabpage(tabpage);

@@ -58,7 +58,7 @@ impl FuncCalls {
         self.current = id;
         core::mem::replace(
             &mut self.current_frame,
-            id.map(|id| self.table.get(id).clone()),
+            id.map(|id| self.table.get(id.0).clone()),
         )
     }
 }
@@ -82,23 +82,23 @@ impl FcId {
     /// # Panics
     /// When that funccall has left the table.
     pub(crate) fn funccall(self) -> Rc<FuncCall> {
-        FUNC_CALLS.with(|calls| calls.table.get(self).clone())
+        FUNC_CALLS.with(|calls| calls.table.get(self.0).clone())
     }
 
     /// The funccall `self` names, or `None` once it has left the table.
     pub(crate) fn try_funccall(self) -> Option<Rc<FuncCall>> {
-        FUNC_CALLS.with(|calls| calls.table.try_get(self).cloned())
+        FUNC_CALLS.with(|calls| calls.table.try_get(self.0).cloned())
     }
 
     /// The call `self` was made from: upstream's `fc_caller`.
     pub(crate) fn caller(self) -> Option<FcId> {
-        FUNC_CALLS.with(|calls| *calls.table.meta(self))
+        FUNC_CALLS.with(|calls| *calls.table.meta(self.0))
     }
 }
 
 /// `top` and every call below it, innermost first: one call stack.
 pub(crate) fn call_chain(top: Option<FcId>) -> Vec<FcId> {
-    FUNC_CALLS.with(|calls| ::core::iter::successors(top, |&id| *calls.table.meta(id)).collect())
+    FUNC_CALLS.with(|calls| ::core::iter::successors(top, |&id| *calls.table.meta(id.0)).collect())
 }
 
 /// File the funccall `make` builds -- told its id first -- as a call made
@@ -110,7 +110,7 @@ pub(crate) fn adopt_funccal(
     let mut made = None;
     FUNC_CALLS.with_mut(|calls| {
         calls.table.insert_with(caller, |id| {
-            let frame = make(id);
+            let frame = make(FcId(id));
             made = Some(frame.clone());
             frame
         });
@@ -120,7 +120,7 @@ pub(crate) fn adopt_funccal(
 
 /// Take `id` out of the table, answering the table's reference.
 pub(crate) fn release_funccal(id: FcId) -> Rc<FuncCall> {
-    FUNC_CALLS.with_mut(|calls| calls.table.remove(id))
+    FUNC_CALLS.with_mut(|calls| calls.table.remove(id.0))
 }
 
 /// A done funccall to build the next call in, if one is spare.

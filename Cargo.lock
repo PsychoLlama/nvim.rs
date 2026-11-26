@@ -24,6 +24,7 @@ dependencies = [
  "nvim-multiqueue",
  "nvim-pos",
  "nvim-regexp",
+ "nvim-slot",
  "nvim-terminfo",
  "nvim-termkey",
  "nvim-unicode",
@@ -92,6 +93,13 @@ version = "0.0.0"
 dependencies = [
  "nvim-pos",
  "nvim-unicode",
+]
+
+[[package]]
+name = "nvim-slot"
+version = "0.0.0"
+dependencies = [
+ "nvim-globalcell",
 ]
 
 [[package]]

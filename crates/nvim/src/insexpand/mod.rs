@@ -92,7 +92,6 @@ use crate::search::{
     BACKWARD, FORWARD, SEARCH_KEEP, SEARCH_NFMSG, find_pattern_in_path, ignorecase,
     search_for_exact_line, searchit,
 };
-use crate::slot::EditPart;
 use crate::spell::{
     SMT_ALL, expand_spelling, spell_dump_compl, spell_expand_check_cap, spell_word_start,
 };
@@ -113,6 +112,7 @@ use crate::window::win_valid;
 use crate::winfloat::win_float_find_preview;
 use crate::winlayer::graph::CMDWIN_TYPE;
 use crate::winlayer::{BufId, WinId};
+use slot::EditPart;
 
 // The carve of the transpiled module; see each child's docs.
 mod mode;

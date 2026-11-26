@@ -36,7 +36,7 @@
 //! edit in turn refuses every read. A value may also lend **one interior
 //! part** (a buffer's memline, in an `UnsafeCell` of its own) mutably while
 //! the rest of it is read ([`lend_part_at`]): the loan counts as a reader
-//! and sets [`SLOT_PART_BIT`] in the count, so a second loan of the part
+//! and sets a bit of its own in the count, so a second loan of the part
 //! refuses. The handles that lend through these
 //! guards alone (`winlayer`'s `TabPage` and `FrameRef`) are therefore
 //! sound however their copies are used: the worst a misuse does is panic.
@@ -58,7 +58,7 @@
 //! a field of a `static`.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `slot.rs`, `slot/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/slot/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::cell::{Cell, UnsafeCell};
@@ -67,13 +67,13 @@ use core::mem::{ManuallyDrop, MaybeUninit, offset_of};
 use core::ops::{Deref, DerefMut};
 use core::ptr::{self, NonNull};
 
-use crate::global_cell::{Emergency, GlobalCell};
+use globalcell::{Emergency, GlobalCell};
 
 mod guards;
-pub(crate) mod id_table;
+pub mod id_table;
 
 use guards::refused;
-pub(crate) use guards::{
+pub use guards::{
     EditPart, ReadPart, SlotEdit, SlotPart, SlotRead, check_part_unlent, check_write, edit_at,
     lend_part_at, read_at, try_lend_part_at,
 };
@@ -88,7 +88,7 @@ const RETIRED_GENERATION: u32 = 0;
 
 /// The bit an edit sets in its slot's generation word while it lends the
 /// value mutably. No generation reaches it (`GENERATION_LIMIT`).
-pub(crate) const SLOT_EDIT_BIT: u32 = 0x8000_0000;
+pub const SLOT_EDIT_BIT: u32 = 0x8000_0000;
 
 /// One value's place: the generation word, the slot's index in its pool,
 /// the count of read guards out, and the value, initialised exactly while
@@ -182,7 +182,7 @@ unsafe fn slot_of<T>(value: *const T) -> NonNull<Slot<T>> {
 /// handle of some `SlotPool<T>`, or derived from it with its provenance --
 /// and nothing else.
 #[inline(always)]
-pub(crate) unsafe fn generation_at<T>(value: *const T) -> u32 {
+pub unsafe fn generation_at<T>(value: *const T) -> u32 {
     // SAFETY: the caller's promise.
     unsafe { word_at(value) & !SLOT_EDIT_BIT }
 }
@@ -195,7 +195,7 @@ pub(crate) unsafe fn generation_at<T>(value: *const T) -> u32 {
 /// # Safety
 /// As [`generation_at`].
 #[inline(always)]
-pub(crate) unsafe fn word_at<T>(value: *const T) -> u32 {
+pub unsafe fn word_at<T>(value: *const T) -> u32 {
     // SAFETY: the caller's promise makes it a slot's address; a slot's
     // memory is never given back.
     header(unsafe { slot_of(value) }).get()
@@ -211,7 +211,7 @@ fn stale_slot(type_name: &'static str) -> ! {
 /// A handle to the value a pool put in one slot: the slot's address and the
 /// generation it was handed under. Every dereference checks the slot still
 /// has that generation, and panics if not.
-pub(crate) struct SlotRef<T> {
+pub struct SlotRef<T> {
     slot: NonNull<Slot<T>>,
     generation: u32,
 }
@@ -253,18 +253,18 @@ impl<T> SlotRef<T> {
     /// Whether the value this handle was given is still in its slot (lent
     /// to an edit or not).
     #[inline(always)]
-    pub(crate) fn is_live(self) -> bool {
+    pub fn is_live(self) -> bool {
         header(self.slot).get() & !SLOT_EDIT_BIT == self.generation
     }
 
     /// The slot's index in its pool.
-    pub(crate) fn index(self) -> u32 {
+    pub fn index(self) -> u32 {
         index_of(self.slot)
     }
 
     /// The generation the value was handed out under: odd, and below
     /// `0x8000_0000`.
-    pub(crate) fn generation(self) -> u32 {
+    pub fn generation(self) -> u32 {
         self.generation
     }
 
@@ -272,7 +272,7 @@ impl<T> SlotRef<T> {
     /// nothing; the address stays a `T`'s slot for the rest of the run, but
     /// only [`SlotRef::is_live`] says whether the value there is this one.
     #[inline(always)]
-    pub(crate) fn raw(self) -> *mut T {
+    pub fn raw(self) -> *mut T {
         value_ptr(self.slot)
     }
 
@@ -286,7 +286,7 @@ impl<T> SlotRef<T> {
     /// `value` must be [`SlotRef::raw`] of a handle of some `SlotPool<T>`
     /// (or derived from it with its provenance).
     #[inline(always)]
-    pub(crate) unsafe fn from_parts(value: *mut T, generation: u32) -> Self {
+    pub unsafe fn from_parts(value: *mut T, generation: u32) -> Self {
         let slot = value
             .wrapping_byte_sub(offset_of!(Slot<T>, value))
             .cast::<Slot<T>>();
@@ -318,7 +318,7 @@ impl<T> SlotRef<T> {
     /// When the value is gone or lent to an edit.
     #[inline(always)]
     #[track_caller]
-    pub(crate) fn read<'a>(self) -> SlotRead<'a, T> {
+    pub fn read<'a>(self) -> SlotRead<'a, T> {
         // SAFETY: a handle's address is its slot's value address.
         unsafe { read_at(self.raw(), self.generation) }
     }
@@ -330,7 +330,7 @@ impl<T> SlotRef<T> {
     /// When the value is gone, lent to an edit, or a read of it is held.
     #[inline(always)]
     #[track_caller]
-    pub(crate) fn edit<'a>(self) -> SlotEdit<'a, T> {
+    pub fn edit<'a>(self) -> SlotEdit<'a, T> {
         // SAFETY: as `read`.
         unsafe { edit_at(self.raw(), self.generation) }
     }
@@ -343,7 +343,7 @@ impl<T> SlotRef<T> {
 ///
 /// Dropping one drops the value and loses the slot (it never returns to the
 /// vacant list); [`SlotPool::release`] is the way to give both back.
-pub(crate) struct Detached<T> {
+pub struct Detached<T> {
     slot: NonNull<Slot<T>>,
 }
 
@@ -393,7 +393,7 @@ impl<T> fmt::Debug for Detached<T> {
 
 /// Slots for values of type `T`, allocated once each and reused, never
 /// freed. See the module docs.
-pub(crate) struct SlotPool<T> {
+pub struct SlotPool<T> {
     /// Every slot the pool ever allocated, by index.
     slots: Vec<NonNull<Slot<T>>>,
     /// The vacant ones, reused last-emptied first.
@@ -409,9 +409,15 @@ impl<T> fmt::Debug for SlotPool<T> {
     }
 }
 
+impl<T> Default for SlotPool<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T> SlotPool<T> {
     /// An empty pool.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         SlotPool {
             slots: Vec::new(),
             vacant: Vec::new(),
@@ -482,7 +488,7 @@ impl<T> SlotPool<T> {
     }
 
     /// Take `value` into a slot, answering its handle.
-    pub(crate) fn insert(&mut self, value: T) -> SlotRef<T> {
+    pub fn insert(&mut self, value: T) -> SlotRef<T> {
         let slot = self.take_vacant();
         // SAFETY: the slot is vacant, so no handle reaches its value and
         // nothing is there to drop.
@@ -498,10 +504,7 @@ impl<T> SlotPool<T> {
     ///
     /// # Panics
     /// When `init` answers any other place than the one it was handed.
-    pub(crate) fn insert_with(
-        &mut self,
-        init: impl FnOnce(&mut MaybeUninit<T>) -> &mut T,
-    ) -> SlotRef<T> {
+    pub fn insert_with(&mut self, init: impl FnOnce(&mut MaybeUninit<T>) -> &mut T) -> SlotRef<T> {
         let slot = self.take_vacant();
         // SAFETY: the slot is vacant, so no handle reaches its value; this
         // borrow is the only one, and it ends with `init`.
@@ -520,7 +523,7 @@ impl<T> SlotPool<T> {
 
     /// The handle to the value in slot `index` under `generation`, `None`
     /// when that value is gone (or never was).
-    pub(crate) fn lookup(&self, index: u32, generation: u32) -> Option<SlotRef<T>> {
+    pub fn lookup(&self, index: u32, generation: u32) -> Option<SlotRef<T>> {
         let r = SlotRef {
             slot: *self.slots.get(index as usize)?,
             generation,
@@ -533,7 +536,7 @@ impl<T> SlotPool<T> {
     /// # Panics
     /// When `r` is stale, or another pool's.
     #[track_caller]
-    pub(crate) fn remove(&mut self, r: SlotRef<T>) -> T {
+    pub fn remove(&mut self, r: SlotRef<T>) -> T {
         self.own_unread(r);
         // SAFETY: the value is live (`own`), and the generation moves on
         // below before anything else can run, so nothing reads it again.
@@ -548,7 +551,7 @@ impl<T> SlotPool<T> {
     /// # Panics
     /// When `r` is stale, or another pool's.
     #[track_caller]
-    pub(crate) fn forget(&mut self, r: SlotRef<T>) {
+    pub fn forget(&mut self, r: SlotRef<T>) {
         self.own_unread(r);
         self.vacated(r.slot);
     }
@@ -559,7 +562,7 @@ impl<T> SlotPool<T> {
     /// # Panics
     /// When `r` is stale, or another pool's.
     #[track_caller]
-    pub(crate) fn detach(&mut self, r: SlotRef<T>) -> Detached<T> {
+    pub fn detach(&mut self, r: SlotRef<T>) -> Detached<T> {
         self.own_unread(r);
         // Vacant-shaped (or retired) so no handle matches, but kept off the
         // vacant list: its value is still there, owned by the `Detached`.
@@ -571,7 +574,7 @@ impl<T> SlotPool<T> {
     ///
     /// # Panics
     /// When `d` is another pool's.
-    pub(crate) fn attach(&mut self, d: Detached<T>) -> SlotRef<T> {
+    pub fn attach(&mut self, d: Detached<T>) -> SlotRef<T> {
         let slot = ManuallyDrop::new(d).slot;
         assert!(
             self.slots.get(index_of(slot) as usize) == Some(&slot),
@@ -591,7 +594,7 @@ impl<T> SlotPool<T> {
     ///
     /// # Panics
     /// When `d` is another pool's.
-    pub(crate) fn release(&mut self, d: Detached<T>) -> T {
+    pub fn release(&mut self, d: Detached<T>) -> T {
         let slot = ManuallyDrop::new(d).slot;
         assert!(
             self.slots.get(index_of(slot) as usize) == Some(&slot),
@@ -629,7 +632,13 @@ impl<T> SlotPool<T> {
     /// which end the process: the frames that hold those guards never
     /// resume ([`Emergency`] proves it), and the swap-file cleanup must
     /// reach every buffer whatever its owner held when the process stopped.
-    pub(crate) fn abandon_loans(&self, _: &Emergency) {
+    pub fn abandon_loans(&self, _: &Emergency) {
+        self.forget_loans();
+    }
+
+    /// [`SlotPool::abandon_loans`], without the proof: for it, and for the
+    /// test that then drops nothing the forgotten guards lent.
+    pub(crate) fn forget_loans(&self) {
         for &slot in &self.slots {
             let word = header(slot);
             word.set(word.get() & !SLOT_EDIT_BIT);
@@ -666,7 +675,7 @@ impl<T> SlotPool<T> {
 
 /// A type whose values live in one pool, a static: what lets a
 /// [`SlotBox`] give its value back without being handed the pool.
-pub(crate) trait Pooled: Sized + 'static {
+pub trait Pooled: Sized + 'static {
     /// The pool every value of this type lives in.
     fn pool() -> &'static GlobalCell<SlotPool<Self>>;
 }
@@ -678,13 +687,13 @@ pub(crate) trait Pooled: Sized + 'static {
 ///
 /// Not `Copy`, and the one owner: [`SlotBox::handle`] hands out the
 /// `Copy` handles everything else works through.
-pub(crate) struct SlotBox<T: Pooled> {
+pub struct SlotBox<T: Pooled> {
     slot: SlotRef<T>,
 }
 
 impl<T: Pooled> SlotBox<T> {
     /// `value`, moved into a slot of its pool.
-    pub(crate) fn new(value: T) -> Self {
+    pub fn new(value: T) -> Self {
         SlotBox {
             slot: T::pool().with_mut(|pool| pool.insert(value)),
         }
@@ -693,7 +702,7 @@ impl<T: Pooled> SlotBox<T> {
     /// A value built in its slot. [`SlotPool::insert_with`], panic
     /// included; `init` runs with the pool borrowed, so it must not reach
     /// the pool itself.
-    pub(crate) fn new_with(init: impl FnOnce(&mut MaybeUninit<T>) -> &mut T) -> Self {
+    pub fn new_with(init: impl FnOnce(&mut MaybeUninit<T>) -> &mut T) -> Self {
         SlotBox {
             slot: T::pool().with_mut(|pool| pool.insert_with(init)),
         }
@@ -701,7 +710,7 @@ impl<T: Pooled> SlotBox<T> {
 
     /// The handle to the value, good for as long as this owner is kept.
     #[inline(always)]
-    pub(crate) fn handle(&self) -> SlotRef<T> {
+    pub fn handle(&self) -> SlotRef<T> {
         self.slot
     }
 }
@@ -712,7 +721,7 @@ impl<T: Pooled> SlotBox<T> {
     /// owned by what this answers, until that is dropped. For an owner that
     /// has torn its value down but whose memory something may still be
     /// standing on (a buffer freed while an autocommand runs).
-    pub(crate) fn park(self) -> Parked<T> {
+    pub fn park(self) -> Parked<T> {
         let slot = ManuallyDrop::new(self).slot;
         Parked::of(slot)
     }
@@ -736,7 +745,7 @@ impl<T: Pooled> fmt::Debug for SlotBox<T> {
 /// something may still be standing on the old one's memory. Dropping it
 /// ends the value in place and frees the slot for the next value;
 /// [`Parked::abandon`] frees the slot without the destructor.
-pub(crate) struct Parked<T: Pooled> {
+pub struct Parked<T: Pooled> {
     slot: NonNull<Slot<T>>,
 }
 
@@ -746,7 +755,7 @@ impl<T: Pooled> Parked<T> {
     /// # Panics
     /// When `r` is stale.
     #[track_caller]
-    pub(crate) fn of(r: SlotRef<T>) -> Self {
+    pub fn of(r: SlotRef<T>) -> Self {
         let detached = T::pool().with_mut(|pool| pool.detach(r));
         Parked {
             slot: ManuallyDrop::new(detached).slot,
@@ -756,7 +765,7 @@ impl<T: Pooled> Parked<T> {
     /// Free the slot for the next value **without** running the value's
     /// destructor: for an owner that released what the value held by hand
     /// (a window, whose block upstream freed with a bare `xfree`).
-    pub(crate) fn abandon(self) {
+    pub fn abandon(self) {
         let slot = ManuallyDrop::new(self).slot;
         T::pool().with_mut(|pool| pool.reclaim(slot));
     }

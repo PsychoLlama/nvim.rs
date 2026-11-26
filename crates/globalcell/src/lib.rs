@@ -463,10 +463,21 @@ pub fn init_main_thread() {
     ARMED.store(true, Ordering::Relaxed);
 }
 
-/// End the process through `exit`, every open borrow abandoned first. It
-/// never returns -- its type says so -- which is the whole contract: the
-/// frames that hold the open borrows never resume, so forgetting them lets
-/// a last-ditch cleanup reach every cell without tripping over a loan whose
+/// Proof that an emergency exit is under way: made only by [`emergency`],
+/// which never returns, so no frame that held a borrow, guard or pin when
+/// it began ever runs again. Anything else that forgets a loan as if it had
+/// been given back -- a slot pool's guards, a cache's pins -- asks for one,
+/// which is what makes forgetting sound.
+#[derive(Debug)]
+pub struct Emergency {
+    _made_by_emergency: (),
+}
+
+/// End the process through `exit`, every open borrow abandoned first, and
+/// `exit` gets the [`Emergency`] the other abandons ask for. It never
+/// returns -- its type says so -- which is the whole contract: the frames
+/// that hold the open borrows never resume, so forgetting them lets a
+/// last-ditch cleanup reach every cell without tripping over a loan whose
 /// owner can no longer give it back.
 ///
 /// What is forgotten is bounded by what can be told apart. A shared loan
@@ -481,11 +492,13 @@ pub fn init_main_thread() {
 /// access paths nothing. Never inlined: the mark must be this frame's, below
 /// every local of the caller.
 #[inline(never)]
-pub fn emergency(exit: impl FnOnce() -> core::convert::Infallible) -> ! {
+pub fn emergency(exit: impl FnOnce(&Emergency) -> core::convert::Infallible) -> ! {
     let frame = 0u8;
     EMERGENCY_FRAME.store(core::ptr::from_ref(&frame).addr(), Ordering::Relaxed);
     ABANDONED.store(true, Ordering::Relaxed);
-    match exit() {}
+    match exit(&Emergency {
+        _made_by_emergency: (),
+    }) {}
 }
 
 /// Whether [`emergency`] began.

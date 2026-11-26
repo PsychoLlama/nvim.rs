@@ -22,10 +22,10 @@ use crate::memfile::{BlockId, MAX_SWAP_PAGE_SIZE, MemFile};
 use crate::message_fmt::msg_cstr;
 use crate::narrow::len_as_int;
 use crate::os::fs::file_info;
-use crate::slot::SlotBox;
 use crate::smsg;
 use crate::types::{ApiString, Failed};
 use core::ffi::{CStr, c_int, c_long, c_uint};
+use slot::SlotBox;
 use std::ffi::CString;
 
 use super::*;

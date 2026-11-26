@@ -8,7 +8,6 @@ use core::ffi::{c_int, c_uint};
 
 use crate::buffer::BufFlags;
 use crate::os::libc::{int16_t, int64_t, size_t, time_t, uint64_t};
-use crate::slot;
 use crate::types::*;
 use crate::undo::node::{UndoLink, VisualInfo};
 use crate::winlayer::Term;

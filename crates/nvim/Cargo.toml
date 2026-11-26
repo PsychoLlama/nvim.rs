@@ -47,6 +47,9 @@ nvim-mainthread = { path = "../mainthread" }
 # `GlobalCell`, the checked cell every piece of editor-wide state sits in; a
 # crate of this repo's own.
 nvim-globalcell = { path = "../globalcell" }
+# Type-stable slot pools and their generation-checked handles, which the
+# editor's buffers, windows and values live in; a crate of this repo's own.
+nvim-slot = { path = "../slot" }
 # Unicode text primitives (codec, clusters, folding, width classes) over
 # the vendored utf8proc tables; a crate of this repo's own.
 nvim-unicode = { path = "../unicode" }

@@ -25,9 +25,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::slot::ReadPart;
 use crate::types::Buffer;
 use core::ffi::c_int;
+use slot::ReadPart;
 
 use crate::extmark::mark::{MarkCursor, MarkKey, MarkPair, MarkPos, MarkTree, MetaCount};
 use crate::os::libc::{int32_t, uint32_t};

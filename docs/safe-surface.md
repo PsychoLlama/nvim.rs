@@ -344,7 +344,7 @@ line's bytes for the life of a `&Buf`, i.e. a local)~~.
 - **Closed — `IdTable` views (check-always, liveness):** the views a
   table hands out (the quickfix stacks' `Qi`, the normal-mode frames'
   `Op`) are no longer `Live<T>`. `IdTable` keeps its values in a
-  `SlotPool` (`slot.rs`): each slot is allocated once and never given back
+  `SlotPool` (`crates/slot/src/lib.rs`): each slot is allocated once and never given back
   to the allocator, and carries a generation word that moves on whenever
   its value goes. A view is a `SlotRef` — the slot's address and the
   generation its value was handed — and every dereference compares the
@@ -573,7 +573,7 @@ Option<GridRef>`). Never fired across functional and oldtest. Cost
   getter returns). A table either hands out views (`ViewTable`, no
   `get_mut`) or lends through `&mut` of itself (`IdTable::get_mut`, no
   views), so the pool's uncounted borrow never meets a guard;
-  `SlotPool::get_mut` is private to `slot/`. The suites found one borrow
+  `SlotPool::get_mut` is private to the `nvim-slot` crate. The suites found one borrow
   the old `DerefMut` lent unchecked across user code: a quickfix entry
   borrowed across the jump's `BufEnter`, which `Test_lhelpgrep_autocmd`
   answers by freeing the lists.
@@ -873,7 +873,7 @@ lent region.
 
 - **`SlotEdit`/`EditPart` of a `Window`, `Buffer`, `Tabpage`, `Frame`:**
   safe — the slot's generation word and reader count are outside the value
-  (`slot.rs`); every handle stored inside (`b_next`, `w_buffer`, frame
+  (`crates/slot/src/lib.rs`); every handle stored inside (`b_next`, `w_buffer`, frame
   links, the API number `handle`) is checked against its slot's generation
   at each dereference, so a swapped one is a wrong answer, never a dangling
   one; `w_s` is compared, never dereferenced (`Win::syntax` asserts it is

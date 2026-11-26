@@ -29,7 +29,7 @@
 //! # Who owns the object
 //!
 //! **Every window, buffer, tab page and frame lives in a type-stable slot**
-//! of its type's pool ([`crate::slot`], the pools in [`handles`]): the
+//! of its type's pool ([`slot`], the pools in [`handles`]): the
 //! slot's memory is never given back, so whatever handle outlives its object
 //! still points at a slot, and the slot's generation word says whether the
 //! object the handle was made for is still in it. Each handle carries that
@@ -178,9 +178,9 @@ use core::ptr;
 use crate::drawscreen::redraw_later;
 use crate::mark::mark_mb_adjustpos;
 use crate::memline::ml_get_buf_len;
-use crate::slot::{self, SlotBox, SlotRef};
 use crate::types::{Buffer, ColNr, Frame, Handle, LineNr, SynBlock, Tabpage, Window};
 use crate::winlayer::graph::{CURBUF, CURRENT_BUF, CURRENT_TAB, CURRENT_WIN, CURTAB, curwin};
+use slot::{self, SlotBox, SlotRef};
 
 // ---------------------------------------------------------------------------
 // The pointers, wrapped
@@ -316,7 +316,7 @@ impl Win {
         self.stamp
     }
 
-    /// The generation of the slot this was made from. [`crate::slot`].
+    /// The generation of the slot this was made from. [`slot`].
     #[inline(always)]
     pub(crate) fn generation(self) -> u32 {
         self.stamp.generation()
@@ -529,7 +529,7 @@ impl Buf {
         self.stamp
     }
 
-    /// The generation of the slot this was made from. [`crate::slot`].
+    /// The generation of the slot this was made from. [`slot`].
     #[inline(always)]
     pub(crate) fn generation(self) -> u32 {
         self.stamp.generation()
@@ -699,7 +699,7 @@ impl TabPage {
         self.stamp
     }
 
-    /// The generation of the slot this was made from. [`crate::slot`].
+    /// The generation of the slot this was made from. [`slot`].
     #[inline(always)]
     pub(crate) fn generation(self) -> u32 {
         self.stamp.generation()

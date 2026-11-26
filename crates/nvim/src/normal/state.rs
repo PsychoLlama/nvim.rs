@@ -113,7 +113,7 @@ static NORMAL_FRAMES: GlobalCell<NormalFrames> = GlobalCell::new(NormalFrames {
 fn frame_insert(op: OpArg) -> (TableId<OpArg>, Op) {
     NORMAL_FRAMES.with_mut(|frames| {
         let id = frames.table.insert(op);
-        (id, frames.table.view(id))
+        (id, Op(frames.table.view(id)))
     })
 }
 
@@ -138,7 +138,7 @@ fn frame_make_current(id: Option<TableId<OpArg>>) -> Option<TableId<OpArg>> {
 /// The innermost `normal_enter`'s operator, if one is running.
 #[inline(never)]
 fn innermost_op() -> Option<Op> {
-    NORMAL_FRAMES.with(|frames| frames.current.map(|id| frames.table.view(id)))
+    NORMAL_FRAMES.with(|frames| frames.current.map(|id| Op(frames.table.view(id))))
 }
 
 /// Run `f` on an operator of its own, starting as `op`, filed in the frame

@@ -33,8 +33,8 @@
 #![allow(unsafe_code)]
 
 use crate::global_cell::GlobalCell;
-use crate::slot::{self, SlotPool, SlotRead, SlotRef};
 use crate::terminal::state::Terminal;
+use slot::{self, SlotPool, SlotRead, SlotRef};
 
 use super::Buf;
 

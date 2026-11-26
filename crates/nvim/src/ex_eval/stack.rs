@@ -39,7 +39,7 @@ impl CondId {
     /// When the stack is gone: its command line has finished.
     #[inline]
     pub(crate) fn with<R>(self, f: impl FnOnce(&mut CondStack) -> R) -> R {
-        COND_STACKS.with_mut(|stacks| f(stacks.live.get_mut(self)))
+        COND_STACKS.with_mut(|stacks| f(stacks.live.get_mut(self.0)))
     }
 }
 
@@ -54,7 +54,7 @@ impl OwnedCondStack {
             Some(spare) => stacks.live.attach(spare),
             None => stacks.live.insert(CondStack::new()).0,
         });
-        OwnedCondStack(id)
+        OwnedCondStack(CondId(id))
     }
 
     /// Its id, for the commands run against it.
@@ -65,7 +65,7 @@ impl OwnedCondStack {
 
 impl Drop for OwnedCondStack {
     fn drop(&mut self) {
-        let mut stack = COND_STACKS.with_mut(|stacks| stacks.live.detach(self.0));
+        let mut stack = COND_STACKS.with_mut(|stacks| stacks.live.detach(self.0.0));
         // Whatever a level still holds -- a `:for`'s list, a pending
         // `:return`'s value -- is released outside the table's borrow.
         let left = stack.clear();

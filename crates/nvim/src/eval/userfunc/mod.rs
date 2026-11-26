@@ -187,4 +187,14 @@ pub(crate) fn sourcing_lnum() -> LineNr {
 /// Answers how many arguments the call now has.
 pub type ArgvFunc = fn(&[TypVal], usize, &UserFunc) -> usize;
 /// A funccall's place in the funccall table.
-pub(crate) type FcId = crate::id_table::TableId<FuncCall>;
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) struct FcId(pub(crate) crate::id_table::TableId<FuncCall>);
+
+impl ::core::ops::Deref for FcId {
+    type Target = crate::id_table::TableId<FuncCall>;
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}

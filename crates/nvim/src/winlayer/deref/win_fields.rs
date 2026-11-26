@@ -12,7 +12,6 @@ use crate::grid::defs::GridView;
 use crate::r#move::WinValid;
 use crate::os::libc::{uint8_t, uint32_t};
 use crate::quickfix::model::QfId;
-use crate::slot;
 use crate::types::*;
 use crate::winlayer::{Buf, FrameId, Win, WinId};
 

@@ -34,7 +34,6 @@ use crate::global_cell::GlobalCell;
 use crate::grid::defs::{GridView, LineBuf, ScreenGrid};
 use crate::grid::line::{LinePut, LinePutResult};
 use crate::os::libc::size_t;
-use crate::slot;
 use crate::types::{ColNr, Handle, ScreenAttr, ScreenChar, Window};
 
 /// A live grid, named by address and by its owner rather than borrowed. See

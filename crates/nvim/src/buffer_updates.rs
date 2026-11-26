@@ -22,9 +22,9 @@
 use crate::api::private::helpers::LUA_INTERNAL_CALL;
 use crate::lua::ffi::LUA_NOREF;
 use crate::narrow::len_as_integer;
-use crate::slot::EditPart;
 use crate::types::Buffer;
 use core::ffi::{CStr, c_int};
+use slot::EditPart;
 
 use crate::api::buffer::LineSink;
 use crate::buffer::buf_get_changedtick;

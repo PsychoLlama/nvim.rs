@@ -19,10 +19,10 @@
 use core::num::NonZero;
 
 use crate::global_cell::GlobalCell;
-use crate::slot::{SlotBox, SlotRef};
 use crate::types::{Frame, Handle};
 use crate::winlayer::graph::TOPFRAME;
 use crate::winlayer::{FrameId, FrameRef, Stamp, Win, WinId, forget_frame, frames, register_frame};
+use slot::{SlotBox, SlotRef};
 
 /// A fresh frame, zeroed and registered, with nothing linked to it yet.
 ///
@@ -92,7 +92,7 @@ impl FrameRef {
         }
     }
 
-    /// The generation of the slot this was made from. [`crate::slot`].
+    /// The generation of the slot this was made from. [`slot`].
     #[inline(always)]
     pub(crate) fn generation(self) -> u32 {
         self.stamp.generation()

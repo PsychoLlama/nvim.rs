@@ -33,9 +33,9 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::os::libc::{ptrdiff_t, uint64_t};
-use crate::slot::EditPart;
 use crate::types::Buffer;
 use core::ffi::c_int;
+use slot::EditPart;
 
 use crate::buffer_updates::buf_updates_send_splice;
 use crate::decoration::defs::DecorInline;
