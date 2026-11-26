@@ -16,16 +16,13 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod channel;
-pub mod libuv;
 pub mod libuv_proc;
 pub mod r#loop;
 pub mod objects;
 pub mod proc;
-pub mod queue;
 pub mod rstream;
 pub mod signal;
 pub mod socket;
 pub mod stream;
 pub mod time;
-pub mod uv;
 pub mod wstream;

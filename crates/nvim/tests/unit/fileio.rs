@@ -21,7 +21,7 @@ use neovim::fileio::buffered::{
     BufferedFile, FILE_CREATE, FILE_CREATE_ONLY, FILE_NO_SYMLINK, FILE_READ_ONLY, FILE_TRUNCATE,
     FILE_WRITE_ONLY, FileOpenFlags,
 };
-use neovim::os::uv_error::{UV_EEXIST, UV_EISDIR, UV_ELOOP, UV_EMLINK, UV_ENOENT};
+use uv::{UV_EEXIST, UV_EISDIR, UV_ELOOP, UV_EMLINK, UV_ENOENT};
 
 use crate::support::{Editor, editor_lock};
 

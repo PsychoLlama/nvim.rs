@@ -30,7 +30,6 @@ use crate::change::unchanged;
 use crate::drawscreen::state::NEED_MAKETITLE;
 use crate::drawscreen::status_redraw_all;
 use crate::eval::vars::eval_charconvert;
-use crate::event::uv::{uv_gid_t, uv_uid_t};
 use crate::ex_cmds::check_secure;
 use crate::ex_docmd::state::EX_NO_REPRINT;
 use crate::ex_eval::{aborting, should_abort_err};
@@ -73,6 +72,7 @@ use crate::types::{CmdModFlags, ExArg, Failed, LineNr, Pos};
 use crate::ui::ui_flush;
 use crate::undo::{curbuf_is_changed, u_unchanged, u_update_save_nr, u_write_undo};
 use crate::winlayer::Buf;
+use uv::{uv_gid_t, uv_uid_t};
 
 // The carve of the transpiled module; see each child's docs.
 mod convert;

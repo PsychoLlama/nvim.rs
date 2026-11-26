@@ -14,11 +14,11 @@
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
 
-use crate::event::libuv::{uv_close, uv_signal_init, uv_signal_start, uv_signal_stop};
 use crate::event::r#loop::main_uv_loop;
 use crate::event::objects::Event;
-use crate::event::uv::{uv_handle_t, uv_signal_t};
 use crate::event_queue::{self, QueueId};
+use uv::{uv_close, uv_signal_init, uv_signal_start, uv_signal_stop};
+use uv::{uv_handle_t, uv_signal_t};
 
 /// What a watcher's owner is told: the signal that arrived.
 pub(crate) type SignalCallback = fn(c_int);

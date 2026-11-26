@@ -7,28 +7,40 @@
 //! This is the permanent boundary. Rust above it, C below it; nothing here
 //! grows a wrapper, and anything that wants a safe signature builds it in the
 //! module that owns the state, not here.
+//!
+//! A function that reads nothing through a pointer and touches no handle is
+//! declared `safe`: it is one whatever its caller does.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/uv/src/ffi.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 // No forbid(unsafe_code): edition 2024 trips the unsafe_code lint on the
 // extern block below, and declaring the foreign surface is this file's
 // entire job.
 
-use crate::event::uv::{
+use crate::types::{
     addrinfo, sockaddr, uv_alloc_cb, uv_async_cb, uv_async_t, uv_buf_t, uv_clock_id, uv_close_cb,
     uv_connect_cb, uv_connect_t, uv_connection_cb, uv_dirent_t, uv_file, uv_fs_cb, uv_fs_t,
     uv_getaddrinfo_cb, uv_getaddrinfo_t, uv_gid_t, uv_handle_t, uv_handle_type, uv_idle_cb,
     uv_idle_t, uv_lib_t, uv_loop_t, uv_mutex_t, uv_pipe_t, uv_process_options_t, uv_process_t,
-    uv_random_cb, uv_random_t, uv_read_cb, uv_run_mode, uv_signal_cb, uv_signal_t, uv_stream_t,
-    uv_tcp_t, uv_thread_t, uv_timer_cb, uv_timer_t, uv_timespec64_t, uv_timeval64_t, uv_tty_mode_t,
-    uv_tty_t, uv_uid_t, uv_walk_cb, uv_write_cb, uv_write_t,
+    uv_random_cb, uv_random_t, uv_read_cb, uv_req_type, uv_run_mode, uv_signal_cb, uv_signal_t,
+    uv_stream_t, uv_tcp_t, uv_thread_t, uv_timer_cb, uv_timer_t, uv_timespec64_t, uv_timeval64_t,
+    uv_tty_mode_t, uv_tty_t, uv_uid_t, uv_walk_cb, uv_write_cb, uv_write_t,
 };
-use crate::os::libc::FILE;
-use crate::os::libc::{int64_t, size_t, uint64_t};
+use libc::FILE;
 
 unsafe extern "C" {
+    /// `sizeof` the handle struct of this type, or `usize::MAX` (C's `-1`)
+    /// for a type the library does not know.
+    pub safe fn uv_handle_size(type_0: uv_handle_type) -> usize;
+    /// `sizeof` the request struct of this type, or `usize::MAX`.
+    pub safe fn uv_req_size(type_0: uv_req_type) -> usize;
+    /// `sizeof(uv_loop_t)`.
+    pub safe fn uv_loop_size() -> usize;
+    /// The library's version, as `UV_VERSION_HEX`: `0x01MMmm` packed
+    /// major, minor, patch.
+    pub safe fn uv_version() -> ::core::ffi::c_uint;
     pub fn uv_accept(server: *mut uv_stream_t, client: *mut uv_stream_t) -> ::core::ffi::c_int;
     pub fn uv_async_init(
         _: *mut uv_loop_t,
@@ -38,7 +50,7 @@ unsafe extern "C" {
     pub fn uv_async_send(async_0: *mut uv_async_t) -> ::core::ffi::c_int;
     pub fn uv_chdir(dir: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn uv_close(handle: *mut uv_handle_t, close_cb_0: uv_close_cb);
-    pub fn uv_cwd(buffer: *mut ::core::ffi::c_char, size: *mut size_t) -> ::core::ffi::c_int;
+    pub fn uv_cwd(buffer: *mut ::core::ffi::c_char, size: *mut usize) -> ::core::ffi::c_int;
     pub fn uv_disable_stdio_inheritance();
     pub fn uv_dlclose(lib: *mut uv_lib_t);
     pub fn uv_dlerror(lib: *const uv_lib_t) -> *const ::core::ffi::c_char;
@@ -52,7 +64,7 @@ unsafe extern "C" {
         ptr: *mut *mut ::core::ffi::c_void,
     ) -> ::core::ffi::c_int;
     pub fn uv_err_name(err: ::core::ffi::c_int) -> *const ::core::ffi::c_char;
-    pub fn uv_exepath(buffer: *mut ::core::ffi::c_char, size: *mut size_t) -> ::core::ffi::c_int;
+    pub fn uv_exepath(buffer: *mut ::core::ffi::c_char, size: *mut usize) -> ::core::ffi::c_int;
     pub fn uv_freeaddrinfo(ai: *mut addrinfo);
     pub fn uv_fs_access(
         loop_0: *mut uv_loop_t,
@@ -123,7 +135,7 @@ unsafe extern "C" {
         file: uv_file,
         bufs: *const uv_buf_t,
         nbufs: ::core::ffi::c_uint,
-        offset: int64_t,
+        offset: i64,
         cb: uv_fs_cb,
     ) -> ::core::ffi::c_int;
     pub fn uv_fs_realpath(
@@ -180,7 +192,7 @@ unsafe extern "C" {
         file: uv_file,
         bufs: *const uv_buf_t,
         nbufs: ::core::ffi::c_uint,
-        offset: int64_t,
+        offset: i64,
         cb: uv_fs_cb,
     ) -> ::core::ffi::c_int;
     pub fn uv_getaddrinfo(
@@ -194,7 +206,7 @@ unsafe extern "C" {
     pub fn uv_gettimeofday(tv: *mut uv_timeval64_t) -> ::core::ffi::c_int;
     pub fn uv_guess_handle(file: uv_file) -> uv_handle_type;
     pub fn uv_clock_gettime(clock_id: uv_clock_id, ts: *mut uv_timespec64_t) -> ::core::ffi::c_int;
-    pub fn uv_hrtime() -> uint64_t;
+    pub fn uv_hrtime() -> u64;
     pub fn uv_idle_init(_: *mut uv_loop_t, idle: *mut uv_idle_t) -> ::core::ffi::c_int;
     pub fn uv_idle_start(idle: *mut uv_idle_t, cb: uv_idle_cb) -> ::core::ffi::c_int;
     pub fn uv_idle_stop(idle: *mut uv_idle_t) -> ::core::ffi::c_int;
@@ -208,9 +220,8 @@ unsafe extern "C" {
     pub fn uv_loop_close(loop_0: *mut uv_loop_t) -> ::core::ffi::c_int;
     pub fn uv_loop_init(loop_0: *mut uv_loop_t) -> ::core::ffi::c_int;
     pub fn uv_mutex_init_recursive(handle: *mut uv_mutex_t) -> ::core::ffi::c_int;
-    pub fn uv_now(_: *const uv_loop_t) -> uint64_t;
-    pub fn uv_os_homedir(buffer: *mut ::core::ffi::c_char, size: *mut size_t)
-    -> ::core::ffi::c_int;
+    pub fn uv_now(_: *const uv_loop_t) -> u64;
+    pub fn uv_os_homedir(buffer: *mut ::core::ffi::c_char, size: *mut usize) -> ::core::ffi::c_int;
     pub fn uv_os_setenv(
         name: *const ::core::ffi::c_char,
         value: *const ::core::ffi::c_char,
@@ -244,7 +255,7 @@ unsafe extern "C" {
         loop_0: *mut uv_loop_t,
         req: *mut uv_random_t,
         buf: *mut ::core::ffi::c_void,
-        buflen: size_t,
+        buflen: usize,
         flags: ::core::ffi::c_uint,
         cb: uv_random_cb,
     ) -> ::core::ffi::c_int;
@@ -275,7 +286,7 @@ unsafe extern "C" {
         options: *const uv_process_options_t,
     ) -> ::core::ffi::c_int;
     pub fn uv_stop(_: *mut uv_loop_t);
-    pub fn uv_stream_get_write_queue_size(stream: *const uv_stream_t) -> size_t;
+    pub fn uv_stream_get_write_queue_size(stream: *const uv_stream_t) -> usize;
     pub fn uv_stream_set_blocking(
         handle: *mut uv_stream_t,
         blocking: ::core::ffi::c_int,
@@ -299,13 +310,13 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
     pub fn uv_tcp_init(_: *mut uv_loop_t, handle: *mut uv_tcp_t) -> ::core::ffi::c_int;
     pub fn uv_tcp_nodelay(handle: *mut uv_tcp_t, enable: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn uv_timer_get_due_in(handle: *const uv_timer_t) -> uint64_t;
+    pub fn uv_timer_get_due_in(handle: *const uv_timer_t) -> u64;
     pub fn uv_timer_init(_: *mut uv_loop_t, handle: *mut uv_timer_t) -> ::core::ffi::c_int;
     pub fn uv_timer_start(
         handle: *mut uv_timer_t,
         cb: uv_timer_cb,
-        timeout: uint64_t,
-        repeat: uint64_t,
+        timeout: u64,
+        repeat: u64,
     ) -> ::core::ffi::c_int;
     pub fn uv_timer_stop(handle: *mut uv_timer_t) -> ::core::ffi::c_int;
     pub fn uv_translate_sys_error(sys_errno: ::core::ffi::c_int) -> ::core::ffi::c_int;

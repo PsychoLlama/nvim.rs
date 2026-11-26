@@ -28,9 +28,7 @@
 #![allow(unsafe_code)]
 
 use crate::cstr;
-use crate::event::uv::{uv_dirent_t, uv_fs_t, uv_gid_t, uv_stat_t, uv_uid_t};
 use crate::os::libc::{FILE, uint64_t};
-use crate::os::uv_error::{UV_EAGAIN, UV_EINTR, UV_ENOBUFS, UV_UNKNOWN, uv_code};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use core::ptr::NonNull;
@@ -40,13 +38,9 @@ use std::io;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, IntoRawFd as _};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::fs::OpenOptionsExt as _;
+use uv::{UV_EAGAIN, UV_EINTR, UV_ENOBUFS, UV_UNKNOWN, uv_code};
+use uv::{uv_dirent_t, uv_fs_t, uv_gid_t, uv_stat_t, uv_uid_t};
 
-use crate::event::libuv::{
-    uv_err_name, uv_fs_access, uv_fs_copyfile, uv_fs_lstat, uv_fs_req_cleanup, uv_strerror,
-};
-use crate::event::uv::{
-    uv__queue, uv__work, uv_buf_t, uv_fs_type, uv_loop_s, uv_loop_t, uv_req_type, uv_timespec_t,
-};
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::message::{verbose_enter, verbose_leave};
 use crate::message_fmt::msg_cstr;
@@ -59,6 +53,10 @@ use crate::startup::STDIN_FD;
 use crate::types::{ApiString, OptInt};
 use crate::ui::ui_call_chdir;
 use ::libc::{fcntl, fdopen, write};
+use uv::{
+    uv__queue, uv__work, uv_buf_t, uv_fs_type, uv_loop_s, uv_loop_t, uv_req_type, uv_timespec_t,
+};
+use uv::{uv_err_name, uv_fs_access, uv_fs_copyfile, uv_fs_lstat, uv_fs_req_cleanup, uv_strerror};
 
 pub mod dir;
 pub mod meta;

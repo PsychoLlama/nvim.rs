@@ -31,17 +31,17 @@ use std::io;
 use std::os::fd::IntoRawFd as _;
 
 use super::{LIBUV_SUCCESS, NO_LOOP, R_OK, W_OK, dir_exists, fs_ok, fs_request, fs_result};
-use crate::event::libuv::{
-    uv_fs_access, uv_fs_chmod, uv_fs_chown, uv_fs_close, uv_fs_lstat, uv_fs_stat, uv_fs_utime,
-};
-use crate::event::uv::{uv_gid_t, uv_stat_t, uv_uid_t};
 use crate::log::G_STATS;
 use crate::message::emsg;
 use crate::os::cshim::gettext;
 use crate::os::fs::{FileID, FileInfo};
 use crate::os::libc::{size_t, ssize_t};
-use crate::os::uv_error::uv_code;
 use ::libc::{E2BIG, getxattr, listxattr, setxattr};
+use uv::uv_code;
+use uv::{
+    uv_fs_access, uv_fs_chmod, uv_fs_chown, uv_fs_close, uv_fs_lstat, uv_fs_stat, uv_fs_utime,
+};
+use uv::{uv_gid_t, uv_stat_t, uv_uid_t};
 
 /// The `errno` values [`copy_xattr`] treats as "this filesystem simply
 /// does not do that", plus the three it reports.

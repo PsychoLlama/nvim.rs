@@ -24,18 +24,10 @@
 // Unsafe perimeter: the `tui/{tui,input,output,events}.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::libuv::{
-    uv_close, uv_loop_close, uv_loop_init, uv_pipe_init, uv_pipe_open, uv_run, uv_timer_init,
-    uv_timer_start, uv_tty_get_winsize, uv_tty_init, uv_tty_reset_mode, uv_tty_set_mode,
-};
 use crate::event::r#loop::{Drain, main_loop_raw, poll_main_loop, wait_on_main_loop};
 use crate::event::rstream::ReadStream;
 use crate::event::signal::SignalWatcher;
 use crate::event::stream::stream_set_blocking;
-use crate::event::uv::{UV_RUN_DEFAULT, UV_TTY_MODE_IO};
-use crate::event::uv::{
-    uv_file, uv_handle_t, uv_loop_t, uv_pipe_t, uv_stream_t, uv_timer_t, uv_tty_t,
-};
 use crate::global_cell::GlobalCell;
 use crate::highlight::{HlAttrFlags, HlAttrs};
 use crate::log::{LOGLVL_ERR, LOGLVL_WRN, logmsg};
@@ -46,7 +38,6 @@ use crate::os::env::{env_get_within, getenv_owned};
 use crate::os::fs::os_strerror;
 use crate::os::input::os_isatty;
 use crate::os::libc::STDOUT_FILENO;
-use crate::os::uv_error::UV_EINTR;
 use crate::startup::{UI_CLIENT_ERROR_EXIT, UI_CLIENT_EXIT_STATUS};
 use crate::tui::events::{tui_mode_change, tui_mouse_off, tui_mouse_on, tui_set_title};
 use crate::tui::input::{tinput_destroy, tinput_init, tinput_start, tinput_stop};
@@ -70,6 +61,13 @@ use core::ffi::{CStr, c_int};
 use core::marker::PhantomPinned;
 use std::borrow::Cow;
 use std::pin::Pin;
+use uv::UV_EINTR;
+use uv::{UV_RUN_DEFAULT, UV_TTY_MODE_IO};
+use uv::{
+    uv_close, uv_loop_close, uv_loop_init, uv_pipe_init, uv_pipe_open, uv_run, uv_timer_init,
+    uv_timer_start, uv_tty_get_winsize, uv_tty_init, uv_tty_reset_mode, uv_tty_set_mode,
+};
+use uv::{uv_file, uv_handle_t, uv_loop_t, uv_pipe_t, uv_stream_t, uv_timer_t, uv_tty_t};
 
 // --------------------------------------------------------------- the state
 

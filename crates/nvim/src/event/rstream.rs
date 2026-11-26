@@ -26,26 +26,24 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::libuv::{
-    uv_fs_read, uv_fs_req_cleanup, uv_idle_start, uv_idle_stop, uv_read_start, uv_read_stop,
-};
 use crate::event::r#loop::main_loop_raw;
 use crate::event::objects::Loop;
 use crate::event::objects::{RStream, Stream, stream_read_cb};
 use crate::event::stream::{Conn, close_handle, may_close, stream_init};
-use crate::event::uv::UV_TTY;
-use crate::event::uv::{uv_buf_t, uv_fs_t, uv_handle_t, uv_idle_t, uv_stream_t};
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::memory::{BLOCK_SIZE, block_vec, recycle_block};
 use crate::message_fmt::{msg_addr, msg_cstr};
 use crate::os::fs::{os_err_name, os_strerror};
 use crate::os::libc::{size_t, ssize_t};
-use crate::os::uv_error::{UV_ENOBUFS, UV_EOF};
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ops::Deref;
 use core::pin::Pin;
 use core::ptr;
+use uv::UV_TTY;
+use uv::{UV_ENOBUFS, UV_EOF};
+use uv::{uv_buf_t, uv_fs_t, uv_handle_t, uv_idle_t, uv_stream_t};
+use uv::{uv_fs_read, uv_fs_req_cleanup, uv_idle_start, uv_idle_stop, uv_read_start, uv_read_stop};
 
 /// The size of the pool block an `RStream` reads into.
 pub(crate) const ARENA_BLOCK_SIZE: usize = BLOCK_SIZE;

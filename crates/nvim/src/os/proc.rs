@@ -17,12 +17,12 @@
 // Unsafe perimeter: the `os/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::libuv::uv_kill;
 use crate::log::{LOGLVL_INF, logmsg};
 use crate::message_fmt::msg_cstr;
-use crate::os::uv_error::UV_ESRCH;
 use core::ffi::c_int;
 use std::ffi::CString;
+use uv::UV_ESRCH;
+use uv::uv_kill;
 
 /// Kill the process group led by `pid`, which is what nvim's spawned jobs
 /// are set up as. `sig` must be SIGTERM or SIGKILL.

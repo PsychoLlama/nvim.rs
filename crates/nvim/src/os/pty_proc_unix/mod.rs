@@ -20,18 +20,15 @@
 mod termios;
 mod wait_status;
 
-use crate::event::libuv::{uv_chdir, uv_disable_stdio_inheritance, uv_pipe_open};
 use crate::event::r#loop::{loop_children, start_children_watcher};
 use crate::event::objects::{Loop, Proc};
 use crate::event::proc::{PROC_TYPE_PTY, proc_init};
-use crate::event::uv::{uv_pipe_t, uv_signal_t};
 use crate::global_cell::GlobalCell;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::os::cshim::environ;
 use crate::os::fs::{errno_text, os_strerror, set_cloexec};
 use crate::os::libc::{speed_t, uint16_t, winsize};
-use crate::os::uv_error::uv_code;
 use ::libc::{
     __errno_location, _exit, SIG_DFL, cfsetispeed, cfsetospeed, close, execvp, fcntl, forkpty,
     ioctl, kill, killpg, poll, pollfd, ptsname, setsid, signal, waitpid,
@@ -40,6 +37,9 @@ use core::ffi::{CStr, c_char, c_int, c_short, c_ulong, c_void};
 use core::ptr;
 use std::ffi::CString;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, IntoRawFd as _, OwnedFd};
+use uv::uv_code;
+use uv::{uv_chdir, uv_disable_stdio_inheritance, uv_pipe_open};
+use uv::{uv_pipe_t, uv_signal_t};
 use wait_status::ChildState;
 
 const POLLIN: c_short = 0x1;

@@ -20,9 +20,9 @@
 
 use crate::event_queue::{ChildQueue, put_id_event_on_fast_events, put_job};
 use crate::message_fmt::{msg_addr, msg_bytes};
-use crate::os::uv_error::UV_EPIPE;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use core::ffi::{CStr, c_int};
+use uv::UV_EPIPE;
 
 use crate::api::ui::remote_ui_disconnect;
 use crate::channel::CHANNELS;

@@ -19,9 +19,6 @@
 // entry it holds are the ones `tui_start` set up. What stays `unsafe` is the
 // one `uv_write` a flush makes.
 
-use crate::event::libuv::{uv_run, uv_write};
-use crate::event::uv::UV_RUN_DEFAULT;
-use crate::event::uv::{uv_buf_t, uv_write_t};
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::os::fs::os_strerror;
@@ -29,6 +26,9 @@ use crate::tui::state::{BUF_SIZE, TUIData};
 use ::terminfo::{Cap, Param, expand_into};
 use core::ffi::{CStr, c_int};
 use std::io::Write;
+use uv::UV_RUN_DEFAULT;
+use uv::{uv_buf_t, uv_write_t};
+use uv::{uv_run, uv_write};
 
 /// How much room a parameterised capability is assumed to need. If less than
 /// this is left in the buffer, flush first rather than risk a short write.

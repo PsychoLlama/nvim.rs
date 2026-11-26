@@ -19,11 +19,11 @@
 use crate::cmdexpand::defs::Candidate;
 use crate::cmdexpand::defs::Expand;
 use crate::cstr;
-use crate::event::uv::uv_uid_t;
 use crate::global_cell::GlobalCell;
 use crate::os::env::env_get_bounded;
 use core::ffi::CStr;
 use std::ffi::CString;
+use uv::uv_uid_t;
 
 /// How well a name matches the known user names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

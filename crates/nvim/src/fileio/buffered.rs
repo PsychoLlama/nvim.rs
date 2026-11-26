@@ -21,19 +21,17 @@
 #![forbid(unsafe_code)]
 // The flag names keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::event::uv::{uv_gid_t, uv_uid_t};
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::os::fs::{close_file, file_mkdir, fsync_file, os_strerror, stdin_file};
 use crate::os::libc::ptrdiff_t;
-use crate::os::uv_error::{
-    UV_EAGAIN, UV_EBADF, UV_EINTR, UV_EINVAL, UV_EIO, UV_ENOTSUP, UV_EROFS, uv_code,
-};
 use core::ffi::{CStr, c_int, c_uint};
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io::{IoSliceMut, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
+use uv::{UV_EAGAIN, UV_EBADF, UV_EINTR, UV_EINVAL, UV_EIO, UV_ENOTSUP, UV_EROFS, uv_code};
+use uv::{uv_gid_t, uv_uid_t};
 
 /// Size of the block a [`BufferedFile`] buffers through.
 pub(crate) const BLOCK_BYTES: usize = 4096;
@@ -154,7 +152,7 @@ fn write_from(file: &File, bytes: &[u8], non_blocking: bool) -> ptrdiff_t {
     while written != bytes.len() {
         match (&*file).write(&bytes[written..]) {
             // A zero-length write of a non-empty buffer has no explanation.
-            Ok(0) => return code_as_signed(crate::os::uv_error::UV_UNKNOWN),
+            Ok(0) => return code_as_signed(uv::UV_UNKNOWN),
             Ok(count) => written += count,
             Err(error) => {
                 let error = uv_code(&error);

@@ -25,6 +25,7 @@ dependencies = [
  "nvim-terminfo",
  "nvim-termkey",
  "nvim-unicode",
+ "nvim-uv",
  "nvim-vimlexpr",
  "nvim-vterm",
  "nvim-xdiff",
@@ -94,6 +95,13 @@ dependencies = [
 [[package]]
 name = "nvim-unicode"
 version = "0.0.0"
+
+[[package]]
+name = "nvim-uv"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "nvim-vimlexpr"

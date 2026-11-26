@@ -30,7 +30,6 @@ use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later, status_redraw_all};
 use crate::edit::beginline;
 use crate::env::home_to_tilde;
 use crate::eval::vars::{eval_charconvert, set_vim_var_string, vim_var_bytes};
-use crate::event::uv::uv_gid_t;
 use crate::ex_docmd::state::{EX_NO_REPRINT, GLOBAL_BUSY};
 use crate::ex_eval::aborting;
 use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS, NO_CHECK_TIMESTAMPS};
@@ -98,6 +97,7 @@ use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 use std::fs::File;
 use std::io::{ErrorKind, Seek, SeekFrom};
+use uv::uv_gid_t;
 
 // The carve of the transpiled module; see each child's docs.
 mod error;

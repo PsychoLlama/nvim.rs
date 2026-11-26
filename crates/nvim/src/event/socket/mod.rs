@@ -22,25 +22,16 @@
 pub mod address;
 
 use crate::message_fmt::{msg_bytes, msg_cstr};
-use crate::os::uv_error::{UV_EACCES, UV_EADDRINUSE, UV_EINVAL, UV_ENOENT};
 use core::cell::Cell;
 use core::ffi::{CStr, c_int, c_uint, c_void};
 use core::{mem, ptr};
+use uv::{UV_EACCES, UV_EADDRINUSE, UV_EINVAL, UV_ENOENT};
 
-use crate::event::libuv::{
-    uv_accept, uv_close, uv_freeaddrinfo, uv_getaddrinfo, uv_listen, uv_pipe_bind2,
-    uv_pipe_connect, uv_pipe_init, uv_tcp_bind, uv_tcp_connect, uv_tcp_getsockname, uv_tcp_init,
-    uv_tcp_nodelay,
-};
 use crate::event::r#loop::{Drain, main_uv_loop, wait_on_main_loop};
 use crate::event::objects::Stream;
 use crate::event::rstream::ReadStream;
 use crate::event::socket::address::{Endpoint, InvalidPort, tcp_host_end};
 use crate::event::stream::{may_close, stream_init, stream_may_close};
-use crate::event::uv::{
-    addrinfo, sockaddr, uv_connect_t, uv_getaddrinfo_t, uv_handle_t, uv_pipe_t, uv_stream_t,
-    uv_tcp_t,
-};
 use crate::log::{LOGLVL_ERR, LOGLVL_INF, LOGLVL_WRN, logmsg};
 use crate::os::cshim::gettext;
 use crate::os::fs::{os_remove, os_strerror, path_exists};
@@ -48,6 +39,15 @@ use crate::os::libc::sa_family_t;
 use crate::path::tail_index;
 use ::libc::ntohs;
 use std::ffi::CString;
+use uv::{
+    addrinfo, sockaddr, uv_connect_t, uv_getaddrinfo_t, uv_handle_t, uv_pipe_t, uv_stream_t,
+    uv_tcp_t,
+};
+use uv::{
+    uv_accept, uv_close, uv_freeaddrinfo, uv_getaddrinfo, uv_listen, uv_pipe_bind2,
+    uv_pipe_connect, uv_pipe_init, uv_tcp_bind, uv_tcp_connect, uv_tcp_getsockname, uv_tcp_init,
+    uv_tcp_nodelay,
+};
 
 /// `uv_pipe_bind2`: fail on a name too long for a socket path, rather than
 /// truncating it.

@@ -32,11 +32,9 @@ use crate::ascii::CTRL_C;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::DID_CURSORHOLD;
 use crate::autocmd::{fire_autocmds, trigger_cursorhold};
-use crate::event::libuv::uv_guess_handle;
 use crate::event::r#loop::{Drain, loop_poll_events, wait_on_main_loop};
 use crate::event::objects::Event;
 use crate::event::rstream::{Arrived, ReadStream};
-use crate::event::uv::UV_TTY;
 use crate::event_queue::{self, ChildQueue, QueueId, queue_in};
 use crate::getchar::state::{CTRL_C_INTERRUPTS, GOT_INT, MAPPED_CTRL_C, TYPEBUF_WAS_FILLED};
 use crate::getchar::{before_blocking, typebuf_changed};
@@ -67,6 +65,8 @@ use crate::winlayer::Buf;
 use core::ffi::{c_int, c_uint};
 use core::ptr;
 use std::sync::atomic::{AtomicI32, Ordering};
+use uv::UV_TTY;
+use uv::uv_guess_handle;
 
 /// The longest byte sequence one key can become: `K_SPECIAL KS_MODIFIER mod`
 /// plus `K_SPECIAL KS_EXTRA code`.

@@ -19,19 +19,19 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::libuv::{
-    uv_close, uv_guess_handle, uv_idle_init, uv_is_closing, uv_loop_close, uv_loop_init,
-    uv_pipe_init, uv_pipe_open, uv_run, uv_stream_get_write_queue_size, uv_stream_set_blocking,
-};
 use crate::event::r#loop::EventLoop;
 use crate::event::objects::{Loop, Stream};
-use crate::event::uv::{UV_FILE, UV_NAMED_PIPE, UV_RUN_NOWAIT, UV_TTY};
-use crate::event::uv::{uv_handle_t, uv_idle_t, uv_loop_t, uv_pipe_t, uv_stream_t, uv_tcp_t};
 use crate::log::{LOGLVL_DBG, LOGLVL_WRN, logmsg};
 use crate::message_fmt::msg_addr;
 use core::ffi::{c_int, c_void};
 use core::ops::Deref;
 use core::ptr;
+use uv::{UV_FILE, UV_NAMED_PIPE, UV_RUN_NOWAIT, UV_TTY};
+use uv::{
+    uv_close, uv_guess_handle, uv_idle_init, uv_is_closing, uv_loop_close, uv_loop_init,
+    uv_pipe_init, uv_pipe_open, uv_run, uv_stream_get_write_queue_size, uv_stream_set_blocking,
+};
+use uv::{uv_handle_t, uv_idle_t, uv_loop_t, uv_pipe_t, uv_stream_t, uv_tcp_t};
 
 /// Field writers for a handle over an object libuv holds by address.
 ///

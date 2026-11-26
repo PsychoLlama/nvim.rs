@@ -52,7 +52,7 @@ pub const UV_UNKNOWN: c_int = -4094;
 /// The libuv code for a failed `std::io` call: its OS code negated, which is
 /// what libuv's `uv_translate_sys_error` answers on Unix, or [`UV_EIO`] for
 /// an error that carries no OS code.
-pub(crate) fn uv_code(error: &io::Error) -> c_int {
+pub fn uv_code(error: &io::Error) -> c_int {
     error.raw_os_error().map_or(UV_EIO, |errno| -errno)
 }
 

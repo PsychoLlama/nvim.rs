@@ -20,7 +20,6 @@
 
 use crate::cmdexpand::defs::{Candidate, Expand};
 use crate::cstr;
-use crate::event::libuv::{uv_os_homedir, uv_os_setenv, uv_os_unsetenv};
 use crate::global_cell::GlobalCell;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::memory::XString;
@@ -39,6 +38,7 @@ use ::libc::{uname, utsname};
 use core::ffi::{CStr, c_int};
 use std::ffi::{CString, OsStr};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+use uv::{uv_os_homedir, uv_os_setenv, uv_os_unsetenv};
 
 /// The log file the user asked for.
 pub(crate) const ENV_LOGFILE: &CStr = c"NVIM_LOG_FILE";
@@ -193,7 +193,7 @@ pub(crate) fn os_random(out: &mut [u8]) -> bool {
     // SAFETY: a synchronous `uv_random` (no loop, no request, no callback)
     // fills `out`, whose length it is told.
     let rc = unsafe {
-        crate::event::libuv::uv_random(
+        uv::uv_random(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             out.as_mut_ptr().cast(),

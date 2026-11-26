@@ -16,6 +16,7 @@ members = [
   "crates/terminfo",
   "crates/termkey",
   "crates/unicode",
+  "crates/uv",
   "crates/vimlexpr",
   "crates/vterm",
   "crates/xdiff",

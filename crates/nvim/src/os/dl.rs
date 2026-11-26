@@ -17,12 +17,12 @@
 // Unsafe perimeter: the `os/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::libuv::{uv_dlclose, uv_dlerror, uv_dlopen, uv_dlsym};
-use crate::event::uv::uv_lib_t;
 use crate::types::Failed;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
+use uv::uv_lib_t;
+use uv::{uv_dlclose, uv_dlerror, uv_dlopen, uv_dlsym};
 
 /// The single argument handed to the library function.
 #[derive(Debug)]

@@ -20,9 +20,9 @@ use crate::autocmd::defs::AutoEvent;
 use crate::buffer::BufFlags;
 use crate::fileio::Loaded;
 use crate::os::fs::{getperm, take_stdin_for_read};
-use crate::os::uv_error::{UV_EFBIG, UV_ENOENT};
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
+use uv::{UV_EFBIG, UV_ENOENT};
 
 use crate::bufwrite::translate;
 
@@ -578,5 +578,5 @@ fn run_read_pre(
 /// [`open_for_read`] of a name that may be missing, which libuv refuses as
 /// `EINVAL`.
 fn open_named(name: Option<&CStr>) -> Result<File, c_int> {
-    name.map_or(Err(crate::os::uv_error::UV_EINVAL), open_for_read)
+    name.map_or(Err(uv::UV_EINVAL), open_for_read)
 }

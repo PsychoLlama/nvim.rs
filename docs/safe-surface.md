@@ -1072,7 +1072,7 @@ or borrowed slices in, owned values out; `os_strerror`/`os_err_name` answer
 libuv's static or leaked strings); `memory/`'s owned strings (`XString`,
 `ThinCString`: `as_cstr` scans for the NUL, `filled` hands a raw pointer
 whose writes need the caller's own `unsafe`); `allocator.rs`;
-the `lua/ffi.rs`, `event/libuv.rs` and `os/cshim.rs` declarations (in
+the `lua/ffi.rs`, `crates/uv/src/ffi.rs` and `os/cshim.rs` declarations (in
 `unsafe extern` blocks: unsafe to call); the `lua/treesitter/` `check_*`
 readers (answer raw pointers); `harness.rs`;
 `proc_init`/`libuv_proc_init`/`pty_proc_init` (store pointers only — the

@@ -6,30 +6,10 @@
 //! libuv's own types -- the loop, its handles and requests, the callback
 //! typedefs -- laid out exactly as the library lays them out.
 
-use crate::os::libc::{
-    gid_t, int32_t, int64_t, off_t, pthread_mutex_t, pthread_rwlock_t, pthread_t, sa_family_t,
-    size_t, socklen_t, ssize_t, uid_t, uint64_t,
-};
-use crate::os::libc::{mode_t, termios};
+use libc::{gid_t, mode_t, off_t, pthread_mutex_t, pthread_rwlock_t, pthread_t, termios, uid_t};
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct addrinfo {
-    pub ai_flags: ::core::ffi::c_int,
-    pub ai_family: ::core::ffi::c_int,
-    pub ai_socktype: ::core::ffi::c_int,
-    pub ai_protocol: ::core::ffi::c_int,
-    pub ai_addrlen: socklen_t,
-    pub ai_addr: *mut sockaddr,
-    pub ai_canonname: *mut ::core::ffi::c_char,
-    pub ai_next: *mut addrinfo,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct sockaddr {
-    pub sa_family: sa_family_t,
-    pub sa_data: [::core::ffi::c_char; 14],
-}
+pub use libc::{addrinfo, sockaddr};
+
 pub type uv__io_cb =
     Option<unsafe extern "C" fn(*mut uv_loop_s, *mut uv__io_s, ::core::ffi::c_uint) -> ()>;
 #[derive(Copy, Clone, Debug)]
@@ -57,7 +37,7 @@ pub struct uv__work {
     pub loop_0: *mut uv_loop_s,
     pub wq: uv__queue,
 }
-pub type uv_alloc_cb = Option<unsafe extern "C" fn(*mut uv_handle_t, size_t, *mut uv_buf_t) -> ()>;
+pub type uv_alloc_cb = Option<unsafe extern "C" fn(*mut uv_handle_t, usize, *mut uv_buf_t) -> ()>;
 pub type uv_async_cb = Option<unsafe extern "C" fn(*mut uv_async_t) -> ()>;
 #[repr(C)]
 #[derive(Debug)]
@@ -84,7 +64,7 @@ pub type uv_async_t = uv_async_s;
 #[repr(C)]
 pub struct uv_buf_t {
     pub base: *mut ::core::ffi::c_char,
-    pub len: size_t,
+    pub len: usize,
 }
 pub type uv_close_cb = Option<unsafe extern "C" fn(*mut uv_handle_t) -> ()>;
 pub type uv_connect_cb = Option<unsafe extern "C" fn(*mut uv_connect_t, ::core::ffi::c_int) -> ()>;
@@ -110,7 +90,7 @@ pub struct uv_dirent_s {
 pub type uv_dirent_t = uv_dirent_s;
 pub type uv_dirent_type_t = ::core::ffi::c_uint;
 pub type uv_exit_cb =
-    Option<unsafe extern "C" fn(*mut uv_process_t, int64_t, ::core::ffi::c_int) -> ()>;
+    Option<unsafe extern "C" fn(*mut uv_process_t, i64, ::core::ffi::c_int) -> ()>;
 pub type uv_file = ::core::ffi::c_int;
 pub type uv_fs_cb = Option<unsafe extern "C" fn(*mut uv_fs_t) -> ()>;
 #[repr(C)]
@@ -122,7 +102,7 @@ pub struct uv_fs_s {
     pub fs_type: uv_fs_type,
     pub loop_0: *mut uv_loop_t,
     pub cb: uv_fs_cb,
-    pub result: ssize_t,
+    pub result: isize,
     pub ptr: *mut ::core::ffi::c_void,
     pub path: *const ::core::ffi::c_char,
     pub statbuf: uv_stat_t,
@@ -180,10 +160,10 @@ pub union uv_handle_s_u {
 }
 pub type uv_handle_t = uv_handle_s;
 pub type uv_handle_type = ::core::ffi::c_uint;
-pub(crate) const UV_TTY: uv_handle_type = 14;
-pub(crate) const UV_NAMED_PIPE: uv_handle_type = 7;
-pub(crate) const UV_FILE: uv_handle_type = 17;
-pub(crate) const UV_UNKNOWN_HANDLE: uv_handle_type = 0;
+pub const UV_TTY: uv_handle_type = 14;
+pub const UV_NAMED_PIPE: uv_handle_type = 7;
+pub const UV_FILE: uv_handle_type = 17;
+pub const UV_UNKNOWN_HANDLE: uv_handle_type = 0;
 pub type uv_idle_cb = Option<unsafe extern "C" fn(*mut uv_idle_t) -> ()>;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
@@ -242,8 +222,8 @@ pub struct uv_loop_s {
     pub async_io_watcher: uv__io_t,
     pub async_wfd: ::core::ffi::c_int,
     pub timer_heap: uv_loop_s_timer_heap,
-    pub timer_counter: uint64_t,
-    pub time: uint64_t,
+    pub timer_counter: u64,
+    pub time: u64,
     pub signal_pipefd: [::core::ffi::c_int; 2],
     pub signal_io_watcher: uv__io_t,
     pub child_watcher: uv_signal_t,
@@ -267,7 +247,7 @@ pub type uv_loop_t = uv_loop_s;
 pub type uv_mutex_t = pthread_mutex_t;
 /// glibc's `PTHREAD_MUTEX_INITIALIZER`, which is all-zero: what a `static`
 /// libuv mutex starts as before `uv_mutex_init` runs.
-pub const UV_MUTEX_INIT: uv_mutex_t = pthread_mutex_t { __size: [0; 40] };
+pub const UV_MUTEX_INIT: uv_mutex_t = libc::PTHREAD_MUTEX_INITIALIZER;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub struct uv_tty_s {
@@ -279,7 +259,7 @@ pub struct uv_tty_s {
     pub u: uv_tty_s_u,
     pub next_closing: *mut uv_handle_t,
     pub flags: ::core::ffi::c_uint,
-    pub write_queue_size: size_t,
+    pub write_queue_size: usize,
     pub alloc_cb: uv_alloc_cb,
     pub read_cb: uv_read_cb,
     pub connect_req: *mut uv_connect_t,
@@ -302,8 +282,8 @@ pub union uv_tty_s_u {
 }
 pub type uv_tty_t = uv_tty_s;
 pub type uv_tty_mode_t = ::core::ffi::c_uint;
-pub(crate) const UV_TTY_MODE_NORMAL: uv_tty_mode_t = 0;
-pub(crate) const UV_TTY_MODE_IO: uv_tty_mode_t = 2;
+pub const UV_TTY_MODE_NORMAL: uv_tty_mode_t = 0;
+pub const UV_TTY_MODE_IO: uv_tty_mode_t = 2;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub struct uv_pipe_s {
@@ -315,7 +295,7 @@ pub struct uv_pipe_s {
     pub u: uv_pipe_s_u,
     pub next_closing: *mut uv_handle_t,
     pub flags: ::core::ffi::c_uint,
-    pub write_queue_size: size_t,
+    pub write_queue_size: usize,
     pub alloc_cb: uv_alloc_cb,
     pub read_cb: uv_read_cb,
     pub connect_req: *mut uv_connect_t,
@@ -380,7 +360,7 @@ pub type uv_random_cb = Option<
         *mut uv_random_t,
         ::core::ffi::c_int,
         *mut ::core::ffi::c_void,
-        size_t,
+        usize,
     ) -> (),
 >;
 #[repr(C)]
@@ -392,21 +372,20 @@ pub struct uv_random_s {
     pub loop_0: *mut uv_loop_t,
     pub status: ::core::ffi::c_int,
     pub buf: *mut ::core::ffi::c_void,
-    pub buflen: size_t,
+    pub buflen: usize,
     pub cb: uv_random_cb,
     pub work_req: uv__work,
 }
 pub type uv_random_t = uv_random_s;
-pub type uv_read_cb =
-    Option<unsafe extern "C" fn(*mut uv_stream_t, ssize_t, *const uv_buf_t) -> ()>;
+pub type uv_read_cb = Option<unsafe extern "C" fn(*mut uv_stream_t, isize, *const uv_buf_t) -> ()>;
 pub type uv_req_type = ::core::ffi::c_uint;
 pub type uv_run_mode = ::core::ffi::c_uint;
-pub(crate) const UV_RUN_DEFAULT: uv_run_mode = 0;
-pub(crate) const UV_RUN_ONCE: uv_run_mode = 1;
-pub(crate) const UV_RUN_NOWAIT: uv_run_mode = 2;
+pub const UV_RUN_DEFAULT: uv_run_mode = 0;
+pub const UV_RUN_ONCE: uv_run_mode = 1;
+pub const UV_RUN_NOWAIT: uv_run_mode = 2;
 pub type uv_rwlock_t = pthread_rwlock_t;
 /// glibc's `PTHREAD_RWLOCK_INITIALIZER`, which is all-zero.
-pub const UV_RWLOCK_INIT: uv_rwlock_t = pthread_rwlock_t { __size: [0; 56] };
+pub const UV_RWLOCK_INIT: uv_rwlock_t = libc::PTHREAD_RWLOCK_INITIALIZER;
 pub type uv_thread_t = pthread_t;
 pub type uv_shutdown_cb =
     Option<unsafe extern "C" fn(*mut uv_shutdown_t, ::core::ffi::c_int) -> ()>;
@@ -455,18 +434,18 @@ pub type uv_signal_t = uv_signal_s;
 #[derive(Copy, Clone, Default, Debug)]
 #[repr(C)]
 pub struct uv_stat_t {
-    pub st_dev: uint64_t,
-    pub st_mode: uint64_t,
-    pub st_nlink: uint64_t,
-    pub st_uid: uint64_t,
-    pub st_gid: uint64_t,
-    pub st_rdev: uint64_t,
-    pub st_ino: uint64_t,
-    pub st_size: uint64_t,
-    pub st_blksize: uint64_t,
-    pub st_blocks: uint64_t,
-    pub st_flags: uint64_t,
-    pub st_gen: uint64_t,
+    pub st_dev: u64,
+    pub st_mode: u64,
+    pub st_nlink: u64,
+    pub st_uid: u64,
+    pub st_gid: u64,
+    pub st_rdev: u64,
+    pub st_ino: u64,
+    pub st_size: u64,
+    pub st_blksize: u64,
+    pub st_blocks: u64,
+    pub st_flags: u64,
+    pub st_gen: u64,
     pub st_atim: uv_timespec_t,
     pub st_mtim: uv_timespec_t,
     pub st_ctim: uv_timespec_t,
@@ -497,7 +476,7 @@ pub struct uv_stream_s {
     pub u: uv_stream_s_u,
     pub next_closing: *mut uv_handle_t,
     pub flags: ::core::ffi::c_uint,
-    pub write_queue_size: size_t,
+    pub write_queue_size: usize,
     pub alloc_cb: uv_alloc_cb,
     pub read_cb: uv_read_cb,
     pub connect_req: *mut uv_connect_t,
@@ -527,7 +506,7 @@ pub struct uv_tcp_s {
     pub u: uv_tcp_s_u,
     pub next_closing: *mut uv_handle_t,
     pub flags: ::core::ffi::c_uint,
-    pub write_queue_size: size_t,
+    pub write_queue_size: usize,
     pub alloc_cb: uv_alloc_cb,
     pub read_cb: uv_read_cb,
     pub connect_req: *mut uv_connect_t,
@@ -561,9 +540,9 @@ pub struct uv_timer_s {
     pub flags: ::core::ffi::c_uint,
     pub timer_cb: uv_timer_cb,
     pub node: uv_timer_s_node,
-    pub timeout: uint64_t,
-    pub repeat: uint64_t,
-    pub start_id: uint64_t,
+    pub timeout: u64,
+    pub repeat: u64,
+    pub start_id: u64,
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
@@ -582,8 +561,8 @@ pub const UV_CLOCK_REALTIME: uv_clock_id = 1;
 #[repr(C)]
 #[derive(Debug)]
 pub struct uv_timespec64_t {
-    pub tv_sec: int64_t,
-    pub tv_nsec: int32_t,
+    pub tv_sec: i64,
+    pub tv_nsec: i32,
 }
 pub type uv_timer_t = uv_timer_s;
 
@@ -619,8 +598,8 @@ impl Default for uv_timer_s {
 #[repr(C)]
 #[derive(Debug)]
 pub struct uv_timeval64_t {
-    pub tv_sec: int64_t,
-    pub tv_usec: int32_t,
+    pub tv_sec: i64,
+    pub tv_usec: i32,
 }
 #[derive(Copy, Clone, Default, Debug)]
 #[repr(C)]
@@ -721,7 +700,21 @@ impl Default for uv_fs_s {
         }
     }
 }
-crate::untagged_union_debug!(
+/// `Debug` for a union with no tag of its own: which arm is live is the
+/// handle's type to say, so the impl names the union and prints no arm.
+macro_rules! untagged_union_debug {
+    ($($Union:ident),+ $(,)?) => {
+        $(
+            impl ::core::fmt::Debug for $Union {
+                fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                    f.debug_struct(stringify!($Union)).finish_non_exhaustive()
+                }
+            }
+        )+
+    };
+}
+
+untagged_union_debug!(
     uv_async_s_u,
     uv_handle_s_u,
     uv_idle_s_u,

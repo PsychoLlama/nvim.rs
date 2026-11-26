@@ -8,9 +8,6 @@
 // Unsafe perimeter: the `os/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-#[cfg(not(miri))]
-use crate::event::libuv::uv_hrtime;
-use crate::event::libuv::{uv_now, uv_sleep};
 use crate::event::r#loop::{Drain, wait_on_main_loop};
 use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
@@ -26,6 +23,9 @@ use ::libc::{localtime_r, strftime, strptime};
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(not(miri))]
+use uv::uv_hrtime;
+use uv::{uv_now, uv_sleep};
 
 /// A `struct tm` with every field zeroed, for callers about to fill it in.
 ///
@@ -186,7 +186,7 @@ pub(crate) fn ctime_text(clock: time_t, room: usize, add_newline: bool) -> Vec<u
 pub(crate) fn uptime() -> Option<f64> {
     let mut uptime: f64 = 0.0;
     // SAFETY: an out-parameter of this frame.
-    (unsafe { crate::event::libuv::uv_uptime(&raw mut uptime) } == 0).then_some(uptime)
+    (unsafe { uv::uv_uptime(&raw mut uptime) } == 0).then_some(uptime)
 }
 
 /// Parse `text` according to `format` into `tm`: whether the format

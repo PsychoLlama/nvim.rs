@@ -1,0 +1,37 @@
+[package]
+name = "nvim-uv"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "libuv, declared: its functions, its structs as the library lays them out, and its error codes"
+license = "Apache-2.0"
+# This crate is what links libuv; `build.rs` says where from.
+links = "uv"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "uv"
+
+[dependencies]
+# The C library's own types where libuv's interface names them: `FILE`,
+# `termios`, `addrinfo`, `sockaddr`, the pthread locks a `uv_loop_t` embeds,
+# and the `errno` values every `UV_E*` is checked against.
+libc = "0.2"
+
+# See crates/nvim/Cargo.toml for each of these. Unsafe code is denied and
+# one file allows it back: `src/ffi.rs`, whose `extern` block is the lint's
+# only hit. `scripts/ratchet.py` holds that placement (`UNSAFE_PLACED_SRCS`).
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

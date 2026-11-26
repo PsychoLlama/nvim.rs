@@ -32,12 +32,8 @@
 #![allow(unsafe_code)]
 
 use crate::ascii::ESC;
-use crate::event::libuv::{
-    uv_close, uv_timer_get_due_in, uv_timer_init, uv_timer_start, uv_timer_stop,
-};
 use crate::event::r#loop::{main_loop_raw, schedule_fast_job};
 use crate::event::rstream::Arrived;
-use crate::event::uv::{uv_handle_t, uv_timer_t};
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::message_fmt::msg_bytes;
 use crate::msgpack_rpc::channel::rpc_send_event;
@@ -58,6 +54,8 @@ use ::terminfo::Entry;
 use ::termkey::{Canon, EventKind, Flags, Key, Read, Reader, UnknownCsi};
 use core::ffi::{CStr, c_int};
 use core::fmt::Write;
+use uv::{uv_close, uv_timer_get_due_in, uv_timer_init, uv_timer_start, uv_timer_stop};
+use uv::{uv_handle_t, uv_timer_t};
 
 // ------------------------------------------------------------------ the state
 

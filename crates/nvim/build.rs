@@ -252,10 +252,10 @@ fn main() {
         println!("cargo:rustc-link-lib=static={lib}");
     }
 
-    // System libraries, interleaved with libuv exactly as neovim links them.
+    // System libraries, as neovim links them. libuv itself is `nvim-uv`'s to
+    // link; as a dependency's library it lands after `luv`, which needs it.
     println!("cargo:rustc-link-lib=dylib=m");
     println!("cargo:rustc-link-lib=dylib=util");
-    println!("cargo:rustc-link-lib=static=uv");
     println!("cargo:rustc-link-lib=dylib=dl");
     println!("cargo:rustc-link-lib=dylib=rt");
 

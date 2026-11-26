@@ -144,7 +144,7 @@ macro_rules! bitfield_accessors {
 /// impl names the type and prints no arm rather than guess one.
 ///
 /// ```ignore
-/// crate::untagged_union_debug!(uv_handle_s_u, uv_timer_s_node);
+/// crate::untagged_union_debug!(StreamHandle, TimerNode);
 /// ```
 #[macro_export]
 macro_rules! untagged_union_debug {
@@ -165,8 +165,14 @@ mod tests {
 
     #[test]
     fn an_untagged_union_prints_its_name_and_no_arm() {
-        let mutex = crate::os::libc::pthread_mutex_t { __align: 7 };
-        assert_eq!(format!("{mutex:?}"), "pthread_mutex_t { .. }");
+        #[allow(dead_code)]
+        union Word {
+            whole: u32,
+            bytes: [u8; 4],
+        }
+        crate::untagged_union_debug!(Word);
+        let word = Word { whole: 7 };
+        assert_eq!(format!("{word:?}"), "Word { .. }");
     }
 
     #[test]

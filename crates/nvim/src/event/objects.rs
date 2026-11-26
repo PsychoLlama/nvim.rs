@@ -7,16 +7,16 @@
 //! watchers `event/` registers with libuv by address, plus the queued
 //! [`Event`].
 
-use crate::event::uv::{
-    uv_async_t, uv_file, uv_idle_t, uv_loop_t, uv_pipe_t, uv_signal_t, uv_stream_t, uv_tcp_t,
-    uv_timer_t,
-};
 use crate::memory::cstr_vec::CStrVec;
 use crate::os::libc::{int64_t, size_t, uint8_t, uint64_t};
 use crate::shell::Argv;
 use crate::types::Refcount;
 use core::ffi::CStr;
 use std::ffi::CString;
+use uv::{
+    uv_async_t, uv_file, uv_idle_t, uv_loop_t, uv_pipe_t, uv_signal_t, uv_stream_t, uv_tcp_t,
+    uv_timer_t,
+};
 
 /// One queued event, run once when its queue reaches it.
 ///

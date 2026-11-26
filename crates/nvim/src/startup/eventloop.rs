@@ -9,14 +9,14 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::event::objects::{Loop, Proc};
-use crate::event::uv::UV_UNKNOWN_HANDLE;
-use crate::event::uv::{
+use crate::global_cell::RawStatic;
+use core::ffi::c_void;
+use uv::UV_UNKNOWN_HANDLE;
+use uv::{
     UV_MUTEX_INIT, UV_RWLOCK_INIT, uv__io_t, uv__queue, uv_async_s_u, uv_async_t, uv_handle_t,
     uv_loop_s_active_reqs, uv_loop_s_timer_heap, uv_loop_t, uv_signal_s, uv_signal_s_tree_entry,
     uv_signal_s_u, uv_signal_t, uv_timer_s_node, uv_timer_s_u, uv_timer_t,
 };
-use crate::global_cell::RawStatic;
-use core::ffi::c_void;
 
 pub static MAIN_LOOP: RawStatic<Loop> = RawStatic::new(Loop {
     uv: uv_loop_t {

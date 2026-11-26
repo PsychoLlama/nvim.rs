@@ -27,8 +27,8 @@ use neovim::os::fs::{
     open_file, os_can_exe, os_chdir, os_file_is_readable, os_file_is_writable, os_mkdir,
     os_nodetype, os_remove, os_rename, os_rmdir, os_setperm, path_exists,
 };
-use neovim::os::uv_error::{UV_EEXIST, UV_ENOENT};
 use neovim::types::Failed;
+use uv::{UV_EEXIST, UV_ENOENT};
 
 use crate::support::Sandbox;
 

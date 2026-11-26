@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
-// the C library's typedefs, spelled as `<stdint.h>`, `<termios.h>` and the
-// pthread headers spell them.
+// the C library's typedefs, spelled as `<stdint.h>` and `<termios.h>` spell
+// them.
 #![allow(non_camel_case_types)]
 
 // The nominal C aggregates every libc prototype names -- `FILE`, `termios`,
@@ -11,12 +11,6 @@
 // The scalar typedefs stay spelled out. A type alias is transparent, so
 // `time_t = c_long` already *is* `libc::time_t`; re-exporting would buy no
 // type identity.
-//
-// `pthread_mutex_t`/`pthread_rwlock_t` stay for the same reason plus one
-// more: nothing here hands one to libc. They are reached only as libuv's
-// `uv_mutex_t`/`uv_rwlock_t`, embedded by value in `uv_loop_t` and friends,
-// so their layout is needed and this crate is the only place that
-// describes libuv's ABI.
 
 // The standard descriptors, which a dozen modules had each spelled out.
 pub use ::libc::{STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO};
@@ -31,41 +25,6 @@ pub type __compar_fn_t = Option<
     ) -> ::core::ffi::c_int,
 >;
 pub type __gnuc_va_list = __builtin_va_list;
-#[derive(Copy, Clone, Debug)]
-#[repr(C)]
-pub struct __pthread_internal_list {
-    pub __prev: *mut __pthread_internal_list,
-    pub __next: *mut __pthread_internal_list,
-}
-pub type __pthread_list_t = __pthread_internal_list;
-#[derive(Copy, Clone, Debug)]
-#[repr(C)]
-pub struct __pthread_mutex_s {
-    pub __lock: ::core::ffi::c_int,
-    pub __count: ::core::ffi::c_uint,
-    pub __owner: ::core::ffi::c_int,
-    pub __nusers: ::core::ffi::c_uint,
-    pub __kind: ::core::ffi::c_int,
-    pub __spins: ::core::ffi::c_short,
-    pub __elision: ::core::ffi::c_short,
-    pub __list: __pthread_list_t,
-}
-#[derive(Copy, Clone, Debug)]
-#[repr(C)]
-pub struct __pthread_rwlock_arch_t {
-    pub __readers: ::core::ffi::c_uint,
-    pub __writers: ::core::ffi::c_uint,
-    pub __wrphase_futex: ::core::ffi::c_uint,
-    pub __writers_futex: ::core::ffi::c_uint,
-    pub __pad3: ::core::ffi::c_uint,
-    pub __pad4: ::core::ffi::c_uint,
-    pub __cur_writer: ::core::ffi::c_int,
-    pub __shared: ::core::ffi::c_int,
-    pub __rwelision: ::core::ffi::c_schar,
-    pub __pad1: [::core::ffi::c_uchar; 7],
-    pub __pad2: ::core::ffi::c_ulong,
-    pub __flags: ::core::ffi::c_uint,
-}
 #[repr(C)]
 #[derive(Debug)]
 pub struct __va_list_tag {
@@ -86,23 +45,9 @@ pub type intptr_t = isize;
 pub type mode_t = ::core::ffi::c_uint;
 pub type off_t = ::core::ffi::c_long;
 pub type pid_t = ::core::ffi::c_int;
-#[repr(C)]
-pub union pthread_mutex_t {
-    pub __data: __pthread_mutex_s,
-    pub __size: [::core::ffi::c_char; 40],
-    pub __align: ::core::ffi::c_long,
-}
-#[repr(C)]
-pub union pthread_rwlock_t {
-    pub __data: __pthread_rwlock_arch_t,
-    pub __size: [::core::ffi::c_char; 56],
-    pub __align: ::core::ffi::c_long,
-}
-pub type pthread_t = ::core::ffi::c_ulong;
 pub type ptrdiff_t = isize;
 pub type sa_family_t = ::core::ffi::c_ushort;
 pub type size_t = usize;
-pub type socklen_t = ::core::ffi::c_uint;
 pub type speed_t = ::core::ffi::c_uint;
 pub type tcflag_t = ::core::ffi::c_uint;
 pub type ssize_t = isize;
@@ -115,4 +60,3 @@ pub type uint8_t = u8;
 pub type uintmax_t = ::libc::uintmax_t;
 pub type uintptr_t = usize;
 pub type va_list = __gnuc_va_list;
-crate::untagged_union_debug!(pthread_mutex_t, pthread_rwlock_t);

@@ -29,9 +29,9 @@ use crate::os::fs::{
     path_exists,
 };
 use crate::os::users::{os_getgid, os_getuid};
-use crate::os::uv_error::UV_ENOTSUP;
 use crate::semsg;
 use core::ffi::{CStr, c_int, c_uint};
+use uv::UV_ENOTSUP;
 
 use super::*;
 use crate::highlight_group::HLF_E;

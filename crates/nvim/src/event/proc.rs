@@ -36,9 +36,6 @@
 #![allow(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::event::libuv::{
-    uv_close, uv_pipe_init, uv_recv_buffer_size, uv_timer_start, uv_timer_stop, uv_unref,
-};
 use crate::event::libuv_proc::LibuvProc;
 use crate::event::libuv_proc::{libuv_proc_close, libuv_proc_spawn};
 use crate::event::r#loop::{
@@ -49,7 +46,6 @@ use crate::event::objects::Loop;
 use crate::event::objects::{Command, Event, Proc, ProcType, Stream};
 use crate::event::rstream::{Reader, deliver_eof, rstream_may_close};
 use crate::event::stream::{stream_init, stream_may_close};
-use crate::event::uv::{uv_loop_t, uv_timer_t};
 use crate::event_queue::{self, QueueId};
 use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
@@ -66,6 +62,8 @@ use crate::types::Refcount;
 use core::ffi::{c_int, c_void};
 use core::ops::Deref;
 use core::ptr;
+use uv::{uv_close, uv_pipe_init, uv_recv_buffer_size, uv_timer_start, uv_timer_stop, uv_unref};
+use uv::{uv_loop_t, uv_timer_t};
 
 /// A child started through libuv's process API.
 pub const PROC_TYPE_UV: ProcType = 0;

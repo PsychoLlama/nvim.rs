@@ -996,7 +996,7 @@ CRATE_SRC = "crates/nvim/src/"
 # (The other crates forbid it outright, which rustc holds them to.) A row
 # outside the editor's crate is spelled from the repository root, in
 # `PERIMETER`, in the docs' tables and in the comment above an allow.
-UNSAFE_PLACED_SRCS = (CRATE_SRC, "crates/vterm/src/")
+UNSAFE_PLACED_SRCS = (CRATE_SRC, "crates/vterm/src/", "crates/uv/src/")
 
 
 def perimeter_path(spelled):
@@ -1153,6 +1153,8 @@ PERIMETER = {
     "and opening the C libraries (LuaJIT's own, lpeg, luv) onto them",
     "crates/nvim/src/lua/treesitter/": "the tree-sitter C library: parsers, "
     "trees, queries and cursors are opaque C objects with C lifetimes",
+    "crates/uv/src/ffi.rs": "libuv's C API, declared: the one `extern` block "
+    "every `uv_*` call in the tree resolves through",
     "crates/nvim/src/event/": "libuv: the loop, streams, timers, signals and "
     "processes are C objects registered by address",
     "crates/nvim/src/os/": "the operating system: syscalls through libc and "
@@ -1197,7 +1199,7 @@ PERIMETER = {
 
 # The foreign ABIs' *type definitions*: the per-library files c2rust hoisted
 # every struct into, now each in the module that calls the library -- the
-# layout of a `uv_loop_t` in `event/uv.rs` beside the `uv_run` that needs it,
+# layout of a `uv_loop_t` in `crates/uv/src/types.rs` beside the `uv_run` that needs it,
 # LuaJIT's state in `lua/abi.rs` beside `lua/ffi.rs`. Most hold no unchecked
 # code, so a file-level PERIMETER row could not name them (`check_perimeter`
 # rejects an entry with nothing behind it); some sit inside a perimeter
@@ -1215,12 +1217,11 @@ PERIMETER = {
 # FFI-safety lint follows a pointer out of `Buffer`. All of those stay in `repr_c_editor_state`, where a rewrite is
 # still expected to retire them.
 FOREIGN_ABI_TYPES = {
-    "crates/nvim/src/event/uv.rs": "libuv's own structs: the loop, handles, "
+    "crates/uv/src/types.rs": "libuv's own structs: the loop, handles, "
     "requests and process options, all registered with the library by address",
     "crates/nvim/src/lua/abi.rs": "LuaJIT's `lua_State`, `luaL_Buffer` and "
     "`luaL_Reg` -- the interpreter defines every one of them",
-    "crates/nvim/src/os/libc.rs": "the C library's nominal aggregates, "
-    "plus the pthread types libuv embeds by value",
+    "crates/nvim/src/os/libc.rs": "the C library's nominal aggregates",
     "crates/nvim/src/event/libuv_proc.rs": "a `uv_process_t` and its options "
     "embedded by value and handed to `uv_spawn` by address",
     "crates/nvim/src/os/pty_proc_unix/mod.rs": "a libc `winsize` embedded by "
@@ -2228,7 +2229,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/eval/lval.rs::Span": "value",
     "crates/nvim/src/eval/vars/assign.rs::VarList": "value",
     "crates/nvim/src/event/objects.rs::stream_uv": "value",
-    "crates/nvim/src/event/uv.rs": "ffi: libuv's structs, copied as C copies them",
+    "crates/uv/src/types.rs": "ffi: libuv's structs, copied as C copies them",
     "crates/nvim/src/ex_cmds/mod.rs::SubResult": "value",
     "crates/nvim/src/ex_cmds/sort.rs::StringOrder": "value",
     "crates/nvim/src/ex_getln/line.rs::Cc": "handle: which command line, as a saved-stack index",
@@ -2255,7 +2256,6 @@ COPY_KEEPERS = {
     "crates/nvim/src/normal/visual.rs::VisualState": "value",
     "crates/nvim/src/ops/mod.rs::RedoVisual": "value",
     "crates/nvim/src/option/check.rs::BinSave": "value",
-    "crates/nvim/src/os/libc.rs": "ffi: the C library's and pthread's aggregates",
     "crates/nvim/src/popupmenu/state.rs::PumWant": "value",
     "crates/nvim/src/quickfix/stack.rs::Qi": "value",
     "crates/nvim/src/quickfix/stack.rs::Qfl": "value",
@@ -2366,7 +2366,7 @@ COPY_KEEPERS = {
 #           (its row carries the number).
 # A file inside a PERIMETER module carries no row: `repr_c_sites` reads off the
 # perimeter only, so the perimeter row is what excuses it (`os/libc.rs`,
-# `event/uv.rs`, `event/objects.rs`).
+# `crates/uv/src/types.rs`, `event/objects.rs`).
 REPR_C_FLOOR = {
     "crates/nvim/src/memline/blocks.rs::ZeroBlockLayout": "codec: the swap file's block 0 on disk",
     "crates/nvim/src/memline/blocks.rs::PointerBlockLayout": "codec: the swap file's pointer block on disk",

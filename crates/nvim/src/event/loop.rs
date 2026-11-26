@@ -16,20 +16,14 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::uv::{UV_RUN_DEFAULT, UV_RUN_NOWAIT, UV_RUN_ONCE};
-use crate::os::uv_error::UV_EBUSY;
 use core::ffi::{c_int, c_void};
 use core::ops::Deref;
 use core::ptr;
+use uv::UV_EBUSY;
+use uv::{UV_RUN_DEFAULT, UV_RUN_NOWAIT, UV_RUN_ONCE};
 
-use crate::event::libuv::{
-    uv_async_init, uv_async_send, uv_close, uv_is_closing, uv_loop_close, uv_loop_init,
-    uv_print_all_handles, uv_run, uv_signal_init, uv_signal_start, uv_signal_stop, uv_stop,
-    uv_timer_init, uv_timer_start, uv_timer_stop, uv_walk,
-};
 use crate::event::objects::Loop;
 use crate::event::objects::{Event, Proc};
-use crate::event::uv::{uv_async_t, uv_handle_t, uv_loop_t, uv_signal_t, uv_timer_t};
 use crate::event_queue::{self, QueueId};
 use crate::log::{LOGLVL_ERR, log_file_path, logmsg, with_log_lock};
 use crate::os::cshim::stderr;
@@ -38,6 +32,12 @@ use ::libc::{abort, fclose, fopen};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicPtr, Ordering};
+use uv::{
+    uv_async_init, uv_async_send, uv_close, uv_is_closing, uv_loop_close, uv_loop_init,
+    uv_print_all_handles, uv_run, uv_signal_init, uv_signal_start, uv_signal_stop, uv_stop,
+    uv_timer_init, uv_timer_start, uv_timer_stop, uv_walk,
+};
+use uv::{uv_async_t, uv_handle_t, uv_loop_t, uv_signal_t, uv_timer_t};
 
 /// The loop, reached through the raw pointer its subsystems hold.
 ///

@@ -15,7 +15,6 @@
 
 use crate::ascii::ascii_isdigit;
 use crate::env::{expand_env_within, home_to_tilde, state_subpath};
-use crate::event::uv::{uv_gid_t, uv_uid_t};
 use crate::fileio::buffered::{
     FILE_CREATE, FILE_CREATE_ONLY, FILE_NO_SYMLINK, FILE_READ_ONLY, FILE_TRUNCATE, FileOpenFlags,
     ReadFile, WriteFile,
@@ -32,13 +31,14 @@ use crate::os::cshim::gettext;
 use crate::os::fs::{FileInfo, S_IFDIR, S_IFMT};
 use crate::os::fs::{dir_exists, file_info, getperm, mkdir_recurse, os_remove};
 use crate::os::users::{os_getgid, os_getuid};
-use crate::os::uv_error::{UV_EEXIST, UV_ELOOP, UV_ENOENT};
 use crate::path::MAXPATHL;
 use crate::path::{concat_fnames, tail_with_sep_index};
 use crate::smsg;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
+use uv::{UV_EEXIST, UV_ELOOP, UV_ENOENT};
+use uv::{uv_gid_t, uv_uid_t};
 
 use super::read::shada_read;
 use super::unpack::Source;

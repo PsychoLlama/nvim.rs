@@ -12,9 +12,6 @@
 // Unsafe perimeter: the `tui/{tui,input,output,events}.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::libuv::{uv_chdir, uv_run, uv_sleep, uv_tty_set_mode, uv_write};
-use crate::event::uv::{UV_RUN_DEFAULT, UV_TTY_MODE_IO, UV_TTY_MODE_NORMAL};
-use crate::event::uv::{uv_buf_t, uv_write_t};
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::msgpack_rpc::channel::rpc_send_event;
@@ -33,6 +30,9 @@ use crate::tui::state::TUIData;
 use crate::tui::terminfo::terminfo_info_msg;
 use crate::types::{ApiString, Array, ArrayBuf, DictBuf, Integer, Object};
 use ::terminfo::Cap;
+use uv::{UV_RUN_DEFAULT, UV_TTY_MODE_IO, UV_TTY_MODE_NORMAL};
+use uv::{uv_buf_t, uv_write_t};
+use uv::{uv_chdir, uv_run, uv_sleep, uv_tty_set_mode, uv_write};
 
 /// The longest title worth sending. Terminals truncate long ones anyway, and
 /// a title that does not fit the staging buffer would be cut mid-sequence.
