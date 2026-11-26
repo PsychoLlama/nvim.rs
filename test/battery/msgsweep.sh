@@ -81,5 +81,12 @@ if [ "$rc" -ge 124 ]; then
   pkill -f "msgsweep.lua $outdir $label" 2>/dev/null
 fi
 
+# `:undo` says how long ago the change was, which reads the machine's load:
+# a sweep that ran a second slower would differ from its baseline.
+for artifact in "$outdir/$label".txt "$outdir/$label".vals; do
+  [ -f "$artifact" ] || continue
+  sed -i -E 's/[0-9]+ (second|minute|hour|day)s? ago/N ago/g' "$artifact"
+done
+
 rm -rf "$tmpdir"
 exit $rc
