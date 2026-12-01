@@ -24,7 +24,7 @@
 // Unsafe perimeter: the `tui/{tui,input,output,events}.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::r#loop::{Drain, main_loop_raw, poll_main_loop, wait_on_main_loop};
+use crate::event::r#loop::{Drain, main_uv_loop, poll_main_loop, wait_on_main_loop};
 use crate::event::rstream::ReadStream;
 use crate::event::signal::SignalWatcher;
 use crate::event::stream::stream_set_blocking;
@@ -273,7 +273,7 @@ impl Tui {
             let timer = tui.handles.startup_delay_timer();
             // SAFETY: as above, for the startup timer.
             unsafe {
-                uv_timer_init(&raw mut (*main_loop_raw()).uv, timer);
+                uv_timer_init(main_uv_loop(), timer);
                 uv_timer_start(timer, Some(after_startup_cb), STARTUP_DELAY_MS, 0);
             }
         });

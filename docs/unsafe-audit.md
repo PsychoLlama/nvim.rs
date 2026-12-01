@@ -9,10 +9,10 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **64 files**, holding **1,401 unchecked
+tree that code is confined to **64 files**, holding **1,365 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,192 of the editor's 1,256 source files (`crates/nvim/src`, the libuv
+other 1,191 of the editor's 1,255 source files (`crates/nvim/src`, the libuv
 declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 10 say so with `#![forbid(unsafe_code)]`, which the
@@ -20,11 +20,11 @@ compiler enforces; the 9 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
-- **A foreign ABI — 33 files, 929 statements.** Calls into C libraries the
+- **A foreign ABI — 33 files, 898 statements.** Calls into C libraries the
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
-- **The operating system — 14 files, 220 statements.** System calls the
+- **The operating system — 14 files, 215 statements.** System calls the
   standard library does not offer, or offers with different error text:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, the PTY, signals, `dlopen` and `iconv`.
@@ -52,7 +52,7 @@ four classes:
 - Every file's count of unchecked statements is ratcheted: it may shrink and
   never grow without an explicit, justified override. A statement is what the
   code _does_ — splitting a block into smaller ones does not lower it.
-- Every `unsafe fn` (169) carries a `# Safety` section saying what its caller
+- Every `unsafe fn` (161) carries a `# Safety` section saying what its caller
   must guarantee; the ratchet fails on one without. An `unsafe fn` whose
   signature shows no raw pointer needs a row in
   [docs/unsafe-fn-allowlist.md](unsafe-fn-allowlist.md), with the class of
@@ -88,9 +88,9 @@ in the sections below are the same measurement, by hand.
 | `crates/luajit/src/stack/`         | foreign  |     5 |        111 |            7 | the typed Lua stack                             |
 | `lua/treesitter/`                  | foreign  |    10 |        205 |           10 | the tree-sitter library                         |
 | `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                            |
-| `event/`                           | foreign  |    10 |        368 |           73 | libuv: loop, streams, timers, signals, children |
+| `event/`                           | foreign  |    10 |        337 |           65 | libuv: loop, streams, timers, signals, children |
 | `tui/{tui,input,output,events}.rs` | foreign  |     4 |         46 |            3 | the terminal's libuv handles                    |
-| `os/`                              | OS       |    14 |        220 |           14 | system calls                                    |
+| `os/`                              | OS       |    14 |        215 |           14 | system calls                                    |
 | `allocator.rs`                     | memory   |     1 |         16 |            4 | the global allocator                            |
 | `memory/`                          | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                      |
 | `crates/globalcell/src/lib.rs`     | memory   |     1 |         13 |            1 | the cell under every global                     |

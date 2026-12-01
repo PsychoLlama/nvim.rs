@@ -13,7 +13,7 @@
 //! A spawned child is refcounted: one reference per open standard stream,
 //! plus one for the child itself. libuv drops them by calling back — a
 //! stream's close callback and the child's exit callback both land in
-//! [`decref`] — and the last drop unlinks the child from `loop->children`
+//! [`decref`] — and the last drop unlinks the child from [`CHILDREN`]
 //! and queues the caller's exit callback. Nothing here frees a `Proc`; the
 //! owner (a `Channel`, or a stack frame in `os/system.rs`) does that.
 //!
@@ -39,16 +39,14 @@
 use crate::event::libuv_proc::LibuvProc;
 use crate::event::libuv_proc::{libuv_proc_close, libuv_proc_spawn};
 use crate::event::r#loop::{
-    RawEvent, loop_children, loop_poll_events, process_events, process_events_until,
-    stop_children_watcher,
+    RawEvent, main_uv_loop, poll_main_loop, process_events, process_events_until,
 };
-use crate::event::objects::Loop;
 use crate::event::objects::{Command, Event, Proc, ProcType, Stream};
 use crate::event::rstream::{Reader, deliver_eof, rstream_may_close};
 use crate::event::stream::{stream_init, stream_may_close};
 use crate::event_queue::{self, QueueId};
 use crate::getchar::state::GOT_INT;
-use crate::global_cell::GlobalCell;
+use crate::global_cell::{GlobalCell, RawStatic};
 use crate::log::{LOGLVL_DBG, LOGLVL_INF, logmsg};
 use crate::message_fmt::msg_cstr_opt;
 use crate::os::proc::os_proc_tree_kill;
@@ -56,14 +54,17 @@ use crate::os::pty_proc_unix::PtyProc;
 use crate::os::pty_proc_unix::{pty_proc_close_master, pty_proc_flush_master, pty_proc_spawn};
 use crate::os::time::os_hrtime;
 use crate::startup::{
-    EXITING, MAIN_LOOP, UI_CLIENT_CHANNEL_ID, UI_CLIENT_EXIT_STATUS, os_exit, preserve_exit,
+    EXITING, UI_CLIENT_CHANNEL_ID, UI_CLIENT_EXIT_STATUS, os_exit, preserve_exit,
 };
 use crate::types::Refcount;
 use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ops::Deref;
-use core::ptr;
-use uv::{uv_close, uv_pipe_init, uv_recv_buffer_size, uv_timer_start, uv_timer_stop, uv_unref};
-use uv::{uv_loop_t, uv_timer_t};
+use uv::{
+    uv_close, uv_pipe_init, uv_recv_buffer_size, uv_signal_init, uv_signal_start, uv_signal_stop,
+    uv_timer_init, uv_timer_start, uv_timer_stop, uv_unref,
+};
+use uv::{uv_signal_t, uv_timer_t};
 
 /// A child started through libuv's process API.
 pub const PROC_TYPE_UV: ProcType = 0;
@@ -84,6 +85,86 @@ static PROC_IS_TEARING_DOWN: GlobalCell<bool> = GlobalCell::new(false);
 /// Exiting in the middle of that deadlocks, so [`exit_with`] reschedules
 /// itself instead.
 static EXIT_NEED_DELAY: GlobalCell<c_int> = GlobalCell::new(0);
+
+/// Every spawned child that has not been unlinked yet, in spawn order.
+///
+/// Borrowed for one step at a time: closing a child's handles re-enters the
+/// list, so it is walked by index and never held across a call out.
+static CHILDREN: GlobalCell<Vec<*mut Proc>> = GlobalCell::new(Vec::new());
+
+/// Job control's own handles on the editor's loop, which libuv holds by
+/// address from [`job_control_init`] to [`job_control_close`].
+struct JobHandles {
+    /// `SIGCHLD`, which reaps the children libuv did not spawn itself.
+    children_watcher: uv_signal_t,
+    /// The one timer that kills every child that outstayed [`proc_stop`].
+    kill_timer: uv_timer_t,
+    /// Retries an exit that had to wait for [`proc_close_handles`].
+    exit_delay_timer: uv_timer_t,
+}
+
+static JOB_HANDLES: RawStatic<JobHandles> = RawStatic::new(
+    // SAFETY: libuv's handles are plain C data -- pointers, integers and
+    // `Option`s of function pointers -- for all of which all-zero is a
+    // value, and the one their `init` starts from.
+    unsafe { MaybeUninit::zeroed().assume_init() },
+);
+
+fn job_handles() -> *mut JobHandles {
+    JOB_HANDLES.ptr()
+}
+
+fn children_watcher() -> *mut uv_signal_t {
+    // SAFETY: a field of the static, by place.
+    unsafe { &raw mut (*job_handles()).children_watcher }
+}
+
+fn kill_timer() -> *mut uv_timer_t {
+    // SAFETY: a field of the static, by place.
+    unsafe { &raw mut (*job_handles()).kill_timer }
+}
+
+fn exit_delay_timer() -> *mut uv_timer_t {
+    // SAFETY: a field of the static, by place.
+    unsafe { &raw mut (*job_handles()).exit_delay_timer }
+}
+
+/// Register job control's handles with the editor's loop. Once, at startup,
+/// after the loop is up.
+pub(crate) fn job_control_init() {
+    // SAFETY: the static's own handles, not registered before, on the
+    // editor's loop.
+    unsafe {
+        uv_signal_init(main_uv_loop(), children_watcher());
+        uv_timer_init(main_uv_loop(), kill_timer());
+        uv_timer_init(main_uv_loop(), exit_delay_timer());
+    }
+}
+
+/// Close job control's handles, on the way out: the loop cannot close while
+/// they are open.
+pub(crate) fn job_control_close() {
+    // SAFETY: the static's own handles, each still open.
+    unsafe {
+        uv_close(children_watcher().cast(), None);
+        uv_close(kill_timer().cast(), None);
+        uv_close(exit_delay_timer().cast(), None);
+    }
+}
+
+/// Arm the `SIGCHLD` watcher with `on_child`: what reaps the children libuv
+/// did not spawn itself (the pty ones). Starting it again replaces the
+/// callback.
+pub(crate) fn start_children_watcher(on_child: unsafe extern "C" fn(*mut uv_signal_t, c_int)) {
+    // SAFETY: the static's own watcher, registered by `job_control_init`.
+    unsafe { uv_signal_start(children_watcher(), Some(on_child), libc::SIGCHLD) };
+}
+
+/// The `i`th live child, or `None` once the list runs out: how a caller
+/// walks a list that changes under it.
+pub(crate) fn nth_child_ptr(i: usize) -> Option<*mut Proc> {
+    CHILDREN.with(|children| children.get(i).copied())
+}
 
 // ---------------------------------------------------------------------------
 // Handles
@@ -139,20 +220,6 @@ impl Child {
     /// Was the child started by `forkpty` rather than by libuv?
     fn is_pty(self) -> bool {
         self.type_0 == PROC_TYPE_PTY
-    }
-
-    /// The libuv loop the child runs on.
-    fn uv_loop(self) -> *mut uv_loop_t {
-        let uv_loop = self.loop_0;
-        // SAFETY: a child's loop outlives it.
-        unsafe { &raw mut (*uv_loop).uv }
-    }
-
-    /// The one timer that kills every child that outstayed [`proc_stop`].
-    fn kill_timer(self) -> *mut uv_timer_t {
-        let uv_loop = self.loop_0;
-        // SAFETY: a child's loop outlives it.
-        unsafe { &raw mut (*uv_loop).children_kill_timer }
     }
 
     /// The child's standard input.
@@ -218,12 +285,11 @@ fn as_exit_signal(signal: c_int) -> u8 {
 /// Every field of `Proc` is a pointer, an integer, a `bool`, an
 /// `Option<fn>` or an `Option<Box>`, for all of which all-zeroes is the
 /// "unset" value the field-by-field initialiser upstream spelled out; only
-/// the four fields below differ from it.
-pub fn proc_init(uv_loop: *mut Loop, kind: ProcType, data: *mut c_void) -> Proc {
+/// the three fields below differ from it.
+pub fn proc_init(kind: ProcType, data: *mut c_void) -> Proc {
     // SAFETY: see above — `Proc` is inhabited by the all-zero bit pattern.
     let mut proc: Proc = unsafe { core::mem::zeroed() };
     proc.type_0 = kind;
-    proc.loop_0 = uv_loop;
     proc.data = data;
     proc.status = -1;
     proc.out.s.fd = 1; // STDOUT_FILENO
@@ -258,7 +324,7 @@ pub unsafe fn proc_spawn(proc: *mut Proc, has_in: bool, has_out: bool, has_err: 
     for (stream, wanted) in stdio.into_iter().zip(wanted) {
         if wanted {
             // SAFETY: a field of the live child, on the child's own loop.
-            unsafe { uv_pipe_init(child.uv_loop(), &raw mut (*stream).uv.pipe, 0) };
+            unsafe { uv_pipe_init(main_uv_loop(), &raw mut (*stream).uv.pipe, 0) };
         } else {
             // SAFETY: a field of the live child.
             unsafe { (*stream).closed = true };
@@ -301,12 +367,7 @@ pub unsafe fn proc_spawn(proc: *mut Proc, has_in: bool, has_out: bool, has_err: 
         }
         // SAFETY: a field of the live child, whose pipe the spawn filled in.
         unsafe {
-            stream_init(
-                ptr::null_mut(),
-                stream,
-                -1,
-                (&raw mut (*stream).uv.pipe).cast(),
-            );
+            stream_init(stream, -1, (&raw mut (*stream).uv.pipe).cast());
             (*stream).internal_data = child.as_ptr().cast();
             (*stream).internal_close_cb = Some(on_proc_stream_close);
         }
@@ -316,8 +377,7 @@ pub unsafe fn proc_spawn(proc: *mut Proc, has_in: bool, has_out: bool, has_err: 
     child.set_internal_close_cb(Some(decref));
     child.refcount.retain();
 
-    // SAFETY: the child's loop, which keeps the list of live children.
-    unsafe { (*loop_children(child.loop_0)).push(child.as_ptr()) };
+    CHILDREN.with_mut(|children| children.push(child.as_ptr()));
 
     let pid = child.pid;
     logmsg!(
@@ -338,13 +398,11 @@ pub unsafe fn proc_spawn(proc: *mut Proc, has_in: bool, has_out: bool, has_err: 
 /// they are left to run — but everything else is asked to terminate. The
 /// editor's own loop, once, on the way out.
 pub(crate) fn proc_teardown() {
-    let uv_loop = crate::event::r#loop::main_loop_raw();
     PROC_IS_TEARING_DOWN.set(true);
     // Re-read the list each pass: closing a child's handles can run its exit
     // callback inline, which unlinks it from this very list.
     let mut i = 0;
-    // SAFETY: the editor's own loop, which outlives the process's children.
-    while let Some(child) = unsafe { nth_child(uv_loop, i) } {
+    while let Some(child) = nth_child(i) {
         if child.detach || child.is_pty() {
             let arg = child.as_ptr().cast();
             // SAFETY: the loop's own queue, and the child the handler wants.
@@ -356,14 +414,10 @@ pub(crate) fn proc_teardown() {
         i += 1;
     }
 
-    let drained = || {
-        // SAFETY: the editor's own loop, which outlives the process's children.
-        let no_children = unsafe { (*loop_children(uv_loop)).is_empty() };
-        no_children && event_queue::is_empty(event_queue::MAIN)
-    };
-    // SAFETY: the editor's own loop, which outlives the process's children.
-    unsafe { process_events_until(uv_loop, Some(event_queue::MAIN), -1, drained) };
-    stop_children_watcher();
+    let drained = || CHILDREN.with(Vec::is_empty) && event_queue::is_empty(event_queue::MAIN);
+    process_events_until(Some(event_queue::MAIN), -1, drained);
+    // SAFETY: the static's own watcher, open until `job_control_close`.
+    unsafe { uv_signal_stop(children_watcher()) };
 }
 
 /// Close all three of a child's standard streams.
@@ -398,8 +452,7 @@ pub unsafe fn proc_wait(proc: *mut Proc, ms: c_int, events: Option<QueueId>) -> 
     if child.refcount == Refcount::zero() {
         // Read the status before draining: an event may free the child.
         let status = child.status;
-        // SAFETY: the child's loop and its own queue.
-        unsafe { process_events(child.loop_0, child.events, 0) };
+        process_events(child.events, 0);
         return status;
     }
 
@@ -409,8 +462,7 @@ pub unsafe fn proc_wait(proc: *mut Proc, ms: c_int, events: Option<QueueId>) -> 
     // before its status has been read.
     child.refcount.retain();
     let interrupted_or_last = move || GOT_INT.get() || child.refcount == Refcount::one();
-    // SAFETY: the child's loop, and the caller's queue.
-    unsafe { process_events_until(child.loop_0, events, i64::from(ms), interrupted_or_last) };
+    process_events_until(events, i64::from(ms), interrupted_or_last);
 
     // A user hitting CTRL-C is assumed not to like the current job.
     if GOT_INT.get() {
@@ -420,11 +472,9 @@ pub unsafe fn proc_wait(proc: *mut Proc, ms: c_int, events: Option<QueueId>) -> 
         if ms == -1 {
             // Returning is only safe once every handle is closed too.
             let last = move || child.refcount == Refcount::one();
-            // SAFETY: the child's loop, and the caller's queue.
-            unsafe { process_events_until(child.loop_0, events, -1, last) };
+            process_events_until(events, -1, last);
         } else {
-            // SAFETY: as above.
-            unsafe { process_events(child.loop_0, events, 0) };
+            process_events(events, 0);
         }
         child.set_status(-2);
     }
@@ -466,7 +516,7 @@ pub unsafe fn proc_stop(proc: *mut Proc) {
         os_proc_tree_kill(child.pid, libc::SIGTERM);
     }
 
-    arm_kill_timer(child);
+    arm_kill_timer();
 }
 
 /// Self-exit, because the primary RPC channel was closed.
@@ -481,19 +531,15 @@ pub fn exit_on_closed_chan(status: c_int) {
 }
 
 // ---------------------------------------------------------------------------
-// The loop's list of live children
+// The list of live children
 // ---------------------------------------------------------------------------
 
-/// The `i`th child on the loop's list, or `None` once the list runs out.
+/// The `i`th child on the list, or `None` once the list runs out.
 ///
 /// The borrow is momentary on purpose: the list is re-entered while a child
 /// is being closed, so a caller walks it by index rather than by iterator.
-///
-/// # Safety
-/// `uv_loop` is a live loop that has been through `loop_init`.
-unsafe fn nth_child(uv_loop: *mut Loop, i: usize) -> Option<Child> {
-    // SAFETY: the caller's promise.
-    let proc = *unsafe { &*loop_children(uv_loop) }.get(i)?;
+fn nth_child(i: usize) -> Option<Child> {
+    let proc = nth_child_ptr(i)?;
     // SAFETY: everything on the list is a live child, until it unlinks itself.
     Some(unsafe { Child::new(proc) })
 }
@@ -503,7 +549,7 @@ fn remove_child(children: &mut Vec<*mut Proc>, proc: *mut Proc) {
     let i = children
         .iter()
         .position(|&child| child == proc)
-        .expect("a child that is being closed is on the loop's child list");
+        .expect("a child that is being closed is on the child list");
     children.remove(i);
 }
 
@@ -513,9 +559,8 @@ fn remove_child(children: &mut Vec<*mut Proc>, proc: *mut Proc) {
 
 /// Queue `handler` on `queue`, or run it immediately if there is no queue.
 ///
-/// Upstream's `CREATE_EVENT`. A `Loop` without an event queue is one that is
-/// driven synchronously (`os/system.rs` builds one), so the handler simply
-/// runs on the spot.
+/// Upstream's `CREATE_EVENT`. A child without an event queue is one that is
+/// driven synchronously, so the handler simply runs on the spot.
 ///
 /// # Safety
 /// `queue`, if non-null, is a live queue, and `arg` is what `handler` expects
@@ -533,12 +578,11 @@ unsafe fn create_event(
     }
 }
 
-/// (Re)arm the loop's kill timer, which fires [`children_kill_cb`] once
-/// `KILL_TIMEOUT_MS` has passed. There is one timer per loop, not per child.
-fn arm_kill_timer(child: Child) {
-    let timer = child.kill_timer();
-    // SAFETY: the timer is a field of the child's loop, which outlives it.
-    unsafe { uv_timer_start(timer, Some(children_kill_cb), KILL_TIMEOUT_MS, 0) };
+/// (Re)arm the kill timer, which fires [`children_kill_cb`] once
+/// `KILL_TIMEOUT_MS` has passed. There is one timer, not one per child.
+fn arm_kill_timer() {
+    // SAFETY: the static's own timer, registered by `job_control_init`.
+    unsafe { uv_timer_start(kill_timer(), Some(children_kill_cb), KILL_TIMEOUT_MS, 0) };
 }
 
 // ---------------------------------------------------------------------------
@@ -552,13 +596,10 @@ fn arm_kill_timer(child: Child) {
 /// `u64::MAX` to record that.
 ///
 /// # Safety
-/// libuv's: `handle` is the `children_kill_timer` of a live `Loop`.
-unsafe extern "C" fn children_kill_cb(handle: *mut uv_timer_t) {
-    // SAFETY: a loop stores itself in its libuv loop's `data`.
-    let uv_loop: *mut Loop = unsafe { (*(*handle).loop_0).data }.cast();
+/// libuv's timer callback, on the kill timer.
+unsafe extern "C" fn children_kill_cb(_handle: *mut uv_timer_t) {
     let mut i = 0;
-    // SAFETY: the timer's loop is live for as long as the timer is.
-    while let Some(child) = unsafe { nth_child(uv_loop, i) } {
+    while let Some(child) = nth_child(i) {
         i += 1;
         let exited = child.status >= 0;
         if exited || child.stopped_time == 0 {
@@ -572,7 +613,7 @@ unsafe extern "C" fn children_kill_cb(handle: *mut uv_timer_t) {
             child.set_exit_signal(as_exit_signal(libc::SIGTERM));
             os_proc_tree_kill(child.pid, libc::SIGTERM);
             child.set_stopped_time(u64::MAX);
-            arm_kill_timer(child);
+            arm_kill_timer();
         }
     }
 }
@@ -601,8 +642,7 @@ unsafe fn decref(proc: *mut Proc) {
     if child.refcount.release() != 0 {
         return;
     }
-    // SAFETY: the child's loop keeps the list, and this child is on it.
-    remove_child(unsafe { &mut *loop_children(child.loop_0) }, child.as_ptr());
+    CHILDREN.with_mut(|children| remove_child(children, child.as_ptr()));
     // SAFETY: the child's own queue; `proc_close_event` wants the child.
     unsafe { create_event(child.events, proc_close_event, child.as_ptr().cast()) };
 }
@@ -678,10 +718,7 @@ fn flush_stream(child: Child, stream: Reader) {
             // SAFETY: a pty child, live, and borrowed for this one call.
             pty_proc_flush_master(unsafe { child.pty() });
         }
-        // SAFETY: the child's loop, and the stream's own queue.
-        unsafe {
-            loop_poll_events(child.loop_0, 0);
-        }
+        poll_main_loop(0);
 
         if num_bytes != stream.num_bytes {
             continue;
@@ -719,7 +756,7 @@ static DELAYED_EXIT_STATUS: GlobalCell<c_int> = GlobalCell::new(0);
 /// Retry an exit that had to wait for [`proc_close_handles`] to finish.
 ///
 /// # Safety
-/// libuv's: `handle` is the main loop's `exit_delay_timer`.
+/// libuv's timer callback, on the exit-delay timer.
 unsafe extern "C" fn exit_delay_cb(handle: *mut uv_timer_t) {
     // SAFETY: the main loop's own timer, which libuv handed back.
     unsafe { uv_timer_stop(handle) };
@@ -740,10 +777,8 @@ fn exit_with(status: u64, _: u64) {
         .cast_signed();
     if EXIT_NEED_DELAY.get() != 0 {
         DELAYED_EXIT_STATUS.set(status);
-        let main = MAIN_LOOP.ptr();
-        // SAFETY: the main loop's own timer, live for as long as the editor
-        // is.
-        unsafe { uv_timer_start(&raw mut (*main).exit_delay_timer, Some(exit_delay_cb), 0, 0) };
+        // SAFETY: the static's own timer, registered by `job_control_init`.
+        unsafe { uv_timer_start(exit_delay_timer(), Some(exit_delay_cb), 0, 0) };
         return;
     }
 
@@ -820,7 +855,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "on the loop's child list")]
+    #[should_panic(expected = "on the child list")]
     fn removing_a_child_that_is_not_there_is_a_bug() {
         let mut children: Vec<*mut Proc> = vec![token(0)];
         remove_child(&mut children, token(1));

@@ -26,8 +26,6 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::r#loop::main_loop_raw;
-use crate::event::objects::Loop;
 use crate::event::objects::{RStream, Stream, stream_read_cb};
 use crate::event::stream::{Conn, close_handle, may_close, stream_init};
 use crate::log::{LOGLVL_DBG, logmsg};
@@ -305,7 +303,7 @@ impl ReadStream {
         self.refuse_reopen();
         // SAFETY: the editor's loop, live for the process, and the caller's
         // promise about the stream and the descriptor.
-        unsafe { rstream_init_fd(main_loop_raw(), self.as_ptr(), fd) };
+        unsafe { rstream_init_fd(self.as_ptr(), fd) };
     }
 
     /// Give the stream its block, once its common half is connected (a
@@ -428,10 +426,10 @@ crate::event::stream::field_writers!(Reader {
 /// # Safety
 /// `uv_loop` is live, `stream` points at storage that does not move
 /// afterwards, and `fd` is open.
-unsafe fn rstream_init_fd(uv_loop: *mut Loop, stream: *mut RStream, fd: c_int) {
+unsafe fn rstream_init_fd(stream: *mut RStream, fd: c_int) {
     // SAFETY: the caller's promise, handed straight on.
     unsafe {
-        stream_init(uv_loop, &raw mut (*stream).s, fd, ptr::null_mut());
+        stream_init(&raw mut (*stream).s, fd, ptr::null_mut());
         rstream_init(stream);
     }
 }

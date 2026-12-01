@@ -69,7 +69,6 @@ binary as well as the default one.
 ## `startup`
 
 - `neovim::startup::EMBEDDED_MODE`
-- `neovim::startup::eventloop::MAIN_LOOP`
 - `neovim::startup::EX_EXITVAL`
 - `neovim::startup::EXITING`
 - `neovim::startup::FULL_SCREEN`

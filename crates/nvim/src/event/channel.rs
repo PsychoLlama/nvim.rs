@@ -33,7 +33,7 @@ use crate::channel::defs::{
 };
 use crate::channel::with_channel;
 use crate::eval::typval::{DictRef, dict_to_env};
-use crate::event::r#loop::{Drain, main_loop_raw, wait_on_main_loop};
+use crate::event::r#loop::{Drain, wait_on_main_loop};
 use crate::event::objects::{Command, Proc, RStream, Stream};
 use crate::event::proc::{proc_spawn, proc_stop, proc_wait};
 use crate::event::rstream::{
@@ -508,7 +508,7 @@ pub(crate) fn open_stdio(id: u64, stdin_fd: c_int, stdout_fd: c_int) {
         // closed), over two descriptors this process owns.
         TransportMut::Stdio(stdin, stdout) => unsafe {
             stdin.open_fd(stdin_fd);
-            wstream_init_fd(main_loop_raw(), address(stdout), stdout_fd, 0);
+            wstream_init_fd(address(stdout), stdout_fd, 0);
         },
         _ => unreachable!("channel {id} is not stdio"),
     });

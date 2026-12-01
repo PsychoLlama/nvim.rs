@@ -3,9 +3,8 @@
 // library by address.
 #![allow(non_camel_case_types)]
 
-//! The event loop's objects: the loop itself and the streams, processes and
-//! watchers `event/` registers with libuv by address, plus the queued
-//! [`Event`].
+//! The event loop's objects: the streams and processes `event/` registers
+//! with libuv by address, plus the queued [`Event`].
 
 use crate::memory::cstr_vec::CStrVec;
 use crate::os::libc::{int64_t, size_t, uint8_t, uint64_t};
@@ -13,10 +12,7 @@ use crate::shell::Argv;
 use crate::types::Refcount;
 use core::ffi::CStr;
 use std::ffi::CString;
-use uv::{
-    uv_async_t, uv_file, uv_idle_t, uv_loop_t, uv_pipe_t, uv_signal_t, uv_stream_t, uv_tcp_t,
-    uv_timer_t,
-};
+use uv::{uv_file, uv_idle_t, uv_pipe_t, uv_stream_t, uv_tcp_t};
 
 /// One queued event, run once when its queue reaches it.
 ///
@@ -52,31 +48,15 @@ impl ::core::fmt::Debug for Event {
         }
     }
 }
-pub type Loop = loop_0;
 pub type Proc = proc;
 pub type ProcType = ::core::ffi::c_uint;
 pub type RStream = rstream;
 pub type Stream = stream;
 pub type internal_proc_cb = Option<unsafe fn(*mut Proc) -> ()>;
-#[derive(Debug)]
-pub struct loop_0 {
-    pub uv: uv_loop_t,
-    /// The job-control children. Owned: a `Box<Vec<*mut Proc>>` that
-    /// `loop_init` leaves here and `loop_close` takes back.
-    pub children: *mut Vec<*mut Proc>,
-    pub children_watcher: uv_signal_t,
-    pub children_kill_timer: uv_timer_t,
-    pub poll_timer: uv_timer_t,
-    pub exit_delay_timer: uv_timer_t,
-    pub async_0: uv_async_t,
-    pub recursive: ::core::ffi::c_int,
-    pub closing: bool,
-}
 #[repr(C)]
 #[derive(Debug)]
 pub struct proc {
     pub type_0: ProcType,
-    pub loop_0: *mut Loop,
     pub data: *mut ::core::ffi::c_void,
     pub pid: ::core::ffi::c_int,
     pub status: ::core::ffi::c_int,

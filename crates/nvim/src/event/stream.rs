@@ -19,8 +19,8 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::r#loop::EventLoop;
-use crate::event::objects::{Loop, Stream};
+use crate::event::r#loop::main_uv_loop;
+use crate::event::objects::Stream;
 use crate::log::{LOGLVL_DBG, LOGLVL_WRN, logmsg};
 use crate::message_fmt::msg_addr;
 use core::ffi::{c_int, c_void};
@@ -181,45 +181,35 @@ pub fn stream_set_blocking(fd: c_int, blocking: bool) -> c_int {
 
 /// Attach `stream` to a descriptor or to an existing `uv_stream_t`.
 ///
-/// Exactly one of `fd` and `uvstream` is given: a descriptor needs a loop to
-/// register a handle with, an existing handle brings its own.
+/// Exactly one of `fd` and `uvstream` is given: a descriptor gets a handle
+/// on the editor's loop, an existing handle is on it already.
 ///
 /// # Safety
-/// `stream` points at storage for a stream that does not move afterwards;
-/// `uv_loop` is live when it is given, and `fd` is open when it is.
-pub unsafe fn stream_init(
-    uv_loop: *mut Loop,
-    stream: *mut Stream,
-    fd: c_int,
-    uvstream: *mut uv_stream_t,
-) {
+/// `stream` points at storage for a stream that does not move afterwards,
+/// and `fd` is open when it is given.
+pub unsafe fn stream_init(stream: *mut Stream, fd: c_int, uvstream: *mut uv_stream_t) {
     assert!(
-        if uvstream.is_null() {
-            fd >= 0 && !uv_loop.is_null()
-        } else {
-            fd < 0 && uv_loop.is_null()
-        },
+        uvstream.is_null() == (fd >= 0),
         "a stream is built from a descriptor or from a handle, not both"
     );
     // SAFETY: the caller's storage, filled in below before anything reads it.
     let stream = unsafe { Conn::new(stream) };
     stream.set_uvstream(uvstream);
     if fd >= 0 {
-        // SAFETY: the caller's loop, given because `fd` was.
-        let uv_loop = unsafe { EventLoop::new(uv_loop) }.uv();
+        let uv_loop = main_uv_loop();
         stream.set_fd(fd);
         let handle_type = uv_guess_handle(fd);
         if handle_type == UV_FILE {
             // A regular file has no readiness to wait on: an idle handle
             // drives the synchronous reads instead.
-            // SAFETY: the stream's own idle handle, on the caller's loop.
+            // SAFETY: the stream's own idle handle, on the editor's loop.
             unsafe {
                 uv_idle_init(uv_loop, stream.idle());
                 (*stream.idle()).data = stream.as_ptr().cast();
             }
         } else {
             debug_assert!(handle_type == UV_NAMED_PIPE || handle_type == UV_TTY);
-            // SAFETY: the stream's own pipe handle, on the caller's loop,
+            // SAFETY: the stream's own pipe handle, on the editor's loop,
             // taking over the caller's open descriptor.
             unsafe {
                 uv_pipe_init(uv_loop, stream.pipe(), 0);

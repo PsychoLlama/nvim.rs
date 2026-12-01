@@ -23,7 +23,7 @@ use core::ptr;
 use std::io::Write;
 
 use super::{LuvError, fast_pcall, nlua_init_state, report_luv_error};
-use crate::event::r#loop::{main_loop_raw, schedule_deferred_job};
+use crate::event::r#loop::{main_uv_loop, schedule_deferred_job};
 use crate::message::E_OUTOFMEM;
 use ::libc::pthread_exit;
 use luajit::abi::{lua_CFunction, lua_State};
@@ -68,7 +68,7 @@ pub(crate) unsafe fn install_luv(lstate: *mut lua_State, is_thread: bool, is_sta
                 luv_set_thread(lstate, Some(nlua_luv_thread_cfpcall));
                 luv_set_cthread(lstate, Some(nlua_luv_thread_cfcpcall));
             } else {
-                luv_set_loop(lstate, &raw mut (*main_loop_raw()).uv);
+                luv_set_loop(lstate, main_uv_loop());
                 luv_set_callback(lstate, Some(nlua_fast_cfpcall));
             }
         }

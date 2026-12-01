@@ -32,7 +32,7 @@ use crate::ascii::CTRL_C;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::DID_CURSORHOLD;
 use crate::autocmd::{fire_autocmds, trigger_cursorhold};
-use crate::event::r#loop::{Drain, loop_poll_events, wait_on_main_loop};
+use crate::event::r#loop::{Drain, poll_main_loop, wait_on_main_loop};
 use crate::event::objects::Event;
 use crate::event::rstream::{Arrived, ReadStream};
 use crate::event_queue::{self, ChildQueue, QueueId, queue_in};
@@ -56,7 +56,7 @@ use crate::os::libc::{size_t, uint8_t, uint64_t};
 use crate::os::time::os_hrtime;
 use crate::profile::{DO_PROFILING, PROF_YES};
 use crate::profile::{prof_input_end, prof_input_start};
-use crate::startup::{MAIN_LOOP, SILENT_MODE, USED_STDIN, getout, preserve_exit};
+use crate::startup::{SILENT_MODE, USED_STDIN, getout, preserve_exit};
 use crate::state::mode::STATE;
 use crate::state::{MODE_INSERT, get_real_state};
 use crate::types::ApiString;
@@ -325,27 +325,27 @@ pub(crate) fn os_breakcheck() {
     if GOT_INT.get() {
         return;
     }
-    let uv_loop = MAIN_LOOP.ptr();
     #[cfg(test)]
-    if !test_loop_up(uv_loop) {
+    if !test_loop_up() {
         return;
     }
-    // SAFETY: `MAIN_LOOP` is the process's event loop, always live.
-    unsafe { loop_poll_events(uv_loop, 0) };
+    poll_main_loop(0);
 }
 
 /// Bring the event loop up the first time a lib test polls it: nothing ran
 /// startup there, and a directory walk breaks out to check for CTRL-C.
 /// Under Miri there is no libuv to bring up, and nothing to poll.
 #[cfg(test)]
-fn test_loop_up(uv_loop: *mut crate::event::objects::Loop) -> bool {
+fn test_loop_up() -> bool {
     if cfg!(miri) {
         return false;
     }
     static UP: std::sync::Once = std::sync::Once::new();
-    // SAFETY: the process's loop storage, which does not move, initialised
-    // once and never closed.
-    UP.call_once(|| unsafe { crate::event::r#loop::loop_init(uv_loop) });
+    // Initialised once and never closed.
+    UP.call_once(|| {
+        crate::event::r#loop::main_loop_init();
+        crate::event::proc::job_control_init();
+    });
     true
 }
 

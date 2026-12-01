@@ -20,9 +20,8 @@
 mod termios;
 mod wait_status;
 
-use crate::event::r#loop::{loop_children, start_children_watcher};
-use crate::event::objects::{Loop, Proc};
-use crate::event::proc::{PROC_TYPE_PTY, proc_init};
+use crate::event::objects::Proc;
+use crate::event::proc::{PROC_TYPE_PTY, nth_child_ptr, proc_init, start_children_watcher};
 use crate::global_cell::GlobalCell;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::message_fmt::msg_cstr;
@@ -64,11 +63,11 @@ fn errno() -> c_int {
 
 /// A fresh, unspawned pty child. The size is the traditional 80x24 until the
 /// caller resizes it.
-pub fn pty_proc_init(uv_loop: *mut Loop, data: *mut c_void) -> PtyProc {
+pub fn pty_proc_init(data: *mut c_void) -> PtyProc {
     // SAFETY: every field is a pointer, an integer or an `Option<fn>`, for
     // all of which all-zeroes is the "unset" value.
     let mut rv: PtyProc = unsafe { core::mem::zeroed() };
-    rv.proc = proc_init(uv_loop, PROC_TYPE_PTY, data);
+    rv.proc = proc_init(PROC_TYPE_PTY, data);
     rv.width = 80;
     rv.height = 24;
     rv.tty_fd = -1;
@@ -395,16 +394,12 @@ unsafe fn open_duplicate(fd: BorrowedFd<'_>, pipe: *mut uv_pipe_t) -> c_int {
 ///
 /// # Safety
 ///
-/// libuv's, from the loop's children watcher: `handle` is the live watcher
-/// whose loop's `data` is the editor's [`Loop`].
-unsafe extern "C" fn chld_handler(handle: *mut uv_signal_t, _signum: c_int) {
-    // SAFETY: the watcher libuv is calling back, and the loop it belongs to.
-    let uv_loop = unsafe { (*(*handle).loop_0).data }.cast::<Loop>();
+/// libuv's signal callback, from job control's children watcher.
+unsafe extern "C" fn chld_handler(_handle: *mut uv_signal_t, _signum: c_int) {
     let mut i = 0;
     // The list is re-read every step: a callback below runs the editor's own
     // code, which may spawn or reap a child and reallocate it.
-    while i < unsafe { (*loop_children(uv_loop)).len() } {
-        let proc = unsafe { &*loop_children(uv_loop) }[i];
+    while let Some(proc) = nth_child_ptr(i) {
         i += 1;
 
         let mut stat: c_int = 0;

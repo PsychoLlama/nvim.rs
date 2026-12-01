@@ -13,8 +13,7 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::r#loop::{loop_poll_events, main_loop_raw};
-use crate::event::objects::Loop;
+use crate::event::r#loop::{main_uv_loop, poll_main_loop};
 use crate::event::objects::{Command, Proc, Stream, stream_read_cb};
 use crate::event::proc::{PROC_TYPE_UV, proc_init, proc_spawn, proc_stop, proc_wait};
 use crate::event::rstream::{Arrived, rstream_init, rstream_start};
@@ -35,8 +34,8 @@ use core::ops::Deref;
 use core::ptr;
 use uv::{uv_close, uv_pipe, uv_pipe_open, uv_spawn};
 use uv::{
-    uv_file, uv_handle_t, uv_loop_t, uv_pipe_t, uv_process_options_t, uv_process_t,
-    uv_stdio_container_s_data, uv_stdio_container_t, uv_stdio_flags,
+    uv_file, uv_handle_t, uv_pipe_t, uv_process_options_t, uv_process_t, uv_stdio_container_s_data,
+    uv_stdio_container_t, uv_stdio_flags,
 };
 
 /// The slot is unused; the child inherits nothing there.
@@ -80,13 +79,6 @@ impl Uv {
         unsafe { &raw mut (*self.0).uv }
     }
 
-    /// The libuv loop the child will run on.
-    fn uv_loop(self) -> *mut uv_loop_t {
-        let uv_loop: *mut Loop = self.proc.loop_0;
-        // SAFETY: a child's loop outlives it.
-        unsafe { &raw mut (*uv_loop).uv }
-    }
-
     /// The parent's end of the pipe for stdio slot `idx`. Only the three
     /// standard slots have one.
     fn parent_pipe(self, idx: usize) -> *mut uv_pipe_t {
@@ -117,12 +109,12 @@ crate::event::stream::field_writers!(Uv {
 });
 
 /// A fresh, unspawned libuv child.
-pub fn libuv_proc_init(uv_loop: *mut Loop, data: *mut c_void) -> LibuvProc {
+pub fn libuv_proc_init(data: *mut c_void) -> LibuvProc {
     // SAFETY: every field is a pointer, an integer or an `Option<fn>`, for
     // all of which the all-zero pattern is the "unset" value; the spawn path
     // below fills in the ones it needs.
     let mut rv: LibuvProc = unsafe { core::mem::zeroed() };
-    rv.proc = proc_init(uv_loop, PROC_TYPE_UV, data);
+    rv.proc = proc_init(PROC_TYPE_UV, data);
     rv
 }
 
@@ -234,7 +226,7 @@ pub unsafe fn libuv_proc_spawn(uvproc: *mut LibuvProc) -> c_int {
     // SAFETY: the child's loop, its own process handle, and options that
     // point into this frame and the child's command, both live until the
     // call returns.
-    let status = unsafe { uv_spawn(uvproc.uv_loop(), uvproc.handle(), &raw const opts) };
+    let status = unsafe { uv_spawn(main_uv_loop(), uvproc.handle(), &raw const opts) };
     if status == 0 {
         uvproc.set_proc_pid(uvproc.uv.pid);
     } else {
@@ -356,7 +348,7 @@ pub(crate) fn run_to_exit(
     };
     let sink_data = (&raw mut sink).cast::<c_void>();
     let events = ChildQueue::of_main_loop();
-    let mut uvproc = libuv_proc_init(main_loop_raw(), ptr::null_mut());
+    let mut uvproc = libuv_proc_init(ptr::null_mut());
     uvproc.proc.events = Some(events.id());
     uvproc.proc.command = Some(Box::new(Command::new(argv)));
     let proc = &raw mut uvproc.proc;
@@ -364,9 +356,8 @@ pub(crate) fn run_to_exit(
     // SAFETY: the child on this frame, unspawned, with its command set.
     let status = unsafe { proc_spawn(proc, has_input, true, true) };
     if status != 0 {
-        // SAFETY: the editor's loop, live for the process; this lets the
-        // spawn's closes finish.
-        unsafe { loop_poll_events(main_loop_raw(), 0) };
+        // Let the spawn's closes finish.
+        poll_main_loop(0);
         return ChildRun::NotStarted(status);
     }
 

@@ -24,7 +24,6 @@ use crate::event::channel::{
     owner_data, spawn_job, start_reads, unopened_stdio,
 };
 use crate::event::libuv_proc::libuv_proc_init;
-use crate::event::r#loop::main_loop_raw;
 use crate::event::proc::exit_on_closed_chan;
 use crate::event::rstream::ReadStream;
 use crate::event::socket::Incoming;
@@ -148,7 +147,7 @@ pub fn channel_job_start(opts: JobOptions<'_>) -> Result<uint64_t, VarNumber> {
     let id = alloc_channel(None, |id| {
         let data = owner_data(id);
         ChannelStream::Job(if pty {
-            let mut pty = pty_proc_init(main_loop_raw(), data);
+            let mut pty = pty_proc_init(data);
             if pty_width > 0 {
                 pty.width = pty_width;
             }
@@ -157,7 +156,7 @@ pub fn channel_job_start(opts: JobOptions<'_>) -> Result<uint64_t, VarNumber> {
             }
             JobProc::Pty(pty)
         } else {
-            JobProc::Uv(libuv_proc_init(main_loop_raw(), data))
+            JobProc::Uv(libuv_proc_init(data))
         })
     });
     let (has_out, has_err) = with_channel(id, |channel| {

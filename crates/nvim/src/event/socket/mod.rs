@@ -547,7 +547,7 @@ impl Incoming<'_> {
             return result;
         }
         // SAFETY: the caller's stream, now holding the accepted connection.
-        unsafe { stream_init(ptr::null_mut(), conn.as_ptr(), -1, client) };
+        unsafe { stream_init(conn.as_ptr(), -1, client) };
         0
     }
 
@@ -632,7 +632,7 @@ pub(crate) unsafe fn socket_connect(
             },
         };
         // SAFETY: the caller's stream, now holding the connect attempt.
-        unsafe { stream_init(ptr::null_mut(), conn.as_ptr(), -1, uv_stream) };
+        unsafe { stream_init(conn.as_ptr(), -1, uv_stream) };
         conn.set_internal_close_cb(Some(connect_close_cb));
         conn.set_internal_data(closed.as_ptr().cast());
         closed.set(false);

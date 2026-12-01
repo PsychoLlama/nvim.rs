@@ -25,7 +25,7 @@
 
 use core::ffi::c_void;
 
-use crate::event::r#loop::{RawEvent, main_loop_raw, main_uv_loop};
+use crate::event::r#loop::{RawEvent, main_loop_is_closing, main_uv_loop};
 use crate::event_queue::{self, ChildQueue, QueueId};
 use uv::{uv_close, uv_timer_init, uv_timer_start, uv_timer_stop, uv_update_time};
 use uv::{uv_handle_t, uv_timer_t};
@@ -291,8 +291,7 @@ unsafe extern "C" fn time_event(argv: *mut *mut c_void) {
     match watcher.on_due {
         OnDue::Owner(notify) => notify(watcher.owner),
         OnDue::Wake => {
-            // SAFETY: the editor's loop, live until it is closed.
-            if unsafe { (*main_loop_raw()).closing } {
+            if main_loop_is_closing() {
                 // The box stays with the frame that owns it, which is never
                 // going to drop it.
                 watcher.set_free_on_close(false);

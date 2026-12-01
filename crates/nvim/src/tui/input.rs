@@ -32,7 +32,7 @@
 #![allow(unsafe_code)]
 
 use crate::ascii::ESC;
-use crate::event::r#loop::{main_loop_raw, schedule_fast_job};
+use crate::event::r#loop::{main_uv_loop, schedule_fast_job};
 use crate::event::rstream::Arrived;
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::message_fmt::msg_bytes;
@@ -157,8 +157,8 @@ pub fn tinput_init(input: &mut TermInput, handles: &Handles, ti: &Entry) {
 
     // SAFETY: the editor's loop, and the TUI's own two timers.
     unsafe {
-        uv_timer_init(&raw mut (*main_loop_raw()).uv, handles.input_timer());
-        uv_timer_init(&raw mut (*main_loop_raw()).uv, handles.bg_query_timer());
+        uv_timer_init(main_uv_loop(), handles.input_timer());
+        uv_timer_init(main_uv_loop(), handles.bg_query_timer());
     }
 }
 

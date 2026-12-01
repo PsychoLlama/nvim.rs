@@ -37,7 +37,7 @@ use crate::eval::vars::{
 };
 use crate::eval::{eval_has_provider, eval_init, set_argv_var, timer_teardown};
 use crate::event::r#loop::{main_loop_close, main_loop_drain, main_loop_init, main_loop_is_up};
-use crate::event::proc::proc_teardown;
+use crate::event::proc::{job_control_close, job_control_init, proc_teardown};
 use crate::ex_docmd::{filetype_maybe_enable, filetype_plugin_enable};
 use crate::ex_getln::cmdline_init;
 use crate::fileio::shorten_fnames;
@@ -105,6 +105,7 @@ use crate::winlayer::{Win, first_window, windows};
 /// Exported (`harness.rs`): the unit tests build an editor without a `main`.
 pub fn event_init() {
     main_loop_init();
+    job_control_init();
     env_init();
     RESIZE_EVENTS.set(Some(ChildQueue::of_main_loop()));
     autocmd_init();
@@ -134,6 +135,7 @@ pub(crate) fn event_teardown() -> bool {
     timer_teardown();
     signal_teardown();
     terminal_teardown();
+    job_control_close();
     main_loop_close(true)
 }
 

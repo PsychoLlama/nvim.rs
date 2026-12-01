@@ -14,7 +14,6 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::objects::Loop;
 use crate::event::objects::{Stream, stream_write_cb};
 use crate::event::stream::{Conn, close_handle, stream_init};
 use crate::memory::recycle_block;
@@ -42,10 +41,10 @@ struct WRequest {
 /// # Safety
 /// `uv_loop` is live, `stream` points at storage that does not move
 /// afterwards, and `fd` is open.
-pub unsafe fn wstream_init_fd(uv_loop: *mut Loop, stream: *mut Stream, fd: c_int, maxmem: size_t) {
+pub unsafe fn wstream_init_fd(stream: *mut Stream, fd: c_int, maxmem: size_t) {
     // SAFETY: the caller's promise, handed straight on.
     unsafe {
-        stream_init(uv_loop, stream, fd, ptr::null_mut());
+        stream_init(stream, fd, ptr::null_mut());
         wstream_init(stream, maxmem);
     }
 }
