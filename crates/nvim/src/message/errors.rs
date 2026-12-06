@@ -20,7 +20,6 @@
 
 use super::*;
 use crate::charset::transchar_key;
-use crate::event::r#loop::schedule_deferred_job;
 use crate::guard::Suppress;
 use crate::log::{LOG_DEBUG, logmsg};
 use crate::mbyte::Codepoint;
@@ -29,6 +28,7 @@ use crate::runtime::{estack_sfile, sourcing_lnum, sourcing_name_copy, with_sourc
 use crate::types::Key;
 use crate::types::LineNr;
 use core::ffi::{CStr, c_int, c_long};
+use eventloop::schedule_deferred_job;
 use std::ffi::CString;
 
 /// Forget where the last error came from, so the next one names its source

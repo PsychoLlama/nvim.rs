@@ -18,12 +18,12 @@ use crate::eval::eval_call_provider;
 
 use crate::api::private::helpers::{dict_set_var, scope_vars};
 use crate::eval::typval::tv_list_alloc;
-use crate::event_queue::put_job_on_main_loop;
 use crate::option::vars::p_bg;
 use crate::options::OPT_BO_FLAG_TERM;
 use crate::os::libc::ptrdiff_t;
 use crate::types::{ApiString, Error, LIST_LEN_MAY_KNOW, Object};
 use crate::ui::vim_beep;
+use eventloop::queue::put_job_on_main_loop;
 use vterm::host::{Fragment, ScreenHost, SelectionHost};
 use vterm::{MouseMode, Prop, SelectionMask};
 

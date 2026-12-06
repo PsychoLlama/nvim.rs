@@ -13,8 +13,6 @@ use std::ffi::CString;
 
 use super::{IN_FAST_CALLBACK, REQUIRE_REF, nlua_error, nlua_pcall, until_nul};
 use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear};
-use crate::event::r#loop::schedule_deferred_job;
-use crate::event_queue::put_job_on_main_loop;
 use crate::ex_getln::{get_user_input, ui_ext_cmdline_block_append, ui_ext_cmdline_block_leave};
 use crate::message::HlMessageChunk;
 use crate::message::IOSIZE;
@@ -26,6 +24,8 @@ use crate::profile::{time_msg, time_pop, time_push};
 use crate::types::{ApiString, Object, TypVal};
 use crate::ui::state::UI_CMDLINE;
 use crate::ui::ui_has;
+use eventloop::queue::put_job_on_main_loop;
+use eventloop::schedule_deferred_job;
 use luajit::lua_functions;
 use luajit::stack::{At, CFunction, Function, Raise, Stack};
 

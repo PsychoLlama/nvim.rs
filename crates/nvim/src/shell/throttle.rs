@@ -16,7 +16,6 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::event_queue::put_job_on_fast_events;
 use crate::global_cell::GlobalCell;
 use crate::highlight_group::{HLF_SE, HLF_SO};
 use crate::mbyte::{UTF8LEN_TAB_ZERO, cluster_len};
@@ -28,6 +27,7 @@ use crate::os::time::os_hrtime;
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_flush, ui_has};
 use core::ffi::c_int;
+use eventloop::queue::put_job_on_fast_events;
 
 /// One second, in nanoseconds.
 const NS_1_SECOND: uint64_t = 1_000_000_000;

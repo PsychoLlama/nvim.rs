@@ -18,13 +18,13 @@
 // The selectors keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::{AUGROUP_DEFAULT, SuspendLatch};
-use crate::event_queue::ChildQueue;
 use crate::global_cell::{GlobalCell, state_record};
 use crate::memory::XString;
 use crate::registry::{IdMap, SlotTable, id_map};
 use crate::types::{BufferRef, ColNr, LineNr, Pos, Timestamp};
 use crate::winlayer::WinId;
 use core::ffi::c_int;
+use eventloop::queue::ChildQueue;
 
 state_record! {
     /// The autocommand machinery's state: upstream's `autocmd.c` globals

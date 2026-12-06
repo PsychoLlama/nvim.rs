@@ -38,13 +38,9 @@
 
 use crate::event::libuv_proc::LibuvProc;
 use crate::event::libuv_proc::{libuv_proc_close, libuv_proc_spawn};
-use crate::event::r#loop::{
-    RawEvent, main_uv_loop, poll_main_loop, process_events, process_events_until,
-};
-use crate::event::objects::{Command, Event, Proc, ProcType, Stream};
+use crate::event::objects::{Command, Proc, ProcType, Stream};
 use crate::event::rstream::{Reader, deliver_eof, rstream_may_close};
 use crate::event::stream::{stream_init, stream_may_close};
-use crate::event_queue::{self, QueueId};
 use crate::getchar::state::GOT_INT;
 use crate::global_cell::{GlobalCell, RawStatic};
 use crate::log::{LOGLVL_DBG, LOGLVL_INF, logmsg};
@@ -60,6 +56,9 @@ use crate::types::Refcount;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ops::Deref;
+use eventloop::Event;
+use eventloop::queue::{self as event_queue, QueueId};
+use eventloop::{RawEvent, process_events, process_events_until};
 use uv::{
     uv_close, uv_pipe_init, uv_recv_buffer_size, uv_signal_init, uv_signal_start, uv_signal_stop,
     uv_timer_init, uv_timer_start, uv_timer_stop, uv_unref,
@@ -135,9 +134,9 @@ pub(crate) fn job_control_init() {
     // SAFETY: the static's own handles, not registered before, on the
     // editor's loop.
     unsafe {
-        uv_signal_init(main_uv_loop(), children_watcher());
-        uv_timer_init(main_uv_loop(), kill_timer());
-        uv_timer_init(main_uv_loop(), exit_delay_timer());
+        uv_signal_init(eventloop::uv_loop(), children_watcher());
+        uv_timer_init(eventloop::uv_loop(), kill_timer());
+        uv_timer_init(eventloop::uv_loop(), exit_delay_timer());
     }
 }
 
@@ -324,7 +323,7 @@ pub unsafe fn proc_spawn(proc: *mut Proc, has_in: bool, has_out: bool, has_err: 
     for (stream, wanted) in stdio.into_iter().zip(wanted) {
         if wanted {
             // SAFETY: a field of the live child, on the child's own loop.
-            unsafe { uv_pipe_init(main_uv_loop(), &raw mut (*stream).uv.pipe, 0) };
+            unsafe { uv_pipe_init(eventloop::uv_loop(), &raw mut (*stream).uv.pipe, 0) };
         } else {
             // SAFETY: a field of the live child.
             unsafe { (*stream).closed = true };
@@ -718,7 +717,7 @@ fn flush_stream(child: Child, stream: Reader) {
             // SAFETY: a pty child, live, and borrowed for this one call.
             pty_proc_flush_master(unsafe { child.pty() });
         }
-        poll_main_loop(0);
+        eventloop::poll(0);
 
         if num_bytes != stream.num_bytes {
             continue;

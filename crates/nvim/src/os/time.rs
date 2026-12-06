@@ -8,8 +8,6 @@
 // Unsafe perimeter: the `os/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::r#loop::main_uv_loop;
-use crate::event::r#loop::{Drain, wait_on_main_loop};
 use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
 use crate::log::{LOGLVL_DBG, logmsg};
@@ -22,6 +20,7 @@ use crate::types::Timestamp;
 use ::libc::{localtime_r, strftime, strptime};
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use eventloop::Drain;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(not(miri))]
 use uv::uv_hrtime;
@@ -87,7 +86,7 @@ pub fn os_realtime() -> i64 {
 /// The loop caches this: it does not change until the next loop tick.
 pub fn os_now() -> u64 {
     // SAFETY: the main loop's uv handle is live for the editor's lifetime.
-    unsafe { uv_now(main_uv_loop()) }
+    unsafe { uv_now(eventloop::uv_loop()) }
 }
 
 /// Sleep for `ms` milliseconds, polling the loop meanwhile.
@@ -107,13 +106,13 @@ pub fn os_delay(ms: u64, ignoreinput: bool) {
             input_ready(InputEvents::None)
         }
     };
-    wait_on_main_loop(Drain::Nothing, ms, done);
+    eventloop::wait(Drain::Nothing, ms, done);
 }
 
 /// Sleep for `ms` milliseconds serving the main loop's own queue, until an
 /// interrupt -- what `:sleep` does.
 pub(crate) fn sleep_serving_events(ms: i64) {
-    wait_on_main_loop(Drain::Events, ms, || GOT_INT.get());
+    eventloop::wait(Drain::Events, ms, || GOT_INT.get());
 }
 
 /// Sleep for `ms` milliseconds without checking for events or interrupts.

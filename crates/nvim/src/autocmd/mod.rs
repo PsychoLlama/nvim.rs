@@ -3,12 +3,12 @@
 
 pub(crate) mod state;
 use crate::autocmd::defs::AutoEvent;
-use crate::event_queue::ChildQueue;
 use crate::profile::{DO_PROFILING, PROF_YES};
 use crate::runtime::SID_NONE;
 use crate::runtime::defs::ETYPE_AUCMD;
 use core::cmp::Ordering;
 use core::ffi::CStr;
+use eventloop::queue::ChildQueue;
 
 use crate::api::private::helpers::find_buffer_by_handle;
 use crate::ascii::ascii_iswhite;

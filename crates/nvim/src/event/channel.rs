@@ -33,7 +33,6 @@ use crate::channel::defs::{
 };
 use crate::channel::with_channel;
 use crate::eval::typval::{DictRef, dict_to_env};
-use crate::event::r#loop::{Drain, wait_on_main_loop};
 use crate::event::objects::{Command, Proc, RStream, Stream};
 use crate::event::proc::{proc_spawn, proc_stop, proc_wait};
 use crate::event::rstream::{
@@ -43,12 +42,13 @@ use crate::event::rstream::{
 use crate::event::socket::socket_connect;
 use crate::event::stream::stream_may_close;
 use crate::event::wstream::{SharedBuffer, wstream_init, wstream_init_fd, wstream_write};
-use crate::event_queue::{self, ParkingQueue};
 use crate::os::pty_proc_unix::PtyProc;
 use crate::os::pty_proc_unix::{
     pty_proc_close_master, pty_proc_resize, pty_proc_resume, pty_proc_tty_name,
 };
 use crate::shell::Argv;
+use eventloop::Drain;
+use eventloop::queue::{self as event_queue, ParkingQueue};
 
 /// The `data` word a channel's handles carry: its id, not its address.
 pub(crate) fn owner_data(id: u64) -> *mut c_void {
@@ -560,7 +560,7 @@ pub(crate) fn wait_on_channel_events(id: u64, done: impl FnMut() -> bool) {
     let events = with(id, |channel| channel.events.id());
     // The channel's own queue lives as long as the caller's reference, and
     // nothing of the channel is borrowed while the events run.
-    wait_on_main_loop(Drain::Queue(events), -1, done);
+    eventloop::wait(Drain::Queue(events), -1, done);
 }
 
 pub(crate) fn process_channel_events(id: u64) {

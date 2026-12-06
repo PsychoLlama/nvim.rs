@@ -19,7 +19,6 @@ use core::ffi::{CStr, c_int, c_void};
 use crate::api::private::dispatch_wrappers::{handle_nvim_get_mode, handle_nvim_ui_try_resize};
 use crate::channel::defs::{Channel, RpcState};
 use crate::channel::{channel_decref, with_channel};
-use crate::event_queue::{put_job, put_job_in, put_job_on_either};
 use crate::grid::defs::GridLineEvent;
 use crate::log::{LOGLVL_DBG, LOGLVL_ERR, LOGLVL_INF, logmsg};
 use crate::message_fmt::{msg_addr, msg_bytes};
@@ -31,6 +30,7 @@ use crate::startup::UI_CLIENT_ATTACHED;
 use crate::types::{Array, Error, MessageType, Object};
 use crate::ui::state::RESIZE_EVENTS;
 use crate::ui_client::ui_client_event_raw_line;
+use eventloop::queue::{put_job, put_job_in, put_job_on_either};
 
 use super::envelope::serialize_response;
 use super::known::*;

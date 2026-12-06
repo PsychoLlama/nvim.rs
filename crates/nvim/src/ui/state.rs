@@ -10,12 +10,12 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::event_queue::ChildQueue;
 use crate::global_cell::GlobalCell;
 use crate::msgpack_rpc::packer::PackerBuffer;
 use crate::os::libc::{size_t, uint32_t, uint64_t};
 use crate::types::{ApiString, Array, Integer};
 use core::ffi::{CStr, c_int};
+use eventloop::queue::ChildQueue;
 
 pub(crate) static UI_EXT_NAMES: [&CStr; 10] = [
     c"ext_cmdline",

@@ -3,8 +3,7 @@
 // library by address.
 #![allow(non_camel_case_types)]
 
-//! The event loop's objects: the streams and processes `event/` registers
-//! with libuv by address, plus the queued [`Event`].
+//! The streams and processes `event/` registers with libuv by address.
 
 use crate::memory::cstr_vec::CStrVec;
 use crate::os::libc::{int64_t, size_t, uint8_t, uint64_t};
@@ -14,40 +13,6 @@ use core::ffi::CStr;
 use std::ffi::CString;
 use uv::{uv_file, uv_idle_t, uv_pipe_t, uv_stream_t, uv_tcp_t};
 
-/// One queued event, run once when its queue reaches it.
-///
-/// Not `Clone`: an event owns what it runs with, so it is run -- and
-/// therefore delivered -- exactly once.
-pub enum Event {
-    /// A C-shaped handler and the argument words it is run with. Building
-    /// one is the unsafe step ([`RawEvent::event`]); running one is not.
-    ///
-    /// [`RawEvent::event`]: crate::event::loop::RawEvent::event
-    Raw(crate::event::r#loop::RawEvent),
-    /// Work that owns what it needs.
-    Job(Box<dyn FnOnce()>),
-    /// `handler(a, b)`: work whose state is two ids, which finds its record
-    /// again by them.
-    Ids(fn(u64, u64), u64, u64),
-}
-// By hand: a job is a closure, which has no `Debug`.
-impl ::core::fmt::Debug for Event {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        match self {
-            Self::Raw(raw) => f.debug_tuple("Raw").field(raw).finish(),
-            Self::Job(_) => f
-                .debug_tuple("Job")
-                .field(&format_args!("<closure>"))
-                .finish(),
-            Self::Ids(handler, a, b) => f
-                .debug_tuple("Ids")
-                .field(handler)
-                .field(a)
-                .field(b)
-                .finish(),
-        }
-    }
-}
 pub type Proc = proc;
 pub type ProcType = ::core::ffi::c_uint;
 pub type RStream = rstream;
@@ -78,7 +43,7 @@ pub struct proc {
     pub overlapped: bool,
     pub fwd_err: bool,
     pub stdio_noinherit: bool,
-    pub events: Option<crate::event_queue::QueueId>,
+    pub events: Option<eventloop::queue::QueueId>,
 }
 /// What a child runs: its command line, and where and with which
 /// environment it starts.

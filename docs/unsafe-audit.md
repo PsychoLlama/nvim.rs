@@ -9,18 +9,18 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **64 files**, holding **1,365 unchecked
+tree that code is confined to **65 files**, holding **1,365 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,191 of the editor's 1,255 source files (`crates/nvim/src`, the libuv
-declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, and the
+other 1,191 of the editor's 1,256 source files (`crates/nvim/src`, the libuv
+declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 10 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 9 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
-- **A foreign ABI — 33 files, 898 statements.** Calls into C libraries the
+- **A foreign ABI — 34 files, 898 statements.** Calls into C libraries the
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
@@ -81,23 +81,24 @@ in the sections below are the same measurement, by hand.
 
 ## The rows
 
-| row                                | class    | files | statements | `unsafe fn`s | what it holds                                   |
-| ---------------------------------- | -------- | ----: | ---------: | -----------: | ----------------------------------------------- |
-| `crates/luajit/src/ffi.rs`         | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations         |
-| `lua/executor/{luv,state}.rs`      | foreign  |     2 |         35 |            8 | luv's hooks, state making                       |
-| `crates/luajit/src/stack/`         | foreign  |     5 |        111 |            7 | the typed Lua stack                             |
-| `lua/treesitter/`                  | foreign  |    10 |        205 |           10 | the tree-sitter library                         |
-| `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                            |
-| `event/`                           | foreign  |    10 |        337 |           65 | libuv: loop, streams, timers, signals, children |
-| `tui/{tui,input,output,events}.rs` | foreign  |     4 |         46 |            3 | the terminal's libuv handles                    |
-| `os/`                              | OS       |    14 |        215 |           14 | system calls                                    |
-| `allocator.rs`                     | memory   |     1 |         16 |            4 | the global allocator                            |
-| `memory/`                          | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                      |
-| `crates/globalcell/src/lib.rs`     | memory   |     1 |         13 |            1 | the cell under every global                     |
-| `crates/slot/src/`                 | memory   |     2 |         42 |           10 | type-stable slots and their checked handles     |
-| `winlayer.rs`, `winlayer/`         | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles       |
-| `eval/typval/{handle,store}.rs`    | memory   |     2 |         36 |            5 | Vimscript value handles                         |
-| `harness.rs`                       | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve            |
+| row                                | class    | files | statements | `unsafe fn`s | what it holds                               |
+| ---------------------------------- | -------- | ----: | ---------: | -----------: | ------------------------------------------- |
+| `crates/luajit/src/ffi.rs`         | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations     |
+| `lua/executor/{luv,state}.rs`      | foreign  |     2 |         35 |            8 | luv's hooks, state making                   |
+| `crates/luajit/src/stack/`         | foreign  |     5 |        111 |            7 | the typed Lua stack                         |
+| `lua/treesitter/`                  | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
+| `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                        |
+| `crates/eventloop/src/`            | foreign  |     3 |         59 |           13 | libuv: the loop, timers, signal watchers    |
+| `event/`                           | foreign  |     8 |        278 |           52 | libuv: streams, children                    |
+| `tui/{tui,input,output,events}.rs` | foreign  |     4 |         46 |            3 | the terminal's libuv handles                |
+| `os/`                              | OS       |    14 |        215 |           14 | system calls                                |
+| `allocator.rs`                     | memory   |     1 |         16 |            4 | the global allocator                        |
+| `memory/`                          | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                  |
+| `crates/globalcell/src/lib.rs`     | memory   |     1 |         13 |            1 | the cell under every global                 |
+| `crates/slot/src/`                 | memory   |     2 |         42 |           10 | type-stable slots and their checked handles |
+| `winlayer.rs`, `winlayer/`         | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles   |
+| `eval/typval/{handle,store}.rs`    | memory   |     2 |         36 |            5 | Vimscript value handles                     |
+| `harness.rs`                       | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve        |
 
 Paths are relative to `crates/nvim/src/`. "files" counts the files that
 carry `#![allow(unsafe_code)]`; `winlayer/`'s two field-getter files hold no
@@ -159,22 +160,37 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   refused: the parser is lent out.)
 - **Retires:** if the C library were replaced. Not planned.
 
-### `event/` — libuv
+### `crates/eventloop/src/` — libuv's loop
 
-- **What:** libuv's loop, streams, timers, signal watchers and child
-  processes are C objects libuv holds _by address_ (`proc.rs` 65, `socket/mod.rs` 65,
-  `loop.rs` 58, `channel.rs` 37, `libuv_proc.rs` 32, `rstream.rs` 34, `stream.rs` 33,
-  `signal.rs` 14, `time.rs` 16, `wstream.rs` 14). Each region is a libuv
-  call, a handle rebuilt from the address libuv hands back to a callback, or
-  a pin projection.
+- **What:** the one libuv loop, the poll timer and wake-up handle beside
+  it, timer watchers and signal watchers (`lib.rs` 30, `timer.rs` 15,
+  `signal.rs` 14). Each region is a libuv call, a place read or write of
+  the loop's static, or a watcher rebuilt from the address libuv hands
+  back to a callback.
+- **Contract:** the loop is a static, so it never moves; it is libuv's from
+  `init` to `close`, and a use before `init` panics. A timer is boxed and
+  freed by its own close event; a signal watcher stays where its owner
+  opened it (`SignalWatcher::open`, the one unsafe step). Events are held
+  in a table by id (`queue.rs`, which forbids unsafe code); the C-shaped
+  event (`RawEvent`: a handler and one word) is the only one whose making
+  is unsafe.
+- **Checked by:** both ASan suites; `tests/queue.rs` for the queue table.
+- **Retires:** if the C library were replaced. Not planned.
+
+### `event/` — libuv's streams and processes
+
+- **What:** streams and child processes are C objects libuv holds _by
+  address_ (`socket/mod.rs` 65, `proc.rs` 62, `channel.rs` 37,
+  `rstream.rs` 34, `stream.rs` 31, `libuv_proc.rs` 30, `wstream.rs` 14,
+  `loop.rs` 5). Each region is a libuv call, a handle rebuilt from the
+  address libuv hands back to a callback, or a pin projection.
 - **Contract:** a registered handle never moves. A channel's transport sits
   in a pinned box (`Pin<Box<ChannelStream>>`, private to `Channel`) and a
   stream is neither `Unpin` nor `Copy`, so safe code cannot move or swap one;
   `event/channel.rs` is the one place it is projected. Callbacks carry a
   channel id rather than an address wherever libuv allows it, and the
-  C-shaped event (`RawEvent`: a handler and one word) is built only here; the
-  event queue itself (`event_queue.rs`) is a table by id and forbids unsafe
-  code. The `# Safety` sections say the rest: "`stream` has been through
+  C-shaped event (`RawEvent`: a handler and one word) is built only here and
+  by the loop's own watchers. The `# Safety` sections say the rest: "`stream` has been through
   `rstream_init`", "`uv_loop` is live and `stream` points at storage that
   does not move afterwards".
 - **Owned, handed over by address:** a child's command line, directory and

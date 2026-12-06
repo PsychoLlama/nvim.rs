@@ -13,8 +13,6 @@ use crate::eval::{
     add_timer_info, add_timer_info_all, callback_from_typval, eval_expr_typval, timer_pause,
     timer_start, timer_stop, timer_stop_all,
 };
-use crate::event::r#loop::{Drain, wait_on_main_loop};
-use crate::event::time::ScopedTimer;
 use crate::ex_cmds::check_secure;
 use crate::getchar::state::GOT_INT;
 use crate::getchar::vgetc;
@@ -30,6 +28,8 @@ use crate::types::{
 };
 use crate::ui::ui_flush;
 use core::ffi::c_int;
+use eventloop::Drain;
+use eventloop::timer::ScopedTimer;
 
 /// A cleared typval, the shape the evaluator's out-parameters start in.
 const EMPTY_TV: TypVal = TV_INITIAL_VALUE;
@@ -81,7 +81,7 @@ pub fn f_wait(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
             || error
             || GOT_INT.get()
     };
-    wait_on_main_loop(Drain::Events, i64::from(timeout), done);
+    eventloop::wait(Drain::Events, i64::from(timeout), done);
     drop(waker);
     if CALLED_EMSG.get() > called_emsg_before || error {
         result.write_number(-3);

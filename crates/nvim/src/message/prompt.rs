@@ -14,7 +14,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::event_queue::process_events_in;
 use crate::guard::Keys;
 use crate::keycodes::SpecialKey;
 use crate::log::logmsg;
@@ -22,6 +21,7 @@ use crate::register::RegName;
 use crate::types::{Key, KeyKind};
 use crate::winlayer::Win;
 use core::ffi::c_int;
+use eventloop::queue::process_events_in;
 
 /// The pager's and hit-enter prompt's own letters, matched as keys beside the
 /// named ones.

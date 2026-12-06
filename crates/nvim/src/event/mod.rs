@@ -1,10 +1,14 @@
-//! The libuv event loop and the streams, processes and timers on it.
+//! The streams and processes on the event loop.
+//!
+//! The loop itself, its queues, timers and signal watchers are the
+//! `eventloop` crate (`nvim-eventloop`); what is here registers handles of
+//! its own with that loop.
 //!
 //! Every module here is written the same way: the `*mut T` libuv threads
-//! through a handle's `data` field is wrapped once — `EventLoop`, `Conn`,
-//! `Reader`, `Queue`, `Child`, `Watcher`, `Timer`, `Signal` — so the field
+//! through a handle's `data` field is wrapped once — `Conn`, `Reader`,
+//! `Child`, `Watcher` — so the field
 //! reads beneath are ordinary Rust and the `unsafe` is paid at
-//! construction. Writes go through `field_writers!` (`stream.rs`): no handle
+//! construction. Writes go through `eventloop::field_writers!`: no handle
 //! is `DerefMut`, since a `&mut` to an object libuv holds by address is all
 //! `mem::swap` needs to move it. The handles are visible only inside
 //! `event/`. The `extern "C"` callbacks libuv is handed keep their ABI;
@@ -21,8 +25,6 @@ pub mod r#loop;
 pub mod objects;
 pub mod proc;
 pub mod rstream;
-pub mod signal;
 pub mod socket;
 pub mod stream;
-pub mod time;
 pub mod wstream;

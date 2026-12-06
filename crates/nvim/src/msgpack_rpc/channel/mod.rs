@@ -18,10 +18,10 @@
 //! [`unpacker`]: crate::msgpack_rpc::unpacker
 //! [`packer`]: crate::msgpack_rpc::packer
 
-use crate::event_queue::{ChildQueue, put_id_event_on_fast_events, put_job};
 use crate::message_fmt::{msg_addr, msg_bytes};
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use core::ffi::{CStr, c_int};
+use eventloop::queue::{ChildQueue, put_id_event_on_fast_events, put_job};
 use uv::UV_EPIPE;
 
 use crate::api::ui::remote_ui_disconnect;

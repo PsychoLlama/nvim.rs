@@ -25,13 +25,13 @@ use std::rc::Rc;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{apply_autocmds_group, has_event};
 use crate::eval::vars::set_vim_var_string;
-use crate::event::objects::Event;
-use crate::event_queue::{self, ParkingQueue};
 use crate::highlight::hl_add_url;
 use crate::types::builders::{ArrayBuf, DictBuf};
 use crate::types::{ApiString, Handle, Object, RefcountSize, Vv};
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
+use eventloop::Event;
+use eventloop::queue::{self as event_queue, ParkingQueue};
 use vterm::host::{Fallbacks, Fragment, StateCx};
 use vterm::{Attr, Terminator};
 

@@ -45,7 +45,6 @@ use crate::cursor_shape::{
 };
 use crate::drawscreen::state::UPDATING_SCREEN;
 use crate::drawscreen::{conceal_check_cursor_line, screen_resize};
-use crate::event_queue::put_job_in;
 use crate::ex_getln::cmdline_ui_flush;
 use crate::getchar::state::EXPR_MAP_LOCK;
 use crate::global_cell::GlobalCell;
@@ -86,6 +85,7 @@ use crate::ui_compositor::{
 use crate::window::{win_set_inner_size, win_ui_flush};
 use crate::winfloat::win_config_float;
 use core::ffi::c_int;
+use eventloop::queue::put_job_in;
 
 use crate::api::private::validate::err_bad_number;
 use crate::winlayer::{Win, tabs};

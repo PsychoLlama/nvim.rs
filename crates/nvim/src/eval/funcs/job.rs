@@ -27,7 +27,6 @@ use crate::eval::vars::vim_var_bytes;
 use crate::eval::{ArgvRefusal, common_job_callbacks, find_job, tv_to_argv};
 use crate::event::channel::{park_channel_events, wait_job};
 use crate::event::proc::proc_is_stopped;
-use crate::event_queue::ParkingQueue;
 use crate::ex_cmds::check_secure;
 use crate::ex_getln::{text_locked, text_locked_msg};
 use crate::memline::ml_open;
@@ -54,6 +53,7 @@ use crate::ui::{ui_busy_start, ui_busy_stop, ui_flush};
 use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
 use core::pin::Pin;
+use eventloop::queue::ParkingQueue;
 use std::ffi::CString;
 
 /// The job id a `job*()` builtin was handed, or `None` when the argument

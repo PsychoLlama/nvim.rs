@@ -42,7 +42,6 @@ use crate::channel::defs::{Channel, ChannelPart, ChannelStream, StderrState};
 use crate::eval::typval::callback_free;
 use crate::event::channel::TransportMut;
 use crate::event::channel::{process_channel_events, wait_job};
-use crate::event_queue::{ChildQueue, put_job_on_main_loop};
 use crate::global_cell::GlobalCell;
 use crate::lua::executor::release_luaref;
 use crate::message::{E_INVCHAN, E_INVSTREAM, E_INVSTREAMRPC};
@@ -55,6 +54,7 @@ use crate::registry::SlotTable;
 use crate::startup::EXITING;
 use crate::terminal::{terminal_close, terminal_receive};
 use crate::types::{Failed, LuaRef};
+use eventloop::queue::{ChildQueue, put_job_on_main_loop};
 use std::os::fd::AsFd as _;
 
 /// The id of the channel over this process's own stdin/stdout.

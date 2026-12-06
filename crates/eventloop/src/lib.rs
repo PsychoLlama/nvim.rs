@@ -1,18 +1,23 @@
-//! The editor's event loop: a libuv loop plus the multi-level event queue.
+//! The main thread's event loop: a libuv loop plus the queues it drains.
 //!
-//! The loop drains two queues of [`crate::event_queue`]'s: [`event_queue::MAIN`],
-//! the deferred queue the editor drains from its main state machine, and
-//! [`event_queue::FAST`], its child, drained as soon as `uv_run` returns. Other
-//! threads post jobs to an inbox behind a mutex, which the async handle
-//! moves onto the fast queue.
+//! The loop drains two queues of [`queue`]'s: [`queue::MAIN`], the deferred
+//! queue its owner drains from its own state machine, and [`queue::FAST`],
+//! its child, drained as soon as `uv_run` returns. Other threads post jobs
+//! to an inbox behind a mutex, which the async handle moves onto the fast
+//! queue. [`timer`] and [`signal`] are the two kinds of watcher whose
+//! expiries and deliveries arrive as events.
 //!
-//! There is one loop, a static: libuv keeps its address in every handle
-//! registered with it, so it never moves, and its few words are read and
-//! written by place. Nothing holds a borrow across `uv_run`, which re-enters
-//! this module.
+//! There is one loop per process, a static: libuv keeps its address in every
+//! handle registered with it, so it never moves, and its few words are read
+//! and written by place. Nothing holds a borrow across `uv_run`, which
+//! re-enters this crate. Whoever registers a handle of their own with
+//! [`uv_loop`] closes it before [`close`].
+//!
+//! Everything here but the inbox ([`schedule_fast_job`],
+//! [`schedule_deferred_job`]) is the main thread's alone.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/eventloop/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -21,23 +26,52 @@ use core::ptr;
 use uv::UV_EBUSY;
 use uv::{UV_RUN_DEFAULT, UV_RUN_NOWAIT, UV_RUN_ONCE};
 
-use crate::event::objects::Event;
-use crate::event_queue::{self, QueueId};
-use crate::global_cell::RawStatic;
-use crate::log::{LOGLVL_ERR, log_file_path, logmsg, with_log_lock};
-use crate::os::cshim::stderr;
-use crate::os::time::os_hrtime;
-use ::libc::{abort, fclose, fopen};
+use crate::queue::QueueId;
+use ::libc::abort;
+use globalcell::RawStatic;
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use uv::{
-    uv_async_init, uv_async_send, uv_close, uv_is_closing, uv_loop_close, uv_loop_init,
-    uv_print_all_handles, uv_run, uv_stop, uv_timer_init, uv_timer_start, uv_timer_stop, uv_walk,
+    uv_async_init, uv_async_send, uv_close, uv_hrtime, uv_is_closing, uv_loop_close, uv_loop_init,
+    uv_run, uv_stop, uv_timer_init, uv_timer_start, uv_timer_stop, uv_walk,
 };
+
+pub mod queue;
+pub mod signal;
+pub mod timer;
 use uv::{uv_async_t, uv_handle_t, uv_loop_t, uv_timer_t};
 
-/// The editor's loop: libuv's, and the two handles of its own.
+/// Field writers for a handle over an object libuv holds by address.
+///
+/// Such a handle is a `Copy` wrapper of a raw pointer and is not `DerefMut`:
+/// a `&mut` to a registered stream, child or watcher is what `mem::swap`
+/// needs to move one out from under libuv, and two copies of a handle would
+/// each hand one out. A writer stores one field in place through the wrapped
+/// pointer instead, so no `&mut` to the object exists. Reads still go
+/// through `Deref`.
+///
+/// `$handle` is a tuple struct over `*mut T` built by an `unsafe fn new`
+/// whose promise is that `T` is live; each line names the writer, its
+/// visibility, the field path and its type.
+#[macro_export]
+macro_rules! field_writers {
+    ($handle:ty { $($vis:vis fn $name:ident => $($field:ident).+ : $ty:ty;)* }) => {
+        impl $handle {
+            $(
+                #[doc = concat!("Store `", stringify!($($field).+), "` in place.")]
+                $vis fn $name(self, value: $ty) {
+                    // SAFETY: the promise made at construction: the object
+                    // is live. A place write through the wrapped pointer
+                    // makes no reference to it.
+                    unsafe { (*self.0).$($field).+ = value }
+                }
+            )*
+        }
+    };
+}
+
+/// The loop: libuv's, and the two handles of its own.
 ///
 /// libuv keeps the address of the loop in every handle registered with it,
 /// and the addresses of the two handles here, so none of this ever moves: it
@@ -46,18 +80,18 @@ struct Loop {
     uv: uv_loop_t,
     /// The handle other threads wake the loop with.
     wakeup: uv_async_t,
-    /// The timer that bounds one [`poll_main_loop`].
+    /// The timer that bounds one [`poll`].
     poll_timer: uv_timer_t,
     /// The main thread is inside `uv_run`.
     running: bool,
     /// The loop is being taken down: nothing new may be scheduled onto it.
     closing: bool,
-    /// Whether the last [`poll_main_loop`] ran out its whole timeout; written
+    /// Whether the last [`poll`] ran out its whole timeout; written
     /// by `timer_cb` from inside `uv_run`.
     timeout_expired: bool,
 }
 
-/// All-zero until [`main_loop_init`], which fills in every part before
+/// All-zero until [`init`], which fills in every part before
 /// anything reads it.
 static MAIN_LOOP: RawStatic<Loop> = RawStatic::new(
     // SAFETY: libuv's objects are plain C data -- pointers, integers and
@@ -66,16 +100,34 @@ static MAIN_LOOP: RawStatic<Loop> = RawStatic::new(
     unsafe { MaybeUninit::zeroed().assume_init() },
 );
 
+/// [`init`] has run: libuv's loop is one it may be handed. Never cleared; a
+/// closed loop is still libuv's to refuse.
+static INITIALISED: AtomicBool = AtomicBool::new(false);
+
 /// The loop, for a place read or write of one of its parts.
 fn main_loop() -> *mut Loop {
     MAIN_LOOP.ptr()
 }
 
-/// The libuv loop every handle `event/` registers belongs to. It is a
-/// static, so it lives for the process and never moves.
-pub(crate) fn main_uv_loop() -> *mut uv_loop_t {
+/// The libuv loop, for a caller that registers a handle of its own with it.
+/// It is a static, so it lives for the process and never moves; it is
+/// libuv's to use from [`init`] until [`close`].
+pub fn uv_loop() -> *mut uv_loop_t {
     // SAFETY: a field of the static, by place.
     unsafe { &raw mut (*main_loop()).uv }
+}
+
+/// [`uv_loop`], for a caller in this crate about to hand it to libuv.
+///
+/// # Panics
+/// Before [`init`]: the loop is all-zero until then, which libuv would
+/// follow as a null list.
+fn live_uv_loop() -> *mut uv_loop_t {
+    assert!(
+        INITIALISED.load(Ordering::Relaxed),
+        "the event loop is used after `init`"
+    );
+    uv_loop()
 }
 
 fn wakeup_handle() -> *mut uv_async_t {
@@ -111,77 +163,80 @@ fn set_timeout_expired(expired: bool) {
 /// Bring the loop up: the libuv loop, the two queues, and the handles that
 /// wake it and bound a poll. Once, at startup, before anything else uses
 /// it.
-pub(crate) fn main_loop_init() {
+pub fn init() {
     set_running(false);
     // SAFETY: the static's own loop and handles, not initialised before.
     unsafe {
         (*main_loop()).closing = false;
-        uv_loop_init(main_uv_loop());
+        uv_loop_init(uv_loop());
     }
-    event_queue::create_loop_queues(wake_main_loop);
+    INITIALISED.store(true, Ordering::Relaxed);
+    queue::create_loop_queues(wake);
     // SAFETY: as above; each handle is registered with that loop.
     unsafe {
-        uv_async_init(main_uv_loop(), wakeup_handle(), Some(async_cb));
-        uv_timer_init(main_uv_loop(), poll_timer());
+        uv_async_init(uv_loop(), wakeup_handle(), Some(async_cb));
+        uv_timer_init(uv_loop(), poll_timer());
     }
     // Other threads wake the loop through this handle from now on.
     WAKEUP.store(wakeup_handle(), Ordering::Release);
 }
 
-/// Run the next event on the editor's main queue, if it holds one, and
+/// Run the next event on the main queue, if it holds one, and
 /// answer whether the queue is empty afterwards: one step of the main
 /// loop's `K_EVENT` drain, which checks for input between steps.
-pub(crate) fn run_next_main_event() -> bool {
-    if let Some(event) = event_queue::take(event_queue::MAIN) {
+pub fn run_next_main_event() -> bool {
+    if let Some(event) = queue::take(queue::MAIN) {
         event.run();
     }
-    event_queue::is_empty(event_queue::MAIN)
+    queue::is_empty(queue::MAIN)
 }
 
-/// How many jobs other threads have posted to the editor's loop and it has
+/// How many jobs other threads have posted to the loop and it has
 /// not moved onto its fast queue yet.
-pub(crate) fn main_loop_size() -> usize {
+pub fn inbox_len() -> usize {
     inbox().len()
 }
 
-/// Drop everything posted to the editor's loop but not yet processed: the
+/// Drop everything posted to the loop but not yet processed: the
 /// other threads' jobs and the fast queue.
-pub(crate) fn main_loop_purge() {
+pub fn purge() {
     inbox().clear();
-    event_queue::purge(event_queue::FAST);
+    queue::purge(queue::FAST);
 }
 
-/// Whether [`main_loop_init`] has run: the loop's queues exist.
-pub(crate) fn main_loop_is_up() -> bool {
+/// Whether [`init`] has run: the loop's queues exist.
+pub fn is_up() -> bool {
     !WAKEUP.load(Ordering::Acquire).is_null()
 }
 
-/// Whether the editor's loop is running a callback of its own right now —
+/// Whether the loop is running a callback of its own right now —
 /// code reached from there must not re-enter it.
-pub(crate) fn main_loop_is_recursing() -> bool {
+pub fn is_recursing() -> bool {
     is_running()
 }
 
-/// Whether the editor's loop is being taken down: nothing new may be
+/// Whether the loop is being taken down: nothing new may be
 /// scheduled onto it.
-pub(crate) fn main_loop_is_closing() -> bool {
+pub fn is_closing() -> bool {
     // SAFETY: a word only the main thread reads and writes, by value.
     unsafe { (*main_loop()).closing }
 }
 
-/// Run what is already queued on the editor's loop, then poll it once
+/// Run what is already queued on the loop, then poll it once
 /// without waiting -- the drain before the loop is taken down.
-pub(crate) fn main_loop_drain() {
-    event_queue::process(event_queue::MAIN);
-    poll_main_loop(0);
+pub fn drain() {
+    queue::process(queue::MAIN);
+    poll(0);
 }
 
 /// Close the loop's own handles and release its queues. `wait` gives libuv
-/// up to two seconds to finish; returns false if it did not.
+/// up to two seconds to finish; returns false if it did not, with the loop
+/// still readable ([`uv_loop`]) for a caller that wants to say what holds
+/// it.
 ///
 /// Once, on the way out: nothing may use the loop afterwards, and whoever
 /// else registered a handle with it has closed that first.
-pub(crate) fn main_loop_close(wait: bool) -> bool {
+pub fn close(wait: bool) -> bool {
     // SAFETY: a word only the main thread reads and writes, by place.
     unsafe { (*main_loop()).closing = true };
     WAKEUP.store(ptr::null_mut(), Ordering::Release);
@@ -194,7 +249,7 @@ pub(crate) fn main_loop_close(wait: bool) -> bool {
     let rv = drain_until_closed(wait);
 
     inbox().clear();
-    event_queue::free_loop_queues();
+    queue::free_loop_queues();
     rv
 }
 
@@ -202,8 +257,8 @@ pub(crate) fn main_loop_close(wait: bool) -> bool {
 /// if a first pass does not. Returns false if it was still busy after two
 /// seconds; `wait` false gives it a single pass.
 fn drain_until_closed(wait: bool) -> bool {
-    let uv_loop = main_uv_loop();
-    let start = if wait { os_hrtime() } else { 0 };
+    let uv_loop = uv_loop();
+    let start = if wait { now() } else { 0 };
     let mut didstop = false;
     loop {
         let mode = if didstop {
@@ -220,11 +275,7 @@ fn drain_until_closed(wait: bool) -> bool {
         if !busy || !wait {
             return true;
         }
-        if os_hrtime().wrapping_sub(start).wrapping_div(1_000_000_000) >= 2 {
-            logmsg!(LOGLVL_ERR, c"loop_close", 172, "uv_loop_close() hang?");
-            // SAFETY: the loop is still readable, and `log_uv_handles` takes
-            // the log's lock around the write.
-            unsafe { log_uv_handles(uv_loop) };
+        if now().wrapping_sub(start).wrapping_div(1_000_000_000) >= 2 {
             return false;
         }
         if !didstop {
@@ -259,8 +310,8 @@ unsafe extern "C" fn loop_walk_cb(handle: *mut uv_handle_t, _arg: *mut c_void) {
 /// event, zero does not wait), then drain the fast queue. Returns true if
 /// `ms` elapsed before anything else woke the loop.
 ///
-/// Recursion is a bug rather than a supported mode: nvim aborts on it.
-pub(crate) fn poll_main_loop(ms: i64) -> bool {
+/// Recursion is a bug rather than a supported mode: the process aborts on it.
+pub fn poll(ms: i64) -> bool {
     if is_running() {
         // SAFETY: `abort` does not return.
         unsafe { abort() };
@@ -283,9 +334,9 @@ pub(crate) fn poll_main_loop(ms: i64) -> bool {
     } else if ms == 0 {
         mode = UV_RUN_NOWAIT;
     }
-    // SAFETY: the editor's loop, up from startup to exit; whatever its ready
-    // handles reach is theirs to keep alive until their close callbacks.
-    unsafe { uv_run(main_uv_loop(), mode) };
+    // SAFETY: the loop, initialised; whatever its ready handles reach is
+    // theirs to keep alive until their close callbacks.
+    unsafe { uv_run(live_uv_loop(), mode) };
     if ms > 0 {
         // SAFETY: the timer started above.
         unsafe { uv_timer_stop(poll_timer()) };
@@ -295,17 +346,22 @@ pub(crate) fn poll_main_loop(ms: i64) -> bool {
     // Read before the queue is drained: a handler may poll again.
     // SAFETY: a word only the main thread reads and writes, by value.
     let expired = unsafe { (*main_loop()).timeout_expired };
-    event_queue::process(event_queue::FAST);
+    queue::process(queue::FAST);
     expired
+}
+
+/// The monotonic clock, in nanoseconds.
+fn now() -> u64 {
+    uv_hrtime()
 }
 
 /// One pass of upstream's `LOOP_PROCESS_EVENTS`: drain `queue` if it has
 /// anything, otherwise let the loop poll for `timeout` milliseconds.
-pub(crate) fn process_events(queue: Option<QueueId>, timeout: i64) {
+pub fn process_events(queue: Option<QueueId>, timeout: i64) {
     match queue {
-        Some(queue) if !event_queue::is_empty(queue) => event_queue::process(queue),
+        Some(queue) if !queue::is_empty(queue) => queue::process(queue),
         _ => {
-            poll_main_loop(timeout);
+            poll(timeout);
         }
     }
 }
@@ -323,23 +379,19 @@ pub(crate) fn process_events(queue: Option<QueueId>, timeout: i64) {
 /// the value does not change for the borrow's life; a callback writing it
 /// through an address handed to libuv breaks that promise, and a release
 /// build reads the local once and waits for ever (`nvim --listen` did).
-pub(crate) fn process_events_until(
-    queue: Option<QueueId>,
-    ms: i64,
-    mut done: impl FnMut() -> bool,
-) {
-    let mut budget = Budget::new(ms, os_hrtime);
+pub fn process_events_until(queue: Option<QueueId>, ms: i64, mut done: impl FnMut() -> bool) {
+    let mut budget = Budget::new(ms, now);
     while !done() {
         process_events(queue, budget.remaining());
-        if !budget.charge(os_hrtime) {
+        if !budget.charge(now) {
             break;
         }
     }
 }
 
-/// What a wait on the editor's own loop drains between polls.
+/// What a wait on the loop drains between polls.
 #[derive(Debug)]
-pub(crate) enum Drain {
+pub enum Drain {
     /// The main queue: everything the editor has deferred.
     Events,
     /// Only the fast queue, which the poll itself drains.
@@ -353,19 +405,19 @@ pub(crate) enum Drain {
     Queue(QueueId),
 }
 
-/// [`process_events_until`] on the editor's own loop: the safe spelling for
+/// [`process_events_until`] on the loop: the safe spelling for
 /// a frame that waits on its own condition, `done`, which may read anything
 /// the events it lets run have changed.
-pub(crate) fn wait_on_main_loop(drain: Drain, ms: i64, done: impl FnMut() -> bool) {
+pub fn wait(drain: Drain, ms: i64, done: impl FnMut() -> bool) {
     process_events_until(drain.queue(), ms, done);
 }
 
 impl Drain {
     /// The queue this drains, which lives at least as long as `self`.
-    pub(crate) fn queue(&self) -> Option<QueueId> {
+    pub fn queue(&self) -> Option<QueueId> {
         match self {
-            Drain::Events => Some(event_queue::MAIN),
-            Drain::FastOnly => Some(event_queue::FAST),
+            Drain::Events => Some(queue::MAIN),
+            Drain::FastOnly => Some(queue::FAST),
             Drain::Nothing => None,
             Drain::Queue(queue) => Some(*queue),
         }
@@ -415,7 +467,7 @@ impl Budget {
     }
 }
 
-/// The poll timer fired, so [`poll_main_loop`] waited out its whole timeout.
+/// The poll timer fired, so [`poll`] waited out its whole timeout.
 ///
 /// # Safety
 /// libuv's timer callback, on the loop's own poll timer.
@@ -427,9 +479,42 @@ unsafe extern "C" fn timer_cb(_handle: *mut uv_timer_t) {
 // Events
 // ---------------------------------------------------------------------------
 
+/// One queued event, run once when its queue reaches it.
+///
+/// Not `Clone`: an event owns what it runs with, so it is run -- and
+/// therefore delivered -- exactly once.
+pub enum Event {
+    /// A C-shaped handler and the argument word it is run with. Building
+    /// one is the unsafe step ([`RawEvent::event`]); running one is not.
+    Raw(RawEvent),
+    /// Work that owns what it needs.
+    Job(Box<dyn FnOnce()>),
+    /// `handler(a, b)`: work whose state is two ids, which finds its record
+    /// again by them.
+    Ids(fn(u64, u64), u64, u64),
+}
+// By hand: a job is a closure, which has no `Debug`.
+impl core::fmt::Debug for Event {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Raw(raw) => f.debug_tuple("Raw").field(raw).finish(),
+            Self::Job(_) => f
+                .debug_tuple("Job")
+                .field(&format_args!("<closure>"))
+                .finish(),
+            Self::Ids(handler, a, b) => f
+                .debug_tuple("Ids")
+                .field(handler)
+                .field(a)
+                .field(b)
+                .finish(),
+        }
+    }
+}
+
 /// A C-shaped event: a handler and the one argument word it is run with --
-/// upstream's `Event`, which the stream, process, timer and signal watchers
-/// here still post with their own address as the argument.
+/// upstream's `Event`, which a watcher posts with its own address as the
+/// argument.
 #[derive(Debug)]
 pub struct RawEvent {
     handler: unsafe extern "C" fn(*mut *mut c_void),
@@ -481,8 +566,8 @@ enum Lane {
 /// fast queue yet. The one piece of the loop other threads touch.
 static INBOX: Mutex<VecDeque<(Lane, ThreadJob)>> = Mutex::new(VecDeque::new());
 
-/// The handle another thread wakes the editor's loop with: null before
-/// [`main_loop_init`] and after [`main_loop_close`].
+/// The handle another thread wakes the loop with: null before
+/// [`init`] and after [`close`].
 static WAKEUP: AtomicPtr<uv_async_t> = AtomicPtr::new(ptr::null_mut());
 
 /// The inbox, locked. A panic while it was held cannot leave it half-made:
@@ -498,17 +583,17 @@ fn post(lane: Lane, job: ThreadJob) {
     inbox().push_back((lane, job));
     let wakeup = WAKEUP.load(Ordering::Acquire);
     if !wakeup.is_null() {
-        // SAFETY: the loop's async handle, open from `main_loop_init` until
-        // `main_loop_close` clears the pointer; `uv_async_send` is the one
+        // SAFETY: the loop's async handle, open from `init` until
+        // `close` clears the pointer; `uv_async_send` is the one
         // libuv call that may be made from any thread.
         unsafe { uv_async_send(wakeup) };
     }
 }
 
-/// Run `job` once, soon, from the editor loop's fast queue: what a thread
+/// Run `job` once, soon, from the loop's fast queue: what a thread
 /// that is not the main one -- or a callback that must not run the editor
 /// inline -- posts.
-pub(crate) fn schedule_fast_job(job: ThreadJob) {
+pub fn schedule_fast_job(job: ThreadJob) {
     post(Lane::Fast, job);
 }
 
@@ -517,16 +602,16 @@ pub(crate) fn schedule_fast_job(job: ThreadJob) {
 /// For a caller that cannot do the work where it is -- an error raised
 /// where it cannot be shown, say, or another thread. A job the loop never
 /// runs is dropped unrun with the process.
-pub(crate) fn schedule_deferred_job(job: ThreadJob) {
+pub fn schedule_deferred_job(job: ThreadJob) {
     post(Lane::Deferred, job);
 }
 
 /// Break out of `uv_run` when an event lands on a child of the main queue
 /// while the loop is running, so the caller gets a chance to process it.
-pub(crate) fn wake_main_loop() {
+pub fn wake() {
     if is_running() {
         // SAFETY: the loop is live and this thread is inside its `uv_run`.
-        unsafe { uv_stop(main_uv_loop()) };
+        unsafe { uv_stop(uv_loop()) };
     }
 }
 
@@ -535,48 +620,18 @@ pub(crate) fn wake_main_loop() {
 /// only the main thread may touch that -- as upstream's did.
 ///
 /// # Safety
-/// libuv's async callback, on the handle [`main_loop_init`] registered.
+/// libuv's async callback, on the handle [`init`] registered.
 unsafe extern "C" fn async_cb(_handle: *mut uv_async_t) {
     let posted: Vec<_> = inbox().drain(..).collect();
     for (lane, job) in posted {
         let event = match lane {
             Lane::Fast => Event::Job(job),
             Lane::Deferred => Event::Job(Box::new(move || {
-                event_queue::put(event_queue::MAIN, Event::Job(job));
+                queue::put(queue::MAIN, Event::Job(job));
             })),
         };
-        event_queue::put(event_queue::FAST, event);
+        queue::put(queue::FAST, event);
     }
-}
-
-/// Dump libuv's handle table to the log — the `:checkhealth`-adjacent view
-/// of what the event loop is still holding.
-///
-/// This is the one caller that needs the log as a `FILE *`, because
-/// `uv_print_all_handles` takes one; `log.rs` writes bytes and hands out only
-/// the path. It sat there for that reason and now sits here, on the side of
-/// the boundary that already makes libuv calls.
-///
-/// # Safety
-/// `uv_loop` is a live `uv_loop_t *`.
-pub(crate) unsafe fn log_uv_handles(uv_loop: *mut uv_loop_t) {
-    with_log_lock(|| {
-        let path = log_file_path();
-        // SAFETY: a NUL-terminated path held alive by `path`; the handle is
-        // closed below and never escapes.
-        let opened = path
-            .as_ref()
-            .map(|path| unsafe { fopen(path.as_ptr(), c"a".as_ptr()) })
-            .filter(|file| !file.is_null());
-        // SAFETY: `stderr` is open for the life of the process.
-        let out = opened.unwrap_or(unsafe { stderr });
-        // SAFETY: the caller's loop, and a handle open for writing.
-        unsafe { uv_print_all_handles(uv_loop, out) };
-        if let Some(file) = opened {
-            // SAFETY: the handle this call opened, closed once.
-            unsafe { fclose(file) };
-        }
-    });
 }
 
 #[cfg(test)]

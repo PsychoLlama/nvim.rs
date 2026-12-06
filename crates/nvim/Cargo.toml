@@ -93,9 +93,9 @@ nvim-regexp = { path = "../regexp" }
 # built-in descriptions and the parameter interpreter; a crate of this
 # repo's own.
 nvim-terminfo = { path = "../terminfo" }
-# The two-level FIFO queue the event loop's queues are kept in; a crate of
-# this repo's own.
-nvim-multiqueue = { path = "../multiqueue" }
+# The main thread's event loop: the libuv loop, its queues, timers and
+# signal watchers; a crate of this repo's own.
+nvim-eventloop = { path = "../eventloop" }
 # libuv, declared: its functions, struct layouts and error codes. It is also
 # what links the library; a crate of this repo's own.
 nvim-uv = { path = "../uv" }

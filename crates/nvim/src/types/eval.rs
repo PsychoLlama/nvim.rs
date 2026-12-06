@@ -397,7 +397,7 @@ pub struct SaveVEvent {
 #[derive(Debug)]
 pub struct Timer {
     /// The libuv timer behind it; `None` once it has been closed.
-    pub(crate) watcher: Option<crate::event::time::OwnedTimer>,
+    pub(crate) watcher: Option<eventloop::timer::OwnedTimer>,
     pub timer_id: ::core::ffi::c_int,
     pub repeat_count: ::core::ffi::c_int,
     /// How many of its own callbacks are running. A stopped timer is still

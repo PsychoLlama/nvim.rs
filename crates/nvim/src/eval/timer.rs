@@ -18,7 +18,6 @@ use crate::eval::typval::{DictItem, TV_INITIAL_VALUE};
 use crate::eval::typval::{ListRef, callback_copy, callback_free, callback_put, tv_dict_alloc};
 use crate::eval::vars::clear_local;
 use crate::eval::{LAST_TIMER_ID, TIMERS, callback_call};
-use crate::event::time::{OwnedTimer, TimerQueue};
 use crate::ex_docmd::{get_pressedreturn, set_pressedreturn};
 use crate::ex_eval::discard_current_exception;
 use crate::ex_eval::state::DID_THROW;
@@ -26,6 +25,7 @@ use crate::message::state::{CALLED_EMSG, DID_EMSG};
 use crate::os::libc::{int64_t, uint64_t};
 use crate::registry::SlotTable;
 use crate::types::{Callback, Timer, TypVal, VarNumber};
+use eventloop::timer::{OwnedTimer, TimerQueue};
 
 /// How many consecutive errors a timer's callback may raise before the
 /// timer is stopped for good.

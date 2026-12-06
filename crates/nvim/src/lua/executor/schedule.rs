@@ -12,9 +12,6 @@ use core::ffi::c_int;
 
 use super::{IN_FAST_CALLBACK, fast_api_refusal, nlua_error, nlua_pcall, with_main_stack};
 use crate::eval::funcs::find_builtin;
-use crate::event::r#loop::{Drain, main_loop_is_closing, wait_on_main_loop};
-use crate::event::time::ScopedTimer;
-use crate::event_queue::put_id_event_on_main_loop;
 use crate::getchar::state::GOT_INT;
 use crate::getchar::vgetc;
 use crate::guard::Allow;
@@ -22,6 +19,9 @@ use crate::lua::refs::StackRefs;
 use crate::types::LuaRef;
 use crate::ui::state::UI_EVENT_NS_ID;
 use crate::ui::{ui_flush, ui_remove_cb};
+use eventloop::Drain;
+use eventloop::queue::put_id_event_on_main_loop;
+use eventloop::timer::ScopedTimer;
 use luajit::abi::lua_Integer;
 use luajit::ffi::LUA_MULTRET;
 use luajit::stack::{At, Kind, Raise, Stack};
@@ -70,7 +70,7 @@ pub(crate) fn schedule(stack: &mut Stack) -> Result<c_int, Raise> {
         return Err(Raise::top_value());
     }
     stack.push_nil();
-    if main_loop_is_closing() {
+    if eventloop::is_closing() {
         stack.push_bytes(b"main loop is closing");
         return Ok(2);
     }
@@ -172,7 +172,7 @@ pub(crate) fn wait(stack: &mut Stack) -> Result<c_int, Raise> {
 
     let mut outcome = Condition::Unmet;
     ui_flush();
-    wait_on_main_loop(drain, timeout, || {
+    eventloop::wait(drain, timeout, || {
         if GOT_INT.get() {
             return true;
         }

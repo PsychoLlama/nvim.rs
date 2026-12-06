@@ -15,6 +15,7 @@ dependencies = [
  "libc",
  "nvim-cjson",
  "nvim-errorformat",
+ "nvim-eventloop",
  "nvim-fuzzy",
  "nvim-globalcell",
  "nvim-keys",
@@ -23,7 +24,6 @@ dependencies = [
  "nvim-mainthread",
  "nvim-marktree",
  "nvim-msgpack",
- "nvim-multiqueue",
  "nvim-pos",
  "nvim-regexp",
  "nvim-slot",
@@ -49,6 +49,16 @@ name = "nvim-errorformat"
 version = "0.0.0"
 dependencies = [
  "nvim-regexp",
+]
+
+[[package]]
+name = "nvim-eventloop"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "nvim-globalcell",
+ "nvim-multiqueue",
+ "nvim-uv",
 ]
 
 [[package]]

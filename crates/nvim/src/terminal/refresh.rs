@@ -20,8 +20,6 @@
 use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::change::changed_lines;
 use crate::cursor_shape::{SHAPE_BLOCK, SHAPE_HOR, SHAPE_IDX_TERM, SHAPE_VER, update_shape_entry};
-use crate::event::time::{OwnedTimer, TimerQueue};
-use crate::event_queue::{self, QueueId};
 use crate::global_cell::GlobalCell;
 use crate::memline::{ml_append_buf_terminated, ml_replace_buf_text};
 use crate::r#move::{curs_columns, set_topline};
@@ -32,6 +30,8 @@ use crate::types::{ColNr, LineNr};
 use crate::ui::{ui_busy_start, ui_busy_stop, ui_mode_info_set};
 use crate::winlayer::{Buf, Win, tab_windows};
 use core::ffi::c_int;
+use eventloop::queue::{self as event_queue, QueueId};
+use eventloop::timer::{OwnedTimer, TimerQueue};
 
 use super::mode::terminal_check_cursor;
 use super::scrollback::{fetch_row, refresh_scrollback};

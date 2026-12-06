@@ -11,11 +11,11 @@
 use crate::arglist::ArgListId;
 use crate::autocmd::defs::AutoEvent;
 use crate::env::appname_is_valid;
-use crate::event_queue::ChildQueue;
 use crate::memory::ThinCString;
 use crate::types::Key;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
+use eventloop::queue::ChildQueue;
 use std::ffi::CString;
 
 use crate::api::ui::remote_ui_wait_for_attach;
@@ -36,7 +36,7 @@ use crate::eval::vars::{
     vim_var_string,
 };
 use crate::eval::{eval_has_provider, eval_init, set_argv_var, timer_teardown};
-use crate::event::r#loop::{main_loop_close, main_loop_drain, main_loop_init, main_loop_is_up};
+use crate::event::r#loop::close_main_loop;
 use crate::event::proc::{job_control_close, job_control_init, proc_teardown};
 use crate::ex_docmd::{filetype_maybe_enable, filetype_plugin_enable};
 use crate::ex_getln::cmdline_init;
@@ -104,7 +104,7 @@ use crate::winlayer::{Win, first_window, windows};
 ///
 /// Exported (`harness.rs`): the unit tests build an editor without a `main`.
 pub fn event_init() {
-    main_loop_init();
+    eventloop::init();
     job_control_init();
     env_init();
     RESIZE_EVENTS.set(Some(ChildQueue::of_main_loop()));
@@ -121,13 +121,13 @@ pub fn event_init() {
 /// Answers whether it came down cleanly; [`os_exit`] turns a `false` into a
 /// non-zero exit status.
 pub(crate) fn event_teardown() -> bool {
-    if !main_loop_is_up() {
+    if !eventloop::is_up() {
         // Never came up; there is nothing to drain.
         input_stop();
         return true;
     }
     // Drain what is already queued before pulling the loop out.
-    main_loop_drain();
+    eventloop::drain();
     input_stop();
     server_teardown();
     channel_teardown();
@@ -136,7 +136,7 @@ pub(crate) fn event_teardown() -> bool {
     signal_teardown();
     terminal_teardown();
     job_control_close();
-    main_loop_close(true)
+    close_main_loop()
 }
 
 /// The initialisation that has to happen before the command line is even

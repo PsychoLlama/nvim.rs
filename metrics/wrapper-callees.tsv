@@ -17,7 +17,7 @@ count	callee	no_raw	defs	def
 5	.address	1	1	crates/nvim/src/event/socket/mod.rs
 5	.as_mut	0	0	
 5	.next_arg::<::core::ffi::c_ulong>	0	0	
-5	Handle::new	0	1	crates/nvim/src/event/time.rs
+5	Handle::new	0	1	crates/eventloop/src/timer.rs
 5	NonNull::new_unchecked	0	0	
 5	read_at	0	1	crates/slot/src/guards.rs
 4	.ml_unlent	1	1	crates/nvim/src/winlayer/deref.rs
@@ -58,7 +58,7 @@ count	callee	no_raw	defs	def
 2	.open	1	2	
 2	DictRef::owning	0	1	crates/nvim/src/eval/typval/handle.rs
 2	File::from_raw_fd	0	0	
-2	RawEvent::event	0	1	crates/nvim/src/event/loop.rs
+2	RawEvent::event	0	1	crates/eventloop/src/lib.rs
 2	Stack::entry	0	1	crates/luajit/src/stack/dispatch.rs
 2	Watcher::new	0	1	crates/nvim/src/event/socket/mod.rs
 2	_exit	0	0	
@@ -99,7 +99,7 @@ count	callee	no_raw	defs	def
 2	uv_signal_start	0	0	
 2	uv_signal_stop	0	0	
 2	uv_tty_set_mode	0	0	
-2	watcher_of	0	1	crates/nvim/src/event/signal.rs
+2	watcher_of	0	1	crates/eventloop/src/signal.rs
 2	word_at	0	1	crates/slot/src/lib.rs
 2	write	0	0	
 2	wstream_write	0	1	crates/nvim/src/event/wstream.rs

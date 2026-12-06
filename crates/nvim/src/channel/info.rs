@@ -17,7 +17,6 @@ use crate::channel::defs::{ChannelStream, ChannelStreamType};
 use crate::eval::encode::encode_tv2json;
 use crate::eval::{eval_source_name_line, get_v_event, restore_v_event};
 use crate::event::proc::proc_is_stopped;
-use crate::event_queue::put_id_event_on_main_loop;
 use crate::log::{LOGLVL_INF, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::os::libc::uint64_t;
@@ -25,6 +24,7 @@ use crate::registry::SlotTable;
 use crate::terminal::terminal_buf;
 use crate::types::{ApiDict, ApiString, Array, Integer, Object, SaveVEvent, TypVal, VAR_DICT};
 use crate::winlayer::Buf;
+use eventloop::queue::put_id_event_on_main_loop;
 
 use super::{ChannelRef, channel_decref, with_channel};
 

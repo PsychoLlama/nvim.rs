@@ -32,7 +32,6 @@
 #![allow(unsafe_code)]
 
 use crate::ascii::ESC;
-use crate::event::r#loop::{main_uv_loop, schedule_fast_job};
 use crate::event::rstream::Arrived;
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::message_fmt::msg_bytes;
@@ -54,6 +53,7 @@ use ::terminfo::Entry;
 use ::termkey::{Canon, EventKind, Flags, Key, Read, Reader, UnknownCsi};
 use core::ffi::{CStr, c_int};
 use core::fmt::Write;
+use eventloop::schedule_fast_job;
 use uv::{uv_close, uv_timer_get_due_in, uv_timer_init, uv_timer_start, uv_timer_stop};
 use uv::{uv_handle_t, uv_timer_t};
 
@@ -157,8 +157,8 @@ pub fn tinput_init(input: &mut TermInput, handles: &Handles, ti: &Entry) {
 
     // SAFETY: the editor's loop, and the TUI's own two timers.
     unsafe {
-        uv_timer_init(main_uv_loop(), handles.input_timer());
-        uv_timer_init(main_uv_loop(), handles.bg_query_timer());
+        uv_timer_init(eventloop::uv_loop(), handles.input_timer());
+        uv_timer_init(eventloop::uv_loop(), handles.bg_query_timer());
     }
 }
 

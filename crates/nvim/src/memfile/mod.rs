@@ -74,7 +74,6 @@ use std::fs::File;
 use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::MetadataExt as _;
 
-use crate::event::r#loop::main_loop_is_recursing;
 use crate::fileio::FileOffset;
 use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
@@ -694,7 +693,7 @@ impl MemFile {
                     if os_char_avail() {
                         break;
                     }
-                } else if !main_loop_is_recursing() {
+                } else if !eventloop::is_recursing() {
                     // May be reached on OOM inside a libuv callback, where
                     // the event loop must not be re-entered.
                     os_breakcheck();

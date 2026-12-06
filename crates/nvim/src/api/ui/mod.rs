@@ -37,7 +37,6 @@ use crate::api::private::validate::{err_bad_number, err_bad_value, err_expected}
 use crate::api_error;
 use crate::autocmd::{do_autocmd_focusgained, may_trigger_vim_suspend_resume};
 use crate::channel::CHAN_STDIO;
-use crate::event::r#loop::{Drain, wait_on_main_loop};
 use crate::grid::DEFAULT_GRID_HANDLE;
 use crate::memory::XString;
 use crate::msgpack_rpc::channel::note_ui_attached;
@@ -60,6 +59,7 @@ use crate::ui::{
     ui_is_attached, ui_refresh, ui_set_ext_option, with_ui,
 };
 use core::ffi::CStr;
+use eventloop::Drain;
 
 /// Why a call that needs the UI on `chan_id` cannot have it.
 fn not_attached(chan_id: u64) -> Error {
@@ -96,7 +96,7 @@ pub fn remote_ui_disconnect(channel_id: u64, send_error_exit: bool) -> Result<()
 /// Used at startup by `--embed` without `--headless`, where the editor must
 /// not draw anything until it knows the terminal size.
 pub fn remote_ui_wait_for_attach() {
-    wait_on_main_loop(Drain::Events, -1, || ui_active() != 0);
+    eventloop::wait(Drain::Events, -1, || ui_active() != 0);
 }
 
 /// Attaches the calling channel as a UI of `width` by `height` cells.

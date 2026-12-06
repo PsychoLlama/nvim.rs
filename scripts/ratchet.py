@@ -1003,6 +1003,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/globalcell/src/",
     "crates/slot/src/",
     "crates/luajit/src/",
+    "crates/eventloop/src/",
 )
 
 
@@ -1163,8 +1164,10 @@ PERIMETER = {
     "trees, queries and cursors are opaque C objects with C lifetimes",
     "crates/uv/src/ffi.rs": "libuv's C API, declared: the one `extern` block "
     "every `uv_*` call in the tree resolves through",
-    "crates/nvim/src/event/": "libuv: the loop, streams, timers, signals and "
-    "processes are C objects registered by address",
+    "crates/eventloop/src/": "libuv: the loop, its timers and its signal "
+    "watchers are C objects registered by address",
+    "crates/nvim/src/event/": "libuv: streams and processes are C objects "
+    "registered by address",
     "crates/nvim/src/os/": "the operating system: syscalls through libc and "
     "libuv, the PTY, spawning a child, the environment",
     "crates/nvim/src/tui/tui.rs": "the terminal's lifecycle: the output "

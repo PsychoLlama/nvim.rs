@@ -15,13 +15,13 @@ use std::io::Write;
 use std::sync::atomic::Ordering;
 
 use super::{IN_FAST_CALLBACK, IN_SCRIPT, LUA_ERRMEM, LUVF_CALLBACK_NOEXIT};
-use crate::event_queue::put_job_on_main_loop;
 use crate::guard::Depth;
 use crate::message::E_OUTOFMEM;
 use crate::message_fmt::{msg_bytes_opt, report_emsg_multiline};
 use crate::os::cshim::gettext;
 use crate::startup::preserve_exit;
 use crate::tr_c;
+use eventloop::queue::put_job_on_main_loop;
 use luajit::ffi::LUA_MULTRET;
 use luajit::stack::{At, Kind, LuaFailed, Stack};
 

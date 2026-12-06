@@ -30,9 +30,7 @@ use crate::channel::defs::CallbackReader;
 use crate::channel::open::JobOptions;
 use crate::channel::{channel_connect, channel_job_start};
 use crate::cursor_shape::SHAPE_IDX_COUNT;
-use crate::event::r#loop::{Drain, wait_on_main_loop};
 use crate::event::socket::socket_address_is_tcp;
-use crate::event_queue::put_job_on_fast_events;
 use crate::global_cell::GlobalCell;
 use crate::highlight::HlAttrs;
 use crate::highlight::{HLATTRS_INIT, MAX_TYPENR, dict2hlattrs};
@@ -67,6 +65,8 @@ use crate::types::{
 use crate::ui::state::T_COLORS;
 use crate::ui::state::UIClientHandler;
 use core::ffi::{CStr, c_int};
+use eventloop::Drain;
+use eventloop::queue::put_job_on_fast_events;
 use std::ffi::CString;
 
 /// The descriptor the client hands the server as `STDIN_FD` when the user
@@ -278,7 +278,7 @@ pub(crate) fn ui_client_run() -> ! {
     // Never returns: the client exits from a callback, either because
     // the server said so or because the channel closed.
     loop {
-        wait_on_main_loop(Drain::Events, -1, || false);
+        eventloop::wait(Drain::Events, -1, || false);
     }
 }
 

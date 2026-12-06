@@ -271,7 +271,7 @@ pub(crate) struct TerminalPending {
     /// fully reported. `None` the rest of the time, meaning "write through".
     /// Shared with the in-flight request, which flushes it.
     pub send: RefCell<Option<std::rc::Rc<RefCell<Vec<u8>>>>>,
-    pub(crate) events: RefCell<Option<crate::event_queue::ParkingQueue>>,
+    pub(crate) events: RefCell<Option<eventloop::queue::ParkingQueue>>,
 }
 #[derive(Debug, Default)]
 pub(crate) struct TerminalCursor {

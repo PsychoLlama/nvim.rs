@@ -8,20 +8,18 @@
 //! the watcher.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/eventloop/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
 
-use crate::event::r#loop::main_uv_loop;
-use crate::event::objects::Event;
-use crate::event_queue;
+use crate::{Event, live_uv_loop, queue};
 use uv::{uv_close, uv_signal_init, uv_signal_start, uv_signal_stop};
 use uv::{uv_handle_t, uv_signal_t};
 
 /// What a watcher's owner is told: the signal that arrived.
-pub(crate) type SignalCallback = fn(c_int);
+pub type SignalCallback = fn(c_int);
 
 /// Where a watcher is in its life with libuv.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +66,7 @@ impl core::fmt::Debug for SignalWatcher {
 
 impl SignalWatcher {
     /// A watcher libuv has not been given.
-    pub(crate) const fn unopened() -> Self {
+    pub const fn unopened() -> Self {
         // SAFETY: a libuv handle is plain C data -- pointers, integers and
         // `Option`s of function pointers -- for all of which all-zero is the
         // state `uv_signal_init` starts from.
@@ -98,7 +96,7 @@ impl SignalWatcher {
         unsafe { (*self.0.get()).state = state };
     }
 
-    /// Register the watcher with the editor's loop, stopped.
+    /// Register the watcher with the loop, stopped.
     ///
     /// # Panics
     /// When the watcher is open, or still closing.
@@ -107,15 +105,15 @@ impl SignalWatcher {
     /// The watcher stays at this address, alive, until its close callback
     /// has run (after [`SignalWatcher::close`] and the loop turn that
     /// finishes it).
-    pub(crate) unsafe fn open(&self) {
+    pub unsafe fn open(&self) {
         assert!(
             self.state() == State::Unregistered,
             "a signal watcher is opened only when libuv is done with it"
         );
-        // SAFETY: the editor's loop, live for the process, and the
+        // SAFETY: the loop, live for the process, and the
         // watcher's own handle, which the caller keeps in place.
         unsafe {
-            uv_signal_init(main_uv_loop(), self.uv());
+            uv_signal_init(live_uv_loop(), self.uv());
             (*self.uv()).data = self.0.get().cast();
         }
         self.set_state(State::Open);
@@ -125,7 +123,7 @@ impl SignalWatcher {
     ///
     /// # Panics
     /// When the watcher is not open.
-    pub(crate) fn start(&self, cb: SignalCallback, signum: c_int) {
+    pub fn start(&self, cb: SignalCallback, signum: c_int) {
         assert!(
             self.state() == State::Open,
             "a signal watcher is opened before it is started"
@@ -137,7 +135,7 @@ impl SignalWatcher {
     }
 
     /// Stop listening; does nothing unless the watcher is open.
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         if self.state() == State::Open {
             // SAFETY: the watcher's own handle, open.
             unsafe { uv_signal_stop(self.uv()) };
@@ -146,7 +144,7 @@ impl SignalWatcher {
 
     /// Close the handle; does nothing unless the watcher is open. libuv is
     /// done with it after the loop turn that runs its close callback.
-    pub(crate) fn close(&self) {
+    pub fn close(&self) {
         if self.state() == State::Open {
             self.set_state(State::Closing);
             // SAFETY: the watcher's own handle, open until this call.
@@ -177,10 +175,7 @@ unsafe extern "C" fn signal_watcher_cb(handle: *mut uv_signal_t, _signum: c_int)
     // while it runs this callback.
     let (cb, signum) = unsafe { ((*watcher.0.get()).cb, (*watcher.uv()).signum) };
     let notify = cb.expect("a started watcher has a callback");
-    event_queue::put(
-        event_queue::FAST,
-        Event::Job(Box::new(move || notify(signum))),
-    );
+    queue::put(queue::FAST, Event::Job(Box::new(move || notify(signum))));
 }
 
 /// libuv: the handle is closed, and libuv is done with the watcher.

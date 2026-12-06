@@ -32,10 +32,7 @@ use crate::ascii::CTRL_C;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::DID_CURSORHOLD;
 use crate::autocmd::{fire_autocmds, trigger_cursorhold};
-use crate::event::r#loop::{Drain, poll_main_loop, wait_on_main_loop};
-use crate::event::objects::Event;
 use crate::event::rstream::{Arrived, ReadStream};
-use crate::event_queue::{self, ChildQueue, QueueId, queue_in};
 use crate::getchar::state::{CTRL_C_INTERRUPTS, GOT_INT, MAPPED_CTRL_C, TYPEBUF_WAS_FILLED};
 use crate::getchar::{before_blocking, typebuf_changed};
 use crate::global_cell::GlobalCell;
@@ -64,6 +61,9 @@ use crate::ui::state::{COLUMNS, CURRENT_UI, ROWS};
 use crate::winlayer::Buf;
 use core::ffi::{c_int, c_uint};
 use core::ptr;
+use eventloop::Drain;
+use eventloop::Event;
+use eventloop::queue::{self as event_queue, ChildQueue, QueueId, queue_in};
 use std::sync::atomic::{AtomicI32, Ordering};
 use uv::UV_TTY;
 use uv::uv_guess_handle;
@@ -121,7 +121,7 @@ pub fn input_start() {
     // A stop's close finishes on a later loop turn, and the handle cannot
     // be opened again before then.
     if READ_STREAM.with(ReadStream::is_closing) {
-        wait_on_main_loop(Drain::Nothing, -1, || {
+        eventloop::wait(Drain::Nothing, -1, || {
             !READ_STREAM.with(ReadStream::is_closing)
         });
     }
@@ -329,7 +329,7 @@ pub(crate) fn os_breakcheck() {
     if !test_loop_up() {
         return;
     }
-    poll_main_loop(0);
+    eventloop::poll(0);
 }
 
 /// Bring the event loop up the first time a lib test polls it: nothing ran
@@ -343,7 +343,7 @@ fn test_loop_up() -> bool {
     static UP: std::sync::Once = std::sync::Once::new();
     // Initialised once and never closed.
     UP.call_once(|| {
-        crate::event::r#loop::main_loop_init();
+        eventloop::init();
         crate::event::proc::job_control_init();
     });
     true
@@ -754,7 +754,7 @@ fn inbuf_poll(ms: c_int, events: InputEvents) -> InputAvail {
     // Upstream polls with a NULL queue here, so the macro's "drain this
     // queue instead" branch is dead: `events` is only read by
     // `input_ready`.
-    wait_on_main_loop(Drain::Nothing, i64::from(ms), || {
+    eventloop::wait(Drain::Nothing, i64::from(ms), || {
         input_ready(events) || INPUT_EOF.get()
     });
     BLOCKING.set(false);

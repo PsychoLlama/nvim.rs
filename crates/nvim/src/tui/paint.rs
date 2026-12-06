@@ -15,7 +15,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::event::r#loop::{main_loop_purge, main_loop_size};
 use crate::grid::{
     SCHAR_BUF_SIZE, SCharBuf, schar_cache_clear_if_full, schar_get_ascii, schar_text,
 };
@@ -531,7 +530,7 @@ pub fn tui_raw_line(
 ///
 pub fn tui_flush(tui: &mut TUIData) {
     // The TUI runs on the editor's own loop (`TUIData::loop_0`).
-    let queued = main_loop_size();
+    let queued = eventloop::inbox_len();
     if queued > TOO_MANY_EVENTS {
         // The editor is producing updates faster than they can be drawn;
         // drawing every one of them would only fall further behind.
@@ -542,7 +541,7 @@ pub fn tui_flush(tui: &mut TUIData) {
             "TUI event-queue flooded (thread_events={}); purging",
             queued
         );
-        main_loop_purge();
+        eventloop::purge();
         tui_busy_stop(tui);
     }
 

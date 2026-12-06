@@ -10,7 +10,6 @@
 
 use crate::cmdexpand::defs::ExpandContext;
 use crate::drawscreen::state::CMDLINE_ROW;
-use crate::event_queue::ChildQueue;
 use crate::ex_getln::getcmdline_prompt;
 use crate::getchar::state::{MAPPED_CTRL_C, MOD_MASK};
 use crate::getchar::{fix_input_buffer, merge_modifiers};
@@ -35,6 +34,7 @@ use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_flush, ui_has};
 use crate::{cstr, formatted};
 use core::ffi::{CStr, c_int};
+use eventloop::queue::ChildQueue;
 
 /// The unset callback, as `CALLBACK_NONE`.
 const CALLBACK_NONE: Callback = Callback::None;

@@ -27,7 +27,6 @@ use core::ffi::{CStr, c_int, c_uint, c_void};
 use core::{mem, ptr};
 use uv::{UV_EACCES, UV_EADDRINUSE, UV_EINVAL, UV_ENOENT};
 
-use crate::event::r#loop::{Drain, main_uv_loop, wait_on_main_loop};
 use crate::event::objects::Stream;
 use crate::event::rstream::ReadStream;
 use crate::event::socket::address::{Endpoint, InvalidPort, tcp_host_end};
@@ -38,6 +37,7 @@ use crate::os::fs::{os_remove, os_strerror, path_exists};
 use crate::os::libc::sa_family_t;
 use crate::path::tail_index;
 use ::libc::ntohs;
+use eventloop::Drain;
 use std::ffi::CString;
 use uv::{
     addrinfo, sockaddr, uv_connect_t, uv_getaddrinfo_t, uv_handle_t, uv_pipe_t, uv_stream_t,
@@ -90,7 +90,7 @@ impl Lookup {
         // SAFETY: the editor's loop, a request on this frame that libuv fills
         // before returning (no callback), and strings the caller holds.
         let result = unsafe {
-            let (uv, node) = (main_uv_loop(), host.as_ptr());
+            let (uv, node) = (eventloop::uv_loop(), host.as_ptr());
             uv_getaddrinfo(uv, &raw mut request, None, node, service, &raw const hints)
         };
         if result == 0 {
@@ -299,7 +299,7 @@ impl Listener {
         // SAFETY: the box, leaked here and freed by `close_cb` once libuv is
         // done with its handle.
         let watcher = unsafe { Watcher::new(Box::into_raw(watcher)) };
-        let uv_loop = main_uv_loop();
+        let uv_loop = eventloop::uv_loop();
         if tcp {
             // SAFETY: the editor's loop and the watcher's own handle, which
             // never moves.
@@ -472,11 +472,11 @@ fn rebind_stale_socket(watcher: Watcher, failure: c_int) -> c_int {
         (*handle).data = closed.as_ptr().cast();
         uv_close(handle.cast(), Some(early_server_close_cb));
     }
-    wait_on_main_loop(Drain::Nothing, -1, || closed.get());
+    eventloop::wait(Drain::Nothing, -1, || closed.get());
 
     // SAFETY: a fresh handle in the closed one's place, on the editor's loop.
     unsafe {
-        uv_pipe_init(main_uv_loop(), handle, 0);
+        uv_pipe_init(eventloop::uv_loop(), handle, 0);
         (*handle).data = watcher.as_ptr().cast();
     }
     watcher.bind_pipe().err().unwrap_or(0)
@@ -498,7 +498,7 @@ fn socket_alive(address: &CStr) -> bool {
     let closed = Cell::new(false);
     stream.set_internal_close_cb(Some(connect_close_cb), closed.as_ptr().cast());
     may_close(stream.conn());
-    wait_on_main_loop(Drain::Nothing, -1, || closed.get());
+    eventloop::wait(Drain::Nothing, -1, || closed.get());
     true
 }
 
@@ -521,7 +521,7 @@ impl Incoming<'_> {
     pub(in crate::event) unsafe fn accept(&self, stream: &ReadStream) -> c_int {
         let watcher = self.watcher;
         let conn = stream.conn();
-        let uv_loop = main_uv_loop();
+        let uv_loop = eventloop::uv_loop();
         let client: *mut uv_stream_t = if watcher.is_tcp() {
             // SAFETY: the caller's stream, on the editor's loop.
             unsafe {
@@ -581,7 +581,7 @@ pub(crate) unsafe fn socket_connect(
     timeout: c_int,
 ) -> Result<(), &'static CStr> {
     let conn = stream.conn();
-    let uv_loop = main_uv_loop();
+    let uv_loop = eventloop::uv_loop();
 
     let lookup = if is_tcp {
         let bytes = address.to_bytes();
@@ -638,7 +638,7 @@ pub(crate) unsafe fn socket_connect(
         closed.set(false);
         status.set(1);
 
-        wait_on_main_loop(Drain::Nothing, i64::from(timeout), || status.get() != 1);
+        eventloop::wait(Drain::Nothing, i64::from(timeout), || status.get() != 1);
         if status.get() == 0 {
             settled = Ok(());
             break;
@@ -647,7 +647,7 @@ pub(crate) unsafe fn socket_connect(
         may_close(conn);
         // Wait for the close callback before retrying or returning: `stream`
         // may be on the caller's stack.
-        wait_on_main_loop(Drain::Nothing, -1, || closed.get());
+        eventloop::wait(Drain::Nothing, -1, || closed.get());
     }
 
     conn.set_internal_close_cb(None);

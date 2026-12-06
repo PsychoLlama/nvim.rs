@@ -5,6 +5,7 @@ resolver = "3"
 members = [
   "crates/cjson",
   "crates/errorformat",
+  "crates/eventloop",
   "crates/fuzzy",
   "crates/globalcell",
   "crates/keys",

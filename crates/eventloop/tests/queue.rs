@@ -1,27 +1,18 @@
-//! The editor's layer over its queue table: events run, moved and purged,
+//! The layer over the queue table: events run, moved and purged,
 //! and a parent's hook run once the table is released. The queue's own
 //! ordering is `nvim-multiqueue`'s to test (`crates/multiqueue/tests`).
 //! An event is labelled by the first id of an id event.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(miri)]
 use std::sync::{Mutex, MutexGuard};
 
-use neovim::event::objects::Event;
-use neovim::event_queue::{
+use eventloop::Event;
+use eventloop::queue::{
     QueueId, free, is_empty, move_events, new_child, new_parent, process, purge, put, size, take,
 };
 
-/// The queue table is the editor's, process-wide, and `cargo test` runs
-/// cases in parallel: every case here holds this for its whole length.
-#[cfg(not(miri))]
-fn exclusive() -> impl Sized {
-    crate::support::editor_lock()
-}
-
-/// Under Miri nothing brings the editor up, and only these cases reach the
-/// queue table.
-#[cfg(miri)]
+/// The queue table is process-wide, and `cargo test` runs cases in
+/// parallel: every case here holds this for its whole length.
 fn exclusive() -> MutexGuard<'static, ()> {
     static QUEUES: Mutex<()> = Mutex::new(());
     QUEUES.lock().unwrap_or_else(|e| e.into_inner())

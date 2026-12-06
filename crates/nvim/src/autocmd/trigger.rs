@@ -14,7 +14,6 @@ use super::*;
 use crate::buffer::BufRef;
 use crate::charset::skip;
 use crate::drawscreen::NO_SCREEN;
-use crate::event_queue::{put_job_in, put_job_on_main_loop};
 use crate::guard::Depth;
 use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
@@ -25,6 +24,7 @@ use crate::types::Failed;
 use crate::types::TypVal;
 use crate::winlayer::Win;
 use crate::winlayer::{Buf, buffers};
+use eventloop::queue::{put_job_in, put_job_on_main_loop};
 
 /// `:doautocmd [group] {event} [fname]`, for each of the comma-separated
 /// events named.

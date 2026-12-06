@@ -51,8 +51,6 @@ use crate::drawscreen::redraw_buf_line_later;
 use crate::eval::typval::DictRef;
 use crate::eval::vars::globvar_dict;
 use crate::eval::{get_v_event, restore_v_event};
-use crate::event::objects::Event;
-use crate::event_queue::{self, ParkingQueue, put_id_event_on_main_loop};
 use crate::highlight::{HlAttrFlags, hl_combine_attr, hl_get_term_attr};
 use crate::highlight::{HlAttrs, RgbValue};
 use crate::highlight_group::name_to_color;
@@ -72,6 +70,8 @@ use crate::types::{
 };
 use crate::winlayer::{self, Buf, Win, tab_windows, windows};
 use core::ffi::{CStr, c_int};
+use eventloop::Event;
+use eventloop::queue::{self as event_queue, ParkingQueue, put_id_event_on_main_loop};
 use vterm::{ColorKind, CursorShape, Damage, Prop, Underline};
 
 use scrollback::{fetch_cell, refresh_scrollback, term_may_alloc_scrollback};

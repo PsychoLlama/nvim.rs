@@ -24,9 +24,7 @@
 // Unsafe perimeter: the `tui/{tui,input,output,events}.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::r#loop::{Drain, main_uv_loop, poll_main_loop, wait_on_main_loop};
 use crate::event::rstream::ReadStream;
-use crate::event::signal::SignalWatcher;
 use crate::event::stream::stream_set_blocking;
 use crate::global_cell::GlobalCell;
 use crate::highlight::{HlAttrFlags, HlAttrs};
@@ -59,6 +57,8 @@ use ::terminfo::{Builtin, Cap, Entry};
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_int};
 use core::marker::PhantomPinned;
+use eventloop::Drain;
+use eventloop::signal::SignalWatcher;
 use std::borrow::Cow;
 use std::pin::Pin;
 use uv::UV_EINTR;
@@ -273,7 +273,7 @@ impl Tui {
             let timer = tui.handles.startup_delay_timer();
             // SAFETY: as above, for the startup timer.
             unsafe {
-                uv_timer_init(main_uv_loop(), timer);
+                uv_timer_init(eventloop::uv_loop(), timer);
                 uv_timer_start(timer, Some(after_startup_cb), STARTUP_DELAY_MS, 0);
             }
         });
@@ -288,7 +288,7 @@ impl Tui {
     /// — including the one that stops this TUI when its channel is already
     /// at EOF — so the caller has to have published the TUI first.
     pub fn wait_ready(&self) -> TuiStart {
-        poll_main_loop(1);
+        eventloop::poll(1);
         read_tui(|tui| TuiStart {
             width: tui.width,
             height: tui.height,
@@ -669,7 +669,7 @@ fn tui_stop() {
         return;
     }
     let answered = || read_tui(|tui| tui.stopped || tui.handles.input_at_eof());
-    wait_on_main_loop(Drain::Events, DA1_TIMEOUT_MS, answered);
+    eventloop::wait(Drain::Events, DA1_TIMEOUT_MS, answered);
     with_tui(|tui| {
         if !tui.stopped && !tui.handles.input_at_eof() {
             logmsg!(

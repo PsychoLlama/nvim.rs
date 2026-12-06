@@ -74,7 +74,6 @@ mod message_oracle;
 mod mouse;
 mod r#move;
 mod msgpack;
-mod multiqueue;
 mod namespace;
 mod normal;
 mod options;

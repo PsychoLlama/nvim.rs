@@ -12,7 +12,6 @@
 use crate::autocmd::apply_autocmds;
 use crate::autocmd::defs::AutoEvent;
 use crate::eval::vars::set_vim_var_nr;
-use crate::event::signal::SignalWatcher;
 use crate::ex_cmds2::autowrite_all;
 use crate::global_cell::GlobalCell;
 use crate::log::{LOGLVL_ERR, LOGLVL_INF, logmsg};
@@ -26,6 +25,7 @@ use crate::winlayer::Buf;
 use ::libc::{pthread_sigmask, sigemptyset, sigset_t};
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use eventloop::signal::SignalWatcher;
 
 // Signal numbers, for this module and for anything else that names one. Only
 // the values Linux and the BSDs agree on are listed without qualification;

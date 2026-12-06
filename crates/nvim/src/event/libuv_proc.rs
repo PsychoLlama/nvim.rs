@@ -13,13 +13,11 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::r#loop::{main_uv_loop, poll_main_loop};
 use crate::event::objects::{Command, Proc, Stream, stream_read_cb};
 use crate::event::proc::{PROC_TYPE_UV, proc_init, proc_spawn, proc_stop, proc_wait};
 use crate::event::rstream::{Arrived, rstream_init, rstream_start};
 use crate::event::stream::stream_may_close;
 use crate::event::wstream::{SharedBuffer, wstream_init, wstream_set_write_cb, wstream_write};
-use crate::event_queue::{self, ChildQueue};
 use crate::log::{LOGLVL_INF, logmsg};
 use crate::memory::cstr_vec::CStrVec;
 use crate::message_fmt::msg_cstr;
@@ -32,6 +30,7 @@ use ::libc::close;
 use core::ffi::{CStr, c_int, c_void};
 use core::ops::Deref;
 use core::ptr;
+use eventloop::queue::{self as event_queue, ChildQueue};
 use uv::{uv_close, uv_pipe, uv_pipe_open, uv_spawn};
 use uv::{
     uv_file, uv_handle_t, uv_pipe_t, uv_process_options_t, uv_process_t, uv_stdio_container_s_data,
@@ -226,7 +225,7 @@ pub unsafe fn libuv_proc_spawn(uvproc: *mut LibuvProc) -> c_int {
     // SAFETY: the child's loop, its own process handle, and options that
     // point into this frame and the child's command, both live until the
     // call returns.
-    let status = unsafe { uv_spawn(main_uv_loop(), uvproc.handle(), &raw const opts) };
+    let status = unsafe { uv_spawn(eventloop::uv_loop(), uvproc.handle(), &raw const opts) };
     if status == 0 {
         uvproc.set_proc_pid(uvproc.uv.pid);
     } else {
@@ -357,7 +356,7 @@ pub(crate) fn run_to_exit(
     let status = unsafe { proc_spawn(proc, has_input, true, true) };
     if status != 0 {
         // Let the spawn's closes finish.
-        poll_main_loop(0);
+        eventloop::poll(0);
         return ChildRun::NotStarted(status);
     }
 

@@ -29,9 +29,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::UI_CLIENT_CHANNEL_ID;
 use super::exit::{abandon_loans, begin_emergency_exit, preserve_swap_files, restore_stdin};
-use crate::event::r#loop::schedule_fast_job;
 use crate::global_cell::emergency;
 use crate::ui_client::ui_client_stop;
+use eventloop::schedule_fast_job;
 
 /// The thread that installed the hook: the main thread, the only one that
 /// may touch editor state. Kept here rather than asked of

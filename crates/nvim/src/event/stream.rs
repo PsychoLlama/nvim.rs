@@ -19,7 +19,6 @@
 // Unsafe perimeter: the `event/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::r#loop::main_uv_loop;
 use crate::event::objects::Stream;
 use crate::log::{LOGLVL_DBG, LOGLVL_WRN, logmsg};
 use crate::message_fmt::msg_addr;
@@ -33,34 +32,7 @@ use uv::{
 };
 use uv::{uv_handle_t, uv_idle_t, uv_loop_t, uv_pipe_t, uv_stream_t, uv_tcp_t};
 
-/// Field writers for a handle over an object libuv holds by address.
-///
-/// The handles below are `Copy` wrappers of a raw pointer, and none of them
-/// is `DerefMut`: a `&mut` to a registered stream, loop, child or watcher is
-/// what `mem::swap` needs to move one out from under libuv, and two copies
-/// of a handle would each hand one out. A writer stores one field in place
-/// through the wrapped pointer instead, so no `&mut` to the object exists.
-/// Reads still go through `Deref`.
-///
-/// `$handle` is a tuple struct over `*mut T` built by an `unsafe fn new`
-/// whose promise is that `T` is live; each line names the writer, its
-/// visibility, the field path and its type.
-macro_rules! field_writers {
-    ($handle:ty { $($vis:vis fn $name:ident => $($field:ident).+ : $ty:ty;)* }) => {
-        impl $handle {
-            $(
-                #[doc = concat!("Store `", stringify!($($field).+), "` in place.")]
-                $vis fn $name(self, value: $ty) {
-                    // SAFETY: the promise made at construction: the object
-                    // is live. A place write through the wrapped pointer
-                    // makes no reference to it.
-                    unsafe { (*self.0).$($field).+ = value }
-                }
-            )*
-        }
-    };
-}
-pub(super) use field_writers;
+pub(super) use eventloop::field_writers;
 
 /// A stream, reached through the raw pointer libuv keeps in its handle's
 /// `data` field.
@@ -196,7 +168,7 @@ pub unsafe fn stream_init(stream: *mut Stream, fd: c_int, uvstream: *mut uv_stre
     let stream = unsafe { Conn::new(stream) };
     stream.set_uvstream(uvstream);
     if fd >= 0 {
-        let uv_loop = main_uv_loop();
+        let uv_loop = eventloop::uv_loop();
         stream.set_fd(fd);
         let handle_type = uv_guess_handle(fd);
         if handle_type == UV_FILE {
