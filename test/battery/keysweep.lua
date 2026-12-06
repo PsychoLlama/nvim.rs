@@ -2045,8 +2045,16 @@ section('complete-types', function()
     'syntime', 'tag', 'tag_listfiles', 'user', 'var',
   }
   for _, kind in ipairs(TYPES) do
-    complist('type ' .. kind .. ' <empty>', '', kind)
-    complist('type ' .. kind .. ' a', 'a', kind)
+    if kind == 'user' then
+      -- The answer is the host's account list, which an OS update changes
+      -- under a cached baseline (a new system user did): ask only for the
+      -- one account every host has.
+      complist('type user roo', 'roo', kind)
+      evalp('type user <empty> has root', 'index(getcompletion("", "user"), "root") >= 0')
+    else
+      complist('type ' .. kind .. ' <empty>', '', kind)
+      complist('type ' .. kind .. ' a', 'a', kind)
+    end
   end
   -- The two types that need a function argument, plus the rejections.
   complist('type custom', '', 'custom,ProbeCustomL')
