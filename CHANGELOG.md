@@ -6,30 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+Much of the editor moved into standalone crates, with no intended change in behaviour.
+
 ### Changed
 
-- The diff engine (libxdiff) is a crate of its own, `nvim-xdiff`: safe Rust with no dependencies, taking two texts and its options and answering line-range hunks or a unified diff. Which bytes are whitespace is the caller's table rather than a read of the C locale.
-- The terminal emulator behind `:terminal` (libvterm) is a crate of its own, `nvim-vterm`, with no dependencies: what it cannot know about text — how codepoints cluster, how wide a cluster is, what a cell stores for one — it asks its host through a `Glyphs` trait instead of reading the editor's options and glyph cache. Its API is Rust's rather than libvterm's: `Terminal`, `Cell`, `Color` and the rest without the `VTerm` prefix, properties, pen attributes and keys as enums that carry their values (`Prop`, `Attr`, `Key`), and reads that return what they found (`cell(pos) -> Option<Cell>`).
-- Unicode text primitives are a crate of their own, `nvim-unicode`: the lenient six-byte UTF-8 codec, `Codepoint`, grapheme clusters, case folding, width classes and the utf8proc tables. What depends on settings stays in the editor: case mapping ('casemap', the locale) is a `CaseMap` trait on `Codepoint`, display width applies 'ambiwidth'/'emoji'/`setcellwidths()` to the crate's width class, and Arabic's lam-alef join is passed to the cluster readers.
-- The two regexp engines are a crate of their own, `nvim-regexp`, depending only on `nvim-unicode` and the new `nvim-pos` (line and column numbers): what a match needs from an editor it asks a `Host` trait, and a `Regex` type matches Vim patterns against plain strings with no editor at all.
-- The terminal key parser is a crate of its own, `nvim-termkey`: a `Reader` that is pushed bytes and read for `Key`s (an enum of characters, named keys, mouse events, reports and control strings, borrowing the reader), in place of libtermkey's key record and result codes.
-- Terminal descriptions are a crate of their own, `nvim-terminfo`, with no dependencies: the system terminfo database (`Description`), the built-in fallbacks and the working subset a screen painter keeps (`Entry`, indexed by a `Cap` enum), and `tparm` as `expand`/`expand_into`.
-- Keys and their `<>` notation are a crate of their own, `nvim-keys`, depending only on `nvim-unicode`: `Key`, `SpecialKey` and `ModMask`, reading and writing `<C-S-Up>`, `replace_termcodes`, and the `K_SPECIAL` byte encoding, with no editor. What only an editor knows ('isprint', the running script for `<SID>`, the leader keys) it asks a `Host` trait, and what it refuses is an error value rather than a message.
-- The expression parser behind `nvim_parse_expression()` and command-line expression highlighting is a crate of its own, `nvim-vimlexpr`, depending only on `nvim-unicode` and `nvim-keys`: tokens and nodes are enums (`TokenKind`, `NodeKind`) over an `Ast` arena, errors are untranslated message ids with a position, highlight groups are an enum, and the lexer is usable alone. Vim's number-literal reader (`vim_str2nr`) moved with it as `vimlexpr::number`.
-- The MessagePack codec (libmpack) is a crate of its own, `nvim-msgpack`, with no dependencies: a `Token` enum that carries its value, a `Reader` and `Writer` over input and output that arrive in pieces, the object walk (`Parser`), and msgpack-RPC envelopes (`rpc::Session`). `vim.mpack.Unpacker` no longer crashes on a string nested exactly as deep as its parser (upstream segfaults).
-- The extmark tree is a crate of its own, `nvim-marktree`, with no dependencies: `MarkTree<P>` is generic over what a mark carries, and of a key's flag word it owns six bits and counts the other ten (tags) without knowing what they mean; the editor says they are decoration kinds. Walks are methods on the tree taking a detached `Cursor`, and lookups answer `Option`s.
-- `'errorformat'` is a crate of its own, `nvim-errorformat`, depending only on `nvim-regexp`: `Errorformat::compile` translates the option and `parse_line` matches a line into plain `Fields`, with the regexp engine (`Engine`) and the files, buffers, directory stack and list (`Host`) left to the caller; `Plain` is both for a caller with no editor. A `%O`/`%P`/`%Q` format whose `%r` tail is the whole line now acts once, where it used to act twice on a line read with its newline.
-- Fuzzy matching is a crate of its own, `nvim-fuzzy`, depending only on `nvim-unicode`: `find` scores a pattern against a candidate, both as codepoints, and answers the score with the positions behind it or `None`; case and what a word is are a `CharClass` the editor answers from 'casemap' and 'iskeyword'.
-- The type-stable slot pools are a crate of their own, `nvim-slot`, depending only on `nvim-globalcell`: `SlotPool`, the generation-checked `SlotRef` and its counted guards, and the id tables built on them. The editor's handles over a pool's types (`Op`, `FcId`, `CondId`, `ExcId`, `QfId`) are newtypes now, not aliases.
-- libuv's bindings are a crate of their own, `nvim-uv`, depending only on `libc`: the declarations, the struct layouts (checked against the linked library's own sizes) and the error names. It links the library, so the editor's build script no longer does.
-- The two-level event queue is a crate of its own, `nvim-multiqueue`, with no dependencies: `Queues<E>` is a value generic over its event, and the editor keeps one in a cell with its main and fast queues reserved.
-- The event loop is a crate of its own, `nvim-eventloop`, over `nvim-uv`, `nvim-multiqueue` and `nvim-globalcell`: the one libuv loop and its poll, the main and fast queues with their owners and job helpers, timers, signal watchers and the inbox other threads post to. Streams, sockets and child processes stay in the editor and register their handles with `eventloop::uv_loop()`; job control keeps its own child list and handles.
-- `GlobalCell` is a crate of its own, `nvim-globalcell`, depending only on `nvim-mainthread`: the checked cell, its borrow-conflict reports and the emergency exit. Field selectors and `state_record!` stay in the editor, whose `global_cell.rs` holds no unsafe code now.
-- LuaJIT's bindings and the typed stack are a crate of their own, `nvim-luajit`, depending only on `nvim-uv`: the C API declared (with luv's and lpeg's entry points), `Stack` with its userdata and `lua_functions!` dispatch, and the link to the three archives. The editor's counted registry references (`reference`, `take_reference`, `vim.NIL`) are a trait over `Stack`, `lua::refs::StackRefs`.
-- `vim.json` (Lua CJSON) is a crate of its own, `nvim-cjson`, depending only on `nvim-luajit`: the encoder, the decoder and the C-locale `strtod`/`%.14g` they rest on, with the tests that hold those two to libc's.
-- The `linematch` diff refinement is a crate of its own, `nvim-linematch`, with no dependencies: `align` answers a `Decision` (the set of buffers that show a line) per line of the aligned block.
-- `linematch` takes the alignment with the fewest changes of decision when several tie, as it was meant to: unrelated lines no longer get a filler line in the middle of the block.
-- `vim.diff()`: a negative `interhunkctxlen` is treated as zero.
+- Reimplemented behind crate boundaries: diff mode and `vim.diff()` (xdiff, `linematch`), `:terminal` emulation, Unicode handling (UTF-8, grapheme clusters, case, display width, Arabic shaping), both regexp engines, TUI key input and terminfo, key notation and `replace_termcodes`, `nvim_parse_expression()`, MessagePack and msgpack-RPC, extmarks, `'errorformat'`, fuzzy matching, the event loop (timers, signals, queues), the Lua bindings and `vim.json`.
+
+### Fixed
+
+- `vim.mpack.Unpacker` crashed on a string nested exactly as deep as its parser.
+- `nvim_buf_set_extmark()` on an existing mark at its current position could not change its gravity, and could misplace the mark on the next edit there.
+- `linematch` put a filler line in the middle of a block of unrelated lines.
+- `vim.diff()` with a negative `interhunkctxlen` wrote hunks whose context overlapped; it now means zero.
+- `:cfile` acted twice on a line matched by a `%O`/`%P`/`%Q` format whose `%r` tail was the whole line.
 
 ## [2026.11.24-95d83729e6]
 
