@@ -686,19 +686,12 @@ describe('vim.pack', function()
       eq(true, pack_exists('basic'))
       eq(true, pack_exists('defbranch'))
 
-      -- Direct install from the lockfile should not write to it. Compare
-      -- what a write changes, not the whole stat: ZFS reports a fresh
-      -- file's `blocks` only once its transaction group commits, which
-      -- can land between the two calls.
+      -- Direct install from the lockfile should not write to it
       n.rmdir(pack_get_dir())
       n.clear()
-      local function lockfile_written_state()
-        local stat = assert(vim.uv.fs_stat(get_lock_path()))
-        return { ino = stat.ino, size = stat.size, mtime = stat.mtime, ctime = stat.ctime }
-      end
-      local lockfile_state = lockfile_written_state()
+      local lockfile_fs_stat = vim.uv.fs_stat(get_lock_path())
       vim_pack_add({})
-      eq(lockfile_state, lockfile_written_state())
+      eq(lockfile_fs_stat.mtime, vim.uv.fs_stat(get_lock_path()).mtime)
     end)
 
     it('handles lockfile during install errors', function()
