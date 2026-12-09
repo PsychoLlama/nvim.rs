@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Integrated neovim's upstream changes from `v0.12.7`. See [release notes](https://github.com/neovim/neovim/releases/tag/v0.12.7) for what changed. Only upstream's Windows build fixes were omitted.
+
 ## [2026.12.06-317b38e729]
 
 Much of the editor moved into standalone crates, with no intended change in behaviour.
