@@ -9,7 +9,6 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::global_cell::GlobalCell;
-use core::ffi::c_char;
 
 pub(crate) static DIDSET_VIM: GlobalCell<bool> = GlobalCell::new(false);
 pub(crate) static DIDSET_VIMRUNTIME: GlobalCell<bool> = GlobalCell::new(false);
@@ -18,6 +17,3 @@ pub(crate) static DIDSET_VIMRUNTIME: GlobalCell<bool> = GlobalCell::new(false);
 pub(crate) static GLOBALDIR: GlobalCell<Option<crate::memory::XString>> = GlobalCell::new(None);
 pub(crate) static LAST_CHDIR_REASON: GlobalCell<Option<&'static ::core::ffi::CStr>> =
     GlobalCell::new(None);
-/// The Windows release `windowsversion()` reports. Nothing here writes it,
-/// so it stays the empty string a non-Windows build always answered.
-pub(crate) static WINDOWS_VERSION: [c_char; 20] = [0 as c_char; 20];

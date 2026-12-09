@@ -29,7 +29,6 @@ use crate::normal::op_pending;
 use crate::ops::cursor_pos_info;
 use crate::os::cshim::cstr_ncasecmp;
 use crate::os::env::{hostname_into, process_id};
-use crate::os::state::WINDOWS_VERSION;
 use crate::popupmenu::{pum_set_event_info, pum_visible};
 use crate::startup::{STDIN_ISATTY, STDOUT_ISATTY, starting};
 use crate::state::mode::STATE;
@@ -45,7 +44,7 @@ use crate::version::{has_nvim_version, has_vim_patch};
 use crate::window::find_tabpage;
 use crate::winlayer::{Buf, Win};
 use crate::winlayer::{TabPage, windows_in_tab};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 
 /// The features `has()` answers yes to unconditionally.
 ///
@@ -489,10 +488,9 @@ pub fn f_tabpagebuflist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncDat
 /// `visualmode([{expr}])` — the last Visual mode, cleared when `{expr}` is
 /// non-zero.
 pub fn f_visualmode(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let mode = [u8::try_from(Buf::current().b_visual_mode_eval())
-        .unwrap_or(0)
-        .cast_signed()];
-    result.write_string(Some(c_chars_until_nul(&mode)));
+    let mode = u8::try_from(Buf::current().b_visual_mode_eval()).unwrap_or(0);
+    let text: Vec<u8> = if mode == 0 { Vec::new() } else { vec![mode] };
+    result.write_string(Some(text.into()));
     if args.first().is_some_and(non_zero_arg) {
         Buf::current().set_b_visual_mode_eval(0);
     }
@@ -507,18 +505,7 @@ pub(crate) fn f_wildmenumode(_args: &[TypVal], result: &mut TypVal, _fptr: EvalF
 
 /// `windowsversion()` — always empty here; kept for scripts that ask.
 pub fn f_windowsversion(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    result.write_string(Some(c_chars_until_nul(&WINDOWS_VERSION)));
-}
-
-/// A copy of the C characters in `chars` up to the first NUL, or all of
-/// them when there is none.
-fn c_chars_until_nul(chars: &[c_char]) -> ThinCString {
-    let bytes: Vec<u8> = chars
-        .iter()
-        .take_while(|&&c| c != 0)
-        .map(|&c| c.cast_unsigned())
-        .collect();
-    bytes.into()
+    result.write_string(Some(Vec::new().into()));
 }
 
 /// `wordcount()`

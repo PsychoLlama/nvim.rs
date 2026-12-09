@@ -36,7 +36,7 @@ impl Enc {
     #[track_caller]
     fn decodes(&mut self, expected: &[u8]) {
         let want = format!("{}\n", String::from_utf8_lossy(expected));
-        assert_eq!(want, core::mem::take(&mut self.out));
+        assert_eq!(want, core::mem::take(&mut self.out), "decoder output");
     }
 }
 

@@ -58,8 +58,8 @@ impl Iconv {
         if WORKING.get() != Working::Unknown {
             return Some(descriptor);
         }
-        let mut probe = [0 as c_char; 400];
-        let mut out = probe.as_mut_ptr();
+        let mut probe = [0u8; 400];
+        let mut out = probe.as_mut_ptr().cast::<c_char>();
         let mut room = probe.len();
         // SAFETY: an open descriptor, no input, and `room` writable bytes at
         // `out`.
