@@ -562,6 +562,7 @@ mod tests {
 
     use super::*;
     use crate::global_cell::{editor_state::Held, editor_state_lock};
+    use crate::keycodes::SpecialKey;
 
     #[derive(Debug)]
     struct Fresh(#[allow(dead_code, reason = "held for its drop")] Held);
@@ -645,6 +646,229 @@ mod tests {
         assert_eq!(drain(), b"ab\x16\x01c\xc2\x80\xfe\x58\xc3\xbeX");
         stuff_readbuf_one_line(b"a\rb\x1b\x80kl\n");
         assert_eq!(drain(), b"a b \x80kl ");
+    }
+
+    /// Read `n` bytes out of the read buffers.
+    fn take(n: usize) -> Vec<u8> {
+        (0..n).map(|_| read_readbuffers(true)).collect()
+    }
+
+    #[test]
+    fn without_start_stuff_text_goes_at_the_end() {
+        let _fresh = Fresh::new();
+        stuff_readbuf(b"abc");
+        assert_eq!(take(1), b"a");
+        stuff_readbuf(b"de");
+        assert_eq!(drain(), b"bcde");
+    }
+
+    #[test]
+    fn the_insertion_point_follows_the_reader_past_stuffed_text() {
+        let _fresh = Fresh::new();
+        stuff_readbuf(b"abcdef");
+        assert_eq!(take(1), b"a");
+        start_stuff();
+        stuff_readbuf(b"XY");
+        // A partial read of what was stuffed leaves the point after it.
+        assert_eq!(take(1), b"X");
+        stuff_readbuf(b"Z");
+        assert_eq!(take(3), b"YZb");
+        // Read past the stuffed text into the old: the point is the reader.
+        stuff_readbuf(b"Q");
+        stuff_readbuf(b"R");
+        assert_eq!(drain(), b"QRcdef");
+    }
+
+    #[test]
+    fn start_stuff_before_any_read_puts_text_in_front() {
+        let _fresh = Fresh::new();
+        stuff_readbuf(b"abc");
+        start_stuff();
+        stuff_readbuf(b"1");
+        stuff_readbuf(b"2");
+        // Another start_stuff rewinds the point to the reader again.
+        start_stuff();
+        stuff_readbuf(b"0");
+        assert_eq!(drain(), b"012abc");
+    }
+
+    #[test]
+    fn start_stuff_with_nothing_read_keeps_its_effect_over_reads() {
+        let _fresh = Fresh::new();
+        stuff_readbuf(b"abcd");
+        start_stuff();
+        // Reads with no stuffing between: the point stays with the reader.
+        assert_eq!(take(2), b"ab");
+        stuff_readbuf(b"X");
+        assert_eq!(drain(), b"Xcd");
+    }
+
+    #[test]
+    fn stuffing_mid_read_crosses_block_sizes() {
+        let _fresh = Fresh::new();
+        let old: Vec<u8> = (0..50u8).map(|i| b'a' + i % 26).collect();
+        for chunk in old.chunks(7) {
+            stuff_readbuf_len(chunk);
+        }
+        assert_eq!(take(3), old[..3]);
+        start_stuff();
+        let new: Vec<u8> = (0..45u8).map(|i| b'A' + i % 26).collect();
+        for chunk in new.chunks(11) {
+            stuff_readbuf_len(chunk);
+        }
+        let mut expected = new.clone();
+        expected.extend_from_slice(&old[3..]);
+        assert_eq!(drain(), expected);
+    }
+
+    #[test]
+    fn an_emptied_buffer_starts_over() {
+        let _fresh = Fresh::new();
+        stuff_readbuf(b"ab");
+        start_stuff();
+        assert_eq!(drain(), b"ab");
+        assert!(stuff_empty());
+        // start_stuff on an empty buffer changes nothing.
+        start_stuff();
+        stuff_readbuf(b"c");
+        stuff_readbuf(b"d");
+        assert_eq!(take(1), b"c");
+        stuff_readbuf(b"e");
+        assert_eq!(drain(), b"de");
+    }
+
+    #[test]
+    fn readbuf1_drains_before_readbuf2() {
+        let _fresh = Fresh::new();
+        stuff_redo_readbuf(b"rs");
+        stuff_readbuf(b"a");
+        assert!(!readbuf1_empty());
+        assert_eq!(take(2), b"ar");
+        assert!(readbuf1_empty());
+        assert!(!stuff_empty());
+        // A translation stuffed while redo is being read comes first.
+        start_stuff();
+        stuff_readbuf(b"T");
+        stuff_redo_readbuf(b"U");
+        assert_eq!(read_readbuffers(false), b'T');
+        assert_eq!(drain(), b"TUs");
+        assert!(stuff_empty());
+    }
+
+    #[test]
+    fn special_keys_stuffed_across_block_sizes() {
+        let _fresh = Fresh::new();
+        let mut expected = Vec::new();
+        for i in 0..19u8 {
+            stuff_readbuf_char(Key::byte(b'a' + i));
+            expected.push(b'a' + i);
+        }
+        // Three escaped bytes after 19: past a block's 20.
+        // U+0080: its second UTF-8 byte is the escape byte itself.
+        stuff_readbuf_char(Key::byte(K_SPECIAL));
+        expected.push(0xC2);
+        expected.extend_from_slice(&key_escape(Key::byte(K_SPECIAL)));
+        stuff_readbuf_char(Key::NUL);
+        expected.extend_from_slice(&key_escape(Key::NUL));
+        stuff_readbuf_char(Key::from_char('€'));
+        expected.extend_from_slice("€".as_bytes());
+        stuff_readbuf_number(-2_147_483_648);
+        expected.extend_from_slice(b"-2147483648");
+        assert_eq!(take(20), expected[..20]);
+        start_stuff();
+        stuff_readbuf_char(SpecialKey::Left.into());
+        let mut rest = key_escape(SpecialKey::Left.into()).to_vec();
+        rest.extend_from_slice(&expected[20..]);
+        assert_eq!(drain(), rest);
+    }
+
+    #[test]
+    fn saved_typeahead_nests_and_keeps_the_insertion_point() {
+        let _fresh = Fresh::new();
+        stuff_readbuf(b"abc");
+        stuff_redo_readbuf(b"r");
+        start_stuff();
+        assert_eq!(take(1), b"a");
+        let mut outer = TypeaheadSave::default();
+        save_typeahead(&mut outer);
+        assert!(stuff_empty());
+        stuff_readbuf(b"in");
+        assert_eq!(take(1), b"i");
+        let mut inner = TypeaheadSave::default();
+        save_typeahead(&mut inner);
+        assert!(stuff_empty());
+        stuff_readbuf(b"deep");
+        restore_typeahead(&mut inner);
+        assert_eq!(drain(), b"n");
+        restore_typeahead(&mut outer);
+        // What was saved mid-read is still read from where it was, and the
+        // insertion point is still the reader's.
+        stuff_readbuf(b"X");
+        assert_eq!(drain(), b"Xbcr");
+    }
+
+    #[test]
+    fn saved_redo_nests_as_copies() {
+        let _fresh = Fresh::new();
+        redobuff().free();
+        old_redobuff().free();
+        append_to_redobuff(b"dw");
+        reset_redobuff();
+        append_to_redobuff(b"x");
+        let mut outer = SaveRedo::default();
+        save_redobuff(&mut outer);
+        // A copy of the current one is left behind; the old one is moved.
+        assert_eq!(get_inserted().as_bytes(), b"x");
+        assert!(old_redobuff().is_empty());
+        append_to_redobuff(b"y");
+        let mut inner = SaveRedo::default();
+        save_redobuff(&mut inner);
+        assert_eq!(get_inserted().as_bytes(), b"xy");
+        append_to_redobuff(&[b'z'; 40]);
+        restore_redobuff(&mut inner);
+        assert_eq!(get_inserted().as_bytes(), b"xy");
+        restore_redobuff(&mut outer);
+        assert_eq!(get_inserted().as_bytes(), b"x");
+        assert_eq!(old_redobuff().bytes(), b"dw");
+        redobuff().free();
+        old_redobuff().free();
+    }
+
+    #[test]
+    fn redo_holds_escaped_keys_across_block_sizes() {
+        let _fresh = Fresh::new();
+        redobuff().free();
+        let mut expected = Vec::new();
+        for _ in 0..12 {
+            append_to_redobuff_char(Key::from_char('é'));
+            append_to_redobuff_char(Key::byte(K_SPECIAL));
+            append_to_redobuff_number(42);
+            expected.extend_from_slice("é".as_bytes());
+            expected.push(0xC2);
+            expected.extend_from_slice(&key_escape(Key::byte(K_SPECIAL)));
+            expected.extend_from_slice(b"42");
+        }
+        assert_eq!(get_inserted().as_bytes(), expected);
+        redobuff().free();
+        assert!(get_inserted().is_null());
+    }
+
+    #[test]
+    fn recorded_bytes_split_across_block_sizes() {
+        let _fresh = Fresh::new();
+        let mut expected = vec![b'a'; 18];
+        recordbuff().add_bytes(&expected);
+        // A special key added a byte at a time, straddling 20.
+        for &b in &key_escape(Key::byte(K_SPECIAL)) {
+            recordbuff().add_bytes(&[b]);
+        }
+        expected.extend_from_slice(&key_escape(Key::byte(K_SPECIAL)));
+        // Taking back the last add, which fits where it was added.
+        recordbuff().add_bytes(b"xyz");
+        recordbuff().delete_tail(3);
+        LAST_RECORDED_LEN.set(0);
+        assert_eq!(get_recorded(), expected);
+        assert!(recordbuff().is_empty());
     }
 
     #[test]
