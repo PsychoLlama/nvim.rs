@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2026.12.10-f22a2446cb]
+
 ### Changed
 
 - Integrated neovim's upstream changes from `v0.12.7`. See [release notes](https://github.com/neovim/neovim/releases/tag/v0.12.7) for what changed. Only upstream's Windows build fixes were omitted.
@@ -553,7 +555,8 @@ Safety foundation: make undefined behavior observable, then structurally shrink 
 
 First tagged release (unstable). The c2rust transpile of Neovim from C to Rust, made to build and pass the functional, old, and unit suites, with the CalVer release pipeline in place. The starting point: ~1.21M lines of mostly `unsafe` Rust with no user-visible change from upstream.
 
-[Unreleased]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.06-317b38e729...HEAD
+[Unreleased]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.10-f22a2446cb...HEAD
+[2026.12.10-f22a2446cb]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.06-317b38e729...2026.12.10-f22a2446cb
 [2026.12.06-317b38e729]: https://github.com/PsychoLlama/nvim.rs/compare/2026.11.24-95d83729e6...2026.12.06-317b38e729
 [2026.11.24-95d83729e6]: https://github.com/PsychoLlama/nvim.rs/compare/2026.11.23-03b1bf7c52...2026.11.24-95d83729e6
 [2026.11.23-03b1bf7c52]: https://github.com/PsychoLlama/nvim.rs/compare/2026.11.17-3c323fb9b5...2026.11.23-03b1bf7c52
