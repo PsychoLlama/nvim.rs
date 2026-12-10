@@ -15,13 +15,13 @@
 use crate::autocmd::fire_autocmds_for;
 use crate::buffer::BufFlags;
 use crate::cstr;
+use crate::dialog::{Button, DialogKind};
 use crate::env::home_to_tilde;
 use crate::ex_docmd::cmdmod_has;
 use crate::guard::{Lock, Suppress};
 use crate::mbyte::cluster_len;
 use crate::memory::ThinCString;
 use crate::memory::XString;
-use crate::message::{Button, DialogKind};
 use crate::message_fmt::msg_cstr;
 use crate::option::split_option_part;
 use crate::option::vars::P_DIR;

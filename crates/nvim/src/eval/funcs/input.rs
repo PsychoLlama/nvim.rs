@@ -6,6 +6,9 @@ use super::tv_get_buf_from_arg;
 use super::wrappers::{arg_number, arg_number_chk};
 use crate::api::vim::nvim_feedkeys;
 use crate::buffer::buf_is_prompt;
+use crate::dialog::confirm_dialog;
+use crate::dialog::prompt_for_number;
+use crate::dialog::{Button, DialogAnswer, DialogKind};
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::edit::buf_prompt_text_owned;
 use crate::eval::funcs::builtin::EvalFuncData;
@@ -17,13 +20,10 @@ use crate::getchar::state::{GOT_INT, TypeaheadSave};
 use crate::getchar::{restore_typeahead, save_typeahead};
 use crate::global_cell::GlobalCell;
 use crate::guard::Suppress;
-use crate::input::prompt_for_number;
+use crate::message::E_INVARG;
 use crate::message::msg_put_ascii;
 use crate::message::state::{LINES_LEFT, MSG_ROW, MSG_SCROLL};
-use crate::message::{Button, DialogAnswer, DialogKind, E_INVARG};
-use crate::message::{
-    confirm_dialog, emsg, msg_clr_eos, msg_ext_set_kind, msg_start, msg_str, verb_msg,
-};
+use crate::message::{emsg, msg_clr_eos, msg_ext_set_kind, msg_start, msg_str, verb_msg};
 use crate::mouse::state::MOUSE_ROW;
 use crate::narrow::{as_index, number_as_int};
 use crate::option::vars::p_verbose;

@@ -185,9 +185,9 @@ state_record! {
     /// prompt cannot truncate it away.
     pub(super) CONFIRM_MSG_USED: c_int = 0;
     /// The dialog's message text, as `display_confirm_msg` prints it.
-    pub(super) CONFIRM_MSG: Option<XString> = None;
+    pub(crate) CONFIRM_MSG: Option<XString> = None;
     /// The rendered button list, used as the command-line prompt.
-    pub(super) CONFIRM_BUTTONS: Option<XString> = None;
+    pub(crate) CONFIRM_BUTTONS: Option<XString> = None;
     /// Drop the temporary history entries before adding the next message.
     pub(super) DO_CLEAR_HIST_TEMP: bool = true;
     /// `'messagesopt'`'s flag set.

@@ -1,4 +1,6 @@
-//! `confirm()`, and the console dialog it falls back to.
+//! Asking the user: `confirm()` and the console dialog it falls back to, and
+//! the cmdline prompts ([`prompt`]) the dialog and the yes/no question read
+//! through.
 //!
 //! [`do_dialog`] renders the message plus the button list, works out the
 //! hotkey letters ([`render_buttons`]) and reads a keystroke until one of
@@ -6,14 +8,27 @@
 
 #![forbid(unsafe_code)]
 
-use super::*;
+mod prompt;
+pub(crate) use self::prompt::*;
+
+use crate::getchar::ins_char_typebuf;
 use crate::guard::{Allow, Suppress};
-use crate::input::prompt_for_key;
+use crate::highlight_group::HLF_M;
 use crate::keycodes::ModMask;
 use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{char_at, cluster_len};
+use crate::memory::XString;
+use crate::message::state::{CONFIRM_BUTTONS, CONFIRM_MSG, MSG_DIDANY, MSG_DIDOUT};
+use crate::message::{DLG_BUTTON_SEP, DLG_HOTKEY_CHAR, display_confirm_msg, msg_end_prompt};
+use crate::mouse::setmouse;
+use crate::os::cshim::gettext;
+use crate::os::input::input_available;
+use crate::startup::SILENT_MODE;
+use crate::state::mode::STATE;
 use crate::types::{Key, KeyKind};
+use crate::ui::state::UI_MESSAGES;
+use crate::ui::{ui_active, ui_has};
 use core::ffi::CStr;
 use core::num::NonZeroUsize;
 
@@ -302,17 +317,6 @@ fn msg_show_console_dialog(
     CONFIRM_BUTTONS.set(Some(XString::from_bytes(&shown)));
     display_confirm_msg();
     hotkeys
-}
-
-/// Display the `:confirm` message. Also called when the screen is resized.
-pub(crate) fn display_confirm_msg() {
-    // Avoid that 'q' at the more prompt truncates the message here.
-    let _in_use = Suppress::counter(CONFIRM_MSG_USED);
-    // A copy: showing it can redraw, and a redraw can show it again.
-    if let Some(text) = CONFIRM_MSG.with(Clone::clone) {
-        msg_ext_set_kind(c"confirm");
-        msg_str_hl(text.as_cstr(), HLF_M, false);
-    }
 }
 
 /// What a yes/no-style dialog was answered with.

@@ -9,6 +9,7 @@ use crate::charset::is_blank_line;
 use crate::cmdexpand::defs::Expand;
 use crate::cmdexpand::expand_one;
 use crate::cursor::check_cursor;
+use crate::dialog::prompt_for_input;
 use crate::drawscreen::{UPD_VALID, redraw_later};
 use crate::eval::typval::{
     callback_copy, callback_free, dict_find, dict_get_number, dict_get_string_alloc, tv_clear,
@@ -27,7 +28,6 @@ use crate::getchar::state::{GOT_INT, KEY_TYPED};
 use crate::global_cell::GlobalCell;
 use crate::guard::SECURE;
 use crate::help::help_heuristic;
-use crate::input::prompt_for_input;
 use crate::insexpand::{ins_compl_check_keys, ins_compl_interrupted};
 use crate::mark::defs::{FileMark, FileMarkView};
 use crate::mark::{fm_getname, mark_view_make, mark_view_restore, setpcmark};

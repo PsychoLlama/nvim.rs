@@ -47,6 +47,8 @@ use crate::buffer::{
 use crate::bufwrite::{WriteName, WriteRequest};
 use crate::change::unchanged;
 use crate::channel::channel_job_running;
+use crate::dialog::{Answer, DialogKind};
+use crate::dialog::{vim_dialog_yesnoallcancel, vim_dialog_yesnocancel};
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::eval::eval_call_provider;
 use crate::eval::typval::tv_list_alloc;
@@ -61,11 +63,7 @@ use crate::guard::{Allow, Suppress};
 use crate::highlight_group::HLF_W;
 use crate::memline::MlFlags;
 use crate::message::state::{MSG_COL, MSG_DIDANY, MSG_DIDOUT, MSG_ROW};
-use crate::message::{Answer, DialogKind};
-use crate::message::{
-    PromptRedraw, emsg, msg, msg_source, vim_dialog_yesnoallcancel, vim_dialog_yesnocancel,
-    wait_return,
-};
+use crate::message::{PromptRedraw, emsg, msg, msg_source, wait_return};
 use crate::message_fmt::{msg_bytes, msg_cstr_opt};
 use crate::option::vars::{p_aw, p_awa, p_confirm, p_write};
 use crate::os::cshim::gettext;

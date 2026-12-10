@@ -24,6 +24,7 @@ use crate::buffer::{
 use crate::buffer_updates::buf_updates_unload;
 use crate::change::{appended_lines_mark, save_file_ff, unchanged};
 use crate::cursor::{check_cursor, check_cursor_lnum};
+use crate::dialog::do_dialog;
 use crate::diff::diff_invalidate;
 use crate::drawscreen::state::{REDRAW_CMDLINE, REDRAW_TABLINE};
 use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later, status_redraw_all};
@@ -50,8 +51,8 @@ use crate::message::state::{
 };
 use crate::message::{E_INTERR, IOSIZE};
 use crate::message::{
-    do_dialog, emsg, fit_head, msg, msg_check_for_delay, msg_clr_eos, msg_delay, msg_display_bytes,
-    msg_end, msg_fit_head, msg_progress, msg_start, msg_str, msg_str_hl, set_keep_msg,
+    emsg, fit_head, msg, msg_check_for_delay, msg_clr_eos, msg_delay, msg_display_bytes, msg_end,
+    msg_fit_head, msg_progress, msg_start, msg_str, msg_str_hl, set_keep_msg,
 };
 use crate::message_fmt::msg_bytes;
 use crate::r#move::update_topline;

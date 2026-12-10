@@ -14,6 +14,7 @@
 use super::SUB_FLAGS;
 use super::exec::Sub;
 use crate::cmdexpand::defs::ExpandContext;
+use crate::dialog::prompt_for_key;
 use crate::drawscreen::{
     UPD_SOME_VALID, number_width, redraw_later, show_cursor_info_later, update_screen,
 };
@@ -23,7 +24,6 @@ use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_getln::{getcmdline_prompt_text, gotocmdline};
 use crate::guard::{Allow, Suppress};
 use crate::highlight_group::HLF_R;
-use crate::input::prompt_for_key;
 use crate::memline::{Lines, ml_replace_buf_text};
 use crate::memory::XString;
 use crate::message::IOSIZE;

@@ -38,6 +38,7 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::fire_autocmds;
 use crate::charset::{skip, vim_is_ident_char};
 use crate::cstr;
+use crate::dialog::prompt_for_input;
 use crate::env::expand_env;
 use crate::eval::typval::{NumBuf, list_find_str, list_iter, list_len};
 use crate::eval::vars::get_vim_var_list_handle;
@@ -45,7 +46,6 @@ use crate::ex_docmd::state::CMDMOD;
 use crate::extmark::BCount;
 use crate::getchar::state::GOT_INT;
 use crate::guard::{SANDBOX, SECURE};
-use crate::input::prompt_for_input;
 use crate::message::state::{MSG_SCROLL, QUIT_MORE};
 use crate::message::{E_CURDIR, E_INTERR, E_SANDBOX};
 use crate::message::{

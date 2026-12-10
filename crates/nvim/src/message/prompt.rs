@@ -68,7 +68,7 @@ pub(crate) fn wait_return(redraw: PromptRedraw) {
     }
 
     if ui_has(UI_MESSAGES) {
-        crate::input::prompt_for_key(c"Press any key to continue", HLF_M);
+        crate::dialog::prompt_for_key(c"Press any key to continue", HLF_M);
         return;
     }
 
@@ -665,6 +665,17 @@ pub fn msg_check_for_delay(check_msg_scroll: bool) {
         if check_msg_scroll {
             MSG_SCROLL.set(0);
         }
+    }
+}
+
+/// Display the `:confirm` message. Also called when the screen is resized.
+pub(crate) fn display_confirm_msg() {
+    // Avoid that 'q' at the more prompt truncates the message here.
+    let _in_use = Suppress::counter(CONFIRM_MSG_USED);
+    // A copy: showing it can redraw, and a redraw can show it again.
+    if let Some(text) = CONFIRM_MSG.with(Clone::clone) {
+        msg_ext_set_kind(c"confirm");
+        msg_str_hl(text.as_cstr(), HLF_M, false);
     }
 }
 

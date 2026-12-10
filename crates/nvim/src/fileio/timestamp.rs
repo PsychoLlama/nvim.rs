@@ -12,9 +12,9 @@
 use crate::buffer::BLN_DUMMY;
 use crate::buffer::BufFlags;
 use crate::cstr;
+use crate::dialog::{Button, DialogKind};
 use crate::getchar::typeahead;
 use crate::guard::{Lock, Suppress};
-use crate::message::{Button, DialogKind};
 use crate::semsg;
 use crate::undo::UNDO_HASH_SIZE;
 use crate::winlayer::graph::switch_buffer;

@@ -27,6 +27,7 @@ use crate::autocmd::defs::AcoSave;
 use crate::autocmd::{apply_autocmds_exarg, aucmd_prepbuf, aucmd_restbuf};
 use crate::buffer::{BufFlags, buf_get_changedtick, buf_is_nofilename, buf_set_file_id};
 use crate::change::unchanged;
+use crate::dialog::ask_yesno;
 use crate::drawscreen::state::NEED_MAKETITLE;
 use crate::drawscreen::status_redraw_all;
 use crate::eval::vars::eval_charconvert;
@@ -40,7 +41,6 @@ use crate::fileio::{
 };
 use crate::getchar::state::GOT_INT;
 use crate::highlight_group::HLF_E;
-use crate::input::ask_yesno;
 use crate::memline::{ml_preserve, ml_timestamp};
 use crate::memory::XString;
 use crate::message::IOSIZE;

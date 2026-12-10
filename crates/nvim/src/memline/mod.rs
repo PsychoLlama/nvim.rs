@@ -25,6 +25,8 @@ use crate::buffer::state::SWAP_EXISTS_ACTION;
 use crate::buffer::{BufFlags, buf_inc_changedtick, buf_spname, open_buffer};
 use crate::change::{changed_internal, unchanged};
 use crate::cursor::{check_cursor, coladvance};
+use crate::dialog::do_dialog;
+use crate::dialog::prompt_for_input;
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later};
 use crate::eval::vars::{set_vim_var_string, with_vim_var_str};
@@ -36,7 +38,6 @@ use crate::fileio::{
 use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
 use crate::guard::{Allow, Suppress};
-use crate::input::prompt_for_input;
 use crate::mark::setpcmark;
 use crate::mbyte::{char_at, cluster_len, head_off, mb_adjust_cursor, utf_lengths};
 use crate::memfile::{MFS_ALL, MFS_FLUSH, MFS_STOP, MFS_ZERO, MemFile, MfDirty, mf_close_file};
@@ -46,7 +47,7 @@ use crate::message::state::{
     MSG_EXT_SKIP_FLUSH, MSG_ROW, MSG_SILENT, NEED_WAIT_RETURN, NO_LINES_MSG,
 };
 use crate::message::{
-    do_dialog, emsg, iemsg, msg, msg_ext_set_kind, msg_home_replace, msg_multiline, msg_outnum,
+    emsg, iemsg, msg, msg_ext_set_kind, msg_home_replace, msg_multiline, msg_outnum,
     msg_reset_scroll, msg_str, msg_str_hl, set_keep_msg, verb_msg,
 };
 use crate::message_fmt::msg_cstr_opt;

@@ -3,11 +3,11 @@
 #![forbid(unsafe_code)]
 use crate::cmdexpand::defs::Candidate;
 use crate::cmdexpand::expand_generic;
+use crate::dialog::{Answer, DialogKind, vim_dialog_yesno};
 use crate::ex_docmd::ex_msg;
 use crate::ex_docmd::source::ex_errmsg;
 use crate::fileio::{BAD_DROP, BAD_KEEP};
 use crate::memory::XString;
-use crate::message::{Answer, DialogKind, vim_dialog_yesno};
 use crate::types::CmdIdx;
 use crate::window::tab_index;
 use crate::winlayer::{TabPage, last_used_tab};

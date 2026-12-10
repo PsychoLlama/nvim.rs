@@ -51,11 +51,11 @@ use crate::ex_eval::CsFlags;
 use crate::ex_eval::{aborting, cond_stack_of, do_errthrow, do_intthrow, do_throw};
 use crate::ex_getln::{curbuf_locked, get_text_locked_msg, script_get, text_locked};
 
+use crate::dialog::ask_yesno;
 use crate::ex_docmd::state::{DID_EMSG_SYNTAX, EX_NESTING_LEVEL, GLOBAL_BUSY};
 use crate::ex_eval::state::{CHECK_CSTACK, DID_THROW, NEED_RETHROW};
 use crate::getchar::state::{GOT_INT, PENDING_END_REG_EXECUTING, REG_EXECUTING};
 use crate::guard::{Depth, SANDBOX};
-use crate::input::ask_yesno;
 use crate::mbyte::{cluster_len, head_off};
 use crate::message::state::{DID_EMSG, MSG_SILENT};
 use crate::message::{

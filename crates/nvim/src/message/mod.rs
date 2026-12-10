@@ -79,6 +79,7 @@ use crate::ex_getln::state::{CMDLINE_WAS_LAST_DRAWN, REDRAWING_CMDLINE};
 use crate::fileio::check_timestamps;
 use crate::fileio::state::NEED_CHECK_TIMESTAMPS;
 use crate::getchar::FLUSH_MINIMAL;
+use crate::getchar::get_keystroke;
 use crate::getchar::state::{
     GOT_INT, KEY_TYPED, REG_RECORDING, SCRIPTOUT, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
 };
@@ -100,7 +101,6 @@ use crate::highlight_group::{
     HLF_0, HLF_8, HLF_AT, HLF_E, HLF_M, HLF_MSG, HLF_N, HLF_R, HLF_T, HLF_W, highlight_changed,
     syn_check_group, syn_id2attr,
 };
-use crate::input::get_keystroke;
 use crate::keycodes::KS_MODIFIER;
 use crate::keycodes::{K_SPECIAL, key_notation};
 use crate::log::{LOGLVL_DBG, LOGLVL_INF};
@@ -138,7 +138,7 @@ use crate::options::{
     OPT_MOPT_FLAG_PROGRESS, OPT_MOPT_FLAG_WAIT, OPT_RDB_FLAG_NOTHROTTLE,
 };
 use crate::os::cshim::{gettext, ngettext};
-use crate::os::input::{input_available, os_breakcheck};
+use crate::os::input::os_breakcheck;
 use crate::os::libc::{int64_t, size_t, uint64_t};
 use crate::os::time::os_delay;
 use crate::register::write_reg_contents;
@@ -181,8 +181,6 @@ mod history;
 pub use self::history::*;
 mod prompt;
 pub use self::prompt::*;
-mod dialog;
-pub(crate) use self::dialog::*;
 mod redir;
 pub use self::redir::*;
 mod progress;

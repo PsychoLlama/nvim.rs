@@ -13,8 +13,12 @@ use crate::keycodes::ModMask;
 use crate::keycodes::{SpecialKey, key_unescape};
 use crate::mbyte::MB_MAXBYTES;
 use crate::mbyte::char_at;
+use crate::narrow::{as_index, len_as_int};
+use crate::os::input::InputEvents;
 use crate::register::RegName;
 use crate::types::Key;
+use core::ffi::c_int;
+use eventloop::queue::ChildQueue;
 
 /// Fold `modifiers` into `c` where a single code stands for the combination.
 ///
@@ -393,4 +397,102 @@ fn unsee_keys(len: usize) {
             buf.truncate(kept);
         }
     });
+}
+
+/// Whether `key` is one [`get_keystroke`] swallows rather than returns: a
+/// modifier, the ignore key, or any mouse event other than a left click
+/// (which the "more" prompt uses).
+fn is_swallowed_key(first: u8, key: c_int) -> bool {
+    first == KS_MODIFIER
+        || key == SpecialKey::Ignore.code()
+        || (is_mouse_key(Key::from_raw(key)) && key != SpecialKey::Leftmouse.code())
+}
+
+/// Read one keystroke straight from the user, ignoring mouse clicks and
+/// scrollbar events (except a left click). The interrupt character comes
+/// back as `ESC` on unix.
+///
+/// `events` names the queue to drain while waiting, if any.
+pub(crate) fn get_keystroke(events: Option<&'static GlobalCell<Option<ChildQueue>>>) -> Key {
+    let events = events.map_or(InputEvents::None, InputEvents::Queue);
+    let save_mapped_ctrl_c = MAPPED_CTRL_C.get();
+    MOD_MASK.set(ModMask::NONE);
+    MAPPED_CTRL_C.set(0); // Mappings are not used here.
+
+    let mut buf: Vec<u8> = Vec::new();
+    let mut buflen: c_int = 150;
+    let mut len: c_int = 0;
+    let key = loop {
+        // Flush output before waiting.
+        ui_flush();
+
+        // Leave some room for check_termcode() to insert a key code into
+        // (max 5 chars plus NUL), and fix_input_buffer() can triple the
+        // number of bytes.
+        let mut maxlen = (buflen - 6 - len) / 3;
+        if buf.is_empty() {
+            buf = vec![0; as_index(buflen)];
+        } else if maxlen < 10 {
+            // Need some more space. This might happen while receiving a
+            // long escape sequence.
+            buflen += 100;
+            buf.resize(as_index(buflen), 0);
+            maxlen = (buflen - 6 - len) / 3;
+        }
+
+        // First time: blocking wait. Second time: wait up to 100ms for a
+        // terminal code to complete.
+        let timeout = if len == 0 { -1 } else { 100 };
+        // `buf[len..]` has at least `maxlen` bytes of room by the arithmetic
+        // above, and `fix_input_buffer` rewrites in place within the
+        // tripling headroom that leaves.
+        let at = as_index(len);
+        let read = &mut buf[at..at + as_index(maxlen.max(0))];
+        let mut n = len_as_int(input_get(read, timeout, 0, events));
+        if n > 0 {
+            // Replace zero and K_SPECIAL by a special key code.
+            n = len_as_int(fix_input_buffer(&mut buf[at..], as_index(n)));
+            len += n;
+        }
+        if n > 0 {
+            // Found a termcode: adjust the length. Upstream *assigns* here,
+            // after having just added, so a read that follows an incomplete
+            // one forgets the bytes already in the buffer. Kept.
+            len = n;
+        }
+        if len == 0 {
+            continue; // Nothing typed yet.
+        }
+
+        // Handle a modifier and/or special key code.
+        let first = buf[0];
+        if first != K_SPECIAL {
+            if c_int::from(UTF8LEN_TAB[first as usize]) > len {
+                continue; // More bytes to get.
+            }
+            let end = if len >= buflen { buflen - 1 } else { len };
+            break Key::from_code(char_at(&buf[..as_index(end)]));
+        }
+
+        let key = key_unescape(buf[1], buf[2]);
+        if !is_swallowed_key(buf[1], key.raw()) {
+            break key;
+        }
+        if buf[1] == KS_MODIFIER {
+            MOD_MASK.set(ModMask::from_byte(buf[2]));
+        }
+        len -= 3;
+        if len > 0 {
+            buf.copy_within(3..3 + as_index(len), 0);
+        }
+    };
+
+    MAPPED_CTRL_C.set(save_mapped_ctrl_c);
+    // `merge_modifiers` consumes the modifier it folds in, so the global has
+    // to be written back.
+    let mut modifiers = MOD_MASK.get();
+    // SAFETY: `modifiers` is a live local the callee reads and writes.
+    let key = merge_modifiers(key, &mut modifiers);
+    MOD_MASK.set(modifiers);
+    key
 }

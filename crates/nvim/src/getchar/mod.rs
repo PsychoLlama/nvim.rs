@@ -34,7 +34,6 @@ use crate::getchar::state::{
 };
 use crate::getchar::state::{FlushBuffers, SaveRedo, TypeaheadSave};
 use crate::global_cell::GlobalCell;
-use crate::input::get_keystroke;
 use crate::insexpand::{compl_status_local, ctrl_x_mode_not_default, vim_is_ctrl_x_key};
 use crate::keycodes::{K_SPECIAL, KS_EXTRA, KS_MODIFIER, KS_SPECIAL, KsBytes, encode_key};
 use crate::lua::executor::nlua_execute_on_key;
