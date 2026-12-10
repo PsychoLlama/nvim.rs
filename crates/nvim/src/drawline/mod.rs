@@ -65,7 +65,7 @@ use crate::plines::{CharSize, CharsizeArg};
 use crate::plines::{getvcol, getvvcol, win_charsize};
 use crate::pos::ltoreq;
 use crate::search::FORWARD;
-use crate::search::state::{HIGHLIGHT_MATCH, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES};
+use crate::search::state::{SEARCH_HL_MATCH, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES};
 use crate::sign::SignTextAttrs;
 use crate::spell::SPELL_REDRAW_LNUM;
 use crate::spell::{check_need_cap, spell_cat_line, spell_to_word_end};

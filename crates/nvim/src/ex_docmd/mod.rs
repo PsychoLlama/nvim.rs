@@ -68,7 +68,7 @@ use crate::runtime::{
     ex_finish, ex_options, ex_packadd, ex_packloadall, ex_runtime, ex_scriptencoding,
     ex_scriptnames, ex_source,
 };
-use crate::search::state::SEARCHCMDLEN;
+use crate::search::state::SEARCH_CMDLEN;
 use crate::sign::ex_sign;
 use crate::spell::{ex_spelldump, ex_spellinfo, ex_spellrepall};
 use crate::spellfile::{ex_mkspell, ex_spell};

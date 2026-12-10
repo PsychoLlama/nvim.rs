@@ -431,7 +431,7 @@ pub(crate) fn do_search(
     options: c_int,
     sia: Option<&mut SearchItArg>,
 ) -> Option<Hit> {
-    SEARCHCMDLEN.set(0);
+    SEARCH_CMDLEN.set(0);
     // A line offset is not remembered; this is vi compatible.
     let mut off = search_offset();
     if off.line && cpo_has(CpoFlag::LINEOFF) {
@@ -543,7 +543,7 @@ impl Command {
     }
 
     /// Takes this leg's pattern, delimiter and offset off the front of the
-    /// command, counting them into `SEARCHCMDLEN` for `get_address`, and
+    /// command, counting them into `SEARCH_CMDLEN` for `get_address`, and
     /// answers the pattern to search for.
     fn take_pattern(&mut self, source: &Source, options: c_int) -> Vec<u8> {
         // The pattern searched for, as a span of `text` or as the
@@ -579,7 +579,7 @@ impl Command {
 
             // Compute the length of the search command, for get_address().
             let consumed = p - at;
-            SEARCHCMDLEN.set(SEARCHCMDLEN.get() + len_as_int(consumed));
+            SEARCH_CMDLEN.set(SEARCH_CMDLEN.get() + len_as_int(consumed));
             self.patlen = self.patlen.wrapping_sub(consumed);
             self.at = p; // put pat after the search command
         }
@@ -607,7 +607,7 @@ impl Command {
         // can be longer, and C's size_t difference is then the negative
         // number this wants.
         let extra = number_as_int(self.patlen.wrapping_sub(len).cast_signed() as i64);
-        SEARCHCMDLEN.set(SEARCHCMDLEN.get() + extra);
+        SEARCH_CMDLEN.set(SEARCH_CMDLEN.get() + extra);
         self.text = copy;
         self.at = 0;
         self.patlen = len;

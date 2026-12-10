@@ -74,7 +74,7 @@ use crate::regexp::{
 };
 use crate::regexp::{RegMMatch, RegMatch};
 use crate::search::state::{
-    NO_HLSEARCH, NO_SMARTCASE, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES, SEARCHCMDLEN,
+    NO_HLSEARCH, NO_SMARTCASE, SEARCH_CMDLEN, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES,
 };
 use crate::search::state::{SearchItArg, SearchOffset};
 use crate::state::MODE_SHOWMATCH;

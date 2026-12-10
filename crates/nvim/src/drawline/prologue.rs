@@ -70,7 +70,7 @@ pub(crate) fn prepare_line(
             && let Some(sel) = visual_selection()
         {
             s.visual_area(wlv, window, sel);
-        } else if HIGHLIGHT_MATCH.get()
+        } else if SEARCH_HL_MATCH.get()
             && window.raw() == Win::current_raw()
             && !s.has_foldtext
             && lnum >= Win::current().cursor().lnum()
@@ -319,7 +319,7 @@ impl LineSetup {
 
         // The character under the cursor is inverted only if the cursor is
         // drawn as a block inside the selection anyway.
-        if !HIGHLIGHT_MATCH.get()
+        if !SEARCH_HL_MATCH.get()
             && self.in_curline
             && cursor_is_block_during_visual(P_SEL.first_byte() == b'e')
         {

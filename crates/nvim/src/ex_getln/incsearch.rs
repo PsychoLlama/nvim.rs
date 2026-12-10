@@ -419,7 +419,7 @@ pub(crate) fn may_do_incsearch_highlighting(
     }
 
     // Add or remove the search match position.
-    HIGHLIGHT_MATCH.set(found);
+    SEARCH_HL_MATCH.set(found);
 
     // First restore the old curwin values, so the screen is positioned the
     // same way the real search command would leave it.
@@ -455,7 +455,7 @@ pub(crate) fn may_do_incsearch_highlighting(
 
     redraw_later(Win::current(), UPD_SOME_VALID);
     let _ = update_screen();
-    HIGHLIGHT_MATCH.set(false);
+    SEARCH_HL_MATCH.set(false);
     restore_last_search_pattern();
 
     // Leave the cursor at the end so CTRL-R CTRL-W works — but not when
@@ -562,7 +562,7 @@ pub(crate) fn finish_incsearch_highlighting(
         Win::current().set_w_cursor(s.search_start);
     }
     restore_viewstate(Win::current(), &s.old_viewstate);
-    HIGHLIGHT_MATCH.set(false);
+    SEARCH_HL_MATCH.set(false);
 
     // By default search all lines.
     SEARCH_FIRST_LINE.set(LineNr::ZERO);
@@ -689,11 +689,11 @@ pub(crate) fn may_do_command_line_next_incsearch(
         Win::current().set_w_cursor(s.match_start);
         curwin_cursor_moved();
         validate_curwin_cursor();
-        HIGHLIGHT_MATCH.set(true);
+        SEARCH_HL_MATCH.set(true);
         s.old_viewstate = save_viewstate(Win::current());
         redraw_later(Win::current(), UPD_NOT_VALID);
         let _ = update_screen();
-        HIGHLIGHT_MATCH.set(false);
+        SEARCH_HL_MATCH.set(false);
         redrawcmdline();
         Win::current().set_w_cursor(s.match_end);
     } else {

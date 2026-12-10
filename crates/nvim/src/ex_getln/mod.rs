@@ -132,7 +132,7 @@ use crate::runtime::SID_NONE;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::search::state::SearchItArg;
 use crate::search::state::{
-    HIGHLIGHT_MATCH, MAGIC_OVERRULED, NO_HLSEARCH, SEARCH_FIRST_LINE, SEARCH_LAST_LINE,
+    MAGIC_OVERRULED, NO_HLSEARCH, SEARCH_FIRST_LINE, SEARCH_HL_MATCH, SEARCH_LAST_LINE,
     SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES,
 };
 use crate::search::{

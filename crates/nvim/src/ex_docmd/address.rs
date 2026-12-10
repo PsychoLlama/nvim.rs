@@ -35,7 +35,7 @@ use crate::cursor::{check_cursor, check_cursor_col};
 
 use crate::ex_docmd::window::{current_tab_nr, current_win_nr};
 use crate::ex_docmd::{
-    E_BACKSLASH, E_INVRANGE, E_LINE_NUMBER_OUT_OF_RANGE, E_NO_ERRORS, E_NORANGE, SEARCHCMDLEN,
+    E_BACKSLASH, E_INVRANGE, E_LINE_NUMBER_OUT_OF_RANGE, E_NO_ERRORS, E_NORANGE, SEARCH_CMDLEN,
 };
 
 use crate::option::magic_isset;
@@ -520,7 +520,7 @@ fn search_address(
             ColNr::ZERO
         },
     );
-    SEARCHCMDLEN.set(0);
+    SEARCH_CMDLEN.set(0);
     let flags = if silent {
         SEARCH_KEEP as c_int
     } else {
@@ -535,7 +535,7 @@ fn search_address(
     // What `do_search` consumed. Wrapping, as upstream's pointer
     // arithmetic: the unescaping copy can leave this negative.
     *cmd =
-        cmd.wrapping_add_signed(isize::try_from(SEARCHCMDLEN.get()).expect("an int is an isize"));
+        cmd.wrapping_add_signed(isize::try_from(SEARCH_CMDLEN.get()).expect("an int is an isize"));
     Ok(Some(found))
 }
 

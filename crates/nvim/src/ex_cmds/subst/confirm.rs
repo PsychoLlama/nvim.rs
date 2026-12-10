@@ -38,7 +38,7 @@ use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_LZ, p_lz};
 use crate::os::cshim::gettext;
 use crate::plines::getvcol;
-use crate::search::state::{HIGHLIGHT_MATCH, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES};
+use crate::search::state::{SEARCH_HL_MATCH, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES};
 use crate::state::mode::{EXMODE_ACTIVE, STATE};
 use crate::types::Key;
 use crate::types::{Callback, ColNr};
@@ -178,7 +178,7 @@ fn prompt_visual(st: &Sub) -> Key {
         // Highlight at least one character for /^/.
         SEARCH_MATCH_ENDCOL.set(ColNr::new(1));
     }
-    HIGHLIGHT_MATCH.set(true);
+    SEARCH_HL_MATCH.set(true);
 
     update_topline(Win::current());
     validate_cursor(Win::current());
@@ -194,7 +194,7 @@ fn prompt_visual(st: &Sub) -> Key {
     let prompt = crate::formatted!(IOSIZE as usize, fmt.to_bytes(), replacement);
     let prompt = XString::from_bytes(&prompt);
     let typed = prompt_for_key(prompt.as_cstr(), HLF_R);
-    HIGHLIGHT_MATCH.set(false);
+    SEARCH_HL_MATCH.set(false);
 
     MSG_DIDOUT.set(false); // don't scroll up
     gotocmdline(true);

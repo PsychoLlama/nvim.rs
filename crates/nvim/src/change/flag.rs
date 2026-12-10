@@ -124,7 +124,7 @@ pub fn changed(buffer: Buf) {
         changed_internal(buffer);
     }
     buf_inc_changedtick(buffer);
-    HIGHLIGHT_MATCH.set(false);
+    SEARCH_HL_MATCH.set(false);
 }
 
 /// Set `b_changed` and everything that displays it, without the warning, the

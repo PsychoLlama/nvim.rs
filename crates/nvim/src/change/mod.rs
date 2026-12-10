@@ -74,7 +74,7 @@ use crate::options::OPT_VE_FLAG_ONEMORE;
 use crate::os::libc::int64_t;
 use crate::plines::{linetabsize_eol, win_chartabsize};
 use crate::pos::MAXLNUM;
-use crate::search::state::HIGHLIGHT_MATCH;
+use crate::search::state::SEARCH_HL_MATCH;
 use crate::search::{BACKWARD, FORWARD, check_linecomment, findmatch, linewhite, showmatch};
 use crate::spell::spell_check_window;
 use crate::startup::SILENT_MODE;
