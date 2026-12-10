@@ -8,8 +8,6 @@ use crate::ascii::ascii_iswhite;
 use crate::debugger::state::DEBUG_DID_MSG;
 use crate::drawscreen::state::{CMDLINE_ROW, MODE_DISPLAYED, MUST_REDRAW, REDRAW_CMDLINE};
 use crate::drawscreen::{setcursor, showmode, unshowmode, update_screen};
-use crate::edit::{DID_AI, INS_MOVED};
-use crate::edit::{edit_putchar, edit_unputchar};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::garbage_collect;
 use crate::eval::gc::{MAY_GARBAGE_COLLECT, WANT_GARBAGE_COLLECT};
@@ -34,6 +32,8 @@ use crate::input::state::{
     VGETC_CHAR, VGETC_MOD_MASK, test_disable_char_avail,
 };
 use crate::input::state::{FlushBuffers, SaveRedo, TypeaheadSave};
+use crate::insert::{DID_AI, INS_MOVED};
+use crate::insert::{edit_putchar, edit_unputchar};
 use crate::insexpand::{compl_status_local, ctrl_x_mode_not_default, vim_is_ctrl_x_key};
 use crate::keycodes::{K_SPECIAL, KS_EXTRA, KS_MODIFIER, KS_SPECIAL, KsBytes, encode_key};
 use crate::lua::executor::nlua_execute_on_key;

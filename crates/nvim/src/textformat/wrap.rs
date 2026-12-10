@@ -1,6 +1,6 @@
 //! Auto-wrap: breaking the line being typed at 'textwidth'.
 //!
-//! [`internal_format`] is called from `insertchar` (`edit.rs`) for every
+//! [`internal_format`] is called from `insertchar` (`insert/`) for every
 //! character that could take the line over the margin, and is reentrant with
 //! it: it calls `open_line`, which runs the whole indent machinery and can
 //! come back here. Two questions per break, in order -- *where* may this line
@@ -28,11 +28,13 @@ use crate::cursor::{
     dec_cursor_gchar, gchar_cursor, get_cursor_line_len, inc_cursor, inc_cursor_gchar, pchar_cursor,
 };
 use crate::drawscreen::{UPD_VALID, redraw_curbuf_later};
-use crate::edit::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_START};
-use crate::edit::{INSCHAR_COM_LIST, INSCHAR_DO_COM, INSCHAR_FORMAT};
-use crate::edit::{backspace_until_column, get_nolist_virtcol, set_can_cindent, undisplay_dollar};
 use crate::indent::{change_indent, get_number_indent, set_indent};
 use crate::input::state::GOT_INT;
+use crate::insert::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_START};
+use crate::insert::{INSCHAR_COM_LIST, INSCHAR_DO_COM, INSCHAR_FORMAT};
+use crate::insert::{
+    backspace_until_column, get_nolist_virtcol, set_can_cindent, undisplay_dollar,
+};
 use crate::mbyte::{utf_allow_break, utf_allow_break_before};
 use crate::r#move::update_topline;
 use crate::narrow::len_as_int;

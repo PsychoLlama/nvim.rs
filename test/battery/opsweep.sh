@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Differential oracle for the text-operator core (batch B15): ops.rs,
-# register.rs, change.rs, textobject.rs, edit.rs.
+# register.rs, change.rs, textobject.rs, insert/.
 #
 #   opsweep.sh <nvim-binary> <vimruntime> <outdir> <label>
 #

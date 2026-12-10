@@ -20,8 +20,6 @@ use crate::change::del_bytes;
 use crate::charset::getwhitecols_curline;
 use crate::cursor::{check_cursor, coladvance, dec_cursor, gchar_cursor, get_cursor_line_len};
 use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later};
-use crate::edit::{BeginlineOpts, beginline, insertchar};
-use crate::edit::{INSCHAR_COM_LIST, INSCHAR_DO_COM, INSCHAR_FORMAT, INSCHAR_NO_FEX};
 use crate::eval::eval_to_number;
 use crate::eval::vars::{set_vim_var_char, set_vim_var_nr, set_vim_var_string};
 use crate::ex_docmd::cmdmod_has;
@@ -32,6 +30,8 @@ use crate::indent::{
 use crate::indent_c::{cindent_on, get_c_indent};
 use crate::input::beep_flush;
 use crate::input::state::GOT_INT;
+use crate::insert::{BeginlineOpts, beginline, insertchar};
+use crate::insert::{INSCHAR_COM_LIST, INSCHAR_DO_COM, INSCHAR_FORMAT, INSCHAR_NO_FEX};
 use crate::mark::mark_col_adjust;
 use crate::memline::Lines;
 use crate::message::msgmore;

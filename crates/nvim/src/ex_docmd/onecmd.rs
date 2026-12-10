@@ -25,12 +25,12 @@ use std::ffi::CString;
 use crate::autocmd::{fire_autocmds_for, has_event};
 
 use crate::debugger::dbg_check_breakpoint;
-use crate::edit::{BeginlineOpts, beginline};
 use crate::eval::userfunc::current_func_returned;
 use crate::ex_docmd::address::{
     correct_range, find_excmd_after_range, invalid_range, parse_cmd_address,
 };
 use crate::ex_docmd::addrtype::set_cmd_dflall_range;
+use crate::insert::{BeginlineOpts, beginline};
 
 use crate::ex_docmd::api::execute_cmd0;
 use crate::ex_docmd::argopt::{getargcmd, getargopt};

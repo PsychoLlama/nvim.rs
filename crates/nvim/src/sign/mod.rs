@@ -38,7 +38,6 @@ use crate::decoration::{
     decor_put_sh, for_each_decor_item, sign_item, sign_item_cmp, with_decor_item,
 };
 use crate::drawscreen::{UPD_NOT_VALID, redraw_buf_later};
-use crate::edit::{BeginlineOpts, beginline};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::funcs::get_buf_arg;
 use crate::eval::typval::Unconvertible;
@@ -54,6 +53,7 @@ use crate::fold::fold_open_cursor;
 use crate::global_cell::GlobalCell;
 use crate::highlight_group::{HLF_D, get_highlight_name_ext, syn_check_group};
 use crate::input::state::GOT_INT;
+use crate::insert::{BeginlineOpts, beginline};
 use crate::memory::ThinCString;
 use crate::message::{msg_str, msg_title};
 use crate::message_fmt::{emsg_text, msg_bytes};

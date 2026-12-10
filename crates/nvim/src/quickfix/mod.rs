@@ -38,7 +38,6 @@ use crate::drawscreen::state::{CMDLINE_ROW, MUST_REDRAW};
 use crate::drawscreen::{
     UPD_NOT_VALID, UPD_VALID, redraw_buf_later, redraw_curbuf_later, update_screen,
 };
-use crate::edit::beginline;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::mark_root;
 use crate::eval::typval::{
@@ -59,6 +58,7 @@ use crate::fuzzy::{FUZZY_MATCH_MAX_LEN, fuzzy_match};
 use crate::global_cell::GlobalCell;
 use crate::highlight_group::syn_name2id;
 use crate::input::state::{GOT_INT, KEY_TYPED};
+use crate::insert::beginline;
 use crate::mark::setpcmark;
 use crate::memline::{check_need_swap, ml_delete, ml_get_buf_len, ml_open};
 use crate::memory::ThinCString;

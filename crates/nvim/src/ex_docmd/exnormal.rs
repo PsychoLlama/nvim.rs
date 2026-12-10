@@ -19,9 +19,9 @@ use crate::drawscreen::{clearmode, showmode};
 use crate::ex_docmd::modifier::expr_map_locked;
 use crate::input::{restore_typeahead, save_typeahead, stuff_empty, typeahead, vpeekc};
 
-use crate::edit::STOP_INSERT_MODE;
 use crate::ex_docmd::state::{EX_NORMAL_BUSY, SaveState};
 use crate::input::state::{GOT_INT, PENDING_END_REG_EXECUTING, REG_EXECUTING};
+use crate::insert::STOP_INSERT_MODE;
 use crate::keycodes::{K_SPECIAL, KE_FILLER};
 use crate::message::state::{MSG_DIDOUT, MSG_SCROLL};
 use crate::option::vars::p_mmd;

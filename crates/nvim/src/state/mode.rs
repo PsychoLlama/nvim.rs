@@ -9,10 +9,10 @@
 //! The Visual selection and the insert session are records of their own,
 //! upstream's `VisualState Visual` and `InsState Ins`:
 //! [`VisualState`](crate::normal::VisualState) and
-//! [`InsState`](crate::edit::InsState), each saved and restored whole by
+//! [`InsState`](crate::insert::InsState), each saved and restored whole by
 //! code that runs a nested command.
 //!
-//! They are here rather than in [`edit`] or [`normal`] because they are what
+//! They are here rather than in [`insert`] or [`normal`] because they are what
 //! those two modes say to *each other* and to everything that has to know
 //! whether an edit is in progress: `RESTART_EDIT` is set by Normal mode and
 //! read by the insert loop, `SAVED_CURSOR` is written by the formatter
@@ -33,7 +33,7 @@
 //! always literals here (`&'static CStr`), and the third owns its text.
 //!
 //! [`State`]: self::State
-//! [`edit`]: crate::edit
+//! [`insert`]: crate::insert
 //! [`normal`]: crate::normal
 #![forbid(unsafe_code)]
 

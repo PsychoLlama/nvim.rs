@@ -12,13 +12,13 @@ use crate::winlayer::{Buf, Win, windows};
 
 use crate::cursor::{check_cursor_col, set_leftcol};
 use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID, redraw_later};
-use crate::edit::{BeginlineOpts, beginline};
 use crate::fold::{
     clear_folding, close_fold, close_fold_recurse, deepest_fold_nesting, delete_fold,
     fold_manual_allowed, fold_move_to, fold_open_cursor, foldmethod_is_diff, foldmethod_is_manual,
     foldmethod_is_marker, new_fold_level, open_fold, open_fold_recurse,
 };
 use crate::guard::Suppress;
+use crate::insert::{BeginlineOpts, beginline};
 use crate::mark::setpcmark;
 use crate::memory::XString;
 use crate::message::emsg;

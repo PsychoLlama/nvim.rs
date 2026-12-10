@@ -13,8 +13,8 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::ascii::TAB;
-use crate::edit::BeginlineOpts;
 use crate::global_cell::GlobalCell;
+use crate::insert::BeginlineOpts;
 use crate::keycodes::SpecialKey;
 use crate::mark::defs::MarkMove;
 use crate::mouse::{MSCR_DOWN, MSCR_LEFT, MSCR_RIGHT, MSCR_UP, nv_mouse, nv_mousescroll};

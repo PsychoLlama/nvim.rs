@@ -28,8 +28,6 @@ use crate::cursor::{
     get_cursor_line_len, getviscol, getviscol2, inc_cursor,
 };
 use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later, update_screen};
-use crate::edit::{AI_COL, CAN_SI, DID_AI, INS_START};
-use crate::edit::{beginline, display_dollar, edit};
 use crate::eval::typval::{NUMBUFLEN, tv_clear};
 use crate::eval::{callback_call, set_ref_in_callback};
 use crate::ex_docmd::state::REPEAT_CMDLINE;
@@ -48,6 +46,8 @@ use crate::input::{
     append_to_redobuff_number, beep_flush, cancel_redo, reset_redobuff, stuff_readbuf,
     stuff_readbuf_char, stuff_readbuf_number,
 };
+use crate::insert::{AI_COL, CAN_SI, DID_AI, INS_START};
+use crate::insert::{beginline, display_dollar, edit};
 use crate::mark::mark_col_adjust;
 use crate::mbyte::{bomb_size, cluster_len, head_off, utf_char2cells, utf_eat_space};
 use crate::memline::{

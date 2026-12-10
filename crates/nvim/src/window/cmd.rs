@@ -27,13 +27,13 @@ use super::*;
 
 use crate::buffer::{buflist_getfile, find_buf, set_pcmark};
 use crate::cursor::check_cursor_lnum;
-use crate::edit::{BeginlineOpts, beginline};
 use crate::ex_docmd::state::CMDMOD;
 use crate::ex_getln::curbuf_locked;
 use crate::file_search::grab_file_name;
 use crate::guard::Keys;
 use crate::input::state::{KEY_STUFFED, KEY_TYPED, VGETC_BUSY};
 use crate::input::{plain_vgetc, typeahead};
+use crate::insert::{BeginlineOpts, beginline};
 use crate::mapping::langmap_char;
 use crate::memory::XString;
 use crate::message::E_BUFFER_NR_NOT_FOUND;

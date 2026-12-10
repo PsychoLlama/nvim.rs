@@ -20,16 +20,16 @@ use crate::cursor::{
 };
 use crate::diff::nv_diffgetput;
 use crate::drawscreen::win_cursorline_standout;
-use crate::edit::{
-    BeginlineOpts, beginline, edit, get_literal, ins_copychar, prompt_curpos_editable,
-    set_last_insert,
-};
 use crate::fold::fold_update_after_insert;
 use crate::guard::Suppress;
 use crate::input::state::GOT_INT;
 use crate::input::{
     append_to_redobuff, append_to_redobuff_char, stuff_empty, stuff_readbuf, stuff_readbuf_char,
     stuff_readbuf_number,
+};
+use crate::insert::{
+    BeginlineOpts, beginline, edit, get_literal, ins_copychar, prompt_curpos_editable,
+    set_last_insert,
 };
 use crate::mbyte::{char_count, mb_adjust_cursor};
 use crate::memline::{inc, ml_delete_flags};

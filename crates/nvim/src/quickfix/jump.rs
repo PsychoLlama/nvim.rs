@@ -16,9 +16,9 @@
 
 use super::*;
 use crate::charset::skip;
-use crate::edit::BeginlineOpts;
 use crate::ex_cmds::{EcmdFlags, edit_buffer_number};
 use crate::ex_docmd::cmdmod_tab;
+use crate::insert::BeginlineOpts;
 use crate::message::msg_keep_text;
 use crate::option::defs::ShmFlag;
 use crate::search::search_forward_keep;

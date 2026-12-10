@@ -22,8 +22,8 @@ use crate::charset::getdigits_int_at;
 use crate::cursor::{check_cursor, check_cursor_col};
 
 use crate::drawscreen::{UPD_VALID, redraw_later, setcursor_mayforce};
-use crate::edit::{BeginlineOpts, beginline};
 use crate::ex_cmds::{do_move, ex_copy, ex_substitute, ex_substitute_preview, global_exe};
+use crate::insert::{BeginlineOpts, beginline};
 
 use crate::ex_docmd::address::get_address;
 use crate::ex_docmd::cmdline::do_cmdline;

@@ -12,11 +12,11 @@ use crate::cstr;
 use crate::cursor::{
     check_cursor_lnum, coladvance, gchar_cursor, get_cursor_line_len, with_cursor_rest,
 };
-use crate::edit::{BeginlineOpts, beginline, cursor_down, cursor_up, oneleft, oneright};
 use crate::ex_cmds::describe_cursor_char;
 use crate::ex_docmd::{do_cmdline_cmd, do_exmode, do_sleep};
 use crate::fold::has_any_folding;
 use crate::input::state::MOD_MASK;
+use crate::insert::{BeginlineOpts, beginline, cursor_down, cursor_up, oneleft, oneright};
 use crate::mbyte::{cells_at, show_utf8, utf_find_illegal};
 use crate::memline::{Lines, goto_byte};
 use crate::message::show_sb_text;

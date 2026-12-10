@@ -1,6 +1,6 @@
 //! Moving the cursor one line or one character, from anywhere.
 //!
-//! These live in edit.c for historical reasons and are called from all over
+//! These live in insert.c (formerly edit.c) for historical reasons and are called from all over
 //! the tree; they are not Insert-mode specific.  What they have in common is
 //! that each is the *legal* version of an obvious operation: [`oneright`] and
 //! [`oneleft`] refuse to step onto the NUL past the end of a line unless

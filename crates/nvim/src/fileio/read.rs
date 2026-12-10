@@ -20,8 +20,8 @@ use core::ffi::CStr;
 use core::ffi::c_int;
 
 use super::*;
-use crate::edit::BeginlineOpts;
 use crate::ex_docmd::cmdmod_has;
+use crate::insert::BeginlineOpts;
 use crate::memfile::MfDirty;
 use crate::option::cpo_has;
 use crate::option::defs::{CpoFlag, OptionSetFlags};

@@ -2668,7 +2668,7 @@ scenario('plines-values', function()
 end)
 
 -- `init_charsize_arg` computes `use_tabstop = !wo_list || lcs.tab1`, and its
--- callers are edit.rs / ops.rs / cursor.rs / register.rs / mouse.rs — NOT the
+-- callers are insert/ / ops.rs / cursor.rs / register.rs / mouse.rs — NOT the
 -- `virtcol()`/`strdisplaywidth()` path above, which builds its CharsizeArg
 -- with `use_tabstop: false` outright. Blockwise operators and insert-mode
 -- column arithmetic are how the corpus reaches it.
@@ -2698,7 +2698,7 @@ scenario('plines-charsize-callers', function()
     val('curswant', 'winsaveview().curswant')
     val('screenpos-2', 'screenpos(0, 2, 3)')
     val('virtcol-cursor', '[virtcol("."), virtcol("$")]')
-    -- edit.rs: insert-mode tab/indent arithmetic.
+    -- insert/: insert-mode tab/indent arithmetic.
     n.feed('2Gi<Tab>x<Esc>')
     val('after-insert', 'getline(2)')
     n.command('silent undo')

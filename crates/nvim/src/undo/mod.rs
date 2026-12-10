@@ -22,7 +22,6 @@ use crate::cursor::{
     check_cursor, check_cursor_col, check_cursor_lnum, check_pos, coladvance, getviscol,
 };
 use crate::drawscreen::redraw_win_line;
-use crate::edit::beginline;
 use crate::eval::funcs::get_buf_arg;
 use crate::eval::typval::{tv_dict_alloc, tv_dict_alloc_ret, tv_list_alloc};
 use crate::ex_docmd::expr_map_locked;
@@ -36,6 +35,7 @@ use crate::global_cell::GlobalCell;
 use crate::guard::{SANDBOX, TEXTLOCK};
 use crate::input::beep_flush;
 use crate::input::state::{GOT_INT, KEY_TYPED};
+use crate::insert::beginline;
 use crate::mark::NMARKS;
 use crate::mark::defs::{FileMark, SavedMark};
 use crate::mark::{mark_adjust, setpcmark};

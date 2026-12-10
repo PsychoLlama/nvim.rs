@@ -5,7 +5,7 @@
 //! share -- the `BL_*`/`INDENT_*` arguments they pass out of the
 //! family, the `FO_*`/`CPO_*` option letters they test, and `InsertState`,
 //! which is the *only* per-insert state that is not global -- plus the
-//! cells the mode runs on: the insert session itself, which [`ins`] holds
+//! cells the mode runs on: the insert session itself, which [`session`] holds
 //! as one record that can be put aside and back, and the rest here.
 //!
 //! Those cells are what makes Insert mode reentrant with everything else,
@@ -189,7 +189,6 @@ mod bs;
 mod chars;
 mod ctrl;
 mod cursor;
-mod ins;
 mod key;
 mod lastins;
 mod literal;
@@ -197,6 +196,7 @@ mod motion;
 mod prompt;
 mod redraw;
 mod replace;
+mod session;
 mod state;
 mod tab;
 mod undo;
@@ -205,7 +205,6 @@ pub(crate) use self::bs::*;
 pub(crate) use self::chars::*;
 pub(crate) use self::ctrl::*;
 pub(crate) use self::cursor::*;
-pub(crate) use self::ins::*;
 pub(crate) use self::key::*;
 pub(crate) use self::lastins::*;
 pub(crate) use self::literal::*;
@@ -213,6 +212,7 @@ pub(crate) use self::motion::*;
 pub(crate) use self::prompt::*;
 pub(crate) use self::redraw::*;
 pub(crate) use self::replace::*;
+pub(crate) use self::session::*;
 pub(crate) use self::state::*;
 pub(crate) use self::tab::*;
 pub(crate) use self::undo::*;
@@ -253,7 +253,7 @@ pub(crate) enum PutChar {
     Set,
 }
 state_record! {
-    /// Insert mode's state between keys: upstream's `edit.c` statics, and
+    /// Insert mode's state between keys: upstream's `insert.c` (formerly `edit.c`) statics, and
     /// `ins_esc`'s function-scope one. Nothing holds a borrow of it across a
     /// call: an insert runs autocommands, mappings and Lua.
     pub(crate) struct EditState in EDIT as EditField;
@@ -280,7 +280,7 @@ state_record! {
 }
 pub(crate) const INPUT_BUFLEN: ::core::ffi::c_int = 100 as ::core::ffi::c_int;
 
-/// `insertchar()` flags — upstream's anonymous enum in `edit.h`.
+/// `insertchar()` flags — upstream's anonymous enum in `insert.h`.
 ///
 /// A C `int`: `insertchar` and `internal_format` take the set as one.
 pub(crate) type InscharFlags = ::core::ffi::c_int;

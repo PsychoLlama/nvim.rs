@@ -25,16 +25,16 @@ use crate::charset::skip;
 use crate::cstr::byte_at;
 use crate::cursor::coladvance;
 use crate::drawscreen::{UPD_INVERTED, UPD_NOT_VALID, redraw_curbuf_later};
-use crate::edit::{AI_COL, CAN_SI, CAN_SI_BACK, DID_SI, INS_START};
-use crate::edit::{
-    BeginlineOpts, backspace_until_column, beginline, replace_join, replace_push_nul,
-};
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_eval::state::TRYLEVEL;
 use crate::extmark::extmark_splice_cols;
 use crate::guard::Suppress;
 use crate::indent_c::in_cinkeys;
 use crate::input::state::GOT_INT;
+use crate::insert::{AI_COL, CAN_SI, CAN_SI_BACK, DID_SI, INS_START};
+use crate::insert::{
+    BeginlineOpts, backspace_until_column, beginline, replace_join, replace_push_nul,
+};
 use crate::mbyte::{c_char_info, c_cluster_len, c_next_cluster};
 use crate::memline::Lines;
 use crate::memline::ml_replace_owned;

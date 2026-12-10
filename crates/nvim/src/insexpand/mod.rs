@@ -28,11 +28,6 @@ use crate::drawscreen::state::{DOLLAR_VCOL, REDRAW_CMDLINE, REDRAW_MODE, SC_COL}
 use crate::drawscreen::{
     UPD_VALID, redraw_later, redraw_win_line, setcursor, showmode, update_screen,
 };
-use crate::edit::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_MOVED};
-use crate::edit::{
-    InsertEnd, backspace_until_column, get_can_cindent, ins_apply_autocmds, ins_eol,
-    ins_need_undo_get, ins_redraw, insertchar, start_arrow, stop_arrow,
-};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{
     dict_find, dict_get_number, dict_get_tv, tv_clear, tv_dict_alloc, tv_dict_alloc_lock,
@@ -52,6 +47,11 @@ use crate::input::state::{GOT_INT, KEY_TYPED, test_disable_char_avail};
 use crate::input::{
     append_to_redobuff_char, append_to_redobuff_literally, char_avail, safe_vgetc, using_script,
     vgetc, vpeekc, vpeekc_any, vungetc,
+};
+use crate::insert::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_MOVED};
+use crate::insert::{
+    InsertEnd, backspace_until_column, get_can_cindent, ins_apply_autocmds, ins_eol,
+    ins_need_undo_get, ins_redraw, insertchar, start_arrow, stop_arrow,
 };
 use crate::lua::executor::nlua_expand_pat;
 use crate::mbyte::MB_MAXCHAR;

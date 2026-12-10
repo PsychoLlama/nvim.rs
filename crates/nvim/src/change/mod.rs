@@ -36,8 +36,6 @@ use crate::drawscreen::state::{
 use crate::drawscreen::{
     UPD_NOT_VALID, UPD_VALID, redraw_buf_status_later, redraw_win_line, set_must_redraw, showmode,
 };
-use crate::edit::{AI_COL, CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, END_COMMENT_PENDING, INS_START};
-use crate::edit::{replace_push, replace_push_nul, truncate_spaces};
 use crate::eval::vars::set_vim_var_string;
 use crate::extmark::{BCount, CURBUF_SPLICE_PENDING};
 use crate::extmark::{extmark_adjust, extmark_splice, extmark_splice_cols};
@@ -48,6 +46,8 @@ use crate::indent::{
     use_indentexpr_for_lisp,
 };
 use crate::indent_c::{do_c_expr_indent, in_cinkeys, starts_with_cinword};
+use crate::insert::{AI_COL, CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, END_COMMENT_PENDING, INS_START};
+use crate::insert::{replace_push, replace_push_nul, truncate_spaces};
 use crate::insexpand::ins_compl_active;
 use crate::mark::defs::FileMarkView;
 use crate::mark::{mark_adjust, mark_col_adjust, mark_view_make};

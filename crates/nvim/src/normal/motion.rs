@@ -16,13 +16,13 @@ use crate::buffer::{buf_is_prompt, buf_is_quickfix, current_buf};
 use crate::charset::vim_isprintc;
 use crate::cursor::{coladvance, gchar_cursor, with_cursor_rest};
 use crate::decoration::{decor_conceal_line, win_lines_concealed};
-use crate::edit::{
-    BeginlineOpts, beginline, cursor_down, cursor_down_inner, cursor_up, cursor_up_inner, oneleft,
-    oneright,
-};
 use crate::eval::prompt_invoke_callback;
 use crate::input::beep_flush;
 use crate::input::state::MOD_MASK;
+use crate::insert::{
+    BeginlineOpts, beginline, cursor_down, cursor_down_inner, cursor_up, cursor_up_inner, oneleft,
+    oneright,
+};
 use crate::mark::setpcmark;
 use crate::mbyte::{cluster_len, mb_adjust_cursor};
 use crate::normal::VISUAL_SELECT_EXCLU_ADJ;

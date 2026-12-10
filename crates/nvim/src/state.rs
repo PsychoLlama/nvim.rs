@@ -23,7 +23,6 @@ use crate::autocmd::{apply_autocmds, has_event};
 use crate::debugger::state::DEBUG_MODE;
 use crate::drawscreen::state::MUST_REDRAW;
 use crate::drawscreen::{setcursor, update_screen};
-use crate::edit::{InsertState, insert_check, insert_execute};
 use crate::eval::typval::DictTab;
 use crate::eval::{get_v_event, restore_v_event};
 use crate::ex_docmd::state::GLOBAL_BUSY;
@@ -36,6 +35,7 @@ use crate::input::{
     check_end_reg_executing, may_sync_undo, safe_vgetc, stuff_empty, typeahead, using_script,
     vpeekc,
 };
+use crate::insert::{InsertState, insert_check, insert_execute};
 use crate::insexpand::{ctrl_x_mode_not_defined_yet, ins_compl_active};
 use crate::log::{LOG_DEBUG, LOGLVL_DBG, logmsg};
 use crate::message::state::NEED_WAIT_RETURN;

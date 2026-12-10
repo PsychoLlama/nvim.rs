@@ -36,7 +36,6 @@ use crate::drawscreen::{
     redraw_later, redraw_statuslines, set_must_redraw, setcursor, status_redraw_all,
     status_redraw_curbuf, update_screen,
 };
-use crate::edit::get_literal;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{
     callback_free, dict_get_callback, dict_get_number, dict_get_string_buf_chk, list_len,
@@ -65,6 +64,7 @@ use crate::input::{
     beep_flush, char_avail, ins_typebuf, map_execute_lua, plain_vgetc, stuff_empty, stuff_readbuf,
     stuff_readbuf_char, stuff_readbuf_one_line, vgetc, vpeekc, vpeekc_any, vungetc,
 };
+use crate::insert::get_literal;
 use crate::keycodes::KS_EXTRA;
 use crate::keycodes::{K_SPECIAL, key_notation};
 use crate::mapping::{add_map, check_abbr, map_to_exists_mode};

@@ -1,6 +1,6 @@
 //! Insert mode: what a typed key turns into in the buffer.
 //!
-//! `edit` had no in-crate test. The functional and oldtest suites reach it
+//! `insert` had no in-crate test. The functional and oldtest suites reach it
 //! through every key they send; nothing in the crate pinned the decisions
 //! the key handlers make about a *character* -- which one goes in, how many
 //! bytes it takes, which key ends an abbreviation and what `v:char` it

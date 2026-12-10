@@ -29,7 +29,6 @@ mod cursor;
 mod diff;
 mod digraph;
 mod drawscreen;
-mod edit;
 mod encode_sinks;
 
 mod env;
@@ -55,6 +54,7 @@ mod help;
 mod help_oracle;
 mod indent;
 mod input_oracle;
+mod insert;
 mod key_oracle;
 mod keycodes_oracle;
 mod keys_number;

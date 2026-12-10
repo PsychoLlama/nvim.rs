@@ -31,7 +31,7 @@ use core::ffi::{CStr, c_int, c_uint};
 use crate::change::{changed_bytes, get_leader_len};
 use crate::charset::{byte2cells, char2cells, getwhitecols_curline, skip};
 use crate::cstr::byte_at;
-use crate::edit::get_nolist_virtcol;
+use crate::insert::get_nolist_virtcol;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::memline::{Lines, ml_replace_owned};
 use crate::memory::XString;

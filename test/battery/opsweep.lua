@@ -2,7 +2,7 @@
 -- opsweep.sh.
 --
 -- Covers the B15 text-ops core -- ops.rs, register.rs, change.rs,
--- textobject.rs, edit.rs -- which no existing differential reaches at
+-- textobject.rs, insert/ -- which no existing differential reaches at
 -- all.  Every case is a *key sequence* run through nvim_feedkeys with
 -- the 'x' flag against a fixed buffer, and the answer is the whole
 -- observable state afterwards: the buffer lines, the cursor (with
@@ -1859,7 +1859,7 @@ section('s16-insert', function()
     )
   end
   -- 'textwidth' auto-wrap and 'formatoptions' from Insert mode is
-  -- textformat.rs reached through edit.rs; fmtsweep owns the gq half,
+  -- textformat.rs reached through insert/; fmtsweep owns the gq half,
   -- this is the typing half.
   for _, fo in ipairs({ 'tcq', 'tcqa', 'tcqn', 'tcql', 'cq', 'tcqw', 'tcqr', 'tcqo' }) do
     for _, keys in ipairs({

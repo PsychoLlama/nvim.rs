@@ -1,7 +1,7 @@
 //! Formatting text: where a line is broken, and what a paragraph is.
 //!
 //! Three entry points, one per way the user asks for it, and they meet in
-//! `insertchar` (`edit.rs`), which calls `internal_format`:
+//! `insertchar` (`insert/`), which calls `internal_format`:
 //!
 //! | file | asked by | what |
 //! | --- | --- | --- |

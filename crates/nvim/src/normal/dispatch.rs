@@ -19,7 +19,6 @@ use crate::cstr;
 use crate::digraph::get_digraph;
 use crate::drawscreen::showmode;
 use crate::drawscreen::state::{CLEAR_CMDLINE, MODE_DISPLAYED};
-use crate::edit::edit;
 use crate::eval::vars::{set_reg_var, set_vcount};
 use crate::ex_docmd::do_sleep;
 use crate::fold::fold_open_cursor;
@@ -31,6 +30,7 @@ use crate::input::{
     beep_flush, gotchars_ignore, ins_char_typebuf, plain_vgetc, readbuf1_empty, stuff_empty,
     typeahead, ungetchars, vpeekc, vungetc,
 };
+use crate::insert::edit;
 use crate::keycodes::ModMask;
 use crate::keycodes::{SpecialKey, simplify_mod_mask};
 use crate::mapping::langmap_char;

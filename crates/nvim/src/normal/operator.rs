@@ -13,12 +13,12 @@ use crate::types::{Key, Vv};
 use crate::winlayer::Win;
 
 use crate::buffer::{buf_is_prompt, current_buf};
-use crate::edit::INS_MOVED;
-use crate::edit::{BeginlineOpts, beginline, cursor_down, prompt_curpos_editable};
 use crate::eval::vars::{set_reg_var, set_vim_var_string};
 use crate::guard::Keys;
 use crate::input::state::{GOT_INT, REG_EXECUTING, REG_RECORDED};
 use crate::input::{plain_vgetc, start_redo, stuff_readbuf_char};
+use crate::insert::INS_MOVED;
+use crate::insert::{BeginlineOpts, beginline, cursor_down, prompt_curpos_editable};
 use crate::keycodes::SpecialKey;
 use crate::message::{emsg, emsg_invreg_key};
 use crate::normal::VISUAL_SELECT_REG;

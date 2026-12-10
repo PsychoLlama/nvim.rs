@@ -17,8 +17,8 @@ use crate::winlayer::{Buf, Win};
 
 use crate::cursor::{dec_cursor, gchar_cursor, inc_cursor};
 use crate::diff::diff_move_to;
-use crate::edit::{BeginlineOpts, beginline};
 use crate::fold::fold_move_to;
+use crate::insert::{BeginlineOpts, beginline};
 use crate::mark::defs::MarkMove;
 use crate::mark::{getnextmark, pos_to_mark, setpcmark};
 use crate::mouse::do_mouse;

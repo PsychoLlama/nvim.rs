@@ -18,7 +18,7 @@ use core::ffi::c_int;
 use super::*;
 use crate::cursor::coladvance;
 use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID};
-use crate::edit::{cursor_down, cursor_up};
+use crate::insert::{cursor_down, cursor_up};
 use crate::os::libc::int64_t;
 use crate::types::{ColNr, LineNr};
 

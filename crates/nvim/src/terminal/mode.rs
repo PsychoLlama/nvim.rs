@@ -35,11 +35,11 @@ use crate::drawscreen::{
     UPD_SOME_VALID, UPD_VALID, redraw_statuslines, setcursor, show_cursor_info_later, showmode,
     unshowmode, update_screen,
 };
-use crate::edit::STOP_INSERT_MODE;
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline};
 use crate::guard::Allow;
 use crate::input::state::{GOT_INT, MAPPED_CTRL_C, MOD_MASK};
 use crate::input::{map_execute_lua, merge_modifiers, paste_repeat};
+use crate::insert::STOP_INSERT_MODE;
 use crate::keycodes::SpecialKey;
 use crate::memory::XString;
 use crate::r#move::{set_topline, validate_cursor};

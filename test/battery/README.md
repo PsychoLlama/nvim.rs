@@ -75,7 +75,7 @@ its children through `scr`'s harness (the functional suite's `testnvim` +
 | `eval`     | the value substrate — typval, lists/dicts, `userfunc`, `vars`, encode/decode                  |
 | `au`       | `autocmd.rs` + `api/autocmd.rs`, as an event-ORDER log                                        |
 | `vars`     | `v:` variables and the variable scopes                                                        |
-| `op`       | `ops.rs`, `register.rs`, `change.rs`, `textobject.rs`, `edit.rs`                              |
+| `op`       | `ops.rs`, `register.rs`, `change.rs`, `textobject.rs`, `insert/`                              |
 | `fmt`      | `indent_c.rs`, `textformat.rs`, the indent options                                            |
 | `diff`     | `diff.rs` and the vendored `xdiff/`                                                           |
 | `utf`      | `mbyte.rs` and the UTF-8/latin1 surface                                                       |
