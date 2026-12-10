@@ -65,11 +65,13 @@ impl StuffBuf {
 
     /// Put `s` in at the insertion point and move the point past it.
     fn insert(&mut self, s: &[u8]) {
-        if self.insert == self.keys.len() {
-            self.keys.extend_from_slice(s);
-        } else {
+        let end = self.keys.len();
+        self.keys.extend_from_slice(s);
+        if self.insert < end {
+            // Ahead of keys not yet read: move them up, `s` into the gap.
             self.keys
-                .splice(self.insert..self.insert, s.iter().copied());
+                .copy_within(self.insert..end, self.insert + s.len());
+            self.keys[self.insert..self.insert + s.len()].copy_from_slice(s);
         }
         self.insert += s.len();
     }
