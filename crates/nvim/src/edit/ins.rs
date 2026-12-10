@@ -6,7 +6,7 @@
 //! grouped so that a nested edit can put a whole session aside and back
 //! ([`InsState::snapshot`], [`InsState::restore`]). What Normal mode tells
 //! Insert mode (`RESTART_EDIT`, `INS_AT_EOL`, ...) is not session state and
-//! stays in [`ModeState`](crate::state::ModeState).
+//! stays in [`ModeState`](crate::state::mode::ModeState).
 //!
 //! Every field is read and written through its selector, one access at a
 //! time: an insert runs autocommands, mappings and Lua, so nothing holds a
