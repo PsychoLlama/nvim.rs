@@ -590,10 +590,10 @@ fn insert_normal_char(s: &mut InsertState) {
         if inindent(0) {
             CAN_CINDENT.set(false);
         }
-        if INSSTART_BLANK_VCOL.get() == ColNr::MAX
-            && Win::current().cursor().lnum() == INSSTART.get().lnum
+        if INS_START_BLANK_VCOL.get() == ColNr::MAX
+            && Win::current().cursor().lnum() == INS_START.get().lnum
         {
-            INSSTART_BLANK_VCOL.set(get_nolist_virtcol());
+            INS_START_BLANK_VCOL.set(get_nolist_virtcol());
         }
     }
 

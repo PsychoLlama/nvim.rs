@@ -7,7 +7,7 @@
 //! called before any change, and is where the `u_save` for the block actually
 //! happens (`INS_NEED_UNDO`).
 //!
-//! The pair is spelled with two flags rather than one state: `ARROW_USED`
+//! The pair is spelled with two flags rather than one state: `INS_MOVED`
 //! means "the block is closed", `INS_NEED_UNDO` means "the next change still
 //! owes a `u_save`", and `stop_arrow` answers `FAIL` when either is still
 //! true afterwards, which is the caller's signal not to change the buffer at
@@ -79,11 +79,11 @@ pub(crate) fn start_arrow_with_change(end_insert_pos: Option<InsertEnd>, end_cha
 }
 
 fn start_arrow_common(end_insert_pos: Option<InsertEnd>, end_change: bool) {
-    if !ARROW_USED.get() && end_change {
+    if !INS_MOVED.get().moved() && end_change {
         // Something has been inserted: close the block.
         append_to_redobuff(ESC_STR.to_bytes());
         stop_insert(end_insert_pos, false, false);
-        ARROW_USED.set(true);
+        INS_MOVED.set(InsArrow::Arrow);
     }
     check_spell_redraw();
 }
@@ -104,20 +104,20 @@ pub(crate) fn check_spell_redraw() {
 ///
 /// `Err` when undo is impossible, in which case the caller must not insert.
 pub(crate) fn stop_arrow() -> Result<(), Failed> {
-    if ARROW_USED.get() {
-        INSSTART.set(Win::current().w_cursor()); // new insertion starts here
-        if INSSTART.get().col > INSSTART_ORIG.get().col && !INS_NEED_UNDO.get() {
+    if INS_MOVED.get().moved() {
+        INS_START.set(Win::current().w_cursor()); // new insertion starts here
+        if INS_START.get().col > INS_START_ORIG.get().col && !INS_NEED_UNDO.get() {
             // Don't update the original insert position when moved to the
             // right, except when nothing was inserted yet.
-            UPDATE_INSSTART_ORIG.set(false);
+            UPDATE_INS_START_ORIG.set(false);
         }
         let mut lines = Lines::current();
-        INSSTART_TEXTLEN.set(ColNr::new(linetabsize_str(
+        INS_START_TEXTLEN.set(ColNr::new(linetabsize_str(
             &lines.line(Win::current().cursor().lnum()),
         )));
 
         if save_cursor_line().is_ok() {
-            ARROW_USED.set(false);
+            INS_MOVED.set(InsArrow::None);
             INS_NEED_UNDO.set(false);
         }
         AI_COL.set(ColNr::ZERO);
@@ -135,7 +135,7 @@ pub(crate) fn stop_arrow() -> Result<(), Failed> {
     // Always open a fold at the cursor line when inserting something.
     fold_open_cursor();
 
-    if ARROW_USED.get() || INS_NEED_UNDO.get() {
+    if INS_MOVED.get().moved() || INS_NEED_UNDO.get() {
         Err(Failed)
     } else {
         Ok(())
@@ -170,7 +170,7 @@ pub(crate) fn stop_insert(end_insert_pos: Option<InsertEnd>, esc: bool, nomove: 
         LAST_INSERT_SKIP.set(if added < 0 { 0 } else { NEW_INSERT_SKIP.get() });
     }
 
-    if !ARROW_USED.get()
+    if !INS_MOVED.get().moved()
         && let Some(end_insert_pos) = end_insert_pos
     {
         // Auto-format now.  It looks odd to do this when *stopping* an
@@ -269,8 +269,8 @@ pub(crate) fn stop_insert(end_insert_pos: Option<InsertEnd>, esc: bool, nomove: 
     // Set `'[` and `']` to the inserted text.  A null `end_insert_pos`
     // means a different buffer is current now.
     if let Some(end_insert_pos) = end_insert_pos {
-        Buf::current().set_b_op_start(INSSTART.get());
-        Buf::current().set_b_op_start_orig(INSSTART_ORIG.get());
+        Buf::current().set_b_op_start(INS_START.get());
+        Buf::current().set_b_op_start_orig(INS_START_ORIG.get());
         Buf::current().set_b_op_end(end_insert_pos.pos());
     }
 }

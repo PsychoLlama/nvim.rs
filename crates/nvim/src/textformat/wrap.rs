@@ -28,6 +28,7 @@ use crate::cursor::{
     dec_cursor_gchar, gchar_cursor, get_cursor_line_len, inc_cursor, inc_cursor_gchar, pchar_cursor,
 };
 use crate::drawscreen::{UPD_VALID, redraw_curbuf_later};
+use crate::edit::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_START};
 use crate::edit::{INSCHAR_COM_LIST, INSCHAR_DO_COM, INSCHAR_FORMAT};
 use crate::edit::{backspace_until_column, get_nolist_virtcol, set_can_cindent, undisplay_dollar};
 use crate::getchar::state::GOT_INT;
@@ -38,9 +39,7 @@ use crate::narrow::len_as_int;
 use crate::os::input::line_breakcheck;
 use crate::search::{FORWARD, check_linecomment};
 use crate::state::VREPLACE_FLAG;
-use crate::state::mode::{
-    CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INSSTART, OLD_INDENT, REPLACE_OFFSET, STATE,
-};
+use crate::state::mode::{OLD_INDENT, REPLACE_OFFSET, STATE};
 use crate::types::ColNr;
 
 /// What one step of the backwards search for a break column decided.
@@ -248,8 +247,8 @@ impl BreakSearch {
         let mut landed: Option<c_int> = None;
         while (!fo_ins_blank && !has_format_option(FoFlag::INS_VI))
             || flags & INSCHAR_FORMAT != 0
-            || Win::current().cursor().lnum() != INSSTART.get().lnum
-            || Win::current().cursor().col() >= INSSTART.get().col
+            || Win::current().cursor().lnum() != INS_START.get().lnum
+            || Win::current().cursor().col() >= INS_START.get().col
         {
             let under = landed.take();
             let cc = if Win::current().cursor().col() == ColNr::new(self.startcol) && self.c != 0 {

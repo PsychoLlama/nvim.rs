@@ -17,6 +17,7 @@ use crate::winlayer::Buf;
 use super::*;
 use crate::ascii::{ascii_iswhite, ascii_iswhite_or_nul};
 use crate::cursor::check_cursor;
+use crate::edit::DID_AI;
 use crate::eval::eval_to_number;
 use crate::eval::typval::tv_get_lnum;
 use crate::eval::vars::set_vim_var_nr;
@@ -35,7 +36,7 @@ use crate::pos::lt;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::search::{findmatch, linewhite};
 use crate::state::MODE_INSERT;
-use crate::state::mode::{DID_AI, STATE};
+use crate::state::mode::STATE;
 use crate::winlayer::Win;
 
 /// The indent 'indentexpr' answers for the cursor line, or the line's

@@ -8,7 +8,7 @@
 //! bring this mode back.  [`ins_insert`] switches between Insert and Replace.
 //!
 //! [`ins_ctrl_g`] is the CTRL-G prefix (`CTRL-G j`/`k` move to
-//! `INSSTART.col`, `CTRL-G u` starts a new undo block, `CTRL-G U` keeps the
+//! `INS_START.col`, `CTRL-G u` starts a new undo block, `CTRL-G U` keeps the
 //! next motion inside this one), and [`ins_ctrl_hat`] and [`ins_ctrl_`]
 //! toggle the `:lmap` mappings and 'revins'.
 //!
@@ -192,8 +192,8 @@ pub(crate) fn ins_ctrl_g() {
             INS_NEED_UNDO.set(true);
             // Insstart has to be reset too, because a BS that joins this
             // line to the previous one must save for undo.
-            UPDATE_INSSTART_ORIG.set(false);
-            INSSTART.set(Win::current().w_cursor());
+            UPDATE_INS_START_ORIG.set(false);
+            INS_START.set(Win::current().w_cursor());
         }
         // CTRL-G U: allow one left/right cursor movement with the next
         // key without breaking undo.
@@ -241,7 +241,7 @@ pub(crate) fn ins_esc(count: &mut c_int, cmdchar: Key, nomove: bool) -> bool {
     }
 
     let single_char_insert = cmdchar.is('r') || cmdchar.is('v');
-    if !ARROW_USED.get() {
+    if !INS_MOVED.get().moved() {
         // Don't append the ESC for `r<CR>` and `grx`.
         if !single_char_insert {
             append_to_redobuff(ESC_STR.to_bytes());

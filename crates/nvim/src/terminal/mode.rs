@@ -35,6 +35,7 @@ use crate::drawscreen::{
     UPD_SOME_VALID, UPD_VALID, redraw_statuslines, setcursor, show_cursor_info_later, showmode,
     unshowmode, update_screen,
 };
+use crate::edit::STOP_INSERT_MODE;
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline};
 use crate::getchar::state::{GOT_INT, MAPPED_CTRL_C, MOD_MASK};
 use crate::getchar::{map_execute_lua, merge_modifiers, paste_repeat};
@@ -45,7 +46,7 @@ use crate::r#move::{set_topline, validate_cursor};
 use crate::options::OPT_CULOPT_FLAG_NUMBER;
 use crate::os::libc::uint8_t;
 use crate::state::Step;
-use crate::state::mode::{RESTART_EDIT, STATE, STOP_INSERT_MODE};
+use crate::state::mode::{RESTART_EDIT, STATE};
 use crate::state::{
     MODE_TERMINAL, ModeState, may_trigger_modechanged, state_enter, state_handle_k_event,
 };

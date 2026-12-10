@@ -98,15 +98,15 @@ pub(crate) fn init_prompt(cmdchar_todo: Key) {
 
     // The insert always starts after the prompt; text after it stays
     // editable.
-    if INSSTART_ORIG.get().lnum != start().lnum || INSSTART_ORIG.get().col != start().col {
-        let mut insstart = INSSTART.get();
+    if INS_START_ORIG.get().lnum != start().lnum || INS_START_ORIG.get().col != start().col {
+        let mut insstart = INS_START.get();
         insstart.lnum = start().lnum;
         insstart.col = start().col;
-        INSSTART.set(insstart);
-        INSSTART_ORIG.set(insstart);
-        INSSTART_TEXTLEN.set(insstart.col);
-        INSSTART_BLANK_VCOL.set(ColNr::MAX);
-        ARROW_USED.set(false);
+        INS_START.set(insstart);
+        INS_START_ORIG.set(insstart);
+        INS_START_TEXTLEN.set(insstart.col);
+        INS_START_BLANK_VCOL.set(ColNr::MAX);
+        INS_MOVED.set(InsArrow::None);
     }
 
     if cmdchar_todo.is('A') {

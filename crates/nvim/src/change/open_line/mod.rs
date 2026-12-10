@@ -126,7 +126,7 @@ fn append_new_line(text: &XString, old_cursor: Pos) -> Option<bool> {
     Win::current()
         .cursor()
         .set_lnum(Win::current().cursor().lnum() + 1);
-    if Win::current().cursor().lnum() >= INSSTART.get().lnum + VR_LINES_CHANGED.get() {
+    if Win::current().cursor().lnum() >= INS_START.get().lnum + VR_LINES_CHANGED.get() {
         // NL to a new line, BS back, NL again: don't save the new line
         // for undo twice. Errors are ignored.
         let _ = u_save_cursor();

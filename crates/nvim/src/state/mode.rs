@@ -4,15 +4,19 @@
 //! around it are the parts of a modal edit that outlive a single keystroke —
 //! the operator being built (`FINISH_OP`, `opcount`, `MOTION_FORCE`), the
 //! Visual selection that can be reselected with `gv` (`VIsual_*`,
-//! `resel_VIsual_*`), and the insert session's own bookkeeping (`INSSTART`,
-//! `DID_AI`, the `CAN_SI` smart-indent flags, the `EDIT_SUBMODE` text the
-//! ruler shows).
+//! `resel_VIsual_*`), what Normal mode tells Insert mode (`RESTART_EDIT`,
+//! `INS_AT_EOL`), and the `EDIT_SUBMODE` text the ruler shows.
+//!
+//! The insert session is a record of its own, upstream's `InsState Ins`:
+//! [`InsState`](crate::edit::InsState), saved and restored whole by code
+//! that runs a nested edit.
 //!
 //! They are here rather than in [`edit`] or [`normal`] because they are what
 //! those two modes say to *each other* and to everything that has to know
 //! whether an edit is in progress: `RESTART_EDIT` is set by Normal mode and
-//! read by the insert loop, `INSSTART` is written by the insert loop and read
-//! by the operators, and `State` is read by nearly everything.
+//! read by the insert loop, `SAVED_CURSOR` is written by the formatter
+//! and moved by undo and mark adjustment, and `State` is read by nearly
+//! everything.
 //!
 //! # One record
 //!
@@ -40,13 +44,6 @@ use crate::memory::XString;
 use crate::normal::VisualMode;
 use crate::types::{ColNr, Key, LineNr, Pos};
 use core::ffi::{CStr, c_int};
-
-/// The origin, which every position here starts at.
-const POS_ZERO: Pos = Pos {
-    lnum: LineNr::ZERO,
-    col: ColNr::ZERO,
-    coladd: 0,
-};
 
 state_record! {
     /// Where the editor is, and what it is in the middle of. See the
@@ -93,27 +90,19 @@ state_record! {
     /// 'keymodel' has `stopsel`: an unshifted special key stops it.
     pub(crate) KM_STOPSEL: bool = false;
 
-    // -- the insert session --
-    /// Where the insert started.
-    pub(crate) INSSTART: Pos = POS_ZERO;
-    /// `INSSTART` as it was when the insert started; `INSSTART` moves.
-    pub(crate) INSSTART_ORIG: Pos = POS_ZERO;
+    // -- around the insert session (the session itself is `edit`'s `InsState`) --
     /// Where 'paste' was switched on during the insert.
-    pub(crate) WHERE_PASTE_STARTED: Pos = POS_ZERO;
+    pub(crate) WHERE_PASTE_STARTED: Pos = Pos::NOWHERE;
     /// Restart the insert when the current command is done: `i`, `a`, `R`, `V`.
     pub(crate) RESTART_EDIT: Key = Key::NUL;
     /// Honour `RESTART_EDIT` even where a finished command would drop it
     /// (`:normal` into a terminal buffer).
     pub(crate) FORCE_RESTART_EDIT: bool = false;
-    /// A cursor key was used in Insert mode: the insert is broken in two.
-    pub(crate) ARROW_USED: bool = false;
     /// Put the cursor past the end of the line when the insert restarts
     /// after CTRL-O.
     pub(crate) INS_AT_EOL: bool = false;
     /// Don't check for abbreviations.
     pub(crate) NO_ABBR: bool = true;
-    /// Leave Insert mode at the next chance.
-    pub(crate) STOP_INSERT_MODE: bool = false;
     /// Start Insert mode at the next chance.
     pub(crate) NEED_START_INSERTMODE: bool = false;
     /// The line count when `gR` started.
@@ -121,27 +110,13 @@ state_record! {
     /// Lines changed by `gR` so far.
     pub(crate) VR_LINES_CHANGED: c_int = 0;
     /// The cursor before text was formatted.
-    pub(crate) SAVED_CURSOR: Pos = POS_ZERO;
+    pub(crate) SAVED_CURSOR: Pos = Pos::NOWHERE;
     /// The offset `replace_push` inserts at.
     pub(crate) REPLACE_OFFSET: c_int = 0;
     /// A scroll already synced the 'scrollbind' windows; the next check
     /// skips its own pass.
     pub(crate) DID_SYNCBIND: bool = false;
 
-    // -- autoindent and smartindent --
-    /// Autoindent was done; undone if nothing is typed.
-    pub(crate) DID_AI: bool = false;
-    /// The column the autoindent reached.
-    pub(crate) AI_COL: ColNr = ColNr::ZERO;
-    /// The last byte of the end of a three-part comment leader just
-    /// inserted, which typed closes the comment.
-    pub(crate) END_COMMENT_PENDING: Option<u8> = None;
-    /// Smartindent was done.
-    pub(crate) DID_SI: bool = false;
-    /// Smartindent may indent after this line.
-    pub(crate) CAN_SI: bool = false;
-    /// Smartindent may dedent a `}`.
-    pub(crate) CAN_SI_BACK: bool = false;
     /// The indent `^ CTRL-D` takes away for one line.
     pub(crate) OLD_INDENT: c_int = 0;
 

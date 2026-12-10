@@ -28,6 +28,7 @@ use crate::cursor::{
     get_cursor_line_len, getviscol, getviscol2, inc_cursor,
 };
 use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later, update_screen};
+use crate::edit::{AI_COL, CAN_SI, DID_AI, INS_START};
 use crate::edit::{beginline, display_dollar, edit};
 use crate::eval::typval::{NUMBUFLEN, tv_clear};
 use crate::eval::{callback_call, set_ref_in_callback};
@@ -87,9 +88,8 @@ use crate::register::{
     shift_delete_registers,
 };
 use crate::state::mode::{
-    AI_COL, CAN_SI, DID_AI, FINISH_OP, INSSTART, MOTION_FORCE, REDO_V_ISUAL_BUSY,
-    RESEL_V_ISUAL_LINE_COUNT, RESEL_V_ISUAL_MODE, RESEL_V_ISUAL_VCOL, RESTART_EDIT, STATE,
-    V_ISUAL_RESELECT, V_ISUAL_SELECT_REG, VIRTUAL_OP,
+    FINISH_OP, MOTION_FORCE, REDO_V_ISUAL_BUSY, RESEL_V_ISUAL_LINE_COUNT, RESEL_V_ISUAL_MODE,
+    RESEL_V_ISUAL_VCOL, RESTART_EDIT, STATE, V_ISUAL_RESELECT, V_ISUAL_SELECT_REG, VIRTUAL_OP,
 };
 use crate::state::{MODE_INSERT, MODE_REPLACE, VREPLACE_FLAG, virtual_active};
 use crate::textformat::{auto_format, has_format_option, op_format, op_formatexpr};

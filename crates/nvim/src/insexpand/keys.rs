@@ -282,7 +282,7 @@ pub(crate) fn ins_compl_stop(c: Key, prev_mode: CtrlXMode, mut retval: bool) -> 
             dec_cursor();
         }
         // Only format when something was inserted.
-        if !ARROW_USED.get() && !ins_need_undo_get() && c != Key::CTRL_E {
+        if !INS_MOVED.get().moved() && !ins_need_undo_get() && c != Key::CTRL_E {
             insertchar(Codepoint::NUL, 0, -1);
         }
         if prev_col > ColNr::ZERO && Win::current().cursor().col() < get_cursor_line_len() {

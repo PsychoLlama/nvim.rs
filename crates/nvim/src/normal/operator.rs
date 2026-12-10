@@ -13,6 +13,7 @@ use crate::types::{Key, Vv};
 use crate::winlayer::Win;
 
 use crate::buffer::{buf_is_prompt, current_buf};
+use crate::edit::INS_MOVED;
 use crate::edit::{BeginlineOpts, beginline, cursor_down, prompt_curpos_editable};
 use crate::eval::vars::{set_reg_var, set_vim_var_string};
 use crate::getchar::state::{GOT_INT, REG_EXECUTING, REG_RECORDED};
@@ -29,7 +30,7 @@ use crate::ops::{get_extra_op_char, get_op_char, get_op_type, op_is_change};
 use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::register::{RegName, do_execreg, do_record, get_expr_register, register_name};
-use crate::state::mode::{ARROW_USED, RESTART_EDIT, V_ISUAL_SELECT_REG};
+use crate::state::mode::{RESTART_EDIT, V_ISUAL_SELECT_REG};
 use crate::undo::{u_redo, u_undo, u_undoline};
 use crate::winlayer::graph::CMDWIN_TYPE;
 
@@ -140,7 +141,7 @@ pub(crate) fn nv_dot(cmd_arg: &mut CmdArg) {
     }
     // The insert half is only replayed when insert mode was left by a
     // command rather than by an arrow key, which ends the change.
-    let repeat_insert = !RESTART_EDIT.get().is_nul() && !ARROW_USED.get();
+    let repeat_insert = !RESTART_EDIT.get().is_nul() && !INS_MOVED.get().moved();
     if start_redo(cmd_arg.count0, repeat_insert).is_err() {
         clear_op_beep(cmd_arg.op());
     }

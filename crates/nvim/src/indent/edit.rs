@@ -25,6 +25,7 @@ use crate::charset::skip;
 use crate::cstr::byte_at;
 use crate::cursor::coladvance;
 use crate::drawscreen::{UPD_INVERTED, UPD_NOT_VALID, redraw_curbuf_later};
+use crate::edit::{AI_COL, CAN_SI, CAN_SI_BACK, DID_SI, INS_START};
 use crate::edit::{
     BeginlineOpts, backspace_until_column, beginline, replace_join, replace_push_nul,
 };
@@ -49,7 +50,7 @@ use crate::os::input::line_breakcheck;
 use crate::plines::{CHAR_CELLS_SPAN, getvcol_nolist, win_charsize, win_chartabsize};
 use crate::pos::MAXCOL;
 use crate::search::findmatch;
-use crate::state::mode::{AI_COL, CAN_SI, CAN_SI_BACK, DID_SI, INSSTART, OLD_INDENT, STATE};
+use crate::state::mode::{OLD_INDENT, STATE};
 use crate::state::{MODE_INSERT, REPLACE_FLAG, VREPLACE_FLAG};
 use crate::types::CmdModFlags;
 use crate::types::Key;
@@ -332,10 +333,10 @@ fn place_cursor_in_indent(end_vcol: c_int) -> c_int {
     new_cursor_col + len_as_int(ptrlen)
 }
 
-/// Moves `INSSTART` and `AI_COL` back by what the indent lost, so that the
+/// Moves `INS_START` and `AI_COL` back by what the indent lost, so that the
 /// insert still starts where the user began typing.
 fn adjust_insert_start(insstart_less: c_int) {
-    let mut insstart = INSSTART.get();
+    let mut insstart = INS_START.get();
     let lnum = Win::current().cursor().lnum();
     if lnum == insstart.lnum && insstart.col != ColNr::ZERO {
         insstart.col = if insstart.col.get() <= insstart_less {
@@ -343,7 +344,7 @@ fn adjust_insert_start(insstart_less: c_int) {
         } else {
             insstart.col - insstart_less
         };
-        INSSTART.set(insstart);
+        INS_START.set(insstart);
     }
     AI_COL.set(if AI_COL.get().get() <= insstart_less {
         ColNr::ZERO
@@ -449,7 +450,7 @@ pub fn change_indent(type_0: c_int, amount: c_int, round: c_int, call_changed_by
     // column, which may need spaces inserted to reach.
     if new_cursor_col >= 0 {
         if new_cursor_col == 0 {
-            // The cursor is touching the indent, so `INSSTART.col` resets.
+            // The cursor is touching the indent, so `INS_START.col` resets.
             insstart_less = c_int::MAX;
         }
         new_cursor_col += win.cursor().col().get();

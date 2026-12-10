@@ -8,6 +8,7 @@ use crate::ascii::ascii_iswhite;
 use crate::debugger::state::DEBUG_DID_MSG;
 use crate::drawscreen::state::{CMDLINE_ROW, MODE_DISPLAYED, MUST_REDRAW, REDRAW_CMDLINE};
 use crate::drawscreen::{setcursor, showmode, unshowmode, update_screen};
+use crate::edit::{DID_AI, INS_MOVED};
 use crate::edit::{edit_putchar, edit_unputchar};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::garbage_collect;
@@ -61,8 +62,8 @@ use crate::os::cshim::gettext;
 use crate::os::input::{input_available, input_get, line_breakcheck, os_breakcheck};
 use crate::os::libc::{ptrdiff_t, size_t, uint8_t, uint64_t};
 use crate::state::mode::{
-    ARROW_USED, DID_AI, EXMODE_ACTIVE, FINISH_OP, PENDING_EXMODE_ACTIVE, REDO_V_ISUAL_BUSY,
-    RESTART_EDIT, STATE, V_ISUAL_RESELECT,
+    EXMODE_ACTIVE, FINISH_OP, PENDING_EXMODE_ACTIVE, REDO_V_ISUAL_BUSY, RESTART_EDIT, STATE,
+    V_ISUAL_RESELECT,
 };
 use crate::state::{
     MODE_ASKMORE, MODE_CMDLINE, MODE_HITRETURN, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL,

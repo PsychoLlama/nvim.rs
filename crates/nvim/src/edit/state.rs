@@ -52,7 +52,7 @@ fn insert_enter(s: &mut InsertState) {
     // message.
     msg_check_for_delay(true);
     // Set Insstart_orig to Insstart.
-    UPDATE_INSSTART_ORIG.set(true);
+    UPDATE_INS_START_ORIG.set(true);
 
     ins_compl_clear(); // clear stuff for CTRL-X mode
 
@@ -62,18 +62,18 @@ fn insert_enter(s: &mut InsertState) {
     }
 
     if WHERE_PASTE_STARTED.get().lnum != LineNr::ZERO {
-        INSSTART.set(WHERE_PASTE_STARTED.get());
+        INS_START.set(WHERE_PASTE_STARTED.get());
     } else {
-        INSSTART.set(Win::current().w_cursor());
+        INS_START.set(Win::current().w_cursor());
         if s.startln {
-            INSSTART.set(INSSTART.get().with_col(ColNr::ZERO));
+            INS_START.set(INS_START.get().with_col(ColNr::ZERO));
         }
     }
     let mut lines = Lines::current();
-    INSSTART_TEXTLEN.set(ColNr::new(linetabsize_str(
+    INS_START_TEXTLEN.set(ColNr::new(linetabsize_str(
         &lines.line(Win::current().cursor().lnum()),
     )));
-    INSSTART_BLANK_VCOL.set(ColNr::MAX);
+    INS_START_BLANK_VCOL.set(ColNr::MAX);
     if !DID_AI.get() {
         AI_COL.set(ColNr::ZERO);
     }
@@ -139,14 +139,18 @@ fn insert_enter(s: &mut InsertState) {
     // Handle restarting Insert mode: put the cursor back where CTRL-O
     // took it from.
     if !RESTART_EDIT.get().is_nul() && stuff_empty() {
-        ARROW_USED.set(WHERE_PASTE_STARTED.get().lnum == LineNr::ZERO);
+        INS_MOVED.set(if WHERE_PASTE_STARTED.get().lnum == LineNr::ZERO {
+            InsArrow::Arrow
+        } else {
+            InsArrow::None
+        });
         RESTART_EDIT.set(Key::NUL);
         validate_virtcol(Win::current());
         update_curswant();
         restore_ctrl_o_column();
         INS_AT_EOL.set(false);
     } else {
-        ARROW_USED.set(false);
+        INS_MOVED.set(InsArrow::None);
     }
 
     NEED_START_INSERTMODE.set(false);
@@ -287,12 +291,12 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
     } else {
         REVINS_LEGAL.set(0);
     }
-    if ARROW_USED.get() {
+    if INS_MOVED.get().moved() {
         // Don't repeat the insert when an arrow key was used.
         s.count = 0;
     }
-    if UPDATE_INSSTART_ORIG.get() {
-        INSSTART_ORIG.set(INSSTART.get());
+    if UPDATE_INS_START_ORIG.get() {
+        INS_START_ORIG.set(INS_START.get());
     }
 
     if Buf::current().terminal().is_some() && !STOP_INSERT_MODE.get() {
@@ -308,7 +312,7 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
         return Step::Leave;
     }
 
-    if !ARROW_USED.get() {
+    if !INS_MOVED.get().moved() {
         Win::current().set_w_set_curswant(true);
     }
     if stuff_empty() {
@@ -641,7 +645,7 @@ pub(crate) fn insert_handle_key_post(s: &mut InsertState) {
     if ins_compl_active() && !ins_compl_win_active(Win::current()) {
         ins_compl_cancel();
     }
-    if ARROW_USED.get() {
+    if INS_MOVED.get().moved() {
         s.inserted_space = false;
     }
     // 'cindent': re-indent now that the character is in.

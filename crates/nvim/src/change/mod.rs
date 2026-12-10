@@ -36,6 +36,7 @@ use crate::drawscreen::state::{
 use crate::drawscreen::{
     UPD_NOT_VALID, UPD_VALID, redraw_buf_status_later, redraw_win_line, set_must_redraw, showmode,
 };
+use crate::edit::{AI_COL, CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, END_COMMENT_PENDING, INS_START};
 use crate::edit::{replace_push, replace_push_nul, truncate_spaces};
 use crate::eval::vars::set_vim_var_string;
 use crate::extmark::{BCount, CURBUF_SPLICE_PENDING};
@@ -78,10 +79,7 @@ use crate::search::state::SEARCH_HL_MATCH;
 use crate::search::{BACKWARD, FORWARD, check_linecomment, findmatch, linewhite, showmatch};
 use crate::spell::spell_check_window;
 use crate::startup::SILENT_MODE;
-use crate::state::mode::{
-    AI_COL, CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, END_COMMENT_PENDING, INSSTART, ORIG_LINE_COUNT,
-    RESTART_EDIT, STATE, VR_LINES_CHANGED,
-};
+use crate::state::mode::{ORIG_LINE_COUNT, RESTART_EDIT, STATE, VR_LINES_CHANGED};
 use crate::state::{MODE_INSERT, REPLACE_FLAG, VREPLACE_FLAG, virtual_active};
 use crate::strings::concat;
 use crate::textformat::{comp_textwidth, has_format_option};

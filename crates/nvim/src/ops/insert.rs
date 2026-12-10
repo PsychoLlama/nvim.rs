@@ -268,10 +268,10 @@ fn replay_insert(op: &mut OpArg, bd: &mut BlockDef, pre: &mut BlockInsertPre, st
         // The cursor may have been moved during the insert when `$` was
         // used, and then the block has no right edge to measure from.
         if bd.is_max
-            && start_insert.lnum == INSSTART.get().lnum
-            && start_insert.col > INSSTART.get().col
+            && start_insert.lnum == INS_START.get().lnum
+            && start_insert.col > INS_START.get().col
         {
-            offset = start_insert.col - INSSTART.get().col;
+            offset = start_insert.col - INS_START.get().col;
             add -= offset;
             if op.end_vcol <= ColNr::new(offset) {
                 // Moved outside the Visual block; nothing sensible to do.

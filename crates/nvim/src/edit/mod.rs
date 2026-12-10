@@ -5,17 +5,18 @@
 //! share -- the `BL_*`/`INDENT_*` arguments they pass out of the
 //! family, the `FO_*`/`CPO_*` option letters they test, and `InsertState`,
 //! which is the *only* per-insert state that is not global -- plus the
-//! nineteen `GlobalCell`s the mode runs on.
+//! cells the mode runs on: the insert session itself, which [`ins`] holds
+//! as one record that can be put aside and back, and the rest here.
 //!
 //! Those cells are what makes Insert mode reentrant with everything else,
 //! so here is what writes each one:
 //!
 //! | cell | what it means | written by |
 //! | --- | --- | --- |
-//! | `INSSTART_TEXTLEN` | how wide the line was when the insert started | `prompt`, `state`, `undo` |
-//! | `INSSTART_BLANK_VCOL` | the column of the first blank inserted ('formatoptions' `b`) | `key`, `prompt`, `state`, `tab` |
-//! | `UPDATE_INSSTART_ORIG` | whether `INSSTART_ORIG` still tracks `INSSTART` | `ctrl`, `state`, `undo` |
-//! | `ARROW_USED` / `INS_NEED_UNDO` | the undo-block pair; see `undo.rs` | `ctrl`, `key`, `chars`, `state`, `undo` |
+//! | `INS_START_TEXTLEN` | how wide the line was when the insert started | `prompt`, `state`, `undo` |
+//! | `INS_START_BLANK_VCOL` | the column of the first blank inserted ('formatoptions' `b`) | `key`, `prompt`, `state`, `tab` |
+//! | `UPDATE_INS_START_ORIG` | whether `INS_START_ORIG` still tracks `INS_START` | `ctrl`, `state`, `undo` |
+//! | `INS_MOVED` / `INS_NEED_UNDO` | the undo-block pair; see `undo.rs` | `ctrl`, `key`, `chars`, `state`, `undo` |
 //! | `DONT_SYNC_UNDO` | `i_CTRL-G_U`: the next motion keeps the block | `motion`, `ctrl`, `key`, `state` |
 //! | `LAST_INSERT` / `LAST_INSERT_SKIP` | the text `.` repeats, and the command on its front | `lastins`, `undo` |
 //! | `NEW_INSERT_SKIP` | the length of that command, measured at entry | `state`, `undo` |
@@ -158,10 +159,9 @@ use crate::register::{
 use crate::search::{BACKWARD, FORWARD};
 use crate::spell::SPELL_REDRAW_LNUM;
 use crate::state::mode::{
-    AI_COL, ARROW_USED, CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, EDIT_SUBMODE_EXTRA,
-    END_COMMENT_PENDING, FORCE_RESTART_EDIT, INS_AT_EOL, INSSTART, INSSTART_ORIG, KM_STARTSEL,
-    NEED_START_INSERTMODE, NO_ABBR, OLD_INDENT, ORIG_LINE_COUNT, REPLACE_OFFSET, RESTART_EDIT,
-    RESTART_V_ISUAL_SELECT, STATE, STOP_INSERT_MODE, VR_LINES_CHANGED, WHERE_PASTE_STARTED,
+    EDIT_SUBMODE_EXTRA, FORCE_RESTART_EDIT, INS_AT_EOL, KM_STARTSEL, NEED_START_INSERTMODE,
+    NO_ABBR, OLD_INDENT, ORIG_LINE_COUNT, REPLACE_OFFSET, RESTART_EDIT, RESTART_V_ISUAL_SELECT,
+    STATE, VR_LINES_CHANGED, WHERE_PASTE_STARTED,
 };
 use crate::state::{
     MODE_CMDLINE, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL, MODE_REPLACE, MODE_VREPLACE, ModeState,
@@ -188,6 +188,7 @@ mod bs;
 mod chars;
 mod ctrl;
 mod cursor;
+mod ins;
 mod key;
 mod lastins;
 mod literal;
@@ -203,6 +204,7 @@ pub(crate) use self::bs::*;
 pub(crate) use self::chars::*;
 pub(crate) use self::ctrl::*;
 pub(crate) use self::cursor::*;
+pub(crate) use self::ins::*;
 pub(crate) use self::key::*;
 pub(crate) use self::lastins::*;
 pub(crate) use self::literal::*;
@@ -236,21 +238,6 @@ pub(crate) struct InsertState {
 pub(crate) const NL_STR: &::core::ffi::CStr = c"\n";
 pub(crate) const ESC_STR: &::core::ffi::CStr = c"\x1B";
 pub(crate) const CTRL_V_STR: &::core::ffi::CStr = c"\x16";
-/// Whether `i_CTRL-G_U` is holding the undoable change open across the
-/// key being handled — upstream's `DONT_SYNC_UNDO`.
-///
-/// A three-state latch, not a tri-state boolean: `Armed` is not "unknown",
-/// it is "the *next* real key is the covered one".
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub(crate) enum KeepUndo {
-    /// Normal: a cursor motion ends the undoable change.
-    No,
-    /// `CTRL-G U` was pressed; the next real key is the one it covers.
-    Armed,
-    /// The key being handled right now is the covered one.
-    Now,
-}
-
 /// What the last `edit_putchar` did to the screen cell it wrote over, and so
 /// how `edit_unputchar` has to take it back.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -271,23 +258,10 @@ state_record! {
     pub(crate) struct EditState in EDIT as EditField;
 
     COMPL_BUSY: bool = false;
-    INSSTART_TEXTLEN: ColNr = ColNr::ZERO;
-    INSSTART_BLANK_VCOL: ColNr = ColNr::ZERO;
-    UPDATE_INSSTART_ORIG: bool = true;
     /// The text of the last insert, the redo-buffer spelling, with the
     /// command that started it on the front -- see [`lastins`].
     LAST_INSERT: ApiString = ApiString::NULL;
     LAST_INSERT_SKIP: ::core::ffi::c_int = 0;
-    NEW_INSERT_SKIP: ::core::ffi::c_int = 0;
-    DID_RESTART_EDIT: Key = Key::NUL;
-    CAN_CINDENT: bool = false;
-    REVINS_ON: bool = false;
-    REVINS_CHARS: ::core::ffi::c_int = 0;
-    REVINS_LEGAL: ::core::ffi::c_int = 0;
-    REVINS_SCOL: ::core::ffi::c_int = 0;
-    INS_NEED_UNDO: bool = false;
-    DONT_SYNC_UNDO: KeepUndo = KeepUndo::No;
-    O_LNUM: LineNr = LineNr::ZERO;
     /// The Replace-mode stack of overwritten bytes -- see [`replace`].
     ///
     /// A `Vec`, not klib's `kvec_t(char)`: the growth policy was the only

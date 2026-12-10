@@ -94,10 +94,10 @@ pub(crate) fn ins_shift(c: Key, lastc: Key) {
 /// which is the common case: 'expandtab' off, 'softtabstop' unset, and either
 /// 'smarttab' off or 'tabstop' equal to 'shiftwidth' anyway.
 pub(crate) fn ins_tab() -> bool {
-    if INSSTART_BLANK_VCOL.get() == ColNr::MAX
-        && Win::current().cursor().lnum() == INSSTART.get().lnum
+    if INS_START_BLANK_VCOL.get() == ColNr::MAX
+        && Win::current().cursor().lnum() == INS_START.get().lnum
     {
-        INSSTART_BLANK_VCOL.set(nolist_virtcol());
+        INS_START_BLANK_VCOL.set(nolist_virtcol());
     }
     if echeck_abbr(Key::TAB, true) {
         return false;
@@ -218,11 +218,11 @@ fn tab_spaces_to_tabs() {
     }
     // In Replace mode the run must not reach back before the insert.
     if STATE.get() & REPLACE_FLAG != 0
-        && fpos.lnum == INSSTART.get().lnum
-        && fpos.col < INSSTART.get().col
+        && fpos.lnum == INS_START.get().lnum
+        && fpos.col < INS_START.get().col
     {
-        at += usize::try_from(INSSTART.get().col - fpos.col).expect("fpos is before Insstart");
-        fpos.col = INSSTART.get().col;
+        at += usize::try_from(INS_START.get().col - fpos.col).expect("fpos is before Insstart");
+        fpos.col = INS_START.get().col;
     }
 
     let mut vcol: ColNr = getvcol(Win::current(), &mut fpos).0;
@@ -249,8 +249,8 @@ fn tab_spaces_to_tabs() {
             line[at] = b'\t';
             if change_col.is_none() {
                 change_col = Some(fpos.col); // remember the first changed column
-                if fpos.lnum == INSSTART.get().lnum && fpos.col < INSSTART.get().col {
-                    INSSTART.set(INSSTART.get().with_col(fpos.col));
+                if fpos.lnum == INS_START.get().lnum && fpos.col < INS_START.get().col {
+                    INS_START.set(INS_START.get().with_col(fpos.col));
                 }
             }
         }

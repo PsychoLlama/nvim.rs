@@ -62,9 +62,9 @@ pub(crate) enum Backspace {
 /// started drags that mark along with it.
 fn pull_insstart_orig_to_cursor() {
     let cursor = Win::current().w_cursor();
-    let orig = INSSTART_ORIG.get();
+    let orig = INS_START_ORIG.get();
     if cursor.lnum == orig.lnum && cursor.col < orig.col {
-        INSSTART_ORIG.set(orig.with_col(cursor.col));
+        INS_START_ORIG.set(orig.with_col(cursor.col));
     }
 }
 
@@ -117,13 +117,13 @@ fn bs_blocked() -> bool {
         return false;
     }
     let cursor = Win::current().w_cursor();
-    let start = INSSTART_ORIG.get();
+    let start = INS_START_ORIG.get();
     (cursor.lnum == LineNr::ONE && cursor.col == ColNr::ZERO)
         || (!can_bs(BsFlag::START)
-            && ((ARROW_USED.get() && !buf_is_prompt(current_buf()))
+            && ((INS_MOVED.get().moved() && !buf_is_prompt(current_buf()))
                 || (cursor.lnum == start.lnum && cursor.col <= start.col)))
         || (!can_bs(BsFlag::INDENT)
-            && !ARROW_USED.get()
+            && !INS_MOVED.get().moved()
             && AI_COL.get() > ColNr::ZERO
             && cursor.col <= AI_COL.get())
         || (!can_bs(BsFlag::EOL) && cursor.col == ColNr::ZERO)
@@ -215,7 +215,8 @@ pub(crate) fn ins_bs(c: Key, mode: Backspace, inserted_space: &mut bool) -> bool
                     // The cursor is past column 0, so the byte before it is
                     // a byte of the cursor's own line.
                     let before = with_cursor_line(|line, col| byte_at(line, col - 1));
-                    before == b'\t' || (before == b' ' && (!*inserted_space || ARROW_USED.get()))
+                    before == b'\t'
+                        || (before == b' ' && (!*inserted_space || INS_MOVED.get().moved()))
                 }
         };
         let one_step = mode == Backspace::Char && ((p_sta() && in_indent) || soft_tab());
@@ -271,7 +272,7 @@ pub(crate) fn ins_bs(c: Key, mode: Backspace, inserted_space: &mut bool) -> bool
 /// on the replace stack: first a NUL-terminated run that was deleted after
 /// the cursor, then the characters the NL itself replaced.
 fn bs_join_line() -> bool {
-    let lnum = INSSTART.get().lnum;
+    let lnum = INS_START.get().lnum;
     if Win::current().cursor().lnum() == lnum || REVINS_ON.get() {
         if u_save(
             Win::current().cursor().lnum() - 2,
@@ -281,9 +282,9 @@ fn bs_join_line() -> bool {
         {
             return false;
         }
-        let lnum = INSSTART.get().lnum - 1;
+        let lnum = INS_START.get().lnum - 1;
         let len = ml_get_len(lnum);
-        INSSTART.set(INSSTART.get().with_lnum(lnum).with_col(len));
+        INS_START.set(INS_START.get().with_lnum(lnum).with_col(len));
     }
 
     // In Replace mode: below zero the NL was inserted, so delete it; at
@@ -413,8 +414,8 @@ fn bs_one_shiftwidth(in_indent: bool) {
         cursor_back();
         if STATE.get() & REPLACE_FLAG != 0 {
             // Don't delete before the insert point in Replace mode.
-            if Win::current().cursor().lnum() != INSSTART.get().lnum
-                || Win::current().cursor().col() >= INSSTART.get().col
+            if Win::current().cursor().lnum() != INS_START.get().lnum
+                || Win::current().cursor().col() >= INS_START.get().col
             {
                 replace_do_bs(-1);
             }
@@ -517,8 +518,8 @@ fn bs_delete_chars(mut mode: Backspace, mincol: ColNr) {
         let more = REVINS_ON.get()
             || (Win::current().cursor().col() > mincol
                 && (can_bs(BsFlag::NOSTOP)
-                    || (Win::current().cursor().lnum() != INSSTART_ORIG.get().lnum
-                        || Win::current().cursor().col() != INSSTART_ORIG.get().col)));
+                    || (Win::current().cursor().lnum() != INS_START_ORIG.get().lnum
+                        || Win::current().cursor().col() != INS_START_ORIG.get().col)));
         if !more {
             break;
         }

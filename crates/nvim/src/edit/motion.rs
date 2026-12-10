@@ -272,7 +272,7 @@ pub(crate) fn ins_updown(up: bool, startcol: bool) {
         if startcol {
             // `getvcol_nolist` only reads: a copy keeps the global out
             // of the call's reach.
-            coladvance_to(getvcol_nolist(&mut INSSTART.get()).get());
+            coladvance_to(getvcol_nolist(&mut INS_START.get()).get());
         }
         if old_topline != Win::current().w_topline() || old_topfill != Win::current().w_topfill() {
             redraw_later(Win::current(), UPD_VALID);

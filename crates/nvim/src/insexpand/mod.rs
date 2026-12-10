@@ -28,6 +28,7 @@ use crate::drawscreen::state::{DOLLAR_VCOL, REDRAW_CMDLINE, REDRAW_MODE, SC_COL}
 use crate::drawscreen::{
     UPD_VALID, redraw_later, redraw_win_line, setcursor, showmode, update_screen,
 };
+use crate::edit::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_MOVED};
 use crate::edit::{
     InsertEnd, backspace_until_column, get_can_cindent, ins_apply_autocmds, ins_eol,
     ins_need_undo_get, ins_redraw, insertchar, start_arrow, stop_arrow,
@@ -96,8 +97,7 @@ use crate::spell::{
     SMT_ALL, expand_spelling, spell_dump_compl, spell_expand_check_cap, spell_word_start,
 };
 use crate::state::mode::{
-    ARROW_USED, CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, EDIT_SUBMODE, EDIT_SUBMODE_EXTRA,
-    EDIT_SUBMODE_HIGHL, EDIT_SUBMODE_PRE, STATE,
+    EDIT_SUBMODE, EDIT_SUBMODE_EXTRA, EDIT_SUBMODE_HIGHL, EDIT_SUBMODE_PRE, STATE,
 };
 use crate::state::{MODE_INSERT, REPLACE_FLAG, may_trigger_modechanged};
 use crate::tag::state::G_TAG_AT_CURSOR;

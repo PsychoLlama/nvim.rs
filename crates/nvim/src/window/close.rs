@@ -26,6 +26,7 @@ use crate::autocmd::state::AUTOCMD_BUSY;
 use crate::buffer::{BufRef, buf_is_prompt, close_buffer, is_changed, reset_syntax};
 use crate::drawscreen::UPD_NOT_VALID;
 use crate::drawscreen::state::{CLEAR_CMDLINE, MODE_DISPLAYED};
+use crate::edit::STOP_INSERT_MODE;
 use crate::ex_cmds2::{can_abandon, dialog_changed};
 use crate::ex_docmd::cmdmod_has;
 use crate::guard::Suppress;
@@ -33,7 +34,7 @@ use crate::message::{E_CMDWIN, E_FLOATONLY};
 use crate::r#move::WinValid;
 use crate::option::vars::{p_confirm, p_write};
 use crate::state::MODE_INSERT;
-use crate::state::mode::{RESTART_EDIT, STATE, STOP_INSERT_MODE};
+use crate::state::mode::{RESTART_EDIT, STATE};
 use crate::types::{CmdModFlags, Error, LineNr};
 use crate::winlayer::graph::{
     CMDWIN_OLD_CURWIN, CMDWIN_RESULT, CMDWIN_TYPE, CMDWIN_WIN, leave_curbuf,

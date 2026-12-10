@@ -181,9 +181,9 @@ fn wrap_before_insert(c: Codepoint, flags: c_int, second_indent: c_int, textwidt
             && !(STATE.get() & REPLACE_FLAG != 0
                 && STATE.get() & VREPLACE_FLAG == 0
                 && cursor_byte() != 0)
-            && (Win::current().cursor().lnum() != INSSTART.get().lnum
-                || ((!fo_ins_long || INSSTART_TEXTLEN.get() <= ColNr::new(textwidth))
-                    && (!fo_ins_blank || INSSTART_BLANK_VCOL.get() <= ColNr::new(textwidth)))));
+            && (Win::current().cursor().lnum() != INS_START.get().lnum
+                || ((!fo_ins_long || INS_START_TEXTLEN.get() <= ColNr::new(textwidth))
+                    && (!fo_ins_blank || INS_START_BLANK_VCOL.get() <= ColNr::new(textwidth)))));
     if !wanted {
         return;
     }
@@ -291,12 +291,12 @@ fn end_pending_comment(c: Codepoint) {
 pub(crate) fn echeck_abbr(c: Key, literal: bool) -> bool {
     // Not in 'paste' mode, not when disabled, and not just after moving
     // around with the cursor keys.
-    if p_paste() || NO_ABBR.get() || ARROW_USED.get() {
+    if p_paste() || NO_ABBR.get() || INS_MOVED.get().moved() {
         return false;
     }
 
-    let start_col = if Win::current().cursor().lnum() == INSSTART.get().lnum {
-        INSSTART.get().col
+    let start_col = if Win::current().cursor().lnum() == INS_START.get().lnum {
+        INS_START.get().col
     } else {
         ColNr::ZERO
     };

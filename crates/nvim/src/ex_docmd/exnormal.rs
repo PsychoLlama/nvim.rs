@@ -19,14 +19,13 @@ use crate::drawscreen::{clearmode, showmode};
 use crate::ex_docmd::modifier::expr_map_locked;
 use crate::getchar::{restore_typeahead, save_typeahead, stuff_empty, typeahead, vpeekc};
 
+use crate::edit::STOP_INSERT_MODE;
 use crate::ex_docmd::state::{EX_NORMAL_BUSY, SaveState};
 use crate::getchar::state::{GOT_INT, PENDING_END_REG_EXECUTING, REG_EXECUTING};
 use crate::keycodes::{K_SPECIAL, KE_FILLER};
 use crate::message::state::{MSG_DIDOUT, MSG_SCROLL};
 use crate::option::vars::p_mmd;
-use crate::state::mode::{
-    FINISH_OP, FORCE_RESTART_EDIT, OPCOUNT, RESTART_EDIT, STATE, STOP_INSERT_MODE,
-};
+use crate::state::mode::{FINISH_OP, FORCE_RESTART_EDIT, OPCOUNT, RESTART_EDIT, STATE};
 
 use crate::mouse::setmouse;
 use crate::r#move::check_cursor_moved;
