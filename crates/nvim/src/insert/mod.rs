@@ -37,9 +37,9 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::ascii::{ascii_isspace, ascii_iswhite, ascii_iswhite_nl_or_nul, ascii_isxdigit};
-use crate::autocmd::defs::{AcoSave, AutoEvent};
+use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::{DID_CURSORHOLD, LAST_CURSORMOVED, LAST_CURSORMOVED_WIN};
-use crate::autocmd::{apply_autocmds, aucmd_prepbuf, aucmd_restbuf, has_event};
+use crate::autocmd::{apply_autocmds, has_event};
 use crate::buffer::{
     buf_get_changedtick, buf_is_empty, buf_is_prompt, buf_is_quickfix, buf_meta_total, current_buf,
 };
@@ -49,6 +49,7 @@ use crate::change::{
     open_line,
 };
 use crate::charset::{byte2cells, char2cells, hex2nr, vim_isprintc, vim_iswordc};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cstr;
 use crate::cursor::{
     char_before_cursor, check_cursor, check_cursor_col, check_visual_pos, coladvance, dec_cursor,

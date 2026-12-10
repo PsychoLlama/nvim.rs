@@ -2,8 +2,7 @@
 
 use crate::memory::XString;
 use crate::os::libc::int64_t;
-use crate::types::{BufferRef, Callback, Handle, Key, ScriptCtx};
-use crate::winlayer::Win;
+use crate::types::{Callback, ScriptCtx};
 
 /// A pattern's slot in its event's [`EventCmds::pats`] slab.
 ///
@@ -202,30 +201,6 @@ pub struct AutoPatCmd {
     /// a buffer being freed clears.
     pub arg_bufnr: ::core::ffi::c_int,
     pub(crate) walk: Option<usize>,
-}
-/// `Default` is the zeroed state `aucmd_prepbuf` expects to be handed.
-#[derive(Debug, Default)]
-pub struct AcoSave {
-    pub use_aucmd_win_idx: ::core::ffi::c_int,
-    pub save_curwin_handle: Handle,
-    pub new_curwin_handle: Handle,
-    pub save_prevwin_handle: Handle,
-    pub new_curbuf: BufferRef,
-    /// The tab page's and the global directory, held aside while the
-    /// autocommand window is current so `win_enter` cannot `chdir`.
-    pub tp_localdir: Option<XString>,
-    pub globaldir: Option<XString>,
-    pub save_visual_active: bool,
-    pub save_prompt_insert: Key,
-}
-
-#[derive(Debug)]
-pub struct AucmdWin {
-    /// The slot's window, `None` until `win_alloc_aucmd_win` makes it. The
-    /// slot owns it -- it is unregistered while idle, so no id finds it --
-    /// and nothing closes it but the exit path, so the handle stays good.
-    pub auc_win: Option<Win>,
-    pub auc_win_used: bool,
 }
 
 /// An autocommand event.

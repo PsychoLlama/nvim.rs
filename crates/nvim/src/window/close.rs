@@ -232,7 +232,7 @@ pub(crate) fn can_close_floats(tabpage: Option<TabPage>) -> bool {
     debug_assert!(
         tabpage.is_none_or(|tp| !tp.is_current())
             && (tabpage.is_some() || !is_autocmd_window(Some(last_win()))),
-        "tp != curtab && (tp || !is_aucmd_win(lastwin))"
+        "tp != curtab && (tp || !is_ctx_win(lastwin))"
     );
     let mut wp = match tabpage {
         Some(tp) => tp.tp_lastwin().and_then(WinId::get),

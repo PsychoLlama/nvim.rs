@@ -164,8 +164,7 @@ impl Buf {
         let buf_fname_s = names.fname.is(self.read().name.short());
 
         // Set curwin/curbuf to buf and save a few things.
-        let mut aco = AcoSave::default();
-        aucmd_prepbuf(&mut aco, self);
+        let switch = CtxSwitch::to_buf(self, CtxSwitchFlags::NONE);
         let bufref = BufRef::of_opt(Some(self));
 
         // One firing of a `*WriteCmd`-family event against the short name.
@@ -222,7 +221,7 @@ impl Buf {
         }
 
         // Restore curwin/curbuf and a few other things.
-        aucmd_restbuf(&mut aco);
+        switch.restore();
 
         // The buffer is gone if the autocommands deleted or unloaded it.
         let live = bufref.valid().then_some(self);
@@ -333,8 +332,7 @@ impl Buf {
         // In case it was set by the previous read.
         Buf::current().set_b_no_eol_lnum(LineNr::ZERO);
 
-        let mut aco = AcoSave::default();
-        aucmd_prepbuf(&mut aco, self);
+        let switch = CtxSwitch::to_buf(self, CtxSwitchFlags::NONE);
 
         let event = if mode.req.append {
             AutoEvent::FileAppendPost
@@ -357,6 +355,6 @@ impl Buf {
         );
 
         // Restore curwin/curbuf and a few other things.
-        aucmd_restbuf(&mut aco);
+        switch.restore();
     }
 }

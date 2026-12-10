@@ -34,12 +34,11 @@
 
 pub(crate) mod state;
 use crate::ascii::ascii_iswhite;
-use crate::autocmd::{
-    apply_autocmds, aucmd_prepbuf, aucmd_restbuf, augroup_exists, block_autocmds, unblock_autocmds,
-};
+use crate::autocmd::{apply_autocmds, augroup_exists, block_autocmds, unblock_autocmds};
 use crate::buffer::{buf_get_changedtick, buf_is_empty, buf_is_prompt, current_buf, find_buf};
 use crate::bufwrite::{WriteName, WriteRequest};
 use crate::change::{change_warning, changed_lines};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cursor::check_cursor;
 use crate::decoration::decor_conceal_line;
 use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, UPD_VALID, redraw_later};
@@ -54,7 +53,7 @@ use crate::fold::{
 };
 use crate::os::cshim::gettext;
 
-use crate::autocmd::defs::{AcoSave, AutoEvent};
+use crate::autocmd::defs::AutoEvent;
 use crate::diff::state::{DIFF_CONTEXT, DIFF_FOLDCOLUMN, DIFF_NEED_SCROLLBIND, NEED_DIFF_REDRAW};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::global_cell::GlobalCell;

@@ -72,11 +72,10 @@ pub fn nvim_buf_call(buf: BufferHandle, fun: LuaRef) -> Result<Object, Error> {
     };
     let mut tstate: TryState = TryState::INIT;
     try_enter(&mut tstate);
-    let mut aco: AcoSave = AcoSave::default();
-    aucmd_prepbuf(&mut aco, b);
+    let switch = CtxSwitch::to_buf(b, CtxSwitchFlags::NONE);
     let args: Array = Array::new();
     let res = nlua_call_ref_reporting(fun, None, args, LuaRetMode::LuaRef);
-    aucmd_restbuf(&mut aco);
+    switch.restore();
     // The bracket outranks the call's own failure, as it did when both went
     // through one slot.
     try_leave(&tstate)?;

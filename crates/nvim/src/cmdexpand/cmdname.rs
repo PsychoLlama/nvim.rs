@@ -11,7 +11,7 @@
 use super::*;
 use crate::ascii::CTRL_V;
 use crate::ascii::{TAB, ascii_isspace};
-use crate::autocmd::set_context_in_autocmd;
+use crate::autocmd::aucmd_set_expand_context;
 use crate::charset::skip;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
@@ -141,9 +141,9 @@ pub(crate) fn set_context_by_cmdname(
             return find_cmd_after_isearch_cmd(expand, text, arg);
         }
 
-        CmdIdx::autocmd => return set_context_in_autocmd(expand, arg, false),
+        CmdIdx::autocmd => return aucmd_set_expand_context(expand, arg, false),
         CmdIdx::doautocmd | CmdIdx::doautoall => {
-            return set_context_in_autocmd(expand, arg, true);
+            return aucmd_set_expand_context(expand, arg, true);
         }
 
         CmdIdx::set => set_context_in_set_cmd(expand, arg, OptionSetFlags::NONE),

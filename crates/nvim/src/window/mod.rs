@@ -48,8 +48,9 @@ use crate::types::{CmdIdx, Failed};
 use crate::winlayer::{WinId, prev_window};
 use core::ffi::c_int;
 
-use crate::autocmd::{apply_autocmds, is_aucmd_win};
+use crate::autocmd::apply_autocmds;
 use crate::buffer::{buf_hide, buf_is_quickfix};
+use crate::context::is_ctx_win;
 use crate::cursor::check_cursor;
 use crate::drawscreen::redraw_all_later;
 use crate::ex_docmd::do_cmdline_cmd;
@@ -418,7 +419,7 @@ fn only_one_message() {
 
 /// Whether `win` is one of the hidden windows autocommands are executed in.
 fn is_autocmd_window(win: Option<Win>) -> bool {
-    win.is_some_and(is_aucmd_win)
+    win.is_some_and(is_ctx_win)
 }
 
 /// The first window of the current tab page.

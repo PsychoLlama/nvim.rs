@@ -72,14 +72,13 @@ pub(crate) fn ins_redraw(ready: bool) {
     // block has to be closed the way `ins_apply_autocmds` does it.
     let buf = Buf::current();
     let fire_text_changed = |event: AutoEvent, popup: bool| {
-        let mut aco = AcoSave::default();
         let before = buf_get_changedtick(Buf::current());
 
         // Save and restore curwin/curbuf, in case the autocommand changes
         // them.
-        aucmd_prepbuf(&mut aco, Buf::current());
+        let switch = CtxSwitch::to_buf(Buf::current(), CtxSwitchFlags::NONE);
         apply_autocmds(event, None, None, false, Buf::current_or_none());
-        aucmd_restbuf(&mut aco);
+        switch.restore();
 
         // The tick is the buffer's the insert is in, which the autocommand
         // may have left: it is written through the handle, not held.

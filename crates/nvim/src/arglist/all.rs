@@ -90,7 +90,7 @@ fn arg_index_for_window(
 ) -> c_int {
     // Reading it here rather than inside the test below costs nothing: the
     // call has no side effect.
-    let aucmd_win = is_aucmd_win(window);
+    let aucmd_win = is_ctx_win(window);
     let unwanted = buffer.read().name.full().is_none()
         || !aall.keep_tabs
             && (buffer.b_nwindows() > 1

@@ -225,7 +225,7 @@ pub(crate) fn leave_curwin() {
 //
 // What that gives up, deliberately: between a window leaving the registry
 // and something else being made current, this hands back the window that
-// left rather than `None`. `aucmd_restbuf` is the one place that happens,
+// left rather than `None`. `ctx_win_rest` is the one place that happens,
 // and it holds the address in a local across exactly that gap rather than
 // reading it back (p28-3 §2). A caller who wants "is it still there" asks
 // `WinId::get`, which is what that is for.
@@ -323,7 +323,7 @@ pub(crate) fn switch_buffer(buffer: Buf) -> Saved {
 /// Lua callback, `:normal` — and a body between a switch and its restore
 /// may deliberately end somewhere else: `do_mousescroll` leaves `curwin`
 /// wherever the wheel took it and the caller reads that before putting the
-/// old one back, `aucmd_restbuf` decides *by handle* which window to return
+/// old one back, a `CtxSwitch` decides *by handle* which window to return
 /// to because the saved one may have been closed, and several callers give
 /// the globals back early and then keep working. A `Drop` would fire at the
 /// end of the scope in every one of those, silently, after the code that

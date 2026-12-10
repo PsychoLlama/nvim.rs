@@ -22,8 +22,8 @@ use core::ffi::{c_int, c_uint};
 use super::*;
 use crate::api::private::helpers::TryState;
 use crate::api::private::helpers::{find_window_by_handle, try_enter, try_leave};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::drawscreen::UPD_NOT_VALID;
-use crate::eval::window::{restore_win_noblock, switch_win_noblock};
 use crate::fold::deepest_fold_nesting;
 use crate::grid::GridRef;
 use crate::grid::{default_grid_ref, grid_adjust, win_grid_alloc};
@@ -36,8 +36,8 @@ use crate::pos::MAXCOL;
 use crate::search::FORWARD;
 use crate::types::{
     ApiString, Boolean, Error, FLOAT_ANCHOR_EAST, FLOAT_ANCHOR_SOUTH, FLOAT_RELATIVE_LASTSTATUS,
-    FLOAT_RELATIVE_TABLINE, FLOAT_RELATIVE_WINDOW, Failed, Float, Integer, LineNr, Pos, SwitchWin,
-    WinConfig, WinStyle, WindowHandle,
+    FLOAT_RELATIVE_TABLINE, FLOAT_RELATIVE_WINDOW, Failed, Float, Integer, LineNr, Pos, WinConfig,
+    WinStyle, WindowHandle,
 };
 use crate::ui::state::UI_MULTIGRID;
 use crate::ui::state::{COLUMNS, ROWS};
@@ -65,25 +65,24 @@ fn set_buf(win: Win, buffer: Buf) -> Result<(), Error> {
     let tab = win_find_tabpage(win.id());
     let _redraw_off = Suppress::redraw();
 
-    let mut switchwin = SwitchWin::default();
     let mut tstate = TRY_STATE;
     try_enter(&mut tstate);
-    let win_result = switch_win_noblock(&mut switchwin, win, tab, true);
-    if win_result.is_ok() {
+    let (switch, entered) = CtxSwitch::to_win(win, tab, CtxSwitchFlags::NO_DISPLAY);
+    if entered {
         // Do not trigger 'autochdir' in the window we switched to.
         let save_acd = p_acd();
-        if !switchwin.sw_same_win {
+        if !switch.same_win() {
             P_ACD.set(false);
         }
         let (goto, first, fwd) = (DOBUF_GOTO, DOBUF_FIRST, FORWARD as c_int);
         let nr = buffer.handle();
         let _ = do_buffer(goto, first, fwd, nr.get(), 0);
-        if !switchwin.sw_same_win {
+        if !switch.same_win() {
             P_ACD.set(save_acd);
         }
     }
     let mut caught = try_leave(&tstate);
-    if win_result.is_err() && caught.is_ok() {
+    if !entered && caught.is_ok() {
         let handle = win.id().handle();
         caught = Err(api_error!(
             ERROR_TYPE_EXCEPTION,
@@ -91,7 +90,7 @@ fn set_buf(win: Win, buffer: Buf) -> Result<(), Error> {
         ));
     }
     Win::current().validate_cursor();
-    restore_win_noblock(&mut switchwin, true);
+    switch.restore();
     caught
 }
 

@@ -4,7 +4,7 @@
 //! header, the pattern column, the command, and the `Last set from` line a
 //! `:verbose` listing adds.  [`au_exists`] answers
 //! `exists('#Group#Event#pat')` in all four of its shapes, [`has_autocmd`]
-//! the pattern query behind it, and [`set_context_in_autocmd`] is
+//! the pattern query behind it, and [`aucmd_set_expand_context`] is
 //! command-line completion.
 
 #![forbid(unsafe_code)]
@@ -238,7 +238,7 @@ pub fn has_autocmd(event: AutoEvent, name: &::core::ffi::CStr, buffer: Option<Bu
 /// The argument starts at `arg` in the completion's line. Answers where the
 /// next command to expand starts instead, or `None` when it has set
 /// `expand` itself.
-pub fn set_context_in_autocmd(expand: &mut Expand, arg: usize, doautocmd: bool) -> Option<usize> {
+pub fn aucmd_set_expand_context(expand: &mut Expand, arg: usize, doautocmd: bool) -> Option<usize> {
     let line = expand.line.as_cstr().to_bytes();
     // The byte at `at`, a NUL past the end, as the C walk reads it.
     let at = |at: usize| line.get(at).copied().unwrap_or(0);

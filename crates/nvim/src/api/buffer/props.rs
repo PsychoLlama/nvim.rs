@@ -95,10 +95,10 @@ pub fn nvim_buf_set_name(buf: BufferHandle, name: ApiString) -> Result<(), Error
         if !is_curbuf {
             P_ACD.set(false);
         }
-        let mut aco: AcoSave = AcoSave::default();
-        aucmd_prepbuf(&mut aco, b);
+        // `rename_buffer` runs autocommands, in the context of `b`.
+        let switch = CtxSwitch::to_buf(b, CtxSwitchFlags::NONE);
         let ren_ret = rename_buffer(name.as_cstr());
-        aucmd_restbuf(&mut aco);
+        switch.restore();
         drop(redraw_off);
         if !is_curbuf {
             P_ACD.set(save_acd);

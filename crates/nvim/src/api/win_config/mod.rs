@@ -9,10 +9,11 @@ use crate::api::private::helpers::{
     try_leave,
 };
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{block_autocmds, is_aucmd_win, unblock_autocmds};
+use crate::autocmd::{block_autocmds, unblock_autocmds};
+use crate::context::is_ctx_win;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::decoration::defs::{VirtText, VirtTextChunk};
 use crate::drawscreen::{UPD_NOT_VALID, redraw_later, set_must_redraw};
-use crate::eval::window::{restore_win, restore_win_noblock, switch_win, switch_win_noblock};
 use crate::ex_docmd::expr_map_locked;
 use crate::grid::schar::MAX_SCHAR_SIZE;
 use crate::guard::TEXTLOCK;
@@ -28,8 +29,7 @@ use crate::types::{
     AlignTextPos, ApiString, Array, Boolean, BorderTextType, BufferHandle, ERROR_TYPE_VALIDATION,
     Error, FLOAT_ANCHOR_EAST, FLOAT_ANCHOR_SOUTH, FLOAT_RELATIVE_CURSOR, FLOAT_RELATIVE_EDITOR,
     FLOAT_RELATIVE_LASTSTATUS, FLOAT_RELATIVE_MOUSE, FLOAT_RELATIVE_TABLINE, FLOAT_RELATIVE_WINDOW,
-    FloatAnchor, FloatRelative, Integer, LPos, Object, SwitchWin, WinConfig, WinStyle,
-    WindowHandle,
+    FloatAnchor, FloatRelative, Integer, LPos, Object, WinConfig, WinStyle, WindowHandle,
 };
 use crate::ui::state::UI_MULTIGRID;
 use crate::ui::ui_has;

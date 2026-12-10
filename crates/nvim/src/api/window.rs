@@ -7,10 +7,11 @@ use crate::api::private::helpers::{
     normalize_index, scope_vars,
 };
 use crate::api::private::validate::handle_arg;
-use crate::autocmd::is_aucmd_win;
+use crate::context::is_ctx_win;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cursor::check_cursor_col;
 use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID};
-use crate::eval::window::{restore_win, switch_win, win_execute_after, win_execute_before};
+use crate::eval::window::RUN_IN_WIN;
 use crate::ex_docmd::ex_win_close;
 use crate::lua::executor::LuaRetMode;
 use crate::narrow::number_as_lnum;
@@ -32,7 +33,7 @@ use crate::plines::win_get_fill;
 use crate::pos::MAXCOL;
 use crate::types::{
     ApiDict, ApiString, Array, Boolean, BufferHandle, Error, Integer, LineNr, LuaRef, Object,
-    SwitchWin, TabpageHandle, WinExecute, WindowHandle,
+    TabpageHandle, WindowHandle,
 };
 use crate::window::{
     can_close_in_cmdwin, win_close, win_close_othertab, win_find_tabpage, win_get_tabwin,
@@ -103,12 +104,15 @@ pub fn nvim_win_set_cursor(win: WindowHandle, pos: Array) -> Result<(), Error> {
     w.cursor().set_coladd(0);
     check_cursor_col(w);
     w.set_w_set_curswant(true);
-    let mut switchwin = SwitchWin::default();
     // `None`: the window may be on any tab page, and the switch stays here.
-    let _ = switch_win(&mut switchwin, w, None, true);
+    let (switch, _) = CtxSwitch::to_win(
+        w,
+        None,
+        CtxSwitchFlags::NO_EVENTS | CtxSwitchFlags::NO_DISPLAY,
+    );
     update_topline(Win::current());
     validate_cursor(Win::current());
-    restore_win(&mut switchwin, true);
+    switch.restore();
     w.redraw_later(UPD_VALID);
     w.set_w_redr_status(true);
     Ok(())
@@ -231,7 +235,7 @@ pub fn nvim_win_hide(win: WindowHandle) -> Result<(), Error> {
         return Ok(());
     }
     let tabpage = tab_of(w);
-    let is_aucmd = is_aucmd_win(w);
+    let is_aucmd = is_ctx_win(w);
     let same_tab = tabpage.is_current();
     api_try(|| {
         if is_aucmd {
@@ -270,14 +274,13 @@ pub fn nvim_win_call(win: WindowHandle, fun: LuaRef) -> Result<Object, Error> {
     // The inner `Result` is the call's own; the outer one is whatever the
     // bracket caught, which outranks it.
     api_try(|| {
-        let mut switch_args = WinExecute::default();
         let mut res = Ok(Object::Nil);
-        let switched = win_execute_before(&mut switch_args, w, tabpage);
-        if switched {
+        let (switch, entered) = CtxSwitch::to_win(w, Some(tabpage), RUN_IN_WIN);
+        if entered {
             // The call runs Lua, which `api_try` catches.
             res = nlua_call_ref_reporting(fun, None, Array::new(), LuaRetMode::LuaRef);
         }
-        win_execute_after(&mut switch_args);
+        switch.restore();
         res
     })?
 }

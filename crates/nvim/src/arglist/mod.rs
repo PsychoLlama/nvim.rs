@@ -26,11 +26,11 @@ pub(crate) mod state;
 
 use crate::arglist::state::{ARG_HAD_LAST, ARG_LISTS, MAX_ALIST_ID};
 use crate::ascii::ascii_isspace;
-use crate::autocmd::is_aucmd_win;
 use crate::buffer::{BLN_CURBUF, BLN_LISTED};
 use crate::buffer::{
     buf_hide, buf_is_empty, buflist_add_name, curbuf_reusable, find_buf, maketitle, otherfile,
 };
+use crate::context::is_ctx_win;
 use crate::eval::typval::{tv_get_number, tv_get_number_chk, tv_list_alloc_ret};
 use crate::eval::window::{find_tabwin, find_win_by_nr_or_id};
 use crate::ex_cmds::do_ecmd;

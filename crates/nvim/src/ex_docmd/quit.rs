@@ -25,7 +25,8 @@ use crate::winlayer::TabPage;
 use core::ffi::CStr;
 use core::ffi::c_int;
 
-use crate::autocmd::{is_aucmd_win, may_trigger_vim_suspend_resume};
+use crate::autocmd::may_trigger_vim_suspend_resume;
+use crate::context::is_ctx_win;
 
 use crate::buffer::{BufRef, do_bufdel, no_write_message};
 
@@ -298,7 +299,7 @@ pub(crate) fn ex_pclose(excmd: &mut ExArg) {
 /// other close path.
 pub(crate) fn ex_win_close(forceit: c_int, win: Win, tabpage: Option<TabPage>) {
     let w = win;
-    if is_aucmd_win(win) {
+    if is_ctx_win(win) {
         emsg(gettext(E_AUTOCMD_CLOSE));
         return;
     }

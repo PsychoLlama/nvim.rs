@@ -11,14 +11,14 @@
 //! `readfile()` fires autocommands and so may change the current buffer under
 //! us -- which is why [`open_buffer`] takes a [`BufRef`] before it reads and
 //! re-`get`s it afterwards, and why every stage below re-reads `CURBUF`
-//! rather than holding one across a call.  [`Buf::run_in`] is the
-//! `aucmd_prepbuf`/`aucmd_restbuf` pair, which must always be matched.
+//! rather than holding one across a call.  [`Buf::run_in`] runs a closure
+//! with another buffer current, through a `CtxSwitch`.
 //!
 //! Original: `src/nvim/buffer.c`, Vim/Neovim, Vim license.
 
 #![forbid(unsafe_code)]
 
-use crate::autocmd::defs::{AcoSave, AutoEvent};
+use crate::autocmd::defs::AutoEvent;
 use crate::ex_cmds::{EcmdFlags, newlnum};
 use crate::memline::{MlFlags, ml_open};
 use crate::narrow::number_as_int;
@@ -27,9 +27,9 @@ use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
 use super::*;
-use crate::autocmd::{aucmd_prepbuf, aucmd_restbuf};
 use crate::change::{changed, save_file_ff};
 use crate::charset::buf_init_chartab;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::fileio::{Loaded, ReadFlags, prep_exarg, readfile_named};
 use crate::help::get_local_additions;
 use crate::indent_c::parse_cino;
@@ -150,15 +150,11 @@ fn lines_differ(buffer: Buf, lnum: LineNr) -> bool {
 impl Buf {
     /// Run `f` with `self` current and in a window, then restore what was current.
     ///
-    /// The `aucmd_prepbuf`/`aucmd_restbuf` pair must always be matched, which is
-    /// what makes this a scope rather than two calls: only a panic can skip the
-    /// restore, and a panic already abandons the editor state upstream's `longjmp`
-    /// would have unwound.
+    /// The switch back happens before the answer is handed over.
     fn run_in<R>(self, f: impl FnOnce() -> R) -> R {
-        let mut aco = AcoSave::default();
-        aucmd_prepbuf(&mut aco, self);
+        let switch = CtxSwitch::to_buf(self, CtxSwitchFlags::NONE);
         let answer = f();
-        aucmd_restbuf(&mut aco);
+        switch.restore();
         answer
     }
 

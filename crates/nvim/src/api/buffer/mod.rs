@@ -6,10 +6,10 @@ use crate::api::private::helpers::{
     try_enter, try_leave,
 };
 use crate::api::private::validate::check_string_array;
-use crate::autocmd::{aucmd_prepbuf, aucmd_restbuf};
 use crate::buffer::{buf_ensure_loaded, buf_get_changedtick, buf_meta_total, do_buffer};
 use crate::buffer_updates::{buf_updates_register, buf_updates_unregister};
 use crate::change::changed_lines;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cursor::{check_cursor_col, check_cursor_lnum, check_visual_pos};
 use crate::decoration::MT_META_LINES;
 use crate::ex_cmds::rename_buffer;
@@ -22,7 +22,6 @@ use crate::mark::{mark_adjust_buf, mark_get};
 use crate::memline::{ml_append_buf_terminated, ml_delete_buf, ml_get_buf_len, ml_replace_buf_now};
 
 use crate::api::keysets::{KeyDict_buf_attach, KeyDict_buf_delete, KeyDict_empty, KeyDict_keymap};
-use crate::autocmd::defs::AcoSave;
 use crate::r#move::{changed_cline_bef_curs, invalidate_botline_win, update_topline};
 use crate::ops::get_region_bytecount;
 use crate::option::vars::{P_ACD, p_acd};

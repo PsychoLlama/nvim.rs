@@ -25,9 +25,10 @@ use super::flag::{CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT};
 use super::{buffers, check_changed};
 use crate::arglist::{do_argfile, editing_arg_idx, wargcount};
 use crate::autocmd::defs::AutoEvent;
-use crate::autocmd::{AucmdBuf, au_event_disable, au_event_restore, fire_autocmds_for};
+use crate::autocmd::{au_event_disable, au_event_restore, fire_autocmds_for};
 use crate::buffer::DOBUF_FIRST;
 use crate::buffer::{BufFlags, buf_hide, goto_buffer};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::ex_docmd::state::LISTCMD_BUSY;
 use crate::ex_docmd::{DoCmdOpts, do_cmdline};
 use crate::guard::Suppress;
@@ -364,7 +365,7 @@ fn restore_syntax_events(save_ei: Option<XString>) {
                 let current = Buf::current_or_none();
                 fire_autocmds_for(AutoEvent::Syntax, syn, name, true, current, None);
             } else {
-                let entered = AucmdBuf::enter(buf);
+                let entered = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
                 fire_autocmds_for(AutoEvent::Syntax, syn, name, true, Some(buf), None);
                 drop(entered);
             }

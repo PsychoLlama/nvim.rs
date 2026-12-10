@@ -315,13 +315,17 @@ impl Relayout {
     /// putting the moved window back in its old place if it refuses.
     fn split_ins(&mut self, flags: c_int) -> bool {
         let need_switch = self.parent.is_some_and(|parent| !parent.is_current());
-        let mut switchwin = SwitchWin::default();
-        if need_switch {
+        let switch = need_switch.then(|| {
             let parent_tp = expect_tab(self.parent_tp);
             let parent = self.parent.expect("`need_switch` says there is a parent");
-            let result = switch_win(&mut switchwin, parent, Some(parent_tp), true);
-            debug_assert!(result.is_ok(), "the window was switched to");
-        }
+            let (switch, entered) = CtxSwitch::to_win(
+                parent,
+                Some(parent_tp),
+                CtxSwitchFlags::NO_EVENTS | CtxSwitchFlags::NO_DISPLAY,
+            );
+            debug_assert!(entered, "the window was switched to");
+            switch
+        });
         let split_ok = win_split_ins(
             0,
             flags,
@@ -337,9 +341,9 @@ impl Relayout {
                 other_tab(expect_tab(self.win_tp)),
             );
         }
-        if need_switch {
-            restore_win(&mut switchwin, true);
-        }
+        // After `win_append`: `win` is back on the window list for the
+        // restore.
+        drop(switch);
         split_ok
     }
 }

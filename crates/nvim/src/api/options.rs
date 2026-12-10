@@ -11,12 +11,11 @@
 use crate::api::private::helpers::{
     api_set_sctx, api_try, api_typename, find_buffer_by_handle, find_window_by_handle,
 };
-use crate::autocmd::defs::{AcoSave, AutoEvent};
-use crate::autocmd::{
-    aucmd_prepbuf, aucmd_restbuf, block_autocmds, do_filetype_autocmd, has_event, unblock_autocmds,
-};
+use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::{block_autocmds, do_filetype_autocmd, has_event, unblock_autocmds};
 use crate::buffer::BLN_DUMMY;
 use crate::buffer::{BufFlags, BufRef, buflist_new, wipe_buffer};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::option::{OPT_SCOPE_BUF, OPT_SCOPE_GLOBAL, OPT_SCOPE_WIN};
 use crate::options::{OPT_BUFHIDDEN, OPT_BUFTYPE, OPT_INVALID};
 use crate::runtime::SID_NONE;
@@ -159,14 +158,12 @@ impl OptionRequest<'_> {
 /// already run, so that an option can be read as such a buffer would see it.
 ///
 /// The caller gets the buffer back even when this fails part way, because it
-/// still has to be wiped; `aco` says whether the autocommand window was
-/// entered and so has to be left again.
+/// still has to be wiped; `switch` is set once the buffer was made current,
+/// and dropping it switches back.
 fn do_ft_buf(
     filetype: Option<&CStr>,
-    aco: &mut AcoSave,
-    aco_used: &mut bool,
+    switch: &mut Option<CtxSwitch>,
 ) -> (Option<Buf>, Result<(), Error>) {
-    *aco_used = false;
     let Some(filetype) = filetype else {
         return (None, Ok(()));
     };
@@ -181,8 +178,7 @@ fn do_ft_buf(
         return (Some(ftbuf), Err(why));
     }
     let bufref = BufRef::of(ftbuf);
-    aucmd_prepbuf(aco, ftbuf);
-    *aco_used = true;
+    *switch = Some(CtxSwitch::to_buf(ftbuf, CtxSwitchFlags::NONE));
     // 'bufhidden' and 'buftype' keep the scratch buffer out of everything the
     // user can see; both are set without autocommands, as `:setlocal` would.
     set_option_direct(
@@ -247,15 +243,13 @@ fn wipe_ft_buf(buffer: Buf) {
 pub fn nvim_get_option_value(name: ApiString, opts: &mut KeyDict_option) -> Result<Object, Error> {
     let target = option_target(opts, name.as_cstr())?;
 
-    let mut aco: AcoSave = AcoSave::default();
-    let mut aco_used: bool = false;
+    let mut switch: Option<CtxSwitch> = None;
     // The buffer comes back even when the call refused, because it still
     // has to be wiped.
-    let (ftbuf, made) = do_ft_buf(target.filetype, &mut aco, &mut aco_used);
+    let (ftbuf, made) = do_ft_buf(target.filetype, &mut switch);
     let mut leave_ft_buf = |ftbuf: Option<Buf>| {
-        if aco_used {
-            aucmd_restbuf(&mut aco);
-        }
+        // Switch back before the buffer is wiped.
+        drop(switch.take());
         if let Some(ftbuf) = ftbuf {
             wipe_ft_buf(ftbuf);
         }

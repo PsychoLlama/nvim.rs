@@ -8,9 +8,7 @@ use crate::context::CTX_JUMPS;
 use crate::context::CTX_REGS;
 use crate::context::CTX_S_FUNCS;
 use crate::context::Context;
-use crate::context::{
-    CTX_ALL, ctx_from_dict, ctx_restore, ctx_save, ctx_size, ctx_to_dict, with_ctx,
-};
+use crate::context::{CTX_ALL, ctx_from_dict, ctx_load, ctx_save, ctx_size, ctx_to_dict, with_ctx};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::list_iter;
 use crate::message::state::DID_EMSG;
@@ -60,7 +58,7 @@ pub fn f_ctxget(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 
 /// `ctxpop()` — restore and drop the context on top of the stack.
 pub fn f_ctxpop(_args: &[TypVal], _result: &mut TypVal, _fptr: EvalFuncData) {
-    if !ctx_restore(None, CTX_ALL) {
+    if !ctx_load(None, CTX_ALL) {
         semsg!("Context stack is empty");
     }
 }

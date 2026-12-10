@@ -9,17 +9,16 @@
 #![forbid(unsafe_code)]
 
 use crate::api::private::helpers::TryState;
-use crate::types::{ColNr, Handle, LineNr};
+use crate::types::Handle;
 use core::ffi::{CStr, c_int};
 
 use crate::api::private::helpers::{try_enter, try_leave};
-use crate::autocmd::defs::AcoSave;
-use crate::autocmd::{aucmd_prepbuf, aucmd_restbuf};
-use crate::eval::window::{win_execute_after, win_execute_before};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
+use crate::eval::window::RUN_IN_WIN;
 use crate::ex_docmd::CmdModScope;
 use crate::log::G_MIN_LOG_LEVEL;
 use crate::narrow::number_as_int;
-use crate::types::{CmdMod, CmdModFlags, Error, Pos, SwitchWin, WinExecute};
+use crate::types::{CmdMod, CmdModFlags, Error};
 use crate::window::win_find_tabpage;
 use crate::winlayer::{self, Buf, Win};
 use luajit::ffi::LUA_MULTRET;
@@ -40,25 +39,6 @@ const FLAG_KEYS: [(&CStr, CmdModFlags); 11] = [
     (c"lockmarks", CmdModFlags::LOCKMARKS),
     (c"keeppatterns", CmdModFlags::KEEPPATTERNS),
 ];
-
-/// An all-zero [`WinExecute`]; `win_execute_before` fills it.
-const WIN_EXECUTE_INIT: WinExecute = WinExecute {
-    wp: None,
-    curpos: Pos {
-        lnum: LineNr::ZERO,
-        col: ColNr::ZERO,
-        coladd: 0,
-    },
-    cwd: None,
-    apply_acd: false,
-    save_sfname: None,
-    switchwin: SwitchWin {
-        sw_curwin: None,
-        sw_curtab: None,
-        sw_same_win: false,
-        sw_visual_active: false,
-    },
-};
 
 /// `luaL_checkinteger` of the value on top, narrowed as the C cast does.
 fn int_value(stack: &Stack) -> Result<c_int, Raise> {
@@ -121,19 +101,18 @@ pub(crate) fn with(stack: &mut Stack) -> Result<c_int, Raise> {
     let mut tstate = TryState::INIT;
     try_enter(&mut tstate);
     {
-        let mut aco = AcoSave::default();
-        let mut win_execute_args = WIN_EXECUTE_INIT;
-
+        // `win` implies its buffer: `vim._with` checked that it is `buf`.
         // A window that cannot be entered leaves everything below
-        // untouched: no call, no results, and nothing to restore.
-        let entered = if let Some(win) = win {
+        // untouched: no call, no results.
+        let (switch, entered) = if let Some(win) = win {
             let tabpage = win_find_tabpage(win.id()).expect("a live window is on a tab page");
-            win_execute_before(&mut win_execute_args, win, tabpage)
+            let (switch, entered) = CtxSwitch::to_win(win, Some(tabpage), RUN_IN_WIN);
+            (Some(switch), entered)
         } else {
-            if let Some(buf) = buf {
-                aucmd_prepbuf(&mut aco, buf);
-            }
-            true
+            (
+                buf.map(|buf| CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE)),
+                true,
+            )
         };
 
         if entered {
@@ -141,13 +120,8 @@ pub(crate) fn with(stack: &mut Stack) -> Result<c_int, Raise> {
             stack.push_value(At::arg(2));
             failed = stack.pcall(0, LUA_MULTRET, None).is_err();
             rets = stack.top().index() - s;
-
-            if win.is_some() {
-                win_execute_after(&mut win_execute_args);
-            } else if buf.is_some() {
-                aucmd_restbuf(&mut aco);
-            }
         }
+        drop(switch);
     }
     err.absorb(try_leave(&tstate));
 

@@ -16,9 +16,9 @@
 
 use super::*;
 use crate::arglist::expand_arglist;
-use crate::autocmd::AucmdBuf;
 use crate::buffer::{BufFlags, find_buffer_by_name};
 use crate::charset::skip;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::ex_cmds::split_vimgrep_pat;
 use crate::ex_docmd::cmdmod_has;
 use crate::file_search::Name;
@@ -462,7 +462,7 @@ impl Buf {
 
         // The Filetype autocommands and the modelines need to run now, in
         // that buffer — but not the window-local options.
-        let aco = AucmdBuf::enter(self);
+        let aco = CtxSwitch::to_buf(self, CtxSwitchFlags::NONE);
         let arg0 = Some(self.read().b_p_ft.get());
         let arg1 = self.read().name.shown().map(XString::from_cstr);
         fire_autocmds_for(AutoEvent::FileType, arg0, arg1, true, Some(self), None);

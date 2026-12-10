@@ -22,12 +22,12 @@ use core::ffi::c_int;
 
 use super::*;
 use crate::autocmd::{block_autocmds, unblock_autocmds};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::diff::state::DIFF_NEED_SCROLLBIND;
 use crate::drawscreen::UPD_NOT_VALID;
 use crate::drawscreen::state::REDRAW_TABLINE;
 use crate::eval::typval::ScopeDictItem;
 use crate::eval::vars::{new_var_scope, release_var_scope, vars_clear};
-use crate::eval::window::{restore_win_noblock, switch_win_noblock};
 use crate::ex_docmd::state::CMDMOD;
 use crate::ex_getln::{text_locked, text_locked_msg};
 use crate::global_cell::GlobalCell;
@@ -41,7 +41,7 @@ use crate::options::OPT_CMDHEIGHT;
 use crate::os::libc::int64_t;
 use crate::startup::starting;
 use crate::tag::state::POSTPONED_SPLIT_TAB;
-use crate::types::{Failed, Handle, OptInt, SwitchWin, Tabpage, VAR_SCOPE};
+use crate::types::{Failed, Handle, OptInt, Tabpage, VAR_SCOPE};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::window::state::{SKIP_WIN_FIX_SCROLL, TABPAGE_MOVE_DISALLOWED};
 use crate::winfloat::{win_config_float, win_float_update_statusline};
@@ -291,7 +291,7 @@ pub(crate) fn new_tabpage(
             new_screen_rows();
         }
         // Trigger autocommands in the context of the new window, letting
-        // `switch_win_noblock` handle things like resetting `VIsual_active`.
+        // the switch handle things like resetting `VIsual_active`.
         in_window(newtp, || {
             fire(AutoEvent::WinNew, Buf::current());
             fire_named(AutoEvent::TabNew, name, Some(Buf::current()));
@@ -304,14 +304,13 @@ pub(crate) fn new_tabpage(
 /// afterwards -- a scope rather than a guard, since the transpiled code has no
 /// unwinding path either.
 fn in_window(tabpage: TabPage, body: impl FnOnce()) {
-    let mut switchwin = SwitchWin::default();
     let win = tabpage
         .current_window()
         .expect("a live tab page has a current window");
-    let sw_result = switch_win_noblock(&mut switchwin, win, Some(tabpage), true);
-    debug_assert!(sw_result.is_ok(), "the window was switched to");
+    let (switch, entered) = CtxSwitch::to_win(win, Some(tabpage), CtxSwitchFlags::NO_DISPLAY);
+    debug_assert!(entered, "the window was switched to");
     body();
-    restore_win_noblock(&mut switchwin, true);
+    switch.restore();
 }
 
 /// `ROWS - 'cmdheight' - tabline - global statusline`: the rows a tab page's

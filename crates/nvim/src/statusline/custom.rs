@@ -28,9 +28,9 @@ use core::ffi::c_int;
 
 use super::*;
 use crate::ascii::ascii_isdigit;
-use crate::autocmd::is_aucmd_win;
 use crate::buffer::{col_text, get_rel_pos};
 use crate::charset::{strsize, transstr_into};
+use crate::context::is_ctx_win;
 use crate::drawscreen::state::RU_COL;
 use crate::global_cell::GlobalCell;
 use crate::grid::{SCHAR_BUF_SIZE, default_grid_ref, schar_copy, schar_from_ascii};
@@ -495,7 +495,7 @@ pub fn redraw_ruler() {
     // The ruler belongs to the window it describes, unless that window has a
     // status line of its own to put it on -- then it is the last window's.
     let cur = Win::current();
-    let use_cur = !is_aucmd_win(cur) && cur.w_status_height() == 0;
+    let use_cur = !is_ctx_win(cur) && cur.w_status_height() == 0;
     let win = if use_cur {
         cur
     } else {

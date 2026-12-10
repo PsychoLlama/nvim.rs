@@ -534,8 +534,7 @@ pub fn buf_reload(buffer: Buf, orig_mode: c_int, reload_options: bool) {
     let mut flags = ReadFlags::NEW;
 
     // Set curwin/curbuf for "buf" and save some things.
-    let mut aco = AcoSave::default();
-    aucmd_prepbuf(&mut aco, buffer);
+    let switch = CtxSwitch::to_buf(buffer, CtxSwitchFlags::NONE);
 
     // Unless reload_options is set we only want to read the text from the
     // file, not reset the syntax highlighting, clear marks, diff status
@@ -686,7 +685,7 @@ pub fn buf_reload(buffer: Buf, orig_mode: c_int, reload_options: bool) {
 
     // Restore curwin/curbuf and a few other things. Careful: autocommands
     // may have made "buf" invalid!
-    aucmd_restbuf(&mut aco);
+    switch.restore();
 }
 
 /// Record the file's size, mode and modification time on the buffer, so that

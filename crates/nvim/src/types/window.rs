@@ -15,35 +15,6 @@ use crate::registry::IdSet;
 use crate::statusline::defs::WinClickDefs;
 use crate::winlayer::{Buf, BufId, FrameId, OwnedGrid, TabId, WinId};
 
-/// `Default` is the zeroed state a caller declares before handing it to
-/// `switch_win`, which fills every field.
-#[derive(Debug, Default)]
-pub struct SwitchWin {
-    /// The window and tab page to go back to. Handles: `switch_win` runs
-    /// user code between the save and the restore, and that code can close
-    /// either of them.
-    pub(crate) sw_curwin: Option<WinId>,
-    pub(crate) sw_curtab: Option<TabId>,
-    pub sw_same_win: bool,
-    pub sw_visual_active: bool,
-}
-/// `Default` is the zeroed state a caller declares before handing it to
-/// `win_execute_before`, which fills what it needs and leaves the rest.
-#[derive(Debug, Default)]
-pub struct WinExecute {
-    /// The window the command ran in, as a handle: it may be gone by the
-    /// time `win_execute_after` looks.
-    pub(crate) wp: Option<WinId>,
-    pub curpos: Pos,
-    /// The working directory to go back to; only saved when a local
-    /// directory or 'autochdir' could move it.
-    pub cwd: Option<XString>,
-    pub apply_acd: bool,
-    /// The buffer's short name, saved for 'autochdir' to put back.
-    pub save_sfname: Option<XString>,
-    pub switchwin: SwitchWin,
-}
-
 /// Neither `Copy` nor `Clone`: a frame is a *node* of the window layout
 /// tree, and duplicating one would put a second node into a structure the
 /// editor walks. They are allocated one at a time by `winlayer::new_frame`
@@ -154,7 +125,7 @@ pub struct Window {
     ///
     /// A window is registered from `win_alloc` to `win_free`, so a link can
     /// always be resolved -- with one hole the tree keeps: the autocommand
-    /// window is *unregistered while idle*, and `aucmd_prepbuf` therefore
+    /// window is *unregistered while idle*, and `ctx_win_prep` therefore
     /// puts it back in the registry before `win_append` files it here.
     pub(crate) w_prev: Option<WinId>,
     pub(crate) w_next: Option<WinId>,

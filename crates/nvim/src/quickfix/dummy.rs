@@ -15,8 +15,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::AucmdBuf;
 use crate::buffer::{BufFlags, BufRef, buflist_add_name};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::ex_eval::CleanupGuard;
 use crate::fileio::read_dummy_file;
 use crate::memory::XString;
@@ -69,7 +69,7 @@ pub(crate) fn load_dummy_buffer(
         // Make sure this buffer isn't wiped out by autocommands.
         newbuf.set_b_locked(newbuf.b_locked() + 1);
         // Set curwin/curbuf to buf and save a few things.
-        let aco = AucmdBuf::enter(newbuf);
+        let aco = CtxSwitch::to_buf(newbuf, CtxSwitchFlags::NONE);
 
         // Need to set the filename for autocommands.
         let _ = Buf::current().set_name(Some(fname), None, false);

@@ -33,20 +33,17 @@ pub use resolve::{
 // live in `resolve` because resolving an argument to a window is its job,
 // and are named here so that `use super::*` finds them.
 pub(crate) use resolve::{arg_number, arg_number_chk, arg_win};
-pub(crate) use switch::WinSwitch;
-pub use switch::{
-    f_win_execute, restore_win, restore_win_noblock, switch_win, switch_win_noblock,
-    win_execute_after, win_execute_before,
-};
+pub(crate) use switch::RUN_IN_WIN;
+pub use switch::f_win_execute;
 pub use view::{
     f_getwinpos, f_getwinposx, f_getwinposy, f_win_move_separator, f_win_move_statusline,
     f_win_screenpos, f_win_splitmove, f_wincol, f_winheight, f_winline, f_winrestcmd,
     f_winrestview, f_winsaveview, f_winwidth,
 };
 
-use crate::autocmd::{block_autocmds, is_aucmd_win, unblock_autocmds};
-use crate::buffer::{buf_is_quickfix, buf_is_terminal, do_autochdir};
-use crate::cursor::{check_cursor, check_pos};
+use crate::buffer::{buf_is_quickfix, buf_is_terminal};
+use crate::context::is_ctx_win;
+use crate::cursor::check_cursor;
 use crate::eval::funcs::execute_common;
 use crate::eval::typval::{
     dict_find, dict_get_number, tv_check_for_nonnull_dict_arg, tv_dict_alloc, tv_dict_alloc_ret,
@@ -59,13 +56,10 @@ use crate::r#move::{
 };
 use crate::narrow::number_as_int;
 use crate::normal::end_visual_mode;
-use crate::option::vars::p_acd;
-use crate::os::fs::os_chdir;
 use crate::window::{
-    check_split_disallowed, find_tabpage, goto_tabpage_tp, goto_tabpage_win, splitmove,
-    tabpage_index, unuse_tabpage, use_tabpage, win_drag_status_line, win_drag_vsep_line,
-    win_get_tabwin, win_goto, win_horz_neighbor, win_new_height, win_new_width, win_valid,
-    win_vert_neighbor,
+    check_split_disallowed, find_tabpage, goto_tabpage_win, splitmove, tabpage_index,
+    win_drag_status_line, win_drag_vsep_line, win_get_tabwin, win_goto, win_horz_neighbor,
+    win_new_height, win_new_width, win_valid, win_vert_neighbor,
 };
 use crate::winlayer::graph::{CMDWIN_TYPE, CMDWIN_WIN, PREVWIN};
 use crate::winlayer::{

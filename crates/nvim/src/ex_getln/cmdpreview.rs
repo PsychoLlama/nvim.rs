@@ -53,23 +53,22 @@ pub(crate) fn cmdpreview_open_buf() -> Option<Buf> {
     }
 
     // Rename the preview buffer.
-    let mut aco = AcoSave::default();
-    aucmd_prepbuf(&mut aco, cmdpreview_buf);
+    let switch = CtxSwitch::to_buf(cmdpreview_buf, CtxSwitchFlags::NONE);
     let retv = rename_buffer(c"[Preview]");
-    aucmd_restbuf(&mut aco);
+    switch.restore();
 
     if retv.is_err() {
         return None;
     }
 
     // Temporarily switch to the preview buffer to set it up.
-    aucmd_prepbuf(&mut aco, cmdpreview_buf);
+    let switch = CtxSwitch::to_buf(cmdpreview_buf, CtxSwitchFlags::NONE);
     buf_clear();
     Buf::current().set_b_p_ma(1);
     Buf::current().set_b_p_ul(-1);
     // Reset 'textwidth', which a ftplugin may have set.
     Buf::current().set_b_p_tw(0);
-    aucmd_restbuf(&mut aco);
+    switch.restore();
     CMDPREVIEW_BUFNR.set(cmdpreview_buf.handle());
 
     Some(cmdpreview_buf)
@@ -269,9 +268,7 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
             let count =
                 ::core::ffi::c_int::try_from(chain.count()).unwrap_or(::core::ffi::c_int::MAX);
 
-            let mut aco = AcoSave::default();
-            // Paired with the `restbuf` that follows.
-            aucmd_prepbuf(&mut aco, buf);
+            let switch = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
             if !Buf::current().b_u_synced() {
                 u_sync(true);
             }
@@ -279,7 +276,7 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
             if !u_undo_and_forget(count, false) {
                 ::std::process::abort();
             }
-            aucmd_restbuf(&mut aco);
+            switch.restore();
         }
 
         u_blockfree(buf);

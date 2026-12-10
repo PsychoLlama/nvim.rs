@@ -195,7 +195,7 @@ pub fn f_win_gettype(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
             }
         }
     };
-    let kind = if is_aucmd_win(wp) {
+    let kind = if is_ctx_win(wp) {
         c"autocmd"
     } else if wp.wo_pvw() != 0 {
         c"preview"

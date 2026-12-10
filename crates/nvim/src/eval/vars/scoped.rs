@@ -7,9 +7,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::autocmd::AucmdBuf;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cstr;
-use crate::eval::window::WinSwitch;
 use crate::guard::Suppress;
 use crate::message_fmt::emsg_text;
 use crate::message_fmt::msg_bytes;
@@ -64,7 +63,13 @@ fn get_var_from(
         let need_switch_win = !(tabpage == TabPage::current_or_none()
             && win == Win::current_or_none())
             && !do_change_curbuf;
-        let switched = need_switch_win.then(|| WinSwitch::enter(w, Some(tp), true));
+        let switched = need_switch_win.then(|| {
+            CtxSwitch::to_win(
+                w,
+                Some(tp),
+                CtxSwitchFlags::NO_EVENTS | CtxSwitchFlags::NO_DISPLAY,
+            )
+        });
         if switched.as_ref().is_none_or(|&(_, entered)| entered) {
             if varname.first() == Some(&b'&') && scope != Scope::Tab {
                 // An option: read it from the right buffer.
@@ -241,9 +246,15 @@ fn setwinvar(args: &[TypVal], off: usize) {
     };
 
     let need_switch_win = !(tp == TabPage::current_or_none() && w.is_current());
-    // `tp` is `None` for "wherever it is", which is what `switch_win` reads
+    // `tp` is `None` for "wherever it is", which is what the switch reads
     // an absent tab page as.
-    let switched = need_switch_win.then(|| WinSwitch::enter(w, tp, true));
+    let switched = need_switch_win.then(|| {
+        CtxSwitch::to_win(
+            w,
+            tp,
+            CtxSwitchFlags::NO_EVENTS | CtxSwitchFlags::NO_DISPLAY,
+        )
+    });
     if switched.as_ref().is_none_or(|&(_, entered)| entered) {
         match varname.split_first() {
             Some((b'&', option)) => set_option_from_tv(option, varp),
@@ -353,8 +364,8 @@ pub fn f_setbufvar(args: &[TypVal], _result: &mut TypVal, _fptr: EvalFuncData) {
     match varname.split_first() {
         Some((b'&', option)) => {
             // An option: the buffer has to be current for the autocommands
-            // the change fires, which `aucmd_prepbuf` arranges.
-            let aco = AucmdBuf::enter(buf);
+            // the change fires, which the `CtxSwitch` arranges.
+            let aco = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
             set_option_from_tv(option, varp);
             drop(aco);
         }

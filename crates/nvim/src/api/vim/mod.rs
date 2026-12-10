@@ -25,7 +25,7 @@ use crate::channel::{
     with_channel,
 };
 use crate::context::Context;
-use crate::context::{CTX_ALL, ctx_free, ctx_from_dict, ctx_restore, ctx_save, ctx_to_dict};
+use crate::context::{CTX_ALL, ctx_free, ctx_from_dict, ctx_load, ctx_save, ctx_to_dict};
 use crate::cursor::get_cursor_rel_lnum;
 use crate::decoration::decor_redraw_signs;
 use crate::drawline::use_cursor_line_highlight;

@@ -16,8 +16,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::AucmdBuf;
 use crate::charset::skip;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::eval::list::cstr_of_chk;
 use crate::eval::typval::ListRef;
 use crate::eval::typval::NumBuf;
@@ -90,7 +90,9 @@ pub(crate) fn qf_update_buffer(qi: Qi, old_last: Option<usize>) {
     let busy = QuickfixBusy::hold();
 
     // Set curwin/curbuf to buf and save a few things.
-    let aco = old_last.is_none().then(|| AucmdBuf::enter(buf));
+    let aco = old_last
+        .is_none()
+        .then(|| CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE));
     qf_update_win_titlevar(qi);
     qf_fill_buffer(qi.current_slot(), buf, old_last, qf_winid.get());
 

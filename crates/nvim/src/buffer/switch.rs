@@ -29,10 +29,10 @@ use core::ffi::{CStr, c_int, c_ulong};
 use std::ffi::CString;
 
 use super::*;
-use crate::autocmd::is_aucmd_win;
 use crate::autocmd::state::AU_NEW_CURBUF;
 use crate::buffer::state::{SWAP_EXISTS_ACTION, SWAP_EXISTS_DID_QUIT};
 use crate::charset::{getdigits_int_at, skip};
+use crate::context::is_ctx_win;
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::ex_cmds2::{can_abandon, dialog_changed, dialog_close_terminal};
 use crate::ex_docmd::{cmdmod_has, ex_errmsg, ex_msg};
@@ -97,7 +97,7 @@ fn is_last_window(win: Win) -> bool {
     last_window(win)
 }
 fn is_autocmd_window(win: Win) -> bool {
-    is_aucmd_win(win)
+    is_ctx_win(win)
 }
 fn split_window() -> Result<(), Failed> {
     win_split(0, 0)

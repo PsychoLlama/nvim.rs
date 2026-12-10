@@ -265,7 +265,7 @@ impl BufRef {
     }
 
     /// The record itself, for the two places it has to live in a C struct:
-    /// `AcoSave`'s `new_curbuf`.
+    /// `CtxSwitch`'s `new_curbuf`.
     pub(crate) const fn record(self) -> BufferRef {
         self.0
     }

@@ -66,7 +66,7 @@ pub fn nvim_load_context(dict: ApiDict) -> Result<Object, Error> {
     DID_EMSG.set(0);
     let read = ctx_from_dict(dict, &mut ctx);
     if read.is_ok() {
-        ctx_restore(Some(&ctx), CTX_ALL);
+        ctx_load(Some(&ctx), CTX_ALL);
     }
     ctx_free(&mut ctx);
     DID_EMSG.set(save_did_emsg);

@@ -41,8 +41,8 @@
 //! with the handle and *drops* it where the `xfree` used to be -- the value's
 //! destructor runs in its slot, which is what lets a `Buffer` hold a `Vec`,
 //! and the generation moves on. **Windows are not there yet**:
-//! `aucmd_restbuf` takes the autocommand window out of the registry while
-//! it stays alive and `aucmd_prepbuf` puts it back, so "registered" and
+//! `ctx_win_rest` takes the autocommand window out of the registry while
+//! it stays alive and `ctx_win_prep` puts it back, so "registered" and
 //! "owned" are different lifetimes for a `Window`; its registry holds the
 //! slot's handle, and [`forget_window`] empties the slot without running a
 //! destructor, as the block's `xfree` did. `registry`'s two types say which
@@ -56,7 +56,7 @@
 //! is safe to walk even though nobody owns a `Window` yet. The one thing that
 //! asks of the allocator is an order: **a window, buffer or tab page must be
 //! in the registry before it is spliced into a list, and must leave the list
-//! before it leaves the registry.** `buflist_new` and `aucmd_prepbuf` were
+//! before it leaves the registry.** `buflist_new` and `ctx_win_prep` were
 //! both the other way round and were swapped for this.
 //!
 //! None of that moves a [`Buf`] or a [`Win`]: a slot never moves, and a

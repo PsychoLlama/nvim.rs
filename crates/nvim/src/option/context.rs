@@ -3,17 +3,15 @@
 //! The API lets a caller name a window or buffer that is not the current
 //! one. Rather than teach every accessor about that, these make the named
 //! one current for the duration of a single get or set — which is also why
-//! they are separate from `set.rs`: entering a buffer borrows the
-//! autocommand window and can fire autocommands, so the choice of when to
-//! do it is a decision of its own.
+//! they are separate from `set.rs`: entering a buffer may borrow a hidden
+//! window and a set can fire autocommands, so the choice of when to do it
+//! is a decision of its own.
 
 #![forbid(unsafe_code)]
 
-use crate::autocmd::defs::AcoSave;
-use crate::autocmd::{aucmd_prepbuf, aucmd_restbuf};
-use crate::eval::window::{restore_win_noblock, switch_win_noblock};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::option::defs::{OptIndex, OptScope, OptVal, OptionSetFlags};
-use crate::types::{Error, ScriptId, SwitchWin};
+use crate::types::{Error, ScriptId};
 use crate::window::win_find_tabpage;
 use crate::winlayer::graph::{switch_buffer, switch_to};
 use crate::winlayer::{Buf, Win};
@@ -41,8 +39,8 @@ pub(crate) enum OptionTarget {
 /// [`set_option_direct`] with another window or buffer standing in for the
 /// current one.
 ///
-/// This deliberately does not go through [`OptionContext`]: `aucmd_prepbuf`
-/// has side effects of its own, and a direct write is supposed to have none.
+/// This deliberately does not go through a [`CtxSwitch`]: that has side
+/// effects of its own, and a direct write is supposed to have none.
 /// Swapping the two globals is enough because nothing on this path looks at
 /// anything else.
 pub(crate) fn set_option_direct_for(
@@ -72,68 +70,50 @@ impl OptionTarget {
     }
 }
 
-/// Somewhere to stand while reading or writing another window's or buffer's
-/// options: the scratch space the switch back needs.
+/// Make `target` current for an option get or set, answering the switch to
+/// drop afterwards -- `None` when nothing had to be switched: the global
+/// scope, or a target that is already current.
 ///
-/// The two scopes need different machinery: a window is switched to with
-/// `switch_win_noblock`, a buffer is borrowed through the autocommand window
-/// with `aucmd_prepbuf`.
-#[derive(Debug)]
-enum OptionContext {
-    Win(SwitchWin),
-    Buf(AcoSave),
-}
-
-impl OptionContext {
-    /// Make `target` current, answering the context to [`leave`] -- `None`
-    /// when nothing had to be switched: the global scope, or a target that
-    /// is already current.
-    ///
-    /// [`leave`]: OptionContext::leave
-    fn enter(target: Option<OptionTarget>) -> Result<Option<Self>, Error> {
-        match target {
-            None => Ok(None),
-            Some(OptionTarget::Win(win)) if win.is_current() => Ok(None),
-            Some(OptionTarget::Buf(buf)) if buf.is_current() => Ok(None),
-            Some(OptionTarget::Win(win)) => {
-                let mut switchwin = SwitchWin::default();
-                let tab = win_find_tabpage(win.id());
-                if switch_win_noblock(&mut switchwin, win, tab, true).is_err() {
-                    restore_win_noblock(&mut switchwin, true);
-                    return Err(Error::exception(c"Problem while switching windows"));
-                }
-                Ok(Some(OptionContext::Win(switchwin)))
+/// A window is entered without a redraw but with autocommands (a set fires
+/// `OptionSet` there); a buffer is entered as a [`CtxSwitch`] buffer target.
+fn switch_to_target(target: Option<OptionTarget>) -> Result<Option<CtxSwitch>, Error> {
+    match target {
+        None => Ok(None),
+        Some(OptionTarget::Win(win)) if win.is_current() => Ok(None),
+        Some(OptionTarget::Buf(buf)) if buf.is_current() => Ok(None),
+        Some(OptionTarget::Win(win)) => {
+            let tab = win_find_tabpage(win.id());
+            let (switch, entered) = CtxSwitch::to_win(win, tab, CtxSwitchFlags::NO_DISPLAY);
+            if !entered {
+                switch.restore();
+                return Err(Error::exception(c"Problem while switching windows"));
             }
-            Some(OptionTarget::Buf(buf)) => {
-                let mut aco = AcoSave::default();
-                aucmd_prepbuf(&mut aco, buf);
-                Ok(Some(OptionContext::Buf(aco)))
-            }
+            Ok(Some(switch))
         }
-    }
-
-    /// Undo the switch [`OptionContext::enter`] made.
-    fn leave(mut self) {
-        match &mut self {
-            OptionContext::Win(switchwin) => restore_win_noblock(switchwin, true),
-            // The scratch space `enter` filled; nothing else has moved the
-            // current buffer since.
-            OptionContext::Buf(aco) => aucmd_restbuf(aco),
-        }
+        Some(OptionTarget::Buf(buf)) => Ok(Some(CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE))),
     }
 }
 
 /// [`get_option_value`] as `target` sees it; `None` is the global scope.
+///
+/// A buffer is not switched to, only made `curbuf` for the read (upstream
+/// d9bea1959f): a get fires nothing, so it needs none of a switch's side
+/// effects, and a statusline that reads every buffer's options would pay
+/// for them per buffer and per redraw.
 pub(crate) fn get_option_value_for(
     opt_idx: OptIndex,
     opt_flags: OptionSetFlags,
     target: Option<OptionTarget>,
 ) -> Result<OptVal, Error> {
-    let ctx = OptionContext::enter(target)?;
-    let value = get_option_value(opt_idx, opt_flags);
-    if let Some(ctx) = ctx {
-        ctx.leave();
+    if let Some(OptionTarget::Buf(buf)) = target {
+        let saved = switch_buffer(buf);
+        let value = get_option_value(opt_idx, opt_flags);
+        saved.restore();
+        return Ok(value);
     }
+    let switch = switch_to_target(target)?;
+    let value = get_option_value(opt_idx, opt_flags);
+    drop(switch);
     Ok(value)
 }
 
@@ -145,10 +125,8 @@ pub(crate) fn set_option_value_for(
     opt_flags: OptionSetFlags,
     target: Option<OptionTarget>,
 ) -> Result<(), Error> {
-    let ctx = OptionContext::enter(target)?;
+    let switch = switch_to_target(target)?;
     let errmsg = set_option_value_handle_tty(name, opt_idx, value, opt_flags);
-    if let Some(ctx) = ctx {
-        ctx.leave();
-    }
+    drop(switch);
     errmsg.map_err(|errmsg| Error::exception(&errmsg.to_cstring()))
 }

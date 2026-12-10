@@ -134,7 +134,7 @@ fn diff_write(buffer: Buf, din: &mut DiffIn, start: LineNr, mut end: LineNr) -> 
         buffer.write_for_diff(&mut din.text, start, end);
         return Ok(());
     };
-    // Writing a buffer runs `aucmd_prepbuf`/`aucmd_restbuf`, which can
+    // Writing a buffer switches context (`CtxSwitch`), which can
     // change the window layout -- and re-entering `winframe_remove` is a
     // use after free.
     if frames_locked() {

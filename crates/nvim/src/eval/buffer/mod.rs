@@ -33,11 +33,11 @@ pub use prompt::{
     f_prompt_appendbuf, f_prompt_setcallback, f_prompt_setinterrupt, f_prompt_setprompt,
 };
 
-use crate::autocmd::AucmdBuf;
 use crate::buffer::{
     buf_ensure_loaded, buf_is_nofilename, buf_is_prompt, buflist_findlnum, find_buf,
 };
 use crate::change::{appended_lines_mark, changed_lines, deleted_lines_mark, inserted_bytes};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cursor::check_cursor_col;
 use crate::eval::funcs::{get_buf_arg, tv_get_buf, tv_get_buf_from_arg};
 use crate::eval::typval::{
@@ -91,9 +91,9 @@ pub(super) fn arg_buf_chk(args: &[TypVal], i: usize) -> Option<Buf> {
 #[derive(Debug)]
 struct SavedBufferState {
     curwin_save: Win,
-    /// The autocommand window the buffer was made current in, when no window
+    /// The switch that made the buffer current in a window, when no window
     /// showed it; dropping it restores what it replaced.
-    aco: Option<AucmdBuf>,
+    aco: Option<CtxSwitch>,
     save_visual_active: bool,
 }
 
@@ -115,7 +115,7 @@ impl SavedBufferState {
             // `curwin->w_buffer` differ from `CURBUF`, so use the autocmd
             // window.
             current.buffer().make_current();
-            AucmdBuf::enter(buffer)
+            CtxSwitch::to_buf(buffer, CtxSwitchFlags::NONE)
         });
         SavedBufferState {
             curwin_save,

@@ -69,4 +69,4 @@ pub use self::vim::{
     CD_SCOPE_GLOBAL, CD_SCOPE_INVALID, CD_SCOPE_TABPAGE, CD_SCOPE_WINDOW, CdCause, CdScope,
     Direction, Failed,
 };
-pub use self::window::{Frame, SwitchWin, Tabpage, WLine, WinExecute, WinInfo, WinOpt, Window};
+pub use self::window::{Frame, Tabpage, WLine, WinInfo, WinOpt, Window};

@@ -13,6 +13,7 @@
 use super::*;
 use crate::buffer::BufRef;
 use crate::charset::skip;
+use crate::context::{CtxSwitch, CtxSwitchFlags, is_ctx_win};
 use crate::drawscreen::NO_SCREEN;
 use crate::guard::Depth;
 use crate::memory::XString;
@@ -101,12 +102,10 @@ pub fn do_doautocmd(
 /// `:doautoall`: run the event in every loaded buffer, the current one
 /// last.
 ///
-/// Buffers without a window are given one for the duration
-/// ([`aucmd_prepbuf`]), because commands expect `curwin->w_buffer ==
-/// curbuf`.  An autocommand that deletes the buffer under us stops the
+/// Buffers without a window are given one for the duration (a
+/// [`CtxSwitch`]), because commands expect `curwin->w_buffer == curbuf`.  An autocommand that deletes the buffer under us stops the
 /// sweep, which is what the `bufref` is for.
 pub fn ex_doautoall(excmd: &mut ExArg) {
-    let mut aco = AcoSave::default();
     let (call_do_modelines, skip) = check_nomodeline(excmd.line.arg());
     let arg = excmd.line.cstr_from(excmd.line.arg + skip).to_owned();
     let arg = arg.as_c_str();
@@ -118,7 +117,7 @@ pub fn ex_doautoall(excmd: &mut ExArg) {
     for buf in buffers() {
         // Loaded buffers only, and the current one is done last.
         if buf.ml().ml_mfp.is_some() && buf.raw() != Buf::current_raw() {
-            aucmd_prepbuf(&mut aco, buf);
+            let switch = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
             let bufref = BufRef::of(buf);
 
             retval = do_doautocmd(arg, false, Some(&mut did_aucmd));
@@ -126,13 +125,13 @@ pub fn ex_doautoall(excmd: &mut ExArg) {
             if call_do_modelines && did_aucmd {
                 // Don't set window-local options when the window we are
                 // in belongs to another buffer.
-                do_modelines(if is_aucmd_win(Win::current()) {
+                do_modelines(if is_ctx_win(Win::current()) {
                     OptionSetFlags::NOWIN
                 } else {
                     OptionSetFlags::NONE
                 });
             }
-            aucmd_restbuf(&mut aco);
+            switch.restore();
 
             // Stop on an error, or if the buffer was deleted under us.
             if retval.is_err() || !bufref.valid() {
@@ -205,8 +204,7 @@ fn deferred_event(
     }
     v_event.edit().set_keys_readonly();
 
-    let mut aco = AcoSave::default();
-    aucmd_prepbuf(&mut aco, buf);
+    let switch = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
     apply_autocmds_group(
         event,
         fname,
@@ -217,7 +215,7 @@ fn deferred_event(
         None,
         data.as_ref(),
     );
-    aucmd_restbuf(&mut aco);
+    switch.restore();
     restore_v_event(v_event, &mut save_v_event);
 }
 

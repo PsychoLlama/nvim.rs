@@ -119,7 +119,7 @@ fn ctx_save_into(ctx: &mut Context, flags: c_int) {
 
 /// Restore the editor state selected by `flags` from `ctx`, or pop the top
 /// of the stack when there is none. False only when the stack is empty.
-pub fn ctx_restore(ctx: Option<&Context>, flags: c_int) -> bool {
+pub fn ctx_load(ctx: Option<&Context>, flags: c_int) -> bool {
     let popped;
     let ctx = match ctx {
         Some(ctx) => ctx,

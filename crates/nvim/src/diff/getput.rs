@@ -196,11 +196,9 @@ pub fn ex_diffgetput(excmd: &mut ExArg) {
 
     // `:diffput` writes into the *other* buffer, so the autocommand context
     // moves there for the copy.
-    let mut aco = AcoSave::default();
     let put = cmdidx != CmdIdx::diffget;
-    if put {
-        aucmd_prepbuf(&mut aco, tp.used_diffbuf(as_index(idx_other)));
-    }
+    let switch =
+        put.then(|| CtxSwitch::to_buf(tp.used_diffbuf(as_index(idx_other)), CtxSwitchFlags::NONE));
     let (idx_from, idx_to) = if put {
         (idx_cur, idx_other)
     } else {
@@ -214,18 +212,18 @@ pub fn ex_diffgetput(excmd: &mut ExArg) {
         false
     };
     if moved {
-        // The buffer `:diffput` prepared for is not restored here, as
-        // upstream's jump past it did not.
         emsg_gettext(c"E787: Buffer changed unexpectedly");
+        // Upstream 0f7bd6a3cd: the jump past the restore leaked the switch.
+        drop(switch);
     } else {
         let (line1, line2) = (excmd.line1, excmd.line2);
         diffgetput(excmd.addr_count, idx_cur, idx_from, idx_to, line1, line2);
-        if put {
-            if KEY_TYPED.get() {
-                u_sync(false);
-            }
-            aucmd_restbuf(&mut aco);
+        // Syncing undo only works for the current buffer, but `:diffput`
+        // changed another one: sync it if the command was typed.
+        if put && KEY_TYPED.get() {
+            u_sync(false);
         }
+        drop(switch);
     }
     DIFF_BUSY.set(false);
     if DIFF_NEED_UPDATE.get() {

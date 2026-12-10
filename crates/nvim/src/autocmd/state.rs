@@ -12,8 +12,8 @@
 //! One record behind one cell, reached a field at a time through selectors
 //! that keep upstream's names. Nothing holds a borrow of it across a call:
 //! every autocommand runs user code, and user code fires autocommands.
-//! Two cells stay apart: the per-event autocommand lists and the `aucmd_win`
-//! vector, whose *addresses* their families work from.
+//! The per-event autocommand lists stay apart, in a cell of their own, as
+//! does the pool of hidden context windows (`context::ctxwin`).
 #![forbid(unsafe_code)]
 // The selectors keep upstream's spelling; upper-casing them is a per-module rewrite.
 

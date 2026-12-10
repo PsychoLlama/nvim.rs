@@ -9,10 +9,8 @@ use crate::api::private::helpers::TryState;
 use crate::api::private::helpers::{try_enter, try_leave};
 use crate::api::vim::nvim_create_buf;
 use crate::ascii::{ascii_isspace, ascii_iswhite};
-use crate::autocmd::defs::{AcoSave, AutoEvent};
-use crate::autocmd::{
-    apply_autocmds, aucmd_prepbuf, aucmd_restbuf, block_autocmds, has_event, unblock_autocmds,
-};
+use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::{apply_autocmds, block_autocmds, has_event, unblock_autocmds};
 use crate::buffer::{
     buf_clear, buf_get_changedtick, buf_open_scratch, buf_set_changedtick, buf_valid, close_buffer,
     do_buffer, find_buf,
@@ -28,6 +26,7 @@ use crate::cmdexpand::{
 use crate::cmdhist::{
     add_to_history, get_hisidx, get_hislen, hist_char2type, hist_entry_text, init_history,
 };
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cursor::{coladvance, gchar_cursor, with_cursor_rest};
 use crate::digraph::{do_digraph, get_digraph, reset_digraph};
 use crate::drawscreen::state::{CMDLINE_ROW, REDRAW_CMDLINE, REDRAW_TABLINE, SKIP_REDRAW};

@@ -10,11 +10,10 @@
 
 pub mod buffered;
 pub(crate) mod state;
-use crate::autocmd::defs::{AcoSave, AutoEvent};
+use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::AUTOCMD_BUSY;
 use crate::autocmd::{
-    apply_autocmds_exarg, aucmd_prepbuf, aucmd_restbuf, augroup_exists_of, do_doautocmd,
-    fire_autocmds, fire_autocmds_for,
+    apply_autocmds_exarg, augroup_exists_of, do_doautocmd, fire_autocmds, fire_autocmds_for,
 };
 use crate::buffer::state::SWAP_EXISTS_ACTION;
 use crate::buffer::{
@@ -23,6 +22,7 @@ use crate::buffer::{
 };
 use crate::buffer_updates::buf_updates_unload;
 use crate::change::{appended_lines_mark, save_file_ff, unchanged};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cursor::{check_cursor, check_cursor_lnum};
 use crate::dialog::do_dialog;
 use crate::diff::diff_invalidate;

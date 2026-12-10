@@ -219,7 +219,7 @@ pub(crate) fn visual_active() -> bool {
 
 /// Raise or lower the flag without disturbing the selection under it.
 ///
-/// The savers -- `switchwin`, `aucmd_prepbuf`, the statusline, `:normal`,
+/// The savers -- `CtxSwitch`, the statusline, `:normal`,
 /// paste, a page scroll -- restore the flag alone, so this deliberately does
 /// not take a whole selection.
 pub(crate) fn set_visual_active(active: bool) {

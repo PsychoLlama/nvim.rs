@@ -13,8 +13,8 @@ use crate::types::CmdIdx;
 use core::ffi::c_int;
 
 use super::*;
-use crate::autocmd::is_aucmd_win;
 use crate::buffer::state::{SWAP_EXISTS_ACTION, SWAP_EXISTS_DID_QUIT};
+use crate::context::is_ctx_win;
 use crate::ex_cmds2::autowrite;
 use crate::ex_docmd::state::CMDMOD;
 use crate::ex_eval::defs::Cleanup;
@@ -111,7 +111,7 @@ fn is_valid(win: Win) -> bool {
 }
 
 fn is_aucmd(win: Win) -> bool {
-    is_aucmd_win(win)
+    is_ctx_win(win)
 }
 
 fn tab_index() -> c_int {

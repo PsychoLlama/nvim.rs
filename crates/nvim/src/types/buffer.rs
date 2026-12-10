@@ -891,7 +891,7 @@ impl Buffer {
 impl BufferRef {
     /// The "names nothing" state. `BufRef::NONE` is how the editor spells
     /// it; the two remaining raw holders (`main::au_new_curbuf` and
-    /// `AcoSave::new_curbuf`) start from this.
+    /// `CtxSwitch`'s `new_curbuf`) start from this.
     ///
     /// A `const fn` as well as a [`Default`] because two of them are
     /// statics.

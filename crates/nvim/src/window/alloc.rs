@@ -6,7 +6,7 @@
 //! [`FrameRef::append_sibling`]/[`FrameRef::prepend_sibling`]/[`FrameRef::unlink`] are the linked-list
 //! splices for the window list and the frame tree.  The `alloc_firstwin`
 //! group builds the very first window and frame at startup, and
-//! [`win_alloc_aucmd_win`] the invisible window autocommands execute in.
+//! [`win_alloc_ctx_win`] the hidden window a context switch shows a buffer in.
 //!
 //! Original: `src/nvim/window.c`, Vim/Neovim, Vim license.
 
@@ -27,10 +27,10 @@ use core::ffi::{c_char, c_int};
 
 use super::*;
 use crate::arglist::alist_unlink;
-use crate::autocmd::set_aucmd_window;
 use crate::autocmd::state::AUTOCMD_BUSY;
 use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::buffer::buflist_new;
+use crate::context::set_ctx_window;
 use crate::eval::vars::{new_var_scope, release_var_scope, vars_clear};
 use crate::fold::clear_folding;
 use crate::grid::grid_assign_handle;
@@ -307,7 +307,8 @@ pub fn win_alloc_first() {
     unuse_tabpage(first);
 }
 
-pub fn win_alloc_aucmd_win(idx: c_int) {
+/// Give slot `idx` of the context-switch pool its hidden window.
+pub fn win_alloc_ctx_win(idx: usize) {
     let fconfig = WinConfig {
         width: COLUMNS.get(),
         height: 5,
@@ -319,8 +320,8 @@ pub fn win_alloc_aucmd_win(idx: c_int) {
     let win = win_new_float(None, true, fconfig)
         .ok()
         .flatten()
-        .expect("the autocommand window");
-    set_aucmd_window(usize::try_from(idx).expect("a slot index"), win);
+        .expect("the hidden context-switch window");
+    set_ctx_window(idx, win);
     win.buffer().set_b_nwindows(win.buffer().b_nwindows() - 1);
     win.set_wo_scb(0);
     win.set_wo_crb(0);

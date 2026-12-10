@@ -30,8 +30,8 @@
 use crate::guard::Depth;
 use core::ffi::c_int;
 
-use crate::autocmd::{aucmd_win_count, aucmd_window};
 use crate::channel::CHANNELS;
+use crate::context::{ctx_win_count, ctx_window};
 use crate::eval::gc::{GARBAGE_COLLECT_AT_EXIT, MAY_GARBAGE_COLLECT, WANT_GARBAGE_COLLECT};
 use crate::eval::gc::{dict_slots, list_slots};
 use crate::eval::typval::{
@@ -163,8 +163,8 @@ pub fn garbage_collect(testing: bool) -> bool {
     }
 
     // window-local variables in the autocommand windows
-    for i in 0..aucmd_win_count() {
-        if let Some(win) = aucmd_window(i) {
+    for i in 0..ctx_win_count() {
+        if let Some(win) = ctx_window(i) {
             abort = abort || mark_root(&win.read().w_winvar.di_tv, copy_id);
         }
     }

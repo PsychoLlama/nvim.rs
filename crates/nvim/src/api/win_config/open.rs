@@ -188,26 +188,28 @@ impl Opening {
         let Some(parent) = self.parent.filter(|p| !p.is_current()) else {
             return split_ins(size, flags);
         };
-        let mut switchwin = SwitchWin::default();
         let tabpage = self.tabpage.expect("a live window is on a tab page");
-        let result = switch_win(&mut switchwin, parent, Some(tabpage), true);
-        debug_assert!(result.is_ok(), "the window was switched to");
+        let (switch, entered) = CtxSwitch::to_win(
+            parent,
+            Some(tabpage),
+            CtxSwitchFlags::NO_EVENTS | CtxSwitchFlags::NO_DISPLAY,
+        );
+        debug_assert!(entered, "the window was switched to");
         let made = split_ins(size, flags);
-        restore_win(&mut switchwin, true);
+        switch.restore();
         made
     }
 
     /// Fire `WinNew` in the new window, and re-read its tab page if the
     /// autocommands moved it.
     fn announce(&mut self, window: Win, window_id: WinId) {
-        let mut switchwin = SwitchWin::default();
-        let result = switch_win_noblock(&mut switchwin, window, self.tabpage, true);
-        debug_assert!(result.is_ok(), "the window was switched to");
+        let (switch, entered) = CtxSwitch::to_win(window, self.tabpage, CtxSwitchFlags::NO_DISPLAY);
+        debug_assert!(entered, "the window was switched to");
         let switched = fire_autocmds(AutoEvent::WinNew, false, Buf::current_or_none());
         if switched {
             self.tabpage = win_find_tabpage(window_id);
         }
-        restore_win_noblock(&mut switchwin, true);
+        switch.restore();
     }
 
     /// Put the buffer in the new window, if the window is not already
@@ -356,7 +358,7 @@ pub(crate) fn win_can_move_tp(window: Win, tabpage: TabPage) -> Result<(), Error
     if TEXTLOCK.get() != 0 || expr_map_locked() {
         return Err(Error::exception(E_TEXTLOCK));
     }
-    if is_aucmd_win(window) {
+    if is_ctx_win(window) {
         return Err(Error::exception(
             c"Cannot move autocmd window to another tabpage",
         ));

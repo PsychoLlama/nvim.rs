@@ -127,7 +127,7 @@ fn split_ins(
     dir: u8,
     to_flatten: Option<FrameRef>,
 ) -> Result<Win, NotSplit> {
-    // `aucmd_win[]` should always remain floating.
+    // The hidden context windows should always remain floating.
     if new_wp.is_some() && is_autocmd_window(new_wp) {
         return Err(NotSplit::AutocmdWindow);
     }

@@ -40,12 +40,12 @@ pub(crate) mod termrequest;
 
 use crate::api::private::helpers::{dict_get_value, scope_vars};
 use crate::autocmd::AUGROUP_ALL;
-use crate::autocmd::defs::{AcoSave, AutoEvent};
+use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{
-    apply_autocmds, apply_autocmds_group, aucmd_prepbuf, aucmd_restbuf, block_autocmds,
-    is_aucmd_win, is_autocmd_blocked, unblock_autocmds,
+    apply_autocmds, apply_autocmds_group, block_autocmds, is_autocmd_blocked, unblock_autocmds,
 };
 use crate::change::deleted_lines_buf;
+use crate::context::{CtxSwitch, CtxSwitchFlags, is_ctx_win};
 use crate::cursor_shape::{SHAPE_IDX_TERM, shape_entry};
 use crate::drawscreen::redraw_buf_line_later;
 use crate::eval::typval::DictRef;
@@ -262,9 +262,7 @@ pub(crate) fn terminal_alloc(buffer: Buf, opts: TerminalOptions) -> Term {
 /// answers whether the terminal's driver still holds it, and only then is
 /// it reached.
 pub(crate) fn terminal_open(term: Term, buffer: Buf, attached: &dyn Fn() -> bool) {
-    let mut aco = AcoSave::default();
-    // SAFETY: paired with the `aucmd_restbuf` below.
-    aucmd_prepbuf(&mut aco, buffer);
+    let switch = CtxSwitch::to_buf(buffer, CtxSwitchFlags::NONE);
     if term.read().sb.borrow().is_sized() {
         refresh_scrollback(term, buffer);
     } else {
@@ -305,8 +303,7 @@ pub(crate) fn terminal_open(term: Term, buffer: Buf, attached: &dyn Fn() -> bool
     // close the terminal, which is what the re-check below is for, and
     // nothing of either is borrowed across it.
     apply_autocmds(AutoEvent::TermOpen, None, None, false, Some(buffer));
-    // SAFETY: paired with the `aucmd_prepbuf` above.
-    aucmd_restbuf(&mut aco);
+    switch.restore();
     // TermOpen may have closed and freed the terminal; it is only reached
     // again once its driver says it still holds it.
     if !attached() || term.read().buf_handle.get() == Handle::NONE {
@@ -490,7 +487,7 @@ pub(crate) fn terminal_check_size(term: Term) {
     for wp in tab_windows() {
         // The autocommand window is a fiction with a nominal size.
         // SAFETY: a window of the current tab page's own list.
-        if is_aucmd_win(wp) {
+        if is_ctx_win(wp) {
             continue;
         }
         if wp

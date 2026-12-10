@@ -23,10 +23,10 @@ use crate::types::ColNr;
 use core::ffi::{CStr, c_int, c_uint};
 use std::ffi::CString;
 
-use crate::autocmd::defs::AcoSave;
-use crate::autocmd::{apply_autocmds_exarg, aucmd_prepbuf, aucmd_restbuf};
+use crate::autocmd::apply_autocmds_exarg;
 use crate::buffer::{BufFlags, buf_get_changedtick, buf_is_nofilename, buf_set_file_id};
 use crate::change::unchanged;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::dialog::ask_yesno;
 use crate::drawscreen::state::NEED_MAKETITLE;
 use crate::drawscreen::status_redraw_all;

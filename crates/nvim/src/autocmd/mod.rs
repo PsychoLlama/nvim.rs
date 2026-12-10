@@ -12,7 +12,7 @@ use eventloop::queue::ChildQueue;
 
 use crate::api::private::helpers::find_buffer_by_handle;
 use crate::ascii::ascii_iswhite;
-use crate::autocmd::defs::{AcoSave, AutoCmd, AutoPat, AutoPatCmd, EventCmds};
+use crate::autocmd::defs::{AutoCmd, AutoPat, AutoPatCmd, EventCmds};
 use crate::autocmd::state::{
     ACTIVE_WALK_BUFNRS, AU_NEED_CLEAN, AUTOCMD_BLOCKED, AUTOCMD_BUFNR, AUTOCMD_BUSY, AUTOCMD_FNAME,
     AUTOCMD_FNAME_FULL, AUTOCMD_INCLUDE_GROUPS, AUTOCMD_MATCH, AUTOCMD_NESTED, AUTOCMD_NESTING,
@@ -21,13 +21,12 @@ use crate::autocmd::state::{
     LAST_CURSORMOVED_WIN, MAP_AUGROUP_ID_TO_NAME, MAP_AUGROUP_NAME_TO_ID, NEXT_AUGROUP_ID,
     PENDING_VIMRESUME, TERMRESPONSE_CHANGED, UIENTER_BUSY,
 };
-use crate::buffer::{buf_is_prompt, current_buf, do_modelines, find_buf};
+use crate::buffer::{do_modelines, find_buf};
 use crate::cmdexpand::defs::Expand;
-use crate::cursor::{check_cursor, check_pos};
 use crate::drawscreen::state::NEED_MAKETITLE;
 use crate::eval::typval::{TV_INITIAL_VALUE, callback_to_string, tv_clear};
 use crate::eval::userfunc::CallStackAside;
-use crate::eval::vars::{get_vim_var_nr, set_cmdarg, set_vim_var_nr, vars_clear, vim_var_bytes};
+use crate::eval::vars::{get_vim_var_nr, set_cmdarg, set_vim_var_nr, vim_var_bytes};
 use crate::eval::{callback_call, get_v_event, last_set_msg, restore_v_event};
 use crate::ex_docmd::{do_cmdline, ends_excmd, expand_sfile, get_pressedreturn, set_pressedreturn};
 use crate::ex_eval::{aborting, should_abort};
@@ -48,12 +47,11 @@ use crate::message::{
 };
 use crate::option::defs::OptVal;
 use crate::option::set_option_direct;
-use crate::option::vars::{P_ACD, p_acd, p_ei, p_verbose};
+use crate::option::vars::{p_ei, p_verbose};
 use crate::options::OPT_EVENTIGNORE;
 use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{int64_t, uint64_t};
-use crate::os::state::GLOBALDIR;
 use crate::os::time::os_now;
 use crate::path::{full_name_save, path_fnamecmp, path_tail};
 use crate::profile::{prof_child_enter, prof_child_exit};
@@ -69,20 +67,13 @@ use crate::types::{
     ApiString, BufferHandle, Callback, Error, ExArg, Integer, LuaRef, Object, ProfTime, SaveVEvent,
     ScriptCtx, Timestamp, VarNumber, Vv,
 };
-use crate::ui::ui_call_win_hide;
-use crate::ui_compositor::ui_comp_remove_grid;
 use crate::window::{
-    check_lnums, check_lnums_nested, close_tabpage, entering_window, goto_tabpage_tp, reset_lnums,
-    snapshot_windows_scroll_size, unuse_tabpage, use_tabpage, valid_tabpage_win,
-    win_alloc_aucmd_win, win_append, win_enter, win_find_by_handle, win_fix_current_dir, win_goto,
-    win_init_empty, win_remove,
+    check_lnums, check_lnums_nested, reset_lnums, snapshot_windows_scroll_size, unuse_tabpage,
+    use_tabpage,
 };
-use crate::winfloat::win_config_float;
-use crate::winlayer::graph::PREVWIN;
-use crate::winlayer::{free_deferred, hide_window, register_window};
+use crate::winlayer::free_deferred;
 
 // The carve of the transpiled module; see each child's docs.
-mod aucmdwin;
 mod block;
 mod cleanup;
 mod define;
@@ -94,7 +85,6 @@ mod listing;
 mod trigger;
 mod walk;
 
-pub use self::aucmdwin::*;
 pub use self::block::*;
 pub use self::cleanup::*;
 pub use self::define::*;

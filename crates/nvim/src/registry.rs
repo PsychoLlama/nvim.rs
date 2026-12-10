@@ -353,8 +353,8 @@ impl<V> HandleMap<V> {
 /// **The values are handles: this registry does not own its objects.**
 /// [`OwnedRegistry`] is the same table with the owner moved in, and the
 /// buffer, tab page and frame registries use it. Windows have not followed,
-/// and the reason is the autocommand window: `aucmd_restbuf` takes it *out*
-/// of the registry while it stays alive and `aucmd_prepbuf` puts it back, so
+/// and the reason is the autocommand window: `ctx_win_rest` takes it *out*
+/// of the registry while it stays alive and `ctx_win_prep` puts it back, so
 /// "registered" and "owned" are not the same lifetime for a `Window` the way
 /// they are for a `Buffer`. Moving windows across means giving the idle
 /// autocommand window a named owner first.

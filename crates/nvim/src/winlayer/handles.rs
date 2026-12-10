@@ -162,7 +162,7 @@ pub(crate) fn frame(handle: Handle) -> Option<FrameRef> {
 
 /// Record `win` as the live window its handle names.
 ///
-/// Called by the window allocator, and again by `aucmd_prepbuf` when it puts
+/// Called by the window allocator, and again by `ctx_win_prep` when it puts
 /// the reused autocommand window back on a list.
 pub(crate) fn register_window(win: Win) {
     let slot = win.slot().expect("a window being registered is not null");
@@ -345,7 +345,7 @@ pub(crate) fn free_deferred() {
 /// Zero names no window, no buffer and no tab page: all three counters
 /// (`LAST_WIN_ID`, `TOP_FILE_NUM`, `LAST_TP_HANDLE`) are incremented before
 /// they are read, and the editor already spells "no window" as handle `0`
-/// (`AcoSave::save_prevwin_handle`). Excluding it buys the niche, so an
+/// (`CtxSwitch::prevwin`). Excluding it buys the niche, so an
 /// `Option<WinId>` is four bytes and **all-zero bytes are `None`** — which
 /// is what makes these safe to use as the graph's own list links, since a
 /// `Window`/`Buffer`/`Tabpage` is born from `xcalloc` or `Box::new_zeroed`
@@ -388,7 +388,7 @@ impl WinId {
     ///   (`win_alloc(_, true)`) that is on no list but perfectly alive.
     /// * This asks whether the **object** still exists. It says "yes" for
     ///   that hidden window, and "no" for the autocommand window while it is
-    ///   idle, which `aucmd_restbuf` takes out of the registry.
+    ///   idle, which `ctx_win_rest` takes out of the registry.
     ///
     /// Ask this one when the question is "did what I was holding survive the
     /// call I just made"; ask `win_valid` when the question is about layout —
