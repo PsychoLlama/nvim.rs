@@ -69,6 +69,8 @@ mod eval_funcs;
 mod ex_cmds;
 mod lua;
 mod options;
+#[cfg(test)]
+mod tests;
 
 // ---------------------------------------------------------------- model
 
@@ -196,6 +198,12 @@ struct ApiFn {
     /// The function is `unsafe` to call, so the wrappers wrap the call. A
     /// converted function whose arguments are all values need not be.
     is_unsafe: bool,
+    /// Where the omittable arguments start, when the API contract lets a
+    /// client leave them off (`contract optional_params=true` in
+    /// metadata.txt): the 0-based position of the `opts` parameter, which
+    /// with every value parameter after it may be omitted. `None` when the
+    /// contract says no, or the function has no `opts` — see [`opts_index`].
+    first_optional: Option<usize>,
 }
 
 /// One line of the spec file: everything the signature cannot tell us.
@@ -510,6 +518,43 @@ fn classify(sig: &syn::Signature) -> Result<Vec<Param>, String> {
     Ok(params)
 }
 
+/// Where a function's omittable arguments start under the optional-parameter
+/// contract (upstream's `opts_idx`, src/gen/gen_api_dispatch.lua at
+/// v0.13.0): the 0-based position of the first value parameter called `opts`
+/// whose type is a keyset. That parameter and every value parameter after it
+/// may be left off by the client, and an omitted one is its type's empty
+/// value. A plain `Dict` called `opts` does not count: upstream matched
+/// `Dict(keyset) *opts` only.
+///
+/// "Empty" is only defined for the containers, so a parameter after `opts`
+/// that is not a keyset, a Dict or an Array is refused here, as upstream's
+/// generator refused it.
+fn opts_index(f: &ApiFn) -> Result<Option<usize>, String> {
+    let values = || {
+        f.params.iter().filter_map(|p| match p {
+            Param::Value { index, ty, name } => Some((*index, ty, name.as_str())),
+            _ => None,
+        })
+    };
+    let Some(first) = values()
+        .find(|(_, ty, name)| *name == "opts" && matches!(ty, ApiType::KeyDict(_)))
+        .map(|(index, _, _)| index)
+    else {
+        return Ok(None);
+    };
+    for (_, ty, name) in values().filter(|(index, _, _)| *index > first) {
+        if !matches!(ty, ApiType::KeyDict(_) | ApiType::Dict | ApiType::Array) {
+            return Err(format!(
+                "{}: optional param \"{name}\" has type \"{}\" but (currently) we assume \
+                 Dict/Array",
+                f.name,
+                ty.declared()
+            ));
+        }
+    }
+    Ok(Some(first))
+}
+
 /// Every `.rs` file at or below `dir`, in path order, skipping `api/private`
 /// — the plumbing, which is not an API surface and which holds this tool's
 /// own output.
@@ -601,6 +646,7 @@ fn collect_api_fns(root: &Path, specs: &[Spec]) -> Result<BTreeMap<String, ApiFn
                     ret,
                     fallible,
                     is_unsafe: f.sig.unsafety.is_some(),
+                    first_optional: None,
                 },
             ) {
                 return Err(format!(
@@ -1017,12 +1063,33 @@ fn emit_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
     .unwrap();
     // `len() != 0` is `clippy::len_zero`, and a nullary API function is common
     // enough that the tier would never reach zero with it spelled that way.
-    let arity_test = match arity {
-        0 => "!args.is_empty()".to_string(),
-        _ => format!("args.len() != {arity}"),
+    // Omittable arguments widen the test to a range; with nothing required
+    // only the top of it is left.
+    let (arity_test, refusal) = match (f.first_optional, arity) {
+        (None, 0) => (
+            "!args.is_empty()".to_string(),
+            "wrong_arity(0, args.len())".to_string(),
+        ),
+        (None, _) => (
+            format!("args.len() != {arity}"),
+            format!("wrong_arity({arity}, args.len())"),
+        ),
+        (Some(0), _) => (
+            format!("args.len() > {arity}"),
+            format!("wrong_arity_range(0, {arity}, args.len())"),
+        ),
+        // `len() < 1` is `clippy::len_zero` too.
+        (Some(1), _) => (
+            format!("args.is_empty() || args.len() > {arity}"),
+            format!("wrong_arity_range(1, {arity}, args.len())"),
+        ),
+        (Some(min), _) => (
+            format!("args.len() < {min} || args.len() > {arity}"),
+            format!("wrong_arity_range({min}, {arity}, args.len())"),
+        ),
     };
     writeln!(out, "    if {arity_test} {{").unwrap();
-    writeln!(out, "        return Err(wrong_arity({arity}, args.len()));").unwrap();
+    writeln!(out, "        return Err({refusal});").unwrap();
     writeln!(out, "    }}").unwrap();
 
     for (index, ty) in &values {
@@ -1036,6 +1103,12 @@ fn emit_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
             "return Err(wrong_type({slot}, c\"{name}\", c\"{}\"));",
             declared.replace('"', "\\\"")
         );
+        // An omittable argument the client left off is its type's empty
+        // value; one it sent is read as any other.
+        if f.first_optional.is_some_and(|first| *index >= first) {
+            emit_optional_read(out, *index, ty, &bad);
+            continue;
+        }
         match ty {
             // Any Object is acceptable, so there is nothing to check.
             ApiType::Object => {
@@ -1151,6 +1224,53 @@ fn emit_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
     writeln!(out, "    Ok({boxed})").unwrap();
     writeln!(out, "}}").unwrap();
     Ok(())
+}
+
+/// Read omittable argument `index` (see [`opts_index`]): convert it if the
+/// client sent it, and stand in its type's empty value if not. `bad` is the
+/// statement that refuses a value of the wrong type.
+fn emit_optional_read(out: &mut String, index: usize, ty: &ApiType, bad: &str) {
+    let slot = index + 1;
+    let (binding, annotation, empty) = match ty {
+        ApiType::KeyDict(keyset) => (
+            "mut ",
+            format!(": KeyDict_{keyset}"),
+            format!("KeyDict_{keyset}::default()"),
+        ),
+        ApiType::Dict => ("", String::new(), "ApiDict::new()".to_string()),
+        ApiType::Array => ("", String::new(), "Array::new()".to_string()),
+        _ => unreachable!("opts_index admits only containers after `opts`"),
+    };
+    // `len() > 0` is `clippy::len_zero`.
+    let sent = match index {
+        0 => "!args.is_empty()".to_string(),
+        _ => format!("args.len() > {index}"),
+    };
+    writeln!(
+        out,
+        "    let {binding}arg_{slot}{annotation} = if {sent} {{"
+    )
+    .unwrap();
+    match ty {
+        ApiType::KeyDict(_) => {
+            writeln!(out, "        match read_keydict(args[{index}].take()) {{").unwrap();
+            writeln!(out, "            KeySetArg::Read(v) => v,").unwrap();
+            writeln!(out, "            KeySetArg::Refused(e) => return Err(e),").unwrap();
+            writeln!(out, "            KeySetArg::WrongType => {{").unwrap();
+            writeln!(out, "                {bad}").unwrap();
+            writeln!(out, "            }}").unwrap();
+            writeln!(out, "        }}").unwrap();
+        }
+        _ => {
+            writeln!(out, "        let Some(arg) = {} else {{", reader(ty, index)).unwrap();
+            writeln!(out, "            {bad}").unwrap();
+            writeln!(out, "        }};").unwrap();
+            writeln!(out, "        arg").unwrap();
+        }
+    }
+    writeln!(out, "    }} else {{").unwrap();
+    writeln!(out, "        {empty}").unwrap();
+    writeln!(out, "    }};").unwrap();
 }
 
 const HEADER: &str = r#"//! Dispatch wrappers for the msgpack-RPC API.
@@ -1390,6 +1510,27 @@ fn read_keydict<K: KeySet + Default>(item: Object) -> KeySetArg<K> {
     match api_dict_to_keydict(&mut out, dict) {
         Ok(()) => KeySetArg::Read(out),
         Err(e) => KeySetArg::Refused(e),
+    }
+}
+"#,
+    ),
+    (
+        "wrong_arity_range",
+        r#"
+/// Refuses a call whose argument count is outside `min..=max`: the range a
+/// method with omittable arguments accepts. With nothing required, only the
+/// top of it is named.
+fn wrong_arity_range(min: usize, max: usize, got: usize) -> Error {
+    if min == 0 {
+        api_error!(
+            ERROR_TYPE_EXCEPTION,
+            "Wrong number of arguments: expecting at most {max} but got {got}"
+        )
+    } else {
+        api_error!(
+            ERROR_TYPE_EXCEPTION,
+            "Wrong number of arguments: expecting {min} to {max} but got {got}"
+        )
     }
 }
 "#,
@@ -2232,6 +2373,14 @@ fn emit_lua_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
     // released them in.
     for (index, ty, param) in values.iter().rev() {
         let slot = index + 1;
+        // An omittable argument is on top of the stack exactly when the stack
+        // reaches its slot: the arguments above it have been popped, and one
+        // the caller left off leaves the stack short of it. Then it is its
+        // type's empty value, as in the RPC wrapper.
+        if f.first_optional.is_some_and(|first| *index >= first) {
+            emit_optional_pop(out, slot, ty, param);
+            continue;
+        }
         match ty {
             ApiType::KeyDict(keyset) => {
                 writeln!(out, "    let mut arg_{slot} = KeyDict_{keyset}::default();").unwrap();
@@ -2314,6 +2463,34 @@ fn emit_lua_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
     Ok(())
 }
 
+/// Pop omittable argument `slot` (1-based) if the caller passed it, and
+/// stand in its type's empty value if not; see [`emit_lua_fn`].
+fn emit_optional_pop(out: &mut String, slot: usize, ty: &ApiType, param: &str) {
+    let present = format!("stack.top() == At::arg({slot})");
+    if let ApiType::KeyDict(keyset) = ty {
+        writeln!(out, "    let mut arg_{slot} = KeyDict_{keyset}::default();").unwrap();
+        writeln!(out, "    if {present} {{").unwrap();
+        writeln!(out, "        pop_keydict(stack, &mut arg_{slot}, blame)?;").unwrap();
+        writeln!(out, "    }}").unwrap();
+        return;
+    }
+    let empty = match ty {
+        ApiType::Dict => "ApiDict::new()",
+        ApiType::Array => "Array::new()",
+        _ => unreachable!("opts_index admits only containers after `opts`"),
+    };
+    let (pop, extra) = popper(ty);
+    writeln!(
+        out,
+        "    let arg_{slot} = if {present} {{\n\
+         \x20       {pop}(stack{extra}).inspect_err(|_| *blame = Some(c\"{param}\"))?\n\
+         \x20   }} else {{\n\
+         \x20       {empty}\n\
+         \x20   }};"
+    )
+    .unwrap();
+}
+
 /// The table `vim.api` is built from: one entry per binding.
 fn emit_lua_registration(out: &mut String, bound: &[(&ApiFn, &Spec)]) {
     writeln!(
@@ -2339,9 +2516,14 @@ fn emit_lua_registration(out: &mut String, bound: &[(&ApiFn, &Spec)]) {
             .count();
         let nret = if f.ret == RetType::Void { 0 } else { 1 };
         let kind = if spec.fast { "fast" } else { "deferred" };
+        // A binding with omittable arguments accepts fewer than it declares.
+        let fewest = match f.first_optional {
+            Some(min) => format!(".at_least({min})"),
+            None => String::new(),
+        };
         writeln!(
             out,
-            "    Binding::{kind}::<{index}>(c\"{name}\", {argc}, {nret}, convert_{name}),"
+            "    Binding::{kind}::<{index}>(c\"{name}\", {argc}, {nret}, convert_{name}){fewest},"
         )
         .unwrap();
     }
@@ -2523,7 +2705,8 @@ fn generate_lua(
     );
     use_from("lua::executor", &["ActiveState"]);
     use_from("api::private::helpers", &["LUA_INTERNAL_CALL"]);
-    let types: Vec<String> = referenced_names(&["Error"]);
+    // An omitted argument's empty value names its container type.
+    let types: Vec<String> = referenced_names(&["ApiDict", "Array", "Error"]);
     uses.push(format!("use crate::types::{{{}}};", types.join(", ")));
     uses.extend(keyset_use(&referenced));
     // `take_reference` is a method of the editor's trait over the stack.
@@ -2597,6 +2780,9 @@ struct Sidecar {
     api_prerelease: bool,
     prerelease: bool,
     build: String,
+    /// The optional-parameter contract: `opts` and every parameter after it
+    /// may be omitted (see [`opts_index`]).
+    optional_params: bool,
     error_types: Vec<(String, i64)>,
     handles: Vec<HandleType>,
     ui_events: Vec<UiEvent>,
@@ -2605,7 +2791,7 @@ struct Sidecar {
 fn parse_sidecar(path: &Path) -> Result<Sidecar, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut out = Sidecar::default();
-    let mut versions = 0;
+    let (mut versions, mut contracts) = (0, 0);
     for (lineno, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap().trim();
         if line.is_empty() {
@@ -2614,10 +2800,11 @@ fn parse_sidecar(path: &Path) -> Result<Sidecar, String> {
         let at = |msg: String| format!("{}:{}: {msg}", path.display(), lineno + 1);
         let mut words = line.split_whitespace();
         let section = words.next().unwrap();
-        // Everything but `version` is named; the rest of the line is
-        // key=value pairs, except a ui_event's trailing parameter list.
+        // Everything but `version` and `contract` is named; the rest of the
+        // line is key=value pairs, except a ui_event's trailing parameter
+        // list.
         let mut name = String::new();
-        if section != "version" {
+        if section != "version" && section != "contract" {
             name = words
                 .next()
                 .ok_or_else(|| at(format!("{section} needs a name")))?
@@ -2652,12 +2839,14 @@ fn parse_sidecar(path: &Path) -> Result<Sidecar, String> {
                 ("version", "api_prerelease") => out.api_prerelease = flag()?,
                 ("version", "prerelease") => out.prerelease = flag()?,
                 ("version", "build") => out.build = value.to_string(),
+                ("contract", "optional_params") => out.optional_params = flag()?,
                 _ => return Err(at(format!("unknown key `{key}` in a {section} line"))),
             }
         }
         let want = |v: Option<i64>, what: &str| v.ok_or_else(|| at(format!("{what} is required")));
         match section {
             "version" => versions += 1,
+            "contract" => contracts += 1,
             "error_type" => out.error_types.push((name, want(id, "id")?)),
             "type" => out.handles.push(HandleType {
                 name,
@@ -2674,6 +2863,9 @@ fn parse_sidecar(path: &Path) -> Result<Sidecar, String> {
     }
     if versions != 1 {
         return Err(format!("{}: expected one version line", path.display()));
+    }
+    if contracts != 1 {
+        return Err(format!("{}: expected one contract line", path.display()));
     }
     if out.build.is_empty() || out.handles.is_empty() || out.error_types.is_empty() {
         return Err(format!("{}: a section is empty", path.display()));
@@ -2810,8 +3002,8 @@ impl Packer {
         self.0.push(if v { 0xc3 } else { 0xc2 });
     }
 
-    /// A `[type, name]` pair, which is how both a function parameter and a UI
-    /// event parameter travel.
+    /// A `[type, name]` pair, which is how a UI event parameter travels, and
+    /// a function parameter did before the optional-parameter contract.
     fn pair(&mut self, ty: &str, name: &str) {
         self.array(2);
         self.str(ty);
@@ -2931,7 +3123,9 @@ fn read_version(root: &Path) -> Result<[i64; 3], String> {
 /// One entry of the metadata's `functions` array.
 struct MetaFn<'a> {
     name: &'a str,
-    params: Vec<(String, String)>,
+    /// `(type, name, optional)`: whether the client may omit it is published
+    /// only under the optional-parameter contract.
+    params: Vec<(String, String, bool)>,
     ret: String,
     since: i64,
     deprecated_since: Option<i64>,
@@ -2973,6 +3167,7 @@ fn metadata_functions<'a>(
                             .unwrap_or_else(|| ty.declared()),
                     ),
                     name.clone(),
+                    f.first_optional.is_some_and(|first| *index >= first),
                 )),
                 _ => None,
             })
@@ -3038,8 +3233,17 @@ fn pack_metadata(
         p.map(if f.deprecated_since.is_some() { 6 } else { 5 });
         p.str("parameters");
         p.array(f.params.len());
-        for (ty, name) in &f.params {
-            p.pair(ty, name);
+        for (ty, name, optional) in &f.params {
+            // Upstream's `[type, name, optional]` under the optional-parameter
+            // contract, and the `[type, name]` pair from before it.
+            if sidecar.optional_params {
+                p.array(3);
+                p.str(ty);
+                p.str(name);
+                p.bool(*optional);
+            } else {
+                p.pair(ty, name);
+            }
         }
         p.str("since");
         p.int(f.since);
@@ -3276,9 +3480,14 @@ fn run() -> Result<(), String> {
     let config = config.ok_or("--rustfmt-config is required")?;
 
     let specs = parse_spec(&spec_path)?;
-    let api = collect_api_fns(&root, &specs)?;
-    let keysets = collect_keysets(&root)?;
     let sidecar = parse_sidecar(&metadata_spec)?;
+    let mut api = collect_api_fns(&root, &specs)?;
+    if sidecar.optional_params {
+        for f in api.values_mut() {
+            f.first_optional = opts_index(f)?;
+        }
+    }
+    let keysets = collect_keysets(&root)?;
     // Each tree carries the reason its files give for `#![allow(unsafe_code)]`
     // (see `with_unsafe_code_allow`). None of them is on the unsafe
     // perimeter: generated crate source is ordinary source, and its unsafe is

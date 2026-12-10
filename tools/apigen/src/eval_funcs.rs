@@ -143,7 +143,9 @@ fn parse_builtins(source: &str) -> Result<Vec<Builtin>, String> {
 }
 
 /// The rows the API contributes: one per method with a Vimscript binding,
-/// taking exactly the arguments the method publishes.
+/// taking the arguments the method publishes — all of them, or under the
+/// optional-parameter contract as few as precede `opts` (upstream's
+/// `{ opts_idx - 1, #parameters }`, src/gen/gen_eval.lua at v0.13.0).
 fn api_builtins(api: &BTreeMap<String, ApiFn>, specs: &[Spec]) -> Result<Vec<Builtin>, String> {
     let rows = handler_rows(specs);
     let mut out = Vec::new();
@@ -158,10 +160,14 @@ fn api_builtins(api: &BTreeMap<String, ApiFn>, specs: &[Spec]) -> Result<Vec<Bui
             .count();
         let argc = u8::try_from(argc)
             .map_err(|_| format!("{} takes more arguments than a builtin can", spec.name))?;
+        // Fewer than `argc`, so it fits.
+        let min_argc = f
+            .first_optional
+            .map_or(argc, |first| u8::try_from(first).expect("below argc"));
         let row = rows[spec.name.as_str()];
         out.push(Builtin {
             name: spec.name.clone(),
-            min_argc: argc,
+            min_argc,
             max_argc: Some(argc),
             base_arg: 0,
             fast: false,
@@ -302,12 +308,33 @@ const fn fill<const N: usize>(
 }
 "#;
 
+/// The constructor for an API method with omittable arguments, emitted only
+/// when a row needs it: an unused `const fn` is dead code.
+const API_BETWEEN: &str = r#"
+/// An API method whose trailing arguments may be omitted, called through its
+/// row of the RPC handler table.
+const fn api_between(name: &'static CStr, min: u8, max: u8, row: usize) -> EvalFuncDef {
+    EvalFuncDef {
+        data: EvalFuncData::Api(row),
+        ..builtin(name, Arity::Between(min, max), BaseArg::Never, Some(api_wrapper))
+    }
+}
+"#;
+
 /// One row, as the call that builds it.
 fn emit_row(out: &mut String, b: &Builtin) {
     let name = format!("c\"{}\"", b.name);
     match &b.data {
         Data::Float(op) => writeln!(out, "    float({name}, Some({op})),").unwrap(),
-        Data::Handler(row) => writeln!(out, "    api({name}, {}, {row}),", b.min_argc).unwrap(),
+        Data::Handler(row) => match b.max_argc {
+            Some(max) if max != b.min_argc => writeln!(
+                out,
+                "    api_between({name}, {}, {max}, {row}),",
+                b.min_argc
+            )
+            .unwrap(),
+            _ => writeln!(out, "    api({name}, {}, {row}),", b.min_argc).unwrap(),
+        },
         Data::None => {
             let base = match b.base_arg {
                 0 => "BaseArg::Never".to_string(),
@@ -477,6 +504,12 @@ pub fn generate(
     out.push('\n');
     imports(&mut out, &rows, &symbols)?;
     out.push_str(SUPPORT);
+    if rows
+        .iter()
+        .any(|b| matches!(b.data, Data::Handler(_)) && b.max_argc != Some(b.min_argc))
+    {
+        out.push_str(API_BETWEEN);
+    }
     writeln!(
         out,
         "\n/// Every builtin Vimscript function there is, plus the blank row\n\
@@ -522,9 +555,15 @@ pub fn generate(
 fn split_rows(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in text.lines() {
-        let opens = ["    builtin(", "    fast(", "    float(", "    api("]
-            .iter()
-            .any(|p| line.starts_with(p));
+        let opens = [
+            "    builtin(",
+            "    fast(",
+            "    float(",
+            "    api(",
+            "    api_between(",
+        ]
+        .iter()
+        .any(|p| line.starts_with(p));
         if opens {
             out.push(format!("{line}\n"));
             continue;
@@ -537,4 +576,49 @@ fn split_rows(text: &str) -> Vec<String> {
         row.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{api_fn, contract_fn, spec};
+
+    /// The rows two fixture methods get, and how each is spelled.
+    fn rows(fns: Vec<ApiFn>) -> String {
+        let specs: Vec<Spec> = fns.iter().map(|f| spec(&f.name)).collect();
+        let api: BTreeMap<String, ApiFn> = fns.into_iter().map(|f| (f.name.clone(), f)).collect();
+        let mut out = String::new();
+        for row in api_builtins(&api, &specs).expect("rows") {
+            emit_row(&mut out, &row);
+        }
+        out
+    }
+
+    const EXEC2: &str = "pub fn nvim_exec2(channel_id: uint64_t, src: ApiString, \
+                         opts: &mut KeyDict_exec_opts) -> Result<ApiDict, Error>";
+    const GET_CONTEXT: &str =
+        "pub fn nvim_get_context(opts: &mut KeyDict_context) -> Result<ApiDict, Error>";
+
+    #[test]
+    fn an_api_builtin_takes_the_range_under_the_contract() {
+        let out = rows(vec![contract_fn(EXEC2), contract_fn(GET_CONTEXT)]);
+        assert!(
+            out.contains("api_between(c\"nvim_exec2\", 1, 2, 0),"),
+            "{out}"
+        );
+        assert!(
+            out.contains("api_between(c\"nvim_get_context\", 0, 1, 1),"),
+            "{out}"
+        );
+        assert!(
+            API_BETWEEN.contains("Arity::Between(min, max)"),
+            "{API_BETWEEN}"
+        );
+    }
+
+    #[test]
+    fn an_api_builtin_takes_every_argument_without_it() {
+        let out = rows(vec![api_fn(EXEC2)]);
+        assert!(out.contains("api(c\"nvim_exec2\", 2, 0),"), "{out}");
+    }
 }

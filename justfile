@@ -169,9 +169,11 @@ battery *args:
 # transpiler output. `--` scopes the denial to the tool itself, leaving the
 # vendored syn/proc-macro2 alone. Their formatting needs no recipe: treefmt's
 # rustfmt formatter globs *.rs tree-wide, so `just fmt-check` already covers
-# them.
+# them. Its own tests run here too: they generate the side of a switch in
+# tools/apigen/metadata.txt that the committed output does not show.
 lint-tools:
   @cargo clippy --quiet --all-targets --manifest-path tools/apigen/Cargo.toml -- -D warnings
+  @cargo test --quiet --manifest-path tools/apigen/Cargo.toml
 
 # Run clippy over every target, in the dev and the release profile (their
 # cfgs differ: `soundness_checks`), and ratchet the warning count

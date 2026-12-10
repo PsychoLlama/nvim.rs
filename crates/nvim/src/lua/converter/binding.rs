@@ -49,6 +49,9 @@ pub(crate) struct Binding {
     name: &'static CStr,
     /// How many arguments the API function declares.
     arity: c_int,
+    /// The fewest arguments it accepts: `arity`, unless the API contract lets
+    /// a caller omit the trailing ones (see [`Binding::at_least`]).
+    min_arity: c_int,
     /// How many results `convert` leaves: 0 or 1.
     results: c_int,
     /// Whether the API function is `fast`, and so may run from a context
@@ -73,6 +76,7 @@ impl Binding {
         Binding {
             name,
             arity,
+            min_arity: arity,
             results,
             fast: false,
             convert,
@@ -91,11 +95,32 @@ impl Binding {
         Binding {
             name,
             arity,
+            min_arity: arity,
             results,
             fast: true,
             convert,
             index: N,
             entry: dispatch_entry::<Api, N>(),
+        }
+    }
+
+    /// The same binding, accepting as few as `min` arguments: the API
+    /// function's trailing ones may be omitted, and its `convert` stands in
+    /// each omitted one's empty value. `tools/apigen` names it for the methods
+    /// with an `opts` parameter when `tools/apigen/metadata.txt` sets
+    /// `contract optional_params=true`.
+    #[allow(
+        dead_code,
+        reason = "named by the generated table once the optional-parameter contract is on"
+    )]
+    pub(crate) const fn at_least(self, min: c_int) -> Binding {
+        assert!(
+            min <= self.arity,
+            "the fewest arguments are no more than the declared ones"
+        );
+        Binding {
+            min_arity: min,
+            ..self
         }
     }
 }
@@ -141,8 +166,12 @@ pub(crate) fn add_api_functions(stack: &mut Stack) {
 /// argument is converted, as upstream's generated bindings have them; the
 /// active-state switch is `convert`'s, around the API call alone.
 fn call(stack: &mut Stack, binding: &Binding) -> Result<c_int, Raise> {
-    if stack.top() != At::arg(binding.arity) {
-        return Err(refusal(&wrong_arity(binding.arity), None));
+    let argc = stack.top().index();
+    if argc < binding.min_arity || argc > binding.arity {
+        return Err(refusal(
+            &wrong_arity(binding.min_arity, binding.arity),
+            None,
+        ));
     }
     if !binding.fast && !nlua_is_deferred_safe() {
         return Err(Raise::message(fast_api_refusal(binding.name)));
@@ -175,13 +204,20 @@ fn fast_api_refusal(name: &CStr) -> Vec<u8> {
     [&template[..at], name.to_bytes(), &template[at + 2..]].concat()
 }
 
-/// Refuses a call that arrived with a different number of arguments than the
-/// API function declares.
-fn wrong_arity(argc: c_int) -> Error {
-    if argc == 1 {
-        api_error!(ERROR_TYPE_VALIDATION, "Expected {argc} argument")
+/// Refuses a call whose argument count is outside `min..=max`: exactly the
+/// declared count when nothing may be omitted, else the range, or only its
+/// top when nothing is required.
+fn wrong_arity(min: c_int, max: c_int) -> Error {
+    let plural = if max == 1 { "" } else { "s" };
+    if min == max {
+        api_error!(ERROR_TYPE_VALIDATION, "Expected {max} argument{plural}")
+    } else if min > 0 {
+        api_error!(ERROR_TYPE_VALIDATION, "Expected {min} to {max} arguments")
     } else {
-        api_error!(ERROR_TYPE_VALIDATION, "Expected {argc} arguments")
+        api_error!(
+            ERROR_TYPE_VALIDATION,
+            "Expected at most {max} argument{plural}"
+        )
     }
 }
 
@@ -194,4 +230,39 @@ pub(crate) fn text_locked_error() -> Error {
 /// alone would have allowed.
 pub(crate) fn expr_map_locked_error() -> Error {
     Error::from_message(ERROR_TYPE_EXCEPTION, E_TEXTLOCK)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(err: &Error) -> String {
+        String::from_utf8_lossy(err.message_or_empty().to_bytes()).into_owned()
+    }
+
+    #[test]
+    fn an_exact_arity_names_the_count() {
+        assert_eq!(message(&wrong_arity(1, 1)), "Expected 1 argument");
+        assert_eq!(message(&wrong_arity(2, 2)), "Expected 2 arguments");
+    }
+
+    /// The messages a binding with omittable arguments refuses with
+    /// (upstream's generated bindings at v0.13.0).
+    #[test]
+    fn a_range_names_its_ends() {
+        assert_eq!(message(&wrong_arity(1, 2)), "Expected 1 to 2 arguments");
+        assert_eq!(message(&wrong_arity(0, 1)), "Expected at most 1 argument");
+        assert_eq!(message(&wrong_arity(0, 2)), "Expected at most 2 arguments");
+    }
+
+    #[test]
+    fn at_least_lowers_only_the_bottom() {
+        fn noop(_: &mut Stack, _: &mut Blame) -> Result<(), Error> {
+            Ok(())
+        }
+        let binding = Binding::deferred::<0>(c"nvim_fixture", 2, 1, noop).at_least(1);
+        assert_eq!((binding.min_arity, binding.arity), (1, 2));
+        let exact = Binding::fast::<0>(c"nvim_fixture", 2, 1, noop);
+        assert_eq!((exact.min_arity, exact.arity), (2, 2));
+    }
 }
