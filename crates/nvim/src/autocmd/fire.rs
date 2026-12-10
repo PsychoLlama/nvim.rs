@@ -21,7 +21,6 @@
 use super::*;
 use crate::ex_docmd::{DoCmdOpts, LineSource};
 use crate::guard::{Depth, Script, Suppress};
-use crate::input::KeyBuffer;
 use crate::memory::XString;
 use crate::optionstr::{OptString, OptStringRef};
 use crate::path::MAXPATHL;
@@ -31,8 +30,8 @@ use crate::winlayer::{Buf, Win, tab_windows};
 
 /// An empty `SaveRedo`; `save_redobuff` fills it in.
 const SAVE_REDO_INIT: SaveRedo = SaveRedo {
-    sr_redobuff: KeyBuffer::EMPTY,
-    sr_old_redobuff: KeyBuffer::EMPTY,
+    sr_redobuff: Vec::new(),
+    sr_old_redobuff: Vec::new(),
 };
 
 /// The events whose `<afile>` is not a file name, so nothing is set.

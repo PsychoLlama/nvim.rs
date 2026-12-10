@@ -1,27 +1,22 @@
-//! The stuff/read/record buffers: [`KeyBuffer`] and its blocks.
+//! The key buffers: the two readahead ("stuff") buffers, the redo pair and
+//! the recording, and every function that fills them.
 //!
-//! A `KeyBuffer` holds a byte string of already-escaped keys, appended to at
-//! the insertion point ([`KeyBuffer::add`]) and consumed from the front
-//! ([`KeyBuffer::read`]). Five of them exist — the two read buffers behind
-//! [`stuff_readbuf`], the record buffer behind `q`, and the redo pair — and
-//! every one of them is filled by the methods here.
+//! All five hold keys in *typeahead encoding*: `K_SPECIAL` introduces a
+//! special key (two more bytes follow), and a literal `K_SPECIAL` or NUL is
+//! spelled as such a three-byte sequence too, so the bytes never hold a NUL.
+//!
+//! The readahead buffers are [`StuffBuf`]s, consumed from the front. The redo
+//! pair and the recording are only ever appended to and copied out whole, so
+//! they are plain byte strings.
 //!
 //! # What changed against upstream
 //!
-//! Upstream's `buffheader_T` is a linked list of `buffblock_T`s, each a
-//! flexible array member, with an *inline* sentinel block in the header that
-//! the insertion cursor `bh_curr` may point at -- that is, into the header
-//! itself. Here the blocks are owned `Vec<u8>`s in a `VecDeque`, and the
-//! cursor is an [`InsertPoint`] that names a block by its index or spells
-//! "before everything" as a value. The *shape* of the chain is kept, block
-//! for block: a block still takes `MINIMAL_SIZE` bytes or the first add's
-//! length, whichever is more, and an add that does not fit starts the next
-//! one -- because [`KeyBuffer::delete_tail`] can only take back bytes that
-//! are all in the last block, and `ungetchars` observes exactly that.
-//!
-//! `KeyBuffer` is deliberately **not `Copy`**: moving one out of its cell
-//! ([`GlobalCell::take`](crate::global_cell::GlobalCell)) is how
-//! `save_redobuff` and `save_typeahead` set one aside.
+//! Nothing of substance: this is upstream's `StuffBuf` (a `StringBuilder`
+//! with `read`/`insert` offsets) and its `StringBuilder` recording. The redo
+//! pair is a `Vec<u8>` where upstream has since moved on to a structured
+//! `CmdSpec`; the byte string is the body that will carry over. Upstream's
+//! `E222` ("Add to read buffer") went with the block chain: there is no
+//! "read out and freed" state left to add to.
 
 #![forbid(unsafe_code)]
 
@@ -31,328 +26,247 @@ use crate::mbyte::MB_MAXBYTES;
 use crate::mbyte::{char_at, char_len, encode_char};
 use crate::types::Key;
 use core::ffi::{c_int, c_uint};
-use std::collections::VecDeque;
 
-/// Smallest block [`KeyBuffer::add`] will start; upstream's
-/// `MINIMAL_SIZE`.
-const MINIMAL_SIZE: usize = 20;
-
-/// Where a [`KeyBuffer`] puts the bytes it is given next.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum InsertPoint {
-    /// Before everything the buffer already holds. What [`KeyBuffer::restart`]
-    /// sets while the buffer is being read, so that text stuffed mid-read is
-    /// read *before* the remainder — upstream's `bh_curr = &bh_first`.
-    Front,
-    /// At the end of the block at this index, while it still has
-    /// [`KeyBuffer::space`].
-    Block(usize),
-    /// Nowhere: the buffer was freed and has no cursor. Adding to it is the
-    /// internal error `E222`.
-    Gone,
+/// A readahead buffer: a queue of keys in typeahead encoding.
+///
+/// `keys[read..]` is what has not been read yet. New keys go in at
+/// `insert`, which is the end of the buffer -- except after
+/// [`start_stuff`], which moves it back to `read`, so that keys stuffed
+/// while the buffer is being read are read *before* what was already
+/// waiting (`"x"` stuffs `"dl"`, and that has to run before the rest of a
+/// mapping). Every insert moves `insert` past what it put in, so a run of
+/// stuffs keeps its order, and reading never leaves `insert` behind `read`.
+/// Reading the last byte empties the buffer, keeping its allocation, and
+/// with that `insert` is the end again.
+#[derive(Debug, Default)]
+pub(crate) struct StuffBuf {
+    keys: Vec<u8>,
+    /// How far reading has got: `keys[..read]` is spent.
+    read: usize,
+    /// Where the next keys go: `keys.len()`, or the reader's position as
+    /// of [`start_stuff`] and wherever inserts have moved it on from there.
+    insert: usize,
 }
 
-/// One key buffer: a byte string of already-escaped keys.
-#[derive(Debug)]
-pub(crate) struct KeyBuffer {
-    /// The blocks, front first.
-    blocks: VecDeque<Vec<u8>>,
-    /// Where the next bytes go.
-    at: InsertPoint,
-    /// How far [`KeyBuffer::read`] has got into the first block.
-    index: usize,
-    /// Bytes still unused in the block `at` names: what upstream's
-    /// allocation had left, which decides when the next block starts.
-    space: usize,
-    /// Start a new block on the next add rather than fill `space`.
-    create_newblock: bool,
-}
-
-impl KeyBuffer {
-    /// The state all five buffers start in, and the one `GlobalCell::take`
-    /// leaves behind: no blocks. A `const` as well as a [`Default`], because
-    /// the cells themselves are `static`s.
-    pub(crate) const EMPTY: Self = KeyBuffer {
-        blocks: VecDeque::new(),
-        at: InsertPoint::Front,
-        index: 0,
-        space: 0,
-        create_newblock: false,
+impl StuffBuf {
+    /// The state both readahead buffers start in, and the one
+    /// `GlobalCell::take` leaves behind. A `const` as well as a
+    /// [`Default`], because the cells themselves are `static`s.
+    pub(crate) const EMPTY: Self = StuffBuf {
+        keys: Vec::new(),
+        read: 0,
+        insert: 0,
     };
-}
 
-impl Default for KeyBuffer {
-    fn default() -> Self {
-        KeyBuffer::EMPTY
-    }
-}
-
-/// A block's bytes up to its first NUL: upstream's blocks are C strings,
-/// and every reader stops at the terminator rather than at the length.
-pub(crate) fn up_to_nul(block: &[u8]) -> &[u8] {
-    block
-        .iter()
-        .position(|&b| b == 0)
-        .map_or(block, |end| &block[..end])
-}
-
-impl KeyBuffer {
-    /// Whether the buffer holds nothing.
-    fn is_empty(&self) -> bool {
-        self.blocks.is_empty()
+    /// Whether nothing is waiting to be read.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.keys.is_empty()
     }
 
-    /// The contents as owned bytes, `K_SPECIAL` still escaped, every block
-    /// from its start (what has been read out of the first one included, as
-    /// upstream's `get_buffcont` reads it).
-    pub(crate) fn bytes(&self) -> Vec<u8> {
-        // `save_redobuff` copies the redo buffer at every user function
-        // call, nearly always an empty one: that costs no allocation, and a
-        // full one gets room for a typical redo up front.
-        if self.blocks.is_empty() {
-            return Vec::new();
+    /// Put `s` in at the insertion point and move the point past it.
+    fn insert(&mut self, s: &[u8]) {
+        if self.insert == self.keys.len() {
+            self.keys.extend_from_slice(s);
+        } else {
+            self.keys
+                .splice(self.insert..self.insert, s.iter().copied());
         }
-        let mut out = Vec::with_capacity(64);
-        for block in &self.blocks {
-            out.extend_from_slice(up_to_nul(block));
-        }
-        out
+        self.insert += s.len();
     }
 
-    /// Drop every block and leave the buffer with no insertion point.
-    fn free(&mut self) {
-        self.blocks.clear();
-        self.at = InsertPoint::Gone;
-    }
-
-    /// Append `s` at the insertion point. `K_SPECIAL` must have been escaped
-    /// already.
-    ///
-    /// Answers false when the buffer has been read out and has nowhere to
-    /// put the bytes, which is upstream's `E222`; the message is the caller's
-    /// to emit, because it reaches the message machinery and this runs inside
-    /// the cell's borrow.
-    fn add(&mut self, s: &[u8]) -> bool {
-        if s.is_empty() {
-            return true; // don't add empty strings
-        }
-
-        if self.blocks.is_empty() {
-            // First add to the list.
-            self.at = InsertPoint::Front;
-            self.create_newblock = true;
-        } else if self.at == InsertPoint::Gone {
-            return false;
-        } else if self.index != 0 {
-            // Reclaim what has already been read out of the head block.
-            if let Some(head) = self.blocks.front_mut() {
-                head.drain(..self.index.min(head.len()));
-            }
-            self.space += self.index;
-        }
-        self.index = 0;
-
-        match self.at {
-            InsertPoint::Block(curr) if !self.create_newblock && self.space >= s.len() => {
-                self.blocks[curr].extend_from_slice(s);
-                self.space -= s.len();
-            }
-            at => {
-                let len = MINIMAL_SIZE.max(s.len());
-                let mut block = Vec::with_capacity(len);
-                block.extend_from_slice(s);
-                self.space = len - s.len();
-                self.create_newblock = false;
-
-                // Link it in *after* the insertion point, which is what
-                // makes `Front` mean "read this before the rest".
-                let at = match at {
-                    InsertPoint::Block(curr) => curr + 1,
-                    // `Gone` is impossible: the chain is either empty, and
-                    // the first branch above reset `at`, or it is not and
-                    // `Gone` returned early.
-                    InsertPoint::Front | InsertPoint::Gone => 0,
-                };
-                self.blocks.insert(at, block);
-                self.at = InsertPoint::Block(at);
-            }
-        }
-        true
-    }
-
-    /// Delete `slen` bytes from the end. Only works when they were just
-    /// added: a block boundary in between and nothing happens, which is how
-    /// `ungetchars` can fail to take back a key longer than the last one.
-    fn delete_tail(&mut self, slen: usize) {
-        let InsertPoint::Block(curr) = self.at else {
-            return; // nothing to delete from
-        };
-        let block = &mut self.blocks[curr];
-        if block.len() < slen {
-            return; // the bytes are not all in the last block
-        }
-        block.truncate(block.len() - slen);
-        self.space += slen;
-    }
-
-    /// One byte from the front, advancing past it when `advance` is set.
+    /// The next byte, or NUL when there is none; spent when `advance` is
+    /// set.
     fn read(&mut self, advance: bool) -> u8 {
-        let Some(head) = self.blocks.front() else {
-            return 0; // buffer is empty
+        let Some(&c) = self.keys.get(self.read) else {
+            return 0;
         };
-        let at = |i: usize| head.get(i).copied().unwrap_or(0);
-        let c = at(self.index);
         if advance {
-            self.index += 1;
-            if at(self.index) == 0 {
-                // The head block is used up: drop it, and move the cursor
-                // with the blocks behind it.
-                self.blocks.pop_front();
-                self.at = match self.at {
-                    // Upstream leaves `bh_curr` pointing at the block it
-                    // just freed, and the next add writes through it. Fall
-                    // back to the front, which is where `restart` would
-                    // have put the cursor anyway.
-                    InsertPoint::Block(0) => {
-                        self.create_newblock = true;
-                        InsertPoint::Front
-                    }
-                    InsertPoint::Block(i) => InsertPoint::Block(i - 1),
-                    at => at,
-                };
-                self.index = 0;
+            self.read += 1;
+            if self.read == self.keys.len() {
+                // Drained: start over, keeping the allocation.
+                self.keys.clear();
+                self.read = 0;
+                self.insert = 0;
+            } else {
+                self.insert = self.insert.max(self.read);
             }
         }
         c
     }
 
-    /// Prepare the buffer for reading, if it holds anything.
-    fn restart(&mut self) {
-        if !self.blocks.is_empty() {
-            self.at = InsertPoint::Front;
-            // Force a new block to be created; see `add`.
-            self.create_newblock = true;
+    /// Make what is inserted next be read before what is waiting.
+    fn insert_at_reader(&mut self) {
+        self.insert = self.read;
+    }
+}
+
+/// Somewhere keys in typeahead encoding can be appended. The escaping
+/// helpers are written once against this, for the readahead buffers and
+/// the plain byte strings alike.
+pub(crate) trait KeySink {
+    /// Append `bytes`, which are already in typeahead encoding.
+    fn put(&mut self, bytes: &[u8]);
+
+    /// Append the decimal spelling of `n`.
+    fn put_num(&mut self, n: c_int) {
+        let mut number = [0u8; 32];
+        let len = write_int(&mut number, n);
+        self.put(&number[..len]);
+    }
+
+    /// Append byte or special key `c`, escaping special keys, NUL and
+    /// `K_SPECIAL`.
+    fn put_byte(&mut self, c: Key) {
+        if c.is_special() || c == Key::byte(K_SPECIAL) || c.is_nul() {
+            self.put(&key_escape(c));
+        } else {
+            // The low byte, as upstream's `char` store keeps it.
+            self.put(&[c.raw().to_le_bytes()[0]]);
         }
     }
+
+    /// Append character `c`, escaping special keys, NUL and `K_SPECIAL`
+    /// and splitting a codepoint into its UTF-8 bytes.
+    fn put_char(&mut self, c: Key) {
+        let Some(code) = c.codepoint() else {
+            // A special key is one unit; it has no UTF-8 spelling.
+            self.put_byte(c);
+            return;
+        };
+        let mut bytes = [0u8; MB_MAXBYTES + 1];
+        let len = encode_char(code, &mut bytes);
+        for &byte in &bytes[..len] {
+            self.put_byte(Key::byte(byte));
+        }
+    }
+}
+
+impl KeySink for Vec<u8> {
+    fn put(&mut self, bytes: &[u8]) {
+        self.extend_from_slice(bytes);
+    }
+}
+
+impl KeySink for StuffBuf {
+    fn put(&mut self, bytes: &[u8]) {
+        self.insert(bytes);
+    }
+}
+
+/// A byte string's bytes up to its first NUL, as upstream's `char *`
+/// arguments are read.
+pub(crate) fn up_to_nul(s: &[u8]) -> &[u8] {
+    s.iter().position(|&b| b == 0).map_or(s, |end| &s[..end])
 }
 
 /// One of the five key buffers, *named* rather than pointed at.
 ///
 /// `Copy`, and holding a `&'static` to the cell rather than a pointer into
 /// it, so making one needs no `unsafe` and every operation takes its own
-/// short borrow. Each method below is a leaf — the one call-out, `E222`'s
-/// message, is deliberately made after the borrow ends.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct KeyBufferRef(&'static GlobalCell<KeyBuffer>);
+/// short borrow. Each method is a leaf: nothing in here reaches user code.
+#[derive(Debug)]
+pub(crate) struct KeysRef<T: 'static>(&'static GlobalCell<T>);
+
+impl<T> Clone for KeysRef<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for KeysRef<T> {}
 
 /// The redo buffer: the keys `.` replays.
-pub(crate) fn redobuff() -> KeyBufferRef {
-    KeyBufferRef(&REDOBUFF)
+pub(crate) fn redobuff() -> KeysRef<Vec<u8>> {
+    KeysRef(&REDOBUFF)
 }
 
 /// The redo buffer before this command, which `CTRL-O .` replays.
-pub(crate) fn old_redobuff() -> KeyBufferRef {
-    KeyBufferRef(&OLD_REDOBUFF)
+pub(crate) fn old_redobuff() -> KeysRef<Vec<u8>> {
+    KeysRef(&OLD_REDOBUFF)
 }
 
 /// The register being recorded into by `q`.
-pub(crate) fn recordbuff() -> KeyBufferRef {
-    KeyBufferRef(&RECORDBUFF)
+pub(crate) fn recordbuff() -> KeysRef<Vec<u8>> {
+    KeysRef(&RECORDBUFF)
 }
 
-/// First read-ahead buffer, for translated commands.
-pub(crate) fn readbuf1() -> KeyBufferRef {
-    KeyBufferRef(&READBUF1)
+/// First readahead buffer: command translations (`x` stuffs `dl`). Read
+/// before `readbuf2`.
+pub(crate) fn readbuf1() -> KeysRef<StuffBuf> {
+    KeysRef(&READBUF1)
 }
 
-/// Second read-ahead buffer, for redo.
-pub(crate) fn readbuf2() -> KeyBufferRef {
-    KeyBufferRef(&READBUF2)
+/// Second readahead buffer: what `.` replays.
+pub(crate) fn readbuf2() -> KeysRef<StuffBuf> {
+    KeysRef(&READBUF2)
 }
 
-impl KeyBufferRef {
-    /// Append `bytes`, which must already have `K_SPECIAL` escaped.
+impl<T: KeySink> KeysRef<T> {
+    /// Append `bytes`, which must already be in typeahead encoding.
     pub(crate) fn add_bytes(self, bytes: &[u8]) {
-        if bytes.is_empty() {
-            return; // what `add` does too, without the borrow
-        }
-        if !self.0.with_mut(|buf| buf.add(bytes)) {
-            // Outside the borrow: `iemsg` reaches the message machinery.
-            iemsg(gettext(c"E222: Add to read buffer"));
+        if !bytes.is_empty() {
+            self.0.with_mut(|buf| buf.put(bytes));
         }
     }
 
     /// Append the decimal spelling of `n`.
     pub(crate) fn add_num(self, n: c_int) {
-        let mut number = [0u8; 32];
-        let len = write_int(&mut number, n);
-        self.add_bytes(&number[..len]);
+        self.0.with_mut(|buf| buf.put_num(n));
     }
 
-    /// Append byte or special key `c`, escaping special keys, NUL and
-    /// `K_SPECIAL`.
+    /// Append byte or special key `c`; see [`KeySink::put_byte`].
     pub(crate) fn add_byte(self, c: Key) {
-        if c.is_special() || c == Key::byte(K_SPECIAL) || c.is_nul() {
-            self.add_bytes(&key_escape(c));
-        } else {
-            // The low byte, as upstream's `char` store keeps it.
-            self.add_bytes(&[c.raw().to_le_bytes()[0]]);
-        }
+        self.0.with_mut(|buf| buf.put_byte(c));
     }
 
-    /// Append character `c`, escaping special keys, NUL and `K_SPECIAL` and
-    /// splitting a codepoint into its UTF-8 bytes.
+    /// Append character `c`; see [`KeySink::put_char`].
     pub(crate) fn add_char(self, c: Key) {
-        let Some(code) = c.codepoint() else {
-            // A special key is one unit; it has no UTF-8 spelling.
-            self.add_byte(c);
-            return;
-        };
-        let mut bytes = [0u8; MB_MAXBYTES + 1];
-        let len = encode_char(code, &mut bytes);
-        for &byte in &bytes[..len] {
-            self.add_byte(Key::byte(byte));
-        }
+        self.0.with_mut(|buf| buf.put_char(c));
     }
+}
 
-    /// Delete `slen` bytes from the end; see [`KeyBuffer::delete_tail`].
-    pub(crate) fn delete_tail(self, slen: usize) {
-        self.0.with_mut(|buf| buf.delete_tail(slen));
-    }
-
-    /// Drop every block.
-    pub(crate) fn free(self) {
-        self.0.with_mut(KeyBuffer::free);
-    }
-
-    /// One byte from the front; see [`KeyBuffer::read`].
-    pub(crate) fn read(self, advance: bool) -> u8 {
-        self.0.with_mut(|buf| buf.read(advance))
-    }
-
-    /// Prepare the buffer for reading, if it holds anything.
-    pub(crate) fn restart(self) {
-        self.0.with_mut(KeyBuffer::restart);
-    }
-
-    /// Whether the buffer holds nothing.
-    pub(crate) fn is_empty(self) -> bool {
-        self.0.with(KeyBuffer::is_empty)
-    }
-
-    /// The contents as owned bytes; see [`KeyBuffer::bytes`].
-    pub(crate) fn bytes(self) -> Vec<u8> {
-        self.0.with(KeyBuffer::bytes)
-    }
-
+impl<T: Default> KeysRef<T> {
     /// Move the buffer out of its cell, leaving an empty one behind.
-    pub(crate) fn take(self) -> KeyBuffer {
+    pub(crate) fn take(self) -> T {
         self.0.take()
     }
 
     /// Install `buf`, dropping whatever the cell held.
-    pub(crate) fn set(self, buf: KeyBuffer) {
-        self.0.with_mut(|slot| *slot = buf);
+    pub(crate) fn set(self, buf: T) {
+        self.0.set(buf);
+    }
+}
+
+impl KeysRef<StuffBuf> {
+    /// The next byte, or NUL when there is none; see [`StuffBuf`].
+    fn read(self, advance: bool) -> u8 {
+        self.0.with_mut(|buf| buf.read(advance))
+    }
+
+    /// Whether nothing is waiting to be read.
+    fn is_empty(self) -> bool {
+        self.0.with(StuffBuf::is_empty)
+    }
+}
+
+impl KeysRef<Vec<u8>> {
+    /// A copy of the contents.
+    pub(crate) fn bytes(self) -> Vec<u8> {
+        self.0.with(Vec::clone)
+    }
+
+    /// Whether the buffer holds nothing.
+    pub(crate) fn is_empty(self) -> bool {
+        self.0.with(Vec::is_empty)
+    }
+
+    /// Delete the last `len` bytes, if there are that many.
+    pub(crate) fn delete_tail(self, len: usize) {
+        self.0.with_mut(|buf| {
+            if let Some(keep) = buf.len().checked_sub(len) {
+                buf.truncate(keep);
+            }
+        });
     }
 }
 
@@ -360,8 +274,7 @@ impl KeyBufferRef {
 ///
 /// `K_SPECIAL` in the answer is escaped.
 pub fn get_recorded() -> Vec<u8> {
-    let mut recorded = recordbuff().bytes();
-    recordbuff().free();
+    let mut recorded = recordbuff().take();
 
     // Drop the characters added last, which must be the (possibly mapped)
     // keys that stopped the recording.
@@ -381,11 +294,13 @@ pub fn get_recorded() -> Vec<u8> {
 /// The contents of the redo buffer, with `K_SPECIAL` escaped:
 /// [`ApiString::NULL`] when it is empty.
 pub fn get_inserted() -> ApiString {
-    let bytes = redobuff().bytes();
-    if bytes.is_empty() {
-        return ApiString::NULL;
-    }
-    ApiString::from_bytes(&bytes)
+    REDOBUFF.with(|bytes| {
+        if bytes.is_empty() {
+            ApiString::NULL
+        } else {
+            ApiString::from_bytes(bytes)
+        }
+    })
 }
 
 /// Write `n` into `out` as decimal digits and answer how many there are.
@@ -421,10 +336,10 @@ pub(crate) fn read_readbuffers(advance: bool) -> u8 {
     if c == 0 { readbuf2().read(advance) } else { c }
 }
 
-/// Prepare the read buffers for reading, if they hold anything.
+/// Make the next stuffed keys be read before the readahead already waiting.
 pub(crate) fn start_stuff() {
-    readbuf1().restart();
-    readbuf2().restart();
+    READBUF1.with_mut(StuffBuf::insert_at_reader);
+    READBUF2.with_mut(StuffBuf::insert_at_reader);
 }
 
 /// Whether the stuff buffer is empty.
@@ -557,8 +472,10 @@ pub fn stuffescaped(arg: &[u8], literally: bool) {
 
 #[cfg(test)]
 mod tests {
-    //! The key buffers' block shape, observed through the entry points the
-    //! editor uses.
+    //! The key buffers' semantics -- above all the readahead buffers'
+    //! insertion point -- observed through the entry points the editor uses.
+    //! Written against the block chain these buffers used to be, and kept
+    //! passing across the change to one contiguous buffer.
 
     use super::*;
     use crate::global_cell::{editor_state::Held, editor_state_lock};
@@ -584,8 +501,7 @@ mod tests {
     fn clear() {
         start_stuff();
         while read_readbuffers(true) != 0 {}
-        recordbuff().free();
-        recordbuff().set(KeyBuffer::EMPTY);
+        recordbuff().set(Vec::new());
     }
 
     fn drain() -> Vec<u8> {
@@ -621,22 +537,19 @@ mod tests {
     }
 
     #[test]
-    fn delete_tail_only_reaches_the_last_block() {
+    fn delete_tail_takes_back_any_tail_it_has() {
         let _fresh = Fresh::new();
-        // 19 bytes and then 3: the second add does not fit the first
-        // block's 20 and starts a block of its own.
         recordbuff().add_bytes(&[b'a'; 19]);
         recordbuff().add_bytes(b"xyz");
+        // Reaching back past the last add (the block chain kept these
+        // when they straddled a block boundary).
         recordbuff().delete_tail(4);
-        assert_eq!(recordbuff().bytes().len(), 22, "spans two blocks: kept");
-        recordbuff().delete_tail(3);
-        assert_eq!(recordbuff().bytes(), [b'a'; 19]);
-        // Into the space the first block still has: one block.
-        recordbuff().add_bytes(b"q");
-        recordbuff().delete_tail(20);
-        let mut kept = vec![b'a'; 19];
-        kept.push(b'q');
-        assert_eq!(recordbuff().bytes(), kept);
+        assert_eq!(recordbuff().bytes(), [b'a'; 18]);
+        // More than there is: nothing happens.
+        recordbuff().delete_tail(19);
+        assert_eq!(recordbuff().bytes(), [b'a'; 18]);
+        recordbuff().delete_tail(18);
+        assert!(recordbuff().is_empty());
     }
 
     #[test]
@@ -810,8 +723,8 @@ mod tests {
     #[test]
     fn saved_redo_nests_as_copies() {
         let _fresh = Fresh::new();
-        redobuff().free();
-        old_redobuff().free();
+        redobuff().set(Vec::new());
+        old_redobuff().set(Vec::new());
         append_to_redobuff(b"dw");
         reset_redobuff();
         append_to_redobuff(b"x");
@@ -830,14 +743,14 @@ mod tests {
         restore_redobuff(&mut outer);
         assert_eq!(get_inserted().as_bytes(), b"x");
         assert_eq!(old_redobuff().bytes(), b"dw");
-        redobuff().free();
-        old_redobuff().free();
+        redobuff().set(Vec::new());
+        old_redobuff().set(Vec::new());
     }
 
     #[test]
     fn redo_holds_escaped_keys_across_block_sizes() {
         let _fresh = Fresh::new();
-        redobuff().free();
+        redobuff().set(Vec::new());
         let mut expected = Vec::new();
         for _ in 0..12 {
             append_to_redobuff_char(Key::from_char('é'));
@@ -849,7 +762,7 @@ mod tests {
             expected.extend_from_slice(b"42");
         }
         assert_eq!(get_inserted().as_bytes(), expected);
-        redobuff().free();
+        redobuff().set(Vec::new());
         assert!(get_inserted().is_null());
     }
 

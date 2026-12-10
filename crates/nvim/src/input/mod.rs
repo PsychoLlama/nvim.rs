@@ -42,12 +42,12 @@ use crate::mbyte::UTF8LEN_TAB;
 use crate::memfile::DID_SWAPWRITE_MSG;
 use crate::memline::ml_sync_all;
 use crate::memory::DID_OUTOFMEM_MSG;
+use crate::message::emsg;
 use crate::message::state::{
     CALLED_EMSG, CMD_SILENT, DID_EMSG, EMSG_SILENT, MSG_COL, MSG_DIDOUT, MSG_ROW, MSG_SCROLL,
     MSG_SILENT, NEED_WAIT_RETURN,
 };
 use crate::message::{E_NESTING, E_TOOCOMPL};
-use crate::message::{emsg, iemsg};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::mouse::{MousePos, comp_pos, find_win_inner, is_mouse_key};
 use crate::r#move::validate_cursor;
@@ -167,14 +167,14 @@ pub const KEYLEN_PART_MAP: ::core::ffi::c_int = -2;
 fn is_internal_call(channel_id: uint64_t) -> bool {
     channel_id & INTERNAL_CALL_MASK != 0
 }
-// The five key buffers. Each is reached through the `KeyBufferRef` its
-// accessor answers (`redobuff()`, ...), never by name: the accessor is what
-// keeps every operation to one short borrow of the cell.
-static REDOBUFF: GlobalCell<KeyBuffer> = GlobalCell::new(KeyBuffer::EMPTY);
-static OLD_REDOBUFF: GlobalCell<KeyBuffer> = GlobalCell::new(KeyBuffer::EMPTY);
-static RECORDBUFF: GlobalCell<KeyBuffer> = GlobalCell::new(KeyBuffer::EMPTY);
-static READBUF1: GlobalCell<KeyBuffer> = GlobalCell::new(KeyBuffer::EMPTY);
-static READBUF2: GlobalCell<KeyBuffer> = GlobalCell::new(KeyBuffer::EMPTY);
+// The five key buffers. Each is reached through the `KeysRef` its accessor
+// answers (`redobuff()`, ...) or a single `with`/`with_mut`: every operation
+// is one short borrow of the cell.
+static REDOBUFF: GlobalCell<Vec<u8>> = GlobalCell::new(Vec::new());
+static OLD_REDOBUFF: GlobalCell<Vec<u8>> = GlobalCell::new(Vec::new());
+static RECORDBUFF: GlobalCell<Vec<u8>> = GlobalCell::new(Vec::new());
+static READBUF1: GlobalCell<StuffBuf> = GlobalCell::new(StuffBuf::EMPTY);
+static READBUF2: GlobalCell<StuffBuf> = GlobalCell::new(StuffBuf::EMPTY);
 /// The bytes of the key `vgetc` is assembling, for the `vim.on_key()`
 /// callbacks. Upstream is a `kvec_withinit_t(char, MAXMAPLEN + 1)`; nothing
 /// outside this module touches it, so it is an owned `Vec` here.

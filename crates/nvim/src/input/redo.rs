@@ -24,7 +24,6 @@ pub fn reset_redobuff() {
     if BLOCK_REDO.get() {
         return;
     }
-    old_redobuff().free();
     old_redobuff().set(redobuff().take());
 }
 
@@ -33,7 +32,6 @@ pub fn cancel_redo() {
     if BLOCK_REDO.get() {
         return;
     }
-    redobuff().free();
     redobuff().set(old_redobuff().take());
     start_stuff();
     while read_readbuffers(true) != 0 {}
@@ -48,14 +46,12 @@ pub fn cancel_redo() {
 pub fn save_redobuff(save_redo: &mut SaveRedo) {
     save_redo.sr_redobuff = redobuff().take();
     save_redo.sr_old_redobuff = old_redobuff().take();
-    redobuff().add_bytes(&save_redo.sr_redobuff.bytes());
+    redobuff().set(save_redo.sr_redobuff.clone());
 }
 
 /// Put back what [`save_redobuff`] moved aside.
 pub fn restore_redobuff(save_redo: &mut SaveRedo) {
-    redobuff().free();
     redobuff().set(core::mem::take(&mut save_redo.sr_redobuff));
-    old_redobuff().free();
     old_redobuff().set(core::mem::take(&mut save_redo.sr_old_redobuff));
 }
 
@@ -155,14 +151,12 @@ pub fn append_to_redobuff_number(n: c_int) {
 }
 
 /// A walk over one of the redo buffers, a character at a time, undoing
-/// `KeyBufferRef::add_char`'s escaping. The buffer itself is left alone.
+/// [`KeySink::put_char`]'s escaping. The buffer itself is left alone.
 ///
-/// Upstream walks the buffer's block chain in place, with a block pointer
-/// and a byte pointer in two file statics. The walk reads a *copy* of the
-/// bytes here, and its position is an index into that copy: the position
-/// means nothing without the bytes it came from, so the two are one value,
-/// and nothing a caller does to the redo buffers between two reads can
-/// leave it pointing into a freed block.
+/// The walk reads a *copy* of the bytes, and its position is an index into
+/// that copy: the position means nothing without the bytes it came from, so
+/// the two are one value, and nothing a caller does to the redo buffers
+/// between two reads can move them under it.
 #[derive(Debug)]
 struct RedoReader {
     bytes: Vec<u8>,
@@ -183,8 +177,8 @@ impl RedoReader {
         })
     }
 
-    /// The byte `ahead` past the cursor, or `NUL` past the end -- where the
-    /// chain's terminator was.
+    /// The byte `ahead` past the cursor, or `NUL` past the end -- where
+    /// upstream's terminator was.
     fn byte(&self, ahead: usize) -> u8 {
         self.bytes.get(self.at + ahead).copied().unwrap_or(0)
     }
@@ -241,7 +235,7 @@ impl RedoReader {
     ///
     /// The escaped `K_SPECIAL` is copied without translation:
     /// [`next_char`](Self::next_char) decodes it and
-    /// `KeyBufferRef::add_char` re-encodes it identically.
+    /// [`KeySink::put_char`] re-encodes it identically.
     fn copy_rest(&mut self) {
         loop {
             let c = self.next_char();
@@ -434,11 +428,10 @@ mod tests {
     }
 
     #[test]
-    fn the_walk_crosses_blocks_mid_character() {
+    fn the_walk_decodes_characters_added_a_byte_at_a_time() {
         let _fresh = Fresh::new();
-        // One byte per add: a block is 20 bytes, so the 'é' after 19 'a's
-        // is split between the first block and the second, and the next
-        // ones land wherever they land.
+        // One byte per add, with the 'é' after 19 'a's straddling what was
+        // a 20-byte block boundary when the buffer was a block chain.
         redo(&"a".repeat(19));
         let mut expected = vec![b'a'; 19];
         redo("é");

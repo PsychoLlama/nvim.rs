@@ -33,7 +33,7 @@
 
 use super::GotcharsState;
 use crate::global_cell::{GlobalCell, state_record};
-use crate::input::{KeyBuffer, TypeAhead};
+use crate::input::{StuffBuf, TypeAhead};
 use crate::keycodes::ModMask;
 use crate::os::fs::CFile;
 use crate::os::libc::{size_t, uint8_t};
@@ -166,13 +166,13 @@ state_record! {
 
 pub type FlushBuffers = ::core::ffi::c_uint;
 /// The redo pair a user function or autocommand set aside. Not `Copy`: each
-/// field owns a block chain, and `save_redobuff` *moves* them here.
+/// field owns its bytes, and `save_redobuff` *moves* them here.
 /// [`Default`] is the "nothing saved yet" state its callers declare it in --
 /// `mem::zeroed` is not usable on a struct holding an enum with a niche.
 #[derive(Default, Debug)]
 pub struct SaveRedo {
-    pub(crate) sr_redobuff: KeyBuffer,
-    pub(crate) sr_old_redobuff: KeyBuffer,
+    pub(crate) sr_redobuff: Vec<u8>,
+    pub(crate) sr_old_redobuff: Vec<u8>,
 }
 /// All three kinds of typeahead, set aside so that a prompt has to be
 /// answered by the user. Not `Copy`, and `Default` rather than zeroed, for
@@ -183,6 +183,6 @@ pub struct TypeaheadSave {
     pub(crate) typebuf_valid: bool,
     /// The key `vungetc` had put back, which the prompt must not answer.
     pub(crate) ungot: Option<UngotKey>,
-    pub(crate) save_readbuf1: KeyBuffer,
-    pub(crate) save_readbuf2: KeyBuffer,
+    pub(crate) save_readbuf1: StuffBuf,
+    pub(crate) save_readbuf2: StuffBuf,
 }

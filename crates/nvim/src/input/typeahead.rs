@@ -602,8 +602,8 @@ pub fn ungetchars(len: usize) {
     }
     recordbuff().delete_tail(len);
     // Wrapping, as the C's `size_t -=` is: `delete_tail` gives up when the
-    // bytes are not all in the last block, and the counter then goes below
-    // zero rather than tracking what was really removed.
+    // recording is shorter than `len`, and the counter then goes below zero
+    // rather than tracking what was really removed.
     LAST_RECORDED_LEN.set(LAST_RECORDED_LEN.get().wrapping_sub(len));
 }
 

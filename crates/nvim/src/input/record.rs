@@ -5,11 +5,10 @@
 //! `vim.on_key()` callbacks are handed.
 //!
 //! Both [`gotchars`] and [`add_byte_to_showcmd`] are fed one *byte* at a time
-//! but have to act on whole *keys*, because a key that straddled two calls
-//! would be split across two record-buffer blocks and `delete_tail`
-//! could no longer take it back off. [`gotchars_add_byte`] is the little
-//! state machine that reassembles them, and each caller keeps its own copy of
-//! that state.
+//! but have to act on whole *keys*, so that whole keys reach the recording
+//! and `ungetchars` takes whole keys back off. [`gotchars_add_byte`] is the
+//! little state machine that reassembles them, and each caller keeps its own
+//! copy of that state.
 
 #![forbid(unsafe_code)]
 
@@ -84,8 +83,8 @@ pub(crate) fn gotchars_add_byte(state: &mut GotcharsState, byte: u8) -> bool {
                 Key::byte(byte)
             };
             // A multibyte character is held until all its bytes are in,
-            // so that it cannot be split between two buffer blocks --
-            // `delete_tail` would not be able to undo half of one.
+            // so that whole keys reach the recording and `ungetchars`
+            // removes whole keys.
             let len = key
                 .as_byte()
                 .map_or(1, |b| usize::from(UTF8LEN_TAB[usize::from(b)]));
