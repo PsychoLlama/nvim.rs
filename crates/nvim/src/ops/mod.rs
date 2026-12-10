@@ -63,6 +63,10 @@ use crate::mouse::state::MOUSE_DRAGGING;
 use crate::r#move::validate_virtcol;
 use crate::normal::defs::{CmdArg, OpArg};
 use crate::normal::{
+    VISUAL_RESEL_LINE_COUNT, VISUAL_RESEL_MODE, VISUAL_RESEL_VCOL, VISUAL_RESELECT,
+    VISUAL_SELECT_REG,
+};
+use crate::normal::{
     clear_op, clear_op_beep, may_clear_cmdline, prep_redo, prep_redo_num2, restore_visual_mode,
     unadjust_for_sel,
 };
@@ -88,8 +92,7 @@ use crate::register::{
     shift_delete_registers,
 };
 use crate::state::mode::{
-    FINISH_OP, MOTION_FORCE, REDO_V_ISUAL_BUSY, RESEL_V_ISUAL_LINE_COUNT, RESEL_V_ISUAL_MODE,
-    RESEL_V_ISUAL_VCOL, RESTART_EDIT, STATE, V_ISUAL_RESELECT, V_ISUAL_SELECT_REG, VIRTUAL_OP,
+    FINISH_OP, MOTION_FORCE, REDO_VISUAL_BUSY, RESTART_EDIT, STATE, VIRTUAL_OP,
 };
 use crate::state::{MODE_INSERT, MODE_REPLACE, VREPLACE_FLAG, virtual_active};
 use crate::textformat::{auto_format, has_format_option, op_format, op_formatexpr};

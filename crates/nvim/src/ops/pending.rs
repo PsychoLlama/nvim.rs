@@ -40,8 +40,8 @@ use core::ffi::c_int;
 use super::*;
 use crate::r#move::WinValid;
 use crate::normal::{
-    VisualMode, set_visual_active, set_visual_anchor, set_visual_mode, set_visual_select,
-    visual_active, visual_anchor, visual_mode, visual_select,
+    VISUAL_RESEL, VisualMode, set_visual_active, set_visual_anchor, set_visual_mode,
+    set_visual_select, visual_active, visual_anchor, visual_mode, visual_select,
 };
 use crate::option::cpo_has;
 use crate::option::defs::{CpoFlag, FoFlag};
@@ -92,7 +92,7 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     record_operator_redo(cmd_arg, op, redo_yank);
 
     let mut include_line_break = false;
-    if REDO_V_ISUAL_BUSY.get() {
+    if REDO_VISUAL_BUSY.get() {
         resume_redo_visual(cmd_arg, op);
     } else if visual_active() {
         include_line_break = start_visual_region(op, gui_yank);
@@ -108,7 +108,7 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     let virt = virtual_active(Win::current());
     VIRTUAL_OP.set(Some(virt));
 
-    if visual_active() || REDO_V_ISUAL_BUSY.get() {
+    if visual_active() || REDO_VISUAL_BUSY.get() {
         get_op_vcol(&mut op.edit(), REDO_VISUAL.get().rv_vcol, true);
         prepare_visual_redo(cmd_arg, op, gui_yank, redo_yank);
         finish_visual_region(op, include_line_break, gui_yank, lbr_saved);
@@ -201,7 +201,7 @@ fn apply_motion_force(op: Op) {
         }
         set_visual_mode(VisualMode::BLOCK);
         set_visual_select(false);
-        V_ISUAL_RESELECT.set(0);
+        VISUAL_RESELECT.set(0);
     }
 }
 
@@ -404,10 +404,10 @@ fn order_region(op: Op) {
 ///
 /// A Visual selection must be active or being replayed.
 fn prepare_visual_redo(cmd_arg: &CmdArg, op: Op, gui_yank: bool, redo_yank: bool) {
-    if !REDO_V_ISUAL_BUSY.get() && !gui_yank {
-        RESEL_V_ISUAL_MODE.set(visual_mode());
+    if !REDO_VISUAL_BUSY.get() && !gui_yank {
+        VISUAL_RESEL_MODE.set(visual_mode());
         if Win::current().w_curswant() == ColNr::MAX {
-            RESEL_V_ISUAL_VCOL.set(ColNr::MAX);
+            VISUAL_RESEL_VCOL.set(ColNr::MAX);
         } else {
             if !visual_mode().is_block() {
                 let value = getvvcol(Win::current(), &mut op.edit().end).2;
@@ -419,13 +419,13 @@ fn prepare_visual_redo(cmd_arg: &CmdArg, op: Op, gui_yank: bool, redo_yank: bool
                     let value = getvvcol(Win::current(), &mut op.edit().start).0;
                     op.edit().start_vcol = value;
                 }
-                RESEL_V_ISUAL_VCOL.set(ColNr::new(op.end_vcol() - op.start_vcol() + 1));
+                VISUAL_RESEL_VCOL.set(ColNr::new(op.end_vcol() - op.start_vcol() + 1));
             } else {
                 // Several lines: the size is the end column.
-                RESEL_V_ISUAL_VCOL.set(op.end_vcol());
+                VISUAL_RESEL_VCOL.set(op.end_vcol());
             }
         }
-        RESEL_V_ISUAL_LINE_COUNT.set(op.line_count());
+        VISUAL_RESEL_LINE_COUNT.set(op.line_count());
     }
 
     let is_fold_op = matches!(
@@ -501,11 +501,12 @@ fn prepare_visual_redo(cmd_arg: &CmdArg, op: Op, gui_yank: bool, redo_yank: bool
         }
     }
 
-    if !REDO_V_ISUAL_BUSY.get() {
+    if !REDO_VISUAL_BUSY.get() {
+        let resel = VISUAL_RESEL.get();
         REDO_VISUAL.set(RedoVisual {
-            rv_mode: RESEL_V_ISUAL_MODE.get().raw(),
-            rv_vcol: RESEL_V_ISUAL_VCOL.get(),
-            rv_line_count: RESEL_V_ISUAL_LINE_COUNT.get(),
+            rv_mode: resel.mode.raw(),
+            rv_vcol: resel.vcol,
+            rv_line_count: resel.line_count,
             rv_count: cmd_arg.count0,
             rv_arg: cmd_arg.arg,
         });
@@ -550,7 +551,7 @@ fn finish_visual_region(op: Op, include_line_break: bool, gui_yank: bool, lbr_sa
         }
     }
 
-    REDO_V_ISUAL_BUSY.set(false);
+    REDO_VISUAL_BUSY.set(false);
 
     if !gui_yank {
         set_visual_active(false);
@@ -645,7 +646,7 @@ fn run_operator(
 
         OpType::Delete => {
             // Do not reselect now.
-            V_ISUAL_RESELECT.set(0);
+            VISUAL_RESELECT.set(0);
             if empty_region_error {
                 refuse();
             } else {
@@ -679,7 +680,7 @@ fn run_operator(
         }
 
         OpType::Change => {
-            V_ISUAL_RESELECT.set(0);
+            VISUAL_RESELECT.set(0);
             if empty_region_error {
                 refuse();
             } else {
@@ -741,7 +742,7 @@ fn run_operator(
         }
 
         OpType::Insert | OpType::Append => {
-            V_ISUAL_RESELECT.set(0);
+            VISUAL_RESELECT.set(0);
             if empty_region_error {
                 refuse();
             } else {
@@ -750,7 +751,7 @@ fn run_operator(
         }
 
         OpType::Replace => {
-            V_ISUAL_RESELECT.set(0);
+            VISUAL_RESELECT.set(0);
             if empty_region_error {
                 refuse();
             } else {
@@ -760,11 +761,11 @@ fn run_operator(
         }
 
         OpType::Fold => {
-            V_ISUAL_RESELECT.set(0);
+            VISUAL_RESELECT.set(0);
             fold_create(Win::current(), op.start(), op.end());
         }
         OpType::Foldopen | OpType::Foldopenrec | OpType::Foldclose | OpType::Foldcloserec => {
-            V_ISUAL_RESELECT.set(0);
+            VISUAL_RESELECT.set(0);
             let opening = op.op_type() == OpType::Foldopen || op.op_type() == OpType::Foldopenrec;
             let recursive =
                 op.op_type() == OpType::Foldopenrec || op.op_type() == OpType::Foldcloserec;
@@ -773,7 +774,7 @@ fn run_operator(
             op_fold_range(start, end, opening, recursive, visual);
         }
         OpType::Folddel | OpType::Folddelrec => {
-            V_ISUAL_RESELECT.set(0);
+            VISUAL_RESELECT.set(0);
             let recursive = c_int::from(op.op_type() == OpType::Folddelrec);
             let (first, last, visual) = (op.start().lnum, op.end().lnum, op.is_visual());
             delete_fold(Win::current(), first, last, recursive, visual);

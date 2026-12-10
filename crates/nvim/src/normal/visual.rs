@@ -22,7 +22,7 @@ use crate::drawscreen::{
 };
 use crate::fold::fold_adjust_visual;
 use crate::getchar::{beep_flush, stuff_empty, typeahead};
-use crate::global_cell::GlobalCell;
+use crate::global_cell::{field, state_record};
 use crate::mark::mark_mb_adjustpos;
 use crate::mbyte::cluster_len;
 use crate::message::state::MSG_SILENT;
@@ -38,10 +38,7 @@ use crate::option::vars::{P_SEL, p_slm, p_smd};
 use crate::options::OPT_VE_FLAG_BLOCK;
 use crate::plines::{getvcol, getvcols};
 use crate::pos::{equalpos, lt};
-use crate::state::mode::{
-    FINISH_OP, MOTION_FORCE, RESEL_V_ISUAL_LINE_COUNT, RESEL_V_ISUAL_MODE, RESEL_V_ISUAL_VCOL,
-    V_ISUAL_RESELECT, V_ISUAL_SELECT_EXCLU_ADJ, V_ISUAL_SELECT_REG,
-};
+use crate::state::mode::{FINISH_OP, MOTION_FORCE};
 use crate::state::{may_trigger_modechanged, virtual_active};
 use crate::textobject::{
     current_block, current_par, current_quote, current_sent, current_tagblock, current_word,
@@ -81,7 +78,7 @@ impl VisualMode {
     pub(crate) const LINE: Self = Self(Key::ascii(b'V').raw());
     /// Blockwise, entered with CTRL-V.
     pub(crate) const BLOCK: Self = Self(Key::CTRL_V.raw());
-    /// The `NUL` that `RESEL_V_ISUAL_MODE` and `V_ISUAL_MODE_ORIG` use to mean
+    /// The `NUL` that `VISUAL_RESEL_MODE` and `V_ISUAL_MODE_ORIG` use to mean
     /// "nothing remembered".
     pub(crate) const NONE: Self = Self(0);
 
@@ -115,61 +112,109 @@ impl VisualMode {
 /// The other end is the cursor, which belongs to the window. Holding one of
 /// these is what it takes to read the anchor, and [`visual_selection`] is the
 /// only thing that makes one -- which is the whole point: upstream leaves
-/// `VIsual` set after a selection ends and guards every read of it with a
-/// separate `VIsual_active`, an invariant no reader is obliged to honour.
+/// `Visual.start` set after a selection ends and guards every read of it with
+/// a separate `Visual.active`, an invariant no reader is obliged to honour.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct VisualSelection {
-    /// Upstream's `VIsual`: where the selection was started.
+    /// Upstream's `Visual.start`: where the selection was started.
     pub(crate) anchor: Pos,
     pub(crate) mode: VisualMode,
-    /// Select mode rather than Visual mode: printable input replaces the
-    /// selection instead of being read as a command.
-    pub(crate) select: bool,
 }
 
-/// `VIsual`, `VIsual_active`, `VIsual_mode` and `VIsual_select`, which
-/// upstream keeps as four unrelated globals that have to agree.
+/// A selection's kind and size without its place: as many lines and
+/// columns from wherever the cursor is, which is what `{count}v` and `gv`'s
+/// reselect apply again. Upstream's `VisualExtent`.
 #[derive(Clone, Copy, Debug)]
-struct VisualState {
-    /// Upstream's `VIsual_active`.
-    active: bool,
-    /// The selection the other three globals describe.
-    ///
-    /// It outlives `active` on purpose, because upstream's does: ending a
-    /// selection only lowers the flag, and a dozen places lower it and put it
-    /// back around code that must not see a selection (a `:normal` inside a
-    /// statusline expression, the autocommand window, a scroll) and expect
-    /// the anchor to still be there afterwards. Only [`visual_selection`]
-    /// hands the three out together, and only while `active`.
-    sel: VisualSelection,
+pub(crate) struct VisualExtent {
+    /// `v`, `V` or CTRL-V; [`VisualMode::NONE`] when nothing is remembered.
+    pub(crate) mode: VisualMode,
+    /// How many lines.
+    pub(crate) line_count: i32,
+    /// How many columns, or the end column (`MAXCOL`: to the end of the line).
+    pub(crate) vcol: ColNr,
 }
 
-/// The Visual selection, live or last.
-static VISUAL: GlobalCell<VisualState> = GlobalCell::new(VisualState {
-    active: false,
-    sel: VisualSelection {
-        anchor: Pos {
-            lnum: LineNr::ZERO,
-            col: ColNr::ZERO,
-            coladd: 0,
-        },
-        mode: VisualMode::CHAR,
-        select: false,
-    },
-});
+state_record! {
+    /// Visual and Select mode: the live (or last) selection and what its
+    /// commands leave for the next one. Upstream's `VisualState Visual`,
+    /// which upstream keeps as one record so that a nested command can put
+    /// the whole of it aside and back ([`VisualState::snapshot`]).
+    ///
+    /// The anchor, the flag, the kind and the Select bit are private: read
+    /// them through [`visual_selection`] and its siblings. The anchor
+    /// outlives the flag on purpose, because upstream's does: ending a
+    /// selection only lowers the flag, and a dozen places lower it and put
+    /// it back around code that must not see a selection (a `:normal`
+    /// inside a statusline expression, the autocommand window, a scroll)
+    /// and expect the anchor to still be there afterwards. Only
+    /// [`visual_selection`] hands the anchor and the kind out together, and only while
+    /// the flag is up.
+    #[derive(Clone)]
+    pub(crate) struct VisualState in VISUAL as VisualField;
+
+    /// Where the selection was started (upstream's `Visual.start`).
+    VISUAL_START: Pos = Pos::NOWHERE;
+    /// A Visual or Select selection is up (`Visual.active`).
+    VISUAL_ACTIVE: bool = false;
+    /// It is a Select-mode one (`Visual.select`).
+    VISUAL_SELECT: bool = false;
+    /// The register Select mode puts replaced text in.
+    pub(crate) VISUAL_SELECT_REG: RegName = RegName::UNNAMED;
+    /// An exclusive Select-mode selection was adjusted by one.
+    pub(crate) VISUAL_SELECT_EXCLU_ADJ: bool = false;
+    /// Go back to Select mode when the CTRL-O command is done.
+    pub(crate) VISUAL_RESTART_SELECT: c_int = 0;
+    /// Restart the selection after a Select-mode mapping or menu.
+    pub(crate) VISUAL_RESELECT: c_int = 0;
+    /// The kind of area it covers (`Visual.mode`).
+    VISUAL_MODE: VisualMode = VisualMode::CHAR;
+    /// The previous Visual area, for `gv`, `{count}v` and `.`.
+    pub(crate) VISUAL_RESEL: VisualExtent = VisualExtent {
+        mode: VisualMode::NONE,
+        line_count: 0,
+        vcol: ColNr::ZERO,
+    };
+}
+
+/// [`VISUAL_RESEL`]'s kind, as a selector of its own.
+pub(crate) const VISUAL_RESEL_MODE: VisualField<VisualMode> =
+    field!(VisualState, VISUAL_RESEL.mode);
+/// [`VISUAL_RESEL`]'s line count.
+pub(crate) const VISUAL_RESEL_LINE_COUNT: VisualField<i32> =
+    field!(VisualState, VISUAL_RESEL.line_count);
+/// [`VISUAL_RESEL`]'s column count or end column.
+pub(crate) const VISUAL_RESEL_VCOL: VisualField<ColNr> = field!(VisualState, VISUAL_RESEL.vcol);
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the save and restore around a nested command")
+)]
+impl VisualState {
+    /// The whole state, to put back with [`restore`](Self::restore).
+    pub(crate) fn snapshot() -> Self {
+        VISUAL.with(Self::clone)
+    }
+
+    /// Make `self` the state again.
+    pub(crate) fn restore(self) {
+        VISUAL.set(self);
+    }
+}
 
 /// The selection, or `None` when there is none.
 ///
 /// This is the read to prefer: it cannot answer an anchor that no selection
 /// is using.
 pub(crate) fn visual_selection() -> Option<VisualSelection> {
-    let visual = VISUAL.get();
-    visual.active.then_some(visual.sel)
+    VISUAL_ACTIVE.get().then(|| VisualSelection {
+        anchor: VISUAL_START.get(),
+        mode: VISUAL_MODE.get(),
+    })
 }
 
-/// Whether a Visual or Select selection is up (upstream's `VIsual_active`).
+/// Whether a Visual or Select selection is up (upstream's `Visual.active`).
 pub(crate) fn visual_active() -> bool {
-    VISUAL.get().active
+    VISUAL_ACTIVE.get()
 }
 
 /// Raise or lower the flag without disturbing the selection under it.
@@ -178,47 +223,39 @@ pub(crate) fn visual_active() -> bool {
 /// paste, a page scroll -- restore the flag alone, so this deliberately does
 /// not take a whole selection.
 pub(crate) fn set_visual_active(active: bool) {
-    VISUAL.set(VisualState {
-        active,
-        ..VISUAL.get()
-    });
+    VISUAL_ACTIVE.set(active);
 }
 
-/// The kind of the selection, live or last (upstream's `VIsual_mode`).
+/// The kind of the selection, live or last (upstream's `Visual.mode`).
 pub(crate) fn visual_mode() -> VisualMode {
-    VISUAL.get().sel.mode
+    VISUAL_MODE.get()
 }
 
 pub(crate) fn set_visual_mode(mode: VisualMode) {
-    let mut visual = VISUAL.get();
-    visual.sel.mode = mode;
-    VISUAL.set(visual);
+    VISUAL_MODE.set(mode);
 }
 
-/// Whether the selection is a Select-mode one (upstream's `VIsual_select`).
+/// Whether the selection is a Select-mode one (upstream's `Visual.select`).
 pub(crate) fn visual_select() -> bool {
-    VISUAL.get().sel.select
+    VISUAL_SELECT.get()
 }
 
 pub(crate) fn set_visual_select(select: bool) {
-    let mut visual = VISUAL.get();
-    visual.sel.select = select;
-    VISUAL.set(visual);
+    VISUAL_SELECT.set(select);
 }
 
 /// The stored anchor, whether or not a selection is up.
 ///
-/// Upstream's bare `VIsual`. Prefer [`visual_selection`], which cannot hand
-/// back an anchor nothing is selecting; this is for the callers that reach
-/// the anchor with the flag tested somewhere further up the call stack.
+/// Upstream's bare `Visual.start`. Prefer [`visual_selection`], which cannot
+/// hand back an anchor nothing is selecting; this is for the callers that
+/// reach the anchor with the flag tested somewhere further up the call
+/// stack.
 pub(crate) fn visual_anchor() -> Pos {
-    VISUAL.get().sel.anchor
+    VISUAL_START.get()
 }
 
 pub(crate) fn set_visual_anchor(anchor: Pos) {
-    let mut visual = VISUAL.get();
-    visual.sel.anchor = anchor;
-    VISUAL.set(visual);
+    VISUAL_START.set(anchor);
 }
 
 /// Whether any selection has been made since startup.
@@ -228,7 +265,7 @@ pub(crate) fn set_visual_anchor(anchor: Pos) {
 /// so `\%V` in a buffer that has never been in Visual mode still matches
 /// nothing until some buffer has.
 pub(crate) fn visual_ever_started() -> bool {
-    VISUAL.get().sel.anchor.lnum != LineNr::ZERO
+    VISUAL_START.get().lnum != LineNr::ZERO
 }
 
 /// Read-modify-write of the anchor.
@@ -249,7 +286,7 @@ pub(crate) fn with_visual_anchor<R>(f: impl FnOnce(&mut Pos) -> R) -> R {
 
 /// Leave Visual mode, remembering the selection for `gv` and `'<`/`'>`.
 pub(crate) fn end_visual_mode() {
-    V_ISUAL_SELECT_EXCLU_ADJ.set(false);
+    VISUAL_SELECT_EXCLU_ADJ.set(false);
     set_visual_active(false);
     setmouse();
     MOUSE_DRAGGING.set(0);
@@ -272,7 +309,7 @@ pub(crate) fn reset_visual_and_resel() {
         end_visual_mode();
         redraw_curbuf_later(UPD_INVERTED);
     }
-    V_ISUAL_RESELECT.set(0);
+    VISUAL_RESELECT.set(0);
 }
 
 /// As [`reset_visual_and_resel`], but only when there was a selection.
@@ -280,7 +317,7 @@ pub(crate) fn reset_visual() {
     if visual_active() {
         end_visual_mode();
         redraw_curbuf_later(UPD_INVERTED);
-        V_ISUAL_RESELECT.set(0);
+        VISUAL_RESELECT.set(0);
     }
 }
 
@@ -495,7 +532,7 @@ pub(crate) fn v_visop(cmd_arg: &mut CmdArg) {
 fn reselect_scaled(cmd_arg: &mut CmdArg) {
     set_visual_anchor(Win::current().w_cursor());
     set_visual_active(true);
-    V_ISUAL_RESELECT.set(1);
+    VISUAL_RESELECT.set(1);
     if cmd_arg.arg == 0 {
         may_start_select(Key::ascii(b'c'));
     }
@@ -509,10 +546,10 @@ fn reselect_scaled(cmd_arg: &mut CmdArg) {
     // `check_cursor`/`coladvance` clamp whatever comes out -- so wrapping
     // is both what the C produces and safe. The transpile used Rust's
     // checked operators here and aborted the debug build instead.
-    if !RESEL_V_ISUAL_MODE.get().is_char() || RESEL_V_ISUAL_LINE_COUNT.get() > 1 {
+    if !VISUAL_RESEL_MODE.get().is_char() || VISUAL_RESEL_LINE_COUNT.get() > 1 {
         Win::current().cursor().set_lnum(LineNr::new(
             Win::current().cursor().lnum().get().wrapping_add(
-                RESEL_V_ISUAL_LINE_COUNT
+                VISUAL_RESEL_LINE_COUNT
                     .get()
                     .wrapping_mul(cmd_arg.count0)
                     .wrapping_sub(1),
@@ -520,13 +557,13 @@ fn reselect_scaled(cmd_arg: &mut CmdArg) {
         ));
         check_cursor(Win::current());
     }
-    set_visual_mode(RESEL_V_ISUAL_MODE.get());
+    set_visual_mode(VISUAL_RESEL_MODE.get());
 
     if visual_mode().is_char() {
-        if RESEL_V_ISUAL_LINE_COUNT.get() <= 1 {
+        if VISUAL_RESEL_LINE_COUNT.get() <= 1 {
             update_curswant_force();
             let count0 = cmd_arg.count0;
-            let extra = RESEL_V_ISUAL_VCOL.get().get().wrapping_mul(count0);
+            let extra = VISUAL_RESEL_VCOL.get().get().wrapping_mul(count0);
             Win::current().set_w_curswant(ColNr::new(
                 Win::current().w_curswant().get().wrapping_add(extra),
             ));
@@ -534,12 +571,12 @@ fn reselect_scaled(cmd_arg: &mut CmdArg) {
                 Win::current().set_w_curswant(Win::current().w_curswant() - 1);
             }
         } else {
-            Win::current().set_w_curswant(RESEL_V_ISUAL_VCOL.get());
+            Win::current().set_w_curswant(VISUAL_RESEL_VCOL.get());
         }
         coladvance(Win::current(), Win::current().w_curswant());
     }
 
-    if RESEL_V_ISUAL_VCOL.get() == ColNr::MAX {
+    if VISUAL_RESEL_VCOL.get() == ColNr::MAX {
         Win::current().set_w_curswant(ColNr::MAX);
         coladvance(Win::current(), ColNr::MAX);
     } else if visual_mode().is_block() {
@@ -550,7 +587,7 @@ fn reselect_scaled(cmd_arg: &mut CmdArg) {
         update_curswant_force();
         Win::current().set_w_curswant(ColNr::new(
             Win::current().w_curswant().get().wrapping_add(
-                RESEL_V_ISUAL_VCOL
+                VISUAL_RESEL_VCOL
                     .get()
                     .get()
                     .wrapping_mul(cmd_arg.count0)
@@ -597,7 +634,7 @@ pub(crate) fn nv_visual(cmd_arg: &mut CmdArg) {
             may_trigger_modechanged();
         }
         redraw_curbuf_later(UPD_INVERTED);
-    } else if cmd_arg.count0 > 0 && RESEL_V_ISUAL_MODE.get() != VisualMode::NONE {
+    } else if cmd_arg.count0 > 0 && VISUAL_RESEL_MODE.get() != VisualMode::NONE {
         reselect_scaled(cmd_arg);
     } else {
         if cmd_arg.arg == 0 {
@@ -609,7 +646,7 @@ pub(crate) fn nv_visual(cmd_arg: &mut CmdArg) {
         if !visual_mode().is_line() && sel_exclusive() {
             cmd_arg.count1 += 1;
         } else {
-            V_ISUAL_SELECT_EXCLU_ADJ.set(false);
+            VISUAL_SELECT_EXCLU_ADJ.set(false);
         }
         // A count means "select this many characters or lines".
         if cmd_arg.count0 > 0 && {
@@ -646,7 +683,7 @@ pub(crate) fn may_start_select(c: Key) {
 pub(crate) fn n_start_visual_mode(c: Key) {
     set_visual_mode(VisualMode::from_raw(c.raw()));
     set_visual_active(true);
-    V_ISUAL_RESELECT.set(1);
+    VISUAL_RESELECT.set(1);
     // A block selection starting inside a TAB starts at the column the
     // cursor is displayed at, not at the TAB's first column.
     if c == Key::CTRL_V
@@ -708,7 +745,7 @@ pub(crate) fn nv_gv_cmd(cmd_arg: &mut CmdArg) {
     }
 
     set_visual_active(true);
-    V_ISUAL_RESELECT.set(1);
+    VISUAL_RESELECT.set(1);
     // Both ends are checked against the buffer: it may have shrunk since.
     check_cursor(Win::current());
     set_visual_anchor(Win::current().w_cursor());
@@ -717,7 +754,7 @@ pub(crate) fn nv_gv_cmd(cmd_arg: &mut CmdArg) {
     update_topline(Win::current());
     if cmd_arg.arg != 0 {
         set_visual_select(true);
-        V_ISUAL_SELECT_REG.set(RegName::UNNAMED);
+        VISUAL_SELECT_REG.set(RegName::UNNAMED);
     } else {
         may_start_select(Key::ascii(b'c'));
     }
@@ -737,7 +774,7 @@ pub(crate) fn adjust_for_sel(cmd_arg: &mut CmdArg) {
     {
         inc_cursor();
         cmd_arg.op().edit().inclusive = false;
-        V_ISUAL_SELECT_EXCLU_ADJ.set(true);
+        VISUAL_SELECT_EXCLU_ADJ.set(true);
     }
 }
 
@@ -758,7 +795,7 @@ pub(crate) fn unadjust_for_sel() -> bool {
 ///
 /// Answers whether it crossed one.
 pub(crate) fn unadjust_for_sel_inner(pos: &mut Pos) -> bool {
-    V_ISUAL_SELECT_EXCLU_ADJ.set(false);
+    VISUAL_SELECT_EXCLU_ADJ.set(false);
     if pos.coladd > 0 {
         pos.coladd -= 1;
     } else if pos.col > ColNr::ZERO {
@@ -782,8 +819,8 @@ pub(crate) fn unadjust_for_sel_inner(pos: &mut Pos) -> bool {
 pub(crate) fn nv_select(cmd_arg: &mut CmdArg) {
     if visual_active() {
         set_visual_select(true);
-        V_ISUAL_SELECT_REG.set(RegName::UNNAMED);
-    } else if V_ISUAL_RESELECT.get() != 0 {
+        VISUAL_SELECT_REG.set(RegName::UNNAMED);
+    } else if VISUAL_RESELECT.get() != 0 {
         // Re-enter through `gv`, which is where the reselection lives.
         cmd_arg.nchar = Key::ascii(b'v');
         cmd_arg.arg = 1;
@@ -847,4 +884,34 @@ fn block(op: Op, n: c_int, include: bool, open: char, close: char) -> bool {
         )
         .is_ok()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::global_cell::editor_state_lock;
+
+    #[test]
+    fn a_snapshot_puts_the_whole_visual_state_back() {
+        let _lock = editor_state_lock();
+        let outer = VisualState::snapshot();
+        set_visual_active(!outer.VISUAL_ACTIVE);
+        set_visual_mode(VisualMode::BLOCK);
+        VISUAL_RESEL_LINE_COUNT.set(outer.VISUAL_RESEL.line_count + 2);
+        let inner = VisualState::snapshot();
+
+        outer.clone().restore();
+        assert_eq!(visual_active(), outer.VISUAL_ACTIVE);
+        assert_eq!(visual_mode(), outer.VISUAL_MODE);
+        assert_eq!(VISUAL_RESEL.get().line_count, outer.VISUAL_RESEL.line_count);
+
+        inner.restore();
+        assert_eq!(visual_active(), !outer.VISUAL_ACTIVE);
+        assert!(visual_mode().is_block());
+        assert_eq!(
+            VISUAL_RESEL_LINE_COUNT.get(),
+            outer.VISUAL_RESEL.line_count + 2
+        );
+        outer.restore();
+    }
 }

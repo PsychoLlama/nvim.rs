@@ -46,6 +46,7 @@ use crate::normal::{
     normal_need_redraw_mode_message, normal_redraw_mode_message, set_vcount_ca, set_visual_select,
     start_selection, visual_active, visual_select,
 };
+use crate::normal::{VISUAL_RESTART_SELECT, VISUAL_SELECT_REG};
 use crate::ops::OpType;
 use crate::ops::{Op, do_pending_operator, get_op_type};
 use crate::option::defs::CpoFlag;
@@ -54,10 +55,7 @@ use crate::option::{B_IMODE_LMAP, cpo_has};
 use crate::os::libc::int64_t;
 use crate::register::get_default_register_name;
 use crate::state::Step;
-use crate::state::mode::{
-    FINISH_OP, KM_STARTSEL, MOTION_FORCE, OPCOUNT, RESTART_EDIT, RESTART_V_ISUAL_SELECT, STATE,
-    V_ISUAL_SELECT_REG,
-};
+use crate::state::mode::{FINISH_OP, KM_STARTSEL, MOTION_FORCE, OPCOUNT, RESTART_EDIT, STATE};
 use crate::state::{
     MODE_LANGMAP, MODE_LREPLACE, MODE_NORMAL, MODE_NORMAL_BUSY, MODE_REPLACE, MODE_SELECT,
     get_real_state, may_trigger_modechanged,
@@ -522,25 +520,25 @@ pub(crate) fn normal_finish_command(ns: &mut NormalState) {
     // resumed; neither happens until the command is completely done.
     let want_insert = !RESTART_EDIT.get().is_nul() && !visual_active() && ns.old_mapped_len == 0;
     if ns.oa.op_type() == OpType::Nop
-        && (want_insert || RESTART_V_ISUAL_SELECT.get() == 1)
+        && (want_insert || VISUAL_RESTART_SELECT.get() == 1)
         && !ns.ca.outcome.has(Outcome::COMMAND_BUSY)
         && stuff_empty()
         && ns.oa.regname().is_unnamed()
     {
-        if RESTART_V_ISUAL_SELECT.get() == 1 {
+        if VISUAL_RESTART_SELECT.get() == 1 {
             set_visual_select(true);
-            V_ISUAL_SELECT_REG.set(RegName::UNNAMED);
+            VISUAL_SELECT_REG.set(RegName::UNNAMED);
             may_trigger_modechanged();
             showmode();
-            RESTART_V_ISUAL_SELECT.set(0);
+            VISUAL_RESTART_SELECT.set(0);
         }
         if want_insert {
             let _ = edit(RESTART_EDIT.get(), false, 1);
         }
     }
     // 2 means "next command", 1 means "this one"; the countdown is here.
-    if RESTART_V_ISUAL_SELECT.get() == 2 {
-        RESTART_V_ISUAL_SELECT.set(1);
+    if VISUAL_RESTART_SELECT.get() == 2 {
+        VISUAL_RESTART_SELECT.set(1);
     }
     OPCOUNT.set(ns.ca.opcount);
 }

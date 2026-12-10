@@ -24,13 +24,13 @@ use crate::global_cell::GlobalCell;
 use crate::mbyte::utf_class;
 use crate::memline::{Lines, Moved, decl, incl};
 use crate::r#move::adjust_skipcol;
+use crate::normal::VISUAL_SELECT_EXCLU_ADJ;
 use crate::normal::{
     VisualMode, set_visual_anchor, set_visual_mode, unadjust_for_sel, visual_active, visual_anchor,
     visual_mode,
 };
 use crate::pos::{clearpos, equalpos, lt, ltoreq};
 use crate::search::{BACKWARD, FORWARD};
-use crate::state::mode::V_ISUAL_SELECT_EXCLU_ADJ;
 
 /// Whether [`cls`] should answer a WORD's classes rather than a word's.
 ///
@@ -197,7 +197,7 @@ pub(crate) fn end_word(
     if P_SEL.first_byte() == b'e'
         && visual_active()
         && visual_mode().is_char()
-        && V_ISUAL_SELECT_EXCLU_ADJ.get()
+        && VISUAL_SELECT_EXCLU_ADJ.get()
     {
         // Visual mode is active, with a current window.
         unadjust_for_sel();

@@ -289,8 +289,8 @@ pub fn start_redo(count: c_int, old_redo: bool) -> Result<(), Failed> {
         set_visual_anchor(Win::current().w_cursor());
         set_visual_active(true);
         set_visual_select(false);
-        V_ISUAL_RESELECT.set(1);
-        REDO_V_ISUAL_BUSY.set(true);
+        VISUAL_RESELECT.set(1);
+        REDO_VISUAL_BUSY.set(true);
         c = redo.next_char();
     }
 

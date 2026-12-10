@@ -21,6 +21,7 @@ use crate::getchar::{plain_vgetc, start_redo, stuff_readbuf_char};
 use crate::guard::Keys;
 use crate::keycodes::SpecialKey;
 use crate::message::{emsg, emsg_invreg_key};
+use crate::normal::VISUAL_SELECT_REG;
 use crate::normal::{
     E_CMDLINE_WINDOW_ALREADY_OPEN, check_clear_op, check_clear_op_quit, clear_op_beep,
     langmap_adjust, visual_active, visual_select,
@@ -30,7 +31,7 @@ use crate::ops::{get_extra_op_char, get_op_char, get_op_type, op_is_change};
 use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::register::{RegName, do_execreg, do_record, get_expr_register, register_name};
-use crate::state::mode::{RESTART_EDIT, V_ISUAL_SELECT_REG};
+use crate::state::mode::RESTART_EDIT;
 use crate::undo::{u_redo, u_undo, u_undoline};
 use crate::winlayer::graph::CMDWIN_TYPE;
 
@@ -159,7 +160,7 @@ pub(crate) fn nv_redo_or_register(cmd_arg: &mut CmdArg) {
         if reg.is('"') {
             reg = Key::NUL;
         }
-        V_ISUAL_SELECT_REG.set(
+        VISUAL_SELECT_REG.set(
             register_name(reg)
                 .filter(|&name| name.is_valid(true))
                 .unwrap_or(RegName::UNNAMED),

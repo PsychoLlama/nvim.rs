@@ -43,6 +43,7 @@ use crate::mouse::state::{
     MOUSE_COL, MOUSE_DRAGGING, MOUSE_GRID, MOUSE_PAST_BOTTOM, MOUSE_PAST_EOL, MOUSE_ROW,
 };
 use crate::r#move::scroll_redraw;
+use crate::normal::VISUAL_RESELECT;
 use crate::normal::defs::MotionType;
 use crate::normal::{
     VisualMode, clear_op, clear_op_beep, end_visual_mode, may_start_select, prep_redo,
@@ -55,7 +56,7 @@ use crate::pos::{equalpos, lt};
 use crate::register::defs::{PUT_CURSEND, PUT_FIXINDENT};
 use crate::register::{RegName, do_put, insert_reg, register_key, yank_register_mline};
 use crate::search::{FORWARD, findmatch};
-use crate::state::mode::{RESTART_EDIT, STATE, V_ISUAL_RESELECT, WHERE_PASTE_STARTED};
+use crate::state::mode::{RESTART_EDIT, STATE, WHERE_PASTE_STARTED};
 use crate::state::{MODE_INSERT, MODE_NORMAL, REPLACE_FLAG};
 use crate::statusline::{
     STL_CLICK_DISABLED, STL_CLICK_FUNC_RUN, STL_CLICK_TAB_CLOSE, STL_CLICK_TAB_SWITCH,
@@ -814,7 +815,7 @@ impl Win {
                 set_visual_anchor(self.w_cursor());
                 ORIG_CURSOR.set(visual_anchor());
                 set_visual_active(true);
-                V_ISUAL_RESELECT.set(1);
+                VISUAL_RESELECT.set(1);
                 // Start Select mode if 'selectmode' contains "mouse".
                 may_start_select(Key::ascii(b'o'));
                 setmouse();

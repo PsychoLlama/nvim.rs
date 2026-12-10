@@ -416,7 +416,7 @@ pub(crate) fn ins_insert(replace_state: c_int) {
 /// and `INS_AT_EOL` remembers whether the cursor was past the last character
 /// so it can be put back there.
 pub(crate) fn ins_ctrl_o() {
-    RESTART_V_ISUAL_SELECT.set(0);
+    VISUAL_RESTART_SELECT.set(0);
     RESTART_EDIT.set(if STATE.get() & VREPLACE_FLAG != 0 {
         Key::ascii(b'V')
     } else if STATE.get() & REPLACE_FLAG != 0 {

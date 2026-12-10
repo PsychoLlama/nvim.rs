@@ -40,6 +40,7 @@ use crate::insexpand::{ctrl_x_mode_not_defined_yet, ins_compl_active};
 use crate::log::{LOG_DEBUG, LOGLVL_DBG, logmsg};
 use crate::message::state::NEED_WAIT_RETURN;
 use crate::message_fmt::{msg_bytes, msg_cstr};
+use crate::normal::VISUAL_RESTART_SELECT;
 use crate::normal::{
     NormalState, normal_check, normal_execute, visual_active, visual_mode, visual_select,
 };
@@ -49,8 +50,7 @@ use crate::os::input::{
     InputEvents, input_available, input_get, main_loop_has_events, os_breakcheck,
 };
 use crate::state::mode::{
-    EXMODE_ACTIVE, FINISH_OP, LAST_MODE, MOTION_FORCE, RESTART_EDIT, RESTART_V_ISUAL_SELECT, STATE,
-    VIRTUAL_OP,
+    EXMODE_ACTIVE, FINISH_OP, LAST_MODE, MOTION_FORCE, RESTART_EDIT, STATE, VIRTUAL_OP,
 };
 use crate::terminal::{TerminalState, terminal_check, terminal_execute};
 use crate::ui::ui_flush;
@@ -478,7 +478,7 @@ pub fn get_mode() -> ModeName {
         visual_active: visual_active(),
         visual_select: visual_select(),
         visual_mode: visual_mode().raw(),
-        restart_visual_select: RESTART_V_ISUAL_SELECT.get() != 0,
+        restart_visual_select: VISUAL_RESTART_SELECT.get() != 0,
         terminal_buffer: Buf::current().terminal().is_some(),
         finish_op: FINISH_OP.get(),
         motion_force: MOTION_FORCE.get(),

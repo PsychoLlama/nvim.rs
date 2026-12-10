@@ -493,7 +493,7 @@ pub(crate) fn get_op_vcol(op: &mut OpArg, redo_visual_vcol: ColNr, initial: bool
 
     let (start, _, end) = getvvcol(Win::current(), &mut op.start);
     (op.start_vcol, op.end_vcol) = (start, end);
-    if !REDO_V_ISUAL_BUSY.get() {
+    if !REDO_VISUAL_BUSY.get() {
         let (start, _, end) = getvvcol(Win::current(), &mut op.end);
         op.start_vcol = op.start_vcol.min(start);
         if end > op.end_vcol {
@@ -517,7 +517,7 @@ pub(crate) fn get_op_vcol(op: &mut OpArg, redo_visual_vcol: ColNr, initial: bool
                 .cursor()
                 .set_lnum(Win::current().cursor().lnum() + 1);
         }
-    } else if REDO_V_ISUAL_BUSY.get() {
+    } else if REDO_VISUAL_BUSY.get() {
         op.end_vcol = op.start_vcol + redo_visual_vcol.get() - 1;
     }
 

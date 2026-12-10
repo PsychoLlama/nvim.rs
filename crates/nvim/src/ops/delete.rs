@@ -89,7 +89,7 @@ pub fn op_delete(op: &mut OpArg) -> Result<(), NotDeleted> {
     }
     if visual_select() && op.is_visual {
         // The register given with CTRL-R, zero by default.
-        op.regname = V_ISUAL_SELECT_REG.get();
+        op.regname = VISUAL_SELECT_REG.get();
     }
 
     mb_adjust_opend(op);

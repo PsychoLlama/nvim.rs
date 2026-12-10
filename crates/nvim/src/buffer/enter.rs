@@ -45,6 +45,7 @@ use crate::message::{
     E_NO_WRITE_SINCE_LAST_CHANGE_ADD_BANG_TO_OVERRIDE,
 };
 use crate::r#move::WinValid;
+use crate::normal::VISUAL_RESELECT;
 use crate::normal::visual_active;
 use crate::option::buf_copy_options;
 use crate::option::defs::ShmFlag;
@@ -54,7 +55,7 @@ use crate::os::state::LAST_CHDIR_REASON;
 use crate::spell::parse_spelllang;
 use crate::startup::starting;
 use crate::state::MODE_INSERT;
-use crate::state::mode::{STATE, V_ISUAL_RESELECT};
+use crate::state::mode::STATE;
 use crate::terminal::check_buf_terminal_size;
 use crate::types::{CmdModFlags, ColNr, LineNr, OptInt, TypVal, VarLock};
 use crate::undo::u_sync;
@@ -189,7 +190,7 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     remember_altfpos(win); // remember curpos
 
     // Don't restart Select mode after switching to another buffer.
-    V_ISUAL_RESELECT.set(0);
+    VISUAL_RESELECT.set(0);
 
     // close_windows() or apply_autocmds() may change curbuf and wipe out "buf"
     let prevbuf = Buf::current();

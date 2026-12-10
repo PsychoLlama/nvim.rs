@@ -21,6 +21,7 @@ use crate::mbyte::{cells_at, show_utf8, utf_find_illegal};
 use crate::memline::{Lines, goto_byte};
 use crate::message::show_sb_text;
 use crate::mouse::do_mouse;
+use crate::normal::VISUAL_RESELECT;
 use crate::normal::{
     adjust_for_sel, check_clear_op, check_clear_op_quit, check_text_locked, clear_op_beep,
     invoke_edit, nv_addsub, nv_edit, nv_gd, nv_gomark, nv_goto, nv_gotofile, nv_gv_cmd, nv_ident,
@@ -31,7 +32,6 @@ use crate::ops::{OpType, cursor_pos_info};
 use crate::os::libc::int64_t;
 use crate::plines::linetabsize;
 use crate::search::{BACKWARD, FORWARD, current_search};
-use crate::state::mode::V_ISUAL_RESELECT;
 use crate::state::virtual_active;
 use crate::textobject::bckend_word;
 use crate::types::{ColNr, LineNr};
@@ -314,7 +314,7 @@ pub(crate) fn nv_g_cmd(cmd_arg: &mut CmdArg) {
         // `gv`: reselect the previous selection.
         Some(b'v') => nv_gv_cmd(cmd_arg),
         // `gV`: do not reselect it after the next Select-mode edit.
-        Some(b'V') => V_ISUAL_RESELECT.set(0),
+        Some(b'V') => VISUAL_RESELECT.set(0),
         Some(b'h' | b'H' | CTRL_H) => nv_g_select(cmd_arg),
         // `gn`/`gN`: select the next/previous match of the last search.
         Some(b'N' | b'n') => {

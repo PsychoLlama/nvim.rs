@@ -33,11 +33,11 @@ use crate::mouse::state::{
     MOUSE_COL, MOUSE_DRAGGING, MOUSE_PAST_BOTTOM, MOUSE_PAST_EOL, MOUSE_ROW,
 };
 use crate::r#move::WinValid;
+use crate::normal::VISUAL_RESELECT;
 use crate::normal::{
     end_visual_mode, may_start_select, set_visual_active, set_visual_anchor, visual_active,
 };
 use crate::option::vars::p_smd;
-use crate::state::mode::V_ISUAL_RESELECT;
 use crate::winlayer::graph::{CMDWIN_TYPE, CMDWIN_WIN};
 
 // What the last event that could move focus landed on.  A drag or a release
@@ -494,7 +494,7 @@ fn move_cursor_there(
     if flags & MOUSE_MAY_VIS != 0 && !visual_active() {
         set_visual_anchor(old_cursor);
         set_visual_active(true);
-        V_ISUAL_RESELECT.set(1);
+        VISUAL_RESELECT.set(1);
         // If 'selectmode' contains "mouse", start Select mode.
         may_start_select(Key::ascii(b'o'));
         setmouse();

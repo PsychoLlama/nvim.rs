@@ -25,6 +25,7 @@ use crate::getchar::beep_flush;
 use crate::getchar::state::MOD_MASK;
 use crate::mark::setpcmark;
 use crate::mbyte::{cluster_len, mb_adjust_cursor};
+use crate::normal::VISUAL_SELECT_EXCLU_ADJ;
 use crate::normal::defs::{CmdArg, Outcome};
 use crate::normal::{
     TAB, adjust_for_sel, clear_op_beep, may_fold_open, nv_page, unadjust_for_sel, visual_active,
@@ -41,7 +42,7 @@ use crate::plines::{linetabsize, plines_win, win_get_fill};
 use crate::pos::lt;
 use crate::quickfix::qf_view_result;
 use crate::search::{BACKWARD, FORWARD, findmatch, searchc};
-use crate::state::mode::{INS_AT_EOL, RESTART_EDIT, V_ISUAL_SELECT_EXCLU_ADJ};
+use crate::state::mode::{INS_AT_EOL, RESTART_EDIT};
 use crate::state::virtual_active;
 use crate::textobject::{bck_word, end_word, findpar, findsent, fwd_word};
 use crate::types::{ColNr, Direction, LineNr};
@@ -526,7 +527,7 @@ pub(crate) fn nv_csearch(cmd_arg: &mut CmdArg) {
     if P_SEL.first_byte() == b'e'
         && visual_active()
         && visual_mode().is_char()
-        && V_ISUAL_SELECT_EXCLU_ADJ.get()
+        && VISUAL_SELECT_EXCLU_ADJ.get()
     {
         unadjust_for_sel();
         cursor_dec = true;

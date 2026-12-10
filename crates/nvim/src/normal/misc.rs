@@ -24,6 +24,7 @@ use crate::getchar::{
 use crate::help::open_help;
 use crate::message::state::DID_EMSG;
 use crate::message::{msg, msg_ext_set_trigger};
+use crate::normal::VISUAL_RESTART_SELECT;
 use crate::normal::defs::{CmdArg, Outcome};
 use crate::normal::{
     check_clear_op, check_clear_op_quit, clear_op, clear_op_beep, end_visual_mode, nv_left,
@@ -32,7 +33,7 @@ use crate::normal::{
 use crate::ops::OpType;
 use crate::options::OPT_BO_FLAG_ESC;
 use crate::os::cshim::gettext;
-use crate::state::mode::{FINISH_OP, RESTART_EDIT, RESTART_V_ISUAL_SELECT};
+use crate::state::mode::{FINISH_OP, RESTART_EDIT};
 use crate::state::{may_trigger_modechanged, state_handle_k_event};
 use crate::syntax::{cur_syn_block, syn_stack_free_all};
 use crate::ui::vim_beep;
@@ -166,7 +167,7 @@ pub(crate) fn nv_ctrlo(cmd_arg: &mut CmdArg) {
         may_trigger_modechanged();
         showmode();
         // 2 means "one command, then back to Select mode".
-        RESTART_V_ISUAL_SELECT.set(2);
+        VISUAL_RESTART_SELECT.set(2);
     } else {
         // A backwards jump is a negative count to the same handler `CTRL-I`
         // uses forwards.
@@ -281,7 +282,7 @@ pub(crate) fn nv_event(cmd_arg: &mut CmdArg) {
     // An event's callback is not a safe point for a collection: it may be
     // holding values the marker cannot see.
     MAY_GARBAGE_COLLECT.set(false);
-    let may_restart = !RESTART_EDIT.get().is_nul() || RESTART_V_ISUAL_SELECT.get() != 0;
+    let may_restart = !RESTART_EDIT.get().is_nul() || VISUAL_RESTART_SELECT.get() != 0;
     state_handle_k_event();
     FINISH_OP.set(false);
     if may_restart {

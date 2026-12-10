@@ -2263,7 +2263,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/move/page.rs::Saved": "value",
     "crates/nvim/src/normal/showcmd.rs::ShowCmd": "value",
     "crates/nvim/src/normal/visual.rs::VisualSelection": "value",
-    "crates/nvim/src/normal/visual.rs::VisualState": "value",
+    "crates/nvim/src/normal/visual.rs::VisualExtent": "value",
     "crates/nvim/src/ops/mod.rs::RedoVisual": "value",
     "crates/nvim/src/option/check.rs::BinSave": "value",
     "crates/nvim/src/popupmenu/state.rs::PumWant": "value",

@@ -124,6 +124,7 @@ use crate::r#move::{
     scrollup_clamp, set_topline, update_curswant, update_topline, validate_cursor,
     validate_cursor_col, validate_virtcol,
 };
+use crate::normal::VISUAL_RESTART_SELECT;
 use crate::normal::{
     add_to_showcmd, add_to_showcmd_c, clear_showcmd, do_check_scrollbind, end_visual_mode,
     start_selection,
@@ -160,8 +161,8 @@ use crate::search::{BACKWARD, FORWARD};
 use crate::spell::SPELL_REDRAW_LNUM;
 use crate::state::mode::{
     EDIT_SUBMODE_EXTRA, FORCE_RESTART_EDIT, INS_AT_EOL, KM_STARTSEL, NEED_START_INSERTMODE,
-    NO_ABBR, OLD_INDENT, ORIG_LINE_COUNT, REPLACE_OFFSET, RESTART_EDIT, RESTART_V_ISUAL_SELECT,
-    STATE, VR_LINES_CHANGED, WHERE_PASTE_STARTED,
+    NO_ABBR, OLD_INDENT, ORIG_LINE_COUNT, REPLACE_OFFSET, RESTART_EDIT, STATE, VR_LINES_CHANGED,
+    WHERE_PASTE_STARTED,
 };
 use crate::state::{
     MODE_CMDLINE, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL, MODE_REPLACE, MODE_VREPLACE, ModeState,

@@ -26,9 +26,10 @@ use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_docmd::state::SaveState;
 use crate::ex_docmd::{exec_normal_cmd, restore_current_state, save_current_state};
 use crate::getchar::ins_typebuf;
+use crate::normal::VISUAL_RESELECT;
 use crate::normal::{VisualMode, set_visual_active, set_visual_anchor, set_visual_mode};
 use crate::runtime::state::CURRENT_SCTX;
-use crate::state::mode::{RESTART_EDIT, STATE, V_ISUAL_RESELECT};
+use crate::state::mode::{RESTART_EDIT, STATE};
 use crate::state::{MODE_CMDLINE, MODE_INSERT, MODE_TERMINAL, MODE_VISUAL, get_real_state};
 use crate::types::{Buffer, ColNr, ExArg, Failed, LineNr, Pos};
 use crate::winlayer::Win;
@@ -136,7 +137,7 @@ fn select_range(line1: LineNr, line2: LineNr) {
     };
 
     set_visual_active(true);
-    V_ISUAL_RESELECT.set(1);
+    VISUAL_RESELECT.set(1);
     check_cursor_now();
     set_visual_anchor(Win::current().w_cursor());
     Win::current().set_w_cursor(end);

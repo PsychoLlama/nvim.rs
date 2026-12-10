@@ -52,6 +52,7 @@ use crate::message::{emsg, iemsg};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::mouse::{MousePos, comp_pos, find_win_inner, is_mouse_key};
 use crate::r#move::validate_cursor;
+use crate::normal::VISUAL_RESELECT;
 use crate::normal::defs::OpArg;
 use crate::normal::{add_to_showcmd, normal_cmd, pop_showcmd, push_showcmd};
 use crate::option::vars::{
@@ -62,8 +63,7 @@ use crate::os::cshim::gettext;
 use crate::os::input::{input_available, input_get, line_breakcheck, os_breakcheck};
 use crate::os::libc::{ptrdiff_t, size_t, uint8_t, uint64_t};
 use crate::state::mode::{
-    EXMODE_ACTIVE, FINISH_OP, PENDING_EXMODE_ACTIVE, REDO_V_ISUAL_BUSY, RESTART_EDIT, STATE,
-    V_ISUAL_RESELECT,
+    EXMODE_ACTIVE, FINISH_OP, PENDING_EXMODE_ACTIVE, REDO_VISUAL_BUSY, RESTART_EDIT, STATE,
 };
 use crate::state::{
     MODE_ASKMORE, MODE_CMDLINE, MODE_HITRETURN, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL,
