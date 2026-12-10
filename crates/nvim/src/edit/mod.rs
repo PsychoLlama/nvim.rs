@@ -71,15 +71,6 @@ use crate::ex_docmd::{do_cmdline_cmd, expr_map_locked};
 use crate::fileio::check_timestamps;
 use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
 use crate::fold::{fold_check_close, fold_open_cursor, fold_update_after_insert};
-use crate::getchar::state::{
-    GOT_INT, KEY_STUFFED, KEY_TYPED, MOD_MASK, REG_RECORDING, VGETC_BUSY, test_disable_char_avail,
-};
-use crate::getchar::{
-    append_to_redobuff, append_to_redobuff_char, append_to_redobuff_literally,
-    append_to_redobuff_number, char_avail, get_inserted, map_execute_lua, merge_mod_mask,
-    paste_repeat, plain_vgetc, reset_redobuff, start_redo_ins, stop_redo_ins, stuff_empty,
-    stuff_readbuf_char, stuff_readbuf_len, stuff_redo_readbuf, vgetc, vpeekc, vungetc,
-};
 use crate::global_cell::state_record;
 use crate::grid::{
     grid_line_flush, grid_line_getchar, grid_line_put_schar, grid_line_puts, grid_line_start,
@@ -92,6 +83,15 @@ use crate::indent::{
     may_do_si,
 };
 use crate::indent_c::{cindent_on, do_c_expr_indent, in_cinkeys};
+use crate::input::state::{
+    GOT_INT, KEY_STUFFED, KEY_TYPED, MOD_MASK, REG_RECORDING, VGETC_BUSY, test_disable_char_avail,
+};
+use crate::input::{
+    append_to_redobuff, append_to_redobuff_char, append_to_redobuff_literally,
+    append_to_redobuff_number, char_avail, get_inserted, map_execute_lua, merge_mod_mask,
+    paste_repeat, plain_vgetc, reset_redobuff, start_redo_ins, stop_redo_ins, stuff_empty,
+    stuff_readbuf_char, stuff_readbuf_len, stuff_redo_readbuf, vgetc, vpeekc, vungetc,
+};
 use crate::insexpand::{
     check_compl_option, compl_status_clear, compl_status_local, ctrl_x_mode_cmdline,
     ctrl_x_mode_dictionary, ctrl_x_mode_files, ctrl_x_mode_function, ctrl_x_mode_line_or_eval,

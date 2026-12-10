@@ -15,7 +15,7 @@
 use crate::autocmd::defs::AutoEvent;
 use crate::cstr;
 use crate::fileio::{EOL_DOS, FileOffset, READ_NEW};
-use crate::getchar::{FLUSH_TYPEAHEAD, flush_buffers};
+use crate::input::{FLUSH_TYPEAHEAD, flush_buffers};
 use crate::memfile::{BlockNr, MIN_SWAP_PAGE_SIZE};
 use crate::path::EQUAL_FILES;
 use std::borrow::Cow;
@@ -35,9 +35,9 @@ use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
 use crate::fileio::{
     buf_store_file_info, modname, readfile_named, rename_file, temp_name, vim_deltempdir,
 };
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
 use crate::guard::{Allow, Suppress};
+use crate::input::state::GOT_INT;
 use crate::mark::setpcmark;
 use crate::mbyte::{char_at, cluster_len, head_off, mb_adjust_cursor, utf_lengths};
 use crate::memfile::{MFS_ALL, MFS_FLUSH, MFS_STOP, MFS_ZERO, MemFile, MfDirty, mf_close_file};

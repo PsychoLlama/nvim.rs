@@ -18,7 +18,7 @@ use crate::edit::{BeginlineOpts, beginline};
 use crate::ex_cmds::{SUB_NLINES, SUB_NSUBS};
 use crate::ex_docmd::state::GLOBAL_BUSY;
 use crate::ex_docmd::{DoCmdOpts, do_cmdline};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::mark::setpcmark;
 use crate::memline::{ml_clearmarked, ml_firstmarked, ml_setmarked};
 use crate::message::state::{MSG_COL, MSG_DIDOUT, MSG_SCROLLED};

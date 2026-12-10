@@ -8,8 +8,8 @@
 // Unsafe perimeter: the `os/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
+use crate::input::state::GOT_INT;
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::os::cshim::{gettext, tzset};
 use crate::os::env::env_get_bounded;

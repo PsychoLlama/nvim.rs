@@ -21,8 +21,8 @@ use crate::drawscreen::{
     UPD_INVERTED, UPD_VALID, conceal_check_cursor_line, redraw_curbuf_later, showmode,
 };
 use crate::fold::fold_adjust_visual;
-use crate::getchar::{beep_flush, stuff_empty, typeahead};
 use crate::global_cell::{field, state_record};
+use crate::input::{beep_flush, stuff_empty, typeahead};
 use crate::mark::mark_mb_adjustpos;
 use crate::mbyte::cluster_len;
 use crate::message::state::MSG_SILENT;

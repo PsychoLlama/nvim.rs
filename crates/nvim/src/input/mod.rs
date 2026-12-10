@@ -23,7 +23,8 @@ use crate::ex_docmd::update_topline_cursor;
 use crate::ex_getln::state::CMDLINE_STAR;
 use crate::ex_getln::{cmdline_in_use, putcmdline, redrawcmd, redrawcmdline, unputcmdline};
 use crate::fileio::buffered::{FILE_NON_BLOCKING, FILE_READ_ONLY};
-use crate::getchar::state::{
+use crate::global_cell::GlobalCell;
+use crate::input::state::{
     ALLOW_KEYS, BLOCK_REDO, CTRL_C_INTERRUPTS, CURSCRIPT, GOT_INT, GOTCHARS_PENDING, IGNORE_SCRIPT,
     KEY_NOREMAP, KEY_STUFFED, KEY_TYPED, LANGMAP_MAPCHAR, LAST_RECORDED_LEN,
     LAST_VGETC_RECORDED_LEN, MAPPED_CTRL_C, MAPTICK, MOD_MASK, NO_MAPPING, NO_REDUCE_KEYS,
@@ -32,8 +33,7 @@ use crate::getchar::state::{
     TYPEBUF_WAS_EMPTY, TYPEBUF_WAS_FILLED, TYPED_SINCE_SYNC, UNGOT, UngotKey, VGETC_BUSY,
     VGETC_CHAR, VGETC_MOD_MASK, test_disable_char_avail,
 };
-use crate::getchar::state::{FlushBuffers, SaveRedo, TypeaheadSave};
-use crate::global_cell::GlobalCell;
+use crate::input::state::{FlushBuffers, SaveRedo, TypeaheadSave};
 use crate::insexpand::{compl_status_local, ctrl_x_mode_not_default, vim_is_ctrl_x_key};
 use crate::keycodes::{K_SPECIAL, KS_EXTRA, KS_MODIFIER, KS_SPECIAL, KsBytes, encode_key};
 use crate::lua::executor::nlua_execute_on_key;

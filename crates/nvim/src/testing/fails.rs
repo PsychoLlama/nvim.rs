@@ -20,8 +20,8 @@ use crate::eval::typval::{
 use crate::eval::vars::{set_vim_var_string, vim_var_bytes};
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::ex_eval::state::{SUPPRESS_ERRTHROW, TRYLEVEL};
-use crate::getchar::state::GOT_INT;
 use crate::guard::{MsgBump, Suppress};
+use crate::input::state::GOT_INT;
 use crate::memory::{ThinCString, XString};
 use crate::message::state::{
     CALLED_EMSG, DID_EMSG, EMSG_ASSERT_FAILS_CONTEXT, EMSG_ASSERT_FAILS_LNUM,

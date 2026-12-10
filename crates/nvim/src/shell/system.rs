@@ -15,8 +15,8 @@
 
 use crate::cstr;
 use crate::event::libuv_proc::{ChildRun, OutputSink, run_to_exit};
-use crate::getchar::state::GOT_INT;
 use crate::guard::Suppress;
+use crate::input::state::GOT_INT;
 use crate::message::msg_put_ascii;
 use crate::message::msg_str;
 use crate::message::state::{LINES_LEFT, MSG_NO_MORE};

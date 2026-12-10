@@ -75,8 +75,8 @@ use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::MetadataExt as _;
 
 use crate::fileio::FileOffset;
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
+use crate::input::state::GOT_INT;
 use crate::memline::ml_open_file;
 use crate::message::E_SWAPCLOSE;
 use crate::message::{emsg, iemsg};

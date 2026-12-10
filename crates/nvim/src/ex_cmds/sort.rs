@@ -28,7 +28,7 @@ use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
 use crate::extmark::extmark_splice;
 use crate::extmark::{BCount, ExtmarkOp};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::mark::mark_adjust;
 use crate::memline::{Lines, ml_append_cstr, ml_delete};
 use crate::memory::ThinCString;

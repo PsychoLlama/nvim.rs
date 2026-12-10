@@ -14,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::charset::skip;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use core::ffi::c_int;
 use std::ffi::CString;
 

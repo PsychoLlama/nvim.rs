@@ -20,7 +20,7 @@ use std::os::unix::ffi::OsStrExt;
 
 use crate::cstr;
 use crate::fileio::Fgets;
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::mbyte::CONV_NONE;
 use crate::mbyte::canonize;
 use crate::option::vars::p_enc;

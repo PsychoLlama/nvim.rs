@@ -32,9 +32,9 @@ use crate::edit::{
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_eval::state::TRYLEVEL;
 use crate::extmark::extmark_splice_cols;
-use crate::getchar::state::GOT_INT;
 use crate::guard::Suppress;
 use crate::indent_c::in_cinkeys;
+use crate::input::state::GOT_INT;
 use crate::mbyte::{c_char_info, c_cluster_len, c_next_cluster};
 use crate::memline::Lines;
 use crate::memline::ml_replace_owned;

@@ -4,7 +4,8 @@
 //!
 //! stdin is read by libuv through [`ReadStream`], which calls
 //! [`input_read_cb`] with whatever arrived; everything else here is bytes
-//! moving between that callback, a fixed buffer, and `getchar.c`'s typeahead.
+//! moving between that callback, a fixed buffer, and the input engine's typeahead
+//! ([`crate::input`]).
 //!
 //! The buffer is a plain array plus a read and a write offset into it. It is
 //! never a ring: [`input_enqueue_raw`] compacts what is unread back to the
@@ -33,9 +34,9 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::DID_CURSORHOLD;
 use crate::autocmd::{fire_autocmds, trigger_cursorhold};
 use crate::event::rstream::{Arrived, ReadStream};
-use crate::getchar::state::{CTRL_C_INTERRUPTS, GOT_INT, MAPPED_CTRL_C, TYPEBUF_WAS_FILLED};
-use crate::getchar::{before_blocking, typebuf_changed};
 use crate::global_cell::GlobalCell;
+use crate::input::state::{CTRL_C_INTERRUPTS, GOT_INT, MAPPED_CTRL_C, TYPEBUF_WAS_FILLED};
+use crate::input::{before_blocking, typebuf_changed};
 use crate::keycodes::ParseFlags;
 use crate::keycodes::{
     K_SPECIAL, KE_EVENT, KE_FILLER, KE_LEFTMOUSE, KE_MIDDLEMOUSE, KE_MOUSEDOWN, KE_MOUSEMOVE,

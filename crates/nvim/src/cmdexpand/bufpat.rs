@@ -7,9 +7,9 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::getchar::state::GOT_INT;
-use crate::getchar::{char_avail, vpeekc};
 use crate::guard::Suppress;
+use crate::input::state::GOT_INT;
+use crate::input::{char_avail, vpeekc};
 use crate::mbyte::class_in;
 use crate::mbyte::cluster_len;
 use crate::memline::Lines;

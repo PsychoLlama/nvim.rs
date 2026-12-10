@@ -8,7 +8,7 @@ use ::regexp::{CursorAt, Env, Host, Problem};
 use super::{E_PATTERN_USES_MORE_MEMORY_THAN_MAXMEMPATTERN, REG_PREV_SUB};
 use crate::arabic::arabic_combine;
 use crate::charset::{vim_is_ident_char, vim_isfilec, vim_isprintc};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::mark::{MARK_BUF_LOCAL, mark_get};
 use crate::mbyte::{CaseMap, Codepoint};
 use crate::memline::HeldLines;

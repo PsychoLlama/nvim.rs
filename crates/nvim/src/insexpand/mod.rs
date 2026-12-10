@@ -44,15 +44,15 @@ use crate::eval::{callback_call, get_v_event, restore_v_event, set_ref_in_callba
 use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
 use crate::ex_eval::aborting;
 use crate::extmark::{ExtmarkUndoObject, extmark_apply_undo};
-use crate::getchar::state::{GOT_INT, KEY_TYPED, test_disable_char_avail};
-use crate::getchar::{
-    append_to_redobuff_char, append_to_redobuff_literally, char_avail, safe_vgetc, using_script,
-    vgetc, vpeekc, vpeekc_any, vungetc,
-};
 use crate::global_cell::{GlobalCell, state_record};
 use crate::highlight_group::{HLF_COUNT, HLF_E, HLF_R, HLF_W, syn_name2attr};
 use crate::indent::{get_indent, inindent};
 use crate::indent_c::{cindent_on, do_c_expr_indent, in_cinkeys};
+use crate::input::state::{GOT_INT, KEY_TYPED, test_disable_char_avail};
+use crate::input::{
+    append_to_redobuff_char, append_to_redobuff_literally, char_avail, safe_vgetc, using_script,
+    vgetc, vpeekc, vpeekc_any, vungetc,
+};
 use crate::lua::executor::nlua_expand_pat;
 use crate::mbyte::MB_MAXCHAR;
 use crate::mbyte::{UTF8LEN_TAB, c_cluster_len};

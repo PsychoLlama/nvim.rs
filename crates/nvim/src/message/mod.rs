@@ -78,15 +78,6 @@ use crate::ex_eval::cause_errthrow;
 use crate::ex_getln::state::{CMDLINE_WAS_LAST_DRAWN, REDRAWING_CMDLINE};
 use crate::fileio::check_timestamps;
 use crate::fileio::state::NEED_CHECK_TIMESTAMPS;
-use crate::getchar::FLUSH_MINIMAL;
-use crate::getchar::get_keystroke;
-use crate::getchar::state::{
-    GOT_INT, KEY_TYPED, REG_RECORDING, SCRIPTOUT, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
-};
-use crate::getchar::{
-    beep_flush, char_avail, flush_buffers, ins_char_typebuf, safe_vgetc, stuff_empty,
-    typeahead_noflush,
-};
 use crate::global_cell::GlobalCell;
 use crate::grid::defs::GridView;
 use crate::grid::{
@@ -100,6 +91,15 @@ use crate::highlight::state::NEED_HIGHLIGHT_CHANGED;
 use crate::highlight_group::{
     HLF_0, HLF_8, HLF_AT, HLF_E, HLF_M, HLF_MSG, HLF_N, HLF_R, HLF_T, HLF_W, highlight_changed,
     syn_check_group, syn_id2attr,
+};
+use crate::input::FLUSH_MINIMAL;
+use crate::input::get_keystroke;
+use crate::input::state::{
+    GOT_INT, KEY_TYPED, REG_RECORDING, SCRIPTOUT, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
+};
+use crate::input::{
+    beep_flush, char_avail, flush_buffers, ins_char_typebuf, safe_vgetc, stuff_empty,
+    typeahead_noflush,
 };
 use crate::keycodes::KS_MODIFIER;
 use crate::keycodes::{K_SPECIAL, key_notation};

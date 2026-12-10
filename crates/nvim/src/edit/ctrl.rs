@@ -29,8 +29,8 @@ use core::ffi::c_int;
 
 use super::*;
 use crate::ex_docmd::cmdmod_has;
-use crate::getchar::typeahead;
 use crate::guard::{Keys, Suppress};
+use crate::input::typeahead;
 use crate::r#move::WinValid;
 use crate::normal::visual_active;
 use crate::option::cpo_has;

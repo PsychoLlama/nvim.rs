@@ -16,7 +16,7 @@ use core::ffi::c_int;
 use super::{
     MOUSE_FOCUS, MOUSE_LEFT, MOUSE_MAY_STOP_VIS, MOUSE_MAY_VIS, MOUSE_RIGHT, vcols_between,
 };
-use crate::getchar::state::MOD_MASK;
+use crate::input::state::MOD_MASK;
 use crate::normal::{
     VisualMode, set_visual_anchor, set_visual_mode, visual_active, visual_anchor, visual_mode,
 };

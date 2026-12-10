@@ -48,7 +48,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use crate::drawscreen::{UPD_SOME_VALID, redraw_all_later};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::memline::ml_append_buf_terminated;
 use crate::message::{verbose_enter, verbose_leave};
 use crate::message_fmt::{emsg_text, msg_cstr};

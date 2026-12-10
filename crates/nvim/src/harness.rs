@@ -74,7 +74,7 @@ pub(crate) fn primary_device_attr() -> ([u8; 9], usize) {
 pub static starting: GlobalCell<c_int> = GlobalCell::new(2);
 
 /// Whether `char_avail()` answers false regardless of the input
-/// (`getchar::state` re-exports it). Exported as data: the oldtest harness
+/// (`input::state` re-exports it). Exported as data: the oldtest harness
 /// writes it through `test_override('char_avail', ..)` by symbol name.
 #[unsafe(no_mangle)]
 pub static test_disable_char_avail: GlobalCell<bool> = GlobalCell::new(false);

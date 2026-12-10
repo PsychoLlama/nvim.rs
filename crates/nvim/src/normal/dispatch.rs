@@ -23,14 +23,14 @@ use crate::edit::edit;
 use crate::eval::vars::{set_reg_var, set_vcount};
 use crate::ex_docmd::do_sleep;
 use crate::fold::fold_open_cursor;
-use crate::getchar::state::{
+use crate::guard::{Allow, Keys, Suppress};
+use crate::input::state::{
     KEY_STUFFED, KEY_TYPED, MOD_MASK, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
 };
-use crate::getchar::{
+use crate::input::{
     beep_flush, gotchars_ignore, ins_char_typebuf, plain_vgetc, readbuf1_empty, stuff_empty,
     typeahead, ungetchars, vpeekc, vungetc,
 };
-use crate::guard::{Allow, Keys, Suppress};
 use crate::keycodes::ModMask;
 use crate::keycodes::{SpecialKey, simplify_mod_mask};
 use crate::mapping::langmap_char;
@@ -65,7 +65,7 @@ use crate::ui::{ui_cursor_shape, ui_cursor_shape_no_check_conceal, ui_flush};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{c_int, c_uint};
 
-use crate::getchar::{
+use crate::input::{
     append_to_redobuff, append_to_redobuff_char, append_to_redobuff_number, reset_redobuff,
 };
 use crate::r#move::{do_check_cursorbind, validate_cursor};

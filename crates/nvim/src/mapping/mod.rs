@@ -49,11 +49,11 @@ use crate::eval::userfunc::find_func;
 use crate::eval::vars::set_vim_var_char;
 use crate::eval::{eval_to_string, last_set_msg};
 use crate::ex_cmds::check_secure;
-use crate::getchar::noremap_keys;
-use crate::getchar::state::{GOT_INT, LANGMAP_MAPCHAR, MAPPED_CTRL_C};
 use crate::global_cell::GlobalCell;
 use crate::guard::SECURE;
 use crate::highlight_group::HLF_8;
+use crate::input::noremap_keys;
+use crate::input::state::{GOT_INT, LANGMAP_MAPCHAR, MAPPED_CTRL_C};
 use crate::keycodes::{
     K_SPECIAL, escape_char, escape_k_special, key_notation, replace_termcodes,
     replace_termcodes_simplified, unescape_k_special, unescape_k_special_in_place,
@@ -104,7 +104,7 @@ mod abbrev;
 pub use self::abbrev::*;
 mod langmap;
 pub use self::langmap::*;
-pub use crate::getchar::MAXMAPLEN;
+pub use crate::input::MAXMAPLEN;
 /// The `:map` arguments being parsed, and the owner of everything a parse
 /// allocates.
 ///
@@ -348,7 +348,7 @@ pub struct MapBlock {
     /// Whether this is the `<C-H>`-style simplified half of a pair.
     pub(crate) m_simplified: bool,
     /// `Remap::Yes`, `Remap::No` or `Remap::Script`.
-    pub(crate) m_noremap: crate::getchar::Remap,
+    pub(crate) m_noremap: crate::input::Remap,
     pub(crate) m_silent: bool,
     pub(crate) m_nowait: bool,
     pub(crate) m_expr: bool,

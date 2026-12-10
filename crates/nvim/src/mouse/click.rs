@@ -19,7 +19,7 @@ use crate::cstr;
 use crate::drawscreen::{UPD_INVERTED, UPD_VALID, redraw_curbuf_later, setcursor, update_screen};
 use crate::eval::call_vim_function;
 use crate::eval::typval::tv_clear;
-use crate::getchar::state::MOD_MASK;
+use crate::input::state::MOD_MASK;
 use crate::menu::show_popupmenu;
 use crate::mouse::state::{MOUSE_GRID, MOUSE_ROW};
 use crate::normal::{visual_active, visual_anchor, visual_mode};

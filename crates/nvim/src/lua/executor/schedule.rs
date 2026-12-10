@@ -12,9 +12,9 @@ use core::ffi::c_int;
 
 use super::{IN_FAST_CALLBACK, fast_api_refusal, nlua_error, nlua_pcall, with_main_stack};
 use crate::eval::funcs::find_builtin;
-use crate::getchar::state::GOT_INT;
-use crate::getchar::vgetc;
 use crate::guard::Allow;
+use crate::input::state::GOT_INT;
+use crate::input::vgetc;
 use crate::lua::refs::StackRefs;
 use crate::types::LuaRef;
 use crate::ui::state::UI_EVENT_NS_ID;

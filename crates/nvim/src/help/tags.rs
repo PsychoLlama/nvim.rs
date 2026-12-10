@@ -25,7 +25,7 @@
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
 use crate::cmdexpand::defs::{Expand, ExpandContext};
 use crate::cmdexpand::{WildMode, WildOpts, expand_one};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::memory::XString;
 use crate::message::{E_FNAMETOOLONG, IOSIZE, emsg};
 use crate::message_fmt::msg_bytes;

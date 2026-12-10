@@ -41,7 +41,6 @@ use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, redraw_curbuf_later, redr
 use crate::eval::vars::{do_unlet, set_internal_string_var, var_string_value};
 use crate::ex_docmd::{do_cmdline_cmd, ends_excmd, separate_nextcmd};
 use crate::fold::{fold_update_all, foldmethod_is_syntax};
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
 use crate::highlight::state::{INCLUDE_DEFAULT, INCLUDE_LINK, INCLUDE_NONE};
 use crate::highlight_group::MAX_HL_ID;
@@ -50,6 +49,7 @@ use crate::highlight_group::{
     syn_id2name, syn_list_header, syn_name2id, syn_name2id_bytes,
 };
 use crate::indent_c::find_start_comment;
+use crate::input::state::GOT_INT;
 use crate::mbyte::strcmp_ic_in;
 use crate::memline::{Lines, ml_get_buf_len};
 use crate::message::state::MSG_COL;

@@ -47,8 +47,8 @@ use crate::ex_getln::{curbuf_locked, text_locked, text_locked_msg};
 use crate::fileio::check_timestamps;
 use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
 use crate::fold::{fold_adjust_visual, fold_check_close, fold_open_cursor, has_any_folding};
-use crate::getchar::state::{GOT_INT, KEY_TYPED, MOD_MASK, REG_EXECUTING, REG_RECORDING};
-use crate::getchar::{char_avail, readbuf1_empty, safe_vgetc, stuff_empty, typeahead, vgetc};
+use crate::input::state::{GOT_INT, KEY_TYPED, MOD_MASK, REG_EXECUTING, REG_RECORDING};
+use crate::input::{char_avail, readbuf1_empty, safe_vgetc, stuff_empty, typeahead, vgetc};
 use crate::message::state::{
     DID_EMSG, DID_WAIT_RETURN, EMSG_ON_DISPLAY, EMSG_SILENT, IN_ASSERT_FAILS, KEEP_MSG,
     KEEP_MSG_HL_ID, MSG_DIDANY, MSG_DIDOUT, MSG_HIST_OFF, MSG_NOWAIT, MSG_SCROLL, MSG_SILENT,

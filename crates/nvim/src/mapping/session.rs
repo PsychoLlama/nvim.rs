@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::cstr;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use crate::keycodes::ModMask;
 use crate::keycodes::{KE_SNR, key_unescape};
 use crate::mbyte::{char_at, unescape_at};

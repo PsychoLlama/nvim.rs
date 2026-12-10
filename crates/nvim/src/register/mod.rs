@@ -46,16 +46,16 @@ use crate::ex_getln::cmdline_paste_str;
 use crate::extmark::BCount;
 use crate::extmark::{extmark_splice, extmark_splice_cols};
 use crate::file_search::file_name_at_cursor;
-use crate::getchar::state::{
-    GOT_INT, PENDING_END_REG_EXECUTING, REG_EXECUTING, REG_RECORDED, REG_RECORDING,
-};
-use crate::getchar::{
-    append_to_redobuff_char, beep_flush, get_recorded, ins_typebuf, stuff_readbuf,
-    stuff_readbuf_char, stuffescaped,
-};
 use crate::global_cell::GlobalCell;
 use crate::highlight_group::HLF_8;
 use crate::indent::{get_indent, preprocs_left, set_indent};
+use crate::input::state::{
+    GOT_INT, PENDING_END_REG_EXECUTING, REG_EXECUTING, REG_RECORDED, REG_RECORDING,
+};
+use crate::input::{
+    append_to_redobuff_char, beep_flush, get_recorded, ins_typebuf, stuff_readbuf,
+    stuff_readbuf_char, stuffescaped,
+};
 use crate::insexpand::{ins_compl_delete, ins_compl_preinsert_effect};
 use crate::keycodes::{escape_k_special, unescape_k_special_in_place};
 use crate::mark::mark_adjust;

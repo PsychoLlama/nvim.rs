@@ -34,11 +34,11 @@ use crate::ex_eval::{
     exception_state_restore, exception_state_save, report_pending, update_force_abort,
 };
 use crate::ex_getln::{ui_ext_cmdline_block_append, ui_ext_cmdline_block_leave};
-use crate::getchar::state::SaveRedo;
-use crate::getchar::state::{GOT_INT, KEY_TYPED};
-use crate::getchar::{restore_redobuff, save_redobuff};
 use crate::global_cell::GlobalCell;
 use crate::guard::SANDBOX;
+use crate::input::state::SaveRedo;
+use crate::input::state::{GOT_INT, KEY_TYPED};
+use crate::input::{restore_redobuff, save_redobuff};
 use crate::insexpand::ins_compl_active;
 use crate::lua::executor::{release_luaref, typval_exec_lua_callable};
 use crate::message::state::{

@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::cmdexpand::defs::Candidate;
-use crate::getchar::typeahead;
+use crate::input::typeahead;
 use crate::memory::XString;
 use crate::option::defs::OptionSetFlags;
 use crate::option::vars::P_EI;

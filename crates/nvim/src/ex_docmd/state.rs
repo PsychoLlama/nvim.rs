@@ -15,8 +15,8 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::getchar::state::TypeaheadSave;
 use crate::global_cell::{GlobalCell, state_record};
+use crate::input::state::TypeaheadSave;
 use crate::memory::XString;
 use crate::types::Key;
 use crate::types::{CmdMod, CmdModFlags};

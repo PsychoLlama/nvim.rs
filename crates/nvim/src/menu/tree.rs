@@ -12,12 +12,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::getchar::Remap;
+use crate::input::Remap;
 use core::ffi::{CStr, c_int};
 
 use super::*;
-use crate::getchar::state::GOT_INT;
 use crate::highlight_group::{HLF_8, HLF_D};
+use crate::input::state::GOT_INT;
 use crate::message::E_MENU_ONLY_EXISTS_IN_ANOTHER_MODE;
 use crate::message::{
     msg_display, msg_display_keys, msg_outnum, msg_putchar, msg_str, msg_str_hl, msg_title,

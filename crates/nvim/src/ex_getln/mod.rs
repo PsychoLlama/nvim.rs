@@ -57,14 +57,14 @@ use crate::ex_eval::aborting;
 use crate::ex_getln::state::{CMDLINE_STAR, CMDLINE_WAS_LAST_DRAWN, CMDPREVIEW, REDRAWING_CMDLINE};
 use crate::ex_getln::state::{CmdBuff, CmdRedraw, CmdlineColorChunk, CmdlineInfo, ColoredCmdline};
 use crate::extmark::extmark_clear;
-use crate::getchar::state::{GOT_INT, KEY_STUFFED, KEY_TYPED, MOD_MASK};
-use crate::getchar::{
-    beep_flush, char_avail, ins_typebuf, map_execute_lua, plain_vgetc, stuff_empty, stuff_readbuf,
-    stuff_readbuf_char, stuff_readbuf_one_line, vgetc, vpeekc, vpeekc_any, vungetc,
-};
 use crate::global_cell::GlobalCell;
 use crate::guard::{ALLBUF_LOCK, TEXTLOCK};
 use crate::highlight_group::{HLF_E, syn_id2attr, syn_name2id};
+use crate::input::state::{GOT_INT, KEY_STUFFED, KEY_TYPED, MOD_MASK};
+use crate::input::{
+    beep_flush, char_avail, ins_typebuf, map_execute_lua, plain_vgetc, stuff_empty, stuff_readbuf,
+    stuff_readbuf_char, stuff_readbuf_one_line, vgetc, vpeekc, vpeekc_any, vungetc,
+};
 use crate::keycodes::KS_EXTRA;
 use crate::keycodes::{K_SPECIAL, key_notation};
 use crate::mapping::{add_map, check_abbr, map_to_exists_mode};

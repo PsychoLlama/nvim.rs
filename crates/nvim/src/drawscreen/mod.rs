@@ -38,8 +38,6 @@ use crate::ex_getln::state::CMDLINE_WAS_LAST_DRAWN;
 use crate::ex_getln::{cmdline_screen_cleared, compute_cmdrow, redrawcmdline};
 use crate::fold::FoldInfo;
 use crate::fold::{fold_info, foldmethod_is_syntax, has_any_folding};
-use crate::getchar::char_avail;
-use crate::getchar::state::{GOT_INT, KEY_TYPED, REG_RECORDING};
 use crate::global_cell::GlobalCell;
 use crate::grid::{
     default_grid_ref, default_gridview, grid_adjust, grid_alloc, grid_clear, grid_del_lines,
@@ -55,6 +53,8 @@ use crate::highlight::{
 use crate::highlight_group::{
     HLF_AT, HLF_C, HLF_CM, HLF_COUNT, HLF_EOB, HLF_FC, HLF_MSG, HLF_N, HLF_SC, highlight_changed,
 };
+use crate::input::char_avail;
+use crate::input::state::{GOT_INT, KEY_TYPED, REG_RECORDING};
 use crate::insexpand::ins_compl_show_pum;
 use crate::r#match::prepare_search_hl;
 use crate::mbyte::{c_cells_at, c_char_info};

@@ -11,7 +11,7 @@ use super::*;
 use crate::ascii::CTRL_C;
 use crate::charset::is_word_at;
 use crate::ex_docmd::sourcing_lnum;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use crate::lua::executor::nlua_set_sctx;
 use crate::mapping::{MapTables, MapTwin};
 use crate::message::msg_put_ascii;

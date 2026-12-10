@@ -10,7 +10,7 @@
 --                              <expr>/<silent>/<nowait>/<buffer>/<script>/
 --                              <unique>/<Plug>/<Cmd> flags, langmap and
 --                              the abbreviation half.
---   getchar    getchar.rs   -- vgetorpeek/vgetc/handle_mapping: the
+--   getchar    input/       -- vgetorpeek/vgetc/handle_mapping: the
 --                              'timeout'/'ttimeout'/'timeoutlen'/
 --                              'ttimeoutlen' matrix over an ambiguous
 --                              mapping, feedkeys()'s mode letters,
@@ -706,7 +706,7 @@ section('map-api', function()
 end)
 
 -- =====================================================================
--- 4. mapping.rs / getchar.rs -- what the keys actually do.
+-- 4. mapping.rs / input/ -- what the keys actually do.
 --
 -- Resolution, not timing: every case here has enough input queued that
 -- `vgetorpeek` never has to wait, so the answers are the same whether
@@ -884,7 +884,7 @@ section('keycodes', function()
 end)
 
 -- =====================================================================
--- 6. getchar.rs -- getchar()/getcharstr()/getcharmod().
+-- 6. input/ -- getchar()/getcharstr()/getcharmod().
 --
 -- Fed from a typeahead queued with feedkeys(..., 'nt') in the same Lua
 -- chunk: nothing is running the normal-mode loop here, so the queue
@@ -951,7 +951,7 @@ section('getchar', function()
 end)
 
 -- =====================================================================
--- 7. getchar.rs -- recording, replay, :normal and re-entry.
+-- 7. input/ -- recording, replay, :normal and re-entry.
 -- =====================================================================
 section('record', function()
   keycase('record-simple', {}, 'qqiZZ<Esc>q', { regs = { 'q' } })
@@ -980,7 +980,7 @@ section('record', function()
 end)
 
 -- =====================================================================
--- 8. getchar.rs -- feedkeys()'s mode letters.
+-- 8. input/ -- feedkeys()'s mode letters.
 --
 -- 'n' 't' 'x' 'i' '!' 'm' 'L' and the combinations that matter.  Cases
 -- without 'x' leave the keys queued, so each is followed by an explicit

@@ -20,7 +20,7 @@ use crate::charset::is_word_at;
 use crate::cstr;
 use crate::drawscreen::state::CLEAR_CMDLINE;
 use crate::fold::fold_open_cursor;
-use crate::getchar::state::KEY_TYPED;
+use crate::input::state::KEY_TYPED;
 use crate::mark::setpcmark;
 use crate::mbyte::{class_in, cluster_len, head_off};
 use crate::memline::Lines;

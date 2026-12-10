@@ -16,7 +16,7 @@
 use crate::buffer::find_buf;
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::state::{GLOBAL_BUSY, LISTCMD_BUSY};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::memory::XString;
 use crate::message::{
     message_filtered, msg_display, msg_display_bytes, msg_ext_set_kind, msg_str, msg_title,

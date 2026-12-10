@@ -21,8 +21,8 @@ use crate::edit::{
     oneright,
 };
 use crate::eval::prompt_invoke_callback;
-use crate::getchar::beep_flush;
-use crate::getchar::state::MOD_MASK;
+use crate::input::beep_flush;
+use crate::input::state::MOD_MASK;
 use crate::mark::setpcmark;
 use crate::mbyte::{cluster_len, mb_adjust_cursor};
 use crate::normal::VISUAL_SELECT_EXCLU_ADJ;

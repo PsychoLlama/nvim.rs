@@ -14,12 +14,12 @@
 //! # One record
 //!
 //! Upstream declares these as `EXTERN`s in `globals.h` and statics in
-//! `getchar.c`. They are one [`GetcharState`] here, behind one cell, with a
+//! `input.c` (`getchar.c` before upstream renamed it). They are one [`GetcharState`] here, behind one cell, with a
 //! `const` selector per field under the old name -- see
 //! [`state_record`] for the access rules.
-//! The fields below the editor-wide ones are `getchar/`'s own: the key
+//! The fields below the editor-wide ones are `input/`'s own: the key
 //! `vungetc` put back ([`UngotKey`]), the half-assembled keys `gotchars` and
-//! the 'showcmd' echo are holding, and the counters the `getchar.c` statics
+//! the 'showcmd' echo are holding, and the counters the `input.c` statics
 //! were.
 //!
 //! What stays a cell of its own: the five key buffers and the typeahead
@@ -32,8 +32,8 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::GotcharsState;
-use crate::getchar::{KeyBuffer, TypeAhead};
 use crate::global_cell::{GlobalCell, state_record};
+use crate::input::{KeyBuffer, TypeAhead};
 use crate::keycodes::ModMask;
 use crate::os::fs::CFile;
 use crate::os::libc::{size_t, uint8_t};

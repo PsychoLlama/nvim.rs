@@ -31,7 +31,7 @@ use super::*;
 use crate::charset::{strsize, trans_characters_in};
 use crate::drawscreen::redrawing;
 use crate::drawscreen::state::NEED_MAKETITLE;
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::mbyte::cp_bounds;
 use crate::memory::XString;
 use crate::message::IOSIZE;

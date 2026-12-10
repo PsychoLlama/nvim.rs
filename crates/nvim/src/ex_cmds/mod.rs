@@ -44,8 +44,8 @@ use crate::eval::typval::{NumBuf, list_find_str, list_iter, list_len};
 use crate::eval::vars::get_vim_var_list_handle;
 use crate::ex_docmd::state::CMDMOD;
 use crate::extmark::BCount;
-use crate::getchar::state::GOT_INT;
 use crate::guard::{SANDBOX, SECURE};
+use crate::input::state::GOT_INT;
 use crate::message::state::{MSG_SCROLL, QUIT_MORE};
 use crate::message::{E_CURDIR, E_INTERR, E_SANDBOX};
 use crate::message::{

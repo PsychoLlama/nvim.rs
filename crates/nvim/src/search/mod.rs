@@ -31,10 +31,10 @@ use crate::ex_docmd::set_no_hlsearch;
 use crate::ex_getln::gotocmdline;
 use crate::file_search::{file_name_in_line, find_file_name_in_path};
 use crate::fold::fold_open_cursor;
-use crate::getchar::char_avail;
-use crate::getchar::state::{GOT_INT, KEY_STUFFED, KEY_TYPED};
 use crate::global_cell::{GlobalCell, state_record};
 use crate::indent_c::is_pos_in_string;
+use crate::input::char_avail;
+use crate::input::state::{GOT_INT, KEY_STUFFED, KEY_TYPED};
 use crate::insexpand::{
     compl_status_adding, compl_status_sol, ctrl_x_mode_not_default, ins_compl_add_infercase,
     ins_compl_check_keys, ins_compl_interrupted, ins_compl_len,

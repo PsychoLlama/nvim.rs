@@ -237,7 +237,7 @@ plus these whole-tree metrics, which are not per-file:
                     `GArray`, a `regbehind_T`. `get` copies the struct out
                     of the cell, so the copy and the global now hold the same
                     pointer: whoever frees or reallocates through one leaves
-                    the other dangling (`getchar/redo.rs` used to write
+                    the other dangling (`input/redo.rs` used to write
                     `old_redobuff.set(redobuff.get())`, and both then owned
                     the same block chain -- phase 22's S7 retired that whole
                     family by making the type not `Copy`). Most sites are
@@ -2244,8 +2244,8 @@ COPY_KEEPERS = {
     "crates/nvim/src/ex_cmds/sort.rs::StringOrder": "value",
     "crates/nvim/src/ex_getln/line.rs::Cc": "handle: which command line, as a saved-stack index",
     "crates/nvim/src/extmark/mod.rs::Extent": "value",
-    "crates/nvim/src/getchar/mapmatch.rs::Candidate": "value",
-    "crates/nvim/src/getchar/mod.rs::GotcharsState": "value",
+    "crates/nvim/src/input/mapmatch.rs::Candidate": "value",
+    "crates/nvim/src/input/mod.rs::GotcharsState": "value",
     "crates/nvim/src/indent/tabstop.rs::TabStops": "value",
     "crates/nvim/src/insexpand/mod.rs::CptSource": "value",
     "crates/nvim/src/lua/treesitter/mod.rs": "ffi: tree-sitter's public structs",

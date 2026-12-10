@@ -12,8 +12,8 @@
 #![forbid(unsafe_code)]
 
 use crate::charset::skip;
-use crate::getchar::Remap;
 use crate::guard::Depth;
+use crate::input::Remap;
 use crate::message_fmt::msg_bytes;
 use crate::option::vars::P_SEL;
 use crate::tr;
@@ -25,7 +25,7 @@ use crate::cursor::{check_cursor, gchar_cursor};
 use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_docmd::state::SaveState;
 use crate::ex_docmd::{exec_normal_cmd, restore_current_state, save_current_state};
-use crate::getchar::ins_typebuf;
+use crate::input::ins_typebuf;
 use crate::normal::VISUAL_RESELECT;
 use crate::normal::{VisualMode, set_visual_active, set_visual_anchor, set_visual_mode};
 use crate::runtime::state::CURRENT_SCTX;

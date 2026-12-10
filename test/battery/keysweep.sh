@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Differential oracle for the typeahead and mapping subsystem (batch B13):
-# getchar.rs, mapping.rs and keycodes.rs.
+# input/, mapping.rs and keycodes.rs.
 #
 #   keysweep.sh <nvim-binary> <vimruntime> <outdir> <label>
 #

@@ -37,7 +37,7 @@ use crate::ex_eval::{aborting, enter_cleanup, leave_cleanup};
 use crate::ex_getln::{text_or_buf_locked, ui_ext_cmdline_block_leave};
 
 use crate::ex_docmd::state::{EX_NO_REPRINT, GLOBAL_BUSY};
-use crate::getchar::stuff_readbuf;
+use crate::input::stuff_readbuf;
 use crate::mark::setpcmark;
 use crate::message::state::{MSG_SCROLL, NEED_WAIT_RETURN};
 use crate::option::vars::{P_SHADA, p_awa, p_shada};

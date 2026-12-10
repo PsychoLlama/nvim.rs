@@ -9,8 +9,8 @@
 use super::*;
 use crate::api::private::helpers::api_try;
 use crate::api::private::validate::{err_bad_number, err_bad_value, err_expected};
-use crate::getchar::PastePhase;
 use crate::guard::Suppress;
+use crate::input::PastePhase;
 use crate::lua::executor::LuaRetMode;
 use crate::memory::XString;
 use crate::normal::{set_visual_active, visual_active};

@@ -41,8 +41,8 @@ use crate::decoration::{
     decor_redraw_col, decor_redraw_line, decor_spell, decor_state_restore, decor_state_set_aside,
 };
 use crate::decoration_provider::decor_providers_invoke_spell;
-use crate::getchar::state::GOT_INT;
 use crate::highlight::Hlf;
+use crate::input::state::GOT_INT;
 use crate::message::give_warning;
 use crate::message::state::{BOT_TOP_MSG, TOP_BOT_MSG};
 use crate::option::defs::ShmFlag;

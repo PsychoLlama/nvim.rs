@@ -1,7 +1,7 @@
 //! `vgetc` and the peek variants: one whole key out of the typeahead.
 //!
 //! [`vgetc`] is what the rest of the editor calls. It asks
-//! [`crate::getchar::vgetorpeek`] for bytes and reassembles them
+//! [`crate::input::vgetorpeek`] for bytes and reassembles them
 //! into a single key: a `K_SPECIAL` escape back into its key code, a modifier
 //! prefix into `MOD_MASK`, a UTF-8 sequence into a codepoint.
 

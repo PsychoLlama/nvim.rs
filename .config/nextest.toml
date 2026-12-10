@@ -26,7 +26,7 @@ final-status-level = "slow"
 # run) go before the rest of the corpus oracles and regexp sweeps (5-15 s).
 [[profile.default.overrides]]
 filter = """
-    test(=getchar_oracle::key_buffers_over_the_corpus)
+    test(=input_oracle::key_buffers_over_the_corpus)
     | test(=regexp::refusals_report_once)
     | test(=filename_oracle::filename_expansion)
     | test(=regexp::deeply_nested_and_deeply_repeated_patterns_terminate)

@@ -46,7 +46,6 @@ use crate::cursor_shape::{
 use crate::drawscreen::state::UPDATING_SCREEN;
 use crate::drawscreen::{conceal_check_cursor_line, screen_resize};
 use crate::ex_getln::cmdline_ui_flush;
-use crate::getchar::state::EXPR_MAP_LOCK;
 use crate::global_cell::GlobalCell;
 use crate::grid::DEFAULT_GRID_HANDLE;
 use crate::grid::{GridRef, default_grid_ref, get_win_by_grid_handle};
@@ -56,6 +55,7 @@ use crate::highlight::state::{
 };
 use crate::highlight::{highlight_use_hlstate, ui_send_all_hls};
 use crate::highlight_group::HLF_W;
+use crate::input::state::EXPR_MAP_LOCK;
 use crate::message::state::{EMSG_SILENT, IN_ASSERT_FAILS};
 use crate::message::{msg, msg_ext_ui_flush, msg_scroll_flush, msg_source, msg_ui_refresh};
 use crate::narrow::as_index;

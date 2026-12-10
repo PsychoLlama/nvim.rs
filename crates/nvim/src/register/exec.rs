@@ -18,7 +18,7 @@
 
 use crate::charset::skip;
 use crate::cstr::{self, until_nul};
-use crate::getchar::Remap;
+use crate::input::Remap;
 use crate::mbyte::Codepoint;
 use crate::mbyte::char_count;
 use crate::normal::defs::MotionType;

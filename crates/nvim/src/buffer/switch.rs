@@ -38,7 +38,7 @@ use crate::ex_cmds2::{can_abandon, dialog_changed, dialog_close_terminal};
 use crate::ex_docmd::{cmdmod_has, ex_errmsg, ex_msg};
 use crate::ex_eval::defs::Cleanup;
 use crate::ex_eval::{enter_cleanup, leave_cleanup};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::memline::ml_recover;
 use crate::message::msg_str;
 use crate::message::state::{MSG_ROW, MSG_SCROLL, NEED_FILEINFO};

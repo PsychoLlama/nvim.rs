@@ -26,11 +26,11 @@ use crate::eval::typval::{
 use crate::ex_docmd::{do_cmdline_cmd, reads_sourced_lines};
 use crate::ex_getln::putcmdline;
 use crate::ex_getln::state::CMDLINE_STAR;
-use crate::getchar::plain_vgetc;
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
 use crate::guard::{Keys, Suppress};
 use crate::highlight_group::{HLF_8, HLF_CM};
+use crate::input::plain_vgetc;
+use crate::input::state::GOT_INT;
 use crate::keycodes::SpecialKey;
 use crate::mapping::{MAPTYPE_MAP, MAPTYPE_UNMAP, do_map};
 use crate::mbyte::{Codepoint, char_at, char_len, encode_char, utf_iscomposing_first};

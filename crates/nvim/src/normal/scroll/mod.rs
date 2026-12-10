@@ -15,8 +15,8 @@ use crate::cursor::set_leftcol;
 use crate::diff::diff_set_topline;
 use crate::drawscreen::{UPD_VALID, redraw_later};
 use crate::ex_docmd::do_cmdline_cmd;
-use crate::getchar::state::MOD_MASK;
 use crate::global_cell::GlobalCell;
+use crate::input::state::MOD_MASK;
 use crate::normal::defs::CmdArg;
 use crate::normal::{
     check_clear_op, check_clear_op_quit, clear_op_beep, set_visual_active, set_visual_select,

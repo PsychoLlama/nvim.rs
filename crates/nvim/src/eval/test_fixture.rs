@@ -6,8 +6,8 @@
 
 use crate::buffer::{bare_buffer, free_bare_buffer};
 use crate::ex_docmd::do_cmdline_cmd;
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::{editor_state::Held, editor_state_lock};
+use crate::input::state::GOT_INT;
 use crate::memory::XString;
 use crate::option::vars::{P_CPO, P_DEBUG, P_MFD};
 use crate::window::{bare_window, free_bare_window};

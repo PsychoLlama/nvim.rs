@@ -15,7 +15,7 @@
 #![forbid(unsafe_code)]
 
 use crate::ascii::TAB;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 

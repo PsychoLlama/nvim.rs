@@ -37,8 +37,8 @@ use crate::ex_docmd::window::current_tab_nr;
 use crate::ex_docmd::{
     CMDNAMES, E_INVRANGE, EX_PRESSEDRETURN, ExFunc, builtin_command_cstr, ex_msg,
 };
-use crate::getchar::state::EXPR_MAP_LOCK;
 use crate::guard::SANDBOX;
+use crate::input::state::EXPR_MAP_LOCK;
 use crate::mapping::{ex_abbreviate, ex_abclear, ex_map, ex_mapclear, ex_unmap};
 use crate::message::state::{DID_EMSG, EMSG_SILENT, MSG_COL, MSG_SCROLL, MSG_SILENT};
 use crate::option::vars::{P_EI, P_VERBOSE, p_verbose};

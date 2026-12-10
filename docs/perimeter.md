@@ -271,7 +271,7 @@ everything; `lua/mod.rs` and `lua/executor/mod.rs` (over
 `lua/executor/{luv,state}.rs`); `event/mod.rs`; `os/mod.rs`;
 `tui/mod.rs` (over its four handle files); and `eval/mod.rs` and
 `eval/typval/mod.rs` (over `eval/typval/{handle,store}.rs`). Every other module file
-forbids — `charset/`, `getchar/`, `mbyte/`, `startup/`, `strings/`,
+forbids — `charset/`, `input/`, `mbyte/`, `startup/`, `strings/`,
 `terminal/` and `memfile/` among the last, each in
 the commit that finished the last of its descendants. This is the same rule as
 "take a `mod.rs` last", stated for the attribute rather than for the lint.

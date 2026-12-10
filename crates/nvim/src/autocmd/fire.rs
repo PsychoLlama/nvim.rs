@@ -20,8 +20,8 @@
 
 use super::*;
 use crate::ex_docmd::{DoCmdOpts, LineSource};
-use crate::getchar::KeyBuffer;
 use crate::guard::{Depth, Script, Suppress};
+use crate::input::KeyBuffer;
 use crate::memory::XString;
 use crate::optionstr::{OptString, OptStringRef};
 use crate::path::MAXPATHL;

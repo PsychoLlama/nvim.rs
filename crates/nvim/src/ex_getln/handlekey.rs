@@ -10,8 +10,8 @@
 use super::*;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::{Expanded, WildMode, WildOpts};
-use crate::getchar::typeahead;
 use crate::guard::Keys;
+use crate::input::typeahead;
 use crate::keycodes::{ModMask, SpecialKey};
 use crate::mbyte::MB_MAXCHAR;
 use crate::message::msg_put_ascii;

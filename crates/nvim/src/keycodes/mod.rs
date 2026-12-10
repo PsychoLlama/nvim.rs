@@ -154,8 +154,8 @@ pub fn replace_termcodes_simplified(
 
 /// [`simplify_key`] applied to the global `MOD_MASK`.
 pub(crate) fn simplify_mod_mask(key: Key) -> Key {
-    let (simplified, modifiers) = simplify_key(key, crate::getchar::state::MOD_MASK.get());
-    crate::getchar::state::MOD_MASK.set(modifiers);
+    let (simplified, modifiers) = simplify_key(key, crate::input::state::MOD_MASK.get());
+    crate::input::state::MOD_MASK.set(modifiers);
     simplified
 }
 

@@ -16,7 +16,7 @@ use crate::charset::getdigits_int_at;
 use crate::eval::typval::list_iter;
 use crate::eval::vars::{eval_spell_expr, get_spellword};
 use crate::fileio::Fgets;
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::message_fmt::msg_bytes;
 use crate::option::split_option_part;
 use crate::option::vars::P_SPS;

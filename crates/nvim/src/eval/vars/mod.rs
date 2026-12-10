@@ -41,9 +41,9 @@ use crate::eval::{
 };
 use crate::ex_cmds::check_secure;
 use crate::ex_eval::aborting;
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::{GlobalCell, state_record};
 use crate::guard::SANDBOX;
+use crate::input::state::GOT_INT;
 use crate::lua::executor::nlua_set_sctx;
 use crate::memory::XString;
 use crate::message::state::EMSG_SEVERE;

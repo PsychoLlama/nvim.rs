@@ -42,7 +42,7 @@ use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::memline::{LineError, ml_append_buf_terminated};
 use crate::memory::XString;
 use crate::message::{E_WRITE, emsg};

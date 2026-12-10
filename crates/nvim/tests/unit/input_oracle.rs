@@ -273,7 +273,7 @@ const HELPERS: &[&str] = &[
 
 #[test]
 fn key_buffers_over_the_corpus() {
-    let sandbox = Sandbox::dir("getchar_oracle");
+    let sandbox = Sandbox::dir("input_oracle");
     let fx = Probe::new(sandbox.editor());
     fx.home();
     // Every option the keys below depend on, at its default.
@@ -309,7 +309,7 @@ fn key_buffers_over_the_corpus() {
     fold("GoNested(g:ntexts)");
     fold("GoPaste(g:texts)");
 
-    assert_eq!(digests, EXPECTED, "getchar oracle digests moved");
+    assert_eq!(digests, EXPECTED, "input oracle digests moved");
     for name in [
         "GoReset",
         "GoLines",
@@ -343,7 +343,7 @@ fn key_buffers_over_the_corpus() {
 /// recorded that way and stay so.
 #[test]
 fn a_register_ending_inside_a_sequence_holds_only_its_text() {
-    let sandbox = Sandbox::dir("getchar_lone_lead");
+    let sandbox = Sandbox::dir("input_lone_lead");
     let fx = Probe::new(sandbox.editor());
     fx.home();
     // The text as a Vim string literal, the lines it should become, and

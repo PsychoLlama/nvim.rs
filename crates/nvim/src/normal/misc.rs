@@ -17,11 +17,11 @@ use crate::eval::gc::MAY_GARBAGE_COLLECT;
 use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline, do_cmdline_cmd};
 use crate::ex_getln::compute_cmdrow;
-use crate::getchar::state::{GOT_INT, KEY_TYPED, TYPEBUF_WAS_EMPTY};
-use crate::getchar::{
+use crate::help::open_help;
+use crate::input::state::{GOT_INT, KEY_TYPED, TYPEBUF_WAS_EMPTY};
+use crate::input::{
     map_execute_lua, paste_repeat, stuff_readbuf, stuff_readbuf_char, stuff_readbuf_number,
 };
-use crate::help::open_help;
 use crate::message::state::DID_EMSG;
 use crate::message::{msg, msg_ext_set_trigger};
 use crate::normal::VISUAL_RESTART_SELECT;

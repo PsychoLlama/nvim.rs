@@ -11,7 +11,7 @@ use crate::cmdexpand::Scored;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::fuzzy_sorted;
 use crate::cstr;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use crate::keycodes::ModMask;
 use crate::keycodes::{SpecialKey, key_unescape};
 use crate::lua::executor::funcref_description;

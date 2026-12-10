@@ -29,12 +29,12 @@ use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later};
 use crate::eval::eval_has_provider;
 use crate::ex_docmd::{do_cmdline_cmd, tabpage_new};
 use crate::fold::{close_fold, open_fold};
-use crate::getchar::state::{KEY_STUFFED, MOD_MASK};
-use crate::getchar::{
+use crate::global_cell::GlobalCell;
+use crate::input::state::{KEY_STUFFED, MOD_MASK};
+use crate::input::{
     append_to_redobuff_char, safe_vgetc, stuff_readbuf, stuff_readbuf_char, stuff_readbuf_number,
     vpeekc, vungetc,
 };
-use crate::global_cell::GlobalCell;
 use crate::keycodes::SpecialKey;
 use crate::keycodes::{ModMask, mouse_button};
 use crate::memline::{gchar_pos, inc};

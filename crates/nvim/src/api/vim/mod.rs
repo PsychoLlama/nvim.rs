@@ -40,8 +40,6 @@ use crate::ex_docmd::{change_dir, exec_normal};
 use crate::ex_eval::aborting;
 use crate::ex_getln::state::CMDPREVIEW;
 use crate::fold::{FoldInfo, fold_info};
-use crate::getchar::state::{TYPEBUF_WAS_FILLED, VGETC_BUSY};
-use crate::getchar::{ins_typebuf, paste_store};
 use crate::global_cell::GlobalCell;
 use crate::grid::{
     GridRef, SCHAR_BUF_SIZE, SCharBuf, get_win_by_grid_handle, schar_cache_clear, schar_text,
@@ -57,6 +55,8 @@ use crate::highlight_group::{
     COLOR_NAMES, HLF_CLN, HLF_CLS, HLF_LNA, HLF_LNB, HLF_N, HLF_SC, name_to_color, ns_get_hl_defs,
     syn_check_group, syn_id2name,
 };
+use crate::input::state::{TYPEBUF_WAS_FILLED, VGETC_BUSY};
+use crate::input::{ins_typebuf, paste_store};
 use crate::insexpand::get_cot_flags;
 use crate::keycodes::ReplaceFlags;
 use crate::keycodes::replace_termcodes;

@@ -14,8 +14,8 @@ use crate::eval::{
     timer_start, timer_stop, timer_stop_all,
 };
 use crate::ex_cmds::check_secure;
-use crate::getchar::state::GOT_INT;
-use crate::getchar::vgetc;
+use crate::input::state::GOT_INT;
+use crate::input::vgetc;
 use crate::memory::ThinCString;
 use crate::message::state::CALLED_EMSG;
 use crate::narrow::number_as_int;

@@ -18,11 +18,11 @@ use crate::drawscreen::state::UPDATING_SCREEN;
 use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, redraw_all_later};
 use crate::eval::vars::do_unlet;
 use crate::ex_docmd::ends_excmd;
-use crate::getchar::state::GOT_INT;
 use crate::highlight::state::{
     CTERM_NORMAL_BG_COLOR, CTERM_NORMAL_FG_COLOR, NEED_HIGHLIGHT_CHANGED, NORMAL_BG, NORMAL_FG,
     NORMAL_SP,
 };
+use crate::input::state::GOT_INT;
 use crate::lua::executor::nlua_set_sctx;
 use crate::message::{emsg, msg_ext_set_kind};
 use crate::message_fmt::{msg_bytes, msg_cstr};

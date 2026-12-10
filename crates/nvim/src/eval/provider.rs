@@ -28,8 +28,8 @@ use crate::eval::userfunc::{CallStackAside, CallWith, call_func_with, current_fc
 use crate::eval::vars::eval_variable;
 use crate::eval::vars::{clear_local, emsg_static};
 use crate::ex_cmds::check_secure;
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
+use crate::input::state::GOT_INT;
 use crate::lua::executor::nlua_is_deferred_safe;
 use crate::memline::{Lines, ml_append_bytes};
 use crate::message::{E_INVARG, E_INVCHAN, E_INVCHANJOB};

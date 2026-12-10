@@ -21,10 +21,6 @@ cell), a cell that was a constant in disguise becoming a `const`, or the
 access moving into a body that is not a leaf. Check a `codegen-units = 1`
 binary as well as the default one.
 
-## `getchar`
-
-- `neovim::getchar::typeahead::TYPEBUF`
-
 ## `guard`
 
 - `neovim::guard::SANDBOX`
@@ -32,6 +28,10 @@ binary as well as the default one.
 ## `highlight`
 
 - `neovim::highlight::ATTRS`
+
+## `input`
+
+- `neovim::input::typeahead::TYPEBUF`
 
 ## `log`
 

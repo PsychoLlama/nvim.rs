@@ -19,7 +19,7 @@ use super::*;
 use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::drawscreen::UPD_NOT_VALID;
 use crate::ex_getln::text_or_buf_locked;
-use crate::getchar::beep_flush;
+use crate::input::beep_flush;
 use crate::message::E_FLOATEXCHANGE;
 use crate::message::{emsg, iemsg};
 use crate::normal::{reset_visual_and_resel, visual_active};

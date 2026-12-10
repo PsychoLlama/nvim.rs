@@ -8,7 +8,7 @@ use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::Edit;
 use crate::eval::typval::{NumBuf, dict_get_number, dict_len, list_iter, tv_list_alloc};
 use crate::eval::vars::with_vim_var_str;
-use crate::getchar::state::{REG_EXECUTING, REG_RECORDED, REG_RECORDING};
+use crate::input::state::{REG_EXECUTING, REG_RECORDED, REG_RECORDING};
 use crate::memory::ThinCString;
 use crate::normal::defs::MotionType;
 use crate::register::defs::{G_REG_EXPR_SRC, G_REG_LIST};

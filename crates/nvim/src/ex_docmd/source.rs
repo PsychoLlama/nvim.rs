@@ -9,8 +9,8 @@ use crate::message::{E_EMPTY_BUFFER, IOSIZE, MSG_BUF_LEN, emsg};
 use crate::os::cshim::gettext;
 use crate::runtime::defs::ETYPE_EXCEPT;
 
-use crate::getchar::{read_cmd_key_line, typeahead};
 use crate::guard::Suppress;
+use crate::input::{read_cmd_key_line, typeahead};
 use crate::memline::MlFlags;
 use crate::smsg;
 use core::cell::Cell;
@@ -41,8 +41,8 @@ use crate::ex_eval::state::{
     SUPPRESS_ERRTHROW, TRYLEVEL,
 };
 use crate::ex_getln::{cmdline_input, getexline};
-use crate::getchar::state::{GOT_INT, KEY_TYPED};
 use crate::highlight_group::HLF_E;
+use crate::input::state::{GOT_INT, KEY_TYPED};
 use crate::message::state::{
     DID_EMSG, EMSG_SILENT, LINES_LEFT, MSG_COL, MSG_ROW, MSG_SCROLL, MSG_SILENT, NEED_WAIT_RETURN,
 };

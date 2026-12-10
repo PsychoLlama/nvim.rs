@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::eval::typval::NumBuf;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use crate::lua::executor::funcref_description;
 use crate::memory::ThinCString;
 use crate::option::vars::P_CPO;

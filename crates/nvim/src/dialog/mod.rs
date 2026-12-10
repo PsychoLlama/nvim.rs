@@ -11,9 +11,9 @@
 mod prompt;
 pub(crate) use self::prompt::*;
 
-use crate::getchar::ins_char_typebuf;
 use crate::guard::{Allow, Suppress};
 use crate::highlight_group::HLF_M;
+use crate::input::ins_char_typebuf;
 use crate::keycodes::ModMask;
 use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;

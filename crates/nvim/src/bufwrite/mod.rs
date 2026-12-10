@@ -39,8 +39,8 @@ use crate::fileio::{
     msg_add_fileformat, msg_add_lines, need_conversion, rename_file, set_rw_fname, temp_name,
     time_differs,
 };
-use crate::getchar::state::GOT_INT;
 use crate::highlight_group::HLF_E;
+use crate::input::state::GOT_INT;
 use crate::memline::{ml_preserve, ml_timestamp};
 use crate::memory::XString;
 use crate::message::IOSIZE;

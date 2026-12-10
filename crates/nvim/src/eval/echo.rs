@@ -16,8 +16,8 @@ use crate::eval::{Cursor, ECHO_HL_ID, eval1, eval1_emsg};
 use crate::ex_docmd::{DoCmdOpts, do_cmdline};
 use crate::ex_eval::aborting;
 use crate::ex_eval::state::FORCE_ABORT;
-use crate::getchar::state::GOT_INT;
 use crate::highlight_group::syn_name2id;
+use crate::input::state::GOT_INT;
 use crate::message::state::{
     CALLED_EMSG, DID_EMSG, LINE_MSG, MSG_DIDOUT, MSG_EXT_SKIP_VERBOSE, NEED_CLR_EOS,
 };

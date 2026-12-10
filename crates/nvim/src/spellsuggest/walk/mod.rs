@@ -84,7 +84,7 @@ mod split;
 mod transpose;
 
 use crate::cstr::until_nul;
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::mbyte::head_off;
 use crate::narrow::as_index;
 use crate::os::input::os_breakcheck;

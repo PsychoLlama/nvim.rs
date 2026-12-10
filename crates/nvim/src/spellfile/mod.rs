@@ -4,7 +4,7 @@
 use crate::arglist::expand_arglist;
 use crate::charset::getdigits_int_at;
 use crate::cstr;
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::mbyte::Codepoint;
 use crate::spell::{SPELL_ADD_BAD, SPELL_ADD_GOOD, SpellBuf};
 use core::cell::RefCell;

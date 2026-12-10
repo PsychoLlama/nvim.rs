@@ -19,7 +19,6 @@ use crate::drawscreen::{
 };
 use crate::ex_cmds::{do_ecmd, prepare_tagpreview};
 use crate::fuzzy::fuzzy_match_str_with_pos;
-use crate::getchar::{vgetc, vungetc};
 use crate::global_cell::GlobalCell;
 use crate::grid::{
     GridRef, default_grid_ref, get_win_by_grid_handle, grid_alloc, grid_assign_handle,
@@ -32,6 +31,7 @@ use crate::highlight_group::{
     HLF_PBR, HLF_PMNI, HLF_PMSI, HLF_PNI, HLF_PNK, HLF_PNX, HLF_PSB, HLF_PSI, HLF_PSK, HLF_PST,
     HLF_PSX, syn_check_group,
 };
+use crate::input::{vgetc, vungetc};
 use crate::insexpand::{
     compl_match_curr_select, get_cot_flags, ins_compl_active, ins_compl_leader_str,
 };

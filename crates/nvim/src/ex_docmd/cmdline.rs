@@ -45,8 +45,8 @@ use crate::ex_eval::state::{
     CHECK_CSTACK, CURRENT_EXCEPTION, DID_ENDIF, DID_THROW, FORCE_ABORT, NEED_RETHROW,
     SUPPRESS_ERRTHROW, TRYLEVEL,
 };
-use crate::getchar::state::{GOT_INT, KEY_TYPED};
 use crate::guard::{Bump, Depth, MsgBump, Suppress};
+use crate::input::state::{GOT_INT, KEY_TYPED};
 use crate::message::state::{DID_EMSG, MSG_DIDANY, MSG_DIDOUT, MSG_SCROLL, NEED_WAIT_RETURN};
 use crate::message::{E_COMMAND_TOO_RECURSIVE, E_ENDFOR, E_ENDIF, E_ENDTRY, E_ENDWHILE};
 use crate::option::vars::p_verbose;

@@ -34,7 +34,7 @@ use core::ffi::c_int;
 use crate::buffer::buf_is_empty;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_later};
 use crate::ex_docmd::do_cmdline_cmd;
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::insexpand::{
     Added, ins_compl_add_infercase, ins_compl_check_keys, ins_compl_interrupted,
 };

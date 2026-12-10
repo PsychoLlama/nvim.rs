@@ -37,16 +37,16 @@ use crate::extmark::{BCount, CURBUF_SPLICE_PENDING};
 use crate::extmark::{extmark_splice, extmark_splice_cols};
 use crate::fileio::EOL_DOS;
 use crate::fold::{delete_fold, fold_create, fold_open_cursor, op_fold_range};
-use crate::getchar::state::{BANGREDO, GOT_INT, KEY_TYPED, REPEAT_LUAREF};
-use crate::getchar::{
-    append_to_redobuff, append_to_redobuff_keys, append_to_redobuff_literally,
-    append_to_redobuff_number, beep_flush, cancel_redo, reset_redobuff, stuff_readbuf,
-    stuff_readbuf_char, stuff_readbuf_number,
-};
 use crate::global_cell::GlobalCell;
 use crate::indent::{
     change_indent, fix_indent, get_indent, get_sw_value_indent, inindent, may_do_si, op_reindent,
     preprocs_left, set_indent, use_indentexpr_for_lisp,
+};
+use crate::input::state::{BANGREDO, GOT_INT, KEY_TYPED, REPEAT_LUAREF};
+use crate::input::{
+    append_to_redobuff, append_to_redobuff_keys, append_to_redobuff_literally,
+    append_to_redobuff_number, beep_flush, cancel_redo, reset_redobuff, stuff_readbuf,
+    stuff_readbuf_char, stuff_readbuf_number,
 };
 use crate::mark::mark_col_adjust;
 use crate::mbyte::{bomb_size, cluster_len, head_off, utf_char2cells, utf_eat_space};

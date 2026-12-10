@@ -16,8 +16,8 @@
 
 use crate::cursor::getvpos;
 use crate::extmark::{EXTMARK_NOOP, EXTMARK_UNDO};
-use crate::getchar::state::GOT_INT;
 use crate::indent::SIN_NOMARK;
+use crate::input::state::GOT_INT;
 use crate::mbyte::head_off;
 use crate::memory::XString;
 use crate::narrow::len_as_int;

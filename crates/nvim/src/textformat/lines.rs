@@ -25,13 +25,13 @@ use crate::edit::{INSCHAR_COM_LIST, INSCHAR_DO_COM, INSCHAR_FORMAT, INSCHAR_NO_F
 use crate::eval::eval_to_number;
 use crate::eval::vars::{set_vim_var_char, set_vim_var_nr, set_vim_var_string};
 use crate::ex_docmd::cmdmod_has;
-use crate::getchar::beep_flush;
-use crate::getchar::state::GOT_INT;
 use crate::guard::{Lock, Script};
 use crate::indent::{
     get_expr_indent, get_indent, get_indent_lnum, get_lisp_indent, get_number_indent, set_indent,
 };
 use crate::indent_c::{cindent_on, get_c_indent};
+use crate::input::beep_flush;
+use crate::input::state::GOT_INT;
 use crate::mark::mark_col_adjust;
 use crate::memline::Lines;
 use crate::message::msgmore;

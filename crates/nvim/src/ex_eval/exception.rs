@@ -50,8 +50,8 @@ use crate::ex_eval::state::{
     CAUGHT_STACK, CURRENT_EXCEPTION, DID_THROW, EXCEPTIONS, FORCE_ABORT, MSG_LISTS, MsgLists,
     NEED_RETHROW, SUPPRESS_ERRTHROW, TRYLEVEL,
 };
-use crate::getchar::state::GOT_INT;
 use crate::guard::{Allow, Suppress};
+use crate::input::state::GOT_INT;
 use crate::memory::XString;
 use crate::message::state::{DID_EMSG, EMSG_SILENT, MSG_ROW, MSG_SCROLL};
 use crate::message::{E_INTERR, IOSIZE};

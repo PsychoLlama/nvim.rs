@@ -34,9 +34,9 @@ use crate::ex_eval::state::{
 use crate::ex_eval::{
     discard_current_exception, error_exception_string, pop_msg_list, push_msg_list, take_msg_list,
 };
-use crate::getchar::state::GOT_INT;
 use crate::guard::{SavedSctx, Script};
 use crate::highlight_group::syn_id2name;
+use crate::input::state::GOT_INT;
 use crate::mark::setmark_at;
 use crate::message::state::DID_EMSG;
 use crate::os::libc::uint64_t;

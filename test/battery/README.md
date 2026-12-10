@@ -70,7 +70,7 @@ its children through `scr`'s harness (the functional suite's `testnvim` +
 
 | row        | what it watches                                                                               |
 | ---------- | --------------------------------------------------------------------------------------------- |
-| `key`      | `getchar.rs`, `mapping.rs`, `keycodes.rs` — typeahead and the `:map` family                   |
+| `key`      | `input/`, `mapping.rs`, `keycodes.rs` — typeahead and the `:map` family                       |
 | `scr`      | the screen pipeline: `drawscreen`, `drawline`, decorations, highlight, syntax, the popup menu |
 | `eval`     | the value substrate — typval, lists/dicts, `userfunc`, `vars`, encode/decode                  |
 | `au`       | `autocmd.rs` + `api/autocmd.rs`, as an event-ORDER log                                        |

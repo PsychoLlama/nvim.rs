@@ -21,8 +21,8 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::drawscreen::UPD_NOT_VALID;
-use crate::getchar::state::{KEY_TYPED, MOD_MASK, VGETC_CHAR, VGETC_MOD_MASK};
-use crate::getchar::{ins_char_typebuf, ungetchars};
+use crate::input::state::{KEY_TYPED, MOD_MASK, VGETC_CHAR, VGETC_MOD_MASK};
+use crate::input::{ins_char_typebuf, ungetchars};
 use crate::keycodes::SpecialKey;
 use crate::keycodes::{ModMask, unsimplify_key};
 use crate::mbyte::{char_at, char_len};

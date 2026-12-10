@@ -11,8 +11,8 @@
 
 use crate::buffer::{buf_is_prompt, buflist_nr2name, find_buf};
 use crate::charset::ptr2cells_at;
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
+use crate::input::state::GOT_INT;
 use crate::mbyte::{c_cells_at, c_cluster_len};
 use crate::memory::XString;
 use crate::message::{E_ARGREQ, E_INVARG};

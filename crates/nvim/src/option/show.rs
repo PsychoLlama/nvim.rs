@@ -34,7 +34,7 @@ use std::io::{self, Write};
 
 use crate::ascii::{NL, ascii_iswhite};
 use crate::charset::{transchar, vim_strsize_cstr};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::keycodes::key_notation;
 use crate::memory::XString;
 use crate::message::state::INFO_MESSAGE;

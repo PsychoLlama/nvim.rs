@@ -30,12 +30,12 @@ use crate::ex_docmd::state::GLOBAL_BUSY;
 use crate::ex_getln::Cc;
 use crate::ex_getln::cmdline_overstrike;
 use crate::ex_getln::{CommandLineState, command_line_check, command_line_execute};
-use crate::getchar::state::{GOT_INT, MOD_MASK};
-use crate::getchar::{
+use crate::global_cell::GlobalCell;
+use crate::input::state::{GOT_INT, MOD_MASK};
+use crate::input::{
     check_end_reg_executing, may_sync_undo, safe_vgetc, stuff_empty, typeahead, using_script,
     vpeekc,
 };
-use crate::global_cell::GlobalCell;
 use crate::insexpand::{ctrl_x_mode_not_defined_yet, ins_compl_active};
 use crate::log::{LOG_DEBUG, LOGLVL_DBG, logmsg};
 use crate::message::state::NEED_WAIT_RETURN;

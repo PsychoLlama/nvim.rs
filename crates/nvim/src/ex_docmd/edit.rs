@@ -2,7 +2,7 @@
 //! `:normal`, which re-enters the normal-mode state machine.
 #![forbid(unsafe_code)]
 
-use crate::getchar::{Remap, ins_typebuf};
+use crate::input::{Remap, ins_typebuf};
 use crate::memline::MlFlags;
 use crate::message::emsg;
 use crate::message_fmt::msg_bytes;
@@ -31,10 +31,10 @@ use crate::ex_docmd::scan::get_flags;
 use crate::ex_docmd::source::LineSource;
 use crate::ex_docmd::{DoCmdOpts, EXFLAG_LIST, EXFLAG_NR};
 use crate::fold::{fold_create, fold_manual_allowed, op_fold_range};
-use crate::getchar::{beep_flush, stuff_empty, typeahead, vpeekc};
+use crate::input::{beep_flush, stuff_empty, typeahead, vpeekc};
 
 use crate::ex_docmd::state::{EX_NO_REPRINT, EXEC_FROM_REG};
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::lua::executor::ex_lua;
 use crate::mark::{checkpcmark, setmark, setpcmark};
 use crate::message::{E_ARGREQ, E_EMPTY_BUFFER, E_INVRANGE, E_UNDOBANG_CANNOT_REDO_OR_MOVE_BRANCH};

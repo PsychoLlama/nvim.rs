@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::charset::skip;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use crate::message_fmt::msg_bytes;
 use crate::tr;
 use core::ffi::c_int;

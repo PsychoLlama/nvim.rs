@@ -10,9 +10,9 @@
 
 use super::*;
 use crate::charset::is_word_at;
-use crate::getchar::Remap;
-use crate::getchar::{ins_typebuf, typeahead};
 use crate::guard::Lock;
+use crate::input::Remap;
+use crate::input::{ins_typebuf, typeahead};
 use crate::keycodes::key_escape;
 use crate::lua::executor::LuaRetMode;
 use crate::lua::executor::nlua_call_ref_reporting;

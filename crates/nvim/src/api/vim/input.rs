@@ -11,8 +11,8 @@
 
 use super::*;
 use crate::api_error;
-use crate::getchar::{Remap, typeahead};
 use crate::guard::Depth;
+use crate::input::{Remap, typeahead};
 use crate::keycodes::ModMask;
 use crate::keycodes::{
     KE_LEFTDRAG, KE_LEFTMOUSE, KE_LEFTRELEASE, KE_MIDDLEMOUSE, KE_MOUSEDOWN, KE_MOUSELEFT,

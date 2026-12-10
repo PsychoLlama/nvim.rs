@@ -11,7 +11,7 @@ use crate::api_error;
 use crate::eval::typval::NumBuf;
 use crate::eval::typval::ReadScope;
 use crate::eval::userfunc::FuncFlags;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use crate::lua::executor::release_luaref;
 use crate::mapping::MapTwin;
 use crate::message_fmt::{msg_bytes, msg_cstr};

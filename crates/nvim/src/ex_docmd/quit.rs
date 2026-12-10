@@ -38,7 +38,7 @@ use crate::ex_docmd::argopt::get_tabpage_arg;
 
 use crate::ex_docmd::{EXIT_FAILURE, cmdmod_has};
 
-use crate::getchar::beep_flush;
+use crate::input::beep_flush;
 use crate::keycodes::SpecialKey;
 use crate::message::E_AUTOCMD_CLOSE;
 use crate::option::vars::{p_awa, p_confirm, p_write};

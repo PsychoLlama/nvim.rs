@@ -38,7 +38,7 @@ use crate::ex_docmd::{FFU_CB, PREV_DIR};
 use crate::ex_getln::allbuf_locked;
 
 use crate::fileio::shorten_fnames;
-use crate::getchar::state::KEY_TYPED;
+use crate::input::state::KEY_TYPED;
 use crate::message::{E_FAILED, E_INVALID_RETURN_TYPE_FROM_FINDFUNC, E_INVARG};
 use crate::option::vars::{p_cdh, p_ffu, p_verbose};
 use crate::os::state::LAST_CHDIR_REASON;

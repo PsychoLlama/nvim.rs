@@ -54,8 +54,8 @@ use crate::cursor::check_cursor;
 use crate::drawscreen::redraw_all_later;
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::ex_getln::is_in_cmdwin;
-use crate::getchar::beep_flush;
 use crate::global_cell::GlobalCell;
+use crate::input::beep_flush;
 use crate::message::{E_AUTOCMD_CLOSE, E_CMDWIN, E_NOALT, E_NOROOM, emsg, msg};
 use crate::message::{
     E_NOT_ALLOWED_TO_CHANGE_WINDOW_LAYOUT_IN_THIS_AUTOCMD, E_WINFIXBUF_CANNOT_GO_TO_BUFFER,

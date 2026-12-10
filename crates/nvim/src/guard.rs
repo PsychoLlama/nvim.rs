@@ -112,8 +112,8 @@ use crate::ex_getln::state::CMDLINE_STAR;
 use crate::extmark::CURBUF_SPLICE_PENDING;
 use crate::fileio::state::NO_CHECK_TIMESTAMPS;
 use crate::fold::DISABLE_FOLD_UPDATE;
-use crate::getchar::state::{ALLOW_KEYS, EXPR_MAP_LOCK, GetcharField, NO_MAPPING, NO_ZERO_MAPPING};
 use crate::global_cell::{GlobalCell, Level};
+use crate::input::state::{ALLOW_KEYS, EXPR_MAP_LOCK, GetcharField, NO_MAPPING, NO_ZERO_MAPPING};
 use crate::memline::INHIBIT_DELETE_COUNT;
 use crate::message::state::{
     EMSG_OFF, EMSG_SILENT, EMSG_SKIP, MSG_LISTDO_OVERWRITE, MSG_SILENT, MsgField, NO_WAIT_RETURN,
@@ -217,7 +217,7 @@ impl<C: Level> Drop for Saved<C> {
 /// counters.
 pub(crate) type MsgBump = Bump<MsgField<c_int>>;
 /// A guard over one of
-/// [`GetcharState`](crate::getchar::state::GetcharState)'s counters.
+/// [`GetcharState`](crate::input::state::GetcharState)'s counters.
 pub(crate) type KeyBump = Bump<GetcharField<c_int>>;
 /// A guard over one of
 /// [`AutocmdState`](crate::autocmd::state::AutocmdState)'s counters.

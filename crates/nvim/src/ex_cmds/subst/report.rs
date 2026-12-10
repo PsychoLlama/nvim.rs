@@ -16,7 +16,7 @@ use crate::buffer::{buf_ensure_loaded, find_buf};
 use crate::decoration::bufhl_add_hl_pos_offset;
 use crate::ex_cmds::{PreviewLines, SubResult, do_sub};
 use crate::ex_cmds::{SUB_NLINES, SUB_NSUBS};
-use crate::getchar::state::{GOT_INT, KEY_TYPED};
+use crate::input::state::{GOT_INT, KEY_TYPED};
 use crate::memline::{Lines, ml_append_bytes, ml_replace_buf_text};
 use crate::memory::XString;
 use crate::message::E_INTERR;

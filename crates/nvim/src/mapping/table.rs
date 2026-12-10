@@ -21,7 +21,7 @@
 use super::*;
 use crate::ascii::CTRL_C;
 use crate::ex_docmd::sourcing_lnum;
-use crate::getchar::Remap;
+use crate::input::Remap;
 use crate::lua::executor::{nlua_set_sctx, release_luaref};
 use crate::mapping::{MapId, MapTables, MapTwin};
 use crate::winlayer::Buf;

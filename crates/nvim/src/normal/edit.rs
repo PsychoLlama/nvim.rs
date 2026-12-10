@@ -25,12 +25,12 @@ use crate::edit::{
     set_last_insert,
 };
 use crate::fold::fold_update_after_insert;
-use crate::getchar::state::GOT_INT;
-use crate::getchar::{
+use crate::guard::Suppress;
+use crate::input::state::GOT_INT;
+use crate::input::{
     append_to_redobuff, append_to_redobuff_char, stuff_empty, stuff_readbuf, stuff_readbuf_char,
     stuff_readbuf_number,
 };
-use crate::guard::Suppress;
 use crate::mbyte::{char_count, mb_adjust_cursor};
 use crate::memline::{inc, ml_delete_flags};
 use crate::message::{E_MODIFIABLE, emsg};

@@ -61,10 +61,10 @@ pub(crate) use sps::spell_check_sps;
 use sps::{spell_suggest_expr, spell_suggest_file};
 
 use crate::charset::atoi;
-use crate::getchar::state::GOT_INT;
-use crate::getchar::vgetc;
 use crate::global_cell::GlobalCell;
 use crate::highlight::Hlf;
+use crate::input::state::GOT_INT;
+use crate::input::vgetc;
 use crate::mbyte::{c_cluster_len, char_at};
 use crate::option::split_option_part;
 use crate::option::vars::P_SPS;

@@ -33,7 +33,7 @@ use crate::change::inserted_bytes;
 use crate::cursor::get_cursor_line_len;
 use crate::dialog::prompt_for_input;
 use crate::drawscreen::state::CMDLINE_ROW;
-use crate::getchar::{
+use crate::input::{
     append_to_redobuff, append_to_redobuff_char, append_to_redobuff_literally, beep_flush,
     reset_redobuff,
 };

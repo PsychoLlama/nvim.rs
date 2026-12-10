@@ -5,7 +5,7 @@
 //! None of these goes through `vgetc().code()`, which would sync undo and consume
 //! mapped characters; the price is that typeahead is ignored. The raw
 //! keystroke reader they sit beside upstream, `get_keystroke`, is input's
-//! ([`crate::getchar::get_keystroke`]).
+//! ([`crate::input::get_keystroke`]).
 
 #![forbid(unsafe_code)]
 

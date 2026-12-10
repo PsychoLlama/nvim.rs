@@ -51,9 +51,9 @@ use crate::ex_eval::flag::CSTP_FINISH;
 use crate::ex_eval::{
     PendingAction, PendingValue, aborting, cleanup_conditionals, cond_stack_of, report_pending,
 };
-use crate::getchar::openscript;
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
+use crate::input::openscript;
+use crate::input::state::GOT_INT;
 use crate::lua::executor::{nlua_exec_file, nlua_exec_lines, nlua_is_deferred_safe};
 use crate::mbyte::cluster_len;
 use crate::mbyte::{CONV_NONE, VimConv};

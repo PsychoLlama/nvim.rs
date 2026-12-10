@@ -15,7 +15,7 @@ use crate::cursor::check_cursor;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later};
 use crate::ex_getln::script_get;
 use crate::fileio::buffered::ReadFile;
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::memline::ml_replace_owned;
 use crate::memory::XString;
 use crate::message::{E_ARGREQ, emsg};

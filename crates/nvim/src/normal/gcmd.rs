@@ -16,7 +16,7 @@ use crate::edit::{BeginlineOpts, beginline, cursor_down, cursor_up, oneleft, one
 use crate::ex_cmds::describe_cursor_char;
 use crate::ex_docmd::{do_cmdline_cmd, do_exmode, do_sleep};
 use crate::fold::has_any_folding;
-use crate::getchar::state::MOD_MASK;
+use crate::input::state::MOD_MASK;
 use crate::mbyte::{cells_at, show_utf8, utf_find_illegal};
 use crate::memline::{Lines, goto_byte};
 use crate::message::show_sb_text;

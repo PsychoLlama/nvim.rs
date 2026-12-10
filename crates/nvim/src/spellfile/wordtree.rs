@@ -94,8 +94,8 @@ use core::num::NonZeroU32;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use crate::getchar::state::GOT_INT;
 use crate::global_cell::GlobalCell;
+use crate::input::state::GOT_INT;
 use crate::mbyte::valid_utf8;
 use crate::message::state::{MSG_COL, MSG_DIDOUT};
 use crate::message::{msg_clr_eos, msg_start, msg_str};

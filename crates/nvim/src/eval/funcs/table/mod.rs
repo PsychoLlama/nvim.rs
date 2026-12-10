@@ -102,9 +102,9 @@ use crate::ex_getln::{
     f_getcmdscreenpos, f_getcmdtype, f_setcmdline, f_setcmdpos, f_wildtrigger,
 };
 use crate::fold::{f_foldclosed, f_foldclosedend, f_foldlevel, f_foldtext, f_foldtextresult};
-use crate::getchar::{f_getchar, f_getcharmod, f_getcharstr};
 use crate::indent::expr::{f_indent, f_lispindent};
 use crate::indent_c::f_cindent;
+use crate::input::{f_getchar, f_getcharmod, f_getcharstr};
 use crate::insexpand::{
     f_complete, f_complete_add, f_complete_check, f_complete_info, f_preinserted,
 };

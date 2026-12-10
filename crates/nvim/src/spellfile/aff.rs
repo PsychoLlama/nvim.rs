@@ -56,7 +56,7 @@ use std::os::unix::ffi::OsStrExt;
 use crate::charset::atoi;
 use crate::cstr;
 use crate::fileio::Fgets;
-use crate::getchar::state::GOT_INT;
+use crate::input::state::GOT_INT;
 use crate::mbyte::{CONV_NONE, canonize};
 use crate::message::msg;
 use crate::message_fmt::{msg_bytes, msg_cstr};
