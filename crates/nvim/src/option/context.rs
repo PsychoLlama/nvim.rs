@@ -118,15 +118,18 @@ pub(crate) fn get_option_value_for(
 }
 
 /// [`set_option_value_handle_tty`] on `target`; `None` is the global scope.
+/// `value_replaced` says the whole value was given, rather than an amendment
+/// of the old one.
 pub(crate) fn set_option_value_for(
     name: &[u8],
     opt_idx: OptIndex,
     value: OptVal,
     opt_flags: OptionSetFlags,
     target: Option<OptionTarget>,
+    value_replaced: bool,
 ) -> Result<(), Error> {
     let switch = switch_to_target(target)?;
-    let errmsg = set_option_value_handle_tty(name, opt_idx, value, opt_flags);
+    let errmsg = set_option_value_handle_tty(name, opt_idx, value, opt_flags, value_replaced);
     drop(switch);
     errmsg.map_err(|errmsg| Error::exception(&errmsg.to_cstring()))
 }

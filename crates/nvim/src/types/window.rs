@@ -372,8 +372,7 @@ pub struct WinOpt {
     pub wo_ve_flags: ::core::ffi::c_uint,
     pub wo_nuw: OptInt,
     pub wo_wfb: ::core::ffi::c_int,
-    /// 'winpinned'. BRINGUP-STUB(o): stored only; `:only`/`:fclose` do not
-    /// read it yet.
+    /// 'winpinned': `:only` and `:fclose` pass the window by.
     pub wo_wp: ::core::ffi::c_int,
     pub wo_wfh: ::core::ffi::c_int,
     pub wo_wfw: ::core::ffi::c_int,
@@ -405,7 +404,9 @@ pub struct WinOpt {
     pub wo_siso: OptInt,
     pub wo_so: OptInt,
     /// 'scrolloffpad', -1 when the window follows the global value.
-    /// BRINGUP-STUB(o): stored only; scrolling does not pad past the end.
+    /// BRINGUP-STUB(d): stored and validated only; scrolling does not pad
+    /// past the end (move.c `use_scrolloffpad`, vim-patch 9.2.0356,
+    /// 8f1e14ffa2).
     pub wo_sop: OptInt,
     pub wo_winhl: Option<XString>,
     pub wo_lcs: Option<XString>,
@@ -416,7 +417,7 @@ pub struct WinOpt {
     pub wo_wbr_flags: uint32_t,
     pub wo_fde_flags: uint32_t,
     pub wo_fdt_flags: uint32_t,
-    pub wo_script_ctx: [ScriptCtx; 53],
+    pub wo_script_ctx: [ScriptCtx; crate::options::WIN_OPT_COUNT],
 }
 
 impl WinOpt {
@@ -492,7 +493,7 @@ impl WinOpt {
         wo_wbr_flags: 0,
         wo_fde_flags: 0,
         wo_fdt_flags: 0,
-        wo_script_ctx: [ScriptCtx::NONE; 53],
+        wo_script_ctx: [ScriptCtx::NONE; crate::options::WIN_OPT_COUNT],
     };
 }
 #[derive(Clone, Default, Debug)]

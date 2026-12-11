@@ -298,7 +298,8 @@ impl Win {
     ///
     /// `value` is the global or the window-local value, or `None` for the
     /// window's own; an empty window-local value means "use the global one".
-    /// With `apply` false only the check runs, which is how
+    /// With `apply` false only the check runs, on the value given, which is
+    /// how a candidate is vetted before it is stored and how
     /// `check_chars_options` asks whether a value would be accepted without
     /// disturbing anything.
     ///
@@ -320,8 +321,10 @@ impl Win {
             } else {
                 held.w_onebuf_opt.wo_fcs.bytes()
             };
-            if local.is_empty() {
-                // An empty local value defers to the global one.
+            if apply && local.is_empty() {
+                // An empty local value defers to the global one -- when
+                // the value is being applied. A check alone vets the
+                // value it was handed.
                 let global = if listchars { P_LCS.get() } else { P_FCS.get() };
                 parse_chars(&global, listchars, apply)
             } else {

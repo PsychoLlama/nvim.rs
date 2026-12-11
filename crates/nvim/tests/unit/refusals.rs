@@ -213,10 +213,7 @@ fn option_value_and_key_refusals() {
     let fx = Probe::new(sandbox.editor());
     fx.home();
     for (cmd, want) in [
-        (
-            "set vts=1,0",
-            "E487: Argument must be positive\nE474: Invalid argument: vts=1,0",
-        ),
+        ("set vts=1,0", "E487: Argument must be positive: vts=1,0"),
         ("set vts=-1", "E474: Invalid argument: vts=-1"),
         ("set vts=a", "E474: Invalid argument: vts=a"),
         ("set vsts=2,x", "E474: Invalid argument: vsts=2,x"),

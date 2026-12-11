@@ -6,32 +6,22 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cstr;
-use crate::mbyte::Codepoint;
-use crate::message_fmt::msg_cstr;
-use crate::tr;
-use core::ffi::{c_int, c_uint};
-
-use crate::ascii::ascii_isdigit;
-use crate::charset::{getdigits_int_at, transchar_byte};
+use crate::charset::getdigits_int_at;
 use crate::drawscreen::comp_col;
 use crate::drawscreen::state::RU_WID;
-use crate::message::E_INVALID_FORMAT_STRING_SINGLE_PERCENT_S;
 use crate::message::{verbose_open, verbose_stop};
 use crate::option::defs::{OptError, OptSet, OptionSetFlags, StlSyntax};
-use crate::option::vars::{P_SHADA, P_VFILE, SSOP_FLAGS, p_ruf};
+use crate::option::vars::P_VFILE;
 use crate::option::{did_set_title, get_option_default};
-use crate::options::{OPT_SSOP_FLAG_CURDIR, OPT_SSOP_FLAG_SESDIR, OPT_SSOP_VALUES, OPT_STATUSLINE};
-use crate::shada::get_shada_parameter;
+use crate::options::OPT_STATUSLINE;
 use crate::statusline::state::STL_SYNTAX;
 use crate::types::LineNr;
+use crate::ui::state::UI_MESSAGES;
+use crate::ui::ui_has;
 use crate::winfloat::win_config_float;
 
-use super::frame::{invalid, new_bytes, old_bytes, varp, win};
-use super::{
-    SHM_ALL, check_stl_option, did_set_option_listflag, did_set_str_generic, illegal_char,
-    opt_strings_mask,
-};
+use super::check_stl_option;
+use super::frame::{invalid, new_bytes, varp, win};
 
 pub fn did_set_iconstring(args: &mut OptSet) -> Result<(), OptError> {
     did_set_titleiconstring(args, StlSyntax::ICON)
@@ -58,11 +48,6 @@ pub(crate) fn did_set_titleiconstring(args: &OptSet, flagval: StlSyntax) -> Resu
     Ok(())
 }
 
-/// Check `'rulerformat'` as a whole.
-fn check_ruf() -> Result<(), OptError> {
-    p_ruf(|value| check_stl_option(value.to_bytes()))
-}
-
 pub fn did_set_rulerformat(args: &mut OptSet) -> Result<(), OptError> {
     did_set_statustabline_rulerformat(args, true, false)
 }
@@ -79,17 +64,16 @@ pub fn did_set_tabline(args: &mut OptSet) -> Result<(), OptError> {
     did_set_statustabline_rulerformat(args, false, false)
 }
 
-/// The shared check for every option holding a 'statusline' format:
-/// 'statusline', 'tabline', 'winbar', 'statuscolumn' and 'rulerformat'.
+/// The shared callback for every option holding a 'statusline' format:
+/// 'statusline', 'tabline', 'winbar', 'statuscolumn' and 'rulerformat'. The
+/// format was checked before it was stored.
 ///
 /// Three of them need something extra. 'rulerformat' may open with
-/// `%<width>(`, which reserves that many columns on the last line.
-/// 'statuscolumn' caches a number width per window, which a new format
-/// invalidates. And an empty *global* 'statusline' means "use the built-in
-/// one", so it is replaced by the default rather than left blank.
-///
-/// A format that opens with `%!` is an expression producing the real
-/// format, so there is nothing to check until it is evaluated.
+/// `%<width>(`, which reserves that many columns on the last line (unless
+/// the messages are drawn by the UI). 'statuscolumn' caches a number width
+/// per window, which a new format invalidates. And an empty *global*
+/// 'statusline' or 'rulerformat' means "use the built-in one", so it is
+/// replaced by the default rather than left blank.
 pub(crate) fn did_set_statustabline_rulerformat(
     args: &OptSet,
     rulerformat: bool,
@@ -103,12 +87,12 @@ pub(crate) fn did_set_statustabline_rulerformat(
     }
 
     let (idx, flags) = (args.os_idx, args.os_flags);
-    let is_stl = idx as c_int == OPT_STATUSLINE as c_int;
+    let is_stl = idx == OPT_STATUSLINE;
     let global = flags.has(OptionSetFlags::GLOBAL) || !flags.has(OptionSetFlags::LOCAL);
-    // What is checked is what the variable holds: the frame's copy of the
-    // new value, or the default an empty global 'statusline' is given.
+    // What is read is what the variable holds: the frame's copy of the
+    // new value, or the default an empty global value is given.
     let default;
-    let text = if is_stl && global && new_bytes(args).is_empty() {
+    let text = if (is_stl || rulerformat) && global && new_bytes(args).is_empty() {
         default = get_option_default(idx, flags)
             .as_string()
             .expect("every option reaching here is a string option")
@@ -124,142 +108,21 @@ pub(crate) fn did_set_statustabline_rulerformat(
         win_config_float(wp, wp.config());
     }
 
-    let mut errmsg = Ok(());
-    if rulerformat && text.first() == Some(&b'%') {
+    if rulerformat && !ui_has(UI_MESSAGES) && text.first() == Some(&b'%') {
         // Step past the `%` and an optional `-`; the width itself is read
         // as `getdigits_int` reads it, whose overflow behaviour is what
         // decides that an absurd width is no width at all.
         let at = 1 + usize::from(text.get(1) == Some(&b'-'));
         let (wid, past) = getdigits_int_at(text, at, true, 0);
-        if wid != 0 && text.get(past) == Some(&b'(') && {
-            errmsg = check_ruf();
-            errmsg.is_ok()
-        } {
+        if wid != 0 && text.get(past) == Some(&b'(') {
             RU_WID.set(wid);
-        } else if text.get(1) != Some(&b'!') {
-            // Not a width group and not an expression: check the whole
-            // format after all.
-            errmsg = check_ruf();
         }
-    } else if rulerformat || text.first() != Some(&b'%') || text.get(1) != Some(&b'!') {
-        errmsg = check_stl_option(text);
     }
-    if rulerformat && errmsg.is_ok() {
+    if rulerformat {
         // The ruler's width decides where the last line's columns start.
         comp_col();
     }
-    errmsg
-}
-
-/// 'sessionoptions' cannot ask for both "curdir" and "sesdir".
-///
-/// The check runs after the mask has already been rebuilt, so rejecting the
-/// value means rebuilding the mask from the old one — the caller restores
-/// the string but not anything derived from it.
-pub fn did_set_sessionoptions(args: &mut OptSet) -> Result<(), OptError> {
-    did_set_str_generic(args)?;
-    let both = OPT_SSOP_FLAG_CURDIR as c_uint | OPT_SSOP_FLAG_SESDIR as c_uint;
-    if SSOP_FLAGS.get() & both == both {
-        // The caller only restores the string, so put the old value's mask
-        // back here. A value that does not parse leaves the mask alone.
-        if let Some(mask) = opt_strings_mask(old_bytes(args), &OPT_SSOP_VALUES, true) {
-            SSOP_FLAGS.set(mask);
-        }
-        return invalid();
-    }
     Ok(())
-}
-
-/// 'shada' is a comma-separated list of one-letter items, most of which
-/// take a number. The value is walked here rather than by the generic
-/// flag-letter check because each letter decides what may follow it.
-///
-/// The one-letter items 'shada' may name.
-const SHADA_ITEMS: &[u8] = b"!\"%'/:<@cfhnrs";
-
-pub fn did_set_shada(_args: &mut OptSet) -> Result<(), OptError> {
-    // A copy: the walk below outlives the projection's borrow.
-    let shada = P_SHADA.get();
-    let value = &*shada;
-    // Reading past the end answers the terminator, as walking the C string
-    // does.
-    let at = |i: usize| value.get(i).copied().unwrap_or(0);
-    let mut i = 0;
-    while at(i) != 0 {
-        let item = at(i);
-        if !SHADA_ITEMS.contains(&item) {
-            return Err(illegal_char(Codepoint::from(item)));
-        }
-        if item == b'n' {
-            break; // The file name is always last, and takes the rest.
-        } else if item == b'r' {
-            // A removable-media path runs to the next comma.
-            i += 1;
-            while at(i) != 0 && at(i) != b',' {
-                i += 1;
-            }
-        } else if item == b'%' {
-            // The buffer-list count is optional.
-            i += 1;
-            while ascii_isdigit(c_int::from(at(i))) {
-                i += 1;
-            }
-        } else if matches!(item, b'!' | b'h' | b'c') {
-            i += 1; // Takes nothing.
-        } else {
-            // Everything else must have a number.
-            i += 1;
-            while ascii_isdigit(c_int::from(at(i))) {
-                i += 1;
-            }
-            if !ascii_isdigit(c_int::from(at(i - 1))) {
-                let byte = at(i - 1);
-                let shown = transchar_byte(byte);
-                let shown = msg_cstr(cstr::in_bytes(&shown));
-                return Err(OptError::formatted(tr!(
-                    "E526: Missing number after <{shown}>"
-                )));
-            }
-        }
-        if at(i) == b',' {
-            i += 1;
-        } else if at(i) != 0 {
-            return Err(c"E527: Missing comma".into());
-        }
-    }
-    // The ' item, how many files to remember marks for, is required.
-    if !value.is_empty() && get_shada_parameter(c_int::from(b'\'')).is_none_or(|n| n < 0) {
-        return Err((c"E528: Must specify a ' value").into());
-    }
-    Ok(())
-}
-
-/// 'shellpipe' and 'shellredir' are printf-style: at most one `%s`, and a
-/// `%` has to be followed by something.
-pub fn did_set_shellpipe_redir(args: &mut OptSet) -> Result<(), OptError> {
-    let value = new_bytes(args);
-    let bad = || Err(E_INVALID_FORMAT_STRING_SINGLE_PERCENT_S.into());
-    let mut seen = false;
-    let mut at = 0;
-    while at < value.len() {
-        if value[at] == b'%' {
-            match value.get(at + 1) {
-                None => return bad(),
-                Some(&b'%') => at += 1,
-                Some(&b's') if !seen => {
-                    seen = true;
-                    at += 1;
-                }
-                _ => return bad(),
-            }
-        }
-        at += 1;
-    }
-    Ok(())
-}
-
-pub fn did_set_shortmess(args: &mut OptSet) -> Result<(), OptError> {
-    did_set_option_listflag(new_bytes(args), SHM_ALL)
 }
 
 pub fn did_set_verbosefile(_args: &mut OptSet) -> Result<(), OptError> {

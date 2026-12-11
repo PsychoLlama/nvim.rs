@@ -86,6 +86,8 @@ pub(crate) use self::validate::*;
 pub(crate) use self::value::*;
 /// What the generated table's `flags` column can say about an option.
 pub(crate) type OptFlags = c_uint;
+/// A callback option holding a Vimscript expression ('foldexpr').
+pub(crate) const OPT_FLAG_EXPR: OptFlags = 67108864;
 pub(crate) const OPT_FLAG_COLON: OptFlags = 33554432;
 pub(crate) const OPT_FLAG_FUNC: OptFlags = 16777216;
 pub(crate) const OPT_FLAG_MLE: OptFlags = 8388608;
@@ -113,6 +115,9 @@ pub(crate) const OPT_FLAG_WAS_SET: OptFlags = 8;
 pub(crate) const OPT_FLAG_NO_DEFAULT: OptFlags = 4;
 pub(crate) const OPT_FLAG_NO_DEF_EXP: OptFlags = 2;
 pub(crate) const OPT_FLAG_EXPAND: OptFlags = 1;
+/// A tabpage-local value ('cmdheight'). Independent of the others: it does
+/// not make an option global-local.
+pub(crate) const OPT_SCOPE_TAB: OptScope = 3;
 pub(crate) const OPT_SCOPE_BUF: OptScope = 2;
 pub(crate) const OPT_SCOPE_WIN: OptScope = 1;
 pub(crate) const OPT_SCOPE_GLOBAL: OptScope = 0;

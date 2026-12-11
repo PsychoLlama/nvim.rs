@@ -10,7 +10,66 @@
 use super::*;
 
 /// This file's run of the option table, spliced in by the parent.
-pub(super) const PART: [VimOption; 80] = [
+pub(super) const PART: [VimOption; 78] = [
+    // 'redrawdebug'
+    VimOption {
+        fullname: c"redrawdebug",
+        shortname: Some(c"rdb"),
+        flags: OPT_FLAG_ONE_COMMA,
+        type_0: OPT_VAL_TYPE_STRING,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_REDRAWDEBUG, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::String(P_RDB),
+        flags_var: Some(&RDB_FLAGS),
+        values: &OPT_RDB_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
+        opt_did_set_cb: Some(did_set_str_generic),
+        opt_expand_cb: Some(expand_set_str_generic),
+        def_val: string(c""),
+        ..BLANK
+    },
+    // 'redrawtime'
+    VimOption {
+        fullname: c"redrawtime",
+        shortname: Some(c"rdt"),
+        type_0: OPT_VAL_TYPE_NUMBER,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_REDRAWTIME, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::Number(P_RDT),
+        def_val: number(2000),
+        ..BLANK
+    },
+    // 'regexpengine'
+    VimOption {
+        fullname: c"regexpengine",
+        shortname: Some(c"re"),
+        type_0: OPT_VAL_TYPE_NUMBER,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_REGEXPENGINE, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::Number(P_RE),
+        def_val: number(0),
+        ..BLANK
+    },
+    // 'relativenumber'
+    VimOption {
+        fullname: c"relativenumber",
+        shortname: Some(c"rnu"),
+        flags: OPT_FLAG_REDR_WIN,
+        scope_flags: WIN,
+        scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_RELATIVENUMBER, BUF_OPT_INVALID),
+        opt_did_set_cb: Some(did_set_number_relativenumber),
+        ..BLANK
+    },
+    // 'remap'
+    VimOption {
+        fullname: c"remap",
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_REMAP, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::OwnDefault,
+        immutable: true,
+        def_val: boolean(true),
+        ..BLANK
+    },
     // 'report'
     VimOption {
         fullname: c"report",
@@ -48,7 +107,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_RIGHTLEFTCMD, BUF_OPT_INVALID),
         values: &OPT_RLC_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
+        opt_validate_cb: Some(validate_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"search"),
         ..BLANK
@@ -73,6 +132,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_RULERFORMAT, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_RUF),
+        opt_validate_cb: Some(validate_statustabline_rulerformat),
         opt_did_set_cb: Some(did_set_rulerformat),
         def_val: string(c""),
         ..BLANK
@@ -123,17 +183,6 @@ pub(super) const PART: [VimOption; 80] = [
         opt_did_set_cb: Some(did_set_scrollbind),
         ..BLANK
     },
-    // 'scrolloffpad'
-    VimOption {
-        fullname: c"scrolloffpad",
-        shortname: Some(c"sop"),
-        type_0: OPT_VAL_TYPE_NUMBER,
-        scope_flags: GLOBAL | WIN,
-        scope_idx: scope_idx(GLOBAL_OPT_SCROLLOFFPAD, WIN_OPT_SCROLLOFFPAD, BUF_OPT_INVALID),
-        var: OptVar::Number(P_SOP),
-        def_val: number(0),
-        ..BLANK
-    },
     // 'scrolljump'
     VimOption {
         fullname: c"scrolljump",
@@ -156,6 +205,17 @@ pub(super) const PART: [VimOption; 80] = [
         def_val: number(0),
         ..BLANK
     },
+    // 'scrolloffpad'
+    VimOption {
+        fullname: c"scrolloffpad",
+        shortname: Some(c"sop"),
+        type_0: OPT_VAL_TYPE_NUMBER,
+        scope_flags: GLOBAL | WIN,
+        scope_idx: scope_idx(GLOBAL_OPT_SCROLLOFFPAD, WIN_OPT_SCROLLOFFPAD, BUF_OPT_INVALID),
+        var: OptVar::Number(P_SOP),
+        def_val: number(0),
+        ..BLANK
+    },
     // 'scrollopt'
     VimOption {
         fullname: c"scrollopt",
@@ -166,7 +226,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_idx: scope_idx(GLOBAL_OPT_SCROLLOPT, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SBO),
         values: &OPT_SBO_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
+        opt_validate_cb: Some(validate_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"ver,jump"),
         ..BLANK
@@ -200,6 +260,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_idx: scope_idx(GLOBAL_OPT_SELECTION, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SEL),
         values: &OPT_SEL_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_selection),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"inclusive"),
@@ -215,7 +276,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_idx: scope_idx(GLOBAL_OPT_SELECTMODE, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SLM),
         values: &OPT_SLM_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
+        opt_validate_cb: Some(validate_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
         ..BLANK
@@ -231,7 +292,8 @@ pub(super) const PART: [VimOption; 80] = [
         var: OptVar::String(P_SSOP),
         flags_var: Some(&SSOP_FLAGS),
         values: &OPT_SSOP_VALUES,
-        opt_did_set_cb: Some(did_set_sessionoptions),
+        opt_validate_cb: Some(validate_sessionoptions),
+        opt_did_set_cb: Some(did_set_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"blank,buffers,curdir,folds,help,tabpages,winsize,terminal"),
         ..BLANK
@@ -245,7 +307,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_SHADA, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SHADA),
-        opt_did_set_cb: Some(did_set_shada),
+        opt_validate_cb: Some(validate_shada),
         def_val: string(c"!,'100,<50,s10,h,r/tmp/,r/private/"),
         ..BLANK
     },
@@ -294,7 +356,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_SHELLPIPE, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SP),
-        opt_did_set_cb: Some(did_set_shellpipe_redir),
+        opt_validate_cb: Some(validate_shellpipe_redir),
         def_val: string(c"| tee"),
         ..BLANK
     },
@@ -319,7 +381,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_SHELLREDIR, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SRR),
-        opt_did_set_cb: Some(did_set_shellpipe_redir),
+        opt_validate_cb: Some(validate_shellpipe_redir),
         def_val: string(c">"),
         ..BLANK
     },
@@ -397,7 +459,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_SHORTMESS, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SHM),
-        opt_did_set_cb: Some(did_set_shortmess),
+        opt_validate_cb: Some(validate_shortmess),
         opt_expand_cb: Some(expand_set_shortmess),
         def_val: string(c"ltToOCF"),
         ..BLANK
@@ -411,7 +473,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL | WIN,
         scope_idx: scope_idx(GLOBAL_OPT_SHOWBREAK, WIN_OPT_SHOWBREAK, BUF_OPT_INVALID),
         var: OptVar::String(P_SBR),
-        opt_did_set_cb: Some(did_set_showbreak),
+        opt_validate_cb: Some(validate_showbreak),
         def_val: string(c""),
         ..BLANK
     },
@@ -434,6 +496,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_idx: scope_idx(GLOBAL_OPT_SHOWCMDLOC, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SLOC),
         values: &OPT_SLOC_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_showcmdloc),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"last"),
@@ -511,6 +574,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_SIGNCOLUMN, BUF_OPT_INVALID),
         values: &OPT_SCL_VALUES,
+        opt_validate_cb: Some(validate_signcolumn),
         opt_did_set_cb: Some(did_set_signcolumn),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"auto"),
@@ -583,6 +647,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_SPELLCAPCHECK),
         var: OptVar::String(P_SPC),
+        opt_validate_cb: Some(validate_spellcapcheck),
         opt_did_set_cb: Some(did_set_spellcapcheck),
         def_val: string(c"[.?!]\\_[\\])'\"\\t ]\\+"),
         ..BLANK
@@ -596,6 +661,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_SPELLFILE),
         var: OptVar::String(P_SPF),
+        opt_validate_cb: Some(validate_spellfile),
         opt_did_set_cb: Some(did_set_spellfile),
         def_val: string(c""),
         ..BLANK
@@ -609,6 +675,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_SPELLLANG),
         var: OptVar::String(P_SPL),
+        opt_validate_cb: Some(validate_spelllang),
         opt_did_set_cb: Some(did_set_spelllang),
         def_val: string(c"en"),
         ..BLANK
@@ -623,6 +690,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_SPELLOPTIONS),
         var: OptVar::String(P_SPO),
         values: &OPT_SPO_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_spelloptions),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
@@ -638,6 +706,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_idx: scope_idx(GLOBAL_OPT_SPELLSUGGEST, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SPS),
         values: &OPT_SPS_VALUES,
+        opt_validate_cb: Some(validate_spellsuggest),
         opt_did_set_cb: Some(did_set_spellsuggest),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"best"),
@@ -661,7 +730,8 @@ pub(super) const PART: [VimOption; 80] = [
         scope_idx: scope_idx(GLOBAL_OPT_SPLITKEEP, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_SPK),
         values: &OPT_SPK_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
+        opt_validate_cb: Some(validate_str_generic),
+        opt_did_set_cb: Some(did_set_splitkeep),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"cursor"),
         ..BLANK
@@ -692,6 +762,7 @@ pub(super) const PART: [VimOption; 80] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_STATUSCOLUMN, BUF_OPT_INVALID),
+        opt_validate_cb: Some(validate_statustabline_rulerformat),
         opt_did_set_cb: Some(did_set_statuscolumn),
         def_val: string(c""),
         ..BLANK
@@ -705,6 +776,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL | WIN,
         scope_idx: scope_idx(GLOBAL_OPT_STATUSLINE, WIN_OPT_STATUSLINE, BUF_OPT_INVALID),
         var: OptVar::String(P_STL),
+        opt_validate_cb: Some(validate_statustabline_rulerformat),
         opt_did_set_cb: Some(did_set_statusline),
         def_val: string(c"%<%f %h%w%m%r %{% v:lua.require('vim._core.util').term_exitcode() %}%=%{% luaeval('(package.loaded[''vim.ui''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''' ')%}%{% &showcmdloc == 'statusline' ? '%-10.S ' : '' %}%{% exists('b:keymap_name') ? '<'..b:keymap_name..'> ' : '' %}%{% &busy > 0 ? '◐ ' : '' %}%{% luaeval('(package.loaded[''vim.diagnostic''] and next(vim.diagnostic.count()) and vim.diagnostic.status() .. '' '') or '''' ') %}%{% &ruler ? ( &rulerformat == '' ? '%-14.(%l,%c%V%) %P' : &rulerformat ) : '' %}"),
         ..BLANK
@@ -756,6 +828,7 @@ pub(super) const PART: [VimOption; 80] = [
         var: OptVar::String(P_SWB),
         flags_var: Some(&SWB_FLAGS),
         values: &OPT_SWB_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"uselast"),
@@ -782,6 +855,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_SYNTAX),
         var: OptVar::String(P_SYN),
+        opt_validate_cb: Some(validate_filetype),
         opt_did_set_cb: Some(did_set_filetype_or_syntax),
         def_val: string(c""),
         ..BLANK
@@ -797,6 +871,7 @@ pub(super) const PART: [VimOption; 80] = [
         var: OptVar::String(P_TCL),
         flags_var: Some(&TCL_FLAGS),
         values: &OPT_TCL_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
@@ -811,6 +886,7 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_TABLINE, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_TAL),
+        opt_validate_cb: Some(validate_statustabline_rulerformat),
         opt_did_set_cb: Some(did_set_tabline),
         def_val: string(c""),
         ..BLANK
@@ -859,6 +935,7 @@ pub(super) const PART: [VimOption; 80] = [
         var: OptVar::String(P_TC),
         flags_var: Some(&TC_FLAGS),
         values: &OPT_TC_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_tagcase),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"followic"),
@@ -868,87 +945,13 @@ pub(super) const PART: [VimOption; 80] = [
     VimOption {
         fullname: c"tagfunc",
         shortname: Some(c"tfu"),
-        flags: OPT_FLAG_SECURE | OPT_FLAG_FUNC,
+        flags: OPT_FLAG_FUNC | OPT_FLAG_SECURE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_TAGFUNC),
         var: OptVar::String(P_TFU),
         opt_did_set_cb: Some(did_set_tagfunc),
         def_val: string(c""),
-        ..BLANK
-    },
-    // 'taglength'
-    VimOption {
-        fullname: c"taglength",
-        shortname: Some(c"tl"),
-        type_0: OPT_VAL_TYPE_NUMBER,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TAGLENGTH, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Number(P_TL),
-        def_val: number(0),
-        ..BLANK
-    },
-    // 'tagrelative'
-    VimOption {
-        fullname: c"tagrelative",
-        shortname: Some(c"tr"),
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TAGRELATIVE, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Boolean(P_TR),
-        def_val: boolean(true),
-        ..BLANK
-    },
-    // 'tags'
-    VimOption {
-        fullname: c"tags",
-        shortname: Some(c"tag"),
-        flags: OPT_FLAG_ONE_COMMA | OPT_FLAG_EXPAND | OPT_FLAG_NO_DUP,
-        type_0: OPT_VAL_TYPE_STRING,
-        scope_flags: GLOBAL | BUF,
-        scope_idx: scope_idx(GLOBAL_OPT_TAGS, WIN_OPT_INVALID, BUF_OPT_TAGS),
-        var: OptVar::String(P_TAGS),
-        def_val: string(c"./tags;,tags"),
-        ..BLANK
-    },
-    // 'tagstack'
-    VimOption {
-        fullname: c"tagstack",
-        shortname: Some(c"tgst"),
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TAGSTACK, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Boolean(P_TGST),
-        def_val: boolean(true),
-        ..BLANK
-    },
-    // 'termbidi'
-    VimOption {
-        fullname: c"termbidi",
-        shortname: Some(c"tbidi"),
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TERMBIDI, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Boolean(P_TBIDI),
-        ..BLANK
-    },
-    // 'termencoding'
-    VimOption {
-        fullname: c"termencoding",
-        shortname: Some(c"tenc"),
-        type_0: OPT_VAL_TYPE_STRING,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TERMENCODING, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::OwnDefault,
-        immutable: true,
-        def_val: string(c""),
-        ..BLANK
-    },
-    // 'termguicolors'
-    VimOption {
-        fullname: c"termguicolors",
-        shortname: Some(c"tgc"),
-        flags: OPT_FLAG_UI_OPTION,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TERMGUICOLORS, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Boolean(P_TGC),
         ..BLANK
     },
 ];

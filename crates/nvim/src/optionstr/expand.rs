@@ -31,6 +31,7 @@ use crate::memory::XString;
 use crate::option::defs::OptExpand;
 use crate::options::{
     OPT_DIP_ALGORITHM_VALUES, OPT_DIP_INLINE_VALUES, OPT_EVENTIGNORE, OPT_FF_VALUES, OPT_LISTCHARS,
+    OPT_PVP_BORDER_VALUES, OPT_PVP_VALUES,
 };
 
 use super::{
@@ -219,6 +220,23 @@ pub fn expand_set_diffopt(args: &mut OptExpand<'_>) -> Option<Vec<XString>> {
         return expand_set_opt_string(args, &OPT_DIP_INLINE_VALUES);
     }
     None
+}
+
+/// Complete 'previewpopup': its keys, or after "border:" the border styles.
+/// "height:" and "width:" take a number, which has no completions.
+pub fn expand_set_popupoption(args: &mut OptExpand<'_>) -> Option<Vec<XString>> {
+    let before = args
+        .xp
+        .line
+        .get(args.set_arg..args.xp.pattern)
+        .unwrap_or_default();
+    if before.last() == Some(&b':') {
+        if before.ends_with(b"border:") {
+            return expand_set_opt_string(args, &OPT_PVP_BORDER_VALUES);
+        }
+        return None;
+    }
+    expand_set_opt_string(args, &OPT_PVP_VALUES)
 }
 
 pub fn expand_set_encoding(args: &mut OptExpand<'_>) -> Option<Vec<XString>> {

@@ -10,7 +10,7 @@
 use super::*;
 
 /// This file's run of the option table, spliced in by the parent.
-pub(super) const PART: [VimOption; 79] = [
+pub(super) const PART: [VimOption; 77] = [
     // 'aleph'
     VimOption {
         fullname: c"aleph",
@@ -42,6 +42,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_idx: scope_idx(GLOBAL_OPT_AMBIWIDTH, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_AMBW),
         values: &OPT_AMBW_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_ambiwidth),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"single"),
@@ -168,6 +169,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_idx: scope_idx(GLOBAL_OPT_BACKGROUND, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_BG),
         values: &OPT_BG_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_background),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"dark"),
@@ -183,7 +185,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_idx: scope_idx(GLOBAL_OPT_BACKSPACE, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_BS),
         values: &OPT_BS_VALUES,
-        opt_did_set_cb: Some(did_set_backspace),
+        opt_validate_cb: Some(validate_backspace),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"indent,eol,start"),
         ..BLANK
@@ -208,6 +210,7 @@ pub(super) const PART: [VimOption; 79] = [
         var: OptVar::String(P_BKC),
         flags_var: Some(&BKC_FLAGS),
         values: &OPT_BKC_VALUES,
+        opt_validate_cb: Some(validate_backupcopy),
         opt_did_set_cb: Some(did_set_backupcopy),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"auto"),
@@ -238,7 +241,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_BACKUPEXT, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_BEX),
-        opt_did_set_cb: Some(did_set_backupext_or_patchmode),
+        opt_validate_cb: Some(validate_backupext_or_patchmode),
         def_val: string(c"~"),
         ..BLANK
     },
@@ -265,6 +268,7 @@ pub(super) const PART: [VimOption; 79] = [
         var: OptVar::String(P_BO),
         flags_var: Some(&BO_FLAGS),
         values: &OPT_BO_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"all"),
@@ -322,6 +326,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_BREAKINDENTOPT, BUF_OPT_INVALID),
         values: &OPT_BRIOPT_VALUES,
+        schema: &OPT_BRIOPT_SCHEMA,
         opt_did_set_cb: Some(did_set_breakindentopt),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
@@ -349,7 +354,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_BUFHIDDEN),
         var: OptVar::String(P_BH),
         values: &OPT_BH_VALUES,
-        opt_did_set_cb: Some(did_set_bufhidden),
+        opt_validate_cb: Some(validate_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
         ..BLANK
@@ -376,6 +381,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_BUFTYPE),
         var: OptVar::String(P_BT),
         values: &OPT_BT_VALUES,
+        opt_validate_cb: Some(validate_buftype),
         opt_did_set_cb: Some(did_set_buftype),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
@@ -403,6 +409,7 @@ pub(super) const PART: [VimOption; 79] = [
         var: OptVar::String(P_CMP),
         flags_var: Some(&CMP_FLAGS),
         values: &OPT_CMP_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"internal,keepascii"),
@@ -438,6 +445,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_CEDIT, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_CEDIT),
+        opt_validate_cb: Some(validate_cedit),
         opt_did_set_cb: Some(did_set_cedit),
         def_val: string(CTRL_F_STR),
         ..BLANK
@@ -457,7 +465,7 @@ pub(super) const PART: [VimOption; 79] = [
     VimOption {
         fullname: c"charconvert",
         shortname: Some(c"ccv"),
-        flags: OPT_FLAG_SECURE,
+        flags: OPT_FLAG_EXPR | OPT_FLAG_SECURE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_CHARCONVERT, WIN_OPT_INVALID, BUF_OPT_INVALID),
@@ -547,6 +555,7 @@ pub(super) const PART: [VimOption; 79] = [
         var: OptVar::String(P_CB),
         flags_var: Some(&CB_FLAGS),
         values: &OPT_CB_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
@@ -558,8 +567,8 @@ pub(super) const PART: [VimOption; 79] = [
         shortname: Some(c"ch"),
         flags: OPT_FLAG_REDR_ALL,
         type_0: OPT_VAL_TYPE_NUMBER,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_CMDHEIGHT, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        scope_flags: GLOBAL | TABPAGE,
+        scope_idx: scope_idx_tab(GLOBAL_OPT_CMDHEIGHT, TAB_OPT_CMDHEIGHT),
         var: OptVar::Number(P_CH),
         opt_did_set_cb: Some(did_set_cmdheight),
         def_val: number(1),
@@ -584,6 +593,7 @@ pub(super) const PART: [VimOption; 79] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_COLORCOLUMN, BUF_OPT_INVALID),
+        opt_validate_cb: Some(validate_colorcolumn),
         opt_did_set_cb: Some(did_set_colorcolumn),
         def_val: string(c""),
         ..BLANK
@@ -610,7 +620,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_COMMENTS),
         var: OptVar::String(P_COM),
-        opt_did_set_cb: Some(did_set_comments),
+        opt_validate_cb: Some(validate_comments),
         def_val: string(c"s1:/*,mb:*,ex:*/,://,b:#,:%,:XCOMM,n:>,fb:-,fb:•"),
         ..BLANK
     },
@@ -622,7 +632,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_COMMENTSTRING),
         var: OptVar::String(P_CMS),
-        opt_did_set_cb: Some(did_set_commentstring),
+        opt_validate_cb: Some(validate_commentstring),
         def_val: string(c""),
         ..BLANK
     },
@@ -646,6 +656,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_COMPLETE),
         var: OptVar::String(P_CPT),
         values: &OPT_CPT_VALUES,
+        opt_validate_cb: Some(validate_complete),
         opt_did_set_cb: Some(did_set_complete),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c".,w,b,u,t"),
@@ -655,7 +666,7 @@ pub(super) const PART: [VimOption; 79] = [
     VimOption {
         fullname: c"completefunc",
         shortname: Some(c"cfu"),
-        flags: OPT_FLAG_SECURE | OPT_FLAG_FUNC,
+        flags: OPT_FLAG_FUNC | OPT_FLAG_SECURE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_COMPLETEFUNC),
@@ -677,6 +688,7 @@ pub(super) const PART: [VimOption; 79] = [
             BUF_OPT_INVALID,
         ),
         var: OptVar::String(P_CIA),
+        opt_validate_cb: Some(validate_completeitemalign),
         opt_did_set_cb: Some(did_set_completeitemalign),
         def_val: string(c"abbr,kind,menu"),
         ..BLANK
@@ -692,6 +704,7 @@ pub(super) const PART: [VimOption; 79] = [
         var: OptVar::String(P_COT),
         flags_var: Some(&COT_FLAGS),
         values: &OPT_COT_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_completeopt),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"menu,popup"),
@@ -729,7 +742,7 @@ pub(super) const PART: [VimOption; 79] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_CONCEALCURSOR, BUF_OPT_INVALID),
-        opt_did_set_cb: Some(did_set_concealcursor),
+        opt_validate_cb: Some(validate_concealcursor),
         opt_expand_cb: Some(expand_set_concealcursor),
         def_val: string(c""),
         ..BLANK
@@ -772,7 +785,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_CPOPTIONS, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_CPO),
-        opt_did_set_cb: Some(did_set_cpoptions),
+        opt_validate_cb: Some(validate_cpoptions),
         opt_expand_cb: Some(expand_set_cpoptions),
         def_val: string(CPO_VIM),
         ..BLANK
@@ -812,6 +825,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_CURSORLINEOPT, BUF_OPT_INVALID),
         values: &OPT_CULOPT_VALUES,
+        opt_validate_cb: Some(validate_cursorlineopt),
         opt_did_set_cb: Some(did_set_cursorlineopt),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"both"),
@@ -826,7 +840,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_idx: scope_idx(GLOBAL_OPT_DEBUG, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_DEBUG),
         values: &OPT_DEBUG_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
+        opt_validate_cb: Some(validate_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
         ..BLANK
@@ -889,7 +903,7 @@ pub(super) const PART: [VimOption; 79] = [
     VimOption {
         fullname: c"diffexpr",
         shortname: Some(c"dex"),
-        flags: OPT_FLAG_CURSWANT | OPT_FLAG_SECURE,
+        flags: OPT_FLAG_CURSWANT | OPT_FLAG_EXPR | OPT_FLAG_SECURE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_DIFFEXPR, WIN_OPT_INVALID, BUF_OPT_INVALID),
@@ -908,6 +922,7 @@ pub(super) const PART: [VimOption; 79] = [
         scope_idx: scope_idx(GLOBAL_OPT_DIFFOPT, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_DIP),
         values: &OPT_DIP_VALUES,
+        schema: &OPT_DIP_SCHEMA,
         opt_did_set_cb: Some(did_set_diffopt),
         opt_expand_cb: Some(expand_set_diffopt),
         def_val: string(c"internal,filler,closeoff,indent-heuristic,inline:char,linematch:40"),
@@ -949,33 +964,10 @@ pub(super) const PART: [VimOption; 79] = [
         var: OptVar::String(P_DY),
         flags_var: Some(&DY_FLAGS),
         values: &OPT_DY_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_display),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"lastline"),
-        ..BLANK
-    },
-    // 'eadirection'
-    VimOption {
-        fullname: c"eadirection",
-        shortname: Some(c"ead"),
-        type_0: OPT_VAL_TYPE_STRING,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_EADIRECTION, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::String(P_EAD),
-        values: &OPT_EAD_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
-        opt_expand_cb: Some(expand_set_str_generic),
-        def_val: string(c"both"),
-        ..BLANK
-    },
-    // 'edcompatible'
-    VimOption {
-        fullname: c"edcompatible",
-        shortname: Some(c"ed"),
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_EDCOMPATIBLE, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::OwnDefault,
-        immutable: true,
         ..BLANK
     },
 ];

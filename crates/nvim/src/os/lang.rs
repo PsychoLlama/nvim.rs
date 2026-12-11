@@ -193,7 +193,15 @@ fn selector_for(word: &[u8]) -> Option<(c_int, &'static CStr)> {
 
 /// `:language [messages|ctype|time|collate] [{name}]` — report or set the
 /// locale.
+///
+/// Whatever it did, the character sets are rebuilt after: `@` in
+/// 'iskeyword', 'isfname' and 'isident' means the locale's letters.
 pub fn ex_language(excmd: &mut ExArg) {
+    set_or_report_language(excmd);
+    crate::charset::init_chartabs();
+}
+
+fn set_or_report_language(excmd: &mut ExArg) {
     // A copy: setting the locale runs autocommands and reaches the
     // environment while the name is still read.
     let text = cstr::until_nul(excmd.line.arg()).to_vec();

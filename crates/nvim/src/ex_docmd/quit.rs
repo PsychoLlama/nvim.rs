@@ -443,7 +443,7 @@ pub fn tabpage_close(forceit: c_int) {
         }
     }
     if FIRSTWIN.get() != LASTWIN.get() {
-        close_others(1, forceit);
+        close_others(1, forceit, true);
     }
     if FIRSTWIN.get() == LASTWIN.get() {
         ex_win_close(forceit, Win::current(), None);
@@ -506,7 +506,7 @@ pub(crate) fn ex_only(excmd: &mut ExArg) {
             win_goto(wp.expect("a live handle"));
         }
     }
-    close_others(1, c_int::from(excmd.forceit));
+    close_others(1, c_int::from(excmd.forceit), false);
 }
 
 /// The `nr`'th window, counting down rather than up.
@@ -613,8 +613,8 @@ fn check_more(forceit: bool) -> Result<(), Failed> {
 }
 
 /// `close_others()` as checked code.
-fn close_others(message: c_int, forceit: c_int) {
-    crate::window::close_others(message, forceit)
+fn close_others(message: c_int, forceit: c_int, ignore_pinned: bool) {
+    crate::window::close_others(message, forceit, ignore_pinned)
 }
 
 /// `curbuf_locked()` as checked code.

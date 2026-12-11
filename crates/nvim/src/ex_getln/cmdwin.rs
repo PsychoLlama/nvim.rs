@@ -84,28 +84,38 @@ pub fn cmdline_init() {
     CCLINE.set(CMDLINE_INFO_INIT);
 }
 
+/// `'cedit'`: empty, or a key that is not a printable character.
+pub fn validate_cedit(args: &OptSet) -> Result<(), OptError> {
+    let value = args
+        .os_newval
+        .as_string()
+        .expect("the table installs this callback on a string option only")
+        .as_bytes();
+    if !value.is_empty() {
+        let n = string_to_key(value);
+        if n == 0 || vim_isprintc(Codepoint::new(n)) {
+            return Err(E_INVARG.into());
+        }
+    }
+    Ok(())
+}
+
 /// `'cedit'` changed: re-derive the key that opens the command-line window.
 pub fn did_set_cedit(_args: &mut OptSet) -> Result<(), OptError> {
-    derive_cedit_key()
+    derive_cedit_key();
+    Ok(())
 }
 
 /// The `'cedit'` key itself, for the startup sweep, which has no option
 /// frame to hand a callback.
-///
-/// Safe: the option's value is a C string from the moment the option table
-/// is initialised, which is the whole of the precondition.
-pub(crate) fn derive_cedit_key() -> Result<(), OptError> {
+pub(crate) fn derive_cedit_key() {
     if p_cedit(CStr::is_empty) {
         CEDIT_KEY.set(None);
     } else {
         // The option names the key the way `'wildchar'` does: by its code.
         let n = p_cedit(|value| string_to_key(value.to_bytes()));
-        if n == 0 || vim_isprintc(Codepoint::new(n)) {
-            return Err(E_INVARG.into());
-        }
         CEDIT_KEY.set(Some(Key::from_raw(n)));
     }
-    Ok(())
 }
 
 /// Open a window on the current command line and its history, and edit in it.

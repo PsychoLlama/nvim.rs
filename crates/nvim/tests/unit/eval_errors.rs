@@ -715,14 +715,23 @@ fn option_refusals_report_once() {
             "set shiftwidth=-1",
             "E487: Argument must be positive: shiftwidth=-1",
         ),
-        ("set fileformat=x", "E474: Invalid argument: fileformat=x"),
-        ("set fileformats=x", "E474: Invalid argument: fileformats=x"),
+        (
+            "set fileformat=x",
+            "E474: Invalid value 'x', expected one of: unix, dos, mac: fileformat=x",
+        ),
+        (
+            "set fileformats=x",
+            "E474: Invalid value 'x', expected one of: unix, dos, mac: fileformats=x",
+        ),
         ("set nosuchoption", "E518: Unknown option: nosuchoption"),
         ("set nosuchoption=1", "E518: Unknown option: nosuchoption=1"),
         ("set ts", "none"),
         ("set ts!", "E488: Trailing characters: ts!"),
         ("set invts", "E474: Invalid argument: invts"),
-        ("set fileformat+=x", "E474: Invalid argument: fileformat+=x"),
+        (
+            "set fileformat+=x",
+            "E474: Invalid value 'unixx', expected one of: unix, dos, mac: fileformat+=x",
+        ),
         (
             "set history=-1",
             "E487: Argument must be positive: history=-1",
@@ -820,7 +829,10 @@ fn option_refusals_report_once() {
         ),
         ("set fillchars=", "none"),
         ("set listchars=eol:$", "none"),
-        ("set completeopt=x", "E474: Invalid argument: completeopt=x"),
+        (
+            "set completeopt=x",
+            "E474: Invalid value 'x', expected one of: fuzzy, longest, menu, menuone, nearest, noinsert, noselect, nosort, pathopt, popup, preinsert, preselect, preview: completeopt=x",
+        ),
         (
             "set encoding=latin1",
             "E519: Option not supported: encoding=latin1",
@@ -845,17 +857,26 @@ fn option_refusals_report_once() {
         ("set guicursor=x", "E545: Missing colon: guicursor=x"),
         ("set matchpairs=x", "E474: Invalid argument: matchpairs=x"),
         ("set comments=x", "E524: Missing colon: comments=x"),
-        ("set foldmethod=x", "E474: Invalid argument: foldmethod=x"),
+        (
+            "set foldmethod=x",
+            "E474: Invalid value 'x', expected one of: manual, expr, marker, indent, syntax, diff: foldmethod=x",
+        ),
         ("let &tabstop = -1", "E487: Argument must be positive"),
-        ("let &fileformat = 'x'", "E474: Invalid argument"),
-        ("let &l:fileformat = 'x'", "E474: Invalid argument"),
+        (
+            "let &fileformat = 'x'",
+            "E474: Invalid value 'x', expected one of: unix, dos, mac",
+        ),
+        (
+            "let &l:fileformat = 'x'",
+            "E474: Invalid value 'x', expected one of: unix, dos, mac",
+        ),
         (
             "let &nosuchoption = 1",
             "E355: Unknown option: nosuchoption",
         ),
         (
             "call setbufvar('', '&fileformat', 'x')",
-            "E474: Invalid argument",
+            "E474: Invalid value 'x', expected one of: unix, dos, mac",
         ),
         (
             "call setbufvar('', '&tabstop', -1)",

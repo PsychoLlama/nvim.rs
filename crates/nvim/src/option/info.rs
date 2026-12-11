@@ -18,8 +18,8 @@ use crate::types::{ApiDict, ApiString, Error, Integer, Object, ScriptCtx};
 use crate::api::private::validate::err_bad_value;
 
 use super::{
-    OPT_FLAG_COMMA, OPT_FLAG_FLAG_LIST, OPT_FLAG_NO_DUP, OPT_SCOPE_BUF, OPT_SCOPE_WIN,
-    find_option_len, get_option, option_default, option_get_type, option_has_scope,
+    OPT_FLAG_COMMA, OPT_FLAG_FLAG_LIST, OPT_FLAG_NO_DUP, OPT_SCOPE_BUF, OPT_SCOPE_TAB,
+    OPT_SCOPE_WIN, find_option_len, get_option, option_default, option_get_type, option_has_scope,
     option_is_global_local, option_last_set, option_was_set, optval_type_name,
 };
 
@@ -118,6 +118,8 @@ pub(crate) fn vimoption2dict(
         c"buf"
     } else if option_has_scope(opt_idx, OPT_SCOPE_WIN) {
         c"win"
+    } else if option_has_scope(opt_idx, OPT_SCOPE_TAB) {
+        c"tab"
     } else {
         c"global"
     };

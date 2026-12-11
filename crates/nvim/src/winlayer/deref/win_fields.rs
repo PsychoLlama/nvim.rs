@@ -163,6 +163,7 @@ slot_fields! {
         wo_ve_flags, set_wo_ve_flags: c_uint = w_onebuf_opt.wo_ve_flags;
         wo_nuw, set_wo_nuw: OptInt = w_onebuf_opt.wo_nuw;
         wo_wfb, set_wo_wfb: c_int = w_onebuf_opt.wo_wfb;
+        wo_wp, set_wo_wp: c_int = w_onebuf_opt.wo_wp;
         wo_wfh, set_wo_wfh: c_int = w_onebuf_opt.wo_wfh;
         wo_wfw, set_wo_wfw: c_int = w_onebuf_opt.wo_wfw;
         wo_pvw, set_wo_pvw: c_int = w_onebuf_opt.wo_pvw;

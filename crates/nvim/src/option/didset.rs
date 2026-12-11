@@ -20,12 +20,13 @@ use crate::drawscreen::NO_SCREEN;
 use crate::keycodes::SpecialKey;
 use crate::narrow::number_as_int;
 use crate::types::Key;
-use crate::winlayer::{TabPage, current_topframe};
+use crate::window::win_find_tabpage;
+use crate::winlayer::{TabPage, current_topframe, windows_in_tab};
 use core::ffi::{CStr, c_int};
 
 use crate::buffer::{BufFlags, do_autochdir};
 use crate::change::save_file_ff;
-use crate::charset::buf_init_chartab;
+use crate::charset::buf_init_isk_chartab;
 use crate::diff::diff_buf_adjust;
 use crate::drawscreen::state::{CLEAR_CMDLINE, NEED_MAKETITLE, UPDATING_SCREEN};
 use crate::drawscreen::{
@@ -371,7 +372,8 @@ pub(crate) fn did_set_lines_or_columns(args: &mut OptSet) -> Result<(), OptError
 
 /// 'lisp': the word characters change with it.
 pub(crate) fn did_set_lisp(args: &mut OptSet) -> Result<(), OptError> {
-    buf_init_chartab(Frame::read(args).buf, false);
+    // A value that does not parse was refused when it was set.
+    let _ = buf_init_isk_chartab(Frame::read(args).buf);
     Ok(())
 }
 
@@ -412,17 +414,23 @@ pub(crate) fn did_set_numberwidth(args: &mut OptSet) -> Result<(), OptError> {
     Ok(())
 }
 
-/// 'previewwindow': there can be only one, in the current tab page.
-pub(crate) fn did_set_previewwindow(args: &mut OptSet) -> Result<(), OptError> {
-    let win = Frame::read(args).win;
-    if win.wo_pvw() == 0 {
+/// 'previewwindow': there can be only one in a tab page, checked before a
+/// window's own value turns on. The global value marks no window.
+pub(crate) fn validate_previewwindow(args: &OptSet) -> Result<(), OptError> {
+    if args.os_flags.has(OptionSetFlags::GLOBAL) || args.os_newval.as_boolean() != Some(true) {
         return Ok(());
     }
-    for wp in winlayer::windows() {
-        if wp.wo_pvw() != 0 && wp != win {
-            win.set_wo_pvw(0);
-            return Err((E_PREVIEW_WINDOW_EXISTS).into());
-        }
+    let win = args.os_win;
+    let tab = if win == Win::current() {
+        Some(TabPage::current())
+    } else {
+        win_find_tabpage(win.id())
+    };
+    let others = tab.map_or(false, |tab| {
+        windows_in_tab(tab).any(|wp| wp != win && wp.wo_pvw() != 0)
+    });
+    if others {
+        return Err((E_PREVIEW_WINDOW_EXISTS).into());
     }
     Ok(())
 }
@@ -600,8 +608,12 @@ pub(crate) fn did_set_updatecount(args: &mut OptSet) -> Result<(), OptError> {
 
 /// 'wildchar'/'wildcharm': a key that already means something on the command
 /// line cannot also start completion.
-pub(crate) fn did_set_wildchar(args: &mut OptSet) -> Result<(), OptError> {
-    let key = option_key(Frame::read(args).varp.number_var().get());
+pub(crate) fn validate_wildchar(args: &OptSet) -> Result<(), OptError> {
+    let number = args
+        .os_newval
+        .as_number()
+        .expect("the table declares this option numeric");
+    let key = option_key(number);
     let refused = [
         Key::CTRL_C,
         Key::ascii(b'\n'),
@@ -610,6 +622,39 @@ pub(crate) fn did_set_wildchar(args: &mut OptSet) -> Result<(), OptError> {
     ];
     if key.is_some_and(|key| refused.contains(&key)) {
         return Err((E_INVARG).into());
+    }
+    Ok(())
+}
+
+/// 'foldenable' in a window whose folds follow a diff: every other window
+/// scroll-bound to the diff takes the same answer, set directly so that
+/// none of them recurses through here.
+pub(crate) fn did_set_foldenable(args: &mut OptSet) -> Result<(), OptError> {
+    let f = Frame::read(args);
+    let win = f.win;
+    if f.varp != super::win_var!(win, wo_fen) {
+        return Ok(());
+    }
+    let enabled = win.wo_fen();
+    if f.old_boolean() == Some(enabled != 0) || !foldmethod_is_diff(win) || win.wo_scb() == 0 {
+        return Ok(());
+    }
+    for wp in winlayer::windows() {
+        if wp != win && foldmethod_is_diff(wp) && wp.wo_scb() != 0 {
+            wp.set_wo_fen(enabled);
+            changed_window_setting(wp);
+        }
+    }
+    Ok(())
+}
+
+/// 'follow': the multicursors that follow the buffer's changes are re-read.
+pub(crate) fn did_set_follow(args: &mut OptSet) -> Result<(), OptError> {
+    if Frame::read(args).buf == Buf::current() {
+        // BRINGUP-STUB(m): upstream calls `atom_follow_changed()`. No
+        // multicursor can exist in this port (`Q` refuses with E319), so
+        // there is no atom to update and skipping the call changes nothing
+        // observable; it is owed with the multicursors themselves.
     }
     Ok(())
 }

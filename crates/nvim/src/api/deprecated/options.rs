@@ -130,5 +130,5 @@ fn set_option_to(
             OptionSetFlags::LOCAL
         };
     let _sctx = api_set_sctx(channel_id);
-    set_option_value_for(name.as_bytes(), opt_idx, optval, opt_flags, to)
+    set_option_value_for(name.as_bytes(), opt_idx, optval, opt_flags, to, true)
 }

@@ -23,7 +23,7 @@ use crate::charset::{str2nr_in, trans_characters_in};
 use crate::cstr;
 use crate::keycodes::ParseFlags;
 use crate::keycodes::{SpecialKey, parse_key};
-use crate::memory::ThinCString;
+use crate::memory::{ThinCString, XString};
 use crate::option::defs::{OPT_VAL_TYPE_BOOLEAN, OPT_VAL_TYPE_NUMBER};
 use crate::optionstr::OptString;
 use crate::types::CmdIdx;
@@ -68,7 +68,7 @@ const E_NUMBER_REQUIRED_AFTER_EQUAL: &CStr = c"E521: Number required after =";
 
 /// The room upstream's `errbuf` gave a message a `set_option` rejection
 /// came back with, terminator included: the report carries no more of it.
-const ERRBUF_LEN: usize = 80;
+const ERRBUF_LEN: usize = 256;
 
 /// What `no` or `inv` in front of a boolean option's name asks for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -228,7 +228,9 @@ pub(crate) fn option_end(text: &[u8]) -> (OptIndex, Option<usize>) {
 /// string option.
 ///
 /// `:set opt&` and `:set opt<` short-circuit; everything else is a value of
-/// the option's declared type, with the operator applied to the old one.
+/// the option's declared type, with the operator applied to the old one —
+/// `oldval` when given (the API merges onto another window's or buffer's
+/// value, and onto its own running result), else what the option holds.
 #[allow(clippy::too_many_arguments)]
 fn get_option_newval(
     opt_idx: OptIndex,
@@ -240,6 +242,7 @@ fn get_option_newval(
     op: SetOp,
     flags: uint32_t,
     varp: OptSlot,
+    oldval: Option<&OptVal>,
     errmsg: &mut Option<OptError>,
 ) -> OptVal {
     debug_assert!(!varp.is_none());
@@ -280,7 +283,10 @@ fn get_option_newval(
         };
         OptVal::Boolean(boolean)
     } else if option_has_type(opt_idx, OPT_VAL_TYPE_NUMBER) {
-        let oldval_num = from.number_var().get();
+        let oldval_num = match oldval {
+            Some(OptVal::Number(n)) => *n,
+            _ => from.number_var().get(),
+        };
         let Some(newval_num) = take_number(opt_idx, &arg[(*p + 1).min(arg.len())..], errmsg) else {
             return OptVal::Nil;
         };
@@ -295,7 +301,10 @@ fn get_option_newval(
     } else {
         // A copy: assembling the value expands the environment, which may
         // read other options.
-        let origval = from.string_var().get();
+        let origval = match oldval {
+            Some(OptVal::String(text)) => XString::from_bytes(text.as_bytes()),
+            _ => from.string_var().get(),
+        };
         let mut op = op;
         let value_at = (*p + 1).min(arg.len());
         let (newval, taken) =
@@ -431,7 +440,7 @@ fn do_one_set_option(
     }
 
     let newval = get_option_newval(
-        opt_idx, opt_flags, prefix, arg, p, nextchar, op, flags, varp, errmsg,
+        opt_idx, opt_flags, prefix, arg, p, nextchar, op, flags, varp, None, errmsg,
     );
     if newval.is_nil() || errmsg.is_some() {
         return;
@@ -632,4 +641,38 @@ pub(crate) fn string_to_key(arg: &[u8]) -> c_int {
         };
     }
     c_int::from(at(arg, 0))
+}
+
+/// The value `arg` — `=` and a value, as the command line spells it —
+/// asks for when applied with `op` to `oldval`, the value it amends. What
+/// `nvim_set_option_value` merges a value with, for a number or string
+/// option.
+pub(crate) fn merge_option_value(
+    opt_idx: OptIndex,
+    opt_flags: OptionSetFlags,
+    arg: &[u8],
+    op: SetOp,
+    varp: OptSlot,
+    oldval: &OptVal,
+) -> Result<OptVal, OptError> {
+    let flags = get_option(opt_idx).flags;
+    let mut errmsg = None;
+    let mut p = 0;
+    let newval = get_option_newval(
+        opt_idx,
+        opt_flags,
+        Prefix::None,
+        arg,
+        &mut p,
+        0,
+        op,
+        flags,
+        varp,
+        Some(oldval),
+        &mut errmsg,
+    );
+    match errmsg {
+        Some(errmsg) => Err(errmsg),
+        None => Ok(newval),
+    }
 }

@@ -34,7 +34,7 @@ use core::cell::Cell;
 use crate::ascii::ascii_iswhite;
 use crate::autocmd::apply_autocmds_exarg;
 use crate::buffer::buf_get_changedtick;
-use crate::charset::{buf_init_chartab, getdigits_int_at, skip, vim_isprintc};
+use crate::charset::{Chartab, check_isopt, getdigits_int_at, parse_isopt, skip, vim_isprintc};
 use crate::cstr;
 use crate::drawscreen::state::display_tick;
 use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, redraw_curbuf_later, redraw_later};
@@ -67,7 +67,7 @@ use crate::cmdexpand::defs::Expand;
 use crate::hashtab::HashTab;
 use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
-use crate::os::libc::{int16_t, uint8_t, uint64_t};
+use crate::os::libc::{int16_t, uint64_t};
 use crate::path::path_is_absolute;
 use crate::pos::MAXLNUM;
 use crate::profile::{

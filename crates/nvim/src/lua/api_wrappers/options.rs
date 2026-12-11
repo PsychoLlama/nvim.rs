@@ -7,6 +7,22 @@
 
 use super::*;
 
+/// The Lua binding for `nvim__option_to_object`: pop the arguments, call the API
+/// function, hand the result back.
+// `convert_nvim__option_to_object` is derived from an API method's own name.
+#[allow(non_snake_case)]
+pub(super) fn convert_nvim__option_to_object(
+    stack: &mut Stack,
+    blame: &mut Blame,
+) -> Result<(), Error> {
+    let arg_2 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"value"))?;
+    let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
+    let _active = ActiveState::enter(stack);
+    let ret = nvim__option_to_object(arg_1, arg_2)?;
+    push_object(stack, &ret, PUSH_SPECIAL);
+    Ok(())
+}
+
 /// The Lua binding for `nvim_get_all_options_info`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_get_all_options_info(
@@ -66,6 +82,7 @@ pub(super) fn convert_nvim_set_option_value(
     let arg_2 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"value"))?;
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let _active = ActiveState::enter(stack);
-    nvim_set_option_value(LUA_INTERNAL_CALL, arg_1, arg_2, &mut arg_3)?;
+    let ret = nvim_set_option_value(LUA_INTERNAL_CALL, arg_1, arg_2, &mut arg_3)?;
+    push_object(stack, &ret, PUSH_SPECIAL);
     Ok(())
 }

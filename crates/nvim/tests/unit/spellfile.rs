@@ -23,9 +23,8 @@
 //! `'mkspellmem'` has to be pinned because it is what decides when the word
 //! tree is compressed, and a tree compressed at a different point is a
 //! different set of shared sub-trees — the same words, different bytes.
-//! The default *value* is already `460000,2000,500`, but the limits it names
-//! are installed by `didset_options()`, which a unit test never reaches, so
-//! [`spell_check_msm`] is called here for the same reason `:set` calls it.
+//! The default *value* is `460000,2000,500`, and `mkspell` installs the
+//! limits it names each time it runs, as `:mkspell` does.
 //!
 //! # The `.sug` pair
 //!
@@ -53,7 +52,7 @@ use std::ffi::CString;
 
 use neovim::spell::{LangP, SpellLang};
 use neovim::spell::{REGION_ALL, init_spell_chartab, register_lang, take_lang};
-use neovim::spellfile::{mkspell, spell_check_msm, spell_load_file};
+use neovim::spellfile::{mkspell, spell_load_file};
 use neovim::winlayer::graph::curwin;
 
 use crate::support::{Sandbox, cstr};
@@ -152,9 +151,8 @@ fn fold_words(slang: &SpellLang) -> Vec<String> {
 fn write_one_spl(sandbox: &Sandbox, stem: &str) -> Vec<u8> {
     sandbox.write(&format!("{stem}.dic"), b"1\none\n");
     sandbox.write(&format!("{stem}.aff"), b"");
-    // The limits `'mkspellmem'` names, which only `didset_options()` would
-    // otherwise install. Its default is the value the golden was made with.
-    spell_check_msm().expect("the default 'mkspellmem' parses");
+    // `mkspell` installs the limits `'mkspellmem'` names; its default is the
+    // value the golden was made with.
 
     let out = format!("{stem}-utf8.spl");
     // `over_write` lets a rerun replace its own output and `added_word`
@@ -401,7 +399,6 @@ fn a_sug_file_matches_its_spl_once_the_timestamp_is_masked() {
     let sandbox = Sandbox::dir("spellfile-sug");
     sandbox.write("Xsug.dic", b"1\none\n");
     sandbox.write("Xsug.aff", b"SAL n n\nSAL e _\n");
-    spell_check_msm().expect("the default 'mkspellmem' parses");
     mkspell(&[&b"Xsug-utf8.spl"[..], b"Xsug"], false, true, true);
 
     let mut spl = std::fs::read(sandbox.path("Xsug-utf8.spl")).expect("a .spl");

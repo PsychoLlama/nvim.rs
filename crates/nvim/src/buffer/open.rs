@@ -28,7 +28,7 @@ use std::ffi::CString;
 
 use super::*;
 use crate::change::{changed, save_file_ff};
-use crate::charset::buf_init_chartab;
+use crate::charset::buf_init_isk_chartab;
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::fileio::{Loaded, ReadFlags, prep_exarg, readfile_named};
 use crate::help::get_local_additions;
@@ -100,7 +100,7 @@ fn save_fileformat(buffer: Buf) {
 }
 
 fn init_chartab(buffer: Buf) {
-    buf_init_chartab(buffer, false);
+    let _ = buf_init_isk_chartab(buffer);
 }
 
 fn parse_cindent_options(buffer: Buf) {

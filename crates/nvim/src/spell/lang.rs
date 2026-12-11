@@ -752,26 +752,28 @@ pub fn did_set_spell_option() -> Result<(), OptError> {
     errmsg
 }
 
-/// Compile `'spellcapcheck'` into `b_cap_prog`, anchored so that it can
-/// only match at one column.
-///
-/// Returns an error message when the pattern does not compile, leaving the
-/// previous program in place.
+/// Compile a `'spellcapcheck'` value, anchored so that it can only match
+/// at one column. `None` for an empty value; an error message when the
+/// pattern does not compile (which the regexp engine has also reported).
+pub(crate) fn compile_cap_prog_value(spc: &[u8]) -> Result<Option<OwnedProg>, OptError> {
+    if spc.is_empty() {
+        return Ok(None);
+    }
+    let re = concat(b"^", spc);
+    match vim_regcomp(re.as_cstr(), RE_MAGIC as c_int) {
+        Some(prog) => Ok(Some(prog)),
+        None => Err(E_INVARG.into()),
+    }
+}
+
+/// Compile `block`'s `'spellcapcheck'` into its `b_cap_prog`. A pattern
+/// that does not compile keeps the previous program.
 ///
 /// The pattern is copied out and compiled with the block let go: a pattern
 /// that does not compile gives a message, and a message may redraw.
 pub(crate) fn compile_cap_prog(block: SynBlockRef) -> Result<(), OptError> {
     let spc = block.read().b_p_spc.bytes().to_vec();
-    let prog = if spc.is_empty() {
-        None
-    } else {
-        let re = concat(b"^", &spc);
-        // A pattern that does not compile keeps the previous program.
-        let Some(prog) = vim_regcomp(re.as_cstr(), RE_MAGIC as c_int) else {
-            return Err(E_INVARG.into());
-        };
-        Some(prog)
-    };
+    let prog = compile_cap_prog_value(&spc)?;
     block.edit().b_cap_prog = prog;
     Ok(())
 }

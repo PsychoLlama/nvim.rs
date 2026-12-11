@@ -115,6 +115,7 @@ pub(crate) fn api_keydict_to_dict(value: &mut dyn KeySet) -> ApiDict {
             Slot::Dict(Some(d)) => Object::dict(d.clone()),
             Slot::Handle(Some(h)) => match field.kind {
                 FieldKind::Buffer => Object::buffer(*h),
+                FieldKind::Tabpage => Object::tabpage(*h),
                 _ => Object::window(*h),
             },
             Slot::LuaRef(Some(_)) => Object::Nil,

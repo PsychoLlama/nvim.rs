@@ -366,13 +366,14 @@ pub(crate) fn unclose_win_buffer(win: Win, _bufref: BufRef) {
     }
 }
 
-pub fn close_others(message: c_int, forceit: c_int) {
-    close_all_others(message != 0, forceit != 0);
+pub fn close_others(message: c_int, forceit: c_int, ignore_pinned: bool) {
+    close_all_others(message != 0, forceit != 0, ignore_pinned);
 }
 
 /// Try to close every window but the current one, hiding their buffers if
-/// 'hidden' is set or `forceit` and the buffer was changed. `:only`, `:bdel`.
-fn close_all_others(message: bool, forceit: bool) {
+/// 'hidden' is set or `forceit` and the buffer was changed. `:only` leaves
+/// a 'winpinned' window open; `:tabclose` (`ignore_pinned`) does not.
+fn close_all_others(message: bool, forceit: bool, ignore_pinned: bool) {
     let old_curwin = Win::current();
     let announce = message && !AUTOCMD_BUSY.get();
     if old_curwin.w_floating() {
@@ -392,13 +393,15 @@ fn close_all_others(message: bool, forceit: bool) {
     let mut next = first_window().map(Win::id);
     while let Some(wp) = next.and_then(valid_win) {
         let mut nextwp = wp.next().map(Win::id);
-        if close_other(wp, old_curwin, message, forceit) == Walk::Restart {
+        if close_other(wp, old_curwin, message, forceit, ignore_pinned) == Walk::Restart {
             nextwp = first_window().map(Win::id); // messed up
         }
         next = nextwp;
     }
 
-    if message && FIRSTWIN.get() != LASTWIN.get() {
+    // Only a window that was meant to close says something stayed open.
+    let has_non_pinned = windows().any(|wp| !wp.is_current() && wp.wo_wp() == 0);
+    if message && FIRSTWIN.get() != LASTWIN.get() && has_non_pinned {
         err(WinError::OtherWindowChanged);
     }
 }
@@ -414,15 +417,22 @@ enum Walk {
 
 /// One step of [`close_all_others`]: close `window` unless it is the current
 /// window or its changed buffer may not be abandoned.
-fn close_other(window: Win, old_curwin: Win, message: bool, forceit: bool) -> Walk {
+fn close_other(
+    window: Win,
+    old_curwin: Win,
+    message: bool,
+    forceit: bool,
+    ignore_pinned: bool,
+) -> Walk {
     let wp = window;
     // autocommands messed this one up
     if !old_curwin.is_current() && valid_win(old_curwin.id()).is_some() {
         old_curwin.make_current();
         old_curwin.buffer().make_current();
     }
-    if wp.is_current() {
-        return Walk::Next; // don't close the current window
+    // Don't close the current window, or a pinned one.
+    if wp.is_current() || (wp.wo_wp() != 0 && !ignore_pinned) {
+        return Walk::Next;
     }
     // autocommands messed this one up
     if wp.surviving_buffer().is_none() && valid_win(wp.id()).is_some() {

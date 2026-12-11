@@ -2,10 +2,13 @@
 //! `:set`, every `nvim_set_option_value` and every internal assignment ends
 //! up in.
 //!
-//! [`set_option`] is the whole of it. It writes the new value through the
-//! variable the table names, hands the option's own callback a chance to
-//! reject or adjust it, and then either keeps the result or puts the old
-//! value back. Three things about that order are load-bearing:
+//! [`set_option`] is the whole of it. It vets the value first —
+//! [`validate_and_prepare_option_value`], which has no side effects and
+//! is all a dry run does — then writes it through the variable the table
+//! names, hands the option's own callback a chance to apply (or, for the
+//! checks no validator covers yet, reject) it, and then either keeps the
+//! result or puts the old value back. Three things about that order are
+//! load-bearing:
 //!
 //! * the callback runs with the *new* value already in the variable, because
 //!   most of them read it back through `args->os_varp`;
@@ -31,7 +34,6 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
 
 use crate::autocmd::{do_filetype_autocmd, fire_autocmds_for};
-use crate::charset::buf_init_chartab;
 use crate::drawscreen::{UPD_NOT_VALID, comp_col, redraw_all_later};
 use crate::eval::vars::{
     reset_v_option_vars, set_vim_var_string, set_vim_var_tv, with_vim_var_str,
@@ -40,7 +42,7 @@ use crate::global_cell::GlobalCell;
 use crate::guard::{SANDBOX, SECURE};
 use crate::lua::executor::nlua_set_sctx;
 use crate::memory::XString;
-use crate::message::{E_INVARG, E_SANDBOX, E_SECURE, E_UNSUPPORTEDOPTION};
+use crate::message::{E_INVARG, E_SANDBOX, E_SECURE};
 use crate::mouse::setmouse;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::startup::starting;
@@ -52,7 +54,7 @@ use crate::options::{
     OPT_MOUSE, OPT_SCROLLOFF, OPT_SCROLLOFFPAD, OPT_SIDESCROLLOFF, OPT_SPELLLANG, OPT_SYNTAX,
     OPT_UNDOLEVELS, OPT_WINBAR, OPTION_TABLE, find_option_index,
 };
-use crate::optionstr::check_illegal_path_names;
+use crate::optionstr::{check_illegal_path_names, opt_strings_check};
 use crate::os::libc::uint32_t;
 use crate::types::{ApiString, ScriptCtx, ScriptId, Vv};
 use crate::ui::ui_call_option_set;
@@ -60,11 +62,11 @@ use crate::window::set_winbar;
 
 use super::{
     OPT_FLAG_CURSWANT, OPT_FLAG_HL_ONLY, OPT_FLAG_REDR_ALL, OPT_FLAG_SECURE, OPT_FLAG_UI_OPTION,
-    OPT_SCOPE_BUF, OPT_SCOPE_WIN, OptSlot, Replaced, check_redraw, do_spelllang_source,
-    do_syntax_autocmd, get_varp, get_varp_scope, insecure_flag, is_option_hidden,
-    mark_option_was_set, option_has_scope, option_has_type, option_is_global_local,
-    option_is_global_only, option_scope_idx, option_var, replace_slot, restore_slot,
-    set_option_last_set, slot_holds, slot_value, tty_option_end, validate_option_value, write_slot,
+    OPT_SCOPE_BUF, OPT_SCOPE_WIN, Replaced, check_redraw, do_spelllang_source, do_syntax_autocmd,
+    get_varp, get_varp_scope, insecure_flag, is_option_hidden, mark_option_was_set,
+    option_has_scope, option_has_type, option_is_global_local, option_is_global_only,
+    option_scope_idx, option_var, replace_slot, restore_slot, set_option_last_set, slot_holds,
+    slot_value, tty_option_end, validate_and_prepare_option_value, write_slot,
 };
 
 /// Record where the option was just set, in every scope the flags name.
@@ -283,52 +285,34 @@ pub(crate) fn is_option_local_value_unset(opt_idx: OptIndex) -> bool {
 }
 
 /// React to an option whose variable already holds its new value: run the
-/// option's own callback, and on rejection put `old` back.
+/// option's own callback, and on rejection put the old value back.
 ///
-/// `old` is what [`replace_slot`] took out of `varp`, and the caller's own;
-/// `new_value` is a copy of what went in, which the callback is shown and
-/// which comes back with the answer for the `OptionSet` autocommand (nil
-/// for `direct`, which shows nobody anything). `set_sid` is the script the
-/// change is attributed to — 0 for the one currently running, `SID_NONE`
-/// to leave the attribution alone. `direct` skips every side effect,
-/// `value_replaced` says the whole value was written rather than amended.
+/// `args` is the frame the set built: its `os_varp` names the variable,
+/// `os_oldval` is what [`replace_slot`] took out of it (the setter's own;
+/// `old_unset` says the string variable held nothing at all), `os_newval`
+/// a copy of what went in, which the callback is shown and which comes
+/// back with the answer for the `OptionSet` autocommand. `set_sid` is the
+/// script the change is attributed to — 0 for the one currently running,
+/// `SID_NONE` to leave the attribution alone. `direct` skips every side
+/// effect, `value_replaced` says the whole value was written rather than
+/// amended, `value_untrusted` that it came from a restricted context or
+/// keeps untrusted content.
 ///
 /// The error message is untranslated.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn did_set_option(
-    opt_idx: OptIndex,
-    varp: OptSlot,
-    old: Replaced,
-    new_value: OptVal,
-    opt_flags: OptionSetFlags,
+fn did_set_option(
+    mut args: OptSet,
+    old_unset: bool,
     set_sid: ScriptId,
     direct: bool,
     value_replaced: bool,
+    value_untrusted: bool,
 ) -> (Result<(), OptError>, OptVal) {
+    let (opt_idx, varp, opt_flags) = (args.os_idx, args.os_varp, args.os_flags);
     let opt = get_option(opt_idx);
     let mut errmsg = Ok(());
-    let mut restore_chartab = false;
-    let mut value_changed = false;
-    let mut value_checked = false;
-    let old_unset = old.unset;
-
-    let mut args = OptSet {
-        os_varp: varp,
-        os_idx: opt_idx,
-        os_flags: opt_flags,
-        os_oldval: old.value,
-        os_newval: new_value,
-        os_value_checked: false,
-        os_value_changed: false,
-        os_restore_chartab: false,
-        os_win: Win::current(),
-        os_buf: Buf::current(),
-    };
 
     if direct {
         // Nothing to vet: the caller is putting a value back.
-    } else if opt.immutable && args.os_oldval != args.os_newval {
-        errmsg = Err(E_UNSUPPORTEDOPTION.into());
     } else if (SECURE.get() != 0 || SANDBOX.get() != 0)
         && opt.flags & OPT_FLAG_SECURE as uint32_t != 0
     {
@@ -341,14 +325,10 @@ pub(crate) fn did_set_option(
         errmsg = Err(E_INVARG.into());
     } else if let Some(did_set_cb) = opt.opt_did_set_cb {
         errmsg = did_set_cb(&mut args);
-        // 'filetype' and 'syntax' report whether the value really moved;
-        // they, 'keymap' and the character-class options report whether
-        // they have vetted it themselves; and the character-class
-        // options leave the table needing a rebuild if they failed.
-        value_changed = args.os_value_changed;
-        value_checked = args.os_value_checked;
-        restore_chartab = args.os_restore_chartab;
     }
+    // 'filetype' and 'syntax' report whether the value really moved; they
+    // and 'keymap' report whether they have vetted it themselves.
+    let (value_changed, value_checked) = (args.os_value_changed, args.os_value_checked);
     let OptSet {
         os_oldval: old_value,
         os_newval: new_value,
@@ -361,9 +341,6 @@ pub(crate) fn did_set_option(
             unset: old_unset,
         };
         restore_slot(opt_idx, varp, old);
-        if restore_chartab {
-            buf_init_chartab(Buf::current(), true);
-        }
         return (Err(errmsg), new_value);
     }
     drop(old_value);
@@ -382,7 +359,8 @@ pub(crate) fn did_set_option(
         set_option_sctx(opt_idx, opt_flags, script_ctx);
     }
 
-    let scope_both = !opt_flags.has(OptionSetFlags::LOCAL | OptionSetFlags::GLOBAL);
+    let scope_both =
+        !opt_flags.has(OptionSetFlags::LOCAL) && !opt_flags.has(OptionSetFlags::GLOBAL);
     if scope_both {
         if option_is_global_local(opt_idx) {
             // A bare `:set` on a global-local option drops the local
@@ -391,9 +369,12 @@ pub(crate) fn did_set_option(
             write_slot(opt_idx, varp_local, get_option_unset_value(opt_idx));
         } else {
             // The callback may have rewritten what it was handed, so the
-            // value is read back rather than taken from `new_value`.
+            // value is read back rather than taken from `new_value`. A
+            // purely global option's variable already is the global one.
             let varp_global = get_varp_scope(opt_idx, OptionSetFlags::GLOBAL);
-            write_slot(opt_idx, varp_global, slot_value(opt_idx, varp));
+            if varp_global != varp {
+                write_slot(opt_idx, varp_global, slot_value(opt_idx, varp));
+            }
         }
     }
 
@@ -437,15 +418,14 @@ pub(crate) fn did_set_option(
 
     mark_option_was_set(opt_idx);
 
-    // Anything set from a modeline, from the sandbox or in secure mode
-    // is insecure unless the callback vetted it; replacing a value
-    // outright clears the mark again.
+    // Trust is kept apart from the temporary secure mode the side effects
+    // ran under: a value from a restricted context, or amending one that
+    // was, is insecure unless the callback vetted it, and only a whole,
+    // trusted replacement clears the mark.
     let flagsp = insecure_flag(Win::current_or_none(), opt_idx, opt_flags);
     let flagsp_local =
         scope_both.then(|| insecure_flag(Win::current_or_none(), opt_idx, OptionSetFlags::LOCAL));
-    if !value_checked
-        && (SECURE.get() != 0 || SANDBOX.get() != 0 || opt_flags.has(OptionSetFlags::MODELINE))
-    {
+    if !value_checked && value_untrusted {
         flagsp.set(true);
         if let Some(local) = flagsp_local {
             local.set(true);
@@ -485,12 +465,24 @@ pub(crate) fn set_option(
     value_replaced: bool,
 ) -> Result<(), OptError> {
     debug_assert!(opt_idx != OPT_INVALID);
+    let opt = get_option(opt_idx);
 
     if !direct {
-        validate_option_value(opt_idx, &mut value, opt_flags)?;
+        // Nothing the value could run is reached in a restricted context.
+        if (SECURE.get() != 0 || SANDBOX.get() != 0) && opt.flags & OPT_FLAG_SECURE != 0 {
+            return Err(E_SECURE.into());
+        }
+        let mut args = OptSet::new(opt_idx, opt_flags, value);
+        validate_and_prepare_option_value(&mut args)?;
+        value = args.os_newval;
+    } else if let OptVal::String(text) = &value
+        && !opt.schema.is_empty()
+    {
+        // The editor's own direct writes of a dict option are held to its
+        // grammar too.
+        opt_strings_check(text.as_bytes(), opt.schema)?;
     }
 
-    let opt = get_option(opt_idx);
     let scope_local = opt_flags.has(OptionSetFlags::LOCAL);
     let scope_global = opt_flags.has(OptionSetFlags::GLOBAL);
     let scope_both = !scope_local && !scope_global;
@@ -530,27 +522,29 @@ pub(crate) fn set_option(
     });
     let new_value = if direct { OptVal::Nil } else { value.clone() };
 
-    let insecure = insecure_flag(Win::current_or_none(), opt_idx, opt_flags).is_set();
     let secure_saved = SECURE.get();
-    // Deal with the side effects of a modeline, of the sandbox, or of a
-    // value amended rather than replaced, in secure mode.
-    if opt_flags.has(OptionSetFlags::MODELINE)
+    // Secure mode for a value from a modeline, the sandbox or secure mode,
+    // and for amending a value that was set insecurely. A whole replacement
+    // inherits only the current context's restrictions.
+    let value_untrusted = SECURE.get() != 0
         || SANDBOX.get() != 0
-        || (!value_replaced && insecure)
-    {
+        || opt_flags.has(OptionSetFlags::MODELINE)
+        || (!value_replaced && insecure_flag(Win::current_or_none(), opt_idx, opt_flags).is_set());
+    if value_untrusted {
         SECURE.set(1);
     }
 
     let old = replace_slot(opt_idx, varp, value);
+    let mut args = OptSet::new(opt_idx, opt_flags, new_value);
+    args.os_varp = varp;
+    args.os_oldval = old.value;
     let (errmsg, new_value) = did_set_option(
-        opt_idx,
-        varp,
-        old,
-        new_value,
-        opt_flags,
+        args,
+        old.unset,
         set_sid,
         direct,
         value_replaced,
+        value_untrusted,
     );
 
     SECURE.set(secure_saved);
@@ -609,12 +603,24 @@ pub(crate) fn set_option_value(
     value: OptVal,
     opt_flags: OptionSetFlags,
 ) -> Result<(), OptError> {
+    set_option_value_replaced(opt_idx, value, opt_flags, true)
+}
+
+/// [`set_option_value`], saying whether the value replaces the old one
+/// whole (`value_replaced`) or amends it — which decides whether a value
+/// set insecurely stays marked so.
+pub(crate) fn set_option_value_replaced(
+    opt_idx: OptIndex,
+    value: OptVal,
+    opt_flags: OptionSetFlags,
+    value_replaced: bool,
+) -> Result<(), OptError> {
     debug_assert!(opt_idx != OPT_INVALID);
 
     if SANDBOX.get() > 0 && get_option(opt_idx).flags & OPT_FLAG_SECURE != 0 {
         return Err(OptError::Static(E_SANDBOX));
     }
-    set_option(opt_idx, value, opt_flags, 0, false, true)
+    set_option(opt_idx, value, opt_flags, 0, false, value_replaced)
 }
 
 /// Drop a global-local option's local value, so it reads through to the
@@ -635,9 +641,10 @@ pub(crate) fn set_option_value_handle_tty(
     opt_idx: OptIndex,
     value: OptVal,
     opt_flags: OptionSetFlags,
+    value_replaced: bool,
 ) -> Result<(), OptError> {
     if opt_idx != OPT_INVALID {
-        return set_option_value(opt_idx, value, opt_flags);
+        return set_option_value_replaced(opt_idx, value, opt_flags, value_replaced);
     }
     if is_tty_option(name) {
         return Ok(());

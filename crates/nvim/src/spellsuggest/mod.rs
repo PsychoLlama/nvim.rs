@@ -57,7 +57,7 @@ use crate::spell::MAXWLEN_INT;
 use crate::spell::{WordFlags, WordHasher};
 use crate::winlayer::{Buf, Win};
 pub(crate) use prompt::spell_suggest;
-pub(crate) use sps::spell_check_sps;
+pub(crate) use sps::{spell_apply_sps, spell_check_sps};
 use sps::{spell_suggest_expr, spell_suggest_file};
 
 use crate::charset::atoi;

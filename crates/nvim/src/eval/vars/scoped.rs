@@ -220,7 +220,7 @@ fn set_option_from_tv(name: &[u8], value: &TypVal) {
     let (optval, error) = tv_to_optval(value, opt_idx, name);
     if !error {
         let local = OptionSetFlags::LOCAL;
-        let set = set_option_value_handle_tty(name, opt_idx, optval, local);
+        let set = set_option_value_handle_tty(name, opt_idx, optval, local, true);
         if let Err(errmsg) = set {
             emsg_text(errmsg.to_string());
         }

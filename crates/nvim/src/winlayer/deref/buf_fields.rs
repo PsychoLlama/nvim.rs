@@ -88,6 +88,7 @@ slot_fields! {
         b_p_eof, set_b_p_eof: c_int;
         b_p_eol, set_b_p_eol: c_int;
         b_p_fixeol, set_b_p_fixeol: c_int;
+        b_p_follow, set_b_p_follow: c_int;
         b_p_et, set_b_p_et: c_int;
         b_p_et_nobin, set_b_p_et_nobin: c_int;
         b_p_et_nopaste, set_b_p_et_nopaste: c_int;

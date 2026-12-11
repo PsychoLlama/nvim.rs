@@ -139,7 +139,7 @@ fn prompt_hit_return() -> Key {
         CMDLINE_ROW.set(ROWS.get() - 1);
     }
 
-    if MSG_FLAGS.get() & OPT_MOPT_FLAG_HIT_ENTER == 0 {
+    if !MSG_HIT_ENTER.get() {
         // Wait to allow the user to verify the output.
         do_sleep(int64_t::from(MSG_WAIT.get()), true);
         return Key::CAR;

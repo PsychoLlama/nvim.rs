@@ -27,8 +27,7 @@ use crate::os::libc::uint8_t;
 use crate::winlayer::Buf;
 
 use super::{
-    CHARTAB_INITIALIZED, CT_CELL_MASK, G_CHARTAB, NL, OPT_DY_FLAG_UHEX, TAB, chartab,
-    transchar as render, vim_isprintc,
+    NL, OPT_DY_FLAG_UHEX, TAB, ascii_cells, transchar as render, unprintable_width, vim_isprintc,
 };
 
 /// A cursor over the characters of a C string's bytes.
@@ -103,10 +102,10 @@ impl<'a> Chars<'a> {
     }
 }
 
-/// The display width of the byte `b` from the global table.
+/// The display width of the ASCII byte `b`.
 #[inline(always)]
 fn table_cells(b: uint8_t) -> c_int {
-    c_int::from(chartab(b) & CT_CELL_MASK)
+    c_int::from(ascii_cells(b, unprintable_width()))
 }
 
 /// The display width of a byte, zero for a multibyte lead byte.
@@ -361,13 +360,8 @@ fn render_char(buffer: Option<Buf>, c: Codepoint) -> render::Rendered {
     } else {
         (None, c)
     };
-    // Before the tables exist, printable ASCII is all that can be trusted.
     let body = match c.as_byte() {
-        Some(byte)
-            if (!CHARTAB_INITIALIZED.get() && (b' '..=b'~').contains(&byte)) || vim_isprintc(c) =>
-        {
-            render::Rendered::literal(byte)
-        }
+        Some(byte) if vim_isprintc(c) => render::Rendered::literal(byte),
         Some(byte) => render_nonprint(buffer, byte),
         None => render::hex_form(c),
     };
@@ -455,13 +449,13 @@ pub(crate) fn byte_width(b: u8) -> u8 {
     if b >= 0x80 {
         return 0;
     }
-    chartab(b) & CT_CELL_MASK
+    ascii_cells(b, unprintable_width())
 }
 
-/// [`byte2cells`] for a walk over a line: the table borrowed once around the
-/// walk, where `byte2cells` checks the table's cell at every byte.
+/// [`byte2cells`] for a walk over a line: the escape width read once around
+/// the walk, where `byte2cells` reads 'display' at every byte.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ByteCells<'t>(&'t [uint8_t; 256]);
+pub(crate) struct ByteCells<'t>(uint8_t, core::marker::PhantomData<&'t ()>);
 
 impl ByteCells<'_> {
     /// [`byte_width`] of `b`.
@@ -470,15 +464,15 @@ impl ByteCells<'_> {
         if b >= 0x80 {
             return 0;
         }
-        self.0[usize::from(b)] & CT_CELL_MASK
+        ascii_cells(b, self.0)
     }
 }
 
-/// `f` with the byte widths in hand. Nothing `f` reaches may rebuild the
-/// table ('isprint', 'display'): that would panic on the borrow.
+/// `f` with the byte widths in hand. A 'display' change `f` makes is not
+/// seen until the walk is over.
 #[inline(always)]
 pub(crate) fn with_byte_cells<R>(f: impl FnOnce(ByteCells<'_>) -> R) -> R {
-    G_CHARTAB.with(|table| f(ByteCells(table)))
+    f(ByteCells(unprintable_width(), core::marker::PhantomData))
 }
 
 /// The display width of character `c`. A negative code costs two cells more

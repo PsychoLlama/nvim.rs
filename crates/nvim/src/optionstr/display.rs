@@ -8,7 +8,6 @@
 use crate::global_cell::field;
 use crate::mbyte::Codepoint;
 use crate::memory::XString;
-use crate::option::HIGHLIGHT_INIT;
 use crate::strings::has_char;
 use crate::types::{Handle, WinSplit};
 use crate::window::{Z_INDEX_FLOAT_DEFAULT, check_colorcolumn};
@@ -16,8 +15,6 @@ use crate::winfloat::{ALIGN_LEFT, WIN_STYLE_UNUSED};
 use core::ffi::{CStr, c_int, c_uint};
 
 use crate::api::win_config::parse_winborder;
-use crate::ascii::ascii_isdigit;
-use crate::charset::{getdigits_int_at, init_chartab, ptr2cells_at};
 use crate::cursor::coladvance;
 use crate::cursor_shape::{SHAPE_CURSOR, parse_shape_opt};
 use crate::decoration::defs::VirtText;
@@ -29,14 +26,12 @@ use crate::ex_getln::check_opt_wim;
 use crate::ex_getln::state::CMDPREVIEW;
 use crate::highlight_group::init_highlight;
 use crate::indent::briopt_check;
-use crate::mbyte::c_cluster_len;
-use crate::message::E_UNSUPPORTEDOPTION;
 use crate::message::{messagesopt_changed, msg_grid_validate};
 use crate::r#move::validate_virtcol;
 use crate::option::defs::{OptError, OptSet, OptionSetFlags};
 use crate::option::vars::{
-    BREAKAT_FLAGS, P_BG, P_MOUSESCROLL, P_MOUSESCROLL_HOR, P_MOUSESCROLL_VERT, VE_FLAGS, p_breakat,
-    p_km, p_pumborder, p_winborder,
+    BREAKAT_FLAGS, P_BG, P_MOUSESCROLL, P_MOUSESCROLL_HOR, P_MOUSESCROLL_VERT, VE_FLAGS, WIM_FLAGS,
+    p_breakat, p_km,
 };
 use crate::option::{fill_culopt_flags, parse_winhl_opt};
 use crate::options::{OPT_AMBIWIDTH, OPT_VE_VALUES};
@@ -48,10 +43,9 @@ use crate::types::{
 
 use super::frame::{invalid, local_window, new_bytes, new_value, old_bytes, varp, win};
 use super::{
-    COCU_ALL, E_SHOWBREAK_CONTAINS_UNPRINTABLE_OR_WIDE_CHARACTER, MOUSESCROLL_HOR_DFLT,
-    MOUSESCROLL_VERT_DFLT, WW_ALL, check_chars_options, check_signcolumn, check_str_opt,
-    did_set_option_listflag, did_set_statustabline_rulerformat, did_set_str_generic,
-    opt_strings_mask, terminal_notify_theme,
+    MOUSESCROLL_HOR_DFLT, MOUSESCROLL_VERT_DFLT, OptKeys, check_chars_options, check_signcolumn,
+    check_str_opt, did_set_statustabline_rulerformat, did_set_str_generic, opt_strings_mask,
+    terminal_notify_theme,
 };
 use crate::decoration::SCL_NUM;
 use crate::normal::visual_active;
@@ -59,17 +53,14 @@ use crate::winlayer::{Win, buffers};
 
 /// 'ambiwidth' decides how wide an ambiguous-width character is drawn, so
 /// the two character options have to be re-checked against the new answer.
-pub fn did_set_ambiwidth(args: &mut OptSet) -> Result<(), OptError> {
-    did_set_str_generic(args)?;
+pub fn did_set_ambiwidth(_args: &mut OptSet) -> Result<(), OptError> {
     check_chars_options()
 }
 
 /// 'emoji' has the same reach as 'ambiwidth', so it re-checks the same
 /// things — including 'ambiwidth' itself, whose mask depends on it.
 pub fn did_set_emoji(_args: &mut OptSet) -> Result<(), OptError> {
-    if check_str_opt(OPT_AMBIWIDTH, None).is_err() {
-        return invalid();
-    }
+    check_str_opt(OPT_AMBIWIDTH, None)?;
     check_chars_options()
 }
 
@@ -80,7 +71,6 @@ pub fn did_set_emoji(_args: &mut OptSet) -> Result<(), OptError> {
 /// unset), the value the user asked for is restored, and the highlighting
 /// is built once more from the built-in defaults.
 pub fn did_set_background(args: &mut OptSet) -> Result<(), OptError> {
-    did_set_str_generic(args)?;
     // Only the first byte distinguishes "dark" from "light".
     if old_bytes(args).first().copied().unwrap_or(0) == P_BG.first_byte() {
         return Ok(());
@@ -124,6 +114,8 @@ pub(crate) fn derive_breakat_flags() {
     BREAKAT_FLAGS.set(chars);
 }
 
+/// 'breakindentopt': applied to the window when it is the window's own
+/// value. The grammar was checked against the option's schema already.
 pub fn did_set_breakindentopt(args: &mut OptSet) -> Result<(), OptError> {
     let (wp, varp) = (win(args), varp(args));
     let local = field!(WinOpt, wo_briopt);
@@ -148,25 +140,24 @@ pub fn did_set_colorcolumn(args: &mut OptSet) -> Result<(), OptError> {
     )
 }
 
-pub fn did_set_concealcursor(args: &mut OptSet) -> Result<(), OptError> {
-    did_set_option_listflag(new_bytes(args), COCU_ALL)
-}
-
+/// 'cursorlineopt': the window's flags follow its own value, which was
+/// vetted. A global assignment leaves the window alone.
 pub fn did_set_cursorlineopt(args: &mut OptSet) -> Result<(), OptError> {
+    if args.os_flags.has(OptionSetFlags::GLOBAL) {
+        return Ok(());
+    }
     let (wp, value) = (win(args), new_value(args));
-    // An empty 'cursorlineopt' is not "no highlighting", it is no answer at
-    // all.
-    if value.is_empty() || fill_culopt_flags(Some(value.as_cstr()), wp).is_err() {
+    if fill_culopt_flags(Some(value.as_cstr()), wp).is_err() {
         return invalid();
     }
     Ok(())
 }
 
 pub fn did_set_display(args: &mut OptSet) -> Result<(), OptError> {
+    // The mask is re-read; "uhex" changes how wide an unprintable
+    // character is drawn (read from the mask where it is drawn), and
+    // "msgsep" whether the message area is its own grid.
     did_set_str_generic(args)?;
-    // "uhex" changes how an unprintable character is drawn, and "msgsep"
-    // changes whether the message area is its own grid.
-    init_chartab();
     msg_grid_validate();
     Ok(())
 }
@@ -180,88 +171,43 @@ pub fn did_set_guicursor(_args: &mut OptSet) -> Result<(), OptError> {
     Ok(())
 }
 
-/// 'highlight' is Vim's highlight-group mapping, which nvim does not
-/// implement: only its default value is accepted.
-pub fn did_set_highlight(args: &mut OptSet) -> Result<(), OptError> {
-    if new_bytes(args) != HIGHLIGHT_INIT.to_bytes() {
-        return Err((E_UNSUPPORTEDOPTION).into());
+/// 'inccommand' cannot change while a preview is on screen, because the
+/// preview was set up under the old value.
+pub fn did_set_inccommand(_args: &mut OptSet) -> Result<(), OptError> {
+    if CMDPREVIEW.get() {
+        return invalid();
     }
     Ok(())
 }
 
-/// 'inccommand' cannot change while a preview is on screen, because the
-/// preview was set up under the old value.
-pub fn did_set_inccommand(args: &mut OptSet) -> Result<(), OptError> {
-    if CMDPREVIEW.get() {
-        return invalid();
-    }
-    did_set_str_generic(args)
-}
-
-pub fn did_set_keymodel(args: &mut OptSet) -> Result<(), OptError> {
-    did_set_str_generic(args)?;
+pub fn did_set_keymodel(_args: &mut OptSet) -> Result<(), OptError> {
     KM_STOPSEL.set(p_km(|value| has_char(value, Codepoint::byte(b'o'))));
     KM_STARTSEL.set(p_km(|value| has_char(value, Codepoint::byte(b'a'))));
     Ok(())
 }
 
+/// 'messagesopt': the values the message area works from, read from the
+/// stored value, which was vetted.
 pub fn did_set_messagesopt(_args: &mut OptSet) -> Result<(), OptError> {
-    if messagesopt_changed().is_err() {
-        return invalid();
-    }
+    messagesopt_changed();
     Ok(())
 }
 
-pub fn did_set_mouse(args: &mut OptSet) -> Result<(), OptError> {
-    did_set_option_listflag(new_bytes(args), super::MOUSE_ALL)
-}
-
-/// 'mousescroll' is `ver:<n>` and/or `hor:<n>`, each at most once. A
-/// direction the value does not mention keeps its built-in default rather
-/// than whatever the previous value set.
+/// 'mousescroll': `ver:<n>` and/or `hor:<n>`. A direction the value does
+/// not mention keeps its built-in default rather than whatever the previous
+/// value set.
 pub fn did_set_mousescroll(_args: &mut OptSet) -> Result<(), OptError> {
-    // A copy: the parse below outlives the projection's borrow.
     let mousescroll = P_MOUSESCROLL.get();
-    let value = &*mousescroll;
-    let mut vertical: Option<OptInt> = None;
-    let mut horizontal: Option<OptInt> = None;
-
-    let mut offset = 0;
-    for part in value.split(|&b| b == b',') {
-        // "ver:" or "hor:" plus at least one digit.
-        if part.len() <= 4 {
-            return invalid();
-        }
-        let (prefix, digits) = part.split_at(4);
-        let direction = match prefix {
-            b"ver:" => &mut vertical,
-            b"hor:" => &mut horizontal,
-            _ => return invalid(),
-        };
-        // Naming a direction twice is an error, not a last-one-wins.
-        if direction.is_some() {
-            return invalid();
-        }
-        if !digits.iter().all(|b| ascii_isdigit(c_int::from(*b))) {
-            return Err((c"E5080: Digit expected").into());
-        }
-        // The digits are read as `getdigits_int` reads them, which is what
-        // rejects a number too large for an `int`.
-        let (number, _) = getdigits_int_at(value, offset + 4, false, -1);
-        if number == -1 {
-            return invalid();
-        }
-        *direction = Some(OptInt::from(number));
-        offset += part.len() + 1;
-    }
-
-    P_MOUSESCROLL_VERT.set(vertical.unwrap_or(OptInt::from(MOUSESCROLL_VERT_DFLT)));
-    P_MOUSESCROLL_HOR.set(horizontal.unwrap_or(OptInt::from(MOUSESCROLL_HOR_DFLT)));
+    let keys = OptKeys::parse(&mousescroll);
+    let hor = keys.int(b"hor").unwrap_or(MOUSESCROLL_HOR_DFLT);
+    let ver = keys.int(b"ver").unwrap_or(MOUSESCROLL_VERT_DFLT);
+    drop(keys);
+    P_MOUSESCROLL_HOR.set(OptInt::from(hor));
+    P_MOUSESCROLL_VERT.set(OptInt::from(ver));
     Ok(())
 }
 
-pub fn did_set_selection(args: &mut OptSet) -> Result<(), OptError> {
-    did_set_str_generic(args)?;
+pub fn did_set_selection(_args: &mut OptSet) -> Result<(), OptError> {
     // Whether the character under the cursor is inside the selection just
     // changed.
     if visual_active() {
@@ -270,27 +216,10 @@ pub fn did_set_selection(args: &mut OptSet) -> Result<(), OptError> {
     Ok(())
 }
 
-/// Every character of 'showbreak' has to fit in one cell, because the
-/// leader is drawn in a fixed-width margin.
-pub fn did_set_showbreak(args: &mut OptSet) -> Result<(), OptError> {
-    // The walk steps by the length of the character it just measured.
-    let mut rest = new_bytes(args);
-    while !rest.is_empty() {
-        if ptr2cells_at(rest) != 1 {
-            return Err((E_SHOWBREAK_CONTAINS_UNPRINTABLE_OR_WIDE_CHARACTER).into());
-        }
-        rest = &rest[c_cluster_len(rest)..];
-    }
+pub fn did_set_showcmdloc(_args: &mut OptSet) -> Result<(), OptError> {
+    // The pending-command display shares the last line with the ruler.
+    comp_col();
     Ok(())
-}
-
-pub fn did_set_showcmdloc(args: &mut OptSet) -> Result<(), OptError> {
-    let errmsg = did_set_str_generic(args);
-    if errmsg.is_ok() {
-        // The pending-command display shares the last line with the ruler.
-        comp_col();
-    }
-    errmsg
 }
 
 pub fn did_set_signcolumn(args: &mut OptSet) -> Result<(), OptError> {
@@ -339,17 +268,22 @@ pub fn did_set_virtualedit(args: &mut OptSet) -> Result<(), OptError> {
     Ok(())
 }
 
-pub fn did_set_whichwrap(args: &mut OptSet) -> Result<(), OptError> {
-    // 'whichwrap' is spelled as a comma-separated list but checked as a set
-    // of letters, so the comma is one of the accepted letters.
-    const WW_AND_COMMA: &CStr = c"bshl<>[]~,";
-    debug_assert!(WW_AND_COMMA.to_bytes().starts_with(WW_ALL.to_bytes()));
-    did_set_option_listflag(new_bytes(args), WW_AND_COMMA)
+/// 'wildmode': the stages the command line steps through, from the stored
+/// value, which was vetted.
+pub fn did_set_wildmode(args: &mut OptSet) -> Result<(), OptError> {
+    if let Ok(flags) = check_opt_wim(new_bytes(args)) {
+        WIM_FLAGS.set(flags);
+    }
+    Ok(())
 }
 
-pub fn did_set_wildmode(_args: &mut OptSet) -> Result<(), OptError> {
-    if check_opt_wim().is_err() {
-        return invalid();
+/// 'splitkeep': every window's remembered size starts from where it is
+/// now.
+pub fn did_set_splitkeep(_args: &mut OptSet) -> Result<(), OptError> {
+    for wp in crate::winlayer::tab_windows() {
+        let (height, winrow) = (wp.w_height(), wp.w_winrow());
+        wp.set_w_prev_height(height);
+        wp.set_w_prev_winrow(winrow);
     }
     Ok(())
 }
@@ -401,20 +335,6 @@ pub(crate) fn parse_border_opt(border_opt: &CStr) -> bool {
     };
     // Whatever the call refused with is dropped rather than reported.
     parse_winborder(&mut fconfig, border_opt).unwrap_or(false)
-}
-
-pub fn did_set_winborder(_args: &mut OptSet) -> Result<(), OptError> {
-    if !p_winborder(parse_border_opt) {
-        return invalid();
-    }
-    Ok(())
-}
-
-pub fn did_set_pumborder(_args: &mut OptSet) -> Result<(), OptError> {
-    if !p_pumborder(parse_border_opt) {
-        return invalid();
-    }
-    Ok(())
 }
 
 pub fn did_set_winhighlight(args: &mut OptSet) -> Result<(), OptError> {

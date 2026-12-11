@@ -93,7 +93,8 @@ use crate::api::keysets::{
     KeyDict_user_command, KeyDict_win_config, KeyDict_win_text_height,
 };
 use crate::api::options::{
-    nvim_get_all_options_info, nvim_get_option_info2, nvim_get_option_value, nvim_set_option_value,
+    nvim__option_to_object, nvim_get_all_options_info, nvim_get_option_info2,
+    nvim_get_option_value, nvim_set_option_value,
 };
 use crate::api::private::helpers::LUA_INTERNAL_CALL;
 use crate::api::tabpage::{

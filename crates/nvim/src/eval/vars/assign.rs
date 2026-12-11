@@ -480,7 +480,7 @@ fn ex_let_option(
     }
 
     // A refusal from the setter is said, but the name was still read.
-    if let Err(err) = set_option_value_handle_tty(name, opt_idx, newval, opt_flags) {
+    if let Err(err) = set_option_value_handle_tty(name, opt_idx, newval, opt_flags, true) {
         emsg_text(err.to_string());
     }
     Ok(end)

@@ -12,7 +12,7 @@
 //!
 //! A **flag letter** option ('formatoptions', 'cpoptions', 'shortmess',
 //! 'whichwrap', …) carries a plain string of accepted letters and keeps its
-//! value as a string. [`did_set_option_listflag`] only rejects a letter
+//! value as a string. [`check_option_listflag`] only rejects a letter
 //! outside that set; nothing derives a mask from it here.
 
 #![forbid(unsafe_code)]
@@ -20,11 +20,13 @@
 use crate::mbyte::Codepoint;
 use core::ffi::{CStr, c_uint};
 
-use crate::message::E_INVARG;
-use crate::option::defs::{InvalidValue, OptError, OptIndex, OptSet};
+use crate::memory::ThinCString;
+use crate::option::defs::{OptError, OptIndex, OptSet};
 use crate::option::{OPT_FLAG_COMMA, OPT_FLAG_ONE_COMMA, get_option, option_var};
 use crate::options::{OPT_FILEFORMAT, OPT_FILEFORMATS, OPT_SESSIONOPTIONS, OPT_VIEWOPTIONS};
+use crate::os::cshim::gettext;
 
+use super::frame::new_bytes;
 use super::illegal_char;
 
 /// The accepted words for an option, as the generated table lists them.
@@ -88,33 +90,90 @@ pub(crate) fn opt_strings_ok(value: &[u8], values: &[&CStr], list: bool) -> bool
     opt_strings_mask(value, values, list).is_some()
 }
 
-/// [`opt_strings_ok`] as an option-table callback reports it: nothing when
-/// the value is good, "E474: Invalid argument" when it is not.
-pub(crate) fn did_set_opt_flags(
+/// The rejection that names an item and lists what would have been
+/// accepted: `fmt` (which holds one `%s`, for the item) followed by the
+/// words, the first after a space and the rest after a comma.
+///
+/// The item is cut to 63 bytes and the whole to the room a rejection has,
+/// as upstream's fixed buffers cut them.
+pub(crate) fn opt_values_err(fmt: &'static CStr, item: &[u8], values: &[&CStr]) -> OptError {
+    const ITEM_ROOM: usize = 63;
+    let item = &item[..item.len().min(ITEM_ROOM)];
+    let fmt = gettext(fmt).to_bytes();
+    let mut message = Vec::with_capacity(fmt.len() + item.len() + 16 * values.len());
+    match fmt.windows(2).position(|pair| pair == b"%s") {
+        Some(at) => {
+            message.extend_from_slice(&fmt[..at]);
+            message.extend_from_slice(item);
+            message.extend_from_slice(&fmt[at + 2..]);
+        }
+        None => message.extend_from_slice(fmt),
+    }
+    for (j, word) in values.iter().enumerate() {
+        message.extend_from_slice(if j == 0 { b" " } else { b", " });
+        message.extend_from_slice(word.to_bytes());
+    }
+    message.truncate(OptError::ROOM - 1);
+    OptError::Owned(ThinCString::from_vec(message))
+}
+
+/// [`opt_strings_mask`] as a setter reports it: the mask, or the first item
+/// that is not accepted, named in "E474: Invalid value '%s', expected one
+/// of: …".
+pub(crate) fn opt_strings_flags(
     value: &[u8],
     values: &[&CStr],
     list: bool,
-) -> Result<(), OptError> {
-    if opt_strings_ok(value, values, list) {
-        Ok(())
-    } else {
-        Err(E_INVARG.into())
+) -> Result<c_uint, OptError> {
+    let once = value.is_empty() && !list;
+    let mut rest = value;
+    let mut mask: c_uint = 0;
+    while !rest.is_empty() || once {
+        let Some((bit, word)) = values
+            .iter()
+            .map(|word| word.to_bytes())
+            .enumerate()
+            .find(|&(_, word)| opens_with(rest, word, list))
+        else {
+            let item = rest.split(|&b| b == b',').next().unwrap_or_default();
+            return Err(opt_values_err(
+                c"E474: Invalid value '%s', expected one of:",
+                item,
+                values,
+            ));
+        };
+        assert!(bit < c_uint::BITS as usize, "more accepted words than bits");
+        mask |= 1 << bit;
+        rest = &rest[word.len()..];
+        rest = rest.strip_prefix(b",").unwrap_or(rest);
+        if once {
+            break;
+        }
     }
+    Ok(mask)
 }
 
-/// The table callback for every option whose whole check is "is each word
-/// one of the accepted ones".
+/// The table callback for every option whose derived mask is re-read from
+/// its stored value.
 pub fn did_set_str_generic(args: &mut OptSet) -> Result<(), OptError> {
     let (idx, varp) = (args.os_idx, args.os_varp.string_var());
-    if check_str_opt(idx, Some(varp)).is_err() {
-        Err(E_INVARG.into())
-    } else {
-        Ok(())
-    }
+    check_str_opt(idx, Some(varp))
+}
+
+/// The validator for every option whose whole check is "is each word one
+/// of the accepted ones": the candidate is matched, nothing is stored.
+///
+/// Only a `comma` option takes a list here, unlike [`check_str_opt`],
+/// which also lets a `onecomma` one — upstream's two tests differ the
+/// same way.
+pub fn validate_str_generic(args: &OptSet) -> Result<(), OptError> {
+    let opt = get_option(args.os_idx);
+    let list = opt.flags & OPT_FLAG_COMMA != 0;
+    opt_strings_flags(new_bytes(args), opt_values(args.os_idx), list).map(drop)
 }
 
 /// Reject the first letter of `value` that is not in `flags`.
-pub(crate) fn did_set_option_listflag(value: &[u8], flags: &CStr) -> Result<(), OptError> {
+pub(crate) fn check_option_listflag(value: &[u8], flags: &CStr) -> Result<(), OptError> {
     match value.iter().find(|byte| !flags.to_bytes().contains(byte)) {
         Some(&byte) => Err(illegal_char(Codepoint::from(byte))),
         None => Ok(()),
@@ -127,13 +186,11 @@ pub(crate) fn did_set_option_listflag(value: &[u8], flags: &CStr) -> Result<(), 
 pub(crate) fn check_str_opt(
     idx: OptIndex,
     varp: Option<crate::option::StrVar>,
-) -> Result<(), InvalidValue> {
+) -> Result<(), OptError> {
     let opt = get_option(idx);
     let varp = varp.unwrap_or_else(|| option_var(idx).string_var());
     let list = opt.flags & (OPT_FLAG_COMMA | OPT_FLAG_ONE_COMMA) != 0;
-    let Some(mask) = varp.with_bytes(|value| opt_strings_mask(value, opt_values(idx), list)) else {
-        return Err(InvalidValue);
-    };
+    let mask = varp.with_bytes(|value| opt_strings_flags(value, opt_values(idx), list))?;
     // The table names the mask cell itself; an option with no mask has none.
     if let Some(cell) = opt.flags_var {
         cell.set(mask);

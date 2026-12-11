@@ -8,9 +8,8 @@
 //! message *and* take the corrected value, because the screen can shrink
 //! under a value that was legal when it was set.
 //!
-//! Every message comes back as a `*const c_char` the caller shows; a null
-//! one means the value is good. The two that need a number in the text are
-//! formatted into the caller's `errbuf`.
+//! [`validate_and_prepare_option_value`] runs both, and the rest of what a
+//! value is vetted for before it is stored.
 
 #![forbid(unsafe_code)]
 
@@ -31,8 +30,12 @@ use crate::window::{min_rows_for_all_tabpages, win_default_scroll};
 
 use super::{
     MAX_NUMBERWIDTH, MIN_COLUMNS, SB_MAX, TABSTOP_MAX, get_option, get_option_unset_value,
-    option_has_type, option_is_global_local, optval_type_name,
+    get_varp_scope_from, option_has_type, option_is_global_local, option_var, optval_type_name,
+    slot_value,
 };
+use crate::message::E_UNSUPPORTEDOPTION;
+use crate::option::defs::OptSet;
+use crate::optionstr::opt_strings_check;
 
 /// The two messages the quickfix-stack bounds report.
 const E_QUICKFIX_TOO_FEW: &CStr =
@@ -80,6 +83,7 @@ fn bounded(
 pub(crate) fn check_num_option_bounds(
     opt_idx: OptIndex,
     newval: &mut OptInt,
+    win: Win,
 ) -> Result<(), OptError> {
     let mut errmsg = Ok(());
     match opt_idx {
@@ -111,14 +115,14 @@ pub(crate) fn check_num_option_bounds(
             }
         }
         OPT_SCROLL => {
-            let height = Win::current().w_view_height();
+            let height = win.w_view_height();
             if *newval <= 0 || (*newval > OptInt::from(height) && height > 0) {
                 // Zero is how `:set scroll=0` asks for the default, so
                 // it is corrected without a message.
                 if *newval != 0 {
                     errmsg = Err(E_SCROLL.into());
                 }
-                *newval = win_default_scroll(Win::current());
+                *newval = win_default_scroll(win);
             }
         }
         _ => {}
@@ -130,7 +134,11 @@ pub(crate) fn check_num_option_bounds(
 /// `newval` is only written by the two options that answer a legal but
 /// meaningless value with a fixed one.
 ///
-pub(crate) fn validate_num_option(opt_idx: OptIndex, newval: &mut OptInt) -> Result<(), OptError> {
+pub(crate) fn validate_num_option(
+    opt_idx: OptIndex,
+    newval: &mut OptInt,
+    win: Win,
+) -> Result<(), OptError> {
     let value = *newval;
     // Every numeric option ends up in an `int` somewhere down the line.
     if value < OptInt::from(c_int::MIN) || value > OptInt::from(c_int::MAX) {
@@ -181,6 +189,8 @@ pub(crate) fn validate_num_option(opt_idx: OptIndex, newval: &mut OptInt) -> Res
                 Ok(())
             }
         }
+        // A negative pad is meaningless rather than too small.
+        OPT_SCROLLOFFPAD if value < 0 => Err(invalid()),
         OPT_CONCEALLEVEL => bounded(value, 0, too_small(), 3, invalid()),
         OPT_NUMBERWIDTH => bounded(
             value,
@@ -213,46 +223,82 @@ pub(crate) fn validate_num_option(opt_idx: OptIndex, newval: &mut OptInt) -> Res
         _ => Ok(()),
     };
     errmsg?;
-    check_num_option_bounds(opt_idx, newval)
+    check_num_option_bounds(opt_idx, newval, win)
 }
 
-/// Vet a whole value: the right type for the option, and within bounds if it
-/// is a number. `newval` may be rewritten — an unset value becomes the
-/// option's "not set here" sentinel, and a number may be clamped.
+/// Vet a value before it is stored, with no side effects: the right type
+/// for the option, a number within bounds, an immutable option unchanged,
+/// a dict option's grammar, and whatever the option's own validator
+/// checks. `args.os_newval` may be rewritten — an unset value becomes the
+/// option's "not set here" sentinel (or, for an option with no local
+/// value of its own, the global value), and a number may be clamped.
 ///
-pub(crate) fn validate_option_value(
-    opt_idx: OptIndex,
-    newval: &mut OptVal,
-    opt_flags: OptionSetFlags,
-) -> Result<(), OptError> {
-    // `:setlocal` writing a global-local option's sentinel is how it is
-    // unset; nothing else needs to look at the value.
-    if option_is_global_local(opt_idx)
-        && opt_flags.has(OptionSetFlags::LOCAL)
-        && *newval == get_option_unset_value(opt_idx)
+/// A global-local option's local value may always be unset, so neither the
+/// sentinel nor nil goes any further.
+pub(crate) fn validate_and_prepare_option_value(args: &mut OptSet) -> Result<(), OptError> {
+    let (opt_idx, opt_flags) = (args.os_idx, args.os_flags);
+    let global_local = option_is_global_local(opt_idx);
+    if opt_flags.has(OptionSetFlags::LOCAL)
+        && global_local
+        && args.os_newval == get_option_unset_value(opt_idx)
     {
         return Ok(());
     }
     let opt = get_option(opt_idx);
-    if newval.is_nil() {
+    let mut unset = false;
+    if args.os_newval.is_nil() {
         // A global value has no "unset" state to fall back to.
         if opt_flags == OptionSetFlags::GLOBAL {
             return Err(gettext(c"Cannot unset global option value").into());
         }
-        *newval = get_option_unset_value(opt_idx);
-        Ok(())
-    } else if !option_has_type(opt_idx, newval.kind()) {
+        // A global-local option's local value is unset; any other
+        // option's local value is the global one.
+        if global_local {
+            args.os_newval = get_option_unset_value(opt_idx);
+            unset = true;
+        } else {
+            let varp =
+                get_varp_scope_from(opt_idx, OptionSetFlags::GLOBAL, args.os_buf, args.os_win);
+            args.os_newval = slot_value(opt_idx, varp);
+        }
+    } else if !option_has_type(opt_idx, args.os_newval.kind()) {
         let name = msg_cstr(opt.fullname);
         let want = msg_cstr(optval_type_name(opt.type_0));
-        let got = msg_cstr(optval_type_name(newval.kind()));
-        let rep = &*newval;
-        Err(OptError::formatted(tr!(
+        let got = msg_cstr(optval_type_name(args.os_newval.kind()));
+        let rep = &args.os_newval;
+        return Err(OptError::formatted(tr!(
             "Invalid value for option '{name}': expected {want}, got {got} {rep}"
-        )))
-    } else if let OptVal::Number(number) = newval {
+        )));
+    } else if let OptVal::Number(number) = &mut args.os_newval {
         // The check clamps in place, so it is handed the value's own word.
-        validate_num_option(opt_idx, number)
-    } else {
-        Ok(())
+        validate_num_option(opt_idx, number, args.os_win)?;
     }
+
+    if opt.immutable {
+        let varp = get_varp_scope_from(opt_idx, opt_flags, args.os_buf, args.os_win);
+        if unset || slot_value(opt_idx, varp) != args.os_newval {
+            return Err(E_UNSUPPORTEDOPTION.into());
+        }
+    }
+    if let OptVal::String(text) = &args.os_newval
+        && !opt.schema.is_empty()
+    {
+        opt_strings_check(text.as_bytes(), opt.schema)?;
+    }
+    if let (false, Some(validate_cb)) = (unset, opt.opt_validate_cb) {
+        let scope_both =
+            !opt_flags.has(OptionSetFlags::LOCAL) && !opt_flags.has(OptionSetFlags::GLOBAL);
+        // As `set_option` picks it: setting both scopes of a global-local
+        // option writes the global value and resets the local one.
+        args.os_varp = if scope_both && global_local {
+            option_var(opt_idx)
+        } else {
+            get_varp_scope_from(opt_idx, opt_flags, args.os_buf, args.os_win)
+        };
+        args.os_oldval = slot_value(opt_idx, args.os_varp);
+        let errmsg = validate_cb(args);
+        args.os_oldval = OptVal::Nil;
+        return errmsg;
+    }
+    Ok(())
 }

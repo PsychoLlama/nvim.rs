@@ -231,7 +231,7 @@ fn syntax_refusals_report_once() {
         ),
         ("syntax cluster Foo! add=Bar", "none"),
         ("syntime foo", "E475: Invalid argument: foo"),
-        ("syntax iskeyword @,x-", "none"),
+        ("syntax iskeyword @,x-", "E474: Invalid argument"),
         ("syntax match Foo /a/ contains=Bar", "none"),
     ] {
         fx.check_messages(cmd, want);

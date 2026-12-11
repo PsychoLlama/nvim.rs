@@ -9,6 +9,7 @@
 
 use crate::cstr;
 use crate::guard::Suppress;
+use crate::message::E_INVARG;
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
 use crate::winlayer::{Buf, Win};
@@ -143,9 +144,8 @@ pub(crate) fn syn_cmd_spell(args: &mut ExArg, _syncing: c_int) {
 
 /// `:syntax iskeyword [clear|{isk-value}]`.
 ///
-/// The value is installed by running it through `'iskeyword'`'s own parser on
-/// the current buffer and keeping the character table that produces, so the
-/// buffer's own table has to be saved and put back around the call.
+/// The value is parsed into the syntax block's own character table, which
+/// takes the buffer's place while the syntax is matched.
 pub(crate) fn syn_cmd_iskeyword(args: &mut ExArg, _syncing: c_int) {
     if args.skip {
         return;
@@ -161,39 +161,22 @@ pub(crate) fn syn_cmd_iskeyword(args: &mut ExArg, _syncing: c_int) {
             msg_display(gettext(c"syntax iskeyword not set"), 0, false);
         }
     } else if args.line.slice_at(at, 5).eq_ignore_ascii_case(b"clear") {
-        cur_syn_block().edit().b_syn_chartab = buf_chartab();
+        cur_syn_block().edit().b_syn_chartab = Buf::current().b_chartab();
         cur_syn_block().edit().b_syn_isk = None;
     } else {
-        // Run the value through `'iskeyword'`'s own parser on the current
-        // buffer and keep the table it produces, putting the buffer's own
-        // option and table back afterwards. The parsed value then *moves*
-        // from the buffer's option into the syntax block's own copy.
-        let saved = buf_chartab();
-        let value = XString::from_cstr(args.line.cstr_from(at));
-        let save_isk = Buf::current().edit().b_p_isk.replace(value);
-
-        buf_init_chartab(Buf::current(), false);
-        cur_syn_block().edit().b_syn_chartab = buf_chartab();
-        set_buf_chartab(saved);
-        let value = Buf::current().edit().b_p_isk.take();
-        cur_syn_block().edit().b_syn_isk = value;
-        Buf::current().edit().b_p_isk = save_isk;
+        let value = args.line.cstr_from(at).to_bytes().to_vec();
+        if check_isopt(&value).is_err() {
+            emsg(gettext(E_INVARG));
+            return;
+        }
+        let mut chartab: Chartab = [0; 4];
+        let _ = parse_isopt(&value, Some(&mut chartab));
+        let mut block = cur_syn_block().edit();
+        block.b_syn_isk = Some(XString::from_bytes(&value));
+        block.b_syn_chartab = chartab;
+        drop(block);
     }
     redraw_later(Win::current(), UPD_NOT_VALID);
-}
-
-/// The current buffer's character table, as the 32 bytes a syntax block
-/// stores it in. The buffer declares it as four `uint64_t`s.
-fn buf_chartab() -> [uint8_t; 32] {
-    let words = Buf::current().b_chartab();
-    ::core::array::from_fn(|i| words[i / 8].to_ne_bytes()[i % 8])
-}
-
-/// Put `table` back as the current buffer's character table.
-fn set_buf_chartab(table: [uint8_t; 32]) {
-    Buf::current().edit().b_chartab = ::core::array::from_fn(|i| {
-        uint64_t::from_ne_bytes(::core::array::from_fn(|j| table[i * 8 + j]))
-    });
 }
 
 /// `:syntax on` / `:syntax enable`.

@@ -35,8 +35,8 @@ use crate::types::OptInt;
 use crate::winlayer::{Buf, Win};
 
 use super::{
-    BoolVar, NumVar, OPT_SCOPE_BUF, OPT_SCOPE_GLOBAL, OPT_SCOPE_WIN, OptSlot, StrVar, WinOptSet,
-    get_option,
+    BoolVar, NumVar, OPT_SCOPE_BUF, OPT_SCOPE_GLOBAL, OPT_SCOPE_TAB, OPT_SCOPE_WIN, OptSlot,
+    StrVar, WinOptSet, get_option,
 };
 
 /// The [`OptSlot`] naming one field of `$buf`. The generated ladder
@@ -146,31 +146,38 @@ pub(crate) fn option_has_type(opt_idx: OptIndex, type_0: OptValType) -> bool {
 
 /// Whether the option exists in `scope`.
 pub(crate) fn option_has_scope(opt_idx: OptIndex, scope: OptScope) -> bool {
-    assert!(scope <= OPT_SCOPE_BUF, "{scope} is not a scope");
+    assert!(scope <= OPT_SCOPE_TAB, "{scope} is not a scope");
     c_int::from(get_option(opt_idx).scope_flags) & 1 << scope != 0
 }
 
-/// The option's scope mask, or 0 for "no such option".
-fn scope_flags(opt_idx: OptIndex) -> u32 {
+/// The option's buffer and window scopes, or 0 for "no such option". The
+/// tab scope is independent of the other three and left out.
+fn local_scopes(opt_idx: OptIndex) -> u32 {
     if opt_idx == OPT_INVALID {
         return 0;
     }
-    u32::from(get_option(opt_idx).scope_flags)
+    u32::from(get_option(opt_idx).scope_flags) & (1 << OPT_SCOPE_BUF | 1 << OPT_SCOPE_WIN)
 }
 
-/// Whether the option has both a global value and a local one.
+/// Whether the option has both a global value and a buffer or window one.
+/// A tab-local value does not make an option global-local.
 pub(crate) fn option_is_global_local(opt_idx: OptIndex) -> bool {
-    opt_idx != OPT_INVALID && scope_flags(opt_idx).count_ones() != 1
+    local_scopes(opt_idx) != 0 && option_has_scope(opt_idx, OPT_SCOPE_GLOBAL)
 }
 
-/// Whether the option's only scope is the global one.
+/// Whether the option has a global value and no buffer or window one.
 pub(crate) fn option_is_global_only(opt_idx: OptIndex) -> bool {
-    scope_flags(opt_idx).count_ones() == 1 && option_has_scope(opt_idx, OPT_SCOPE_GLOBAL)
+    opt_idx != OPT_INVALID
+        && local_scopes(opt_idx) == 0
+        && option_has_scope(opt_idx, OPT_SCOPE_GLOBAL)
 }
 
-/// Whether the option's only scope is a window.
+/// Whether the option's only scope (the tab one aside) is a window.
 pub(crate) fn option_is_window_local(opt_idx: OptIndex) -> bool {
-    scope_flags(opt_idx).count_ones() == 1 && option_has_scope(opt_idx, OPT_SCOPE_WIN)
+    opt_idx != OPT_INVALID
+        && !option_has_scope(opt_idx, OPT_SCOPE_GLOBAL)
+        && !option_has_scope(opt_idx, OPT_SCOPE_BUF)
+        && option_has_scope(opt_idx, OPT_SCOPE_WIN)
 }
 
 /// Where in a window's or buffer's array of values this option's sits.

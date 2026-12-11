@@ -162,6 +162,7 @@ nvim__ns_get since=-1
 
 # api/options.rs
 nvim_get_option_value since=9
+nvim__option_to_object lua_only since=-1
 nvim_set_option_value since=9
 nvim_get_all_options_info since=7
 nvim_get_option_info2 since=11

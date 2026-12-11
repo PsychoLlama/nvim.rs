@@ -16,11 +16,9 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::charset::getdigits_int_at;
 use crate::option::vars::P_MOPT;
-use crate::options::OptMoptFlags;
-use crate::types::Failed;
-use core::ffi::{CStr, c_int};
+use crate::optionstr::OptKeys;
+use core::ffi::c_int;
 use std::collections::VecDeque;
 
 /// One message in the history. Owns its chunks.
@@ -95,12 +93,6 @@ pub fn last_message() -> Option<(u64, Vec<u8>)> {
     })
 }
 
-/// The `'messagesopt'` items, spelled as [`messagesopt_changed`] matches them.
-const OPT_HIT_ENTER: &CStr = c"hit-enter";
-const OPT_WAIT: &CStr = c"wait:";
-const OPT_HISTORY: &CStr = c"history:";
-const OPT_PROGRESS: &CStr = c"progress:";
-
 /// Add `bytes` to the history, as one chunk in highlight `hl_id`.
 pub(crate) fn msg_hist_add(bytes: &[u8], hl_id: c_int) {
     // Remove leading and trailing newlines.
@@ -170,81 +162,24 @@ fn msg_hist_clear(keep: c_int) {
     HISTORY.with_mut(|history| history.clear(keep));
 }
 
-/// Does `text` start with `word` at `at`, and with a digit after it if
-/// `digit` is set?
-fn item_at(text: &[u8], at: usize, word: &CStr, digit: bool) -> bool {
-    let word = word.to_bytes();
-    text[at..].starts_with(word)
-        && (!digit || cstr::byte_at(text, at + word.len()).is_ascii_digit())
-}
-
-/// `'messagesopt'` was set: validate it and adopt it.
-///
-/// Answers `Err` without changing anything if the value is not usable.
-pub fn messagesopt_changed() -> Result<(), Failed> {
-    let mut flags: OptMoptFlags = 0;
-    let mut wait = 0;
-    let mut history = 0;
-    let mut progress_target = 0;
-
-    // A copy: the walk below would otherwise hold the option's borrow.
+/// `'messagesopt'` was set: adopt the stored value, which was vetted.
+pub fn messagesopt_changed() {
     let mopt = P_MOPT.get();
-    let text = mopt.as_cstr().to_bytes();
-    let mut at = 0;
-    while at < text.len() {
-        if item_at(text, at, OPT_HIT_ENTER, false) {
-            at += OPT_HIT_ENTER.count_bytes();
-            flags |= OPT_MOPT_FLAG_HIT_ENTER;
-        } else if item_at(text, at, OPT_WAIT, true) {
-            (wait, at) = getdigits_int_at(text, at + OPT_WAIT.count_bytes(), false, c_int::MAX);
-            flags |= OPT_MOPT_FLAG_WAIT;
-        } else if item_at(text, at, OPT_HISTORY, true) {
-            (history, at) =
-                getdigits_int_at(text, at + OPT_HISTORY.count_bytes(), false, c_int::MAX);
-            flags |= OPT_MOPT_FLAG_HISTORY;
-        } else if item_at(text, at, OPT_PROGRESS, false) {
-            at += OPT_PROGRESS.count_bytes();
-            flags |= OPT_MOPT_FLAG_PROGRESS;
-            if cstr::byte_at(text, at) == b'c' {
-                progress_target |= PROGRESS_TARGET_CMD;
-                at += 1;
-            }
-        }
-        // An unrecognised item leaves `at` where it was, so this rejects it.
-        match cstr::byte_at(text, at) {
-            b',' => at += 1,
-            0 => {}
-            _ => return Err(Failed),
-        }
-    }
-
-    // Either "wait" or "hit-enter" is required.
-    if flags & (OPT_MOPT_FLAG_HIT_ENTER | OPT_MOPT_FLAG_WAIT) == 0 {
-        return Err(Failed);
-    }
-    // "history" must be set, and both counts must be <= 10000.
-    if flags & OPT_MOPT_FLAG_HISTORY == 0 {
-        return Err(Failed);
-    }
-    debug_assert!(history >= 0);
-    if history > 10000 {
-        return Err(Failed);
-    }
-    debug_assert!(wait >= 0);
-    if wait > 10000 {
-        return Err(Failed);
-    }
-
-    MSG_FLAGS.set(flags);
-    MSG_WAIT.set(wait);
+    let keys = OptKeys::parse(mopt.as_cstr().to_bytes());
+    MSG_HIT_ENTER.set(keys.has(b"hit-enter"));
+    MSG_WAIT.set(keys.int(b"wait").unwrap_or(0));
+    let progress_target = if keys.str(b"progress") == Some(b"c") {
+        PROGRESS_TARGET_CMD
+    } else {
+        0
+    };
     PROGRESS_MSG_TARGET.set(progress_target);
-
+    let history = keys.int(b"history").unwrap_or(0);
+    drop(keys);
     HISTORY.with_mut(|entries| {
         entries.max = history;
         entries.clear(history);
     });
-
-    Ok(())
 }
 
 /// One history entry, copied out so it can be shown with the history

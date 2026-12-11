@@ -29,7 +29,7 @@ mod tags;
 use crate::api_error;
 use crate::ascii::{ascii_isalpha, ascii_iswhite};
 use crate::buffer::{buf_is_help, find_buf, set_buflisted, wipe_buffer};
-use crate::charset::buf_init_chartab;
+use crate::charset::buf_init_isk_chartab;
 use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};
 use crate::ex_docmd::state::CMDMOD;
 use crate::ex_docmd::{cmdmod_has, do_cmdline_cmd};
@@ -476,7 +476,7 @@ pub(crate) fn prepare_help_buffer() {
 
     // Accept every ASCII character as a keyword character except ' ',
     // '*', '"' and '|', plus the latin1 word characters translated help
-    // files use. Only set it when needed: `buf_init_chartab` is work.
+    // files use. Only set it when needed: `buf_init_isk_chartab` is work.
     let isk = c"!-~,^*,^|,^\",192-255";
     if Buf::current().read().b_p_isk.bytes() != isk.to_bytes() {
         set_option_direct(
@@ -486,7 +486,7 @@ pub(crate) fn prepare_help_buffer() {
             0,
         );
         check_buf_options(Buf::current());
-        buf_init_chartab(Buf::current(), false);
+        let _ = buf_init_isk_chartab(Buf::current());
     }
 
     // Don't use the global foldmethod.

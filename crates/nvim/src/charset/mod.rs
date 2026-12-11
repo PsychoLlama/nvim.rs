@@ -1,9 +1,9 @@
 //! Character classification and display translation.
 //!
-//! Three tables decide everything here:
+//! These tables decide everything here; what is printable below U+0100,
+//! and how wide an ASCII byte is drawn, are fixed:
 //!
-//! - `G_CHARTAB`, one byte per 8-bit character, holding its display width in
-//!   the low three bits plus the 'isident' / 'isprint' / 'isfname' flags.
+//! - the 'isident' and 'isfname' sets, 256 bits each.
 //! - each buffer's `b_chartab`, a 256-bit set built from 'iskeyword'.
 //! - `UTF8LEN_TAB` and the `utf_*` classifiers in `mbyte.rs`, for anything
 //!   past U+00FF.
@@ -21,11 +21,11 @@ use crate::cstr;
 use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::winlayer::Buf;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 
 use crate::global_cell::GlobalCell;
 use crate::mbyte::{UTF8LEN_TAB, char_at, utf_printable};
-use crate::option::vars::{BREAKAT_FLAGS, DY_FLAGS, p_isf, p_isi, p_isp};
+use crate::option::vars::{BREAKAT_FLAGS, DY_FLAGS, p_isf, p_isi};
 use crate::options::OPT_DY_FLAG_UHEX;
 use crate::optionstr::OptStringRef;
 use crate::os::libc::{uint8_t, uint64_t};
@@ -66,39 +66,36 @@ pub(crate) fn getwhitecols_curline() -> crate::types::ColNr {
 pub(crate) use digits::try_getdigits_at;
 pub use digits::{getdigits_at, getdigits_int_at};
 
-/// Bits of a `G_CHARTAB` entry.
-const CT_CELL_MASK: uint8_t = 0x7;
-const CT_PRINT_CHAR: uint8_t = 0x10;
-const CT_ID_CHAR: uint8_t = 0x20;
-const CT_FNAME_CHAR: uint8_t = 0x40;
+/// A set of the 256 byte values, one bit each: what 'iskeyword',
+/// 'isfname' and 'isident' each parse into.
+pub(crate) type Chartab = [uint64_t; 4];
 
-static CHARTAB_INITIALIZED: GlobalCell<bool> = GlobalCell::new(false);
-static G_CHARTAB: GlobalCell<[uint8_t; 256]> = GlobalCell::new([0; 256]);
+/// 'isfname'.
+static ISF_CHARTAB: GlobalCell<Chartab> = GlobalCell::new([0; 4]);
+/// 'isident'.
+static ISI_CHARTAB: GlobalCell<Chartab> = GlobalCell::new([0; 4]);
 
-/// The `G_CHARTAB` entry for byte `c`.
-///
-/// It is asked about once per byte on every draw and edit path, so it reads
-/// the one entry rather than copying 256 bytes or taking a tracked borrow.
+/// Whether `c` is in `chartab`.
 #[inline(always)]
-fn chartab(c: uint8_t) -> uint8_t {
-    G_CHARTAB.get_field(|table| &table[usize::from(c)])
+fn chartab_has(chartab: &Chartab, c: u8) -> bool {
+    chartab[usize::from(c >> 6)] & (1u64 << (c & 0x3f)) != 0
 }
 
-/// Overwrite the `G_CHARTAB` entry for byte `c`.
+/// Put `c` in `chartab`, or take it out.
 #[inline(always)]
-fn set_chartab(c: uint8_t, value: uint8_t) {
-    G_CHARTAB.set_field(|table| &table[usize::from(c)], value);
-}
-
-/// Add or remove one of the flag bits of `c`'s entry.
-#[inline(always)]
-fn set_chartab_flag(c: uint8_t, flag: uint8_t, on: bool) {
-    let entry = chartab(c);
-    set_chartab(c, if on { entry | flag } else { entry & !flag });
+fn chartab_set(chartab: &mut Chartab, c: u8, on: bool) {
+    let bit = 1u64 << (c & 0x3f);
+    let word = &mut chartab[usize::from(c >> 6)];
+    if on {
+        *word |= bit;
+    } else {
+        *word &= !bit;
+    }
 }
 
 /// The cell width an unprintable byte is displayed with: four for `<xx>`,
-/// two for `^X`.
+/// two for `^X`. Upstream keeps it as `dy_escape_width`, which 'display'
+/// re-derives; the flag it is derived from is read here instead.
 #[inline(always)]
 fn unprintable_width() -> uint8_t {
     if DY_FLAGS.get() & OPT_DY_FLAG_UHEX != 0 {
@@ -108,86 +105,60 @@ fn unprintable_width() -> uint8_t {
     }
 }
 
-/// Rebuild the global table and the current buffer's keyword set.
-pub fn init_chartab() -> bool {
-    buf_init_chartab(Buf::current(), true)
+/// The display width of an ASCII byte: printable ones take a cell, the rest
+/// are shown escaped.
+#[inline(always)]
+fn ascii_cells(b: u8, escape_width: uint8_t) -> uint8_t {
+    if (b' '..=b'~').contains(&b) {
+        1
+    } else {
+        escape_width
+    }
 }
 
-/// Rebuild `buffer`'s keyword set from 'iskeyword', and — when `global` — the
-/// shared table from 'isident', 'isprint' and 'isfname' too.
-///
-/// Answers whether every option parsed; a malformed one leaves the tables
-/// half-built, which is why the option code validates with [`check_isopt`]
-/// before assigning.
-pub fn buf_init_chartab(buffer: Buf, global: bool) -> bool {
-    if global {
-        // Control characters display as `^X` or `<xx>`; printable ASCII is
-        // one cell wide; the Latin-1 upper half is printable and valid in a
-        // file name, but 0x7f-0x9f are not.
-        for c in 0..b' ' {
-            set_chartab(c, unprintable_width());
-        }
-        for c in b' '..=b'~' {
-            set_chartab(c, 1 + CT_PRINT_CHAR);
-        }
-        for c in b'~' + 1..=u8::MAX {
-            let entry = if c >= 0xa0 {
-                (CT_PRINT_CHAR | CT_FNAME_CHAR) + 1
-            } else {
-                unprintable_width()
-            };
-            set_chartab(c, entry);
-        }
-    }
-
-    buffer.set_b_chartab([0; 4]);
+/// Rebuild `buffer`'s keyword set from its 'iskeyword' (and 'lisp', which
+/// adds `-`). A value that does not parse leaves the set as it was.
+pub(crate) fn buf_init_isk_chartab(buffer: Buf) -> Result<(), Failed> {
+    let mut chartab: Chartab = [0; 4];
     if buffer.b_p_lisp() != 0 {
         // In Lisp, `-` belongs to a word even when 'iskeyword' omits it.
-        set_buf_chartab(buffer, b'-', true);
-    }
-
-    // The first three are the global options; the last is the buffer's own
-    // 'iskeyword'. Which table an option fills is the option's identity,
-    // which upstream recovered by comparing the value's *address* against
-    // `p_isi` and friends; it is named here instead.
-    let fill = |var: &CStr, table| parse_isopt(var.to_bytes(), table, Some(buffer), false);
-    if global
-        && (p_isi(|var| fill(var, IsoptTable::Ident)).is_err()
-            || p_isp(|var| fill(var, IsoptTable::Print)).is_err()
-            || p_isf(|var| fill(var, IsoptTable::Fname)).is_err())
-    {
-        return false;
+        chartab_set(&mut chartab, b'-', true);
     }
     let keywords = buffer.read().b_p_isk.bytes().to_vec();
-    if parse_isopt(&keywords, IsoptTable::Keyword, Some(buffer), false).is_err() {
-        return false;
-    }
-    CHARTAB_INITIALIZED.set(true);
-    true
+    parse_isopt(&keywords, Some(&mut chartab))?;
+    buffer.set_b_chartab(chartab);
+    Ok(())
+}
+
+/// Rebuild the 'isfname' set. Bytes 0xa0 and up start in it, whatever the
+/// option says. A value that does not parse leaves the set as it was.
+pub(crate) fn init_isf_chartab() -> Result<(), Failed> {
+    let mut chartab: Chartab = [0, 0, 0xFFFF_FFFF_0000_0000, u64::MAX];
+    p_isf(|var| parse_isopt(var.to_bytes(), Some(&mut chartab)))?;
+    ISF_CHARTAB.set(chartab);
+    Ok(())
+}
+
+/// Rebuild the 'isident' set. A value that does not parse leaves the set
+/// as it was.
+pub(crate) fn init_isi_chartab() -> Result<(), Failed> {
+    let mut chartab: Chartab = [0; 4];
+    p_isi(|var| parse_isopt(var.to_bytes(), Some(&mut chartab)))?;
+    ISI_CHARTAB.set(chartab);
+    Ok(())
+}
+
+/// Rebuild all three sets: the current buffer's keywords, 'isfname' and
+/// 'isident'. Errors are ignored, as upstream ignores them.
+pub(crate) fn init_chartabs() {
+    let _ = buf_init_isk_chartab(Buf::current());
+    let _ = init_isf_chartab();
+    let _ = init_isi_chartab();
 }
 
 /// Whether `var` is a well-formed 'isident'-style option value.
 pub fn check_isopt(var: &[u8]) -> Result<(), Failed> {
-    // A check pass never touches a table, so it needs no buffer.
-    parse_isopt(var, IsoptTable::Keyword, None, true)
-}
-
-/// Set or clear `c`'s bit in `buffer`'s keyword set.
-#[inline(always)]
-fn set_buf_chartab(buffer: Buf, c: u8, on: bool) {
-    let word = usize::from(c >> 6);
-    let bit = 1u64 << (c & 0x3f);
-    let value = (buffer.b_chartab()[word] & !bit) | if on { bit } else { 0 };
-    buffer.edit().b_chartab[word] = value;
-}
-
-/// Which of the four tables an 'isident'-style option fills.
-#[derive(Clone, Copy, Debug)]
-enum IsoptTable {
-    Ident,
-    Print,
-    Fname,
-    Keyword,
+    parse_isopt(var, None)
 }
 
 /// One entry of such an option: a character or a range of them, added to
@@ -275,8 +246,8 @@ fn next_isopt_entry(var: &[u8], at: &mut usize) -> Option<IsoptEntry> {
     })
 }
 
-/// Apply one entry to the table it belongs to.
-fn apply_isopt_entry(table: IsoptTable, entry: &IsoptEntry, buffer: Buf) {
+/// Apply one entry to `chartab`.
+fn apply_isopt_entry(chartab: &mut Chartab, entry: &IsoptEntry) {
     for byte in entry.first..=entry.last {
         // The `mb_` predicates rather than `isalpha`, which misreads the
         // Latin-1 upper half under the C locale.
@@ -284,38 +255,22 @@ fn apply_isopt_entry(table: IsoptTable, entry: &IsoptEntry, buffer: Buf) {
         if entry.alpha_only && !c.is_lower() && !c.is_upper() {
             continue;
         }
-        match table {
-            IsoptTable::Ident => set_chartab_flag(byte, CT_ID_CHAR, !entry.tilde),
-            IsoptTable::Fname => set_chartab_flag(byte, CT_FNAME_CHAR, !entry.tilde),
-            // 'isprint' cannot demote printable ASCII.
-            IsoptTable::Print if !(b' '..=b'~').contains(&byte) => {
-                let width = if entry.tilde { unprintable_width() } else { 1 };
-                set_chartab(byte, (chartab(byte) & !CT_CELL_MASK) + width);
-                set_chartab_flag(byte, CT_PRINT_CHAR, !entry.tilde);
-            }
-            IsoptTable::Print => {}
-            IsoptTable::Keyword => set_buf_chartab(buffer, byte, !entry.tilde),
-        }
+        chartab_set(chartab, byte, !entry.tilde);
     }
 }
 
-/// Walk one 'isident'/'isprint'/'isfname'/'iskeyword' value, applying each
-/// comma-separated range to `table`, which is the option's. With
-/// `only_check` no table is touched and only the syntax is validated. A NUL
-/// in `var` ends it.
-fn parse_isopt(
-    var: &[u8],
-    table: IsoptTable,
-    buffer: Option<Buf>,
-    only_check: bool,
-) -> Result<(), Failed> {
+/// Walk one 'isident'/'isfname'/'iskeyword' value, applying each
+/// comma-separated range to `chartab` -- which is not cleared first. With
+/// no table only the syntax is validated; with one, a malformed value may
+/// leave it partly written. A NUL in `var` ends it.
+pub(crate) fn parse_isopt(var: &[u8], mut chartab: Option<&mut Chartab>) -> Result<(), Failed> {
     let mut at = 0;
     while cstr::byte_at(var, at) != 0 {
         let Some(entry) = next_isopt_entry(var, &mut at) else {
             return Err(Failed);
         };
-        if let (false, Some(buffer)) = (only_check, buffer) {
-            apply_isopt_entry(table, &entry, buffer);
+        if let Some(chartab) = chartab.as_deref_mut() {
+            apply_isopt_entry(chartab, &entry);
         }
     }
     Ok(())
@@ -323,7 +278,7 @@ fn parse_isopt(
 
 /// Whether `c` may appear in an identifier ('isident').
 pub fn vim_is_ident_char(c: Codepoint) -> bool {
-    u8::try_from(c).is_ok_and(|byte| byte > 0 && chartab(byte) & CT_ID_CHAR != 0)
+    u8::try_from(c).is_ok_and(|byte| byte > 0 && chartab_has(&ISI_CHARTAB.get(), byte))
 }
 
 /// Whether `c` belongs to a word in the current buffer ('iskeyword').
@@ -360,7 +315,7 @@ pub fn is_word_at(bytes: &[u8], buffer: Buf) -> bool {
 /// U+00FF is allowed.
 pub fn vim_isfilec(c: Codepoint) -> bool {
     match u8::try_from(c) {
-        Ok(byte) => byte > 0 && chartab(byte) & CT_FNAME_CHAR != 0,
+        Ok(byte) => byte > 0 && chartab_has(&ISF_CHARTAB.get(), byte),
         Err(_) => c.get() >= 0x100,
     }
 }
@@ -379,10 +334,11 @@ pub fn vim_isfilec_or_wc(c: Codepoint) -> bool {
     vim_isfilec(c) || c.get() == c_int::from(b']') || has_wildcard(&[low][..usize::from(low != 0)])
 }
 
-/// Whether `c` displays as itself ('isprint').
+/// Whether `c` displays as itself. Below U+0100 that is fixed: the C0 and
+/// C1 controls and DEL are not, everything else is.
 pub fn vim_isprintc(c: Codepoint) -> bool {
     match u8::try_from(c) {
-        Ok(byte) => byte > 0 && chartab(byte) & CT_PRINT_CHAR != 0,
+        Ok(byte) => byte > 0 && byte & 0x60 != 0 && byte != 0x7f,
         Err(_) => c.get() >= 0x100 && utf_printable(c),
     }
 }
@@ -460,42 +416,28 @@ pub fn vim_isbreak(c: Codepoint) -> bool {
     BREAKAT_FLAGS.get().has(c.get().to_le_bytes()[0])
 }
 
-/// Fill `G_CHARTAB` with the classification a freshly started editor has, for
-/// in-crate tests.
+/// Fill the 'isident' and 'isfname' sets with what a freshly started
+/// editor has, for in-crate tests.
 ///
-/// [`buf_init_chartab`] is the real thing and needs a buffer and four option
-/// strings, none of which the library test harness has. This writes the same
-/// answers for the bytes a test can ask about: the global half of that
-/// function verbatim, plus the `CT_ID_CHAR` bits 'isident's default
-/// (`@,48-57,_,192-255`) sets — `@` being the alphabetic characters, which is
-/// ASCII's letters here.
+/// [`init_isi_chartab`] and [`init_isf_chartab`] are the real thing and
+/// need the option strings, which the library test harness does not have.
+/// This writes the same answers for the defaults: 'isident''s
+/// `@,48-57,_,192-255` (`@` being ASCII's letters here), and 'isfname''s
+/// preset upper half alone.
 ///
 /// It runs once per test binary and synchronises every caller with the write,
 /// so a test that calls it before reading the table is not racing the others.
-/// A test that reads the table *without* calling it would be, which is why
-/// every predicate in the crate that consults it says so in its own tests.
 #[cfg(test)]
 pub(crate) fn init_chartab_for_tests() {
     static ONCE: ::std::sync::Once = ::std::sync::Once::new();
     ONCE.call_once(|| {
-        for c in 0..b' ' {
-            set_chartab(c, unprintable_width());
-        }
-        for c in b' '..=b'~' {
-            set_chartab(c, 1 + CT_PRINT_CHAR);
-        }
-        for c in b'~' + 1..=u8::MAX {
-            let entry = if c >= 0xa0 {
-                (CT_PRINT_CHAR | CT_FNAME_CHAR) + 1
-            } else {
-                unprintable_width()
-            };
-            set_chartab(c, entry);
-        }
-        for c in 0..=255u8 {
+        let mut isi: Chartab = [0; 4];
+        for c in 1..=255u8 {
             if c.is_ascii_alphanumeric() || c == b'_' || c >= 192 {
-                set_chartab(c, chartab(c) | CT_ID_CHAR);
+                chartab_set(&mut isi, c, true);
             }
         }
+        ISI_CHARTAB.set(isi);
+        ISF_CHARTAB.set([0, 0, 0xFFFF_FFFF_0000_0000, u64::MAX]);
     });
 }

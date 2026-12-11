@@ -616,7 +616,9 @@ fn argument_contexts_of_other_modules() {
         ("set encoding=utf-1", &[], ""),
         (
             "set wildmode=",
-            &["full", "longest", "list", "lastused", "noselect"],
+            &[
+                "full", "longest", "list", "lastused", "noselect", "noinsert",
+            ],
             "",
         ),
         ("set t_", &[], "option"),

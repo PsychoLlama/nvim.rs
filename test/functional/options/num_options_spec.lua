@@ -115,13 +115,15 @@ describe(':set validation', function()
   -- The numeric fields inside these string options are read by getdigits(),
   -- whose strict arm used to abort the process on anything outside the
   -- target width -- reachable from a modeline, so a one-line denial of
-  -- service. They saturate now; 'cinoptions' refuses an amount past 9999.
+  -- service. They saturate now; 'cinoptions' refuses an amount past 9999,
+  -- and 'breakindentopt' (a dict option) one past an int.
   it('numbers inside string options saturate instead of aborting', function()
     local huge = '2147483648' -- INT_MAX + 1
     local vast = '99999999999999999999999' -- past intmax_t
     for _, value in ipairs({ huge, vast }) do
       matches('E474:', pcall_err(command, 'set cinoptions=>' .. value))
-      command('set breakindentopt=shift:' .. value .. ',min:' .. value)
+      -- A dict option's schema refuses a number that does not fit.
+      matches('E474:', pcall_err(command, 'set breakindentopt=shift:' .. value .. ',min:' .. value))
       command('set spellsuggest=best,' .. value)
       command('set comments=s' .. value .. ':xx')
     end

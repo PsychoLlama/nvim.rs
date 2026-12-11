@@ -15,7 +15,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::types::api::{OBJECT_TYPE_BUFFER, OBJECT_TYPE_WINDOW};
+use crate::types::api::{OBJECT_TYPE_BUFFER, OBJECT_TYPE_TABPAGE, OBJECT_TYPE_WINDOW};
 use core::ffi::CStr;
 
 use crate::api::private::helpers::StringArray;
@@ -42,6 +42,7 @@ pub(crate) enum FieldKind {
     LuaRef,
     Buffer,
     Window,
+    Tabpage,
     /// ShaDa's array of strings, which only the msgpack reader fills.
     StringArray,
 }
@@ -60,6 +61,7 @@ impl FieldKind {
             FieldKind::LuaRef => OBJECT_TYPE_LUA_REF,
             FieldKind::Buffer => OBJECT_TYPE_BUFFER,
             FieldKind::Window => OBJECT_TYPE_WINDOW,
+            FieldKind::Tabpage => OBJECT_TYPE_TABPAGE,
         }
     }
 }

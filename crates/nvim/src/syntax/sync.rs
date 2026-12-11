@@ -308,9 +308,7 @@ impl SynState {
     /// never read.
     pub(crate) fn install_syntax_chartab(&self, chartab: &mut [uint64_t; 4]) {
         let (buffer, block) = (self.buffer, self.block());
-        // The two tables are the same 32 bytes, one typed as four `uint64_t`
-        // and one as `uint8_t[32]`.
-        let installed: [uint8_t; 32] = {
+        let installed: [uint64_t; 4] = {
             let held = block.read();
             if held.b_syn_isk.is_unset() {
                 return;
@@ -318,9 +316,7 @@ impl SynState {
             held.b_syn_chartab
         };
         *chartab = buffer.b_chartab();
-        buffer.set_b_chartab(::core::array::from_fn(|i| {
-            uint64_t::from_ne_bytes(::core::array::from_fn(|j| installed[i * 8 + j]))
-        }));
+        buffer.set_b_chartab(installed);
     }
 
     /// Put back what [`SynState::install_syntax_chartab`] saved.

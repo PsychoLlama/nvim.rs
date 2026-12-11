@@ -12,7 +12,6 @@ use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::{WildMode, WildOpts};
 use crate::cstr;
 use crate::keycodes::SpecialKey;
-use crate::option::vars::P_WIM;
 use crate::options::OptWimFlags;
 use crate::types::Failed;
 
@@ -149,6 +148,10 @@ pub(crate) fn command_line_wildchar_complete(s: &mut CommandLineState) -> KeyOut
 
 /// The `'wildmode'` words, in the order `check_opt_wim` tests them.  Keep in
 /// sync with `OPT_WIM_VALUES`.
+///
+/// BRINGUP-STUB(v): "noinsert" (vim-patch 9.2.0417, upstream c79d5f5028)
+/// is in the option's schema but its completion behaviour is not ported, so
+/// the word is refused (E474) rather than accepted and ignored.
 const WIM_WORDS: [(&[u8], OptWimFlags); 5] = [
     (b"longest", OPT_WIM_FLAG_LONGEST),
     (b"full", OPT_WIM_FLAG_FULL),
@@ -157,15 +160,13 @@ const WIM_WORDS: [(&[u8], OptWimFlags); 5] = [
     (b"noselect", OPT_WIM_FLAG_NOSELECT),
 ];
 
-/// Read the `'wildmode'` option and fill `WIM_FLAGS[]`.  Answers `Err` on a
-/// malformed value, leaving `WIM_FLAGS` alone.
-pub fn check_opt_wim() -> Result<(), Failed> {
+/// Read a `'wildmode'` value into the flags of its (at most four) stages.
+/// `Err` on a malformed value.
+pub fn check_opt_wim(wim: &[u8]) -> Result<[uint8_t; 4], Failed> {
     let mut new_wim_flags: [uint8_t; 4] = [0; 4];
     let mut idx = 0usize;
 
-    // A copy: the walk below outlives a projection's borrow.
-    let wim = P_WIM.get();
-    let wim = wim.as_cstr().to_bytes();
+    let wim = cstr::until_nul(wim);
     let mut p = 0;
     while p < wim.len() {
         // The stage name runs to the first non-alphabetic byte, which has
@@ -204,8 +205,5 @@ pub fn check_opt_wim() -> Result<(), Failed> {
         new_wim_flags[idx + 1] = new_wim_flags[idx];
         idx += 1;
     }
-
-    // Only when there are no errors is wim_flags[] changed.
-    WIM_FLAGS.set(new_wim_flags);
-    Ok(())
+    Ok(new_wim_flags)
 }

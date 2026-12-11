@@ -16,7 +16,9 @@
 //! | [`display`] | the callbacks for what the screen looks like |
 //! | [`buffer`] | the callbacks for how a buffer's text is handled |
 //! | [`complete`] | the callbacks for completion, spelling and tags |
-//! | [`statusline`] | the callbacks for format strings and session specs |
+//! | [`statusline`] | the callbacks for format strings |
+//! | [`validate`] | the validators, which vet a value before it is stored |
+//! | [`schema`] | the grammar of the dict options, and reading them by key |
 
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
@@ -42,6 +44,10 @@ mod complete;
 pub use self::complete::*;
 mod statusline;
 pub use self::statusline::*;
+mod schema;
+pub(crate) use self::schema::*;
+mod validate;
+pub use self::validate::*;
 use crate::regexp::vim_regexec;
 use crate::terminal::terminal_notify_theme;
 /// The letters 'formatoptions' accepts.

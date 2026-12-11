@@ -11,6 +11,30 @@ use super::*;
 
 /// This file's run of the option table, spliced in by the parent.
 pub(super) const PART: [VimOption; 78] = [
+    // 'eadirection'
+    VimOption {
+        fullname: c"eadirection",
+        shortname: Some(c"ead"),
+        type_0: OPT_VAL_TYPE_STRING,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_EADIRECTION, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::String(P_EAD),
+        values: &OPT_EAD_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
+        opt_expand_cb: Some(expand_set_str_generic),
+        def_val: string(c"both"),
+        ..BLANK
+    },
+    // 'edcompatible'
+    VimOption {
+        fullname: c"edcompatible",
+        shortname: Some(c"ed"),
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_EDCOMPATIBLE, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::OwnDefault,
+        immutable: true,
+        ..BLANK
+    },
     // 'emoji'
     VimOption {
         fullname: c"emoji",
@@ -31,6 +55,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_ENCODING, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_ENC),
+        opt_validate_cb: Some(validate_encoding),
         opt_did_set_cb: Some(did_set_encoding),
         def_val: string(ENC_DFLT),
         ..BLANK
@@ -123,7 +148,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_EVENTIGNORE, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_EI),
-        opt_did_set_cb: Some(did_set_eventignore),
+        opt_validate_cb: Some(validate_eventignore),
         opt_expand_cb: Some(expand_set_eventignore),
         def_val: string(c""),
         ..BLANK
@@ -136,7 +161,7 @@ pub(super) const PART: [VimOption; 78] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_EVENTIGNOREWIN, BUF_OPT_INVALID),
-        opt_did_set_cb: Some(did_set_eventignore),
+        opt_validate_cb: Some(validate_eventignore),
         opt_expand_cb: Some(expand_set_eventignore),
         def_val: string(c""),
         ..BLANK
@@ -169,6 +194,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_FILEENCODING),
         var: OptVar::String(P_FENC),
+        opt_validate_cb: Some(validate_encoding),
         opt_did_set_cb: Some(did_set_encoding),
         opt_expand_cb: Some(expand_set_encoding),
         def_val: string(c""),
@@ -197,6 +223,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_FILEFORMAT),
         var: OptVar::String(P_FF),
         values: &OPT_FF_VALUES,
+        opt_validate_cb: Some(validate_fileformat),
         opt_did_set_cb: Some(did_set_fileformat),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"unix"),
@@ -211,7 +238,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_FILEFORMATS, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_FFS),
-        opt_did_set_cb: Some(did_set_str_generic),
+        opt_validate_cb: Some(validate_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"unix,dos"),
         ..BLANK
@@ -234,6 +261,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_FILETYPE),
         var: OptVar::String(P_FT),
+        opt_validate_cb: Some(validate_filetype),
         opt_did_set_cb: Some(did_set_filetype_or_syntax),
         def_val: string(c""),
         ..BLANK
@@ -247,6 +275,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: GLOBAL | WIN,
         scope_idx: scope_idx(GLOBAL_OPT_FILLCHARS, WIN_OPT_FILLCHARS, BUF_OPT_INVALID),
         var: OptVar::String(P_FCS),
+        opt_validate_cb: Some(validate_chars_option),
         opt_did_set_cb: Some(did_set_chars_option),
         opt_expand_cb: Some(expand_set_chars_option),
         def_val: string(c""),
@@ -256,7 +285,7 @@ pub(super) const PART: [VimOption; 78] = [
     VimOption {
         fullname: c"findfunc",
         shortname: Some(c"ffu"),
-        flags: OPT_FLAG_SECURE | OPT_FLAG_FUNC,
+        flags: OPT_FLAG_FUNC | OPT_FLAG_SECURE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: GLOBAL | BUF,
         scope_idx: scope_idx(GLOBAL_OPT_FINDFUNC, WIN_OPT_INVALID, BUF_OPT_FINDFUNC),
@@ -287,7 +316,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_idx: scope_idx(GLOBAL_OPT_FOLDCLOSE, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_FCL),
         values: &OPT_FCL_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
+        opt_validate_cb: Some(validate_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c""),
         ..BLANK
@@ -301,7 +330,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_FOLDCOLUMN, BUF_OPT_INVALID),
         values: &OPT_FDC_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
+        opt_validate_cb: Some(validate_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"0"),
         ..BLANK
@@ -313,6 +342,7 @@ pub(super) const PART: [VimOption; 78] = [
         flags: OPT_FLAG_REDR_WIN,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_FOLDENABLE, BUF_OPT_INVALID),
+        opt_did_set_cb: Some(did_set_foldenable),
         def_val: boolean(true),
         ..BLANK
     },
@@ -320,7 +350,7 @@ pub(super) const PART: [VimOption; 78] = [
     VimOption {
         fullname: c"foldexpr",
         shortname: Some(c"fde"),
-        flags: OPT_FLAG_REDR_WIN | OPT_FLAG_MLE,
+        flags: OPT_FLAG_REDR_WIN | OPT_FLAG_EXPR | OPT_FLAG_MLE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_FOLDEXPR, BUF_OPT_INVALID),
@@ -372,6 +402,7 @@ pub(super) const PART: [VimOption; 78] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_FOLDMARKER, BUF_OPT_INVALID),
+        opt_validate_cb: Some(validate_foldmarker),
         opt_did_set_cb: Some(did_set_foldmarker),
         def_val: string(c"{{{,}}}"),
         ..BLANK
@@ -385,6 +416,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_FOLDMETHOD, BUF_OPT_INVALID),
         values: &OPT_FDM_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_foldmethod),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"manual"),
@@ -425,6 +457,7 @@ pub(super) const PART: [VimOption; 78] = [
         var: OptVar::String(P_FDO),
         flags_var: Some(&FDO_FLAGS),
         values: &OPT_FDO_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_str_generic),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"block,hor,mark,percent,quickfix,search,tag,undo"),
@@ -434,7 +467,7 @@ pub(super) const PART: [VimOption; 78] = [
     VimOption {
         fullname: c"foldtext",
         shortname: Some(c"fdt"),
-        flags: OPT_FLAG_REDR_WIN | OPT_FLAG_MLE,
+        flags: OPT_FLAG_REDR_WIN | OPT_FLAG_EXPR | OPT_FLAG_MLE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_FOLDTEXT, BUF_OPT_INVALID),
@@ -442,11 +475,20 @@ pub(super) const PART: [VimOption; 78] = [
         def_val: string(c"foldtext()"),
         ..BLANK
     },
+    // 'follow'
+    VimOption {
+        fullname: c"follow",
+        scope_flags: BUF,
+        scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_FOLLOW),
+        var: OptVar::Boolean(P_FOLLOW),
+        opt_did_set_cb: Some(did_set_follow),
+        ..BLANK
+    },
     // 'formatexpr'
     VimOption {
         fullname: c"formatexpr",
         shortname: Some(c"fex"),
-        flags: OPT_FLAG_MLE,
+        flags: OPT_FLAG_EXPR | OPT_FLAG_MLE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_FORMATEXPR),
@@ -475,7 +517,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_FORMATOPTIONS),
         var: OptVar::String(P_FO),
-        opt_did_set_cb: Some(did_set_formatoptions),
+        opt_validate_cb: Some(validate_formatoptions),
         opt_expand_cb: Some(expand_set_formatoptions),
         def_val: string(DFLT_FO_VIM),
         ..BLANK
@@ -648,7 +690,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_HELPLANG, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_HLG),
-        opt_did_set_cb: Some(did_set_helplang),
+        opt_validate_cb: Some(validate_helplang),
         def_val: string(c""),
         ..BLANK
     },
@@ -671,7 +713,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_HIGHLIGHT, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_HL),
-        opt_did_set_cb: Some(did_set_highlight),
+        opt_validate_cb: Some(validate_highlight),
         def_val: string(HIGHLIGHT_INIT),
         ..BLANK
     },
@@ -801,6 +843,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_idx: scope_idx(GLOBAL_OPT_INCCOMMAND, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_ICM),
         values: &OPT_ICM_VALUES,
+        opt_validate_cb: Some(validate_str_generic),
         opt_did_set_cb: Some(did_set_inccommand),
         opt_expand_cb: Some(expand_set_str_generic),
         def_val: string(c"nosplit"),
@@ -821,7 +864,7 @@ pub(super) const PART: [VimOption; 78] = [
     VimOption {
         fullname: c"includeexpr",
         shortname: Some(c"inex"),
-        flags: OPT_FLAG_MLE,
+        flags: OPT_FLAG_EXPR | OPT_FLAG_MLE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_INCLUDEEXPR),
@@ -844,7 +887,7 @@ pub(super) const PART: [VimOption; 78] = [
     VimOption {
         fullname: c"indentexpr",
         shortname: Some(c"inde"),
-        flags: OPT_FLAG_MLE,
+        flags: OPT_FLAG_EXPR | OPT_FLAG_MLE,
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_INDENTEXPR),
@@ -893,6 +936,7 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_ISFNAME, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_ISF),
+        opt_validate_cb: Some(validate_isopt),
         opt_did_set_cb: Some(did_set_isopt),
         def_val: string(c"@,48-57,/,.,-,_,+,,,#,$,%,~,="),
         ..BLANK
@@ -906,43 +950,9 @@ pub(super) const PART: [VimOption; 78] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_ISIDENT, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::String(P_ISI),
+        opt_validate_cb: Some(validate_isopt),
         opt_did_set_cb: Some(did_set_isopt),
         def_val: string(c"@,48-57,_,192-255"),
-        ..BLANK
-    },
-    // 'iskeyword'
-    VimOption {
-        fullname: c"iskeyword",
-        shortname: Some(c"isk"),
-        flags: OPT_FLAG_COMMA | OPT_FLAG_NO_DUP,
-        type_0: OPT_VAL_TYPE_STRING,
-        scope_flags: BUF,
-        scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_ISKEYWORD),
-        var: OptVar::String(P_ISK),
-        opt_did_set_cb: Some(did_set_iskeyword),
-        def_val: string(c"@,48-57,_,192-255"),
-        ..BLANK
-    },
-    // 'isprint'
-    VimOption {
-        fullname: c"isprint",
-        shortname: Some(c"isp"),
-        flags: OPT_FLAG_COMMA | OPT_FLAG_REDR_ALL | OPT_FLAG_NO_DUP,
-        type_0: OPT_VAL_TYPE_STRING,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_ISPRINT, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::String(P_ISP),
-        opt_did_set_cb: Some(did_set_isopt),
-        def_val: string(c"@,161-255"),
-        ..BLANK
-    },
-    // 'joinspaces'
-    VimOption {
-        fullname: c"joinspaces",
-        shortname: Some(c"js"),
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_JOINSPACES, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Boolean(P_JS),
         ..BLANK
     },
 ];

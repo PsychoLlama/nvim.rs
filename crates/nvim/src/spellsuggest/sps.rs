@@ -1,25 +1,23 @@
 //! The `'spellsuggest'` option: what its items mean, and the outside
 //! sources two of them name.
 //!
-//! [`spell_check_sps`] parses the option into [`SPS_FLAGS`](super::sps_flags)
-//! and `SPS_LIMIT`, which the internal search then reads. The `expr:` and
+//! [`spell_check_sps`] parses the option, and [`spell_apply_sps`] puts what
+//! it read into [`SPS_FLAGS`](super::sps_flags) and `SPS_LIMIT`, which the
+//! internal search then reads. The `expr:` and
 //! `file:` items instead name a source of suggestions outside the editor's
 //! own word trees, and [`spell_suggest_expr`] and [`spell_suggest_file`]
 //! are those two.
 
 #![forbid(unsafe_code)]
 
-use super::{
-    MAXPATHL, MAXWLEN, SCORE_FILE, SPS_BEST, SPS_DOUBLE, SPS_FAST, SPS_FLAGS, SPS_LIMIT, SugInfo,
-};
+use super::{MAXWLEN, SCORE_FILE, SPS_BEST, SPS_DOUBLE, SPS_FAST, SPS_FLAGS, SPS_LIMIT, SugInfo};
 use crate::charset::getdigits_int_at;
 use crate::eval::typval::list_iter;
 use crate::eval::vars::{eval_spell_expr, get_spellword};
 use crate::fileio::Fgets;
 use crate::input::state::GOT_INT;
 use crate::message_fmt::msg_bytes;
-use crate::option::split_option_part;
-use crate::option::vars::P_SPS;
+use crate::optionstr::{KeyVal, keyvals};
 use crate::os::input::line_breakcheck;
 use crate::semsg;
 use crate::spell::{captype, make_case_word};
@@ -29,74 +27,69 @@ use crate::spellsuggest::collect::{
 use crate::types::Failed;
 use crate::types::VAR_LIST;
 use core::cmp::Ordering;
+use core::ffi::c_int;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 
-/// Does a `timeout:` item name a number? The value may be negative, which
-/// switches the timeout off.
-fn is_timeout_value(value: &[u8]) -> bool {
-    let digits = value.strip_prefix(b"-").unwrap_or(value);
-    digits.first().is_some_and(u8::is_ascii_digit)
-}
-
-/// Check `'spellsuggest'` and set [`SPS_FLAGS`] and [`SPS_LIMIT`] from it.
-///
-/// Answers `Err` for a value the option should not take, having put both
-/// back to their defaults.
-pub(crate) fn spell_check_sps() -> Result<(), Failed> {
-    SPS_FLAGS.set(0);
-    SPS_LIMIT.set(9999);
-
-    let sps = P_SPS.get();
-    let mut rest: &[u8] = crate::cstr::until_nul(&sps);
-    while !rest.is_empty() {
-        let (part, after) = split_option_part(rest, MAXPATHL as usize, b",");
-        rest = after;
-
-        // Zero means "this item said nothing about the method", -1
-        // means "this item is not a valid one".
+/// Check a `'spellsuggest'` value: the method and the suggestion limit it
+/// names, `Err` for a value the option should not take.
+pub(crate) fn spell_check_sps(value: &[u8]) -> Result<(c_int, c_int), Failed> {
+    let mut flags = 0;
+    let mut limit = 9999;
+    for KeyVal { key, val } in keyvals(value) {
+        // Zero means "this item said nothing about the method", -1 means
+        // "this item is not a valid one".
         let mut f = 0;
-        if part.first().is_some_and(u8::is_ascii_digit) {
-            let (limit, past) = getdigits_int_at(&part, 0, true, 0);
-            SPS_LIMIT.set(limit);
-            if part
-                .get(past)
-                .is_some_and(|&b| b != 0 && !b.is_ascii_digit())
-            {
-                f = -1;
+        match val {
+            None => {
+                if key.first().is_some_and(u8::is_ascii_digit) {
+                    // A bare number is the suggestion limit.
+                    let (n, past) = getdigits_int_at(key, 0, true, 0);
+                    limit = n;
+                    if past != key.len() {
+                        f = -1;
+                    }
+                // Keep the three names in sync with `OPT_SPS_VALUES`.
+                } else if key == b"best" {
+                    f = SPS_BEST;
+                } else if key == b"fast" {
+                    f = SPS_FAST;
+                } else if key == b"double" {
+                    f = SPS_DOUBLE;
+                } else {
+                    f = -1;
+                }
             }
-        // Keep the three names in sync with `OPT_SPS_VALUES`.
-        } else if part == b"best" {
-            f = SPS_BEST;
-        } else if part == b"fast" {
-            f = SPS_FAST;
-        } else if part == b"double" {
-            f = SPS_DOUBLE;
-        } else if !part.starts_with(b"expr:")
-            && !part.starts_with(b"file:")
-            && !part
-                .strip_prefix(b"timeout:".as_slice())
-                .is_some_and(is_timeout_value)
-        {
-            f = -1;
+            // An expression or a file name, used when suggesting.
+            Some(_) if key == b"expr" || key == b"file" => {}
+            Some(v) if key == b"timeout" => {
+                // An optional `-`, then at least one digit.
+                let digits = v.strip_prefix(b"-").unwrap_or(v);
+                if !digits.first().is_some_and(u8::is_ascii_digit) {
+                    f = -1;
+                }
+            }
+            Some(_) => f = -1,
         }
-
         // Only one method may be named.
-        if f == -1 || (SPS_FLAGS.get() != 0 && f != 0) {
-            SPS_FLAGS.set(SPS_BEST);
-            SPS_LIMIT.set(9999);
+        if f == -1 || (flags != 0 && f != 0) {
             return Err(Failed);
         }
         if f != 0 {
-            SPS_FLAGS.set(f);
+            flags = f;
         }
     }
-
-    if SPS_FLAGS.get() == 0 {
-        SPS_FLAGS.set(SPS_BEST);
+    if flags == 0 {
+        flags = SPS_BEST;
     }
-    Ok(())
+    Ok((flags, limit))
+}
+
+/// Adopt what [`spell_check_sps`] read.
+pub(crate) fn spell_apply_sps(flags: c_int, limit: c_int) {
+    SPS_FLAGS.set(flags);
+    SPS_LIMIT.set(limit);
 }
 
 /// Find suggestions by evaluating `expr`, the `expr:` item of

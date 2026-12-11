@@ -290,31 +290,33 @@ fn every_operator_over_the_corpus() {
 
 /// Recorded before an option value owned its string; re-recorded when
 /// v0.13.0's 'scrolloffpad', 'previewpopup', 'winpinned' and 'packlockfile'
-/// joined the listings.
+/// joined the listings, and again on v0.13.0's own option table ('fsync'
+/// is global-local there).
 const LISTINGS: [u64; 14] = [
     12_612_268_189_461_343_449,
-    5_861_650_446_659_807_691,
-    11_409_308_857_155_913_832,
-    18_136_295_671_816_051_564,
+    2_946_877_159_316_427_770,
+    17_502_344_719_770_206_692,
+    12_027_501_061_174_231_896,
     2_426_064_214_825_396_049,
-    18_005_640_242_919_261_316,
+    17_702_539_233_859_687_172,
     16_870_943_830_077_724_186,
     7_813_610_647_824_926_591,
     5_140_786_922_008_102_299,
     7_748_541_572_500_887_708,
     732_243_126_655_155_893,
     1_735_588_277_759_414_069,
-    16_963_629_741_785_211_009,
-    10_357_731_693_399_158_306,
+    1_603_116_177_221_466_034,
+    16_051_053_403_969_797_717,
 ];
 
 /// Recorded before an option value owned its string. `'dictionary'`'s was
 /// re-cut when the home directory was written out of the answers, from the
 /// same answers: the old digest held on the home it was recorded under.
+/// Re-recorded when v0.13.0's refusals named the expected values.
 const OPERATORS: [u64; 5] = [
-    17_641_244_318_484_148_716,
-    7_872_315_180_379_759_583,
-    13_586_010_553_937_603_543,
-    6_950_669_116_562_947_449,
-    9_401_097_154_406_692_227,
+    6_705_837_756_008_269_804,
+    6_242_873_329_075_509_726,
+    17_034_388_334_059_127_895,
+    5_903_930_841_809_429_017,
+    10_340_918_122_657_090_083,
 ];

@@ -127,6 +127,5 @@ pub fn handle_nvim_set_option_value(channel_id: uint64_t, args: Array) -> Result
     } else {
         KeyDict_option::default()
     };
-    nvim_set_option_value(channel_id, arg_1, arg_2, &mut arg_3)?;
-    Ok(Object::Nil)
+    nvim_set_option_value(channel_id, arg_1, arg_2, &mut arg_3)
 }

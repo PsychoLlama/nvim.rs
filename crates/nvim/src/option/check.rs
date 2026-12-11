@@ -17,7 +17,7 @@ use core::ffi::{CStr, c_int};
 
 use crate::api::extmark::nvim_create_namespace;
 use crate::buffer::maketitle;
-use crate::charset::init_chartab;
+use crate::charset::init_chartabs;
 use crate::decoration_provider::with_decor_provider;
 use crate::drawscreen::state::{NEED_MAKETITLE, REDRAW_TABLINE};
 use crate::drawscreen::{
@@ -29,15 +29,16 @@ use crate::highlight_group::{highlight_changed, syn_check_group};
 use crate::indent::replace_tabstop_array;
 use crate::r#move::changed_window_setting;
 use crate::option::defs::{OptIndex, OptionSetFlags};
-use crate::option::vars::{P_BIN, P_ET, P_ML, P_TW, P_WM, p_et, p_ml, p_tw, p_wm};
+use crate::option::vars::{
+    P_BIN, P_ET, P_ML, P_SPS, P_TW, P_WIM, P_WM, WIM_FLAGS, p_et, p_ml, p_tw, p_wm,
+};
 use crate::options::*;
 use crate::optionstr::{
     OptString, OptStringRef, derive_breakat_flags, didset_string_options, set_window_chars_option,
 };
 use crate::os::libc::uint32_t;
 use crate::spell::{compile_cap_prog, did_set_spell_option};
-use crate::spellfile::spell_check_msm;
-use crate::spellsuggest::spell_check_sps;
+use crate::spellsuggest::{spell_apply_sps, spell_check_sps};
 use crate::startup::starting;
 use crate::types::{ApiString, Buffer, OptInt, WinOpt};
 
@@ -144,15 +145,18 @@ pub(crate) fn set_options_bin(oldval: bool, newval: bool, opt_flags: OptionSetFl
 /// The first startup sweep: everything that has to see the options as they
 /// finally are, before any window or buffer has been shown.
 pub(crate) fn didset_options() {
-    init_chartab();
+    init_chartabs();
     didset_string_options();
-    let _ = spell_check_msm();
-    let _ = spell_check_sps();
+    let sps = P_SPS.get();
+    if let Ok((flags, limit)) = spell_check_sps(&sps) {
+        spell_apply_sps(flags, limit);
+    }
+    drop(sps);
     let _ = compile_cap_prog(Win::current().syntax());
     let _ = did_set_spell_option();
     // The two callbacks these stand in for read no frame at all, and the
     // startup sweep has none to give.
-    let _ = derive_cedit_key();
+    derive_cedit_key();
     derive_breakat_flags();
     didset_window_options(Win::current(), true);
 }
@@ -164,7 +168,9 @@ pub(crate) fn didset_options2() {
     let win = Win::current();
     let _ = set_window_chars_option(win, FILLCHARS, true);
     let _ = set_window_chars_option(win, LISTCHARS, true);
-    let _ = check_opt_wim();
+    if let Ok(flags) = check_opt_wim(&P_WIM.get()) {
+        WIM_FLAGS.set(flags);
+    }
     let buf = Buf::current();
     let vsts = buf.read().b_p_vsts.get();
     replace_tabstop_array(&mut buf.edit().b_p_vsts_array, Some(vsts.as_cstr()));

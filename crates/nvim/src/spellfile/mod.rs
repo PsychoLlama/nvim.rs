@@ -413,16 +413,16 @@ impl SpellInfo {
     }
 }
 
-/// Validate `'mkspellmem'` and install the compression limits it names.
+/// Check a `'mkspellmem'` value, and with `apply` install the compression
+/// limits it names.
 ///
 /// The option is three comma-separated numbers: the arena size at which the
 /// first compression run happens, how much more has to be taken before the
 /// next one, and how many words may be added in between. The first two are
 /// given in megabytes and scaled to arena blocks here; the third is in
 /// thousands of words.
-pub fn spell_check_msm() -> Result<(), Failed> {
-    let parsed = p_msm(|value| parse_mkspellmem(value.to_bytes()));
-    let Some((start, incr, added)) = parsed else {
+pub(crate) fn spell_check_msm(value: &[u8], apply: bool) -> Result<(), Failed> {
+    let Some((start, incr, added)) = parse_mkspellmem(value) else {
         return Err(Failed);
     };
 
@@ -433,7 +433,9 @@ pub fn spell_check_msm() -> Result<(), Failed> {
     if start == 0 || incr == 0 || added == 0 || incr > start {
         return Err(Failed);
     }
-    set_compression_limits(start, incr, added);
+    if apply {
+        set_compression_limits(start, incr, added);
+    }
     Ok(())
 }
 
@@ -494,6 +496,8 @@ pub fn ex_mkspell(excmd: &mut ExArg) {
 /// change to the format fails a test that names the format rather than one
 /// that happens to spell-check a word.
 pub fn mkspell(fnames: &[&[u8]], ascii: bool, over_write: bool, added_word: bool) {
+    // Only spell-file generation needs the derived 'mkspellmem' limits.
+    let _ = p_msm(|value| spell_check_msm(value.to_bytes(), true));
     let fcount = ::core::ffi::c_int::try_from(fnames.len()).unwrap_or(::core::ffi::c_int::MAX);
     let mut afile: Vec<Option<AffFile>> = Vec::new();
     let mut spin = SpellInfo::new();

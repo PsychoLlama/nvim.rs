@@ -68,7 +68,7 @@ fn get(_editor: &Editor, name: &str, mut opts: KeyDict_option) -> Result<Object,
 
 /// Write option `name` at whatever scope `opts` names.
 fn set(_editor: &Editor, name: &str, value: Object, mut opts: KeyDict_option) -> Result<(), Error> {
-    nvim_set_option_value(SELF, ApiString::from(name), value, &mut opts)
+    nvim_set_option_value(SELF, ApiString::from(name), value, &mut opts).map(drop)
 }
 
 /// The text of a string option, or a panic naming what came back instead.
@@ -371,7 +371,9 @@ fn a_did_set_callback_refuses_a_value_and_leaves_the_option_alone() {
     check_emsg(
         &editor,
         || run(&editor, "set backspace=bogus"),
-        Some("E474: Invalid argument: backspace=bogus"),
+        Some(
+            "E474: Invalid value 'bogus', expected one of: indent, eol, start, nostop: backspace=bogus",
+        ),
     );
     assert_eq!(text(get(&editor, "backspace", any())), "indent,eol");
 }
@@ -389,7 +391,9 @@ fn an_unknown_option_is_a_refusal_and_not_a_default() {
     let wrong_kind = set(&editor, "textwidth", Object::literal("not a number"), any())
         .expect_err("a string is not a number");
     assert!(
-        wrong_kind.to_string().contains("expected number"),
+        wrong_kind
+            .to_string()
+            .contains("expected a valid type, got String"),
         "the message says what was wanted: {wrong_kind}"
     );
 }

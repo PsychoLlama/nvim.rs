@@ -1,20 +1,24 @@
-//! The option table, from `tools/apigen/options-v0.12.7.lua`.
+//! The option table, from `crates/nvim/src/options.lua` (upstream's
+//! v0.13.0 `src/nvim/options.lua`, vendored).
 //!
-//! That file is upstream's v0.12.7 `src/nvim/options.lua`, kept as this
-//! generator's input while `crates/nvim/src/options.lua` carries upstream's
-//! v0.13.0 one (which the test tree and the vim syntax generator read).
-//! v0.13.0 rewrote the schema: `values` and `flags` became `schema`, value
-//! checks moved from `cb` to `validation_cb`, `func` and the `tab` scope
-//! are new, and new rows name callbacks and variables the crate does not
-//! have. Reading it without acting on those would drop flag enums, value
-//! lists and checks the crate relies on. TODO: teach this module the v0.13.0
-//! schema with the options work, point it at `crates/nvim/src/options.lua`,
-//! and delete the old copy.
+//! Upstream's `src/gen/gen_options.lua` turned that file into generated
+//! headers: the `options[]` array itself, the `OptIndex` and per-scope index
+//! enums, the name lookup, the flag enums and arrays of valid values, the
+//! `dict` grammars (and their keysets), and the `chars` dispatch tables.
+//! This is the same job in Rust, reading the same vendored metadata. What a
+//! row's `schema` means is [`read_schema`]'s business; the rest is
+//! `gen_options.lua`'s `dump_option` field by field.
 //!
-//! Upstream's `src/gen/gen_options.lua` (tag v0.12.4) turned that file into
-//! four generated headers: the `options[]` array itself, the `OptIndex` and
-//! per-scope index enums, the name lookup, and the arrays of valid values.
-//! This is the same job in Rust, reading the same vendored metadata.
+//! Three things differ from upstream's output, each on purpose:
+//!
+//! * A `dict` schema yields its grammar (`OPT_*_SCHEMA`, which
+//!   `crate::optionstr`'s `opt_strings_check` validates against) but no
+//!   keyset struct: the crate parses each `dict` option where it applies it.
+//! * `chars` and `flagchars` schemas yield nothing here: the crate keeps the
+//!   'listchars'/'fillchars' tables and the letter enums ('cpoptions',
+//!   'formatoptions', …) by hand.
+//! * A callback option (`type = 'func'`/`'expr'`) is a string to this table,
+//!   flagged `OPT_FLAG_FUNC`/`OPT_FLAG_EXPR`; see [`PENDING_CALLBACK_CBS`].
 //!
 //! Two things upstream deferred to the C compiler have to be settled here:
 //!
@@ -39,7 +43,7 @@ const DEFINED: &[&str] = &["UNIX"];
 
 /// `scope_idx` is indexed by `OptScope`, which is not the order
 /// `valid_scopes` lists the scopes in.
-const SCOPE_IDX_ORDER: [&str; 3] = ["global", "win", "buf"];
+const SCOPE_IDX_ORDER: [&str; 4] = ["global", "win", "buf", "tab"];
 
 /// `list` -> the flags it contributes, in upstream's order.
 const LIST_FLAGS: &[(&str, &[&str])] = &[
@@ -63,8 +67,8 @@ const REDRAW_FLAGS: &[(&str, &str)] = &[
     ("highlight_only", "OPT_FLAG_HL_ONLY"),
 ];
 
-/// The boolean option attributes that become flags, in the order upstream
-/// tests them — the table's `|` chains are in exactly this sequence.
+/// The boolean option attributes that become flags, in the order the table's
+/// `|` chains spell them.
 const BOOL_FLAGS: &[(&str, &str)] = &[
     ("nodefault", "OPT_FLAG_NO_DEFAULT"),
     ("no_mkrc", "OPT_FLAG_NO_MKRC"),
@@ -76,56 +80,225 @@ const BOOL_FLAGS: &[(&str, &str)] = &[
     ("pri_mkrc", "OPT_FLAG_PRI_MKRC"),
     ("deny_duplicates", "OPT_FLAG_NO_DUP"),
     ("modelineexpr", "OPT_FLAG_MLE"),
-    ("func", "OPT_FLAG_FUNC"),
 ];
 
-/// One entry of an option's `values` list: a name, plus the nested list a
-/// `name:` prefix accepts.
+/// The keys an option row may carry. Anything else is an error, so a key
+/// upstream adds is noticed rather than dropped. `desc`, `short_desc`,
+/// `tags`, `vim` and `vi_def` are documentation only.
+const KNOWN_KEYS: &[&str] = &[
+    "abbreviation",
+    "alias",
+    "cb",
+    "defaults",
+    "deny_duplicates",
+    "desc",
+    "enable_if",
+    "expand",
+    "expand_cb",
+    "flags_varname",
+    "full_name",
+    "immutable",
+    "list",
+    "modelineexpr",
+    "no_mkrc",
+    "nodefault",
+    "noglob",
+    "normal_dname_chars",
+    "normal_fname_chars",
+    "pri_mkrc",
+    "redraw",
+    "schema",
+    "scope",
+    "secure",
+    "short_desc",
+    "tags",
+    "type",
+    "validation_cb",
+    "varname",
+    "vi_def",
+    "vim",
+];
+
+/// Callback ("func"/"expr") options whose v0.13.0 row names no `cb`:
+/// upstream stores their value as a `Callback` and applies it generically.
+/// This tree still stores the option as its string and parses it in the
+/// callback below. TODO: drop each row once the option holds a callback.
+const PENDING_CALLBACK_CBS: &[(&str, &str)] = &[
+    ("charconvert", "did_set_optexpr"),
+    ("completefunc", "did_set_completefunc"),
+    ("diffexpr", "did_set_optexpr"),
+    ("findfunc", "did_set_findfunc"),
+    ("foldtext", "did_set_optexpr"),
+    ("formatexpr", "did_set_optexpr"),
+    ("includeexpr", "did_set_optexpr"),
+    ("indentexpr", "did_set_optexpr"),
+    ("omnifunc", "did_set_omnifunc"),
+    ("operatorfunc", "did_set_operatorfunc"),
+    ("patchexpr", "did_set_optexpr"),
+    ("quickfixtextfunc", "did_set_quickfixtextfunc"),
+    ("tagfunc", "did_set_tagfunc"),
+    ("thesaurusfunc", "did_set_thesaurusfunc"),
+];
+
+/// One entry of an option's completion values: a name, plus the values a
+/// `dict` key of kind `enum` accepts after its `name:`.
 struct Choice {
     name: String,
     nested: Vec<Choice>,
 }
 
-/// The flag enum an option's `flags` key asks for, in ascending value order.
+/// The kind of value one key of a `dict` schema takes.
+enum DictKind {
+    /// A bare word: present or not.
+    Flag,
+    /// `key:N`, a non-negative number.
+    Num,
+    /// `key:N`, a number that may be negative.
+    SNum,
+    /// `key:value`, one of the listed words.
+    Enum(Vec<String>),
+    /// `key:value`, any string.
+    Str,
+}
+
+/// One key of a `dict` schema.
+struct DictKey {
+    name: String,
+    kind: DictKind,
+}
+
+/// What an option's `schema` says about its value, as far as the table needs
+/// it: the words `:set` completes (`schema_values`), the bits a `flags`
+/// schema parses into, and the grammar of a `dict` one.
 ///
-/// Upstream emits one whenever `flags` is truthy and the option either spells
-/// the values itself or has a `values` list to take bit positions from — so a
-/// bare `flags = true` with no `values` produces nothing. The two spellings
-/// are not interchangeable: `flags = { Insert = 6 }` exists precisely because
-/// some of these are combinations rather than single bits.
-fn flag_enum(o: &Table, values: &[Choice], full_name: &str) -> Result<Vec<(String, i64)>, String> {
+/// A `chars` schema ('listchars', 'fillchars') and a `flagchars` one
+/// ('cpoptions', 'formatoptions', …) complete themselves and have no values;
+/// the crate keeps their dispatch tables and letter enums by hand
+/// (`crate::optionstr::chars`, `crate::option::defs`).
+#[derive(Default)]
+struct Schema {
+    values: Vec<Choice>,
+    flag_enum: Vec<(String, i64)>,
+    dict: Vec<DictKey>,
+}
+
+/// `schema_values` in options.lua: `flags` tokens, then `enum`/`set` values,
+/// then `dict` keys (a typed key as `key:`).
+fn read_schema(o: &Table, full_name: &str) -> Result<Schema, String> {
     let fail = |what: &str| format!("option '{full_name}': {what}");
-    if !o.truthy("flags") {
-        return Ok(Vec::new());
-    }
-    let mut entries: Vec<(String, i64)> = match o.get("flags") {
-        Some(Value::Table(t)) => t
-            .map
-            .iter()
-            .map(|(name, value)| match value {
-                Value::Int(n) => Ok((name.clone(), *n)),
-                other => Err(fail(&format!(
-                    "flag `{name}` is {}, not a number",
-                    other.describe()
-                ))),
-            })
-            .collect::<Result<_, _>>()?,
-        // Otherwise each valid value owns the next bit, in the order the
-        // `values` list spells them.
-        _ => values
-            .iter()
-            .enumerate()
-            .map(|(i, choice)| match choice.nested.is_empty() {
-                true => Ok((choice.name.clone(), 1 << i)),
-                false => Err(fail("cannot take flags from a nested `values` list")),
-            })
-            .collect::<Result<_, _>>()?,
+    let Some(schema) = o.table("schema") else {
+        return Ok(Schema::default());
     };
-    entries.sort_by_key(|(_, value)| *value);
-    Ok(entries
-        .into_iter()
-        .map(|(name, value)| (titlecase(name.trim_end_matches(':')), value))
-        .collect())
+    for key in schema.map.keys() {
+        if !["chars", "dict", "enum", "flagchars", "flags", "set"].contains(&key.as_str()) {
+            return Err(fail(&format!("unknown `schema` field `{key}`")));
+        }
+    }
+    let strings = |t: &Table, what: &str| -> Result<Vec<String>, String> {
+        t.array
+            .iter()
+            .map(|v| match v {
+                Value::Str(s) => Ok(s.clone()),
+                _ => Err(fail(&format!("a `{what}` entry is not a string"))),
+            })
+            .collect()
+    };
+    let mut out = Schema::default();
+    if let Some(flags) = schema.table("flags") {
+        for (i, entry) in flags.array.iter().enumerate() {
+            let (name, token, bit) = match entry {
+                Value::Str(name) => (name.clone(), name.clone(), 1i64 << i),
+                Value::Table(t) => match (t.array.first(), t.array.get(1), t.array.get(2)) {
+                    (Some(Value::Str(name)), Some(Value::Int(bit)), token) => {
+                        let token = match token {
+                            Some(Value::Str(token)) => token.clone(),
+                            None => name.clone(),
+                            _ => return Err(fail("a `flags` token override is not a string")),
+                        };
+                        (name.clone(), token, *bit)
+                    }
+                    _ => return Err(fail("a `flags` entry is not {string, number[, string]}")),
+                },
+                _ => return Err(fail("a `flags` entry is neither a string nor a table")),
+            };
+            out.values.push(Choice {
+                name,
+                nested: Vec::new(),
+            });
+            out.flag_enum
+                .push((titlecase(token.trim_end_matches(':')), bit));
+        }
+        out.flag_enum.sort_by_key(|(_, bit)| *bit);
+    }
+    let words = match (schema.table("enum"), schema.table("set")) {
+        (Some(_), Some(_)) => return Err(fail("`schema` has both `enum` and `set`")),
+        (Some(t), None) => strings(t, "enum")?,
+        (None, Some(t)) => strings(t, "set")?,
+        (None, None) => Vec::new(),
+    };
+    out.values.extend(words.into_iter().map(|name| Choice {
+        name,
+        nested: Vec::new(),
+    }));
+    if let Some(dict) = schema.table("dict") {
+        for entry in &dict.array {
+            let key = match entry {
+                Value::Str(name) => DictKey {
+                    name: name.clone(),
+                    kind: DictKind::Flag,
+                },
+                Value::Table(t) => {
+                    let (Some(Value::Str(name)), Some(Value::Str(kind))) =
+                        (t.array.first(), t.array.get(1))
+                    else {
+                        return Err(fail("a `dict` entry is not {string, string, ...}"));
+                    };
+                    let kind = match kind.as_str() {
+                        "num" => DictKind::Num,
+                        "snum" => DictKind::SNum,
+                        "str" => DictKind::Str,
+                        "enum" => {
+                            let values = match t.array.get(2) {
+                                Some(Value::Table(opts)) => opts.table("values"),
+                                _ => None,
+                            };
+                            let values =
+                                values.ok_or_else(|| fail("an `enum` dict key has no values"))?;
+                            DictKind::Enum(strings(values, "values")?)
+                        }
+                        other => return Err(fail(&format!("bad dict kind `{other}`"))),
+                    };
+                    DictKey {
+                        name: name.clone(),
+                        kind,
+                    }
+                }
+                _ => return Err(fail("a `dict` entry is neither a string nor a table")),
+            };
+            out.values.push(match &key.kind {
+                DictKind::Flag => Choice {
+                    name: key.name.clone(),
+                    nested: Vec::new(),
+                },
+                DictKind::Enum(values) => Choice {
+                    name: format!("{}:", key.name),
+                    nested: values
+                        .iter()
+                        .map(|name| Choice {
+                            name: name.clone(),
+                            nested: Vec::new(),
+                        })
+                        .collect(),
+                },
+                _ => Choice {
+                    name: format!("{}:", key.name),
+                    nested: Vec::new(),
+                },
+            });
+            out.dict.push(key);
+        }
+    }
+    Ok(out)
 }
 
 /// A default value, once the `condition` has been settled.
@@ -154,6 +327,9 @@ struct Opt {
     /// value can carry, in ascending value order. Empty when it has none.
     flag_enum: Vec<(String, i64)>,
     values: Vec<Choice>,
+    /// The grammar of a `dict` schema, empty for any other option.
+    dict: Vec<DictKey>,
+    validate_cb: Option<String>,
     did_set_cb: Option<String>,
     expand_cb: Option<String>,
     immutable: bool,
@@ -257,33 +433,31 @@ fn c_literal(s: &str) -> String {
     out
 }
 
-fn choices(values: &[Value]) -> Result<Vec<Choice>, String> {
-    values
-        .iter()
-        .map(|v| match v {
-            Value::Str(name) => Ok(Choice {
-                name: name.clone(),
-                nested: Vec::new(),
-            }),
-            Value::Table(t) => {
-                let (Some(Value::Str(name)), Some(Value::Table(nested))) =
-                    (t.array.first(), t.array.get(1))
-                else {
-                    return Err("a nested `values` entry is not {string, table}".into());
-                };
-                Ok(Choice {
-                    name: name.clone(),
-                    nested: choices(&nested.array)?,
-                })
-            }
-            _ => Err("a `values` entry is neither a string nor a table".into()),
-        })
-        .collect()
-}
+/// Defaults the editor cannot draw yet, replaced by the v0.12.7 ones.
+///
+/// BRINGUP-STUB(d): 0.13's 'statusline' default (ffd16270e2) uses
+/// statusline features not ported yet — highlight scope `%#(…%#)`
+/// (14ed853cc4), auto-hiding `%(…%)` groups around `%{` (8aa75843da,
+/// 3808c00fc8), group-scoped `%<` (444d0b8b6c) — and its 'rulerformat'
+/// default (ca07e505f9) replaces the C ruler, which is still the port's.
+/// Each row goes when the display code it waits on lands.
+const DEFAULT_OVERRIDES: [(&str, &str); 2] = [
+    (
+        "statusline",
+        r#"%<%f %h%w%m%r %{% v:lua.require('vim._core.util').term_exitcode() %}%=%{% luaeval('(package.loaded[''vim.ui''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''' ')%}%{% &showcmdloc == 'statusline' ? '%-10.S ' : '' %}%{% exists('b:keymap_name') ? '<'..b:keymap_name..'> ' : '' %}%{% &busy > 0 ? '◐ ' : '' %}%{% luaeval('(package.loaded[''vim.diagnostic''] and next(vim.diagnostic.count()) and vim.diagnostic.status() .. '' '') or '''' ') %}%{% &ruler ? ( &rulerformat == '' ? '%-14.(%l,%c%V%) %P' : &rulerformat ) : '' %}"#,
+    ),
+    ("rulerformat", ""),
+];
 
 /// Settle a `defaults` table down to the one value this build takes.
 fn default_value(o: &Table, full_name: &str) -> Result<Default, String> {
     let fail = |what: &str| format!("option '{full_name}': {what}");
+    if let Some((_, value)) = DEFAULT_OVERRIDES
+        .iter()
+        .find(|(name, _)| *name == full_name)
+    {
+        return Ok(Default::Str(c_literal(value)));
+    }
     // `preprocess` in options.lua wraps a bare default in `{ if_true = .. }`.
     let defaults = match o.get("defaults") {
         Some(Value::Table(t)) if t.get("if_true").is_some() || t.get("condition").is_some() => {
@@ -371,20 +545,34 @@ fn parse_options(source: &str) -> Result<Vec<Opt>, String> {
             .ok_or("options.lua: an option has no `full_name`")?
             .to_string();
         let fail = |what: &str| format!("option '{full_name}': {what}");
+        for key in o.map.keys() {
+            if !KNOWN_KEYS.contains(&key.as_str()) {
+                return Err(fail(&format!("unknown key `{key}`")));
+            }
+        }
         let abbreviation = o.str("abbreviation").map(str::to_string);
 
         let scope = o.str_list("scope")?.ok_or_else(|| fail("has no `scope`"))?;
         let mut scope_idx = BTreeMap::new();
         for s in &scope {
-            if !SCOPE_IDX_ORDER.contains(&s.as_str()) {
+            let Some(name) = SCOPE_IDX_ORDER.iter().find(|v| *v == s) else {
                 return Err(fail(&format!("unknown scope `{s}`")));
-            }
-            let n = counts
-                .entry(SCOPE_IDX_ORDER.iter().find(|v| *v == s).unwrap())
-                .or_default();
+            };
+            let n = counts.entry(name).or_default();
             scope_idx.insert(s.clone(), *n);
             *n += 1;
         }
+
+        // A callback option ('func': a function name, lambda or Lua
+        // function; 'expr': a Vimscript expression) is a string to the
+        // table, marked by its flag.
+        let declared_type = o.str("type").ok_or_else(|| fail("has no `type`"))?;
+        let (ty, type_flag) = match declared_type {
+            "boolean" | "number" | "string" => (declared_type, None),
+            "func" => ("string", Some("OPT_FLAG_FUNC")),
+            "expr" => ("string", Some("OPT_FLAG_EXPR")),
+            other => return Err(fail(&format!("unknown type `{other}`"))),
+        };
 
         let mut flags = Vec::new();
         if let Some(list) = o.str("list") {
@@ -407,27 +595,41 @@ fn parse_options(source: &str) -> Result<Vec<Opt>, String> {
                 flags.push("OPT_FLAG_NO_DEF_EXP".into());
             }
         }
+        flags.extend(type_flag.map(str::to_string));
         for (key, flag) in BOOL_FLAGS {
             if o.truthy(key) {
                 flags.push((*flag).to_string());
             }
         }
 
-        let values = match o.table("values") {
-            Some(t) => choices(&t.array)?,
-            None => Vec::new(),
-        };
-        // `preprocess`: an option with a `values` list gets the generic
-        // string callbacks unless it names its own.
-        let generic = !values.is_empty();
-        let did_set_cb = o
-            .str("cb")
-            .map(str::to_string)
-            .or_else(|| generic.then(|| "did_set_str_generic".to_string()));
+        let schema = read_schema(o, &full_name)?;
+        // `preprocess`: an option whose schema has completion values
+        // completes them generically unless it names its own completer,
+        // and one with derived flags applies them generically unless it
+        // names its own callback.
         let expand_cb = o
             .str("expand_cb")
             .map(str::to_string)
-            .or_else(|| generic.then(|| "expand_set_str_generic".to_string()));
+            .or_else(|| (!schema.values.is_empty()).then(|| "expand_set_str_generic".to_string()));
+        let pending = PENDING_CALLBACK_CBS
+            .iter()
+            .find(|(name, _)| *name == full_name)
+            .map(|(_, cb)| (*cb).to_string());
+        if pending.is_some() && type_flag.is_none() {
+            return Err(fail(
+                "PENDING_CALLBACK_CBS names an option that is no callback",
+            ));
+        }
+        let did_set_cb = match (o.str("cb"), pending) {
+            (Some(_), Some(_)) => {
+                return Err(fail("names a `cb`; drop it from PENDING_CALLBACK_CBS"));
+            }
+            (Some(cb), None) => Some(cb.to_string()),
+            (None, pending) => pending.or_else(|| {
+                o.str("flags_varname")
+                    .map(|_| "did_set_str_generic".to_string())
+            }),
+        };
 
         let mut names = vec![full_name.clone()];
         names.extend(abbreviation.clone());
@@ -448,18 +650,20 @@ fn parse_options(source: &str) -> Result<Vec<Opt>, String> {
         opts.push(Opt {
             index,
             names,
-            ty: o
-                .str("type")
-                .ok_or_else(|| fail("has no `type`"))?
-                .to_string(),
+            ty: ty.to_string(),
             scope,
             scope_idx,
             varname: varname.filter(|_| !disabled),
             // The cell is upper-cased here; `options.lua` keeps upstream's name.
             flags_varname: o.str("flags_varname").map(str::to_uppercase),
             flags,
-            flag_enum: flag_enum(o, &values, &full_name)?,
-            values,
+            flag_enum: schema.flag_enum,
+            values: schema.values,
+            dict: schema.dict,
+            validate_cb: o
+                .str("validation_cb")
+                .map(str::to_string)
+                .filter(|_| !disabled),
             did_set_cb: did_set_cb.filter(|_| !disabled),
             expand_cb: expand_cb.filter(|_| !disabled),
             immutable: immutable || disabled,
@@ -648,7 +852,7 @@ pub fn module_path(root: &Path, path: &Path) -> String {
 
 const HEADER: &str = r#"//! The option table.
 //!
-//! GENERATED by tools/apigen from `tools/apigen/options-v0.12.7.lua` — the
+//! GENERATED by tools/apigen from `crates/nvim/src/options.lua` — the
 //! metadata upstream's `src/gen/gen_options.lua` consumed. Do not edit; run
 //! `just apigen` (`just apigen --check` fails on drift).
 //!
@@ -735,6 +939,14 @@ fn emit_index(out: &mut String, opts: &[Opt]) {
             )
             .unwrap();
         }
+        // Sizes the per-scope arrays (a buffer's script contexts, ...).
+        writeln!(
+            out,
+            "pub const {}_OPT_COUNT: usize = {};",
+            scope.to_uppercase(),
+            rows.len()
+        )
+        .unwrap();
     }
 
     let buf: Vec<&Opt> = opts
@@ -811,6 +1023,46 @@ fn emit_values(out: &mut String, opts: &[Opt]) {
         first = false;
         writeln!(out, "/// Valid values for '{}'.", o.full_name).unwrap();
         walk(out, &o.values_prefix(), &o.values);
+        if o.dict.is_empty() {
+            continue;
+        }
+        // `gen_opt_schema`: the grammar `opt_strings_check` holds a `dict`
+        // option's value to, key by key.
+        let prefix = o.values_prefix();
+        out.push('\n');
+        writeln!(
+            out,
+            "/// The keys '{}' accepts, and what each takes.",
+            o.full_name
+        )
+        .unwrap();
+        writeln!(
+            out,
+            "pub static {}_SCHEMA: [OptSchemaItem; {}] = [",
+            prefix.to_uppercase(),
+            o.dict.len()
+        )
+        .unwrap();
+        for key in &o.dict {
+            let kind = match &key.kind {
+                DictKind::Flag => "OptSchemaKind::Flag".to_string(),
+                DictKind::Num => "OptSchemaKind::Num".to_string(),
+                DictKind::SNum => "OptSchemaKind::SNum".to_string(),
+                DictKind::Str => "OptSchemaKind::Str".to_string(),
+                DictKind::Enum(_) => format!(
+                    "OptSchemaKind::Enum(&{}_{}_VALUES)",
+                    prefix.to_uppercase(),
+                    key.name.to_uppercase().replace('-', "_")
+                ),
+            };
+            writeln!(
+                out,
+                "    OptSchemaItem {{ name: c\"{}\", kind: {kind} }},",
+                c_literal(&key.name)
+            )
+            .unwrap();
+        }
+        writeln!(out, "];").unwrap();
     }
 }
 
@@ -1249,7 +1501,9 @@ fn local_field(o: &Opt) -> Result<Option<(Holder, String)>, String> {
         .scope
         .iter()
         .map(String::as_str)
-        .filter(|s| *s != "global")
+        // TODO: a tab-scoped value ('cmdheight') still lives in the
+        // option's global variable; the per-tabpage copy is not ported.
+        .filter(|s| *s != "global" && *s != "tab")
         .collect();
     if local.is_empty() || o.immutable {
         return Ok(None);
@@ -1369,16 +1623,41 @@ fn emit_row(out: &mut String, o: &Opt) {
     if o.ty != "boolean" {
         writeln!(out, "        type_0: OPT_VAL_TYPE_{},", o.ty.to_uppercase()).unwrap();
     }
-    let scopes: Vec<String> = o.scope.iter().map(|s| s.to_uppercase()).collect();
-    writeln!(out, "        scope_flags: {},", scopes.join(" | ")).unwrap();
-    let idx: Vec<String> = SCOPE_IDX_ORDER
+    // `TAB` is the ASCII tab character the table imports for 'listchars'.
+    let scopes: Vec<String> = o
+        .scope
         .iter()
-        .map(|scope| match o.scope_idx.contains_key(*scope) {
-            true => scope_const(scope, &o.full_name),
-            false => scope_const(scope, "invalid"),
+        .map(|s| match s.as_str() {
+            "tab" => "TABPAGE".to_string(),
+            s => s.to_uppercase(),
         })
         .collect();
-    writeln!(out, "        scope_idx: scope_idx({}),", idx.join(", ")).unwrap();
+    writeln!(out, "        scope_flags: {},", scopes.join(" | ")).unwrap();
+    let idx = |scope: &str| match o.scope_idx.contains_key(scope) {
+        true => scope_const(scope, &o.full_name),
+        false => scope_const(scope, "invalid"),
+    };
+    // A tab-scoped option is global-and-tab only, so its row names those
+    // two; every other row names the three older scopes. Four arguments
+    // do not fit a line, and a row that wraps throws the chunker's count.
+    if o.scope_idx.contains_key("tab") {
+        writeln!(
+            out,
+            "        scope_idx: scope_idx_tab({}, {}),",
+            idx("global"),
+            idx("tab")
+        )
+        .unwrap();
+    } else {
+        writeln!(
+            out,
+            "        scope_idx: scope_idx({}, {}, {}),",
+            idx("global"),
+            idx("win"),
+            idx("buf")
+        )
+        .unwrap();
+    }
     match &o.varname {
         Some(var) => writeln!(
             out,
@@ -1403,6 +1682,17 @@ fn emit_row(out: &mut String, o: &Opt) {
             o.values_prefix().to_uppercase()
         )
         .unwrap();
+    }
+    if !o.dict.is_empty() {
+        writeln!(
+            out,
+            "        schema: &{}_SCHEMA,",
+            o.values_prefix().to_uppercase()
+        )
+        .unwrap();
+    }
+    if let Some(cb) = &o.validate_cb {
+        writeln!(out, "        opt_validate_cb: Some({cb}),").unwrap();
     }
     if let Some(cb) = &o.did_set_cb {
         writeln!(out, "        opt_did_set_cb: Some({cb}),").unwrap();
@@ -1457,6 +1747,7 @@ const SUPPORT: &str = r#"
 const GLOBAL: OptScopeFlags = 1 << OPT_SCOPE_GLOBAL;
 const WIN: OptScopeFlags = 1 << OPT_SCOPE_WIN;
 const BUF: OptScopeFlags = 1 << OPT_SCOPE_BUF;
+const TABPAGE: OptScopeFlags = 1 << OPT_SCOPE_TAB;
 
 /// A row with every field at rest: a global-scoped, mutable, flagless
 /// boolean that defaults to false and belongs to no scope. Each row below
@@ -1472,6 +1763,8 @@ const BLANK: VimOption = VimOption {
     scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_INVALID),
     immutable: false,
     values: &[],
+    schema: &[],
+    opt_validate_cb: None,
     opt_did_set_cb: None,
     opt_expand_cb: None,
     def_val: boolean(false),
@@ -1481,8 +1774,17 @@ const fn scope_idx(
     global: GlobalOptIndex,
     win: WinOptIndex,
     buf: BufOptIndex,
-) -> [ssize_t; 3] {
-    [global as ssize_t, win as ssize_t, buf as ssize_t]
+) -> [ssize_t; 4] {
+    [global as ssize_t, win as ssize_t, buf as ssize_t, TAB_OPT_INVALID as ssize_t]
+}
+
+const fn scope_idx_tab(global: GlobalOptIndex, tab: TabOptIndex) -> [ssize_t; 4] {
+    [
+        global as ssize_t,
+        WIN_OPT_INVALID as ssize_t,
+        BUF_OPT_INVALID as ssize_t,
+        tab as ssize_t,
+    ]
 }
 
 const fn boolean(value: bool) -> OptDefault {
@@ -1516,6 +1818,7 @@ fn imports(out: &mut String, opts: &[Opt], symbols: &Symbols) -> Result<(), Stri
         "OPT_SCOPE_GLOBAL",
         "OPT_SCOPE_WIN",
         "OPT_SCOPE_BUF",
+        "OPT_SCOPE_TAB",
         "OPT_VAL_TYPE_BOOLEAN",
         "OPT_VAL_TYPE_NUMBER",
         "OPT_VAL_TYPE_STRING",
@@ -1525,6 +1828,7 @@ fn imports(out: &mut String, opts: &[Opt], symbols: &Symbols) -> Result<(), Stri
     for o in opts {
         wanted.extend(o.flags.iter().map(String::as_str));
         wanted.extend(o.flags_varname.as_deref());
+        wanted.extend(o.validate_cb.as_deref());
         wanted.extend(o.did_set_cb.as_deref());
         wanted.extend(o.expand_cb.as_deref());
         if let Default::Macro(name, _) = &o.def_val {
@@ -1558,6 +1862,8 @@ fn imports(out: &mut String, opts: &[Opt], symbols: &Symbols) -> Result<(), Stri
         "OptDefault",
         "OptIndex",
         "OptScopeFlags",
+        "OptSchemaItem",
+        "OptSchemaKind",
         "OptVar",
         "VimOption",
     ];

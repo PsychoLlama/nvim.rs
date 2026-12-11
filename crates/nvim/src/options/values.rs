@@ -48,6 +48,30 @@ pub static OPT_BO_VALUES: [&CStr; 20] = [
 /// Valid values for 'breakindentopt'.
 pub static OPT_BRIOPT_VALUES: [&CStr; 5] = [c"shift:", c"min:", c"sbr", c"list:", c"column:"];
 
+/// The keys 'breakindentopt' accepts, and what each takes.
+pub static OPT_BRIOPT_SCHEMA: [OptSchemaItem; 5] = [
+    OptSchemaItem {
+        name: c"shift",
+        kind: OptSchemaKind::SNum,
+    },
+    OptSchemaItem {
+        name: c"min",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"sbr",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"list",
+        kind: OptSchemaKind::SNum,
+    },
+    OptSchemaItem {
+        name: c"column",
+        kind: OptSchemaKind::SNum,
+    },
+];
+
 /// Valid values for 'bufhidden'.
 pub static OPT_BH_VALUES: [&CStr; 5] = [c"", c"hide", c"unload", c"delete", c"wipe"];
 
@@ -75,18 +99,20 @@ pub static OPT_CPT_VALUES: [&CStr; 15] = [
 ];
 
 /// Valid values for 'completeopt'.
-pub static OPT_COT_VALUES: [&CStr; 11] = [
+pub static OPT_COT_VALUES: [&CStr; 13] = [
+    c"fuzzy",
+    c"longest",
     c"menu",
     c"menuone",
-    c"longest",
-    c"preview",
-    c"popup",
+    c"nearest",
     c"noinsert",
     c"noselect",
-    c"fuzzy",
     c"nosort",
+    c"pathopt",
+    c"popup",
     c"preinsert",
-    c"nearest",
+    c"preselect",
+    c"preview",
 ];
 
 /// Valid values for 'completeslash'.
@@ -124,6 +150,86 @@ pub static OPT_DIP_VALUES: [&CStr; 19] = [
 pub static OPT_DIP_ALGORITHM_VALUES: [&CStr; 4] = [c"myers", c"minimal", c"patience", c"histogram"];
 
 pub static OPT_DIP_INLINE_VALUES: [&CStr; 4] = [c"none", c"simple", c"char", c"word"];
+
+/// The keys 'diffopt' accepts, and what each takes.
+pub static OPT_DIP_SCHEMA: [OptSchemaItem; 19] = [
+    OptSchemaItem {
+        name: c"filler",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"anchor",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"context",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"iblank",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"icase",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"iwhite",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"iwhiteall",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"iwhiteeol",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"horizontal",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"vertical",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"closeoff",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"hiddenoff",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"foldcolumn",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"followwrap",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"internal",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"indent-heuristic",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"algorithm",
+        kind: OptSchemaKind::Enum(&OPT_DIP_ALGORITHM_VALUES),
+    },
+    OptSchemaItem {
+        name: c"inline",
+        kind: OptSchemaKind::Enum(&OPT_DIP_INLINE_VALUES),
+    },
+    OptSchemaItem {
+        name: c"linematch",
+        kind: OptSchemaKind::Num,
+    },
+];
 
 /// Valid values for 'display'.
 pub static OPT_DY_VALUES: [&CStr; 4] = [c"lastline", c"truncate", c"uhex", c"msgsep"];
@@ -175,7 +281,49 @@ pub static OPT_KM_VALUES: [&CStr; 2] = [c"startsel", c"stopsel"];
 pub static OPT_LOP_VALUES: [&CStr; 2] = [c"expr:0", c"expr:1"];
 
 /// Valid values for 'messagesopt'.
-pub static OPT_MOPT_VALUES: [&CStr; 4] = [c"hit-enter", c"wait:", c"history:", c"progress:"];
+pub static OPT_MOPT_VALUES: [&CStr; 7] = [
+    c"hit-enter",
+    c"history:",
+    c"maxheight:",
+    c"pager:",
+    c"progress:",
+    c"timeout:",
+    c"wait:",
+];
+
+pub static OPT_MOPT_PROGRESS_VALUES: [&CStr; 2] = [c"", c"c"];
+
+/// The keys 'messagesopt' accepts, and what each takes.
+pub static OPT_MOPT_SCHEMA: [OptSchemaItem; 7] = [
+    OptSchemaItem {
+        name: c"hit-enter",
+        kind: OptSchemaKind::Flag,
+    },
+    OptSchemaItem {
+        name: c"history",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"maxheight",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"pager",
+        kind: OptSchemaKind::Str,
+    },
+    OptSchemaItem {
+        name: c"progress",
+        kind: OptSchemaKind::Enum(&OPT_MOPT_PROGRESS_VALUES),
+    },
+    OptSchemaItem {
+        name: c"timeout",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"wait",
+        kind: OptSchemaKind::Num,
+    },
+];
 
 /// Valid values for 'mousemodel'.
 pub static OPT_MOUSEM_VALUES: [&CStr; 3] = [c"extend", c"popup", c"popup_setpos"];
@@ -183,8 +331,43 @@ pub static OPT_MOUSEM_VALUES: [&CStr; 3] = [c"extend", c"popup", c"popup_setpos"
 /// Valid values for 'mousescroll'.
 pub static OPT_MOUSESCROLL_VALUES: [&CStr; 2] = [c"hor:", c"ver:"];
 
+/// The keys 'mousescroll' accepts, and what each takes.
+pub static OPT_MOUSESCROLL_SCHEMA: [OptSchemaItem; 2] = [
+    OptSchemaItem {
+        name: c"hor",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"ver",
+        kind: OptSchemaKind::Num,
+    },
+];
+
 /// Valid values for 'nrformats'.
 pub static OPT_NF_VALUES: [&CStr; 6] = [c"bin", c"octal", c"hex", c"alpha", c"unsigned", c"blank"];
+
+/// Valid values for 'previewpopup'.
+pub static OPT_PVP_VALUES: [&CStr; 3] = [c"height:", c"width:", c"border:"];
+
+pub static OPT_PVP_BORDER_VALUES: [&CStr; 7] = [
+    c"double", c"single", c"shadow", c"rounded", c"solid", c"bold", c"none",
+];
+
+/// The keys 'previewpopup' accepts, and what each takes.
+pub static OPT_PVP_SCHEMA: [OptSchemaItem; 3] = [
+    OptSchemaItem {
+        name: c"height",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"width",
+        kind: OptSchemaKind::Num,
+    },
+    OptSchemaItem {
+        name: c"border",
+        kind: OptSchemaKind::Enum(&OPT_PVP_BORDER_VALUES),
+    },
+];
 
 /// Valid values for 'pumborder'.
 pub static OPT_PUMBORDER_VALUES: [&CStr; 8] = [
@@ -273,7 +456,14 @@ pub static OPT_TPF_VALUES: [&CStr; 7] = [c"BS", c"HT", c"FF", c"ESC", c"DEL", c"
 pub static OPT_VE_VALUES: [&CStr; 6] = [c"block", c"insert", c"all", c"onemore", c"none", c"NONE"];
 
 /// Valid values for 'wildmode'.
-pub static OPT_WIM_VALUES: [&CStr; 5] = [c"full", c"longest", c"list", c"lastused", c"noselect"];
+pub static OPT_WIM_VALUES: [&CStr; 6] = [
+    c"full",
+    c"longest",
+    c"list",
+    c"lastused",
+    c"noselect",
+    c"noinsert",
+];
 
 /// Valid values for 'wildoptions'.
 pub static OPT_WOP_VALUES: [&CStr; 4] = [c"fuzzy", c"tagfile", c"pum", c"exacttext"];

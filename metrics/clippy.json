@@ -14,6 +14,7 @@
     "crates/nvim/src/extmark/undo.rs": 2,
     "crates/nvim/src/mark/adjust.rs": 1,
     "crates/nvim/src/mbyte/case.rs": 3,
+    "crates/nvim/src/option/didset.rs": 1,
     "crates/vterm/src/output.rs": 1
   }
 }

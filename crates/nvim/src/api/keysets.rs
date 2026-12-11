@@ -26,7 +26,7 @@
 use crate::api::private::helpers::StringArray;
 use crate::types::{
     ApiDict, ApiString, Array, Boolean, BufferHandle, Float, HLGroupID, Integer, LuaRef, Object,
-    WindowHandle,
+    TabpageHandle, WindowHandle,
 };
 
 #[derive(Default, Debug)]
@@ -336,7 +336,10 @@ pub struct KeyDict_option {
     pub scope: Option<ApiString>,
     pub win: Option<WindowHandle>,
     pub buf: Option<BufferHandle>,
+    pub tab: Option<TabpageHandle>,
     pub filetype: Option<ApiString>,
+    pub operation: Option<ApiString>,
+    pub dry_run: Option<Boolean>,
 }
 #[derive(Default, Debug)]
 pub struct KeyDict_redraw {

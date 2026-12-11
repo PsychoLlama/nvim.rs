@@ -80,7 +80,7 @@ pub(crate) fn vimrc_found(fname: &CStr, envname: &CStr) {
 
 /// What a 'cursorlineopt' value asks for, as `w_p_culopt_flags` bits, or
 /// `Err` for a value that does not parse.
-fn culopt_flags(value: &[u8]) -> Result<uint8_t, InvalidValue> {
+pub(crate) fn culopt_flags(value: &[u8]) -> Result<uint8_t, InvalidValue> {
     const WORDS: [(&[u8], c_int); 4] = [
         (b"line", OPT_CULOPT_FLAG_LINE.cast_signed()),
         (

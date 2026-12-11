@@ -240,6 +240,10 @@ pub fn prepare_tagpreview(undo_sync: bool) -> bool {
     if Win::current().wo_pvw() != 0 {
         return false;
     }
+    // BRINGUP-STUB(d): with 'previewpopup' set upstream opens the preview
+    // in a floating window (winfloat.c `win_float_create(…, preview)`,
+    // `win_previewpopup_config`, f95bd73935/bf3d4210c3; ledger rows in
+    // ui/preview_spec.lua). Not ported: the preview is split as without it.
     for wp in windows() {
         if wp.wo_pvw() != 0 {
             win_enter(wp, undo_sync);

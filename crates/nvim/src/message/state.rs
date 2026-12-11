@@ -40,9 +40,6 @@ use super::{PROGRESS_TARGET_CMD, SB_CLEAR_NONE, ScrollbackClear};
 use crate::global_cell::{GlobalCell, state_record};
 use crate::grid::GridCell;
 use crate::memory::XString;
-use crate::options::{
-    OPT_MOPT_FLAG_HISTORY, OPT_MOPT_FLAG_HIT_ENTER, OPT_MOPT_FLAG_PROGRESS, OptMoptFlags,
-};
 use crate::os::fs::CFile;
 use crate::os::libc::int64_t;
 use crate::types::{ApiString, Callback, Object, ScreenAttr};
@@ -190,9 +187,8 @@ state_record! {
     pub(crate) CONFIRM_BUTTONS: Option<XString> = None;
     /// Drop the temporary history entries before adding the next message.
     pub(super) DO_CLEAR_HIST_TEMP: bool = true;
-    /// `'messagesopt'`'s flag set.
-    pub(super) MSG_FLAGS: OptMoptFlags =
-        OPT_MOPT_FLAG_HIT_ENTER | OPT_MOPT_FLAG_HISTORY | OPT_MOPT_FLAG_PROGRESS;
+    /// `'messagesopt'`'s `hit-enter`.
+    pub(super) MSG_HIT_ENTER: bool = true;
     /// `'messagesopt'`'s `wait:` delay, in milliseconds.
     pub(super) MSG_WAIT: c_int = 0;
     /// Where `'messagesopt'`'s `progress:` sends progress messages.

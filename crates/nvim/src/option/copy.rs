@@ -16,7 +16,7 @@ use crate::narrow::as_index;
 use crate::undo::NO_LOCAL_UNDOLEVEL;
 use core::ffi::{CStr, c_int, c_uint};
 
-use crate::charset::buf_init_chartab;
+use crate::charset::buf_init_isk_chartab;
 use crate::ex_docmd::cmdmod_has;
 use crate::indent::{TabStopArray, check_window_briopt, tabstop_array_of};
 use crate::insexpand::{
@@ -26,9 +26,10 @@ use crate::memory::XString;
 use crate::option::vars::{
     P_CPO, P_FFS, P_IMINSERT, P_IMSEARCH, P_MA, P_VSTS, SPO_FLAGS, p_ai, p_bin, p_bomb, p_cfu,
     p_ci, p_cin, p_cink, p_cino, p_cinsd, p_cinw, p_cms, p_com, p_cpt, p_et, p_fenc, p_fex, p_ff,
-    p_fixeol, p_flp, p_fo, p_iminsert, p_imsearch, p_inde, p_indk, p_inex, p_inf, p_isk, p_keymap,
-    p_lisp, p_lop, p_ma, p_ml, p_mps, p_nf, p_ofu, p_pi, p_qe, p_scbk, p_si, p_smc, p_spc, p_spf,
-    p_spl, p_spo, p_sts, p_sua, p_sw, p_swf, p_tfu, p_ts, p_tw, p_udf, p_vsts, p_vts, p_wm,
+    p_fixeol, p_flp, p_fo, p_follow, p_iminsert, p_imsearch, p_inde, p_indk, p_inex, p_inf, p_isk,
+    p_keymap, p_lisp, p_lop, p_ma, p_ml, p_mps, p_nf, p_ofu, p_pi, p_qe, p_scbk, p_si, p_smc,
+    p_spc, p_spf, p_spl, p_spo, p_sts, p_sua, p_sw, p_swf, p_tfu, p_ts, p_tw, p_udf, p_vsts, p_vts,
+    p_wm,
 };
 
 use super::check::bin_save;
@@ -38,16 +39,16 @@ use crate::options::{
     BUF_OPT_AUTOINDENT, BUF_OPT_BINARY, BUF_OPT_BOMB, BUF_OPT_CINDENT, BUF_OPT_CINKEYS,
     BUF_OPT_CINOPTIONS, BUF_OPT_CINSCOPEDECLS, BUF_OPT_CINWORDS, BUF_OPT_COMMENTS,
     BUF_OPT_COMMENTSTRING, BUF_OPT_COMPLETE, BUF_OPT_COMPLETEFUNC, BUF_OPT_COPYINDENT,
-    BUF_OPT_EXPANDTAB, BUF_OPT_FIXENDOFLINE, BUF_OPT_FORMATEXPR, BUF_OPT_FORMATLISTPAT,
-    BUF_OPT_FORMATOPTIONS, BUF_OPT_IDX, BUF_OPT_IMINSERT, BUF_OPT_IMSEARCH, BUF_OPT_INCLUDEEXPR,
-    BUF_OPT_INDENTEXPR, BUF_OPT_INDENTKEYS, BUF_OPT_INFERCASE, BUF_OPT_ISKEYWORD, BUF_OPT_KEYMAP,
-    BUF_OPT_LISP, BUF_OPT_LISPOPTIONS, BUF_OPT_MATCHPAIRS, BUF_OPT_MODELINE, BUF_OPT_MODIFIABLE,
-    BUF_OPT_NRFORMATS, BUF_OPT_OMNIFUNC, BUF_OPT_PRESERVEINDENT, BUF_OPT_QUOTEESCAPE,
-    BUF_OPT_SCROLLBACK, BUF_OPT_SHIFTWIDTH, BUF_OPT_SMARTINDENT, BUF_OPT_SOFTTABSTOP,
-    BUF_OPT_SPELLCAPCHECK, BUF_OPT_SPELLFILE, BUF_OPT_SPELLLANG, BUF_OPT_SPELLOPTIONS,
-    BUF_OPT_SUFFIXESADD, BUF_OPT_SWAPFILE, BUF_OPT_SYNMAXCOL, BUF_OPT_TABSTOP, BUF_OPT_TAGFUNC,
-    BUF_OPT_TEXTWIDTH, BUF_OPT_UNDOFILE, BUF_OPT_VARSOFTTABSTOP, BUF_OPT_VARTABSTOP,
-    BUF_OPT_WRAPMARGIN, BufOptIndex, OPT_MODIFIABLE,
+    BUF_OPT_EXPANDTAB, BUF_OPT_FIXENDOFLINE, BUF_OPT_FOLLOW, BUF_OPT_FORMATEXPR,
+    BUF_OPT_FORMATLISTPAT, BUF_OPT_FORMATOPTIONS, BUF_OPT_IDX, BUF_OPT_IMINSERT, BUF_OPT_IMSEARCH,
+    BUF_OPT_INCLUDEEXPR, BUF_OPT_INDENTEXPR, BUF_OPT_INDENTKEYS, BUF_OPT_INFERCASE,
+    BUF_OPT_ISKEYWORD, BUF_OPT_KEYMAP, BUF_OPT_LISP, BUF_OPT_LISPOPTIONS, BUF_OPT_MATCHPAIRS,
+    BUF_OPT_MODELINE, BUF_OPT_MODIFIABLE, BUF_OPT_NRFORMATS, BUF_OPT_OMNIFUNC,
+    BUF_OPT_PRESERVEINDENT, BUF_OPT_QUOTEESCAPE, BUF_OPT_SCROLLBACK, BUF_OPT_SHIFTWIDTH,
+    BUF_OPT_SMARTINDENT, BUF_OPT_SOFTTABSTOP, BUF_OPT_SPELLCAPCHECK, BUF_OPT_SPELLFILE,
+    BUF_OPT_SPELLLANG, BUF_OPT_SPELLOPTIONS, BUF_OPT_SUFFIXESADD, BUF_OPT_SWAPFILE,
+    BUF_OPT_SYNMAXCOL, BUF_OPT_TABSTOP, BUF_OPT_TAGFUNC, BUF_OPT_TEXTWIDTH, BUF_OPT_UNDOFILE,
+    BUF_OPT_VARSOFTTABSTOP, BUF_OPT_VARTABSTOP, BUF_OPT_WRAPMARGIN, BufOptIndex, OPT_MODIFIABLE,
 };
 use crate::optionstr::{
     OptStringRef, check_buf_options, check_window_signcolumn, set_window_chars_option,
@@ -321,7 +322,7 @@ pub(crate) fn buf_copy_options(buffer: Buf, flags: c_int) {
 
     check_buf_options(buffer);
     if did_isk {
-        buf_init_chartab(buffer, false);
+        let _ = buf_init_isk_chartab(buffer);
     }
 }
 
@@ -375,6 +376,8 @@ fn copy_editing_options(b: Buf) {
     copy_sctx(b, BUF_OPT_EXPANDTAB);
     b.set_b_p_fixeol(c_int::from(p_fixeol()));
     copy_sctx(b, BUF_OPT_FIXENDOFLINE);
+    b.set_b_p_follow(c_int::from(p_follow()));
+    copy_sctx(b, BUF_OPT_FOLLOW);
     b.set_b_p_et_nobin(c_int::from(bin_save().et));
     b.set_b_p_et_nopaste(c_int::from(paste_saved(|saved| saved.et)));
     b.set_b_p_ml(c_int::from(p_ml()));

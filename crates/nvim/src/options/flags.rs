@@ -52,17 +52,19 @@ pub const OPT_CB_FLAG_UNNAMEDPLUS: OptCbFlags = 0x02;
 
 /// The bits 'completeopt' parses into.
 pub type OptCotFlags = c_uint;
-pub const OPT_COT_FLAG_MENU: OptCotFlags = 0x01;
-pub const OPT_COT_FLAG_MENUONE: OptCotFlags = 0x02;
-pub const OPT_COT_FLAG_LONGEST: OptCotFlags = 0x04;
-pub const OPT_COT_FLAG_PREVIEW: OptCotFlags = 0x08;
-pub const OPT_COT_FLAG_POPUP: OptCotFlags = 0x10;
+pub const OPT_COT_FLAG_FUZZY: OptCotFlags = 0x01;
+pub const OPT_COT_FLAG_LONGEST: OptCotFlags = 0x02;
+pub const OPT_COT_FLAG_MENU: OptCotFlags = 0x04;
+pub const OPT_COT_FLAG_MENUONE: OptCotFlags = 0x08;
+pub const OPT_COT_FLAG_NEAREST: OptCotFlags = 0x10;
 pub const OPT_COT_FLAG_NOINSERT: OptCotFlags = 0x20;
 pub const OPT_COT_FLAG_NOSELECT: OptCotFlags = 0x40;
-pub const OPT_COT_FLAG_FUZZY: OptCotFlags = 0x80;
-pub const OPT_COT_FLAG_NOSORT: OptCotFlags = 0x100;
-pub const OPT_COT_FLAG_PREINSERT: OptCotFlags = 0x200;
-pub const OPT_COT_FLAG_NEAREST: OptCotFlags = 0x400;
+pub const OPT_COT_FLAG_NOSORT: OptCotFlags = 0x80;
+pub const OPT_COT_FLAG_PATHOPT: OptCotFlags = 0x100;
+pub const OPT_COT_FLAG_POPUP: OptCotFlags = 0x200;
+pub const OPT_COT_FLAG_PREINSERT: OptCotFlags = 0x400;
+pub const OPT_COT_FLAG_PRESELECT: OptCotFlags = 0x800;
+pub const OPT_COT_FLAG_PREVIEW: OptCotFlags = 0x1000;
 
 /// The bits 'cursorlineopt' parses into.
 pub type OptCuloptFlags = c_uint;
@@ -96,13 +98,6 @@ pub type OptJopFlags = c_uint;
 pub const OPT_JOP_FLAG_STACK: OptJopFlags = 0x01;
 pub const OPT_JOP_FLAG_VIEW: OptJopFlags = 0x02;
 pub const OPT_JOP_FLAG_CLEAN: OptJopFlags = 0x04;
-
-/// The bits 'messagesopt' parses into.
-pub type OptMoptFlags = c_uint;
-pub const OPT_MOPT_FLAG_HIT_ENTER: OptMoptFlags = 0x01;
-pub const OPT_MOPT_FLAG_WAIT: OptMoptFlags = 0x02;
-pub const OPT_MOPT_FLAG_HISTORY: OptMoptFlags = 0x04;
-pub const OPT_MOPT_FLAG_PROGRESS: OptMoptFlags = 0x08;
 
 /// The bits 'redrawdebug' parses into.
 pub type OptRdbFlags = c_uint;
@@ -187,6 +182,7 @@ pub const OPT_WIM_FLAG_LONGEST: OptWimFlags = 0x02;
 pub const OPT_WIM_FLAG_LIST: OptWimFlags = 0x04;
 pub const OPT_WIM_FLAG_LASTUSED: OptWimFlags = 0x08;
 pub const OPT_WIM_FLAG_NOSELECT: OptWimFlags = 0x10;
+pub const OPT_WIM_FLAG_NOINSERT: OptWimFlags = 0x20;
 
 /// The bits 'wildoptions' parses into.
 pub type OptWopFlags = c_uint;

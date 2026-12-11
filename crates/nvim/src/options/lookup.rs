@@ -237,6 +237,7 @@ pub fn find_option_index(name: &[u8]) -> OptIndex {
         b"foldnestmax" => OPT_FOLDNESTMAX,
         b"foldopen" => OPT_FOLDOPEN,
         b"foldtext" => OPT_FOLDTEXT,
+        b"follow" => OPT_FOLLOW,
         b"formatexpr" => OPT_FORMATEXPR,
         b"formatlistpat" => OPT_FORMATLISTPAT,
         b"formatoptions" => OPT_FORMATOPTIONS,

@@ -532,6 +532,8 @@ options! {
         p_fdls: OptInt = 0, P_FDLS: NumOpt;
         /// `'foldopen'`.
         p_fdo: Option<XString> = None, P_FDO: StrOpt;
+        /// `'follow'`.
+        p_follow: bool = false, P_FOLLOW: BoolOpt;
         /// `'formatexpr'`.
         p_fex: Option<XString> = None, P_FEX: StrOpt;
         /// `'formatlistpat'`.
@@ -598,8 +600,6 @@ options! {
         p_isi: Option<XString> = None, P_ISI: StrOpt;
         /// `'iskeyword'`.
         p_isk: Option<XString> = None, P_ISK: StrOpt;
-        /// `'isprint'`.
-        p_isp: Option<XString> = None, P_ISP: StrOpt;
         /// `'joinspaces'`.
         p_js: bool = false, P_JS: BoolOpt;
         /// `'jumpoptions'`.
@@ -752,12 +752,12 @@ options! {
         p_rtp: Option<XString> = None, P_RTP: StrOpt;
         /// `'scrollback'`.
         p_scbk: OptInt = 0, P_SCBK: NumOpt;
-        /// `'scrolloffpad'`.
-        p_sop: OptInt = 0, P_SOP: NumOpt;
         /// `'scrolljump'`.
         p_sj: OptInt = 0, P_SJ: NumOpt;
         /// `'scrolloff'`.
         p_so: OptInt = 0, P_SO: NumOpt;
+        /// `'scrolloffpad'`.
+        p_sop: OptInt = 0, P_SOP: NumOpt;
         /// `'scrollopt'`.
         p_sbo: Option<XString> = None, P_SBO: StrOpt;
         /// `'sections'`.

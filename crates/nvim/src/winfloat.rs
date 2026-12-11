@@ -606,7 +606,10 @@ pub(crate) fn win_float_remove(bang: bool, mut count: c_int) {
     // Highest `zindex` first, which is what makes `:fclose` close the
     // topmost float first. Stable, as glibc's `qsort` is for an array this
     // size (a merge sort), so floats of equal z-index keep the list's order.
-    let mut floats: Vec<Win> = floats().collect();
+    // A hidden or pinned float is passed by.
+    let mut floats: Vec<Win> = floats()
+        .filter(|wp| !wp.config_hide() && wp.wo_wp() == 0)
+        .collect();
     floats.sort_by_key(|win| core::cmp::Reverse(win.config_zindex()));
     // Identities, held across the closes: `win_close` may free a later one.
     let ids: Vec<WinId> = floats.iter().map(|win| win.id()).collect();

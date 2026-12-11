@@ -15,7 +15,7 @@ use crate::mark::defs::FileMark;
 use crate::memline::state::MemLine;
 use crate::memory::{ThinCString, XString};
 use crate::os::fs::FileID;
-use crate::os::libc::{int16_t, int64_t, size_t, time_t, uint8_t, uint32_t, uint64_t};
+use crate::os::libc::{int16_t, int64_t, size_t, time_t, uint32_t, uint64_t};
 use crate::regexp::RegMMatch;
 use crate::registry::IdMap;
 use crate::spell::LangP;
@@ -512,7 +512,7 @@ pub struct Buffer {
     pub b_kmap_state: int16_t,
     pub(crate) b_kmap_ga: Vec<KeymapEntry>,
     pub b_p_initialized: bool,
-    pub b_p_script_ctx: [ScriptCtx; 92],
+    pub b_p_script_ctx: [ScriptCtx; crate::options::BUF_OPT_COUNT],
     pub b_p_ac: ::core::ffi::c_int,
     pub b_p_ai: ::core::ffi::c_int,
     pub b_p_ai_nopaste: ::core::ffi::c_int,
@@ -551,6 +551,8 @@ pub struct Buffer {
     pub b_p_eof: ::core::ffi::c_int,
     pub b_p_eol: ::core::ffi::c_int,
     pub b_p_fixeol: ::core::ffi::c_int,
+    /// 'follow'.
+    pub b_p_follow: ::core::ffi::c_int,
     pub b_p_et: ::core::ffi::c_int,
     pub b_p_et_nobin: ::core::ffi::c_int,
     pub b_p_et_nopaste: ::core::ffi::c_int,
@@ -855,7 +857,7 @@ pub struct SynBlock {
     pub b_p_spo: Option<XString>,
     pub b_p_spo_flags: ::core::ffi::c_uint,
     pub b_cjk: ::core::ffi::c_int,
-    pub b_syn_chartab: [uint8_t; 32],
+    pub b_syn_chartab: [uint64_t; 4],
     pub b_syn_isk: Option<XString>,
 }
 /// One entry of a window's tag stack. A clone copies both strings.

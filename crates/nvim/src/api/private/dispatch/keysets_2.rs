@@ -167,28 +167,37 @@ impl KeySet for KeyDict_option {
     fn fields(&self) -> &'static [KeyField] {
         const FIELDS: &[KeyField] = &[
             KeyField::new(c"buf", FieldKind::Buffer),
+            KeyField::new(c"tab", FieldKind::Tabpage),
             KeyField::new(c"win", FieldKind::Window),
             KeyField::new(c"scope", FieldKind::String),
+            KeyField::new(c"dry_run", FieldKind::Boolean),
             KeyField::new(c"filetype", FieldKind::String),
+            KeyField::new(c"operation", FieldKind::String),
         ];
         FIELDS
     }
     fn find(&self, key: &[u8]) -> Option<usize> {
         Some(match key {
             b"buf" => 0,
-            b"win" => 1,
-            b"scope" => 2,
-            b"filetype" => 3,
+            b"tab" => 1,
+            b"win" => 2,
+            b"scope" => 3,
+            b"dry_run" => 4,
+            b"filetype" => 5,
+            b"operation" => 6,
             _ => return None,
         })
     }
     fn slot(&mut self, index: usize) -> Slot<'_> {
         match index {
             0 => Slot::Handle(&mut self.buf),
-            1 => Slot::Handle(&mut self.win),
-            2 => Slot::String(&mut self.scope),
-            3 => Slot::String(&mut self.filetype),
-            _ => unreachable!("KeyDict_option has 4 fields, not {index}"),
+            1 => Slot::Handle(&mut self.tab),
+            2 => Slot::Handle(&mut self.win),
+            3 => Slot::String(&mut self.scope),
+            4 => Slot::Boolean(&mut self.dry_run),
+            5 => Slot::String(&mut self.filetype),
+            6 => Slot::String(&mut self.operation),
+            _ => unreachable!("KeyDict_option has 7 fields, not {index}"),
         }
     }
 }

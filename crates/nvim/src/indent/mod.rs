@@ -23,7 +23,6 @@ use crate::mbyte::Codepoint;
 use crate::narrow::{as_index, len_as_int, number_as_int};
 use crate::option::defs::FoFlag;
 use crate::regexp::RegMatch;
-use crate::semsg;
 use crate::types::{ColNr, Failed, LineNr, OptInt, Pos};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int, c_uint};
@@ -35,13 +34,14 @@ use crate::insert::get_nolist_virtcol;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::memline::{Lines, ml_replace_owned};
 use crate::memory::XString;
-use crate::message::{E_POSITIVE, emsg};
-use crate::message_fmt::{msg_bytes, msg_cstr};
+use crate::message::E_POSITIVE;
+use crate::message_fmt::{emsg_text, msg_bytes, msg_cstr};
+use crate::option::defs::OptError;
 use crate::options::OPT_DY_FLAG_UHEX;
-use crate::os::cshim::gettext;
 use crate::plines::getvcol;
 use crate::state::mode::{SAVED_CURSOR, STATE};
 use crate::textformat::has_format_option;
+use crate::tr;
 
 // `regexp.rs` keeps its own copy of `RegProg`, so these stay declarations
 // rather than imports. `breakindent.rs` reaches them through `use super::*`.
@@ -126,31 +126,33 @@ fn tabstops(vts: Option<&[i32]>) -> Option<tabstop::TabStops<'_>> {
 /// widths after it; `None` for a value that names no stops.
 pub type TabStopArray = Option<Box<[i32]>>;
 
-/// Parse a 'vartabstop'-style option value into a fresh tab-stop array,
-/// reporting the message the option code expects when it is malformed.
+/// Parse a 'vartabstop'-style option value into a fresh tab-stop array.
 ///
-/// `Err` for a value that does not parse, its message said; `Ok(None)` for
-/// one that names no stops.
-pub fn tabstop_set(text: &[u8]) -> Result<TabStopArray, Failed> {
+/// `Err` for a value that does not parse, with the message that says why;
+/// `Ok(None)` for one that names no stops.
+pub(crate) fn tabstop_parse(text: &[u8]) -> Result<TabStopArray, OptError> {
     match tabstop::parse(text) {
         Ok(parsed) => Ok(parsed.map(Vec::into_boxed_slice)),
-        Err(tabstop::ParseError::NotPositive(_)) => {
-            emsg(gettext(E_POSITIVE));
-            Err(Failed)
-        }
+        Err(tabstop::ParseError::NotPositive(_)) => Err(E_POSITIVE.into()),
         Err(tabstop::ParseError::Malformed(at) | tabstop::ParseError::OutOfRange(at)) => {
             let arg0 = msg_bytes(&text[at..]);
-            semsg!("E475: Invalid argument: {arg0}");
-            Err(Failed)
+            Err(OptError::formatted(tr!("E475: Invalid argument: {arg0}")))
         }
     }
 }
 
+/// [`tabstop_parse`], reporting a malformed value.
+pub fn tabstop_set(text: &[u8]) -> Result<TabStopArray, Failed> {
+    tabstop_parse(text).map_err(|errmsg| {
+        emsg_text(errmsg.to_string());
+        Failed
+    })
+}
+
 /// The tab-stop array a 'vartabstop'-style value describes, or `None` for a
-/// value that names none -- or does not parse, which [`tabstop_set`] has
-/// then reported.
+/// value that names none -- or does not parse, which is not reported.
 pub(crate) fn tabstop_array_of(value: &CStr) -> TabStopArray {
-    tabstop_set(value.to_bytes()).ok().flatten()
+    tabstop_parse(value.to_bytes()).ok().flatten()
 }
 
 /// Give `slot` the tab-stop array `value` describes. A value that does not

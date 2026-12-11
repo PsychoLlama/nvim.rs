@@ -204,14 +204,21 @@ fn messagesopt_refuses_what_it_cannot_use() {
         "hit-enter",
         "wait:10001,history:5",
         "hit-enter,history:10001",
-        "hit-enter,history:",
-        "hit-enter,history:5,bogus",
     ] {
         probe.check_error(
             &format!("set messagesopt={bad}"),
             &format!("E474: Invalid argument: messagesopt={bad}"),
         );
     }
+    // The item schema names what is wrong with an item.
+    probe.check_error(
+        "set messagesopt=hit-enter,history:",
+        "E474: ''history'' requires a number: messagesopt=hit-enter,history:",
+    );
+    probe.check_error(
+        "set messagesopt=hit-enter,history:5,bogus",
+        "E474: Unknown item ''bogus'': messagesopt=hit-enter,history:5,bogus",
+    );
     probe.check_error("set messagesopt=wait:0,history:0,progress:c", "none");
     probe.check_error("set messagesopt=history:7,hit-enter", "none");
     // An empty item between two commas is no item at all.

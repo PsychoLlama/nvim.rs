@@ -307,8 +307,13 @@ impl From<&'static ::core::ffi::CStr> for OptError {
     }
 }
 
+/// What the option table names to vet a candidate value before it is
+/// stored: it reads the frame and nothing else, so it may run for a value
+/// that is never set (`nvim_set_option_value`'s `dry_run`).
+pub type OptValidateCb = Option<fn(&OptSet) -> Result<(), OptError>>;
 /// What the option table names for an option that has just been set: a
-/// callback that vets the new value and reports why it does not like it.
+/// callback that applies the stored value and updates what is derived from
+/// it. Some still reject a value their validator does not cover.
 pub type OptDidSetCb = Option<fn(&mut OptSet) -> Result<(), OptError>>;
 /// A string option's completer: the option table's `opt_expand_cb`, which
 /// answers the matches for what has been typed after `:set {option}=`.
@@ -366,7 +371,6 @@ pub struct OptSet {
     pub os_newval: OptVal,
     pub os_value_checked: bool,
     pub os_value_changed: bool,
-    pub os_restore_chartab: bool,
     /// The window and buffer the set is happening in, as handles taken
     /// where `set_option` built the frame and both were provably live.
     /// Upstream carried two `void *` and left every `did_set_*` callback to
@@ -374,6 +378,24 @@ pub struct OptSet {
     /// across whatever the set already ran.
     pub os_win: Win,
     pub os_buf: Buf,
+}
+
+impl OptSet {
+    /// A frame for setting `opt_idx` to `newval` in the current window and
+    /// buffer, its variable and old value not yet known.
+    pub(crate) fn new(opt_idx: OptIndex, opt_flags: OptionSetFlags, newval: OptVal) -> Self {
+        Self {
+            os_varp: OptSlot::None,
+            os_idx: opt_idx,
+            os_flags: opt_flags,
+            os_oldval: OptVal::Nil,
+            os_newval: newval,
+            os_value_checked: false,
+            os_value_changed: false,
+            os_win: Win::current(),
+            os_buf: Buf::current(),
+        }
+    }
 }
 /// Where an option keeps its global value.
 ///
@@ -436,19 +458,46 @@ pub struct VimOption {
     pub scope_flags: OptScopeFlags,
     pub var: OptVar,
     pub flags_var: Option<&'static GlobalCell<::core::ffi::c_uint>>,
-    pub scope_idx: [ssize_t; 3],
+    pub scope_idx: [ssize_t; 4],
     pub immutable: bool,
     /// The words a string option accepts, empty for one that accepts
     /// anything. Upstream kept the array and its length in two fields and
     /// terminated the array with a null pointer besides — three spellings of
     /// one fact, and the walk had to agree with all of them.
     pub values: &'static [&'static ::core::ffi::CStr],
+    /// The grammar of a `dict` option (`schema.dict` in `options.lua`):
+    /// the keys it accepts and what each takes. Empty for every other
+    /// option, which is what makes an option a `dict` one.
+    pub schema: &'static [OptSchemaItem],
+    pub opt_validate_cb: OptValidateCb,
     pub opt_did_set_cb: OptDidSetCb,
     pub opt_expand_cb: OptExpandCb,
     /// The default the table declares — what `crate::option::state`
     /// answers until startup (or `-M`) gives the option one of its own, which
     /// is the one `:set opt&` then reads.
     pub def_val: OptDefault,
+}
+
+/// One key of a `dict` option's grammar: its name and what it takes.
+#[derive(Debug)]
+pub struct OptSchemaItem {
+    pub name: &'static ::core::ffi::CStr,
+    pub kind: OptSchemaKind,
+}
+
+/// What a key of a `dict` option takes after its name.
+#[derive(Debug)]
+pub enum OptSchemaKind {
+    /// Nothing: a bare word, e.g. 'diffopt' "filler".
+    Flag,
+    /// `key:N`, a number that is not negative, e.g. 'diffopt' "context:4".
+    Num,
+    /// `key:N`, a number that may be, e.g. 'breakindentopt' "shift:-2".
+    SNum,
+    /// `key:value`, one of these words, e.g. 'diffopt' "algorithm:patience".
+    Enum(&'static [&'static ::core::ffi::CStr]),
+    /// `key:value`, any string shorter than 256 bytes.
+    Str,
 }
 
 crate::char_flags! {

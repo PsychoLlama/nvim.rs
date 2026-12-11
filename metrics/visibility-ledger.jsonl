@@ -417,7 +417,6 @@
 {"path":"neovim::spell::register_lang","kind":"fn","file":"crates/nvim/src/spell/slang.rs","tests":["crates/nvim/tests/unit/spellfile.rs"]}
 {"path":"neovim::spell::take_lang","kind":"fn","file":"crates/nvim/src/spell/slang.rs","tests":["crates/nvim/tests/unit/spellfile.rs"]}
 {"path":"neovim::spellfile::mkspell","kind":"fn","file":"crates/nvim/src/spellfile/mod.rs","tests":["crates/nvim/tests/unit/spellfile.rs"]}
-{"path":"neovim::spellfile::spell_check_msm","kind":"fn","file":"crates/nvim/src/spellfile/mod.rs","tests":["crates/nvim/tests/unit/spellfile.rs"]}
 {"path":"neovim::spellfile::spell_load_file","kind":"fn","file":"crates/nvim/src/spellfile/read.rs","tests":["crates/nvim/tests/unit/spellfile.rs"]}
 {"path":"neovim::startup::early_init","kind":"fn","file":"crates/nvim/src/startup/entry.rs","tests":["crates/nvim/tests/unit/support.rs"]}
 {"path":"neovim::startup::event_init","kind":"fn","file":"crates/nvim/src/startup/entry.rs","tests":["crates/nvim/tests/unit/support.rs"]}

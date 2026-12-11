@@ -97,7 +97,7 @@ impl SynBlock {
             b_p_spo: None,
             b_p_spo_flags: 0,
             b_cjk: 0,
-            b_syn_chartab: [0; 32],
+            b_syn_chartab: [0; 4],
             b_syn_isk: None,
         }
     }
