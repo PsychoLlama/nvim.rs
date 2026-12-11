@@ -698,6 +698,7 @@ pub(crate) unsafe fn read_callback(cb: *const Callback) -> Cb {
             read_partial(partial.value(), &mut path)
         })),
         Callback::Lua(_) => panic!("a Lua callback is not implemented"),
+        Callback::Expr(_) => panic!("an expression callback is not implemented"),
     }
 }
 

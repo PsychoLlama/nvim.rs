@@ -426,11 +426,11 @@ pub fn free_buf_options(buffer: Buf, free_p_ff: bool) {
     }
     buffer.edit().b_p_def = None;
     buffer.edit().b_p_inc = None;
-    buffer.edit().b_p_inex = None;
-    buffer.edit().b_p_inde = None;
+    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_inex), None);
+    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_inde), None);
     buffer.edit().b_p_indk = None;
     buffer.edit().b_p_fp = None;
-    buffer.edit().b_p_fex = None;
+    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_fex), None);
     buffer.edit().b_p_kp = None;
     buffer.edit().b_p_mps = None;
     buffer.edit().b_p_fo = None;
@@ -462,12 +462,9 @@ pub fn free_buf_options(buffer: Buf, free_p_ff: bool) {
     buffer.edit().b_p_cinw = None;
     buffer.edit().b_p_cot = None;
     buffer.edit().b_p_cpt = None;
-    buffer.edit().b_p_cfu = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_cfu_cb), None);
-    buffer.edit().b_p_ofu = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_ofu_cb), None);
-    buffer.edit().b_p_tsrfu = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_tsrfu_cb), None);
+    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_cfu), None);
+    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_ofu), None);
+    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_tsrfu), None);
     clear_buffer_cpt_callbacks(buffer);
     buffer.edit().b_p_gefm = None;
     buffer.edit().b_p_gp = None;
@@ -477,10 +474,8 @@ pub fn free_buf_options(buffer: Buf, free_p_ff: bool) {
     buffer.edit().b_p_path = None;
     buffer.edit().b_p_tags = None;
     buffer.edit().b_p_tc = None;
-    buffer.edit().b_p_tfu = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_tfu_cb), None);
-    buffer.edit().b_p_ffu = None;
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_ffu_cb), None);
+    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_tfu), None);
+    install_buf_callback(buffer.edit().map(|b| &mut b.b_p_ffu), None);
     buffer.edit().b_p_dict = None;
     buffer.edit().b_p_dia = None;
     buffer.edit().b_p_tsr = None;
@@ -886,8 +881,6 @@ mod tests {
                     &opt.wo_fdi,
                     &opt.wo_fdm,
                     &opt.wo_fdm_save,
-                    &opt.wo_fde,
-                    &opt.wo_fdt,
                     &opt.wo_fmr,
                     &opt.wo_ve,
                     &opt.wo_rlc,
@@ -905,6 +898,7 @@ mod tests {
                 ] {
                     assert!(value.is_none());
                 }
+                assert!(!opt.wo_fde.is_set() && !opt.wo_fdt.is_set());
             }
             assert!(w.w_tagstack.iter().all(|tag| tag.tagname.is_none()));
             assert!(w.w_llist.is_none() && w.w_llist_ref.is_none());

@@ -36,8 +36,8 @@ use crate::eval::userfunc::{
 };
 use crate::eval::window::find_win_by_nr;
 use crate::eval::{
-    Cursor, LAMBDA_USES_LOCALS, eval_expr_ext, eval_isnamec1, eval_option, eval_to_bool, eval1,
-    get_name_len, handle_subscript, may_call_simple_func, name_end, set_ref_in_dict_items,
+    Cursor, LAMBDA_USES_LOCALS, eval_isnamec1, eval_option, eval1, get_name_len, handle_subscript,
+    may_call_simple_func, name_end, set_ref_in_dict_items,
 };
 use crate::ex_cmds::check_secure;
 use crate::ex_eval::aborting;
@@ -45,7 +45,6 @@ use crate::global_cell::{GlobalCell, state_record};
 use crate::guard::SANDBOX;
 use crate::input::state::GOT_INT;
 use crate::lua::executor::nlua_set_sctx;
-use crate::memory::XString;
 use crate::message::state::EMSG_SEVERE;
 use crate::message::{
     E_CANNOT_CHANGE_READONLY_VARIABLE_STR, E_CANNOT_MOD, E_CANNOT_SET_VARIABLE_IN_SANDBOX_STR,
@@ -56,7 +55,7 @@ use crate::message::{
     msg_ext_set_kind, msg_putchar, msg_start, msg_str,
 };
 use crate::option::defs::{OptIndex, OptVal};
-use crate::option::vars::{p_ccv, p_dex, p_pex, p_verbose};
+use crate::option::vars::p_verbose;
 use crate::option::{
     OPT_FLAG_FUNC, find_option, get_option, get_winbuf_options, is_tty_option, option_has_type,
     option_last_set,

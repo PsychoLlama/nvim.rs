@@ -76,7 +76,7 @@ use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::r#move::update_topline;
 use crate::normal::reset_visual_and_resel;
 use crate::ops::get_region_bytecount;
-use crate::option::defs::{OptSet, OptVal};
+use crate::option::defs::OptVal;
 use crate::option::vars::{
     FDO_FLAGS, P_ENC, P_MLS, P_SWB, SWB_FLAGS, p_ch, p_chi, p_hh, p_ic, p_mef, p_mls,
 };
@@ -271,9 +271,6 @@ pub const INVALID_QFIDX: c_int = -1;
 pub(crate) const E_NO_MORE_ITEMS: &CStr = c"E553: No more items";
 pub(crate) const E_QUICKFIX_LIST_CHANGED: &CStr = c"E925: Current quickfix list was changed";
 pub(crate) const E_LOCATION_LIST_CHANGED: &CStr = c"E926: Current location list was changed";
-/// The parsed global `'quickfixtextfunc'`. A list-local one lives in
-/// [`QfList::text_func`].
-static QFTF_CB: GlobalCell<Callback> = GlobalCell::new(Callback::None);
 static QF_FILE_HL_ID: GlobalCell<c_int> = GlobalCell::new(0);
 static QF_SEP_HL_ID: GlobalCell<c_int> = GlobalCell::new(0);
 static QF_LINE_HL_ID: GlobalCell<c_int> = GlobalCell::new(0);

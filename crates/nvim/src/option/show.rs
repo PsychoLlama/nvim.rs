@@ -61,8 +61,9 @@ use crate::undo::curbuf_is_changed;
 use super::{
     Local, OPT_FLAG_COMMA, OPT_FLAG_EXPAND, OPT_FLAG_NO_GLOB, OPT_FLAG_NO_MKRC, OPT_FLAG_PRI_MKRC,
     OPT_FLAG_UI_OPTION, OptSlot, WinOptSet, get_option, get_option_unset_value, get_varp,
-    get_varp_scope, option_has_type, option_is_global_local, option_is_global_only,
-    option_is_window_local, option_parts, option_var, optval_is_default, slot_holds, slot_value,
+    get_varp_scope, lua_description, option_has_type, option_is_global_local,
+    option_is_global_only, option_is_window_local, option_parts, option_var, optval_is_default,
+    slot_holds, slot_value,
 };
 use crate::ascii::CTRL_V;
 use crate::message::msg_put_ascii;
@@ -434,6 +435,9 @@ pub(crate) fn put_set(
                 Written::Value => {}
             }
         }
+        // A Lua function has no `:set` spelling: left out of `:mksession`
+        // and the like.
+        OptVal::Lua(_) => return Ok(()),
         OptVal::Nil => unreachable!("an option with no type has no value to write"),
     }
 
@@ -556,6 +560,17 @@ pub(crate) fn option_value_text(opt_idx: OptIndex, opt_flags: OptionSetFlags) ->
         return XString::from_bytes(&shown[..shown.len().min(room - 1)]);
     }
 
+    // A callback option renders its value: a function's name, an
+    // expression, or a Lua function as `<Lua file:line>` -- without the
+    // reference number, which is new on every read.
+    if let OptSlot::Callback(_) = varp {
+        let value = match slot_value(opt_idx, varp) {
+            OptVal::Lua(func) => XString::from_bytes(lua_description(&func, false).as_bytes()),
+            OptVal::String(text) => text.into_xstring(),
+            _ => XString::new(),
+        };
+        return XString::from_bytes(&value[..value.len().min(room - 1)]);
+    }
     let value = varp.string_var().get();
     if get_option(opt_idx).flags & OPT_FLAG_EXPAND as uint32_t != 0 {
         home_to_tilde(None, value.as_cstr(), room, false)

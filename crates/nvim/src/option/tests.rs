@@ -438,7 +438,10 @@ fn an_optionset_autocommand_may_set_the_same_option_again() {
 }
 
 /// A function option's value is evaluated while the option is being set;
-/// evaluating it can set the same option again.
+/// evaluating it can set the same option again. The value being set is
+/// stored last, so it wins over the nested set -- as in upstream 0.13, which
+/// parses the string once to check it and once more to store it -- and
+/// reads back as the partial it made.
 #[test]
 fn a_function_option_evaluated_while_it_is_set_may_set_itself() {
     let fx = Fixture::new();
@@ -446,9 +449,9 @@ fn a_function_option_evaluated_while_it_is_set_may_set_itself() {
     reset(&fx);
     fx.block(&["function! OptionTestF(...)", "  return []", "endfunction"]);
     fx.run("let &tagfunc = \"function('OptionTestF', [execute('set tagfunc=OptionTestF')])\"");
-    fx.check("&tagfunc", "'OptionTestF'");
+    fx.check("&tagfunc", "'function(''OptionTestF'', [''''])'");
     fx.run("let &tagfunc = \"function('OptionTestF', [execute('set tagfunc=')])\"");
-    fx.check("&tagfunc", "''");
+    fx.check("&tagfunc", "'function(''OptionTestF'', [''''])'");
     fx.run("set tagfunc=");
     fx.check("&tagfunc", "''");
     fx.delete(&["OptionTestF"]);

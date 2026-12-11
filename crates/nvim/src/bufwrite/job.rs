@@ -366,7 +366,7 @@ impl WriteJob {
                 if !writer.reserve_iconv_buf() {
                     self.end = LineNr::ZERO;
                 }
-            } else if P_CCV.first_byte() != 0 {
+            } else if P_CCV.is_set() {
                 // Can't write without a temp file!
                 *wfname = WriteTarget::Temp(temp_name().ok_or(WriteError::NoTempFile)?);
             }

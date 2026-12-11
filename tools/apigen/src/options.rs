@@ -17,8 +17,10 @@
 //! * `chars` and `flagchars` schemas yield nothing here: the crate keeps the
 //!   'listchars'/'fillchars' tables and the letter enums ('cpoptions',
 //!   'formatoptions', …) by hand.
-//! * A callback option (`type = 'func'`/`'expr'`) is a string to this table,
-//!   flagged `OPT_FLAG_FUNC`/`OPT_FLAG_EXPR`; see [`PENDING_CALLBACK_CBS`].
+//! * A callback option (`type = 'func'`/`'expr'`) is declared a string, as
+//!   upstream's `opt_type_enum` declares it, flagged
+//!   `OPT_FLAG_FUNC`/`OPT_FLAG_EXPR`, and its variable is a `Callback`
+//!   (`CbOpt`, `OptVar::Callback`).
 //!
 //! Two things upstream deferred to the C compiler have to be settled here:
 //!
@@ -117,27 +119,6 @@ const KNOWN_KEYS: &[&str] = &[
     "varname",
     "vi_def",
     "vim",
-];
-
-/// Callback ("func"/"expr") options whose v0.13.0 row names no `cb`:
-/// upstream stores their value as a `Callback` and applies it generically.
-/// This tree still stores the option as its string and parses it in the
-/// callback below. TODO: drop each row once the option holds a callback.
-const PENDING_CALLBACK_CBS: &[(&str, &str)] = &[
-    ("charconvert", "did_set_optexpr"),
-    ("completefunc", "did_set_completefunc"),
-    ("diffexpr", "did_set_optexpr"),
-    ("findfunc", "did_set_findfunc"),
-    ("foldtext", "did_set_optexpr"),
-    ("formatexpr", "did_set_optexpr"),
-    ("includeexpr", "did_set_optexpr"),
-    ("indentexpr", "did_set_optexpr"),
-    ("omnifunc", "did_set_omnifunc"),
-    ("operatorfunc", "did_set_operatorfunc"),
-    ("patchexpr", "did_set_optexpr"),
-    ("quickfixtextfunc", "did_set_quickfixtextfunc"),
-    ("tagfunc", "did_set_tagfunc"),
-    ("thesaurusfunc", "did_set_thesaurusfunc"),
 ];
 
 /// One entry of an option's completion values: a name, plus the values a
@@ -317,6 +298,9 @@ struct Opt {
     abbreviation: Option<String>,
     names: Vec<String>,
     ty: String,
+    /// A callback option (`type = 'func'`/`'expr'`): declared a string, but
+    /// its variable holds a `Callback`.
+    callback: bool,
     scope: Vec<String>,
     /// Index within each scope's own enum, for the scopes it has.
     scope_idx: BTreeMap<String, usize>,
@@ -564,8 +548,8 @@ fn parse_options(source: &str) -> Result<Vec<Opt>, String> {
         }
 
         // A callback option ('func': a function name, lambda or Lua
-        // function; 'expr': a Vimscript expression) is a string to the
-        // table, marked by its flag.
+        // function; 'expr': a Vimscript expression) is declared a string,
+        // marked by its flag, and keeps its value as a `Callback`.
         let declared_type = o.str("type").ok_or_else(|| fail("has no `type`"))?;
         let (ty, type_flag) = match declared_type {
             "boolean" | "number" | "string" => (declared_type, None),
@@ -611,25 +595,10 @@ fn parse_options(source: &str) -> Result<Vec<Opt>, String> {
             .str("expand_cb")
             .map(str::to_string)
             .or_else(|| (!schema.values.is_empty()).then(|| "expand_set_str_generic".to_string()));
-        let pending = PENDING_CALLBACK_CBS
-            .iter()
-            .find(|(name, _)| *name == full_name)
-            .map(|(_, cb)| (*cb).to_string());
-        if pending.is_some() && type_flag.is_none() {
-            return Err(fail(
-                "PENDING_CALLBACK_CBS names an option that is no callback",
-            ));
-        }
-        let did_set_cb = match (o.str("cb"), pending) {
-            (Some(_), Some(_)) => {
-                return Err(fail("names a `cb`; drop it from PENDING_CALLBACK_CBS"));
-            }
-            (Some(cb), None) => Some(cb.to_string()),
-            (None, pending) => pending.or_else(|| {
-                o.str("flags_varname")
-                    .map(|_| "did_set_str_generic".to_string())
-            }),
-        };
+        let did_set_cb = o.str("cb").map(str::to_string).or_else(|| {
+            o.str("flags_varname")
+                .map(|_| "did_set_str_generic".to_string())
+        });
 
         let mut names = vec![full_name.clone()];
         names.extend(abbreviation.clone());
@@ -651,6 +620,7 @@ fn parse_options(source: &str) -> Result<Vec<Opt>, String> {
             index,
             names,
             ty: ty.to_string(),
+            callback: type_flag.is_some(),
             scope,
             scope_idx,
             varname: varname.filter(|_| !disabled),
@@ -1075,13 +1045,10 @@ use crate::global_cell::{CellFields, Field, GlobalCell, field};
 use crate::memory::XString;
 use crate::option::vars::option_defaults_set;
 use crate::optionstr::empty_option;
-use crate::types::OptInt;
+use crate::types::{Callback, OptInt};
 
 // Which field of [`Options`] one option's global value is: a [`Field`]
-// selector, the shape every one-cell record in the editor names its fields
-// with. The option table holds one per row, in place of the address its
-// `var` used to be, and `crate::option::scope` is what turns it into a read
-// or a write.
+// selector, which the option table holds one of per row.
 
 /// A boolean option's global value.
 pub(crate) type BoolOpt = Field<Options, bool>;
@@ -1113,6 +1080,22 @@ macro_rules! copy_selector {
 
 copy_selector!(BoolOpt, bool);
 copy_selector!(NumOpt, OptInt);
+
+/// A callback option's global value: upstream's `Callback p_xx`.
+pub(crate) type CbOpt = Field<Options, Callback>;
+
+/// The two primitives; the rest of the accessors are `option::vars`'.
+impl CbOpt {
+    /// `f` over the callback, borrowed that long. `f` runs no user code.
+    pub(crate) fn with<R>(self, f: impl FnOnce(&Callback) -> R) -> R {
+        OPTIONS.with_at(self, f)
+    }
+
+    /// Store `value` and answer what was there.
+    pub(crate) fn swap(self, value: Callback) -> Callback {
+        OPTIONS.replace_at(self, value)
+    }
+}
 
 /// A global string option that owns nothing is one of two upstream states,
 /// and which one depends on *when* it is asked.
@@ -1365,6 +1348,8 @@ macro_rules! options {
 /// The reader for one field, whose shape follows the field's type: a number
 /// or a boolean is answered, a string is projected into a closure.
 macro_rules! reader {
+    // A callback is read through its selector (`CbOpt`, in `option::vars`).
+    ($(#[$doc:meta])* CbOpt, $sel:ident, $field:ident, $ty:ty) => {};
     ($(#[$doc:meta])* StrOpt, $sel:ident, $field:ident, $ty:ty) => {
         $(#[$doc])*
         ///
@@ -1372,14 +1357,9 @@ macro_rules! reader {
         /// when it returns. [`StrOpt::get`] on the selector is the copy, for
         /// a value that has to outlive the call.
         ///
-        /// **It is not free.** Handing out a `&CStr` means finding the
-        /// value's NUL, so this walks the string; upstream's `char *` was
-        /// already measured. A caller in a loop that only wants the first
-        /// byte, or "does this option hold anything", wants
-        /// [`StrOpt::first_byte`] or [`StrOpt::is_unset`] on the selector
-        /// instead -- both constant time.
-        ///
-        /// `pub(crate)`, as every reader is: see the number reader below.
+        /// **It is not free**: handing out a `&CStr` walks the string. A
+        /// caller in a loop wants [`StrOpt::first_byte`] or
+        /// [`StrOpt::is_unset`] on the selector -- both constant time.
         #[allow(dead_code, reason = "a table declares a reader per row")]
         #[inline(always)]
         pub(crate) fn $field<R>(f: impl FnOnce(&CStr) -> R) -> R {
@@ -1399,14 +1379,9 @@ macro_rules! reader {
         ///
         /// The cheap accessor: one load, no selector in the way.
         ///
-        /// `pub(crate)`, and allowed to go unused because a table declares
-        /// a reader per row whether or not the tree has a caller for that
-        /// row today. Not `pub`: an `#[inline]` item reachable from outside
-        /// the crate exports every static its body names, and an exported
-        /// static is read through the GOT -- one more load at each of the
-        /// thousands of option reads. The unit suite writes options through
-        /// the selector, whose accessors go through [`Field`] and stay out
-        /// of that rule.
+        /// Not `pub`: an `#[inline]` item reachable from outside the crate
+        /// exports every static its body names, read through the GOT then.
+        /// The unit suite writes options through the selector instead.
         #[allow(dead_code, reason = "a table declares a reader per row")]
         #[inline(always)]
         pub(crate) fn $field() -> $ty {
@@ -1437,6 +1412,7 @@ fn emit_vars(out: &mut String, opts: &[Opt]) {
         // upstream's NULL until then, and `StrOpt` panics on a read of it
         // (see `EMPTY_BEFORE_DEFAULTS` for the exception).
         let (kind, ty, init) = match o.ty.as_str() {
+            _ if o.callback => ("CbOpt", "Callback", "Callback::None"),
             "boolean" => ("BoolOpt", "bool", "false"),
             "number" => ("NumOpt", "OptInt", "0"),
             _ => ("StrOpt", "Option<XString>", "None"),
@@ -1662,7 +1638,11 @@ fn emit_row(out: &mut String, o: &Opt) {
         Some(var) => writeln!(
             out,
             "        var: OptVar::{}({}),",
-            titlecase(&o.ty),
+            if o.callback {
+                "Callback".to_string()
+            } else {
+                titlecase(&o.ty)
+            },
             var.to_uppercase()
         )
         .unwrap(),

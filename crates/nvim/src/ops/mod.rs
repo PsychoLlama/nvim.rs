@@ -55,8 +55,8 @@ use crate::memline::{
     ml_replace_owned,
 };
 use crate::memory::XString;
+use crate::message::E_MODIFIABLE;
 use crate::message::state::{MSG_SCROLL, NO_LINES_MSG};
-use crate::message::{E_INVARG, E_MODIFIABLE};
 use crate::message::{emsg, msg, msg_keep_text, msg_start, msgmore};
 use crate::mouse::setmouse;
 use crate::mouse::state::MOUSE_DRAGGING;
@@ -70,13 +70,8 @@ use crate::normal::{
     clear_op, clear_op_beep, may_clear_cmdline, prep_redo, prep_redo_num2, restore_visual_mode,
     unadjust_for_sel,
 };
-use crate::option::defs::OptSet;
-use crate::option::vars::{
-    P_RI, P_SBR, P_SHM, p_ch, p_fp, p_js, p_opfunc, p_report, p_ri, p_sol, p_sr,
-};
-use crate::option::{
-    callback_from_option, get_equalprg, get_fileformat, get_ve_flags, install_callback,
-};
+use crate::option::vars::{P_RI, P_SBR, P_SHM, p_ch, p_fp, p_js, p_report, p_ri, p_sol, p_sr};
+use crate::option::{get_equalprg, get_fileformat, get_ve_flags};
 use crate::options::{OPT_BO_FLAG_OPERATOR, OPT_VE_FLAG_ALL, OPT_VE_FLAG_ONEMORE};
 use crate::os::cshim::{IS_ALPHA, IS_UPPER};
 use crate::os::cshim::{gettext, ngettext};
@@ -96,9 +91,7 @@ use crate::state::mode::{
 };
 use crate::state::{MODE_INSERT, MODE_REPLACE, VREPLACE_FLAG, virtual_active};
 use crate::textformat::{auto_format, has_format_option, op_format, op_formatexpr};
-use crate::types::{
-    Callback, CmdModFlags, ColNr, Dict, LineNr, OptInt, Pos, TypVal, UVarNumber, VarNumber,
-};
+use crate::types::{CmdModFlags, ColNr, Dict, LineNr, OptInt, Pos, TypVal, UVarNumber, VarNumber};
 use crate::ui::vim_beep;
 use crate::undo::{u_clearline, u_save, u_save_cursor};
 

@@ -138,11 +138,11 @@ pub fn garbage_collect(testing: bool) -> bool {
         for cb in [
             &buf.read().b_prompt_callback,
             &buf.read().b_prompt_interrupt,
-            &buf.read().b_cfu_cb,
-            &buf.read().b_ofu_cb,
-            &buf.read().b_tsrfu_cb,
-            &buf.read().b_tfu_cb,
-            &buf.read().b_ffu_cb,
+            &buf.read().b_p_cfu,
+            &buf.read().b_p_ofu,
+            &buf.read().b_p_tsrfu,
+            &buf.read().b_p_tfu,
+            &buf.read().b_p_ffu,
         ] {
             abort = abort || mark_cb(cb, copy_id);
         }

@@ -13,7 +13,7 @@
 
 use crate::buffer::{BCO_ALWAYS, BCO_ENTER, BCO_NOHELP, KEYMAP_INIT, free_buf_options};
 use crate::narrow::as_index;
-use crate::option::{OPT_FLAG_INSECURE, option_is_insecure};
+use crate::option::{OPT_FLAG_INSECURE, install_buf_callback, option_is_insecure};
 use crate::os::libc::uint32_t;
 use crate::undo::NO_LOCAL_UNDOLEVEL;
 use core::ffi::{CStr, c_int, c_uint};
@@ -21,16 +21,14 @@ use core::ffi::{CStr, c_int, c_uint};
 use crate::charset::buf_init_isk_chartab;
 use crate::ex_docmd::cmdmod_has;
 use crate::indent::{TabStopArray, check_window_briopt, tabstop_array_of};
-use crate::insexpand::{
-    set_buflocal_cfu_callback, set_buflocal_cpt_callbacks, set_buflocal_ofu_callback,
-};
+use crate::insexpand::set_buflocal_cpt_callbacks;
 use crate::memory::XString;
 use crate::option::vars::{
-    P_CPO, P_FFS, P_IMINSERT, P_IMSEARCH, P_MA, P_VSTS, SPO_FLAGS, p_ai, p_bin, p_bomb, p_cfu,
-    p_ci, p_cin, p_cink, p_cino, p_cinsd, p_cinw, p_cms, p_com, p_cpt, p_et, p_fenc, p_fex, p_ff,
-    p_fixeol, p_flp, p_fo, p_follow, p_iminsert, p_imsearch, p_inde, p_indk, p_inex, p_inf, p_isk,
-    p_keymap, p_lisp, p_lop, p_ma, p_ml, p_mps, p_nf, p_ofu, p_pi, p_qe, p_scbk, p_si, p_smc,
-    p_spc, p_spf, p_spl, p_spo, p_sts, p_sua, p_sw, p_swf, p_tfu, p_ts, p_tw, p_udf, p_vsts, p_vts,
+    P_CFU, P_CPO, P_FEX, P_FFS, P_IMINSERT, P_IMSEARCH, P_INDE, P_INEX, P_MA, P_OFU, P_TFU, P_VSTS,
+    SPO_FLAGS, p_ai, p_bin, p_bomb, p_ci, p_cin, p_cink, p_cino, p_cinsd, p_cinw, p_cms, p_com,
+    p_cpt, p_et, p_fenc, p_ff, p_fixeol, p_flp, p_fo, p_follow, p_iminsert, p_imsearch, p_indk,
+    p_inf, p_isk, p_keymap, p_lisp, p_lop, p_ma, p_ml, p_mps, p_nf, p_pi, p_qe, p_scbk, p_si,
+    p_smc, p_spc, p_spf, p_spl, p_spo, p_sts, p_sua, p_sw, p_swf, p_ts, p_tw, p_udf, p_vsts, p_vts,
     p_wm,
 };
 
@@ -56,7 +54,6 @@ use crate::optionstr::{
     OptStringRef, check_buf_options, check_window_signcolumn, set_window_chars_option,
 };
 use crate::spell::compile_cap_prog;
-use crate::tag::set_buflocal_tfu_callback;
 use crate::types::{CmdModFlags, ColNr, OptInt, ScriptCtx, WinOpt};
 use crate::window::{check_window_colorcolumn, set_winbar_win};
 use crate::winlayer::{Buf, Win};
@@ -148,8 +145,10 @@ pub(crate) fn copy_winopt(f: &WinOpt, t: &mut WinOpt) {
         None
     };
     t.wo_fdn = f.wo_fdn;
-    t.wo_fde = f.wo_fde.clone();
-    t.wo_fdt = f.wo_fdt.clone();
+    // An "expr" option's callback is an expression or a Lua function, and
+    // releasing either runs nothing, so the old ones go under the borrow.
+    core::mem::replace(&mut t.wo_fde, f.wo_fde.duplicate()).clear();
+    core::mem::replace(&mut t.wo_fdt, f.wo_fdt.duplicate()).clear();
     t.wo_fmr = f.wo_fmr.clone();
     t.wo_scl = f.wo_scl.clone();
     t.wo_lhi = f.wo_lhi;
@@ -164,7 +163,7 @@ pub(crate) fn copy_winopt(f: &WinOpt, t: &mut WinOpt) {
     t.wo_script_ctx = f.wo_script_ctx;
 }
 
-/// Release every string value a window's option set owns.
+/// Release every string value and callback a window's option set owns.
 pub(crate) fn clear_winopt(wop: &mut WinOpt) {
     let WinOpt {
         wo_fdc,
@@ -198,8 +197,6 @@ pub(crate) fn clear_winopt(wop: &mut WinOpt) {
         wo_fdi,
         wo_fdm,
         wo_fdm_save,
-        wo_fde,
-        wo_fdt,
         wo_fmr,
         wo_eiw,
         wo_scl,
@@ -219,6 +216,9 @@ pub(crate) fn clear_winopt(wop: &mut WinOpt) {
     ] {
         *field = None;
     }
+    // Expressions or Lua functions: releasing one runs nothing.
+    wo_fde.clear();
+    wo_fdt.clear();
 }
 
 /// Rebuild everything a window derives from its option values, after they
@@ -412,22 +412,18 @@ fn copy_editing_options(b: Buf) {
     }
 }
 
-/// The completion sources and the completion, omni and tag functions,
-/// each with its callback.
+/// The completion sources and the completion, omni and tag functions.
 fn copy_completion_options(b: Buf) {
     b.edit().b_p_cpt = p_cpt(dup);
     copy_sctx(b, BUF_OPT_COMPLETE);
     b.edit().b_p_cpt_flags = global_insecure_word(BUF_OPT_COMPLETE);
     set_buflocal_cpt_callbacks(b);
-    b.edit().b_p_cfu = p_cfu(dup);
+    install_buf_callback(b.edit().map(|b| &mut b.b_p_cfu), Some(P_CFU.get()));
     copy_sctx(b, BUF_OPT_COMPLETEFUNC);
-    set_buflocal_cfu_callback(b);
-    b.edit().b_p_ofu = p_ofu(dup);
+    install_buf_callback(b.edit().map(|b| &mut b.b_p_ofu), Some(P_OFU.get()));
     copy_sctx(b, BUF_OPT_OMNIFUNC);
-    set_buflocal_ofu_callback(b);
-    b.edit().b_p_tfu = p_tfu(dup);
+    install_buf_callback(b.edit().map(|b| &mut b.b_p_tfu), Some(P_TFU.get()));
     copy_sctx(b, BUF_OPT_TAGFUNC);
-    set_buflocal_tfu_callback(b);
 }
 
 /// Soft tab stops, comments, formatting, C/Lisp indenting and syntax.
@@ -504,13 +500,13 @@ fn copy_spell_options(b: Buf) {
 /// The indent and format expressions, suffixes and the keymap with its
 /// input-method states.
 fn copy_expression_options(b: Buf) {
-    b.edit().b_p_inde = p_inde(dup);
+    install_buf_callback(b.edit().map(|b| &mut b.b_p_inde), Some(P_INDE.get()));
     copy_sctx(b, BUF_OPT_INDENTEXPR);
     b.edit().b_p_inde_flags = global_insecure_word(BUF_OPT_INDENTEXPR);
     b.edit().b_p_indk = p_indk(dup);
     copy_sctx(b, BUF_OPT_INDENTKEYS);
     b.edit().b_p_fp = None;
-    b.edit().b_p_fex = p_fex(dup);
+    install_buf_callback(b.edit().map(|b| &mut b.b_p_fex), Some(P_FEX.get()));
     copy_sctx(b, BUF_OPT_FORMATEXPR);
     b.edit().b_p_fex_flags = global_insecure_word(BUF_OPT_FORMATEXPR);
     b.edit().b_p_sua = p_sua(dup);
@@ -539,7 +535,7 @@ fn unset_global_local_options(b: Buf) {
     b.edit().b_p_mp = None;
     b.edit().b_p_efm = None;
     b.edit().b_p_ep = None;
-    b.edit().b_p_ffu = None;
+    install_buf_callback(b.edit().map(|b| &mut b.b_p_ffu), None);
     b.edit().b_p_kp = None;
     b.edit().b_p_path = None;
     b.edit().b_p_tags = None;
@@ -550,14 +546,14 @@ fn unset_global_local_options(b: Buf) {
     b.edit().b_p_dict = None;
     b.edit().b_p_dia = None;
     b.edit().b_p_tsr = None;
-    b.edit().b_p_tsrfu = None;
+    install_buf_callback(b.edit().map(|b| &mut b.b_p_tsrfu), None);
     b.edit().b_p_lw = None;
     b.edit().b_p_menc = None;
     b.set_b_bkc_flags(0 as c_uint);
     b.set_b_tc_flags(0 as c_uint);
     b.set_b_cot_flags(0 as c_uint);
     // 'includeexpr' is buffer-local only, not global-local.
-    b.edit().b_p_inex = p_inex(dup);
+    install_buf_callback(b.edit().map(|b| &mut b.b_p_inex), Some(P_INEX.get()));
     copy_sctx(b, BUF_OPT_INCLUDEEXPR);
     b.edit().b_p_inex_flags = global_insecure_word(BUF_OPT_INCLUDEEXPR);
     b.edit().b_p_qe = p_qe(dup);

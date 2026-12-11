@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::eval_expr_option_number;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::mbyte::CharInfo;
 use crate::option::defs::OptionSetFlags;
@@ -17,7 +18,6 @@ use crate::winlayer::Buf;
 use super::*;
 use crate::ascii::{ascii_iswhite, ascii_iswhite_or_nul};
 use crate::cursor::check_cursor;
-use crate::eval::eval_to_number;
 use crate::eval::typval::tv_get_lnum;
 use crate::eval::vars::set_vim_var_nr;
 use crate::ex_docmd::handle_did_throw;
@@ -51,17 +51,17 @@ pub fn get_expr_indent() -> c_int {
         (win.w_cursor(), win.w_curswant(), win.w_set_curswant());
     set_vim_var_nr(Vv::Lnum, VarNumber::from(save_pos.lnum));
 
-    let mut indent = {
-        let _sandboxed = use_sandbox.then(Lock::sandbox);
+    let indent = {
         let _locked = Lock::text();
         CURRENT_SCTX.set(buf.read().b_p_script_ctx[BUF_OPT_INDENTEXPR as usize]);
-        // The expression is evaluated from a copy, because 'indentexpr' can
-        // be changed while it is running.
-        let expression = buf.read().b_p_inde.get();
-        #[allow(clippy::cast_possible_truncation, reason = "C's `(int)` narrowing")]
-        let indent = eval_to_number(&expression, true) as c_int;
+        // A second owner of the callback is what is called: 'indentexpr'
+        // can be changed while it is running.
+        let mut callback = buf.read().b_p_inde.duplicate();
+        let indent = eval_expr_option_number(&callback, use_sandbox);
+        callback.clear();
         indent
     };
+
     CURRENT_SCTX.set(save_sctx);
 
     // Restore the cursor so that 'indentexpr' does not have to. Pretend to
@@ -82,11 +82,12 @@ pub fn get_expr_indent() -> c_int {
         handle_did_throw();
         DID_THROW.set(false);
     }
-    if indent < 0 {
-        // The expression failed; keep the indent the line already has.
-        indent = get_indent();
+    match indent {
+        Some(indent) if indent >= 0 => indent,
+        // The expression failed, or answered no indent: keep the one the
+        // line already has.
+        _ => get_indent(),
     }
-    indent
 }
 
 /// Adds one line's net `(`/`[` depth to `parencount`, skipping what Lisp
@@ -357,9 +358,7 @@ pub fn fixthisline(get_the_indent: Indenter) {
 /// want to check 'autoindent' as well.
 pub fn use_indentexpr_for_lisp() -> bool {
     let buf = Buf::current();
-    buf.b_p_lisp() != 0
-        && buf.read().b_p_inde.first_byte() != 0
-        && buf.read().b_p_lop.bytes() == b"expr:1"
+    buf.b_p_lisp() != 0 && buf.read().b_p_inde.is_set() && buf.read().b_p_lop.bytes() == b"expr:1"
 }
 
 /// Fixes the cursor line's indent for 'lisp' and 'cindent'.

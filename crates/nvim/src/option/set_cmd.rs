@@ -306,6 +306,13 @@ fn get_option_newval(
         // read other options.
         let origval = match oldval {
             Some(OptVal::String(text)) => XString::from_bytes(text.as_bytes()),
+            // A callback option holding a Lua function: `+=`/`-=` have
+            // nothing to amend, so the new value goes in on its own.
+            Some(OptVal::Lua(_)) => XString::new(),
+            _ if matches!(from, OptSlot::Callback(_)) => match slot_value(opt_idx, from) {
+                OptVal::String(text) => text.into_xstring(),
+                _ => XString::new(),
+            },
             _ => from.string_var().get(),
         };
         let mut op = op;

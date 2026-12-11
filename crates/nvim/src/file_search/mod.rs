@@ -19,7 +19,7 @@ use crate::autocmd::{fire_autocmds_for, has_event};
 use crate::charset::vim_isfilec;
 use crate::cstr;
 use crate::eval::vars::set_vim_var_string;
-use crate::eval::{eval_to_string_safe, get_v_event, restore_v_event};
+use crate::eval::{get_v_event, restore_v_event};
 use crate::global_cell::GlobalCell;
 use crate::input::state::GOT_INT;
 use crate::memory::XString;

@@ -51,7 +51,6 @@ use crate::ex_docmd::{cmdmod_add_flags, cmdmod_flags, cmdmod_set_flags};
 use crate::insert::buf_prompt_text_owned;
 use crate::mbyte::char_at;
 use crate::option::defs::FoFlag;
-use crate::optionstr::OptString;
 use crate::types::Failed;
 use crate::types::Key;
 
@@ -422,8 +421,7 @@ fn wants_cindent(dir: c_int, flags: c_int) -> bool {
     // The short circuits are upstream's: `in_cinkeys` reads 'cinkeys' and
     // the cursor line.
     !p_paste()
-        && (Buf::current().b_p_cin() != 0
-            || c_int::from(Buf::current().read().b_p_inde.first_byte()) != 0)
+        && (Buf::current().b_p_cin() != 0 || Buf::current().read().b_p_inde.is_set())
         && in_cinkeys(key, b' ', linewhite(Win::current().cursor().lnum()))
         && flags & OPENLINE_FORCE_INDENT == 0
 }

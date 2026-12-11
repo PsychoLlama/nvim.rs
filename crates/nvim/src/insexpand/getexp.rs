@@ -108,8 +108,7 @@ impl CptScan {
 /// Thesaurus completion goes through a function rather than a word list:
 /// `'thesaurusfunc'` is set.
 pub(crate) fn thesaurus_func_complete(type_0: CtrlXMode) -> bool {
-    type_0 == CtrlXMode::Thesaurus
-        && (Buf::current().read().b_p_tsrfu.first_byte() != 0 || P_TSRFU.first_byte() != 0)
+    type_0 == CtrlXMode::Thesaurus && (Buf::current().read().b_p_tsrfu.is_set() || P_TSRFU.is_set())
 }
 
 /// Is there another `'complete'` entry in `rest`, so the source index should

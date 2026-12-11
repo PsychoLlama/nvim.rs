@@ -51,9 +51,17 @@ pub(crate) fn get_equalprg() -> XString {
     local_or_global(&Buf::current().read().b_p_ep, P_EP).get()
 }
 
-/// 'findfunc', local where set.
-pub(crate) fn get_findfunc() -> XString {
-    local_or_global(&Buf::current().read().b_p_ffu, P_FFU).get()
+/// The 'findfunc' callback in effect, local where set -- a second owner,
+/// since calling it runs user code that may set the option again; the
+/// caller releases it.
+pub(crate) fn get_findfunc() -> Callback {
+    let local = Buf::current().read().b_p_ffu.duplicate();
+    if local.is_set() { local } else { P_FFU.get() }
+}
+
+/// Whether a 'findfunc' is in effect, local or global.
+pub(crate) fn findfunc_is_set() -> bool {
+    Buf::current().read().b_p_ffu.is_set() || P_FFU.is_set()
 }
 
 /// Whether 'shortmess' asks for message `x` to be shortened. The `a` flag is

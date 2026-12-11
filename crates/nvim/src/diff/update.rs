@@ -19,7 +19,6 @@ use crate::mbyte::{c_cluster_len, char_at, encode_char};
 use crate::memline::MlFlags;
 use crate::types::Failed;
 use crate::winlayer::{Buf, TabPage, Win};
-use core::ffi::CStr;
 use core::ffi::c_int;
 
 /// Release one side of a diff: the temp file if there is one, else the
@@ -348,7 +347,7 @@ fn read_anchors(tabpage: TabPage) -> (Anchors, usize) {
 ///
 /// `'diffexpr'` overrides `'diffopt'`'s `internal`.
 pub fn diff_internal() -> c_int {
-    let no_diffexpr = p_dex(CStr::is_empty);
+    let no_diffexpr = !P_DEX.is_set();
     c_int::from(DIFF_FLAGS.get() & DIFF_INTERNAL != 0 && no_diffexpr)
 }
 

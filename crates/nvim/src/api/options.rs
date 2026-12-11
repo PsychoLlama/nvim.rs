@@ -44,7 +44,8 @@ use crate::api_error;
 use crate::memline::ml_open;
 use crate::memory::XString;
 use crate::message_fmt::msg_cstr;
-use crate::option::defs::{OptIndex, OptScope, OptVal, OptionSetFlags};
+use crate::option::defs::{LuaFn, OptIndex, OptScope, OptVal, OptionSetFlags};
+use crate::option::is_callback_option;
 use crate::option::{
     OptionTarget, find_option, get_all_vimoptions, get_option_value_for, get_vimoption,
     option_has_scope, set_option_direct, set_option_value_for,
@@ -392,13 +393,16 @@ fn optval_from_obj(opt_idx: OptIndex, o: &Object, op: SetOp) -> Result<OptVal, (
         }
         Object::Array(_) => is_list,
         Object::Dict(_) => is_map || is_flaglist,
-        // BRINGUP-STUB(o): a Lua function is a callback option's value
-        // (upstream 726d1a92d2), which is not ported; refused as a type the
-        // option cannot take.
+        // A Lua function is a callback option's value, and no other's.
+        Object::LuaRef(_) => is_callback_option(opt_idx),
         _ => false,
     };
     if !type_ok {
         return Err(());
+    }
+    if let Object::LuaRef(reference) = o {
+        // A reference of its own, stored as the option's `Callback`.
+        return Ok(OptVal::Lua(LuaFn::new_ref(*reference)));
     }
 
     let mut text: Vec<u8> = match o {
@@ -585,7 +589,9 @@ pub fn nvim_set_option_value(
         // running result.
         let arg = match right {
             OptVal::Nil => continue,
-            OptVal::Boolean(_) => {
+            // A callback option set to a Lua function: nothing to merge,
+            // as with a boolean.
+            OptVal::Boolean(_) | OptVal::Lua(_) => {
                 merged = right;
                 continue;
             }

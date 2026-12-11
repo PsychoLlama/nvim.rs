@@ -43,7 +43,7 @@ use crate::window::global_stl_height;
 
 use super::OptStringRef;
 use super::frame::{invalid, new_bytes, old_bytes, varp, win};
-use super::{did_set_optexpr, opt_strings_flags};
+use super::opt_strings_flags;
 
 /// 'backupcopy' keeps a mask beside its string at each scope; the value
 /// was vetted before it was stored.
@@ -170,7 +170,6 @@ pub fn did_set_filetype_or_syntax(args: &mut OptSet) -> Result<(), OptError> {
 }
 
 pub fn did_set_foldexpr(args: &mut OptSet) -> Result<(), OptError> {
-    let _ = did_set_optexpr(args);
     let wp = win(args);
     if foldmethod_is_expr(wp) {
         fold_update_all(wp);

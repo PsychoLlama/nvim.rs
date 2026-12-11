@@ -711,7 +711,7 @@ fn run_operator(
         }
 
         OpType::Format => {
-            if c_int::from(Buf::current().read().b_p_fex.first_byte()) != 0 {
+            if Buf::current().read().b_p_fex.is_set() {
                 // A copy: the expression is user code.
                 let arg = OpArg::clone(&op.read());
                 op_formatexpr(&arg);
@@ -819,7 +819,7 @@ fn indent_or_colon(op: Op) {
         op_reindent(&arg, indent);
         return;
     }
-    let indent = if c_int::from(Buf::current().read().b_p_inde.first_byte()) != 0 {
+    let indent = if Buf::current().read().b_p_inde.is_set() {
         Indenter::Expr
     } else {
         Indenter::C

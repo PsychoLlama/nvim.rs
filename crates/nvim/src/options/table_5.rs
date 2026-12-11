@@ -158,8 +158,7 @@ pub(super) const PART: [VimOption; 67] = [
             WIN_OPT_INVALID,
             BUF_OPT_THESAURUSFUNC,
         ),
-        var: OptVar::String(P_TSRFU),
-        opt_did_set_cb: Some(did_set_thesaurusfunc),
+        var: OptVar::Callback(P_TSRFU),
         def_val: string(c""),
         ..BLANK
     },

@@ -293,7 +293,7 @@ pub struct Window {
     /// definitions, for the click that lands on one of them.
     pub w_click_defs: WinClickDefs,
 }
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct WinInfo {
     /// The window this entry remembers the buffer in, `None` for the entry
     /// `:badd` leaves and once that window is freed.
@@ -334,16 +334,15 @@ impl WinInfo {
         }
     }
 }
-/// Not `Copy`: the string options in here own their bytes, and
-/// `copy_winopt` exists precisely to duplicate them -- the derived `Clone`
-/// is a deep copy of exactly those, which is why `copy_winopt` can be
-/// field-by-field rather than a `write`.
+/// Neither `Copy` nor `Clone`: the string options in here own their bytes
+/// and 'foldexpr'/'foldtext' their `Callback`s, which only `copy_winopt`
+/// duplicates (a `Callback` has no `Clone`), field by field.
 ///
 /// `None` in a string field is upstream's shared empty string: the window
 /// has no value of its own there. A window is allocated zeroed and freed
 /// with `xfree`, so `window::alloc`'s `clear_options` is what releases these
 /// -- there is no destructor to lean on.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct WinOpt {
     pub wo_arab: ::core::ffi::c_int,
     pub wo_bri: ::core::ffi::c_int,
@@ -361,8 +360,10 @@ pub struct WinOpt {
     pub wo_fdm_save: Option<XString>,
     pub wo_fml: OptInt,
     pub wo_fdn: OptInt,
-    pub wo_fde: Option<XString>,
-    pub wo_fdt: Option<XString>,
+    /// 'foldexpr'.
+    pub wo_fde: Callback,
+    /// 'foldtext'.
+    pub wo_fdt: Callback,
     pub wo_fmr: Option<XString>,
     pub wo_lbr: ::core::ffi::c_int,
     pub wo_list: ::core::ffi::c_int,
@@ -442,8 +443,9 @@ impl WinOpt {
         wo_fdm_save: None,
         wo_fml: 0,
         wo_fdn: 0,
-        wo_fde: None,
-        wo_fdt: None,
+        wo_fde: Callback::None,
+        wo_fdt: Callback::None,
+
         wo_fmr: None,
         wo_lbr: 0,
         wo_list: 0,

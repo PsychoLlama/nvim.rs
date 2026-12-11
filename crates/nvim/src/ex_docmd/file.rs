@@ -47,7 +47,7 @@ use crate::state::mode::{EXMODE_ACTIVE, PENDING_EXMODE_ACTIVE};
 use crate::memline::{ml_delete, ml_preserve, ml_recover};
 
 use crate::normal::normal_enter;
-use crate::option::{cpo_has, get_findfunc};
+use crate::option::{cpo_has, findfunc_is_set};
 
 use crate::ex_eval::defs::Cleanup;
 use crate::option::defs::CpoFlag;
@@ -188,7 +188,7 @@ pub(crate) fn ex_find(excmd: &mut ExArg) {
     } else {
         1
     };
-    let fname = if !get_findfunc().is_empty() {
+    let fname = if findfunc_is_set() {
         findfunc_find_file(excmd.line.arg(), count)
     } else {
         find_nth_file_in_path(excmd.line.arg(), FileNameOpts::MESS, count).map(ThinCString::from)

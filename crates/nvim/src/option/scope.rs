@@ -35,7 +35,7 @@ use crate::types::OptInt;
 use crate::winlayer::{Buf, Win};
 
 use super::{
-    BoolVar, NumVar, OPT_SCOPE_BUF, OPT_SCOPE_GLOBAL, OPT_SCOPE_TAB, OPT_SCOPE_WIN, OptSlot,
+    BoolVar, CbVar, NumVar, OPT_SCOPE_BUF, OPT_SCOPE_GLOBAL, OPT_SCOPE_TAB, OPT_SCOPE_WIN, OptSlot,
     StrVar, WinOptSet, get_option,
 };
 
@@ -96,6 +96,8 @@ impl Unset {
             (Unset::Sentinel, OptSlot::String(var)) => var.first_byte() == 0,
             (Unset::Sentinel, OptSlot::Boolean(var)) => var.get() < 0,
             (Unset::Sentinel, OptSlot::Number(var)) => var.get() < 0,
+            // An empty callback option names no callback.
+            (Unset::Sentinel, OptSlot::Callback(var)) => !var.is_set(),
             (Unset::NoLocalUndolevel, OptSlot::Number(var)) => {
                 var.get() == OptInt::from(NO_LOCAL_UNDOLEVEL)
             }
@@ -117,6 +119,7 @@ pub(crate) fn option_var(opt_idx: OptIndex) -> OptSlot {
         OptVar::Boolean(field) => OptSlot::Boolean(BoolVar::Global(field)),
         OptVar::Number(field) => OptSlot::Number(NumVar::Global(field)),
         OptVar::String(field) => OptSlot::String(StrVar::Global(field)),
+        OptVar::Callback(field) => OptSlot::Callback(CbVar::Global(field)),
         // An immutable option has no variable; its own current default is
         // the value, read (and written, if anything ever got that far) in
         // place. Which arm it is still comes from the row's declared type.
@@ -142,6 +145,20 @@ pub(crate) fn is_option_hidden(opt_idx: OptIndex) -> bool {
 /// Whether the table declares `type_0` as the option's type.
 pub(crate) fn option_has_type(opt_idx: OptIndex, type_0: OptValType) -> bool {
     opt_idx != OPT_INVALID && get_option(opt_idx).type_0 == type_0
+}
+
+/// Whether the option is a callback ("func"/"expr") option, whose variable
+/// holds a `Callback`: 'operatorfunc', 'foldexpr', …
+pub(crate) fn is_callback_option(opt_idx: OptIndex) -> bool {
+    opt_idx != OPT_INVALID
+        && get_option(opt_idx).flags & (super::OPT_FLAG_FUNC | super::OPT_FLAG_EXPR) != 0
+}
+
+/// Whether a value of type `type_0` can be stored in the option: its
+/// declared type, or a Lua function for a callback option.
+pub(crate) fn option_takes_type(opt_idx: OptIndex, type_0: OptValType) -> bool {
+    option_has_type(opt_idx, type_0)
+        || (type_0 == crate::option::defs::OPT_VAL_TYPE_LUA && is_callback_option(opt_idx))
 }
 
 /// Whether the option exists in `scope`.

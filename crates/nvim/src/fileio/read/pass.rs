@@ -303,7 +303,7 @@ impl<'a> Reader<'a> {
         if self.conv.flags.is_empty()
             && !how.stdin
             && !how.buffer
-            && P_CCV.first_byte() != 0
+            && P_CCV.is_set()
             && !how.fifo
             && !self.conv.has_iconv()
         {

@@ -39,7 +39,7 @@ use super::*;
 use crate::guard::Lock;
 use crate::mbyte::MB_MAXCHAR;
 use crate::option::defs::FoFlag;
-use crate::optionstr::{OptString, OptStringRef};
+use crate::optionstr::OptStringRef;
 
 /// Upstream's `ISSPECIAL`: a key that needs processing other than the
 /// simple insert this file can do -- a special key, a control character,
@@ -193,7 +193,7 @@ fn wrap_before_insert(c: Codepoint, flags: c_int, second_indent: c_int, textwidt
     let mut do_internal = true;
     let virtcol = get_nolist_virtcol() + char2cells(if c.is_nul() { gchar_cursor() } else { c });
 
-    if Buf::current().read().b_p_fex.first_byte() != 0
+    if Buf::current().read().b_p_fex.is_set()
         && flags & INSCHAR_NO_FEX == 0
         && (force_format != 0 || virtcol > ColNr::new(textwidth))
     {

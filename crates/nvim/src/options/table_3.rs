@@ -664,8 +664,7 @@ pub(super) const PART: [VimOption; 79] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_OMNIFUNC),
-        var: OptVar::String(P_OFU),
-        opt_did_set_cb: Some(did_set_omnifunc),
+        var: OptVar::Callback(P_OFU),
         def_val: string(c""),
         ..BLANK
     },
@@ -687,8 +686,7 @@ pub(super) const PART: [VimOption; 79] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_OPERATORFUNC, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::String(P_OPFUNC),
-        opt_did_set_cb: Some(did_set_operatorfunc),
+        var: OptVar::Callback(P_OPFUNC),
         def_val: string(c""),
         ..BLANK
     },
@@ -758,8 +756,7 @@ pub(super) const PART: [VimOption; 79] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_PATCHEXPR, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::String(P_PEX),
-        opt_did_set_cb: Some(did_set_optexpr),
+        var: OptVar::Callback(P_PEX),
         def_val: string(c""),
         ..BLANK
     },
@@ -928,8 +925,7 @@ pub(super) const PART: [VimOption; 79] = [
             WIN_OPT_INVALID,
             BUF_OPT_INVALID,
         ),
-        var: OptVar::String(P_QFTF),
-        opt_did_set_cb: Some(did_set_quickfixtextfunc),
+        var: OptVar::Callback(P_QFTF),
         def_val: string(c""),
         ..BLANK
     },

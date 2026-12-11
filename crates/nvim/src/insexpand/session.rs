@@ -270,7 +270,9 @@ pub(crate) fn get_userdefined_compl_info(
     let cb = match cb {
         Some(cb) => cb,
         None => {
-            if get_complete_funcname(CTRL_X_MODE.get()).is_empty() {
+            // A second reference: the function may reset the option.
+            held = get_insert_callback(CTRL_X_MODE.get());
+            if !held.is_set() {
                 let arg0 = if ctrl_x_mode_function() {
                     "completefunc"
                 } else {
@@ -279,8 +281,6 @@ pub(crate) fn get_userdefined_compl_info(
                 semsg!("E764: Option '{arg0}' is not set");
                 return Err(Declined::Cancel);
             }
-            // A second reference: the function may reset the option.
-            held = get_insert_callback(CTRL_X_MODE.get());
             &*held
         }
     };

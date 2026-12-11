@@ -15,6 +15,7 @@
 
 use crate::cstr;
 use crate::eval::Parsed;
+use crate::eval::callback_call;
 use crate::eval::list::cstr_of;
 use crate::eval::typval::TV_INITIAL_VALUE;
 use crate::guard::{Lock, Suppress};
@@ -22,10 +23,10 @@ use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::number_as_int;
 use crate::semsg;
+use crate::types::Callback;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 
-use crate::charset::skip;
 use crate::eval::encode::tv2string_bytes;
 use crate::eval::typval::{
     NumBuf, list_items_mut, list_join, list_len, list_set_lock, tv_clear, tv_get_number_chk,
@@ -42,7 +43,6 @@ use crate::message::state::{CALLED_EMSG, DID_EMSG};
 use crate::option::defs::OptionSetFlags;
 use crate::option::was_set_insecurely;
 use crate::options::{OPT_FOLDEXPR, OPT_FOLDTEXT, WIN_OPT_FOLDEXPR};
-use crate::optionstr::OptString;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::types::{
     ApiString, ExArg, Failed, Object, ScriptCtx, TypVal, VAR_DICT, VAR_FUNC, VAR_LIST, VAR_NUMBER,
@@ -60,18 +60,6 @@ fn truth(tv: &mut TypVal) -> Result<bool, Failed> {
     let answer = tv_get_number_chk(tv).map(|n| n != 0).map_err(|_| Failed);
     clear_local(tv);
     answer
-}
-
-/// Evaluate `text` and answer its truth. An `Err` is an evaluation that
-/// failed, which is not the same as answering false.
-pub(crate) fn eval_to_bool(text: &[u8], use_simple_function: bool) -> Result<bool, Failed> {
-    let mut tv = TV_INITIAL_VALUE;
-    if use_simple_function {
-        eval0_simple_funccal(text, &mut tv)?;
-    } else {
-        eval0(text, &mut tv, true).0?;
-    }
-    truth(&mut tv)
 }
 
 /// The truth of the command's argument -- `:if`, `:elseif`, `:while` -- or,
@@ -412,9 +400,12 @@ fn leading_long(text: &[u8]) -> VarNumber {
 pub(crate) fn eval_foldexpr(window: Win) -> (c_int, c_int) {
     let saved_sctx: ScriptCtx = CURRENT_SCTX.get();
     let use_sandbox = was_set_insecurely(window, OPT_FOLDEXPR, OptionSetFlags::LOCAL);
-    // A copy: the expression may set 'foldexpr' and free the option's text.
-    let expr = window.read().w_onebuf_opt.wo_fde.get();
-    let text = &expr[skip::white(&expr)..];
+    // A second owner: the callback may set 'foldexpr' and free the option's.
+    // Upstream calls the window's own; a callback here is never called
+    // through the window's borrow.
+    let mut callback = window.read().w_onebuf_opt.wo_fde.duplicate();
+    // 'foldexpr' (a string) evaluates in the script that set it; the line
+    // is `v:lnum`.
     CURRENT_SCTX.set(window.read().w_onebuf_opt.wo_script_ctx[WIN_OPT_FOLDEXPR as usize]);
     let mut marker = 0;
     let retval: VarNumber = {
@@ -424,7 +415,9 @@ pub(crate) fn eval_foldexpr(window: Win) -> (c_int, c_int) {
 
         let mut tv = TV_INITIAL_VALUE;
         let mut retval: VarNumber = 0;
-        if eval0_simple_funccal(text, &mut tv).is_ok() {
+        // A func 'foldexpr' is called with no arguments: `v:lnum` is its
+        // input, as it is an expression's.
+        if callback_call(&callback, &[], &mut tv) == Ok(true) {
             if tv.v_type() == VAR_NUMBER {
                 retval = tv.number_or_zero();
             } else if let Some(answer) = tv.string_cstr() {
@@ -444,8 +437,47 @@ pub(crate) fn eval_foldexpr(window: Win) -> (c_int, c_int) {
         }
         retval
     };
+    callback.clear();
     CURRENT_SCTX.set(saved_sctx);
     (number_as_int(retval), marker)
+}
+
+/// Evaluate a number-valued "expr" option ('indentexpr', 'formatexpr')
+/// through its callback: the number, `None` when the call failed (upstream's
+/// -1). A copy of
+/// the callback is called (evaluating may change the option), error
+/// messages are suppressed, and `use_sandbox` runs it in the sandbox. The
+/// `v:` variables, the script context and any text lock are the caller's.
+pub(crate) fn eval_expr_option_number(cb: &Callback, use_sandbox: bool) -> Option<c_int> {
+    let mut copy = cb.duplicate();
+    let mut retval = None;
+    {
+        let _sandboxed = use_sandbox.then(Lock::sandbox);
+        let _no_emsg = Suppress::emsg();
+        let mut tv = TV_INITIAL_VALUE;
+        if callback_call(&copy, &[], &mut tv) == Ok(true) {
+            // Upstream truncates the Number to an `int` with a cast.
+            retval = Some(number_as_int(tv_get_number_chk(&tv).unwrap_or(0)));
+            clear_local(&mut tv);
+        }
+    }
+    copy.clear();
+    retval
+}
+
+/// Evaluate an "expr" option ('foldtext', 'includeexpr') through its
+/// callback, under the text lock and with the call stack set aside, in the
+/// sandbox when `use_sandbox`. Whether it ran: the answer is in `tv` then,
+/// for the caller to read and clear. The caller sets up the `v:` variables.
+pub(crate) fn eval_expr_option_tv(cb: &Callback, use_sandbox: bool, tv: &mut TypVal) -> bool {
+    let call_stack_aside = CallStackAside::new();
+    let sandboxed = use_sandbox.then(Lock::sandbox);
+    let locked = Lock::text();
+    let ok = callback_call(cb, &[], tv) == Ok(true);
+    drop(locked);
+    drop(sandboxed);
+    drop(call_stack_aside);
+    ok
 }
 
 /// Run 'foldtext' for the window's current fold. A List comes back as an
@@ -454,26 +486,21 @@ pub(crate) fn eval_foldexpr(window: Win) -> (c_int, c_int) {
 pub fn eval_foldtext(window: Win) -> Object {
     let mut numbuf = NumBuf::new();
     let use_sandbox = was_set_insecurely(window, OPT_FOLDTEXT, OptionSetFlags::LOCAL);
-    // A copy: the expression may set 'foldtext' and free the option's text.
-    let expr = window.read().w_onebuf_opt.wo_fdt.get();
-    let call_stack_aside = CallStackAside::new();
-    let _sandboxed = use_sandbox.then(Lock::sandbox);
-    let _locked = Lock::text();
-
+    // A second owner: the callback may set 'foldtext' and free the option's.
+    let mut callback = window.read().w_onebuf_opt.wo_fdt.duplicate();
     let mut tv = TV_INITIAL_VALUE;
-    let retval = if eval0_simple_funccal(&expr, &mut tv).is_err() {
-        Object::string(ApiString::NULL)
+    let ran = eval_expr_option_tv(&callback, use_sandbox, &mut tv);
+    callback.clear();
+    if !ran {
+        return Object::string(ApiString::NULL);
+    }
+    let obj = if tv.v_type() == VAR_LIST {
+        Object::from(&tv)
     } else {
-        let obj = if tv.v_type() == VAR_LIST {
-            Object::from(&tv)
-        } else {
-            Object::string(ApiString::from_bytes(numbuf.string(&tv).to_bytes()))
-        };
-        clear_local(&mut tv);
-        obj
+        Object::string(ApiString::from_bytes(numbuf.string(&tv).to_bytes()))
     };
-    drop(call_stack_aside);
-    retval
+    clear_local(&mut tv);
+    obj
 }
 
 /// Fill `v:argv` from the process arguments. Every item is locked.

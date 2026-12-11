@@ -12,8 +12,8 @@ use crate::cursor::check_cursor;
 use crate::dialog::prompt_for_input;
 use crate::drawscreen::{UPD_VALID, redraw_later};
 use crate::eval::typval::{
-    callback_copy, callback_free, dict_find, dict_get_number, dict_get_string_alloc, tv_clear,
-    tv_dict_alloc, tv_dict_alloc_lock, tv_get_number, tv_list_alloc,
+    callback_free, dict_find, dict_get_number, dict_get_string_alloc, tv_clear, tv_dict_alloc,
+    tv_dict_alloc_lock, tv_get_number, tv_list_alloc,
 };
 use crate::eval::vars::set_vim_var_string;
 use crate::eval::{callback_call, list2fpos, set_ref_in_callback};
@@ -33,8 +33,8 @@ use crate::mark::defs::{FileMark, FileMarkView};
 use crate::mark::{fm_getname, mark_view_make, mark_view_restore, setpcmark};
 use crate::mbyte::VimConv;
 use crate::memory::{ThinCString, XString};
+use crate::message::E_LISTREQ;
 use crate::message::state::{MSG_COL, MSG_DIDOUT, MSG_SCROLL, MSG_SCROLLED, MSG_SILENT};
-use crate::message::{E_INVARG, E_LISTREQ};
 use crate::message::{
     emsg, give_warning, msg, msg_advance, msg_clr_eos, msg_delay, msg_display, msg_display_bytes,
     msg_display_char, msg_ext_set_kind, msg_start, msg_str, msg_str_hl, msg_title, verbose_enter,
@@ -42,12 +42,11 @@ use crate::message::{
 };
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::r#move::{set_topline, validate_cursor};
-use crate::option::defs::OptSet;
+use crate::option::magic_isset;
 use crate::option::vars::{
     FDO_FLAGS, JOP_FLAGS, P_IC, P_SCS, P_WS, SWB_FLAGS, TC_FLAGS, p_enc, p_ic, p_scs, p_sft, p_tbs,
     p_tgst, p_tl, p_tr, p_verbose, p_ws,
 };
-use crate::option::{callback_from_option, install_buf_callback, install_callback, magic_isset};
 use crate::options::{
     OPT_FDO_FLAG_TAG, OPT_JOP_FLAG_VIEW, OPT_SWB_FLAG_NEWTAB, OPT_SWB_FLAG_USEOPEN,
     OPT_SWB_FLAG_USETAB, OPT_SWB_FLAG_VSPLIT,
@@ -66,7 +65,7 @@ use crate::tag::state::{
 };
 use crate::tr;
 use crate::types::Handle;
-use crate::types::{Callback, ColNr, Dict, ExArg, LineNr, List, Pos, Taggy, Timestamp, VarNumber};
+use crate::types::{ColNr, Dict, ExArg, LineNr, List, Pos, Taggy, Timestamp, VarNumber};
 use crate::ui::state::{COLUMNS, UI_MESSAGES};
 use crate::ui::ui_has;
 use crate::window::{

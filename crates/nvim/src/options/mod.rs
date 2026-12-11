@@ -39,11 +39,8 @@ pub use self::vars::*;
 use core::ffi::{CStr, c_int, c_uint};
 
 use crate::ascii::TAB;
-use crate::ex_docmd::did_set_findfunc;
 use crate::ex_getln::{did_set_cedit, validate_cedit};
-use crate::insexpand::{did_set_completefunc, did_set_omnifunc, did_set_thesaurusfunc};
 use crate::mapping::did_set_langmap;
-use crate::ops::did_set_operatorfunc;
 use crate::option::defs::{
     MAX_MCO, OPT_VAL_TYPE_BOOLEAN, OPT_VAL_TYPE_NUMBER, OPT_VAL_TYPE_STRING,
 };
@@ -84,7 +81,7 @@ use crate::optionstr::{
     did_set_encoding, did_set_fileformat, did_set_filetype_or_syntax, did_set_foldexpr,
     did_set_foldignore, did_set_foldmarker, did_set_foldmethod, did_set_guicursor,
     did_set_helpfile, did_set_iconstring, did_set_inccommand, did_set_iskeyword, did_set_isopt,
-    did_set_keymap, did_set_keymodel, did_set_messagesopt, did_set_mousescroll, did_set_optexpr,
+    did_set_keymap, did_set_keymodel, did_set_messagesopt, did_set_mousescroll,
     did_set_rulerformat, did_set_selection, did_set_showcmdloc, did_set_signcolumn,
     did_set_spellcapcheck, did_set_spellfile, did_set_spelllang, did_set_spelloptions,
     did_set_spellsuggest, did_set_splitkeep, did_set_statuscolumn, did_set_statusline,
@@ -107,9 +104,7 @@ use crate::optionstr::{
     validate_str_generic, validate_vartabstop, validate_whichwrap, validate_wildmode,
 };
 use crate::os::libc::ssize_t;
-use crate::quickfix::did_set_quickfixtextfunc;
 use crate::runtime::did_set_runtimepackpath;
-use crate::tag::did_set_tagfunc;
 use crate::types::OptInt;
 use crate::window::{did_set_winminheight, did_set_winminwidth};
 

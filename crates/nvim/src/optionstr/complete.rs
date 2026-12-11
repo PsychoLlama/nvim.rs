@@ -8,7 +8,6 @@
 use crate::insexpand::set_cpt_callbacks;
 use core::ffi::{c_int, c_uint};
 
-use crate::eval::userfunc::scriptlocal_funcname;
 use crate::option::defs::{OptError, OptSet, OptionSetFlags};
 use crate::option::option_var;
 use crate::option::vars::{CIA_FLAGS, COT_FLAGS, SPO_FLAGS, TC_FLAGS};
@@ -69,19 +68,6 @@ pub fn did_set_helpfile(_args: &mut OptSet) -> Result<(), OptError> {
     }
     if DIDSET_VIMRUNTIME.get() {
         vim_unsetenv_named(c"VIMRUNTIME");
-    }
-    Ok(())
-}
-
-/// The callback for every option holding an expression or a function name
-/// ('foldexpr', 'formatexpr', 'completefunc', …).
-///
-/// A `s:`-prefixed name is resolved to its script-local spelling now, while
-/// the script that set the option is still on the stack; the option's value
-/// is rewritten in place with the answer.
-pub fn did_set_optexpr(args: &mut OptSet) -> Result<(), OptError> {
-    if let Ok(Some(resolved)) = scriptlocal_funcname(new_bytes(args)) {
-        varp(args).set(resolved);
     }
     Ok(())
 }

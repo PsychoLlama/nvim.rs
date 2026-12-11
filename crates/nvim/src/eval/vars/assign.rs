@@ -449,7 +449,7 @@ fn ex_let_option(
                 // The tri-state word itself, as upstream's union read
                 // of the `boolean` arm answered.
                 OptVal::Boolean(_) => OptInt::from(v.tristate().expect("the arm is Boolean")),
-                OptVal::Nil | OptVal::String(_) => {
+                OptVal::Nil | OptVal::String(_) | OptVal::Lua(_) => {
                     unreachable!("guarded to a Number or a Boolean")
                 }
             }

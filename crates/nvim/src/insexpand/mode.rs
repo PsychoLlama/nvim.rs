@@ -12,6 +12,7 @@ use super::*;
 use crate::guard::Suppress;
 use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
+use crate::option::vars::P_TSRFU;
 use crate::optionstr::OptStringRef;
 use crate::types::{Key, KeyKind};
 use crate::winlayer::{Buf, Win};
@@ -157,8 +158,8 @@ pub fn check_compl_option(dict_opt: bool) -> bool {
     } else {
         buffer.read().b_p_tsr.bytes().is_empty()
             && p_tsr(CStr::is_empty)
-            && buffer.read().b_p_tsrfu.bytes().is_empty()
-            && p_tsrfu(CStr::is_empty)
+            && !buffer.read().b_p_tsrfu.is_set()
+            && !P_TSRFU.is_set()
     };
     if !empty {
         return true;

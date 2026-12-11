@@ -25,7 +25,7 @@ use crate::cmdexpand::{Scored, cmdline_fuzzy_complete, fuzzy_sorted};
 use crate::ex_docmd::state::ESCAPE_CHARS;
 use crate::global_cell::GlobalCell;
 use crate::memory::XString;
-use crate::option::defs::{OptExpand, OptIndex, OptionSetFlags};
+use crate::option::defs::{OptExpand, OptIndex, OptVal, OptionSetFlags};
 use crate::options::{
     OPT_ALEPH, OPT_BACKUPDIR, OPT_CDPATH, OPT_COUNT, OPT_DIRECTORY, OPT_FILETYPE, OPT_INVALID,
     OPT_KEYMAP, OPT_PACKPATH, OPT_PATH, OPT_RUNTIMEPATH, OPT_SPELLSUGGEST, OPT_SYNTAX, OPT_TAGS,
@@ -38,9 +38,9 @@ use crate::strings::escaped_bytes;
 use crate::types::Key;
 
 use super::{
-    OPT_FLAG_COLON, OPT_FLAG_COMMA, OPT_FLAG_EXPAND, OPT_FLAG_FLAG_LIST, find_option_len,
-    get_option, get_varp_scope_from, is_option_hidden, option_has_type, option_value_text,
-    option_var,
+    OPT_FLAG_COLON, OPT_FLAG_COMMA, OPT_FLAG_EXPAND, OPT_FLAG_FLAG_LIST, OptSlot, find_option_len,
+    get_option, get_varp_scope, get_varp_scope_from, is_callback_option, is_option_hidden,
+    option_has_type, option_value_text, option_var, slot_value,
 };
 
 /// What [`set_context_in_set_cmd`] worked out, for the `Expand*` half.
@@ -451,6 +451,13 @@ pub(crate) fn expand_old_setting() -> Option<Vec<XString>> {
     let var = if IDX.get() == OPT_INVALID {
         XString::new()
     } else {
+        // `:set opt=<Tab>` cannot spell a Lua function back.
+        let slot = get_varp_scope(IDX.get(), FLAGS.get());
+        if matches!(slot, OptSlot::Callback(_))
+            && matches!(slot_value(IDX.get(), slot), OptVal::Lua(_))
+        {
+            return Some(Vec::new());
+        }
         option_value_text(IDX.get(), FLAGS.get())
     };
     Some(vec![escape_option_str_cmdline(var.as_cstr())])
@@ -491,7 +498,12 @@ pub(crate) fn expand_setting_subtract(
     regmatch: &mut RegMatch,
 ) -> Option<Vec<XString>> {
     let opt_idx = IDX.get();
-    if opt_idx == OPT_INVALID || option_has_type(opt_idx, OPT_VAL_TYPE_NUMBER) {
+    // A callback option is neither a list nor a flag set: nothing to
+    // subtract item by item.
+    if opt_idx == OPT_INVALID
+        || option_has_type(opt_idx, OPT_VAL_TYPE_NUMBER)
+        || is_callback_option(opt_idx)
+    {
         return expand_old_setting();
     }
     let (buf, win) = (Buf::current(), Win::current());

@@ -74,7 +74,7 @@ use crate::spell::{ex_spelldump, ex_spellinfo, ex_spellrepall};
 use crate::spellfile::{ex_mkspell, ex_spell};
 use crate::syntax::{ex_ownsyntax, ex_syntax, ex_syntime};
 use crate::tag::do_tags;
-use crate::types::{Callback, CmdAddr, ExArg, ExArgt, Handle, LineNr};
+use crate::types::{CmdAddr, ExArg, ExArgt, Handle, LineNr};
 use crate::undo::{ex_undojoin, ex_undolist};
 use crate::usercmd::{ex_comclear, ex_command, ex_delcommand};
 use crate::version::{ex_intro, ex_version};
@@ -278,7 +278,6 @@ static E_NO_SCRIPT_FILE_NAME_TO_SUBSTITUTE_FOR_SCRIPT: &CStr =
 static QUITMORE: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
 static EX_PRESSEDRETURN: GlobalCell<bool> = GlobalCell::new(false);
 static CMDLINE_CALL_DEPTH: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
-static FFU_CB: GlobalCell<Callback> = GlobalCell::new(Callback::None);
 static PREV_DIR: GlobalCell<Option<XString>> = GlobalCell::new(None);
 static FILETYPE_DETECT: GlobalCell<Option<bool>> = GlobalCell::new(None);
 static FILETYPE_PLUGIN: GlobalCell<Option<bool>> = GlobalCell::new(None);

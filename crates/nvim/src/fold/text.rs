@@ -76,7 +76,7 @@ pub(crate) fn get_foldtext(
         DID_EMSG.set(0);
     }
     let win = window;
-    if win.read().w_onebuf_opt.wo_fdt.first_byte() != 0 {
+    if win.read().w_onebuf_opt.wo_fdt.is_set() {
         let level = foldinfo.fi_level.clamp(0, 21);
         let dashes = vec![b'-'; usize::try_from(level).unwrap_or(0)];
         set_vim_var_nr(Vv::Foldstart, VarNumber::from(lnum));

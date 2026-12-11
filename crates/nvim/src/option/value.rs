@@ -31,7 +31,16 @@ use crate::types::{
 use crate::types::{BoolVarValue, SPECIAL_VAR_NULL, TypVal, VarNumber};
 use crate::undo::curbuf_is_changed;
 
-use super::{OptSlot, get_option, is_option_hidden, option_has_type, with_option_default};
+use super::{
+    OPT_FLAG_EXPR, OptSlot, callback_from_option, get_option, is_option_hidden, option_takes_type,
+    with_option_default,
+};
+use crate::eval::encode::encode_tv2string;
+use crate::eval::typval::tv_clear;
+use crate::eval::userfunc::scriptlocal_funcname;
+use crate::lua::executor::funcref_description;
+use crate::option::defs::{LuaFn, OPT_VAL_TYPE_LUA};
+use crate::types::{Callback, OBJECT_TYPE_LUA_REF};
 
 /// The `Option<bool>` an option variable's tri-state word stands for: a
 /// negative word is "not set in this scope", and anything above 1 is true.
@@ -50,6 +59,7 @@ pub(crate) fn optval_type_name(type_0: OptValType) -> &'static CStr {
         OPT_VAL_TYPE_BOOLEAN => c"boolean",
         OPT_VAL_TYPE_NUMBER => c"number",
         OPT_VAL_TYPE_STRING => c"string",
+        OPT_VAL_TYPE_LUA => c"function",
         _ => unreachable!("option value type {type_0}"),
     }
 }
@@ -67,6 +77,7 @@ impl ::core::fmt::Display for OptVal {
             }),
             OptVal::Number(n) => write!(f, "{n}"),
             OptVal::String(text) => write!(f, "\"{}\"", msg_bytes(text.as_bytes())),
+            OptVal::Lua(func) => f.write_str(&lua_description(func, false)),
         }
     }
 }
@@ -111,6 +122,12 @@ impl OptVal {
             OptVal::String(text) => {
                 rettv.write_string(Some(ThinCString::from(text.into_xstring())));
             }
+            // A Lua callback has no Vimscript spelling: Vimscript is shown
+            // what `:map` shows for one.
+            OptVal::Lua(func) => {
+                let text = lua_description(&func, true);
+                rettv.write_string(Some(ThinCString::from_bytes(text.as_bytes())));
+            }
             OptVal::Nil => {}
         }
         rettv
@@ -129,7 +146,76 @@ impl OptVal {
             },
             OptVal::Number(n) => Object::Integer(n),
             OptVal::String(text) => Object::string(ApiString::from_xstring(text.into_xstring())),
+            OptVal::Lua(func) => Object::LuaRef(func.into_raw()),
         }
+    }
+
+    /// The value as the `OptionSet` autocommand and the UI are told it: a
+    /// Lua function becomes its `<Lua N: file:line>` description, which
+    /// neither can hold a reference to -- upstream's `optval_snapshot`.
+    pub(crate) fn snapshot(&self) -> OptVal {
+        match self {
+            OptVal::Lua(func) => OptVal::from_bytes(lua_description(func, true).as_bytes()),
+            other => other.clone(),
+        }
+    }
+}
+
+/// How a Lua function value reads in a message: `<Lua N: file:line>`, or
+/// without the reference number when `show_ref` is false (a reference is new
+/// on every read, so `:set opt?` leaves it out).
+pub(crate) fn lua_description(func: &LuaFn, show_ref: bool) -> String {
+    match funcref_description(func.get(), show_ref) {
+        Some(text) => String::from_utf8_lossy(text.as_bytes()).into_owned(),
+        None if show_ref => format!("<Lua {}>", func.get()),
+        None => "<Lua>".to_string(),
+    }
+}
+
+/// A callback option's value as the callback it holds reads back --
+/// upstream's `opt_from_callback`: a Lua function itself, a function's name,
+/// a partial as the `function('F', [args])` that makes it again, an
+/// expression as its text, and no callback as the empty string.
+pub(crate) fn opt_from_callback(cb: &Callback) -> OptVal {
+    match cb {
+        Callback::Lua(reference) => OptVal::Lua(LuaFn::new_ref(*reference)),
+        Callback::Expr(expr) => OptVal::from_bytes(expr.as_bytes()),
+        Callback::Funcref(name) => OptVal::from_bytes(name.as_bytes()),
+        Callback::Partial(_) => {
+            // With its bound arguments, so that the value round-trips.
+            let mut tv = TypVal::Unknown;
+            cb.put(&mut tv);
+            let text = encode_tv2string(&tv);
+            tv_clear(&mut tv);
+            OptVal::from_bytes(text.as_bytes())
+        }
+        Callback::None => OptVal::static_string(c""),
+    }
+}
+
+/// The callback a callback option's value names -- upstream's
+/// `opt_to_callback`: a Lua function, a "func" option's function name or
+/// lambda (evaluated: user code), an "expr" option's expression with a
+/// `s:`/`<SID>` prefix resolved for the script setting it, and nothing for
+/// an empty value.
+///
+/// A value that names no function gives no callback; the set path parsed
+/// it before storing, so only a value already vetted reaches here.
+pub(crate) fn opt_to_callback(value: OptVal, is_expr: bool) -> Callback {
+    match value {
+        OptVal::Lua(func) => Callback::Lua(func.into_raw()),
+        OptVal::String(text) if !is_expr => callback_from_option(text.as_cstr())
+            .ok()
+            .flatten()
+            .unwrap_or(Callback::None),
+        OptVal::String(text) if !text.is_empty() => {
+            let expr = match scriptlocal_funcname(text.as_bytes()) {
+                Ok(Some(local)) => ThinCString::from(local),
+                _ => ThinCString::from_bytes(text.as_bytes()),
+            };
+            Callback::Expr(::core::mem::ManuallyDrop::new(expr))
+        }
+        _ => Callback::None,
     }
 }
 
@@ -157,10 +243,17 @@ pub(crate) fn slot_value(opt_idx: OptIndex, slot: OptSlot) -> OptVal {
         OptSlot::String(var) => {
             var.with_bytes(|bytes| OptVal::from_xstring(XString::from_bytes(bytes)))
         }
+        // A second owner, rendered once the holder is let go of.
+        OptSlot::Callback(var) => {
+            let mut cb = var.get();
+            let value = opt_from_callback(&cb);
+            cb.clear();
+            value
+        }
     };
     // The C read the row's declared type and stamped it on the payload; the
     // slot answers the same thing, so this is where the two are tied.
-    debug_assert!(value.is_nil() || option_has_type(opt_idx, value.kind()));
+    debug_assert!(value.is_nil() || option_takes_type(opt_idx, value.kind()));
     value
 }
 
@@ -191,7 +284,7 @@ pub(crate) struct Replaced {
 /// there -- the setter's own, so that whatever runs before it is put back
 /// or dropped cannot free it.
 pub(crate) fn replace_slot(opt_idx: OptIndex, slot: OptSlot, value: OptVal) -> Replaced {
-    debug_assert!(option_has_type(opt_idx, value.kind()));
+    debug_assert!(option_takes_type(opt_idx, value.kind()));
     if let OptSlot::String(var) = slot {
         let OptVal::String(text) = value else {
             unreachable!("an option's slot is not the type its value is")
@@ -228,8 +321,14 @@ pub(crate) fn restore_slot(opt_idx: OptIndex, slot: OptSlot, old: Replaced) {
 /// Write `value` into the option variable `slot` names, dropping what it
 /// held.
 pub(crate) fn write_slot(opt_idx: OptIndex, slot: OptSlot, value: OptVal) {
-    debug_assert!(option_has_type(opt_idx, value.kind()));
+    debug_assert!(option_takes_type(opt_idx, value.kind()));
     match (slot, value) {
+        // The callback is made first -- a lambda is evaluated, which is user
+        // code -- and only then stored, the old one released after.
+        (OptSlot::Callback(var), value) => {
+            let is_expr = get_option(opt_idx).flags & OPT_FLAG_EXPR != 0;
+            var.set(opt_to_callback(value, is_expr));
+        }
         (OptSlot::Boolean(var), OptVal::Boolean(boolean)) => {
             var.set(boolean.map_or(-1, c_int::from));
         }
@@ -247,6 +346,10 @@ pub(crate) fn object_as_optval(o: Object) -> Option<OptVal> {
         OBJECT_TYPE_BOOLEAN => OptVal::Boolean(o.as_boolean()),
         OBJECT_TYPE_INTEGER => OptVal::Number(o.as_integer().expect("the tag says Integer")),
         OBJECT_TYPE_STRING => OptVal::string(o.into_string().expect("the tag says String")),
+        OBJECT_TYPE_LUA_REF => match o {
+            Object::LuaRef(reference) => OptVal::Lua(LuaFn::adopt(reference)),
+            _ => unreachable!("the tag says LuaRef"),
+        },
         _ => return None,
     })
 }

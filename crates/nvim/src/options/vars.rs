@@ -16,13 +16,10 @@ use crate::global_cell::{CellFields, Field, GlobalCell, field};
 use crate::memory::XString;
 use crate::option::vars::option_defaults_set;
 use crate::optionstr::empty_option;
-use crate::types::OptInt;
+use crate::types::{Callback, OptInt};
 
 // Which field of [`Options`] one option's global value is: a [`Field`]
-// selector, the shape every one-cell record in the editor names its fields
-// with. The option table holds one per row, in place of the address its
-// `var` used to be, and `crate::option::scope` is what turns it into a read
-// or a write.
+// selector, which the option table holds one of per row.
 
 /// A boolean option's global value.
 pub(crate) type BoolOpt = Field<Options, bool>;
@@ -54,6 +51,22 @@ macro_rules! copy_selector {
 
 copy_selector!(BoolOpt, bool);
 copy_selector!(NumOpt, OptInt);
+
+/// A callback option's global value: upstream's `Callback p_xx`.
+pub(crate) type CbOpt = Field<Options, Callback>;
+
+/// The two primitives; the rest of the accessors are `option::vars`'.
+impl CbOpt {
+    /// `f` over the callback, borrowed that long. `f` runs no user code.
+    pub(crate) fn with<R>(self, f: impl FnOnce(&Callback) -> R) -> R {
+        OPTIONS.with_at(self, f)
+    }
+
+    /// Store `value` and answer what was there.
+    pub(crate) fn swap(self, value: Callback) -> Callback {
+        OPTIONS.replace_at(self, value)
+    }
+}
 
 /// A global string option that owns nothing is one of two upstream states,
 /// and which one depends on *when* it is asked.
@@ -306,6 +319,8 @@ macro_rules! options {
 /// The reader for one field, whose shape follows the field's type: a number
 /// or a boolean is answered, a string is projected into a closure.
 macro_rules! reader {
+    // A callback is read through its selector (`CbOpt`, in `option::vars`).
+    ($(#[$doc:meta])* CbOpt, $sel:ident, $field:ident, $ty:ty) => {};
     ($(#[$doc:meta])* StrOpt, $sel:ident, $field:ident, $ty:ty) => {
         $(#[$doc])*
         ///
@@ -313,14 +328,9 @@ macro_rules! reader {
         /// when it returns. [`StrOpt::get`] on the selector is the copy, for
         /// a value that has to outlive the call.
         ///
-        /// **It is not free.** Handing out a `&CStr` means finding the
-        /// value's NUL, so this walks the string; upstream's `char *` was
-        /// already measured. A caller in a loop that only wants the first
-        /// byte, or "does this option hold anything", wants
-        /// [`StrOpt::first_byte`] or [`StrOpt::is_unset`] on the selector
-        /// instead -- both constant time.
-        ///
-        /// `pub(crate)`, as every reader is: see the number reader below.
+        /// **It is not free**: handing out a `&CStr` walks the string. A
+        /// caller in a loop wants [`StrOpt::first_byte`] or
+        /// [`StrOpt::is_unset`] on the selector -- both constant time.
         #[allow(dead_code, reason = "a table declares a reader per row")]
         #[inline(always)]
         pub(crate) fn $field<R>(f: impl FnOnce(&CStr) -> R) -> R {
@@ -340,14 +350,9 @@ macro_rules! reader {
         ///
         /// The cheap accessor: one load, no selector in the way.
         ///
-        /// `pub(crate)`, and allowed to go unused because a table declares
-        /// a reader per row whether or not the tree has a caller for that
-        /// row today. Not `pub`: an `#[inline]` item reachable from outside
-        /// the crate exports every static its body names, and an exported
-        /// static is read through the GOT -- one more load at each of the
-        /// thousands of option reads. The unit suite writes options through
-        /// the selector, whose accessors go through [`Field`] and stay out
-        /// of that rule.
+        /// Not `pub`: an `#[inline]` item reachable from outside the crate
+        /// exports every static its body names, read through the GOT then.
+        /// The unit suite writes options through the selector instead.
         #[allow(dead_code, reason = "a table declares a reader per row")]
         #[inline(always)]
         pub(crate) fn $field() -> $ty {
@@ -421,7 +426,7 @@ options! {
         /// `'channel'`.
         p_channel: OptInt = 0, P_CHANNEL: NumOpt;
         /// `'charconvert'`.
-        p_ccv: Option<XString> = None, P_CCV: StrOpt;
+        p_ccv: Callback = Callback::None, P_CCV: CbOpt;
         /// `'chistory'`.
         p_chi: OptInt = 0, P_CHI: NumOpt;
         /// `'cindent'`.
@@ -449,7 +454,7 @@ options! {
         /// `'complete'`.
         p_cpt: Option<XString> = None, P_CPT: StrOpt;
         /// `'completefunc'`.
-        p_cfu: Option<XString> = None, P_CFU: StrOpt;
+        p_cfu: Callback = Callback::None, P_CFU: CbOpt;
         /// `'completeitemalign'`.
         p_cia: Option<XString> = None, P_CIA: StrOpt;
         /// `'completeopt'`.
@@ -473,7 +478,7 @@ options! {
         /// `'diffanchors'`.
         p_dia: Option<XString> = None, P_DIA: StrOpt;
         /// `'diffexpr'`.
-        p_dex: Option<XString> = None, P_DEX: StrOpt;
+        p_dex: Callback = Callback::None, P_DEX: CbOpt;
         /// `'diffopt'`.
         p_dip: Option<XString> = None, P_DIP: StrOpt;
         /// `'digraph'`.
@@ -523,7 +528,7 @@ options! {
         /// `'fillchars'`.
         p_fcs: Option<XString> = None, P_FCS: StrOpt;
         /// `'findfunc'`.
-        p_ffu: Option<XString> = None, P_FFU: StrOpt;
+        p_ffu: Callback = Callback::None, P_FFU: CbOpt;
         /// `'fixendofline'`.
         p_fixeol: bool = false, P_FIXEOL: BoolOpt;
         /// `'foldclose'`.
@@ -535,7 +540,7 @@ options! {
         /// `'follow'`.
         p_follow: bool = false, P_FOLLOW: BoolOpt;
         /// `'formatexpr'`.
-        p_fex: Option<XString> = None, P_FEX: StrOpt;
+        p_fex: Callback = Callback::None, P_FEX: CbOpt;
         /// `'formatlistpat'`.
         p_flp: Option<XString> = None, P_FLP: StrOpt;
         /// `'formatoptions'`.
@@ -585,11 +590,11 @@ options! {
         /// `'include'`.
         p_inc: Option<XString> = None, P_INC: StrOpt;
         /// `'includeexpr'`.
-        p_inex: Option<XString> = None, P_INEX: StrOpt;
+        p_inex: Callback = Callback::None, P_INEX: CbOpt;
         /// `'incsearch'`.
         p_is: bool = false, P_IS: BoolOpt;
         /// `'indentexpr'`.
-        p_inde: Option<XString> = None, P_INDE: StrOpt;
+        p_inde: Callback = Callback::None, P_INDE: CbOpt;
         /// `'indentkeys'`.
         p_indk: Option<XString> = None, P_INDK: StrOpt;
         /// `'infercase'`.
@@ -693,9 +698,9 @@ options! {
         /// `'nrformats'`.
         p_nf: Option<XString> = None, P_NF: StrOpt;
         /// `'omnifunc'`.
-        p_ofu: Option<XString> = None, P_OFU: StrOpt;
+        p_ofu: Callback = Callback::None, P_OFU: CbOpt;
         /// `'operatorfunc'`.
-        p_opfunc: Option<XString> = None, P_OPFUNC: StrOpt;
+        p_opfunc: Callback = Callback::None, P_OPFUNC: CbOpt;
         /// `'packlockfile'`.
         p_plf: Option<XString> = None, P_PLF: StrOpt;
         /// `'packpath'`.
@@ -705,7 +710,7 @@ options! {
         /// `'paste'`.
         p_paste: bool = false, P_PASTE: BoolOpt;
         /// `'patchexpr'`.
-        p_pex: Option<XString> = None, P_PEX: StrOpt;
+        p_pex: Callback = Callback::None, P_PEX: CbOpt;
         /// `'patchmode'`.
         p_pm: Option<XString> = None, P_PM: StrOpt;
         /// `'path'`.
@@ -729,7 +734,7 @@ options! {
         /// `'pyxversion'`.
         p_pyx: OptInt = 0, P_PYX: NumOpt;
         /// `'quickfixtextfunc'`.
-        p_qftf: Option<XString> = None, P_QFTF: StrOpt;
+        p_qftf: Callback = Callback::None, P_QFTF: CbOpt;
         /// `'quoteescape'`.
         p_qe: Option<XString> = None, P_QE: StrOpt;
         /// `'readonly'`.
@@ -867,7 +872,7 @@ options! {
         /// `'tagcase'`.
         p_tc: Option<XString> = None, P_TC: StrOpt;
         /// `'tagfunc'`.
-        p_tfu: Option<XString> = None, P_TFU: StrOpt;
+        p_tfu: Callback = Callback::None, P_TFU: CbOpt;
         /// `'taglength'`.
         p_tl: OptInt = 0, P_TL: NumOpt;
         /// `'tagrelative'`.
@@ -889,7 +894,7 @@ options! {
         /// `'thesaurus'`.
         p_tsr: Option<XString> = None, P_TSR: StrOpt;
         /// `'thesaurusfunc'`.
-        p_tsrfu: Option<XString> = None, P_TSRFU: StrOpt;
+        p_tsrfu: Callback = Callback::None, P_TSRFU: CbOpt;
         /// `'tildeop'`.
         p_to: bool = false, P_TO: BoolOpt;
         /// `'timeout'`.

@@ -8,13 +8,10 @@
 
 use crate::cstr;
 use crate::env::expand_env;
-use crate::eval::callback_copy;
 use crate::file_search::{do_autocmd_dirchanged, vim_chdir};
 use crate::guard::Lock;
 use crate::memory::{ThinCString, XString};
 use crate::message::{emsg, msg};
-use crate::option::callback_from_option;
-use crate::optionstr::{OptString, did_set_optexpr};
 use crate::os::cshim::gettext;
 use crate::os::fs::current_dir;
 use crate::path::pathcmp;
@@ -24,7 +21,7 @@ use crate::types::CmdIdx;
 use crate::types::vim::CD_CAUSE_MANUAL;
 use crate::window::{DirOwner, has_own_dir, prev_dir_of, set_own_dir, set_prev_dir};
 use crate::winlayer::TabPage;
-use crate::winlayer::{Buf, Win};
+use crate::winlayer::Win;
 use core::ffi::CStr;
 use core::ffi::{c_int, c_uint};
 
@@ -34,51 +31,28 @@ use crate::eval::typval::{
 
 use crate::eval::typval::CopyWalk;
 use crate::eval::{callback_call, set_ref_in_callback};
-use crate::ex_docmd::{FFU_CB, PREV_DIR};
+use crate::ex_docmd::PREV_DIR;
 use crate::ex_getln::allbuf_locked;
 
 use crate::fileio::shorten_fnames;
 use crate::input::state::KEY_TYPED;
-use crate::message::{E_FAILED, E_INVALID_RETURN_TYPE_FROM_FINDFUNC, E_INVARG};
-use crate::option::vars::{p_cdh, p_ffu, p_verbose};
+use crate::message::{E_FAILED, E_INVALID_RETURN_TYPE_FROM_FINDFUNC};
+use crate::option::vars::{P_FFU, p_cdh, p_verbose};
 use crate::os::state::LAST_CHDIR_REASON;
 use crate::runtime::state::CURRENT_SCTX;
 
 use crate::message_fmt::msg_cstr;
 
-use crate::option::{cpo_has, install_buf_callback, option_last_set};
+use crate::option::{cpo_has, get_findfunc, option_last_set};
 
 use crate::options::OPT_FINDFUNC;
 
-use crate::option::defs::{CpoFlag, OptError, OptSet, OptionSetFlags};
+use crate::option::defs::CpoFlag;
 use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, BoolVarValue, CD_SCOPE_GLOBAL, CD_SCOPE_TABPAGE,
-    CD_SCOPE_WINDOW, Callback, CdScope, ExArg, Failed, OptInt, ScriptCtx, TypVal, VAR_LIST,
-    VAR_STRING, VAR_UNKNOWN,
+    CD_SCOPE_WINDOW, CdScope, ExArg, Failed, OptInt, ScriptCtx, TypVal, VAR_LIST, VAR_STRING,
+    VAR_UNKNOWN,
 };
-
-/// A copy of the buffer-local 'findfunc' callback if the option is set
-/// there, and of the global one otherwise. A copy, because calling it runs
-/// user code, which may set the option again.
-fn findfunc_callback() -> Callback {
-    let mut cb = Callback::None;
-    let buf = Buf::current();
-    if buf.read().b_p_ffu.first_byte() != 0 {
-        callback_copy(&mut cb, &buf.read().b_ffu_cb);
-    } else {
-        FFU_CB.with(|global| callback_copy(&mut cb, global));
-    }
-    cb
-}
-
-/// Replace `slot` with the callback `value` names: cleared for an empty
-/// value, left alone (and `Err`) for one that names none.
-fn set_callback_from_option(slot: &mut Callback, value: Option<Callback>) {
-    callback_free(slot);
-    if let Some(cb) = value {
-        *slot = cb;
-    }
-}
 
 /// Call 'findfunc' with the pattern, and answer the List it returned.
 ///
@@ -94,7 +68,7 @@ pub(crate) fn call_findfunc(pat: &[u8], cmdcomplete: BoolVarValue) -> Option<Lis
     // Errors are reported against the script that *set* the option, not
     // against whatever is running now.
     CURRENT_SCTX.set(option_last_set(OPT_FINDFUNC));
-    let mut cb = findfunc_callback();
+    let mut cb = get_findfunc();
     let mut rettv = TV_INITIAL_VALUE;
     rettv.write_empty(VAR_UNKNOWN);
     let called = callback_call(&cb, &args, &mut rettv) == Ok(true);
@@ -161,41 +135,10 @@ pub(crate) fn findfunc_find_file(findarg: &[u8], count: c_int) -> Option<ThinCSt
     None
 }
 
-/// 'findfunc' changed: recompile the callback, and shorten a
-/// script-local function name to its `<SNR>` form.
-///
-/// The generated option table holds it as an `opt_did_set_cb` fn pointer.
-pub fn did_set_findfunc(args: &mut OptSet) -> Result<(), OptError> {
-    let buf = args.os_buf;
-    let parsed = if args.os_flags.has(OptionSetFlags::LOCAL) {
-        let value = buf.read().b_p_ffu.get();
-        callback_from_option(value.as_cstr())
-            .map(|cb| set_callback_from_option(&mut buf.edit().b_ffu_cb, cb))
-    } else {
-        // Parsed before the slot is lent: the parse evaluates an
-        // expression, which may read the option's callback.
-        let parsed = p_ffu(callback_from_option);
-        parsed.map(|cb| {
-            FFU_CB.with_mut(|slot| set_callback_from_option(slot, cb));
-            // Setting it globally without `:setglobal` clears the local
-            // one.
-            if !args.os_flags.has(OptionSetFlags::GLOBAL) {
-                install_buf_callback(buf.edit().map(|b| &mut b.b_ffu_cb), None);
-            }
-        })
-    };
-    if parsed.is_err() {
-        return Err((E_INVARG).into());
-    }
-    // A script-local function name is shortened to its `<SNR>` form, as
-    // 'operatorfunc' and the other expression options are.
-    did_set_optexpr(args)
-}
-
 /// Mark what the global 'findfunc' callback holds, for the garbage
 /// collector.
 pub fn set_ref_in_findfunc(copy_id: c_int) -> bool {
-    FFU_CB.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
+    P_FFU.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
 }
 
 /// A copy of the directory a global `:cd -` goes back to.

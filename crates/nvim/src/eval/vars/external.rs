@@ -17,9 +17,12 @@ use crate::eval::Parsed;
 use core::ffi::c_int;
 
 use super::*;
+use crate::eval::callback_call;
 use crate::eval::typval::{ListRef, NumBuf};
+use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear, tv_get_number_chk};
 use crate::guard::Suppress;
 use crate::narrow::number_as_int;
+use crate::option::vars::{CbOpt, P_CCV, P_DEX, P_PEX};
 use crate::types::Failed;
 
 /// Publish the `v:` strings an expression is meant to read.
@@ -64,9 +67,9 @@ pub(crate) fn eval_charconvert(
     ]);
     CURRENT_SCTX.set(option_last_set(OPT_CHARCONVERT));
 
-    // A copy: the expression may set the option and free its text.
-    let expr = p_ccv(XString::from_cstr);
-    let err = eval_to_bool(&expr, true) != Ok(false);
+    // A failed call, or a non-zero answer, is a failed conversion.
+    let err = call_global_callback(P_CCV)
+        .is_none_or(|answer| !matches!(tv_get_number_chk(&answer), Ok(0)));
 
     clear_vim_var_strings(&VARS);
     CURRENT_SCTX.set(saved_sctx);
@@ -87,8 +90,7 @@ pub fn eval_diff(origfile: &CStr, newfile: &CStr, outfile: &CStr) {
     ]);
     CURRENT_SCTX.set(option_last_set(OPT_DIFFEXPR));
 
-    // A copy: the expression may set the option and free its text.
-    drop(eval_expr_ext(&p_dex(XString::from_cstr), true));
+    drop(call_global_callback(P_DEX));
 
     clear_vim_var_strings(&VARS);
     CURRENT_SCTX.set(saved_sctx);
@@ -106,11 +108,38 @@ pub fn eval_patch(origfile: &CStr, difffile: &CStr, outfile: &CStr) {
     ]);
     CURRENT_SCTX.set(option_last_set(OPT_PATCHEXPR));
 
-    // A copy: the expression may set the option and free its text.
-    drop(eval_expr_ext(&p_pex(XString::from_cstr), true));
+    drop(call_global_callback(P_PEX));
 
     clear_vim_var_strings(&VARS);
     CURRENT_SCTX.set(saved_sctx);
+}
+
+/// Call the callback a global "expr" option holds ('charconvert',
+/// 'diffexpr', 'patchexpr'), with no arguments: its answer, `None` when the
+/// call failed. A second owner is called -- the callback may set the
+/// option and free the option's own.
+fn call_global_callback(option: CbOpt) -> Option<OwnedTv> {
+    let mut callback = option.get();
+    let mut tv = TV_INITIAL_VALUE;
+    let ran = callback_call(&callback, &[], &mut tv) == Ok(true);
+    callback.clear();
+    ran.then(|| OwnedTv(tv))
+}
+
+/// A call's answer, cleared when it drops.
+struct OwnedTv(TypVal);
+
+impl ::core::ops::Deref for OwnedTv {
+    type Target = TypVal;
+    fn deref(&self) -> &TypVal {
+        &self.0
+    }
+}
+
+impl Drop for OwnedTv {
+    fn drop(&mut self) {
+        tv_clear(&mut self.0);
+    }
 }
 
 /// Evaluate the `expr:` part of `'spellsuggest'` over `badword`, which the

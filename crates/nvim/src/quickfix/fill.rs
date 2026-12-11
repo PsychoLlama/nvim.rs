@@ -28,6 +28,7 @@ use crate::guard::Lock;
 use crate::memline::{MlFlags, ml_append_bytes};
 use crate::memory::XString;
 use crate::option::defs::OptionSetFlags;
+use crate::option::vars::P_QFTF;
 use crate::os::fs::current_dir;
 use crate::path::tail_index;
 use crate::types::Handle;
@@ -233,7 +234,7 @@ fn call_qftf_func(qfl: Qfl, qf_winid: c_int, start_idx: c_int, end_idx: c_int) -
     let mut cb = if qfl.read().text_func.is_set() {
         qfl.read().text_func.duplicate()
     } else {
-        QFTF_CB.with(Callback::duplicate)
+        P_QFTF.get()
     };
     if !cb.is_set() {
         return None;

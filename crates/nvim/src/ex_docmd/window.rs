@@ -50,7 +50,7 @@ use crate::message::state::{MSG_COL, MSG_SCROLL};
 use crate::message::{E_INVARG, E_INVARG2, E_INVCMD, E_INVRANGE, E_SCREENMODE};
 use crate::message::{emsg, msg_display, msg_ext_set_kind, msg_putchar, msg_start};
 use crate::normal::do_check_scrollbind;
-use crate::option::get_findfunc;
+use crate::option::findfunc_is_set;
 use crate::option::vars::p_pvh;
 use crate::os::cshim::gettext;
 use crate::os::input::os_breakcheck;
@@ -217,7 +217,7 @@ fn reset_binding(win: Win) {
 
 /// `:sfind`/`:tabfind`: resolve the argument to a file name.
 fn find_file(arg: &[u8], count: c_int) -> Option<ThinCString> {
-    if !get_findfunc().is_empty() {
+    if findfunc_is_set() {
         return findfunc_find_file(arg, count);
     }
     find_nth_file_in_path(arg, FileNameOpts::MESS, 1).map(ThinCString::from)

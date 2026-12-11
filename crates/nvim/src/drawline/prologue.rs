@@ -173,7 +173,7 @@ impl LineSetup {
     /// against, plus "nothing found yet" for the rest.
     fn new(window: Win, wlv: &WinLineVars, concealed: bool) -> Self {
         let has_fold = wlv.foldinfo.fi_level != 0 && wlv.foldinfo.fi_lines > 0;
-        let has_foldtext = has_fold && window.read().w_onebuf_opt.wo_fdt.first_byte() != 0;
+        let has_foldtext = has_fold && window.read().w_onebuf_opt.wo_fdt.is_set();
         LineSetup {
             // First, because `win_hl_attr` hands out attribute ids in the
             // order it is asked for them.

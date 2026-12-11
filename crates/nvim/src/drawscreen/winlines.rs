@@ -19,7 +19,6 @@ use crate::narrow::as_index;
 use crate::narrow::number_as_u16;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
-use crate::optionstr::OptString;
 use crate::types::WLine;
 use crate::winlayer::Buf;
 use crate::winlayer::Win;
@@ -328,8 +327,8 @@ fn draw_one_line(
 
         // Spell checking only applies to real buffer text: a concealed line
         // or a fold whose 'foldtext' replaces it has none.
-        let display_buf_line = !concealed
-            && (foldinfo.fi_lines == 0 || window.read().w_onebuf_opt.wo_fdt.first_byte() == 0);
+        let display_buf_line =
+            !concealed && (foldinfo.fi_lines == 0 || !window.read().w_onebuf_opt.wo_fdt.is_set());
 
         let mut zero_spv = SpellVars::default();
         let spv_arg: &mut SpellVars = if display_buf_line {

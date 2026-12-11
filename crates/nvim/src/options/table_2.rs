@@ -289,8 +289,7 @@ pub(super) const PART: [VimOption; 78] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: GLOBAL | BUF,
         scope_idx: scope_idx(GLOBAL_OPT_FINDFUNC, WIN_OPT_INVALID, BUF_OPT_FINDFUNC),
-        var: OptVar::String(P_FFU),
-        opt_did_set_cb: Some(did_set_findfunc),
+        var: OptVar::Callback(P_FFU),
         def_val: string(c""),
         ..BLANK
     },
@@ -471,7 +470,6 @@ pub(super) const PART: [VimOption; 78] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_FOLDTEXT, BUF_OPT_INVALID),
-        opt_did_set_cb: Some(did_set_optexpr),
         def_val: string(c"foldtext()"),
         ..BLANK
     },
@@ -492,8 +490,7 @@ pub(super) const PART: [VimOption; 78] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_FORMATEXPR),
-        var: OptVar::String(P_FEX),
-        opt_did_set_cb: Some(did_set_optexpr),
+        var: OptVar::Callback(P_FEX),
         def_val: string(c""),
         ..BLANK
     },
@@ -868,8 +865,7 @@ pub(super) const PART: [VimOption; 78] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_INCLUDEEXPR),
-        var: OptVar::String(P_INEX),
-        opt_did_set_cb: Some(did_set_optexpr),
+        var: OptVar::Callback(P_INEX),
         def_val: string(c""),
         ..BLANK
     },
@@ -891,8 +887,7 @@ pub(super) const PART: [VimOption; 78] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_INDENTEXPR),
-        var: OptVar::String(P_INDE),
-        opt_did_set_cb: Some(did_set_optexpr),
+        var: OptVar::Callback(P_INDE),
         def_val: string(c""),
         ..BLANK
     },

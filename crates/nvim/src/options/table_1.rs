@@ -469,8 +469,7 @@ pub(super) const PART: [VimOption; 77] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_CHARCONVERT, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::String(P_CCV),
-        opt_did_set_cb: Some(did_set_optexpr),
+        var: OptVar::Callback(P_CCV),
         def_val: string(c""),
         ..BLANK
     },
@@ -670,8 +669,7 @@ pub(super) const PART: [VimOption; 77] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_COMPLETEFUNC),
-        var: OptVar::String(P_CFU),
-        opt_did_set_cb: Some(did_set_completefunc),
+        var: OptVar::Callback(P_CFU),
         def_val: string(c""),
         ..BLANK
     },
@@ -907,8 +905,7 @@ pub(super) const PART: [VimOption; 77] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_DIFFEXPR, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::String(P_DEX),
-        opt_did_set_cb: Some(did_set_optexpr),
+        var: OptVar::Callback(P_DEX),
         def_val: string(c""),
         ..BLANK
     },

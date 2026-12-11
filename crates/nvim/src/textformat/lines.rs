@@ -7,9 +7,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::eval_expr_option_number;
 use crate::indent::SIN_CHANGED;
 use crate::mbyte::Codepoint;
-use crate::narrow::number_as_int;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win, windows};
 use core::ffi::{c_int, c_long};
@@ -20,10 +20,9 @@ use crate::change::del_bytes;
 use crate::charset::getwhitecols_curline;
 use crate::cursor::{check_cursor, coladvance, dec_cursor, gchar_cursor, get_cursor_line_len};
 use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later};
-use crate::eval::eval_to_number;
 use crate::eval::vars::{set_vim_var_char, set_vim_var_nr, set_vim_var_string};
 use crate::ex_docmd::cmdmod_has;
-use crate::guard::{Lock, Script};
+use crate::guard::Script;
 use crate::indent::{
     get_expr_indent, get_indent, get_indent_lnum, get_lisp_indent, get_number_indent, set_indent,
 };
@@ -41,7 +40,6 @@ use crate::option::defs::OptionSetFlags;
 use crate::option::vars::{P_SMD, p_smd};
 use crate::option::was_set_insecurely;
 use crate::options::OPT_FORMATEXPR;
-use crate::optionstr::OptString;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::size_t;
 use crate::search::check_linecomment;
@@ -140,15 +138,17 @@ pub(crate) fn fex_format(lnum: LineNr, count: c_long, c: c_int) -> c_int {
     set_vim_var_nr(Vv::Count, count as VarNumber);
     set_vim_var_char(Key::from_code(Codepoint::new(c)));
 
-    // Copy it: the option can be changed while it is running.
-    let fex = Buf::current().read().b_p_fex.get();
     // Errors go against the script that set `'formatexpr'`.
     let script_ctx =
         Script::context(Buf::current().read().b_p_script_ctx[BUF_OPT_FORMATEXPR as usize]);
-    let r = {
-        let _sandboxed = use_sandbox.then(Lock::sandbox);
-        number_as_int(eval_to_number(&fex, true))
-    };
+    // 'formatexpr' may change the buffer, so it runs without the text lock;
+    // the helper calls a copy, since the option can be changed meanwhile.
+    let mut callback = Buf::current().read().b_p_fex.duplicate();
+    // A failed call is upstream's -1: non-zero, so the internal formatting
+    // runs after all.
+    let r = eval_expr_option_number(&callback, use_sandbox).unwrap_or(-1);
+    callback.clear();
+
     set_vim_var_string(Vv::Char, None);
     drop(script_ctx);
     r
@@ -165,7 +165,7 @@ fn paragraph_indent(first_line: LineNr) -> c_int {
     } else if Buf::current().b_p_lisp() != 0 {
         get_lisp_indent()
     } else if cindent_on() {
-        if c_int::from(Buf::current().read().b_p_inde.first_byte()) != 0 {
+        if Buf::current().read().b_p_inde.is_set() {
             get_expr_indent()
         } else {
             get_c_indent()

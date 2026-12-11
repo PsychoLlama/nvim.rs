@@ -27,8 +27,7 @@ use core::ffi::c_int;
 /// not `'paste'`.
 pub(crate) fn cindent_on() -> bool {
     // The cheaper tests are kept in front, as upstream has them.
-    !p_paste()
-        && (Buf::current().b_p_cin() != 0 || !Buf::current().read().b_p_inde.bytes().is_empty())
+    !p_paste() && (Buf::current().b_p_cin() != 0 || Buf::current().read().b_p_inde.is_set())
 }
 
 /// Which prefix of a 'cinkeys' item this call is asking about.
@@ -66,7 +65,7 @@ pub fn in_cinkeys(keytyped: Key, when: u8, line_is_empty: bool) -> bool {
     // A copy: the walk reads lines (and probes one in place), which the
     // buffer's read would refuse.
     let held = buf.read();
-    let look: Vec<u8> = if !held.b_p_inde.bytes().is_empty() {
+    let look: Vec<u8> = if held.b_p_inde.is_set() {
         held.b_p_indk.bytes()
     } else {
         held.b_p_cink.bytes()
@@ -324,7 +323,7 @@ fn word_matches(
 
 /// Reindent the current line with 'indentexpr' or the C indent.
 pub fn do_c_expr_indent() {
-    if !Buf::current().read().b_p_inde.bytes().is_empty() {
+    if Buf::current().read().b_p_inde.is_set() {
         fixthisline(Indenter::Expr);
     } else {
         fixthisline(Indenter::C);

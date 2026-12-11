@@ -26,7 +26,8 @@ use crate::global_cell::GlobalCell;
 use crate::memory::XString;
 use crate::optionstr::BreakAt;
 use crate::os::libc::uint8_t;
-use crate::types::OptInt;
+use crate::types::{Callback, OptInt};
+
 use core::ffi::c_uint;
 
 /// The encoding a file with no 'fileencodings' match is read as; set once
@@ -75,4 +76,25 @@ pub(crate) fn option_defaults_set() -> bool {
 /// after `set_options_default`.
 pub(crate) fn mark_option_defaults_set() {
     OPTION_DEFAULTS_SET.set(true);
+}
+
+/// A callback option's global value -- 'operatorfunc', 'foldexpr', … --
+/// as the record holds it: the `Callback` its value names.
+///
+/// The callback is the record's own: a read is a borrow for the length of a
+/// closure or a second owner ([`get`](CbOpt::get)), and a write moves the
+/// old one out to be released once the record is let go of. Never call the
+/// callback through the borrow -- that runs user code, which may set the
+/// option -- but call a [`get`](CbOpt::get) copy.
+impl CbOpt {
+    /// Whether the option names a callback: upstream's `p_xx.type !=
+    /// kCallbackNone`.
+    pub(crate) fn is_set(self) -> bool {
+        self.with(Callback::is_set)
+    }
+
+    /// A second owner of the callback, to call or keep past the borrow.
+    pub(crate) fn get(self) -> Callback {
+        self.with(Callback::duplicate)
+    }
 }

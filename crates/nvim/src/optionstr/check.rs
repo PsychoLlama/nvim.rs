@@ -109,7 +109,7 @@ pub(crate) fn illegal_char_after_chr(c: c_int) -> OptError {
 /// value a fresh buffer starts with is written once instead of patched up
 /// on every `buf_copy_options`. A selector, not an address, so the list is
 /// checked against the fields' types and costs nothing to hold.
-pub const BUF_STRING_OPTIONS: [Field<Buffer, Option<XString>>; 58] = [
+pub const BUF_STRING_OPTIONS: [Field<Buffer, Option<XString>>; 50] = [
     field!(Buffer, b_p_bkc),
     field!(Buffer, b_p_bh),
     field!(Buffer, b_p_bt),
@@ -121,10 +121,6 @@ pub const BUF_STRING_OPTIONS: [Field<Buffer, Option<XString>>; 58] = [
     field!(Buffer, b_p_cms),
     field!(Buffer, b_p_cot),
     field!(Buffer, b_p_cpt),
-    field!(Buffer, b_p_cfu),
-    field!(Buffer, b_p_ofu),
-    field!(Buffer, b_p_tfu),
-    field!(Buffer, b_p_ffu),
     field!(Buffer, b_p_fenc),
     field!(Buffer, b_p_ff),
     field!(Buffer, b_p_ft),
@@ -133,11 +129,8 @@ pub const BUF_STRING_OPTIONS: [Field<Buffer, Option<XString>>; 58] = [
     field!(Buffer, b_p_isk),
     field!(Buffer, b_p_def),
     field!(Buffer, b_p_inc),
-    field!(Buffer, b_p_inex),
-    field!(Buffer, b_p_inde),
     field!(Buffer, b_p_indk),
     field!(Buffer, b_p_fp),
-    field!(Buffer, b_p_fex),
     field!(Buffer, b_p_kp),
     field!(Buffer, b_p_lop),
     field!(Buffer, b_p_menc),
@@ -161,7 +154,6 @@ pub const BUF_STRING_OPTIONS: [Field<Buffer, Option<XString>>; 58] = [
     field!(Buffer, b_p_dict),
     field!(Buffer, b_p_dia),
     field!(Buffer, b_p_tsr),
-    field!(Buffer, b_p_tsrfu),
     field!(Buffer, b_p_lw),
     field!(Buffer, b_s.b_p_spc),
     field!(Buffer, b_s.b_p_spf),

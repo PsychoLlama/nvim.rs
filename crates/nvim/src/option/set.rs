@@ -61,12 +61,13 @@ use crate::ui::ui_call_option_set;
 use crate::window::{set_winbar, set_winbar_all};
 
 use super::{
-    OPT_FLAG_CURSWANT, OPT_FLAG_HL_ONLY, OPT_FLAG_REDR_ALL, OPT_FLAG_SECURE, OPT_FLAG_UI_OPTION,
-    OPT_SCOPE_BUF, OPT_SCOPE_WIN, Replaced, check_redraw, do_spelllang_source, do_syntax_autocmd,
-    get_varp, get_varp_scope, insecure_flag, is_option_hidden, mark_option_was_set,
-    option_has_scope, option_has_type, option_is_global_local, option_is_global_only,
-    option_scope_idx, option_var, replace_slot, restore_slot, set_option_last_set, slot_holds,
-    slot_value, tty_option_end, validate_and_prepare_option_value, write_slot,
+    OPT_FLAG_CURSWANT, OPT_FLAG_FUNC, OPT_FLAG_HL_ONLY, OPT_FLAG_REDR_ALL, OPT_FLAG_SECURE,
+    OPT_FLAG_UI_OPTION, OPT_SCOPE_BUF, OPT_SCOPE_WIN, Replaced, callback_from_option, check_redraw,
+    do_spelllang_source, do_syntax_autocmd, get_varp, get_varp_scope, insecure_flag,
+    is_option_hidden, mark_option_was_set, option_has_scope, option_has_type,
+    option_is_global_local, option_is_global_only, option_scope_idx, option_var, replace_slot,
+    restore_slot, set_option_last_set, slot_holds, slot_value, tty_option_end,
+    validate_and_prepare_option_value, write_slot,
 };
 
 /// Record where the option was just set, in every scope the flags name.
@@ -504,6 +505,19 @@ pub(crate) fn set_option(
         let mut args = OptSet::new(opt_idx, opt_flags, value);
         validate_and_prepare_option_value(&mut args)?;
         value = args.os_newval;
+        // A "func" option's string must name a function or be a lambda.
+        // Checked before the store, so that an invalid one leaves the old
+        // callback in place; parsing evaluates, so a dry run never gets
+        // here.
+        if let OptVal::String(text) = &value
+            && opt.flags & OPT_FLAG_FUNC != 0
+            && !text.is_empty()
+        {
+            match callback_from_option(text.as_cstr()) {
+                Ok(parsed) => parsed.into_iter().for_each(|mut cb| cb.clear()),
+                Err(_) => return Err(E_INVARG.into()),
+            }
+        }
     } else if let OptVal::String(text) = &value
         && !opt.schema.is_empty()
     {
@@ -528,20 +542,22 @@ pub(crate) fn set_option(
 
     // Copies of what the variables hold now, for the autocommand: it may
     // close the buffer they live in. A direct set fires none, and is shown
-    // nothing.
+    // nothing. A Lua function is shown as its description
+    // ([`OptVal::snapshot`]).
     let old_values = (!direct).then(|| {
+        let snapshot = |slot| slot_value(opt_idx, slot).snapshot();
         let varp_global = get_varp_scope(opt_idx, OptionSetFlags::GLOBAL);
-        let global = slot_value(opt_idx, varp_global);
+        let global = snapshot(varp_global);
         // An unset local value reads as the global one.
         let local = if is_opt_local_unset {
             global.clone()
         } else {
-            slot_value(opt_idx, get_varp_scope(opt_idx, OptionSetFlags::LOCAL))
+            snapshot(get_varp_scope(opt_idx, OptionSetFlags::LOCAL))
         };
         let used = if scope_local && is_opt_local_unset {
-            slot_value(opt_idx, get_varp(opt_idx))
+            snapshot(get_varp(opt_idx))
         } else {
-            slot_value(opt_idx, varp)
+            snapshot(varp)
         };
         OldValues {
             used,
@@ -549,7 +565,11 @@ pub(crate) fn set_option(
             local,
         }
     });
-    let new_value = if direct { OptVal::Nil } else { value.clone() };
+    let new_value = if direct {
+        OptVal::Nil
+    } else {
+        value.snapshot()
+    };
 
     let secure_saved = SECURE.get();
     // Secure mode for a value from a modeline, the sandbox or secure mode,

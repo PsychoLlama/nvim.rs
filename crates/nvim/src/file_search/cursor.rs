@@ -12,6 +12,8 @@
 use super::*;
 use crate::charset::skip;
 use crate::charset::{getdigits_at, getdigits_int_at};
+use crate::eval::eval_expr_option_tv;
+use crate::eval::typval::{NumBuf, TV_INITIAL_VALUE, tv_clear};
 use crate::guard::Script;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{c_cluster_len, head_off};
@@ -21,7 +23,6 @@ use crate::message_fmt::msg_bytes;
 use crate::narrow::number_as_lnum;
 use crate::normal::visual_active;
 use crate::option::defs::OptionSetFlags;
-use crate::optionstr::OptString;
 use crate::semsg;
 use crate::strings::has_char;
 use crate::types::Vv;
@@ -261,10 +262,16 @@ pub(crate) fn eval_includeexpr(name: &[u8]) -> Option<XString> {
     let script_ctx =
         Script::context(Buf::current().read().b_p_script_ctx[BUF_OPT_INCLUDEEXPR as usize]);
 
-    // A copy: the expression may set the option and free its text.
-    let expr = Buf::current().read().b_p_inex.get();
+    // A second owner: the callback may set the option and free its own.
+    let mut callback = Buf::current().read().b_p_inex.duplicate();
     let sandbox = was_set_insecurely(Win::current(), OPT_INCLUDEEXPR, OptionSetFlags::LOCAL);
-    let res = eval_to_string_safe(&expr, sandbox, true);
+    let mut tv = TV_INITIAL_VALUE;
+    let res = eval_expr_option_tv(&callback, sandbox, &mut tv).then(|| {
+        let text = XString::from_cstr(NumBuf::new().string(&tv));
+        tv_clear(&mut tv);
+        text
+    });
+    callback.clear();
 
     set_vim_var_string(Vv::Fname, None);
     drop(script_ctx);
@@ -304,7 +311,7 @@ pub(crate) fn find_file_name_in_path(
 
     // What 'includeexpr' made of the name, when it ran.
     let mut included: Option<XString> = None;
-    if options.has(FileNameOpts::INCL) && Buf::current().read().b_p_inex.first_byte() != 0 {
+    if options.has(FileNameOpts::INCL) && Buf::current().read().b_p_inex.is_set() {
         included = eval_includeexpr(name);
     }
 
@@ -321,7 +328,7 @@ pub(crate) fn find_file_name_in_path(
     // 'includeexpr' (unless done already).
     if file_name.is_none()
         && !options.has(FileNameOpts::INCL)
-        && Buf::current().read().b_p_inex.first_byte() != 0
+        && Buf::current().read().b_p_inex.is_set()
         && let Some(expr) = eval_includeexpr(name)
     {
         let current = included.insert(expr);

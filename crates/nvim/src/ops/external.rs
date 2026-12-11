@@ -8,9 +8,8 @@
 //! filter command.
 //!
 //! [`op_function`] is `g@`: it sets `'[`/`']` to the region and calls
-//! 'operatorfunc' with `"line"`, `"char"` or `"block"`. [`OPFUNC_CB`] is the
-//! parsed callback behind that option, so its setter and the garbage
-//! collector's mark hook live here too.
+//! 'operatorfunc' with `"line"`, `"char"` or `"block"`; the garbage
+//! collector's mark hook for that option's callback lives here too.
 
 #![forbid(unsafe_code)]
 
@@ -19,11 +18,10 @@ use crate::normal::defs::MotionType;
 use crate::option::vars::{P_FP, P_OPFUNC};
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 
 use super::*;
 use crate::ex_docmd::cmdmod_has;
-use crate::option::defs::OptError;
 use crate::optionstr::{OptString, OptStringRef};
 
 /// `:` for a Visual region, and the `!` filter `=` and `gq` fall back to.
@@ -87,23 +85,9 @@ pub(crate) fn op_colon(op: &OpArg) {
     }
 }
 
-/// The parsed callback behind 'operatorfunc'.
-static OPFUNC_CB: GlobalCell<Callback> = GlobalCell::new(Callback::None);
-
-/// Parse a new 'operatorfunc' value; `E474` if it names nothing callable.
-pub fn did_set_operatorfunc(_args: &mut OptSet) -> Result<(), OptError> {
-    // A copy: evaluating the value may set the option again.
-    let value = P_OPFUNC.get();
-    let Ok(cb) = callback_from_option(value.as_cstr()) else {
-        return Err((E_INVARG).into());
-    };
-    OPFUNC_CB.with_mut(|slot| install_callback(slot, cb));
-    Ok(())
-}
-
 /// Mark the 'operatorfunc' callback with `copy_id` so the collector keeps it.
 pub fn set_ref_in_opfunc(copy_id: c_int) -> bool {
-    OPFUNC_CB.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
+    P_OPFUNC.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
 }
 
 /// `g@` -- call 'operatorfunc' with the region in `'[`/`']`.
@@ -117,7 +101,7 @@ pub(crate) fn op_function(op: &OpArg) {
     let orig_start: Pos = Buf::current().b_op_start();
     let orig_end: Pos = Buf::current().b_op_end();
 
-    if p_opfunc(CStr::is_empty) {
+    if !P_OPFUNC.is_set() {
         emsg(gettext(c"E774: 'operatorfunc' is empty"));
         return;
     }
@@ -149,7 +133,7 @@ pub(crate) fn op_function(op: &OpArg) {
 
     // A second reference, so that the call holds no borrow of the cell: the
     // function may set 'operatorfunc' again.
-    let mut callback = OPFUNC_CB.with(Callback::duplicate);
+    let mut callback = P_OPFUNC.get();
     let mut rettv: TypVal = TV_INITIAL_VALUE;
     if callback_call(&callback, &argv, &mut rettv) == Ok(true) {
         tv_clear(&mut rettv);

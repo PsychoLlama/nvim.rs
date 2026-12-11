@@ -904,7 +904,7 @@ pub(crate) fn rewind_retry(
     file_rewind: &mut bool,
     had_iconv: bool,
 ) {
-    if P_CCV.first_byte() != 0 && had_iconv {
+    if P_CCV.is_set() && had_iconv {
         // iconv() failed; try 'charconvert'.
         *did_iconv = true;
     } else {

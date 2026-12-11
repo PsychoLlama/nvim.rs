@@ -30,7 +30,7 @@ use crate::window::{min_rows_for_all_tabpages, win_default_scroll};
 
 use super::{
     MAX_NUMBERWIDTH, MIN_COLUMNS, SB_MAX, TABSTOP_MAX, get_option, get_option_unset_value,
-    get_varp_scope_from, option_has_type, option_is_global_local, option_var, optval_type_name,
+    get_varp_scope_from, option_is_global_local, option_takes_type, option_var, optval_type_name,
     slot_value,
 };
 use crate::message::E_UNSUPPORTEDOPTION;
@@ -261,7 +261,7 @@ pub(crate) fn validate_and_prepare_option_value(args: &mut OptSet) -> Result<(),
                 get_varp_scope_from(opt_idx, OptionSetFlags::GLOBAL, args.os_buf, args.os_win);
             args.os_newval = slot_value(opt_idx, varp);
         }
-    } else if !option_has_type(opt_idx, args.os_newval.kind()) {
+    } else if !option_takes_type(opt_idx, args.os_newval.kind()) {
         let name = msg_cstr(opt.fullname);
         let want = msg_cstr(optval_type_name(opt.type_0));
         let got = msg_cstr(optval_type_name(args.os_newval.kind()));

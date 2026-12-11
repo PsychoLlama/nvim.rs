@@ -24,7 +24,7 @@ use crate::mapping::set_context_in_map_cmd;
 use crate::menu::set_context_in_menu_cmd;
 use crate::option::defs::OptionSetFlags;
 use crate::option::vars::{WOP_FLAGS, p_wic};
-use crate::option::{get_findfunc, set_context_in_set_cmd};
+use crate::option::{findfunc_is_set, set_context_in_set_cmd};
 use crate::options::OPT_WOP_FLAG_TAGFILE;
 use crate::profile::set_context_in_profile_cmd;
 use crate::runtime::set_context_in_runtime_cmd;
@@ -88,7 +88,7 @@ pub(crate) fn set_context_by_cmdname(
     match cmdidx {
         CmdIdx::find | CmdIdx::sfind | CmdIdx::tabfind => {
             if expand.context == ExpandContext::Files {
-                expand.context = if !get_findfunc().is_empty() {
+                expand.context = if findfunc_is_set() {
                     ExpandContext::Findfunc
                 } else {
                     ExpandContext::FilesInPath

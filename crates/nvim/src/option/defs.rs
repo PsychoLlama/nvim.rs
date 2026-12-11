@@ -11,7 +11,7 @@ use crate::types::OptInt;
 
 use crate::global_cell::GlobalCell;
 use crate::option::OptSlot;
-use crate::options::vars::{BoolOpt, NumOpt, StrOpt};
+use crate::options::vars::{BoolOpt, CbOpt, NumOpt, StrOpt};
 use crate::winlayer::{Buf, Win};
 
 crate::flag_set! {
@@ -61,7 +61,10 @@ pub type OptScopeFlags = uint8_t;
 /// one moves the value into the variable, and a setter's old value is its
 /// own: a `did_set_*` callback or an `OptionSet` autocommand that sets the
 /// same option again cannot free what the setter is holding.
-#[derive(Clone, PartialEq, Eq, Debug)]
+///
+/// Not `Eq`: [`OptVal::Lua`] never equals anything, itself included (see
+/// [`LuaFn`]).
+#[derive(Clone, PartialEq, Debug)]
 pub enum OptVal {
     /// A global-local option with no value in this scope, and what the API
     /// reports as nil. `OPT_VAL_TYPE_NIL`.
@@ -76,6 +79,62 @@ pub enum OptVal {
     Number(OptInt),
     /// `OPT_VAL_TYPE_STRING`.
     String(OptStr),
+    /// A Lua function, the value of a callback ("func"/"expr") option set
+    /// from Lua: upstream's `kObjectTypeLuaRef` option value. No row
+    /// declares it; a callback option (declared a string) takes it.
+    /// `OPT_VAL_TYPE_LUA`.
+    Lua(LuaFn),
+}
+
+/// A Lua function an option value holds: a registry reference of its own,
+/// taken again by `Clone` and released by `Drop`.
+///
+/// Two of them never compare equal, the same reference included: upstream's
+/// `option_equal` answers false for any two Lua values, so that setting a
+/// callback option to a function always counts as a change.
+#[derive(Debug)]
+pub struct LuaFn(crate::types::LuaRef);
+
+impl LuaFn {
+    /// A value taking a reference of its own to what `reference` names.
+    pub(crate) fn new_ref(reference: crate::types::LuaRef) -> Self {
+        LuaFn(crate::lua::executor::api_new_luaref(reference))
+    }
+
+    /// A value taking `reference` over: the caller's reference is now this
+    /// value's to release.
+    pub(crate) fn adopt(reference: crate::types::LuaRef) -> Self {
+        LuaFn(reference)
+    }
+
+    /// The reference, which stays this value's.
+    pub(crate) fn get(&self) -> crate::types::LuaRef {
+        self.0
+    }
+
+    /// The reference, handed to the caller to release.
+    pub(crate) fn into_raw(self) -> crate::types::LuaRef {
+        let this = ::core::mem::ManuallyDrop::new(self);
+        this.0
+    }
+}
+
+impl Clone for LuaFn {
+    fn clone(&self) -> Self {
+        LuaFn::new_ref(self.0)
+    }
+}
+
+impl Drop for LuaFn {
+    fn drop(&mut self) {
+        crate::lua::executor::release_luaref(self.0);
+    }
+}
+
+impl PartialEq for LuaFn {
+    fn eq(&self, _: &Self) -> bool {
+        false
+    }
 }
 
 /// A string option's value: a literal it borrows, or bytes of its own.
@@ -178,6 +237,7 @@ impl OptVal {
             OptVal::Boolean(_) => 0,
             OptVal::Number(_) => 1,
             OptVal::String(_) => 2,
+            OptVal::Lua(_) => OPT_VAL_TYPE_LUA,
         }
     }
 
@@ -418,6 +478,9 @@ pub enum OptVar {
     Number(NumOpt),
     /// A string option's field.
     String(StrOpt),
+    /// A callback ("func"/"expr") option's field: declared a string, held
+    /// as the `Callback` its value names.
+    Callback(CbOpt),
     /// An immutable option has nowhere to keep a value, so it reads its own
     /// default in place — the `def_val.data` of its own row, whose active
     /// member is this option's type. Nothing writes through it: `set_option`
@@ -443,7 +506,7 @@ impl OptVar {
             OptVar::NoGlobal | OptVar::OwnDefault => true,
             OptVar::Boolean(_) => type_0 == OPT_VAL_TYPE_BOOLEAN,
             OptVar::Number(_) => type_0 == OPT_VAL_TYPE_NUMBER,
-            OptVar::String(_) => type_0 == OPT_VAL_TYPE_STRING,
+            OptVar::String(_) | OptVar::Callback(_) => type_0 == OPT_VAL_TYPE_STRING,
         }
     }
 }
@@ -726,5 +789,9 @@ pub const OPT_VAL_TYPE_NUMBER: OptValType = 1;
 
 /// A `'string'` option's value.
 pub const OPT_VAL_TYPE_STRING: OptValType = 2;
+
+/// A Lua function: what a callback option set from Lua holds. No row
+/// declares it.
+pub(crate) const OPT_VAL_TYPE_LUA: OptValType = 3;
 
 pub type OptIndex = ::core::ffi::c_int;

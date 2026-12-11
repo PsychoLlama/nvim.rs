@@ -72,7 +72,7 @@ fn patch_into(excmd: &mut ExArg, tmp_orig: &CStr, tmp_new: &CStr) {
         shorten_fnames(true);
     }
 
-    if P_PEX.first_byte() != 0 {
+    if P_PEX.is_set() {
         eval_patch(tmp_orig, fullname.as_cstr(), tmp_new);
     } else {
         let mut command = XString::from_bytes(b"patch -o ");

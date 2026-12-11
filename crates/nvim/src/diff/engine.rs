@@ -77,7 +77,7 @@ pub(crate) fn check_external_diff(names: TempNames<'_>) -> Result<(), Failed> {
             }
         }
         // With `'diffexpr'` set there is no `-a` to retry without.
-        if P_DEX.first_byte() != 0 || DIFF_A_WORKS.get().is_some() {
+        if P_DEX.is_set() || DIFF_A_WORKS.get().is_some() {
             break;
         }
         DIFF_A_WORKS.set(Some(ok));
@@ -167,7 +167,7 @@ pub(crate) fn locale_spaces() -> xdiff::Spaces {
 /// says by now: upstream would hand `'diffexpr'` three null names.
 pub(crate) fn diff_file(dio: &mut DiffIo) -> Result<(), Failed> {
     match dio.temp_names() {
-        Some(names) if !dio.internal || P_DEX.first_byte() != 0 => diff_file_external(names),
+        Some(names) if !dio.internal || P_DEX.is_set() => diff_file_external(names),
         _ => diff_file_internal(&dio.orig.text, &dio.new.text, &mut dio.diff.hunks),
     }
 }
@@ -176,7 +176,7 @@ pub(crate) fn diff_file(dio: &mut DiffIo) -> Result<(), Failed> {
 /// the host's `diff`.
 fn diff_file_external(names: TempNames<'_>) -> Result<(), Failed> {
     let [tmp_orig, tmp_new, tmp_diff] = names;
-    if P_DEX.first_byte() != 0 {
+    if P_DEX.is_set() {
         eval_diff(tmp_orig, tmp_new, tmp_diff);
         return Ok(());
     }

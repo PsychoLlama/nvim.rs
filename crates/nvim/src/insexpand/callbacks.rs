@@ -1,22 +1,20 @@
 //! `'completefunc'`, `'omnifunc'`, `'thesaurusfunc'` and the `'complete'` `F` flag.
 //!
-//! The `did_set_*` halves are the option callbacks that compile a funcname
-//! into a `Callback`; [`expand_by_function`] is the call itself, which runs
-//! the function twice (`findstart` then the matches) exactly as upstream
-//! does.  The `cpt_sources_*` half tracks the per-`'complete'`-entry state
+//! The options hold their `Callback`s themselves; [`expand_by_function`] is
+//! the call, which runs the function twice (`findstart` then the matches)
+//! exactly as upstream does.  The `cpt_sources_*` half tracks the per-`'complete'`-entry state
 //! those functions need.
 
 #![forbid(unsafe_code)]
 
 use super::*;
 use crate::deref::deref_to_field;
-use crate::option::vars::P_TSRFU;
-use crate::optionstr::{OptString, local_or_global};
+use crate::option::vars::{CbOpt, P_CFU, P_OFU, P_TSRFU};
 
 use crate::eval::typval::{DictRef, ListRef};
 use crate::guard::Lock;
-use crate::option::defs::{OptError, OptionSetFlags};
-use crate::option::{NotACallback, next_option_part, was_set_insecurely};
+use crate::option::defs::OptionSetFlags;
+use crate::option::{next_option_part, was_set_insecurely};
 use crate::options::OPT_COMPLETE;
 use crate::optionstr::OptStringRef;
 use crate::semsg;
@@ -45,59 +43,6 @@ deref_to_field!(HeldCallback => Callback, 0);
 impl Drop for HeldCallback {
     fn drop(&mut self) {
         self.0.clear();
-    }
-}
-
-/// One of the three global completion-function callbacks.
-///
-/// `'completefunc'`, `'omnifunc'` and `'thesaurusfunc'` each compile to a
-/// `Callback` the editor *calls*. The cell is only ever borrowed for the
-/// length of one helper; a call takes a [`HeldCallback`] of it, so nothing
-/// borrows the cell while user code runs.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct CompleteFuncCb(&'static GlobalCell<Callback>);
-
-/// The global `'completefunc'` callback.
-pub(crate) fn cfu_cb() -> CompleteFuncCb {
-    CompleteFuncCb(&CFU_CB)
-}
-
-/// The global `'omnifunc'` callback.
-pub(crate) fn ofu_cb() -> CompleteFuncCb {
-    CompleteFuncCb(&OFU_CB)
-}
-
-/// The global `'thesaurusfunc'` callback.
-pub(crate) fn tsrfu_cb() -> CompleteFuncCb {
-    CompleteFuncCb(&TSRFU_CB)
-}
-
-impl CompleteFuncCb {
-    /// A second reference to the callback, for a call.
-    pub(crate) fn held(self) -> HeldCallback {
-        self.0.with(HeldCallback::of)
-    }
-
-    /// Compile `value` into this callback, freeing what was there. C's
-    /// `option_set_callback_func`, answering whether the value was accepted.
-    pub(crate) fn set_from_option(self, value: &CStr) -> Result<(), NotACallback> {
-        let cb = callback_from_option(value)?;
-        self.0.with_mut(|slot| install_callback(slot, cb));
-        Ok(())
-    }
-
-    /// Copy this callback into the buffer-local slot `bufcb`, freeing what
-    /// was there.
-    pub(crate) fn copy_to_buflocal(self, bufcb: EditPart<'_, Buffer, Callback>) {
-        let copy = self.0.with(Callback::duplicate);
-        install_buf_callback(bufcb, Some(copy));
-    }
-
-    /// Mark what this callback references with `copy_id`, so the garbage
-    /// collector leaves it alone. Answers whether to abort.
-    pub(crate) fn set_ref(self, copy_id: c_int) -> bool {
-        self.0
-            .with(|cb| set_ref_in_callback(cb, copy_id, None, None))
     }
 }
 
@@ -326,74 +271,6 @@ pub(crate) fn get_cpt_sources_count() -> c_int {
         .unwrap_or(c_int::MAX)
 }
 
-/// Parse the `'completefunc'` value and set the callback function; the value
-/// may be a function name, `function(<name>)`, `funcref(<name>)` or a lambda.
-///
-/// This is an `opt_did_set_cb` row in the generated option table.
-pub fn did_set_completefunc(args: &mut OptSet) -> Result<(), OptError> {
-    let buf = args.os_buf;
-    let value = args
-        .os_newval
-        .as_string()
-        .expect("the table installs this callback on a string option only")
-        .as_cstr();
-    let retval = if args.os_flags.has(OptionSetFlags::LOCAL) {
-        callback_from_option(value)
-            .map(|cb| install_buf_callback(buf.edit().map(|b| &mut b.b_cfu_cb), cb))
-    } else {
-        let retval = cfu_cb().set_from_option(value);
-        if retval.is_ok() && !args.os_flags.has(OptionSetFlags::GLOBAL) {
-            set_buflocal_cfu_callback(buf);
-        }
-        retval
-    };
-    if retval.is_err() {
-        Err(E_INVARG.into())
-    } else {
-        Ok(())
-    }
-}
-
-/// Copy the global `'completefunc'` callback into `buffer`'s local one.
-///
-/// Safe: [`Buf`] is the live buffer whose own callback field this writes.
-pub fn set_buflocal_cfu_callback(buffer: Buf) {
-    cfu_cb().copy_to_buflocal(buffer.edit().map(|b| &mut b.b_cfu_cb));
-}
-
-/// Parse the `'omnifunc'` value and set the callback function; an
-/// `opt_did_set_cb` row in the generated option table.
-pub fn did_set_omnifunc(args: &mut OptSet) -> Result<(), OptError> {
-    let buf = args.os_buf;
-    let value = args
-        .os_newval
-        .as_string()
-        .expect("the table installs this callback on a string option only")
-        .as_cstr();
-    let retval = if args.os_flags.has(OptionSetFlags::LOCAL) {
-        callback_from_option(value)
-            .map(|cb| install_buf_callback(buf.edit().map(|b| &mut b.b_ofu_cb), cb))
-    } else {
-        let retval = ofu_cb().set_from_option(value);
-        if retval.is_ok() && !args.os_flags.has(OptionSetFlags::GLOBAL) {
-            set_buflocal_ofu_callback(buf);
-        }
-        retval
-    };
-    if retval.is_err() {
-        Err(E_INVARG.into())
-    } else {
-        Ok(())
-    }
-}
-
-/// Copy the global `'omnifunc'` callback into `buffer`'s local one.
-///
-/// Safe: [`Buf`] is the live buffer whose own callback field this writes.
-pub fn set_buflocal_ofu_callback(buffer: Buf) {
-    ofu_cb().copy_to_buflocal(buffer.edit().map(|b| &mut b.b_ofu_cb));
-}
-
 /// Free `buffer`'s `'complete'` `F{func}` callbacks.
 pub(crate) fn clear_buffer_cpt_callbacks(buffer: Buf) {
     // Taken out first: a `for` head's temporaries (the edit) would live
@@ -463,32 +340,6 @@ pub fn set_cpt_callbacks(local: bool) -> Result<(), Failed> {
     Ok(())
 }
 
-/// Parse the `'thesaurusfunc'` value and set the callback function; an
-/// `opt_did_set_cb` row in the generated option table.
-pub fn did_set_thesaurusfunc(args: &mut OptSet) -> Result<(), OptError> {
-    let buf = args.os_buf;
-    let retval = if args.os_flags.has(OptionSetFlags::LOCAL) {
-        // Buffer-local option set.
-        // A copy: evaluating the value may set the option again.
-        let value = buf.read().b_p_tsrfu.get();
-        callback_from_option(value.as_cstr())
-            .map(|cb| install_buf_callback(buf.edit().map(|b| &mut b.b_tsrfu_cb), cb))
-    } else {
-        // Global option set. A copy, as above.
-        let retval = tsrfu_cb().set_from_option(P_TSRFU.get().as_cstr());
-        // When using :set, free the local callback.
-        if !args.os_flags.has(OptionSetFlags::GLOBAL) {
-            install_buf_callback(buf.edit().map(|b| &mut b.b_tsrfu_cb), None);
-        }
-        retval
-    };
-    if retval.is_err() {
-        Err(E_INVARG.into())
-    } else {
-        Ok(())
-    }
-}
-
 /// Mark `copy_id` references in `buffer`'s `F{func}` `'complete'` callbacks
 /// so they are not garbage collected.
 pub fn mark_cpt_callbacks(buffer: Buf, copy_id: c_int) -> bool {
@@ -499,41 +350,31 @@ pub fn mark_cpt_callbacks(buffer: Buf, copy_id: c_int) -> bool {
 /// Mark the global `'completefunc'`, `'omnifunc'` and `'thesaurusfunc'`
 /// callbacks with `copy_id` so they are not garbage collected.
 pub fn set_ref_in_insexpand_funcs(copy_id: c_int) -> bool {
-    let mut abort = cfu_cb().set_ref(copy_id);
-    abort = abort || ofu_cb().set_ref(copy_id);
-    abort = abort || tsrfu_cb().set_ref(copy_id);
+    let mark = |option: CbOpt| option.with(|cb| set_ref_in_callback(cb, copy_id, None, None));
+    let mut abort = mark(P_CFU);
+    abort = abort || mark(P_OFU);
+    abort = abort || mark(P_TSRFU);
     abort = abort || cpt_cb().set_ref(copy_id);
     abort
 }
 
-/// The user-defined completion function name for completion `type_0`.
-pub(crate) fn get_complete_funcname(type_0: CtrlXMode) -> XString {
-    let buf = Buf::current();
-    let local = match type_0 {
-        CtrlXMode::Function => &buf.read().b_p_cfu,
-        CtrlXMode::Omni => &buf.read().b_p_ofu,
-        // The only one of the three with a global value to fall back to.
-        CtrlXMode::Thesaurus => return local_or_global(&buf.read().b_p_tsrfu, P_TSRFU).get(),
-        _ => return XString::new(),
-    };
-    local.clone().unwrap_or_default()
-}
-
-/// The callback to use for insert-mode completion of `type_0`, held for a
-/// call.
+/// The callback to use for insert-mode completion of `type_0` --
+/// 'completefunc', 'omnifunc' or 'thesaurusfunc' -- held for a call; it
+/// names no function when the option is empty.
 pub(crate) fn get_insert_callback(type_0: CtrlXMode) -> HeldCallback {
     let buf = Buf::current();
     if type_0 == CtrlXMode::Function {
-        return HeldCallback::of(&buf.read().b_cfu_cb);
+        return HeldCallback::of(&buf.read().b_p_cfu);
     }
     if type_0 == CtrlXMode::Omni {
-        return HeldCallback::of(&buf.read().b_ofu_cb);
+        return HeldCallback::of(&buf.read().b_p_ofu);
     }
-    // CtrlXMode::Thesaurus
-    if !buf.read().b_p_tsrfu.bytes().is_empty() {
-        HeldCallback::of(&buf.read().b_tsrfu_cb)
+    // CtrlXMode::Thesaurus: the only one with a global value to fall back to.
+    let local = HeldCallback::of(&buf.read().b_p_tsrfu);
+    if local.is_set() {
+        local
     } else {
-        tsrfu_cb().held()
+        HeldCallback(P_TSRFU.get())
     }
 }
 
@@ -553,10 +394,10 @@ pub(crate) fn expand_by_function(type_0: CtrlXMode, base: ComplStr, cb: Option<&
     let cb = match cb {
         Some(cb) => cb,
         None => {
-            if get_complete_funcname(type_0).is_empty() {
+            held = get_insert_callback(type_0);
+            if !held.is_set() {
                 return;
             }
-            held = get_insert_callback(type_0);
             &*held
         }
     };
@@ -623,7 +464,7 @@ pub(crate) fn get_user_highlight_attr(hlname: Option<&CStr>) -> c_int {
 pub(crate) fn get_callback_if_cpt_func(entry: &[u8], idx: c_int) -> Option<HeldCallback> {
     let buffer = Buf::current();
     match entry.first() {
-        Some(b'o') => Some(HeldCallback::of(&buffer.read().b_ofu_cb)),
+        Some(b'o') => Some(HeldCallback::of(&buffer.read().b_p_ofu)),
         Some(b'F') if !matches!(entry.get(1), None | Some(b',')) => {
             // 'F{func}' case. An index past the array (the option changed
             // since `set_cpt_callbacks` sized it) names no function.
@@ -633,7 +474,7 @@ pub(crate) fn get_callback_if_cpt_func(entry: &[u8], idx: c_int) -> Option<HeldC
                 .and_then(|i| held.b_p_cpt_cb.get(i));
             slot.filter(|cb| cb.is_set()).map(HeldCallback::of)
         }
-        Some(b'F') => Some(HeldCallback::of(&buffer.read().b_cfu_cb)), // 'cfu'
+        Some(b'F') => Some(HeldCallback::of(&buffer.read().b_p_cfu)), // 'cfu'
         _ => None,
     }
 }

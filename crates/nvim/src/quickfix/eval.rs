@@ -14,6 +14,7 @@ use crate::eval::typval::ReadScope;
 use crate::guard::Depth;
 use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
+use crate::option::vars::P_QFTF;
 use crate::semsg;
 use crate::types::{
     LIST_LEN_MAY_KNOW, Refcount, VAR_DICT, VAR_FLOAT, VAR_LIST, VAR_NUMBER, VAR_STRING,
@@ -73,7 +74,7 @@ fn mark_stack(stack: &QfStack, copy_id: c_int) -> bool {
 /// Mark everything the quickfix stack and every location list stack hold,
 /// so that the garbage collector does not free it.
 pub fn set_ref_in_quickfix(copy_id: c_int) -> bool {
-    if mark_stack(&Qi::global().read(), copy_id) || QFTF_CB.with(|cb| cb.mark(copy_id)) {
+    if mark_stack(&Qi::global().read(), copy_id) || P_QFTF.with(|cb| cb.mark(copy_id)) {
         return true;
     }
 

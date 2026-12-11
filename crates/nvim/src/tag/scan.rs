@@ -21,7 +21,6 @@ use crate::options::{
     OPT_TC_FLAG_FOLLOWIC, OPT_TC_FLAG_FOLLOWSCS, OPT_TC_FLAG_IGNORE, OPT_TC_FLAG_MATCH,
     OPT_TC_FLAG_SMART,
 };
-use crate::optionstr::OptString;
 use crate::regexp::{RE_MAGIC, RegMatch};
 use crate::search::ignorecase_opt;
 use crate::semsg;
@@ -454,7 +453,7 @@ impl FindTags {
     fn apply_tagfunc(&mut self, pat: &CStr, buf_ffname: Option<&CStr>) -> Option<bool> {
         if self.flags & TAG_NO_TAGFUNC != 0
             || TAGFUNC_RUNNING.get()
-            || Buf::current().read().b_p_tfu.first_byte() == 0
+            || !Buf::current().read().b_p_tfu.is_set()
         {
             return None;
         }

@@ -949,8 +949,7 @@ pub(super) const PART: [VimOption; 78] = [
         type_0: OPT_VAL_TYPE_STRING,
         scope_flags: BUF,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_INVALID, BUF_OPT_TAGFUNC),
-        var: OptVar::String(P_TFU),
-        opt_did_set_cb: Some(did_set_tagfunc),
+        var: OptVar::Callback(P_TFU),
         def_val: string(c""),
         ..BLANK
     },

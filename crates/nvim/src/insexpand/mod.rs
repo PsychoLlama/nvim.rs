@@ -39,7 +39,7 @@ use crate::eval::{callback_call, get_v_event, restore_v_event, set_ref_in_callba
 use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
 use crate::ex_eval::aborting;
 use crate::extmark::{ExtmarkUndoObject, extmark_apply_undo};
-use crate::global_cell::{GlobalCell, state_record};
+use crate::global_cell::state_record;
 use crate::highlight_group::{HLF_COUNT, HLF_E, HLF_R, HLF_W, syn_name2attr};
 use crate::indent::{get_indent, inindent};
 use crate::indent_c::{cindent_on, do_c_expr_indent, in_cinkeys};
@@ -63,14 +63,11 @@ use crate::message::{
     emsg, internal_error, msg_clr_cmdline, msg_delay, msg_ext_set_kind, msg_progress,
 };
 use crate::r#move::{changed_cline_bef_curs, curs_columns, validate_cursor};
-use crate::option::defs::OptSet;
 use crate::option::vars::{
     COT_FLAGS, P_IC, P_SCS, P_WS, p_ac, p_acl, p_act, p_cto, p_dict, p_fic, p_ic, p_inf, p_js,
-    p_paste, p_scs, p_smd, p_tsr, p_tsrfu, p_wic, p_ws,
+    p_paste, p_scs, p_smd, p_tsr, p_wic, p_ws,
 };
-use crate::option::{
-    callback_from_option, can_bs, install_buf_callback, install_callback, magic_isset, shortmess,
-};
+use crate::option::{callback_from_option, can_bs, install_callback, magic_isset, shortmess};
 use crate::options::{
     OPT_BO_FLAG_COMPLETE, OPT_COT_FLAG_FUZZY, OPT_COT_FLAG_LONGEST, OPT_COT_FLAG_MENU,
     OPT_COT_FLAG_MENUONE, OPT_COT_FLAG_NEAREST, OPT_COT_FLAG_NOINSERT, OPT_COT_FLAG_NOSELECT,
@@ -103,8 +100,8 @@ use crate::state::{MODE_INSERT, REPLACE_FLAG, may_trigger_modechanged};
 use crate::tag::state::G_TAG_AT_CURSOR;
 use crate::textformat::auto_format;
 use crate::types::{
-    ApiString, BoolVarValue, Buffer, Callback, ColNr, Dict, Direction, LineNr, List, OptInt, Pos,
-    TypVal, VarNumber, Vv,
+    ApiString, BoolVarValue, Callback, ColNr, Dict, Direction, LineNr, List, OptInt, Pos, TypVal,
+    VarNumber, Vv,
 };
 use crate::ui::{ui_flush, vim_beep};
 use crate::undo::undo_allowed;
@@ -112,7 +109,6 @@ use crate::window::win_valid;
 use crate::winfloat::win_float_find_preview;
 use crate::winlayer::graph::CMDWIN_TYPE;
 use crate::winlayer::{BufId, WinId};
-use slot::EditPart;
 
 // The carve of the transpiled module; see each child's docs.
 mod mode;
@@ -856,9 +852,6 @@ pub const CONT_SOL: ::core::ffi::c_int = 16 as ::core::ffi::c_int;
 pub const CONT_LOCAL: ::core::ffi::c_int = 32 as ::core::ffi::c_int;
 pub const DICT_FIRST: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
 pub const DICT_EXACT: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
-static CFU_CB: GlobalCell<Callback> = GlobalCell::new(Callback::None);
-static OFU_CB: GlobalCell<Callback> = GlobalCell::new(Callback::None);
-static TSRFU_CB: GlobalCell<Callback> = GlobalCell::new(Callback::None);
 pub const CI_WHAT_MODE: ::core::ffi::c_int = 0x1 as ::core::ffi::c_int;
 pub const CI_WHAT_PUM_VISIBLE: ::core::ffi::c_int = 0x2 as ::core::ffi::c_int;
 pub const CI_WHAT_ITEMS: ::core::ffi::c_int = 0x4 as ::core::ffi::c_int;

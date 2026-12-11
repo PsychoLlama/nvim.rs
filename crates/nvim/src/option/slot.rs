@@ -21,9 +21,9 @@ use core::ffi::c_int;
 use crate::global_cell::{Field, field};
 use crate::memory::XString;
 use crate::option::defs::{OptIndex, OptStr, OptVal};
-use crate::options::vars::{BoolOpt, NumOpt, StrOpt};
+use crate::options::vars::{BoolOpt, CbOpt, NumOpt, StrOpt};
 use crate::optionstr::OptString;
-use crate::types::{Buffer, OptInt, SynBlock, WinOpt, Window};
+use crate::types::{Buffer, Callback, OptInt, SynBlock, WinOpt, Window};
 use crate::winlayer::{Buf, Win};
 use slot::EditPart;
 
@@ -288,6 +288,59 @@ impl StrVar {
     }
 }
 
+/// A callback ("func"/"expr") option's variable: the `Callback` its value
+/// names, upstream's `Callback` field where a string option keeps its
+/// `char *`. [`Callback::None`] is the empty value.
+///
+/// The callback is the holder's own. A read borrows it for one closure
+/// ([`with`](Self::with)) or takes a second owner of it
+/// ([`get`](Self::get)) -- which is what a caller *calls*, since calling
+/// runs user code that may set the option. A write moves the old callback
+/// out and releases it once the holder is let go of, because releasing one
+/// may free a function, a partial and its dict, or a Lua reference.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) enum CbVar {
+    /// The global value: a field of the option record.
+    Global(CbOpt),
+    /// A window's or buffer's own copy.
+    Local(Local<Callback>),
+}
+
+impl CbVar {
+    /// `f` over the callback, borrowed for exactly that long. `f` must not
+    /// set an option or run user code.
+    pub(crate) fn with<R>(self, f: impl FnOnce(&Callback) -> R) -> R {
+        match self {
+            CbVar::Global(field) => field.with(f),
+            CbVar::Local(local) => local.with(|cb| f(cb)),
+        }
+    }
+
+    /// Whether the variable names a callback at all.
+    pub(crate) fn is_set(self) -> bool {
+        self.with(Callback::is_set)
+    }
+
+    /// A second owner of the callback.
+    pub(crate) fn get(self) -> Callback {
+        self.with(Callback::duplicate)
+    }
+
+    /// Store `value` and answer what was there, for the caller to release
+    /// or put back.
+    pub(crate) fn swap(self, value: Callback) -> Callback {
+        match self {
+            CbVar::Global(field) => field.swap(value),
+            CbVar::Local(local) => local.with(|field| core::mem::replace(field, value)),
+        }
+    }
+
+    /// Store `value`, releasing what was there.
+    pub(crate) fn set(self, value: Callback) {
+        self.swap(value).clear();
+    }
+}
+
 /// A boolean option's variable.
 ///
 /// The two halves disagree about the type: the global value is a `bool`,
@@ -359,6 +412,15 @@ pub(crate) enum OptSlot {
     Number(NumVar),
     /// A string option's variable.
     String(StrVar),
+    /// A callback ("func"/"expr") option's variable: declared a string,
+    /// held as a `Callback`.
+    Callback(CbVar),
+}
+
+impl From<Local<Callback>> for OptSlot {
+    fn from(local: Local<Callback>) -> Self {
+        OptSlot::Callback(CbVar::Local(local))
+    }
 }
 
 impl From<Local<c_int>> for OptSlot {
@@ -430,6 +492,7 @@ impl OptSlot {
             OptSlot::Boolean(BoolVar::Local(local)) => local.in_set(set).into(),
             OptSlot::Number(NumVar::Local(local)) => local.in_set(set).into(),
             OptSlot::String(StrVar::Local(local)) => local.in_set(set).into(),
+            OptSlot::Callback(CbVar::Local(local)) => local.in_set(set).into(),
             _ => unreachable!("a global value has no second copy"),
         }
     }

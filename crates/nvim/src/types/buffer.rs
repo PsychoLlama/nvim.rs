@@ -542,14 +542,14 @@ pub struct Buffer {
     /// One callback per `'complete'` entry, `None` for an entry that is not
     /// an `F{func}`.
     pub b_p_cpt_cb: Vec<Callback>,
-    pub b_p_cfu: Option<XString>,
-    pub b_cfu_cb: Callback,
-    pub b_p_ofu: Option<XString>,
-    pub b_ofu_cb: Callback,
-    pub b_p_tfu: Option<XString>,
-    pub b_tfu_cb: Callback,
-    pub b_p_ffu: Option<XString>,
-    pub b_ffu_cb: Callback,
+    /// 'completefunc'.
+    pub b_p_cfu: Callback,
+    /// 'omnifunc'.
+    pub b_p_ofu: Callback,
+    /// 'tagfunc'.
+    pub b_p_tfu: Callback,
+    /// 'findfunc' local value.
+    pub b_p_ffu: Callback,
     pub b_p_eof: ::core::ffi::c_int,
     pub b_p_eol: ::core::ffi::c_int,
     pub b_p_fixeol: ::core::ffi::c_int,
@@ -567,13 +567,16 @@ pub struct Buffer {
     pub b_p_isk: Option<XString>,
     pub b_p_def: Option<XString>,
     pub b_p_inc: Option<XString>,
-    pub b_p_inex: Option<XString>,
+    /// 'includeexpr'.
+    pub b_p_inex: Callback,
     pub b_p_inex_flags: uint32_t,
-    pub b_p_inde: Option<XString>,
+    /// 'indentexpr'.
+    pub b_p_inde: Callback,
     pub b_p_inde_flags: uint32_t,
     pub b_p_indk: Option<XString>,
     pub b_p_fp: Option<XString>,
-    pub b_p_fex: Option<XString>,
+    /// 'formatexpr'.
+    pub b_p_fex: Callback,
     pub b_p_fex_flags: uint32_t,
     pub b_p_fs: ::core::ffi::c_int,
     pub b_p_kp: Option<XString>,
@@ -623,8 +626,9 @@ pub struct Buffer {
     pub b_p_dict: Option<XString>,
     pub b_p_dia: Option<XString>,
     pub b_p_tsr: Option<XString>,
-    pub b_p_tsrfu: Option<XString>,
-    pub b_tsrfu_cb: Callback,
+    /// 'thesaurusfunc' local value.
+    pub b_p_tsrfu: Callback,
+
     pub b_p_ul: OptInt,
     pub b_p_udf: ::core::ffi::c_int,
     pub b_p_lw: Option<XString>,

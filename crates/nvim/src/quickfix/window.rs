@@ -14,9 +14,7 @@ use crate::buffer::find_buf;
 use crate::cursor::check_cursor;
 use crate::eval::vars::set_internal_string_var;
 use crate::ex_cmds::{EcmdFlags, edit_buffer_number};
-use crate::option::callback_from_option;
-use crate::option::defs::{OptError, OptionSetFlags};
-use crate::option::vars::P_QFTF;
+use crate::option::defs::OptionSetFlags;
 use crate::types::Handle;
 use crate::window::{
     WSP_BELOW, WSP_BOT, WSP_NEWLOC, WSP_QUICKFIX, WSP_VERT, close, goto_win, setheight_win,
@@ -361,18 +359,4 @@ pub(crate) fn qf_win_pos_update(qi: Qi, old_qf_index: c_int) -> bool {
         win_goto_line(win, LineNr::new(qf_index));
     }
     true
-}
-
-/// Process the `'quickfixtextfunc'` option value.
-pub fn did_set_quickfixtextfunc(_args: &mut OptSet) -> Result<(), OptError> {
-    // A copy, and a fresh callback swapped in afterwards: the value can be
-    // an expression, and evaluating it can run user code that sets the
-    // option again.
-    let value = P_QFTF.get();
-    let Ok(cb) = callback_from_option(value.as_cstr()) else {
-        return Err((E_INVARG).into());
-    };
-    let mut old = QFTF_CB.with_mut(|slot| core::mem::replace(slot, cb.unwrap_or(Callback::None)));
-    old.clear();
-    Ok(())
 }

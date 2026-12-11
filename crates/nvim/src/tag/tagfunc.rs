@@ -9,16 +9,11 @@
 
 use super::*;
 use crate::eval::typval::{CallFrame, TV_INITIAL_VALUE};
-use crate::option::defs::{OptError, OptionSetFlags};
-use crate::optionstr::OptString;
+use crate::option::vars::P_TFU;
 use crate::types::TypVal;
 use crate::types::{SPECIAL_VAR_NULL, VAR_DICT, VAR_LIST, VarLock};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
-
-/// The global `'tagfunc'` callback. A buffer-local one lives in
-/// `b_tfu_cb`.
-static GLOBAL_TAGFUNC: GlobalCell<Callback> = GlobalCell::new(Callback::None);
 
 /// Whether a `'tagfunc'` call is in progress.
 ///
@@ -29,53 +24,9 @@ pub(crate) static TAGFUNC_RUNNING: GlobalCell<bool> = GlobalCell::new(false);
 /// The error every malformed `'tagfunc'` answer is reported with.
 const E_INVALID_RETURN: &CStr = c"E987: Invalid return value from tagfunc";
 
-/// `'tagfunc'` was set: turn the option's value into a callback.
-///
-/// The value can be a function name, `function(<name>)`, `funcref(<name>)`
-/// or a lambda. Answers NULL, or the error message for an invalid one.
-pub fn did_set_tagfunc(args: &mut OptSet) -> Result<(), OptError> {
-    let buf = args.os_buf;
-    let value = args
-        .os_newval
-        .as_string()
-        .expect("the table installs this callback on a string option only")
-        .as_cstr();
-    // Evaluated before either slot is reached: the value may be an
-    // expression, and evaluating it may set the option again.
-    let cb = callback_from_option(value);
-    let retval = if args.os_flags.has(OptionSetFlags::LOCAL) {
-        cb.map(|cb| install_buf_callback(buf.edit().map(|b| &mut b.b_tfu_cb), cb))
-    } else {
-        let retval = cb.map(|cb| GLOBAL_TAGFUNC.with_mut(|slot| install_callback(slot, cb)));
-        if retval.is_ok() && !args.os_flags.has(OptionSetFlags::GLOBAL) {
-            // `:set` without a scope sets the buffer-local copy too.
-            set_buflocal_tfu_callback(buf);
-        }
-        retval
-    };
-    if retval.is_err() {
-        Err(E_INVARG.into())
-    } else {
-        Ok(())
-    }
-}
-
 /// Mark the global `'tagfunc'` callback so the collector keeps it.
 pub fn set_ref_in_tagfunc(copy_id: c_int) -> bool {
-    GLOBAL_TAGFUNC.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
-}
-
-/// Copy the global `'tagfunc'` callback into `buffer`'s local one.
-///
-/// Safe: the buffer is live by [`Buf`]'s promise, and the global callback
-/// lives in a static.
-pub fn set_buflocal_tfu_callback(buffer: Buf) {
-    install_buf_callback(buffer.edit().map(|b| &mut b.b_tfu_cb), None);
-    GLOBAL_TAGFUNC.with(|global| {
-        if global.is_set() {
-            callback_copy(&mut buffer.edit().b_tfu_cb, global);
-        }
-    });
+    P_TFU.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
 }
 
 /// What `'tagfunc'` said.
@@ -98,7 +49,7 @@ pub(crate) fn find_tagfunc_tags(
     flags: c_int,
     buf_ffname: Option<&CStr>,
 ) -> TagfuncAnswer {
-    if Buf::current().read().b_p_tfu.first_byte() == 0 || !Buf::current().read().b_tfu_cb.is_set() {
+    if !Buf::current().read().b_p_tfu.is_set() {
         return TagfuncAnswer::Unusable;
     }
 
@@ -148,7 +99,7 @@ pub(crate) fn find_tagfunc_tags(
     let mut rettv = TV_INITIAL_VALUE;
     let save_pos = Win::current().w_cursor();
     // A copy: the function may set 'tagfunc' again.
-    let mut callback = Buf::current().read().b_tfu_cb.duplicate();
+    let mut callback = Buf::current().read().b_p_tfu.duplicate();
     let called = callback_call(&callback, args.args(), &mut rettv) == Ok(true);
     callback_free(&mut callback);
     // The function may have moved the cursor, or left it somewhere
