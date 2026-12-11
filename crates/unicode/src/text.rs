@@ -585,7 +585,8 @@ pub fn utf_index_to_byte_in<T: Text>(
             count += 1;
         }
         if count >= index {
-            return Some(i + clen);
+            // `clen` can run past `len` for a sequence the end cuts short.
+            return Some((i + clen).min(len));
         }
         i += clen;
     }

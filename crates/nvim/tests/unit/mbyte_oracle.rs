@@ -232,7 +232,10 @@ fn the_bounds_and_class_readers() {
             d.add(i64::from(valid_utf8(&text[..k])));
         }
     });
-    assert_eq!(got, 0xf1feeec46fdfa4ad, "bounds and class readers");
+    // Re-recorded for upstream c216c557fd: `mb_utf_index_to_bytes` clamps
+    // its answer to the length, where a sequence the end cuts short used
+    // to answer an offset past it.
+    assert_eq!(got, 0x11ac7f2d6084b9d5, "bounds and class readers");
 }
 
 #[test]
