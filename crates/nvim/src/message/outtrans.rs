@@ -17,6 +17,7 @@ use crate::mbyte::MB_MAXCHAR;
 use crate::mbyte::{cells_at, char_at, cluster_len, encode_char, unescape_at};
 use crate::narrow::{as_index, count_as_int};
 use crate::types::Key;
+use ::keys::{KeyChord, KeyNotation};
 use core::ffi::{CStr, c_int};
 
 /// The `<xx>` form of an unprintable byte gets its own highlight so it can be
@@ -285,7 +286,7 @@ pub fn msg_display_keys(text: &CStr, from: bool, maxlen: c_int) -> c_int {
             at += 1;
             piece.extend_from_slice(b"<Space>");
         } else {
-            special_key_into(bytes, &mut at, from, false, &mut piece);
+            special_key_into(bytes, &mut at, from, ReplaceOthers::Nothing, &mut piece);
         }
         // Single-byte character, or an illegal byte.
         let display: CharDisplay;
@@ -311,15 +312,41 @@ pub fn msg_display_keys(text: &CStr, from: bool, maxlen: c_int) -> c_int {
     cells
 }
 
+/// Which characters besides spaces a key spelling writes in `<>` form
+/// (upstream's `TriState replace_others`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplaceOthers {
+    /// None: the right-hand side of a mapping as listed.
+    Nothing,
+    /// `<` as `<lt>`.
+    Lt,
+    /// `<` as `<lt>`, `|` as `<Bar>` and `\` as `<Bslash>`: `keytrans()`.
+    All,
+}
+
 /// The readable spelling of every key in `text`: [`special_key_into`] over
 /// the whole of it. A NUL ends it, as it ended the C string.
-pub fn special_keys_text(text: &[u8], replace_spaces: bool, replace_lt: bool) -> Vec<u8> {
+pub fn special_keys_text(text: &[u8], replace_spaces: bool, others: ReplaceOthers) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     let mut at = 0;
     while at < text.len() && text[at] != 0 {
-        special_key_into(text, &mut at, replace_spaces, replace_lt, &mut out);
+        special_key_into(text, &mut at, replace_spaces, others, &mut out);
     }
     out
+}
+
+/// Each key chord of `text` (keys as `nvim_replace_termcodes` leaves them)
+/// taken apart, beside its spelling as `keytrans()` writes it: what
+/// `vim._core.keyparse` answers.
+pub(crate) fn key_chords(text: &[u8]) -> Vec<(Vec<u8>, KeyChord)> {
+    let mut chords = Vec::new();
+    let mut at = 0;
+    while at < text.len() && text[at] != 0 {
+        let mut keys = Vec::new();
+        let chord = special_key_chord(text, &mut at, true, ReplaceOthers::All, &mut keys);
+        chords.push((keys, chord));
+    }
+    chords
 }
 
 /// Render the key at `text[*at..]` as printable text onto `out`, advancing
@@ -334,17 +361,29 @@ pub(crate) fn special_key_into(
     text: &[u8],
     at: &mut usize,
     replace_spaces: bool,
-    replace_lt: bool,
+    others: ReplaceOthers,
     out: &mut Vec<u8>,
 ) {
+    let _ = special_key_chord(text, at, replace_spaces, others, out);
+}
+
+/// [`special_key_into`], answering the key chord taken apart as well.
+fn special_key_chord(
+    text: &[u8],
+    at: &mut usize,
+    replace_spaces: bool,
+    others: ReplaceOthers,
+    out: &mut Vec<u8>,
+) -> KeyChord {
     let byte = |i: usize| cstr::byte_at(text, i);
     // A multi-byte character escaped into the stream comes back whole.
     if byte(*at) >= 0x80
         && let Some((ch, used)) = unescape_at(&text[*at..])
     {
-        out.extend_from_slice(cstr::in_bytes(&ch).to_bytes());
+        let ch = cstr::in_bytes(&ch).to_bytes();
+        out.extend_from_slice(ch);
         *at += used;
-        return;
+        return KeyChord::plain(ch);
     }
 
     let mut str = *at;
@@ -383,18 +422,30 @@ pub(crate) fn special_key_into(
         *at = str + usize::from(byte(str) != 0);
     }
 
+    let as_byte = u8::try_from(c).ok();
     if special
         || c < c_int::from(b' ')
         || (replace_spaces && c == c_int::from(b' '))
-        || (replace_lt && c == c_int::from(b'<'))
+        || (others != ReplaceOthers::Nothing && as_byte == Some(b'<'))
+        || (others == ReplaceOthers::All && matches!(as_byte, Some(b'|' | b'\\')))
     {
-        let name = key_notation(Key::from_raw(c), modifiers);
+        let (name, chord) = key_chord(Key::from_raw(c), modifiers);
         out.extend_from_slice(name.as_bytes());
-        return;
+        return chord;
     }
     // Below 256 here: a multibyte character either came back whole above or
     // made the key special.
-    out.push(c.to_le_bytes()[0]);
+    let byte = c.to_le_bytes()[0];
+    out.push(byte);
+    if byte.is_ascii_uppercase() {
+        KeyChord {
+            mods: ModMask::SHIFT,
+            key: KeyNotation::of(&[byte.to_ascii_lowercase()]),
+            key_alt: Some(KeyNotation::of(&[byte])),
+        }
+    } else {
+        KeyChord::plain(&[byte])
+    }
 }
 
 /// The key code a two-byte termcap name stands for (C's `TO_SPECIAL`).

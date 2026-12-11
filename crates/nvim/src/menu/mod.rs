@@ -43,7 +43,7 @@ use crate::global_cell::GlobalCell;
 use crate::guard::Lock;
 use crate::mbyte::encode_char;
 use crate::message::E_CANNOT_CHANGE_MENUS_WHILE_LISTING;
-use crate::message::{emsg, special_keys_text};
+use crate::message::{ReplaceOthers, emsg, special_keys_text};
 use crate::message_fmt::msg_bytes;
 use crate::normal::{visual_active, visual_select};
 use crate::os::cshim::gettext;
@@ -262,7 +262,11 @@ pub(crate) fn list_alloc() -> ListRef {
 
 /// A right-hand side with its special keys spelled out.
 pub(crate) fn special_text(rhs: &CStr) -> ThinCString {
-    ThinCString::from_vec(special_keys_text(rhs.to_bytes(), false, false))
+    ThinCString::from_vec(special_keys_text(
+        rhs.to_bytes(),
+        false,
+        ReplaceOthers::Nothing,
+    ))
 }
 
 /// One codepoint as an owned string -- the mnemonic, for the two Dicts.

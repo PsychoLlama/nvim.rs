@@ -104,8 +104,8 @@ pub use self::key::{Key, KeyKind, Pseudo};
 pub use self::modifiers::ModMask;
 pub use self::mouse::{MouseAction, MouseButton, MouseEvent};
 pub use self::notation::{
-    KeyNotation, NotationError, ParseFlags, ParsedKey, parse_key, simplify_key, translate_key,
-    unsimplify_key,
+    KeyChord, KeyNotation, NotationError, ParseFlags, ParsedKey, parse_key, simplify_key,
+    translate_key, unsimplify_key,
 };
 #[doc(hidden)]
 pub use self::number::char_number_at;

@@ -67,6 +67,15 @@ pub(crate) fn modifier_for_letter(c: u8) -> Option<ModMask> {
         .map(|m| m.flag)
 }
 
+/// The modifier prefixes `modifiers` calls for, in printing order, each with
+/// the bits it stands for.
+pub(crate) fn printed_modifier_flags(modifiers: ModMask) -> impl Iterator<Item = (u8, ModMask)> {
+    PRINTED_MOD_MASKS
+        .iter()
+        .filter(move |m| modifiers.masked(m.mask) == m.flag)
+        .map(|m| (m.name, m.flag))
+}
+
 /// The modifier prefixes `modifiers` calls for, in printing order.
 pub(crate) fn printed_modifiers(modifiers: ModMask) -> impl Iterator<Item = u8> {
     PRINTED_MOD_MASKS

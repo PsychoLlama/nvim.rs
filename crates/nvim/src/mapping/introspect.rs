@@ -80,7 +80,15 @@ pub(crate) fn mapblock_fill_dict(
     compatible: bool,
 ) -> ApiDict {
     let dict = DictBuilder::with_capacity(MAPARG_DICT_KEYS);
-    let lhs = special_keys_text(mp.m_keys.as_cstr().to_bytes(), compatible, !compatible);
+    let lhs = special_keys_text(
+        mp.m_keys.as_cstr().to_bytes(),
+        compatible,
+        if compatible {
+            ReplaceOthers::Nothing
+        } else {
+            ReplaceOthers::Lt
+        },
+    );
     let mapmode = map_mode_to_chars(mp.m_mode);
     let rhs = &mp.m_rhs;
     let mut out = Filling::new(dict);
@@ -105,7 +113,7 @@ pub(crate) fn mapblock_fill_dict(
             ApiString::from_bytes(&special_keys_text(
                 rhs.str.as_cstr().to_bytes(),
                 false,
-                true,
+                ReplaceOthers::Lt,
             ))
         };
         out.put(c"rhs", Object::string(text));
@@ -214,7 +222,7 @@ fn get_maparg(args: &[TypVal], result: &mut TypVal, exact: bool) {
             } else if rhs.str.is_empty() {
                 Some(ThinCString::from_bytes(b"<Nop>"))
             } else {
-                let text = special_keys_text(rhs.str.as_bytes(), false, false);
+                let text = special_keys_text(rhs.str.as_bytes(), false, ReplaceOthers::Nothing);
                 Some(ThinCString::from_bytes(&text))
             };
             TypVal::string(text)
@@ -250,7 +258,7 @@ pub fn f_maplist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
             if mp.m_simplified {
                 return None;
             }
-            let lhs = special_keys_text(mp.m_keys.as_bytes(), true, false);
+            let lhs = special_keys_text(mp.m_keys.as_bytes(), true, ReplaceOthers::Nothing);
             let keys = replace_termcodes_simplified(&lhs, 0, flags, cpo.as_cstr(), None);
             let alt = keys
                 .filter(|&(_, did_simplify)| did_simplify)

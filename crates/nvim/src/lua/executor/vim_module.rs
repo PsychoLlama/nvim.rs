@@ -201,14 +201,46 @@ fn ex_docmd(_: &mut Stack) -> Result<c_int, Raise> {
     ))
 }
 
-/// `vim._core.keyparse(keys)`: the key chords of an internal key string,
-/// as `vim.keycode(keys, true)` answers them.
-fn keyparse(_: &mut Stack) -> Result<c_int, Raise> {
-    // BRINGUP-STUB(o): no structured key-chord parse (`str2special` with
-    // `struct keychord`) behind `vim.keycode(keys, true)`.
-    Err(Raise::message(
-        "not implemented in this port yet: vim._core.keyparse (vim.keycode info)",
-    ))
+/// `vim._core.keyparse(keys)`: the key chords of an internal key string (as
+/// `nvim_replace_termcodes` leaves it), as `vim.keycode(keys, true)` answers
+/// them: a list of `{ mod = {...}, key = ..., keys = ..., key_alt = ... }`,
+/// where `keys` is the chord as `keytrans()` writes it.
+fn keyparse(stack: &mut Stack) -> Result<c_int, Raise> {
+    if !stack.is_string(At::arg(1)) {
+        return Err(Raise::argument(1, "string expected"));
+    }
+    let text = stack.check_bytes(At::arg(1))?.to_vec();
+    let chords = crate::message::key_chords(&text);
+    stack.new_table(chords.len(), 0);
+    for (n, (keys, chord)) in (1..).zip(&chords) {
+        stack.new_table(0, 4);
+
+        let names: Vec<u8> = chord.mod_names().collect();
+        stack.new_table(names.len(), 0);
+        for (m, name) in (1..).zip(&names) {
+            stack.push_bytes(core::slice::from_ref(name));
+            stack.raw_set_index(At::from_top(2), m);
+        }
+        stack.set_field(At::from_top(2), c"mod");
+
+        stack.push_bytes(chord.key.as_bytes());
+        stack.set_field(At::from_top(2), c"key");
+
+        stack.push_bytes(until_nul(keys));
+        stack.set_field(At::from_top(2), c"keys");
+
+        if let Some(alt) = chord
+            .key_alt
+            .as_ref()
+            .filter(|alt| !alt.as_bytes().is_empty())
+        {
+            stack.push_bytes(alt.as_bytes());
+            stack.set_field(At::from_top(2), c"key_alt");
+        }
+
+        stack.raw_set_index(At::from_top(2), n);
+    }
+    Ok(1)
 }
 
 /// The `package.preload` entry for one embedded module: load its bytecode and

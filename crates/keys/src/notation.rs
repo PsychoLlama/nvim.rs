@@ -10,7 +10,7 @@ use unicode::{Codepoint, MB_MAXBYTES, char_at, cluster_len, encode_char};
 use crate::encoding::{KS_KEY, KeyBytes, KsBytes, encode_key};
 use crate::host::{Host, PlainHost};
 use crate::number::char_number_at;
-use crate::tables::{self, printed_modifiers};
+use crate::tables::{self, printed_modifier_flags, printed_modifiers};
 use crate::{Key, ModMask, SpecialKey};
 
 /// What the notation refuses. Text that merely is not a key name is not an
@@ -136,6 +136,47 @@ impl fmt::Debug for KeyNotation {
     }
 }
 
+/// A key chord taken apart: what [`Key::chord_with`] answers beside the
+/// chord's spelling, for `vim.keycode(keys, true)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyChord {
+    /// The modifiers, as the spelling prints them, and shift for a capital
+    /// letter that does not spell a control byte (`A` is shift and `a`;
+    /// `<C-A>`, byte 0x01, is ctrl and `a`).
+    pub mods: ModMask,
+    /// The key without its modifiers, normalised: `<C-A>` gives `a`,
+    /// `<lt>` gives `<`.
+    pub key: KeyNotation,
+    /// Another spelling of `key` when there is one: `lt` for `<`.
+    pub key_alt: Option<KeyNotation>,
+}
+
+impl KeyChord {
+    /// A chord of a plain key: no modifiers, `key` as given.
+    pub fn plain(key: &[u8]) -> KeyChord {
+        KeyChord {
+            mods: ModMask::NONE,
+            key: KeyNotation::of(key),
+            key_alt: None,
+        }
+    }
+
+    /// The modifier letters of `mods`, in printing order: `M`, `T`, `C`,
+    /// `S`, ...
+    pub fn mod_names(&self) -> impl Iterator<Item = u8> {
+        printed_modifiers(self.mods)
+    }
+}
+
+impl KeyNotation {
+    /// `bytes` as a notation, cut to what one holds.
+    pub fn of(bytes: &[u8]) -> KeyNotation {
+        let mut out = KeyNotation::new();
+        out.push(&bytes[..bytes.len().min(MAX_KEY_NAME_LEN)]);
+        out
+    }
+}
+
 impl Key {
     /// The `<...>` spelling of this key with `modifiers` held down, as a
     /// [`PlainHost`] shows characters.
@@ -161,6 +202,13 @@ impl Key {
 
     /// [`Key::notation`], as `host` shows characters.
     pub fn notation_with(self, modifiers: ModMask, host: &impl Host) -> KeyNotation {
+        self.chord_with(modifiers, host).0
+    }
+
+    /// [`Key::notation_with`], and the chord taken apart: its modifiers,
+    /// its key and that key's other spelling (upstream's
+    /// `get_special_key` with a `struct keychord`).
+    pub fn chord_with(self, modifiers: ModMask, host: &impl Host) -> (KeyNotation, KeyChord) {
         let mut key = self;
         let mut modifiers = modifiers;
         // A key that stands for a normal character.
@@ -170,65 +218,90 @@ impl Key {
         // A shifted or ctrl'ed special key becomes the plain key and a bit.
         (key, modifiers) = unsimplify_key(key, modifiers);
 
-        let mut name = key.name();
-        // Not a known key and not printable: try to read modifiers off the
-        // byte. (A one-byte character is below 0x80, so the Alt half never
-        // applies; it is upstream's, kept as it reads.)
+        let name = key.name();
+        // Not a known key and not printable: a control byte is ctrl and
+        // the letter it is a control of.
+        let mut is_ascii_ctrl = false;
         if let Some(mut byte) = key.as_byte().filter(|&b| b > 0 && key.utf8_len() == 1) {
-            if name.is_none()
-                && (!host.is_printable(Codepoint::from(byte)) || byte & 0x7f == b' ')
-                && byte & 0x80 != 0
-            {
-                byte &= 0x7f;
-                modifiers |= ModMask::ALT;
-                name = Key::byte(byte).name();
-            }
             if name.is_none() && !host.is_printable(Codepoint::from(byte)) && byte < b' ' {
                 byte += b'@';
                 modifiers |= ModMask::CTRL;
+                is_ascii_ctrl = true;
             }
             key = Key::byte(byte);
         }
 
         let mut out = KeyNotation::new();
+        let mut mods = ModMask::NONE;
         out.push(b"<");
-        for letter in printed_modifiers(modifiers) {
+        for (letter, flag) in printed_modifier_flags(modifiers) {
             out.push(&[letter, b'-']);
+            mods |= flag;
         }
-        match (name, key.codepoint()) {
+        let (chord_key, key_alt) = match (name, key.codepoint()) {
             // An unnamed special key prints as its termcap name.
             (None, None) => {
                 let code = key.termcap_name();
-                out.push(&[b't', b'_', code[0], code[1]]);
+                let spelled = [b't', b'_', code[0], code[1]];
+                out.push(&spelled);
+                (KeyNotation::of(&spelled), None)
             }
             // Not a special key at all: only modifiers, printed directly.
             (None, Some(c)) => {
                 let len = c.utf8_len();
                 match c.as_byte() {
-                    Some(byte) if len == 1 && host.is_printable(c) => out.push(&[byte]),
+                    Some(byte) if len == 1 && host.is_printable(c) => {
+                        out.push(&[byte]);
+                        if byte.is_ascii_uppercase() {
+                            if !is_ascii_ctrl {
+                                mods |= ModMask::SHIFT;
+                            }
+                            let lower = [byte.to_ascii_lowercase()];
+                            (KeyNotation::of(&lower), Some(KeyNotation::of(&[byte])))
+                        } else {
+                            (KeyNotation::of(&[byte]), None)
+                        }
+                    }
                     _ if len > 1 => {
                         let mut wide = [0u8; MB_MAXBYTES + 1];
                         let len = encode_char(c, &mut wide);
                         out.push(&wide[..len]);
+                        (KeyNotation::of(&wide[..len]), None)
                     }
-                    _ => {
+                    raw => {
                         // What fits, leaving room for the `>`: a host may
                         // answer with anything.
                         let shown = host.display_unprintable(c);
                         let room = MAX_KEY_NAME_LEN - 1 - out.len;
-                        out.push(&shown[..shown.len().min(room)]);
+                        let shown = &shown[..shown.len().min(room)];
+                        out.push(shown);
+                        let raw = raw.unwrap_or_default();
+                        (KeyNotation::of(&[raw]), Some(KeyNotation::of(shown)))
                     }
                 }
             }
-            // A named key, as long as the name fits.
-            (Some(name), _) => {
+            // A named key, as long as the name fits. A named character is
+            // the character, its name the other spelling.
+            (Some(name), c) => {
                 if name.len() + out.len + 2 <= MAX_KEY_NAME_LEN {
                     out.push(name.as_bytes());
                 }
+                match c.and_then(Codepoint::as_byte).filter(u8::is_ascii) {
+                    Some(byte) => (
+                        KeyNotation::of(&[byte]),
+                        Some(KeyNotation::of(name.as_bytes())),
+                    ),
+                    None => (KeyNotation::of(name.as_bytes()), None),
+                }
             }
-        }
+        };
         out.push(b">");
-        out
+        let chord = KeyChord {
+            mods,
+            key: chord_key,
+            key_alt,
+        };
+        (out, chord)
     }
 
     /// The key a name spells, with no `<>` around it: `Esc`, `F12`,

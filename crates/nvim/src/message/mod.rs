@@ -102,7 +102,7 @@ use crate::input::{
     typeahead_noflush,
 };
 use crate::keycodes::KS_MODIFIER;
-use crate::keycodes::{K_SPECIAL, key_notation};
+use crate::keycodes::{K_SPECIAL, key_chord};
 use crate::log::{LOGLVL_DBG, LOGLVL_INF};
 use crate::mbyte::Codepoint;
 use crate::mbyte::{

@@ -28,7 +28,12 @@ fn head_cut(text: &[u8], force: bool) -> Vec<u8> {
 
 /// The `<>` rendering of every key in `text`.
 fn keys_shown(text: &[u8], replace_spaces: bool, replace_lt: bool) -> Vec<u8> {
-    neovim::message::special_keys_text(text, replace_spaces, replace_lt)
+    let others = if replace_lt {
+        neovim::message::ReplaceOthers::Lt
+    } else {
+        neovim::message::ReplaceOthers::Nothing
+    };
+    neovim::message::special_keys_text(text, replace_spaces, others)
 }
 
 /// The corpus, some long lines, and key-code text: the corpus with its

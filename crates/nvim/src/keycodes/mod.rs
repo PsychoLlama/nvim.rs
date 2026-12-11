@@ -91,6 +91,11 @@ pub fn key_notation(key: Key, modifiers: ModMask) -> KeyNotation {
     key.notation_with(modifiers, &Editor::CURRENT)
 }
 
+/// [`key_notation`], and the chord taken apart.
+pub(crate) fn key_chord(key: Key, modifiers: ModMask) -> (KeyNotation, ::keys::KeyChord) {
+    key.chord_with(modifiers, &Editor::CURRENT)
+}
+
 /// One `<>` name at the start of `text`: [`keys::parse_key`]. `Ok(None)`
 /// when `text` does not start with a name this understands, and `Err` when
 /// it starts with a `<Char->` name whose number is missing, E474 said --

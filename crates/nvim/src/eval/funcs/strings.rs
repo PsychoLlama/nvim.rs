@@ -18,7 +18,7 @@ use crate::mbyte::{Converter, char_at, cluster_len, enc_locale, encode_char};
 use crate::memline::Lines;
 use crate::memory::{ThinCString, XString, try_grow_zeroed, try_reserve_items};
 use crate::message::E_NO_SPELL;
-use crate::message::{emsg, special_keys_text};
+use crate::message::{ReplaceOthers, emsg, special_keys_text};
 use crate::narrow::{len_as_int, len_as_integer, number_as_int};
 use crate::option::SavedCpo;
 use crate::option::vars::p_enc;
@@ -91,7 +91,7 @@ pub fn f_keytrans(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
         return;
     };
     let escaped = XString::from_vec(escape_k_special(text.as_cstr().to_bytes()));
-    let readable = special_keys_text(escaped.as_cstr().to_bytes(), true, true);
+    let readable = special_keys_text(escaped.as_cstr().to_bytes(), true, ReplaceOthers::All);
     result.write_string(Some(readable.into()));
 }
 

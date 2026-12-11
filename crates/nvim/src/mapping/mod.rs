@@ -63,7 +63,7 @@ use crate::mbyte::cluster_len;
 use crate::message::state::{MSG_COL, MSG_ROW, MSG_SILENT};
 use crate::message::{E_INVARG, E_NOABBR, E_NOMAP};
 use crate::message::{
-    emsg, iemsg, message_filtered, msg, msg_clr_eos, msg_display, msg_display_keys,
+    ReplaceOthers, emsg, iemsg, message_filtered, msg, msg_clr_eos, msg_display, msg_display_keys,
     msg_ext_set_kind, msg_putchar, msg_start, msg_str, msg_str_hl, special_keys_text,
 };
 use crate::option::defs::OptSet;
