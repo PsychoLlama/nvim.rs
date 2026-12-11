@@ -483,6 +483,9 @@ pub fn command_height() {
     {
         fr.add_height(number_as_int(OptInt::from(old_p_ch) - p_ch()));
     }
+    // 'splitkeep' keeps the text where it was in a window the command line
+    // just grew over or gave back to.
+    win_fix_scroll(true);
 
     comp_positions();
     CMDLINE_ROW.set(ROWS.get() - number_as_int(p_ch()));
