@@ -402,8 +402,69 @@ pub fn stuff_redo_readbuf(s: &[u8]) {
 
 /// Stuff `s` into `readbuf1` whole, NULs and all: upstream's
 /// `stuffReadbuffLen`, for a caller that holds a length.
+///
+/// The outermost `".` put that has TextPutPre/TextPutPost to fire also
+/// keeps a copy (see [`StuffCapture`]).
 pub fn stuff_readbuf_len(s: &[u8]) {
+    STUFF_CAPTURE.with_mut(|capture| {
+        // A nested `".` put stuffs keys of its own; only the outermost one's
+        // are its text.
+        if capture.depth == 1 {
+            capture.text.extend_from_slice(s);
+        }
+    });
     readbuf1().add_bytes(s);
+}
+
+/// What a `".` put stuffed, for its TextPutPre/TextPutPost `regcontents`:
+/// upstream's `last_insert_ga` and `add_last_insert`.
+///
+/// The put does not insert anything itself: it stuffs the keys of the last
+/// insert for the main loop to type, so the text the autocommands see is
+/// what [`stuff_readbuf_len`] was handed while `depth` was 1.
+#[derive(Debug, Default)]
+struct StuffCapture {
+    /// How many `".` puts with TextPut* autocommands are in flight; 0 when
+    /// nothing is captured.
+    depth: u32,
+    text: Vec<u8>,
+}
+
+static STUFF_CAPTURE: GlobalCell<StuffCapture> = GlobalCell::new(StuffCapture {
+    depth: 0,
+    text: Vec::new(),
+});
+
+/// Start capturing what [`stuff_readbuf_len`] stuffs, for a `".` put.
+pub(crate) fn begin_stuff_capture() {
+    STUFF_CAPTURE.with_mut(|capture| capture.depth += 1);
+}
+
+/// End a [`begin_stuff_capture`]; the outermost one drops the text.
+pub(crate) fn end_stuff_capture() {
+    STUFF_CAPTURE.with_mut(|capture| {
+        capture.depth = capture
+            .depth
+            .checked_sub(1)
+            .expect("end_stuff_capture pairs with begin_stuff_capture");
+        if capture.depth == 0 {
+            capture.text = Vec::new();
+        }
+    });
+}
+
+/// Run `f` with the capture off, for keys a `".` put stuffs that are not
+/// part of its text.
+pub(crate) fn without_stuff_capture<R>(f: impl FnOnce() -> R) -> R {
+    let depth = STUFF_CAPTURE.with_mut(|capture| core::mem::take(&mut capture.depth));
+    let out = f();
+    STUFF_CAPTURE.with_mut(|capture| capture.depth = depth);
+    out
+}
+
+/// The text captured so far, or `None` when nothing was.
+pub(crate) fn captured_stuff() -> Option<Vec<u8>> {
+    STUFF_CAPTURE.with(|capture| (!capture.text.is_empty()).then(|| capture.text.clone()))
 }
 
 /// Stuff `s` into `readbuf1`, replacing the characters that would end a

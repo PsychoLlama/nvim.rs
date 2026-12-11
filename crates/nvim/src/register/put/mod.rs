@@ -40,6 +40,13 @@ use core::ffi::{c_int, c_uint};
 use super::*;
 use crate::normal::{set_visual_active, visual_active, visual_mode};
 
+use self::autocmd::{PutText, has_put_event, put_do_autocmd};
+use crate::input::{
+    begin_stuff_capture, end_stuff_capture, stuff_readbuf_len, without_stuff_capture,
+};
+use crate::keycodes::SpecialKey;
+
+mod autocmd;
 mod block;
 mod lines;
 
@@ -90,10 +97,21 @@ fn put_last_insert(dir: Direction, mut count: c_int, flags: PutFlags, ve_flags: 
         b'i'
     });
 
+    // TextPutPre/TextPutPost report the keys stuffed below.
+    let has_textput_events = has_put_event(false) || has_put_event(true);
+    if has_textput_events {
+        begin_stuff_capture();
+    }
+
     if flags & PUT_LINE != 0 {
         // Open the line with a black-hole `:put _`, so that 'autoindent'
-        // does not reach the text.
-        do_put(RegName::BLACK_HOLE, None, dir, 1, PUT_LINE);
+        // does not reach the text. It is stuffed ahead of the insert rather
+        // than run now, and is not part of the text the autocommands see.
+        without_stuff_capture(|| {
+            stuff_readbuf_char(Key::from(SpecialKey::Command));
+            stuff_readbuf_len(if dir == FORWARD { b"put _" } else { b"put! _" });
+            stuff_readbuf_char(Key::CAR);
+        });
 
         stuff_readbuf_char(command_start_char);
         while count > 0 {
@@ -102,14 +120,25 @@ fn put_last_insert(dir: Direction, mut count: c_int, flags: PutFlags, ve_flags: 
                 // `<CR>` then CTRL-U, to take off the indent 'autoindent'
                 // would add. CTRL-U on its own would go back to the
                 // previous line under 'nobackspace'-`eol`, so it is given
-                // a space to consume.
-                stuff_readbuf(b"\n ");
-                stuff_readbuf_char(Key::ctrl(b'U'));
+                // a space to consume. One stuffing, so that the
+                // autocommands see it as part of the text.
+                stuff_readbuf_len(b"\n \x15");
             }
             count -= 1;
         }
     } else {
         let _ = stuff_inserted(command_start_char, count, false);
+    }
+
+    // The text goes in later, when the main loop types it, so TextPutPost
+    // follows TextPutPre straight away.
+    for post in [false, true] {
+        if has_put_event(post) {
+            put_do_autocmd(RegName::LAST_INSERTED, PutText::LastInsert, post, dir);
+        }
+    }
+    if has_textput_events {
+        end_stuff_capture();
     }
 
     // The text goes in later, so the cursor cannot be moved past it here;
@@ -163,6 +192,29 @@ fn with_cursor_text<R>(f: impl FnOnce(&[u8]) -> R) -> R {
 /// included; 0 at the end of the line.
 fn cursor_char_len() -> ColNr {
     with_cursor_text(|rest| ColNr::try_from(c_cluster_len(rest)).unwrap_or(ColNr::ZERO))
+}
+
+/// Where a put's text came from, for TextPutPost.
+enum PutSource<'a> {
+    /// A computed register's value, before `"=` split it.
+    Computed(XString),
+    /// The register the caller handed over.
+    Given(&'a YankReg),
+    /// The register the name resolved to.
+    Register(Reg),
+}
+
+/// What TextPutPre/TextPutPost report for a computed register's `text`.
+///
+/// For `"=` that is only its first line, charwise: upstream splits the value
+/// in place by writing a NUL over each `\n` and reports the string that
+/// leaves.
+fn computed_text(regname: RegName, text: &[u8]) -> PutText<'_> {
+    if regname == b'=' {
+        let first = text.split(|&b| b == b'\n').next().unwrap_or_default();
+        return PutText::Computed(first);
+    }
+    PutText::Computed(text)
 }
 
 /// Split a `"=` result into lines at each `\n`.
@@ -487,30 +539,68 @@ pub fn do_put(
         split_pos: ColNr::ZERO,
     };
 
-    if let Some(text) = insert_string {
+    // Where the text came from, for TextPutPost to report.
+    let source = if let Some(text) = insert_string {
         if regname == b'=' {
             // Only `"=` can produce more than one line.
             let (lines, kind) = split_expr_result(&text);
             put.kind = kind;
             put.lines = RegLines::new(lines);
         } else {
-            put.lines = RegLines::new(vec![text]);
+            put.lines = RegLines::new(vec![text.clone()]);
         }
+        if has_put_event(false) {
+            put_do_autocmd(regname, computed_text(regname, &text), false, dir);
+        }
+        PutSource::Computed(text)
     } else {
+        if has_put_event(false) {
+            // Before the text is read: an autocommand may write the
+            // register, and what is put is what it holds afterwards.
+            match reg {
+                Some(reg) => put_do_autocmd(regname, PutText::Register(reg), false, dir),
+                None => {
+                    let reg = get_yank_register(regname, YREG_PASTE).snapshot();
+                    put_do_autocmd(regname, PutText::Register(&reg), false, dir);
+                }
+            }
+        }
         // Visual-mode replace may have handed us the register already, so
         // that the deleted text is not what comes back.
         let share = |reg: &YankReg| (reg.kind, reg.width, reg.lines.clone());
-        (put.kind, put.width, put.lines) = match reg {
-            Some(reg) => share(reg),
-            None => get_yank_register(regname, YREG_PASTE).read(share),
-        };
-    }
+        match reg {
+            Some(reg) => {
+                (put.kind, put.width, put.lines) = share(reg);
+                PutSource::Given(reg)
+            }
+            None => {
+                let slot = get_yank_register(regname, YREG_PASTE);
+                (put.kind, put.width, put.lines) = slot.read(share);
+                PutSource::Register(slot)
+            }
+        }
+    };
 
     put.run(regname);
 
     if cmdmod_has(CmdModFlags::LOCKMARKS) {
         Buf::current().set_b_op_start(orig_start);
         Buf::current().set_b_op_end(orig_end);
+    }
+
+    if has_put_event(true) {
+        match source {
+            PutSource::Computed(text) => {
+                put_do_autocmd(regname, computed_text(regname, &text), true, dir);
+            }
+            PutSource::Given(reg) => put_do_autocmd(regname, PutText::Register(reg), true, dir),
+            // The register as it is now, which the put's own callbacks may
+            // have written.
+            PutSource::Register(slot) => {
+                let reg = slot.snapshot();
+                put_do_autocmd(regname, PutText::Register(&reg), true, dir);
+            }
+        }
     }
 
     if Buf::current().terminal().is_none() {
