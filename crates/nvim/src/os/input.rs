@@ -35,7 +35,7 @@ use crate::autocmd::state::DID_CURSORHOLD;
 use crate::autocmd::{fire_autocmds, trigger_cursorhold};
 use crate::event::rstream::{Arrived, ReadStream};
 use crate::global_cell::GlobalCell;
-use crate::input::state::{CTRL_C_INTERRUPTS, GOT_INT, MAPPED_CTRL_C, TYPEBUF_WAS_FILLED};
+use crate::input::state::{GOT_INT, TYPEBUF_WAS_FILLED};
 use crate::input::{before_blocking, typebuf_changed};
 use crate::keycodes::ParseFlags;
 use crate::keycodes::{
@@ -55,8 +55,9 @@ use crate::os::time::os_hrtime;
 use crate::profile::{DO_PROFILING, PROF_YES};
 use crate::profile::{prof_input_end, prof_input_start};
 use crate::startup::{SILENT_MODE, USED_STDIN, getout, preserve_exit};
+use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
-use crate::state::{MODE_INSERT, get_real_state};
+use crate::state::mode::STATE_WAITING;
 use crate::types::ApiString;
 use crate::ui::state::{COLUMNS, CURRENT_UI, ROWS};
 use crate::winlayer::Buf;
@@ -89,7 +90,16 @@ static INPUT_WRITE_POS: GlobalCell<usize> = GlobalCell::new(0);
 static INPUT_EOF: GlobalCell<bool> = GlobalCell::new(false);
 /// Whether a wait for input with no end panics: see [`refuse_endless_waits`].
 static REFUSE_ENDLESS_WAITS: GlobalCell<bool> = GlobalCell::new(false);
-static BLOCKING: GlobalCell<bool> = GlobalCell::new(false);
+/// What [`inbuf_poll`] is doing.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum Polling {
+    None,
+    /// Polling input; the caller processes the main loop's events.
+    Input,
+    /// Waiting for input; nobody processes the main loop's events.
+    Blocking,
+}
+static POLLING: GlobalCell<Polling> = GlobalCell::new(Polling::None);
 /// Time already spent waiting for a CursorHold, and the `tb_change_cnt` that
 /// wait started under — a change to the typeahead restarts the clock.
 static CURSORHOLD_TIME: GlobalCell<c_int> = GlobalCell::new(0);
@@ -250,12 +260,6 @@ pub(crate) fn input_get(
         return n;
     }
 
-    // No risk of a UI flood, so disable CTRL-C "interrupt" behaviour if
-    // it is mapped.
-    if (MAPPED_CTRL_C.get() | Buf::current().b_mapped_ctrl_c()) & get_real_state() != 0 {
-        CTRL_C_INTERRUPTS.set(false);
-    }
-
     let mut result;
     if ms >= 0 {
         result = inbuf_poll(ms, events);
@@ -267,6 +271,10 @@ pub(crate) fn input_get(
         CURSORHOLD_TIME.set(CURSORHOLD_TIME.get().min(p_ut() as c_int));
         result = inbuf_poll(p_ut() as c_int - CURSORHOLD_TIME.get(), events);
         if result == InputAvail::Empty {
+            if GOT_INT.get() {
+                // Interrupted while waiting.
+                return 0;
+            }
             if stdin_closed() && SILENT_MODE.get() {
                 // Drained event loop and initial input; exit `-es`/`-Es`.
                 read_error_exit();
@@ -288,8 +296,6 @@ pub(crate) fn input_get(
             CURSORHOLD_TIME.set(CURSORHOLD_TIME.get().wrapping_add(waited as c_int));
         }
     }
-
-    CTRL_C_INTERRUPTS.set(true);
 
     // If input went straight into the typeahead buffer, bail out here.
     if typebuf_changed(tb_change_cnt) {
@@ -452,6 +458,7 @@ const MAX_TRANS_SPECIAL: usize = 19;
 /// `<...>` is left for the next call.
 pub fn input_enqueue(chan_id: uint64_t, keys: ApiString) -> size_t {
     CURRENT_UI.set(chan_id);
+    let old_available = input_available();
 
     // A drained buffer starts over at the front. Reading never moves the
     // unread run back, so a buffer drained within `MAX_TRANS_SPECIAL` bytes
@@ -505,7 +512,7 @@ pub fn input_enqueue(chan_id: uint64_t, keys: ApiString) -> size_t {
         at += 1;
     }
 
-    process_ctrl_c();
+    process_ctrl_c(old_available);
     at
 }
 
@@ -732,11 +739,17 @@ enum InputAvail {
 
 /// Whether the main loop is blocked waiting for input.
 pub fn input_blocking() -> bool {
-    BLOCKING.get()
+    POLLING.get() == Polling::Blocking
+}
+
+/// Whether the editor is waiting for user input: a state waits
+/// (`STATE_WAITING`) and [`inbuf_poll`] polls for it.
+fn input_waiting() -> bool {
+    STATE_WAITING.get() && POLLING.get() != Polling::None
 }
 
 /// Check for (but do not read) available input, consuming `MAIN_LOOP.events`
-/// while waiting.
+/// while waiting. Stops waiting on an interrupt (`GOT_INT`).
 ///
 /// `ms` is a timeout in milliseconds; -1 waits indefinitely and 0 does not
 /// wait. `events` is an optional queue to check for pending events.
@@ -749,10 +762,15 @@ fn inbuf_poll(ms: c_int, events: InputEvents) -> InputAvail {
         prof_input_start();
     }
 
-    if (ms == -1 || ms > 0) && !events.is_main_loop() && !INPUT_EOF.get() {
+    let polling = if ms != 0 && !events.is_main_loop() && !INPUT_EOF.get() {
+        Polling::Blocking
+    } else {
+        Polling::Input
+    };
+    POLLING.set(polling);
+    if polling == Polling::Blocking {
         // The pending input provoked a blocking wait. Do special events
         // now. #6247
-        BLOCKING.set(true);
         event_queue::process_events_in(&CH_BEFORE_BLOCKING_EVENTS);
     }
     let has_events = if events.queue().is_none() {
@@ -770,9 +788,9 @@ fn inbuf_poll(ms: c_int, events: InputEvents) -> InputAvail {
     // queue instead" branch is dead: `events` is only read by
     // `input_ready`.
     eventloop::wait(Drain::Nothing, i64::from(ms), || {
-        input_ready(events) || INPUT_EOF.get()
+        input_ready(events) || GOT_INT.get() || INPUT_EOF.get()
     });
-    BLOCKING.set(false);
+    POLLING.set(Polling::None);
 
     if DO_PROFILING.get() == PROF_YES && ms != 0 {
         prof_input_end();
@@ -798,34 +816,36 @@ fn input_read_cb(arrived: &Arrived<'_>) -> usize {
     arrived.bytes.len()
 }
 
-/// Reverse-search the buffered input for a CTRL-C, and discard everything
-/// typed before it.
-fn process_ctrl_c() {
-    if !CTRL_C_INTERRUPTS.get() {
+/// Turn the last CTRL-C in the input enqueued after the first `start` unread
+/// bytes into an interrupt: consume it and all the input before it (the
+/// typeahead), and set `GOT_INT`. Unless the editor is waiting for user
+/// input ([`input_waiting`]): then it is a key.
+///
+/// Classified once, on arrival, rather than when read: work that peeks for
+/// typed keys (incsearch, completion) polls far more often than it checks
+/// for an interrupt, so read as a key it would abandon the command line
+/// instead of interrupting the search.
+fn process_ctrl_c(start: usize) {
+    if input_waiting() {
         return;
     }
     let read = INPUT_READ_POS.get();
     let write = INPUT_WRITE_POS.get();
-    let Some(at) = INPUT_BUFFER.with_mut(|input| {
-        let unread = &mut input[read..write];
-        let at = (0..unread.len()).rev().find(|&i| {
+    let Some(at) = INPUT_BUFFER.with(|input| {
+        let unread = &input[read..write];
+        (start..unread.len()).rev().find(|&i| {
             unread[i] == CTRL_C
                 || (unread[i] == b'C'
                     && i >= 3
                     && unread[i - 3] == K_SPECIAL
                     && unread[i - 2] == KS_MODIFIER
                     && unread[i - 1] == ModMask::CTRL.bits() as u8)
-        })?;
-        unread[at] = CTRL_C;
-        Some(at)
+        })
     }) else {
         return;
     };
+    INPUT_READ_POS.set(read + at + 1);
     GOT_INT.set(true);
-    if at > 0 {
-        // Drop the unprocessed typeahead in front of the CTRL-C.
-        INPUT_READ_POS.set(read + at);
-    }
 }
 
 /// Push bytes of the `KE_EVENT` key sequence, a partial one at a time when

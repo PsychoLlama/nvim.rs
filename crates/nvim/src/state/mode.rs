@@ -53,6 +53,9 @@ state_record! {
     // -- the mode --
     /// The mode word: `MODE_NORMAL`, `MODE_INSERT`, ... with flags.
     pub(crate) STATE: c_int = MODE_NORMAL;
+    /// The current state is waiting for user input: a CTRL-C typed now is
+    /// a key, not an interrupt (see `process_ctrl_c`).
+    pub(crate) STATE_WAITING: bool = false;
     /// The mode `mode()` reported last, for `ModeChanged`.
     pub(crate) LAST_MODE: [u8; 4] = *b"n\0\0\0";
     /// In Ex mode (`Q`/`gQ`).

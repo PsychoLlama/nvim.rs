@@ -23,13 +23,13 @@ use crate::ex_getln::{cmdline_in_use, putcmdline, redrawcmd, redrawcmdline, unpu
 use crate::fileio::buffered::{FILE_NON_BLOCKING, FILE_READ_ONLY};
 use crate::global_cell::GlobalCell;
 use crate::input::state::{
-    ALLOW_KEYS, BLOCK_REDO, CTRL_C_INTERRUPTS, CURSCRIPT, GETCHAR_DEPTH, GOT_INT, GOTCHARS_PENDING,
-    IGNORE_SCRIPT, KEY_NOREMAP, KEY_STUFFED, KEY_TYPED, LANGMAP_MAPCHAR, LAST_RECORDED_LEN,
-    LAST_VGETC_RECORDED_LEN, MAPPED_CTRL_C, MAPTICK, MOD_MASK, NO_MAPPING, NO_REDUCE_KEYS,
-    NO_ZERO_MAPPING, NORMAL_BUSY_LAST_KEY, ON_KEY_IGNORE_LEN, PENDING_END_REG_EXECUTING,
-    REG_EXECUTING, REG_RECORDING, REPEAT_LUAREF, SCRIPTOUT, SHOWCMD_PENDING, TYPEAHEAD_CHAR,
-    TYPEBUF_WAS_EMPTY, TYPEBUF_WAS_FILLED, TYPED_SINCE_SYNC, UNGOT, UngotKey, VGETC_BUSY,
-    VGETC_CHAR, VGETC_MOD_MASK, test_disable_char_avail,
+    ALLOW_KEYS, BLOCK_REDO, CURSCRIPT, GETCHAR_DEPTH, GOT_INT, GOTCHARS_PENDING, IGNORE_SCRIPT,
+    KEY_NOREMAP, KEY_STUFFED, KEY_TYPED, LANGMAP_MAPCHAR, LAST_RECORDED_LEN,
+    LAST_VGETC_RECORDED_LEN, MAPTICK, MOD_MASK, NO_MAPPING, NO_REDUCE_KEYS, NO_ZERO_MAPPING,
+    NORMAL_BUSY_LAST_KEY, ON_KEY_IGNORE_LEN, PENDING_END_REG_EXECUTING, REG_EXECUTING,
+    REG_RECORDING, REPEAT_LUAREF, SCRIPTOUT, SHOWCMD_PENDING, TYPEAHEAD_CHAR, TYPEBUF_WAS_EMPTY,
+    TYPEBUF_WAS_FILLED, TYPED_SINCE_SYNC, UNGOT, UngotKey, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
+    test_disable_char_avail,
 };
 use crate::input::state::{FlushBuffers, SaveRedo, TypeaheadSave};
 use crate::insert::{DID_AI, INS_MOVED};
@@ -59,7 +59,7 @@ use crate::option::vars::{
 };
 use crate::options::OPT_BO_FLAG_ERROR;
 use crate::os::cshim::gettext;
-use crate::os::input::{input_get, line_breakcheck, os_breakcheck};
+use crate::os::input::{input_get, line_breakcheck, os_char_avail};
 use crate::os::libc::{ptrdiff_t, size_t, uint8_t, uint64_t};
 use crate::state::mode::{
     EXMODE_ACTIVE, FINISH_OP, PENDING_EXMODE_ACTIVE, REDO_VISUAL_BUSY, RESTART_EDIT, STATE,

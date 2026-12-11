@@ -79,7 +79,8 @@ state_record! {
     pub(crate) KEY_STUFFED: bool = false;
     /// What remapping the key is still allowed (`RM_*`).
     pub(crate) KEY_NOREMAP: u8 = 0;
-    /// CTRL-C was typed, or an operation was interrupted.
+    /// Interrupts the current command, e.g. on CTRL-C (`process_ctrl_c`).
+    /// A mode reads it as the CTRL-C key (`vgetorpeek`).
     pub(crate) GOT_INT: bool = false;
 
     // -- what may be done with the next keys --
@@ -93,10 +94,6 @@ state_record! {
     pub(crate) EXPR_MAP_LOCK: c_int = 0;
     /// Nonzero: keys are not simplified (`getchar()`'s `simplify: false`).
     pub(crate) NO_REDUCE_KEYS: c_int = 0;
-    /// The modes CTRL-C is mapped in; it does not interrupt there.
-    pub(crate) MAPPED_CTRL_C: c_int = 0;
-    /// CTRL-C interrupts (sets `GOT_INT`) rather than being a key.
-    pub(crate) CTRL_C_INTERRUPTS: bool = true;
     /// Don't read from the `:source!` streams.
     pub(crate) IGNORE_SCRIPT: bool = false;
 

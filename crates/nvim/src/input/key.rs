@@ -416,9 +416,7 @@ fn is_swallowed_key(first: u8, key: c_int) -> bool {
 /// `events` names the queue to drain while waiting, if any.
 pub(crate) fn get_keystroke(events: Option<&'static GlobalCell<Option<ChildQueue>>>) -> Key {
     let events = events.map_or(InputEvents::None, InputEvents::Queue);
-    let save_mapped_ctrl_c = MAPPED_CTRL_C.get();
     MOD_MASK.set(ModMask::NONE);
-    MAPPED_CTRL_C.set(0); // Mappings are not used here.
 
     let mut buf: Vec<u8> = Vec::new();
     let mut buflen: c_int = 150;
@@ -462,7 +460,12 @@ pub(crate) fn get_keystroke(events: Option<&'static GlobalCell<Option<ChildQueue
             len = n;
         }
         if len == 0 {
-            continue; // Nothing typed yet.
+            // Nothing typed yet. An interrupt consumed its CTRL-C, and woke
+            // the wait: answer it as the key.
+            if GOT_INT.get() {
+                break Key::CTRL_C;
+            }
+            continue;
         }
 
         // Handle a modifier and/or special key code.
@@ -488,7 +491,6 @@ pub(crate) fn get_keystroke(events: Option<&'static GlobalCell<Option<ChildQueue
         }
     };
 
-    MAPPED_CTRL_C.set(save_mapped_ctrl_c);
     // `merge_modifiers` consumes the modifier it folds in, so the global has
     // to be written back.
     let mut modifiers = MOD_MASK.get();

@@ -180,18 +180,6 @@ pub(crate) fn command_line_execute(s: &mut CommandLineState, key: Key) -> Step {
         }
     }
 
-    // Ignore got_int when CTRL-C was typed here. Don't ignore it in
-    // :global, we really need to break then, e.g. for ":g/pat/normal /pat"
-    // (without the <CR>). Don't ignore it for the input() function.
-    if s.c == Key::CTRL_C
-        && s.firstc != b'@'
-        // do clear got_int in Ex mode, to avoid an infinite Ctrl-C loop
-        && (!s.break_ctrl_c || EXMODE_ACTIVE.get())
-        && GLOBAL_BUSY.get() == 0
-    {
-        GOT_INT.set(false);
-    }
-
     // Free the old command line when finished moving around in the
     // history list.
     if s.lookfor.is_some() && !moves_in_history(s.c) {
@@ -276,7 +264,7 @@ pub(crate) fn command_line_execute(s: &mut CommandLineState, key: Key) -> Step {
 /// did.
 fn command_line_handle_event(s: &mut CommandLineState, display_tick_saved: DispTick) -> Step {
     if s.c == SpecialKey::Event {
-        state_handle_k_event();
+        state_handle_k_event(s.prompt);
     } else if s.c == SpecialKey::Command {
         let _ = do_cmdline(None, Some(&mut LineSource::CmdKey), DoCmdOpts::NOWAIT);
     } else {

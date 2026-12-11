@@ -8,8 +8,8 @@
 
 use super::*;
 use crate::guard::Suppress;
+use crate::input::char_avail;
 use crate::input::state::GOT_INT;
-use crate::input::{char_avail, vpeekc};
 use crate::mbyte::class_in;
 use crate::mbyte::cluster_len;
 use crate::memline::Lines;
@@ -246,10 +246,7 @@ pub(crate) fn expand_pattern_in_buf(pat: &CStr, dir: Direction) -> Option<Vec<XS
 
         // Abort if the user typed a character or interrupted.
         if char_avail() || GOT_INT.get() {
-            if GOT_INT.get() {
-                vpeekc(); // Remove <C-C> from input stream
-                GOT_INT.set(false); // Don't abandon the command line
-            }
+            GOT_INT.set(false); // Don't abandon the command line
             return None;
         }
 

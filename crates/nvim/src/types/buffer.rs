@@ -694,7 +694,6 @@ pub struct Buffer {
     pub terminal: Option<Term>,
     /// What the ShaDa file carried for this buffer that nvim does not read.
     pub(crate) additional_data: Option<crate::shada::ShadaExtra>,
-    pub b_mapped_ctrl_c: ::core::ffi::c_int,
     /// Where this buffer's extmarks live. Upstream declared it `MarkTree[1]`
     /// so that the name decayed to the pointer every `marktree.h` entry
     /// point wants; here it is the tree itself.

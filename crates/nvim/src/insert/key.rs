@@ -319,7 +319,7 @@ fn key_mousescroll(dir: c_int) -> Next {
 
 /// `<Event>`: a deferred event to handle.
 fn key_event() -> Next {
-    state_handle_k_event();
+    state_handle_k_event(false);
     // If CTRL-G U was used, apply it to the next typed key.
     if DONT_SYNC_UNDO.get() == KeepUndo::Now {
         DONT_SYNC_UNDO.set(KeepUndo::Armed);
@@ -382,7 +382,6 @@ fn key_end_insert(s: &mut InsertState) -> Next {
     if s.c == Key::CTRL_C && CMDWIN_TYPE.get() != 0 {
         // Close the command-line window.
         CMDWIN_RESULT.set(Key::from(SpecialKey::Ignore));
-        GOT_INT.set(false); // don't stop executing autocommands et al
         s.nomove = true;
         return Next::Leave;
     }

@@ -64,7 +64,6 @@ use crate::charset::atoi;
 use crate::global_cell::GlobalCell;
 use crate::highlight::Hlf;
 use crate::input::state::GOT_INT;
-use crate::input::vgetc;
 use crate::mbyte::{c_cluster_len, char_at};
 use crate::option::split_option_part;
 use crate::option::vars::P_SPS;
@@ -574,8 +573,7 @@ fn spell_suggest_intern(su: &mut SugInfo, interactive: bool) {
     // Interrupted searches still show what they found. `GOT_INT` is
     // only cleared for a command, not for `spellsuggest()`.
     os_breakcheck();
-    if interactive && GOT_INT.get() {
-        vgetc();
+    if interactive {
         GOT_INT.set(false);
     }
 

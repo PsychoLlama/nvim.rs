@@ -29,7 +29,6 @@ use crate::eval::vars::eval_variable;
 use crate::eval::vars::{clear_local, emsg_static};
 use crate::ex_cmds::check_secure;
 use crate::global_cell::GlobalCell;
-use crate::input::state::GOT_INT;
 use crate::lua::executor::nlua_is_deferred_safe;
 use crate::memline::{Lines, ml_append_bytes};
 use crate::message::{E_INVARG, E_INVCHAN, E_INVCHANJOB};
@@ -344,9 +343,6 @@ pub fn invoke_prompt_interrupt() -> bool {
         return false;
     }
     let mut rettv = TV_INITIAL_VALUE;
-    // The interrupt is consumed here; the callback decides what to do
-    // about it.
-    GOT_INT.set(false);
     // A copy: the callback may replace itself, or wipe the buffer.
     let callback = Buf::current().read().b_prompt_interrupt.duplicate();
     let called = callback_call(&callback, &[], &mut rettv) == Ok(true);

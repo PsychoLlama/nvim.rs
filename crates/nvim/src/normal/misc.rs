@@ -18,7 +18,7 @@ use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline, do_cmdline_cmd};
 use crate::ex_getln::compute_cmdrow;
 use crate::help::open_help;
-use crate::input::state::{GOT_INT, KEY_TYPED, TYPEBUF_WAS_EMPTY};
+use crate::input::state::{KEY_TYPED, TYPEBUF_WAS_EMPTY};
 use crate::input::{
     map_execute_lua, paste_repeat, stuff_readbuf, stuff_readbuf_char, stuff_readbuf_number,
 };
@@ -251,7 +251,6 @@ pub(crate) fn nv_esc(cmd_arg: &mut CmdArg) {
         RESTART_EDIT.set(Key::NUL);
         if CMDWIN_TYPE.get() != 0 {
             CMDWIN_RESULT.set(Key::from(SpecialKey::Ignore));
-            GOT_INT.set(false);
             return;
         }
     } else if CMDWIN_TYPE.get() != 0 && EX_NORMAL_BUSY.get() != 0 && TYPEBUF_WAS_EMPTY.get() {
@@ -283,7 +282,7 @@ pub(crate) fn nv_event(cmd_arg: &mut CmdArg) {
     // holding values the marker cannot see.
     MAY_GARBAGE_COLLECT.set(false);
     let may_restart = !RESTART_EDIT.get().is_nul() || VISUAL_RESTART_SELECT.get() != 0;
-    state_handle_k_event();
+    state_handle_k_event(false);
     FINISH_OP.set(false);
     if may_restart {
         // The callback may have left insert or Select mode pending, and

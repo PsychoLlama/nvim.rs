@@ -31,7 +31,7 @@ use crate::ex_docmd::scan::get_flags;
 use crate::ex_docmd::source::LineSource;
 use crate::ex_docmd::{DoCmdOpts, EXFLAG_LIST, EXFLAG_NR};
 use crate::fold::{fold_create, fold_manual_allowed, op_fold_range};
-use crate::input::{beep_flush, stuff_empty, typeahead, vpeekc};
+use crate::input::{beep_flush, stuff_empty, typeahead};
 
 use crate::ex_docmd::state::{EX_NO_REPRINT, EXEC_FROM_REG};
 use crate::input::state::GOT_INT;
@@ -189,10 +189,6 @@ pub fn do_sleep(msec: int64_t, hide_cursor: bool) {
     }
     ui_flush();
     sleep_serving_events(msec);
-    if GOT_INT.get() {
-        // Take the interrupt out of the typeahead.
-        vpeekc();
-    }
     if hide_cursor {
         ui_busy_stop();
     }

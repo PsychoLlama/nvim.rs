@@ -21,7 +21,6 @@ use crate::ex_eval::defs::Cleanup;
 use crate::ex_eval::{aborting, enter_cleanup, leave_cleanup};
 use crate::guard::Suppress;
 use crate::input::state::GOT_INT;
-use crate::input::vgetc;
 use crate::mark::setpcmark;
 use crate::normal::reset_visual_and_resel;
 use crate::option::vars::{JOP_FLAGS, P_EA, p_ch, p_ea, p_tpm};
@@ -136,11 +135,6 @@ fn buf_hidden(buffer: Buf) -> bool {
 
 fn auto_write(buffer: Buf) -> Result<(), Failed> {
     autowrite(buffer, false)
-}
-
-fn get_key() {
-    // Reads one key through the main input machinery, and drops it.
-    vgetc();
 }
 
 /// Make `buffer` the current buffer, as `:buffer` does.
@@ -353,7 +347,6 @@ impl Buf {
         os_breakcheck();
         if GOT_INT.get() {
             // Only break the file loading, not the rest.
-            get_key();
             return false;
         }
         // Autocommands deleted the buffer or aborted script processing.

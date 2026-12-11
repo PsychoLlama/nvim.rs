@@ -44,9 +44,7 @@ use crate::eval::typval::{
 use crate::eval::vars::{globvar_dict, heredoc_get, set_vim_var_char};
 use crate::eval::{callback_call, eval_has_provider, get_echo_hl_id, get_v_event, restore_v_event};
 use crate::ex_cmds::rename_buffer;
-use crate::ex_docmd::state::{
-    CMDMOD, EX_NORMAL_BUSY, EXEC_FROM_REG, GLOBAL_BUSY, NEW_LAST_CMDLINE,
-};
+use crate::ex_docmd::state::{CMDMOD, EX_NORMAL_BUSY, EXEC_FROM_REG, NEW_LAST_CMDLINE};
 use crate::ex_docmd::{
     execute_cmd, expr_map_locked, parse_cmd_address, parse_cmdline, set_no_hlsearch, skip_range,
     undo_cmdmod,
@@ -247,7 +245,9 @@ pub struct CommandLineState {
     pub skip_pum_redraw: bool,
     pub some_key_typed: bool,
     pub ignore_drag_release: bool,
-    pub break_ctrl_c: bool,
+    /// Prompts for a caller (`input()`, a number prompt): CTRL-C interrupts
+    /// the caller. See `ModeState::prompt`.
+    pub prompt: bool,
     /// Which of the buffer's `'iminsert'`/`'imsearch'` the line's `:lmap`
     /// state is kept in, and the buffer: C's `b_im_ptr`, a pointer into it.
     /// An id, because the command line can run user code that wipes it.

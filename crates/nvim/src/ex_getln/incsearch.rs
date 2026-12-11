@@ -402,8 +402,6 @@ pub(crate) fn may_do_incsearch_highlighting(
 
         // Interrupted while searching: behave as if it failed.
         if GOT_INT.get() {
-            // Remove <C-C> from the input stream.
-            vpeekc();
             // Don't abandon the command line.
             GOT_INT.set(false);
             found = false;

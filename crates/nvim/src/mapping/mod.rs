@@ -53,7 +53,7 @@ use crate::global_cell::GlobalCell;
 use crate::guard::SECURE;
 use crate::highlight_group::HLF_8;
 use crate::input::noremap_keys;
-use crate::input::state::{GOT_INT, LANGMAP_MAPCHAR, MAPPED_CTRL_C};
+use crate::input::state::{GOT_INT, LANGMAP_MAPCHAR};
 use crate::keycodes::{
     K_SPECIAL, escape_char, escape_k_special, key_notation, replace_termcodes,
     replace_termcodes_simplified, unescape_k_special, unescape_k_special_in_place,

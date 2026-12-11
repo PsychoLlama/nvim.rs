@@ -34,7 +34,6 @@ use crate::eval::vars::set_vim_var_list;
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::fileio::{ReadFlags, readfile_named};
 use crate::input::state::GOT_INT;
-use crate::input::vgetc;
 use crate::message::IOSIZE;
 use crate::message::state::{DID_EMSG, MSG_DIDANY, MSG_SCROLL, NO_WAIT_RETURN};
 use crate::option::defs::{OptVal, OptionSetFlags};
@@ -298,7 +297,6 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
         os_breakcheck();
         if GOT_INT.get() {
             // Interrupt the file loading, not the rest of the startup.
-            vgetc();
             break;
         }
     }
@@ -388,7 +386,6 @@ pub(crate) fn edit_buffers(parm: &MainParams) {
 
         os_breakcheck();
         if GOT_INT.get() {
-            vgetc();
             break;
         }
     }

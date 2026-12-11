@@ -19,7 +19,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::ascii::CTRL_C;
 use crate::ex_docmd::sourcing_lnum;
 use crate::input::Remap;
 use crate::lua::executor::{nlua_set_sctx, release_luaref};
@@ -348,14 +347,6 @@ pub(crate) fn map_add(
         m_replace_keycodes: args.replace_keycodes,
     };
     let twin = mp.as_twin();
-
-    // If CTRL-C has been mapped, don't always use it for Interrupting.
-    if keys.first() == Some(&CTRL_C) {
-        match table {
-            MapTable::Buffer(buf) => buf.edit().b_mapped_ctrl_c |= mode,
-            MapTable::Global => MAPPED_CTRL_C.set(MAPPED_CTRL_C.get() | mode),
-        }
-    }
 
     // Add the new entry in front of the abbrlist or of its maphash bucket.
     let first = keys.first().copied().unwrap_or(0);

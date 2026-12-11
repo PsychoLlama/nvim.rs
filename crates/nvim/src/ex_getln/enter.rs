@@ -93,7 +93,7 @@ fn command_line_state_init() -> CommandLineState {
         skip_pum_redraw: false,
         some_key_typed: false,
         ignore_drag_release: false,
-        break_ctrl_c: false,
+        prompt: false,
         b_im: None,
         cmdline_type: 0,
         event_cmdlineleavepre_triggered: false,
@@ -174,7 +174,8 @@ pub(crate) fn command_line_enter(
     CMDPREVIEW.set(false);
     let mut state = CommandLineState {
         firstc: firstc.unwrap_or(0),
-        break_ctrl_c: firstc.is_none(),
+        // input(), and a number prompt.
+        prompt: firstc == Some(b'@') || firstc.is_none(),
         count,
         indent,
         save_msg_scroll: MSG_SCROLL.get(),

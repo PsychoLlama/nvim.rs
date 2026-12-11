@@ -167,7 +167,6 @@ slot_fields! {
         b_prompt_append_new_line, set_b_prompt_append_new_line: bool;
         b_prompt_insert, set_b_prompt_insert: Key;
         terminal, set_terminal: Option<Term>;
-        b_mapped_ctrl_c: c_int;
         b_prev_line_count, set_b_prev_line_count: c_int;
         update_need_codepoints, set_update_need_codepoints: bool;
         deleted_bytes, set_deleted_bytes: size_t;

@@ -8,7 +8,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::ascii::CTRL_C;
 use crate::charset::is_word_at;
 use crate::ex_docmd::sourcing_lnum;
 use crate::input::Remap;
@@ -336,13 +335,6 @@ impl<'a> MapRequest<'a> {
 
         let (matched, reused) = self.walk(lhs, simplified_round)?;
         if self.is_unmap {
-            if matched && lhs.first() == Some(&CTRL_C) {
-                // CTRL-C has been unmapped, reuse it for Interrupting.
-                match self.table {
-                    MapTable::Buffer(buf) => buf.edit().b_mapped_ctrl_c &= !self.mode,
-                    MapTable::Global => MAPPED_CTRL_C.set(MAPPED_CTRL_C.get() & !self.mode),
-                }
-            }
             return Ok(KeyRound::Unmapped { matched });
         }
         if matched {

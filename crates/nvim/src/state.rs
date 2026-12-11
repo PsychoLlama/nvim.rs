@@ -27,7 +27,7 @@ use crate::drawscreen::{setcursor, update_screen};
 use crate::eval::gc::MAY_GARBAGE_COLLECT;
 use crate::eval::typval::DictTab;
 use crate::eval::{get_v_event, restore_v_event};
-use crate::ex_docmd::state::GLOBAL_BUSY;
+use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
 use crate::ex_getln::Cc;
 use crate::ex_getln::cmdline_overstrike;
 use crate::ex_getln::{CommandLineState, command_line_check, command_line_execute};
@@ -51,10 +51,11 @@ use crate::normal::{
 use crate::option::get_ve_flags;
 use crate::options::{OPT_VE_FLAG_ALL, OPT_VE_FLAG_BLOCK, OPT_VE_FLAG_INSERT, OptVeFlags};
 use crate::os::input::{
-    InputEvents, input_available, input_get, main_loop_has_events, os_breakcheck,
+    InputEvents, input_available, input_get, main_loop_has_events, os_char_avail,
 };
 use crate::state::mode::{
-    EXMODE_ACTIVE, FINISH_OP, LAST_MODE, MOTION_FORCE, RESTART_EDIT, STATE, VIRTUAL_OP,
+    EXMODE_ACTIVE, FINISH_OP, LAST_MODE, MOTION_FORCE, RESTART_EDIT, STATE, STATE_WAITING,
+    VIRTUAL_OP,
 };
 use crate::terminal::{TerminalState, terminal_check, terminal_execute};
 use crate::ui::ui_flush;
@@ -164,6 +165,15 @@ impl<'a> ModeState<'a> {
         }
     }
 
+    /// Whether the state prompts for a caller (`input()`, a number prompt):
+    /// CTRL-C there interrupts the caller rather than being a key.
+    fn prompt(&self) -> bool {
+        match &self.0 {
+            Machine::CommandLine(s) => s.prompt,
+            Machine::Normal(_) | Machine::Insert(_) | Machine::Terminal(_) => false,
+        }
+    }
+
     /// The key, answered the same three ways as [`Self::check`].
     fn execute(&mut self, key: Key) -> Step {
         match &mut self.0 {
@@ -178,13 +188,26 @@ impl<'a> ModeState<'a> {
 /// Run `s` until its `execute` says to stop.
 pub(crate) fn state_enter(mut s: ModeState<'_>) {
     'state: loop {
-        match s.check() {
+        // `check` counts as waiting: it may peek for typed keys, e.g.
+        // `ins_redraw`.
+        let waiting = !s.prompt() && is_safe_now();
+        let saved = STATE_WAITING.replace(waiting);
+        let checked = s.check();
+        STATE_WAITING.set(saved);
+        match checked {
             Step::Leave => break,
             Step::Again => continue,
             Step::Go => {}
         }
         loop {
+            let saved = STATE_WAITING.replace(waiting);
             let key = next_key();
+            STATE_WAITING.set(saved);
+            if waiting {
+                // Absorb the interrupt: a state waiting for input reads it as
+                // the CTRL-C key.
+                GOT_INT.set(false);
+            }
             if key == SpecialKey::Event {
                 // The queue is about to run arbitrary code, so anything the
                 // key-reading side was in the middle of has to be settled.
@@ -264,20 +287,27 @@ pub(crate) fn state_wait_key() -> bool {
     CMDLINE_ROW.set(MSG_ROW.get());
     MAY_GARBAGE_COLLECT.set(false); // see nv_event()
     let no_wait_return = Suppress::wait_return();
-    state_handle_k_event();
+    state_handle_k_event(true);
     drop(no_wait_return);
     false
 }
 
 /// Run everything the event queue is holding, unless input or an interrupt
-/// arrives first. What [`state_enter`]'s `K_EVENT` dispatches to.
-pub fn state_handle_k_event() {
+/// arrives first. What [`state_enter`]'s `K_EVENT` dispatches to; `prompt`
+/// says the caller prompts for another (`ModeState::prompt`), so a CTRL-C
+/// typed meanwhile interrupts rather than being a key.
+pub fn state_handle_k_event(prompt: bool) {
     loop {
-        if run_next_main_event() {
+        // Don't check for input before returning: the caller goes back to
+        // its loop, which handles input already.
+        if run_next_main_event() || GOT_INT.get() {
             return;
         }
-        os_breakcheck();
-        if input_available() != 0 || GOT_INT.get() {
+        // Still waiting for user input.
+        let saved = STATE_WAITING.replace(!prompt && is_safe_now());
+        os_char_avail();
+        STATE_WAITING.set(saved);
+        if input_available() != 0 {
             return;
         }
     }
@@ -572,12 +602,15 @@ pub fn may_trigger_modechanged() {
 /// Whether `SafeState` has been announced and not yet withdrawn.
 static WAS_SAFE: GlobalCell<bool> = GlobalCell::new(false);
 
-/// Nothing is pending that would make running arbitrary code surprising.
+/// Nothing is pending (typeahead, `:normal`, `:global`, ...) before waiting
+/// for user input: `SafeState`'s condition, the mode-specific half being
+/// [`may_trigger_safestate`]'s `safe`.
 fn is_safe_now() -> bool {
     stuff_empty()
         && typeahead().is_empty()
         && using_script() == 0
         && GLOBAL_BUSY.get() == 0
+        && EX_NORMAL_BUSY.get() == 0
         && !DEBUG_MODE.get()
 }
 

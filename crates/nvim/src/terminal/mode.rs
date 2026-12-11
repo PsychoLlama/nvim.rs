@@ -37,7 +37,7 @@ use crate::drawscreen::{
 };
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline};
 use crate::guard::Allow;
-use crate::input::state::{GOT_INT, MAPPED_CTRL_C, MOD_MASK};
+use crate::input::state::MOD_MASK;
 use crate::input::{map_execute_lua, merge_modifiers, paste_repeat};
 use crate::insert::STOP_INSERT_MODE;
 use crate::keycodes::SpecialKey;
@@ -264,7 +264,6 @@ pub(crate) fn terminal_enter() -> bool {
 
     let save_state = STATE.get();
     STATE.set(MODE_TERMINAL);
-    MAPPED_CTRL_C.set(MAPPED_CTRL_C.get() | MODE_TERMINAL);
     let redraw = Allow::redraw();
     set_terminal_winopts(s);
     s.term.read().pending.cursor.set(true);
@@ -493,7 +492,7 @@ pub(crate) fn terminal_execute(s: &mut TerminalState, key: Key) -> Step {
         Some(SpecialKey::Event) => {
             // An event handler can close the terminal.
             s.term.read().retain();
-            state_handle_k_event();
+            state_handle_k_event(false);
             s.term.read().release();
             if s.term.read().buf_handle.get() == Handle::NONE {
                 s.close = true;
@@ -524,11 +523,6 @@ pub(crate) fn terminal_execute(s: &mut TerminalState, key: Key) -> Step {
         return Step::Leave;
     }
 
-    // CTRL-C in terminal mode belongs to the child, so the interrupt the
-    // editor recorded is dropped.
-    if mod_key == Key::CTRL_C {
-        GOT_INT.set(false);
-    }
     if mod_key == Key::CTRL_BSL && !s.got_bsl {
         s.got_bsl = true;
     } else if s.term.read().suspended.get() {

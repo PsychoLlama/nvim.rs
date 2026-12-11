@@ -629,10 +629,8 @@ pub fn ins_complete(c: Key, enable_pum: bool) -> Result<(), Failed> {
     COMPL_CURR_MATCH.set(COMPL_SHOWN_MATCH.get());
     COMPL_DIRECTION.set(COMPL_SHOWS_DIR.get());
 
-    // Eat the ESC that vgetc() returns after a CTRL-C, to avoid leaving
-    // Insert mode.
-    if GOT_INT.get() && GLOBAL_BUSY.get() == 0 {
-        vgetc();
+    // An interrupted completion stays in Insert mode.
+    if GLOBAL_BUSY.get() == 0 {
         GOT_INT.set(false);
     }
 

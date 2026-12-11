@@ -34,7 +34,7 @@ use crate::normal::SHOWCMD_COLS;
 use crate::os::input::InputEvents;
 use crate::plines::win_line_prefix_cells;
 use crate::types::Key;
-use crate::winlayer::{Buf, Win};
+use crate::winlayer::Win;
 use core::ffi::{c_int, c_long};
 
 /// `<Esc>` and CTRL-C as the typeahead bytes they are.
@@ -292,17 +292,12 @@ fn read_from_typeahead(
     loop {
         check_end_reg_executing(advance);
 
-        // `os_breakcheck` is slow; inside a mapping do not use it every
-        // time round, but do for every typed character.
+        // Executing a mapping or a register is work: check for CTRL-C, but
+        // not too often. Else check for typed characters.
         if typeahead().maplen() != 0 {
             line_breakcheck();
         } else {
-            // os_breakcheck() can call input_enqueue().
-            if (MAPPED_CTRL_C.get() | Buf::current().b_mapped_ctrl_c()) & get_real_state() != 0 {
-                CTRL_C_INTERRUPTS.set(false);
-            }
-            os_breakcheck(); // check for CTRL-C
-            CTRL_C_INTERRUPTS.set(true);
+            os_char_avail();
         }
 
         let mut keylen = 0;
