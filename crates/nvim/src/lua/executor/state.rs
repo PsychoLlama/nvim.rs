@@ -23,8 +23,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 
 use super::{
-    IN_SCRIPT, REQUIRE_REF, VIM_FUNCTIONS, add_common, init_packages, install_luv, nlua_exec_file,
-    nlua_thread_acquire_vm, register_runtime, thread_api,
+    IN_SCRIPT, REQUIRE_REF, VIM_FUNCTIONS, add_common, add_core, init_packages, install_luv,
+    nlua_exec_file, nlua_thread_acquire_vm, register_runtime, thread_api,
 };
 use crate::global_cell::GlobalCell;
 use crate::guard::Restore;
@@ -185,6 +185,7 @@ fn main_state_init(stack: &mut Stack) -> bool {
     stack.register_functions(VIM_FUNCTIONS);
 
     add_common(stack, false);
+    add_core(stack);
     // SAFETY: the main state, with the `vim` table on top.
     unsafe { install_luv(stack.lua_state(), false, false) };
 

@@ -14,13 +14,14 @@ use std::io::Write;
 use std::sync::atomic::Ordering;
 
 use super::{
-    BUILTIN_MODULES, call, in_fast_event, nlua_pcall, rpcnotify, rpcrequest, schedule, until_nul,
-    wait,
+    BUILTIN_MODULES, call, check_interrupt, core_ui_flush, in_fast_event, loop_poll, nlua_pcall,
+    rpcnotify, rpcrequest, schedule, until_nul,
 };
 use crate::api::extmark::ns_initialized;
 use crate::lua::converter::{pop_array, push_array};
 use crate::lua::refs::StackRefs;
 use crate::lua::state::{MAIN_REFS, NLUA_DISABLE_PRELOAD};
+use crate::path::path_with_url;
 use crate::runtime::runtime_get_named_thread;
 use crate::ui::state::UI_LINEGRID;
 use crate::ui::state::{UI_EXT_NAMES, UI_REFRESH_CMDHEIGHT};
@@ -37,9 +38,20 @@ lua_functions! {
         2 => c"call": call,
         3 => c"rpcrequest": rpcrequest,
         4 => c"rpcnotify": rpcnotify,
-        5 => c"wait": wait,
-        6 => c"ui_attach": ui_attach,
-        7 => c"ui_detach": ui_detach,
+        5 => c"ui_attach": ui_attach,
+        6 => c"ui_detach": ui_detach,
+    }
+}
+
+lua_functions! {
+    /// The main state's `vim._core.*` bindings: the event loop under the
+    /// Lua `vim.wait`, and the internals runtime Lua calls back into.
+    pub(crate) enum CoreFunctions in CORE_FUNCTIONS {
+        0 => c"loop_poll": loop_poll,
+        1 => c"ui_flush": core_ui_flush,
+        2 => c"check_interrupt": check_interrupt,
+        3 => c"ex_docmd": ex_docmd,
+        4 => c"keyparse": keyparse,
     }
 }
 
@@ -51,6 +63,7 @@ lua_functions! {
         2 => c"__index": nil_index,
         3 => c"__tostring": empty_dict_tostring,
         4 => c"preload": module_preloader,
+        5 => c"path_is_url": path_is_url,
     }
 }
 
@@ -109,12 +122,20 @@ pub(crate) fn add_common(stack: &mut Stack, is_thread: bool) {
         nil_index,
         empty_dict_tostring,
         _,
-    ]: &[Function; 5] = COMMON_FUNCTIONS.try_into().expect("five functions");
+        path_is_url,
+    ]: &[Function; 6] = COMMON_FUNCTIONS.try_into().expect("six functions");
 
     stack.push_boolean(is_thread);
     stack.set_field(At::REGISTRY, c"nvim.thread");
     stack.push_function(is_thread_function.entry());
     stack.set_field(At::from_top(2), c"is_thread");
+
+    // vim._core: internals for runtime Lua. Every state can tell a URL
+    // from a path; the main state adds the rest (`add_core`).
+    stack.new_table(0, 0);
+    stack.push_function(path_is_url.entry());
+    stack.set_field(At::from_top(2), c"path_is_url");
+    stack.set_field(At::from_top(2), c"_core");
 
     // vim.NIL: a zero-length userdatum, so it is unique and compares by
     // identity, with a metatable that renders it.
@@ -149,6 +170,45 @@ pub(crate) fn add_common(stack: &mut Stack, is_thread: bool) {
     stack.push_value(At::TOP);
     stack.set_field(At::REGISTRY, c"mpack.empty_dict");
     stack.set_field(At::from_top(2), c"_empty_dict_mt");
+}
+
+/// The main state's half of `vim._core` ([`CORE_FUNCTIONS`]), on the table
+/// [`add_common`] made.
+///
+/// Expects the `vim` table on top; leaves it there.
+pub(crate) fn add_core(stack: &mut Stack) {
+    stack.get_field(At::TOP, c"_core");
+    stack.register_functions(CORE_FUNCTIONS);
+    stack.pop(1);
+}
+
+/// `vim._core.path_is_url(name)`: whether `name` is a URL rather than a
+/// file path ([`path_with_url`]).
+fn path_is_url(stack: &mut Stack) -> Result<c_int, Raise> {
+    let name = crate::cstr::owned(until_nul(stack.check_bytes(At::arg(1))?));
+    let is_url = path_with_url(&name);
+    stack.push_boolean(is_url);
+    Ok(1)
+}
+
+/// `vim._core.ex_docmd(getline)`: Ex mode's command loop over a Lua line
+/// getter.
+fn ex_docmd(_: &mut Stack) -> Result<c_int, Raise> {
+    // BRINGUP-STUB(i): Ex mode is still the editor's own loop, not
+    // `vim._core.exmode` over `do_cmdline` with a Lua line getter.
+    Err(Raise::message(
+        "not implemented in this port yet: vim._core.ex_docmd (Ex mode in Lua)",
+    ))
+}
+
+/// `vim._core.keyparse(keys)`: the key chords of an internal key string,
+/// as `vim.keycode(keys, true)` answers them.
+fn keyparse(_: &mut Stack) -> Result<c_int, Raise> {
+    // BRINGUP-STUB(o): no structured key-chord parse (`str2special` with
+    // `struct keychord`) behind `vim.keycode(keys, true)`.
+    Err(Raise::message(
+        "not implemented in this port yet: vim._core.keyparse (vim.keycode info)",
+    ))
 }
 
 /// The `package.preload` entry for one embedded module: load its bytecode and

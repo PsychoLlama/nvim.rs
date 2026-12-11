@@ -1,38 +1,26 @@
-//! `vim.schedule()` and `vim.wait()`.
+//! `vim.schedule()` and the loop bindings under `vim.wait()`.
 //!
 //! [`schedule`] defers a Lua reference onto the main loop's event queue,
-//! which is how a fast callback reaches anything that is not fast. [`wait`]
-//! is the other direction: it pumps the loop until a condition callback
-//! returns true, a timeout expires or the user interrupts, and it is the one
-//! place a Lua function drives the event loop re-entrantly.
+//! which is how a fast callback reaches anything that is not fast.
+//! [`loop_poll`] is the other direction: `vim.wait` (Lua, in
+//! `vim._core.editor`) pumps the loop through it until its condition holds,
+//! its timeout expires or [`check_interrupt`] reports CTRL-C.
 
 #![forbid(unsafe_code)]
 
 use core::ffi::c_int;
 
-use super::{IN_FAST_CALLBACK, fast_api_refusal, nlua_error, nlua_pcall, with_main_stack};
+use super::{IN_FAST_CALLBACK, nlua_error, nlua_pcall, with_main_stack};
 use crate::eval::funcs::find_builtin;
 use crate::guard::Allow;
 use crate::input::state::GOT_INT;
-use crate::input::vgetc;
 use crate::lua::refs::StackRefs;
 use crate::types::LuaRef;
 use crate::ui::state::UI_EVENT_NS_ID;
 use crate::ui::{ui_flush, ui_remove_cb};
 use eventloop::Drain;
 use eventloop::queue::put_id_event_on_main_loop;
-use eventloop::timer::ScopedTimer;
-use luajit::abi::lua_Integer;
-use luajit::ffi::LUA_MULTRET;
 use luajit::stack::{At, Kind, Raise, Stack};
-
-/// How often `vim.wait` wakes to re-test its condition, in milliseconds.
-const DEFAULT_INTERVAL: u64 = 200;
-
-/// `vim.wait`'s answer for "the user interrupted".
-const WAIT_INTERRUPTED: lua_Integer = -2;
-/// `vim.wait`'s answer for "the timeout expired".
-const WAIT_TIMED_OUT: lua_Integer = -1;
 
 /// Run a deferred callback on the main loop: `callback` is the reference
 /// [`schedule`] took, `ns_id` the UI event namespace it was scheduled from.
@@ -82,136 +70,35 @@ pub(crate) fn schedule(stack: &mut Stack) -> Result<c_int, Raise> {
     Ok(2)
 }
 
-/// How one call of `vim.wait`'s condition went.
-#[derive(Debug)]
-enum Condition {
-    /// Keep waiting: the condition answered nothing, or something falsy.
-    Unmet,
-    /// Stop: the condition answered something truthy, which is removed; the
-    /// `n` values it answered after it are left on top.
-    Met(c_int),
-    /// Stop: the condition raised, and its error is on top.
-    Raised,
-}
-
-/// Call `vim.wait`'s condition (slot 2) once. A falsy answer leaves the
-/// stack as it was found.
-fn wait_condition(stack: &mut Stack) -> Condition {
-    let top = stack.top();
-    stack.push_value(At::arg(2));
-    if nlua_pcall(stack, 0, LUA_MULTRET).is_err() {
-        return Condition::Raised;
-    }
-    let nresults = stack.top().index() - top.index();
-    if nresults == 0 {
-        return Condition::Unmet;
-    }
-    let answer = top.above(1);
-    if !stack.to_boolean(answer) {
-        stack.set_top(top);
-        return Condition::Unmet;
-    }
-    stack.remove(answer);
-    Condition::Met(nresults - 1)
-}
-
-/// `vim.wait(timeout[, condition[, interval[, fast_only]]])`.
-pub(crate) fn wait(stack: &mut Stack) -> Result<c_int, Raise> {
-    if IN_FAST_CALLBACK.get() != 0 {
-        return Err(Raise::message(fast_api_refusal(b"vim.wait")));
-    }
-
-    let timeout_number = stack.check_number(At::arg(1))?;
-    if timeout_number < 0.0 {
-        return Err(Raise::message("timeout must be >= 0"));
-    }
-    // A NaN or anything past `i64` waits as long as it can; `as` saturates
-    // the rest the way the C cast did.
-    #[allow(clippy::cast_possible_truncation)]
-    let timeout: i64 = if timeout_number.is_nan() || timeout_number > i64::MAX as f64 {
-        i64::MAX
-    } else {
-        timeout_number as i64
-    };
-
-    let lua_top = stack.top().index();
-
-    // The condition may be a function or anything with a `__call`.
-    let mut is_function = false;
-    if lua_top >= 2 && stack.kind(At::arg(2)) != Kind::Nil {
-        is_function = stack.kind(At::arg(2)) == Kind::Function;
-        if !is_function && stack.get_metafield(At::arg(2), c"__call") {
-            is_function = stack.kind(At::TOP) == Kind::Function;
-            stack.pop(1);
-        }
-        if !is_function {
-            stack.push_bytes(b"vim.wait: callback must be callable");
-            return Err(Raise::top_value());
-        }
-    }
-
-    let mut interval = DEFAULT_INTERVAL;
-    if lua_top >= 3 && stack.kind(At::arg(3)) != Kind::Nil {
-        let given = stack.check_integer(At::arg(3))?;
-        let Ok(given) = u64::try_from(given) else {
-            return Err(Raise::message("interval must be >= 0"));
-        };
-        interval = given;
-    }
-
-    let fast_only = lua_top >= 4 && stack.to_boolean(At::arg(4));
-    let drain = if fast_only {
+/// `vim._core.loop_poll(timeout, fast_only)`: one pass of the event loop
+/// (upstream's `LOOP_PROCESS_EVENTS`), draining the main queue -- or only
+/// the fast one -- if it has anything, else polling for up to `timeout`
+/// milliseconds (negative: until something arrives). `vim.wait` is Lua
+/// now and drives the loop through this.
+pub(crate) fn loop_poll(stack: &mut Stack) -> Result<c_int, Raise> {
+    let timeout = stack.check_integer(At::arg(1))?;
+    let drain = if stack.to_boolean(At::arg(2)) {
         Drain::FastOnly
     } else {
         Drain::Events
     };
+    eventloop::process_events(drain.queue(), i64::try_from(timeout).unwrap_or(i64::MAX));
+    Ok(0)
+}
 
-    // The watcher is what makes the loop wake up on `interval`; it does
-    // nothing else. It is dropped before anything below can raise.
-    let waker = ScopedTimer::wake_every(interval);
-
-    let mut outcome = Condition::Unmet;
+/// `vim._core.ui_flush()`: send pending screen updates before `vim.wait`
+/// blocks.
+pub(crate) fn core_ui_flush(_: &mut Stack) -> Result<c_int, Raise> {
     ui_flush();
-    eventloop::wait(drain, timeout, || {
-        if GOT_INT.get() {
-            return true;
-        }
-        if !is_function {
-            return false;
-        }
-        outcome = wait_condition(stack);
-        !matches!(outcome, Condition::Unmet)
-    });
+    Ok(0)
+}
 
-    drop(waker);
-
-    match outcome {
-        Condition::Raised => Err(Raise::top_value()),
-        Condition::Met(nresults) => {
-            stack.push_boolean(true);
-            if nresults == 0 {
-                stack.push_nil();
-                Ok(2)
-            } else {
-                stack.insert(At::from_top(1 + nresults));
-                Ok(nresults + 1)
-            }
-        }
-        Condition::Unmet if GOT_INT.get() => {
-            // Swallow the interrupt: `vim.wait` reports it rather than
-            // letting it escape into whatever called it.
-            GOT_INT.set(false);
-            vgetc();
-            stack.push_boolean(false);
-            stack.push_integer(WAIT_INTERRUPTED);
-            Ok(2)
-        }
-        Condition::Unmet => {
-            stack.push_boolean(false);
-            stack.push_integer(WAIT_TIMED_OUT);
-            Ok(2)
-        }
-    }
+/// `vim._core.check_interrupt()`: whether CTRL-C arrived, clearing it so
+/// it does not escape into whatever called `vim.wait`.
+pub(crate) fn check_interrupt(stack: &mut Stack) -> Result<c_int, Raise> {
+    let interrupted = GOT_INT.replace(false);
+    stack.push_boolean(interrupted);
+    Ok(1)
 }
 
 /// `vim.in_fast_event()`.
