@@ -84,11 +84,15 @@ impl FrameRef {
     /// Give this frame height `height`, resizing everything around it to fit,
     /// from `frame_setheight()`.
     ///
+    /// With `from_top` the top edge stays put: the room comes from the frames
+    /// below first, then from those above. Without it the bottom edge stays,
+    /// the frames above pay first, and the command line lends nothing.
+    ///
     /// A frame in a row needs its siblings resized too, so the whole row is sized
     /// instead. A frame in a column takes the room from the frames above and below
     /// it, growing the containing frame — or borrowing from the command line — when
     /// they cannot pay.
-    fn set_height(self, height: c_int) {
+    fn set_height(self, height: c_int, from_top: bool) {
         // If the height already is the desired value, nothing to do.
         if self.fr_height() == height {
             return;
@@ -105,7 +109,7 @@ impl FrameRef {
             // too, so size the row and let it distribute. Check their minimum
             // height first.
             let h = parent.min_height(NextCurwin::Unset);
-            parent.set_height(height.max(h));
+            parent.set_height(height.max(h), from_top);
             return;
         }
 
@@ -129,7 +133,8 @@ impl FrameRef {
                     room -= frp.min_height(NextCurwin::Unset);
                 }
             }
-            room_cmdline = if self.fr_width() != COLUMNS.get() {
+            // A bottom-anchored resize does not grow into the command line.
+            room_cmdline = if !from_top || self.fr_width() != COLUMNS.get() {
                 0
             } else {
                 let wp = lastwin_nofloating(None);
@@ -150,7 +155,7 @@ impl FrameRef {
                 parent.min_height(NextCurwin::NoWin),
                 number_as_int(p_wmh()),
             );
-            parent.set_height(target);
+            parent.set_height(target, from_top);
             // NOTREACHED
         }
 
@@ -176,11 +181,12 @@ impl FrameRef {
         // Set the current frame to the new height.
         new_height(self, height, false, false, true);
 
-        // First take lines from the frames after the current frame; if that is not
-        // enough, take them from the frames above it.
+        // First take lines from the frames on the side that moves; if that is
+        // not enough, take them from the anchored side.
         for run in 0..2 {
-            let start = if run == 0 { self.next() } else { self.prev() };
-            let walk: Box<dyn Iterator<Item = FrameRef>> = if run == 0 {
+            let forward = (run == 0) == from_top;
+            let start = if forward { self.next() } else { self.prev() };
+            let walk: Box<dyn Iterator<Item = FrameRef>> = if forward {
                 Box::new(frames(start))
             } else {
                 Box::new(frames_back(start))
@@ -214,8 +220,9 @@ impl FrameRef {
 
     /// [`FrameRef::set_height`] with the axes exchanged, from `frame_setwidth()` --
     /// with no command line to borrow from, and a top frame whose width is the
-    /// screen's and so cannot change at all.
-    pub(crate) fn set_width(self, width: c_int) {
+    /// screen's and so cannot change at all. `from_left` keeps the left edge
+    /// put, as `from_top` does the top one there.
+    pub(crate) fn set_width(self, width: c_int, from_left: bool) {
         if self.fr_width() == width {
             return;
         }
@@ -225,7 +232,7 @@ impl FrameRef {
         };
         if c_int::from(parent.fr_layout()) == FR_COL {
             let w = parent.min_width(NextCurwin::Unset);
-            parent.set_width(width.max(w));
+            parent.set_width(width.max(w), from_left);
             return;
         }
 
@@ -260,7 +267,7 @@ impl FrameRef {
                 parent.min_width(NextCurwin::NoWin),
                 number_as_int(p_wmw()),
             );
-            parent.set_width(target);
+            parent.set_width(target, from_left);
         }
 
         let mut take = width - self.fr_width();
@@ -274,8 +281,9 @@ impl FrameRef {
         new_width(self, width, false, false);
 
         for run in 0..2 {
-            let start = if run == 0 { self.next() } else { self.prev() };
-            let walk: Box<dyn Iterator<Item = FrameRef>> = if run == 0 {
+            let forward = (run == 0) == from_left;
+            let start = if forward { self.next() } else { self.prev() };
+            let walk: Box<dyn Iterator<Item = FrameRef>> = if forward {
                 Box::new(frames(start))
             } else {
                 Box::new(frames_back(start))
@@ -316,8 +324,15 @@ pub fn win_setheight_win(height: c_int, win: Win) {
     setheight_win(height, win);
 }
 
-/// Give `win` height `height`, moving the other windows around it to fit.
+/// Give `win` height `height`, moving the other windows around it to fit,
+/// its top edge staying put.
 pub(crate) fn setheight_win(height: c_int, win: Win) {
+    setheight_win_anchored(height, win, true);
+}
+
+/// [`setheight_win`], keeping the top edge put with `from_top` and the
+/// bottom one without: see [`FrameRef::set_height`].
+pub(crate) fn setheight_win_anchored(height: c_int, win: Win, from_top: bool) {
     // Always keep the current window at least one line high, even when
     // 'winminheight' is zero; two when it has a window bar.
     let floor = number_as_int(if win.is_current() {
@@ -333,7 +348,7 @@ pub(crate) fn setheight_win(height: c_int, win: Win) {
         win.redraw_later(UPD_VALID);
     } else {
         let chrome = arith::height_with_chrome(height, win.w_hsep_height(), win.w_status_height());
-        win.frame().set_height(chrome);
+        win.frame().set_height(chrome, from_top);
         // Recompute the window positions.
         comp_positions();
         fix_scroll(true);
@@ -350,8 +365,15 @@ pub fn win_setwidth_win(width: c_int, window: Win) {
     setwidth_win(width, window);
 }
 
-/// Give `window` width `width`, moving the other windows around it to fit.
+/// Give `window` width `width`, moving the other windows around it to fit,
+/// its left edge staying put.
 pub(crate) fn setwidth_win(width: c_int, window: Win) {
+    setwidth_win_anchored(width, window, true);
+}
+
+/// [`setwidth_win`], keeping the left edge put with `from_left` and the
+/// right one without.
+pub(crate) fn setwidth_win_anchored(width: c_int, window: Win, from_left: bool) {
     // Always keep the current window at least one column wide, even when
     // 'winminwidth' is zero.
     let width = if window.is_current() {
@@ -364,9 +386,10 @@ pub(crate) fn setwidth_win(width: c_int, window: Win) {
         win_config_float(window, window.config());
         window.redraw_later(UPD_NOT_VALID);
     } else {
-        window
-            .frame()
-            .set_width(arith::width_with_chrome(width, window.w_vsep_width()));
+        window.frame().set_width(
+            arith::width_with_chrome(width, window.w_vsep_width()),
+            from_left,
+        );
         // Recompute the window positions.
         comp_positions();
         redraw_all(UPD_NOT_VALID);

@@ -11,7 +11,7 @@ use super::*;
 /// `fast` when its API function may run in a fast event, and
 /// `deferred` when it may not; the number is its own slot, which
 /// picks the trampoline Lua calls for it.
-pub(crate) static BINDINGS: [Binding; 183] = [
+pub(crate) static BINDINGS: [Binding; 184] = [
     Binding::deferred::<0>(
         c"nvim__buf_debug_extmarks",
         3,
@@ -408,14 +408,15 @@ pub(crate) static BINDINGS: [Binding; 183] = [
     Binding::deferred::<171>(c"nvim_win_get_width", 1, 1, convert_nvim_win_get_width),
     Binding::deferred::<172>(c"nvim_win_hide", 1, 0, convert_nvim_win_hide),
     Binding::deferred::<173>(c"nvim_win_is_valid", 1, 1, convert_nvim_win_is_valid),
-    Binding::deferred::<174>(c"nvim_win_set_buf", 2, 0, convert_nvim_win_set_buf),
-    Binding::deferred::<175>(c"nvim_win_set_config", 2, 0, convert_nvim_win_set_config),
-    Binding::deferred::<176>(c"nvim_win_set_cursor", 2, 0, convert_nvim_win_set_cursor),
-    Binding::deferred::<177>(c"nvim_win_set_height", 2, 0, convert_nvim_win_set_height),
-    Binding::deferred::<178>(c"nvim_win_set_hl_ns", 2, 0, convert_nvim_win_set_hl_ns),
-    Binding::deferred::<179>(c"nvim_win_set_option", 3, 0, convert_nvim_win_set_option),
-    Binding::deferred::<180>(c"nvim_win_set_var", 3, 0, convert_nvim_win_set_var),
-    Binding::deferred::<181>(c"nvim_win_set_width", 2, 0, convert_nvim_win_set_width),
-    Binding::deferred::<182>(c"nvim_win_text_height", 2, 1, convert_nvim_win_text_height)
+    Binding::deferred::<174>(c"nvim_win_resize", 4, 0, convert_nvim_win_resize).at_least(3),
+    Binding::deferred::<175>(c"nvim_win_set_buf", 2, 0, convert_nvim_win_set_buf),
+    Binding::deferred::<176>(c"nvim_win_set_config", 2, 0, convert_nvim_win_set_config),
+    Binding::deferred::<177>(c"nvim_win_set_cursor", 2, 0, convert_nvim_win_set_cursor),
+    Binding::deferred::<178>(c"nvim_win_set_height", 2, 0, convert_nvim_win_set_height),
+    Binding::deferred::<179>(c"nvim_win_set_hl_ns", 2, 0, convert_nvim_win_set_hl_ns),
+    Binding::deferred::<180>(c"nvim_win_set_option", 3, 0, convert_nvim_win_set_option),
+    Binding::deferred::<181>(c"nvim_win_set_var", 3, 0, convert_nvim_win_set_var),
+    Binding::deferred::<182>(c"nvim_win_set_width", 2, 0, convert_nvim_win_set_width),
+    Binding::deferred::<183>(c"nvim_win_text_height", 2, 1, convert_nvim_win_text_height)
         .at_least(1),
 ];

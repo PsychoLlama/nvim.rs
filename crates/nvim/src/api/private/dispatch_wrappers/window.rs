@@ -297,6 +297,46 @@ pub fn handle_nvim_win_is_valid(channel_id: uint64_t, args: Array) -> Result<Obj
     Ok(Object::Boolean(rv))
 }
 
+/// The msgpack-RPC dispatch wrapper for `nvim_win_resize`.
+///
+/// Decodes the argument array against the signature, answers `Err` if
+/// the arity or a type is wrong, and encodes the answer as an
+/// `Object`.
+pub fn handle_nvim_win_resize(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
+    let mut args = args;
+    log_invoke(
+        c"handle_nvim_win_resize",
+        c"nvim_win_resize",
+        line!(),
+        channel_id,
+    );
+    if args.len() < 3 || args.len() > 4 {
+        return Err(wrong_arity_range(3, 4, args.len()));
+    }
+    let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_WINDOW) else {
+        return Err(wrong_type(1, c"nvim_win_resize", c"Window"));
+    };
+    let Some(arg_2) = as_integer(args[1].take()) else {
+        return Err(wrong_type(2, c"nvim_win_resize", c"Integer"));
+    };
+    let Some(arg_3) = as_integer(args[2].take()) else {
+        return Err(wrong_type(3, c"nvim_win_resize", c"Integer"));
+    };
+    let mut arg_4: KeyDict_win_resize = if args.len() > 3 {
+        match read_keydict(args[3].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(4, c"nvim_win_resize", c"Dict(win_resize) *"));
+            }
+        }
+    } else {
+        KeyDict_win_resize::default()
+    };
+    nvim_win_resize(arg_1, arg_2, arg_3, &mut arg_4)?;
+    Ok(Object::Nil)
+}
+
 /// The msgpack-RPC dispatch wrapper for `nvim_win_set_buf`.
 ///
 /// Decodes the argument array against the signature, answers `Err` if
@@ -356,32 +396,6 @@ pub fn handle_nvim_win_set_cursor(channel_id: uint64_t, args: Array) -> Result<O
     Ok(Object::Nil)
 }
 
-/// The msgpack-RPC dispatch wrapper for `nvim_win_set_height`.
-///
-/// Decodes the argument array against the signature, answers `Err` if
-/// the arity or a type is wrong, and encodes the answer as an
-/// `Object`.
-pub fn handle_nvim_win_set_height(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
-    let mut args = args;
-    log_invoke(
-        c"handle_nvim_win_set_height",
-        c"nvim_win_set_height",
-        line!(),
-        channel_id,
-    );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
-    }
-    let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_WINDOW) else {
-        return Err(wrong_type(1, c"nvim_win_set_height", c"Window"));
-    };
-    let Some(arg_2) = as_integer(args[1].take()) else {
-        return Err(wrong_type(2, c"nvim_win_set_height", c"Integer"));
-    };
-    nvim_win_set_height(arg_1, arg_2)?;
-    Ok(Object::Nil)
-}
-
 /// The msgpack-RPC dispatch wrapper for `nvim_win_set_hl_ns`.
 ///
 /// Decodes the argument array against the signature, answers `Err` if
@@ -432,32 +446,6 @@ pub fn handle_nvim_win_set_var(channel_id: uint64_t, args: Array) -> Result<Obje
     };
     let arg_3 = args[2].take();
     nvim_win_set_var(arg_1, arg_2, arg_3)?;
-    Ok(Object::Nil)
-}
-
-/// The msgpack-RPC dispatch wrapper for `nvim_win_set_width`.
-///
-/// Decodes the argument array against the signature, answers `Err` if
-/// the arity or a type is wrong, and encodes the answer as an
-/// `Object`.
-pub fn handle_nvim_win_set_width(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
-    let mut args = args;
-    log_invoke(
-        c"handle_nvim_win_set_width",
-        c"nvim_win_set_width",
-        line!(),
-        channel_id,
-    );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
-    }
-    let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_WINDOW) else {
-        return Err(wrong_type(1, c"nvim_win_set_width", c"Window"));
-    };
-    let Some(arg_2) = as_integer(args[1].take()) else {
-        return Err(wrong_type(2, c"nvim_win_set_width", c"Integer"));
-    };
-    nvim_win_set_width(arg_1, arg_2)?;
     Ok(Object::Nil)
 }
 

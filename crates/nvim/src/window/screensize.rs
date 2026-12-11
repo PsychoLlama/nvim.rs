@@ -411,7 +411,7 @@ pub fn win_size_restore(sizes: &[c_int]) {
             let (width, height) = (sizes[i], sizes[i + 1]);
             i += 2;
             if !wp.w_floating() {
-                wp.frame().set_width(width);
+                wp.frame().set_width(width, true);
                 setheight_win(height, wp);
             }
         }

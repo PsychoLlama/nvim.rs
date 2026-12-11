@@ -42,6 +42,7 @@ mod eval;
 mod highlight;
 mod lines;
 mod options;
+mod size;
 mod vars;
 mod write;
 
@@ -50,6 +51,7 @@ pub use self::eval::*;
 pub use self::highlight::*;
 pub use self::lines::*;
 pub use self::options::*;
+pub use self::size::*;
 pub use self::vars::*;
 pub use self::write::*;
 pub const LINE_BUFFER_MIN_SIZE: ::core::ffi::c_uint = 4096;

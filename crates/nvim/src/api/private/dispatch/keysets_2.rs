@@ -641,6 +641,25 @@ impl KeySet for KeyDict_win_text_height {
     }
 }
 
+impl KeySet for KeyDict_win_resize {
+    fn fields(&self) -> &'static [KeyField] {
+        const FIELDS: &[KeyField] = &[KeyField::new(c"anchor", FieldKind::String)];
+        FIELDS
+    }
+    fn find(&self, key: &[u8]) -> Option<usize> {
+        Some(match key {
+            b"anchor" => 0,
+            _ => return None,
+        })
+    }
+    fn slot(&mut self, index: usize) -> Slot<'_> {
+        match index {
+            0 => Slot::String(&mut self.anchor),
+            _ => unreachable!("KeyDict_win_resize has 1 fields, not {index}"),
+        }
+    }
+}
+
 impl KeySet for KeyDict_xdl_diff {
     fn fields(&self) -> &'static [KeyField] {
         const FIELDS: &[KeyField] = &[

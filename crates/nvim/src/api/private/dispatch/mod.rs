@@ -45,8 +45,8 @@ use crate::api::keysets::{
     KeyDict_get_extmarks, KeyDict_get_highlight, KeyDict_get_ns, KeyDict_highlight,
     KeyDict_highlight_cterm, KeyDict_keymap, KeyDict_ns_opts, KeyDict_open_term, KeyDict_option,
     KeyDict_redraw, KeyDict_runtime, KeyDict_set_decoration_provider, KeyDict_set_extmark,
-    KeyDict_tabpage_config, KeyDict_user_command, KeyDict_win_config, KeyDict_win_text_height,
-    KeyDict_xdl_diff,
+    KeyDict_tabpage_config, KeyDict_user_command, KeyDict_win_config, KeyDict_win_resize,
+    KeyDict_win_text_height, KeyDict_xdl_diff,
 };
 use crate::api::private::dispatch_wrappers::*;
 use crate::api::private::keyset::{FieldKind, KeyField, KeySet, Slot};

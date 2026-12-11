@@ -469,6 +469,10 @@ pub struct KeyDict_win_text_height {
     pub max_height: Option<Integer>,
 }
 #[derive(Default, Debug)]
+pub struct KeyDict_win_resize {
+    pub anchor: Option<ApiString>,
+}
+#[derive(Default, Debug)]
 pub struct KeyDict_xdl_diff {
     pub on_hunk: Option<LuaRef>,
     pub result_type: Option<ApiString>,

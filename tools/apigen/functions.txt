@@ -142,6 +142,8 @@ nvim_out_write since=1 deprecated_since=13
 nvim_err_write since=1 deprecated_since=13
 nvim_err_writeln since=1 deprecated_since=13
 nvim_notify since=7 deprecated_since=13
+nvim_win_set_height since=1 deprecated_since=15
+nvim_win_set_width since=1 deprecated_since=15
 
 # api/events.rs
 nvim_error_event remote_only since=-1
@@ -285,9 +287,7 @@ nvim_win_set_buf textlock_allow_cmdwin since=5
 nvim_win_get_cursor ret=ArrayOf(Integer,_2) since=1
 nvim_win_set_cursor arg2=ArrayOf(Integer,_2) since=1
 nvim_win_get_height since=1
-nvim_win_set_height since=1
 nvim_win_get_width since=1
-nvim_win_set_width since=1
 nvim_win_get_var since=1
 nvim_win_set_var since=1
 nvim_win_del_var since=1
@@ -300,6 +300,7 @@ nvim_win_close textlock_allow_cmdwin since=6
 nvim_win_call lua_only since=7
 nvim_win_set_hl_ns since=10
 nvim_win_text_height since=12
+nvim_win_resize since=15
 
 # The remote UI's own method, whose handler is hand-written in
 # crate::ui_client rather than generated here: an attached UI

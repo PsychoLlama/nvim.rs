@@ -162,6 +162,21 @@ pub(super) fn convert_nvim_win_is_valid(stack: &mut Stack, blame: &mut Blame) ->
     Ok(())
 }
 
+/// The Lua binding for `nvim_win_resize`: pop the arguments, call the API
+/// function, hand the result back.
+pub(super) fn convert_nvim_win_resize(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
+    let mut arg_4 = KeyDict_win_resize::default();
+    if stack.top() == At::arg(4) {
+        pop_keydict(stack, &mut arg_4, blame)?;
+    }
+    let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"height"))?;
+    let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"width"))?;
+    let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
+    let _active = ActiveState::enter(stack);
+    nvim_win_resize(arg_1, arg_2, arg_3, &mut arg_4)?;
+    Ok(())
+}
+
 /// The Lua binding for `nvim_win_set_buf`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_win_set_buf(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
@@ -188,19 +203,6 @@ pub(super) fn convert_nvim_win_set_cursor(
     Ok(())
 }
 
-/// The Lua binding for `nvim_win_set_height`: pop the arguments, call the API
-/// function, hand the result back.
-pub(super) fn convert_nvim_win_set_height(
-    stack: &mut Stack,
-    blame: &mut Blame,
-) -> Result<(), Error> {
-    let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"height"))?;
-    let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
-    let _active = ActiveState::enter(stack);
-    nvim_win_set_height(arg_1, arg_2)?;
-    Ok(())
-}
-
 /// The Lua binding for `nvim_win_set_hl_ns`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_win_set_hl_ns(
@@ -222,19 +224,6 @@ pub(super) fn convert_nvim_win_set_var(stack: &mut Stack, blame: &mut Blame) -> 
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
     let _active = ActiveState::enter(stack);
     nvim_win_set_var(arg_1, arg_2, arg_3)?;
-    Ok(())
-}
-
-/// The Lua binding for `nvim_win_set_width`: pop the arguments, call the API
-/// function, hand the result back.
-pub(super) fn convert_nvim_win_set_width(
-    stack: &mut Stack,
-    blame: &mut Blame,
-) -> Result<(), Error> {
-    let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"width"))?;
-    let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
-    let _active = ActiveState::enter(stack);
-    nvim_win_set_width(arg_1, arg_2)?;
     Ok(())
 }
 

@@ -20,8 +20,10 @@ use crate::types::DictBuilder;
 use crate::types::Handle;
 use crate::winlayer::TabPage;
 
-use crate::api::keysets::KeyDict_win_text_height;
-use crate::api::private::validate::{Bad, err_expected, err_invalid, err_out_of_range};
+use crate::api::keysets::{KeyDict_win_resize, KeyDict_win_text_height};
+use crate::api::private::validate::{
+    Bad, err_conflict, err_expected, err_invalid, err_out_of_range, err_required,
+};
 use crate::lua::executor::nlua_call_ref_reporting;
 use crate::message::emsg;
 use crate::message::{E_AUTOCMD_CLOSE, E_CMDWIN};
@@ -36,11 +38,12 @@ use crate::types::{
     TabpageHandle, WindowHandle,
 };
 use crate::window::{
-    can_close_in_cmdwin, win_close, win_close_othertab, win_find_tabpage, win_get_tabwin,
-    win_set_buf, win_setheight_win, win_setwidth_win,
+    can_close_in_cmdwin, setheight_win_anchored, setwidth_win_anchored, win_close,
+    win_close_othertab, win_find_tabpage, win_get_tabwin, win_set_buf,
 };
 use crate::winlayer::Win;
 use crate::winlayer::graph::{CMDWIN_BUF, CMDWIN_OLD_CURWIN, CMDWIN_WIN};
+use std::ffi::CString;
 
 /// The buffer `win` is showing.
 pub fn nvim_win_get_buf(win: WindowHandle) -> Result<BufferHandle, Error> {
@@ -126,31 +129,12 @@ pub fn nvim_win_get_height(win: WindowHandle) -> Result<Integer, Error> {
     Ok(Integer::from(w.w_height()))
 }
 
-/// Resize `win` to `height` text lines, taking from or giving to its
-/// neighbours.
-pub fn nvim_win_set_height(win: WindowHandle, height: Integer) -> Result<(), Error> {
-    let Some(w) = find_window_by_handle(win)? else {
-        return Ok(());
-    };
-    api_try(|| win_setheight_win(number_as_int(height), w))?;
-    Ok(())
-}
-
 /// `win`'s width in screen columns.
 pub fn nvim_win_get_width(win: WindowHandle) -> Result<Integer, Error> {
     let Some(w) = find_window_by_handle(win)? else {
         return Ok(0 as Integer);
     };
     Ok(Integer::from(w.w_width()))
-}
-
-/// Resize `win` to `width` screen columns. See [`nvim_win_set_height`].
-pub fn nvim_win_set_width(win: WindowHandle, width: Integer) -> Result<(), Error> {
-    let Some(w) = find_window_by_handle(win)? else {
-        return Ok(());
-    };
-    api_try(|| win_setwidth_win(number_as_int(width), w))?;
-    Ok(())
 }
 
 /// The window-scoped variable `name`.
@@ -386,4 +370,66 @@ pub fn nvim_win_text_height(
     rv.insert(c"end_row", end_row);
     rv.insert(c"end_vcol", Object::integer(end_vcol));
     Ok(rv.into())
+}
+
+/// Resize `win` to `width` columns and/or `height` rows, -1 leaving that
+/// dimension alone.
+///
+/// The window takes its room from the side that moves first, then from the
+/// anchored one. `opts.anchor` names the edge that stays put: "top" (the
+/// default) or "bottom" for the height, "left" (the default) or "right" for
+/// the width; the other dimension keeps its default.
+pub fn nvim_win_resize(
+    win: WindowHandle,
+    width: Integer,
+    height: Integer,
+    opts: &mut KeyDict_win_resize,
+) -> Result<(), Error> {
+    let Some(w) = find_window_by_handle(win)? else {
+        return Ok(());
+    };
+    if height < -1 {
+        return Err(err_expected(c"height", c"non-negative number or -1", None));
+    }
+    if width < -1 {
+        return Err(err_expected(c"width", c"non-negative number or -1", None));
+    }
+    if height < 0 && width < 0 {
+        return Err(err_required(c"'height' or 'width'"));
+    }
+    let mut from_top = true;
+    let mut from_left = true;
+    if let Some(anchor) = opts.anchor.as_ref() {
+        // The C string the messages quote: up to a NUL, as upstream's.
+        let quoted = anchor
+            .as_bytes()
+            .split(|&b| b == 0)
+            .next()
+            .unwrap_or_default();
+        let quoted = CString::new(quoted).expect("split at the first NUL");
+        let anchor = anchor.as_bytes();
+        let is_height = matches!(anchor, b"top" | b"bottom");
+        let is_width = matches!(anchor, b"left" | b"right");
+        if !is_height && !is_width {
+            return Err(err_expected(
+                c"anchor",
+                c"\"top\", \"bottom\", \"left\" or \"right\"",
+                Some(&quoted),
+            ));
+        }
+        // The anchor has to belong to a dimension that is being resized.
+        if (is_height && height == -1) || (is_width && width == -1) {
+            let other = if is_width { c"width" } else { c"height" };
+            return Err(err_conflict(&quoted, other));
+        }
+        from_top = anchor != b"bottom";
+        from_left = anchor != b"right";
+    }
+    if height >= 0 {
+        api_try(|| setheight_win_anchored(number_as_int(height), w, from_top))?;
+    }
+    if width >= 0 {
+        api_try(|| setwidth_win_anchored(number_as_int(width), w, from_left))?;
+    }
+    Ok(())
 }

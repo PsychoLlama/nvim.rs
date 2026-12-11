@@ -224,17 +224,17 @@ const fn api_between(name: &'static CStr, min: u8, max: u8, row: usize) -> EvalF
 
 /// Every builtin Vimscript function there is, plus the blank row
 /// that ends the table.
-pub(crate) static BUILTINS: [EvalFuncDef; 640] = table();
+pub(crate) static BUILTINS: [EvalFuncDef; 641] = table();
 
 /// The table, spliced together from the generated parts.
-const fn table() -> [EvalFuncDef; 640] {
-    let mut table = [BLANK; 640];
+const fn table() -> [EvalFuncDef; 641] {
+    let mut table = [BLANK; 641];
     let mut base = 0;
     base = fill(&mut table, base, table_1::PART);
     base = fill(&mut table, base, table_2::PART);
     base = fill(&mut table, base, table_3::PART);
     assert!(
-        base == 639,
+        base == 640,
         "the generated parts fill the builtin table exactly"
     );
     table

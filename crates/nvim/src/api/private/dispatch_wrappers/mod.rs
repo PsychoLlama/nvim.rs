@@ -22,6 +22,7 @@ mod autocmd;
 mod buffer;
 mod command;
 mod deprecated;
+mod deprecated_2;
 mod events;
 mod extmark;
 mod options;
@@ -37,6 +38,7 @@ pub use self::autocmd::*;
 pub use self::buffer::*;
 pub use self::command::*;
 pub use self::deprecated::*;
+pub use self::deprecated_2::*;
 pub use self::events::*;
 pub use self::extmark::*;
 pub use self::options::*;
@@ -71,8 +73,9 @@ use crate::api::deprecated::{
     nvim_buf_set_virtual_text, nvim_call_atomic, nvim_command_output, nvim_err_write,
     nvim_err_writeln, nvim_exec, nvim_execute_lua, nvim_get_hl_by_id, nvim_get_hl_by_name,
     nvim_get_option, nvim_get_option_info, nvim_notify, nvim_out_write, nvim_set_option,
-    nvim_subscribe, nvim_unsubscribe, nvim_win_get_option, nvim_win_set_option, tabpage_del_var,
-    tabpage_set_var, vim_del_var, vim_set_var, window_del_var, window_set_var,
+    nvim_subscribe, nvim_unsubscribe, nvim_win_get_option, nvim_win_set_height,
+    nvim_win_set_option, nvim_win_set_width, tabpage_del_var, tabpage_set_var, vim_del_var,
+    vim_set_var, window_del_var, window_set_var,
 };
 use crate::api::events::{nvim_error_event, nvim_ui_term_event};
 use crate::api::extmark::{
@@ -88,7 +91,7 @@ use crate::api::keysets::{
     KeyDict_get_extmarks, KeyDict_get_highlight, KeyDict_get_ns, KeyDict_highlight, KeyDict_keymap,
     KeyDict_ns_opts, KeyDict_open_term, KeyDict_option, KeyDict_redraw, KeyDict_runtime,
     KeyDict_set_extmark, KeyDict_tabpage_config, KeyDict_user_command, KeyDict_win_config,
-    KeyDict_win_text_height,
+    KeyDict_win_resize, KeyDict_win_text_height,
 };
 use crate::api::options::{
     nvim_get_all_options_info, nvim_get_option_info2, nvim_get_option_value, nvim_set_option_value,
@@ -130,9 +133,8 @@ use crate::api::win_config::{nvim_open_win, nvim_win_get_config, nvim_win_set_co
 use crate::api::window::{
     nvim_win_close, nvim_win_del_var, nvim_win_get_buf, nvim_win_get_cursor, nvim_win_get_height,
     nvim_win_get_number, nvim_win_get_position, nvim_win_get_tabpage, nvim_win_get_var,
-    nvim_win_get_width, nvim_win_hide, nvim_win_is_valid, nvim_win_set_buf, nvim_win_set_cursor,
-    nvim_win_set_height, nvim_win_set_hl_ns, nvim_win_set_var, nvim_win_set_width,
-    nvim_win_text_height,
+    nvim_win_get_width, nvim_win_hide, nvim_win_is_valid, nvim_win_resize, nvim_win_set_buf,
+    nvim_win_set_cursor, nvim_win_set_hl_ns, nvim_win_set_var, nvim_win_text_height,
 };
 use crate::api_error;
 use crate::ex_docmd::expr_map_locked;
