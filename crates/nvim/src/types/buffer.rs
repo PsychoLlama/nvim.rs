@@ -536,6 +536,9 @@ pub struct Buffer {
     pub b_p_cot: Option<XString>,
     pub b_cot_flags: ::core::ffi::c_uint,
     pub b_p_cpt: Option<XString>,
+    /// 'complete''s own insecure mark: an `F{func}` source a modeline set
+    /// must stay sandboxed in this buffer whatever another buffer does.
+    pub b_p_cpt_flags: uint32_t,
     /// One callback per `'complete'` entry, `None` for an entry that is not
     /// an `F{func}`.
     pub b_p_cpt_cb: Vec<Callback>,

@@ -250,6 +250,7 @@ pub(crate) fn insecure_flag(
             OPT_INDENTEXPR => buf_word(field!(Buffer, b_p_inde_flags)),
             OPT_FORMATEXPR => buf_word(field!(Buffer, b_p_fex_flags)),
             OPT_INCLUDEEXPR => buf_word(field!(Buffer, b_p_inex_flags)),
+            OPT_COMPLETE => buf_word(field!(Buffer, b_p_cpt_flags)),
             _ => None,
         }
     } else if let Some(window) = window {

@@ -13,6 +13,8 @@
 
 use crate::buffer::{BCO_ALWAYS, BCO_ENTER, BCO_NOHELP, KEYMAP_INIT, free_buf_options};
 use crate::narrow::as_index;
+use crate::option::{OPT_FLAG_INSECURE, option_is_insecure};
+use crate::os::libc::uint32_t;
 use crate::undo::NO_LOCAL_UNDOLEVEL;
 use core::ffi::{CStr, c_int, c_uint};
 
@@ -259,6 +261,17 @@ fn copy_sctx(buffer: Buf, bv: BufOptIndex) {
     buffer.edit().b_p_script_ctx[as_index(bv)] = option_last_set(opt_idx);
 }
 
+/// The global value's shared insecure mark, as the flag word a buffer
+/// keeps for its copy: a value set from a sandbox or modeline stays
+/// sandboxed in every buffer it is copied into.
+fn global_insecure_word(bv: BufOptIndex) -> uint32_t {
+    if option_is_insecure(BUF_OPT_IDX[as_index(bv)]) {
+        OPT_FLAG_INSECURE
+    } else {
+        0
+    }
+}
+
 /// Copy the global option values into one buffer's local ones.
 ///
 /// `flags` is `BCO_ENTER` when the buffer is about to be entered,
@@ -401,6 +414,7 @@ fn copy_editing_options(b: Buf) {
 fn copy_completion_options(b: Buf) {
     b.edit().b_p_cpt = p_cpt(dup);
     copy_sctx(b, BUF_OPT_COMPLETE);
+    b.edit().b_p_cpt_flags = global_insecure_word(BUF_OPT_COMPLETE);
     set_buflocal_cpt_callbacks(b);
     b.edit().b_p_cfu = p_cfu(dup);
     copy_sctx(b, BUF_OPT_COMPLETEFUNC);
@@ -489,11 +503,13 @@ fn copy_spell_options(b: Buf) {
 fn copy_expression_options(b: Buf) {
     b.edit().b_p_inde = p_inde(dup);
     copy_sctx(b, BUF_OPT_INDENTEXPR);
+    b.edit().b_p_inde_flags = global_insecure_word(BUF_OPT_INDENTEXPR);
     b.edit().b_p_indk = p_indk(dup);
     copy_sctx(b, BUF_OPT_INDENTKEYS);
     b.edit().b_p_fp = None;
     b.edit().b_p_fex = p_fex(dup);
     copy_sctx(b, BUF_OPT_FORMATEXPR);
+    b.edit().b_p_fex_flags = global_insecure_word(BUF_OPT_FORMATEXPR);
     b.edit().b_p_sua = p_sua(dup);
     copy_sctx(b, BUF_OPT_SUFFIXESADD);
     b.edit().b_p_keymap = p_keymap(dup);
@@ -540,6 +556,7 @@ fn unset_global_local_options(b: Buf) {
     // 'includeexpr' is buffer-local only, not global-local.
     b.edit().b_p_inex = p_inex(dup);
     copy_sctx(b, BUF_OPT_INCLUDEEXPR);
+    b.edit().b_p_inex_flags = global_insecure_word(BUF_OPT_INCLUDEEXPR);
     b.edit().b_p_qe = p_qe(dup);
     copy_sctx(b, BUF_OPT_QUOTEESCAPE);
     b.set_b_p_udf(c_int::from(p_udf()));

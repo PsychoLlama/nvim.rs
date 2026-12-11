@@ -20,7 +20,9 @@ use crate::memline::Lines;
 use crate::memory::XString;
 use crate::message::IOSIZE;
 use crate::narrow::{len_as_int, number_as_col};
-use crate::option::defs::ShmFlag;
+use crate::option::defs::{OptionSetFlags, ShmFlag};
+use crate::option::was_set_insecurely;
+use crate::options::OPT_COMPLETE;
 use crate::semsg;
 use crate::types::Failed;
 use crate::types::Key;
@@ -261,6 +263,9 @@ pub(crate) fn get_userdefined_compl_info(
     let save_state = STATE.get();
 
     let is_cpt_function = cb.is_some();
+    // A 'complete' function a modeline or sandbox chose runs sandboxed.
+    let use_sandbox =
+        is_cpt_function && was_set_insecurely(Win::current(), OPT_COMPLETE, OptionSetFlags::LOCAL);
     let held;
     let cb = match cb {
         Some(cb) => cb,
@@ -285,7 +290,9 @@ pub(crate) fn get_userdefined_compl_info(
 
     let pos = Win::current().w_cursor();
     let locked = Lock::text();
+    let sandboxed = use_sandbox.then(Lock::sandbox);
     let col = number_as_col(callback_call_retnr(cb, &args));
+    drop(sandboxed);
     drop(locked);
 
     STATE.set(save_state);

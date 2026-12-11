@@ -16,7 +16,8 @@ use crate::optionstr::{OptString, local_or_global};
 use crate::eval::typval::{DictRef, ListRef};
 use crate::guard::Lock;
 use crate::option::defs::{OptError, OptionSetFlags};
-use crate::option::{NotACallback, next_option_part};
+use crate::option::{NotACallback, next_option_part, was_set_insecurely};
+use crate::options::OPT_COMPLETE;
 use crate::optionstr::OptStringRef;
 use crate::semsg;
 use crate::types::{Failed, VAR_DICT, VAR_LIST};
@@ -545,6 +546,9 @@ pub(crate) fn get_insert_callback(type_0: CtrlXMode) -> HeldCallback {
 pub(crate) fn expand_by_function(type_0: CtrlXMode, base: ComplStr, cb: Option<&Callback>) {
     debug_assert!(Buf::current_or_none().is_some());
 
+    // A 'complete' function a modeline or sandbox chose runs sandboxed.
+    let use_sandbox =
+        cb.is_some() && was_set_insecurely(Win::current(), OPT_COMPLETE, OptionSetFlags::LOCAL);
     let held;
     let cb = match cb {
         Some(cb) => cb,
@@ -571,7 +575,10 @@ pub(crate) fn expand_by_function(type_0: CtrlXMode, base: ComplStr, cb: Option<&
     // switching to another window: it should not be needed and may end up
     // in Insert mode in another buffer.
     let locked = Lock::text();
-    if callback_call(cb, &args, &mut rettv) == Ok(true) {
+    let sandboxed = use_sandbox.then(Lock::sandbox);
+    let called = callback_call(cb, &args, &mut rettv) == Ok(true);
+    drop(sandboxed);
+    if called {
         // The two container arms take the reference out of `rettv`; it is
         // given back when the handle drops below.
         match rettv.v_type() {
