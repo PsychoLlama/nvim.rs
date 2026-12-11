@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::cstr;
+use crate::highlight::hl_combine_attr;
 use crate::highlight_group::{HLF_BFOOTER, HLF_BTITLE};
 use crate::mbyte::{c_cells_at, c_cluster_len, c_string_cells};
 use crate::statusline::hl_attr;
@@ -82,22 +83,28 @@ fn get_bordertext_col(total_col: c_int, text_width: c_int, align: AlignTextPos) 
 /// `adj` is the four sides the window has (top, right, bottom, left); `None`
 /// means all four. The title and footer take their default highlight from
 /// `hl_attr`, an `HLF_*` table -- a window's own namespace table -- or from
-/// the active one when there is none. No line batch may be in progress.
+/// the active one when there is none. Every border highlight is combined
+/// over `win_attr_normal`, the window's own Normal, so a border group with
+/// no background takes the window's (0 for none). No line batch may be in
+/// progress.
 pub fn grid_draw_border(
     grid: GridRef,
     config: &WinConfig,
     adj: Option<[c_int; 4]>,
     winbl: c_int,
     hl_attr_table: Option<&[c_int]>,
+    win_attr_normal: c_int,
 ) {
     let adj = adj.unwrap_or([1, 1, 1, 1]);
-    let attrs = config.border_attr;
+    let attrs: [c_int; 8] =
+        core::array::from_fn(|i| hl_combine_attr(win_attr_normal, config.border_attr[i]));
     let side = |i: usize| adj[i] != 0;
     let text_attr = |hlf: c_int| {
-        hl_attr_table.map_or_else(
+        let attr = hl_attr_table.map_or_else(
             || hl_attr(hlf),
             |table| table[usize::try_from(hlf).expect("an HLF_* index")],
-        )
+        );
+        hl_combine_attr(win_attr_normal, attr)
     };
 
     let chars: [ScreenChar; 8] =

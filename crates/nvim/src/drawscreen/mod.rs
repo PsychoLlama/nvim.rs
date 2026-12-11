@@ -358,6 +358,7 @@ pub fn update_screen() -> Result<(), Failed> {
                 Some(wp.w_border_adj()),
                 number_as_int(wp.wo_winbl()),
                 hl_attr.as_ref().map(|table| &table[..]),
+                wp.w_hl_attr_normal(),
             );
         }
 

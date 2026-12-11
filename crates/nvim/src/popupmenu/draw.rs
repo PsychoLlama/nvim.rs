@@ -701,7 +701,7 @@ pub fn pum_redraw() {
 
     let mut grid_row = 0;
     if config.border {
-        grid_draw_border(grid, &config, None, 0, None);
+        grid_draw_border(grid, &config, None, 0, None, 0);
         if !config.shadow {
             grid_row += 1;
             col_off += 1;
