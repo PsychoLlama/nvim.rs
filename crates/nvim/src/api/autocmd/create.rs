@@ -83,6 +83,9 @@ fn create_autocmd(
     }
     let patterns: Array =
         get_patterns_from_pattern_or_buf(opts.pattern.as_ref(), has_buf, buf, Some(c"*"))?;
+    if patterns.is_empty() {
+        return Err(Error::validation(c"No non-empty patterns specified"));
+    }
     let desc: Option<&[u8]> = opts.desc.as_ref().map(|given| given.as_bytes());
     if event_array.is_empty() {
         return Err(err_required(c"event"));
@@ -130,6 +133,8 @@ pub fn nvim_del_autocmd(id: Integer) -> Result<(), Error> {
 }
 
 pub fn nvim_clear_autocmds(opts: &mut KeyDict_clear_autocmds) -> Result<(), Error> {
+    // No `event` at all clears every event; an empty list clears none.
+    let clear_all_events = opts.event.as_ref().is_none_or(Object::is_nil);
     let event_array: Array = unpack_string_or_array(opts.event.take(), c"event", false)?;
     let has_buf: bool = opts.buf.is_some() || opts.buffer.is_some();
     let buf = (opts.buf.or(opts.buffer).unwrap_or(Handle::CURRENT)).get();
@@ -146,7 +151,7 @@ pub fn nvim_clear_autocmds(opts: &mut KeyDict_clear_autocmds) -> Result<(), Erro
         Handle::new(buf),
         Some(c""),
     )?;
-    if event_array.len() == 0 as size_t {
+    if clear_all_events {
         for event in AutoEvent::all() {
             let mut pat_object_index: size_t = 0 as size_t;
             while pat_object_index < patterns.len() {

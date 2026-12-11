@@ -40,7 +40,7 @@ pub(crate) fn unpack_string_or_array(
 }
 
 /// The patterns the `pattern`/`buffer` options name, or `fallback` alone
-/// when they name none (`None` for no fallback).
+/// when neither is given (`None` for no fallback).
 pub(crate) fn get_patterns_from_pattern_or_buf(
     pattern: Option<&Object>,
     has_buf: bool,
@@ -82,10 +82,9 @@ pub(crate) fn get_patterns_from_pattern_or_buf(
         patterns.push(Object::string(ApiString::from(
             format!("<buffer={number}>").as_str(),
         )));
-    }
-    if patterns.is_empty()
-        && let Some(fallback) = fallback
-    {
+    } else if let Some(fallback) = fallback {
+        // Only when neither key was given: a pattern that names nothing (an
+        // empty string, an empty list) stays empty.
         patterns.push(Object::string(ApiString::from_cstr(fallback)));
     }
     Ok(patterns.into())

@@ -41,9 +41,7 @@ pub fn nvim_del_augroup_by_id(id: Integer) -> Result<(), Error> {
     try_enter(&mut tstate);
     // The id is narrowed first, as upstream's `(int)` does: one whose low
     // 32 bits are zero (`2^32`) names no group either.
-    let id = number_as_int(id);
-    let name = if id == 0 { None } else { augroup_name(id) };
-    augroup_del(name.as_deref(), false);
+    augroup_del_by_id(number_as_int(id));
     try_leave(&tstate)?;
     Ok(())
 }
@@ -51,7 +49,7 @@ pub fn nvim_del_augroup_by_id(id: Integer) -> Result<(), Error> {
 pub fn nvim_del_augroup_by_name(name: ApiString) -> Result<(), Error> {
     let mut tstate: TryState = TryState::INIT;
     try_enter(&mut tstate);
-    augroup_del(Some(crate::cstr::until_nul(name.as_bytes())), false);
+    augroup_del(crate::cstr::until_nul(name.as_bytes()), -1, false);
     try_leave(&tstate)?;
     Ok(())
 }

@@ -190,7 +190,11 @@ pub fn do_autocmd_event(
         let end = start + len;
         // `<buffer[=X]>` is normalised on the way in, so every later
         // comparison against a stored pattern is a plain one.
-        let item = normalized_pattern(&pat[start..end]);
+        let item = &pat[start..end];
+        if aupat_is_buflocal(item) {
+            checked_buflocal_nr(item)?;
+        }
+        let item = normalized_pattern(item);
 
         if del {
             // Only the commands go; a pattern a new command is about to be
@@ -254,8 +258,10 @@ pub fn autocmd_register(
     };
 
     let is_buflocal = aupat_is_buflocal(pat);
+    // A buffer-local pattern needs a buffer that exists, whether or not
+    // its pattern is already stored.
     let buflocal_nr = if is_buflocal {
-        aupat_get_buflocal_nr(pat)
+        checked_buflocal_nr(pat)?
     } else {
         0
     };
@@ -278,14 +284,6 @@ pub fn autocmd_register(
     let pat_id = match reused {
         Some(id) => id,
         None => {
-            // A buffer-local pattern needs a buffer that exists.
-            if is_buflocal
-                && (buflocal_nr == 0 || find_buf(Handle::from_number(buflocal_nr)).is_none())
-            {
-                semsg!("E680: <buffer={}>: invalid buffer number ", buflocal_nr);
-                return Err(Failed);
-            }
-
             let mut new_pat = AutoPat {
                 refcount: 0,
                 pat: XString::from_bytes(pat),
@@ -300,7 +298,9 @@ pub fn autocmd_register(
                     .ok();
                 if let Some((reg_pat, allow_dirs)) = &reg_pat {
                     new_pat.allow_dirs = *allow_dirs;
-                    new_pat.reg_prog = vim_regcomp(reg_pat.as_cstr(), RE_MAGIC);
+                    // No break check: patterns are matched where an interrupt must
+                    // not be polled (#35071).
+                    new_pat.reg_prog = vim_regcomp(reg_pat.as_cstr(), RE_MAGIC | RE_NOBREAK);
                 }
                 if reg_pat.is_none() || new_pat.reg_prog.is_none() {
                     return Err(Failed);
@@ -491,4 +491,15 @@ fn arg_autocmd_flag_get(flag: &mut bool, line: &[u8], cmd: &mut usize, pattern: 
         *cmd += skip::white(&line[*cmd..]);
     }
     false
+}
+
+/// The buffer a `<buffer[=N]>` pattern names, which must exist: E680
+/// otherwise.
+fn checked_buflocal_nr(pat: &[u8]) -> Result<::core::ffi::c_int, Failed> {
+    let buflocal_nr = aupat_get_buflocal_nr(pat);
+    if buflocal_nr == 0 || find_buf(Handle::from_number(buflocal_nr)).is_none() {
+        semsg!("E680: <buffer={buflocal_nr}>: invalid buffer number");
+        return Err(Failed);
+    }
+    Ok(buflocal_nr)
 }

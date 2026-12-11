@@ -175,17 +175,16 @@ pub fn aupat_get_buflocal_nr(pat: &[u8]) -> ::core::ffi::c_int {
     0
 }
 
-/// `atoi` over a run of ASCII digits: glibc's is `(int)strtol(..)`, which
-/// clamps to `LONG_MAX` and then keeps the low 32 bits.
+/// A run of ASCII digits as an `int`, `getdigits_int(.., false, 0)`: 0 for
+/// a number too big for one, which names no buffer.
 fn atoi_digits(digits: &[u8]) -> ::core::ffi::c_int {
-    let long = digits.iter().fold(0i64, |acc, digit| {
-        acc.saturating_mul(10)
-            .saturating_add(i64::from(digit - b'0'))
-    });
-    // The truncation is the point: it is the C cast's.
-    #[allow(clippy::cast_possible_truncation)]
-    let int = long as ::core::ffi::c_int;
-    int
+    digits
+        .iter()
+        .try_fold(0 as ::core::ffi::c_int, |acc, digit| {
+            acc.checked_mul(10)?
+                .checked_add(::core::ffi::c_int::from(digit - b'0'))
+        })
+        .unwrap_or(0)
 }
 
 /// The canonical `<buffer=N>` spelling of a buffer-local pattern.

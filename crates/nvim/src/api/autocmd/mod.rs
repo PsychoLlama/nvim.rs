@@ -15,9 +15,9 @@ use crate::autocmd::defs::{AutoCmd, AutoHandler, AutoPat};
 use crate::autocmd::{AUGROUP_ALL, AUGROUP_DEFAULT, AUGROUP_ERROR};
 use crate::autocmd::{
     apply_autocmds_group, aucmd_del_for_event_and_group, aucmd_span_pattern, augroup_add,
-    augroup_del, augroup_exists, augroup_find, augroup_name, aupat_get_buflocal_nr,
-    aupat_is_buflocal, aupat_normalize_buflocal_pat, autocmd_delete_id, autocmd_register,
-    do_autocmd_event, event_name2nr_str, event_nr2name, with_autocmds_for_event,
+    augroup_del, augroup_del_by_id, augroup_exists, augroup_find, augroup_name,
+    aupat_get_buflocal_nr, aupat_is_buflocal, aupat_normalize_buflocal_pat, autocmd_delete_id,
+    autocmd_register, do_autocmd_event, event_name2nr_str, event_nr2name, with_autocmds_for_event,
 };
 use crate::buffer::do_modelines;
 use crate::eval::typval::{callback_free, callback_to_string};

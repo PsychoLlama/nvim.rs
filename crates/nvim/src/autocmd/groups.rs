@@ -84,6 +84,21 @@ pub fn augroup_add(name: &[u8]) -> ::core::ffi::c_int {
     next_id
 }
 
+/// Delete the group with id `id`: `nvim_del_augroup_by_id`. An id no
+/// group ever had (0 and negatives included) says so by number; one whose
+/// group is gone names the group as [`augroup_name`] does
+/// (`--Deleted--`).
+pub(crate) fn augroup_del_by_id(id: ::core::ffi::c_int) {
+    match (id > 0).then(|| augroup_name(id)).flatten() {
+        None => {
+            semsg!("E367: No such group id: {id}");
+        }
+        // This can still fail, "semantically": a deleted group's name is
+        // no group's.
+        Some(name) => augroup_del(&name, id, false),
+    }
+}
+
 /// Delete the group called `name`.
 ///
 /// `stupid_legacy_mode` is `:augroup! {name}`: a group that still holds
@@ -91,16 +106,17 @@ pub fn augroup_add(name: &[u8]) -> ::core::ffi::c_int {
 /// them defined and unreachable (O-B14-2).  Everywhere else the
 /// autocommands go with the group.
 ///
-/// No `name` is the null `char *` `nvim_del_augroup_by_id` hands over for
-/// an id no group ever had: it is looked up as the empty name, and the
-/// error spells it `[NULL]`, as the C `%s` did.
-pub fn augroup_del(name: Option<&[u8]>, stupid_legacy_mode: bool) {
-    let shown = name;
-    let name = name.unwrap_or_default();
+/// `id_for_error` is only for the message when there is no such group:
+/// positive when the caller looked the name up by that id.
+pub fn augroup_del(name: &[u8], id_for_error: ::core::ffi::c_int, stupid_legacy_mode: bool) {
     let group = augroup_find(name);
     if group == AUGROUP_ERROR {
-        let name = msg_bytes(shown.unwrap_or(b"[NULL]"));
-        semsg!("E367: No such group: \"{name}\"");
+        let shown = msg_bytes(name);
+        if id_for_error > 0 {
+            semsg!("E367: No such group id: {id_for_error} \"{shown}\"");
+        } else {
+            semsg!("E367: No such group: \"{shown}\"");
+        }
         return;
     } else if group == CURRENT_AUGROUP.get() {
         emsg(gettext(c"E936: Cannot delete the current group"));
@@ -212,7 +228,7 @@ pub fn do_augroup(arg: &CStr, del_group: bool) {
         if arg.is_empty() {
             emsg(gettext(E_ARGREQ));
         } else {
-            augroup_del(Some(arg), true);
+            augroup_del(arg, -1, true);
         }
     } else if arg.eq_ignore_ascii_case(b"end") {
         CURRENT_AUGROUP.set(AUGROUP_DEFAULT);
