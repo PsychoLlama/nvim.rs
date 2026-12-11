@@ -436,8 +436,10 @@ mod tests {
             recorded(4, 0, 1),
             ExtmarkUndoObject::SavePos(ExtmarkSavePos {
                 mark: 1,
-                old_row: 3,
-                old_col: ColNr::new(4),
+                undo_row: 3,
+                undo_col: ColNr::new(4),
+                redo_row: -1,
+                redo_col: ColNr::new(-1),
                 invalidated: false,
             }),
         ];

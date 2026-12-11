@@ -300,6 +300,24 @@ fn undo_header(buffer: Buf) -> Option<UndoLink> {
     u_force_get_undo_header(buffer)
 }
 
+/// Record the raw mark `mark`'s positions in the open undo block, for
+/// [`extmark_apply_undo`] to replay. A row of -1 skips that direction.
+fn push_savepos(buffer: Buf, mark: uint64_t, undo: (c_int, ColNr), redo: (c_int, ColNr)) {
+    let Some(link) = undo_header(buffer) else {
+        return;
+    };
+    buffer.with_undo_marks(link, |list| {
+        list.push(ExtmarkUndoObject::SavePos(ExtmarkSavePos {
+            mark,
+            undo_row: undo.0,
+            undo_col: undo.1,
+            redo_row: redo.0,
+            redo_col: redo.1,
+            invalidated: false,
+        }));
+    });
+}
+
 impl Buf {
     /// The extmark list of the header `link` names in `self`, handed to `f`.
     /// The borrow is the closure's: the list is looked up through the buffer
@@ -466,8 +484,15 @@ pub type ExtmarkOp = ::core::ffi::c_uint;
 #[derive(Copy, Clone, Debug)]
 pub struct ExtmarkSavePos {
     pub mark: uint64_t,
-    pub old_row: ::core::ffi::c_int,
-    pub old_col: ColNr,
+    /// Where undo puts the mark back; a row of -1 leaves it where replaying
+    /// the surrounding splices puts it.
+    pub undo_row: ::core::ffi::c_int,
+    pub undo_col: ColNr,
+    /// Where redo puts it: an explicit `extmark_set()` inside the change,
+    /// which the splices alone cannot reproduce. A row of -1: nothing to
+    /// redo.
+    pub redo_row: ::core::ffi::c_int,
+    pub redo_col: ColNr,
     pub invalidated: bool,
 }
 #[derive(Clone, Debug)]

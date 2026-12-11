@@ -15,9 +15,10 @@ use core::ffi::c_int;
 
 use super::del::del_id;
 use super::{
-    Buf, current_buf, decor_remove, invalidate_decor_state, ns_counter, ns_set_counter, put_decor,
-    redraw_decor, signcols_count_range, tree_clear_tags, tree_del_itr, tree_get_alt, tree_lookup,
-    tree_lookup_ns, tree_move, tree_put, tree_revise_meta, tree_set_tags,
+    Buf, current_buf, decor_remove, invalidate_decor_state, ns_counter, ns_set_counter,
+    push_savepos, put_decor, redraw_decor, signcols_count_range, tree_clear_tags, tree_del_itr,
+    tree_get_alt, tree_lookup, tree_lookup_ns, tree_move, tree_put, tree_revise_meta,
+    tree_set_tags,
 };
 use crate::decoration::SignCountHalf;
 use crate::decoration::defs::DecorInline;
@@ -26,6 +27,7 @@ use crate::extmark::mark::{
 };
 use crate::os::libc::{uint32_t, uint64_t};
 use crate::types::ColNr;
+use marktree::lookup_id;
 
 impl Buf {
     /// Create or update an extmark.
@@ -56,6 +58,12 @@ impl Buf {
 
         let flags = mt_flags(right_gravity, no_undo, invalidate, decor.is_ext()) | decor_flags;
         let mut revised = false;
+        // The mark did not exist before this call.
+        let mut created = true;
+        // Inside an open undo block an explicit placement is recorded:
+        // replaying the surrounding splices reproduces only the shifts they
+        // caused.
+        let recorded = !no_undo && !self.b_u_synced();
         if id == 0 {
             id = ns_counter(&mut self.extmark_ns(), ns_id) + 1;
             ns_set_counter(&mut self.extmark_ns(), ns_id, id);
@@ -63,6 +71,16 @@ impl Buf {
             let mut iter = MarkCursor::default();
             let old_mark = tree_lookup_ns(&mut self.marktree(), ns_id, id, false, Some(&mut iter));
             if old_mark.id != 0 {
+                created = false;
+                if recorded && (old_mark.pos.row != row || old_mark.pos.col != col.get()) {
+                    // Moved: undo restores the old place, redo the new one.
+                    push_savepos(
+                        self,
+                        old_mark.lookup_id(),
+                        (old_mark.pos.row, ColNr::new(old_mark.pos.col)),
+                        (row, col),
+                    );
+                }
                 if old_mark.is_paired() || end_row > -1 {
                     del_id(self, ns_id, id);
                 } else {
@@ -125,6 +143,18 @@ impl Buf {
                 end_right_gravity,
             );
             invalidate_decor_state(self);
+
+            // Created: undo leaves the mark where the splice replay puts it
+            // (it did not exist before the edit), but redo must re-apply the
+            // position, else a mark over text that undo deleted never comes
+            // back. Each side of a pair gets its own entry.
+            if created && recorded {
+                let none = (-1, ColNr::new(0));
+                push_savepos(self, lookup_id(ns_id, id, false), none, (row, col));
+                if end_row > -1 {
+                    push_savepos(self, lookup_id(ns_id, id, true), none, (end_row, end_col));
+                }
+            }
         }
 
         if !decor_flags.is_empty() || decor.is_ext() {
@@ -139,14 +169,19 @@ impl Buf {
     }
 }
 
-/// Put the mark `mark` back at (`row`, `col`), as an undo step does.
+/// Put the mark `mark` back at (`row`, `col`), as an undo or redo step does.
+/// With `revive`, an invalidated mark is made valid again: its text exists
+/// again.
 ///
 /// `static` upstream; only [`extmark_apply_undo`](super::extmark_apply_undo)
 /// reaches it.
-pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr, invalid: bool) {
+pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr, revive: bool) {
     let mut iter = MarkCursor::default();
     let key = tree_lookup(&mut buffer.marktree(), mark, Some(&mut iter));
     let move_0 = key.pos.row != row || key.pos.col != col.get();
+    // Only an invalidated mark is revived; reviving a valid one would
+    // count its decoration twice.
+    let invalid = revive && mt_invalid(key);
     if key.pos.row < 0 || (!move_0 && !invalid) {
         // The mark was deleted, or nothing has to change.
         return;

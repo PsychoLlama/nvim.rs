@@ -3,7 +3,9 @@
 //! A change records what it did to the marks in an
 //! `ExtmarkUndoObject`, and [`extmark_apply_undo`] plays that back in either
 //! direction: a splice is inverted, a region move is moved back, and a
-//! `EXTMARK_SAVE_POS` entry restores a mark that the change deleted outright.
+//! `EXTMARK_SAVE_POS` entry restores a mark that the change deleted outright,
+//! or re-applies (on redo) one that an `extmark_set()` inside the change put
+//! explicitly.
 //! [`Buf::splice_delete_extmarks`] is the recording side -- it walks the marks
 //! inside a range being deleted and decides, per mark, whether it is
 //! invalidated, moved to the edge or saved for restoration.
@@ -129,8 +131,10 @@ impl Buf {
             {
                 let pos = ExtmarkSavePos {
                     mark: mark.lookup_id(),
-                    old_row: mark.pos.row,
-                    old_col: ColNr::new(mark.pos.col),
+                    undo_row: mark.pos.row,
+                    undo_col: ColNr::new(mark.pos.col),
+                    redo_row: -1,
+                    redo_col: ColNr::new(-1),
                     invalidated,
                 };
                 saved.push(ExtmarkUndoObject::SavePos(pos));
@@ -167,10 +171,14 @@ pub fn extmark_apply_undo(undo_info: &ExtmarkUndoObject, undo: bool) {
             splice_impl(buf, start, old, new, EXTMARK_NO_UNDO);
         }
     } else if let ExtmarkUndoObject::SavePos(pos) = undo_info {
-        if undo && pos.old_row >= 0 {
-            extmark_setraw(buf, pos.mark, pos.old_row, pos.old_col, pos.invalidated);
+        if undo && pos.undo_row >= 0 {
+            extmark_setraw(buf, pos.mark, pos.undo_row, pos.undo_col, pos.invalidated);
+        } else if !undo && pos.redo_row >= 0 {
+            // Redo an explicit extmark_set(): the splices redo only the
+            // shifts. The mark was valid when set; revive it if undo
+            // invalidated it.
+            extmark_setraw(buf, pos.mark, pos.redo_row, pos.redo_col, true);
         }
-        // No redo: the `EXTMARK_SPLICE` entry moves the marks back.
     } else if let ExtmarkUndoObject::Move(move_0) = undo_info {
         let start = Extent {
             row: move_0.start_row,

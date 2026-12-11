@@ -600,8 +600,10 @@ mod tests {
         uh.extmarks.push(ExtmarkUndoObject::Splice(splice(1)));
         uh.extmarks.push(ExtmarkUndoObject::SavePos(ExtmarkSavePos {
             mark: 0,
-            old_row: 1,
-            old_col: ColNr::new(1),
+            undo_row: 1,
+            undo_col: ColNr::new(1),
+            redo_row: -1,
+            redo_col: ColNr::new(-1),
             invalidated: false,
         }));
         uh.extmarks.push(ExtmarkUndoObject::Move(ExtmarkMove {
