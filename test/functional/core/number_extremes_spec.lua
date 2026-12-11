@@ -8,6 +8,8 @@
 
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
+local describe, it, before_each, after_each, finally =
+  t.describe, t.it, t.before_each, t.after_each, t.finally
 
 local eq = t.eq
 local command, eval, fn, api = n.command, n.eval, n.fn, n.api
@@ -46,15 +48,25 @@ describe('a number at the ends of int', function()
     end)
 
     it('repeats a value', function()
-      eq('', eval('repeat(0z01, v:numbermax)'))
-      t.matches('E342: Out of memory!', t.pcall_err(eval, "repeat('ab', v:numbermax)"))
+      -- A result whose length does not fit an int is refused up front
+      -- (check_repeat_count, vim 9.2.1145).
+      t.matches(
+        'E1510: Value too large: 9223372036854775807',
+        t.pcall_err(eval, 'repeat(0z01, v:numbermax)')
+      )
+      t.matches(
+        'E1510: Value too large: 9223372036854775807',
+        t.pcall_err(eval, "repeat('ab', v:numbermax)")
+      )
     end)
 
     it('repeats a List', function()
-      -- Room for every item is asked for up front, so a count no memory
-      -- holds is refused rather than grown into until the process dies.
-      -- E342 is said once per process, hence a case of its own.
-      t.matches('E342: Out of memory!', t.pcall_err(eval, 'repeat([1, 2], v:numbermax)'))
+      -- Refused before anything is allocated, rather than grown into until
+      -- the process dies.
+      t.matches(
+        'E1510: Value too large: 9223372036854775807',
+        t.pcall_err(eval, 'repeat([1, 2], v:numbermax)')
+      )
       eq({ 1, 2, 1, 2 }, eval('repeat([1, 2], 2)'))
       eq({}, eval('repeat([1, 2], v:numbermin)'))
     end)

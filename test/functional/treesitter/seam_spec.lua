@@ -8,6 +8,7 @@
 
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
+local describe, it, before_each = t.describe, t.it, t.before_each
 
 local clear = n.clear
 local eq = t.eq
@@ -277,9 +278,9 @@ describe('treesitter language metadata', function()
   end)
 
   it('matches the bundled C grammar', function()
-    -- nix/deps.json pins tree-sitter-c v0.24.1; a bump changes this triple.
+    -- nix/deps.json pins tree-sitter-c v0.24.3; a bump changes this triple.
     eq(
-      { major_version = 0, minor_version = 24, patch_version = 1 },
+      { major_version = 0, minor_version = 24, patch_version = 3 },
       exec_lua(function()
         return vim.treesitter.language.inspect('c').metadata
       end)
