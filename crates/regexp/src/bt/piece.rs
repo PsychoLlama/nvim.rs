@@ -27,9 +27,9 @@ use crate::text::char_at_nul;
 use crate::{
     CompileError, Compiled, HASLOOKBH, HASNL, HASWIDTH, MAGIC_ALL, MAGIC_NONE, MAGIC_OFF, MAGIC_ON,
     NSUBEXP, REG_NOPAREN, REG_NPAREN, REG_PAREN, REG_ZPAREN, REGMAGIC, RF_HASNL, RF_ICASE,
-    RF_ICOMBINE, RF_LOOKBH, RF_NOICASE, SIMPLE, SPSTART, Spelled, WORST, getchr, getdecchrs,
-    gethexchrs, getoctchrs, multi_kind, peekchr, read_limits, skipchr, skipchr_keepstart, spelled,
-    unmagic,
+    RF_ICOMBINE, RF_LOOKBH, RF_NOICASE, SIMPLE, SPSTART, Spelled, WORST, get_at_limit, getchr,
+    getdecchrs, gethexchrs, getoctchrs, multi_kind, peekchr, read_limits, skipchr,
+    skipchr_keepstart, spelled, unmagic,
 };
 use core::cell::Cell;
 
@@ -89,7 +89,7 @@ pub(crate) fn regpiece(rc: &mut RegCompiler, flagp: &mut c_int) -> Compiled<Node
         // `\@=`, `\@!`, `\@>`, `\@<=`, `\@<!` — the look-around family, with
         // an optional decimal in front giving the look-behind limit.
         M_AT => {
-            let mut nr = getdecchrs(rc);
+            let mut nr = get_at_limit(rc);
             let lop = match low_byte(unmagic(getchr(rc))) {
                 b'=' => Some(BtOp::Match),
                 b'!' => Some(BtOp::Nomatch),
@@ -268,6 +268,17 @@ pub(crate) fn regbranch(rc: &mut RegCompiler, flagp: &mut c_int) -> Compiled<Nod
 /// node pair wraps the branches: `\(`..`\)`, `\z(`..`\)`, `\%(`..`\)` or
 /// nothing at all for the outermost call.
 pub(crate) fn reg(rc: &mut RegCompiler, paren: c_int, flagp: &mut c_int) -> Compiled<Node> {
+    if rc.paren_depth >= crate::REG_MAX_PAREN_DEPTH {
+        return Err(CompileError::TooComplex);
+    }
+    rc.paren_depth += 1;
+    let compiled = reg_body(rc, paren, flagp);
+    rc.paren_depth -= 1;
+    compiled
+}
+
+/// [`reg`] once the nesting depth has been checked.
+fn reg_body(rc: &mut RegCompiler, paren: c_int, flagp: &mut c_int) -> Compiled<Node> {
     let mut parno = 0;
     *flagp = HASWIDTH;
 

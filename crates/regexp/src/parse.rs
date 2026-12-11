@@ -586,7 +586,8 @@ pub(crate) fn gethexchrs(rc: &mut RegCompiler, maxinputlen: c_int) -> i64 {
     if i == 0 { -1 } else { nr }
 }
 
-/// Read decimal digits at the cursor, or -1 if there are none.
+/// Read decimal digits at the cursor, or -1 if there are none. Every digit
+/// is consumed; a value past `INT_MAX` reads as `INT_MAX + 1` (vim 9.2.1306).
 pub(crate) fn getdecchrs(rc: &mut RegCompiler) -> i64 {
     let mut nr: i64 = 0;
     let mut i = 0;
@@ -595,7 +596,11 @@ pub(crate) fn getdecchrs(rc: &mut RegCompiler) -> i64 {
         if !c.is_ascii_digit() {
             break;
         }
-        nr = nr * 10 + i64::from(c - b'0');
+        nr = if nr <= i64::from(c_int::MAX / 10) {
+            nr * 10 + i64::from(c - b'0')
+        } else {
+            i64::from(c_int::MAX) + 1
+        };
         pat_seek(rc, 1);
         // Unlike the hex and octal readers this drops the lookahead, so
         // that what follows `\%d123` is peeked afresh.
@@ -603,6 +608,12 @@ pub(crate) fn getdecchrs(rc: &mut RegCompiler) -> i64 {
         i += 1;
     }
     if i == 0 { -1 } else { nr }
+}
+
+/// A `\@123<=` look-behind limit, saturated at `INT_MAX` to fit both
+/// engines (vim 9.2.1376).
+pub(crate) fn get_at_limit(rc: &mut RegCompiler) -> i64 {
+    getdecchrs(rc).min(i64::from(c_int::MAX))
 }
 
 /// Read up to three octal digits at the cursor, or -1 if there are none.

@@ -20,7 +20,7 @@ use super::atom::nfa_regatom as regatom;
 use crate::{
     CompileError, MAGIC_ALL, MAGIC_NONE, MAGIC_OFF, MAGIC_ON, MAX_LIMIT, NSUBEXP, ParseState,
     RE_AUTO, REG_NOPAREN, REG_NPAREN, REG_PAREN, REG_ZPAREN, RF_ICASE, RF_ICOMBINE, RF_NOICASE,
-    getchr, getdecchrs, magic, multi_kind, peekchr, read_limits, restore_parse_state,
+    get_at_limit, getchr, magic, multi_kind, peekchr, read_limits, restore_parse_state,
     save_parse_state, skipchr, skipchr_keepstart, spelled, unmagic,
 };
 
@@ -44,7 +44,7 @@ const REPEAT_MAX_POSTFIX: usize = 1 << 16;
 /// which caps how far back the match may start.
 fn lookaround(rc: &mut RegCompiler) -> Parsed {
     // Read before the operator: `\@123<=` puts the width in front of it.
-    let width = getdecchrs(rc);
+    let width = get_at_limit(rc);
     let mut op = unmagic(getchr(rc));
     let code = match low_byte(op) {
         b'=' => Some(NfaOp::PrevAtomNoWidth.code()),
@@ -353,6 +353,17 @@ fn unbalanced(rc: &RegCompiler, paren: c_int) -> CompileError {
 /// `paren` says which bracket the caller opened, and hence what has to close
 /// it and which capture group the result becomes.
 pub(crate) fn nfa_reg(rc: &mut RegCompiler, paren: c_int) -> Parsed {
+    if rc.paren_depth >= crate::REG_MAX_PAREN_DEPTH {
+        return Err(CompileError::TooComplex);
+    }
+    rc.paren_depth += 1;
+    let parsed = nfa_reg_body(rc, paren);
+    rc.paren_depth -= 1;
+    parsed
+}
+
+/// [`nfa_reg`] once the nesting depth has been checked.
+fn nfa_reg_body(rc: &mut RegCompiler, paren: c_int) -> Parsed {
     let parno = open_bracket(rc, paren)?;
 
     nfa_regbranch(rc)?;

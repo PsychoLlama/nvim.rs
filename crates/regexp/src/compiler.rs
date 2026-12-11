@@ -26,6 +26,10 @@ use super::host::Env;
 use super::nfa::Postfix;
 use super::{MAGIC_OFF, MAGIC_ON, Magic, NSUBEXP, NfaState, RE_MAGIC, RE_STRICT, RE_STRING};
 
+/// How deeply bracketed atoms may nest before a pattern is refused with
+/// E74 rather than recursing the parser off the end of the stack.
+pub(crate) const REG_MAX_PAREN_DEPTH: u32 = 1000;
+
 /// One compile's state. See the module docs.
 #[derive(Debug)]
 pub struct RegCompiler<'p> {
@@ -78,6 +82,10 @@ pub struct RegCompiler<'p> {
     /// The next `\(` group number, and the next `\z(` one.
     pub(crate) next_group: usize,
     pub(crate) next_zgroup: usize,
+    /// How deeply the bracket parsers have recursed (vim 9.2.0815): past
+    /// [`crate::REG_MAX_PAREN_DEPTH`] the pattern is refused before the
+    /// stack runs out.
+    pub(crate) paren_depth: u32,
     /// `\z(` groups were defined (`REX_SET`) or `\z1` used (`REX_USE`).
     pub(crate) has_z: c_int,
     /// The `RF_*` findings: `\c`, `\C`, `\Z`, and what the program needs.
@@ -154,6 +162,7 @@ impl<'p> RegCompiler<'p> {
             strict: 0,
             next_group: 1,
             next_zgroup: 1,
+            paren_depth: 0,
             has_z: 0,
             flags: 0,
             had_eol: 0,

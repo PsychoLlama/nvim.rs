@@ -94,6 +94,8 @@ pub enum CompileError {
     TooManyBrackets,
     /// The program does not fit the backtracker's offsets.
     TooLong,
+    /// Brackets nested deeper than the parsers recurse.
+    TooComplex,
     /// A group or an alternation inside `\%[]`.
     InvalidInOptional(Spelled),
     /// The parser lost track of where an alternative ends.
@@ -266,6 +268,7 @@ macro_rules! render_error {
                 }
                 $crate::CompileError::TooManyBrackets => $fmt!("E76: Too many ["),
                 $crate::CompileError::TooLong => $fmt!("E339: Pattern too long"),
+                $crate::CompileError::TooComplex => $fmt!("E74: Command too complex"),
                 $crate::CompileError::InvalidInOptional(spelled) => {
                     let prefix = spelled.prefix();
                     $fmt!("E369: Invalid item in {prefix}%[]")
