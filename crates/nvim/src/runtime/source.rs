@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::autocmd::fire_autocmds_for;
+use crate::autocmd::{fire_autocmds_for, has_autocmd_fullname};
 use crate::cstr;
 use crate::env::expand_env;
 use crate::formatted;
@@ -290,11 +290,17 @@ fn fire_source_event(event: AutoEvent, fname_exp: &CStr) -> bool {
 ///
 /// `Some` when a `SourceCmd` handler took the file over, in which case
 /// nothing else happens: the handler *is* the sourcing.
-fn source_autocmds(fname_exp: &CStr) -> Option<Result<(), SourceError>> {
+///
+/// `is_full` says `fname_exp` is already a full path (`fix_fname` made it
+/// for a file), which is not expanded again.
+fn source_autocmds(fname_exp: &CStr, is_full: bool) -> Option<Result<(), SourceError>> {
+    let has_handler = if is_full {
+        has_autocmd_fullname(AutoEvent::SourceCmd, fname_exp, None)
+    } else {
+        has_autocmd(AutoEvent::SourceCmd, fname_exp, None)
+    };
     // The handlers may run arbitrary script; the name is the run's own.
-    if has_autocmd(AutoEvent::SourceCmd, fname_exp, None)
-        && fire_source_event(AutoEvent::SourceCmd, fname_exp)
-    {
+    if has_handler && fire_source_event(AutoEvent::SourceCmd, fname_exp) {
         if aborting() {
             return Some(Err(SourceError::Aborted));
         }
@@ -499,7 +505,8 @@ fn source_bracket(
         return Ok(());
     }
     if !req.is_str()
-        && let Some(answer) = source_autocmds(fname_exp.as_cstr())
+        && let Some(answer) =
+            source_autocmds(fname_exp.as_cstr(), matches!(req.origin, Origin::File))
     {
         return answer;
     }

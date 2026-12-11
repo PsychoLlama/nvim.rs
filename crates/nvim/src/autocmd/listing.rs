@@ -199,8 +199,32 @@ pub(crate) fn au_show_for_event(group: ::core::ffi::c_int, event: AutoEvent, pat
 /// Whether any autocommand for `event` would match the file `name`
 /// opened in `buffer`.
 pub fn has_autocmd(event: AutoEvent, name: &::core::ffi::CStr, buffer: Option<Buf>) -> bool {
+    has_autocmd_ext(event, name, buffer, false)
+}
+
+/// [`has_autocmd`] for a `name` that is already a full path (as
+/// `fix_fname` answers): it is not expanded again.
+pub(crate) fn has_autocmd_fullname(
+    event: AutoEvent,
+    name: &::core::ffi::CStr,
+    buffer: Option<Buf>,
+) -> bool {
+    has_autocmd_ext(event, name, buffer, true)
+}
+
+fn has_autocmd_ext(
+    event: AutoEvent,
+    name: &::core::ffi::CStr,
+    buffer: Option<Buf>,
+    is_full: bool,
+) -> bool {
+    if !has_event(event) {
+        return false;
+    }
     let tail = path_tail(name);
-    let fname = full_name_save(name, false);
+    // Only a pattern with a directory in it needs the full name, which is
+    // made the first time one does.
+    let mut fname: Option<XString> = None;
     // The size is re-read every round. A program is taken out of the table
     // for its match and put back after it, so nothing holds the table
     // while the matcher runs (it can poll for input).
@@ -219,8 +243,16 @@ pub fn has_autocmd(event: AutoEvent, name: &::core::ffi::CStr, buffer: Option<Bu
         };
         // A buffer-local pattern is matched by buffer number, every other
         // one against the file name.
+        if buflocal_nr == 0 && allow_dirs && fname.is_none() {
+            fname = Some(if is_full {
+                XString::from_cstr(name)
+            } else {
+                full_name_save(name, false)
+            });
+        }
         let matched = if buflocal_nr == 0 {
-            match_file_pat(&mut prog, fname.as_cstr(), Some(name), tail, allow_dirs)
+            let full = fname.as_ref().map_or(c"", XString::as_cstr);
+            match_file_pat(&mut prog, full, Some(name), tail, allow_dirs)
         } else {
             buffer.is_some_and(|b| buflocal_nr == b.handle().get())
         };
@@ -282,7 +314,19 @@ pub fn aucmd_set_expand_context(expand: &mut Expand, arg: usize, doautocmd: bool
         arg += 1;
     }
     if at(arg) != 0 {
-        // What follows is the command, which the caller expands.
+        // What follows is the command, which the caller expands, after
+        // any "++once", "++nested" and "nested".
+        arg += crate::charset::skip::white(&line[arg..]);
+        let flag_at =
+            |arg: usize, flag: &[u8]| line[arg..].starts_with(flag) && white(at(arg + flag.len()));
+        for _ in 0..2 {
+            for flag in [b"++once".as_slice(), b"++nested", b"nested"] {
+                if flag_at(arg, flag) {
+                    arg += flag.len();
+                    arg += crate::charset::skip::white(&line[arg..]);
+                }
+            }
+        }
         return Some(arg);
     }
 
@@ -325,8 +369,9 @@ pub fn au_exists(arg: &::core::ffi::CStr) -> bool {
         return false;
     };
 
-    // `<buffer>` means curbuf; `<buffer=N>` is already normalised, so
-    // `path_fnamecmp` handles it.
+    // `<buffer>` means curbuf; `<buffer=N>` is already normalised, so the
+    // plain comparison handles it. Patterns are compared verbatim, as
+    // `:autocmd` stores them, not as paths.
     let buflocal = pattern.is_some_and(|pattern| pattern.eq_ignore_ascii_case(b"<buffer>"));
     let current = if buflocal {
         Buf::current().handle()
@@ -340,7 +385,7 @@ pub fn au_exists(arg: &::core::ffi::CStr) -> bool {
                     if buflocal {
                         pat.buflocal_nr == current.get()
                     } else {
-                        path_fnamecmp(&pat.pat, pattern) == 0
+                        crate::mbyte::strcmp_ic_in(crate::options::p_fic(), &pat.pat, pattern) == 0
                     }
                 })
         })
