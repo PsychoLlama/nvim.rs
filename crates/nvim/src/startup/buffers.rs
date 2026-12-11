@@ -19,6 +19,7 @@ use crate::memline::{SEA_DIALOG, SEA_NONE, SEA_QUIT, ml_recover};
 use crate::memory::XString;
 use crate::runtime::SID_CARG;
 use crate::semsg;
+use crate::window::win_valid;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
@@ -243,6 +244,8 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
     // the vimrc may have loaded a file or split the window, and an
     // autocommand may delete one while we walk -- hence the rewind.
     let quiet = Suppress::win_enter_leave_autocmds();
+    // The window the startup scripts left current.
+    let startup_curwin = Win::current();
 
     let mut dorewind = true;
     let mut passes = 0;
@@ -303,8 +306,13 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
 
     if parm.window_layout == WIN_TABS.cast_signed() {
         goto_tabpage(1);
-    } else {
+    } else if parm.window_count > 1 || !win_valid(startup_curwin.id()) {
+        // -o/-O, or the scripts' window was closed: the first window.
         first_win().make_current();
+    } else {
+        // Keep the window the startup scripts chose (`nvim_open_win()` with
+        // `enter=false` must not move focus).
+        startup_curwin.make_current();
     }
     Win::current().buffer().make_current();
     drop(quiet);
@@ -401,8 +409,13 @@ pub(crate) fn edit_buffers(parm: &MainParams) {
     // window below fires `WinEnter`/`BufEnter` but still no `WinLeave`.
     drop(no_enter);
 
-    // Start in the first window that is not a preview.
-    let mut win = first_win();
+    // Start in the current window (the first one with -o/-O) that is not a
+    // preview.
+    let mut win = if parm.window_count > 1 {
+        first_win()
+    } else {
+        Win::current()
+    };
     while win.wo_pvw() != 0 {
         let Some(next) = win.next() else {
             win = first_win();
