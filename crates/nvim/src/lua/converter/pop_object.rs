@@ -240,7 +240,7 @@ enum Step {
 /// are; the value the walk starts on is already on the stack.
 #[inline]
 fn reserve_turn(stack: &mut Stack) -> Result<(), Error> {
-    if !stack.reserve(stack.top().index() + TURN_SLOTS) {
+    if !stack.reserve(TURN_SLOTS) {
         return Err(Error::exception(c"Lua failed to grow stack"));
     }
     Ok(())

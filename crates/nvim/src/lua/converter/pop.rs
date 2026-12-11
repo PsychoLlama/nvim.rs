@@ -54,8 +54,8 @@ pub(crate) fn classify_table(stack: &mut Stack) -> LuaTableProps {
     // boolean keys.
     let mut other_keys_num: size_t = 0;
     let mut ret = LuaTableProps::NIL;
-    if !stack.reserve(stack.top().index() + 3) {
-        let need = stack.top().index() + 2;
+    if !stack.reserve(3) {
+        let need = stack.top().index() + 3;
         semsg!("E1502: Lua failed to grow stack to {need}");
         ret.type_0 = OBJECT_TYPE_NIL;
         return ret;

@@ -337,8 +337,8 @@ enum Step {
 /// it gets) is upstream's.
 #[inline]
 fn reserve_turn(stack: &mut Stack) -> Result<(), Failed> {
-    let need = stack.top().index() + TURN_SLOTS;
-    if !stack.reserve(need) {
+    if !stack.reserve(TURN_SLOTS) {
+        let need = stack.top().index() + TURN_SLOTS;
         semsg!("E1502: Lua failed to grow stack to {need}");
         return Err(Failed);
     }

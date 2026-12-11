@@ -270,8 +270,11 @@ pub(crate) trait TypvalSink {
     /// spells with the instantiation's own function name.
     const CONVERT_FN_NAME: &'static CStr;
 
-    /// `TYPVAL_ENCODE_CHECK_BEFORE`, run before every value.
-    fn check_before(&mut self) {}
+    /// `TYPVAL_ENCODE_CHECK_BEFORE`, run before every value. `Err` abandons
+    /// the encode, the reason already reported.
+    fn check_before(&mut self) -> Result<(), Refused> {
+        Ok(())
+    }
 
     fn conv_nil(&mut self);
     fn conv_bool(&mut self, num: bool);

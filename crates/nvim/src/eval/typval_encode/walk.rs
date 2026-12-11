@@ -115,7 +115,7 @@ fn convert_one_value<'a, S: TypvalSink>(
     tv: &'a TypVal,
     objname: &CStr,
 ) -> Result<(), Refused> {
-    sink.check_before();
+    sink.check_before()?;
     match tv.v_type() {
         VAR_STRING => {
             let bytes = tv.string_ref().map_or(&[][..], |s| s.as_bytes());
@@ -247,7 +247,7 @@ fn convert_special_dict<'a, S: TypvalSink>(
     let found = type_di.di_tv.list_in(reads).and_then(msgpack_type_of);
     // Upstream runs the check a second time here, before it knows whether
     // this is a special dictionary at all.
-    sink.check_before();
+    sink.check_before()?;
     let Some(found) = found else {
         return Ok(None);
     };

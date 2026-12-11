@@ -365,7 +365,7 @@ mod lua {
         let refused = check_emsg(
             &editor,
             || object_of(&mut stack, deep),
-            Some("E1502: Lua failed to grow stack to 4001"),
+            Some("E1502: Lua failed to grow stack to 8001"),
         );
         assert_eq!(refused, Err("Cannot convert given Lua table".to_string()));
         assert_eq!(stack.top(), top);

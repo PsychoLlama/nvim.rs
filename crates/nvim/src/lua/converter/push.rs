@@ -9,7 +9,7 @@
 //! [`LuaSink::backref`]'s `* 2` counts.
 //!
 //! Because the stack is Lua's, this is the one sink that can fail for want of
-//! room: `lua_checkstack` is asked before every container and `E5102` is the
+//! room: `lua_checkstack` is asked before every value and `E5102` is the
 //! refusal.
 //!
 //! It reads `{_TYPE, _VAL}` special dictionaries (`ALLOW_SPECIALS`), so a value
@@ -22,7 +22,9 @@ use crate::semsg;
 use core::ffi::{CStr, c_int};
 
 use super::create_typed_table;
-use crate::eval::typval_encode::{Container, ConvPath, ConvType, Flow, TypvalSink, encode_typval};
+use crate::eval::typval_encode::{
+    Container, ConvPath, ConvType, Flow, Refused, TypvalSink, encode_typval,
+};
 use crate::eval::userfunc::FuncFlags;
 use crate::eval::userfunc::find_func;
 use crate::lua::refs::StackRefs;
@@ -30,9 +32,10 @@ use crate::types::{Failed, Float, OBJECT_TYPE_DICT, TypVal};
 use luajit::abi::lua_Number;
 use luajit::stack::{At, Stack};
 
-/// How many Lua slots opening a container needs: its table, the key or index
-/// it is about to set, and the value that will land on top of them.
-const CONTAINER_SLOTS: c_int = 3;
+/// The most Lua slots one value pushes before the next value's check: a
+/// container's table and the key or index it is about to set, or a typed
+/// table's table, key and value ([`create_typed_table`]).
+const VALUE_SLOTS: c_int = 3;
 
 /// The `push_typval()` sink.
 #[derive(Debug)]
@@ -60,16 +63,6 @@ impl LuaSink<'_> {
         } else {
             self.stack.push_vim_nil();
         }
-    }
-
-    /// Make room for one more open container, or refuse with `E5102`.
-    fn check_stack(&mut self) -> Flow {
-        let wanted = self.stack.top().index() + CONTAINER_SLOTS;
-        if !self.stack.reserve(wanted) {
-            semsg!("E5102: Lua failed to grow stack to {}", wanted);
-            return Flow::Fail;
-        }
-        Flow::Go
     }
 
     /// Where on the Lua stack the container being re-entered is already being
@@ -103,6 +96,16 @@ impl LuaSink<'_> {
 impl TypvalSink for LuaSink<'_> {
     const ALLOW_SPECIALS: bool = true;
     const CONVERT_FN_NAME: &'static CStr = c"_typval_encode_lua_convert_one_value()";
+
+    /// Make room for the next value, or refuse with `E5102`.
+    fn check_before(&mut self) -> Result<(), Refused> {
+        if !self.stack.reserve(VALUE_SLOTS) {
+            let wanted = self.stack.top().index() + VALUE_SLOTS;
+            semsg!("E5102: Lua failed to grow stack to {}", wanted);
+            return Err(Refused);
+        }
+        Ok(())
+    }
 
     fn conv_nil(&mut self) {
         self.push_nil();
@@ -184,9 +187,6 @@ impl TypvalSink for LuaSink<'_> {
     /// The table, then the index its first item will be stored under.
     ///
     fn conv_list_start(&mut self, len: c_int) -> Flow {
-        if self.check_stack() == Flow::Fail {
-            return Flow::Fail;
-        }
         self.stack.new_table(usize::try_from(len).unwrap_or(0), 0);
         self.stack.push_number(1.0);
         Flow::Go
@@ -205,9 +205,6 @@ impl TypvalSink for LuaSink<'_> {
     }
 
     fn conv_dict_start(&mut self, len: usize) -> Flow {
-        if self.check_stack() == Flow::Fail {
-            return Flow::Fail;
-        }
         self.stack.new_table(0, len);
         Flow::Go
     }
@@ -238,27 +235,24 @@ impl TypvalSink for LuaSink<'_> {
     }
 }
 
-/// Convert a Vimscript value and leave it on the Lua stack.
+/// Convert a Vimscript value and push it onto the Lua stack.
 ///
 /// With `special`, Vimscript's `null` and an empty dictionary go as `nil` and
 /// a `{_TYPE = dictionary}` table; otherwise as `vim.NIL` and
 /// `vim.empty_dict()`. `Err` when the stack could not grow or a value
-/// would not go, with the reason already reported.
+/// would not go, with the reason already reported: the half-built value is
+/// dropped and `nil` pushed in its place, so one value is pushed either way.
 pub fn push_typval(stack: &mut Stack, tv: &TypVal, special: bool) -> Result<(), Failed> {
-    let initial_size = stack.top().index();
-    if !stack.reserve(initial_size + 2) {
-        // Upstream reports the size it would have needed for a container,
-        // not the two slots it just asked for.
-        semsg!("E1502: Lua failed to grow stack to {}", initial_size + 4);
-        return Err(Failed);
-    }
+    let initial = stack.top();
     let mut sink = LuaSink {
         stack: &mut *stack,
         special,
     };
     if !encode_typval(&mut sink, tv, c"nlua_push_typval argument") {
+        stack.set_top(initial);
+        stack.push_nil();
         return Err(Failed);
     }
-    debug_assert!(stack.top().index() == initial_size + 1);
+    debug_assert!(stack.top().index() == initial.index() + 1);
     Ok(())
 }

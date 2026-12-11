@@ -12,7 +12,9 @@
 use core::ffi::{CStr, c_int};
 
 use crate::eval::encode::{Dump, conv_error};
-use crate::eval::typval_encode::{Container, ConvPath, ConvType, Flow, TypvalSink, encode_typval};
+use crate::eval::typval_encode::{
+    Container, ConvPath, ConvType, Flow, Refused, TypvalSink, encode_typval,
+};
 use crate::msgpack_rpc::packer::PackerBuffer;
 use crate::msgpack_rpc::packer::{
     mpack_array, mpack_bin, mpack_bool, mpack_check_buffer, mpack_ext, mpack_float8, mpack_integer,
@@ -31,8 +33,9 @@ impl TypvalSink for MsgpackSink<'_> {
 
     /// msgpack is written straight into a fixed buffer, so every item starts
     /// by making sure there is room for a header.
-    fn check_before(&mut self) {
+    fn check_before(&mut self) -> Result<(), Refused> {
         mpack_check_buffer(self.packer);
+        Ok(())
     }
 
     fn conv_nil(&mut self) {
