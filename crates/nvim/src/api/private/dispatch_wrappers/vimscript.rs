@@ -30,7 +30,7 @@ pub fn handle_nvim_call_dict_function(channel_id: uint64_t, args: Array) -> Resu
     let Some(arg_3) = as_array(args[2].take()) else {
         return Err(wrong_type(3, c"nvim_call_dict_function", c"Array"));
     };
-    nvim_call_dict_function(arg_1, arg_2, arg_3)
+    nvim_call_dict_function(channel_id, arg_1, arg_2, arg_3)
 }
 
 /// The msgpack-RPC dispatch wrapper for `nvim_call_function`.
@@ -55,7 +55,7 @@ pub fn handle_nvim_call_function(channel_id: uint64_t, args: Array) -> Result<Ob
     let Some(arg_2) = as_array(args[1].take()) else {
         return Err(wrong_type(2, c"nvim_call_function", c"Array"));
     };
-    nvim_call_function(arg_1, arg_2)
+    nvim_call_function(channel_id, arg_1, arg_2)
 }
 
 /// The msgpack-RPC dispatch wrapper for `nvim_command`.

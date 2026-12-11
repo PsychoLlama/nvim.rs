@@ -32,8 +32,8 @@ use crate::option::vars::p_fs;
 use crate::os::cshim::gettext;
 use crate::os::fs::os_strerror;
 use crate::path::full_name_save;
-use crate::runtime::script_is_lua;
 use crate::runtime::state::CURRENT_SCTX;
+use crate::runtime::{SID_API_CLIENT, script_is_lua};
 use crate::types::Failed;
 use crate::types::{Blob, List, ListItem, TypVal, VAR_BLOB, VAR_LIST, VAR_STRING, VarNumber};
 use crate::{semsg, tr};
@@ -177,8 +177,10 @@ fn can_defer() -> bool {
 
 /// Whether the running script is Lua, which is what makes a String argument
 /// mean blob data rather than a mistake.
-fn in_lua_script() -> bool {
-    script_is_lua(CURRENT_SCTX.get().sc_sid)
+/// Whether the caller is Lua or an API client, whose strings are bytes.
+fn caller_strings_are_bytes() -> bool {
+    let sid = CURRENT_SCTX.get().sc_sid;
+    script_is_lua(sid) || sid == SID_API_CLIENT
 }
 
 /// Register `delete({fname})` to run when the calling function returns --
@@ -201,9 +203,10 @@ fn writable(args: &[TypVal]) -> Result<(), Failed> {
             .iter()
             .try_for_each(|item| tv_check_str_or_nr(&item.li_tv));
     }
-    // A Lua string is always treated as blob data.
+    // A Lua or RPC string is always treated as blob data.
     if args.first().is_some_and(|arg| arg.v_type() == VAR_BLOB)
-        || (args.first().is_some_and(|arg| arg.v_type() == VAR_STRING) && in_lua_script())
+        || (args.first().is_some_and(|arg| arg.v_type() == VAR_STRING)
+            && caller_strings_are_bytes())
     {
         return Ok(());
     }

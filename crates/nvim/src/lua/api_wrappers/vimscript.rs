@@ -17,7 +17,7 @@ pub(super) fn convert_nvim_call_dict_function(
     let arg_2 = pop_string(stack).inspect_err(|_| *blame = Some(c"fn"))?;
     let arg_1 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"dict"))?;
     let _active = ActiveState::enter(stack);
-    let ret = nvim_call_dict_function(arg_1, arg_2, arg_3)?;
+    let ret = nvim_call_dict_function(LUA_INTERNAL_CALL, arg_1, arg_2, arg_3)?;
     push_object(stack, &ret, PUSH_SPECIAL);
     Ok(())
 }
@@ -31,7 +31,7 @@ pub(super) fn convert_nvim_call_function(
     let arg_2 = pop_array(stack).inspect_err(|_| *blame = Some(c"args"))?;
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"fn"))?;
     let _active = ActiveState::enter(stack);
-    let ret = nvim_call_function(arg_1, arg_2)?;
+    let ret = nvim_call_function(LUA_INTERNAL_CALL, arg_1, arg_2)?;
     push_object(stack, &ret, PUSH_SPECIAL);
     Ok(())
 }

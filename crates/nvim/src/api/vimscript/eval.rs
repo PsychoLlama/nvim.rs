@@ -79,6 +79,7 @@ pub fn nvim_eval(expr: ApiString) -> Result<Object, Error> {
 
 /// Call `fn_0` with `args`, optionally as a method of `self_dict`.
 fn call_function_with(
+    channel_id: uint64_t,
     fn_0: &ApiString,
     args: Array,
     self_dict: Option<&DictRef>,
@@ -106,17 +107,27 @@ fn call_function_with(
     // The name is the API string's, up to its first NUL, as the C's copy of
     // it read.
     let argv = &vim_args[..args.len()];
-    let called = api_try(|| call_func_with(fn_0.as_cstr(), None, &mut rettv, argv, with));
+    let called = api_try(|| {
+        let sctx = api_set_sctx(channel_id);
+        let called = call_func_with(fn_0.as_cstr(), None, &mut rettv, argv, with);
+        drop(sctx);
+        called
+    });
     let rv = called.map(|_| Object::from(&rettv));
     tv_clear(&mut rettv);
     rv
 }
 
-pub fn nvim_call_function(fn_0: ApiString, args: Array) -> Result<Object, Error> {
-    call_function_with(&fn_0, args, None)
+pub fn nvim_call_function(
+    channel_id: uint64_t,
+    fn_0: ApiString,
+    args: Array,
+) -> Result<Object, Error> {
+    call_function_with(channel_id, &fn_0, args, None)
 }
 
 pub fn nvim_call_dict_function(
+    channel_id: uint64_t,
     dict: Object,
     mut fn_0: ApiString,
     args: Array,
@@ -141,7 +152,7 @@ pub fn nvim_call_dict_function(
         let want = c"String or Dict";
         return Err(err_expected(c"dict argument", want, None));
     }
-    let rv = call_in_dict(&mut fn_0, dict_given, args, &rettv);
+    let rv = call_in_dict(channel_id, &mut fn_0, dict_given, args, &rettv);
     if mustfree {
         tv_clear(&mut rettv);
     }
@@ -152,6 +163,7 @@ pub fn nvim_call_dict_function(
 /// dictionary `result` holds when it was named rather than given, then call
 /// it.
 fn call_in_dict(
+    channel_id: uint64_t,
     fn_0: &mut ApiString,
     dict_given: bool,
     args: Array,
@@ -187,5 +199,5 @@ fn call_in_dict(
     if fn_0.data().is_null() || fn_0.is_empty() {
         return Err(Error::validation(c"Invalid function name: (empty)"));
     }
-    call_function_with(fn_0, args, Some(self_dict))
+    call_function_with(channel_id, fn_0, args, Some(self_dict))
 }
