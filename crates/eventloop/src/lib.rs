@@ -140,8 +140,10 @@ fn poll_timer() -> *mut uv_timer_t {
     unsafe { &raw mut (*main_loop()).poll_timer }
 }
 
-/// Whether the main thread is inside `uv_run`.
-fn is_running() -> bool {
+/// Whether the main thread is inside `uv_run` (upstream's
+/// `main_loop.recursive`): an api-fast request or a libuv callback is
+/// running, and polling again would abort.
+pub fn is_running() -> bool {
     // SAFETY: a word only the main thread reads and writes, by value.
     unsafe { (*main_loop()).running }
 }
@@ -310,8 +312,14 @@ unsafe extern "C" fn loop_walk_cb(handle: *mut uv_handle_t, _arg: *mut c_void) {
 /// event, zero does not wait), then drain the fast queue. Returns true if
 /// `ms` elapsed before anything else woke the loop.
 ///
-/// Recursion is a bug rather than a supported mode: the process aborts on it.
+/// A non-blocking poll nested in `uv_run` (an api-fast request, a libuv
+/// callback) is a no-op: the outer `uv_run` polls once the callback returns.
+/// Any other recursion is a bug rather than a supported mode -- a wait
+/// cannot make progress from in there -- and the process aborts on it.
 pub fn poll(ms: i64) -> bool {
+    if is_running() && ms == 0 {
+        return false;
+    }
     if is_running() {
         // SAFETY: `abort` does not return.
         unsafe { abort() };

@@ -65,7 +65,7 @@
     "crates/errorformat/src/lib.rs": {"pub_items": 3},
     "crates/errorformat/src/line.rs": {"pub_items": 6},
     "crates/errorformat/src/plain.rs": {"pub_items": 2},
-    "crates/eventloop/src/lib.rs": {"cell_ptr": 1, "extern_abi": 3, "pub_items": 24, "unsafe_stmts": 30},
+    "crates/eventloop/src/lib.rs": {"cell_ptr": 1, "extern_abi": 3, "pub_items": 25, "unsafe_stmts": 30},
     "crates/eventloop/src/queue.rs": {"pub_items": 26},
     "crates/eventloop/src/signal.rs": {"extern_abi": 2, "pub_items": 2, "unsafe_stmts": 14},
     "crates/eventloop/src/timer.rs": {"extern_abi": 4, "pub_items": 3, "unsafe_stmts": 15},

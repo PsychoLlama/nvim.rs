@@ -177,6 +177,13 @@ pub(crate) fn ex_sleep(excmd: &mut ExArg) {
 /// Wait `msec` milliseconds, still serving events, and stop early on an
 /// interrupt.
 pub fn do_sleep(msec: int64_t, hide_cursor: bool) {
+    if eventloop::is_running() || !crate::lua::executor::nlua_is_deferred_safe() {
+        // Neither re-enter `uv_run` (`%{F()}` in an api-fast
+        // `nvim_eval_statusline`) nor process deferred events in a fast
+        // callback (`vim.ui_attach`'s "msg_show"): just block.
+        crate::os::time::os_sleep(u64::try_from(msec).unwrap_or(0));
+        return;
+    }
     if hide_cursor {
         ui_busy_start();
     }

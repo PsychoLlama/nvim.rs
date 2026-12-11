@@ -322,8 +322,13 @@ pub fn os_char_avail() -> bool {
 /// [`line_breakcheck`] in a busy inner loop. The caller must at least check
 /// `GOT_INT` before calling again, and often wants `input_available()` too,
 /// to throttle idle processing while there is user input waiting.
+///
+/// A no-op in a Lua callback where deferred events are unsafe, and (as every
+/// non-blocking poll is) nested in `uv_run`: the loop is already running and
+/// will see a CTRL-C, and polling from here would yield to other requests
+/// mid-operation.
 pub(crate) fn os_breakcheck() {
-    if GOT_INT.get() {
+    if GOT_INT.get() || !crate::lua::executor::nlua_is_deferred_safe() {
         return;
     }
     #[cfg(test)]
