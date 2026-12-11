@@ -1,6 +1,6 @@
 //! Reads a terminal's compiled terminfo description from the system database.
 //!
-//! This is a port of the subset of unibilium 2.1.2 that nvim used:
+//! This is a port of the subset of unibilium 2.1.4 that nvim used:
 //! `unibi_from_term` (locate and parse the description for a terminal name)
 //! plus the read-only capability getters. Copyright 2008, 2010-2013, 2015
 //! Lukas Mai and the unibilium contributors; unibilium is LGPL-3.0-or-later,
@@ -9,12 +9,15 @@
 //! Behavior matches the C byte for byte, quirks included, because which
 //! description gets loaded (or whether loading fails) is user-visible:
 //!
-//! - At most 4096 bytes of a description file are read; larger entries fail
+//! - At most 32768 bytes of a description file are read; larger entries fail
 //!   to parse and nvim falls back to its builtin terminfo.
-//! - The search order is `$TERMINFO`, `$HOME/.terminfo`, then `$TERMINFO_DIRS`
-//!   *or* (only if unset) the compiled-in directory list. Each directory is
-//!   tried as `dir/<first char>/<name>`, then `dir/<first byte in hex>/<name>`
-//!   (the macOS layout).
+//! - The search order is `$TERMINFO`, `$HOME/.terminfo`, `$TERMINFO_DIRS`,
+//!   then the compiled-in directory list. Each directory is tried as
+//!   `dir/<first char>/<name>`, then `dir/<first byte in hex>/<name>` (the
+//!   macOS layout).
+//! - An empty entry in a directory list (leading, doubled or trailing `:`)
+//!   stands for the compiled-in default directory, as in ncurses -- once: a
+//!   second empty entry in the same list ends the whole search.
 //! - A corrupt description or unexpected I/O error aborts the whole search
 //!   rather than moving on to the next directory.
 //! - Capabilities are addressed by their position in terminfo's standard
@@ -35,16 +38,21 @@ const NBOOL: usize = BOOL_COUNT;
 const NNUM: usize = NUM_COUNT;
 const NSTR: usize = STR_COUNT;
 
-/// The compiled-in search path, consulted only when `$TERMINFO_DIRS` is
-/// unset. cmake.deps configured unibilium's copy by probing `ncurses*-config
-/// --terminfo-dirs` and falling back to this list; the Nix sandbox has no
-/// ncurses, so every shipped binary got exactly this fallback.
+/// The compiled-in search path, searched last. cmake.deps configured
+/// unibilium's copy by probing `ncurses*-config --terminfo-dirs` and falling
+/// back to this list; the Nix sandbox has no ncurses, so every shipped binary
+/// got exactly this fallback.
 const TERMINFO_DIRS: &[u8] = b"/etc/terminfo:/lib/terminfo:/usr/share/terminfo:/usr/lib/terminfo:\
       /usr/local/share/terminfo:/usr/local/lib/terminfo";
 
-/// `unibi_from_fp`'s read cap: descriptions are read into a fixed 4096-byte
-/// buffer, so anything larger is truncated and fails to parse.
-const MAX_BUF: usize = 4096;
+/// The compiled-in default directory an empty directory-list entry stands
+/// for (unibilium's `TERMINFO`): probed from `ncurses*-config --terminfo`
+/// with this fallback, which is what the sandboxed build got.
+const TERMINFO: &[u8] = b"/usr/share/terminfo";
+
+/// `unibi_from_fp`'s read cap: anything larger is truncated and fails to
+/// parse.
+const MAX_BUF: usize = 32768;
 
 const MAGIC_16BIT: u16 = 0o432;
 const MAGIC_32BIT: u16 = 0o1036;
@@ -57,8 +65,11 @@ pub enum Error {
     InvalidName,
     /// No directory of the search had a description under that name.
     NotFound,
+    /// A directory list held a second empty entry, which ends the search
+    /// before the directories after it (or the compiled-in ones) are tried.
+    Exhausted,
     /// The bytes are not a compiled terminfo description -- or are the
-    /// first 4096 bytes of one that is longer.
+    /// first 32768 bytes of one that is longer.
     Malformed,
     /// Reading a description failed for a reason other than its absence.
     Io(std::io::ErrorKind),
@@ -69,6 +80,7 @@ impl fmt::Display for Error {
         match self {
             Error::InvalidName => f.write_str("not a usable terminal name"),
             Error::NotFound => f.write_str("no terminfo description found"),
+            Error::Exhausted => f.write_str("terminfo search ended at an empty directory entry"),
             Error::Malformed => f.write_str("malformed terminfo description"),
             Error::Io(kind) => write!(f, "cannot read the terminfo description: {kind}"),
         }
@@ -108,7 +120,7 @@ impl Description {
     }
 
     /// Read and parse the description in the file at `path`
-    /// (`unibi_from_file`). Only the first 4096 bytes are read.
+    /// (`unibi_from_file`). Only the first 32768 bytes are read.
     ///
     /// # Errors
     /// [`Error::NotFound`] when there is no such file, [`Error::Io`] when
@@ -425,7 +437,7 @@ fn try_file(path: &Path) -> Lookup {
             };
         }
     };
-    let mut buf = [0u8; MAX_BUF];
+    let mut buf = vec![0u8; MAX_BUF];
     let mut n = 0;
     while n < MAX_BUF {
         match file.read(&mut buf[n..]) {
@@ -469,12 +481,29 @@ fn from_dir(dir: &OsStr, mid: Option<&str>, term: &[u8]) -> Lookup {
     try_file(Path::new(&OsString::from_vec(hex)))
 }
 
-/// `from_dirs`: a colon-separated directory list; empty entries are skipped.
+/// `from_dirs`: a colon-separated directory list.
 fn from_dirs(list: &[u8], term: &[u8]) -> Result<Description, Error> {
+    from_dirs_or(list, TERMINFO, term)
+}
+
+/// `from_dirs` with the directory an empty entry stands for. That stand-in
+/// is searched at most once (never, when `default_dir` is empty); a later
+/// empty entry ends the search, as unibilium's does (it returns with `errno`
+/// 0, which no caller reads as "keep looking").
+fn from_dirs_or(list: &[u8], default_dir: &[u8], term: &[u8]) -> Result<Description, Error> {
+    if list.is_empty() {
+        return Err(Error::NotFound);
+    }
+    let mut default_searched = default_dir.is_empty();
     for dir in list.split(|&b| b == b':') {
-        if dir.is_empty() {
-            continue;
-        }
+        let dir = if !dir.is_empty() {
+            dir
+        } else if !default_searched {
+            default_searched = true;
+            default_dir
+        } else {
+            return Err(Error::Exhausted);
+        };
         match from_dir(OsStr::from_bytes(dir), None, term) {
             Lookup::Found(t) => return Ok(*t),
             Lookup::NotFound | Lookup::Denied => {}
@@ -509,10 +538,13 @@ fn from_term(term: &[u8]) -> Result<Description, Error> {
         }
     }
 
-    // $TERMINFO_DIRS *replaces* the compiled-in list; when it is set (even
-    // to an empty string) the fallback directories are never consulted.
+    // $TERMINFO_DIRS comes before the compiled-in list, which is searched
+    // only when the variable's directories (if any) lack the terminal.
     if let Some(dirs) = std::env::var_os("TERMINFO_DIRS") {
-        return from_dirs(dirs.as_bytes(), term);
+        match from_dirs(dirs.as_bytes(), term) {
+            Err(Error::NotFound) => {}
+            found_or_failed => return found_or_failed,
+        }
     }
     from_dirs(TERMINFO_DIRS, term)
 }
@@ -782,6 +814,70 @@ mod tests {
         list2.push(b':');
         list2.extend_from_slice(list);
         assert_eq!(from_dirs(&list2, foo).err(), Some(Error::Malformed));
+
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn an_empty_list_entry_stands_for_the_default_directory_once() {
+        let tmp = std::env::temp_dir().join(format!("unibi-empty-{}", std::process::id()));
+        let mut e = Entry::new();
+        e.nums = vec![80];
+        let data = e.build();
+        std::fs::create_dir_all(tmp.join("default/f")).unwrap();
+        std::fs::write(tmp.join("default/f/foo"), &data).unwrap();
+        std::fs::create_dir_all(tmp.join("listed/b")).unwrap();
+        std::fs::write(tmp.join("listed/b/bar"), &data).unwrap();
+        let default = tmp.join("default");
+        let default = default.as_os_str().as_bytes();
+        let listed = tmp.join("listed");
+        let listed = listed.as_os_str().as_bytes();
+        let list = |parts: &[&[u8]]| parts.join(&b':');
+
+        // Leading, doubled and trailing separators each make an empty entry.
+        for shape in [
+            list(&[b"", listed]),
+            list(&[listed, b"", b"/nonexistent"]),
+            list(&[listed, b""]),
+        ] {
+            assert!(from_dirs_or(&shape, default, b"foo").is_ok(), "{shape:?}");
+            assert!(from_dirs_or(&shape, default, b"bar").is_ok(), "{shape:?}");
+        }
+        // Without an empty entry the default directory is not consulted.
+        assert_eq!(
+            from_dirs_or(listed, default, b"foo").err(),
+            Some(Error::NotFound)
+        );
+        // A second empty entry ends the search before `listed`.
+        assert_eq!(
+            from_dirs_or(&list(&[b"", b"", listed]), default, b"bar").err(),
+            Some(Error::Exhausted)
+        );
+        // With no default directory, the first empty entry already does.
+        assert_eq!(
+            from_dirs_or(&list(&[b"", listed]), b"", b"bar").err(),
+            Some(Error::Exhausted)
+        );
+        assert_eq!(
+            from_dirs_or(b"", default, b"foo").err(),
+            Some(Error::NotFound)
+        );
+
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn a_description_past_four_kilobytes_is_read_whole() {
+        let tmp = std::env::temp_dir().join(format!("unibi-large-{}", std::process::id()));
+        let mut e = Entry::new();
+        e.str_offs = vec![0];
+        e.table = vec![b'x'; 8000];
+        e.table.push(0);
+        let data = e.build();
+        assert!(data.len() > 4096);
+        std::fs::create_dir_all(tmp.join("l")).unwrap();
+        std::fs::write(tmp.join("l/large"), &data).unwrap();
+        assert!(Description::from_path(tmp.join("l/large")).is_ok());
 
         std::fs::remove_dir_all(&tmp).unwrap();
     }

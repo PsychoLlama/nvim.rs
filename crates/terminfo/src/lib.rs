@@ -7,7 +7,7 @@
 //!
 //! [`Description`] is the system database's record of a terminal, located
 //! the way unibilium locates it (`$TERMINFO`, `~/.terminfo`,
-//! `$TERMINFO_DIRS` or the usual system directories) and parsed from the
+//! `$TERMINFO_DIRS`, then the usual system directories) and parsed from the
 //! compiled format, 16- or 32-bit. It answers by capability: [`BoolCap`],
 //! [`NumCap`] and [`StrCap`] for the standard ones, a name for the
 //! extensions.
