@@ -458,6 +458,7 @@ pub fn tabpage_close(forceit: c_int) {
 /// Its windows are closed from the last backwards; the loop stops as soon
 /// as one refuses, which is what `tp_lastwin` not changing means.
 pub fn tabpage_close_other(tabpage: TabPage, forceit: c_int) {
+    debug_assert!(!tabpage.is_current(), "tabpage_close_other: tp != curtab");
     if window_layout_locked(CmdIdx::SIZE) {
         return;
     }
@@ -471,6 +472,12 @@ pub fn tabpage_close_other(tabpage: TabPage, forceit: c_int) {
             break;
         }
         let wp = tabpage.tp_lastwin();
+        // Autocommands (TabClosedPre above, WinClosed in a close) may have
+        // entered the tab page being closed: abort then.
+        if tabpage.is_current() {
+            done = 1000;
+            break;
+        }
         if let Some(last) = wp.and_then(WinId::get) {
             ex_win_close(forceit, last, Some(tabpage));
         }
