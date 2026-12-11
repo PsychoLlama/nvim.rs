@@ -351,7 +351,7 @@ pub(crate) fn enter_buffer(buffer: Buf) {
     }
 
     // Change directories when the 'acd' option is set.
-    do_autochdir_now();
+    do_autochdir();
 
     if Buf::current().b_kmap_state() & KEYMAP_INIT != 0 {
         init_keymap();
@@ -369,14 +369,12 @@ pub(crate) fn enter_buffer(buffer: Buf) {
     win.redraw_later(UPD_NOT_VALID);
 }
 
-/// Change to the directory of the current buffer, unless still starting up.
-pub fn do_autochdir() {
-    do_autochdir_now();
-}
-
-fn do_autochdir_now() {
+/// With 'autochdir', change to the directory of the current buffer, unless
+/// still starting up. Answers whether it did: 'autochdir' does not apply to
+/// a buffer without a name.
+pub fn do_autochdir() -> bool {
     if !p_acd() {
-        return;
+        return false;
     }
     // A copy: changing directory fires `DirChanged`.
     let fname = Buf::current().read().name.full().map(XString::from_cstr);
@@ -386,7 +384,9 @@ fn do_autochdir_now() {
     {
         LAST_CHDIR_REASON.set(Some(c"autochdir"));
         reshorten_fnames();
+        return true;
     }
+    false
 }
 
 // ---------------------------------------------------------------------------

@@ -25,6 +25,7 @@ use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::buffer::{BufRef, buf_is_prompt, current_buf, do_autochdir};
 use crate::cursor::{check_cursor, check_pos};
 use crate::eval::vars::vars_clear;
+use crate::fileio::shorten_fnames;
 use crate::global_cell::GlobalCell;
 use crate::memory::XString;
 use crate::normal::{set_visual_active, visual_active, with_visual_anchor};
@@ -39,7 +40,6 @@ use crate::window::{
 };
 use crate::winlayer::graph::PREVWIN;
 use crate::winlayer::{Buf, TabId, TabPage, Win, WinId, first_window, window, windows};
-use core::ffi::CStr;
 
 crate::flag_set! {
     /// What a [`CtxSwitch`] keeps, blocks or checks besides the switch
@@ -48,8 +48,9 @@ crate::flag_set! {
 
     /// Put the working directory back when the switch ends: undo the
     /// `chdir` that entering the target window caused (its `:lcd`/`:tcd`,
-    /// or 'autochdir'). Only for switches that run user code: finding out
-    /// whether the directory can move costs a `getcwd()`.
+    /// or 'autochdir'). An explicit `:cd`/`:tcd`/`:lcd` made while switched
+    /// persists instead. Only for switches that run user code: saving the
+    /// directory costs a `getcwd()`.
     const KEEP_CWD = 1;
     /// Restore the target's whole directory state when the switch ends,
     /// undoing even an explicit `:cd`/`:tcd` made while switched.
@@ -68,17 +69,35 @@ crate::flag_set! {
 }
 
 /// How many buffer switches that changed the current window are standing,
-/// and the window the outermost one left: [`ctx_saved_curwin`].
+/// and the window the outermost one left: [`ctx_saved_curwin`]. Also whether
+/// an explicit directory change happened inside the innermost switch:
+/// [`ctx_did_chdir`].
 #[derive(Debug, Default)]
 struct OuterSwitch {
     depth: u32,
     curwin: Handle,
+    did_chdir: bool,
 }
 
 static OUTER_SWITCH: GlobalCell<OuterSwitch> = GlobalCell::new(OuterSwitch {
     depth: 0,
     curwin: Handle::NONE,
+    did_chdir: false,
 });
+
+/// Record an explicit (user) directory change (`:cd`/`:tcd`/`:lcd`,
+/// `chdir()`, `nvim_set_current_dir()`): a switch standing around it keeps
+/// it instead of going back to the directory it saved, and re-derives the
+/// working directory from the restored window when it ends.
+pub(crate) fn ctx_did_chdir() {
+    OUTER_SWITCH.with_mut(|outer| outer.did_chdir = true);
+}
+
+/// Take the explicit-change mark for a switch starting now, leaving it clear
+/// for the switched code.
+fn take_did_chdir() -> bool {
+    OUTER_SWITCH.with_mut(|outer| core::mem::take(&mut outer.did_chdir))
+}
 
 /// The window the outermost buffer switch that changed the current window
 /// left, while one stands: the window the user is really in, for a redraw
@@ -88,15 +107,17 @@ pub(crate) fn ctx_saved_curwin() -> Option<Win> {
     win_find_by_handle(curwin)
 }
 
-/// The working directory a [`CtxSwitchFlags::KEEP_CWD`] switch goes back to.
+/// The directory state a [`CtxSwitchFlags::KEEP_CWD`] switch goes back to.
 #[derive(Debug)]
 struct KeptCwd {
-    cwd: XString,
+    /// The working directory, when the switch changes window (and so may
+    /// move it).
+    cwd: Option<XString>,
+    /// `globaldir`: where to return when no local directory applies.
+    globaldir: Option<XString>,
     /// 'autochdir' already lands where `cwd` says, so the restore applies
     /// it rather than changing to `cwd`.
     apply_acd: bool,
-    /// The buffer's short name, saved for 'autochdir' to put back.
-    save_sfname: Option<XString>,
 }
 
 /// The window a [`CtxSwitchFlags::VALIDATE`] switch went to, and its cursor
@@ -154,6 +175,9 @@ pub(crate) struct CtxSwitch {
     prompt_insert: Key,
     target: Option<Target>,
     kept_cwd: Option<KeptCwd>,
+    /// The explicit-change mark of the code around the switch, given back
+    /// (or-ed) when it ends.
+    did_chdir: bool,
     /// Counted in [`OUTER_SWITCH`].
     counted: bool,
 }
@@ -174,11 +198,8 @@ impl CtxSwitch {
             win: win.id(),
             old_pos: win.w_cursor(),
         });
-        let kept_cwd = if flags.has(CtxSwitchFlags::KEEP_CWD) {
-            keep_cwd(win, tab)
-        } else {
-            None
-        };
+        let did_chdir = take_did_chdir();
+        let kept_cwd = flags.has(CtxSwitchFlags::KEEP_CWD).then(|| keep_cwd(win));
         let mut cs = CtxSwitch {
             flags,
             switched: Switched::Win { curtab: None },
@@ -190,6 +211,7 @@ impl CtxSwitch {
             prompt_insert: current_prompt_insert(),
             target,
             kept_cwd,
+            did_chdir,
             counted: false,
         };
         if !cs.same_win {
@@ -232,6 +254,7 @@ impl CtxSwitch {
             "KEEP_DIRS is not implemented yet"
         );
         let same_buffer = buffer == Buf::current();
+        let did_chdir = take_did_chdir();
 
         // A window already showing `buffer` is preferred: making it current
         // has the fewest side effects. Only the current tab page is
@@ -249,7 +272,7 @@ impl CtxSwitch {
             });
         let kept_cwd = win
             .filter(|_| flags.has(CtxSwitchFlags::KEEP_CWD))
-            .and_then(|win| keep_cwd(win, None));
+            .map(keep_cwd);
 
         // No window shows `buffer`: claim a hidden one now, before anything
         // is saved, as the pool may allocate a window.
@@ -313,6 +336,7 @@ impl CtxSwitch {
             prompt_insert,
             target,
             kept_cwd,
+            did_chdir,
             counted,
         }
     }
@@ -427,6 +451,7 @@ impl CtxSwitch {
 
 impl Drop for CtxSwitch {
     fn drop(&mut self) {
+        let mut hidden_switch = false;
         let buffer_switch = match &mut self.switched {
             Switched::Win { curtab } => {
                 let curtab = *curtab;
@@ -440,6 +465,7 @@ impl Drop for CtxSwitch {
             } => {
                 let (new_curwin, new_curbuf) = (*new_curwin, *new_curbuf);
                 if let Some(mut hidden) = hidden.take() {
+                    hidden_switch = true;
                     self.restore_buf_hidden(&mut hidden);
                 } else {
                     self.restore_buf_shown(new_curwin, new_curbuf);
@@ -463,8 +489,18 @@ impl Drop for CtxSwitch {
         if self.flags.has(CtxSwitchFlags::NO_EVENTS) {
             unblock_autocmds();
         }
+        let did_chdir = OUTER_SWITCH.with(|outer| outer.did_chdir);
         if let Some(kept) = self.kept_cwd.take() {
-            restore_cwd(kept);
+            restore_cwd(kept, did_chdir);
+        }
+        // After an explicit change, the restored window's own directory (or
+        // its tab page's, or the global one) applies again. A hidden
+        // window's restore has seen to its directories already.
+        if did_chdir && !hidden_switch {
+            win_fix_current_dir();
+        }
+        if self.did_chdir {
+            ctx_did_chdir();
         }
         if let Some(target) = self.target.take() {
             // The target window may have been closed meanwhile.
@@ -508,57 +544,64 @@ fn current_prompt_insert() -> Key {
     }
 }
 
-/// The working directory to go back to after a switch to `win` (in `tab`,
-/// `None` for the current tab page), when entering it could move it.
+/// The directory state to go back to after a switch to `win`.
 ///
-/// Getting and setting the directory can be slow, so it is only saved when
-/// the current or the target window or tab page has a local directory, or
-/// 'autochdir' is set.
-fn keep_cwd(win: Win, tab: Option<TabPage>) -> Option<KeptCwd> {
-    let other_tab = tab.filter(|tab| !tab.is_current());
-    let may_move = !win.is_current()
-        && (Win::current().read().w_localdir.is_some()
-            || win.read().w_localdir.is_some()
-            || other_tab
-                .is_some_and(|tab| TabPage::current().has_localdir() || tab.has_localdir())
-            || p_acd());
-    if !may_move {
-        return None;
-    }
-    let cwd = current_dir()?;
-    let mut kept = KeptCwd {
-        cwd,
-        apply_acd: false,
-        save_sfname: None,
+/// The working directory is only saved when the switch changes window:
+/// getting it costs a `getcwd()`.
+fn keep_cwd(win: Win) -> KeptCwd {
+    let globaldir = GLOBALDIR.with(Clone::clone);
+    let cwd = if win.is_current() {
+        None
+    } else {
+        current_dir()
     };
-    if p_acd() {
+    let mut apply_acd = false;
+    if let Some(cwd) = &cwd
+        && p_acd()
+    {
         // 'autochdir' will move the working directory itself when the
-        // window is entered; `apply_acd` records that it has already landed
-        // where the saved one says, so the restore can skip it.
-        let buf = Buf::current();
-        let held = buf.read();
-        let short = held.name.short();
-        if short.is_some() && buf.read().name.shown().map(CStr::as_ptr) == short.map(CStr::as_ptr) {
-            kept.save_sfname = short.map(XString::from_cstr);
-        }
-        drop(held);
+        // window is entered; `apply_acd` records that it lands where the
+        // saved one says, so the restore can apply it instead.
         do_autochdir();
         if let Some(autocwd) = current_dir() {
-            kept.apply_acd = kept.cwd.as_cstr() == autocwd.as_cstr();
+            apply_acd = cwd.as_cstr() == autocwd.as_cstr();
         }
     }
-    Some(kept)
+    KeptCwd {
+        cwd,
+        globaldir,
+        apply_acd,
+    }
 }
 
-/// Go back to the directory [`keep_cwd`] saved.
-fn restore_cwd(kept: KeptCwd) {
-    if kept.apply_acd {
-        do_autochdir();
-    } else {
+/// Go back to the directory state [`keep_cwd`] saved, unless the switched
+/// code changed directory explicitly (`did_chdir`): the caller re-derives
+/// it then.
+fn restore_cwd(kept: KeptCwd, did_chdir: bool) {
+    let KeptCwd {
+        cwd,
+        globaldir,
+        apply_acd,
+    } = kept;
+    if cwd.is_some() && !did_chdir {
+        // Pairs with the directory restore below.
+        GLOBALDIR.set(globaldir);
+    }
+    // 'autochdir' does not apply to an unnamed buffer: then the saved
+    // directory is restored.
+    let did_acd = apply_acd && do_autochdir();
+    if did_acd || did_chdir {
+        return;
+    }
+    let Some(cwd) = cwd else {
+        return;
+    };
+    // Names already follow an unchanged directory.
+    if current_dir().is_none_or(|now| now.as_cstr() != cwd.as_cstr()) {
         // As upstream, a directory gone meanwhile is left behind quietly.
-        let _ = os_chdir(kept.cwd.as_cstr());
-        if let Some(short) = kept.save_sfname {
-            Buf::current().edit().name.set_short(Some(short));
-        }
+        let _ = os_chdir(cwd.as_cstr());
+        // Buffer names are relative to the working directory: they must
+        // follow it back.
+        shorten_fnames(true);
     }
 }

@@ -353,6 +353,9 @@ pub fn msg_multihl(
     IS_MULTIHL.set(0);
     drop(no_prompt);
     msg_end();
+    // Release the id: it belongs to this message, and the next one must not
+    // inherit it when nothing was emitted (e.g. 'msg_silent').
+    MSG_EXT_ID.set(Object::integer(MSG_ID_NEXT.get()));
     id
 }
 

@@ -26,4 +26,4 @@ pub(crate) mod switch;
 pub(crate) use self::ctxwin::is_ctx_win;
 pub(crate) use self::ctxwin::{ctx_win_count, ctx_window, set_ctx_window};
 pub use self::shada::*;
-pub(crate) use self::switch::{CtxSwitch, CtxSwitchFlags};
+pub(crate) use self::switch::{CtxSwitch, CtxSwitchFlags, ctx_did_chdir};

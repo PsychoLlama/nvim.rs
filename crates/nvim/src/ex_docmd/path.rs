@@ -6,6 +6,7 @@
 //! is what keeps the three in step after any of them changes.
 #![forbid(unsafe_code)]
 
+use crate::context::ctx_did_chdir;
 use crate::cstr;
 use crate::env::expand_env;
 use crate::file_search::{do_autocmd_dirchanged, vim_chdir};
@@ -243,6 +244,7 @@ pub(crate) fn change_dir(new_dir: &CStr, scope: CdScope) -> Result<(), Failed> {
 
     set_prev_dir(owner_of(scope), pdir);
     post_chdir(scope, dir_differs);
+    ctx_did_chdir();
     Ok(())
 }
 
