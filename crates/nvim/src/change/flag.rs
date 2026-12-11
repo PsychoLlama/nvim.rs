@@ -124,7 +124,10 @@ pub fn changed(buffer: Buf) {
         changed_internal(buffer);
     }
     buf_inc_changedtick(buffer);
-    SEARCH_HL_MATCH.set(false);
+    // Only a change to the current buffer can move the highlighted match.
+    if buffer == Buf::current() {
+        SEARCH_HL_MATCH.set(false);
+    }
 }
 
 /// Set `b_changed` and everything that displays it, without the warning, the
