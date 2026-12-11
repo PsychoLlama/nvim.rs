@@ -640,6 +640,8 @@ crate::char_flags! {
     const FILEINFO = b'F';
     /// `S`: no search count, the `[1/10]` indicator.
     const SEARCHCOUNT = b'S';
+    /// `u`: no undo/redo messages.
+    const UNDO = b'u';
 }
 
 crate::char_flags! {

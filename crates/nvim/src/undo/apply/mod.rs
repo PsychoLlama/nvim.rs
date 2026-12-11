@@ -27,8 +27,9 @@ use crate::memline::MlFlags;
 use crate::memory::XString;
 use crate::message_fmt::msg_cstr;
 use crate::normal::{visual_active, with_visual_anchor};
-use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
+use crate::option::defs::ShmFlag;
+use crate::option::{cpo_has, shortmess};
 use crate::os::libc::int64_t;
 use crate::smsg_keep;
 use crate::undo::node::UndoLink;
@@ -158,7 +159,9 @@ pub(crate) fn u_doit(startcount: c_int, quiet: bool, do_buf_event: bool) {
                 buf.set_b_u_curhead(buf.b_u_oldhead());
                 beep_flush();
                 if first {
-                    msg(gettext(c"Already at oldest change"), 0);
+                    if !shortmess(ShmFlag::UNDO) {
+                        msg(gettext(c"Already at oldest change"), 0);
+                    }
                     return;
                 }
                 break;
@@ -168,7 +171,9 @@ pub(crate) fn u_doit(startcount: c_int, quiet: bool, do_buf_event: bool) {
             if buf.b_u_curhead().is_none() || get_undolevel(buf) <= 0 {
                 beep_flush();
                 if first {
-                    msg(gettext(c"Already at newest change"), 0);
+                    if !shortmess(ShmFlag::UNDO) {
+                        msg(gettext(c"Already at newest change"), 0);
+                    }
                     return;
                 }
                 break;
@@ -212,7 +217,7 @@ pub(crate) fn u_undo_end(did_undo: bool, absolute: bool, quiet: bool) {
     }
     // No messages until :global has finished, and none while 'lazyredraw'
     // holds them back.
-    if quiet || GLOBAL_BUSY.get() != 0 || !messaging() {
+    if quiet || GLOBAL_BUSY.get() != 0 || !messaging() || shortmess(ShmFlag::UNDO) {
         return;
     }
 

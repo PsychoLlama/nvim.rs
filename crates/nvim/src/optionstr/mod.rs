@@ -90,7 +90,7 @@ pub(crate) const E_WRONG_CHARACTER_WIDTH_FOR_FIELD_STR: &CStr =
     c"E1512: Wrong character width for field \"%s\"";
 /// The letters 'shortmess' accepts. The trailing "nfxi" were removed
 /// as flags and are now silently ignored.
-pub const SHM_ALL: &CStr = c"rmlwaWtToOsAIcCqFSnfxi";
+pub const SHM_ALL: &CStr = c"rmlwaWtToOsAIcCqFSunfxi";
 /// "E834: Conflicts with value of 'listchars'", reported when something
 /// other than `:set` made the current value unrenderable.
 pub(crate) const E_CONFLICTS_WITH_VALUE_OF_LISTCHARS: &CStr =

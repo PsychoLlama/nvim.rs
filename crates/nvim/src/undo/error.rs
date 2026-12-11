@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+use crate::option::defs::ShmFlag;
+use crate::option::shortmess;
 use core::ffi::{CStr, c_int};
 
 use crate::memory::ThinCString;
@@ -51,6 +53,8 @@ impl UndoError {
     /// Puts the message out.
     pub(crate) fn report(&self) {
         match self {
+            // 'shortmess' "u" silences the two messages, not the errors.
+            Self::AtOldest | Self::AtNewest if shortmess(ShmFlag::UNDO) => {}
             Self::AtOldest => {
                 msg(gettext(c"Already at oldest change"), 0);
             }
