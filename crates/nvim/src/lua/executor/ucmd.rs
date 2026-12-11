@@ -216,6 +216,20 @@ pub(crate) fn nlua_do_ucmd(
             stack.push_boolean(flags.has(flag));
             set(stack, name);
         }
+        // `:filter[!] /pattern/`, shaped like `nvim_parse_cmd().mods.filter`.
+        let (filter_pat, filter_force) = CMDMOD.with(|cmod| {
+            let pat = cmod
+                .cmod_filter
+                .as_ref()
+                .map(|filter| filter.pat.to_bytes().to_vec());
+            (pat.unwrap_or_default(), cmod.cmod_filter_force)
+        });
+        stack.new_table(0, 0);
+        stack.push_bytes(&filter_pat);
+        set(stack, c"pattern");
+        stack.push_boolean(filter_force);
+        set(stack, c"force");
+        set(stack, c"filter");
         set(stack, c"smods");
 
         if preview {
