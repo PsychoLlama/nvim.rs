@@ -467,9 +467,17 @@ impl OptSlot {
     }
 
     /// A string option's variable. See [`boolean_var`](Self::boolean_var).
+    ///
+    /// A "func"/"expr" option is declared a string but holds a `Callback`
+    /// (its slot is [`OptSlot::Callback`]), so it has no `StrVar`: a caller
+    /// that may meet one tests for that arm first and reads the value
+    /// through `slot_value`.
     pub(crate) fn string_var(self) -> StrVar {
         match self {
             OptSlot::String(var) => var,
+            OptSlot::Callback(_) => unreachable!(
+                "a callback option holds a Callback, not a string; callers check for OptSlot::Callback first"
+            ),
             _ => unreachable!("the option is not a string option"),
         }
     }
