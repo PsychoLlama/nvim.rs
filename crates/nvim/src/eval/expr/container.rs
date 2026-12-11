@@ -4,6 +4,7 @@
 
 use crate::eval::Parsed;
 use crate::eval::typval::TV_INITIAL_VALUE;
+use crate::global_cell::GlobalCell;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
@@ -52,6 +53,10 @@ pub(crate) fn get_literal_key(cursor: &mut Cursor<'_>, tv: &mut TypVal) -> Resul
     Ok(())
 }
 
+/// How deep the curly-braces check below is nested: a `{` inside the
+/// expression it test-parses runs the check again.
+static CURLY_CHECK_DEPTH: GlobalCell<u32> = GlobalCell::new(0);
+
 /// `{k: v}` and, with `literal` set, `#{k: v}`.
 ///
 /// Answers [`Parsed::NotThis`] when the `{` opened a curly-braces name rather than a
@@ -71,11 +76,23 @@ pub(crate) fn eval_dict(
     let mut curly = Cursor::new(cursor.text());
     curly.bump(cursor.offset() + 1);
     curly.skip_white();
-    if curly.byte() != b'}' && !literal && eval1(&mut curly, &mut tv, false).is_ok() && {
-        curly.skip_white();
-        curly.byte() == b'}'
-    } {
-        return Ok(Parsed::NotThis);
+    if curly.byte() != b'}' && !literal {
+        // Inside an outer check, a failed check is not re-parsed as a Dict:
+        // the outer one reports the error. Otherwise each level of unclosed
+        // `{` doubled the work (vim 9.2.1407).
+        let nested = CURLY_CHECK_DEPTH.get() > 0;
+        CURLY_CHECK_DEPTH.set(CURLY_CHECK_DEPTH.get() + 1);
+        let checked = eval1(&mut curly, &mut tv, false);
+        CURLY_CHECK_DEPTH.set(CURLY_CHECK_DEPTH.get() - 1);
+        if checked.is_err() && nested {
+            return Err(Failed);
+        }
+        if checked.is_ok() && {
+            curly.skip_white();
+            curly.byte() == b'}'
+        } {
+            return Ok(Parsed::NotThis);
+        }
     }
 
     // The one reference to the dictionary being built. A path that gives
