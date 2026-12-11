@@ -73,9 +73,7 @@ use crate::message::state::{
     DID_EMSG, LINES_LEFT, MSG_DIDANY, MSG_NO_MORE, MSG_SCROLL, NEED_WAIT_RETURN,
 };
 use crate::message::{E_CMDWIN, E_INVCHAN};
-use crate::message::{
-    do_autocmd_progress, msg_id_exists, msg_multihl, verbose_enter, verbose_leave, verbose_stop,
-};
+use crate::message::{msg_id_exists, msg_multihl, verbose_enter, verbose_leave, verbose_stop};
 use crate::r#move::{changed_window_setting, update_topline, validate_cursor};
 use crate::msgpack_rpc::channel::rpc_set_client_info;
 use crate::msgpack_rpc::unpacker::unpack;

@@ -881,5 +881,5 @@ pub(crate) fn check_elapsed_time() {
 /// `msg_progress` for the scan, with the kind and state every caller here
 /// passes.
 pub(crate) fn scan_progress(msg: &CStr) {
-    msg_progress(msg, c"completion", c"running", HLF_R, false, true);
+    msg_progress(msg, c"nvim.completion", c"running", HLF_R, false, true);
 }

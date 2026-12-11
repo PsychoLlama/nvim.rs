@@ -200,6 +200,7 @@ impl Buf {
             return;
         }
         let mut report = Report::quoted_fname(self, name, IOSIZE as usize - 100);
+        let progress_id = report.bufwrite_progress_id();
         // Avoid an over-long translation causing trouble.
         report.push(note.to_bytes());
 
@@ -225,7 +226,7 @@ impl Buf {
         MSG_SCROLLED_IGN.set(true);
         let text = report.as_cstr();
         if note.is_empty() {
-            msg_progress(text, c"bufwrite", c"running", 0, false, true);
+            msg_progress(text, progress_id.as_cstr(), c"running", 0, false, true);
         } else {
             // May truncate the message to avoid a hit-return prompt.
             msg_display_bytes(&fit_head(text.to_bytes(), false), 0, false);

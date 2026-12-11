@@ -53,8 +53,6 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 pub mod state;
-use crate::api::keysets::KeyDict_echo_opts;
-use crate::api::vim::nvim_echo;
 use crate::ascii::{BS, CAR, NL, TAB, ascii_iswhite};
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::has_event;
@@ -299,12 +297,20 @@ pub fn msg_multihl(
         id
     };
 
-    let is_progress = kind == Some(c"progress");
-    // Don't display a progress message on the command line when the
-    // target does not include it.
-    if is_progress && PROGRESS_MSG_TARGET.get() & PROGRESS_TARGET_CMD == 0 {
-        *needs_msg_clear = true;
-        return id;
+    // A progress message fires its autocommand whether or not it is shown,
+    // and is not shown on the command line when the target leaves that out.
+    // It then displays as "title: percent% msg".
+    let mut formatted = None;
+    if kind == Some(c"progress") {
+        do_autocmd_progress(id.clone(), hl_msg, msg_data);
+        if PROGRESS_MSG_TARGET.get() & PROGRESS_TARGET_CMD == 0 {
+            *needs_msg_clear = true;
+            return id;
+        }
+        formatted = msg_data.and_then(|data| format_progress_message(hl_msg, data));
+        if formatted.is_some() {
+            *needs_msg_clear = true;
+        }
     }
 
     let no_prompt = Suppress::wait_return();
@@ -317,13 +323,6 @@ pub fn msg_multihl(
     MSG_EXT_SKIP_FLUSH.set(true);
     MSG_EXT_ID.set(id.clone());
 
-    // A progress message displays as "title: percent% msg".
-    let formatted = msg_data
-        .filter(|_| is_progress)
-        .and_then(|data| format_progress_message(hl_msg, data));
-    if formatted.is_some() {
-        *needs_msg_clear = true;
-    }
     let shown = formatted.as_deref().unwrap_or(hl_msg);
 
     for chunk in shown {

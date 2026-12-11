@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::autocmd::fire_autocmds_for;
-use crate::types::builders::{ArrayBuf, DictBuf};
+use crate::types::builders::DictBuf;
 use core::ffi::{CStr, c_int};
 
 /// The highlight group a progress message's title takes from its status.
@@ -46,7 +46,8 @@ pub(crate) fn format_progress_message(
         });
     }
 
-    if msg_data.percent > 0 {
+    // A negative percentage is "unknown": no figure at all.
+    if msg_data.percent >= 0 {
         // Upstream formats into a ten-byte buffer, so a percentage past
         // seven digits is cut there.
         let text = crate::formatted!(10, b"%3ld%% ", msg_data.percent);
@@ -75,17 +76,6 @@ pub fn msg_progress<'t>(
     hist: bool,
     trunc: bool,
 ) -> Cow<'t, [u8]> {
-    let mut opts = KeyDict_echo_opts {
-        kind: Some(ApiString::from_cstr(c"progress")),
-        id: Some(Object::string(ApiString::from_cstr(id))),
-        // Not `static_cstring(c"")`: upstream leaves this field zeroed,
-        // so `title.data` is null rather than a pointer to "".
-        title: Some(ApiString::NULL),
-        status: Some(ApiString::from_cstr(status)),
-        source: Some(ApiString::from_cstr(c"nvim")),
-        ..KeyDict_echo_opts::default()
-    };
-
     // Under ext_messages the UI keeps the untruncated text, so history
     // gets the original either way; on a grid it gets what fits.
     if hist && (!trunc || ui_has(UI_MESSAGES)) {
@@ -97,17 +87,32 @@ pub fn msg_progress<'t>(
         Cow::Borrowed(text.to_bytes())
     };
 
-    let mut chunk = ArrayBuf::<2>::new();
-    chunk.push(Object::string(ApiString::from_bytes(&shown)));
-    chunk.push(Object::integer(hl_id.into()));
-    let mut chunks = ArrayBuf::<1>::new();
-    chunks.push(chunk.object());
-
-    // Nothing here can report: the chunks are strings and the options
-    // are this frame's. The message is freed if one ever does.
-    if let Err(mut e) = nvim_echo(chunks.array(), false, &mut opts) {
-        e.clear();
-    }
+    // Straight to `msg_multihl` rather than through `nvim_echo`, which
+    // refuses the "nvim" source to everyone else.
+    let data = MessageData {
+        source: ApiString::from_cstr(c"nvim"),
+        percent: -1,
+        // Upstream leaves this field zeroed, so `title.data` is null
+        // rather than a pointer to "".
+        title: ApiString::NULL,
+        status: ApiString::from_cstr(status),
+        data: ApiDict::new(),
+    };
+    let chunks = [HlMessageChunk {
+        text: ApiString::from_bytes(&shown),
+        hl_id,
+    }];
+    let id = Object::string(ApiString::from_cstr(id));
+    let mut clear = false;
+    msg_multihl(
+        id,
+        &chunks,
+        Some(c"progress"),
+        false,
+        false,
+        Some(&data),
+        &mut clear,
+    );
     ui_flush();
     shown
 }
@@ -129,7 +134,10 @@ pub fn do_autocmd_progress(msg_id: Object, msg: &[HlMessageChunk], msg_data: Opt
     data.insert(c"id", msg_id);
     data.insert(c"text", Object::array(messages));
     if let Some(msg_data) = msg_data {
-        data.insert(c"percent", Object::integer(msg_data.percent));
+        // An unknown percentage (`percent=nil`) is left out.
+        if msg_data.percent >= 0 {
+            data.insert(c"percent", Object::integer(msg_data.percent));
+        }
         data.insert(c"source", Object::string(msg_data.source.clone()));
         data.insert(c"status", Object::string(msg_data.status.clone()));
         data.insert(c"title", Object::string(msg_data.title.clone()));

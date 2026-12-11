@@ -194,6 +194,7 @@ pub(crate) fn report_written(
     // and `set_keep_msg` write again.
     let (lnum, nchars) = (written.lnum, FileOffset::from(written.nchars));
     let mut report = Report::quoted_fname(buffer, Some(fname), IOSIZE as usize);
+    let progress_id = report.bufwrite_progress_id();
     let note = |report: &mut Report, text: &'static CStr| report.push(translate(text).to_bytes());
 
     let mut insert_space = notes.conv_error || notes.notconverted || notes.converted;
@@ -239,6 +240,13 @@ pub(crate) fn report_written(
         );
     }
     let text = report.as_cstr();
-    let shown = XString::from_bytes(&msg_progress(text, c"bufwrite", c"success", 0, true, true));
+    let shown = XString::from_bytes(&msg_progress(
+        text,
+        progress_id.as_cstr(),
+        c"success",
+        0,
+        true,
+        true,
+    ));
     set_keep_msg(Some(shown.as_cstr()), 0);
 }

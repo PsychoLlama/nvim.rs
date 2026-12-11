@@ -48,6 +48,16 @@ impl Report {
         report
     }
 
+    /// The id of the progress message about writing the file a fresh
+    /// [`Report::quoted_fname`] names: `nvim.bufwrite "name"`, the report
+    /// without its trailing space.
+    pub(crate) fn bufwrite_progress_id(&self) -> XString {
+        let text = self.0.as_cstr().to_bytes();
+        let mut id = XString::from_bytes(b"nvim.bufwrite ");
+        id.push_bytes(&text[..text.len().saturating_sub(1)]);
+        id
+    }
+
     /// Append `bytes`, cut so the whole stays under `size` bytes with its
     /// terminator: `xstrlcat`.
     pub(crate) fn push_within(&mut self, bytes: &[u8], size: usize) {

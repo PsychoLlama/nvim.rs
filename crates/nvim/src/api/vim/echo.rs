@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::api::private::validate::{err_expected, err_out_of_range, err_required};
+use crate::api::private::validate::{err_bad_value, err_expected, err_out_of_range, err_required};
 use crate::api_error;
 use crate::guard::Suppress;
 use crate::message_fmt::msg_cstr_opt;
@@ -38,7 +38,7 @@ pub fn nvim_echo(
         opts.status.as_ref().unwrap_or(&no_string),
         opts.source.as_ref().unwrap_or(&no_string),
     );
-    let percent = opts.percent.unwrap_or(0);
+    let percent = opts.percent;
     let (no_dict, nil) = (ApiDict::new(), Object::Nil);
     let data = opts.data.as_ref().unwrap_or(&no_dict);
     let given_id = opts.id.as_ref().unwrap_or(&nil);
@@ -66,7 +66,7 @@ pub fn nvim_echo(
     // each of them has its own range.
     let has_progress_keys = !status.is_empty()
         || !title.is_empty()
-        || percent != 0
+        || percent.is_some()
         || !data.is_empty()
         || !source.is_empty();
     let echo_id = given_id.as_integer();
@@ -81,10 +81,13 @@ pub fn nvim_echo(
             let names = c"success|failed|running|cancel";
             let got = (!status.is_null()).then(|| status.as_cstr());
             Some(err_expected(c"status", names, got))
-        } else if is_progress && !(0..=100).contains(&percent) {
+        } else if is_progress && percent.is_some_and(|p| !(0..=100).contains(&p)) {
             Some(err_out_of_range(c"percent"))
         } else if is_progress && source.is_empty() {
             Some(err_required(c"opts.source"))
+        } else if is_progress && source.as_bytes() == b"nvim" {
+            // Nvim's own progress messages, which do not come through here.
+            Some(err_bad_value(c"source", source.as_cstr()))
         } else {
             let unknown = echo_id.filter(|&id| !msg_id_exists(id));
             unknown.map(|id| api_error!(ERROR_TYPE_VALIDATION, "Invalid 'id': {id}"))
@@ -96,7 +99,8 @@ pub fn nvim_echo(
 
     let msg_data = MessageData {
         source: source.clone(),
-        percent,
+        // No percentage is "unknown progress".
+        percent: percent.unwrap_or(-1),
         title: title.clone(),
         status: status.clone(),
         data: data.clone(),
@@ -129,9 +133,6 @@ pub fn nvim_echo(
     if verbose {
         verbose_leave();
         verbose_stop();
-    }
-    if is_progress {
-        do_autocmd_progress(id.clone(), &hl_msg, Some(&msg_data));
     }
     Ok(id)
 }

@@ -68,7 +68,7 @@ pub fn inindent(extra: c_int) -> bool {
 /// upstream's shared `IObuff` would cut it.
 fn indent_progress(fmt: &CStr, n: int64_t, status: &CStr) {
     let line = XString::from_bytes(&crate::formatted!(IOSIZE as usize, fmt.to_bytes(), n));
-    msg_progress(line.as_cstr(), c"indent", status, 0, true, false);
+    msg_progress(line.as_cstr(), c"nvim.indent", status, 0, true, false);
 }
 
 /// Reindents `op`'s lines with `how`, one of the three indent engines.
