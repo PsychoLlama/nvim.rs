@@ -9,7 +9,7 @@
 //! `printf` format the compiler cannot see.
 //!
 //! The file is chosen once, by [`log_init`], from `$NVIM_LOG_FILE` with two
-//! fallbacks (`$XDG_STATE_HOME/nvim/nvim.log`, then `./nvim.log`) and a last
+//! fallbacks (`$XDG_STATE_HOME/nvim/logs/nvim.log`, then `./nvim.log`) and a last
 //! resort of stderr. Whichever wins is published back into the environment so
 //! that child processes and `_core/log.lua` agree on it.
 //!
@@ -52,7 +52,7 @@ use crate::os::fs::{MkdirFailure, dir_exists, mkdir_recurse};
 use crate::os::libc::int32_t;
 use crate::os::libc::{int16_t, int64_t};
 use crate::os::time::{os_localtime, tm_zeroed};
-use crate::path::tail_index;
+use crate::path::{concat_fnames, tail_index};
 use crate::startup::UI_CLIENT_CHANNEL_ID;
 use crate::types::Vv;
 /// `#[macro_export]` publishes at the crate root; this re-export lets callers
@@ -204,27 +204,27 @@ fn expand_log_file_var() -> (Vec<u8>, bool) {
     (expanded, user_set)
 }
 
-/// Make `$XDG_STATE_HOME` if it does not exist. Returns what failed, for the
+/// Make `$XDG_STATE_HOME/nvim/logs` if it does not exist. Returns what failed, for the
 /// warning [`log_path_init`] logs once the log file is open.
 ///
 /// An unset state directory answers `None` rather than being tested: upstream
 /// hands `get_xdg_home`'s null straight to `os_isdir`.
-fn ensure_state_home() -> Option<MkdirFailure> {
-    let home = xdg_home(XdgVar::StateHome)?;
+fn ensure_log_home() -> Option<MkdirFailure> {
+    let home = concat_fnames(&xdg_home(XdgVar::StateHome)?, b"logs", true);
     if dir_exists(home.as_cstr()) {
         return None;
     }
     mkdir_recurse(home.as_cstr(), 0o700 as int32_t).err()
 }
 
-/// The default log path, `$XDG_STATE_HOME/nvim/nvim.log`.
+/// The default log path, `$XDG_STATE_HOME/nvim/logs/nvim.log`.
 fn default_log_path() -> Vec<u8> {
-    state_subpath(c"nvim.log", 0, true).to_vec()
+    state_subpath(c"logs/nvim.log", 0, true).to_vec()
 }
 
 /// Decide the log file path and publish it as `$NVIM_LOG_FILE`.
 ///
-/// Tries `$NVIM_LOG_FILE`, then `$XDG_STATE_HOME/nvim/nvim.log`, then
+/// Tries `$NVIM_LOG_FILE`, then `$XDG_STATE_HOME/nvim/logs/nvim.log`, then
 /// `./nvim.log`, and finally gives up — after which every log line goes to
 /// stderr. Whenever a *wanted* path had to be abandoned it is left in
 /// `$__NVIM_LOG_FILE_WANT`, which `_core/log.lua:check_log_file` reports.
@@ -243,7 +243,7 @@ fn log_path_init() {
 
     // Making the directory comes before the path that lives in it, and its
     // failure can only be *logged* once a log file is open.
-    let failure = ensure_state_home();
+    let failure = ensure_log_home();
 
     let (mut path, mut overflowed) = fit_path(&default_log_path());
     if overflowed || !log_try_create(&path) {

@@ -244,9 +244,9 @@ pub fn f_stdpath(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
         b"config" => xdg_home(XdgVar::ConfigHome),
         b"data" => xdg_home(XdgVar::DataHome),
         b"cache" => xdg_home(XdgVar::CacheHome),
-        // "log" is deliberately the state directory: the log file lives
-        // there and there is no XDG log home.
-        b"state" | b"log" => xdg_home(XdgVar::StateHome),
+        b"state" => xdg_home(XdgVar::StateHome),
+        // There is no XDG log home: logs live in a subdirectory of state.
+        b"log" => xdg_home(XdgVar::StateHome).map(|state| concat_fnames(&state, b"logs", true)),
         b"run" => xdg_var(XdgVar::RuntimeDir).map(ThinCString::into_xstring),
         b"config_dirs" => return get_xdg_var_list(XdgVar::ConfigDirs, result),
         b"data_dirs" => return get_xdg_var_list(XdgVar::DataDirs, result),

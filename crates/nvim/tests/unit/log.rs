@@ -358,7 +358,7 @@ fn the_log_file_falls_back_one_step_at_a_time() {
 
     // 2. A `$NVIM_LOG_FILE` naming a *directory* cannot be appended to. The
     //    wanted path is remembered for `_core/log.lua` to complain about and
-    //    the log drops to `$XDG_STATE_HOME/nvim/nvim.log`.
+    //    the log drops to `$XDG_STATE_HOME/nvim/logs/nvim.log`.
     let as_dir = sandbox.mkdir("not-a-file");
     sandbox.set_env("NVIM_LOG_FILE", as_dir.to_str().unwrap());
     sandbox.unset_env("__NVIM_LOG_FILE_WANT");
@@ -366,9 +366,9 @@ fn the_log_file_falls_back_one_step_at_a_time() {
     assert_eq!(want.as_deref(), Some(as_dir.as_path()));
     assert_eq!(
         chosen.as_deref(),
-        Some(state.join("nvim/nvim.log").as_path())
+        Some(state.join("nvim/logs/nvim.log").as_path())
     );
-    assert!(state.join("nvim/nvim.log").exists());
+    assert!(state.join("nvim/logs/nvim.log").exists());
 
     // 3. With no `$NVIM_LOG_FILE` and a state directory that cannot be made,
     //    the last resort is `./nvim.log` in the working directory — and the
@@ -383,7 +383,7 @@ fn the_log_file_falls_back_one_step_at_a_time() {
     assert_eq!(chosen.as_deref(), Some(Path::new("nvim.log")));
     assert_eq!(
         want.as_deref(),
-        Some(blocked.join("nvim/nvim.log").as_path())
+        Some(blocked.join("nvim/logs/nvim.log").as_path())
     );
     assert!(root.join("nvim.log").exists());
 }
