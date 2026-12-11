@@ -16,7 +16,7 @@
 use core::ffi::{c_double, c_int};
 use luajit::ffi::LUA_NOREF;
 
-use crate::lua::executor::release_luaref;
+use crate::lua::executor::{funcref_description, release_luaref};
 use crate::os::libc::{int8_t, size_t, uint32_t, uint64_t};
 use crate::types::{Array, Handle, Integer, KeyValuePair, LuaRef, Object};
 
@@ -327,7 +327,7 @@ pub(crate) const EXT_BUFFER: int8_t = 0;
 pub(crate) const EXT_WINDOW: int8_t = 1;
 pub(crate) const EXT_TABPAGE: int8_t = 2;
 
-/// Packs `obj`. A luaref inside it is released and packs as nil.
+/// Packs `obj`. A luaref inside it is released and packs as its `<Lua …>` hint.
 pub fn mpack_object(obj: &mut Object, packer: &mut PackerBuffer) {
     mpack_object_inner(obj, packer);
 }
@@ -369,15 +369,20 @@ fn mpack_object_inner(root: &mut Object, packer: &mut PackerBuffer) {
     let mut current = root;
     loop {
         mpack_check_buffer(packer);
-        // Everything that is not a container writes itself here and moves on;
-        // nil, and a luaref once it has been released, write the nil byte.
+        // Everything that is not a container writes itself here and moves on.
         let opened = match current {
             Object::LuaRef(reference) => {
-                // A released luaref packs as nil, and the slot is overwritten
-                // so a second pass cannot free it twice.
+                // A Lua function has no msgpack form: it goes out as the
+                // `<Lua N: file:line>` hint `:map` shows for one. The
+                // reference is released, and the slot overwritten so a
+                // second pass cannot free it twice.
+                let repr = funcref_description(*reference, true).map_or_else(
+                    || format!("<Lua {reference}>").into_bytes(),
+                    |repr| repr.as_bytes().to_vec(),
+                );
                 release_luaref(*reference);
                 *reference = LUA_NOREF as LuaRef;
-                mpack_nil(packer);
+                mpack_str(&repr, packer);
                 None
             }
             Object::Nil => {
