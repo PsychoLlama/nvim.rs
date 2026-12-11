@@ -247,57 +247,48 @@ fn read_before_defaults(at: usize) -> ! {
     )
 }
 
-/// The table of fields: one line per option that has a global value.
+/// One group of fields: the options whose global value has one type.
 ///
-/// The record itself: each line declares one field, the reader everything
-/// outside this module reads it with, and the selector — which is both
+/// The record is cut by type into four groups, each a field of [`Options`]
+/// and each declared in a child module of its own, so no file holds every
+/// option. Each line of a group declares one field, the reader everything
+/// outside this module reads it with, and the selector -- which is both
 /// what the option table's row holds and how the option is *written*
-/// (`P_XX.set(value)`). The reader projects the field directly rather than
-/// through the selector, because reads are the hot half: `win_line` asks
-/// several options per screen line, and a write is a `:set`.
-macro_rules! options {
-    (struct $record:ident {
+/// (`P_XX.set(value)`). The selector names the field through its group
+/// (`field!(Options, booleans.p_ari)`), so it is an offset into the whole
+/// record like any other. The reader projects the field directly rather
+/// than through the selector, because reads are the hot half: `win_line`
+/// asks several options per screen line, and a write is a `:set`.
+macro_rules! option_group {
+    (struct $group:ident in $slot:ident {
         $(
             $(#[$doc:meta])*
             $field:ident: $ty:ty = $init:expr, $sel:ident: $kind:ident;
         )*
     }) => {
-        /// The editor's global option values, one field per option.
-        ///
-        /// Upstream declares these in `option_vars.h` as one `EXTERN` per
-        /// option, and the transpile gave each its own cell: three hundred
-        /// globals whose only shared fact — that they are the option table's
-        /// storage — nothing stated, and which a caller could take the
-        /// address of. They are one record here, behind one cell.
-        ///
-        /// The fields are private and nothing hands out a reference to the
-        /// record. A number or a boolean is copied in and out; a string is
-        /// *projected*, so the borrow ends inside the reader's closure and a
-        /// value that must outlive it is cloned. Either way the record is
-        /// not open across a call, so a `did_set_*` callback that re-enters
-        /// the editor cannot be holding the option table while it does.
+        /// One group of the editor's global option values; see [`Options`].
         #[derive(Debug)]
-        pub struct $record {
+        pub(super) struct $group {
             $($(#[$doc])* $field: $ty,)*
         }
 
-        /// The one cell. Seeded with each field's zero — a string option
-        /// owns nothing until startup installs the table's defaults through
-        /// `crate::option::set_init_1`, and may not be read until then (see
-        /// [`StrOpt`]).
-        static OPTIONS: GlobalCell<$record> = GlobalCell::new($record {
-            $($field: $init,)*
-        });
+        impl $group {
+            /// Each field's zero, which [`OPTIONS`] is seeded with.
+            pub(super) const ZERO: Self = Self {
+                $($field: $init,)*
+            };
 
-        /// The field at offset `at`, by name, for [`read_before_defaults`].
-        #[cold]
-        fn field_name(at: usize) -> &'static str {
-            $(
-                if at == offset_of!($record, $field) {
-                    return stringify!($field);
-                }
-            )*
-            "?"
+            /// The field at offset `at` of the whole record, by name, if it
+            /// is one of this group's.
+            #[cold]
+            pub(super) fn field_name(at: usize) -> Option<&'static str> {
+                $(
+                    if at == offset_of!(Options, $slot.$field) {
+                        return Some(stringify!($field));
+                    }
+                )*
+                None
+            }
         }
 
         $(
@@ -306,11 +297,11 @@ macro_rules! options {
             /// The selector: what the option table's row holds, and how
             /// the option is written (`.set(value)`). `pub` because the
             /// unit suite sets a handful of options directly.
-            pub const $sel: $kind = field!($record, $field);
+            pub const $sel: $kind = field!(Options, $slot.$field);
 
             reader! {
                 $(#[$doc])*
-                $kind, $sel, $field, $ty
+                $kind, $sel, $slot, $field, $ty
             }
         )*
     };
@@ -320,8 +311,8 @@ macro_rules! options {
 /// or a boolean is answered, a string is projected into a closure.
 macro_rules! reader {
     // A callback is read through its selector (`CbOpt`, in `option::vars`).
-    ($(#[$doc:meta])* CbOpt, $sel:ident, $field:ident, $ty:ty) => {};
-    ($(#[$doc:meta])* StrOpt, $sel:ident, $field:ident, $ty:ty) => {
+    ($(#[$doc:meta])* CbOpt, $sel:ident, $slot:ident, $field:ident, $ty:ty) => {};
+    ($(#[$doc:meta])* StrOpt, $sel:ident, $slot:ident, $field:ident, $ty:ty) => {
         $(#[$doc])*
         ///
         /// The projecting accessor: `f` sees the value and the borrow ends
@@ -334,7 +325,7 @@ macro_rules! reader {
         #[allow(dead_code, reason = "a table declares a reader per row")]
         #[inline(always)]
         pub(crate) fn $field<R>(f: impl FnOnce(&CStr) -> R) -> R {
-            OPTIONS.with_field(|o| &o.$field, |value| {
+            OPTIONS.with_field(|o| &o.$slot.$field, |value| {
                 f(match value {
                     Some(s) => s.as_cstr(),
                     None => {
@@ -345,7 +336,7 @@ macro_rules! reader {
             })
         }
     };
-    ($(#[$doc:meta])* $kind:ident, $sel:ident, $field:ident, $ty:ty) => {
+    ($(#[$doc:meta])* $kind:ident, $sel:ident, $slot:ident, $field:ident, $ty:ty) => {
         $(#[$doc])*
         ///
         /// The cheap accessor: one load, no selector in the way.
@@ -356,640 +347,69 @@ macro_rules! reader {
         #[allow(dead_code, reason = "a table declares a reader per row")]
         #[inline(always)]
         pub(crate) fn $field() -> $ty {
-            OPTIONS.get_field(|o| &o.$field)
+            OPTIONS.get_field(|o| &o.$slot.$field)
         }
     };
 }
 
-options! {
-    struct Options {
-        /// `'allowrevins'`.
-        p_ari: bool = false, P_ARI: BoolOpt;
-        /// `'ambiwidth'`.
-        p_ambw: Option<XString> = None, P_AMBW: StrOpt;
-        /// `'arabicshape'`.
-        p_arshape: bool = false, P_ARSHAPE: BoolOpt;
-        /// `'autochdir'`.
-        p_acd: bool = false, P_ACD: BoolOpt;
-        /// `'autocomplete'`.
-        p_ac: bool = false, P_AC: BoolOpt;
-        /// `'autocompletedelay'`.
-        p_acl: OptInt = 0, P_ACL: NumOpt;
-        /// `'autocompletetimeout'`.
-        p_act: OptInt = 0, P_ACT: NumOpt;
-        /// `'autoindent'`.
-        p_ai: bool = false, P_AI: BoolOpt;
-        /// `'autoread'`.
-        p_ar: bool = false, P_AR: BoolOpt;
-        /// `'autowrite'`.
-        p_aw: bool = false, P_AW: BoolOpt;
-        /// `'autowriteall'`.
-        p_awa: bool = false, P_AWA: BoolOpt;
-        /// `'background'`.
-        p_bg: Option<XString> = None, P_BG: StrOpt;
-        /// `'backspace'`.
-        p_bs: Option<XString> = None, P_BS: StrOpt;
-        /// `'backup'`.
-        p_bk: bool = false, P_BK: BoolOpt;
-        /// `'backupcopy'`.
-        p_bkc: Option<XString> = None, P_BKC: StrOpt;
-        /// `'backupdir'`.
-        p_bdir: Option<XString> = None, P_BDIR: StrOpt;
-        /// `'backupext'`.
-        p_bex: Option<XString> = None, P_BEX: StrOpt;
-        /// `'backupskip'`.
-        p_bsk: Option<XString> = None, P_BSK: StrOpt;
-        /// `'belloff'`.
-        p_bo: Option<XString> = None, P_BO: StrOpt;
-        /// `'binary'`.
-        p_bin: bool = false, P_BIN: BoolOpt;
-        /// `'bomb'`.
-        p_bomb: bool = false, P_BOMB: BoolOpt;
-        /// `'breakat'`.
-        p_breakat: Option<XString> = None, P_BREAKAT: StrOpt;
-        /// `'bufhidden'`.
-        p_bh: Option<XString> = None, P_BH: StrOpt;
-        /// `'buflisted'`.
-        p_bl: bool = false, P_BL: BoolOpt;
-        /// `'buftype'`.
-        p_bt: Option<XString> = None, P_BT: StrOpt;
-        /// `'busy'`.
-        p_busy: OptInt = 0, P_BUSY: NumOpt;
-        /// `'casemap'`.
-        p_cmp: Option<XString> = None, P_CMP: StrOpt;
-        /// `'cdhome'`.
-        p_cdh: bool = false, P_CDH: BoolOpt;
-        /// `'cdpath'`.
-        p_cdpath: Option<XString> = None, P_CDPATH: StrOpt;
-        /// `'cedit'`.
-        p_cedit: Option<XString> = None, P_CEDIT: StrOpt;
-        /// `'channel'`.
-        p_channel: OptInt = 0, P_CHANNEL: NumOpt;
-        /// `'charconvert'`.
-        p_ccv: Callback = Callback::None, P_CCV: CbOpt;
-        /// `'chistory'`.
-        p_chi: OptInt = 0, P_CHI: NumOpt;
-        /// `'cindent'`.
-        p_cin: bool = false, P_CIN: BoolOpt;
-        /// `'cinkeys'`.
-        p_cink: Option<XString> = None, P_CINK: StrOpt;
-        /// `'cinoptions'`.
-        p_cino: Option<XString> = None, P_CINO: StrOpt;
-        /// `'cinscopedecls'`.
-        p_cinsd: Option<XString> = None, P_CINSD: StrOpt;
-        /// `'cinwords'`.
-        p_cinw: Option<XString> = None, P_CINW: StrOpt;
-        /// `'clipboard'`.
-        p_cb: Option<XString> = None, P_CB: StrOpt;
-        /// `'cmdheight'`.
-        p_ch: OptInt = 0, P_CH: NumOpt;
-        /// `'cmdwinheight'`.
-        p_cwh: OptInt = 0, P_CWH: NumOpt;
-        /// `'columns'`.
-        p_columns: OptInt = 0, P_COLUMNS: NumOpt;
-        /// `'comments'`.
-        p_com: Option<XString> = None, P_COM: StrOpt;
-        /// `'commentstring'`.
-        p_cms: Option<XString> = None, P_CMS: StrOpt;
-        /// `'complete'`.
-        p_cpt: Option<XString> = None, P_CPT: StrOpt;
-        /// `'completefunc'`.
-        p_cfu: Callback = Callback::None, P_CFU: CbOpt;
-        /// `'completeitemalign'`.
-        p_cia: Option<XString> = None, P_CIA: StrOpt;
-        /// `'completeopt'`.
-        p_cot: Option<XString> = None, P_COT: StrOpt;
-        /// `'completetimeout'`.
-        p_cto: OptInt = 0, P_CTO: NumOpt;
-        /// `'confirm'`.
-        p_confirm: bool = false, P_CONFIRM: BoolOpt;
-        /// `'copyindent'`.
-        p_ci: bool = false, P_CI: BoolOpt;
-        /// `'cpoptions'`.
-        p_cpo: Option<XString> = None, P_CPO: StrOpt;
-        /// `'debug'`.
-        p_debug: Option<XString> = None, P_DEBUG: StrOpt;
-        /// `'define'`.
-        p_def: Option<XString> = None, P_DEF: StrOpt;
-        /// `'delcombine'`.
-        p_deco: bool = false, P_DECO: BoolOpt;
-        /// `'dictionary'`.
-        p_dict: Option<XString> = None, P_DICT: StrOpt;
-        /// `'diffanchors'`.
-        p_dia: Option<XString> = None, P_DIA: StrOpt;
-        /// `'diffexpr'`.
-        p_dex: Callback = Callback::None, P_DEX: CbOpt;
-        /// `'diffopt'`.
-        p_dip: Option<XString> = None, P_DIP: StrOpt;
-        /// `'digraph'`.
-        p_dg: bool = false, P_DG: BoolOpt;
-        /// `'directory'`.
-        p_dir: Option<XString> = None, P_DIR: StrOpt;
-        /// `'display'`.
-        p_dy: Option<XString> = None, P_DY: StrOpt;
-        /// `'eadirection'`.
-        p_ead: Option<XString> = None, P_EAD: StrOpt;
-        /// `'emoji'`.
-        p_emoji: bool = false, P_EMOJI: BoolOpt;
-        /// `'encoding'`.
-        p_enc: Option<XString> = None, P_ENC: StrOpt;
-        /// `'endoffile'`.
-        p_eof: bool = false, P_EOF: BoolOpt;
-        /// `'endofline'`.
-        p_eol: bool = false, P_EOL: BoolOpt;
-        /// `'equalalways'`.
-        p_ea: bool = false, P_EA: BoolOpt;
-        /// `'equalprg'`.
-        p_ep: Option<XString> = None, P_EP: StrOpt;
-        /// `'errorbells'`.
-        p_eb: bool = false, P_EB: BoolOpt;
-        /// `'errorfile'`.
-        p_ef: Option<XString> = None, P_EF: StrOpt;
-        /// `'errorformat'`.
-        p_efm: Option<XString> = None, P_EFM: StrOpt;
-        /// `'eventignore'`.
-        p_ei: Option<XString> = None, P_EI: StrOpt;
-        /// `'expandtab'`.
-        p_et: bool = false, P_ET: BoolOpt;
-        /// `'exrc'`.
-        p_exrc: bool = false, P_EXRC: BoolOpt;
-        /// `'fileencoding'`.
-        p_fenc: Option<XString> = None, P_FENC: StrOpt;
-        /// `'fileencodings'`.
-        p_fencs: Option<XString> = None, P_FENCS: StrOpt;
-        /// `'fileformat'`.
-        p_ff: Option<XString> = None, P_FF: StrOpt;
-        /// `'fileformats'`.
-        p_ffs: Option<XString> = None, P_FFS: StrOpt;
-        /// `'fileignorecase'`.
-        p_fic: bool = false, P_FIC: BoolOpt;
-        /// `'filetype'`.
-        p_ft: Option<XString> = None, P_FT: StrOpt;
-        /// `'fillchars'`.
-        p_fcs: Option<XString> = None, P_FCS: StrOpt;
-        /// `'findfunc'`.
-        p_ffu: Callback = Callback::None, P_FFU: CbOpt;
-        /// `'fixendofline'`.
-        p_fixeol: bool = false, P_FIXEOL: BoolOpt;
-        /// `'foldclose'`.
-        p_fcl: Option<XString> = None, P_FCL: StrOpt;
-        /// `'foldlevelstart'`.
-        p_fdls: OptInt = 0, P_FDLS: NumOpt;
-        /// `'foldopen'`.
-        p_fdo: Option<XString> = None, P_FDO: StrOpt;
-        /// `'follow'`.
-        p_follow: bool = false, P_FOLLOW: BoolOpt;
-        /// `'formatexpr'`.
-        p_fex: Callback = Callback::None, P_FEX: CbOpt;
-        /// `'formatlistpat'`.
-        p_flp: Option<XString> = None, P_FLP: StrOpt;
-        /// `'formatoptions'`.
-        p_fo: Option<XString> = None, P_FO: StrOpt;
-        /// `'formatprg'`.
-        p_fp: Option<XString> = None, P_FP: StrOpt;
-        /// `'fsync'`.
-        p_fs: bool = false, P_FS: BoolOpt;
-        /// `'gdefault'`.
-        p_gd: bool = false, P_GD: BoolOpt;
-        /// `'grepformat'`.
-        p_gefm: Option<XString> = None, P_GEFM: StrOpt;
-        /// `'grepprg'`.
-        p_gp: Option<XString> = None, P_GP: StrOpt;
-        /// `'guicursor'`.
-        p_guicursor: Option<XString> = None, P_GUICURSOR: StrOpt;
-        /// `'guifont'`.
-        p_guifont: Option<XString> = None, P_GUIFONT: StrOpt;
-        /// `'guifontwide'`.
-        p_guifontwide: Option<XString> = None, P_GUIFONTWIDE: StrOpt;
-        /// `'helpfile'`.
-        p_hf: Option<XString> = None, P_HF: StrOpt;
-        /// `'helpheight'`.
-        p_hh: OptInt = 0, P_HH: NumOpt;
-        /// `'helplang'`.
-        p_hlg: Option<XString> = None, P_HLG: StrOpt;
-        /// `'hidden'`.
-        p_hid: bool = false, P_HID: BoolOpt;
-        /// `'highlight'`.
-        p_hl: Option<XString> = None, P_HL: StrOpt;
-        /// `'history'`.
-        p_hi: OptInt = 0, P_HI: NumOpt;
-        /// `'hlsearch'`.
-        p_hls: bool = false, P_HLS: BoolOpt;
-        /// `'icon'`.
-        p_icon: bool = false, P_ICON: BoolOpt;
-        /// `'iconstring'`.
-        p_iconstring: Option<XString> = None, P_ICONSTRING: StrOpt;
-        /// `'ignorecase'`.
-        p_ic: bool = false, P_IC: BoolOpt;
-        /// `'iminsert'`.
-        p_iminsert: OptInt = 0, P_IMINSERT: NumOpt;
-        /// `'imsearch'`.
-        p_imsearch: OptInt = 0, P_IMSEARCH: NumOpt;
-        /// `'inccommand'`.
-        p_icm: Option<XString> = None, P_ICM: StrOpt;
-        /// `'include'`.
-        p_inc: Option<XString> = None, P_INC: StrOpt;
-        /// `'includeexpr'`.
-        p_inex: Callback = Callback::None, P_INEX: CbOpt;
-        /// `'incsearch'`.
-        p_is: bool = false, P_IS: BoolOpt;
-        /// `'indentexpr'`.
-        p_inde: Callback = Callback::None, P_INDE: CbOpt;
-        /// `'indentkeys'`.
-        p_indk: Option<XString> = None, P_INDK: StrOpt;
-        /// `'infercase'`.
-        p_inf: bool = false, P_INF: BoolOpt;
-        /// `'isfname'`.
-        p_isf: Option<XString> = None, P_ISF: StrOpt;
-        /// `'isident'`.
-        p_isi: Option<XString> = None, P_ISI: StrOpt;
-        /// `'iskeyword'`.
-        p_isk: Option<XString> = None, P_ISK: StrOpt;
-        /// `'joinspaces'`.
-        p_js: bool = false, P_JS: BoolOpt;
-        /// `'jumpoptions'`.
-        p_jop: Option<XString> = None, P_JOP: StrOpt;
-        /// `'keymap'`.
-        p_keymap: Option<XString> = None, P_KEYMAP: StrOpt;
-        /// `'keymodel'`.
-        p_km: Option<XString> = None, P_KM: StrOpt;
-        /// `'keywordprg'`.
-        p_kp: Option<XString> = None, P_KP: StrOpt;
-        /// `'langmap'`.
-        p_langmap: Option<XString> = None, P_LANGMAP: StrOpt;
-        /// `'langmenu'`.
-        p_lm: Option<XString> = None, P_LM: StrOpt;
-        /// `'langnoremap'`.
-        p_lnr: bool = false, P_LNR: BoolOpt;
-        /// `'langremap'`.
-        p_lrm: bool = false, P_LRM: BoolOpt;
-        /// `'laststatus'`.
-        p_ls: OptInt = 0, P_LS: NumOpt;
-        /// `'lazyredraw'`.
-        p_lz: bool = false, P_LZ: BoolOpt;
-        /// `'lines'`.
-        p_lines: OptInt = 0, P_LINES: NumOpt;
-        /// `'linespace'`.
-        p_linespace: OptInt = 0, P_LINESPACE: NumOpt;
-        /// `'lisp'`.
-        p_lisp: bool = false, P_LISP: BoolOpt;
-        /// `'lispoptions'`.
-        p_lop: Option<XString> = None, P_LOP: StrOpt;
-        /// `'lispwords'`.
-        p_lispwords: Option<XString> = None, P_LISPWORDS: StrOpt;
-        /// `'listchars'`.
-        p_lcs: Option<XString> = None, P_LCS: StrOpt;
-        /// `'loadplugins'`.
-        p_lpl: bool = false, P_LPL: BoolOpt;
-        /// `'magic'`.
-        p_magic: bool = false, P_MAGIC: BoolOpt;
-        /// `'makeef'`.
-        p_mef: Option<XString> = None, P_MEF: StrOpt;
-        /// `'makeencoding'`.
-        p_menc: Option<XString> = None, P_MENC: StrOpt;
-        /// `'makeprg'`.
-        p_mp: Option<XString> = None, P_MP: StrOpt;
-        /// `'matchpairs'`.
-        p_mps: Option<XString> = None, P_MPS: StrOpt;
-        /// `'matchtime'`.
-        p_mat: OptInt = 0, P_MAT: NumOpt;
-        /// `'maxcombine'`.
-        p_mco: OptInt = 0, P_MCO: NumOpt;
-        /// `'maxfuncdepth'`.
-        p_mfd: OptInt = 0, P_MFD: NumOpt;
-        /// `'maxmapdepth'`.
-        p_mmd: OptInt = 0, P_MMD: NumOpt;
-        /// `'maxmempattern'`.
-        p_mmp: OptInt = 0, P_MMP: NumOpt;
-        /// `'maxsearchcount'`.
-        p_msc: OptInt = 0, P_MSC: NumOpt;
-        /// `'menuitems'`.
-        p_mis: OptInt = 0, P_MIS: NumOpt;
-        /// `'messagesopt'`.
-        p_mopt: Option<XString> = None, P_MOPT: StrOpt;
-        /// `'mkspellmem'`.
-        p_msm: Option<XString> = None, P_MSM: StrOpt;
-        /// `'modeline'`.
-        p_ml: bool = false, P_ML: BoolOpt;
-        /// `'modelineexpr'`.
-        p_mle: bool = false, P_MLE: BoolOpt;
-        /// `'modelines'`.
-        p_mls: OptInt = 0, P_MLS: NumOpt;
-        /// `'modifiable'`.
-        p_ma: bool = false, P_MA: BoolOpt;
-        /// `'modified'`.
-        p_mod: bool = false, P_MOD: BoolOpt;
-        /// `'more'`.
-        p_more: bool = false, P_MORE: BoolOpt;
-        /// `'mouse'`.
-        p_mouse: Option<XString> = None, P_MOUSE: StrOpt;
-        /// `'mousefocus'`.
-        p_mousef: bool = false, P_MOUSEF: BoolOpt;
-        /// `'mousehide'`.
-        p_mh: bool = false, P_MH: BoolOpt;
-        /// `'mousemodel'`.
-        p_mousem: Option<XString> = None, P_MOUSEM: StrOpt;
-        /// `'mousemoveevent'`.
-        p_mousemev: bool = false, P_MOUSEMEV: BoolOpt;
-        /// `'mousescroll'`.
-        p_mousescroll: Option<XString> = None, P_MOUSESCROLL: StrOpt;
-        /// `'mousetime'`.
-        p_mouset: OptInt = 0, P_MOUSET: NumOpt;
-        /// `'nrformats'`.
-        p_nf: Option<XString> = None, P_NF: StrOpt;
-        /// `'omnifunc'`.
-        p_ofu: Callback = Callback::None, P_OFU: CbOpt;
-        /// `'operatorfunc'`.
-        p_opfunc: Callback = Callback::None, P_OPFUNC: CbOpt;
-        /// `'packlockfile'`.
-        p_plf: Option<XString> = None, P_PLF: StrOpt;
-        /// `'packpath'`.
-        p_pp: Option<XString> = None, P_PP: StrOpt;
-        /// `'paragraphs'`.
-        p_para: Option<XString> = None, P_PARA: StrOpt;
-        /// `'paste'`.
-        p_paste: bool = false, P_PASTE: BoolOpt;
-        /// `'patchexpr'`.
-        p_pex: Callback = Callback::None, P_PEX: CbOpt;
-        /// `'patchmode'`.
-        p_pm: Option<XString> = None, P_PM: StrOpt;
-        /// `'path'`.
-        p_path: Option<XString> = None, P_PATH: StrOpt;
-        /// `'preserveindent'`.
-        p_pi: bool = false, P_PI: BoolOpt;
-        /// `'previewheight'`.
-        p_pvh: OptInt = 0, P_PVH: NumOpt;
-        /// `'previewpopup'`.
-        p_pvp: Option<XString> = None, P_PVP: StrOpt;
-        /// `'pumblend'`.
-        p_pb: OptInt = 0, P_PB: NumOpt;
-        /// `'pumborder'`.
-        p_pumborder: Option<XString> = None, P_PUMBORDER: StrOpt;
-        /// `'pumheight'`.
-        p_ph: OptInt = 0, P_PH: NumOpt;
-        /// `'pummaxwidth'`.
-        p_pmw: OptInt = 0, P_PMW: NumOpt;
-        /// `'pumwidth'`.
-        p_pw: OptInt = 0, P_PW: NumOpt;
-        /// `'pyxversion'`.
-        p_pyx: OptInt = 0, P_PYX: NumOpt;
-        /// `'quickfixtextfunc'`.
-        p_qftf: Callback = Callback::None, P_QFTF: CbOpt;
-        /// `'quoteescape'`.
-        p_qe: Option<XString> = None, P_QE: StrOpt;
-        /// `'readonly'`.
-        p_ro: bool = false, P_RO: BoolOpt;
-        /// `'redrawdebug'`.
-        p_rdb: Option<XString> = None, P_RDB: StrOpt;
-        /// `'redrawtime'`.
-        p_rdt: OptInt = 0, P_RDT: NumOpt;
-        /// `'regexpengine'`.
-        p_re: OptInt = 0, P_RE: NumOpt;
-        /// `'report'`.
-        p_report: OptInt = 0, P_REPORT: NumOpt;
-        /// `'revins'`.
-        p_ri: bool = false, P_RI: BoolOpt;
-        /// `'ruler'`.
-        p_ru: bool = false, P_RU: BoolOpt;
-        /// `'rulerformat'`.
-        p_ruf: Option<XString> = None, P_RUF: StrOpt;
-        /// `'runtimepath'`.
-        p_rtp: Option<XString> = None, P_RTP: StrOpt;
-        /// `'scrollback'`.
-        p_scbk: OptInt = 0, P_SCBK: NumOpt;
-        /// `'scrolljump'`.
-        p_sj: OptInt = 0, P_SJ: NumOpt;
-        /// `'scrolloff'`.
-        p_so: OptInt = 0, P_SO: NumOpt;
-        /// `'scrolloffpad'`.
-        p_sop: OptInt = 0, P_SOP: NumOpt;
-        /// `'scrollopt'`.
-        p_sbo: Option<XString> = None, P_SBO: StrOpt;
-        /// `'sections'`.
-        p_sections: Option<XString> = None, P_SECTIONS: StrOpt;
-        /// `'secure'`.
-        p_secure: bool = false, P_SECURE: BoolOpt;
-        /// `'selection'`.
-        p_sel: Option<XString> = None, P_SEL: StrOpt;
-        /// `'selectmode'`.
-        p_slm: Option<XString> = None, P_SLM: StrOpt;
-        /// `'sessionoptions'`.
-        p_ssop: Option<XString> = None, P_SSOP: StrOpt;
-        /// `'shada'`.
-        p_shada: Option<XString> = None, P_SHADA: StrOpt;
-        /// `'shadafile'`.
-        p_shadafile: Option<XString> = None, P_SHADAFILE: StrOpt;
-        /// `'shell'`.
-        p_sh: Option<XString> = None, P_SH: StrOpt;
-        /// `'shellcmdflag'`.
-        p_shcf: Option<XString> = None, P_SHCF: StrOpt;
-        /// `'shellpipe'`.
-        p_sp: Option<XString> = None, P_SP: StrOpt;
-        /// `'shellquote'`.
-        p_shq: Option<XString> = None, P_SHQ: StrOpt;
-        /// `'shellredir'`.
-        p_srr: Option<XString> = None, P_SRR: StrOpt;
-        /// `'shelltemp'`.
-        p_stmp: bool = false, P_STMP: BoolOpt;
-        /// `'shellxescape'`.
-        p_sxe: Option<XString> = None, P_SXE: StrOpt;
-        /// `'shellxquote'`.
-        p_sxq: Option<XString> = None, P_SXQ: StrOpt;
-        /// `'shiftround'`.
-        p_sr: bool = false, P_SR: BoolOpt;
-        /// `'shiftwidth'`.
-        p_sw: OptInt = 0, P_SW: NumOpt;
-        /// `'shortmess'`.
-        p_shm: Option<XString> = None, P_SHM: StrOpt;
-        /// `'showbreak'`.
-        p_sbr: Option<XString> = None, P_SBR: StrOpt;
-        /// `'showcmd'`.
-        p_sc: bool = false, P_SC: BoolOpt;
-        /// `'showcmdloc'`.
-        p_sloc: Option<XString> = None, P_SLOC: StrOpt;
-        /// `'showfulltag'`.
-        p_sft: bool = false, P_SFT: BoolOpt;
-        /// `'showmatch'`.
-        p_sm: bool = false, P_SM: BoolOpt;
-        /// `'showmode'`.
-        p_smd: bool = false, P_SMD: BoolOpt;
-        /// `'showtabline'`.
-        p_stal: OptInt = 0, P_STAL: NumOpt;
-        /// `'sidescroll'`.
-        p_ss: OptInt = 0, P_SS: NumOpt;
-        /// `'sidescrolloff'`.
-        p_siso: OptInt = 0, P_SISO: NumOpt;
-        /// `'smartcase'`.
-        p_scs: bool = false, P_SCS: BoolOpt;
-        /// `'smartindent'`.
-        p_si: bool = false, P_SI: BoolOpt;
-        /// `'smarttab'`.
-        p_sta: bool = false, P_STA: BoolOpt;
-        /// `'softtabstop'`.
-        p_sts: OptInt = 0, P_STS: NumOpt;
-        /// `'spellcapcheck'`.
-        p_spc: Option<XString> = None, P_SPC: StrOpt;
-        /// `'spellfile'`.
-        p_spf: Option<XString> = None, P_SPF: StrOpt;
-        /// `'spelllang'`.
-        p_spl: Option<XString> = None, P_SPL: StrOpt;
-        /// `'spelloptions'`.
-        p_spo: Option<XString> = None, P_SPO: StrOpt;
-        /// `'spellsuggest'`.
-        p_sps: Option<XString> = None, P_SPS: StrOpt;
-        /// `'splitbelow'`.
-        p_sb: bool = false, P_SB: BoolOpt;
-        /// `'splitkeep'`.
-        p_spk: Option<XString> = None, P_SPK: StrOpt;
-        /// `'splitright'`.
-        p_spr: bool = false, P_SPR: BoolOpt;
-        /// `'startofline'`.
-        p_sol: bool = false, P_SOL: BoolOpt;
-        /// `'statusline'`.
-        p_stl: Option<XString> = None, P_STL: StrOpt;
-        /// `'suffixes'`.
-        p_su: Option<XString> = None, P_SU: StrOpt;
-        /// `'suffixesadd'`.
-        p_sua: Option<XString> = None, P_SUA: StrOpt;
-        /// `'swapfile'`.
-        p_swf: bool = false, P_SWF: BoolOpt;
-        /// `'switchbuf'`.
-        p_swb: Option<XString> = None, P_SWB: StrOpt;
-        /// `'synmaxcol'`.
-        p_smc: OptInt = 0, P_SMC: NumOpt;
-        /// `'syntax'`.
-        p_syn: Option<XString> = None, P_SYN: StrOpt;
-        /// `'tabclose'`.
-        p_tcl: Option<XString> = None, P_TCL: StrOpt;
-        /// `'tabline'`.
-        p_tal: Option<XString> = None, P_TAL: StrOpt;
-        /// `'tabpagemax'`.
-        p_tpm: OptInt = 0, P_TPM: NumOpt;
-        /// `'tabstop'`.
-        p_ts: OptInt = 0, P_TS: NumOpt;
-        /// `'tagbsearch'`.
-        p_tbs: bool = false, P_TBS: BoolOpt;
-        /// `'tagcase'`.
-        p_tc: Option<XString> = None, P_TC: StrOpt;
-        /// `'tagfunc'`.
-        p_tfu: Callback = Callback::None, P_TFU: CbOpt;
-        /// `'taglength'`.
-        p_tl: OptInt = 0, P_TL: NumOpt;
-        /// `'tagrelative'`.
-        p_tr: bool = false, P_TR: BoolOpt;
-        /// `'tags'`.
-        p_tags: Option<XString> = None, P_TAGS: StrOpt;
-        /// `'tagstack'`.
-        p_tgst: bool = false, P_TGST: BoolOpt;
-        /// `'termbidi'`.
-        p_tbidi: bool = false, P_TBIDI: BoolOpt;
-        /// `'termguicolors'`.
-        p_tgc: bool = false, P_TGC: BoolOpt;
-        /// `'termpastefilter'`.
-        p_tpf: Option<XString> = None, P_TPF: StrOpt;
-        /// `'termsync'`.
-        p_termsync: bool = false, P_TERMSYNC: BoolOpt;
-        /// `'textwidth'`.
-        p_tw: OptInt = 0, P_TW: NumOpt;
-        /// `'thesaurus'`.
-        p_tsr: Option<XString> = None, P_TSR: StrOpt;
-        /// `'thesaurusfunc'`.
-        p_tsrfu: Callback = Callback::None, P_TSRFU: CbOpt;
-        /// `'tildeop'`.
-        p_to: bool = false, P_TO: BoolOpt;
-        /// `'timeout'`.
-        p_timeout: bool = false, P_TIMEOUT: BoolOpt;
-        /// `'timeoutlen'`.
-        p_tm: OptInt = 0, P_TM: NumOpt;
-        /// `'title'`.
-        p_title: bool = false, P_TITLE: BoolOpt;
-        /// `'titlelen'`.
-        p_titlelen: OptInt = 0, P_TITLELEN: NumOpt;
-        /// `'titleold'`.
-        p_titleold: Option<XString> = None, P_TITLEOLD: StrOpt;
-        /// `'titlestring'`.
-        p_titlestring: Option<XString> = None, P_TITLESTRING: StrOpt;
-        /// `'ttimeout'`.
-        p_ttimeout: bool = false, P_TTIMEOUT: BoolOpt;
-        /// `'ttimeoutlen'`.
-        p_ttm: OptInt = 0, P_TTM: NumOpt;
-        /// `'ttyfast'`.
-        p_tf: bool = false, P_TF: BoolOpt;
-        /// `'undodir'`.
-        p_udir: Option<XString> = None, P_UDIR: StrOpt;
-        /// `'undofile'`.
-        p_udf: bool = false, P_UDF: BoolOpt;
-        /// `'undolevels'`.
-        p_ul: OptInt = 0, P_UL: NumOpt;
-        /// `'undoreload'`.
-        p_ur: OptInt = 0, P_UR: NumOpt;
-        /// `'updatecount'`.
-        p_uc: OptInt = 0, P_UC: NumOpt;
-        /// `'updatetime'`.
-        p_ut: OptInt = 0, P_UT: NumOpt;
-        /// `'varsofttabstop'`.
-        p_vsts: Option<XString> = None, P_VSTS: StrOpt;
-        /// `'vartabstop'`.
-        p_vts: Option<XString> = None, P_VTS: StrOpt;
-        /// `'verbose'`.
-        p_verbose: OptInt = 0, P_VERBOSE: NumOpt;
-        /// `'verbosefile'`.
-        p_vfile: Option<XString> = None, P_VFILE: StrOpt;
-        /// `'viewdir'`.
-        p_vdir: Option<XString> = None, P_VDIR: StrOpt;
-        /// `'viewoptions'`.
-        p_vop: Option<XString> = None, P_VOP: StrOpt;
-        /// `'virtualedit'`.
-        p_ve: Option<XString> = None, P_VE: StrOpt;
-        /// `'visualbell'`.
-        p_vb: bool = false, P_VB: BoolOpt;
-        /// `'warn'`.
-        p_warn: bool = false, P_WARN: BoolOpt;
-        /// `'whichwrap'`.
-        p_ww: Option<XString> = None, P_WW: StrOpt;
-        /// `'wildchar'`.
-        p_wc: OptInt = 0, P_WC: NumOpt;
-        /// `'wildcharm'`.
-        p_wcm: OptInt = 0, P_WCM: NumOpt;
-        /// `'wildignore'`.
-        p_wig: Option<XString> = None, P_WIG: StrOpt;
-        /// `'wildignorecase'`.
-        p_wic: bool = false, P_WIC: BoolOpt;
-        /// `'wildmenu'`.
-        p_wmnu: bool = false, P_WMNU: BoolOpt;
-        /// `'wildmode'`.
-        p_wim: Option<XString> = None, P_WIM: StrOpt;
-        /// `'wildoptions'`.
-        p_wop: Option<XString> = None, P_WOP: StrOpt;
-        /// `'winaltkeys'`.
-        p_wak: Option<XString> = None, P_WAK: StrOpt;
-        /// `'winbar'`.
-        p_wbr: Option<XString> = None, P_WBR: StrOpt;
-        /// `'winborder'`.
-        p_winborder: Option<XString> = None, P_WINBORDER: StrOpt;
-        /// `'window'`.
-        p_window: OptInt = 0, P_WINDOW: NumOpt;
-        /// `'winheight'`.
-        p_wh: OptInt = 0, P_WH: NumOpt;
-        /// `'winminheight'`.
-        p_wmh: OptInt = 0, P_WMH: NumOpt;
-        /// `'winminwidth'`.
-        p_wmw: OptInt = 0, P_WMW: NumOpt;
-        /// `'winwidth'`.
-        p_wiw: OptInt = 0, P_WIW: NumOpt;
-        /// `'wrapmargin'`.
-        p_wm: OptInt = 0, P_WM: NumOpt;
-        /// `'wrapscan'`.
-        p_ws: bool = false, P_WS: BoolOpt;
-        /// `'write'`.
-        p_write: bool = false, P_WRITE: BoolOpt;
-        /// `'writeany'`.
-        p_wa: bool = false, P_WA: BoolOpt;
-        /// `'writebackup'`.
-        p_wb: bool = false, P_WB: BoolOpt;
-        /// `'writedelay'`.
-        p_wd: OptInt = 0, P_WD: NumOpt;
-    }
+// The groups come after the macros: a `macro_rules!` reaches the modules
+// declared below it.
+mod booleans;
+mod callbacks;
+mod numbers;
+mod strings;
+
+pub use self::booleans::*;
+pub use self::callbacks::*;
+pub use self::numbers::*;
+pub use self::strings::*;
+
+/// The editor's global option values, one field per option, grouped by the
+/// value's type.
+///
+/// Upstream declares these in `option_vars.h` as one `EXTERN` per option,
+/// and the transpile gave each its own cell: three hundred globals whose
+/// only shared fact -- that they are the option table's storage -- nothing
+/// stated, and which a caller could take the address of. They are one
+/// record here, behind one cell.
+///
+/// The fields are private and nothing hands out a reference to the record.
+/// A number or a boolean is copied in and out; a string is *projected*, so
+/// the borrow ends inside the reader's closure and a value that must
+/// outlive it is cloned. Either way the record is not open across a call,
+/// so a `did_set_*` callback that re-enters the editor cannot be holding
+/// the option table while it does.
+#[derive(Debug)]
+pub struct Options {
+    /// The boolean options'.
+    booleans: BoolValues,
+    /// The number options'.
+    numbers: NumberValues,
+    /// The string options' that hold a string.
+    strings: StringValues,
+    /// The "func"/"expr" options', which hold a [`Callback`].
+    callbacks: CallbackValues,
+}
+
+/// The one cell. Seeded with each field's zero -- a string option owns
+/// nothing until startup installs the table's defaults through
+/// `crate::option::set_init_1`, and may not be read until then (see
+/// [`StrOpt`]).
+static OPTIONS: GlobalCell<Options> = GlobalCell::new(Options {
+    booleans: BoolValues::ZERO,
+    numbers: NumberValues::ZERO,
+    strings: StringValues::ZERO,
+    callbacks: CallbackValues::ZERO,
+});
+
+/// The field at offset `at`, by name, for [`read_before_defaults`].
+#[cold]
+fn field_name(at: usize) -> &'static str {
+    BoolValues::field_name(at)
+        .or_else(|| NumberValues::field_name(at))
+        .or_else(|| StringValues::field_name(at))
+        .or_else(|| CallbackValues::field_name(at))
+        .unwrap_or("?")
 }
 
 /// The string options upstream starts out empty rather than `NULL`,

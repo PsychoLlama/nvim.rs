@@ -3545,14 +3545,30 @@ fn run() -> Result<(), String> {
             }
         }
 
-        let mut stale: BTreeSet<String> = std::fs::read_dir(&dir)
-            .map(|dir| {
-                dir.filter_map(|e| e.ok())
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .filter(|n| n.ends_with(".rs"))
-                    .collect()
-            })
-            .unwrap_or_default();
+        // The sweep covers the tree's directory and each subdirectory one of
+        // its files lives in (`options/vars/`); a subdirectory nothing names
+        // any more is left for a person to delete.
+        let subdirs: BTreeSet<&str> = files
+            .iter()
+            .filter_map(|file| file.name.rsplit_once('/').map(|(sub, _)| sub))
+            .collect();
+        let mut stale: BTreeSet<String> = BTreeSet::new();
+        for sub in std::iter::once("").chain(subdirs.iter().copied()) {
+            let prefix = if sub.is_empty() {
+                String::new()
+            } else {
+                format!("{sub}/")
+            };
+            if let Ok(entries) = std::fs::read_dir(dir.join(sub)) {
+                stale.extend(
+                    entries
+                        .filter_map(|e| e.ok())
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .filter(|n| n.ends_with(".rs"))
+                        .map(|n| format!("{prefix}{n}")),
+                );
+            }
+        }
         let mut changed = Vec::new();
         for file in &files {
             stale.remove(&file.name);
@@ -3573,7 +3589,10 @@ fn run() -> Result<(), String> {
             }
             continue;
         }
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for sub in std::iter::once("").chain(subdirs.iter().copied()) {
+            let path = dir.join(sub);
+            std::fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
         for file in &files {
             let path = dir.join(&file.name);
             if changed.contains(&path) {

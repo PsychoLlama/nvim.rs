@@ -1276,57 +1276,48 @@ fn read_before_defaults(at: usize) -> ! {
     )
 }
 
-/// The table of fields: one line per option that has a global value.
+/// One group of fields: the options whose global value has one type.
 ///
-/// The record itself: each line declares one field, the reader everything
-/// outside this module reads it with, and the selector — which is both
+/// The record is cut by type into four groups, each a field of [`Options`]
+/// and each declared in a child module of its own, so no file holds every
+/// option. Each line of a group declares one field, the reader everything
+/// outside this module reads it with, and the selector -- which is both
 /// what the option table's row holds and how the option is *written*
-/// (`P_XX.set(value)`). The reader projects the field directly rather than
-/// through the selector, because reads are the hot half: `win_line` asks
-/// several options per screen line, and a write is a `:set`.
-macro_rules! options {
-    (struct $record:ident {
+/// (`P_XX.set(value)`). The selector names the field through its group
+/// (`field!(Options, booleans.p_ari)`), so it is an offset into the whole
+/// record like any other. The reader projects the field directly rather
+/// than through the selector, because reads are the hot half: `win_line`
+/// asks several options per screen line, and a write is a `:set`.
+macro_rules! option_group {
+    (struct $group:ident in $slot:ident {
         $(
             $(#[$doc:meta])*
             $field:ident: $ty:ty = $init:expr, $sel:ident: $kind:ident;
         )*
     }) => {
-        /// The editor's global option values, one field per option.
-        ///
-        /// Upstream declares these in `option_vars.h` as one `EXTERN` per
-        /// option, and the transpile gave each its own cell: three hundred
-        /// globals whose only shared fact — that they are the option table's
-        /// storage — nothing stated, and which a caller could take the
-        /// address of. They are one record here, behind one cell.
-        ///
-        /// The fields are private and nothing hands out a reference to the
-        /// record. A number or a boolean is copied in and out; a string is
-        /// *projected*, so the borrow ends inside the reader's closure and a
-        /// value that must outlive it is cloned. Either way the record is
-        /// not open across a call, so a `did_set_*` callback that re-enters
-        /// the editor cannot be holding the option table while it does.
+        /// One group of the editor's global option values; see [`Options`].
         #[derive(Debug)]
-        pub struct $record {
+        pub(super) struct $group {
             $($(#[$doc])* $field: $ty,)*
         }
 
-        /// The one cell. Seeded with each field's zero — a string option
-        /// owns nothing until startup installs the table's defaults through
-        /// `crate::option::set_init_1`, and may not be read until then (see
-        /// [`StrOpt`]).
-        static OPTIONS: GlobalCell<$record> = GlobalCell::new($record {
-            $($field: $init,)*
-        });
+        impl $group {
+            /// Each field's zero, which [`OPTIONS`] is seeded with.
+            pub(super) const ZERO: Self = Self {
+                $($field: $init,)*
+            };
 
-        /// The field at offset `at`, by name, for [`read_before_defaults`].
-        #[cold]
-        fn field_name(at: usize) -> &'static str {
-            $(
-                if at == offset_of!($record, $field) {
-                    return stringify!($field);
-                }
-            )*
-            "?"
+            /// The field at offset `at` of the whole record, by name, if it
+            /// is one of this group's.
+            #[cold]
+            pub(super) fn field_name(at: usize) -> Option<&'static str> {
+                $(
+                    if at == offset_of!(Options, $slot.$field) {
+                        return Some(stringify!($field));
+                    }
+                )*
+                None
+            }
         }
 
         $(
@@ -1335,11 +1326,11 @@ macro_rules! options {
             /// The selector: what the option table's row holds, and how
             /// the option is written (`.set(value)`). `pub` because the
             /// unit suite sets a handful of options directly.
-            pub const $sel: $kind = field!($record, $field);
+            pub const $sel: $kind = field!(Options, $slot.$field);
 
             reader! {
                 $(#[$doc])*
-                $kind, $sel, $field, $ty
+                $kind, $sel, $slot, $field, $ty
             }
         )*
     };
@@ -1349,8 +1340,8 @@ macro_rules! options {
 /// or a boolean is answered, a string is projected into a closure.
 macro_rules! reader {
     // A callback is read through its selector (`CbOpt`, in `option::vars`).
-    ($(#[$doc:meta])* CbOpt, $sel:ident, $field:ident, $ty:ty) => {};
-    ($(#[$doc:meta])* StrOpt, $sel:ident, $field:ident, $ty:ty) => {
+    ($(#[$doc:meta])* CbOpt, $sel:ident, $slot:ident, $field:ident, $ty:ty) => {};
+    ($(#[$doc:meta])* StrOpt, $sel:ident, $slot:ident, $field:ident, $ty:ty) => {
         $(#[$doc])*
         ///
         /// The projecting accessor: `f` sees the value and the borrow ends
@@ -1363,7 +1354,7 @@ macro_rules! reader {
         #[allow(dead_code, reason = "a table declares a reader per row")]
         #[inline(always)]
         pub(crate) fn $field<R>(f: impl FnOnce(&CStr) -> R) -> R {
-            OPTIONS.with_field(|o| &o.$field, |value| {
+            OPTIONS.with_field(|o| &o.$slot.$field, |value| {
                 f(match value {
                     Some(s) => s.as_cstr(),
                     None => {
@@ -1374,7 +1365,7 @@ macro_rules! reader {
             })
         }
     };
-    ($(#[$doc:meta])* $kind:ident, $sel:ident, $field:ident, $ty:ty) => {
+    ($(#[$doc:meta])* $kind:ident, $sel:ident, $slot:ident, $field:ident, $ty:ty) => {
         $(#[$doc])*
         ///
         /// The cheap accessor: one load, no selector in the way.
@@ -1385,21 +1376,113 @@ macro_rules! reader {
         #[allow(dead_code, reason = "a table declares a reader per row")]
         #[inline(always)]
         pub(crate) fn $field() -> $ty {
-            OPTIONS.get_field(|o| &o.$field)
+            OPTIONS.get_field(|o| &o.$slot.$field)
         }
     };
 }
 
+// The groups come after the macros: a `macro_rules!` reaches the modules
+// declared below it.
+mod booleans;
+mod callbacks;
+mod numbers;
+mod strings;
+
+pub use self::booleans::*;
+pub use self::callbacks::*;
+pub use self::numbers::*;
+pub use self::strings::*;
+
+/// The editor's global option values, one field per option, grouped by the
+/// value's type.
+///
+/// Upstream declares these in `option_vars.h` as one `EXTERN` per option,
+/// and the transpile gave each its own cell: three hundred globals whose
+/// only shared fact -- that they are the option table's storage -- nothing
+/// stated, and which a caller could take the address of. They are one
+/// record here, behind one cell.
+///
+/// The fields are private and nothing hands out a reference to the record.
+/// A number or a boolean is copied in and out; a string is *projected*, so
+/// the borrow ends inside the reader's closure and a value that must
+/// outlive it is cloned. Either way the record is not open across a call,
+/// so a `did_set_*` callback that re-enters the editor cannot be holding
+/// the option table while it does.
+#[derive(Debug)]
+pub struct Options {
+    /// The boolean options'.
+    booleans: BoolValues,
+    /// The number options'.
+    numbers: NumberValues,
+    /// The string options' that hold a string.
+    strings: StringValues,
+    /// The "func"/"expr" options', which hold a [`Callback`].
+    callbacks: CallbackValues,
+}
+
+/// The one cell. Seeded with each field's zero -- a string option owns
+/// nothing until startup installs the table's defaults through
+/// `crate::option::set_init_1`, and may not be read until then (see
+/// [`StrOpt`]).
+static OPTIONS: GlobalCell<Options> = GlobalCell::new(Options {
+    booleans: BoolValues::ZERO,
+    numbers: NumberValues::ZERO,
+    strings: StringValues::ZERO,
+    callbacks: CallbackValues::ZERO,
+});
+
+/// The field at offset `at`, by name, for [`read_before_defaults`].
+#[cold]
+fn field_name(at: usize) -> &'static str {
+    BoolValues::field_name(at)
+        .or_else(|| NumberValues::field_name(at))
+        .or_else(|| StringValues::field_name(at))
+        .or_else(|| CallbackValues::field_name(at))
+        .unwrap_or("?")
+}
 "##;
+
+/// The groups of [`emit_vars`]' record: the child module each is declared
+/// in, the group's type, and what a file of it holds. The module's name is
+/// also the group's field of `Options`. A callback option is declared a
+/// string but holds a `Callback`, so it is a group of its own.
+const VAR_GROUPS: [(&str, &str, &str); 4] = [
+    (
+        "booleans",
+        "BoolValues",
+        "The boolean options' global values.",
+    ),
+    (
+        "numbers",
+        "NumberValues",
+        "The number options' global values.",
+    ),
+    (
+        "strings",
+        "StringValues",
+        "The string options' global values.",
+    ),
+    (
+        "callbacks",
+        "CallbackValues",
+        "The \"func\"/\"expr\" options' global values, each a `Callback`.",
+    ),
+];
 
 /// The record of global option values: one field, one selector and one pair
 /// of accessors per option whose row names a variable.
 ///
-/// The whole thing is one `options!` invocation, so it is emitted as one
-/// file rather than chunked — a macro call cannot be cut in half.
-fn emit_vars(out: &mut String, opts: &[Opt]) {
+/// `out` gets the record's support code and the record itself; the answer
+/// is one `option_group!` invocation per [`VAR_GROUPS`] row, in its order,
+/// each a child module of `vars`. A macro call cannot be cut in half, so a
+/// group is one file rather than chunked; the type is the cut a reader
+/// looks for, and it keeps every file well under the cap.
+fn emit_vars(out: &mut String, opts: &[Opt]) -> Vec<String> {
     out.push_str(VARS_SUPPORT.trim_start_matches('\n'));
-    out.push_str("options! {\n    struct Options {\n");
+    let mut groups: Vec<String> = VAR_GROUPS
+        .iter()
+        .map(|(slot, ty, _)| format!("option_group! {{\n    struct {ty} in {slot} {{\n"))
+        .collect();
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     for o in opts {
         let Some(var) = o.varname.as_deref() else {
@@ -1411,22 +1494,26 @@ fn emit_vars(out: &mut String, opts: &[Opt]) {
         // A string option owns nothing until startup gives it a value: it is
         // upstream's NULL until then, and `StrOpt` panics on a read of it
         // (see `EMPTY_BEFORE_DEFAULTS` for the exception).
-        let (kind, ty, init) = match o.ty.as_str() {
-            _ if o.callback => ("CbOpt", "Callback", "Callback::None"),
-            "boolean" => ("BoolOpt", "bool", "false"),
-            "number" => ("NumOpt", "OptInt", "0"),
-            _ => ("StrOpt", "Option<XString>", "None"),
+        let (group, kind, ty, init) = match o.ty.as_str() {
+            _ if o.callback => (3, "CbOpt", "Callback", "Callback::None"),
+            "boolean" => (0, "BoolOpt", "bool", "false"),
+            "number" => (1, "NumOpt", "OptInt", "0"),
+            _ => (2, "StrOpt", "Option<XString>", "None"),
         };
-        writeln!(out, "        /// `'{}'`.", o.full_name).unwrap();
+        let text = &mut groups[group];
+        writeln!(text, "        /// `'{}'`.", o.full_name).unwrap();
         writeln!(
-            out,
+            text,
             "        {var}: {ty} = {init}, {}: {kind};",
             var.to_uppercase()
         )
         .unwrap();
     }
-    out.push_str("    }\n}\n");
+    for text in &mut groups {
+        text.push_str("    }\n}\n");
+    }
     emit_empty_before_defaults(out, opts);
+    groups
 }
 
 /// Which record holds a local option's own copy: a buffer, one of a window's
@@ -1900,11 +1987,12 @@ pub fn generate(
         sections.push(("lookup", chunk));
     }
 
-    // The record of option values is one `options!` invocation, so it is a
-    // section of its own: the chunker splits at item boundaries and a macro
-    // call has none inside it. The driver formats every file it is handed.
+    // The record of option values is a section of its own, and each of its
+    // groups one `option_group!` invocation in a file of its own: the
+    // chunker splits at item boundaries and a macro call has none inside
+    // it. The driver formats every file it is handed.
     let mut text = String::new();
-    emit_vars(&mut text, &opts);
+    let groups = emit_vars(&mut text, &opts);
     sections.push(("vars", text));
 
     let mut text = String::new();
@@ -1966,6 +2054,13 @@ pub fn generate(
             text: format!("{}{chunk}", child_header(what, chunk)),
         });
     }
+    // `vars`' groups are its children, in a directory of their own.
+    for ((stem, _, what), group) in VAR_GROUPS.iter().zip(&groups) {
+        files.push(Emitted {
+            name: format!("vars/{stem}.rs"),
+            text: format!("{}{group}", child_header(what, group)),
+        });
+    }
     for (n, rows) in parts.iter().enumerate() {
         let mut body = format!(
             "/// This file's run of the option table, spliced in by the parent.\n\
@@ -1987,7 +2082,9 @@ pub fn generate(
 
     let mut out = String::from(HEADER);
     out.push('\n');
-    for file in &files {
+    // A file in a subdirectory is a child of the module that names it.
+    let top = || files.iter().filter(|file| !file.name.contains('/'));
+    for file in top() {
         let stem = file.name.strip_suffix(".rs").unwrap();
         // `vars` is named from outside (`crate::options::vars`); the rest are
         // chunks this module splices back together.
@@ -1995,7 +2092,7 @@ pub fn generate(
         writeln!(out, "{vis}mod {stem};").unwrap();
     }
     out.push('\n');
-    for file in &files {
+    for file in top() {
         let stem = file.name.strip_suffix(".rs").unwrap();
         // `scope`'s ladder answers in `crate::option`'s own types, which
         // are the crate's, not the API's.
