@@ -276,9 +276,11 @@ pub fn buf_ensure_loaded(buffer: Buf) -> bool {
         // already open (common case)
         return true;
     }
+    let bufref = BufRef::of(buffer);
     // Make sure the buffer is in a window. Reading nothing is no failure.
     let status = buffer.run_in(|| open_buffer_inner(false, None, ReadFlags::NONE));
-    status.is_ok()
+    // Autocommands may have wiped out or unloaded the buffer (#42443).
+    status.is_ok() && bufref.valid() && buffer.ml().ml_mfp.is_some()
 }
 
 /// Open the current buffer: open the memfile and read the file into memory.
