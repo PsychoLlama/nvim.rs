@@ -475,15 +475,9 @@ pub(crate) fn with_byte_cells<R>(f: impl FnOnce(ByteCells<'_>) -> R) -> R {
     f(ByteCells(unprintable_width(), core::marker::PhantomData))
 }
 
-/// The display width of character `c`. A negative code costs two cells more
-/// for its `~@` prefix.
+/// The display width of character `c`. Special keys are not characters:
+/// they are a `Key`, sized by whoever shows their name.
 pub fn char2cells(c: Codepoint) -> c_int {
-    if c < 0 {
-        // Upstream's `K_SECOND(c)`; its `K_SPECIAL` and NUL arms are for
-        // codes that are not negative, so only the termcap byte is left.
-        let second = c.get().wrapping_neg().to_le_bytes()[0];
-        return char2cells(Codepoint::from(second)) + 2;
-    }
     match c.as_byte() {
         Some(byte) if byte < 0x80 => table_cells(byte),
         _ => utf_char2cells(c),

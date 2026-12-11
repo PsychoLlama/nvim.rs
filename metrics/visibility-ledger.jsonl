@@ -344,6 +344,7 @@
 {"path":"neovim::path::ONE_FILE_MISSING","kind":"const","file":"crates/nvim/src/path/mod.rs","tests":["crates/nvim/tests/unit/path.rs"]}
 {"path":"neovim::path::append_path","kind":"fn","file":"crates/nvim/src/path/mod.rs","tests":["crates/nvim/tests/unit/path.rs"]}
 {"path":"neovim::path::invocation_path_tail","kind":"fn","file":"crates/nvim/src/path/names.rs","tests":["crates/nvim/tests/unit/path.rs"]}
+{"path":"neovim::path::invocation_program_name","kind":"fn","file":"crates/nvim/src/path/names.rs","tests":["crates/nvim/tests/unit/path.rs"]}
 {"path":"neovim::path::next_component_index","kind":"fn","file":"crates/nvim/src/path/names.rs","tests":["crates/nvim/tests/unit/path.rs"]}
 {"path":"neovim::path::path_fix_case","kind":"fn","file":"crates/nvim/src/path/compare.rs","tests":["crates/nvim/tests/unit/path.rs"]}
 {"path":"neovim::path::path_fnamecmp","kind":"fn","file":"crates/nvim/src/path/names.rs","tests":["crates/nvim/tests/unit/path.rs"]}
