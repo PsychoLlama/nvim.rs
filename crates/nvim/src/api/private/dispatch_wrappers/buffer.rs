@@ -82,8 +82,8 @@ pub fn handle_nvim_buf_del_keymap(channel_id: uint64_t, args: Array) -> Result<O
         line!(),
         channel_id,
     );
-    if args.len() != 3 {
-        return Err(wrong_arity(3, args.len()));
+    if args.len() < 3 || args.len() > 4 {
+        return Err(wrong_arity_range(3, 4, args.len()));
     }
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_BUFFER) else {
         return Err(wrong_type(1, c"nvim_buf_del_keymap", c"Buffer"));
@@ -94,7 +94,18 @@ pub fn handle_nvim_buf_del_keymap(channel_id: uint64_t, args: Array) -> Result<O
     let Some(arg_3) = as_string(args[2].take()) else {
         return Err(wrong_type(3, c"nvim_buf_del_keymap", c"String"));
     };
-    nvim_buf_del_keymap(channel_id, arg_1, arg_2, arg_3)?;
+    let mut arg_4: KeyDict_keymap_del = if args.len() > 3 {
+        match read_keydict(args[3].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(4, c"nvim_buf_del_keymap", c"Dict(keymap_del) *"));
+            }
+        }
+    } else {
+        KeyDict_keymap_del::default()
+    };
+    nvim_buf_del_keymap(channel_id, arg_1, arg_2, arg_3, &mut arg_4)?;
     Ok(Object::Nil)
 }
 

@@ -120,6 +120,25 @@ impl KeySet for KeyDict_keymap {
     }
 }
 
+impl KeySet for KeyDict_keymap_del {
+    fn fields(&self) -> &'static [KeyField] {
+        const FIELDS: &[KeyField] = &[KeyField::new(c"lhs", FieldKind::Boolean)];
+        FIELDS
+    }
+    fn find(&self, key: &[u8]) -> Option<usize> {
+        Some(match key {
+            b"lhs" => 0,
+            _ => return None,
+        })
+    }
+    fn slot(&mut self, index: usize) -> Slot<'_> {
+        match index {
+            0 => Slot::Boolean(&mut self.lhs),
+            _ => unreachable!("KeyDict_keymap_del has 1 fields, not {index}"),
+        }
+    }
+}
+
 impl KeySet for KeyDict_ns_opts {
     fn fields(&self) -> &'static [KeyField] {
         const FIELDS: &[KeyField] = &[KeyField::new(c"wins", FieldKind::Array)];

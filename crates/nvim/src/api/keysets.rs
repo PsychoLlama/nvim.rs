@@ -323,6 +323,10 @@ pub struct KeyDict_keymap {
     pub replace_keycodes: Option<Boolean>,
 }
 #[derive(Default, Debug)]
+pub struct KeyDict_keymap_del {
+    pub lhs: Option<Boolean>,
+}
+#[derive(Default, Debug)]
 pub struct KeyDict_ns_opts {
     pub wins: Option<Array>,
 }

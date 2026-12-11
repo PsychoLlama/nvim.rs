@@ -177,13 +177,14 @@ pub fn f_mapset(args: &[TypVal], _result: &mut TypVal, _fptr: EvalFuncData) {
 /// `nvim_set_keymap`, `nvim_del_keymap` and their `buf_` variants.
 ///
 /// `buffer` is a buffer handle, 0 for the current buffer, or -1 for "all
-/// buffers", i.e. the global tables.  `is_unmap` removes the mapping matching
-/// `lhs` instead of adding one.
+/// buffers", i.e. the global tables.  `maptype` is `MAPTYPE_MAP` to set a
+/// mapping, `MAPTYPE_UNMAP` to remove the one matching `lhs` (or whose RHS is
+/// `lhs`), or `MAPTYPE_UNMAP_LHS` to match `lhs` only.
 #[allow(clippy::too_many_arguments)] // the API dispatcher's own signature
 pub fn modify_keymap(
     channel_id: uint64_t,
     mut buffer: BufferHandle,
-    is_unmap: bool,
+    maptype: c_int,
     mode: ApiString,
     lhs: ApiString,
     rhs: ApiString,
@@ -228,7 +229,7 @@ pub fn modify_keymap(
     let made = install_keymap(
         &mut parsed_args,
         lua_funcref,
-        is_unmap,
+        maptype,
         &mode,
         &lhs,
         &rhs,
@@ -252,7 +253,7 @@ pub fn modify_keymap(
 fn install_keymap(
     parsed_args: &mut MapArguments,
     lua_funcref: LuaRef,
-    is_unmap: bool,
+    maptype: c_int,
     mode: &ApiString,
     lhs: &ApiString,
     rhs: &ApiString,
@@ -294,6 +295,7 @@ fn install_keymap(
         return Err(Error::validation(c"Invalid (empty) LHS"));
     }
 
+    let is_unmap = maptype == MAPTYPE_UNMAP || maptype == MAPTYPE_UNMAP_LHS;
     let is_noremap = parsed_args.noremap;
     debug_assert!(!(is_unmap && is_noremap));
 
@@ -321,12 +323,10 @@ fn install_keymap(
     }
 
     // buf_do_map() reads noremap/unmap as its own argument.
-    let maptype_val = if is_unmap {
-        MAPTYPE_UNMAP
-    } else if is_noremap {
+    let maptype_val = if maptype == MAPTYPE_MAP && is_noremap {
         MAPTYPE_NOREMAP
     } else {
-        MAPTYPE_MAP
+        maptype
     };
 
     let Err(refused) = buf_do_map(maptype_val, parsed_args, mode_val, is_abbrev, target_buf) else {

@@ -80,7 +80,7 @@ pub(crate) static BINDINGS: [Binding; 184] = [
     )
     .at_least(3),
     Binding::deferred::<26>(c"nvim_buf_del_extmark", 3, 1, convert_nvim_buf_del_extmark),
-    Binding::deferred::<27>(c"nvim_buf_del_keymap", 3, 0, convert_nvim_buf_del_keymap),
+    Binding::deferred::<27>(c"nvim_buf_del_keymap", 4, 0, convert_nvim_buf_del_keymap).at_least(3),
     Binding::deferred::<28>(c"nvim_buf_del_mark", 2, 1, convert_nvim_buf_del_mark),
     Binding::deferred::<29>(
         c"nvim_buf_del_user_command",
@@ -192,7 +192,7 @@ pub(crate) static BINDINGS: [Binding; 184] = [
         0,
         convert_nvim_del_current_line,
     ),
-    Binding::deferred::<73>(c"nvim_del_keymap", 2, 0, convert_nvim_del_keymap),
+    Binding::deferred::<73>(c"nvim_del_keymap", 3, 0, convert_nvim_del_keymap).at_least(2),
     Binding::deferred::<74>(c"nvim_del_mark", 1, 1, convert_nvim_del_mark),
     Binding::deferred::<75>(
         c"nvim_del_user_command",

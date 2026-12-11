@@ -6,7 +6,7 @@ use crate::api::deprecated::{buffer_del_line, buffer_get_line, buffer_set_line};
 use crate::api::keysets::{
     KeyDict_complete_set, KeyDict_context, KeyDict_echo_opts, KeyDict_empty,
     KeyDict_eval_statusline, KeyDict_get_highlight, KeyDict_get_ns, KeyDict_highlight,
-    KeyDict_keymap, KeyDict_open_term, KeyDict_redraw, KeyDict_runtime,
+    KeyDict_keymap, KeyDict_keymap_del, KeyDict_open_term, KeyDict_redraw, KeyDict_runtime,
 };
 use crate::api::private::helpers::INTERNAL_CALL_MASK;
 use crate::api::private::helpers::{
@@ -63,7 +63,7 @@ use crate::keycodes::replace_termcodes;
 use crate::log::{G_STATS, LOGLVL_DBG};
 use crate::lua::executor::{nlua_exec, nlua_get_global_ref_count, nlua_is_deferred_safe};
 use crate::lua::state::TSLUA_QUERY_PARSE_COUNT;
-use crate::mapping::{keymap_array, modify_keymap};
+use crate::mapping::{MAPTYPE_MAP, keymap_array, modify_keymap};
 use crate::mark::mark_get_global;
 use crate::mbyte::{c_cluster_len, c_cluster_schar, c_string_cells};
 use crate::memline::ml_open;

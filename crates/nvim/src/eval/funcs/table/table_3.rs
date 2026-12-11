@@ -283,7 +283,7 @@ pub(super) const PART: [EvalFuncDef; 220] = [
         BaseArg::Never,
         Some(f_getcmdscreenpos),
     ),
-    api(c"nvim_del_keymap", 2, 91),
+    api_between(c"nvim_del_keymap", 2, 3, 91),
     api(c"nvim_get_keymap", 1, 96),
     api(c"nvim_get_option", 1, 97),
     builtin(
@@ -455,7 +455,7 @@ pub(super) const PART: [EvalFuncDef; 220] = [
     api(c"nvim_get_hl_by_name", 2, 179),
     api(c"nvim_set_hl_ns_fast", 1, 180),
     api(c"nvim_buf_line_count", 1, 181),
-    api(c"nvim_buf_del_keymap", 3, 182),
+    api_between(c"nvim_buf_del_keymap", 3, 4, 182),
     api(c"nvim_buf_get_keymap", 2, 183),
     api_between(c"nvim_buf_set_keymap", 4, 5, 184),
     api(c"nvim_win_get_height", 1, 185),

@@ -213,11 +213,24 @@ pub fn nvim_set_keymap(
 ) -> Result<(), Error> {
     // `-1` is the API's "every buffer" spelling of the buffer argument.
     let all_buffers: BufferHandle = Handle::new(-1);
-    modify_keymap(channel_id, all_buffers, false, mode, lhs, rhs, Some(opts))
+    modify_keymap(
+        channel_id,
+        all_buffers,
+        MAPTYPE_MAP,
+        mode,
+        lhs,
+        rhs,
+        Some(opts),
+    )
 }
 
-pub fn nvim_del_keymap(channel_id: uint64_t, mode: ApiString, lhs: ApiString) -> Result<(), Error> {
-    nvim_buf_del_keymap(channel_id, Handle::new(-1), mode, lhs)
+pub fn nvim_del_keymap(
+    channel_id: uint64_t,
+    mode: ApiString,
+    lhs: ApiString,
+    opts: &mut KeyDict_keymap_del,
+) -> Result<(), Error> {
+    nvim_buf_del_keymap(channel_id, Handle::new(-1), mode, lhs, opts)
 }
 
 pub fn nvim_select_popupmenu_item(

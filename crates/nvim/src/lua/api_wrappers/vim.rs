@@ -247,10 +247,14 @@ pub(super) fn convert_nvim_del_current_line(
 /// The Lua binding for `nvim_del_keymap`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_del_keymap(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
+    let mut arg_3 = KeyDict_keymap_del::default();
+    if stack.top() == At::arg(3) {
+        pop_keydict(stack, &mut arg_3, blame)?;
+    }
     let arg_2 = pop_string(stack).inspect_err(|_| *blame = Some(c"lhs"))?;
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"mode"))?;
     let _active = ActiveState::enter(stack);
-    nvim_del_keymap(LUA_INTERNAL_CALL, arg_1, arg_2)?;
+    nvim_del_keymap(LUA_INTERNAL_CALL, arg_1, arg_2, &mut arg_3)?;
     Ok(())
 }
 

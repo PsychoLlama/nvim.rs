@@ -51,11 +51,15 @@ pub(super) fn convert_nvim_buf_del_keymap(
     stack: &mut Stack,
     blame: &mut Blame,
 ) -> Result<(), Error> {
+    let mut arg_4 = KeyDict_keymap_del::default();
+    if stack.top() == At::arg(4) {
+        pop_keydict(stack, &mut arg_4, blame)?;
+    }
     let arg_3 = pop_string(stack).inspect_err(|_| *blame = Some(c"lhs"))?;
     let arg_2 = pop_string(stack).inspect_err(|_| *blame = Some(c"mode"))?;
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let _active = ActiveState::enter(stack);
-    nvim_buf_del_keymap(LUA_INTERNAL_CALL, arg_1, arg_2, arg_3)?;
+    nvim_buf_del_keymap(LUA_INTERNAL_CALL, arg_1, arg_2, arg_3, &mut arg_4)?;
     Ok(())
 }
 

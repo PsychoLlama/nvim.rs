@@ -525,8 +525,8 @@ pub fn handle_nvim_del_keymap(channel_id: uint64_t, args: Array) -> Result<Objec
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.len() < 2 || args.len() > 3 {
+        return Err(wrong_arity_range(2, 3, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_del_keymap", c"String"));
@@ -534,7 +534,18 @@ pub fn handle_nvim_del_keymap(channel_id: uint64_t, args: Array) -> Result<Objec
     let Some(arg_2) = as_string(args[1].take()) else {
         return Err(wrong_type(2, c"nvim_del_keymap", c"String"));
     };
-    nvim_del_keymap(channel_id, arg_1, arg_2)?;
+    let mut arg_3: KeyDict_keymap_del = if args.len() > 2 {
+        match read_keydict(args[2].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(3, c"nvim_del_keymap", c"Dict(keymap_del) *"));
+            }
+        }
+    } else {
+        KeyDict_keymap_del::default()
+    };
+    nvim_del_keymap(channel_id, arg_1, arg_2, &mut arg_3)?;
     Ok(Object::Nil)
 }
 
@@ -946,36 +957,5 @@ pub fn handle_nvim_get_hl_id_by_name(channel_id: uint64_t, args: Array) -> Resul
         return Err(wrong_type(1, c"nvim_get_hl_id_by_name", c"String"));
     };
     let rv = nvim_get_hl_id_by_name(arg_1);
-    Ok(Object::Integer(rv))
-}
-
-/// The msgpack-RPC dispatch wrapper for `nvim_get_hl_ns`.
-///
-/// Decodes the argument array against the signature, answers `Err` if
-/// the arity or a type is wrong, and encodes the answer as an
-/// `Object`.
-pub fn handle_nvim_get_hl_ns(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
-    let mut args = args;
-    log_invoke(
-        c"handle_nvim_get_hl_ns",
-        c"nvim_get_hl_ns",
-        line!(),
-        channel_id,
-    );
-    if args.len() > 1 {
-        return Err(wrong_arity_range(0, 1, args.len()));
-    }
-    let mut arg_1: KeyDict_get_ns = if !args.is_empty() {
-        match read_keydict(args[0].take()) {
-            KeySetArg::Read(v) => v,
-            KeySetArg::Refused(e) => return Err(e),
-            KeySetArg::WrongType => {
-                return Err(wrong_type(1, c"nvim_get_hl_ns", c"Dict(get_ns) *"));
-            }
-        }
-    } else {
-        KeyDict_get_ns::default()
-    };
-    let rv = nvim_get_hl_ns(&mut arg_1)?;
     Ok(Object::Integer(rv))
 }

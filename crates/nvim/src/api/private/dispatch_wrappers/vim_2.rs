@@ -7,6 +7,37 @@
 
 use super::*;
 
+/// The msgpack-RPC dispatch wrapper for `nvim_get_hl_ns`.
+///
+/// Decodes the argument array against the signature, answers `Err` if
+/// the arity or a type is wrong, and encodes the answer as an
+/// `Object`.
+pub fn handle_nvim_get_hl_ns(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
+    let mut args = args;
+    log_invoke(
+        c"handle_nvim_get_hl_ns",
+        c"nvim_get_hl_ns",
+        line!(),
+        channel_id,
+    );
+    if args.len() > 1 {
+        return Err(wrong_arity_range(0, 1, args.len()));
+    }
+    let mut arg_1: KeyDict_get_ns = if !args.is_empty() {
+        match read_keydict(args[0].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(1, c"nvim_get_hl_ns", c"Dict(get_ns) *"));
+            }
+        }
+    } else {
+        KeyDict_get_ns::default()
+    };
+    let rv = nvim_get_hl_ns(&mut arg_1)?;
+    Ok(Object::Integer(rv))
+}
+
 /// The msgpack-RPC dispatch wrapper for `nvim_get_keymap`.
 ///
 /// Decodes the argument array against the signature, answers `Err` if

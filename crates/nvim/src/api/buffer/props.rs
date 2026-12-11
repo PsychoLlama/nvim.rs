@@ -46,7 +46,7 @@ pub fn nvim_buf_set_keymap(
     rhs: ApiString,
     opts: &mut KeyDict_keymap,
 ) -> Result<(), Error> {
-    modify_keymap(channel_id, buf, false, mode, lhs, rhs, Some(opts))
+    modify_keymap(channel_id, buf, MAPTYPE_MAP, mode, lhs, rhs, Some(opts))
 }
 
 pub fn nvim_buf_del_keymap(
@@ -54,9 +54,17 @@ pub fn nvim_buf_del_keymap(
     buf: BufferHandle,
     mode: ApiString,
     lhs: ApiString,
+    opts: &mut KeyDict_keymap_del,
 ) -> Result<(), Error> {
     let rhs: ApiString = ApiString::from_cstr(c"");
-    modify_keymap(channel_id, buf, true, mode, lhs, rhs, None)
+    // `lhs` matches the left-hand side only, never a mapping whose RHS is
+    // `lhs`.
+    let maptype = if opts.lhs.unwrap_or(false) {
+        MAPTYPE_UNMAP_LHS
+    } else {
+        MAPTYPE_UNMAP
+    };
+    modify_keymap(channel_id, buf, maptype, mode, lhs, rhs, None)
 }
 
 pub fn nvim_buf_set_var(buf: BufferHandle, name: ApiString, value: Object) -> Result<(), Error> {

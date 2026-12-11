@@ -16,11 +16,13 @@ use crate::extmark::{BCount, extmark_splice};
 use luajit::ffi::LUA_NOREF;
 
 use crate::lua::executor::nlua_call_ref_reporting;
-use crate::mapping::{keymap_array, modify_keymap};
+use crate::mapping::{MAPTYPE_MAP, MAPTYPE_UNMAP, MAPTYPE_UNMAP_LHS, keymap_array, modify_keymap};
 use crate::mark::{mark_adjust_buf, mark_get};
 use crate::memline::{ml_append_buf_terminated, ml_delete_buf, ml_get_buf_len, ml_replace_buf_now};
 
-use crate::api::keysets::{KeyDict_buf_attach, KeyDict_buf_delete, KeyDict_empty, KeyDict_keymap};
+use crate::api::keysets::{
+    KeyDict_buf_attach, KeyDict_buf_delete, KeyDict_empty, KeyDict_keymap, KeyDict_keymap_del,
+};
 use crate::r#move::{changed_cline_bef_curs, invalidate_botline_win, update_topline};
 use crate::ops::get_region_bytecount;
 use crate::option::vars::{P_ACD, p_acd};
