@@ -21,12 +21,15 @@ use crate::charset::Str2NrBases;
 use crate::charset::skip;
 use crate::charset::{str2nr_in, trans_characters_in};
 use crate::cstr;
+use crate::cursor_shape::{SHAPE_CURSOR, parse_shape_opt};
 use crate::keycodes::ParseFlags;
 use crate::keycodes::{SpecialKey, parse_key};
 use crate::memory::{ThinCString, XString};
 use crate::option::defs::{OPT_VAL_TYPE_BOOLEAN, OPT_VAL_TYPE_NUMBER};
 use crate::optionstr::OptString;
 use crate::types::CmdIdx;
+use crate::window::{last_status, win_new_screen_rows};
+use crate::winfloat::win_float_update_statusline;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
 
@@ -489,6 +492,17 @@ fn show_one(opt_idx: OptIndex, opt_flags: OptionSetFlags, varp: OptSlot, did_sho
     }
 }
 
+/// Repair the UI state `:set all&` leaves stale: the defaults go in
+/// without their `did_set` callbacks (replaying those is order-dependent
+/// and assumes an old value to move from), so the cursor shape, the
+/// statusline and the screen rows they derive are patched here.
+fn didset_options_all() {
+    parse_shape_opt(SHAPE_CURSOR).expect("the default 'guicursor' parses");
+    last_status(false);
+    win_float_update_statusline();
+    win_new_screen_rows();
+}
+
 /// The whole of a `:set` command line: a list of arguments, `all`, `all&`,
 /// or nothing at all.
 ///
@@ -513,6 +527,7 @@ pub(crate) fn do_set(arg: &[u8], opt_flags: OptionSetFlags) -> Result<(), Failed
             if at(arg, p) == b'&' {
                 p += 1;
                 set_options_default(opt_flags);
+                didset_options_all();
                 didset_options();
                 didset_options2();
                 ui_refresh_options();
