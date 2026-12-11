@@ -6,8 +6,8 @@
     "sha256": "279f3f67a24bb9921fe999ca6cd5e332fade8d515873ef9ba054b70e70a31d9e"
   },
   "LUAJIT": {
-    "url": "https://github.com/luajit/luajit/archive/fbb36bb6bfa88716a47c58bcf9ce9f2ef752abac.tar.gz",
-    "sha256": "e60cd2f3057aa39d33d1c895a20087ab54494d9a1ca45aa488ff0378af42df48"
+    "url": "https://github.com/luajit/luajit/archive/b82d612fe6d4d9901e63cb9fb9d7ddd201b03180.tar.gz",
+    "sha256": "f3d3ac2702e8fac5e7db30d8ac8092e5180113f769d6f5ae0ac88d1f79c2ae9e"
   },
   "LUV": {
     "url": "https://github.com/luvit/luv/archive/1.52.1-0.tar.gz",
