@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the Lua test harness (functional tests, benchmarks) against the cargo
 # build. Replaces the deleted cmake/RunTests.cmake: same environment sandbox,
-# same `nvim -ll test/runner.lua` invocation.
+# same `nvim -l test/runner.lua` invocation.
 #
 # Usage: run-tests.sh <functional|benchmark> [harness args...] [spec paths...]
 #
@@ -278,7 +278,7 @@ export SHELL=sh                # tests assume POSIX sh #24941 #6172
 
 cd "$xdg"
 status=0
-"$NVIM_PRG" -ll "$root/test/runner.lua" -v \
+"$NVIM_PRG" -l "$root/test/runner.lua" -v \
   --helper="$root/test/$test_type/preload.lua" \
   --lpath="$root/crates/nvim/src/?.lua" \
   --lpath="$root/runtime/lua/?.lua" \

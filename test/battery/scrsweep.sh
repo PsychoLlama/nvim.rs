@@ -5,7 +5,7 @@
 #
 # Reproduces run-tests.sh's sandbox (XDG dirs, a SHORT $TMPDIR — nvim's server
 # sockets live there and sun_path caps at ~107 bytes) and runs scrsweep.lua
-# through `nvim -ll`. The binary under test is the *child* nvim ($NVIM_PRG);
+# through `nvim -l`. The binary under test is the *child* nvim ($NVIM_PRG);
 # the host that runs the Lua is the same binary, which is fine because the
 # host only speaks RPC.
 #
@@ -130,7 +130,7 @@ HISTFILE=/dev/null \
 SHELL=sh \
 SYSTEM_NAME=$(uname -s) \
   timeout -k 5 "${SCRSWEEP_TIMEOUT:-180}" \
-  "$nvim_bin" -ll "$here/scrsweep.lua" "$outdir" "$label"
+  "$nvim_bin" -l "$here/scrsweep.lua" "$outdir" "$label"
 rc=$?
 # A clean run is ~5 s. The timeout is not belt-and-braces: a mutant that makes
 # a decoration provider throw on every redraw wedges the child nvim and the

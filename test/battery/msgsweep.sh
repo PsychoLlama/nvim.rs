@@ -14,7 +14,7 @@
 # and the UI specs, and the work after it moves every message's bytes from
 # raw C strings to slices.
 #
-# THE HARNESS IS SCRSWEEP'S: `-ll` runs msgsweep.lua, which drives children
+# THE HARNESS IS SCRSWEEP'S: `-l` runs msgsweep.lua, which drives children
 # through the functional suite's `testnvim` + `ui/screen` (a real UI client,
 # so the hit-enter and more prompts, truncation and 'cmdheight' are real).
 # The suite's default `--cmd` set applies (`nomore`, `shortmess+=IS`, the
@@ -74,7 +74,7 @@ HISTFILE=/dev/null \
 SHELL=sh \
 SYSTEM_NAME=$(uname -s) \
   timeout -k 5 "${MSGSWEEP_TIMEOUT:-300}" \
-  "$nvim_bin" -ll "$here/msgsweep.lua" "$outdir" "$label"
+  "$nvim_bin" -l "$here/msgsweep.lua" "$outdir" "$label"
 rc=$?
 if [ "$rc" -ge 124 ]; then
   echo "msgsweep $label: TIMED OUT after ${MSGSWEEP_TIMEOUT:-300}s" >&2
