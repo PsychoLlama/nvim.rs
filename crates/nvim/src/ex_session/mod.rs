@@ -422,6 +422,9 @@ pub(crate) fn ex_mkrc(excmd: &mut ExArg) {
 
     if let Ok(file) = create_exfile(fname, excmd.forceit) {
         let mut out = SessionFile::new(file);
+        if cmdidx == CmdIdx::mksession {
+            fire_autocmds(AutoEvent::SessionWritePre, false, Buf::current_or_none());
+        }
         let written = write_rc(&mut out, excmd, fname, view_session, using_vdir);
         // The close answers a write error the buffering hid, and must run
         // whether or not anything failed above.
@@ -435,7 +438,9 @@ pub(crate) fn ex_mkrc(excmd: &mut ExArg) {
             }
         }
     }
-    fire_autocmds(AutoEvent::SessionWritePost, false, Buf::current_or_none());
+    if cmdidx == CmdIdx::mksession {
+        fire_autocmds(AutoEvent::SessionWritePost, false, Buf::current_or_none());
+    }
 }
 
 /// The body of [`ex_mkrc`] once the file is open: `Err` when anything
@@ -494,8 +499,9 @@ fn write_rc(
         if NO_HLSEARCH.get() {
             failed |= out.line(c"nohlsearch").is_err();
         }
-        failed |= out.line(c"doautoall SessionLoadPost").is_err();
+        // Only a session announces itself to the one who loads it.
         if cmdidx == CmdIdx::mksession {
+            failed |= out.line(c"doautoall SessionLoadPost").is_err();
             failed |= out.line(c"unlet SessionLoad").is_err();
         }
     }

@@ -374,7 +374,6 @@ fn a_view_keeps_folds_and_the_cursor() {
             "normal! 01|",
             "let &g:so = s:so_save | let &g:siso = s:siso_save",
             "set hlsearch",
-            "doautoall SessionLoadPost",
             "\" vim: set ft=vim :",
         ]
     );

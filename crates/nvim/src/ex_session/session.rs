@@ -221,7 +221,6 @@ fn put_tabs(out: &mut SessionFile, restore_height_width: &mut bool) -> Written {
         }
     }
 
-    let mut restore_size = true;
     let mut cur_arg_idx = 0;
     let mut next_arg_idx = 0;
     // The one window whose file `makeopens` already `:edit`ed, so that
@@ -280,8 +279,9 @@ fn put_tabs(out: &mut SessionFile, restore_height_width: &mut bool) -> Written {
             out.line(c"let &splitright = s:save_splitright")?;
         }
 
-        // Can the window sizes be restored -- that is, was no window
-        // omitted? And which window number is the current one?
+        // Can this tab page's window sizes be restored -- that is, was no
+        // window of it omitted? And which window number is the current one?
+        let mut restore_size = true;
         let mut nr = 0;
         let mut cnr = 1;
         for window in windows_in_tab(tab) {
