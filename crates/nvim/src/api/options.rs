@@ -28,7 +28,8 @@ use crate::option::{
     OP_ADDING, OP_NONE, OP_PREPENDING, OP_REMOVING, OPT_FLAG_COLON, OPT_FLAG_COMMA,
     OPT_FLAG_FLAG_LIST, OPT_FLAG_NO_DUP, OPT_SCOPE_BUF, OPT_SCOPE_GLOBAL, OPT_SCOPE_TAB,
     OPT_SCOPE_WIN, SetOp, escape_option_str_cmdline, get_option, get_varp_from, merge_option_value,
-    option_has_type, slot_value, split_option_part, validate_and_prepare_option_value,
+    option_has_type, option_is_global_local, slot_value, split_option_part,
+    validate_and_prepare_option_value,
 };
 use crate::options::{
     OPT_BUFHIDDEN, OPT_BUFTYPE, OPT_CMDHEIGHT, OPT_INVALID, OPT_WILDCHAR, OPT_WILDCHARM,
@@ -604,11 +605,18 @@ pub fn nvim_set_option_value(
     }
 
     if target.dry_run {
+        // nil on a global-local option would unset its local value, which
+        // upstream carries as its `Unset` object and answers as nil; the
+        // validation here turns it into the per-type sentinel.
+        let unsets_local = merged.is_nil() && option_is_global_local(opt_idx);
         let mut args = OptSet::new(opt_idx, opt_flags, merged);
         (args.os_buf, args.os_win) = (buf, win);
         let vetted = validate_and_prepare_option_value(&mut args);
         merged = args.os_newval;
         vetted.map_err(|errmsg| Error::exception(&errmsg.to_cstring()))?;
+        if unsets_local {
+            merged = OptVal::Nil;
+        }
     } else if let Some(tab) = target.tab.filter(|tab| !tab.is_current()) {
         // Another tab page keeps its 'cmdheight' until it is entered, and
         // entering it is what applies it.
