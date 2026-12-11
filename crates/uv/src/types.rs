@@ -73,6 +73,7 @@ pub type uv_connect_cb = Option<unsafe extern "C" fn(*mut uv_connect_t, ::core::
 pub struct uv_connect_s {
     pub data: *mut ::core::ffi::c_void,
     pub type_0: uv_req_type,
+    /// `reserved[5]` + Unix's one-word `UV_REQ_PRIVATE_FIELDS` (libuv 1.53).
     pub reserved: [*mut ::core::ffi::c_void; 6],
     pub cb: uv_connect_cb,
     pub handle: *mut uv_stream_t,
@@ -98,6 +99,7 @@ pub type uv_fs_cb = Option<unsafe extern "C" fn(*mut uv_fs_t) -> ()>;
 pub struct uv_fs_s {
     pub data: *mut ::core::ffi::c_void,
     pub type_0: uv_req_type,
+    /// `reserved[5]` + Unix's one-word `UV_REQ_PRIVATE_FIELDS` (libuv 1.53).
     pub reserved: [*mut ::core::ffi::c_void; 6],
     pub fs_type: uv_fs_type,
     pub loop_0: *mut uv_loop_t,
@@ -129,6 +131,7 @@ pub type uv_getaddrinfo_cb =
 pub struct uv_getaddrinfo_s {
     pub data: *mut ::core::ffi::c_void,
     pub type_0: uv_req_type,
+    /// `reserved[5]` + Unix's one-word `UV_REQ_PRIVATE_FIELDS` (libuv 1.53).
     pub reserved: [*mut ::core::ffi::c_void; 6],
     pub loop_0: *mut uv_loop_t,
     pub work_req: uv__work,
@@ -368,6 +371,7 @@ pub type uv_random_cb = Option<
 pub struct uv_random_s {
     pub data: *mut ::core::ffi::c_void,
     pub type_0: uv_req_type,
+    /// `reserved[5]` + Unix's one-word `UV_REQ_PRIVATE_FIELDS` (libuv 1.53).
     pub reserved: [*mut ::core::ffi::c_void; 6],
     pub loop_0: *mut uv_loop_t,
     pub status: ::core::ffi::c_int,
@@ -394,6 +398,7 @@ pub type uv_shutdown_cb =
 pub struct uv_shutdown_s {
     pub data: *mut ::core::ffi::c_void,
     pub type_0: uv_req_type,
+    /// `reserved[5]` + Unix's one-word `UV_REQ_PRIVATE_FIELDS` (libuv 1.53).
     pub reserved: [*mut ::core::ffi::c_void; 6],
     pub handle: *mut uv_stream_t,
     pub cb: uv_shutdown_cb,
@@ -616,6 +621,7 @@ pub type uv_write_cb = Option<unsafe extern "C" fn(*mut uv_write_t, ::core::ffi:
 pub struct uv_write_s {
     pub data: *mut ::core::ffi::c_void,
     pub type_0: uv_req_type,
+    /// `reserved[5]` + Unix's one-word `UV_REQ_PRIVATE_FIELDS` (libuv 1.53).
     pub reserved: [*mut ::core::ffi::c_void; 6],
     pub cb: uv_write_cb,
     pub send_handle: *mut uv_stream_t,

@@ -2,8 +2,8 @@
   "_comment": "Canonical manifest for neovim's bundled C dependencies. Nix is the source of truth for what gets fetched; `nix/deps.nix` feeds these tarballs to cmake.deps offline, and the `deps-in-sync` flake check asserts these entries agree with `cmake.deps/deps.txt`. Keys are the cmake ExternalProject names (uppercased, matching the `<NAME>_URL`/`<NAME>_SHA256` variables). sha256 is hex, exactly as it appears in deps.txt — it is what fetchurl expects.",
 
   "LIBUV": {
-    "url": "https://github.com/libuv/libuv/archive/v1.52.1.tar.gz",
-    "sha256": "478baf2599bfbc882c355288c9cb6f92e0e7dda435fa04031fa5b607cf3f414c"
+    "url": "https://github.com/libuv/libuv/archive/v1.53.0.tar.gz",
+    "sha256": "279f3f67a24bb9921fe999ca6cd5e332fade8d515873ef9ba054b70e70a31d9e"
   },
   "LUAJIT": {
     "url": "https://github.com/luajit/luajit/archive/fbb36bb6bfa88716a47c58bcf9ce9f2ef752abac.tar.gz",
