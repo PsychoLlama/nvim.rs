@@ -10,8 +10,8 @@
     "sha256": "f3d3ac2702e8fac5e7db30d8ac8092e5180113f769d6f5ae0ac88d1f79c2ae9e"
   },
   "LUV": {
-    "url": "https://github.com/luvit/luv/archive/1.52.1-0.tar.gz",
-    "sha256": "e8b8774b31d24be4fcf2b021b90599ecccc8e476c61efcc59c3c10cab813a885"
+    "url": "https://github.com/luvit/luv/archive/1.53.0-1.tar.gz",
+    "sha256": "e7d7c872637560e9e9ac0cdcaad1b06c4058152fb0eb9d039f38612b183d01a7"
   },
   "LUA_COMPAT53": {
     "url": "https://github.com/lunarmodules/lua-compat-5.3/archive/v0.13.tar.gz",
