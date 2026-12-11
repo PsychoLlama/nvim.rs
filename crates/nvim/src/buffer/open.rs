@@ -19,10 +19,13 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::{augroup_exists_of, do_doautocmd};
 use crate::ex_cmds::{EcmdFlags, newlnum};
 use crate::memline::{MlFlags, ml_open};
 use crate::narrow::number_as_int;
+use crate::optionstr::OptString;
 use crate::os::fs::{S_IFMT, getperm};
+use crate::path::after_pathsep;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
@@ -448,6 +451,10 @@ fn open_buffer_inner(
         Buf::current().set_b_flags(Buf::current().b_flags() | BufFlags::READERR);
     }
 
+    if retval == Ok(Loaded::Skipped) {
+        detect_directory_filetype(old_curbuf)?;
+    }
+
     // Need to update automatic folding.  Do this before the autocommands, they
     // may use the fold info.
     invalidate_window_folds(Win::current());
@@ -476,6 +483,33 @@ fn open_buffer_inner(
         }
     });
     retval
+}
+
+/// Filetype detection for a directory buffer, which `readfile()` skips
+/// without firing `BufReadPost` (what normally runs it): so it runs from
+/// [`open_buffer`], for `FileType` to fire before its `BufEnter`. A
+/// directory's full name ends in a separator.
+///
+/// Fails when the autocommands wiped the buffer, left another one current,
+/// or aborted.
+fn detect_directory_filetype(old_curbuf: BufRef) -> Result<(), Failed> {
+    let directory_name = Buf::current()
+        .read()
+        .name
+        .full()
+        .is_some_and(|full| after_pathsep(full.to_bytes(), full.to_bytes().len()));
+    if !directory_name
+        || Buf::current().read().b_p_ft.first_byte() != 0
+        || !augroup_exists_of(c"filetypedetect")
+    {
+        return Ok(());
+    }
+    let opened = BufRef::of(Buf::current());
+    let _ = do_doautocmd(c"filetypedetect BufRead", false, None);
+    if !opened.valid() || !old_curbuf.is(Buf::current_or_none()) || aborting_now() {
+        return Err(Failed);
+    }
+    Ok(())
 }
 
 /// There MUST be a memfile, otherwise we can't do anything.  If we can't

@@ -144,13 +144,22 @@ pub fn dir_of_file_exists(fname: &[u8]) -> bool {
     cstr::with_terminated(&fname[..tail], dir_exists)
 }
 
-/// Compare two file names, honouring `'fileignorecase'`. Each ends at its
-/// end or its first NUL.
+/// Compare two file names, honouring `'fileignorecase'`: [`pathcmp`], so a
+/// trailing separator makes no difference (a directory buffer's name ends in
+/// one). Each ends at its end or its first NUL.
 ///
 /// Not exact — it knows nothing about maximum name lengths or `"../dir"`,
 /// and the file system may fold case by some other rule.
+///
+/// In a URI a trailing slash is significant, so URIs of different lengths
+/// always differ.
 pub fn path_fnamecmp(fname1: &[u8], fname2: &[u8]) -> c_int {
-    strcmp_ic_in(p_fic(), cstr::until_nul(fname1), cstr::until_nul(fname2))
+    let (a, b) = (cstr::until_nul(fname1), cstr::until_nul(fname2));
+    let is_url = |name: &[u8]| cstr::with_terminated(name, path_with_url);
+    if a.len() != b.len() && (is_url(a) || is_url(b)) {
+        return if a < b { -1 } else { 1 };
+    }
+    pathcmp(a, b, None)
 }
 
 /// [`path_fnamecmp`] over at most `len` bytes of each.

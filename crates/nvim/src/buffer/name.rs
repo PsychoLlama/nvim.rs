@@ -27,8 +27,10 @@ use crate::message::E_NOALT;
 use crate::message::emsg;
 use crate::os::cshim::gettext;
 use crate::os::fs::FileID;
-use crate::os::fs::file_id;
-use crate::path::{fix_fname, path_fnamecmp};
+use crate::os::fs::{dir_exists, file_id};
+use crate::path::{
+    after_pathsep, concat_fnames, fix_fname, past_head_index, path_fnamecmp, tail_with_sep_index,
+};
 use crate::types::{CmdModFlags, Failed, LineNr};
 use crate::winlayer::{Buf, Win, tab_windows};
 
@@ -245,10 +247,30 @@ pub fn buf_set_file_id(b: Buf) {
 /// The full form of `ffname` and the short form a buffer keeps beside it:
 /// `sfname`, or `ffname` as given when there is no short name. `None` when
 /// no name was given at all.
+///
+/// The full name of a directory ends in a path separator. When `sfname`
+/// already ends in one, its last component is not resolved, so a symbolic
+/// link's path is kept.
 pub fn fname_expand(ffname: Option<&CStr>, sfname: Option<&CStr>) -> Option<(XString, XString)> {
     // No file name given, nothing to do.
     let ffname = ffname?;
     // No short file name given, use ffname.
     let sfname = XString::from_cstr(sfname.unwrap_or(ffname));
-    Some((fix_fname(ffname), sfname))
+    let mut full = fix_fname(ffname);
+    if dir_exists(full.as_cstr()) {
+        // `fix_fname("link/")` resolves to the link's target, so the name is
+        // expanded again without its trailing separator: if `link` is a
+        // symbolic link to the directory `target`, `:edit link/` gives
+        // `.../link/`, not `.../target/`.
+        let name = sfname.as_cstr().to_bytes();
+        let end = if after_pathsep(name, name.len()) && name.len() > past_head_index(name) {
+            tail_with_sep_index(name)
+        } else {
+            name.len()
+        };
+        let unresolved = CString::new(&name[..end]).expect("a C string's prefix holds no NUL");
+        full = fix_fname(&unresolved);
+        full = concat_fnames(full.as_cstr().to_bytes(), b"", true);
+    }
+    Some((full, sfname))
 }

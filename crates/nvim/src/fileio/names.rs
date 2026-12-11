@@ -42,6 +42,9 @@ pub fn shorten_buf_fname(buffer: Buf, dirname: &[u8], force: bool) {
         .name
         .full()
         .and_then(|full| path_shorten_fname(full, dirname))
+        // A directory buffer for the current directory shortens to nothing,
+        // which would leave it unnamed: it keeps its full name instead.
+        .filter(|short| !short.is_empty())
         .map(XString::from_cstr);
     drop(held);
     match short {
