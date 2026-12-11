@@ -287,6 +287,7 @@ pub struct KeyDict_highlight {
     pub force: Option<Boolean>,
     pub update: Option<Boolean>,
     pub url: Option<ApiString>,
+    pub font: Option<ApiString>,
 }
 /// The `cterm` sub-dict of a highlight definition. An unset attribute reads
 /// as false, like every other attribute here that the caller left out.

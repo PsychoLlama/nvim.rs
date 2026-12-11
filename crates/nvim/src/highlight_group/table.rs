@@ -87,6 +87,9 @@ pub(crate) struct HlGroup {
     pub rgb_sp_idx: c_int,
     /// `blend=`, 0..=100, or -1 for unset.
     pub blend: c_int,
+    /// `font=`: an index into the font table (which outlives every
+    /// attribute-table rebuild), or -1 for unset.
+    pub font: i32,
     /// For `@nested.group`, the id of `@nested`.
     pub parent: c_int,
 }
@@ -117,6 +120,8 @@ impl HlGroup {
         rgb_bg_idx: 0,
         rgb_sp_idx: 0,
         blend: 0,
+        // Upstream's NULL `sg_font`; 0 would name a font.
+        font: -1,
         parent: 0,
     };
 
@@ -227,6 +232,7 @@ pub(crate) fn highlight_clear(id: c_int) {
             rgb_bg_idx: COLOR_IDX_NONE,
             rgb_sp_idx: COLOR_IDX_NONE,
             blend: -1,
+            font: -1,
             ..*group
         };
     });
@@ -262,6 +268,7 @@ pub(crate) fn set_hl_attr(id: c_int) {
                 -1
             },
             hl_blend: group.blend,
+            font: group.font,
             ..HLATTRS_INIT
         }
     });

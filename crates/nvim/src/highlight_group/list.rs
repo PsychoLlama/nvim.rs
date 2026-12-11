@@ -17,8 +17,8 @@ use core::ffi::{CStr, c_int};
 use crate::charset::vim_strsize_cstr;
 use crate::cmdexpand::defs::{Expand, ExpandContext};
 use crate::eval::last_set_msg;
-use crate::highlight::HlAttrFlags;
 use crate::highlight::state::{INCLUDE_DEFAULT, INCLUDE_LINK, INCLUDE_NONE};
+use crate::highlight::{HlAttrFlags, hl_get_font};
 use crate::input::state::GOT_INT;
 use crate::message::state::{MSG_COL, MSG_SILENT};
 use crate::message::{message_filtered, msg_advance, msg_clr_eos, msg_display, msg_str_hl};
@@ -175,7 +175,8 @@ pub(crate) fn highlight_list_one(id: c_int) {
     }
 
     let (mut fg, mut bg, mut sp) = ([0; 8], [0; 8], [0; 8]);
-    let pairs: [(ListValue, &CStr); 8] = [
+    let font = hl_get_font(entry.font);
+    let pairs: [(ListValue, &CStr); 9] = [
         (ListValue::Attrs(entry.cterm), c"cterm"),
         (ListValue::Number(entry.cterm_fg), c"ctermfg"),
         (ListValue::Number(entry.cterm_bg), c"ctermbg"),
@@ -184,6 +185,7 @@ pub(crate) fn highlight_list_one(id: c_int) {
         (color(entry.rgb_bg_idx, entry.rgb_bg, &mut bg), c"guibg"),
         (color(entry.rgb_sp_idx, entry.rgb_sp, &mut sp), c"guisp"),
         (ListValue::Number(entry.blend.wrapping_add(1)), c"blend"),
+        (ListValue::Text(font.as_deref()), c"font"),
     ];
 
     let mut didh = false;

@@ -84,6 +84,7 @@ pub(crate) const DEFAULT_ATTRS: HlAttrs = HlAttrs {
     cterm_bg_color: 0,
     hl_blend: -1,
     url: -1,
+    font: -1,
 };
 
 // ------------------------------------------------------------- the lifecycle

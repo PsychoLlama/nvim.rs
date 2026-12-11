@@ -148,6 +148,15 @@ pub(crate) fn set_hl_group(id: c_int, attrs: HlAttrs, dict: &KeyDict_highlight, 
             entry.blend = -1;
         }
 
+        // Kept so that `set_hl_attr` can rebuild the attribute after a table
+        // reset. `attrs.font` already holds the `update` inheritance and an
+        // explicit "NONE".
+        if attrs.font >= 0 {
+            entry.font = attrs.font;
+        } else if dict.font.is_some() || !update {
+            entry.font = -1;
+        }
+
         entry.script_ctx = CURRENT_SCTX.get();
         entry.script_ctx.sc_lnum += sourcing_lnum();
         nlua_set_sctx(&mut entry.script_ctx);

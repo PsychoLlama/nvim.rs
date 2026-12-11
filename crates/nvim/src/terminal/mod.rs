@@ -722,6 +722,7 @@ pub(crate) fn terminal_get_line_attributes(
                 cterm_bg_color: vt_bg_idx,
                 hl_blend: -1,
                 url: -1,
+                font: -1,
             };
             attr_id = hl_get_term_attr(resolved);
         }

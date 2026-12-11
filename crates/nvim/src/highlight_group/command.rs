@@ -8,7 +8,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::highlight::HlAttrFlags;
+use crate::highlight::{HlAttrFlags, hl_add_font_idx};
 use crate::option::vars::P_BG;
 use crate::semsg;
 use core::ffi::{CStr, c_int};
@@ -413,8 +413,15 @@ impl KeyLoop {
                 self.set_gui_color(key, arg);
                 Ok(())
             }
-            // Fonts, and the raw terminal codes, are ignored.
-            b"FONT" | b"START" | b"STOP" => Ok(()),
+            // Upstream's chain tests the init guard in the key's own
+            // condition, so a default `font=` for a group already given
+            // `gui=` falls through to "Illegal argument".
+            b"FONT" if !(self.init && group(self.id).set & SG_GUI.cast_signed() != 0) => {
+                self.set_font(arg);
+                Ok(())
+            }
+            // The raw terminal codes are ignored.
+            b"START" | b"STOP" => Ok(()),
             b"BLEND" => {
                 let blend = if arg == b"NONE" { -1 } else { parse_int(arg) };
                 with_group(self.id, |entry| entry.blend = blend);
@@ -424,6 +431,23 @@ impl KeyLoop {
                 key_start,
             ))),
         }
+    }
+
+    /// `font=`: the font a GUI is to draw the group in, `NONE` for none.
+    fn set_font(&mut self, arg: &[u8]) {
+        let font = if arg == b"NONE" {
+            -1
+        } else {
+            // An embedded NUL cannot reach here: the parse stopped at it.
+            let owned = [arg, b"\0"].concat();
+            CStr::from_bytes_with_nul(&owned).map_or(-1, hl_add_font_idx)
+        };
+        with_group(self.id, |entry| {
+            if !self.init {
+                entry.set |= SG_GUI.cast_signed();
+            }
+            entry.font = font;
+        });
     }
 
     /// `term=`/`cterm=`/`gui=`: a comma-separated list of attribute names.

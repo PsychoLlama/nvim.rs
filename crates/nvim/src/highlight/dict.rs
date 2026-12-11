@@ -15,7 +15,7 @@
 //! false`" has to be told from "the caller said nothing" — which is the
 //! whole reason a keyset's fields are `Option`s.
 
-use super::{HLATTRS_INIT, attr_entry_count, syn_attr2entry};
+use super::{HLATTRS_INIT, attr_entry_count, hl_add_font_idx, hl_get_font, syn_attr2entry};
 use crate::api::keysets::{KeyDict_highlight, KeyDict_highlight_cterm};
 use crate::api::private::helpers::api_dict_to_keydict;
 use crate::api::private::validate::{err_bad_value, err_expected, err_out_of_range};
@@ -26,12 +26,12 @@ use crate::message_fmt::msg_cstr;
 use crate::os::libc::{int16_t, int32_t, size_t};
 use crate::types::DictBuilder;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
-use crate::types::{ApiDict, Boolean, ERROR_TYPE_VALIDATION, Error, Integer, Object};
+use crate::types::{ApiDict, ApiString, Boolean, ERROR_TYPE_VALIDATION, Error, Integer, Object};
 use core::ffi::{CStr, c_int};
 
 /// Most entries [`hlattrs2dict`] can write, and so the capacity every caller
 /// must hand it. Fourteen attribute bits, three RGB colours or two cterm
-/// ones, the two `*_indexed` flags and `blend`.
+/// ones, the two `*_indexed` flags, `font` and `blend`.
 pub const HLATTRS_DICT_SIZE: size_t = 24;
 
 /// Appends `key: value`, with the key copied out of the literal.
@@ -182,6 +182,9 @@ fn put_colors(
         if mask.has(HlAttrFlags::BG_INDEXED) {
             put(hl, c"bg_indexed", Object::boolean(true));
         }
+        if let Some(font) = hl_get_font(ae.font) {
+            put(hl, c"font", Object::string(ApiString::from_cstr(&font)));
+        }
     } else {
         // Cterm colours are stored biased by one so that 0 means unset.
         if ae.cterm_fg_color != 0 {
@@ -278,6 +281,7 @@ pub fn dict2hlattrs(
     let mut mask = base.map_or(HlAttrFlags::NONE, |b| b.rgb_ae_attr);
     let mut cterm_mask = base.map_or(HlAttrFlags::NONE, |b| b.cterm_ae_attr);
     let mut cterm_mask_provided = false;
+    let mut font = base.map_or(-1, |b| b.font);
 
     // A key the caller did not name leaves its bit alone; one that is there
     // sets or clears it.
@@ -436,6 +440,15 @@ pub fn dict2hlattrs(
         hlattrs.cterm_fg_color = bias(fg);
         hlattrs.cterm_ae_attr = mask;
     }
+    // `""` and `"NONE"` clear it, as they do a colour.
+    if let Some(name) = &dict.font {
+        font = if name.is_empty() || name.as_bytes().eq_ignore_ascii_case(b"NONE") {
+            -1
+        } else {
+            hl_add_font_idx(name.as_cstr())
+        };
+    }
+    hlattrs.font = font;
     Ok(hlattrs)
 }
 

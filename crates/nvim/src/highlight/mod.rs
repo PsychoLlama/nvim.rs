@@ -139,6 +139,7 @@ pub const HLATTRS_INIT: HlAttrs = HlAttrs {
     cterm_bg_color: 0,
     hl_blend: -1,
     url: -1,
+    font: -1,
 };
 
 /// How many entries the table may hold before it is thrown away and rebuilt:
@@ -164,7 +165,12 @@ pub(crate) fn default_hl_attr(hlf: usize) -> c_int {
 }
 
 /// The URLs entries refer to by index (OSC 8 hyperlinks).
-static URLS: GlobalCell<UrlTable> = GlobalCell::new(UrlTable::new());
+static URLS: GlobalCell<NameTable> = GlobalCell::new(NameTable::new());
+
+/// The font names entries refer to by index (`font=`, `nvim_set_hl`'s
+/// `font`). Unlike [`URLS`] it survives an attribute-table rebuild: a group
+/// keeps its font as an index into it.
+static FONTS: GlobalCell<NameTable> = GlobalCell::new(NameTable::new());
 
 /// Small keys, never iterated, so a fixed-seed hasher is enough and is
 /// constructible in a `static`.
@@ -230,34 +236,35 @@ impl AttrTable {
     }
 }
 
-/// The interned URLs, by index. Same index-map shape as [`AttrTable`]: an
-/// attribute set stores the index, and the UI is sent the string.
+/// Interned strings (URLs, font names), by index. Same index-map shape as
+/// [`AttrTable`]: an attribute set stores the index, and the UI is sent the
+/// string.
 #[derive(Debug)]
-struct UrlTable {
-    urls: Vec<CString>,
+struct NameTable {
+    names: Vec<CString>,
     ids: Table<CString, uint32_t>,
 }
 
-impl UrlTable {
+impl NameTable {
     const fn new() -> Self {
         Self {
-            urls: Vec::new(),
+            names: Vec::new(),
             ids: HashMap::with_hasher(BuildHasherDefault::new()),
         }
     }
 
-    fn intern(&mut self, url: &CStr) -> uint32_t {
-        if let Some(&id) = self.ids.get(url) {
+    fn intern(&mut self, name: &CStr) -> uint32_t {
+        if let Some(&id) = self.ids.get(name) {
             return id;
         }
-        let id = uint32_t::try_from(self.urls.len()).expect("url ids fit 32 bits");
-        self.urls.push(url.to_owned());
-        self.ids.insert(url.to_owned(), id);
+        let id = uint32_t::try_from(self.names.len()).expect("interned ids fit 32 bits");
+        self.names.push(name.to_owned());
+        self.ids.insert(name.to_owned(), id);
         id
     }
 
     fn clear(&mut self) {
-        self.urls.clear();
+        self.names.clear();
         self.ids.clear();
     }
 }
@@ -382,6 +389,7 @@ pub fn hl_get_syn_attr(ns_id: c_int, idx: c_int, at_en: HlAttrs) -> c_int {
         || at_en.rgb_sp_color != -1
         || at_en.cterm_ae_attr != HlAttrFlags::NONE
         || at_en.rgb_ae_attr != HlAttrFlags::NONE
+        || at_en.font >= 0
         || ns_id != 0;
     if !anything_set {
         return 0;
@@ -443,7 +451,23 @@ pub fn hl_add_url(attr: c_int, url: &CStr) -> c_int {
 ///
 /// A copy: the table is emptied by [`clear_hl_tables`].
 pub fn hl_get_url(index: uint32_t) -> ApiString {
-    URLS.with(|urls| ApiString::from_cstr(&urls.urls[index as usize]))
+    URLS.with(|urls| ApiString::from_cstr(&urls.names[index as usize]))
+}
+
+/// The index of font `name`, interning it; -1 for an empty name, which is
+/// no font.
+pub(crate) fn hl_add_font_idx(name: &CStr) -> int32_t {
+    if name.is_empty() {
+        return -1;
+    }
+    FONTS.with_mut(|fonts| fonts.intern(name)).cast_signed()
+}
+
+/// The font at `index`, or `None` for -1 (no font). A copy: the caller
+/// usually hands it on in a dict.
+pub(crate) fn hl_get_font(index: int32_t) -> Option<CString> {
+    let index = usize::try_from(index).ok()?;
+    FONTS.with(|fonts| fonts.names.get(index).cloned())
 }
 
 /// The id for attributes a `:terminal` program asked for directly.
@@ -463,7 +487,12 @@ pub fn hl_get_term_attr(attrs: HlAttrs) -> c_int {
 /// screen is recomputed; without it this is the free-all-memory path, which
 /// also drops the namespace definitions.
 pub fn clear_hl_tables(reinit: bool) {
-    URLS.with_mut(UrlTable::clear);
+    URLS.with_mut(NameTable::clear);
+    // A group's font is an index into this table, kept across a rebuild so
+    // that `set_hl_attr` can put it back; only the free-all path drops it.
+    if !reinit {
+        FONTS.with_mut(NameTable::clear);
+    }
     ATTRS.with_mut(AttrTable::clear);
     COMBINE.with_mut(AttrCache::clear);
     blend::clear_caches();
@@ -565,6 +594,10 @@ fn combine_attr_uncached(char_attr: c_int, prim_attr: c_int) -> c_int {
     // A URL already on the cell is not replaced by the one overlaying it.
     if new_en.url == -1 && prim_aep.url >= 0 {
         new_en.url = prim_aep.url;
+    }
+    // A font, unlike a URL, is the overlay's when it has one.
+    if prim_aep.font >= 0 {
+        new_en.font = prim_aep.font;
     }
 
     let entry = HlEntry {
@@ -701,6 +734,8 @@ pub struct HlAttrs {
     pub cterm_bg_color: int16_t,
     pub hl_blend: int32_t,
     pub url: int32_t,
+    /// Index into the font table, -1 for none.
+    pub font: int32_t,
 }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct HlEntry {
@@ -739,7 +774,7 @@ mod tests {
 
     #[test]
     fn urls_are_interned_by_value() {
-        let mut table = UrlTable::new();
+        let mut table = NameTable::new();
         assert_eq!(table.intern(c"https://a"), 0);
         assert_eq!(table.intern(c"https://b"), 1);
         assert_eq!(table.intern(c"https://a"), 0);
