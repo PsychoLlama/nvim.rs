@@ -239,6 +239,30 @@ pub(crate) fn nlua_call_ref_reporting(
     nlua_call_ref_ctx(false, reference, name, args, mode, true)
 }
 
+/// Call the function `reference` refers to, with no arguments, for an API
+/// function with a Lua implementation of its own (upstream's
+/// `kRetMultiStack`).
+///
+/// Called from Lua, `stack` is the state the API call came in on -- a
+/// coroutine's, maybe -- and every result the function returned, however
+/// many, stays on it for the binding to hand back as they are; the answer is
+/// then nil. Without a stack the first result is the answer.
+pub(crate) fn nlua_call_ref_onto(
+    stack: Option<&mut Stack>,
+    reference: LuaRef,
+) -> Result<Object, Error> {
+    let Some(stack) = stack else {
+        return nlua_call_ref_reporting(reference, None, Array::new(), LuaRetMode::Object);
+    };
+    stack.push_reference(reference);
+    if nlua_pcall(stack, 0, LUA_MULTRET).is_err() {
+        let err = lua_error_of(ERROR_TYPE_EXCEPTION, stack);
+        stack.pop(1);
+        return Err(err);
+    }
+    Ok(Object::Nil)
+}
+
 /// How many results `mode` wants off the call.
 fn mode_ret(mode: LuaRetMode) -> c_int {
     if mode == LuaRetMode::Multi {

@@ -64,6 +64,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use syn::ext::IdentExt as _;
 
 mod eval_funcs;
 mod ex_cmds;
@@ -480,7 +481,9 @@ fn classify(sig: &syn::Signature) -> Result<Vec<Param>, String> {
             return Err("method receiver in an API function".into());
         };
         let name = match &*arg.pat {
-            syn::Pat::Ident(id) => id.ident.to_string(),
+            // A parameter named after a Rust keyword (`r#fn`) publishes the
+            // keyword itself, as upstream's C parameter is named.
+            syn::Pat::Ident(id) => id.ident.unraw().to_string(),
             _ => String::new(),
         };
         let param = match pointee_name(&arg.ty).as_deref() {
@@ -2429,14 +2432,19 @@ fn emit_lua_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
     // so its failure travels out to be raised; the guard above puts the Lua
     // state back on the way.
     let query = if f.fallible { "?" } else { "" };
+    // A function with a Lua implementation of its own pushes its results
+    // itself, as many as it has, and its answer to the call is not one.
+    if has_lua_imp {
+        writeln!(out, "    {call}{query};").unwrap();
+        writeln!(out, "    Ok(())").unwrap();
+        writeln!(out, "}}").unwrap();
+        return Ok(());
+    }
     match f.ret {
         RetType::Void => writeln!(out, "    {call}{query};").unwrap(),
         _ => writeln!(out, "    let {bind} = {call}{query};").unwrap(),
     }
-    // A function with a Lua implementation converts its own result, so this
-    // is only the fallback path, and upstream left it on the old conversion
-    // whatever the API level says.
-    let flags = if spec.push_special() || has_lua_imp {
+    let flags = if spec.push_special() {
         "PUSH_SPECIAL"
     } else {
         "PUSH"
@@ -2449,13 +2457,7 @@ fn emit_lua_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
             (push, value, false) => format!("{push}(stack, {value});"),
         },
     };
-    // A function with a Lua implementation of its own may have pushed the
-    // result already; only convert what it left behind.
-    if !push.is_empty() && has_lua_imp {
-        writeln!(out, "    if stack.top() == At::arg(0) {{").unwrap();
-        writeln!(out, "        {push}").unwrap();
-        writeln!(out, "    }}").unwrap();
-    } else if !push.is_empty() {
+    if !push.is_empty() {
         writeln!(out, "    {push}").unwrap();
     }
     writeln!(out, "    Ok(())").unwrap();
@@ -2521,9 +2523,16 @@ fn emit_lua_registration(out: &mut String, bound: &[(&ApiFn, &Spec)]) {
             Some(min) => format!(".at_least({min})"),
             None => String::new(),
         };
+        // A binding whose API function has a Lua implementation of its own
+        // hands back however many results that left on the stack.
+        let own = if f.params.contains(&Param::LuaState) {
+            ".own_results()"
+        } else {
+            ""
+        };
         writeln!(
             out,
-            "    Binding::{kind}::<{index}>(c\"{name}\", {argc}, {nret}, convert_{name}){fewest},"
+            "    Binding::{kind}::<{index}>(c\"{name}\", {argc}, {nret}, convert_{name}){fewest}{own},"
         )
         .unwrap();
     }

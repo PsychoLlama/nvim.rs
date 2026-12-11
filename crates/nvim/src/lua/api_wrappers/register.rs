@@ -59,7 +59,7 @@ pub(crate) static BINDINGS: [Binding; 184] = [
         convert_nvim_buf_add_highlight,
     ),
     Binding::deferred::<21>(c"nvim_buf_attach", 3, 1, convert_nvim_buf_attach).at_least(2),
-    Binding::deferred::<22>(c"nvim_buf_call", 2, 1, convert_nvim_buf_call),
+    Binding::deferred::<22>(c"nvim_buf_call", 2, 1, convert_nvim_buf_call).own_results(),
     Binding::deferred::<23>(
         c"nvim_buf_clear_highlight",
         4,
@@ -118,13 +118,15 @@ pub(crate) static BINDINGS: [Binding; 184] = [
     )
     .at_least(4),
     Binding::deferred::<36>(c"nvim_buf_get_keymap", 2, 1, convert_nvim_buf_get_keymap),
-    Binding::deferred::<37>(c"nvim_buf_get_lines", 4, 1, convert_nvim_buf_get_lines),
+    Binding::deferred::<37>(c"nvim_buf_get_lines", 4, 1, convert_nvim_buf_get_lines).own_results(),
     Binding::deferred::<38>(c"nvim_buf_get_mark", 2, 1, convert_nvim_buf_get_mark),
     Binding::deferred::<39>(c"nvim_buf_get_name", 1, 1, convert_nvim_buf_get_name),
     Binding::deferred::<40>(c"nvim_buf_get_number", 1, 1, convert_nvim_buf_get_number),
     Binding::deferred::<41>(c"nvim_buf_get_offset", 2, 1, convert_nvim_buf_get_offset),
     Binding::deferred::<42>(c"nvim_buf_get_option", 2, 1, convert_nvim_buf_get_option),
-    Binding::deferred::<43>(c"nvim_buf_get_text", 6, 1, convert_nvim_buf_get_text).at_least(5),
+    Binding::deferred::<43>(c"nvim_buf_get_text", 6, 1, convert_nvim_buf_get_text)
+        .at_least(5)
+        .own_results(),
     Binding::deferred::<44>(c"nvim_buf_get_var", 2, 1, convert_nvim_buf_get_var),
     Binding::deferred::<45>(c"nvim_buf_is_loaded", 1, 1, convert_nvim_buf_is_loaded),
     Binding::deferred::<46>(c"nvim_buf_is_valid", 1, 1, convert_nvim_buf_is_valid),
@@ -388,7 +390,7 @@ pub(crate) static BINDINGS: [Binding; 184] = [
     Binding::deferred::<156>(c"nvim_tabpage_set_var", 3, 0, convert_nvim_tabpage_set_var),
     Binding::deferred::<157>(c"nvim_tabpage_set_win", 2, 0, convert_nvim_tabpage_set_win),
     Binding::deferred::<158>(c"nvim_ui_send", 1, 0, convert_nvim_ui_send),
-    Binding::deferred::<159>(c"nvim_win_call", 2, 1, convert_nvim_win_call),
+    Binding::deferred::<159>(c"nvim_win_call", 2, 1, convert_nvim_win_call).own_results(),
     Binding::deferred::<160>(c"nvim_win_close", 2, 0, convert_nvim_win_close),
     Binding::deferred::<161>(c"nvim_win_del_var", 2, 0, convert_nvim_win_del_var),
     Binding::deferred::<162>(c"nvim_win_get_buf", 1, 1, convert_nvim_win_get_buf),

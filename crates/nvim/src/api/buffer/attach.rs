@@ -9,10 +9,11 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::lua::executor::LuaRetMode;
+use crate::lua::executor::nlua_call_ref_onto;
 use crate::narrow::len_as_integer;
 use crate::types::DictBuilder;
 use crate::winlayer::Buf;
+use luajit::stack::Stack;
 
 pub(crate) fn api_buf_ensure_loaded(buffer: BufferHandle) -> Result<Option<Buf>, Error> {
     let Some(b) = find_buffer_by_handle(buffer)? else {
@@ -66,15 +67,21 @@ pub fn nvim_buf_detach(channel_id: uint64_t, buf: BufferHandle) -> Result<Boolea
     Ok(true)
 }
 
-pub fn nvim_buf_call(buf: BufferHandle, fun: LuaRef) -> Result<Object, Error> {
+/// Call the Lua function `r#fn` with `buf` as the current buffer. Called
+/// from Lua, every value it returns is left on `stack` for the binding to
+/// hand back, and the answer is nil.
+pub fn nvim_buf_call(
+    buf: BufferHandle,
+    r#fn: LuaRef,
+    stack: Option<&mut Stack>,
+) -> Result<Object, Error> {
     let Some(b) = find_buffer_by_handle(buf)? else {
         return Ok(Object::Nil);
     };
     let mut tstate: TryState = TryState::INIT;
     try_enter(&mut tstate);
     let switch = CtxSwitch::to_buf(b, CtxSwitchFlags::NONE);
-    let args: Array = Array::new();
-    let res = nlua_call_ref_reporting(fun, None, args, LuaRetMode::LuaRef);
+    let res = nlua_call_ref_onto(stack, r#fn);
     switch.restore();
     // The bracket outranks the call's own failure, as it did when both went
     // through one slot.

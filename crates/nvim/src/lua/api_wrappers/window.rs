@@ -13,8 +13,7 @@ pub(super) fn convert_nvim_win_call(stack: &mut Stack, blame: &mut Blame) -> Res
     let arg_2 = stack.take_reference();
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
     let _active = ActiveState::enter(stack);
-    let ret = nvim_win_call(arg_1, arg_2.get())?;
-    push_object(stack, &ret, PUSH_SPECIAL);
+    nvim_win_call(arg_1, arg_2.get(), Some(&mut *stack))?;
     Ok(())
 }
 

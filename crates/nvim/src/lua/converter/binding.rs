@@ -52,8 +52,12 @@ pub(crate) struct Binding {
     /// The fewest arguments it accepts: `arity`, unless the API contract lets
     /// a caller omit the trailing ones (see [`Binding::at_least`]).
     min_arity: c_int,
-    /// How many results `convert` leaves: 0 or 1.
+    /// How many results `convert` leaves: 0 or 1, unless `own_results`.
     results: c_int,
+    /// The API function has a Lua implementation of its own, which pushes
+    /// its results itself, as many as it has: whatever is on the stack once
+    /// `convert` is done is the result (see [`Binding::own_results`]).
+    own_results: bool,
     /// Whether the API function is `fast`, and so may run from a context
     /// where deferring is unsafe.
     fast: bool,
@@ -78,6 +82,7 @@ impl Binding {
             arity,
             min_arity: arity,
             results,
+            own_results: false,
             fast: false,
             convert,
             index: N,
@@ -97,6 +102,7 @@ impl Binding {
             arity,
             min_arity: arity,
             results,
+            own_results: false,
             fast: true,
             convert,
             index: N,
@@ -116,6 +122,16 @@ impl Binding {
         );
         Binding {
             min_arity: min,
+            ..self
+        }
+    }
+
+    /// The same binding, handing back every value its API function left on
+    /// the stack rather than a fixed count: `tools/apigen` names it for the
+    /// methods that take the Lua stack (upstream's `lua_State *lstate`).
+    pub(crate) const fn own_results(self) -> Binding {
+        Binding {
+            own_results: true,
             ..self
         }
     }
@@ -174,6 +190,8 @@ fn call(stack: &mut Stack, binding: &Binding) -> Result<c_int, Raise> {
     }
     let mut blame = None;
     match (binding.convert)(stack, &mut blame) {
+        // The arguments are popped by now, so the stack holds the results.
+        Ok(()) if binding.own_results => Ok(stack.top().index()),
         Ok(()) => Ok(binding.results),
         Err(err) => Err(refusal(&err, blame)),
     }

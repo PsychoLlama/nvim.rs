@@ -32,7 +32,8 @@ pub fn nvim_buf_line_count(buf: BufferHandle) -> Result<Integer, Error> {
 }
 
 /// Lines `start..end` of `buf`. Called from Lua (`stack` is `Some`), the
-/// lines go straight into a table on the Lua stack and the answer is empty.
+/// lines go straight into a table on the Lua stack -- on every successful
+/// path, as the binding pushes nothing itself -- and the answer is empty.
 pub fn nvim_buf_get_lines(
     channel_id: uint64_t,
     buf: BufferHandle,
@@ -45,7 +46,9 @@ pub fn nvim_buf_get_lines(
     let Some(b) = find_buffer_by_handle(buf)? else {
         return Ok(rv.into());
     };
+    // An unloaded buffer has no lines: an empty table for Lua too.
     if b.ml().ml_mfp.is_none() {
+        LineSink::new(stack, &mut rv, 0);
         return Ok(rv.into());
     }
     let mut oob: bool = false;
@@ -54,10 +57,11 @@ pub fn nvim_buf_get_lines(
     if strict_indexing && oob {
         return Err(Error::validation(c"Index out of bounds"));
     }
-    if start >= end {
-        return Ok(rv.into());
-    }
-    let size = line_span(start, end);
+    let size = if start < end {
+        line_span(start, end)
+    } else {
+        0
+    };
     let nl = channel_id != VIML_INTERNAL_CALL;
     let mut lines = LineSink::new(stack, &mut rv, size);
     b.collect_lines(size, start, 0, nl, &mut lines);
@@ -224,7 +228,8 @@ pub fn nvim_buf_set_lines(
 
 /// The text from `(start_row, start_col)` to `(end_row, end_col)`, a line
 /// per row. Called from Lua (`stack` is `Some`), the lines go straight into a
-/// table on the Lua stack and the answer is empty.
+/// table on the Lua stack -- on every successful path, as the binding pushes
+/// nothing itself -- and the answer is empty.
 pub fn nvim_buf_get_text(
     channel_id: uint64_t,
     buf: BufferHandle,
@@ -239,7 +244,9 @@ pub fn nvim_buf_get_text(
     let Some(b) = find_buffer_by_handle(buf)? else {
         return Ok(rv.into());
     };
+    // An unloaded buffer has no text: an empty table for Lua too.
     if b.ml().ml_mfp.is_none() {
+        LineSink::new(stack, &mut rv, 0);
         return Ok(rv.into());
     }
     let mut oob: bool = false;

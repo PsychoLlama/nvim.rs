@@ -40,8 +40,7 @@ pub(super) fn convert_nvim_buf_call(stack: &mut Stack, blame: &mut Blame) -> Res
     let arg_2 = stack.take_reference();
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let _active = ActiveState::enter(stack);
-    let ret = nvim_buf_call(arg_1, arg_2.get())?;
-    push_object(stack, &ret, PUSH_SPECIAL);
+    nvim_buf_call(arg_1, arg_2.get(), Some(&mut *stack))?;
     Ok(())
 }
 
@@ -138,7 +137,7 @@ pub(super) fn convert_nvim_buf_get_lines(
     let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"start"))?;
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let _active = ActiveState::enter(stack);
-    let ret = nvim_buf_get_lines(
+    nvim_buf_get_lines(
         LUA_INTERNAL_CALL,
         arg_1,
         arg_2,
@@ -146,9 +145,6 @@ pub(super) fn convert_nvim_buf_get_lines(
         arg_4,
         Some(&mut *stack),
     )?;
-    if stack.top() == At::arg(0) {
-        push_array(stack, &ret, PUSH_SPECIAL);
-    }
     Ok(())
 }
 
@@ -200,7 +196,7 @@ pub(super) fn convert_nvim_buf_get_text(stack: &mut Stack, blame: &mut Blame) ->
     let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"start_row"))?;
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let _active = ActiveState::enter(stack);
-    let ret = nvim_buf_get_text(
+    nvim_buf_get_text(
         LUA_INTERNAL_CALL,
         arg_1,
         arg_2,
@@ -210,9 +206,6 @@ pub(super) fn convert_nvim_buf_get_text(stack: &mut Stack, blame: &mut Blame) ->
         &mut arg_6,
         Some(&mut *stack),
     )?;
-    if stack.top() == At::arg(0) {
-        push_array(stack, &ret, PUSH_SPECIAL);
-    }
     Ok(())
 }
 

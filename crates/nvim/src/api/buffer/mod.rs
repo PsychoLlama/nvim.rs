@@ -15,7 +15,6 @@ use crate::ex_cmds::rename_buffer;
 use crate::extmark::{BCount, extmark_splice};
 use luajit::ffi::LUA_NOREF;
 
-use crate::lua::executor::nlua_call_ref_reporting;
 use crate::mapping::{MAPTYPE_MAP, MAPTYPE_UNMAP, MAPTYPE_UNMAP_LHS, keymap_array, modify_keymap};
 use crate::mark::{mark_adjust_buf, mark_get};
 use crate::memline::{ml_append_buf_terminated, ml_delete_buf, ml_get_buf_len, ml_replace_buf_now};

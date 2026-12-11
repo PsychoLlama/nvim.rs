@@ -13,18 +13,18 @@ use crate::cursor::check_cursor_col;
 use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID};
 use crate::eval::window::RUN_IN_WIN;
 use crate::ex_docmd::ex_win_close;
-use crate::lua::executor::LuaRetMode;
 use crate::narrow::number_as_lnum;
 use crate::types::ColNr;
 use crate::types::DictBuilder;
 use crate::types::Handle;
 use crate::winlayer::TabPage;
+use luajit::stack::Stack;
 
 use crate::api::keysets::{KeyDict_win_resize, KeyDict_win_text_height};
 use crate::api::private::validate::{
     Bad, err_conflict, err_expected, err_invalid, err_out_of_range, err_required,
 };
-use crate::lua::executor::nlua_call_ref_reporting;
+use crate::lua::executor::nlua_call_ref_onto;
 use crate::message::emsg;
 use crate::message::{E_AUTOCMD_CLOSE, E_CMDWIN};
 use crate::r#move::{update_topline, validate_cursor};
@@ -249,8 +249,14 @@ pub fn nvim_win_close(win: WindowHandle, force: Boolean) -> Result<(), Error> {
     })
 }
 
-/// Call the Lua function `fun` with `win` as the current window.
-pub fn nvim_win_call(win: WindowHandle, fun: LuaRef) -> Result<Object, Error> {
+/// Call the Lua function `r#fn` with `win` as the current window. Called
+/// from Lua, every value it returns is left on `stack` for the binding to
+/// hand back, and the answer is nil.
+pub fn nvim_win_call(
+    win: WindowHandle,
+    r#fn: LuaRef,
+    stack: Option<&mut Stack>,
+) -> Result<Object, Error> {
     let Some(w) = find_window_by_handle(win)? else {
         return Ok(Object::Nil);
     };
@@ -262,7 +268,7 @@ pub fn nvim_win_call(win: WindowHandle, fun: LuaRef) -> Result<Object, Error> {
         let (switch, entered) = CtxSwitch::to_win(w, Some(tabpage), RUN_IN_WIN);
         if entered {
             // The call runs Lua, which `api_try` catches.
-            res = nlua_call_ref_reporting(fun, None, Array::new(), LuaRetMode::LuaRef);
+            res = nlua_call_ref_onto(stack, r#fn);
         }
         switch.restore();
         res
