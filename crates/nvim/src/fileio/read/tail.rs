@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::autocmd::{apply_autocmds_group, augroup_exists, augroup_find};
 use crate::optionstr::OptString;
 use crate::types::ColNr;
 
@@ -97,7 +98,8 @@ pub(crate) fn run_read_autocmds(
         iofile.map(XString::from_cstr),
         sfname.map(XString::from_cstr),
     );
-    apply_autocmds_exarg(ev, iofile, afile, false, buf, excmd);
+    // `filetype` detection is triggered by `BufReadPost`.
+    let fired = apply_autocmds_exarg(ev, iofile, afile.clone(), false, buf, excmd);
     if buf_read
         && !Buf::current().b_au_did_filetype()
         && Buf::current().read().b_p_ft.first_byte() != 0
@@ -112,6 +114,26 @@ pub(crate) fn run_read_autocmds(
             true,
             Buf::current_or_none(),
             None,
+        );
+    }
+    if buf_read
+        && !fired
+        && Buf::current().read().b_p_ft.first_byte() == 0
+        && augroup_exists(b"filetypedetect")
+    {
+        // `BufReadPost` was skipped (a `nested=false` autocommand loaded
+        // the buffer) and 'filetype' is empty: retry detection now.
+        apply_autocmds_group(
+            AutoEvent::BufReadPost,
+            afile,
+            None,
+            true,
+            augroup_find(b"filetypedetect"),
+            Buf::current_or_none(),
+            Win::current_or_none(),
+            None,
+            None,
+            false,
         );
     }
     if MSG_SCROLLED.get() == n {
