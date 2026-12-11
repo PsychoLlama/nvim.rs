@@ -96,11 +96,13 @@ fn update_topline_win(win: Win) {
             (i64::from(win.w_topline()) + so.get() - i64::from(win.cursor().lnum())) as int64_t
         };
         // Far out to begin with: put the cursor in the middle of the window.
-        // Close: put it near the top.
-        if n >= int64_t::from(halfheight) {
+        // Close, or a 'scrolljump' of half the window or more: put it near
+        // the top, as scrolling down does.
+        let min_scroll = arith::scrolljump_lines(p_sj(), win.w_view_height());
+        if n >= int64_t::from(halfheight) && min_scroll < halfheight {
             win.scroll_cursor_halfway(false, false);
         } else {
-            scroll_cursor_top(win, arith::scrolljump_lines(p_sj(), win.w_view_height()), 0);
+            scroll_cursor_top(win, min_scroll, 0);
             check_botline = true;
         }
     } else {
