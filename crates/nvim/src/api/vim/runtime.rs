@@ -10,8 +10,8 @@
 use super::*;
 use crate::api::private::helpers::api_try;
 use crate::api::private::validate::err_bad_value;
+use crate::charset::strsize;
 use crate::lua::executor::LuaRetMode;
-use crate::narrow::len_as_integer;
 use core::ffi::CStr;
 
 /// Run `code` as a Lua chunk with `args` as its `...`.
@@ -26,11 +26,16 @@ pub fn nvim__exec_lua_fast(code: ApiString, args: Array) -> Result<Object, Error
     nvim_exec_lua(code, args)
 }
 
+/// The cells `text` occupies, up to its first NUL.
+///
+/// An unprintable character is as wide as `strtrans()`'s replacement for it,
+/// TAB included: 2 or 4 cells for a byte, up to 6 for a codepoint, with
+/// `'display'` `uhex`, `'ambiwidth'` and `setcellwidths()` applying.
 pub fn nvim_strwidth(text: ApiString) -> Result<Integer, Error> {
     if text.len() > ::core::ffi::c_int::MAX as size_t {
         return Err(too_long(c"text length"));
     }
-    Ok(len_as_integer(c_string_cells(text.as_bytes())))
+    Ok(Integer::from(strsize(text.as_bytes())))
 }
 
 /// Every directory of 'runtimepath'.
