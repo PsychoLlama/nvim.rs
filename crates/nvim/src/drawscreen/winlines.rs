@@ -752,8 +752,10 @@ pub fn win_scroll_lines(window: Win, row: c_int, line_count: c_int) {
     let checked_width = (grid.cols() - col).min(window.w_view_width());
     let checked_height = (grid.rows() - row_off).min(window.w_view_height());
 
-    // Nothing would be moved; the caller draws over the whole area.
-    if row + line_count.abs() >= checked_height {
+    // Nothing would be moved; the caller draws over the whole area. A
+    // window that does not fit the grid (its offset still the one from
+    // before a resize, #42338) is redrawn whole after the resize anyway.
+    if checked_width <= 0 || row + line_count.abs() >= checked_height {
         return;
     }
 
