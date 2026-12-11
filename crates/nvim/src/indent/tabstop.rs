@@ -141,16 +141,6 @@ impl<'a> TabStops<'a> {
     }
 }
 
-/// Whether two lists name the same stops. A null list only equals another
-/// null one.
-pub fn eq(a: Option<&[i32]>, b: Option<&[i32]>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => a[0] == b[0] && a[1..=stop_index(a[0])] == b[1..=stop_index(b[0])],
-        _ => false,
-    }
-}
-
 /// [`TabStops::padding`] for a uniform 'tabstop' of `ts`. A zero means the
 /// default of eight.
 pub fn uniform_padding(col: ColNr, ts: OptInt) -> c_int {
@@ -342,20 +332,6 @@ mod tests {
         assert_eq!(uniform_from_to(ColNr::ZERO, ColNr::new(4), 4), (1, 0));
         assert_eq!(uniform_from_to(ColNr::ZERO, ColNr::new(9), 4), (2, 1));
         assert_eq!(uniform_from_to(ColNr::new(2), ColNr::new(8), 4), (2, 0));
-    }
-
-    #[test]
-    fn lists_compare_by_content() {
-        let a = stops(&[4, 8]);
-        let b = stops(&[4, 8]);
-        let c = stops(&[4, 9]);
-        let d = stops(&[4]);
-        assert!(eq(Some(&a), Some(&b)));
-        assert!(!eq(Some(&a), Some(&c)));
-        assert!(!eq(Some(&a), Some(&d)));
-        assert!(eq(None, None));
-        assert!(!eq(Some(&a), None));
-        assert!(!eq(None, Some(&a)));
     }
 
     #[test]

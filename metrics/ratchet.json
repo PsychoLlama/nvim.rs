@@ -471,7 +471,7 @@
     "crates/nvim/src/indent/edit.rs": {"pub_items": 8},
     "crates/nvim/src/indent/expr.rs": {"pub_items": 7},
     "crates/nvim/src/indent/mod.rs": {"pub_items": 21},
-    "crates/nvim/src/indent/tabstop.rs": {"pub_items": 6},
+    "crates/nvim/src/indent/tabstop.rs": {"pub_items": 5},
     "crates/nvim/src/indent_c/cino.rs": {"pub_items": 1},
     "crates/nvim/src/indent_c/comment.rs": {"pub_items": 2},
     "crates/nvim/src/indent_c/engine.rs": {"pub_items": 1},

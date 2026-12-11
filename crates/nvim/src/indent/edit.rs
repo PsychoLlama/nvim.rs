@@ -12,7 +12,7 @@ use crate::narrow::number_as_col;
 use crate::narrow::number_as_int;
 use crate::normal::defs::OpArg;
 use crate::option::defs::{OptVal, OptionSetFlags};
-use crate::options::OPT_VARTABSTOP;
+use crate::options::{OPT_TABSTOP, OPT_VARTABSTOP};
 use crate::os::libc::int64_t;
 use crate::plines::CharsizeArg;
 use crate::types::{ColNr, ExArg, Failed, LineNr, OptInt, Pos};
@@ -24,7 +24,7 @@ use crate::change::{changed_lines, ins_bytes, ins_str};
 use crate::charset::skip;
 use crate::cstr::byte_at;
 use crate::cursor::coladvance;
-use crate::drawscreen::{UPD_INVERTED, UPD_NOT_VALID, redraw_curbuf_later};
+use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later};
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_eval::state::TRYLEVEL;
 use crate::extmark::extmark_splice_cols;
@@ -42,7 +42,7 @@ use crate::message::{E_INTERR, E_MODIFIABLE, E_RESULTING_TEXT_TOO_LONG};
 use crate::message::{emsg, msg_progress};
 use crate::r#move::changed_cline_bef_curs;
 use crate::ops::shift_line;
-use crate::option::set_option_direct;
+use crate::option::set_option_value;
 use crate::option::vars::{p_paste, p_report};
 use crate::optionstr::OptString;
 use crate::os::cshim::{gettext, ngettext};
@@ -763,20 +763,19 @@ impl Retab {
 
 /// Applies the tabstop list `:retab` was given (`vts`, spelled `ts_str`) to
 /// the buffer.
-fn set_retab_tabstop(vts: TabStopArray, ts_str: &XString) {
+///
+/// Through the setters, so the redraw, the folds by indent and OptionSet
+/// follow as they do for an assignment.
+fn set_retab_tabstop(vts: &TabStopArray, ts_str: &XString) {
     let buf = Buf::current();
     if stop_count(buf.read().b_p_vts_array.as_deref()) > 0 || stop_count(vts.as_deref()) > 1 {
         // 'vartabstop' is in use, or more than one stop was given.
-        set_option_direct(
-            OPT_VARTABSTOP,
-            OptVal::from_cstr(ts_str.as_cstr()),
-            OptionSetFlags::LOCAL,
-            0,
-        );
-        buf.edit().b_p_vts_array = vts;
+        let value = OptVal::from_cstr(ts_str.as_cstr());
+        let _ = set_option_value(OPT_VARTABSTOP, value, OptionSetFlags::LOCAL);
     } else {
         // A single stop with 'vartabstop' unused is 'tabstop'.
-        buf.set_b_p_ts(OptInt::from(first_stop(vts.as_deref())));
+        let value = OptVal::Number(OptInt::from(first_stop(vts.as_deref())));
+        let _ = set_option_value(OPT_TABSTOP, value, OptionSetFlags::LOCAL);
     }
 }
 
@@ -784,14 +783,12 @@ fn set_retab_tabstop(vts: TabStopArray, ts_str: &XString) {
 pub fn ex_retab(excmd: &mut ExArg) {
     let win = Win::current();
     let buf = Buf::current();
-    let save_list = win.wo_list();
-    win.set_wo_list(0); // 'list' mode is not wanted here
+    // Parsed before 'list' is cleared, so a bad argument leaves it alone.
     let Ok(tabs) = parse_retab_arg(excmd.line.arg()) else {
-        // Upstream returns here without restoring 'list', which it has
-        // already cleared. Kept: a `:retab` with a malformed tabstop
-        // list leaves 'list' off, and that is observable.
         return;
     };
+    let save_list = win.wo_list();
+    win.set_wo_list(0); // 'list' mode is not wanted here
     let mut retab = Retab::default();
     let mut lnum = excmd.line1;
     while !GOT_INT.get() && lnum <= excmd.line2 {
@@ -804,18 +801,6 @@ pub fn ex_retab(excmd: &mut ExArg) {
     if GOT_INT.get() {
         emsg(gettext(E_INTERR));
     }
-    // A single value given is equal to either 'tabstop' or 'vartabstop',
-    // and then nothing on screen changed.
-    let held = buf.read();
-    let (own, given) = (held.b_p_vts_array.as_deref(), tabs.vts.as_deref());
-    let unchanged = stop_count(own) == 0
-        && stop_count(given) == 1
-        && buf.b_p_ts() == OptInt::from(first_stop(given))
-        || stop_count(own) > 0 && tabstop::eq(own, given);
-    drop(held);
-    if !unchanged {
-        redraw_curbuf_later(UPD_NOT_VALID);
-    }
     if retab.first_line != LineNr::ZERO {
         changed_lines(
             buf,
@@ -827,9 +812,14 @@ pub fn ex_retab(excmd: &mut ExArg) {
         );
     }
     win.set_wo_list(save_list); // restore 'list'
+    // The buffer's own cleanup comes before OptionSet can switch buffers.
+    u_clearline(buf);
     if let Some(ts_str) = &tabs.ts_str {
-        set_retab_tabstop(tabs.vts, ts_str);
+        set_retab_tabstop(&tabs.vts, ts_str);
+        // OptionSet may have left the command's window or buffer.
+        if Win::current() != win || Buf::current() != buf {
+            return;
+        }
     }
     coladvance(win, win.w_curswant());
-    u_clearline(buf);
 }
