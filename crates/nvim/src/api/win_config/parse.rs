@@ -265,12 +265,14 @@ pub(crate) fn parse_win_config(
     config: &KeyDict_win_config,
     fconfig: &mut WinConfig,
     reconf: bool,
+    will_float: bool,
 ) -> Result<Parsed, Error> {
     let mut decode = Decode {
         window,
         config,
         fconfig,
         reconf,
+        will_float,
         has_relative: false,
         relative_is_win: false,
         is_split: false,
@@ -298,6 +300,10 @@ struct Decode<'a> {
     /// Whether a key the caller left out keeps what the window had rather
     /// than being required.
     reconf: bool,
+    /// Whether the window is a float once the config is applied: the
+    /// float-only keys (`zindex`, `title`, `footer`, `border`, `hide`) are
+    /// refused otherwise.
+    will_float: bool,
     /// Whether `relative` named something, and whether what it named is a
     /// window.
     has_relative: bool,
@@ -525,7 +531,7 @@ impl Decode<'_> {
         let Some(zindex) = self.config.zindex else {
             return Ok(());
         };
-        if self.is_split {
+        if !self.will_float {
             return Err(err_conflict(c"zindex", c"non-float window"));
         }
         if zindex <= 0 {
@@ -561,7 +567,7 @@ impl Decode<'_> {
             };
             return Err(err_required(why));
         };
-        if self.is_split {
+        if !self.will_float {
             return Err(err_conflict(name, c"non-float window"));
         }
         set_border_text(self.fconfig, which, text)?;
@@ -586,7 +592,7 @@ impl Decode<'_> {
         let Some(style) = self.config.border.as_ref() else {
             return self.winborder();
         };
-        if self.is_split {
+        if !self.will_float {
             return Err(err_conflict(c"border", c"non-float window"));
         }
         if !style.is_nil() {
@@ -643,6 +649,9 @@ impl Decode<'_> {
             self.fconfig.fixed = fixed;
         }
         if let Some(hide) = self.config.hide {
+            if hide && !self.will_float {
+                return Err(err_conflict(c"hide", c"non-float window"));
+            }
             self.fconfig.hide = hide;
         }
         if let Some(offset) = self.config._cmdline_offset {

@@ -255,8 +255,9 @@ pub fn nvim_open_win(
         return Err(Error::exception(E_CMDWIN));
     }
     let mut fconfig = WIN_CONFIG_INIT;
+    let will_float = keys.split.is_none() && keys.vertical.is_none();
     if matches!(
-        parse_win_config(None, keys, &mut fconfig, false)?,
+        parse_win_config(None, keys, &mut fconfig, false, will_float)?,
         Parsed::Refused
     ) {
         // The config named a window that is not there. Upstream makes no

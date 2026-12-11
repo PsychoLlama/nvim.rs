@@ -568,8 +568,9 @@ pub fn nvim_win_set_config(
     let relative_named = keys.relative.as_ref().is_some_and(|r| !r.is_empty());
     let to_split = !relative_named && !external && (has_split || has_vertical || was_split);
     let reconf = !was_split || to_split;
+    let will_float = (!was_split && !to_split) || relative_named || external;
     if matches!(
-        parse_win_config(Some(w), keys, &mut fconfig, reconf)?,
+        parse_win_config(Some(w), keys, &mut fconfig, reconf, will_float)?,
         Parsed::Refused
     ) {
         // The config named a window that is not there. Upstream changes
