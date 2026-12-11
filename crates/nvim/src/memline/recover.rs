@@ -701,6 +701,16 @@ impl Walk {
         let buffer = self.buffer;
         let mut has_error = false;
         let page_size = buffer.ml().memfile().mf_page_size;
+
+        // A cached block keeps the size it was first read with: a crafted
+        // swap file pointing at it twice with different page counts would
+        // otherwise run the checks below past its end (vim 9.2.0738).
+        let actual_pages = buffer.ml().memfile().page_count(id);
+        if actual_pages != self.page_count {
+            self.problem(c"??? BLOCK PAGE COUNT MISMATCH");
+            self.page_count = actual_pages;
+        }
+
         let mut held = buffer.ml();
         let mut data = DataBlock(held.page_mut(id));
 
@@ -710,6 +720,13 @@ impl Walk {
         let txt_end_wrong = end != data.txt_end();
         if txt_end_wrong {
             data.set_txt_end(end);
+        }
+
+        // A text start inside the header or past the end (vim 9.2.0486).
+        let txt_start_wrong =
+            (data.txt_start() as usize) < HEADER_SIZE || data.txt_start() > data.txt_end();
+        if txt_start_wrong {
+            data.set_txt_start(data.txt_end());
         }
 
         // Make sure the block ends in a NUL, so that copying the last line
@@ -722,6 +739,10 @@ impl Walk {
         drop(held);
         if txt_end_wrong {
             self.problem(c"??? from here until ???END lines may be messed up");
+            has_error = true;
+        }
+        if txt_start_wrong {
+            self.problem(c"??? block header corrupted");
             has_error = true;
         }
 
