@@ -35,10 +35,10 @@ use crate::pos::equalpos;
 use crate::types::{BufferRef, Handle, Key, Pos};
 use crate::window::{
     entering_window, goto_tabpage_tp, unuse_tabpage, use_tabpage, valid_tab, valid_win,
-    win_find_by_handle, win_fix_current_dir,
+    win_find_by_handle, win_fix_current_dir, win_valid,
 };
 use crate::winlayer::graph::PREVWIN;
-use crate::winlayer::{Buf, TabId, TabPage, Win, WinId, first_window, windows};
+use crate::winlayer::{Buf, TabId, TabPage, Win, WinId, first_window, window, windows};
 use core::ffi::CStr;
 
 crate::flag_set! {
@@ -140,6 +140,11 @@ pub(crate) struct CtxSwitch {
     switched: Switched,
     /// The window (and the previous window) to go back to.
     curwin: Handle,
+    /// `curwin` was not on the current tab page's list: an expression
+    /// evaluated for a window of another tab page (its 'statusline', its
+    /// 'foldexpr') makes that window current without entering its tab page.
+    /// The restore then looks it up in every tab page.
+    curwin_xtab: bool,
     prevwin: Handle,
     /// The switch stayed in the current window, so the Visual area was left
     /// alone.
@@ -178,6 +183,7 @@ impl CtxSwitch {
             flags,
             switched: Switched::Win { curtab: None },
             curwin: Win::current_or_none().map_or(Handle::NONE, Win::handle),
+            curwin_xtab: curwin_outside_curtab(),
             prevwin: PREVWIN.get().map_or(Handle::NONE, WinId::handle),
             same_win: win.is_current(),
             visual_active: false,
@@ -250,6 +256,7 @@ impl CtxSwitch {
         let claim = win.is_none().then(ctx_win_claim);
 
         let curwin = Win::current().handle();
+        let curwin_xtab = curwin_outside_curtab();
         let prevwin = PREVWIN.get().map_or(Handle::NONE, WinId::handle);
         let prompt_insert = current_prompt_insert();
         if flags.has(CtxSwitchFlags::NO_EVENTS) {
@@ -299,6 +306,7 @@ impl CtxSwitch {
                 hidden,
             },
             curwin,
+            curwin_xtab,
             prevwin,
             same_win: same_buffer,
             visual_active: saved_visual_active,
@@ -336,26 +344,28 @@ impl CtxSwitch {
                 goto_tabpage_tp(back, false, false);
             }
         }
-        if !self.same_win {
-            set_visual_active(self.visual_active);
-        }
+        self.restore_curwin(None);
+    }
+
+    /// Make the saved window current again, or `fallback` when it has been
+    /// closed meanwhile, and put the previous window back.
+    fn restore_curwin(&self, fallback: Option<Win>) {
         // The saved window may have been closed meanwhile; it is looked up
-        // again, in the current tab page.
-        if let Some(win) = win_find_by_handle(self.curwin) {
+        // again, in the current tab page unless it was outside it.
+        let saved = if self.curwin_xtab {
+            window(self.curwin)
+        } else {
+            win_find_by_handle(self.curwin)
+        };
+        if let Some(win) = saved.or(fallback) {
             win.make_current();
             win.buffer().make_current();
         }
-        // Behaviour delta owed (upstream d79c787f27): upstream puts
-        // `prevwin` back for a window target too.
+        PREVWIN.set(win_find_by_handle(self.prevwin).map(Win::id));
     }
 
     /// Undo a buffer switch made in a window that already showed the buffer.
     fn restore_buf_shown(&self, new_curwin: Handle, new_curbuf: BufferRef) {
-        // Behaviour delta owed (upstream d79c787f27): upstream puts the
-        // buffer back, and `prevwin`, even when the saved window is gone.
-        let Some(save_curwin) = win_find_by_handle(self.curwin) else {
-            return;
-        };
         // Put back the buffer `curwin` was editing, if it changed and we
         // are still the same window with a valid buffer.
         let new_curbuf = BufRef::of_record(new_curbuf);
@@ -372,15 +382,9 @@ impl CtxSwitch {
             Win::current().set_w_buffer(new_curbuf);
             Buf::current().set_b_nwindows(Buf::current().b_nwindows() + 1);
         }
-
-        save_curwin.make_current();
-        save_curwin.buffer().make_current();
-        PREVWIN.set(win_find_by_handle(self.prevwin).map(Win::id));
-
-        // The switched code may have left the cursor where the buffer has no
-        // such position.
-        set_visual_active(self.visual_active);
-        check_cursor(Win::current());
+        // Even when the saved window is gone: then the switched-to window
+        // stays current, with its buffer put back.
+        self.restore_curwin(None);
     }
 
     /// Undo a buffer switch made in a hidden window of the pool.
@@ -390,18 +394,13 @@ impl CtxSwitch {
         // The original window may have disappeared; the first one is then
         // as good as any. There being neither is the editor tearing itself
         // down, and nothing to enter.
-        let landing = win_find_by_handle(self.curwin).or_else(first_window);
-        if let Some(landing) = landing {
-            landing.make_current();
-            landing.buffer().make_current();
-        }
+        self.restore_curwin(first_window());
         // May need to restore insert mode for a prompt buffer.
         entering_window(Win::current());
         if buf_is_prompt(current_buf()) {
             Buf::current().set_b_prompt_insert(self.prompt_insert);
         }
 
-        PREVWIN.set(win_find_by_handle(self.prevwin).map(Win::id));
         // Free the hidden window's `w:` variables, keeping the hashtab for
         // the next borrower.
         let vars = cw_win.read().w_winvar.di_tv.dict_handle();
@@ -417,9 +416,8 @@ impl CtxSwitch {
         TabPage::current().edit().tp_localdir = hidden.dirs.tp_localdir.take();
         GLOBALDIR.set(hidden.dirs.globaldir.take());
 
-        // The buffer's contents may have changed under the cursor.
-        set_visual_active(self.visual_active);
-        check_cursor(Win::current());
+        // The buffer's contents may have changed; the cursor is checked
+        // after the Visual mode is given back.
         if Win::current().w_topline() > Buf::current().line_count() {
             Win::current().set_w_topline(Buf::current().line_count());
             Win::current().set_w_topfill(0);
@@ -429,10 +427,11 @@ impl CtxSwitch {
 
 impl Drop for CtxSwitch {
     fn drop(&mut self) {
-        match &mut self.switched {
+        let buffer_switch = match &mut self.switched {
             Switched::Win { curtab } => {
                 let curtab = *curtab;
                 self.restore_win(curtab);
+                false
             }
             Switched::Buf {
                 new_curwin,
@@ -445,15 +444,19 @@ impl Drop for CtxSwitch {
                 } else {
                     self.restore_buf_shown(new_curwin, new_curbuf);
                 }
-                // Behaviour delta owed (upstream 6bb1aa74e6): upstream gives
-                // the Visual mode back only when the switch left the window,
-                // where a buffer switch here always does.
-                set_visual_active(self.visual_active);
-                // Just in case lines got deleted.
-                check_cursor(Win::current());
-                if visual_active() {
-                    with_visual_anchor(|anchor| check_pos(Buf::current(), anchor));
-                }
+                true
+            }
+        };
+        // A switch that stayed in the window left the Visual mode alone, so
+        // whatever the switched code did to it stands.
+        if !self.same_win {
+            set_visual_active(self.visual_active);
+        }
+        if buffer_switch {
+            // Just in case lines got deleted.
+            check_cursor(Win::current());
+            if visual_active() {
+                with_visual_anchor(|anchor| check_pos(Buf::current(), anchor));
             }
         }
 
@@ -487,6 +490,12 @@ impl Drop for CtxSwitch {
             });
         }
     }
+}
+
+/// Whether the current window is outside the current tab page: see
+/// [`CtxSwitch::curwin_xtab`].
+fn curwin_outside_curtab() -> bool {
+    Win::current_or_none().is_some_and(|win| !win_valid(win.id()))
 }
 
 /// The current buffer's `b_prompt_insert` when it is a prompt buffer, for a
