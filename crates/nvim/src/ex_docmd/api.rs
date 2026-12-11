@@ -90,24 +90,19 @@ pub fn parse_cmdline(
 
 /// [`parse_cmdline`]'s parse: the modifiers, then everything after them.
 ///
-/// A modifier that failed to parse is still a modifier: the parse goes on,
-/// so that an error is reported against the command rather than against the
-/// line, and the modifier's message stands only when nothing after it has
-/// one of its own.
+/// Modifiers with no command after them (`:aboveleft`) parse on; a modifier
+/// that is itself wrong (`:'btab`, `:99tab`) ends the parse with its
+/// message.
 fn parse_command(excmd: &mut ExArg, cmdinfo: &mut CmdParseInfo) -> Result<(), CmdError> {
     let orig_cmd = excmd.line.cmd;
     let modifiers = excmd.parse_modifiers(&mut cmdinfo.cmdmod, false);
     let after_modifier = excmd.line.cmd;
-    if modifiers.is_err() && after_modifier == orig_cmd {
-        return modifiers;
+    match modifiers {
+        Err(said @ CmdError::Message(_)) => return Err(said),
+        Err(quiet) if after_modifier == orig_cmd => return Err(quiet),
+        _ => {}
     }
-    match (
-        parse_after_modifiers(excmd, cmdinfo, after_modifier),
-        modifiers,
-    ) {
-        (Err(CmdError::Quiet), Err(said)) => Err(said),
-        (parsed, _) => parsed,
-    }
+    parse_after_modifiers(excmd, cmdinfo, after_modifier)
 }
 
 /// The range, the command word and its argument, from `after_modifier` on.
