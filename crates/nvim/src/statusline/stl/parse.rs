@@ -73,6 +73,11 @@ impl Spec {
             *p += 1;
             if *p < fmt.len() && fmt[*p].is_ascii_digit() {
                 self.maxwid = digits(fmt, p, MAX_ITEM_WIDTH);
+                if self.maxwid <= 0 {
+                    // An explicit zero is no limit to fit, not a limit of
+                    // nothing.
+                    self.maxwid = MAX_ITEM_WIDTH;
+                }
             }
         }
         self.minwid = self.minwid.min(MAX_ITEM_WIDTH) * if self.left_align { -1 } else { 1 };
