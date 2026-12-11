@@ -118,7 +118,15 @@ pub fn create_user_command(
             return Err(refused);
         }
     };
-    let (luaref, rep) = match command_body(&cmd, opts) {
+    let desc = match take_desc(opts) {
+        Ok(desc) => desc,
+        Err(refused) => {
+            release_luaref(completion.luaref);
+            release_luaref(preview_luaref);
+            return Err(refused);
+        }
+    };
+    let (luaref, rep) = match command_body(&cmd) {
         Ok(body) => body,
         Err(refused) => {
             release_luaref(completion.luaref);
@@ -139,6 +147,7 @@ pub fn create_user_command(
         luaref,
         complete_luaref: completion.luaref,
         preview_luaref,
+        desc,
     };
     uc_add_command(cmd_name, name.len(), rep, def, buffer_local, force).map_err(|refused| {
         // Upstream printed the message as well as refusing.
@@ -162,7 +171,7 @@ fn check_command_name(name: &ApiString) -> Result<(), Error> {
 }
 
 /// The argument flags `nargs` asks for: a number (0 or 1) or one of `*`,
-/// `?`, `+`.
+/// `?`, `+`, `_`.
 fn nargs_flags(given: Option<&Object>) -> Result<ExArgt, Error> {
     let Some(given) = given else {
         return Ok(ExArgt::NONE);
@@ -185,6 +194,7 @@ fn nargs_flags(given: Option<&Object>) -> Result<ExArgt, Error> {
         b'*' => Ok(ExArgt::EXTRA),
         b'?' => Ok(ExArgt::EXTRA | ExArgt::NOSPC),
         b'+' => Ok(ExArgt::EXTRA | ExArgt::NEEDARG),
+        b'_' => Ok(ExArgt::EXTRA | ExArgt::NOSPC | ExArgt::NEEDARG | ExArgt::ARGSPACE),
         _ => Err(err_bad_value(c"nargs", nargs.as_cstr())),
     }
 }
@@ -355,16 +365,25 @@ fn take_preview(opts: &mut KeyDict_user_command, argt: &mut ExArgt) -> Result<Lu
 
 /// What the command runs: a Lua function (a new reference, shown as `desc`)
 /// or a command string.
-fn command_body<'a>(
-    cmd: &'a Object,
-    opts: &'a KeyDict_user_command,
-) -> Result<(LuaRef, &'a [u8]), Error> {
+/// `desc`: the command's description, a string; an empty one is none.
+fn take_desc(opts: &KeyDict_user_command) -> Result<Option<CString>, Error> {
+    let Some(given) = opts.desc.as_ref() else {
+        return Ok(None);
+    };
+    let Some(desc) = given.as_string() else {
+        let expected = api_typename(OBJECT_TYPE_STRING);
+        let actual = api_typename(given.kind());
+        return Err(err_expected(c"desc", expected, Some(actual)));
+    };
+    let text = cstr::until_nul(desc.as_bytes());
+    Ok((!text.is_empty()).then(|| cstr::owned(text)))
+}
+
+/// The command's body: a Lua function, whose definition text is empty, or
+/// the replacement text.
+fn command_body(cmd: &Object) -> Result<(LuaRef, &[u8]), Error> {
     if let Some(body) = cmd.as_luaref() {
-        let rep = match opts.desc.as_ref().and_then(Object::as_string) {
-            Some(desc) => desc.as_bytes(),
-            None => b"",
-        };
-        Ok((api_new_luaref(body), rep))
+        Ok((api_new_luaref(body), b""))
     } else if let Some(body) = cmd.as_string() {
         Ok((LUA_NOREF, body.as_bytes()))
     } else {

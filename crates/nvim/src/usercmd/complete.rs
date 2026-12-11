@@ -167,11 +167,11 @@ pub(crate) fn set_context_in_user_cmdarg(
         return set_context_in_map_cmd(expand, c"map", arg, forceit, false, false, CmdIdx::map);
     }
     // The pattern is the last argument: walk to it, honouring escapes
-    // and multibyte characters.
+    // and multibyte characters. Under `-nargs=_` it is the whole argument.
     let line = expand.line_cstr().to_bytes();
     let mut last = arg;
     let mut p = arg;
-    while p < line.len() {
+    while p < line.len() && !argt.has(ExArgt::ARGSPACE) {
         if line[p] == b' ' {
             last = p + 1;
         } else if line[p] == b'\\' && p + 1 < line.len() {
@@ -250,7 +250,7 @@ pub(crate) fn get_user_cmd_flags(_expand: &Expand, idx: usize) -> Option<Candida
 
 /// `expand_generic()` item getter: the `-nargs=` values.
 pub(crate) fn get_user_cmd_nargs(_expand: &Expand, idx: usize) -> Option<Candidate> {
-    nth(&[c"0", c"1", c"*", c"?", c"+"], idx)
+    nth(&[c"0", c"1", c"_", c"*", c"?", c"+"], idx)
 }
 
 /// `expand_generic()` item getter: the `-complete=` values.

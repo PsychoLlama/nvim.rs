@@ -266,7 +266,13 @@ fn nargs_char(argt: ExArgt) -> u8 {
     }
     let needarg = argt.has(ExArgt::NEEDARG);
     if argt.has(ExArgt::NOSPC) {
-        if needarg { b'1' } else { b'?' }
+        if argt.has(ExArgt::ARGSPACE) {
+            b'_'
+        } else if needarg {
+            b'1'
+        } else {
+            b'?'
+        }
     } else if needarg {
         b'+'
     } else {

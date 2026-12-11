@@ -273,7 +273,7 @@ pub(super) fn uc_scan_attr(attr: &[u8], len: usize, into: Attributes) -> Result<
     }
 }
 
-/// `-nargs=`: one of `0`, `1`, `*`, `?`, `+`.
+/// `-nargs=`: one of `0`, `1`, `_`, `*`, `?`, `+`.
 fn scan_nargs(value: Option<&[u8]>, argt: &mut ExArgt) -> Result<(), AttrError> {
     match value {
         Some([b'0']) => Ok(()),
@@ -291,6 +291,10 @@ fn scan_nargs(value: Option<&[u8]>, argt: &mut ExArgt) -> Result<(), AttrError> 
         }
         Some([b'+']) => {
             *argt |= ExArgt::EXTRA | ExArgt::NEEDARG;
+            Ok(())
+        }
+        Some([b'_']) => {
+            *argt |= ExArgt::EXTRA | ExArgt::NOSPC | ExArgt::NEEDARG | ExArgt::ARGSPACE;
             Ok(())
         }
         _ => Err(AttrError::Nargs),

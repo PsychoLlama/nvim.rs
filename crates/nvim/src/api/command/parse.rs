@@ -252,7 +252,9 @@ pub fn nvim_parse_cmd(str: ApiString, _opts: &mut KeyDict_empty) -> Result<KeyDi
     let nargs: &CStr = if !excmd.argt.has(ExArgt::EXTRA) {
         c"0"
     } else if excmd.argt.has(ExArgt::NOSPC) {
-        if excmd.argt.has(ExArgt::NEEDARG) {
+        if excmd.argt.has(ExArgt::ARGSPACE) {
+            c"_"
+        } else if excmd.argt.has(ExArgt::NEEDARG) {
             c"1"
         } else {
             c"?"

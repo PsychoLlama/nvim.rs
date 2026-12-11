@@ -118,6 +118,9 @@ crate::flag_set! {
     const KEEPSCRIPT = 0x4000000;
     /// The command has an `'inccommand'` preview implementation.
     const PREVIEW = 0x8000000;
+    /// Completion keeps the spaces in the argument (`-nargs=_`): the whole
+    /// argument is the text to complete, not its last word.
+    const ARGSPACE = 0x40000000;
 }
 crate::flag_set! {
     /// The `:silent`, `:noautocmd`, `:keepmarks` … command modifiers, as the

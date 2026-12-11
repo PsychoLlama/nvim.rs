@@ -342,6 +342,8 @@ pub(crate) struct Definition {
     pub(crate) luaref: LuaRef,
     pub(crate) complete_luaref: LuaRef,
     pub(crate) preview_luaref: LuaRef,
+    /// The API's `desc`, `None` for an empty one or `:command`'s.
+    pub(crate) desc: Option<CString>,
 }
 
 impl Drop for Definition {
@@ -370,6 +372,7 @@ impl Definition {
             complete_luaref: mem::replace(&mut self.complete_luaref, LUA_NOREF),
             preview_luaref: mem::replace(&mut self.preview_luaref, LUA_NOREF),
             luaref: mem::replace(&mut self.luaref, LUA_NOREF),
+            desc: self.desc.take().map(Rc::from),
         }
     }
 }
@@ -490,6 +493,7 @@ fn define_command(excmd: &ExArg) -> Result<(), UserCmdError> {
         luaref: LUA_NOREF,
         complete_luaref: LUA_NOREF,
         preview_luaref: LUA_NOREF,
+        desc: None,
     };
     let mut default_count: c_int = -1;
     let mut buffer_local = false;
@@ -652,7 +656,7 @@ pub struct UserCmd {
     pub name: Rc<CStr>,
     pub argt: ExArgt,
     /// The definition, `<...>` codes unexpanded and key codes already
-    /// replaced; a Lua command keeps its description here.
+    /// replaced; empty for a Lua command.
     pub replacement: Rc<CStr>,
     /// `-count=N`/`-range=N`'s default, or -1.
     pub default_count: int64_t,
@@ -665,6 +669,8 @@ pub struct UserCmd {
     pub preview_luaref: LuaRef,
     /// The Lua function a Lua command runs, or `LUA_NOREF`.
     pub luaref: LuaRef,
+    /// `nvim_create_user_command`'s `desc`, if one was given.
+    pub desc: Option<Rc<CStr>>,
 }
 
 impl Drop for UserCmd {

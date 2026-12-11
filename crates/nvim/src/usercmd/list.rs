@@ -66,6 +66,7 @@ struct Row {
     complete_luaref: LuaRef,
     preview_luaref: LuaRef,
     luaref: LuaRef,
+    desc: Option<Rc<CStr>>,
 }
 
 impl Row {
@@ -82,6 +83,7 @@ impl Row {
             complete_luaref: cmd.complete_luaref,
             preview_luaref: cmd.preview_luaref,
             luaref: cmd.luaref,
+            desc: cmd.desc.clone(),
         }
     }
 }
@@ -98,15 +100,17 @@ fn rows(table: Table, prefix: &[u8]) -> Vec<Row> {
 
 /// The `-nargs=` spelling of a command's argument flags.
 ///
-/// The five combinations upstream tests for are the only ones its parser
+/// The six combinations upstream tests for are the only ones its parser
 /// produces; anything else is left blank, as upstream's `switch` does.
 fn nargs_str(argt: ExArgt) -> &'static CStr {
-    match argt.masked(ExArgt::EXTRA | ExArgt::NOSPC | ExArgt::NEEDARG) {
+    let underscore = ExArgt::EXTRA | ExArgt::NOSPC | ExArgt::NEEDARG | ExArgt::ARGSPACE;
+    match argt.masked(underscore) {
         x if x.is_empty() => c"0",
         x if x == ExArgt::EXTRA => c"*",
         x if x == ExArgt::EXTRA | ExArgt::NOSPC => c"?",
         x if x == ExArgt::EXTRA | ExArgt::NEEDARG => c"+",
         x if x == ExArgt::EXTRA | ExArgt::NOSPC | ExArgt::NEEDARG => c"1",
+        x if x == underscore => c"_",
         _ => c"",
     }
 }
@@ -351,10 +355,16 @@ fn describe(cmd: &Row) -> ApiDict {
     let nargs = ApiString::from_cstr(nargs_str(a));
 
     dict_of(
-        16,
+        17,
         [
             (c"name", Some(Object::string(name))),
             (c"definition", Some(Object::string(definition))),
+            (
+                c"desc",
+                Some(Object::string(ApiString::from_cstr(
+                    cmd.desc.as_deref().unwrap_or(c""),
+                ))),
+            ),
             (
                 c"script_id",
                 Some(Object::integer(cmd.script_ctx.sc_sid.into())),
