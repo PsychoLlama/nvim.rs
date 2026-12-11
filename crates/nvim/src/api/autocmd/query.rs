@@ -20,7 +20,7 @@ type Opts = KeyDict_get_autocmds;
 /// How many patterns, or buffers, one call may filter on.
 const MAX_PATTERNS: usize = 256;
 /// How many events there are, which is the width of the event filter.
-const EVENT_COUNT: usize = 145;
+const EVENT_COUNT: usize = AutoEvent::COUNT;
 /// How many keys one command's Dict can grow to.
 const DICT_KEYS: size_t = 12;
 

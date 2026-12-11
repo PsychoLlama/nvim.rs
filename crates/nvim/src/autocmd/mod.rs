@@ -164,7 +164,7 @@ const fn named_win_local(name: &'static CStr, event: AutoEvent) -> EventName {
 /// Every autocommand event's name, sorted by lower-cased name -- the order
 /// `gen_events.lua` numbers the `AutoEvent` enum in, so a row's index *is*
 /// its event number, and the order the name lookup binary searches.
-pub static EVENT_NAMES: [EventName; 144] = [
+pub static EVENT_NAMES: [EventName; 150] = [
     named_win_local(c"BufAdd", AutoEvent::BufAdd),
     named_win_local(c"BufCreate", AutoEvent::BufAdd),
     named_win_local(c"BufDelete", AutoEvent::BufDelete),
@@ -187,8 +187,10 @@ pub static EVENT_NAMES: [EventName; 144] = [
     named_win_local(c"BufWriteCmd", AutoEvent::BufWriteCmd),
     named_win_local(c"BufWritePost", AutoEvent::BufWritePost),
     named_win_local(c"BufWritePre", AutoEvent::BufWritePre),
+    named(c"ChanClose", AutoEvent::ChanClose),
     named(c"ChanInfo", AutoEvent::ChanInfo),
     named(c"ChanOpen", AutoEvent::ChanOpen),
+    named(c"CmdAtom", AutoEvent::CmdAtom),
     named(c"CmdlineChanged", AutoEvent::CmdlineChanged),
     named(c"CmdlineEnter", AutoEvent::CmdlineEnter),
     named(c"CmdlineLeave", AutoEvent::CmdlineLeave),
@@ -264,6 +266,7 @@ pub static EVENT_NAMES: [EventName; 144] = [
     named(c"SessionLoadPost", AutoEvent::SessionLoadPost),
     named(c"SessionLoadPre", AutoEvent::SessionLoadPre),
     named(c"SessionWritePost", AutoEvent::SessionWritePost),
+    named(c"SessionWritePre", AutoEvent::SessionWritePre),
     named(c"ShellCmdPost", AutoEvent::ShellCmdPost),
     named_win_local(c"ShellFilterPost", AutoEvent::ShellFilterPost),
     named(c"Signal", AutoEvent::Signal),
@@ -279,6 +282,7 @@ pub static EVENT_NAMES: [EventName; 144] = [
     named(c"TabClosedPre", AutoEvent::TabClosedPre),
     named(c"TabEnter", AutoEvent::TabEnter),
     named(c"TabLeave", AutoEvent::TabLeave),
+    named(c"TabMoved", AutoEvent::TabMoved),
     named(c"TabNew", AutoEvent::TabNew),
     named(c"TabNewEntered", AutoEvent::TabNewEntered),
     named(c"TermChanged", AutoEvent::TermChanged),
@@ -292,6 +296,8 @@ pub static EVENT_NAMES: [EventName; 144] = [
     named_win_local(c"TextChangedI", AutoEvent::TextChangedI),
     named_win_local(c"TextChangedP", AutoEvent::TextChangedP),
     named_win_local(c"TextChangedT", AutoEvent::TextChangedT),
+    named_win_local(c"TextPutPost", AutoEvent::TextPutPost),
+    named_win_local(c"TextPutPre", AutoEvent::TextPutPre),
     named_win_local(c"TextYankPost", AutoEvent::TextYankPost),
     named(c"UIEnter", AutoEvent::UIEnter),
     named(c"UILeave", AutoEvent::UILeave),

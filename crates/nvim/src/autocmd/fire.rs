@@ -52,7 +52,8 @@ fn afile_is_not_a_name(event: AutoEvent) -> bool {
 fn afile_is_not_expanded(event: AutoEvent) -> bool {
     matches!(
         event,
-        AutoEvent::CmdlineChanged
+        AutoEvent::CmdAtom
+            | AutoEvent::CmdlineChanged
             | AutoEvent::CmdlineEnter
             | AutoEvent::CmdlineLeavePre
             | AutoEvent::CmdlineLeave
@@ -78,6 +79,7 @@ fn afile_is_not_expanded(event: AutoEvent) -> bool {
             | AutoEvent::SpellFileMissing
             | AutoEvent::Syntax
             | AutoEvent::TabClosed
+            | AutoEvent::TabMoved
             | AutoEvent::User
             | AutoEvent::WinClosed
             | AutoEvent::WinResized

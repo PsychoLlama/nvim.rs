@@ -21,7 +21,7 @@ use core::ffi::CStr;
 use core::ffi::c_int;
 
 use super::*;
-use crate::autocmd::{block_autocmds, unblock_autocmds};
+use crate::autocmd::{AUGROUP_ALL, aucmd_defer, block_autocmds, has_event, unblock_autocmds};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::diff::state::DIFF_NEED_SCROLLBIND;
 use crate::drawscreen::UPD_NOT_VALID;
@@ -41,6 +41,7 @@ use crate::options::OPT_CMDHEIGHT;
 use crate::os::libc::int64_t;
 use crate::startup::starting;
 use crate::tag::state::POSTPONED_SPLIT_TAB;
+use crate::types::{ApiDict, Integer, Object, key_value_pair};
 use crate::types::{Failed, Handle, OptInt, Tabpage, VAR_SCOPE};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::window::state::{SKIP_WIN_FIX_SCROLL, TABPAGE_MOVE_DISALLOWED};
@@ -50,6 +51,7 @@ use crate::winlayer::graph::{
 };
 use crate::winlayer::{WinId, forget_tabpage, register_tabpage, tabs};
 use slot::SlotBox;
+use std::ffi::CString;
 
 pub fn unuse_tabpage(tabpage: TabPage) {
     stash_tabpage(tabpage);
@@ -732,6 +734,7 @@ pub fn tabpage_move(nr: c_int) {
     if tp.is_current() || (nr > 0 && tp.next().is_some() && tp.tp_next() == Some(id)) {
         return;
     }
+    let old_nr = tabpage_index(Some(cur));
     let tp_dst = tp;
 
     // Remove the current tab page from the list of tab pages.
@@ -754,4 +757,28 @@ pub fn tabpage_move(nr: c_int) {
     }
     // The tabline needs redrawing; the tab page contents do not change.
     REDRAW_TABLINE.set(true);
+
+    if has_event(AutoEvent::TabMoved) {
+        let new_nr = tabpage_index(Some(cur));
+        let data = Object::dict(ApiDict::from(vec![
+            key_value_pair {
+                key: c"tabnr_old".into(),
+                value: Object::Integer(Integer::from(old_nr)),
+            },
+            key_value_pair {
+                key: c"tabnr_new".into(),
+                value: Object::Integer(Integer::from(new_nr)),
+            },
+        ]));
+        // `<amatch>` is the number the tab page had.
+        let prev_idx = CString::new(old_nr.to_string()).expect("digits hold no NUL");
+        aucmd_defer(
+            AutoEvent::TabMoved,
+            Some(&prev_idx),
+            None,
+            AUGROUP_ALL,
+            Buf::current(),
+            Some(&data),
+        );
+    }
 }
