@@ -86,26 +86,29 @@ mod tests {
         }
     }
 
-    fn tag(frame: Option<&mut ChannelCallFrame>) -> Option<i64> {
-        frame.and_then(|f| f.result.as_integer())
+    fn tag(found: Option<(&mut ChannelCallFrame, bool)>) -> Option<i64> {
+        found.and_then(|(f, _)| f.result.as_integer())
+    }
+
+    fn is_newest(found: Option<(&mut ChannelCallFrame, bool)>) -> Option<bool> {
+        found.map(|(_, newest)| newest)
     }
 
     #[test]
     fn an_empty_stack_matches_nothing() {
         let mut stack = CallStack::new();
-        assert!(stack.top_matching(0).is_none());
-        assert!(stack.top_matching(7).is_none());
+        assert!(stack.find(0).is_none());
         assert!(stack.find(7).is_none());
         assert_eq!(stack.frames_mut().count(), 0);
     }
 
     #[test]
-    fn the_top_only_answers_to_its_own_id() {
+    fn find_says_whether_the_frame_is_the_newest() {
         let mut stack = CallStack::new();
         stack.push(frame(3, 0));
         stack.push(frame(4, 1));
-        assert_eq!(tag(stack.top_matching(4)), Some(1));
-        assert!(stack.top_matching(3).is_none());
+        assert_eq!(is_newest(stack.find(4)), Some(true));
+        assert_eq!(is_newest(stack.find(3)), Some(false));
     }
 
     #[test]
@@ -133,9 +136,10 @@ mod tests {
         assert_eq!(stack.push(frame(2, 1)), 1);
         assert_eq!(stack.frame(0).request_id, 1);
         assert_eq!(stack.pop().map(|f| f.request_id), Some(2));
-        assert_eq!(tag(stack.top_matching(1)), Some(0));
+        assert_eq!(tag(stack.find(1)), Some(0));
+        assert_eq!(is_newest(stack.find(1)), Some(true));
         assert!(stack.pop().is_some());
-        assert!(stack.top_matching(1).is_none());
+        assert!(stack.find(1).is_none());
         assert!(stack.pop().is_none());
     }
 
