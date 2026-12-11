@@ -50,6 +50,7 @@ use crate::winlayer::graph::{CMDWIN_RESULT, CMDWIN_TYPE, FIRSTWIN, LASTWIN, TOPF
 
 use crate::message::msg;
 
+use crate::types::ApiString;
 use crate::types::{CmdModFlags, ExArg, Failed, Integer, LineNr, Vv};
 use crate::ui::{ui_call_error_exit, ui_call_suspend, ui_flush};
 use crate::undo::{buf_is_changed, curbuf_is_changed};
@@ -221,7 +222,7 @@ pub(crate) fn ex_cquit(excmd: &mut ExArg) {
         EXIT_FAILURE
     };
     // Tell the UI *why* the process is about to vanish, before it does.
-    ui_call_error_exit(Integer::from(status));
+    ui_call_error_exit(Integer::from(status), ApiString::NULL);
     getout(status);
 }
 

@@ -37,12 +37,14 @@ use crate::api::private::validate::{err_bad_number, err_bad_value, err_expected}
 use crate::api_error;
 use crate::autocmd::{do_autocmd_focusgained, may_trigger_vim_suspend_resume};
 use crate::channel::{CHAN_STDIO, with_channel};
+use crate::eval::vars::vim_var_bytes;
 use crate::grid::DEFAULT_GRID_HANDLE;
 use crate::memory::XString;
 use crate::msgpack_rpc::server::server_owns_pipe_address;
 use crate::narrow::number_as_int;
 use crate::option::set_tty_option;
 use crate::startup::{STDIN_FD, STDIN_ISATTY, STDOUT_ISATTY, starting};
+use crate::types::Vv;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use crate::types::builders::{ArrayBuf, DictBuf};
 use crate::types::{
@@ -76,12 +78,23 @@ fn on_ui<R>(chan_id: u64, f: impl FnOnce(&mut RemoteUI) -> R) -> Result<R, Error
 
 /// Detaches the UI on `channel_id`, optionally telling it why.
 pub fn remote_ui_disconnect(channel_id: u64, send_error_exit: bool) -> Result<(), Error> {
+    // The client may reattach through this address: the one it stored on
+    // its channel, else this server's.
+    let addr = send_error_exit.then(|| {
+        with_channel(channel_id, |chan| chan.addr.clone())
+            .flatten()
+            .map_or_else(
+                || ApiString::from_bytes(&vim_var_bytes(Vv::Servername)),
+                |addr| ApiString::from_cstr(&addr),
+            )
+    });
     on_ui(channel_id, |ui| {
-        if send_error_exit {
+        if let Some(addr) = addr {
             // A UI told to exit is one whose server is going away, so this
             // has to go out before the channel does.
-            let mut args = ArrayBuf::<1>::new();
+            let mut args = ArrayBuf::<2>::new();
             args.push(Object::integer(0));
+            args.push(Object::string(addr));
             packer::push_call(ui, c"error_exit", args.array());
             packer::ui_flush_buf(ui);
         }

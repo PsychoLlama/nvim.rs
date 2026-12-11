@@ -49,6 +49,7 @@ use crate::startup::exit::{getout, os_exit};
 use crate::startup::{
     EDIT_QF, MainParams, OPT_ERRORFILE, OPT_SHORTMESS, RECOVERYMODE, WIN_HOR, WIN_TABS, WIN_VER,
 };
+use crate::types::ApiString;
 use crate::types::{Handle, Integer, LIST_LEN_MAY_KNOW, LineNr, OptInt, VarLock, Vv};
 use crate::ui::ui_call_error_exit;
 use crate::window::{
@@ -71,7 +72,7 @@ fn quit_on_swap_exists(clear_hit_enter: bool) -> ! {
     if clear_hit_enter {
         DID_EMSG.set(0);
     }
-    ui_call_error_exit(1 as Integer);
+    ui_call_error_exit(1 as Integer, ApiString::NULL);
     getout(1)
 }
 

@@ -38,6 +38,7 @@ use crate::log::{LOGLVL_ERR, LOGLVL_INF, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::msgpack_rpc::channel::rpc_send_event;
 use crate::narrow::{as_index, number_as_int};
+use crate::os::cshim::write_c_stderr;
 use crate::os::env::{ENV_TEST_LOG, env_exists, process_id};
 use crate::os::libc::{STDERR_FILENO, STDOUT_FILENO};
 use crate::os::proc::os_dup2;
@@ -312,7 +313,26 @@ pub(crate) fn ui_client_stop() {
             started.stop();
         }
     });
+    // After `:detach`, say how to come back, now that the terminal is the
+    // shell's again.
+    if let Some(addr) = DETACHED_ADDR.take() {
+        let addr = addr.as_bytes();
+        write_c_stderr(
+            &[
+                &b"Detached from "[..],
+                addr,
+                b"\nTo reattach: nvim --remote-ui --server \"",
+                addr,
+                b"\"\n",
+            ]
+            .concat(),
+        );
+    }
 }
+
+/// The server address `:detach` disconnected this client from, sent with
+/// its `error_exit`; printed when the client stops.
+static DETACHED_ADDR: GlobalCell<Option<CString>> = GlobalCell::new(None);
 
 /// Reports a new terminal size to the server, and remembers it for a
 /// re-attach.
@@ -666,6 +686,12 @@ pub(crate) fn ui_client_event_error_exit(mut args: Array) {
     };
     let status = status.as_integer().expect("`arg` checked the tag");
     UI_CLIENT_ERROR_EXIT.set(number_as_int(status));
+    let addr = take_arg(&mut args, 1, Some(OBJECT_TYPE_STRING));
+    let addr = addr
+        .as_ref()
+        .and_then(Object::as_string)
+        .filter(|a| !a.is_empty());
+    DETACHED_ADDR.set(addr.map(|addr| addr.as_cstr().to_owned()));
 }
 
 /// Moves this client to the server listening at the given address.
@@ -712,6 +738,8 @@ fn connect_and_reattach(address: &CStr) {
             os_exit(1);
         }
     };
+    // Attached to the new server instead.
+    DETACHED_ADDR.set(None);
     UI_CLIENT_CHANNEL_ID.set(chan);
     set_chan_addr(address);
     ui_client_reattach();

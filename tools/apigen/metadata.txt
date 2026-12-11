@@ -121,4 +121,4 @@ ui_event msg_showcmd since=6 Array:content
 ui_event msg_showmode since=6 Array:content
 ui_event msg_ruler since=6 Array:content
 ui_event msg_history_show since=6 Array:entries Boolean:prev_cmd
-ui_event error_exit since=12 Integer:status
+ui_event error_exit since=12 Integer:status String:addr

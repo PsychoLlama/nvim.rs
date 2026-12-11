@@ -285,7 +285,8 @@ broadcast! {
         left: Integer,
         right: Integer,
     ) => remote_ui_win_viewport_margins, All, c"win_viewport_margins";
-    fn ui_call_error_exit(status: Integer) => remote_ui_error_exit, All, c"error_exit";
+    fn ui_call_error_exit(status: Integer, addr: ApiString)
+        => remote_ui_error_exit, All, c"error_exit";
 
     // Compositor-split events. `ui_call_*` runs the compositor and reaches
     // the UIs that see the real grids; `ui_composed_call_*` reaches the

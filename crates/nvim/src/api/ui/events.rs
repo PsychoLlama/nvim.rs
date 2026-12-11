@@ -146,8 +146,9 @@ serialize! {
         left: Integer,
         right: Integer,
     ) => c"win_viewport_margins";
-    /// The editor is exiting because of an error, with `status`.
-    fn remote_ui_error_exit(status: Integer) => c"error_exit";
+    /// The editor is exiting because of an error, with `status`; `addr`,
+    /// when not empty, is where the client may reattach.
+    fn remote_ui_error_exit(status: Integer, addr: ApiString) => c"error_exit";
 }
 
 /// Nothing. A UI is stopped by closing its channel, not by an event; this
