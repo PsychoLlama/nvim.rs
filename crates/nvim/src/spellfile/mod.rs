@@ -427,9 +427,18 @@ pub(crate) fn spell_check_msm(value: &[u8], apply: bool) -> Result<(), Failed> {
     };
 
     let block = wordtree::block_size();
-    let start = start * 10 / (block / 102);
-    let incr = incr * 102 / (block / 10);
-    let added = added * 1024;
+    // Upstream's `int` products overflow for a start past 214748364 (and
+    // the like), which is undefined there; a value that large is refused.
+    let scaled = || {
+        Some((
+            start.checked_mul(10)? / (block / 102),
+            incr.checked_mul(102)? / (block / 10),
+            added.checked_mul(1024)?,
+        ))
+    };
+    let Some((start, incr, added)) = scaled() else {
+        return Err(Failed);
+    };
     if start == 0 || incr == 0 || added == 0 || incr > start {
         return Err(Failed);
     }
