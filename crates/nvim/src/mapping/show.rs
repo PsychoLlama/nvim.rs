@@ -88,7 +88,7 @@ pub(crate) fn showmap(mp: &MapBlock, local: bool) {
     // `false` below would show only things like <Up> as such on the rhs
     // and not M-x etc; `true` gets both -- webb
     if rhs.luaref() != LUA_NOREF {
-        if let Some(text) = funcref_description(rhs.luaref()) {
+        if let Some(text) = funcref_description(rhs.luaref(), true) {
             msg_str_hl(text.as_cstr(), HLF_8, false);
         }
     } else if rhs.str.is_empty() {

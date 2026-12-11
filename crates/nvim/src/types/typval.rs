@@ -16,7 +16,7 @@ pub const BOOL_VAR_TRUE: BoolVarValue = 1;
 /// A Vimscript or Lua callable, held by whatever registered it.
 ///
 /// Neither `Copy` nor `Clone`. Whichever variant is live -- a funcref name,
-/// a `Partial` reference, a `LuaRef` -- is owned: [`Callback::duplicate`]
+/// a `Partial` reference, a `LuaRef`, an expression -- is owned: [`Callback::duplicate`]
 /// takes a second reference, and [`Callback::clear`] gives this one back.
 /// The payloads sit in a [`ManuallyDrop`](::core::mem::ManuallyDrop) so
 /// that no structure's drop glue releases them: the release stays the
@@ -39,6 +39,9 @@ pub enum Callback {
     Partial(::core::mem::ManuallyDrop<PartialRef>) = 2,
     /// A Lua value in that state's registry.
     Lua(LuaRef) = 3,
+    /// A Vimscript expression, owned: the value of an "expr" option
+    /// ('foldexpr', 'indentexpr', …), evaluated rather than called.
+    Expr(::core::mem::ManuallyDrop<ThinCString>) = 4,
 }
 
 impl Callback {

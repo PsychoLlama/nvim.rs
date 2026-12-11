@@ -132,8 +132,11 @@ pub fn nlua_execute_on_key(c: Key, typed: &mut Vec<u8>) -> bool {
 }
 
 /// How a `LuaRef` renders in a listing: `<Lua N: file:line>` when the
-/// reference is a function defined in a file, `<Lua N>` otherwise.
-pub(crate) fn funcref_description(reference: LuaRef) -> Option<ThinCString> {
+/// reference is a function defined in a file, `<Lua N>` otherwise --
+/// upstream's `nlua_funcref_str`. Without `show_ref` the reference number is
+/// left out (`<Lua file:line>`, `<Lua>`), for a rendering that has to stay
+/// the same across reads: an option's value is a fresh reference each time.
+pub(crate) fn funcref_description(reference: LuaRef, show_ref: bool) -> Option<ThinCString> {
     with_main_stack(|stack| {
         if stack.reserve(1) {
             stack.push_reference(reference);
@@ -146,18 +149,21 @@ pub(crate) fn funcref_description(reference: LuaRef) -> Option<ThinCString> {
                 // `>S` consumed the function; a source name is a C string.
                 let path = CString::new(path).expect("a chunk name holds no NUL");
                 let path = home_to_tilde(None, &path, path.as_bytes().len() + 3, true);
-                let text = [
-                    format!("<Lua {reference}: ").as_bytes(),
-                    &path[..],
-                    format!(":{line}>").as_bytes(),
-                ]
-                .concat();
+                let head = if show_ref {
+                    format!("<Lua {reference}: ")
+                } else {
+                    "<Lua ".to_string()
+                };
+                let text = [head.as_bytes(), &path[..], format!(":{line}>").as_bytes()].concat();
                 return Some(ThinCString::from_bytes(&text));
             }
         }
-        Some(ThinCString::from_bytes(
-            format!("<Lua {reference}>").as_bytes(),
-        ))
+        let plain = if show_ref {
+            format!("<Lua {reference}>")
+        } else {
+            "<Lua>".to_string()
+        };
+        Some(ThinCString::from_bytes(plain.as_bytes()))
     })
 }
 

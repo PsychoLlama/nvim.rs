@@ -262,7 +262,7 @@ fn autocmd_dict(event: AutoEvent, ac: &AutoCmd, ap: &AutoPat) -> ApiDict {
                 }
                 // A live row with neither a command nor a handler cannot
                 // exist.
-                Callback::None => std::process::abort(),
+                Callback::Expr(_) | Callback::None => std::process::abort(),
             }
         }
         AutoHandler::Cmd(command) => {

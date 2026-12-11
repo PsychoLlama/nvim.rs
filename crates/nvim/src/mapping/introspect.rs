@@ -210,7 +210,7 @@ fn get_maparg(args: &[TypVal], result: &mut TypVal, exact: bool) {
             // Return a string.
             let rhs = &mp.m_rhs;
             let text = if rhs.luaref() != LUA_NOREF {
-                funcref_description(rhs.luaref())
+                funcref_description(rhs.luaref(), true)
             } else if rhs.str.is_empty() {
                 Some(ThinCString::from_bytes(b"<Nop>"))
             } else {

@@ -262,7 +262,7 @@ fn list_one(cmd: &Row, scope: Scope, name_len: usize) {
     msg_display_bytes(&middle, 0, false);
 
     if cmd.luaref != LUA_NOREF {
-        if let Some(text) = funcref_description(cmd.luaref) {
+        if let Some(text) = funcref_description(cmd.luaref, true) {
             msg_str_hl(&text, HLF_8, false);
         }
         // The definition goes on a line of its own.
