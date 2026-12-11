@@ -24,12 +24,30 @@ use crate::startup::preserve_exit;
 use crate::tr_c;
 use eventloop::queue::put_job_on_main_loop;
 use luajit::ffi::LUA_MULTRET;
-use luajit::stack::{At, Kind, LuaFailed, Stack};
+use luajit::lua_functions;
+use luajit::stack::{At, Kind, LuaFailed, Raise, Stack};
 
 /// The message kind every Lua error is reported under.
 const LUA_ERROR_KIND: &CStr = c"lua_error";
 /// What an error object reads as when even `tostring` cannot render it.
 const UNPRINTABLE_ERROR: &[u8] = b"[UNPRINTABLE ERROR]";
+/// Appended to a failure's message when `debug.traceback` could not be used.
+const NO_TRACEBACK: &[u8] = b"\nNo traceback: debug.traceback is not a function";
+/// `lua_pcall`'s "runtime error" status: the failure a message handler ran for.
+const LUA_ERRRUN: c_int = 2;
+
+lua_functions! {
+    /// The message handler [`nlua_pcall`] falls back to.
+    enum Handler in HANDLER_FUNCTIONS {
+        0 => c"no_traceback": no_traceback,
+    }
+}
+
+/// The message handler [`nlua_pcall`] installs when `_G.debug.traceback` is
+/// broken: answers the error object unchanged.
+fn no_traceback(_: &mut Stack) -> Result<c_int, Raise> {
+    Ok(1)
+}
 
 /// The bytes a C string's copy of `bytes` would keep: up to the first NUL.
 pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
@@ -86,20 +104,36 @@ pub fn nlua_error(stack: &mut Stack, template: &'static CStr) {
 }
 
 /// `lua_pcall` with `debug.traceback` installed as the message handler, so a
-/// failure carries the Lua stack that produced it.
+/// failure carries the Lua stack that produced it. The entry point of `:lua`,
+/// `luaeval()`, `v:lua`, API calls and most others; not of `pcall()` itself.
 ///
 /// The handler is inserted below the function and its arguments, and removed
 /// again whichever way the call went — so the stack effect is exactly
 /// `lua_pcall`'s. Expects a function and `nargs` arguments on top.
+///
+/// User code may break `_G.debug` (#41504): when `debug.traceback` is no
+/// function, the error goes out unchanged, and a runtime error's message says
+/// why it has no traceback.
 pub fn nlua_pcall(stack: &mut Stack, nargs: c_int, mut nresults: c_int) -> Result<(), LuaFailed> {
     stack.get_global(c"debug");
-    stack.get_field(At::TOP, c"traceback");
-    stack.remove(At::from_top(2));
+    if stack.kind(At::TOP) == Kind::Table {
+        stack.get_field(At::TOP, c"traceback");
+        stack.remove(At::from_top(2));
+    }
+    let no_traceback = stack.kind(At::TOP) != Kind::Function;
+    if no_traceback {
+        stack.pop(1);
+        stack.push_function(HANDLER_FUNCTIONS[0].entry());
+    }
     stack.insert(At::from_top(2 + nargs));
     let pre_top = stack.top().index();
     let status = stack.pcall(nargs, nresults, Some(At::from_top(2 + nargs)));
-    if status.is_err() {
+    if let Err(LuaFailed(code)) = status {
         stack.remove(At::from_top(2));
+        if no_traceback && code == LUA_ERRRUN && stack.is_string(At::TOP) {
+            stack.push_bytes(NO_TRACEBACK);
+            stack.concat(2);
+        }
     } else {
         if nresults == LUA_MULTRET {
             nresults = stack.top().index() - (pre_top - nargs - 1);
