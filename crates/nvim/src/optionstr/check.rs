@@ -271,6 +271,16 @@ fn digit(byte: u8) -> c_int {
     c_int::from(byte) - c_int::from(b'0')
 }
 
+/// Which kind of `( … )` scope [`check_stl_scope`] is inside: the end of
+/// the value closes only the top level, `%)` an item group and `%#)` a
+/// highlight scope opened by `%#(`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StlScope {
+    TopLevel,
+    ItemGroup,
+    Highlight,
+}
+
 /// Check a 'statusline'-format value. Answers an untranslated message when
 /// the format is bad.
 ///
@@ -280,35 +290,63 @@ fn digit(byte: u8) -> c_int {
 ///
 /// `format` is the value's bytes; its end is where the C string's NUL was.
 pub(crate) fn check_stl_option(format: &[u8]) -> Result<(), OptError> {
-    let illegal = |c: c_int| Err(illegal_char(Codepoint::new(c)));
-
     let mut rest = format;
-    let mut groupdepth: c_int = 0;
+    check_stl_scope(&mut rest, StlScope::TopLevel)
+}
+
+/// Check `rest` up to the end of the current scope, leaving it past the
+/// scope's closing item.
+fn check_stl_scope(rest: &mut &[u8], scope: StlScope) -> Result<(), OptError> {
+    let illegal = |c: c_int| Err(illegal_char(Codepoint::new(c)));
+    let close = |closes: StlScope| {
+        if scope == closes {
+            Ok(())
+        } else {
+            Err(E_UNBALANCED_GROUPS.into())
+        }
+    };
 
     while let Some(at) = rest.iter().position(|&b| b == b'%') {
         // Past the `%`. The value may end here, in which case the item is
         // the terminator and the membership test below rejects it.
-        rest = &rest[at + 1..];
+        *rest = &rest[at + 1..];
         match rest.first() {
             // "%%", the truncation mark and the item separator take no
             // width, no precision and no argument.
             Some(&b'%' | &b'<' | &b'=') => {
-                rest = &rest[1..];
+                *rest = &rest[1..];
                 continue;
             }
             Some(&b')') => {
-                rest = &rest[1..];
-                groupdepth -= 1;
-                if groupdepth < 0 {
-                    break;
+                *rest = &rest[1..];
+                return close(StlScope::ItemGroup);
+            }
+            // "%#Group#" names a highlight group; "%#(" opens a highlight
+            // scope that "%#)" closes.
+            Some(&b'#') => {
+                *rest = &rest[1..];
+                match rest.first() {
+                    Some(&b'(') => {
+                        *rest = &rest[1..];
+                        check_stl_scope(rest, StlScope::Highlight)?;
+                    }
+                    Some(&b')') => {
+                        *rest = &rest[1..];
+                        return close(StlScope::Highlight);
+                    }
+                    _ => {
+                        let name = rest.iter().take_while(|&&b| b != b'#').count();
+                        // Past the closing `#`, when there is one.
+                        *rest = &rest[(name + 1).min(rest.len())..];
+                    }
                 }
                 continue;
             }
             _ => {}
         }
         // A minimum width, optionally left-aligned.
-        rest = rest.strip_prefix(b"-").unwrap_or(rest);
-        rest = &rest[rest.iter().take_while(|b| b.is_ascii_digit()).count()..];
+        *rest = rest.strip_prefix(b"-").unwrap_or(rest);
+        *rest = &rest[rest.iter().take_while(|b| b.is_ascii_digit()).count()..];
         // A user highlight group takes the width as its number and stops
         // there.
         if rest.first() == Some(&b'*') {
@@ -316,10 +354,11 @@ pub(crate) fn check_stl_option(format: &[u8]) -> Result<(), OptError> {
         }
         // A maximum width.
         if let Some(after) = rest.strip_prefix(b".") {
-            rest = &after[after.iter().take_while(|b| b.is_ascii_digit()).count()..];
+            *rest = &after[after.iter().take_while(|b| b.is_ascii_digit()).count()..];
         }
         if rest.first() == Some(&b'(') {
-            groupdepth += 1;
+            *rest = &rest[1..];
+            check_stl_scope(rest, StlScope::ItemGroup)?;
             continue;
         }
         let Some(&item) = rest.first() else {
@@ -329,12 +368,12 @@ pub(crate) fn check_stl_option(format: &[u8]) -> Result<(), OptError> {
             return illegal(c_int::from(item));
         }
         if item == b'{' {
-            rest = &rest[1..];
+            *rest = &rest[1..];
             // "%{%…%}" re-evaluates its result as another format, and its
             // terminator is "%}" rather than a bare "}".
             let reevaluate = rest.first() == Some(&b'%');
             if reevaluate {
-                rest = &rest[1..];
+                *rest = &rest[1..];
                 if rest.first() == Some(&b'}') {
                     return illegal(c_int::from(b'}'));
                 }
@@ -347,14 +386,12 @@ pub(crate) fn check_stl_option(format: &[u8]) -> Result<(), OptError> {
             let Some(close) = close else {
                 return Err(E_UNCLOSED_EXPRESSION_SEQUENCE.into());
             };
-            rest = &rest[close..];
+            *rest = &rest[close..];
         }
     }
 
-    if groupdepth != 0 {
-        return Err(E_UNBALANCED_GROUPS.into());
-    }
-    Ok(())
+    // The value ended: only the top level may.
+    close(StlScope::TopLevel)
 }
 
 /// Does `val` hold a character an option marked as a file or directory name
