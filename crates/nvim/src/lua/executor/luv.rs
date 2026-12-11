@@ -22,7 +22,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use std::io::Write;
 
-use super::{LuvError, fast_pcall, nlua_init_state, report_luv_error};
+use super::{LuvError, fast_pcall, nlua_get_error, nlua_init_state, report_luv_error, until_nul};
 use crate::message::E_OUTOFMEM;
 use ::libc::pthread_exit;
 use eventloop::schedule_deferred_job;
@@ -185,17 +185,14 @@ unsafe fn nlua_luv_thread_common_cfpcall(
                 pthread_exit(ptr::null_mut());
             }
         }
-        // `lua_tostring`'s copy: up to the first NUL, or nothing at all.
-        let error = stack.to_bytes(At::TOP).map(|text| {
-            let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-            text[..end].to_vec()
-        });
+        // The text up to its first NUL, as the C string it is reported as.
+        let error = until_nul(nlua_get_error(&mut stack)).to_vec();
         let kind = if is_callback {
             LuvError::ThreadCallback
         } else {
             LuvError::Thread
         };
-        schedule_deferred_job(Box::new(move || report_luv_error(kind, error.as_deref())));
+        schedule_deferred_job(Box::new(move || report_luv_error(kind, &error)));
         stack.pop(1);
         return -status;
     }

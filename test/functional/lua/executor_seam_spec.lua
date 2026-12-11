@@ -45,9 +45,9 @@ describe(':lua', function()
   end)
 
   it('reports a tostring that does not answer a string', function()
-    eq(
-      'Vim(lua):E5108: Lua: E5114: Converting print argument #2: '
-        .. '<Unknown error: lua_tolstring returned NULL for tostring result>',
+    -- The non-string answer goes through tostring() once more.
+    matches(
+      '^Vim%(lua%):E5108: Lua: E5114: Converting print argument #2: table: 0x%x+$',
       remove_trace(
         pcall_err(
           command,
@@ -81,8 +81,9 @@ describe(':lua', function()
       [[Vim(lua):E5108: Lua: [string ":lua"]:0: boom]],
       remove_trace(pcall_err(command, 'lua error("boom")'))
     )
-    eq([=[Vim(lua):E5108: Lua: [NULL]]=], pcall_err(command, 'lua error(nil)'))
-    eq([=[Vim(lua):E5108: Lua: [NULL]]=], pcall_err(command, 'lua error({})'))
+    -- A non-string error goes through tostring().
+    eq([=[Vim(lua):E5108: Lua: nil]=], pcall_err(command, 'lua error(nil)'))
+    matches([=[^Vim%(lua%):E5108: Lua: table: 0x%x+$]=], pcall_err(command, 'lua error({})'))
     -- The message is cut at its NUL.
     eq(
       [[Vim(lua):E5108: Lua: [string ":lua"]:0: a]],

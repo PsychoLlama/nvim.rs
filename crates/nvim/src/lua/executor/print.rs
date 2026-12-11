@@ -11,7 +11,7 @@
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
-use super::{IN_FAST_CALLBACK, REQUIRE_REF, nlua_error, nlua_pcall, until_nul};
+use super::{IN_FAST_CALLBACK, REQUIRE_REF, nlua_error, nlua_get_error, nlua_pcall, until_nul};
 use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear};
 use crate::ex_getln::{get_user_input, ui_ext_cmdline_block_append, ui_ext_cmdline_block_leave};
 use crate::message::HlMessageChunk;
@@ -27,7 +27,7 @@ use crate::ui::ui_has;
 use eventloop::queue::put_job_on_main_loop;
 use eventloop::schedule_deferred_job;
 use luajit::lua_functions;
-use luajit::stack::{At, CFunction, Function, Raise, Stack};
+use luajit::stack::{At, CFunction, Function, Kind, Raise, Stack};
 
 lua_functions! {
     /// The functions that replace or wrap Lua's own: `print`,
@@ -82,10 +82,6 @@ fn show_printed(text: Vec<u8>) {
     );
 }
 
-/// What `print()` reports when `tostring` answers something that is not a
-/// string at all.
-const NULL_TOSTRING: &[u8] = b"<Unknown error: lua_tolstring returned NULL for tostring result>";
-
 /// Neovim's `print()`: every argument through `tostring`, space-separated,
 /// through the message path.
 ///
@@ -99,15 +95,14 @@ fn print(stack: &mut Stack) -> Result<c_int, Raise> {
     for arg in 1..=nargs {
         stack.push_value(At::TOP); // tostring
         stack.push_value(At::arg(arg));
-        if stack.pcall(1, 1, None).is_err() {
-            let error = stack
-                .to_bytes(At::TOP)
-                .map(|error| until_nul(error).to_vec());
-            return Err(conversion_failed(stack, arg, error.as_deref()));
+        // Not `nlua_pcall`: the caller's own failure carries the traceback.
+        if stack.pcall(1, 1, None).is_err() || stack.kind(At::TOP) != Kind::String {
+            // A failure, or a `__tostring` that answered no string: whatever
+            // is on top goes through `tostring` once more, and stops there.
+            let error = until_nul(nlua_get_error(stack)).to_vec();
+            return Err(conversion_failed(stack, arg, &error));
         }
-        let Some(shown) = stack.to_bytes(At::TOP) else {
-            return Err(conversion_failed(stack, arg, Some(NULL_TOSTRING)));
-        };
+        let shown = stack.to_bytes(At::TOP).expect("tostring answered a string");
         text.extend_from_slice(shown);
         if arg < nargs {
             text.push(b' ');
@@ -131,18 +126,15 @@ fn print(stack: &mut Stack) -> Result<c_int, Raise> {
 
 /// `print()` could not convert argument `arg`: nothing is shown, and the
 /// failure is thrown at the Lua caller instead. `error` is why, as the C
-/// string it was (`None` for no string at all).
+/// string it was.
 ///
 /// The message is what upstream's `IOSIZE` buffer holds, not what the
 /// message would have been: upstream pushes the would-be length, and reads
 /// past the buffer when the error is longer than it.
-fn conversion_failed(stack: &mut Stack, arg: c_int, error: Option<&[u8]>) -> Raise {
+fn conversion_failed(stack: &mut Stack, arg: c_int, error: &[u8]) -> Raise {
     let template = gettext(c"E5114: Converting print argument #%i: %.*s").to_bytes();
-    let error_len = c_int::try_from(error.map_or(0, <[u8]>::len)).unwrap_or(c_int::MAX);
-    let message = match error {
-        Some(error) => crate::formatted!(IOSIZE as usize, template, arg, error_len, error),
-        None => crate::formatted!(IOSIZE as usize, template, arg, error_len, None::<&CStr>),
-    };
+    let error_len = c_int::try_from(error.len()).unwrap_or(c_int::MAX);
+    let message = crate::formatted!(IOSIZE as usize, template, arg, error_len, error);
     stack.push_bytes(&message);
     Raise::top_value()
 }

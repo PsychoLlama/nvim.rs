@@ -1,7 +1,8 @@
 //! Turning a Lua error into an editor error.
 //!
-//! [`nlua_get_error`] reads whatever is on the stack -- a string, or a table
-//! with a `__tostring` -- and [`nlua_error`] prints it through the
+//! [`nlua_get_error`] renders whatever is on the stack as text -- through
+//! Lua's own `tostring` when it is no string -- and [`nlua_error`] prints it
+//! through the
 //! multiline message path. [`nlua_pcall`] is the protected call every entry
 //! point in this module funnels through, [`fast_pcall`] the one a libuv
 //! callback on the main loop runs through, and [`report_luv_error`] reports
@@ -17,7 +18,7 @@ use std::sync::atomic::Ordering;
 use super::{IN_FAST_CALLBACK, IN_SCRIPT, LUA_ERRMEM, LUVF_CALLBACK_NOEXIT};
 use crate::guard::Depth;
 use crate::message::E_OUTOFMEM;
-use crate::message_fmt::{msg_bytes_opt, report_emsg_multiline};
+use crate::message_fmt::{msg_bytes, report_emsg_multiline};
 use crate::os::cshim::gettext;
 use crate::startup::preserve_exit;
 use crate::tr_c;
@@ -27,8 +28,8 @@ use luajit::stack::{At, Kind, LuaFailed, Stack};
 
 /// The message kind every Lua error is reported under.
 const LUA_ERROR_KIND: &CStr = c"lua_error";
-/// The metamethod a Lua error object may render itself through.
-const TOSTRING: &CStr = c"__tostring";
+/// What an error object reads as when even `tostring` cannot render it.
+const UNPRINTABLE_ERROR: &[u8] = b"[UNPRINTABLE ERROR]";
 
 /// The bytes a C string's copy of `bytes` would keep: up to the first NUL.
 pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
@@ -36,17 +37,26 @@ pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
     &bytes[..end]
 }
 
-/// The error on top of the stack as text, leaving it there (rendered through
-/// its `__tostring` first when it has one). `None` for an error that is no
-/// string and renders as none.
-pub(crate) fn nlua_get_error(stack: &mut Stack) -> Option<&[u8]> {
-    if stack.get_metafield(At::TOP, TOSTRING) {
-        if stack.kind(At::TOP) == Kind::Function && stack.call_meta(At::from_top(2), TOSTRING) {
-            stack.replace(At::from_top(3));
+/// The error on top of the stack as text, replacing it in place (the stack
+/// height does not change).
+///
+/// A string is its own text; anything else -- `nil`, `false`, a number, a
+/// table -- goes through Lua's `tostring` in protected mode, so a
+/// `__tostring` that raises (or answers no string) cannot escape: such an
+/// error reads `[UNPRINTABLE ERROR]`.
+pub(crate) fn nlua_get_error(stack: &mut Stack) -> &[u8] {
+    if stack.kind(At::TOP) != Kind::String {
+        stack.get_global(c"tostring");
+        stack.push_value(At::from_top(2));
+        if stack.pcall(1, 1, None).is_err() || stack.kind(At::TOP) != Kind::String {
+            stack.pop(1);
+            stack.push_bytes(UNPRINTABLE_ERROR);
         }
-        stack.pop(1);
+        stack.replace(At::from_top(2));
     }
-    stack.to_bytes(At::TOP)
+    stack
+        .to_bytes(At::TOP)
+        .expect("the error was just made a string")
 }
 
 /// Report the error on top of the stack, and pop it. `template` is the
@@ -58,21 +68,19 @@ pub fn nlua_error(stack: &mut Stack, template: &'static CStr) {
     let text = nlua_get_error(stack);
     if IN_SCRIPT.load(Ordering::Relaxed) {
         // `fprintf(stderr, template, len, text)`: the bytes as they are,
-        // `%.*s` stopping at a NUL, and a null string printing as nothing
-        // at the zero precision it comes with.
+        // `%.*s` stopping at a NUL.
         let template = gettext(template).to_bytes();
         let at = template
             .windows(4)
             .position(|w| w == b"%.*s")
             .unwrap_or(template.len());
         let rest = template.get(at + 4..).unwrap_or_default();
-        let text = text.map(until_nul).unwrap_or_default();
+        let text = until_nul(text);
         let line = [&template[..at], text, rest, b"\n"].concat();
         let _ = std::io::stderr().write_all(&line);
     } else {
-        let len = text.map_or(0, <[u8]>::len);
-        let len = c_int::try_from(len).unwrap_or(c_int::MAX);
-        report_emsg_multiline(LUA_ERROR_KIND, || tr_c!(template, len, msg_bytes_opt(text)));
+        let len = c_int::try_from(text.len()).unwrap_or(c_int::MAX);
+        report_emsg_multiline(LUA_ERROR_KIND, || tr_c!(template, len, msg_bytes(text)));
     }
     stack.pop(1);
 }
@@ -113,17 +121,17 @@ pub(crate) enum LuvError {
 }
 
 /// Report an error raised where no caller can see it: a luv callback, a luv
-/// thread, or a callback on one. `error` is its text (`None` for one that had
-/// none), already cut at its first NUL.
+/// thread, or a callback on one. `error` is its text, already cut at its
+/// first NUL.
 ///
 /// Scheduled onto the main loop by whoever raised it.
-pub(crate) fn report_luv_error(kind: LuvError, error: Option<&[u8]>) {
+pub(crate) fn report_luv_error(kind: LuvError, error: &[u8]) {
     let template = match kind {
         LuvError::Callback => c"Lua callback:\n%s",
         LuvError::Thread => c"Luv thread:\n%s",
         LuvError::ThreadCallback => c"Luv callback, thread:\n%s",
     };
-    report_emsg_multiline(LUA_ERROR_KIND, || tr_c!(template, msg_bytes_opt(error)));
+    report_emsg_multiline(LUA_ERROR_KIND, || tr_c!(template, msg_bytes(error)));
 }
 
 /// Run a libuv callback on the main loop: [`nlua_pcall`] with
@@ -145,9 +153,9 @@ pub(crate) fn fast_pcall(
         if status == LUA_ERRMEM && flags & LUVF_CALLBACK_NOEXIT == 0 {
             preserve_exit(Some(E_OUTOFMEM));
         }
-        let error = nlua_get_error(stack).map(|text| until_nul(text).to_vec());
+        let error = until_nul(nlua_get_error(stack)).to_vec();
         put_job_on_main_loop(Box::new(move || {
-            report_luv_error(LuvError::Callback, error.as_deref());
+            report_luv_error(LuvError::Callback, &error);
         }));
         stack.pop(1);
         return -status;
