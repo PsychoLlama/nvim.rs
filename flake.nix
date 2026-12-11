@@ -179,6 +179,10 @@
               # where wall clock on this machine drifts several percent
               # between sessions. test/benchmark/ab/README.md is the method.
               pkgs.valgrind
+              # `plugin/zip_spec` drives the zip plugin, which shells out to
+              # both, as upstream's CI provides them.
+              pkgs.unzip
+              pkgs.zip
               pkgs.cmake
               pkgs.ninja
               pkgs.pkg-config
