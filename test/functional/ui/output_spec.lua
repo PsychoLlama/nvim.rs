@@ -3,6 +3,7 @@ local n = require('test.functional.testnvim')()
 local Screen = require('test.functional.ui.screen')
 local tt = require('test.functional.testterm')
 
+local describe, it, before_each, after_each = t.describe, t.it, t.before_each, t.after_each
 local assert_alive = n.assert_alive
 local mkdir, write_file, rmdir = t.mkdir, t.write_file, n.rmdir
 local eq = t.eq
@@ -56,14 +57,36 @@ describe('shell command :!', function()
     ]])
     tt.feed_data('\3') -- Ctrl-C
     screen:expect([[
-      ^                                                  |
-      {100:~                                                 }|*4
                                                         |
+      {3:                                                  }|
+      :!printf foo; sleep 200                           |
+      foo                                               |
+      shell returned 130                                |
+      {123:Press ENTER or type command to continue}^           |
       {5:-- TERMINAL --}                                    |
     ]])
   end)
 
-  it('throttles shell-command output greater than ~10KB', function()
+  it('CTRL-C sends SIGINT (not SIGTERM) #8678', function()
+    skip(is_os('win'), 'N/A: SIGINT interrupt is Unix-only (Proc.interrupt)')
+    -- Sync via filesystem (":!" echoes, so screen would match before the cmd even runs).
+    local out = t.tmpname()
+    tt.feed_data(
+      (':!trap "printf TICKET > %s; exit 0" INT; printf READY > %s; while :; do sleep 0.05; done\n'):format(
+        out,
+        out
+      )
+    )
+    t.retry(nil, 4000, function() -- The trap is installed and the script is waiting.
+      t.eq('READY', t.read_file(out))
+    end)
+    tt.feed_data('\3') -- Ctrl-C: SIGINT runs the trap (fixed); SIGTERM would kill it silently (old)
+    t.retry(nil, 4000, function()
+      t.eq('TICKET', t.read_file(out))
+    end)
+  end)
+
+  it('throttles shell-command output greater than ~10KB', { retries = 2 }, function()
     skip(is_os('openbsd'), 'FIXME #10804')
     skip(is_os('win'))
     tt.feed_data((':!%s REP 150001 foo\n'):format(testprg('shell-test')))
@@ -105,7 +128,7 @@ describe('shell command :!', function()
   end)
 
   it('handles control codes', function()
-    skip(is_os('win'), 'missing printf')
+    skip(is_os('win'), 'N/A: missing printf')
     local screen = Screen.new(50, 4)
     -- Print TAB chars. #2958
     feed([[:!printf '1\t2\t3'<CR>]])

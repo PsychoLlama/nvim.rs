@@ -2,6 +2,7 @@ local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 local Screen = require('test.functional.ui.screen')
 
+local describe, it, before_each = t.describe, t.it, t.before_each
 local eq = t.eq
 local pcall_err = t.pcall_err
 local feed = n.feed
@@ -194,6 +195,11 @@ describe('input()', function()
     feed(':let var = input({"cancelreturn": v:null})<CR>')
     feed('<Esc>')
     eq(NIL, api.nvim_get_var('var'))
+    -- CTRL-C also interrupts the caller.
+    feed(':let var = input("") | let after = 1<CR>')
+    n.poke_eventloop() -- Typed at input(), not typeahead.
+    feed('<C-C>')
+    eq(0, n.fn.exists('g:after'))
   end)
   it('supports default string', function()
     feed(':let var = input("", "DEF1")<CR>')
@@ -423,6 +429,19 @@ describe('inputdialog()', function()
       {EOB:~                        }|*3
       {RBP1:(}{RBP2:()}{RBP1:)}^                     |
     ]])
+  end)
+end)
+
+describe('inputlist()', function()
+  it("only offers the mouse when 'mouse' applies to cmdline mode", function()
+    screen:try_resize(75, 5)
+    feed(':call inputlist(["foo", "bar"])<CR>')
+    screen:expect({ any = vim.pesc('Type number and <Enter> (q or empty cancels): ') })
+    feed('q')
+    command('set mouse=a')
+    feed(':call inputlist(["foo", "bar"])<CR>')
+    screen:expect({ any = vim.pesc('Type number and <Enter> or click with the mouse') })
+    feed('q')
   end)
 end)
 

@@ -3,10 +3,13 @@ local n = require('test.functional.testnvim')()
 
 local t_lsp = require('test.functional.plugin.lsp.testutil')
 
+local describe, it, before_each, after_each = t.describe, t.it, t.before_each, t.after_each
 local clear = n.clear
 local exec_lua = n.exec_lua
 local eq = t.eq
 local neq = t.neq
+local matches = t.matches
+local pcall_err = t.pcall_err
 
 local create_server_definition = t_lsp.create_server_definition
 
@@ -93,7 +96,7 @@ describe('vim.lsp.diagnostic', function()
     fake_uri = 'file:///fake/uri'
 
     exec_lua(function()
-      diagnostic_bufnr = vim.uri_to_bufnr(fake_uri)
+      diagnostic_bufnr = vim.uri.to_buf(fake_uri)
       local lines = { '1st line', '2nd line of text', 'wow', 'cool', 'more', 'lines' }
       vim.fn.bufload(diagnostic_bufnr)
       vim.api.nvim_buf_set_lines(diagnostic_bufnr, 0, 1, false, lines)
@@ -103,26 +106,26 @@ describe('vim.lsp.diagnostic', function()
 
   describe('vim.lsp.diagnostic.on_publish_diagnostics', function()
     before_each(function()
+      exec_lua(create_server_definition)
       exec_lua(function()
-        client_id = assert(vim.lsp.start({
-          cmd_env = {
-            NVIM_LUA_NOTRACK = '1',
+        _G.requests = 0
+        _G.server = _G._create_server({
+          capabilities = {
+            diagnosticProvider = {},
           },
-          cmd = {
-            vim.v.progpath,
-            '-es',
-            '-u',
-            'NONE',
-            '--headless',
-          },
-          offset_encoding = 'utf-16',
-        }, { attach = false }))
+        })
+
+        client_id = assert(vim.lsp.start({ name = 'dummy', cmd = _G.server.cmd }))
       end)
     end)
 
     after_each(function()
       exec_lua(function()
-        vim.lsp.get_client_by_id(client_id):stop()
+        local client = vim.lsp.get_client_by_id(client_id)
+        if client then
+          client:stop()
+        end
+
         vim.api.nvim_exec_autocmds('VimLeavePre', { modeline = false })
       end)
     end)
@@ -166,7 +169,7 @@ describe('vim.lsp.diagnostic', function()
             uri = 'file:///fake/uri2',
             diagnostics = {},
           }, { client_id = client_id })
-          return vim.fn.bufnr(vim.uri_to_fname('file:///fake/uri2'))
+          return vim.fn.bufnr(vim.uri.to_fname('file:///fake/uri2'))
         end)
       )
 
@@ -180,7 +183,7 @@ describe('vim.lsp.diagnostic', function()
               _G.make_error('Diagnostic', 0, 0, 0, 0),
             },
           }, { client_id = client_id })
-          return vim.fn.bufnr(vim.uri_to_fname('file:///fake/uri2'))
+          return vim.fn.bufnr(vim.uri.to_fname('file:///fake/uri2'))
         end)
       )
       eq(
@@ -198,7 +201,7 @@ describe('vim.lsp.diagnostic', function()
             uri = 'file:///fake/uri2',
             diagnostics = {},
           }, { client_id = client_id })
-          return vim.fn.bufnr(vim.uri_to_fname('file:///fake/uri2'))
+          return vim.fn.bufnr(vim.uri.to_fname('file:///fake/uri2'))
         end)
       )
       eq(
@@ -269,6 +272,51 @@ describe('vim.lsp.diagnostic', function()
       eq(1, #before_delete)
       eq(0, #after_delete)
     end)
+
+    it('clears diagnostics when client is detached', function()
+      exec_lua(function()
+        vim.lsp.diagnostic.on_publish_diagnostics(nil, {
+          uri = fake_uri,
+          diagnostics = {
+            _G.make_error('Diagnostic', 0, 0, 0, 0),
+          },
+        }, { client_id = client_id })
+      end)
+
+      eq(
+        1,
+        exec_lua(function()
+          local ns = vim.lsp.diagnostic.get_namespace(client_id)
+          return #vim.diagnostic.get(diagnostic_bufnr, { namespace = ns })
+        end)
+      )
+
+      exec_lua(function()
+        vim.lsp.get_client_by_id(client_id):stop()
+      end)
+
+      eq(
+        0,
+        exec_lua(function()
+          local ns = vim.lsp.diagnostic.get_namespace(client_id)
+          return #vim.diagnostic.get(diagnostic_bufnr, { namespace = ns })
+        end)
+      )
+    end)
+
+    it('errors when diagnostic tags is null', function()
+      matches(
+        'server response has invalid %(null%) tags',
+        pcall_err(exec_lua, function()
+          vim.lsp.diagnostic.on_publish_diagnostics(nil, {
+            uri = fake_uri,
+            diagnostics = {
+              vim.tbl_extend('force', _G.make_error('Diagnostic', 0, 0, 0, 0), { tags = vim.NIL }),
+            },
+          }, { client_id = client_id })
+        end)
+      )
+    end)
   end)
 
   describe('vim.lsp.diagnostic.on_diagnostic', function()
@@ -278,7 +326,11 @@ describe('vim.lsp.diagnostic', function()
         _G.requests = 0
         _G.server = _G._create_server({
           capabilities = {
-            diagnosticProvider = {},
+            diagnosticProvider = {
+              documentSelector = vim.NIL,
+              interFileDependencies = false,
+              workspaceDiagnostics = false,
+            },
           },
           handlers = {
             ['textDocument/diagnostic'] = function(_, params)
@@ -457,8 +509,8 @@ describe('vim.lsp.diagnostic', function()
       end)
       -- This test case must be run over a multiline diagnostic in which the start line is shorter
       -- than the end line, and the end_col exceeds the start line's length.
-      eq(#lines[1], 8)
-      eq(#lines[2], 16)
+      eq(8, #lines[1])
+      eq(16, #lines[2])
       eq(1, #diags)
       eq(6, diags[1].col)
       eq(10, diags[1].end_col)
@@ -489,7 +541,7 @@ describe('vim.lsp.diagnostic', function()
       eq(1, diagnostics[1].severity)
     end)
 
-    it('clears diagnostics when client detaches', function()
+    it('clears pull diagnostics when client detaches', function()
       exec_lua(function()
         vim.lsp.diagnostic.on_diagnostic(nil, {
           kind = 'full',
@@ -565,7 +617,7 @@ describe('vim.lsp.diagnostic', function()
 
     it('handles server cancellation', function()
       eq(
-        1,
+        2,
         exec_lua(function()
           vim.lsp.diagnostic.on_diagnostic({
             code = vim.lsp.protocol.ErrorCodes.ServerCancelled,
@@ -583,7 +635,7 @@ describe('vim.lsp.diagnostic', function()
       )
 
       eq(
-        2,
+        3,
         exec_lua(function()
           vim.lsp.diagnostic.on_diagnostic({
             code = vim.lsp.protocol.ErrorCodes.ServerCancelled,
@@ -600,7 +652,7 @@ describe('vim.lsp.diagnostic', function()
       )
 
       eq(
-        2,
+        3,
         exec_lua(function()
           vim.lsp.diagnostic.on_diagnostic({
             code = vim.lsp.protocol.ErrorCodes.ServerCancelled,
@@ -714,7 +766,7 @@ describe('vim.lsp.diagnostic', function()
       local fake_uri_2 = 'file:///fake/uri2'
       ---@type vim.Diagnostic[], vim.Diagnostic[], string?
       local diagnostics, related_diagnostics, relatedPreviousResultId = exec_lua(function()
-        local second_buf = vim.uri_to_bufnr(fake_uri_2)
+        local second_buf = vim.uri.to_buf(fake_uri_2)
         vim.fn.bufload(second_buf)
 
         -- Attach the client to both buffers.
@@ -771,7 +823,11 @@ describe('vim.lsp.diagnostic', function()
         _G.requests = 0
         _G.server = _G._create_server({
           capabilities = {
-            diagnosticProvider = {},
+            diagnosticProvider = {
+              documentSelector = vim.NIL,
+              interFileDependencies = false,
+              workspaceDiagnostics = false,
+            },
           },
           handlers = {
             ['textDocument/diagnostic'] = function(_, _, callback)
@@ -816,7 +872,7 @@ describe('vim.lsp.diagnostic', function()
 
         return _G.requests, vim.diagnostic.get(diagnostic_bufnr)
       end)
-      eq(1, requests)
+      eq(2, requests)
       eq(1, #refreshed_diags)
       eq(2, refreshed_diags[1].severity)
     end)
@@ -829,7 +885,11 @@ describe('vim.lsp.diagnostic', function()
         _G.doc_requests = 0
         _G.server = _G._create_server({
           capabilities = {
-            diagnosticProvider = { workspaceDiagnostics = true },
+            diagnosticProvider = {
+              documentSelector = vim.NIL,
+              interFileDependencies = false,
+              workspaceDiagnostics = true,
+            },
           },
           handlers = {
             ['textDocument/diagnostic'] = function(_, _, callback)
@@ -913,7 +973,7 @@ describe('vim.lsp.diagnostic', function()
             _G.doc_requests,
             vim.diagnostic.get(),
             vim.diagnostic.get(diagnostic_bufnr),
-            vim.diagnostic.get(vim.uri_to_bufnr(fake_uri_3))
+            vim.diagnostic.get(vim.uri.to_buf(fake_uri_3))
         end
       )
       eq(1, workspace_requests)

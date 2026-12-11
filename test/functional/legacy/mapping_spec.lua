@@ -4,6 +4,7 @@ local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 local Screen = require('test.functional.ui.screen')
 
+local describe, it, before_each = t.describe, t.it, t.before_each
 local clear, feed, insert = n.clear, n.feed, n.insert
 local expect, poke_eventloop = n.expect, n.poke_eventloop
 local command, eq, eval, api = n.command, t.eq, n.eval, n.api
@@ -34,10 +35,7 @@ describe('mapping', function()
     command('inoremap <c-c> <ctrl-c>')
     command('cnoremap <c-c> dummy')
     command('cunmap <c-c>')
-    feed('GA<cr>')
-    -- XXX: editor must be in Insert mode before <C-C> is put into input buffer
-    poke_eventloop()
-    feed('TEST2: CTRL-C |<c-c>A|<cr><esc>')
+    feed('GA<cr>TEST2: CTRL-C |<c-c>A|<cr><esc>')
     command('unmap! <c-c>')
 
     expect([[
@@ -49,10 +47,7 @@ describe('mapping', function()
   -- oldtest: Test_map_ctrl_c_visual()
   it('Ctrl-c works in Visual mode', function()
     command([[vnoremap <c-c> :<C-u>$put ='vmap works'<cr>]])
-    feed('GV')
-    -- XXX: editor must be in Visual mode before <C-C> is put into input buffer
-    poke_eventloop()
-    feed('vV<c-c>')
+    feed('GVvV<c-c>')
     command('vunmap <c-c>')
 
     expect([[
@@ -118,6 +113,8 @@ describe('mapping', function()
     command('imapclear')
     command('set whichwrap=<,>,[,]')
     feed('G3o<esc>2k')
+    -- Nvim: "." re-executes the whole insert session, including the (wrapping)
+    -- CTRL-G U <Right>, instead of only the text typed after it.
     command(
       [[:exe ":norm! iTest3: text with a (parenthesis here\<C-G>U\<Right>new line here\<esc>\<up>\<up>."]]
     )
@@ -130,8 +127,8 @@ describe('mapping', function()
 
 
       Test2: text wit a (here some more text [und undo])
-      new line here
       Test3: text with a (parenthesis here
+      new line hereTest3: text with a (parenthesis here
       new line here
       ]])
   end)

@@ -1,6 +1,8 @@
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 
+local describe, it, before_each, after_each, setup =
+  t.describe, t.it, t.before_each, t.after_each, t.setup
 local clear = n.clear
 local insert = n.insert
 local exec = n.exec
@@ -89,7 +91,7 @@ describe('Folding', function()
       insert(insert_string)
       command(move_command)
       local after_move_folds = get_folds()
-      -- Doesn't change anything, but does call fold_update_all()
+      -- Doesn't change anything, but does call foldUpdateAll()
       command('setlocal foldminlines=0')
       eq(after_move_folds, get_folds())
       -- Set up the buffer with insert_string for the manual fold testing.

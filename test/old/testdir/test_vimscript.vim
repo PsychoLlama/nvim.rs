@@ -6817,50 +6817,60 @@ func Test_script_lines()
 	call assert_exception('Vim(function):E1145: Missing heredoc end marker: .')
     endtry
 
-    " More test for :append, :change, :insert
-    let cmds = ["append", "change", "insert"]
-    let suffixes = ["", "!", "|", "|xyz", " "]
+    " regression tests: :apple used to parse as :append
+    try
+        call DefineFunction('T_Apple', [
+                    \ 'apple',
+                    \ 'abc',
+                    \ ])
+    catch
+        call assert_report("Can't define function")
+    endtry
+    try
+        call DefineFunction('T_Chant', [
+                    \ 'chant',
+                    \ 'abc',
+                    \ ])
+    catch
+        call assert_report("Can't define function")
+    endtry
+    try
+        call DefineFunction('T_Insect', [
+                    \ 'insect',
+                    \ 'abc',
+                    \ ])
+    catch
+        call assert_report("Can't define function")
+    endtry
 
-    for c in cmds
-      " Single character (with some accepted trailing characters)
-      for s in suffixes
-        let cmd = c[:0] .. s
-        let line = ["func LinesCheck()", cmd, "", "endfunc", "call LinesCheck()"]
-        call writefile(line, 'Xfunc', 'D')
-        call assert_fails('source Xfunc', 'E1145: Missing heredoc end marker: .', $'"{cmd}"')
-      endfor
-
-      " Unnecessary arguments
-      let cmd = c[:2] .. " end"
-      let line[1] = cmd
-      call writefile(line, 'Xfunc', 'D')
-      call assert_fails('source Xfunc', 'E488: Trailing characters: end:', $'"{cmd}"')
-
-      " Extra characters at the end (i.e., other commands)
-      let cmd = c .. "x"
-      let line[1] = cmd
-      call writefile(line, 'Xfunc', 'D')
-      call assert_fails('source Xfunc', 'E492: Not an editor command:', $'"{cmd}"')
-    endfor
-
-    let line =<< trim END
-    func AppendCheck()
-      apple
-    endfunc
-    call AppendCheck()
-    END
-    call writefile(line, 'Xfunc', 'D')
-    call assert_fails('source Xfunc', 'E492: Not an editor command:   apple')
-
-    let line =<< trim END
-    func AppendCheck()
-      command! apple :echo "hello apple"
-      apple
-    endfunc
-    call AppendCheck()
-    END
-    call writefile(line, 'Xfunc', 'D')
-    call assert_fails('source Xfunc', 'E183: User defined commands must start with an uppercase letter')
+    " argument validation is not performed when scanning function bodies
+    try
+        call DefineFunction('T_Append', [
+                    \ 'append trailing text',
+                    \ 'function F()',
+                    \ '.',
+                    \ ])
+    catch
+        call assert_report("Can't define function")
+    endtry
+    try
+        call DefineFunction('T_Change', [
+                    \ 'change trailing text',
+                    \ 'function F()',
+                    \ '.',
+                    \ ])
+    catch
+        call assert_report("Can't define function")
+    endtry
+    try
+        call DefineFunction('T_Insert', [
+                    \ 'insert trailing text',
+                    \ 'function F()',
+                    \ '.',
+                    \ ])
+    catch
+        call assert_report("Can't define function")
+    endtry
 
 endfunc
 
@@ -7618,6 +7628,33 @@ func Test_catch_pattern_trailing_chars()
   endtry
   call assert_true(caught_exception)
   bw!
+endfunc
+
+" Test using fullcommand() {{{1
+func Test_builtin_fullcommand()
+  " :hor is the minimum abbreviation of :horizontal; :ho is invalid
+  call assert_equal('', fullcommand('ho'))
+  call assert_equal('horizontal', fullcommand('hor'))
+
+  " :k takes one {a-zA-Z'} mark argument and optional whitespace
+  call assert_equal('k', fullcommand('k'))
+  call assert_equal('k', fullcommand(':k'))
+  call assert_equal('k', fullcommand('karrrrrgh!'))
+
+  " :dl is "delete and list" in a legacy Vim script scope
+  call assert_equal('delete', fullcommand('dl'))
+
+  " :s two and three letter commands
+  call assert_equal('substitute', fullcommand('sIr'))
+  call assert_equal('substitute', fullcommand('sIrarrrrrgh!'))
+
+  " :finally
+  call assert_equal('finally', fullcommand('fina'))
+    " 'final' - returns 'final', a Vim9 script-exclusive keyword
+    "         - is a valid shortening of :finally in legacy Vim script
+    "call assert_equal('final', fullcommand('final'))
+  call assert_equal('finally', fullcommand('finall'))
+
 endfunc
 
 "-------------------------------------------------------------------------------

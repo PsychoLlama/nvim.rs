@@ -2,6 +2,7 @@ local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 local Screen = require('test.functional.ui.screen')
 
+local describe, it, before_each = t.describe, t.it, t.before_each
 local api = n.api
 local clear = n.clear
 local eq = t.eq
@@ -259,6 +260,7 @@ describe("'inccommand' for user commands", function()
         preview = function(ev)
           vim.bo.modifiable = true
           vim.api.nvim_buf_set_lines(0, 0, -1, false, {"cats"})
+          vim.bo.modifiable = false -- The preview itself may set 'nomodifiable'. #42893
           return 2
         end,
       })
@@ -273,7 +275,7 @@ describe("'inccommand' for user commands", function()
     screen:expect([[
       cats                                    |
       {1:~                                       }|*8
-      {3:[No Name] [+]                           }|
+      {3:[No Name] [+-]                          }|
                                               |
       {1:~                                       }|*4
       {2:[Preview]                               }|

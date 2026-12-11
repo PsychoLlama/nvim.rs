@@ -4,6 +4,7 @@ local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 local Screen = require('test.functional.ui.screen')
 
+local describe, it, before_each = t.describe, t.it, t.before_each
 local clear, exec, exec_lua, feed = n.clear, n.exec, n.exec_lua, n.feed
 
 describe('cmdline2', function()
@@ -14,6 +15,7 @@ describe('cmdline2', function()
     screen:add_extra_attr_ids({
       [100] = { foreground = Screen.colors.Magenta1, bold = true },
       [101] = { background = Screen.colors.Yellow, foreground = Screen.colors.Grey0 },
+      [102] = { background = Screen.colors.Cyan1, foreground = Screen.colors.SlateBlue },
     })
     exec_lua(function()
       require('vim._core.ui2').enable({})
@@ -144,6 +146,15 @@ describe('cmdline2', function()
       {1:~                                                    }|*12
       ^                                                     |
     ]])
+    -- Message moved to dialog with empty prompt
+    feed("<CR>:echo 'foo' | call input('')<CR>")
+    screen:expect([[
+                                                           |
+      {1:~                                                    }|*10
+      {3:                                                     }|
+      foo                                                  |
+      ^                                                     |
+    ]])
   end)
 
   it('highlights after deleting buffer', function()
@@ -169,7 +180,7 @@ describe('cmdline2', function()
       {1:~                                                    }|*12
       {16::}{15:find} ^                                               |
     ]])
-    t.eq(n.eval('v:errmsg'), "E1514: 'findfunc' did not return a List type")
+    t.eq("E1514: 'findfunc' did not return a List type", n.eval('v:errmsg'))
   end)
 
   it('substitution match, empty message does not clear active cmdline', function()
@@ -190,24 +201,44 @@ describe('cmdline2', function()
     screen:expect_unchanged(true)
   end)
 
+  it('keeps the confirmation match highlighted with nohlsearch #41039', function()
+    exec('call setline(1, "test test") | set nohlsearch')
+    feed('/te<CR>')
+    screen:expect([[
+      test ^test                                            |
+      {1:~                                                    }|*12
+      /te                                                  |
+    ]])
+
+    feed(':%s/te/t/gc<CR>')
+    screen:expect([[
+      {2:te}st test                                            |
+      {1:~                                                    }|*11
+      {6:replace with t? (y)es/(n)o/(a)ll/(q)uit/(l)ast/scroll}|
+      {6: up(^E)/down(^Y)}^                                     |
+    ]])
+  end)
+
   it('dialog position is adjusted for toggled non-pum wildmenu', function()
     exec([[
-      set wildmode=list:full,full wildoptions-=pum
+      set cmdheight=0 wildoptions+=pum
       func Foo()
       endf
       func Fooo()
       endf
     ]])
+    -- Pum from typeahead is placed above the cmdline that was never shown before.
     feed(':call Fo<C-Z>')
     screen:expect([[
                                                            |
-      {1:~                                                    }|*9
-      {3:                                                     }|
-      Foo()   Fooo()                                       |
-                                                           |
-      {16::}{15:call} Fo^                                             |
+      {1:~                                                    }|*10
+      {1:~    }{12: Foo()          }{1:                                }|
+      {1:~    }{4: Fooo()         }{1:                                }|
+      {16::}{15:call} {25:Foo}{16:()}^                                          |
     ]])
-    feed('<C-Z>')
+    feed('<Esc>')
+    exec('set cmdheight=1 wildmode=list:full,full wildoptions-=pum')
+    feed(':call Fo<C-Z>')
     screen:expect([[
                                                            |
       {1:~                                                    }|*8
@@ -227,7 +258,7 @@ describe('cmdline2', function()
                                                            |
       {16::}{15:call} Foo^                                            |
     ]])
-    feed('<C-Z><C-Z>')
+    feed('<C-Z>')
     screen:expect([[
                                                            |
       {1:~                                                    }|*9
@@ -290,6 +321,52 @@ describe('cmdline2', function()
       {1:~                                                    }|*12
                                                            |
     ]])
+  end)
+
+  it('matchparen highlights', function()
+    exec('source $VIMRUNTIME/plugin/matchparen.lua')
+    feed(':call foo(bar())')
+    screen:expect([[
+                                                           |
+      {1:~                                                    }|*12
+      {16::}{15:call} {25:foo}{102:(}{25:bar}{16:()}{102:)}^                                     |
+    ]])
+    feed('<Left>')
+    screen:expect([[
+                                                           |
+      {1:~                                                    }|*12
+      {16::}{15:call} {25:foo}{16:(}{25:bar}{102:()}{16:^)}                                     |
+    ]])
+    feed('<Right><BS><BS>')
+    screen:expect([[
+                                                           |
+      {1:~                                                    }|*12
+      {16::}{15:call} {25:foo}{16:(}{25:bar}{16:(}^                                       |
+    ]])
+  end)
+
+  it("doesn't interfere with :$q", function()
+    exec('split b')
+    exec('wincmd J')
+    exec('wincmd p')
+    exec('$q') -- this would close a ui2 window, not the second visible window
+
+    local nwins = vim.fn.winnr('$')
+    assert(nwins == 1)
+  end)
+
+  it("cmdline with 'cmdheight' 0 keeps window layout and cursor #42386 #42115", function()
+    exec('set cmdheight=0 so=3 | call setline(1, range(1, 200)) | normal! G')
+    feed(':call confirm("Ok?")<CR>')
+    t.eq(14, n.fn.winheight(0)) -- Prompt overlays the window, not resized (:terminal job would be).
+    feed('<Esc>')
+    -- Long (wrapped) cmdline acts on the cursor line.
+    feed((':call setline(".", "y") | "%s<CR>'):format(('a'):rep(60)))
+    -- Same cursor line and view, no jump.
+    t.eq(
+      { 200, 187, 'y', 1 },
+      { n.fn.line('.'), n.fn.line('w0'), n.fn.getline('$'), #n.fn.getjumplist()[1] }
+    )
   end)
 end)
 

@@ -2,6 +2,7 @@ local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 local Screen = require('test.functional.ui.screen')
 
+local describe, it, before_each = t.describe, t.it, t.before_each
 local clear, feed, api = n.clear, n.feed, n.api
 local insert, feed_command = n.insert, n.feed_command
 local eq, fn = t.eq, n.fn
@@ -53,6 +54,30 @@ describe('ui/mouse/input', function()
       })
     end)
 
+    it('middle click in Visual selection yanks, then puts', function()
+      command('let g:loaded_clipboard_provider = 1') -- Avoid clipboard.
+      feed('<LeftMouse><0,1>')
+      eq({ 2, 0 }, api.nvim_win_get_cursor(0))
+      feed('viw')
+      eq('v', fn.mode())
+      eq({ 2, 4 }, api.nvim_win_get_cursor(0))
+      feed('"a') -- User typed register "a.
+      feed('<MiddleMouse><3,0>')
+      eq('mouse', fn.getreg('a'))
+      eq('mouse', fn.getreg('"'))
+      eq('tesmouseting', api.nvim_get_current_line())
+    end)
+
+    it('shift-click search and CTRL-T pop execute within the click', function()
+      fn.setline(1, { 'foo bar', 'x foo y' })
+      feed('gg0')
+      feed('<S-LeftMouse><0,0>') -- "*": search for the shift-clicked word.
+      eq({ 2, 2 }, api.nvim_win_get_cursor(0))
+      eq('', api.nvim_get_vvar('errmsg'))
+      feed('<C-RightMouse><0,0>') -- "CTRL-T": empty tag stack raises E73.
+      eq('E73: Tag stack empty', api.nvim_get_vvar('errmsg'))
+    end)
+
     it("in external ui works with unset 'mouse'", function()
       api.nvim_set_option_value('mouse', '', {})
       feed('<LeftMouse><2,1>')
@@ -73,7 +98,7 @@ describe('ui/mouse/input', function()
       feed('<LeftRelease><0,0>')
       screen:expect({
         any = {
-          '{17:testin}%^g',
+          '{17:testin^g}',
           'VISUAL',
         },
       })
@@ -88,7 +113,7 @@ describe('ui/mouse/input', function()
       feed('<LeftRelease><0,0>')
       screen:expect({
         any = {
-          '%^t{17:esting}',
+          '{17:^testing}',
           'VISUAL LINE',
         },
       })
@@ -105,7 +130,7 @@ describe('ui/mouse/input', function()
       feed('<LeftRelease><0,0>')
       screen:expect({
         any = {
-          '%^testing',
+          '{17:^t}esting',
           'VISUAL BLOCK',
         },
       })
@@ -188,6 +213,21 @@ describe('ui/mouse/input', function()
           },
         })
         feed('<LeftDrag><14,0>')
+        screen:expect({
+          any = {
+            '{24: %+ bar }{5: %+ foo }{2:          }{24:X}',
+            'this is fo%^o',
+          },
+        })
+        -- Dragging outside the screen acts like dragging to its edge.
+        api.nvim_input_mouse('left', 'drag', '', 0, 0, -5)
+        screen:expect({
+          any = {
+            '{5: %+ foo }{24: %+ bar }{2:          }{24:X}',
+            'this is fo%^o',
+          },
+        })
+        api.nvim_input_mouse('left', 'drag', '', 0, 0, 99)
         screen:expect({
           any = {
             '{24: %+ bar }{5: %+ foo }{2:          }{24:X}',
@@ -611,7 +651,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           'testing',
-          'mo{17:us}%^e',
+          'mo{17:us^e}',
           'support and selection',
           'VISUAL',
         },
@@ -621,14 +661,14 @@ describe('ui/mouse/input', function()
         any = {
           'testing',
           'mo{17:use}',
-          '{17:su}%^pport and selection',
+          '{17:su^p}port and selection',
           'VISUAL',
         },
       })
       feed('<LeftDrag><0,0>')
       screen:expect({
         any = {
-          '%^t{17:esting}',
+          '{17:^testing}',
           '{17:mou}se ',
           'support and selection',
           'VISUAL',
@@ -685,7 +725,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           '{17:testing}',
-          '{17:m}%^ouse',
+          '{17:m^o}use',
           'support and selection',
           'VISUAL',
         },
@@ -696,7 +736,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           '{17:testing}',
-          '{17:m}%^ouse',
+          '{17:m^o}use',
           'support and selection',
           'VISUAL',
         },
@@ -706,7 +746,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           '{17:testing}',
-          '{17:m}%^ouse',
+          '{17:m^o}use',
           'support and selection',
           'VISUAL',
         },
@@ -716,7 +756,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           '{17:testing}',
-          '{17:m}%^ouse',
+          '{17:m^o}use',
           'support and selection',
           'VISUAL',
         },
@@ -726,7 +766,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           '{17:testing}',
-          '{17:m}%^ouse',
+          '{17:m^o}use',
           'support and selection',
           'VISUAL',
         },
@@ -770,7 +810,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           '{24: %+ foo }{5: %+ bar }{2:          }{24:X}',
-          '{17:this}%^ is bar{1:%$}',
+          '{17:this^ }is bar{1:%$}',
           'VISUAL',
         },
       })
@@ -801,7 +841,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           '{17:foo}{100:%$}',
-          '{17:bar}{1:%^%$}',
+          '{17:bar}{100:^$}',
           'VISUAL',
         },
       })
@@ -815,7 +855,7 @@ describe('ui/mouse/input', function()
         any = {
           'testing',
           'mouse',
-          '{17:suppor}%^t and selection',
+          '{17:suppor^t} and selection',
           'VISUAL',
         },
       })
@@ -823,7 +863,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           'testing',
-          '%^m{17:ouse}',
+          '{17:^mouse}',
           '{17:support} and selection',
           'VISUAL',
         },
@@ -831,7 +871,7 @@ describe('ui/mouse/input', function()
       feed('<LeftDrag><4,0>')
       screen:expect({
         any = {
-          '%^t{17:esting}',
+          '{17:^testing}',
           '{17:mouse}',
           '{17:support} and selection',
           'VISUAL',
@@ -842,7 +882,7 @@ describe('ui/mouse/input', function()
         any = {
           'testing',
           'mouse',
-          '{17:support and selectio}%^n',
+          '{17:support and selectio^n}',
           'VISUAL',
         },
       })
@@ -858,7 +898,7 @@ describe('ui/mouse/input', function()
         any = {
           'testing',
           'mouse',
-          '{17:su}%^p{17:port and selection}',
+          '{17:su^pport and selection}',
           'VISUAL LINE',
         },
       })
@@ -866,7 +906,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           'testing',
-          '%^m{17:ouse}',
+          '{17:^mouse}',
           '{17:support and selection}',
           'VISUAL LINE',
         },
@@ -874,7 +914,7 @@ describe('ui/mouse/input', function()
       feed('<LeftDrag><4,0>')
       screen:expect({
         any = {
-          '{17:test}%^i{17:ng}',
+          '{17:test^ing}',
           '{17:mouse}',
           '{17:support and selection}',
           'VISUAL LINE',
@@ -885,7 +925,7 @@ describe('ui/mouse/input', function()
         any = {
           'testing',
           'mouse',
-          '{17:support and se}%^l{17:ection}',
+          '{17:support and se^lection}',
           'VISUAL LINE',
         },
       })
@@ -903,7 +943,7 @@ describe('ui/mouse/input', function()
         any = {
           'testing',
           'mouse',
-          'su%^pport and selection',
+          'su{17:^p}port and selection',
           'VISUAL BLOCK',
         },
       })
@@ -911,7 +951,7 @@ describe('ui/mouse/input', function()
       screen:expect({
         any = {
           'testing',
-          '%^m{17:ou}se',
+          '{17:^mou}se',
           '{17:sup}port and selection',
           'VISUAL BLOCK',
         },
@@ -919,7 +959,7 @@ describe('ui/mouse/input', function()
       feed('<LeftDrag><4,0>')
       screen:expect({
         any = {
-          'te{17:st}%^ing',
+          'te{17:st^i}ng',
           'mo{17:use}',
           'su{17:ppo}rt and selection',
           'VISUAL BLOCK',
@@ -930,7 +970,7 @@ describe('ui/mouse/input', function()
         any = {
           'testing',
           'mouse',
-          'su{17:pport and se}%^lection',
+          'su{17:pport and se^l}ection',
           'VISUAL BLOCK',
         },
       })
@@ -950,15 +990,25 @@ describe('ui/mouse/input', function()
         any = {
           '{17:testing}',
           '{17:mouse}',
-          '{17:su}^pport and selection',
+          '{17:su^p}port and selection',
           'VISUAL',
         },
       })
     end)
 
-    it('ctrl + left click will search for a tag', function()
-      api.nvim_set_option_value('tags', './non-existent-tags-file', {})
+    it('ctrl + left click places a multicursor', function()
+      command('hi MCursor guifg=Black guibg=LightGrey')
       feed('<C-LeftMouse><0,0>')
+      -- A cursor at the click; the primary cursor did not move.
+      screen:expect({
+        any = { '{17:t}esting', 'support and selectio^n' },
+      })
+      feed('q<BS>') -- remove all cursors
+    end)
+
+    it('g + left click will search for a tag', function()
+      api.nvim_set_option_value('tags', './non-existent-tags-file', {})
+      feed('g<LeftMouse><0,0>')
       screen:expect({
         any = {
           '{9:E433: No tags file}',
@@ -1321,7 +1371,9 @@ describe('ui/mouse/input', function()
       })
     end)
 
-    local function test_mouse_click_conceal()
+    --- @param reflows boolean Extmark conceal reflows wrapped lines (see conceal_wrap_spec.lua).
+    local function test_mouse_click_conceal(reflows)
+      local it_wrapped = not reflows and it or function() end
       it('(level 1) click on non-wrapped lines', function()
         feed_command('let &conceallevel=1', 'echo')
 
@@ -1389,7 +1441,7 @@ describe('ui/mouse/input', function()
         })
       end) -- level 1 - non wrapped
 
-      it('(level 1) click on wrapped lines', function()
+      it_wrapped('(level 1) click on wrapped lines', function()
         feed_command('let &conceallevel=1', 'let &wrap=1', 'echo')
 
         feed('<esc><LeftMouse><24,1>')
@@ -1564,7 +1616,7 @@ describe('ui/mouse/input', function()
         })
       end) -- level 2 - non wrapped (insert mode)
 
-      it('(level 2) click on wrapped lines', function()
+      it_wrapped('(level 2) click on wrapped lines', function()
         feed_command('let &conceallevel=2', 'let &wrap=1', 'echo')
 
         feed('<esc><LeftMouse><20,0>')
@@ -1714,7 +1766,7 @@ describe('ui/mouse/input', function()
         })
       end) -- level 3 - non wrapped
 
-      it('(level 3) click on wrapped lines', function()
+      it_wrapped('(level 3) click on wrapped lines', function()
         feed_command('let &conceallevel=3', 'let &wrap=1', 'echo')
 
         feed('<esc><LeftMouse><14,1>')
@@ -1837,7 +1889,7 @@ describe('ui/mouse/input', function()
           command([[syntax match X2 /cats/ conceal cchar=X contained]])
           command([[syntax match X3 /\n\@<=x/ conceal cchar=>]])
         end)
-        test_mouse_click_conceal()
+        test_mouse_click_conceal(false)
       end)
 
       describe('(matchadd())', function()
@@ -1846,7 +1898,7 @@ describe('ui/mouse/input', function()
           fn.matchadd('Conceal', [[cats]], 10, -1, { conceal = 'X' })
           fn.matchadd('Conceal', [[\n\@<=x]], 10, -1, { conceal = '>' })
         end)
-        test_mouse_click_conceal()
+        test_mouse_click_conceal(false)
       end)
 
       describe('(extmarks)', function()
@@ -1865,7 +1917,7 @@ describe('ui/mouse/input', function()
           api.nvim_buf_set_extmark(0, ns, 2, 25, { end_col = 29, conceal = 'X' })
           api.nvim_buf_set_extmark(0, ns, 2, 0, { end_col = 1, conceal = '>' })
         end)
-        test_mouse_click_conceal()
+        test_mouse_click_conceal(true)
       end)
     end)
 
@@ -1922,7 +1974,7 @@ describe('ui/mouse/input', function()
       })
     end)
 
-    it("mouse click on window separator in statusline doesn't crash", function()
+    it('click outside statusline/winbar/statuscolumn/tabline #33091 #34110', function()
       api.nvim_set_option_value('winwidth', 1, {})
       api.nvim_set_option_value('statusline', '%f', {})
 
@@ -1932,7 +1984,47 @@ describe('ui/mouse/input', function()
       local lines = api.nvim_get_option_value('lines', {})
       local columns = api.nvim_get_option_value('columns', {})
 
-      api.nvim_input_mouse('left', 'press', '', 0, lines - 1, math.floor(columns / 2))
+      -- Window separator in the statusline.
+      api.nvim_input_mouse('left', 'press', '', 0, lines - 2, math.floor(columns / 2))
+      command('redraw')
+
+      -- Sets g:clicked to the clicked region (1: statuscolumn, 2: winbar), or 0 if none.
+      local function click(row, col)
+        api.nvim_set_var('clicked', 0)
+        api.nvim_input_mouse('left', 'press', '', 0, row, col)
+        api.nvim_input_mouse('left', 'release', '', 0, row, col)
+        return api.nvim_get_var('clicked')
+      end
+      exec([[
+        function Click(minwid, ...)
+          let g:clicked = a:minwid
+        endfunction
+      ]])
+      -- Float with border "x" except at the top, winbar on row 1, statuscolumn on row 2.
+      local win = api.nvim_open_win(api.nvim_create_buf(false, true), true, {
+        relative = 'editor',
+        row = 1,
+        col = 4,
+        width = 8,
+        height = 2,
+        border = { '', '', '', 'x', 'x', 'x', 'x', 'x' },
+      })
+      api.nvim_set_option_value('statuscolumn', '%1@Click@s%X', { win = win })
+      api.nvim_set_option_value('winbar', '%2@Click@wb%X', { win = win })
+      command('redraw')
+      eq(1, click(2, 5)) -- Statuscolumn.
+      eq(0, click(2, 4)) -- Left border next to statuscolumn.
+      eq(2, click(1, 5)) -- Winbar.
+      command('wincmd p')
+      eq(0, click(1, 4)) -- Left border next to winbar: focuses the float like any border click.
+      eq(win, api.nvim_get_current_win())
+      eq(0, click(1, 13)) -- Right border next to winbar.
+      command('wincmd p')
+      eq(0, click(3, 5)) -- Bottom border below statuscolumn.
+      eq(win, api.nvim_get_current_win())
+
+      command('tabnew | redraw')
+      api.nvim_input_mouse('left', 'press', '', 0, 0, -1) -- Left of the tabline.
       command('redraw')
     end)
 
@@ -2119,6 +2211,84 @@ describe('ui/mouse/input', function()
       eq({ mode = 'i', blocking = false }, api.nvim_get_mode())
     end)
 
+    it('dragging at same location does not generate events', function()
+      api.nvim_set_var('left_click', 0)
+      api.nvim_set_var('left_drag', 0)
+      api.nvim_set_var('left_release', 0)
+      command('nnoremap <LeftMouse> <Cmd>let g:left_click += 1<CR>')
+      command('nnoremap <LeftDrag> <Cmd>let g:left_drag += 1<CR>')
+      command('nnoremap <LeftRelease> <Cmd>let g:left_release += 1<CR>')
+      api.nvim_input_mouse('left', 'press', '', 0, 0, 3)
+      api.nvim_input_mouse('left', 'drag', '', 0, 0, 3)
+      api.nvim_input_mouse('left', 'drag', '', 0, 0, 3)
+      feed('<LeftDrag><3,0>')
+      feed('<LeftDrag><3,0>')
+      eq({ 1, 0, 0 }, n.eval('[g:left_click, g:left_drag, g:left_release]'))
+      api.nvim_input_mouse('left', 'drag', '', 0, 1, 3)
+      api.nvim_input_mouse('left', 'drag', '', 0, 1, 3)
+      feed('<LeftDrag><3,1>')
+      feed('<LeftDrag><3,1>')
+      eq({ 1, 1, 0 }, n.eval('[g:left_click, g:left_drag, g:left_release]'))
+      api.nvim_input_mouse('left', 'drag', '', 0, 2, 3)
+      api.nvim_input_mouse('left', 'drag', '', 0, 2, 3)
+      eq({ 1, 2, 0 }, n.eval('[g:left_click, g:left_drag, g:left_release]'))
+      feed('<LeftDrag><3,3>')
+      feed('<LeftDrag><3,3>')
+      eq({ 1, 3, 0 }, n.eval('[g:left_click, g:left_drag, g:left_release]'))
+      api.nvim_input_mouse('left', 'release', '', 0, 3, 3)
+      eq({ 1, 3, 1 }, n.eval('[g:left_click, g:left_drag, g:left_release]'))
+    end)
+
+    describe('click event at different position resets multiclick count', function()
+      before_each(function()
+        api.nvim_set_var('events', {})
+        command('nnoremap <LeftMouse> <Cmd>let g:events += [1]<CR>')
+        command('nnoremap <2-LeftMouse> <Cmd>let g:events += [2]<CR>')
+        command('nnoremap <3-LeftMouse> <Cmd>let g:events += [3]<CR>')
+        command('nnoremap <4-LeftMouse> <Cmd>let g:events += [4]<CR>')
+        command('nnoremap <LeftDrag> <Cmd>let g:events += [-1]<CR>')
+        command('nnoremap <2-LeftDrag> <Cmd>let g:events += [-2]<CR>')
+        command('nnoremap <3-LeftDrag> <Cmd>let g:events += [-3]<CR>')
+        command('nnoremap <4-LeftDrag> <Cmd>let g:events += [-4]<CR>')
+        api.nvim_input_mouse('left', 'press', '', 0, 0, 3)
+        api.nvim_input_mouse('left', 'release', '', 0, 0, 3)
+        api.nvim_input_mouse('left', 'press', '', 0, 0, 3)
+      end)
+
+      it('with drag events in between', function()
+        api.nvim_input_mouse('left', 'drag', '', 0, 1, 3)
+        api.nvim_input_mouse('left', 'release', '', 0, 1, 3)
+        api.nvim_input_mouse('left', 'press', '', 0, 1, 3)
+        api.nvim_input_mouse('left', 'drag', '', 0, 2, 3)
+        api.nvim_input_mouse('left', 'drag', '', 0, 3, 3)
+        for _ = 1, 3 do
+          api.nvim_input_mouse('left', 'release', '', 0, 3, 3)
+          api.nvim_input_mouse('left', 'press', '', 0, 3, 3)
+        end
+        api.nvim_input_mouse('left', 'drag', '', 0, 4, 3)
+        api.nvim_input_mouse('left', 'release', '', 0, 4, 3)
+        eq({ 1, 2, -2, 1, -1, -1, 1, 2, 3, -3 }, api.nvim_get_var('events'))
+      end)
+
+      it('with move events in between', function()
+        api.nvim_input_mouse('left', 'release', '', 0, 0, 3)
+        api.nvim_input_mouse('move', '', '', 0, 1, 3)
+        api.nvim_input_mouse('left', 'press', '', 0, 1, 3)
+        api.nvim_input_mouse('left', 'release', '', 0, 1, 3)
+        api.nvim_input_mouse('move', '', '', 0, 2, 3)
+        for _ = 1, 3 do
+          api.nvim_input_mouse('left', 'press', '', 0, 2, 3)
+          api.nvim_input_mouse('left', 'release', '', 0, 2, 3)
+        end
+        api.nvim_input_mouse('move', '', '', 0, 3, 3)
+        for _ = 1, 4 do
+          api.nvim_input_mouse('left', 'press', '', 0, 3, 3)
+          api.nvim_input_mouse('left', 'release', '', 0, 3, 3)
+        end
+        eq({ 1, 2, 1, 1, 2, 3, 1, 2, 3, 4 }, api.nvim_get_var('events'))
+      end)
+    end)
+
     it('feeding <MouseMove> in Normal mode does not use uninitialized memory #19480', function()
       feed('<MouseMove>')
       n.poke_eventloop()
@@ -2299,6 +2469,52 @@ describe('ui/mouse/input', function()
       api.nvim_buf_set_extmark(0, 1, count - 1, 0, { conceal_lines = '' })
       api.nvim_input_mouse('left', 'press', '', 0, count, 0)
       eq('', api.nvim_get_vvar('errmsg'))
+    end)
+
+    it('on virtual lines (above/below)', function()
+      screen:try_resize(screen._width, 12)
+      local ns = api.nvim_create_namespace('')
+      api.nvim_buf_set_extmark(0, ns, 1, 0, { virt_lines = { { { 'virt_line below', '' } } } })
+      api.nvim_buf_set_extmark(0, ns, 1, 0, { virt_lines = { { { 'virt_line below', '' } } } })
+      local virt_above = { virt_lines_above = true, virt_lines = { { { 'virt_line above', '' } } } }
+      api.nvim_buf_set_extmark(0, ns, 2, 0, virt_above)
+      api.nvim_input_mouse('left', 'press', '', 0, 2, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 2, 0)
+      eq(2, fn.line('.'))
+      api.nvim_win_set_cursor(0, { 1, 0 })
+      api.nvim_input_mouse('left', 'press', '', 0, 3, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 3, 0)
+      eq(2, fn.line('.'))
+      api.nvim_win_set_cursor(0, { 1, 0 })
+      api.nvim_input_mouse('left', 'press', '', 0, 4, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 4, 0)
+      eq(3, fn.line('.'))
+      feed('gg2<C-E>')
+      api.nvim_input_mouse('left', 'press', '', 0, 0, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 0, 0)
+      eq(2, fn.line('.'))
+      feed('gg2<C-E>')
+      api.nvim_input_mouse('left', 'press', '', 0, 1, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 1, 0)
+      eq(2, fn.line('.'))
+      feed('gg2<C-E>')
+      api.nvim_input_mouse('left', 'press', '', 0, 2, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 2, 0)
+      eq(3, fn.line('.'))
+      feed('gg3<C-E>')
+      api.nvim_input_mouse('left', 'press', '', 0, 0, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 0, 0)
+      eq(2, fn.line('.'))
+      feed('gg3<C-E>')
+      api.nvim_input_mouse('left', 'press', '', 0, 1, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 1, 0)
+      eq(3, fn.line('.'))
+      feed('gg')
+      command('call setline(3, ["3"->repeat(&columns + 1), "4"])')
+      api.nvim_buf_set_extmark(0, ns, 2, 0, { virt_lines = { { { 'virt_line below', '' } } } })
+      api.nvim_input_mouse('left', 'press', '', 0, 7, 0)
+      api.nvim_input_mouse('left', 'release', '', 0, 7, 0)
+      eq(3, fn.line('.'))
     end)
   end
 

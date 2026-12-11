@@ -2,6 +2,7 @@ local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 local Screen = require('test.functional.ui.screen')
 
+local describe, it, before_each = t.describe, t.it, t.before_each
 local eq = t.eq
 local feed = n.feed
 local clear = n.clear
@@ -701,7 +702,6 @@ describe('Ex commands coloring', function()
       {ERR:E749: Empty buffer}                      |
       {PE:Press ENTER or type command to continue}^ |
     ]])
-    feed('<CR>')
     eq('Error in :\nE605: Exception not caught: 42\nE749: Empty buffer', exec_capture('messages'))
   end)
   it('errors out when failing to get callback', function()

@@ -1,6 +1,7 @@
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 
+local describe, it, before_each = t.describe, t.it, t.before_each
 local eq = t.eq
 local eval = n.eval
 local clear = n.clear
@@ -11,7 +12,6 @@ describe('xxd', function()
   before_each(clear)
 
   it('works', function()
-    t.skip(fn.executable(testprg('xxd')) == 0, 'xxd is not built by the Rust port')
     t.skip(t.is_arch('s390x'), 'FIXME: xxd not built correctly on s390x with QEMU?')
     -- Round-trip test: encode then decode should return original
     local input = 'hello'
@@ -21,7 +21,6 @@ describe('xxd', function()
   end)
 
   it('handles long lines in revert mode', function()
-    t.skip(fn.executable(testprg('xxd')) == 0, 'xxd is not built by the Rust port')
     t.skip(t.is_arch('s390x'), 'FIXME: xxd not built correctly on s390x with QEMU?')
     local long_line = ('4'):rep(512) .. '\n'
     fn.system({ testprg('xxd'), '-r' }, long_line)

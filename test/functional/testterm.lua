@@ -206,6 +206,8 @@ function M.setup_child_nvim(args, opts)
   local env = t.shallowcopy(opts.env) or {}
   env.VIMRUNTIME = env.VIMRUNTIME or os.getenv('VIMRUNTIME')
   env.NVIM_TEST = env.NVIM_TEST or os.getenv('NVIM_TEST')
+  -- Child servers need the socket dir set by runner.lua.
+  env.XDG_RUNTIME_DIR = env.XDG_RUNTIME_DIR or os.getenv('XDG_RUNTIME_DIR')
 
   return M.setup_screen(opts.extra_rows, argv, opts.cols, env)
 end
@@ -218,11 +220,16 @@ function M.override_screen_expect_for_conpty(screen)
   if not t.is_os('win') then
     return
   end
+  local function relax_prompt_attrs(grid)
+    grid = grid:gsub(' *%} +%|\n', '{MATCH: *}}{MATCH: *}|\n')
+    return (grid:gsub('%}%^ +%|\n', '{MATCH:[ ^]*}}{MATCH:[ ^]*}|\n'))
+  end
   local orig_screen_expect = screen.expect
   function screen.expect(self, expected, attr_ids, ...)
     if type(expected) == 'string' then
-      expected = expected:gsub(' *%} +%|\n', '{MATCH: *}}{MATCH: *}|\n')
-      expected = expected:gsub('%}%^ +%|\n', '{MATCH:[ ^]*}}{MATCH:[ ^]*}|\n')
+      expected = relax_prompt_attrs(expected)
+    elseif type(expected) == 'table' and type(expected.grid) == 'string' then
+      expected.grid = relax_prompt_attrs(expected.grid)
     end
     orig_screen_expect(self, expected, attr_ids, ...)
   end

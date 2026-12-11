@@ -1,6 +1,8 @@
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 
+local describe, it, before_each, setup, teardown =
+  t.describe, t.it, t.before_each, t.setup, t.teardown
 local clear = n.clear
 local command = n.command
 local eq = t.eq
@@ -12,54 +14,115 @@ local is_os = t.is_os
 local mkdir = t.mkdir
 local rmdir = n.rmdir
 local write_file = t.write_file
+local api = n.api
 
-local function join_path(...)
-  local pathsep = (is_os('win') and '\\' or '/')
-  return table.concat({ ... }, pathsep)
-end
-
-describe('path collapse', function()
+describe('path', function()
   local targetdir
   local expected_path
 
   before_each(function()
-    targetdir = join_path('test', 'functional', 'fixtures')
+    targetdir = vim.fs.joinpath('test', 'functional', 'fixtures')
     clear()
-    command('edit ' .. join_path(targetdir, 'tty-test.c'))
+    command('edit ' .. vim.fs.joinpath(targetdir, 'tty-test.c'))
     expected_path = eval('expand("%:p")')
   end)
 
   it('with /./ segment #7117', function()
-    command('edit ' .. join_path(targetdir, '.', 'tty-test.c'))
+    command('edit ' .. vim.fs.joinpath(targetdir, '.', 'tty-test.c'))
     eq(expected_path, eval('expand("%:p")'))
   end)
 
   it('with ./ prefix #7117', function()
-    command('edit ' .. join_path('.', targetdir, 'tty-test.c'))
+    command('edit ' .. vim.fs.joinpath('.', targetdir, 'tty-test.c'))
     eq(expected_path, eval('expand("%:p")'))
   end)
 
   it('with ./ prefix, after directory change #7117', function()
-    command('edit ' .. join_path('.', targetdir, 'tty-test.c'))
+    command('edit ' .. vim.fs.joinpath('.', targetdir, 'tty-test.c'))
     command('cd test')
     eq(expected_path, eval('expand("%:p")'))
   end)
 
   it('with /../ segment #7117', function()
-    command('edit ' .. join_path(targetdir, '..', 'fixtures', 'tty-test.c'))
+    command('edit ' .. vim.fs.joinpath(targetdir, '..', 'fixtures', 'tty-test.c'))
     eq(expected_path, eval('expand("%:p")'))
   end)
 
   it('with ../ and different starting directory #7117', function()
     command('cd test')
-    command('edit ' .. join_path('..', targetdir, 'tty-test.c'))
+    command('edit ' .. vim.fs.joinpath('..', targetdir, 'tty-test.c'))
     eq(expected_path, eval('expand("%:p")'))
   end)
 
   it('with ./../ and different starting directory #7117', function()
     command('cd test')
-    command('edit ' .. join_path('.', '..', targetdir, 'tty-test.c'))
+    command('edit ' .. vim.fs.joinpath('.', '..', targetdir, 'tty-test.c'))
     eq(expected_path, eval('expand("%:p")'))
+  end)
+
+  it('with implicit drive letter #40013', function()
+    t.skip(not is_os('win'), 'N/A: only works on Windows')
+    command('edit ' .. expected_path:sub(3))
+    eq(1, #fn.getbufinfo())
+    eq(expected_path, eval('expand("%:p")'))
+  end)
+end)
+
+describe('startup', function()
+  local home, foo, bar = vim.fs.normalize('~'), 'Xtest-foo.lua', 'Xtest-bar.lua'
+
+  setup(function()
+    write_file(('%s/%s'):format(home, foo), 'local foo = 1;')
+    write_file(('%s/%s'):format(home, bar), '')
+  end)
+
+  teardown(function()
+    os.remove(('%s/%s'):format(home, foo))
+    os.remove(('%s/%s'):format(home, bar))
+  end)
+
+  it('expands tilde-prefixed paths #29380', function()
+    t.skip(not is_os('win'), 'N/A: shell expands ~ on Unix')
+    clear {
+      args = { ('~/%s'):format(foo), ('~\\%s'):format(bar) },
+    }
+    local expected = { ('%s/%s'):format(home, foo), ('%s/%s'):format(home, bar) }
+    eq(expected, vim.tbl_map(fn.bufname, api.nvim_list_bufs()))
+    eq(expected, fn.argv())
+  end)
+
+  it('normalizes v:progpath #39382', function()
+    clear()
+    eq(
+      n.nvim_prog,
+      fn.system({
+        is_os('win') and n.nvim_prog:gsub('/', '\\') or n.nvim_prog,
+        '--clean',
+        '--headless',
+        '+echo v:progpath',
+        '+q',
+      })
+    )
+  end)
+
+  it('normalizes -u arguments and triggers autocmd events #39382', function()
+    local file = ('%s/%s'):format(home, foo)
+    if is_os('win') then
+      file = file:gsub('/', '\\')
+    end
+    clear {
+      args_rm = { '--cmd', '-u' },
+      args = {
+        '--cmd',
+        ('autocmd SourcePre */%s let g:matched = 1'):format(foo),
+        '-u',
+        file,
+      },
+    }
+    local scripts = fn.getscriptinfo({ name = foo })
+    eq(1, #scripts)
+    eq(('%s/%s'):format(home, foo), scripts[1].name)
+    t.ok(fn.eval('g:matched'))
   end)
 end)
 
@@ -76,9 +139,9 @@ describe('expand wildcard', function()
     }
     for _, folder in ipairs(folders) do
       mkdir(folder)
-      local file = join_path(folder, 'file.txt')
+      local file = ('%s%sfile.txt'):format(folder, n.get_pathsep())
       write_file(file, '')
-      eq(file, eval('expand("' .. folder .. '/*")'))
+      eq(file, fn.expand(('%s/*'):format(folder)))
       rmdir(folder)
     end
   end)
@@ -161,7 +224,7 @@ describe('file search', function()
   end)
 
   it('gf/<cfile> handles local file: paths', function()
-    local path = fn.fnamemodify(join_path(testdir, 'gf-target.txt'), ':p'):gsub('\\', '/')
+    local path = fn.fnamemodify(vim.fs.joinpath(testdir, 'gf-target.txt'), ':p'):gsub('\\', '/')
     local uri = 'file:' .. (is_os('win') and '/' or '') .. path
     write_file(path, '')
     insert(uri)
@@ -173,9 +236,9 @@ describe('file search', function()
 
   ---@param funcname 'finddir' | 'findfile'
   local function test_find_func(funcname, folder, item)
-    local d = join_path(testdir, folder)
+    local d = vim.fs.joinpath(testdir, folder)
     mkdir(d)
-    local expected = join_path(d, item)
+    local expected = vim.fs.joinpath(d, item)
     if funcname == 'finddir' then
       mkdir(expected)
     else

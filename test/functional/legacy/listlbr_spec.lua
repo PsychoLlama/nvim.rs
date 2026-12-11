@@ -1,8 +1,10 @@
 -- Test for linebreak and list option (non-utf8)
 
 local n = require('test.functional.testnvim')()
+local t = require('test.testutil')
 local Screen = require('test.functional.ui.screen')
 
+local describe, it, before_each = t.describe, t.it, t.before_each
 local feed, insert, source = n.feed, n.insert, n.source
 local clear, command, feed_command, expect = n.clear, n.command, n.feed_command, n.expect
 
@@ -183,8 +185,8 @@ describe('listlbr', function()
       1111-2222-1111-11-1111-2222-1111
       Test 9: using redo after block visual mode
 
-      AaA
-      AaA
+      AAA
+      AAA
       A
       Test 10: using normal commands after block-visual
 
@@ -275,7 +277,16 @@ describe('listlbr', function()
 
   it('does not bleed match/extmark highlight into the filler before a wrapped word', function()
     local screen = Screen.new(60, 3)
-    screen:add_extra_attr_ids({ [100] = { underline = true } })
+    screen:add_extra_attr_ids({
+      [100] = { underline = true },
+      [101] = { bold = true, underline = true },
+      [102] = {
+        background = Screen.colors.LightGray,
+        foreground = Screen.colors.Gray0,
+        italic = true,
+        underline = true,
+      },
+    })
     source([[
       set wrap linebreak
       call setline(1, '[license-commit]: https://github.com/neovim/neovim/commit/b17d9691a24099c9210289f16afb1a498a89d803')
@@ -305,6 +316,38 @@ describe('listlbr', function()
 
     command([[call nvim_buf_add_highlight(0, -1, 'TestUL', 0, 18, -1)]])
     screen:expect(expected)
+
+    -- Only the filler: "hl_mode=combine" inline virtual text after a break character keeps the
+    -- highlight, after the filler (the pushed-down word) or without one (line 2). #42763
+    screen:try_resize(60, 4)
+    command('highlight TestHint gui=bold cterm=bold')
+    n.api.nvim_buf_set_lines(0, 1, -1, true, { '    f(value, {})' })
+    local ns = n.api.nvim_create_namespace('')
+    n.api.nvim_buf_set_extmark(0, ns, 1, 4, { end_col = 16, hl_group = 'TestUL' })
+    for _, pos in ipairs({ { 0, 58 }, { 1, 13 } }) do
+      n.api.nvim_buf_set_extmark(0, ns, pos[1], pos[2], {
+        virt_text = { { 'opts:', 'TestHint' } },
+        virt_text_pos = 'inline',
+        hl_mode = 'combine',
+      })
+    end
+    screen:expect([[
+      ^[license-commit]: {100:https://github.com/neovim/neovim/commit/}  |
+      {101:opts:}{100:b17d9691a24099c9210289f16afb1a498a89d803}               |
+          {100:f(value, }{101:opts:}{100:{})}                                       |
+                                                                  |
+    ]])
+
+    -- Same for a Visual highlight: it continues after the filler.
+    n.api.nvim_buf_clear_namespace(0, -1, 0, -1)
+    command('highlight Visual gui=underline,italic cterm=underline,italic')
+    feed('gg0v70|')
+    screen:expect([[
+      {102:[license-commit]: https://github.com/neovim/neovim/commit/}  |
+      {102:b17d9691a^2}4099c9210289f16afb1a498a89d803                    |
+          f(value, {})                                            |
+      {5:-- VISUAL --}                                                |
+    ]])
   end)
 
   it('extends a to-end-of-line syntax highlight through the filler', function()
@@ -328,21 +371,35 @@ describe('listlbr', function()
     ]])
   end)
 
-  it('extends a background highlight into the filler for the last word on a line', function()
+  it('extends a background highlight into the filler only with hl_eol', function()
     local screen = Screen.new(20, 5)
     screen:add_extra_attr_ids({ [100] = { background = Screen.colors.Red } })
     source([[
       set wrap linebreak
       call setline(1, 'word1.word2verylongwordthatpushesdown')
       highlight TestBg guibg=Red ctermbg=Red
+      let g:ns = nvim_create_namespace('')
     ]])
 
-    -- The pushed-down word is the last thing on the line, so nothing absorbs the width overflow: a
-    -- background highlight must still extend into the filler, since a solid color looks fine over
-    -- blank cells (unlike underline/strikethrough, see tests above).
-    command([[call nvim_buf_add_highlight(0, -1, 'TestBg', 0, 0, -1)]])
+    -- 'hl_eol' covers cells with no text behind them, so the filler is covered too.
+    command(
+      'call nvim_buf_set_extmark(0, g:ns, 0, 0, '
+        .. "{'end_row': 1, 'hl_group': 'TestBg', 'hl_eol': v:true})"
+    )
     screen:expect([[
       {100:^word1.              }|
+      {100:word2verylongwordtha}|
+      {100:tpushesdown         }|
+      {1:~                   }|
+                          |
+    ]])
+
+    -- Without it the highlight decorates characters, so it stops where they do, just as an
+    -- underline already does (see tests above).
+    command('call nvim_buf_clear_namespace(0, -1, 0, -1)')
+    command([[call nvim_buf_add_highlight(0, -1, 'TestBg', 0, 0, -1)]])
+    screen:expect([[
+      {100:^word1.}              |
       {100:word2verylongwordtha}|
       {100:tpushesdown}         |
       {1:~                   }|

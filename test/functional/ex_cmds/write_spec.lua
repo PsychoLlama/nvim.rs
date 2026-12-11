@@ -1,6 +1,8 @@
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 
+local describe, it, before_each, after_each, pending =
+  t.describe, t.it, t.before_each, t.after_each, t.pending
 local eq, eval, clear, write_file, source, insert =
   t.eq, n.eval, n.clear, t.write_file, n.source, n.insert
 local pcall_err = t.pcall_err
@@ -77,7 +79,7 @@ describe(':write', function()
   it('appends FIFO file', function()
     -- mkfifo creates read-only .lnk files on Windows
     if is_os('win') or eval("executable('mkfifo')") == 0 then
-      pending('missing "mkfifo" command')
+      pending('N/A: missing "mkfifo" command')
     end
 
     local text = 'some fifo text from write_spec'
@@ -128,16 +130,14 @@ describe(':write', function()
     )
 
     eq('Vim(write):E32: No file name', pcall_err(command, 'write ++p Xotherdir/'))
-    if not is_os('win') then
-      eq(
-        ('Vim(write):E17: "' .. fn.fnamemodify('.', ':p:h') .. '" is a directory'),
-        pcall_err(command, 'write ++p .')
-      )
-      eq(
-        ('Vim(write):E17: "' .. fn.fnamemodify('.', ':p:h') .. '" is a directory'),
-        pcall_err(command, 'write ++p ./')
-      )
-    end
+    eq(
+      ('Vim(write):E17: "' .. fn.fnamemodify('.', ':p:h') .. '" is a directory'),
+      pcall_err(command, 'write ++p .')
+    )
+    eq(
+      ('Vim(write):E17: "' .. fn.fnamemodify('.', ':p:h') .. '" is a directory'),
+      pcall_err(command, 'write ++p ./')
+    )
 
     t.matches(
       'E474: Invalid argument',
@@ -149,12 +149,10 @@ describe(':write', function()
     command('let $HOME=""')
     eq(fn.fnamemodify('.', ':p:h'), fn.fnamemodify('.', ':p:h:~'))
     -- Message from check_overwrite
-    if not is_os('win') then
-      eq(
-        ('Vim(write):E17: "' .. fn.fnamemodify('.', ':p:h') .. '" is a directory'),
-        pcall_err(command, 'write .')
-      )
-    end
+    eq(
+      ('Vim(write):E17: "' .. fn.fnamemodify('.', ':p:h') .. '" is a directory'),
+      pcall_err(command, 'write .')
+    )
     api.nvim_set_option_value('writeany', true, {})
     -- Message from buf_write
     eq('Vim(write):E502: "." is a directory', pcall_err(command, 'write .'))
@@ -264,6 +262,71 @@ describe(':write', function()
       "Vim(write):E513: Write error, conversion failed (make 'fenc' empty to override)",
       pcall_err(command, 'write ++enc=cp1251 ' .. fname)
     )
+  end)
+
+  it('BufWritePre autocmd changes CWD away from the file #41838', function()
+    -- Leaving the file's directory clears its short name; the write must fall back to the full one.
+    local dir = vim.fs.normalize(t.tmpname(false))
+    t.mkdir(dir)
+    t.mkdir(dir .. '/other')
+    local file = dir .. '/f.txt'
+    command('edit ' .. file)
+    command('lcd ' .. dir)
+    eq('f.txt', fn.bufname('%'))
+    command(('autocmd BufWritePre <buffer> lcd %s/other'):format(dir))
+    api.nvim_buf_set_lines(0, 0, -1, true, { 'hello' })
+    command('write')
+
+    eq(file, fn.bufname('%'))
+    eq({ 'hello' }, fn.readfile(file))
+  end)
+
+  it('BufWritePre autocmd UNnames the buffer (:0file)', function()
+    -- Writes the old name, but the buffer stays modified. ("F" in 'cpoptions' names the buffer.)
+    n.mkdir_p('Xtest_write')
+    command('autocmd BufWritePre * 0file')
+    for i, write in ipairs({ 'file %s | write', 'saveas %s', 'write %s' }) do
+      local f = ('Xtest_write/%d'):format(i)
+      command('enew!')
+      fn.setline(1, write)
+      command(write:format(f))
+      eq({ write }, fn.readfile(f))
+      eq('', fn.bufname('%'))
+      eq(1, eval('&modified'))
+    end
+  end)
+
+  it('BufWritePre autocmd renames a buffer without a short name', function()
+    -- The rename frees the name being written. (Checked by ASAN)
+    n.mkdir_p('Xtest_write/b')
+    command('edit Xtest_write/f.txt | cd Xtest_write/b')
+    eq(1, fn.isabsolutepath(fn.bufname('%')))
+    -- BufWritePre renames via :file.
+    command('autocmd BufWritePre * ++once file ../g.txt')
+    fn.setline(1, 'hello')
+    command('write')
+    eq({ 'hello' }, fn.readfile('../g.txt'))
+    eq(0, fn.filereadable('../f.txt'))
+    eq(0, eval('&modified'))
+  end)
+
+  it('unaffected if a Progress handler changes CWD #41417', function()
+    -- ASAN catches the read of the freed name. Also assert the written file name/contents.
+    local dir = vim.fs.normalize(t.tmpname(false))
+    t.mkdir(dir)
+    local file = dir .. '/f.txt'
+    write_file(file, 'one\n')
+    command('edit ' .. file)
+    command('lcd ' .. dir)
+    eq('f.txt', fn.bufname('%'))
+    -- Frees every buffer's short name, twice; the net CWD is unchanged.
+    command(('autocmd Progress * lcd %s | lcd %s'):format(vim.fs.dirname(dir), dir))
+    api.nvim_buf_set_lines(0, 0, -1, true, { 'one', 'two' })
+    command('write')
+
+    eq('f.txt', fn.bufname('%'))
+    eq({ 'one', 'two' }, fn.readfile(file))
+    eq({ 'f.txt' }, fn.readdir(dir))
   end)
 
   it('handles a multi-byte sequence crossing the buffer boundary converting with iconv', function()
