@@ -112,6 +112,7 @@ pub(crate) fn copy_winopt(f: &WinOpt, t: &mut WinOpt) {
     t.wo_crb_save = f.wo_crb_save;
     t.wo_siso = f.wo_siso;
     t.wo_so = f.wo_so;
+    t.wo_sop = f.wo_sop;
     t.wo_spell = f.wo_spell;
     t.wo_cuc = f.wo_cuc;
     t.wo_cul = f.wo_cul;

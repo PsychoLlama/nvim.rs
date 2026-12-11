@@ -11,6 +11,25 @@ use super::*;
 
 /// This file's run of the option table, spliced in by the parent.
 pub(super) const PART: [VimOption; 80] = [
+    // 'report'
+    VimOption {
+        fullname: c"report",
+        type_0: OPT_VAL_TYPE_NUMBER,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_REPORT, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::Number(P_REPORT),
+        def_val: number(2),
+        ..BLANK
+    },
+    // 'revins'
+    VimOption {
+        fullname: c"revins",
+        shortname: Some(c"ri"),
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_REVINS, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::Boolean(P_RI),
+        ..BLANK
+    },
     // 'rightleft'
     VimOption {
         fullname: c"rightleft",
@@ -102,6 +121,17 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: WIN,
         scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_SCROLLBIND, BUF_OPT_INVALID),
         opt_did_set_cb: Some(did_set_scrollbind),
+        ..BLANK
+    },
+    // 'scrolloffpad'
+    VimOption {
+        fullname: c"scrolloffpad",
+        shortname: Some(c"sop"),
+        type_0: OPT_VAL_TYPE_NUMBER,
+        scope_flags: GLOBAL | WIN,
+        scope_idx: scope_idx(GLOBAL_OPT_SCROLLOFFPAD, WIN_OPT_SCROLLOFFPAD, BUF_OPT_INVALID),
+        var: OptVar::Number(P_SOP),
+        def_val: number(0),
         ..BLANK
     },
     // 'scrolljump'
@@ -919,41 +949,6 @@ pub(super) const PART: [VimOption; 80] = [
         scope_flags: GLOBAL,
         scope_idx: scope_idx(GLOBAL_OPT_TERMGUICOLORS, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::Boolean(P_TGC),
-        ..BLANK
-    },
-    // 'termpastefilter'
-    VimOption {
-        fullname: c"termpastefilter",
-        shortname: Some(c"tpf"),
-        flags: OPT_FLAG_ONE_COMMA | OPT_FLAG_NO_DUP,
-        type_0: OPT_VAL_TYPE_STRING,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TERMPASTEFILTER, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::String(P_TPF),
-        flags_var: Some(&TPF_FLAGS),
-        values: &OPT_TPF_VALUES,
-        opt_did_set_cb: Some(did_set_str_generic),
-        opt_expand_cb: Some(expand_set_str_generic),
-        def_val: string(c"BS,HT,ESC,DEL"),
-        ..BLANK
-    },
-    // 'termsync'
-    VimOption {
-        fullname: c"termsync",
-        flags: OPT_FLAG_UI_OPTION,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TERMSYNC, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Boolean(P_TERMSYNC),
-        def_val: boolean(true),
-        ..BLANK
-    },
-    // 'terse'
-    VimOption {
-        fullname: c"terse",
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_TERSE, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::OwnDefault,
-        immutable: true,
         ..BLANK
     },
 ];

@@ -647,6 +647,18 @@ pub(super) const PART: [VimOption; 81] = [
         def_val: string(c""),
         ..BLANK
     },
+    // 'packlockfile'
+    VimOption {
+        fullname: c"packlockfile",
+        shortname: Some(c"plf"),
+        flags: OPT_FLAG_EXPAND | OPT_FLAG_NO_DEF_EXP | OPT_FLAG_SECURE | OPT_FLAG_NO_DUP,
+        type_0: OPT_VAL_TYPE_STRING,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_PACKLOCKFILE, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::String(P_PLF),
+        def_val: string(c"$XDG_CONFIG_HOME/nvim/nvim-pack-lock.json"),
+        ..BLANK
+    },
     // 'packpath'
     VimOption {
         fullname: c"packpath",
@@ -749,6 +761,18 @@ pub(super) const PART: [VimOption; 81] = [
         scope_idx: scope_idx(GLOBAL_OPT_PREVIEWHEIGHT, WIN_OPT_INVALID, BUF_OPT_INVALID),
         var: OptVar::Number(P_PVH),
         def_val: number(12),
+        ..BLANK
+    },
+    // 'previewpopup'
+    VimOption {
+        fullname: c"previewpopup",
+        shortname: Some(c"pvp"),
+        flags: OPT_FLAG_COMMA | OPT_FLAG_COLON,
+        type_0: OPT_VAL_TYPE_STRING,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_PREVIEWPOPUP, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::String(P_PVP),
+        def_val: string(c""),
         ..BLANK
     },
     // 'previewwindow'
@@ -938,25 +962,6 @@ pub(super) const PART: [VimOption; 81] = [
         var: OptVar::OwnDefault,
         immutable: true,
         def_val: boolean(true),
-        ..BLANK
-    },
-    // 'report'
-    VimOption {
-        fullname: c"report",
-        type_0: OPT_VAL_TYPE_NUMBER,
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_REPORT, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Number(P_REPORT),
-        def_val: number(2),
-        ..BLANK
-    },
-    // 'revins'
-    VimOption {
-        fullname: c"revins",
-        shortname: Some(c"ri"),
-        scope_flags: GLOBAL,
-        scope_idx: scope_idx(GLOBAL_OPT_REVINS, WIN_OPT_INVALID, BUF_OPT_INVALID),
-        var: OptVar::Boolean(P_RI),
         ..BLANK
     },
 ];

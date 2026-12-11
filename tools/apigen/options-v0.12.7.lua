@@ -6393,6 +6393,19 @@ local options = {
       varname = 'p_opfunc',
     },
     {
+      -- Upstream v0.13.0's row, whole: only vim.pack reads it.
+      abbreviation = 'plf',
+      defaults = '$XDG_CONFIG_HOME/nvim/nvim-pack-lock.json',
+      deny_duplicates = true,
+      expand = 'nodefault',
+      full_name = 'packlockfile',
+      scope = { 'global' },
+      secure = true,
+      short_desc = N_('path of vim.pack lockfile'),
+      type = 'string',
+      varname = 'p_plf',
+    },
+    {
       abbreviation = 'pp',
       cb = 'did_set_runtimepackpath',
       defaults = {
@@ -6589,6 +6602,18 @@ local options = {
       short_desc = N_('height of the preview window'),
       type = 'number',
       varname = 'p_pvh',
+    },
+    {
+      -- BRINGUP-STUB(o): upstream v0.13.0's row without its dict schema, so the name
+      -- exists; the value is stored unchecked and no preview opens in a float.
+      abbreviation = 'pvp',
+      defaults = { if_true = '' },
+      full_name = 'previewpopup',
+      list = 'commacolon',
+      scope = { 'global' },
+      short_desc = N_('use a floating window for preview'),
+      type = 'string',
+      varname = 'p_pvp',
     },
     {
       abbreviation = 'pvw',
@@ -7205,6 +7230,17 @@ local options = {
       scope = { 'win' },
       short_desc = N_('scroll in window as other windows scroll'),
       type = 'boolean',
+    },
+    {
+      -- BRINGUP-STUB(o): upstream v0.13.0's row, so the name exists; the value is
+      -- stored and does nothing (no end-of-file padding, no range check).
+      abbreviation = 'sop',
+      defaults = 0,
+      full_name = 'scrolloffpad',
+      scope = { 'global', 'win' },
+      short_desc = N_('vertically center cursor even at end of file'),
+      type = 'number',
+      varname = 'p_sop',
     },
     {
       abbreviation = 'sj',
@@ -10726,6 +10762,16 @@ local options = {
       short_desc = N_('minimal number of columns for any window'),
       type = 'number',
       varname = 'p_wmw',
+    },
+    {
+      -- BRINGUP-STUB(o): upstream v0.13.0's row, so the name exists; the value is
+      -- stored and does not keep :only/:fclose off the window.
+      abbreviation = 'wp',
+      defaults = false,
+      full_name = 'winpinned',
+      scope = { 'win' },
+      short_desc = N_('prevent closing window with :only and :fclose'),
+      type = 'boolean',
     },
     {
       abbreviation = 'wiw',

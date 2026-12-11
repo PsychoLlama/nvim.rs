@@ -428,6 +428,8 @@ pub(crate) fn win_alloc(after: Option<Win>, hidden: bool) -> Win {
     new_wp.set_w_ns_hl(Handle::new(-1));
     new_wp.set_wo_so(-1 as OptInt);
     new_wp.edit().w_allbuf_opt.wo_so = new_wp.wo_so();
+    new_wp.edit().w_onebuf_opt.wo_sop = -1;
+    new_wp.edit().w_allbuf_opt.wo_sop = -1;
     new_wp.set_wo_siso(-1 as OptInt);
     new_wp.edit().w_allbuf_opt.wo_siso = new_wp.wo_siso();
     new_wp.set_w_fraction(0);

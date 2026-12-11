@@ -10,7 +10,42 @@
 use super::*;
 
 /// This file's run of the option table, spliced in by the parent.
-pub(super) const PART: [VimOption; 56] = [
+pub(super) const PART: [VimOption; 60] = [
+    // 'termpastefilter'
+    VimOption {
+        fullname: c"termpastefilter",
+        shortname: Some(c"tpf"),
+        flags: OPT_FLAG_ONE_COMMA | OPT_FLAG_NO_DUP,
+        type_0: OPT_VAL_TYPE_STRING,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_TERMPASTEFILTER, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::String(P_TPF),
+        flags_var: Some(&TPF_FLAGS),
+        values: &OPT_TPF_VALUES,
+        opt_did_set_cb: Some(did_set_str_generic),
+        opt_expand_cb: Some(expand_set_str_generic),
+        def_val: string(c"BS,HT,ESC,DEL"),
+        ..BLANK
+    },
+    // 'termsync'
+    VimOption {
+        fullname: c"termsync",
+        flags: OPT_FLAG_UI_OPTION,
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_TERMSYNC, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::Boolean(P_TERMSYNC),
+        def_val: boolean(true),
+        ..BLANK
+    },
+    // 'terse'
+    VimOption {
+        fullname: c"terse",
+        scope_flags: GLOBAL,
+        scope_idx: scope_idx(GLOBAL_OPT_TERSE, WIN_OPT_INVALID, BUF_OPT_INVALID),
+        var: OptVar::OwnDefault,
+        immutable: true,
+        ..BLANK
+    },
     // 'textwidth'
     VimOption {
         fullname: c"textwidth",
@@ -585,6 +620,14 @@ pub(super) const PART: [VimOption; 56] = [
         var: OptVar::Number(P_WMW),
         opt_did_set_cb: Some(did_set_winminwidth),
         def_val: number(1),
+        ..BLANK
+    },
+    // 'winpinned'
+    VimOption {
+        fullname: c"winpinned",
+        shortname: Some(c"wp"),
+        scope_flags: WIN,
+        scope_idx: scope_idx(GLOBAL_OPT_INVALID, WIN_OPT_WINPINNED, BUF_OPT_INVALID),
         ..BLANK
     },
     // 'winwidth'

@@ -49,8 +49,8 @@ use crate::ui::state::T_COLORS;
 use crate::option::defs::{OptError, OptIndex, OptSet, OptVal, OptionSetFlags, VimOption};
 use crate::options::{
     OPT_AUTOCOMPLETE, OPT_AUTOREAD, OPT_FILETYPE, OPT_FORMATLISTPAT, OPT_FSYNC, OPT_INVALID,
-    OPT_MOUSE, OPT_SCROLLOFF, OPT_SIDESCROLLOFF, OPT_SPELLLANG, OPT_SYNTAX, OPT_UNDOLEVELS,
-    OPT_WINBAR, OPTION_TABLE, find_option_index,
+    OPT_MOUSE, OPT_SCROLLOFF, OPT_SCROLLOFFPAD, OPT_SIDESCROLLOFF, OPT_SPELLLANG, OPT_SYNTAX,
+    OPT_UNDOLEVELS, OPT_WINBAR, OPTION_TABLE, find_option_index,
 };
 use crate::optionstr::check_illegal_path_names;
 use crate::os::libc::uint32_t;
@@ -266,7 +266,7 @@ pub(crate) fn get_option_unset_value(opt_idx: OptIndex) -> OptVal {
     }
     match opt_idx {
         OPT_AUTOCOMPLETE | OPT_AUTOREAD | OPT_FSYNC => OptVal::Boolean(None),
-        OPT_SCROLLOFF | OPT_SIDESCROLLOFF => OptVal::Number(-1),
+        OPT_SCROLLOFF | OPT_SCROLLOFFPAD | OPT_SIDESCROLLOFF => OptVal::Number(-1),
         OPT_UNDOLEVELS => OptVal::Number(NO_LOCAL_UNDOLEVEL.into()),
         _ => unreachable!("global-local option {opt_idx} has no unset value"),
     }

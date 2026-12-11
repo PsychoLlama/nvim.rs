@@ -696,6 +696,8 @@ options! {
         p_ofu: Option<XString> = None, P_OFU: StrOpt;
         /// `'operatorfunc'`.
         p_opfunc: Option<XString> = None, P_OPFUNC: StrOpt;
+        /// `'packlockfile'`.
+        p_plf: Option<XString> = None, P_PLF: StrOpt;
         /// `'packpath'`.
         p_pp: Option<XString> = None, P_PP: StrOpt;
         /// `'paragraphs'`.
@@ -712,6 +714,8 @@ options! {
         p_pi: bool = false, P_PI: BoolOpt;
         /// `'previewheight'`.
         p_pvh: OptInt = 0, P_PVH: NumOpt;
+        /// `'previewpopup'`.
+        p_pvp: Option<XString> = None, P_PVP: StrOpt;
         /// `'pumblend'`.
         p_pb: OptInt = 0, P_PB: NumOpt;
         /// `'pumborder'`.
@@ -748,6 +752,8 @@ options! {
         p_rtp: Option<XString> = None, P_RTP: StrOpt;
         /// `'scrollback'`.
         p_scbk: OptInt = 0, P_SCBK: NumOpt;
+        /// `'scrolloffpad'`.
+        p_sop: OptInt = 0, P_SOP: NumOpt;
         /// `'scrolljump'`.
         p_sj: OptInt = 0, P_SJ: NumOpt;
         /// `'scrolloff'`.

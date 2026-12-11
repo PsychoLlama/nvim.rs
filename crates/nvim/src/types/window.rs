@@ -372,6 +372,9 @@ pub struct WinOpt {
     pub wo_ve_flags: ::core::ffi::c_uint,
     pub wo_nuw: OptInt,
     pub wo_wfb: ::core::ffi::c_int,
+    /// 'winpinned'. BRINGUP-STUB(o): stored only; `:only`/`:fclose` do not
+    /// read it yet.
+    pub wo_wp: ::core::ffi::c_int,
     pub wo_wfh: ::core::ffi::c_int,
     pub wo_wfw: ::core::ffi::c_int,
     pub wo_pvw: ::core::ffi::c_int,
@@ -401,6 +404,9 @@ pub struct WinOpt {
     pub wo_scl: Option<XString>,
     pub wo_siso: OptInt,
     pub wo_so: OptInt,
+    /// 'scrolloffpad', -1 when the window follows the global value.
+    /// BRINGUP-STUB(o): stored only; scrolling does not pad past the end.
+    pub wo_sop: OptInt,
     pub wo_winhl: Option<XString>,
     pub wo_lcs: Option<XString>,
     pub wo_fcs: Option<XString>,
@@ -410,7 +416,7 @@ pub struct WinOpt {
     pub wo_wbr_flags: uint32_t,
     pub wo_fde_flags: uint32_t,
     pub wo_fdt_flags: uint32_t,
-    pub wo_script_ctx: [ScriptCtx; 51],
+    pub wo_script_ctx: [ScriptCtx; 53],
 }
 
 impl WinOpt {
@@ -446,6 +452,7 @@ impl WinOpt {
         wo_ve_flags: 0,
         wo_nuw: 0,
         wo_wfb: 0,
+        wo_wp: 0,
         wo_wfh: 0,
         wo_wfw: 0,
         wo_pvw: 0,
@@ -475,6 +482,7 @@ impl WinOpt {
         wo_scl: None,
         wo_siso: 0,
         wo_so: 0,
+        wo_sop: 0,
         wo_winhl: None,
         wo_lcs: None,
         wo_fcs: None,
@@ -484,7 +492,7 @@ impl WinOpt {
         wo_wbr_flags: 0,
         wo_fde_flags: 0,
         wo_fdt_flags: 0,
-        wo_script_ctx: [ScriptCtx::NONE; 51],
+        wo_script_ctx: [ScriptCtx::NONE; 53],
     };
 }
 #[derive(Clone, Default, Debug)]
