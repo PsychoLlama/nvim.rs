@@ -266,7 +266,9 @@ fn leave_prevbuf(prevbufref: BufRef, action: c_int, unload: bool) {
 /// it; the current window's `w_buffer` is either still a live buffer, whose
 /// window count this lets go of, or null (`close_buffer` unloaded it).
 pub(crate) fn enter_buffer(buffer: Buf) {
-    // when closing the current buffer stop Visual mode
+    // Stop Visual mode before changing curbuf. This assumes curbuf and
+    // curwin's buffer are valid; when they are not, buf_freeall() has done
+    // it already.
     if visual_active() {
         end_visual();
     }

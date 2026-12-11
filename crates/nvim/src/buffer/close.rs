@@ -429,12 +429,6 @@ fn close_buffer_inner(
         how.del = true;
     }
 
-    // When closing the current buffer stop Visual mode before freeing
-    // anything.
-    if buffer.raw() == Buf::current_raw() && visual_active() {
-        end_visual();
-    }
-
     // Free all things allocated for this buffer.  Also calls the "BufDelete"
     // autocommands when del_buf is true.  Abort if nothing was freed, or if
     // autocommands delete the buffer.
@@ -661,6 +655,12 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) -> bool {
     // Therefore only return if curbuf changed to the deleted buffer.
     if buf.raw() == Buf::current_raw() && !is_curbuf {
         return false;
+    }
+
+    // If curbuf, stop Visual mode just before freeing, but after the
+    // autocommands that may restart it (vim 9.2.0252).
+    if buf.raw() == Buf::current_raw() && visual_active() {
+        end_visual();
     }
     diff_forget(buf); // Can't use 'diff' for unloaded buffer.
 
