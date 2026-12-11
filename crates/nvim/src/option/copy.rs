@@ -247,8 +247,11 @@ pub(crate) fn didset_window_options(window: Win, valid_cursor: bool) {
     let _ = set_window_chars_option(window, LISTCHARS, true);
     parse_winhl_opt(None, Some(window));
     check_blending(window);
-    let _ = set_winbar_win(window, false, valid_cursor);
+    // The signcolumn first: a winbar that makes room resizes the window,
+    // which must see the signcolumn's width (a terminal's alternate screen
+    // is lost otherwise).
     let _ = check_window_signcolumn(window);
+    let _ = set_winbar_win(window, false, valid_cursor);
     w.grid_alloc().set_blending(w.wo_winbl() > 0 as OptInt);
 }
 
