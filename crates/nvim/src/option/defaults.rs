@@ -182,7 +182,15 @@ fn set_init_expand_env() {
             let own = option_var(opt_idx).string_var().get();
             XString::from_cstr(&gettext_owned(own.as_cstr()))
         } else {
-            match option_expand(opt_idx, None) {
+            // The default, not the value: `set_options_default` already
+            // expanded the value, so expanding that would find nothing to
+            // change and leave the default unexpanded -- and `:set` would
+            // list the option as changed.
+            let default = option_default(opt_idx);
+            let Some(default) = default.as_string() else {
+                continue;
+            };
+            match option_expand(opt_idx, Some(default.as_cstr())) {
                 Some(expanded) => expanded,
                 None => continue,
             }
