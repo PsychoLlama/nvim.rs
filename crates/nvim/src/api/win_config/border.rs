@@ -14,7 +14,6 @@
 #![forbid(unsafe_code)]
 
 use crate::mbyte::Codepoint;
-use crate::option::split_option_part;
 use crate::strings::has_char;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
@@ -315,29 +314,20 @@ pub(crate) fn parse_winborder(fconfig: &mut WinConfig, border_opt: &CStr) -> Res
 }
 
 /// The eight comma-separated cells of a `'winborder'` value, or `None` when
-/// it does not hold exactly eight non-empty ones.
+/// it does not hold exactly eight.
 ///
-/// Each part is read as `copy_option_part` read it into a cell-sized buffer:
-/// leading blanks and commas skipped, a backslash before a comma kept out,
-/// and cut to what the buffer holds.
+/// The value is split on every comma as it stands: a part may be empty (no
+/// border on that side) or a single space (filled with the background), so
+/// `",,, ,,,, "` pads only the left and right.
 fn border_cell_list(border_opt: &[u8]) -> Option<Array> {
-    // Room for the eight it must have: nine parts is already a failure, so
-    // the transpile's doubling growth step never got past this size either.
-    let mut cells = Vec::with_capacity(8);
-    let mut rest = border_opt;
-    while !rest.is_empty() {
-        // A ninth part is already a failure, and an empty one is too.
-        if cells.len() == 8 {
-            return None;
-        }
-        let (part, after) = split_option_part(rest, MAX_SCHAR_SIZE, b",");
-        if part.is_empty() {
-            return None;
-        }
-        rest = after;
-        cells.push(Object::string(ApiString::from_bytes(&part)));
-    }
-    (cells.len() == 8).then_some(cells.into())
+    let cells: Vec<&[u8]> = border_opt.split(|&b| b == b',').collect();
+    (cells.len() == 8).then(|| {
+        cells
+            .into_iter()
+            .map(|cell| Object::string(ApiString::from_bytes(cell)))
+            .collect::<Vec<_>>()
+            .into()
+    })
 }
 
 #[cfg(test)]
@@ -396,6 +386,27 @@ mod tests {
                 assert!(!corner_gap(&style.chars, before, after, corner));
             }
         }
+    }
+
+    /// A comma list splits on every comma, empty and blank parts kept; it
+    /// must come to exactly eight.
+    #[test]
+    fn a_winborder_list_is_eight_literal_parts() {
+        let parts = |s: &[u8]| {
+            border_cell_list(s).map(|cells| {
+                cells
+                    .iter()
+                    .map(|cell| cell.as_string().expect("a string").as_bytes().to_vec())
+                    .collect::<Vec<_>>()
+            })
+        };
+        let eight = parts(b",,, ,,,, ").expect("eight parts");
+        assert_eq!(eight[3], b" ");
+        assert_eq!(eight[0], b"");
+        assert!(parts(b",,,,,,,").is_some());
+        assert!(parts(b"+,-,+,|,+,-,+,").is_some());
+        assert!(parts(b"+,-,+,|,+,-,+").is_none());
+        assert!(parts(b"+,-,+,|,+,-,+,|,").is_none());
     }
 
     /// The shadow's own empty corners are not a gap either: its top and left
