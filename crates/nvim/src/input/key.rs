@@ -93,11 +93,12 @@ pub fn vgetc() -> Key {
     // internally are not freed under a caller.
     MAY_GARBAGE_COLLECT.set(false);
 
-    // Hand the key's bytes to the Lua on_key callbacks. The buffer is moved
-    // out for the call: a callback can read keys, which append to it, and
-    // all of that is cleared below anyway.
+    // Hand the key's bytes to the Lua on_key callbacks, unless getchar()
+    // consumes it. The buffer is moved out for the call: a callback can
+    // read keys, which append to it, and all of that is cleared below
+    // anyway.
     let mut typed = ON_KEY_BUF.take();
-    let discarded = nlua_execute_on_key(c, &mut typed);
+    let discarded = GETCHAR_DEPTH.get() == 0 && nlua_execute_on_key(c, &mut typed);
     typed.clear();
     ON_KEY_BUF.set(typed);
     if discarded {

@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::eval::typval::{NumBuf, Unconvertible};
-use crate::guard::{Keys, Suppress};
+use crate::guard::{Depth, Keys, Suppress};
 use crate::keycodes::{SpecialKey, key_escape};
 use crate::mbyte::encode_char;
 use crate::memory::ThinCString;
@@ -177,11 +177,13 @@ pub(crate) fn getchar_common(args: &[TypVal], result: &mut TypVal, allow_number:
         ui_busy_start();
     }
     let raw_key = Keys::unmapped_with_codes();
+    let in_getchar = Depth::of(GETCHAR_DEPTH);
     let unsimplified = (!opts.simplify).then(|| Suppress::counter(NO_REDUCE_KEYS));
 
     let n = getchar_read(args, opts.cursor);
 
     drop(raw_key);
+    drop(in_getchar);
     drop(unsimplified);
     if opts.cursor == CursorFlag::Hide {
         ui_busy_stop();

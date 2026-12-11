@@ -113,6 +113,9 @@ state_record! {
     /// Bytes `ins_char_typebuf` put back that `vim.on_key()` must not see
     /// again.
     pub(super) ON_KEY_IGNORE_LEN: size_t = 0;
+    /// Nesting depth of `getchar()`/`getcharstr()`: the keys they consume
+    /// never reach a mode, so `vim.on_key()` is not told of them (#40010).
+    pub(super) GETCHAR_DEPTH: c_int = 0;
     /// The key `vungetc` put back, until `vgetc` answers it.
     pub(super) UNGOT: Option<UngotKey> = None;
     /// The key the previous forced answer to `:normal` used, so that the
