@@ -66,11 +66,14 @@ pub(crate) fn ui_ext_cmdline_show(line: Cc) {
 
     // The low byte, as C's `(char)` cast took it.
     let firstc = [line.cmdfirstc().to_le_bytes()[0]];
-    // C's `cstr_to_string`: the null string when there is no prompt.
-    let prompt = line.with(|l| {
-        l.cmdprompt.as_ref().map_or(ApiString::NULL, |prompt| {
-            ApiString::from_bytes(prompt.as_cstr().to_bytes())
-        })
+    // C's `cstr_to_string`: the null string when there is no prompt, which
+    // the highlight id of -1 tells apart from an empty one.
+    let (prompt, hl_id) = line.with(|l| match l.cmdprompt.as_ref() {
+        Some(prompt) => (
+            ApiString::from_bytes(prompt.as_cstr().to_bytes()),
+            Integer::from(l.hl_id),
+        ),
+        None => (ApiString::NULL, -1),
     });
     ui_call_cmdline_show(
         content.into(),
@@ -79,7 +82,7 @@ pub(crate) fn ui_ext_cmdline_show(line: Cc) {
         prompt,
         Integer::from(line.cmdindent()),
         Integer::from(line.level()),
-        Integer::from(line.hl_id()),
+        hl_id,
     );
     if line.special_char() != 0 {
         ui_call_cmdline_special_char(
