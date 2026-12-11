@@ -1,17 +1,15 @@
 //! Rebuilding a command *string* from the parsed pieces.
 //!
-//! [`build_cmdline_str`] is what `nvim_cmd` hands `execute_cmd` for the paths
-//! that still want text: it writes the modifiers back in their canonical
-//! order, then the range, the command name, the bang, the register and each
-//! argument, recording where each one landed so `eap->args` can point into the
-//! finished buffer.
+//! [`build_cmdline_str`] writes the range, the command name and each argument
+//! of `nvim_cmd`'s Dict as a line the Ex parser reads, so the address type,
+//! the range and the default range come out as they do for a typed command.
 
 #![forbid(unsafe_code)]
 
 use super::*;
 use crate::ascii::ascii_iswhite;
 use crate::types::{CmdLine, ExArgt};
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 
 /// Nothing but spaces and tabs.
 ///
@@ -23,121 +21,31 @@ pub(crate) fn string_iswhite(str: &ApiString) -> bool {
         .all(|&byte| ascii_iswhite(c_int::from(byte)))
 }
 
-/// Append a string literal: upstream's `kv_concat`.
-fn cmdline_concat_str(cmdline: &mut Vec<u8>, s: &CStr) {
-    cmdline.extend_from_slice(s.to_bytes());
-}
-
-/// Write out the `:silent`/`:vertical`/... prefixes in the order upstream
-/// parses them back.
-fn concat_cmdmods(cmdline: &mut Vec<u8>, cmdmod: &CmdMod) {
-    if cmdmod.cmod_tab != 0 {
-        let tab = cmdmod.cmod_tab - 1;
-        cmdline.extend_from_slice(format!("{tab}tab ").as_bytes());
-    }
-    if cmdmod.cmod_verbose > 0 {
-        let verbose = cmdmod.cmod_verbose - 1;
-        cmdline.extend_from_slice(format!("{verbose}verbose ").as_bytes());
-    }
-    if cmdmod.cmod_flags.has(CmdModFlags::ERRSILENT) {
-        cmdline_concat_str(cmdline, c"silent! ");
-    } else if cmdmod.cmod_flags.has(CmdModFlags::SILENT) {
-        cmdline_concat_str(cmdline, c"silent ");
-    }
-    if cmdmod.cmod_flags.has(CmdModFlags::UNSILENT) {
-        cmdline_concat_str(cmdline, c"unsilent ");
-    }
-    // A switch over the *masked* value, so two placement bits at once
-    // spell no modifier at all rather than the first of them.
-    const ABOVE: c_int = WSP_ABOVE;
-    const BELOW: c_int = WSP_BELOW;
-    const TOP: c_int = WSP_TOP;
-    const BOT: c_int = WSP_BOT;
-    match cmdmod.cmod_split & (ABOVE | BELOW | TOP | BOT) {
-        ABOVE => cmdline_concat_str(cmdline, c"aboveleft "),
-        BELOW => cmdline_concat_str(cmdline, c"belowright "),
-        TOP => cmdline_concat_str(cmdline, c"topleft "),
-        BOT => cmdline_concat_str(cmdline, c"botright "),
-        _ => {}
-    }
-    if cmdmod.cmod_split & WSP_VERT != 0 {
-        cmdline_concat_str(cmdline, c"vertical ");
-    }
-    if cmdmod.cmod_split & WSP_HOR != 0 {
-        cmdline_concat_str(cmdline, c"horizontal ");
-    }
-    for (mask, text) in [
-        (CmdModFlags::SANDBOX, c"sandbox "),
-        (CmdModFlags::NOAUTOCMD, c"noautocmd "),
-        (CmdModFlags::BROWSE, c"browse "),
-        (CmdModFlags::CONFIRM, c"confirm "),
-        (CmdModFlags::HIDE, c"hide "),
-        (CmdModFlags::KEEPALT, c"keepalt "),
-        (CmdModFlags::KEEPJUMPS, c"keepjumps "),
-        (CmdModFlags::KEEPMARKS, c"keepmarks "),
-        (CmdModFlags::KEEPPATTERNS, c"keeppatterns "),
-        (CmdModFlags::LOCKMARKS, c"lockmarks "),
-        (CmdModFlags::NOSWAPFILE, c"noswapfile "),
-    ] {
-        if cmdmod.cmod_flags.has(mask) {
-            cmdline_concat_str(cmdline, text);
-        }
-    }
-}
-
-/// Render the Dict back into a command line, and leave it in `excmd`.
+/// Render the Dict's range, command name and arguments as a command line
+/// for [`parse_cmdline`](crate::ex_docmd::parse_cmdline) to read: the
+/// modifiers, bang and register `nvim_cmd` applies itself.
 ///
 /// Every argument is preceded by one space, which is what lets the offsets
-/// the argument vector records be recovered from the lengths alone.
-pub(crate) fn build_cmdline_str(excmd: &mut ExArg, cmdinfo: &CmdParseInfo, args: Array) {
-    let argc: size_t = args.len();
+/// of the argument vector be recovered from the lengths alone.
+pub(crate) fn build_cmdline_str(excmd: &ExArg, args: &[Object]) -> CmdLine {
     // Upstream's `kv_resize(cmdline, 32)`: a size hint, nothing more.
     let mut cmdline: Vec<u8> = Vec::with_capacity(32);
-    concat_cmdmods(&mut cmdline, &cmdinfo.cmdmod);
-
     if excmd.argt.has(ExArgt::RANGE) {
         let (first, last) = excmd.range_numbers();
         if excmd.addr_count == 1 {
             cmdline.extend_from_slice(format!("{last}").as_bytes());
         } else if excmd.addr_count > 1 {
             cmdline.extend_from_slice(format!("{first},{last}").as_bytes());
-            // Only two of them made it into the string.
-            excmd.addr_count = 2;
         }
     }
-    let cmdname_idx: size_t = cmdline.len();
-    let name = excmd.line.cmd;
-    cmdline.extend_from_slice(excmd.line.rest_of(name));
-    if excmd.argt.has(ExArgt::BANG) && excmd.forceit {
-        cmdline_concat_str(&mut cmdline, c"!");
-    }
-    if excmd.argt.has(ExArgt::REGSTR) && !excmd.regname.is_unnamed() {
-        // `%c`: the low byte of the register name, not its UTF-8 encoding.
-        cmdline.push(b' ');
-        cmdline.push(excmd.regname.byte());
-    }
-
-    let mut spans: Vec<(usize, usize)> = Vec::with_capacity(argc);
-    for item in args.iter().take(argc) {
+    cmdline.extend_from_slice(excmd.line.rest_of(excmd.line.cmd));
+    for item in args {
         let s = item
             .as_string()
             .expect("collect_args puts only Strings in the array");
         cmdline.push(b' ');
-        spans.push((cmdline.len(), s.len()));
         cmdline.extend_from_slice(s.as_bytes());
     }
-    // The terminator is where `arg` points when there are no arguments.
-    let end_idx = cmdline.len();
     cmdline.push(0);
-
-    excmd.line = CmdLine::from_vec(cmdline);
-    excmd.line.cmd = cmdname_idx;
-    excmd.line.arg = spans.first().map_or(end_idx, |&(at, _)| at);
-    excmd.line.args = spans;
-
-    // `:make`/`:grep` rewrite their own argument, and the rewrite has no
-    // relation to the argument vector that was just built.
-    if replace_makeprg(excmd) {
-        excmd.line.args.clear();
-    }
+    CmdLine::from_vec(cmdline)
 }

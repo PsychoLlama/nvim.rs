@@ -64,10 +64,15 @@ use crate::winlayer::{Buf, Win};
 ///
 /// `line` is taken over: the parse writes into it, and what it leaves in
 /// `excmd` addresses it by offset.
+///
+/// `skip_mods` is for a line `nvim_cmd` built, whose modifiers, register,
+/// count and `|` come from its Dict: the line is a range, a command name
+/// and arguments, and only the space before the arguments is skipped.
 pub fn parse_cmdline(
     line: CmdLine,
     excmd: &mut ExArg,
     cmdinfo: &mut CmdParseInfo,
+    skip_mods: bool,
 ) -> Result<(), CmdError> {
     let save_ex_pressedreturn = EX_PRESSEDRETURN.get();
     let save_cursor: Pos = Win::current().w_cursor();
@@ -78,7 +83,7 @@ pub fn parse_cmdline(
     *excmd = fresh_exarg();
     excmd.line = line;
 
-    let parsed = parse_command(excmd, cmdinfo);
+    let parsed = parse_command(excmd, cmdinfo, skip_mods);
     if parsed.is_err() {
         undo_cmdmod(&mut cmdinfo.cmdmod);
     }
@@ -93,16 +98,24 @@ pub fn parse_cmdline(
 /// Modifiers with no command after them (`:aboveleft`) parse on; a modifier
 /// that is itself wrong (`:'btab`, `:99tab`) ends the parse with its
 /// message.
-fn parse_command(excmd: &mut ExArg, cmdinfo: &mut CmdParseInfo) -> Result<(), CmdError> {
+fn parse_command(
+    excmd: &mut ExArg,
+    cmdinfo: &mut CmdParseInfo,
+    skip_mods: bool,
+) -> Result<(), CmdError> {
     let orig_cmd = excmd.line.cmd;
-    let modifiers = excmd.parse_modifiers(&mut cmdinfo.cmdmod, false);
+    let modifiers = if skip_mods {
+        Ok(())
+    } else {
+        excmd.parse_modifiers(&mut cmdinfo.cmdmod, false)
+    };
     let after_modifier = excmd.line.cmd;
     match modifiers {
         Err(said @ CmdError::Message(_)) => return Err(said),
         Err(quiet) if after_modifier == orig_cmd => return Err(quiet),
         _ => {}
     }
-    parse_after_modifiers(excmd, cmdinfo, after_modifier)
+    parse_after_modifiers(excmd, cmdinfo, after_modifier, skip_mods)
 }
 
 /// The range, the command word and its argument, from `after_modifier` on.
@@ -110,6 +123,7 @@ fn parse_after_modifiers(
     excmd: &mut ExArg,
     cmdinfo: &mut CmdParseInfo,
     after_modifier: usize,
+    skip_mods: bool,
 ) -> Result<(), CmdError> {
     // The command name says what kind of address the range counts in.
     let Some(mut p) = find_excmd_after_range(excmd) else {
@@ -156,8 +170,11 @@ fn parse_after_modifiers(
     if !is_user_cmd(excmd.cmdidx) {
         excmd.argt = CMDNAMES[excmd.cmdidx.index()].cmd_argt;
     }
-    // `:!` keeps the space: `:!! -l` needs it.
-    excmd.line.arg = if excmd.cmdidx == CmdIdx::bang {
+    excmd.line.arg = if skip_mods {
+        // The rest is the arguments, white space and all.
+        p + usize::from(excmd.line.byte_at(p) == b' ')
+    } else if excmd.cmdidx == CmdIdx::bang {
+        // `:!` keeps the space: `:!! -l` needs it.
         p
     } else {
         excmd.line.skip_white(p)
@@ -167,9 +184,9 @@ fn parse_after_modifiers(
         excmd.forceit = false;
     }
 
-    if excmd.argt.has(ExArgt::TRLBAR) {
+    if !skip_mods && excmd.argt.has(ExArgt::TRLBAR) {
         separate_nextcmd(excmd);
-    } else if cmd_has_expr_args(excmd.cmdidx) {
+    } else if !skip_mods && cmd_has_expr_args(excmd.cmdidx) {
         separate_after_exprs(excmd);
     }
 
@@ -183,8 +200,10 @@ fn parse_after_modifiers(
         set_cmd_dflall_range(excmd);
     }
 
-    parse_register(excmd);
-    excmd.parse_count(false)?;
+    if !skip_mods {
+        parse_register(excmd);
+        excmd.parse_count(false)?;
+    }
 
     if let Some(at) = excmd.line.next {
         excmd.line.next = Some(skip_colons(&excmd.line, at, true));

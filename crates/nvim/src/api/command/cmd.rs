@@ -131,32 +131,61 @@ fn prepare_cmd(
     if let Some(given) = cmd.args.as_ref() {
         count_from_first_arg = collect_args(given, excmd, &mut args)?;
     }
+    apply_range(cmd, excmd)?;
 
-    if !range_only {
-        // Only the first argument is ever consulted.
-        // `args` was built above, so item 0 is in bounds when it is not
-        // empty.
-        let first = args.first().map(|arg| {
-            let arg = arg
-                .as_string()
-                .expect("`collect_args` puts only Strings in the array")
-                .as_bytes();
-            let at = crate::charset::skip::white(arg);
-            arg.get(at).copied().unwrap_or(0)
+    // The Ex parser reads the range, name and arguments back: the address
+    // type, the range and the default range come out as for a typed
+    // command. The modifiers, register and count come from the Dict.
+    let line = build_cmdline_str(excmd, &args);
+    if let Err(refused) = parse_cmdline(line, excmd, cmdinfo, true) {
+        return Err(match refused {
+            CmdError::Quiet => Error::exception(c"Parsing command-line"),
+            CmdError::Message(msg) => {
+                let msg = msg_cstr(&msg);
+                api_error!(ERROR_TYPE_EXCEPTION, "{msg}")
+            }
         });
-        excmd.set_addr_type(first);
+    }
+    if range_only {
+        excmd.argt = ExArgt::RANGE | ExArgt::SBOXOK;
+    }
+    if cmd.range.is_some() && invalid_range(excmd).is_err() {
+        return Err(err_bad_value(c"range", c""));
+    }
+    if excmd.addr_count == 0 && !excmd.argt.has(ExArgt::DFLALL) && excmd.addr_type == CmdAddr::Other
+    {
+        // An "other" command's missing count is one, not the cursor.
+        let (first, _) = excmd.range_numbers();
+        excmd.set_range_numbers(first, 1);
     }
 
-    apply_range(cmd, excmd)?;
+    // The parser saw one string: the arguments' bounds come from their
+    // lengths, each after one space.
+    let mut at = excmd.line.arg;
+    excmd.line.args = args
+        .iter()
+        .map(|arg| {
+            let len = arg
+                .as_string()
+                .expect("`collect_args` puts only Strings in the array")
+                .len();
+            let span = (at, len);
+            at += len + 1;
+            span
+        })
+        .collect();
+
     apply_count(cmd, excmd, count_from_first_arg)?;
     apply_register(cmd, excmd)?;
     apply_bang(cmd, excmd)?;
     apply_magic(cmd, excmd, cmdinfo)?;
     apply_mods(cmd, excmd, cmdinfo)?;
 
-    // Render the Dict back into a command line: `execute_cmd` and everything
-    // under it read the line, not the Array.
-    build_cmdline_str(excmd, cmdinfo, args.into());
+    // `:make`/`:grep` rewrite their own argument, and the rewrite has no
+    // relation to the argument vector.
+    if replace_makeprg(excmd) {
+        excmd.line.args.clear();
+    }
     apply_argopt(excmd)?;
     if excmd.argt.has(ExArgt::CMDARG) && !excmd.usefilter {
         excmd.do_ecmd_cmd = getargcmd(excmd);
@@ -334,7 +363,8 @@ fn collect_args(given: &Array, excmd: &mut ExArg, args: &mut Vec<Object>) -> Res
     Ok(false)
 }
 
-/// Apply `cmd.range`, then fall back to the command's default range.
+/// Check `cmd.range` and take its bounds; [`invalid_range`] waits for the
+/// parse, which knows the address type.
 fn apply_range(cmd: &KeyDict_cmd, excmd: &mut ExArg) -> Result<(), Error> {
     if let Some(range) = cmd.range.as_ref() {
         if !excmd.argt.has(ExArgt::RANGE) {
@@ -367,26 +397,7 @@ fn apply_range(cmd: &KeyDict_cmd, excmd: &mut ExArg) -> Result<(), Error> {
             );
             excmd.set_range_numbers(number_as_int(first), number_as_int(last));
         }
-        if invalid_range(excmd).is_err() {
-            return Err(err_bad_value(c"range", c""));
-        }
     }
-
-    if excmd.addr_count == 0 {
-        if excmd.argt.has(ExArgt::DFLALL) {
-            set_cmd_dflall_range(excmd);
-        } else {
-            let here = get_cmd_default_range(excmd);
-            // An "other" command's missing count is one.
-            let last = if excmd.addr_type == CmdAddr::Other {
-                1
-            } else {
-                here
-            };
-            excmd.set_range_numbers(here, last);
-        }
-    }
-
     Ok(())
 }
 

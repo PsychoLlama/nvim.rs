@@ -326,7 +326,7 @@ pub(crate) fn cmdpreview_may_show() -> bool {
     // Block errors while parsing the command line, and don't update
     // v:errmsg.
     let no_emsg = Suppress::emsg();
-    let parsed = parse_cmdline(line, &mut ea, &mut cmdinfo);
+    let parsed = parse_cmdline(line, &mut ea, &mut cmdinfo, false);
     drop(no_emsg);
     if parsed.is_err() {
         return false;

@@ -181,7 +181,7 @@ pub fn nvim_parse_cmd(str: ApiString, _opts: &mut KeyDict_empty) -> Result<KeyDi
     let mut cmdinfo: CmdParseInfo = crate::ex_getln::CMD_PARSE_INFO_INIT;
 
     let line = CmdLine::from_bytes(str.as_bytes());
-    if let Err(refused) = parse_cmdline(line, &mut excmd, &mut cmdinfo) {
+    if let Err(refused) = parse_cmdline(line, &mut excmd, &mut cmdinfo, false) {
         return Err(match refused {
             CmdError::Quiet => Error::exception(c"Parsing command-line"),
             CmdError::Message(msg) => {

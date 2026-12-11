@@ -7,9 +7,9 @@ use crate::api::private::helpers::{
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{apply_autocmds, has_event};
 use crate::ex_docmd::{
-    builtin_command_cstr, excmd_get_argt, execute_cmd, get_cmd_default_range, getargcmd, getargopt,
+    CmdError, builtin_command_cstr, excmd_get_argt, execute_cmd, getargcmd, getargopt,
     invalid_range, is_cmd_ni, is_map_cmd, parse_cmdline, replace_makeprg, set_cmd_count,
-    set_cmd_dflall_range, undo_cmdmod,
+    undo_cmdmod,
 };
 use crate::ex_eval::aborting;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
@@ -23,7 +23,7 @@ use crate::api::private::helpers::TryState;
 use crate::lua::executor::{api_new_luaref, release_luaref};
 use crate::message::state::{MSG_COL, REDIR_OFF};
 use crate::message::{capture_finish, capture_start};
-use crate::os::libc::{int64_t, size_t, uint64_t};
+use crate::os::libc::{int64_t, uint64_t};
 use crate::regexp::RE_MAGIC;
 use crate::types::{
     ApiDict, ApiString, Array, BufferHandle, CmdAddr, CmdMod, CmdModFlags, CmdParseInfo,
