@@ -26,7 +26,9 @@ pub(super) fn convert_nvim_get_option_info2(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_option::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_get_option_info2(arg_1, &mut arg_2)?;
@@ -41,7 +43,9 @@ pub(super) fn convert_nvim_get_option_value(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_option::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_get_option_value(arg_1, &mut arg_2)?;
@@ -56,7 +60,9 @@ pub(super) fn convert_nvim_set_option_value(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_3 = KeyDict_option::default();
-    pop_keydict(stack, &mut arg_3, blame)?;
+    if stack.top() == At::arg(3) {
+        pop_keydict(stack, &mut arg_3, blame)?;
+    }
     let arg_2 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"value"))?;
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let _active = ActiveState::enter(stack);

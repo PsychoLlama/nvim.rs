@@ -278,6 +278,23 @@ fn read_keydict<K: KeySet + Default>(item: Object) -> KeySetArg<K> {
     }
 }
 
+/// Refuses a call whose argument count is outside `min..=max`: the range a
+/// method with omittable arguments accepts. With nothing required, only the
+/// top of it is named.
+fn wrong_arity_range(min: usize, max: usize, got: usize) -> Error {
+    if min == 0 {
+        api_error!(
+            ERROR_TYPE_EXCEPTION,
+            "Wrong number of arguments: expecting at most {max} but got {got}"
+        )
+    } else {
+        api_error!(
+            ERROR_TYPE_EXCEPTION,
+            "Wrong number of arguments: expecting {min} to {max} but got {got}"
+        )
+    }
+}
+
 /// Refuses a call made while the text is locked.
 fn text_locked_error() -> Error {
     Error::from_message(ERROR_TYPE_EXCEPTION, get_text_locked_msg())

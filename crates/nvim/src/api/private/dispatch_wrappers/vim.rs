@@ -47,22 +47,26 @@ pub fn handle_nvim__complete_set(channel_id: uint64_t, args: Array) -> Result<Ob
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_integer(args[0].take()) else {
         return Err(wrong_type(1, c"nvim__complete_set", c"Integer"));
     };
-    let mut arg_2: KeyDict_complete_set = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                2,
-                c"nvim__complete_set",
-                c"Dict(complete_set) *",
-            ));
+    let mut arg_2: KeyDict_complete_set = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    2,
+                    c"nvim__complete_set",
+                    c"Dict(complete_set) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_complete_set::default()
     };
     let rv = nvim__complete_set(arg_1, &mut arg_2)?;
     Ok(Object::dict(rv))
@@ -131,8 +135,8 @@ pub fn handle_nvim__get_runtime(channel_id: uint64_t, args: Array) -> Result<Obj
         line!(),
         channel_id,
     );
-    if args.len() != 3 {
-        return Err(wrong_arity(3, args.len()));
+    if args.len() < 2 || args.len() > 3 {
+        return Err(wrong_arity_range(2, 3, args.len()));
     }
     let Some(arg_1) = as_array(args[0].take()) else {
         return Err(wrong_type(1, c"nvim__get_runtime", c"ArrayOf(String)"));
@@ -140,12 +144,16 @@ pub fn handle_nvim__get_runtime(channel_id: uint64_t, args: Array) -> Result<Obj
     let Some(arg_2) = as_boolean(args[1].take()) else {
         return Err(wrong_type(2, c"nvim__get_runtime", c"Boolean"));
     };
-    let mut arg_3: KeyDict_runtime = match read_keydict(args[2].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(3, c"nvim__get_runtime", c"Dict(runtime) *"));
+    let mut arg_3: KeyDict_runtime = if args.len() > 2 {
+        match read_keydict(args[2].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(3, c"nvim__get_runtime", c"Dict(runtime) *"));
+            }
         }
+    } else {
+        KeyDict_runtime::default()
     };
     let rv = nvim__get_runtime(arg_1, arg_2, &mut arg_3)?;
     Ok(Object::array(rv))
@@ -331,15 +339,19 @@ pub fn handle_nvim__panic(channel_id: uint64_t, args: Array) -> Result<Object, E
 pub fn handle_nvim__redraw(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
     let mut args = args;
     log_invoke(c"handle_nvim__redraw", c"nvim__redraw", line!(), channel_id);
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
+    if args.len() > 1 {
+        return Err(wrong_arity_range(0, 1, args.len()));
     }
-    let mut arg_1: KeyDict_redraw = match read_keydict(args[0].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(1, c"nvim__redraw", c"Dict(redraw) *"));
+    let mut arg_1: KeyDict_redraw = if !args.is_empty() {
+        match read_keydict(args[0].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(1, c"nvim__redraw", c"Dict(redraw) *"));
+            }
         }
+    } else {
+        KeyDict_redraw::default()
     };
     nvim__redraw(&mut arg_1)?;
     Ok(Object::Nil)
@@ -575,8 +587,8 @@ pub fn handle_nvim_del_var(channel_id: uint64_t, args: Array) -> Result<Object, 
 pub fn handle_nvim_echo(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
     let mut args = args;
     log_invoke(c"handle_nvim_echo", c"nvim_echo", line!(), channel_id);
-    if args.len() != 3 {
-        return Err(wrong_arity(3, args.len()));
+    if args.len() < 2 || args.len() > 3 {
+        return Err(wrong_arity_range(2, 3, args.len()));
     }
     let Some(arg_1) = as_array(args[0].take()) else {
         return Err(wrong_type(
@@ -588,12 +600,16 @@ pub fn handle_nvim_echo(channel_id: uint64_t, args: Array) -> Result<Object, Err
     let Some(arg_2) = as_boolean(args[1].take()) else {
         return Err(wrong_type(2, c"nvim_echo", c"Boolean"));
     };
-    let mut arg_3: KeyDict_echo_opts = match read_keydict(args[2].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(3, c"nvim_echo", c"Dict(echo_opts) *"));
+    let mut arg_3: KeyDict_echo_opts = if args.len() > 2 {
+        match read_keydict(args[2].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(3, c"nvim_echo", c"Dict(echo_opts) *"));
+            }
         }
+    } else {
+        KeyDict_echo_opts::default()
     };
     nvim_echo(arg_1, arg_2, &mut arg_3)
 }
@@ -611,22 +627,26 @@ pub fn handle_nvim_eval_statusline(channel_id: uint64_t, args: Array) -> Result<
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_eval_statusline", c"String"));
     };
-    let mut arg_2: KeyDict_eval_statusline = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                2,
-                c"nvim_eval_statusline",
-                c"Dict(eval_statusline) *",
-            ));
+    let mut arg_2: KeyDict_eval_statusline = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    2,
+                    c"nvim_eval_statusline",
+                    c"Dict(eval_statusline) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_eval_statusline::default()
     };
     let rv = nvim_eval_statusline(arg_1, &mut arg_2)?;
     Ok(Object::dict(rv))
@@ -783,15 +803,19 @@ pub fn handle_nvim_get_context(channel_id: uint64_t, args: Array) -> Result<Obje
         line!(),
         channel_id,
     );
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
+    if args.len() > 1 {
+        return Err(wrong_arity_range(0, 1, args.len()));
     }
-    let mut arg_1: KeyDict_context = match read_keydict(args[0].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(1, c"nvim_get_context", c"Dict(context) *"));
+    let mut arg_1: KeyDict_context = if !args.is_empty() {
+        match read_keydict(args[0].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(1, c"nvim_get_context", c"Dict(context) *"));
+            }
         }
+    } else {
+        KeyDict_context::default()
     };
     let rv = nvim_get_context(&mut arg_1)?;
     Ok(Object::dict(rv))
@@ -881,18 +905,22 @@ pub fn handle_nvim_get_current_win(channel_id: uint64_t, args: Array) -> Result<
 pub fn handle_nvim_get_hl(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
     let mut args = args;
     log_invoke(c"handle_nvim_get_hl", c"nvim_get_hl", line!(), channel_id);
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_integer(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_get_hl", c"Integer"));
     };
-    let mut arg_2: KeyDict_get_highlight = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(2, c"nvim_get_hl", c"Dict(get_highlight) *"));
+    let mut arg_2: KeyDict_get_highlight = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(2, c"nvim_get_hl", c"Dict(get_highlight) *"));
+            }
         }
+    } else {
+        KeyDict_get_highlight::default()
     };
     let rv = nvim_get_hl(arg_1, &mut arg_2)?;
     Ok(Object::dict(rv))
@@ -934,39 +962,20 @@ pub fn handle_nvim_get_hl_ns(channel_id: uint64_t, args: Array) -> Result<Object
         line!(),
         channel_id,
     );
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
+    if args.len() > 1 {
+        return Err(wrong_arity_range(0, 1, args.len()));
     }
-    let mut arg_1: KeyDict_get_ns = match read_keydict(args[0].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(1, c"nvim_get_hl_ns", c"Dict(get_ns) *"));
+    let mut arg_1: KeyDict_get_ns = if !args.is_empty() {
+        match read_keydict(args[0].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(1, c"nvim_get_hl_ns", c"Dict(get_ns) *"));
+            }
         }
+    } else {
+        KeyDict_get_ns::default()
     };
     let rv = nvim_get_hl_ns(&mut arg_1)?;
     Ok(Object::Integer(rv))
-}
-
-/// The msgpack-RPC dispatch wrapper for `nvim_get_keymap`.
-///
-/// Decodes the argument array against the signature, answers `Err` if
-/// the arity or a type is wrong, and encodes the answer as an
-/// `Object`.
-pub fn handle_nvim_get_keymap(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
-    let mut args = args;
-    log_invoke(
-        c"handle_nvim_get_keymap",
-        c"nvim_get_keymap",
-        line!(),
-        channel_id,
-    );
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
-    }
-    let Some(arg_1) = as_string(args[0].take()) else {
-        return Err(wrong_type(1, c"nvim_get_keymap", c"String"));
-    };
-    let rv = nvim_get_keymap(arg_1);
-    Ok(Object::array(rv))
 }

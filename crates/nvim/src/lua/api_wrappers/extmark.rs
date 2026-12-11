@@ -42,7 +42,9 @@ pub(super) fn convert_nvim__ns_get(stack: &mut Stack, blame: &mut Blame) -> Resu
 #[allow(non_snake_case)]
 pub(super) fn convert_nvim__ns_set(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_2 = KeyDict_ns_opts::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_integer(stack).inspect_err(|_| *blame = Some(c"ns_id"))?;
     let _active = ActiveState::enter(stack);
     nvim__ns_set(arg_1, &mut arg_2)?;
@@ -86,7 +88,9 @@ pub(super) fn convert_nvim_buf_get_extmark_by_id(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_4 = KeyDict_get_extmark::default();
-    pop_keydict(stack, &mut arg_4, blame)?;
+    if stack.top() == At::arg(4) {
+        pop_keydict(stack, &mut arg_4, blame)?;
+    }
     let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"id"))?;
     let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"ns_id"))?;
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
@@ -103,7 +107,9 @@ pub(super) fn convert_nvim_buf_get_extmarks(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_5 = KeyDict_get_extmarks::default();
-    pop_keydict(stack, &mut arg_5, blame)?;
+    if stack.top() == At::arg(5) {
+        pop_keydict(stack, &mut arg_5, blame)?;
+    }
     let arg_4 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"end"))?;
     let arg_3 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"start"))?;
     let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"ns_id"))?;
@@ -121,7 +127,9 @@ pub(super) fn convert_nvim_buf_set_extmark(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_5 = KeyDict_set_extmark::default();
-    pop_keydict(stack, &mut arg_5, blame)?;
+    if stack.top() == At::arg(5) {
+        pop_keydict(stack, &mut arg_5, blame)?;
+    }
     let arg_4 = pop_integer(stack).inspect_err(|_| *blame = Some(c"col"))?;
     let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"line"))?;
     let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"ns_id"))?;
@@ -164,7 +172,9 @@ pub(super) fn convert_nvim_set_decoration_provider(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_set_decoration_provider::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_integer(stack).inspect_err(|_| *blame = Some(c"ns_id"))?;
     let _active = ActiveState::enter(stack);
     nvim_set_decoration_provider(arg_1, &mut arg_2)?;

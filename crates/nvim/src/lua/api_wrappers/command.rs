@@ -14,7 +14,9 @@ pub(super) fn convert_nvim_buf_create_user_command(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_4 = KeyDict_user_command::default();
-    pop_keydict(stack, &mut arg_4, blame)?;
+    if stack.top() == At::arg(4) {
+        pop_keydict(stack, &mut arg_4, blame)?;
+    }
     let arg_3 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"cmd"))?;
     let arg_2 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
@@ -43,7 +45,9 @@ pub(super) fn convert_nvim_buf_get_commands(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_get_commands::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_buf_get_commands(arg_1, &mut arg_2)?;
@@ -55,7 +59,9 @@ pub(super) fn convert_nvim_buf_get_commands(
 /// function, hand the result back.
 pub(super) fn convert_nvim_cmd(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_2 = KeyDict_cmd_opts::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let mut arg_1 = KeyDict_cmd::default();
     pop_keydict(stack, &mut arg_1, blame)?;
     let _active = ActiveState::enter(stack);
@@ -71,7 +77,9 @@ pub(super) fn convert_nvim_create_user_command(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_3 = KeyDict_user_command::default();
-    pop_keydict(stack, &mut arg_3, blame)?;
+    if stack.top() == At::arg(3) {
+        pop_keydict(stack, &mut arg_3, blame)?;
+    }
     let arg_2 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"cmd"))?;
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let _active = ActiveState::enter(stack);
@@ -95,7 +103,9 @@ pub(super) fn convert_nvim_del_user_command(
 /// function, hand the result back.
 pub(super) fn convert_nvim_get_commands(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_1 = KeyDict_get_commands::default();
-    pop_keydict(stack, &mut arg_1, blame)?;
+    if stack.top() == At::arg(1) {
+        pop_keydict(stack, &mut arg_1, blame)?;
+    }
     let _active = ActiveState::enter(stack);
     let ret = nvim_get_commands(&mut arg_1)?;
     push_dict(stack, &ret, PUSH_SPECIAL);
@@ -106,7 +116,9 @@ pub(super) fn convert_nvim_get_commands(stack: &mut Stack, blame: &mut Blame) ->
 /// function, hand the result back.
 pub(super) fn convert_nvim_parse_cmd(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_2 = KeyDict_empty::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"str"))?;
     let _active = ActiveState::enter(stack);
     let mut ret = nvim_parse_cmd(arg_1, &mut arg_2)?;

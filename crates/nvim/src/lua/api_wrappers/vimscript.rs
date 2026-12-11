@@ -59,7 +59,9 @@ pub(super) fn convert_nvim_eval(stack: &mut Stack, blame: &mut Blame) -> Result<
 /// function, hand the result back.
 pub(super) fn convert_nvim_exec2(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_2 = KeyDict_exec_opts::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"src"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_exec2(LUA_INTERNAL_CALL, arg_1, &mut arg_2)?;

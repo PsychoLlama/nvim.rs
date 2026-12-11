@@ -245,7 +245,9 @@ pub(super) fn convert_nvim_win_text_height(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_win_text_height::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_win_text_height(arg_1, &mut arg_2)?;

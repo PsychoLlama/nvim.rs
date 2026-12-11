@@ -88,7 +88,9 @@ pub(super) fn convert_nvim_buf_set_virtual_text(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_5 = KeyDict_empty::default();
-    pop_keydict(stack, &mut arg_5, blame)?;
+    if stack.top() == At::arg(5) {
+        pop_keydict(stack, &mut arg_5, blame)?;
+    }
     let arg_4 = pop_array(stack).inspect_err(|_| *blame = Some(c"chunks"))?;
     let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"line"))?;
     let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"src_id"))?;

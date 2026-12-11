@@ -14,7 +14,9 @@ pub(super) fn convert_nvim_clear_autocmds(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_1 = KeyDict_clear_autocmds::default();
-    pop_keydict(stack, &mut arg_1, blame)?;
+    if stack.top() == At::arg(1) {
+        pop_keydict(stack, &mut arg_1, blame)?;
+    }
     let _active = ActiveState::enter(stack);
     nvim_clear_autocmds(&mut arg_1)?;
     Ok(())
@@ -27,7 +29,9 @@ pub(super) fn convert_nvim_create_augroup(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_create_augroup::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_create_augroup(LUA_INTERNAL_CALL, arg_1, &mut arg_2)?;
@@ -42,7 +46,9 @@ pub(super) fn convert_nvim_create_autocmd(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_create_autocmd::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"event"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_create_autocmd(LUA_INTERNAL_CALL, arg_1, &mut arg_2)?;
@@ -90,7 +96,9 @@ pub(super) fn convert_nvim_exec_autocmds(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_exec_autocmds::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"event"))?;
     let _active = ActiveState::enter(stack);
     nvim_exec_autocmds(arg_1, &mut arg_2)?;
@@ -101,7 +109,9 @@ pub(super) fn convert_nvim_exec_autocmds(
 /// function, hand the result back.
 pub(super) fn convert_nvim_get_autocmds(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_1 = KeyDict_get_autocmds::default();
-    pop_keydict(stack, &mut arg_1, blame)?;
+    if stack.top() == At::arg(1) {
+        pop_keydict(stack, &mut arg_1, blame)?;
+    }
     let _active = ActiveState::enter(stack);
     let ret = nvim_get_autocmds(&mut arg_1)?;
     push_array(stack, &ret, PUSH_SPECIAL);

@@ -402,8 +402,8 @@ pub fn handle_nvim_buf_set_virtual_text(
         line!(),
         channel_id,
     );
-    if args.len() != 5 {
-        return Err(wrong_arity(5, args.len()));
+    if args.len() < 4 || args.len() > 5 {
+        return Err(wrong_arity_range(4, 5, args.len()));
     }
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_BUFFER) else {
         return Err(wrong_type(1, c"nvim_buf_set_virtual_text", c"Buffer"));
@@ -417,16 +417,20 @@ pub fn handle_nvim_buf_set_virtual_text(
     let Some(arg_4) = as_array(args[3].take()) else {
         return Err(wrong_type(4, c"nvim_buf_set_virtual_text", c"Array"));
     };
-    let mut arg_5: KeyDict_empty = match read_keydict(args[4].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                5,
-                c"nvim_buf_set_virtual_text",
-                c"Dict(empty) *",
-            ));
+    let mut arg_5: KeyDict_empty = if args.len() > 4 {
+        match read_keydict(args[4].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    5,
+                    c"nvim_buf_set_virtual_text",
+                    c"Dict(empty) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_empty::default()
     };
     let rv = nvim_buf_set_virtual_text(arg_1, arg_2, arg_3, arg_4, &mut arg_5)?;
     Ok(Object::Integer(rv))

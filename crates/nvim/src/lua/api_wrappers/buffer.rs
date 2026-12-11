@@ -23,7 +23,9 @@ pub(super) fn convert_nvim__buf_stats(stack: &mut Stack, blame: &mut Blame) -> R
 /// function, hand the result back.
 pub(super) fn convert_nvim_buf_attach(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_3 = KeyDict_buf_attach::default();
-    pop_keydict(stack, &mut arg_3, blame)?;
+    if stack.top() == At::arg(3) {
+        pop_keydict(stack, &mut arg_3, blame)?;
+    }
     let arg_2 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"send_buffer"))?;
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let _active = ActiveState::enter(stack);
@@ -85,7 +87,9 @@ pub(super) fn convert_nvim_buf_delete(stack: &mut Stack, blame: &mut Blame) -> R
         return Err(text_locked_error());
     }
     let mut arg_2 = KeyDict_buf_delete::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let _active = ActiveState::enter(stack);
     nvim_buf_delete(arg_1, &mut arg_2)?;
@@ -183,7 +187,9 @@ pub(super) fn convert_nvim_buf_get_offset(
 /// function, hand the result back.
 pub(super) fn convert_nvim_buf_get_text(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_6 = KeyDict_empty::default();
-    pop_keydict(stack, &mut arg_6, blame)?;
+    if stack.top() == At::arg(6) {
+        pop_keydict(stack, &mut arg_6, blame)?;
+    }
     let arg_5 = pop_integer(stack).inspect_err(|_| *blame = Some(c"end_col"))?;
     let arg_4 = pop_integer(stack).inspect_err(|_| *blame = Some(c"end_row"))?;
     let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"start_col"))?;
@@ -260,7 +266,9 @@ pub(super) fn convert_nvim_buf_set_keymap(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_5 = KeyDict_keymap::default();
-    pop_keydict(stack, &mut arg_5, blame)?;
+    if stack.top() == At::arg(5) {
+        pop_keydict(stack, &mut arg_5, blame)?;
+    }
     let arg_4 = pop_string(stack).inspect_err(|_| *blame = Some(c"rhs"))?;
     let arg_3 = pop_string(stack).inspect_err(|_| *blame = Some(c"lhs"))?;
     let arg_2 = pop_string(stack).inspect_err(|_| *blame = Some(c"mode"))?;
@@ -293,7 +301,9 @@ pub(super) fn convert_nvim_buf_set_lines(
 /// function, hand the result back.
 pub(super) fn convert_nvim_buf_set_mark(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_5 = KeyDict_empty::default();
-    pop_keydict(stack, &mut arg_5, blame)?;
+    if stack.top() == At::arg(5) {
+        pop_keydict(stack, &mut arg_5, blame)?;
+    }
     let arg_4 = pop_integer(stack).inspect_err(|_| *blame = Some(c"col"))?;
     let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"line"))?;
     let arg_2 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;

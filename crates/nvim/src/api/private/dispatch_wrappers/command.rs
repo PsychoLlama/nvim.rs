@@ -23,8 +23,8 @@ pub fn handle_nvim_buf_create_user_command(
         line!(),
         channel_id,
     );
-    if args.len() != 4 {
-        return Err(wrong_arity(4, args.len()));
+    if args.len() < 3 || args.len() > 4 {
+        return Err(wrong_arity_range(3, 4, args.len()));
     }
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_BUFFER) else {
         return Err(wrong_type(1, c"nvim_buf_create_user_command", c"Buffer"));
@@ -33,16 +33,20 @@ pub fn handle_nvim_buf_create_user_command(
         return Err(wrong_type(2, c"nvim_buf_create_user_command", c"String"));
     };
     let arg_3 = args[2].take();
-    let mut arg_4: KeyDict_user_command = match read_keydict(args[3].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                4,
-                c"nvim_buf_create_user_command",
-                c"Dict(user_command) *",
-            ));
+    let mut arg_4: KeyDict_user_command = if args.len() > 3 {
+        match read_keydict(args[3].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    4,
+                    c"nvim_buf_create_user_command",
+                    c"Dict(user_command) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_user_command::default()
     };
     nvim_buf_create_user_command(channel_id, arg_1, arg_2, arg_3, &mut arg_4)?;
     Ok(Object::Nil)
@@ -90,22 +94,26 @@ pub fn handle_nvim_buf_get_commands(channel_id: uint64_t, args: Array) -> Result
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_BUFFER) else {
         return Err(wrong_type(1, c"nvim_buf_get_commands", c"Buffer"));
     };
-    let mut arg_2: KeyDict_get_commands = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                2,
-                c"nvim_buf_get_commands",
-                c"Dict(get_commands) *",
-            ));
+    let mut arg_2: KeyDict_get_commands = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    2,
+                    c"nvim_buf_get_commands",
+                    c"Dict(get_commands) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_get_commands::default()
     };
     let rv = nvim_buf_get_commands(arg_1, &mut arg_2)?;
     Ok(Object::dict(rv))
@@ -119,8 +127,8 @@ pub fn handle_nvim_buf_get_commands(channel_id: uint64_t, args: Array) -> Result
 pub fn handle_nvim_cmd(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
     let mut args = args;
     log_invoke(c"handle_nvim_cmd", c"nvim_cmd", line!(), channel_id);
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let mut arg_1: KeyDict_cmd = match read_keydict(args[0].take()) {
         KeySetArg::Read(v) => v,
@@ -129,12 +137,16 @@ pub fn handle_nvim_cmd(channel_id: uint64_t, args: Array) -> Result<Object, Erro
             return Err(wrong_type(1, c"nvim_cmd", c"Dict(cmd) *"));
         }
     };
-    let mut arg_2: KeyDict_cmd_opts = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(2, c"nvim_cmd", c"Dict(cmd_opts) *"));
+    let mut arg_2: KeyDict_cmd_opts = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(2, c"nvim_cmd", c"Dict(cmd_opts) *"));
+            }
         }
+    } else {
+        KeyDict_cmd_opts::default()
     };
     let rv = nvim_cmd(channel_id, &mut arg_1, &mut arg_2)?;
     Ok(Object::string(rv))
@@ -153,23 +165,27 @@ pub fn handle_nvim_create_user_command(channel_id: uint64_t, args: Array) -> Res
         line!(),
         channel_id,
     );
-    if args.len() != 3 {
-        return Err(wrong_arity(3, args.len()));
+    if args.len() < 2 || args.len() > 3 {
+        return Err(wrong_arity_range(2, 3, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_create_user_command", c"String"));
     };
     let arg_2 = args[1].take();
-    let mut arg_3: KeyDict_user_command = match read_keydict(args[2].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                3,
-                c"nvim_create_user_command",
-                c"Dict(user_command) *",
-            ));
+    let mut arg_3: KeyDict_user_command = if args.len() > 2 {
+        match read_keydict(args[2].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    3,
+                    c"nvim_create_user_command",
+                    c"Dict(user_command) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_user_command::default()
     };
     nvim_create_user_command(channel_id, arg_1, arg_2, &mut arg_3)?;
     Ok(Object::Nil)
@@ -211,15 +227,19 @@ pub fn handle_nvim_get_commands(channel_id: uint64_t, args: Array) -> Result<Obj
         line!(),
         channel_id,
     );
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
+    if args.len() > 1 {
+        return Err(wrong_arity_range(0, 1, args.len()));
     }
-    let mut arg_1: KeyDict_get_commands = match read_keydict(args[0].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(1, c"nvim_get_commands", c"Dict(get_commands) *"));
+    let mut arg_1: KeyDict_get_commands = if !args.is_empty() {
+        match read_keydict(args[0].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(1, c"nvim_get_commands", c"Dict(get_commands) *"));
+            }
         }
+    } else {
+        KeyDict_get_commands::default()
     };
     let rv = nvim_get_commands(&mut arg_1)?;
     Ok(Object::dict(rv))
@@ -238,18 +258,22 @@ pub fn handle_nvim_parse_cmd(channel_id: uint64_t, args: Array) -> Result<Object
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_parse_cmd", c"String"));
     };
-    let mut arg_2: KeyDict_empty = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(2, c"nvim_parse_cmd", c"Dict(empty) *"));
+    let mut arg_2: KeyDict_empty = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(2, c"nvim_parse_cmd", c"Dict(empty) *"));
+            }
         }
+    } else {
+        KeyDict_empty::default()
     };
     let mut rv = nvim_parse_cmd(arg_1, &mut arg_2)?;
     Ok(Object::dict(api_keydict_to_dict(&mut rv)))

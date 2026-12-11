@@ -109,10 +109,6 @@ impl Binding {
     /// each omitted one's empty value. `tools/apigen` names it for the methods
     /// with an `opts` parameter when `tools/apigen/metadata.txt` sets
     /// `contract optional_params=true`.
-    #[allow(
-        dead_code,
-        reason = "named by the generated table once the optional-parameter contract is on"
-    )]
     pub(crate) const fn at_least(self, min: c_int) -> Binding {
         assert!(
             min <= self.arity,

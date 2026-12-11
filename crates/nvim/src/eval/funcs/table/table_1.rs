@@ -619,7 +619,7 @@ pub(super) const PART: [EvalFuncDef; 248] = [
         Some(f_hasmapto),
     ),
     api(c"nvim__id", 1, 1),
-    api(c"nvim_cmd", 2, 2),
+    api_between(c"nvim_cmd", 1, 2, 2),
     api(c"nvim_put", 4, 3),
     builtin(
         c"submatch",
@@ -831,7 +831,7 @@ pub(super) const PART: [EvalFuncDef; 248] = [
         BaseArg::At(1),
         Some(f_menu_info),
     ),
-    api(c"nvim_echo", 3, 7),
+    api_between(c"nvim_echo", 2, 3, 7),
     api(c"nvim_eval", 1, 9),
     api(c"nvim_exec", 2, 10),
     builtin(

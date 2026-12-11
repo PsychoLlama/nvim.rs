@@ -20,7 +20,7 @@
 #   prerelease      whether this is a development build
 #   build           the build's version string, upstream's NVIM_VERSION_BUILD
 
-version api_level=14 api_compatible=0 api_prerelease=false prerelease=false build=v0.12.7
+version api_level=15 api_compatible=0 api_prerelease=false prerelease=false build=v0.13.0
 
 # The rules a call is held to, which every generated surface follows at once.
 #
@@ -32,7 +32,7 @@ version api_level=14 api_compatible=0 api_prerelease=false prerelease=false buil
 #                    parameter becomes `[type, name, optional]` rather than
 #                    `[type, name]`.
 
-contract optional_params=false
+contract optional_params=true
 
 # The error kinds an RPC error response can carry, by their wire ids.
 

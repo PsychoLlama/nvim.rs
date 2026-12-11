@@ -42,18 +42,22 @@ pub fn handle_nvim_get_option_info2(channel_id: uint64_t, args: Array) -> Result
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_get_option_info2", c"String"));
     };
-    let mut arg_2: KeyDict_option = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(2, c"nvim_get_option_info2", c"Dict(option) *"));
+    let mut arg_2: KeyDict_option = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(2, c"nvim_get_option_info2", c"Dict(option) *"));
+            }
         }
+    } else {
+        KeyDict_option::default()
     };
     let rv = nvim_get_option_info2(arg_1, &mut arg_2)?;
     Ok(Object::dict(rv))
@@ -72,18 +76,22 @@ pub fn handle_nvim_get_option_value(channel_id: uint64_t, args: Array) -> Result
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_get_option_value", c"String"));
     };
-    let mut arg_2: KeyDict_option = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(2, c"nvim_get_option_value", c"Dict(option) *"));
+    let mut arg_2: KeyDict_option = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(2, c"nvim_get_option_value", c"Dict(option) *"));
+            }
         }
+    } else {
+        KeyDict_option::default()
     };
     nvim_get_option_value(arg_1, &mut arg_2)
 }
@@ -101,19 +109,23 @@ pub fn handle_nvim_set_option_value(channel_id: uint64_t, args: Array) -> Result
         line!(),
         channel_id,
     );
-    if args.len() != 3 {
-        return Err(wrong_arity(3, args.len()));
+    if args.len() < 2 || args.len() > 3 {
+        return Err(wrong_arity_range(2, 3, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_set_option_value", c"String"));
     };
     let arg_2 = args[1].take();
-    let mut arg_3: KeyDict_option = match read_keydict(args[2].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(3, c"nvim_set_option_value", c"Dict(option) *"));
+    let mut arg_3: KeyDict_option = if args.len() > 2 {
+        match read_keydict(args[2].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(3, c"nvim_set_option_value", c"Dict(option) *"));
+            }
         }
+    } else {
+        KeyDict_option::default()
     };
     nvim_set_option_value(channel_id, arg_1, arg_2, &mut arg_3)?;
     Ok(Object::Nil)

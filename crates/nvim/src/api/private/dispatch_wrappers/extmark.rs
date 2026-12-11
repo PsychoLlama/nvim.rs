@@ -68,18 +68,22 @@ pub fn handle_nvim__ns_get(channel_id: uint64_t, args: Array) -> Result<Object, 
 pub fn handle_nvim__ns_set(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
     let mut args = args;
     log_invoke(c"handle_nvim__ns_set", c"nvim__ns_set", line!(), channel_id);
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_integer(args[0].take()) else {
         return Err(wrong_type(1, c"nvim__ns_set", c"Integer"));
     };
-    let mut arg_2: KeyDict_ns_opts = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(2, c"nvim__ns_set", c"Dict(ns_opts) *"));
+    let mut arg_2: KeyDict_ns_opts = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(2, c"nvim__ns_set", c"Dict(ns_opts) *"));
+            }
         }
+    } else {
+        KeyDict_ns_opts::default()
     };
     nvim__ns_set(arg_1, &mut arg_2)?;
     Ok(Object::Nil)
@@ -162,8 +166,8 @@ pub fn handle_nvim_buf_get_extmark_by_id(
         line!(),
         channel_id,
     );
-    if args.len() != 4 {
-        return Err(wrong_arity(4, args.len()));
+    if args.len() < 3 || args.len() > 4 {
+        return Err(wrong_arity_range(3, 4, args.len()));
     }
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_BUFFER) else {
         return Err(wrong_type(1, c"nvim_buf_get_extmark_by_id", c"Buffer"));
@@ -174,16 +178,20 @@ pub fn handle_nvim_buf_get_extmark_by_id(
     let Some(arg_3) = as_integer(args[2].take()) else {
         return Err(wrong_type(3, c"nvim_buf_get_extmark_by_id", c"Integer"));
     };
-    let mut arg_4: KeyDict_get_extmark = match read_keydict(args[3].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                4,
-                c"nvim_buf_get_extmark_by_id",
-                c"Dict(get_extmark) *",
-            ));
+    let mut arg_4: KeyDict_get_extmark = if args.len() > 3 {
+        match read_keydict(args[3].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    4,
+                    c"nvim_buf_get_extmark_by_id",
+                    c"Dict(get_extmark) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_get_extmark::default()
     };
     let rv = nvim_buf_get_extmark_by_id(arg_1, arg_2, arg_3, &mut arg_4)?;
     Ok(Object::array(rv))
@@ -202,8 +210,8 @@ pub fn handle_nvim_buf_get_extmarks(channel_id: uint64_t, args: Array) -> Result
         line!(),
         channel_id,
     );
-    if args.len() != 5 {
-        return Err(wrong_arity(5, args.len()));
+    if args.len() < 4 || args.len() > 5 {
+        return Err(wrong_arity_range(4, 5, args.len()));
     }
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_BUFFER) else {
         return Err(wrong_type(1, c"nvim_buf_get_extmarks", c"Buffer"));
@@ -213,16 +221,20 @@ pub fn handle_nvim_buf_get_extmarks(channel_id: uint64_t, args: Array) -> Result
     };
     let arg_3 = args[2].take();
     let arg_4 = args[3].take();
-    let mut arg_5: KeyDict_get_extmarks = match read_keydict(args[4].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                5,
-                c"nvim_buf_get_extmarks",
-                c"Dict(get_extmarks) *",
-            ));
+    let mut arg_5: KeyDict_get_extmarks = if args.len() > 4 {
+        match read_keydict(args[4].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    5,
+                    c"nvim_buf_get_extmarks",
+                    c"Dict(get_extmarks) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_get_extmarks::default()
     };
     let rv = nvim_buf_get_extmarks(arg_1, arg_2, arg_3, arg_4, &mut arg_5)?;
     Ok(Object::array(rv))
@@ -241,8 +253,8 @@ pub fn handle_nvim_buf_set_extmark(channel_id: uint64_t, args: Array) -> Result<
         line!(),
         channel_id,
     );
-    if args.len() != 5 {
-        return Err(wrong_arity(5, args.len()));
+    if args.len() < 4 || args.len() > 5 {
+        return Err(wrong_arity_range(4, 5, args.len()));
     }
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_BUFFER) else {
         return Err(wrong_type(1, c"nvim_buf_set_extmark", c"Buffer"));
@@ -256,16 +268,20 @@ pub fn handle_nvim_buf_set_extmark(channel_id: uint64_t, args: Array) -> Result<
     let Some(arg_4) = as_integer(args[3].take()) else {
         return Err(wrong_type(4, c"nvim_buf_set_extmark", c"Integer"));
     };
-    let mut arg_5: KeyDict_set_extmark = match read_keydict(args[4].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                5,
-                c"nvim_buf_set_extmark",
-                c"Dict(set_extmark) *",
-            ));
+    let mut arg_5: KeyDict_set_extmark = if args.len() > 4 {
+        match read_keydict(args[4].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    5,
+                    c"nvim_buf_set_extmark",
+                    c"Dict(set_extmark) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_set_extmark::default()
     };
     let rv = nvim_buf_set_extmark(arg_1, arg_2, arg_3, arg_4, &mut arg_5)?;
     Ok(Object::Integer(rv))

@@ -474,22 +474,26 @@ pub fn handle_nvim_win_text_height(channel_id: uint64_t, args: Array) -> Result<
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_WINDOW) else {
         return Err(wrong_type(1, c"nvim_win_text_height", c"Window"));
     };
-    let mut arg_2: KeyDict_win_text_height = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                2,
-                c"nvim_win_text_height",
-                c"Dict(win_text_height) *",
-            ));
+    let mut arg_2: KeyDict_win_text_height = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    2,
+                    c"nvim_win_text_height",
+                    c"Dict(win_text_height) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_win_text_height::default()
     };
     let rv = nvim_win_text_height(arg_1, &mut arg_2)?;
     Ok(Object::dict(rv))

@@ -16,7 +16,9 @@ pub(super) fn convert_nvim__complete_set(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_complete_set::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_integer(stack).inspect_err(|_| *blame = Some(c"index"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim__complete_set(arg_1, &mut arg_2)?;
@@ -44,7 +46,9 @@ pub(super) fn convert_nvim__get_lib_dir(
 #[allow(non_snake_case)]
 pub(super) fn convert_nvim__get_runtime(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_3 = KeyDict_runtime::default();
-    pop_keydict(stack, &mut arg_3, blame)?;
+    if stack.top() == At::arg(3) {
+        pop_keydict(stack, &mut arg_3, blame)?;
+    }
     let arg_2 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"all"))?;
     let arg_1 = pop_array(stack).inspect_err(|_| *blame = Some(c"pat"))?;
     let _active = ActiveState::enter(stack);
@@ -149,7 +153,9 @@ pub(super) fn convert_nvim__panic(stack: &mut Stack, blame: &mut Blame) -> Resul
 #[allow(non_snake_case)]
 pub(super) fn convert_nvim__redraw(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_1 = KeyDict_redraw::default();
-    pop_keydict(stack, &mut arg_1, blame)?;
+    if stack.top() == At::arg(1) {
+        pop_keydict(stack, &mut arg_1, blame)?;
+    }
     let _active = ActiveState::enter(stack);
     nvim__redraw(&mut arg_1)?;
     Ok(())
@@ -271,7 +277,9 @@ pub(super) fn convert_nvim_del_var(stack: &mut Stack, blame: &mut Blame) -> Resu
 /// function, hand the result back.
 pub(super) fn convert_nvim_echo(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_3 = KeyDict_echo_opts::default();
-    pop_keydict(stack, &mut arg_3, blame)?;
+    if stack.top() == At::arg(3) {
+        pop_keydict(stack, &mut arg_3, blame)?;
+    }
     let arg_2 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"history"))?;
     let arg_1 = pop_array(stack).inspect_err(|_| *blame = Some(c"chunks"))?;
     let _active = ActiveState::enter(stack);
@@ -287,7 +295,9 @@ pub(super) fn convert_nvim_eval_statusline(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_2 = KeyDict_eval_statusline::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"str"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_eval_statusline(arg_1, &mut arg_2)?;
@@ -348,7 +358,9 @@ pub(super) fn convert_nvim_get_color_map(
 /// function, hand the result back.
 pub(super) fn convert_nvim_get_context(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_1 = KeyDict_context::default();
-    pop_keydict(stack, &mut arg_1, blame)?;
+    if stack.top() == At::arg(1) {
+        pop_keydict(stack, &mut arg_1, blame)?;
+    }
     let _active = ActiveState::enter(stack);
     let ret = nvim_get_context(&mut arg_1)?;
     push_dict(stack, &ret, PUSH_SPECIAL);
@@ -407,7 +419,9 @@ pub(super) fn convert_nvim_get_current_win(
 /// function, hand the result back.
 pub(super) fn convert_nvim_get_hl(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_2 = KeyDict_get_highlight::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_integer(stack).inspect_err(|_| *blame = Some(c"ns_id"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_get_hl(arg_1, &mut arg_2)?;
@@ -432,7 +446,9 @@ pub(super) fn convert_nvim_get_hl_id_by_name(
 /// function, hand the result back.
 pub(super) fn convert_nvim_get_hl_ns(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_1 = KeyDict_get_ns::default();
-    pop_keydict(stack, &mut arg_1, blame)?;
+    if stack.top() == At::arg(1) {
+        pop_keydict(stack, &mut arg_1, blame)?;
+    }
     let _active = ActiveState::enter(stack);
     let ret = nvim_get_hl_ns(&mut arg_1)?;
     push_integer(stack, ret);
@@ -453,7 +469,9 @@ pub(super) fn convert_nvim_get_keymap(stack: &mut Stack, blame: &mut Blame) -> R
 /// function, hand the result back.
 pub(super) fn convert_nvim_get_mark(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_2 = KeyDict_empty::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_get_mark(arg_1, &mut arg_2)?;
@@ -628,7 +646,9 @@ pub(super) fn convert_nvim_open_term(stack: &mut Stack, blame: &mut Blame) -> Re
         return Err(expr_map_locked_error());
     }
     let mut arg_2 = KeyDict_open_term::default();
-    pop_keydict(stack, &mut arg_2, blame)?;
+    if stack.top() == At::arg(2) {
+        pop_keydict(stack, &mut arg_2, blame)?;
+    }
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let _active = ActiveState::enter(stack);
     let ret = nvim_open_term(arg_1, &mut arg_2)?;
@@ -689,7 +709,9 @@ pub(super) fn convert_nvim_select_popupmenu_item(
     blame: &mut Blame,
 ) -> Result<(), Error> {
     let mut arg_4 = KeyDict_empty::default();
-    pop_keydict(stack, &mut arg_4, blame)?;
+    if stack.top() == At::arg(4) {
+        pop_keydict(stack, &mut arg_4, blame)?;
+    }
     let arg_3 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"finish"))?;
     let arg_2 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"insert"))?;
     let arg_1 = pop_integer(stack).inspect_err(|_| *blame = Some(c"item"))?;
@@ -807,7 +829,9 @@ pub(super) fn convert_nvim_set_hl_ns_fast(
 /// function, hand the result back.
 pub(super) fn convert_nvim_set_keymap(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
     let mut arg_4 = KeyDict_keymap::default();
-    pop_keydict(stack, &mut arg_4, blame)?;
+    if stack.top() == At::arg(4) {
+        pop_keydict(stack, &mut arg_4, blame)?;
+    }
     let arg_3 = pop_string(stack).inspect_err(|_| *blame = Some(c"rhs"))?;
     let arg_2 = pop_string(stack).inspect_err(|_| *blame = Some(c"lhs"))?;
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"mode"))?;

@@ -101,18 +101,22 @@ pub fn handle_nvim_eval(channel_id: uint64_t, args: Array) -> Result<Object, Err
 pub fn handle_nvim_exec2(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
     let mut args = args;
     log_invoke(c"handle_nvim_exec2", c"nvim_exec2", line!(), channel_id);
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_exec2", c"String"));
     };
-    let mut arg_2: KeyDict_exec_opts = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(2, c"nvim_exec2", c"Dict(exec_opts) *"));
+    let mut arg_2: KeyDict_exec_opts = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(2, c"nvim_exec2", c"Dict(exec_opts) *"));
+            }
         }
+    } else {
+        KeyDict_exec_opts::default()
     };
     let rv = nvim_exec2(channel_id, arg_1, &mut arg_2)?;
     Ok(Object::dict(rv))

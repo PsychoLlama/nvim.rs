@@ -257,7 +257,7 @@ pub(super) const PART: [EvalFuncDef; 172] = [
         BaseArg::At(1),
         Some(f_flattennew),
     ),
-    api(c"nvim_exec2", 2, 11),
+    api_between(c"nvim_exec2", 1, 2, 11),
     builtin(
         c"pum_getpos",
         Arity::Exact(0),
@@ -580,7 +580,7 @@ pub(super) const PART: [EvalFuncDef; 172] = [
         BaseArg::At(1),
         Some(f_gettagstack),
     ),
-    api(c"nvim_get_hl", 2, 14),
+    api_between(c"nvim_get_hl", 1, 2, 14),
     builtin(
         c"settagstack",
         Arity::Between(2, 3),
@@ -746,8 +746,8 @@ pub(super) const PART: [EvalFuncDef; 172] = [
         Some(f_win_execute),
     ),
     api(c"nvim__ns_get", 1, 30),
-    api(c"nvim__ns_set", 2, 31),
-    api(c"nvim__redraw", 1, 26),
+    api_between(c"nvim__ns_set", 1, 2, 31),
+    api_between(c"nvim__redraw", 0, 1, 26),
     api(c"nvim__unpack", 1, 29),
     builtin(
         c"gettabwinvar",

@@ -208,6 +208,20 @@ const fn fill<const N: usize>(
     base + N
 }
 
+/// An API method whose trailing arguments may be omitted, called through its
+/// row of the RPC handler table.
+const fn api_between(name: &'static CStr, min: u8, max: u8, row: usize) -> EvalFuncDef {
+    EvalFuncDef {
+        data: EvalFuncData::Api(row),
+        ..builtin(
+            name,
+            Arity::Between(min, max),
+            BaseArg::Never,
+            Some(api_wrapper),
+        )
+    }
+}
+
 /// Every builtin Vimscript function there is, plus the blank row
 /// that ends the table.
 pub(crate) static BUILTINS: [EvalFuncDef; 640] = table();

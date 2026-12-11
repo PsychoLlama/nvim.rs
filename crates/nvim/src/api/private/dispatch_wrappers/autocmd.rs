@@ -20,19 +20,23 @@ pub fn handle_nvim_clear_autocmds(channel_id: uint64_t, args: Array) -> Result<O
         line!(),
         channel_id,
     );
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
+    if args.len() > 1 {
+        return Err(wrong_arity_range(0, 1, args.len()));
     }
-    let mut arg_1: KeyDict_clear_autocmds = match read_keydict(args[0].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                1,
-                c"nvim_clear_autocmds",
-                c"Dict(clear_autocmds) *",
-            ));
+    let mut arg_1: KeyDict_clear_autocmds = if !args.is_empty() {
+        match read_keydict(args[0].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    1,
+                    c"nvim_clear_autocmds",
+                    c"Dict(clear_autocmds) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_clear_autocmds::default()
     };
     nvim_clear_autocmds(&mut arg_1)?;
     Ok(Object::Nil)
@@ -51,22 +55,26 @@ pub fn handle_nvim_create_augroup(channel_id: uint64_t, args: Array) -> Result<O
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_create_augroup", c"String"));
     };
-    let mut arg_2: KeyDict_create_augroup = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                2,
-                c"nvim_create_augroup",
-                c"Dict(create_augroup) *",
-            ));
+    let mut arg_2: KeyDict_create_augroup = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    2,
+                    c"nvim_create_augroup",
+                    c"Dict(create_augroup) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_create_augroup::default()
     };
     let rv = nvim_create_augroup(channel_id, arg_1, &mut arg_2)?;
     Ok(Object::Integer(rv))
@@ -85,20 +93,24 @@ pub fn handle_nvim_create_autocmd(channel_id: uint64_t, args: Array) -> Result<O
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let arg_1 = args[0].take();
-    let mut arg_2: KeyDict_create_autocmd = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                2,
-                c"nvim_create_autocmd",
-                c"Dict(create_autocmd) *",
-            ));
+    let mut arg_2: KeyDict_create_autocmd = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    2,
+                    c"nvim_create_autocmd",
+                    c"Dict(create_autocmd) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_create_autocmd::default()
     };
     let rv = nvim_create_autocmd(channel_id, arg_1, &mut arg_2)?;
     Ok(Object::Integer(rv))
@@ -186,20 +198,24 @@ pub fn handle_nvim_exec_autocmds(channel_id: uint64_t, args: Array) -> Result<Ob
         line!(),
         channel_id,
     );
-    if args.len() != 2 {
-        return Err(wrong_arity(2, args.len()));
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
     }
     let arg_1 = args[0].take();
-    let mut arg_2: KeyDict_exec_autocmds = match read_keydict(args[1].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(
-                2,
-                c"nvim_exec_autocmds",
-                c"Dict(exec_autocmds) *",
-            ));
+    let mut arg_2: KeyDict_exec_autocmds = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(
+                    2,
+                    c"nvim_exec_autocmds",
+                    c"Dict(exec_autocmds) *",
+                ));
+            }
         }
+    } else {
+        KeyDict_exec_autocmds::default()
     };
     nvim_exec_autocmds(arg_1, &mut arg_2)?;
     Ok(Object::Nil)
@@ -218,15 +234,19 @@ pub fn handle_nvim_get_autocmds(channel_id: uint64_t, args: Array) -> Result<Obj
         line!(),
         channel_id,
     );
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
+    if args.len() > 1 {
+        return Err(wrong_arity_range(0, 1, args.len()));
     }
-    let mut arg_1: KeyDict_get_autocmds = match read_keydict(args[0].take()) {
-        KeySetArg::Read(v) => v,
-        KeySetArg::Refused(e) => return Err(e),
-        KeySetArg::WrongType => {
-            return Err(wrong_type(1, c"nvim_get_autocmds", c"Dict(get_autocmds) *"));
+    let mut arg_1: KeyDict_get_autocmds = if !args.is_empty() {
+        match read_keydict(args[0].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(1, c"nvim_get_autocmds", c"Dict(get_autocmds) *"));
+            }
         }
+    } else {
+        KeyDict_get_autocmds::default()
     };
     let rv = nvim_get_autocmds(&mut arg_1)?;
     Ok(Object::array(rv))
