@@ -28,7 +28,7 @@ use crate::api::keysets::KeyDict_highlight;
 use crate::api::private::helpers::{api_dict_to_keydict, api_metadata};
 use crate::channel::defs::CallbackReader;
 use crate::channel::open::JobOptions;
-use crate::channel::{channel_connect, channel_job_start};
+use crate::channel::{channel_connect, channel_job_start, with_channel};
 use crate::cursor_shape::SHAPE_IDX_COUNT;
 use crate::event::socket::socket_address_is_tcp;
 use crate::global_cell::GlobalCell;
@@ -133,6 +133,8 @@ pub(crate) fn ui_client_start_server(exepath: &CStr, argv: &[CString]) -> u64 {
     let Ok(channel) = channel_job_start(options) else {
         return 0;
     };
+    // Security: the server may not call this process's API.
+    with_channel(channel, |chan| chan.trust = false);
     if UI_CLIENT_FORWARD_STDIN.get() {
         // The user piped something in, which the server will read from
         // the descriptor `dup` lands on; this process needs slot 0 for
@@ -255,7 +257,25 @@ pub(crate) fn ui_client_detach() {
 }
 
 /// Starts the TUI, attaches, and runs until the process exits.
-pub(crate) fn ui_client_run() -> ! {
+/// Sets `addr` on the server's end of this client's channel
+/// (`nvim_chan_set`): the address this client reached it by, which may be
+/// a tunnel to it. `:restart` sends it back, so the UI reconnects through
+/// it.
+fn set_chan_addr(addr: &CStr) {
+    let mut config = DictBuf::<1>::new();
+    config.insert(c"addr", Object::string(ApiString::from_cstr(addr)));
+    let mut args = ArrayBuf::<2>::new();
+    args.push(Object::integer(0));
+    args.push(config.object());
+    rpc_send_event(UI_CLIENT_CHANNEL_ID.get(), c"nvim_chan_set", args.array());
+}
+
+/// Runs the built-in UI. `server_addr` is the server's address
+/// (`--server`), or `None` when this client started the server (stdio).
+pub(crate) fn ui_client_run(server_addr: Option<&CStr>) -> ! {
+    if let Some(addr) = server_addr {
+        set_chan_addr(addr);
+    }
     // Published before the loop turns: a callback that runs during
     // `tui_wait_ready` can reach `ui_client_stop`, which needs it.
     TUI.set(Some(Tui::start()));
@@ -672,6 +692,7 @@ fn connect_and_reattach(address: &CStr) {
         is_tcp,
         address,
         true,
+        false,
         CallbackReader::none(),
         UI_CONNECT_TIMEOUT_MS,
     );
@@ -692,6 +713,7 @@ fn connect_and_reattach(address: &CStr) {
         }
     };
     UI_CLIENT_CHANNEL_ID.set(chan);
+    set_chan_addr(address);
     ui_client_reattach();
     let line = line!();
     logmsg!(
@@ -760,6 +782,7 @@ pub(crate) fn ui_client_attach_to_restarted_server() {
                 tcp,
                 address,
                 true,
+                false,
                 CallbackReader::none(),
                 UI_CONNECT_TIMEOUT_MS,
             );
@@ -777,6 +800,15 @@ pub(crate) fn ui_client_attach_to_restarted_server() {
                 }
                 Ok(chan_id) => {
                     UI_CLIENT_CHANNEL_ID.set(chan_id);
+                    // Restore the channel properties the old server had.
+                    // Before attaching, so a `:detach!` in the user's
+                    // config wins.
+                    if let Some(chan_config) = take_arg(&mut args.0, 1, Some(OBJECT_TYPE_DICT)) {
+                        let mut chan_args = ArrayBuf::<2>::new();
+                        chan_args.push(Object::integer(0));
+                        chan_args.push(chan_config);
+                        rpc_send_event(chan_id, c"nvim_chan_set", chan_args.array());
+                    }
                     ui_client_reattach();
                     let line = line!();
                     logmsg!(

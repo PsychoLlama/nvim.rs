@@ -37,7 +37,15 @@ pub(crate) fn server_connect(server_addr: Option<&CStr>) -> Result<uint64_t, &'s
     // request itself.
     let on_data = CallbackReader::none();
     let is_tcp = socket_address_is_tcp(server_addr);
-    channel_connect(is_tcp, server_addr, true, on_data, CONNECT_TIMEOUT_MS)
+    // Untrusted: the server may not call this process's API.
+    channel_connect(
+        is_tcp,
+        server_addr,
+        true,
+        false,
+        on_data,
+        CONNECT_TIMEOUT_MS,
+    )
 }
 
 /// Write `parts` to stderr as one message, and exit with `status`.

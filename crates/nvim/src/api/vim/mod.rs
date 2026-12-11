@@ -68,11 +68,11 @@ use crate::mark::mark_get_global;
 use crate::mbyte::c_cluster_schar;
 use crate::memline::ml_open;
 use crate::memory::ARENA_ALLOC_COUNT;
+use crate::message::E_CMDWIN;
 use crate::message::MessageData;
 use crate::message::state::{
     DID_EMSG, LINES_LEFT, MSG_DIDANY, MSG_NO_MORE, MSG_SCROLL, NEED_WAIT_RETURN,
 };
-use crate::message::{E_CMDWIN, E_INVCHAN};
 use crate::message::{msg_id_exists, msg_multihl, verbose_enter, verbose_leave, verbose_stop};
 use crate::r#move::{changed_window_setting, update_topline, validate_cursor};
 use crate::msgpack_rpc::channel::rpc_set_client_info;

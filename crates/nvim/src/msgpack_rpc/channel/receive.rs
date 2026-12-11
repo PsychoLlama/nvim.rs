@@ -16,11 +16,15 @@ use crate::types::api::{ERROR_TYPE_EXCEPTION, MESSAGE_TYPE_NOTIFICATION};
 use crate::types::api::{MESSAGE_TYPE_REDRAW_EVENT, MESSAGE_TYPE_REQUEST, MESSAGE_TYPE_RESPONSE};
 use core::ffi::{CStr, c_int, c_void};
 
-use crate::api::private::dispatch_wrappers::{handle_nvim_get_mode, handle_nvim_ui_try_resize};
+use crate::api::private::dispatch_wrappers::{
+    handle_nvim_error_event, handle_nvim_get_mode, handle_nvim_ui_try_resize,
+};
+use crate::api_error;
 use crate::channel::defs::{Channel, RpcState};
 use crate::channel::{channel_decref, with_channel};
 use crate::grid::defs::GridLineEvent;
 use crate::log::{LOGLVL_DBG, LOGLVL_ERR, LOGLVL_INF, logmsg};
+use crate::message_fmt::msg_cstr_opt;
 use crate::message_fmt::{msg_addr, msg_bytes};
 use crate::msgpack_rpc::channel::CH_BEFORE_BLOCKING_EVENTS;
 use crate::msgpack_rpc::handler::{ApiDispatchFn, MsgpackRpcRequestHandler};
@@ -229,6 +233,20 @@ fn next_message(chan: &mut Channel, input: &mut &[u8]) -> Step {
                 args,
                 request_id: p.request_id,
             };
+            // SECURITY: refuse API calls from an untrusted peer, or a
+            // malicious (remote) server could run arbitrary code in this
+            // process. Its error events are still taken.
+            if !chan.trust
+                && let Some(handler_fn) = request.handler.fn_0
+                && !core::ptr::fn_addr_eq(handler_fn, handle_nvim_error_event as ApiDispatchFn)
+            {
+                let name = msg_cstr_opt(request.handler.name);
+                let why = api_error!(
+                    ERROR_TYPE_EXCEPTION,
+                    "Rejected API call from untrusted peer: {name}"
+                );
+                return Step::Refuse(request, why);
+            }
             // The decoder could not resolve a handler, so `unpack_error` says
             // why.
             if request.handler.fn_0.is_none() {

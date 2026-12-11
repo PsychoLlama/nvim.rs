@@ -236,6 +236,7 @@ pub fn channel_connect(
     tcp: bool,
     address: &CStr,
     rpc: bool,
+    trust: bool,
     on_output: CallbackReader,
     timeout: c_int,
 ) -> Result<uint64_t, &'static CStr> {
@@ -250,6 +251,7 @@ pub fn channel_connect(
             })
         });
         rpc_start(id);
+        with_channel(id, |channel| channel.trust = trust);
         channel_create_event(id, Some(address));
         return Ok(id);
     }
@@ -269,6 +271,7 @@ pub fn channel_connect(
         });
         start_reads(id, Reads::Output);
     }
+    with_channel(id, |channel| channel.trust = trust);
     channel_create_event(id, Some(address));
     Ok(id)
 }

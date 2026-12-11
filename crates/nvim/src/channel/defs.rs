@@ -9,6 +9,7 @@ use crate::os::pty_proc_unix::PtyProc;
 use crate::types::{ApiDict, Callback, LuaRef, Object, RefcountSize};
 use core::ffi::CStr;
 use core::pin::Pin;
+use std::ffi::CString;
 
 use crate::msgpack_rpc::channel::call_stack::CallStack;
 
@@ -80,7 +81,16 @@ pub struct Channel {
     pub(crate) events: eventloop::queue::ChildQueue,
     stream: Pin<Box<ChannelStream>>,
     pub is_rpc: bool,
+    /// Closing the channel does not take the editor down with it. The
+    /// editor exits when the last open RPC channel with `detach == false`
+    /// closes; only the stdio channel starts out that way.
     pub detach: bool,
+    /// The address (a hint) the peer uses to reach this server, e.g. a
+    /// tunnel to it: `nvim_chan_set`'s `addr`.
+    pub addr: Option<CString>,
+    /// Trust the peer: accept its incoming RPC API calls. When false only
+    /// responses (and UI events) are accepted.
+    pub trust: bool,
     pub rpc: RpcState,
     /// The terminal this channel drives, if any.
     pub(crate) term: Option<crate::terminal::Term>,
@@ -100,13 +110,17 @@ impl Channel {
         events: eventloop::queue::ChildQueue,
         stream: ChannelStream,
     ) -> Self {
+        let detach = !matches!(stream, ChannelStream::Stdio(_));
         Self {
             id,
             refcount: RefcountSize::ONE,
             events,
             stream: Box::pin(stream),
             is_rpc: false,
-            detach: false,
+            detach,
+            addr: None,
+            // Upstream: "TODO(justinmk): default to false?"
+            trust: true,
             rpc: RpcState {
                 closed: false,
                 unpacker: None,

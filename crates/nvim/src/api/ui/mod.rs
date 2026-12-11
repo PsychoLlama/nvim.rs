@@ -36,10 +36,10 @@ use crate::api::private::validate::handle_arg;
 use crate::api::private::validate::{err_bad_number, err_bad_value, err_expected};
 use crate::api_error;
 use crate::autocmd::{do_autocmd_focusgained, may_trigger_vim_suspend_resume};
-use crate::channel::CHAN_STDIO;
+use crate::channel::{CHAN_STDIO, with_channel};
 use crate::grid::DEFAULT_GRID_HANDLE;
 use crate::memory::XString;
-use crate::msgpack_rpc::channel::note_ui_attached;
+use crate::msgpack_rpc::server::server_owns_pipe_address;
 use crate::narrow::number_as_int;
 use crate::option::set_tty_option;
 use crate::startup::{STDIN_FD, STDIN_ISATTY, STDOUT_ISATTY, starting};
@@ -55,8 +55,8 @@ use crate::ui::state::{
     UI_CMDLINE, UI_EXT_COUNT, UI_HL_STATE, UI_LINEGRID, UI_MESSAGES, UI_MULTIGRID, UI_POPUPMENU,
 };
 use crate::ui::{
-    ui_active, ui_attach_impl, ui_call_ui_send, ui_can_attach_more, ui_detach_impl, ui_grid_resize,
-    ui_is_attached, ui_refresh, ui_set_ext_option, with_ui,
+    Reach, each_ui_reached, ui_active, ui_attach_impl, ui_call_ui_send, ui_can_attach_more,
+    ui_detach_impl, ui_grid_resize, ui_is_attached, ui_refresh, ui_set_ext_option, with_ui,
 };
 use core::ffi::CStr;
 use eventloop::Drain;
@@ -140,7 +140,6 @@ pub fn nvim_ui_attach(
 
     CURRENT_UI.set(channel_id);
     ui_attach_impl(ui);
-    note_ui_attached(channel_id);
     may_trigger_vim_suspend_resume(false);
     Ok(())
 }
@@ -228,6 +227,42 @@ pub fn remote_ui_connect(channel_id: u64, server_addr: &CStr) -> Result<(), Erro
         args.push(Object::string(ApiString::from_cstr(server_addr)));
         packer::push_call(ui, c"connect", args.array());
     })
+}
+
+/// Sends every UI the "restart" event: reconnect to `listen_addr`, the new
+/// server, and restore these channel properties there. Not generated,
+/// because what each UI is sent depends on its own channel.
+///
+/// `reuse_addr`: the new server took over the `--listen` address, so a UI
+/// that stored an `addr` on its channel (which may be a tunnel to that
+/// address: remote-ssh) reconnects through that instead.
+pub(crate) fn remote_ui_restart(listen_addr: &ApiString, reuse_addr: bool) {
+    let mut channels = Vec::new();
+    each_ui_reached(Reach::All, |ui| channels.push(ui.channel_id));
+    for id in channels {
+        let Some((detach, addr)) = with_channel(id, |chan| (chan.detach, chan.addr.clone())) else {
+            continue;
+        };
+        // The properties the client restores on reattach -- not "trust",
+        // which is the peer's to decide.
+        let mut chan_config = DictBuf::<2>::new();
+        chan_config.insert(c"detach", Object::Boolean(detach));
+        if let Some(addr) = &addr {
+            chan_config.insert(c"addr", Object::string(ApiString::from_cstr(addr)));
+        }
+        // The stored address, unless this server listens on it itself: then
+        // it goes away with this server.
+        let via_addr = addr
+            .as_deref()
+            .filter(|addr| reuse_addr && !server_owns_pipe_address(addr));
+        let target = via_addr.map_or_else(|| listen_addr.clone(), ApiString::from_cstr);
+        let mut args = ArrayBuf::<2>::new();
+        args.push(Object::string(target));
+        args.push(chan_config.object());
+        drop(on_ui(id, |ui| {
+            packer::push_call(ui, c"restart", args.array())
+        }));
+    }
 }
 
 /// Reports that this UI's window is now `width` by `height` cells.

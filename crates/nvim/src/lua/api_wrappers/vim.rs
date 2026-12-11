@@ -219,6 +219,17 @@ pub(super) fn convert_nvim_chan_send(stack: &mut Stack, blame: &mut Blame) -> Re
     Ok(())
 }
 
+/// The Lua binding for `nvim_chan_set`: pop the arguments, call the API
+/// function, hand the result back.
+pub(super) fn convert_nvim_chan_set(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
+    let mut arg_2 = KeyDict_chan_set::default();
+    pop_keydict(stack, &mut arg_2, blame)?;
+    let arg_1 = pop_integer(stack).inspect_err(|_| *blame = Some(c"chan"))?;
+    let _active = ActiveState::enter(stack);
+    nvim_chan_set(LUA_INTERNAL_CALL, arg_1, &mut arg_2)?;
+    Ok(())
+}
+
 /// The Lua binding for `nvim_create_buf`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_create_buf(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {

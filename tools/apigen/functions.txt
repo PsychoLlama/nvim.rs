@@ -245,7 +245,7 @@ nvim_set_keymap since=6
 nvim_del_keymap since=6
 nvim_get_api_info fast remote_only ret=ArrayOf(Object,_2) since=1
 nvim_set_client_info remote_only since=4
-nvim__chan_set_detach remote_only since=-1
+nvim_chan_set fast since=15
 nvim_get_chan_info since=4
 nvim_list_chans ret=ArrayOf(Dict) since=4
 nvim__id since=-1

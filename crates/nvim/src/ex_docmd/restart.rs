@@ -21,10 +21,9 @@ use core::ffi::CStr;
 
 use crate::semsg;
 
-use crate::api::ui::{remote_ui_connect, remote_ui_disconnect};
-use crate::api::vim::nvim__chan_set_detach;
+use crate::api::ui::{remote_ui_connect, remote_ui_disconnect, remote_ui_restart};
 use crate::api::vimscript::nvim_command;
-use crate::channel::channel_exists;
+use crate::channel::{channel_exists, channel_info_changed, with_channel};
 
 use crate::eval::typval::{NumBuf, list_items, list_len};
 use crate::eval::vars::{get_vim_var_list_handle, set_vim_var_string, vim_var_bytes};
@@ -43,7 +42,7 @@ use crate::types::{
     ApiDict, ApiString, Array, Callback, CmdModFlags, Error, ExArg, KeyValuePair, Object, Vv,
     key_value_pair,
 };
-use crate::ui::{ui_active, ui_call_restart, ui_flush};
+use crate::ui::{ui_active, ui_flush};
 
 /// An `Object` holding a copy of a string.
 fn obj_str(s: &CStr) -> Object {
@@ -102,21 +101,20 @@ pub(crate) fn ex_restart(excmd: &mut ExArg) {
 /// `Err` is a failed exchange with the new server, which the caller reports
 /// before killing it. A quit that fails is reported here, while
 /// `v:exitreason` still says why it was tried.
+///
+/// `listen_arg` is the `--listen` address this server gave up for the new
+/// one, if any.
 fn hand_over(
     id: u64,
     reason: &'static CStr,
     quit_cmd: Vec<u8>,
     after_cmd: &[u8],
+    listen_arg: Option<&CStr>,
 ) -> Result<(), Error> {
     // Stop the new server exiting when this channel closes.
-    let detach_items = [obj_bool(true)];
-    rpc_call_with(
-        id,
-        c"nvim__chan_set_detach",
-        array_of(detach_items),
-        None,
-        drop,
-    )?;
+    let detach_opts = [entry(c"detach", obj_bool(true))];
+    let detach_items = [Object::integer(0), Object::dict(dict_of(detach_opts))];
+    rpc_call_with(id, c"nvim_chan_set", array_of(detach_items), None, drop)?;
 
     // `:restart {cmd}` runs {cmd} over there, once a UI has arrived.
     if !after_cmd.is_empty() {
@@ -145,7 +143,11 @@ fn hand_over(
         Error::exception(c"restart failed: could not get listen address from new server")
     })?;
 
-    ui_call_restart(servername);
+    // If the new server took over the `--listen` address (TODO: not on
+    // Windows, which rebinds on exit), a UI reconnects through the `addr`
+    // (e.g. a tunnel) stored on its channel by `nvim_chan_set`.
+    let reuse_addr = listen_arg.is_some_and(|arg| arg.to_bytes() == servername.as_bytes());
+    remote_ui_restart(&servername, reuse_addr);
     ui_flush();
 
     set_vim_var_string(Vv::Exitreason, Some(reason.to_bytes()));
@@ -226,7 +228,8 @@ fn restart_server(excmd: &mut ExArg) {
         .flatten();
 
     if let Some(id) = channel {
-        let handed = hand_over(id, reason, quit_cmd, &after_cmd);
+        let listen = listen_arg.as_ref().map(ThinCString::as_cstr);
+        let handed = hand_over(id, reason, quit_cmd, &after_cmd, listen);
 
         // Reached both on success — where `exiting` is set and this is
         // the last thing that runs — and on every failure.
@@ -414,11 +417,9 @@ fn detach_ui() {
         return;
     }
 
-    // Tell the UI's channel not to take the server down with it. A
-    // failure here is not worth reporting, but its message is still ours
-    // to free.
-    if let Err(mut detach_err) = nvim__chan_set_detach(id, true) {
-        detach_err.clear();
+    // Tell the UI's channel not to take the server down with it.
+    if with_channel(id, |channel| channel.detach = true).is_some() {
+        channel_info_changed(id, false);
     }
 
     if let Err(e) = remote_ui_disconnect(id, true) {

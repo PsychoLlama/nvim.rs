@@ -134,8 +134,8 @@ pub fn channel_info(id: uint64_t) -> ApiDict {
 /// [`channel_info`] of a channel borrowed from the table. Nothing here runs
 /// user code.
 fn channel_info_of(channel: &mut crate::channel::defs::Channel) -> ApiDict {
-    // id, stream, mode, and up to six more from the branches below.
-    let mut info = DictBuilder::with_capacity(9);
+    // id, stream, mode, and up to seven more from the branches below.
+    let mut info = DictBuilder::with_capacity(10);
     let mut push = |key: &CStr, value: Object| info.insert(key, value);
 
     push(c"id", Object::Integer(channel.id.cast_signed()));
@@ -164,9 +164,14 @@ fn channel_info_of(channel: &mut crate::channel::defs::Channel) -> ApiDict {
         ChannelStream::Socket(_) => c"socket",
     };
     push(c"stream", literal_obj(stream_desc));
+    if let Some(addr) = &channel.addr {
+        push(c"addr", Object::string(ApiString::from_cstr(addr)));
+    }
 
     let mode_desc = if channel.is_rpc {
         push(c"client", Object::dict(channel.rpc.info.clone()));
+        push(c"detach", Object::Boolean(channel.detach));
+        push(c"trust", Object::Boolean(channel.trust));
         c"rpc"
     } else if let Some(term) = channel.term {
         let handle = Integer::from(terminal_buf(term));

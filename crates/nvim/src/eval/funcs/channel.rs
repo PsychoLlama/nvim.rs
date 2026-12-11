@@ -413,9 +413,11 @@ pub fn f_sockconnect(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
 
     let mut rpc = false;
     let mut on_data = CallbackReader::none();
+    let mut trust = true;
     if args.get(2).is_some_and(|arg| arg.v_type() == VAR_DICT) {
         let opts = args[2].dict_ref();
         rpc = dict_get_number(opts.as_deref(), b"rpc") != 0;
+        trust = dict_get_bool(opts.as_deref(), b"trust", 1) != 0;
         drop(opts);
         if let Err(refused) = dict_get_callback(args[2].dict_shared(), b"on_data", &mut on_data.cb)
         {
@@ -430,7 +432,7 @@ pub fn f_sockconnect(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
         }
     }
 
-    let id = channel_connect(tcp, address, rpc, on_data, 50).unwrap_or_else(|error| {
+    let id = channel_connect(tcp, address, rpc, trust, on_data, 50).unwrap_or_else(|error| {
         let error = msg_cstr(error);
         semsg!("connection failed: {error}");
         0

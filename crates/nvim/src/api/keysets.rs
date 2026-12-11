@@ -90,6 +90,13 @@ pub struct KeyDict_buf_delete {
     pub force: Option<Boolean>,
     pub unload: Option<Boolean>,
 }
+/// `nvim_chan_set`'s channel properties.
+#[derive(Default, Debug)]
+pub struct KeyDict_chan_set {
+    pub addr: Option<ApiString>,
+    pub detach: Option<Boolean>,
+    pub trust: Option<Boolean>,
+}
 #[derive(Default, Debug)]
 pub struct KeyDict_clear_autocmds {
     pub buffer: Option<BufferHandle>,

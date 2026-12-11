@@ -9,7 +9,9 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::msgpack_rpc::channel::note_channel_detached;
+use crate::api::keysets::KeyDict_chan_set;
+use crate::api::private::validate::err_bad_number;
+use crate::channel::channel_info_changed;
 use crate::types::DictBuilder;
 
 pub fn nvim_get_api_info(channel_id: uint64_t) -> Array {
@@ -47,14 +49,38 @@ pub fn nvim_set_client_info(
     rpc_set_client_info(channel_id, info.finish());
 }
 
-// `nvim__chan_set_detach` is an API method's own name, published over msgpack-RPC.
-#[allow(non_snake_case)]
-pub fn nvim__chan_set_detach(channel_id: uint64_t, detach: Boolean) -> Result<(), Error> {
-    if with_channel(channel_id, |channel| channel.detach = detach).is_none() {
-        return Err(Error::from_message(ERROR_TYPE_VALIDATION, E_INVCHAN));
+/// Set properties of channel `chan` (0: the calling RPC channel): `detach`
+/// (closing it does not exit Nvim), `trust` (accept the peer's API calls),
+/// `addr` (the address the peer reaches this server by, which `:restart`
+/// hands back to a UI).
+pub fn nvim_chan_set(
+    channel_id: uint64_t,
+    mut chan: Integer,
+    config: &mut KeyDict_chan_set,
+) -> Result<(), Error> {
+    if chan == 0 && !is_internal_call(channel_id) {
+        chan = channel_id.cast_signed();
     }
-    if detach {
-        note_channel_detached(channel_id);
+    let found = u64::try_from(chan).ok().and_then(|id| {
+        with_channel(id, |channel| {
+            if let Some(detach) = config.detach {
+                channel.detach = detach;
+            }
+            if let Some(trust) = config.trust {
+                channel.trust = trust;
+            }
+            if let Some(addr) = &config.addr {
+                // An empty address clears the hint.
+                channel.addr = (!addr.is_empty()).then(|| addr.as_cstr().to_owned());
+            }
+        })
+        .map(|()| id)
+    });
+    let Some(id) = found else {
+        return Err(err_bad_number(c"chan", chan));
+    };
+    if config.detach.is_some() || config.trust.is_some() || config.addr.is_some() {
+        channel_info_changed(id, false);
     }
     Ok(())
 }

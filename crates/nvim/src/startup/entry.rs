@@ -318,7 +318,10 @@ fn hand_over_to_ui_client(params: &mut MainParams, use_builtin_ui: bool) {
     }
     if UI_CLIENT_CHANNEL_ID.get() != 0 {
         // This process is now a UI, not an editor; it does not return.
-        ui_client_run();
+        // The address a `--server` client reached the server by, which it
+        // tells the server; one the client started itself has none.
+        let server_addr = remote_ui.then_some(params.server_addr.as_deref()).flatten();
+        ui_client_run(server_addr);
     }
     debug_assert!(
         UI_CLIENT_CHANNEL_ID.get() == 0 && !use_builtin_ui,

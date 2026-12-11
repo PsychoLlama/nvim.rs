@@ -330,7 +330,6 @@ broadcast! {
 }
 
 event! {
-    fn ui_call_restart(listen_addr: ApiString) => c"restart";
     fn ui_call_grid_destroy(grid: Integer) => c"grid_destroy";
     fn ui_call_win_pos(
         grid: Integer,

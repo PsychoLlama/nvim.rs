@@ -7,31 +7,6 @@
 
 use super::*;
 
-/// The msgpack-RPC dispatch wrapper for `nvim__chan_set_detach`.
-///
-/// Decodes the argument array against the signature, answers `Err` if
-/// the arity or a type is wrong, and encodes the answer as an
-/// `Object`.
-// `handle_nvim__chan_set_detach` is derived from an API method's own name.
-#[allow(non_snake_case)]
-pub fn handle_nvim__chan_set_detach(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
-    let mut args = args;
-    log_invoke(
-        c"handle_nvim__chan_set_detach",
-        c"nvim__chan_set_detach",
-        line!(),
-        channel_id,
-    );
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
-    }
-    let Some(arg_1) = as_boolean(args[0].take()) else {
-        return Err(wrong_type(1, c"nvim__chan_set_detach", c"Boolean"));
-    };
-    nvim__chan_set_detach(channel_id, arg_1)?;
-    Ok(Object::Nil)
-}
-
 /// The msgpack-RPC dispatch wrapper for `nvim__complete_set`.
 ///
 /// Decodes the argument array against the signature, answers `Err` if
@@ -461,6 +436,36 @@ pub fn handle_nvim_chan_send(channel_id: uint64_t, args: Array) -> Result<Object
         return Err(wrong_type(2, c"nvim_chan_send", c"String"));
     };
     nvim_chan_send(arg_1, arg_2)?;
+    Ok(Object::Nil)
+}
+
+/// The msgpack-RPC dispatch wrapper for `nvim_chan_set`.
+///
+/// Decodes the argument array against the signature, answers `Err` if
+/// the arity or a type is wrong, and encodes the answer as an
+/// `Object`.
+pub fn handle_nvim_chan_set(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
+    let mut args = args;
+    log_invoke(
+        c"handle_nvim_chan_set",
+        c"nvim_chan_set",
+        line!(),
+        channel_id,
+    );
+    if args.len() != 2 {
+        return Err(wrong_arity(2, args.len()));
+    }
+    let Some(arg_1) = as_integer(args[0].take()) else {
+        return Err(wrong_type(1, c"nvim_chan_set", c"Integer"));
+    };
+    let mut arg_2: KeyDict_chan_set = match read_keydict(args[1].take()) {
+        KeySetArg::Read(v) => v,
+        KeySetArg::Refused(e) => return Err(e),
+        KeySetArg::WrongType => {
+            return Err(wrong_type(2, c"nvim_chan_set", c"Dict(chan_set) *"));
+        }
+    };
+    nvim_chan_set(channel_id, arg_1, &mut arg_2)?;
     Ok(Object::Nil)
 }
 

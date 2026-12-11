@@ -84,14 +84,14 @@ use crate::api::extmark::{
     nvim_create_namespace, nvim_get_namespaces,
 };
 use crate::api::keysets::{
-    KeyDict_buf_attach, KeyDict_buf_delete, KeyDict_clear_autocmds, KeyDict_cmd, KeyDict_cmd_opts,
-    KeyDict_complete_set, KeyDict_context, KeyDict_create_augroup, KeyDict_create_autocmd,
-    KeyDict_echo_opts, KeyDict_empty, KeyDict_eval_statusline, KeyDict_exec_autocmds,
-    KeyDict_exec_opts, KeyDict_get_autocmds, KeyDict_get_commands, KeyDict_get_extmark,
-    KeyDict_get_extmarks, KeyDict_get_highlight, KeyDict_get_ns, KeyDict_highlight, KeyDict_keymap,
-    KeyDict_keymap_del, KeyDict_ns_opts, KeyDict_open_term, KeyDict_option, KeyDict_redraw,
-    KeyDict_runtime, KeyDict_set_extmark, KeyDict_tabpage_config, KeyDict_user_command,
-    KeyDict_win_config, KeyDict_win_resize, KeyDict_win_text_height,
+    KeyDict_buf_attach, KeyDict_buf_delete, KeyDict_chan_set, KeyDict_clear_autocmds, KeyDict_cmd,
+    KeyDict_cmd_opts, KeyDict_complete_set, KeyDict_context, KeyDict_create_augroup,
+    KeyDict_create_autocmd, KeyDict_echo_opts, KeyDict_empty, KeyDict_eval_statusline,
+    KeyDict_exec_autocmds, KeyDict_exec_opts, KeyDict_get_autocmds, KeyDict_get_commands,
+    KeyDict_get_extmark, KeyDict_get_extmarks, KeyDict_get_highlight, KeyDict_get_ns,
+    KeyDict_highlight, KeyDict_keymap, KeyDict_keymap_del, KeyDict_ns_opts, KeyDict_open_term,
+    KeyDict_option, KeyDict_redraw, KeyDict_runtime, KeyDict_set_extmark, KeyDict_tabpage_config,
+    KeyDict_user_command, KeyDict_win_config, KeyDict_win_resize, KeyDict_win_text_height,
 };
 use crate::api::options::{
     nvim_get_all_options_info, nvim_get_option_info2, nvim_get_option_value, nvim_set_option_value,
@@ -108,10 +108,10 @@ use crate::api::ui::{
     nvim_ui_set_focus, nvim_ui_set_option, nvim_ui_try_resize, nvim_ui_try_resize_grid, ui_attach,
 };
 use crate::api::vim::{
-    nvim__chan_set_detach, nvim__complete_set, nvim__exec_lua_fast, nvim__get_lib_dir,
-    nvim__get_runtime, nvim__id, nvim__id_array, nvim__id_dict, nvim__id_float, nvim__inspect_cell,
+    nvim__complete_set, nvim__exec_lua_fast, nvim__get_lib_dir, nvim__get_runtime, nvim__id,
+    nvim__id_array, nvim__id_dict, nvim__id_float, nvim__inspect_cell,
     nvim__invalidate_glyph_cache, nvim__panic, nvim__redraw, nvim__runtime_inspect,
-    nvim__screenshot, nvim__stats, nvim__unpack, nvim_chan_send, nvim_create_buf,
+    nvim__screenshot, nvim__stats, nvim__unpack, nvim_chan_send, nvim_chan_set, nvim_create_buf,
     nvim_del_current_line, nvim_del_keymap, nvim_del_mark, nvim_del_var, nvim_echo,
     nvim_eval_statusline, nvim_exec_lua, nvim_feedkeys, nvim_get_api_info, nvim_get_chan_info,
     nvim_get_color_by_name, nvim_get_color_map, nvim_get_context, nvim_get_current_buf,
