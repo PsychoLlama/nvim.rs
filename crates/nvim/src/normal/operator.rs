@@ -15,7 +15,7 @@ use crate::winlayer::Win;
 use crate::buffer::{buf_is_prompt, current_buf};
 use crate::eval::vars::{set_reg_var, set_vim_var_string};
 use crate::guard::Keys;
-use crate::input::state::{GOT_INT, REG_EXECUTING, REG_RECORDED};
+use crate::input::state::{GOT_INT, REG_EXECUTING, REG_RECORDING};
 use crate::input::{plain_vgetc, start_redo, stuff_readbuf_char};
 use crate::insert::INS_MOVED;
 use crate::insert::{BeginlineOpts, beginline, cursor_down, prompt_curpos_editable};
@@ -32,6 +32,7 @@ use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::register::{RegName, do_execreg, do_record, get_expr_register, register_name};
 use crate::state::mode::RESTART_EDIT;
+use crate::ui::vim_beep;
 use crate::undo::{u_redo, u_undo, u_undoline};
 use crate::winlayer::graph::CMDWIN_TYPE;
 
@@ -55,12 +56,20 @@ fn replay(cmd_arg: &mut CmdArg, regname: RegName) {
     }
 }
 
-/// `@@`: replay whatever `@` last played.
-pub(crate) fn nv_regreplay(cmd_arg: &mut CmdArg) {
-    if check_clear_op(cmd_arg.op()) {
-        return;
+/// `Q`: toggle a multicursor at the cursor (`1Q` adds, `2Q` removes);
+/// `{visual}Q`: a multicursor on each selected line.
+pub(crate) fn nv_mcursor_toggle(cmd_arg: &mut CmdArg) {
+    if REG_RECORDING.get() != 0
+        || REG_EXECUTING.get() != 0
+        || (!visual_active() && cmd_arg.count0 > 2)
+    {
+        // Not allowed while recording or executing a macro.
+        vim_beep(0);
+    } else if !check_clear_op(cmd_arg.op()) {
+        // BRINGUP-STUB(m): multicursors do not exist yet; fail loudly rather
+        // than replaying the last recorded register (0.12's `Q`).
+        emsg(c"E319: The command is not available in this version: multicursor");
     }
-    replay(cmd_arg, REG_RECORDED.get());
 }
 
 /// `@`: replay a named register.

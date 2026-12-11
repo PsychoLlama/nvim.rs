@@ -264,7 +264,7 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     ),
     cmd(Key::ascii(b'O'), nv_open, NvFlags::NONE, 0),
     cmd(Key::ascii(b'P'), nv_put, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'Q'), nv_regreplay, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'Q'), nv_mcursor_toggle, NvFlags::NONE, 0),
     cmd(Key::ascii(b'R'), nv_replace_mode, NvFlags::NONE, 0),
     cmd(Key::ascii(b'S'), nv_subst, NvFlags::KEEPREG, 0),
     cmd(

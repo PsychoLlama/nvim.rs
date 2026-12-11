@@ -13,20 +13,20 @@ use crate::cursor::{
     check_cursor_lnum, coladvance, gchar_cursor, get_cursor_line_len, with_cursor_rest,
 };
 use crate::ex_cmds::describe_cursor_char;
-use crate::ex_docmd::{do_cmdline_cmd, do_exmode, do_sleep};
+use crate::ex_docmd::{do_cmdline_cmd, do_sleep};
 use crate::fold::has_any_folding;
-use crate::input::state::MOD_MASK;
+use crate::input::state::{MOD_MASK, REG_EXECUTING, REG_RECORDING};
 use crate::insert::{BeginlineOpts, beginline, cursor_down, cursor_up, oneleft, oneright};
 use crate::mbyte::{cells_at, show_utf8, utf_find_illegal};
 use crate::memline::{Lines, goto_byte};
+use crate::message::emsg;
 use crate::message::show_sb_text;
 use crate::mouse::do_mouse;
 use crate::normal::VISUAL_RESELECT;
 use crate::normal::{
-    adjust_for_sel, check_clear_op, check_clear_op_quit, check_text_locked, clear_op_beep,
-    invoke_edit, nv_addsub, nv_edit, nv_gd, nv_gomark, nv_goto, nv_gotofile, nv_gv_cmd, nv_ident,
-    nv_join, nv_operator, nv_pcmark, nv_put, nv_replace_mode, nv_screengo, nv_visual, nv_vreplace,
-    visual_active,
+    adjust_for_sel, check_clear_op, check_clear_op_quit, clear_op_beep, invoke_edit, nv_addsub,
+    nv_edit, nv_gd, nv_gomark, nv_goto, nv_gotofile, nv_gv_cmd, nv_ident, nv_join, nv_operator,
+    nv_pcmark, nv_put, nv_replace_mode, nv_screengo, nv_visual, nv_vreplace, visual_active,
 };
 use crate::ops::{OpType, cursor_pos_info};
 use crate::os::libc::int64_t;
@@ -35,6 +35,7 @@ use crate::search::{BACKWARD, FORWARD, current_search};
 use crate::state::virtual_active;
 use crate::textobject::bckend_word;
 use crate::types::{ColNr, LineNr};
+use crate::ui::vim_beep;
 use crate::undo::undo_time;
 use crate::window::{goto_tabpage, goto_tabpage_lastused};
 use core::ffi::c_int;
@@ -408,10 +409,15 @@ pub(crate) fn nv_g_cmd(cmd_arg: &mut CmdArg) {
             op.edit().inclusive = false;
             goto_byte(cmd_arg.count0);
         }
-        // `gQ`: Ex mode.
+        // `gQ`: restore the previous multicursors (as `gv` does Visual).
         Some(b'Q') => {
-            if !check_text_locked(Some(op)) && !check_clear_op_quit(op) {
-                do_exmode();
+            if REG_RECORDING.get() != 0 || REG_EXECUTING.get() != 0 {
+                // Not allowed while recording or executing a macro.
+                vim_beep(0);
+            } else {
+                // BRINGUP-STUB(m): `vim._core.mcursor.restore` needs the
+                // multicursor core, which does not exist yet.
+                emsg(c"E319: The command is not available in this version: multicursor");
             }
         }
         // `g,` and `g;`: forwards and backwards through the change list.
