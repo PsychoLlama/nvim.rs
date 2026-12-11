@@ -453,6 +453,15 @@ const MAX_TRANS_SPECIAL: usize = 19;
 pub fn input_enqueue(chan_id: uint64_t, keys: ApiString) -> size_t {
     CURRENT_UI.set(chan_id);
 
+    // A drained buffer starts over at the front. Reading never moves the
+    // unread run back, so a buffer drained within `MAX_TRANS_SPECIAL` bytes
+    // of the top would otherwise fail the room check below for good, and
+    // all further input would be dropped.
+    if INPUT_READ_POS.get() == INPUT_WRITE_POS.get() {
+        INPUT_READ_POS.set(0);
+        INPUT_WRITE_POS.set(0);
+    }
+
     let keys = keys.as_bytes();
     let mut at = 0;
     while input_space() >= MAX_TRANS_SPECIAL && at < keys.len() {
