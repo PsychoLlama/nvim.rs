@@ -12,10 +12,9 @@ use core::ffi::{CStr, c_int};
 
 use crate::api::private::helpers::{try_enter, try_leave};
 use crate::cstr;
+use crate::input::state::GOT_INT;
 use crate::regexp::RegMatch;
-use crate::regexp::{
-    OwnedProg, RE_AUTO, RE_MAGIC, RE_NOBREAK, RE_STRICT, vim_regcomp, vim_regexec,
-};
+use crate::regexp::{OwnedProg, RE_AUTO, RE_MAGIC, RE_STRICT, vim_regcomp, vim_regexec};
 use crate::types::{Error, Handle, LineNr};
 use crate::winlayer::{self, Buf};
 use luajit::abi::lua_Integer;
@@ -58,7 +57,8 @@ fn take_program(stack: &mut Stack) -> Result<Option<OwnedProg>, Raise> {
 
 /// Give the program [`take_program`] took back to the userdatum at slot 1.
 /// `vim_regexec` may have swapped it for a recompiled one; a userdatum left
-/// with none is an internal error.
+/// with none is an internal error. A match CTRL-C cut short raises
+/// "interrupted" rather than answer a spurious no-match.
 fn put_program(stack: &mut Stack, prog: Option<OwnedProg>) -> Result<(), Raise> {
     let missing = prog.is_none();
     if let Some(regex) = stack.to_userdata::<Regex>(At::arg(1)) {
@@ -66,6 +66,9 @@ fn put_program(stack: &mut Stack, prog: Option<OwnedProg>) -> Result<(), Raise> 
     }
     if missing {
         return Err(Raise::message("regex: internal error"));
+    }
+    if GOT_INT.get() {
+        return Err(Raise::message("interrupted"));
     }
     Ok(())
 }
@@ -196,12 +199,11 @@ pub(crate) fn regex(stack: &mut Stack) -> Result<c_int, Raise> {
     let mut tstate = TryState::INIT;
     try_enter(&mut tstate);
     // Pick the engine automatically, honour 'magic', reject what the
-    // automaton cannot take -- and never check for CTRL-C: that polls
-    // the event loop, which aborts when the match runs inside a luv
-    // callback (the loop is already running), and `vim.regex` is
-    // allowed in a fast context.
+    // automaton cannot take. A match checks for CTRL-C: `os_breakcheck`
+    // skips its poll in a fast context (a luv callback, where the loop is
+    // already running), so that is safe there too.
     let pattern = stack.c_string(At::arg(1)).unwrap_or_default();
-    let prog = vim_regcomp(pattern, RE_AUTO | RE_MAGIC | RE_STRICT | RE_NOBREAK);
+    let prog = vim_regcomp(pattern, RE_AUTO | RE_MAGIC | RE_STRICT);
     err.absorb(try_leave(&tstate));
 
     if err.is_set() {
