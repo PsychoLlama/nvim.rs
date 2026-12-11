@@ -956,6 +956,6 @@ pub fn handle_nvim_get_hl_id_by_name(channel_id: uint64_t, args: Array) -> Resul
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_get_hl_id_by_name", c"String"));
     };
-    let rv = nvim_get_hl_id_by_name(arg_1);
+    let rv = nvim_get_hl_id_by_name(arg_1)?;
     Ok(Object::Integer(rv))
 }

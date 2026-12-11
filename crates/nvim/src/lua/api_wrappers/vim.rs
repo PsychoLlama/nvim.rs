@@ -441,7 +441,7 @@ pub(super) fn convert_nvim_get_hl_id_by_name(
 ) -> Result<(), Error> {
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"name"))?;
     let _active = ActiveState::enter(stack);
-    let ret = nvim_get_hl_id_by_name(arg_1);
+    let ret = nvim_get_hl_id_by_name(arg_1)?;
     push_integer(stack, ret);
     Ok(())
 }

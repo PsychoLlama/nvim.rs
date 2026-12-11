@@ -9,12 +9,15 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::api::private::helpers::api_try;
+use crate::api::private::validate::err_bad_number;
 use crate::api::private::validate::handle_arg;
-use crate::api::private::validate::{err_bad_number, err_bad_value};
 use crate::types::DictBuilder;
 
-pub fn nvim_get_hl_id_by_name(name: ApiString) -> Integer {
-    Integer::from(syn_check_group(name.as_bytes()))
+/// Caught, so that a name the table refuses (an illegal character, or the
+/// table full) is an error the caller can `pcall`, not a message.
+pub fn nvim_get_hl_id_by_name(name: ApiString) -> Result<Integer, Error> {
+    api_try(|| Integer::from(syn_check_group(name.as_bytes())))
 }
 
 pub fn nvim_get_hl(ns_id: Integer, opts: &mut KeyDict_get_highlight) -> Result<ApiDict, Error> {
@@ -28,9 +31,11 @@ pub fn nvim_set_hl(
     val: &mut KeyDict_highlight,
 ) -> Result<(), Error> {
     let ns = handle_arg(c"namespace", ns_id)?;
-    let hl_id: ::core::ffi::c_int = syn_check_group(name.as_bytes());
-    if !(hl_id != 0 as ::core::ffi::c_int) {
-        return Err(err_bad_value(c"highlight name", name.as_cstr()));
+    // Caught, as `nvim_get_hl_id_by_name`. Every 0 comes with a message,
+    // so the try has already turned it into the error.
+    let hl_id = api_try(|| syn_check_group(name.as_bytes()))?;
+    if hl_id == 0 {
+        return Ok(());
     }
     let mut link_id: ::core::ffi::c_int = -1 as ::core::ffi::c_int;
     if val.url.as_ref().is_some() {
