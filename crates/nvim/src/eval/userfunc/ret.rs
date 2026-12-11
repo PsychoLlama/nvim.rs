@@ -219,11 +219,15 @@ fn ex_defer_inner(
         }
     }
 
-    // Upstream passes `false` for the partial argument count here; the
-    // room already taken is accounted for by the `argvars` offset below.
+    // The partial's arguments take room from the call's (vim 9.2.1485): a
+    // call that fills what is left is refused with E740.
     let mut cursor = Cursor::new(text);
     let free_slot = &mut argvars[partial_argc..];
-    let mut r = get_func_arguments(&mut cursor, true, 0, free_slot, &mut argcount);
+    let bound = c_int::try_from(partial_argc).expect("a partial holds fewer than MAX_FUNC_ARGS");
+    let mut r = get_func_arguments(&mut cursor, true, bound, free_slot, &mut argcount);
+    if r.is_err() && argcount + partial_argc == MAX_FUNC_ARGS as usize && !aborting() {
+        emsg_funcname(c"E740: Too many arguments for function %s", callee);
+    }
     let total = argcount + partial_argc;
     let argcount = c_int::try_from(total).unwrap_or(c_int::MAX);
 
