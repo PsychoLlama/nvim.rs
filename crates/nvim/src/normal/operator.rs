@@ -242,6 +242,13 @@ pub(crate) fn nv_record(cmd_arg: &mut CmdArg) {
             emsg(gettext(E_CMDLINE_WINDOW_ALREADY_OPEN));
             return;
         }
+        if cmd_arg.nchar.is(':') && cmd_arg.count0 > 0 {
+            // `[count]q:`: interactive Ex mode.
+            // BRINGUP-STUB(i): `:exmode` (Ex mode as a persistent cmdwin in
+            // `vim._core.exmode`) does not exist yet, so this fails with E492.
+            let _ = crate::ex_docmd::do_cmdline_cmd(c"exmode");
+            return;
+        }
         stuff_readbuf_char(cmd_arg.nchar);
         stuff_readbuf_char(SpecialKey::Cmdwin.into());
     } else if REG_EXECUTING.get() == 0 && do_record(cmd_arg.nchar).is_err() {
