@@ -158,7 +158,7 @@ pub(crate) static BINDINGS: [Binding; 184] = [
     Binding::deferred::<62>(c"nvim_command", 1, 0, convert_nvim_command),
     Binding::deferred::<63>(c"nvim_command_output", 1, 1, convert_nvim_command_output),
     Binding::deferred::<64>(c"nvim_create_augroup", 2, 1, convert_nvim_create_augroup).at_least(1),
-    Binding::deferred::<65>(c"nvim_create_autocmd", 2, 1, convert_nvim_create_autocmd).at_least(1),
+    Binding::fast::<65>(c"nvim_create_autocmd", 2, 1, convert_nvim_create_autocmd).at_least(1),
     Binding::deferred::<66>(c"nvim_create_buf", 2, 1, convert_nvim_create_buf),
     Binding::deferred::<67>(
         c"nvim_create_namespace",
@@ -314,7 +314,7 @@ pub(crate) static BINDINGS: [Binding; 184] = [
     ),
     Binding::deferred::<131>(c"nvim_paste", 3, 1, convert_nvim_paste),
     Binding::deferred::<132>(c"nvim_put", 4, 0, convert_nvim_put),
-    Binding::deferred::<133>(
+    Binding::fast::<133>(
         c"nvim_replace_termcodes",
         4,
         1,

@@ -59,7 +59,7 @@
 
 # api/autocmd/
 nvim_get_autocmds ret=ArrayOf(Dict) since=9
-nvim_create_autocmd since=9
+nvim_create_autocmd fast since=9
 nvim_del_autocmd since=9
 nvim_clear_autocmds since=9
 nvim_create_augroup since=9
@@ -202,7 +202,7 @@ nvim_set_hl_ns_fast fast since=10
 nvim_feedkeys since=1
 nvim_input fast since=1
 nvim_input_mouse fast since=6
-nvim_replace_termcodes since=1
+nvim_replace_termcodes fast since=1
 nvim_exec_lua remote_only since=7
 nvim__exec_lua_fast fast remote_only since=-1
 nvim_strwidth since=1

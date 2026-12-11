@@ -209,7 +209,7 @@ pub static METHOD_HANDLERS: [MsgpackRpcRequestHandler; 282] = [
     handler(c"nvim_get_namespaces", handle_nvim_get_namespaces, false),
     handler(c"nvim_win_get_option", handle_nvim_win_get_option, false),
     handler(c"nvim_win_set_option", handle_nvim_win_set_option, false),
-    handler(c"nvim_create_autocmd", handle_nvim_create_autocmd, false),
+    handler(c"nvim_create_autocmd", handle_nvim_create_autocmd, true),
     handler(c"nvim_buf_get_number", handle_nvim_buf_get_number, false),
     handler(c"nvim_command_output", handle_nvim_command_output, false),
     handler(c"nvim_win_get_cursor", handle_nvim_win_get_cursor, false),
@@ -279,7 +279,7 @@ pub static METHOD_HANDLERS: [MsgpackRpcRequestHandler; 282] = [
     handler(
         c"vim_replace_termcodes",
         handle_nvim_replace_termcodes,
-        false,
+        true,
     ),
     handler(
         c"nvim_get_current_line",
@@ -376,7 +376,7 @@ pub static METHOD_HANDLERS: [MsgpackRpcRequestHandler; 282] = [
     handler(
         c"nvim_replace_termcodes",
         handle_nvim_replace_termcodes,
-        false,
+        true,
     ),
     handler(
         c"nvim_tabpage_list_wins",
