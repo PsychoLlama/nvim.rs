@@ -421,6 +421,9 @@ pub fn check_need_cap(window: Win, lnum: LineNr, col: ColNr) -> bool {
     let CapCheck::Scan { text, endcol } = context else {
         return true;
     };
+    if endcol == 0 {
+        return false;
+    }
 
     // Does a sentence end before the word?
     let mut need_cap = false;
@@ -458,11 +461,14 @@ enum CapCheck {
 
 /// The word is not at the start of its line, so the sentence that has to end
 /// before it ends inside the line itself: run the pattern over the line, up
-/// to the word.
+/// to the word. A column past the line's end is taken as its end.
 fn scan_before(line: &[u8], col: usize) -> CapCheck {
     let mut text = line.to_vec();
     text.push(0);
-    CapCheck::Scan { text, endcol: col }
+    CapCheck::Scan {
+        text,
+        endcol: col.min(line.len()),
+    }
 }
 
 /// The word is at the start of its line, so what has to end a sentence is
