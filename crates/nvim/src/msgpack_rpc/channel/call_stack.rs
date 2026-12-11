@@ -45,34 +45,22 @@ impl CallStack {
         &self.frames[depth]
     }
 
-    /// The most recent frame, if the id matches.
+    /// The newest frame waiting on `request_id`, and whether it is the
+    /// most recent frame of all.
     ///
-    /// This is the policy for every client that is not `msgpack-rpc`: such a
-    /// peer is expected to answer the request it is being asked about right
-    /// now, and anything else is a synchronisation error.
-    ///
-    /// Upstream spelled this `kv_last(call_stack)` and then checked the result
-    /// for NULL, which an empty kvec never produces — it indexes one element
-    /// *before* the (possibly null) item array. Answering `None` for an empty
-    /// stack is what that null check was written to catch, and it is reachable
-    /// from any peer that sends an unsolicited response.
-    pub fn top_matching(&mut self, request_id: uint32_t) -> Option<&mut ChannelCallFrame> {
-        self.frames
-            .last_mut()
-            .filter(|frame| frame.request_id == request_id)
-    }
-
-    /// The newest frame waiting on `request_id`.
-    ///
-    /// Only `msgpack-rpc` clients get this: they are permitted to interleave,
-    /// so a reply may belong to a call further down the stack. Searching from
-    /// the top means the most recent of two frames sharing an id wins, which
-    /// is what a wrapped `next_request_id` produces.
-    pub fn find(&mut self, request_id: uint32_t) -> Option<&mut ChannelCallFrame> {
+    /// A `msgpack-rpc` client may interleave, so a reply may belong to a call
+    /// further down the stack; any other peer is expected to answer the
+    /// request it is being asked about right now. Searching from the top
+    /// means the most recent of two frames sharing an id wins, which is what
+    /// a wrapped `next_request_id` produces.
+    pub fn find(&mut self, request_id: uint32_t) -> Option<(&mut ChannelCallFrame, bool)> {
+        let last = self.frames.len().checked_sub(1);
         self.frames
             .iter_mut()
+            .enumerate()
             .rev()
-            .find(|frame| frame.request_id == request_id)
+            .find(|(_, frame)| frame.request_id == request_id)
+            .map(|(at, frame)| (frame, Some(at) == last))
     }
 
     /// Every outstanding frame, oldest first.

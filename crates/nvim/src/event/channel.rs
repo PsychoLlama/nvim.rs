@@ -556,11 +556,11 @@ pub(crate) fn wait_job(id: u64, ms: c_int, drain: Option<&ParkingQueue>) -> c_in
 /// Run the loop, draining channel `id`'s own queue, until `done`: how an
 /// RPC call waits for its answer. The caller holds a reference to the
 /// channel, which keeps the queue alive for the wait.
-pub(crate) fn wait_on_channel_events(id: u64, done: impl FnMut() -> bool) {
+pub(crate) fn wait_on_channel_events(id: u64, timeout_ms: i64, done: impl FnMut() -> bool) {
     let events = with(id, |channel| channel.events.id());
     // The channel's own queue lives as long as the caller's reference, and
     // nothing of the channel is borrowed while the events run.
-    eventloop::wait(Drain::Queue(events), -1, done);
+    eventloop::wait(Drain::Queue(events), timeout_ms, done);
 }
 
 pub(crate) fn process_channel_events(id: u64) {

@@ -110,7 +110,13 @@ fn hand_over(
 ) -> Result<(), Error> {
     // Stop the new server exiting when this channel closes.
     let detach_items = [obj_bool(true)];
-    rpc_call_with(id, c"nvim__chan_set_detach", array_of(detach_items), drop)?;
+    rpc_call_with(
+        id,
+        c"nvim__chan_set_detach",
+        array_of(detach_items),
+        None,
+        drop,
+    )?;
 
     // `:restart {cmd}` runs {cmd} over there, once a UI has arrived.
     if !after_cmd.is_empty() {
@@ -120,12 +126,18 @@ fn hand_over(
             entry(c"command", Object::string(ApiString::from_bytes(after_cmd))),
         ];
         let autocmd_items = [obj_str(c"UIEnter"), Object::dict(dict_of(opt_items))];
-        rpc_call_with(id, c"nvim_create_autocmd", array_of(autocmd_items), drop)?;
+        rpc_call_with(
+            id,
+            c"nvim_create_autocmd",
+            array_of(autocmd_items),
+            None,
+            drop,
+        )?;
     }
 
     // Where the UIs are to reconnect.
     let name_items = [obj_str(c"servername")];
-    let servername = rpc_call_with(id, c"nvim_get_vvar", array_of(name_items), |r| {
+    let servername = rpc_call_with(id, c"nvim_get_vvar", array_of(name_items), None, |r| {
         r.into_string()
     })?
     .filter(|s| !s.is_empty())
@@ -230,6 +242,7 @@ fn restart_server(excmd: &mut ExArg) {
             id,
             c"nvim_eval",
             array_of(chanclose_items),
+            None,
             drop,
         ));
 

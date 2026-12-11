@@ -18,7 +18,7 @@
 //! [`unpacker`]: crate::msgpack_rpc::unpacker
 //! [`packer`]: crate::msgpack_rpc::packer
 
-use crate::message_fmt::{msg_addr, msg_bytes};
+use crate::message_fmt::{msg_addr, msg_bytes, msg_cstr};
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use core::ffi::{CStr, c_int};
 use eventloop::queue::{ChildQueue, put_id_event_on_fast_events, put_job};
@@ -261,21 +261,28 @@ pub fn rpc_send_event(id: uint64_t, name: &CStr, args: Array) -> bool {
 }
 
 /// [`rpc_send_call`] of a method named as a string, the answer handed to
-/// `read`.
+/// `read`. `timeout_ms` is how long to wait for the answer, `None` for as
+/// long as it takes.
 pub(crate) fn rpc_call_with<T>(
     id: uint64_t,
     method_name: &CStr,
     args: Array,
+    timeout_ms: Option<c_int>,
     read: impl FnOnce(Object) -> T,
 ) -> Result<T, Error> {
-    rpc_send_call(id, method_name, args).map(read)
+    rpc_send_call(id, method_name, args, timeout_ms).map(read)
 }
 
 /// Sends a request and runs the event loop until the answer arrives.
 ///
 /// The call's frame lives on the channel's call stack; the decoder fills it
 /// in when the matching response lands.
-fn rpc_send_call(id: uint64_t, method_name: &CStr, args: Array) -> Result<Object, Error> {
+fn rpc_send_call(
+    id: uint64_t,
+    method_name: &CStr,
+    args: Array,
+    timeout_ms: Option<c_int>,
+) -> Result<Object, Error> {
     let invalid = || api_error!(ERROR_TYPE_EXCEPTION, "Invalid channel: {id}");
     // The reference taken here keeps the channel, and so the frame, until
     // the answer has been read back.
@@ -307,16 +314,17 @@ fn rpc_send_call(id: uint64_t, method_name: &CStr, args: Array) -> Result<Object
         })
     })
     .expect("the call holds a reference");
-    wait_on_channel_events(id, || {
+    let wait_ms = timeout_ms.map_or(-1, i64::from);
+    wait_on_channel_events(id, wait_ms, || {
         with_channel(id, |chan| {
             chan.rpc.closed || chan.rpc.call_stack.frame(depth).returned
         })
         .unwrap_or(true)
     });
     // The frame back, and the reference taken above given up, in one step.
-    let (frame, last) = with_channel(id, |chan| {
+    let (frame, closed, last) = with_channel(id, |chan| {
         let frame = chan.rpc.call_stack.pop();
-        (frame, chan.refcount.release() == 0)
+        (frame, chan.rpc.closed, chan.refcount.release() == 0)
     })
     .expect("the call holds a reference");
     if last {
@@ -325,7 +333,15 @@ fn rpc_send_call(id: uint64_t, method_name: &CStr, args: Array) -> Result<Object
     let frame = frame.expect("the call's own frame");
 
     if !frame.returned {
-        return Err(invalid());
+        if closed {
+            return Err(invalid());
+        }
+        let timeout = timeout_ms.unwrap_or(-1);
+        let method = msg_cstr(method_name);
+        return Err(api_error!(
+            ERROR_TYPE_EXCEPTION,
+            "Request timed out after {timeout} ms: {method}"
+        ));
     }
     if frame.errored {
         return Err(call_error(&frame.result));

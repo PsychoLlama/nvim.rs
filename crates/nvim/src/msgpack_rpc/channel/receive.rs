@@ -157,6 +157,7 @@ fn next_message(chan: &mut Channel, input: &mut &[u8]) -> Step {
         unpacker,
         call_stack,
         client_type,
+        next_request_id,
         ..
     } = &mut chan.rpc;
     let Some(p) = unpacker.as_deref_mut() else {
@@ -179,11 +180,24 @@ fn next_message(chan: &mut Channel, input: &mut &[u8]) -> Step {
         }),
         MESSAGE_TYPE_RESPONSE => {
             // Hand the response to the call that is waiting for it.
-            let frame = if *client_type == CLIENT_TYPE_MSGPACK_RPC {
-                call_stack.find(p.request_id)
-            } else {
-                call_stack.top_matching(p.request_id)
-            };
+            let found = call_stack.find(p.request_id);
+            if found.is_none() && p.request_id < *next_request_id {
+                // The answer to a request that timed out: drop it.
+                logmsg!(
+                    LOGLVL_DBG,
+                    c"parse_msgpack",
+                    271,
+                    "ch {}: discarding response id={}",
+                    id,
+                    p.request_id
+                );
+                drop(p.result.take());
+                drop(p.error.take());
+                return Step::Routed;
+            }
+            let frame = found.and_then(|(frame, newest)| {
+                (*client_type == CLIENT_TYPE_MSGPACK_RPC || newest).then_some(frame)
+            });
             let Some(frame) = frame else {
                 let msg = close_message(
                     c"ch %lu (type=%u) returned a response with an unknown request id %u. Ensure the client is properly synchronized",

@@ -244,7 +244,7 @@ pub fn f_rpcrequest(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let method = numbuf.string(&args[1]);
     // The response is this frame's, so its Lua references move into the
     // value rather than being copied.
-    let called = rpc_call_with(chan_id, method, call_args, TypVal::from);
+    let called = rpc_call_with(chan_id, method, call_args, None, TypVal::from);
 
     if let Some(scope) = scope {
         scope.leave();

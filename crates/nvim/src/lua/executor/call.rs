@@ -23,9 +23,9 @@ use crate::lua::converter::{pop_object, pop_typval, push_object, push_typval};
 use crate::message::E_FAST_API_DISABLED;
 use crate::message::state::DID_EMSG;
 use crate::msgpack_rpc::channel::{rpc_call_with, rpc_send_event};
-use crate::narrow::len_as_int;
+use crate::narrow::{len_as_int, number_as_int};
 use crate::types::{ERROR_TYPE_VALIDATION, Error};
-use luajit::stack::{At, Raise, Stack};
+use luajit::stack::{At, Kind, Raise, Stack};
 
 /// How much of a rejected function's name the "not allowed in a fast event"
 /// message quotes.
@@ -148,7 +148,8 @@ fn convert_and_call(
     if err.is_set() { Err(err) } else { Ok(()) }
 }
 
-/// `vim.rpcrequest(channel, method, ...)`.
+/// `vim.rpcrequest(channel, [opts,] method, ...)`: `opts.timeout` is how
+/// many milliseconds to wait for the answer.
 pub(crate) fn rpcrequest(stack: &mut Stack) -> Result<c_int, Raise> {
     if !nlua_is_deferred_safe() {
         return Err(Raise::message(fast_api_refusal(b"rpcrequest")));
@@ -168,17 +169,35 @@ fn rpc(stack: &mut Stack, request: bool) -> Result<c_int, Raise> {
     let chan_id = i64::try_from(stack.check_integer(At::arg(1))?)
         .unwrap_or_default()
         .cast_unsigned();
-    // The method name stays in slot 2, read once: the arguments are
+    // An overload: `vim.rpcrequest(chan, [opts,] method, ...)`.
+    let has_opts = request && matches!(stack.kind(At::arg(2)), Kind::Nil | Kind::Table);
+    let name_idx = if has_opts { 3 } else { 2 };
+    let mut timeout_ms = None;
+    if has_opts && stack.kind(At::arg(2)) == Kind::Table {
+        stack.get_field(At::arg(2), c"timeout");
+        let given = stack.kind(At::from_top(1));
+        let value = stack.to_integer(At::from_top(1));
+        stack.pop(1);
+        match given {
+            Kind::Nil => {}
+            Kind::Number => {
+                timeout_ms = Some(number_as_int(i64::try_from(value).unwrap_or(i64::MAX)));
+            }
+            _ => return Err(Raise::argument(2, "timeout: expected integer")),
+        }
+    }
+
+    // The method name stays in its slot, read once: the arguments are
     // converted, and the answer pushed, in a view above it.
-    let mut args = stack.above(At::arg(2));
-    let (name, _) = args.check_c_string_below(At::arg(2))?;
-    let nargs = args.top().index() - 2;
+    let mut args = stack.above(At::arg(name_idx));
+    let (name, _) = args.check_c_string_below(At::arg(name_idx))?;
+    let nargs = args.top().index() - name_idx;
 
     let mut err = Error::none();
     let mut converted = Vec::with_capacity(usize::try_from(nargs).unwrap_or(0));
     let mut converts = true;
     for i in 0..nargs {
-        args.push_value(At::arg(i + 3));
+        args.push_value(At::arg(name_idx + 1 + i));
         match pop_object(&mut args, false) {
             Ok(value) => converted.push(value),
             Err(e) => {
@@ -191,7 +210,7 @@ fn rpc(stack: &mut Stack, request: bool) -> Result<c_int, Raise> {
 
     if converts {
         if request {
-            let answered = rpc_call_with(chan_id, name, converted.into(), |result| {
+            let answered = rpc_call_with(chan_id, name, converted.into(), timeout_ms, |result| {
                 push_object(&mut args, &result, false);
             });
             if let Err(e) = answered {
