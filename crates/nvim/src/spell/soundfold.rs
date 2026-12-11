@@ -187,7 +187,12 @@ fn spell_soundfold_wsal(slang: &SpellLang, inword: &[u8], res: &mut [u8]) {
 
         if let Some(mut n) = first {
             loop {
-                let ws = &smp[n].sm_lead_w;
+                // A crafted spell file may give the run no sentinel entry
+                // (vim 9.2.0963): stop at the end of the table.
+                let Some(rule) = smp.get(n) else {
+                    break;
+                };
+                let ws = &rule.sm_lead_w;
                 if !(ws[0] & 0xff == c & 0xff && ws[0] != 0) {
                     break;
                 }
