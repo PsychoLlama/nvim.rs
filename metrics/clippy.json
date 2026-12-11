@@ -12,6 +12,7 @@
     "crates/nvim/src/extmark/mod.rs": 2,
     "crates/nvim/src/extmark/set.rs": 2,
     "crates/nvim/src/extmark/undo.rs": 2,
+    "crates/nvim/src/fileio/names.rs": 1,
     "crates/nvim/src/mark/adjust.rs": 1,
     "crates/nvim/src/mbyte/case.rs": 3,
     "crates/vterm/src/output.rs": 1

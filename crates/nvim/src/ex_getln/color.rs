@@ -225,12 +225,9 @@ impl Colouring {
         }
         self.arg = TypVal::string_from(&colored_ccline.bytes());
         // msg_start(), called by e.g. :echo, may shift the command line to
-        // the first column even under msg_silent. Two ways round it
-        // without altering message.c: use full_screen, or save and restore
-        // msg_col. Saving full_screen does not work well with `:redraw!`;
-        // msg_col is not ideal either, but it merely misses a leading `:`,
-        // where full_screen leaves the line shifted one column right with
-        // the cursor in the wrong place.
+        // the first column even under msg_silent. One way round it without
+        // altering message.c: save and restore msg_col. Not ideal, as it
+        // misses a leading `:`.
         //
         // TRY_WRAP too, because error messages would otherwise overwrite
         // the typed command line.

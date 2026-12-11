@@ -3,7 +3,7 @@
 //! [`default_grid_alloc`] is the only place `DEFAULT_GRID` is (re)allocated;
 //! [`screenclear`] blanks it and tells every window and the message area to draw
 //! themselves again. [`screen_resize`] is what the outside world calls when the
-//! terminal changed size: it clamps the new size ([`check_screensize`]), re-lays
+//! terminal changed size: it clamps the new size, re-lays
 //! out the windows, and fires `VimResized` -- up to three times, because an
 //! autocommand may change `'lines'` or `'columns'` again.
 
@@ -149,9 +149,16 @@ pub extern "C" fn screen_resize(width: c_int, height: c_int) {
 
     RESIZING_SCREEN.set(true);
 
-    ROWS.set(height);
-    COLUMNS.set(width);
-    check_screensize();
+    // Limit Rows and Columns to avoid an overflow in Rows * Columns: room
+    // for one window and the command line, and no narrower than the
+    // windows can be (#42783).
+    ROWS.set(height.max(min_rows_for_all_tabpages()).min(MAX_ROWS));
+    COLUMNS.set(
+        width
+            .max(MIN_COLUMNS)
+            .max(min_cols_for_all_tabpages())
+            .min(MAX_COLUMNS),
+    );
 
     if !ui_has(UI_MESSAGES) {
         // Clamp 'cmdheight' so the windows still fit, on this tab page and
@@ -171,7 +178,7 @@ pub extern "C" fn screen_resize(width: c_int, height: c_int) {
         }
     }
 
-    // `check_screensize` may have clamped them.
+    // The clamp above may have changed them.
     let height = ROWS.get();
     let width = COLUMNS.get();
     P_LINES.set(OptInt::from(height));
@@ -266,10 +273,4 @@ pub extern "C" fn screen_resize(width: c_int, height: c_int) {
     }
 
     RESIZING_SCREEN.set(false);
-}
-
-/// Clamp the screen size to something the editor can lay out and index.
-pub fn check_screensize() {
-    ROWS.set(ROWS.get().max(min_rows_for_all_tabpages()).min(MAX_ROWS));
-    COLUMNS.set(COLUMNS.get().clamp(MIN_COLUMNS, MAX_COLUMNS));
 }

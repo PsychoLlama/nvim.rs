@@ -68,7 +68,7 @@ use crate::options::{OPT_BO_FLAG_ALL, OPT_CMDHEIGHT, OPT_RDB_FLAG_FLUSH, OPT_RDB
 use crate::os::cshim::gettext;
 use crate::os::fs::current_dir;
 use crate::os::time::{os_hrtime, os_sleep};
-use crate::startup::{EXITING, FULL_SCREEN, UI_CLIENT_CHANNEL_ID, starting};
+use crate::startup::{EXITING, UI_CLIENT_CHANNEL_ID, starting};
 use crate::state::MODE_CMDLINE;
 use crate::state::mode::STATE;
 use crate::types::DictBuilder;
@@ -730,9 +730,6 @@ pub fn ui_flush() {
 /// Recomputes the cursor shape for the current mode, without disturbing
 /// `'conceallevel'`. For the paths that are about to redraw anyway.
 pub fn ui_cursor_shape_no_check_conceal() {
-    if !FULL_SCREEN.get() {
-        return;
-    }
     let new_mode_idx = cursor_get_mode_idx();
     if new_mode_idx != UI_MODE_IDX.get() {
         UI_MODE_IDX.set(new_mode_idx);

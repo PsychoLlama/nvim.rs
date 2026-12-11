@@ -84,9 +84,9 @@ use crate::startup::panic_hook::install_panic_hook;
 use crate::startup::remote::remote_request;
 use crate::startup::usage::{mainerr, print_mainerr};
 use crate::startup::{
-    APPENDBIN, ARGV0, EDIT_QF, EDIT_STDIN, EMBEDDED_MODE, ERR_ARG_MISSING, FULL_SCREEN,
-    HEADLESS_MODE, MainParams, NO_BUFFERS, OPT_CB_FLAG_UNNAMED, OPT_CB_FLAG_UNNAMEDPLUS,
-    RECOVERYMODE, SILENT_MODE, STDERR_ISATTY, STDIN_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID,
+    APPENDBIN, ARGV0, EDIT_QF, EDIT_STDIN, EMBEDDED_MODE, ERR_ARG_MISSING, HEADLESS_MODE,
+    MainParams, NO_BUFFERS, OPT_CB_FLAG_UNNAMED, OPT_CB_FLAG_UNNAMEDPLUS, RECOVERYMODE,
+    SILENT_MODE, STDERR_ISATTY, STDIN_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID,
     UI_CLIENT_FORWARD_STDIN, WRITEBIN, starting,
 };
 use crate::state::mode::{EXMODE_ACTIVE, RESTART_EDIT};
@@ -336,7 +336,6 @@ fn init_screen(params: &mut MainParams) {
 
     REDRAWING_DISABLED.set(REDRAWING_DISABLED.get() + 1);
     unbuffer_c_stdout();
-    FULL_SCREEN.set(!SILENT_MODE.get());
 
     win_init_size();
     if params.diff_mode {

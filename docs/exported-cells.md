@@ -71,7 +71,6 @@ binary as well as the default one.
 - `neovim::startup::EMBEDDED_MODE`
 - `neovim::startup::EX_EXITVAL`
 - `neovim::startup::EXITING`
-- `neovim::startup::FULL_SCREEN`
 - `neovim::startup::HEADLESS_MODE`
 - `neovim::startup::NVIM_TESTING`
 - `neovim::startup::READONLYMODE`

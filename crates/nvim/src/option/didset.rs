@@ -27,10 +27,9 @@ use crate::buffer::{BufFlags, do_autochdir};
 use crate::change::save_file_ff;
 use crate::charset::buf_init_chartab;
 use crate::diff::diff_buf_adjust;
-use crate::drawscreen::state::{CLEAR_CMDLINE, CMDLINE_ROW, NEED_MAKETITLE, UPDATING_SCREEN};
+use crate::drawscreen::state::{CLEAR_CMDLINE, NEED_MAKETITLE, UPDATING_SCREEN};
 use crate::drawscreen::{
-    UPD_NOT_VALID, UPD_SOME_VALID, check_screensize, redraw_all_later, screen_resize, showmode,
-    status_redraw_curbuf,
+    UPD_NOT_VALID, UPD_SOME_VALID, redraw_all_later, screen_resize, showmode, status_redraw_curbuf,
 };
 use crate::eval::vars::set_vim_var_string;
 use crate::ex_docmd::set_no_hlsearch;
@@ -61,7 +60,7 @@ use crate::popupmenu::{pum_drawn, pum_redraw};
 use crate::quickfix::qf_resize_stack;
 use crate::runtime::{RuntimeOpts, source_runtime_vim_lua};
 use crate::spell::parse_spelllang;
-use crate::startup::{FULL_SCREEN, READONLYMODE, starting};
+use crate::startup::{READONLYMODE, starting};
 use crate::terminal::on_scrollback_changed_in;
 use crate::types::{Buffer, ColNr, LineNr, OptInt, Vv};
 use crate::ui::state::{COLUMNS, ROWS};
@@ -227,7 +226,7 @@ pub(crate) fn did_set_cmdheight(args: &mut OptSet) -> Result<(), OptError> {
     }
     let laid_out =
         OptInt::from(tabline_height() + global_stl_height() + current_topframe().fr_height());
-    if (p_ch() != old_value || laid_out != OptInt::from(ROWS.get()) - p_ch()) && FULL_SCREEN.get() {
+    if p_ch() != old_value || laid_out != OptInt::from(ROWS.get()) - p_ch() {
         command_height();
     }
     Ok(())
@@ -356,25 +355,15 @@ pub(crate) fn did_set_lines_or_columns(args: &mut OptSet) -> Result<(), OptError
     if p_lines() != OptInt::from(ROWS.get()) || p_columns() != OptInt::from(COLUMNS.get()) {
         if UPDATING_SCREEN.get() {
             write_slot(f.idx, f.varp, OptVal::Number(f.old_number()));
-        } else if FULL_SCREEN.get() {
-            screen_resize(number_as_int(p_columns()), number_as_int(p_lines()));
         } else {
-            // Before the screen exists there is nothing to resize; just
-            // record the size and keep the command line on screen.
-            ROWS.set(number_as_int(p_lines()));
-            COLUMNS.set(number_as_int(p_columns()));
-            check_screensize();
-            let new_row = number_as_int(OptInt::from(ROWS.get()) - p_ch().max(1));
-            if CMDLINE_ROW.get() > new_row && OptInt::from(ROWS.get()) > p_ch() {
-                debug_assert!(p_ch() >= 0);
-                CMDLINE_ROW.set(new_row);
-            }
+            // There is always an internal screen, UI or not (c7c0f91990).
+            screen_resize(number_as_int(p_columns()), number_as_int(p_lines()));
         }
         if p_window() >= OptInt::from(ROWS.get()) || !option_was_set(OPT_WINDOW) {
             P_WINDOW.set(OptInt::from(ROWS.get() - 1));
         }
     }
-    if p_sj() >= OptInt::from(ROWS.get()) && FULL_SCREEN.get() {
+    if p_sj() >= OptInt::from(ROWS.get()) {
         P_SJ.set(OptInt::from(ROWS.get() / 2));
     }
     Ok(())

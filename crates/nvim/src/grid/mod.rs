@@ -51,7 +51,6 @@ use crate::option::vars::{RDB_FLAGS, p_arshape, p_tbidi};
 use crate::options::{OPT_RDB_FLAG_INVALID, OPT_RDB_FLAG_NODELTA};
 use crate::optionstr::check_chars_options;
 use crate::os::libc::{size_t, uint32_t};
-use crate::startup::FULL_SCREEN;
 use crate::state::mode::EXMODE_ACTIVE;
 use crate::types::{AlignTextPos, ColNr, Handle, Integer, ScreenChar, WLine, WinConfig};
 use crate::ui::state::UI_MULTIGRID;

@@ -144,7 +144,7 @@ use crate::os::time::os_delay;
 use crate::register::write_reg_contents;
 use crate::runtime::defs::ESTACK_NONE;
 use crate::startup::{
-    EMBEDDED_MODE, EX_EXITVAL, EXITING, FULL_SCREEN, HEADLESS_MODE, NVIM_TESTING, SILENT_MODE,
+    EMBEDDED_MODE, EX_EXITVAL, EXITING, HEADLESS_MODE, NVIM_TESTING, SILENT_MODE,
 };
 use crate::state::mode::{EXMODE_ACTIVE, STATE};
 use crate::state::{MODE_ASKMORE, MODE_CMDLINE, MODE_EXTERNCMD, MODE_HITRETURN, MODE_SETWSIZE};

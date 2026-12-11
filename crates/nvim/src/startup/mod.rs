@@ -11,7 +11,7 @@
 //!   out. These are the two flags the rest of the tree tests to know whether
 //!   there is an editor yet, or still.
 //! - **What it was started as**: the three `*_isatty` answers, `STDIN_FD`,
-//!   `FULL_SCREEN`, `SILENT_MODE`, `READONLYMODE`, `RECOVERYMODE`,
+//!   `SILENT_MODE`, `READONLYMODE`, `RECOVERYMODE`,
 //!   `EMBEDDED_MODE`, `HEADLESS_MODE` and the `ui_client_*` set, which say
 //!   this process is a UI attached to another one rather than an editor.
 //! - **[`MainParams`]**, the parsed command line, and the `EDIT_*`/`WIN_*`
@@ -162,7 +162,6 @@ pub static STDIN_ISATTY: GlobalCell<bool> = GlobalCell::new(true);
 pub static STDOUT_ISATTY: GlobalCell<bool> = GlobalCell::new(true);
 pub static STDERR_ISATTY: GlobalCell<bool> = GlobalCell::new(true);
 pub static STDIN_FD: GlobalCell<c_int> = GlobalCell::new(-1 as c_int);
-pub static FULL_SCREEN: GlobalCell<bool> = GlobalCell::new(false);
 pub static SILENT_MODE: GlobalCell<bool> = GlobalCell::new(false);
 pub static READONLYMODE: GlobalCell<bool> = GlobalCell::new(false);
 pub static RECOVERYMODE: GlobalCell<bool> = GlobalCell::new(false);

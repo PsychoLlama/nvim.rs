@@ -56,7 +56,7 @@ pub fn msg_start() {
         CMDLINE_ROW.set(ROWS.get() - 1);
     }
 
-    if MSG_SCROLL.get() == 0 && FULL_SCREEN.get() {
+    if MSG_SCROLL.get() == 0 {
         // Overwrite the last message.
         MSG_ROW.set(CMDLINE_ROW.get());
         MSG_COL.set(0);
