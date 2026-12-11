@@ -18,7 +18,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::env::{getenv_resolved, state_subpath};
+use crate::env::{getenv_resolved, state_subpath, user_config_path};
 use crate::memory::XString;
 use crate::optionstr::{OptString, check_buf_options};
 use crate::runtime::{SID_NONE, runtimepath_default};
@@ -41,16 +41,16 @@ use crate::option::vars::{FENC_DEFAULT, P_CH, P_HLG, P_ICON, P_TITLE, P_WINDOW};
 use crate::option::vars::{mark_option_defaults_set, p_enc, p_rtp, p_sh};
 use crate::options::{
     OPT_ALEPH, OPT_BACKUPDIR, OPT_BACKUPSKIP, OPT_CDPATH, OPT_CMDHEIGHT, OPT_COUNT, OPT_DIRECTORY,
-    OPT_FILEFORMATS, OPT_HELPLANG, OPT_ICON, OPT_MODELINE, OPT_PACKPATH, OPT_RUNTIMEPATH,
-    OPT_SCROLL, OPT_SHELL, OPT_SHELLPIPE, OPT_SHELLREDIR, OPT_TERMBIDI, OPT_TITLE, OPT_TTYFAST,
-    OPT_UNDODIR, OPT_VIEWDIR, OPT_WINDOW,
+    OPT_FILEFORMATS, OPT_HELPLANG, OPT_ICON, OPT_MODELINE, OPT_PACKLOCKFILE, OPT_PACKPATH,
+    OPT_RUNTIMEPATH, OPT_SCROLL, OPT_SHELL, OPT_SHELLPIPE, OPT_SHELLREDIR, OPT_TERMBIDI, OPT_TITLE,
+    OPT_TTYFAST, OPT_UNDODIR, OPT_VIEWDIR, OPT_WINDOW,
 };
 use crate::os::cshim::{bind_textdomain_codeset_of, gettext_owned};
 use crate::os::env::{env_exists, getenv_owned};
 use crate::os::lang::{lang_init, mess_lang_of};
 use crate::os::libc::uint32_t;
 use crate::os::users::os_getuid;
-use crate::path::{invocation_path_tail, path_fnamecmp, vim_ispathlistsep};
+use crate::path::{invocation_program_name, vim_ispathlistsep};
 use crate::runtime::state::CURRENT_SCTX;
 use crate::spell::init_spell_chartab;
 use crate::types::OptInt;
@@ -223,14 +223,18 @@ pub(crate) fn set_init_1(clean_arg: bool) {
     let backupdir = XString::from_vec([&b".,"[..], &subpath[..]].concat());
     change_option_default(OPT_BACKUPDIR, OptVal::from_xstring(backupdir));
 
-    for (opt_idx, name) in [
-        (OPT_VIEWDIR, c"view"),
-        (OPT_DIRECTORY, c"swap"),
-        (OPT_UNDODIR, c"undo"),
+    // 'viewdir' is a single directory, so its commas stay as they are;
+    // 'directory' and 'undodir' are lists and escape them.
+    for (opt_idx, name, escape_commas) in [
+        (OPT_VIEWDIR, c"view", false),
+        (OPT_DIRECTORY, c"swap", true),
+        (OPT_UNDODIR, c"undo", true),
     ] {
-        let dir = state_subpath(name, 2, true);
+        let dir = state_subpath(name, 2, escape_commas);
         change_option_default(opt_idx, OptVal::from_xstring(dir));
     }
+    let lockfile = user_config_path(b"nvim-pack-lock.json");
+    change_option_default(OPT_PACKLOCKFILE, OptVal::from_xstring(lockfile));
 
     if let Some(rtp) = runtimepath_default(clean_arg) {
         // 'packpath' gets its own copy.
@@ -359,59 +363,34 @@ pub(crate) fn set_init_2(_headless: bool) {
 /// The third startup pass: the defaults that depend on which shell 'shell'
 /// turned out to name.
 pub(crate) fn set_init_3() {
-    /// The shells whose redirection syntax nvim knows, csh-like first.
-    const CSH_LIKE: [&CStr; 2] = [c"csh", c"tcsh"];
-    const POSIX_LIKE: [&CStr; 10] = [
-        c"sh",
-        c"ksh",
-        c"mksh",
-        c"pdksh",
-        c"zsh",
-        c"zsh-beta",
-        c"bash",
-        c"fish",
-        c"ash",
-        c"dash",
-    ];
-
     let _ = parse_shape_opt(SHAPE_CURSOR);
 
-    let do_srr = !option_was_set(OPT_SHELLREDIR);
-    let do_sp = !option_was_set(OPT_SHELLPIPE);
-
-    // The program's own name: its tail, without the arguments.
-    let shell = p_sh(|value| {
-        let tail = invocation_path_tail(value).to_bytes();
-        let name = tail.split(|&b| b == b' ').next().unwrap_or_default();
-        XString::from_bytes(name)
-    });
-    let named = |names: &[&CStr]| {
-        names
-            .iter()
-            .any(|n| path_fnamecmp(&shell, n.to_bytes()) == 0)
-    };
-    let is_csh = named(&CSH_LIKE);
-
-    if is_csh || named(&POSIX_LIKE) {
-        if do_sp {
-            let sp = if is_csh { c"|& tee" } else { c"2>&1| tee" };
+    // The program's name, without its path and arguments, matched by
+    // substring with the first rule winning: "csh" covers "tcsh", "sh" any
+    // other shell whose name holds it ("bash", "zsh", "fish", "xonsh",
+    // "pwsh", ...). Upstream's Windows-only rows ("cmd", "powershell") and
+    // its 'shellcmdflag'/'shellxquote' columns, all unset off Windows, are
+    // left out.
+    const SHELL_RULES: [(&[u8], &CStr, &CStr); 2] = [
+        (b"csh", c"|& tee", c">&"),
+        (b"sh", c"2>&1| tee", c">%s 2>&1"),
+    ];
+    let name = p_sh(|value| invocation_program_name(value).to_vec());
+    let rule = SHELL_RULES
+        .iter()
+        .find(|(pat, _, _)| name.windows(pat.len()).any(|w| w == *pat));
+    if let Some(&(_, sp, srr)) = rule {
+        for (opt_idx, value) in [(OPT_SHELLPIPE, sp), (OPT_SHELLREDIR, srr)] {
+            if option_was_set(opt_idx) {
+                continue;
+            }
             set_option_direct(
-                OPT_SHELLPIPE,
-                OptVal::static_string(sp),
+                opt_idx,
+                OptVal::static_string(value),
                 OptionSetFlags::NONE,
                 SID_NONE,
             );
-            change_option_default(OPT_SHELLPIPE, OptVal::static_string(sp));
-        }
-        if do_srr {
-            let srr = if is_csh { c">&" } else { c">%s 2>&1" };
-            set_option_direct(
-                OPT_SHELLREDIR,
-                OptVal::static_string(srr),
-                OptionSetFlags::NONE,
-                SID_NONE,
-            );
-            change_option_default(OPT_SHELLREDIR, OptVal::static_string(srr));
+            change_option_default(opt_idx, OptVal::static_string(value));
         }
     }
 

@@ -22,6 +22,7 @@ const PINNED: &[(&str, &str)] = &[
     ("directory", "/state/swap//"),
     ("undodir", "/state/undo//"),
     ("viewdir", "/state/view//"),
+    ("packlockfile", "/config/nvim-pack-lock.json"),
     ("shell", "sh"),
     ("shellcmdflag", "-c"),
     ("shellpipe", "2>&1| tee"),
@@ -290,29 +291,48 @@ fn every_operator_over_the_corpus() {
 
 /// Recorded before an option value owned its string; re-recorded when
 /// v0.13.0's 'scrolloffpad', 'previewpopup', 'winpinned' and 'packlockfile'
-/// joined the listings, and again on v0.13.0's own option table ('fsync'
-/// is global-local there).
+/// joined the listings; again on v0.13.0's own option table, which moved
+/// the three `all` listings (`nofollow` joins them, 'termpastefilter''s
+/// default drops `HT`, the columns reflow), `:setlocal` ('scrolloff' now
+/// lists before 'scrolloffpad', the table's order) and the view and session
+/// (`setlocal nofollow`); and again when 'packlockfile''s default became a
+/// path under the config home, pinned in [`PINNED`] like the other machine
+/// paths, which shows it in `:set`, `:set all`, `:set!`, the vimrc and the
+/// session.
+///
+/// **Not upstream's state:** `:set all` lists 'rulerformat' empty, the
+/// 0.12.7 default the generator's `DEFAULT_OVERRIDES` keeps until the
+/// statusline groups are ported. Porting 0.13's 'rulerformat' and
+/// 'statusline' defaults (ca07e505f9, ffd16270e2) must re-pin `LISTINGS[1]`
+/// and whatever else lists them.
 const LISTINGS: [u64; 14] = [
-    12_612_268_189_461_343_449,
-    2_946_877_159_316_427_770,
+    3_778_670_705_189_659_351,
+    2_659_419_026_887_411_328,
     17_502_344_719_770_206_692,
     12_027_501_061_174_231_896,
-    2_426_064_214_825_396_049,
+    12_277_056_240_927_496_239,
     17_702_539_233_859_687_172,
     16_870_943_830_077_724_186,
     7_813_610_647_824_926_591,
     5_140_786_922_008_102_299,
     7_748_541_572_500_887_708,
     732_243_126_655_155_893,
-    1_735_588_277_759_414_069,
+    612_324_210_513_148_031,
     1_603_116_177_221_466_034,
-    16_051_053_403_969_797_717,
+    2_421_214_088_206_196_931,
 ];
 
 /// Recorded before an option value owned its string. `'dictionary'`'s was
 /// re-cut when the home directory was written out of the answers, from the
 /// same answers: the old digest held on the home it was recorded under.
-/// Re-recorded when v0.13.0's refusals named the expected values.
+/// Re-recorded on v0.13.0's option model, where an API string merges
+/// through the command line's `get_option_newval` (f34ee3da80): every
+/// digest moved by `nvim_set_option_value` rows only. 'dictionary' now
+/// drops leading blanks and expands a leading `~` as `:set` does; a value
+/// whose escaped space follows a K_SPECIAL byte is cut where `:set` cuts
+/// it; and 'breakat', a flag list, answers a multibyte value as a dict of
+/// its single-byte flags, whose repeated bytes make the Vimscript
+/// conversion report E685 (upstream does the same).
 const OPERATORS: [u64; 5] = [
     6_705_837_756_008_269_804,
     6_242_873_329_075_509_726,

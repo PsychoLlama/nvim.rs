@@ -53,16 +53,45 @@ pub fn tail_with_sep_index(name: &[u8]) -> usize {
     tail
 }
 
-/// The program name in a `"path/to/exe [args]"` invocation: everything from
-/// the tail of the program's path on, its arguments included.
+/// Where the executable's name sits in a `"path/to/exe [args]"`
+/// invocation: `(start, end)` byte offsets of the last component of its
+/// path, which ends at the first space outside double quotes.
+///
+/// Inside quotes a backslash escapes the next byte (which is then not part
+/// of the name's extent), so `"path/foo bar/bash" --login` names `bash`.
+fn invocation_name_span(bytes: &[u8]) -> (usize, usize) {
+    let mut tail = past_head_index(bytes);
+    let mut tail_end = tail;
+    let mut inquote = false;
+    let mut at = tail;
+    while at < bytes.len() && (inquote || bytes[at] != b' ') {
+        match bytes[at] {
+            b'/' => {
+                tail = at + 1;
+                tail_end = tail;
+            }
+            b'\\' if inquote => at += 1,
+            b'"' => inquote = !inquote,
+            _ => tail_end = at + 1,
+        }
+        at += 1;
+    }
+    (tail, tail_end)
+}
+
+/// Everything from the start of the executable's name in a
+/// `"path/to/exe [args]"` invocation on, its arguments included.
 pub fn invocation_path_tail(invocation: &CStr) -> &CStr {
+    let (tail, _) = invocation_name_span(invocation.to_bytes());
+    cstr::suffix(invocation, tail)
+}
+
+/// The executable's name alone in a `"path/to/exe [args]"` invocation:
+/// what [`invocation_path_tail`] starts with, without the arguments.
+pub fn invocation_program_name(invocation: &CStr) -> &[u8] {
     let bytes = invocation.to_bytes();
-    let past_head = past_head_index(bytes);
-    let rest = &bytes[past_head..];
-    // The arguments are not part of the name.
-    let exe = rest.split(|&b| b == b' ').next().unwrap_or(rest);
-    let at = exe.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
-    cstr::suffix(invocation, past_head + at)
+    let (tail, tail_end) = invocation_name_span(bytes);
+    &bytes[tail..tail_end]
 }
 
 /// Where what is left of `name` after its first path component starts: the

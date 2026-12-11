@@ -19,10 +19,11 @@ use std::path::Path;
 use neovim::option::vars::P_FIC;
 use neovim::path::{
     BOTH_FILES_MISSING, DIFFERENT_FILES, EQUAL_FILE_NAMES, EQUAL_FILES, ONE_FILE_MISSING,
-    append_path, invocation_path_tail, next_component_index, path_fix_case, path_fnamecmp,
-    path_fnamencmp, path_full_compare, path_full_dir_name, path_guess_exepath, path_is_absolute,
-    path_shorten_fname, path_tail, path_try_shorten_fname, path_with_extension, path_with_url,
-    pathcmp, shorten_dir_name, tail_with_sep_index, vim_full_name,
+    append_path, invocation_path_tail, invocation_program_name, next_component_index,
+    path_fix_case, path_fnamecmp, path_fnamencmp, path_full_compare, path_full_dir_name,
+    path_guess_exepath, path_is_absolute, path_shorten_fname, path_tail, path_try_shorten_fname,
+    path_with_extension, path_with_url, pathcmp, shorten_dir_name, tail_with_sep_index,
+    vim_full_name,
 };
 use neovim::types::Failed;
 
@@ -175,6 +176,25 @@ fn an_invocations_tail_stops_at_the_first_space() {
         borrowed(path_tail(&cstr("a/b/c x y/z"))),
         split("a/b/c x y/z")
     );
+}
+
+/// The executable's name is the tail of its path up to the first space
+/// outside double quotes; a trailing separator leaves it empty (#41882).
+#[test]
+fn an_invocations_program_name_honours_quotes() {
+    let _sandbox = Sandbox::dir("path-invocation-name");
+    let name =
+        |s: &str| String::from_utf8(invocation_program_name(&cstr(s)).to_vec()).expect("ASCII");
+    let split = |s: &str| borrowed(invocation_path_tail(&cstr(s)));
+
+    assert_eq!(name("directory/exe a b c"), "exe");
+    assert_eq!(name("/usr/bin/z a b"), "z");
+    assert_eq!(name("exe a/b\\c"), "exe");
+    assert_eq!(name("path/foo bar/bash --login"), "foo");
+    assert_eq!(name("\"path/foo bar/bash\" --login"), "bash");
+    assert_eq!(split("\"path/foo bar/bash\" --login"), "bash\" --login");
+    assert_eq!(name("\"path/foo\\\" bar/bash\" --login"), "bash");
+    assert_eq!(name("/bin/"), "");
 }
 
 /// `#37080`: a name is shortened against a directory only when it really is
