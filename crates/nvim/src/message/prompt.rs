@@ -18,6 +18,7 @@ use crate::guard::Keys;
 use crate::keycodes::SpecialKey;
 use crate::log::logmsg;
 use crate::register::RegName;
+use crate::state::state_wait_key;
 use crate::types::{Key, KeyKind};
 use crate::winlayer::Win;
 use core::ffi::c_int;
@@ -149,6 +150,18 @@ fn prompt_hit_return() -> Key {
         // Remember "got_int": if it is set vgetc().code() probably
         // answers CTRL-C, and we need to loop then.
         let had_got_int = GOT_INT.get();
+
+        // Run events while waiting, so they cannot pile up. #42669
+        let prompt_row = MSG_ROW.get();
+        let prompt_col = MSG_COL.get();
+        if !state_wait_key() {
+            if MSG_ROW.get() != prompt_row || MSG_COL.get() != prompt_col {
+                hit_return_msg(false); // show the prompt again, below the messages
+            }
+            msg_cursor_goto(MSG_ROW.get(), MSG_COL.get()); // events may move the cursor
+            continue;
+        }
+
         let c = hit_return_scroll(read_hit_return_key(had_got_int));
         if !((had_got_int && c == Key::CTRL_C) || ignored_at_hit_return(c)) {
             break c;

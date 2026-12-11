@@ -21,8 +21,10 @@ use core::ffi::{CStr, c_int};
 
 use crate::autocmd::{apply_autocmds, has_event};
 use crate::debugger::state::DEBUG_MODE;
+use crate::drawscreen::state::CMDLINE_ROW;
 use crate::drawscreen::state::MUST_REDRAW;
 use crate::drawscreen::{setcursor, update_screen};
+use crate::eval::gc::MAY_GARBAGE_COLLECT;
 use crate::eval::typval::DictTab;
 use crate::eval::{get_v_event, restore_v_event};
 use crate::ex_docmd::state::GLOBAL_BUSY;
@@ -30,14 +32,16 @@ use crate::ex_getln::Cc;
 use crate::ex_getln::cmdline_overstrike;
 use crate::ex_getln::{CommandLineState, command_line_check, command_line_execute};
 use crate::global_cell::GlobalCell;
+use crate::guard::Suppress;
 use crate::input::state::{GOT_INT, MOD_MASK};
 use crate::input::{
-    check_end_reg_executing, may_sync_undo, safe_vgetc, stuff_empty, typeahead, using_script,
-    vpeekc,
+    char_avail, check_end_reg_executing, may_sync_undo, safe_vgetc, stuff_empty, typeahead,
+    using_script, vpeekc,
 };
 use crate::insert::{InsertState, insert_check, insert_execute};
 use crate::insexpand::{ctrl_x_mode_not_defined_yet, ins_compl_active};
 use crate::log::{LOG_DEBUG, LOGLVL_DBG, logmsg};
+use crate::message::state::MSG_ROW;
 use crate::message::state::NEED_WAIT_RETURN;
 use crate::message_fmt::{msg_bytes, msg_cstr};
 use crate::normal::VISUAL_RESTART_SELECT;
@@ -226,14 +230,43 @@ fn next_key() -> Key {
             let _ = update_screen();
             setcursor();
         }
-        ui_flush();
-        input_get(&mut [], -1, typeahead().change_cnt(), InputEvents::MainLoop);
-        // A wakeup with neither input nor queued work is spurious.
-        if input_available() != 0 || !main_loop_has_events() {
+        if wait_key_or_event() {
             continue;
         }
         return Key::from(SpecialKey::Event);
     }
+}
+
+/// Block until a key is typed or an event (`vim.schedule()`, a timer, an RPC
+/// request) is queued. Answers whether a key is there (a wakeup with neither
+/// counts as one: the caller looks again), false when only an event is.
+fn wait_key_or_event() -> bool {
+    ui_flush(); // show what has been drawn before blocking
+    // Straight to `input_get`: wait for input or events without consuming
+    // any input or running the mapping engine.
+    input_get(&mut [], -1, typeahead().change_cnt(), InputEvents::MainLoop);
+    input_available() != 0 || !main_loop_has_events()
+}
+
+/// Wait for a key, running events (`vim.schedule()`, timers, RPC requests)
+/// meanwhile, for a prompt that reads keys outside [`state_enter`] (which
+/// hands events to its state as `K_EVENT`).
+///
+/// Legacy UI (no `ext_messages`): a message from an event overwrites the
+/// prompt's line and does not prompt again.
+///
+/// Answers true when a key is there; false when events ran instead, and the
+/// caller restores its prompt and calls again.
+pub(crate) fn state_wait_key() -> bool {
+    if char_avail() || wait_key_or_event() {
+        return true;
+    }
+    CMDLINE_ROW.set(MSG_ROW.get());
+    MAY_GARBAGE_COLLECT.set(false); // see nv_event()
+    let no_wait_return = Suppress::wait_return();
+    state_handle_k_event();
+    drop(no_wait_return);
+    false
 }
 
 /// Run everything the event queue is holding, unless input or an interrupt

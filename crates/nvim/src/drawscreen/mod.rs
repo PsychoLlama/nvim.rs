@@ -321,7 +321,15 @@ pub fn update_screen() -> Result<(), Failed> {
         diff_redraw(true);
     }
 
-    if !redrawing() || UPDATING_SCREEN.get() || cmdline_number_prompt() {
+    // Postpone redrawing when it's not needed and when called recursively.
+    // Also at the hit-enter prompt: a redraw (by an event) would clear the
+    // messages.
+    if !redrawing()
+        || UPDATING_SCREEN.get()
+        || cmdline_number_prompt()
+        || STATE.get() == MODE_HITRETURN
+        || STATE.get() == MODE_SETWSIZE
+    {
         return Err(Failed);
     }
 

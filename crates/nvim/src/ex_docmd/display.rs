@@ -162,15 +162,18 @@ pub(crate) fn ex_redraw(excmd: &mut ExArg) {
     } else if visual_active() {
         redraw_curbuf_later(UPD_INVERTED);
     }
-    let _ = update_screen();
+    let redrawn = update_screen().is_ok();
     if NEED_MAKETITLE.get() {
         maketitle();
     }
     drop(lazyredraw_off);
-    // The command line is clean again after a full redraw.
-    MSG_DIDOUT.set(false);
-    MSG_COL.set(0);
-    NEED_WAIT_RETURN.set(false);
+    // Else postponed (at the hit-enter prompt, say): keep the messages.
+    if redrawn {
+        // The command line is clean again after a full redraw.
+        MSG_DIDOUT.set(false);
+        MSG_COL.set(0);
+        NEED_WAIT_RETURN.set(false);
+    }
     ui_flush();
 }
 

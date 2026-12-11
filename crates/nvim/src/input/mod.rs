@@ -59,15 +59,14 @@ use crate::option::vars::{
 };
 use crate::options::OPT_BO_FLAG_ERROR;
 use crate::os::cshim::gettext;
-use crate::os::input::{input_available, input_get, line_breakcheck, os_breakcheck};
+use crate::os::input::{input_get, line_breakcheck, os_breakcheck};
 use crate::os::libc::{ptrdiff_t, size_t, uint8_t, uint64_t};
 use crate::state::mode::{
     EXMODE_ACTIVE, FINISH_OP, PENDING_EXMODE_ACTIVE, REDO_VISUAL_BUSY, RESTART_EDIT, STATE,
 };
 use crate::state::{
     MODE_ASKMORE, MODE_CMDLINE, MODE_HITRETURN, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL,
-    MODE_SELECT, MODE_TERMINAL, MODE_VISUAL, get_real_state, state_handle_k_event,
-    state_no_longer_safe,
+    MODE_SELECT, MODE_TERMINAL, MODE_VISUAL, get_real_state, state_no_longer_safe, state_wait_key,
 };
 use crate::types::{
     ApiString, Array, ColNr, Error, Integer, LuaRef, OptInt, TypVal, VarNumber, Vv,

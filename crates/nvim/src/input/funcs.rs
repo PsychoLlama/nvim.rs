@@ -14,7 +14,6 @@ use crate::mbyte::encode_char;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_cstr;
 use crate::narrow::len_as_integer;
-use crate::os::input::{InputEvents, main_loop_has_events};
 use crate::semsg;
 use crate::types::{Key, VAR_DICT, VAR_STRING};
 use crate::winlayer::windows;
@@ -111,15 +110,9 @@ fn getchar_read(args: &[TypVal], cursor: CursorFlag) -> Key {
         // would report it twice.
         let how = (!blocking).then(|| tv_get_number_chk(&args[0]));
         let n = if blocking {
-            // getchar(): blocking wait.
-            // TODO(bfredl): deduplicate the shared logic with state_enter?
-            if !char_avail() {
-                ui_flush(); // flush screen updates before blocking
-                input_get(&mut [], -1, typeahead().change_cnt(), InputEvents::MainLoop);
-                if input_available() == 0 && main_loop_has_events() {
-                    state_handle_k_event();
-                    continue;
-                }
+            // getchar(): blocking wait, running events meanwhile.
+            if !state_wait_key() {
+                continue;
             }
             safe_vgetc()
         } else if how == Some(Ok(1)) {
