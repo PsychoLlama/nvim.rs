@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::buffer::buf_is_empty;
 use crate::cstr;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{char_at, char_len, cluster_len, encode_char, head_off, iscomposing};
@@ -402,7 +403,9 @@ pub fn truncate_line(fixpos: c_int) {
 /// cursor's line is *not* otherwise moved.
 pub fn del_lines(nlines: i32, undo: bool) {
     let first = Win::current().cursor().lnum();
-    if nlines <= 0 {
+    // A buffer of one empty line has nothing to delete: no change, and no
+    // on_lines/on_bytes for one.
+    if nlines <= 0 || buf_is_empty(Buf::current()) {
         return;
     }
     if undo && u_savedel(first, nlines).is_err() {
