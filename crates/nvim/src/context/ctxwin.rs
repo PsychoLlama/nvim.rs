@@ -23,9 +23,6 @@ use crate::guard::Suppress;
 use crate::memory::XString;
 use crate::option::vars::{P_ACD, p_acd};
 use crate::os::state::GLOBALDIR;
-use crate::types::Integer;
-use crate::ui::ui_call_win_hide;
-use crate::ui_compositor::ui_comp_remove_grid;
 use crate::window::{
     close_tabpage, goto_tabpage_tp, valid_tabpage_win, win_alloc_ctx_win, win_append, win_enter,
     win_goto, win_init_empty, win_remove,
@@ -223,11 +220,6 @@ pub(super) fn ctx_win_rest(slot: usize) -> Win {
     // The window is given back, not freed, so it goes out of the registry
     // rather than being forgotten by a free path.
     hide_window(current.handle());
-    if current.grid_alloc().is_allocated() {
-        ui_comp_remove_grid(current.grid_alloc());
-        ui_call_win_hide(Integer::from(current.grid_alloc().handle()));
-        current.grid_alloc().free();
-    }
 
     // The window is given back, not freed: it is used again.
     set_slot_used(slot, false);

@@ -314,6 +314,8 @@ pub fn win_alloc_ctx_win(idx: usize) {
         height: 5,
         focusable: false,
         mouse: false,
+        // Never shown: a redraw from an autocommand run in it would flicker.
+        hide: true,
         ..WIN_CONFIG_INIT
     };
     // A hidden float over a fresh scratch buffer; it always answers a window.
