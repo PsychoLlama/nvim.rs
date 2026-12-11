@@ -7,12 +7,13 @@
 
 #![forbid(unsafe_code)]
 use super::*;
-use crate::api::private::helpers::api_try;
-use crate::api::private::validate::{err_bad_number, err_bad_value, err_expected};
+use crate::api::private::helpers::{api_object_to_lines, api_try};
+use crate::api::private::validate::{err_bad_number, err_bad_value};
 use crate::guard::Suppress;
 use crate::input::PastePhase;
 use crate::lua::executor::LuaRetMode;
 use crate::memory::XString;
+use crate::normal::defs::MotionType;
 use crate::normal::{set_visual_active, visual_active};
 use crate::register::RegName;
 use crate::register::defs::{PUT_CURSEND, RegLines};
@@ -91,9 +92,11 @@ pub fn nvim_paste(
 }
 
 /// Insert `lines` at the cursor the way a register paste would, `type_0`
-/// naming the motion type (`""`, `"v"`, `"V"` or `"b"`).
+/// naming the motion type (`""`, `"v"`, `"V"` or `"b"`). `lines` is a list
+/// of lines or a String split the way `setreg()` splits one: a final NL
+/// ends the last line, unless the paste is charwise.
 pub fn nvim_put(
-    lines: Array,
+    mut lines: Object,
     type_0: ApiString,
     after: Boolean,
     follow: Boolean,
@@ -102,16 +105,16 @@ pub fn nvim_put(
     if !prepare_yankreg_from_object(&mut reg, type_0.as_bytes()) {
         return Err(err_bad_value(c"type", type_0.as_cstr()));
     }
+    let binary = matches!(reg.kind, MotionType::CharWise | MotionType::Unknown);
+    let lines = api_object_to_lines(&mut lines, c"lines", false, binary)?;
     if lines.is_empty() {
         return Ok(());
     }
     let mut owned: Vec<XString> = Vec::with_capacity(lines.len());
-    for i in 0..lines.len() {
-        let item = &lines[i];
-        let Some(line) = item.as_string() else {
-            let (want, got) = (api_typename(OBJECT_TYPE_STRING), api_typename(item.kind()));
-            return Err(err_expected(c"line", want, Some(got)));
-        };
+    for item in &lines {
+        let line = item
+            .as_string()
+            .expect("api_object_to_lines answers only Strings");
         // A NUL in an API string stands for a newline, as it does in every
         // buffer line.
         let text = line

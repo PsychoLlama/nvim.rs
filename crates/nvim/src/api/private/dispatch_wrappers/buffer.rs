@@ -579,9 +579,7 @@ pub fn handle_nvim_buf_set_lines(channel_id: uint64_t, args: Array) -> Result<Ob
     let Some(arg_4) = as_boolean(args[3].take()) else {
         return Err(wrong_type(4, c"nvim_buf_set_lines", c"Boolean"));
     };
-    let Some(arg_5) = as_array(args[4].take()) else {
-        return Err(wrong_type(5, c"nvim_buf_set_lines", c"ArrayOf(String)"));
-    };
+    let arg_5 = args[4].take();
     if TEXTLOCK.get() != 0 || expr_map_locked() {
         return Err(expr_map_locked_error());
     }
@@ -689,9 +687,7 @@ pub fn handle_nvim_buf_set_text(channel_id: uint64_t, args: Array) -> Result<Obj
     let Some(arg_5) = as_integer(args[4].take()) else {
         return Err(wrong_type(5, c"nvim_buf_set_text", c"Integer"));
     };
-    let Some(arg_6) = as_array(args[5].take()) else {
-        return Err(wrong_type(6, c"nvim_buf_set_text", c"ArrayOf(String)"));
-    };
+    let arg_6 = args[5].take();
     if TEXTLOCK.get() != 0 || expr_map_locked() {
         return Err(expr_map_locked_error());
     }

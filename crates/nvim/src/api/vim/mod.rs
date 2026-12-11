@@ -10,7 +10,7 @@ use crate::api::keysets::{
 };
 use crate::api::private::helpers::INTERNAL_CALL_MASK;
 use crate::api::private::helpers::{
-    api_metadata, api_set_sctx, api_typename, dict_get_value, dict_set_var, find_buffer_by_handle,
+    api_metadata, api_set_sctx, dict_get_value, dict_set_var, find_buffer_by_handle,
     find_window_by_handle, get_default_stl_hl, parse_hl_msg, set_mark, string_to_array,
 };
 use crate::autocmd::defs::AutoEvent;
@@ -108,8 +108,8 @@ use crate::terminal::{
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use crate::types::{
     ApiDict, ApiString, Array, Boolean, BufferHandle, CD_SCOPE_GLOBAL, ERROR_TYPE_VALIDATION,
-    Error, Float, Handle, Integer, LineNr, LuaRef, OBJECT_TYPE_STRING, Object, ScreenChar,
-    ScriptId, TabpageHandle, VarNumber, Vv, WindowHandle,
+    Error, Float, Handle, Integer, LineNr, LuaRef, Object, ScreenChar, ScriptId, TabpageHandle,
+    VarNumber, Vv, WindowHandle,
 };
 use crate::ui::state::COLUMNS;
 use crate::ui::{ui_array, ui_call_screenshot, ui_flush};

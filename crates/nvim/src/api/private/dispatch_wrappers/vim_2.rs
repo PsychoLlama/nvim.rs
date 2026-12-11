@@ -460,9 +460,7 @@ pub fn handle_nvim_put(channel_id: uint64_t, args: Array) -> Result<Object, Erro
     if args.len() != 4 {
         return Err(wrong_arity(4, args.len()));
     }
-    let Some(arg_1) = as_array(args[0].take()) else {
-        return Err(wrong_type(1, c"nvim_put", c"ArrayOf(String)"));
-    };
+    let arg_1 = args[0].take();
     let Some(arg_2) = as_string(args[1].take()) else {
         return Err(wrong_type(2, c"nvim_put", c"String"));
     };

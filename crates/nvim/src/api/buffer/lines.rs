@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::api::private::helpers::api_object_to_lines;
 use crate::api::private::helpers::api_try;
 use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
@@ -101,14 +102,15 @@ pub(super) fn line_below(start: LineNr, offset: usize) -> Result<LineNr, Error> 
         .ok_or_else(|| Error::validation(c"Index out of bounds"))
 }
 
-/// Replace lines `start..end` of `buf` with `replacement`.
+/// Replace lines `start..end` of `buf` with `lines`: a list of lines, or a
+/// String whose NLs end them (`"a\nb\n"` is `["a", "b"]`).
 pub fn nvim_buf_set_lines(
     channel_id: uint64_t,
     buf: BufferHandle,
     start: Integer,
     end: Integer,
     strict_indexing: Boolean,
-    replacement: Array,
+    mut lines: Object,
 ) -> Result<(), Error> {
     let Some(buffer) = api_buf_ensure_loaded(buf)? else {
         return Ok(());
@@ -123,11 +125,11 @@ pub fn nvim_buf_set_lines(
         return Err(Error::validation(c"'start' is higher than 'end'"));
     }
     let disallow_nl: bool = channel_id != VIML_INTERNAL_CALL;
-    check_string_array(&replacement, c"replacement string", disallow_nl)?;
+    let replacement = api_object_to_lines(&mut lines, c"lines", disallow_nl, false)?;
     let new_len = replacement.len();
     let old_len = line_span(start, end);
     let mut extra: i32 = 0;
-    // Every item is a String: `check_string_array` above turned anything
+    // Every item is a String: `api_object_to_lines` above turned anything
     // else into an error. The memline borrows each line (`noalloc`), so they
     // live in this frame until the edit is done. Each is NUL-terminated, and
     // `api_line` turned every NUL inside it into a newline.
@@ -136,7 +138,7 @@ pub fn nvim_buf_set_lines(
         .map(|item| {
             let l = item.as_string();
             api_line(
-                l.expect("check_string_array accepted only Strings")
+                l.expect("api_object_to_lines answers only Strings")
                     .as_bytes(),
             )
         })

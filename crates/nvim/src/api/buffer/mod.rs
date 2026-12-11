@@ -5,7 +5,6 @@ use crate::api::private::helpers::{
     buf_get_text, dict_get_value, dict_set_var, find_buffer_by_handle, normalize_index, set_mark,
     try_enter, try_leave,
 };
-use crate::api::private::validate::check_string_array;
 use crate::buffer::{buf_ensure_loaded, buf_get_changedtick, buf_meta_total, do_buffer};
 use crate::buffer_updates::{buf_updates_register, buf_updates_unregister};
 use crate::change::changed_lines;

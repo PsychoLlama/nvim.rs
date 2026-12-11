@@ -3,8 +3,11 @@
 
 #![forbid(unsafe_code)]
 
+use core::ffi::CStr;
+
 use super::{CAR, NL};
-use crate::api::private::validate::err_out_of_range;
+use crate::api::private::helpers::api_typename;
+use crate::api::private::validate::{check_string_array, err_expected, err_out_of_range};
 
 use crate::os::libc::int64_t;
 use crate::pos::MAXLNUM;
@@ -48,6 +51,44 @@ pub(crate) fn string_to_array(input: &ApiString, crlf: bool) -> Array {
         at += 1;
     }
     Array::from(items)
+}
+
+/// The lines of a `Union(String, ArrayOf(String))` parameter.
+///
+/// An Array must hold only Strings (and, with `disallow_nl`, none with a
+/// newline in it); it is answered as it is. A String is split at each NL:
+/// with `binary` an NL *separates* lines, so `"a\n"` is `["a", ""]`;
+/// without it an NL *ends* one, so a final NL is optional and `"a\n"` and
+/// `"a"` are both `["a"]`. Either way `""` is no lines at all. Unlike
+/// [`string_to_array`], a NUL in a String item stays a NUL: the callers
+/// turn it into a newline as they do for an Array's items. `what` names
+/// the parameter in the message.
+pub(crate) fn api_object_to_lines(
+    obj: &mut Object,
+    what: &CStr,
+    disallow_nl: bool,
+    binary: bool,
+) -> Result<Array, Error> {
+    if let Some(lines) = obj.as_array_mut() {
+        check_string_array(lines, what, disallow_nl)?;
+        return Ok(core::mem::replace(lines, Array::new()));
+    }
+    let Some(text) = obj.as_string() else {
+        let got = api_typename(obj.kind());
+        return Err(err_expected(what, c"String or Array", Some(got)));
+    };
+    let mut bytes = text.as_bytes();
+    if bytes.is_empty() {
+        return Ok(Array::new());
+    }
+    if !binary && bytes.last() == Some(&NL) {
+        bytes = &bytes[..bytes.len() - 1];
+    }
+    let lines = bytes.split(|&byte| byte == NL);
+    let items: Vec<Object> = lines
+        .map(|line| Object::string(ApiString::from_bytes(line)))
+        .collect();
+    Ok(Array::from(items))
 }
 
 // -- Buffer text -----------------------------------------------------------

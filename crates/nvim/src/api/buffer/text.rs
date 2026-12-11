@@ -17,6 +17,7 @@ use crate::r#move::WinValid;
 use crate::narrow::{len_as_int, len_as_integer};
 
 use super::lines::{byte_count, line_below, line_span};
+use crate::api::private::helpers::api_object_to_lines;
 use crate::normal::{set_visual_anchor, visual_active, visual_anchor, visual_mode};
 use crate::winlayer::{Buf, Win, tab_windows};
 
@@ -29,7 +30,8 @@ fn column_in(line: &[u8], col: Integer) -> Option<usize> {
 }
 
 /// Replace the text from (`start_row`, `start_col`) to (`end_row`,
-/// `end_col`) of `buf` with `replacement`'s lines.
+/// `end_col`) of `buf` with `text`: a list of lines, or a String whose NLs
+/// separate them (`"a\n"` is `["a", ""]`).
 pub fn nvim_buf_set_text(
     channel_id: uint64_t,
     buf: BufferHandle,
@@ -37,8 +39,10 @@ pub fn nvim_buf_set_text(
     start_col: Integer,
     end_row: Integer,
     end_col: Integer,
-    mut replacement: Array,
+    mut text: Object,
 ) -> Result<(), Error> {
+    let disallow_nl: bool = channel_id != VIML_INTERNAL_CALL;
+    let mut replacement = api_object_to_lines(&mut text, c"text", disallow_nl, true)?;
     if replacement.is_empty() {
         // An empty replacement deletes the range, which is the same as
         // replacing it with one empty line.
@@ -64,8 +68,6 @@ pub fn nvim_buf_set_text(
     if !(start_row <= end_row && !(end_row == start_row && start_col > end_col)) {
         return Err(Error::validation(c"'start' is higher than 'end'"));
     }
-    let disallow_nl: bool = channel_id != VIML_INTERNAL_CALL;
-    check_string_array(&replacement, c"replacement string", disallow_nl)?;
     let new_len = replacement.len();
     let old_bytes = if start_row == end_row {
         end_col - start_col
@@ -79,9 +81,9 @@ pub fn nvim_buf_set_text(
             .sum();
         at_start.len() - start_col + between + end_col + 1
     };
-    // Every item is a String: `check_string_array` above turned anything else
-    // into an error.
-    let only_strings = "check_string_array accepted only Strings";
+    // Every item is a String: `api_object_to_lines` above turned anything
+    // else into an error.
+    let only_strings = "api_object_to_lines answers only Strings";
     let first_item: ApiString = replacement[0].as_string().expect(only_strings).clone();
     let last_item: ApiString = replacement[new_len - 1]
         .as_string()

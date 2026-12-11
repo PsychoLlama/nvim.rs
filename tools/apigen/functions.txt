@@ -72,8 +72,8 @@ nvim_buf_line_count since=1
 nvim_buf_attach since=4
 nvim_buf_detach remote_only since=4
 nvim_buf_get_lines ret=ArrayOf(String) since=1
-nvim_buf_set_lines textlock_allow_cmdwin arg5=ArrayOf(String) since=1
-nvim_buf_set_text textlock_allow_cmdwin arg6=ArrayOf(String) since=7
+nvim_buf_set_lines textlock_allow_cmdwin since=1
+nvim_buf_set_text textlock_allow_cmdwin since=7
 nvim_buf_get_text ret=ArrayOf(String) since=9
 nvim_buf_get_offset since=5
 nvim_buf_get_var since=1
@@ -232,7 +232,7 @@ nvim_list_tabpages ret=ArrayOf(Tabpage) since=1
 nvim_get_current_tabpage since=1
 nvim_set_current_tabpage textlock since=1
 nvim_paste textlock_allow_cmdwin since=6
-nvim_put textlock_allow_cmdwin arg1=ArrayOf(String) since=6
+nvim_put textlock_allow_cmdwin since=6
 nvim_get_color_by_name since=1
 nvim_get_color_map since=1
 nvim_get_context since=6

@@ -10,7 +10,7 @@ use super::*;
 
 /// Insert `lines` before line `lnum`.
 pub fn buffer_insert(buffer: BufferHandle, lnum: Integer, lines: Array) -> Result<(), Error> {
-    nvim_buf_set_lines(0, buffer, lnum, lnum, true, lines)
+    nvim_buf_set_lines(0, buffer, lnum, lnum, true, Object::array(lines))
 }
 
 pub fn buffer_get_line(buffer: BufferHandle, index: Integer) -> Result<ApiString, Error> {
@@ -28,13 +28,20 @@ pub fn buffer_get_line(buffer: BufferHandle, index: Integer) -> Result<ApiString
 pub fn buffer_set_line(buffer: BufferHandle, index: Integer, line: ApiString) -> Result<(), Error> {
     let array = vec![Object::string(line)];
     let index = convert_index(index as int64_t) as Integer;
-    nvim_buf_set_lines(0, buffer, index, index + 1, true, array.into())
+    nvim_buf_set_lines(0, buffer, index, index + 1, true, Object::array(array))
 }
 
 /// Delete line `index` (the 0.1 API's numbering).
 pub fn buffer_del_line(buffer: BufferHandle, index: Integer) -> Result<(), Error> {
     let index = convert_index(index as int64_t) as Integer;
-    nvim_buf_set_lines(0, buffer, index, index + 1, true, Array::new())
+    nvim_buf_set_lines(
+        0,
+        buffer,
+        index,
+        index + 1,
+        true,
+        Object::array(Array::new()),
+    )
 }
 
 pub fn buffer_get_line_slice(
@@ -60,7 +67,7 @@ pub fn buffer_set_line_slice(
 ) -> Result<(), Error> {
     let start = (convert_index(start as int64_t) + int64_t::from(!include_start)) as Integer;
     let end = (convert_index(end as int64_t) + int64_t::from(include_end)) as Integer;
-    nvim_buf_set_lines(0, buffer, start, end, false, replacement)
+    nvim_buf_set_lines(0, buffer, start, end, false, Object::array(replacement))
 }
 
 /// The 0.1 API's one-based, inclusive line number as the modern zero-based,

@@ -287,7 +287,7 @@ pub(super) fn convert_nvim_buf_set_lines(
     if TEXTLOCK.get() != 0 || expr_map_locked() {
         return Err(expr_map_locked_error());
     }
-    let arg_5 = pop_array(stack).inspect_err(|_| *blame = Some(c"replacement"))?;
+    let arg_5 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"lines"))?;
     let arg_4 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"strict_indexing"))?;
     let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"end"))?;
     let arg_2 = pop_integer(stack).inspect_err(|_| *blame = Some(c"start"))?;
@@ -330,7 +330,7 @@ pub(super) fn convert_nvim_buf_set_text(stack: &mut Stack, blame: &mut Blame) ->
     if TEXTLOCK.get() != 0 || expr_map_locked() {
         return Err(expr_map_locked_error());
     }
-    let arg_6 = pop_array(stack).inspect_err(|_| *blame = Some(c"replacement"))?;
+    let arg_6 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"text"))?;
     let arg_5 = pop_integer(stack).inspect_err(|_| *blame = Some(c"end_col"))?;
     let arg_4 = pop_integer(stack).inspect_err(|_| *blame = Some(c"end_row"))?;
     let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"start_col"))?;

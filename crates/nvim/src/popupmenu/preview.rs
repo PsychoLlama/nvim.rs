@@ -46,7 +46,7 @@ fn pum_preview_set_text(win: Win, info: &[u8]) -> (LineNr, c_int) {
     let buf = win.buffer();
     buf.set_b_p_ma(1);
 
-    let mut lines: Vec<Object> = Vec::new();
+    let mut line_count = 0usize;
     let mut max_width = 0;
     let mut parts = info.split(|&byte| byte == b'\n').peekable();
     while let Some(line) = parts.next() {
@@ -62,11 +62,12 @@ fn pum_preview_set_text(win: Win, info: &[u8]) -> (LineNr, c_int) {
         max_width = max_width.max(win_linetabsize(win, LineNr::ZERO, line, ColNr::MAX));
         win.set_wo_wrap(save_wrap);
 
-        lines.push(Object::string(ApiString::from_bytes(line)));
+        line_count += 1;
     }
 
-    let lnum = LineNr::try_from(lines.len()).unwrap_or(LineNr::MAX);
-    let replacement = Array::from(lines);
+    let lnum = LineNr::try_from(line_count).unwrap_or(LineNr::MAX);
+    // The API splits the text the same way: a final NL ends the last line.
+    let replacement = Object::string(ApiString::from_bytes(info));
 
     // Setting the lines is the editor's own doing, not a plugin's.
     let unlocked = Allow::text_changes();

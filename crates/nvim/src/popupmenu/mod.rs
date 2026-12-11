@@ -61,8 +61,8 @@ use crate::statusline::hl_attr;
 use crate::strings::reversed_text;
 use crate::tag::state::G_DO_TAGPREVIEW;
 use crate::types::{
-    ApiString, Array, BOOL_VAR_FALSE, BOOL_VAR_TRUE, BufferHandle, Dict, Float, Handle, Integer,
-    LineNr, Object, OptInt, ScreenAttr, ScreenChar, VarNumber, WinConfig,
+    ApiString, BOOL_VAR_FALSE, BOOL_VAR_TRUE, BufferHandle, Dict, Float, Handle, Integer, LineNr,
+    Object, OptInt, ScreenAttr, ScreenChar, VarNumber, WinConfig,
 };
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{UI_CMDLINE, UI_MULTIGRID, UI_POPUPMENU, UI_WILDMENU};

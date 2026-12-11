@@ -680,7 +680,7 @@ pub(super) fn convert_nvim_put(stack: &mut Stack, blame: &mut Blame) -> Result<(
     let arg_4 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"follow"))?;
     let arg_3 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"after"))?;
     let arg_2 = pop_string(stack).inspect_err(|_| *blame = Some(c"type"))?;
-    let arg_1 = pop_array(stack).inspect_err(|_| *blame = Some(c"lines"))?;
+    let arg_1 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"lines"))?;
     let _active = ActiveState::enter(stack);
     nvim_put(arg_1, arg_2, arg_3, arg_4)?;
     Ok(())
