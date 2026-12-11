@@ -37,6 +37,7 @@ use crate::spell::{SMT_ALL, eval_soundfold, parse_spelllang};
 use crate::spellsuggest::spell_suggest_list;
 use crate::strings::{escaped_bytes, format_typvals, shellescape};
 use crate::types::ColNr;
+use crate::types::Failed;
 use crate::types::{LIST_LEN_MAY_KNOW, List, TypVal, VAR_BLOB, VAR_LIST, VAR_STRING, VarNumber};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
@@ -137,26 +138,37 @@ pub fn f_repeat(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     }
 }
 
+/// Whether repeating `slen` items `n` times keeps the result's length in
+/// an `int`; E1510 and `Err` when it does not (vim 9.2.1145). `slen` and `n` are
+/// positive.
+fn repeat_count_fits(slen: VarNumber, n: VarNumber) -> Result<(), Failed> {
+    // A division, so the product cannot overflow.
+    if n <= VarNumber::from(c_int::MAX) / slen {
+        return Ok(());
+    }
+    semsg!("E1510: Value too large: {n}");
+    Err(Failed)
+}
+
 fn repeat_list(args: &[TypVal], result: &mut TypVal, n: VarNumber) {
     let src = args[0].list_shared();
-    // The length hint is upstream's; a non-positive count contributes
-    // nothing rather than a negative capacity.
-    let hint = VarNumber::from(n > 0)
-        .saturating_mul(n)
-        .saturating_mul(VarNumber::from(list_len(args[0].list_ref().as_deref())));
-    tv_list_alloc_ret(result, isize::try_from(hint).unwrap_or(isize::MAX));
+    let slen = VarNumber::from(list_len(args[0].list_ref().as_deref()));
+    if n <= 0 || slen == 0 || repeat_count_fits(slen, n).is_err() {
+        tv_list_alloc_ret(result, 0);
+        return;
+    }
+    let total = slen * n;
+    tv_list_alloc_ret(result, isize::try_from(total).unwrap_or(isize::MAX));
     let Some(out) = result.list_shared() else {
         return;
     };
-    // Room for every item is asked for up front, as the String form does:
-    // a count no memory holds (`repeat([1, 2], v:numbermax)`) reports E342
-    // and answers the empty List, where upstream allocates item by item
-    // until `xmalloc` exits with E41.
-    let total = usize::try_from(hint).unwrap_or(usize::MAX);
+    // Within an `int` of items, but the allocator may still refuse: E342
+    // and the empty List, where upstream's `xmalloc` exits with E41.
+    let total = usize::try_from(total).unwrap_or(usize::MAX);
     if !try_reserve_items(&mut out.edit().lv_items, total) {
         return;
     }
-    for _ in 0..n.max(0) {
+    for _ in 0..n {
         list_extend(out, src, None);
     }
 }
@@ -164,20 +176,10 @@ fn repeat_list(args: &[TypVal], result: &mut TypVal, n: VarNumber) {
 fn repeat_blob(args: &[TypVal], result: &mut TypVal, n: VarNumber) {
     let src = args[0].blob_bytes();
     let mut out = blob_alloc_ret(result);
-    if src.is_empty() || n <= 0 {
+    if src.is_empty() || n <= 0 || repeat_count_fits(len_as_integer(src.len()), n).is_err() {
         return;
     }
-    // Upstream computes the total in `int`; a product that does not fit
-    // reads as non-positive and the repeat is dropped. One past even a
-    // `Number` (`repeat(0z01, v:numbermax)`) is dropped too.
-    let Some(len) = len_as_integer(src.len()).checked_mul(n) else {
-        return;
-    };
-    let len = number_as_int(len);
-    if len <= 0 {
-        return;
-    }
-    let len = usize::try_from(len).expect("a positive length");
+    let len = src.len() * usize::try_from(n).expect("a positive count");
     for room in out.claim(len).chunks_mut(src.len()) {
         room.copy_from_slice(&src[..room.len()]);
     }
@@ -191,21 +193,12 @@ fn repeat_string(args: &[TypVal], result: &mut TypVal, n: VarNumber) {
     }
     let p = numbuf.bytes(&args[0]);
     let slen = p.len();
-    if slen == 0 {
+    if slen == 0 || repeat_count_fits(len_as_integer(slen), n).is_err() {
         return;
     }
-    // Upstream's overflow guard, in `size_t` as upstream writes it: a
-    // product that wrapped does not divide back to the source length.
-    // `n` is positive here; a count past the address space is the
-    // overflow the guard below refuses.
-    let n = usize::try_from(n).unwrap_or(usize::MAX);
-    let len = slen.wrapping_mul(n);
-    if len.wrapping_div(n) != slen {
-        return;
-    }
-    // A product that fits is asked for in earnest. One the allocator
-    // refuses (`repeat('ab', v:numbermax)`) reports E342 and answers the
-    // null String, where upstream's `xmallocz` exits with E41.
+    let len = slen * usize::try_from(n).expect("a positive count");
+    // The allocator may still refuse: E342 and the null String, where
+    // upstream's `xmallocz` exits with E41.
     let mut out = Vec::new();
     if !try_grow_zeroed(&mut out, len) {
         return;

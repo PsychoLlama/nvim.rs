@@ -329,21 +329,36 @@ pub fn f_range(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
         semsg!("E726: Stride is zero");
         return;
     }
-    // Wrapping throughout: these are C `VarNumber` expressions, the
-    // extremes are reachable from vimscript, and upstream wraps rather than
-    // trapping.
-    let past_end = if stride > 0 {
-        end.wrapping_add(1) < start
-    } else {
-        end.wrapping_sub(1) > start
-    };
-    if past_end {
-        semsg!("E727: Start past end");
+    if core::ffi::c_int::try_from(stride).is_err() {
+        semsg!("E1510: Value too large: {stride}");
         return;
     }
-    // The length is upstream's estimate and only preallocates.
-    let hint = end.wrapping_sub(start) / stride;
-    let hint = isize::try_from(hint).unwrap_or(isize::MAX);
+    // The span is taken unsigned so the whole Number range neither wraps
+    // nor reads as past the end (vim 9.2.1037).
+    let backwards = if stride > 0 { end < start } else { end > start };
+    let len: u64 = if backwards {
+        // One step before the start gives an empty list, further is an error.
+        let back = if stride > 0 {
+            start.abs_diff(end)
+        } else {
+            end.abs_diff(start)
+        };
+        if back > 1 {
+            semsg!("E727: Start past end");
+            return;
+        }
+        0
+    } else {
+        let count = start.abs_diff(end) / stride.unsigned_abs();
+        // The number of items is `count + 1` and must fit in an int.
+        if count >= core::ffi::c_int::MAX.unsigned_abs().into() {
+            let items = count.saturating_add(1);
+            semsg!("E1510: Value too large: {items}");
+            return;
+        }
+        count + 1
+    };
+    let hint = isize::try_from(len).expect("fewer items than an int holds");
     let mut list = tv_list_alloc_ret(result, hint);
     while if stride > 0 {
         start <= end
