@@ -164,7 +164,7 @@ const fn named_win_local(name: &'static CStr, event: AutoEvent) -> EventName {
 /// Every autocommand event's name, sorted by lower-cased name -- the order
 /// `gen_events.lua` numbers the `AutoEvent` enum in, so a row's index *is*
 /// its event number, and the order the name lookup binary searches.
-pub static EVENT_NAMES: [EventName; 145] = [
+pub static EVENT_NAMES: [EventName; 144] = [
     named_win_local(c"BufAdd", AutoEvent::BufAdd),
     named_win_local(c"BufCreate", AutoEvent::BufAdd),
     named_win_local(c"BufDelete", AutoEvent::BufDelete),
@@ -173,7 +173,6 @@ pub static EVENT_NAMES: [EventName; 145] = [
     named_win_local(c"BufFilePre", AutoEvent::BufFilePre),
     named_win_local(c"BufHidden", AutoEvent::BufHidden),
     named_win_local(c"BufLeave", AutoEvent::BufLeave),
-    named_win_local(c"BufModifiedSet", AutoEvent::BufModifiedSet),
     named_win_local(c"BufNew", AutoEvent::BufNew),
     named_win_local(c"BufNewFile", AutoEvent::BufNewFile),
     named_win_local(c"BufRead", AutoEvent::BufReadPost),

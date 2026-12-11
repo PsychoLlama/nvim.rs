@@ -10,7 +10,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::autocmd::fire_autocmds;
+use crate::autocmd::{aucmd_defer_modified, fire_autocmds};
 use core::ffi::{CStr, c_int};
 
 use super::*;
@@ -132,12 +132,15 @@ pub fn changed(buffer: Buf) {
 ///
 /// Safe: [`Buf`] carries the only promise this needs, that the buffer is live.
 pub fn changed_internal(buffer: Buf) {
+    let was_changed = buffer.b_changed() != 0;
     buffer.set_b_changed(c_int::from(true));
-    buffer.set_b_changed_invalid(true);
     ml_setflags(buffer);
     redraw_buf_status_later(buffer);
     REDRAW_TABLINE.set(true);
     NEED_MAKETITLE.set(true);
+    if !was_changed {
+        aucmd_defer_modified(buffer, true);
+    }
 }
 
 /// Note that `buffer` is no longer modified -- `:w`, `:e!`, and undoing back to
@@ -154,8 +157,8 @@ pub fn changed_internal(buffer: Buf) {
 /// but nothing here reads the buffer after it.
 pub fn unchanged(buffer: Buf, ff: bool, always_inc_changedtick: bool) {
     if buffer.b_changed() != 0 || (ff && file_ff_differs(buffer, false)) {
+        let was_changed = buffer.b_changed() != 0;
         buffer.set_b_changed(c_int::from(false));
-        buffer.set_b_changed_invalid(true);
         ml_setflags(buffer);
         if ff {
             save_file_ff(buffer);
@@ -164,6 +167,9 @@ pub fn unchanged(buffer: Buf, ff: bool, always_inc_changedtick: bool) {
         REDRAW_TABLINE.set(true);
         NEED_MAKETITLE.set(true);
         buf_inc_changedtick(buffer);
+        if was_changed {
+            aucmd_defer_modified(buffer, false);
+        }
     } else if always_inc_changedtick {
         buf_inc_changedtick(buffer);
     }

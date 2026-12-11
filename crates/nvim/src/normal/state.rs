@@ -492,16 +492,6 @@ fn normal_check_text_changed() {
     }
 }
 
-fn normal_check_buffer_modified() {
-    if !FINISH_OP.get()
-        && has_event(AutoEvent::BufModifiedSet)
-        && Buf::current().b_changed_invalid()
-    {
-        fire_on_curbuf(AutoEvent::BufModifiedSet);
-        Buf::current().set_b_changed_invalid(false);
-    }
-}
-
 fn normal_check_safe_state() {
     may_trigger_safestate(!op_pending() && RESTART_EDIT.get().is_nul());
 }
@@ -576,7 +566,6 @@ pub(crate) fn normal_check(ns: &mut NormalState) -> Step {
         normal_check_cursor_moved();
         normal_check_text_changed();
         normal_check_window_scrolled();
-        normal_check_buffer_modified();
         normal_check_safe_state();
         if TabPage::current().tp_diff_update() != 0 || TabPage::current().tp_diff_invalid() != 0 {
             diff_update(None);

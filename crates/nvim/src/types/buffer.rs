@@ -438,7 +438,6 @@ pub struct Buffer {
     pub file_id_valid: bool,
     pub file_id: FileID,
     pub b_changed: ::core::ffi::c_int,
-    pub b_changed_invalid: bool,
     /// `b:changedtick`'s counter. The `b:` dictionary holds an item of its
     /// own under that key, which [`buf_set_changedtick`](crate::buffer::buf_set_changedtick) keeps equal to it.
     pub b_changedtick: VarNumber,

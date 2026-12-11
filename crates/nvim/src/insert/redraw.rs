@@ -117,17 +117,6 @@ pub(crate) fn ins_redraw(ready: bool) {
         may_trigger_win_scrolled_resized();
     }
 
-    // BufModified, if b_changed_invalid is set.
-    if ready
-        && has_event(AutoEvent::BufModifiedSet)
-        && Buf::current().b_changed_invalid()
-        && !pum_visible()
-    {
-        let __hoisted_0 = Buf::current_or_none();
-        apply_autocmds(AutoEvent::BufModifiedSet, None, None, false, __hoisted_0);
-        Buf::current().set_b_changed_invalid(false);
-    }
-
     // SafeState, if nothing is pending.
     may_trigger_safestate(ready && !ins_compl_active() && !pum_visible());
 

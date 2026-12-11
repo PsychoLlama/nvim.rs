@@ -33,7 +33,7 @@ use crate::undo::NO_LOCAL_UNDOLEVEL;
 use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
 
-use crate::autocmd::{do_filetype_autocmd, fire_autocmds_for};
+use crate::autocmd::{aucmd_defer_modified, do_filetype_autocmd, fire_autocmds_for};
 use crate::drawscreen::{UPD_NOT_VALID, comp_col, redraw_all_later};
 use crate::eval::vars::{
     reset_v_option_vars, set_vim_var_string, set_vim_var_tv, with_vim_var_str,
@@ -51,8 +51,8 @@ use crate::ui::state::T_COLORS;
 use crate::option::defs::{OptError, OptIndex, OptSet, OptVal, OptionSetFlags, VimOption};
 use crate::options::{
     OPT_AUTOCOMPLETE, OPT_AUTOREAD, OPT_FILETYPE, OPT_FORMATLISTPAT, OPT_FSYNC, OPT_INVALID,
-    OPT_MOUSE, OPT_SCROLLOFF, OPT_SCROLLOFFPAD, OPT_SIDESCROLLOFF, OPT_SPELLLANG, OPT_SYNTAX,
-    OPT_UNDOLEVELS, OPT_WINBAR, OPTION_TABLE, find_option_index,
+    OPT_MODIFIED, OPT_MOUSE, OPT_SCROLLOFF, OPT_SCROLLOFFPAD, OPT_SIDESCROLLOFF, OPT_SPELLLANG,
+    OPT_SYNTAX, OPT_UNDOLEVELS, OPT_WINBAR, OPTION_TABLE, find_option_index,
 };
 use crate::optionstr::{check_illegal_path_names, opt_strings_check};
 use crate::os::libc::uint32_t;
@@ -105,11 +105,32 @@ pub(crate) fn set_option_sctx(
     }
 }
 
-/// Fire the `OptionSet` autocommand for an option that has just changed.
+/// Fire `OptionSet` for an option that has just changed. 'modified' is
+/// queued instead (see [`aucmd_defer_modified`]), like every other change
+/// of that flag.
+fn apply_optionset_autocmd(
+    opt_idx: OptIndex,
+    opt_flags: OptionSetFlags,
+    oldval: OptVal,
+    oldval_g: OptVal,
+    oldval_l: OptVal,
+    newval: OptVal,
+) {
+    if starting.get() != 0 {
+        return;
+    }
+    if opt_idx == OPT_MODIFIED {
+        aucmd_defer_modified(Buf::current(), newval.as_boolean().unwrap_or(false));
+        return;
+    }
+    apply_optionset_autocmd_now(opt_idx, opt_flags, oldval, oldval_g, oldval_l, newval);
+}
+
+/// Fire the `OptionSet` autocommand now, not queued.
 ///
 /// The `v:option_*` variables it reads are also the re-entrancy guard: a
 /// non-empty `v:option_type` means we are already inside one of these.
-fn apply_optionset_autocmd(
+pub(crate) fn apply_optionset_autocmd_now(
     opt_idx: OptIndex,
     opt_flags: OptionSetFlags,
     oldval: OptVal,

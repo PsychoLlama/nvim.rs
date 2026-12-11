@@ -12,17 +12,22 @@
 
 use super::*;
 use crate::buffer::BufRef;
+use crate::buffer::buf_is_nofile;
 use crate::charset::skip;
 use crate::context::{CtxSwitch, CtxSwitchFlags, is_ctx_win};
 use crate::drawscreen::NO_SCREEN;
+use crate::eval::vars::with_vim_var_str;
 use crate::guard::Depth;
 use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
+use crate::option::apply_optionset_autocmd_now;
 use crate::option::defs::OptionSetFlags;
+use crate::options::OPT_MODIFIED;
 use crate::optionstr::OptString;
 use crate::smsg;
 use crate::types::Failed;
 use crate::types::TypVal;
+use crate::types::Vv;
 use crate::winlayer::Win;
 use crate::winlayer::{Buf, buffers};
 use eventloop::queue::{put_job_in, put_job_on_main_loop};
@@ -217,6 +222,47 @@ fn deferred_event(
     );
     switch.restore();
     restore_v_event(v_event, &mut save_v_event);
+}
+
+/// Queue `OptionSet` for 'modified' on `buffer`, which just became
+/// modified (`new_val`) or unmodified.
+///
+/// Deferred because the flag flips deep inside editing -- `changed()`,
+/// `unchanged()`, a write of some other buffer -- where user code must not
+/// run. Skipped when nothing listens, for an unlisted "nofile" buffer (a
+/// plugin's scratch space), and inside another `OptionSet`.
+pub(crate) fn aucmd_defer_modified(buffer: Buf, new_val: bool) {
+    if !has_event(AutoEvent::OptionSet)
+        || (buf_is_nofile(Some(buffer)) && buffer.b_p_bl() == 0)
+        || !with_vim_var_str(Vv::OptionType, CStr::is_empty)
+    {
+        return;
+    }
+    let handle: BufferHandle = buffer.handle();
+    put_job_in(
+        &DEFERRED_EVENTS,
+        Box::new(move || deferred_optionset_modified(handle, new_val)),
+    );
+}
+
+/// Run a queued [`aucmd_defer_modified`] event in its buffer, if the
+/// buffer is still there.
+fn deferred_optionset_modified(handle: BufferHandle, new_val: bool) {
+    let Some(buf) = find_buffer_by_handle(handle).unwrap_or_default() else {
+        return;
+    };
+    let old = OptVal::Boolean(Some(!new_val));
+    let new = OptVal::Boolean(Some(new_val));
+    let switch = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
+    apply_optionset_autocmd_now(
+        OPT_MODIFIED,
+        OptionSetFlags::LOCAL,
+        old.clone(),
+        old.clone(),
+        old,
+        new,
+    );
+    switch.restore();
 }
 
 /// Fire `TermResponse` with the terminal's reply in `v:event.sequence`.

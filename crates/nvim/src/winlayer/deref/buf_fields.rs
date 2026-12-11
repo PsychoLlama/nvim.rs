@@ -24,7 +24,6 @@ slot_fields! {
         b_ro_locked, set_b_ro_locked: c_int;
         file_id_valid, set_file_id_valid: bool;
         b_changed, set_b_changed: c_int;
-        b_changed_invalid, set_b_changed_invalid: bool;
         b_changedtick, set_b_changedtick: VarNumber;
         b_last_changedtick, set_b_last_changedtick: VarNumber;
         b_last_changedtick_i, set_b_last_changedtick_i: VarNumber;
