@@ -435,6 +435,16 @@ fn write_to(id: uint64_t, buffer: SharedBuffer, rpc_only: bool) -> bool {
 /// Feeds an internal channel's own message back through its decoder, and
 /// drops the reference [`channel_write`] took.
 fn internal_read(id: uint64_t, buffer: &SharedBuffer) {
+    // A decoder that refused the stream reads nothing more: a self-attached
+    // UI keeps writing redraws into a channel that is already closing.
+    let refused = with_channel(id, |chan| {
+        chan.rpc.unpacker.as_ref().is_none_or(|u| u.state < 0)
+    })
+    .unwrap_or(true);
+    if refused {
+        channel_decref(id);
+        return;
+    }
     let left = parse_msgpack(id, buffer.bytes());
     // The peer is this process, so a message it could not finish decoding is
     // a bug here rather than a protocol violation.

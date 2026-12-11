@@ -131,8 +131,8 @@ pub(super) fn unpacker_parse_redraw(u: &mut Unpacker, input: &mut &[u8]) -> bool
         Ok(done) => done,
         Err(Halt::Incomplete) => false,
         Err(Halt::Invalid) => {
-            // Said, so the channel closes with a reason (upstream's is empty).
-            u.unpack_error = Error::validation(c"failed to decode redraw event");
+            // Said, so the channel closes with a reason (#42220).
+            u.unpack_error = Error::validation(c"failed to parse redraw event");
             u.state = protocol::INVALID;
             false
         }
