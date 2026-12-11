@@ -518,8 +518,9 @@ pub(crate) fn ins_compl_next(
                 ins_compl_preinsert_longest() && shown_match().is_some_and(MatchId::is_original);
             ins_compl_insert(compl_preinsert || preinsert_longest, preinsert_longest);
         } else {
-            debug_assert!(!compl_leader().is_unset());
-            ins_compl_insert_text(untyped_part(&compl_leader().to_vec()));
+            // Rebuilding the popup menu may have cleared the leader (#43132):
+            // the original text stands in for it.
+            ins_compl_insert_text(untyped_part(&ins_compl_leader_str().to_vec()));
         }
         // C's `strequal(COMPL_SHOWN_MATCH->cp_str.data, compl_orig_text.data)`.
         let orig = compl_orig_text();
