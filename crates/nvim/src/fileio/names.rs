@@ -31,11 +31,7 @@ use crate::winlayer::buffers;
 pub fn shorten_buf_fname(buffer: Buf, dirname: &[u8], force: bool) {
     if buffer.read().name.is_unnamed()
         || buf_is_nofilename(Some(buffer))
-        || buffer
-            .read()
-            .name
-            .shown()
-            .is_some_and(|shown| path_with_url(shown) != 0)
+        || buffer.read().name.shown().is_some_and(path_with_url)
         || !(force || buffer.read().name.short().is_none_or(path_is_absolute))
     {
         return;

@@ -158,7 +158,7 @@ fn find_without_path(
     rel_fname: Option<&CStr>,
     suffixes: &[u8],
 ) -> Option<XString> {
-    if path_with_url(name.as_cstr()) != 0 {
+    if path_with_url(name.as_cstr()) {
         return Some(name.clone());
     }
 
@@ -301,7 +301,7 @@ impl PathWalk {
     ) -> Option<XString> {
         // Do not attempt to search "relative" to a URL. #6009
         self.rel_fname = rel_fname
-            .filter(|rel| path_with_url(rel) == 0)
+            .filter(|rel| !path_with_url(rel))
             .map(XString::from_cstr);
         self.find_what = find_what;
         if name.is_empty() {

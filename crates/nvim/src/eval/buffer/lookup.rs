@@ -26,7 +26,7 @@ pub fn find_buffer(avar: &TypVal) -> Option<Buf> {
             // literally instead.
             buffers().find(|b| {
                 b.read().name.shown().is_some_and(|shown| {
-                    (path_with_url(shown) != 0 || buf_is_nofilename(Some(*b))) && shown == name
+                    (path_with_url(shown) || buf_is_nofilename(Some(*b))) && shown == name
                 })
             })
         }

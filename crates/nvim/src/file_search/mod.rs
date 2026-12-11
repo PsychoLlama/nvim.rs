@@ -422,7 +422,7 @@ impl FindContext {
 
         // Expand wildcards like "*" and "$VAR". If the path is a URL
         // don't try this.
-        let files = if path_with_url(file_path.as_cstr()) != 0 {
+        let files = if path_with_url(file_path.as_cstr()) {
             FileList::of_one(file_path.bytes())
         } else {
             let mut patterns = vec![file_path.as_cstr()];
@@ -458,7 +458,7 @@ impl FindContext {
         let files = frame.files();
         for i in frame.files_cur..files.len() {
             let dir = files.get(i);
-            if path_with_url(dir.as_cstr()) == 0 && !dir_exists(dir.as_cstr()) {
+            if !path_with_url(dir.as_cstr()) && !dir_exists(dir.as_cstr()) {
                 continue; // not a directory
             }
             // Prepare the filename to be checked for existence below.
@@ -476,14 +476,14 @@ impl FindContext {
             let stem = file_path.len;
             let mut suffixes = option_parts(suffixes);
             loop {
-                let exists = path_with_url(file_path.as_cstr()) != 0
+                let exists = path_with_url(file_path.as_cstr())
                     || (path_exists(file_path.as_cstr())
                         && (self.find_what == FINDFILE_BOTH
                             || (self.find_what == FINDFILE_DIR)
                                 == dir_exists(file_path.as_cstr())));
                 // If the file exists and we didn't already find it.
                 if exists && self.visited.current().add(file_path.bytes(), b"") {
-                    if path_with_url(file_path.as_cstr()) == 0 {
+                    if !path_with_url(file_path.as_cstr()) {
                         file_path.len = simplify_filename(&mut file_path.buf);
                     }
                     self.shorten(file_path);

@@ -102,11 +102,10 @@ pub(crate) fn file_name_at_cursor(
     )
 }
 
-/// Is the `":/"` (or `":\"`) that separates a URL's scheme from its path at
+/// Is the `":/"` that separates a URL's scheme from its path at
 /// `line[at]`? [`path_is_url`] over a line.
 fn url_at(line: &[u8], at: usize) -> bool {
-    let rest = line.get(at..).unwrap_or_default();
-    rest.starts_with(b":/") || rest.starts_with(b":\\")
+    line.get(at..).unwrap_or_default().starts_with(b":/")
 }
 
 /// Where the file name around `line[col]` starts, or `None` when the rest of

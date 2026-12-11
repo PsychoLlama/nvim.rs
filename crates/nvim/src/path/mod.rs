@@ -103,8 +103,6 @@ pub const BOTH_FILES_MISSING: FileComparison = 4;
 pub const DIFFERENT_FILES: FileComparison = 2;
 /// `path_full_compare` result bit meaning "the same file".
 pub const EQUAL_FILES: FileComparison = 1;
-pub const URL_BACKSLASH: c_int = 2;
-pub const URL_SLASH: c_int = 1;
 pub const MAXSUFLEN: c_int = 30;
 
 /// The full path of `fname`, in a string the caller owns — or a copy of
@@ -375,7 +373,7 @@ pub fn vim_full_name(fname: &CStr, len: usize, force: bool) -> Result<Vec<u8>, V
     if name.len() > len.saturating_sub(1) {
         return Err(truncated(name, len).to_vec());
     }
-    if path_with_url(fname) != 0 {
+    if path_with_url(fname) {
         return Ok(name.to_vec());
     }
     // Something failed: use the file name.

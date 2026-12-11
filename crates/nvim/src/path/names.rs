@@ -182,29 +182,19 @@ pub fn path_has_drive_letter(p: &[u8]) -> bool {
 }
 
 /// Is the `":/"` that separates a URL's scheme from its path at `p`?
-///
-/// Answers [`URL_SLASH`] for `":/"` and [`URL_BACKSLASH`] for `":\\"`, which
-/// MS Internet Explorer accepts, and zero otherwise.
-pub fn path_is_url(p: &CStr) -> c_int {
-    let p = p.to_bytes();
-    if p.starts_with(b":/") {
-        URL_SLASH
-    } else if p.starts_with(br":\\") {
-        URL_BACKSLASH
-    } else {
-        0
-    }
+pub fn path_is_url(p: &CStr) -> bool {
+    p.to_bytes().starts_with(b":/")
 }
 
-/// Does `fname` start with `"name:/"` or `"name:\\"`?
-///
-/// Answers what [`path_is_url`] does for the separator it found, or zero.
-pub fn path_with_url(fname: &CStr) -> c_int {
+/// Is `fname` a URL rather than a file path? `"deno:/a"` and
+/// `"fugitive:///a"` are; `"C:/a"` (a drive letter) and `"mailto:a"` are
+/// not.
+pub fn path_with_url(fname: &CStr) -> bool {
     let bytes = fname.to_bytes();
     // A scheme starts with a letter — and a Windows drive letter, which
     // also does, is not a scheme.
     if !bytes.first().is_some_and(u8::is_ascii_alphabetic) || path_has_drive_letter(bytes) {
-        return 0;
+        return false;
     }
     // The rest of the scheme is what RFC 3986 allows, and may not end in
     // a `+`, `-` or `.`.
@@ -213,7 +203,7 @@ pub fn path_with_url(fname: &CStr) -> c_int {
         .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')))
         .unwrap_or(bytes.len() - 1);
     if matches!(bytes[end - 1], b'+' | b'-' | b'.') {
-        return 0;
+        return false;
     }
     path_is_url(cstr::suffix(fname, end))
 }
@@ -230,7 +220,7 @@ pub fn path_with_extension(path: &CStr, extension: &CStr) -> bool {
 
 /// Is `name` a full (absolute) path name, or a URL?
 pub fn vim_is_abs_name(name: &CStr) -> bool {
-    path_with_url(name) != 0 || path_is_absolute(name)
+    path_with_url(name) || path_is_absolute(name)
 }
 
 /// Is `at` just past a path separator in `name`?

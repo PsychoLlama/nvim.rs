@@ -463,19 +463,17 @@ fn an_extension_matches_case_insensitively_only_when_the_option_says_so() {
 }
 
 /// A name is a URL when it starts with a scheme: letters, then any of
-/// letters, digits, `+`, `-` and `.`, then a colon and a separator. The
-/// answer says which separator, so a single-letter scheme — a Windows drive
-/// letter — is deliberately not one.
+/// letters, digits, `+`, `-` and `.`, then `:/`. A backslash separator
+/// does not make one (upstream 5a37eb7a49), and a single-letter scheme -- a
+/// Windows drive letter -- is deliberately not one.
 #[test]
-fn a_scheme_makes_a_name_a_url_and_says_which_separator_follows_it() {
+fn a_scheme_and_a_slash_make_a_name_a_url() {
     let _sandbox = Sandbox::dir("path-url");
     let url = |s: &str| path_with_url(&cstr(s));
     /// Not a URL.
-    const NO: c_int = 0;
-    /// A URL written with forward slashes.
-    const SLASH: c_int = 1;
-    /// A URL written with backslashes.
-    const BACKSLASH: c_int = 2;
+    const NO: bool = false;
+    /// A URL.
+    const SLASH: bool = true;
 
     for scheme in [
         "test",
@@ -488,8 +486,8 @@ fn a_scheme_makes_a_name_a_url_and_says_which_separator_follows_it() {
         assert_eq!(url(&format!("{scheme}://xyz/foo/b0")), SLASH, "{scheme}");
         assert_eq!(
             url(&format!("{scheme}:\\\\xyz\\foo\\b0")),
-            BACKSLASH,
-            "{scheme}"
+            NO,
+            "{scheme}: a backslash is not a URL's separator"
         );
     }
 

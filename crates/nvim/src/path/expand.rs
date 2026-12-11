@@ -84,7 +84,7 @@ pub(crate) fn expand_path_option(curdir: &[u8], path_option: &[u8]) -> Vec<XStri
         } else if buf.is_empty() {
             // Relative to the current directory.
             buf = cstr::until_nul(curdir).to_vec();
-        } else if path_with_url(&cstr::owned(&buf)) != 0 {
+        } else if path_with_url(&cstr::owned(&buf)) {
             continue; // a URL can't be used here
         } else if !path_is_absolute(&cstr::owned(&buf)) {
             // Expand a relative path to its full equivalent.

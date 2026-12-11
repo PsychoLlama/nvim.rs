@@ -131,7 +131,7 @@ impl VisitedList {
         let fname = Name::from_bytes(fname);
         // For a URL we only compare the name, otherwise the
         // device/inode.
-        let url = path_with_url(fname.as_cstr()) != 0;
+        let url = path_with_url(fname.as_cstr());
         let id = if url {
             None
         } else {
