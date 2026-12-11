@@ -58,7 +58,7 @@ use crate::optionstr::{check_illegal_path_names, opt_strings_check};
 use crate::os::libc::uint32_t;
 use crate::types::{ApiString, ScriptCtx, ScriptId, Vv};
 use crate::ui::ui_call_option_set;
-use crate::window::set_winbar;
+use crate::window::{set_winbar, set_winbar_all};
 
 use super::{
     OPT_FLAG_CURSWANT, OPT_FLAG_HL_ONLY, OPT_FLAG_REDR_ALL, OPT_FLAG_SECURE, OPT_FLAG_UI_OPTION,
@@ -383,14 +383,20 @@ fn did_set_option(
     }
 
     // The autocommands go last, once every flag they might read is set.
+    // Only a change to the current buffer's own value fires them: the
+    // global value a `:setglobal` writes describes no buffer yet.
+    let sets_current_value = || varp == get_varp_scope(opt_idx, OptionSetFlags::LOCAL);
     match opt_idx {
-        OPT_SYNTAX => do_syntax_autocmd(Buf::current(), value_changed),
+        OPT_SYNTAX if sets_current_value() => do_syntax_autocmd(Buf::current(), value_changed),
         // A modeline only forces the FileType autocommand when the
         // filetype really changed.
-        OPT_FILETYPE if !opt_flags.has(OptionSetFlags::MODELINE) || value_changed => {
+        OPT_FILETYPE
+            if sets_current_value()
+                && (!opt_flags.has(OptionSetFlags::MODELINE) || value_changed) =>
+        {
             do_filetype_autocmd(Buf::current(), value_changed);
         }
-        OPT_SPELLLANG => do_spelllang_source(Win::current()),
+        OPT_SPELLLANG if sets_current_value() => do_spelllang_source(Win::current()),
         _ => {}
     }
 
@@ -403,6 +409,8 @@ fn did_set_option(
         OPT_FORMATLISTPAT if Win::current().w_briopt_list() != 0 => {
             redraw_all_later(UPD_NOT_VALID);
         }
+        // The global value reaches every tab page's windows.
+        OPT_WINBAR if varp == option_var(opt_idx) => set_winbar_all(true),
         OPT_WINBAR => set_winbar(true),
         _ => {}
     }

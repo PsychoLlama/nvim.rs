@@ -20,6 +20,7 @@ use core::ffi::c_int;
 use super::arith::NextCurwin;
 use super::*;
 use crate::buffer::{buf_is_help, current_buf};
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::decoration::decor_conceal_line;
 use crate::drawscreen::state::{CMDLINE_ROW, REDRAW_CMDLINE};
 use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, comp_col};
@@ -668,10 +669,36 @@ pub(crate) fn set_winbar_win(
 }
 
 pub fn set_winbar(make_room: bool) {
+    set_winbar_curtab(make_room, true);
+}
+
+/// Add or remove the window bars of the current tab page's windows; stops
+/// at the first window that cannot make room for one.
+fn set_winbar_curtab(make_room: bool, valid_cursor: bool) {
     for wp in windows() {
-        if set_winbar_win(wp, make_room, true) == Err(WinbarRefused::NoRoom) {
+        if set_winbar_win(wp, make_room, valid_cursor) == Err(WinbarRefused::NoRoom) {
             break;
         }
+    }
+}
+
+/// [`set_winbar`] for every tab page: the global 'winbar' changed, and a
+/// hidden tab page must not keep a stale winbar height.
+pub(crate) fn set_winbar_all(make_room: bool) {
+    set_winbar_curtab(make_room, true);
+    let current = TabPage::current();
+    for tab in tabs().filter(|&tab| tab != current).collect::<Vec<_>>() {
+        let Some(win) = tab.current_window() else {
+            continue;
+        };
+        // A no-display switch makes the hidden tab's frame and windows the
+        // current ones without drawing or firing anything.
+        let flags = CtxSwitchFlags::NO_EVENTS | CtxSwitchFlags::NO_DISPLAY;
+        let (switch, entered) = CtxSwitch::to_win(win, Some(tab), flags);
+        if entered {
+            set_winbar_curtab(make_room, false);
+        }
+        switch.restore();
     }
 }
 
