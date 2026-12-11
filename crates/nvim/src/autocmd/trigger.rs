@@ -87,6 +87,8 @@ pub fn do_doautocmd(
             Buf::current_or_none(),
             None,
             None,
+            None,
+            false,
         );
         if ran {
             nothing_done = false;
@@ -209,6 +211,8 @@ fn deferred_event(
     }
     v_event.edit().set_keys_readonly();
 
+    // `ev.win` is the window current before the switch may make another.
+    let win = Win::current_or_none();
     let switch = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
     apply_autocmds_group(
         event,
@@ -217,8 +221,10 @@ fn deferred_event(
         false,
         group,
         Some(buf),
+        win,
         None,
         data.as_ref(),
+        false,
     );
     switch.restore();
     restore_v_event(v_event, &mut save_v_event);
@@ -266,9 +272,12 @@ fn deferred_optionset_modified(handle: BufferHandle, new_val: bool) {
 }
 
 /// Fire `TermResponse` with the terminal's reply in `v:event.sequence`.
-pub fn do_termresponse_autocmd(sequence: ApiString) {
-    let mut data = DictBuf::<1>::new();
-    let event_data = data.insert(c"sequence", Object::string(sequence)).object();
+pub fn do_termresponse_autocmd(sequence: ApiString, channel_id: u64) {
+    let mut data = DictBuf::<2>::new();
+    data.insert(c"sequence", Object::string(sequence));
+    // A channel id fits an Integer: ids count up from 1.
+    let chan = Integer::try_from(channel_id).expect("a channel id fits an Integer");
+    let event_data = data.insert(c"chan", Object::integer(chan)).object();
     apply_autocmds_group(
         AutoEvent::TermResponse,
         None,
@@ -277,9 +286,12 @@ pub fn do_termresponse_autocmd(sequence: ApiString) {
         AUGROUP_ALL,
         None,
         None,
+        None,
         Some(&event_data),
+        false,
     );
     TERMRESPONSE_CHANGED.set(true);
+    TERMRESPONSE_CHAN_ID.set(channel_id);
 }
 
 /// Fire `VimSuspend`/`VimResume`, at most once per suspension.

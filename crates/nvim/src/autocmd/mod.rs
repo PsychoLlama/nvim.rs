@@ -16,10 +16,10 @@ use crate::autocmd::defs::{AutoCmd, AutoPat, AutoPatCmd, EventCmds};
 use crate::autocmd::state::{
     ACTIVE_WALK_BUFNRS, AU_NEED_CLEAN, AUTOCMD_BLOCKED, AUTOCMD_BUFNR, AUTOCMD_BUSY, AUTOCMD_FNAME,
     AUTOCMD_FNAME_FULL, AUTOCMD_INCLUDE_GROUPS, AUTOCMD_MATCH, AUTOCMD_NESTED, AUTOCMD_NESTING,
-    AUTOCMD_NO_ENTER, AUTOCMD_NO_LEAVE, CURRENT_AUGROUP, DEFERRED_EVENTS, DID_CURSORHOLD,
-    FILECHANGESHELL_BUSY, FOCUSGAINED_BUSY, FOCUSGAINED_LAST_TIME, FT_RECURSIVE, LAST_CURSORMOVED,
-    LAST_CURSORMOVED_WIN, MAP_AUGROUP_ID_TO_NAME, MAP_AUGROUP_NAME_TO_ID, NEXT_AUGROUP_ID,
-    PENDING_VIMRESUME, TERMRESPONSE_CHANGED, UIENTER_BUSY,
+    AUTOCMD_NO_ENTER, AUTOCMD_NO_LEAVE, AUTOCMD_WINID, CURRENT_AUGROUP, DEFERRED_EVENTS,
+    DID_CURSORHOLD, FILECHANGESHELL_BUSY, FOCUSGAINED_BUSY, FOCUSGAINED_LAST_TIME, FT_RECURSIVE,
+    LAST_CURSORMOVED, LAST_CURSORMOVED_WIN, MAP_AUGROUP_ID_TO_NAME, MAP_AUGROUP_NAME_TO_ID,
+    NEXT_AUGROUP_ID, PENDING_VIMRESUME, TERMRESPONSE_CHAN_ID, TERMRESPONSE_CHANGED, UIENTER_BUSY,
 };
 use crate::buffer::{do_modelines, find_buf};
 use crate::cmdexpand::defs::Expand;
@@ -53,9 +53,9 @@ use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{int64_t, uint64_t};
 use crate::os::time::os_now;
-use crate::path::{full_name_save, path_fnamecmp, path_tail};
+use crate::path::{full_name_save, path_tail};
 use crate::profile::{prof_child_enter, prof_child_exit};
-use crate::regexp::{RE_MAGIC, vim_regcomp};
+use crate::regexp::{RE_MAGIC, RE_NOBREAK, vim_regcomp};
 use crate::runtime::state::CURRENT_SCTX;
 use crate::runtime::{estack_pop, estack_push};
 use crate::search::{restore_search_patterns, save_search_patterns};

@@ -47,6 +47,9 @@ state_record! {
     pub(crate) AUTOCMD_FNAME: Option<XString> = None;
     pub(crate) AUTOCMD_FNAME_FULL: bool = false;
     pub(crate) AUTOCMD_BUFNR: c_int = 0;
+    /// The window a Lua handler is told as `ev.win`: only the handler
+    /// call reads it.
+    pub(super) AUTOCMD_WINID: c_int = 0;
     /// `<amatch>`.
     pub(crate) AUTOCMD_MATCH: Option<XString> = None;
     pub(crate) DID_CURSORHOLD: bool = true;
@@ -62,6 +65,9 @@ state_record! {
     pub(super) AUTOCMD_NESTED: bool = false;
     pub(super) AUTOCMD_INCLUDE_GROUPS: bool = false;
     pub(super) TERMRESPONSE_CHANGED: bool = false;
+    /// The channel the `TermResponse` that arrived while autocommands were
+    /// blocked came from.
+    pub(super) TERMRESPONSE_CHAN_ID: u64 = 0;
     /// Group name -> id, in creation order.
     ///
     /// khash, which this was, is insertion-ordered with a swap-remove, and

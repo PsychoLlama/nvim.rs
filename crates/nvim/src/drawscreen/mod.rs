@@ -333,6 +333,10 @@ pub fn update_screen() -> Result<(), Failed> {
         return Err(Failed);
     }
 
+    // Inside a context switch the screen is drawn from the window the user
+    // is really in.
+    let real_curwin = crate::context::switch::ctx_saved_curwin().map(winlayer::graph::switch_to);
+
     let (redr_type, hl_changed) = begin_redraw(is_stl_global);
     draw_global_elements(redr_type);
     update_buffer_state(redr_type, hl_changed);
@@ -425,6 +429,9 @@ pub fn update_screen() -> Result<(), Failed> {
     // This does not necessarily overwrite an external cmdline.
     if !ui_has(UI_CMDLINE) {
         CMDLINE_WAS_LAST_DRAWN.set(false);
+    }
+    if let Some(saved) = real_curwin {
+        saved.restore();
     }
     Ok(())
 }

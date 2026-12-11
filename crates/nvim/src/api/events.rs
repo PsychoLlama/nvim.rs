@@ -28,7 +28,7 @@ pub fn nvim_error_event(channel_id: uint64_t, _type_0: Integer, msg: ApiString) 
 /// understood; anything else is ignored, so that a newer UI can send events
 /// this build has never heard of.
 pub fn nvim_ui_term_event(
-    _channel_id: uint64_t,
+    channel_id: uint64_t,
     event: ApiString,
     value: Object,
 ) -> Result<(), Error> {
@@ -41,6 +41,6 @@ pub fn nvim_ui_term_event(
     };
     let text = (!termresponse.is_null()).then(|| termresponse.as_bytes());
     set_vim_var_string(Vv::Termresponse, text);
-    do_termresponse_autocmd(termresponse.clone());
+    do_termresponse_autocmd(termresponse.clone(), channel_id);
     Ok(())
 }

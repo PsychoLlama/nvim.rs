@@ -251,7 +251,7 @@ fn au_callback(
         Handler::Lua(luaref) => luaref,
     };
 
-    let mut data = DictBuf::<7>::new();
+    let mut data = DictBuf::<8>::new();
     data.insert(c"id", Object::integer(id));
     data.insert(
         c"event",
@@ -273,6 +273,7 @@ fn au_callback(
         })),
     );
     data.insert(c"buf", Object::integer(Integer::from(AUTOCMD_BUFNR.get())));
+    data.insert(c"win", Object::integer(Integer::from(AUTOCMD_WINID.get())));
     if let Some(event_data) = event_data {
         // The publisher's object stays the publisher's: the entry gets a
         // copy.

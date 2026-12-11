@@ -83,11 +83,6 @@ static OUTER_SWITCH: GlobalCell<OuterSwitch> = GlobalCell::new(OuterSwitch {
 /// The window the outermost buffer switch that changed the current window
 /// left, while one stands: the window the user is really in, for a redraw
 /// that happens inside a switch to put back for its duration.
-#[expect(
-    dead_code,
-    reason = "the redraw that puts the real current window back reads it, which is ported \
-              with the display changes"
-)]
 pub(crate) fn ctx_saved_curwin() -> Option<Win> {
     let curwin = OUTER_SWITCH.with(|outer| outer.curwin);
     win_find_by_handle(curwin)

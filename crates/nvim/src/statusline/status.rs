@@ -44,7 +44,11 @@ pub fn win_redr_status(window: Win) {
     BUSY.set(true);
 
     win.set_w_redr_status(false);
-    if win.w_status_height() == 0 && !(is_stl_global && win.is_current()) {
+    // The current window may be switched for an autocommand (a context
+    // switch): the status line that is current is the real one's.
+    let stl_curwin = crate::context::switch::ctx_saved_curwin().or_else(Win::current_or_none);
+    let is_stl_curwin = stl_curwin == Some(win);
+    if win.w_status_height() == 0 && !(is_stl_global && is_stl_curwin) {
         // No status line: either 'laststatus' is 3 or this is the last
         // window, so the command line is what has to be refreshed.
         REDRAW_CMDLINE.set(true);
@@ -53,7 +57,7 @@ pub fn win_redr_status(window: Win) {
         win.set_w_redr_status(true);
     } else if !win.read().w_onebuf_opt.wo_stl.bytes().is_empty()
         || !win.w_floating()
-        || (is_stl_global && win.is_current())
+        || (is_stl_global && is_stl_curwin)
     {
         redraw_custom_statusline(window);
     }

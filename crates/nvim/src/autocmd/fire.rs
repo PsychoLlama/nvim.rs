@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::ex_docmd::{DoCmdOpts, LineSource};
 use crate::guard::{Depth, Script, Suppress};
 use crate::memory::XString;
@@ -126,7 +127,9 @@ pub(crate) fn fire_autocmds_for(
         AUGROUP_ALL,
         buffer,
         None,
+        None,
         data,
+        false,
     )
 }
 
@@ -152,6 +155,32 @@ pub fn apply_autocmds(
         buffer,
         None,
         None,
+        None,
+        false,
+    )
+}
+
+/// [`apply_autocmds`] for an event about window `win`, which a Lua handler
+/// is told as `ev.win` (the current window for `None`).
+pub(crate) fn apply_autocmds_win(
+    event: AutoEvent,
+    pattern: Option<XString>,
+    afile: Option<XString>,
+    force: bool,
+    buffer: Option<Buf>,
+    win: Option<Win>,
+) -> bool {
+    apply_autocmds_group(
+        event,
+        pattern,
+        afile,
+        force,
+        AUGROUP_ALL,
+        buffer,
+        win,
+        None,
+        None,
+        false,
     )
 }
 
@@ -175,8 +204,10 @@ pub fn apply_autocmds_exarg(
         force,
         AUGROUP_ALL,
         buffer,
+        None,
         excmd,
         None,
+        false,
     )
 }
 
@@ -213,6 +244,8 @@ pub fn apply_autocmds_retval<T>(
         Some(buffer),
         None,
         None,
+        None,
+        false,
     );
     if did_cmd && aborting() {
         *retval = Err(Failed);
@@ -260,12 +293,30 @@ pub fn apply_autocmds_group(
     force: bool,
     group: ::core::ffi::c_int,
     buffer: Option<Buf>,
+    win: Option<Win>,
     excmd: Option<&mut ExArg>,
     data: Option<&Object>,
+    with_buf: bool,
 ) -> bool {
+    let mut switch = None;
     // Either way it was bypassed, the two things below still happen.
-    let retval = may_fire(event, buffer, force).is_ok()
-        && fire(event, pattern, afile, group, buffer, excmd, data);
+    let retval = may_fire(event, buffer, force).is_ok() && {
+        // `ev.win`, decided before a switch can make another window
+        // current.
+        let winid = win
+            .or_else(Win::current_or_none)
+            .map_or(0, |w| w.handle().get());
+        if with_buf
+            && let Some(target) = buffer
+            && Some(target) != Buf::current_or_none()
+        {
+            switch = Some(CtxSwitch::to_buf(target, CtxSwitchFlags::NONE));
+        }
+        let save_autocmd_winid = AUTOCMD_WINID.replace(winid);
+        let fired = fire(event, pattern, afile, group, buffer, excmd, data);
+        AUTOCMD_WINID.set(save_autocmd_winid);
+        fired
+    };
 
     // Wiping a buffer takes its buffer-local autocommands with it,
     // whether or not anything fired.
@@ -274,6 +325,9 @@ pub fn apply_autocmds_group(
     }
     if retval && event == AutoEvent::FileType {
         Buf::current().set_b_au_did_filetype(true);
+    }
+    if let Some(switch) = switch {
+        switch.restore();
     }
 
     retval

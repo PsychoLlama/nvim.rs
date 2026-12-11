@@ -154,7 +154,18 @@ fn report(request: &mut TermRequest, term: Term, buffer: Buf) {
     // TermRequest against a live buffer; nothing of the terminal is
     // borrowed across it.
     let (event, buffer) = (AutoEvent::TermRequest, Some(buffer));
-    apply_autocmds_group(event, None, None, true, group, buffer, None, Some(&data));
+    apply_autocmds_group(
+        event,
+        None,
+        None,
+        true,
+        group,
+        buffer,
+        None,
+        None,
+        Some(&data),
+        false,
+    );
     term.read().release();
 
     // Let writes through again before flushing what the handler wrote, or

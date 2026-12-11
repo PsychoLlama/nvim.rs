@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+use crate::autocmd::apply_autocmds_win;
 use crate::autocmd::defs::AutoEvent;
 use crate::memory::XString;
 use crate::winlayer::Buf;
@@ -21,7 +22,7 @@ use std::ffi::CString;
 
 use super::arith::NextCurwin;
 use super::*;
-use crate::autocmd::{apply_autocmds, event_ignored, has_event};
+use crate::autocmd::{event_ignored, has_event};
 use crate::buffer::BufRef;
 use crate::eval::typval::{DictRef, ListRef, dict_extend, tv_dict_alloc, tv_list_alloc};
 use crate::eval::{get_v_event, restore_v_event};
@@ -268,6 +269,7 @@ fn scan_windows(what: &mut Scan) {
 /// The window whose id and buffer an event is reported against.
 #[derive(Debug)]
 struct Subject {
+    win: WinId,
     winid: CString,
     bufref: BufRef,
 }
@@ -275,6 +277,7 @@ struct Subject {
 impl Subject {
     fn of(win: Win) -> Self {
         Subject {
+            win: win.id(),
             winid: CString::new(win.handle().to_string())
                 .expect("a decimal window id holds no NUL"),
             bufref: BufRef::of_opt(win.buffer_or_none()),
@@ -285,6 +288,12 @@ impl Subject {
     /// there, the current one otherwise.
     fn buffer(&mut self) -> Buf {
         self.bufref.get().unwrap_or_else(Buf::current)
+    }
+
+    /// The window to tell the handlers (`ev.win`): this one if an earlier
+    /// autocommand has not freed it, the current one otherwise.
+    fn window(&self) -> Win {
+        valid_win(self.win).unwrap_or_else(Win::current)
     }
 }
 
@@ -349,12 +358,13 @@ fn fire_resized(resize: &mut Subject, windows_list: Option<ListRef>) {
         let buf = resize.buffer();
         let name = XString::from_cstr(resize.winid.as_c_str());
         v_event.edit().set_keys_readonly();
-        apply_autocmds(
+        apply_autocmds_win(
             AutoEvent::WinResized,
             Some(name.clone()),
             Some(name),
             false,
             Some(buf),
+            Some(resize.window()),
         );
     }
     restore_v_event(v_event, &mut save);
@@ -371,12 +381,13 @@ fn fire_scrolled(scroll: &mut Subject, scroll_dict: Option<DictRef>) {
     drop(scroll_dict);
     let buf = scroll.buffer();
     let name = XString::from_cstr(scroll.winid.as_c_str());
-    apply_autocmds(
+    apply_autocmds_win(
         AutoEvent::WinScrolled,
         Some(name.clone()),
         Some(name),
         false,
         Some(buf),
+        Some(scroll.window()),
     );
     restore_v_event(v_event, &mut save);
 }

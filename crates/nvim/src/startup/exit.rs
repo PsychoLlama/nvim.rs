@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+use crate::autocmd::apply_autocmds_win;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{fire_autocmds, fire_autocmds_for};
 use crate::global_cell::Emergency;
@@ -143,7 +144,7 @@ pub fn getout(mut exitval: c_int) -> ! {
                     let bufref = BufRef::of(buffer);
                     let fname = buffer.read().name.shown().map(XString::from_cstr);
                     let event = AutoEvent::BufWinLeave;
-                    fire_autocmds_for(event, fname.clone(), fname, false, Some(buffer), None);
+                    apply_autocmds_win(event, fname.clone(), fname, false, Some(buffer), Some(wp));
                     // The event may have wiped it; ask again before writing.
                     if let Some(buffer) = bufref.get() {
                         buf_set_changedtick(buffer, -1);

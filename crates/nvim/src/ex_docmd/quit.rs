@@ -10,6 +10,7 @@
 //! any of them refuses, because the checks themselves look at it.
 #![forbid(unsafe_code)]
 
+use crate::autocmd::apply_autocmds_win;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::fire_autocmds;
 use crate::buffer::DOBUF_DEL;
@@ -91,7 +92,15 @@ pub(crate) fn before_quit_autocmds(window: Win, quit_all: bool, forceit: bool) -
     if with_vim_var_str(Vv::Exitreason, CStr::is_empty) {
         set_vim_var_string(Vv::Exitreason, Some(b"quit"));
     }
-    fire_autocmds(AutoEvent::QuitPre, false, window.buffer_or_none());
+    let name = None;
+    apply_autocmds_win(
+        AutoEvent::QuitPre,
+        name.clone(),
+        name,
+        false,
+        window.buffer_or_none(),
+        Some(window),
+    );
     // The buffer is read *through* `window`, and only after `win_valid`
     // has said `window` is still there — QuitPre may have closed it.
     if quit_was_cancelled(window.id(), || window.buffer()) {

@@ -413,8 +413,15 @@ pub(crate) fn win_redr_custom(
         return;
     }
     ENTERED.set(true);
+    // Inside a context switch (an autocommand run for another buffer), draw
+    // from the window the user is really in.
+    let real_curwin =
+        crate::context::switch::ctx_saved_curwin().map(crate::winlayer::graph::switch_to);
     draw_custom(window, draw_winbar, draw_ruler, ui_event);
     ENTERED.set(false);
+    if let Some(saved) = real_curwin {
+        saved.restore();
+    }
 }
 
 /// [`win_redr_custom`] without the recursion guard.

@@ -347,6 +347,13 @@ pub(crate) fn fire_named(event: AutoEvent, buffer: Buf) -> bool {
     apply_autocmds_exarg(event, name.clone(), name, false, Some(buffer), None)
 }
 
+/// [`fire_named`] for an event about window `win` (`ev.win`; the current
+/// window for `None`).
+pub(crate) fn fire_named_win(event: AutoEvent, buffer: Buf, win: Option<Win>) -> bool {
+    let name = buffer.read().name.shown().map(XString::from_cstr);
+    crate::autocmd::apply_autocmds_win(event, name.clone(), name, false, Some(buffer), win)
+}
+
 pub(crate) fn block_autocmds_now() {
     block_autocmds();
 }

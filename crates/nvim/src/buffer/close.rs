@@ -516,7 +516,12 @@ fn leave_last_window(
     for &event in events {
         buffer.set_b_locked(buffer.b_locked() + 1);
         buffer.set_b_locked_split(buffer.b_locked_split() + 1);
-        if fire_named(event, buffer) && !bufref.valid() {
+        let fired = if event == AutoEvent::BufWinLeave {
+            fire_named_win(event, buffer, win)
+        } else {
+            fire_named(event, buffer)
+        };
+        if fired && !bufref.valid() {
             // Autocommands deleted the buffer.
             err(E_AUABORT);
             return Err(Failed);

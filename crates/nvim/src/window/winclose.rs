@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::autocmd::apply_autocmds_win;
 use crate::autocmd::defs::AutoEvent;
 use crate::buffer::DOBUF_UNLOAD;
 use crate::types::CmdIdx;
@@ -509,7 +510,16 @@ fn fire_winclosed(win: Win) {
     }
     RECURSIVE.set(true);
     let winid = number_name(win.handle().get());
-    fire_named(AutoEvent::WinClosed, Some(&winid), win.buffer_or_none());
+    let name = Some(XString::from_cstr(&winid));
+    let buffer = win.buffer_or_none();
+    apply_autocmds_win(
+        AutoEvent::WinClosed,
+        name.clone(),
+        name,
+        false,
+        buffer,
+        Some(win),
+    );
     RECURSIVE.set(false);
 }
 

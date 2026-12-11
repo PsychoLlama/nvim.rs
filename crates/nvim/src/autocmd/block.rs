@@ -14,6 +14,7 @@ pub fn block_autocmds() {
     // Remember that we may need to fire `TermResponse` later.
     if !is_autocmd_blocked() {
         TERMRESPONSE_CHANGED.set(false);
+        TERMRESPONSE_CHAN_ID.set(0);
     }
     AUTOCMD_BLOCKED.set(AUTOCMD_BLOCKED.get() + 1);
 }
@@ -25,7 +26,7 @@ pub fn unblock_autocmds() {
     if !is_autocmd_blocked() && TERMRESPONSE_CHANGED.get() && has_event(AutoEvent::TermResponse) {
         // The autocommand takes the copy over.
         let sequence = ApiString::from_bytes(&vim_var_bytes(Vv::Termresponse));
-        do_termresponse_autocmd(sequence);
+        do_termresponse_autocmd(sequence, TERMRESPONSE_CHAN_ID.get());
     }
 }
 

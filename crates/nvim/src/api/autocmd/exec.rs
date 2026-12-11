@@ -95,14 +95,18 @@ pub fn nvim_exec_autocmds(event: Object, opts: &mut KeyDict_exec_autocmds) -> Re
                     au_group,
                     buffer,
                     None,
+                    None,
                     event_data.as_ref(),
+                    // A buffer given runs the handlers with it current.
+                    has_buf,
                 ))
                 != 0;
             pat_index = pat_index.wrapping_add(1);
         }
         event_str_index = event_str_index.wrapping_add(1);
     }
-    if ::core::ffi::c_int::from(did_aucmd) != 0 && ::core::ffi::c_int::from(modeline) != 0 {
+    // The modelines are the current buffer's, which a given `buf` is not.
+    if did_aucmd && modeline && !has_buf {
         do_modelines(OptionSetFlags::NONE);
     }
     Ok(())

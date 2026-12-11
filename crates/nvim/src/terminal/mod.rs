@@ -410,7 +410,18 @@ pub(crate) fn terminal_close(term: Term, status: c_int) {
     // TermClose against a live buffer; nothing of the terminal is borrowed
     // across it.
     let event = AutoEvent::TermClose;
-    apply_autocmds_group(event, None, None, exited, group, buf, None, Some(&data));
+    apply_autocmds_group(
+        event,
+        None,
+        None,
+        exited,
+        group,
+        buf,
+        None,
+        None,
+        Some(&data),
+        false,
+    );
     restore_v_event(dict, &mut save_v_event);
 }
 
