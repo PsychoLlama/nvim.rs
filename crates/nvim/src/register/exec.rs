@@ -105,7 +105,6 @@ pub fn do_record(c: Key) -> Result<(), Failed> {
             return Err(Failed);
         };
         REG_RECORDING.set(c);
-        showmode();
         REGNAME.set(c);
         apply_autocmds(
             AutoEvent::RecordingEnter,
@@ -114,6 +113,8 @@ pub fn do_record(c: Key) -> Result<(), Failed> {
             false,
             Buf::current_or_none(),
         );
+        // After the autocommand, so a highlight it sets (ModeMsg) shows.
+        showmode();
         return Ok(());
     }
 
