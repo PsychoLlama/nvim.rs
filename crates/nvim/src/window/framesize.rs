@@ -357,13 +357,16 @@ pub(crate) fn new_width(
         let mut extra_cols = width - topfrp.fr_width();
         if extra_cols < 0 {
             while let Some(cur) = frp {
+                let old_width = cur.fr_width();
                 let w = cur.min_width(NextCurwin::Unset);
-                if cur.fr_width() + extra_cols >= w {
-                    new_width(cur, cur.fr_width() + extra_cols, leftfirst, wfw);
+                new_width(cur, (old_width + extra_cols).max(w), leftfirst, wfw);
+                // Take the rest from the next frame, counting the width
+                // actually given up: a frame holding a 'winfixwidth' window
+                // may stay wider than asked (#42783).
+                extra_cols += old_width - cur.fr_width();
+                if extra_cols >= 0 {
                     break;
                 }
-                extra_cols += cur.fr_width() - w;
-                new_width(cur, w, leftfirst, wfw);
                 frp = cur.step_over_fixed_width(leftfirst, wfw);
                 if frp.is_none() {
                     width -= extra_cols;

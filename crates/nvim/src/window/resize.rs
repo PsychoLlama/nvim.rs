@@ -37,7 +37,7 @@ use crate::option::vars::{P_CH, P_SPK, P_WBR, p_ch, p_ls, p_stal, p_wbr};
 use crate::options::WIN_OPT_SCROLL;
 use crate::optionstr::OptString;
 use crate::plines::{plines_win, plines_win_col, plines_win_nofill};
-use crate::startup::{EXITING, FULL_SCREEN};
+use crate::startup::EXITING;
 use crate::state::{MODE_CMDLINE, MODE_NORMAL, MODE_TERMINAL, get_real_state};
 use crate::statusline::defs::ClickLine;
 use crate::terminal::buf_terminal_check_size;
@@ -486,7 +486,7 @@ pub fn command_height() {
     comp_positions();
     CMDLINE_ROW.set(ROWS.get() - number_as_int(p_ch()));
     REDRAW_CMDLINE.set(true);
-    if MSG_SCROLLED.get() == 0 && FULL_SCREEN.get() {
+    if MSG_SCROLLED.get() == 0 {
         let mut grid = default_gridview();
         if !ui_has(UI_MESSAGES) {
             msg_grid_validate();
@@ -781,6 +781,17 @@ pub(crate) fn min_rows_all_tabpages() -> c_int {
         total = total.max(n);
     }
     total + tabline_rows() + global_stl_rows()
+}
+
+/// The fewest columns every tab page can be drawn in at once.
+pub(crate) fn min_cols_for_all_tabpages() -> c_int {
+    if windows().next().is_none() {
+        return crate::option::MIN_COLUMNS;
+    }
+    tabs()
+        .map(|tp| tp.topframe().min_width(NextCurwin::Unset))
+        .max()
+        .unwrap_or(0)
 }
 
 pub fn only_one_window() -> bool {
