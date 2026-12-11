@@ -22,9 +22,9 @@ use super::*;
 use crate::buffer::{buf_is_help, current_buf};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::decoration::decor_conceal_line;
-use crate::drawscreen::state::{CMDLINE_ROW, REDRAW_CMDLINE};
+use crate::drawscreen::state::{CMDLINE_ROW, REDRAW_CMDLINE, UPDATING_SCREEN};
 use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, comp_col};
-use crate::grid::{default_gridview, grid_clear};
+use crate::grid::{default_gridview, grid_clear, win_grid_alloc};
 use crate::insert::{cursor_down_inner, cursor_up_inner};
 use crate::mark::setmark;
 use crate::message::state::{MSG_ROW, MSG_SCROLLED};
@@ -403,6 +403,13 @@ pub(crate) fn set_inner_size(window: Win, valid_cursor: bool) {
         }
     }
     window.set_w_redr_status(true);
+
+    // A resize in the middle of a redraw (a decoration provider printing a
+    // message that grows the message window) must not leave the grid the
+    // redraw goes on drawing into at its old size.
+    if UPDATING_SCREEN.get() {
+        win_grid_alloc(window);
+    }
 }
 
 pub fn win_new_width(window: Win, width: c_int) {
