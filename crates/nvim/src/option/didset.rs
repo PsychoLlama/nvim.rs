@@ -64,7 +64,7 @@ use crate::startup::{READONLYMODE, starting};
 use crate::terminal::on_scrollback_changed_in;
 use crate::types::{Buffer, ColNr, LineNr, OptInt, Vv};
 use crate::ui::state::{COLUMNS, ROWS};
-use crate::undo::{buf_is_changed, u_compute_hash, u_read_undo, u_sync};
+use crate::undo::{NO_LOCAL_UNDOLEVEL, buf_is_changed, u_compute_hash, u_read_undo, u_sync_buf};
 use crate::window::{
     STATUS_HEIGHT, check_window_colorcolumn, command_height, global_stl_height, last_status,
     min_rows, new_height, tabline_height, win_comp_pos, win_equal, win_new_screen_rows,
@@ -572,11 +572,19 @@ pub(crate) fn did_set_undolevels(args: &mut OptSet) -> Result<(), OptError> {
     let (value, old_value) = (f.new_number(), f.old_number());
     if f.varp == option_var(OPT_UNDOLEVELS) {
         P_UL.set(old_value);
-        u_sync(true);
+        // A buffer that is not current may use the global value too, and a
+        // change made to it while the value was negative left it unsynced
+        // with no header: sync every such buffer (#42447).
+        let current = Buf::current();
+        for bp in winlayer::buffers() {
+            if bp == current || bp.b_p_ul() == OptInt::from(NO_LOCAL_UNDOLEVEL) {
+                u_sync_buf(bp, true);
+            }
+        }
         P_UL.set(value);
     } else if f.varp == OptSlot::from(Local::Buf(f.buf, field!(Buffer, b_p_ul))) {
         f.buf.set_b_p_ul(old_value);
-        u_sync(true);
+        u_sync_buf(f.buf, true);
         f.buf.set_b_p_ul(value);
     }
     Ok(())

@@ -586,7 +586,12 @@ pub(crate) fn undo_time_text(tt: time_t, room: usize) -> XString {
 ///
 /// Safe: `CURBUF` is set from startup to exit.
 pub fn u_sync(force: bool) {
-    let b = Buf::current();
+    u_sync_buf(Buf::current(), force);
+}
+
+/// [`u_sync`] for any buffer, current or not: a change made to a buffer
+/// that is not current still leaves it unsynced.
+pub(crate) fn u_sync_buf(b: Buf, force: bool) {
     if b.b_u_synced() || (!force && NO_U_SYNC.get() > 0) {
         return;
     }
