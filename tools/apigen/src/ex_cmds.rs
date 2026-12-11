@@ -60,7 +60,6 @@ const FLAG_ALIASES: &[(&str, &str, &str)] = &[(
 const PENDING_COMMANDS: &[(&str, &str)] = &[
     ("bcd", "TODO: buffer-local working directory (`:bcd`)"),
     ("bchdir", "TODO: buffer-local working directory (`:bcd`)"),
-    ("exmode", "TODO: Ex mode moved to Lua (`vim._core.exmode`)"),
     ("log", "TODO: `:log` (log viewer)"),
     ("packdel", "TODO: `vim.pack` commands"),
     ("packupdate", "TODO: `vim.pack` commands"),

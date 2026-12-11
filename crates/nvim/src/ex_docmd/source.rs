@@ -43,11 +43,12 @@ use crate::ex_eval::state::{
 use crate::ex_getln::{cmdline_input, getexline};
 use crate::highlight_group::HLF_E;
 use crate::input::state::{GOT_INT, KEY_TYPED};
+use crate::input::{FLUSH_TYPEAHEAD, flush_buffers};
 use crate::message::state::{
     DID_EMSG, EMSG_SILENT, LINES_LEFT, MSG_COL, MSG_ROW, MSG_SCROLL, MSG_SILENT, NEED_WAIT_RETURN,
 };
 use crate::option::vars::p_mfd;
-use crate::startup::EXITING;
+use crate::startup::{EXITING, SILENT_MODE};
 use crate::state::mode::{EXMODE_ACTIVE, STATE};
 use crate::ui::state::ROWS;
 
@@ -107,6 +108,23 @@ pub(crate) fn restore_dbg_stuff(saved: SavedDebugState) {
     NEED_RETHROW.set(saved.need_rethrow != 0);
     CHECK_CSTACK.set(saved.check_cstack != 0);
     CURRENT_EXCEPTION.set(saved.current_exception);
+}
+
+/// `:exmode`: interactive Ex mode.
+pub(crate) fn ex_exmode(_: &mut ExArg) {
+    if SILENT_MODE.get() {
+        return;
+    }
+    if EX_NORMAL_BUSY.get() > 0 || GLOBAL_BUSY.get() != 0 {
+        // Ex mode cannot run inside `:normal` or `:global`; discard the rest
+        // of the command.
+        flush_buffers(FLUSH_TYPEAHEAD);
+        return;
+    }
+    // BRINGUP-STUB(i): upstream opens `vim._core.exmode`, Ex mode as a
+    // persistent cmdwin, which needs the cmdwin-as-buffer work. Until then
+    // this is the editor's own (Vim-style) Ex mode loop, 0.12's `gQ`.
+    do_exmode();
 }
 
 /// Ex mode: read and run one command line at a time, printing the current

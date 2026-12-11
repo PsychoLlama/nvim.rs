@@ -252,9 +252,7 @@ pub(crate) fn nv_record(cmd_arg: &mut CmdArg) {
             return;
         }
         if cmd_arg.nchar.is(':') && cmd_arg.count0 > 0 {
-            // `[count]q:`: interactive Ex mode.
-            // BRINGUP-STUB(i): `:exmode` (Ex mode as a persistent cmdwin in
-            // `vim._core.exmode`) does not exist yet, so this fails with E492.
+            // `[count]q:`: interactive Ex mode. E565 on textlock.
             let _ = crate::ex_docmd::do_cmdline_cmd(c"exmode");
             return;
         }
