@@ -187,7 +187,7 @@ impl Closing {
     fn release_buffer(&self, win: Win) -> Result<(), NotClosed> {
         let bufref = BufRef::of_opt(win.buffer_or_none());
         let action = if self.free_buf { DOBUF_UNLOAD } else { 0 };
-        let did_decrement = close_win_buffer(win, action, true);
+        close_win_buffer(win, action, true);
 
         if valid_win(win.id()).is_some()
             && win.buffer_or_none().is_none()
@@ -222,7 +222,7 @@ impl Closing {
             if first_tab().next().is_some() {
                 err_raw(E_FLOATONLY);
             }
-            unclose_win_buffer(win, bufref, did_decrement);
+            unclose_win_buffer(win, bufref);
             return Err(NotClosed);
         }
         if close_last_tabpage_window(win, self.free_buf, self.prev_curtab) {
@@ -259,6 +259,9 @@ impl Closing {
         let bufref = BufRef::of_opt(win.buffer_or_none());
         let had_cmdline_ruler = p_ru() && win.is_current() && win.w_status_height() == 0;
         let was_current = win.is_current();
+        if let Some(buf) = win.buffer_or_none() {
+            buf.set_b_nwindows(buf.b_nwindows() - 1);
+        }
 
         // Free the memory the window used, and take the window that received
         // its screen space.
@@ -581,12 +584,9 @@ pub(crate) fn close_othertab(
     match close_in_tab(win, free_buf, tabpage, force) {
         Ok(()) => Ok(()),
         Err(Stopped::AsIs) => Err(NotClosed),
-        Err(Stopped::KeepOpen {
-            bufref,
-            did_decrement,
-        }) => {
+        Err(Stopped::KeepOpen { bufref }) => {
             if let Some(win) = valid_win_any_tab(win.id()).then_some(win) {
-                unclose_win_buffer(win, bufref, did_decrement);
+                unclose_win_buffer(win, bufref);
             }
             Err(NotClosed)
         }
@@ -599,14 +599,13 @@ enum Stopped {
     /// page list is broken.
     AsIs,
     /// The window stays: give it back the buffer it was letting go of.
-    KeepOpen { bufref: BufRef, did_decrement: bool },
+    KeepOpen { bufref: BufRef },
 }
 
 impl Stopped {
     /// Kept open before anything let go of the buffer.
     const UNTOUCHED: Stopped = Stopped::KeepOpen {
         bufref: BufRef::NONE,
-        did_decrement: false,
     };
 }
 
@@ -638,16 +637,12 @@ fn close_in_tab(win: Win, free_buf: bool, tabpage: TabPage, force: bool) -> Resu
     }
 
     let bufref = BufRef::of_opt(win.buffer_or_none());
-    let mut did_decrement = false;
     if let Some(buf) = win.buffer_or_none() {
         // Close the link to the buffer.
         let action = if free_buf { DOBUF_UNLOAD } else { 0 };
-        did_decrement = close_buffer(Some(win), buf, action, false, true);
+        close_buffer(Some(win), buf, action, false, true, true);
     }
-    let keep_open = Stopped::KeepOpen {
-        bufref,
-        did_decrement,
-    };
+    let keep_open = Stopped::KeepOpen { bufref };
 
     // Careful: autocommands may have closed the tab page, or made it the
     // current one.
@@ -726,6 +721,9 @@ fn free_in_tab(win: Win, tabpage: TabPage) -> Result<(), Stopped> {
     // `terminal_check_size` and TabClosed, which may have changed since the
     // last `BufRef` (`close_buffer` autocommands, say).
     let bufref = BufRef::of_opt(win.buffer_or_none());
+    if let Some(buf) = win.buffer_or_none() {
+        buf.set_b_nwindows(buf.b_nwindows() - 1);
+    }
     free_mem(win, Some(tabpage));
     if let Some(buf) = bufref.get() {
         resize_terminal(buf);

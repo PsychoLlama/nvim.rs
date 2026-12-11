@@ -95,11 +95,12 @@
 //! at the check, and `just asan functionaltest` answered with 169
 //! heap-use-after-free reports.
 //!
-//! The other half of that hazard remains. A caller holding a bare
-//! `*mut Window` an autocommand may have freed still may not wrap it —
-//! [`Win::new`] is exactly the read a list walk exists to avoid — so
-//! [`window_at`] compares the address against the live list instead. (Its
-//! buffer twin went once a window's `w_buffer` and a tab page's diff slots
+//! The other half of that hazard is gone too. A caller holding a bare
+//! `*mut Window` an autocommand may have freed may not wrap it —
+//! [`Win::new`] is exactly the read a list walk exists to avoid — and the
+//! last such caller (`set_curbuf`'s "did an autocommand change curwin?")
+//! went with vim 9.2.0253, which made `close_buffer` re-enter the window
+//! itself. (Its buffer twin went once a window's `w_buffer` and a tab page's diff slots
 //! carried the buffer's number: [`Win::surviving_buffer`] and
 //! `TabPage::diffbuf` look that up instead.) Shapes worth copying: `buffer::BufRef`
 //! (upstream's `BufferRef`), a saved `Handle` plus a registry lookup
@@ -168,7 +169,7 @@ pub(crate) use handles::{
 pub(crate) use walk::{
     buffers, buffers_back, cmdline_window, cmdwin_window, first_buffer, first_tab, first_window,
     frames, frames_back, last_buffer, last_used_tab, last_window, prev_window, tab_windows, tabs,
-    window_at, windows, windows_back, windows_in_tab,
+    windows, windows_back, windows_in_tab,
 };
 
 use core::mem::offset_of;

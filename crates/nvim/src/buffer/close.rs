@@ -36,6 +36,7 @@ use crate::diff::{diff_buf_delete, diffopt_hiddenoff};
 use crate::drawscreen::state::UPDATING_SCREEN;
 use crate::eval::typval::{DictItem, callback_free};
 use crate::eval::vars::{release_var_scope, vars_clear};
+use crate::guard::TEXTLOCK;
 use crate::mapping::map_clear_mode;
 use crate::mark::defs::{FileMark, FileMarkView};
 use crate::mark::{NMARKS, mark_adjust_buf, set_last_cursor};
@@ -316,18 +317,33 @@ pub fn buf_close_terminal(buffer: Buf) {
 /// `'bufhidden'` can force any of them.  With `abort_if_last`, refuse when
 /// autocommands have left `win` the only window showing the buffer -- what
 /// `:quit` needs.  With `ignore_abort`, keep going even while `aborting()`.
+/// With `set_context`, remember `win`'s cursor in the buffer's file-position
+/// list (and as `b_last_cursor` when it is the buffer's only window).
 ///
-/// The answer is whether `b_nwindows` was decremented by this call itself,
-/// rather than by an autocommand.
+/// `b_nwindows` is decremented here only when this call gets to the end and
+/// unloads `buffer` while `win` (still) shows it -- `win`'s `w_buffer` is then
+/// cleared. Otherwise the count is left alone: a caller that still means to
+/// switch `win`'s buffer or close `win` decrements it itself. If `win` was the
+/// current window showing `buffer`, it is entered again should autocommands
+/// leave it.
 ///
+/// The answer is whether this call got to the end and unloaded `buffer`.
 pub fn close_buffer(
     win: Option<Win>,
     buffer: Buf,
     action: c_int,
     abort_if_last: bool,
     ignore_abort: bool,
+    set_context: bool,
 ) -> bool {
-    close_buffer_inner(win, buffer, action, abort_if_last, ignore_abort)
+    close_buffer_inner(
+        win,
+        buffer,
+        action,
+        abort_if_last,
+        ignore_abort,
+        set_context,
+    )
 }
 
 fn close_buffer_inner(
@@ -336,10 +352,12 @@ fn close_buffer_inner(
     action: c_int,
     abort_if_last: bool,
     ignore_abort: bool,
+    set_context: bool,
 ) -> bool {
     let mut how = Disposition::of(buffer, action);
-    let is_curwin = current_win().is_some_and(|wp| wp.w_buffer() == buffer);
-    let the_curwin = Win::current().id();
+    let win_id = win.map(Win::id);
+    let is_curwin =
+        current_win().is_some_and(|wp| Some(wp.id()) == win_id && wp.w_buffer() == buffer);
     let the_curtab = TabPage::current();
     // Upstream's CHECK_CURBUF sits here; it is a no-op outside
     // ABORT_ON_INTERNAL_ERROR builds.
@@ -350,8 +368,10 @@ fn close_buffer_inner(
         return false;
     }
 
-    // check no autocommands closed the window
-    if let Some(wp) = win.map(Win::id).and_then(valid_win) {
+    // `win`, while it is live; whether it still shows the buffer is asked
+    // separately, since autocommands may switch it.
+    let mut live_win = win_id.and_then(valid_win);
+    if set_context && let Some(wp) = live_win.filter(|wp| wp.w_buffer() == buffer) {
         // Set b_last_cursor when closing the last window for the buffer.
         // Remember the last cursor position and window options of the buffer.
         // This used to be only for the current window, but then options like
@@ -371,7 +391,8 @@ fn close_buffer_inner(
     let bufref = BufRef::of(buffer);
 
     // When the buffer is no longer in a window, trigger BufWinLeave
-    if buffer.b_nwindows() == 1 {
+    let shows = |live: Option<Win>, buffer: Buf| live.is_some_and(|wp| wp.w_buffer() == buffer);
+    if shows(live_win, buffer) && buffer.b_nwindows() == 1 {
         let Ok(kept) = leave_last_window(buffer, bufref, win, &how, abort_if_last) else {
             return false;
         };
@@ -380,27 +401,27 @@ fn close_buffer_inner(
         if !ignore_abort && aborting_now() {
             return false;
         }
+        live_win = live_win.and_then(|wp| valid_win(wp.id()));
     }
 
     // If the buffer was in curwin and the window has changed, go back to that
     // window, if it still exists.  This avoids that ":edit x" triggering a
     // "tabnext" BufUnload autocmd leaves a window behind without a buffer.
-    restore_curwin(is_curwin, the_curwin, the_curtab);
-
-    let nwindows = buffer.b_nwindows();
-
-    // decrease the link count from windows (unless not in any window)
-    if buffer.b_nwindows() > 0 {
-        buffer.set_b_nwindows(buffer.b_nwindows() - 1);
+    if let Some(wp) = live_win.filter(|_| is_curwin) {
+        restore_curwin(true, wp.id(), the_curtab);
     }
 
-    if diff_hidden_off() && !how.unload && buffer.b_nwindows() == 0 {
+    // Remember if the buffer may be hidden soon, or is already hidden.
+    let hiding_buf =
+        buffer.b_nwindows() <= 0 || shows(live_win, buffer) && buffer.b_nwindows() == 1;
+
+    if diff_hidden_off() && !how.unload && hiding_buf {
         diff_forget(buffer); // Clear 'diff' for hidden buffer.
     }
 
-    // Return when a window is displaying the buffer or when it's not unloaded.
-    if buffer.b_nwindows() > 0 || !how.unload {
-        return true;
+    // Return when another window is displaying the buffer or when not unloaded.
+    if !hiding_buf || !how.unload {
+        return false;
     }
 
     // Always remove the buffer when there is no file name.
@@ -408,53 +429,30 @@ fn close_buffer_inner(
         how.del = true;
     }
 
-    // Free all things allocated for this buffer.  Also calls the "BufDelete"
-    // autocommands when del_buf is true.  Remember if we are closing the
-    // current buffer.  Restore the number of windows, so that autocommands in
-    // buf_freeall() don't get confused.
-    let is_curbuf = buffer.raw() == Buf::current_raw();
-
     // When closing the current buffer stop Visual mode before freeing
     // anything.
-    if is_curbuf && visual_active() {
+    if buffer.raw() == Buf::current_raw() && visual_active() {
         end_visual();
     }
 
-    buffer.set_b_nwindows(nwindows);
-
-    buf_freeall(buffer, how.free_flags(ignore_abort));
-
-    // Autocommands may have deleted the buffer.
-    let Some(buf) = bufref.get() else {
-        return false;
-    };
-    // autocmds may abort script processing.
-    if !ignore_abort && aborting_now() {
+    // Free all things allocated for this buffer.  Also calls the "BufDelete"
+    // autocommands when del_buf is true.  Abort if nothing was freed, or if
+    // autocommands delete the buffer.
+    if !buf_freeall(buffer, how.free_flags(ignore_abort)) {
         return false;
     }
-
-    // It's possible that autocommands change curbuf to the one being deleted.
-    // This might cause the previous curbuf to be deleted unexpectedly.  But
-    // in some cases it's OK to delete the curbuf, because a new one is
-    // obtained anyway.  Therefore only return if curbuf changed to the
-    // deleted buffer.
-    if buf.raw() == Buf::current_raw() && !is_curbuf {
-        return false;
-    }
+    let buf = bufref
+        .get()
+        .expect("buf_freeall got to the end, so no autocommand deleted the buffer");
 
     // Defer clearing w_buffer until after operations that may invoke dict
     // watchers (e.g., buf_clear_file()), so callers like tabpagebuflist()
-    // never see a window in the winlist with a NULL buffer.
-    let clear_w_buf = win
-        .map(Win::id)
-        .and_then(valid_win)
-        .filter(|wp| wp.w_buffer() == buf);
-
-    // Autocommands may have opened or closed windows for this buffer.
-    // Decrement the count for the close we do here.  Don't decrement
-    // b_nwindows if the buffer wasn't displayed in any window before calling
-    // buf_freeall().
-    if nwindows > 0 && buf.b_nwindows() > 0 {
+    // never see a window in the window list with a NULL buffer.
+    live_win = live_win.and_then(|wp| valid_win(wp.id()));
+    let clear_w_buf = live_win.filter(|wp| wp.w_buffer() == buf);
+    if clear_w_buf.is_some() {
+        // Autocommands may have opened (despite b_locked_split) or closed
+        // windows for this buffer.  Decrement for the close we do here.
         buf.set_b_nwindows(buf.b_nwindows() - 1);
     }
 
@@ -475,7 +473,11 @@ fn close_buffer_inner(
             // Init the options when loaded again.
             buf.set_b_p_initialized(false);
         }
+        // Dict watchers set b_locked, but must not switch windows either: that
+        // could leave a window with no buffer.
+        TEXTLOCK.set(TEXTLOCK.get() + 1);
         buf_clear_file(buf);
+        TEXTLOCK.set(TEXTLOCK.get() - 1);
         if let Some(wp) = clear_w_buf {
             wp.set_w_buffer(Buf::NULL);
         }
@@ -484,6 +486,16 @@ fn close_buffer_inner(
         }
     }
     // NOTE: at this point "curbuf" may be invalid!
+
+    // When closing curbuf for curwin, the is_curwin checks should have kept
+    // autocommands from switching windows, unless they closed curwin.
+    // Otherwise callers may leave the window open to a NULL buffer!
+    debug_assert!(
+        live_win.and_then(|wp| valid_win(wp.id())).is_none()
+            || !is_curwin
+            || win_id == current_win().map(Win::id),
+        "closing curbuf for curwin leaves curwin current",
+    );
     true
 }
 
@@ -619,14 +631,16 @@ pub fn buf_clear() {
 ///
 /// Careful: gets here with `curwin` NULL when exiting.
 ///
-pub fn buf_freeall(buffer: Buf, flags: c_int) {
+/// The answer is whether it got to the end: `false` when autocommands
+/// deleted the buffer, aborted, or made it the current buffer.
+pub fn buf_freeall(buffer: Buf, flags: c_int) -> bool {
     let is_curbuf = buffer.raw() == Buf::current_raw();
     let is_curwin = current_win().is_some_and(|wp| wp.w_buffer() == buffer);
     let the_curwin = Win::current().id();
     let the_curtab = TabPage::current();
 
     let Some(buf) = announce_unload(buffer, flags) else {
-        return;
+        return false;
     };
     buf.set_b_locked(buf.b_locked() - 1);
     buf.set_b_locked_split(buf.b_locked_split() - 1);
@@ -638,7 +652,7 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) {
 
     // autocmds may abort script processing
     if flags & BFA_IGNORE_ABORT == 0 && aborting_now() {
-        return;
+        return false;
     }
 
     // It's possible that autocommands change curbuf to the one being deleted.
@@ -646,7 +660,7 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) {
     // it's OK to delete the curbuf, because a new one is obtained anyway.
     // Therefore only return if curbuf changed to the deleted buffer.
     if buf.raw() == Buf::current_raw() && !is_curbuf {
-        return;
+        return false;
     }
     diff_forget(buf); // Can't use 'diff' for unloaded buffer.
 
@@ -685,6 +699,7 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) {
     }
     syntax_clear(buf.syntax()); // reset syntax info
     buf.edit().b_flags -= BufFlags::READERR; // a read error is no longer relevant
+    true
 }
 
 /// The autocommand half of [`buf_freeall`]: `BufUnload`, then `BufDelete` and
@@ -810,7 +825,7 @@ pub fn wipe_buffer(buffer: Buf, aucmd: bool) {
     if !aucmd {
         block_autocmds_now();
     }
-    close_buffer(None, buffer, DOBUF_WIPE, false, true);
+    close_buffer(None, buffer, DOBUF_WIPE, false, true, false);
     if !aucmd {
         unblock_autocmds_now();
     }

@@ -396,8 +396,8 @@ impl WinId {
     /// one is a behaviour change, not a style choice. And a caller holding a
     /// bare `*mut Window` that an autocommand may have freed cannot get here
     /// at all: **building** the [`Win`] reads the window's handle, which is
-    /// the very dereference the list walk exists to avoid. `window_at` is
-    /// that caller's answer.
+    /// the very dereference the list walk exists to avoid: such a caller
+    /// keeps a [`WinId`] instead.
     #[inline(always)]
     pub(crate) fn get(self) -> Option<Win> {
         window(Handle::new(self.0.get()))

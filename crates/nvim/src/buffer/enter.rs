@@ -59,17 +59,9 @@ use crate::state::mode::STATE;
 use crate::terminal::check_buf_terminal_size;
 use crate::types::{CmdModFlags, ColNr, LineNr, OptInt, TypVal, VarLock};
 use crate::undo::u_sync;
-use crate::window::get_last_winid;
-use crate::winlayer::window_at;
 
 // ---------------------------------------------------------------------------
 // The neighbours, wrapped
-
-/// The id the last window created was given -- the C's cheap "did an
-/// autocommand open a window?" probe.
-fn last_winid() -> c_int {
-    get_last_winid()
-}
 
 /// Whether `buffer` may stay loaded when it is no longer shown -- `'hidden'`,
 /// `'bufhidden'` or a `:hide` modifier.
@@ -177,7 +169,6 @@ fn reshorten_fnames() {
 pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     let unload = action == DOBUF_UNLOAD || action == DOBUF_DEL || action == DOBUF_WIPE;
     let old_tw: OptInt = Buf::current().b_p_tw();
-    let winid_before = last_winid();
 
     if update_jumplist {
         set_pcmark();
@@ -196,14 +187,13 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     let prevbuf = Buf::current();
     let prevbufref = BufRef::of(prevbuf);
     let newbufref = BufRef::of(buffer);
-    let prev_nwindows = prevbuf.b_nwindows();
 
     // Autocommands may delete the current buffer and/or the buffer we want to
     // go to.  In those cases don't close the buffer.
     if !fire(AutoEvent::BufLeave, Buf::current())
         || prevbufref.valid() && newbufref.valid() && !aborting_now()
     {
-        leave_prevbuf(prevbufref, action, unload, prev_nwindows, winid_before);
+        leave_prevbuf(prevbufref, action, unload);
     }
 
     // An autocommand may have deleted "buf", already entered it (e.g., when it
@@ -217,11 +207,6 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     if valid && buffer.raw() != Buf::current_raw() && !aborting_now()
         || Win::current().w_buffer().is_null()
     {
-        // autocommands changed curbuf and we will move to another buffer soon,
-        // so decrement curbuf->b_nwindows
-        if let Some(cur) = current_buf().filter(|c| *c != prevbuf) {
-            cur.set_b_nwindows(cur.b_nwindows() - 1);
-        }
         // If the buffer is not valid but curwin->w_buffer is NULL we must enter
         // some buffer.  Using the last one is hopefully OK.
         enter_buffer(if valid {
@@ -241,13 +226,7 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
 
 /// Close the windows and the buffer being left, if `BufLeave` has not already
 /// disposed of them.
-fn leave_prevbuf(
-    prevbufref: BufRef,
-    action: c_int,
-    unload: bool,
-    prev_nwindows: c_int,
-    winid_before: c_int,
-) {
+fn leave_prevbuf(prevbufref: BufRef, action: c_int, unload: bool) {
     // The caller's guard has just said `prevbuf` is still the buffer it was
     // -- either `BufLeave` ran nothing, or `bufref_valid` answered yes.
     let prevbuf = prevbufref
@@ -256,22 +235,13 @@ fn leave_prevbuf(
     if prevbuf == Win::current().w_buffer() {
         reset_syntax(Win::current());
     }
-    if unload
-        || prev_nwindows <= 1
-            && winid_before != last_winid()
-            && action == DOBUF_GOTO
-            && !may_hide(prevbuf)
-    {
+    if unload {
         close_all_windows(prevbuf, false);
     }
     // `close_windows` fires `WinClosed` and `BufWinLeave`, so ask again.
     let Some(prevbuf) = prevbufref.get().filter(|_| !aborting_now()) else {
         return;
     };
-    // The address, not an identity: `close_buffer` below can free this window,
-    // and `window_at` compares without reading it. Taking a `WinId` here would
-    // be the tidier answer, but the C's own test is `curwin != previouswin`.
-    let previouswin = Win::current_raw();
 
     // Do not sync when in Insert mode and the buffer is open in another
     // window, might be a timer doing something in another window.
@@ -280,8 +250,6 @@ fn leave_prevbuf(
     {
         sync_undo();
     }
-    // The window `prevbuf` is leaving, when it is the current one.
-    let window = Win::current_or_none().filter(|win| prevbuf == win.w_buffer());
     let how = if unload {
         action
     } else if action == DOBUF_GOTO && !may_hide(prevbuf) && !is_changed(prevbuf) {
@@ -289,28 +257,28 @@ fn leave_prevbuf(
     } else {
         0
     };
-
-    close_buffer(window, prevbuf, how, false, false);
-    if Win::current_raw() != previouswin
-        && let Some(previous) = window_at(previouswin)
-    {
-        // autocommands changed curwin, Grr!
-        previous.make_current();
-    }
+    close_buffer(Win::current_or_none(), prevbuf, how, false, false, true);
 }
 
 /// Enter a new current buffer.
 ///
-/// The old `CURBUF` must have been abandoned already -- which also means it
-/// may be pointing at freed memory, so nothing here reads it.
+/// The old `CURBUF` must have been abandoned already, so nothing here reads
+/// it; the current window's `w_buffer` is either still a live buffer, whose
+/// window count this lets go of, or null (`close_buffer` unloaded it).
 pub(crate) fn enter_buffer(buffer: Buf) {
     // when closing the current buffer stop Visual mode
     if visual_active() {
         end_visual();
     }
 
-    // Get the buffer in the current window.
+    // The window lets go of the buffer it still shows, if any: close_buffer()
+    // cleared `w_buffer` when it unloaded it.
     let win = Win::current();
+    if let Some(old) = win.buffer_or_none() {
+        old.set_b_nwindows(old.b_nwindows() - 1);
+    }
+
+    // Get the buffer in the current window.
     win.set_w_buffer(buffer);
     buffer.make_current();
     buffer.set_b_nwindows(buffer.b_nwindows() + 1);

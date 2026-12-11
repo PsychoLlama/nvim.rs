@@ -476,5 +476,5 @@ pub fn is_in_cmdwin() -> bool {
 /// window's buffer out, window-less and without forcing.
 fn wipe_buffer(buffer: Buf) {
     let wipe = DOBUF_WIPE;
-    close_buffer(None, buffer, wipe, false, false);
+    close_buffer(None, buffer, wipe, false, false, false);
 }

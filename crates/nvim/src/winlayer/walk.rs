@@ -55,7 +55,6 @@ use super::graph::{
     PREVWIN,
 };
 use super::{Buf, BufId, FrameId, FrameRef, TabId, TabPage, Win, WinId};
-use crate::types::Window;
 
 /// One of the editor's lists, walked from `next` by `step`: the link is read
 /// as an element is yielded, and an element freed since it was read ahead
@@ -234,19 +233,6 @@ pub(crate) fn windows_in_tab(tabpage: TabPage) -> impl Iterator<Item = Win> {
     } else {
         tabpage.tp_firstwin().and_then(WinId::get)
     })
-}
-
-/// The window at address `raw`, if it is on the current tab page's list.
-///
-/// The one lookup that still speaks in addresses, and it lives here for the
-/// reason `winlayer`'s docs give: the caller is holding a `Window *` an
-/// autocommand may already have freed (a layout snapshot's `fr_win`), so the
-/// address can only be *compared*, never read. Everything else asks by
-/// [`WinId`].
-pub(crate) fn window_at(raw: *const Window) -> Option<Win> {
-    (!raw.is_null())
-        .then(|| windows().find(|wp| wp.raw().cast_const() == raw))
-        .flatten()
 }
 
 /// Every tab page, in list order: the C's `FOR_ALL_TABS`.

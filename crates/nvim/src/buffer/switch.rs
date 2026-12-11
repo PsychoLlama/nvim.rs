@@ -224,7 +224,14 @@ pub(crate) fn handle_swap_exists(old_curbuf: Option<BufRef>) {
         SWAP_EXISTS_ACTION.set(SEA_NONE); // don't want it again
         SWAP_EXISTS_DID_QUIT.set(true);
         let unload = DOBUF_UNLOAD;
-        close_buffer(Some(Win::current()), Buf::current(), unload, false, false);
+        close_buffer(
+            Some(Win::current()),
+            Buf::current(),
+            unload,
+            false,
+            false,
+            true,
+        );
 
         let kept = old_curbuf
             .and_then(BufRef::get)
@@ -232,7 +239,7 @@ pub(crate) fn handle_swap_exists(old_curbuf: Option<BufRef>) {
         let buf = match kept {
             Some(buf) => Some(buf),
             None => {
-                // Block autocommands here because curwin->w_buffer is NULL.
+                // Block autocommands here because curwin->w_buffer may be NULL.
                 block_autocmds_now();
                 let flags = BLN_CURBUF | BLN_LISTED;
                 let buf = buflist_new(None, None, LineNr::ONE, flags);
@@ -412,7 +419,7 @@ fn empty_curbuf(close_others: bool, forceit: c_int, action: c_int) -> Result<(),
         .get()
         .filter(|b| b.raw() != Buf::current_raw() && b.b_nwindows() == 0)
     {
-        close_buffer(None, old, action, false, false);
+        close_buffer(None, old, action, false, false, false);
     }
 
     if !close_others {
@@ -714,7 +721,7 @@ fn unload_buffer(buffer: Buf, action: c_int, flags: c_int, update_jumplist: &mut
             .get()
             .filter(|b| b.raw() != Buf::current_raw() && b.b_nwindows() <= 0)
         {
-            close_buffer(None, gone, action, false, false);
+            close_buffer(None, gone, action, false, false, false);
         }
         return Unloaded::Done(Ok(()));
     }

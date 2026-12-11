@@ -171,7 +171,7 @@ pub(crate) fn unload_dummy_buffer(buffer: Buf, dirname_start: &CStr) {
     if Buf::current_or_none() == Some(buffer) {
         return;
     }
-    close_buffer(None, buffer, DOBUF_UNLOAD, false, true);
+    close_buffer(None, buffer, DOBUF_UNLOAD, false, true, false);
 
     // When autocommands/'autochdir' option changed directory: go back.
     restore_start_dir(dirname_start);

@@ -561,7 +561,7 @@ fn wipe_qf_buffer(qi: Qi) {
     if buf_was_null {
         Win::current().set_w_buffer(Buf::current_or_none().unwrap_or(Buf::NULL));
     }
-    close_buffer(None, qfbuf, DOBUF_WIPE, false, false);
+    close_buffer(None, qfbuf, DOBUF_WIPE, false, false, false);
     qi.edit().bufnr = None;
     if buf_was_null {
         Win::current().set_w_buffer(Buf::NULL);

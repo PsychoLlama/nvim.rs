@@ -317,7 +317,7 @@ pub(crate) fn close_last_tabpage_window(win: Win, free_buf: bool, prev_curtab: T
 /// Close the buffer of `win`, unloading it when `action` is `DOBUF_UNLOAD`
 /// (zero does nothing). `abort_if_last` is passed to `close_buffer()`.
 ///
-/// Answers whether `close_buffer()` decremented `b_nwindows`.
+/// Answers whether `close_buffer()` got to the end and unloaded the buffer.
 pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> bool {
     let Some(buf) = win.buffer_or_none() else {
         return false;
@@ -332,7 +332,7 @@ pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> 
     // Close the link to the buffer.
     let bufref = BufRef::of(Buf::current());
     win.set_w_locked(true);
-    let retval = close_buffer(Some(win), buf, action, abort_if_last, true);
+    let retval = close_buffer(Some(win), buf, action, abort_if_last, true, true);
     if valid_win_any_tab(win.id()) {
         win.set_w_locked(false);
     }
@@ -350,10 +350,11 @@ pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> 
 /// After failing to close a window `close_win_buffer` was already called on,
 /// give it a buffer again.
 ///
-/// `bufref` names `win->w_buffer` from before that call, and `did_decrement`
-/// says whether it decremented `b_nwindows`.
-pub(crate) fn unclose_win_buffer(win: Win, bufref: BufRef, did_decrement: bool) {
-    let Some(buf) = win.buffer_or_none() else {
+/// `bufref` names `win->w_buffer` from before that call. A window still
+/// showing a buffer kept its count: `close_buffer()` only lets go of it when
+/// it clears `w_buffer`.
+pub(crate) fn unclose_win_buffer(win: Win, _bufref: BufRef) {
+    if win.buffer_or_none().is_none() {
         // The buffer was removed from the window: it has to be given one.
         let first = first_buffer().expect("a window means a buffer list");
         win.set_w_buffer(first);
@@ -362,12 +363,6 @@ pub(crate) fn unclose_win_buffer(win: Win, bufref: BufRef, did_decrement: bool) 
             first.make_current();
         }
         init_empty(win);
-        return;
-    };
-    if did_decrement && bufref.is(Some(buf)) && bufref.valid() {
-        // `close_buffer()` decremented the window count but the window is being
-        // kept; as it still shows the buffer, put the count back.
-        buf.set_b_nwindows(buf.b_nwindows() + 1);
     }
 }
 

@@ -31,7 +31,7 @@ use std::ffi::CString;
 use crate::autocmd::state::AU_NEW_CURBUF;
 use crate::buffer::current_buf;
 use crate::buffer::{
-    BufRef, buf_valid, buflist_altfpos, buflist_findfmark_pos, buflist_new, close_buffer, find_buf,
+    BufRef, buflist_altfpos, buflist_findfmark_pos, buflist_new, close_buffer, find_buf,
     get_winopts,
 };
 use crate::ex_cmds::buf_autocmd;
@@ -46,7 +46,6 @@ use crate::semsg;
 use crate::terminal::buf_terminal_running;
 use crate::types::{CmdModFlags, LineNr};
 use crate::undo::u_sync;
-use crate::window::win_valid_any_tab;
 use crate::winlayer::graph::{CMDWIN_BUF, CMDWIN_OLD_CURWIN, CMDWIN_TYPE, CMDWIN_WIN};
 use crate::winlayer::{Buf, Win};
 
@@ -135,16 +134,6 @@ pub(super) fn switch_to_other_buffer(
     // Autocommands try to edit a closing buffer, which -- like splitting --
     // can result in more windows displaying it; abort.
     if buffer.b_locked_split() != 0 {
-        // The window was split, but is not editing the new buffer; reset
-        // b_nwindows again.
-        if oldwin.is_none()
-            && !Win::current().w_buffer().is_null()
-            && Win::current().w_buffer().b_nwindows() > 1
-        {
-            Win::current()
-                .w_buffer()
-                .set_b_nwindows(Win::current().w_buffer().b_nwindows() - 1);
-        }
         emsg(gettext(E_CANNOT_SWITCH_TO_A_CLOSING_BUFFER));
         return Switch::Abandon;
     }
@@ -255,7 +244,6 @@ fn leave_for_buffer(
     }
 
     let the_curwin = Win::current().id();
-    let was_curbuf = Buf::current().id();
 
     // Set w_locked to avoid that autocommands close the window.  Set
     // b_locked for the same reason.
@@ -269,12 +257,19 @@ fn leave_for_buffer(
     // A terminal buffer that is still running is hidden, never unloaded.
     let unload = !(flags.has(EcmdFlags::HIDE) || buf_terminal_running(Buf::current()));
 
-    // Close the link to the current buffer.  This will set
-    // oldwin->w_buffer to NULL.
+    // Close the link to the current buffer.  This may set
+    // curwin->w_buffer to NULL.
     u_sync(false);
     let mode = if unload { DOBUF_UNLOAD } else { 0 };
-    let win = oldwin.and_then(WinId::get);
-    let did_decrement = close_buffer(win, Buf::current(), mode, false, false);
+    let set_context = oldwin.is_some();
+    close_buffer(
+        Some(Win::current()),
+        Buf::current(),
+        mode,
+        false,
+        false,
+        set_context,
+    );
 
     // Autocommands may have closed the window; a stale id answers `None`.
     if let Some(win) = valid_win(the_curwin) {
@@ -288,33 +283,24 @@ fn leave_for_buffer(
         return Switch::Abandon;
     }
     // Be careful again, like above.
-    if !au_new_curbuf_valid() {
+    let buffer = if au_new_curbuf_valid() {
+        buffer
+    } else if Win::current().w_buffer().is_null() {
+        // New buffer was deleted.  The window has no buffer, so it must
+        // enter some buffer: hopefully the last one is OK.
+        crate::buffer::last_buf().expect("the buffer list is never empty")
+    } else {
         // New buffer has been deleted.
         delbuf_msg(new_name.as_deref());
         AU_NEW_CURBUF.set(save_au_new_curbuf);
         return Switch::Abandon;
-    }
+    };
 
     // `close_buffer` may have left the editor with no buffer at all --
     // upstream compares a non-NULL `buf` against a NULL `CURBUF` here and
     // finds them unequal, which is what the `Option` says.
     if Some(buffer) == Buf::current_or_none() {
-        // already in new buffer -- close_buffer() has decremented the
-        // window count, increment it again here and restore w_buffer.
-        if did_decrement
-            && buf_valid(was_curbuf)
-            && let Some(buf) = was_curbuf.get()
-        {
-            buf.set_b_nwindows(buf.b_nwindows() + 1);
-        }
-        if let Some(old) = oldwin
-            .filter(|&w| win_valid_any_tab(w))
-            .and_then(WinId::get)
-            && old.w_buffer().is_null()
-            && let Some(buf) = was_curbuf.get()
-        {
-            old.set_w_buffer(buf);
-        }
+        // already in new buffer
         state.auto_buf = true;
     } else {
         // <VN> We could instead free the synblock and re-attach to the
@@ -325,6 +311,9 @@ fn leave_for_buffer(
             Win::current().set_w_s(buffer.syntax_block());
         }
 
+        if let Some(old) = Win::current().buffer_or_none() {
+            old.set_b_nwindows(old.b_nwindows() - 1);
+        }
         Win::current().set_w_buffer(buffer);
         buffer.make_current();
         Buf::current().set_b_nwindows(Buf::current().b_nwindows() + 1);

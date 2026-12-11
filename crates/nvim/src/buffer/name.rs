@@ -105,7 +105,7 @@ impl Buf {
                     // no window. The buffer being renamed is locked meanwhile,
                     // so a `BufWipeout` autocommand cannot wipe it too.
                     self.set_b_locked(self.b_locked() + 1);
-                    close_buffer(None, o, DOBUF_WIPE, false, false);
+                    close_buffer(None, o, DOBUF_WIPE, false, false, false);
                     self.set_b_locked(self.b_locked() - 1);
                 }
                 b.edit().name.set(ffname, Some(sfname));

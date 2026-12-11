@@ -171,7 +171,14 @@ impl Drop for Swapped {
         // a buffer left on the list is visible to every later case.
         unsafe {
             ml_close(Buf::new(self.buf), 1);
-            close_buffer(None, Buf::new(self.buf), DOBUF_WIPE as c_int, false, false);
+            close_buffer(
+                None,
+                Buf::new(self.buf),
+                DOBUF_WIPE as c_int,
+                false,
+                false,
+                false,
+            );
         }
         let _ = &self.sandbox;
     }

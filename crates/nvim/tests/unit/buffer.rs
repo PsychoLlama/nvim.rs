@@ -70,11 +70,11 @@ impl Buffers {
         buf
     }
 
-    /// `close_buffer(NULL, buf, action, 0, 0)`.
+    /// `close_buffer(NULL, buf, action, 0, 0, 0)`.
     fn close(&self, buffer: *mut Buffer, action: c_int) {
         // SAFETY: a buffer this case opened and has not yet wiped, and a
         // null window -- the spec's own call.
-        unsafe { close_buffer(None, Buf::new(buffer), action, false, false) };
+        unsafe { close_buffer(None, Buf::new(buffer), action, false, false, false) };
         if action == DOBUF_WIPE as c_int {
             self.opened.borrow_mut().retain(|&b| b != buffer);
         }
@@ -114,7 +114,16 @@ impl Drop for Buffers {
         for buf in self.opened.borrow_mut().drain(..) {
             // SAFETY: a buffer this case opened; wiping it is what the spec
             // did at the end of every case that could.
-            unsafe { close_buffer(None, Buf::new(buf), DOBUF_WIPE as c_int, false, false) };
+            unsafe {
+                close_buffer(
+                    None,
+                    Buf::new(buf),
+                    DOBUF_WIPE as c_int,
+                    false,
+                    false,
+                    false,
+                )
+            };
         }
     }
 }
