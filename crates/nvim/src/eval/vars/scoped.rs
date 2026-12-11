@@ -196,10 +196,10 @@ pub(crate) fn tv_to_optval(tv: &TypVal, opt_idx: OptIndex, name: &[u8]) -> (OptV
                 ApiString::from_bytes(text.to_bytes())
             }))
         } else {
-            if !is_tty_opt {
-                err = true;
-                emsg_static(E_STRING_REQUIRED);
-            }
+            // A `t_` pseudo-option too (#41152): the Nil would reach the
+            // assignment as a value of the wrong type.
+            err = true;
+            emsg_static(E_STRING_REQUIRED);
             OptVal::Nil
         }
     } else {

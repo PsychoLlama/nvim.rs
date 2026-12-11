@@ -434,8 +434,10 @@ fn ex_let_option(
     if error {
         return Err(Failed);
     }
-    // The current and the new value must have the same type.
-    debug_assert!(curval.kind() == newval.kind());
+    // A global-local option with no local value reads as unset, and -1
+    // unsets it again, so the two may differ in type (#41158): a compound
+    // operator applies only to two values of the same kind.
+    let both_numeric = |v: &OptVal| matches!(v, OptVal::Number(_) | OptVal::Boolean(_));
 
     if compound && !hidden {
         // A Number or Boolean `OptVal` as a number. Only those two
@@ -452,7 +454,7 @@ fn ex_let_option(
                 }
             }
         };
-        if matches!(curval, OptVal::Number(_) | OptVal::Boolean(_)) {
+        if both_numeric(&curval) && both_numeric(&newval) {
             let cur_n = as_int(&curval);
             let new_n = as_int(&newval);
             let new_n = match op.unwrap_or(b'=') {
@@ -470,7 +472,9 @@ fn ex_let_option(
             } else {
                 OptVal::Boolean(tristate_from_int(new_n))
             };
-        } else if let Some(joined) = curval.concat(&newval) {
+        } else if let (OptVal::String(_), OptVal::String(_)) = (&curval, &newval)
+            && let Some(joined) = curval.concat(&newval)
+        {
             newval = joined;
         }
     }
