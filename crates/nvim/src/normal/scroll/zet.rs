@@ -8,14 +8,14 @@ use crate::narrow::number_as_int;
 use crate::spell::{SMT_ALL, SPELL_ADD_BAD, SPELL_ADD_GOOD, SpellAddType};
 use crate::strings::has_key;
 use crate::types::Key;
-use crate::winlayer::{Buf, Win, windows};
+use crate::winlayer::{Buf, Win};
 
 use crate::cursor::{check_cursor_col, set_leftcol};
 use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID, redraw_later};
 use crate::fold::{
     clear_folding, close_fold, close_fold_recurse, deepest_fold_nesting, delete_fold,
-    fold_manual_allowed, fold_move_to, fold_open_cursor, foldmethod_is_diff, foldmethod_is_manual,
-    foldmethod_is_marker, new_fold_level, open_fold, open_fold_recurse,
+    fold_manual_allowed, fold_move_to, fold_open_cursor, foldmethod_is_manual,
+    foldmethod_is_marker, open_fold, open_fold_recurse,
 };
 use crate::guard::Suppress;
 use crate::insert::{BeginlineOpts, beginline};
@@ -24,11 +24,13 @@ use crate::memory::XString;
 use crate::message::emsg;
 use crate::normal::defs::CmdArg;
 use crate::normal::{
-    FIND_IDENT, check_clear_op, clear_op_beep, get_visual_text, ident_under_cursor, nv_operator,
-    nv_put, read_command_char, visual_active,
+    FIND_IDENT, check_clear_op, clear_op, clear_op_beep, get_visual_text, ident_under_cursor,
+    nv_operator, nv_put, read_command_char, visual_active,
 };
 use crate::ops::OpType;
-use crate::option::get_sidescrolloff_value;
+use crate::option::defs::{OptVal, OptionSetFlags};
+use crate::option::{get_sidescrolloff_value, set_option_value};
+use crate::options::{OPT_FOLDENABLE, OPT_FOLDLEVEL};
 use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
 use crate::spellfile::spell_add_word;
@@ -231,8 +233,19 @@ fn scroll_cursor_to_edge(to_left: bool) {
     }
 }
 
+/// The 'foldenable' and 'foldlevel' a fold command asks for. They are set
+/// once the command is done, through the option setters, so a `z` command
+/// fires OptionSet and synchronizes diff windows the way an assignment does.
+#[derive(Default)]
+struct FoldChange {
+    foldenable: Option<bool>,
+    /// Applied even when it equals the current level: that is what undoes
+    /// manual opens and closes.
+    foldlevel: Option<OptInt>,
+}
+
 /// The fold half of the `z` tree. Answers whether the key was one of them.
-fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, old_fdl: &mut Option<OptInt>) -> bool {
+fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, change: &mut FoldChange) -> bool {
     let win = Win::current();
     // Whether the cursor is inside a fold, which is what decides between
     // opening and closing for the toggles.
@@ -244,11 +257,9 @@ fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, old_fdl: &mut Option<OptInt>) -
             if fold_manual_allowed(true).is_ok() {
                 cmd_arg.nchar = Key::ascii(b'f');
                 nv_operator(cmd_arg);
-                win.set_wo_fen(1);
-                if nchar.is('F') && cmd_arg.op().op_type() == OpType::Fold {
-                    nv_operator(cmd_arg);
-                    FINISH_OP.set(true);
-                }
+                // `zF` applies the operator again once folding is on (see
+                // `nv_zet`).
+                change.foldenable = Some(true);
             } else {
                 clear_op_beep(cmd_arg.op());
             }
@@ -278,16 +289,16 @@ fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, old_fdl: &mut Option<OptInt>) -
             }
         }
         // `zn`/`zN`/`zi`: 'foldenable' off, on, toggled.
-        Some(b'n') => win.set_wo_fen(0),
-        Some(b'N') => win.set_wo_fen(1),
-        Some(b'i') => win.set_wo_fen(c_int::from(win.wo_fen() == 0)),
+        Some(b'n') => change.foldenable = Some(false),
+        Some(b'N') => change.foldenable = Some(true),
+        Some(b'i') => change.foldenable = Some(win.wo_fen() == 0),
         // `za`/`zA`: toggle this fold, recursively for `zA`.
         Some(b'a') => {
             if in_fold() {
                 open_fold(win.w_cursor(), cmd_arg.count1);
             } else {
                 close_fold(win.w_cursor(), cmd_arg.count1);
-                win.set_wo_fen(1);
+                change.foldenable = Some(true);
             }
         }
         Some(b'A') => {
@@ -295,7 +306,7 @@ fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, old_fdl: &mut Option<OptInt>) -
                 open_fold_recurse(win.w_cursor());
             } else {
                 close_fold_recurse(win.w_cursor());
-                win.set_wo_fen(1);
+                change.foldenable = Some(true);
             }
         }
         // `zo`/`zO`: open. With a selection they are the operator form.
@@ -321,7 +332,7 @@ fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, old_fdl: &mut Option<OptInt>) -
             } else {
                 close_fold(win.w_cursor(), cmd_arg.count1);
             }
-            win.set_wo_fen(1);
+            change.foldenable = Some(true);
         }
         Some(b'C') => {
             if visual_active() {
@@ -329,46 +340,37 @@ fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, old_fdl: &mut Option<OptInt>) -
             } else {
                 close_fold_recurse(win.w_cursor());
             }
-            win.set_wo_fen(1);
+            change.foldenable = Some(true);
         }
         // `zv`: open just enough to see the cursor line.
         Some(b'v') => fold_open_cursor(),
-        // `zx`/`zX`: recompute the folds. `zx` also reopens to the cursor.
-        Some(b'x') => {
-            win.set_wo_fen(1);
+        // `zx`/`zX`: recompute the folds and re-apply 'foldlevel', even
+        // unchanged. `zx` also reopens to the cursor (see `nv_zet`).
+        Some(b'x' | b'X') => {
+            change.foldenable = Some(true);
             win.set_w_foldinvalid(true);
-            new_fold_level();
-            fold_open_cursor();
-        }
-        Some(b'X') => {
-            win.set_wo_fen(1);
-            win.set_w_foldinvalid(true);
-            // Force the tail's `new_fold_level`.
-            *old_fdl = None;
+            change.foldlevel = Some(win.wo_fdl());
         }
         // `zm`/`zM`: fold more, or all the way.
         Some(b'm') => {
-            if win.wo_fdl() > 0 {
-                win.set_wo_fdl(win.wo_fdl() - OptInt::from(cmd_arg.count1));
-                win.set_wo_fdl(win.wo_fdl().max(0));
-            }
-            *old_fdl = None;
-            win.set_wo_fen(1);
+            let level = win.wo_fdl() - OptInt::from(cmd_arg.count1);
+            change.foldlevel = Some(level.max(0));
+            change.foldenable = Some(true);
         }
         Some(b'M') => {
-            win.set_wo_fdl(0);
-            *old_fdl = None;
-            win.set_wo_fen(1);
+            change.foldlevel = Some(0);
+            change.foldenable = Some(true);
         }
         // `zr`/`zR`: reduce the folding, or open everything.
         Some(b'r') => {
-            win.set_wo_fdl(win.wo_fdl() + OptInt::from(cmd_arg.count1));
-            let deepest = deepest_fold_nesting(win);
-            win.set_wo_fdl(win.wo_fdl().min(OptInt::from(deepest)));
+            let deepest = OptInt::from(deepest_fold_nesting(win));
+            let level = (win.wo_fdl() + OptInt::from(cmd_arg.count1)).min(deepest);
+            if level != win.wo_fdl() {
+                change.foldlevel = Some(level);
+            }
         }
         Some(b'R') => {
-            win.set_wo_fdl(OptInt::from(deepest_fold_nesting(win)));
-            *old_fdl = None;
+            change.foldlevel = Some(OptInt::from(deepest_fold_nesting(win)));
         }
         // `zj`/`zk`: to the next or previous fold's edge.
         Some(b'j' | b'k') => {
@@ -391,10 +393,7 @@ fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, old_fdl: &mut Option<OptInt>) -
 pub(crate) fn nv_zet(cmd_arg: &mut CmdArg) {
     let win = Win::current();
     let mut nchar = cmd_arg.nchar;
-    // The 'foldlevel' to compare against at the end; `None` when a command
-    // set it and the folds must be updated regardless.
-    let mut old_fdl = Some(win.wo_fdl());
-    let old_fen = win.wo_fen();
+    let mut change = FoldChange::default();
 
     // `z` may take a count of its own between the `z` and the command.
     if nchar.digit().is_some() && !nv_z_get_count(cmd_arg, &mut nchar) {
@@ -522,7 +521,7 @@ pub(crate) fn nv_zet(cmd_arg: &mut CmdArg) {
                 None
             }
             _ => {
-                if !nv_zet_fold(cmd_arg, nchar, &mut old_fdl) {
+                if !nv_zet_fold(cmd_arg, nchar, &mut change) {
                     clear_op_beep(cmd_arg.op());
                 }
                 None
@@ -543,21 +542,33 @@ pub(crate) fn nv_zet(cmd_arg: &mut CmdArg) {
         set_fraction(win);
     }
 
-    if old_fen != win.wo_fen() {
-        // Windows bound by 'scrollbind' in diff mode have to fold alike,
-        // or the same line is at a different height in each.
-        if foldmethod_is_diff(win) && win.wo_scb() != 0 {
-            for wp in windows() {
-                if wp.raw() != win.raw() && foldmethod_is_diff(wp) && wp.wo_scb() != 0 {
-                    wp.set_wo_fen(win.wo_fen());
-                    changed_window_setting(wp);
-                }
-            }
+    // The setters validate, redraw and synchronize diff windows as an
+    // assignment does, and fire OptionSet -- which can move to another
+    // window or buffer, where a pending fold must not be finished.
+    let buf = Buf::current();
+    if let Some(enable) = change.foldenable
+        && enable != (win.wo_fen() != 0)
+    {
+        let _ = set_option_value(
+            OPT_FOLDENABLE,
+            OptVal::Boolean(Some(enable)),
+            OptionSetFlags::LOCAL,
+        );
+        if Win::current() != win || Buf::current() != buf {
+            clear_op(cmd_arg.op());
+            return;
         }
-        changed_window_setting(win);
     }
-    if old_fdl != Some(win.wo_fdl()) {
-        new_fold_level();
+    // `zF` is like `zfzf`: folding is on before the lines are counted.
+    if nchar.is('F') && cmd_arg.op().op_type() == OpType::Fold {
+        nv_operator(cmd_arg);
+        FINISH_OP.set(true);
+    }
+    if let Some(level) = change.foldlevel {
+        let _ = set_option_value(OPT_FOLDLEVEL, OptVal::Number(level), OptionSetFlags::LOCAL);
+    }
+    if nchar.is('x') && Win::current() == win && Buf::current() == buf {
+        fold_open_cursor();
     }
 }
 
