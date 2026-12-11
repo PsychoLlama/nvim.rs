@@ -743,7 +743,8 @@ fn option_refusals_report_once() {
             "set winminwidth=99",
             "E592: 'winwidth' cannot be smaller than 'winminwidth': winminwidth=99",
         ),
-        ("set scroll=-1", "none"),
+        // Checked without a UI too since upstream c7c0f91990.
+        ("set scroll=-1", "E49: Invalid scroll size: scroll=-1"),
         (
             "set textwidth=-1",
             "E487: Argument must be positive: textwidth=-1",
@@ -860,7 +861,10 @@ fn option_refusals_report_once() {
             "call setbufvar('', '&tabstop', -1)",
             "E487: Argument must be positive",
         ),
-        ("call setwinvar(0, '&scroll', -1)", "none"),
+        (
+            "call setwinvar(0, '&scroll', -1)",
+            "E49: Invalid scroll size",
+        ),
         (
             "call nvim_set_option_value('tabstop', -1, {})",
             "E5555: API call: E487: Argument must be positive",

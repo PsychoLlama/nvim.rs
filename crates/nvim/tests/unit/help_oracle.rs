@@ -133,6 +133,7 @@ fn helptags_over_hostile_files() {
 
 /// `HOSTILE` was recorded on the `FILE *` writer. `RUNTIME` follows the
 /// docs: it was re-recorded when the upstream v0.12.5 docs landed (new tags
-/// such as `v:startreason` and `:restart!`), with the tag writer unchanged.
-const RUNTIME: u64 = 5_486_496_003_043_726_054;
+/// such as `v:startreason` and `:restart!`), and again for upstream
+/// v0.13.0's `runtime/doc` (db35b89daf), with the tag writer unchanged.
+const RUNTIME: u64 = 2_640_920_764_297_514_905;
 const HOSTILE: u64 = 14_626_439_989_836_119_607;

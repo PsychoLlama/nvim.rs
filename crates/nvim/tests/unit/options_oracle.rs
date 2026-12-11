@@ -288,22 +288,24 @@ fn every_operator_over_the_corpus() {
     assert_eq!(digests, OPERATORS, "option operator digests moved");
 }
 
-/// Recorded before an option value owned its string.
+/// Recorded before an option value owned its string; re-recorded when
+/// v0.13.0's 'scrolloffpad', 'previewpopup', 'winpinned' and 'packlockfile'
+/// joined the listings.
 const LISTINGS: [u64; 14] = [
     12_612_268_189_461_343_449,
-    8_842_074_278_758_821_893,
-    7_531_884_126_042_602_013,
-    15_979_880_788_673_987_954,
+    5_861_650_446_659_807_691,
+    11_409_308_857_155_913_832,
+    18_136_295_671_816_051_564,
     2_426_064_214_825_396_049,
-    5_946_684_547_250_516_943,
+    18_005_640_242_919_261_316,
     16_870_943_830_077_724_186,
     7_813_610_647_824_926_591,
     5_140_786_922_008_102_299,
     7_748_541_572_500_887_708,
     732_243_126_655_155_893,
     1_735_588_277_759_414_069,
-    14_069_596_821_870_957_886,
-    17_717_685_146_253_658_485,
+    16_963_629_741_785_211_009,
+    10_357_731_693_399_158_306,
 ];
 
 /// Recorded before an option value owned its string. `'dictionary'`'s was
