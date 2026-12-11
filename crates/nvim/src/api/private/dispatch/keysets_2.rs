@@ -275,6 +275,7 @@ impl KeySet for KeyDict_set_decoration_provider {
             KeyField::new(c"on_range", FieldKind::LuaRef),
             KeyField::new(c"on_start", FieldKind::LuaRef),
             KeyField::new(c"_on_hl_def", FieldKind::LuaRef),
+            KeyField::new(c"_on_conceal", FieldKind::LuaRef),
             KeyField::new(c"_on_spell_nav", FieldKind::LuaRef),
             KeyField::new(c"_on_conceal_line", FieldKind::LuaRef),
         ];
@@ -289,8 +290,9 @@ impl KeySet for KeyDict_set_decoration_provider {
             b"on_range" => 4,
             b"on_start" => 5,
             b"_on_hl_def" => 6,
-            b"_on_spell_nav" => 7,
-            b"_on_conceal_line" => 8,
+            b"_on_conceal" => 7,
+            b"_on_spell_nav" => 8,
+            b"_on_conceal_line" => 9,
             _ => return None,
         })
     }
@@ -303,9 +305,10 @@ impl KeySet for KeyDict_set_decoration_provider {
             4 => Slot::LuaRef(&mut self.on_range),
             5 => Slot::LuaRef(&mut self.on_start),
             6 => Slot::LuaRef(&mut self._on_hl_def),
-            7 => Slot::LuaRef(&mut self._on_spell_nav),
-            8 => Slot::LuaRef(&mut self._on_conceal_line),
-            _ => unreachable!("KeyDict_set_decoration_provider has 9 fields, not {index}"),
+            7 => Slot::LuaRef(&mut self._on_conceal),
+            8 => Slot::LuaRef(&mut self._on_spell_nav),
+            9 => Slot::LuaRef(&mut self._on_conceal_line),
+            _ => unreachable!("KeyDict_set_decoration_provider has 10 fields, not {index}"),
         }
     }
 }

@@ -367,6 +367,10 @@ pub struct KeyDict_set_decoration_provider {
     pub _on_hl_def: Option<LuaRef>,
     pub _on_spell_nav: Option<LuaRef>,
     pub _on_conceal_line: Option<LuaRef>,
+    /// BRINGUP-STUB(d): accepted and released, never called -- 'wrap' does
+    /// not lay out around concealed text yet (upstream's conceal provider,
+    /// which the treesitter highlighter registers at load).
+    pub _on_conceal: Option<LuaRef>,
 }
 #[derive(Default, Debug)]
 pub struct KeyDict_set_extmark {
