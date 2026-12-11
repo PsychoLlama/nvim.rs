@@ -10,7 +10,7 @@ vim.json = {}
 --- @class vim.json.decode.Opts
 --- @inlinedoc
 ---
---- Convert `null` in JSON objects and/or arrays to Lua `nil` instead of |vim.NIL|.
+--- Convert JSON "null" in objects/arrays to Lua `nil` instead of |vim.NIL|.
 --- (default: `nil`)
 --- @field luanil? { object?: boolean, array?: boolean }
 ---
@@ -70,8 +70,7 @@ function vim.json.decode(str, opts) end
 ---   local lines = vim.api.nvim_buf_get_lines(0, vim.v.lnum - 1, vim.v.lnum + vim.v.count - 1, true)
 ---   local o = vim.json.decode(table.concat(lines, '\n'))
 ---   local stringified = vim.json.encode(o, { indent = indent, sort_keys = true })
----   lines = vim.split(stringified, '\n')
----   vim.api.nvim_buf_set_lines(0, vim.v.lnum - 1, vim.v.count, true, lines)
+---   vim.api.nvim_buf_set_lines(0, vim.v.lnum - 1, vim.v.lnum + vim.v.count - 1, true, stringified)
 --- end
 --- vim.o.formatexpr = 'v:lua.fmt_json()'
 --- ```

@@ -9,27 +9,22 @@ local M = {
   erow = 0, -- Buffer row at which the current cmdline ends; messages appended here in block mode.
   level = 0, -- Current cmdline level; 0 when inactive.
   wmnumode = 0, -- wildmenumode() when not using the pum, dialog position adjusted when toggled.
-  -- Non-zero for entered expanded cmdline, incremented for each message emitted as a result of entered command to move and open messages in the pager.
+  --- @type integer Non-zero for entered expanded cmdline, incremented for each message emitted as a result of entered command to move and open messages in the pager.
   expand = 0,
 }
 
---- Set the 'cmdheight' and cmdline window height. Reposition message windows.
+--- Sets the cmdline window visibility and height. Repositions message windows.
+--- If cmdline is taller than 'cmdheight', it overlays the windows above it.
 ---
 ---@param win integer Cmdline window in the current tabpage.
 ---@param hide boolean Whether to hide or show the window.
 ---@param height integer (Text)height of the cmdline window.
 local function win_config(win, hide, height)
-  if ui.cmdheight == 0 and api.nvim_win_get_config(win).hide ~= hide then
+  hide = hide and ui.cmdheight == 0
+  height = math.min(math.max(height, 1), vim.o.lines)
+  local cfg = api.nvim_win_get_config(win)
+  if cfg.hide ~= hide or (not hide and cfg.height ~= height) then
     api.nvim_win_set_config(win, { hide = hide, height = not hide and height or nil })
-  elseif api.nvim_win_get_height(win) ~= height then
-    api.nvim_win_set_height(win, height)
-  end
-  if vim.o.cmdheight ~= height then
-    -- Avoid moving the cursor with 'splitkeep' = "screen", and altering the user
-    -- configured value with noautocmd.
-    vim._with({ noautocmd = true, o = { splitkeep = 'screen' } }, function()
-      vim.o.cmdheight = height
-    end)
     ui.msg.set_pos()
   elseif M.wmnumode ~= (M.dialog and fn.pumvisible() == 0 and fn.wildmenumode() or 0) then
     M.wmnumode = (M.wmnumode == 1 and 0 or 1)
@@ -59,21 +54,23 @@ local function set_text(content, prompt, hl_id)
   api.nvim_buf_set_lines(ui.bufs.cmd, M.srow, -1, false, lines)
 
   -- Highlight prompt, or parse and highlight line starting with ':' as Vimscript.
+  local firstline = assert(lines[1])
   if promptlen > 0 and hl_id > 0 then
     local opts = { invalidate = true, undo_restore = false, end_col = promptlen, hl_group = hl_id }
     opts.end_line = M.erow
     api.nvim_buf_set_extmark(ui.bufs.cmd, ui.ns, M.srow, 0, opts)
-  elseif lines[1]:sub(1, 1) == ':' then
-    local parser = vim.treesitter.get_string_parser(lines[1], 'vim')
+  elseif firstline:sub(1, 1) == ':' then
+    local parser = vim.treesitter.get_string_parser(firstline, 'vim')
     parser:parse(true)
     parser:for_each_tree(function(tstree, tree)
       local query = tstree and vim.treesitter.query.get(tree:lang(), 'highlights')
       if query then
-        for capture, node in query:iter_captures(tstree:root(), lines[1]) do
+        for capture, node in query:iter_captures(tstree:root(), firstline) do
           local _, start_col, _, end_col = node:range()
-          if query.captures[capture]:sub(1, 1) ~= '_' then
+          local name = assert(query.captures[capture])
+          if name:sub(1, 1) ~= '_' then
             local opts = { invalidate = true, undo_restore = false, end_col = end_col }
-            opts.hl_group = ('@%s.%s'):format(query.captures[capture], query.lang)
+            opts.hl_group = ('@%s.%s'):format(name, query.lang)
             api.nvim_buf_set_extmark(ui.bufs.cmd, ui.ns, M.srow, start_col, opts)
           end
         end
@@ -87,25 +84,26 @@ end
 ---@param content CmdContent
 ---@param pos integer
 ---@param firstc string
----@param prompt string
+---@param prompt string|false
 ---@param indent integer
 ---@param level integer
 ---@param hl_id integer
 function M.cmdline_show(content, pos, firstc, prompt, indent, level, hl_id)
-  -- When entering the cmdline while it is expanded, move messages to dialog window.
-  if M.level == 0 and ui.msg.cmd_on_key then
+  -- Move expanded messages, or messages emitted before a prompt to dialog window.
+  if M.level == 0 and (ui.msg.cmd_on_key or (hl_id >= 0 and next(ui.msg.cmd.ids) ~= nil)) then
     M.expand, M.dialog, ui.msg.cmd_on_key = 1, true, nil
-    api.nvim_win_set_config(ui.wins.cmd, { border = 'none' })
+    -- Shrink to the cmdline, the dialog is placed above it.
+    api.nvim_win_set_config(ui.wins.cmd, { border = 'none', height = 1 })
     ui.msg.expand_msg('cmd', 'dialog')
   elseif ui.msg.cmd.msg_row ~= -1 and M.expand == 0 then
-    ui.msg.msg_clear()
+    ui.msg.cmd:clear()
   end
 
-  M.level, M.indent, M.prompt = level, indent, #prompt > 0
+  M.level, M.indent, M.prompt = level, indent, hl_id >= 0
   set_text(content, ('%s%s%s'):format(firstc, prompt, (' '):rep(indent)), hl_id)
   ui.msg.virt.last = { {}, {}, {}, {} }
 
-  local height = math.max(ui.cmdheight, api.nvim_win_text_height(ui.wins.cmd, {}).all)
+  local height = math.max(ui.cmdheight, api.nvim_win_text_height(ui.wins.cmd).all)
   win_config(ui.wins.cmd, false, height)
   M.cmdline_pos(pos)
 end
@@ -126,28 +124,26 @@ end
 ---@param pos integer
 --@param level integer
 function M.cmdline_pos(pos)
-  local curpos = api.nvim_win_get_cursor(ui.wins.cmd)
   pos = #fn.strtrans(cmdbuff:sub(1, pos))
-  if curpos[1] ~= M.erow + 1 or curpos[2] ~= promptlen + pos then
-    -- Add matchparen highlighting to non-prompt part of cmdline.
-    if pos > 0 and fn.exists('#matchparen#CursorMoved') == 1 then
-      api.nvim_win_set_cursor(ui.wins.cmd, { M.erow + 1, promptlen + pos - 1 })
-      vim._with({ win = ui.wins.cmd, wo = { eventignorewin = '' } }, function()
-        api.nvim_exec_autocmds('CursorMoved', {})
-      end)
-    end
-    api.nvim_win_set_cursor(ui.wins.cmd, { M.erow + 1, promptlen + pos })
+  -- Add matchparen highlighting to non-prompt part of cmdline.
+  if pos > 0 and vim.g.loaded_matchparen == 1 and fn.exists(':DoMatchParen') > 0 then
+    api.nvim_win_set_cursor(ui.wins.cmd, { M.erow + 1, promptlen + pos - 1 })
+    require('nvim.matchparen').highlight_matching_pair(ui.wins.cmd)
   end
+  api.nvim_win_set_cursor(ui.wins.cmd, { M.erow + 1, promptlen + pos })
 end
 
---- Leaving the cmdline, restore 'cmdheight' and 'ruler'.
+--- Leaving the cmdline, restore the cmdline window and 'ruler'.
 ---
 ---@param level integer
 ---@param abort boolean
 function M.cmdline_hide(level, abort)
   if M.expand > 0 then
-    -- Close expanded cmdline, keep last line.
+    -- Close expanded cmdline after the entered command, keep last line.
     vim.schedule(function()
+      if M.level > 0 or M.expand == 0 then
+        return -- Cmd is waiting for input in another cmdline (e.g. a prompt), or closed already.
+      end
       api.nvim_win_close(ui.wins.cmd, true)
       api.nvim_buf_set_lines(ui.bufs.cmd, 0, M.erow, false, {})
       ui.check_targets()

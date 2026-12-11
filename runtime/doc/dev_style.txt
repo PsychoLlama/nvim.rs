@@ -4,6 +4,7 @@
                             NVIM REFERENCE MANUAL
 
 
+==============================================================================
 Nvim style guide                                        *dev-style*
 
 Style guidelines for developers working on Nvim's source code.
@@ -552,7 +553,7 @@ it is for and how it should be used. >c
 If the field comments are short, you can also put them next to the field. But
 be consistent within one struct, and follow the necessary doxygen style. >c
 
-    struct WinInfo {
+    struct wininfo_S {
       WinInfo *wi_next;  ///< Next entry or NULL for last entry.
       WinInfo *wi_prev;  ///< Previous entry or NULL for first entry.
       Win *wi_win;       ///< Pointer to window that did the wi_fpos.
