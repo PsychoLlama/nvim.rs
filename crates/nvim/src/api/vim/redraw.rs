@@ -10,6 +10,8 @@
 use super::*;
 use crate::guard::Allow;
 use crate::optionstr::OptString;
+use crate::state::MODE_CMDLINE;
+use crate::state::mode::STATE;
 use crate::winlayer::Buf;
 use crate::winlayer::{Win, first_window, windows};
 use core::ffi::CStr;
@@ -154,9 +156,12 @@ pub fn nvim__redraw(opts: &mut KeyDict_redraw) -> Result<(), Error> {
         flush = true;
     }
     if flush && !CMDPREVIEW.get() {
-        let cur = Win::current();
-        validate_cursor(cur);
-        update_topline(cur);
+        // Not while the cursor is on the command line, as `redraw()`.
+        if STATE.get() & MODE_CMDLINE == 0 {
+            let cur = Win::current();
+            validate_cursor(cur);
+            update_topline(cur);
+        }
         let _ = update_screen();
     }
     if cursor {

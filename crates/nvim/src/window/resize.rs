@@ -180,6 +180,9 @@ pub(crate) fn fix_cursor(normal: bool) {
     if SKIP_WIN_FIX_CURSOR.get()
         || !wp.w_do_win_fix_cursor()
         || wp.buffer().line_count() < LineNr::new(wp.w_view_height())
+        // On the command line it waits for the next resize, so a temporary
+        // 'cmdheight' (ui2) does not move the cursor.
+        || get_real_state() & MODE_CMDLINE != 0
     {
         return;
     }
