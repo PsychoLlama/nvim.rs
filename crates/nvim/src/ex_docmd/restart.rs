@@ -427,6 +427,14 @@ fn detach_ui() {
 pub(crate) fn ex_connect(excmd: &mut ExArg) {
     let stop_server = excmd.forceit && ui_active() == 1;
     let addr = excmd.line.cstr_from(excmd.line.arg);
+    if addr.is_empty() {
+        // BRINGUP-STUB(r): no address means a menu of known servers
+        // (`vim._core.server.select_connect`), not here yet. Refuse rather
+        // than detach the UI towards nothing, which left a server running
+        // with no client.
+        emsg(c"E319: The command is not available in this version: :connect without an address");
+        return;
+    }
     if let Err(e) = remote_ui_connect(CURRENT_UI.get(), addr) {
         emsg(e.message_or_empty());
         return;
