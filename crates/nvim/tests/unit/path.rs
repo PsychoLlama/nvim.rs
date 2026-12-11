@@ -547,8 +547,8 @@ fn a_scheme_and_a_slash_make_a_name_a_url() {
 }
 
 /// `path_fnamecmp` is the file-name comparison `'fileignorecase'` decides
-/// the case-sensitivity of. It reads both names whole, so a trailing
-/// separator *is* a difference — unlike `pathcmp` below.
+/// the case-sensitivity of. Like upstream's `path_cmp`, it ignores one
+/// trailing separator, but not two.
 #[test]
 fn comparing_two_file_names_reads_them_whole_and_folds_case_by_the_option() {
     let _sandbox = Sandbox::globals();
@@ -561,9 +561,10 @@ fn comparing_two_file_names_reads_them_whole_and_folds_case_by_the_option() {
     assert_eq!(cmp("", "a"), -1, "the empty name sorts first");
     assert_eq!(
         cmp("a/b", "a/b/"),
-        -1,
-        "a trailing separator is a difference"
+        0,
+        "one trailing separator is no difference"
     );
+    assert_eq!(cmp("a/b", "a/b//"), -1, "but two are");
     assert_eq!(cmp("a/B", "a/b"), -1, "and so is case, with the option off");
     assert_eq!(cmp("naïve", "naïve"), 0, "multibyte bytes compare as bytes");
     P_FIC.set(true);

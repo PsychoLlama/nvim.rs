@@ -110,11 +110,13 @@ fn sign_text_over_the_corpus() {
     fx.home();
 }
 
-/// Recorded on the in-place unescape.
+/// Recorded on the in-place unescape; the two `text` digests re-recorded
+/// when a sign's text came to be checked by cluster width (upstream 0.13:
+/// one or two cells of one or two clusters, not one or two characters).
 const EXPECTED: [u64; 5] = [
-    8_876_131_771_981_097_116,
+    9_060_562_609_946_887_187,
     362_617_716_755_529_551,
-    3_558_112_372_096_246_788,
+    7_329_325_662_648_277_696,
     18_326_618_313_094_905_190,
     14_386_627_065_686_551_340,
 ];
