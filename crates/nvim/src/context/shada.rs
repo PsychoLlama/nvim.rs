@@ -4,8 +4,7 @@
 //! jumplist, the buffer list, global variables) plus an array of `:function`
 //! definitions. `:function` bodies are captured by *executing* `func! {name}`
 //! with output capture and restored by executing the text back — the same
-//! round trip `nvim_get_context`/`nvim_load_context` and `ctxpush`/`ctxpop`
-//! expose to scripts.
+//! round trip `nvim_get_context`/`nvim_load_context` expose.
 //!
 //! The dict form ([`ctx_to_dict`]/[`ctx_from_dict`]) is API surface: each
 //! blob appears as an array of byte-strings (`readfile()` shape), and
@@ -21,12 +20,10 @@ use crate::api::vimscript::exec_impl;
 use crate::eval::encode::encode_vim_list_to_buf;
 use crate::eval::userfunc::all_funcs;
 use crate::ex_docmd::do_cmdline_cmd;
-use crate::global_cell::GlobalCell;
 use crate::keycodes::K_SPECIAL;
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::{get_option_value, set_option_value};
 use crate::options::OPT_SHADA;
-use crate::os::libc::size_t;
 use crate::shada::{
     shada_encode_buflist, shada_encode_gvars, shada_encode_jumps, shada_encode_regs,
     shada_read_string,
@@ -53,27 +50,8 @@ const SHADA_RESTORE: c_int = SHA_DA_WANT_INFO | SHA_DA_FORCEIT;
 /// the buffer list.
 const SHADA_WHILE_RESTORING: &CStr = c"!,'100,%";
 
-/// Every part a context can save: what `ctxpush()` with no argument takes.
+/// Every part a context can save.
 pub const CTX_ALL: c_int = CTX_REGS | CTX_JUMPS | CTX_BUFS | CTX_G_VARS | CTX_S_FUNCS | CTX_FUNCS;
-
-/// The `ctxpush`/`ctxpop` stack. Contexts are pushed and popped at the end,
-/// but [`ctx_get`] indexes from the *top*, which is what `ctxget()` takes.
-static CTX_STACK: GlobalCell<Vec<Context>> = GlobalCell::new(Vec::new());
-
-/// How many contexts are on the stack.
-pub(crate) fn ctx_size() -> size_t {
-    CTX_STACK.with(Vec::len)
-}
-
-/// Run `f` on the context `index` places below the top of the stack; `None`
-/// when the index is out of bounds. `f` runs under the stack's borrow, so it
-/// must run no editor code.
-pub(crate) fn with_ctx<R>(index: size_t, f: impl FnOnce(&mut Context) -> R) -> Option<R> {
-    CTX_STACK.with_mut(|stack| {
-        let at = stack.len().checked_sub(index.checked_add(1)?)?;
-        Some(f(&mut stack[at]))
-    })
-}
 
 /// Free everything a context owns.
 pub fn ctx_free(ctx: &mut Context) {
@@ -81,23 +59,8 @@ pub fn ctx_free(ctx: &mut Context) {
     *ctx = Context::default();
 }
 
-/// Save the editor state selected by `flags` into `ctx`, or push a new
-/// context on the stack when there is none.
-pub fn ctx_save(ctx: Option<&mut Context>, flags: c_int) {
-    match ctx {
-        Some(ctx) => ctx_save_into(ctx, flags),
-        None => {
-            // Filled before it is pushed: each encoder runs editor code, so
-            // the stack is not borrowed across them.
-            let mut pushed = Context::default();
-            ctx_save_into(&mut pushed, flags);
-            CTX_STACK.with_mut(|stack| stack.push(pushed));
-        }
-    }
-}
-
-/// [`ctx_save`] into a context of the caller's own.
-fn ctx_save_into(ctx: &mut Context, flags: c_int) {
+/// Save the editor state selected by `flags` into `ctx`.
+pub fn ctx_save(ctx: &mut Context, flags: c_int) {
     if flags & CTX_REGS != 0 {
         ctx.regs = shada_encode_regs();
     }
@@ -117,23 +80,8 @@ fn ctx_save_into(ctx: &mut Context, flags: c_int) {
     }
 }
 
-/// Restore the editor state selected by `flags` from `ctx`, or pop the top
-/// of the stack when there is none. False only when the stack is empty.
-pub fn ctx_load(ctx: Option<&Context>, flags: c_int) -> bool {
-    let popped;
-    let ctx = match ctx {
-        Some(ctx) => ctx,
-        None => {
-            let Some(top) = CTX_STACK.with_mut(Vec::pop) else {
-                return false;
-            };
-            // The popped context is owned here and freed when this returns,
-            // as upstream frees the one it popped off the kvec.
-            popped = top;
-            &popped
-        }
-    };
-
+/// Restore the editor state selected by `flags` from `ctx`.
+pub fn ctx_load(ctx: &Context, flags: c_int) {
     // Reading a context's ShaDa blobs must not be filtered by whatever the
     // user's 'shada' says.
     let op_shada = get_option_value(OPT_SHADA, OptionSetFlags::GLOBAL);
@@ -157,7 +105,6 @@ pub fn ctx_load(ctx: Option<&Context>, flags: c_int) -> bool {
     }
 
     let _ = set_option_value(OPT_SHADA, op_shada, OptionSetFlags::GLOBAL);
-    true
 }
 
 /// `'shada'` as the fixed string a restore runs under. Borrowed: the caller
@@ -295,20 +242,18 @@ pub struct Context {
 mod tests {
     use crate::eval::test_fixture::Fixture;
 
-    /// A negative index is out of bounds like any other, rather than one
-    /// that wraps past the top of the stack.
+    /// A context holds only the sections it was asked for; the others stay
+    /// empty.
     #[test]
-    fn a_negative_index_is_out_of_bounds() {
+    fn a_context_saves_only_the_selected_sections() {
         let fx = Fixture::new();
-        fx.run("call ctxpush([])");
-        assert_eq!(fx.error_of("ctxget(-1)"), "E475");
-        assert_eq!(fx.error_of("ctxset({}, -1)"), "E475");
-        assert_eq!(
-            fx.eval("ctxget(0)"),
-            "{'jumps': [], 'funcs': [], 'bufs': [], 'gvars': [], 'regs': []}"
+        fx.run("let g:ctx_probe = 1");
+        let saved = "nvim_get_context({'types': ['regs']})";
+        assert_eq!(fx.eval(&format!("{saved}.gvars")), "[]");
+        assert_eq!(fx.eval(&format!("{saved}.funcs")), "[]");
+        assert_ne!(
+            fx.eval("nvim_get_context({'types': ['gvars']}).gvars"),
+            "[]"
         );
-        // Not `ctxpop()`: a restore sets 'shada', which redraws a screen
-        // the fixture does not have.
-        drop(super::CTX_STACK.with_mut(Vec::pop));
     }
 }

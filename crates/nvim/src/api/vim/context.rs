@@ -54,7 +54,7 @@ pub fn nvim_get_context(opts: &mut KeyDict_context) -> Result<ApiDict, Error> {
         }
     }
     let mut ctx: Context = Context::default();
-    ctx_save(Some(&mut ctx), int_types);
+    ctx_save(&mut ctx, int_types);
     let dict: ApiDict = ctx_to_dict(&ctx);
     ctx_free(&mut ctx);
     Ok(dict)
@@ -66,7 +66,7 @@ pub fn nvim_load_context(dict: ApiDict) -> Result<Object, Error> {
     DID_EMSG.set(0);
     let read = ctx_from_dict(dict, &mut ctx);
     if read.is_ok() {
-        ctx_load(Some(&ctx), CTX_ALL);
+        ctx_load(&ctx, CTX_ALL);
     }
     ctx_free(&mut ctx);
     DID_EMSG.set(save_did_emsg);

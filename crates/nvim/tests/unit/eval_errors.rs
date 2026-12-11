@@ -78,11 +78,6 @@ fn expression_refusals_report_once() {
             "E896: Argument of get() must be a List, Dictionary or Blob",
             "0",
         ),
-        (
-            "ctxget('x')",
-            "E475: Invalid argument: expected nothing or a Number as an argument",
-            "0",
-        ),
         ("jobstop('x')", "E474: Invalid argument", "0"),
         ("jobwait(['x'])", "none", "[-3]"),
         (

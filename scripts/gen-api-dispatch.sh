@@ -14,8 +14,10 @@
 # everything else.
 #
 # Three of them read metadata rather than Rust: the vendored
-# crates/nvim/src/{options,eval,ex_cmds}.lua, the same files upstream fed
-# to src/gen/gen_options.lua, src/gen/gen_eval.lua and src/gen/gen_ex_cmds.lua.
+# crates/nvim/src/{eval,ex_cmds}.lua and tools/apigen/options-v0.12.7.lua,
+# the files upstream fed to src/gen/gen_eval.lua, src/gen/gen_ex_cmds.lua and
+# src/gen/gen_options.lua (the option input stays at v0.12.7's schema until
+# the generator reads v0.13.0's; see tools/apigen/src/options.rs).
 # ex_cmds.lua yields two single modules rather than a directory --- the Ex
 # command table with its two lookup indices, and the CMD_* names that index it
 # --- which have to be generated together or they drift apart.
@@ -39,7 +41,7 @@ cargo build --release --quiet --manifest-path "$root/tools/apigen/Cargo.toml"
   --out-dir "$root/crates/nvim/src/api/private/dispatch_wrappers" \
   --tables-dir "$root/crates/nvim/src/api/private/dispatch" \
   --lua-dir "$root/crates/nvim/src/lua/api_wrappers" \
-  --options-lua "$root/crates/nvim/src/options.lua" \
+  --options-lua "$root/tools/apigen/options-v0.12.7.lua" \
   --options-dir "$root/crates/nvim/src/options" \
   --eval-lua "$root/crates/nvim/src/eval.lua" \
   --eval-dir "$root/crates/nvim/src/eval/funcs/table" \

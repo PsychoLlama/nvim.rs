@@ -3,8 +3,8 @@
 //! Two halves, which upstream keeps in one `context.c`:
 //!
 //! - `shada`: a [`Context`], a snapshot of registers, jumps, the buffer
-//!   list, global variables and functions, and the stack `ctxpush()`/
-//!   `ctxpop()` keep them on.
+//!   list, global variables and functions (`nvim_get_context`/
+//!   `nvim_load_context`).
 //! - `switch`: a `CtxSwitch`, the one way to make another window, tab
 //!   page or buffer current for a while and put the old one back — what
 //!   autocommands for a hidden buffer, `win_execute()`, `nvim_win_call()`,

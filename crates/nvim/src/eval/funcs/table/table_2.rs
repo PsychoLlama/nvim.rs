@@ -10,25 +10,7 @@
 use super::*;
 
 /// This file's run of the builtin table, spliced in by the parent.
-pub(super) const PART: [EvalFuncDef; 171] = [
-    builtin(
-        c"writefile",
-        Arity::Between(2, 3),
-        BaseArg::At(1),
-        Some(f_writefile),
-    ),
-    builtin(
-        c"getqflist",
-        Arity::Between(0, 1),
-        BaseArg::Never,
-        Some(f_getqflist),
-    ),
-    builtin(
-        c"setqflist",
-        Arity::Between(1, 3),
-        BaseArg::At(1),
-        Some(f_setqflist),
-    ),
+pub(super) const PART: [EvalFuncDef; 172] = [
     builtin(
         c"str2float",
         Arity::Exact(1),
@@ -215,7 +197,7 @@ pub(super) const PART: [EvalFuncDef; 171] = [
         BaseArg::At(2),
         Some(f_setcharpos),
     ),
-    builtin(
+    fast(
         c"strcharlen",
         Arity::Exact(1),
         BaseArg::At(1),
@@ -464,7 +446,7 @@ pub(super) const PART: [EvalFuncDef; 171] = [
         BaseArg::At(1),
         Some(f_setmatches),
     ),
-    builtin(
+    fast(
         c"strgetchar",
         Arity::Exact(2),
         BaseArg::At(1),
@@ -510,7 +492,7 @@ pub(super) const PART: [EvalFuncDef; 171] = [
     ),
     builtin(
         c"haslocaldir",
-        Arity::Between(0, 2),
+        Arity::Between(0, 3),
         BaseArg::At(1),
         Some(f_haslocaldir),
     ),
@@ -952,4 +934,23 @@ pub(super) const PART: [EvalFuncDef; 171] = [
         Some(f_assert_match),
     ),
     api(c"nvim_ui_send", 1, 23),
+    builtin(
+        c"sign_unplace",
+        Arity::Between(1, 2),
+        BaseArg::At(1),
+        Some(f_sign_unplace),
+    ),
+    api(c"nvim__id_dict", 1, 38),
+    builtin(
+        c"timer_stopall",
+        Arity::Exact(0),
+        BaseArg::Never,
+        Some(f_timer_stopall),
+    ),
+    builtin(
+        c"getchangelist",
+        Arity::Between(0, 1),
+        BaseArg::At(1),
+        Some(f_getchangelist),
+    ),
 ];

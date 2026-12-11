@@ -93,6 +93,48 @@ fn arity(entry: &Table, name: &str) -> Result<(u8, Option<u8>), String> {
     }
 }
 
+/// The keys of an `eval.lua` entry the table is built from.
+const READ_KEYS: &[&str] = &["args", "base", "fast", "func", "func_float"];
+
+/// The keys that only feed upstream's documentation and `vim.fn` type
+/// generators (`gen_eval_files.lua`), which the port takes as committed
+/// runtime files: nothing in the table depends on them.
+const DOC_KEYS: &[&str] = &[
+    "deprecated",
+    "desc",
+    "generics",
+    "lua",
+    "name",
+    "params",
+    "returns",
+    "returns_desc",
+    "see_lua",
+    "signature",
+    "tags",
+];
+
+/// Keys upstream's generator acts on that this one reads past, each with what
+/// is left to do. The row keeps the Rust implementation it had.
+const PENDING_KEYS: &[(&str, &str)] = &[(
+    "func_lua",
+    "TODO: the function moved to `vim._core.vimfn` (`lua_wrapper`); the row \
+     still calls the Rust `f_<name>` until the Lua-implemented functions land",
+)];
+
+/// Refuse a key this generator has not decided about, so a schema change
+/// upstream is a generation error rather than a key silently dropped.
+fn check_keys(entry: &Table, name: &str) -> Result<(), String> {
+    for key in entry.map.keys() {
+        let known = READ_KEYS.contains(&key.as_str())
+            || DOC_KEYS.contains(&key.as_str())
+            || PENDING_KEYS.iter().any(|(k, _)| k == key);
+        if !known {
+            return Err(format!("eval.lua: `{name}` has unknown key `{key}`"));
+        }
+    }
+    Ok(())
+}
+
 /// The builtins `eval.lua` describes, in no particular order.
 fn parse_builtins(source: &str) -> Result<Vec<Builtin>, String> {
     let funcs = read_table("eval.lua", source, "M.funcs")?;
@@ -109,6 +151,7 @@ fn parse_builtins(source: &str) -> Result<Vec<Builtin>, String> {
         let Value::Table(entry) = value else {
             return Err(format!("eval.lua: `{name}` is not a table"));
         };
+        check_keys(entry, name)?;
         let (min_argc, max_argc) = arity(entry, name)?;
         let base_arg = match entry.get("base") {
             None => 0,
@@ -118,8 +161,8 @@ fn parse_builtins(source: &str) -> Result<Vec<Builtin>, String> {
                 return Err(format!("eval.lua: {name}'s `base` is {}", other.describe()));
             }
         };
-        let (func, data) = match entry.str("float_func") {
-            // `float_func` names the libm function; the table entry calls the
+        let (func, data) = match entry.str("func_float") {
+            // `func_float` names the libm function; the table entry calls the
             // wrapper that unpacks the Float argument and boxes the result.
             Some(op) => ("float_op_wrapper".to_string(), Data::Float(op.to_string())),
             None => (
@@ -620,5 +663,33 @@ mod tests {
     fn an_api_builtin_takes_every_argument_without_it() {
         let out = rows(vec![api_fn(EXEC2)]);
         assert!(out.contains("api(c\"nvim_exec2\", 2, 0),"), "{out}");
+    }
+
+    fn builtins(source: &str) -> Result<Vec<Builtin>, String> {
+        parse_builtins(&format!(
+            "local M = {{}}\nM.funcs = {{ {source} }}\nreturn M\n"
+        ))
+    }
+
+    #[test]
+    fn a_float_function_calls_the_wrapper() {
+        let rows = builtins("acos = { args = 1, func_float = 'acos' }").expect("rows");
+        assert_eq!(rows[0].func, "float_op_wrapper");
+        assert!(matches!(&rows[0].data, Data::Float(op) if op == "acos"));
+    }
+
+    #[test]
+    fn a_pending_key_keeps_the_rust_function() {
+        let rows =
+            builtins("hostname = { func_lua = 'f_hostname', see_lua = { 'x' } }").expect("rows");
+        assert_eq!(rows[0].func, "f_hostname");
+    }
+
+    #[test]
+    fn an_unknown_key_is_refused() {
+        let err = builtins("abs = { args = 1, bogus = true }")
+            .err()
+            .expect("an error");
+        assert_eq!(err, "eval.lua: `abs` has unknown key `bogus`");
     }
 }

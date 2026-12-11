@@ -199,6 +199,22 @@ impl<'a> Lexer<'a> {
                 b'f' => 12,
                 b'v' => 11,
                 b'\\' | b'"' | b'\'' => e,
+                // `\ddd`: a byte by its decimal value, up to three digits.
+                b'0'..=b'9' => {
+                    let mut value = u32::from(e - b'0');
+                    for _ in 0..2 {
+                        match self.src.get(self.pos) {
+                            Some(d) if d.is_ascii_digit() => {
+                                value = value * 10 + u32::from(*d - b'0');
+                                self.bump();
+                            }
+                            _ => break,
+                        }
+                    }
+                    u8::try_from(value).map_err(|_| {
+                        self.err(&format!("string escape `\\{value}` is not a byte"))
+                    })?
+                }
                 _ => return Err(self.err(&format!("unsupported string escape `\\{}`", e as char))),
             });
         }
@@ -479,4 +495,26 @@ pub fn read_table(file: &str, source: &str, binding: &str) -> Result<Table, Stri
         pos: start + want.len(),
     };
     parser.table()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_decimal_escape_is_one_byte() {
+        let t = read_table(
+            "t.lua",
+            "local t = { s = '\\226\\128\\175x\\0' }\n",
+            "local t",
+        )
+        .expect("table");
+        assert_eq!(t.str("s"), Some("\u{202f}x\0"));
+    }
+
+    #[test]
+    fn a_decimal_escape_past_a_byte_is_refused() {
+        let err = read_table("t.lua", "local t = { s = '\\256' }\n", "local t").err();
+        assert!(err.expect("an error").contains("not a byte"));
+    }
 }

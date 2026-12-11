@@ -34,6 +34,59 @@ use crate::lua::{Table, Value, fold_int, read_int_locals, read_table};
 /// its author found readable.
 const LOW_BIT_FIRST: fn(&(String, i64)) -> i64 = |(_, bits)| *bits;
 
+/// The keys of an `M.cmds` row; every one of them is read.
+const ROW_KEYS: &[&str] = &[
+    "addr_type",
+    "command",
+    "enum",
+    "flags",
+    "func",
+    "preview_func",
+];
+
+/// Flag locals whose name upstream changed while the crate still spells the
+/// old one: `(upstream, crate, what is left to do)`. Same bit either way.
+const FLAG_ALIASES: &[(&str, &str, &str)] = &[(
+    "BUFLOCK_OK",
+    "CMDWIN",
+    "TODO: upstream renamed the flag when the command-line window became a \
+     locked buffer (`textlock`/`curbuf_lock` checks); rename `ExArgt::CMDWIN` \
+     with that work",
+)];
+
+/// Commands upstream added whose handler the crate does not have yet. They
+/// are left out of the table (so `:name` stays E492, as before), each with
+/// what brings it in.
+const PENDING_COMMANDS: &[(&str, &str)] = &[
+    ("bcd", "TODO: buffer-local working directory (`:bcd`)"),
+    ("bchdir", "TODO: buffer-local working directory (`:bcd`)"),
+    ("exmode", "TODO: Ex mode moved to Lua (`vim._core.exmode`)"),
+    ("log", "TODO: `:log` (log viewer)"),
+    ("packdel", "TODO: `vim.pack` commands"),
+    ("packupdate", "TODO: `vim.pack` commands"),
+    ("uptime", "TODO: `:uptime`"),
+];
+
+/// Rows whose handler upstream changed while the crate still has the old
+/// one: `(command, key, upstream's, the crate's)`. Upstream folded
+/// `ex_submagic` into `ex_substitute`; TODO: fold it with that change.
+const PENDING_FUNCS: &[(&str, &str, &str, &str)] = &[
+    ("smagic", "func", "ex_substitute", "ex_submagic"),
+    (
+        "smagic",
+        "preview_func",
+        "ex_substitute_preview",
+        "ex_submagic_preview",
+    ),
+    ("snomagic", "func", "ex_substitute", "ex_submagic"),
+    (
+        "snomagic",
+        "preview_func",
+        "ex_substitute_preview",
+        "ex_submagic_preview",
+    ),
+];
+
 /// One row of `ex_cmds.lua`'s `M.cmds`.
 struct Row {
     command: String,
@@ -69,12 +122,21 @@ fn parse(source: &str) -> Result<Vec<Row>, String> {
             return Err("ex_cmds.lua: a command entry is not a table".into());
         };
         let command = field(row, "command", "?")?.to_string();
+        if let Some(key) = row.map.keys().find(|k| !ROW_KEYS.contains(&k.as_str())) {
+            return Err(format!("ex_cmds.lua: `{command}` has unknown key `{key}`"));
+        }
+        if PENDING_COMMANDS.iter().any(|(c, _)| *c == command) {
+            continue;
+        }
         let flags = row
             .get("flags")
             .and_then(|v| fold_int(v, &consts))
             .ok_or_else(|| format!("ex_cmds.lua: `{command}` has no integer `flags`"))?;
         let addr_type = field(row, "addr_type", &command)?.to_string();
-        let preview_func = row.str("preview_func").map(str::to_string);
+        let preview_func = row
+            .str("preview_func")
+            .map(|f| pending_func(&command, "preview_func", f))
+            .transpose()?;
 
         // Upstream's four assertions, kept because they are the only thing
         // standing between a typo in the Lua and a command whose range is
@@ -99,7 +161,7 @@ fn parse(source: &str) -> Result<Vec<Row>, String> {
             enum_name: row
                 .str("enum")
                 .map_or_else(|| format!("CMD_{command}"), str::to_string),
-            func: field(row, "func", &command)?.to_string(),
+            func: pending_func(&command, "func", field(row, "func", &command)?)?,
             command,
             flags,
             addr_type,
@@ -107,6 +169,23 @@ fn parse(source: &str) -> Result<Vec<Row>, String> {
         });
     }
     Ok(out)
+}
+
+/// The handler a row names under `key`: upstream's, unless
+/// [`PENDING_FUNCS`] keeps the crate's old one. A pending entry whose
+/// upstream handler no longer matches is an error, so the list cannot
+/// outlive the change it waits for.
+fn pending_func(command: &str, key: &str, func: &str) -> Result<String, String> {
+    match PENDING_FUNCS
+        .iter()
+        .find(|(c, k, ..)| *c == command && *k == key)
+    {
+        None => Ok(func.to_string()),
+        Some((_, _, upstream, _)) if *upstream != func => Err(format!(
+            "ex_cmds.lua: `{command}` names `{func}` for `{key}`, not the `{upstream}` PENDING_FUNCS expects"
+        )),
+        Some((.., crate_func)) => Ok((*crate_func).to_string()),
+    }
 }
 
 /// `Ex::A.or(Ex::B)...`, low bit first, over the single-bit locals the Lua
@@ -122,6 +201,10 @@ fn spell_flags(flags: i64, bits: &[(String, i64)]) -> Result<String, String> {
     let mut seen = 0;
     for (name, bit) in bits {
         if flags & bit != 0 {
+            let name = FLAG_ALIASES
+                .iter()
+                .find(|(upstream, ..)| upstream == name)
+                .map_or(name.as_str(), |(_, crate_name, _)| crate_name);
             names.push(format!("Ex::{name}"));
             seen |= bit;
         }
@@ -461,4 +544,54 @@ pub fn generate(lua_path: &Path) -> Result<(String, String), String> {
     enums.push_str("];\n");
 
     Ok((table, enums))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file in `ex_cmds.lua`'s shape around the given rows.
+    fn rows(cmds: &str) -> Result<Vec<Row>, String> {
+        parse(&format!(
+            "local bit = require('bit')\nlocal RANGE = 0x01\nlocal BUFLOCK_OK = 0x80000\n\
+             local DFLALL = 0x20\nlocal PREVIEW = 0x8000000\nlocal M = {{}}\n\
+             M.cmds = {{ {cmds} }}\n\
+             M.flags = {{ RANGE = RANGE, DFLALL = DFLALL, PREVIEW = PREVIEW }}\nreturn M\n"
+        ))
+    }
+
+    fn row(command: &str, func: &str) -> String {
+        format!(
+            "{{ command = '{command}', flags = BUFLOCK_OK, addr_type = 'ADDR_NONE', func = '{func}' }},"
+        )
+    }
+
+    #[test]
+    fn a_pending_command_is_left_out() {
+        let out = rows(&(row("cd", "ex_cd") + &row("bcd", "ex_cd"))).expect("rows");
+        let names: Vec<&str> = out.iter().map(|r| r.command.as_str()).collect();
+        assert_eq!(names, ["cd"]);
+    }
+
+    #[test]
+    fn a_pending_func_keeps_the_crate_handler_until_upstream_moves_again() {
+        let out = rows(&row("smagic", "ex_substitute")).expect("rows");
+        assert_eq!(out[0].func, "ex_submagic");
+        let err = rows(&row("smagic", "ex_other")).err().expect("an error");
+        assert!(err.contains("PENDING_FUNCS"), "{err}");
+    }
+
+    #[test]
+    fn a_renamed_flag_is_spelled_the_crate_way() {
+        let source = "local RANGE = 0x01\nlocal BUFLOCK_OK = 0x80000\n";
+        let bits = single_bits(source).expect("bits");
+        assert_eq!(spell_flags(0x80000, &bits).expect("spelled"), "Ex::CMDWIN");
+    }
+
+    #[test]
+    fn an_unknown_row_key_is_refused() {
+        let cmd = "{ command = 'cd', flags = 0, addr_type = 'ADDR_NONE', func = 'ex_cd', x = 1 },";
+        let err = rows(cmd).err().expect("an error");
+        assert_eq!(err, "ex_cmds.lua: `cd` has unknown key `x`");
+    }
 }

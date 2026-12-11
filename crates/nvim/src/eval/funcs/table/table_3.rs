@@ -10,26 +10,7 @@
 use super::*;
 
 /// This file's run of the builtin table, spliced in by the parent.
-pub(super) const PART: [EvalFuncDef; 223] = [
-    builtin(
-        c"sign_unplace",
-        Arity::Between(1, 2),
-        BaseArg::At(1),
-        Some(f_sign_unplace),
-    ),
-    api(c"nvim__id_dict", 1, 38),
-    builtin(
-        c"timer_stopall",
-        Arity::Exact(0),
-        BaseArg::Never,
-        Some(f_timer_stopall),
-    ),
-    builtin(
-        c"getchangelist",
-        Arity::Between(0, 1),
-        BaseArg::At(1),
-        Some(f_getchangelist),
-    ),
+pub(super) const PART: [EvalFuncDef; 219] = [
     builtin(
         c"getcharsearch",
         Arity::Exact(0),
@@ -326,7 +307,7 @@ pub(super) const PART: [EvalFuncDef; 223] = [
     ),
     api(c"nvim_set_keymap", 4, 97),
     api(c"nvim_set_option", 2, 98),
-    builtin(
+    fast(
         c"strdisplaywidth",
         Arity::Between(1, 2),
         BaseArg::At(1),
