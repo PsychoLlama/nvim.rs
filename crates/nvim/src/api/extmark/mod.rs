@@ -8,7 +8,6 @@ use crate::api::keysets::{
 use crate::api::private::helpers::{
     api_typename, find_buffer_by_handle, find_window_by_handle, object_to_hl_id,
 };
-use crate::charset::vim_isprintc;
 use crate::decoration::defs::{
     DecorExt, DecorHighlightInline, DecorInline, DecorPriority, DecorSignHighlight, DecorVirtText,
     DecorVirtText_data, VirtTextChunk,

@@ -41,7 +41,7 @@ use crate::charset::{char2cells, hexhex_at};
 use crate::cmdexpand::defs::Expand;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_all_later};
 use crate::grid::schar_from_char;
-use crate::mbyte::{c_cluster_len, c_cluster_schar};
+use crate::mbyte::c_cluster_schar;
 use crate::message::{E_INVARG, E_LEADTAB_REQUIRES_TAB};
 use crate::narrow::number_as_int;
 use crate::option::defs::{OptError, OptSet, OptionSetFlags};
@@ -259,14 +259,13 @@ fn take_encoded_char(bytes: &[u8], at: &mut usize) -> ScreenChar {
     }
 
     let rest = bytes.get(*at..).unwrap_or_default();
-    let clen = c_cluster_len(rest);
-    let (c, firstc) = c_cluster_schar(rest);
-    *at += clen;
-    // An invalid UTF-8 byte, or a double-width character.
-    if (clen == 1 && firstc > 127) || char2cells(firstc) > 1 {
+    let cluster = crate::mbyte::c_cluster_cells(rest);
+    *at += cluster.len;
+    // An invalid UTF-8 byte, an unprintable one, or a double-width cluster.
+    if cluster.cells > 1 {
         0
     } else {
-        c
+        c_cluster_schar(rest).0
     }
 }
 

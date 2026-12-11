@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::grid::{SCHAR_BUF_SIZE, schar_text};
-use crate::mbyte::{c_cells_at, c_cluster_len, c_cluster_schar};
+use crate::mbyte::{Codepoint, c_cluster_schar};
 
 /// Appends the bytes `cells` render as to `out`: each cell's glyph, up to
 /// the first empty one -- `:sign list`, `sign_getdefined()`, an extmark's
@@ -70,35 +70,23 @@ pub(crate) fn init_sign_text(text: &[u8], cells: &mut [ScreenChar; 2]) -> Result
     let width_limit = cells.len();
     let mut used = 0usize;
     let mut at = 0;
-    // Count display cells, stopping at the first unprintable character.
-    while at < text.len() {
+    // Count display cells, refusing an unprintable character or one that
+    // does not fit before anything of it is stored.
+    while at < text.len() && text[at] != 0 {
         let rest = &text[at..];
-        let (sc, c) = c_cluster_schar(rest);
-        // This walk runs to the end of `text` and only tests the width
-        // afterwards, so upstream (v0.12.4) overruns the array for anything
-        // wider: on the heap via `:sign define x text=xxx`, on the STACK via
-        // nvim_buf_set_extmark{sign_text=..}. Dropping the out-of-range
-        // stores is unobservable -- every path that gets here with
-        // `used >= SIGN_WIDTH` goes on to fail.
-        if used < width_limit {
-            cells[used] = sc;
+        let cluster = crate::mbyte::c_cluster_cells(rest);
+        let width = usize::try_from(cluster.cells).expect("a cell width is not negative");
+        if !vim_isprintc(Codepoint::new(cluster.value)) || used + width > width_limit {
+            return Err(SignError::BadText(text.into()));
         }
-        if !vim_isprintc(c) {
-            break;
-        }
-        let width = usize::try_from(c_cells_at(rest)).expect("a cell width is not negative");
-        if width == 2 && used + 1 < width_limit {
+        cells[used] = c_cluster_schar(rest).0;
+        if width == 2 {
             cells[used + 1] = 0;
         }
         used += width;
-        at += c_cluster_len(rest);
+        at += cluster.len;
     }
 
-    // Must be empty, one cell or two; stopping short of the end means the
-    // walk met an unprintable character.
-    if at != text.len() || used > width_limit {
-        return Err(SignError::BadText(text.into()));
-    }
     if used < 1 {
         cells[0] = 0;
     } else if used == 1 {

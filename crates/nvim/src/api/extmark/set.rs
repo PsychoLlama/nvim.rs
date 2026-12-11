@@ -104,11 +104,12 @@ impl Decoration {
             self.hl.flags |= SH_CONCEAL;
             self.has_hl = true;
             if !conceal.is_empty() {
-                let (conceal_char, ch) = c_cluster_schar(conceal.as_bytes());
-                self.hl.conceal_char = conceal_char;
-                if self.hl.conceal_char == 0 || !vim_isprintc(ch) {
-                    return Err(Error::validation(c"conceal char has to be printable"));
+                let bytes = conceal.as_bytes();
+                let cluster = crate::mbyte::c_cluster_cells(bytes);
+                if !(cluster.value >= 0x20 && cluster.cells <= 2) {
+                    return Err(Error::validation(c"conceal char must be printable"));
                 }
+                self.hl.conceal_char = c_cluster_schar(bytes).0;
             }
         }
         if let Some(conceal_lines) = opts.conceal_lines.as_ref() {

@@ -133,14 +133,17 @@ impl Context {
         );
         let mut fillchar = 0 as ScreenChar;
         if let Some(given) = opts.fillchar.as_ref() {
-            // A fill character is one whole character, however wide.
-            let bytes = given.as_bytes();
-            let single =
-                bytes.first().is_some_and(|&b| b != 0) && c_cluster_len(bytes) == bytes.len();
-            if !single {
-                return Err(err_expected(c"fillchar", c"single character", None));
+            // A fill character is one whole cluster, one cell wide. The
+            // string is read as the C string it is: to its first NUL.
+            let bytes = crate::cstr::until_nul(given.as_bytes());
+            let cluster = crate::mbyte::c_cluster_cells(bytes);
+            if bytes.is_empty() || cluster.len != bytes.len() || cluster.cells != 1 {
+                return Err(err_expected(
+                    c"fillchar",
+                    c"one single-width character",
+                    None,
+                ));
             }
-            // TODO(bfredl): actually check c is single width.
             fillchar = c_cluster_schar(bytes).0;
         }
 
@@ -149,11 +152,11 @@ impl Context {
         let win = if use_tabline {
             Win::current_or_none()
         } else {
-            // The lookup's own refusal is thrown away: upstream overwrites
-            // it with the message below.
-            find_window_by_handle(winid).unwrap_or_default()
+            find_window_by_handle(winid)?
         };
         let Some(win) = win else {
+            // Only the tabline's current window can be missing, and there
+            // is always one.
             return Err(api_error!(ERROR_TYPE_EXCEPTION, "unknown winid {winid}"));
         };
 

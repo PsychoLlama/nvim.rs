@@ -65,7 +65,7 @@ use crate::lua::executor::{nlua_exec, nlua_get_global_ref_count, nlua_is_deferre
 use crate::lua::state::TSLUA_QUERY_PARSE_COUNT;
 use crate::mapping::{MAPTYPE_MAP, keymap_array, modify_keymap};
 use crate::mark::mark_get_global;
-use crate::mbyte::{c_cluster_len, c_cluster_schar, c_string_cells};
+use crate::mbyte::{c_cluster_schar, c_string_cells};
 use crate::memline::ml_open;
 use crate::memory::ARENA_ALLOC_COUNT;
 use crate::message::MessageData;

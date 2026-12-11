@@ -99,6 +99,34 @@ pub fn c_cluster_schar(bytes: &[u8]) -> (ScreenChar, Codepoint) {
     (pack_cluster(&bytes[..len], first_compose), c)
 }
 
+/// The grapheme cluster at the start of `bytes`, the bytes of a C string, as
+/// upstream's `utf_ClusterInfo` measures it.
+#[derive(Debug)]
+pub(crate) struct ClusterCells {
+    /// Its length in bytes: one for an invalid byte, 0 at the end.
+    pub(crate) len: usize,
+    /// The cells it occupies: an unprintable ASCII byte its `^X`/`<xx>`
+    /// width, an invalid byte 4.
+    pub(crate) cells: c_int,
+    /// Its base codepoint, negative for an invalid byte.
+    pub(crate) value: i32,
+}
+
+/// [`ClusterCells`] of the cluster at the start of `bytes`, the bytes of a C
+/// string.
+pub(crate) fn c_cluster_cells(bytes: &[u8]) -> ClusterCells {
+    let value = c_char_info(bytes, 0).value;
+    let (len, cells) = if value < 0 {
+        (1, 4)
+    } else if value < 0x80 {
+        let cells = crate::charset::char2cells(Codepoint::new(value));
+        (c_cluster_len(bytes), cells)
+    } else {
+        (c_cluster_len(bytes), c_cells_at(bytes))
+    };
+    ClusterCells { len, cells, value }
+}
+
 /// Pack a cluster into a `ScreenChar`, prefixing a space when it starts with
 /// a composing character: a cell has to have something to compose *onto*,
 /// which is why the callers keep a byte of their length budget for it.
