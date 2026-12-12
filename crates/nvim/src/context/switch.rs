@@ -20,6 +20,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::buffer::{BCO_ENTER, BCO_NOHELP};
+use crate::option::buf_copy_options;
+use crate::window::leave_window;
+
 use super::ctxwin::{StashedDirs, ctx_win_claim, ctx_win_prep, ctx_win_rest};
 use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::buffer::{BufRef, buf_is_prompt, current_buf, do_autochdir};
@@ -291,10 +295,23 @@ impl CtxSwitch {
                 win.make_current();
                 None
             }
-            (None, Some(claim)) => Some(Hidden {
-                slot: claim.slot,
-                dirs: ctx_win_prep(&claim, buffer),
-            }),
+            (None, Some(claim)) => {
+                // Hidden buffer: a window of the pool, entered by
+                // assignment rather than `win_enter`.
+                let dirs = ctx_win_prep(&claim, buffer);
+                // Leave the window we entered "from" (paired with the
+                // restore's `entering_window`).
+                leave_window(Win::current());
+                // We will soon enter `buffer` and may have to copy buffer
+                // options.
+                buf_copy_options(buffer, BCO_ENTER | BCO_NOHELP);
+                PREVWIN.set(Win::current_or_none().map(Win::id));
+                claim.win.make_current();
+                Some(Hidden {
+                    slot: claim.slot,
+                    dirs,
+                })
+            }
             (None, None) => unreachable!("a window is claimed when none shows the buffer"),
         };
 

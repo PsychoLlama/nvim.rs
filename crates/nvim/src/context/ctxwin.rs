@@ -2,15 +2,14 @@
 //! window shows it (upstream's `ctx_win[]`, formerly the "autocommand
 //! window").
 //!
-//! [`ctx_win_prep`] takes a free slot (growing the pool when switches nest),
-//! points its window at the buffer and enters it; [`ctx_win_rest`] takes the
-//! window back off the window list, wherever the switched code moved it,
-//! and frees the slot. The window itself is kept for the next switch.
+//! [`ctx_win_prep`] points a claimed slot's window at the buffer and puts
+//! it on the window list (the switch then makes it current by assignment);
+//! [`ctx_win_rest`] takes the window back off the window list, wherever the
+//! switched code moved it, and frees the slot. The window itself is kept for the next switch.
 //!
-//! The order of the impure calls in both is load-bearing: `block_autocmds`
-//! brackets the window surgery so no `BufEnter`/`WinEnter` escapes it,
-//! `p_acd` and `REDRAWING_DISABLED` bracket `win_enter` so it cannot `chdir`
-//! or redraw, and slots are re-read by index after every call that might
+//! The order of the impure calls in `ctx_win_rest` is load-bearing:
+//! `block_autocmds` brackets the window surgery so no `BufEnter`/`WinEnter`
+//! escapes it, and slots are re-read by index after every call that might
 //! have grown the vector.
 //!
 //! [`CtxSwitch`]: super::CtxSwitch
@@ -19,13 +18,11 @@
 
 use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::global_cell::GlobalCell;
-use crate::guard::Suppress;
 use crate::memory::XString;
-use crate::option::vars::{P_ACD, p_acd};
 use crate::os::state::GLOBALDIR;
 use crate::window::{
-    close_tabpage, goto_tabpage_tp, valid_tabpage_win, win_alloc_ctx_win, win_append, win_enter,
-    win_goto, win_init_empty, win_remove,
+    close_tabpage, goto_tabpage_tp, valid_tabpage_win, win_alloc_ctx_win, win_append, win_goto,
+    win_init_empty, win_remove,
 };
 use crate::winfloat::win_config_float;
 use crate::winlayer::{
@@ -139,8 +136,9 @@ pub(super) fn ctx_win_claim() -> Claim {
     }
 }
 
-/// Point the claimed window at `buffer`, put it in the current tab page and
-/// enter it, all without autocommands, `chdir` or redraw.
+/// Point the claimed window at `buffer` and put it in the current tab page:
+/// the window's lifecycle only. Entering it is the caller's, which does it
+/// without `win_enter` -- so without autocommands, `chdir` or redraw.
 ///
 /// The window's directory state is cleared first; what the tab page and
 /// the editor held is answered, for the restore to give back.
@@ -157,7 +155,6 @@ pub(super) fn ctx_win_prep(claim: &Claim, buffer: Buf) -> StashedDirs {
         globaldir: GLOBALDIR.take(),
     };
 
-    block_autocmds();
     if claim.need_append {
         // Findable by handle again *before* it goes on a list, not after:
         // the list links are handles, so a window that is on one has to be
@@ -168,17 +165,6 @@ pub(super) fn ctx_win_prep(claim: &Claim, buffer: Buf) -> StashedDirs {
         let config = win.config();
         win_config_float(win, config);
     }
-    // `p_acd` off keeps `win_enter_ext` out of `do_autochdir`;
-    // `REDRAWING_DISABLED` keeps it from redrawing or setting the window
-    // title.
-    let save_acd = p_acd();
-    P_ACD.set(false);
-    let redraw_off = Suppress::redraw();
-    win_enter(win, false);
-    drop(redraw_off);
-    P_ACD.set(save_acd);
-    unblock_autocmds();
-    win.make_current();
     stashed
 }
 

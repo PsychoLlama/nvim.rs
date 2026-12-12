@@ -110,7 +110,10 @@ pub(crate) fn with(stack: &mut Stack) -> Result<c_int, Raise> {
             (Some(switch), entered)
         } else {
             (
-                buf.map(|buf| CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE)),
+                buf.map(|buf| {
+                    let flags = CtxSwitchFlags::NO_DISPLAY | CtxSwitchFlags::KEEP_CWD;
+                    CtxSwitch::to_buf(buf, flags)
+                }),
                 true,
             )
         };
