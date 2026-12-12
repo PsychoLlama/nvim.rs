@@ -230,7 +230,7 @@ pub(crate) fn set_completion(mut startcol: ColNr, list: Option<&ListRef>) {
     // If already doing completions stop it -- filtering a CTRL-N
     // completion is one too, with the mode back at the default.
     if COMPL_STARTED.get() || ctrl_x_mode_not_default() {
-        ins_compl_prep(Key::SPACE);
+        ins_compl_prep(Key::NUL);
     }
     ins_compl_clear();
     ins_compl_free();

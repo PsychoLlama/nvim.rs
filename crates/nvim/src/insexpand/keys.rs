@@ -386,7 +386,9 @@ pub(crate) fn ins_compl_stop(c: Key, prev_mode: CtrlXMode, mut retval: bool) -> 
 
 /// Cancel completion.
 pub fn ins_compl_cancel() -> bool {
-    ins_compl_stop(Key::SPACE, CTRL_X_MODE.get(), true)
+    // NUL, not a pretended space: a selected item with a space in its
+    // `commit_chars` must be discarded, not accepted.
+    ins_compl_stop(Key::NUL, CTRL_X_MODE.get(), true)
 }
 
 /// Prepare for Insert mode completion, or stop it; called just after typing a
@@ -438,7 +440,7 @@ pub fn ins_compl_prep(c: Key) -> bool {
             CTRL_X_MODE.set(CtrlXMode::Cmdline);
             // Other CTRL-X keys first stop completion, then start another
             // completion mode.
-            ins_compl_prep(Key::SPACE);
+            ins_compl_prep(Key::NUL);
             CTRL_X_MODE.set(CtrlXMode::NotDefinedYet);
         }
     }
