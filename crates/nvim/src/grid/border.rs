@@ -19,16 +19,21 @@ use crate::winfloat::ALIGN_LEFT;
 ///
 /// `overflow` is how many cells the text is wider than the space available;
 /// that many are dropped from the front and a `<` marks the truncation.
-/// `default_attr` is what a chunk with no highlight of its own gets.
+/// `default_attr` is what a chunk with no highlight of its own gets. Every
+/// highlight, a chunk's own included, is blended and then combined over
+/// `win_attr_normal`, the window's own Normal (746f5682a7, 18d6b2309f).
 fn grid_draw_bordertext(
     vt: &VirtText,
     mut col: c_int,
     winbl: c_int,
     default_attr: c_int,
+    win_attr_normal: c_int,
     mut overflow: c_int,
 ) {
+    let resolve = |attr: c_int| hl_combine_attr(win_attr_normal, hl_apply_winblend(winbl, attr));
+    let default_attr = resolve(default_attr);
     if overflow > 0 {
-        grid_line_puts(1, b"<", hl_apply_winblend(winbl, default_attr));
+        grid_line_puts(1, b"<", default_attr);
         col += 1;
         overflow += 1;
     }
@@ -40,10 +45,6 @@ fn grid_draw_bordertext(
             break;
         };
         let mut text = text.to_bytes();
-        if attr == -1 {
-            // No highlight specified.
-            attr = default_attr;
-        }
 
         // Skip characters from the beginning when the text overflows.
         if overflow > 0 {
@@ -63,7 +64,13 @@ fn grid_draw_bordertext(
             text = &text[at..];
         }
 
-        col += grid_line_puts(col, text, hl_apply_winblend(winbl, attr));
+        // Resolved only for a chunk that is drawn.
+        let attr = if attr == -1 {
+            default_attr
+        } else {
+            resolve(attr)
+        };
+        col += grid_line_puts(col, text, attr);
     }
 }
 
@@ -100,11 +107,10 @@ pub fn grid_draw_border(
         core::array::from_fn(|i| hl_combine_attr(win_attr_normal, config.border_attr[i]));
     let side = |i: usize| adj[i] != 0;
     let text_attr = |hlf: c_int| {
-        let attr = hl_attr_table.map_or_else(
+        hl_attr_table.map_or_else(
             || hl_attr(hlf),
             |table| table[usize::try_from(hlf).expect("an HLF_* index")],
-        );
-        hl_combine_attr(win_attr_normal, attr)
+        )
     };
 
     let chars: [ScreenChar; 8] =
@@ -131,6 +137,7 @@ pub fn grid_draw_border(
                 title_col,
                 winbl,
                 text_attr(HLF_BTITLE),
+                win_attr_normal,
                 config.title_width - icol,
             );
         }
@@ -184,6 +191,7 @@ pub fn grid_draw_border(
                 footer_col,
                 winbl,
                 text_attr(HLF_BFOOTER),
+                win_attr_normal,
                 config.footer_width - icol,
             );
         }
