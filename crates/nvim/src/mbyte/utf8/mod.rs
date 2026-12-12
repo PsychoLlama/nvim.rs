@@ -387,6 +387,10 @@ pub fn c_string_cells(bytes: &[u8]) -> usize {
 
 /// `strwidth()` of the bytes of a C string: see `text::strwidth_in`.
 pub(crate) fn c_strwidth(bytes: &[u8]) -> usize {
+    // Every ASCII byte is one cell and nothing composes onto it.
+    if bytes.is_ascii() {
+        return bytes.len();
+    }
     text::strwidth_in(CBytes(bytes), 0)
 }
 
