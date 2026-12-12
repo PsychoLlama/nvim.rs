@@ -200,8 +200,23 @@ pub(crate) fn ex_find(excmd: &mut ExArg) {
     excmd.exedit(None);
 }
 
+/// `:browse edit` (and `:browse split`, `vsplit`, `tabedit`, `tabnew`)
+/// with no file name edits the current directory, which the directory
+/// browser (`nvim.dir`) then lists.
+pub(crate) fn set_browse_edit_arg(excmd: &mut ExArg) {
+    let browsable = matches!(
+        excmd.cmdidx,
+        CmdIdx::edit | CmdIdx::split | CmdIdx::vsplit | CmdIdx::tabedit | CmdIdx::tabnew
+    );
+    if cmdmod_has(CmdModFlags::BROWSE) && excmd.line.arg().is_empty() && browsable {
+        let at = excmd.line.arg;
+        excmd.line.splice(at, 0, b".");
+    }
+}
+
 /// `:edit`, `:enew`, `:view`, `:badd`, `:balt`.
 pub(crate) fn ex_edit(excmd: &mut ExArg) {
+    set_browse_edit_arg(excmd);
     let ffname = (excmd.cmdidx != CmdIdx::enew).then(|| excmd.line.cstr_from(excmd.line.arg));
     // `:badd` and `:balt` only add to the buffer list; they never leave
     // the current buffer, so they are not asked about it.

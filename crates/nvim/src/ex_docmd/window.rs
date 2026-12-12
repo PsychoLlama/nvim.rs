@@ -37,6 +37,7 @@ use crate::ex_docmd::argopt::get_tabpage_arg;
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::display::ex_redraw;
 use crate::ex_docmd::file::do_exbuffer;
+use crate::ex_docmd::file::set_browse_edit_arg;
 use crate::ex_docmd::onecmd::fresh_exarg;
 use crate::ex_docmd::path::findfunc_find_file;
 use crate::ex_docmd::source::ex_errmsg;
@@ -151,6 +152,7 @@ pub(crate) fn ex_wrongmodifier(excmd: &mut ExArg) {
 /// `:split`, `:vsplit`, `:new`, `:sfind`, `:tabedit`, `:tabnew`,
 /// `:tabfind` — open a window or a tab page, then edit into it.
 pub fn ex_splitview(excmd: &mut ExArg) {
+    set_browse_edit_arg(excmd);
     splitview(excmd);
 }
 
