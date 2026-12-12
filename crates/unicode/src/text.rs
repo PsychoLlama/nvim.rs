@@ -25,7 +25,9 @@
 
 use crate::utf8proc::{
     UTF8PROC_BOUNDCLASS_CONTROL, UTF8PROC_BOUNDCLASS_CR, UTF8PROC_BOUNDCLASS_EXTENDED_PICTOGRAPHIC,
-    UTF8PROC_BOUNDCLASS_OTHER, UTF8PROC_BOUNDCLASS_PREPEND, utf8proc_get_property,
+    UTF8PROC_BOUNDCLASS_OTHER, UTF8PROC_BOUNDCLASS_PREPEND,
+    UTF8PROC_INDIC_CONJUNCT_BREAK_CONSONANT, UTF8PROC_INDIC_CONJUNCT_BREAK_EXTEND,
+    UTF8PROC_INDIC_CONJUNCT_BREAK_LINKER, utf8proc_get_property,
 };
 use crate::{
     CORRECTIONS, CharInfo, Codepoint, GRAPHEME_STATE_INIT, GraphemeState, LEAD_PAYLOAD,
@@ -357,19 +359,29 @@ fn always_break(bc: i32) -> bool {
 /// boundclasses alone: `utf8proc_grapheme_break` is the full test, and this
 /// is what [`head_off_in`] can use while walking *backwards*, where the
 /// stateful one cannot be run.
+///
+/// `icb1`/`icb2` are the Indic_Conjunct_Break values: GB9c may join a
+/// consonant onto a linker, with Extend characters between them.
 #[inline(always)]
-fn always_break_two(bc1: i32, bc2: i32) -> bool {
-    (bc1 != UTF8PROC_BOUNDCLASS_PREPEND && bc2 == UTF8PROC_BOUNDCLASS_OTHER)
+fn always_break_two(bc1: i32, bc2: i32, icb1: i32, icb2: i32) -> bool {
+    let indic_context = icb2 == UTF8PROC_INDIC_CONJUNCT_BREAK_CONSONANT
+        && (icb1 == UTF8PROC_INDIC_CONJUNCT_BREAK_LINKER
+            || icb1 == UTF8PROC_INDIC_CONJUNCT_BREAK_EXTEND);
+    (bc1 != UTF8PROC_BOUNDCLASS_PREPEND && bc2 == UTF8PROC_BOUNDCLASS_OTHER && !indic_context)
         || (UTF8PROC_BOUNDCLASS_CR..=UTF8PROC_BOUNDCLASS_CONTROL).contains(&bc1)
         || (bc2 == UTF8PROC_BOUNDCLASS_EXTENDED_PICTOGRAPHIC
             && (bc1 == UTF8PROC_BOUNDCLASS_OTHER
                 || bc1 == UTF8PROC_BOUNDCLASS_EXTENDED_PICTOGRAPHIC))
 }
 
-/// The boundclass of a decoded codepoint.
+/// The boundclass and Indic_Conjunct_Break value of a decoded codepoint.
 #[inline(always)]
-fn boundclass(code: i32) -> i32 {
-    i32::from(utf8proc_get_property(code).boundclass)
+fn break_props(code: i32) -> (i32, i32) {
+    let property = utf8proc_get_property(code);
+    (
+        i32::from(property.boundclass),
+        i32::from(property.indic_conjunct_break),
+    )
 }
 
 /// How far back from byte `at` the grapheme cluster covering it starts.
@@ -409,8 +421,8 @@ pub fn head_off_in<T: Text, J: Joins>(t: T, at: usize, extra: J) -> usize {
     // forwards: beyond it the bytes have not been validated.
     let safe_end = start + last_len;
 
-    let mut cur_bc = boundclass(cur_code);
-    if always_break(cur_bc) || start == 0 {
+    let mut cur_props = break_props(cur_code);
+    if always_break(cur_props.0) || start == 0 {
         return at - start;
     }
 
@@ -432,8 +444,8 @@ pub fn head_off_in<T: Text, J: Joins>(t: T, at: usize, extra: J) -> usize {
             start = cur_pos; // resume at the valid sequence after the junk
             break;
         }
-        let prev_bc = boundclass(prev_code);
-        if always_break_two(prev_bc, cur_bc)
+        let prev_props = break_props(prev_code);
+        if always_break_two(prev_props.0, cur_props.0, prev_props.1, cur_props.1)
             && !extra(Codepoint::new(prev_code), Codepoint::new(cur_code))
         {
             start = cur_pos; // the previous character is not in this cluster
@@ -443,7 +455,7 @@ pub fn head_off_in<T: Text, J: Joins>(t: T, at: usize, extra: J) -> usize {
             break;
         }
         cur_pos = start;
-        cur_bc = prev_bc;
+        cur_props = prev_props;
         cur_code = prev_code;
     }
 
@@ -506,12 +518,16 @@ fn next_cluster_slow<T: Text, J: Joins>(
         let next_len = announced(t, next);
         let next_code = sequence_value_in(t, next, next_len);
         let len = if next_code < 0 { 1 } else { next_len };
-        if !joins_with(
-            prev_code,
-            Codepoint::new(next_code),
-            Some(&mut state),
-            extra,
-        ) {
+        // An undecodable byte is not a codepoint and cannot join the
+        // cluster: the composing state machine only knows real ones.
+        if next_code < 0
+            || !joins_with(
+                prev_code,
+                Codepoint::new(next_code),
+                Some(&mut state),
+                extra,
+            )
+        {
             let len = i32::try_from(len).expect("a sequence is short");
             return (
                 next,

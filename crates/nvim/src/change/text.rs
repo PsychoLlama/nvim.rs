@@ -293,9 +293,11 @@ pub fn del_bytes(mut count: i32, fixpos_arg: bool, use_delcombine: bool) -> Resu
             >= usize::try_from(count).expect("a character count to delete is never negative")
         {
             let mut state: GraphemeState = GRAPHEME_STATE_INIT as GraphemeState;
-            if composes_with(&line, at, at + char_len(&line[at..]), &mut state) {
+            let mut n = at + char_len(&line[at..]);
+            if composes_with(&line, at, n, &mut state) {
                 // Walk to the last composing character; there can be several.
-                let mut n = at;
+                // Continue from the second character: the first pair already
+                // advanced the state.
                 loop {
                     col = ColNr::from_index(n);
                     count = len_as_int(char_len(&line[n..]));
