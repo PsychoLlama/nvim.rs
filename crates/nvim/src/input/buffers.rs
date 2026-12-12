@@ -361,8 +361,10 @@ pub fn flush_buffers(flush_typeahead: FlushBuffers) {
         // typeahead read.
         VISUAL_NEED_END.set(true);
     }
-    start_stuff();
-    while read_readbuffers(true) != 0 {}
+    // Emptied outright, not read until a NUL: a NUL byte in either would
+    // otherwise stop the drain and leave what follows it to run.
+    drop(READBUF1.take());
+    drop(READBUF2.take());
 
     if flush_typeahead == FLUSH_INPUT {
         // Drain what the OS has for us as well, into a buffer as long as
