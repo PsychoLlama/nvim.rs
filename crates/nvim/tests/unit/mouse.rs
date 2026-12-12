@@ -256,14 +256,12 @@ fn a_modifier_turns_a_click_into_a_command() {
     p.lines("['foo bar', 'baz foo', 'foo']");
     p.feed(1, 5, r"\<S-RightMouse>");
     p.expect(&[(at, "[1, 1, 'n']"), ("@/", "'\\<foo\\>'")]);
-    // CTRL-click jumps to the tag: there is none.
+    // CTRL-click toggles a cursor at the click, leaving the primary cursor
+    // where it is: no tag jump.
     p.lines("['foo bar']");
     p.fx.run("let v:errmsg = ''");
     p.feed(0, 5, r"\<C-LeftMouse>");
-    p.expect(&[
-        (at, "[1, 6, 'n']"),
-        ("v:errmsg", "'E426: Tag not found: bar'"),
-    ]);
+    p.expect(&[(at, "[1, 1, 'n']"), ("v:errmsg", "''")]);
     // CTRL with another button, and a modified drag, are ignored.
     p.lines(TEXT);
     p.feed(1, 4, r"\<C-MiddleMouse>");
@@ -273,10 +271,7 @@ fn a_modifier_turns_a_click_into_a_command() {
     p.lines(TEXT);
     p.fx.run("let v:errmsg = ''");
     p.feed(1, 4, r"\<C-RightMouse>");
-    p.expect(&[
-        (at, "[1, 1, 'n']"),
-        ("v:errmsg", "'E555: At bottom of tag stack'"),
-    ]);
+    p.expect(&[(at, "[1, 1, 'n']"), ("v:errmsg", "'E73: Tag stack empty'")]);
     // 'mousemodel' popup: shift-left is the right button, which extends.
     p.lines(TEXT);
     p.fx.run("set mousemodel=popup");
