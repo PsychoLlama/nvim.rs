@@ -46,7 +46,7 @@ mod vim_module;
 pub(crate) use self::call::*;
 pub use self::callable::*;
 pub use self::error::*;
-pub(crate) use self::exarg::nlua_call_excmd;
+pub(crate) use self::exarg::{nlua_call_excmd, nlua_call_typval};
 pub use self::excmds::*;
 pub use self::exec::*;
 pub use self::expand::*;

@@ -7,13 +7,15 @@
 //! builtin command handed to Lua and a Lua `:command` see the same thing.
 //! [`nlua_call_excmd`] calls `require(module)[func]` with it for a builtin
 //! command; `nlua_do_ucmd` starts from it for a user command.
+//! [`nlua_call_typval`] is the plain call of a module function with
+//! Vimscript values, for the Lua halves that take no command.
 
 #![forbid(unsafe_code)]
 
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
-use super::{nlua_error, nlua_pcall, until_nul, with_main_stack};
+use super::{nlua_error, nlua_pcall, nlua_typval_exec, until_nul, with_main_stack};
 use crate::ex_docmd::builtin_command_cstr;
 use crate::ex_docmd::state::CMDMOD;
 use crate::lua::converter::push_typval;
@@ -219,4 +221,18 @@ pub(crate) fn nlua_call_excmd(
         }
         Ok(())
     })
+}
+
+/// Call `require(module)[func]` with `args`, its first answer converted
+/// into `rettv` when one is wanted: upstream's `nlua_call_typval`. A
+/// failure is reported as a Lua error (`E5108`).
+pub(crate) fn nlua_call_typval(
+    module: &str,
+    func: &str,
+    args: &[TypVal],
+    rettv: Option<&mut TypVal>,
+) {
+    let chunk = format!("return require('{module}').{func}(...)");
+    let name = CString::new(module).expect("a module name holds no NUL");
+    nlua_typval_exec(chunk.as_bytes(), &name, args, false, rettv);
 }
