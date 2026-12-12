@@ -171,5 +171,6 @@ fn every_special_key_round_trips_through_the_typeahead() {
     assert_eq!(digest, EXPECTED, "key round trip digest moved: {digest:#x}");
 }
 
-/// Recorded on the `c_int` pipeline the `Key` newtype replaced.
-const EXPECTED: u64 = 0xd6fa_ee74_6683_6007;
+/// Recorded on the `c_int` pipeline the `Key` newtype replaced, and
+/// re-recorded when `K_CMDWIN` left the special-key table.
+const EXPECTED: u64 = 0xb203_5fcf_d5d8_682f;
