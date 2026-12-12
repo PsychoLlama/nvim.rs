@@ -39,9 +39,11 @@ pub(crate) fn atom_key_class(cmd: Key, arg: Key, arg2: Key) -> KeyClass {
     if let Some(special) = cmd.special() {
         return special_key_class(special);
     }
-    // `strchr` semantics: a NUL argument finds the terminator, so it is in
+    // `strchr` semantics: the argument is truncated to its low byte (so
+    // U+016F finds `o`), and a NUL byte finds the terminator, so it is in
     // every set.
-    let in_set = |set: &[u8]| arg.as_byte().is_some_and(|b| b == 0 || set.contains(&b));
+    let low_byte = arg.raw().to_le_bytes()[0];
+    let in_set = |set: &[u8]| low_byte == 0 || set.contains(&low_byte);
     let Some(c) = cmd.as_byte() else {
         return KeyClass::NONE;
     };
@@ -139,6 +141,15 @@ mod tests {
         assert_eq!(class('[', '('), KeyClass::MOTION);
         assert_eq!(class('z', 'j'), KeyClass::MOTION);
         assert_eq!(class('z', 'z'), KeyClass::NONE);
+    }
+
+    #[test]
+    fn arguments_are_matched_by_their_low_byte() {
+        // As upstream's `strchr(set, arg)`: U+016F is `o`, U+0100 is NUL.
+        assert_eq!(class('g', '\u{16f}'), KeyClass::JUMP);
+        assert_eq!(class('g', '\u{100}'), KeyClass::JUMP);
+        assert_eq!(class('[', '\u{128}'), KeyClass::MOTION);
+        assert_eq!(class('`', '\u{13c}'), KeyClass::MOTION);
     }
 
     #[test]
