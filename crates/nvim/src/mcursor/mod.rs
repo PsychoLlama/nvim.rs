@@ -17,6 +17,7 @@ mod cascade;
 mod insert;
 mod regs;
 mod visual;
+mod zq;
 
 use self::cascade::mc_cleanup;
 pub(crate) use self::cascade::mc_clock_edge;
@@ -26,6 +27,7 @@ pub(crate) use self::insert::{
     mc_ins_replay_can_join, mc_ins_replaying,
 };
 pub(crate) use self::visual::{mc_vsel_clear, mc_vsel_refresh};
+pub(crate) use self::zq::{mc_zq, mc_zq_start};
 
 use crate::api::extmark::nvim_create_namespace;
 use crate::context::{CTX_REGS, Context, ctx_save};
@@ -296,16 +298,25 @@ pub(crate) fn mc_toggle(buffer: Buf, pos: Pos, end_follow: bool, on: Option<bool
     }
 }
 
-/// Place a cursor at `pos` in `buffer`. Answers whether a cursor is there
-/// now (a new one, or the one already there); `false` during a cascade.
-pub(crate) fn mc_add(buffer: Buf, pos: Pos) -> bool {
-    if mc_mark_at(buffer, pos, 0) != 0 {
-        return true;
+/// Place a cursor at `pos` in `buffer`. Answers the mark of the cursor
+/// there (a new one, or the one already there); `None` when none was
+/// placed (during a cascade).
+pub(crate) fn mc_add(buffer: Buf, pos: Pos) -> Option<u32> {
+    let existing = mc_mark_at(buffer, pos, 0);
+    if existing != 0 {
+        let id = buffer.id();
+        return MC
+            .with(|s| {
+                s.cursors
+                    .iter()
+                    .any(|c| c.buf == Some(id) && c.mark == existing)
+            })
+            .then_some(existing);
     }
     let count = mc_count();
     let mut mark = 0;
     mc_mark_upd(buffer, &mut mark, pos);
-    mc_count() > count
+    (mc_count() > count).then_some(mark)
 }
 
 /// An extmark was set: one set in the cursors' namespace is a new cursor.

@@ -129,6 +129,9 @@ pub struct OpArg {
     pub line_count: i32,
     pub empty: bool,
     pub is_visual: bool,
+    /// Started in Visual mode: for `zq`, which ends Visual mode to accept a
+    /// motion.
+    pub from_visual: bool,
     pub start_vcol: ColNr,
     pub end_vcol: ColNr,
     pub prev_opcount: ::core::ffi::c_int,
@@ -169,6 +172,7 @@ impl OpArg {
         line_count: 0,
         empty: false,
         is_visual: false,
+        from_visual: false,
         start_vcol: ColNr::ZERO,
         end_vcol: ColNr::ZERO,
         prev_opcount: 0,

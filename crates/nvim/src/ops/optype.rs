@@ -40,7 +40,7 @@ struct OpChar {
 /// One row per operator, **indexed by its [`OpType`]**: the row order is the
 /// numbering, so inserting a row here without adding a variant in
 /// `ops/mod.rs` renames every operator after it.
-static OPCHARS: [OpChar; 30] = {
+static OPCHARS: [OpChar; 31] = {
     /// Row for an operator whose first character is enough, e.g. `d`.
     const fn one(first: u8, flags: u8) -> OpChar {
         OpChar {
@@ -88,6 +88,7 @@ static OPCHARS: [OpChar; 30] = {
         two(b'g', b'@', OPF_CHANGE),             // OpType::Function
         one(CTRL_A, OPF_CHANGE),                 // OpType::NrAdd
         one(CTRL_X, OPF_CHANGE),                 // OpType::NrSub
+        two(b'z', b'q', 0),                      // OpType::Mcursor
     ]
 };
 

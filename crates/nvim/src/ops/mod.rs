@@ -290,11 +290,13 @@ pub enum OpType {
     NrAdd = 28,
     /// `CTRL-X` — subtract from the number or alphabetic character
     NrSub = 29,
+    /// `zq` — place a multicursor at the (repeated) motion
+    Mcursor = 30,
 }
 
 impl OpType {
     /// Every operator, in `opchars` order, so that a row index names one.
-    pub const ALL: [OpType; 30] = [
+    pub const ALL: [OpType; 31] = [
         OpType::Nop,
         OpType::Delete,
         OpType::Yank,
@@ -325,5 +327,6 @@ impl OpType {
         OpType::Function,
         OpType::NrAdd,
         OpType::NrSub,
+        OpType::Mcursor,
     ];
 }

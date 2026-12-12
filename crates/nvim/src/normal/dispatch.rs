@@ -38,7 +38,7 @@ use crate::mark::checkpcmark;
 use crate::mbyte::{GRAPHEME_STATE_INIT, GraphemeState};
 use crate::mbyte::{UTF8LEN_TAB, encode_char, iscomposing};
 use crate::message::state::{MSG_COL, MSG_DIDOUT, MSG_NOWAIT};
-use crate::normal::defs::{CmdArg, Outcome};
+use crate::normal::defs::{CmdArg, MotionType, Outcome};
 use crate::normal::{
     NV_CMD_TABLE, NV_CMDS, NV_CMDS_SIZE, NormalState, NvFlags, VISUAL_NEED_END, add_to_showcmd,
     check_text_or_curbuf_locked, clear_showcmd, del_from_showcmd, do_check_scrollbind,
@@ -745,6 +745,10 @@ pub(crate) fn clear_op(op: Op) {
 /// The beep also flushes the typeahead, which is what makes a failed command
 /// abandon the rest of a mapping or a `:normal` argument.
 pub(crate) fn clear_op_beep(op: Op) {
+    if op.op_type() == OpType::Mcursor && op.motion_type() != MotionType::Unknown {
+        // `zq`: a motion failing at the primary does not cancel the operator.
+        return;
+    }
     clear_op(op);
     beep_flush();
 }

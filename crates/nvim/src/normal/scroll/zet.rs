@@ -3,7 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::input::state::{REG_EXECUTING, REG_RECORDING};
 use crate::keycodes::SpecialKey;
+use crate::mcursor::mc_zq_start;
 use crate::narrow::number_as_int;
 use crate::spell::{SMT_ALL, SPELL_ADD_BAD, SPELL_ADD_GOOD, SpellAddType};
 use crate::strings::has_key;
@@ -504,6 +506,17 @@ pub(crate) fn nv_zet(cmd_arg: &mut CmdArg) {
             // `zy`: yank without a trailing newline.
             Some(b'y') => {
                 nv_operator(cmd_arg);
+                None
+            }
+            // `zq`: place multicursors at the (repeated) motion.
+            Some(b'q') => {
+                if REG_RECORDING.get() != 0 || REG_EXECUTING.get() != 0 {
+                    // Not while recording or executing a macro.
+                    clear_op_beep(cmd_arg.op());
+                } else {
+                    mc_zq_start(cmd_arg);
+                    nv_operator(cmd_arg);
+                }
                 None
             }
             // `zg`/`zG`/`zw`/`zW`/`zu…`: the spellfile.

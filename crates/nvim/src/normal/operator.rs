@@ -15,6 +15,7 @@ use crate::winlayer::Win;
 
 use crate::buffer::{buf_is_prompt, current_buf};
 use crate::eval::vars::{set_reg_var, set_vim_var_string};
+use crate::ex_docmd::do_cmdline_cmd;
 use crate::ex_getln::cmdwin_in_curtab;
 use crate::guard::Keys;
 use crate::input::state::{GOT_INT, REG_EXECUTING, REG_RECORDING};
@@ -71,9 +72,9 @@ pub(crate) fn nv_mcursor_toggle(cmd_arg: &mut CmdArg) {
         vim_beep(0);
     } else if !check_clear_op(cmd_arg.op()) {
         if visual_active() {
-            // BRINGUP-STUB(m): `{Visual}Q` is `:normal! zqj` + follow mode,
-            // and `zq` is not ported yet: fail loudly.
-            emsg(c"E319: The command is not available in this version: {Visual}Q");
+            // `v_zq`: each line, at the cursor's column.
+            let _ = do_cmdline_cmd(c"normal! zqj");
+            mc_follow_set(Some(true));
         } else {
             let on = match cmd_arg.count0 {
                 0 => None,
@@ -282,7 +283,7 @@ pub(crate) fn nv_record(cmd_arg: &mut CmdArg) {
         }
         if cmd_arg.nchar.is(':') && cmd_arg.count0 > 0 {
             // `[count]q:`: interactive Ex mode. E565 on textlock.
-            let _ = crate::ex_docmd::do_cmdline_cmd(c"exmode");
+            let _ = do_cmdline_cmd(c"exmode");
             return;
         }
         // From Visual mode, `q:` starts the line with the Visual range.

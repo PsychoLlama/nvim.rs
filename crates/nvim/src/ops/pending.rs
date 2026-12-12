@@ -30,6 +30,7 @@ use crate::indent::Indenter;
 use crate::input::cmdatom::{VisualIns, atom_ins_end, atom_ins_start, atom_visual_redoable};
 use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
+use crate::mcursor::mc_zq;
 use crate::normal::defs::{MotionType, Outcome};
 use crate::option::vars::{P_FP, P_SEL};
 use crate::types::Key;
@@ -55,6 +56,8 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     let op = cmd_arg.op();
     let lbr_saved = Win::current().wo_lbr();
     let old_cursor = Win::current().w_cursor();
+    // Where the operator started (before the motion).
+    let op_origin = op.start();
 
     if (!FINISH_OP.get() && !visual_active()) || op.op_type() == OpType::Nop {
         restore_lbr(lbr_saved != 0);
@@ -135,7 +138,14 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     }
 
     adjust_region_end(cmd_arg, op);
-    run_operator(cmd_arg, op, empty_region_error, gui_yank, lbr_saved);
+    run_operator(
+        cmd_arg,
+        op,
+        empty_region_error,
+        gui_yank,
+        lbr_saved,
+        op_origin,
+    );
 
     VIRTUAL_OP.set(None);
     if gui_yank {
@@ -418,6 +428,7 @@ fn run_operator(
     empty_region_error: bool,
     gui_yank: bool,
     lbr_saved: c_int,
+    op_origin: Pos,
 ) {
     /// Refuse an empty region: beep and drop the half-recorded `.`.
     fn refuse() {
@@ -566,6 +577,13 @@ fn run_operator(
         OpType::Fold => {
             VISUAL_RESELECT.set(0);
             fold_create(Win::current(), op.start(), op.end());
+        }
+        OpType::Mcursor => {
+            // 'linebreak' back, so the steps move like typed motions (`gj`).
+            restore_lbr(lbr_saved != 0);
+            // A copy: the steps run Normal-mode commands.
+            let arg = OpArg::clone(&op.read());
+            mc_zq(&arg, cmd_arg, op_origin);
         }
         OpType::Foldopen | OpType::Foldopenrec | OpType::Foldclose | OpType::Foldcloserec => {
             VISUAL_RESELECT.set(0);
