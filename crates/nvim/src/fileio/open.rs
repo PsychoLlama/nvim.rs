@@ -289,6 +289,27 @@ fn run_read_cmd(
         if aborting() {
             return Some(Err(Failed.into()));
         }
+        // A reload clears what the filetype set up (syntax, say): when the
+        // read commands fired no `FileType` of their own, fire one for the
+        // 'filetype' the buffer still has.
+        if how.newfile
+            && !Buf::current().b_au_did_filetype()
+            && Buf::current().read().b_p_ft.first_byte() != 0
+        {
+            let ft = Buf::current().read().b_p_ft.get();
+            let fname = Buf::current().read().name.shown().map(XString::from_cstr);
+            fire_autocmds_for(
+                AutoEvent::FileType,
+                Some(ft),
+                fname,
+                true,
+                Buf::current_or_none(),
+                None,
+            );
+            if aborting() {
+                return Some(Err(Failed.into()));
+            }
+        }
         // The BufReadCmd code usually uses ":read" to get the text and
         // perhaps ":file" to change the buffer name, but this should work
         // like ":edit", so reset BufFlags::NOTEDITED and let ":write"
