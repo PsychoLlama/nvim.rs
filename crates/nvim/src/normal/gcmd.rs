@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::keycodes::{ModMask, SpecialKey};
+use crate::mcursor::{mc_buf_has_cursors, mc_counter};
 use crate::normal::defs::{CmdArg, MotionType};
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
@@ -302,6 +303,12 @@ pub(crate) fn nv_g_cmd(cmd_arg: &mut CmdArg) {
                 cmd_arg.cmdchar = nchar;
                 cmd_arg.nchar = Key::NUL;
                 nv_addsub(cmd_arg);
+            } else if nchar == Key::CTRL_A
+                && op.op_type() == OpType::Nop
+                && mc_buf_has_cursors(Win::current().buffer())
+            {
+                // With cursors: number them.
+                mc_counter(cmd_arg.count1);
             } else {
                 clear_op_beep(op);
             }

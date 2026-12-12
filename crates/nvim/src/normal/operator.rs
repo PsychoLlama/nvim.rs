@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::input::cmdatom::atom_macro_start;
 use crate::normal::defs::{CmdArg, MotionType};
 use crate::types::{Key, Vv};
 use crate::winlayer::Win;
@@ -83,6 +84,7 @@ pub(crate) fn nv_at(cmd_arg: &mut CmdArg) {
     if cmd_arg.nchar.is('=') && !get_expr_register() {
         return;
     }
+    atom_macro_start(cmd_arg.nchar);
     let Some(regname) = register_name(cmd_arg.nchar) else {
         // A key that is not even a byte names no register: what replaying
         // it would have said.

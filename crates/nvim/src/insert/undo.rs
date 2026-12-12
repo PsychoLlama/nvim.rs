@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 use crate::mbyte::Codepoint;
+use crate::mcursor::mc_ins_replaying;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
@@ -233,8 +234,11 @@ pub(crate) fn stop_insert(end_insert_pos: Option<InsertEnd>, esc: bool, nomove: 
         // Only when ESC was used or the cursor moved to another line, and
         // only if the remembered position is still in the buffer -- the
         // text may have changed unexpectedly.
+        // Not for a span's replay at a cursor: its synthetic <Esc> ends the
+        // nested session early.
         if !nomove
             && DID_AI.get()
+            && !mc_ins_replaying()
             && (esc
                 || (!cpo_has(CpoFlag::INDENT)
                     && Win::current().cursor().lnum() != end_insert_pos.pos().lnum))

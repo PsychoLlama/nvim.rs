@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::input::cmdatom::atom_map_start;
 use crate::keycodes::ModMask;
 use crate::keycodes::{KE_IGNORE, KE_PLUG, KE_SNR, key_escape};
 use crate::mapping::MapStr;
@@ -409,6 +410,8 @@ struct Applied {
     /// one.
     keys: Vec<u8>,
     alt_keys: Option<Vec<u8>>,
+    /// The whole LHS, the label of the composite a typed mapping opens.
+    lhs: Vec<u8>,
 }
 
 impl Applied {
@@ -426,7 +429,7 @@ impl Applied {
 /// mapping table in turn, or [`MapResult::Fail`]. `at` names a mapping that matched
 /// `keylen` bytes of the typeahead, and `mapdepth` is the caller's count of
 /// the mappings applied since the last typed key.
-fn apply_mapping(at: MapAt, keylen: c_int, mapdepth: &mut c_int) -> MapResult {
+fn apply_mapping(at: MapAt, keylen: c_int, mapdepth: &mut c_int, advance: bool) -> MapResult {
     let applied = at.with(|tables, mp| {
         // Upstream compares `keylen` bytes, which is never more than the LHS
         // it matched. Only a `:map` asks, so a `:noremap` copies nothing.
@@ -451,6 +454,7 @@ fn apply_mapping(at: MapAt, keylen: c_int, mapdepth: &mut c_int) -> MapResult {
                 .twin_keys(false, mp)
                 .filter(|_| compares)
                 .map(|keys| keys.as_bytes().to_vec()),
+            lhs: keys.to_vec(),
         }
     });
     // The match ran no user code, so the mapping is still there.
@@ -465,6 +469,10 @@ fn apply_mapping(at: MapAt, keylen: c_int, mapdepth: &mut c_int) -> MapResult {
         // A copy: recording them reaches `'scriptout'` and the swap files.
         let typed = usize::try_from(keylen - tb.maplen()).expect("a positive length");
         gotchars(tb.copy_out(tb.maplen(), typed).as_slice());
+        // A typed key sequence resolved this mapping (not a nested
+        // expansion, whose keys come from another mapping): open its
+        // composite.
+        atom_map_start(&applied.lhs, !advance);
     }
 
     CMD_SILENT.set(tb.silent() > 0);
@@ -588,6 +596,7 @@ pub(crate) fn handle_mapping(
     keylenp: &mut c_int,
     timedout: bool,
     mapdepth: &mut c_int,
+    advance: bool,
 ) -> MapResult {
     let mut keylen = *keylenp;
     let local_state = get_real_state();
@@ -669,7 +678,9 @@ pub(crate) fn handle_mapping(
     match mp {
         // A non-negative `keylen` only survives the block above with a
         // mapping to apply; the `else` is the `KEYLEN_PART_*` cases.
-        Some(mp) if keylen >= 0 && keylen <= tb.len() => apply_mapping(mp.at, keylen, mapdepth),
+        Some(mp) if keylen >= 0 && keylen <= tb.len() => {
+            apply_mapping(mp.at, keylen, mapdepth, advance)
+        }
         _ => MapResult::NoMatch,
     }
 }

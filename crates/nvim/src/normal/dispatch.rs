@@ -65,7 +65,7 @@ use crate::ui::{ui_cursor_shape, ui_cursor_shape_no_check_conceal, ui_flush};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{c_int, c_uint};
 
-use crate::input::cmdatom::atom_cmd_spec;
+use crate::input::cmdatom::{CmdFrameToken, atom_cmd_end, atom_cmd_spec, atom_cmd_start};
 use crate::input::{RedoPrep, prep_redo, redo_append_str};
 use crate::r#move::{do_check_cursorbind, validate_cursor};
 use crate::register::RegName;
@@ -459,7 +459,7 @@ pub(crate) fn normal_get_command_count(ns: &mut NormalState) -> bool {
 }
 
 /// Everything that happens after the handler has run.
-pub(crate) fn normal_finish_command(ns: &mut NormalState) {
+pub(crate) fn normal_finish_command(ns: &mut NormalState, frame: CmdFrameToken) {
     let mut did_visual_op = false;
     if !ns.command_finished {
         // A command that is not itself an operator, and does not claim
@@ -506,14 +506,7 @@ pub(crate) fn normal_finish_command(ns: &mut NormalState) {
     if prev_finish_op || ns.ca.cmdchar.is('r') || (ns.ca.cmdchar.is('g') && ns.ca.nchar.is('r')) {
         ui_cursor_shape();
     }
-    if ns.oa.op_type() == OpType::Nop
-        && ns.oa.regname().is_unnamed()
-        && ns.ca.cmdchar != SpecialKey::Event
-    {
-        clear_showcmd();
-    }
     checkpcmark();
-    ns.ca.searchbuf = None;
     Win::current().snap_cursor_to_char();
 
     if Win::current().wo_scb() != 0 && ns.toplevel {
@@ -550,10 +543,22 @@ pub(crate) fn normal_finish_command(ns: &mut NormalState) {
         VISUAL_RESTART_SELECT.set(1);
     }
     OPCOUNT.set(ns.ca.opcount);
+
+    atom_cmd_end(&ns.ca, frame);
+
+    // 'showcmd' is redrawn after every multicursor effect has settled.
+    if ns.oa.op_type() == OpType::Nop
+        && ns.oa.regname().is_unnamed()
+        && ns.ca.cmdchar != SpecialKey::Event
+    {
+        clear_showcmd();
+    }
+    ns.ca.searchbuf = None;
 }
 
 /// One normal-mode command, from its first key to the end of its effects.
 pub(crate) fn normal_execute(ns: &mut NormalState, key: Key) -> Step {
+    let frame = atom_cmd_start(key);
     ns.command_finished = false;
     ns.ctrl_w = false;
     ns.old_col = Win::current().w_curswant().get();
@@ -681,7 +686,7 @@ pub(crate) fn normal_execute(ns: &mut NormalState, key: Key) -> Step {
             (ns.row().cmd_func)(&mut ns.ca);
         }
     }
-    normal_finish_command(ns);
+    normal_finish_command(ns, frame);
     Step::Go
 }
 

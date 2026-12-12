@@ -21,6 +21,7 @@ use crate::autocmd::defs::AutoEvent;
 use crate::eval::typval::DO_NOT_FREE_CNT;
 use crate::extmark::{EXTMARK_NO_UNDO, extmark_free_all};
 use crate::mark::MARK_ADJUST_NORMAL;
+use crate::mcursor::{mc_buf_clear, mc_buf_free};
 use crate::memline::{MlFlags, ml_close};
 use crate::message_fmt::msg_cstr_opt;
 use crate::narrow::as_index;
@@ -611,6 +612,7 @@ pub fn buf_clear() {
     let buf = Buf::current();
     let line_count = buf.line_count();
     free_extmarks(buf); // delete any extmarks
+    mc_buf_free(buf); // the cursors died with their extmarks
     while !Buf::current().ml_flags().has(MlFlags::EMPTY) {
         delete_line(LineNr::ONE);
     }
@@ -691,6 +693,7 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) -> bool {
     let count = buf.line_count();
     close_memline(buf); // close and delete the memline/memfile
     buf.ml().ml_line_count = LineNr::ZERO; // no lines in buffer
+    mc_buf_clear(buf); // the cursor positions died with the text
 
     // Ensure marks are adjusted for cleared buffer in case buffer not on
     // disk: if it is reloaded the buffer will be empty.
@@ -816,6 +819,7 @@ pub(crate) fn free_buffer_stuff(buffer: Buf, free_flags: c_int) {
     }
     free_user_commands(buffer); // clear local user commands
     free_extmarks(buffer); // delete any extmarks
+    mc_buf_free(buffer); // the cursors died with their extmarks
     clear_mappings(buffer, false); // clear local mappings
     clear_mappings(buffer, true); // clear local abbrevs
     {

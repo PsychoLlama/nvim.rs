@@ -38,6 +38,7 @@ use crate::diff::state::NEED_DIFF_REDRAW;
 use crate::drawscreen::{UPD_NOT_VALID, find_wl_entry};
 use crate::global_cell::GlobalCell;
 use crate::input::state::GOT_INT;
+use crate::mcursor::mc_replaying;
 use crate::plines::plines_win_nofold;
 use crate::state::mode::STATE;
 use crate::types::{LineNr, OptInt};
@@ -265,6 +266,8 @@ pub fn has_any_folding(win: Win) -> c_int {
     c_int::from(
         win.buffer().terminal().is_none()
             && win.wo_fen() != 0
+            // A multicursor replay treats every fold as open.
+            && !mc_replaying()
             && (!foldmethod_is_manual(win) || !win.read().w_folds.is_empty()),
     )
 }

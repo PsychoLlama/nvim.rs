@@ -14,6 +14,7 @@
 use super::super::store::Marks;
 use super::super::*;
 use super::{u_undo_end, u_undoredo};
+use crate::mcursor::mc_undo_time;
 use crate::memline::MlFlags;
 use crate::os::libc::time_t;
 use crate::os::time::os_time_raw;
@@ -146,6 +147,8 @@ pub fn undo_time(step: c_int, sec: bool, file: bool, absolute: bool) {
         text_locked_msg();
         return;
     }
+    // Time travel crosses cascade boundaries: the multicursor session ends.
+    mc_undo_time();
     // The change we are navigating past has to be synced first.
     let mut buf = Buf::current();
     if !buf.b_u_synced() {

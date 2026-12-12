@@ -25,6 +25,7 @@
 use crate::cstr::byte_at;
 use crate::keycodes::SpecialKey;
 use crate::mbyte::{c_cluster_len, char_at};
+use crate::mcursor::mc_ins_cascade;
 use crate::narrow::len_as_int;
 use crate::state::Step;
 use crate::types::{Failed, Key};
@@ -301,6 +302,10 @@ fn restore_ctrl_o_column() {
 ///
 /// Answers [`Step::Leave`] to leave Insert mode, and [`Step::Go`] to go on.
 pub(crate) fn insert_check(s: &mut InsertState) -> Step {
+    // Multicursor: the insert cascades, before the entry (`A`, `o`, `cw`)
+    // and after every executed key.
+    mc_ins_cascade();
+
     if REVINS_LEGAL.get() == 0 {
         REVINS_SCOL.set(-1); // reset on an illegal motion
     } else {

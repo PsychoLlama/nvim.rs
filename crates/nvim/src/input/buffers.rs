@@ -23,6 +23,7 @@ use crate::input::cmdatom::atom_composite_abort;
 use crate::keycodes::{K_SPECIAL, key_escape};
 use crate::mbyte::MB_MAXBYTES;
 use crate::mbyte::{char_at, char_len, encode_char};
+use crate::mcursor::mc_replaying;
 use crate::normal::{VISUAL_NEED_END, visual_active};
 use crate::types::Key;
 use core::ffi::{c_int, c_uint};
@@ -374,10 +375,13 @@ pub fn flush_buffers(flush_typeahead: FlushBuffers) {
 
 /// Flush the map and typeahead buffers and beep about an error.
 pub fn beep_flush() {
-    if EMSG_SILENT.get() == 0 {
+    // Not during a multicursor replay: a failed motion (`vt;` with no `;`)
+    // must not eat the keys typed after it.
+    if EMSG_SILENT.get() == 0 && !mc_replaying() {
         flush_buffers(FLUSH_MINIMAL);
-        vim_beep(OPT_BO_FLAG_ERROR as c_uint);
     }
+    // Counted as a silent beep under `:silent!`.
+    vim_beep(OPT_BO_FLAG_ERROR as c_uint);
 }
 
 /// Stuff `s` into `readbuf1`, to be read back as keys. It is read up to its

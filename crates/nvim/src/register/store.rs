@@ -248,7 +248,6 @@ pub(crate) fn reg_write_time() -> Timestamp {
 /// The newest timestamp (nanoseconds) of any register, 0 when all are
 /// empty. Every write stamps its register, so this moves when any register
 /// was written. `clipboard` includes `"*` and `"+`.
-#[expect(dead_code, reason = "read by the command frames")]
 pub(crate) fn reg_max_ts(clipboard: bool) -> Timestamp {
     Y_REGS.with(|regs| {
         let saved = regs[..NUM_SAVED_REGISTERS]

@@ -172,13 +172,6 @@ pub(crate) fn redo_keys(spec: Option<&CmdSpec>) -> Vec<u8> {
 }
 
 /// The pending change's fields, without its body.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the command atom derives a prepped command's spec from it"
-    )
-)]
 pub(crate) fn redo_spec() -> CmdSpec {
     REDO.with(|redo| CmdSpec {
         body: Vec::new(),
@@ -298,7 +291,7 @@ pub(crate) fn redo_append_str(s: &[u8]) {
 /// than that either. A `0` or `^` at the very end of the string -- where the
 /// NUL is, not where `len` stops -- is quoted too, in case a CTRL-D follows:
 /// both delete the indent rather than being inserted.
-fn sb_add_lit(buf: &mut Vec<u8>, s: &[u8], len: Option<usize>) {
+pub(crate) fn sb_add_lit(buf: &mut Vec<u8>, s: &[u8], len: Option<usize>) {
     let s = up_to_nul(s);
     let limit = len.map_or(s.len(), |len| len.min(s.len()));
     // The byte at `at`, NUL at the end of the string.

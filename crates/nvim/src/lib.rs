@@ -83,6 +83,7 @@ pub mod mark;
 pub(crate) mod r#match;
 pub(crate) mod math;
 pub mod mbyte;
+pub(crate) mod mcursor;
 pub(crate) mod memfile;
 pub mod memline;
 pub mod memory;

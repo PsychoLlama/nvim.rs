@@ -27,6 +27,7 @@ use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
 use crate::mark::JUMPLISTSIZE;
 use crate::mark::defs::FileMark;
+use crate::mcursor::mc_replaying;
 use core::ffi::c_int;
 
 use super::*;
@@ -289,7 +290,7 @@ fn changed_common(buffer: Buf, lnum: LineNr, col: ColNr, lnume: LineNr, xtra: i3
         }
     }
 
-    if !cmdmod_has(CmdModFlags::KEEPJUMPS) {
+    if !cmdmod_has(CmdModFlags::KEEPJUMPS) && !mc_replaying() {
         record_change_mark(buffer, lnum, col);
     }
 

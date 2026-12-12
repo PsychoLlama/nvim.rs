@@ -13,6 +13,7 @@
 use crate::eval::typval::{list_iter, tv_list_alloc};
 use crate::eval::{eval_call_provider, eval_has_provider};
 use crate::global_cell::GlobalCell;
+use crate::mcursor::mc_replaying;
 use crate::memory::XString;
 use crate::message::{emsg, msg, redirecting};
 use crate::normal::defs::MotionType;
@@ -214,7 +215,14 @@ fn register_from_provider(result: &TypVal) -> Result<YankReg, bool> {
 ///
 /// Runs the clipboard provider.
 pub(crate) fn get_clipboard(mut name: RegName, quiet: bool) -> Option<(usize, bool)> {
+    let implicit = name.is_unnamed(); // 'clipboard' unnamed or unnamedplus
     let slot = adjust_clipboard_name(&mut name, quiet, false)?;
+    if mc_replaying() {
+        // A multicursor cascade does not read the provider. An implicit
+        // clipboard is the cursor's own unnamed register; an explicit `"+`
+        // or `"*` is the primary cursor's cached value.
+        return (!implicit).then_some((slot, true));
+    }
     get_y_register(slot).write(YankReg::clear);
 
     let args = tv_list_alloc(1);
@@ -244,7 +252,8 @@ pub(crate) fn get_clipboard(mut name: RegName, quiet: bool) -> Option<(usize, bo
 ///
 /// Runs the clipboard provider. `reg`'s type must be known.
 pub(crate) fn set_clipboard(mut name: RegName, reg: Reg) {
-    if adjust_clipboard_name(&mut name, false, true).is_none() {
+    // A multicursor cascade never writes the clipboard.
+    if mc_replaying() || adjust_clipboard_name(&mut name, false, true).is_none() {
         return;
     }
 

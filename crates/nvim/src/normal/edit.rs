@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cstr;
+use crate::input::cmdatom::{VisualIns, atom_ins_end, atom_ins_start};
 use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
 use crate::memline::{ML_DEL_MESSAGE, MlFlags};
@@ -567,12 +568,15 @@ pub(crate) fn invoke_edit(cmd_arg: &mut CmdArg, repl: bool, cmd: Key, startln: b
     if !cmd_arg.cmdchar.is('O') && !cmd_arg.cmdchar.is('o') {
         Buf::current().set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
     }
-    if edit(cmd, startln, cmd_arg.count1) == Ok(true) {
+    let session = atom_ins_start(cmd, cmd_arg.count1, VisualIns::None, false);
+    let busy = edit(cmd, startln, cmd_arg.count1) == Ok(true);
+    if busy {
         cmd_arg.outcome |= Outcome::COMMAND_BUSY;
     }
     if RESTART_EDIT.get().is_nul() {
         RESTART_EDIT.set(restart_edit_save);
     }
+    atom_ins_end(session, busy);
 }
 
 /// `J`: join lines.

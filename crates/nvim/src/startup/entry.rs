@@ -11,6 +11,7 @@
 use crate::arglist::ArgListId;
 use crate::autocmd::defs::AutoEvent;
 use crate::env::appname_is_valid;
+use crate::mcursor::mc_init;
 use crate::memory::ThinCString;
 use crate::types::Key;
 use crate::winlayer::Buf;
@@ -152,6 +153,7 @@ pub fn early_init(clean: bool) {
 
     init_path(ARGV0.get().unwrap_or(c"nvim"));
     highlight_init();
+    mc_init();
     time_msg_at(c"early init");
 
     init_locale();

@@ -11,6 +11,7 @@
 use crate::env::getenv_resolved;
 use crate::fileio::{EOL_DOS, EOL_MAC, EOL_UNIX};
 use crate::keycodes::SpecialKey;
+use crate::mcursor::mc_ins_replay_can_join;
 use crate::optionstr::{OptString, local_or_global};
 use crate::regexp::{OPTION_MAGIC_OFF, OPTION_MAGIC_ON};
 use crate::strings::find_bytes;
@@ -208,6 +209,11 @@ pub(crate) fn install_buf_callback(mut slot: EditPart<'_, Buffer, Callback>, cb:
 /// lets the prompt itself be backspaced over.
 pub(crate) fn can_bs(what: BsFlag) -> bool {
     if what == BsFlag::START && buf_is_prompt(current_buf()) {
+        return false;
+    }
+    // A multicursor replay may join lines only if the primary's own span
+    // did.
+    if what == BsFlag::EOL && !mc_ins_replay_can_join() {
         return false;
     }
     if P_BS.first_byte() == b'2' {

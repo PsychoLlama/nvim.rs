@@ -17,6 +17,7 @@ use crate::buffer::find_buf;
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::state::{GLOBAL_BUSY, LISTCMD_BUSY};
 use crate::input::state::GOT_INT;
+use crate::mcursor::mc_replaying;
 use crate::memory::XString;
 use crate::message::{
     message_filtered, msg_display, msg_display_bytes, msg_ext_set_kind, msg_str, msg_title,
@@ -45,7 +46,12 @@ pub fn setpcmark() {
     // `:keepjumps` and the two "the editor is driving itself" flags suppress
     // the push entirely — a `:global` that visits three hundred lines must
     // not fill the jump list with them.
-    if GLOBAL_BUSY.get() != 0 || LISTCMD_BUSY.get() || cmdmod_has(CmdModFlags::KEEPJUMPS) {
+    // Not for a multicursor replay: the primary owns the jumplist.
+    if GLOBAL_BUSY.get() != 0
+        || LISTCMD_BUSY.get()
+        || cmdmod_has(CmdModFlags::KEEPJUMPS)
+        || mc_replaying()
+    {
         return;
     }
     let (win, buf) = (Win::current(), Buf::current());

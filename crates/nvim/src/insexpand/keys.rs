@@ -12,6 +12,7 @@ use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
 use crate::mbyte::head_off;
 use crate::mbyte::{char_at, cluster_len, encode_char};
+use crate::mcursor::mc_ins_compl_done;
 use crate::memline::Lines;
 use crate::option::defs::{BsFlag, ShmFlag};
 use crate::types::Key;
@@ -377,6 +378,7 @@ pub(crate) fn ins_compl_stop(c: Key, prev_mode: CtrlXMode, mut retval: bool) -> 
     // the end of completion.
     do_autocmd_completedone(c, prev_mode, word.as_ref().map(XString::as_cstr));
 
+    mc_ins_compl_done();
     retval
 }
 

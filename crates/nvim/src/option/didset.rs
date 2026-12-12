@@ -17,6 +17,7 @@
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{fire_autocmds, fire_autocmds_for};
 use crate::drawscreen::NO_SCREEN;
+use crate::input::cmdatom::atom_follow_changed;
 use crate::keycodes::SpecialKey;
 use crate::narrow::number_as_int;
 use crate::types::Key;
@@ -648,13 +649,10 @@ pub(crate) fn did_set_foldenable(args: &mut OptSet) -> Result<(), OptError> {
     Ok(())
 }
 
-/// 'follow': the multicursors that follow the buffer's changes are re-read.
+/// 'follow': the current command, and later moves, follow the new value.
 pub(crate) fn did_set_follow(args: &mut OptSet) -> Result<(), OptError> {
     if Frame::read(args).buf == Buf::current() {
-        // BRINGUP-STUB(m): upstream calls `atom_follow_changed()`. No
-        // multicursor can exist in this port (`Q` refuses with E319), so
-        // there is no atom to update and skipping the call changes nothing
-        // observable; it is owed with the multicursors themselves.
+        atom_follow_changed();
     }
     Ok(())
 }

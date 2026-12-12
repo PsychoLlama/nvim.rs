@@ -379,7 +379,7 @@ impl ReadLines for LineSource<'_> {
             // it from asks the command line.
             LineSource::None => cmdline_input(c, indent, do_concat),
             LineSource::Typed => getexline(c, indent, do_concat),
-            LineSource::CmdKey => read_cmd_key_line(),
+            LineSource::CmdKey => read_cmd_key_line(c == Some(b':')),
             LineSource::List(walk) => get_list_line(walk),
             LineSource::Function(frame) => get_func_line(frame),
             LineSource::Script(cookie) => cookie.getsourceline(do_concat),

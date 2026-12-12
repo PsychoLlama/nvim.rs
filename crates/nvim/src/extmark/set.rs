@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::mcursor::mc_on_extmark_set;
 use core::ffi::c_int;
 
 use super::del::del_id;
@@ -26,7 +27,7 @@ use crate::extmark::mark::{
     MarkCursor, MarkFlags, MarkKey, MarkPos, mark_tag, mt_decor, mt_decor_any, mt_flags, mt_invalid,
 };
 use crate::os::libc::{uint32_t, uint64_t};
-use crate::types::ColNr;
+use crate::types::{ColNr, LineNr, Pos};
 use marktree::lookup_id;
 
 impl Buf {
@@ -165,6 +166,16 @@ impl Buf {
 
         if let Some(idp) = idp {
             *idp = id;
+        }
+
+        if created {
+            // A new cursor extmark is a new cursor.
+            let pos = Pos {
+                lnum: LineNr::new(row + 1),
+                col,
+                coladd: 0,
+            };
+            mc_on_extmark_set(self, ns_id, id, pos);
         }
     }
 }

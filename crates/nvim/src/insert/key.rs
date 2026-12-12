@@ -26,6 +26,7 @@
 use crate::keycodes::ModMask;
 use crate::keycodes::SpecialKey;
 use crate::mbyte::{c_cluster_len, char_at};
+use crate::mcursor::mc_ins_cascade;
 use crate::state::Step;
 use crate::types::{Key, KeyKind};
 use crate::winlayer::{Buf, Win};
@@ -622,6 +623,9 @@ fn insert_normal_char(s: &mut InsertState) {
 /// Show the text as it now stands, then start completing on it.
 #[inline(always)]
 fn start_autocomplete(s: &mut InsertState) {
+    // Multicursor: replay the pending keys, completion having refused
+    // `edit()`.
+    mc_ins_cascade();
     redraw_later(Win::current(), UPD_VALID);
     let _ = update_screen();
     ui_flush();

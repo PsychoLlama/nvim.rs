@@ -28,6 +28,7 @@ use crate::keycodes::SpecialKey;
 use crate::mbyte::CharInfo;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{c_char_info, c_next_cluster, char_at, char_len, class_in, iscomposing};
+use crate::mcursor::mc_ins_join;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
@@ -82,6 +83,7 @@ pub(crate) fn ins_del() {
         if !can_bs(BsFlag::EOL) || do_join(2, false, true, false, false).is_err() {
             beep_backspace();
         } else {
+            mc_ins_join();
             Win::current().cursor().set_col(temp);
             // Adjust `ORIG_LINE_COUNT` when more lines were deleted than
             // added, so a later `open_line` can still reach every line.
@@ -176,6 +178,7 @@ pub(crate) fn ins_bs(c: Key, mode: Backspace, inserted_space: &mut bool) -> bool
     let mut call_fix_indent = false;
 
     if Win::current().cursor().col() == ColNr::ZERO {
+        mc_ins_join();
         if !bs_join_line() {
             return false;
         }

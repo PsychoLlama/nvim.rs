@@ -15,6 +15,7 @@ use crate::cstr;
 use crate::dialog::{Button, DialogKind};
 use crate::guard::{Lock, Suppress};
 use crate::input::typeahead;
+use crate::mcursor::mc_buf_clear;
 use crate::semsg;
 use crate::undo::UNDO_HASH_SIZE;
 use crate::winlayer::graph::switch_buffer;
@@ -535,6 +536,8 @@ pub fn buf_reload(buffer: Buf, orig_mode: c_int, reload_options: bool) {
 
     // Set curwin/curbuf for "buf" and save some things.
     let switch = CtxSwitch::to_buf(buffer, CtxSwitchFlags::NONE);
+
+    mc_buf_clear(buffer); // a reload invalidates the cursors' extmarks
 
     // Unless reload_options is set we only want to read the text from the
     // file, not reset the syntax highlighting, clear marks, diff status

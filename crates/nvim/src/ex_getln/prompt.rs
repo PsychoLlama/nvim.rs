@@ -12,6 +12,7 @@ use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
 use crate::eval::typval::NumBuf;
 use crate::eval::typval::ReadScope;
+use crate::input::cmdatom::{atom_payload_end, atom_payload_start};
 use crate::memory::ThinCString;
 use crate::types::{ExArgt, VAR_DICT};
 
@@ -177,6 +178,7 @@ pub fn get_user_input(args: &[TypVal], result: &mut TypVal, inputdialog: bool, s
 
     let save_ex_normal_busy = EX_NORMAL_BUSY.get();
     EX_NORMAL_BUSY.set(0);
+    atom_payload_start();
     let line = getcmdline_prompt(
         Some(if secret { 0 } else { b'@' }),
         Some(p),
@@ -189,6 +191,7 @@ pub fn get_user_input(args: &[TypVal], result: &mut TypVal, inputdialog: bool, s
         false,
         None,
     );
+    atom_payload_end();
     result.write_string(line.map(|line| ThinCString::from_cstr(line.as_cstr())));
     EX_NORMAL_BUSY.set(save_ex_normal_busy);
 

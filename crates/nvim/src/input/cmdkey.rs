@@ -9,6 +9,7 @@
 use super::*;
 use crate::charset::atoi;
 use crate::guard::Keys;
+use crate::input::cmdatom::atom_cmdline_set;
 use crate::keycodes::{SpecialKey, key_escape, key_unescape};
 use crate::lua::executor::LuaRetMode;
 use crate::lua::executor::nlua_call_ref_reporting;
@@ -23,8 +24,10 @@ use core::ffi::{CStr, c_int};
 ///
 /// The [`CmdKey`](crate::ex_docmd::LineSource::CmdKey) arm of `do_cmdline`'s
 /// line source. The command runs to the `<CR>` that must terminate it;
-/// `None` means it was aborted.
-pub fn read_cmd_key_line() -> Option<XString> {
+/// `None` means it was aborted. `capture`: the line is executed (by
+/// `do_cmdline`, not discarded by `vim.on_key()`), so it is the command's
+/// payload.
+pub fn read_cmd_key_line(capture: bool) -> Option<XString> {
     let mut line = Vec::<u8>::new();
     let mut cmod = 0;
     let mut aborted = false;
@@ -87,6 +90,9 @@ pub fn read_cmd_key_line() -> Option<XString> {
 
     if aborted {
         return None;
+    }
+    if capture {
+        atom_cmdline_set(Key::from(SpecialKey::Command), &line);
     }
     Some(XString::from_vec(line))
 }

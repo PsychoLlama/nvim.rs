@@ -12,6 +12,7 @@
 
 use crate::charset::transchar_key;
 use crate::keycodes::SpecialKey;
+use crate::mcursor::{mc_replaying, mc_showcmd};
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 
@@ -371,6 +372,10 @@ pub(crate) fn pop_showcmd() {
 /// Hand the area's current contents to whichever of the four places
 /// 'showcmdloc' names is showing it.
 pub(crate) fn display_showcmd() {
+    if mc_replaying() {
+        // No redraws (one per cursor, and broken) during a cascade.
+        return;
+    }
     let clear = SHOWCMD_BUF.get().is_empty();
     SHOWCMD_IS_CLEAR.set(clear);
 
@@ -409,12 +414,16 @@ pub(crate) fn display_showcmd() {
 ///
 /// The event carries one `[attr, text, hl_id]` chunk, or nothing at all.
 fn show_through_ui(clear: bool) {
-    let mut content = Vec::with_capacity(usize::from(!clear));
+    // The multicursor count prefixes the pending command: `2× ciw`.
+    let mut text = mc_showcmd().to_vec();
     if !clear {
-        let sc = SHOWCMD_BUF.get();
+        text.extend_from_slice(SHOWCMD_BUF.get().as_cstr().to_bytes());
+    }
+    let mut content = Vec::with_capacity(usize::from(!text.is_empty()));
+    if !text.is_empty() {
         let chunk = vec![
             Object::integer(0),
-            Object::string(ApiString::from_cstr(sc.as_cstr())),
+            Object::string(ApiString::from(text.as_slice())),
             Object::integer(0),
         ];
         content.push(Object::array(chunk));
@@ -430,10 +439,18 @@ fn draw_on_last_line(clear: bool) {
     let showcmd_row = ROWS.get() - 1;
     grid_line_start(msg_grid_view(), showcmd_row);
     let attr = hl_attr(HLF_MSG as c_int);
-    let mut len = 0;
+    // The multicursor count prefixes the pending command: `2× ciw`.
+    let prefix = mc_showcmd();
+    let mut len = if prefix.is_empty() {
+        0
+    } else {
+        grid_line_puts(SC_COL.get(), prefix, 0)
+    };
     if !clear {
-        len = grid_line_puts(SC_COL.get(), sc.as_cstr().to_bytes(), attr);
+        len += grid_line_puts(SC_COL.get() + len, sc.as_cstr().to_bytes(), attr);
     }
+    // Clamped, so the padding below stays in bounds.
+    let len = len.min(10);
     // The padding is the same ten spaces every time; only the tail past
     // what was written is drawn.
     let pad = b"          ";

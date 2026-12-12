@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::input::cmdatom::atom_typed_add;
 use crate::keycodes::ModMask;
 use crate::keycodes::{KE_IGNORE, KS_EXTRA, key_unescape};
 use crate::mbyte::MB_MAXBYTES;
@@ -134,6 +135,10 @@ pub(crate) fn gotchars(chars: &[u8]) {
             // `get_recorded` can drop the keys that stopped the recording.
             LAST_RECORDED_LEN.set(LAST_RECORDED_LEN.get().wrapping_add(buflen));
         }
+
+        // Typed keys consumed during 'operatorfunc' are the operator's
+        // interactive payload.
+        atom_typed_add(&key.buf[..buflen]);
 
         GOTCHARS_PENDING.with_mut(|st| st.buflen = 0);
     }

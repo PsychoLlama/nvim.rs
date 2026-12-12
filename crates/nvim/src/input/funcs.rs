@@ -9,6 +9,7 @@
 use super::*;
 use crate::eval::typval::{NumBuf, Unconvertible};
 use crate::guard::{Depth, Keys, Suppress};
+use crate::input::cmdatom::{atom_payload_end, atom_payload_start};
 use crate::keycodes::{SpecialKey, key_escape};
 use crate::mbyte::encode_char;
 use crate::memory::ThinCString;
@@ -180,7 +181,9 @@ pub(crate) fn getchar_common(args: &[TypVal], result: &mut TypVal, allow_number:
     let in_getchar = Depth::of(GETCHAR_DEPTH);
     let unsimplified = (!opts.simplify).then(|| Suppress::counter(NO_REDUCE_KEYS));
 
+    atom_payload_start();
     let n = getchar_read(args, opts.cursor);
+    atom_payload_end();
 
     drop(raw_key);
     drop(in_getchar);

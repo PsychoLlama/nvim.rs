@@ -11,6 +11,7 @@
 
 use super::store::{header_free, store_release};
 use super::*;
+use crate::input::cmdatom::atom_did_global_op;
 use crate::memline::ml_replace_buf_owned;
 use crate::memory::XString;
 use crate::narrow::len_as_int;
@@ -235,6 +236,7 @@ pub fn u_undoline() {
         beep_flush();
         return;
     }
+    atom_did_global_op(); // Multicursor: `U` is a global operation.
     let lnum = buf.b_u_line_lnum();
     if u_savecommon(buf, lnum - 1, lnum + 1, LineNr::ZERO, false).is_err() {
         return;

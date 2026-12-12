@@ -12,6 +12,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![forbid(unsafe_code)]
 
+use crate::mcursor::{mc_ns_cleared, mc_ns_clearing};
 use core::ffi::c_int;
 use core::mem;
 
@@ -92,6 +93,9 @@ pub fn extmark_clear(
         return false;
     }
 
+    // Cursor extmarks are about to die: the cursors snapshot them.
+    mc_ns_clearing(buffer, ns_id);
+
     let all_ns = ns_id == 0;
     if !all_ns && !ns_has(&buffer.extmark_ns(), ns_id) {
         // Nothing to do.
@@ -132,6 +136,8 @@ pub fn extmark_clear(
 
     if marks_cleared_any {
         invalidate_decor_state(buffer);
+        // Deleting the cursors' namespace deletes the cursors it tracked.
+        mc_ns_cleared(buffer, ns_id);
     }
 
     marks_cleared_any

@@ -27,6 +27,8 @@
 #![forbid(unsafe_code)]
 
 use crate::indent::Indenter;
+use crate::input::cmdatom::{VisualIns, atom_ins_end, atom_ins_start, atom_visual_redoable};
+use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
 use crate::normal::defs::{MotionType, Outcome};
 use crate::option::vars::{P_FP, P_SEL};
@@ -637,12 +639,50 @@ fn run_change(cmd_arg: &mut CmdArg, op: Op, lbr_saved: c_int) {
     // Trigger TextChangedI.
     Buf::current().set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
 
-    if op.on_copy(op_change) != 0 {
-        // `edit()` returned because of a CTRL-O command.
+    let (vis, vblock) = {
+        let arg = op.read();
+        (
+            op_ins_visual(&arg, cmd_arg),
+            arg.is_visual && arg.motion_type == MotionType::BlockWise,
+        )
+    };
+    let session = atom_ins_start(Key::ascii(b'c'), cmd_arg.count0, vis, vblock);
+    // `edit()` returns early for a CTRL-O command.
+    let busy = op.on_copy(op_change) != 0;
+    if busy {
         cmd_arg.outcome |= Outcome::COMMAND_BUSY;
     }
     if RESTART_EDIT.get().is_nul() {
         RESTART_EDIT.set(restart_edit_save);
+    }
+    atom_ins_end(session, busy);
+}
+
+/// How an insert-entering operator was entered from Visual mode, which
+/// decides its session's redo and capture.
+fn op_ins_visual(op: &OpArg, cmd_arg: &CmdArg) -> VisualIns {
+    if !op.is_visual {
+        return VisualIns::None;
+    }
+    let cmdchar = cmd_arg.cmdchar;
+    if cmdchar.is(':') || cmdchar == SpecialKey::Command || cmdchar == SpecialKey::Lua {
+        return VisualIns::Motion; // An omap selected it: the redo replays the omap.
+    }
+    let self_select = op_self_select(cmd_arg);
+    if self_select && !cmd_arg.nchar.is('v') && op.motion_force.is_nul() {
+        return VisualIns::Motion; // `gn` searches from the cursor: the redo replays it.
+    }
+    if !op.motion_force.is_nul() || self_select {
+        // A self-selecting motion (`gv`) or a forced motion: the redo replays
+        // its keys.
+        return VisualIns::Other;
+    }
+    // A selection that cannot be replayed (void, absent, `gv`) reselects
+    // the same size (`1v`).
+    if atom_visual_redoable() {
+        VisualIns::Keys
+    } else {
+        VisualIns::Other
     }
 }
 
@@ -654,7 +694,16 @@ fn run_block_insert(cmd_arg: &mut CmdArg, op: Op, lbr_saved: c_int) {
     restore_lbr(lbr_saved != 0);
     Buf::current().set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
 
+    let (vis, vblock) = {
+        let arg = op.read();
+        (
+            op_ins_visual(&arg, cmd_arg),
+            arg.motion_type == MotionType::BlockWise,
+        )
+    };
+    let session = atom_ins_start(Key::ascii(b'I'), cmd_arg.count1, vis, vblock);
     op.on_copy(|arg| op_insert(arg, cmd_arg.count1));
+    atom_ins_end(session, false);
 
     // Back off again, so that formatting measures columns correctly.
     reset_lbr();

@@ -37,6 +37,7 @@ use crate::drawscreen::{
 };
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline};
 use crate::guard::Allow;
+use crate::input::cmdatom::atom_term_enter;
 use crate::input::state::MOD_MASK;
 use crate::input::{map_execute_lua, merge_modifiers, paste_repeat};
 use crate::insert::STOP_INSERT_MODE;
@@ -262,6 +263,7 @@ pub(crate) fn terminal_enter() -> bool {
     STOP_INSERT_MODE.set(false);
     terminal_check_size(s.term);
 
+    atom_term_enter();
     let save_state = STATE.get();
     STATE.set(MODE_TERMINAL);
     let redraw = Allow::redraw();

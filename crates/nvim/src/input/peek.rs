@@ -26,6 +26,7 @@
 use super::*;
 use crate::charset::display::ptr2cells_at;
 use crate::guard::Depth;
+use crate::input::cmdatom::atom_composite_abort;
 use crate::keycodes::{K_SPECIAL, KS_EXTRA, key_escape};
 use crate::mbyte::Codepoint;
 use crate::mbyte::{cells_at, head_off};
@@ -305,9 +306,12 @@ fn read_from_typeahead(
             return Some(interrupted(advance));
         } else if !typeahead().is_empty() {
             // Check for a mapping in the typeahead.
-            match handle_mapping(&mut keylen, *timedout, mapdepth) {
-                MapResult::Retry => continue,   // try mapping again
-                MapResult::Fail => return None, // failed; use the outer loop
+            match handle_mapping(&mut keylen, *timedout, mapdepth, advance) {
+                MapResult::Retry => continue, // try mapping again
+                MapResult::Fail => {
+                    atom_composite_abort();
+                    return None; // failed; use the outer loop
+                }
                 MapResult::Get => {
                     // Take the character from the typeahead.
                     let tb = typeahead();

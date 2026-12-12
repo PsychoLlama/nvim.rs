@@ -15,6 +15,7 @@ use crate::cmdexpand::{Expanded, WildMode, WildOpts};
 use crate::cstr;
 use crate::eval::typval::DictRef;
 use crate::guard::{Allow, Depth};
+use crate::input::cmdatom::atom_cmdline_set;
 use crate::input::typeahead;
 use crate::keycodes::SpecialKey;
 use crate::memory::XString;
@@ -469,6 +470,12 @@ fn remember_command_line(s: &CommandLineState, cc: Cc) {
         if s.firstc == b':' {
             NEW_LAST_CMDLINE.set(Some(XString::from_bytes(cstr::until_nul(&cc.bytes()))));
         }
+    }
+
+    if !s.gotesc && cc.level() == 1 {
+        // An accepted toplevel line is the executing command's payload
+        // (`:cnext<CR>`, `/pat<CR>`).
+        atom_cmdline_set(Key::byte(s.firstc), cstr::until_nul(&cc.bytes()));
     }
 
     if s.gotesc {

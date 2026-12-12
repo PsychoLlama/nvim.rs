@@ -105,7 +105,7 @@ pub fn vgetc() -> Key {
         // Keys following K_COMMAND/K_LUA/K_PASTE_START are not normally
         // seen by vim.on_key() callbacks, so drop them with this one.
         if c == SpecialKey::Command {
-            drop(read_cmd_key_line());
+            drop(read_cmd_key_line(false));
         } else if c == SpecialKey::Lua {
             let _ = map_execute_lua(false, true);
         } else if c == SpecialKey::PasteStart {

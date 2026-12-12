@@ -23,6 +23,7 @@ mod time;
 
 use super::*;
 use crate::drawscreen::UPD_NOT_VALID;
+use crate::input::cmdatom::atom_did_global_op;
 use crate::memline::MlFlags;
 use crate::memory::XString;
 use crate::message_fmt::msg_cstr;
@@ -132,6 +133,9 @@ pub(crate) fn u_doit(startcount: c_int, quiet: bool, do_buf_event: bool) {
         err.report();
         return;
     }
+    // Multicursor: undo and redo are global, not per cursor; they do not
+    // cascade.
+    atom_did_global_op();
     U_NEWCOUNT.set(0);
     let empty = Buf::current().ml_flags().has(MlFlags::EMPTY);
     U_OLDCOUNT.set(if empty { -1 } else { 0 });
