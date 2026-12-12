@@ -68,11 +68,19 @@ fn restart_ptag(tag: &XString) {
 
 /// Jump to a tag, or move about the tag stack.
 ///
-/// `tag` is the tag or pattern, empty for the forms that take none.
-/// `kind` is the command, `count` its count,
-/// `forceit` its `!`, and `verbose` asks for "tag not found" to be
-/// reported.
-pub(crate) fn do_tag(tag: &CStr, kind: TagCmd, count: c_int, forceit: c_int, verbose: bool) {
+/// `excmd` is the Ex command this is (handed to Lua when the user is asked
+/// to pick a match), `None` for a caller that is not one (`CTRL-T`,
+/// `:help`). `tag` is the tag or pattern, empty for the forms that take
+/// none. `kind` is the command, `count` its count, `forceit` its `!`, and
+/// `verbose` asks for "tag not found" to be reported.
+pub(crate) fn do_tag(
+    excmd: Option<&ExArg>,
+    tag: &CStr,
+    kind: TagCmd,
+    count: c_int,
+    forceit: c_int,
+    verbose: bool,
+) {
     if TAGFUNC_RUNNING.get() {
         // The stack is what `'tagfunc'` is being asked to describe.
         tag_emsg(c"E986: Cannot modify the tag stack within tagfunc");
@@ -85,7 +93,7 @@ pub(crate) fn do_tag(tag: &CStr, kind: TagCmd, count: c_int, forceit: c_int, ver
     let mut cmd = DoTag::new(tag, kind, count, forceit, verbose);
     if cmd.prepare() {
         cmd.set_priority_buffer();
-        cmd.run();
+        cmd.run(excmd);
     }
     cmd.finish();
 }
@@ -484,7 +492,7 @@ impl DoTag {
 
     /// Find the matches, choose one, and jump to it — retrying with the
     /// next match when the file a match names does not exist.
-    fn run(&mut self) {
+    fn run(&mut self, excmd: Option<&ExArg>) {
         loop {
             let mut name = self.tag_name();
             // Whether the remembered matches are for a different tag.
@@ -510,7 +518,7 @@ impl DoTag {
                 G_DO_TAGPREVIEW.set(0);
                 return;
             }
-            if !self.choose() {
+            if !self.choose(excmd, &name) {
                 return;
             }
             match self.jump(&name) {
@@ -608,38 +616,31 @@ impl DoTag {
         true
     }
 
-    /// Settle on which match to jump to, listing them and asking when the
-    /// command is `:tselect` or an ambiguous `:tjump`.
-    fn choose(&mut self) -> bool {
+    /// Settle on which match to jump to. `:tselect` and an ambiguous
+    /// `:tjump` hand the matches of `name` to the user to pick from instead
+    /// and answer `false`: the choice arrives later, as a new command.
+    fn choose(&mut self, excmd: Option<&ExArg>, name: &[u8]) -> bool {
         let found = match_count();
-        let mut ask = false;
         if self.kind == TagCmd::Tag && !self.tag.is_empty() {
             // A count on ":tag <name>" picks that match.
             self.cur_match = (self.count - 1).max(0);
         } else if self.kind == TagCmd::Select || (self.kind == TagCmd::Jump && found > 1) {
-            // A copy: the listing may be interrupted by anything.
+            // A copy: Lua may do anything to the remembered matches.
             let matches = TAG_MATCHES.with(Clone::clone);
-            print_tag_list(self.new_tag, self.use_tagstack, &matches);
-            ask = true;
+            let excmd = excmd.expect("only an Ex command lists tags to choose from");
+            select_tag_match(excmd, self.new_tag, self.use_tagstack, &matches, name);
+            // Nothing is chosen yet: roll back what the stack was given.
+            if self.use_tagstack {
+                let saved = self.saved_fmark.clone();
+                self.with_current(|entry| entry.fmark = saved);
+                self.idx = self.prev_idx;
+            }
+            return false;
         } else if self.kind == TagCmd::LTag {
             let matches = TAG_MATCHES.with(Clone::clone);
             add_llist_tags(&self.tag, &matches);
             // Jump to the first tag.
             self.cur_match = 0;
-        }
-
-        if ask {
-            let chosen = prompt_for_input(None, 0, None);
-            if chosen <= 0 || chosen > found || GOT_INT.get() {
-                // No valid choice: change nothing.
-                if self.use_tagstack {
-                    let saved = self.saved_fmark.clone();
-                    self.with_current(|entry| entry.fmark = saved);
-                    self.idx = self.prev_idx;
-                }
-                return false;
-            }
-            self.cur_match = chosen - 1;
         }
 
         if self.cur_match >= found {

@@ -362,7 +362,7 @@ pub(crate) fn nv_tagpop(cmd_arg: &mut CmdArg) {
     if check_clear_op_quit(cmd_arg.op()) {
         return;
     }
-    do_tag(c"", TagCmd::Pop, cmd_arg.count1, 0, true);
+    do_tag(None, c"", TagCmd::Pop, cmd_arg.count1, 0, true);
 }
 
 /// `gf`, `gF` and `[f`: edit the file named under the cursor.

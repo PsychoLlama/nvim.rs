@@ -147,7 +147,7 @@ pub(crate) fn open_help(excmd: Option<&mut ExArg>) {
         // and `do_tag` needs it to open folds under the cursor.
         KEY_TYPED.set(old_key_typed);
 
-        do_tag(tag.as_cstr(), TagCmd::Help, 1, 0, true);
+        do_tag(None, tag.as_cstr(), TagCmd::Help, 1, 0, true);
 
         // Delete the empty buffer if we are not using it. Careful:
         // autocommands may have jumped to another window, so check that

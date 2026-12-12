@@ -153,5 +153,12 @@ fn ex_tag_cmd(excmd: &mut ExArg, name: &[u8]) {
     } else {
         1
     };
-    do_tag(tag, cmd, count, c_int::from(excmd.forceit), true);
+    do_tag(
+        Some(excmd),
+        tag,
+        cmd,
+        count,
+        c_int::from(excmd.forceit),
+        true,
+    );
 }

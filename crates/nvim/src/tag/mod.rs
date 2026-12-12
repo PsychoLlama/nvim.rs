@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod state;
-use crate::ascii::{ascii_isspace, ascii_iswhite};
+use crate::ascii::ascii_iswhite;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::has_autocmd;
 use crate::buffer::{buf_is_help, buflist_getfile, find_buf};
@@ -9,7 +9,6 @@ use crate::charset::is_blank_line;
 use crate::cmdexpand::defs::Expand;
 use crate::cmdexpand::expand_one;
 use crate::cursor::check_cursor;
-use crate::dialog::prompt_for_input;
 use crate::drawscreen::{UPD_VALID, redraw_later};
 use crate::eval::typval::{
     callback_free, dict_find, dict_get_number, dict_get_string_alloc, tv_clear, tv_dict_alloc,
@@ -34,10 +33,9 @@ use crate::mark::{fm_getname, mark_view_make, mark_view_restore, setpcmark};
 use crate::mbyte::VimConv;
 use crate::memory::{ThinCString, XString};
 use crate::message::E_LISTREQ;
-use crate::message::state::{MSG_COL, MSG_DIDOUT, MSG_SCROLL, MSG_SCROLLED, MSG_SILENT};
+use crate::message::state::{MSG_SCROLL, MSG_SCROLLED, MSG_SILENT};
 use crate::message::{
-    emsg, give_warning, msg, msg_advance, msg_clr_eos, msg_delay, msg_display, msg_display_bytes,
-    msg_display_char, msg_ext_set_kind, msg_start, msg_str, msg_str_hl, msg_title, verbose_enter,
+    emsg, give_warning, msg, msg_delay, msg_display, msg_str, msg_title, verbose_enter,
     verbose_leave, wait_return,
 };
 use crate::message_fmt::{emsg_text, msg_bytes};
@@ -66,8 +64,6 @@ use crate::tag::state::{
 use crate::tr;
 use crate::types::Handle;
 use crate::types::{ColNr, Dict, ExArg, LineNr, List, Pos, Taggy, Timestamp, VarNumber};
-use crate::ui::state::{COLUMNS, UI_MESSAGES};
-use crate::ui::ui_has;
 use crate::window::{
     check_can_set_curbuf_forceit, swbuf_goto_win_with_buf, win_close, win_enter, win_split,
     win_valid,
