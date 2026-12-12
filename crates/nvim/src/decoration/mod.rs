@@ -104,8 +104,6 @@ pub(crate) const VT_REPEAT_LINEBREAK: uint8_t = 8;
 /// `kVL*`: flags of one `virt_line` inside a virtual-lines block.
 /// Start at the left window edge, ignoring the number column and friends.
 pub(crate) const VL_LEFTCOL: c_int = 1;
-/// May scroll horizontally with `nowrap`.
-pub(crate) const VL_SCROLL: c_int = 2;
 
 /// `VirtTextPos`: where virtual text goes relative to the line. Keep in sync
 /// with `dict::VIRT_TEXT_POS_STR`.

@@ -192,17 +192,20 @@ impl Decoration {
 
     /// The `virt_lines` key and the three that shape it.
     fn virtual_lines(&mut self, opts: &Opts) -> Result<(), Error> {
-        let mut flags: ::core::ffi::c_int = if opts.virt_lines_leftcol.unwrap_or(false) {
+        let flags: ::core::ffi::c_int = if opts.virt_lines_leftcol.unwrap_or(false) {
             VL_LEFTCOL as ::core::ffi::c_int
         } else {
             0
         };
-        if let Some(overflow) = opts.virt_lines_overflow.as_ref() {
-            match overflow.as_cstr().to_bytes() {
-                b"scroll" => flags |= VL_SCROLL as ::core::ffi::c_int,
-                b"trunc" => {}
-                _ => return Err(err_bad_value(c"virt_lines_overflow", overflow.as_cstr())),
-            }
+        let mut overflow = VirtLineOverflow::Trunc;
+        if let Some(given) = opts.virt_lines_overflow.as_ref() {
+            overflow = match given.as_cstr().to_bytes() {
+                b"scroll" => VirtLineOverflow::Scroll,
+                b"wrap" => VirtLineOverflow::Wrap,
+                b"auto" => VirtLineOverflow::Auto,
+                b"trunc" => VirtLineOverflow::Trunc,
+                _ => return Err(err_bad_value(c"virt_lines_overflow", given.as_cstr())),
+            };
         }
         if let Some(given) = opts.virt_lines.as_ref() {
             for item in given.iter() {
@@ -214,6 +217,7 @@ impl Decoration {
                 let line = VirtLine {
                     line: parse_virt_text(chunks, None)?,
                     flags,
+                    overflow,
                 };
                 self.virt_lines.data.lines_mut().push(line);
             }

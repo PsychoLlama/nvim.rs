@@ -174,6 +174,8 @@ pub(crate) struct Cells {
     /// Virtual lines to draw above or below this buffer line. Freed by hand
     /// at the end of the line: this state is drop-free.
     pub(super) virt_lines: ManuallyDrop<Vec<VirtLineRef>>,
+    /// See `LineSetup::total_virt_rows`.
+    pub(super) total_virt_rows: ::core::ffi::c_int,
     /// Decoration providers are being driven for this line.
     pub(super) check_decor_providers: bool,
     /// Byte column their last answer covered up to.
@@ -206,6 +208,13 @@ pub(crate) struct Cells {
     pub(super) virt_line_index: Option<usize>,
     /// `kVL*` flags of that virtual line.
     pub(super) virt_line_flags: ::core::ffi::c_int,
+    /// Where the search for the virtual line of a row resumes: an index
+    /// into [`Cells::virt_lines`] and the first row of that line. Rows only
+    /// move down, so earlier lines are never walked again.
+    pub(super) virt_line_scan: usize,
+    pub(super) virt_line_start_row: ::core::ffi::c_int,
+    /// Cells of the virtual line the rows above this one already showed.
+    pub(super) virt_line_skip_cells: ::core::ffi::c_int,
     /// This row is the one that shows a closed fold.
     pub(super) draw_folded: bool,
     /// `'foldtext'` virtual text, drawn after the fold text itself. Freed by
@@ -335,6 +344,7 @@ impl Cells {
             change_start: s.change_start,
             change_end: s.change_end,
             virt_lines: s.virt_lines,
+            total_virt_rows: s.total_virt_rows,
             check_decor_providers: s.check_decor_providers,
             decor_provider_end_col: s.decor_provider_end_col,
             nextlinecol: s.nextlinecol,
@@ -349,6 +359,9 @@ impl Cells {
             lcs_eol_todo: true,
             virt_line_index: None,
             virt_line_flags: 0,
+            virt_line_scan: 0,
+            virt_line_start_row: 0,
+            virt_line_skip_cells: 0,
             draw_folded: false,
             fold_vt: ManuallyDrop::new(VIRTTEXT_EMPTY),
             fold_attr: 0,

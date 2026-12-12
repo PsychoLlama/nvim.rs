@@ -13,8 +13,8 @@
 
 #![forbid(unsafe_code)]
 
-use super::{VT_IS_LINES, VT_LINES_ABOVE, mark_virt_chain, ns_in_win, with_decor_virt};
-use crate::decoration::defs::VirtTextChunk;
+use super::{VL_LEFTCOL, VT_IS_LINES, VT_LINES_ABOVE, mark_virt_chain, ns_in_win, with_decor_virt};
+use crate::decoration::defs::{VirtLine, VirtLineOverflow, VirtTextChunk};
 use crate::decoration::{MT_META_CONCEAL, MT_META_CONCEAL_LINES, MT_META_LINES};
 use crate::decoration_provider::decor_providers_invoke_conceal;
 use crate::drawscreen::conceal_cursor_line;
@@ -25,10 +25,11 @@ use crate::extmark::mark::{
 };
 use crate::highlight::hl_combine_attr;
 use crate::highlight_group::syn_id2attr;
+use crate::mbyte::{c_cells_at, c_cluster_len};
 use crate::memory::XString;
 use crate::narrow::len_as_int;
 use crate::os::libc::{size_t, uint32_t, uint64_t};
-use crate::types::{LineNr, OptInt};
+use crate::types::{ColNr, LineNr, OptInt};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
 
@@ -228,7 +229,7 @@ impl Win {
                         };
                         (link.flags, count)
                     });
-                    if flags & VT_IS_LINES == 0 {
+                    if flags & VT_IS_LINES == 0 || count == 0 {
                         continue;
                     }
                     let above = flags & VT_LINES_ABOVE != 0;
@@ -244,7 +245,20 @@ impl Win {
                             || !(wp.fold_span(LineNr::new(mrow) + 1).0
                                 || wp.conceal_line(mrow, false)))
                     {
-                        virt_lines += len_as_int(count);
+                        // All virtual lines of one mark share the overflow, and
+                        // only wrapping ones need their rows counted.
+                        let rows = with_decor_virt(vt, |link| {
+                            let block = link.data.lines();
+                            if decor_virt_line_wrap(wp, block[0].overflow) {
+                                block
+                                    .iter()
+                                    .map(|line| decor_virt_line_rows(wp, line, None))
+                                    .sum()
+                            } else {
+                                len_as_int(count)
+                            }
+                        });
+                        virt_lines += rows;
                         if let Some(lines) = lines.as_deref_mut() {
                             let link = vt;
                             lines.extend((0..count).map(|line| VirtLineRef {
@@ -253,7 +267,7 @@ impl Win {
                             }));
                         }
                         if let (false, Some(num_below)) = (above, num_below.as_deref_mut()) {
-                            *num_below += len_as_int(count);
+                            *num_below += rows;
                         }
                     }
                 }
@@ -264,6 +278,66 @@ impl Win {
             }
         }
     }
+}
+
+/// Whether a virtual line with `overflow` wraps in `window`.
+#[inline]
+pub(crate) fn decor_virt_line_wrap(window: Win, overflow: VirtLineOverflow) -> bool {
+    overflow == VirtLineOverflow::Wrap
+        || (overflow == VirtLineOverflow::Auto && window.wo_wrap() != 0)
+}
+
+/// Rows the virtual line `vl` occupies in `window`. With `target_row`, also
+/// answers the cell offset where that row (relative to the line) begins.
+pub(crate) fn decor_virt_line_rows(
+    window: Win,
+    vl: &VirtLine,
+    target_row: Option<(c_int, &mut c_int)>,
+) -> c_int {
+    let mut target_row = target_row;
+    if let Some((_, skip_cells)) = target_row.as_mut() {
+        **skip_cells = 0;
+    }
+    if !decor_virt_line_wrap(window, vl.overflow) {
+        return 1;
+    }
+    let row_width = window.w_view_width()
+        - if vl.flags & VL_LEFTCOL != 0 {
+            0
+        } else {
+            window.col_off()
+        };
+    if row_width <= 0 {
+        return 1;
+    }
+    let buf = window.buffer();
+    let (mut vcol, mut row_cells, mut row) = (0, 0, 0);
+    for text in vl.line.iter().filter_map(|chunk| chunk.text.as_deref()) {
+        let mut rest = text.to_bytes();
+        while let Some(&first) = rest.first() {
+            // Cell widths: a TAB to its tab stop, a wide character two.
+            let cells = if first == b'\t' {
+                buf.tab_padding(ColNr::new(vcol))
+            } else {
+                c_cells_at(rest)
+            };
+            rest = &rest[c_cluster_len(rest).max(1)..];
+            // Wrap before the row would exceed the window, so a wide
+            // character is never split at the boundary.
+            if row_cells + cells > row_width {
+                row += 1;
+                if let Some((target, skip_cells)) = target_row.as_mut()
+                    && row == *target
+                {
+                    **skip_cells = vcol;
+                }
+                row_cells = 0;
+            }
+            row_cells += cells;
+            vcol += cells;
+        }
+    }
+    row + 1
 }
 
 impl Win {
@@ -298,7 +372,7 @@ pub(crate) enum VirtChunks<'a> {
 
 impl VirtChunks<'_> {
     /// Runs `f` on the chunks, borrowing the store for the call.
-    fn with<R>(self, f: impl FnOnce(&[VirtTextChunk]) -> R) -> R {
+    pub(crate) fn with<R>(self, f: impl FnOnce(&[VirtTextChunk]) -> R) -> R {
         match self {
             VirtChunks::Owned(chunks) => f(chunks),
             VirtChunks::Text(link) => with_decor_virt(link, |vt| f(vt.data.text())),

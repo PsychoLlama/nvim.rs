@@ -225,6 +225,7 @@ impl LineSetup {
 
             statuscol: StatusCol::default(),
             virt_lines: ManuallyDrop::new(Vec::new()),
+            total_virt_rows: 0,
             check_decor_providers: false,
             decor_provider_end_col: 0,
 
@@ -392,6 +393,7 @@ impl LineSetup {
             Some(&mut self.virt_lines),
             true,
         );
+        self.total_virt_rows = wlv.n_virt_lines;
         wlv.filler_lines += wlv.n_virt_lines;
         if wlv.lnum == window.w_topline() {
             // The top line shows only as much filler as it is scrolled to.

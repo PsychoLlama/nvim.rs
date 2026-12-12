@@ -11,7 +11,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::decoration::{HL_MODE_COMBINE, HL_MODE_REPLACE, VL_LEFTCOL, VL_SCROLL};
+use crate::decoration::defs::VirtLineOverflow;
+use crate::decoration::{HL_MODE_COMBINE, HL_MODE_REPLACE, VL_LEFTCOL, decor_virt_line_rows};
 use crate::grid::{SLF_INC_VCOL, SLF_WRAP, grid_of_view, with_linebuf};
 use crate::r#move::WinValid;
 use crate::narrow::as_index;
@@ -40,14 +41,40 @@ impl Cells {
         if wlv.filler_todo > 0 {
             // How many of the filler rows still to draw are virtual lines
             // rather than diff filler: the virtual ones come last.
-            let index = wlv.filler_todo - (wlv.filler_lines - wlv.n_virt_lines);
-            if index > 0 {
-                let line =
-                    self.virt_lines.len() - usize::try_from(index).expect("a positive index");
-                self.virt_line_index = Some(line);
-                let at = self.virt_lines[line];
-                self.virt_line_flags =
-                    with_decor_virt(at.link, |vt| vt.data.lines()[at.line as usize].flags);
+            let virt_rows_todo = wlv.filler_todo - (wlv.filler_lines - wlv.n_virt_lines);
+            if virt_rows_todo > 0 {
+                // The virtual line holding this row (`virt_lines_overflow`
+                // "wrap" gives a line several), and where in it the row
+                // starts, counted the same way the rows were.
+                let target_row = self.total_virt_rows - virt_rows_todo;
+                while self.virt_line_scan < self.virt_lines.len() {
+                    let at = self.virt_lines[self.virt_line_scan];
+                    let start_row = self.virt_line_start_row;
+                    let mut skip = 0;
+                    let found = with_decor_virt(at.link, |vt| {
+                        let vl = &vt.data.lines()[at.line as usize];
+                        let rows = decor_virt_line_rows(window, vl, None);
+                        if target_row < start_row + rows {
+                            let within = target_row - start_row;
+                            decor_virt_line_rows(window, vl, Some((within, &mut skip)));
+                            Ok(vl.flags)
+                        } else {
+                            Err(rows)
+                        }
+                    });
+                    match found {
+                        Ok(flags) => {
+                            self.virt_line_index = Some(self.virt_line_scan);
+                            self.virt_line_flags = flags;
+                            self.virt_line_skip_cells = skip;
+                            break;
+                        }
+                        Err(rows) => {
+                            self.virt_line_start_row += rows;
+                            self.virt_line_scan += 1;
+                        }
+                    }
+                }
             }
         }
 
@@ -218,21 +245,26 @@ impl Cells {
         }
 
         if let Some(line) = self.virt_line_index {
+            let at = self.virt_lines[line];
+            let overflow =
+                with_decor_virt(at.link, |vt| vt.data.lines()[at.line as usize].overflow);
+            let scroll = overflow == VirtLineOverflow::Scroll
+                || (overflow == VirtLineOverflow::Auto && window.wo_wrap() == 0);
+            if scroll {
+                self.virt_line_skip_cells = window.w_leftcol().get();
+            }
             buffer.draw_virt_text_item(
                 if self.virt_line_flags & VL_LEFTCOL as ::core::ffi::c_int != 0 {
                     0
                 } else {
                     self.text_start_col
                 },
-                VirtChunks::Line(self.virt_lines[line]),
+                VirtChunks::Line(at),
                 HL_MODE_REPLACE,
                 self.view_width,
                 0,
-                if self.virt_line_flags & VL_SCROLL as ::core::ffi::c_int != 0 {
-                    window.w_leftcol().get()
-                } else {
-                    0
-                },
+                self.virt_line_skip_cells,
+                true,
             );
         } else if wlv.filler_todo <= 0 {
             draw_col = draw_virt_text(window, buffer, self.text_start_col, draw_col, wlv);
@@ -366,6 +398,7 @@ impl Cells {
                 self.view_width,
                 0,
                 0,
+                false,
             );
         }
         wlv.col = draw_virt_text(window, buffer, self.text_start_col, wlv.col, wlv);

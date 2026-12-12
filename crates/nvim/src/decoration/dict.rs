@@ -19,9 +19,9 @@ use super::{
     with_decor_virt,
 };
 use crate::api::extmark::virt_text_to_array;
-use crate::decoration::defs::{DecorInline, DecorSignHighlight, DecorVirtText};
+use crate::decoration::defs::{DecorInline, DecorSignHighlight, DecorVirtText, VirtLineOverflow};
 use crate::decoration::{
-    V_POS_WIN_COL, VL_LEFTCOL, VL_SCROLL, VT_HIDE, VT_IS_LINES, VT_LINES_ABOVE, VT_REPEAT_LINEBREAK,
+    V_POS_WIN_COL, VL_LEFTCOL, VT_HIDE, VT_IS_LINES, VT_LINES_ABOVE, VT_REPEAT_LINEBREAK,
 };
 use crate::extmark::{EXTMARK_HIGHLIGHT, EXTMARK_SIGN, EXTMARK_VIRT_LINES, EXTMARK_VIRT_TEXT};
 use crate::extmark::{EXTMARK_NONE, ExtmarkType};
@@ -194,8 +194,10 @@ fn put_virt_lines(dict: &mut DictBuilder, vt: &DecorVirtText, hl_name: bool) {
     let lines = vt.data.lines();
     let mut all_chunks = Vec::with_capacity(lines.len());
     let mut line_flags: c_int = 0;
+    let mut overflow = VirtLineOverflow::Trunc;
     for line in lines {
         line_flags = line.flags;
+        overflow = line.overflow;
         let chunks = virt_text_to_array(&line.line, hl_name);
         all_chunks.push(Object::array(chunks));
     }
@@ -205,12 +207,7 @@ fn put_virt_lines(dict: &mut DictBuilder, vt: &DecorVirtText, hl_name: bool) {
     put(dict, c"virt_lines_above", value);
     let value = Object::boolean(line_flags & VL_LEFTCOL != 0);
     put(dict, c"virt_lines_leftcol", value);
-    let overflow = if line_flags & VL_SCROLL != 0 {
-        c"scroll"
-    } else {
-        c"trunc"
-    };
-    let value = Object::string(ApiString::from_cstr(overflow));
+    let value = Object::string(ApiString::from_cstr(overflow.name()));
     put(dict, c"virt_lines_overflow", value);
 }
 

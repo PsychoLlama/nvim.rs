@@ -278,9 +278,37 @@ pub type VirtLines = Vec<VirtLine>;
 /// A virtual text: chunks of text, each with its highlight.
 pub type VirtText = Vec<VirtTextChunk>;
 
-/// One line of a virtual-lines block, and its `kVL*` flags.
+/// One line of a virtual-lines block, its `kVL*` flags and what it does
+/// when wider than the window.
 #[derive(Clone, Default, Debug)]
 pub struct VirtLine {
     pub line: VirtText,
     pub flags: ::core::ffi::c_int,
+    pub overflow: VirtLineOverflow,
+}
+
+/// `virt_lines_overflow`: what a virtual line wider than the window does.
+#[derive(Copy, Clone, Default, Debug, PartialEq, Eq)]
+pub enum VirtLineOverflow {
+    /// Truncated with 'nowrap'.
+    #[default]
+    Trunc,
+    /// Scrolls horizontally with 'nowrap'.
+    Scroll,
+    /// Wraps onto extra rows.
+    Wrap,
+    /// Scrolls with 'nowrap'; wraps with 'wrap'.
+    Auto,
+}
+
+impl VirtLineOverflow {
+    /// The `virt_lines_overflow` value naming this.
+    pub fn name(self) -> &'static ::core::ffi::CStr {
+        match self {
+            VirtLineOverflow::Trunc => c"trunc",
+            VirtLineOverflow::Scroll => c"scroll",
+            VirtLineOverflow::Wrap => c"wrap",
+            VirtLineOverflow::Auto => c"auto",
+        }
+    }
 }

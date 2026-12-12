@@ -278,6 +278,9 @@ pub(crate) struct LineSetup {
     /// Virtual lines to draw above or below this buffer line. Freed by hand
     /// at the end of the line: this state is drop-free.
     pub(crate) virt_lines: ManuallyDrop<Vec<VirtLineRef>>,
+    /// Rows the line's virtual lines take, before the topline's topfill
+    /// trims them (`virt_lines_overflow` "wrap" may take several per line).
+    pub(crate) total_virt_rows: ::core::ffi::c_int,
     /// Decoration providers are being driven for this line.
     pub(crate) check_decor_providers: bool,
     /// Byte column their last answer covered up to; past it the loop asks for

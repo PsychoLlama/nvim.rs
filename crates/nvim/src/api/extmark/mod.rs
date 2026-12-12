@@ -12,11 +12,11 @@ use crate::decoration::defs::{
     DecorExt, DecorHighlightInline, DecorInline, DecorPriority, DecorSignHighlight, DecorVirtText,
     DecorVirtText_data, VirtTextChunk,
 };
-use crate::decoration::defs::{VirtLine, VirtText};
+use crate::decoration::defs::{VirtLine, VirtLineOverflow, VirtText};
 use crate::decoration::{
     HL_MODE_BLEND, HL_MODE_COMBINE, HL_MODE_REPLACE, HL_MODE_UNKNOWN, HlSource, V_POS_END_OF_LINE,
     V_POS_END_OF_LINE_RIGHT_ALIGN, V_POS_INLINE, V_POS_OVERLAY, V_POS_RIGHT_ALIGN, V_POS_WIN_COL,
-    VL_LEFTCOL, VL_SCROLL, VT_HIDE, VT_IS_LINES, VT_LINES_ABOVE, VT_REPEAT_LINEBREAK, decor_put_sh,
+    VL_LEFTCOL, VT_HIDE, VT_IS_LINES, VT_LINES_ABOVE, VT_REPEAT_LINEBREAK, decor_put_sh,
     decor_put_vt, decor_range_add_sh, decor_range_add_virt, decor_sh_from_inline,
     decor_to_dict_legacy, hl_group_name,
 };

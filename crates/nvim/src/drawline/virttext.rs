@@ -222,6 +222,7 @@ pub(crate) fn draw_virt_text(
                 max_col,
                 item.draw_col - col_off,
                 0,
+                false,
             );
             if do_eol && (vt.pos == V_POS_END_OF_LINE || vt.pos == V_POS_END_OF_LINE_RIGHT_ALIGN) {
                 // The next end-of-line text starts one cell further on.
@@ -273,7 +274,15 @@ impl Buf {
         max_col: ::core::ffi::c_int,
         mut vcol: ::core::ffi::c_int,
         mut skip_cells: ::core::ffi::c_int,
+        eol_hl: bool,
     ) -> ::core::ffi::c_int {
+        // An empty last chunk extends its highlight to the end of the row.
+        let eol_hl = eol_hl
+            && vt.with(|chunks| {
+                chunks
+                    .last()
+                    .is_some_and(|chunk| chunk.text.as_ref().is_none_or(|t| t.is_empty()))
+            });
         // The chunk being drawn, and how far into it the drawing has got.
         let mut chunk: Vec<u8> = Vec::new();
         let mut at = 0;
@@ -285,7 +294,14 @@ impl Buf {
             while col < max_col {
                 if skip_cells >= 0 && at >= chunk.len() {
                     if virt_pos >= vt.len() {
-                        break;
+                        if !eol_hl {
+                            break;
+                        }
+                        // Extend the last highlight to the end of the row.
+                        chunk.clear();
+                        chunk.push(b' ');
+                        at = 0;
+                        continue;
                     }
                     virt_attr = 0;
                     let copied = vt.next(&mut virt_pos, &mut virt_attr, |text| {
