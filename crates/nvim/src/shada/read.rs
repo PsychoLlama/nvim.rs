@@ -36,6 +36,7 @@ use crate::search::{
     ShadaPattern, set_last_used_pattern, shada_pattern_timestamp, shada_set_pattern,
 };
 use crate::types::LineNr;
+use crate::types::time::NS_PER_SEC;
 use crate::types::{ApiString, LIST_LEN_UNKNOWN, TypVal, Vv};
 use crate::winlayer::{Buf, BufId, Win, buffers, tab_windows};
 use core::ffi::{c_char, c_int};
@@ -55,15 +56,18 @@ fn wanted_kinds(flags: u32, want_marks: bool, get_old_files: bool) -> ReadKinds 
     let mut kinds: ReadKinds = 0;
     if flags & read_flags::INFO != 0 {
         kinds |= WANT_ALWAYS | want(kind::REGISTER) | want(kind::GLOBAL_MARK);
-        if p_hi() != 0 {
+        if p_hi() != 0 && flags & read_flags::NO_HISTORY == 0 {
             kinds |= want(kind::HISTORY_ENTRY);
         }
-        if find_shada_parameter(c_int::from(b'!')).is_some() {
+        let no_opt = flags & read_flags::NO_OPT != 0;
+        if no_opt || find_shada_parameter(c_int::from(b'!')).is_some() {
             kinds |= want(kind::VARIABLE);
         }
         // The buffer list is only restored into an Nvim that was not
         // given files to edit.
-        if find_shada_parameter(c_int::from(b'%')).is_some() && crate::arglist::argcount() == 0 {
+        if (no_opt || find_shada_parameter(c_int::from(b'%')).is_some())
+            && crate::arglist::argcount() == 0
+        {
             kinds |= want(kind::BUFFER_LIST);
         }
     }
@@ -90,6 +94,8 @@ type FnameBufs = IdMap<Box<[u8]>, Option<BufId>>;
 struct Reading {
     /// `:rshada!` — take what the file says whatever this session holds.
     force: bool,
+    /// Register timestamps are nanoseconds already (a context's blob).
+    nanos: bool,
     /// Whether marks are being restored, as opposed to only walked over for
     /// the file names they carry.
     want_marks: bool,
@@ -114,7 +120,9 @@ pub(crate) fn shada_read(source: &mut Source, flags: u32) {
     let mut oldfiles_list = get_vim_var_list_handle(Vv::Oldfiles);
     // `v:oldfiles` is only filled in while it is still empty, so that a
     // second file does not append to the first one's answer.
-    let get_old_files = flags & (read_flags::OLDFILES | read_flags::FORCE) != 0
+    // Only a read that asks for them rebuilds them: a forced read of a
+    // context's blob must not empty the list it never refills.
+    let get_old_files = flags & read_flags::OLDFILES != 0
         && (force
             || oldfiles_list
                 .as_ref()
@@ -141,6 +149,7 @@ pub(crate) fn shada_read(source: &mut Source, flags: u32) {
 
     let mut state = Reading {
         force,
+        nanos: flags & read_flags::NANOS != 0,
         want_marks,
         get_old_files,
         oldfiles_list,
@@ -201,6 +210,13 @@ impl Reading {
             ShadaEntryData::Register(reg) => {
                 let Some(motion) = MotionType::from_byte(reg.motion) else {
                     return;
+                };
+                // A register's timestamp is nanoseconds; the file's is
+                // seconds, unless it is a context's.
+                let timestamp = if self.nanos {
+                    timestamp
+                } else {
+                    timestamp.saturating_mul(NS_PER_SEC)
                 };
                 if !self.force
                     && shada_register_timestamp(reg.name).is_none_or(|held| held >= timestamp)

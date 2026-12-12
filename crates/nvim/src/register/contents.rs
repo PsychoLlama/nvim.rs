@@ -328,7 +328,7 @@ fn str_to_reg(reg: &mut YankReg, mut yank_type: MotionType, text: RegText<'_>, b
     // The extra data described the text that has just been replaced.
     reg.kind = yank_type;
     reg.extra = None;
-    reg.timestamp = os_time();
+    reg.timestamp = reg_write_time();
 }
 
 /// Push the write out to the clipboard and put `""` back where it was.

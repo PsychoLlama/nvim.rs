@@ -21,9 +21,8 @@ use crate::eval::encode::encode_vim_list_to_buf;
 use crate::eval::userfunc::all_funcs;
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::keycodes::K_SPECIAL;
-use crate::option::defs::{OptVal, OptionSetFlags};
-use crate::option::{get_option_value, set_option_value};
-use crate::options::OPT_SHADA;
+use crate::register::defs::YankReg;
+use crate::register::{NUM_SAVED_REGISTERS, get_y_register};
 use crate::shada::{
     shada_encode_buflist, shada_encode_gvars, shada_encode_jumps, shada_encode_regs,
     shada_read_string,
@@ -42,13 +41,20 @@ pub const CTX_REGS: c_int = 1;
 pub const SHA_DA_FORCEIT: c_int = 4;
 pub const SHA_DA_WANT_INFO: c_int = 1;
 
-/// `shada_read_string` flags for every restore: read the info sections, and
-/// overwrite what is already there.
-const SHADA_RESTORE: c_int = SHA_DA_WANT_INFO | SHA_DA_FORCEIT;
+/// `shada_read_string` flags for every restore: read the info sections,
+/// overwrite what is already there, and leave the history alone (merging it
+/// costs the whole history per read, and a context holds none).
+const SHADA_RESTORE: c_int = SHA_DA_WANT_INFO | SHA_DA_FORCEIT | SHA_DA_NO_HISTORY;
+/// Register timestamps in a context are nanoseconds, not ShaDa's seconds.
+const SHA_DA_NANOS: c_int = 32;
+/// Skip the history merge.
+const SHA_DA_NO_HISTORY: c_int = 64;
+/// Ignore `'shada'`: a context restores what it saved, whatever the option
+/// says.
+const SHA_DA_NO_OPT: c_int = 128;
 
-/// `'shada'` while a context is being restored: no history, 100 marks, and
-/// the buffer list.
-const SHADA_WHILE_RESTORING: &CStr = c"!,'100,%";
+/// How [`ctx_load`] restores (upstream's `CtxLoadFlags`).
+const CTX_MERGE_REG: c_int = 1;
 
 /// Every part a context can save.
 pub const CTX_ALL: c_int = CTX_REGS | CTX_JUMPS | CTX_BUFS | CTX_G_VARS | CTX_S_FUNCS | CTX_FUNCS;
@@ -62,7 +68,7 @@ pub fn ctx_free(ctx: &mut Context) {
 /// Save the editor state selected by `flags` into `ctx`.
 pub fn ctx_save(ctx: &mut Context, flags: c_int) {
     if flags & CTX_REGS != 0 {
-        ctx.regs = shada_encode_regs();
+        ctx.regs = shada_encode_regs(false, 0);
     }
     if flags & CTX_JUMPS != 0 {
         ctx.jumps = shada_encode_jumps();
@@ -80,37 +86,33 @@ pub fn ctx_save(ctx: &mut Context, flags: c_int) {
     }
 }
 
-/// Restore the editor state selected by `flags` from `ctx`.
-pub fn ctx_load(ctx: &Context, flags: c_int) {
-    // Reading a context's ShaDa blobs must not be filtered by whatever the
-    // user's 'shada' says.
-    let op_shada = get_option_value(OPT_SHADA, OptionSetFlags::GLOBAL);
-    let _ = set_option_value(OPT_SHADA, shada_while_restoring(), OptionSetFlags::GLOBAL);
-
+/// Restore the editor state selected by `flags` from `ctx`. Registers are
+/// restored exactly, every one the context left out emptied, unless
+/// `loadflags` has [`CTX_MERGE_REG`].
+pub fn ctx_load(ctx: &Context, flags: c_int, loadflags: c_int) {
     // Each blob is read as a copy.
     if flags & CTX_REGS != 0 {
-        shada_read_string(ctx.regs.clone(), SHADA_RESTORE);
+        if loadflags & CTX_MERGE_REG == 0 {
+            // Not ShaDa's merge, which keeps a newer register: exactly what
+            // was saved.
+            for i in 0..NUM_SAVED_REGISTERS {
+                get_y_register(i).write(|reg| *reg = YankReg::EMPTY);
+            }
+        }
+        shada_read_string(ctx.regs.clone(), SHADA_RESTORE | SHA_DA_NANOS);
     }
     if flags & CTX_JUMPS != 0 {
         shada_read_string(ctx.jumps.clone(), SHADA_RESTORE);
     }
     if flags & CTX_BUFS != 0 {
-        shada_read_string(ctx.bufs.clone(), SHADA_RESTORE);
+        shada_read_string(ctx.bufs.clone(), SHADA_RESTORE | SHA_DA_NO_OPT);
     }
     if flags & CTX_G_VARS != 0 {
-        shada_read_string(ctx.gvars.clone(), SHADA_RESTORE);
+        shada_read_string(ctx.gvars.clone(), SHADA_RESTORE | SHA_DA_NO_OPT);
     }
     if flags & CTX_FUNCS != 0 {
         ctx_restore_funcs(ctx);
     }
-
-    let _ = set_option_value(OPT_SHADA, op_shada, OptionSetFlags::GLOBAL);
-}
-
-/// `'shada'` as the fixed string a restore runs under. Borrowed: the caller
-/// does not free what it hands `set_option_value`.
-const fn shada_while_restoring() -> OptVal {
-    OptVal::static_string(SHADA_WHILE_RESTORING)
 }
 
 /// Capture every function's `:function` listing into `ctx.funcs`.

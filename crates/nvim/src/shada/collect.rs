@@ -31,6 +31,8 @@ use crate::register::{op_reg_index, shada_registers};
 use crate::search::shada_pattern;
 use crate::siemsg;
 use crate::types::LineNr;
+use crate::types::Timestamp;
+use crate::types::time::NS_PER_SEC;
 use crate::types::{
     ApiString, TypVal, VAR_FLAVOUR_DEFAULT, VAR_FLAVOUR_SESSION, VAR_FLAVOUR_SHADA, VAR_FUNC,
     VAR_PARTIAL, VarFlavour,
@@ -139,11 +141,20 @@ pub(crate) fn search_pattern_entry(
 /// Every global register that has anything in it, into `wms`.
 ///
 /// `max_reg_lines` is `'shada'`'s `<` (or `"`) entry: a register with more
-/// lines than that is not remembered at all; `None` is no limit.
-pub(crate) fn shada_initialize_registers(wms: &mut WriteMergerState, limit: Option<usize>) {
+/// lines than that is not remembered at all; `None` is no limit. With
+/// `scale_ts` the timestamps go down to the seconds a ShaDa file keeps.
+pub(crate) fn shada_initialize_registers(
+    wms: &mut WriteMergerState,
+    limit: Option<usize>,
+    scale_ts: bool,
+) {
     for (name, is_unnamed, yank) in shada_registers(limit) {
         let entry = ShadaEntry {
-            timestamp: yank.timestamp,
+            timestamp: if scale_ts {
+                yank.timestamp / NS_PER_SEC
+            } else {
+                yank.timestamp
+            },
             data: ShadaEntryData::Register(ShadaRegister {
                 name,
                 motion: yank.motion.byte(),
@@ -320,12 +331,18 @@ fn packed_string(out: &Packer) -> ApiString {
     ApiString::from_bytes(out.bytes())
 }
 
-/// Every register, as msgpack.
-pub fn shada_encode_regs() -> ApiString {
+/// Every register written at or after `since` (0: all of them), as msgpack.
+/// With `scale_ts` the timestamps are a ShaDa file's seconds (and `since`
+/// is too), else nanoseconds.
+pub fn shada_encode_regs(scale_ts: bool, since: Timestamp) -> ApiString {
     let mut wms = WriteMergerState::new();
-    shada_initialize_registers(&mut wms, None);
+    shada_initialize_registers(&mut wms, None, scale_ts);
     let mut out = Packer::default();
-    for reg in wms.registers.iter().filter(|reg| !reg.is_missing()) {
+    for reg in wms
+        .registers
+        .iter()
+        .filter(|reg| !reg.is_missing() && reg.timestamp >= since)
+    {
         let written = pack_entry(&mut out, reg, 0);
         assert!(
             written != WriteStatus::Error,

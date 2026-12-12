@@ -205,7 +205,7 @@ pub fn op_yank_reg(op: &OpArg, message: bool, reg: Reg, append: bool) {
             lines: RegLines::new(lines),
             kind: yank_type,
             width,
-            timestamp: os_time(),
+            timestamp: reg_write_time(),
             extra: None,
         };
         reg.write(|slot| *slot = new);

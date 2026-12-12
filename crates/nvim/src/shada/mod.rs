@@ -124,6 +124,13 @@ pub(crate) mod read_flags {
     pub(crate) const FORCE: u32 = 4;
     pub(crate) const OLDFILES: u32 = 8;
     pub(crate) const MISSING_ERROR: u32 = 16;
+    /// Register timestamps are nanoseconds (a context's), not the seconds a
+    /// ShaDa file keeps.
+    pub(crate) const NANOS: u32 = 32;
+    /// Skip the history merge (it costs the whole history per read).
+    pub(crate) const NO_HISTORY: u32 = 64;
+    /// Ignore `'shada'`: the flags alone decide what is read.
+    pub(crate) const NO_OPT: u32 = 128;
 }
 
 /// The low byte of `n`: what C keeps when it stores a wider integer in a

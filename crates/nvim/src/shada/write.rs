@@ -218,7 +218,7 @@ impl Writing<'_> {
         self.collect_search_patterns();
         self.collect_global_marks();
         if self.limits.registers() {
-            shada_initialize_registers(&mut self.wms, self.limits.max_reg_lines);
+            shada_initialize_registers(&mut self.wms, self.limits.max_reg_lines, true);
         }
         self.collect_buffer_marks();
 

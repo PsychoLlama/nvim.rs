@@ -29,6 +29,7 @@
 
 use crate::mbyte::c_string_cells_len;
 use crate::normal::defs::MotionType;
+use crate::os::time::os_realtime;
 use crate::register::defs::RegLines;
 use crate::shada::ShadaExtra;
 use crate::types::{Key, Timestamp};
@@ -234,6 +235,33 @@ pub(crate) fn shada_registers(max_lines: Option<usize>) -> Vec<(c_char, bool, Sh
                 Some((name, previous == Some(i), yank))
             })
             .collect()
+    })
+}
+
+/// The time a register write is stamped with: nanoseconds, so that two
+/// writes within one second still tell apart (ShaDa scales it down to its
+/// seconds when it writes the file).
+pub(crate) fn reg_write_time() -> Timestamp {
+    Timestamp::try_from(os_realtime()).unwrap_or(0)
+}
+
+/// The newest timestamp (nanoseconds) of any register, 0 when all are
+/// empty. Every write stamps its register, so this moves when any register
+/// was written. `clipboard` includes `"*` and `"+`.
+#[expect(dead_code, reason = "read by the command frames")]
+pub(crate) fn reg_max_ts(clipboard: bool) -> Timestamp {
+    Y_REGS.with(|regs| {
+        let saved = regs[..NUM_SAVED_REGISTERS]
+            .iter()
+            .filter(|reg| !reg_empty(reg));
+        let clip = regs[STAR_REGISTER..=PLUS_REGISTER]
+            .iter()
+            .filter(|_| clipboard);
+        saved
+            .chain(clip)
+            .map(|reg| reg.timestamp)
+            .max()
+            .unwrap_or(0)
     })
 }
 

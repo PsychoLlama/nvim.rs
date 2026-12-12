@@ -30,6 +30,7 @@ use crate::path::path_fnamecmp;
 use crate::register::{op_reg_index, shada_cleared_register_timestamp};
 use crate::registry::{IdMap, id_map};
 use crate::search::shada_cleared_pattern_timestamp;
+use crate::types::time::NS_PER_SEC;
 use crate::types::{Pos, Timestamp};
 use crate::winlayer::{Win, buffers};
 use core::cmp::Ordering;
@@ -473,7 +474,8 @@ pub(crate) fn read_when_writing(
                     Ok(idx)
                         if wms.registers[idx].is_missing()
                             && shada_cleared_register_timestamp(reg.name)
-                                .is_some_and(|cleared| cleared >= entry.timestamp) => {}
+                                .is_some_and(|cleared| cleared / NS_PER_SEC >= entry.timestamp) => {
+                    }
                     Ok(idx) => keep_newer(&mut wms.registers[idx], entry),
                     Err(_) => ret = pack_entry(out, &entry, 0),
                 }

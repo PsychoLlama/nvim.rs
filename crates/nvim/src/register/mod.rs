@@ -76,7 +76,6 @@ use crate::options::{OPT_VE_FLAG_ALL, OPT_VE_FLAG_ONEMORE};
 use crate::os::cshim::{gettext, ngettext};
 use crate::os::input::os_breakcheck;
 use crate::os::libc::{int64_t, ptrdiff_t, size_t};
-use crate::os::time::os_time;
 use crate::plines::CharsizeArg;
 use crate::plines::{getvcol, win_charsize};
 use crate::pos::MAXLNUM;

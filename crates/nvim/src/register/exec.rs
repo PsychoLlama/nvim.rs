@@ -56,7 +56,7 @@ fn stuff_yank(regname: RegName, p: XString) -> Result<(), Failed> {
             reg.lines = RegLines::new(vec![p]);
             reg.kind = MotionType::CharWise;
         }
-        reg.timestamp = os_time();
+        reg.timestamp = reg_write_time();
     });
     Ok(())
 }
