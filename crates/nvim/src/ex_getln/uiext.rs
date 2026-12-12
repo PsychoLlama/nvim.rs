@@ -179,10 +179,7 @@ pub fn cmdline_screen_cleared() {
             break;
         };
         if line.level() == prev_level {
-            // Don't redraw a command line already shown in the cmdline window.
-            if prev_level != CMDWIN_LEVEL.get() {
-                line.set_redraw_state(CMD_REDRAW_ALL);
-            }
+            line.set_redraw_state(CMD_REDRAW_ALL);
             prev_level -= 1;
         }
         depth += 1;

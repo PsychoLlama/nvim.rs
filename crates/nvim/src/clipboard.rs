@@ -312,29 +312,3 @@ pub(crate) fn end_batch_changes() {
         flush_unnamed();
     }
 }
-
-/// Suspend batching (flushing any pending update); returns the depth for
-/// [`restore_batch_count`].
-pub(crate) fn save_batch_count() -> c_int {
-    let (save_count, update) = CLIPBOARD.with_mut(|st| {
-        let save = st.batch_change_count;
-        st.batch_change_count = 0;
-        st.delay_update = false;
-        (save, core::mem::replace(&mut st.needs_update, false))
-    });
-    if update {
-        flush_unnamed();
-    }
-    save_count
-}
-
-/// Resume batching at the depth returned by [`save_batch_count`].
-pub(crate) fn restore_batch_count(save_count: c_int) {
-    CLIPBOARD.with_mut(|st| {
-        debug_assert!(st.batch_change_count == 0);
-        st.batch_change_count = save_count;
-        if st.batch_change_count > 0 {
-            st.delay_update = true;
-        }
-    });
-}

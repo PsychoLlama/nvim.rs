@@ -47,7 +47,7 @@ use crate::ui::state::{COLUMNS, ROWS};
 use crate::window::state::{SKIP_WIN_FIX_SCROLL, TABPAGE_MOVE_DISALLOWED};
 use crate::winfloat::{win_config_float, win_float_update_statusline};
 use crate::winlayer::graph::{
-    CMDWIN_TYPE, FIRST_TABPAGE, FIRSTWIN, LASTUSED_TABPAGE, LASTWIN, PREVWIN, TOPFRAME,
+    FIRST_TABPAGE, FIRSTWIN, LASTUSED_TABPAGE, LASTWIN, PREVWIN, TOPFRAME,
 };
 use crate::winlayer::{WinId, forget_tabpage, register_tabpage, tabs};
 use slot::SlotBox;
@@ -168,7 +168,7 @@ pub(crate) struct Abandoned;
 /// Why [`new_tabpage`] opened no tab page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoTabPage {
-    /// Refused out loud: the command-line window, or a locked layout.
+    /// Refused out loud: a locked layout.
     Refused(Failed),
     /// See [`Abandoned`]: nothing is said.
     Abandoned,
@@ -208,9 +208,6 @@ pub(crate) fn new_tabpage(
     enter: bool,
 ) -> Result<(TabPage, Win), NoTabPage> {
     let old_curtab = TabPage::current();
-    if enter && CMDWIN_TYPE.get() != 0 {
-        return Err(err(WinError::CmdWin).into());
-    }
     if layout_locked(CmdIdx::tabnew) {
         return Err(NoTabPage::Refused(Failed));
     }
@@ -668,10 +665,6 @@ pub(crate) fn goto_tab(
     trigger_enter_autocmds: bool,
     trigger_leave_autocmds: bool,
 ) {
-    if (trigger_enter_autocmds || trigger_leave_autocmds) && CMDWIN_TYPE.get() != 0 {
-        err(WinError::CmdWin);
-        return;
-    }
     // Don't repeat a message in another tab page.
     set_keep_msg(None, 0);
 

@@ -7,6 +7,34 @@
 
 use super::*;
 
+/// The msgpack-RPC dispatch wrapper for `nvim__cmdwin_set`.
+///
+/// Decodes the argument array against the signature, answers `Err` if
+/// the arity or a type is wrong, and encodes the answer as an
+/// `Object`.
+// `handle_nvim__cmdwin_set` is derived from an API method's own name.
+#[allow(non_snake_case)]
+pub fn handle_nvim__cmdwin_set(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
+    let mut args = args;
+    log_invoke(
+        c"handle_nvim__cmdwin_set",
+        c"nvim__cmdwin_set",
+        line!(),
+        channel_id,
+    );
+    if args.len() != 2 {
+        return Err(wrong_arity(2, args.len()));
+    }
+    let Some(arg_1) = as_string(args[0].take()) else {
+        return Err(wrong_type(1, c"nvim__cmdwin_set", c"String"));
+    };
+    let Some(arg_2) = as_handle(args[1].take(), OBJECT_TYPE_BUFFER) else {
+        return Err(wrong_type(2, c"nvim__cmdwin_set", c"Buffer"));
+    };
+    nvim__cmdwin_set(arg_1, arg_2)?;
+    Ok(Object::Nil)
+}
+
 /// The msgpack-RPC dispatch wrapper for `nvim__complete_set`.
 ///
 /// Decodes the argument array against the signature, answers `Err` if
@@ -510,8 +538,8 @@ pub fn handle_nvim_del_current_line(channel_id: uint64_t, args: Array) -> Result
     if !args.is_empty() {
         return Err(wrong_arity(0, args.len()));
     }
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     nvim_del_current_line()?;
     Ok(Object::Nil)
@@ -940,27 +968,4 @@ pub fn handle_nvim_get_hl(channel_id: uint64_t, args: Array) -> Result<Object, E
     };
     let rv = nvim_get_hl(arg_1, &mut arg_2)?;
     Ok(Object::dict(rv))
-}
-
-/// The msgpack-RPC dispatch wrapper for `nvim_get_hl_id_by_name`.
-///
-/// Decodes the argument array against the signature, answers `Err` if
-/// the arity or a type is wrong, and encodes the answer as an
-/// `Object`.
-pub fn handle_nvim_get_hl_id_by_name(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
-    let mut args = args;
-    log_invoke(
-        c"handle_nvim_get_hl_id_by_name",
-        c"nvim_get_hl_id_by_name",
-        line!(),
-        channel_id,
-    );
-    if args.len() != 1 {
-        return Err(wrong_arity(1, args.len()));
-    }
-    let Some(arg_1) = as_string(args[0].take()) else {
-        return Err(wrong_type(1, c"nvim_get_hl_id_by_name", c"String"));
-    };
-    let rv = nvim_get_hl_id_by_name(arg_1)?;
-    Ok(Object::Integer(rv))
 }

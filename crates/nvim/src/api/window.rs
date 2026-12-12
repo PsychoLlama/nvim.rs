@@ -25,8 +25,8 @@ use crate::api::private::validate::{
     Bad, err_conflict, err_expected, err_invalid, err_out_of_range, err_required,
 };
 use crate::lua::executor::nlua_call_ref_onto;
+use crate::message::E_AUTOCMD_CLOSE;
 use crate::message::emsg;
-use crate::message::{E_AUTOCMD_CLOSE, E_CMDWIN};
 use crate::r#move::{update_topline, validate_cursor};
 use crate::narrow::number_as_int;
 use crate::os::cshim::gettext;
@@ -38,11 +38,10 @@ use crate::types::{
     TabpageHandle, WindowHandle,
 };
 use crate::window::{
-    can_close_in_cmdwin, setheight_win_anchored, setwidth_win_anchored, win_close,
-    win_close_othertab, win_find_tabpage, win_get_tabwin, win_set_buf,
+    is_bottom_window, setheight_win_anchored, setwidth_win_anchored, win_close, win_close_othertab,
+    win_find_tabpage, win_get_tabwin, win_set_buf,
 };
 use crate::winlayer::Win;
-use crate::winlayer::graph::{CMDWIN_BUF, CMDWIN_OLD_CURWIN, CMDWIN_WIN};
 use std::ffi::CString;
 
 /// The buffer `win` is showing.
@@ -60,12 +59,6 @@ pub fn nvim_win_set_buf(win: WindowHandle, buf: BufferHandle) -> Result<(), Erro
     let (Some(w), Some(b)) = (w, b) else {
         return Ok(());
     };
-    if CMDWIN_WIN.get() == Some(w.id())
-        || CMDWIN_OLD_CURWIN.get() == Some(w.id())
-        || CMDWIN_BUF.get() == Some(b.id())
-    {
-        return Err(Error::exception(E_CMDWIN));
-    }
     win_set_buf(w, b)
 }
 
@@ -210,14 +203,18 @@ pub fn nvim_win_is_valid(win: WindowHandle) -> Boolean {
     find_window_by_handle(win).unwrap_or_default().is_some()
 }
 
+/// Whether no window is below `win` in its tab page (false for a float).
+// `nvim__win_is_bottom` is an API method's own name, published over msgpack-RPC.
+#[allow(non_snake_case)]
+pub fn nvim__win_is_bottom(win: WindowHandle) -> Result<Boolean, Error> {
+    Ok(find_window_by_handle(win)?.is_some_and(is_bottom_window))
+}
+
 /// Close `win`, keeping its buffer loaded -- `:hide`.
 pub fn nvim_win_hide(win: WindowHandle) -> Result<(), Error> {
     let Some(w) = find_window_by_handle(win)? else {
         return Ok(());
     };
-    if !can_close_in_cmdwin(w)? {
-        return Ok(());
-    }
     let tabpage = tab_of(w);
     let is_aucmd = is_ctx_win(w);
     let same_tab = tabpage.is_current();
@@ -237,9 +234,6 @@ pub fn nvim_win_close(win: WindowHandle, force: Boolean) -> Result<(), Error> {
     let Some(w) = find_window_by_handle(win)? else {
         return Ok(());
     };
-    if !can_close_in_cmdwin(w)? {
-        return Ok(());
-    }
     let tabpage = tab_of(w);
     // `ex_win_close` reads an absent tab page as "the current one", which is
     // the only case where it may close the window the user is in.

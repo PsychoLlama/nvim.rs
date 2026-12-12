@@ -29,7 +29,6 @@ use crate::option::defs::FoFlag;
 use crate::option::vars::p_paste;
 use crate::optionstr::OptStringRef;
 use crate::window::win_fdccol_count;
-use crate::winlayer::graph::CMDWIN_BUF;
 
 mod auto;
 mod lines;
@@ -91,9 +90,6 @@ pub fn comp_textwidth(ff: bool) -> c_int {
     if textwidth == 0 && Buf::current().b_p_wm() != 0 {
         let margin = c_int::try_from(Buf::current().b_p_wm()).unwrap_or(c_int::MAX);
         textwidth = win.w_view_width() - margin;
-        if CMDWIN_BUF.get() == Buf::current_or_none().map(Buf::id) {
-            textwidth -= 1;
-        }
         textwidth -= win_fdccol_count(win);
         textwidth -= win.w_scwidth();
         if win.wo_nu() != 0 || win.wo_rnu() != 0 {

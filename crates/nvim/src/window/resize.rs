@@ -46,7 +46,7 @@ use crate::types::{ColNr, Integer, LineNr, OptInt, ScriptId, WindowHandle};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{UI_MESSAGES, UI_MULTIGRID, UI_TABLINE};
 use crate::ui::{ui_call_win_viewport_margins, ui_has};
-use crate::window::state::{SKIP_UPDATE_TOPLINE, SKIP_WIN_FIX_CURSOR};
+use crate::window::state::SKIP_UPDATE_TOPLINE;
 use crate::winfloat::{win_border_height, win_border_width, win_float_anchor_laststatus};
 use crate::winlayer::{FrameRef, TabPage, Win, tabs, windows};
 
@@ -177,8 +177,7 @@ pub(crate) fn fix_scroll(resize: bool) {
 /// outside `'scrolloff'`.
 pub(crate) fn fix_cursor(normal: bool) {
     let wp = Win::current();
-    if SKIP_WIN_FIX_CURSOR.get()
-        || !wp.w_do_win_fix_cursor()
+    if !wp.w_do_win_fix_cursor()
         || wp.buffer().line_count() < LineNr::new(wp.w_view_height())
         // On the command line it waits for the next resize, so a temporary
         // 'cmdheight' (ui2) does not move the cursor.

@@ -75,7 +75,7 @@ use crate::ui_compositor::{ui_comp_put_grid, ui_comp_remove_grid};
 use crate::undo::NO_U_SYNC;
 use crate::window::{goto_tabpage_tp, valid_tab, valid_win, win_close, win_enter, win_setheight};
 use crate::winfloat::{win_config_float, win_float_create_preview, win_float_find_preview};
-use crate::winlayer::graph::CMDWIN_TYPE;
+use crate::winlayer::graph::CMDWIN_BUF;
 use crate::winlayer::{Win, windows};
 
 // The carve of the transpiled module; see each child's docs.

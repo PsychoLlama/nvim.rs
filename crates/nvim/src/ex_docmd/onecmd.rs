@@ -59,12 +59,10 @@ use crate::input::state::{GOT_INT, PENDING_END_REG_EXECUTING, REG_EXECUTING};
 use crate::mbyte::{cluster_len, head_off};
 use crate::message::state::{DID_EMSG, MSG_SILENT};
 use crate::message::{
-    E_ARGREQ, E_CMDWIN, E_INVARG, E_INVRANGE, E_MODIFIABLE, E_NOBANG, E_NORANGE, E_SANDBOX,
-    E_TRAILING_ARG,
+    E_ARGREQ, E_INVARG, E_INVRANGE, E_MODIFIABLE, E_NOBANG, E_NORANGE, E_SANDBOX, E_TRAILING_ARG,
 };
 use crate::startup::EXITING;
 use crate::state::mode::EXMODE_ACTIVE;
-use crate::winlayer::graph::CMDWIN_TYPE;
 
 use crate::ex_eval::defs::CondId;
 use crate::message::{IOSIZE, emsg};
@@ -290,7 +288,7 @@ impl ExArg<'_> {
             // `CURBUF->b_ro_locked` forbids editing another buffer.
             // `:checktime` is postponed rather than refused, and `:edit` and
             // `:file` are checked again once their argument is known.
-            if !self.argt.has(ExArgt::CMDWIN)
+            if !self.argt.has(ExArgt::BUFLOCK_OK)
                 && self.cmdidx != CmdIdx::checktime
                 && self.cmdidx != CmdIdx::edit
                 && self.cmdidx != CmdIdx::file
@@ -686,13 +684,8 @@ fn refuses_here(excmd: &ExArg) -> Result<(), CmdError> {
     {
         return refuse(E_MODIFIABLE);
     }
-    if !is_user_cmd(excmd.cmdidx) {
-        if CMDWIN_TYPE.get() != 0 && !excmd.argt.has(ExArgt::CMDWIN) {
-            return refuse(E_CMDWIN);
-        }
-        if text_locked() && !excmd.argt.has(ExArgt::LOCK_OK) {
-            return refuse(get_text_locked_msg());
-        }
+    if !is_user_cmd(excmd.cmdidx) && text_locked() && !excmd.argt.has(ExArgt::LOCK_OK) {
+        return refuse(get_text_locked_msg());
     }
     Ok(())
 }

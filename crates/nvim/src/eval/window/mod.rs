@@ -41,6 +41,7 @@ pub use view::{
     f_winrestview, f_winsaveview, f_winwidth,
 };
 
+use crate::buffer::buf_is_cmdwin;
 use crate::buffer::{buf_is_quickfix, buf_is_terminal};
 use crate::context::is_ctx_win;
 use crate::cursor::check_cursor;
@@ -61,7 +62,7 @@ use crate::window::{
     win_drag_status_line, win_drag_vsep_line, win_get_tabwin, win_goto, win_horz_neighbor,
     win_new_height, win_new_width, win_valid, win_vert_neighbor,
 };
-use crate::winlayer::graph::{CMDWIN_TYPE, CMDWIN_WIN, PREVWIN};
+use crate::winlayer::graph::{CMDWIN_TYPE, PREVWIN};
 use crate::winlayer::{
     Buf, FrameRef, TabPage, Win, WinId, last_window, tab_windows, tabs, windows_in_tab,
 };

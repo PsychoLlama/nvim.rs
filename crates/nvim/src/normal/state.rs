@@ -81,7 +81,6 @@ use crate::terminal::terminal_check_refresh;
 use crate::types::Pos;
 use crate::ui::{ui_cursor_shape, ui_flush};
 use crate::window::{may_make_initial_scroll_size_snapshot, may_trigger_win_scrolled_resized};
-use crate::winlayer::graph::CMDWIN_RESULT;
 
 use crate::r#move::{update_curswant, update_topline, validate_cursor};
 
@@ -174,7 +173,6 @@ fn new_state(oa: Op) -> NormalState {
         need_flushbuf: false,
         set_prevcount: false,
         previous_got_int: false,
-        cmdwin: false,
         noexmode: false,
         toplevel: false,
         oa,
@@ -259,16 +257,14 @@ pub(crate) fn op_pending() -> bool {
 
 /// Run normal mode until something asks to leave it.
 ///
-/// `cmdwin` means this is the command-line window's own normal mode and
-/// `noexmode` that Ex mode must not be entered from it; only a normal mode
-/// that is neither is "toplevel", which is what decides whether `v:count` is
+/// `noexmode` means Ex mode must not be entered from it; only a normal mode
+/// that is not is "toplevel", which is what decides whether `v:count` is
 /// published.
-pub(crate) fn normal_enter(cmdwin: bool, noexmode: bool) {
+pub(crate) fn normal_enter(noexmode: bool) {
     let (id, op) = frame_insert(OpArg::ZERO);
     let mut state = new_state(op);
-    state.cmdwin = cmdwin;
     state.noexmode = noexmode;
-    state.toplevel = (!cmdwin || CMDWIN_RESULT.get().is_nul()) && !noexmode;
+    state.toplevel = !noexmode;
     // The innermost operator is the one `op_pending` reports on; the outer
     // one is put back on the way out.
     let outer = frame_make_current(Some(id));
@@ -587,8 +583,8 @@ pub(crate) fn normal_check(ns: &mut NormalState) -> Step {
     }
 
     // Collecting is only safe where no caller up the stack is holding a
-    // value: the command-line window and Ex mode both are.
-    MAY_GARBAGE_COLLECT.set(!ns.cmdwin && !ns.noexmode);
+    // value: Ex mode is.
+    MAY_GARBAGE_COLLECT.set(!ns.noexmode);
     update_curswant();
 
     if EXMODE_ACTIVE.get() {
@@ -597,9 +593,6 @@ pub(crate) fn normal_check(ns: &mut NormalState) -> Step {
         }
         do_exmode();
         return Step::Again;
-    }
-    if ns.cmdwin && !CMDWIN_RESULT.get().is_nul() {
-        return Step::Leave;
     }
     normal_prepare(ns);
     Step::Go

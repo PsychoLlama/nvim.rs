@@ -378,10 +378,6 @@ fn arg_all_open_windows(aall: &mut ArgAllState, count: c_int) {
 /// `:tab drop`'s "leave the existing layout alone".
 fn do_arg_all(count: c_int, forceit: bool, keep_tabs: bool) {
     debug_assert!(first_window().is_some(), "firstwin != NULL");
-    if CMDWIN_TYPE.get() != 0 {
-        crate::semsg!("E11: Invalid in command-line window; <CR> executes, CTRL-C quits");
-        return;
-    }
     if argcount() <= 0 {
         // Don't give an error message: it is not wanted when the ":all"
         // command sits in the vimrc.

@@ -143,6 +143,25 @@ fn create_buf(listed: Boolean, scratch: Boolean) -> BufferHandle {
     buf.map_or(Handle::NONE, |b| b.handle())
 }
 
+/// Record the command-line window's type (`:`, `/` or `?`, the first byte of
+/// `type_`) and buffer, or forget both when either is empty/0. Internal:
+/// `vim._core.cmdwin` keeps the record as it opens and closes the window.
+// `nvim__cmdwin_set` is an API method's own name, published over msgpack-RPC.
+#[allow(non_snake_case)]
+pub fn nvim__cmdwin_set(type_: ApiString, buf: BufferHandle) -> Result<(), Error> {
+    if type_.is_empty() || buf == Handle::NONE {
+        CMDWIN_TYPE.set(0);
+        CMDWIN_BUF.set(None);
+        return Ok(());
+    }
+    let Some(b) = find_buffer_by_handle(buf)? else {
+        return Ok(());
+    };
+    CMDWIN_TYPE.set(type_.as_bytes()[0]);
+    CMDWIN_BUF.set(Some(b.id()));
+    Ok(())
+}
+
 /// Every tab page's handle, in order.
 pub fn nvim_list_tabpages() -> Array {
     let n: size_t = tabs().count();

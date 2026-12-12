@@ -7,6 +7,18 @@
 
 use super::*;
 
+/// The Lua binding for `nvim__cmdwin_set`: pop the arguments, call the API
+/// function, hand the result back.
+// `convert_nvim__cmdwin_set` is derived from an API method's own name.
+#[allow(non_snake_case)]
+pub(super) fn convert_nvim__cmdwin_set(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
+    let arg_2 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
+    let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"type_"))?;
+    let _active = ActiveState::enter(stack);
+    nvim__cmdwin_set(arg_1, arg_2)?;
+    Ok(())
+}
+
 /// The Lua binding for `nvim__complete_set`: pop the arguments, call the API
 /// function, hand the result back.
 // `convert_nvim__complete_set` is derived from an API method's own name.
@@ -247,8 +259,8 @@ pub(super) fn convert_nvim_del_current_line(
     stack: &mut Stack,
     _blame: &mut Blame,
 ) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let _active = ActiveState::enter(stack);
     nvim_del_current_line()?;
@@ -657,8 +669,8 @@ pub(super) fn convert_nvim_load_context(stack: &mut Stack, blame: &mut Blame) ->
 /// The Lua binding for `nvim_open_term`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_open_term(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let mut arg_2 = KeyDict_open_term::default();
     if stack.top() == At::arg(2) {
@@ -674,8 +686,8 @@ pub(super) fn convert_nvim_open_term(stack: &mut Stack, blame: &mut Blame) -> Re
 /// The Lua binding for `nvim_paste`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_paste(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let arg_3 = pop_integer(stack).inspect_err(|_| *blame = Some(c"phase"))?;
     let arg_2 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"crlf"))?;
@@ -689,8 +701,8 @@ pub(super) fn convert_nvim_paste(stack: &mut Stack, blame: &mut Blame) -> Result
 /// The Lua binding for `nvim_put`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_put(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let arg_4 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"follow"))?;
     let arg_3 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"after"))?;
@@ -768,8 +780,8 @@ pub(super) fn convert_nvim_set_current_line(
     stack: &mut Stack,
     blame: &mut Blame,
 ) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let arg_1 = pop_string(stack).inspect_err(|_| *blame = Some(c"line"))?;
     let _active = ActiveState::enter(stack);

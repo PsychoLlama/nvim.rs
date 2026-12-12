@@ -75,6 +75,11 @@ pub(crate) fn buf_is_prompt(buffer: Option<Buf>) -> bool {
     buftype(buffer) == b'p'
 }
 
+/// `bt_cmdwin()`: the command-line window's buffer.
+pub(crate) fn buf_is_cmdwin(buffer: Option<Buf>) -> bool {
+    buffer.is_some_and(|b| CMDWIN_BUF.get() == Some(b.id()))
+}
+
 /// `bt_help()`: a help buffer.
 pub(crate) fn buf_is_help(buffer: Option<Buf>) -> bool {
     buffer.is_some_and(|b| b.b_help())
@@ -176,7 +181,7 @@ pub fn buf_spname(buffer: &Buf) -> Option<Cow<'static, CStr>> {
         if let Some(name) = b.read().name.shown() {
             return Some(Cow::Owned(name.to_owned()));
         }
-        if CMDWIN_BUF.get() == Some(b.id()) {
+        if buf_is_cmdwin(Some(*b)) {
             return Some(Cow::Borrowed(gettext(c"[Command Line]")));
         }
         if buf_is_prompt(Some(*b)) {

@@ -379,10 +379,10 @@ fn key_end_insert(s: &mut InsertState) -> Next {
     if s.c == Key::ESC && check_abbr(Key::ESC, true) {
         return Next::Continue;
     }
-    if s.c == Key::CTRL_C && CMDWIN_TYPE.get() != 0 {
-        // Close the command-line window.
-        CMDWIN_RESULT.set(Key::from(SpecialKey::Ignore));
-        s.nomove = true;
+    if s.c == Key::CTRL_C && buf_is_cmdwin(current_buf()) {
+        // Close the command-line window and put its line back on the
+        // command line.
+        cmdwin_do_action("cancel");
         return Next::Leave;
     }
     if s.c == Key::CTRL_C && in_prompt_buf() && invoke_prompt_interrupt() {
@@ -455,9 +455,9 @@ fn key_eol(s: &mut InsertState) -> Next {
         }
         return Next::Continue;
     }
-    // In the command-line window it accepts the line.
-    if CMDWIN_TYPE.get() != 0 {
-        CMDWIN_RESULT.set(Key::CAR);
+    // In the command-line window it runs the line under the cursor.
+    if s.c == Key::CAR && buf_is_cmdwin(current_buf()) {
+        cmdwin_do_action("confirm");
         return Next::Leave;
     }
     // In a prompt buffer it submits, unless Shift is held.

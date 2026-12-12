@@ -26,7 +26,7 @@ use crate::narrow::{float_as_int, number_as_int, number_as_lnum};
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use crate::types::{ColNr, Handle};
 use crate::window::{Z_INDEX_FLOAT_DEFAULT, Z_INDEX_MESSAGES};
-use crate::winlayer::{cmdwin_window, prev_window};
+use crate::winlayer::prev_window;
 use core::ffi::{CStr, c_int};
 
 use crate::api::private::helpers::{find_buffer_by_handle, find_window_by_handle};
@@ -35,7 +35,7 @@ use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::decoration::defs::VirtText;
 use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID, set_must_redraw};
 use crate::memory::XString;
-use crate::message::{E_CMDWIN, emsg};
+use crate::message::emsg;
 use crate::mouse::{MousePos, find_win_inner};
 use crate::r#move::{textpos2screenpos, validate_cursor};
 use crate::option::defs::{OptVal, OptionSetFlags};
@@ -56,7 +56,6 @@ use crate::window::{
     win_append, win_close, win_comp_pos, win_enter, win_find_tabpage, win_free, win_init,
     win_remove, win_remove_status_line, win_set_buf, win_set_inner_size, winframe_remove,
 };
-use crate::winlayer::graph::CMDWIN_WIN;
 use crate::winlayer::{
     Buf, TabPage, Win, WinId, first_window, last_window, windows, windows_back, windows_in_tab,
 };
@@ -345,22 +344,6 @@ fn unfloat_to_float(win: Win) -> Result<Win, Error> {
     };
     if first_in_tab == Some(win) && last_nofloat(win_tp.into_other()) == win {
         return Err(make_error(c"Cannot change last window into float"));
-    } else if CMDWIN_WIN.get().is_some() && !cmdwin_is_float() {
-        // The command-line window can't become the only non-float. Check for
-        // others.
-        let mut other_nonfloat = false;
-        for wp2 in windows_in_tab(win_tp) {
-            if wp2.w_floating() {
-                break;
-            }
-            if wp2 != win && CMDWIN_WIN.get() != Some(wp2.id()) {
-                other_nonfloat = true;
-                break;
-            }
-        }
-        if !other_nonfloat {
-            return Err(make_error(E_CMDWIN));
-        }
     }
     let tp = win_tp.into_other();
     let mut win = win;
@@ -373,11 +356,6 @@ fn unfloat_to_float(win: Win) -> Result<Win, Error> {
     }
     append_window(last_nofloat(tp), win, tp);
     Ok(win)
-}
-
-/// Whether the command-line window is itself a float.
-fn cmdwin_is_float() -> bool {
-    cmdwin_window().is_some_and(|w| w.w_floating())
 }
 
 /// The two 'laststatus' values under which a float draws its own 'statusline'.

@@ -99,7 +99,7 @@ pub const KE_X2MOUSE: u8 = 92;
 pub const KE_X2DRAG: u8 = 93;
 pub const KE_X2RELEASE: u8 = 94;
 pub const KE_DROP: u8 = 95;
-pub const KE_CMDWIN: u8 = 84;
+// 84 was `KE_CMDWIN`: the command-line window is an ordinary window now.
 pub const KE_NOP: u8 = 97;
 pub const KE_MOUSEMOVE: u8 = 100;
 pub const KE_EVENT: u8 = 102;

@@ -201,7 +201,7 @@ pub fn f_win_gettype(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
         c"preview"
     } else if wp.w_floating() {
         c"popup"
-    } else if CMDWIN_WIN.get() == Some(wp.id()) {
+    } else if buf_is_cmdwin(wp.buffer_or_none()) {
         c"command"
     } else if buf_is_quickfix(wp.buffer_or_none()) {
         if wp.w_llist_ref().is_none() {

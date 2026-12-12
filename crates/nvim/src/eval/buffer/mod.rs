@@ -52,6 +52,7 @@ use crate::narrow::number_as_int;
 use crate::types::{LineNr, TypVal};
 use core::ffi::{CStr, c_int};
 
+use crate::buffer::buf_is_cmdwin;
 use crate::buffer::state::SWAP_EXISTS_ACTION;
 use crate::message::state::DID_EMSG;
 use crate::r#move::update_topline;
@@ -60,7 +61,6 @@ use crate::path::path_with_url;
 use crate::sign::{buf_has_signs, get_buffer_signs};
 use crate::undo::U_SYNC_ONCE;
 use crate::undo::{buf_is_changed, u_clearallandblockfree, u_save, u_savesub, u_sync};
-use crate::winlayer::graph::CMDWIN_BUF;
 use crate::winlayer::{Buf, TabPage, Win, buffers, tab_windows, windows_in_tab};
 
 /// Argument `i` as a Number.

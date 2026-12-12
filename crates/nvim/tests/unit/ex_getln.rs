@@ -432,6 +432,9 @@ fn the_command_line_window_round_trips_the_line() {
     fx.run("call histadd(':', 'let g:old = 1')");
     let window = |feed: &str| {
         fx.run("let g:rec = [] | silent! unlet g:ran");
+        if feed.ends_with("\\<C-c>") {
+            fx.run("autocmd CmdlineChanged : ++once call Rec()");
+        }
         fx.run("call histdel(':') | call histadd(':', 'let g:old = 1')");
         let err = fx.error_from(&format!("call feedkeys(\"{feed}\", 'xt')"));
         fx.run("while getchar(0) | endwhile");
@@ -451,10 +454,9 @@ fn the_command_line_window_round_trips_the_line() {
         // An older entry is a line above, edited before it runs.
         ("q:k0Clet g:ran = 'edited'\\<Esc>\\<CR>", "'edited' [] none"),
         // CTRL-C goes back to the command line with the cursor line on it.
-        (
-            "q:k\\<C-c>\\<C-r>=Rec()\\<CR>\\<C-c>",
-            "'none' [['let g:old = 1', 1, ':']] none",
-        ),
+        // The window feeds that command line after the keys already typed,
+        // so it is seen by the `CmdlineChanged` the line's arrival fires.
+        ("q:k\\<C-c>", "'none' [['let g:old = 1', 1, ':']] none"),
         ("q:k\\<CR>", "'none' [] none"),
     ];
     let mut moved = Vec::new();

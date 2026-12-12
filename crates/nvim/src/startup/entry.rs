@@ -243,7 +243,7 @@ pub(crate) fn run(argv: Vec<CString>) -> c_int {
     logmsg!(LOGLVL_INF, c"main", 689, "starting main loop");
 
     // Never returns.
-    normal_enter(false, false);
+    normal_enter(false);
     0
 }
 

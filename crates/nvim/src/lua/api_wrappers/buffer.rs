@@ -281,8 +281,8 @@ pub(super) fn convert_nvim_buf_set_lines(
     stack: &mut Stack,
     blame: &mut Blame,
 ) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let arg_5 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"lines"))?;
     let arg_4 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"strict_indexing"))?;
@@ -324,8 +324,8 @@ pub(super) fn convert_nvim_buf_set_name(stack: &mut Stack, blame: &mut Blame) ->
 /// The Lua binding for `nvim_buf_set_text`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_buf_set_text(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let arg_6 = pop_object(stack, true).inspect_err(|_| *blame = Some(c"text"))?;
     let arg_5 = pop_integer(stack).inspect_err(|_| *blame = Some(c"end_col"))?;

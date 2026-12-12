@@ -46,8 +46,6 @@ pub enum SpecialKey {
     // is most of what a modern terminal sends.
     /// `<Cmd>`.
     Command = extra(KE_COMMAND),
-    /// Opens the command-line window.
-    Cmdwin = extra(KE_CMDWIN),
     /// `<C-End>`.
     CEnd = extra(KE_C_END),
     /// `<C-Home>`.
@@ -426,7 +424,7 @@ impl SpecialKey {
     /// highest `KE_*` byte, and nothing else about the order means anything.
     /// It is the table [`SpecialKey::from_code`] binary searches, and the `const`
     /// block below fails the build if it ever stops being sorted.
-    pub const ALL: [SpecialKey; 185] = [
+    pub const ALL: [SpecialKey; 184] = [
         SpecialKey::Up,
         SpecialKey::Kup,
         SpecialKey::Right,
@@ -483,7 +481,6 @@ impl SpecialKey {
         SpecialKey::F41,
         SpecialKey::CLeft,
         SpecialKey::F40,
-        SpecialKey::Cmdwin,
         SpecialKey::F39,
         SpecialKey::Plug,
         SpecialKey::PasteStart,

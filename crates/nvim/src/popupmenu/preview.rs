@@ -215,7 +215,7 @@ fn wants_info_window(cot_flags: c_uint, repeat: c_int) -> bool {
     ROWS.get() > 10
         && repeat <= 1
         && cot_flags & (OPT_COT_FLAG_PREVIEW | OPT_COT_FLAG_POPUP) != 0
-        && !(cot_flags & OPT_COT_FLAG_PREVIEW != 0 && CMDWIN_TYPE.get() != 0)
+        && !(cot_flags & OPT_COT_FLAG_PREVIEW != 0 && CMDWIN_BUF.get().is_some())
 }
 
 /// Open (or reuse) the preview window and put the item's `info` in it.

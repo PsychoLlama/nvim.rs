@@ -19,7 +19,7 @@ use crate::grid::schar::MAX_SCHAR_SIZE;
 use crate::guard::TEXTLOCK;
 use crate::highlight_group::{syn_check_group, syn_id2name};
 use crate::mbyte::{c_string_cells, c_string_cells_len};
-use crate::message::{E_CMDWIN, E_TEXTLOCK};
+use crate::message::E_TEXTLOCK;
 use crate::r#move::changed_window_setting;
 use crate::option::didset_window_options;
 use crate::option::vars::{p_sb, p_spr, p_winborder};
@@ -45,7 +45,7 @@ use crate::window::{
 use crate::winfloat::{
     win_config_float, win_float_find_altwin, win_new_float, win_set_minimal_style,
 };
-use crate::winlayer::graph::{CMDLINE_WIN, CMDWIN_BUF, CMDWIN_OLD_CURWIN, CMDWIN_TYPE, CMDWIN_WIN};
+use crate::winlayer::graph::CMDLINE_WIN;
 
 // The carve of the transpiled module; see each child's docs.
 mod apply;

@@ -17,6 +17,7 @@ use std::rc::Rc;
 use crate::ascii::{ascii_iswhite, ascii_iswhite_or_nul};
 use crate::autocmd::has_event;
 use crate::buffer::buf_spname;
+use crate::buffer::{buf_is_cmdwin, current_buf};
 use crate::change::{deleted_lines_mark, ins_bytes, ins_char, ins_char_bytes, ins_str, open_line};
 use crate::charset::{
     ptr2cells_at, strsize, vim_is_ident_char, vim_isfilec, vim_isprintc, vim_iswordc,
@@ -107,7 +108,6 @@ use crate::ui::{ui_flush, vim_beep};
 use crate::undo::undo_allowed;
 use crate::window::win_valid;
 use crate::winfloat::win_float_find_preview;
-use crate::winlayer::graph::CMDWIN_TYPE;
 use crate::winlayer::{BufId, WinId};
 
 // The carve of the transpiled module; see each child's docs.

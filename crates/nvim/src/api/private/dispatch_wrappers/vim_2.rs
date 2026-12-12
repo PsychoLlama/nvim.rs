@@ -7,6 +7,29 @@
 
 use super::*;
 
+/// The msgpack-RPC dispatch wrapper for `nvim_get_hl_id_by_name`.
+///
+/// Decodes the argument array against the signature, answers `Err` if
+/// the arity or a type is wrong, and encodes the answer as an
+/// `Object`.
+pub fn handle_nvim_get_hl_id_by_name(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
+    let mut args = args;
+    log_invoke(
+        c"handle_nvim_get_hl_id_by_name",
+        c"nvim_get_hl_id_by_name",
+        line!(),
+        channel_id,
+    );
+    if args.len() != 1 {
+        return Err(wrong_arity(1, args.len()));
+    }
+    let Some(arg_1) = as_string(args[0].take()) else {
+        return Err(wrong_type(1, c"nvim_get_hl_id_by_name", c"String"));
+    };
+    let rv = nvim_get_hl_id_by_name(arg_1)?;
+    Ok(Object::Integer(rv))
+}
+
 /// The msgpack-RPC dispatch wrapper for `nvim_get_hl_ns`.
 ///
 /// Decodes the argument array against the signature, answers `Err` if
@@ -446,8 +469,8 @@ pub fn handle_nvim_open_term(channel_id: uint64_t, args: Array) -> Result<Object
     } else {
         KeyDict_open_term::default()
     };
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let rv = nvim_open_term(arg_1, &mut arg_2)?;
     Ok(Object::Integer(rv))
@@ -473,8 +496,8 @@ pub fn handle_nvim_paste(channel_id: uint64_t, args: Array) -> Result<Object, Er
     let Some(arg_3) = as_integer(args[2].take()) else {
         return Err(wrong_type(3, c"nvim_paste", c"Integer"));
     };
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let rv = nvim_paste(channel_id, arg_1, arg_2, arg_3)?;
     Ok(Object::Boolean(rv))
@@ -501,8 +524,8 @@ pub fn handle_nvim_put(channel_id: uint64_t, args: Array) -> Result<Object, Erro
     let Some(arg_4) = as_boolean(args[3].take()) else {
         return Err(wrong_type(4, c"nvim_put", c"Boolean"));
     };
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     nvim_put(arg_1, arg_2, arg_3, arg_4)?;
     Ok(Object::Nil)
@@ -690,8 +713,8 @@ pub fn handle_nvim_set_current_line(channel_id: uint64_t, args: Array) -> Result
     let Some(arg_1) = as_string(args[0].take()) else {
         return Err(wrong_type(1, c"nvim_set_current_line", c"String"));
     };
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     nvim_set_current_line(arg_1)?;
     Ok(Object::Nil)

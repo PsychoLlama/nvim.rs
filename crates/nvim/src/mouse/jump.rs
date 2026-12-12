@@ -21,7 +21,6 @@
 
 use crate::grid::DEFAULT_GRID_HANDLE;
 use crate::types::{Key, Pos};
-use crate::winlayer::cmdwin_window;
 use core::ffi::c_int;
 
 use super::*;
@@ -38,7 +37,6 @@ use crate::normal::{
     end_visual_mode, may_start_select, set_visual_active, set_visual_anchor, visual_active,
 };
 use crate::option::vars::p_smd;
-use crate::winlayer::graph::{CMDWIN_TYPE, CMDWIN_WIN};
 
 // What the last event that could move focus landed on.  A drag or a release
 // must act on the *same* status line or separator the press did, so these
@@ -231,7 +229,7 @@ fn in_statuscolumn(pos: MousePos, win: Win) -> bool {
 /// by `goto` before any of this runs.
 fn enter_window(
     pos: &mut MousePos,
-    mut win: Win,
+    win: Win,
     flags: c_int,
     below_window: bool,
     old_curwin: Win,
@@ -278,7 +276,7 @@ fn enter_window(
     let past_columns = if win.wo_rl() != 0 {
         pos.col < win.w_view_width() - fdc
     } else {
-        pos.col >= fdc + c_int::from(CMDWIN_WIN.get() == Some(win.id()))
+        pos.col >= fdc
     };
     if visual_active()
         && (win.buffer() != old_curwin.buffer()
@@ -288,15 +286,6 @@ fn enter_window(
                 && flags & MOUSE_MAY_STOP_VIS != 0))
     {
         stop_visual();
-    }
-
-    if CMDWIN_TYPE.get() != 0 && CMDWIN_WIN.get() != Some(win.id()) {
-        // A click outside the command-line window: Use modeless selection if
-        // possible.  Allow dragging the status lines.
-        SEP_LINE_OFFSET.set(0);
-        pos.row = 0;
-        pos.col += win.w_wincol();
-        win = cmdwin_window().expect("a command-line window while cmdwin_type is set");
     }
 
     // Only change window focus when not clicking on or dragging the status

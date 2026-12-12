@@ -69,7 +69,6 @@ use crate::plines::{
 use crate::types::{ColNr, LineNr, WLine};
 use crate::window::win_fdccol_count;
 use crate::winfloat::win_check_anchored_floats;
-use crate::winlayer::graph::CMDWIN_WIN;
 
 /// One buffer line as the vertical scrolling walks it: the line, the filler
 /// lines drawn above it, and the screen lines it takes.
@@ -113,8 +112,7 @@ crate::flag_set! {
 
 impl Win {
     /// Screen columns to the left of the text: the 'number'/'statuscolumn'
-    /// column, the command-line window's marker, the fold column and the sign
-    /// column. None of them move when the window scrolls horizontally.
+    /// column, the fold column and the sign column. None of them move when the window scrolls horizontally.
     ///
     /// This is upstream's `win_col_off(wp)`, and it is the editor's own entry
     /// point. The unmangled `win_col_off` symbol the ABI ledger carries is a
@@ -126,10 +124,7 @@ impl Win {
     /// per-cell loops (scrbench +0.7 %).
     #[inline(never)]
     pub(crate) fn col_off(self) -> c_int {
-        self.number_col()
-            + c_int::from(CMDWIN_WIN.get() == Some(self.id()))
-            + self.fdccol_count()
-            + self.w_scwidth() * SIGN_WIDTH
+        self.number_col() + self.fdccol_count() + self.w_scwidth() * SIGN_WIDTH
     }
 
     /// The extra offset the *second* and later screen lines of a wrapped line

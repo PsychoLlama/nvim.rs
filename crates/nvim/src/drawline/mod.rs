@@ -79,7 +79,6 @@ use crate::types::NS;
 use crate::types::{ColNr, DiffLine, LineNr, Pos, ScreenAttr, ScreenChar, VarNumber};
 use crate::ui::ui_rgb_attached;
 use crate::winlayer::Win;
-use crate::winlayer::graph::{CMDWIN_TYPE, CMDWIN_WIN};
 use core::mem::ManuallyDrop;
 
 // The carve of the transpiled module; see each child's docs.

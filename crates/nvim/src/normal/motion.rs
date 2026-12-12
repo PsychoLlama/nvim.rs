@@ -12,11 +12,13 @@ use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 
 use crate::ascii::ascii_iswhite;
+use crate::buffer::buf_is_cmdwin;
 use crate::buffer::{buf_is_prompt, buf_is_quickfix, current_buf};
 use crate::charset::vim_isprintc;
 use crate::cursor::{coladvance, gchar_cursor, with_cursor_rest};
 use crate::decoration::{decor_conceal_line, win_lines_concealed};
 use crate::eval::prompt_invoke_callback;
+use crate::ex_getln::cmdwin_do_action;
 use crate::input::beep_flush;
 use crate::input::state::MOD_MASK;
 use crate::insert::{
@@ -46,7 +48,6 @@ use crate::state::mode::{INS_AT_EOL, RESTART_EDIT};
 use crate::state::virtual_active;
 use crate::textobject::{bck_word, end_word, findpar, findsent, fwd_word};
 use crate::types::{ColNr, Direction, LineNr};
-use crate::winlayer::graph::{CMDWIN_RESULT, CMDWIN_TYPE};
 use core::ffi::{c_int, c_uint};
 
 use crate::r#move::{
@@ -460,12 +461,13 @@ pub(crate) fn nv_down(cmd_arg: &mut CmdArg) {
     // In three kinds of window `<CR>` means "act on this line" rather
     // than "move down".
     if cmd_arg.cmdchar == Key::CAR {
-        if buf_is_quickfix(current_buf()) {
-            qf_view_result(false);
+        if buf_is_cmdwin(current_buf()) {
+            // Run the command line under the cursor.
+            cmdwin_do_action("confirm");
             return;
         }
-        if CMDWIN_TYPE.get() != 0 {
-            CMDWIN_RESULT.set(Key::CAR);
+        if buf_is_quickfix(current_buf()) {
+            qf_view_result(false);
             return;
         }
         if buf_is_prompt(current_buf())

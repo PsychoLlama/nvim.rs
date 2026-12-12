@@ -65,7 +65,6 @@ use crate::types::{Direction, Key};
 use crate::ui::state::COLUMNS;
 use crate::ui::{MOUSE_VISUAL, ui_mouse_has};
 use crate::window::{goto_tabpage, tabpage_move};
-use crate::winlayer::graph::CMDWIN_TYPE;
 use core::ops::ControlFlow;
 
 /// Whether the last click was in the tab page line, so that its release is
@@ -549,7 +548,7 @@ fn tab_line_click(
     }
 
     // A click in a tab selects that tab page.
-    if is_click && CMDWIN_TYPE.get() == 0 && MOUSE_COL.get() < COLUMNS.get() {
+    if is_click && MOUSE_COL.get() < COLUMNS.get() {
         let def = defs.at(MOUSE_COL.get());
         IN_TAB_LINE.set(true);
 

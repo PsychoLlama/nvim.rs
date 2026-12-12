@@ -56,7 +56,7 @@ use crate::ex_docmd::do_cmdline_cmd;
 use crate::ex_getln::is_in_cmdwin;
 use crate::global_cell::GlobalCell;
 use crate::input::beep_flush;
-use crate::message::{E_AUTOCMD_CLOSE, E_CMDWIN, E_NOALT, E_NOROOM, emsg, msg};
+use crate::message::{E_AUTOCMD_CLOSE, E_NOALT, E_NOROOM, emsg, msg};
 use crate::message::{
     E_NOT_ALLOWED_TO_CHANGE_WINDOW_LAYOUT_IN_THIS_AUTOCMD, E_WINFIXBUF_CANNOT_GO_TO_BUFFER,
 };
@@ -336,8 +336,6 @@ pub(crate) enum WinError {
     OnlyAutocmdWindow,
     /// E444: the last window may not be closed.
     LastWindow,
-    /// E11: not in the command-line window.
-    CmdWin,
     /// E23: there is no alternate file to split.
     NoAlternate,
     /// E441: there is no preview window.
@@ -361,7 +359,6 @@ impl WinError {
                 c"E814: Cannot close window, only autocmd window would remain"
             }
             Self::LastWindow => E_CANNOT_CLOSE_LAST_WINDOW,
-            Self::CmdWin => E_CMDWIN,
             Self::NoAlternate => E_NOALT,
             Self::NoPreviewWindow => c"E441: There is no preview window",
             Self::TopAndBottom => c"E442: Can't split topleft and botright at the same time",

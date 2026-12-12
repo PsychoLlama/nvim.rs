@@ -105,8 +105,10 @@ crate::flag_set! {
     const ARGOPT = 0x20000;
     /// The command is allowed inside the `'sandbox'`.
     const SBOXOK = 0x40000;
-    /// The command is allowed in the command-line window.
-    const CMDWIN = 0x80000;
+    /// The command is allowed when the current buffer is `b_ro_locked`
+    /// (inside a quickfix or diff critical section, say). Implies
+    /// [`ExArgt::LOCK_OK`].
+    const BUFLOCK_OK = 0x80000;
     /// The command changes the buffer, so `'modifiable'` and the text lock
     /// are checked first.
     const MODIFY = 0x100000;

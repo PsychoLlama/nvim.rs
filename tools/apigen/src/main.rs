@@ -215,9 +215,6 @@ struct Spec {
     name: String,
     /// Refuse the call while the text is locked (upstream `FUNC_API_TEXTLOCK`).
     textlock: bool,
-    /// Refuse under textlock, but tolerate the command-line window
-    /// (`FUNC_API_TEXTLOCK_ALLOW_CMDWIN`).
-    textlock_allow_cmdwin: bool,
     /// Declared C type names for arguments whose Rust type has lost the
     /// decoration, keyed by 1-based argument position: `arg1=ArrayOf(Integer, 2)`.
     declared: BTreeMap<usize, String>,
@@ -842,7 +839,6 @@ fn parse_spec(path: &Path) -> Result<Vec<Spec>, String> {
         for word in words {
             match word.split_once('=') {
                 None if word == "textlock" => spec.textlock = true,
-                None if word == "textlock_allow_cmdwin" => spec.textlock_allow_cmdwin = true,
                 None if word == "fast" => spec.fast = true,
                 None if word == "remote_only" => spec.remote_only = true,
                 None if word == "lua_only" => spec.lua_only = true,
@@ -878,13 +874,10 @@ fn parse_spec(path: &Path) -> Result<Vec<Spec>, String> {
                 None => return Err(at(format!("unknown flag `{word}`"))),
             }
         }
-        if spec.textlock && spec.textlock_allow_cmdwin {
-            return Err(at("textlock and textlock_allow_cmdwin are exclusive".into()));
-        }
         if spec.alias.is_some() && spec.handler.is_some() {
             return Err(at("alias and handler are exclusive".into()));
         }
-        if !spec.is_wrapper() && (spec.textlock || spec.textlock_allow_cmdwin) {
+        if !spec.is_wrapper() && spec.textlock {
             return Err(at("an entry without a wrapper has nothing to lock".into()));
         }
         if spec.alias.is_some() && spec.fast {
@@ -1145,10 +1138,6 @@ fn emit_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
     if spec.textlock {
         writeln!(out, "    if text_locked() {{").unwrap();
         writeln!(out, "        return Err(text_locked_error());").unwrap();
-        writeln!(out, "    }}").unwrap();
-    } else if spec.textlock_allow_cmdwin {
-        writeln!(out, "    if TEXTLOCK.get() != 0 || expr_map_locked() {{").unwrap();
-        writeln!(out, "        return Err(expr_map_locked_error());").unwrap();
         writeln!(out, "    }}").unwrap();
     }
 
@@ -1547,16 +1536,6 @@ fn text_locked_error() -> Error {
 }
 "#,
     ),
-    (
-        "expr_map_locked_error",
-        r#"
-/// Refuses a call made from an expression mapping, which the cmdline window
-/// alone would have allowed.
-fn expr_map_locked_error() -> Error {
-    Error::from_message(ERROR_TYPE_EXCEPTION, E_TEXTLOCK)
-}
-"#,
-    ),
 ];
 
 /// Constants the wrappers name, with the module that declares each. Only the
@@ -1780,11 +1759,6 @@ fn generate(
         helpers.join(", ")
     ));
     uses.push("use crate::api_error;".into());
-    if referenced.contains("expr_map_locked") {
-        uses.push("use crate::ex_docmd::expr_map_locked;".into());
-        uses.push("use crate::guard::TEXTLOCK;".into());
-        uses.push("use crate::message::E_TEXTLOCK;".into());
-    }
     if referenced.contains("text_locked") {
         uses.push("use crate::ex_getln::{get_text_locked_msg, text_locked};".into());
     }
@@ -2361,10 +2335,6 @@ fn emit_lua_fn(out: &mut String, f: &ApiFn, spec: &Spec) -> Result<(), String> {
         writeln!(out, "    if text_locked() {{").unwrap();
         writeln!(out, "        return Err(text_locked_error());").unwrap();
         writeln!(out, "    }}").unwrap();
-    } else if spec.textlock_allow_cmdwin {
-        writeln!(out, "    if TEXTLOCK.get() != 0 || expr_map_locked() {{").unwrap();
-        writeln!(out, "        return Err(expr_map_locked_error());").unwrap();
-        writeln!(out, "    }}").unwrap();
     }
 
     // The Lua stack hands the arguments back last first. A keyset starts out
@@ -2675,7 +2645,6 @@ fn generate_lua(
             uses.push(format!("use crate::{path}::{{{}}};", names.join(", ")));
         }
     };
-    use_from("ex_docmd", &["expr_map_locked"]);
     use_from("ex_getln", &["text_locked"]);
     use_from("guard", &["Restore", "TEXTLOCK"]);
     use_from(
@@ -2685,7 +2654,6 @@ fn generate_lua(
             "Blame",
             "PUSH",
             "PUSH_SPECIAL",
-            "expr_map_locked_error",
             "text_locked_error",
         ],
     );

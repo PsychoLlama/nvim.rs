@@ -455,8 +455,7 @@ impl LineSetup {
             self.statuscol.draw = true;
             self.statuscol.lnum = wlv.lnum;
             self.statuscol.foldinfo = wlv.foldinfo;
-            self.statuscol.width =
-                window.col_off() - ::core::ffi::c_int::from(CMDWIN_WIN.get() == Some(window.id()));
+            self.statuscol.width = window.col_off();
             self.statuscol.sign_cul_id = if use_cursor_line_highlight(window, wlv.lnum) {
                 wlv.sign_cul_attr
             } else {

@@ -267,7 +267,7 @@ impl ExArg<'_> {
                     MSG_SCROLL.set(0);
                     redraw_all_later(UPD_NOT_VALID);
                     PENDING_EXMODE_ACTIVE.set(true);
-                    normal_enter(false, true);
+                    normal_enter(true);
                     PENDING_EXMODE_ACTIVE.set(false);
                     MSG_SCROLL.set(save_ms);
                 }

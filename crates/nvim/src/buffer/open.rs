@@ -3,8 +3,8 @@
 //! [`open_buffer`] is what turns an empty `Buffer` into one with text: read the
 //! file (or stdin), set `'filetype'` and run the `BufRead`/`BufNewFile`
 //! autocommands, initialise undo and the swap file, and mark the buffer
-//! loaded.  [`buf_open_scratch`] and [`Buf::read_into`] are the two forms
-//! that skip the file entirely, and [`buf_contents_changed`] re-reads a file
+//! loaded.  [`Buf::read_into`] is the form that skips the file entirely,
+//! and [`buf_contents_changed`] re-reads a file
 //! into a hidden dummy buffer so it can be compared with what is in
 //! memory.
 //!
@@ -20,7 +20,6 @@
 
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{augroup_exists_of, do_doautocmd};
-use crate::ex_cmds::{EcmdFlags, newlnum};
 use crate::memline::{MlFlags, ml_open};
 use crate::narrow::number_as_int;
 use crate::optionstr::OptString;
@@ -39,13 +38,12 @@ use crate::indent_c::parse_cino;
 use crate::input::state::GOT_INT;
 use crate::memfile::MfDirty;
 use crate::r#move::WinValid;
-use crate::option::defs::{CpoFlag, OptVal, OptionSetFlags, ShmFlag};
-use crate::option::{cpo_has, set_option_value_give_err};
-use crate::options::{OPT_BUFHIDDEN, OPT_BUFTYPE, OPT_SWAPFILE};
+use crate::option::cpo_has;
+use crate::option::defs::{CpoFlag, OptionSetFlags, ShmFlag};
 use crate::os::libc::int64_t;
 use crate::pos::MAXLNUM;
 use crate::startup::{READONLYMODE, V_DYING, getout};
-use crate::types::{ColNr, ExArg, Failed, Handle, LineNr, OptInt, VarNumber};
+use crate::types::{ColNr, ExArg, Failed, LineNr, OptInt, VarNumber};
 use crate::winlayer::buffers;
 
 // ---------------------------------------------------------------------------
@@ -134,14 +132,6 @@ fn bail_out(n: c_int) {
 fn prepare_exarg(args: &mut ExArg, buffer: Buf) {
     // SAFETY: a local to fill in.
     prep_exarg(args, buffer);
-}
-
-fn set_option_string(id: c_int, value: &'static CStr) {
-    set_option_value_give_err(id, OptVal::static_string(value), OptionSetFlags::LOCAL);
-}
-
-fn set_option_false(id: c_int) {
-    set_option_value_give_err(id, OptVal::Boolean(Some(false)), OptionSetFlags::LOCAL);
 }
 
 /// Whether line `lnum` of `buffer` differs from the current buffer's.
@@ -587,27 +577,4 @@ pub fn buf_contents_changed(buffer: Buf) -> bool {
     }
     unblock_autocmds_now();
     differ
-}
-
-// ---------------------------------------------------------------------------
-// The forms with no file behind them
-
-/// Open a scratch buffer (`'buftype'` `nofile`, hidden, no swap file) in the
-/// current window, named `bufname` when given.
-pub fn buf_open_scratch(bufnr: Handle, bufname: Option<&CStr>) -> Result<(), Failed> {
-    let one = newlnum::ONE as LineNr;
-    let hide = EcmdFlags::HIDE;
-    edit_file(bufnr.get(), None, one, hide, Win::current())?;
-    if let Some(bufname) = bufname {
-        fire(AutoEvent::BufFilePre, Buf::current());
-        let _ = Buf::current().set_name(Some(bufname), None, true);
-        fire(AutoEvent::BufFilePost, Buf::current());
-    }
-    set_option_string(OPT_BUFHIDDEN, c"hide");
-    set_option_string(OPT_BUFTYPE, c"nofile");
-    set_option_false(OPT_SWAPFILE);
-    let win = Win::current();
-    win.set_wo_scb(0); // reset 'scrollbind'
-    win.set_wo_crb(0); // reset 'cursorbind'
-    Ok(())
 }

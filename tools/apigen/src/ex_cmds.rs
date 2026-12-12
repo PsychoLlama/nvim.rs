@@ -44,16 +44,6 @@ const ROW_KEYS: &[&str] = &[
     "preview_func",
 ];
 
-/// Flag locals whose name upstream changed while the crate still spells the
-/// old one: `(upstream, crate, what is left to do)`. Same bit either way.
-const FLAG_ALIASES: &[(&str, &str, &str)] = &[(
-    "BUFLOCK_OK",
-    "CMDWIN",
-    "TODO: upstream renamed the flag when the command-line window became a \
-     locked buffer (`textlock`/`curbuf_lock` checks); rename `ExArgt::CMDWIN` \
-     with that work",
-)];
-
 /// Rows whose handler upstream changed while the crate still has the old
 /// one: `(command, key, upstream's, the crate's)`. Upstream folded
 /// `ex_submagic` into `ex_substitute`; TODO: fold it with that change.
@@ -185,10 +175,6 @@ fn spell_flags(flags: i64, bits: &[(String, i64)]) -> Result<String, String> {
     let mut seen = 0;
     for (name, bit) in bits {
         if flags & bit != 0 {
-            let name = FLAG_ALIASES
-                .iter()
-                .find(|(upstream, ..)| upstream == name)
-                .map_or(name.as_str(), |(_, crate_name, _)| crate_name);
             names.push(format!("Ex::{name}"));
             seen |= bit;
         }
@@ -556,13 +542,6 @@ mod tests {
         assert_eq!(out[0].func, "ex_submagic");
         let err = rows(&row("smagic", "ex_other")).err().expect("an error");
         assert!(err.contains("PENDING_FUNCS"), "{err}");
-    }
-
-    #[test]
-    fn a_renamed_flag_is_spelled_the_crate_way() {
-        let source = "local RANGE = 0x01\nlocal BUFLOCK_OK = 0x80000\n";
-        let bits = single_bits(source).expect("bits");
-        assert_eq!(spell_flags(0x80000, &bits).expect("spelled"), "Ex::CMDWIN");
     }
 
     #[test]

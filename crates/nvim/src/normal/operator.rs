@@ -14,12 +14,13 @@ use crate::winlayer::Win;
 
 use crate::buffer::{buf_is_prompt, current_buf};
 use crate::eval::vars::{set_reg_var, set_vim_var_string};
+use crate::ex_getln::cmdwin_in_curtab;
 use crate::guard::Keys;
 use crate::input::state::{GOT_INT, REG_EXECUTING, REG_RECORDING};
-use crate::input::{plain_vgetc, start_redo, stuff_readbuf_char};
+use crate::input::{plain_vgetc, start_redo};
 use crate::insert::INS_MOVED;
 use crate::insert::{BeginlineOpts, beginline, cursor_down, prompt_curpos_editable};
-use crate::keycodes::SpecialKey;
+use crate::lua::executor::nlua_call_typval;
 use crate::message::{emsg, emsg_invreg_key};
 use crate::normal::VISUAL_SELECT_REG;
 use crate::normal::{
@@ -32,9 +33,9 @@ use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::register::{RegName, do_execreg, do_record, get_expr_register, register_name};
 use crate::state::mode::RESTART_EDIT;
+use crate::types::TypVal;
 use crate::ui::vim_beep;
 use crate::undo::{u_redo, u_undo, u_undoline};
-use crate::winlayer::graph::CMDWIN_TYPE;
 
 /// Re-run this command as the two-character `g<nchar>` operator instead.
 fn as_g_operator(cmd_arg: &mut CmdArg, nchar: u8) {
@@ -247,7 +248,8 @@ pub(crate) fn nv_record(cmd_arg: &mut CmdArg) {
     }
     // `q:`, `q/` and `q?` open the command-line window instead.
     if cmd_arg.nchar.is(':') || cmd_arg.nchar.is('/') || cmd_arg.nchar.is('?') {
-        if CMDWIN_TYPE.get() != 0 {
+        // There is only one, and it cannot be entered twice.
+        if cmdwin_in_curtab() {
             emsg(gettext(E_CMDLINE_WINDOW_ALREADY_OPEN));
             return;
         }
@@ -256,8 +258,15 @@ pub(crate) fn nv_record(cmd_arg: &mut CmdArg) {
             let _ = crate::ex_docmd::do_cmdline_cmd(c"exmode");
             return;
         }
-        stuff_readbuf_char(cmd_arg.nchar);
-        stuff_readbuf_char(SpecialKey::Cmdwin.into());
+        // From Visual mode, `q:` starts the line with the Visual range.
+        let insert_range = visual_active() && cmd_arg.nchar.is(':');
+        let firstc = u8::try_from(cmd_arg.nchar.raw()).expect("one of `:`, `/` and `?`");
+        let args = [
+            TypVal::string_from(&[firstc]),
+            TypVal::string_from(if insert_range { b"'<,'>" } else { b"" }),
+            TypVal::Number(if insert_range { 5 } else { 1 }),
+        ];
+        nlua_call_typval("vim._core.cmdwin", "open", &args, None);
     } else if REG_EXECUTING.get() == 0 && do_record(cmd_arg.nchar).is_err() {
         clear_op_beep(cmd_arg.op());
     }

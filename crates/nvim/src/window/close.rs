@@ -2,8 +2,8 @@
 //!
 //! [`close_windows`] closes every window showing a given buffer,
 //! [`close_others`] is `:only`, and the predicates around them --
-//! [`last_window`], [`one_window`], [`can_close_floats`],
-//! [`can_close_in_cmdwin`] -- are the questions asked before any of it.
+//! [`last_window`], [`one_window`], [`can_close_floats`] -- are the
+//! questions asked before any of it.
 //! [`close_last_tabpage_window`] handles the case where the window being
 //! closed is the last one on its tab page, and the
 //! [`leave_window`]/[`enter_window`] pair keeps the prompt buffer's Insert
@@ -30,15 +30,13 @@ use crate::ex_cmds2::{can_abandon, dialog_changed};
 use crate::ex_docmd::cmdmod_has;
 use crate::guard::Suppress;
 use crate::insert::STOP_INSERT_MODE;
-use crate::message::{E_CMDWIN, E_FLOATONLY};
+use crate::message::E_FLOATONLY;
 use crate::r#move::WinValid;
 use crate::option::vars::{p_confirm, p_write};
 use crate::state::MODE_INSERT;
 use crate::state::mode::{RESTART_EDIT, STATE};
-use crate::types::{CmdModFlags, Error, LineNr};
-use crate::winlayer::graph::{
-    CMDWIN_OLD_CURWIN, CMDWIN_RESULT, CMDWIN_TYPE, CMDWIN_WIN, leave_curbuf,
-};
+use crate::types::{CmdModFlags, LineNr};
+use crate::winlayer::graph::leave_curbuf;
 use crate::winlayer::{Win, WinId, first_buffer, first_window, tabs};
 
 pub fn entering_window(win: Win) {
@@ -248,25 +246,6 @@ pub(crate) fn can_close_floats(tabpage: Option<TabPage>) -> bool {
         wp = wp.prev().expect("a float is never the first window");
     }
     true
-}
-
-pub fn can_close_in_cmdwin(win: Win) -> Result<bool, Error> {
-    cmdwin_allows(win)
-}
-
-/// Whether, the cmdline window considered, `win` is safe to close. `Ok(false)`
-/// is the case where `win` *is* the cmdline window: that window is closed and
-/// there is nothing to report.
-fn cmdwin_allows(win: Win) -> Result<bool, Error> {
-    if CMDWIN_TYPE.get() != 0 {
-        if CMDWIN_WIN.get() == Some(win.id()) {
-            CMDWIN_RESULT.set(Key::CTRL_C);
-            return Ok(false);
-        } else if CMDWIN_OLD_CURWIN.get() == Some(win.id()) {
-            return Err(make_err(E_CMDWIN));
-        }
-    }
-    Ok(true)
 }
 
 /// Close the possibly last window of a tab page, `prev_curtab` being the tab

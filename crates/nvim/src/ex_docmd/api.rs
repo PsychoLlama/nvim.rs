@@ -42,8 +42,7 @@ use crate::ex_getln::{
 };
 use crate::guard::Suppress;
 use crate::message::state::EMSG_SILENT;
-use crate::message::{E_CMDWIN, E_COMMAND_TOO_RECURSIVE, E_MODIFIABLE, E_NOBANG, E_NORANGE};
-use crate::winlayer::graph::CMDWIN_TYPE;
+use crate::message::{E_COMMAND_TOO_RECURSIVE, E_MODIFIABLE, E_NOBANG, E_NORANGE};
 
 use crate::search::{restore_last_search_pattern, save_last_search_pattern};
 use crate::types::{CmdAddr, CmdLine, CmdParseInfo, ExArg, ExArgt, Pos};
@@ -381,18 +380,13 @@ fn execute_checked(excmd: &mut ExArg, preview: bool) -> Result<c_int, CmdError> 
     {
         return refuse(E_MODIFIABLE);
     }
-    if !is_user_cmd(excmd.cmdidx) {
-        if CMDWIN_TYPE.get() != 0 && !excmd.argt.has(ExArgt::CMDWIN) {
-            return refuse(E_CMDWIN);
-        }
-        if text_locked() && !excmd.argt.has(ExArgt::LOCK_OK) {
-            return refuse(get_text_locked_msg());
-        }
+    if !is_user_cmd(excmd.cmdidx) && text_locked() && !excmd.argt.has(ExArgt::LOCK_OK) {
+        return refuse(get_text_locked_msg());
     }
     // `CURBUF->b_ro_locked` forbids editing another buffer. `:checktime` is
     // postponed, `:edit` is checked later, and `:file` with no argument only
     // reports.
-    if !excmd.argt.has(ExArgt::CMDWIN)
+    if !excmd.argt.has(ExArgt::BUFLOCK_OK)
         && excmd.cmdidx != CmdIdx::checktime
         && excmd.cmdidx != CmdIdx::edit
         && !(excmd.cmdidx == CmdIdx::file && excmd.line.byte_at(excmd.line.arg) == 0)

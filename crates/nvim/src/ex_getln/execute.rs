@@ -201,11 +201,13 @@ pub(crate) fn command_line_execute(s: &mut CommandLineState, key: Key) -> Step {
         }
     }
 
-    if CEDIT_KEY.get() == Some(s.c) || s.c == SpecialKey::Cmdwin {
-        // TODO(vim): why is ex_normal_busy checked here?
-        if (s.c == SpecialKey::Cmdwin || EX_NORMAL_BUSY.get() == 0) && !GOT_INT.get() {
-            // Open a window to edit the command line (and history).
+    if CEDIT_KEY.get() == Some(s.c) {
+        // `c_CTRL-F`: open the command-line window. Answers CTRL-C, which
+        // abandons this command line; confirming or cancelling in the window
+        // brings the line back.
+        if EX_NORMAL_BUSY.get() == 0 && !GOT_INT.get() {
             s.c = open_cmdwin();
+            // Treat it as typed, which skips the hit-enter prompt.
             s.some_key_typed = true;
         }
     } else {

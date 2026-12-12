@@ -251,9 +251,6 @@ pub fn nvim_open_win(
     let Some(buffer) = find_buffer_by_handle(buf)? else {
         return Ok(Handle::NONE);
     };
-    if CMDWIN_TYPE.get() != 0 && enter || CMDWIN_BUF.get() == Some(buffer.id()) {
-        return Err(Error::exception(E_CMDWIN));
-    }
     let mut fconfig = WIN_CONFIG_INIT;
     let will_float = keys.split.is_none() && keys.vertical.is_none();
     if matches!(
@@ -370,9 +367,6 @@ pub(crate) fn win_can_move_tp(window: Win, tabpage: TabPage) -> Result<(), Error
         return Err(Error::exception(
             c"Cannot move autocmd window to another tabpage",
         ));
-    }
-    if CMDWIN_WIN.get() == Some(window.id()) || CMDWIN_OLD_CURWIN.get() == Some(window.id()) {
-        return Err(Error::exception(E_CMDWIN));
     }
     Ok(())
 }

@@ -20,7 +20,7 @@ use crate::api_error;
 use crate::ex_getln::get_text_locked_msg;
 use crate::lua::api_wrappers::BINDINGS;
 use crate::lua::executor::nlua_is_deferred_safe;
-use crate::message::{E_FAST_API_DISABLED, E_TEXTLOCK};
+use crate::message::E_FAST_API_DISABLED;
 use crate::types::{ERROR_TYPE_VALIDATION, Error};
 use luajit::stack::{At, CFunction, Dispatch, Raise, Stack, dispatch_entry};
 
@@ -238,12 +238,6 @@ fn wrong_arity(min: c_int, max: c_int) -> Error {
 /// Refuses a call made while the text is locked.
 pub(crate) fn text_locked_error() -> Error {
     Error::from_message(ERROR_TYPE_EXCEPTION, get_text_locked_msg())
-}
-
-/// Refuses a call made from an expression mapping, which the cmdline window
-/// alone would have allowed.
-pub(crate) fn expr_map_locked_error() -> Error {
-    Error::from_message(ERROR_TYPE_EXCEPTION, E_TEXTLOCK)
 }
 
 #[cfg(test)]

@@ -40,8 +40,8 @@ pub fn handle_nvim_open_tabpage(channel_id: uint64_t, args: Array) -> Result<Obj
             ));
         }
     };
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let rv = nvim_open_tabpage(arg_1, arg_2, &mut arg_3)?;
     Ok(Object::Tabpage(Integer::from(rv)))

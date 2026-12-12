@@ -40,6 +40,7 @@ use crate::ascii::{ascii_isspace, ascii_iswhite, ascii_iswhite_nl_or_nul, ascii_
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::{DID_CURSORHOLD, LAST_CURSORMOVED, LAST_CURSORMOVED_WIN};
 use crate::autocmd::{apply_autocmds, has_event};
+use crate::buffer::buf_is_cmdwin;
 use crate::buffer::{
     buf_get_changedtick, buf_is_empty, buf_is_prompt, buf_is_quickfix, buf_meta_total, current_buf,
 };
@@ -69,6 +70,7 @@ use crate::eval::vars::{set_vim_var_string, vim_var_bytes, with_vim_var_str};
 use crate::eval::{invoke_prompt_interrupt, prompt_invoke_callback};
 use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_docmd::{do_cmdline_cmd, expr_map_locked};
+use crate::ex_getln::cmdwin_do_action;
 use crate::fileio::check_timestamps;
 use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
 use crate::fold::{fold_check_close, fold_open_cursor, fold_update_after_insert};
@@ -183,7 +185,6 @@ use crate::ui::{ui_cursor_shape, ui_flush, ui_has, vim_beep};
 use crate::undo::U_SYNC_ONCE;
 use crate::undo::{u_clearallandblockfree, u_save, u_save_cursor, u_sync};
 use crate::window::{goto_tabpage, may_trigger_win_scrolled_resized};
-use crate::winlayer::graph::{CMDWIN_RESULT, CMDWIN_TYPE};
 
 // The carve of the transpiled module; see each child's docs.
 mod bs;

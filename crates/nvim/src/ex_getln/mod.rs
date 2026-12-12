@@ -12,8 +12,7 @@ use crate::ascii::{ascii_isspace, ascii_iswhite};
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{apply_autocmds, block_autocmds, has_event, unblock_autocmds};
 use crate::buffer::{
-    buf_clear, buf_get_changedtick, buf_open_scratch, buf_set_changedtick, buf_valid, close_buffer,
-    do_buffer, find_buf,
+    buf_clear, buf_get_changedtick, buf_set_changedtick, buf_valid, do_buffer, find_buf,
 };
 use crate::charset::{ptr2cells_at, vim_is_ident_char, vim_isprintc, vim_iswordc};
 use crate::cmdexpand::defs::{Expand, ExpandContext};
@@ -32,8 +31,8 @@ use crate::digraph::{do_digraph, get_digraph, reset_digraph};
 use crate::drawscreen::state::{CMDLINE_ROW, REDRAW_CMDLINE, REDRAW_TABLINE, SKIP_REDRAW};
 use crate::drawscreen::{
     UPD_NOT_VALID, UPD_SOME_VALID, UPD_VALID, redraw_all_later, redraw_custom_title_later,
-    redraw_later, redraw_statuslines, set_must_redraw, setcursor, status_redraw_all,
-    status_redraw_curbuf, update_screen,
+    redraw_later, redraw_statuslines, set_must_redraw, status_redraw_all, status_redraw_curbuf,
+    update_screen,
 };
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{
@@ -58,28 +57,26 @@ use crate::guard::{ALLBUF_LOCK, TEXTLOCK};
 use crate::highlight_group::{HLF_E, syn_id2attr, syn_name2id};
 use crate::input::state::{GOT_INT, KEY_STUFFED, KEY_TYPED, MOD_MASK};
 use crate::input::{
-    beep_flush, char_avail, ins_typebuf, map_execute_lua, plain_vgetc, stuff_empty, stuff_readbuf,
+    beep_flush, char_avail, ins_typebuf, map_execute_lua, plain_vgetc, stuff_empty,
     stuff_readbuf_char, stuff_readbuf_one_line, vgetc, vpeekc, vpeekc_any, vungetc,
 };
 use crate::insert::get_literal;
 use crate::keycodes::KS_EXTRA;
 use crate::keycodes::{K_SPECIAL, key_notation};
-use crate::mapping::{add_map, check_abbr, map_to_exists_mode};
+use crate::mapping::{check_abbr, map_to_exists_mode};
 use crate::mark::setpcmark;
 use crate::mbyte::{
     UTF8LEN_TAB_ZERO, c_cells_at, c_char_info, c_cluster_len, class_in, encode_char, head_off,
     utf_char2len, utf_iscomposing_first,
 };
-use crate::memline::ml_replace_buf_text;
-use crate::memline::{decl, incl, ml_append_cstr};
+use crate::memline::{decl, incl};
 use crate::memory::XString;
 use crate::message::state::{
     CMD_SILENT, CMDMSG_RL, DID_EMSG, EMSG_ON_DISPLAY, LINES_LEFT, MSG_COL, MSG_DIDOUT, MSG_NO_MORE,
     MSG_ROW, MSG_SCROLL, MSG_SCROLLED, NEED_WAIT_RETURN, QUIT_MORE, REDIR_OFF,
 };
 use crate::message::{
-    E_CANNOT_EDIT_OTHER_BUF, E_CMDWIN, E_COMMAND_TOO_RECURSIVE, E_INTERN2, E_INVARG, E_POSITIVE,
-    E_TEXTLOCK,
+    E_CANNOT_EDIT_OTHER_BUF, E_COMMAND_TOO_RECURSIVE, E_INTERN2, E_INVARG, E_POSITIVE, E_TEXTLOCK,
 };
 use crate::message::{
     emsg, msg, msg_bytes, msg_check, msg_clr_eos, msg_cursor_goto, msg_display_bytes,
@@ -88,11 +85,7 @@ use crate::message::{
 };
 use crate::mouse::setmouse;
 use crate::mouse::state::{MOUSE_COL, MOUSE_ROW};
-use crate::r#move::{
-    changed_cline_bef_curs, changed_line_abv_curs, invalidate_botline_win, update_topline,
-    validate_cursor,
-};
-use crate::normal::{clear_showcmd, normal_enter};
+use crate::r#move::{changed_cline_bef_curs, update_topline, validate_cursor};
 use crate::option::defs::{OptSet, OptVal};
 use crate::option::vars::{
     P_HLS, WIM_FLAGS, p_ari, p_arshape, p_cedit, p_ch, p_cwh, p_hls, p_ic, p_icm, p_is, p_paste,
@@ -101,20 +94,19 @@ use crate::option::vars::{
 use crate::option::{B_IMODE_LMAP, B_IMODE_NONE, B_IMODE_USE_INSERT};
 use crate::option::{
     csh_like_shell, magic_isset, set_iminsert_global, set_imsearch_global, set_option_direct,
-    set_option_value_give_err, string_to_key,
+    string_to_key,
 };
 use crate::option::{is_wildcharm, wildchar};
 use crate::options::{
-    OPT_BO_FLAG_ERROR, OPT_BO_FLAG_WILDMODE, OPT_BUFHIDDEN, OPT_FILETYPE, OPT_INCCOMMAND,
-    OPT_WIM_FLAG_FULL, OPT_WIM_FLAG_LASTUSED, OPT_WIM_FLAG_LIST, OPT_WIM_FLAG_LONGEST,
-    OPT_WIM_FLAG_NOSELECT,
+    OPT_BO_FLAG_ERROR, OPT_BO_FLAG_WILDMODE, OPT_INCCOMMAND, OPT_WIM_FLAG_FULL,
+    OPT_WIM_FLAG_LASTUSED, OPT_WIM_FLAG_LIST, OPT_WIM_FLAG_LONGEST, OPT_WIM_FLAG_NOSELECT,
 };
 use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{size_t, time_t, uint8_t};
 use crate::path::vim_ispathsep;
 use crate::popupmenu::state::PUM_WANT;
-use crate::popupmenu::{pum_check_clear, pum_ext_want_done, pum_undisplay};
+use crate::popupmenu::{pum_check_clear, pum_ext_want_done};
 use crate::pos::{MAXCOL, MAXLNUM, clearpos, equalpos, lt};
 use crate::profile::profile_setlimit;
 use crate::regexp::{MAGIC_ALL, MAGIC_ON, OPTION_MAGIC_NOT_SET, OPTION_MAGIC_OFF, OPTION_MAGIC_ON};
@@ -137,10 +129,10 @@ use crate::search::{
     do_search, last_search_pattern, pat_has_uppercase, restore_last_search_pattern,
     restore_search_patterns, save_last_search_pattern, save_search_patterns, searchit,
 };
-use crate::state::mode::{EXMODE_ACTIVE, NO_ABBR, RESTART_EDIT, STATE};
+use crate::state::mode::{EXMODE_ACTIVE, NO_ABBR, STATE};
 use crate::state::{
-    MODE_CMDLINE, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL, ModeState, may_trigger_modechanged,
-    may_trigger_safestate, state_enter, state_handle_k_event,
+    MODE_CMDLINE, MODE_LANGMAP, ModeState, may_trigger_modechanged, may_trigger_safestate,
+    state_enter, state_handle_k_event,
 };
 use crate::strings::escaped_bytes;
 use crate::types::eval::SAVE_V_EVENT_INIT;
@@ -160,14 +152,12 @@ use crate::ui::{
 use crate::undo::node::UndoLink;
 use crate::undo::{u_blockfree, u_clearall, u_sync, u_undo_and_forget};
 use crate::usercmd::{cmdcomplete_type_to_str, parse_compl_arg};
-use crate::window::state::SKIP_WIN_FIX_CURSOR;
+
 use crate::window::{
-    WSP_BOT, close_windows, global_stl_height, last_window, lastwin_nofloating, win_close,
-    win_enter, win_goto, win_size_restore, win_size_save, win_split, win_valid,
+    WSP_BOT, close_windows, global_stl_height, lastwin_nofloating, win_enter, win_size_restore,
+    win_size_save, win_split,
 };
-use crate::winlayer::graph::{
-    CMDWIN_BUF, CMDWIN_LEVEL, CMDWIN_OLD_CURWIN, CMDWIN_RESULT, CMDWIN_TYPE, CMDWIN_WIN,
-};
+use crate::winlayer::graph::CMDWIN_BUF;
 use crate::winlayer::{BufId, WinId};
 use core::ffi::c_int;
 
@@ -203,7 +193,7 @@ pub use self::prompt::*;
 pub const CMD_REDRAW_ALL: CmdRedraw = 2;
 pub const CMD_REDRAW_POS: CmdRedraw = 1;
 pub const CMD_REDRAW_NONE: CmdRedraw = 0;
-pub(crate) use crate::cmdhist::{HIST_CMD, HIST_DEBUG, HIST_INVALID, HIST_SEARCH};
+pub(crate) use crate::cmdhist::{HIST_INVALID, HIST_SEARCH};
 /// `vim_strsave_fnameescape`: escape for an Ex command line.
 pub(crate) const VSE_NONE: ::core::ffi::c_int = 0;
 pub const VSE_BUFFER: ::core::ffi::c_int = 2;
@@ -526,8 +516,6 @@ static GETLN_INTERRUPTED_HIGHLIGHT: GlobalCell<bool> = GlobalCell::new(false);
 static CEDIT_KEY: GlobalCell<Option<Key>> = GlobalCell::new(None);
 static CMDPREVIEW_BUFNR: GlobalCell<Handle> = GlobalCell::new(Handle::NONE);
 static CMDPREVIEW_NS: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0 as ::core::ffi::c_int);
-static E_ACTIVE_WINDOW_OR_BUFFER_CHANGED_OR_DELETED: &::core::ffi::CStr =
-    c"E199: Active window or buffer changed or deleted";
 pub const PATH_ESC_CHARS: &::core::ffi::CStr = c" \t\n*?[{`$\\%#'\"|!<";
 pub const SHELL_ESC_CHARS: &::core::ffi::CStr = c" \t\n*?[{`$\\%#'\"|!<>();&";
 pub const BUFFER_ESC_CHARS: &::core::ffi::CStr = c" \t\n*?[`$\\%#'\"|!<";

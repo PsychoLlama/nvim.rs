@@ -51,8 +51,7 @@
 #![forbid(unsafe_code)]
 
 use super::graph::{
-    CMDLINE_WIN, CMDWIN_WIN, FIRST_TABPAGE, FIRSTBUF, FIRSTWIN, LASTBUF, LASTUSED_TABPAGE, LASTWIN,
-    PREVWIN,
+    CMDLINE_WIN, FIRST_TABPAGE, FIRSTBUF, FIRSTWIN, LASTBUF, LASTUSED_TABPAGE, LASTWIN, PREVWIN,
 };
 use super::{Buf, BufId, FrameId, FrameRef, TabId, TabPage, Win, WinId};
 
@@ -200,12 +199,6 @@ pub(crate) fn prev_window() -> Option<Win> {
 #[inline]
 pub(crate) fn last_used_tab() -> Option<TabPage> {
     LASTUSED_TABPAGE.get().and_then(TabId::get)
-}
-
-/// The command-line window, while one is open -- `CMDWIN_WIN`.
-#[inline]
-pub(crate) fn cmdwin_window() -> Option<Win> {
-    CMDWIN_WIN.get().and_then(WinId::get)
 }
 
 /// The window the cmdline is drawn in when `'cmdheight'` is zero and a float

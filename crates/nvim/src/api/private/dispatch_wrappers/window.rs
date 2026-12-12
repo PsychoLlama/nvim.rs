@@ -7,6 +7,31 @@
 
 use super::*;
 
+/// The msgpack-RPC dispatch wrapper for `nvim__win_is_bottom`.
+///
+/// Decodes the argument array against the signature, answers `Err` if
+/// the arity or a type is wrong, and encodes the answer as an
+/// `Object`.
+// `handle_nvim__win_is_bottom` is derived from an API method's own name.
+#[allow(non_snake_case)]
+pub fn handle_nvim__win_is_bottom(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
+    let mut args = args;
+    log_invoke(
+        c"handle_nvim__win_is_bottom",
+        c"nvim__win_is_bottom",
+        line!(),
+        channel_id,
+    );
+    if args.len() != 1 {
+        return Err(wrong_arity(1, args.len()));
+    }
+    let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_WINDOW) else {
+        return Err(wrong_type(1, c"nvim__win_is_bottom", c"Window"));
+    };
+    let rv = nvim__win_is_bottom(arg_1)?;
+    Ok(Object::Boolean(rv))
+}
+
 /// The msgpack-RPC dispatch wrapper for `nvim_win_close`.
 ///
 /// Decodes the argument array against the signature, answers `Err` if
@@ -29,8 +54,8 @@ pub fn handle_nvim_win_close(channel_id: uint64_t, args: Array) -> Result<Object
     let Some(arg_2) = as_boolean(args[1].take()) else {
         return Err(wrong_type(2, c"nvim_win_close", c"Boolean"));
     };
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     nvim_win_close(arg_1, arg_2)?;
     Ok(Object::Nil)
@@ -267,8 +292,8 @@ pub fn handle_nvim_win_hide(channel_id: uint64_t, args: Array) -> Result<Object,
     let Some(arg_1) = as_handle(args[0].take(), OBJECT_TYPE_WINDOW) else {
         return Err(wrong_type(1, c"nvim_win_hide", c"Window"));
     };
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     nvim_win_hide(arg_1)?;
     Ok(Object::Nil)
@@ -359,8 +384,8 @@ pub fn handle_nvim_win_set_buf(channel_id: uint64_t, args: Array) -> Result<Obje
     let Some(arg_2) = as_handle(args[1].take(), OBJECT_TYPE_BUFFER) else {
         return Err(wrong_type(2, c"nvim_win_set_buf", c"Buffer"));
     };
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     nvim_win_set_buf(arg_1, arg_2)?;
     Ok(Object::Nil)

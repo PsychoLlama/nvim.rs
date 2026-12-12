@@ -5,14 +5,14 @@
 //! in `globals.h`, but every one of them is a node of the tree [`winlayer`]
 //! wraps: the doubly-linked window list (`FIRSTWIN`/`lastwin`), the buffer
 //! list (`FIRSTBUF`/`LASTBUF`), the tabpage list (`FIRST_TABPAGE`), the frame
-//! tree's root (`topframe`), and the `cur*` cursors into all three. The
-//! command-line window's saved graph (`cmdwin_*`) belongs with them: it is a
-//! second, temporary editor tree that the first one is swapped out for.
+//! tree's root (`topframe`), and the `cur*` cursors into all three. Which
+//! buffer is the command-line window's (`CMDWIN_BUF`) is recorded beside
+//! them.
 //!
 //! Which one is current is a [`WinId`]/[`BufId`]/[`TabId`], like the list
 //! heads: [`CURRENT_WIN`] and its two siblings are the truth, and the raw
 //! `curwin`/`CURBUF`/`CURTAB` beside them are mirrors the same setters
-//! `prevwin`, `LASTUSED_TABPAGE` and the `cmdwin_*` block are ids too, and
+//! `prevwin`, `LASTUSED_TABPAGE` and `CMDWIN_BUF` are ids too, and
 //! for the same reason the list heads are: each one is read *after* a call
 //! that may have freed what it names, and a stale id answers `None` where a
 //! stale address answers with whatever the allocator has put there since.
@@ -34,7 +34,7 @@ use crate::memline::state::MemLine;
 use crate::memory::XString;
 use crate::optionstr::BUF_STRING_OPTIONS;
 use crate::registry::id_map;
-use crate::types::{BufName, Buffer, Handle, Key, Tabpage, Window};
+use crate::types::{BufName, Buffer, Handle, Tabpage, Window};
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use slot::{Parked, Pooled, SlotBox};
@@ -67,17 +67,15 @@ pub(crate) static LASTBUF: GlobalCell<Option<BufId>> = GlobalCell::new(None);
 pub(super) static CURBUF: GlobalCell<*mut Buffer> =
     GlobalCell::new(::core::ptr::null_mut::<Buffer>());
 /// The command-line window's type: the first character of the line it
-/// edits (`:`, `/`, `?`, ...), 0 when there is no such window.
+/// edits (`:`, `/`, `?`), 0 when there is no such window. Set, with
+/// [`CMDWIN_BUF`], by `nvim__cmdwin_set` from `vim._core.cmdwin`.
 pub(crate) static CMDWIN_TYPE: GlobalCell<u8> = GlobalCell::new(0);
-pub(crate) static CMDWIN_RESULT: GlobalCell<Key> = GlobalCell::new(Key::NUL);
-pub(crate) static CMDWIN_LEVEL: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
+/// The command-line window's buffer, `None` when there is no such window.
 pub(crate) static CMDWIN_BUF: GlobalCell<Option<BufId>> = GlobalCell::new(None);
-pub(crate) static CMDWIN_WIN: GlobalCell<Option<WinId>> = GlobalCell::new(None);
-pub(crate) static CMDWIN_OLD_CURWIN: GlobalCell<Option<WinId>> = GlobalCell::new(None);
 pub(crate) static CMDLINE_WIN: GlobalCell<Option<WinId>> = GlobalCell::new(None);
 
 /// Columns of window `window` that are not text -- the 'number' /
-/// 'statuscolumn' column, the command-line window's marker, the fold column
+/// 'statuscolumn' column, the fold column
 /// and the sign column.
 ///
 /// Here rather than in `move`, where its body is, for the same reason

@@ -363,7 +363,7 @@ pub(crate) fn ins_compl_stop(c: Key, prev_mode: CtrlXMode, mut retval: bool) -> 
     COMPL_NUM_BESTS.set(0);
     COMPL_INS_END_COL.set(ColNr::ZERO);
 
-    if c == Key::CTRL_C && CMDWIN_TYPE.get() != 0 {
+    if c == Key::CTRL_C && buf_is_cmdwin(current_buf()) {
         // Avoid the popup menu remaining displayed when leaving the
         // command line window.
         let _ = update_screen();

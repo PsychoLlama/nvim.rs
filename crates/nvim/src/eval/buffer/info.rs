@@ -42,10 +42,7 @@ fn get_buffer_info(buffer: Buf) -> DictRef {
         c"hidden",
         VarNumber::from(buffer.ml().ml_mfp.is_some() && buffer.b_nwindows() == 0),
     );
-    nr(
-        c"command",
-        VarNumber::from(CMDWIN_BUF.get() == Some(buffer.id())),
-    );
+    nr(c"command", VarNumber::from(buf_is_cmdwin(Some(buffer))));
     // The buffer's own `b:` scope; the answer takes a reference.
     let vars = buffer.read().b_bufvar.di_tv.dict_handle();
     let _ = dict.edit().add_dict(b"variables", vars);

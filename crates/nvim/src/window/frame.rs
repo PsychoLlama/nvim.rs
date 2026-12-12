@@ -401,9 +401,12 @@ pub(crate) fn alt_tab_page() -> TabPage {
     }
 }
 
-/// Whether `window` is along the bottom of the screen: no frame below it, all the
-/// way up to the top frame.
+/// Whether `window` is along the bottom of its tab page: no frame below it,
+/// all the way up to the top frame. False for a float, which is in no frame.
 pub(crate) fn is_bottom_window(window: Win) -> bool {
+    if window.w_floating() {
+        return false;
+    }
     let mut frp = window.frame();
     while let Some(parent) = frp.parent() {
         if c_int::from(parent.fr_layout()) == FR_COL && frp.next().is_some() {

@@ -53,7 +53,7 @@ use crate::ui::state::UI_MULTIGRID;
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::ui_has;
 use crate::winfloat::{WIN_CONFIG_INIT, win_new_float};
-use crate::winlayer::graph::{CMDWIN_TYPE, FIRSTWIN, LASTWIN};
+use crate::winlayer::graph::{FIRSTWIN, LASTWIN};
 
 // The letters CTRL-W dispatches on, beside the control characters
 // (`Key::CTRL_*`) and the named keys that do the same.
@@ -112,11 +112,6 @@ fn window_command(nchar: Key, prenum: c_int, xchar: Key) {
         beep();
         return;
     };
-    // The cmdline window forbids most of these; the rest simply do not ask.
-    if command.refused_in_cmdwin() && CMDWIN_TYPE.get() != 0 {
-        err(WinError::CmdWin);
-        return;
-    }
     if command.ends_visual() {
         reset_visual_and_resel();
     }
@@ -316,27 +311,6 @@ impl WindowCommand {
             KeyKind::Char(EXTENDED | Key::CTRL_G) => WindowCommand::Extended,
             _ => return None,
         })
-    }
-
-    /// Whether the cmdline window refuses the command (`E11`).
-    fn refused_in_cmdwin(self) -> bool {
-        !matches!(
-            self,
-            WindowCommand::Quit
-                | WindowCommand::Close
-                | WindowCommand::GotoPreview
-                | WindowCommand::Top
-                | WindowCommand::Bottom
-                | WindowCommand::LastUsed
-                | WindowCommand::Equalise
-                | WindowCommand::Taller
-                | WindowCommand::Shorter
-                | WindowCommand::SetHeight
-                | WindowCommand::Wider
-                | WindowCommand::Narrower
-                | WindowCommand::SetWidth
-                | WindowCommand::QuickfixView
-        )
     }
 
     /// Whether the command stops Visual mode before it runs.
@@ -805,13 +779,8 @@ mod tests {
     }
 
     #[test]
-    fn closing_and_resizing_work_in_the_cmdline_window() {
-        assert!(!WindowCommand::Quit.refused_in_cmdwin());
-        assert!(!WindowCommand::SetHeight.refused_in_cmdwin());
-        assert!(WindowCommand::Split.refused_in_cmdwin());
-        assert!(WindowCommand::Down.refused_in_cmdwin());
-        // `:quit` ends Visual mode though the cmdline window allows it;
-        // moving between windows does neither.
+    fn which_commands_end_visual_mode() {
+        // `:quit` ends Visual mode; moving between windows does not.
         assert!(WindowCommand::Quit.ends_visual());
         assert!(!WindowCommand::Down.ends_visual());
         assert!(!WindowCommand::TagPreview.ends_visual());

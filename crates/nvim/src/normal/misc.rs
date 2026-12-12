@@ -9,16 +9,17 @@ use crate::normal::defs::MotionType;
 use crate::types::{Handle, Key, LineNr};
 use crate::winlayer::{Buf, Win, windows};
 
+use crate::buffer::{buf_is_cmdwin, current_buf};
 use crate::buffer::{buflist_getfile, fileinfo};
 use crate::cursor::check_cursor_col;
 use crate::drawscreen::state::{CLEAR_CMDLINE, MODE_DISPLAYED, REDRAW_MODE};
 use crate::drawscreen::{UPD_CLEAR, UPD_INVERTED, redraw_curbuf_later, redraw_later, showmode};
 use crate::eval::gc::MAY_GARBAGE_COLLECT;
-use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline, do_cmdline_cmd};
+use crate::ex_getln::cmdwin_do_action;
 use crate::ex_getln::compute_cmdrow;
 use crate::help::open_help;
-use crate::input::state::{KEY_TYPED, TYPEBUF_WAS_EMPTY};
+use crate::input::state::KEY_TYPED;
 use crate::input::{
     map_execute_lua, paste_repeat, stuff_readbuf, stuff_readbuf_char, stuff_readbuf_number,
 };
@@ -39,7 +40,6 @@ use crate::syntax::{cur_syn_block, syn_stack_free_all};
 use crate::ui::vim_beep;
 use crate::undo::any_buf_is_changed;
 use crate::window::do_window;
-use crate::winlayer::graph::{CMDWIN_RESULT, CMDWIN_TYPE};
 use core::ffi::c_uint;
 
 /// A key the command loop must swallow without doing anything: it marks the
@@ -218,9 +218,6 @@ pub(crate) fn nv_normal(cmd_arg: &mut CmdArg) {
         CLEAR_CMDLINE.set(true);
     }
     RESTART_EDIT.set(Key::NUL);
-    if CMDWIN_TYPE.get() != 0 {
-        CMDWIN_RESULT.set(Key::CTRL_C);
-    }
     if visual_active() {
         end_visual_mode();
         redraw_curbuf_later(UPD_INVERTED);
@@ -236,8 +233,13 @@ pub(crate) fn nv_esc(cmd_arg: &mut CmdArg) {
         && cmd_arg.opcount == 0
         && cmd_arg.count0 == 0
         && cmd_arg.op().regname().is_unnamed();
-    if cmd_arg.arg != 0 {
-        if RESTART_EDIT.get().is_nul() && CMDWIN_TYPE.get() == 0 && !visual_active() && no_reason {
+    // CTRL-C in the command-line window closes it and puts its line back on
+    // the command line.
+    let cmdwin_cancel = cmd_arg.arg != 0 && buf_is_cmdwin(current_buf());
+    if cmdwin_cancel {
+        cmdwin_do_action("cancel");
+    } else if cmd_arg.arg != 0 {
+        if RESTART_EDIT.get().is_nul() && !visual_active() && no_reason {
             let hint = if any_buf_is_changed() {
                 c"Type  :qa!  and press <Enter> to abandon all changes and exit Nvim"
             } else {
@@ -249,22 +251,13 @@ pub(crate) fn nv_esc(cmd_arg: &mut CmdArg) {
             REDRAW_MODE.set(true);
         }
         RESTART_EDIT.set(Key::NUL);
-        if CMDWIN_TYPE.get() != 0 {
-            CMDWIN_RESULT.set(Key::from(SpecialKey::Ignore));
-            return;
-        }
-    } else if CMDWIN_TYPE.get() != 0 && EX_NORMAL_BUSY.get() != 0 && TYPEBUF_WAS_EMPTY.get() {
-        // `:normal` in the command-line window ran out of keys: leave the
-        // window open rather than acting on the <Esc> it synthesised.
-        CMDWIN_RESULT.set(Key::from(SpecialKey::Ignore));
-        return;
     }
     if visual_active() {
         end_visual_mode();
         check_cursor_col(Win::current());
         Win::current().set_w_set_curswant(true);
         redraw_curbuf_later(UPD_INVERTED);
-    } else if no_reason {
+    } else if no_reason && !cmdwin_cancel {
         vim_beep(OPT_BO_FLAG_ESC as c_uint);
     }
     clear_op(cmd_arg.op());

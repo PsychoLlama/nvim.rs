@@ -591,8 +591,8 @@ pub fn handle_nvim_buf_set_lines(channel_id: uint64_t, args: Array) -> Result<Ob
         return Err(wrong_type(4, c"nvim_buf_set_lines", c"Boolean"));
     };
     let arg_5 = args[4].take();
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     nvim_buf_set_lines(channel_id, arg_1, arg_2, arg_3, arg_4, arg_5)?;
     Ok(Object::Nil)
@@ -699,8 +699,8 @@ pub fn handle_nvim_buf_set_text(channel_id: uint64_t, args: Array) -> Result<Obj
         return Err(wrong_type(5, c"nvim_buf_set_text", c"Integer"));
     };
     let arg_6 = args[5].take();
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     nvim_buf_set_text(channel_id, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6)?;
     Ok(Object::Nil)

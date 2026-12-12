@@ -108,8 +108,8 @@ use crate::api::ui::{
     nvim_ui_set_focus, nvim_ui_set_option, nvim_ui_try_resize, nvim_ui_try_resize_grid, ui_attach,
 };
 use crate::api::vim::{
-    nvim__complete_set, nvim__exec_lua_fast, nvim__get_lib_dir, nvim__get_runtime, nvim__id,
-    nvim__id_array, nvim__id_dict, nvim__id_float, nvim__inspect_cell,
+    nvim__cmdwin_set, nvim__complete_set, nvim__exec_lua_fast, nvim__get_lib_dir,
+    nvim__get_runtime, nvim__id, nvim__id_array, nvim__id_dict, nvim__id_float, nvim__inspect_cell,
     nvim__invalidate_glyph_cache, nvim__panic, nvim__redraw, nvim__runtime_inspect,
     nvim__screenshot, nvim__stats, nvim__unpack, nvim_chan_send, nvim_chan_set, nvim_create_buf,
     nvim_del_current_line, nvim_del_keymap, nvim_del_mark, nvim_del_var, nvim_echo,
@@ -131,18 +131,16 @@ use crate::api::vimscript::{
 };
 use crate::api::win_config::{nvim_open_win, nvim_win_get_config, nvim_win_set_config};
 use crate::api::window::{
-    nvim_win_close, nvim_win_del_var, nvim_win_get_buf, nvim_win_get_cursor, nvim_win_get_height,
-    nvim_win_get_number, nvim_win_get_position, nvim_win_get_tabpage, nvim_win_get_var,
-    nvim_win_get_width, nvim_win_hide, nvim_win_is_valid, nvim_win_resize, nvim_win_set_buf,
-    nvim_win_set_cursor, nvim_win_set_hl_ns, nvim_win_set_var, nvim_win_text_height,
+    nvim__win_is_bottom, nvim_win_close, nvim_win_del_var, nvim_win_get_buf, nvim_win_get_cursor,
+    nvim_win_get_height, nvim_win_get_number, nvim_win_get_position, nvim_win_get_tabpage,
+    nvim_win_get_var, nvim_win_get_width, nvim_win_hide, nvim_win_is_valid, nvim_win_resize,
+    nvim_win_set_buf, nvim_win_set_cursor, nvim_win_set_hl_ns, nvim_win_set_var,
+    nvim_win_text_height,
 };
 use crate::api_error;
-use crate::ex_docmd::expr_map_locked;
 use crate::ex_getln::{get_text_locked_msg, text_locked};
-use crate::guard::TEXTLOCK;
 use crate::log::LOGLVL_DBG;
 use crate::log::logmsg;
-use crate::message::E_TEXTLOCK;
 use crate::message_fmt::msg_cstr;
 use crate::os::libc::uint64_t;
 use crate::types::ERROR_TYPE_EXCEPTION;
@@ -300,10 +298,4 @@ fn wrong_arity_range(min: usize, max: usize, got: usize) -> Error {
 /// Refuses a call made while the text is locked.
 fn text_locked_error() -> Error {
     Error::from_message(ERROR_TYPE_EXCEPTION, get_text_locked_msg())
-}
-
-/// Refuses a call made from an expression mapping, which the cmdline window
-/// alone would have allowed.
-fn expr_map_locked_error() -> Error {
-    Error::from_message(ERROR_TYPE_EXCEPTION, E_TEXTLOCK)
 }

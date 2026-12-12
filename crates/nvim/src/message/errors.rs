@@ -363,8 +363,6 @@ pub fn give_warning(message: &CStr, hl: bool, hist: bool) {
 pub(crate) static E_API_SPAWN_FAILED: &CStr = c"E903: Could not spawn API job";
 pub(crate) static E_ARGREQ: &CStr = c"E471: Argument required";
 pub(crate) static E_BACKSLASH: &CStr = c"E10: \\ should be followed by /, ? or &";
-pub(crate) static E_CMDWIN: &CStr =
-    c"E11: Invalid in command-line window; <CR> executes, CTRL-C quits";
 pub(crate) static E_CURDIR: &CStr =
     c"E12: Command not allowed in secure mode in current dir or tag search";
 pub(crate) static E_COMMAND_TOO_RECURSIVE: &CStr = c"E169: Command too recursive";

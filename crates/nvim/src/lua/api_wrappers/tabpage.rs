@@ -10,8 +10,8 @@ use super::*;
 /// The Lua binding for `nvim_open_tabpage`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_open_tabpage(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let mut arg_3 = KeyDict_tabpage_config::default();
     pop_keydict(stack, &mut arg_3, blame)?;

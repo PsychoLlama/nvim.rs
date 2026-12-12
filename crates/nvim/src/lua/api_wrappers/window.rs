@@ -7,6 +7,21 @@
 
 use super::*;
 
+/// The Lua binding for `nvim__win_is_bottom`: pop the arguments, call the API
+/// function, hand the result back.
+// `convert_nvim__win_is_bottom` is derived from an API method's own name.
+#[allow(non_snake_case)]
+pub(super) fn convert_nvim__win_is_bottom(
+    stack: &mut Stack,
+    blame: &mut Blame,
+) -> Result<(), Error> {
+    let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
+    let _active = ActiveState::enter(stack);
+    let ret = nvim__win_is_bottom(arg_1)?;
+    push_boolean(stack, ret);
+    Ok(())
+}
+
 /// The Lua binding for `nvim_win_call`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_win_call(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
@@ -20,8 +35,8 @@ pub(super) fn convert_nvim_win_call(stack: &mut Stack, blame: &mut Blame) -> Res
 /// The Lua binding for `nvim_win_close`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_win_close(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let arg_2 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"force"))?;
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
@@ -142,8 +157,8 @@ pub(super) fn convert_nvim_win_get_width(
 /// The Lua binding for `nvim_win_hide`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_win_hide(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;
     let _active = ActiveState::enter(stack);
@@ -179,8 +194,8 @@ pub(super) fn convert_nvim_win_resize(stack: &mut Stack, blame: &mut Blame) -> R
 /// The Lua binding for `nvim_win_set_buf`: pop the arguments, call the API
 /// function, hand the result back.
 pub(super) fn convert_nvim_win_set_buf(stack: &mut Stack, blame: &mut Blame) -> Result<(), Error> {
-    if TEXTLOCK.get() != 0 || expr_map_locked() {
-        return Err(expr_map_locked_error());
+    if text_locked() {
+        return Err(text_locked_error());
     }
     let arg_2 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
     let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"win"))?;

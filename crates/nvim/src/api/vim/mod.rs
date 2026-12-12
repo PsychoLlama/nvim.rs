@@ -68,7 +68,6 @@ use crate::mark::mark_get_global;
 use crate::mbyte::c_cluster_schar;
 use crate::memline::ml_open;
 use crate::memory::ARENA_ALLOC_COUNT;
-use crate::message::E_CMDWIN;
 use crate::message::MessageData;
 use crate::message::state::{
     DID_EMSG, LINES_LEFT, MSG_DIDANY, MSG_NO_MORE, MSG_SCROLL, NEED_WAIT_RETURN,
@@ -112,7 +111,7 @@ use crate::types::{
 use crate::ui::state::COLUMNS;
 use crate::ui::{ui_array, ui_call_screenshot, ui_flush};
 use crate::window::{goto_tabpage_tp, goto_tabpage_win, win_find_tabpage};
-use crate::winlayer::graph::CMDWIN_BUF;
+use crate::winlayer::graph::{CMDWIN_BUF, CMDWIN_TYPE};
 use luajit::ffi::LUA_NOREF;
 
 // The carve of the transpiled module; see each child's docs.

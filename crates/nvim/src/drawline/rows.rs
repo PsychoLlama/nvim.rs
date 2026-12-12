@@ -37,14 +37,6 @@ impl Cells {
         }
         debug_assert!(wlv.off == 0);
 
-        if CMDWIN_WIN.get() == Some(window.id()) {
-            wlv.draw_col_fill(
-                schar_from_ascii(CMDWIN_TYPE.get()),
-                1,
-                win_hl_attr(window, HLF_AT),
-            );
-        }
-
         if wlv.filler_todo > 0 {
             // How many of the filler rows still to draw are virtual lines
             // rather than diff filler: the virtual ones come last.

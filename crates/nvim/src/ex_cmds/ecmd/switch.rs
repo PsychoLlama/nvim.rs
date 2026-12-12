@@ -46,7 +46,6 @@ use crate::semsg;
 use crate::terminal::buf_terminal_running;
 use crate::types::{CmdModFlags, LineNr};
 use crate::undo::u_sync;
-use crate::winlayer::graph::{CMDWIN_BUF, CMDWIN_OLD_CURWIN, CMDWIN_TYPE, CMDWIN_WIN};
 use crate::winlayer::{Buf, Win};
 
 /// What the "edit another file" stage decided.
@@ -191,19 +190,6 @@ fn leave_for_buffer(
     state: &mut Ecmd,
 ) -> Switch {
     let flags = args.flags;
-    // Should only be possible to get here if the cmdwin is closed, or if it's
-    // opening and its buffer hasn't been set yet (the new buffer is for it).
-    debug_assert!(CMDWIN_BUF.get().is_none(), "cmdwin_buf == NULL");
-
-    let save_cmdwin_type = CMDWIN_TYPE.get();
-    let save_cmdwin_win = CMDWIN_WIN.get();
-    let save_cmdwin_old_curwin = CMDWIN_OLD_CURWIN.get();
-
-    // BufLeave applies to the old buffer.
-    CMDWIN_TYPE.set(0);
-    CMDWIN_WIN.set(None);
-    CMDWIN_OLD_CURWIN.set(None);
-
     // Be careful: the autocommands may delete any buffer and change the
     // current buffer.
     // - If the buffer we are going to edit is deleted, give up.
@@ -219,10 +205,6 @@ fn leave_for_buffer(
     let save_au_new_curbuf = AU_NEW_CURBUF.get();
     AU_NEW_CURBUF.set(BufRef::of(buffer).record());
     buf_autocmd(AutoEvent::BufLeave, Buf::current());
-
-    CMDWIN_TYPE.set(save_cmdwin_type);
-    CMDWIN_WIN.set(save_cmdwin_win);
-    CMDWIN_OLD_CURWIN.set(save_cmdwin_old_curwin);
 
     if !au_new_curbuf_valid() {
         // New buffer has been deleted.

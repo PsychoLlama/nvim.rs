@@ -105,21 +105,22 @@ use crate::api::tabpage::{
 };
 use crate::api::ui::nvim_ui_send;
 use crate::api::vim::{
-    nvim__complete_set, nvim__get_lib_dir, nvim__get_runtime, nvim__id, nvim__id_array,
-    nvim__id_dict, nvim__id_float, nvim__inspect_cell, nvim__invalidate_glyph_cache, nvim__panic,
-    nvim__redraw, nvim__runtime_inspect, nvim__screenshot, nvim__stats, nvim__unpack,
-    nvim_chan_send, nvim_chan_set, nvim_create_buf, nvim_del_current_line, nvim_del_keymap,
-    nvim_del_mark, nvim_del_var, nvim_echo, nvim_eval_statusline, nvim_feedkeys,
-    nvim_get_chan_info, nvim_get_color_by_name, nvim_get_color_map, nvim_get_context,
-    nvim_get_current_buf, nvim_get_current_line, nvim_get_current_tabpage, nvim_get_current_win,
-    nvim_get_hl, nvim_get_hl_id_by_name, nvim_get_hl_ns, nvim_get_keymap, nvim_get_mark,
-    nvim_get_mode, nvim_get_proc, nvim_get_proc_children, nvim_get_runtime_file, nvim_get_var,
-    nvim_get_vvar, nvim_input, nvim_input_mouse, nvim_list_bufs, nvim_list_chans,
-    nvim_list_runtime_paths, nvim_list_tabpages, nvim_list_uis, nvim_list_wins, nvim_load_context,
-    nvim_open_term, nvim_paste, nvim_put, nvim_replace_termcodes, nvim_select_popupmenu_item,
-    nvim_set_current_buf, nvim_set_current_dir, nvim_set_current_line, nvim_set_current_tabpage,
-    nvim_set_current_win, nvim_set_hl, nvim_set_hl_ns, nvim_set_hl_ns_fast, nvim_set_keymap,
-    nvim_set_var, nvim_set_vvar, nvim_strwidth,
+    nvim__cmdwin_set, nvim__complete_set, nvim__get_lib_dir, nvim__get_runtime, nvim__id,
+    nvim__id_array, nvim__id_dict, nvim__id_float, nvim__inspect_cell,
+    nvim__invalidate_glyph_cache, nvim__panic, nvim__redraw, nvim__runtime_inspect,
+    nvim__screenshot, nvim__stats, nvim__unpack, nvim_chan_send, nvim_chan_set, nvim_create_buf,
+    nvim_del_current_line, nvim_del_keymap, nvim_del_mark, nvim_del_var, nvim_echo,
+    nvim_eval_statusline, nvim_feedkeys, nvim_get_chan_info, nvim_get_color_by_name,
+    nvim_get_color_map, nvim_get_context, nvim_get_current_buf, nvim_get_current_line,
+    nvim_get_current_tabpage, nvim_get_current_win, nvim_get_hl, nvim_get_hl_id_by_name,
+    nvim_get_hl_ns, nvim_get_keymap, nvim_get_mark, nvim_get_mode, nvim_get_proc,
+    nvim_get_proc_children, nvim_get_runtime_file, nvim_get_var, nvim_get_vvar, nvim_input,
+    nvim_input_mouse, nvim_list_bufs, nvim_list_chans, nvim_list_runtime_paths, nvim_list_tabpages,
+    nvim_list_uis, nvim_list_wins, nvim_load_context, nvim_open_term, nvim_paste, nvim_put,
+    nvim_replace_termcodes, nvim_select_popupmenu_item, nvim_set_current_buf, nvim_set_current_dir,
+    nvim_set_current_line, nvim_set_current_tabpage, nvim_set_current_win, nvim_set_hl,
+    nvim_set_hl_ns, nvim_set_hl_ns_fast, nvim_set_keymap, nvim_set_var, nvim_set_vvar,
+    nvim_strwidth,
 };
 use crate::api::vimscript::{
     nvim_call_dict_function, nvim_call_function, nvim_command, nvim_eval, nvim_exec2,
@@ -127,18 +128,14 @@ use crate::api::vimscript::{
 };
 use crate::api::win_config::{nvim_open_win, nvim_win_get_config, nvim_win_set_config};
 use crate::api::window::{
-    nvim_win_call, nvim_win_close, nvim_win_del_var, nvim_win_get_buf, nvim_win_get_cursor,
-    nvim_win_get_height, nvim_win_get_number, nvim_win_get_position, nvim_win_get_tabpage,
-    nvim_win_get_var, nvim_win_get_width, nvim_win_hide, nvim_win_is_valid, nvim_win_resize,
-    nvim_win_set_buf, nvim_win_set_cursor, nvim_win_set_hl_ns, nvim_win_set_var,
+    nvim__win_is_bottom, nvim_win_call, nvim_win_close, nvim_win_del_var, nvim_win_get_buf,
+    nvim_win_get_cursor, nvim_win_get_height, nvim_win_get_number, nvim_win_get_position,
+    nvim_win_get_tabpage, nvim_win_get_var, nvim_win_get_width, nvim_win_hide, nvim_win_is_valid,
+    nvim_win_resize, nvim_win_set_buf, nvim_win_set_cursor, nvim_win_set_hl_ns, nvim_win_set_var,
     nvim_win_text_height,
 };
-use crate::ex_docmd::expr_map_locked;
 use crate::ex_getln::text_locked;
-use crate::guard::TEXTLOCK;
-use crate::lua::converter::binding::{
-    Binding, Blame, PUSH, PUSH_SPECIAL, expr_map_locked_error, text_locked_error,
-};
+use crate::lua::converter::binding::{Binding, Blame, PUSH, PUSH_SPECIAL, text_locked_error};
 use crate::lua::converter::{
     pop_array, pop_boolean, pop_dict, pop_float, pop_handle, pop_integer, pop_keydict, pop_object,
     pop_string, push_array, push_boolean, push_dict, push_float, push_handle, push_integer,

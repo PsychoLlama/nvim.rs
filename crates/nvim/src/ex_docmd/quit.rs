@@ -41,12 +41,10 @@ use crate::ex_docmd::argopt::get_tabpage_arg;
 use crate::ex_docmd::{EXIT_FAILURE, cmdmod_has};
 
 use crate::input::beep_flush;
-use crate::keycodes::SpecialKey;
 use crate::message::E_AUTOCMD_CLOSE;
 use crate::option::vars::{p_awa, p_confirm, p_write};
 use crate::startup::EXITING;
-use crate::types::Key;
-use crate::winlayer::graph::{CMDWIN_RESULT, CMDWIN_TYPE, FIRSTWIN, LASTWIN, TOPFRAME};
+use crate::winlayer::graph::{FIRSTWIN, LASTWIN, TOPFRAME};
 
 use crate::message::msg;
 
@@ -140,11 +138,6 @@ fn quit_was_cancelled(window: WinId, buf: impl FnOnce() -> Buf) -> bool {
 
 /// `:quit`.
 pub(crate) fn ex_quit(excmd: &mut ExArg) {
-    if CMDWIN_TYPE.get() != 0 {
-        // In the command-line window, `:q` closes that instead.
-        CMDWIN_RESULT.set(Key::CTRL_C);
-        return;
-    }
     if text_locked() {
         text_locked_msg();
         return;
@@ -229,14 +222,6 @@ pub(crate) fn ex_cquit(excmd: &mut ExArg) {
 /// The checks `:qall`, `:xall` and `:wqall` share before any of them
 /// starts writing.
 pub fn before_quit_all(excmd: &mut ExArg) -> Result<(), Failed> {
-    if CMDWIN_TYPE.get() != 0 {
-        CMDWIN_RESULT.set(Key::from(if excmd.forceit {
-            SpecialKey::Xf1
-        } else {
-            SpecialKey::Xf2
-        }));
-        return Err(Failed);
-    }
     if text_locked() {
         text_locked_msg();
         return Err(Failed);
@@ -262,10 +247,6 @@ pub(crate) fn ex_quitall(excmd: &mut ExArg) {
 
 /// `:close`.
 pub(crate) fn ex_close(excmd: &mut ExArg) {
-    if CMDWIN_TYPE.get() != 0 {
-        CMDWIN_RESULT.set(Key::CTRL_C);
-        return;
-    }
     if text_locked() || curbuf_locked() {
         return;
     }
@@ -358,10 +339,6 @@ pub(crate) fn ex_win_close(forceit: c_int, win: Win, tabpage: Option<TabPage>) {
 
 /// `:tabclose`.
 pub(crate) fn ex_tabclose(excmd: &mut ExArg) {
-    if CMDWIN_TYPE.get() != 0 {
-        CMDWIN_RESULT.set(Key::from(SpecialKey::Ignore));
-        return;
-    }
     if only_tab() {
         emsg(gettext(c"E784: Cannot close last tab page"));
         return;
@@ -387,10 +364,6 @@ pub(crate) fn ex_tabclose(excmd: &mut ExArg) {
 
 /// `:tabonly`.
 pub(crate) fn ex_tabonly(excmd: &mut ExArg) {
-    if CMDWIN_TYPE.get() != 0 {
-        CMDWIN_RESULT.set(Key::from(SpecialKey::Ignore));
-        return;
-    }
     if only_tab() {
         msg(gettext(c"Already only one tab page"), 0);
         return;
@@ -564,10 +537,6 @@ pub(crate) fn ex_stop(excmd: &mut ExArg) {
 
 /// `:xit` and `:wq` — write, then quit.
 pub(crate) fn ex_exit(excmd: &mut ExArg) {
-    if CMDWIN_TYPE.get() != 0 {
-        CMDWIN_RESULT.set(Key::CTRL_C);
-        return;
-    }
     if text_locked() {
         text_locked_msg();
         return;
