@@ -72,7 +72,7 @@ fn a_string_value_drops_the_backslashes_that_escape_it() {
     fx.check("&statusline", "'one'");
     fx.check_error("set statusline=a b", "E518: Unknown option: b");
     fx.run("set statusline=");
-    fx.check("&statusline", "'%<%f %h%w%m%r %{% v:lua.require(''vim._core.util'').term_exitcode() %}%=%{% luaeval(''(package.loaded[''''vim.ui''''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''''''' '')%}%{% &showcmdloc == ''statusline'' ? ''%-10.S '' : '''' %}%{% exists(''b:keymap_name'') ? ''<''..b:keymap_name..''> '' : '''' %}%{% &busy > 0 ? ''◐ '' : '''' %}%{% luaeval(''(package.loaded[''''vim.diagnostic''''] and next(vim.diagnostic.count()) and vim.diagnostic.status() .. '''' '''') or '''''''' '') %}%{% &ruler ? ( &rulerformat == '''' ? ''%-14.(%l,%c%V%) %P'' : &rulerformat ) : '''' %}'");
+    fx.check("&statusline", "'%(%#(%#StatusLineRemote# @%.30(%{ v:lua.require(''vim._core.util'').remote_host() }%<%) %#) %)%<%f%( %h%w%m%r%{ v:lua.require(''vim._core.util'').term_exitcode() }%)%= %(%-10S %)%{ &busy > 0 ? ''◐\u{202f}'' : '''' }%(%{ luaeval(''(package.loaded[''''vim.ui''''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''''''' '')} %)%{% luaeval(''(package.loaded[''''vim.diagnostic''''] and next(vim.diagnostic.count(0)) and vim.diagnostic.status() .. '''' '''') or '''''''' '') %}%(%k %)%{% &ruler ? &rulerformat : '''' %}'");
     // `:set opt=a=b` is one value with an `=` in it.
     fx.run("set statusline=a=b");
     fx.check("&statusline", "'a=b'");
