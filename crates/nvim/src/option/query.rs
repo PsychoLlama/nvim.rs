@@ -28,7 +28,7 @@ use crate::memory::XString;
 use crate::option::defs::{BsFlag, CpoFlag, InvalidValue, OptVal, OptionSetFlags, ShmFlag};
 use crate::option::vars::{
     BKC_FLAGS, P_BS, P_CPO, P_FFS, P_SHM, P_SISO, P_SO, VE_FLAGS, p_magic, p_sh, p_siso, p_so,
-    p_wc, p_wcm,
+    p_sop, p_wc, p_wcm,
 };
 use crate::options::*;
 use crate::optionstr::OptStringRef;
@@ -535,6 +535,14 @@ pub(crate) fn get_scrolloff_value(window: Win) -> int64_t {
     }
     match window.wo_so() {
         local if local < 0 => p_so(),
+        local => local,
+    }
+}
+
+/// 'scrolloffpad' for a window, local where set.
+pub(crate) fn get_scrolloffpad_value(window: Win) -> int64_t {
+    match window.read().w_onebuf_opt.wo_sop {
+        -1 => p_sop(),
         local => local,
     }
 }

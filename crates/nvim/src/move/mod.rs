@@ -59,7 +59,9 @@ use crate::drawscreen::{
 use crate::fold::fold_adjust_cursor;
 use crate::normal::visual_active;
 use crate::option::defs::CpoFlag;
-use crate::option::{cpo_has, get_scrolloff_value, get_sidescrolloff_value};
+use crate::option::{
+    cpo_has, get_scrolloff_value, get_scrolloffpad_value, get_sidescrolloff_value,
+};
 use crate::options::{OPT_CULOPT_FLAG_SCREENLINE, OptCuloptFlags};
 use crate::optionstr::OptString;
 use crate::os::libc::int64_t;
@@ -250,6 +252,22 @@ impl Win {
     /// 'scrolloff' for this window, its window-local value preferred.
     pub(super) fn scrolloff(self) -> int64_t {
         get_scrolloff_value(self)
+    }
+
+    /// Whether 'scrolloffpad' may add to 'scrolloff': only for the automatic
+    /// correction that keeps the cursor visible. The value is a boolean for
+    /// now: 0 disables, anything above enables.
+    pub(super) fn use_scrolloffpad(self) -> bool {
+        self.scrolloff() > 0 && get_scrolloffpad_value(self) > 0
+    }
+
+    /// Whether there are too few buffer lines below `lnum` for `so` lines of
+    /// context, so that 'scrolloffpad' pads past the end of the buffer.
+    pub(super) fn scrolloffpad_eof_pressure(self, lnum: LineNr, so: int64_t) -> bool {
+        // Subtracting keeps a huge 'scrolloff' from overflowing `lnum + so`.
+        so > 0
+            && self.use_scrolloffpad()
+            && i64::from(lnum) > i64::from(self.buffer().line_count()) - so
     }
 
     /// 'sidescrolloff' for this window, its window-local value preferred.

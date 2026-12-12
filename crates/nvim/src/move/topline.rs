@@ -74,6 +74,7 @@ fn update_topline_win(win: Win) {
     if MOUSE_DRAGGING.get() > 0 {
         so.set(OptInt::from(MOUSE_DRAGGING.get() - 1));
     }
+    let eof_pressure = win.scrolloffpad_eof_pressure(win.cursor().lnum(), so.get());
 
     let old_topline = win.w_topline();
     let old_topfill = win.w_topfill();
@@ -102,7 +103,9 @@ fn update_topline_win(win: Win) {
         // Close, or a 'scrolljump' of half the window or more: put it near
         // the top, as scrolling down does.
         let min_scroll = arith::scrolljump_lines(p_sj(), win.w_view_height());
-        if n >= int64_t::from(halfheight) && min_scroll < halfheight {
+        if eof_pressure {
+            win.scroll_cursor_halfway(true, true);
+        } else if n >= int64_t::from(halfheight) && min_scroll < halfheight {
             win.scroll_cursor_halfway(false, false);
         } else {
             scroll_cursor_top(win, min_scroll, 0);
@@ -122,9 +125,9 @@ fn update_topline_win(win: Win) {
         if !win.w_valid().has(WinValid::BOTLINE_AP) {
             win.validate_botline();
         }
-        if win.w_botline() <= win.buffer().line_count() {
+        if win.w_botline() <= win.buffer().line_count() || win.use_scrolloffpad() {
             if win.cursor().lnum() < win.w_botline() {
-                check_botline = !enough_below(win, so.get());
+                check_botline = !enough_below(win, so.get(), eof_pressure);
             }
             if check_botline {
                 let n = if win.lines_concealed() {
@@ -133,13 +136,17 @@ fn update_topline_win(win: Win) {
                     (OptInt::from(win.cursor().lnum() - win.w_botline() + 1) + so.get()) as int64_t
                 };
                 if n <= int64_t::from(win.w_view_height() + 1) {
-                    scroll_cursor_bot(
-                        win,
-                        arith::scrolljump_lines(p_sj(), win.w_view_height()),
-                        false,
-                    );
+                    if eof_pressure {
+                        win.scroll_cursor_halfway(true, true);
+                    } else {
+                        scroll_cursor_bot(
+                            win,
+                            arith::scrolljump_lines(p_sj(), win.w_view_height()),
+                            false,
+                        );
+                    }
                 } else {
-                    win.scroll_cursor_halfway(false, false);
+                    win.scroll_cursor_halfway(eof_pressure, eof_pressure);
                 }
             }
         }
@@ -236,8 +243,10 @@ fn unconcealed_below(win: Win, so: OptInt) -> int64_t {
 }
 
 /// Whether there are already 'scrolloff' window lines below the cursor, so
-/// that nothing has to be scrolled.
-fn enough_below(win: Win, so: OptInt) -> bool {
+/// that nothing has to be scrolled. Under `eof_pressure` ('scrolloffpad'
+/// near the end of the buffer) the empty rows are not context, and the
+/// cursor is recentred however much there is.
+fn enough_below(win: Win, so: OptInt, eof_pressure: bool) -> bool {
     if i64::from(win.cursor().lnum()) < i64::from(win.w_botline()) - so && !win.lines_concealed() {
         return true;
     }
@@ -247,7 +256,8 @@ fn enough_below(win: Win, so: OptInt) -> bool {
         fill: 0,
         height: 0,
     };
-    let mut n = win.w_empty_rows() + win.w_filler_rows();
+    let empty_rows = if eof_pressure { 0 } else { win.w_empty_rows() };
+    let mut n = empty_rows + win.w_filler_rows();
     while loff.lnum < win.w_botline() && (loff.lnum + 1 < win.w_botline() || loff.fill == 0) {
         n += loff.height;
         if OptInt::from(n) >= so {
@@ -255,7 +265,7 @@ fn enough_below(win: Win, so: OptInt) -> bool {
         }
         botline_forw(win, &mut loff);
     }
-    OptInt::from(n) >= so
+    OptInt::from(n) >= so && !eof_pressure
 }
 
 /// Whether there are fewer than 'scrolloff' visible screen lines above the

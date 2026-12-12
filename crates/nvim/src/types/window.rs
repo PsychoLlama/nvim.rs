@@ -429,9 +429,6 @@ pub struct WinOpt {
     pub wo_siso: OptInt,
     pub wo_so: OptInt,
     /// 'scrolloffpad', -1 when the window follows the global value.
-    /// BRINGUP-STUB(d): stored and validated only; scrolling does not pad
-    /// past the end (move.c `use_scrolloffpad`, vim-patch 9.2.0356,
-    /// 8f1e14ffa2).
     pub wo_sop: OptInt,
     pub wo_winhl: Option<XString>,
     pub wo_lcs: Option<XString>,

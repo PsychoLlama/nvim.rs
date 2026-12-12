@@ -238,8 +238,9 @@ impl Win {
 
         // Scroll up when the cursor is a little off the bottom of the screen;
         // otherwise put it at half the screen.
+        let eof_pressure = self.scrolloffpad_eof_pressure(cursor_lnum, self.scrolloff());
         if line_count >= self.w_view_height() && line_count > min_scroll {
-            self.scroll_cursor_halfway(false, true);
+            self.scroll_cursor_halfway(eof_pressure, true);
         } else if line_count > 0 {
             if do_sms {
                 // TODO(vim):
