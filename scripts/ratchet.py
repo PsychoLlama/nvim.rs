@@ -2231,7 +2231,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/decoration/mod.rs::ShRedraw": "value",
     "crates/nvim/src/decoration/query.rs::VirtLineRef": "value",
     "crates/nvim/src/decoration/state.rs::HlSource": "value",
-    "crates/nvim/src/decoration/state.rs::DecorLists": "value",
+    "crates/nvim/src/decoration/state/reads.rs::DecorLists": "value",
     "crates/nvim/src/diff/mod.rs::DiffHunk": "value",
     "crates/nvim/src/digraph/mod.rs::Digraph": "value",
     "crates/nvim/src/eval/list/mod.rs::Item": "value",

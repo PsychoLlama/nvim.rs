@@ -157,6 +157,7 @@ nvim_buf_set_extmark since=7
 nvim_buf_del_extmark since=7
 nvim_buf_clear_namespace since=5
 nvim_set_decoration_provider lua_only since=7
+nvim__buf_set_conceal_provider lua_only since=-1
 nvim__buf_debug_extmarks since=-1
 nvim__ns_set since=-1
 nvim__ns_get since=-1

@@ -45,9 +45,9 @@
 #![forbid(unsafe_code)]
 
 use super::{
-    NO_ENTRY, SH_CONCEAL, SH_HL_EOL, SH_IS_SIGN, SH_SPELL_OFF, SH_SPELL_ON, SHUI_WATCHED,
-    SHUI_WATCHED_OVERLAY, VT_HIDE, VT_IS_LINES, decor_release_sh, decor_release_vt, ns_in_win,
-    sh_chain, virt_chain, with_decor_item, with_decor_virt,
+    NO_ENTRY, SH_CONCEAL, SH_CONCEAL_CONT, SH_CONCEAL_OFF, SH_HL_EOL, SH_IS_SIGN, SH_SPELL_OFF,
+    SH_SPELL_ON, SHUI_WATCHED, SHUI_WATCHED_OVERLAY, VT_HIDE, VT_IS_LINES, decor_release_sh,
+    decor_release_vt, ns_in_win, sh_chain, virt_chain, with_decor_item, with_decor_virt,
 };
 use crate::decoration::defs::{
     DecorHighlightInline, DecorInline, DecorPriority, DecorPriorityInternal, DecorRange,
@@ -88,8 +88,10 @@ static DECOR_STATE: GlobalCell<DecorState> = GlobalCell::new(DecorState {
     conceal: 0,
     conceal_char: 0,
     conceal_attr: 0,
+    conceal_slot_i: None,
     spell: Some(false),
     itr_valid: false,
+    conceal_only: false,
 });
 
 /// Runs `f` on the state. `f` must not run Lua or reach the state again.
@@ -304,7 +306,7 @@ pub fn decor_redraw_start(window: Win, top_row: c_int) -> bool {
     // highlight, which can run Lua.
     while let Some(pair) = with_state(|state| state.walk(buf).step_overlap()) {
         let m = pair.start;
-        if mt_invalid(m) || !mt_decor_any(m) {
+        if mt_invalid(m) || !mt_decor_any(m) || !ns_in_win(m.ns, window) {
             continue;
         }
         decor_range_add_from_inline(
@@ -357,6 +359,12 @@ pub fn decor_redraw_line(window: Win, row: c_int) {
         state.row = row;
         state.col_last = -1;
         state.eol_col = -1;
+        // Conceal is set per column by `decor_redraw_col`, and is absent on a
+        // line it is not called for.
+        state.conceal = 0;
+        state.conceal_slot_i = None;
+        state.conceal_char = 0;
+        state.conceal_attr = 0;
     });
 }
 
@@ -399,7 +407,13 @@ pub(crate) fn decor_range_add_from_inline(
         DecorInline::Ext(ext) => ext,
     };
 
-    for vt in virt_chain(ext.vt_idx) {
+    // Measuring conceal reads no virtual text.
+    let vt_idx = if read_state(|state| state.conceal_only) {
+        NO_ENTRY
+    } else {
+        ext.vt_idx
+    };
+    for vt in virt_chain(vt_idx) {
         decor_range_add_virt(start_row, start_col, end_row, end_col, vt, owned);
     }
 
@@ -567,7 +581,8 @@ fn add_sh(
     subpriority: DecorPriority,
 ) {
     let flags = sh.flags;
-    if flags & SH_IS_SIGN != 0 {
+    let conceal_only = read_state(|state| state.conceal_only);
+    if flags & SH_IS_SIGN != 0 || (conceal_only && flags & (SH_CONCEAL | SH_CONCEAL_OFF) == 0) {
         return;
     }
 
@@ -590,7 +605,9 @@ fn add_sh(
         draw_col: DRAW_COL_NEW,
     };
 
-    if sh.hl_id != 0 || sh.url != NO_ENTRY || flags & (SH_CONCEAL | SH_SPELL_ON | SH_SPELL_OFF) != 0
+    if sh.hl_id != 0
+        || sh.url != NO_ENTRY
+        || flags & (SH_CONCEAL_OFF | SH_CONCEAL | SH_SPELL_ON | SH_SPELL_OFF) != 0
     {
         if sh.hl_id != 0 {
             // Outside the state's borrow: this can run a provider's `hl_def`.
@@ -600,7 +617,7 @@ fn add_sh(
         with_state(|state| decor_range_insert(state, range.clone()));
     }
 
-    if flags & SHUI_WATCHED != 0 {
+    if flags & SHUI_WATCHED != 0 && !conceal_only {
         range.kind = DECOR_KIND_UI_WATCHED;
         range.data = DecorRange_data::UIWatched(DecorRange_data_ui {
             ns_id: ns,
@@ -674,7 +691,16 @@ pub fn decor_redraw_col_impl(
     max_col_last: c_int,
 ) -> c_int {
     let buf = window.buffer();
-    let row = read_state(|state| state.row);
+    let row = with_state(|state| {
+        if !state.itr_valid {
+            // A callback changed the marktree: resume after the marks already
+            // read (see `col_last`).
+            let (row, resume) = (state.row, state.col_last + 1);
+            state.walk(buf).seek(row, resume);
+            state.itr_valid = true;
+        }
+        state.row
+    });
     let mut col_last = max_col_last;
 
     loop {
@@ -768,6 +794,7 @@ fn columns_reached(
     let mut new_cur_end = 0;
     let mut attr = 0;
     let mut conceal = 0;
+    let mut conceal_slot_i = None;
     let mut conceal_char = 0;
     let mut conceal_attr = 0;
     let mut spell = None;
@@ -792,13 +819,24 @@ fn columns_reached(
                 let sh = r.data.highlight();
                 if sh.flags & SH_CONCEAL != 0 {
                     conceal = 1;
+                    // A stored (not ephemeral) mark reflows 'wrap'.
+                    if !r.owned {
+                        conceal_slot_i = Some(index);
+                    }
                     // The replacement character only shows at the very first
-                    // cell of the concealed range.
-                    if r.start_row == row && r.start_col == col {
+                    // cell of the concealed range, unless the range continues
+                    // an earlier one.
+                    if r.start_row == row && r.start_col == col && sh.flags & SH_CONCEAL_CONT == 0 {
                         conceal = 2;
                         conceal_char = sh.conceal_char;
                         col_last = col_last.min(r.start_col);
                         conceal_attr = r.attr_id;
+                    }
+                }
+                if sh.flags & SH_CONCEAL_OFF != 0 {
+                    conceal = 0;
+                    if !r.owned {
+                        conceal_slot_i = None;
                     }
                 }
                 if sh.flags & SH_SPELL_ON != 0 {
@@ -850,6 +888,7 @@ fn columns_reached(
 
     state.current = attr;
     state.conceal = conceal;
+    state.conceal_slot_i = conceal_slot_i;
     state.conceal_char = conceal_char;
     state.conceal_attr = conceal_attr;
     state.spell = spell;
@@ -893,80 +932,6 @@ pub fn decor_redraw_eol(window: Win, eol_attr: &mut c_int, eol_col: c_int) -> bo
     })
 }
 
-// ---------------------------------------------------------------------------
-// What the drawing code reads
-// ---------------------------------------------------------------------------
-
-/// Where the state stands, for the drawing code: the row it is on, the
-/// active list `ranges_i[..current_end]`, the later-starting list
-/// `ranges_i[future_begin..count]`, and the column the end-of-line virtual
-/// texts start at (-1 for none yet).
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct DecorLists {
-    pub(crate) row: c_int,
-    pub(crate) current_end: usize,
-    pub(crate) future_begin: usize,
-    pub(crate) count: usize,
-    pub(crate) eol_col: c_int,
-}
-
-/// A copy of where the state stands; see [`DecorLists`].
-#[inline]
-pub(crate) fn decor_lists() -> DecorLists {
-    read_state(|state| DecorLists {
-        row: state.row,
-        current_end: state.current_end,
-        future_begin: state.future_begin,
-        count: state.ranges_i.len(),
-        eol_col: state.eol_col,
-    })
-}
-
-/// Whether a range on the state's row draws inline virtual text at or
-/// after byte `v` and is not drawn yet — in the active list or among the
-/// ranges that start later.
-///
-/// The character loop asks this per character, so it is one borrow, and it
-/// reads the store only for a range that could answer yes.
-pub(crate) fn decor_inline_virt_from(v: isize) -> bool {
-    read_state(|state| {
-        let row = state.row;
-        let count = state.ranges_i.len();
-        let spans = [(0, state.current_end), (state.future_begin, count)];
-        spans.into_iter().any(|(from, to)| {
-            state.ranges_i[from..to].iter().any(|&slot| {
-                let DecorRangeSlot::Range(item) = &state.slots[slot] else {
-                    unreachable!("decor: a sorted index names a freed slot")
-                };
-                item.start_row == row
-                    && item.kind == DECOR_KIND_VIRT_TEXT
-                    && item.draw_col >= -1
-                    && item.start_col as isize >= v
-                    && with_decor_virt(item.data.virt(), |vt| {
-                        vt.pos == V_POS_INLINE && vt.width != 0
-                    })
-            })
-        })
-    })
-}
-
-/// Moves where the next end-of-line virtual text goes.
-#[inline]
-pub(crate) fn set_decor_eol_col(eol_col: c_int) {
-    with_state(|state| state.eol_col = eol_col);
-}
-
-/// What the last [`decor_redraw_col`] said about concealing: 0 not
-/// concealed, 1 concealed, 2 the first cell of a concealed range; with the
-/// replacement character and its attribute, for the first cell.
-#[inline]
-pub(crate) fn decor_conceal() -> (c_int, ScreenChar, c_int) {
-    read_state(|state| (state.conceal, state.conceal_char, state.conceal_attr))
-}
-
-/// What the last [`decor_redraw_col`] said about spell checking: forced on,
-/// forced off, or `None` for "as the window says".
-#[inline]
-pub(crate) fn decor_spell() -> Option<bool> {
-    read_state(|state| state.spell)
-}
+// What the drawing code reads.
+mod reads;
+pub(crate) use self::reads::*;

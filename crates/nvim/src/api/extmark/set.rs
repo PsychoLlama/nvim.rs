@@ -100,17 +100,35 @@ impl Decoration {
 
     /// The `conceal` and `conceal_lines` keys.
     fn conceal(&mut self, opts: &Opts) -> Result<(), Error> {
-        if let Some(conceal) = opts.conceal.as_ref() {
-            self.hl.flags |= SH_CONCEAL;
-            self.has_hl = true;
-            if !conceal.is_empty() {
-                let bytes = conceal.as_bytes();
-                let cluster = crate::mbyte::c_cluster_cells(bytes);
-                if !(cluster.value >= 0x20 && cluster.cells <= 2) {
-                    return Err(Error::validation(c"conceal char must be printable"));
-                }
-                self.hl.conceal_char = c_cluster_schar(bytes).0;
+        match opts.conceal.as_ref() {
+            None => {}
+            Some(Object::Boolean(on)) => {
+                self.has_hl = true;
+                self.hl.flags |= if *on { SH_CONCEAL } else { SH_CONCEAL_OFF };
             }
+            Some(Object::String(conceal)) => {
+                self.has_hl = true;
+                self.hl.flags |= SH_CONCEAL;
+                if !conceal.is_empty() {
+                    let bytes = conceal.as_bytes();
+                    let cluster = crate::mbyte::c_cluster_cells(bytes);
+                    if !(cluster.value >= 0x20 && cluster.cells <= 2) {
+                        return Err(Error::validation(c"conceal char must be printable"));
+                    }
+                    self.hl.conceal_char = c_cluster_schar(bytes).0;
+                }
+            }
+            Some(other) => {
+                let got = api_typename(other.kind());
+                return Err(err_expected(c"conceal", c"String or Boolean", Some(got)));
+            }
+        }
+        if opts._conceal_continuation.unwrap_or(false) {
+            if self.hl.flags & SH_CONCEAL == 0 {
+                let why = c"_conceal_continuation requires conceal";
+                return Err(Error::validation(why));
+            }
+            self.hl.flags |= SH_CONCEAL_CONT;
         }
         if let Some(conceal_lines) = opts.conceal_lines.as_ref() {
             self.hl.flags |= SH_CONCEAL_LINES;
@@ -377,6 +395,9 @@ impl Decoration {
                     decor_flags |= mark_tag::DECOR_HL;
                 }
             }
+        }
+        if self.hl.flags & SH_CONCEAL != 0 {
+            decor_flags |= mark_tag::DECOR_CONCEAL;
         }
         if self.hl.flags & SH_CONCEAL_LINES != 0 {
             decor_flags |= mark_tag::DECOR_CONCEAL_LINES;

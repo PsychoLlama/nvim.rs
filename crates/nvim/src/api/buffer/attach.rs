@@ -96,7 +96,7 @@ pub fn nvim__buf_stats(buf: BufferHandle) -> Result<ApiDict, Error> {
         return Ok(ApiDict::new());
     };
     let buffer = b;
-    let mut rv = DictBuilder::with_capacity(7 as size_t);
+    let mut rv = DictBuilder::with_capacity(8 as size_t);
     let d_flush_count = Object::integer(Integer::from(b.ml().flush_count));
     rv.insert(c"flush_count", d_flush_count);
     let d_current_lnum = Object::integer(Integer::from(b.ml().cached_lnum()));
@@ -110,6 +110,8 @@ pub fn nvim__buf_stats(buf: BufferHandle) -> Result<ApiDict, Error> {
     let total = buf_meta_total(buffer, MT_META_LINES);
     let d_virt_blocks = Object::integer(Integer::from(total));
     rv.insert(c"virt_blocks", d_virt_blocks);
+    let d_conceal_providers = Object::integer(Integer::from(b.read().b_conceal_providers));
+    rv.insert(c"conceal_providers", d_conceal_providers);
     let tip = buffer;
     if let Some(uhp) = tip
         .header(tip.b_u_curhead())

@@ -15,11 +15,14 @@
 
 use super::{VT_IS_LINES, VT_LINES_ABOVE, mark_virt_chain, ns_in_win, with_decor_virt};
 use crate::decoration::defs::VirtTextChunk;
-use crate::decoration::{MT_META_CONCEAL_LINES, MT_META_LINES};
-use crate::decoration_provider::decor_providers_invoke_conceal_line;
+use crate::decoration::{MT_META_CONCEAL, MT_META_CONCEAL_LINES, MT_META_LINES};
+use crate::decoration_provider::decor_providers_invoke_conceal;
 use crate::drawscreen::conceal_cursor_line;
 use crate::extmark::cursor::Cursor;
-use crate::extmark::mark::{FILTER_SELECT, MarkCursor, MetaCount, mt_conceal_lines, mt_invalid};
+use crate::extmark::mark::{
+    FILTER_SELECT, META_COUNT, MarkCursor, MarkFlags, MarkKey, MetaCount, MetaIndex, mark_tag,
+    mt_invalid,
+};
 use crate::highlight::hl_combine_attr;
 use crate::highlight_group::syn_id2attr;
 use crate::memory::XString;
@@ -29,23 +32,14 @@ use crate::types::{LineNr, OptInt};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
 
-/// Marktree filters, indexed by `MetaIndex`: `MT_META_LINES` is 1 and
-/// `MT_META_CONCEAL_LINES` 4.
-static LINES_FILTER: MetaCount = [0, FILTER_SELECT, 0, 0, 0];
-static CONCEAL_FILTER: MetaCount = [0, 0, 0, 0, FILTER_SELECT];
+/// The marktree filter, indexed by `MetaIndex`, that selects virtual lines
+/// (`MT_META_LINES` is 1).
+static LINES_FILTER: MetaCount = [0, FILTER_SELECT, 0, 0, 0, 0];
 
 impl Win {
     /// Whether `'concealcursor'` says the cursor line conceals too.
     fn conceals_cursor_line(self) -> bool {
         conceal_cursor_line(self)
-    }
-
-    /// Asks every decoration provider to place `row`'s conceal marks, and
-    /// answers whether one of them says the row is concealed.
-    ///
-    /// Runs Lua, which can place and delete marks.
-    fn providers_conceal_line(self, row: c_int) -> bool {
-        decor_providers_invoke_conceal_line(self, row)
     }
 }
 
@@ -113,17 +107,59 @@ pub fn decor_find_virttext(buffer: Buf, row: c_int, ns_id: uint64_t) -> Option<u
     }
 }
 
+/// Whether a mark carrying `flag` (counted in `meta`) of a namespace shown in
+/// `window` overlaps `row`.
+fn decor_row_has_mark(window: Win, row: c_int, meta: MetaIndex, flag: MarkFlags) -> bool {
+    let buf = window.buffer();
+    if buf.meta_total(meta) == 0 {
+        return false;
+    }
+    let mut filter: MetaCount = [0; META_COUNT];
+    filter[meta as usize] = FILTER_SELECT;
+
+    let mut itr = MarkCursor::default();
+    let mut walk = Cursor::in_buffer(buf, &mut itr);
+    let counts =
+        |key: MarkKey| !mt_invalid(key) && key.flags.has(flag) && ns_in_win(key.ns, window);
+
+    walk.seek_overlap(row, 0);
+    while let Some(pair) = walk.step_overlap() {
+        if counts(pair.start) {
+            return true;
+        }
+    }
+
+    walk.step_out_filter(&filter);
+    while !walk.is_empty() {
+        let mark = walk.current();
+        if mark.pos.row > row {
+            break;
+        }
+        if counts(mark) {
+            return true;
+        }
+        walk.step_filter(row + 1, 0, &filter);
+    }
+    false
+}
+
+/// Whether an extmark-conceal mark of `window` overlaps `row`. Does not
+/// invoke `_on_conceal`.
+pub(crate) fn decor_row_has_conceal(window: Win, row: c_int) -> bool {
+    decor_row_has_mark(window, row, MT_META_CONCEAL, mark_tag::DECOR_CONCEAL)
+}
+
 /// Whether `row` of `window` is hidden entirely by a `conceal_lines` decoration.
 ///
 /// `check_cursor` asks for the answer the row would get if it were not the
 /// cursor line: the cursor line is normally exempt (unless `'concealcursor'`
 /// says otherwise), but some callers still need to know.
 ///
-/// Providers are asked last, and only when no mark already answered — their
-/// `_on_conceal_line` callback may place marks, which is what the answer of
-/// [`decor_providers_invoke_conceal_line`] reports.
+/// Invokes the providers' `_on_conceal_line` callbacks first (which may place
+/// marks), then scans the marktree.
 pub fn decor_conceal_line(window: Win, row: c_int, check_cursor: bool) -> bool {
     if row < 0
+        || LineNr::new(row) >= window.buffer().line_count()
         || window.wo_cole() < 2 as OptInt
         || (!check_cursor
             && window.is_current()
@@ -133,35 +169,13 @@ pub fn decor_conceal_line(window: Win, row: c_int, check_cursor: bool) -> bool {
         return false;
     }
 
-    // No need to scan the marktree if there are no conceal_line marks.
-    let buf = window.buffer();
-    if buf.meta_total(MT_META_CONCEAL_LINES) == 0 {
-        return window.providers_conceal_line(row);
-    }
-
-    let mut itr = MarkCursor::default();
-    let mut walk = Cursor::in_buffer(buf, &mut itr);
-
-    walk.seek_overlap(row, 0);
-    while let Some(pair) = walk.step_overlap() {
-        if mt_conceal_lines(pair.start) && ns_in_win(pair.start.ns, window) {
-            return true;
-        }
-    }
-
-    walk.step_out_filter(&CONCEAL_FILTER);
-    while !walk.is_empty() {
-        let mark = walk.current();
-        if mark.pos.row > row {
-            break;
-        }
-        if mt_conceal_lines(mark) && ns_in_win(mark.ns, window) {
-            return true;
-        }
-        walk.step_filter(row + 1, 0, &CONCEAL_FILTER);
-    }
-
-    window.providers_conceal_line(row)
+    decor_providers_invoke_conceal(window, row, true);
+    decor_row_has_mark(
+        window,
+        row,
+        MT_META_CONCEAL_LINES,
+        mark_tag::DECOR_CONCEAL_LINES,
+    )
 }
 
 /// Whether `window` may have folded or concealed lines at all — the cheap test

@@ -703,6 +703,9 @@ pub struct Buffer {
     /// Namespace id to the highest extmark id handed out in it. Asked and
     /// counted up; never walked.
     pub(crate) b_extmark_ns: ExtmarkNs,
+    /// Enables of the `_on_conceal` providers: see
+    /// `nvim__buf_set_conceal_provider`.
+    pub b_conceal_providers: ::core::ffi::c_int,
     pub b_prev_line_count: ::core::ffi::c_int,
     /// What `nvim_buf_attach` attached: `None` until something did.
     pub(crate) update_subscribers: Option<Box<crate::buffer_updates::Subscribers>>,

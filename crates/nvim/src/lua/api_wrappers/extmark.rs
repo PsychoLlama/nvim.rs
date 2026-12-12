@@ -24,6 +24,21 @@ pub(super) fn convert_nvim__buf_debug_extmarks(
     Ok(())
 }
 
+/// The Lua binding for `nvim__buf_set_conceal_provider`: pop the arguments, call the API
+/// function, hand the result back.
+// `convert_nvim__buf_set_conceal_provider` is derived from an API method's own name.
+#[allow(non_snake_case)]
+pub(super) fn convert_nvim__buf_set_conceal_provider(
+    stack: &mut Stack,
+    blame: &mut Blame,
+) -> Result<(), Error> {
+    let arg_2 = pop_boolean(stack).inspect_err(|_| *blame = Some(c"enabled"))?;
+    let arg_1 = pop_handle(stack).inspect_err(|_| *blame = Some(c"buf"))?;
+    let _active = ActiveState::enter(stack);
+    nvim__buf_set_conceal_provider(arg_1, arg_2)?;
+    Ok(())
+}
+
 /// The Lua binding for `nvim__ns_get`: pop the arguments, call the API
 /// function, hand the result back.
 // `convert_nvim__ns_get` is derived from an API method's own name.

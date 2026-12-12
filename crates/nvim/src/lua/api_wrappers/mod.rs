@@ -78,9 +78,10 @@ use crate::api::deprecated::{
     nvim_win_set_height, nvim_win_set_option, nvim_win_set_width,
 };
 use crate::api::extmark::{
-    nvim__buf_debug_extmarks, nvim__ns_get, nvim__ns_set, nvim_buf_clear_namespace,
-    nvim_buf_del_extmark, nvim_buf_get_extmark_by_id, nvim_buf_get_extmarks, nvim_buf_set_extmark,
-    nvim_create_namespace, nvim_get_namespaces, nvim_set_decoration_provider,
+    nvim__buf_debug_extmarks, nvim__buf_set_conceal_provider, nvim__ns_get, nvim__ns_set,
+    nvim_buf_clear_namespace, nvim_buf_del_extmark, nvim_buf_get_extmark_by_id,
+    nvim_buf_get_extmarks, nvim_buf_set_extmark, nvim_create_namespace, nvim_get_namespaces,
+    nvim_set_decoration_provider,
 };
 use crate::api::keysets::{
     KeyDict_buf_attach, KeyDict_buf_delete, KeyDict_chan_set, KeyDict_clear_autocmds, KeyDict_cmd,

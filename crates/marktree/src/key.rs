@@ -27,19 +27,19 @@ pub struct Pos {
     pub col: i32,
 }
 
-/// What a [`Key`] is, plus ten bits that are the user's to define.
+/// What a [`Key`] is, plus eleven bits that are the user's to define.
 ///
 /// The tree owns six bits of the word and reads nothing else in it: the
-/// other ten are **tags** ([`Flags::tag`]). A tag means whatever the
+/// other eleven are **tags** ([`Flags::tag`]). A tag means whatever the
 /// [`Payload`] says it means; the only thing the tree does with one is count
 /// it (see [`Payload::KINDS`]), which is how a walk that wants one kind of
 /// mark skips every subtree holding none.
 ///
-/// One 16-bit word rather than two fields because a node is an array of
+/// One 32-bit word rather than two fields because a node is an array of
 /// keys the tree walks by the million, and the filtered walk tests a key
 /// with one `and`.
 #[derive(Copy, Clone, Default, PartialEq, Eq, Hash)]
-pub struct Flags(u16);
+pub struct Flags(u32);
 
 impl Flags {
     /// No flag at all.
@@ -55,15 +55,15 @@ impl Flags {
     /// The other half of the pair is gone.
     pub const ORPHANED: Flags = Flags(1 << 3);
     /// Text inserted at the mark's position goes before it.
-    pub const RIGHT_GRAVITY: Flags = Flags(1 << 14);
+    pub const RIGHT_GRAVITY: Flags = Flags(1 << 15);
     /// Set on the pseudo-key that sorts after every real key at a position.
-    pub const LAST: Flags = Flags(1 << 15);
+    pub const LAST: Flags = Flags(1 << 16);
 
     /// Every tag bit: what a user may set on a key it puts, and change on a
     /// key in place.
-    pub const TAGS: Flags = Flags(0x3ff0);
+    pub const TAGS: Flags = Flags(0x7ff0);
     /// How many tags there are.
-    pub const TAG_COUNT: u32 = 10;
+    pub const TAG_COUNT: u32 = 11;
 
     /// The bits `key_cmp` looks at: everything else about two marks at one
     /// position leaves them equal, and the tree keeps those in insertion
@@ -78,13 +78,13 @@ impl Flags {
     /// On an `n` out of range — at compile time, for a tag declared as a
     /// `const`.
     pub const fn tag(n: u32) -> Flags {
-        assert!(n < Self::TAG_COUNT, "a key has ten tags");
+        assert!(n < Self::TAG_COUNT, "a key has eleven tags");
         Flags(1 << (4 + n))
     }
 
     /// The word itself.
     #[inline]
-    pub const fn bits(self) -> u16 {
+    pub const fn bits(self) -> u32 {
         self.0
     }
 

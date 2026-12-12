@@ -820,6 +820,7 @@ pub(crate) fn free_buffer_stuff(buffer: Buf, free_flags: c_int) {
     free_user_commands(buffer); // clear local user commands
     free_extmarks(buffer); // delete any extmarks
     mc_buf_free(buffer); // the cursors died with their extmarks
+    buffer.edit().b_conceal_providers = 0;
     clear_mappings(buffer, false); // clear local mappings
     clear_mappings(buffer, true); // clear local abbrevs
     {

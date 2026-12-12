@@ -14,8 +14,9 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::{
-    NO_ENTRY, SH_CONCEAL, SH_CONCEAL_LINES, SH_HL_EOL, SH_IS_SIGN, SH_SPELL_OFF, SH_SPELL_ON,
-    SHUI_WATCHED, decor_sh_from_inline, sh_chain, virt_chain, with_decor_item, with_decor_virt,
+    NO_ENTRY, SH_CONCEAL, SH_CONCEAL_LINES, SH_CONCEAL_OFF, SH_HL_EOL, SH_IS_SIGN, SH_SPELL_OFF,
+    SH_SPELL_ON, SHUI_WATCHED, decor_sh_from_inline, sh_chain, virt_chain, with_decor_item,
+    with_decor_virt,
 };
 use crate::api::extmark::virt_text_to_array;
 use crate::decoration::defs::{DecorInline, DecorSignHighlight, DecorVirtText};
@@ -129,7 +130,9 @@ fn put_highlight(
         *priority = i32::from(sh_hl.priority);
     }
 
-    if flags & SH_CONCEAL != 0 {
+    if flags & SH_CONCEAL_OFF != 0 {
+        put(dict, c"conceal", Object::boolean(false));
+    } else if flags & SH_CONCEAL != 0 {
         let text = schar_bytes(sh_hl.text[0]);
         let value = Object::string(ApiString::from_bytes(crate::cstr::until_nul(&text)));
         put(dict, c"conceal", value);

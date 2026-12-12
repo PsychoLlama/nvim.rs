@@ -36,8 +36,8 @@ use core::ffi::{CStr, c_int};
 
 /// Marktree filters: which meta counts a walk is allowed to descend into.
 /// The index is a `MetaIndex`; `MT_META_SIGN_TEXT` is 3 and `MT_META_SIGN_HL` 2.
-static SIGN_FILTER: MetaCount = [0, 0, FILTER_SELECT, FILTER_SELECT, 0];
-static SIGNTEXT_FILTER: MetaCount = [0, 0, 0, FILTER_SELECT, 0];
+static SIGN_FILTER: MetaCount = [0, 0, FILTER_SELECT, FILTER_SELECT, 0, 0];
+static SIGNTEXT_FILTER: MetaCount = [0, 0, 0, FILTER_SELECT, 0, 0];
 
 impl DecorSignHighlight {
     /// Whether this item is a sign rather than a bare highlight.

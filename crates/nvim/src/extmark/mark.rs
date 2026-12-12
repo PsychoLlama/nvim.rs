@@ -51,7 +51,9 @@ pub mod mark_tag {
     pub const DECOR_SIGNHL: Flags = Flags::tag(6);
     pub const DECOR_VIRT_LINES: Flags = Flags::tag(7);
     pub const DECOR_VIRT_TEXT_INLINE: Flags = Flags::tag(8);
-    pub const DECOR_CONCEAL_LINES: Flags = Flags::tag(9);
+    /// The highlight conceals text (extmark-conceal), which reflows 'wrap'.
+    pub const DECOR_CONCEAL: Flags = Flags::tag(9);
+    pub const DECOR_CONCEAL_LINES: Flags = Flags::tag(10);
 
     /// Any decoration at all -- the test the redraw path asks first.
     /// `DECOR_CONCEAL_LINES` is deliberately *not* in it: it is tracked per
@@ -73,6 +75,7 @@ impl Payload for DecorInline {
         mark_tag::DECOR_VIRT_LINES,
         mark_tag::DECOR_SIGNHL,
         mark_tag::DECOR_SIGNTEXT,
+        mark_tag::DECOR_CONCEAL,
         mark_tag::DECOR_CONCEAL_LINES,
     ];
 
@@ -103,8 +106,8 @@ pub fn mt_decor_sign(key: MarkKey) -> bool {
         .has(mark_tag::DECOR_SIGNTEXT.or(mark_tag::DECOR_SIGNHL))
 }
 
-pub fn mt_conceal_lines(key: MarkKey) -> bool {
-    key.flags.has(mark_tag::DECOR_CONCEAL_LINES)
+pub fn mt_conceal(key: MarkKey) -> bool {
+    key.flags.has(mark_tag::DECOR_CONCEAL)
 }
 
 pub fn mt_decor(key: MarkKey) -> DecorInline {
@@ -142,8 +145,10 @@ mod tests {
 
     #[test]
     fn the_tags_keep_upstream_s_bit_positions() {
-        // `MT_FLAG_NO_UNDO` is bit 4 and `MT_FLAG_DECOR_CONCEAL_LINES` bit 13.
+        // `MT_FLAG_NO_UNDO` is bit 4, `MT_FLAG_DECOR_CONCEAL` bit 13 and
+        // `MT_FLAG_DECOR_CONCEAL_LINES` bit 14.
         assert_eq!(mark_tag::NO_UNDO.bits(), 1 << 4);
-        assert_eq!(mark_tag::DECOR_CONCEAL_LINES.bits(), 1 << 13);
+        assert_eq!(mark_tag::DECOR_CONCEAL.bits(), 1 << 13);
+        assert_eq!(mark_tag::DECOR_CONCEAL_LINES.bits(), 1 << 14);
     }
 }

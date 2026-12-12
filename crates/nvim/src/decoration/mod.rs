@@ -86,6 +86,10 @@ pub(crate) const SH_SPELL_OFF: uint16_t = 32;
 pub(crate) const SH_CONCEAL: uint16_t = 64;
 /// Hide the whole line.
 pub(crate) const SH_CONCEAL_LINES: uint16_t = 128;
+/// Reveal text that lower-priority conceal hides (`conceal = false`).
+pub(crate) const SH_CONCEAL_OFF: uint16_t = 256;
+/// Continuation of a conceal range: no replacement at its start.
+pub(crate) const SH_CONCEAL_CONT: uint16_t = 512;
 
 /// `kVT*`: flags of a `DecorVirtText`.
 /// The item is a block of whole lines, not text alongside the line.
@@ -135,9 +139,11 @@ pub(crate) const MT_META_INLINE: MetaIndex = 0;
 pub(crate) const MT_META_LINES: MetaIndex = 1;
 pub(crate) const MT_META_SIGN_HL: MetaIndex = 2;
 pub(crate) const MT_META_SIGN_TEXT: MetaIndex = 3;
-pub(crate) const MT_META_CONCEAL_LINES: MetaIndex = 4;
+/// Extmark-conceal: marks whose highlight conceals text (`conceal`).
+pub(crate) const MT_META_CONCEAL: MetaIndex = 4;
+pub(crate) const MT_META_CONCEAL_LINES: MetaIndex = 5;
 /// How many kinds there are — the length of a node's count array.
-pub(crate) const MT_META_COUNT: MetaIndex = 5;
+pub(crate) const MT_META_COUNT: MetaIndex = 6;
 
 /// Cells a sign takes in the sign column.
 pub(crate) const SIGN_WIDTH: c_int = 2;
@@ -503,9 +509,20 @@ pub fn decor_redraw(buffer: Buf, row1: c_int, row2: c_int, col1: c_int, decor: D
 
 /// [`decor_redraw`] for one sign/highlight item.
 pub(crate) fn decor_redraw_sh(buffer: Buf, row1: c_int, row2: c_int, sh: ShRedraw) {
-    let paints = sh.flags & (SH_IS_SIGN | SH_SPELL_ON | SH_SPELL_OFF | SH_CONCEAL) != 0;
+    let paints =
+        sh.flags & (SH_IS_SIGN | SH_SPELL_ON | SH_SPELL_OFF | SH_CONCEAL | SH_CONCEAL_OFF) != 0;
     if (sh.hl_id != 0 || sh.has_url || paints) && row2 >= row1 {
         redraw_buf_range_later(buffer, LineNr::new(row1) + 1, LineNr::new(row2) + 1);
+        if sh.flags & (SH_CONCEAL | SH_CONCEAL_OFF) != 0 {
+            // Extmark-conceal may change the height of the lines.
+            changed_lines_invalidate_buf(
+                buffer,
+                LineNr::new(row1) + 1,
+                ColNr::ZERO,
+                LineNr::new(row2) + 2,
+                0,
+            );
+        }
     }
 
     if sh.flags & SH_CONCEAL_LINES != 0 {

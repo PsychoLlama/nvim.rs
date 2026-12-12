@@ -63,7 +63,7 @@ pub fn nvim_set_decoration_provider(
     // keyset gives up its reference so that the release walk does not free
     // what the provider now holds.
     with_decor_provider(ns, true, |p| {
-        let callbacks: [(&mut Option<LuaRef>, &mut LuaRef); 9] = [
+        let callbacks: [(&mut Option<LuaRef>, &mut LuaRef); 10] = [
             (&mut opts.on_start, &mut p.redraw_start),
             (&mut opts.on_buf, &mut p.redraw_buf),
             (&mut opts.on_win, &mut p.redraw_win),
@@ -73,6 +73,7 @@ pub fn nvim_set_decoration_provider(
             (&mut opts._on_hl_def, &mut p.hl_def),
             (&mut opts._on_spell_nav, &mut p.spell_nav),
             (&mut opts._on_conceal_line, &mut p.conceal_line),
+            (&mut opts._on_conceal, &mut p.conceal),
         ];
         for (source, dest) in callbacks {
             if source.is_some_and(|reference| reference > 0) {
@@ -83,6 +84,32 @@ pub fn nvim_set_decoration_provider(
         p.hl_valid += 1;
         p.hl_cached = false;
     });
+    Ok(())
+}
+
+/// Enables (or disables) the `_on_conceal` decoration providers for `buf`:
+/// measuring a row runs them first, so rows not yet drawn are measured
+/// concealed. Each enable needs one disable.
+// `nvim__buf_set_conceal_provider` is an API method's own name.
+#[allow(non_snake_case)]
+pub fn nvim__buf_set_conceal_provider(buf: BufferHandle, enabled: Boolean) -> Result<(), Error> {
+    let Some(b) = find_buffer_by_handle(buf)? else {
+        return Ok(());
+    };
+    let count = b.read().b_conceal_providers + if enabled { 1 } else { -1 };
+    if count < 0 {
+        return Err(Error::validation(c"Conceal provider is not enabled"));
+    }
+    b.edit().b_conceal_providers = count;
+    // Only the first enable and the last disable change the layout.
+    if count != ::core::ffi::c_int::from(enabled) {
+        return Ok(());
+    }
+    for wp in crate::winlayer::tab_windows() {
+        if wp.w_buffer() == b {
+            changed_window_setting(wp);
+        }
+    }
     Ok(())
 }
 

@@ -63,6 +63,7 @@ pub struct DecorProvider {
     pub hl_def: LuaRef,
     pub spell_nav: LuaRef,
     pub conceal_line: LuaRef,
+    pub conceal: LuaRef,
     pub hl_valid: ::core::ffi::c_int,
     pub hl_cached: bool,
     pub error_count: uint8_t,
@@ -191,8 +192,12 @@ pub struct DecorState {
     pub conceal: ::core::ffi::c_int,
     pub conceal_char: ScreenChar,
     pub conceal_attr: ::core::ffi::c_int,
+    /// Slot index of the effective extmark-conceal range, or `None`.
+    pub conceal_slot_i: Option<usize>,
     pub spell: Option<bool>,
     pub itr_valid: bool,
+    /// Measurement state: omit non-conceal and virtual-position ranges.
+    pub conceal_only: bool,
 }
 /// One link of a decoration's virtual-text chain, in the virtual-text store.
 /// `next` is the index of the next link, `NO_ENTRY` at the end.

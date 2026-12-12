@@ -477,7 +477,7 @@ impl KeySet for KeyDict_set_extmark {
             KeyField::new(c"hl_eol", FieldKind::Boolean),
             KeyField::new(c"strict", FieldKind::Boolean),
             KeyField::new(c"end_col", FieldKind::Integer),
-            KeyField::new(c"conceal", FieldKind::String),
+            KeyField::new(c"conceal", FieldKind::Any),
             KeyField::new(c"hl_mode", FieldKind::String),
             KeyField::new(c"end_row", FieldKind::Integer),
             KeyField::new(c"end_line", FieldKind::Integer),
@@ -504,6 +504,7 @@ impl KeySet for KeyDict_set_extmark {
             KeyField::new(c"virt_lines_leftcol", FieldKind::Boolean),
             KeyField::new(c"cursorline_hl_group", FieldKind::HlGroup),
             KeyField::new(c"virt_lines_overflow", FieldKind::String),
+            KeyField::new(c"_conceal_continuation", FieldKind::Boolean),
             KeyField::new(c"virt_text_repeat_linebreak", FieldKind::Boolean),
         ];
         FIELDS
@@ -544,7 +545,8 @@ impl KeySet for KeyDict_set_extmark {
             b"virt_lines_leftcol" => 31,
             b"cursorline_hl_group" => 32,
             b"virt_lines_overflow" => 33,
-            b"virt_text_repeat_linebreak" => 34,
+            b"_conceal_continuation" => 34,
+            b"virt_text_repeat_linebreak" => 35,
             _ => return None,
         })
     }
@@ -557,7 +559,7 @@ impl KeySet for KeyDict_set_extmark {
             4 => Slot::Boolean(&mut self.hl_eol),
             5 => Slot::Boolean(&mut self.strict),
             6 => Slot::Integer(&mut self.end_col),
-            7 => Slot::String(&mut self.conceal),
+            7 => Slot::Any(&mut self.conceal),
             8 => Slot::String(&mut self.hl_mode),
             9 => Slot::Integer(&mut self.end_row),
             10 => Slot::Integer(&mut self.end_line),
@@ -584,8 +586,9 @@ impl KeySet for KeyDict_set_extmark {
             31 => Slot::Boolean(&mut self.virt_lines_leftcol),
             32 => Slot::Integer(&mut self.cursorline_hl_group),
             33 => Slot::String(&mut self.virt_lines_overflow),
-            34 => Slot::Boolean(&mut self.virt_text_repeat_linebreak),
-            _ => unreachable!("KeyDict_set_extmark has 35 fields, not {index}"),
+            34 => Slot::Boolean(&mut self._conceal_continuation),
+            35 => Slot::Boolean(&mut self.virt_text_repeat_linebreak),
+            _ => unreachable!("KeyDict_set_extmark has 36 fields, not {index}"),
         }
     }
 }

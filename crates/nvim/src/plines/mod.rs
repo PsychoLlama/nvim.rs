@@ -56,7 +56,7 @@ const VPOS_INLINE: uint32_t = 2;
 pub(crate) const CHAR_CELLS_SPAN: usize = 2 * MB_MAXCHAR;
 
 /// The marktree filter that selects inline virtual text and nothing else.
-static INLINE_FILTER: MetaCount = [FILTER_SELECT, 0, 0, 0, 0];
+static INLINE_FILTER: MetaCount = [FILTER_SELECT, 0, 0, 0, 0, 0];
 
 impl Win {
     /// Whether a tab is expanded to a tabstop rather than shown as a

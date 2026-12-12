@@ -128,7 +128,7 @@
     "crates/nvim/src/api/deprecated/vars.rs": {"pub_items": 8},
     "crates/nvim/src/api/deprecated/write.rs": {"pub_items": 6},
     "crates/nvim/src/api/events.rs": {"pub_items": 2},
-    "crates/nvim/src/api/extmark/decor.rs": {"pub_items": 4},
+    "crates/nvim/src/api/extmark/decor.rs": {"pub_items": 5},
     "crates/nvim/src/api/extmark/mod.rs": {"pub_items": 4},
     "crates/nvim/src/api/extmark/ns.rs": {"pub_items": 6},
     "crates/nvim/src/api/extmark/query.rs": {"pub_items": 4},

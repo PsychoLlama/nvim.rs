@@ -25,8 +25,8 @@
 use crate::api::extmark::describe_ns;
 use crate::api::private::helpers::api_object_to_bool;
 use crate::decoration::defs::{DecorProvider, DecorProvider_state};
-use crate::decoration::{decor_check_to_be_deleted, decor_lists};
-use crate::drawscreen::state::display_tick;
+use crate::decoration::{decor_check_to_be_deleted, decor_lists, decor_row_has_conceal};
+use crate::drawscreen::state::{UPDATING_SCREEN, display_tick};
 use crate::global_cell::GlobalCell;
 use crate::guard::Lock;
 use crate::highlight::hl_check_ns;
@@ -206,25 +206,45 @@ pub(crate) fn decor_providers_invoke_spell(
     }
 }
 
-/// Ask every `_on_conceal_line` callback about `row`.
+/// Invokes the `_on_conceal_line` (if `lines`) or `_on_conceal` callback for
+/// buffer row `row`, so a provider can add the row's conceal to the marktree,
+/// where both drawing and geometry read it.
+///
+/// `_on_conceal` is a no-op unless 'conceallevel' is set and the buffer has
+/// such a provider (see `nvim__buf_set_conceal_provider`). Under 'nowrap',
+/// which does not reflow conceal, it only refreshes rows with conceal marks
+/// (an edit may have moved them). Providers cache their per-row work, so
+/// repeated calls are cheap.
 #[inline(never)]
-pub(crate) fn decor_providers_invoke_conceal_line(window: Win, row: c_int) -> bool {
-    let keys = window.buffer().read().b_marktree.len();
+pub(crate) fn decor_providers_invoke_conceal(window: Win, row: c_int, lines: bool) {
+    if !lines
+        && (row < 0
+            || window.wo_cole() < 1
+            || window.buffer().read().b_conceal_providers == 0
+            || (window.wo_wrap() == 0 && !decor_row_has_conceal(window, row)))
+    {
+        return;
+    }
+    // While drawing, `win_line` may still use marks the provider deletes (see
+    // `decor_free`). This can run inside `on_line` callbacks, so restore the
+    // flag instead of resetting it.
+    let running = decor_provider_running();
+    set_provider_running(running || UPDATING_SCREEN.get());
     for idx in 0..provider_count() {
         let p = provider(idx);
-        if p.state != DECOR_PROVIDER_DISABLED && p.conceal_line != LUA_NOREF {
-            let mut args = ArrayBuf::<4>::new();
+        let cb = if lines { p.conceal_line } else { p.conceal };
+        if p.state != DECOR_PROVIDER_DISABLED && cb != LUA_NOREF {
+            let mut args = ArrayBuf::<3>::new();
             args.push(Object::integer(window.handle().into()));
             args.push(Object::integer(window.w_buffer().handle().into()));
             args.push(Object::integer(row.into()));
-            let (name, cb, args) = (c"conceal_line", p.conceal_line, args.array());
+            let name = if lines { c"conceal_line" } else { c"conceal" };
             // The provider is named by index, so the vector may move under
             // the call; `args` is handed over.
-            decor_provider_invoke(idx, name, cb, args, true, None);
+            decor_provider_invoke(idx, name, cb, args.array(), true, None);
         }
     }
-    let now = window.buffer().read().b_marktree.len();
-    now > keys
+    set_provider_running(running);
 }
 
 /// Start a redraw: run every `on_start` callback and put the providers that
@@ -503,14 +523,8 @@ fn provider_index(ns_id: NS, force: bool) -> Option<usize> {
     })
 }
 
-/// A provider with no callbacks, disabled until one is registered.
-///
-/// `conceal_line` starts at `LUA_REFNIL` (-1) rather than `LUA_NOREF` (-2),
-/// which `DECORATION_PROVIDER_INIT` has done since the field was added. It is
-/// harmless because a provider born here is `Disabled` and every caller tests
-/// that first, and because registering callbacks runs `decor_provider_clear`
-/// beforehand, which sets the slot properly. Preserved rather than corrected:
-/// changing it would be a semantic change with no observable trigger.
+/// A provider with no callbacks, disabled until one is registered
+/// (`DECORATION_PROVIDER_INIT`).
 const fn new_provider(ns_id: NS) -> DecorProvider {
     DecorProvider {
         ns_id,
@@ -525,8 +539,9 @@ const fn new_provider(ns_id: NS) -> DecorProvider {
         redraw_end: LUA_NOREF,
         hl_def: LUA_NOREF,
         spell_nav: LUA_NOREF,
-        conceal_line: -1,
-        hl_valid: 0,
+        conceal_line: LUA_NOREF,
+        conceal: LUA_NOREF,
+        hl_valid: -1,
         hl_cached: false,
         error_count: 0,
     }
@@ -546,6 +561,7 @@ pub(crate) fn decor_provider_clear(p: &mut DecorProvider) {
         &mut p.redraw_end,
         &mut p.spell_nav,
         &mut p.conceal_line,
+        &mut p.conceal,
     ];
     for slot in slots {
         if *slot != LUA_NOREF {
