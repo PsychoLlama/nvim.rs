@@ -13,7 +13,14 @@
 //! true afterwards, which is the caller's signal not to change the buffer at
 //! all.
 //!
-//! [`stop_insert`] is the whole of leaving the mode: save the text for `.`,
+//! A move does not end the *redo*, though, unless it is one the redo cannot
+//! replay. A cursor key is captured in it (`InsArrow::Arrow`), so `.` after
+//! `iab<Left>c<Esc>` replays `ab<Left>c`; only an uncaptured jump (the
+//! mouse, `<PageUp>`, a CTRL-O command: `InsArrow::Jump`) closes it with
+//! `<Esc>` and restarts it as `1i` at the next edit. Either way undo and the
+//! text `".` holds restart at each move.
+//!
+//! [`stop_insert`] is the whole of leaving the mode: save the text for `".`,
 //! auto-format if 'formatoptions' `a` asked for it, trim the auto-indent the
 //! user never typed on, and set `'[`/`']`.  [`ins_apply_autocmds`] is here
 //! because an autocommand may change the buffer, and that change needs an
@@ -21,8 +28,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::input::cmdatom::{CmdOrigin, atom_ins_opaque_end, atom_origin};
 use crate::mbyte::Codepoint;
-use crate::mcursor::mc_ins_replaying;
+use crate::mcursor::{mc_ins_cascade_restart, mc_ins_replaying};
+use crate::narrow::len_as_int;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
@@ -60,37 +69,56 @@ impl InsertEnd {
     }
 }
 
-/// Called when an arrow key is used in Insert mode: for undo and redo it
-/// resembles hitting `<Esc>`.
+/// Called when the cursor moves in Insert mode without editing text (the
+/// arrows, `<Home>`, the mouse). For undo it resembles hitting `<Esc>`.
 ///
 /// `end_insert_pos` is `None` when the insert's end is not known (another
-/// buffer is current now).
-pub(crate) fn start_arrow(end_insert_pos: Option<InsertEnd>) {
-    start_arrow_common(end_insert_pos, true);
-}
-
-/// [`start_arrow`], but able to keep the undoable change open -- which is
-/// `i_CTRL-G_U`, and is recorded so redo does the same.
-pub(crate) fn start_arrow_with_change(end_insert_pos: Option<InsertEnd>, end_change: bool) {
-    start_arrow_common(end_insert_pos, end_change);
-    if !end_change {
-        redo_append_char(Key::ctrl(b'G'));
-        redo_append_char(Key::ascii(b'U'));
-    }
-}
-
-fn start_arrow_common(end_insert_pos: Option<InsertEnd>, end_change: bool) {
-    // BRINGUP-STUB(i): upstream captures the cursor-move key itself here
-    // (`move_key`, replayed at every cursor) and keeps `<Esc>` for the moves
-    // it does not capture; until the insert session is an atom every move is
-    // the uncaptured kind, and `stop_arrow` restarts the redo as `1i`.
-    if !INS_MOVED.get().moved() && end_change {
-        // Something has been inserted: close the block.
-        redo_append_str(ESC_STR.to_bytes());
+/// buffer is current now); `end_change` is false while `i_CTRL-G_U` keeps the
+/// change open. `move_key` is the cursor key, captured in the redo so that
+/// `.` (and the cascade at other cursors) replays the move; `NUL` for an
+/// uncaptured jump (the mouse, `<PageUp>`, `<C-Home>`), after which the next
+/// edit restarts the session ([`stop_arrow`]).
+pub(crate) fn start_arrow(end_insert_pos: Option<InsertEnd>, end_change: bool, move_key: Key) {
+    if INS_MOVED.get() == InsArrow::None && end_change {
+        // Something has been inserted: this stops the current insert.
         stop_insert(end_insert_pos, false, false);
-        INS_MOVED.set(InsArrow::Arrow);
+    }
+    if INS_MOVED.get() != InsArrow::Jump {
+        if move_key.is_nul() {
+            redo_append_str(ESC_STR.to_bytes());
+            INS_MOVED.set(InsArrow::Jump);
+        } else {
+            if !move_key.is_special() {
+                // `CTRL-G j`/`k`: the only captured moves typed as plain
+                // characters.
+                redo_append_char(Key::CTRL_G);
+            }
+            redo_append_char(move_key);
+            if end_change {
+                INS_MOVED.set(InsArrow::Arrow);
+            }
+        }
     }
     check_spell_redraw();
+}
+
+/// [`start_arrow`]; when `end_change` is false (`i_CTRL-G_U` pending), the
+/// `CTRL-G U` keys are captured too, ahead of `move_key`, so that a replay
+/// runs the whole `<C-G>U<Left>`.
+///
+/// Capturing them before `start_arrow` cannot spoil the text `stop_insert`
+/// saves for `".`: they are appended only when `end_change` is false, and
+/// `stop_insert` runs only when it is true.
+pub(crate) fn start_arrow_with_change(
+    end_insert_pos: Option<InsertEnd>,
+    end_change: bool,
+    move_key: Key,
+) {
+    if !end_change && INS_MOVED.get() != InsArrow::Jump {
+        redo_append_char(Key::CTRL_G);
+        redo_append_char(Key::ascii(b'U'));
+    }
+    start_arrow(end_insert_pos, end_change, move_key);
 }
 
 /// Highlight the word at the cursor if that was skipped while typing.
@@ -104,8 +132,8 @@ pub(crate) fn check_spell_redraw() {
     }
 }
 
-/// Called before any change in Insert mode: if an arrow key was used, start a
-/// new insertion here.
+/// Called before any change in Insert mode: after a cursor move the change
+/// starts a new insertion (`INS_START`).
 ///
 /// `Err` when undo is impossible, in which case the caller must not insert.
 pub(crate) fn stop_arrow() -> Result<(), Failed> {
@@ -116,11 +144,11 @@ pub(crate) fn stop_arrow() -> Result<(), Failed> {
             // right, except when nothing was inserted yet.
             UPDATE_INS_START_ORIG.set(false);
         }
-        let mut lines = Lines::current();
         INS_START_TEXTLEN.set(ColNr::new(linetabsize_str(
-            &lines.line(Win::current().cursor().lnum()),
+            &Lines::current().line(Win::current().cursor().lnum()),
         )));
 
+        let jumped = INS_MOVED.get() == InsArrow::Jump;
         if save_cursor_line().is_ok() {
             INS_MOVED.set(InsArrow::None);
             INS_NEED_UNDO.set(false);
@@ -130,17 +158,25 @@ pub(crate) fn stop_arrow() -> Result<(), Failed> {
             ORIG_LINE_COUNT.set(Buf::current().line_count());
             VR_LINES_CHANGED.set(1);
         }
-        // Restart the capture as a `1i` insertion. The count is a spec
-        // field, not body bytes, so `[count].` replaces it (`3i...`).
-        prep_redo(
-            RedoPrep::Exempt,
-            CmdSpec {
-                count: 1,
-                cmd: Key::ascii(b'i'),
-                ..CmdSpec::EMPTY
-            },
-        );
-        NEW_INSERT_SKIP.set(2);
+        if jumped {
+            // An uncaptured move (the mouse, `<PageUp>`, ...): restart the
+            // capture as a `1i` insertion. The count is a spec field, not
+            // body bytes, so `[count].` replaces it (`3i...`).
+            prep_redo(
+                RedoPrep::Exempt,
+                CmdSpec {
+                    count: 1,
+                    cmd: Key::ascii(b'i'),
+                    ..CmdSpec::EMPTY
+                },
+            );
+            NEW_INSERT_SKIP.set(2);
+            mc_ins_cascade_restart();
+        } else {
+            // The move was captured (`start_arrow`) and `.` replays it; only
+            // the text `".` and `i_CTRL-A` read restarts here, as in Vim.
+            NEW_INSERT_SKIP.set(len_as_int(redo_keys(None).len()));
+        }
     } else if INS_NEED_UNDO.get() && save_cursor_line().is_ok() {
         // A command or event may have moved the cursor before the next
         // edit. Pull the insert start back only when the cursor went above
@@ -308,21 +344,36 @@ pub(crate) fn stop_insert(end_insert_pos: Option<InsertEnd>, esc: bool, nomove: 
 
 /// Trigger `event` and take care of fixing undo.
 ///
-/// Any change an autocommand makes belongs to an undo block of its own --
-/// except for `InsertLeave`, whose change is still part of the insert.
-///
 /// Answers whether any autocommand ran.
 pub(crate) fn ins_apply_autocmds(event: AutoEvent) -> bool {
-    let tick = buf_get_changedtick(Buf::current());
+    let origin = atom_origin();
     let r = apply_autocmds(event, None, None, false, Buf::current_or_none());
+    ins_autocmd_done(event, &origin);
+    r
+}
 
-    if event != AutoEvent::InsertLeave && tick != buf_get_changedtick(Buf::current()) {
+/// After an Insert-mode autocommand for `event` ran, from `origin`.
+///
+/// Any change it made belongs to an undo block of its own -- except for
+/// `InsertLeave`'s, which is still part of the insert. And a change or
+/// cursor move it made mid-session is opaque to the session's capture.
+pub(crate) fn ins_autocmd_done(event: AutoEvent, origin: &CmdOrigin) {
+    // If `u_savesub()` was called we are not prepared to start a new line:
+    // a `u_save()` with no contents fixes that.
+    if event != AutoEvent::InsertLeave && origin.tick != buf_get_changedtick(Buf::current()) {
         let _ = u_save(
             Win::current().cursor().lnum(),
             Win::current().cursor().lnum() + 1,
         );
     }
-    r
+    // Mid-session only: not before the capture starts, nor after `<Esc>`
+    // ended it.
+    if !matches!(
+        event,
+        AutoEvent::InsertEnter | AutoEvent::InsertLeavePre | AutoEvent::InsertLeave
+    ) {
+        atom_ins_opaque_end(origin);
+    }
 }
 
 /// The character under the cursor, `NUL` at the end of the line.

@@ -23,6 +23,7 @@ use crate::winlayer::{Buf, Win};
 
 use super::*;
 use crate::grid::default_grid_ref;
+use crate::input::cmdatom::atom_origin;
 use crate::mbyte::MB_MAXCHAR;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
@@ -68,11 +69,12 @@ pub(crate) fn ins_redraw(ready: bool) {
     // popup menu still has to fire TextChangedI, for compatibility.
     //
     // The autocommand may change the buffer *and* the window, so `CURBUF`
-    // is saved around it; and if it changed the text, the insert's undo
-    // block has to be closed the way `ins_apply_autocmds` does it.
+    // is saved around it; and what it changed is fixed up for undo and the
+    // insert session's capture as for any Insert-mode autocommand
+    // (`ins_autocmd_done`).
     let buf = Buf::current();
     let fire_text_changed = |event: AutoEvent, popup: bool| {
-        let before = buf_get_changedtick(Buf::current());
+        let origin = atom_origin();
 
         // Save and restore curwin/curbuf, in case the autocommand changes
         // them.
@@ -81,20 +83,15 @@ pub(crate) fn ins_redraw(ready: bool) {
         switch.restore();
 
         // The tick is the buffer's the insert is in, which the autocommand
-        // may have left: it is written through the handle, not held.
-        let tick = buf_get_changedtick(Buf::current());
+        // may have left: it is written through the handle, not held. For
+        // TextChangedI it is taken after the fixup, which also absorbs the
+        // multicursor edits.
         if popup {
-            buf.set_b_last_changedtick_pum(tick);
+            buf.set_b_last_changedtick_pum(buf_get_changedtick(Buf::current()));
+            ins_autocmd_done(event, &origin);
         } else {
-            buf.set_b_last_changedtick_i(tick);
-        }
-        if before != tick {
-            // See `ins_apply_autocmds`: the autocommand's change belongs
-            // to a block of its own.
-            let _ = u_save(
-                Win::current().cursor().lnum(),
-                Win::current().cursor().lnum() + 1,
-            );
+            ins_autocmd_done(event, &origin);
+            buf.set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
         }
     };
 

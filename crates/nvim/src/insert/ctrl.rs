@@ -273,6 +273,10 @@ pub(crate) fn ins_esc(count: &mut c_int, cmdchar: Key, nomove: bool) -> bool {
         }
         stop_insert(Some(InsertEnd::cursor()), true, nomove);
         undisplay_dollar();
+    } else if INS_MOVED.get() == InsArrow::Arrow && !single_char_insert {
+        // The session ended just after a captured cursor key: close the
+        // redo, so the whole session (the key included) replays.
+        redo_append_str(ESC_STR.to_bytes());
     }
 
     if !single_char_insert {

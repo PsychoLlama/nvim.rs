@@ -35,7 +35,7 @@ use core::ffi::c_int;
 
 use super::*;
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline};
-use crate::input::cmdatom::{atom_origin, atom_origin_changed};
+use crate::input::cmdatom::{atom_ins_opaque_end, atom_origin, atom_origin_changed};
 use crate::optionstr::OptString;
 
 /// `CTRL-X s`, the second spelling of `CTRL-X CTRL-S`.
@@ -340,6 +340,7 @@ fn key_opaque(s: &mut InsertState, key: SpecialKey) {
         // before the next typed edit.
         INS_NEED_UNDO.set(true);
     }
+    atom_ins_opaque_end(&origin);
 }
 
 /// The horizontal arrows: a character, or a word when `by_word` (the

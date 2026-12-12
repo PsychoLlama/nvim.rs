@@ -707,7 +707,7 @@ pub(crate) fn spell_back_to_badword() {
     let win = Win::current();
     SPELL_BAD_LEN.set(win.spell_move_to(BACKWARD, SMT_ALL, true, None));
     if Win::current().cursor().col() != tpos.col {
-        start_arrow(Some(InsertEnd::At(tpos)));
+        start_arrow(Some(InsertEnd::At(tpos)), true, Key::NUL);
     }
 }
 

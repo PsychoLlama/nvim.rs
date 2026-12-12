@@ -55,7 +55,7 @@ pub(crate) fn ins_mouse(c: Key) {
         }
         // No end means "the cursor moved to another window".
         let end = old_curwin.is_current().then_some(InsertEnd::At(tpos));
-        start_arrow(end);
+        start_arrow(end, true, Key::NUL);
         if !new_curwin.is_current() && new_curwin.is_valid() {
             new_curwin.make_current();
             new_curwin.buffer().make_current();
@@ -172,7 +172,7 @@ fn ins_mousescroll_with(cmd_arg: &mut CmdArg, dir: c_int) {
     // the window that was scrolled, which are two different windows whenever
     // the wheel was over another one.
     if !equalpos(restored.w_cursor(), orig_cursor) {
-        start_arrow(Some(InsertEnd::At(orig_cursor)));
+        start_arrow(Some(InsertEnd::At(orig_cursor)), true, Key::NUL);
         set_can_cindent(true);
     }
 }

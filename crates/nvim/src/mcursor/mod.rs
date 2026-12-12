@@ -90,19 +90,11 @@ pub(crate) fn mc_ins_cascade_start(
 }
 
 /// An insert span restarted (a cursor key, a completion).
-#[expect(
-    dead_code,
-    reason = "the insert session's uncaptured-move restart calls it"
-)]
 pub(crate) fn mc_ins_cascade_restart() {
     // BRINGUP-STUB(m): with no cursors there is no span.
 }
 
 /// An opaque action changed the buffer during an insert session.
-#[expect(
-    dead_code,
-    reason = "the insert session's opaque-change check calls it"
-)]
 pub(crate) fn mc_ins_opaque_change() {
     // BRINGUP-STUB(m): with no cursors there are no previews.
 }

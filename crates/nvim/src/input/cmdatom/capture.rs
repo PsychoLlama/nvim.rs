@@ -37,7 +37,7 @@ use crate::winlayer::Win;
 
 /// The pending change as an atom; no keys when there is none (upstream's
 /// NULL `redo_keys`), so a payload has nothing to append to.
-fn atom_from_redo(kind: CmdAtomType) -> CmdAtom {
+pub(super) fn atom_from_redo(kind: CmdAtomType) -> CmdAtom {
     let keys = redo_keys(None);
     CmdAtom {
         kind,

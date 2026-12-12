@@ -18,9 +18,10 @@
 //! macro, or a command that stuffs its translation (`x` stuffs `dl`) runs:
 //! see [`composite`].
 //!
-//! The Visual session and the insert session (`visual`) are still stubs: a
-//! Visual operator's redo takes the fixed-size `1v` fallback and neither
-//! session emits an atom.
+//! An insert session is one atom from its entry command to its `<Esc>`
+//! ([`insert`]). The Visual session (`visual`) is still a stub: a Visual
+//! operator's redo takes the fixed-size `1v` fallback and the session emits
+//! no atom.
 
 #![forbid(unsafe_code)]
 
@@ -28,6 +29,7 @@ mod capture;
 mod composite;
 mod emit;
 mod frame;
+mod insert;
 mod keyclass;
 mod visual;
 
@@ -41,9 +43,8 @@ pub(crate) use self::frame::{
     atom_follow_changed, atom_origin, atom_origin_changed, atom_origin_pos, atom_payload_end,
     atom_payload_start, atom_redo_cancel, atom_redo_prepped, atom_typed_add, atom_typed_del,
 };
-pub(crate) use self::visual::{
-    VisualIns, atom_ins_end, atom_ins_start, atom_visual_end, atom_visual_redoable,
-};
+pub(crate) use self::insert::{VisualIns, atom_ins_end, atom_ins_opaque_end, atom_ins_start};
+pub(crate) use self::visual::{atom_visual_end, atom_visual_redoable};
 
 use self::composite::Composite;
 use self::frame::CmdFrame;
@@ -69,7 +70,6 @@ pub(crate) enum CmdAtomType {
     /// Part of an insert session, cascaded while it runs.
     InsertSpan,
     /// A whole insert session.
-    #[expect(dead_code, reason = "the insert session's atom")]
     Insert,
     /// An absolute jump (`G`, `''`, `3%`).
     Jump,

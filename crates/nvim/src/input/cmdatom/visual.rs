@@ -1,21 +1,15 @@
-//! The Visual session and the insert session: the two atoms whose lifetime
-//! is not one command's.
+//! The Visual session: an atom whose lifetime is not one command's.
 //!
-//! Neither is collected yet. Without collected selection keys every Visual
+//! It is not collected yet. Without collected selection keys every Visual
 //! operator takes upstream's own fallback, a `1v` reselect of the same
-//! size; an insert session preps its redo but emits no atom.
+//! size, and an insert entered from Visual mode is the unreplayable kind
+//! (`VisualIns::Other`).
 
 #![forbid(unsafe_code)]
 
-use super::composite::{atom_composite_active, atom_is_user_input};
-use super::frame::atom_buf_has_consumers;
-use super::{ATOMS, CmdAtom, CmdAtomType, CmdOrigin, atom_origin};
-use crate::input::state::MAPTICK;
-use crate::input::{CmdSpec, prep_redo_visual, redo_append_str, redo_keys, redo_spec};
-use crate::mcursor::{mc_ins_cascade_start, mc_ins_commit, mc_replaying, mc_vsel_clear};
-use crate::state::mode::RESTART_EDIT;
-use crate::types::Key;
-use core::ffi::c_int;
+use super::{ATOMS, CmdAtom, CmdAtomType, CmdOrigin};
+use crate::input::{CmdSpec, prep_redo_visual, redo_append_str, redo_keys};
+use crate::mcursor::{mc_replaying, mc_vsel_clear};
 
 /// Discard the pending Visual session. Not a lifecycle end: also runs
 /// before a session starts, and when a selection is consumed by a
@@ -82,6 +76,20 @@ pub(super) fn atom_visual_open(origin: CmdOrigin, frame: u64) {
     // BRINGUP-STUB(i): upstream resets `vatom` and opens it as fed input
     // (`kVatomFed`) from the frame's origin.
     let _ = (origin, frame);
+}
+
+/// Whether the pending session is user input (`kVatomTyped`).
+pub(super) fn atom_visual_typed() -> bool {
+    // BRINGUP-STUB(i): no Visual session is collected yet.
+    false
+}
+
+/// Where the pending session started.
+pub(super) fn atom_visual_origin() -> CmdOrigin {
+    // BRINGUP-STUB(i): no Visual session is collected yet, so it has no
+    // origin; only a session with collected keys (`VisualIns::Keys`) or a
+    // replayable selection asks, and neither exists yet.
+    CmdOrigin::NONE
 }
 
 /// Promote the pending session to user input (`kVatomTyped`).
@@ -151,128 +159,4 @@ pub(crate) fn atom_visual_end(spec: &CmdSpec, redoable: bool) -> bool {
 /// The redo body for an insert entered from Visual mode.
 pub(super) fn visual_ins_redo_keys() -> &'static [u8] {
     visual_redo_keys()
-}
-
-/// How an insert-entering operator was entered from Visual mode, which
-/// decides the session's redo and capture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum VisualIns {
-    /// Not from Visual mode.
-    None,
-    /// An Operator-pending mapping or a self-selecting motion selected it:
-    /// the redo replays the motion.
-    Motion,
-    /// The redo replays the operator's own keys (a forced motion, `gv`), or
-    /// the selection cannot be replayed (`1v`).
-    Other,
-    /// The redo replays the session's collected selection keys.
-    Keys,
-}
-
-/// An insert session, from its entry command to its end.
-#[derive(Debug)]
-pub(crate) struct InsSession {
-    /// User input, sampled before the session.
-    typed: bool,
-    vis: VisualIns,
-    /// Where the session started.
-    origin: CmdOrigin,
-    /// The selection keys that open the replay, for a selection that was
-    /// replayable but not redoable.
-    vsel: Option<Vec<u8>>,
-}
-
-/// Delimit an insert session, before its `edit()`. `cmd` is the entry
-/// command as `edit()` takes it (`i`, `a`, `R`, `v` for `gr`, ...), `count`
-/// its count, `vis` how it was entered from Visual mode and `vblock`
-/// whether that selection was blockwise.
-pub(crate) fn atom_ins_start(cmd: Key, count: c_int, vis: VisualIns, vblock: bool) -> InsSession {
-    let (origin, root, payload_open, child) = ATOMS.with(|s| {
-        (
-            s.cur().map(|f| f.origin.clone()),
-            s.frames.first().map(|f| f.id),
-            s.cur().is_some_and(|f| f.payload.is_some()),
-            s.is_child_frame(),
-        )
-    });
-    let session = InsSession {
-        typed: atom_is_user_input(),
-        vis,
-        // The frame's origin, from before the entry moved the cursor
-        // (`a`, `A`, ...).
-        origin: origin.unwrap_or_else(atom_origin),
-        vsel: None,
-    };
-    if vis != VisualIns::None && !mc_replaying() && !child {
-        // BRINGUP-STUB(i): a replayable selection would hand the session its
-        // keys (`vsel`) and origin here, and decide `typed` from the
-        // session. The selection is consumed: it is already in the redo
-        // body.
-        atom_visual_reset();
-    }
-    let repl = ['R', 'V', 'r', 'v'].into_iter().any(|c| cmd.is(c));
-    let reexec = matches!(vis, VisualIns::None | VisualIns::Keys)
-        || session.vsel.is_some()
-        || (vis == VisualIns::Motion && !payload_open);
-    mc_ins_cascade_start(
-        session.typed && count <= 1 && !repl && !vblock && reexec,
-        &session.origin,
-        root.unwrap_or(0),
-        session.vsel.as_deref(),
-    );
-    session
-}
-
-/// End the insert session [`atom_ins_start`] delimited, capturing it as one
-/// atom. `busy`: `edit()` returned early (i_CTRL-O), the session is
-/// incomplete.
-pub(crate) fn atom_ins_end(session: InsSession, busy: bool) {
-    let visual = session.vis != VisualIns::None;
-    // A session is user input if user input occurred during it.
-    let user_input = session.typed || MAPTICK.get() != session.origin.maptick;
-    if mc_replaying() {
-        return;
-    }
-    if mc_ins_commit() {
-        // Not during a mapping: there the spans are its composite's subatoms.
-        if crate::autocmd::has_event(crate::autocmd::defs::AutoEvent::CmdAtom)
-            && !atom_composite_active()
-        {
-            atom_ins_push(&session);
-        }
-        return;
-    }
-    let restarting = !RESTART_EDIT.get().is_nul();
-    if !user_input
-        || busy
-        || restarting
-        || !atom_buf_has_consumers()
-        || (visual && session.vis != VisualIns::Keys && session.vsel.is_none())
-    {
-        if user_input && (busy || restarting) && atom_composite_active() {
-            // An incomplete session (i_CTRL-O): its resolution is never
-            // captured.
-            ATOMS.with_mut(|s| s.composite.lossy = true);
-        }
-        return;
-    }
-    atom_ins_push(&session);
-}
-
-/// Push the ended insert session as one atom.
-fn atom_ins_push(session: &InsSession) {
-    // A session not ending in <Esc> is skipped, except a self-terminating
-    // `r<CR>` or `grx`.
-    let spec = redo_spec();
-    let keys = redo_keys(None);
-    let replace = spec.cmd.is('r') || (spec.cmd.is('g') && spec.cmd2.is('r'));
-    if keys.is_empty() || (!replace && keys.last() != Some(&0x1b)) {
-        return;
-    }
-    // BRINGUP-STUB(i): the session's atom (its redo, `".` as the text, the
-    // session's origin) is not built yet. The capture clock still ticks, as
-    // the push would, so the entry command is not captured as a command of
-    // its own.
-    let _ = session;
-    ATOMS.with_mut(|s| s.captures += 1);
 }

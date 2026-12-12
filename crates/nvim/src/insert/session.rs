@@ -17,15 +17,21 @@ use crate::global_cell::state_record;
 use crate::types::{ColNr, Key, LineNr, Pos};
 use core::ffi::c_int;
 
-/// Whether the cursor moved since the session's last edit: a move ends the
-/// undoable change and the text `.` repeats, and the next edit starts both
-/// again (`start_arrow`/`stop_arrow`).
+/// Whether the cursor moved since the session's last edit, and how: a move
+/// ends the undoable change and the text `".` holds, and the next edit
+/// starts both again (`start_arrow`/`stop_arrow`).
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub(crate) enum InsArrow {
     /// No move since the last edit: the insert is one contiguous change.
     None,
-    /// A cursor key moved the cursor: the next edit starts a new change.
+    /// A captured cursor key (`<Left>`, `<End>`, `CTRL-G j`, ...) moved the
+    /// cursor: the key went into the redo, so `.` still replays the whole
+    /// session.
     Arrow,
+    /// An uncaptured jump (the mouse, `<PageUp>`, `<C-Home>`, a CTRL-O
+    /// command): the redo was closed with `<Esc>`, and the next edit
+    /// restarts it as a `1i` insertion.
+    Jump,
 }
 
 impl InsArrow {

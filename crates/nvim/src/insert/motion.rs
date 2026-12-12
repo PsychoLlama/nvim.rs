@@ -101,10 +101,7 @@ pub(crate) fn ins_left() {
 
     let tpos = Win::current().w_cursor();
     if oneleft().is_ok() {
-        start_arrow_changing(InsertEnd::At(tpos), end_change);
-        if !end_change {
-            redo_append_char(Key::from(SpecialKey::Left));
-        }
+        start_arrow_changing(InsertEnd::At(tpos), end_change, SpecialKey::Left.into());
         // Only the characters 'revins' itself put there are legal to go
         // back over.
         if REVINS_SCOL.get() != -1 && Win::current().cursor().col() >= ColNr::new(REVINS_SCOL.get())
@@ -115,8 +112,9 @@ pub(crate) fn ins_left() {
     } else if p_ww(|value| value.to_bytes().contains(&b'['))
         && Win::current().cursor().lnum() > LineNr::ONE
     {
-        // 'whichwrap' allows the motion to leave the line.
-        start_arrow_at(InsertEnd::At(tpos));
+        // 'whichwrap' allows the motion to leave the line; moving up
+        // always breaks undo.
+        start_arrow_at(InsertEnd::At(tpos), SpecialKey::Left.into());
         Win::current()
             .cursor()
             .set_lnum(Win::current().cursor().lnum() - 1);
@@ -140,7 +138,13 @@ pub(crate) fn ins_home(c: Key) {
     Win::current().cursor().set_col(ColNr::ZERO);
     Win::current().cursor().set_coladd(0);
     Win::current().set_w_curswant(ColNr::ZERO);
-    start_arrow_at(InsertEnd::At(tpos));
+    // `<C-Home>` is an uncaptured jump.
+    let key = if c == SpecialKey::CHome {
+        Key::NUL
+    } else {
+        SpecialKey::Home.into()
+    };
+    start_arrow_at(InsertEnd::At(tpos), key);
 }
 
 /// `<End>`, and `<C-End>` -- which goes to the last line first.
@@ -156,7 +160,13 @@ pub(crate) fn ins_end(c: Key) {
     }
     coladvance_to(MAXCOL);
     Win::current().set_w_curswant(ColNr::MAX);
-    start_arrow_at(InsertEnd::At(tpos));
+    // `<C-End>` is an uncaptured jump.
+    let key = if c == SpecialKey::CEnd {
+        Key::NUL
+    } else {
+        SpecialKey::End.into()
+    };
+    start_arrow_at(InsertEnd::At(tpos), key);
 }
 
 /// `<S-Left>`: one word back.
@@ -166,10 +176,7 @@ pub(crate) fn ins_s_left() {
     hide_dollar();
 
     if Win::current().cursor().lnum() > LineNr::ONE || Win::current().cursor().col() > ColNr::ZERO {
-        start_arrow_changing(InsertEnd::cursor(), end_change);
-        if !end_change {
-            redo_append_char(Key::from(SpecialKey::SLeft));
-        }
+        start_arrow_changing(InsertEnd::cursor(), end_change, SpecialKey::SLeft.into());
         let _ = bck_word(1, false, false);
         Win::current().set_w_set_curswant(true);
     } else {
@@ -185,10 +192,7 @@ pub(crate) fn ins_right() {
     hide_dollar();
 
     if gchar_cursor() != Codepoint::NUL || virtual_active(Win::current()) {
-        start_arrow_changing(InsertEnd::cursor(), end_change);
-        if !end_change {
-            redo_append_char(Key::from(SpecialKey::Right));
-        }
+        start_arrow_changing(InsertEnd::cursor(), end_change, SpecialKey::Right.into());
         Win::current().set_w_set_curswant(true);
         if virtual_active(Win::current()) {
             let _ = oneright();
@@ -216,7 +220,7 @@ pub(crate) fn ins_right() {
         && Win::current().cursor().lnum() < Buf::current().line_count()
     {
         // 'whichwrap' allows the motion to leave the line.
-        start_arrow_at(InsertEnd::cursor());
+        start_arrow_at(InsertEnd::cursor(), SpecialKey::Right.into());
         Win::current().set_w_set_curswant(true);
         Win::current()
             .cursor()
@@ -239,10 +243,7 @@ pub(crate) fn ins_s_right() {
     if Win::current().cursor().lnum() < Buf::current().line_count()
         || gchar_cursor() != Codepoint::NUL
     {
-        start_arrow_changing(InsertEnd::cursor(), end_change);
-        if !end_change {
-            redo_append_char(Key::from(SpecialKey::SRight));
-        }
+        start_arrow_changing(InsertEnd::cursor(), end_change, SpecialKey::SRight.into());
         let _ = fwd_word(1, false, false);
         Win::current().set_w_set_curswant(true);
     } else {
@@ -277,7 +278,14 @@ pub(crate) fn ins_updown(up: bool, startcol: bool) {
         if old_topline != Win::current().w_topline() || old_topfill != Win::current().w_topfill() {
             redraw_later(Win::current(), UPD_VALID);
         }
-        start_arrow_at(InsertEnd::At(tpos));
+        // `CTRL-G k`/`j` (`startcol`) replay as typed.
+        let key = match (startcol, up) {
+            (true, true) => Key::ascii(b'k'),
+            (true, false) => Key::ascii(b'j'),
+            (false, true) => SpecialKey::Up.into(),
+            (false, false) => SpecialKey::Down.into(),
+        };
+        start_arrow_at(InsertEnd::At(tpos), key);
         CAN_CINDENT.set(true);
     } else {
         beep_cursor();
@@ -292,7 +300,7 @@ pub(crate) fn ins_page(back: bool) {
     if MOD_MASK.get().has(ModMask::CTRL) {
         // <C-PageUp>/<C-PageDown>: another tab page, if there is one.
         if first_tab().is_some_and(|tp| tp.next().is_some()) {
-            start_arrow_at(InsertEnd::cursor());
+            start_arrow_at(InsertEnd::cursor(), Key::NUL);
             goto_tabpage(if back { -1 } else { 0 });
         }
         return;
@@ -301,7 +309,7 @@ pub(crate) fn ins_page(back: bool) {
     let tpos = Win::current().w_cursor();
     let dir = if back { BACKWARD } else { FORWARD };
     if pagescroll(dir, 1, false) {
-        start_arrow_at(InsertEnd::At(tpos));
+        start_arrow_at(InsertEnd::At(tpos), Key::NUL);
         CAN_CINDENT.set(true);
     } else {
         beep_cursor();
@@ -320,18 +328,18 @@ fn hide_dollar() {
     undisplay_dollar()
 }
 
-/// End the undoable insert before an arrow key moves the cursor away from
-/// `pos`, the position the insert ended at.
+/// End the undoable insert before `move_key` (`NUL` for an uncaptured
+/// jump) moves the cursor away from `pos`, the position the insert ended at.
 #[inline(always)]
-fn start_arrow_at(pos: InsertEnd) {
-    start_arrow(Some(pos));
+fn start_arrow_at(pos: InsertEnd, move_key: Key) {
+    start_arrow(Some(pos), true, move_key);
 }
 
 /// [`start_arrow_at`], with `i_CTRL-G_U`'s answer for whether the change
 /// ends here too.
 #[inline(always)]
-fn start_arrow_changing(pos: InsertEnd, end_change: bool) {
-    start_arrow_with_change(Some(pos), end_change);
+fn start_arrow_changing(pos: InsertEnd, end_change: bool, move_key: Key) {
+    start_arrow_with_change(Some(pos), end_change, move_key);
 }
 
 /// Move the cursor to virtual column `vcol` of its line.

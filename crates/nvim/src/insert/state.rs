@@ -157,7 +157,7 @@ fn insert_enter(s: &mut InsertState) {
     // took it from.
     if !RESTART_EDIT.get().is_nul() && stuff_empty() {
         INS_MOVED.set(if WHERE_PASTE_STARTED.get().lnum == LineNr::ZERO {
-            InsArrow::Arrow
+            InsArrow::Jump
         } else {
             InsArrow::None
         });
