@@ -162,20 +162,17 @@ pub(crate) fn atom_origin_changed(origin: &CmdOrigin) -> bool {
 /// Whether the cursor moved in the buffer it started in; false when the
 /// window or the buffer is gone.
 pub(super) fn atom_origin_moved(origin: &CmdOrigin) -> bool {
-    let (Some(buf), Some(win)) = (origin.buf.get(), origin.win) else {
+    let (Some(buf), Some(id)) = (origin.buf.get(), origin.win) else {
         return false;
     };
-    // The current window is on the current tab page: skip the list walk
-    // for the common case, a command that stayed in its window.
-    let current = Win::current();
-    let win = if win == current.id() {
-        current
-    } else if win_valid(win) {
-        win.get().expect("a valid window resolves")
-    } else {
+    // The cheap tests first: a window that is gone, shows another buffer or
+    // kept its cursor did not move, whichever tab page it is on. Only a
+    // move is checked against the current tab page's list (the current
+    // window can be off it: a cross-tab 'statusline' evaluation).
+    let Some(win) = id.get() else {
         return false;
     };
-    win.buffer() == buf && origin.pos != win.w_cursor()
+    win.buffer() == buf && origin.pos != win.w_cursor() && win_valid(id)
 }
 
 /// The buffer's undo state now (`undoseq` as the event reports it), 0 when
