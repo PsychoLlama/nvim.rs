@@ -22,10 +22,11 @@ use crate::diff::nv_diffgetput;
 use crate::drawscreen::win_cursorline_standout;
 use crate::fold::fold_update_after_insert;
 use crate::guard::Suppress;
+use crate::input::cmdatom::{atom_capture_op, atom_suppress, atom_visual_end};
 use crate::input::state::GOT_INT;
 use crate::input::{
-    append_to_redobuff, append_to_redobuff_char, stuff_empty, stuff_readbuf, stuff_readbuf_char,
-    stuff_readbuf_number,
+    CmdSpec, RedoPrep, prep_redo, redo_append_char, redo_append_str, stuff_empty, stuff_readbuf,
+    stuff_readbuf_char, stuff_readbuf_number,
 };
 use crate::insert::{
     BeginlineOpts, beginline, edit, get_literal, ins_copychar, prompt_curpos_editable,
@@ -38,7 +39,7 @@ use crate::r#move::WinValid;
 use crate::normal::defs::{CmdArg, Outcome};
 use crate::normal::{
     TAB, V_ISUAL_MODE_ORIG, VisualMode, check_clear_op, check_clear_op_quit, clear_op,
-    clear_op_beep, nv_object, nv_operator, prep_redo, prep_redo_cmd, set_visual_active,
+    clear_op_beep, exec_stuffed, nv_object, nv_operator, prep_redo_cmd, set_visual_active,
     set_visual_mode, v_swap_corners, v_visop, visual_active, visual_mode,
 };
 use crate::ops::OpType;
@@ -164,6 +165,7 @@ pub(crate) fn nv_replace(cmd_arg: &mut CmdArg) {
         stuff_readbuf_char(Key::ascii(b'R'));
         stuff_readbuf_char(Key::ascii(b'\t'));
         stuff_readbuf_char(Key::ESC);
+        exec_stuffed(Some(cmd_arg));
         return;
     }
     if u_save_cursor().is_err() {
@@ -180,20 +182,24 @@ pub(crate) fn nv_replace(cmd_arg: &mut CmdArg) {
     }
 
     prep_redo(
-        RegName::from_byte((cmd_arg.op().regname()).byte()),
-        cmd_arg.count1,
-        Key::NUL,
-        Key::ascii(b'r'),
-        Key::NUL,
-        if literal { Key::CTRL_V } else { Key::NUL },
-        Key::NUL,
+        RedoPrep::AtomOperand,
+        CmdSpec {
+            regname: cmd_arg.op().regname(),
+            count: cmd_arg.count1,
+            cmd: Key::ascii(b'r'),
+            cmdarg: cmd_arg.nchar,
+            ..CmdSpec::EMPTY
+        },
     );
+    if literal {
+        redo_append_char(Key::CTRL_V);
+    }
     Buf::current().set_b_op_start(Win::current().w_cursor());
     let old_state = STATE.get();
     if cmd_arg.nchar_len > 0 {
-        append_to_redobuff(cstr::until_nul(&cmd_arg.nchar_composing));
+        redo_append_str(cstr::until_nul(&cmd_arg.nchar_composing));
     } else {
-        append_to_redobuff_char(cmd_arg.nchar);
+        redo_append_char(cmd_arg.nchar);
     }
     for _ in 0..cmd_arg.count1 {
         // `ins_char` looks at 'State' to decide it is overwriting rather
@@ -408,6 +414,7 @@ pub(crate) fn nv_optrans(cmd_arg: &mut CmdArg) {
                 break;
             }
         }
+        exec_stuffed(Some(cmd_arg));
     }
     // The count went into the replayed keys, so it must not also apply to
     // whatever they turn out to be.
@@ -590,15 +597,7 @@ pub(crate) fn nv_join(cmd_arg: &mut CmdArg) {
         cmd_arg.count0 =
             (Buf::current().line_count() - Win::current().cursor().lnum() + 1) as c_int;
     }
-    prep_redo(
-        RegName::from_byte((cmd_arg.op().regname()).byte()),
-        cmd_arg.count0,
-        Key::NUL,
-        cmd_arg.cmdchar,
-        Key::NUL,
-        Key::NUL,
-        cmd_arg.nchar,
-    );
+    prep_redo_cmd(cmd_arg);
     // `gJ` arrives with `nchar` set and does not insert or remove spaces.
     let _ = do_join(
         usize::try_from(cmd_arg.count0).unwrap_or(0),
@@ -622,6 +621,8 @@ pub(crate) fn nv_put_opt(cmd_arg: &mut CmdArg, fix_indent: bool) {
     if cmd_arg.op().op_type() != OpType::Nop {
         // `dp` is not "delete, then put": it is the diff command.
         if cmd_arg.op().op_type() == OpType::Delete && cmd_arg.cmdchar.is('p') {
+            // The atom, and `.`, for `dp`.
+            atom_capture_op(cmd_arg.op(), cmd_arg, false);
             clear_op(cmd_arg.op());
             debug_assert!(cmd_arg.opcount >= 0);
             nv_diffgetput(true, usize::try_from(cmd_arg.opcount).unwrap_or(0));
@@ -661,7 +662,21 @@ pub(crate) fn nv_put_opt(cmd_arg: &mut CmdArg, fix_indent: bool) {
             FORWARD
         };
     }
-    prep_redo_cmd(cmd_arg);
+    // A Visual-mode put completes the selection's atom (`viw` + `p`).
+    let visual_prepped = visual_active()
+        && atom_visual_end(
+            &CmdSpec {
+                regname: cmd_arg.op().regname(),
+                count: cmd_arg.count0,
+                cmd: cmd_arg.cmdchar,
+                cmd2: cmd_arg.nchar,
+                ..CmdSpec::EMPTY
+            },
+            true,
+        );
+    if !visual_prepped {
+        prep_redo_cmd(cmd_arg);
+    }
     // `gp` leaves the cursor after the new text; `zp` puts a blockwise
     // register without widening the lines it lands on.
     if cmd_arg.cmdchar.is('g') {
@@ -701,8 +716,11 @@ pub(crate) fn nv_put_opt(cmd_arg: &mut CmdArg, fix_indent: bool) {
                 RegName::UNNAMED
             };
             let silenced = Suppress::messages();
+            // An internal operator: the put is the command.
+            atom_suppress(true);
             nv_operator(cmd_arg);
             do_pending_operator(cmd_arg, 0, false);
+            atom_suppress(false);
             // The delete may have left the buffer with one empty line
             // that the put should not keep.
             emptied = Buf::current().ml_flags().has(MlFlags::EMPTY);

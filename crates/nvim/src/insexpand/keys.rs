@@ -522,7 +522,7 @@ pub(crate) fn ins_compl_fix_redo_buf_for_leader(known: Option<&CStr>) {
         // A backspace for each remaining character of the original text.
         let mut p = len;
         while p < orig.len() {
-            append_to_redobuff_char(Key::from(SpecialKey::Bs));
+            redo_append_char(Key::from(SpecialKey::Bs));
             p += cluster_len(&orig[p..]);
         }
     }
@@ -530,7 +530,7 @@ pub(crate) fn ins_compl_fix_redo_buf_for_leader(known: Option<&CStr>) {
     // so it is handed the rest of the terminated string.
     let rest = CStr::from_bytes_with_nul(&text.to_bytes_with_nul()[len..])
         .expect("a tail of a C string is one");
-    append_to_redobuff_literally(rest.to_bytes());
+    redo_append_lit(rest.to_bytes());
 }
 
 /// While collecting matches, watch for a key that should change what is shown

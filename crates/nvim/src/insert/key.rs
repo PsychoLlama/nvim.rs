@@ -572,7 +572,7 @@ fn insert_normal_char(s: &mut InsertState) {
                     }
                     at += c_cluster_len(&text[at..]);
                 }
-                append_to_redobuff_literally(&text);
+                redo_append_lit(&text);
             }
             s.c = Key::NUL;
         }

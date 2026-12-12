@@ -40,11 +40,11 @@ use crate::mbyte::{UTF8LEN_TAB, encode_char, iscomposing};
 use crate::message::state::{MSG_COL, MSG_DIDOUT, MSG_NOWAIT};
 use crate::normal::defs::{CmdArg, Outcome};
 use crate::normal::{
-    NV_CMD_TABLE, NV_CMDS, NV_CMDS_SIZE, NormalState, NvFlags, add_to_showcmd,
+    NV_CMD_TABLE, NV_CMDS, NV_CMDS_SIZE, NormalState, NvFlags, VISUAL_NEED_END, add_to_showcmd,
     check_text_or_curbuf_locked, clear_showcmd, del_from_showcmd, do_check_scrollbind,
     normal_handle_special_visual_command, normal_need_additional_char,
-    normal_need_redraw_mode_message, normal_redraw_mode_message, set_vcount_ca, set_visual_select,
-    start_selection, visual_active, visual_select,
+    normal_need_redraw_mode_message, normal_redraw_mode_message, reset_visual, set_vcount_ca,
+    set_visual_select, start_selection, visual_active, visual_select,
 };
 use crate::normal::{VISUAL_RESTART_SELECT, VISUAL_SELECT_REG};
 use crate::ops::OpType;
@@ -65,11 +65,10 @@ use crate::ui::{ui_cursor_shape, ui_cursor_shape_no_check_conceal, ui_flush};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{c_int, c_uint};
 
-use crate::input::{
-    append_to_redobuff, append_to_redobuff_char, append_to_redobuff_number, reset_redobuff,
-};
+use crate::input::cmdatom::atom_cmd_spec;
+use crate::input::{RedoPrep, prep_redo, redo_append_str};
 use crate::r#move::{do_check_cursorbind, validate_cursor};
-use crate::register::{RegName, register_key};
+use crate::register::RegName;
 
 /// Where a row sorts: the magnitude of its character, so that a special key
 /// (stored negative) sorts after every character and `find_command` can
@@ -136,6 +135,12 @@ const _: () = {
         i += 1;
     }
 };
+
+/// Whether the row of `cmdchar` has any of `flags`; false for a key with no
+/// row.
+pub(crate) fn nv_is(cmdchar: Key, flags: NvFlags) -> bool {
+    find_command(cmdchar).is_some_and(|idx| NV_CMDS[idx].cmd_flags.has(flags))
+}
 
 /// The row of `NV_CMD_TABLE` that answers to `cmdchar`, if there is one.
 pub(crate) fn find_command(cmdchar: Key) -> Option<usize> {
@@ -482,6 +487,10 @@ pub(crate) fn normal_finish_command(ns: &mut NormalState) {
             normal_redraw_mode_message();
         }
     }
+    if VISUAL_NEED_END.get() {
+        VISUAL_NEED_END.set(false);
+        reset_visual();
+    }
     MSG_NOWAIT.set(false);
 
     if FINISH_OP.get() || did_visual_op {
@@ -676,73 +685,19 @@ pub(crate) fn normal_execute(ns: &mut NormalState, key: Key) -> Step {
     Step::Go
 }
 
-/// Record a command for `.`, taking its second character from `cmd_arg`.
-pub(crate) fn prep_redo_cmd(cmd_arg: &mut CmdArg) {
-    prep_redo(
-        RegName::from_byte((cmd_arg.op().regname()).byte()),
-        cmd_arg.count0,
-        Key::NUL,
-        cmd_arg.cmdchar,
-        Key::NUL,
-        Key::NUL,
-        Key::NUL,
-    );
-    // A character with a combining tail is replayed as its whole encoding.
-    if cmd_arg.nchar_len > 0 {
-        append_to_redobuff(cstr::until_nul(&cmd_arg.nchar_composing));
+/// Prepare the redo of a Normal-mode command, from its spec.
+pub(crate) fn prep_redo_cmd(cmd_arg: &CmdArg) {
+    // Composing characters: the operand's keys are the composed string, not
+    // the single character.
+    let composing = cmd_arg.nchar_len > 0;
+    let how = if composing {
+        RedoPrep::AtomOperand
     } else {
-        append_to_redobuff_char(cmd_arg.nchar);
-    }
-}
-
-/// Record a command for `.`: an optional register, a count, and up to five
-/// command characters.
-pub(crate) fn prep_redo(
-    regname: RegName,
-    num: c_int,
-    cmd1: Key,
-    cmd2: Key,
-    cmd3: Key,
-    cmd4: Key,
-    cmd5: Key,
-) {
-    prep_redo_num2(regname, num, cmd1, cmd2, 0, cmd3, cmd4, cmd5);
-}
-
-/// As [`prep_redo`], with a second count between the second and third
-/// command characters -- which is what `z<n><CR>` and the `[count]` forms of
-/// the `Z` commands need.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn prep_redo_num2(
-    regname: RegName,
-    num1: c_int,
-    cmd1: Key,
-    cmd2: Key,
-    num2: c_int,
-    cmd3: Key,
-    cmd4: Key,
-    cmd5: Key,
-) {
-    reset_redobuff();
-    if !regname.is_unnamed() {
-        append_to_redobuff_char(Key::ascii(b'"'));
-        append_to_redobuff_char(register_key(regname));
-    }
-    if num1 != 0 {
-        append_to_redobuff_number(num1);
-    }
-    for cmd in [cmd1, cmd2] {
-        if !cmd.is_nul() {
-            append_to_redobuff_char(cmd);
-        }
-    }
-    if num2 != 0 {
-        append_to_redobuff_number(num2);
-    }
-    for cmd in [cmd3, cmd4, cmd5] {
-        if !cmd.is_nul() {
-            append_to_redobuff_char(cmd);
-        }
+        RedoPrep::Atom
+    };
+    prep_redo(how, atom_cmd_spec(cmd_arg));
+    if composing {
+        redo_append_str(cstr::until_nul(&cmd_arg.nchar_composing));
     }
 }
 

@@ -143,6 +143,10 @@ crate::flag_set! {
     const KEEPREG = 0x100;
     /// Not allowed while the text or the current buffer is locked.
     const NCW = 0x200;
+    /// The second character is a typed operand (`ma`, `"x`, `@q`), not part
+    /// of the command's name (`gJ`): the command's spec carries it as the
+    /// argument.
+    const NCH_ARG = 0x400;
 }
 
 /// One row of [`NV_CMD_TABLE`].
@@ -203,14 +207,19 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(
         Key::ascii(b'"'),
         nv_regname,
-        NvFlags::NCH_NOP.or(NvFlags::KEEPREG),
+        NvFlags::NCH_NOP.or(NvFlags::NCH_ARG).or(NvFlags::KEEPREG),
         0,
     ),
     cmd(Key::ascii(b'#'), nv_ident, NvFlags::NONE, 0),
     cmd(Key::ascii(b'$'), nv_dollar, NvFlags::NONE, 0),
     cmd(Key::ascii(b'%'), nv_percent, NvFlags::NONE, 0),
     cmd(Key::ascii(b'&'), nv_optrans, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'\''), nv_gomark, NvFlags::NCH_ALW, 1),
+    cmd(
+        Key::ascii(b'\''),
+        nv_gomark,
+        NvFlags::NCH_ALW.or(NvFlags::NCH_ARG),
+        1,
+    ),
     cmd(Key::ascii(b'('), nv_brace, NvFlags::NONE, BACKWARD as c_int),
     cmd(Key::ascii(b')'), nv_brace, NvFlags::NONE, FORWARD as c_int),
     cmd(Key::ascii(b'*'), nv_ident, NvFlags::NONE, 0),
@@ -235,7 +244,12 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(Key::ascii(b'='), nv_operator, NvFlags::NONE, 0),
     cmd(Key::ascii(b'>'), nv_operator, NvFlags::RL, 0),
     cmd(Key::ascii(b'?'), nv_search, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'@'), nv_at, NvFlags::NCH_NOP, 0),
+    cmd(
+        Key::ascii(b'@'),
+        nv_at,
+        NvFlags::NCH_NOP.or(NvFlags::NCH_ARG),
+        0,
+    ),
     cmd(Key::ascii(b'A'), nv_edit, NvFlags::NONE, 0),
     cmd(Key::ascii(b'B'), nv_bck_word, NvFlags::NONE, 1),
     cmd(Key::ascii(b'C'), nv_abbrev, NvFlags::KEEPREG, 0),
@@ -301,7 +315,12 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
         BeginlineOpts::WHITE.or(BeginlineOpts::FIX).bits(),
     ),
     cmd(Key::ascii(b'_'), nv_lineop, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'`'), nv_gomark, NvFlags::NCH_ALW, 0),
+    cmd(
+        Key::ascii(b'`'),
+        nv_gomark,
+        NvFlags::NCH_ALW.or(NvFlags::NCH_ARG),
+        0,
+    ),
     cmd(Key::ascii(b'a'), nv_edit, NvFlags::NCH, 0),
     cmd(Key::ascii(b'b'), nv_bck_word, NvFlags::NONE, 0),
     cmd(Key::ascii(b'c'), nv_operator, NvFlags::NONE, 0),
@@ -319,11 +338,21 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(Key::ascii(b'j'), nv_down, NvFlags::NONE, 0),
     cmd(Key::ascii(b'k'), nv_up, NvFlags::NONE, 0),
     cmd(Key::ascii(b'l'), nv_right, NvFlags::RL, 0),
-    cmd(Key::ascii(b'm'), nv_mark, NvFlags::NCH_NOP, 0),
+    cmd(
+        Key::ascii(b'm'),
+        nv_mark,
+        NvFlags::NCH_NOP.or(NvFlags::NCH_ARG),
+        0,
+    ),
     cmd(Key::ascii(b'n'), nv_next, NvFlags::NONE, 0),
     cmd(Key::ascii(b'o'), nv_open, NvFlags::NONE, 0),
     cmd(Key::ascii(b'p'), nv_put, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'q'), nv_record, NvFlags::NCH, 0),
+    cmd(
+        Key::ascii(b'q'),
+        nv_record,
+        NvFlags::NCH.or(NvFlags::NCH_ARG),
+        0,
+    ),
     cmd(
         Key::ascii(b'r'),
         nv_replace,

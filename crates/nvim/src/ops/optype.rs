@@ -130,6 +130,25 @@ pub fn op_is_change(op: OpType) -> bool {
     OPCHARS[op as usize].flags & OPF_CHANGE != 0
 }
 
+/// Does this operator build a redo? The text-changing ones do; `:` and the
+/// fold operators do not, and a yank only under `redo_yank` (`y` in
+/// 'cpoptions', and not the clipboard's own yank).
+pub(crate) fn op_redoable(op: OpType, redo_yank: bool) -> bool {
+    if op == OpType::Yank {
+        redo_yank
+    } else {
+        op_is_change(op)
+    }
+}
+
+/// Does the motion select its own region (`gn`, `gN`, `gv`)? Then a Visual
+/// operator's redo replays the whole command rather than a reselect of the
+/// same size.
+pub(crate) fn op_self_select(cmd_arg: &crate::normal::defs::CmdArg) -> bool {
+    cmd_arg.cmdchar.is('g')
+        && (cmd_arg.nchar.is('n') || cmd_arg.nchar.is('N') || cmd_arg.nchar.is('v'))
+}
+
 /// First character of the keys that name this operator.
 pub fn get_op_char(op: OpType) -> u8 {
     OPCHARS[op as usize].first

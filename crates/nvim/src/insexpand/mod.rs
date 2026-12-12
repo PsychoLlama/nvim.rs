@@ -46,8 +46,8 @@ use crate::indent::{get_indent, inindent};
 use crate::indent_c::{cindent_on, do_c_expr_indent, in_cinkeys};
 use crate::input::state::{GOT_INT, KEY_TYPED, test_disable_char_avail};
 use crate::input::{
-    append_to_redobuff_char, append_to_redobuff_literally, char_avail, safe_vgetc, using_script,
-    vpeekc, vpeekc_any, vungetc,
+    char_avail, redo_append_char, redo_append_lit, safe_vgetc, using_script, vpeekc, vpeekc_any,
+    vungetc,
 };
 use crate::insert::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_MOVED};
 use crate::insert::{

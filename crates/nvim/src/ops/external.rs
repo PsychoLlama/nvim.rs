@@ -21,17 +21,19 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
 
 use super::*;
-use crate::ex_docmd::cmdmod_has;
+use crate::ex_docmd::{DoCmdOpts, LineSource, cmdmod_has, do_cmdline};
+use crate::input::cmdatom::atom_suppress;
+use crate::input::{RedoState, restore_redobuff, save_redobuff};
+use crate::normal::exec_stuffed;
 use crate::optionstr::{OptString, OptStringRef};
 
 /// `:` for a Visual region, and the `!` filter `=` and `gq` fall back to.
 ///
-/// Queues the command line into the read buffer and returns; nothing has run
-/// when it does. The range is spelled the way a human would type it (`.`,
-/// `$`, `.+N`) so that `:` in the command-line history reads well and can be
-/// repeated.
+/// Stuffs the `:[range]...` command line and runs it here; for `:` and `!`
+/// the user types the rest after the stuffed part. The range is spelled the
+/// way a human would type it (`.`, `$`, `.+N`) so that `:` in the
+/// command-line history reads well and can be repeated.
 pub(crate) fn op_colon(op: &OpArg) {
-    stuff_readbuf_char(Key::ascii(b':'));
     if op.is_visual {
         stuff_readbuf(b"'<,'>");
     } else {
@@ -83,6 +85,14 @@ pub(crate) fn op_colon(op: &OpArg) {
         // once the filter has replaced it.
         stuff_readbuf(b"\n']");
     }
+
+    // A failed command has given its message.
+    let _ = do_cmdline(None, Some(&mut LineSource::Typed), DoCmdOpts::NONE);
+    // Keys stuffed past the command line (`']` for `gq`): internal cleanup,
+    // not an atom of their own.
+    atom_suppress(true);
+    exec_stuffed(None);
+    atom_suppress(false);
 }
 
 /// Mark the 'operatorfunc' callback with `copy_id` so the collector keeps it.
@@ -96,7 +106,8 @@ pub fn set_ref_in_opfunc(copy_id: c_int) -> bool {
 /// want to change is saved and restored around it: 'virtualedit' (through
 /// `VIRTUAL_OP`, which would otherwise pin the old value) and `FINISH_OP`, so
 /// that `mode()` answers what the user sees rather than "an operator is
-/// pending". `:lockmarks` restores the marks afterwards.
+/// pending" -- and the redo, which the `g@` prepped. `:lockmarks` restores
+/// the marks afterwards.
 pub(crate) fn op_function(op: &OpArg) {
     let orig_start: Pos = Buf::current().b_op_start();
     let orig_end: Pos = Buf::current().b_op_end();
@@ -134,10 +145,15 @@ pub(crate) fn op_function(op: &OpArg) {
     // A second reference, so that the call holds no borrow of the cell: the
     // function may set 'operatorfunc' again.
     let mut callback = P_OPFUNC.get();
+    // Keep the prepped `g@` redo from the callback's own commands, as a
+    // Vimscript function call does.
+    let mut save_redo = RedoState::default();
+    save_redobuff(&mut save_redo);
     let mut rettv: TypVal = TV_INITIAL_VALUE;
     if callback_call(&callback, &argv, &mut rettv) == Ok(true) {
         tv_clear(&mut rettv);
     }
+    restore_redobuff(&mut save_redo);
     callback.clear();
 
     VIRTUAL_OP.set(save_virtual_op);

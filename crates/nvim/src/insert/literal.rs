@@ -41,7 +41,7 @@ pub(crate) fn ins_ctrl_v() {
         edit_putchar(Codepoint::from(b'^'), true);
         did_putchar = true;
     }
-    append_to_redobuff(CTRL_V_STR.to_bytes());
+    redo_append_str(CTRL_V_STR.to_bytes());
     add_to_showcmd_c(Key::CTRL_V);
 
     // Do not fold the modifiers into the key for CTRL-SHIFT-V.
@@ -194,7 +194,7 @@ pub(crate) fn insert_special(c: Key, mut allow_modmask: bool, mut ctrlv: bool) {
                     return;
                 }
                 ins_str(head);
-                append_to_redobuff_literally(head);
+                redo_append_lit(head);
                 ctrlv = false;
             }
             Codepoint::from(last)
@@ -213,8 +213,8 @@ pub(crate) fn insert_special(c: Key, mut allow_modmask: bool, mut ctrlv: bool) {
 pub(crate) fn redo_literal(c: Key) {
     // The digit's own number: `5` is recorded as `053`.
     match c.as_byte().filter(u8::is_ascii_digit) {
-        Some(digit) => append_to_redobuff(format!("{digit:03}").as_bytes()),
-        None => append_to_redobuff_char(c),
+        Some(digit) => redo_append_str(format!("{digit:03}").as_bytes()),
+        None => redo_append_char(c),
     }
 }
 
@@ -271,7 +271,7 @@ pub(crate) fn ins_digraph() -> Key {
         }
 
         if cc != Key::ESC {
-            append_to_redobuff(CTRL_V_STR.to_bytes());
+            redo_append_str(CTRL_V_STR.to_bytes());
             let c = digraph_get(c, cc, true);
             clear_showcmd();
             return c;
@@ -354,7 +354,7 @@ pub(crate) fn ins_ctrl_ey(tc: Key) -> Key {
     // A non-alphanumeric byte has to be recorded literally, or the redo
     // would read it as a command.
     if c.as_byte().is_some_and(|b| ctype_bits(b) & IS_ALNUM == 0) {
-        append_to_redobuff(CTRL_V_STR.to_bytes());
+        redo_append_str(CTRL_V_STR.to_bytes());
     }
     let tw_save = Buf::current().b_p_tw();
     Buf::current().set_b_p_tw(-1);

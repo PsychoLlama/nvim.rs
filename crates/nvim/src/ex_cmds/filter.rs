@@ -37,7 +37,7 @@ use crate::global_cell::GlobalCell;
 use crate::guard::{MsgBump, Suppress};
 use crate::highlight_group::HLF_N;
 use crate::input::state::{BANGREDO, GOT_INT};
-use crate::input::{append_to_redobuff, append_to_redobuff_literally};
+use crate::input::{redo_append_lit, redo_append_str};
 use crate::insert::{BeginlineOpts, beginline};
 use crate::mark::mark_adjust;
 use crate::memory::XString;
@@ -151,8 +151,8 @@ pub fn do_bang(addr_count: c_int, args: &mut ExArg, forceit: bool, do_in: bool, 
             return;
         }
         let escaped = PREVCMD.with(|cmd| escaped_bytes(cmd, b"%#"));
-        append_to_redobuff_literally(escaped.as_cstr().to_bytes());
-        append_to_redobuff(b"\n");
+        redo_append_lit(escaped.as_cstr().to_bytes());
+        redo_append_str(b"\n");
         BANGREDO.set(false);
     }
 

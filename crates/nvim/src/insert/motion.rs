@@ -103,7 +103,7 @@ pub(crate) fn ins_left() {
     if oneleft().is_ok() {
         start_arrow_changing(InsertEnd::At(tpos), end_change);
         if !end_change {
-            append_to_redobuff_char(Key::from(SpecialKey::Left));
+            redo_append_char(Key::from(SpecialKey::Left));
         }
         // Only the characters 'revins' itself put there are legal to go
         // back over.
@@ -168,7 +168,7 @@ pub(crate) fn ins_s_left() {
     if Win::current().cursor().lnum() > LineNr::ONE || Win::current().cursor().col() > ColNr::ZERO {
         start_arrow_changing(InsertEnd::cursor(), end_change);
         if !end_change {
-            append_to_redobuff_char(Key::from(SpecialKey::SLeft));
+            redo_append_char(Key::from(SpecialKey::SLeft));
         }
         let _ = bck_word(1, false, false);
         Win::current().set_w_set_curswant(true);
@@ -187,7 +187,7 @@ pub(crate) fn ins_right() {
     if gchar_cursor() != Codepoint::NUL || virtual_active(Win::current()) {
         start_arrow_changing(InsertEnd::cursor(), end_change);
         if !end_change {
-            append_to_redobuff_char(Key::from(SpecialKey::Right));
+            redo_append_char(Key::from(SpecialKey::Right));
         }
         Win::current().set_w_set_curswant(true);
         if virtual_active(Win::current()) {
@@ -241,7 +241,7 @@ pub(crate) fn ins_s_right() {
     {
         start_arrow_changing(InsertEnd::cursor(), end_change);
         if !end_change {
-            append_to_redobuff_char(Key::from(SpecialKey::SRight));
+            redo_append_char(Key::from(SpecialKey::SRight));
         }
         let _ = fwd_word(1, false, false);
         Win::current().set_w_set_curswant(true);

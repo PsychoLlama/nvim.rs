@@ -32,8 +32,8 @@ use crate::fold::{close_fold, open_fold};
 use crate::global_cell::GlobalCell;
 use crate::input::state::{KEY_STUFFED, MOD_MASK};
 use crate::input::{
-    append_to_redobuff_char, safe_vgetc, stuff_readbuf, stuff_readbuf_char, stuff_readbuf_number,
-    vpeekc, vungetc,
+    CmdSpec, RedoPrep, prep_redo, redo_append_char, safe_vgetc, stuff_readbuf, stuff_readbuf_char,
+    stuff_readbuf_number, vpeekc, vungetc,
 };
 use crate::keycodes::SpecialKey;
 use crate::keycodes::{ModMask, mouse_button};
@@ -46,7 +46,7 @@ use crate::r#move::scroll_redraw;
 use crate::normal::VISUAL_RESELECT;
 use crate::normal::defs::MotionType;
 use crate::normal::{
-    VisualMode, clear_op, clear_op_beep, end_visual_mode, may_start_select, prep_redo,
+    VisualMode, clear_op, clear_op_beep, end_visual_mode, exec_stuffed, may_start_select,
     set_visual_active, set_visual_anchor, set_visual_mode, visual_active, visual_anchor,
     visual_mode, visual_select, with_visual_anchor,
 };
@@ -414,6 +414,9 @@ fn modifier_shortcuts(is_click: bool, which_button: c_int, count: c_int) -> Opti
         }
         stuff_char(Key::CTRL_T);
         GOT_CLICK.set(false); // ignore drag&release now
+        if STATE.get() & MODE_INSERT == 0 {
+            exec_stuffed(None);
+        }
         return Some(false);
     }
 
@@ -466,9 +469,16 @@ fn middle_button_insert(op: Option<Op>, mut regname: RegName, fixindent: bool) -
                 stuff_char(Key::CTRL_G);
                 stuff_readbuf(b"\"+p");
             } else {
+                // The register has to travel in the keys `exec_stuffed`
+                // runs: `"ay<MiddleMouse>`.
+                if !regname.is_unnamed() {
+                    stuff_char(Key::ascii(b'"'));
+                    stuff_char(register_key(regname));
+                }
                 stuff_char(Key::ascii(b'y'));
                 stuff_char(SpecialKey::Middlemouse.into());
             }
+            exec_stuffed(None);
             return Some(false);
         }
         // The rest is below jump_to_mouse().
@@ -509,13 +519,13 @@ fn middle_button_insert(op: Option<Op>, mut regname: RegName, fixindent: bool) -
     let flags = if fixindent { PUT_FIXINDENT } else { 0 } | PUT_CURSEND;
     do_put(regname, reg.as_ref(), BACKWARD, 1, flags);
     // Repeat it with CTRL-R CTRL-O r or CTRL-R CTRL-P r
-    append_to_redobuff_char(Key::ctrl(b'R'));
-    append_to_redobuff_char(if fixindent {
+    redo_append_char(Key::ctrl(b'R'));
+    redo_append_char(if fixindent {
         Key::ctrl(b'P')
     } else {
         Key::ctrl(b'O')
     });
-    append_to_redobuff_char(register_key(if regname.is_unnamed() {
+    redo_append_char(register_key(if regname.is_unnamed() {
         RegName::QUOTE
     } else {
         regname
@@ -726,7 +736,16 @@ fn dispatch_action(a: Action, win: Win) {
                 Key::NUL,
             )
         };
-        prep_redo(regname, count, Key::NUL, c1, Key::NUL, c2, Key::NUL);
+        prep_redo(
+            RedoPrep::Atom,
+            CmdSpec {
+                regname,
+                count,
+                cmd: c1,
+                cmd2: c2,
+                ..CmdSpec::EMPTY
+            },
+        );
 
         // Remember where the paste started, so in edit() Insstart can be set
         // to this position.
@@ -763,6 +782,9 @@ fn dispatch_action(a: Action, win: Win) {
         }
         stuff_char(Key::CTRL_RSB);
         GOT_CLICK.set(false); // ignore drag&release now
+        if STATE.get() & MODE_INSERT == 0 {
+            exec_stuffed(None);
+        }
         return;
     }
 
@@ -777,6 +799,9 @@ fn dispatch_action(a: Action, win: Win) {
         } else {
             b'#'
         }));
+        if STATE.get() & MODE_INSERT == 0 {
+            exec_stuffed(None);
+        }
         return;
     }
 

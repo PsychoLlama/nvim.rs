@@ -40,12 +40,14 @@ use crate::drawscreen::{
 use crate::eval::gc::MAY_GARBAGE_COLLECT;
 use crate::eval::vars::set_vcount;
 use crate::ex_docmd::state::EX_NORMAL_BUSY;
+use crate::ex_docmd::update_topline_cursor;
 use crate::ex_eval::discard_current_exception;
 use crate::ex_eval::state::DID_THROW;
 use crate::ex_getln::{curbuf_locked, text_locked, text_locked_msg};
 use crate::fileio::check_timestamps;
 use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
 use crate::fold::{fold_adjust_visual, fold_check_close, fold_open_cursor, has_any_folding};
+use crate::input::cmdatom::atom_stuff_start;
 use crate::input::state::{GOT_INT, KEY_TYPED, MOD_MASK, REG_EXECUTING, REG_RECORDING};
 use crate::input::{char_avail, readbuf1_empty, safe_vgetc, stuff_empty, typeahead, vgetc};
 use crate::message::state::{
@@ -599,6 +601,49 @@ pub(crate) fn normal_cmd(op: Op, toplevel: bool) {
     s.toplevel = toplevel;
     normal_prepare(&mut s);
     normal_execute(&mut s, safe_vgetc());
+}
+
+/// Execute pending readahead now: the stuffed keys of a command's
+/// translation (`x` stuffs `dl`, `.` the redo) run within that command.
+///
+/// `cmd_arg` is the command whose translation was stuffed, whose operator the
+/// keys continue; `None` for an internal stuff, which runs on an operator of
+/// its own. While the text is locked the keys stay queued instead, for the
+/// main loop to read.
+///
+/// Holds no borrow across the commands it runs: `cmd_arg` is the caller's
+/// local, and its operator is a frame handle every access re-checks.
+pub(crate) fn exec_stuffed(cmd_arg: Option<&mut CmdArg>) {
+    if let Some(cmd_arg) = &cmd_arg {
+        atom_stuff_start(cmd_arg);
+        // The stuffed keys hold the count: `2"ax` is `2dl`, not `4dl`.
+        OPCOUNT.set(0);
+    }
+    if text_locked() || curbuf_locked() {
+        return;
+    }
+    let run = |op: Op| {
+        FINISH_OP.set(false);
+        while !stuff_empty() && !GOT_INT.get() {
+            update_topline_cursor();
+            // Continue the command's operator state.
+            normal_cmd(op, true);
+        }
+        FINISH_OP.set(false);
+    };
+    match cmd_arg {
+        Some(cmd_arg) => {
+            run(cmd_arg.op());
+            if !RESTART_EDIT.get().is_nul() {
+                // An insert session's resume (i_CTRL-O) is pending: it
+                // happens after the next command.
+                cmd_arg.outcome |= Outcome::COMMAND_BUSY;
+            }
+        }
+        None => {
+            with_frame_op(OpArg::ZERO, run);
+        }
+    }
 }
 
 /// Fire `event` on the current buffer, with no file name to match against.

@@ -1,29 +1,29 @@
-//! The key buffers: the two readahead ("stuff") buffers, the redo pair and
-//! the recording, and every function that fills them.
+//! The key buffers: the two readahead ("stuff") buffers and the recording,
+//! and every function that fills them. The redo pair is `redo.rs`'s.
 //!
-//! All five hold keys in *typeahead encoding*: `K_SPECIAL` introduces a
+//! All of them hold keys in *typeahead encoding*: `K_SPECIAL` introduces a
 //! special key (two more bytes follow), and a literal `K_SPECIAL` or NUL is
 //! spelled as such a three-byte sequence too, so the bytes never hold a NUL.
 //!
-//! The readahead buffers are [`StuffBuf`]s, consumed from the front. The redo
-//! pair and the recording are only ever appended to and copied out whole, so
-//! they are plain byte strings.
+//! The readahead buffers are [`StuffBuf`]s, consumed from the front. The
+//! recording is only ever appended to and copied out whole, so it is a plain
+//! byte string.
 //!
 //! # What changed against upstream
 //!
 //! Nothing of substance: this is upstream's `StuffBuf` (a `StringBuilder`
-//! with `read`/`insert` offsets) and its `StringBuilder` recording. The redo
-//! pair is a `Vec<u8>` where upstream has since moved on to a structured
-//! `CmdSpec`; the byte string is the body that will carry over. Upstream's
-//! `E222` ("Add to read buffer") went with the block chain: there is no
-//! "read out and freed" state left to add to.
+//! with `read`/`insert` offsets) and its `StringBuilder` recording.
+//! Upstream's `E222` ("Add to read buffer") went with the block chain: there
+//! is no "read out and freed" state left to add to.
 
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::input::cmdatom::atom_composite_abort;
 use crate::keycodes::{K_SPECIAL, key_escape};
 use crate::mbyte::MB_MAXBYTES;
 use crate::mbyte::{char_at, char_len, encode_char};
+use crate::normal::{VISUAL_NEED_END, visual_active};
 use crate::types::Key;
 use core::ffi::{c_int, c_uint};
 
@@ -177,16 +177,6 @@ impl<T> Clone for KeysRef<T> {
 
 impl<T> Copy for KeysRef<T> {}
 
-/// The redo buffer: the keys `.` replays.
-pub(crate) fn redobuff() -> KeysRef<Vec<u8>> {
-    KeysRef(&REDOBUFF)
-}
-
-/// The redo buffer before this command, which `CTRL-O .` replays.
-pub(crate) fn old_redobuff() -> KeysRef<Vec<u8>> {
-    KeysRef(&OLD_REDOBUFF)
-}
-
 /// The register being recorded into by `q`.
 pub(crate) fn recordbuff() -> KeysRef<Vec<u8>> {
     KeysRef(&RECORDBUFF)
@@ -253,13 +243,9 @@ impl KeysRef<StuffBuf> {
 
 impl KeysRef<Vec<u8>> {
     /// A copy of the contents.
+    #[cfg(test)]
     pub(crate) fn bytes(self) -> Vec<u8> {
         self.0.with(Vec::clone)
-    }
-
-    /// Whether the buffer holds nothing.
-    pub(crate) fn is_empty(self) -> bool {
-        self.0.with(Vec::is_empty)
     }
 
     /// How many bytes it holds.
@@ -296,18 +282,6 @@ pub fn get_recorded() -> Vec<u8> {
     }
     recorded.truncate(len);
     recorded
-}
-
-/// The contents of the redo buffer, with `K_SPECIAL` escaped:
-/// [`ApiString::NULL`] when it is empty.
-pub fn get_inserted() -> ApiString {
-    REDOBUFF.with(|bytes| {
-        if bytes.is_empty() {
-            ApiString::NULL
-        } else {
-            ApiString::from_bytes(bytes)
-        }
-    })
 }
 
 /// Write `n` into `out` as decimal digits and answer how many there are.
@@ -374,6 +348,18 @@ pub fn typeahead_noflush(c: u8) {
 pub fn flush_buffers(flush_typeahead: FlushBuffers) {
     init_typebuf();
 
+    if typeahead().maplen() > 0 {
+        // Discarding a mapping's unconsumed keys: the mapping will never
+        // complete, so neither will its composite.
+        atom_composite_abort();
+    }
+    if !readbuf2().is_empty() && visual_active() {
+        // This discards the keys of a `.`, the operator that would end the
+        // selection among them. Visual mode ends when the command does, not
+        // here, where its autocommands would run inside a message or the
+        // typeahead read.
+        VISUAL_NEED_END.set(true);
+    }
     start_stuff();
     while read_readbuffers(true) != 0 {}
 
@@ -617,7 +603,7 @@ mod tests {
         recordbuff().delete_tail(19);
         assert_eq!(recordbuff().bytes(), [b'a'; 18]);
         recordbuff().delete_tail(18);
-        assert!(recordbuff().is_empty());
+        assert_eq!(recordbuff().len(), 0);
     }
 
     #[test]
@@ -788,50 +774,63 @@ mod tests {
         assert_eq!(drain(), b"Xbcr");
     }
 
+    /// Empty the redo pair.
+    fn clear_redo() {
+        restore_redobuff(&mut RedoState::default());
+    }
+
+    /// The previous change's keys, as `CTRL-O .` would replay them.
+    fn old_redo_keys() -> Vec<u8> {
+        if start_redo(0, true).is_err() {
+            return Vec::new();
+        }
+        drain()
+    }
+
     #[test]
     fn saved_redo_nests_as_copies() {
         let _fresh = Fresh::new();
-        redobuff().set(Vec::new());
-        old_redobuff().set(Vec::new());
-        append_to_redobuff(b"dw");
-        reset_redobuff();
-        append_to_redobuff(b"x");
-        let mut outer = SaveRedo::default();
+        clear_redo();
+        redo_new(CmdSpec::EMPTY);
+        redo_append_str(b"dw");
+        redo_new(CmdSpec::EMPTY);
+        redo_append_str(b"x");
+        let mut outer = RedoState::default();
         save_redobuff(&mut outer);
         // A copy of the current one is left behind; the old one is moved.
-        assert_eq!(get_inserted().as_bytes(), b"x");
-        assert!(old_redobuff().is_empty());
-        append_to_redobuff(b"y");
-        let mut inner = SaveRedo::default();
+        assert_eq!(redo_keys(None), b"x");
+        assert!(old_redo_keys().is_empty());
+        redo_append_str(b"y");
+        let mut inner = RedoState::default();
         save_redobuff(&mut inner);
-        assert_eq!(get_inserted().as_bytes(), b"xy");
-        append_to_redobuff(&[b'z'; 40]);
+        assert_eq!(redo_keys(None), b"xy");
+        redo_append_str(&[b'z'; 40]);
         restore_redobuff(&mut inner);
-        assert_eq!(get_inserted().as_bytes(), b"xy");
+        assert_eq!(redo_keys(None), b"xy");
         restore_redobuff(&mut outer);
-        assert_eq!(get_inserted().as_bytes(), b"x");
-        assert_eq!(old_redobuff().bytes(), b"dw");
-        redobuff().set(Vec::new());
-        old_redobuff().set(Vec::new());
+        assert_eq!(redo_keys(None), b"x");
+        assert_eq!(old_redo_keys(), b"dw");
+        clear_redo();
     }
 
     #[test]
     fn redo_holds_escaped_keys_across_block_sizes() {
         let _fresh = Fresh::new();
-        redobuff().set(Vec::new());
+        clear_redo();
+        redo_new(CmdSpec::EMPTY);
         let mut expected = Vec::new();
         for _ in 0..12 {
-            append_to_redobuff_char(Key::from_char('é'));
-            append_to_redobuff_char(Key::byte(K_SPECIAL));
-            append_to_redobuff_number(42);
+            redo_append_char(Key::from_char('é'));
+            redo_append_char(Key::byte(K_SPECIAL));
+            redo_append_str(b"42");
             expected.extend_from_slice("é".as_bytes());
             expected.push(0xC2);
             expected.extend_from_slice(&key_escape(Key::byte(K_SPECIAL)));
             expected.extend_from_slice(b"42");
         }
-        assert_eq!(get_inserted().as_bytes(), expected);
-        redobuff().set(Vec::new());
-        assert!(get_inserted().is_null());
+        assert_eq!(redo_keys(None), expected);
+        clear_redo();
+        assert!(redo_keys(None).is_empty());
     }
 
     #[test]
@@ -849,7 +848,7 @@ mod tests {
         recordbuff().delete_tail(3);
         LAST_RECORDED_LEN.set(0);
         assert_eq!(get_recorded(), expected);
-        assert!(recordbuff().is_empty());
+        assert_eq!(recordbuff().len(), 0);
     }
 
     #[test]

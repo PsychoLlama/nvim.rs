@@ -23,6 +23,7 @@ use crate::insert::{BeginlineOpts, beginline, cursor_down, prompt_curpos_editabl
 use crate::lua::executor::nlua_call_typval;
 use crate::message::{emsg, emsg_invreg_key};
 use crate::normal::VISUAL_SELECT_REG;
+use crate::normal::exec_stuffed;
 use crate::normal::{
     E_CMDLINE_WINDOW_ALREADY_OPEN, check_clear_op, check_clear_op_quit, clear_op_beep,
     langmap_adjust, visual_active, visual_select,
@@ -155,7 +156,10 @@ pub(crate) fn nv_dot(cmd_arg: &mut CmdArg) {
     let repeat_insert = !RESTART_EDIT.get().is_nul() && !INS_MOVED.get().moved();
     if start_redo(cmd_arg.count0, repeat_insert).is_err() {
         clear_op_beep(cmd_arg.op());
+        return;
     }
+    // Execute the redo keys here: the whole replay resolves within this `.`.
+    exec_stuffed(Some(cmd_arg));
 }
 
 /// `CTRL-R`: redo -- or, in Select mode, the register the replacement text

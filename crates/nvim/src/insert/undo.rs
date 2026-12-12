@@ -73,15 +73,19 @@ pub(crate) fn start_arrow(end_insert_pos: Option<InsertEnd>) {
 pub(crate) fn start_arrow_with_change(end_insert_pos: Option<InsertEnd>, end_change: bool) {
     start_arrow_common(end_insert_pos, end_change);
     if !end_change {
-        append_to_redobuff_char(Key::ctrl(b'G'));
-        append_to_redobuff_char(Key::ascii(b'U'));
+        redo_append_char(Key::ctrl(b'G'));
+        redo_append_char(Key::ascii(b'U'));
     }
 }
 
 fn start_arrow_common(end_insert_pos: Option<InsertEnd>, end_change: bool) {
+    // BRINGUP-STUB(i): upstream captures the cursor-move key itself here
+    // (`move_key`, replayed at every cursor) and keeps `<Esc>` for the moves
+    // it does not capture; until the insert session is an atom every move is
+    // the uncaptured kind, and `stop_arrow` restarts the redo as `1i`.
     if !INS_MOVED.get().moved() && end_change {
         // Something has been inserted: close the block.
-        append_to_redobuff(ESC_STR.to_bytes());
+        redo_append_str(ESC_STR.to_bytes());
         stop_insert(end_insert_pos, false, false);
         INS_MOVED.set(InsArrow::Arrow);
     }
@@ -125,8 +129,16 @@ pub(crate) fn stop_arrow() -> Result<(), Failed> {
             ORIG_LINE_COUNT.set(Buf::current().line_count());
             VR_LINES_CHANGED.set(1);
         }
-        reset_redobuff();
-        append_to_redobuff(b"1i"); // pretend we start an insertion
+        // Restart the capture as a `1i` insertion. The count is a spec
+        // field, not body bytes, so `[count].` replaces it (`3i...`).
+        prep_redo(
+            RedoPrep::Exempt,
+            CmdSpec {
+                count: 1,
+                cmd: Key::ascii(b'i'),
+                ..CmdSpec::EMPTY
+            },
+        );
         NEW_INSERT_SKIP.set(2);
     } else if INS_NEED_UNDO.get() && save_cursor_line().is_ok() {
         INS_NEED_UNDO.set(false);
@@ -158,12 +170,17 @@ pub(crate) fn stop_insert(end_insert_pos: Option<InsertEnd>, esc: bool, nomove: 
     // Save the inserted text for a later `.`/CTRL-@/CTRL-A.  Not when
     // `RESTART_EDIT` was set and nothing was inserted, or `CTRL-O w`
     // followed by `<Left>` would clear `LAST_INSERT`.
-    let inserted = get_inserted();
-    let added = if inserted.data().is_null() {
+    let redo = redo_keys(None);
+    let added = if redo.is_empty() {
         0
     } else {
-        c_int::try_from(inserted.len()).expect("inserted text is never longer than an int")
+        c_int::try_from(redo.len()).expect("inserted text is never longer than an int")
             - NEW_INSERT_SKIP.get()
+    };
+    let inserted = if redo.is_empty() {
+        ApiString::NULL
+    } else {
+        ApiString::from_bytes(&redo)
     };
     if DID_RESTART_EDIT.get().is_nul() || added > 0 {
         LAST_INSERT.set(inserted);

@@ -118,8 +118,8 @@ pub(crate) fn gotchars(chars: &[u8]) {
             updatescript(byte);
         }
 
-        // `ins_char_typebuf` can ask for the bytes it puts back to be
-        // hidden from vim.on_key(); that is what the ignore count is.
+        // A re-queued key (`ungetchars`) hides from vim.on_key() what it
+        // could not take back off the report; that is the ignore count.
         if buflen > ON_KEY_IGNORE_LEN.get() {
             let from = ON_KEY_IGNORE_LEN.get();
             ON_KEY_BUF.with_mut(|buf| buf.extend_from_slice(&key.buf[from..buflen]));

@@ -7,9 +7,9 @@
 //! `insert-register-lone-lead-byte-garbage.md` -- and the digests were
 //! recorded padded),
 //! pasted with `nvim_paste()` and repeated (with six `z`s after it: the
-//! redo walk takes a lead byte's count of bytes whatever they are, so a
-//! paste ending in an incomplete UTF-8 sequence eats the end-of-paste key and
-//! `.` hangs, upstream as here -- `upstream-neovim-bugs`,
+//! old redo walk took a lead byte's count of bytes whatever they were, so a
+//! paste ending in an incomplete UTF-8 sequence ate the end-of-paste key and
+//! `.` hung, upstream before v0.13 -- `upstream-neovim-bugs`,
 //! `paste-repeat-incomplete-utf8-hangs.md`), fed with `feedkeys()` under
 //! each flag and read back with `getchar()`/`getcharstr()` (the typeahead),
 //! across `inputsave()`/`inputrestore()`, and run through `:normal` nested
@@ -373,7 +373,12 @@ fn a_register_ending_inside_a_sequence_holds_only_its_text() {
     fx.home();
 }
 
-/// Recorded on the pointer-chained key buffers.
+/// Recorded on the pointer-chained key buffers, except `GoPaste`'s: `.`
+/// replays the change's keys byte for byte now, where the old redo walk
+/// decoded each lead byte's count of bytes and re-encoded the character, so
+/// a malformed sequence (an overlong form, a stray continuation byte, an
+/// unpaired lead byte) came back as some other character -- `C1 BF` as
+/// DEL. The 107 texts that moved repeat their paste exactly now.
 const EXPECTED: [u64; 7] = [
     5_345_496_171_149_790_140,
     6_939_424_516_959_343_494,
@@ -381,5 +386,5 @@ const EXPECTED: [u64; 7] = [
     2_935_787_410_252_239_775,
     7_754_345_155_519_786_951,
     14_930_857_033_007_269_948,
-    6_315_384_762_856_546_330,
+    7_989_247_698_002_221_190,
 ];

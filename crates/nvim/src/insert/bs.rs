@@ -99,7 +99,7 @@ pub(crate) fn ins_del() {
     DID_SI.set(false);
     CAN_SI.set(false);
     CAN_SI_BACK.set(false);
-    append_to_redobuff_char(Key::from(SpecialKey::Del));
+    redo_append_char(Key::from(SpecialKey::Del));
 }
 
 /// Everything a backspace is not allowed to delete.
@@ -241,7 +241,7 @@ pub(crate) fn ins_bs(c: Key, mode: Backspace, inserted_space: &mut bool) -> bool
 
     // It is a little strange to put backspaces into the redo buffer, but
     // it makes auto-indent much easier to deal with.
-    append_to_redobuff_char(c);
+    redo_append_char(c);
 
     // If the deletion went before the insertion point, move that too.
     pull_insstart_orig_to_cursor();

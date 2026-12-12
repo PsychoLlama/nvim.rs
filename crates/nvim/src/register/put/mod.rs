@@ -38,7 +38,7 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::{c_int, c_uint};
 
 use super::*;
-use crate::normal::{set_visual_active, visual_active, visual_mode};
+use crate::normal::{exec_stuffed, set_visual_active, visual_active, visual_mode};
 
 use self::autocmd::{PutText, has_put_event, put_do_autocmd};
 use crate::input::{
@@ -78,10 +78,10 @@ pub(crate) struct Put {
 
 /// `".p` -- putting the last inserted text.
 ///
-/// Nothing is put here. The register holds the *keys* of the last insert,
-/// newlines and all, so the only way to reproduce it is to re-enter Insert
-/// mode and replay them: this stuffs a command into the read buffer and
-/// returns, and the main loop does the work.
+/// Nothing is put directly. The register holds the *keys* of the last
+/// insert, newlines and all, so the only way to reproduce it is to re-enter
+/// Insert mode and replay them: this stuffs a command into the read buffer
+/// and executes it before returning.
 fn put_last_insert(dir: Direction, mut count: c_int, flags: PutFlags, ve_flags: c_uint) {
     let non_linewise_vis = visual_active() && !visual_mode().is_line();
 
@@ -130,8 +130,8 @@ fn put_last_insert(dir: Direction, mut count: c_int, flags: PutFlags, ve_flags: 
         let _ = stuff_inserted(command_start_char, count, false);
     }
 
-    // The text goes in later, when the main loop types it, so TextPutPost
-    // follows TextPutPre straight away.
+    // The text goes in only when the stuffed keys run, at the end, so
+    // TextPutPost follows TextPutPre straight away.
     for post in [false, true] {
         if has_put_event(post) {
             put_do_autocmd(RegName::LAST_INSERTED, PutText::LastInsert, post, dir);
@@ -141,7 +141,7 @@ fn put_last_insert(dir: Direction, mut count: c_int, flags: PutFlags, ve_flags: 
         end_stuff_capture();
     }
 
-    // The text goes in later, so the cursor cannot be moved past it here;
+    // The text is not in yet, so the cursor cannot be moved past it here;
     // motion commands stuffed after the insert do it instead.
     if flags & PUT_CURSEND != 0 {
         if flags & PUT_LINE != 0 {
@@ -174,8 +174,14 @@ fn put_last_insert(dir: Direction, mut count: c_int, flags: PutFlags, ve_flags: 
     // `".p` restores it.
     if command_start_char.is('a') {
         let lnum = Win::current().cursor().lnum();
-        let _ = u_save(lnum, lnum + 1);
+        if u_save(lnum, lnum + 1).is_err() {
+            return;
+        }
     }
+
+    // Execute the stuffed keys here: the put resolves within the current
+    // command.
+    exec_stuffed(None);
 }
 
 /// The cursor line from the cursor on, as a C string reads it: empty past the

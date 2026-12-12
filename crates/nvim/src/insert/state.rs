@@ -80,21 +80,37 @@ fn insert_enter(s: &mut InsertState) {
 
     // Record the command that started the insert, so `.` repeats it.
     if !s.cmdchar.is_nul() && RESTART_EDIT.get().is_nul() {
-        reset_redobuff();
-        append_to_redobuff_number(s.count);
         if s.cmdchar.is('V') || s.cmdchar.is('v') {
             // `gR` and `gr`.
-            append_to_redobuff_char(Key::ascii(b'g'));
-            append_to_redobuff_char(if s.cmdchar.is('v') {
-                Key::ascii(b'r')
-            } else {
-                Key::ascii(b'R')
-            });
+            prep_redo(
+                RedoPrep::Exempt,
+                CmdSpec {
+                    count: s.count,
+                    cmd: Key::ascii(b'g'),
+                    cmd2: if s.cmdchar.is('v') {
+                        Key::ascii(b'r')
+                    } else {
+                        Key::ascii(b'R')
+                    },
+                    ..CmdSpec::EMPTY
+                },
+            );
         } else {
-            append_to_redobuff_char(s.cmdchar);
-            if s.cmdchar.is('g') {
-                append_to_redobuff_char(Key::ascii(b'I')); // `gI` means "insert in column 1"
-            } else if s.cmdchar.is('r') {
+            prep_redo(
+                RedoPrep::Exempt,
+                CmdSpec {
+                    count: s.count,
+                    cmd: s.cmdchar,
+                    // `gI` means "insert in column 1".
+                    cmd2: if s.cmdchar.is('g') {
+                        Key::ascii(b'I')
+                    } else {
+                        Key::NUL
+                    },
+                    ..CmdSpec::EMPTY
+                },
+            );
+            if s.cmdchar.is('r') {
                 s.count = 1; // `r<CR>` inserts one <CR> however big the count
             }
         }
@@ -178,8 +194,7 @@ fn insert_enter(s: &mut InsertState) {
 
     // Everything in the redo buffer up to here belongs to the command,
     // not to the text that was typed.
-    let inserted = get_inserted();
-    NEW_INSERT_SKIP.set(len_as_int(inserted.len()));
+    NEW_INSERT_SKIP.set(len_as_int(redo_keys(None).len()));
     OLD_INDENT.set(0);
 
     // The mode ends when `ins_esc` says so: a count means the whole

@@ -425,8 +425,8 @@ pub fn insert_reg(
                 }
                 Win::current().set_w_cursor(curpos);
             }
-            append_to_redobuff_char(Key::ctrl(b'R'));
-            append_to_redobuff_char(register_key(regname));
+            redo_append_char(Key::ctrl(b'R'));
+            redo_append_char(register_key(regname));
             // `do_put` takes the text from the register `regname` names; it
             // may run Vimscript, which the caller allows.
             do_put(regname, None, dir, 1, PUT_CURSEND);

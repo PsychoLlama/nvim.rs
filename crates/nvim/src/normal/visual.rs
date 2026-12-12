@@ -168,6 +168,11 @@ state_record! {
     pub(crate) VISUAL_RESELECT: c_int = 0;
     /// The kind of area it covers (`Visual.mode`).
     VISUAL_MODE: VisualMode = VisualMode::CHAR;
+    /// A flush discarded the keys of a `.` that was replaying a Visual
+    /// operator, with the selection up: end Visual mode when the command
+    /// ends (not inside the flush, where its autocommands would run inside a
+    /// message or the typeahead read).
+    pub(crate) VISUAL_NEED_END: bool = false;
     /// The previous Visual area, for `gv`, `{count}v` and `.`.
     pub(crate) VISUAL_RESEL: VisualExtent = VisualExtent {
         mode: VisualMode::NONE,

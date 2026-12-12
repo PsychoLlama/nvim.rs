@@ -47,7 +47,7 @@ pub(crate) fn ins_shift(c: Key, lastc: Key) {
     if stop_arrow_failed() {
         return;
     }
-    append_to_redobuff_char(c);
+    redo_append_char(c);
 
     // `0 CTRL-D` and `^ CTRL-D`: the `0`/`^` was inserted as an ordinary
     // character and has to come off again.
@@ -131,7 +131,7 @@ pub(crate) fn ins_tab() -> bool {
     DID_SI.set(false);
     CAN_SI.set(false);
     CAN_SI_BACK.set(false);
-    append_to_redobuff(b"\t");
+    redo_append_str(b"\t");
 
     // How many columns to the next stop, from whichever option owns it.
     let mut temp = if p_sta() && ind {
@@ -372,7 +372,7 @@ pub(crate) fn ins_eol(c: Key) -> Result<(), Failed> {
             .set_col(Win::current().cursor().col() + get_cursor_pos_len());
     }
 
-    append_to_redobuff(NL_STR.to_bytes());
+    redo_append_str(NL_STR.to_bytes());
     let comments = if has_format_option(FoFlag::RET_COMS) {
         OPENLINE_DO_COM
     } else {

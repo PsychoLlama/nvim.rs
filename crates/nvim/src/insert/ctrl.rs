@@ -121,9 +121,9 @@ pub(crate) fn ins_reg() {
 
         if literally == Key::CTRL_O || literally == Key::CTRL_P {
             // Append the command to the redo buffer.
-            append_to_redobuff_char(Key::CTRL_R);
-            append_to_redobuff_char(literally);
-            append_to_redobuff_char(register_key(regname));
+            redo_append_char(Key::CTRL_R);
+            redo_append_char(literally);
+            redo_append_char(register_key(regname));
             let fix = if literally == Key::CTRL_P {
                 PUT_FIXINDENT
             } else {
@@ -131,8 +131,8 @@ pub(crate) fn ins_reg() {
             };
             do_put(regname, None, BACKWARD, 1, fix | PUT_CURSEND);
         } else if reg.read(|reg| reg.lines.len()) > 1 && is_literal_register(regname) {
-            append_to_redobuff_char(Key::CTRL_R);
-            append_to_redobuff_char(register_key(regname));
+            redo_append_char(Key::CTRL_R);
+            redo_append_char(register_key(regname));
             do_put(regname, None, BACKWARD, 1, PUT_CURSEND);
         } else if insert_reg(regname, None, !literally.is_nul()).is_err() {
             beep(OPT_BO_FLAG_REGISTER as ::core::ffi::c_uint);
@@ -244,7 +244,7 @@ pub(crate) fn ins_esc(count: &mut c_int, cmdchar: Key, nomove: bool) -> bool {
     if !INS_MOVED.get().moved() {
         // Don't append the ESC for `r<CR>` and `grx`.
         if !single_char_insert {
-            append_to_redobuff(ESC_STR.to_bytes());
+            redo_append_str(ESC_STR.to_bytes());
         }
 
         // Repeating an insert may take a long time; check for an
@@ -405,7 +405,7 @@ pub(crate) fn ins_insert(replace_state: c_int) {
         STATE.set(replace_state | STATE.get() & MODE_LANGMAP);
     }
     may_trigger_modechanged();
-    append_to_redobuff_char(Key::from(SpecialKey::Ins));
+    redo_append_char(Key::from(SpecialKey::Ins));
     show_mode();
     ui_cursor_shape();
 }

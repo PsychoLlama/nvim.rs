@@ -49,9 +49,9 @@ pub fn paste_store(channel_id: uint64_t, phase: PastePhase, text: &[u8], crlf: b
         });
         if need_redo {
             if phase == PastePhase::Start && STATE.get() & MODE_INSERT == 0 {
-                reset_redobuff();
+                redo_new(CmdSpec::EMPTY);
             }
-            redobuff().add_char(c);
+            redo_append_char(c);
         }
         if need_record {
             recordbuff().add_char(c);
@@ -68,7 +68,8 @@ pub fn paste_store(channel_id: uint64_t, phase: PastePhase, text: &[u8], crlf: b
             .unwrap_or(s.len());
         if run > 0 {
             if need_redo {
-                redobuff().add_bytes(&s[..run]);
+                // The run holds no NUL: it stopped at one.
+                redo_append_str(&s[..run]);
             }
             if need_record {
                 recordbuff().add_bytes(&s[..run]);
@@ -88,7 +89,7 @@ pub fn paste_store(channel_id: uint64_t, phase: PastePhase, text: &[u8], crlf: b
                 c = Key::NL;
             }
             if need_redo {
-                redobuff().add_byte(c);
+                redo_append_byte(c);
             }
             if need_record {
                 recordbuff().add_byte(c);

@@ -52,8 +52,8 @@ use crate::input::state::{
     GOT_INT, PENDING_END_REG_EXECUTING, REG_EXECUTING, REG_RECORDED, REG_RECORDING,
 };
 use crate::input::{
-    append_to_redobuff_char, beep_flush, get_recorded, ins_typebuf, stuff_readbuf,
-    stuff_readbuf_char, stuffescaped,
+    beep_flush, get_recorded, ins_typebuf, redo_append_char, stuff_readbuf, stuff_readbuf_char,
+    stuffescaped,
 };
 use crate::insert::{beginline, get_last_insert, get_last_insert_save, oneright, stuff_inserted};
 use crate::insexpand::{ins_compl_delete, ins_compl_preinsert_effect};

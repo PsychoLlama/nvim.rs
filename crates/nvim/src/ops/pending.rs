@@ -8,11 +8,10 @@
 //! | step | what it decides |
 //! | --- | --- |
 //! | [`apply_motion_force`] | `v`/`V`/CTRL-V typed between the operator and the motion |
-//! | [`record_operator_redo`] | what `.` will replay, and which operators are not replayable at all |
-//! | [`resume_redo_visual`] | when `.` is *already* replaying: the region's size comes from [`REDO_VISUAL`], not from a selection |
+//! | [`atom_capture_op`] | what `.` will replay, and which operators are not replayable at all |
 //! | [`start_visual_region`] | the operator was typed *after* a selection, so the region is the selection |
 //! | [`order_region`] | which end is the start, and closed folds swallowed whole |
-//! | [`prepare_visual_redo`] | the selection's size, for `gv` and for the next `.` |
+//! | [`save_visual_resel`] | the selection's size, for `{count}v` to reselect one like it |
 //! | [`finish_visual_region`] | linewise/charwise fixups, and switching Visual off |
 //! | [`adjust_region_end`] | an exclusive end in column one belongs to the line before |
 //! | [`run_operator`] | the switch |
@@ -21,15 +20,13 @@
 //! and put back at every exit, because it changes what `getvcol` answers and
 //! every column here is measured without it -- which is why so many switch
 //! arms call `restore_lbr` before handing control to Insert mode or to a
-//! user callback. And [`REDO_VISUAL`] is process-wide state: `.` after a
-//! Visual operator re-creates a region of the *same size* at the cursor,
-//! which is why `OpType::Function` saves and restores it around 'operatorfunc'
-//! (the callback may run another operator and overwrite it).
+//! user callback. And the Visual area's size is process-wide state: `.`
+//! after a Visual operator replays `1v` plus the operator, and `1v` reselects
+//! an area of the *same size* at the cursor.
 
 #![forbid(unsafe_code)]
 
 use crate::indent::Indenter;
-use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
 use crate::normal::defs::{MotionType, Outcome};
 use crate::option::vars::{P_FP, P_SEL};
@@ -40,31 +37,12 @@ use core::ffi::c_int;
 use super::*;
 use crate::r#move::WinValid;
 use crate::normal::{
-    VISUAL_RESEL, VisualMode, set_visual_active, set_visual_anchor, set_visual_mode,
+    VISUAL_RESEL, VisualExtent, VisualMode, set_visual_active, set_visual_anchor, set_visual_mode,
     set_visual_select, visual_active, visual_anchor, visual_mode, visual_select,
 };
 use crate::option::cpo_has;
 use crate::option::defs::{CpoFlag, FoFlag};
 use crate::optionstr::OptString;
-
-/// The Visual area a `.` replays: its mode and size, not its position.
-///
-/// A `static` inside `do_pending_operator` in C. Process-wide on purpose --
-/// `.` after `viwd` deletes the same *number of characters* at the cursor.
-static REDO_VISUAL: GlobalCell<RedoVisual> = GlobalCell::new(RedoVisual {
-    rv_mode: 0,
-    rv_line_count: 0,
-    rv_vcol: ColNr::ZERO,
-    rv_count: 0,
-    rv_arg: 0,
-});
-
-/// Was the operator reached through a command line rather than a key?
-///
-/// `:` and `<Cmd>` both arrive here as an operator over the Visual area.
-fn is_ex_cmdchar(cmd_arg: &CmdArg) -> bool {
-    cmd_arg.cmdchar.is(':') || cmd_arg.cmdchar == SpecialKey::Command
-}
 
 /// Run the operator that a motion (or a Visual selection) has just completed.
 ///
@@ -89,12 +67,10 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     reset_lbr();
     op.edit().is_visual = visual_active();
     apply_motion_force(op);
-    record_operator_redo(cmd_arg, op, redo_yank);
+    atom_capture_op(op, cmd_arg, redo_yank);
 
     let mut include_line_break = false;
-    if REDO_VISUAL_BUSY.get() {
-        resume_redo_visual(cmd_arg, op);
-    } else if visual_active() {
+    if visual_active() {
         include_line_break = start_visual_region(op, gui_yank);
     }
 
@@ -108,9 +84,11 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     let virt = virtual_active(Win::current());
     VIRTUAL_OP.set(Some(virt));
 
-    if visual_active() || REDO_VISUAL_BUSY.get() {
-        get_op_vcol(&mut op.edit(), REDO_VISUAL.get().rv_vcol, true);
-        prepare_visual_redo(cmd_arg, op, gui_yank, redo_yank);
+    if visual_active() {
+        get_op_vcol(&mut op.edit(), true);
+        if !gui_yank {
+            save_visual_resel(op);
+        }
         finish_visual_region(op, include_line_break, gui_yank, lbr_saved);
     }
 
@@ -203,107 +181,6 @@ fn apply_motion_force(op: Op) {
         set_visual_select(false);
         VISUAL_RESELECT.set(0);
     }
-}
-
-/// Put the command in the redo buffer, so that `.` repeats it.
-///
-/// Yank is only redoable under 'cpoptions' `y`, `zf` never is, and neither is
-/// any of the fold operators; a search or a `:` command has to have its own
-/// text appended so that the repeat really is the same command.
-fn record_operator_redo(cmd_arg: &CmdArg, op: Op, redo_yank: bool) {
-    let is_fold_op = matches!(
-        op.op_type(),
-        OpType::Fold
-            | OpType::Foldopen
-            | OpType::Foldopenrec
-            | OpType::Foldclose
-            | OpType::Foldcloserec
-            | OpType::Folddel
-            | OpType::Folddelrec
-    );
-    let replayable = (redo_yank || op.op_type() != OpType::Yank)
-        && (!visual_active()
-            || !op.motion_force().is_nul()
-            // Also redo Operator-pending Visual mode mappings.
-            || ((is_ex_cmdchar(cmd_arg) || cmd_arg.cmdchar == SpecialKey::Lua) && op.op_type() != OpType::Colon))
-        && !cmd_arg.cmdchar.is('D')
-        && !is_fold_op;
-    if !replayable {
-        return;
-    }
-
-    prep_redo(
-        op.regname(),
-        cmd_arg.count0,
-        Key::byte(get_op_char(op.op_type())),
-        Key::byte(get_extra_op_char(op.op_type())),
-        op.motion_force(),
-        cmd_arg.cmdchar,
-        cmd_arg.nchar,
-    );
-
-    if cmd_arg.cmdchar.is('/') || cmd_arg.cmdchar.is('?') {
-        // A search: without 'cpoptions' `r` the pattern goes in too, so
-        // that the repeat really is the same command.
-        if !cpo_has(CpoFlag::REDO) {
-            append_to_redobuff_literally(cmd_arg.search_text());
-        }
-        append_to_redobuff(b"\n");
-    } else if is_ex_cmdchar(cmd_arg) {
-        // `do_cmdline` stored the first typed line in `REPEAT_CMDLINE`.
-        // When several lines were typed, repeating is not possible.
-        match REPEAT_CMDLINE.take() {
-            None => reset_redobuff(),
-            Some(line) => {
-                if cmd_arg.cmdchar.is(':') {
-                    append_to_redobuff_literally(line.as_cstr().to_bytes());
-                } else {
-                    append_to_redobuff_keys(line.as_cstr().to_bytes());
-                }
-                append_to_redobuff(b"\n");
-            }
-        }
-    } else if cmd_arg.cmdchar == SpecialKey::Lua {
-        append_to_redobuff_number(REPEAT_LUAREF.get() as c_int);
-        append_to_redobuff(b"\n");
-    }
-}
-
-/// `.` replaying a Visual operator: rebuild a region of the recorded size at
-/// the cursor.
-fn resume_redo_visual(cmd_arg: &mut CmdArg, op: Op) {
-    let redo = REDO_VISUAL.get();
-    op.edit().start = Win::current().w_cursor();
-    Win::current()
-        .cursor()
-        .set_lnum(Win::current().cursor().lnum() + (redo.rv_line_count - 1));
-    Win::current().cursor().set_lnum(
-        Win::current()
-            .w_cursor()
-            .lnum
-            .min(Buf::current().line_count()),
-    );
-    set_visual_mode(VisualMode::from_raw(redo.rv_mode));
-
-    if redo.rv_vcol == ColNr::MAX || visual_mode().is_char() {
-        if !visual_mode().is_char() {
-            Win::current().set_w_curswant(ColNr::MAX);
-        } else if redo.rv_line_count <= 1 {
-            // A one-line charwise region is that many columns *from the
-            // cursor*, not to a fixed column.
-            validate_virtcol(Win::current());
-            Win::current().set_w_curswant(Win::current().w_virtcol() + redo.rv_vcol.get() - 1);
-        } else {
-            Win::current().set_w_curswant(redo.rv_vcol);
-        }
-        Win::current().coladvance(Win::current().w_curswant());
-    }
-    cmd_arg.count0 = redo.rv_count;
-    cmd_arg.count1 = if cmd_arg.count0 == 0 {
-        1
-    } else {
-        cmd_arg.count0
-    };
 }
 
 /// The operator was typed after a selection: the region is the selection.
@@ -399,118 +276,35 @@ fn order_region(op: Op) {
     }
 }
 
-/// Record the selection's *size* so that `gv` can reselect it and `.` can
-/// build one like it.
+/// Remember the selection's *size*, for `{count}v` to reselect one like it
+/// (`:h visual-repeat`) -- which is what `.` after a Visual operator does.
 ///
-/// A Visual selection must be active or being replayed.
-fn prepare_visual_redo(cmd_arg: &CmdArg, op: Op, gui_yank: bool, redo_yank: bool) {
-    if !REDO_VISUAL_BUSY.get() && !gui_yank {
-        VISUAL_RESEL_MODE.set(visual_mode());
-        if Win::current().w_curswant() == ColNr::MAX {
-            VISUAL_RESEL_VCOL.set(ColNr::MAX);
-        } else {
+/// A Visual selection must be active.
+fn save_visual_resel(op: Op) {
+    let vcol = if Win::current().w_curswant() == ColNr::MAX {
+        ColNr::MAX
+    } else {
+        if !visual_mode().is_block() {
+            let value = getvvcol(Win::current(), &mut op.edit().end).2;
+            op.edit().end_vcol = value;
+        }
+        if visual_mode().is_block() || op.line_count() <= 1 {
+            // A block, or a one-line region: the size is a width.
             if !visual_mode().is_block() {
-                let value = getvvcol(Win::current(), &mut op.edit().end).2;
-                op.edit().end_vcol = value;
+                let value = getvvcol(Win::current(), &mut op.edit().start).0;
+                op.edit().start_vcol = value;
             }
-            if visual_mode().is_block() || op.line_count() <= 1 {
-                // A block, or a one-line region: the size is a width.
-                if !visual_mode().is_block() {
-                    let value = getvvcol(Win::current(), &mut op.edit().start).0;
-                    op.edit().start_vcol = value;
-                }
-                VISUAL_RESEL_VCOL.set(ColNr::new(op.end_vcol() - op.start_vcol() + 1));
-            } else {
-                // Several lines: the size is the end column.
-                VISUAL_RESEL_VCOL.set(op.end_vcol());
-            }
-        }
-        VISUAL_RESEL_LINE_COUNT.set(op.line_count());
-    }
-
-    let is_fold_op = matches!(
-        op.op_type(),
-        OpType::Fold
-            | OpType::Foldopen
-            | OpType::Foldopenrec
-            | OpType::Foldclose
-            | OpType::Foldcloserec
-            | OpType::Folddel
-            | OpType::Folddelrec
-    );
-    // A yank cannot be redone unless 'cpoptions' has `y`, and neither can
-    // `:`.
-    if !((redo_yank || op.op_type() != OpType::Yank)
-        && op.op_type() != OpType::Colon
-        && !is_fold_op
-        && op.motion_force().is_nul())
-    {
-        return;
-    }
-
-    if cmd_arg.cmdchar.is('g') && (cmd_arg.nchar.is('n') || cmd_arg.nchar.is('N')) {
-        // `gn`/`gN` carry their own region, so the whole command repeats.
-        prep_redo(
-            op.regname(),
-            cmd_arg.count0,
-            Key::byte(get_op_char(op.op_type())),
-            Key::byte(get_extra_op_char(op.op_type())),
-            op.motion_force(),
-            cmd_arg.cmdchar,
-            cmd_arg.nchar,
-        );
-    } else if !is_ex_cmdchar(cmd_arg) && cmd_arg.cmdchar != SpecialKey::Lua {
-        let opchar = Key::byte(get_op_char(op.op_type()));
-        let extra_opchar = Key::byte(get_extra_op_char(op.op_type()));
-        // Only `r` uses `nchar`; for anything else it would be the
-        // operator's own second character.
-        let mut nchar = if op.op_type() == OpType::Replace {
-            cmd_arg.nchar
+            ColNr::new(op.end_vcol() - op.start_vcol() + 1)
         } else {
-            Key::NUL
-        };
-        // Undo what `nv_replace` did.
-        if nchar == Key::REPLACE_CR {
-            nchar = Key::CAR;
-        } else if nchar == Key::REPLACE_NL {
-            nchar = Key::NL;
+            // Several lines: the size is the end column.
+            op.end_vcol()
         }
-
-        if opchar.is('g') && extra_opchar.is('@') {
-            // `g@` also repeats the count, for 'operatorfunc'.
-            prep_redo_num2(
-                op.regname(),
-                0,
-                Key::NUL,
-                Key::ascii(b'v'),
-                cmd_arg.count0,
-                opchar,
-                extra_opchar,
-                nchar,
-            );
-        } else {
-            prep_redo(
-                op.regname(),
-                0,
-                Key::NUL,
-                Key::ascii(b'v'),
-                opchar,
-                extra_opchar,
-                nchar,
-            );
-        }
-    }
-
-    if !REDO_VISUAL_BUSY.get() {
-        let resel = VISUAL_RESEL.get();
-        REDO_VISUAL.set(RedoVisual {
-            rv_mode: resel.mode.raw(),
-            rv_vcol: resel.vcol,
-            rv_line_count: resel.line_count,
-            rv_count: cmd_arg.count0,
-            rv_arg: cmd_arg.arg,
-        });
-    }
+    };
+    VISUAL_RESEL.set(VisualExtent {
+        mode: visual_mode(),
+        line_count: op.line_count(),
+        vcol,
+    });
 }
 
 /// Turn the Visual mode letter into a motion type, and switch Visual off.
@@ -550,8 +344,6 @@ fn finish_visual_region(op: Op, include_line_break: bool, gui_yank: bool, lbr_sa
             }
         }
     }
-
-    REDO_VISUAL_BUSY.set(false);
 
     if !gui_yank {
         set_visual_active(false);
@@ -620,7 +412,7 @@ fn run_operator(
     /// Refuse an empty region: beep and drop the half-recorded `.`.
     fn refuse() {
         vim_beep(OPT_BO_FLAG_OPERATOR as ::core::ffi::c_uint);
-        cancel_redo();
+        redo_cancel();
     }
 
     // Each operator works on a copy of the frame's operator (`Op::on_copy`):
@@ -691,7 +483,7 @@ fn run_operator(
         OpType::Filter => {
             if cpo_has(CpoFlag::FILTER) {
                 // Use whichever `!cmd` was last used.
-                append_to_redobuff(b"!\r");
+                redo_append_str(b"!\r");
             } else {
                 // `do_bang` will put the command in the redo buffer.
                 BANGREDO.set(true);
@@ -718,8 +510,10 @@ fn run_operator(
             } else if P_FP.first_byte() != 0
                 || c_int::from(Buf::current().read().b_p_fp.first_byte()) != 0
             {
-                // An external program.
-                op_colon(&op.read());
+                // An external program; a copy, since the command line runs
+                // before it returns.
+                let arg = OpArg::clone(&op.read());
+                op_colon(&arg);
             } else {
                 let arg = OpArg::clone(&op.read());
                 op_format(&arg, false);
@@ -731,14 +525,10 @@ fn run_operator(
         }
 
         OpType::Function => {
-            // 'operatorfunc' may run another operator and overwrite the
-            // recorded Visual area, so it is put back afterwards.
-            let saved = REDO_VISUAL.get();
             restore_lbr(lbr_saved != 0);
             // A copy: the function is user code.
             let arg = OpArg::clone(&op.read());
             op_function(&arg);
-            REDO_VISUAL.set(saved);
         }
 
         OpType::Insert | OpType::Append => {
@@ -789,7 +579,7 @@ fn run_operator(
                 // has already switched it off.
                 set_visual_active(true);
                 restore_lbr(lbr_saved != 0);
-                let (count, g) = (LineNr::new(cmd_arg.count1), REDO_VISUAL.get().rv_arg != 0);
+                let (count, g) = (LineNr::new(cmd_arg.count1), cmd_arg.arg != 0);
                 op.on_copy(|arg| op_addsub(arg, count.get(), g));
                 set_visual_active(false);
             }
@@ -806,7 +596,9 @@ fn run_operator(
 /// region is handed to a `:` command line.
 fn indent_or_colon(op: Op) {
     if op.op_type() != OpType::Indent || !get_equalprg().is_empty() {
-        op_colon(&op.read());
+        // A copy: the command line runs (user code) before it returns.
+        let arg = OpArg::clone(&op.read());
+        op_colon(&arg);
         return;
     }
     if Buf::current().b_p_lisp() != 0 {

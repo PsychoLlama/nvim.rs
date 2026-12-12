@@ -90,10 +90,10 @@ use crate::input::state::{
     GOT_INT, KEY_STUFFED, KEY_TYPED, MOD_MASK, REG_RECORDING, VGETC_BUSY, test_disable_char_avail,
 };
 use crate::input::{
-    append_to_redobuff, append_to_redobuff_char, append_to_redobuff_literally,
-    append_to_redobuff_number, char_avail, get_inserted, map_execute_lua, merge_mod_mask,
-    paste_repeat, plain_vgetc, reset_redobuff, start_redo_ins, stop_redo_ins, stuff_empty,
-    stuff_readbuf_char, stuff_readbuf_len, stuff_redo_readbuf, vgetc, vpeekc, vungetc,
+    CmdSpec, RedoPrep, char_avail, map_execute_lua, merge_mod_mask, paste_repeat, plain_vgetc,
+    prep_redo, redo_append_char, redo_append_lit, redo_append_str, redo_keys, start_redo_ins,
+    stop_redo_ins, stuff_empty, stuff_readbuf_char, stuff_readbuf_len, stuff_redo_readbuf, vgetc,
+    vpeekc, vungetc,
 };
 use crate::insexpand::{
     check_compl_option, compl_status_clear, compl_status_local, ctrl_x_mode_cmdline,

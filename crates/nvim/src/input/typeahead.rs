@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::input::cmdatom::atom_typed_del;
 use crate::keycodes::ModMask;
 use crate::narrow::const_len_as_int;
 use crate::types::{Failed, Key};
@@ -617,6 +618,7 @@ fn ungetchars(len: usize, recorded: bool) {
         // key only, and may be shorter than what is taken back.
         LAST_RECORDED_LEN.set(LAST_RECORDED_LEN.get().wrapping_sub(len));
     }
+    atom_typed_del(len);
     // What is not in the report yet must not get there either.
     let trim = ON_KEY_BUF.with_mut(|buf| {
         let trim = len.min(buf.len());

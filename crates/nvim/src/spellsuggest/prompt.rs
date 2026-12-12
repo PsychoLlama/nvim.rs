@@ -34,8 +34,7 @@ use crate::cursor::check_cursor;
 use crate::cursor::get_cursor_line_len;
 use crate::eval::typval::{tv_dict_alloc, tv_list_alloc};
 use crate::input::{
-    append_to_redobuff, append_to_redobuff_char, append_to_redobuff_literally, beep_flush,
-    reset_redobuff,
+    CmdSpec, RedoPrep, beep_flush, prep_redo, redo_append_char, redo_append_lit_len,
 };
 use crate::lua::executor::nlua_call_typval;
 use crate::mbyte::{c_cluster_len, head_off};
@@ -304,11 +303,20 @@ fn apply_suggestion(sug: &SugInfo, stp: &Suggest, line: &[u8], col: usize) {
     newline.extend_from_slice(sug.bad_from(as_index(stp.st_orglen)));
 
     // Redo is a change-word command.
-    reset_redobuff();
-    append_to_redobuff(b"ciw");
+    prep_redo(
+        RedoPrep::Exempt,
+        CmdSpec {
+            op: Key::ascii(b'c'),
+            cmd: Key::ascii(b'i'),
+            cmd2: Key::ascii(b'w'),
+            ..CmdSpec::EMPTY
+        },
+    );
     let replaced_len = as_index((stp.st_wordlen + sug.su_badlen - stp.st_orglen).max(0));
-    append_to_redobuff_literally(&newline[col..(col + replaced_len).min(newline.len())]);
-    append_to_redobuff_char(Key::ESC);
+    // Quoting a trailing `0` or `^` looks at the end of the line, not at
+    // where the replaced text stops.
+    redo_append_lit_len(&newline[col..], replaced_len);
+    redo_append_char(Key::ESC);
 
     let lnum = Win::current().cursor().lnum();
     let _ = ml_replace_owned(lnum, XString::from_vec(newline));

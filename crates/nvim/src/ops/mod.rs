@@ -7,7 +7,7 @@
 //! and `ops/block.rs` the geometry three of the operators share.
 //!
 //! This file holds no code -- only the constants c2rust copied in from the
-//! headers, and the `RedoVisual` that `pending.rs` keeps one of.
+//! headers.
 
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
@@ -30,7 +30,6 @@ use crate::cursor::{
 use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later, update_screen};
 use crate::eval::typval::{NUMBUFLEN, tv_clear};
 use crate::eval::{callback_call, set_ref_in_callback};
-use crate::ex_docmd::state::REPEAT_CMDLINE;
 use crate::extmark::{BCount, CURBUF_SPLICE_PENDING};
 use crate::extmark::{extmark_splice, extmark_splice_cols};
 use crate::fileio::EOL_DOS;
@@ -40,11 +39,11 @@ use crate::indent::{
     change_indent, fix_indent, get_indent, get_sw_value_indent, inindent, may_do_si, op_reindent,
     preprocs_left, set_indent, use_indentexpr_for_lisp,
 };
-use crate::input::state::{BANGREDO, GOT_INT, KEY_TYPED, REPEAT_LUAREF};
+use crate::input::cmdatom::atom_capture_op;
+use crate::input::state::{BANGREDO, GOT_INT, KEY_TYPED};
 use crate::input::{
-    append_to_redobuff, append_to_redobuff_keys, append_to_redobuff_literally,
-    append_to_redobuff_number, beep_flush, cancel_redo, reset_redobuff, stuff_readbuf,
-    stuff_readbuf_char, stuff_readbuf_number,
+    beep_flush, redo_append_str, redo_cancel, stuff_readbuf, stuff_readbuf_char,
+    stuff_readbuf_number,
 };
 use crate::insert::{AI_COL, CAN_SI, DID_AI, INS_START};
 use crate::insert::{beginline, display_dollar, edit};
@@ -62,13 +61,9 @@ use crate::mouse::setmouse;
 use crate::mouse::state::MOUSE_DRAGGING;
 use crate::r#move::validate_virtcol;
 use crate::normal::defs::{CmdArg, OpArg};
+use crate::normal::{VISUAL_RESELECT, VISUAL_SELECT_REG};
 use crate::normal::{
-    VISUAL_RESEL_LINE_COUNT, VISUAL_RESEL_MODE, VISUAL_RESEL_VCOL, VISUAL_RESELECT,
-    VISUAL_SELECT_REG,
-};
-use crate::normal::{
-    clear_op, clear_op_beep, may_clear_cmdline, prep_redo, prep_redo_num2, restore_visual_mode,
-    unadjust_for_sel,
+    clear_op, clear_op_beep, may_clear_cmdline, restore_visual_mode, unadjust_for_sel,
 };
 use crate::option::vars::{P_RI, P_SBR, P_SHM, p_ch, p_fp, p_js, p_report, p_ri, p_sol, p_sr};
 use crate::option::{get_equalprg, get_fileformat, get_ve_flags};
@@ -86,9 +81,7 @@ use crate::register::{
     do_autocmd_textyankpost, get_y_register, get_yank_register, op_yank, op_yank_reg,
     shift_delete_registers,
 };
-use crate::state::mode::{
-    FINISH_OP, MOTION_FORCE, REDO_VISUAL_BUSY, RESTART_EDIT, STATE, VIRTUAL_OP,
-};
+use crate::state::mode::{FINISH_OP, MOTION_FORCE, RESTART_EDIT, STATE, VIRTUAL_OP};
 use crate::state::{MODE_INSERT, MODE_REPLACE, VREPLACE_FLAG, virtual_active};
 use crate::textformat::{auto_format, has_format_option, op_format, op_formatexpr};
 use crate::types::{CmdModFlags, ColNr, Dict, LineNr, OptInt, Pos, TypVal, UVarNumber, VarNumber};
@@ -126,21 +119,6 @@ pub use self::shift::*;
 pub const CA_COMMAND_BUSY: ::core::ffi::c_int = 1;
 /// `CmdArg::retval`: leave `op.end` where the motion put it.
 pub const CA_NO_ADJ_OP_END: ::core::ffi::c_int = 2;
-
-/// The Visual area a `.` replays -- see `pending::REDO_VISUAL`.
-#[derive(Copy, Clone, Debug)]
-pub struct RedoVisual {
-    /// `v`, `V` or CTRL-V.
-    pub rv_mode: ::core::ffi::c_int,
-    /// Number of lines.
-    pub rv_line_count: i32,
-    /// Number of columns, or the end column.
-    pub rv_vcol: ColNr,
-    /// Count typed before the Visual operator.
-    pub rv_count: ::core::ffi::c_int,
-    /// Extra argument; `g CTRL-A` is the only user.
-    pub rv_arg: ::core::ffi::c_int,
-}
 
 /// The operator a normal-mode frame is pending on: a handle to its slot in
 /// the frame table, checked at every dereference.

@@ -138,7 +138,7 @@ pub(crate) fn insertchar(c: Codepoint, flags: c_int, second_indent: c_int) {
             0
         };
         if redo_from < typed.len() {
-            append_to_redobuff_literally(&typed[redo_from..]);
+            redo_append_lit(&typed[redo_from..]);
         }
     } else {
         let cc = c.utf8_len();
@@ -146,13 +146,13 @@ pub(crate) fn insertchar(c: Codepoint, flags: c_int, second_indent: c_int) {
             let mut buf = [0u8; MB_MAXCHAR];
             let len = encode_char(c, &mut buf);
             ins_char_bytes(&buf[..len]);
-            append_to_redobuff_char(Key::from_code(c));
+            redo_append_char(Key::from_code(c));
         } else {
             ins_char(c);
             if flags & INSCHAR_CTRLV != 0 {
                 redo_literal(Key::from_code(c));
             } else {
-                append_to_redobuff_char(Key::from_code(c));
+                redo_append_char(Key::from_code(c));
             }
         }
     }

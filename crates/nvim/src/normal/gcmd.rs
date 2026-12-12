@@ -252,6 +252,10 @@ fn nv_g_key(cmd_arg: &mut CmdArg, nchar: Key) -> bool {
         Some(SpecialKey::Home | SpecialKey::Khome) => nv_g_home_m_cmd(cmd_arg),
         Some(SpecialKey::End | SpecialKey::Kend) => nv_g_dollar_cmd(cmd_arg),
         // A mouse click after `g` acts as the CTRL-modified click.
+        // BRINGUP-STUB(m): upstream gives `g<LeftMouse>` an arm of its own
+        // (the click, then CTRL-] run through `exec_stuffed`), because a
+        // CTRL-click toggles a cursor there; until it does here, the
+        // CTRL-click still jumps to the tag, and runs its CTRL-] itself.
         Some(
             SpecialKey::Middlemouse
             | SpecialKey::Middledrag

@@ -73,8 +73,6 @@ state_record! {
     pub(crate) VIRTUAL_OP: Option<bool> = None;
 
     // -- Visual mode (the selection itself is `normal`'s `VisualState`) --
-    /// Redoing a Visual-mode operator.
-    pub(crate) REDO_VISUAL_BUSY: bool = false;
     /// 'keymodel' has `startsel`: a shifted special key starts a selection.
     pub(crate) KM_STARTSEL: bool = false;
     /// 'keymodel' has `stopsel`: an unshifted special key stops it.

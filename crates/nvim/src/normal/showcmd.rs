@@ -23,6 +23,7 @@ use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::global_cell::GlobalCell;
 use crate::grid::{grid_line_flush, grid_line_puts, grid_line_start};
 use crate::input::char_avail;
+use crate::input::state::KEY_STUFFED;
 use crate::mbyte::{cluster_len, encode_char};
 use crate::message::state::MSG_SILENT;
 use crate::message::{msg_grid_validate, msg_grid_view};
@@ -287,7 +288,10 @@ pub(crate) fn clear_showcmd() {
 /// Answers whether the area was redrawn: the caller uses that to decide
 /// whether it must put the cursor back.
 pub(crate) fn add_to_showcmd(c: Key) -> bool {
-    if !p_sc() || MSG_SILENT.get() != 0 || EX_NORMAL_BUSY.get() != 0 {
+    // Not for stuffed keys: `.` executes as one unit, and showing its keys
+    // would churn the area mid-replay, redrawing transient states (the
+    // selection of a replayed Visual operator).
+    if !p_sc() || MSG_SILENT.get() != 0 || EX_NORMAL_BUSY.get() != 0 || KEY_STUFFED.get() {
         return false;
     }
     // A Visual size sitting in the area is replaced, not appended to.

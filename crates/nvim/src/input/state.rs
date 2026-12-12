@@ -165,18 +165,10 @@ state_record! {
 }
 
 pub type FlushBuffers = ::core::ffi::c_uint;
-/// The redo pair a user function or autocommand set aside. Not `Copy`: each
-/// field owns its bytes, and `save_redobuff` *moves* them here.
-/// [`Default`] is the "nothing saved yet" state its callers declare it in --
-/// `mem::zeroed` is not usable on a struct holding an enum with a niche.
-#[derive(Default, Debug)]
-pub struct SaveRedo {
-    pub(crate) sr_redobuff: Vec<u8>,
-    pub(crate) sr_old_redobuff: Vec<u8>,
-}
 /// All three kinds of typeahead, set aside so that a prompt has to be
-/// answered by the user. Not `Copy`, and `Default` rather than zeroed, for
-/// the same reasons as [`SaveRedo`].
+/// answered by the user. Not `Copy`: it owns the bytes it set aside. And
+/// `Default` rather than zeroed: `mem::zeroed` is not usable on a struct
+/// holding an enum with a niche.
 #[derive(Default, Debug)]
 pub struct TypeaheadSave {
     pub(crate) save_typebuf: TypeAhead,

@@ -29,12 +29,6 @@ use crate::types::Failed;
 use crate::types::LineNr;
 use crate::winlayer::{Buf, Win, tab_windows};
 
-/// An empty `SaveRedo`; `save_redobuff` fills it in.
-const SAVE_REDO_INIT: SaveRedo = SaveRedo {
-    sr_redobuff: Vec::new(),
-    sr_old_redobuff: Vec::new(),
-};
-
 /// The events whose `<afile>` is not a file name, so nothing is set.
 fn afile_is_not_a_name(event: AutoEvent) -> bool {
     matches!(
@@ -487,7 +481,7 @@ fn fire(
     data: Option<&Object>,
 ) -> bool {
     let mut did_save_redobuff = false;
-    let mut save_redo = SAVE_REDO_INIT;
+    let mut save_redo = RedoState::EMPTY;
     let save_key_typed = KEY_TYPED.get();
 
     // Save the autocmd_* variables and what we know about the

@@ -31,11 +31,11 @@ use crate::input::state::{
     TYPEBUF_WAS_FILLED, TYPED_SINCE_SYNC, UNGOT, UngotKey, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
     test_disable_char_avail,
 };
-use crate::input::state::{FlushBuffers, SaveRedo, TypeaheadSave};
+use crate::input::state::{FlushBuffers, TypeaheadSave};
 use crate::insert::{DID_AI, INS_MOVED};
 use crate::insert::{edit_putchar, edit_unputchar};
 use crate::insexpand::{compl_status_local, ctrl_x_mode_not_default, vim_is_ctrl_x_key};
-use crate::keycodes::{K_SPECIAL, KS_EXTRA, KS_MODIFIER, KS_SPECIAL, KsBytes, encode_key};
+use crate::keycodes::{K_SPECIAL, KS_EXTRA, KS_MODIFIER, KsBytes, encode_key};
 use crate::lua::executor::nlua_execute_on_key;
 use crate::mapping::{MapAt, MapExpr, eval_map_expr, with_maphash_lists};
 use crate::mbyte::UTF8LEN_TAB;
@@ -51,7 +51,6 @@ use crate::message::{E_NESTING, E_TOOCOMPL};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::mouse::{MousePos, comp_pos, find_win_inner, is_mouse_key};
 use crate::r#move::validate_cursor;
-use crate::normal::VISUAL_RESELECT;
 use crate::normal::defs::OpArg;
 use crate::normal::{add_to_showcmd, normal_cmd, pop_showcmd, push_showcmd};
 use crate::option::vars::{
@@ -61,7 +60,7 @@ use crate::options::OPT_BO_FLAG_ERROR;
 use crate::os::cshim::gettext;
 use crate::os::input::{input_get, line_breakcheck, os_char_avail};
 use crate::os::libc::{ptrdiff_t, size_t, uint8_t, uint64_t};
-use crate::state::mode::{FINISH_OP, REDO_VISUAL_BUSY, RESTART_EDIT, STATE};
+use crate::state::mode::{FINISH_OP, RESTART_EDIT, STATE};
 use crate::state::{
     MODE_ASKMORE, MODE_CMDLINE, MODE_HITRETURN, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL,
     MODE_SELECT, MODE_TERMINAL, MODE_VISUAL, get_real_state, state_no_longer_safe, state_wait_key,
@@ -75,9 +74,10 @@ use crate::winlayer::graph::CMDWIN_TYPE;
 
 // The carve of the transpiled module; see each child's docs.
 mod buffers;
+pub(crate) mod cmdatom;
 pub use self::buffers::*;
 mod redo;
-pub use self::redo::*;
+pub(crate) use self::redo::*;
 mod typeahead;
 pub use self::typeahead::*;
 mod record;
@@ -164,11 +164,9 @@ pub const KEYLEN_PART_MAP: ::core::ffi::c_int = -2;
 fn is_internal_call(channel_id: uint64_t) -> bool {
     channel_id & INTERNAL_CALL_MASK != 0
 }
-// The five key buffers. Each is reached through the `KeysRef` its accessor
-// answers (`redobuff()`, ...) or a single `with`/`with_mut`: every operation
-// is one short borrow of the cell.
-static REDOBUFF: GlobalCell<Vec<u8>> = GlobalCell::new(Vec::new());
-static OLD_REDOBUFF: GlobalCell<Vec<u8>> = GlobalCell::new(Vec::new());
+// The three key buffers. Each is reached through the `KeysRef` its accessor
+// answers (`recordbuff()`, ...) or a single `with`/`with_mut`: every
+// operation is one short borrow of the cell. The redo pair is `redo.rs`'s.
 static RECORDBUFF: GlobalCell<Vec<u8>> = GlobalCell::new(Vec::new());
 static READBUF1: GlobalCell<StuffBuf> = GlobalCell::new(StuffBuf::EMPTY);
 static READBUF2: GlobalCell<StuffBuf> = GlobalCell::new(StuffBuf::EMPTY);

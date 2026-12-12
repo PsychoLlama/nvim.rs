@@ -477,10 +477,9 @@ pub(crate) fn charwise_block_def(start: Pos, end: Pos, lnum: LineNr, inclusive: 
 /// `op.end` are the block's upper-left and lower-right corners as *character*
 /// positions, which is what every blockwise operator then works from.
 ///
-/// `initial` is false when replaying, and asks for the 'selection' adjustment
-/// to be skipped. `redo_visual_vcol` is the recorded width a `.` replay uses
-/// instead of measuring the selection again.
-pub(crate) fn get_op_vcol(op: &mut OpArg, redo_visual_vcol: ColNr, initial: bool) {
+/// `initial` is false for a re-measure, which skips the 'selection'
+/// adjustment and does nothing while the end is within the window's width.
+pub(crate) fn get_op_vcol(op: &mut OpArg, initial: bool) {
     if !visual_mode().is_block()
         || (!initial && op.end.col < ColNr::new(Win::current().w_view_width()))
     {
@@ -493,15 +492,13 @@ pub(crate) fn get_op_vcol(op: &mut OpArg, redo_visual_vcol: ColNr, initial: bool
 
     let (start, _, end) = getvvcol(Win::current(), &mut op.start);
     (op.start_vcol, op.end_vcol) = (start, end);
-    if !REDO_VISUAL_BUSY.get() {
-        let (start, _, end) = getvvcol(Win::current(), &mut op.end);
-        op.start_vcol = op.start_vcol.min(start);
-        if end > op.end_vcol {
-            if initial && sel_exclusive() && start >= ColNr::new(1) && start > op.end_vcol {
-                op.end_vcol = start - 1;
-            } else {
-                op.end_vcol = end;
-            }
+    let (start, _, end) = getvvcol(Win::current(), &mut op.end);
+    op.start_vcol = op.start_vcol.min(start);
+    if end > op.end_vcol {
+        if initial && sel_exclusive() && start >= ColNr::new(1) && start > op.end_vcol {
+            op.end_vcol = start - 1;
+        } else {
+            op.end_vcol = end;
         }
     }
 
@@ -517,8 +514,6 @@ pub(crate) fn get_op_vcol(op: &mut OpArg, redo_visual_vcol: ColNr, initial: bool
                 .cursor()
                 .set_lnum(Win::current().cursor().lnum() + 1);
         }
-    } else if REDO_VISUAL_BUSY.get() {
-        op.end_vcol = op.start_vcol + redo_visual_vcol.get() - 1;
     }
 
     // Turn the column pair back into the block's two corner *positions*.

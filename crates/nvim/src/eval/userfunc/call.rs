@@ -91,7 +91,7 @@ pub(crate) fn call_user_func(
     let call_depth = Depth::of(&DEPTH);
 
     // Save the search patterns and the redo buffer.
-    let mut save_redo = SaveRedo::default();
+    let mut save_redo = RedoState::default();
     let mut did_save_redo = false;
     save_search_patterns();
     if !ins_compl_active() {
