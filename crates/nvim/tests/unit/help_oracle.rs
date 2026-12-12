@@ -131,9 +131,11 @@ fn helptags_over_hostile_files() {
     assert_eq!(d.value(), HOSTILE, "hostile helptags digest moved");
 }
 
-/// `HOSTILE` was recorded on the `FILE *` writer. `RUNTIME` follows the
+/// `HOSTILE` was recorded on the `FILE *` writer, and re-recorded when
+/// upstream v0.13.0 moved `:helptags` to Lua (`vim._core.help.gen_tags`, an
+/// LPeg scan with no 1024-byte line cut and its own E151/E154 texts). `RUNTIME` follows the
 /// docs: it was re-recorded when the upstream v0.12.5 docs landed (new tags
 /// such as `v:startreason` and `:restart!`), and again for upstream
 /// v0.13.0's `runtime/doc` (db35b89daf), with the tag writer unchanged.
 const RUNTIME: u64 = 2_640_920_764_297_514_905;
-const HOSTILE: u64 = 14_626_439_989_836_119_607;
+const HOSTILE: u64 = 14_839_277_638_624_432_597;

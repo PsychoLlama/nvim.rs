@@ -266,14 +266,16 @@ fn mapping_tables_over_the_corpus() {
 
 /// Recorded on the intrusive lists, except the two menu digests (`MoMenus`,
 /// the first `MoMenuReaders`): re-recorded when `menu_get()` began reporting
-/// `noremap`/`sid` by equality (upstream v0.12.6).
+/// `noremap`/`sid` by equality (upstream v0.12.6), and the `:mkview` one,
+/// re-recorded when sessions stopped writing simplified mappings
+/// (vim-patch 9.2.1071).
 const EXPECTED: [u64; 15] = [
     18_325_338_693_757_688_101,
     10_546_707_823_912_418_311,
     14_512_619_515_441_789_438,
     8_011_306_603_908_761_186,
     11_407_086_432_930_885_848,
-    1_307_663_555_832_762_864,
+    6_789_356_592_897_059_292,
     14_621_063_569_095_319_848,
     9_336_110_215_120_305_768,
     8_641_896_876_056_060_866,

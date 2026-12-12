@@ -348,11 +348,12 @@ same\tsrc/c.c\t/^a $ and \\/ a\\\\b/\n",
     fx.run("call setloclist(0, [], 'f')");
     fx.run("buffer src/b.c");
     fx.run("call feedkeys(\"\\<CR>\", 't')");
+    // The matches go to `vim.ui.select()` (upstream 55ceb314ca), whose
+    // default lists them through `inputlist()`.
     fx.check_output(
         "tselect same",
-        "\n  # pri kind tag               file\n  1 FSC f    same              src/b.c\n               static int gamma\n  \
-         2 F C f    same              src/b.c\n               line one\n  3 F C      same              src/b.c\n               3\n  \
-         4 F        same              src/c.c\n               a $ and / a\\b\n  5 FS  f    same              src/a.c\n               int Alpha(void)\n",
+        "\nSelect a tag:\n1:   FSC f    same               src/b.c\n2:   F C f    same               src/b.c\n\
+         3:   F C      same               src/b.c\n4:   F        same               src/c.c\n5:   FS  f    same               src/a.c\n",
     );
     restore(&fx);
 }

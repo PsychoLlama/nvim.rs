@@ -83,7 +83,7 @@ fn helptags_writes_a_sorted_tags_file_per_language() {
     sandbox.write("doc/dup.txt", b"*demo-intro* again\n");
     fx.check_error(
         &format!("helptags {root}/doc"),
-        &format!("E154: Duplicate tag \"demo-intro\" in file {root}/doc/dup.txt"),
+        "E154: Duplicate tag \"demo-intro\" in dup.txt and demo.txt",
     );
     sandbox.write("doc/dup.txt", b"no tags here\n");
     for (cmd, err) in [
@@ -97,7 +97,7 @@ fn helptags_writes_a_sorted_tags_file_per_language() {
     sandbox.mkdir("empty");
     fx.check_error(
         &format!("helptags {root}/empty"),
-        &format!("E151: No match: {root}/empty/**"),
+        &format!("E151: No match: {root}/empty/**/*.txt"),
     );
     fx.check("readdir('empty')", "[]");
     fx.run("set runtimepath&");

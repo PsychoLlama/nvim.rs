@@ -178,7 +178,7 @@ fn a_global_mark_in_a_file_that_is_not_loaded() {
     ]);
     fx.check_output(
         "marks G",
-        "\nmark line  col file/text\n G      2    3 /nonexistent/other",
+        "\n\nmark line  col file/text\n G      2    3 /nonexistent/other",
     );
     // Setting it over frees the name the file gave it.
     fx.run("call setline(1, ['a', 'b'])");
@@ -245,7 +245,7 @@ fn local_marks_and_the_change_list_under_edits() {
     );
     fx.check_output(
         "marks aAc",
-        "\nmark line  col file/text\n a      3    0 l3\n c      5    1 l5\n A      9    0 l9",
+        "\n\nmark line  col file/text\n a      3    0 l3\n c      5    1 l5\n A      9    0 l9",
     );
     fx.run("delmarks A");
     restore(&fx);
