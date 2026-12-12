@@ -411,12 +411,14 @@ fn compose_line(row: Integer, startcol: Integer, endcol: Integer, mut flags: Lin
     let mut endcol = endcol;
     // We may be starting on the right half of a double-width character, so
     // take in the left half too — and skip it in the output if it was not.
+    // Every line, not only an invalid one: a valid line's redraw can start
+    // in a float's double-width character too (d3be7d5db4).
     let (mut skipstart, mut skipend) = (0, 0);
-    if startcol > 0 && flags & LINE_FLAG_INVALID != 0 {
+    if startcol > 0 {
         startcol -= 1;
         skipstart = 1;
     }
-    if endcol < Integer::from(default.cols()) && flags & LINE_FLAG_INVALID != 0 {
+    if endcol < Integer::from(default.cols()) {
         endcol += 1;
         skipend = 1;
     }
