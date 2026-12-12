@@ -71,7 +71,6 @@ use crate::plines::plines_m_win_fill;
 use crate::pos::equalpos;
 use crate::spell::parse_spelllang;
 use crate::startup::EXITING;
-use crate::state::mode::EXMODE_ACTIVE;
 use crate::tag::state::KEEP_HELP_FLAG;
 use crate::terminal::buf_terminal_check_size;
 use crate::types::{CdCause, ExArg, Failed, LineNr, Vv};
@@ -709,12 +708,6 @@ fn place_cursor(state: &Ecmd) {
             beginline(BeginlineOpts::SOL | BeginlineOpts::FIX);
         }
     } else {
-        // no line number, go to last line in Ex mode
-        if EXMODE_ACTIVE.get() {
-            Win::current()
-                .cursor()
-                .set_lnum(Buf::current().line_count());
-        }
         beginline(BeginlineOpts::WHITE | BeginlineOpts::FIX);
     }
 }

@@ -141,7 +141,7 @@ use crate::runtime::defs::ESTACK_NONE;
 use crate::startup::{
     EMBEDDED_MODE, EX_EXITVAL, EXITING, HEADLESS_MODE, NVIM_TESTING, SILENT_MODE,
 };
-use crate::state::mode::{EXMODE_ACTIVE, STATE};
+use crate::state::mode::STATE;
 use crate::state::{MODE_ASKMORE, MODE_CMDLINE, MODE_EXTERNCMD, MODE_HITRETURN, MODE_SETWSIZE};
 use crate::statusline::hl_attr;
 use crate::types::{ApiDict, Integer};
@@ -445,7 +445,6 @@ pub(crate) fn fit_middle(text: &[u8], force: bool) -> Option<XString> {
     let wanted = MSG_SCROLL.get() == 0
         && !NEED_WAIT_RETURN.get()
         && shortmess(ShmFlag::TRUNCALL)
-        && !EXMODE_ACTIVE.get()
         && MSG_SILENT.get() == 0
         && !ui_has(UI_MESSAGES);
     if !(wanted || force) {
@@ -613,8 +612,7 @@ pub fn fit_head(text: &[u8], force: bool) -> Cow<'_, [u8]> {
     let s = &text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())];
     let room = (ROWS.get() - CMDLINE_ROW.get() - 1) * COLUMNS.get() + SC_COL.get() - 1;
     let len = c_int::try_from(s.len()).unwrap_or(c_int::MAX);
-    if room > 0 && (force || (shortmess(ShmFlag::TRUNC) && !EXMODE_ACTIVE.get())) && len - room > 0
-    {
+    if room > 0 && (force || shortmess(ShmFlag::TRUNC)) && len - room > 0 {
         // May have up to 18 bytes per cell (6 per char, up to two
         // composing chars).
         let mut size = c_display_width(s, c_int::MAX);

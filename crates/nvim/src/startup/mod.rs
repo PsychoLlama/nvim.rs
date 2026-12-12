@@ -80,7 +80,9 @@ pub(crate) struct MainParams {
     pub(crate) tag: Option<CString>,
     /// `-q {errorfile}`.
     pub(crate) errorfile: Option<CString>,
-    /// `-E`: Ex mode reads its input as text.
+    /// `-e`/`-E`: Ex mode.
+    pub(crate) exmode: bool,
+    /// `-E`/`-Es`: standard input is text, not commands to run.
     pub(crate) input_is_text: bool,
     /// `-n`, `-es`, `-l` and the like: no swap file.
     pub(crate) no_swap_file: bool,
@@ -123,6 +125,7 @@ impl MainParams {
             edit_type: EDIT_NONE.cast_signed(),
             tag: None,
             errorfile: None,
+            exmode: false,
             input_is_text: false,
             no_swap_file: false,
             debug_break_at: -1,
@@ -182,7 +185,6 @@ const ERR_TOO_MANY_ARGS: &CStr = c"Too many edit arguments";
 const ERR_EXTRA_CMD: &CStr =
     c"Too many \"+command\", \"-c command\" or \"--cmd command\" arguments";
 pub(crate) const MAX_ARG_CMDS: usize = 10;
-pub static USED_STDIN: GlobalCell<bool> = GlobalCell::new(false);
 pub static NVIM_TESTING: GlobalCell<bool> = GlobalCell::new(false);
 pub static UI_CLIENT_CHANNEL_ID: GlobalCell<uint64_t> = GlobalCell::new(0 as uint64_t);
 pub static UI_CLIENT_ERROR_EXIT: GlobalCell<c_int> = GlobalCell::new(-1 as c_int);

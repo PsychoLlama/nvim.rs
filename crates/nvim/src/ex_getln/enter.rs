@@ -229,7 +229,7 @@ pub(crate) fn command_line_enter(
         if DID_EMSG.get() != 0 {
             redrawcmd();
         }
-        if !CMD_SILENT.get() && !EXMODE_ACTIVE.get() {
+        if !CMD_SILENT.get() {
             redraw_mode_readers();
         }
 
@@ -252,11 +252,6 @@ pub(crate) fn command_line_enter(
     cc.with_mut(|line| line.last_colors = ColoredCmdline::NONE);
 
     if ui_has(UI_CMDLINE) {
-        // Emit cmdline_block in Ex mode unless there is no command line,
-        // which happens with <C-\><C-N> (upstream #39021).
-        if EXMODE_ACTIVE.get() && cc.in_use() {
-            ui_ext_cmdline_block_append(0, cstr::until_nul(&cc.bytes()));
-        }
         ui_ext_cmdline_hide(s.gotesc);
     }
     if !CMD_SILENT.get() {
@@ -697,28 +692,6 @@ pub fn getcmdline_prompt(
     }
     highlight_callback.clear();
     ret
-}
-
-/// [`getcmdline_prompt`] for a prompt the caller holds, with no completion
-/// argument and no mouse: the line typed, or `None`.
-pub(crate) fn getcmdline_prompt_text(
-    firstc: Option<u8>,
-    prompt: &::core::ffi::CStr,
-    hl_id: ::core::ffi::c_int,
-    xp_context: ExpandContext,
-    highlight_callback: Callback,
-    one_key: bool,
-) -> Option<XString> {
-    getcmdline_prompt(
-        firstc,
-        Some(prompt),
-        hl_id,
-        xp_context,
-        None,
-        highlight_callback,
-        one_key,
-        None,
-    )
 }
 
 /// A buffer's `'iminsert'` or `'imsearch'`: what C's `b_im_ptr` read.

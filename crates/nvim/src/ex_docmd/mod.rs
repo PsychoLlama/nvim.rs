@@ -276,7 +276,6 @@ static E_NO_LINE_NUMBER_TO_USE_FOR_SFLNUM: &CStr = c"E961: No line number to use
 static E_NO_SCRIPT_FILE_NAME_TO_SUBSTITUTE_FOR_SCRIPT: &CStr =
     c"E1274: No script file name to substitute for \"<script>\"";
 static QUITMORE: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
-static EX_PRESSEDRETURN: GlobalCell<bool> = GlobalCell::new(false);
 static CMDLINE_CALL_DEPTH: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
 static PREV_DIR: GlobalCell<Option<XString>> = GlobalCell::new(None);
 static FILETYPE_DETECT: GlobalCell<Option<bool>> = GlobalCell::new(None);

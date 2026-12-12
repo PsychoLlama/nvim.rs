@@ -33,7 +33,7 @@ use crate::ex_docmd::{DoCmdOpts, EXFLAG_LIST, EXFLAG_NR};
 use crate::fold::{fold_create, fold_manual_allowed, op_fold_range};
 use crate::input::{beep_flush, stuff_empty, typeahead};
 
-use crate::ex_docmd::state::{EX_NO_REPRINT, EXEC_FROM_REG};
+use crate::ex_docmd::state::EXEC_FROM_REG;
 use crate::input::state::GOT_INT;
 use crate::lua::executor::ex_lua;
 use crate::mark::{checkpcmark, setmark, setpcmark};
@@ -85,9 +85,6 @@ pub(crate) fn ex_print(excmd: &mut ExArg) {
         Win::current().cursor().set_lnum(excmd.line2);
         beginline(BeginlineOpts::SOL | BeginlineOpts::FIX);
     }
-    // Ex mode has just printed the line itself; it must not print it
-    // again.
-    EX_NO_REPRINT.set(true);
 }
 
 /// `:goto` — the range is a byte offset, not a line number.
@@ -321,7 +318,6 @@ pub fn ex_may_print(excmd: &mut ExArg) {
             excmd.flags & EXFLAG_LIST != 0,
             true,
         );
-        EX_NO_REPRINT.set(true);
     }
 }
 

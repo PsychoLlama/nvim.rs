@@ -1,17 +1,15 @@
 //! What surrounds a `do_cmdline` call: the exception state it saves and
 //! restores for the debugger, the sources it reads its lines from -- the
 //! [`LineSource`] arms and the loop line store `:while` and `:for` replay
-//! from -- and Ex mode.
+//! from -- and `:exmode`.
 #![forbid(unsafe_code)]
-use crate::buffer::buf_get_changedtick;
 use crate::eval::vars::{set_vim_var_owned, vim_var_string};
-use crate::message::{E_EMPTY_BUFFER, IOSIZE, MSG_BUF_LEN, emsg};
+use crate::message::{IOSIZE, MSG_BUF_LEN, emsg};
 use crate::os::cshim::gettext;
 use crate::runtime::defs::ETYPE_EXCEPT;
 
 use crate::guard::Suppress;
-use crate::input::{read_cmd_key_line, typeahead};
-use crate::memline::MlFlags;
+use crate::input::read_cmd_key_line;
 use crate::smsg;
 use core::cell::Cell;
 use core::ffi::{CStr, c_int};
@@ -20,7 +18,6 @@ use std::ffi::CString;
 use crate::autocmd::defs::AutoPatCmd;
 use crate::autocmd::getnextac;
 use crate::clipboard::{end_batch_changes, start_batch_changes};
-use crate::drawscreen::{UPD_NOT_VALID, redraw_all_later, update_screen};
 use crate::eval::funcs::{ListLines, get_list_line};
 use crate::eval::userfunc::get_func_line;
 use crate::eval::vars::set_vim_var_string;
@@ -28,13 +25,10 @@ use crate::memory::{ThinCString, XString};
 use crate::runtime::SourceCookie;
 use crate::types::{FuncCall, Object};
 
-use crate::ex_cmds::print_line_no_prefix;
-use crate::ex_docmd::cmdline::do_cmdline;
 use crate::ex_docmd::sourcing_lnum;
 
-use crate::drawscreen::state::CMDLINE_ROW;
-use crate::ex_docmd::state::{EX_NO_REPRINT, EX_NORMAL_BUSY, GLOBAL_BUSY};
-use crate::ex_docmd::{CMDLINE_CALL_DEPTH, DoCmdOpts, EX_PRESSEDRETURN, SavedDebugState};
+use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
+use crate::ex_docmd::{CMDLINE_CALL_DEPTH, SavedDebugState};
 use crate::ex_eval::discard_current_exception;
 use crate::ex_eval::state::{
     CAUGHT_STACK, CHECK_CSTACK, CURRENT_EXCEPTION, DID_THROW, FORCE_ABORT, NEED_RETHROW,
@@ -44,26 +38,17 @@ use crate::ex_getln::{cmdline_input, getexline};
 use crate::highlight_group::HLF_E;
 use crate::input::state::{GOT_INT, KEY_TYPED};
 use crate::input::{FLUSH_TYPEAHEAD, flush_buffers};
-use crate::message::state::{
-    DID_EMSG, EMSG_SILENT, LINES_LEFT, MSG_COL, MSG_ROW, MSG_SCROLL, MSG_SILENT, NEED_WAIT_RETURN,
-};
+use crate::lua::executor::nlua_call_typval;
+use crate::message::state::{DID_EMSG, EMSG_SILENT, MSG_SILENT};
 use crate::option::vars::p_mfd;
 use crate::startup::{EXITING, SILENT_MODE};
-use crate::state::mode::{EXMODE_ACTIVE, STATE};
-use crate::ui::state::ROWS;
 
-use crate::message::{
-    emsg_multiline, msg, msg_clr_eos, msg_scroll_flush, msg_str, verbose_enter_scroll,
-    verbose_leave_scroll,
-};
+use crate::message::{emsg_multiline, msg_str, verbose_enter_scroll, verbose_leave_scroll};
 use crate::message_fmt::msg_bytes;
 
 use crate::runtime::{estack_pop, estack_push, set_sourcing_lnum};
-use crate::state::{MODE_NORMAL, may_trigger_modechanged};
 
 use crate::types::{CmdLine, ExArg, Failed, LineNr, OptInt, Vv};
-
-use crate::winlayer::{Buf, Win};
 
 /// Take the whole exception environment out of the way, and answer it.
 ///
@@ -121,88 +106,7 @@ pub(crate) fn ex_exmode(_: &mut ExArg) {
         flush_buffers(FLUSH_TYPEAHEAD);
         return;
     }
-    // BRINGUP-STUB(i): upstream opens `vim._core.exmode`, Ex mode as a
-    // persistent cmdwin, which needs the cmdwin-as-buffer work. Until then
-    // this is the editor's own (Vim-style) Ex mode loop, 0.12's `gQ`.
-    do_exmode();
-}
-
-/// Ex mode: read and run one command line at a time, printing the current
-/// line after each one that moved the cursor or changed the buffer.
-pub fn do_exmode() {
-    EXMODE_ACTIVE.set(true);
-    STATE.set(MODE_NORMAL);
-    may_trigger_modechanged();
-
-    // `:global` runs Ex mode for each line itself; there is no prompt
-    // to give.
-    if GLOBAL_BUSY.get() != 0 {
-        return;
-    }
-
-    let save_msg_scroll = MSG_SCROLL.get();
-    let redraw_off = Suppress::redraw();
-    let no_prompt = Suppress::wait_return();
-    msg(
-        gettext(c"Entering Ex mode.  Type \"visual\" to go to Normal mode."),
-        0,
-    );
-
-    while EXMODE_ACTIVE.get() {
-        // `:normal` that ran out of keys leaves Ex mode rather than
-        // waiting for more.
-        if EX_NORMAL_BUSY.get() > 0 && typeahead().is_empty() {
-            EXMODE_ACTIVE.set(false);
-            break;
-        }
-
-        MSG_SCROLL.set(1);
-        NEED_WAIT_RETURN.set(false);
-        EX_PRESSEDRETURN.set(false);
-        EX_NO_REPRINT.set(false);
-        let changedtick = buf_get_changedtick(Buf::current());
-        let prev_msg_row = MSG_ROW.get();
-        let prev_line = Win::current().cursor().lnum();
-        CMDLINE_ROW.set(MSG_ROW.get());
-
-        let _ = do_cmdline(None, Some(&mut LineSource::Typed), DoCmdOpts::NONE);
-        LINES_LEFT.set(ROWS.get() - 1);
-
-        let moved = prev_line != Win::current().cursor().lnum()
-            || changedtick != buf_get_changedtick(Buf::current());
-        if moved && !EX_NO_REPRINT.get() {
-            if Buf::current().ml_flags().has(MlFlags::EMPTY) {
-                emsg(gettext(E_EMPTY_BUFFER));
-            } else {
-                // A bare Return already scrolled; print over that line
-                // rather than under it.
-                if EX_PRESSEDRETURN.get() {
-                    msg_scroll_flush();
-                    MSG_ROW.set(prev_msg_row);
-                    if prev_msg_row == ROWS.get() - 1 {
-                        MSG_ROW.set(MSG_ROW.get() - 1);
-                    }
-                }
-                MSG_COL.set(0);
-                print_line_no_prefix(Win::current().cursor().lnum(), false, false);
-                msg_clr_eos();
-            }
-        } else if EX_PRESSEDRETURN.get() && !EX_NO_REPRINT.get() {
-            // Return on the last line: there is nothing to print.
-            if Buf::current().ml_flags().has(MlFlags::EMPTY) {
-                emsg(gettext(E_EMPTY_BUFFER));
-            } else {
-                emsg(gettext(c"E501: At end-of-file"));
-            }
-        }
-    }
-
-    drop(redraw_off);
-    drop(no_prompt);
-    redraw_all_later(UPD_NOT_VALID);
-    let _ = update_screen();
-    NEED_WAIT_RETURN.set(false);
-    MSG_SCROLL.set(save_msg_scroll);
+    nlua_call_typval("vim._core.exmode", "open", &[], None);
 }
 
 /// `:verbose` >= 15: report the command about to run, and which line of
@@ -330,6 +234,8 @@ pub(crate) enum SourceKind {
     Script,
     /// An autocommand's commands.
     Autocmd,
+    /// Ex mode's Lua line getter (`vim._core.ex_docmd`).
+    Lua,
 }
 
 /// Where the debugger keeps the breakpoint of a function or a script being

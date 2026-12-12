@@ -58,10 +58,9 @@ state_record! {
     pub(crate) STATE_WAITING: bool = false;
     /// The mode `mode()` reported last, for `ModeChanged`.
     pub(crate) LAST_MODE: [u8; 4] = *b"n\0\0\0";
-    /// In Ex mode (`Q`/`gQ`).
+    /// Non-interactive Ex mode (`-es`): standard input is run as Ex
+    /// commands, and `mode()` answers `cv`.
     pub(crate) EXMODE_ACTIVE: bool = false;
-    /// Enter Ex mode when the current command is done.
-    pub(crate) PENDING_EXMODE_ACTIVE: bool = false;
 
     // -- the operator being built --
     /// An operator is pending: the next motion finishes it.

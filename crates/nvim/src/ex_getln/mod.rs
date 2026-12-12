@@ -129,7 +129,7 @@ use crate::search::{
     do_search, last_search_pattern, pat_has_uppercase, restore_last_search_pattern,
     restore_search_patterns, save_last_search_pattern, save_search_patterns, searchit,
 };
-use crate::state::mode::{EXMODE_ACTIVE, NO_ABBR, STATE};
+use crate::state::mode::{NO_ABBR, STATE};
 use crate::state::{
     MODE_CMDLINE, MODE_LANGMAP, ModeState, may_trigger_modechanged, may_trigger_safestate,
     state_enter, state_handle_k_event,

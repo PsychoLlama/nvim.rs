@@ -47,9 +47,6 @@ state_record! {
     pub(crate) DID_EMSG_SYNTAX: bool = false;
     /// How deep `do_cmdline` is nested.
     pub(crate) EX_NESTING_LEVEL: c_int = 0;
-    /// The command printed the line itself (`:z`, `:p`): don't print it
-    /// again.
-    pub(crate) EX_NO_REPRINT: bool = false;
     /// Nonzero while `:normal` (or a menu, or `nvim_input`) runs keys.
     pub(crate) EX_NORMAL_BUSY: c_int = 0;
     /// Nonzero while `:global` runs its command on each line.

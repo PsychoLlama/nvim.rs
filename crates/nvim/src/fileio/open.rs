@@ -162,9 +162,6 @@ pub(crate) fn open_source<'a>(
 ) -> Result<Opened<'a>, Unread> {
     let watch = BufferWatch::new(fname, sfname);
 
-    // After reading a file the cursor line changes, but we don't want
-    // to display the line.
-    EX_NO_REPRINT.set(true);
     // Don't display the file info for another buffer now.
     NEED_FILEINFO.set(false);
 

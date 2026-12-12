@@ -24,7 +24,6 @@ use crate::eval::garbage_collect;
 use crate::eval::gc::GARBAGE_COLLECT_AT_EXIT;
 use crate::eval::userfunc::invoke_all_defer;
 use crate::eval::vars::{set_vim_var_nr, set_vim_var_string, set_vim_var_type, with_vim_var_str};
-use crate::event::stream::stream_set_blocking;
 use crate::global_cell::GlobalCell;
 use crate::log::{LOGLVL_INF, logmsg};
 use crate::memline::{ml_close_all, ml_close_notmod, ml_sync_all};
@@ -33,14 +32,14 @@ use crate::message::{PromptRedraw, wait_return};
 use crate::option::vars::{P_SHADA, P_TITLEOLD, p_title, p_titleold};
 use crate::os::cshim::write_c_stderr;
 use crate::os::input::tty_drain;
-use crate::os::libc::{STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO};
+use crate::os::libc::{STDERR_FILENO, STDOUT_FILENO};
 use crate::os::signal::signal_reject_deadly;
 use crate::profile::{profile_dump, time_finish};
 use crate::shada::shada_write_file;
 use crate::startup::entry::event_teardown;
 use crate::startup::{
     EX_EXITVAL, EXITING, STDERR_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID, UI_CLIENT_EXIT_STATUS,
-    USED_STDIN, V_DYING,
+    V_DYING,
 };
 use crate::state::mode::EXMODE_ACTIVE;
 use crate::types::{VAR_NUMBER, VarNumber, Vv};
@@ -85,8 +84,6 @@ pub fn os_exit(mut r: c_int) -> ! {
         ml_close_all(true);
     }
 
-    restore_stdin();
-
     logmsg!(LOGLVL_INF, c"os_exit", 737, "Nvim exit: {r}");
 
     std::process::exit(r);
@@ -109,8 +106,8 @@ pub fn getout(mut exitval: c_int) -> ! {
     // Make sure the startup times have been flushed.
     time_finish();
 
-    // POSIX asks for a non-zero status after an error in Ex mode. The
-    // standard is not 100% clear about it, but every other vi does this.
+    // On an error in `-es` (or an explicit `:quit`), exit with a non-zero
+    // code. POSIX asks for it, although the standard is not 100% clear.
     if EXMODE_ACTIVE.get() {
         exitval += EX_EXITVAL.get();
     }
@@ -237,7 +234,6 @@ static REALLY_EXITING: GlobalCell<bool> = GlobalCell::new(false);
 /// reaches it.
 pub fn preserve_exit(errmsg: Option<&CStr>) -> ! {
     if !begin_emergency_exit() {
-        restore_stdin();
         std::process::exit(2);
     }
 
@@ -282,13 +278,6 @@ pub(super) fn begin_emergency_exit() -> bool {
     REALLY_EXITING.set(true);
     signal_reject_deadly();
     true
-}
-
-/// Put stdin back the way we found it (#2598), if the editor read from it.
-pub(super) fn restore_stdin() {
-    if USED_STDIN.get() {
-        stream_set_blocking(STDIN_FILENO, true);
-    }
 }
 
 /// Forget every borrow and loan the interrupted code held, for an emergency

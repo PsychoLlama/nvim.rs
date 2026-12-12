@@ -17,7 +17,7 @@ use crate::types::{CmdFilter, CmdLine};
 use crate::window::tab_index;
 use crate::winlayer::TabPage;
 
-use crate::winlayer::{Buf, Win};
+use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 use std::rc::Rc;
@@ -31,18 +31,14 @@ use crate::ex_docmd::address::{get_address, skip_range};
 
 use crate::ex_docmd::onecmd::ex_func_is;
 
-use crate::ex_docmd::source::SourceKind;
 use crate::ex_docmd::state::CMDMOD;
 use crate::ex_docmd::window::current_tab_nr;
-use crate::ex_docmd::{
-    CMDNAMES, E_INVRANGE, EX_PRESSEDRETURN, ExFunc, builtin_command_cstr, ex_msg,
-};
+use crate::ex_docmd::{CMDNAMES, E_INVRANGE, ExFunc, builtin_command_cstr, ex_msg};
 use crate::guard::SANDBOX;
 use crate::input::state::EXPR_MAP_LOCK;
 use crate::mapping::{ex_abbreviate, ex_abclear, ex_map, ex_mapclear, ex_unmap};
 use crate::message::state::{DID_EMSG, EMSG_SILENT, MSG_COL, MSG_SCROLL, MSG_SILENT};
 use crate::option::vars::{P_EI, P_VERBOSE, p_verbose};
-use crate::state::mode::EXMODE_ACTIVE;
 
 use crate::message::redirecting;
 use crate::option::set_option_direct;
@@ -121,7 +117,6 @@ impl ExArg<'_> {
     ) -> Result<(), CmdError> {
         let orig_cmd = self.line.cmd;
         let mut cmd_start = 0;
-        let mut use_plus_cmd = false;
         let mut has_visual_range = false;
         *cm = CmdMod::default();
 
@@ -149,24 +144,6 @@ impl ExArg<'_> {
             self.line.cmd = cmd;
             let first = self.line.byte_at(cmd);
 
-            // In Ex mode an empty line means "print the next one", which is
-            // spelled by substituting a `+` command.
-            if first == 0
-                && EXMODE_ACTIVE.get()
-                && self.source_kind() == SourceKind::Typed
-                && Win::current().cursor().lnum() < Buf::current().line_count()
-            {
-                // An Ex-mode empty line *becomes* a `+` command: the line the
-                // user did not type is retired and this one takes its place.
-                self.line.take_over(b"+\0".to_vec());
-                self.line.cmd = 0;
-                self.line.substituted = true;
-                use_plus_cmd = true;
-                if !skip_only {
-                    EX_PRESSEDRETURN.set(true);
-                }
-                break;
-            }
             if first == b'"' {
                 // The comment runs to the newline; whatever follows it is the
                 // next command.
@@ -179,9 +156,6 @@ impl ExArg<'_> {
                 return Err(CmdError::Quiet);
             }
             if first == 0 {
-                if !skip_only {
-                    EX_PRESSEDRETURN.set(true);
-                }
                 return Err(CmdError::Quiet);
             }
 
@@ -309,7 +283,7 @@ impl ExArg<'_> {
             }
         }
 
-        restore_visual_range(self, orig_cmd, cmd_start, has_visual_range, use_plus_cmd);
+        restore_visual_range(self, orig_cmd, cmd_start, has_visual_range);
         Ok(())
     }
 
@@ -418,9 +392,7 @@ impl ExArg<'_> {
 ///
 /// The range has to end up immediately before the command word, so the
 /// text between them — the modifiers — is shuffled left by the five bytes
-/// the range occupies and the range is written into the gap. Ex mode's
-/// substituted `+` command is not in the buffer at all, so it takes the
-/// other branch and the range is prefixed rather than moved.
+/// the range occupies and the range is written into the gap.
 ///
 /// `cmd_start` is where the command word was when the scan stepped over the
 /// range, and is only read when `has_visual_range`.
@@ -429,23 +401,12 @@ fn restore_visual_range(
     orig_cmd: usize,
     cmd_start: usize,
     has_visual_range: bool,
-    use_plus_cmd: bool,
 ) {
     if !has_visual_range {
-        if use_plus_cmd {
-            // The `+` the scan substituted for the empty line is the whole
-            // of it, so the command word is its first byte.
-            excmd.line.cmd = 0;
-        }
         return;
     }
     if excmd.line.cmd > cmd_start {
-        // A modifier was taken. `use_plus_cmd` cannot be set here: the Ex
-        // mode substitution *replaces* the line, which leaves `cmd` at zero
-        // and `cmd_start` at five or more. Upstream still tests for it, and
-        // compares `eap->cmd` — by then the address of a static `"+"` —
-        // against a pointer into the heap line, which is why the branch
-        // looks live there.
+        // A modifier was taken.
         let kept = excmd.line.cmd - cmd_start;
         let text = excmd.line.buffer_mut();
         text.copy_within(cmd_start..cmd_start + kept, cmd_start - 5);
@@ -454,13 +415,6 @@ fn restore_visual_range(
         // to separate the last modifier from the command word.
         let at = excmd.line.cmd - 1;
         excmd.line.buffer_mut()[at..at + 6].copy_from_slice(b":'<,'>");
-    } else if use_plus_cmd {
-        // The Visual range is put back in front of the `+` this run
-        // substituted for an empty Ex-mode line.
-        excmd.line.take_over(b"'<,'>+\0".to_vec());
-        excmd.line.cmd = 0;
-        // Not the bare substitution any more: the range is the user's.
-        excmd.line.substituted = false;
     } else {
         excmd.line.cmd = orig_cmd;
     }

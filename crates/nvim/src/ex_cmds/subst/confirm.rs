@@ -1,9 +1,6 @@
 //! The `c` flag: ask before each substitution.
 //!
-//! Two prompts, because Ex mode has no screen to highlight on.  In Ex mode
-//! the line is printed and a row of `^` under the match is used as the
-//! prompt; otherwise the match is highlighted in the buffer -- which means
-//! temporarily putting the *partly substituted* line back, since the earlier
+//! The match is highlighted in the buffer -- which means temporarily putting the *partly substituted* line back, since the earlier
 //! substitutions on this line have not reached the buffer yet, and then
 //! putting the original back before returning.
 //!
@@ -13,15 +10,9 @@
 
 use super::SUB_FLAGS;
 use super::exec::Sub;
-use crate::cmdexpand::defs::ExpandContext;
 use crate::dialog::prompt_for_key;
-use crate::drawscreen::{
-    UPD_SOME_VALID, number_width, redraw_later, show_cursor_info_later, update_screen,
-};
-use crate::ex_cmds::print_line_no_prefix;
-use crate::ex_cmds::say;
-use crate::ex_docmd::state::EX_NORMAL_BUSY;
-use crate::ex_getln::{getcmdline_prompt_text, gotocmdline};
+use crate::drawscreen::{UPD_SOME_VALID, redraw_later, show_cursor_info_later, update_screen};
+use crate::ex_getln::gotocmdline;
 use crate::guard::{Allow, Suppress};
 use crate::highlight_group::HLF_R;
 use crate::memline::{Lines, ml_replace_buf_text};
@@ -37,13 +28,10 @@ use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_LZ, p_lz};
 use crate::os::cshim::gettext;
-use crate::plines::getvcol;
 use crate::search::state::{SEARCH_HL_MATCH, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES};
-use crate::state::mode::{EXMODE_ACTIVE, STATE};
+use crate::state::mode::STATE;
+use crate::types::ColNr;
 use crate::types::Key;
-use crate::types::{Callback, ColNr};
-use crate::ui::state::UI_MESSAGES;
-use crate::ui::ui_has;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
 
@@ -56,11 +44,6 @@ pub(super) enum Confirm {
     Skip,
     /// Stop the whole substitute: `q`, `<Esc>` or `CTRL-C`.
     Quit,
-}
-
-/// An empty callback, for a prompt that has no completion function.
-fn no_callback() -> Callback {
-    Callback::None
 }
 
 /// Does 'cpoptions' contain `u`?  Then undo is not synced while asking.
@@ -78,66 +61,6 @@ const SKIP_THIS: Key = Key::ascii(b'n');
 const REPLACE_REST: Key = Key::ascii(b'a');
 const STOP: Key = Key::ascii(b'q');
 const REPLACE_AND_STOP: Key = Key::ascii(b'l');
-
-/// Ex mode's prompt: print the line, then a row of `^` under the match.
-fn prompt_exmode(st: &Sub) -> Key {
-    print_line_no_prefix(
-        st.lnum,
-        SUB_FLAGS.with(|flags| flags.do_number),
-        SUB_FLAGS.with(|flags| flags.do_list),
-    );
-
-    // The cursor is at the start of the match; moving it to the last byte
-    // of the match and back is what gives the match's screen columns.
-    let mut cursor = Win::current().w_cursor();
-    let (mut sc, _, _) = getvcol(Win::current(), &mut cursor);
-    Win::current().set_w_cursor(cursor);
-    Win::current()
-        .cursor()
-        .set_col((st.regmatch.endpos[0].col - 1 as c_int).max(ColNr::new(0 as c_int)));
-    let mut cursor = Win::current().w_cursor();
-    let (_, _, mut ec) = getvcol(Win::current(), &mut cursor);
-    Win::current().set_w_cursor(cursor);
-    Win::current().cursor().set_col(st.regmatch.startpos[0].col);
-    if SUB_FLAGS.with(|flags| flags.do_number) || Win::current().wo_nu() != 0 {
-        let numw = number_width(Win::current()) + 1 as c_int;
-        sc += numw;
-        ec += numw;
-    }
-
-    // Spaces up to the match, then a caret under every column of it.
-    // Upstream sizes an `xmallocz` from `ec - sc + 1`, which is a `size_t`:
-    // a match that somehow ended before it started asked for a memset of
-    // four billion bytes.  A `resize` past the end of a shorter buffer
-    // truncates instead.
-    let mut prompt = vec![b' '; sc.max(ColNr::ZERO).as_usize()];
-    prompt.resize(ec.max(ColNr::ZERO).as_usize() + 1, b'^');
-    let prompt = XString::from_vec(prompt);
-    let resp = getcmdline_prompt_text(
-        None,
-        prompt.as_cstr(),
-        0,
-        ExpandContext::Nothing,
-        no_callback(),
-        false,
-    );
-    if !ui_has(UI_MESSAGES) {
-        say::putchar(b'\n');
-    }
-    // getcmdline_prompt() answers NULL when there is no command line to
-    // return.
-    let typed = resp.map_or(Key::NUL, |resp| {
-        Key::byte(resp.first().copied().unwrap_or(0))
-    });
-
-    // When ":normal" runs out of characters we get an empty line.  Use "q" to
-    // get out of the loop.
-    if EX_NORMAL_BUSY.get() != 0 && typed.is_nul() {
-        STOP
-    } else {
-        typed
-    }
-}
 
 /// The screen prompt: highlight the match, ask, then put everything back.
 fn prompt_visual(st: &Sub) -> Key {
@@ -223,11 +146,7 @@ pub(super) fn ask_confirm(st: &mut Sub) -> Confirm {
 
     // Loop until 'y', 'n', 'q', CTRL-E or CTRL-Y is typed.
     while SUB_FLAGS.with(|flags| flags.do_ask) {
-        typed = if EXMODE_ACTIVE.get() {
-            prompt_exmode(st)
-        } else {
-            prompt_visual(st)
-        };
+        typed = prompt_visual(st);
 
         NEED_WAIT_RETURN.set(false); // no hit-return prompt
         if typed == STOP || typed == Key::ESC || typed == Key::CTRL_C {

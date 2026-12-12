@@ -18,8 +18,8 @@
 //!   comment on `exec_normal`'s loop shows the author expected CTRL-C here.
 //! - In `--headless -l` (which sets `SILENT_MODE`) a blocking [`inchar`]
 //!   reaches `input_get`, which drains the event loop and then calls
-//!   `read_error_exit()` -> `getout(0)`. That is upstream's designed exit for
-//!   batch mode, not a tty-dependent accident.
+//!   `getout(0)`. That is upstream's designed exit for batch mode, not a
+//!   tty-dependent accident.
 
 #![forbid(unsafe_code)]
 
@@ -404,10 +404,6 @@ fn read_from_typeahead(
             if advance {
                 TYPEBUF_WAS_EMPTY.set(true);
             }
-            // Answer 0 in normal_check().
-            if PENDING_EXMODE_ACTIVE.get() {
-                EXMODE_ACTIVE.set(true);
-            }
             // No characters to block abbreviations for.
             tb.set_no_abbr_cnt(0);
             return Some(c);
@@ -428,7 +424,7 @@ fn read_from_typeahead(
             setcursor(); // put the cursor back where it belongs
         }
 
-        let partial = if !tb.is_empty() && advance && !EXMODE_ACTIVE.get() {
+        let partial = if !tb.is_empty() && advance {
             show_partial_key(at)
         } else {
             Partial {

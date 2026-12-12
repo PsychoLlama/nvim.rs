@@ -214,7 +214,7 @@ pub(crate) fn command_line_execute(s: &mut CommandLineState, key: Key) -> Step {
         s.c = do_digraph(s.c);
     }
 
-    if let Some(step) = command_line_end_key(s, cc) {
+    if let Some(step) = command_line_end_key(s) {
         return step;
     }
 
@@ -414,27 +414,15 @@ fn command_line_wildmenu_key(s: &mut CommandLineState, cc: Cc) -> Option<WildMod
 }
 
 /// `<CR>`, `<NL>`, `<kEnter>` (and `<Esc>` when not typed, or with 'cpo'
-/// `x`): end the line — unless, in Ex mode, a backslash escapes the newline.
+/// `x`): end the line.
 ///
 /// `None` when the key does not end the line and goes on to be handled.
-fn command_line_end_key(s: &mut CommandLineState, cc: Cc) -> Option<Step> {
+fn command_line_end_key(s: &mut CommandLineState) -> Option<Step> {
     let ends = s.c == Key::NL
         || s.c == Key::CAR
         || s.c == SpecialKey::Kenter
         || (s.c == Key::ESC && (!KEY_TYPED.get() || cpo_has(CpoFlag::ESC)));
     if !ends {
-        return None;
-    }
-    // In Ex mode a backslash escapes a newline.
-    if EXMODE_ACTIVE.get()
-        && s.c != Key::ESC
-        && cc.cmdpos() == cc.len()
-        && cc.cmdpos() > 0
-        && cc.byte_at(cc.cmdpos() - 1) == b'\\'
-    {
-        if s.c == SpecialKey::Kenter {
-            s.c = Key::NL;
-        }
         return None;
     }
     // Might have typed ESC previously; don't truncate the cmdline now.
@@ -541,7 +529,6 @@ pub(crate) fn command_line_changed(s: &mut CommandLineState) -> Step {
     let preview_shown = s.firstc == b':'
         && CURRENT_SCTX.get().sc_sid == 0 // only if interactive
         && P_ICM.first_byte() != 0 // 'inccommand' is set
-        && !EXMODE_ACTIVE.get() // not in ex mode
         && CMDLINE_STAR.get() == 0 // not typing a password
         && vpeekc_any().is_nul()
         && cmdpreview_may_show();

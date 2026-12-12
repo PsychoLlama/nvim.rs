@@ -35,7 +35,6 @@ use crate::ex_docmd::source::{do_cmdline_end, do_cmdline_start};
 use crate::ex_docmd::state::{CMDMOD, GLOBAL_BUSY};
 use crate::ex_docmd::{
     CMDNAMES, CmdError, E_AMBIGUOUS_USE_OF_USER_DEFINED_COMMAND, E_NOT_AN_EDITOR_COMMAND,
-    EX_PRESSEDRETURN,
 };
 use crate::ex_getln::{
     cmdpreview_get_bufnr, cmdpreview_get_ns, curbuf_locked, get_text_locked_msg, text_locked,
@@ -52,9 +51,8 @@ use crate::winlayer::{Buf, Win};
 /// Parse one command line into an `ExArg` and a `CmdParseInfo`, running
 /// nothing.
 ///
-/// Everything the parse touches that is observable — 'ex_pressedreturn',
-/// the cursor (a range may move it) and the last search pattern (`:/pat/`
-/// sets it) — is saved and put back, so that a parse has no effect at all.
+/// Everything the parse touches that is observable — the cursor (a range
+/// may move it) and the last search pattern (`:/pat/` sets it) — is saved and put back, so that a parse has no effect at all.
 ///
 /// On success the caller owns `cmdinfo->cmdmod`'s filter pattern and
 /// regexp program, and must free them with `undo_cmdmod` or by running the
@@ -73,7 +71,6 @@ pub fn parse_cmdline(
     cmdinfo: &mut CmdParseInfo,
     skip_mods: bool,
 ) -> Result<(), CmdError> {
-    let save_ex_pressedreturn = EX_PRESSEDRETURN.get();
     let save_cursor: Pos = Win::current().w_cursor();
     save_last_search_pattern();
 
@@ -86,7 +83,6 @@ pub fn parse_cmdline(
     if parsed.is_err() {
         undo_cmdmod(&mut cmdinfo.cmdmod);
     }
-    EX_PRESSEDRETURN.set(save_ex_pressedreturn);
     Win::current().set_w_cursor(save_cursor);
     restore_last_search_pattern();
     parsed

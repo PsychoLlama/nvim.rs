@@ -32,7 +32,6 @@ use crate::drawscreen::state::NEED_MAKETITLE;
 use crate::drawscreen::status_redraw_all;
 use crate::eval::vars::eval_charconvert;
 use crate::ex_cmds::check_secure;
-use crate::ex_docmd::state::EX_NO_REPRINT;
 use crate::ex_eval::{aborting, should_abort_err};
 use crate::fileio::{
     FioFlags, Report, buf_store_file_info, get_fio_flags, match_file_list, modname,
@@ -297,9 +296,6 @@ impl Buf {
             return Err(Failed); // safety check
         };
         buf.check_can_write(fname.as_cstr())?;
-
-        // After writing, changedtick changes; don't display the line.
-        EX_NO_REPRINT.set(true);
 
         // With no file name yet, take the one being written to. BufFlags::NOTEDITED
         // records that, in case the write fails. Not for a filter command,

@@ -39,8 +39,7 @@ use crate::drawscreen::{
 };
 use crate::eval::gc::MAY_GARBAGE_COLLECT;
 use crate::eval::vars::set_vcount;
-use crate::ex_docmd::do_exmode;
-use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
+use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_eval::discard_current_exception;
 use crate::ex_eval::state::DID_THROW;
 use crate::ex_getln::{curbuf_locked, text_locked, text_locked_msg};
@@ -70,12 +69,10 @@ use crate::os::time::os_time_raw;
 use crate::pos::equalpos;
 use crate::profile::startup_timing;
 use crate::profile::{time_finish, time_msg_at};
-use crate::state::mode::{
-    EXMODE_ACTIVE, FINISH_OP, KM_STARTSEL, KM_STOPSEL, OPCOUNT, RESTART_EDIT, STATE,
-};
+use crate::state::mode::{FINISH_OP, KM_STARTSEL, KM_STOPSEL, OPCOUNT, RESTART_EDIT, STATE};
 use crate::state::{
-    MODE_INSERT, MODE_NORMAL, MODE_NORMAL_BUSY, ModeState, may_trigger_modechanged,
-    may_trigger_safestate, state_enter, state_no_longer_safe,
+    MODE_INSERT, MODE_NORMAL_BUSY, ModeState, may_trigger_modechanged, may_trigger_safestate,
+    state_enter, state_no_longer_safe,
 };
 use crate::terminal::terminal_check_refresh;
 use crate::types::Pos;
@@ -173,7 +170,6 @@ fn new_state(oa: Op) -> NormalState {
         need_flushbuf: false,
         set_prevcount: false,
         previous_got_int: false,
-        noexmode: false,
         toplevel: false,
         oa,
         ca: CmdArg::new(oa),
@@ -255,16 +251,11 @@ pub(crate) fn op_pending() -> bool {
         && regname.is_unnamed())
 }
 
-/// Run normal mode until something asks to leave it.
-///
-/// `noexmode` means Ex mode must not be entered from it; only a normal mode
-/// that is not is "toplevel", which is what decides whether `v:count` is
-/// published.
-pub(crate) fn normal_enter(noexmode: bool) {
+/// The main loop: normal mode, entered at startup and never left.
+pub(crate) fn normal_enter() {
     let (id, op) = frame_insert(OpArg::ZERO);
     let mut state = new_state(op);
-    state.noexmode = noexmode;
-    state.toplevel = !noexmode;
+    state.toplevel = true;
     // The innermost operator is the one `op_pending` reports on; the outer
     // one is put back on the way out.
     let outer = frame_make_current(Some(id));
@@ -438,25 +429,18 @@ fn normal_check_stuff_buffer() {
     }
 }
 
-/// Absorb an interrupt.
-///
-/// A second CTRL-C while `:global` is running and Ex mode was asked for is
-/// what gets you into Ex mode; otherwise the interrupt is swallowed, along
-/// with the key that caused it when the more-prompt is not up.
+/// Absorb an interrupt, now that the main loop is reached again: it is
+/// swallowed, along with the key that caused it when the more-prompt is not
+/// up.
 fn normal_check_interrupt(ns: &mut NormalState) {
     if !GOT_INT.get() {
         ns.previous_got_int = false;
         return;
     }
-    if ns.noexmode && GLOBAL_BUSY.get() != 0 && !EXMODE_ACTIVE.get() && ns.previous_got_int {
-        EXMODE_ACTIVE.set(true);
-        STATE.set(MODE_NORMAL);
-    } else if GLOBAL_BUSY.get() == 0 || !EXMODE_ACTIVE.get() {
-        if !QUIT_MORE.get() {
-            vgetc();
-        }
-        GOT_INT.set(false);
+    if !QUIT_MORE.get() {
+        vgetc();
     }
+    GOT_INT.set(false);
     ns.previous_got_int = true;
 }
 
@@ -537,22 +521,18 @@ fn normal_redraw() {
 
 /// One iteration of the state loop's check half.
 ///
-/// Answers [`Step::Go`] to go on and read a command, [`Step::Leave`] to
-/// leave normal mode, and [`Step::Again`] to be asked again because Ex mode
-/// ran instead.
+/// Answers [`Step::Go`] to go on and read a command.
 pub(crate) fn normal_check(ns: &mut NormalState) -> Step {
     normal_check_stuff_buffer();
     normal_check_interrupt(ns);
     if DID_THROW.get() && EX_NORMAL_BUSY.get() == 0 {
         discard_current_exception();
     }
-    if !EXMODE_ACTIVE.get() {
-        MSG_SCROLL.set(0);
-    }
+    MSG_SCROLL.set(0);
     QUIT_MORE.set(false);
     state_no_longer_safe(None);
 
-    if SKIP_REDRAW.get() || EXMODE_ACTIVE.get() {
+    if SKIP_REDRAW.get() {
         SKIP_REDRAW.set(false);
         setcursor();
     } else if DO_REDRAW.get() || stuff_empty() {
@@ -583,17 +563,10 @@ pub(crate) fn normal_check(ns: &mut NormalState) -> Step {
     }
 
     // Collecting is only safe where no caller up the stack is holding a
-    // value: Ex mode is.
-    MAY_GARBAGE_COLLECT.set(!ns.noexmode);
+    // value: the main loop is the very top level.
+    MAY_GARBAGE_COLLECT.set(true);
     update_curswant();
 
-    if EXMODE_ACTIVE.get() {
-        if ns.noexmode {
-            return Step::Leave;
-        }
-        do_exmode();
-        return Step::Again;
-    }
     normal_prepare(ns);
     Step::Go
 }

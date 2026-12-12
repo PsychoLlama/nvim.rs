@@ -38,7 +38,7 @@ use crate::eval::vars::{
 use crate::eval::{eval_has_provider, eval_init, set_argv_var, timer_teardown};
 use crate::event::r#loop::close_main_loop;
 use crate::event::proc::{job_control_close, job_control_init, proc_teardown};
-use crate::ex_docmd::{filetype_maybe_enable, filetype_plugin_enable};
+use crate::ex_docmd::{do_cmdline_cmd, filetype_maybe_enable, filetype_plugin_enable};
 use crate::ex_getln::cmdline_init;
 use crate::fileio::shorten_fnames;
 use crate::highlight::highlight_init;
@@ -62,7 +62,6 @@ use crate::option::{set_init_1, set_init_2, set_init_3, set_init_tablocal};
 use crate::os::cshim::{gettext, unbuffer_c_stdout, write_c_stderr};
 use crate::os::env::{env_init, init_homedir, os_hint_priority};
 use crate::os::fs::CFile;
-use crate::os::input::{input_start, input_stop};
 use crate::os::lang::{init_locale, set_lang_var};
 use crate::os::signal::{signal_init, signal_teardown};
 use crate::os::time::os_realtime;
@@ -90,7 +89,7 @@ use crate::startup::{
     SILENT_MODE, STDERR_ISATTY, STDIN_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID,
     UI_CLIENT_FORWARD_STDIN, WRITEBIN, starting,
 };
-use crate::state::mode::{EXMODE_ACTIVE, RESTART_EDIT};
+use crate::state::mode::RESTART_EDIT;
 use crate::syntax::syn_maybe_enable;
 use crate::terminal::{terminal_init, terminal_teardown};
 use crate::types::TypVal;
@@ -125,12 +124,10 @@ pub fn event_init() {
 pub(crate) fn event_teardown() -> bool {
     if !eventloop::is_up() {
         // Never came up; there is nothing to drain.
-        input_stop();
         return true;
     }
     // Drain what is already queued before pulling the loop out.
     eventloop::drain();
-    input_stop();
     server_teardown();
     channel_teardown();
     proc_teardown();
@@ -198,12 +195,6 @@ pub(crate) fn run(argv: Vec<CString>) -> c_int {
 
     init_screen(&mut params);
 
-    // `-es` with a pipe: start reading it now, so the Ex commands are
-    // there when the loop asks.
-    if !STDIN_ISATTY.get() && !params.input_is_text && SILENT_MODE.get() && EXMODE_ACTIVE.get() {
-        input_start();
-    }
-
     // `--embed` without `--headless`: the client attaches a UI, and the
     // startup waits for it so the first redraw has somewhere to go.
     let use_remote_ui = EMBEDDED_MODE.get() && !HEADLESS_MODE.get();
@@ -237,13 +228,20 @@ pub(crate) fn run(argv: Vec<CString>) -> c_int {
 
     if let Some(lua_script) = params.lua_script.as_deref() {
         run_lua_script(lua_script);
+    } else if SILENT_MODE.get() {
+        run_silent_mode(&params);
+    }
+
+    if params.exmode {
+        // Interactive Ex mode (`-e`/`-E`): the command-line window REPL.
+        let _ = do_cmdline_cmd(c"exmode");
     }
 
     time_msg_at(c"before starting main loop");
     logmsg!(LOGLVL_INF, c"main", 689, "starting main loop");
 
     // Never returns.
-    normal_enter(false);
+    normal_enter();
     0
 }
 
@@ -454,9 +452,7 @@ fn load_saved_state(params: &MainParams) {
 fn open_buffers(params: &mut MainParams) {
     starting.set(NO_BUFFERS);
     NO_WAIT_RETURN.set(0);
-    if !EXMODE_ACTIVE.get() {
-        MSG_SCROLL.set(0);
-    }
+    MSG_SCROLL.set(0);
 
     if params.edit_type == EDIT_STDIN.cast_signed() && !RECOVERYMODE.get() {
         read_stdin();
@@ -473,7 +469,8 @@ fn open_buffers(params: &mut MainParams) {
     // from here on are the user's own doing.
     set_vim_var_string(Vv::Swapcommand, None);
 
-    if EXMODE_ACTIVE.get() {
+    // Ex mode starts at the last line of the file.
+    if params.exmode {
         Win::current()
             .cursor()
             .set_lnum(Buf::current().line_count());
@@ -551,6 +548,28 @@ fn run_lua_script(lua_script: &CStr) -> ! {
         MSG_DIDOUT.set(false);
     }
     getout(if lua_ok { 0 } else { 1 })
+}
+
+/// Non-interactive Ex mode (`-es`): `vim._core.exmode.run()` runs the Ex
+/// commands standard input holds, then the editor exits.
+fn run_silent_mode(params: &MainParams) -> ! {
+    MSG_SCROLL.set(1);
+    // No hit-enter prompts in batch mode, e.g. after `-V1` messages.
+    NO_WAIT_RETURN.set(NO_WAIT_RETURN.get() + 1);
+    // Standard input is commands only when it is a pipe or a file: `nvim -es
+    // +cmd` in a terminal runs and exits, it waits for no input. (`-Es`
+    // reads it as text; `read_stdin` already took it.)
+    if !params.input_is_text && !STDIN_ISATTY.get() {
+        logmsg!(LOGLVL_DBG, c"main", 678, "executing stdin as Ex commands");
+        nlua_call_typval("vim._core.exmode", "run", &[], None);
+    }
+    if MSG_DIDOUT.get() {
+        // End the last output line.
+        msg_put_ascii(b'\n');
+        MSG_DIDOUT.set(false);
+    }
+    // `getout` adds `EX_EXITVAL` for `-es`.
+    getout(0)
 }
 
 /// The process entry point: the command line, owned, handed to [`run`],

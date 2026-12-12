@@ -14,15 +14,22 @@ use std::io::Write;
 use std::sync::atomic::Ordering;
 
 use super::{
-    BUILTIN_MODULES, call, check_interrupt, core_ui_flush, in_fast_event, loop_poll, nlua_pcall,
-    rpcnotify, rpcrequest, schedule, until_nul,
+    BUILTIN_MODULES, call, check_interrupt, core_ui_flush, in_fast_event, loop_poll, nlua_error,
+    nlua_pcall, rpcnotify, rpcrequest, schedule, until_nul, with_main_stack,
 };
+
 use crate::api::extmark::ns_initialized;
+use crate::ex_docmd::{DebugPos, DoCmdOpts, ReadLines, SourceKind, do_cmdline};
+use crate::guard::Suppress;
 use crate::lua::converter::{pop_array, push_array};
 use crate::lua::refs::StackRefs;
 use crate::lua::state::{MAIN_REFS, NLUA_DISABLE_PRELOAD};
+use crate::memory::XString;
+use crate::message::state::{MSG_SCROLL, NEED_WAIT_RETURN};
 use crate::path::path_with_url;
+use crate::runtime::SourceCookie;
 use crate::runtime::runtime_get_named_thread;
+use crate::types::{Failed, FuncCall, LuaRef};
 use crate::ui::state::UI_LINEGRID;
 use crate::ui::state::{UI_EXT_NAMES, UI_REFRESH_CMDHEIGHT};
 use crate::ui::{ui_add_cb, ui_remove_cb};
@@ -191,14 +198,94 @@ fn path_is_url(stack: &mut Stack) -> Result<c_int, Raise> {
     Ok(1)
 }
 
-/// `vim._core.ex_docmd(getline)`: Ex mode's command loop over a Lua line
-/// getter.
-fn ex_docmd(_: &mut Stack) -> Result<c_int, Raise> {
-    // BRINGUP-STUB(i): Ex mode is still the editor's own loop, not
-    // `vim._core.exmode` over `do_cmdline` with a Lua line getter.
-    Err(Raise::message(
-        "not implemented in this port yet: vim._core.ex_docmd (Ex mode in Lua)",
-    ))
+/// The lines `vim._core.ex_docmd` runs: each one the Lua `getline` answers.
+#[derive(Debug)]
+struct LuaLines {
+    /// The getter, a registry reference into the main state.
+    getline: LuaRef,
+    /// Whether any line was read.
+    got_line: bool,
+}
+
+impl LuaLines {
+    /// Call the getter: its line, `None` at the end of the input (it
+    /// answered anything but a string), or `Err` once its error is reported.
+    fn call_getline(&self, stack: &mut Stack) -> Result<Option<XString>, Failed> {
+        stack.push_reference(self.getline);
+        if nlua_pcall(stack, 0, 1).is_err() {
+            nlua_error(stack, c"Error executing Ex-mode line getter: %.*s");
+            return Err(Failed);
+        }
+        let line = if stack.kind(At::TOP) == Kind::String {
+            stack
+                .to_bytes(At::TOP)
+                .map(|b| XString::from_bytes(until_nul(b)))
+        } else {
+            None
+        };
+        stack.pop(1);
+        Ok(line)
+    }
+}
+
+impl ReadLines for LuaLines {
+    fn next_line(&mut self, _: Option<u8>, _: c_int, _: bool) -> Option<XString> {
+        // A getter that failed ends the input, as its end does.
+        let line = with_main_stack(|stack| self.call_getline(stack))
+            .ok()
+            .flatten();
+        self.got_line |= line.is_some();
+        line
+    }
+
+    fn kind(&self) -> SourceKind {
+        SourceKind::Lua
+    }
+
+    fn is_loop(&self) -> bool {
+        false
+    }
+
+    fn function(&self) -> Option<&FuncCall> {
+        None
+    }
+
+    fn script(&self) -> Option<&SourceCookie> {
+        None
+    }
+
+    fn script_mut(&mut self) -> Option<&mut SourceCookie> {
+        None
+    }
+
+    fn debug(&mut self) -> Option<DebugPos<'_>> {
+        None
+    }
+}
+
+/// `vim._core.ex_docmd(getline)`: run one command line read from the Lua
+/// function `getline`, which is also asked for any continuation lines
+/// (`:append` text, a `:function` body, a heredoc). Unlike `nvim_exec2()`,
+/// errors are emitted, not thrown, so Ex mode goes on with the next
+/// command. Answers whether a line was read.
+fn ex_docmd(stack: &mut Stack) -> Result<c_int, Raise> {
+    if stack.kind(At::arg(1)) != Kind::Function {
+        return Err(Raise::argument(1, "function expected"));
+    }
+    let mut lines = LuaLines {
+        getline: stack.reference(At::arg(1)),
+        got_line: false,
+    };
+    MSG_SCROLL.set(1);
+    NEED_WAIT_RETURN.set(false);
+    {
+        // No hit-enter prompt, e.g. after `-V1` messages.
+        let _no_prompt = Suppress::wait_return();
+        let _ = do_cmdline(None, Some(&mut lines), DoCmdOpts::NONE);
+    }
+    stack.unreference(lines.getline);
+    stack.push_boolean(lines.got_line);
+    Ok(1)
 }
 
 /// `vim._core.keyparse(keys)`: the key chords of an internal key string (as

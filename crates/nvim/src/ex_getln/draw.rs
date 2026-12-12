@@ -385,7 +385,7 @@ pub fn redrawcmd() {
 
 /// Recompute the screen row the command line lives on.
 pub fn compute_cmdrow() {
-    if EXMODE_ACTIVE.get() || MSG_SCROLLED.get() != 0 {
+    if MSG_SCROLLED.get() != 0 {
         CMDLINE_ROW.set(ROWS.get() - 1);
     } else {
         let wp = lastwin_nofloating(None);

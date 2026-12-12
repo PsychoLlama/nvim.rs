@@ -655,7 +655,6 @@ fn run_matched(patcmd: &mut AutoPatCmd, excmd: Option<&mut ExArg>, data: Option<
     }
 
     let save_did_emsg = DID_EMSG.get();
-    let save_ex_pressedreturn = get_pressedreturn();
 
     // `getnextac` is what iterates: it is pulled once per
     // matching autocommand.
@@ -666,7 +665,6 @@ fn run_matched(patcmd: &mut AutoPatCmd, excmd: Option<&mut ExArg>, data: Option<
     );
 
     DID_EMSG.set(DID_EMSG.get() + save_did_emsg);
-    set_pressedreturn(save_ex_pressedreturn);
 
     if AUTOCMD_NESTING.get() == 1 {
         // Restore the cursor and topline unless they changed.

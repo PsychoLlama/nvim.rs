@@ -61,8 +61,7 @@ use crate::message::state::{DID_EMSG, MSG_SILENT};
 use crate::message::{
     E_ARGREQ, E_INVARG, E_INVRANGE, E_MODIFIABLE, E_NOBANG, E_NORANGE, E_SANDBOX, E_TRAILING_ARG,
 };
-use crate::startup::EXITING;
-use crate::state::mode::EXMODE_ACTIVE;
+use crate::startup::{EXITING, SILENT_MODE};
 
 use crate::ex_eval::defs::CondId;
 use crate::message::{IOSIZE, emsg};
@@ -315,7 +314,7 @@ impl ExArg<'_> {
             let (first, last) = self.range_numbers();
             if GLOBAL_BUSY.get() == 0 && first > last {
                 if MSG_SILENT.get() == 0 {
-                    if flags.has(DoCmdOpts::VERBOSE) || EXMODE_ACTIVE.get() {
+                    if flags.has(DoCmdOpts::VERBOSE) || SILENT_MODE.get() {
                         return Err(CmdError::Message(ex_msg(c"E493: Backwards range given")));
                     }
                     if !ask_yesno(gettext(c"Backwards range given, OK to swap")) {
@@ -693,15 +692,9 @@ fn refuses_here(excmd: &ExArg) -> Result<(), CmdError> {
 /// A range with no command after it: print the lines, or move the cursor to
 /// the last of them.
 ///
-/// Which of the two it is depends on how the line ended — a `|` after the
-/// range, or Ex mode, means print. The one exception is the `+` Ex mode
-/// substitutes for an empty line once its `+` has been consumed, which
-/// `CmdLine::substituted` marks: upstream recognises it by the *address* of
-/// the static it substituted.
+/// A `|` after the range means print.
 pub(crate) fn ex_range_without_command(excmd: &mut ExArg) -> Result<(), CmdError> {
-    let past_substituted_plus = excmd.line.substituted && excmd.line.cmd == 1;
-    if excmd.line.byte_at(excmd.line.cmd) == b'|' || (EXMODE_ACTIVE.get() && !past_substituted_plus)
-    {
+    if excmd.line.byte_at(excmd.line.cmd) == b'|' {
         excmd.cmdidx = CmdIdx::print;
         excmd.argt = ExArgt::RANGE | ExArgt::COUNT | ExArgt::TRLBAR;
         invalid_range(excmd)?;

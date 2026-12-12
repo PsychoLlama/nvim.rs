@@ -28,7 +28,7 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::UI_CLIENT_CHANNEL_ID;
-use super::exit::{abandon_loans, begin_emergency_exit, preserve_swap_files, restore_stdin};
+use super::exit::{abandon_loans, begin_emergency_exit, preserve_swap_files};
 use crate::global_cell::emergency;
 use crate::ui_client::ui_client_stop;
 use eventloop::schedule_fast_job;
@@ -204,7 +204,6 @@ pub(super) fn clean_up(report: impl FnOnce()) {
         // A UI client has no buffers of its own; its server keeps them.
         preserve_swap_files(true);
     }
-    restore_stdin();
 }
 
 /// Append the panic, its thread and a backtrace to the log file.

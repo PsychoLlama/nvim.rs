@@ -454,11 +454,9 @@ fn grid_char_needs_redraw(
             || force)
 }
 
-/// Whether every cell counts as changed: Ex mode, or `'redrawdebug'`'s
-/// `nodelta`.
+/// Whether every cell counts as changed: `'redrawdebug'`'s `nodelta`.
 fn redraw_forced() -> bool {
-    EXMODE_ACTIVE.get() // TODO(bfredl): what in the actual fuck
-        || RDB_FLAGS.get() & OPT_RDB_FLAG_NODELTA != 0
+    RDB_FLAGS.get() & OPT_RDB_FLAG_NODELTA != 0
 }
 
 /// The grid half of [`grid_put_linebuf`]: where on the grid row the scratch

@@ -15,7 +15,6 @@ use super::say;
 use super::{NL, print_line};
 use crate::change::{appended_lines, appended_lines_mark, deleted_lines_mark};
 use crate::cursor::check_cursor_lnum;
-use crate::ex_docmd::state::EX_NO_REPRINT;
 use crate::ex_docmd::{EXFLAG_LIST, EXFLAG_NR};
 use crate::global_cell::GlobalCell;
 use crate::indent::get_indent_lnum;
@@ -30,7 +29,7 @@ use crate::option::vars::P_WINDOW;
 use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
 use crate::state::mode::STATE;
-use crate::state::{MODE_CMDLINE, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL};
+use crate::state::{MODE_CMDLINE, MODE_INSERT, MODE_LANGMAP};
 use crate::types::{CmdIdx, ColNr};
 use crate::types::{ExArg, LineNr};
 use crate::ui::state::{COLUMNS, ROWS};
@@ -71,7 +70,7 @@ pub fn ex_append(excmd: &mut ExArg) {
     }
 
     // Behave like in Insert mode.
-    STATE.set(MODE_INSERT);
+    let save_state = STATE.replace(MODE_INSERT);
     if Buf::current().b_p_iminsert() == B_IMODE_LMAP {
         STATE.set(STATE.get() | MODE_LANGMAP);
     }
@@ -138,7 +137,7 @@ pub fn ex_append(excmd: &mut ExArg) {
         }
     }
 
-    STATE.set(MODE_NORMAL);
+    STATE.set(save_state);
     ui_cursor_shape();
 
     if forceit {
@@ -164,7 +163,6 @@ pub fn ex_append(excmd: &mut ExArg) {
 
     // Don't use wait_return() now.
     NEED_WAIT_RETURN.set(false);
-    EX_NO_REPRINT.set(true);
 }
 
 /// Flip 'autoindent' for the duration of a `!` command.
@@ -346,7 +344,6 @@ pub fn ex_z(excmd: &mut ExArg) {
         Win::current().cursor().set_lnum(curs);
         Win::current().cursor().set_col(ColNr::ZERO);
     }
-    EX_NO_REPRINT.set(true);
 }
 
 /// How many lines `:z` shows: the display height for `:z!`, twice 'scroll' in

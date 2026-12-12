@@ -19,7 +19,6 @@ use crate::drawscreen::{
 use crate::drawscreen::state::{NEED_MAKETITLE, REDRAW_CMDLINE};
 use crate::eval::eval_to_string;
 use crate::eval::vars::{set_vim_var_nr, var_redir_start, var_redir_stop};
-use crate::ex_docmd::EX_PRESSEDRETURN;
 use crate::ex_docmd::argopt::open_exfile;
 use crate::ex_getln::state::CMDPREVIEW;
 use crate::highlight_group::{do_highlight, load_colors};
@@ -262,16 +261,6 @@ pub fn set_no_hlsearch(flag: bool) {
 pub(crate) fn ex_nohlsearch(_excmd: &mut ExArg) {
     set_no_hlsearch(true);
     redraw_all_later(UPD_SOME_VALID);
-}
-
-/// Did the last Ex-mode line end with a bare Return?
-pub fn get_pressedreturn() -> bool {
-    EX_PRESSEDRETURN.get()
-}
-
-/// Record whether it did.
-pub fn set_pressedreturn(val: bool) {
-    EX_PRESSEDRETURN.set(val);
 }
 
 /// `redraw_all_later()` as checked code.

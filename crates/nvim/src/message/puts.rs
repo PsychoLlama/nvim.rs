@@ -288,7 +288,7 @@ pub(crate) fn msg_bytes_to_grid(bytes: &[u8], hl_id: c_int, recurse: bool) {
                 inc_msg_scrolled();
                 NEED_WAIT_RETURN.set(true); // may need wait_return() in main()
                 REDRAW_CMDLINE.set(true);
-                if CMDLINE_ROW.get() > 0 && !EXMODE_ACTIVE.get() {
+                if CMDLINE_ROW.get() > 0 {
                     CMDLINE_ROW.set(CMDLINE_ROW.get() - 1);
                 }
                 if LINES_LEFT.get() > 0 {
@@ -299,7 +299,6 @@ pub(crate) fn msg_bytes_to_grid(bytes: &[u8], hl_id: c_int, recurse: bool) {
                     && LINES_LEFT.get() == 0
                     && STATE.get() != MODE_HITRETURN
                     && !MSG_NO_MORE.get()
-                    && !EXMODE_ACTIVE.get()
                 {
                     if do_more_prompt(Key::NUL) {
                         // The pager jumped ahead to the dialog buttons, so

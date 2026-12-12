@@ -7,16 +7,14 @@ use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};
 use crate::ex_cmds2::{CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT, CCGD_MULTWIN};
 use crate::file_search::{FileNameOpts, find_nth_file_in_path};
 use crate::fileio::{ReadFlags, readfile_named};
-use crate::guard::Allow;
 use crate::memfile::buf_swap_name;
-use crate::memline::{MlFlags, ml_get_len};
 use crate::memory::{ThinCString, XString};
 use crate::message::{E_TRAILING_ARG, emsg, msg};
 use crate::message_fmt::msg_bytes;
 use crate::os::cshim::gettext;
 use crate::search::{ACTION_SHOW, ACTION_SHOW_ALL, CHECK_PATH};
 use crate::semsg;
-use crate::types::{CmdIdx, ColNr};
+use crate::types::CmdIdx;
 use crate::undo::{UNDO_HASH_SIZE, u_compute_hash};
 use crate::window::valid_win;
 use crate::winlayer::WinId;
@@ -25,28 +23,22 @@ use core::ffi::{CStr, c_int};
 use crate::arglist::check_arg_idx;
 use crate::buffer::{buf_is_prompt, current_buf, maketitle, otherfile, setaltfname};
 
-use crate::change::deleted_lines_mark;
-use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID, redraw_all_later, redraw_curbuf_later};
+use crate::drawscreen::{UPD_VALID, redraw_curbuf_later};
 
 use crate::ex_cmds2::{check_changed, check_fname};
 use crate::ex_docmd::cmdline::do_cmdline_cmd;
+use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::path::findfunc_find_file;
 use crate::ex_docmd::source::ex_errmsg;
-use crate::ex_docmd::{EX_PRESSEDRETURN, cmdmod_has};
 use crate::ex_eval::{aborting, enter_cleanup, leave_cleanup};
-use crate::ex_getln::{text_or_buf_locked, ui_ext_cmdline_block_leave};
+use crate::ex_getln::text_or_buf_locked;
 
-use crate::ex_docmd::state::{EX_NO_REPRINT, GLOBAL_BUSY};
-use crate::input::stuff_readbuf;
 use crate::mark::setpcmark;
-use crate::message::state::{MSG_SCROLL, NEED_WAIT_RETURN};
 use crate::option::vars::{P_SHADA, p_awa, p_shada};
 use crate::startup::{READONLYMODE, RECOVERYMODE};
-use crate::state::mode::{EXMODE_ACTIVE, PENDING_EXMODE_ACTIVE};
 
-use crate::memline::{ml_delete, ml_preserve, ml_recover};
+use crate::memline::{ml_preserve, ml_recover};
 
-use crate::normal::normal_enter;
 use crate::option::{cpo_has, findfunc_is_set};
 
 use crate::ex_eval::defs::Cleanup;
@@ -56,9 +48,7 @@ use crate::pos::MAXLNUM;
 use crate::search::{BACKWARD, FORWARD, find_pattern_in_path};
 use crate::shada::{shada_read_everything, shada_write_file};
 use crate::types::{CmdModFlags, ExArg, LineNr};
-use crate::ui::state::UI_CMDLINE;
-use crate::ui::ui_has;
-use crate::undo::{curbuf_is_changed, u_read_undo, u_save, u_savedel, u_write_undo};
+use crate::undo::{curbuf_is_changed, u_read_undo, u_save, u_write_undo};
 
 use crate::window::{check_can_set_curbuf_forceit, win_close};
 use crate::winfloat::win_float_remove;
@@ -245,36 +235,6 @@ impl ExArg<'_> {
     /// to close again, and what makes the alternate file be set on the window
     /// left behind.
     pub(crate) fn exedit(&mut self, old_curwin: Option<WinId>) {
-        // `:visual` and `:view` with no argument leave Ex mode.
-        if EXMODE_ACTIVE.get() && (self.cmdidx == CmdIdx::visual || self.cmdidx == CmdIdx::view) {
-            EXMODE_ACTIVE.set(false);
-            EX_PRESSEDRETURN.set(false);
-            if ui_has(UI_CMDLINE) {
-                ui_ext_cmdline_block_leave();
-            }
-            if self.line.byte_at(self.line.arg) == 0 {
-                // Inside `:global`, normal mode is entered for the rest of
-                // the line and Ex mode resumes afterwards.
-                if GLOBAL_BUSY.get() != 0 {
-                    if let Some(next) = self.line.next {
-                        stuff_readbuf(self.line.cstr_from(next).to_bytes());
-                        self.line.next = None;
-                    }
-                    let _redraw = Allow::redraw();
-                    let _prompt = Allow::wait_return();
-                    NEED_WAIT_RETURN.set(false);
-                    let save_ms = MSG_SCROLL.get();
-                    MSG_SCROLL.set(0);
-                    redraw_all_later(UPD_NOT_VALID);
-                    PENDING_EXMODE_ACTIVE.set(true);
-                    normal_enter(true);
-                    PENDING_EXMODE_ACTIVE.set(false);
-                    MSG_SCROLL.set(save_ms);
-                }
-                return;
-            }
-        }
-
         let idx = self.cmdidx;
         if (idx == CmdIdx::new
             || idx == CmdIdx::tabnew
@@ -371,7 +331,6 @@ impl ExArg<'_> {
         {
             old.set_w_alt_fnum(Some(Buf::current().handle()));
         }
-        EX_NO_REPRINT.set(true);
     }
 }
 
@@ -385,7 +344,6 @@ pub(crate) fn ex_swapname(_excmd: &mut ExArg) {
 
 /// `:read` — insert a file, or the output of a command.
 pub(crate) fn ex_read(excmd: &mut ExArg) {
-    let was_empty = Buf::current().ml_flags().has(MlFlags::EMPTY);
     if excmd.usefilter {
         do_bang(1, excmd, false, false, true);
         return;
@@ -439,26 +397,6 @@ pub(crate) fn ex_read(excmd: &mut ExArg) {
             semsg!("E484: Can't open file {arg}");
         }
         return;
-    }
-    // Reading into an empty buffer in Ex mode leaves the empty line the
-    // buffer started with; drop it.
-    if was_empty && EXMODE_ACTIVE.get() {
-        let lnum = if excmd.line2 == LineNr::ZERO {
-            Buf::current().line_count()
-        } else {
-            LineNr::ONE
-        };
-        if ml_get_len(lnum) == ColNr::ZERO && u_savedel(lnum, 1).is_ok() {
-            let _ = ml_delete(lnum);
-            if Win::current().cursor().lnum() > LineNr::ONE
-                && Win::current().cursor().lnum() >= lnum
-            {
-                Win::current()
-                    .cursor()
-                    .set_lnum(Win::current().cursor().lnum() - 1);
-            }
-            deleted_lines_mark(lnum, 1);
-        }
     }
     redraw_curbuf_later(UPD_VALID);
 }

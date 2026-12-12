@@ -2,10 +2,9 @@
 //!
 //! # Boundary
 //!
-//! stdin is read by libuv through [`ReadStream`], which calls
-//! [`input_read_cb`] with whatever arrived; everything else here is bytes
-//! moving between that callback, a fixed buffer, and the input engine's typeahead
-//! ([`crate::input`]).
+//! Input arrives from a UI or an API call through [`input_enqueue`] (and its
+//! raw sibling); everything else here is bytes moving between a fixed buffer
+//! and the input engine's typeahead ([`crate::input`]).
 //!
 //! The buffer is a plain array plus a read and a write offset into it. It is
 //! never a ring: [`input_enqueue_raw`] compacts what is unread back to the
@@ -33,7 +32,6 @@ use crate::ascii::CTRL_C;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::DID_CURSORHOLD;
 use crate::autocmd::{fire_autocmds, trigger_cursorhold};
-use crate::event::rstream::{Arrived, ReadStream};
 use crate::global_cell::GlobalCell;
 use crate::input::state::{GOT_INT, TYPEBUF_WAS_FILLED};
 use crate::input::{before_blocking, typebuf_changed};
@@ -48,13 +46,11 @@ use crate::log::{LOGLVL_DBG, logmsg};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::msgpack_rpc::channel::CH_BEFORE_BLOCKING_EVENTS;
 use crate::option::vars::{p_mouset, p_ut};
-use crate::os::cshim::gettext;
-use crate::os::libc::STDIN_FILENO;
 use crate::os::libc::{size_t, uint8_t, uint64_t};
 use crate::os::time::os_hrtime;
 use crate::profile::{DO_PROFILING, PROF_YES};
 use crate::profile::{prof_input_end, prof_input_start};
-use crate::startup::{SILENT_MODE, USED_STDIN, getout, preserve_exit};
+use crate::startup::{SILENT_MODE, getout};
 use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
 use crate::state::mode::STATE_WAITING;
@@ -62,7 +58,6 @@ use crate::types::ApiString;
 use crate::ui::state::{COLUMNS, CURRENT_UI, ROWS};
 use crate::winlayer::Buf;
 use core::ffi::{c_int, c_uint};
-use core::ptr;
 use eventloop::Drain;
 use eventloop::Event;
 use eventloop::queue::{self as event_queue, ChildQueue, QueueId, queue_in};
@@ -76,9 +71,6 @@ const MAX_KEY_CODE_LEN: usize = 6;
 const READ_BUFFER_SIZE: usize = 0xfff;
 const INPUT_BUFFER_SIZE: usize = READ_BUFFER_SIZE * 4 + MAX_KEY_CODE_LEN;
 
-/// stdin. Starts closed, because nothing is read until a UI attaches.
-static READ_STREAM: GlobalCell<ReadStream> = GlobalCell::new(ReadStream::closed());
-
 /// Bytes read from the OS and not yet handed to the typeahead.
 ///
 /// `INPUT_BUFFER[read_pos..write_pos]` is the unread run; see the module docs
@@ -87,7 +79,6 @@ static INPUT_BUFFER: GlobalCell<[u8; INPUT_BUFFER_SIZE]> = GlobalCell::new([0; I
 static INPUT_READ_POS: GlobalCell<usize> = GlobalCell::new(0);
 static INPUT_WRITE_POS: GlobalCell<usize> = GlobalCell::new(0);
 
-static INPUT_EOF: GlobalCell<bool> = GlobalCell::new(false);
 /// Whether a wait for input with no end panics: see [`refuse_endless_waits`].
 static REFUSE_ENDLESS_WAITS: GlobalCell<bool> = GlobalCell::new(false);
 /// What [`inbuf_poll`] is doing.
@@ -121,43 +112,6 @@ static CURSORHOLD_TB_CHANGE_CNT: GlobalCell<c_int> = GlobalCell::new(0);
 #[inline(never)]
 pub fn refuse_endless_waits() {
     REFUSE_ENDLESS_WAITS.set(true);
-}
-
-/// Start reading stdin.
-pub fn input_start() {
-    if !stdin_closed() {
-        return;
-    }
-    USED_STDIN.set(true);
-    // A stop's close finishes on a later loop turn, and the handle cannot
-    // be opened again before then.
-    if READ_STREAM.with(ReadStream::is_closing) {
-        eventloop::wait(Drain::Nothing, -1, || {
-            !READ_STREAM.with(ReadStream::is_closing)
-        });
-    }
-    READ_STREAM.with(|stream| {
-        // SAFETY: stdin is open, and `READ_STREAM` is a static nothing
-        // replaces: the stream stays at its address for the process.
-        unsafe { stream.open_fd(STDIN_FILENO) };
-        stream.start(input_read_cb, ptr::null_mut());
-    });
-}
-
-/// Stop reading stdin.
-pub fn input_stop() {
-    if stdin_closed() {
-        return;
-    }
-    READ_STREAM.with(|stream| {
-        stream.stop();
-        stream.close();
-    });
-}
-
-/// Whether stdin is not being read.
-fn stdin_closed() -> bool {
-    READ_STREAM.with(ReadStream::is_closed)
 }
 
 /// The queued CursorHold, fired once the event loop gets to it.
@@ -260,24 +214,21 @@ pub(crate) fn input_get(
         return n;
     }
 
-    let mut result;
     if ms >= 0 {
-        result = inbuf_poll(ms, events);
-        if result == InputAvail::Empty {
+        if !inbuf_poll(ms, events) {
             return 0;
         }
     } else {
         let wait_start = os_hrtime();
         CURSORHOLD_TIME.set(CURSORHOLD_TIME.get().min(p_ut() as c_int));
-        result = inbuf_poll(p_ut() as c_int - CURSORHOLD_TIME.get(), events);
-        if result == InputAvail::Empty {
+        if !inbuf_poll(p_ut() as c_int - CURSORHOLD_TIME.get(), events) {
             if GOT_INT.get() {
                 // Interrupted while waiting.
                 return 0;
             }
-            if stdin_closed() && SILENT_MODE.get() {
-                // Drained event loop and initial input; exit `-es`/`-Es`.
-                read_error_exit();
+            if SILENT_MODE.get() {
+                // Ran out of input: exit silent/batch mode (`-es`/`-Es`).
+                getout(0);
             }
             reset_cursorhold_wait(tb_change_cnt);
             if trigger_cursorhold() && !typebuf_changed(tb_change_cnt) {
@@ -289,7 +240,7 @@ pub(crate) fn input_get(
                      (a hit-enter or more prompt?); see the messages above"
                 );
                 before_blocking();
-                result = inbuf_poll(-1, events);
+                inbuf_poll(-1, events);
             }
         } else {
             let waited = os_hrtime().wrapping_sub(wait_start) / 1_000_000;
@@ -311,15 +262,12 @@ pub(crate) fn input_get(
         return push_event_key(buf);
     }
 
-    if result == InputAvail::Eof && ms != 0 {
-        read_error_exit();
-    }
     0
 }
 
 /// Whether a character is available for reading.
 pub fn os_char_avail() -> bool {
-    inbuf_poll(0, InputEvents::None) == InputAvail::Ready
+    inbuf_poll(0, InputEvents::None)
 }
 
 /// Poll for fast events; sets `GOT_INT` if CTRL-C was typed.
@@ -723,20 +671,6 @@ pub fn input_enqueue_mouse(code: c_int, modifier: uint8_t, grid: c_int, row: c_i
     input_enqueue_raw(&buf[..at + 3]);
 }
 
-/// What [`inbuf_poll`] found.
-///
-/// The third value is EOF, not "unknown", so this is an enumeration and not
-/// a tri-state boolean.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-enum InputAvail {
-    /// Input or events are available.
-    Ready,
-    /// Neither, within the timeout.
-    Empty,
-    /// The input stream has reached end of file.
-    Eof,
-}
-
 /// Whether the main loop is blocked waiting for input.
 pub fn input_blocking() -> bool {
     POLLING.get() == Polling::Blocking
@@ -753,16 +687,17 @@ fn input_waiting() -> bool {
 ///
 /// `ms` is a timeout in milliseconds; -1 waits indefinitely and 0 does not
 /// wait. `events` is an optional queue to check for pending events.
-fn inbuf_poll(ms: c_int, events: InputEvents) -> InputAvail {
+/// Answers whether input or events are available.
+fn inbuf_poll(ms: c_int, events: InputEvents) -> bool {
     if input_ready(events) {
-        return InputAvail::Ready;
+        return true;
     }
 
     if DO_PROFILING.get() == PROF_YES && ms != 0 {
         prof_input_start();
     }
 
-    let polling = if ms != 0 && !events.is_main_loop() && !INPUT_EOF.get() {
+    let polling = if ms != 0 && !events.is_main_loop() {
         Polling::Blocking
     } else {
         Polling::Input
@@ -788,7 +723,7 @@ fn inbuf_poll(ms: c_int, events: InputEvents) -> InputAvail {
     // queue instead" branch is dead: `events` is only read by
     // `input_ready`.
     eventloop::wait(Drain::Nothing, i64::from(ms), || {
-        input_ready(events) || GOT_INT.get() || INPUT_EOF.get()
+        input_ready(events) || GOT_INT.get()
     });
     POLLING.set(Polling::None);
 
@@ -796,24 +731,7 @@ fn inbuf_poll(ms: c_int, events: InputEvents) -> InputAvail {
         prof_input_end();
     }
 
-    if input_ready(events) {
-        InputAvail::Ready
-    } else if INPUT_EOF.get() {
-        InputAvail::Eof
-    } else {
-        InputAvail::Empty
-    }
-}
-
-/// The read stream's consumer: everything that arrives on stdin lands here.
-fn input_read_cb(arrived: &Arrived<'_>) -> usize {
-    if arrived.eof {
-        INPUT_EOF.set(true);
-    }
-    // The stream's own buffer is smaller than ours, so a read always fits.
-    debug_assert!(input_space() >= arrived.bytes.len());
-    input_enqueue_raw(arrived.bytes);
-    arrived.bytes.len()
+    input_ready(events)
 }
 
 /// Turn the last CTRL-C in the input enqueued after the first `start` unread
@@ -872,15 +790,6 @@ pub(crate) fn input_ready(events: InputEvents) -> bool {
     TYPEBUF_WAS_FILLED.get()      // an API call filled the typeahead
         || input_available() != 0 // the input buffer holds something
         || events.pending() // events must be processed
-}
-
-/// Exit because of an input read error.
-fn read_error_exit() -> ! {
-    if SILENT_MODE.get() {
-        // The normal way out for `nvim -es`.
-        getout(0);
-    }
-    preserve_exit(Some(gettext(c"Nvim: Error reading input, exiting...\n")))
 }
 
 /// The `<>` key name `text` starts with, encoded into `buf`: how many bytes

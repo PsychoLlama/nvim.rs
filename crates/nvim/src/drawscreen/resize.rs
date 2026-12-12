@@ -224,12 +224,11 @@ pub extern "C" fn screen_resize(width: c_int, height: c_int) {
         changed_line_abv_curs();
         invalidate_botline_win(Win::current());
 
-        // At a more prompt, running an external command, in Ex mode or at a
-        // one-key cmdline prompt, only the cursor is repositioned; anywhere
-        // else the screen is redrawn now.
+        // At a more prompt, running an external command or at a one-key
+        // cmdline prompt, only the cursor is repositioned; anywhere else the
+        // screen is redrawn now.
         let deferred = STATE.get() == MODE_ASKMORE
             || STATE.get() == MODE_EXTERNCMD
-            || EXMODE_ACTIVE.get()
             || (STATE.get() & MODE_CMDLINE != 0 && Cc::current().one_key());
         if deferred {
             if STATE.get() & MODE_CMDLINE != 0 {

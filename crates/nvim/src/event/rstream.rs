@@ -257,14 +257,6 @@ impl ReadStream {
         Self(UnsafeCell::new(zeroed_rstream()))
     }
 
-    /// [`ReadStream::unopened`], marked closed: what `os/input.rs` asks
-    /// before it opens stdin.
-    pub(crate) const fn closed() -> Self {
-        let mut stream = zeroed_rstream();
-        stream.s.closed = true;
-        Self(UnsafeCell::new(stream))
-    }
-
     /// The stream's address: libuv's view of it, and a log line's.
     pub(crate) fn as_ptr(&self) -> *mut RStream {
         self.0.get()
@@ -291,7 +283,7 @@ impl ReadStream {
     ///
     /// # Panics
     /// When the stream still has its block: it is open, or closed but not
-    /// yet through its close callback ([`ReadStream::is_closing`]).
+    /// yet through its close callback.
     /// Reinitialising a handle libuv is still closing would corrupt its
     /// handle list, and the old close callback would release the new block.
     ///
@@ -330,12 +322,6 @@ impl ReadStream {
         );
     }
 
-    /// Marked closed, but libuv has not finished closing the handle: the
-    /// close callback, which gives the block back, is still to run.
-    pub(crate) fn is_closing(&self) -> bool {
-        self.is_closed() && self.opened().is_some()
-    }
-
     /// Deliver reads to `consume`, told `data` each time.
     pub(crate) fn start(&self, consume: fn(&Arrived<'_>) -> usize, data: *mut c_void) {
         let stream = self
@@ -358,12 +344,6 @@ impl ReadStream {
         if let Some(stream) = self.opened() {
             may_close(stream.conn());
         }
-    }
-
-    /// Has the stream been marked closed (or never opened, for one built
-    /// [`ReadStream::closed`])?
-    pub(crate) fn is_closed(&self) -> bool {
-        self.reader().s.closed
     }
 
     /// Has the stream seen the end of its input?

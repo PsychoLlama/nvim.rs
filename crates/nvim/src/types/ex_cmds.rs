@@ -306,11 +306,6 @@ pub struct CmdLine {
     /// `nvim_cmd`'s pre-split argument vector, as `(offset, length)` pairs
     /// into the line it rendered. Empty for a command that was typed.
     pub args: Vec<(usize, usize)>,
-    /// This line is the `+` Ex mode substitutes for an empty one, not a `+`
-    /// the user typed. Upstream tells the two apart by comparing `eap->cmd`
-    /// against the *address* of the static it substituted, which an owned
-    /// line cannot do; `ex_range_without_command` is the one reader.
-    pub substituted: bool,
 }
 
 impl CmdLine {
@@ -322,7 +317,6 @@ impl CmdLine {
         arg: 0,
         next: None,
         args: Vec::new(),
-        substituted: false,
     };
 
     /// The line `text` holds, which must be empty or end in a NUL.
@@ -574,7 +568,6 @@ impl CmdLine {
         self.next = None;
         self.args.clear();
         self.retired = None;
-        self.substituted = false;
     }
 
     /// Take `new` over as the line, retiring what was there.

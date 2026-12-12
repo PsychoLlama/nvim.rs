@@ -95,7 +95,6 @@ pub(crate) struct NormalState {
     pub need_flushbuf: bool,
     pub set_prevcount: bool,
     pub previous_got_int: bool,
-    pub noexmode: bool,
     pub toplevel: bool,
     pub oa: crate::ops::Op,
     pub ca: CmdArg,

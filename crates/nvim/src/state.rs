@@ -423,7 +423,7 @@ struct ModeInputs {
     cmdline_one_key: bool,
     /// The command line is overstriking rather than inserting.
     cmdline_overstrike: bool,
-    /// Ex mode, i.e. `Q`.
+    /// Non-interactive Ex mode (`-es`).
     exmode_active: bool,
     /// A completion menu is up.
     ins_compl_active: bool,

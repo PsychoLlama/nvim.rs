@@ -90,9 +90,7 @@ pub(crate) fn wait_return(redraw: PromptRedraw) {
         // With the global command (and some others) we only need one
         // return at the end. Adjust cmdline_row so the next message does
         // not overwrite the last one.
-        if !EXMODE_ACTIVE.get() {
-            CMDLINE_ROW.set(MSG_ROW.get());
-        }
+        CMDLINE_ROW.set(MSG_ROW.get());
         return;
     }
 
@@ -102,10 +100,6 @@ pub(crate) fn wait_return(redraw: PromptRedraw) {
         QUIT_MORE.set(false);
         GOT_INT.set(false);
         Key::CAR // just pretend CR was hit
-    } else if EXMODE_ACTIVE.get() {
-        msg_str(c" "); // make sure the cursor is on the right line
-        GOT_INT.set(false);
-        Key::CAR // no need for a return in ex mode
     } else if !stuff_empty() {
         // With stuffed characters the next one would dismiss the prompt
         // immediately and have to be put back, so don't show it at all.
@@ -282,9 +276,7 @@ fn finish_wait_return(c: Key, old_state: c_int, redraw: PromptRedraw) {
     // line. It draws over the prompt, so move the cmdline row down to
     // where the prompt was and skip the redraw this tail would queue.
     if c == KEY_COLON || c == KEY_QUESTION || c == KEY_SLASH {
-        if !EXMODE_ACTIVE.get() {
-            CMDLINE_ROW.set(MSG_ROW.get());
-        }
+        CMDLINE_ROW.set(MSG_ROW.get());
         SKIP_REDRAW.set(true); // skip redraw once
         DO_REDRAW.set(false);
     }

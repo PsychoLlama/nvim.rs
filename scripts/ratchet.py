@@ -1055,7 +1055,6 @@ COUNTED_RE = {
 CELL_PTR_ALLOW = {
     "MAIN_LOOP": "uv_loop_t and the loop's two handles; libuv owns the addresses",
     "JOB_HANDLES": "job control's uv_signal_t and two uv_timer_t, registered with the loop",
-    "READ_STREAM": "RStream — a uv stream handle registered with the loop",
     # NB. `msgpack_rpc/server.rs` declares a second, unrelated `WATCHERS`;
     # the list is name-keyed, so a `.ptr()` there would be exempted too. It
     # has none today, and `cell_ptr` still counts it.

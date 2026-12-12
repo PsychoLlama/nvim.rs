@@ -9,7 +9,7 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **65 files**, holding **1,365 unchecked
+tree that code is confined to **65 files**, holding **1,364 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
 other 1,203 of the editor's 1,268 source files (`crates/nvim/src`, the libuv
@@ -24,7 +24,7 @@ four classes:
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
-- **The operating system — 14 files, 215 statements.** System calls the
+- **The operating system — 14 files, 214 statements.** System calls the
   standard library does not offer, or offers with different error text:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, the PTY, signals, `dlopen` and `iconv`.
@@ -91,7 +91,7 @@ in the sections below are the same measurement, by hand.
 | `crates/eventloop/src/`            | foreign  |     3 |         59 |           13 | libuv: the loop, timers, signal watchers    |
 | `event/`                           | foreign  |     8 |        278 |           52 | libuv: streams, children                    |
 | `tui/{tui,input,output,events}.rs` | foreign  |     4 |         46 |            3 | the terminal's libuv handles                |
-| `os/`                              | OS       |    14 |        215 |           14 | system calls                                |
+| `os/`                              | OS       |    14 |        214 |           14 | system calls                                |
 | `allocator.rs`                     | memory   |     1 |         16 |            4 | the global allocator                        |
 | `memory/`                          | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                  |
 | `crates/globalcell/src/lib.rs`     | memory   |     1 |         13 |            1 | the cell under every global                 |
@@ -222,7 +222,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   (`fs/` 43), the environment, `uv_random`, `uname` and the `environ` walk
   (`env/mod.rs` 13), `setlocale`/`nl_langinfo`/gettext's binds (`lang.rs` 5),
   the `getpw*` family (`users.rs` 8), the clocks and `strftime`/`strptime`
-  (`time.rs` 8), opening stdin's read stream and the loop polls (`input.rs` 4), the
+  (`time.rs` 8), `tcdrain` and the loop polls (`input.rs` 3), the
   PTY — `forkpty`, `ioctl`, `ptsname`, and in the forked child
   `setsid`/`execvp` (`pty_proc_unix/mod.rs` 35) — signals (`signal.rs` 5),
   `dlopen` for `libcall()` (`dl.rs` 13), `iconv` (`iconv.rs` 7), process

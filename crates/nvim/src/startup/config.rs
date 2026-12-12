@@ -33,7 +33,6 @@ use crate::runtime::state::CURRENT_SCTX;
 use crate::runtime::{do_source, estack_pop, estack_push, source_init_file};
 use crate::startup::args::execute_env;
 use crate::startup::{EDIT_QF, MainParams, SILENT_MODE, SYS_VIMRC_FILE, VIMRC_FILE};
-use crate::state::mode::EXMODE_ACTIVE;
 
 /// Run the `--cmd` commands, which come before any config.
 pub(crate) fn exe_pre_commands(parm: &MainParams) {
@@ -89,9 +88,7 @@ pub(crate) fn exe_commands(parm: &MainParams) {
     if Win::current().cursor().lnum() == LineNr::ZERO {
         Win::current().cursor().set_lnum(LineNr::ONE);
     }
-    if !EXMODE_ACTIVE.get() {
-        MSG_SCROLL.set(0);
-    }
+    MSG_SCROLL.set(0);
     if parm.edit_type == EDIT_QF.cast_signed() {
         // `-q`: the commands may have changed the quickfix list.
         qf_jump_to_current();

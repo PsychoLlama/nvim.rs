@@ -18,7 +18,6 @@ use crate::eval::typval::{DictItem, TV_INITIAL_VALUE};
 use crate::eval::typval::{ListRef, callback_copy, callback_free, callback_put, tv_dict_alloc};
 use crate::eval::vars::clear_local;
 use crate::eval::{LAST_TIMER_ID, TIMERS, callback_call};
-use crate::ex_docmd::{get_pressedreturn, set_pressedreturn};
 use crate::ex_eval::discard_current_exception;
 use crate::ex_eval::state::DID_THROW;
 use crate::message::state::{CALLED_EMSG, DID_EMSG};
@@ -92,7 +91,6 @@ fn timer_due_cb(id: uint64_t) {
     let number = id.cast_signed();
     let save_did_emsg = DID_EMSG.get();
     let called_emsg_before = CALLED_EMSG.get();
-    let save_ex_pressedreturn = get_pressedreturn();
 
     // The callback is copied out: the call below runs Vimscript, which may
     // stop this timer and close it, and the copy is what keeps the function
@@ -128,7 +126,6 @@ fn timer_due_cb(id: uint64_t) {
         discard_current_exception();
     }
     DID_EMSG.set(save_did_emsg);
-    set_pressedreturn(save_ex_pressedreturn);
     clear_local(&mut rettv);
 
     // The timer may have been closed and removed while its callback ran;

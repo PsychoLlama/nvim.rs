@@ -11,7 +11,6 @@ use super::*;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::{Expanded, WildMode, WildOpts};
 use crate::guard::Keys;
-use crate::input::typeahead;
 use crate::keycodes::{ModMask, SpecialKey};
 use crate::mbyte::MB_MAXCHAR;
 use crate::message::msg_put_ascii;
@@ -93,8 +92,8 @@ pub(crate) fn command_line_erase_chars(s: &mut CommandLineState) -> KeyOutcome {
         && cc.with(|line| line.cmdprompt.is_none())
         && s.indent == 0
     {
-        // In ex and debug mode it doesn't make sense to return.
-        if EXMODE_ACTIVE.get() || cc.cmdfirstc() == b'>' {
+        // In debug mode it doesn't make sense to return.
+        if cc.cmdfirstc() == b'>' {
             return KeyOutcome::NotChanged;
         }
 
@@ -404,12 +403,8 @@ fn key_delete_to_start(s: &mut CommandLineState) -> Step {
 
 /// `<Esc>` or CTRL-C: abandon the command line.
 fn key_escape(s: &mut CommandLineState) -> Step {
-    // In exmode it doesn't make sense to return, except when ":normal" runs
-    // out of characters. Also, when the highlight callback is active <C-c>
-    // should interrupt only that.
-    if (EXMODE_ACTIVE.get() && (EX_NORMAL_BUSY.get() == 0 || !typeahead().is_empty()))
-        || (GETLN_INTERRUPTED_HIGHLIGHT.get() && s.c == Key::CTRL_C)
-    {
+    // When the highlight callback is active <C-c> should interrupt only it.
+    if GETLN_INTERRUPTED_HIGHLIGHT.get() && s.c == Key::CTRL_C {
         GETLN_INTERRUPTED_HIGHLIGHT.set(false);
         return command_line_not_changed(s);
     }
