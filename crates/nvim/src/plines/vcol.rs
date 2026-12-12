@@ -62,28 +62,14 @@ fn getvcol_impl(window: Win, pos: &mut Pos, disp: bool) -> (ColNr, ColNr, ColNr)
     let mut chr = c_char_info(&line, 0);
 
     if cstype == CharsizeKind::Fast {
-        let use_tabstop = csarg.use_tabstop;
-        char_size = with_byte_cells(|cells| {
-            loop {
-                if ends_at(&line, at, chr) {
-                    // The cursor on a NUL is treated like a one-cell char.
-                    break CharSize {
-                        width: 1,
-                        body: 1,
-                        ..CharSize::default()
-                    };
-                }
-                let byte_width = |byte| cells.of(byte);
-                let size =
-                    charsize_fast_impl(window, &line, at, use_tabstop, vcol, chr.value, byte_width);
-                let (next, next_chr) = c_next_cluster(&line, at, chr);
-                if past_end(next, end_col) {
-                    break size;
-                }
-                (at, chr) = (next, next_chr);
-                vcol += size.width;
-            }
-        });
+        let (width, head);
+        (at, chr, vcol, width, head) = walk_fast(window, &line, end_col, csarg.use_tabstop);
+        char_size = CharSize {
+            width,
+            body: width - head,
+            head,
+            ..CharSize::default()
+        };
     } else {
         loop {
             off = csarg.extconceal_off;
@@ -153,6 +139,38 @@ pub(crate) fn getvcol_nolist(pos: &mut Pos) -> ColNr {
     };
     win.set_wo_list(list_save);
     vcol
+}
+
+/// [`getvcol`]'s walk for a [`CharsizeKind::Fast`] line, up to the character
+/// that holds byte `end_col`: its byte, char info and vcol, and its width and
+/// head. Kept out of line, and carrying only the width and head, as it is the
+/// hot path: the whole `CharSize` is built once, by the caller.
+fn walk_fast(
+    window: Win,
+    line: &[u8],
+    end_col: ColNr,
+    use_tabstop: bool,
+) -> (usize, CharInfo, ColNr, c_int, c_int) {
+    let mut at = 0;
+    let mut chr = c_char_info(line, 0);
+    let mut vcol = ColNr::ZERO;
+    with_byte_cells(|cells| {
+        loop {
+            if ends_at(line, at, chr) {
+                // The cursor on a NUL is treated like a one-cell char.
+                break (at, chr, vcol, 1, 0);
+            }
+            let byte_width = |byte| cells.of(byte);
+            let size =
+                charsize_fast_impl(window, line, at, use_tabstop, vcol, chr.value, byte_width);
+            let (next, next_chr) = c_next_cluster(line, at, chr);
+            if past_end(next, end_col) {
+                break (at, chr, vcol, size.width, size.head);
+            }
+            (at, chr) = (next, next_chr);
+            vcol += size.width;
+        }
+    })
 }
 
 /// [`getvcol`] in virtual-edit mode, where the cursor can sit past the end of

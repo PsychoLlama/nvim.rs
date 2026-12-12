@@ -83,6 +83,42 @@ fn conceal_next_byte(spans: &[ConcealSpan], line: &[u8], mut col: usize) -> u8 {
     0
 }
 
+/// [`linebreak_size`] for a line with neither extmark-conceal nor inline
+/// virtual text, where raw and displayed vcols agree: the common case, kept
+/// to the walk it had before either was counted, as it runs for every blank.
+fn linebreak_size_plain(win: Win, line: &[u8], at: usize, vcol: ColNr, size: c_int) -> c_int {
+    let numberextra = win.col_off();
+    let col_adj = size - 1;
+    let mut colmax = win.w_view_width() - numberextra - col_adj;
+    if vcol >= ColNr::new(colmax) {
+        colmax += col_adj;
+        let n = colmax + win.col_off2();
+        if n > 0 {
+            colmax += ((vcol + col_adj - colmax).get() / n + 1) * n - col_adj;
+        }
+    }
+
+    let mut s = at;
+    let mut vcol2 = vcol;
+    loop {
+        let ps = s;
+        s += c_cluster_len(line.get(s..).unwrap_or(&[]));
+        let (c, prev) = (
+            c_int::from(byte_at(line, s)),
+            c_int::from(byte_at(line, ps)),
+        );
+        // The word ends where the next one starts, after break characters.
+        if c == 0 || !(is_break(c) || vcol2 == vcol || !is_break(prev)) {
+            return size;
+        }
+        vcol2 += win_chartabsize(win, &line[s..], vcol2);
+        if vcol2 >= ColNr::new(colmax) {
+            // Doesn't fit.
+            return colmax - vcol.get() + col_adj;
+        }
+    }
+}
+
 /// Stretches the blank at byte `at` (raw virtual column `vcol`, `body`
 /// cells of its own of which `hidden` are concealed, `size` cells so far)
 /// so that the following word starts on the next screen line.
@@ -99,6 +135,9 @@ pub(super) fn linebreak_size(
     let line = csarg.line;
     let virt_row = csarg.virt_row;
     let spans = csarg.extconceal;
+    if spans.is_none() && virt_row < 0 {
+        return linebreak_size_plain(win, line, at, vcol, size);
+    }
     let disp_vcol = (vcol - csarg.extconceal_off).get();
 
     // Count all characters from the first non-blank after a blank up to the
