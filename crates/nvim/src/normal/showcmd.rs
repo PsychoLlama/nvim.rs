@@ -415,7 +415,7 @@ pub(crate) fn display_showcmd() {
 /// The event carries one `[attr, text, hl_id]` chunk, or nothing at all.
 fn show_through_ui(clear: bool) {
     // The multicursor count prefixes the pending command: `2× ciw`.
-    let mut text = mc_showcmd().to_vec();
+    let mut text = mc_showcmd();
     if !clear {
         text.extend_from_slice(SHOWCMD_BUF.get().as_cstr().to_bytes());
     }
@@ -444,7 +444,7 @@ fn draw_on_last_line(clear: bool) {
     let mut len = if prefix.is_empty() {
         0
     } else {
-        grid_line_puts(SC_COL.get(), prefix, 0)
+        grid_line_puts(SC_COL.get(), &prefix, 0)
     };
     if !clear {
         len += grid_line_puts(SC_COL.get() + len, sc.as_cstr().to_bytes(), attr);

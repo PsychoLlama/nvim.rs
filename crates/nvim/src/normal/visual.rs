@@ -190,10 +190,6 @@ pub(crate) const VISUAL_RESEL_LINE_COUNT: VisualField<i32> =
 /// [`VISUAL_RESEL`]'s column count or end column.
 pub(crate) const VISUAL_RESEL_VCOL: VisualField<ColNr> = field!(VisualState, VISUAL_RESEL.vcol);
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the save and restore around a nested command")
-)]
 impl VisualState {
     /// The whole state, to put back with [`restore`](Self::restore).
     pub(crate) fn snapshot() -> Self {

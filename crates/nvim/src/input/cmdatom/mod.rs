@@ -36,7 +36,8 @@ mod visual;
 pub(crate) use self::capture::atom_capture_op;
 pub(crate) use self::composite::{
     atom_composite_abort, atom_composite_active, atom_composite_queued, atom_lhs_replay_queue,
-    atom_macro_start, atom_map_start, atom_queue_is_empty, atom_stuff_start, atom_term_enter,
+    atom_macro_start, atom_map_start, atom_queue_clear, atom_queue_has_edit, atom_queue_is_empty,
+    atom_queue_take, atom_stuff_start, atom_term_enter,
 };
 pub(crate) use self::frame::{
     CmdFrameToken, atom_cmd_end, atom_cmd_start, atom_cmdline_set, atom_did_global_op,
@@ -44,7 +45,7 @@ pub(crate) use self::frame::{
     atom_payload_start, atom_redo_cancel, atom_redo_prepped, atom_typed_add, atom_typed_del,
 };
 pub(crate) use self::insert::{VisualIns, atom_ins_end, atom_ins_opaque_end, atom_ins_start};
-pub(crate) use self::visual::{atom_visual_end, atom_visual_redoable};
+pub(crate) use self::visual::{atom_visual_end, atom_visual_redoable, atom_visual_reset};
 
 use self::composite::Composite;
 use self::frame::CmdFrame;
@@ -118,7 +119,6 @@ pub(crate) struct CmdOrigin {
     pub(crate) win: Option<WinId>,
     pub(crate) pos: Pos,
     /// The cursor extmark at `pos`, 0 for none.
-    #[expect(dead_code, reason = "the multicursor insert commit reads it")]
     pub(crate) mcursor: u32,
     /// The buffer's changedtick.
     pub(crate) tick: VarNumber,

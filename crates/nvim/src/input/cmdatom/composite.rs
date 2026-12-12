@@ -114,6 +114,21 @@ pub(crate) fn atom_queue_is_empty() -> bool {
     ATOMS.with(|s| s.queue.is_empty())
 }
 
+/// Whether a queued atom is more than a pure motion.
+pub(crate) fn atom_queue_has_edit() -> bool {
+    ATOMS.with(|s| s.queue.iter().any(|a| a.kind != CmdAtomType::Motion))
+}
+
+/// Take the atoms queued for the cascade, leaving none.
+pub(crate) fn atom_queue_take() -> Vec<CmdAtom> {
+    ATOMS.with_mut(|s| core::mem::take(&mut s.queue))
+}
+
+/// Drop the atoms queued for the cascade.
+pub(crate) fn atom_queue_clear() {
+    drop(atom_queue_take());
+}
+
 /// Whether the composite must not replay its label.
 pub(crate) fn atom_composite_queued() -> bool {
     ATOMS.with(|s| s.composite.queued)

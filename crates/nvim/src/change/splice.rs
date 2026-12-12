@@ -114,14 +114,14 @@ pub fn changed_lines_invalidate_buf(
     }
 }
 
-/// Set the `'.` mark to the change, and add it to the change list unless it
-/// continues the last entry.
+/// Set the `'.` mark to the change, and (`changelist`) add it to the change
+/// list unless it continues the last entry.
 ///
 /// A new entry is only made for a new undo-able change (`b_new_change`), and
 /// then only if it is far enough from the last one -- otherwise typing
 /// `xxxxx` would fill the list. "Far enough" is a 'textwidth' away, or 79
 /// columns when 'textwidth' is 0.
-fn record_change_mark(buffer: Buf, lnum: LineNr, col: ColNr) {
+fn record_change_mark(buffer: Buf, lnum: LineNr, col: ColNr, changelist: bool) {
     // Only record the view if the changed line is on screen: a change can
     // be made outside the current window's view.
     let mut view = FileMarkView {
@@ -142,6 +142,9 @@ fn record_change_mark(buffer: Buf, lnum: LineNr, col: ColNr) {
         coladd: 0,
     };
     buffer.edit().b_last_change = FileMark::fresh(at, Some(handle), view);
+    if !changelist {
+        return;
+    }
 
     if buffer.b_new_change() || buffer.b_changelistlen() == 0 {
         let add = if buffer.b_changelistlen() == 0 {
@@ -290,8 +293,10 @@ fn changed_common(buffer: Buf, lnum: LineNr, col: ColNr, lnume: LineNr, xtra: i3
         }
     }
 
-    if !cmdmod_has(CmdModFlags::KEEPJUMPS) && !mc_replaying() {
-        record_change_mark(buffer, lnum, col);
+    if !cmdmod_has(CmdModFlags::KEEPJUMPS) {
+        // A multicursor replay sets its cursor's own `'.`; the change list is
+        // the primary's.
+        record_change_mark(buffer, lnum, col, !mc_replaying());
     }
 
     if Win::current().w_buffer() == buffer && visual_active() {
