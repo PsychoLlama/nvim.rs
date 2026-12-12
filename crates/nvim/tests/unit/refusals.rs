@@ -84,8 +84,10 @@ fn window_room_refusals() {
     let wins = fx.eval("winnr('$')");
     fx.check_messages("set ls=2", "E36: Not enough room");
     fx.check("[winnr('$'), &ls]", &format!("[{wins}, 2]"));
-    // Nor a window bar.
-    fx.check_messages("set winbar=x", "E36: Not enough room");
+    // A window bar is a row `frame_setheight()` finds (bc9d27b0bc), which
+    // still has one here after the refused 'laststatus' change; upstream's
+    // old donor walk did not find it.
+    fx.check_messages("set winbar=x", "none");
     fx.check("winnr('$')", &wins);
     window_home(&fx);
 
