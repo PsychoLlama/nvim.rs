@@ -227,8 +227,9 @@ pub(crate) fn set_completion(mut startcol: ColNr, list: Option<&ListRef>) {
     let compl_no_insert = cur_cot_flags & OPT_COT_FLAG_NOINSERT as c_uint != 0;
     let compl_no_select = cur_cot_flags & OPT_COT_FLAG_NOSELECT as c_uint != 0;
 
-    // If already doing completions stop it.
-    if ctrl_x_mode_not_default() {
+    // If already doing completions stop it -- filtering a CTRL-N
+    // completion is one too, with the mode back at the default.
+    if COMPL_STARTED.get() || ctrl_x_mode_not_default() {
         ins_compl_prep(Key::SPACE);
     }
     ins_compl_clear();
