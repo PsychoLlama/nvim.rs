@@ -269,7 +269,11 @@ pub(super) fn atom_payload_append(atom: &mut CmdAtom, idx: usize) {
         if payload.is_empty() {
             return;
         }
-        keys.extend_from_slice(&typed.keys[payload]);
+        // A key given back after the slice was closed can leave it past the
+        // stream's end (upstream copies stale bytes from there); take what
+        // is still collected.
+        let len = typed.keys.len();
+        keys.extend_from_slice(&typed.keys[payload.start.min(len)..payload.end.min(len)]);
         frame.payload = None;
     });
 }
