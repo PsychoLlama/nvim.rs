@@ -33,7 +33,7 @@ mod sinks;
 pub(crate) mod state;
 
 pub use callbacks::{UI_CB_EXT, ui_add_cb, ui_call_event, ui_remove_cb};
-pub(crate) use mouse::MOUSE_VISUAL;
+pub(crate) use mouse::{MOUSE_COMMAND, MOUSE_VISUAL};
 pub use mouse::{ui_check_mouse, ui_mouse_has};
 pub use sinks::*;
 

@@ -9,6 +9,8 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ui::{MOUSE_COMMAND, ui_mouse_has};
+
 use crate::cmdexpand::defs::ExpandContext;
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::ex_getln::getcmdline_prompt;
@@ -112,7 +114,9 @@ fn prompt_line(
 
     let prompt = match prompt {
         Some(prompt) => prompt,
-        None if mouse_used.is_some() => {
+        // Only when 'mouse' covers command-line mode: a click is offered
+        // only where it can be made.
+        None if mouse_used.is_some() && ui_mouse_has(MOUSE_COMMAND) => {
             gettext(c"Type number and <Enter> or click with the mouse (q or empty cancels): ")
         }
         None => gettext(c"Type number and <Enter> (q or empty cancels): "),

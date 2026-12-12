@@ -32,7 +32,7 @@ const MOUSE_NORMAL: u8 = b'n';
 /// may start one.
 pub(crate) const MOUSE_VISUAL: u8 = b'v';
 const MOUSE_INSERT: u8 = b'i';
-const MOUSE_COMMAND: u8 = b'c';
+pub(crate) const MOUSE_COMMAND: u8 = b'c';
 const MOUSE_HELP: u8 = b'h';
 const MOUSE_RETURN: u8 = b'r';
 /// The modes `'mouse'`'s `a` covers.
