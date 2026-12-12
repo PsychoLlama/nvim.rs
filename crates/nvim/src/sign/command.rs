@@ -65,7 +65,10 @@ pub(crate) fn sign_list_placed(rbuf: Option<Buf>, group: Option<&[u8]>) {
         }
         if buf_has_signs(cbuf) {
             msg_put_ascii(b'\n');
-            let lbuf = msg_buf!(c"Signs for %s:", cbuf.read().name.shown());
+            // A buffer with no name is "Untitled", not a null string.
+            let name = cbuf.read().name.shown().map(CStr::to_owned);
+            let name = name.as_deref().unwrap_or_else(|| gettext(c"Untitled"));
+            let lbuf = msg_buf!(c"Signs for %s:", name);
             msg_bytes(&lbuf, HLF_D, false);
         }
 
