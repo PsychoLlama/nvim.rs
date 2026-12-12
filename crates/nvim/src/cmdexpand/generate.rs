@@ -214,11 +214,14 @@ pub(crate) fn get_healthcheck_names(_expand: &Expand, idx: usize) -> Option<Cand
     nth_lua_string(&NAMES, idx)
 }
 
-/// Completion for `:lsp`.
+/// Completion of a command's argument by Lua: `script` called with the
+/// text being completed and the whole command line, answering a list of
+/// names. Upstream's `get_arg1_from_lua`.
 ///
-/// Unlike `:checkhealth` the answer depends on the whole command line, so the
-/// cache is keyed on that as well as on the prompt id.
-pub(crate) fn get_lsp_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+/// The answer depends on the whole command line, so it is cached for as
+/// long as the line and the prompt stay the same; one cache serves every
+/// command, as the line names the command.
+fn get_arg1_from_lua(script: &'static CStr, expand: &Expand, idx: usize) -> Option<Candidate> {
     static NAMES: GlobalCell<Object> = GlobalCell::new(Object::Nil);
     static LAST_XP_LINE: GlobalCell<Option<XString>> = GlobalCell::new(None);
     static LAST_GEN: GlobalCell<c_uint> = GlobalCell::new(0);
@@ -227,17 +230,58 @@ pub(crate) fn get_lsp_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
         || LAST_GEN.get() != get_cmdline_last_prompt_id()
     {
         LAST_XP_LINE.set(Some(XString::from_cstr(line)));
-        // The current command line, as the Lua function's one argument.
-        let mut args = ArrayBuf::<1>::new();
+        let mut args = ArrayBuf::<2>::new();
+        args.push(Object::string(ApiString::from_bytes(expand.pattern_text())));
         args.push(Object::string(ApiString::from_bytes(line.to_bytes())));
-        cache_lua_answer(
-            &NAMES,
-            c"return require'vim._core.ex_cmd'.lsp_complete(...)",
-            args.array(),
-        );
+        cache_lua_answer(&NAMES, script, args.array());
         LAST_GEN.set(get_cmdline_last_prompt_id());
     }
     nth_lua_string(&NAMES, idx)
+}
+
+/// Completion for `:marks`.
+pub(crate) fn get_marks_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+    get_arg1_from_lua(
+        c"return require'vim._core.marks'.complete_marks(...)",
+        expand,
+        idx,
+    )
+}
+
+/// Completion for `:log`.
+pub(crate) fn get_log_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+    get_arg1_from_lua(
+        c"return require'vim._core.ex_cmd'.complete_log(...)",
+        expand,
+        idx,
+    )
+}
+
+/// Completion for `:lsp`.
+pub(crate) fn get_lsp_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+    get_arg1_from_lua(
+        c"return require'vim._core.ex_cmd'.complete_lsp(...)",
+        expand,
+        idx,
+    )
+}
+
+/// Completion for `:packdel`.
+pub(crate) fn get_packdel_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+    get_arg1_from_lua(
+        c"return require'vim._core.ex_cmd'.complete_packdel(...)",
+        expand,
+        idx,
+    )
+}
+
+/// Completion for `:packupdate`.
+pub(crate) fn get_packupdate_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+    get_arg1_from_lua(
+        c"return require'vim._core.ex_cmd'.complete_packupdate(...)",
+        expand,
+        idx,
+    )
 }
 
 /// `(context, generator, match case-insensitively, escape the matches)`.
@@ -245,7 +289,7 @@ pub(crate) fn get_lsp_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
 /// The contexts whose matches come from walking a list one item at a time.
 /// Everything else has a generator of its own in
 /// [`super::fromcontext::expand_from_context`].
-const GENERATORS: [(ExpandContext, CompleteListItemGetter, bool, bool); 33] = [
+const GENERATORS: [(ExpandContext, CompleteListItemGetter, bool, bool); 37] = [
     (ExpandContext::Commands, get_command_name, false, true),
     (ExpandContext::FiletypeCmd, get_filetypecmd_arg, true, true),
     (ExpandContext::Mapclear, get_mapclear_arg, true, true),
@@ -293,7 +337,11 @@ const GENERATORS: [(ExpandContext, CompleteListItemGetter, bool, bool); 33] = [
         true,
         false,
     ),
+    (ExpandContext::Marks, get_marks_arg, true, false),
+    (ExpandContext::Log, get_log_arg, true, false),
     (ExpandContext::Lsp, get_lsp_arg, true, false),
+    (ExpandContext::Packdel, get_packdel_arg, true, false),
+    (ExpandContext::Packupdate, get_packupdate_arg, true, false),
 ];
 
 /// Do the expansion based on `expand.context` and `rmp`.

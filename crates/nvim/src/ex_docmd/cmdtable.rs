@@ -64,10 +64,10 @@ const fn cmd_pv(
     }
 }
 
-pub(crate) const COMMAND_COUNT: c_int = 558;
+pub(crate) const COMMAND_COUNT: c_int = 562;
 
 #[rustfmt::skip]
-pub(crate) static CMDNAMES: [CommandDefinition; 558] = [
+pub(crate) static CMDNAMES: [CommandDefinition; 562] = [
     cmd(c"append", ex_append, Ex::RANGE.or(Ex::BANG).or(Ex::TRLBAR).or(Ex::ZEROR).or(Ex::CMDWIN).or(Ex::MODIFY).or(Ex::LOCK_OK), Ad::Lines),
     cmd(c"abbreviate", ex_abbreviate, Ex::EXTRA.or(Ex::TRLBAR).or(Ex::NOTRLCOM).or(Ex::CTRLV).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"abclear", ex_abclear, Ex::EXTRA.or(Ex::TRLBAR).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
@@ -326,6 +326,7 @@ pub(crate) static CMDNAMES: [CommandDefinition; 558] = [
     cmd(c"loadkeymap", ex_loadkeymap, Ex::CMDWIN.or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"lockmarks", ex_wrongmodifier, Ex::EXTRA.or(Ex::NEEDARG).or(Ex::NOTRLCOM), Ad::NoRange),
     cmd(c"lockvar", ex_lockvar, Ex::BANG.or(Ex::EXTRA).or(Ex::NEEDARG).or(Ex::SBOXOK).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
+    cmd(c"log", ex_log, Ex::EXTRA.or(Ex::TRLBAR), Ad::NoRange),
     cmd(c"lolder", qf_age, Ex::RANGE.or(Ex::TRLBAR).or(Ex::COUNT), Ad::Unsigned),
     cmd(c"lopen", ex_copen, Ex::RANGE.or(Ex::TRLBAR).or(Ex::COUNT), Ad::Other),
     cmd(c"lprevious", ex_cnext, Ex::RANGE.or(Ex::BANG).or(Ex::TRLBAR).or(Ex::COUNT), Ad::Unsigned),
@@ -389,7 +390,9 @@ pub(crate) static CMDNAMES: [CommandDefinition; 558] = [
     cmd(c"ownsyntax", ex_ownsyntax, Ex::EXTRA.or(Ex::NOTRLCOM).or(Ex::SBOXOK).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"print", ex_print, Ex::RANGE.or(Ex::WHOLEFOLD).or(Ex::TRLBAR).or(Ex::COUNT).or(Ex::SBOXOK).or(Ex::CMDWIN).or(Ex::FLAGS).or(Ex::LOCK_OK), Ad::Lines),
     cmd(c"packadd", ex_packadd, Ex::BANG.or(Ex::EXTRA).or(Ex::XFILE).or(Ex::NOSPC).or(Ex::NEEDARG).or(Ex::TRLBAR).or(Ex::SBOXOK).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
+    cmd(c"packdel", ex_packdel, Ex::BANG.or(Ex::EXTRA).or(Ex::NEEDARG).or(Ex::TRLBAR), Ad::NoRange),
     cmd(c"packloadall", ex_packloadall, Ex::BANG.or(Ex::TRLBAR).or(Ex::SBOXOK).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
+    cmd(c"packupdate", ex_packupdate, Ex::BANG.or(Ex::EXTRA).or(Ex::TRLBAR), Ad::NoRange),
     cmd(c"pbuffer", ex_pbuffer, Ex::RANGE.or(Ex::BANG).or(Ex::EXTRA).or(Ex::TRLBAR).or(Ex::COUNT).or(Ex::CMDARG).or(Ex::BUFNAME).or(Ex::BUFUNL), Ad::Buffers),
     cmd(c"pclose", ex_pclose, Ex::BANG.or(Ex::TRLBAR), Ad::NoRange),
     cmd(c"perl", ex_perl, Ex::RANGE.or(Ex::EXTRA).or(Ex::DFLALL).or(Ex::NEEDARG).or(Ex::SBOXOK).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::Lines),
@@ -573,6 +576,7 @@ pub(crate) static CMDNAMES: [CommandDefinition; 558] = [
     cmd(c"unmenu", ex_menu, Ex::BANG.or(Ex::EXTRA).or(Ex::TRLBAR).or(Ex::NOTRLCOM).or(Ex::CTRLV).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"unsilent", ex_wrongmodifier, Ex::EXTRA.or(Ex::NEEDARG).or(Ex::NOTRLCOM).or(Ex::SBOXOK).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"update", ex_update, Ex::RANGE.or(Ex::BANG).or(Ex::EXTRA).or(Ex::XFILE).or(Ex::NOSPC).or(Ex::DFLALL).or(Ex::WHOLEFOLD).or(Ex::TRLBAR).or(Ex::ARGOPT), Ad::Lines),
+    cmd(c"uptime", ex_uptime, Ex::CMDWIN.or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"vglobal", ex_global, Ex::RANGE.or(Ex::EXTRA).or(Ex::DFLALL).or(Ex::WHOLEFOLD).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::Lines),
     cmd(c"version", ex_version, Ex::EXTRA.or(Ex::TRLBAR).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"verbose", ex_wrongmodifier, Ex::RANGE.or(Ex::EXTRA).or(Ex::NEEDARG).or(Ex::NOTRLCOM).or(Ex::SBOXOK).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::Other),
@@ -631,8 +635,8 @@ pub(crate) static CMDNAMES: [CommandDefinition; 558] = [
 /// For each letter a-z, the index of the first command in `CMDNAMES`
 /// that starts with it.
 pub(crate) static CMDIDXS1: [uint16_t; 26] = [
-    0, 20, 43, 109, 133, 155, 171, 177, 185, 204, 206, 211, 273, 291, 308, 319, 358, 361, 383, 448,
-    493, 505, 523, 538, 547, 548,
+    0, 20, 43, 109, 133, 155, 171, 177, 185, 204, 206, 211, 274, 292, 309, 320, 361, 364, 386, 451,
+    496, 509, 527, 542, 551, 552,
 ];
 
 /// For each pair of letters, the offset from `CMDIDXS1` of the first
@@ -673,7 +677,7 @@ pub(crate) static CMDIDXS2: [[uint8_t; 26]; 26] = [
         0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ],
     [
-        3, 11, 15, 18, 19, 23, 26, 31, 0, 0, 0, 33, 36, 39, 43, 49, 0, 51, 60, 52, 53, 57, 59, 0,
+        3, 11, 15, 18, 19, 23, 26, 31, 0, 0, 0, 33, 36, 39, 43, 50, 0, 52, 61, 53, 54, 58, 60, 0,
         0, 0,
     ],
     [
@@ -686,7 +690,7 @@ pub(crate) static CMDIDXS2: [[uint8_t; 26]; 26] = [
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 7, 0, 0, 0, 0, 8, 0, 10, 0, 0, 0,
     ],
     [
-        1, 3, 4, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 11, 0, 0, 16, 17, 26, 0, 27, 0, 28, 0,
+        1, 5, 6, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 13, 0, 0, 18, 19, 28, 0, 29, 0, 30, 0,
     ],
     [
         2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

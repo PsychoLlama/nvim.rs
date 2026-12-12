@@ -345,6 +345,10 @@ pub fn addstar(fname: &[u8], context: ExpandContext) -> XString {
                 | ExpandContext::Runtime
                 | ExpandContext::Checkhealth
                 | ExpandContext::Lsp
+                | ExpandContext::Log
+                | ExpandContext::Packdel
+                | ExpandContext::Packupdate
+                | ExpandContext::Marks
                 | ExpandContext::Lua
         ) || (matches!(context, ExpandContext::TagsListFiles | ExpandContext::Tags)
             && fname.first() == Some(&b'/'))

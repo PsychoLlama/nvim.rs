@@ -178,10 +178,10 @@ mod tags;
 pub(crate) use self::tags::*;
 mod filetype;
 pub use self::filetype::*;
-mod childproc;
+mod luacmds;
 #[cfg(test)]
 mod tests;
-pub(crate) use self::childproc::*;
+pub(crate) use self::luacmds::*;
 crate::flag_set! {
     /// How [`do_cmdline`] should run the lines it is given -- upstream's
     /// `DOCMD_*`.

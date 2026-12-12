@@ -60,10 +60,6 @@ const FLAG_ALIASES: &[(&str, &str, &str)] = &[(
 const PENDING_COMMANDS: &[(&str, &str)] = &[
     ("bcd", "TODO: buffer-local working directory (`:bcd`)"),
     ("bchdir", "TODO: buffer-local working directory (`:bcd`)"),
-    ("log", "TODO: `:log` (log viewer)"),
-    ("packdel", "TODO: `vim.pack` commands"),
-    ("packupdate", "TODO: `vim.pack` commands"),
-    ("uptime", "TODO: `:uptime`"),
 ];
 
 /// Rows whose handler upstream changed while the crate still has the old

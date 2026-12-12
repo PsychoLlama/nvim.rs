@@ -8,8 +8,8 @@ use crate::channel::channel_job_stop_wait;
 use crate::channel::defs::ChannelPart;
 use crate::channel::open::JobOptions;
 use crate::eval::funcs::create_environment;
-use crate::lua::executor::LuaRetMode;
-use crate::lua::executor::nlua_exec_cstr;
+use crate::eval::typval::tv_dict_alloc;
+use crate::lua::executor::nlua_call_excmd;
 use crate::memory::ThinCString;
 use crate::message::emsg;
 use crate::message_fmt::{msg_bytes, msg_cstr};
@@ -17,6 +17,7 @@ use crate::msgpack_rpc::channel::rpc_call_with;
 use crate::narrow::as_index;
 use crate::os::env::ENV_STARTREASON;
 use crate::shell::Argv;
+use crate::types::TypVal;
 use core::ffi::CStr;
 
 use crate::semsg;
@@ -84,15 +85,18 @@ pub(crate) fn ex_restart(excmd: &mut ExArg) {
         restart_server(excmd);
         return;
     }
+    // `+cmd` goes as the second argument, `{quit_cmd = cmd}`; the session
+    // half reads the rest of the command line from `excmd` itself.
     let quit_cmd = excmd.do_ecmd_cmd.cstr(&excmd.line).unwrap_or(c"");
-    let args = Array::from(vec![
-        Object::string(ApiString::from_bytes(excmd.line.arg())),
-        obj_str(quit_cmd),
-    ]);
-    const CHUNK: &CStr = c"require'vim._core.server'.ex_session_restart(...)";
-    if let Err(e) = nlua_exec_cstr(CHUNK, args, LuaRetMode::NilBool) {
-        emsg(e.message_or_empty());
-    }
+    let extra = tv_dict_alloc();
+    let _ = extra.edit().add_str(b"quit_cmd", Some(quit_cmd));
+    let extra = TypVal::dict(Some(extra));
+    let _ = nlua_call_excmd(
+        c"vim._core.server",
+        c"ex_session_restart",
+        excmd,
+        Some(&extra),
+    );
 }
 
 /// Tell the new server `id` to outlive this one and what to run once a UI

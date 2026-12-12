@@ -1,35 +1,25 @@
 //! Autocommands, `:filetype` and `:setfiletype` — the commands that decide
-//! what a buffer is. Plus `:checkhealth`, which is a Lua entry point.
+//! what a buffer is.
 #![forbid(unsafe_code)]
 
 use crate::autocmd::do_doautocmd;
-use crate::lua::executor::LuaRetMode;
-use crate::lua::executor::nlua_exec_cstr;
-use crate::message::emsg;
-use crate::message_fmt::{msg_bytes, msg_cstr};
-use crate::os::cshim::gettext;
-use crate::os::env::getenv_owned;
+use crate::message_fmt::msg_bytes;
 use crate::runtime::source_runtime;
 use crate::semsg;
-use crate::semsg_multiline;
 use crate::smsg;
-use crate::strings::has_bytes;
 use crate::types::CmdIdx;
-use crate::usercmd::win_cmd_modifiers;
 use core::ffi::c_int;
 
 use crate::autocmd::{check_nomodeline, do_augroup, do_autocmd};
 
 use crate::buffer::do_modelines;
 
-use crate::ex_docmd::state::CMDMOD;
 use crate::ex_docmd::{
     FILETYPE_DETECT, FILETYPE_FILE, FILETYPE_INDENT, FILETYPE_PLUGIN, FTOFF_FILE, FTPLUGIN_FILE,
-    FTPLUGOF_FILE, INDENT_FILE, INDOFF_FILE, cmdmod_split, cmdmod_tab, ex_msg,
+    FTPLUGOF_FILE, INDENT_FILE, INDOFF_FILE, ex_msg,
 };
 use crate::guard::SECURE;
 use crate::message::E_CURDIR;
-use crate::option::vars::p_rtp;
 
 use crate::option::set_option_value_give_err;
 use crate::options::OPT_FILETYPE;
@@ -37,7 +27,7 @@ use crate::options::OPT_FILETYPE;
 use crate::runtime::RuntimeOpts;
 
 use crate::option::defs::{OptVal, OptionSetFlags};
-use crate::types::{ApiString, Array, ExArg, Object};
+use crate::types::{ApiString, ExArg};
 use crate::winlayer::Buf;
 
 /// `:autocmd` and `:augroup`.
@@ -195,46 +185,4 @@ pub(crate) fn ex_setfiletype(excmd: &mut ExArg) {
     if fallback {
         Buf::current().set_b_did_filetype(false);
     }
-}
-
-/// `:checkhealth` — hand the window modifiers and the argument to
-/// `vim.health._check`.
-pub(crate) fn ex_checkhealth(excmd: &mut ExArg) {
-    // The modifiers are passed as text, because the health check opens
-    // its own window and has to reproduce `:vertical`, `:tab` and the
-    // rest itself.
-    let mods = if cmdmod_tab() > 0 || cmdmod_split() != 0 {
-        CMDMOD.with(win_cmd_modifiers)
-    } else {
-        Vec::new()
-    };
-    let argv = Array::from(vec![
-        Object::string(ApiString::from_bytes(&mods)),
-        Object::string(ApiString::from_bytes(excmd.line.arg())),
-    ]);
-
-    let ran = nlua_exec_cstr(c"vim.health._check(...)", argv, LuaRetMode::NilBool);
-    let Err(err) = ran else {
-        return;
-    };
-
-    // The check failed to load at all, which almost always means the
-    // runtime files are not where the editor thinks.
-    match getenv_owned(c"VIMRUNTIME") {
-        None => {
-            emsg(gettext(c"E5009: $VIMRUNTIME is empty or unset"));
-        }
-        Some(vimruntime) if p_rtp(|value| has_bytes(value, vimruntime.as_cstr().to_bytes())) => {
-            // Upstream's, and it reads backwards: finding $VIMRUNTIME
-            // *inside* 'runtimepath' is what makes it report $VIMRUNTIME as
-            // the invalid one. Left alone — it is a message, not behaviour.
-            let vimruntime = msg_cstr(vimruntime.as_cstr());
-            semsg!("E5009: Invalid $VIMRUNTIME: {vimruntime}");
-        }
-        Some(_) => {
-            emsg(gettext(c"E5009: Invalid 'runtimepath'"));
-        }
-    }
-    let msg = msg_cstr(err.message_or_empty());
-    semsg_multiline!(c"emsg", "{msg}");
 }

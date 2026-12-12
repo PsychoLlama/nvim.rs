@@ -76,16 +76,21 @@ pub fn get_buf_local_marks(buffer: Buf, l: &mut List) {
     // The context mark is the WINDOW's and is reported against the CURRENT
     // buffer, which is why it is the one row here that does not use `handle`.
     let _ = add_mark(l, c"''", win.w_pcmark(), Some(cur.handle()), None);
-    let positions: [(&CStr, Pos); 7] = [
+    let ticks: [(&CStr, Pos); 5] = [
         (c"'\"", buf.read().b_last_cursor.mark),
         (c"'[", buf.b_op_start()),
         (c"']", buf.b_op_end()),
         (c"'^", buf.read().b_last_insert.mark),
         (c"'.", buf.read().b_last_change.mark),
+    ];
+    // A prompt buffer's `':` (where the prompt's input starts) sits
+    // between the change marks and the Visual ones.
+    let prompt = buf_is_prompt(Some(buf)).then(|| (c"':", buf.read().b_prompt_start.mark));
+    let visual: [(&CStr, Pos); 2] = [
         (c"'<", buf.b_visual().vi_start),
         (c"'>", buf.b_visual().vi_end),
     ];
-    for (name, pos) in positions {
+    for (name, pos) in ticks.into_iter().chain(prompt).chain(visual) {
         let _ = add_mark(l, name, pos, handle, None);
     }
 }

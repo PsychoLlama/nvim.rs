@@ -1,174 +1,34 @@
-//! `:marks` and `:delmarks`.
+//! `:marks` and `:delmarks`, and the row layout `:jumps` and `:changes`
+//! share.
 //!
-//! The listing is a surface of its own rather than a rendering of
-//! `getmarklist()`: it prints the internal 0-based column, it shows a mark
-//! whose line no longer exists as `-invalid-`, and it re-orders `'<`/`'>` so
-//! that the earlier end is always `'<`. A change that moves one of the two
-//! surfaces and not the other is what `1787242636-jmarksweep`'s `K` and `X`
-//! lines are laid out side by side to catch.
+//! `:marks` itself is Lua (`vim._core.marks`), which lists what
+//! `getmarklist()` answers.
 
 #![forbid(unsafe_code)]
 
-use crate::buffer::{buf_is_prompt, buflist_nr2name, find_buf};
+use crate::buffer::{buflist_nr2name, find_buf};
 use crate::charset::ptr2cells_at;
-use crate::global_cell::GlobalCell;
-use crate::input::state::GOT_INT;
+use crate::lua::executor::nlua_call_excmd;
 use crate::mbyte::{c_cells_at, c_cluster_len};
 use crate::memory::XString;
+use crate::message::emsg;
 use crate::message::{E_ARGREQ, E_INVARG};
-use crate::message::{
-    emsg, message_filtered, msg, msg_display, msg_display_bytes, msg_ext_set_kind, msg_title,
-};
 use crate::message_fmt::msg_bytes;
 use crate::os::cshim::gettext;
 use crate::os::time::os_time;
-use crate::pos::lt;
 use crate::semsg;
 use crate::types::{ExArg, Timestamp};
 use crate::ui::state::COLUMNS;
-use crate::winlayer::{Buf, Win};
-use core::ffi::{CStr, c_char, c_int};
+use crate::winlayer::Buf;
+use core::ffi::{c_char, c_int};
 
-use super::store::{UNSET_POS, global_mark_names, mark_name, nth_name, slot};
+use super::store::{UNSET_POS, mark_name, nth_name, slot};
 use super::*;
-use crate::highlight_group::HLF_D;
-use crate::message::msg_put_ascii;
 
-/// print the marks
+/// `:marks [arg]`: list the marks (those named in `arg`), or the extmarks
+/// of namespace `arg`. The body is Lua (`vim._core.marks`).
 pub fn ex_marks(excmd: &mut ExArg) {
-    // A copy of the filter: listing a mark reads buffers, and runs nothing
-    // that may not reach the command line. An empty argument is the same as
-    // none: `:marks` with a trailing space must not filter everything out.
-    let filter = excmd.line.arg().to_vec();
-    let arg = (!filter.is_empty()).then_some(&filter[..]);
-    let (win, buf) = (Win::current(), Buf::current());
-    msg_ext_set_kind(c"list_cmd");
-
-    // `'<` is whichever end of the Visual range comes FIRST, so a selection
-    // made backwards still lists in order.
-    let (start, end) = (buf.b_visual().vi_start, buf.b_visual().vi_end);
-    let starts_first = (lt(start, end) || end.lnum == LineNr::ZERO) && start.lnum != LineNr::ZERO;
-    let (first, second) = if starts_first {
-        (start, end)
-    } else {
-        (end, start)
-    };
-
-    // Every row that carries no file name, in listing order. The global table
-    // goes between the locals and the tick family, which is why it is not one
-    // list.
-    let locals: Vec<(u8, Pos)> = (0..NMARKS)
-        .map(|i| (nth_name(b'a', i), buf.read().b_namedm[slot(i)].mark))
-        .collect();
-    let ticks = [
-        (b'"', buf.read().b_last_cursor.mark),
-        (b'[', buf.b_op_start()),
-        (b']', buf.b_op_end()),
-        (b'^', buf.read().b_last_insert.mark),
-        (b'.', buf.read().b_last_change.mark),
-    ];
-    let prompt = buf_is_prompt(Some(buf)).then(|| (b':', buf.read().b_prompt_start.mark));
-    let visual = [(b'<', first), (b'>', second)];
-
-    show_one_mark(b'\'', arg, win.w_pcmark(), None, true);
-    for (c, pos) in locals {
-        show_one_mark(c, arg, pos, None, true);
-    }
-    // The global table, whose rows carry a FILE NAME rather than the
-    // line's text when the mark is in another buffer: the loaded buffer's
-    // name, or the one a mark out of the shada file still carries.
-    for (i, name) in global_mark_names() {
-        let mark = store::global_mark(i);
-        let fnum = mark.fmark.fnum();
-        let file = if fnum.is_some() {
-            fm_getname(&mark.fmark, 15)
-        } else {
-            mark.file_name().map(XString::from_cstr)
-        };
-        let Some(file) = file else {
-            continue;
-        };
-        let current = fnum == Some(buf.handle());
-        show_one_mark(name, arg, mark.fmark.mark, Some(file.as_cstr()), current);
-    }
-    for (c, pos) in ticks.into_iter().chain(prompt).chain(visual) {
-        show_one_mark(c, arg, pos, None, true);
-    }
-    // The footer: "No marks set" (or E283) if nothing above printed a
-    // title.
-    finish_marks(arg);
-}
-
-/// The `-1` row of upstream's `show_one_mark`: whatever `:marks` prints when
-/// it printed nothing else.
-fn finish_marks(arg: Option<&[u8]>) {
-    if DID_TITLE.replace(false) {
-        return;
-    }
-    match arg {
-        None => {
-            msg(gettext(c"No marks set"), 0);
-        }
-        Some(arg) => {
-            let arg = msg_bytes(arg);
-            semsg!("E283: No marks matching \"{arg}\"");
-        }
-    }
-}
-
-/// Whether `:marks` has printed its column header. Reset by [`finish_marks`],
-/// so the next `:marks` prints it again.
-static DID_TITLE: GlobalCell<bool> = GlobalCell::new(false);
-
-/// One `:marks` row.
-///
-/// `arg` is the filter, `name_arg` the file name a row in another file
-/// shows, and `current` says the mark is in the current file -- a row there
-/// with no name shows the LINE'S TEXT.
-pub(super) fn show_one_mark(
-    c: u8,
-    arg: Option<&[u8]>,
-    pos: Pos,
-    name_arg: Option<&CStr>,
-    current: bool,
-) {
-    let wanted = arg.is_none_or(|arg| arg.contains(&c));
-    if GOT_INT.get() || !wanted || pos.lnum == LineNr::ZERO {
-        return;
-    }
-
-    let text;
-    let name = match name_arg {
-        Some(name) => Some(name),
-        None if current => {
-            text = mark_line(pos, 15);
-            Some(text.as_cstr())
-        }
-        None => None,
-    };
-    if message_filtered(name.unwrap_or(c"")) {
-        return;
-    }
-    if !DID_TITLE.replace(true) {
-        msg_title(gettext(c"\nmark line  col file/text"));
-    }
-    msg_put_ascii(b'\n');
-    if GOT_INT.get() {
-        return;
-    }
-    // ` %c %6d %4d `
-    let mut row = Row::new();
-    row.push(b' ');
-    row.push(c);
-    row.push(b' ');
-    row.number(pos.lnum.get(), 6);
-    row.push(b' ');
-    row.number(pos.col.get(), 4);
-    row.push(b' ');
-    msg_display_bytes(row.bytes(), 0, false);
-    if let Some(name) = name {
-        msg_display(name, if current { HLF_D } else { 0 }, false);
-    }
+    let _ = nlua_call_excmd(c"vim._core.marks", c"ex_marks", excmd, None);
 }
 
 /// The numbers at the start of a `:marks`, `:jumps` or `:changes` row, laid

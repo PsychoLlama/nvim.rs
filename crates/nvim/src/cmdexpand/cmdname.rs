@@ -194,7 +194,11 @@ pub(crate) fn set_context_by_cmdname(
         CmdIdx::profile => set_context_in_profile_cmd(expand, arg),
 
         CmdIdx::checkhealth => expand.context = ExpandContext::Checkhealth,
+        CmdIdx::marks => expand.context = ExpandContext::Marks,
+        CmdIdx::log => expand.context = ExpandContext::Log,
         CmdIdx::lsp => expand.context = ExpandContext::Lsp,
+        CmdIdx::packdel => expand.context = ExpandContext::Packdel,
+        CmdIdx::packupdate => expand.context = ExpandContext::Packupdate,
 
         CmdIdx::argdelete => {
             expand.context = ExpandContext::Arglist;

@@ -4,7 +4,7 @@
 //! table on it, [`modules`] holds the runtime Lua compiled into the binary,
 //! and [`refs`] is the registry table every callback is kept in. The rest is
 //! one direction of travel each: [`exec`] and [`call`](mod@call) for Vimscript
-//! reaching Lua, [`excmds`] and [`ucmd`] for the `:` commands, [`callable`]
+//! reaching Lua, [`excmds`], [`exarg`] and [`ucmd`] for the `:` commands, [`callable`]
 //! for a Lua value Vimscript can call, [`schedule`](mod@schedule) and [`luv`] for the event
 //! loop, [`print`] for the output, [`error`] for what a failure becomes, and
 //! [`expand`] for command-line completion.
@@ -30,6 +30,7 @@ use luajit::ffi::LUA_REFNIL;
 mod call;
 mod callable;
 mod error;
+mod exarg;
 mod excmds;
 mod exec;
 mod expand;
@@ -45,6 +46,7 @@ mod vim_module;
 pub(crate) use self::call::*;
 pub use self::callable::*;
 pub use self::error::*;
+pub(crate) use self::exarg::nlua_call_excmd;
 pub use self::excmds::*;
 pub use self::exec::*;
 pub use self::expand::*;

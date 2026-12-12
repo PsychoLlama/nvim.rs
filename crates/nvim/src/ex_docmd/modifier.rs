@@ -518,19 +518,6 @@ pub(crate) fn cmdmod_set_split(split: c_int) {
     CMDMOD.with_mut(|mods| mods.cmod_split = split);
 }
 
-/// Everything `<mods>` and `smods` report, read out in one go: the four
-/// scalars a caller rendering the modifier set needs.
-pub(crate) fn cmdmod_report() -> (c_int, c_int, c_int, CmdModFlags) {
-    CMDMOD.with(|mods| {
-        (
-            mods.cmod_tab,
-            mods.cmod_verbose,
-            mods.cmod_split,
-            mods.cmod_flags,
-        )
-    })
-}
-
 /// Whether `:filter pattern` is in force and `msg` does not match it.
 ///
 /// The program is taken out of the cell and put back rather than matched in

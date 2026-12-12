@@ -166,6 +166,14 @@ pub enum ExpandContext {
     Lua = 63,
     /// Whatever an LSP client answers.
     Lsp = 64,
+    /// `:log` arguments: the log files.
+    Log = 65,
+    /// `:packdel` arguments: installed plugins.
+    Packdel = 66,
+    /// `:packupdate` arguments: installed plugins.
+    Packupdate = 67,
+    /// `:marks` arguments: marks and extmark namespaces.
+    Marks = 68,
 }
 
 /// A number that is not one of [`ExpandContext`]'s values.
@@ -247,6 +255,10 @@ impl TryFrom<::core::ffi::c_int> for ExpandContext {
             62 => Self::Checkhealth,
             63 => Self::Lua,
             64 => Self::Lsp,
+            65 => Self::Log,
+            66 => Self::Packdel,
+            67 => Self::Packupdate,
+            68 => Self::Marks,
             _ => return Err(NotAContext),
         })
     }
