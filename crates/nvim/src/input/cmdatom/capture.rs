@@ -12,10 +12,11 @@ use super::frame::{
 use super::keyclass::{KeyClass, atom_key_class};
 use super::visual::{
     atom_visual_end, atom_visual_end_suffix, atom_visual_frame, atom_visual_len, atom_visual_open,
-    atom_visual_pending, atom_visual_promote, atom_visual_replayable, atom_visual_span_flush,
-    atom_visual_void, visual_ins_redo_keys,
+    atom_visual_pending, atom_visual_promote, atom_visual_redoable, atom_visual_replayable,
+    atom_visual_span, atom_visual_span_flush, atom_visual_void,
 };
 use super::{ATOMS, CmdAtom, CmdAtomType, atom_cmd_spec, atom_origin_changed};
+use crate::ascii::{CTRL_V, ESC};
 use crate::ex_docmd::state::REPEAT_CMDLINE;
 use crate::input::state::{KEY_TYPED, REPEAT_LUAMAP};
 use crate::input::{
@@ -136,14 +137,8 @@ pub(super) fn atom_push_raw(cascade: bool, mut atom: CmdAtom) {
         // The command that was executing when a peek opened the composite is
         // not part of it.
         let collect = s.composite.active && s.cur().is_none_or(|f| f.id != s.composite.frame);
-        if atom_visual_pending() {
-            // BRINGUP-STUB(i): the Visual session would take the atom here
-            // (ticking the clock only for a typed session).
-            if collect {
-                s.composite.queued = true;
-            }
-            return None;
-        }
+        // A collecting Visual session takes the atom.
+        let mut atom = s.visual_take(atom, collect)?;
         s.captures += 1;
         if atom.kind == CmdAtomType::Visual
             && let Some(last) = atom.atoms.last_mut()
@@ -340,7 +335,7 @@ pub(super) fn atom_capture_cmd(cmd_arg: &CmdArg, idx: usize) -> bool {
     let mut vis = false;
     if visual.active && !child {
         if !old.visual.active && atom_visual_frame() <= old.id {
-            atom_visual_open(old.origin.clone(), old.id);
+            atom_visual_open(old.origin.clone());
         }
         if atom_visual_pending()
             && user
@@ -368,11 +363,11 @@ pub(super) fn atom_capture_cmd(cmd_arg: &CmdArg, idx: usize) -> bool {
         if let Some(suffix) = own.keys {
             // This frame's children ended the session (a `:normal!` operator
             // in a Lua mapping).
-            atom_visual_end_suffix(Some(&suffix), None, false);
+            atom_visual_end_suffix(Some(suffix), None, false);
         } else if user && atom_visual_replayable() && atom_visual_len() > 0 {
             // The cursor moved to the selection's end after <Esc> or a `v`
             // toggle: always replayed.
-            atom_visual_end_suffix(Some(&[0x1b]), None, false);
+            atom_visual_end_suffix(Some(vec![ESC]), None, false);
         } else {
             // Discards, or keeps the session for the user's frame.
             atom_visual_end_suffix(None, None, false);
@@ -611,7 +606,7 @@ pub(crate) fn atom_capture_op(op: Op, cmd_arg: &CmdArg, redo_yank: bool) {
             } else {
                 b'\n'
             };
-            atom_visual_end_suffix(Some(&[b'r', 0x16, nl]), Some(&spec), redoable);
+            atom_visual_end_suffix(Some(vec![b'r', CTRL_V, nl]), Some(&spec), redoable);
         } else {
             // A Visual-mode operator completes the session with its keys.
             if op_type == OpType::Replace {
@@ -679,9 +674,14 @@ pub(crate) fn atom_capture_op(op: Op, cmd_arg: &CmdArg, redo_yank: bool) {
         } else if ins_op && !excmd && cmdchar != SpecialKey::Lua {
             // Insert entered from Visual mode: the redo body opens with the
             // selection's keys and the session appends the operator, the
-            // text and the <Esc>.
+            // text and the <Esc>. A selection that cannot redo (void, `gv`)
+            // reselects the same size (`1v`). An Ex or Lua motion's
+            // selection was prepped above, as the motion's keys.
+            let span = atom_visual_redoable()
+                .then(|| atom_visual_span().keys)
+                .flatten();
             prep_redo_visual(
-                visual_ins_redo_keys(),
+                span.as_deref().unwrap_or(b"1v"),
                 &CmdSpec {
                     regname: op.regname(),
                     op: op_char,

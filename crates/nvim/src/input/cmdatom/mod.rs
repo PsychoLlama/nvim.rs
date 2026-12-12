@@ -19,9 +19,9 @@
 //! see [`composite`].
 //!
 //! An insert session is one atom from its entry command to its `<Esc>`
-//! ([`insert`]). The Visual session (`visual`) is still a stub: a Visual
-//! operator's redo takes the fixed-size `1v` fallback and the session emits
-//! no atom.
+//! ([`insert`]); a Visual session is one atom from the command that starts
+//! the selection to the operator that consumes it ([`visual`]), and a Visual
+//! `.` re-executes its selection keys.
 
 #![forbid(unsafe_code)]
 
@@ -48,6 +48,7 @@ pub(crate) use self::visual::{atom_visual_end, atom_visual_redoable};
 
 use self::composite::Composite;
 use self::frame::CmdFrame;
+use self::visual::VisualSession;
 use crate::buffer::BufRef;
 use crate::global_cell::GlobalCell;
 use crate::input::CmdSpec;
@@ -207,6 +208,9 @@ struct AtomState {
     /// The executing commands' frames, outermost first.
     frames: Vec<CmdFrame>,
     composite: Composite,
+    /// The pending Visual session. Not nested in the composite: the two
+    /// overlap.
+    visual: VisualSession,
     typed: Typed,
     /// Atoms queued for the multicursor cascade.
     queue: Vec<CmdAtom>,
@@ -220,6 +224,7 @@ static ATOMS: GlobalCell<AtomState> = GlobalCell::new(AtomState {
     frame_id: 0,
     frames: Vec::new(),
     composite: Composite::EMPTY,
+    visual: VisualSession::EMPTY,
     typed: Typed {
         keys: Vec::new(),
         map_start: 0,
