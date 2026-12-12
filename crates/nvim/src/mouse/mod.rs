@@ -132,7 +132,7 @@ impl Landed {
             winbar: jump_flags & MOUSE_WINBAR != 0,
             statuscol: jump_flags & MOUSE_STATUSCOL != 0,
             status_line,
-            global_status_line: status_line && global_stl_height() > 0,
+            global_status_line: status_line && mouse_in_global_stl(),
             sep_line: jump_flags & IN_SEP_LINE != 0,
         }
     }

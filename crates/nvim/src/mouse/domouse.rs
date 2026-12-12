@@ -614,6 +614,12 @@ fn click_definition(
         let (defs, size) = Win::current().status_click_defs();
         (click_defs, limit) = (defs, size);
         click_col = MOUSE_COL.get();
+    } else if landed.status_line
+        && (win.w_status_height() == 0 || pos.row != win.w_height() - win.w_winbar_height())
+    {
+        // Below the window but not on its status line: the command line, or
+        // a window separator under 'laststatus' 3 (47d559113b).
+        return Some(false);
     }
 
     if landed.statuscol && win.wo_rl() != 0 {

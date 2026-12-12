@@ -72,6 +72,15 @@ pub(crate) fn get_fpos_of_mouse_any(mpos: &mut Pos) -> (c_int, Option<Win>) {
     fpos_of_mouse(mpos, true)
 }
 
+/// Whether the mouse is on the global status line (`'laststatus'` 3).
+pub(crate) fn mouse_in_global_stl() -> bool {
+    let below_screen = OptInt::from(ROWS.get()) - p_ch();
+    let row = OptInt::from(MOUSE_ROW.get());
+    MOUSE_GRID.get() <= 1
+        && row < below_screen
+        && row >= below_screen - OptInt::from(global_stl_height())
+}
+
 fn fpos_of_mouse(mpos: &mut Pos, any_window: bool) -> (c_int, Option<Win>) {
     let mut pos = MousePos::current();
     if pos.row < 0 || pos.col < 0 {
@@ -93,11 +102,7 @@ fn fpos_of_mouse(mpos: &mut Pos, any_window: bool) -> (c_int, Option<Win>) {
     } else if winrow >= win.w_view_height() + win.w_status_height() {
         // Below the window (winpos and height may change in win_enter()!);
         // the global status line spans the whole screen.
-        let below_screen = OptInt::from(ROWS.get()) - p_ch();
-        if MOUSE_GRID.get() <= 1
-            && OptInt::from(MOUSE_ROW.get()) < below_screen
-            && OptInt::from(MOUSE_ROW.get()) >= below_screen - OptInt::from(global_stl_height())
-        {
+        if mouse_in_global_stl() {
             IN_STATUS_LINE
         } else {
             IN_UNKNOWN
