@@ -47,6 +47,7 @@ use crate::input::state::SCRIPTOUT;
 use crate::input::{open_scriptin, stuff_readbuf_char};
 use crate::keycodes::KE_NOP;
 use crate::log::{LOGLVL_DBG, LOGLVL_INF, log_init, logmsg};
+use crate::lua::executor::nlua_call_typval;
 use crate::lua::executor::{nlua_exec_file, nlua_init, nlua_init_defaults, nlua_run_script};
 use crate::mark::setpcmark;
 use crate::memline::list_swap_files;
@@ -92,6 +93,7 @@ use crate::startup::{
 use crate::state::mode::{EXMODE_ACTIVE, RESTART_EDIT};
 use crate::syntax::syn_maybe_enable;
 use crate::terminal::{terminal_init, terminal_teardown};
+use crate::types::TypVal;
 use crate::types::{OptInt, VarNumber, Vv};
 use crate::ui::state::{RESIZE_EVENTS, ROWS};
 use crate::ui::{do_autocmd_uienter_all, ui_init};
@@ -222,7 +224,10 @@ pub(crate) fn run(argv: Vec<CString>) -> c_int {
 
     if RECOVERYMODE.get() && !has_fname {
         // `-r` with no file: list the swap files and leave.
-        list_swap_files(None);
+        let names = tv_list_alloc(0);
+        list_swap_files(&mut names.edit());
+        let args = [TypVal::list(Some(names))];
+        nlua_call_typval("vim._core.swapfile", "list_swaps", &args, None);
         os_exit(0);
     }
 

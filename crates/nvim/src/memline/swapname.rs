@@ -34,7 +34,6 @@ use core::ffi::{CStr, c_int, c_uint};
 
 use super::*;
 use crate::message::IOSIZE;
-use crate::message::msg_put_ascii;
 use crate::option::defs::ShmFlag;
 use crate::path::MAXPATHL;
 use crate::types::{CmdModFlags, Failed, Vv};
@@ -595,32 +594,21 @@ fn expanded(patterns: &[&CStr]) -> Result<Vec<XString>, Failed> {
     expand_wildcards(patterns, how)
 }
 
-/// [`recover_names`] of every swap file in 'directory': collected into
-/// `list` -- what `swapfilelist()` answers -- or, with no list, listed on
-/// the screen, which is what `nvim -r` with no file shows.
-pub(crate) fn list_swap_files(list: Option<&mut List>) {
-    let do_list = list.is_none();
-    let _ = recover_names(None, do_list, list, 0);
+/// [`recover_names`] of every swap file in 'directory', the current
+/// buffer's own included: what `swapfilelist()` answers and `nvim -r` with
+/// no file lists.
+pub(crate) fn list_swap_files(list: &mut List) {
+    recover_names(None, false, list);
 }
 
-/// Find the swap files in the current directory and in every directory of
-/// the `'directory'` option.
+/// Collect into `ret_list` the swap files of `fname` -- or every swap file,
+/// for `None` -- in the current directory and in every directory of the
+/// `'directory'` option, as full paths.
 ///
-/// Used to list them for `nvim -r`, to count them while recovering, to list
-/// them while recovering, to fill `swapfilelist()`, and to name the n'th one.
-///
-/// `fname` is the file whose swap files are wanted, or `None` for all of
-/// them. `do_list` lists the names; `ret_list`, when given, collects them;
-/// `nr`, when non-zero, asks for the n'th name.
-///
-/// Answers the number of swap files found, and the n'th name when one was
-/// asked for and found.
-pub fn recover_names(
-    fname: Option<&CStr>,
-    do_list: bool,
-    mut ret_list: Option<&mut List>,
-    nr: c_int,
-) -> (c_int, Option<XString>) {
+/// Used by `:recover`, `nvim -r` and `swapfilelist()`. `skip_curbuf` leaves
+/// out the current buffer's own swap file (`:recover`'s choice, not
+/// `swapfilelist()`'s).
+pub fn recover_names(fname: Option<&CStr>, skip_curbuf: bool, ret_list: &mut List) {
     // Expand a symlink, because the swap file was created against the
     // actual file rather than the link.
     let resolved = fname
@@ -628,16 +616,6 @@ pub fn recover_names(
         .map(|name| cstr::owned(&name));
     let fname_res: Option<&CStr> = resolved.as_deref().or(fname);
 
-    MSG_EXT_SKIP_FLUSH.set(true);
-    if do_list {
-        // Use msg() to start the scrolling properly.
-        msg_ext_set_kind(c"list_cmd");
-        tell(c"Swap files found:", 0);
-        msg_put_ascii(b'\n');
-    }
-
-    let mut file_count = 0;
-    let mut wanted = None;
     // A copy: the walk outlives a projection's borrow.
     let dir_option = P_DIR.get();
     for (dir, last) in directory_entries(&dir_option) {
@@ -680,22 +658,21 @@ pub fn recover_names(
 
         // Nothing found may mean the wildcard expansion itself failed
         // (no shell to run, say). Try the plain ".swp" name.
-        if last && file_count == 0 && found.is_empty() && fname.is_some() {
+        if last && ret_list.is_empty() && found.is_empty() && fname.is_some() {
             let swapname = modname(fname_res, b".swp", true);
             if let Some(swapname) = swapname.filter(|name| path_exists(name.as_cstr())) {
                 found.push(swapname);
             }
         }
 
-        // The current buffer's own swap file is not interesting — except
-        // to swapfilelist(), which wants everything.
+        // The current buffer's own swap file is not one to recover from.
         let mine = Buf::current()
             .ml()
             .ml_mfp
             .as_ref()
             .and_then(|memfile| memfile.fname().map(CStr::to_owned));
         if let Some(mine) = mine
-            && ret_list.is_none()
+            && skip_curbuf
         {
             // Do not expand wildcards: on Windows that would try to expand
             // the "%tmp%" in "%tmp%file". Upstream's shifting loop runs `i`
@@ -709,58 +686,12 @@ pub fn recover_names(
                 found.remove(hit);
             }
         }
-        let num_files = c_int::try_from(found.len()).unwrap_or(c_int::MAX);
 
-        if nr > 0 {
-            file_count += num_files;
-            if nr <= file_count {
-                let at = (nr - 1 + num_files - file_count).cast_unsigned() as usize;
-                wanted = Some(found.swap_remove(at));
-                break; // stop searching
-            }
-        } else if do_list {
-            if current_dir {
-                if fname.is_none() {
-                    say(c"   In current directory:\n");
-                } else {
-                    say(c"   Using specified name:\n");
-                }
-            } else {
-                say(c"   In directory ");
-                msg_home_replace(&cstr::owned(&dir));
-                msg_str(c":\n");
-            }
-
-            if num_files == 0 {
-                say(c"      -- none --\n");
-            } else {
-                for name in &found {
-                    file_count += 1;
-                    msg_outnum(file_count);
-                    msg_str(c".    ");
-                    msg_str(path_tail(name.as_cstr()));
-                    msg_put_ascii(b'\n');
-
-                    // Upstream's `kv_resize(msg, IOSIZE)`: a size hint.
-                    let mut msg_buf: Vec<u8> = Vec::with_capacity(IOSIZE as usize);
-                    swapfile_info(name.as_cstr(), &mut msg_buf);
-                    let mut need_clear = false;
-                    msg_multiline(&msg_buf, 0, false, false, &mut need_clear);
-                }
-            }
-            ui_flush();
-        } else if let Some(list) = ret_list.as_deref_mut() {
-            for name in &found {
-                let joined = concat_fnames(&dir, name, true);
-                let joined = Some(ThinCString::from_vec(joined.to_vec()));
-                list.push(TypVal::string(joined));
-            }
-        } else {
-            file_count += num_files;
+        // The expansion answers full paths already.
+        for name in found {
+            ret_list.push(TypVal::string(Some(ThinCString::from_vec(name.to_vec()))));
         }
     }
-    MSG_EXT_SKIP_FLUSH.set(false);
-    (file_count, wanted)
 }
 
 /// The wildcard patterns that match `path`'s swap files.

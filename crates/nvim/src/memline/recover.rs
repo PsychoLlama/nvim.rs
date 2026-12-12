@@ -12,6 +12,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::typval::tv_list_alloc;
+use crate::lua::executor::nlua_call_typval;
+use crate::types::TypVal;
+
 use crate::autocmd::fire_autocmds_for;
 use crate::buffer::{BufFlags, alloc_unregistered_buffer};
 use crate::cstr;
@@ -427,32 +431,29 @@ fn looks_like_swapfile(fname: &[u8]) -> bool {
         && fname[len - 1].is_ascii_alphabetic()
 }
 
-/// Pick which of `fname`'s swap files to recover from: the only one there is,
-/// or the one the user names out of a listing.
+/// Pick which of `fname`'s swap files to recover from: the only one there
+/// is. With several, the user is asked through (asynchronous)
+/// `vim.ui.select()`, whose choice comes back as `:recover! {swapfile}`;
+/// this recovery then stops here.
 ///
 /// Returns the name, or why there is none.
 fn choose_swapfile(fname: &CStr) -> Result<XString, MemlineError> {
-    let (count, _) = recover_names(Some(fname), false, None, 0);
+    let names = tv_list_alloc(0);
+    recover_names(Some(fname), true, &mut names.edit());
+    let count = names.read().len();
     if count == 0 {
         return Err(MemlineError::NoSwapFile(ThinCString::from_cstr(fname)));
     }
-    let nr = if count == 1 {
-        1
-    } else {
-        let _ = recover_names(Some(fname), true, None, 0);
-        if !ui_has(UI_MESSAGES) {
-            msg_put_ascii(b'\n');
-        }
-        let question = gettext(c"Enter number of swap file to use (0 to quit): ");
-        let nr = prompt_for_input(Some(question), 0, None);
-        if nr < 1 || nr > count {
-            return Err(MemlineError::NoneChosen);
-        }
-        nr
-    };
-    recover_names(Some(fname), false, None, nr)
-        .1
-        .ok_or(MemlineError::NoneChosen)
+    if count > 1 {
+        let args = [TypVal::list(Some(names))];
+        nlua_call_typval("vim._core.swapfile", "select_swap", &args, None);
+        return Err(MemlineError::NoneChosen);
+    }
+    let only = names.read().items()[0]
+        .li_tv
+        .string_cstr()
+        .map(XString::from_cstr);
+    only.ok_or(MemlineError::NoneChosen)
 }
 
 /// Walk the swap file's block tree and append every line it can find to

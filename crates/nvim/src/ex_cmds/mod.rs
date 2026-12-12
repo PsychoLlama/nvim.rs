@@ -26,9 +26,10 @@
 //! read from outside their own child.
 
 #![forbid(unsafe_code)]
+
+use crate::lua::executor::nlua_call_excmd;
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::ex_docmd::cmdmod_has;
 use crate::mbyte::Codepoint;
 use crate::option::set_option_direct;
 use crate::os::cshim::gettext;
@@ -38,29 +39,17 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::fire_autocmds;
 use crate::charset::{skip, vim_is_ident_char};
 use crate::cstr;
-use crate::dialog::prompt_for_input;
-use crate::env::expand_env;
-use crate::eval::typval::{NumBuf, list_find_str, list_iter, list_len};
-use crate::eval::vars::get_vim_var_list_handle;
-use crate::ex_docmd::state::CMDMOD;
 use crate::extmark::BCount;
 use crate::guard::{SANDBOX, SECURE};
-use crate::input::state::GOT_INT;
-use crate::message::state::{MSG_SCROLL, QUIT_MORE};
 use crate::message::{E_CURDIR, E_INTERR, E_SANDBOX};
-use crate::message::{
-    emsg, message_filtered, msg, msg_clr_eos, msg_display, msg_end, msg_outnum, msg_start,
-    msg_starthere, msg_str, msgmore,
-};
+use crate::message::{emsg, msg_clr_eos, msg_end, msg_start, msg_str, msgmore};
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::options::OPT_FOLDCOLUMN;
-use crate::os::input::os_breakcheck;
 use crate::pos::MAXLNUM;
 use crate::regexp::{RE_MAGIC, skip_regexp_at};
 use crate::runtime::SID_NONE;
 use crate::tag::state::G_DO_TAGPREVIEW;
-use crate::types::CmdIdx;
-use crate::types::{CmdModFlags, ExArg, GetFileRet, LPos, LineNr, List, Vv};
+use crate::types::{CmdModFlags, ExArg, GetFileRet, LPos, LineNr};
 use crate::window::{win_enter, win_split};
 use crate::winlayer::{Buf, Win, windows};
 use core::ffi::CStr;
@@ -280,63 +269,11 @@ pub fn prepare_tagpreview(undo_sync: bool) -> bool {
 pub(crate) fn skip_vimgrep_pat_at(text: &CStr) -> Option<usize> {
     vimgrep_pat(text.to_bytes()).map(|pat| pat.end)
 }
-/// `:oldfiles` -- list `v:oldfiles`, numbered; under `:browse`, then ask for
-/// a number and edit that file.
+/// `:oldfiles` lists `v:oldfiles`; `:browse oldfiles` offers them through
+/// (asynchronous) `vim.ui.select()` and edits the one chosen. The body is
+/// Lua (`vim._core.ex_cmd.ex_oldfiles`).
 pub fn ex_oldfiles(excmd: &mut ExArg) {
-    // A reference of this frame's own: the prompt below runs user code,
-    // which may assign `v:oldfiles`.
-    let Some(list) = get_vim_var_list_handle(Vv::Oldfiles) else {
-        msg(gettext(c"No old files"), 0);
-        return;
-    };
-
-    say::start();
-    MSG_SCROLL.set(1);
-    list_oldfiles(&list.read());
-    GOT_INT.set(false);
-    if !cmdmod_has(CmdModFlags::BROWSE) {
-        return;
-    }
-
-    QUIT_MORE.set(false);
-    let nr = prompt_for_input(None, 0, None);
-    say::starthere();
-    if nr <= 0 || nr > list_len(Some(&list.read())) {
-        return;
-    }
-    let mut numbuf = NumBuf::new();
-    // `nr` is inside the list.
-    let held = list.read();
-    let Ok(picked) = list_find_str(Some(&held), nr - 1, &mut numbuf) else {
-        return;
-    };
-    let expanded = expand_env(picked, false);
-    excmd.set_arg_text(&expanded);
-    excmd.cmdidx = CmdIdx::edit;
-    CMDMOD.with_mut(|m| m.cmod_flags -= CmdModFlags::BROWSE);
-    excmd.exedit(None);
-}
-
-/// Number and print every entry of `list`, stopping on an interrupt.
-fn list_oldfiles(list: &List) {
-    let mut number = NumBuf::new();
-    let mut text = NumBuf::new();
-    let mut nr = 0;
-    for item in list_iter(Some(list)) {
-        if GOT_INT.get() {
-            break;
-        }
-        nr += 1;
-        let value = &item.li_tv;
-        if !message_filtered(number.string(value)) {
-            msg_outnum(nr);
-            say::puts(c": ");
-            msg_display(text.string(value), 0, false);
-            say::clear_eos();
-            say::putchar(b'\n');
-            os_breakcheck();
-        }
-    }
+    let _ = nlua_call_excmd(c"vim._core.ex_cmd", c"ex_oldfiles", excmd, None);
 }
 
 /// A NUL-terminated copy of one line, refilled in place.
@@ -396,18 +333,13 @@ impl LineCopy {
 /// sites. The real fix is the message layer's own signatures; this is the
 /// family's share of it.
 pub(crate) mod say {
-    use super::{msg_clr_eos, msg_end, msg_start, msg_starthere, msg_str, msgmore};
+    use super::{msg_clr_eos, msg_end, msg_start, msg_str, msgmore};
     use crate::message::msg_put_ascii;
     use ::core::ffi::{CStr, c_int};
 
     /// [`msg_start`]: begin a message.
     pub(crate) fn start() {
         msg_start()
-    }
-
-    /// [`msg_starthere`]: put the next message where the cursor is.
-    pub(crate) fn starthere() {
-        msg_starthere()
     }
 
     /// [`msg_end`]: finish a message, prompting if it did not fit.  False
