@@ -16,7 +16,7 @@
 
 use crate::ex_docmd::state::REPEAT_CMDLINE;
 use crate::global_cell::GlobalCell;
-use crate::input::state::REPEAT_LUAREF;
+use crate::input::state::REPEAT_LUAMAP;
 use crate::input::{
     CmdSpec, RedoPrep, prep_redo, prep_redo_visual, redo_append_lit, redo_append_spec,
     redo_append_str, redo_keys, redo_new,
@@ -28,7 +28,6 @@ use crate::ops::{Op, OpType, get_extra_op_char, get_op_char, op_redoable, op_sel
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::types::Key;
-use core::ffi::c_int;
 
 /// Set while an internal operator runs inside another command (the delete of
 /// a Visual-mode put): its Visual end must not prep a redo of its own.
@@ -254,7 +253,7 @@ pub(crate) fn atom_capture_op(op: Op, cmd_arg: &CmdArg, redo_yank: bool) {
             }
         } else if cmdchar == SpecialKey::Lua {
             let mut id = Vec::new();
-            crate::input::KeySink::put_num(&mut id, c_int::from(REPEAT_LUAREF.get()));
+            crate::input::KeySink::put_num(&mut id, REPEAT_LUAMAP.get());
             redo_append_str(&id);
             redo_append_str(b"\n");
         }

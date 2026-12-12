@@ -270,7 +270,7 @@ fn command_line_handle_event(s: &mut CommandLineState, display_tick_saved: DispT
     } else if s.c == SpecialKey::Command {
         let _ = do_cmdline(None, Some(&mut LineSource::CmdKey), DoCmdOpts::NOWAIT);
     } else {
-        map_execute_lua(false, false);
+        let _ = map_execute_lua(false, false);
     }
     // If the window changed, the incremental search state is invalid.
     if s.is_state.winid != Win::current().handle() {

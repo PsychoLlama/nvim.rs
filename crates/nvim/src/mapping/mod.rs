@@ -423,6 +423,11 @@ pub(crate) struct MapTables {
     /// table: ids are never reused, so one kept across user code can only
     /// find the mapping it was taken from.
     pub(crate) next_id: u64,
+    /// The last Lua mapping id, kept by the global table: a Lua mapping's
+    /// RHS is `<Lua>{id}<CR>`, and the id is never reused, so keys that
+    /// outlive the mapping (the redo, an atom's keys) cannot reach another
+    /// callback.
+    pub(crate) last_lua_id: c_int,
 }
 
 impl MapTables {
@@ -432,6 +437,7 @@ impl MapTables {
             hash: Vec::new(),
             abbr: Vec::new(),
             next_id: 1,
+            last_lua_id: 0,
         }
     }
 }

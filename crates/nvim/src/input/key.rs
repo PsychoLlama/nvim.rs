@@ -107,7 +107,7 @@ pub fn vgetc() -> Key {
         if c == SpecialKey::Command {
             drop(read_cmd_key_line());
         } else if c == SpecialKey::Lua {
-            map_execute_lua(false, true);
+            let _ = map_execute_lua(false, true);
         } else if c == SpecialKey::PasteStart {
             paste_repeat(0);
         }

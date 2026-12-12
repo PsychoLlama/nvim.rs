@@ -12,10 +12,12 @@ use crate::guard::Keys;
 use crate::keycodes::{SpecialKey, key_escape, key_unescape};
 use crate::lua::executor::LuaRetMode;
 use crate::lua::executor::nlua_call_ref_reporting;
+use crate::mapping::map_luaid_get;
 use crate::memory::XString;
 use crate::message_fmt::msg_cstr;
 use crate::semsg_multiline;
-use crate::types::Key;
+use crate::types::{Failed, Key};
+use core::ffi::{CStr, c_int};
 
 /// Read the command a `<Cmd>` key introduced out of the typeahead.
 ///
@@ -89,12 +91,17 @@ pub fn read_cmd_key_line() -> Option<XString> {
     Some(XString::from_vec(line))
 }
 
-/// Read a `<Lua>` key's `LuaRef` out of the typeahead and call it.
+/// The mapping a replayed `<Lua>` key names was deleted.
+const E_LUA_MAPPING_GONE: &CStr = c"E5117: Lua mapping no longer exists";
+
+/// Read a `<Lua>` key's mapping id out of the typeahead and call the
+/// mapping's callback.
 ///
-/// With `may_repeat` the reference is remembered so that `.` can run it
-/// again; with `discard` the keys are read but nothing is called. Answers
-/// false only when reading the reference was aborted.
-pub fn map_execute_lua(may_repeat: bool, discard: bool) -> bool {
+/// With `may_repeat` the id is remembered so that `.` can run it again;
+/// with `discard` the keys are read but nothing is called. Fails when
+/// reading the id was interrupted (`got_int` is set) or the mapping no
+/// longer exists (E5117 is out).
+pub fn map_execute_lua(may_repeat: bool, discard: bool) -> Result<(), Failed> {
     let mut line = Vec::<u8>::new();
     let mut aborted = false;
 
@@ -116,13 +123,20 @@ pub fn map_execute_lua(may_repeat: bool, discard: bool) -> bool {
     }
     drop(unmapped);
 
-    if aborted || discard {
-        return !aborted;
+    if aborted {
+        return Err(Failed);
+    }
+    if discard {
+        return Ok(());
     }
 
-    let luaref: LuaRef = atoi(&line);
+    let id: c_int = atoi(&line);
+    let Some(luaref) = map_luaid_get(id) else {
+        emsg(gettext(E_LUA_MAPPING_GONE));
+        return Err(Failed);
+    };
     if may_repeat {
-        REPEAT_LUAREF.set(luaref);
+        REPEAT_LUAMAP.set(id);
     }
 
     let called = nlua_call_ref_reporting(luaref, None, Array::new(), LuaRetMode::NilBool);
@@ -131,5 +145,5 @@ pub fn map_execute_lua(may_repeat: bool, discard: bool) -> bool {
         semsg_multiline!(c"emsg", "E5108: {msg}");
     }
 
-    true
+    Ok(())
 }

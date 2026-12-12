@@ -27,7 +27,7 @@ use crate::input::state::{
     KEY_NOREMAP, KEY_STUFFED, KEY_TYPED, LANGMAP_MAPCHAR, LAST_RECORDED_LEN,
     LAST_VGETC_RECORDED_LEN, MAPTICK, MOD_MASK, NO_MAPPING, NO_REDUCE_KEYS, NO_ZERO_MAPPING,
     NORMAL_BUSY_LAST_KEY, ON_KEY_IGNORE_LEN, PENDING_END_REG_EXECUTING, REG_EXECUTING,
-    REG_RECORDING, REPEAT_LUAREF, SCRIPTOUT, SHOWCMD_PENDING, TYPEAHEAD_CHAR, TYPEBUF_WAS_EMPTY,
+    REG_RECORDING, REPEAT_LUAMAP, SCRIPTOUT, SHOWCMD_PENDING, TYPEAHEAD_CHAR, TYPEBUF_WAS_EMPTY,
     TYPEBUF_WAS_FILLED, TYPED_SINCE_SYNC, UNGOT, UngotKey, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
     test_disable_char_avail,
 };
@@ -65,9 +65,7 @@ use crate::state::{
     MODE_ASKMORE, MODE_CMDLINE, MODE_HITRETURN, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL,
     MODE_SELECT, MODE_TERMINAL, MODE_VISUAL, get_real_state, state_no_longer_safe, state_wait_key,
 };
-use crate::types::{
-    ApiString, Array, ColNr, Error, Integer, LuaRef, OptInt, TypVal, VarNumber, Vv,
-};
+use crate::types::{ApiString, Array, ColNr, Error, Integer, OptInt, TypVal, VarNumber, Vv};
 use crate::ui::{ui_busy_start, ui_busy_stop, ui_cursor_goto, ui_flush, vim_beep};
 use crate::undo::u_sync;
 use crate::winlayer::graph::CMDWIN_TYPE;

@@ -37,7 +37,7 @@ use crate::input::{StuffBuf, TypeAhead};
 use crate::keycodes::ModMask;
 use crate::os::fs::CFile;
 use crate::os::libc::{size_t, uint8_t};
-use crate::types::{Key, LuaRef};
+use crate::types::Key;
 use core::ffi::c_int;
 
 pub use crate::harness::test_disable_char_avail;
@@ -152,8 +152,9 @@ state_record! {
     pub(super) BLOCK_REDO: bool = false;
     /// `!` was typed with the command being made redoable.
     pub(crate) BANGREDO: bool = false;
-    /// The Lua callback a `K_LUA` key ran, which `.` repeats.
-    pub(crate) REPEAT_LUAREF: LuaRef = -2;
+    /// The id of the Lua mapping a `K_LUA` key ran, which `.` repeats; 0
+    /// for none.
+    pub(crate) REPEAT_LUAMAP: c_int = 0;
 
     // -- scripts --
     /// The `:source!` stream being read, or -1.

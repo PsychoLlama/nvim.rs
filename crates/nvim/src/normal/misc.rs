@@ -94,7 +94,7 @@ pub(crate) fn nv_colon(cmd_arg: &mut CmdArg) {
         compute_cmdrow();
     }
     let cmd_result = if is_lua {
-        map_execute_lua(true, false)
+        map_execute_lua(true, false).is_ok()
     } else {
         let mut source = if is_cmdkey {
             LineSource::CmdKey

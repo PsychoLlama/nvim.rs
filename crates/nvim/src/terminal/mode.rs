@@ -506,7 +506,7 @@ pub(crate) fn terminal_execute(s: &mut TerminalState, key: Key) -> Step {
             return Step::Go;
         }
         Some(SpecialKey::Lua) => {
-            map_execute_lua(false, false);
+            let _ = map_execute_lua(false, false);
             return Step::Go;
         }
         Some(SpecialKey::Ignore | SpecialKey::Nop) => return Step::Go,

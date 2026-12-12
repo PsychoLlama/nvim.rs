@@ -155,9 +155,13 @@ pub(crate) fn set_maparg_rhs(
 
     if rhs_lua != LUA_NOREF {
         // orig_rhs is not used for Lua mappings, but still has to be a
-        // string; the rhs stores <Lua>ref_no<CR> for the key loop.
+        // string; the rhs stores <Lua>{lua-mapping-id}<CR> for the key loop.
+        let id = GLOBAL_MAPS.with_mut(|maps| {
+            maps.last_lua_id += 1;
+            maps.last_lua_id
+        });
         let mut text = vec![K_SPECIAL, KS_EXTRA, KE_LUA];
-        text.extend_from_slice(rhs_lua.to_string().as_bytes());
+        text.extend_from_slice(id.to_string().as_bytes());
         text.push(b'\r');
         let str = MapStr::new(&text);
         args.rhs = Some(MapRhs {

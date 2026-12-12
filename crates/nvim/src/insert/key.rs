@@ -154,7 +154,7 @@ pub(crate) fn insert_handle_key(s: &mut InsertState) -> Step {
             Next::CheckPum
         }
         KeyKind::Special(SpecialKey::Lua) => {
-            map_execute_lua(false, false);
+            let _ = map_execute_lua(false, false);
             Next::CheckPum
         }
 

@@ -19,11 +19,13 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::charset::atoi;
 use crate::ex_docmd::sourcing_lnum;
 use crate::input::Remap;
 use crate::lua::executor::{nlua_set_sctx, release_luaref};
 use crate::mapping::{MapId, MapTables, MapTwin};
 use crate::winlayer::Buf;
+use crate::winlayer::buffers;
 use core::ffi::c_int;
 
 /// A callback is released once, when the last of a simplified pair lets go
@@ -40,6 +42,27 @@ impl Drop for MapCallback {
 /// The global mapping table and abbreviation list, the global twin of a
 /// buffer's `b_maps`.
 pub(crate) static GLOBAL_MAPS: GlobalCell<MapTables> = GlobalCell::new(MapTables::new());
+
+/// The callback of the Lua mapping whose RHS embeds id `id`, `None` when the
+/// mapping no longer exists.
+pub(crate) fn map_luaid_get(id: c_int) -> Option<LuaRef> {
+    // Find `id` in `<Lua>{id}<CR>`.
+    let scan = |tables: &MapTables| {
+        tables
+            .hash
+            .iter()
+            .flatten()
+            .chain(&tables.abbr)
+            .find_map(|mp| {
+                let lua = mp.m_rhs.lua.as_ref()?;
+                let text = mp.m_rhs.str.as_bytes();
+                (atoi(text.get(3..).unwrap_or_default()) == id).then_some(lua.0)
+            })
+    };
+    MapTable::Global
+        .with(scan)
+        .or_else(|| buffers().find_map(|buf| MapTable::Buffer(buf).with(scan)))
+}
 
 /// A fresh mapping id, from the global table's counter.
 fn next_map_id() -> MapId {
