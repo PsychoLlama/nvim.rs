@@ -262,6 +262,11 @@ impl KeysRef<Vec<u8>> {
         self.0.with(Vec::is_empty)
     }
 
+    /// How many bytes it holds.
+    pub(crate) fn len(self) -> usize {
+        self.0.with(Vec::len)
+    }
+
     /// Delete the last `len` bytes, if there are that many.
     pub(crate) fn delete_tail(self, len: usize) {
         self.0.with_mut(|buf| {

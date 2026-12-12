@@ -27,8 +27,8 @@ use crate::input::state::{
     KEY_STUFFED, KEY_TYPED, MOD_MASK, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
 };
 use crate::input::{
-    beep_flush, gotchars_ignore, ins_char_typebuf, plain_vgetc, readbuf1_empty, stuff_empty,
-    typeahead, ungetchars, vpeekc, vungetc,
+    beep_flush, gotchars_ignore, plain_vgetc, readbuf1_empty, requeue_key, stuff_empty, typeahead,
+    vpeekc, vungetc,
 };
 use crate::insert::edit;
 use crate::keycodes::ModMask;
@@ -572,10 +572,7 @@ pub(crate) fn normal_execute(ns: &mut NormalState, key: Key) -> Step {
             || ns.c == Key::CAR
             || ns.c == SpecialKey::Kenter)
     {
-        let len = ins_char_typebuf(VGETC_CHAR.get(), VGETC_MOD_MASK.get(), true);
-        if KEY_TYPED.get() {
-            ungetchars(len);
-        }
+        requeue_key(VGETC_CHAR.get(), VGETC_MOD_MASK.get(), 0, true);
         ns.c = if !RESTART_EDIT.get().is_nul() {
             Key::ascii(b'd')
         } else {

@@ -525,13 +525,24 @@ pub fn ins_typebuf(
     Ok(())
 }
 
-/// Put character `c` back into the typeahead buffer, restoring the flags that
-/// belong to it from `CMD_SILENT`, `KEY_TYPED` and `KEY_NOREMAP`.
+/// Re-queue key `c`: put a key `vgetc` handed out back into the typeahead,
+/// to be processed again -- mapped (unlike [`vungetc`], which bypasses
+/// mapping), recorded and reported -- and undo the effects of having
+/// consumed it the first time ([`ungetchars`]).
 ///
-/// Used for a character `vgetc` handed out and the caller then decided not to
-/// consume. With `on_key_ignore` the bytes are not reported to `vim.on_key()`.
-/// Answers how many bytes went in.
-pub fn ins_char_typebuf(c: Key, modifiers: ModMask, on_key_ignore: bool) -> usize {
+/// The flags that belong to the key come from `CMD_SILENT`, `KEY_TYPED` and
+/// `KEY_NOREMAP`. `extra_consumed` is bytes to un-record beyond the key
+/// itself (`vgetc`'s ALT rewrite consumed a `K_SPECIAL KS_MODIFIER` prefix
+/// too); `recorded` is false when the caller suppressed recording on the
+/// first read, so that the recording's tail is somebody else's.
+pub fn requeue_key(c: Key, modifiers: ModMask, extra_consumed: usize, recorded: bool) {
+    let len = ins_key_typebuf(c, modifiers);
+    ungetchars(len + extra_consumed, recorded);
+}
+
+/// Put key `c` with `modifiers` in front of the typeahead, with the flags of
+/// the key last read; answers how many bytes went in.
+pub(super) fn ins_key_typebuf(c: Key, modifiers: ModMask) -> usize {
     // The modifier prefix plus a K_SPECIAL-escaped character.
     let key = encode_key(c, modifiers, KsBytes::Escaped);
     let len = key.as_bytes().len();
@@ -548,9 +559,6 @@ pub fn ins_char_typebuf(c: Key, modifiers: ModMask, on_key_ignore: bool) -> usiz
         !KEY_TYPED.get(),
         CMD_SILENT.get(),
     );
-    if KEY_TYPED.get() && on_key_ignore {
-        ON_KEY_IGNORE_LEN.set(ON_KEY_IGNORE_LEN.get() + len);
-    }
     len
 }
 
@@ -591,20 +599,31 @@ pub(crate) fn flush_typebuf(minimal: bool) {
     CMD_SILENT.set(false);
 }
 
-/// Undo the last [`gotchars`] for `len` bytes, so that putting a typed
-/// character back into the typeahead does not record it twice.
+/// Undo the last [`gotchars`] for `len` bytes: a key that was read is being
+/// re-queued into the typeahead, so it will be read -- and recorded and
+/// reported -- again. Takes the bytes back off the `vim.on_key()` report and,
+/// when `recorded`, off the recording.
 ///
-/// Only the recording is affected. `len` is expected to be at most what the
-/// last `gotchars` recorded.
-pub fn ungetchars(len: usize) {
-    if REG_RECORDING.get() == 0 {
-        return;
+/// `recorded` is false when recording was suppressed on the first read: the
+/// recording's trailing bytes are then unrelated, and deleting them would
+/// corrupt it.
+fn ungetchars(len: usize, recorded: bool) {
+    if !KEY_TYPED.get() {
+        return; // `gotchars` only sees typed keys; nothing to undo
     }
-    recordbuff().delete_tail(len);
-    // Wrapping, as the C's `size_t -=` is: `delete_tail` gives up when the
-    // recording is shorter than `len`, and the counter then goes below zero
-    // rather than tracking what was really removed.
-    LAST_RECORDED_LEN.set(LAST_RECORDED_LEN.get().wrapping_sub(len));
+    if recorded && REG_RECORDING.get() != 0 && recordbuff().len() >= len {
+        recordbuff().delete_tail(len);
+        // Wrapping, as the C's `size_t -=` is: the counter tracks the last
+        // key only, and may be shorter than what is taken back.
+        LAST_RECORDED_LEN.set(LAST_RECORDED_LEN.get().wrapping_sub(len));
+    }
+    // What is not in the report yet must not get there either.
+    let trim = ON_KEY_BUF.with_mut(|buf| {
+        let trim = len.min(buf.len());
+        buf.truncate(buf.len() - trim);
+        trim
+    });
+    ON_KEY_IGNORE_LEN.set(ON_KEY_IGNORE_LEN.get() + (len - trim));
 }
 
 /// Sync undo, as reading typed characters out of the typeahead should.
@@ -740,8 +759,8 @@ mod tests {
     #[test]
     fn a_put_back_key_goes_in_front() {
         let _fresh = Fresh::new();
-        assert_eq!(ins_char_typebuf(Key::byte(b'a'), ModMask::NONE, false), 1);
-        assert_eq!(ins_char_typebuf(Key::byte(b'b'), ModMask::NONE, false), 1);
+        assert_eq!(ins_key_typebuf(Key::byte(b'a'), ModMask::NONE), 1);
+        assert_eq!(ins_key_typebuf(Key::byte(b'b'), ModMask::NONE), 1);
         assert_eq!(bytes(), b"ba");
         // Remappable: `KEY_NOREMAP` was clear.
         assert_eq!(typeahead().noremap(0), 0);
@@ -752,10 +771,10 @@ mod tests {
     fn a_special_key_is_escaped_with_its_modifiers() {
         let _fresh = Fresh::new();
         let left = Key::from(SpecialKey::Left);
-        assert_eq!(ins_char_typebuf(left, ModMask::NONE, false), 3);
+        assert_eq!(ins_key_typebuf(left, ModMask::NONE), 3);
         assert_eq!(bytes(), key_escape(left));
         flush_typebuf(false);
-        assert_eq!(ins_char_typebuf(left, ModMask::SHIFT, false), 6);
+        assert_eq!(ins_key_typebuf(left, ModMask::SHIFT), 6);
         let mut expected = vec![K_SPECIAL, KS_MODIFIER, ModMask::SHIFT.byte()];
         expected.extend_from_slice(&key_escape(left));
         assert_eq!(bytes(), expected);
@@ -769,7 +788,7 @@ mod tests {
         let mut expected = Vec::new();
         for i in 0..1000u16 {
             let c = b'a' + u8::try_from(i % 26).expect("a letter");
-            ins_char_typebuf(Key::byte(c), ModMask::NONE, false);
+            ins_key_typebuf(Key::byte(c), ModMask::NONE);
             expected.insert(0, c);
         }
         assert_eq!(bytes(), expected);
@@ -875,7 +894,7 @@ mod tests {
     #[test]
     fn an_ungotten_key_is_peeked_before_the_typeahead() {
         let _fresh = Fresh::new();
-        ins_char_typebuf(Key::byte(b't'), ModMask::NONE, false);
+        ins_key_typebuf(Key::byte(b't'), ModMask::NONE);
         vungetc(Key::ascii(b'u'));
         assert!(ungot_key_ready());
         assert_eq!(vpeekc(), Key::ascii(b'u'));

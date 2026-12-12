@@ -178,7 +178,8 @@ fn prompt_hit_return() -> Key {
     } else if !matches!(c, Key::CAR | Key::NL | KEY_SPACE | Key::CTRL_C | KEY_Q) {
         // Put the character back in the typeahead buffer. Not the
         // stuff buffer, because lmaps wouldn't work.
-        ins_char_typebuf(VGETC_CHAR.get(), VGETC_MOD_MASK.get(), true);
+        // Recording was suppressed while the prompt read the key.
+        requeue_key(VGETC_CHAR.get(), VGETC_MOD_MASK.get(), 0, false);
         DO_REDRAW.set(true); // need a redraw even though there is typeahead
     }
     c

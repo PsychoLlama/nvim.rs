@@ -207,12 +207,12 @@ fn vgetc_from_typeahead() -> Key {
             && !is_mouse_key(c)
         {
             MOD_MASK.set(ModMask::NONE);
-            let len = ins_char_typebuf(c, ModMask::NONE, false);
-            ins_char_typebuf(Key::ESC, ModMask::NONE, false);
-            // K_SPECIAL KS_MODIFIER ModMask::ALT takes three more bytes.
-            let old_len = len + 3;
-            ungetchars(old_len);
-            unsee_keys(old_len);
+            // Un-record and un-report the consumed <M-x> (its K_SPECIAL
+            // KS_MODIFIER ModMask::ALT prefix took three more bytes); the
+            // rewritten <Esc>x is consumed -- recorded, reported -- in its
+            // place.
+            requeue_key(c, ModMask::NONE, 3, true);
+            ins_key_typebuf(Key::ESC, ModMask::NONE);
             continue;
         }
 
@@ -387,17 +387,6 @@ pub fn check_end_reg_executing(advance: bool) {
             PENDING_END_REG_EXECUTING.set(true);
         }
     }
-}
-
-/// Take the last `len` bytes back off the `vim.on_key()` buffer, for keys
-/// that were put back into the typeahead rather than acted on.
-fn unsee_keys(len: usize) {
-    ON_KEY_BUF.with_mut(|buf| {
-        if buf.len() >= len {
-            let kept = buf.len() - len;
-            buf.truncate(kept);
-        }
-    });
 }
 
 /// Whether `key` is one [`get_keystroke`] swallows rather than returns: a

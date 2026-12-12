@@ -21,8 +21,8 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::drawscreen::UPD_NOT_VALID;
-use crate::input::state::{KEY_TYPED, MOD_MASK, VGETC_CHAR, VGETC_MOD_MASK};
-use crate::input::{ins_char_typebuf, ungetchars};
+use crate::input::requeue_key;
+use crate::input::state::{MOD_MASK, VGETC_CHAR, VGETC_MOD_MASK};
 use crate::keycodes::SpecialKey;
 use crate::keycodes::{ModMask, unsimplify_key};
 use crate::mbyte::{char_at, char_len};
@@ -442,10 +442,7 @@ pub(super) fn send_mouse_event(term: Term, c: Key) -> bool {
     // Hand the event back for normal mode, then rewind the typeahead so
     // that terminal mode ends before it is read.
     let (c, mods) = (VGETC_CHAR.get(), VGETC_MOD_MASK.get());
-    let len = ins_char_typebuf(c, mods, true);
-    if KEY_TYPED.get() {
-        ungetchars(len); // rewind over the key just pushed
-    }
+    requeue_key(c, mods, 0, true);
     true
 }
 

@@ -13,8 +13,7 @@ pub(crate) use self::prompt::*;
 
 use crate::guard::{Allow, Suppress};
 use crate::highlight_group::HLF_M;
-use crate::input::ins_char_typebuf;
-use crate::keycodes::ModMask;
+use crate::input::{Remap, ins_typebuf};
 use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{char_at, cluster_len};
@@ -152,7 +151,7 @@ pub(crate) fn do_dialog(
             }
             KeyKind::Char(c) if c.is(':') && ex_cmd => {
                 retval = DialogAnswer::Default;
-                ins_char_typebuf(c, ModMask::NONE, false);
+                let _ = ins_typebuf(b":", Remap::Yes, 0, false, false);
                 break;
             }
             KeyKind::Char(c) => {

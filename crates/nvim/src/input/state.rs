@@ -107,8 +107,8 @@ state_record! {
     pub(crate) MAPTICK: c_int = 0;
     /// A character `flush_buffers` must not throw away.
     pub(super) TYPEAHEAD_CHAR: u8 = 0;
-    /// Bytes `ins_char_typebuf` put back that `vim.on_key()` must not see
-    /// again.
+    /// Bytes a re-queued key (`ungetchars`) has to keep from `vim.on_key()`
+    /// beyond what it could take back off the report.
     pub(super) ON_KEY_IGNORE_LEN: size_t = 0;
     /// Nesting depth of `getchar()`/`getcharstr()`: the keys they consume
     /// never reach a mode, so `vim.on_key()` is not told of them (#40010).

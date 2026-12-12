@@ -489,7 +489,7 @@
     "crates/nvim/src/input/redo.rs": {"pub_items": 12},
     "crates/nvim/src/input/scriptin.rs": {"pub_items": 4},
     "crates/nvim/src/input/state.rs": {"pub_items": 4},
-    "crates/nvim/src/input/typeahead.rs": {"pub_items": 10},
+    "crates/nvim/src/input/typeahead.rs": {"pub_items": 9},
     "crates/nvim/src/insexpand/callbacks.rs": {"pub_items": 4},
     "crates/nvim/src/insexpand/insert.rs": {"pub_items": 2},
     "crates/nvim/src/insexpand/keys.rs": {"pub_items": 6},

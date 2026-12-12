@@ -96,8 +96,7 @@ use crate::input::state::{
     GOT_INT, KEY_TYPED, REG_RECORDING, SCRIPTOUT, VGETC_BUSY, VGETC_CHAR, VGETC_MOD_MASK,
 };
 use crate::input::{
-    beep_flush, char_avail, flush_buffers, ins_char_typebuf, safe_vgetc, stuff_empty,
-    typeahead_noflush,
+    beep_flush, char_avail, flush_buffers, requeue_key, safe_vgetc, stuff_empty, typeahead_noflush,
 };
 use crate::keycodes::KS_MODIFIER;
 use crate::keycodes::{K_SPECIAL, key_chord};
