@@ -709,6 +709,11 @@ pub struct Buffer {
     pub deleted_bytes2: size_t,
     pub deleted_codepoints: size_t,
     pub deleted_codeunits: size_t,
+    /// The buffer-local working directory (`:bcd`), absolute; `None` when
+    /// the buffer has none.
+    pub b_localdir: Option<ThinCString>,
+    /// The directory `:bcd -` goes back to.
+    pub b_prevdir: Option<ThinCString>,
 }
 #[derive(Debug)]
 pub struct file_buffer_b_signcols {

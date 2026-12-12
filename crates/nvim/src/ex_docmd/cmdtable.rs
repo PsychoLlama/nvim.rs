@@ -64,10 +64,10 @@ const fn cmd_pv(
     }
 }
 
-pub(crate) const COMMAND_COUNT: c_int = 562;
+pub(crate) const COMMAND_COUNT: c_int = 564;
 
 #[rustfmt::skip]
-pub(crate) static CMDNAMES: [CommandDefinition; 562] = [
+pub(crate) static CMDNAMES: [CommandDefinition; 564] = [
     cmd(c"append", ex_append, Ex::RANGE.or(Ex::BANG).or(Ex::TRLBAR).or(Ex::ZEROR).or(Ex::CMDWIN).or(Ex::MODIFY).or(Ex::LOCK_OK), Ad::Lines),
     cmd(c"abbreviate", ex_abbreviate, Ex::EXTRA.or(Ex::TRLBAR).or(Ex::NOTRLCOM).or(Ex::CTRLV).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"abclear", ex_abclear, Ex::EXTRA.or(Ex::TRLBAR).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
@@ -93,6 +93,8 @@ pub(crate) static CMDNAMES: [CommandDefinition; 562] = [
     cmd(c"ball", ex_buffer_all, Ex::RANGE.or(Ex::TRLBAR).or(Ex::COUNT), Ad::Other),
     cmd(c"badd", ex_edit, Ex::EXTRA.or(Ex::XFILE).or(Ex::NOSPC).or(Ex::NEEDARG).or(Ex::TRLBAR).or(Ex::CMDARG).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"balt", ex_edit, Ex::EXTRA.or(Ex::XFILE).or(Ex::NOSPC).or(Ex::NEEDARG).or(Ex::TRLBAR).or(Ex::CMDARG).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
+    cmd(c"bcd", ex_cd, Ex::BANG.or(Ex::EXTRA).or(Ex::XFILE).or(Ex::NOSPC).or(Ex::TRLBAR).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
+    cmd(c"bchdir", ex_cd, Ex::BANG.or(Ex::EXTRA).or(Ex::XFILE).or(Ex::NOSPC).or(Ex::TRLBAR).or(Ex::CMDWIN).or(Ex::LOCK_OK), Ad::NoRange),
     cmd(c"bdelete", ex_bunload, Ex::RANGE.or(Ex::BANG).or(Ex::EXTRA).or(Ex::TRLBAR).or(Ex::COUNT).or(Ex::BUFNAME), Ad::Buffers),
     cmd(c"belowright", ex_wrongmodifier, Ex::EXTRA.or(Ex::NEEDARG).or(Ex::NOTRLCOM), Ad::NoRange),
     cmd(c"bfirst", ex_brewind, Ex::RANGE.or(Ex::BANG).or(Ex::TRLBAR).or(Ex::CMDARG), Ad::Other),
@@ -635,8 +637,8 @@ pub(crate) static CMDNAMES: [CommandDefinition; 562] = [
 /// For each letter a-z, the index of the first command in `CMDNAMES`
 /// that starts with it.
 pub(crate) static CMDIDXS1: [uint16_t; 26] = [
-    0, 20, 43, 109, 133, 155, 171, 177, 185, 204, 206, 211, 274, 292, 309, 320, 361, 364, 386, 451,
-    496, 509, 527, 542, 551, 552,
+    0, 20, 45, 111, 135, 157, 173, 179, 187, 206, 208, 213, 276, 294, 311, 322, 363, 366, 388, 453,
+    498, 511, 529, 544, 553, 554,
 ];
 
 /// For each pair of letters, the offset from `CMDIDXS1` of the first
@@ -647,7 +649,7 @@ pub(crate) static CMDIDXS2: [[uint8_t; 26]; 26] = [
         0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 5, 6, 0, 0, 0, 7, 16, 0, 17, 0, 0, 0, 0, 0,
     ],
     [
-        2, 0, 0, 5, 6, 7, 0, 0, 0, 0, 0, 8, 9, 10, 11, 12, 0, 13, 0, 0, 0, 0, 22, 0, 0, 0,
+        2, 0, 5, 7, 8, 9, 0, 0, 0, 0, 0, 10, 11, 12, 13, 14, 0, 15, 0, 0, 0, 0, 24, 0, 0, 0,
     ],
     [
         3, 12, 16, 18, 20, 22, 25, 0, 0, 0, 0, 34, 38, 41, 47, 58, 60, 61, 0, 0, 62, 0, 65, 0, 0, 0,

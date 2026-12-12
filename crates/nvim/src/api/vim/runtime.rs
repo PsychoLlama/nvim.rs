@@ -115,6 +115,6 @@ pub fn nvim_set_current_dir(dir: ApiString) -> Result<(), Error> {
     // Cut at an interior NUL, as upstream's `char *` copy is.
     let dir = crate::cstr::owned(dir.as_cstr().to_bytes());
     api_try(|| {
-        let _ = change_dir(&dir, CD_SCOPE_GLOBAL);
+        let _ = change_dir(&dir, CdScope::Global);
     })
 }

@@ -12,16 +12,18 @@ use crate::cstr;
 use crate::fileio::IoFailed;
 use crate::memory::XString;
 use crate::path::MAXPATHL;
-use crate::types::{CD_SCOPE_GLOBAL, CD_SCOPE_INVALID, CD_SCOPE_TABPAGE, CD_SCOPE_WINDOW};
 use crate::winlayer::Buf;
 use std::ffi::CStr;
 
 /// Fire `DirChangedPre` (`pre`) or `DirChanged` for a move to `new_dir`.
 ///
-/// The autocommand pattern is the scope's name — `"global"`, `"tabpage"` or
-/// `"window"` — except for an automatic change, which is matched by `"auto"`.
-/// The same words go into `v:event.scope`, alongside the new directory under
-/// the key the event promises (`directory` before the move, `cwd` after).
+/// The autocommand pattern is the scope's name -- `"global"`, `"tabpage"`,
+/// `"window"` or `"buffer"` -- except for an automatic change, which is
+/// matched by `"auto"`. The scope's name also goes into `v:event.scope`,
+/// alongside the new directory under the key the event promises
+/// (`directory` before the move, `cwd` after). Nothing fires while
+/// autocommands are blocked: a context switch entering a buffer's `:bcd`
+/// directory is not a directory change anyone hears about.
 pub(crate) fn do_autocmd_dirchanged(new_dir: &CStr, scope: CdScope, cause: CdCause, pre: bool) {
     // A DirChanged autocommand that changes directory itself must not
     // fire this again.
@@ -32,24 +34,16 @@ pub(crate) fn do_autocmd_dirchanged(new_dir: &CStr, scope: CdScope, cause: CdCau
     } else {
         AutoEvent::DirChanged
     } as AutoEvent;
-    if RECURSIVE.get() || !has_event(event) {
+    if RECURSIVE.get() || !has_event(event) || is_autocmd_blocked() {
         return;
     }
     RECURSIVE.set(true);
 
-    let scope_name: &CStr = match scope {
-        CD_SCOPE_GLOBAL => c"global",
-        CD_SCOPE_TABPAGE => c"tabpage",
-        CD_SCOPE_WINDOW => c"window",
-        // "Should never happen." Any other value falls through upstream's
-        // switch, leaving the buffer it would have named unwritten.
-        CD_SCOPE_INVALID => std::process::abort(),
-        _ => c"",
-    };
+    let scope_name = scope.name();
     let pattern: &CStr = match cause {
-        CD_CAUSE_AUTO => c"auto",
-        CD_CAUSE_OTHER => std::process::abort(), // "Should never happen."
-        _ => scope_name,                         // manual, or following a window change
+        CdCause::Auto => c"auto",
+        CdCause::Other => std::process::abort(), // "Should never happen."
+        CdCause::Manual | CdCause::Window | CdCause::Buffer => scope_name,
     };
 
     let mut saved = SaveVEvent::default();
@@ -59,7 +53,7 @@ pub(crate) fn do_autocmd_dirchanged(new_dir: &CStr, scope: CdScope, cause: CdCau
     let _ = dict.edit().add_str(b"scope", Some(scope_name));
     let _ = dict.edit().add_bool(
         b"changed_window",
-        BoolVarValue::from(cause == CD_CAUSE_WINDOW),
+        BoolVarValue::from(cause == CdCause::Window),
     );
     dict.edit().set_keys_readonly();
 
@@ -91,15 +85,15 @@ pub(crate) fn vim_chdirfile(fname: &CStr, cause: CdCause) -> Result<(), IoFailed
         return Ok(()); // nothing to do
     }
 
-    let announce = cause != CD_CAUSE_OTHER;
+    let announce = cause != CdCause::Other;
     if announce {
-        do_autocmd_dirchanged(&dir, CD_SCOPE_WINDOW, cause, true);
+        do_autocmd_dirchanged(&dir, CdScope::Window, cause, true);
     }
     if os_chdir(&dir).is_err() {
         return Err(IoFailed);
     }
     if announce {
-        do_autocmd_dirchanged(&dir, CD_SCOPE_WINDOW, cause, false);
+        do_autocmd_dirchanged(&dir, CdScope::Window, cause, false);
     }
     Ok(())
 }

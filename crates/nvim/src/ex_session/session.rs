@@ -2,8 +2,8 @@
 //!
 //! [`makeopens`] writes, in this order: a preamble that sets
 //! `v:this_session` and fires `SessionLoadPre`, the session globals, a `:cd`,
-//! the buffer list as `badd` lines, the global argument list, the window and
-//! tab page layout, one [`put_view`](super::view::put_view) per window, and
+//! the buffer list as `badd` lines, the global argument list, the
+//! buffer-local directories, the window and tab page layout, one [`put_view`](super::view::put_view) per window, and
 //! an epilogue that undoes the temporary option changes the preamble made.
 //!
 //! Two things in there are subtle enough to be worth naming.
@@ -27,7 +27,7 @@
 use super::view::put_view;
 use super::{
     DID_LCD, SessionFile, SessionOpts, Written, ses_arglist, ses_do_win, ses_escape_fname,
-    ses_fname, ses_put_fname,
+    ses_fname, ses_get_fname, ses_put_fname,
 };
 use crate::arglist::ArgListId;
 use crate::buffer::first_wininfo_lnum;
@@ -99,6 +99,10 @@ pub(crate) fn makeopens(out: &mut SessionFile, dirnow: &XString) -> Written {
 
     let names = crate::arglist::arg_names(ArgListId::GLOBAL);
     ses_arglist(out, c"argglobal", &names, !opts.has(OPT_SSOP_FLAG_CURDIR))?;
+
+    if opts.has(OPT_SSOP_FLAG_CURDIR) {
+        put_buffer_dirs(out, only_save_windows)?;
+    }
 
     if opts.has(OPT_SSOP_FLAG_RESIZE) {
         out.write(format_args!(
@@ -199,6 +203,39 @@ fn put_buffer_list(out: &mut SessionFile, only_save_windows: bool) -> Written {
     Ok(())
 }
 
+/// The buffer-local working directories (`:bcd`), as one-shot `BufEnter`
+/// handlers: there is no point during a session load where every buffer
+/// has been entered, so each one's directory is applied when it first is --
+/// which may be after the load, for a buffer that stays hidden.
+fn put_buffer_dirs(out: &mut SessionFile, only_save_windows: bool) -> Written {
+    let opts = SessionOpts::Session;
+    for buf in buffers() {
+        let Some(localdir) = buf.read().b_localdir.clone() else {
+            continue;
+        };
+        if buf.read().name.is_unnamed()
+            || buf.b_p_bl() == 0
+            || (only_save_windows && buf.b_nwindows() == 0)
+            || (buf.b_help() && !opts.has(OPT_SSOP_FLAG_HELP))
+            || (buf_is_terminal(Some(buf)) && !opts.has(OPT_SSOP_FLAG_TERMINAL))
+        {
+            continue;
+        }
+        // `bufadd()` finds the buffer by its exact (literal) name.
+        let name = ses_get_fname(buf, opts).unwrap_or_default();
+        out.puts(c"lua vim.api.nvim_create_autocmd('BufEnter', { once = true, buffer = vim.fn.bufadd([==[")?;
+        out.put_bytes(name.as_cstr().to_bytes())?;
+        out.puts(c"]==]), callback = function() vim.cmd.bcd({ [==[")?;
+        out.put_bytes(localdir.as_bytes())?;
+        out.puts(c"]==], magic = { file = false, bar = false } }) end })")?;
+        out.eol()?;
+        // The working directory may change when a handler fires: names are
+        // written in full from here on.
+        DID_LCD.set(true);
+    }
+    Ok(())
+}
+
 /// The per-tab-page pass: the window layout, the sizes, and one
 /// [`put_view`] per window. When "tabpages" is not in 'sessionoptions' this
 /// does the current tab page only.
@@ -242,6 +279,21 @@ fn put_tabs(out: &mut SessionFile, restore_height_width: &mut bool) -> Written {
             tab = TabPage::current();
             (FIRSTWIN.get(), current_topframe())
         };
+
+        // The tab-local working directory goes before the windows and the
+        // buffers, so a window-local or buffer-local one can override it.
+        if opts.has(OPT_SSOP_FLAG_CURDIR)
+            && let Some(localdir) = own_dir(DirOwner::TabPage(tab))
+        {
+            if need_tabnext {
+                out.line(c"tabnext")?;
+            }
+            need_tabnext = false;
+            out.puts(c"tcd ")?;
+            ses_put_fname(out, localdir.as_cstr())?;
+            out.eol()?;
+            DID_LCD.set(true);
+        }
 
         // Before creating the layout, try loading one file: if that is
         // aborted we do not end up with a pile of useless windows. This
@@ -315,17 +367,6 @@ fn put_tabs(out: &mut SessionFile, restore_height_width: &mut bool) -> Written {
         }
         if nr > 1 {
             ses_winsizes(out, restore_size, tab)?;
-        }
-
-        // The tab-local working directory goes before the windows, so a
-        // window-local one can override it.
-        if opts.has(OPT_SSOP_FLAG_CURDIR)
-            && let Some(localdir) = own_dir(DirOwner::TabPage(tab))
-        {
-            out.puts(c"tcd ")?;
-            ses_put_fname(out, localdir.as_cstr())?;
-            out.eol()?;
-            DID_LCD.set(true);
         }
 
         // Each window's view.

@@ -57,7 +57,6 @@ use crate::memline::{SEA_DIALOG, SEA_NONE, SEA_QUIT, SEA_RECOVER, ml_delete};
 use crate::runtime::SID_MODELINE;
 use crate::runtime::defs::ETYPE_MODELINE;
 use crate::types::Handle;
-use crate::types::vim::CD_CAUSE_AUTO;
 use crate::winlayer::BufId;
 use core::ffi::{CStr, c_int};
 use core::ptr;

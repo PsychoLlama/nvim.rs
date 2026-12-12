@@ -4,20 +4,19 @@
 //!
 //! Everything here has a side effect the next builtin can see, which is why
 //! it is grouped: `f_chdir`/`f_getcwd`/`f_haslocaldir` are the
-//! window/tab/global scope ladder over the current directory, and the rest
-//! create, move, copy or remove files and directories.  `f_mkdir`'s `D`/`R`
-//! flags register a deferred cleanup with the calling function, so the effect
-//! can outlive the call.
+//! buffer/window/tab/global scope ladder over the current directory, and
+//! the rest create, move, copy or remove files and directories.  `f_mkdir`'s
+//! `D`/`R` flags register a deferred cleanup with the calling function, so
+//! the effect can outlive the call.
 //!
 //! # The scope ladder
 //!
-//! `getcwd()` and `haslocaldir()` take the same `[{win} [, {tab}]]` and
-//! upstream carries two byte-identical copies of the walk that reads them.
-//! [`Scope`] is that walk, once: it resolves the arguments to a rung of the
-//! ladder plus the window and tabpage they name, and reports E474/E5000/
-//! E5001/E5002 itself.  The one difference between the two builtins -- that
+//! `getcwd()` and `haslocaldir()` take the same `[{win} [, {tab} [, {buf}]]]`.
+//! [`Scope`] resolves them to a rung of the ladder plus the window, tab page
+//! and buffer they name, and reports E474/E5000/E5001/E5002/E5006/E5007
+//! itself.  The one difference between the two builtins -- that
 //! `haslocaldir()` defaults to window scope when nothing was asked for -- is
-//! its `default_to_window` argument.
+//! its `default` argument.
 //!
 //! Original: `src/nvim/eval/fs.c`, Vim/Neovim, Vim license.
 
@@ -35,20 +34,17 @@ use crate::fileio::{delete_recursive, rename_file, temp_name, vim_copyfile};
 use crate::memory::ThinCString;
 use crate::message::{E_INVARG, emsg};
 use crate::message_fmt::{msg_cstr, msg_cstr_opt};
-use crate::narrow::{len_as_int, number_as_int};
+use crate::narrow::number_as_int;
 use crate::os::cshim::gettext;
 use crate::os::fs::{S_IFLNK, S_IFMT, S_IFREG};
 use crate::os::fs::{current_dir, link_info, mkdir_recurse, os_remove, os_rmdir};
 use crate::path::MAXPATHL;
 use crate::path::{full_name_save, tail_index};
 use crate::semsg;
-use crate::types::{
-    CD_SCOPE_GLOBAL, CD_SCOPE_INVALID, CD_SCOPE_TABPAGE, CD_SCOPE_WINDOW, CdScope, Failed, TypVal,
-    VAR_NUMBER, VAR_STRING, VarNumber,
-};
+use crate::types::{CdScope, Failed, Handle, TypVal, VAR_NUMBER, VAR_STRING, VarNumber};
 use crate::window::find_tabpage;
-use crate::window::{DirOwner, own_dir};
-use crate::winlayer::{TabPage, Win};
+use crate::window::{DirOwner, has_own_dir, own_dir};
+use crate::winlayer::{Buf, TabPage, Win, buffer};
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
@@ -80,16 +76,6 @@ fn path_arg<'a>(args: &'a [TypVal], i: usize, buf: &'a mut NumBuf) -> &'a CStr {
     str_arg_chk(args, i, buf).unwrap_or(c"")
 }
 
-/// Whether the window has a directory of its own.
-fn win_has_localdir(win: Win) -> bool {
-    win.read().w_localdir.is_some()
-}
-
-/// Whether the tabpage has a directory of its own.
-fn tab_has_localdir(tabpage: TabPage) -> bool {
-    tabpage.has_localdir()
-}
-
 /// The window argument 0 names within `tabpage`, or NULL when there is none.
 fn find_win(args: &[TypVal], tabpage: Option<TabPage>) -> Option<Win> {
     find_win_by_nr(&args[0], tabpage)
@@ -108,86 +94,107 @@ fn err0(msg: &'static CStr) {
 // The scope ladder
 // ---------------------------------------------------------------------
 
-/// Which rung of the window/tabpage/global ladder the arguments name, and
-/// the objects they name it on.
+/// Which scope the `[{winnr} [, {tabnr} [, {bufnr}]]]` arguments of
+/// `getcwd()`/`haslocaldir()` name, and the objects they name it on. In an
+/// argument `0` means the current object and `-1` skips the scope (asks for
+/// the next broader one). The argument order is not the `CdScope` order.
 #[derive(Debug)]
 struct Scope {
-    /// The narrowest scope asked for, or [`CD_SCOPE_INVALID`] for none.
-    scope: CdScope,
-    /// The `{win}` and `{tab}` numbers, indexed by their `CdScope`: -1 skips
-    /// the scope and moves the answer one rung up, 0 means the current
-    /// object, and a positive number names one.
-    number: [c_int; 2],
-    /// The tab page and window the numbers name, found while reading the
-    /// arguments and used before anything else runs.
-    tp: Option<TabPage>,
-    win: Option<Win>,
+    /// The narrowest scope asked for; `None` when nothing was.
+    scope: Option<CdScope>,
+    win: Win,
+    tp: TabPage,
+    buf: Buf,
 }
 
 impl Scope {
-    /// The scope the arguments name; a refusal has been said.
-    fn read(args: &[TypVal], default_to_window: bool) -> Result<Self, Failed> {
-        let (win_i, tab_i) = (CD_SCOPE_WINDOW as usize, CD_SCOPE_TABPAGE as usize);
-        let mut s = Self {
-            scope: CD_SCOPE_INVALID,
-            number: [0, 0],
-            tp: TabPage::current_or_none(),
-            win: Win::current_or_none(),
+    /// The scope the arguments name, `default` when there are none; a
+    /// refusal has been said.
+    fn read(args: &[TypVal], default: Option<CdScope>) -> Result<Self, Failed> {
+        const WIN_ARG: usize = 0;
+        const TAB_ARG: usize = 1;
+        const BUF_ARG: usize = 2;
+        let mut argv: [c_int; 3] = [0, 0, 0];
+        let argc = args.len().min(3);
+        for (i, arg) in args.iter().take(argc).enumerate() {
+            if arg.v_type() != VAR_NUMBER {
+                err0(E_INVARG);
+                return Err(Failed);
+            }
+            argv[i] = number_as_int(number_of(arg));
+            // It is an error for a scope number to be less than -1.
+            if argv[i] < -1 {
+                err0(E_INVARG);
+                return Err(Failed);
+            }
+        }
+
+        // An argument may only be -1 if all the ones before it are -1:
+        // `(2, 3, -1)` is an error.
+        let mut explicit_scope = false;
+        for &n in &argv[..argc] {
+            explicit_scope = explicit_scope || n >= 0;
+            if explicit_scope && n < 0 {
+                err0(c"E5001: Argument cannot be -1 if preceding argument is >= 0.");
+                return Err(Failed);
+            }
+        }
+
+        // The narrowest scope asked for. With X >= 0:
+        let scope = match argc {
+            0 => default,
+            // (X), (-1)
+            1 if argv[WIN_ARG] >= 0 => Some(CdScope::Window),
+            1 => Some(CdScope::Tabpage),
+            // (X, ...), (-1, X), (-1, -1)
+            2 if argv[WIN_ARG] >= 0 => Some(CdScope::Window),
+            2 if argv[TAB_ARG] >= 0 => Some(CdScope::Tabpage),
+            2 => Some(CdScope::Global),
+            // (-1, -1, X), (-1, -1, -1)
+            _ if argv[BUF_ARG] >= 0 => Some(CdScope::Buffer),
+            _ => Some(CdScope::Global),
         };
 
-        // Preconditions and scope extraction together.
-        for i in win_i..=tab_i {
-            // With no argument there are no more scopes after it.
-            if args.len() <= i {
-                break;
-            }
-            if !args.get(i).is_some_and(|arg| arg.v_type() == VAR_NUMBER) {
-                err0(E_INVARG);
+        let mut buf = Buf::current();
+        if scope == Some(CdScope::Buffer) {
+            if argv[WIN_ARG] >= 0 || argv[TAB_ARG] >= 0 {
+                err0(c"E5006: Window and tab scope must be -1 when using buffer scope");
                 return Err(Failed);
             }
-            s.number[i] = number_as_int(number_of(&args[i]));
-            // It is an error for a scope number to be less than -1.
-            if s.number[i] < -1 {
-                err0(E_INVARG);
-                return Err(Failed);
-            }
-            // Use the narrowest scope the caller asked for.
-            if s.number[i] >= 0 && s.scope == CD_SCOPE_INVALID {
-                s.scope = len_as_int(i);
-            } else if s.number[i] < 0 {
-                s.scope = len_as_int(i) + 1;
+            if argv[BUF_ARG] > 0 {
+                let Some(found) = buffer(Handle::new(argv[BUF_ARG])) else {
+                    err0(c"E5007: Cannot find buffer number.");
+                    return Err(Failed);
+                };
+                buf = found;
             }
         }
 
-        // Called without any arguments, `haslocaldir()` means window scope.
-        if default_to_window && s.scope == CD_SCOPE_INVALID {
-            s.scope = CD_SCOPE_WINDOW;
-        }
-
-        // Find the tabpage by number.
-        if s.number[tab_i] > 0 {
-            s.tp = find_tabpage(s.number[tab_i]);
-            if s.tp.is_none() {
+        // Find the tab page by number.
+        let mut tp = TabPage::current();
+        if argv[TAB_ARG] > 0 {
+            let Some(found) = find_tabpage(argv[TAB_ARG]) else {
                 err0(c"E5000: Cannot find tab number.");
                 return Err(Failed);
-            }
+            };
+            tp = found;
         }
 
-        // And the window in `tp` by number.
-        if s.number[win_i] >= 0 {
-            if s.number[tab_i] < 0 {
-                err0(c"E5001: Higher scope cannot be -1 if lower scope is >= 0.");
+        // And the window in it by number.
+        let mut win = Win::current();
+        if argv[WIN_ARG] > 0 {
+            let Some(found) = find_win(args, Some(tp)) else {
+                err0(c"E5002: Cannot find window number.");
                 return Err(Failed);
-            }
-            if s.number[win_i] > 0 {
-                s.win = find_win(args, s.tp);
-                if s.win.is_none() {
-                    err0(c"E5002: Cannot find window number.");
-                    return Err(Failed);
-                }
-            }
+            };
+            win = found;
         }
-        Ok(s)
+        Ok(Self {
+            scope,
+            win,
+            tp,
+            buf,
+        })
     }
 }
 
@@ -200,11 +207,15 @@ fn number_of(tv: &TypVal) -> VarNumber {
 // The builtins
 // ---------------------------------------------------------------------
 
-/// `chdir({dir})`: change directory in the narrowest scope that is already
-/// local, answering the directory that was current before.
+/// `chdir({dir} [, {scope}])`: change directory in the given scope, or in
+/// the narrowest one that is already local, answering the directory that
+/// was current before.
 pub fn f_chdir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     result.write_string(None);
+    if secure() {
+        return;
+    }
     if args[0].v_type() != VAR_STRING {
         // Returning an empty string means it failed.  No error message, for
         // historic reasons.
@@ -217,24 +228,31 @@ pub fn f_chdir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
         result.write_string(Some(ThinCString::from(cwd)));
     }
 
-    let mut scope = CD_SCOPE_GLOBAL;
-    if args.len() > 1 {
+    let scope = if args.len() > 1 {
         let s = str_arg(args, 1, &mut numbuf);
-        scope = match s.to_bytes() {
-            b"global" => CD_SCOPE_GLOBAL,
-            b"tabpage" => CD_SCOPE_TABPAGE,
-            b"window" => CD_SCOPE_WINDOW,
-            _ => {
-                let (arg0, value) = ("scope", msg_cstr(s));
-                semsg!("E475: Invalid value for argument {arg0}: {value}");
-                return;
-            }
+        let named = [
+            CdScope::Global,
+            CdScope::Tabpage,
+            CdScope::Window,
+            CdScope::Buffer,
+        ]
+        .into_iter()
+        .find(|scope| scope.name() == s);
+        let Some(scope) = named else {
+            let (arg0, value) = ("scope", msg_cstr(s));
+            semsg!("E475: Invalid value for argument {arg0}: {value}");
+            return;
         };
-    } else if win_has_localdir(Win::current()) {
-        scope = CD_SCOPE_WINDOW;
-    } else if tab_has_localdir(TabPage::current()) {
-        scope = CD_SCOPE_TABPAGE;
-    }
+        scope
+    } else if has_own_dir(DirOwner::Buffer(Buf::current())) {
+        CdScope::Buffer
+    } else if has_own_dir(DirOwner::Window(Win::current())) {
+        CdScope::Window
+    } else if has_own_dir(DirOwner::TabPage(TabPage::current())) {
+        CdScope::Tabpage
+    } else {
+        CdScope::Global
+    };
 
     // A copy: the DirChangedPre autocommand runs while the name is read.
     let dir = args[0].string_ref().map(|dir| CString::from(dir.as_cstr()));
@@ -299,27 +317,31 @@ pub fn f_filecopy(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     }
 }
 
-/// `getcwd([{win} [, {tab}]])`: the working directory of the scope the
-/// arguments name, always as a string.
+/// `getcwd([{win} [, {tab} [, {buf}]]])`: the working directory of the
+/// scope the arguments name, always as a string. Without arguments, the
+/// effective one: the process's.
 pub fn f_getcwd(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     result.write_string(None);
-    let Ok(s) = Scope::read(args, false) else {
+    let Ok(s) = Scope::read(args, None) else {
         return;
     };
 
-    // The narrowest local directory that is actually set, entered at the
-    // rung the scope names and falling one rung at a time: the window's,
-    // then its tabpage's, then the global one, and finally the OS's own.
+    // The local directory of the scope asked for, falling one rung at a
+    // time when it has none: the window's, then its tab page's, then the
+    // global one, and finally the OS's own. A buffer belongs to no
+    // particular window or tab page, so its rung falls straight to the
+    // global one.
     let mut dir = None;
-    if s.scope == CD_SCOPE_WINDOW {
-        let win = s.win.expect("a window scope names a window");
-        dir = own_dir(DirOwner::Window(win));
+    if s.scope == Some(CdScope::Window) {
+        dir = own_dir(DirOwner::Window(s.win));
     }
-    if dir.is_none() && (CD_SCOPE_WINDOW..=CD_SCOPE_TABPAGE).contains(&s.scope) {
-        let tp = s.tp.expect("a tab page scope names a tab page");
-        dir = own_dir(DirOwner::TabPage(tp));
+    if dir.is_none() && matches!(s.scope, Some(CdScope::Window | CdScope::Tabpage)) {
+        dir = own_dir(DirOwner::TabPage(s.tp));
     }
-    if dir.is_none() && (CD_SCOPE_WINDOW..=CD_SCOPE_GLOBAL).contains(&s.scope) {
+    if dir.is_none() && s.scope == Some(CdScope::Buffer) {
+        dir = own_dir(DirOwner::Buffer(s.buf));
+    }
+    if dir.is_none() && s.scope.is_some() {
         // `globaldir` is not always set.
         dir = own_dir(DirOwner::Global);
     }
@@ -331,27 +353,23 @@ pub fn f_getcwd(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     result.write_string(Some(ThinCString::from_vec(cwd)));
 }
 
-/// `haslocaldir([{win} [, {tab}]])`: whether the scope the arguments name
-/// has a directory of its own.
+/// `haslocaldir([{win} [, {tab} [, {buf}]]])`: whether the scope the
+/// arguments name has a directory of its own. Without arguments, the
+/// current window's.
 pub fn f_haslocaldir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     result.write_number(0 as VarNumber);
-    let Ok(s) = Scope::read(args, true) else {
+    let Ok(s) = Scope::read(args, Some(CdScope::Window)) else {
         return;
     };
 
     result.write_number(match s.scope {
-        CD_SCOPE_WINDOW => {
-            let win = s.win.expect("a window scope names a window");
-            VarNumber::from(win_has_localdir(win))
-        }
-        CD_SCOPE_TABPAGE => {
-            let tp = s.tp.expect("a tab page scope names a tab page");
-            VarNumber::from(tab_has_localdir(tp))
-        }
-        // We should never get here: the read above defaulted it.
-        CD_SCOPE_INVALID => std::process::abort(),
+        Some(CdScope::Window) => VarNumber::from(has_own_dir(DirOwner::Window(s.win))),
+        Some(CdScope::Buffer) => VarNumber::from(has_own_dir(DirOwner::Buffer(s.buf))),
+        Some(CdScope::Tabpage) => VarNumber::from(has_own_dir(DirOwner::TabPage(s.tp))),
         // The global scope never has a local directory.
-        _ => 0 as VarNumber,
+        Some(CdScope::Global) => 0 as VarNumber,
+        // We should never get here: the read above defaulted it.
+        None => std::process::abort(),
     });
 }
 

@@ -3,7 +3,7 @@
 //!
 //! [`enter_ext`] is the one that actually changes `curwin`: it fires
 //! `WinLeave`/`BufLeave` and `WinEnter`/`BufEnter`, syncs undo, updates the
-//! window-local directory ([`win_fix_current_dir`]) and revalidates the
+//! working directory ([`update_cwd`]) and revalidates the
 //! cursor -- and every one of those may close the window it was entering.
 //! [`win_vert_neighbor`] and [`win_horz_neighbor`] answer which window lies
 //! in a given direction, and the `buf_jump_open_*` pair finds a window
@@ -16,7 +16,7 @@
 use crate::autocmd::defs::AutoEvent;
 use crate::buffer::BCO_ENTER;
 use crate::buffer::BCO_NOHELP;
-use crate::memory::XString;
+use crate::memory::{ThinCString, XString};
 use crate::narrow::number_as_int;
 use crate::winlayer::WinId;
 use crate::winlayer::prev_window;
@@ -42,7 +42,7 @@ use crate::os::state::{GLOBALDIR, LAST_CHDIR_REASON};
 use crate::path::pathcmp;
 use crate::state::mode::RESTART_EDIT;
 use crate::state::{MODE_CMDLINE, MODE_NORMAL, MODE_TERMINAL, get_real_state, virtual_active};
-use crate::types::{CD_SCOPE_GLOBAL, CD_SCOPE_TABPAGE, CD_SCOPE_WINDOW, CdScope, OptInt};
+use crate::types::{CdCause, CdScope, OptInt};
 use crate::undo::u_sync;
 use crate::winlayer::graph::PREVWIN;
 use crate::winlayer::{first_window, frames, tabs, windows_in_tab};
@@ -326,7 +326,7 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
         let state = get_real_state();
         fix_cursor(state & (MODE_NORMAL | MODE_CMDLINE | MODE_TERMINAL) != 0);
     }
-    fix_current_dir();
+    update_cwd(CdCause::Window);
     enter_window(Win::current());
 
     // Careful: autocommands may close the window and make `window` invalid.
@@ -386,13 +386,10 @@ fn current_prevwin() -> Option<Win> {
     prev_window()
 }
 
-pub fn win_fix_current_dir() {
-    fix_current_dir();
-}
-
 /// Whose own directory [`own_dir`] reads and [`set_own_dir`] writes.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum DirOwner {
+    Buffer(Buf),
     Window(Win),
     TabPage(TabPage),
     /// What the global directory was before a local one was set.
@@ -403,6 +400,11 @@ pub(crate) enum DirOwner {
 /// none.
 pub(crate) fn own_dir(owner: DirOwner) -> Option<XString> {
     match owner {
+        DirOwner::Buffer(buffer) => buffer
+            .read()
+            .b_localdir
+            .as_ref()
+            .map(|dir| XString::from_cstr(dir.as_cstr())),
         DirOwner::Window(window) => window.read().w_localdir.clone(),
         DirOwner::TabPage(tabpage) => tabpage.read().tp_localdir.clone(),
         DirOwner::Global => GLOBALDIR.with(Clone::clone),
@@ -412,6 +414,7 @@ pub(crate) fn own_dir(owner: DirOwner) -> Option<XString> {
 /// Whether `owner` has a directory of its own.
 pub(crate) fn has_own_dir(owner: DirOwner) -> bool {
     match owner {
+        DirOwner::Buffer(buffer) => buffer.read().b_localdir.is_some(),
         DirOwner::Window(window) => window.read().w_localdir.is_some(),
         DirOwner::TabPage(tabpage) => tabpage.has_localdir(),
         DirOwner::Global => GLOBALDIR.with(Option::is_some),
@@ -421,6 +424,7 @@ pub(crate) fn has_own_dir(owner: DirOwner) -> bool {
 /// Replace the directory `owner` has of its own, releasing the old one.
 pub(crate) fn set_own_dir(owner: DirOwner, dir: Option<XString>) {
     match owner {
+        DirOwner::Buffer(buffer) => buffer.edit().b_localdir = dir.map(ThinCString::from),
         DirOwner::Window(window) => window.edit().w_localdir = dir,
         DirOwner::TabPage(tabpage) => tabpage.edit().tp_localdir = dir,
         DirOwner::Global => GLOBALDIR.set(dir),
@@ -430,6 +434,11 @@ pub(crate) fn set_own_dir(owner: DirOwner, dir: Option<XString>) {
 /// A copy of the directory `:cd -` goes back to at `scope`'s owner.
 pub(crate) fn prev_dir_of(owner: DirOwner) -> Option<XString> {
     match owner {
+        DirOwner::Buffer(buffer) => buffer
+            .read()
+            .b_prevdir
+            .as_ref()
+            .map(|dir| XString::from_cstr(dir.as_cstr())),
         DirOwner::Window(window) => window.read().w_prevdir.clone(),
         DirOwner::TabPage(tabpage) => tabpage.read().tp_prevdir.clone(),
         DirOwner::Global => crate::ex_docmd::global_prev_dir(),
@@ -439,43 +448,43 @@ pub(crate) fn prev_dir_of(owner: DirOwner) -> Option<XString> {
 /// Replace the directory `:cd -` goes back to, releasing the old one.
 pub(crate) fn set_prev_dir(owner: DirOwner, dir: Option<XString>) {
     match owner {
+        DirOwner::Buffer(buffer) => buffer.edit().b_prevdir = dir.map(ThinCString::from),
         DirOwner::Window(window) => window.edit().w_prevdir = dir,
         DirOwner::TabPage(tabpage) => tabpage.edit().tp_prevdir = dir,
         DirOwner::Global => crate::ex_docmd::set_global_prev_dir(dir),
     }
 }
 
-/// Change directory after another window became the current one.
-///
-/// The new directory is the window's own, or its tab page's, or -- when it has
-/// neither -- the global one saved when the first local directory was entered.
-fn fix_current_dir() {
-    // The new directory is the window's own, the tab page's, or none. A copy:
-    // the directory-change autocommands below may replace either.
-    let window_dir = Win::current().read().w_localdir.clone();
-    let has_window_dir = window_dir.is_some();
-    let new_dir = window_dir.or_else(|| TabPage::current().read().tp_localdir.clone());
+/// Apply the effective working directory of the current window: its
+/// buffer's own (`:bcd`), else the window's (`:lcd`), else its tab page's
+/// (`:tcd`), else the global one saved when the first local directory was
+/// entered. Called after `curbuf`/`curwin` changed; `cause` is what
+/// `DirChanged` reports.
+pub(crate) fn update_cwd(cause: CdCause) {
+    // A copy: the directory-change autocommands below may replace it.
+    let local = [
+        (CdScope::Buffer, DirOwner::Buffer(Buf::current())),
+        (CdScope::Window, DirOwner::Window(Win::current())),
+        (CdScope::Tabpage, DirOwner::TabPage(TabPage::current())),
+    ]
+    .into_iter()
+    .find_map(|(scope, owner)| own_dir(owner).map(|dir| (scope, dir)));
     // What `os_dirname` leaves when it fails is not a directory: the empty
     // string stands for "unknown", as the NUL upstream wrote did.
     let cwd = current_dir().unwrap_or_default();
 
-    if let Some(new_dir) = new_dir {
-        // Window or tab page has a local directory: save the current one as
-        // global (unless that was done already) and change to the local one.
+    if let Some((scope, new_dir)) = local {
+        // A local directory applies: save the current one as global (unless
+        // that was done already) and change to the local one.
         if GLOBALDIR.with(Option::is_none) && !cwd.is_empty() {
             GLOBALDIR.set(Some(cwd.clone()));
         }
-        let scope = if has_window_dir {
-            CD_SCOPE_WINDOW
-        } else {
-            CD_SCOPE_TABPAGE
-        };
-        chdir_to(new_dir.as_cstr(), scope as CdScope, cwd.as_cstr());
+        chdir_to(new_dir.as_cstr(), scope, cause, cwd.as_cstr());
     } else if let Some(global) = GLOBALDIR.with(Clone::clone) {
-        // The window has no local directory and we are not in the global one:
-        // change back to it. The global one is only forgotten afterwards, as
-        // upstream frees it after the directory-change autocommands.
-        chdir_to(global.as_cstr(), CD_SCOPE_GLOBAL, cwd.as_cstr());
+        // No local directory, and we are not in the global one: change back
+        // to it. It is only forgotten afterwards, as upstream frees it after
+        // the directory-change autocommands.
+        chdir_to(global.as_cstr(), CdScope::Global, cause, cwd.as_cstr());
         GLOBALDIR.set(None);
     } else {
         return;
@@ -486,14 +495,14 @@ fn fix_current_dir() {
 
 /// `chdir()` to `dir`, firing `DirChangedPre` and `DirChanged` around it when
 /// it actually differs from `cwd` and `'autochdir'` is off.
-fn chdir_to(dir: &CStr, scope: CdScope, cwd: &CStr) {
+fn chdir_to(dir: &CStr, scope: CdScope, cause: CdCause, cwd: &CStr) {
     let differs = pathcmp(dir.to_bytes(), cwd.to_bytes(), None) != 0;
     let announce = !p_acd() && differs;
     if announce {
-        do_autocmd_dirchanged(dir, scope, CD_CAUSE_WINDOW, true);
+        do_autocmd_dirchanged(dir, scope, cause, true);
     }
     if os_chdir(dir).is_ok() && announce {
-        do_autocmd_dirchanged(dir, scope, CD_CAUSE_WINDOW, false);
+        do_autocmd_dirchanged(dir, scope, cause, false);
     }
 }
 

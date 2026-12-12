@@ -105,9 +105,9 @@ use crate::terminal::{
 };
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use crate::types::{
-    ApiDict, ApiString, Array, Boolean, BufferHandle, CD_SCOPE_GLOBAL, ERROR_TYPE_VALIDATION,
-    Error, Float, Handle, Integer, LineNr, LuaRef, Object, ScreenChar, ScriptId, TabpageHandle,
-    VarNumber, Vv, WindowHandle,
+    ApiDict, ApiString, Array, Boolean, BufferHandle, CdScope, ERROR_TYPE_VALIDATION, Error, Float,
+    Handle, Integer, LineNr, LuaRef, Object, ScreenChar, ScriptId, TabpageHandle, VarNumber, Vv,
+    WindowHandle,
 };
 use crate::ui::state::COLUMNS;
 use crate::ui::{ui_array, ui_call_screenshot, ui_flush};

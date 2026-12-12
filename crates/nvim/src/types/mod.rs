@@ -65,8 +65,5 @@ pub use self::typval::{
     VarLock, VarNumber, VarType, VarTypeCode,
 };
 pub(crate) use self::typval::{FuncBody, FuncProfile};
-pub use self::vim::{
-    CD_SCOPE_GLOBAL, CD_SCOPE_INVALID, CD_SCOPE_TABPAGE, CD_SCOPE_WINDOW, CdCause, CdScope,
-    Direction, Failed,
-};
+pub use self::vim::{CdCause, CdScope, Direction, Failed};
 pub use self::window::{Frame, Tabpage, WLine, WinInfo, WinOpt, Window};

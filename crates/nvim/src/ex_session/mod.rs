@@ -201,7 +201,7 @@ impl Write for SessionFile {
 /// The short name is only usable when the working directory at the moment
 /// the session is sourced is known -- so not for a view, not under 'acd',
 /// and not once a `:lcd` has been written.
-fn ses_get_fname(buffer: Buf, opts: SessionOpts) -> Option<XString> {
+pub(super) fn ses_get_fname(buffer: Buf, opts: SessionOpts) -> Option<XString> {
     let held = buffer.read();
     let short = held.name.short();
     let name = if short.is_some()
@@ -523,7 +523,7 @@ fn write_session(out: &mut SessionFile, fname: &CStr) -> Written {
     let to_sesdir = known && SSOP_FLAGS.get() & OPT_SSOP_FLAG_SESDIR != 0;
     let to_globaldir = known && SSOP_FLAGS.get() & OPT_SSOP_FLAG_CURDIR != 0 && globaldir.is_some();
     if to_sesdir {
-        if vim_chdirfile(fname, crate::types::vim::CD_CAUSE_OTHER).is_ok() {
+        if vim_chdirfile(fname, crate::types::CdCause::Other).is_ok() {
             shorten_fnames(true);
         }
     } else if to_globaldir

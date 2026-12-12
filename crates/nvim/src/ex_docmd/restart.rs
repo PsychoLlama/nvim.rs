@@ -10,12 +10,13 @@ use crate::channel::open::JobOptions;
 use crate::eval::funcs::create_environment;
 use crate::eval::typval::tv_dict_alloc;
 use crate::lua::executor::nlua_call_excmd;
-use crate::memory::ThinCString;
+use crate::memory::{ThinCString, XString};
 use crate::message::emsg;
 use crate::message_fmt::{msg_bytes, msg_cstr};
 use crate::msgpack_rpc::channel::rpc_call_with;
 use crate::narrow::as_index;
 use crate::os::env::ENV_STARTREASON;
+use crate::os::state::GLOBALDIR;
 use crate::shell::Argv;
 use crate::types::TypVal;
 use core::ffi::CStr;
@@ -213,9 +214,15 @@ fn restart_server(excmd: &mut ExArg) {
     let _ = env.edit().add_str(ENV_STARTREASON.to_bytes(), Some(reason));
     // `v:argv` names at least the program; an empty one starts nothing, as
     // a vector with no program cannot.
+    // The new server starts in this one's global directory, not in
+    // whatever local one (`:lcd`, `:tcd`, `:bcd`) is in effect now: it would
+    // take that for its global one. `None`, the process's own directory,
+    // when no local one is in effect.
+    let globaldir = GLOBALDIR.with(Clone::clone);
     let channel = (!words.is_empty())
         .then(|| {
             let options = JobOptions {
+                cwd: globaldir.as_ref().map(XString::as_cstr),
                 exepath: Some(exepath.as_cstr()),
                 on_stdout: blank_reader(),
                 on_stderr: on_err,

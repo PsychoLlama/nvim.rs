@@ -1,9 +1,11 @@
 //! The working directory, and 'findfunc' — the callback `:find` and `gf`
 //! resolve a name through.
 //!
-//! A directory is remembered at three scopes (window, tab page, global),
-//! and `:cd -` goes back to the previous one *at that scope*. `post_chdir`
-//! is what keeps the three in step after any of them changes.
+//! A directory is remembered at four scopes (buffer, window, tab page,
+//! global), and `:cd -` goes back to the previous one *at that scope*.
+//! `post_chdir` is what keeps them in step after any of them changes. The
+//! buffer's own directory (`:bcd`) wins over the others, and only `:bcd`
+//! replaces it.
 #![forbid(unsafe_code)]
 
 use crate::context::ctx_did_chdir;
@@ -15,14 +17,15 @@ use crate::memory::{ThinCString, XString};
 use crate::message::{emsg, msg};
 use crate::os::cshim::gettext;
 use crate::os::fs::current_dir;
+use crate::os::fs::os_chdir;
 use crate::path::pathcmp;
 use crate::semsg;
 use crate::smsg;
 use crate::types::CmdIdx;
-use crate::types::vim::CD_CAUSE_MANUAL;
-use crate::window::{DirOwner, has_own_dir, prev_dir_of, set_own_dir, set_prev_dir};
-use crate::winlayer::TabPage;
-use crate::winlayer::Win;
+use crate::window::{
+    DirOwner, has_own_dir, own_dir, prev_dir_of, set_own_dir, set_prev_dir, update_cwd,
+};
+use crate::winlayer::{Buf, TabPage, Win};
 use core::ffi::CStr;
 use core::ffi::{c_int, c_uint};
 
@@ -50,9 +53,8 @@ use crate::options::OPT_FINDFUNC;
 
 use crate::option::defs::CpoFlag;
 use crate::types::{
-    BOOL_VAR_FALSE, BOOL_VAR_TRUE, BoolVarValue, CD_SCOPE_GLOBAL, CD_SCOPE_TABPAGE,
-    CD_SCOPE_WINDOW, CdScope, ExArg, Failed, OptInt, ScriptCtx, TypVal, VAR_LIST, VAR_STRING,
-    VAR_UNKNOWN,
+    BOOL_VAR_FALSE, BOOL_VAR_TRUE, BoolVarValue, CdCause, CdScope, ExArg, Failed, OptInt,
+    ScriptCtx, TypVal, VAR_LIST, VAR_STRING, VAR_UNKNOWN,
 };
 
 /// Call 'findfunc' with the pattern, and answer the List it returned.
@@ -154,26 +156,34 @@ pub(crate) fn set_global_prev_dir(dir: Option<XString>) {
 
 /// Who keeps the directory at `scope`.
 fn owner_of(scope: CdScope) -> DirOwner {
-    match scope as c_int {
-        s if s == CD_SCOPE_TABPAGE as c_int => DirOwner::TabPage(TabPage::current()),
-        s if s == CD_SCOPE_WINDOW as c_int => DirOwner::Window(Win::current()),
-        _ => DirOwner::Global,
+    match scope {
+        CdScope::Buffer => DirOwner::Buffer(Buf::current()),
+        CdScope::Window => DirOwner::Window(Win::current()),
+        CdScope::Tabpage => DirOwner::TabPage(TabPage::current()),
+        CdScope::Global => DirOwner::Global,
     }
 }
 
 /// Record the directory just changed to at `scope`, and drop the
-/// narrower scopes' overrides.
+/// overrides it replaces.
 ///
-/// A window-local or tab-local directory that is still set would win over
-/// the change that has just happened, so both are cleared. `globaldir`
-/// remembers what the global directory was, so that leaving a local
-/// directory can go back to it.
+/// `:cd` clears the window-local and tab-local directories, `:tcd` the
+/// window-local one, so the change that has just happened applies; only
+/// `:bcd` replaces a buffer-local directory -- nothing else clears it.
+/// `globaldir` remembers what the global directory was, so that leaving a
+/// local directory can go back to it.
 pub(crate) fn post_chdir(scope: CdScope, trigger_dirchanged: bool) {
-    set_own_dir(DirOwner::Window(Win::current()), None);
-    if scope as c_int >= CD_SCOPE_TABPAGE as c_int {
+    if scope == CdScope::Buffer {
+        set_own_dir(DirOwner::Buffer(Buf::current()), None);
+    }
+    if scope >= CdScope::Window {
+        set_own_dir(DirOwner::Window(Win::current()), None);
+    }
+    if scope >= CdScope::Tabpage {
         set_own_dir(DirOwner::TabPage(TabPage::current()), None);
     }
-    if (scope as c_int) < CD_SCOPE_GLOBAL as c_int
+    // Still in the global directory: it is the one before this change.
+    if scope < CdScope::Global
         && !has_own_dir(DirOwner::Global)
         && let Some(pdir) = prev_dir_of(owner_of(scope))
     {
@@ -183,34 +193,33 @@ pub(crate) fn post_chdir(scope: CdScope, trigger_dirchanged: bool) {
     let Some(cwd) = current_dir() else {
         return;
     };
-    match scope as c_int {
-        s if s == CD_SCOPE_GLOBAL as c_int => {
+    match scope {
+        CdScope::Global => {
             // The global directory *is* the process's now, so there is
-            // nothing left to remember.
-            set_own_dir(DirOwner::Global, None);
+            // nothing left to remember -- unless a buffer-local directory
+            // is in effect, which the caller enters next.
+            let global = has_own_dir(DirOwner::Buffer(Buf::current())).then(|| cwd.clone());
+            set_own_dir(DirOwner::Global, global);
         }
-        s if s == CD_SCOPE_TABPAGE as c_int => {
-            set_own_dir(DirOwner::TabPage(TabPage::current()), Some(cwd.clone()));
-        }
-        s if s == CD_SCOPE_WINDOW as c_int => {
-            set_own_dir(DirOwner::Window(Win::current()), Some(cwd.clone()));
-        }
-        // `CD_SCOPE_INVALID`. Upstream aborts here; so does this.
-        _ => unreachable!("post_chdir with an invalid scope"),
+        local => set_own_dir(owner_of(local), Some(cwd.clone())),
     }
     LAST_CHDIR_REASON.set(None);
     shorten_fnames(!cpo_has(CpoFlag::NOSYMLINKS));
     if trigger_dirchanged {
-        do_autocmd_dirchanged(cwd.as_cstr(), scope, CD_CAUSE_MANUAL, false);
+        do_autocmd_dirchanged(cwd.as_cstr(), scope, CdCause::Manual, false);
     }
 }
 
-/// Change directory at `scope` to `new_dir`, remembering where we came
-/// from.
+/// An explicit (user) directory change at `scope` to `new_dir` -- `:cd`,
+/// `:tcd`, `:lcd`, `:bcd`, `chdir()`, `nvim_set_current_dir()` --
+/// remembering where we came from. Unlike `update_cwd`, this sets the
+/// scope's own directory and reports a manual change.
 ///
 /// The DirChangedPre autocommand fires *before* the change and may cancel
 /// it by failing; that is why the `chdir` and the event are only reached
-/// when the directory really differs.
+/// when the directory really differs. A buffer-local directory is never
+/// cleared by `:lcd`/`:tcd`/`:cd`: the new directory is recorded at its
+/// scope, and then the buffer's own is entered again.
 pub(crate) fn change_dir(new_dir: &CStr, scope: CdScope) -> Result<(), Failed> {
     if allbuf_locked() {
         return Err(Failed);
@@ -231,11 +240,20 @@ pub(crate) fn change_dir(new_dir: &CStr, scope: CdScope) -> Result<(), Failed> {
         new_dir = expand_env(c"$HOME", false);
     }
 
+    let buffer_dir = (scope != CdScope::Buffer)
+        .then(|| own_dir(DirOwner::Buffer(Buf::current())))
+        .flatten();
+    let bcd_active = buffer_dir.is_some();
+
     let dir_differs = pdir
         .as_ref()
         .is_none_or(|pdir| pathcmp(pdir, &new_dir, None) != 0);
     if dir_differs {
-        do_autocmd_dirchanged(new_dir.as_cstr(), scope, CD_CAUSE_MANUAL, true);
+        if !bcd_active {
+            do_autocmd_dirchanged(new_dir.as_cstr(), scope, CdCause::Manual, true);
+        }
+        // Enter `new_dir` even when it will not apply (the buffer has a
+        // directory of its own): `post_chdir` reads back its resolved name.
         if vim_chdir(new_dir.as_cstr()).is_err() {
             emsg(gettext(E_FAILED));
             return Err(Failed);
@@ -243,30 +261,61 @@ pub(crate) fn change_dir(new_dir: &CStr, scope: CdScope) -> Result<(), Failed> {
     }
 
     set_prev_dir(owner_of(scope), pdir);
-    post_chdir(scope, dir_differs);
+    post_chdir(scope, dir_differs && !bcd_active);
+    if let Some(buffer_dir) = buffer_dir {
+        // As upstream, a buffer directory gone meanwhile is left quietly.
+        let _ = os_chdir(buffer_dir.as_cstr());
+        shorten_fnames(true);
+    }
     ctx_did_chdir();
     Ok(())
 }
 
-/// `:cd`, `:lcd`, `:tcd` and their `…chdir` spellings.
+/// `:lcd!`, `:tcd!`, `:bcd!`: drop the scope's own directory and apply
+/// whichever one is in effect without it. Nothing happens when the scope
+/// has none.
+fn chdir_clear(scope: CdScope) {
+    let owner = owner_of(scope);
+    if !has_own_dir(owner) {
+        return;
+    }
+    set_own_dir(owner, None);
+    update_cwd(CdCause::Manual);
+    ctx_did_chdir();
+}
+
+/// `:cd`, `:tcd`, `:lcd`, `:bcd` and their `…chdir` spellings.
 pub fn ex_cd(excmd: &mut ExArg) {
     // A copy: the DirChangedPre autocommand runs while it is still read.
     let new_dir = excmd.line.cstr_from(excmd.line.arg).to_owned();
+    let idx = excmd.cmdidx;
+    let scope = if idx == CmdIdx::tcd || idx == CmdIdx::tchdir {
+        CdScope::Tabpage
+    } else if idx == CmdIdx::bcd || idx == CmdIdx::bchdir {
+        CdScope::Buffer
+    } else if idx == CmdIdx::lcd || idx == CmdIdx::lchdir {
+        CdScope::Window
+    } else {
+        CdScope::Global
+    };
+    let echo = || KEY_TYPED.get() || p_verbose() >= OptInt::from(5);
+
+    // `:lcd!`, `:tcd!`, `:bcd!`: unset that scope.
+    if excmd.forceit && new_dir.is_empty() && scope != CdScope::Global {
+        chdir_clear(scope);
+        if echo() {
+            report_working_dir();
+        }
+        return;
+    }
+
     // Without 'cdhome', a bare `:cd` reports the directory instead of
-    // changing it — Vi's behaviour.
+    // changing it -- Vi's behaviour.
     if new_dir.is_empty() && !p_cdh() {
         report_working_dir();
         return;
     }
-    let idx = excmd.cmdidx;
-    let scope = if idx == CmdIdx::tcd || idx == CmdIdx::tchdir {
-        CD_SCOPE_TABPAGE
-    } else if idx == CmdIdx::lcd || idx == CmdIdx::lchdir {
-        CD_SCOPE_WINDOW
-    } else {
-        CD_SCOPE_GLOBAL
-    };
-    if change_dir(&new_dir, scope).is_ok() && (KEY_TYPED.get() || p_verbose() >= OptInt::from(5)) {
+    if change_dir(&new_dir, scope).is_ok() && echo() {
         report_working_dir();
     }
 }
@@ -289,6 +338,8 @@ fn report_working_dir() {
     if p_verbose() > 0 as OptInt {
         let context = if let Some(reason) = LAST_CHDIR_REASON.get() {
             reason
+        } else if has_own_dir(DirOwner::Buffer(Buf::current())) {
+            c"buffer"
         } else if has_own_dir(DirOwner::Window(Win::current())) {
             c"window"
         } else if has_own_dir(DirOwner::TabPage(TabPage::current())) {

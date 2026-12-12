@@ -54,14 +54,6 @@ const FLAG_ALIASES: &[(&str, &str, &str)] = &[(
      with that work",
 )];
 
-/// Commands upstream added whose handler the crate does not have yet. They
-/// are left out of the table (so `:name` stays E492, as before), each with
-/// what brings it in.
-const PENDING_COMMANDS: &[(&str, &str)] = &[
-    ("bcd", "TODO: buffer-local working directory (`:bcd`)"),
-    ("bchdir", "TODO: buffer-local working directory (`:bcd`)"),
-];
-
 /// Rows whose handler upstream changed while the crate still has the old
 /// one: `(command, key, upstream's, the crate's)`. Upstream folded
 /// `ex_submagic` into `ex_substitute`; TODO: fold it with that change.
@@ -119,9 +111,6 @@ fn parse(source: &str) -> Result<Vec<Row>, String> {
         let command = field(row, "command", "?")?.to_string();
         if let Some(key) = row.map.keys().find(|k| !ROW_KEYS.contains(&k.as_str())) {
             return Err(format!("ex_cmds.lua: `{command}` has unknown key `{key}`"));
-        }
-        if PENDING_COMMANDS.iter().any(|(c, _)| *c == command) {
-            continue;
         }
         let flags = row
             .get("flags")
@@ -559,13 +548,6 @@ mod tests {
         format!(
             "{{ command = '{command}', flags = BUFLOCK_OK, addr_type = 'ADDR_NONE', func = '{func}' }},"
         )
-    }
-
-    #[test]
-    fn a_pending_command_is_left_out() {
-        let out = rows(&(row("cd", "ex_cd") + &row("bcd", "ex_cd"))).expect("rows");
-        let names: Vec<&str> = out.iter().map(|r| r.command.as_str()).collect();
-        assert_eq!(names, ["cd"]);
     }
 
     #[test]

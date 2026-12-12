@@ -74,9 +74,9 @@ use crate::startup::EXITING;
 use crate::state::mode::EXMODE_ACTIVE;
 use crate::tag::state::KEEP_HELP_FLAG;
 use crate::terminal::buf_terminal_check_size;
-use crate::types::{ExArg, Failed, LineNr, Vv};
+use crate::types::{CdCause, ExArg, Failed, LineNr, Vv};
 use crate::undo::{u_savecommon, u_sync, u_unchanged};
-use crate::window::{check_lnums, curwin_init, win_valid};
+use crate::window::{check_lnums, curwin_init, update_cwd, win_valid};
 use core::ffi::c_int;
 
 /// Set `v:swapcommand` for the SwapExists autocommands: `[+cmd]` to be
@@ -373,6 +373,9 @@ fn edit(
     if !SKIP_REDRAW.get() {
         recenter(so, state.topline, args.command.is_some());
     }
+
+    // Update to the working directory of the new current buffer.
+    update_cwd(CdCause::Buffer);
 
     // Change directories when the 'acd' option is set.
     do_autochdir();

@@ -818,7 +818,15 @@ pub(crate) fn free_buffer_stuff(buffer: Buf, free_flags: c_int) {
     free_extmarks(buffer); // delete any extmarks
     clear_mappings(buffer, false); // clear local mappings
     clear_mappings(buffer, true); // clear local abbrevs
-    buffer.edit().b_start_fenc = None;
+    {
+        let mut edit = buffer.edit();
+        edit.b_start_fenc = None;
+        // The buffer-local directory goes when the buffer is freed or
+        // reused for another file -- not on a re-edit, which only frees
+        // the text (`buf_freeall`).
+        edit.b_localdir = None;
+        edit.b_prevdir = None;
+    }
 
     free_update_callbacks(buffer);
 }

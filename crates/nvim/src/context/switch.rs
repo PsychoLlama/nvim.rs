@@ -39,8 +39,8 @@ use crate::os::state::GLOBALDIR;
 use crate::pos::equalpos;
 use crate::types::{BufferRef, Handle, Key, Pos};
 use crate::window::{
-    entering_window, goto_tabpage_tp, unuse_tabpage, use_tabpage, valid_tab, valid_win,
-    win_find_by_handle, win_fix_current_dir, win_valid,
+    entering_window, goto_tabpage_tp, unuse_tabpage, update_cwd, use_tabpage, valid_tab, valid_win,
+    win_find_by_handle, win_valid,
 };
 use crate::winlayer::graph::PREVWIN;
 use crate::winlayer::{Buf, TabId, TabPage, Win, WinId, first_window, window, windows};
@@ -452,7 +452,7 @@ impl CtxSwitch {
         // A `:lcd` inside the hidden window has to be undone *before*
         // `tp_localdir` and `globaldir` come back.
         if cw_win.read().w_localdir.is_some() {
-            win_fix_current_dir();
+            update_cwd(crate::types::CdCause::Window);
         }
         TabPage::current().edit().tp_localdir = hidden.dirs.tp_localdir.take();
         GLOBALDIR.set(hidden.dirs.globaldir.take());
@@ -514,7 +514,7 @@ impl Drop for CtxSwitch {
         // its tab page's, or the global one) applies again. A hidden
         // window's restore has seen to its directories already.
         if did_chdir && !hidden_switch {
-            win_fix_current_dir();
+            update_cwd(crate::types::CdCause::Window);
         }
         if self.did_chdir {
             ctx_did_chdir();

@@ -57,8 +57,9 @@ use crate::startup::starting;
 use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
 use crate::terminal::check_buf_terminal_size;
-use crate::types::{CmdModFlags, ColNr, LineNr, OptInt, TypVal, VarLock};
+use crate::types::{CdCause, CmdModFlags, ColNr, LineNr, OptInt, TypVal, VarLock};
 use crate::undo::u_sync;
+use crate::window::update_cwd;
 
 // ---------------------------------------------------------------------------
 // The neighbours, wrapped
@@ -222,6 +223,9 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     if let Some(prev) = prevbufref.get() {
         check_buf_terminal_size(prev);
     }
+
+    // Maybe cd to the buffer-local directory.
+    update_cwd(CdCause::Buffer);
 }
 
 /// Close the windows and the buffer being left, if `BufLeave` has not already
@@ -380,7 +384,7 @@ pub fn do_autochdir() -> bool {
     let fname = Buf::current().read().name.full().map(XString::from_cstr);
     if starting.get() == 0
         && let Some(fname) = fname
-        && vim_chdirfile(fname.as_cstr(), CD_CAUSE_AUTO).is_ok()
+        && vim_chdirfile(fname.as_cstr(), CdCause::Auto).is_ok()
     {
         LAST_CHDIR_REASON.set(Some(c"autochdir"));
         reshorten_fnames();

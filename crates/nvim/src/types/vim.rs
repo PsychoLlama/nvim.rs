@@ -25,16 +25,49 @@
 #[error("the operation failed")]
 pub struct Failed;
 
-pub type CdCause = ::core::ffi::c_int;
-pub(crate) const CD_CAUSE_AUTO: CdCause = 2;
-pub(crate) const CD_CAUSE_MANUAL: CdCause = 0;
-pub(crate) const CD_CAUSE_WINDOW: CdCause = 1;
-/// `vim_chdirfile`'s reason code: not a `:cd`, so no autocommand.
-pub(crate) const CD_CAUSE_OTHER: CdCause = -1;
-pub type CdScope = ::core::ffi::c_int;
-/// Which scope a `:cd` applies to (`getcwd()`/`haslocaldir()` report it).
-pub const CD_SCOPE_INVALID: CdScope = -1;
-pub const CD_SCOPE_WINDOW: CdScope = 0;
-pub const CD_SCOPE_TABPAGE: CdScope = 1;
-pub const CD_SCOPE_GLOBAL: CdScope = 2;
+/// What caused the working directory to change, as the `DirChanged` event
+/// reports it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CdCause {
+    /// Not a directory change anyone hears about (a session load's own
+    /// `chdir`): no autocommand fires.
+    Other,
+    /// `:cd`, `:tcd`, `:lcd`, `:bcd` or `chdir()`.
+    Manual,
+    /// Switching to another window.
+    Window,
+    /// Switching to another buffer.
+    Buffer,
+    /// 'autochdir'.
+    Auto,
+}
+
+/// The scope of a working-directory command like `:cd`, narrowest first:
+/// the derived order is upstream's enumeration, which `post_chdir` compares
+/// against ("this scope and every wider one").
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum CdScope {
+    /// One buffer (`:bcd`).
+    Buffer,
+    /// One window (`:lcd`).
+    Window,
+    /// One tab page (`:tcd`).
+    Tabpage,
+    /// The whole editor (`:cd`).
+    Global,
+}
+
+impl CdScope {
+    /// The name `v:event.scope`, the `DirChanged` pattern and `chdir()`'s
+    /// second argument use.
+    pub(crate) const fn name(self) -> &'static core::ffi::CStr {
+        match self {
+            Self::Buffer => c"buffer",
+            Self::Window => c"window",
+            Self::Tabpage => c"tabpage",
+            Self::Global => c"global",
+        }
+    }
+}
+
 pub type Direction = ::core::ffi::c_int;

@@ -43,7 +43,6 @@ use crate::memory::XString;
 use crate::narrow::count_as_int;
 use crate::runtime::SID_WINLAYOUT;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
-use crate::types::vim::CD_CAUSE_WINDOW;
 use crate::types::{CmdIdx, Failed};
 use crate::winlayer::{WinId, prev_window};
 use core::ffi::c_int;

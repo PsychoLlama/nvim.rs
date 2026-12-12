@@ -849,6 +849,7 @@ mod tests {
             assert!(b.b_extmark_ns.is_empty());
             assert!(b.b_start_fenc.is_none());
             assert!(b.b_prompt_text.is_none());
+            assert!(b.b_localdir.is_none() && b.b_prevdir.is_none());
             assert!(b.additional_data.is_none());
             // The undo store (a `Box`, so `None` at zero) and the `U` line
             // (an `Option<XString>`, which the allocator writes).

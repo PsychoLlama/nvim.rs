@@ -95,7 +95,9 @@ pub(crate) fn set_context_by_cmdname(
                 };
             }
         }
-        CmdIdx::cd
+        CmdIdx::bcd
+        | CmdIdx::bchdir
+        | CmdIdx::cd
         | CmdIdx::chdir
         | CmdIdx::lcd
         | CmdIdx::lchdir
