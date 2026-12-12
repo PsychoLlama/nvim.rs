@@ -142,6 +142,16 @@ pub(crate) fn stop_arrow() -> Result<(), Failed> {
         );
         NEW_INSERT_SKIP.set(2);
     } else if INS_NEED_UNDO.get() && save_cursor_line().is_ok() {
+        // A command or event may have moved the cursor before the next
+        // edit. Pull the insert start back only when the cursor went above
+        // it, so that later edits can decide whether an extra undo entry is
+        // needed; advancing it would misplace `'[` after a register paste.
+        let cursor = Win::current().w_cursor();
+        if crate::pos::lt(cursor, INS_START.get()) {
+            INS_START.set(cursor);
+            let mut lines = Lines::current();
+            INS_START_TEXTLEN.set(ColNr::new(linetabsize_str(&lines.line(cursor.lnum))));
+        }
         INS_NEED_UNDO.set(false);
     }
 

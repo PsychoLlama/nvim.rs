@@ -17,9 +17,10 @@
 //! [`key_eol`] (CR/NL), [`key_complete`] (CTRL-N/CTRL-P/CTRL-L),
 //! [`key_sideways`] and [`key_vertical`] (the arrows).
 //!
-//! The one thing the dispatcher itself does is order those three tails:
-//! `Normal` runs [`insert_normal_char`], `CheckPum` runs [`check_pum`], and
-//! both then join `Continue` in running `insert_handle_key_post`.
+//! The one thing the dispatcher itself does is order the tails: `Normal`
+//! runs [`insert_normal_char`] and then joins `Continue` in running
+//! `insert_handle_key_post`. The keys that run arbitrary code share
+//! [`key_opaque`], upstream's `check_pum:` label.
 
 #![forbid(unsafe_code)]
 
@@ -34,6 +35,7 @@ use core::ffi::c_int;
 
 use super::*;
 use crate::ex_docmd::{DoCmdOpts, LineSource, do_cmdline};
+use crate::input::cmdatom::{atom_origin, atom_origin_changed};
 use crate::optionstr::OptString;
 
 /// `CTRL-X s`, the second spelling of `CTRL-X CTRL-S`.
@@ -48,8 +50,6 @@ enum Next {
     Leave,
     /// Insert the key as an ordinary character (upstream's `normalchar:`).
     Normal,
-    /// Run the popup-menu tail first (upstream's `check_pum:`).
-    CheckPum,
 }
 
 /// Handle a character in Insert mode.
@@ -144,19 +144,16 @@ pub(crate) fn insert_handle_key(s: &mut InsertState) -> Step {
         // Something mapped to nothing.
         KeyKind::Special(SpecialKey::Select | SpecialKey::Ignore) => Next::Continue,
 
-        KeyKind::Special(SpecialKey::PasteStart) => {
-            paste_repeat(1);
-            Next::CheckPum
-        }
-        KeyKind::Special(SpecialKey::Event) => key_event(),
-        // `<Cmd>command<CR>`.
-        KeyKind::Special(SpecialKey::Command) => {
-            let _ = do_cmdline(None, Some(&mut LineSource::CmdKey), DoCmdOpts::NONE);
-            Next::CheckPum
-        }
-        KeyKind::Special(SpecialKey::Lua) => {
-            let _ = map_execute_lua(false, false);
-            Next::CheckPum
+        // The keys that run arbitrary code: a paste, an event, `<Cmd>…<CR>`,
+        // a Lua mapping.
+        KeyKind::Special(
+            key @ (SpecialKey::PasteStart
+            | SpecialKey::Event
+            | SpecialKey::Command
+            | SpecialKey::Lua),
+        ) => {
+            key_opaque(s, key);
+            Next::Continue
         }
 
         KeyKind::Special(
@@ -232,10 +229,6 @@ pub(crate) fn insert_handle_key(s: &mut InsertState) -> Step {
 
     if next == Next::Normal {
         insert_normal_char(s);
-        next = Next::Continue;
-    }
-    if next == Next::CheckPum {
-        check_pum(s);
         next = Next::Continue;
     }
     if next == Next::Leave {
@@ -318,14 +311,35 @@ fn key_mousescroll(dir: c_int) -> Next {
     Next::Continue
 }
 
-/// `<Event>`: a deferred event to handle.
-fn key_event() -> Next {
-    state_handle_k_event(false);
-    // If CTRL-G U was used, apply it to the next typed key.
-    if DONT_SYNC_UNDO.get() == KeepUndo::Now {
-        DONT_SYNC_UNDO.set(KeepUndo::Armed);
+/// A key that runs arbitrary code: `<PasteStart>`, `<Event>`, `<Cmd>` or a
+/// Lua mapping. Its effect is not in its keys, so it is diffed against the
+/// state from before it.
+fn key_opaque(s: &mut InsertState, key: SpecialKey) {
+    let origin = atom_origin();
+    match key {
+        SpecialKey::PasteStart => paste_repeat(1),
+        SpecialKey::Event => {
+            state_handle_k_event(false);
+            // If CTRL-G U was used, apply it to the next typed key.
+            if DONT_SYNC_UNDO.get() == KeepUndo::Now {
+                DONT_SYNC_UNDO.set(KeepUndo::Armed);
+            }
+        }
+        SpecialKey::Command => {
+            let _ = do_cmdline(None, Some(&mut LineSource::CmdKey), DoCmdOpts::NONE);
+        }
+        _ => {
+            let _ = map_execute_lua(false, false);
+        }
     }
-    Next::CheckPum
+    check_pum(s);
+
+    let changed = origin.buf.is(Buf::current_or_none()) && atom_origin_changed(&origin);
+    if Buf::current().b_u_synced() || changed {
+        // The key synced undo or changed this buffer: save the cursor line
+        // before the next typed edit.
+        INS_NEED_UNDO.set(true);
+    }
 }
 
 /// The horizontal arrows: a character, or a word when `by_word` (the
@@ -522,14 +536,12 @@ fn may_autocomplete_before_cursor(s: &mut InsertState) {
     }
 }
 
-/// Upstream's `check_pum:` -- the tail the keys that can run *arbitrary
-/// code* share.
+/// Upstream's `check_pum:` -- the popup-menu tail of the keys that can run
+/// *arbitrary code*.
 ///
 /// `nvim_select_popupmenu_item()` may have been called while handling a
 /// `K_EVENT`, `K_COMMAND` or `K_LUA`; going through `insert_do_complete`
-/// here makes that equivalent to selecting the item with a typed key.  The
-/// same code may also have synced undo, in which case the next character
-/// needs the line saved again.
+/// here makes that equivalent to selecting the item with a typed key.
 fn check_pum(s: &mut InsertState) {
     if PUM_WANT.get().active {
         if pum_visible() {
@@ -542,10 +554,6 @@ fn check_pum(s: &mut InsertState) {
             }
         }
         pum_ext_want_done();
-    }
-
-    if Buf::current().b_u_synced() {
-        INS_NEED_UNDO.set(true);
     }
 }
 
