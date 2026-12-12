@@ -772,7 +772,11 @@ fn ui_cursor_is_behind_floatwin() -> bool {
     };
     let ccol = win.w_wincol() + win.w_wincol_off() + wcol;
     let top_grid = ui_comp_get_grid_at_coord(crow, ccol);
-    !top_grid.same(win.grid_alloc()) && !top_grid.same(default_grid_ref())
+    // Only a float at least 50 above the current window dims the cursor, so
+    // a float can choose its zindex to leave it alone (5d3cda472c).
+    !top_grid.same(win.grid_alloc())
+        && !top_grid.same(default_grid_ref())
+        && top_grid.zindex() >= win.grid_alloc().zindex() + 50
 }
 
 /// Whether `ext` is drawn by the UIs rather than into the grid.
