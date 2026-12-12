@@ -107,7 +107,7 @@ use crate::types::{
 use crate::ui::{ui_flush, vim_beep};
 use crate::undo::undo_allowed;
 use crate::window::win_valid;
-use crate::winfloat::win_float_find_preview;
+use crate::winfloat::win_float_find;
 use crate::winlayer::{BufId, WinId};
 
 // The carve of the transpiled module; see each child's docs.

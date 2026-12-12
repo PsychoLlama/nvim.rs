@@ -188,7 +188,7 @@ impl BorderText {
 
 /// The `title`/`footer` key: either one plain string or [`parse_virt_text`]'s
 /// chunks.
-fn set_border_text(
+pub(crate) fn set_border_text(
     config: &mut WinConfig,
     which: BorderTextType,
     text: &Object,

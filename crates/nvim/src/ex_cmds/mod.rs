@@ -49,8 +49,9 @@ use crate::pos::MAXLNUM;
 use crate::regexp::{RE_MAGIC, skip_regexp_at};
 use crate::runtime::SID_NONE;
 use crate::tag::state::G_DO_TAGPREVIEW;
-use crate::types::{CmdModFlags, ExArg, GetFileRet, LPos, LineNr};
+use crate::types::{CmdModFlags, ExArg, GetFileRet, LPos, LineNr, WinKind};
 use crate::window::{win_enter, win_split};
+use crate::winfloat::{win_float_anchor_preview, win_float_special};
 use crate::winlayer::{Buf, Win, windows};
 use core::ffi::CStr;
 
@@ -225,20 +226,44 @@ pub fn check_secure() -> bool {
     }
     false
 }
-pub fn prepare_tagpreview(undo_sync: bool) -> bool {
+/// Set up for a tag preview: make the preview window current, opening one
+/// when there is none. With `use_previewpopup` (when 'previewpopup' is set)
+/// the preview is a float.
+///
+/// Answers whether a preview window was created.
+pub fn prepare_tagpreview(undo_sync: bool, use_previewpopup: bool) -> bool {
     if Win::current().wo_pvw() != 0 {
         return false;
     }
-    // BRINGUP-STUB(d): with 'previewpopup' set upstream opens the preview
-    // in a floating window (winfloat.c `win_float_create(…, preview)`,
-    // `win_previewpopup_config`, f95bd73935/bf3d4210c3; ledger rows in
-    // ui/preview_spec.lua). Not ported: the preview is split as without it.
+    // If there is already a preview window open, use that one: the popup
+    // when a popup is wanted, a split otherwise (f95bd73935, bf3d4210c3).
     for wp in windows() {
-        if wp.wo_pvw() != 0 {
-            win_enter(wp, undo_sync);
-            return false;
+        if wp.wo_pvw() == 0 {
+            continue;
         }
+        let other_kind = if use_previewpopup {
+            wp.w_kind() != WinKind::Preview
+        } else {
+            wp.w_floating()
+        };
+        if other_kind {
+            continue;
+        }
+        if use_previewpopup {
+            // Anchor it to the cursor it is now opened from.
+            win_float_anchor_preview(wp);
+        }
+        win_enter(wp, undo_sync);
+        return false;
     }
+    if use_previewpopup {
+        let Ok(wp) = win_float_special(false, true, WinKind::Preview) else {
+            return false;
+        };
+        win_enter(wp, undo_sync);
+        return true;
+    }
+    // There is no preview window open yet. Create one.
     if win_split(
         if G_DO_TAGPREVIEW.get() > 0 as ::core::ffi::c_int {
             G_DO_TAGPREVIEW.get()

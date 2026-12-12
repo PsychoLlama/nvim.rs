@@ -25,7 +25,7 @@ use crate::message::{IOSIZE, msg_display_bytes};
 use crate::message_fmt::msg_cstr;
 use crate::narrow::len_as_int;
 use crate::option::defs::ShmFlag;
-use crate::option::vars::{P_DEF, P_INC};
+use crate::option::vars::{P_DEF, P_INC, P_PVP};
 use crate::optionstr::{OptString, local_or_global};
 use crate::regexp::RE_MAGIC;
 use crate::smsg;
@@ -723,7 +723,7 @@ fn goto_match(
         // ":psearch" uses the preview window.
         if tagpreview != 0 {
             curwin_save = Some(Win::current().id());
-            prepare_tagpreview(true);
+            prepare_tagpreview(true, P_PVP.first_byte() != 0);
         }
         if action == ACTION_SPLIT {
             if win_split(0, 0).is_err() {

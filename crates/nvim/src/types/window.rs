@@ -281,7 +281,15 @@ pub struct Window {
     pub w_grid_alloc: OwnedGrid,
     pub w_pos_changed: bool,
     pub w_floating: bool,
-    pub w_float_is_info: bool,
+    /// The window's special role, if any: the completion info popup or
+    /// the 'previewpopup' preview.
+    pub(crate) w_kind: WinKind,
+    /// The screen cell a 'previewpopup' preview is anchored to (the cursor
+    /// it was opened from). Kept apart from `w_config`, which holds the
+    /// placed (offset, flipped, clamped) position `win_float_update_preview`
+    /// works out again whenever the content changes.
+    pub(crate) w_wantline: ::core::ffi::c_int,
+    pub(crate) w_wantcol: ::core::ffi::c_int,
     pub w_config: WinConfig,
     pub w_fraction: ::core::ffi::c_int,
     pub w_prev_fraction_row: ::core::ffi::c_int,
@@ -296,6 +304,19 @@ pub struct Window {
     /// definitions, for the click that lands on one of them.
     pub w_click_defs: WinClickDefs,
 }
+/// A window's special role. Mutually exclusive: a window is at most one of
+/// these.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WinKind {
+    /// An ordinary window, split or float.
+    #[default]
+    Normal,
+    /// The completion menu's "info" popup.
+    Info,
+    /// The 'previewpopup' preview.
+    Preview,
+}
+
 #[derive(Debug)]
 pub struct WinInfo {
     /// The window this entry remembers the buffer in, `None` for the entry

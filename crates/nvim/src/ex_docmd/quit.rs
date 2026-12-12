@@ -22,6 +22,8 @@ use crate::ex_cmds2::CCGD_FORCEIT;
 use crate::message::emsg;
 use crate::os::cshim::gettext;
 use crate::types::CmdIdx;
+use crate::types::WinKind;
+use crate::winfloat::win_float_close;
 use crate::winlayer::TabPage;
 use core::ffi::CStr;
 use core::ffi::c_int;
@@ -278,9 +280,11 @@ pub(crate) fn ex_pclose(excmd: &mut ExArg) {
     for win in windows() {
         if win.wo_pvw() != 0 {
             ex_win_close(c_int::from(excmd.forceit), win, None);
-            return;
+            break;
         }
     }
+    // A 'previewpopup' preview too, when the first one closed was a split.
+    win_float_close(WinKind::Preview);
 }
 
 /// Close one window, asking about unsaved changes first.

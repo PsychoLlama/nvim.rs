@@ -23,6 +23,7 @@ use crate::eval::typval::DI_FLAGS_FIX;
 use crate::eval::typval::DI_FLAGS_RO;
 use crate::fileio::ReadFlags;
 use crate::semsg;
+use crate::winfloat::win_float_update_preview;
 use core::ffi::c_int;
 
 use super::*;
@@ -348,6 +349,7 @@ pub(crate) fn enter_buffer(buffer: Buf) {
 
     recheck_arg_idx(Win::current()); // check for valid arg_idx
     rebuild_title();
+    win_float_update_preview(Win::current());
     // when autocmds didn't change it
     let win = Win::current();
     if win.w_topline() == LineNr::ONE && !win.w_topline_was_set() {

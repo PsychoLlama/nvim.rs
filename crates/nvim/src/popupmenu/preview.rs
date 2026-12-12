@@ -19,7 +19,7 @@ use crate::guard::{Allow, Suppress};
 use crate::message::emsg;
 use crate::option::defs::OptionSetFlags;
 use crate::optionstr::OptString;
-use crate::types::ColNr;
+use crate::types::{ColNr, WinKind};
 use crate::winlayer::Win;
 use crate::winlayer::{Buf, TabId, TabPage, WinId};
 
@@ -142,12 +142,12 @@ pub fn pum_set_info(selected: c_int, info: &[u8]) -> Option<Win> {
     REDRAWING_DISABLED.set(REDRAWING_DISABLED.get() + 1);
     NO_U_SYNC.set(NO_U_SYNC.get() + 1);
 
-    let wp = match win_float_find_preview() {
+    let wp = match win_float_find(WinKind::Info) {
         Some(wp) => wp,
         None => {
             // NOTE: a failure here leaves autocmds blocked and the two
             // counters raised, as upstream does.
-            let fresh = win_float_create_preview(false, true)?;
+            let fresh = win_float_special(false, true, WinKind::Info).ok()?;
             fresh.set_w_topline(LineNr::ONE);
             fresh.set_wo_wfb(1);
             fresh
@@ -245,11 +245,11 @@ fn pum_show_info(info: &[u8], repeat: c_int, use_float: bool, prev_selected: c_i
     let no_sync = Suppress::undo_sync();
 
     if !use_float {
-        resized = prepare_tagpreview(false);
+        resized = prepare_tagpreview(false, false);
     } else {
-        if let Some(wp) = win_float_find_preview() {
+        if let Some(wp) = win_float_find(WinKind::Info) {
             win_enter(wp, false);
-        } else if win_float_create_preview(true, true).is_some() {
+        } else if win_float_special(true, true, WinKind::Info).is_ok() {
             resized = true;
         }
     }
@@ -258,7 +258,7 @@ fn pum_show_info(info: &[u8], repeat: c_int, use_float: bool, prev_selected: c_i
     drop(redraw_off);
     G_DO_TAGPREVIEW.set(0);
 
-    if Win::current().wo_pvw() != 0 || Win::current().w_float_is_info() {
+    if Win::current().wo_pvw() != 0 || Win::current().w_kind() == WinKind::Info {
         let mut res = Ok(());
         if !resized
             && Buf::current().b_nwindows() == 1
@@ -413,7 +413,7 @@ pub(crate) fn pum_set_selected(n: c_int, repeat: c_int) -> bool {
     // float rather than closing it, so the next item can reuse it.
     if use_float
         && info.is_none()
-        && let Some(wp) = win_float_find_preview()
+        && let Some(wp) = win_float_find(WinKind::Info)
     {
         wp.set_config_hide(true);
         win_config_float(wp, wp.config());

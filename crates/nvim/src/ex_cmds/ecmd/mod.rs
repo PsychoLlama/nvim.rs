@@ -32,6 +32,7 @@ use crate::ex_cmds2::{CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT, CCGD_MULTWIN};
 use crate::fileio::{READ_KEEP_UNDO, READ_NOWINENTER, ReadFlags};
 use crate::memline::{Lines, SEA_DIALOG, SEA_QUIT};
 use crate::types::{ColNr, Handle};
+use crate::winfloat::win_float_update_preview;
 use crate::winlayer::{Buf, Win, WinId, tab_windows};
 use core::ffi::CStr;
 use std::ffi::CString;
@@ -684,6 +685,10 @@ fn enter_new_buffer(
     // Even when the cursor didn't move we need to recompute topline.
     changed_line_abv_curs();
     maketitle();
+    if retval.is_ok() {
+        // A 'previewpopup' preview fits itself to the file it now shows.
+        win_float_update_preview(Win::current());
+    }
 }
 
 /// Put the cursor where the caller, the autocommands or the buffer's last

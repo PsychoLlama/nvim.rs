@@ -141,7 +141,6 @@ slot_fields! {
         w_grid, set_w_grid: GridView;
         w_pos_changed, set_w_pos_changed: bool;
         w_floating, set_w_floating: bool;
-        w_float_is_info, set_w_float_is_info: bool;
         w_fraction, set_w_fraction: c_int;
         w_prev_fraction_row, set_w_prev_fraction_row: c_int;
         w_nrwidth_line_count, set_w_nrwidth_line_count: LineNr;

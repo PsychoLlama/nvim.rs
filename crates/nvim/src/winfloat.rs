@@ -31,22 +31,35 @@ use core::ffi::{CStr, c_int};
 
 use crate::api::private::helpers::{find_buffer_by_handle, find_window_by_handle};
 use crate::api::vim::nvim_create_buf;
+use crate::api::win_config::{BORDER_TEXT_TITLE, parse_winborder, set_border_text};
 use crate::autocmd::{block_autocmds, unblock_autocmds};
+use crate::cstr;
 use crate::decoration::defs::VirtText;
 use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID, set_must_redraw};
+use crate::fileio::shorten_buf_fname;
 use crate::memory::XString;
+use crate::message::E_INVARG;
 use crate::message::emsg;
 use crate::mouse::{MousePos, find_win_inner};
 use crate::r#move::{textpos2screenpos, validate_cursor};
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::vars::{p_ch, p_ls};
+use crate::option::vars::{p_pvp, p_winborder};
 use crate::option::{OptionTarget, parse_winhl_opt, set_option_direct_for};
 use crate::options::OPT_BUFHIDDEN;
+use crate::optionstr::OptKeys;
 use crate::optionstr::OptStringRef;
+use crate::os::cshim::gettext;
+use crate::os::fs::dirname_within;
+use crate::path::MAXPATHL;
+use crate::plines::{linetabsize, plines_m_win};
+use crate::types::Failed;
+use crate::types::buffer::ALIGN_CENTER;
 use crate::types::{
-    AlignTextPos, BufferHandle, Error, FLOAT_RELATIVE_CURSOR, FLOAT_RELATIVE_EDITOR,
-    FLOAT_RELATIVE_LASTSTATUS, FLOAT_RELATIVE_MOUSE, FLOAT_RELATIVE_WINDOW, FloatAnchor, LPos,
-    LineNr, OptInt, Pos, ScreenChar, WinConfig, WinSplit, WinStyle, WindowHandle,
+    AlignTextPos, ApiString, BufferHandle, Error, FLOAT_ANCHOR_EAST, FLOAT_ANCHOR_SOUTH,
+    FLOAT_RELATIVE_CURSOR, FLOAT_RELATIVE_EDITOR, FLOAT_RELATIVE_LASTSTATUS, FLOAT_RELATIVE_MOUSE,
+    FLOAT_RELATIVE_WINDOW, FloatAnchor, LPos, LineNr, Object, OptInt, Pos, ScreenChar, WinConfig,
+    WinKind, WinSplit, WinStyle, WindowHandle,
 };
 use crate::ui::state::UI_MULTIGRID;
 use crate::ui::state::{COLUMNS, ROWS};
@@ -643,8 +656,19 @@ pub(crate) fn win_reconfig_floats() {
     }
 }
 
-pub(crate) fn win_float_find_preview() -> Option<Win> {
-    floats().find(|wp| wp.w_float_is_info())
+impl Win {
+    /// The window's special role (`w_kind`).
+    pub(crate) fn w_kind(self) -> WinKind {
+        self.read().w_kind
+    }
+    pub(crate) fn set_w_kind(self, kind: WinKind) {
+        self.edit().w_kind = kind;
+    }
+}
+
+/// The float of the given special `kind` in the current tab page.
+pub(crate) fn win_float_find(kind: WinKind) -> Option<Win> {
+    floats().find(|wp| wp.w_kind() == kind)
 }
 
 /// Select an alternative window to `win` (assumed floating) in tabpage `tabpage`,
@@ -680,8 +704,8 @@ pub(crate) fn win_float_find_altwin(win: Win, tabpage: Option<TabPage>) -> Optio
 // The preview float
 
 /// Report `err`, release a half-built float and let autocommands run again:
-/// `win_float_create_preview`'s one failure path.
-fn handle_error_and_cleanup(win: Option<Win>, err: Option<Error>) -> Option<Win> {
+/// `win_float_special`'s one failure path.
+fn handle_error_and_cleanup(win: Option<Win>, err: Option<Error>) -> Result<Win, Failed> {
     if let Some(err) = err {
         report_error(&err);
     }
@@ -690,12 +714,23 @@ fn handle_error_and_cleanup(win: Option<Win>, err: Option<Error>) -> Option<Win>
         free_window(win, None);
     }
     resume_autocmds();
-    None
+    Err(Failed)
 }
 
-/// Create a floating preview window. `enter` makes it current; `new_buf`
-/// gives it a scratch buffer of its own.
-pub(crate) fn win_float_create_preview(enter: bool, new_buf: bool) -> Option<Win> {
+/// Anchor a 'previewpopup' preview to the current cursor's screen cell.
+/// Called before the preview is entered, when it becomes the current window.
+pub(crate) fn win_float_anchor_preview(win: Win) {
+    let cur = current_win();
+    let mut edit = win.edit();
+    edit.w_wantline = cur.w_winrow() + cur.w_wrow();
+    edit.w_wantcol = cur.w_wincol() + cur.w_wcol();
+    drop(edit);
+}
+
+/// Create a special float: a 'previewpopup' preview or the completion info
+/// popup. `enter` makes it current; `new_buf` gives it a scratch buffer of
+/// its own. A preview with an unusable 'previewpopup' is `E474`.
+pub(crate) fn win_float_special(enter: bool, new_buf: bool, kind: WinKind) -> Result<Win, Failed> {
     let mut config = WIN_CONFIG_INIT;
     let cur = current_win();
     config.col = f64::from(cur.w_wcol());
@@ -707,6 +742,11 @@ pub(crate) fn win_float_create_preview(enter: bool, new_buf: bool) -> Option<Win
     config.noautocmd = true;
     config.hide = true;
     config.style = WIN_STYLE_MINIMAL;
+    let preview = kind == WinKind::Preview;
+    if preview && !p_pvp(|value| win_previewpopup_config(value.to_bytes(), &mut config)) {
+        emsg(gettext(E_INVARG));
+        return Err(Failed);
+    }
     suppress_autocmds();
     let win = match new_float(None, false, config) {
         Ok(Some(win)) => win,
@@ -734,11 +774,150 @@ pub(crate) fn win_float_create_preview(enter: bool, new_buf: bool) -> Option<Win
     }
     resume_autocmds();
     win.set_wo_diff(0);
-    win.set_w_float_is_info(true);
     win.set_wo_wrap(1); // 'wrap' is default on
     win.set_wo_so(0 as OptInt); // 'scrolloff' zero
+    if preview {
+        win.set_wo_pvw(1);
+        // Don't take over 'scrollbind' and 'cursorbind'.
+        win.set_wo_scb(0);
+        win.set_wo_crb(0);
+        win_float_anchor_preview(win);
+    }
+    win.set_w_kind(kind);
     if enter {
         enter_window(win);
     }
-    Some(win)
+    Ok(win)
+}
+
+/// Close the float of the given special `kind`, if there is one.
+pub(crate) fn win_float_close(kind: WinKind) {
+    if let Some(win) = win_float_find(kind) {
+        let _ = close_window(win);
+    }
+}
+
+/// Lay a 'previewpopup' preview out again for what it now shows: its title
+/// (the file name), its size and where it sits relative to its anchor.
+/// Nothing for any other window.
+pub(crate) fn win_float_update_preview(win: Win) {
+    if win.w_kind() != WinKind::Preview || !win.w_floating() {
+        return;
+    }
+    let buffer = win.buffer();
+
+    // The title is the previewed file's name, only known once it is loaded.
+    if win.config().border && buffer.read().name.shown().is_some() {
+        let dirname = dirname_within(MAXPATHL as usize).unwrap_or_else(|left| left);
+        shorten_buf_fname(buffer, &dirname, false);
+        let name = buffer
+            .read()
+            .name
+            .shown()
+            .map(|name| name.to_bytes().to_vec());
+        if let Some(name) = name {
+            let mut config = win.config();
+            config.title_chunks.clear();
+            let title = Object::string(ApiString::from_bytes(&name));
+            // A file name is always a string the title accepts.
+            let _ = set_border_text(&mut config, BORDER_TEXT_TITLE, &title);
+            config.title_pos = ALIGN_CENTER;
+            win.edit().w_config = config;
+        }
+    }
+
+    let border_h = win_border_height(win);
+    let border_w = win_border_width(win);
+    let (rows, columns) = (ROWS.get(), COLUMNS.get());
+    let (wantline, wantcol) = {
+        let held = win.read();
+        let anchor = (held.w_wantline, held.w_wantcol);
+        drop(held);
+        anchor
+    };
+    let row = wantline.max(0).min(rows - 1);
+    let col = wantcol.max(0).min(columns - 1);
+
+    let (mut want_w, mut want_h) = p_pvp(|value| {
+        let keys = OptKeys::parse(value.to_bytes());
+        (
+            keys.int(b"width").unwrap_or(0),
+            keys.int(b"height").unwrap_or(0),
+        )
+    });
+
+    // A dimension 'previewpopup' does not give is sized to the content.
+    let last = buffer.line_count();
+    if want_w == 0 {
+        // The widest line, measured only until one fills the screen
+        // (`win_max_displaywidth`).
+        let mut widest = 0;
+        let mut lnum = LineNr::new(1);
+        while lnum <= last && widest < columns {
+            widest = widest.max(linetabsize(win, lnum));
+            lnum += 1;
+        }
+        want_w = widest.min(columns).max(1);
+    }
+    want_w = want_w.min(columns);
+    if want_h == 0 {
+        let saved_view_width = win.w_view_width();
+        win.set_w_view_width(want_w);
+        want_h = plines_m_win(win, LineNr::new(1), last, rows).max(1);
+        win.set_w_view_width(saved_view_width);
+    }
+    want_h = want_h.min(rows);
+
+    let need_h = want_h + border_h;
+    let need_w = want_w + border_w;
+    let space_below = rows - row - 1 - number_as_int(p_ch());
+    let space_above = row - 1;
+    let space_right = columns - col - 1;
+    let space_left = col;
+    // Prefer below and right; flip only when that side cannot fit and the
+    // other can.
+    let below = space_below >= need_h || space_above < need_h;
+    let right = space_right >= need_w || space_left < need_w;
+    let max_height = if below { space_below } else { space_above } - border_h;
+    let max_width = if right { space_right } else { space_left } - border_w;
+
+    let mut config = win.config();
+    config.height = want_h.min(max_height).max(1);
+    config.width = want_w.min(max_width).max(1);
+    config.anchor =
+        (if below { 0 } else { FLOAT_ANCHOR_SOUTH }) | (if right { 0 } else { FLOAT_ANCHOR_EAST });
+    config.row = f64::from(row + c_int::from(below));
+    config.col = f64::from(col + c_int::from(right));
+    config.hide = false;
+    win_config_float(win, config);
+}
+
+/// Apply a 'previewpopup' value ("height:N,width:N,border:style") to
+/// `config`. `false` for a value that gives no usable popup: a size below
+/// one cell, or a border ('winborder' standing in when it names none) a
+/// float would refuse.
+pub(crate) fn win_previewpopup_config(value: &[u8], config: &mut WinConfig) -> bool {
+    let keys = OptKeys::parse(value);
+    let height = keys.int(b"height");
+    let width = keys.int(b"width");
+    if height.is_some_and(|n| n < 1) || width.is_some_and(|n| n < 1) {
+        return false;
+    }
+    config.height = height.unwrap_or(0);
+    config.width = width.unwrap_or(0);
+
+    let border = match keys.str(b"border") {
+        Some(border) => Some(border.to_vec()),
+        None => p_winborder(|v| (!v.is_empty()).then(|| v.to_bytes().to_vec())),
+    };
+    if let Some(border) = border {
+        let border = cstr::owned(&border);
+        if !matches!(parse_winborder(config, border.as_c_str()), Ok(true)) {
+            return false;
+        }
+    }
+    if !config.border {
+        config.title = false;
+    }
+    true
 }

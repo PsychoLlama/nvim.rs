@@ -21,7 +21,7 @@ use crate::mark::defs::{FileMark, FileMarkView, XFileMark};
 use crate::r#move::WinValid;
 use crate::statusline::defs::WinClickDefs;
 use crate::types::ColNr;
-use crate::types::{FcsChars, LcsChars, Pos, PosSave, Taggy, Window};
+use crate::types::{FcsChars, LcsChars, Pos, PosSave, Taggy, WinKind, Window};
 use crate::winfloat::WIN_STYLE_MINIMAL;
 use core::ffi::{c_char, c_int};
 
@@ -255,7 +255,9 @@ fn zeroed_window() -> Win {
             w_grid_alloc: OwnedGrid::empty(),
             w_pos_changed: false,
             w_floating: false,
-            w_float_is_info: false,
+            w_kind: WinKind::Normal,
+            w_wantline: 0,
+            w_wantcol: 0,
             w_config: WIN_CONFIG_INIT,
             w_fraction: 0,
             w_prev_fraction_row: 0,

@@ -63,7 +63,7 @@ use crate::strings::reversed_text;
 use crate::tag::state::G_DO_TAGPREVIEW;
 use crate::types::{
     ApiString, BOOL_VAR_FALSE, BOOL_VAR_TRUE, BufferHandle, Dict, Float, Handle, Integer, LineNr,
-    Object, OptInt, ScreenAttr, ScreenChar, VarNumber, WinConfig,
+    Object, OptInt, ScreenAttr, ScreenChar, VarNumber, WinConfig, WinKind,
 };
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{UI_CMDLINE, UI_MULTIGRID, UI_POPUPMENU, UI_WILDMENU};
@@ -74,8 +74,8 @@ use crate::ui::{
 };
 use crate::ui_compositor::{ui_comp_put_grid, ui_comp_remove_grid};
 use crate::undo::NO_U_SYNC;
-use crate::window::{goto_tabpage_tp, valid_tab, valid_win, win_close, win_enter, win_setheight};
-use crate::winfloat::{win_config_float, win_float_create_preview, win_float_find_preview};
+use crate::window::{goto_tabpage_tp, valid_tab, valid_win, win_enter, win_setheight};
+use crate::winfloat::{win_config_float, win_float_close, win_float_find, win_float_special};
 use crate::winlayer::graph::CMDWIN_BUF;
 use crate::winlayer::{Win, windows};
 
@@ -437,9 +437,7 @@ pub fn pum_check_clear() {
     PUM_IS_DRAWN.set(false);
     PUM_EXTERNAL.set(false);
 
-    if let Some(wp) = win_float_find_preview() {
-        let _ = win_close(wp, false, false);
-    }
+    win_float_close(WinKind::Info);
 }
 
 /// Scroll the menu back to the top. Nothing else is reset.

@@ -52,7 +52,7 @@ use crate::message::{E_INVARG, E_INVARG2, E_INVCMD, E_INVRANGE, E_SCREENMODE};
 use crate::message::{emsg, msg_display, msg_ext_set_kind, msg_putchar, msg_start};
 use crate::normal::do_check_scrollbind;
 use crate::option::findfunc_is_set;
-use crate::option::vars::p_pvh;
+use crate::option::vars::{P_PVP, p_pvh};
 use crate::os::cshim::gettext;
 use crate::os::input::os_breakcheck;
 use crate::popupmenu::pum_make_popup;
@@ -590,7 +590,7 @@ pub(crate) fn ex_pbuffer(excmd: &mut ExArg) {
 /// Open or reuse the preview window, and make it current.
 fn prepare_preview_window() {
     G_DO_TAGPREVIEW.set(number_as_int(p_pvh()));
-    prepare_tagpreview(true);
+    prepare_tagpreview(true, P_PVP.first_byte() != 0);
 }
 
 /// Go back to the window `:pedit` was run from, if it is still there.

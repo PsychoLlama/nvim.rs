@@ -21,7 +21,7 @@ use crate::guard::Allow;
 use crate::keycodes::SpecialKey;
 use crate::memline::Lines;
 use crate::narrow::number_as_col;
-use crate::types::Key;
+use crate::types::{Key, WinKind};
 use crate::types::{LIST_LEN_MAY_KNOW, VAR_DICT, VAR_LIST, VAR_STRING, VAR_UNKNOWN, VarLock};
 use crate::winlayer::Buf;
 use crate::winlayer::Win;
@@ -462,7 +462,7 @@ pub(crate) fn get_complete_info(what_list: Option<&List>, retdict: &mut Dict) {
     }
     if ret.is_ok() && what_flag & CI_WHAT_SELECTED != 0 {
         ret = add_nr(retdict, "selected", VarNumber::from(selected_idx));
-        if let Some(wp) = win_float_find_preview() {
+        if let Some(wp) = win_float_find(WinKind::Info) {
             let _ = add_nr(retdict, "preview_winid", VarNumber::from(wp.handle().get()));
             let _ = add_nr(
                 retdict,

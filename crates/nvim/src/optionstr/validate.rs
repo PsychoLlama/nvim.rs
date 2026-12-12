@@ -499,18 +499,8 @@ pub fn validate_previewpopup(args: &OptSet) -> Result<(), OptError> {
 /// What `win_previewpopup_config` answers for `value`: whether it gives a
 /// usable popup configuration.
 pub(crate) fn previewpopup_config_ok(value: &[u8]) -> bool {
-    let keys = OptKeys::parse(value);
-    let too_small = |key: &[u8]| keys.int(key).is_some_and(|n| n < 1);
-    if too_small(b"height") || too_small(b"width") {
-        return false;
-    }
-    let border = match keys.str(b"border") {
-        Some(border) => Some(border.to_vec()),
-        None => {
-            crate::option::vars::p_winborder(|v| (!v.is_empty()).then(|| v.to_bytes().to_vec()))
-        }
-    };
-    border.is_none_or(|border| parse_border_opt(cstr::owned(&border).as_c_str()))
+    let mut config = crate::winfloat::WIN_CONFIG_INIT;
+    crate::winfloat::win_previewpopup_config(value, &mut config)
 }
 
 /// 'sessionoptions' and 'viewoptions': their words, and not both "curdir"

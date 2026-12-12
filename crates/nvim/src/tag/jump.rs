@@ -20,6 +20,7 @@ use crate::memory::XString;
 use crate::message::PromptRedraw;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
+use crate::option::vars::P_PVP;
 use crate::os::fs::path_exists;
 use crate::regexp::skip_regexp_at;
 use crate::search::{SEARCH_KEEP, do_search_in};
@@ -421,7 +422,7 @@ impl Jump {
             // Entering a reused window may change directory
             // (autocommands), so make the name absolute first.
             self.full_fname = Some(full_name_save(self.fname(), false));
-            prepare_tagpreview(true);
+            prepare_tagpreview(true, P_PVP.first_byte() != 0);
         }
     }
 
