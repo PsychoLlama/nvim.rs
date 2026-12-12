@@ -170,11 +170,9 @@ fn is_gv(keys: &[u8]) -> bool {
 /// dropped (`gv` with no Visual area). Answers the sections loaded, to save
 /// back after the replay; `None` when the cursor does not replay.
 fn mc_ctx_load(ctx: &mut Context, atom: &CmdAtom, overlap: u32) -> Option<c_int> {
-    // Another buffer's cursor, or its mark disappeared.
-    let pos = mc_cur_resolve(ctx.buf, ctx.mark)?;
-    ctx.pos.lnum = pos.lnum;
-    ctx.pos.col = pos.col;
-    if overlap != 0 && ctx.mark == overlap {
+    // Another buffer's cursor, or its mark disappeared; or the cursor
+    // overlapping the primary.
+    if !mc_cur_resolve(ctx.buf, ctx.mark, &mut ctx.pos) || (overlap != 0 && ctx.mark == overlap) {
         return None;
     }
     let keys = atom.keys.as_deref().unwrap_or_default();
@@ -227,7 +225,11 @@ fn mc_ctx_load(ctx: &mut Context, atom: &CmdAtom, overlap: u32) -> Option<c_int>
 }
 
 /// Take cursor `idx`'s Context out for a replay: a copy, whose registers
-/// are moved out of the list (nothing reads them during a replay). `None`
+/// are moved out of the list until [`give_back_regs`] or the final store
+/// (every return of [`mc_execute`] puts them back). Nothing reads a cursor's
+/// registers during a replay: their readers (`mc_reg_gather` through
+/// `mc_ns_cleared`, `mc_cleanup` through `mc_toggle`/`mc_buf_free`/
+/// `mc_ns_cleared`) all return early while `v:cascading` is set. `None`
 /// when there is no such cursor.
 fn take_cursor(idx: usize) -> Option<Context> {
     MC.with_mut(|s| {
@@ -314,8 +316,10 @@ fn mc_execute(idx: usize, atom: &CmdAtom, overlap: u32) {
         && buf_get_changedtick(Buf::current()) == tick
     {
         // The insert-entering command failed (`ct;` found no `;`): drop the
-        // cursor.
+        // cursor (`mc_cleanup` sweeps it, its registers with it, ungathered,
+        // as upstream's).
         extmark_del_id(Buf::current(), mc_ns(), ctx.mark);
+        give_back_regs(idx, ctx);
         return;
     }
 
@@ -344,6 +348,7 @@ fn mc_execute(idx: usize, atom: &CmdAtom, overlap: u32) {
 
     if idx >= mc_count() {
         // Cursors were removed during the replay; already freed.
+        give_back_regs(idx, ctx);
         return;
     }
     let mut pos = ctx.pos;
@@ -403,7 +408,12 @@ pub(super) fn mc_cascade() {
 
     // The primary-overlapping cursor, if any: it does not replay.
     let origin_buf = origin.buf.get().map(|b| b.id());
-    let overlap = mc_cur_resolve(origin_buf, origin.mcursor).map_or(0, |_| origin.mcursor);
+    let mut scratch = Pos::NOWHERE;
+    let overlap = if mc_cur_resolve(origin_buf, origin.mcursor, &mut scratch) {
+        origin.mcursor
+    } else {
+        0
+    };
     if overlap != 0 {
         // Synced to the primary: an edit may have displaced it.
         let mut mark = overlap;

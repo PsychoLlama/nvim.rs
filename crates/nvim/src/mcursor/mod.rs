@@ -168,15 +168,13 @@ fn mc_track_upd(buffer: Buf, mark: &mut u32, pos: Pos) {
     extmark_set_pos(buffer, NS_SESSION.get(), mark, pos, true, true, false);
 }
 
-/// Where the cursor `mark` of buffer `buf` is now: `None` if `buf` is not
-/// the current buffer, or the mark is gone.
-fn mc_cur_resolve(buf: Option<crate::winlayer::BufId>, mark: u32) -> Option<Pos> {
+/// Resolve where the cursor `mark` of buffer `buf` is now into `pos`: its
+/// line and column, its `coladd` kept (as `extmark_get_pos` does). False,
+/// `pos` untouched, when `buf` is not the current buffer or the mark is
+/// gone.
+fn mc_cur_resolve(buf: Option<crate::winlayer::BufId>, mark: u32, pos: &mut Pos) -> bool {
     let buffer = Buf::current();
-    if buf != Some(buffer.id()) || mark == 0 {
-        return None;
-    }
-    let mut pos = Pos::NOWHERE;
-    extmark_get_pos(buffer, mc_ns(), mark, &mut pos).then_some(pos)
+    buf == Some(buffer.id()) && mark != 0 && extmark_get_pos(buffer, mc_ns(), mark, pos)
 }
 
 /// Whether `buffer` has cursors. Hot: asked on every key.
