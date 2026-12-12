@@ -131,6 +131,9 @@ pub(crate) fn win_update(window: Win) {
 
     // A window with no room for text only needs its separator.
     if win.w_view_height() == 0 {
+        // A winbar-only window still has a row, and a separator right of it
+        // (6d8401f8d5).
+        draw_vsep_win(window);
         draw_hsep_win(window);
         win.set_w_redr_type(0);
         return;
