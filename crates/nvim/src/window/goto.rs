@@ -167,6 +167,25 @@ pub(crate) fn goto_hor(left: bool, count: c_int) {
     }
 }
 
+/// A float's neighbour in `tabpage`, which it has none of in the frame
+/// tree: the tab page's previous window, or its first. The tab page's own,
+/// not the current one's (f82a97011d).
+fn float_neighbor(tabpage: TabPage) -> Win {
+    let (prev, first) = if tabpage.is_current() {
+        (prev_window().map(|w| w.id()), first_window())
+    } else {
+        (
+            tabpage.tp_prevwin(),
+            tabpage.tp_firstwin().and_then(WinId::get),
+        )
+    };
+    prev.filter(|&id| tabpage_win_valid(tabpage, id))
+        .and_then(WinId::get)
+        .filter(|w| !w.w_floating())
+        .or(first)
+        .expect("a tab page has a window")
+}
+
 /// The `count`th neighbour of `window` along `axis`, `backwards` for up or left.
 ///
 /// Answers `window` itself when there is no such neighbour, and the previous
@@ -179,8 +198,7 @@ fn neighbor(
     count: c_int,
 ) -> Option<Win> {
     if window.w_floating() {
-        let prev = prev_window().filter(|p| !p.w_floating());
-        return Some(prev.or_else(first_window).expect("the editor has a window"));
+        return Some(float_neighbor(tabpage));
     }
 
     let mut foundfr = window.frame();
