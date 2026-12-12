@@ -113,13 +113,8 @@ impl Cells {
 
         // The highlight active where the row wrapped carries on into the
         // indent and 'showbreak' — the text has not ended, there is just no
-        // buffer text in those cells. Not a line decoration, though, for the
-        // same reason as the 'linebreak' filler.
-        let gap_attr = if attr_has_line_deco(self.gap_decor_attr) {
-            0
-        } else {
-            self.gap_decor_attr
-        };
+        // buffer text in those cells (never a line decoration, see `linebreak`).
+        let gap_attr = self.gap_decor_attr;
         self.lc.prefix_vcol = wlv.vcol.get();
         if !window.w_briopt_sbr() {
             wlv.handle_breakindent(window, gap_attr);

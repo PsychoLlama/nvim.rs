@@ -113,7 +113,7 @@ impl Cells {
                 self.area_attr = self.saved_area_attr;
                 self.saved_area_attr = 0;
             }
-            if self.decor_attr == 0 {
+            if self.saved_decor_attr != 0 {
                 self.decor_attr = self.saved_decor_attr;
                 self.saved_decor_attr = 0;
             }
@@ -310,11 +310,18 @@ impl Cells {
         }
 
         // Gaps ('linebreak' filler, 'breakindent'/'showbreak' padding) show
-        // no buffer text, so only an `hl_eol` decoration draws there.
-        self.gap_decor_attr = if self.has_decor {
+        // no buffer text, so only an `hl_eol` decoration draws there, and no
+        // line decoration (underline, strikethrough, overline): over blank
+        // cells it looks like a broken line.
+        let gap_attr = if self.has_decor {
             hl_combine_attr(syntax_attr, decor_hl_eol_attr())
         } else {
             self.decor_attr
+        };
+        self.gap_decor_attr = if attr_has_line_deco(gap_attr) {
+            0
+        } else {
+            gap_attr
         };
         self.linebreak(wlv, window, mb_c);
         self.listchars(wlv, window, prev_at);
@@ -514,17 +521,18 @@ impl Cells {
         // broken line. A background or reverse-video highlight reads fine
         // there, so it stays. A Tab keeps its own full-width highlight, and
         // search highlighting also stops when its match ends right here.
-        if mb_c != tab {
+        // The decoration and area highlights come back after the filler
+        // (the restore when `extra_todo` runs out).
+        if mb_c != tab && wlv.extra_todo > 0 {
             if self.on_last_col || attr_has_line_deco(self.search_attr) {
                 self.search_attr = 0;
             }
-            if self.has_decor {
+            if self.decor_attr != self.gap_decor_attr {
+                self.saved_decor_attr = self.decor_attr;
                 self.decor_attr = self.gap_decor_attr;
             }
-            if attr_has_line_deco(self.decor_attr) {
-                self.decor_attr = 0;
-            }
             if attr_has_line_deco(self.area_attr) {
+                self.saved_area_attr = self.area_attr;
                 self.area_attr = 0;
             }
         }
