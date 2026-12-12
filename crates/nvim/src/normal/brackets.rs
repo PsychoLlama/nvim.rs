@@ -12,15 +12,17 @@ use crate::search::{FM_BACKWARD, FM_FORWARD};
 use crate::spell::{SMT_BAD, SMT_RARE};
 use crate::strings::has_char;
 use crate::strings::has_key;
-use crate::types::{ColNr, Key, LineNr, Pos};
+use crate::types::{BOOL_VAR_TRUE, ColNr, Key, LineNr, Pos, TypVal};
 use crate::winlayer::{Buf, Win};
 
 use crate::cursor::{dec_cursor, gchar_cursor, inc_cursor};
 use crate::diff::diff_move_to;
 use crate::fold::fold_move_to;
 use crate::insert::{BeginlineOpts, beginline};
+use crate::lua::executor::nlua_call_typval;
 use crate::mark::defs::MarkMove;
 use crate::mark::{getnextmark, pos_to_mark, setpcmark};
+use crate::mcursor::mc_buf_has_cursors;
 use crate::mouse::do_mouse;
 use crate::normal::{
     FIND_IDENT, clear_op, clear_op_beep, ident_under_cursor, may_fold_open, nv_gotofile,
@@ -350,9 +352,30 @@ pub(crate) fn nv_brackets(cmd_arg: &mut CmdArg) {
         if diff_move_to(direction(cmd_arg), cmd_arg.count1).is_err() {
             clear_op_beep(cmd_arg.op());
         }
+    } else if nchar.is('C') {
+        nv_bracket_mcursor(cmd_arg);
     } else if nchar.is('r') || nchar.is('s') || nchar.is('S') {
         nv_bracket_spell(cmd_arg);
     } else {
+        clear_op_beep(cmd_arg.op());
+    }
+}
+
+/// `[C` and `]C`: jump to the previous or next multicursor (of the session,
+/// or else of the last one).
+fn nv_bracket_mcursor(cmd_arg: &mut CmdArg) {
+    if cmd_arg.op().op_type() != OpType::Nop && mc_buf_has_cursors(Buf::current()) {
+        // No operator with cursors: `d]C` would cascade and consume them all.
+        clear_op_beep(cmd_arg.op());
+        return;
+    }
+    let args = [
+        TypVal::Bool(cmd_arg.cmdchar.is(']').into()),
+        TypVal::Number(cmd_arg.count1.into()),
+    ];
+    let mut rettv = TypVal::Unknown;
+    nlua_call_typval("vim._core.mcursor", "jump", &args, Some(&mut rettv));
+    if !matches!(rettv, TypVal::Bool(b) if b == BOOL_VAR_TRUE) {
         clear_op_beep(cmd_arg.op());
     }
 }

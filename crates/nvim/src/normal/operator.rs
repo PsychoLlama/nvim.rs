@@ -22,6 +22,7 @@ use crate::input::{plain_vgetc, start_redo};
 use crate::insert::INS_MOVED;
 use crate::insert::{BeginlineOpts, beginline, cursor_down, prompt_curpos_editable};
 use crate::lua::executor::nlua_call_typval;
+use crate::mcursor::{mc_follow_set, mc_toggle};
 use crate::message::{emsg, emsg_invreg_key};
 use crate::normal::VISUAL_SELECT_REG;
 use crate::normal::exec_stuffed;
@@ -69,9 +70,19 @@ pub(crate) fn nv_mcursor_toggle(cmd_arg: &mut CmdArg) {
         // Not allowed while recording or executing a macro.
         vim_beep(0);
     } else if !check_clear_op(cmd_arg.op()) {
-        // BRINGUP-STUB(m): multicursors do not exist yet; fail loudly rather
-        // than replaying the last recorded register (0.12's `Q`).
-        emsg(c"E319: The command is not available in this version: multicursor");
+        if visual_active() {
+            // BRINGUP-STUB(m): `{Visual}Q` is `:normal! zqj` + follow mode,
+            // and `zq` is not ported yet: fail loudly.
+            emsg(c"E319: The command is not available in this version: {Visual}Q");
+        } else {
+            let on = match cmd_arg.count0 {
+                0 => None,
+                1 => Some(true),
+                _ => Some(false),
+            };
+            let win = Win::current();
+            mc_toggle(win.buffer(), win.w_cursor(), true, on);
+        }
     }
 }
 
@@ -242,8 +253,9 @@ pub(crate) fn nv_lineop(cmd_arg: &mut CmdArg) {
     }
 }
 
-/// `q`: start or stop a recording -- or open the command-line window, or the
-/// `gq` operator when that is what is pending.
+/// `q`: start or stop a recording -- or open the command-line window
+/// (`q:`), Ex mode (`[count]q:`), set follow mode (`q=`), or the `gq`
+/// operator when that is what is pending.
 pub(crate) fn nv_record(cmd_arg: &mut CmdArg) {
     if cmd_arg.op().op_type() == OpType::Format {
         as_g_operator(cmd_arg, b'q');
@@ -252,8 +264,17 @@ pub(crate) fn nv_record(cmd_arg: &mut CmdArg) {
     if check_clear_op(cmd_arg.op()) {
         return;
     }
-    // `q:`, `q/` and `q?` open the command-line window instead.
-    if cmd_arg.nchar.is(':') || cmd_arg.nchar.is('/') || cmd_arg.nchar.is('?') {
+    if cmd_arg.nchar.is('=') && cmd_arg.count0 > 2 {
+        clear_op_beep(cmd_arg.op());
+    } else if cmd_arg.nchar.is('=') {
+        // `q=`: follow mode; `1q=` on, `2q=` off.
+        let on = match cmd_arg.count0 {
+            0 => None,
+            1 => Some(true),
+            _ => Some(false),
+        };
+        mc_follow_set(on);
+    } else if cmd_arg.nchar.is(':') || cmd_arg.nchar.is('/') || cmd_arg.nchar.is('?') {
         // There is only one, and it cannot be entered twice.
         if cmdwin_in_curtab() {
             emsg(gettext(E_CMDLINE_WINDOW_ALREADY_OPEN));

@@ -19,10 +19,9 @@ use crate::fold::has_any_folding;
 use crate::input::state::{MOD_MASK, REG_EXECUTING, REG_RECORDING};
 use crate::input::stuff_readbuf_char;
 use crate::insert::{BeginlineOpts, beginline, cursor_down, cursor_up, oneleft, oneright};
-use crate::lua::executor::{LuaRetMode, nlua_exec_cstr};
+use crate::lua::executor::nlua_call_typval;
 use crate::mbyte::{cells_at, show_utf8, utf_find_illegal};
 use crate::memline::{Lines, goto_byte};
-use crate::message::emsg;
 use crate::message::show_sb_text;
 use crate::mouse::do_mouse;
 use crate::normal::VISUAL_RESELECT;
@@ -38,7 +37,6 @@ use crate::plines::linetabsize;
 use crate::search::{BACKWARD, FORWARD, current_search};
 use crate::state::virtual_active;
 use crate::textobject::bckend_word;
-use crate::types::Array;
 use crate::types::{ColNr, LineNr};
 use crate::ui::vim_beep;
 use crate::undo::undo_time;
@@ -432,13 +430,7 @@ pub(crate) fn nv_g_cmd(cmd_arg: &mut CmdArg) {
                 // Not allowed while recording or executing a macro.
                 vim_beep(0);
             } else {
-                // Nothing to restore until the multicursor core exists: the
-                // Lua side finds no saved cursors and does nothing.
-                let src = c"return require('vim._core.mcursor').restore(...)";
-                if let Err(mut err) = nlua_exec_cstr(src, Array::new(), LuaRetMode::Object) {
-                    emsg(err.message_or_empty());
-                    err.clear();
-                }
+                nlua_call_typval("vim._core.mcursor", "restore", &[], None);
             }
         }
         // `g,` and `g;`: forwards and backwards through the change list.

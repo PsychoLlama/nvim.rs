@@ -25,7 +25,7 @@ use crate::runtime::{RuntimeOpts, source_runtime_vim_lua};
 use super::do_highlight;
 
 /// The groups whose definition does not depend on `'background'`.
-static HIGHLIGHT_INIT_BOTH: [&CStr; 174] = [
+static HIGHLIGHT_INIT_BOTH: [&CStr; 176] = [
     c"Cursor            guifg=bg      guibg=fg",
     c"CursorLineNr      gui=bold      cterm=bold",
     c"PmenuMatch        gui=bold      cterm=bold",
@@ -63,6 +63,8 @@ static HIGHLIGHT_INIT_BOTH: [&CStr; 174] = [
     c"default link ComplMatchIns    NONE",
     c"default link ComplHint        NonText",
     c"default link ComplHintMore    MoreMsg",
+    c"default link MCursor          CurSearch",
+    c"default link MCursorVisual    Visual",
     c"default link Substitute       Search",
     c"default link StatusLineTerm   StatusLine",
     c"default link StatusLineTermNC StatusLineNC",
