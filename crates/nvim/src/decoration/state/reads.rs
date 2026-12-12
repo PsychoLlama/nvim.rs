@@ -68,6 +68,13 @@ pub(crate) fn set_decor_eol_col(eol_col: c_int) {
     with_state(|state| state.eol_col = eol_col);
 }
 
+/// The part of the last [`decor_redraw_col`] attribute that comes from
+/// `hl_eol` ranges: what may draw where no buffer text shows.
+#[inline]
+pub(crate) fn decor_hl_eol_attr() -> c_int {
+    read_state(|state| state.current_hl_eol)
+}
+
 /// What the last [`decor_redraw_col`] said about concealing: 0 not
 /// concealed, 1 concealed, 2 the first cell of a concealed range; with the
 /// replacement character and its attribute, for the first cell.

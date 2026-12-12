@@ -274,8 +274,10 @@ impl Cells {
             self.syntax_attr(window, f, at, &mut can_spell);
         }
 
+        let mut syntax_attr = 0;
         if self.has_decor && at > 0 {
             // Extmarks take precedence over syntax.
+            syntax_attr = self.decor_attr;
             self.decor_attr = hl_combine_attr(self.decor_attr, self.extmark_attr);
             self.decor_conceal = decor_conceal().0;
             // The decoration only speaks when it has an opinion.
@@ -300,7 +302,13 @@ impl Cells {
             wlv.char_attr = hl_combine_attr(term_attr, wlv.char_attr);
         }
 
-        self.gap_decor_attr = self.decor_attr;
+        // Gaps ('linebreak' filler, 'breakindent'/'showbreak' padding) show
+        // no buffer text, so only an `hl_eol` decoration draws there.
+        self.gap_decor_attr = if self.has_decor {
+            hl_combine_attr(syntax_attr, decor_hl_eol_attr())
+        } else {
+            self.decor_attr
+        };
         self.linebreak(wlv, window, c0);
         self.listchars(wlv, window, prev_at);
     }
@@ -469,9 +477,11 @@ impl Cells {
         let mb_off = head_off(self.line.with_nul(), last);
         let at = last - mb_off;
 
-        // `lnum` 0: virtual text is not to be counted here.
+        // The inline virtual text at this character is drawn separately;
+        // only what the following word holds counts.
         let chr = c_char_info(self.line.with_nul(), at).value;
-        let (mut csarg, cstype) = CharsizeArg::new(window, LineNr::ZERO, self.line.text());
+        let (mut csarg, cstype) =
+            CharsizeArg::new_skip_cur_text(window, wlv.lnum, self.line.text());
         wlv.extra_todo = win_charsize(cstype, wlv.vcol.get(), at, chr, &mut csarg).width - 1;
 
         // Do not bleed an underline, strikethrough or overline into the
@@ -482,6 +492,9 @@ impl Cells {
         if self.char_code != ::core::ffi::c_int::from(TAB) {
             if self.on_last_col || attr_has_line_deco(self.search_attr) {
                 self.search_attr = 0;
+            }
+            if self.has_decor {
+                self.decor_attr = self.gap_decor_attr;
             }
             if attr_has_line_deco(self.decor_attr) {
                 self.decor_attr = 0;

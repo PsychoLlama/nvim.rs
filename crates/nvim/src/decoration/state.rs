@@ -84,6 +84,7 @@ static DECOR_STATE: GlobalCell<DecorState> = GlobalCell::new(DecorState {
     row: 0,
     col_last: 0,
     current: 0,
+    current_hl_eol: 0,
     eol_col: 0,
     conceal: 0,
     conceal_char: 0,
@@ -793,6 +794,7 @@ fn columns_reached(
 
     let mut new_cur_end = 0;
     let mut attr = 0;
+    let mut hl_eol_attr = 0;
     let mut conceal = 0;
     let mut conceal_slot_i = None;
     let mut conceal_char = 0;
@@ -814,6 +816,9 @@ fn columns_reached(
             }
             if r.attr_id > 0 {
                 attr = hl_combine_attr(attr, r.attr_id);
+                if r.kind == DECOR_KIND_HIGHLIGHT && r.data.highlight().flags & SH_HL_EOL != 0 {
+                    hl_eol_attr = hl_combine_attr(hl_eol_attr, r.attr_id);
+                }
             }
             if r.kind == DECOR_KIND_HIGHLIGHT {
                 let sh = r.data.highlight();
@@ -887,6 +892,7 @@ fn columns_reached(
     state.col_last = col_last;
 
     state.current = attr;
+    state.current_hl_eol = hl_eol_attr;
     state.conceal = conceal;
     state.conceal_slot_i = conceal_slot_i;
     state.conceal_char = conceal_char;

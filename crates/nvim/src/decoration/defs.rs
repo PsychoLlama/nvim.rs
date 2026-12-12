@@ -188,6 +188,8 @@ pub struct DecorState {
     pub row: ::core::ffi::c_int,
     pub col_last: ::core::ffi::c_int,
     pub current: ::core::ffi::c_int,
+    /// `current` limited to the ranges with `hl_eol`.
+    pub current_hl_eol: ::core::ffi::c_int,
     pub eol_col: ::core::ffi::c_int,
     pub conceal: ::core::ffi::c_int,
     pub conceal_char: ScreenChar,

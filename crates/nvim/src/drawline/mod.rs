@@ -12,9 +12,9 @@ use crate::decoration::defs::VirtText;
 use crate::decoration::defs::{DecorRange, HlMode, VirtTextPos};
 use crate::decoration::{
     HL_MODE_UNKNOWN, NO_ENTRY, VirtChunks, VirtLineRef, decor_conceal, decor_has_more_decorations,
-    decor_init_draw_col, decor_recheck_draw_col, decor_redraw_col, decor_redraw_eol,
-    decor_redraw_line, decor_redraw_signs, decor_spell, decor_virt_pos, decor_virt_pos_kind,
-    with_decor_virt,
+    decor_hl_eol_attr, decor_init_draw_col, decor_recheck_draw_col, decor_redraw_col,
+    decor_redraw_eol, decor_redraw_line, decor_redraw_signs, decor_spell, decor_virt_pos,
+    decor_virt_pos_kind, with_decor_virt,
 };
 use crate::decoration_provider::{decor_providers_invoke_line, decor_providers_invoke_range};
 use crate::diff::{diff_check_with_linestatus, diff_find_change};
