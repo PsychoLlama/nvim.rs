@@ -147,6 +147,10 @@ crate::flag_set! {
     /// of the command's name (`gJ`): the command's spec carries it as the
     /// argument.
     const NCH_ARG = 0x400;
+    /// A cursor-relative motion: where it lands depends on where it starts.
+    const MOTION = 0x800;
+    /// An absolute motion: its target does not depend on the cursor (`G`).
+    const JUMP = 0x1000;
 }
 
 /// One row of [`NV_CMD_TABLE`].
@@ -176,19 +180,19 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(Key::CTRL_E, nv_scroll_line, NvFlags::NONE, 1),
     cmd(Key::CTRL_F, nv_page, NvFlags::STS, FORWARD as c_int),
     cmd(Key::CTRL_G, nv_ctrlg, NvFlags::NONE, 0),
-    cmd(Key::CTRL_H, nv_ctrlh, NvFlags::NONE, 0),
-    cmd(Key::CTRL_I, nv_pcmark, NvFlags::NONE, 0),
-    cmd(Key::NL, nv_down, NvFlags::NONE, 0),
+    cmd(Key::CTRL_H, nv_ctrlh, NvFlags::MOTION, 0),
+    cmd(Key::CTRL_I, nv_pcmark, NvFlags::JUMP, 0),
+    cmd(Key::NL, nv_down, NvFlags::MOTION, 0),
     cmd(Key::CTRL_K, nv_error, NvFlags::NONE, 0),
     cmd(Key::CTRL_L, nv_clear, NvFlags::NONE, 0),
-    cmd(Key::CAR, nv_down, NvFlags::NONE, 1),
-    cmd(Key::CTRL_N, nv_down, NvFlags::STS, 0),
-    cmd(Key::CTRL_O, nv_ctrlo, NvFlags::NONE, 0),
-    cmd(Key::CTRL_P, nv_up, NvFlags::STS, 0),
+    cmd(Key::CAR, nv_down, NvFlags::MOTION, 1),
+    cmd(Key::CTRL_N, nv_down, NvFlags::STS.or(NvFlags::MOTION), 0),
+    cmd(Key::CTRL_O, nv_ctrlo, NvFlags::JUMP, 0),
+    cmd(Key::CTRL_P, nv_up, NvFlags::STS.or(NvFlags::MOTION), 0),
     cmd(Key::CTRL_Q, nv_visual, NvFlags::NONE, 0),
     cmd(Key::CTRL_R, nv_redo_or_register, NvFlags::NONE, 0),
     cmd(Key::CTRL_S, nv_ignore, NvFlags::NONE, 0),
-    cmd(Key::CTRL_T, nv_tagpop, NvFlags::NCW, 0),
+    cmd(Key::CTRL_T, nv_tagpop, NvFlags::NCW.or(NvFlags::JUMP), 0),
     cmd(Key::CTRL_U, nv_halfpage, NvFlags::NONE, 0),
     cmd(Key::CTRL_V, nv_visual, NvFlags::NONE, 0),
     cmd(Key::ascii(b'V'), nv_visual, NvFlags::NONE, 0),
@@ -202,7 +206,7 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(Key::CTRL_RSB, nv_ident, NvFlags::NCW, 0),
     cmd(Key::CTRL_HAT, nv_hat, NvFlags::NCW, 0),
     cmd(Key::CTRL_UNDERSCORE, nv_error, NvFlags::NONE, 0),
-    cmd(Key::ascii(b' '), nv_right, NvFlags::NONE, 0),
+    cmd(Key::ascii(b' '), nv_right, NvFlags::MOTION, 0),
     cmd(Key::ascii(b'!'), nv_operator, NvFlags::NONE, 0),
     cmd(
         Key::ascii(b'"'),
@@ -210,9 +214,9 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
         NvFlags::NCH_NOP.or(NvFlags::NCH_ARG).or(NvFlags::KEEPREG),
         0,
     ),
-    cmd(Key::ascii(b'#'), nv_ident, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'$'), nv_dollar, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'%'), nv_percent, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'#'), nv_ident, NvFlags::MOTION, 0),
+    cmd(Key::ascii(b'$'), nv_dollar, NvFlags::MOTION, 0),
+    cmd(Key::ascii(b'%'), nv_percent, NvFlags::MOTION, 0),
     cmd(Key::ascii(b'&'), nv_optrans, NvFlags::NONE, 0),
     cmd(
         Key::ascii(b'\''),
@@ -220,15 +224,25 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
         NvFlags::NCH_ALW.or(NvFlags::NCH_ARG),
         1,
     ),
-    cmd(Key::ascii(b'('), nv_brace, NvFlags::NONE, BACKWARD as c_int),
-    cmd(Key::ascii(b')'), nv_brace, NvFlags::NONE, FORWARD as c_int),
-    cmd(Key::ascii(b'*'), nv_ident, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'+'), nv_down, NvFlags::NONE, 1),
-    cmd(Key::ascii(b','), nv_csearch, NvFlags::NONE, 1),
-    cmd(Key::ascii(b'-'), nv_up, NvFlags::NONE, 1),
+    cmd(
+        Key::ascii(b'('),
+        nv_brace,
+        NvFlags::MOTION,
+        BACKWARD as c_int,
+    ),
+    cmd(
+        Key::ascii(b')'),
+        nv_brace,
+        NvFlags::MOTION,
+        FORWARD as c_int,
+    ),
+    cmd(Key::ascii(b'*'), nv_ident, NvFlags::MOTION, 0),
+    cmd(Key::ascii(b'+'), nv_down, NvFlags::MOTION, 1),
+    cmd(Key::ascii(b','), nv_csearch, NvFlags::MOTION, 1),
+    cmd(Key::ascii(b'-'), nv_up, NvFlags::MOTION, 1),
     cmd(Key::ascii(b'.'), nv_dot, NvFlags::KEEPREG, 0),
     cmd(Key::ascii(b'/'), nv_search, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'0'), nv_beginline, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'0'), nv_beginline, NvFlags::MOTION, 0),
     cmd(Key::ascii(b'1'), nv_ignore, NvFlags::NONE, 0),
     cmd(Key::ascii(b'2'), nv_ignore, NvFlags::NONE, 0),
     cmd(Key::ascii(b'3'), nv_ignore, NvFlags::NONE, 0),
@@ -239,7 +253,7 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(Key::ascii(b'8'), nv_ignore, NvFlags::NONE, 0),
     cmd(Key::ascii(b'9'), nv_ignore, NvFlags::NONE, 0),
     cmd(Key::ascii(b':'), nv_colon, NvFlags::NONE, 0),
-    cmd(Key::ascii(b';'), nv_csearch, NvFlags::NONE, 0),
+    cmd(Key::ascii(b';'), nv_csearch, NvFlags::MOTION, 0),
     cmd(Key::ascii(b'<'), nv_operator, NvFlags::RL, 0),
     cmd(Key::ascii(b'='), nv_operator, NvFlags::NONE, 0),
     cmd(Key::ascii(b'>'), nv_operator, NvFlags::RL, 0),
@@ -251,27 +265,27 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
         0,
     ),
     cmd(Key::ascii(b'A'), nv_edit, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'B'), nv_bck_word, NvFlags::NONE, 1),
+    cmd(Key::ascii(b'B'), nv_bck_word, NvFlags::MOTION, 1),
     cmd(Key::ascii(b'C'), nv_abbrev, NvFlags::KEEPREG, 0),
     cmd(Key::ascii(b'D'), nv_abbrev, NvFlags::KEEPREG, 0),
-    cmd(Key::ascii(b'E'), nv_wordcmd, NvFlags::NONE, 1),
+    cmd(Key::ascii(b'E'), nv_wordcmd, NvFlags::MOTION, 1),
     cmd(
         Key::ascii(b'F'),
         nv_csearch,
-        NvFlags::NCH_ALW.or(NvFlags::LANG),
+        NvFlags::NCH_ALW.or(NvFlags::LANG).or(NvFlags::MOTION),
         BACKWARD as c_int,
     ),
-    cmd(Key::ascii(b'G'), nv_goto, NvFlags::NONE, 1),
-    cmd(Key::ascii(b'H'), nv_scroll, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'G'), nv_goto, NvFlags::JUMP, 1),
+    cmd(Key::ascii(b'H'), nv_scroll, NvFlags::JUMP, 0),
     cmd(Key::ascii(b'I'), nv_edit, NvFlags::NONE, 0),
     cmd(Key::ascii(b'J'), nv_join, NvFlags::NONE, 0),
     cmd(Key::ascii(b'K'), nv_ident, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'L'), nv_scroll, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'M'), nv_scroll, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'L'), nv_scroll, NvFlags::JUMP, 0),
+    cmd(Key::ascii(b'M'), nv_scroll, NvFlags::JUMP, 0),
     cmd(
         Key::ascii(b'N'),
         nv_next,
-        NvFlags::NONE,
+        NvFlags::MOTION,
         SEARCH_REV as c_int,
     ),
     cmd(Key::ascii(b'O'), nv_open, NvFlags::NONE, 0),
@@ -282,11 +296,11 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(
         Key::ascii(b'T'),
         nv_csearch,
-        NvFlags::NCH_ALW.or(NvFlags::LANG),
+        NvFlags::NCH_ALW.or(NvFlags::LANG).or(NvFlags::MOTION),
         BACKWARD as c_int,
     ),
     cmd(Key::ascii(b'U'), nv_undo_line, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'W'), nv_wordcmd, NvFlags::NONE, 1),
+    cmd(Key::ascii(b'W'), nv_wordcmd, NvFlags::MOTION, 1),
     cmd(Key::ascii(b'X'), nv_abbrev, NvFlags::KEEPREG, 0),
     cmd(Key::ascii(b'Y'), nv_abbrev, NvFlags::KEEPREG, 0),
     cmd(
@@ -311,10 +325,10 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(
         Key::ascii(b'^'),
         nv_beginline,
-        NvFlags::NONE,
+        NvFlags::MOTION,
         BeginlineOpts::WHITE.or(BeginlineOpts::FIX).bits(),
     ),
-    cmd(Key::ascii(b'_'), nv_lineop, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'_'), nv_lineop, NvFlags::MOTION, 0),
     cmd(
         Key::ascii(b'`'),
         nv_gomark,
@@ -322,29 +336,39 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
         0,
     ),
     cmd(Key::ascii(b'a'), nv_edit, NvFlags::NCH, 0),
-    cmd(Key::ascii(b'b'), nv_bck_word, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'b'), nv_bck_word, NvFlags::MOTION, 0),
     cmd(Key::ascii(b'c'), nv_operator, NvFlags::NONE, 0),
     cmd(Key::ascii(b'd'), nv_operator, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'e'), nv_wordcmd, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'e'), nv_wordcmd, NvFlags::MOTION, 0),
     cmd(
         Key::ascii(b'f'),
         nv_csearch,
-        NvFlags::NCH_ALW.or(NvFlags::LANG),
+        NvFlags::NCH_ALW.or(NvFlags::LANG).or(NvFlags::MOTION),
         FORWARD as c_int,
     ),
     cmd(Key::ascii(b'g'), nv_g_cmd, NvFlags::NCH_ALW, 0),
-    cmd(Key::ascii(b'h'), nv_left, NvFlags::RL, 0),
+    cmd(
+        Key::ascii(b'h'),
+        nv_left,
+        NvFlags::RL.or(NvFlags::MOTION),
+        0,
+    ),
     cmd(Key::ascii(b'i'), nv_edit, NvFlags::NCH, 0),
-    cmd(Key::ascii(b'j'), nv_down, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'k'), nv_up, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'l'), nv_right, NvFlags::RL, 0),
+    cmd(Key::ascii(b'j'), nv_down, NvFlags::MOTION, 0),
+    cmd(Key::ascii(b'k'), nv_up, NvFlags::MOTION, 0),
+    cmd(
+        Key::ascii(b'l'),
+        nv_right,
+        NvFlags::RL.or(NvFlags::MOTION),
+        0,
+    ),
     cmd(
         Key::ascii(b'm'),
         nv_mark,
         NvFlags::NCH_NOP.or(NvFlags::NCH_ARG),
         0,
     ),
-    cmd(Key::ascii(b'n'), nv_next, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'n'), nv_next, NvFlags::MOTION, 0),
     cmd(Key::ascii(b'o'), nv_open, NvFlags::NONE, 0),
     cmd(Key::ascii(b'p'), nv_put, NvFlags::NONE, 0),
     cmd(
@@ -363,25 +387,25 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(
         Key::ascii(b't'),
         nv_csearch,
-        NvFlags::NCH_ALW.or(NvFlags::LANG),
+        NvFlags::NCH_ALW.or(NvFlags::LANG).or(NvFlags::MOTION),
         FORWARD as c_int,
     ),
     cmd(Key::ascii(b'u'), nv_undo, NvFlags::NONE, 0),
-    cmd(Key::ascii(b'w'), nv_wordcmd, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'w'), nv_wordcmd, NvFlags::MOTION, 0),
     cmd(Key::ascii(b'x'), nv_abbrev, NvFlags::KEEPREG, 0),
     cmd(Key::ascii(b'y'), nv_operator, NvFlags::NONE, 0),
     cmd(Key::ascii(b'z'), nv_zet, NvFlags::NCH_ALW, 0),
     cmd(
         Key::ascii(b'{'),
         nv_findpar,
-        NvFlags::NONE,
+        NvFlags::MOTION,
         BACKWARD as c_int,
     ),
-    cmd(Key::ascii(b'|'), nv_pipe, NvFlags::NONE, 0),
+    cmd(Key::ascii(b'|'), nv_pipe, NvFlags::MOTION, 0),
     cmd(
         Key::ascii(b'}'),
         nv_findpar,
-        NvFlags::NONE,
+        NvFlags::MOTION,
         FORWARD as c_int,
     ),
     cmd(Key::ascii(b'~'), nv_tilde, NvFlags::NONE, 0),
@@ -540,13 +564,13 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(
         Key::from_special(SpecialKey::Bs),
         nv_ctrlh,
-        NvFlags::NONE,
+        NvFlags::MOTION,
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::Up),
         nv_up,
-        NvFlags::SSS.or(NvFlags::STS),
+        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::MOTION),
         0,
     ),
     cmd(
@@ -558,7 +582,7 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(
         Key::from_special(SpecialKey::Down),
         nv_down,
-        NvFlags::SSS.or(NvFlags::STS),
+        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::MOTION),
         0,
     ),
     cmd(
@@ -570,37 +594,49 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(
         Key::from_special(SpecialKey::Left),
         nv_left,
-        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::RL),
+        NvFlags::SSS
+            .or(NvFlags::STS)
+            .or(NvFlags::RL)
+            .or(NvFlags::MOTION),
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::SLeft),
         nv_bck_word,
-        NvFlags::SS.or(NvFlags::RL),
+        NvFlags::SS.or(NvFlags::RL).or(NvFlags::MOTION),
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::CLeft),
         nv_bck_word,
-        NvFlags::SSS.or(NvFlags::RL).or(NvFlags::STS),
+        NvFlags::SSS
+            .or(NvFlags::RL)
+            .or(NvFlags::STS)
+            .or(NvFlags::MOTION),
         1,
     ),
     cmd(
         Key::from_special(SpecialKey::Right),
         nv_right,
-        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::RL),
+        NvFlags::SSS
+            .or(NvFlags::STS)
+            .or(NvFlags::RL)
+            .or(NvFlags::MOTION),
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::SRight),
         nv_wordcmd,
-        NvFlags::SS.or(NvFlags::RL),
+        NvFlags::SS.or(NvFlags::RL).or(NvFlags::MOTION),
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::CRight),
         nv_wordcmd,
-        NvFlags::SSS.or(NvFlags::RL).or(NvFlags::STS),
+        NvFlags::SSS
+            .or(NvFlags::RL)
+            .or(NvFlags::STS)
+            .or(NvFlags::MOTION),
         1,
     ),
     cmd(
@@ -630,44 +666,49 @@ pub(crate) const NV_CMDS: [NvCmd; 188] = [
     cmd(
         Key::from_special(SpecialKey::End),
         nv_end,
-        NvFlags::SSS.or(NvFlags::STS),
+        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::MOTION),
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::Kend),
         nv_end,
-        NvFlags::SSS.or(NvFlags::STS),
+        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::MOTION),
         0,
     ),
-    cmd(Key::from_special(SpecialKey::SEnd), nv_end, NvFlags::SS, 0),
+    cmd(
+        Key::from_special(SpecialKey::SEnd),
+        nv_end,
+        NvFlags::SS.or(NvFlags::MOTION),
+        0,
+    ),
     cmd(
         Key::from_special(SpecialKey::CEnd),
         nv_end,
-        NvFlags::SSS.or(NvFlags::STS),
+        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::MOTION),
         1,
     ),
     cmd(
         Key::from_special(SpecialKey::Home),
         nv_home,
-        NvFlags::SSS.or(NvFlags::STS),
+        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::MOTION),
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::Khome),
         nv_home,
-        NvFlags::SSS.or(NvFlags::STS),
+        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::MOTION),
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::SHome),
         nv_home,
-        NvFlags::SS,
+        NvFlags::SS.or(NvFlags::MOTION),
         0,
     ),
     cmd(
         Key::from_special(SpecialKey::CHome),
         nv_goto,
-        NvFlags::SSS.or(NvFlags::STS),
+        NvFlags::SSS.or(NvFlags::STS).or(NvFlags::MOTION),
         0,
     ),
     cmd(
