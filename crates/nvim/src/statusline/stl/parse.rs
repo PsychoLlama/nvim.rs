@@ -17,8 +17,8 @@ use super::{NUM_BASE_HEXADECIMAL, NumberBase};
 #[cfg(test)]
 use crate::statusline::defs::StlOpt;
 
-/// Widest an item may ask to be: upstream bounds both the minimum width and
-/// the maximum width at this.
+/// The maximum width an item gets when it asks for one it cannot have: an
+/// explicit zero, or one past `INT_MAX`.
 pub(super) const MAX_ITEM_WIDTH: c_int = 50;
 
 /// The width an item gets when it does not ask for one.
@@ -66,8 +66,9 @@ impl Spec {
         }
     }
 
-    /// Read the `.<maxwid>` half, then bound the minimum width and give it
-    /// the sign that says which way the item is aligned.
+    /// Read the `.<maxwid>` half, then give the minimum width the sign that
+    /// says which way the item is aligned. The minimum width is not bounded
+    /// (5b455a8aa0): the output buffer bounds it.
     pub(super) fn finish(&mut self, fmt: &[u8], p: &mut usize) {
         if *p < fmt.len() && fmt[*p] == b'.' {
             *p += 1;
@@ -80,7 +81,9 @@ impl Spec {
                 }
             }
         }
-        self.minwid = self.minwid.min(MAX_ITEM_WIDTH) * if self.left_align { -1 } else { 1 };
+        if self.left_align {
+            self.minwid = -self.minwid;
+        }
     }
 }
 
@@ -233,13 +236,14 @@ mod tests {
     }
 
     #[test]
-    fn widths_are_bounded_at_fifty() {
+    fn the_minimum_width_is_not_bounded() {
         assert_eq!(spec(b"49f").0.minwid, 49);
-        assert_eq!(spec(b"50f").0.minwid, 50);
-        assert_eq!(spec(b"51f").0.minwid, 50);
-        assert_eq!(spec(b"2147483647f").0.minwid, 50);
-        // The maximum width defaults to 50 rather than to none.
+        assert_eq!(spec(b"51f").0.minwid, 51);
+        assert_eq!(spec(b"2147483647f").0.minwid, 2147483647);
+        assert_eq!(spec(b"-2147483647f").0.minwid, -2147483647);
         assert_eq!(spec(b".99f").0.maxwid, 99);
+        // An explicit zero maximum is the fallback 50.
+        assert_eq!(spec(b".0f").0.maxwid, MAX_ITEM_WIDTH);
     }
 
     #[test]

@@ -9,8 +9,8 @@
 //! with their own widths.
 //!
 //! The tables are the spec's, extracted from its Lua rather than retyped —
-//! a row lost in transcription is a silent weakening, and there are 123 of
-//! them. Each row is `(cells available, format, expected text)` plus, where
+//! a row lost in transcription is a silent weakening, and there are well
+//! over a hundred of them. Each row is `(cells available, format, expected text)` plus, where
 //! it differs, the cell count the call should answer.
 //!
 //! The editor is needed throughout: the format may be an expression (`%!`),
@@ -425,33 +425,30 @@ fn a_line_too_long_for_its_width_is_truncated_at_a_mark() {
     ]);
 }
 
-/// A cut that lands inside a double-width character leaves a cell over, and
-/// the fill character makes the difference up — after which the line should
-/// be exactly `maxwidth` cells and nothing more.
-///
-/// It is not. `build_stl_str_hl`'s top-up loop appends the fill character
-/// *over* the string's terminator and never writes another, so the answer
-/// runs on into whatever the output buffer held before —
-/// `nvim_eval_statusline('12🙂345', {maxwidth = 5})` reports a width of 5
-/// and hands back nine cells of text. Upstream `statusline.c` does the same
-/// thing (`while (++width < maxwidth) { schar_get_adv(...); end = trunc_p; }
-/// (void)end;`), so this is not something the port introduced and not
-/// something to fix from here.
-///
-/// The spec had a case in this shape but only over an item *group*, whose
-/// truncation is different code and does terminate — and it compared only
-/// the first `#expected` bytes of the buffer, which cannot see an answer
-/// that is too long. Restore this to a plain `#[test]` when the terminator
-/// is written.
+/// A cut that lands inside a double-width character leaves a cell over. At
+/// the top level the line is left that cell short and answers the width it
+/// has, cut from either end (444d0b8b6c, which also stopped the top-up that
+/// used to overwrite the terminator); the caller's fill takes the cell.
 #[test]
-#[ignore = "upstream: the half-cell top-up overwrites the terminator"]
-fn a_cut_at_a_double_width_character_is_padded_to_the_full_width() {
-    run(&[Case {
-        cells: 5,
-        fmt: "12\u{1f642}345",
-        want: "<345~",
-        ..ALIGNED
-    }]);
+fn a_cut_at_a_double_width_character_answers_the_reduced_width() {
+    run(&[
+        // returns reduced width after truncating top-level from the left at multicell character
+        Case {
+            cells: 5,
+            fmt: "12\u{1f642}345",
+            want: "<345",
+            want_cells: Some(4),
+            ..PLAIN
+        },
+        // returns reduced width after truncating top-level from the right at multicell character
+        Case {
+            cells: 5,
+            fmt: "123\u{1f642}45%<",
+            want: "123>",
+            want_cells: Some(4),
+            ..PLAIN
+        },
+    ]);
 }
 
 /// `%=` is a separator, not an alignment: with one the text either side is
@@ -674,7 +671,55 @@ fn an_item_group_carries_its_own_width_and_alignment() {
             want_cells: Some(26),
             ..ALIGNED
         },
-        // Should truncate groups according to maxwid
+        // expands at %= in item groups according to minwid
+        Case {
+            cells: 60,
+            fmt: "%10(neo%=vim%), %10.(neo%=vim%), %10.10(neo%=vim%), %10.20(neo%=vim%)",
+            want: "neo~~~~vim, neo~~~~vim, neo~~~~vim, neo~~~~vim",
+            want_cells: Some(46),
+            ..ALIGNED
+        },
+        // expands at %= in item groups with normal items
+        Case {
+            cells: 60,
+            fmt: "%10(%L%=%l,%c%), %10(%=%L%=%l,%c%=%), %10(x%=%L%=%l,%c%=y%)",
+            want: "1~~~~~~0,0, ~~1~~0,0~~, x~1~0,0~~y",
+            want_cells: Some(34),
+            ..ALIGNED
+        },
+        // expands at %= in nested item groups and top-level
+        Case {
+            cells: 29,
+            fmt: "%21(foo%=%7(x%=y%=z%)%=bar%)%=%5(a%=b%=c%)",
+            want: "foo~~~~x~~y~~z~~~~bar~~~a~b~c",
+            ..ALIGNED
+        },
+        // ignores unexpanded %= in item groups when expanding at top-level
+        Case {
+            cells: 20,
+            fmt: "%4(%L%=neo%)vim",
+            want: "1neovim",
+            want_cells: Some(7),
+            ..PLAIN
+        },
+        // ignores truncated %= in item groups when expanding at top-level
+        Case {
+            cells: 20,
+            fmt: "%10.10(%<hidden%=%f%)TEST",
+            want: "<_spec.luaTEST",
+            want_cells: Some(14),
+            file: "test/unit/buffer_spec.lua",
+            ..PLAIN
+        },
+        // ignores %= in hidden item groups when expanding at top-level
+        Case {
+            cells: 20,
+            fmt: "%(hidden%=%h%)TEST",
+            want: "TEST",
+            want_cells: Some(4),
+            ..PLAIN
+        },
+        // truncates item groups according to maxwid
         Case {
             cells: 30,
             fmt: "%.5(1234567%), %2.5(1234567%), %5.5(1234567%)",
@@ -682,15 +727,132 @@ fn an_item_group_carries_its_own_width_and_alignment() {
             want_cells: Some(19),
             ..PLAIN
         },
-        // Should compensate with fillchar after truncating item group at multicell character
+        // truncates at first normal item in item groups
         Case {
-            cells: 20,
-            fmt: "%.5(12🙂345%), %5.5(12🙂345%), %50.5(12🙂345%)",
-            want: "<345, <345~, <345~",
-            want_cells: Some(18),
+            cells: 30,
+            fmt: "%.15(path: %f%)",
+            want: "path: <spec.lua",
+            want_cells: Some(15),
+            file: "test/unit/buffer_spec.lua",
+            ..PLAIN
+        },
+        // truncates at %< in item groups
+        Case {
+            cells: 60,
+            fmt: "%.15(%<path: %f%), %.15(path: %<%f%), %.15(path: %f%<%)",
+            want: "<uffer_spec.lua, path: <spec.lua, path: test/uni>",
+            want_cells: Some(49),
+            file: "test/unit/buffer_spec.lua",
+            ..PLAIN
+        },
+        // truncates at %< in nested item groups and top-level
+        Case {
+            cells: 40,
+            fmt: "%.24(trim both ends: %<%.17(%f%<%)%), path: %<%f",
+            want: "trim both ends: <buffer>, path: <pec.lua",
+            file: "test/unit/buffer_spec.lua",
+            ..PLAIN
+        },
+        // ignores unused %< in item groups when truncating at top-level
+        Case {
+            cells: 25,
+            fmt: "%.6(%L%< test%) file: %<%f",
+            want: "1 test file: <er_spec.lua",
+            file: "test/unit/buffer_spec.lua",
+            ..PLAIN
+        },
+        // ignores second %< in item groups when truncating at top-level
+        Case {
+            cells: 32,
+            fmt: "%.15(file: %<%f%<%), file: %<%f",
+            want: "file: <spec.lua, file: <spec.lua",
+            file: "test/unit/buffer_spec.lua",
+            ..PLAIN
+        },
+        // ignores %< in hidden item groups when truncating at top-level
+        Case {
+            cells: 15,
+            fmt: "%.15(hidden%<%)%f%<",
+            want: "test/unit/buff>",
+            file: "test/unit/buffer_spec.lua",
+            ..PLAIN
+        },
+        // hides auto-hiding item group with only empty normal items
+        Case {
+            cells: 29,
+            fmt: "visible: %(pre-%h%f-post%), hidden: %(pre-%h%w-post%)",
+            want: "visible: pre-X-post, hidden: ",
+            file: "X",
+            ..PLAIN
+        },
+        // hides auto-hiding item group with expression evaluating to empty string
+        Case {
+            cells: 29,
+            fmt: "visible: %(pre-%{'X'}-post%), hidden: %(pre-%{''}-post%)",
+            want: "visible: pre-X-post, hidden: ",
+            ..PLAIN
+        },
+        // hides auto-hiding item group with re-evaluated expression evaluating to empty string
+        Case {
+            cells: 29,
+            fmt: "visible: %(pre-%{%'%1*X%*'%}-post%), hidden: %(pre-%{%''%}-post%)",
+            want: "visible: pre-X-post, hidden: ",
+            ..PLAIN
+        },
+        // hides auto-hiding item group with re-evaluated expression evaluating to only empty normal items
+        Case {
+            cells: 29,
+            fmt: "visible: %(pre-%{%'%h%f'%}-post%), hidden: %(pre-%{%'%h%w'%}-post%)",
+            want: "visible: pre-X-post, hidden: ",
+            file: "X",
+            ..PLAIN
+        },
+        // hides auto-hiding item group with nested re-evaluated expressions evaluating to empty string
+        Case {
+            cells: 29,
+            fmt: "visible: %(pre-%{%'%{%''%1*X%*''%'..nr2char(125)%}-post%), hidden: %(pre-%{%'%{%''''%'..nr2char(125)%}-post%)",
+            want: "visible: pre-X-post, hidden: ",
+            ..PLAIN
+        },
+        // hides auto-hiding item group with nested re-evaluated expressions evaluating to only empty normal items
+        Case {
+            cells: 29,
+            fmt: "visible: %(pre-%{%'%h%{%''%f''%'..nr2char(125)%}-post%), hidden: %(pre-%{%'%h%{%''%w''%'..nr2char(125)%}-post%)",
+            want: "visible: pre-X-post, hidden: ",
+            file: "X",
+            ..PLAIN
+        },
+        // compensates with fillchar to reach minwid after truncating item group at multicell character
+        Case {
+            cells: 100,
+            fmt: "%.5(12🙂345%), %4.5(12🙂345%), %5.5(12🙂345%), %-5.5(12🙂345%), %50.5(12🙂345%), %.5(123🙂%L%<%), %4.5(123🙂%L%<%), %5.5(123🙂%L%<%), %-5.5(123🙂%L%<%), %50.5(123🙂%L%<%)",
+            want: "<345, <345, <345~, <345~, <345~, 123>, 123>, 123>~, 123>~, 123>~",
+            want_cells: Some(64),
             ..ALIGNED
         },
     ]);
+}
+
+/// A group minimum width past what an `int` of fill bytes holds must not
+/// overflow the byte count it is turned into: the fill stops at the end of
+/// the output buffer.
+#[test]
+fn a_huge_group_minimum_width_does_not_overflow() {
+    let _stl = Statusline::claim();
+    for fill in ["-", "±", "━", "𝕚"] {
+        // This supposes 4-byte integers, as the spec does.
+        let bytes = i64::try_from(fill.len()).expect("a short fill");
+        let minwid = i64::from(i32::MAX) / bytes + 10000;
+        let fmt = format!("%{minwid}(%)");
+        let _ = Win::current().build_stl_str_hl(
+            BUF_BYTES,
+            fmt.into_bytes(),
+            FmtSource::NONE,
+            schar_from_str(&cstr(fill)),
+            10,
+            StlWants::NONE,
+        );
+    }
 }
 
 /// The width budget is in cells and the buffer is in bytes; a format that

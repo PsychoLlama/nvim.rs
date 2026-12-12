@@ -45,19 +45,29 @@ pub(super) struct StlItem {
 /// `StlItem`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Kind {
+    /// An item switched off: the highlight of an erased group, or a `%=` or
+    /// `%<` its group has already acted on.
+    Disabled,
     /// Text, laid out by the item's width fields.
     #[default]
     Normal,
     /// An item that produced nothing.
-    Empty,
+    NormalEmpty,
     /// The opening `%(` of a group.
     Group,
     /// `%=`, where leftover width is spread.
     Separate,
+    /// `%<`, where the line is cut when it does not fit.
+    Trunc,
+    /// Where a `%{%...%}` result starts being read as format.
+    Expression,
     /// `%N*` or `%#name#`.
     Highlight,
     /// `%$name$`, which keeps the attributes already in force.
     HighlightCombining,
+    /// The opening `%#(` of a highlight scope; its `minwid` is the index of
+    /// the highlight item in force there, or -1 for none.
+    HighlightScope,
     /// A `'statuscolumn'` sign, which carries its own highlight.
     HighlightSign,
     /// A `'statuscolumn'` fold column, likewise.
@@ -66,8 +76,6 @@ pub(super) enum Kind {
     TabPage,
     /// `%@Func@`.
     ClickFunc,
-    /// `%<`, where the line is cut when it does not fit.
-    Trunc,
 }
 
 impl Kind {
@@ -114,10 +122,9 @@ pub(super) struct StlScratch {
     /// [`Self::curitem`]: entries above the cursor are the arena's spare
     /// capacity, and are fully written before they are read.
     pub items: Vec<StlItem>,
-    /// For each open group depth, the index of its `%(` item.
+    /// For each open group or highlight scope depth, the index of its
+    /// `%(` or `%#(` item.
     pub groupitems: Vec<usize>,
-    /// The indices of the `%=` items, filled by the spread pass.
-    pub separators: Vec<usize>,
     /// The `%@Func@` names the items refer to, taken as they are handed
     /// out or dropped. Emptied when the outermost expansion is done.
     cmds: Vec<Option<CString>>,
@@ -133,7 +140,6 @@ impl StlScratch {
         StlScratch {
             items: Vec::new(),
             groupitems: Vec::new(),
-            separators: Vec::new(),
             cmds: Vec::new(),
             curitem: 0,
         }
@@ -158,7 +164,6 @@ impl StlScratch {
         };
         self.items.resize(len, StlItem::default());
         self.groupitems.resize(len, 0);
-        self.separators.resize(len, 0);
     }
 
     /// Record `item` and advance the cursor.
@@ -220,14 +225,9 @@ pub(super) struct Built {
 }
 
 impl Built {
-    /// The items of this recursion level, bounded by the arena.
-    ///
-    /// The bound is not redundant: [`fill::truncate`] reproduces upstream's
-    /// habit of storing an absolute item index in the *count*, which for a
-    /// nested expansion names a range running off the end. Upstream reads
-    /// past the arena there; here the reading stops at it.
-    pub(super) fn items(&self, arena: usize) -> core::ops::Range<usize> {
-        self.evalstart..(self.evalstart + self.itemcnt).min(arena)
+    /// The items of this recursion level.
+    pub(super) fn items(&self) -> core::ops::Range<usize> {
+        self.evalstart..self.evalstart + self.itemcnt
     }
 }
 
@@ -237,9 +237,7 @@ impl Built {
 /// Where an item starts, as the caller's records spell it: a byte of the
 /// built text, or the end of it.
 ///
-/// The bound matches [`Built::items`]: a stale slot reached through
-/// upstream's index-for-count store can hold an offset from a *previous*
-/// expansion's buffer, and that offset may be past this one.
+/// A run recorded at the truncation point can sit at the end of the text.
 fn start_of(len: usize, at: usize) -> usize {
     at.min(len)
 }
@@ -247,7 +245,7 @@ fn start_of(len: usize, at: usize) -> usize {
 /// The highlight runs of this level's items, in order.
 pub(super) fn collect_highlights(s: &StlScratch, len: usize, built: &Built) -> Vec<StlHlRun> {
     built
-        .items(s.items.len())
+        .items()
         .map(|i| &s.items[i])
         .filter(|item| item.kind.is_highlight())
         .map(|item| StlHlRun {
@@ -264,7 +262,7 @@ pub(super) fn collect_highlights(s: &StlScratch, len: usize, built: &Built) -> V
 /// keeps it in its click definitions.
 pub(super) fn collect_clicks(s: &mut StlScratch, len: usize, built: &Built) -> Vec<StlClickRecord> {
     let mut recs = Vec::new();
-    for i in built.items(s.items.len()) {
+    for i in built.items() {
         let item = s.items[i];
         let (type_0, tabnr, func) = match item.kind {
             Kind::TabPage if item.minwid == 0 => (STL_CLICK_DISABLED, 0, None),

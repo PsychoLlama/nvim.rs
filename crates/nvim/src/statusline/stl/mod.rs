@@ -88,10 +88,12 @@ mod fill;
 mod group;
 mod item;
 mod parse;
+mod value;
 
 use self::arena::{
     Built, Kind, StlItem, StlScratch, collect_clicks, collect_highlights, with_scratch,
 };
+use self::fill::{Padding, Stretch, Widen};
 
 // ---------------------------------------------------------------------------
 // The editor, wrapped
@@ -751,7 +753,7 @@ impl Win {
 }
 
 /// Expand `usefmt` into `out`: the item loop, then the post-processing that
-/// makes the result exactly `maxwidth` cells wide.
+/// cuts the result down to `maxwidth` cells or spreads it out to them.
 fn expand(
     env: &Env,
     out: &mut [u8],
@@ -766,34 +768,38 @@ fn expand(
         s.grow();
         s.curitem
     });
-    let pos = item::run(env, out, usefmt, fill, discard_clicks);
+    let pos = item::run(env, out, usefmt, fill, discard_clicks, evalstart);
     out[pos] = 0;
-    // Bytes of `out` used, excluding the NUL. Taken before post-processing
-    // moves the text around.
-    let outputlen = pos;
 
-    let mut built = with_scratch(|s| {
-        let itemcnt = s.curitem - evalstart;
+    let mut width = strsize_at(out, 0);
+    let end = out.len() - 1;
+    with_scratch(|s| {
+        let mut st = Stretch {
+            startitem: evalstart,
+            curitem: s.curitem,
+            start: 0,
+            pos,
+        };
+        let too_long =
+            maxwidth > 0 && width > maxwidth && (!env.is_statuscol() || width > MAX_STCWIDTH);
+        if too_long {
+            fill::truncate(s, out, &mut width, 0, maxwidth, fill, &mut st);
+        } else if width < maxwidth {
+            // Slack goes to the separators, if there are any.
+            let goal = Widen {
+                target: maxwidth,
+                padding: Padding::None,
+                room: end - st.pos,
+            };
+            fill::expand(s, out, &mut width, goal, fill, &mut st);
+        }
+        // The caller reads this level's items back; the next expansion at
+        // this level starts over them.
         s.curitem = evalstart;
         Built {
-            width: 0,
+            width,
             evalstart,
-            itemcnt,
+            itemcnt: st.curitem - evalstart,
         }
-    });
-    built.width = strsize_at(out, 0);
-
-    with_scratch(|s| {
-        let too_long = maxwidth > 0
-            && built.width > maxwidth
-            && (!env.is_statuscol() || built.width > MAX_STCWIDTH);
-        if too_long {
-            fill::truncate(s, out, &mut built, outputlen, maxwidth, fill);
-        } else if built.width < maxwidth
-            && outputlen + as_index(maxwidth - built.width) * fill.len() + 1 < out.len()
-        {
-            fill::spread(s, out, &mut built, maxwidth, fill);
-        }
-    });
-    built
+    })
 }

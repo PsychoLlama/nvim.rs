@@ -15,19 +15,15 @@
 
 #![forbid(unsafe_code)]
 
-use crate::memline::MlFlags;
-use crate::types::ColNr;
 use core::ffi::c_int;
 
+use super::value::{Value, value_of};
 use super::{
-    Env, Fill, Kind, MAX_STL_EVAL_DEPTH, NUM_BASE_DECIMAL, NUM_BASE_HEXADECIMAL, NumberBase,
-    StlItem, StlScratch, TMPLEN, as_number, cells_at, char_len_at, dup_cstring, group,
-    in_insert_mode, parse, put_number, strsize_at, syntax_id, tr, upper, vim_var, with_scratch,
+    Env, Fill, Kind, MAX_STL_EVAL_DEPTH, StlItem, StlScratch, as_number, cells_at, char_len_at,
+    dup_cstring, group, parse, put_number, strsize_at, syntax_id, with_scratch,
 };
 use crate::cstr;
-use crate::decoration::SCL_NUM;
 use crate::statusline::defs::StlOpt;
-use crate::types::Vv;
 
 /// What carries across items while the format is walked.
 #[derive(Debug)]
@@ -42,38 +38,9 @@ struct State {
     /// Whether the last thing written was an item at all, which is what lets
     /// a flag drop its leading comma.
     prevchar_isitem: bool,
-}
-
-/// What one item evaluated to, apart from its text.
-#[derive(Debug)]
-struct Value {
-    /// The number to print, or negative for "no number".
-    num: c_int,
-    /// Whether the number prints in hexadecimal.
-    base: NumberBase,
-    /// Whether this is a flag like `[+]` or `,RO`, whose leading separator
-    /// is dropped depending on what came before it.
-    itemisflag: bool,
-    /// Whether blanks in the text are replaced by the fill character.
-    fillable: bool,
-    /// Where the `'statuscolumn'` sign or fold items this item recorded
-    /// start, which right-padding has to shift along with the text.
-    foldsignitem: Option<usize>,
-    /// A `'statuscolumn'` number item that gets a `%=` of its own after it.
-    left_align_num: bool,
-}
-
-impl Default for Value {
-    fn default() -> Self {
-        Value {
-            num: -1,
-            base: NUM_BASE_DECIMAL,
-            itemisflag: false,
-            fillable: true,
-            foldsignitem: None,
-            left_align_num: false,
-        }
-    }
+    /// The last `%#name#` or `%N*` item of this expansion, which a highlight
+    /// scope opened now puts back when it closes.
+    curr_hl_pos: Option<usize>,
 }
 
 /// What a `%{}` item did.
@@ -120,6 +87,9 @@ struct Walk<'a> {
     /// An item's text, reused from item to item.
     text: Vec<u8>,
     st: State,
+    /// The first item of this expansion: the items below it are an outer
+    /// expansion's.
+    evalstart: usize,
 }
 
 /// Walk `usefmt`, answering where in `out` the text ends.
@@ -129,6 +99,7 @@ pub(super) fn run(
     usefmt: Vec<u8>,
     fill: &Fill,
     discard_clicks: bool,
+    evalstart: usize,
 ) -> usize {
     let end = out.len() - 1;
     let mut walk = Walk {
@@ -146,7 +117,9 @@ pub(super) fn run(
             evaldepth: 0,
             prevchar_isflag: true,
             prevchar_isitem: false,
+            curr_hl_pos: None,
         },
+        evalstart,
     };
     while walk.p < walk.fmt.len() && walk.step() == Flow::Next {}
     walk.pos
@@ -167,13 +140,12 @@ impl Walk<'_> {
                 self.st.prevchar_isflag = false;
                 self.st.prevchar_isitem = false;
             }
-            // `%=`: where leftover width is spread. Ignored inside a group.
+            // `%=`: where leftover width is spread -- the innermost group's,
+            // or the line's.
             SEPARATE => {
                 self.p += 1;
-                if self.st.groupdepth <= 0 {
-                    let pos = self.pos;
-                    with_scratch(|s| s.push(Kind::Separate, pos));
-                }
+                let pos = self.pos;
+                with_scratch(|s| s.push(Kind::Separate, pos));
             }
             // `%<`: where to start cutting when the line is too long.
             TRUNC_MARK => {
@@ -258,6 +230,19 @@ impl Walk<'_> {
             b'}' if self.st.evaldepth > 0 => {
                 self.p += 1;
                 self.st.evaldepth -= 1;
+                if self.st.groupdepth > 0 {
+                    self.close_expression();
+                }
+            }
+            // `%#(` and `%#)`: a highlight scope.
+            b'#' if matches!(self.fmt.get(self.p + 1), Some(b'(' | b')')) => {
+                let opens = self.fmt[self.p + 1] == b'(';
+                self.p += 2;
+                if opens {
+                    self.open_highlight_scope();
+                } else if self.st.groupdepth >= 1 {
+                    self.close_highlight_scope();
+                }
             }
             byte => {
                 // Anything the alphabet does not name is skipped.
@@ -278,7 +263,9 @@ impl Walk<'_> {
     fn user_highlight(&mut self, spec: &parse::Spec) {
         let minwid = if spec.minwid > 9 { 1 } else { spec.minwid };
         let start = self.pos;
+        let hl = &mut self.st.curr_hl_pos;
         with_scratch(|s| {
+            *hl = Some(s.curitem);
             s.push_item(StlItem {
                 start,
                 minwid,
@@ -370,6 +357,85 @@ impl Walk<'_> {
         self.p += 1;
     }
 
+    /// `%#(`: the start of a highlight scope, which remembers the
+    /// highlight in force so that `%#)` can put it back.
+    fn open_highlight_scope(&mut self) {
+        let (start, depth) = (self.pos, self.st.groupdepth);
+        let hl_pos = self.st.curr_hl_pos;
+        with_scratch(|s| {
+            s.grow();
+            s.groupitems[usize::try_from(depth).unwrap_or(usize::MAX)] = s.curitem;
+            s.push_item(StlItem {
+                start,
+                minwid: hl_pos.map_or(-1, |at| {
+                    c_int::try_from(at).expect("fewer items than an int counts")
+                }),
+                kind: Kind::HighlightScope,
+                ..StlItem::default()
+            });
+        });
+        self.st.groupdepth += 1;
+    }
+
+    /// `%#)`: the end of a highlight scope. The highlight in force where it
+    /// opened comes back -- the `%#name#` or `%N*` item, or the default
+    /// when there was none, then every `%$name$` combined onto it since --
+    /// as new items here (14ed853cc4).
+    fn close_highlight_scope(&mut self) {
+        self.st.groupdepth -= 1;
+        let depth = as_depth(self.st.groupdepth);
+        let (start, evalstart) = (self.pos, self.evalstart);
+        let hl = &mut self.st.curr_hl_pos;
+        with_scratch(|s| {
+            let scope_start = s.groupitems[depth];
+            // A `%{%...%}` result is not checked for balance, so the
+            // innermost open scope may be a group; then this closes nothing.
+            if s.items[scope_start].kind != Kind::HighlightScope {
+                return;
+            }
+            let hl_pos = usize::try_from(s.items[scope_start].minwid).ok();
+            *hl = Some(s.curitem);
+            let minwid = hl_pos.map_or(0, |at| s.items[at].minwid);
+            s.push_item(StlItem {
+                start,
+                minwid,
+                kind: Kind::Highlight,
+                ..StlItem::default()
+            });
+            let from = hl_pos.map_or(evalstart, |at| at + 1);
+            for i in from..scope_start {
+                if s.items[i].kind == Kind::HighlightCombining {
+                    let minwid = s.items[i].minwid;
+                    s.push_item(StlItem {
+                        start,
+                        minwid,
+                        kind: Kind::HighlightCombining,
+                        ..StlItem::default()
+                    });
+                }
+            }
+        });
+    }
+
+    /// The end of a `%{%...%}` block inside a group. When the result wrote
+    /// no normal item, empty or not, the whole result counts as one, so
+    /// that a result of only highlights does not hide the auto-hiding group
+    /// around it (8aa75843da).
+    fn close_expression(&mut self) {
+        let (start, evalstart) = (self.pos, self.evalstart);
+        with_scratch(|s| {
+            // A nested block that held no normal items was given one when
+            // it closed, so the first `Expression` met is this block's.
+            let normal_items = (evalstart..s.curitem)
+                .rev()
+                .take_while(|&i| s.items[i].kind != Kind::Expression)
+                .any(|i| matches!(s.items[i].kind, Kind::Normal | Kind::NormalEmpty));
+            if !normal_items {
+                s.push(Kind::Normal, start);
+            }
+        });
+    }
+
     /// `%#name#` and `%$name$` name a highlight group rather than printing
     /// anything, so they record and move on. An unterminated name is
     /// dropped.
@@ -386,7 +452,11 @@ impl Walk<'_> {
             };
             let minwid = -syntax_id(&self.fmt[from..self.p]);
             let start = self.pos;
+            let hl = &mut self.st.curr_hl_pos;
             with_scratch(|s| {
+                if kind == Kind::Highlight {
+                    *hl = Some(s.curitem);
+                }
                 s.push_item(StlItem {
                     start,
                     minwid,
@@ -406,7 +476,7 @@ impl Walk<'_> {
         if opt == StlOpt::VimExpr {
             // Evaluating re-enters the editor, so this is the one arm that
             // must not run under a scratch borrow.
-            value.itemisflag = true;
+            let zeropad = spec.zeropad;
             let Walk {
                 env,
                 out,
@@ -418,7 +488,7 @@ impl Walk<'_> {
                 st,
                 ..
             } = self;
-            match vim_expr(env, out, pos, *end, fmt, p, text, st) {
+            match vim_expr(env, out, pos, *end, fmt, p, text, st, zeropad) {
                 Expr::Value { num, itemisflag } => {
                     value.num = num;
                     value.itemisflag = itemisflag;
@@ -464,11 +534,15 @@ impl Walk<'_> {
         self.fmt = next;
         self.p = block_start;
         self.st.evaldepth += 1;
+        // Where the result starts, which `%}` looks back to.
+        let pos = self.pos;
+        with_scratch(|s| s.push(Kind::Expression, pos));
     }
 }
 
 /// `%{expr}` and `%{%expr%}`: evaluate, and decide whether the result is
-/// text, a number, or more format to read.
+/// text, a number, or more format to read. `%0{expr}` (`zeropad`) takes the
+/// result verbatim: never a number, never a flag (d214c24129).
 #[allow(clippy::too_many_arguments)]
 fn vim_expr(
     env: &Env,
@@ -479,7 +553,9 @@ fn vim_expr(
     p: &mut usize,
     text: &mut Vec<u8>,
     st: &State,
+    zeropad: bool,
 ) -> Expr {
+    let itemisflag = !zeropad;
     let block_start = *p - 1;
     let reevaluate = *p < fmt.len() && fmt[*p] == b'%';
     if reevaluate {
@@ -500,7 +576,7 @@ fn vim_expr(
         // Missing `}` or out of space: the item produces nothing.
         return Expr::Value {
             num: -1,
-            itemisflag: true,
+            itemisflag,
         };
     }
     *p += 1;
@@ -515,13 +591,13 @@ fn vim_expr(
     let Some(result) = env.eval(cstr::in_bytes(&out[start..])) else {
         return Expr::Value {
             num: -1,
-            itemisflag: true,
+            itemisflag,
         };
     };
 
     // A result made only of digits becomes a number, so that the item's
     // width and zero-padding apply to it.
-    if let Some(num) = as_number(&result) {
+    if !zeropad && let Some(num) = as_number(&result) {
         return Expr::Value {
             num,
             itemisflag: false,
@@ -541,249 +617,13 @@ fn vim_expr(
     text.extend_from_slice(&result);
     Expr::Value {
         num: -1,
-        itemisflag: true,
+        itemisflag,
     }
 }
 
-/// What the item `opt` evaluates to.
-fn value_of(env: &Env, s: &mut StlScratch, opt: StlOpt, pos: usize, text: &mut Vec<u8>) -> Value {
-    let mut v = Value::default();
-    match opt {
-        // The file name, in full, relative, or just its last component.
-        // Blanks in it are never replaced by the fill character.
-        StlOpt::FilePath | StlOpt::FullPath | StlOpt::FileName => {
-            v.fillable = false;
-            env.file_name(opt == StlOpt::FullPath, opt == StlOpt::FileName, text);
-        }
-        // The line number, which `'statuscolumn'` overloads with `v:lnum`
-        // and `v:relnum` -- and with a sign, when 'signcolumn' is "number".
-        StlOpt::Line => {
-            if env.is_statuscol()
-                && (env.win.wo_nu() != 0 || env.win.wo_rnu() != 0)
-                && vim_var(Vv::Virtnum) == 0
-            {
-                if env.win.w_maxscwidth() == SCL_NUM && env.number_column_has_sign() {
-                    return statuscol_sign(env, s, opt, pos, text, v);
-                }
-                let relnum = c_int::try_from(vim_var(Vv::Relnum)).unwrap_or(c_int::MAX);
-                let nu = env.win.wo_nu() != 0;
-                let rnu = env.win.wo_rnu() != 0;
-                v.num = if !rnu || (nu && relnum == 0) {
-                    c_int::try_from(vim_var(Vv::Lnum)).unwrap_or(c_int::MAX)
-                } else {
-                    relnum
-                };
-                // With both 'number' and 'relativenumber' the cursor line's
-                // own number is left-aligned, which is a `%=` after it
-                // rather than before it.
-                v.left_align_num = rnu && nu && relnum == 0;
-                if !v.left_align_num {
-                    s.push(Kind::Separate, pos);
-                }
-            } else if !env.is_statuscol() {
-                v.num = if env.buf.ml_flags().has(MlFlags::EMPTY) {
-                    0
-                } else {
-                    env.win.cursor().lnum().get()
-                };
-            }
-        }
-        StlOpt::NumLines => v.num = env.buf.line_count().get(),
-        StlOpt::Column => {
-            v.num = if !in_insert_mode() && env.empty_line {
-                0
-            } else {
-                (env.win.cursor().col() + 1).get()
-            };
-        }
-        StlOpt::VirtCol | StlOpt::VirtColAlt => {
-            let virtcol = env.win.w_virtcol() + 1;
-            let col = if !in_insert_mode() && env.empty_line {
-                0
-            } else {
-                (env.win.cursor().col() + 1).get()
-            };
-            // `%V` is not shown when it says the same as `%c`.
-            if !(opt == StlOpt::VirtColAlt && virtcol == ColNr::new(col)) {
-                v.num = virtcol.get();
-            }
-        }
-        StlOpt::Percentage => v.num = env.percentage(),
-        // Not a number: `get_rel_pos()` can answer a name like "Top".
-        StlOpt::AltPercent => env.rel_pos(text),
-        StlOpt::ShowCmd => env.showcmd(text),
-        StlOpt::ArgListStat => {
-            v.fillable = false;
-            env.arg_number(text);
-        }
-        StlOpt::Keymap => {
-            v.fillable = false;
-            env.keymap(text);
-        }
-        // The page number, which only printing ever sets.
-        StlOpt::PageNum => v.num = 0,
-        StlOpt::BufNo => v.num = env.buf.handle().get(),
-        StlOpt::Offset | StlOpt::OffsetX => {
-            if opt == StlOpt::OffsetX {
-                v.base = NUM_BASE_HEXADECIMAL;
-            }
-            let offset = env.line_offset().filter(|&l| l >= 0);
-            v.num = match offset {
-                Some(l) if !env.buf.ml_flags().has(MlFlags::EMPTY) => {
-                    l + 1
-                        + if !in_insert_mode() && env.empty_line {
-                            0
-                        } else {
-                            env.win.cursor().col().get()
-                        }
-                }
-                _ => 0,
-            };
-        }
-        StlOpt::ByteVal | StlOpt::ByteValX => {
-            if opt == StlOpt::ByteValX {
-                v.base = NUM_BASE_HEXADECIMAL;
-            }
-            v.num = env.byte_value();
-        }
-        StlOpt::RoFlag | StlOpt::RoFlagAlt => {
-            v.itemisflag = true;
-            if env.buf.b_p_ro() != 0 {
-                if opt == StlOpt::RoFlagAlt {
-                    text.extend_from_slice(b",RO");
-                } else {
-                    text.extend_from_slice(tr(c"[RO]"));
-                }
-            }
-        }
-        StlOpt::HelpFlag | StlOpt::HelpFlagAlt => {
-            v.itemisflag = true;
-            if env.buf.b_help() {
-                if opt == StlOpt::HelpFlagAlt {
-                    text.extend_from_slice(b",HLP");
-                } else {
-                    text.extend_from_slice(tr(c"[Help]"));
-                }
-            }
-        }
-        // The 'statuscolumn' fold and sign columns.
-        StlOpt::FoldCol | StlOpt::SignCol => return statuscol_sign(env, s, opt, pos, text, v),
-        StlOpt::FileType => env.with_filetype(|ft| {
-            // Bracket it only when it fits the scratch buffer, brackets and
-            // terminator included.
-            if !ft.is_empty() && ft.len() < TMPLEN as usize - 3 {
-                text.push(b'[');
-                text.extend_from_slice(ft);
-                text.push(b']');
-            }
-        }),
-        StlOpt::FileTypeAlt => {
-            v.itemisflag = true;
-            env.with_filetype(|ft| {
-                if !ft.is_empty() && ft.len() < TMPLEN as usize - 2 {
-                    text.push(b',');
-                    text.extend_from_slice(ft);
-                    // The comma is upper-cased too; it has no upper case.
-                    for byte in text.iter_mut() {
-                        *byte = upper(*byte);
-                    }
-                }
-            });
-        }
-        StlOpt::PreviewFlag | StlOpt::PreviewFlagAlt => {
-            v.itemisflag = true;
-            if env.win.wo_pvw() != 0 {
-                if opt == StlOpt::PreviewFlagAlt {
-                    text.extend_from_slice(b",PRV");
-                } else {
-                    text.extend_from_slice(tr(c"[Preview]"));
-                }
-            }
-        }
-        StlOpt::Quickfix => env.quickfix_title(text),
-        StlOpt::Modified | StlOpt::ModifiedAlt => {
-            v.itemisflag = true;
-            let alt = c_int::from(opt == StlOpt::ModifiedAlt);
-            let modified = c_int::from(env.is_changed()) * 2;
-            let readonly = c_int::from(env.buf.b_p_ma() == 0) * 4;
-            let flag: &[u8] = match alt + modified + readonly {
-                2 => b"[+]",
-                3 => b",+",
-                4 => b"[-]",
-                5 => b",-",
-                6 => b"[+-]",
-                7 => b",+-",
-                _ => b"",
-            };
-            text.extend_from_slice(flag);
-        }
-        // The items with no value of their own: the highlight, group,
-        // separator, truncation, tab-page and click letters, each handled
-        // by the walk above before it gets here.
-        _ => {}
-    }
-    v
-}
-
-/// The `'statuscolumn'` fold column (`%C`) and sign column (`%s`), and the
-/// sign `%l` draws in place of the number when `'signcolumn'` is "number".
-///
-/// Each column is its own item, because each carries its own highlight.
-fn statuscol_sign(
-    env: &Env,
-    s: &mut StlScratch,
-    opt: StlOpt,
-    pos: usize,
-    text: &mut Vec<u8>,
-    mut v: Value,
-) -> Value {
-    if !env.is_statuscol() {
-        return v;
-    }
-    let fdc = if opt == StlOpt::FoldCol {
-        env.fold_column_width()
-    } else {
-        0
-    };
-    // A fold column is one item wide; a sign column is as wide as the signs
-    // need; `%l`'s sign is a single column.
-    let width = if opt == StlOpt::FoldCol {
-        c_int::from(fdc > 0)
-    } else if opt == StlOpt::SignCol {
-        env.win.w_scwidth()
-    } else {
-        1
-    };
-    if width <= 0 {
-        return v;
-    }
-    v.foldsignitem = Some(s.curitem);
-
-    let mut minwid = 0;
-    if fdc > 0 {
-        minwid = env.fold_glyphs(fdc, text);
-    }
-    let mut signlen = 0usize;
-    for i in 0..usize::try_from(width).unwrap_or(0) {
-        let start = pos + signlen;
-        if fdc == 0 {
-            let before = text.len();
-            // No sign here draws two blanks in the default highlight.
-            minwid = env.sign_text(i, text).unwrap_or(0);
-            signlen += text.len() - before;
-        }
-        s.push_item(StlItem {
-            start,
-            minwid,
-            kind: if fdc > 0 {
-                Kind::HighlightFold
-            } else {
-                Kind::HighlightSign
-            },
-            ..StlItem::default()
-        });
-    }
-    v
+/// A group depth as the index into the group stack it is.
+fn as_depth(depth: c_int) -> usize {
+    usize::try_from(depth).expect("a closed scope was open")
 }
 
 /// Write one item's value into `out`, applying its width, alignment and fill.
@@ -915,7 +755,7 @@ fn emit(
         );
         *pos = put_number(out, *pos, &plan);
     } else {
-        s.items[at].kind = Kind::Empty;
+        s.items[at].kind = Kind::NormalEmpty;
     }
 
     if v.num >= 0 || (!v.itemisflag && has_text) {
