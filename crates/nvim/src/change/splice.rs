@@ -293,10 +293,18 @@ fn changed_common(buffer: Buf, lnum: LineNr, col: ColNr, lnume: LineNr, xtra: i3
     changed(buffer);
 
     for win in windows() {
-        let diffed = win.w_buffer() == buffer && win.wo_diff() != 0 && diff_internal() != 0;
-        if diffed {
+        if win.w_buffer() != buffer {
+            continue;
+        }
+        if win.wo_diff() != 0 && diff_internal() != 0 {
             TabPage::current().set_tp_diff_update(1);
             diff_update_line(lnum);
+        }
+        // A changed line count invalidates the 'statusline' and
+        // 'rulerformat' items that read it (`%P`, `%L`) in every window
+        // on the buffer, not only the first one (8b6bdb79e6).
+        if xtra != 0 {
+            win.set_w_redr_status(true);
         }
     }
 
