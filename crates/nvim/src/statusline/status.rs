@@ -59,7 +59,7 @@ pub fn win_redr_status(window: Win) {
         || !win.w_floating()
         || (is_stl_global && is_stl_curwin)
     {
-        redraw_custom_statusline(window);
+        win_redr_custom(Some(window), false, false, false);
     }
 
     // May need to draw the character below the vertical separator.

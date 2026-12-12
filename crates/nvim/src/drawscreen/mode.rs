@@ -311,8 +311,9 @@ pub(crate) fn recording_mode(hl_id: c_int) {
     msg_str_hl(cstr::in_bytes(&suffix), hl_id, false);
 }
 
-/// Columns a standard ruler needs.
-pub const COL_RULER: c_int = 17;
+/// Columns a standard ruler needs: the default `'rulerformat'`'s width,
+/// which runs to the right edge of the screen (259e6fa9cc).
+pub const COL_RULER: c_int = 18;
 
 /// Recompute `SC_COL` and `RU_COL`, the first column of the `'showcmd'` area
 /// and of the ruler on the last line.
@@ -330,16 +331,14 @@ pub fn comp_col() {
 
     // Saturating throughout: `RU_WID` is whatever number the user put in
     // `'rulerformat'`'s leading `%<n>(`, unbounded and as large as
-    // `INT_MAX`, and `+ 1` on that overflows. Any width past the screen
-    // lands on the same column-one answer below, so saturating is the
-    // clamp the arithmetic wanted anyway.
+    // `INT_MAX`. Any width past the screen lands on the same column-one
+    // answer below, so saturating is the clamp the arithmetic wanted anyway.
     if p_ru() {
         ru_width = if RU_WID.get() != 0 {
             RU_WID.get()
         } else {
             COL_RULER
-        }
-        .saturating_add(1);
+        };
         // With no status line on the last window the ruler shares the last
         // line, so 'showcmd' has to start left of it.
         if !last_has_status {

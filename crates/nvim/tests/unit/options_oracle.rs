@@ -298,16 +298,11 @@ fn every_operator_over_the_corpus() {
 /// (`setlocal nofollow`); and again when 'packlockfile''s default became a
 /// path under the config home, pinned in [`PINNED`] like the other machine
 /// paths, which shows it in `:set`, `:set all`, `:set!`, the vimrc and the
-/// session.
-///
-/// **Not upstream's state:** `:set all` lists 'rulerformat' empty, the
-/// 0.12.7 default the generator's `DEFAULT_OVERRIDES` keeps until the
-/// statusline groups are ported. Porting 0.13's 'rulerformat' and
-/// 'statusline' defaults (ca07e505f9, ffd16270e2) must re-pin `LISTINGS[1]`
-/// and whatever else lists them.
+/// session; and again when 0.13's 'rulerformat' default (ca07e505f9)
+/// replaced the empty one, which `:set all` (`LISTINGS[1]`) shows.
 const LISTINGS: [u64; 14] = [
     3_778_670_705_189_659_351,
-    2_659_419_026_887_411_328,
+    3_065_999_517_966_734_599,
     17_502_344_719_770_206_692,
     12_027_501_061_174_231_896,
     12_277_056_240_927_496_239,

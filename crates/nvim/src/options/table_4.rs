@@ -134,7 +134,7 @@ pub(super) const PART: [VimOption; 78] = [
         var: OptVar::String(P_RUF),
         opt_validate_cb: Some(validate_statustabline_rulerformat),
         opt_did_set_cb: Some(did_set_rulerformat),
-        def_val: string(c""),
+        def_val: string(c"%18(%l,%c%V%= %P%)%<"),
         ..BLANK
     },
     // 'runtimepath'
@@ -778,7 +778,7 @@ pub(super) const PART: [VimOption; 78] = [
         var: OptVar::String(P_STL),
         opt_validate_cb: Some(validate_statustabline_rulerformat),
         opt_did_set_cb: Some(did_set_statusline),
-        def_val: string(c"%<%f %h%w%m%r %{% v:lua.require('vim._core.util').term_exitcode() %}%=%{% luaeval('(package.loaded[''vim.ui''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''' ')%}%{% &showcmdloc == 'statusline' ? '%-10.S ' : '' %}%{% exists('b:keymap_name') ? '<'..b:keymap_name..'> ' : '' %}%{% &busy > 0 ? '◐ ' : '' %}%{% luaeval('(package.loaded[''vim.diagnostic''] and next(vim.diagnostic.count()) and vim.diagnostic.status() .. '' '') or '''' ') %}%{% &ruler ? ( &rulerformat == '' ? '%-14.(%l,%c%V%) %P' : &rulerformat ) : '' %}"),
+        def_val: string(c"%(%#(%#StatusLineRemote# @%.30(%{ v:lua.require('vim._core.util').remote_host() }%<%) %#) %)%<%f%( %h%w%m%r%{ v:lua.require('vim._core.util').term_exitcode() }%)%= %(%-10S %)%{ &busy > 0 ? '◐ ' : '' }%(%{ luaeval('(package.loaded[''vim.ui''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''' ')} %)%{% luaeval('(package.loaded[''vim.diagnostic''] and next(vim.diagnostic.count(0)) and vim.diagnostic.status() .. '' '') or '''' ') %}%(%k %)%{% &ruler ? &rulerformat : '' %}"),
         ..BLANK
     },
     // 'suffixes'

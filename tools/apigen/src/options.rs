@@ -417,31 +417,9 @@ fn c_literal(s: &str) -> String {
     out
 }
 
-/// Defaults the editor cannot draw yet, replaced by the v0.12.7 ones.
-///
-/// BRINGUP-STUB(d): 0.13's 'statusline' default (ffd16270e2) uses
-/// statusline features not ported yet — highlight scope `%#(…%#)`
-/// (14ed853cc4), auto-hiding `%(…%)` groups around `%{` (8aa75843da,
-/// 3808c00fc8), group-scoped `%<` (444d0b8b6c) — and its 'rulerformat'
-/// default (ca07e505f9) replaces the C ruler, which is still the port's.
-/// Each row goes when the display code it waits on lands.
-const DEFAULT_OVERRIDES: [(&str, &str); 2] = [
-    (
-        "statusline",
-        r#"%<%f %h%w%m%r %{% v:lua.require('vim._core.util').term_exitcode() %}%=%{% luaeval('(package.loaded[''vim.ui''] and vim.api.nvim_get_current_win() == tonumber(vim.g.actual_curwin or -1) and vim.ui.progress_status()) or '''' ')%}%{% &showcmdloc == 'statusline' ? '%-10.S ' : '' %}%{% exists('b:keymap_name') ? '<'..b:keymap_name..'> ' : '' %}%{% &busy > 0 ? '◐ ' : '' %}%{% luaeval('(package.loaded[''vim.diagnostic''] and next(vim.diagnostic.count()) and vim.diagnostic.status() .. '' '') or '''' ') %}%{% &ruler ? ( &rulerformat == '' ? '%-14.(%l,%c%V%) %P' : &rulerformat ) : '' %}"#,
-    ),
-    ("rulerformat", ""),
-];
-
 /// Settle a `defaults` table down to the one value this build takes.
 fn default_value(o: &Table, full_name: &str) -> Result<Default, String> {
     let fail = |what: &str| format!("option '{full_name}': {what}");
-    if let Some((_, value)) = DEFAULT_OVERRIDES
-        .iter()
-        .find(|(name, _)| *name == full_name)
-    {
-        return Ok(Default::Str(c_literal(value)));
-    }
     // `preprocess` in options.lua wraps a bare default in `{ if_true = .. }`.
     let defaults = match o.get("defaults") {
         Some(Value::Table(t)) if t.get("if_true").is_some() || t.get("condition").is_some() => {

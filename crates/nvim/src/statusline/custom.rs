@@ -11,16 +11,15 @@
 //! event instead of drawing them.
 //!
 //! [`win_redr_winbar`] is the winbar entry point. [`redraw_ruler`] is the
-//! `'ruler'` one: it hands over to [`win_redr_custom`] when `'rulerformat'`
-//! is set, and otherwise builds the plain `line,col   50%` text itself and
-//! draws it on the last line -- which is why it is here rather than in
-//! [`super::status`].
+//! `'ruler'` one: it decides whether the last line shows `'rulerformat'`
+//! and hands it to [`win_redr_custom`]. There is no other ruler: the
+//! default `'rulerformat'` is the one upstream's C used to draw
+//! (ca07e505f9), and inside a status line it is part of `'statusline'`.
 //!
 //! Original: `src/nvim/statusline.c`, Vim/Neovim, Vim license.
 
 #![forbid(unsafe_code)]
 
-use crate::memline::MlFlags;
 use crate::narrow::as_index;
 use crate::narrow::number_as_int;
 use crate::optionstr::{OptString, local_or_global};
@@ -28,32 +27,24 @@ use core::ffi::c_int;
 
 use super::*;
 use crate::ascii::ascii_isdigit;
-use crate::buffer::{col_text, get_rel_pos};
-use crate::charset::{strsize, transstr_into};
-use crate::context::is_ctx_win;
+use crate::charset::transstr_into;
 use crate::drawscreen::state::RU_COL;
 use crate::global_cell::GlobalCell;
-use crate::grid::{SCHAR_BUF_SIZE, default_grid_ref, schar_copy, schar_from_ascii};
+use crate::grid::{default_grid_ref, schar_from_ascii};
 use crate::highlight::Hlf;
 use crate::highlight::state::{HIGHLIGHT_STLNC, HIGHLIGHT_USER};
 use crate::highlight_group::{
     HLF_MSG, HLF_TPF, HLF_WBR, HLF_WBRNC, syn_id2attr, syn_name2id_bytes,
 };
-use crate::mbyte::c_cluster_len;
-use crate::message::state::{MSG_COL, MSG_ROW};
 use crate::message::{msg_clr_eos, msg_grid_view};
 use crate::option::defs::{OptIndex, OptionSetFlags};
-use crate::option::vars::{P_RUF, P_STL, P_WBR, p_ch, p_ru, p_ruf, p_tal};
+use crate::option::vars::{P_STL, P_WBR, p_ch, p_ru, p_ruf, p_tal};
 use crate::options::{OPT_RULERFORMAT, OPT_STATUSLINE, OPT_TABLINE, OPT_WINBAR};
 use crate::optionstr::OptStringRef;
-use crate::os::cshim::gettext;
-use crate::os::libc::int64_t;
 use crate::path::MAXPATHL;
-use crate::state::MODE_INSERT;
-use crate::state::mode::{EDIT_SUBMODE, STATE};
+use crate::state::mode::EDIT_SUBMODE;
 use crate::statusline::defs::{StlHlRun, StlOpt};
-use crate::strings::{FmtArg, formatted};
-use crate::types::{ApiString, Array, ColNr, Integer, Object, OptInt, ScreenChar};
+use crate::types::{ApiString, Array, Integer, Object, OptInt, ScreenChar};
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::{ui_call_msg_ruler, ui_has};
@@ -93,24 +84,29 @@ struct Source {
 impl Target {
     /// Set up for the task at hand: no `win` draws `'tabline'`, which belongs
     /// to no window; otherwise `draw_winbar` draws `'winbar'`, `draw_ruler`
-    /// draws `'rulerformat'` and neither draws `'statusline'`.
+    /// draws `'rulerformat'` (`ui_event` for a UI that has taken the message
+    /// area over, the last line otherwise) and neither draws `'statusline'`.
     ///
     /// Answers `None` when there is nothing to draw -- a winbar scrolled off
-    /// the top, or a width of nothing.
-    fn of(win: Option<Win>, draw_winbar: bool, draw_ruler: bool) -> Option<(Target, Source)> {
+    /// the top, a window without a status line, or a width of nothing.
+    fn of(
+        win: Option<Win>,
+        draw_winbar: bool,
+        draw_ruler: bool,
+        ui_event: bool,
+    ) -> Option<(Target, Source)> {
         let is_stl_global = stl_is_global();
         let floating = win.is_some_and(|w| w.w_floating()) && !is_stl_global;
         // A floating window owns its grid allocation.
         let own = || win.expect("a float is a window").grid_alloc();
-        let mut canvas = if floating { own() } else { screen_canvas() };
-        let mut col = 0;
+        let canvas = if floating { own() } else { screen_canvas() };
 
         let Some(win) = win else {
             // 'tabline', always on the first row of the screen.
             let target = Target {
                 canvas,
                 row: 0,
-                col,
+                col: 0,
                 maxwidth: COLUMNS.get(),
                 fillchar: schar_from_ascii(b' '),
                 group: HLF_TPF,
@@ -125,13 +121,13 @@ impl Target {
 
         if draw_winbar {
             let local = !win.read().w_onebuf_opt.wo_wbr.bytes().is_empty();
-            let mut row = -1; // Row zero is the first row of text.
+            let (mut row, mut col) = (-1, 0); // Row zero is the first row of text.
             // Scrolled off the top -- asked before the view is resolved,
             // since a window with no room for a winbar may have no grid.
             if row + win.w_grid().row_offset < 0 {
                 return None;
             }
-            canvas = grid_adjust(win.w_grid(), &mut row, &mut col);
+            let canvas = grid_adjust(win.w_grid(), &mut row, &mut col);
             let group = if win.is_current() { HLF_WBR } else { HLF_WBRNC };
             let maxwidth = win.w_view_width();
             reset_click_defs(win, ClickKind::Winbar, maxwidth);
@@ -159,64 +155,74 @@ impl Target {
             return (target.maxwidth > 0).then_some((target, source));
         }
 
-        // 'statusline' or 'rulerformat'.
-        let in_status_line = win.w_status_height() != 0 || is_stl_global;
-        let mut row;
-        let mut maxwidth;
-        if win.w_floating() && !is_stl_global && !draw_ruler {
-            row = win.w_winrow_off() + win.w_view_height();
-            col = win.w_wincol_off();
-            maxwidth = win.w_view_width();
-        } else {
-            row = if is_stl_global {
-                ROWS.get() - number_as_int(p_ch()) - 1
+        if draw_ruler {
+            // The ruler is never part of a status line here: inside one it
+            // is the status line's own `%{% &rulerformat %}`. It takes no
+            // window-local highlights (b35a2e58e9, dc21aa07f7).
+            let (fmt, row, col, maxwidth, canvas) = if ui_event {
+                // A UI drawing the messages gets the whole format, its
+                // item group expanded like any other (c5be331502), within
+                // half the screen.
+                let fmt = p_ruf(|value| value.to_bytes().to_vec());
+                (fmt, 0, 0, COLUMNS.get() / 2, canvas)
             } else {
-                win.w_winrow() + win.w_height()
+                // The leading group spec is what placed `RU_COL`; the ruler
+                // runs from there to the right edge of the screen
+                // (259e6fa9cc).
+                let fmt = p_ruf(|value| ruler_body(value.to_bytes()).to_vec());
+                let (mut row, mut col) = (ROWS.get() - 1, RU_COL.get().max(COLUMNS.get() / 2));
+                let canvas = grid_adjust(msg_grid_view(), &mut row, &mut col);
+                (fmt, row, col, COLUMNS.get() - col, canvas)
             };
-            maxwidth = if in_status_line && !is_stl_global {
-                win.w_width()
-            } else {
-                COLUMNS.get()
+            let target = Target {
+                canvas,
+                row,
+                col,
+                maxwidth,
+                fillchar: schar_from_ascii(b' '),
+                group: HLF_MSG,
+                attr: hl_attr(HLF_MSG),
             };
-        }
-        let (mut group, mut fillchar) = fillchar_status_of(win);
-        reset_click_defs(win, ClickKind::Status, maxwidth);
-
-        let source = if draw_ruler {
-            let fmt = p_ruf(|value| ruler_body(value.to_bytes()).to_vec());
-            col = (RU_COL.get() - (COLUMNS.get() - maxwidth)).max((maxwidth + 1) / 2);
-            maxwidth -= col;
-            if !in_status_line {
-                row = ROWS.get() - 1;
-                canvas = grid_adjust(msg_grid_view(), &mut row, &mut col);
-                maxwidth -= 1; // Writing in the last column may scroll.
-                fillchar = schar_from_ascii(b' ');
-                group = HLF_MSG;
-            }
-            Source {
+            let source = Source {
                 fmt,
                 opt: (OPT_RULERFORMAT, OptionSetFlags::NONE),
-            }
-        } else {
-            let local = !win.read().w_onebuf_opt.wo_stl.bytes().is_empty();
-            let stl = local_or_global(&win.read().w_onebuf_opt.wo_stl, P_STL).get();
-            Source {
-                fmt: stl.to_vec(),
-                opt: (
-                    OPT_STATUSLINE,
-                    if local {
-                        OptionSetFlags::LOCAL
-                    } else {
-                        OptionSetFlags::NONE
-                    },
-                ),
-            }
-        };
-
-        let attr = win_hl(win, group as c_int);
-        if !win.w_floating() && in_status_line && !is_stl_global {
-            col += win.w_wincol();
+            };
+            return (target.maxwidth > 0).then_some((target, source));
         }
+
+        // 'statusline'.
+        let (row, col, maxwidth) = if is_stl_global {
+            (ROWS.get() - number_as_int(p_ch()) - 1, 0, COLUMNS.get())
+        } else if win.w_status_height() == 0 {
+            return None;
+        } else if win.w_floating() {
+            (
+                win.w_winrow_off() + win.w_view_height(),
+                win.w_wincol_off(),
+                win.w_view_width(),
+            )
+        } else {
+            (
+                win.w_winrow() + win.w_height(),
+                win.w_wincol(),
+                win.w_width(),
+            )
+        };
+        let (group, fillchar) = fillchar_status_of(win);
+        reset_click_defs(win, ClickKind::Status, maxwidth);
+        let local = !win.read().w_onebuf_opt.wo_stl.bytes().is_empty();
+        let stl = local_or_global(&win.read().w_onebuf_opt.wo_stl, P_STL).get();
+        let source = Source {
+            fmt: stl.to_vec(),
+            opt: (
+                OPT_STATUSLINE,
+                if local {
+                    OptionSetFlags::LOCAL
+                } else {
+                    OptionSetFlags::NONE
+                },
+            ),
+        };
         let target = Target {
             canvas,
             row,
@@ -224,7 +230,7 @@ impl Target {
             maxwidth,
             fillchar,
             group,
-            attr,
+            attr: win_hl(win, group as c_int),
         };
         (target.maxwidth > 0).then_some((target, source))
     }
@@ -399,7 +405,8 @@ fn push_chunk(content: &mut Vec<Object>, attr: c_int, text: &[u8], group: c_int)
 }
 
 /// Redraw the status line, window bar, ruler or tab line of `window` -- null for
-/// `'tabline'`.
+/// `'tabline'`. `ui_event` sends the ruler to a UI that has taken the message
+/// area over instead of drawing it.
 pub(crate) fn win_redr_custom(
     window: Option<Win>,
     draw_winbar: bool,
@@ -407,6 +414,11 @@ pub(crate) fn win_redr_custom(
     ui_event: bool,
 ) {
     static ENTERED: GlobalCell<bool> = GlobalCell::new(false);
+    // A hidden window draws nothing, unless it is the current one under a
+    // global status line.
+    if !stl_is_global() && window.is_some_and(Win::config_hide) {
+        return;
+    }
     // There is a tiny chance of getting here recursively: redrawing a status
     // line can trigger redrawing the ruler or the tab line.
     if ENTERED.get() {
@@ -426,7 +438,7 @@ pub(crate) fn win_redr_custom(
 
 /// [`win_redr_custom`] without the recursion guard.
 fn draw_custom(window: Option<Win>, draw_winbar: bool, draw_ruler: bool, ui_event: bool) {
-    let Some((target, source)) = Target::of(window, draw_winbar, draw_ruler) else {
+    let Some((target, source)) = Target::of(window, draw_winbar, draw_ruler, ui_event) else {
         return;
     };
     let (win, ewp) = (window, window.unwrap_or_else(Win::current));
@@ -443,31 +455,33 @@ fn draw_custom(window: Option<Win>, draw_winbar: bool, draw_ruler: bool, ui_even
         maxwidth: target.maxwidth,
         room: MAXPATHL as usize,
         want_hl: true,
-        want_clicks: true,
+        // The ruler has no click definitions to fill.
+        want_clicks: !draw_ruler,
         stc: None,
     };
     // The expander re-enters the editor; nothing is held across it.
     let built = job.run();
+    if !draw_ruler {
+        // Record where each click in the tab page line, status line or
+        // window bar lands.
+        record_clicks(win, draw_winbar, built.clicks, &built.text, target.maxwidth);
+    }
     ewp.set_wo_crb(crb_save);
 
     let start_col = target.col;
+    let mut content = ui_event.then(Vec::new);
+    if !ui_event {
+        screengrid_line_start(target.canvas, target.row, 0);
+    }
+    let (col, curattr) = paint_chunks(&target, &built.text, &built.hl, win, content.as_mut());
 
-    if ui_event {
-        let mut content = Vec::new();
-        paint_chunks(&target, &built.text, &built.hl, win, Some(&mut content));
+    if let Some(content) = content {
         ui_call_msg_ruler(content.into());
         DID_SHOW_EXT_RULER.set(true);
         return;
     }
-
-    screengrid_line_start(target.canvas, target.row, 0);
-    let (col, curattr) = paint_chunks(&target, &built.text, &built.hl, win, None);
     paint_fill(col, start_col + target.maxwidth, target.fillchar, curattr);
     paint_flush();
-
-    // Record where each click in the tab page line, status line or window
-    // bar lands.
-    record_clicks(win, draw_winbar, built.clicks, &built.text, target.maxwidth);
 }
 
 /// Redraw `window`'s window bar from `'winbar'`.
@@ -492,17 +506,18 @@ pub fn win_redr_winbar(window: Win) {
 // ---------------------------------------------------------------------------
 // The ruler
 
-/// Where the ruler was last drawn, so that it can be cleared again. -1 means
-/// "nowhere".
-static DID_RULER_COL: GlobalCell<c_int> = GlobalCell::new(-1);
+/// Whether the ruler was last drawn on the last line, so that it can be
+/// cleared again (81261804a8).
+static DID_SHOW_RULER: GlobalCell<bool> = GlobalCell::new(false);
 
-/// Redraw the ruler: `'rulerformat'` if it is set, else `line,col` and the
-/// relative position, right-aligned at `RU_COL`.
+/// Redraw the ruler on the last line: `'rulerformat'`, whose default draws
+/// `line,col` and the relative position (ca07e505f9).
 pub fn redraw_ruler() {
     // The ruler belongs to the window it describes, unless that window has a
     // status line of its own to put it on -- then it is the last window's.
+    // A hidden window (a context switch's) has none of its own.
     let cur = Win::current();
-    let use_cur = !is_ctx_win(cur) && cur.w_status_height() == 0;
+    let use_cur = !cur.config_hide() && cur.w_status_height() == 0;
     let win = if use_cur {
         cur
     } else {
@@ -511,20 +526,15 @@ pub fn redraw_ruler() {
     let is_stl_global = stl_is_global();
 
     // Should the ruler be drawn at all? If not, clear what was drawn before.
-    if !p_ru()
-        || win.w_status_height() > 0
-        || is_stl_global
-        || (p_ch() == 0 as OptInt && !ui_has(UI_MESSAGES))
-    {
+    let part_of_status = win.w_status_height() != 0 || is_stl_global;
+    if !p_ru() || part_of_status || (p_ch() == 0 as OptInt && !ui_has(UI_MESSAGES)) {
         if DID_SHOW_EXT_RULER.get() && ui_has(UI_MESSAGES) {
             ui_call_msg_ruler(Array::new());
             DID_SHOW_EXT_RULER.set(false);
-        } else if DID_RULER_COL.get() > 0 {
-            MSG_COL.set(DID_RULER_COL.get());
-            MSG_ROW.set(ROWS.get() - 1);
+        } else if DID_SHOW_RULER.get() && !ui_has(UI_MESSAGES) {
             msg_clr_eos();
         }
-        DID_RULER_COL.set(-1);
+        DID_SHOW_RULER.set(false);
         return;
     }
 
@@ -535,149 +545,10 @@ pub fn redraw_ruler() {
     }
     // Not while insert-completion is running: it might overwrite the (long)
     // mode message.
-    if win.w_status_height() == 0 && !is_stl_global && EDIT_SUBMODE.get().is_some() {
+    if EDIT_SUBMODE.get().is_some() {
         return;
     }
 
-    let part_of_status = win.w_status_height() != 0 || is_stl_global;
-    if P_RUF.first_byte() != 0 && (p_ch() > 0 as OptInt || (ui_has(UI_MESSAGES) && !part_of_status))
-    {
-        win_redr_custom(Some(win), false, true, ui_has(UI_MESSAGES));
-        return;
-    }
-
-    let mut group = HLF_MSG;
-    let off = if win.w_status_height() != 0 {
-        win.w_wincol()
-    } else {
-        0
-    };
-    let width = if win.w_status_height() != 0 {
-        win.w_width()
-    } else {
-        COLUMNS.get()
-    };
-    let fillchar = if part_of_status {
-        let (g, fillchar) = fillchar_status_of(win);
-        group = g;
-        fillchar
-    } else {
-        schar_from_ascii(b' ')
-    };
-    let attr = if part_of_status {
-        win_hl(win, group as c_int)
-    } else {
-        hl_attr(group as c_int)
-    };
-
-    // In list mode the virtual column has to be recomputed, because the
-    // cursor is drawn where the tab is shown rather than where it ends.
-    let mut virtcol = win.w_virtcol();
-    if win.wo_list() != 0 && win.read().w_p_lcs_chars.tab1 == 0 {
-        win.set_wo_list(0);
-        virtcol = win.virtual_cursor_vcol(win.cursor());
-        win.set_wo_list(1);
-    }
-
-    // The text as upstream's `RULER_BUF_LEN` buffer would hold it.
-    let room = RULER_BUF_LEN as usize;
-    let mut buffer = ruler_position(win, virtcol);
-
-    // Add a "50%" if there is room for it. On the last line, don't print in
-    // the last column: that scrolls the screen up on some terminals.
-    let rel_pos = get_rel_pos(win, room);
-    let mut n1 = len_as_int(buffer.len()) + strsize(&rel_pos);
-    if win.w_status_height() == 0 && !is_stl_global {
-        n1 += 1; // Can't use the last character of the screen.
-    }
-
-    // Never use more than half the window/screen width, so that there is a
-    // half left for the file name.
-    let this_ru_col = (RU_COL.get() - (COLUMNS.get() - width)).max((width + 1) / 2);
-    if this_ru_col + n1 < width {
-        // Pad up to `this_ru_col`, but leave room for rel_pos and its NUL.
-        let mut glyph = [0u8; SCHAR_BUF_SIZE];
-        let glyph_len = schar_copy(&mut glyph, fillchar);
-        while this_ru_col + n1 < width && room > buffer.len() + rel_pos.len() + 1 {
-            buffer.extend_from_slice(&glyph[..glyph_len]);
-            n1 += 1;
-        }
-        let keep = rel_pos.len().min(room.saturating_sub(buffer.len() + 1));
-        buffer.extend_from_slice(&rel_pos[..keep]);
-    }
-
-    if ui_has(UI_MESSAGES) && !part_of_status {
-        show_ext_ruler(&buffer, attr);
-        return;
-    }
-    if DID_SHOW_EXT_RULER.get() {
-        ui_call_msg_ruler(Array::new());
-        DID_SHOW_EXT_RULER.set(false);
-    }
-    truncate_at_width(&mut buffer, this_ru_col, width);
-
-    view_line_start(msg_grid_view(), ROWS.get() - 1);
-    DID_RULER_COL.set(off + this_ru_col);
-    let w = paint_text(DID_RULER_COL.get(), &buffer, attr);
-    paint_fill(DID_RULER_COL.get() + w, off + width, fillchar, attr);
-    paint_flush();
-}
-
-/// `line,col`, as the start of a `RULER_BUF_LEN` buffer holds it.
-///
-/// The line number is 0 for an empty buffer, and the column is 0 outside
-/// Insert mode on an empty line -- which is what makes that read "0-1".
-fn ruler_position(win: Win, virtcol: ColNr) -> Vec<u8> {
-    let empty_buffer = win.buffer().ml_flags().has(MlFlags::EMPTY);
-    let cursor_line_empty = win.buffer().lines().line(win.cursor().lnum()).is_empty();
-    let empty_line = STATE.get() & MODE_INSERT == 0 && cursor_line_empty;
-    let lnum = if empty_buffer {
-        0 as int64_t
-    } else {
-        i64::from(win.cursor().lnum())
-    };
-    let room = RULER_BUF_LEN as usize;
-    // l10n: leave as-is unless a space after the comma is preferred
-    // l10n: do not add any row/column label, due to the limited space
-    let mut text = formatted(room, gettext(c"%ld,").to_bytes(), &[FmtArg::from(lnum)]);
-    let col = if empty_line {
-        0
-    } else {
-        (win.cursor().col() + 1).get()
-    };
-    let col = col_text(col, (virtcol + 1).get());
-    let keep = col.len().min(room.saturating_sub(text.len() + 1));
-    text.extend_from_slice(&col.as_bytes()[..keep]);
-    text
-}
-
-/// Cut `buffer` short at the first character that would not fit.
-fn truncate_at_width(buffer: &mut Vec<u8>, this_ru_col: c_int, width: c_int) {
-    let mut at = 0;
-    let mut cells = 0;
-    while at < buffer.len() {
-        cells += crate::mbyte::cells_at(&buffer[at..]);
-        if this_ru_col + cells > width {
-            buffer.truncate(at);
-            return;
-        }
-        at += c_cluster_len(&buffer[at..]);
-    }
-}
-
-/// Send the ruler to a UI that has taken the message area over.
-fn show_ext_ruler(buffer: &[u8], attr: c_int) {
-    let mut content = Vec::with_capacity(1);
-    let mut chunk = Vec::with_capacity(3);
-    debug_assert!(
-        attr == hl_attr(HLF_MSG as c_int),
-        "attr == HL_ATTR(HLF_MSG)"
-    );
-    chunk.push(Object::integer(Integer::from(attr)));
-    chunk.push(Object::string(ApiString::from_bytes(buffer)));
-    chunk.push(Object::integer(Integer::from(HLF_MSG)));
-    content.push(Object::array(chunk));
-    ui_call_msg_ruler(content.into());
-    DID_SHOW_EXT_RULER.set(true);
-    DID_RULER_COL.set(1);
+    win_redr_custom(Some(win), false, true, ui_has(UI_MESSAGES));
+    DID_SHOW_RULER.set(!ui_has(UI_MESSAGES));
 }

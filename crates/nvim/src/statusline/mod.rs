@@ -14,8 +14,7 @@
 //! the expander and its callers both name them (the format language's own
 //! alphabet is [`crate::statusline::defs::StlOpt`]); [`build_statuscol_str`]
 //! (`'statuscolumn'`, which is the same language with a different item set)
-//! and the small entry points -- [`fillchar_status_of`] and
-//! [`redraw_custom_statusline`] -- the drawing layer calls in; and the
+//! and [`fillchar_status_of`], which the drawing layer calls in; and the
 //! pieces the three children share:
 //!
 //! * [`StlJob`] gathers everything one call into [`Win::build_stl_str_hl`] is
@@ -46,7 +45,6 @@ use std::ffi::CString;
 use crate::charset::strnsize;
 use crate::drawscreen::redrawing;
 use crate::eval::vars::set_vim_var_nr;
-use crate::global_cell::GlobalCell;
 use crate::grid::defs::GridView;
 use crate::grid::{
     GridRef, grid_adjust, grid_line_fill, grid_line_flush, grid_line_put_schar, grid_line_puts,
@@ -90,7 +88,6 @@ pub type NumberBase = ::core::ffi::c_uint;
 pub const NUM_BASE_HEXADECIMAL: NumberBase = 16;
 pub const NUM_BASE_DECIMAL: NumberBase = 10;
 pub const MAX_STL_EVAL_DEPTH: ::core::ffi::c_int = 100 as ::core::ffi::c_int;
-pub const RULER_BUF_LEN: ::core::ffi::c_int = 70 as ::core::ffi::c_int;
 pub const TMPLEN: ::core::ffi::c_int = 70 as ::core::ffi::c_int;
 
 // ---------------------------------------------------------------------------
@@ -344,18 +341,6 @@ pub(crate) fn fillchar_status_of(win: Win) -> (Hlf, ScreenChar) {
     } else {
         (HLF_SNC, win.fcs_stlnc())
     }
-}
-
-/// Redraw `window`'s status line from `'statusline'`.
-pub fn redraw_custom_statusline(window: Win) {
-    static ENTERED: GlobalCell<bool> = GlobalCell::new(false);
-    // A `'statusline'` expression that triggers a redraw gets here again.
-    if ENTERED.get() {
-        return;
-    }
-    ENTERED.set(true);
-    win_redr_custom(Some(window), false, false, false);
-    ENTERED.set(false);
 }
 
 /// Build the `'statuscolumn'` string for line `lnum`.
