@@ -11,6 +11,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::charset::transchar_key;
+use crate::input::state::VGETC_BUSY;
 use crate::keycodes::SpecialKey;
 use crate::mcursor::{mc_replaying, mc_showcmd};
 use crate::types::Key;
@@ -388,10 +389,14 @@ pub(crate) fn display_showcmd() {
         return;
     }
     let clear = showcmd_update_clear_state();
+    // Inside `vgetorpeek()` (a mapping that timed out to nothing) a
+    // postponed redraw would not happen before the next key: draw now
+    // (7ee1bf91ad).
+    let postpone = clear && VGETC_BUSY.get() == 0;
 
     let loc = p_sloc(cstr::first);
     if loc == b's' {
-        if clear {
+        if postpone {
             Win::current().set_w_redr_status(true);
         } else {
             win_redr_status(Win::current());
@@ -400,7 +405,7 @@ pub(crate) fn display_showcmd() {
         return;
     }
     if loc == b't' {
-        if clear {
+        if postpone {
             REDRAW_TABLINE.set(true);
         } else {
             draw_tabline();
