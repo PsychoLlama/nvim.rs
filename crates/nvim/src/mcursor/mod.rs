@@ -119,10 +119,6 @@ pub(crate) fn mc_ins_replaying() -> bool {
 }
 
 /// During an insert cascade.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the insert session's `<C-R>x` redo form asks it")
-)]
 pub(crate) fn mc_ins_cascading() -> bool {
     // BRINGUP-STUB(m): with no cursors no session cascades.
     false

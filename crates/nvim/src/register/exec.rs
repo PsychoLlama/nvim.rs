@@ -21,6 +21,7 @@ use crate::cstr::{self, until_nul};
 use crate::input::Remap;
 use crate::mbyte::Codepoint;
 use crate::mbyte::char_count;
+use crate::mcursor::mc_ins_cascading;
 use crate::normal::defs::MotionType;
 use crate::register::defs::RegLines;
 use crate::types::{Failed, Key};
@@ -407,10 +408,18 @@ pub fn insert_reg(
         return Err(Failed);
     }
     let lines = reg.lines.as_slice();
+    // Put, not stuffed: redo holds `<C-R>x` instead of the literal text.
+    // The small-delete register always (Replace mode's stack and the redo
+    // stay right); during a multicursor insert cascade also a one-line
+    // named or unnamed register, which is each cursor's own.
+    let byte = regname.byte();
+    let put = reg.kind == MotionType::CharWise
+        && (regname == b'-'
+            || (mc_ins_cascading()
+                && lines.len() == 1
+                && (byte.is_ascii_alphanumeric() || byte == b'"')));
     for (i, line) in lines.iter().enumerate() {
-        if regname == b'-' && reg.kind == MotionType::CharWise {
-            // The small-delete register goes in through `do_put`, so that
-            // Replace mode's stack and the redo buffer stay right.
+        if put {
             let mut dir = BACKWARD;
             if STATE.get() & REPLACE_FLAG != 0 {
                 // Saves the cursor line for undo.
