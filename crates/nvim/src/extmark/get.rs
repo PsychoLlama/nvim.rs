@@ -20,7 +20,7 @@ use super::{
 use crate::extmark::ExtmarkType;
 use crate::extmark::mark::{MarkCursor, MarkPair, MarkPos, mt_decor, mt_decor_any};
 use crate::os::libc::{int64_t, uint32_t};
-use crate::types::ColNr;
+use crate::types::{ColNr, LineNr, Pos};
 
 /// Every mark between two positions, the ones at either end included.
 ///
@@ -109,6 +109,19 @@ pub fn extmark_from_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> MarkPair {
     let end = tree_get_alt(&mut buffer.marktree(), mark, None);
 
     MarkPair::new(mark, end)
+}
+
+/// Where the extmark `id` of namespace `ns_id` is now, shifted by every
+/// edit since it was set: `pos`'s line and column are overwritten, its
+/// `coladd` kept. Answers false, `pos` untouched, when the mark is gone.
+pub(crate) fn extmark_get_pos(buffer: Buf, ns_id: uint32_t, id: uint32_t, pos: &mut Pos) -> bool {
+    let mark = tree_lookup_ns(&mut buffer.marktree(), ns_id, id, false, None);
+    if mark.id == 0 {
+        return false;
+    }
+    pos.lnum = LineNr::new(mark.pos.row + 1);
+    pos.col = ColNr::new(mark.pos.col);
+    true
 }
 
 /// Release every mark of a buffer, as it is freed.

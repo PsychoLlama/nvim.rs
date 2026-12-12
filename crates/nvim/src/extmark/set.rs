@@ -22,7 +22,10 @@ use super::{
     tree_set_tags,
 };
 use crate::decoration::SignCountHalf;
-use crate::decoration::defs::DecorInline;
+use crate::decoration::defs::{DecorHighlightInline, DecorInline};
+use crate::decoration::{
+    DECOR_HIGHLIGHT_INLINE_INIT, DECOR_INLINE_INIT, SHUI_WATCHED, SHUI_WATCHED_OVERLAY,
+};
 use crate::extmark::mark::{
     MarkCursor, MarkFlags, MarkKey, MarkPos, mark_tag, mt_decor, mt_decor_any, mt_flags, mt_invalid,
 };
@@ -178,6 +181,43 @@ impl Buf {
             mc_on_extmark_set(self, ns_id, id, pos);
         }
     }
+}
+
+/// Place (`*mark == 0`) or move the unpaired extmark `mark` of namespace
+/// `ns_id` to `pos`, writing a new mark's id back. `ui_watched`: a UI draws
+/// the mark and is sent its position with every redraw.
+pub(crate) fn extmark_set_pos(
+    buffer: Buf,
+    ns_id: uint32_t,
+    mark: &mut uint32_t,
+    pos: Pos,
+    right_gravity: bool,
+    no_undo: bool,
+    ui_watched: bool,
+) {
+    let (decor, decor_flags) = if ui_watched {
+        let hl = DecorHighlightInline {
+            flags: SHUI_WATCHED | SHUI_WATCHED_OVERLAY,
+            ..DECOR_HIGHLIGHT_INLINE_INIT
+        };
+        (DecorInline::Hl(hl), mark_tag::DECOR_HL)
+    } else {
+        (DECOR_INLINE_INIT, MarkFlags::NONE)
+    };
+    buffer.set_extmark(
+        ns_id,
+        Some(mark),
+        pos.lnum.get() - 1,
+        pos.col,
+        -1,
+        ColNr::ZERO,
+        decor,
+        decor_flags,
+        right_gravity,
+        false,
+        no_undo,
+        false,
+    );
 }
 
 /// Put the mark `mark` back at (`row`, `col`), as an undo or redo step does.

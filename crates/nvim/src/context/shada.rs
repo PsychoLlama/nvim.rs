@@ -21,6 +21,7 @@ use crate::eval::encode::encode_vim_list_to_buf;
 use crate::eval::userfunc::all_funcs;
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::keycodes::K_SPECIAL;
+use crate::mark::defs::FileMark;
 use crate::register::defs::YankReg;
 use crate::register::{NUM_SAVED_REGISTERS, get_y_register};
 use crate::shada::{
@@ -28,7 +29,10 @@ use crate::shada::{
     shada_read_string,
 };
 use crate::types::{ApiDict, ApiString, Array, Error, KeyValuePair, Object, VAR_LIST};
+use crate::types::{ColNr, Pos, VarNumber};
 use crate::types::{DictBuilder, TypVal};
+use crate::undo::node::VisualInfo;
+use crate::winlayer::BufId;
 use core::ffi::{CStr, c_int};
 
 /// The `ContextTypeFlags` a `Context` can carry, one bit per section.
@@ -38,6 +42,15 @@ pub const CTX_G_VARS: c_int = 8;
 pub const CTX_BUFS: c_int = 4;
 pub const CTX_JUMPS: c_int = 2;
 pub const CTX_REGS: c_int = 1;
+/// The in-memory sections, never encoded (`context::cursor`): the cursor and
+/// its curswant.
+pub(crate) const CTX_CURSOR: c_int = 64;
+/// The marks a command leaves: `'[ '] '.` and `'^`.
+pub(crate) const CTX_MARKS: c_int = 128;
+/// The Visual area: `'< '>` and `visualmode()`.
+pub(crate) const CTX_VISUAL: c_int = 256;
+/// The last Normal command's counts: `v:count`, `v:count1`, `v:prevcount`.
+pub(crate) const CTX_COUNT: c_int = 512;
 pub const SHA_DA_FORCEIT: c_int = 4;
 pub const SHA_DA_WANT_INFO: c_int = 1;
 
@@ -53,20 +66,26 @@ const SHA_DA_NO_HISTORY: c_int = 64;
 /// says.
 const SHA_DA_NO_OPT: c_int = 128;
 
-/// How [`ctx_load`] restores (upstream's `CtxLoadFlags`).
-const CTX_MERGE_REG: c_int = 1;
+/// How [`ctx_load`] restores (upstream's `CtxLoadFlags`): merge the
+/// registers into the current ones instead of replacing them all.
+pub(crate) const CTX_MERGE_REG: c_int = 1;
 
 /// Every part a context can save.
 pub const CTX_ALL: c_int = CTX_REGS | CTX_JUMPS | CTX_BUFS | CTX_G_VARS | CTX_S_FUNCS | CTX_FUNCS;
 
-/// Free everything a context owns.
+/// Free everything a context owns, its position-tracking extmarks
+/// included, and leave it empty for reuse.
 pub fn ctx_free(ctx: &mut Context) {
-    // Assigning the empty context releases the five fields it replaces.
+    super::cursor::free_marks(ctx);
+    // Assigning the empty context releases the fields it replaces.
     *ctx = Context::default();
 }
 
 /// Save the editor state selected by `flags` into `ctx`.
 pub fn ctx_save(ctx: &mut Context, flags: c_int) {
+    if flags & (CTX_CURSOR | CTX_MARKS | CTX_VISUAL | CTX_COUNT) != 0 {
+        super::cursor::save(ctx, flags);
+    }
     if flags & CTX_REGS != 0 {
         ctx.regs = shada_encode_regs(false, 0);
     }
@@ -89,7 +108,10 @@ pub fn ctx_save(ctx: &mut Context, flags: c_int) {
 /// Restore the editor state selected by `flags` from `ctx`. Registers are
 /// restored exactly, every one the context left out emptied, unless
 /// `loadflags` has [`CTX_MERGE_REG`].
-pub fn ctx_load(ctx: &Context, flags: c_int, loadflags: c_int) {
+pub fn ctx_load(ctx: &mut Context, flags: c_int, loadflags: c_int) {
+    if flags & (CTX_CURSOR | CTX_MARKS | CTX_VISUAL | CTX_COUNT) != 0 {
+        super::cursor::load(ctx, flags);
+    }
     // Each blob is read as a copy.
     if flags & CTX_REGS != 0 {
         if loadflags & CTX_MERGE_REG == 0 {
@@ -231,13 +253,70 @@ pub fn ctx_from_dict(dict: ApiDict, ctx: &mut Context) -> Result<c_int, Error> {
     Ok(types)
 }
 
-#[derive(Default, Debug)]
+/// A snapshot of editor state: the encoded sections (`nvim_get_context`)
+/// and, for a multicursor, its in-memory ones (`context::cursor`).
+///
+/// Not `Clone`: its position extmarks have one owner, which frees them
+/// ([`ctx_free`]).
+#[derive(Debug)]
 pub struct Context {
+    /// The cursor (a cache: `mark` is authoritative for a multicursor).
+    pub pos: Pos,
+    /// The extmark tracking `pos` across edits; 0 for none.
+    pub mark: u32,
+    /// The preferred column; `None` for "derive it from the position".
+    pub curswant: Option<ColNr>,
+    /// `b_visual_mode_eval` (`visualmode()`).
+    pub visual_mode_eval: c_int,
+    /// The previous Visual area (`'<`, `'>`, `gv`), a cache.
+    pub visual: VisualInfo,
+    /// `'[`, a cache.
+    pub op_start: Pos,
+    /// `']`, a cache.
+    pub op_end: Pos,
+    /// `'.`, a cache.
+    pub last_change: FileMark,
+    /// `'^`, a cache.
+    pub last_insert: FileMark,
+    /// The extmarks tracking the cached positions above, in that order (the
+    /// Visual area's two first); 0 for none.
+    pub pos_marks: [u32; 6],
+    pub count: VarNumber,
+    pub count1: VarNumber,
+    pub prevcount: VarNumber,
+    /// The buffer the positions are in.
+    pub buf: Option<BufId>,
     pub regs: ApiString,
     pub jumps: ApiString,
     pub bufs: ApiString,
     pub gvars: ApiString,
     pub funcs: Array,
+}
+
+impl Default for Context {
+    fn default() -> Self {
+        Self {
+            pos: Pos::NOWHERE,
+            mark: 0,
+            curswant: None,
+            visual_mode_eval: 0,
+            visual: VisualInfo::default(),
+            op_start: Pos::NOWHERE,
+            op_end: Pos::NOWHERE,
+            last_change: FileMark::UNSET,
+            last_insert: FileMark::UNSET,
+            pos_marks: [0; 6],
+            count: 0,
+            count1: 0,
+            prevcount: 0,
+            buf: None,
+            regs: ApiString::default(),
+            jumps: ApiString::default(),
+            bufs: ApiString::default(),
+            gvars: ApiString::default(),
+            funcs: Array::default(),
+        }
+    }
 }
 
 #[cfg(test)]

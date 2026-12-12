@@ -63,6 +63,7 @@ mod undo;
 
 pub use self::del::*;
 pub use self::get::*;
+pub(crate) use self::set::extmark_set_pos;
 pub use self::undo::*;
 
 pub(crate) static CURBUF_SPLICE_PENDING: GlobalCell<c_int> = GlobalCell::new(0 as c_int);

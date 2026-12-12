@@ -94,6 +94,7 @@ pub fn evalvars_init() {
     set_vim_var_special(Vv::Exiting, SPECIAL_VAR_NULL);
     set_vim_var_bool(Vv::False, BOOL_VAR_FALSE);
     set_vim_var_bool(Vv::True, BOOL_VAR_TRUE);
+    set_vim_var_bool(Vv::Cascading, BOOL_VAR_FALSE);
     set_vim_var_special(Vv::Null, SPECIAL_VAR_NULL);
 
     // The name should never be printed, but do not crash if it is.

@@ -21,6 +21,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod ctxwin;
+mod cursor;
 mod dirs;
 mod shada;
 pub(crate) mod switch;
