@@ -219,6 +219,7 @@ impl<'a> CharsizeArg<'a> {
             cur_text_width_right: 0,
             max_head_vcol: 0,
             iter,
+            skip_cur_text: false,
         };
 
         let needs_regular = csarg.virt_row >= 0
@@ -229,6 +230,24 @@ impl<'a> CharsizeArg<'a> {
         } else {
             CharsizeKind::Fast
         };
+        (csarg, kind)
+    }
+
+    /// Like [`CharsizeArg::new`], but the inline virtual text at the
+    /// measured character is not counted (nor the walk advanced). The
+    /// 'linebreak' lookahead still counts what the following word holds,
+    /// from `virt_row`. Not reusable for a later character.
+    pub(crate) fn new_skip_cur_text(
+        window: Win,
+        lnum: LineNr,
+        line: &'a [u8],
+    ) -> (Self, CharsizeKind) {
+        let (mut csarg, mut kind) = Self::new(window, LineNr::ZERO, line);
+        csarg.skip_cur_text = true;
+        if lnum > LineNr::ZERO && window.buffer().meta_total(MT_META_INLINE) != 0 {
+            csarg.virt_row = (lnum - 1).get();
+            kind = CharsizeKind::Regular;
+        }
         (csarg, kind)
     }
 }
@@ -420,6 +439,31 @@ fn add_inline_virt_text(
     size
 }
 
+/// Total width of the inline virtual text at byte `col` of row `row`,
+/// advancing `iter` past it. Call with non-decreasing `col`.
+fn inline_virt_text_width(window: Win, iter: &mut MarkCursor, row: c_int, col: int32_t) -> c_int {
+    let mut walk = Cursor::in_buffer(window.buffer(), iter);
+    let mut width = 0;
+    loop {
+        let mark = walk.current();
+        if mark.pos.row != row || mark.pos.col > col {
+            return width;
+        }
+        if mark.pos.col == col && !mt_invalid(mark) && ns_in_win(mark.ns, window) {
+            width += mark_virt_chain(mark)
+                .filter_map(|link| {
+                    with_decor_virt(link, |vt| {
+                        let inline =
+                            vt.flags & VT_IS_LINES == 0 && vt.pos as uint32_t == VPOS_INLINE;
+                        inline.then_some(vt.width)
+                    })
+                })
+                .sum::<c_int>();
+        }
+        walk.step_filter(row + 1, 0, &INLINE_FILTER);
+    }
+}
+
 /// Whether the character at byte `at` is where 'linebreak' would break the
 /// line: a blank followed by a non-blank, outside the leading whitespace.
 fn breaks_here(csarg: &CharsizeArg<'_>, at: usize) -> bool {
@@ -449,7 +493,14 @@ fn breaks_here(csarg: &CharsizeArg<'_>, at: usize) -> bool {
 /// The 'linebreak' half of [`charsize_regular`]: the blank at byte `at` of
 /// `line` is stretched so that the following word starts on the next screen
 /// line.
-fn linebreak_size(win: Win, line: &[u8], at: usize, vcol: ColNr, size: c_int) -> c_int {
+fn linebreak_size(
+    win: Win,
+    line: &[u8],
+    virt_row: c_int,
+    at: usize,
+    vcol: ColNr,
+    size: c_int,
+) -> c_int {
     // Count all characters from the first non-blank after a blank up to the
     // next non-blank after a blank.
     let numberextra = win.col_off();
@@ -463,6 +514,11 @@ fn linebreak_size(win: Win, line: &[u8], at: usize, vcol: ColNr, size: c_int) ->
         }
     }
 
+    // Inline virtual text widens the word, so it is counted too. It needs
+    // a walk of its own: this looks ahead of the caller's. `None` until the
+    // first character asks; the walk then says whether there is any.
+    let mut virt_iter = MarkCursor::default();
+    let mut has_virt = (virt_row < 0).then_some(false);
     let mut s = at;
     let mut vcol2 = vcol;
     loop {
@@ -478,6 +534,14 @@ fn linebreak_size(win: Win, line: &[u8], at: usize, vcol: ColNr, size: c_int) ->
                 || !vim_isbreak(Codepoint::new(prev)))
         {
             return size;
+        }
+        let col = int32_t::try_from(s).unwrap_or(int32_t::MAX);
+        let has = *has_virt.get_or_insert_with(|| {
+            let mut walk = Cursor::in_buffer(win.buffer(), &mut virt_iter);
+            walk.seek_filter(virt_row, col, virt_row + 1, 0, &INLINE_FILTER)
+        });
+        if has {
+            vcol2 += inline_virt_text_width(win, &mut virt_iter, virt_row, col);
         }
         vcol2 += win_chartabsize(win, &line[s..], vcol2);
         if vcol2 >= ColNr::new(colmax) {
@@ -523,7 +587,7 @@ pub(crate) fn charsize_regular(
         is_doublewidth = size == 2 && cur_char >= 0x80;
     }
 
-    if csarg.virt_row >= 0 {
+    if csarg.virt_row >= 0 && !csarg.skip_cur_text {
         size = add_inline_virt_text(csarg, at, vcol, size, expand_tab);
     }
 
@@ -543,7 +607,7 @@ pub(crate) fn charsize_regular(
     }
 
     if breaks_here(csarg, at) {
-        size = linebreak_size(wp, csarg.line, at, vcol, size);
+        size = linebreak_size(wp, csarg.line, csarg.virt_row, at, vcol, size);
     }
 
     CharSize { width: size, head }
@@ -805,4 +869,7 @@ pub(crate) struct CharsizeArg<'a> {
     /// case and a `MarkCursor` is ~200 bytes: inline, every walk state
     /// paid two copies of it on the way out of its constructor.
     pub iter: Option<Box<MarkCursor>>,
+    /// Do not count the inline virtual text at the measured character nor
+    /// advance `iter`; see [`CharsizeArg::new_skip_cur_text`].
+    pub skip_cur_text: bool,
 }
