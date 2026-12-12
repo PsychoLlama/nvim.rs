@@ -99,6 +99,7 @@ mod insert;
 mod join;
 mod optype;
 mod pending;
+mod region;
 mod replace;
 mod shift;
 
@@ -112,6 +113,7 @@ pub use self::insert::*;
 pub use self::join::*;
 pub use self::optype::*;
 pub use self::pending::*;
+pub(crate) use self::region::*;
 pub(crate) use self::replace::*;
 pub use self::shift::*;
 
