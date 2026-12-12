@@ -14,7 +14,7 @@ use crate::mbyte::Codepoint;
 use crate::mbyte::{emoji_widens, prop_is_emojilike, utf_char2cells};
 use unicode::text::{
     Prefix, Text, VS16, announced, char_at_in, char_info_in, char_len_in, cluster_len_in,
-    cut_short, promised_len_in, sequence_value_in,
+    cut_short, next_cluster_in, promised_len_in, sequence_value_in,
 };
 use unicode::utf8proc::utf8proc_get_property;
 
@@ -57,6 +57,26 @@ pub(super) fn string_cells_in<T: Text>(t: T, mut i: usize) -> usize {
         // A width is never negative, and a cluster is never empty here.
         cells += cells_in(t, i).unsigned_abs() as usize;
         i += cluster_len_in(t, i, arabic_combine);
+    }
+    cells
+}
+
+/// `strwidth()`'s count of the text from `i` to its end: a cluster's cells,
+/// but one cell for an ASCII byte (a Tab or a control character included)
+/// and for a byte that is not UTF-8. Walks clusters as drawing does, so an
+/// undecodable byte breaks the cluster before it.
+#[inline]
+pub(super) fn strwidth_in<T: Text>(t: T, mut i: usize) -> usize {
+    let mut cells = 0;
+    let mut info = char_info_in(t, i);
+    while !t.ends_at(i) {
+        cells += if info.value < 0x80 {
+            1
+        } else {
+            // A width is never negative.
+            cells_in(t, i).unsigned_abs() as usize
+        };
+        (i, info) = next_cluster_in(t, i, info, arabic_combine);
     }
     cells
 }

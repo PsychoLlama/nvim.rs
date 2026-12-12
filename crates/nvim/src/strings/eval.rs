@@ -24,9 +24,7 @@ use crate::eval::typval::{
     NumBuf, tv_check_for_opt_string_arg, tv_get_bool, tv_get_number, tv_get_number_chk,
     tv_list_alloc_ret,
 };
-use crate::mbyte::{
-    c_string_cells, char_at, char_count, char_len, cluster_len, clusters, head_off,
-};
+use crate::mbyte::{c_strwidth, char_at, char_count, char_len, cluster_len, clusters, head_off};
 use crate::memory::ThinCString;
 use crate::message::E_INVARG;
 use crate::message::emsg;
@@ -238,7 +236,7 @@ pub fn f_strdisplaywidth(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncDa
 pub fn f_strwidth(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     let text = numbuf.string(&args[0]).to_bytes();
-    result.write_number(len_as_integer(c_string_cells(text)));
+    result.write_number(len_as_integer(c_strwidth(text)));
 }
 
 /// "strtrans()" function: unprintable characters as `^X`/`<xx>`.

@@ -385,6 +385,11 @@ pub fn c_string_cells(bytes: &[u8]) -> usize {
     string_cells_in(CBytes(bytes), 0)
 }
 
+/// `strwidth()` of the bytes of a C string: see `text::strwidth_in`.
+pub(crate) fn c_strwidth(bytes: &[u8]) -> usize {
+    text::strwidth_in(CBytes(bytes), 0)
+}
+
 /// The total width of `bytes`. A NUL inside the slice is an ordinary byte,
 /// one cell wide, rather than the end of the string.
 pub fn string_cells(bytes: &[u8]) -> usize {
