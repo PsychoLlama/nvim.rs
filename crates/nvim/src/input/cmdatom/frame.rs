@@ -10,6 +10,7 @@ use super::keyclass::{KeyClass, atom_key_class};
 use super::visual::atom_visual_span;
 use super::{ATOMS, AtomState, CmdAtom, CmdOrigin};
 use crate::buffer::{BufRef, buf_get_changedtick};
+use crate::context::ctxwin::is_ctx_win;
 use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_getln::state::CMDLINE_STAR;
 use crate::input::state::{EXPR_MAP_LOCK, KEY_TYPED, MAPTICK};
@@ -28,7 +29,7 @@ use crate::types::time::Timestamp;
 use crate::types::{Key, Pos};
 use crate::ui::state::DID_BEEP;
 use crate::window::win_valid;
-use crate::winlayer::Win;
+use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
 use core::ops::Range;
 
@@ -178,6 +179,27 @@ pub(super) fn atom_origin_undoseq(origin: &CmdOrigin) -> Integer {
         .buf
         .get()
         .map_or(0, |buf| Integer::from(buf.b_u_seq_cur()))
+}
+
+/// The cursor where the pending atom started, else the cursor when `buffer`
+/// is the current buffer, else no position. Undo restores it.
+pub(crate) fn atom_origin_pos(buffer: Buf) -> Pos {
+    let pending = ATOMS.with(|s| {
+        let origin = &s.composite.origin;
+        (s.composite.open
+            && origin.buf.is(Some(buffer))
+            && origin.buf.valid()
+            && buf_get_changedtick(buffer) == origin.tick)
+            .then_some(origin.pos)
+    });
+    if let Some(pos) = pending {
+        return pos;
+    }
+    let win = Win::current();
+    if win.buffer() != buffer || is_ctx_win(win) {
+        return Pos::NOWHERE; // No meaningful cursor.
+    }
+    win.w_cursor()
 }
 
 /// Capture an accepted `:` or `<Cmd>` line as the command's payload.

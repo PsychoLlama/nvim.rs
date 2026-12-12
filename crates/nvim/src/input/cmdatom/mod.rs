@@ -38,8 +38,8 @@ pub(crate) use self::composite::{
 };
 pub(crate) use self::frame::{
     CmdFrameToken, atom_cmd_end, atom_cmd_start, atom_cmdline_set, atom_did_global_op,
-    atom_follow_changed, atom_origin, atom_origin_changed, atom_payload_end, atom_payload_start,
-    atom_redo_cancel, atom_redo_prepped, atom_typed_add, atom_typed_del,
+    atom_follow_changed, atom_origin, atom_origin_changed, atom_origin_pos, atom_payload_end,
+    atom_payload_start, atom_redo_cancel, atom_redo_prepped, atom_typed_add, atom_typed_del,
 };
 pub(crate) use self::visual::{
     VisualIns, atom_ins_end, atom_ins_start, atom_visual_end, atom_visual_redoable,

@@ -34,6 +34,7 @@ use crate::formatted;
 use crate::global_cell::GlobalCell;
 use crate::guard::{SANDBOX, TEXTLOCK};
 use crate::input::beep_flush;
+use crate::input::cmdatom::atom_origin_pos;
 use crate::input::state::{GOT_INT, KEY_TYPED};
 use crate::insert::beginline;
 use crate::mark::NMARKS;
@@ -61,7 +62,7 @@ use crate::sha256::Sha256;
 use crate::spell::spell_check_window;
 use crate::state::virtual_active;
 use crate::types::Failed;
-use crate::types::{ColNr, ExArg, LineNr, OptInt};
+use crate::types::{ColNr, ExArg, LineNr, OptInt, Pos};
 use crate::undo::node::{UndoEntry, UndoHeader, UndoLink};
 use crate::winlayer::Win;
 use core::ffi::{c_int, c_uint, c_ulong};
@@ -382,7 +383,13 @@ fn start_new_header(b: Buf) -> bool {
     b.set_b_u_seq_cur(seq);
     let win = Win::current();
     let now = os_time_raw();
-    let cursor_vcol = if virtual_active(win) && win.cursor().coladd() > 0 {
+    // The position before the change: undo restores it.
+    let cursor = atom_origin_pos(b);
+    let cursor_vcol = if virtual_active(win)
+        && win.cursor().coladd() > 0
+        && b == win.buffer()
+        && cursor == win.w_cursor()
+    {
         getviscol()
     } else {
         ColNr::NONE
@@ -402,8 +409,9 @@ fn start_new_header(b: Buf) -> bool {
         uh.alt_next = old_curhead;
         uh.alt_prev = alt_prev;
         uh.time = now;
-        uh.cursor = win.w_cursor();
+        uh.cursor = cursor;
         uh.cursor_vcol = cursor_vcol;
+        uh.cursor_after = Pos::NOWHERE;
         uh.flags = flags;
         uh.named_marks = named_marks;
         uh.visual = visual;
@@ -435,16 +443,7 @@ fn extend_last_entry(b: Buf, top: LineNr, bot: LineNr, newbot: LineNr) -> bool {
     for (i, at) in (0..count).rev().take(10).enumerate() {
         let entry = &uh.entries[at];
         // The entry has to still describe the buffer as it stands.
-        let stale = if uh.getbot == Some(at) {
-            entry.lcount != line_count
-        } else {
-            let below = if entry.bot == LineNr::ZERO {
-                line_count + 1
-            } else {
-                entry.bot
-            };
-            entry.top + entry.size() + 1 != below
-        };
+        let stale = u_entry_resized(&uh, at, line_count);
         // ... and the line must not already be inside a multi-line entry.
         let covered =
             entry.size() > 1 && top >= entry.top && top + 2 <= entry.top + entry.size() + 1;
@@ -479,6 +478,22 @@ fn extend_last_entry(b: Buf, top: LineNr, bot: LineNr, newbot: LineNr) -> bool {
         }
     }
     false
+}
+
+/// Whether lines were added or deleted since entry `at` of the newest
+/// header `uh` was saved; `line_count` is the buffer's.
+pub(crate) fn u_entry_resized(uh: &UndoHeader, at: usize, line_count: LineNr) -> bool {
+    let entry = &uh.entries[at];
+    if uh.getbot == Some(at) {
+        entry.lcount != line_count
+    } else {
+        let below = if entry.bot == LineNr::ZERO {
+            line_count + 1
+        } else {
+            entry.bot
+        };
+        entry.top + entry.size() + 1 != below
+    }
 }
 
 /// Records where the change leaves the bottom of entry `at`'s region: the

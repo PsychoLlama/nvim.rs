@@ -114,8 +114,12 @@ pub struct UndoHeader {
     /// The index in `entries` of the one whose `bot` `u_getbot` has yet to
     /// work out, if any.
     pub getbot: Option<usize>,
+    /// Where the cursor was before the change: undo puts it back.
     pub cursor: Pos,
     pub cursor_vcol: ColNr,
+    /// Where the cursor was after the change, restored by redo; line 0 for
+    /// none. Not written to the undo file.
+    pub cursor_after: Pos,
     pub flags: ::core::ffi::c_int,
     /// The named marks before the change, without their ShaDa extra data.
     pub named_marks: [SavedMark; 26],

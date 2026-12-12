@@ -34,6 +34,7 @@ use crate::option::{cpo_has, shortmess};
 use crate::os::libc::int64_t;
 use crate::smsg_keep;
 use crate::undo::node::UndoLink;
+use crate::undo::u_entry_resized;
 use crate::winlayer::{Buf, windows};
 use core::ffi::CStr;
 
@@ -78,41 +79,93 @@ pub fn u_undo_and_forget(count: c_int, do_buf_event: bool) -> bool {
         return false; // nothing was undone
     }
 
-    // Drop the header just undone and put the next alternate branch, if there
-    // is one, in its place; without one the tree is back at a leaf.
-    buf.set_b_u_newhead(buf.header_link(forgotten, |uh| uh.next));
-    buf.set_b_u_curhead(buf.header_link(forgotten, |uh| uh.alt_next));
-    let current = buf.b_u_curhead();
-    if buf.has_header(current) {
-        if let Some(mut uh) = buf.header_mut(forgotten) {
-            uh.alt_next = UndoLink::NONE;
-        }
-        let alt_prev = buf.header_link(forgotten, |uh| uh.alt_prev);
-        if let Some(mut uh) = buf.header_mut(current) {
-            uh.alt_prev = alt_prev;
-        }
-        let above = buf.header_link(current, |uh| uh.next);
-        buf.set_b_u_seq_cur(buf.header(above).map_or(0, |uh| uh.seq));
-    } else if let Some(seq) = buf.header(buf.b_u_newhead()).map(|uh| uh.seq) {
-        buf.set_b_u_seq_cur(seq);
-    }
-    let alt_prev = buf.header_link(forgotten, |uh| uh.alt_prev);
-    if let Some(mut uh) = buf.header_mut(alt_prev) {
-        uh.alt_next = current;
-    }
-    let newhead = buf.b_u_newhead();
-    if let Some(mut uh) = buf.header_mut(newhead) {
-        uh.prev = current;
-    }
-    if buf
-        .header(forgotten)
-        .is_some_and(|uh| uh.seq == buf.b_u_seq_last())
-    {
-        buf.set_b_u_seq_last(buf.b_u_seq_last() - 1);
-    }
-    // No link still names it.
-    buf.free_undo_branch(forgotten, None);
+    u_forget_header(buf, forgotten); // The undone branch.
     true
+}
+
+/// Forget header `link` and its branch (the changes above it). The
+/// alternate branch it displaced takes its place as the redo branch; without
+/// one the tree is at a leaf, with nothing to redo.
+fn u_forget_header(buffer: Buf, link: UndoLink) {
+    let Some((parent, alt, alt_prev, seq)) = buffer
+        .header(link)
+        .map(|uh| (uh.next, uh.alt_next, uh.alt_prev, uh.seq))
+    else {
+        return;
+    };
+    if let Some(mut uh) = buffer.header_mut(alt) {
+        uh.alt_prev = alt_prev;
+    }
+    if let Some(mut uh) = buffer.header_mut(alt_prev) {
+        uh.alt_next = alt;
+    }
+    if let Some(mut uh) = buffer.header_mut(parent) {
+        uh.prev = alt;
+    }
+    if buffer.b_u_oldhead() == link {
+        buffer.set_b_u_oldhead(alt);
+    }
+    // Detached: freeing the branch must not touch the alternate one.
+    if let Some(mut uh) = buffer.header_mut(link) {
+        uh.alt_next = UndoLink::NONE;
+        uh.alt_prev = UndoLink::NONE;
+    }
+    // At the parent, with the alternate branch to redo.
+    buffer.set_b_u_newhead(parent);
+    buffer.set_b_u_curhead(alt);
+    buffer.set_b_u_seq_cur(buffer.header(parent).map_or(0, |uh| uh.seq));
+    if buffer.b_u_seq_last() == seq {
+        buffer.set_b_u_seq_last(buffer.b_u_seq_last() - 1);
+    }
+    buffer.set_b_u_synced(true);
+    buffer.free_undo_branch(link, None);
+}
+
+/// Prune the newest undo entry when it changed nothing (a `u_save` not
+/// followed by an edit), and the newest header with it when no entry is
+/// left, restoring the redo branch it displaced. Undoing the entry would
+/// only have put identical lines back.
+#[expect(
+    dead_code,
+    reason = "the multicursor insert commit drops an unchanged session's step"
+)]
+pub(crate) fn u_forget_unchanged(buffer: Buf) {
+    let link = buffer.b_u_newhead();
+    if buffer.has_header(buffer.b_u_curhead()) {
+        return; // Not at a leaf.
+    }
+    let line_count = buffer.line_count();
+    let Some((top, lines)) = buffer.header(link).and_then(|uh| {
+        let at = uh.entries.len().checked_sub(1)?;
+        // Lines were added or deleted: the entry has changes.
+        if u_entry_resized(&uh, at, line_count) {
+            return None;
+        }
+        let entry = &uh.entries[at];
+        Some((entry.top, entry.lines.clone()))
+    }) else {
+        return;
+    };
+    let mut buffer_lines = buffer.lines();
+    for (i, saved) in lines.iter().enumerate() {
+        let lnum = top + 1 + i32::try_from(i).expect("an entry's size fits a line number");
+        if **saved != *buffer_lines.line(lnum) {
+            return; // The lines differ from the buffer: it has changes.
+        }
+    }
+    let Some(mut uh) = buffer.header_mut(link) else {
+        return;
+    };
+    let at = uh.entries.len() - 1;
+    uh.entries.pop();
+    if uh.getbot == Some(at) {
+        uh.getbot = None;
+    }
+    let empty = uh.entries.is_empty();
+    drop(uh);
+    if empty {
+        u_forget_header(buffer, link); // A state with no changes.
+    }
 }
 
 /// Syncs a pending change before undoing it, and answers the count to use:

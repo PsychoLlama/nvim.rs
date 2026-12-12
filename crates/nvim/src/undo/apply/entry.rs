@@ -52,7 +52,8 @@ impl CursorPick {
         // If the header's saved cursor falls inside this entry it wins: that
         // is what puts the cursor back where it was after a "gwap".
         let saved_line = saved_cursor.lnum;
-        if saved_line >= top && saved_line <= top + newsize + 1 {
+        // Line 0: no cursor was saved.
+        if saved_line >= LineNr::ONE && saved_line >= top && saved_line <= top + newsize + 1 {
             self.pos = saved_cursor;
             self.line = LineNr::new(-1);
             return;
@@ -228,8 +229,11 @@ pub(crate) fn u_undoredo(undo: bool, do_buf_event: bool) {
     }
 
     swap_marks(buf, link, &saved_marks, saved_visual);
-    if let Some((cursor, cursor_vcol)) = buf.header(link).map(|uh| (uh.cursor, uh.cursor_vcol)) {
-        place_cursor(buf, win, cursor, cursor_vcol);
+    if let Some(uh) = buf
+        .header(link)
+        .map(|uh| (uh.cursor, uh.cursor_vcol, uh.cursor_after))
+    {
+        place_cursor(buf, win, undo, uh);
     }
 
     // Where "g-" and ":earlier 10s" resume from. After an undo we are below
@@ -393,8 +397,31 @@ fn swap_marks(
 }
 
 /// Puts the cursor where the header says it was, or on the first line the
-/// move actually changed.
-fn place_cursor(buffer: Buf, win: Win, cursor: Pos, cursor_vcol: ColNr) {
+/// move actually changed. `saved` is the header's cursor before the change,
+/// its virtual column, and its cursor after the change.
+fn place_cursor(buffer: Buf, win: Win, undo: bool, saved: (Pos, ColNr, Pos)) {
+    let (cursor, cursor_vcol, cursor_after) = saved;
+    if undo && cursor.lnum >= LineNr::ONE && cursor.lnum <= buffer.line_count() {
+        // Undo restores the text from before the change, and the cursor
+        // from before it too.
+        win.set_w_cursor(cursor);
+        if virtual_active(win) && cursor_vcol >= ColNr::ZERO {
+            coladvance(win, cursor_vcol);
+        }
+    } else {
+        place_cursor_near(buffer, win, cursor, cursor_vcol);
+    }
+    // Make sure the cursor is on an existing line and column.
+    check_cursor(win);
+    if !undo && cursor_after.lnum > LineNr::ZERO {
+        // Redo restores the position after the change, when there is one.
+        win.set_w_cursor(cursor_after);
+        check_cursor(win);
+    }
+}
+
+/// [`place_cursor`] without a usable saved position: near the change.
+fn place_cursor_near(buffer: Buf, win: Win, cursor: Pos, cursor_vcol: ColNr) {
     // Off by exactly one line: put it back where the change started, which is
     // what the "o" command wants. Otherwise it goes to the first undone line.
     if win.cursor().lnum() > LineNr::ONE && cursor.lnum == win.cursor().lnum() - 1 {
@@ -416,6 +443,4 @@ fn place_cursor(buffer: Buf, win: Win, cursor: Pos, cursor_vcol: ColNr) {
     } else {
         beginline(BeginlineOpts::SOL | BeginlineOpts::FIX);
     }
-    // Make sure the cursor is on an existing line and column.
-    check_cursor(win);
 }
