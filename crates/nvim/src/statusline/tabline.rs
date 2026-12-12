@@ -133,8 +133,10 @@ pub fn draw_tabline() {
 
 /// The built-in tab line: one label per tab page.
 fn draw_default_tabline() {
-    let attr_nosel = hl_attr(HLF_TP);
+    // `TabLineFill` is the base the tab labels' groups combine onto, as in
+    // a custom 'tabline'.
     let attr_fill = hl_attr(HLF_TPF);
+    let attr_nosel = hl_combine_attr(attr_fill, hl_attr(HLF_TP));
     // Without colours the tabs are separated by `|` and underlined with `_`.
     let use_sep_chars = T_COLORS.get() < 8;
 
@@ -157,14 +159,14 @@ fn draw_default_tabline() {
         let scol = col;
         let (cwp, current) = (current_window_of(tp), tp.tp_topframe() == TOPFRAME.get());
         if current {
-            attr = win_hl(cwp, HLF_TPS);
+            attr = hl_combine_attr(attr_fill, win_hl(cwp, HLF_TPS));
         }
         if use_sep_chars && col > 0 {
             paint_schar(col, schar_from_ascii(b'|'), attr);
             col += 1;
         }
         if !current {
-            attr = win_hl(cwp, HLF_TP);
+            attr = hl_combine_attr(attr_fill, win_hl(cwp, HLF_TP));
         }
         paint_schar(col, schar_from_ascii(b' '), attr);
         col += 1;
