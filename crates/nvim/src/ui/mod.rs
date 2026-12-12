@@ -503,6 +503,14 @@ pub fn ui_attach_impl(mut ui: RemoteUI) {
             },
         );
     }
+
+    // Resend the window grids: the new UI has never seen their contents,
+    // and only what differs from them is sent otherwise (3d429fca4b).
+    if multigrid {
+        for wp in crate::winlayer::tab_windows() {
+            wp.grid_alloc().set_valid(false);
+        }
+    }
     ui_refresh();
     do_autocmd_uienter(chanid, true);
 }
