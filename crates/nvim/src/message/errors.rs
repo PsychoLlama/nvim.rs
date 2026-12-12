@@ -465,7 +465,6 @@ pub(crate) static E_MENU_ONLY_EXISTS_IN_ANOTHER_MODE: &CStr =
     c"E328: Menu only exists in another mode";
 pub(crate) static E_AUTOCMD_CLOSE: &CStr = c"E813: Cannot close autocmd window";
 pub(crate) static E_UNSUPPORTEDOPTION: &CStr = c"E519: Option not supported";
-pub(crate) static E_FNAMETOOLONG: &CStr = c"E856: Filename too long";
 pub(crate) static E_USING_FLOAT_AS_STRING: &CStr = c"E806: Using a Float as a String";
 pub(crate) static E_CANNOT_EDIT_OTHER_BUF: &CStr = c"E788: Not allowed to edit another buffer now";
 pub(crate) static E_AUABORT: &CStr = c"E855: Autocommands caused command to abort";

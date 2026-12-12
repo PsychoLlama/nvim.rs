@@ -12,8 +12,9 @@
 //!   new one and `do_ecmd`s into it; [`prepare_help_buffer`] then forces the
 //!   options a help buffer needs, because an autocommand may have changed
 //!   them.
-//! - **Generating tags files**, which is [`tags`]'s: `:helptags` walks a
-//!   `doc` directory and writes the tags file a lookup then searches.
+//! - **Generating tags files**: [`ex_helptags`] hands the directory to
+//!   `vim._core.help.gen_tags()`, which scans the help files (LPeg) and
+//!   writes the tags file a lookup then searches.
 //!
 //! A subject, its matches and the tag jumped to are owned values: the
 //! search pattern is built by Lua, cut to upstream's `IObuff` room, and
@@ -22,9 +23,10 @@
 //! Original: `src/nvim/help.c`, Vim/Neovim, Vim license.
 
 #![forbid(unsafe_code)]
-// The constants here keep upstream's spelling.
 
-mod tags;
+use crate::lua::executor::nlua_call_typval;
+use crate::types::{BoolVarValue, SPECIAL_VAR_NULL, TypVal};
+// The constants here keep upstream's spelling.
 
 use crate::api_error;
 use crate::ascii::{ascii_isalpha, ascii_iswhite};
@@ -61,8 +63,6 @@ use core::ffi::{CStr, c_int};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
-
-pub(crate) use tags::ex_helptags;
 
 /// Constants the transpiler copied in from the headers this module includes.
 use crate::tag::{
@@ -300,6 +300,27 @@ pub(crate) fn ex_exusage(_excmd: &mut ExArg) {
 /// `:viusage`.
 pub(crate) fn ex_viusage(_excmd: &mut ExArg) {
     let _ = do_cmdline_cmd(c"help normal-index");
+}
+
+/// `:helptags [++t] {dir}`, or `:helptags ALL` for every `doc` directory in
+/// 'runtimepath'. The work is `vim._core.help.gen_tags()`'s; `++t` adds the
+/// `help-tags` entry.
+pub(crate) fn ex_helptags(excmd: &mut ExArg) {
+    let mut add_help_tags = false;
+    if excmd.line.arg().starts_with(b"++t")
+        && ascii_iswhite(c_int::from(excmd.line.byte_at(excmd.line.arg + 3)))
+    {
+        add_help_tags = true;
+        excmd.line.arg = excmd.line.skip_white(excmd.line.arg + 3);
+    }
+
+    let dir = if excmd.line.arg() == b"ALL" {
+        TypVal::Special(SPECIAL_VAR_NULL)
+    } else {
+        TypVal::string_from(excmd.line.arg())
+    };
+    let args = [dir, TypVal::Bool(BoolVarValue::from(add_help_tags))];
+    nlua_call_typval("vim._core.help", "gen_tags", &args, None);
 }
 
 // -- Finding a subject -----------------------------------------------------
