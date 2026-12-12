@@ -47,7 +47,7 @@ use crate::narrow::len_as_int;
 use crate::normal::defs::CmdArg;
 use crate::normal::sel_exclusive;
 use crate::optionstr::OptString;
-use crate::plines::{getvcols, win_chartabsize};
+use crate::plines::{disp_vcol2vcol, getvcols, win_chartabsize};
 use crate::search::BACKWARD;
 use crate::state::virtual_active;
 use crate::statusline::defs::{ClickLine, StlClickDefinition};
@@ -499,14 +499,14 @@ fn do_mousescroll_horiz(win: Win, leftcol: ColNr) -> bool {
 ///
 /// `vcols[]` is only meaningful after the window was redrawn -- mainly matters
 /// for tests, a user would not click before redrawing -- so the answer is
-/// `None` whenever the click is not on a drawn cell of the current window.
-fn mouse_check_grid() -> (Option<ColNr>, c_int) {
+/// `None` whenever the click is not on a drawn cell of `win`.
+fn mouse_check_grid(win: Win) -> (Option<ColNr>, c_int) {
     let mut pos = MousePos::current();
     // XXX: this doesn't change `pos.grid` if it is 1, even with multigrid.
-    let win = match find_win_inner(&mut pos) {
-        Some(win) if win.is_current() && win.w_redr_type() == 0 => win,
+    match find_win_inner(&mut pos) {
+        Some(found) if found == win && win.w_redr_type() == 0 => {}
         _ => return (None, 0),
-    };
+    }
 
     let (mut start_row, mut start_col) = (0, 0);
     let gp = grid_adjust(win.w_grid(), &mut start_row, &mut start_col);
@@ -527,6 +527,39 @@ fn mouse_check_grid() -> (Option<ColNr>, c_int) {
         _ => 0,
     };
     ((vcol >= ColNr::ZERO).then_some(vcol), flags)
+}
+
+/// A click resolved to a buffer position, as its window is drawn.
+#[derive(Debug)]
+pub(crate) struct MouseResolved {
+    /// The window the click was resolved in.
+    pub(crate) win: Win,
+    pub(crate) lnum: LineNr,
+    /// The raw virtual column.
+    pub(crate) vcol: ColNr,
+    /// The fold flags the drawn cell carries.
+    pub(crate) fold_flags: c_int,
+    /// The click is below the last line.
+    pub(crate) past_bottom: bool,
+}
+
+/// Resolves a click at `row`/`col` of `win` to a buffer line and virtual
+/// column, as `win` is drawn: the drawn screen's record of the cell when it
+/// has one, which is accurate also after concealed characters.
+pub(crate) fn mouse_resolve(win: Win, mut row: c_int, mut col: c_int) -> MouseResolved {
+    let (col_from_screen, fold_flags) = mouse_check_grid(win);
+    let (lnum, past_bottom) = comp_pos(win, &mut row, &mut col);
+    let vcol = match col_from_screen {
+        Some(disp) => disp_vcol2vcol(win, lnum, disp),
+        None => ColNr::new(col),
+    };
+    MouseResolved {
+        win,
+        lnum,
+        vcol,
+        fold_flags,
+        past_bottom,
+    }
 }
 
 // ---------------------------------------------------------------------------

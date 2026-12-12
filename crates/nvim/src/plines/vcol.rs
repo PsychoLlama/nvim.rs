@@ -7,6 +7,7 @@
 //! say. All of it walks the line with the parent module's charsize
 //! functions.
 
+use super::conceal::conceal_span_at;
 use super::*;
 use crate::charset::ptr2cells_at;
 use crate::option::vars::P_SEL;
@@ -28,15 +29,34 @@ fn past_end(at: usize, end_col: ColNr) -> bool {
 /// Called very often; keep it fast. A `pos.col` past the end of the line is
 /// clamped to the line length on the way out.
 pub(crate) fn getvcol(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
+    getvcol_impl(window, pos, false)
+}
+
+/// [`getvcol`] in displayed vcols (see [`CharsizeArg::extconceal_off`]):
+/// cells extmark-conceal hides are not counted.
+pub(crate) fn getvcol_disp(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
+    getvcol_impl(window, pos, true)
+}
+
+#[inline(always)]
+fn getvcol_impl(window: Win, pos: &mut Pos, disp: bool) -> (ColNr, ColNr, ColNr) {
+    // Runs the `_on_conceal` provider, so before the line is read.
+    let spans = if disp {
+        line_conceal_spans(window, pos.lnum)
+    } else {
+        ConcealSpans::new()
+    };
     let mut lines = window.buffer().lines();
     let line = lines.line(pos.lnum);
     let end_col = pos.col;
 
-    let (mut csarg, cstype) = CharsizeArg::new(window, pos.lnum, &line);
+    let (mut csarg, cstype) = CharsizeArg::new_extconceal(window, pos.lnum, &line, &spans);
     csarg.max_head_vcol = -1;
 
     let mut on_nul = false;
     let mut vcol: ColNr = ColNr::ZERO;
+    // Cells hidden before the character, to get displayed vcols.
+    let mut off = 0;
     let mut char_size;
     let mut at = 0;
     let mut chr = c_char_info(&line, 0);
@@ -47,7 +67,11 @@ pub(crate) fn getvcol(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
             loop {
                 if ends_at(&line, at, chr) {
                     // The cursor on a NUL is treated like a one-cell char.
-                    break CharSize { width: 1, head: 0 };
+                    break CharSize {
+                        width: 1,
+                        body: 1,
+                        ..CharSize::default()
+                    };
                 }
                 let byte_width = |byte| cells.of(byte);
                 let size =
@@ -62,12 +86,14 @@ pub(crate) fn getvcol(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
         });
     } else {
         loop {
+            off = csarg.extconceal_off;
             char_size = charsize_regular(&mut csarg, at, vcol, chr.value);
             // Don't go past the end of the line.
             if ends_at(&line, at, chr) {
                 // A NUL at the end of the line takes one column, unless
                 // there is virtual text.
                 char_size.width = 1 + csarg.cur_text_width_left + csarg.cur_text_width_right;
+                char_size.hidden = 0;
                 on_nul = true;
                 break;
             }
@@ -79,6 +105,11 @@ pub(crate) fn getvcol(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
             vcol += char_size.width;
         }
     }
+    // The cursor sits at the end of a tab, unless extmark-conceal hides or
+    // replaces the tab.
+    let concealed = c_int::try_from(at)
+        .ok()
+        .is_some_and(|col| conceal_span_at(&spans, col).is_some());
 
     if byte_at(&line, at) == b'\0'
         && end_col < ColNr::MAX
@@ -90,18 +121,20 @@ pub(crate) fn getvcol(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
 
     let head = char_size.head;
     let incr = char_size.width;
+    let hidden = char_size.hidden;
 
-    let start = vcol + head;
-    let end = vcol + incr - 1;
+    let start = vcol + head - off;
+    let end = vcol + incr - hidden - 1 - off;
     let cursor_at_tab_end = chr.value == c_int::from(TAB)
+        && !concealed
         && STATE.get() & MODE_NORMAL != 0
         && window.wo_list() == 0
         && !virtual_active(window)
         && !(visual_active() && (P_SEL.first_byte() == b'e' || ltoreq(*pos, visual_anchor())));
     let cursor = if cursor_at_tab_end {
-        vcol + incr - 1
+        vcol + incr - hidden - 1 - off
     } else {
-        vcol + virt_text_cursor_off(&csarg, on_nul) + head
+        vcol + virt_text_cursor_off(&csarg, on_nul) + head - off
     };
     drop(line);
     (start, cursor, end)
@@ -125,12 +158,22 @@ pub(crate) fn getvcol_nolist(pos: &mut Pos) -> ColNr {
 /// [`getvcol`] in virtual-edit mode, where the cursor can sit past the end of
 /// a line or inside a tab.
 pub(crate) fn getvvcol(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
+    getvvcol_impl(window, pos, false)
+}
+
+/// [`getvvcol`] in displayed vcols (see [`getvcol_disp`]).
+pub(crate) fn getvvcol_disp(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
+    getvvcol_impl(window, pos, true)
+}
+
+#[inline(always)]
+fn getvvcol_impl(window: Win, pos: &mut Pos, disp: bool) -> (ColNr, ColNr, ColNr) {
     if !virtual_active(window) {
-        return getvcol(window, pos);
+        return getvcol_impl(window, pos, disp);
     }
 
     // In virtual mode only one value is wanted.
-    let mut col = getvcol(window, pos).0;
+    let mut col = getvcol_impl(window, pos, disp).0;
 
     let mut coladd = pos.coladd;
     let mut endadd: i32 = 0;

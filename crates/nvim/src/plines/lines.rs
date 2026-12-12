@@ -6,6 +6,7 @@
 //! add lines of their own -- folds (which collapse many buffer lines into
 //! one), diff filler, and virtual lines.
 
+use super::conceal::extconceal_vcol_map;
 use super::*;
 
 /// Whether there may be filler lines anywhere in `window`.
@@ -57,9 +58,10 @@ pub(crate) fn plines_win_nofill(window: Win, lnum: LineNr, limit_winheight: bool
 /// Window lines physical line `lnum` occupies, ignoring folding, 'wrap' and
 /// filler lines.
 pub(crate) fn plines_win_nofold(window: Win, lnum: LineNr) -> c_int {
+    let spans = line_conceal_spans(window, lnum);
     let mut text = window.buffer().lines();
     let s = text.line(lnum);
-    let (mut csarg, cstype) = CharsizeArg::new(window, lnum, &s);
+    let (mut csarg, cstype) = CharsizeArg::new_extconceal(window, lnum, &s, &spans);
     if s.is_empty() && csarg.virt_row < 0 {
         // Be quick for an empty line.
         return 1;
@@ -103,11 +105,14 @@ pub(crate) fn plines_win_col(window: Win, lnum: LineNr, mut column: c_long) -> c
         return lines + 1;
     }
 
+    let spans = line_conceal_spans(window, lnum);
     let mut text = window.buffer().lines();
     let line = text.line(lnum);
-    let (mut csarg, cstype) = CharsizeArg::new(window, lnum, &line);
+    let (mut csarg, cstype) = CharsizeArg::new_extconceal(window, lnum, &line, &spans);
 
+    // Tabs are sized at their raw vcol, as in `linesize_regular`.
     let mut vcol: ColNr = ColNr::ZERO;
+    let mut raw_vcol: ColNr = ColNr::ZERO;
     let mut at = 0;
     let mut chr = c_char_info(&line, 0);
     if cstype == CharsizeKind::Fast {
@@ -124,12 +129,15 @@ pub(crate) fn plines_win_col(window: Win, lnum: LineNr, mut column: c_long) -> c
                 (at, chr) = c_next_cluster(&line, at, chr);
             }
         });
+        raw_vcol = vcol;
     } else {
         while !ends_at(&line, at, chr) && {
             column -= 1;
             column >= 0
         } {
-            vcol += charsize_regular(&mut csarg, at, vcol, chr.value).width;
+            let cs = charsize_regular(&mut csarg, at, raw_vcol, chr.value);
+            vcol += cs.width - cs.hidden;
+            raw_vcol += cs.width;
             (at, chr) = c_next_cluster(&line, at, chr);
         }
     }
@@ -140,7 +148,8 @@ pub(crate) fn plines_win_col(window: Win, lnum: LineNr, mut column: c_long) -> c
     // next (when 'columns' is not a multiple of 'ts') -- webb.
     let mut col = vcol;
     if chr.value == c_int::from(TAB) && STATE.get() & MODE_NORMAL != 0 && csarg.use_tabstop {
-        col += win_charsize(cstype, col.get(), at, chr.value, &mut csarg).width - 1;
+        let cs = win_charsize(cstype, raw_vcol.get(), at, chr.value, &mut csarg);
+        col += (cs.width - cs.hidden - 1).max(0);
     }
     drop(line);
 
@@ -198,17 +207,19 @@ impl Win {
     /// down to a whole screen line. `end_vcol` is the mirror of that, rounded up,
     /// and is overwritten with the column actually reached. `end_lnum` is
     /// likewise overwritten with the last line measured, which is earlier than
-    /// the one passed in when `max` is reached first. `fill`, when given, gets
-    /// the filler lines counted.
+    /// the one passed in when `max` is reached first. Answers the screen lines
+    /// and, of them, the filler lines. `vcol_is_disp` says `start_vcol` and
+    /// `end_vcol` are displayed vcols (see [`CharsizeArg::extconceal_off`]),
+    /// else raw ones.
     pub(crate) fn text_height(
         self,
         start_lnum: LineNr,
         start_vcol: int64_t,
         end_lnum: &mut LineNr,
         end_vcol: &mut int64_t,
-        fill: Option<&mut int64_t>,
         max: int64_t,
-    ) -> int64_t {
+        vcol_is_disp: bool,
+    ) -> (int64_t, int64_t) {
         let first_width = self.w_view_width() - self.col_off();
         let width1 = first_width.max(0);
         let width2 = (first_width + win_col_off2(self)).max(0);
@@ -225,10 +236,16 @@ impl Win {
             cur_folded = self.has_folding(lnum, Some(&mut lnum), Some(&mut lnum_next));
             height_cur_nofill = int64_t::from(plines_win_nofill(self, lnum, false));
             height_sum_nofill += height_cur_nofill;
-            let row_off = if start_vcol < int64_t::from(width1) || width2 <= 0 {
+            // Rows are counted in displayed vcols.
+            let start_disp = if !vcol_is_disp && !cur_folded {
+                extconceal_vcol_map(self, lnum, start_vcol, true, false)
+            } else {
+                start_vcol
+            };
+            let row_off = if start_disp < int64_t::from(width1) || width2 <= 0 {
                 0
             } else {
-                1 + (start_vcol - int64_t::from(width1)) / int64_t::from(width2)
+                1 + (start_disp - int64_t::from(width1)) / int64_t::from(width2)
             };
             height_sum_nofill -= row_off.min(height_cur_nofill);
             lnum = lnum_next + 1;
@@ -248,12 +265,17 @@ impl Win {
         let use_vcol = vcol_end >= 0 && lnum > *end_lnum;
         if use_vcol {
             height_sum_nofill -= height_cur_nofill;
-            let row_off = if vcol_end == 0 {
+            let end_disp = if !vcol_is_disp && !cur_folded {
+                extconceal_vcol_map(self, cur_lnum, vcol_end, true, false)
+            } else {
+                vcol_end
+            };
+            let row_off = if end_disp == 0 {
                 0
-            } else if vcol_end <= int64_t::from(width1) || width2 <= 0 {
+            } else if end_disp <= int64_t::from(width1) || width2 <= 0 {
                 1
             } else {
-                1 + (vcol_end - int64_t::from(width1) + int64_t::from(width2) - 1)
+                1 + (end_disp - int64_t::from(width1) + int64_t::from(width2) - 1)
                     / int64_t::from(width2)
             };
             height_sum_nofill += row_off.min(height_cur_nofill);
@@ -262,23 +284,38 @@ impl Win {
         if cur_folded {
             vcol_end = 0;
         } else {
-            let linesize = int64_t::from(linetabsize_eol(self, cur_lnum));
+            let linesize = int64_t::from(if vcol_is_disp {
+                linetabsize_disp_eol(self, cur_lnum)
+            } else {
+                linetabsize_eol(self, cur_lnum)
+            });
             let asked = if use_vcol { vcol_end } else { int64_t::MAX };
             vcol_end = asked.min(linesize);
         }
 
+        // Cut the end back to the row that reaches `max`, in displayed vcols,
+        // and report it in the kind of vcols the caller passed.
         let overflow = height_sum_nofill + height_sum_fill - max;
-        if overflow > 0 && width2 > 0 && vcol_end > int64_t::from(width2) {
-            vcol_end -= (vcol_end - int64_t::from(width1)) % int64_t::from(width2)
-                + (overflow - 1) * int64_t::from(width2);
+        if overflow > 0 && width2 > 0 {
+            let mut end_disp = if vcol_is_disp {
+                vcol_end
+            } else {
+                extconceal_vcol_map(self, cur_lnum, vcol_end, true, false)
+            };
+            if end_disp > int64_t::from(width2) {
+                end_disp -= (end_disp - int64_t::from(width1)) % int64_t::from(width2)
+                    + (overflow - 1) * int64_t::from(width2);
+                vcol_end = if vcol_is_disp {
+                    end_disp
+                } else {
+                    extconceal_vcol_map(self, cur_lnum, end_disp, false, false)
+                };
+            }
         }
 
         *end_lnum = cur_lnum;
         *end_vcol = vcol_end;
-        if let Some(fill) = fill {
-            *fill = height_sum_fill;
-        }
-        height_sum_fill + height_sum_nofill
+        (height_sum_fill + height_sum_nofill, height_sum_fill)
     }
 }
 

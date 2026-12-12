@@ -19,7 +19,10 @@ use crate::decoration::{
 use crate::decoration_provider::{decor_providers_invoke_line, decor_providers_invoke_range};
 use crate::diff::{diff_check_with_linestatus, diff_find_change};
 use crate::drawscreen::state::{DOLLAR_VCOL, WIN_EXTMARK_ARR};
-use crate::drawscreen::{compute_foldcolumn, conceal_cursor_line, number_width, win_draw_end};
+use crate::drawscreen::{
+    compute_foldcolumn, conceal_cursor_line, conceal_cursor_reveals_line, number_width,
+    win_draw_end,
+};
 use crate::eval::vars::set_vim_var_nr;
 use crate::fold::FoldInfo;
 use crate::fold::{FOLD_TEXT_LEN, FoldText, VIRTTEXT_EMPTY, get_foldtext};
@@ -60,8 +63,11 @@ use crate::options::{
     OPT_SPO_FLAG_NOPLAINBUFFER,
 };
 use crate::os::libc::{ptrdiff_t, size_t, uint8_t, uint32_t, uint64_t};
-use crate::plines::{CharSize, CharsizeArg};
-use crate::plines::{getvcol, getvvcol, win_charsize};
+use crate::plines::{CharSize, CharsizeArg, CharsizeKind};
+use crate::plines::{
+    ConcealSpans, conceal_spans_collect, getvcol_disp, getvvcol_disp, line_conceal_spans,
+    line_has_extconceal, vcol2disp_vcol, win_charsize,
+};
 use crate::pos::ltoreq;
 use crate::search::FORWARD;
 use crate::search::state::{SEARCH_HL_MATCH, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES};
@@ -94,8 +100,10 @@ pub(crate) use self::cells::*;
 mod attrs;
 use self::attrs::attr_has_line_deco;
 mod chars;
+mod extconceal;
 mod rows;
 mod special;
+pub(crate) use self::extconceal::{CellConceal, LineConceal};
 /// Draw one buffer line, and answer the window row after it.
 ///
 /// The work is in two halves: [`prepare_line`] decides everything that is
@@ -130,6 +138,7 @@ pub fn win_line(
         boguscols: 0,
         old_boguscols: 0,
         vcol_off_co: 0,
+        extconceal_off: 0,
         off: 0,
         cursorline_attr: 0,
         line_attr: 0,
@@ -138,7 +147,6 @@ pub fn win_line(
         prev_num_attr: None,
         sign_cul_attr: 0,
         inverted: Inversion::NONE,
-        showbreak_vcol: ColNr::NONE,
         need_showbreak: false,
         char_attr: 0,
         extra_todo: 0,
@@ -157,7 +165,6 @@ pub fn win_line(
             text: [0; 2],
             hl_id: 0,
         }; 9],
-        linebreak_armed: false,
         virt_inline: NO_ENTRY,
         virt_inline_len: 0,
         virt_inline_i: 0,

@@ -217,7 +217,12 @@ pub fn f_winrestview(args: &[TypVal], _result: &mut TypVal, _fptr: EvalFuncData)
     if let Some(v) = entry(c"topline") {
         // Not a plain assignment: 'scrolloff' and folds decide where the
         // window can actually start.
+        let prev_topline = win.w_topline();
         set_topline(win, number_as_lnum(v));
+        if win.w_topline() != prev_topline {
+            // The skipcol only holds for the topline it was taken on.
+            win.set_w_skipcol(ColNr::ZERO);
+        }
     }
     if let Some(v) = entry(c"topfill") {
         win.set_w_topfill(number_as_int(v));

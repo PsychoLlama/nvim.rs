@@ -120,6 +120,7 @@ impl Cells {
         } else {
             self.gap_decor_attr
         };
+        self.lc.prefix_vcol = wlv.vcol.get();
         if !window.w_briopt_sbr() {
             wlv.handle_breakindent(window, gap_attr);
         }
@@ -127,6 +128,7 @@ impl Cells {
         if window.w_briopt_sbr() {
             wlv.handle_breakindent(window, gap_attr);
         }
+        self.lc.prefix_width = wlv.vcol.get() - self.lc.prefix_vcol;
 
         wlv.col = wlv.off;
         self.columns_todo = false;
@@ -351,6 +353,11 @@ impl Cells {
         buffer: Buf,
         f: &mut LineFrame<'_>,
     ) {
+        if self.in_curline && wlv.col >= self.view_width {
+            // A full last row has no next row for the cursor (see
+            // `plines_win_nofold`).
+            window.set_w_wcol(window.w_wcol().min(self.view_width - 1));
+        }
         wlv.vcol = wlv
             .vcol
             .max(ColNr::new(self.start_vcol + wlv.col - window.col_off()));

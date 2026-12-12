@@ -347,14 +347,13 @@ pub fn nvim_win_text_height(
         return Err(Error::validation(c"'start_vcol' is higher than 'end_vcol'"));
     }
 
-    let mut fill: int64_t = 0;
-    let mut all: int64_t = w.text_height(
+    let (mut all, mut fill) = w.text_height(
         start_lnum,
         start_vcol,
         &mut end_lnum,
         &mut end_vcol,
-        Some(&mut fill),
         max,
+        false,
     );
     if opts.end_row.is_none() {
         // With no 'end_row' the answer covers the whole buffer, so the virtual

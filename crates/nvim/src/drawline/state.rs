@@ -54,6 +54,10 @@ pub struct WinLineVars {
     pub old_boguscols: ::core::ffi::c_int,
     /// Virtual columns swallowed by concealed text.
     pub vcol_off_co: ::core::ffi::c_int,
+    /// Cells extmark-conceal hid since the last Tab: `vcol` is a displayed
+    /// vcol, `vcol + extconceal_off` the raw one. See
+    /// [`CharsizeArg::extconceal_off`].
+    pub extconceal_off: ::core::ffi::c_int,
 
     /// Write cursor into the three line buffers.
     pub off: ::core::ffi::c_int,
@@ -75,8 +79,6 @@ pub struct WinLineVars {
     /// The inverted (Visual/`'incsearch'`) range on this line.
     pub(crate) inverted: Inversion,
 
-    /// Virtual column just after `'showbreak'`.
-    pub showbreak_vcol: ColNr,
     /// This row still owes a `'showbreak'`.
     pub need_showbreak: bool,
 
@@ -117,10 +119,6 @@ pub struct WinLineVars {
     pub filler_todo: ::core::ffi::c_int,
     /// Signs to show in the sign column.
     pub sign_attrs: [SignTextAttrs; 9],
-    /// A character outside `'breakat'` has been seen on this line, so
-    /// `'linebreak'` may now break at the next blank. Leading indent must not
-    /// arm it, or every long word would be broken at column zero.
-    pub linebreak_armed: bool,
 
     /// Inline virtual text being fed to the character loop: its link in the
     /// virtual-text store, or `NO_ENTRY`.
@@ -194,6 +192,8 @@ pub(crate) struct LineSetup {
     /// The buffer has inline virtual text somewhere, so the loop has to ask
     /// for it per character.
     pub(crate) may_have_inline_virt: bool,
+    /// Extmark-conceal of the line.
+    pub(crate) lc: LineConceal,
     /// This is a `:terminal` buffer, so `win_line` has to fill its own
     /// `term_attrs`.
     ///
@@ -537,14 +537,18 @@ pub(crate) fn get_rightmost_vcol(window: Win, color_col: usize) -> ::core::ffi::
 impl Win {
     /// The screen columns `'cursorlineopt'` "screenline" highlights between.
     ///
-    /// Answers `(left, right)` as virtual columns of the cursor's own screen row:
-    /// the cursor line is highlighted only over the row the cursor is on, so the
-    /// margins are the first and last virtual column of that row.
+    /// Answers `(left, right)` as virtual columns of the cursor's own screen row,
+    /// for the cursor at displayed vcol `vcol`: the cursor line is highlighted
+    /// only over the row the cursor is on, so the margins are the first and
+    /// last virtual column of that row.
     ///
-    /// Memoised on `w_virtcol` and the two widths, because `win_line` asks once
+    /// Memoised on `vcol` and the two widths, because `win_line` asks once
     /// per cell of the cursor line.
-    pub(crate) fn cursorline_margins(self) -> (::core::ffi::c_int, ::core::ffi::c_int) {
-        static SAVED_W_VIRTCOL: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
+    pub(crate) fn cursorline_margins(
+        self,
+        vcol: ColNr,
+    ) -> (::core::ffi::c_int, ::core::ffi::c_int) {
+        static SAVED_VCOL: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
         static PREV_WIN: GlobalCell<Option<WinId>> = GlobalCell::new(None);
         static PREV_WIDTH1: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
         static PREV_WIDTH2: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
@@ -553,7 +557,7 @@ impl Win {
 
         let width1 = self.w_view_width() - self.col_off();
         let width2 = width1 + win_col_off2(self);
-        if SAVED_W_VIRTCOL.get() == self.w_virtcol().get()
+        if SAVED_VCOL.get() == vcol.get()
             && PREV_WIN.get() == Some(self.id())
             && PREV_WIDTH1.get() == width1
             && PREV_WIDTH2.get() == width2
@@ -561,8 +565,8 @@ impl Win {
             return (PREV_LEFT_COL.get(), PREV_RIGHT_COL.get());
         }
 
-        let (left_col, right_col) = if self.w_virtcol() >= ColNr::new(width1) && width2 > 0 {
-            let past = self.w_virtcol() - width1;
+        let (left_col, right_col) = if vcol >= ColNr::new(width1) && width2 > 0 {
+            let past = vcol - width1;
             (
                 past.get() / width2 * width2 + width1,
                 width1 + (past.get() / width2 + 1) * width2,
@@ -576,7 +580,7 @@ impl Win {
         PREV_WIN.set(Some(self.id()));
         PREV_WIDTH1.set(width1);
         PREV_WIDTH2.set(width2);
-        SAVED_W_VIRTCOL.set(self.w_virtcol().get());
+        SAVED_VCOL.set(vcol.get());
         (left_col, right_col)
     }
 }
@@ -749,7 +753,6 @@ impl WinLineVars {
     pub(crate) fn start_line(&mut self, window: Win) {
         self.col = 0;
         self.off = 0;
-        self.linebreak_armed = false;
         for i in 0..window.w_view_width() {
             put_cell(i, schar_from_ascii(b' '), 0, ColNr::NONE);
         }
@@ -780,6 +783,16 @@ impl WinLineVars {
         self.col -= self.boguscols;
         self.old_boguscols = self.boguscols;
         self.boguscols = 0;
+    }
+
+    /// A Tab drawn with tab stops, and not itself concealed, absorbs the
+    /// cells extmark-conceal hid before it (see
+    /// [`WinLineVars::extconceal_off`]), but keeps its own cell (see
+    /// [`CharSize::hidden`]).
+    pub(crate) fn tab_absorb_extconceal(&mut self) {
+        self.extra_todo += self.extconceal_off;
+        self.extconceal_off = self.extra_todo.min(0);
+        self.extra_todo = self.extra_todo.max(0);
     }
 
     /// Advance [`WinLineVars::color_col`] past every `'colorcolumn'` left of

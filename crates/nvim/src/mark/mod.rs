@@ -36,7 +36,7 @@ use crate::options::OPT_JOP_FLAG_STACK;
 use crate::os::fs::dirname_within;
 use crate::path::MAXPATHL;
 use crate::path::{path_fnamecmp, path_shorten_fname, vim_ispathsep_nocolon};
-use crate::plines::linetabsize_eol;
+use crate::plines::linetabsize_disp_eol;
 use crate::tag::tagstack_clear_entry;
 use crate::types::Failed;
 use crate::types::{
@@ -317,7 +317,7 @@ pub fn mark_view_restore(fm: Option<&FileMark>) {
     let skipcol = fm.view.skipcol;
     let keep = skipcol > ColNr::ZERO
         && !win.has_folding(topline, None, None)
-        && skipcol < ColNr::new(linetabsize_eol(win, topline));
+        && skipcol < ColNr::new(linetabsize_disp_eol(win, topline));
     win.set_w_skipcol(if keep { skipcol } else { ColNr::ZERO });
 }
 

@@ -319,55 +319,7 @@ fn ext_win_viewport(window: Win) {
         return;
     }
     let line_count = window.buffer().line_count();
-    let cur_topline = window.w_topline().min(line_count);
-    let cur_botline = window.w_botline().min(line_count);
-    let mut delta = 0 as int64_t;
-    let mut last_topline = window.w_viewport_last_topline();
-    let mut last_botline = window.w_viewport_last_botline();
-    let mut last_topfill = window.w_viewport_last_topfill() as c_int;
-    let mut last_skipcol = i64::from(window.w_viewport_last_skipcol());
-    // Lines were removed below the last known top line.
-    if last_topline > line_count {
-        delta -= int64_t::from(last_topline - line_count);
-        last_topline = line_count;
-        last_topfill = 0;
-        last_skipcol = int64_t::from(MAXCOL);
-    }
-    last_botline = last_botline.min(line_count);
-
-    if cur_topline < last_topline
-        || (cur_topline == last_topline && i64::from(window.w_skipcol()) < last_skipcol)
-    {
-        // Scrolled up: measure the text between the two positions.
-        let mut vcole = last_skipcol;
-        let mut lnume = last_topline;
-        if last_topline > LineNr::ZERO && cur_botline < last_topline {
-            delta -= int64_t::from(last_topline - cur_botline);
-            lnume = cur_botline;
-            vcole = 0;
-        }
-        delta -= text_height(
-            window,
-            cur_topline,
-            i64::from(window.w_skipcol()),
-            &mut lnume,
-            &mut vcole,
-        );
-    } else if cur_topline > last_topline
-        || (cur_topline == last_topline && i64::from(window.w_skipcol()) > last_skipcol)
-    {
-        // Scrolled down.
-        let mut vcole = i64::from(window.w_skipcol());
-        let mut lnume = cur_topline;
-        if last_botline > LineNr::ZERO && cur_topline > last_botline {
-            delta += int64_t::from(cur_topline - last_botline);
-            lnume = last_botline;
-            vcole = 0;
-        }
-        delta += text_height(window, last_topline, last_skipcol, &mut lnume, &mut vcole);
-    }
-    delta += int64_t::from(last_topfill);
-    delta -= int64_t::from(window.w_topfill());
+    let delta = win_viewport_scroll_delta(window, line_count);
 
     // `w_botline` is one past the last line, except when the last line is not
     // fully visible.
@@ -394,23 +346,65 @@ fn ext_win_viewport(window: Win) {
     window.set_w_viewport_last_skipcol(window.w_skipcol());
 }
 
-/// The screen lines between two buffer positions, `win_text_height()` with its
-/// two in-out parameters borrowed rather than pointed at.
-fn text_height(
-    window: Win,
-    start_lnum: LineNr,
-    start_vcol: int64_t,
-    end_lnum: &mut LineNr,
-    end_vcol: &mut int64_t,
-) -> int64_t {
-    window.text_height(
-        start_lnum,
-        start_vcol,
-        end_lnum,
-        end_vcol,
-        None,
-        i64::MAX as int64_t,
-    )
+/// The UI's "scroll_delta": the rows `w_topline` moved since the last
+/// viewport event. Beyond the viewport it counts buffer lines, which bounds
+/// what measuring costs (with 'conceallevel' and treesitter, a parse and
+/// queries per line).
+fn win_viewport_scroll_delta(window: Win, line_count: LineNr) -> int64_t {
+    // Avoid reading lines past the end.
+    let cur_topline = window.w_topline().min(line_count);
+    let cur_botline = window.w_botline().min(line_count);
+    // Measure within the viewport; beyond it, only count lines.
+    let max = int64_t::from(window.w_view_height());
+    let mut delta: int64_t = 0;
+    let mut last_topline = window.w_viewport_last_topline();
+    let mut last_botline = window.w_viewport_last_botline();
+    let mut last_topfill = window.w_viewport_last_topfill();
+    let mut last_skipcol = i64::from(window.w_viewport_last_skipcol());
+    // Lines were removed below the last known top line.
+    if last_topline > line_count {
+        delta -= int64_t::from(last_topline - line_count);
+        last_topline = line_count;
+        last_topfill = 0;
+        last_skipcol = int64_t::from(MAXCOL);
+    }
+    last_botline = last_botline.min(line_count);
+
+    let skipcol = i64::from(window.w_skipcol());
+    // The rows from `(lnum, vcol)` to `(lnume, vcole)`, measured up to a
+    // screen and counted as buffer lines past it.
+    let measure = |lnum: LineNr, vcol: int64_t, mut lnume: LineNr, mut vcole: int64_t| {
+        let lnum_end = lnume;
+        let (height, _) = window.text_height(lnum, vcol, &mut lnume, &mut vcole, max, true);
+        let rest = if height >= max {
+            int64_t::from(lnum_end - lnume - 1).max(0)
+        } else {
+            0
+        };
+        height + rest
+    };
+    if cur_topline < last_topline || (cur_topline == last_topline && skipcol < last_skipcol) {
+        // Scrolled up: measure the text between the two positions.
+        let (mut lnume, mut vcole) = (last_topline, last_skipcol);
+        if last_topline > LineNr::ZERO && cur_botline < last_topline {
+            // Scrolling too many lines: only an approximate "scroll_delta".
+            delta -= int64_t::from(last_topline - cur_botline);
+            lnume = cur_botline;
+            vcole = 0;
+        }
+        delta -= measure(cur_topline, skipcol, lnume, vcole);
+    } else if cur_topline > last_topline || (cur_topline == last_topline && skipcol > last_skipcol)
+    {
+        // Scrolled down.
+        let (mut lnume, mut vcole) = (cur_topline, skipcol);
+        if last_botline > LineNr::ZERO && cur_topline > last_botline {
+            delta += int64_t::from(cur_topline - last_botline);
+            lnume = last_botline;
+            vcole = 0;
+        }
+        delta += measure(last_topline, last_skipcol, lnume, vcole);
+    }
+    delta + int64_t::from(last_topfill) - int64_t::from(window.w_topfill())
 }
 
 // ---------------------------------------------------------------------------

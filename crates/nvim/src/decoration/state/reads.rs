@@ -5,8 +5,10 @@
 
 use super::{read_state, with_state};
 use crate::decoration::defs::DecorRangeSlot;
-use crate::decoration::{DECOR_KIND_VIRT_TEXT, V_POS_INLINE, with_decor_virt};
+use crate::decoration::{DECOR_KIND_VIRT_TEXT, SH_CONCEAL_CONT, V_POS_INLINE, with_decor_virt};
+use crate::grid::schar_from_ascii;
 use crate::types::ScreenChar;
+use crate::winlayer::Win;
 use core::ffi::c_int;
 
 /// Where the state stands, for the drawing code: the row it is on, the
@@ -88,4 +90,76 @@ pub(crate) fn decor_conceal() -> (c_int, ScreenChar, c_int) {
 #[inline]
 pub(crate) fn decor_spell() -> Option<bool> {
     read_state(|state| state.spell)
+}
+
+/// What the last [`decor_redraw_col`] said about concealing, for measuring:
+/// the conceal level (see [`decor_conceal`]), the last column the answer
+/// holds through, and whether a stored (not ephemeral) mark conceals it --
+/// "extmark-conceal", which reflows 'wrap'.
+#[inline]
+pub(crate) fn decor_conceal_extent() -> (c_int, c_int, bool) {
+    read_state(|state| {
+        (
+            state.conceal,
+            state.col_last,
+            state.conceal_slot_i.is_some(),
+        )
+    })
+}
+
+/// Turns the (fresh) state into a measuring one: only conceal ranges are
+/// added, and no virtual text. See [`super::decor_state_set_aside`].
+pub(crate) fn decor_state_measure_conceal() {
+    with_state(|state| state.conceal_only = true);
+}
+
+/// The character shown for concealed text: `cchar`, else 'listchars'
+/// "conceal" or a space at 'conceallevel' 1, or NUL when the text is hidden.
+/// Only the start of a concealed region shows one.
+pub(crate) fn conceal_replacement(window: Win, is_start: bool, cchar: ScreenChar) -> ScreenChar {
+    let cole = window.wo_cole();
+    if !is_start || cole == 3 || (cchar == 0 && cole != 1) {
+        return 0;
+    }
+    if cchar != 0 {
+        return cchar;
+    }
+    let lcs = window.read().w_p_lcs_chars.conceal;
+    if lcs != 0 {
+        lcs
+    } else {
+        schar_from_ascii(b' ')
+    }
+}
+
+/// The replacement at the start of a concealed region the last
+/// [`decor_redraw_col`] answered for, or NUL when it is fully hidden.
+pub(crate) fn decor_conceal_char(window: Win) -> ScreenChar {
+    let (conceal, cchar) = read_state(|state| (state.conceal, state.conceal_char));
+    conceal_replacement(window, conceal > 1, cchar)
+}
+
+/// The extmark-conceal replacement at buffer column `col`, and its highlight
+/// (zero for the default). Call after [`decor_redraw_col`].
+pub(crate) fn decor_extconceal_char(window: Win, col: c_int) -> (ScreenChar, c_int) {
+    let found = read_state(|state| {
+        let slot = state.conceal_slot_i?;
+        let DecorRangeSlot::Range(r) = &state.slots[slot] else {
+            unreachable!("decor: the conceal slot names a freed slot")
+        };
+        let sh = r.data.highlight();
+        let is_start =
+            r.start_row == state.row && r.start_col == col && sh.flags & SH_CONCEAL_CONT == 0;
+        Some((is_start, sh.conceal_char, r.attr_id))
+    });
+    let Some((is_start, cchar, attr_id)) = found else {
+        return (0, 0);
+    };
+    let replacement = conceal_replacement(window, is_start, cchar);
+    let attr = if replacement != 0 && cchar != 0 {
+        attr_id
+    } else {
+        0
+    };
+    (replacement, attr)
 }

@@ -69,9 +69,9 @@ use crate::message::{
     msg_str_hl, msg_use_grid, repeat_message,
 };
 use crate::r#move::{
-    changed_line_abv_curs, changed_line_abv_curs_win, changed_window_setting, curs_columns,
-    invalidate_botline_win, plines_correct_topline, set_empty_rows, update_curswant,
-    update_topline, validate_cursor, validate_virtcol, win_col_off2,
+    changed_line_abv_curs, changed_line_abv_curs_win, curs_columns, invalidate_botline_win,
+    plines_correct_topline, set_empty_rows, update_curswant, update_topline, validate_cursor,
+    validate_virtcol, win_col_off2,
 };
 use crate::normal::{clear_showcmd, do_check_scrollbind};
 use crate::option::vars::{
@@ -126,6 +126,8 @@ use crate::window::{
 use crate::winlayer::{self, Win};
 
 // The carve of the transpiled module; see each child's docs.
+mod conceal;
+pub(crate) use self::conceal::*;
 mod resize;
 pub use self::resize::*;
 mod mode;
@@ -172,18 +174,15 @@ pub(crate) fn win_endcol(window: Win) -> c_int {
 /// When the cursor also moved, both the old and the new line are redrawn
 /// anyway, so this only matters when it did not.
 pub fn conceal_check_cursor_line() {
+    conceal_check_visual();
+
     let wp = Win::current();
     let should_conceal = conceal_cursor_line(wp);
     if wp.wo_cole() <= 0 || CONCEAL_CURSOR_USED.get() == should_conceal {
         return;
     }
 
-    redraw_win_line(wp, wp.cursor().lnum());
-
-    // Whether the line is displayed at all may have changed with it.
-    if decor_conceal_line(wp, (wp.cursor().lnum() - 1).get(), true) {
-        changed_window_setting(wp);
-    }
+    conceal_redraw_cursor_line(wp);
     // The cursor column has to be recomputed, e.g. when entering Visual
     // mode stops the line being concealed.
     curs_columns(wp, c_int::from(true)); // may_scroll

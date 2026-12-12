@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::decoration::SIGN_WIDTH;
+use crate::decoration_provider::decor_providers_invoke_conceal;
 use crate::r#move::WinValid;
 use crate::narrow::as_index;
 use crate::narrow::number_as_u16;
@@ -329,6 +330,12 @@ fn draw_one_line(
         // or a fold whose 'foldtext' replaces it has none.
         let display_buf_line =
             !concealed && (foldinfo.fi_lines == 0 || !window.read().w_onebuf_opt.wo_fdt.is_set());
+
+        // Add provider conceal to the marktree before drawing, so `win_line`
+        // reflows it the same way the geometry functions do.
+        if display_buf_line {
+            decor_providers_invoke_conceal(window, (w.lnum - 1).get(), false);
+        }
 
         let mut zero_spv = SpellVars::default();
         let spv_arg: &mut SpellVars = if display_buf_line {

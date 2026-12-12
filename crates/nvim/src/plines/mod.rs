@@ -28,6 +28,7 @@ use crate::diff::{diff_check_fill, diffopt_filler};
 use crate::extmark::cursor::Cursor;
 use crate::extmark::mark::{FILTER_SELECT, MarkCursor, MetaCount, mt_invalid};
 use crate::fold::line_folded;
+use crate::grid::{schar_cells, schar_get_first_codepoint};
 use crate::indent::get_breakindent_win;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{CharInfo, MB_MAXCHAR};
@@ -220,6 +221,8 @@ impl<'a> CharsizeArg<'a> {
             max_head_vcol: 0,
             iter,
             skip_cur_text: false,
+            extconceal_off: 0,
+            extconceal: None,
         };
 
         let needs_regular = csarg.virt_row >= 0
@@ -439,118 +442,6 @@ fn add_inline_virt_text(
     size
 }
 
-/// Total width of the inline virtual text at byte `col` of row `row`,
-/// advancing `iter` past it. Call with non-decreasing `col`.
-fn inline_virt_text_width(window: Win, iter: &mut MarkCursor, row: c_int, col: int32_t) -> c_int {
-    let mut walk = Cursor::in_buffer(window.buffer(), iter);
-    let mut width = 0;
-    loop {
-        let mark = walk.current();
-        if mark.pos.row != row || mark.pos.col > col {
-            return width;
-        }
-        if mark.pos.col == col && !mt_invalid(mark) && ns_in_win(mark.ns, window) {
-            width += mark_virt_chain(mark)
-                .filter_map(|link| {
-                    with_decor_virt(link, |vt| {
-                        let inline =
-                            vt.flags & VT_IS_LINES == 0 && vt.pos as uint32_t == VPOS_INLINE;
-                        inline.then_some(vt.width)
-                    })
-                })
-                .sum::<c_int>();
-        }
-        walk.step_filter(row + 1, 0, &INLINE_FILTER);
-    }
-}
-
-/// Whether the character at byte `at` is where 'linebreak' would break the
-/// line: a blank followed by a non-blank, outside the leading whitespace.
-fn breaks_here(csarg: &CharsizeArg<'_>, at: usize) -> bool {
-    let wp = csarg.win;
-    if wp.wo_lbr() == 0 || wp.wo_wrap() == 0 || wp.w_view_width() == 0 {
-        return false;
-    }
-    let line = csarg.line;
-    if !vim_isbreak(Codepoint::from(byte_at(line, at))) {
-        return false;
-    }
-    // The byte after a break character is still inside the line: NUL is not
-    // a break character. Upstream's `||` chain tests this one second for
-    // that reason.
-    if vim_isbreak(Codepoint::from(byte_at(line, at + 1))) {
-        return false;
-    }
-    // 'linebreak' is only needed when not in leading whitespace. NUL is not
-    // a break character, so the walk stops inside the line.
-    let mut t = 0;
-    while vim_isbreak(Codepoint::from(byte_at(line, t))) {
-        t += 1;
-    }
-    at >= t
-}
-
-/// The 'linebreak' half of [`charsize_regular`]: the blank at byte `at` of
-/// `line` is stretched so that the following word starts on the next screen
-/// line.
-fn linebreak_size(
-    win: Win,
-    line: &[u8],
-    virt_row: c_int,
-    at: usize,
-    vcol: ColNr,
-    size: c_int,
-) -> c_int {
-    // Count all characters from the first non-blank after a blank up to the
-    // next non-blank after a blank.
-    let numberextra = win.col_off();
-    let col_adj = size - 1;
-    let mut colmax = win.w_view_width() - numberextra - col_adj;
-    if vcol >= ColNr::new(colmax) {
-        colmax += col_adj;
-        let n = colmax + win.col_off2();
-        if n > 0 {
-            colmax += ((vcol + col_adj - colmax).get() / n + 1) * n - col_adj;
-        }
-    }
-
-    // Inline virtual text widens the word, so it is counted too. It needs
-    // a walk of its own: this looks ahead of the caller's. `None` until the
-    // first character asks; the walk then says whether there is any.
-    let mut virt_iter = MarkCursor::default();
-    let mut has_virt = (virt_row < 0).then_some(false);
-    let mut s = at;
-    let mut vcol2 = vcol;
-    loop {
-        let ps = s;
-        s += c_cluster_len(line.get(s..).unwrap_or(&[]));
-        let (c, prev) = (
-            c_int::from(byte_at(line, s)),
-            c_int::from(byte_at(line, ps)),
-        );
-        if c == 0
-            || !(vim_isbreak(Codepoint::new(c))
-                || vcol2 == vcol
-                || !vim_isbreak(Codepoint::new(prev)))
-        {
-            return size;
-        }
-        let col = int32_t::try_from(s).unwrap_or(int32_t::MAX);
-        let has = *has_virt.get_or_insert_with(|| {
-            let mut walk = Cursor::in_buffer(win.buffer(), &mut virt_iter);
-            walk.seek_filter(virt_row, col, virt_row + 1, 0, &INLINE_FILTER)
-        });
-        if has {
-            vcol2 += inline_virt_text_width(win, &mut virt_iter, virt_row, col);
-        }
-        vcol2 += win_chartabsize(win, &line[s..], vcol2);
-        if vcol2 >= ColNr::new(colmax) {
-            // Doesn't fit.
-            return colmax - vcol.get() + col_adj;
-        }
-    }
-}
-
 /// Cells the character at byte `at` of `csarg`'s line takes, with everything
 /// accounted for; `cur_char` is the codepoint there (negative for an invalid
 /// byte).
@@ -572,6 +463,8 @@ pub(crate) fn charsize_regular(
     let expand_tab = cur_char == c_int::from(TAB) && csarg.use_tabstop;
     let has_lcs_eol = wp.wo_list() != 0 && wp.read().w_p_lcs_chars.eol != 0;
     let at_nul = byte_at(csarg.line, at) == b'\0';
+    // See `CharsizeArg::extconceal_off`.
+    let disp_vcol = vcol - csarg.extconceal_off;
 
     // First the plain size, without 'linebreak' or inline virtual text.
     let mut size;
@@ -591,8 +484,34 @@ pub(crate) fn charsize_regular(
         size = add_inline_virt_text(csarg, at, vcol, size, expand_tab);
     }
 
+    // Cells of this character extmark-conceal hides, and the character
+    // 'linebreak' checks.
+    let body = size;
+    let mut hidden = 0;
+    let mut lbr_char = c_int::from(byte_at(csarg.line, at));
+    if let Some(spans) = csarg.extconceal {
+        let col = c_int::try_from(at).unwrap_or(c_int::MAX);
+        let own = body - csarg.cur_text_width_left - csarg.cur_text_width_right;
+        match conceal_span_at(spans, col) {
+            Some(span) => {
+                hidden = conceal_span_hidden(Some(span), col, own);
+                let replacement = conceal_span_char(span, col);
+                is_doublewidth = replacement != 0 && schar_cells(replacement) == 2;
+                lbr_char = if replacement == 0 {
+                    0
+                } else {
+                    schar_get_first_codepoint(replacement)
+                };
+            }
+            // See `CharSize::hidden`.
+            None if expand_tab => hidden = (-csarg.extconceal_off).min(own - 1),
+            None => {}
+        }
+    }
+    size -= hidden;
+
     let mut mb_added = 0;
-    if is_doublewidth && wp.wo_wrap() != 0 && in_win_border(wp, vcol + size - 2) {
+    if is_doublewidth && wp.wo_wrap() != 0 && in_win_border(wp, disp_vcol + size - 2) {
         // Count the ">" in the last column.
         size += 1;
         mb_added = 1;
@@ -601,16 +520,26 @@ pub(crate) fn charsize_regular(
     let mut head = mb_added;
     // When "size" is 0 no new screen line is started, so nothing to add.
     if size > 0 && wp.wo_wrap() != 0 && (wp.has_showbreak() || wp.wo_bri() != 0) {
-        let extra = showbreak_head(csarg, at, vcol, size, mb_added);
+        let extra = showbreak_head(csarg, at, disp_vcol, size, mb_added);
         head += extra.head;
         size += extra.added;
     }
 
-    if breaks_here(csarg, at) {
-        size = linebreak_size(wp, csarg.line, csarg.virt_row, at, vcol, size);
+    let size_before_lbr = size;
+    let need_lbr = breaks_here(csarg, at, lbr_char);
+    if need_lbr {
+        size = linebreak_size(csarg, at, vcol, body, hidden, size);
     }
 
-    CharSize { width: size, head }
+    csarg.extconceal_off += hidden;
+    CharSize {
+        width: size + hidden,
+        body,
+        head,
+        tail: size - size_before_lbr,
+        linebreak: need_lbr,
+        hidden,
+    }
 }
 
 /// Like [`charsize_regular`] but with no inline virtual text, 'linebreak',
@@ -631,7 +560,11 @@ fn charsize_fast_impl(
     // A tab is expanded according to the column it starts at.
     if cur_char == c_int::from(TAB) && use_tabstop {
         let width = window.buffer().tab_padding(vcol);
-        return CharSize { width, head: 0 };
+        return CharSize {
+            width,
+            body: width,
+            ..CharSize::default()
+        };
     }
 
     let width = char_cells(line, at, cur_char, byte_width);
@@ -639,9 +572,18 @@ fn charsize_fast_impl(
     // A double-width char that does not fit at the end of a screen line
     // wraps to the next one, and the last column shows a '>'.
     if width == 2 && cur_char >= 0x80 && window.wo_wrap() != 0 && in_win_border(window, vcol) {
-        CharSize { width: 3, head: 1 }
+        CharSize {
+            width: 3,
+            body: 2,
+            head: 1,
+            ..CharSize::default()
+        }
     } else {
-        CharSize { width, head: 0 }
+        CharSize {
+            width,
+            body: width,
+            ..CharSize::default()
+        }
     }
 }
 
@@ -741,7 +683,8 @@ fn walk_end(line: &[u8], len: ColNr) -> usize {
 
 /// Virtual column reached after walking `csarg`'s line up to byte `len`,
 /// starting from `vcol_arg`. Pass `MAXCOL` for the whole line, which also
-/// counts inline virtual text sitting past its end.
+/// counts inline virtual text sitting past its end. Leaves out the cells
+/// extmark-conceal hides (see [`CharsizeArg::new_extconceal`]).
 pub(crate) fn linesize_regular(
     csarg: &mut CharsizeArg<'_>,
     mut vcol_arg: c_int,
@@ -750,11 +693,16 @@ pub(crate) fn linesize_regular(
     let line = csarg.line;
     let end = walk_end(line, len);
     let mut vcol = int64_t::from(vcol_arg);
+    // Characters are sized at their raw vcol; only the answer leaves out the
+    // cells extmark-conceal hides.
+    let mut raw_vcol = vcol_arg;
 
     let mut at = 0;
     let mut chr: CharInfo = c_char_info(line, 0);
     while at < end && !ends_at(line, at, chr) {
-        vcol += int64_t::from(charsize_regular(csarg, at, ColNr::new(vcol_arg), chr.value).width);
+        let cs = charsize_regular(csarg, at, ColNr::new(raw_vcol), chr.value);
+        vcol += int64_t::from(cs.width - cs.hidden);
+        raw_vcol = raw_vcol.saturating_add(cs.width);
         (at, chr) = c_next_cluster(line, at, chr);
         if vcol > int64_t::from(MAXCOL) {
             vcol_arg = MAXCOL;
@@ -767,7 +715,7 @@ pub(crate) fn linesize_regular(
 
     // Inline virtual text after the end of the line.
     if len == ColNr::MAX && csarg.virt_row >= 0 && byte_at(line, at) == b'\0' {
-        let head = charsize_regular(csarg, at, ColNr::new(vcol_arg), chr.value).head;
+        let head = charsize_regular(csarg, at, ColNr::new(raw_vcol), chr.value).head;
         vcol += int64_t::from(csarg.cur_text_width_left + csarg.cur_text_width_right + head);
         vcol_arg = c_int::try_from(vcol).unwrap_or(MAXCOL);
     }
@@ -814,14 +762,24 @@ pub(crate) fn linesize_fast(csarg: &CharsizeArg<'_>, mut vcol_arg: c_int, len: C
 }
 
 // Split out for size; the rest of the tree calls all of it as `plines::*`.
+pub(crate) mod conceal;
+mod linebreak;
 pub(crate) mod lines;
 pub(crate) mod vcol;
+
+pub(crate) use conceal::{
+    ConcealSpan, ConcealSpans, conceal_disp_byte_in, conceal_spans_collect, disp_vcol2vcol,
+    has_extconceal, line_conceal_spans, line_has_extconceal, linetabsize_disp,
+    linetabsize_disp_eol, vcol2disp_vcol,
+};
+use conceal::{conceal_span_at, conceal_span_char, conceal_span_hidden};
+use linebreak::{breaks_here, linebreak_size};
 
 pub(crate) use lines::{
     plines_m_win, plines_m_win_fill, plines_win, plines_win_col, plines_win_nofill,
     plines_win_nofold, win_get_fill, win_may_fill,
 };
-pub(crate) use vcol::{getvcol, getvcol_nolist, getvcols, getvvcol};
+pub(crate) use vcol::{getvcol, getvcol_disp, getvcol_nolist, getvcols, getvvcol, getvvcol_disp};
 
 /// Which of the two charsize functions a line needs. `CharsizeArg::new`
 /// decides once per line and every walk over that line uses the answer.
@@ -840,7 +798,20 @@ pub(crate) enum CharsizeKind {
 #[derive(Default, Debug)]
 pub(crate) struct CharSize {
     pub width: ::core::ffi::c_int,
+    /// The character and its inline virtual text, without wrap prefixes or
+    /// the 'linebreak' tail.
+    pub body: ::core::ffi::c_int,
+    /// 'breakindent' etc. before the character (included in `width`).
     pub head: ::core::ffi::c_int,
+    /// 'linebreak' after the character (included in `width`).
+    pub tail: ::core::ffi::c_int,
+    /// The character ends a run of 'breakat' characters followed by a word.
+    pub linebreak: bool,
+    /// Cells of `body` extmark-conceal hides (added to
+    /// [`CharsizeArg::extconceal_off`]). A tab undoes the cells hidden since
+    /// the previous tab, to keep its tab stop, but keeps one cell: -2 for the
+    /// tab of "ab<Tab>" with "ab" hidden.
+    pub hidden: ::core::ffi::c_int,
 }
 /// The per-line state the charsize functions walk with, seated on the line
 /// it measures.
@@ -872,4 +843,12 @@ pub(crate) struct CharsizeArg<'a> {
     /// Do not count the inline virtual text at the measured character nor
     /// advance `iter`; see [`CharsizeArg::new_skip_cur_text`].
     pub skip_cur_text: bool,
+    /// Cells hidden so far by "extmark-conceal": conceal from stored (not
+    /// ephemeral) extmarks, treesitter's included. `vcol - extconceal_off`
+    /// is the "displayed vcol", which places wrap prefixes; `vcol` still
+    /// counts the hidden cells (for tab widths).
+    pub extconceal_off: c_int,
+    /// The line's extmark-conceal, when measuring with it; see
+    /// [`CharsizeArg::new_extconceal`].
+    pub extconceal: Option<&'a [ConcealSpan]>,
 }

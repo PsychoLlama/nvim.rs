@@ -40,7 +40,7 @@ use crate::options::{
     OPT_FDO_FLAG_BLOCK, OPT_FDO_FLAG_HOR, OPT_FDO_FLAG_JUMP, OPT_FDO_FLAG_PERCENT,
     OPT_VE_FLAG_ONEMORE,
 };
-use crate::plines::{linetabsize, plines_win, win_get_fill};
+use crate::plines::{disp_vcol2vcol, linetabsize_disp, plines_win, vcol2disp_vcol, win_get_fill};
 use crate::pos::lt;
 use crate::quickfix::qf_view_result;
 use crate::search::{BACKWARD, FORWARD, findmatch, searchc};
@@ -51,7 +51,8 @@ use crate::types::{ColNr, Direction, LineNr};
 use core::ffi::{c_int, c_uint};
 
 use crate::r#move::{
-    adjust_skipcol, cursor_correct, validate_botline_win, validate_virtcol, win_col_off2,
+    adjust_skipcol, cursor_correct, cursor_disp_vcol, validate_botline_win, validate_virtcol,
+    win_col_off2,
 };
 
 /// Move `dist` *screen* lines, which is what `gj`/`gk` and `g$` past the first
@@ -65,13 +66,17 @@ use crate::r#move::{
 pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: bool) -> bool {
     let win = Win::current();
     let wp = win;
-    let mut linelen = linetabsize(wp, win.cursor().lnum());
+    let mut linelen = linetabsize_disp(wp, win.cursor().lnum());
     let mut retval = true;
     // `$` asked for the end of the line, which has to be recomputed on
     // every row rather than carried as a column.
     let mut atend = false;
     op.edit().motion_type = MotionType::CharWise;
     op.edit().inclusive = win.w_curswant() == ColNr::MAX;
+
+    // The wanted column as a displayed vcol (see
+    // `CharsizeArg::extconceal_off`): rows break at displayed vcols.
+    let mut want = vcol2disp_vcol(win, win.cursor().lnum(), win.w_curswant());
 
     // The first screen row of a line can be narrower than the rest: only
     // it carries the number column and the signs.
@@ -95,71 +100,75 @@ pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: boo
     }
 
     if win.w_view_width() != 0 {
-        if win.w_curswant() == ColNr::MAX {
+        if want == ColNr::MAX {
             atend = true;
             validate_virtcol(wp);
+            let virtcol = cursor_disp_vcol(wp);
             if width1 <= 0 {
-                win.set_w_curswant(ColNr::ZERO);
+                want = ColNr::ZERO;
             } else {
                 // Start from the end of the row the cursor is on.
-                win.set_w_curswant(ColNr::new(width1 - 1));
-                if win.w_virtcol() > win.w_curswant() {
-                    let rows = (win.w_virtcol() - win.w_curswant() - 1) / width2 + 1;
-                    win.set_w_curswant(win.w_curswant() + (rows * width2));
+                want = ColNr::new(width1 - 1);
+                if virtcol > want {
+                    let rows = (virtcol - want - 1) / width2 + 1;
+                    want += rows * width2;
                 }
             }
         } else {
             let n = line_end!();
-            win.set_w_curswant(win.w_curswant().min(ColNr::new(n - 1)));
+            want = want.min(ColNr::new(n - 1));
         }
         while dist != 0 {
             dist -= 1;
             if dir == BACKWARD as c_int {
-                if win.w_curswant() >= ColNr::new(width1) && !folded(win, win.cursor().lnum()) {
-                    // Still inside this line: back one row.
-                    win.set_w_curswant(win.w_curswant() - width2);
+                if want >= ColNr::new(width1) && !folded(win, win.cursor().lnum()) {
+                    // Still inside this line: back one row. This can go
+                    // negative when width1 < width2 (with cpoptions+=n),
+                    // which is clipped to column 0.
+                    want -= width2;
                 } else if win.cursor().lnum() <= LineNr::ONE {
                     retval = false;
                     break;
                 } else {
                     cursor_up_inner(wp, 1, skip_conceal);
-                    linelen = linetabsize(wp, win.cursor().lnum());
+                    linelen = linetabsize_disp(wp, win.cursor().lnum());
                     if linelen > width1 {
                         // Land on the *last* row of the line above.
                         let w = ((linelen - width1 - 1) / width2 + 1) * width2;
-                        debug_assert!(w <= 0 || win.w_curswant() <= ColNr::new(c_int::MAX - w));
-                        win.set_w_curswant(win.w_curswant() + w);
+                        debug_assert!(w <= 0 || want <= ColNr::new(c_int::MAX - w));
+                        want += w;
                     }
                 }
             } else {
                 let n = line_end!();
-                if win.w_curswant() + width2 < ColNr::new(n) && !folded(win, win.cursor().lnum()) {
-                    win.set_w_curswant(win.w_curswant() + width2);
+                if want + width2 < ColNr::new(n) && !folded(win, win.cursor().lnum()) {
+                    want += width2;
                 } else if win.cursor().lnum() >= win.buffer().line_count() {
                     retval = false;
                     break;
                 } else {
                     cursor_down_inner(wp, 1, skip_conceal);
                     // Land on the *first* row of the line below.
-                    win.set_w_curswant(ColNr::new(win.w_curswant().get() % width2));
-                    if win.w_curswant() >= ColNr::new(width1) {
-                        win.set_w_curswant(win.w_curswant() - width2);
+                    want = ColNr::new(want.get() % width2);
+                    if want >= ColNr::new(width1) {
+                        want -= width2;
                     }
-                    linelen = linetabsize(wp, win.cursor().lnum());
+                    linelen = linetabsize_disp(wp, win.cursor().lnum());
                 }
             }
         }
     }
 
-    if virtual_active(win) && atend {
-        coladvance(win, ColNr::MAX);
+    let want_vcol = if virtual_active(win) && atend {
+        ColNr::MAX
     } else {
-        coladvance(win, win.w_curswant());
-    }
+        disp_vcol2vcol(win, win.cursor().lnum(), want)
+    };
+    coladvance(win, want_vcol);
 
     if win.cursor().col() > ColNr::ZERO && win.wo_wrap() != 0 {
         validate_virtcol(wp);
-        let mut virtcol = win.w_virtcol();
+        let mut virtcol = cursor_disp_vcol(wp);
         // 'showbreak' is drawn in front of every continuation row and is
         // not part of the text.
         if virtcol > ColNr::new(width1) && wp.has_showbreak() {
@@ -169,8 +178,8 @@ pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: boo
         // A wide unprintable character is drawn as `<xxxx>`, which is
         // wider than the cell the column arithmetic assumed.
         if dir == FORWARD as c_int
-            && virtcol < win.w_curswant()
-            && win.w_curswant() <= ColNr::new(width1)
+            && virtcol < want
+            && want <= ColNr::new(width1)
             && !vim_isprintc(c)
             && c > 255
         {
@@ -178,18 +187,17 @@ pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: boo
         }
         // Landed past the wanted column on a multi-cell character: keep
         // it only if more than half of it is before the wanted column.
-        let mostly_past = if win.w_curswant() < ColNr::new(width1) {
-            win.w_curswant() > ColNr::new(width1 / 2)
+        let mostly_past = if want < ColNr::new(width1) {
+            want > ColNr::new(width1 / 2)
         } else {
-            (win.w_curswant() - width1).get() % width2 > width2 / 2
+            (want - width1).get() % width2 > width2 / 2
         };
-        if virtcol > win.w_curswant() && mostly_past {
+        if virtcol > want && mostly_past {
             win.cursor().set_col(win.cursor().col() - 1);
         }
     }
-    if atend {
-        win.set_w_curswant(ColNr::MAX);
-    }
+    // Stick in the last column, or keep the raw wanted column for j/k.
+    win.set_w_curswant(if atend { ColNr::MAX } else { want_vcol });
     adjust_skipcol();
     retval
 }

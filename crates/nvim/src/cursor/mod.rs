@@ -40,7 +40,9 @@ use crate::normal::{set_visual_anchor, visual_active, visual_anchor};
 use crate::option::get_ve_flags;
 use crate::options::{OPT_VE_FLAG_ALL, OPT_VE_FLAG_ONEMORE};
 use crate::plines::CharsizeArg;
-use crate::plines::{getvcol, linetabsize, linetabsize_eol, win_charsize};
+use crate::plines::{
+    disp_vcol2vcol, getvcol, linetabsize, linetabsize_disp_eol, vcol2disp_vcol, win_charsize,
+};
 use crate::state::mode::{RESTART_EDIT, STATE};
 use crate::state::{MODE_INSERT, MODE_TERMINAL, virtual_active};
 use crate::types::{ColNr, LineNr, Pos};
@@ -121,13 +123,6 @@ impl Win {
     #[inline(always)]
     fn linetabsize(self, lnum: LineNr) -> c_int {
         linetabsize(self, lnum)
-    }
-
-    /// As [`Win::linetabsize`], but counting the room 'list' mode's `eol`
-    /// character needs.
-    #[inline(always)]
-    fn linetabsize_eol(self, lnum: LineNr) -> c_int {
-        linetabsize_eol(self, lnum)
     }
 }
 
@@ -254,13 +249,20 @@ fn coladvance2(win: Win, pos: &mut Pos, addspaces: bool, finetune: bool, wcol_ar
             // With 'wrap', a column past this line's last screen line means
             // "the end of that screen line" rather than "past the line".
             // `csize` keeps this value if the walk below never runs.
-            csize = win.linetabsize_eol(lnum);
+            // Counted in displayed vcols, which is where the screen lines
+            // break.
+            csize = linetabsize_disp_eol(win, lnum);
             if csize > 0 {
                 csize -= 1;
             }
-            wcol = wrap_target_col(wcol, width, csize, STATE.get() & MODE_INSERT != 0);
+            let disp_wcol = vcol2disp_vcol(win, lnum, wcol);
+            let target = wrap_target_col(disp_wcol, width, csize, STATE.get() & MODE_INSERT != 0);
+            if target != disp_wcol {
+                wcol = disp_vcol2vcol(win, lnum, target);
+            }
         }
 
+        // Read after the clamp, which may run the `_on_conceal` provider.
         let mut lines = buf.lines();
         let line = lines.line(lnum);
         let linelen = ColNr::from_index(line.len());

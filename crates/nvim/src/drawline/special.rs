@@ -13,12 +13,11 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::decoration::conceal_replacement;
 use crate::grid::with_linebuf;
 use crate::mbyte::Codepoint;
 use crate::narrow::{as_index, count_as_int};
 use crate::normal::{visual_active, visual_anchor, visual_mode};
-use crate::optionstr::OptStringRef;
-use crate::strings::has_char;
 
 impl Cells {
     /// Show the `'listchars'` "precedes" character in column zero of a row
@@ -227,24 +226,32 @@ impl Cells {
             lcs_tab3 = lcs.leadtab3;
         }
 
-        // The Tab's width depends on the column, with `'showbreak'`
-        // removed: it is not part of the buffer line.
-        let vcol_adjusted =
-            if window.has_showbreak() && wlv.vcol == wlv.showbreak_vcol && window.wo_wrap() != 0 {
-                let sbr_chars = window.with_showbreak(char_count);
-                wlv.vcol - ::core::ffi::c_int::try_from(sbr_chars).unwrap_or(0)
-            } else {
-                wlv.vcol
-            };
-        let mut tab_len = window.w_buffer().tab_padding(vcol_adjusted) - 1;
+        // The Tab's width depends on the column. A Tab at the start of a
+        // row is sized before the row's 'showbreak'/'breakindent' (see
+        // `charsize_regular`).
+        let mut vcol_adjusted = wlv.vcol.get();
+        if vcol_adjusted == self.lc.prefix_vcol + self.lc.prefix_width && window.wo_wrap() != 0 {
+            vcol_adjusted = self.lc.prefix_vcol;
+        }
+        if self.lc.tab_vcol >= 0 {
+            // A wide replacement's filler must not change the source Tab's
+            // width.
+            vcol_adjusted = self.lc.tab_vcol;
+            self.lc.tab_vcol = -1;
+        }
+        // Tab stops count the cells hidden by extmark-conceal.
+        vcol_adjusted += wlv.extconceal_off;
+        let mut tab_len = window.w_buffer().tab_padding(ColNr::new(vcol_adjusted)) - 1;
+        // What concealing swallowed before the Tab, which it makes up for.
+        let concealed = wlv.vcol_off_co + wlv.extconceal_off;
 
         if window.wo_lbr() == 0 || window.wo_list() == 0 {
             wlv.extra_todo = tab_len;
         } else {
             let saved_nextra = wlv.extra_todo;
-            if wlv.vcol_off_co > 0 {
+            if concealed > 0 {
                 // There are characters to conceal.
-                tab_len += wlv.vcol_off_co;
+                tab_len += concealed;
             }
             // The bogus columns from before `fix_for_boguscols` above.
             if lcs_tab1 != 0 && wlv.old_boguscols > 0 && wlv.extra_todo > tab_len {
@@ -288,20 +295,23 @@ impl Cells {
                     wlv.extra_todo +=
                         count_as_int(slen) - ::core::ffi::c_int::from(saved_nextra > 0);
                 }
-                if wlv.vcol_off_co > 0 {
+                if concealed > 0 {
                     // `fix_for_boguscols` below adds it back.
-                    wlv.extra_todo -= wlv.vcol_off_co;
+                    wlv.extra_todo -= concealed;
                 }
             }
         }
 
         {
-            let vc_saved = wlv.vcol_off_co;
+            let vc_saved = concealed;
             // Tab alignment has to be the same whatever 'conceallevel'
             // says, so a Tab compensates for every concealed character
             // before it and resets the counters. That is also why a Tab
             // can be wider than 'tabstop'.
             wlv.fix_for_boguscols();
+            if !self.cc.extconceal {
+                wlv.tab_absorb_extconceal();
+            }
             // Put back what the line below needs to get the Tab's own
             // highlight right.
             if wlv.extra_todo == (tab_len + vc_saved)
@@ -418,60 +428,74 @@ impl Cells {
     /// Concealment: either replace the first character of a concealed run with
     /// one stand-in character, or drop the cell entirely.
     pub(super) fn conceal(&mut self, wlv: &mut WinLineVars, window: Win) {
-        let wants_conceal = window.wo_cole() > 0
-            && (window.raw() != Win::current_raw()
-                || wlv.lnum != window.cursor().lnum()
-                || conceal_cursor_line(window))
-            && (self.syntax_flags.has(SynFlags::CONCEAL)
-                || self.has_match_conc > 0
-                || self.decor_conceal > 0)
-            // 'concealcursor' does not name "v", so the Visual area shows
-            // its text.
-            && !(self.lnum_in_visual_area
-                && !has_char(window.read().w_onebuf_opt.wo_cocu.cstr(), Codepoint::byte(b'v')));
+        let cc = self.cc.clone();
+        let syntax_conceal = self.syntax_flags.has(SynFlags::CONCEAL);
+        let wants_conceal = self.lc.enabled
+            && !(cc.extconceal && self.did_decrement_ptr)
+            && (cc.reflow || syntax_conceal || self.has_match_conc > 0 || self.decor_conceal > 0);
         if !wants_conceal {
             self.prev_syntax_id = 0;
             self.is_concealing = false;
             return;
         }
 
-        let syntax_conceal = self.syntax_flags.has(SynFlags::CONCEAL);
         wlv.char_attr = self.conceal_attr;
-
+        // A match, then an extmark, then the syntax item supplies the
+        // replacement.
+        let (_, decor_char, decor_attr) = decor_conceal();
+        let match_cchar = self.has_match_conc != 0 && self.match_conc != 0;
+        let decor_cchar = !match_cchar && self.decor_conceal != 0 && decor_char != 0;
+        let cchar = if match_cchar {
+            schar_from_char(Codepoint::new(self.match_conc))
+        } else if decor_cchar {
+            decor_char
+        } else if syntax_conceal && syn_get_sub_char() != 0 {
+            schar_from_char(Codepoint::new(syn_get_sub_char()))
+        } else {
+            0
+        };
         // The first character of a concealed run shows the stand-in; the
-        // rest of the run shows nothing. 'conceallevel' 1 always has a
-        // stand-in (a space when nothing else names one), 3 never does.
-        let first_of_run = (self.prev_syntax_id != self.syntax_seqnr && syntax_conceal)
+        // rest of the run shows nothing.
+        let is_start = (self.prev_syntax_id != self.syntax_seqnr && syntax_conceal)
             || self.has_match_conc > 1
             || self.decor_conceal > 1;
-        let have_char = (syntax_conceal && syn_get_sub_char() != 0)
-            || (self.has_match_conc != 0 && self.match_conc != 0)
-            || (self.decor_conceal != 0 && decor_conceal().1 != 0)
-            || window.wo_cole() == 1;
-        if first_of_run && have_char && window.wo_cole() != 3 {
-            if schar_cells(self.cell_char) > 1 {
-                // The first concealed character is double-width, so one
-                // more virtual column goes with it.
-                wlv.extra_todo += 1;
+        let replacement = if cc.reflow {
+            cc.cchar
+        } else {
+            conceal_replacement(window, is_start, cchar)
+        };
+        if replacement == 0 {
+            if wlv.skip_cells == 0 {
+                self.is_concealing = true;
+                wlv.skip_cells = 1;
             }
-            self.cell_char = if self.has_match_conc != 0 && self.match_conc != 0 {
-                schar_from_char(Codepoint::new(self.match_conc))
-            } else if self.decor_conceal != 0 && decor_conceal().1 != 0 {
-                let (_, conceal_char, conceal_attr) = decor_conceal();
-                if conceal_attr != 0 {
-                    wlv.char_attr = conceal_attr;
-                }
-                conceal_char
-            } else if syntax_conceal && syn_get_sub_char() != 0 {
-                schar_from_char(Codepoint::new(syn_get_sub_char()))
-            } else if window.lcs_conceal() != 0 {
-                window.lcs_conceal()
-            } else {
-                schar_from_ascii(b' ')
-            };
-            self.char_code = schar_get_first_codepoint(self.cell_char);
-            self.prev_syntax_id = self.syntax_seqnr;
+            return;
+        }
 
+        if cc.extconceal && cc.lbr_body > 0 {
+            wlv.extra_todo = cc.lbr_body - 1;
+        } else if schar_cells(self.cell_char) > 1 {
+            // The first concealed character is double-width, so one more
+            // virtual column goes with it.
+            wlv.extra_todo += 1;
+        }
+        self.cell_char = replacement;
+        if (decor_cchar || (cc.reflow && decor_char != 0)) && decor_attr != 0 {
+            wlv.char_attr = decor_attr;
+        } else if cc.reflow && cc.attr != 0 {
+            wlv.char_attr = cc.attr;
+        }
+        if cc.reflow || (self.decor_conceal > 0 && cc.has_slot) {
+            self.cc.replacement_extra = schar_cells(replacement) - 1;
+        }
+        self.char_code = schar_get_first_codepoint(self.cell_char);
+        self.prev_syntax_id = self.syntax_seqnr;
+
+        if cc.reflow {
+            // Source cells less replacement cells: negative for a wider
+            // replacement.
+            wlv.extconceal_off += wlv.extra_todo - self.cc.replacement_extra;
+        } else {
             if wlv.extra_todo > 0 {
                 wlv.vcol_off_co += wlv.extra_todo;
             }
@@ -480,11 +504,13 @@ impl Cells {
                 wlv.boguscols += wlv.extra_todo;
                 wlv.col += wlv.extra_todo;
             }
-            wlv.extra_todo = 0;
-            wlv.n_attr = 0;
-        } else if wlv.skip_cells == 0 {
-            self.is_concealing = true;
-            wlv.skip_cells = 1;
         }
+        // A replacement before a 'linebreak' still pads out the row.
+        wlv.extra_todo = if cc.extconceal { cc.lbr_tail } else { 0 };
+        if wlv.extra_todo > 0 {
+            wlv.extra_fill = schar_from_ascii(b' ');
+            wlv.extra_last = 0;
+        }
+        wlv.n_attr = 0;
     }
 }

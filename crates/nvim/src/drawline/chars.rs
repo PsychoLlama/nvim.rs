@@ -156,6 +156,8 @@ impl Cells {
         }
 
         (self.char_len, self.cell_char, self.char_code) = cluster_at(self.rest());
+        // The character as read, whatever it is drawn as.
+        let mb_c = self.char_code;
 
         // Overlong-encoded ASCII, or ASCII with a composing character, is
         // displayed normally — except a NUL.
@@ -195,10 +197,15 @@ impl Cells {
             self.char_len = 1;
         }
 
-        if wlv.col >= self.view_width - 1 && schar_cells(self.cell_char) == 2 {
+        // Extmark-conceal shows a replacement, or nothing (NUL).
+        let disp_char = self.display_char(window);
+        if wlv.col >= self.view_width - 1 && disp_char != 0 && schar_cells(disp_char) == 2 {
             // A double-width character with one column left: show a `>`
             // and put the pointer back, so the character is drawn at the
             // start of the next row.
+            if self.cc.extconceal && mb_c == ::core::ffi::c_int::from(TAB) {
+                self.lc.tab_vcol = wlv.vcol.get();
+            }
             self.cell_char = schar_from_ascii(b'>');
             self.char_code = ::core::ffi::c_int::from(b'>');
             self.char_len = 1;
@@ -232,7 +239,7 @@ impl Cells {
 
         self.decor_attr = 0;
         if self.extra_check {
-            self.slow_path(wlv, window, f, prev_at, c0);
+            self.slow_path(wlv, window, f, prev_at, mb_c);
         }
 
         if !vim_isprintc(Codepoint::new(self.char_code)) {
@@ -261,7 +268,7 @@ impl Cells {
         window: Win,
         f: &mut LineFrame<'_>,
         prev_at: usize,
-        c0: ::core::ffi::c_int,
+        mb_c: ::core::ffi::c_int,
     ) {
         let no_plain_buffer =
             window.syntax().read().b_p_spo_flags & OPT_SPO_FLAG_NOPLAINBUFFER != 0;
@@ -309,7 +316,7 @@ impl Cells {
         } else {
             self.decor_attr
         };
-        self.linebreak(wlv, window, c0);
+        self.linebreak(wlv, window, mb_c);
         self.listchars(wlv, window, prev_at);
     }
 
@@ -446,28 +453,32 @@ impl Cells {
         }
     }
 
-    /// `'linebreak'`: when this character is the last blank before a word that
-    /// will not fit, pad out to the end of the row so the word starts on the
-    /// next one.
-    pub(super) fn linebreak(&mut self, wlv: &mut WinLineVars, window: Win, c0: ::core::ffi::c_int) {
+    /// `'linebreak'`: when this character, `mb_c` as read, is the last blank
+    /// before a word that will not fit, pad out to the end of the row so the
+    /// word starts on the next one. Whether it breaks is `charsize_regular`'s
+    /// to say, with extmark-conceal the characters as displayed.
+    pub(super) fn linebreak(
+        &mut self,
+        wlv: &mut WinLineVars,
+        window: Win,
+        mb_c: ::core::ffi::c_int,
+    ) {
         if window.wo_lbr() == 0 {
             return;
         }
-        // Do not break a line that starts with blanks followed by a long
-        // word: the break would land at the very beginning, which is not
-        // what anyone means by 'linebreak'. So arm it only once a
-        // character outside 'breakat' has been seen.
-        if !wlv.linebreak_armed && self.cell_char != 0 && !vim_isbreak(Codepoint::from(self.byte()))
-        {
-            wlv.linebreak_armed = true;
+        let lbr_char = if !self.cc.extconceal {
+            mb_c
+        } else if self.cc.disp_char == 0 {
+            0
+        } else {
+            schar_get_first_codepoint(self.cc.disp_char)
+        };
+        if !(lbr_char > 0 && lbr_char < 128 && vim_isbreak(Codepoint::new(lbr_char))) {
+            return;
         }
-        // The last blank before a word: this is where the break goes.
-        if !(c0 == self.char_code
-            && self.char_code < 128
-            && wlv.linebreak_armed
-            && vim_isbreak(Codepoint::new(self.char_code))
-            && !vim_isbreak(Codepoint::from(self.byte())))
-        {
+        // With extmark-conceal the next byte shown decides.
+        let has_conceal = !self.lc.spans.is_empty();
+        if !has_conceal && vim_isbreak(Codepoint::from(self.byte())) {
             return;
         }
         // The character just read starts this far before its last byte.
@@ -480,16 +491,30 @@ impl Cells {
         // The inline virtual text at this character is drawn separately;
         // only what the following word holds counts.
         let chr = c_char_info(self.line.with_nul(), at).value;
-        let (mut csarg, cstype) =
+        let (mut csarg, mut cstype) =
             CharsizeArg::new_skip_cur_text(window, wlv.lnum, self.line.text());
-        wlv.extra_todo = win_charsize(cstype, wlv.vcol.get(), at, chr, &mut csarg).width - 1;
+        if has_conceal {
+            csarg.extconceal = Some(&self.lc.spans);
+            csarg.extconceal_off = wlv.extconceal_off;
+            cstype = CharsizeKind::Regular;
+        }
+        let vcol = wlv.vcol.get() + csarg.extconceal_off;
+        let lbr_size = win_charsize(cstype, vcol, at, chr, &mut csarg);
+        drop(csarg);
+        if !lbr_size.linebreak {
+            return;
+        }
+        wlv.extra_todo = lbr_size.width - 1;
+        self.cc.lbr_body = lbr_size.body;
+        self.cc.lbr_tail = lbr_size.tail;
 
+        let tab = ::core::ffi::c_int::from(TAB);
         // Do not bleed an underline, strikethrough or overline into the
         // filler for the pushed-down word: over blank cells it looks like a
         // broken line. A background or reverse-video highlight reads fine
         // there, so it stays. A Tab keeps its own full-width highlight, and
         // search highlighting also stops when its match ends right here.
-        if self.char_code != ::core::ffi::c_int::from(TAB) {
+        if mb_c != tab {
             if self.on_last_col || attr_has_line_deco(self.search_attr) {
                 self.search_attr = 0;
             }
@@ -503,17 +528,23 @@ impl Cells {
                 self.area_attr = 0;
             }
         }
-        if self.char_code == ::core::ffi::c_int::from(TAB)
-            && wlv.extra_todo + wlv.col > self.view_width
-        {
-            wlv.extra_todo = window.w_buffer().tab_padding(wlv.vcol) - 1;
+        if mb_c == tab && wlv.extra_todo + wlv.col > self.view_width {
+            let at = wlv.vcol + wlv.extconceal_off;
+            wlv.extra_todo = window.w_buffer().tab_padding(at) - 1;
         }
         wlv.extra_fill = schar_from_ascii(if mb_off > 0 { MB_FILLER_CHAR } else { b' ' });
         wlv.extra_last = 0;
-        if self.char_code < 128 && ascii_iswhite(self.char_code) {
-            if self.char_code == ::core::ffi::c_int::from(TAB) {
+        if mb_c < 128 && ascii_iswhite(mb_c) {
+            if mb_c == tab {
                 // See "Tab alignment" in `unprintable`.
                 wlv.fix_for_boguscols();
+                if !self.cc.extconceal && window.wo_list() == 0 {
+                    wlv.tab_absorb_extconceal();
+                } else if !self.cc.extconceal && window.lcs_tab1() != 0 && wlv.extconceal_off > 0 {
+                    // The 'list' Tab is drawn over the hidden cells, and
+                    // absorbs them at "Tab alignment".
+                    wlv.extra_todo += wlv.extconceal_off;
+                }
             }
             if window.wo_list() == 0 {
                 self.char_code = ::core::ffi::c_int::from(b' ');

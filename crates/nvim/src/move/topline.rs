@@ -17,12 +17,15 @@ use core::ffi::c_int;
 use super::*;
 use crate::buffer::buf_is_empty;
 use crate::drawscreen::state::DOLLAR_VCOL;
-use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, UPD_VALID};
+use crate::drawscreen::{
+    UPD_NOT_VALID, UPD_SOME_VALID, UPD_VALID, conceal_check_visual, conceal_reveal_changed,
+};
 use crate::grid::default_grid_ref;
 use crate::mouse::state::MOUSE_DRAGGING;
 use crate::option::vars::p_sj;
 use crate::option::{ScrollMargin, ScrollOff};
 use crate::os::libc::int64_t;
+use crate::plines::{getvvcol_disp, has_extconceal};
 use crate::types::{LineNr, OptInt};
 use crate::window::state::SKIP_UPDATE_TOPLINE;
 use crate::winlayer::{Win, tab_windows};
@@ -182,7 +185,8 @@ fn check_topline(win: Win) -> bool {
         if win.w_skipcol() > ColNr::ZERO && win.cursor().lnum() == win.w_topline() {
             // Is the cursor's own column visible? Add the columns the
             // top-left marker covers.
-            let vcol = win.virtual_vcol(win.cursor());
+            let mut pos = win.cursor().get();
+            let vcol = getvvcol_disp(win, &mut pos).0;
             let overlap = sms_marker_overlap(win, -1);
             if win.w_skipcol() + overlap > vcol {
                 return true;
@@ -328,6 +332,9 @@ impl Win {
 }
 
 fn check_cursor_moved_win(win: Win) {
+    if win.is_current() {
+        conceal_check_visual();
+    }
     if win.cursor().lnum() != win.w_valid_cursor().lnum {
         win.set_w_valid(win.w_valid().without(
             WinValid::WROW
@@ -337,15 +344,21 @@ fn check_cursor_moved_win(win: Win) {
                 | WinValid::CROW
                 | WinValid::TOPLINE,
         ));
-        // Concealed-line visibility toggled.
         if win.is_current()
             && win.w_valid_cursor().lnum > LineNr::ZERO
-            && win.wo_cole() >= 2
+            && win.wo_cole() >= 1
             && !win.conceal_cursor_line()
-            && (win.conceals_line((win.cursor().lnum() - 1).get(), true)
-                || win.conceals_line((win.w_valid_cursor().lnum - 1).get(), true))
         {
-            win.changed_window_setting();
+            let old = win.w_valid_cursor().lnum;
+            let new = win.cursor().lnum();
+            // Concealed-line visibility toggled.
+            if win.conceals_line((new - 1).get(), true) || win.conceals_line((old - 1).get(), true)
+            {
+                win.changed_window_setting();
+            } else if has_extconceal(win) {
+                conceal_reveal_changed(win, old, old);
+                conceal_reveal_changed(win, new, new);
+            }
         }
         win.set_w_valid_cursor(win.w_cursor());
         win.set_w_valid_leftcol(win.w_leftcol());

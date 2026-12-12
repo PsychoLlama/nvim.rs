@@ -133,16 +133,24 @@ pub(crate) fn jump_to_mouse(
     let old_curwin = Win::current();
     let old_cursor = old_curwin.w_cursor();
 
+    let mut resolved = None;
     let answered = if keep_focus {
         drag_or_extend(&mut pos, flags, which_button)
     } else {
-        enter_window(&mut pos, win, flags, below_window, old_curwin)
+        enter_window(
+            &mut pos,
+            win,
+            flags,
+            below_window,
+            old_curwin,
+            &mut resolved,
+        )
     };
     if let Some(answer) = answered {
         return answer;
     }
 
-    move_cursor_there(pos, flags, inclusive, old_curwin, old_cursor)
+    move_cursor_there(pos, flags, inclusive, old_curwin, old_cursor, resolved)
 }
 
 /// The `retnomove` arm: the pointer has not moved (or the caller only wanted
@@ -227,12 +235,17 @@ fn in_statuscolumn(pos: MousePos, win: Win) -> bool {
 /// Answers `Some` when the caller must not go on to move the cursor.  `None`
 /// is C's fall-through to `foldclick`, which the `'statuscolumn'` arm reaches
 /// by `goto` before any of this runs.
+///
+/// A click in the text is resolved to a buffer position into `resolved`
+/// before Visual mode ends or the window is entered: either can change what
+/// is concealed, and so where the click lands.
 fn enter_window(
     pos: &mut MousePos,
     win: Win,
     flags: c_int,
     below_window: bool,
     old_curwin: Win,
+    resolved: &mut Option<MouseResolved>,
 ) -> Option<c_int> {
     if ON_WINBAR.get() {
         return Some(IN_OTHER_WIN | MOUSE_WINBAR);
@@ -278,13 +291,18 @@ fn enter_window(
     } else {
         pos.col >= fdc
     };
-    if visual_active()
+    let stop = visual_active()
         && (win.buffer() != old_curwin.buffer()
             || (STATUS_LINE_OFFSET.get() == 0
                 && SEP_LINE_OFFSET.get() == 0
                 && past_columns
-                && flags & MOUSE_MAY_STOP_VIS != 0))
-    {
+                && flags & MOUSE_MAY_STOP_VIS != 0));
+    if STATUS_LINE_OFFSET.get() == 0 && SEP_LINE_OFFSET.get() == 0 {
+        let click = mouse_resolve(win, pos.row, pos.col);
+        MOUSE_PAST_BOTTOM.set(click.past_bottom);
+        *resolved = Some(click);
+    }
+    if stop {
         stop_visual();
     }
 
@@ -313,8 +331,6 @@ fn enter_window(
     if SEP_LINE_OFFSET.get() != 0 {
         return Some(IN_SEP_LINE | moved);
     }
-
-    curwin_now.cursor().set_lnum(curwin_now.w_topline());
     None
 }
 
@@ -463,21 +479,28 @@ fn scroll_forward(win: Win, row: c_int) {
 /// markers off the drawn screen, turn the screen position into a buffer
 /// position and put the cursor there.
 fn move_cursor_there(
-    mut pos: MousePos,
+    pos: MousePos,
     flags: c_int,
     inclusive: Option<&mut bool>,
     old_curwin: Win,
     old_cursor: Pos,
+    resolved: Option<MouseResolved>,
 ) -> c_int {
-    let (col_from_screen, mouse_fold_flags) = mouse_check_grid();
-
     let win = Win::current();
-    // Compute the position in the buffer line from the position on the screen.
-    let (lnum, below_last) = comp_pos(win, &mut pos.row, &mut pos.col);
-    win.cursor().set_lnum(lnum);
-    if below_last {
-        MOUSE_PAST_BOTTOM.set(true);
-    }
+    // Compute the position in the buffer line from the position on the
+    // screen, unless it was resolved before entering the window and the
+    // autocommands of entering it neither switched windows nor deleted the
+    // line.
+    let click = match resolved {
+        Some(click) if click.win == win && click.lnum <= win.buffer().line_count() => click,
+        _ => {
+            let click = mouse_resolve(win, pos.row, pos.col);
+            MOUSE_PAST_BOTTOM.set(click.past_bottom);
+            click
+        }
+    };
+    let mouse_fold_flags = click.fold_flags;
+    win.cursor().set_lnum(click.lnum);
 
     // Start Visual mode before coladvance(), for when 'sel' != "old"
     if flags & MOUSE_MAY_VIS != 0 && !visual_active() {
@@ -493,9 +516,7 @@ fn move_cursor_there(
         }
     }
 
-    // Use the virtual column the screen recorded, which is accurate also
-    // after concealed characters.
-    let col = col_from_screen.unwrap_or(ColNr::new(pos.col));
+    let col = click.vcol;
     win.set_w_curswant(col);
     win.set_w_set_curswant(false); // May still have been true
     let past_eol = !win.coladvance(col);

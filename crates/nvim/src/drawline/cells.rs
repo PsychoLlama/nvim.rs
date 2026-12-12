@@ -112,6 +112,10 @@ pub(crate) struct Cells {
     pub(super) conceal_attr: ::core::ffi::c_int,
     /// The buffer has inline virtual text somewhere.
     pub(super) may_have_inline_virt: bool,
+    /// Extmark-conceal of the line.
+    pub(super) lc: LineConceal,
+    /// Extmark-conceal of the cell being drawn.
+    pub(super) cc: CellConceal,
 
     // -- the text ------------------------------------------------------------
     /// The buffer line, copied again after anything that can run Lua.
@@ -318,6 +322,8 @@ impl Cells {
             bg_attr: s.bg_attr,
             conceal_attr: s.conceal_attr,
             may_have_inline_virt: s.may_have_inline_virt,
+            lc: s.lc,
+            cc: CellConceal::default(),
             line: s.line,
             pos: s.pos,
             trailcol: s.trailcol,
@@ -460,6 +466,7 @@ impl Cells {
         'row: loop {
             self.has_match_conc = 0;
             self.decor_conceal = 0;
+            self.cc = CellConceal::default();
             self.did_decrement_ptr = false;
             self.provider_chunk(window, wlv.lnum);
 
@@ -513,7 +520,7 @@ impl Cells {
 
         // Still showing the '$' of a change command: stop at the
         // cursor.
-        if DOLLAR_VCOL.get() >= ColNr::ZERO && self.in_curline && wlv.vcol >= window.w_virtcol() {
+        if DOLLAR_VCOL.get() >= ColNr::ZERO && self.in_curline && wlv.vcol >= self.lc.cursor_vcol {
             wlv.col = draw_virt_text(window, buffer, self.text_start_col, wlv.col, wlv);
             // Nothing after `col` is ours to clear.
             wlv_put_linebuf(window, wlv, wlv.col, false, self.bg_attr, 0);
@@ -574,6 +581,7 @@ impl Cells {
     fn free_line_decorations(&mut self, wlv: &mut WinLineVars) {
         drop(core::mem::take(&mut *self.fold_vt));
         drop(core::mem::take(&mut *self.virt_lines));
+        drop(core::mem::take(&mut *self.lc.spans));
         self.line.give_back();
         wlv.extra.give_back();
     }
@@ -600,18 +608,21 @@ impl Cells {
     /// or, under `'virtualedit'`, at the end of the line, which the cursor may
     /// be past.
     pub(super) fn correct_cursor_col(&mut self, wlv: &WinLineVars, window: Win) {
+        // Cells hidden by extmark-conceal are not displayed vcols.
+        let skip_cells = if self.cc.reflow { 0 } else { wlv.skip_cells };
+        let cursor_vcol = self.lc.cursor_vcol;
         if self.did_cursor_col
             || wlv.filler_todo > 0
             || !self.in_curline
             || !conceal_cursor_line(window)
-            || !(wlv.vcol + wlv.skip_cells >= window.w_virtcol() || self.cell_char == 0)
+            || !(wlv.vcol + skip_cells >= cursor_vcol || self.cell_char == 0)
         {
             return;
         }
         window.set_w_wcol(wlv.col - wlv.boguscols);
-        if wlv.vcol + wlv.skip_cells < window.w_virtcol() {
+        if wlv.vcol + skip_cells < cursor_vcol {
             // Cursor beyond the end of the line with 'virtualedit'.
-            window.set_w_wcol(window.w_wcol() + (window.w_virtcol() - wlv.vcol - wlv.skip_cells));
+            window.set_w_wcol(window.w_wcol() + (cursor_vcol - wlv.vcol - skip_cells));
         }
         window.set_w_wrow(wlv.row);
         self.did_cursor_col = true;
@@ -642,7 +653,13 @@ impl Cells {
                 // second carries a 0 and the same attribute.
                 wlv.off += 1;
                 wlv.col += 1;
-                wlv.vcol += 1;
+                if self.cc.replacement_extra > 0 && !self.cc.reflow {
+                    // The second cell of a double-width replacement takes
+                    // no vcol of its own.
+                    wlv.vcol_off_co -= self.cc.replacement_extra;
+                } else {
+                    wlv.vcol += 1;
+                }
                 put_cell(wlv.off, 0, attr, wlv.vcol);
                 // When "tocol" is halfway through a character, put it at
                 // the end of it, or highlighting would not stop.
@@ -650,6 +667,8 @@ impl Cells {
             }
             wlv.off += 1;
             wlv.col += 1;
+        } else if window.wo_cole() > 0 && self.is_concealing && self.cc.reflow {
+            self.hide_cell(wlv);
         } else if window.wo_cole() > 0 && self.is_concealing {
             self.skip_concealed(wlv, schar_cells(self.cell_char) > 1);
         } else {
@@ -706,8 +725,9 @@ impl Cells {
             wlv.vcol += wlv.skipped_cells;
             wlv.skipped_cells = 0;
         }
-        // Only past the 'number'/'relativenumber' column does vcol move.
-        if wlv.filler_todo <= 0 {
+        // Only past the 'number'/'relativenumber' column does vcol move, and
+        // not for a cell extmark-conceal hides.
+        if wlv.filler_todo <= 0 && !self.cc.hidden {
             wlv.vcol += 1;
         }
         if let Some(attr) = self.attr_before_vcol_hl {
@@ -743,6 +763,7 @@ impl Cells {
             );
             // Where they go has to be decided again on the next row.
             self.decor_need_recheck = true;
+            self.skip_hidden_tail(wlv, window);
         } else if !self.is_wrapped {
             // Without wrapping, "right_align" and "win_col" virtual texts
             // for the whole line still have to be placed.

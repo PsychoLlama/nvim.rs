@@ -64,7 +64,8 @@ use crate::options::{OPT_CULOPT_FLAG_SCREENLINE, OptCuloptFlags};
 use crate::optionstr::OptString;
 use crate::os::libc::int64_t;
 use crate::plines::{
-    linetabsize_eol, plines_m_win, plines_win, plines_win_nofill, win_get_fill, win_may_fill,
+    disp_vcol2vcol, getvvcol_disp, line_has_extconceal, linetabsize_disp_eol, plines_m_win,
+    plines_win, plines_win_nofill, win_get_fill, win_may_fill,
 };
 use crate::types::{ColNr, LineNr, WLine};
 use crate::window::win_fdccol_count;
@@ -186,7 +187,7 @@ impl Win {
     /// Screen cells line `lnum` takes, the cell past its end included -- the
     /// width 'smoothscroll' measures a line by.
     pub(super) fn line_display_width(self, lnum: LineNr) -> c_int {
-        linetabsize_eol(self, lnum)
+        linetabsize_disp_eol(self, lnum)
     }
 
     /// Move the cursor to the first line of the fold it landed in.
@@ -649,7 +650,7 @@ pub fn validate_cursor_col(win: Win) {
     }
     let off = win.col_off();
     win.set_w_wcol(arith::cursor_screen_col(
-        win.w_virtcol(),
+        cursor_disp_vcol(win),
         off,
         win.w_view_width(),
         win.w_view_width() - off + win.col_off2(),
@@ -657,6 +658,17 @@ pub fn validate_cursor_col(win: Win) {
         win.w_leftcol(),
     ));
     win.set_w_valid(win.w_valid() | WinValid::WCOL);
+}
+
+/// The cursor's displayed vcol (see `CharsizeArg::extconceal_off`): its
+/// `w_virtcol` less the cells extmark-conceal hides before it. Needs a valid
+/// `w_virtcol`.
+pub(crate) fn cursor_disp_vcol(win: Win) -> ColNr {
+    if !line_has_extconceal(win, win.cursor().lnum()) {
+        return win.w_virtcol();
+    }
+    let mut pos = win.cursor().get();
+    getvvcol_disp(win, &mut pos).1
 }
 
 /// The extra column offset a wrapped line's later screen lines get.

@@ -137,7 +137,7 @@ impl Win {
             self.reset_skipcol();
         } else if self.w_topline() == self.cursor().lnum() {
             self.validate_virtcol();
-            if self.w_skipcol() >= self.w_virtcol() {
+            if self.w_skipcol() >= cursor_disp_vcol(self) {
                 // TODO(vim): when the line doesn't fit, optimise `w_skipcol`
                 // rather than zeroing it.
                 self.reset_skipcol();

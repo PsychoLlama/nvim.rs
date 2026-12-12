@@ -38,9 +38,23 @@ use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::winlayer::{Buf, TabPage, Win, tab_windows, windows};
 
+/// Resets `w_skipcol` if the topline is within `line1..=line2` and has
+/// become so short that nothing would be visible, allowing for the
+/// 'smoothscroll' `<<<` or 'listchars' "precedes" marker.
+pub(crate) fn changed_topline_skipcol(window: Win, line1: LineNr, line2: LineNr) {
+    if window.w_skipcol() > ColNr::ZERO
+        && window.w_topline() >= line1
+        && window.w_topline() <= line2
+        && linetabsize_disp_eol(window, window.w_topline())
+            <= (window.w_skipcol() + sms_marker_overlap(window, -1)).get()
+    {
+        window.set_w_skipcol(ColNr::ZERO);
+    }
+}
+
 /// Drop the cached display information one window holds about the lines a
 /// change covered, and shift what is below it by `xtra`.
-fn changed_lines_invalidate_win(
+pub(crate) fn changed_lines_invalidate_win(
     window: Win,
     lnum: LineNr,
     col: ColNr,
@@ -219,17 +233,10 @@ fn redraw_win_for_change(window: Win, mut lnum: LineNr, col: ColNr, lnume: LineN
 
     let mut last = lnume + xtra - 1; // last line after the change
 
-    // Reset 'smoothscroll''s w_skipcol if the topline has become so short
-    // that nothing would be visible, allowing for the `<<<` marker.
-    let hide_all = window.w_skipcol() > ColNr::ZERO
-        && (last < window.w_topline()
-            || (window.w_topline() >= lnum
-                && window.w_topline() < lnume
-                && linetabsize_eol(window, window.w_topline())
-                    <= (window.w_skipcol() + sms_marker_overlap(window, -1)).get()));
-    if hide_all {
+    if last < window.w_topline() {
         window.set_w_skipcol(ColNr::ZERO);
     }
+    changed_topline_skipcol(window, lnum, lnume - 1);
 
     // Can't postpone the fold update: a following operator might work on
     // the whole fold, as `>>dd` does.

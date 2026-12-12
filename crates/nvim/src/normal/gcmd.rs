@@ -33,7 +33,7 @@ use crate::normal::{
 };
 use crate::ops::{OpType, cursor_pos_info};
 use crate::os::libc::int64_t;
-use crate::plines::linetabsize;
+use crate::plines::{conceal_disp_byte_in, disp_vcol2vcol, line_conceal_spans, linetabsize};
 use crate::search::{BACKWARD, FORWARD, current_search};
 use crate::state::virtual_active;
 use crate::textobject::bckend_word;
@@ -45,8 +45,8 @@ use core::ffi::c_int;
 
 use crate::ascii::{CTRL_A, CTRL_G, CTRL_H, CTRL_RSB, CTRL_X, TAB};
 use crate::r#move::{
-    WinValid, adjust_skipcol, sms_marker_overlap, update_curswant_force, validate_cheight,
-    validate_virtcol, win_col_off2,
+    WinValid, adjust_skipcol, cursor_disp_vcol, sms_marker_overlap, update_curswant_force,
+    validate_cheight, validate_virtcol, win_col_off2,
 };
 
 /// `£`, which is `g#` on a keyboard that has it.
@@ -68,9 +68,10 @@ pub(crate) fn nv_g_home_m_cmd(cmd_arg: &mut CmdArg) {
         let width1 = win.w_view_width() - win.col_off();
         let width2 = width1 + win_col_off2(win);
         validate_virtcol(win);
+        let virtcol = cursor_disp_vcol(win);
         i = 0;
-        if win.w_virtcol() >= ColNr::new(width1) && width2 > 0 {
-            i = (win.w_virtcol() - width1).get() / width2 * width2 + width1;
+        if virtcol >= ColNr::new(width1) && width2 > 0 {
+            i = (virtcol - width1).get() / width2 * width2 + width1;
         }
         if win.w_skipcol() > ColNr::ZERO && win.cursor().lnum() == win.w_topline() {
             // 'smoothscroll' hides part of the top row behind its marker;
@@ -92,9 +93,25 @@ pub(crate) fn nv_g_home_m_cmd(cmd_arg: &mut CmdArg) {
             })
             / 2;
     }
-    coladvance(win, ColNr::new(i));
+    coladvance(win, disp_vcol2vcol(win, win.cursor().lnum(), ColNr::new(i)));
     if to_first_non_blank {
-        while ascii_iswhite(gchar_cursor()) && oneright().is_ok() {}
+        // Also skip text that extmark-conceal hides (displayed byte NUL).
+        let spans = line_conceal_spans(win, win.cursor().lnum());
+        if spans.is_empty() {
+            while ascii_iswhite(gchar_cursor()) && oneright().is_ok() {}
+        } else {
+            while gchar_cursor() != 0
+                && {
+                    // `oneright()` may run the conceal provider, which may change
+                    // the line: read it afresh.
+                    let mut lines = Lines::current();
+                    let line = lines.line(win.cursor().lnum());
+                    let col = usize::try_from(win.cursor().col()).unwrap_or(0);
+                    ascii_iswhite_or_nul(c_int::from(conceal_disp_byte_in(&spans, &line, col)))
+                }
+                && oneright().is_ok()
+            {}
+        }
         win.set_w_valid(win.w_valid().without(WinValid::WCOL));
     }
     win.set_w_set_curswant(true);
@@ -150,17 +167,18 @@ pub(crate) fn nv_g_dollar_cmd(cmd_arg: &mut CmdArg) {
             let width1 = win.w_view_width() - col_off;
             let width2 = width1 + win_col_off2(win);
             validate_virtcol(win);
+            let virtcol = cursor_disp_vcol(win);
             let mut i = width1 - 1;
-            if win.w_virtcol() >= ColNr::new(width1) {
-                i += ((win.w_virtcol() - width1).get() / width2 + 1) * width2;
+            if virtcol >= ColNr::new(width1) {
+                i += ((virtcol - width1).get() / width2 + 1) * width2;
             }
-            coladvance(win, ColNr::new(i));
+            coladvance(win, disp_vcol2vcol(win, win.cursor().lnum(), ColNr::new(i)));
             update_curswant_force();
             // A character wider than one cell straddles the edge; step
             // back onto the last one that fits.
             if win.cursor().col() > ColNr::ZERO
                 && win.wo_wrap() != 0
-                && win.w_virtcol() > ColNr::new(i)
+                && cursor_disp_vcol(win) > ColNr::new(i)
             {
                 win.cursor().set_col(win.cursor().col() - 1);
             }

@@ -24,7 +24,7 @@ use super::*;
 use crate::cstr;
 use crate::mbyte::{c_char_info, c_next_cluster};
 use crate::message::state::{MSG_GRID, MSG_GRID_POS};
-use crate::plines::{CharsizeArg, win_charsize};
+use crate::plines::{CharsizeArg, disp_vcol2vcol, win_charsize};
 use crate::popupmenu::pum_grid_ref;
 use crate::types::{Handle, LineNr};
 use crate::ui_compositor::ui_comp_mouse_focus;
@@ -201,8 +201,10 @@ pub(crate) fn comp_pos(win: Win, row: &mut c_int, col: &mut c_int) -> (LineNr, b
         screen_col += win.w_leftcol().get();
     }
 
-    // Skip the line number and fold column in front of the line.
-    *col = (screen_col - win.col_off()).max(0);
+    // Skip the line number and fold column in front of the line. The screen
+    // shows displayed vcols (see `CharsizeArg::extconceal_off`).
+    let disp_col = ColNr::new((screen_col - win.col_off()).max(0));
+    *col = disp_vcol2vcol(win, lnum, disp_col).get();
     *row = screen_row;
     (lnum, below_last)
 }

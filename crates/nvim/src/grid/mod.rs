@@ -83,7 +83,8 @@ pub use schar::{
     schar_get_ascii, schar_get_first_codepoint, schar_high, schar_len,
 };
 pub(crate) use schar::{
-    SCHAR_BUF_SIZE, SCharBuf, schar_bytes, schar_copy, schar_put_scratch, schar_text,
+    SCHAR_BUF_SIZE, SCharBuf, schar_bytes, schar_copy, schar_get_first_byte, schar_put_scratch,
+    schar_text,
 };
 
 pub(crate) static DEFAULT_GRID: GridCell = GridCell::new();

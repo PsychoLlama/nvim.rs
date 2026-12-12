@@ -267,7 +267,7 @@ pub fn schar_cells(sc: ScreenChar) -> c_int {
 }
 
 /// First raw UTF-8 byte of `sc`, NUL for the empty glyph.
-fn schar_get_first_byte(sc: ScreenChar) -> u8 {
+pub(crate) fn schar_get_first_byte(sc: ScreenChar) -> u8 {
     if schar_high(sc) {
         glyph_first_byte(schar_idx(sc))
     } else {

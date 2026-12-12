@@ -26,12 +26,13 @@ use std::ffi::CStr;
 use super::*;
 use crate::buffer::{do_autochdir, maketitle};
 use crate::drawscreen::state::REDRAW_TABLINE;
-use crate::drawscreen::{UPD_NOT_VALID, UPD_VALID, redraw_win_line};
+use crate::drawscreen::{
+    UPD_NOT_VALID, UPD_VALID, conceal_cursor_line, conceal_redraw_cursor_line,
+};
 use crate::ex_eval::aborting;
 use crate::ex_getln::text_or_buf_locked;
 use crate::file_search::do_autocmd_dirchanged;
 use crate::fileio::shorten_fnames;
-use crate::message::state::MSG_SCROLLED;
 use crate::mouse::setmouse;
 use crate::r#move::{changed_line_abv_curs, update_topline};
 use crate::normal::{reset_visual_and_resel, visual_active};
@@ -53,7 +54,6 @@ pub fn win_goto(window: Win) {
 
 /// Make `window` the current window and redraw what the move uncovers.
 pub(crate) fn goto_win(window: Win) {
-    let owp = Win::current();
     if text_or_buf_locked() {
         beep();
         return;
@@ -71,23 +71,6 @@ pub(crate) fn goto_win(window: Win) {
         return;
     };
     enter(window, true);
-
-    // Conceal cursor line in previous window, unconceal in current window.
-    if let Some(owp) = valid_win(owp.id())
-        && owp.wo_cole() > 0 as OptInt
-        && MSG_SCROLLED.get() == 0
-    {
-        redraw_winline(owp);
-    }
-    if Win::current().wo_cole() > 0 as OptInt && MSG_SCROLLED.get() == 0 {
-        redraw_winline(Win::current());
-    }
-}
-
-/// Redraw the line the cursor of `window` is on.
-fn redraw_winline(window: Win) {
-    let lnum = window.cursor().lnum();
-    redraw_win_line(window, lnum);
 }
 
 /// The tab page `win` is on, or null.
@@ -368,6 +351,20 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
     let cur = Win::current();
     if OptInt::from(cur.w_width()) < p_wiw() && cur.wo_wfw() == 0 && !cur.w_floating() {
         setwidth_win(number_as_int(p_wiw()), cur);
+    }
+
+    // Conceal the cursor line in the previous window, reveal it in the
+    // current one.
+    if !curwin_invalid
+        && let Some(prev) = current_prevwin()
+        && prev.wo_cole() > 0
+        && !conceal_cursor_line(prev)
+    {
+        conceal_redraw_cursor_line(prev);
+    }
+    let cur = Win::current();
+    if cur.wo_cole() > 0 && !conceal_cursor_line(cur) {
+        conceal_redraw_cursor_line(cur);
     }
 
     setmouse(); // in case jumped to/from help buffer

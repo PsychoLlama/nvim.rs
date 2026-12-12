@@ -733,7 +733,6 @@ impl WinLineVars {
             let vcol_before = self.vcol;
             window
                 .with_showbreak(|sbr| self.draw_col_buf(window, sbr, sbr.len(), attr, None, true));
-            self.showbreak_vcol = self.vcol;
 
             // As in `handle_breakindent`: move the highlighted area past
             // what was just drawn.

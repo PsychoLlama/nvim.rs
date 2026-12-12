@@ -28,7 +28,7 @@ use crate::mbyte::head_off;
 use crate::mouse::vcol_to_col;
 use crate::option::vars::p_ss;
 use crate::os::libc::int64_t;
-use crate::plines::getvcol;
+use crate::plines::getvcol_disp;
 use crate::semsg;
 use crate::types::{ColNr, LineNr, Pos, TypVal, VarNumber};
 use crate::winlayer::Win;
@@ -79,7 +79,12 @@ fn curs_columns_win(win: Win, may_scroll: bool) {
     }
 
     let extra = win.col_off();
-    win.set_w_wcol((win.w_virtcol() + extra).get());
+    let cursor_col = if win.w_cline_folded() {
+        win.w_virtcol()
+    } else {
+        cursor_disp_vcol(win)
+    };
+    win.set_w_wcol((cursor_col + extra).get());
     endcol += extra;
 
     // Now `w_wrow`, counting screen lines from `w_cline_row`.
@@ -176,7 +181,7 @@ fn curs_columns_win(win: Win, may_scroll: bool) {
         }
         win.set_w_skipcol(arith::skipcol_for_tall_line(
             win.w_skipcol(),
-            win.w_virtcol(),
+            cursor_col,
             so,
             width1,
             width2,
@@ -269,11 +274,17 @@ pub fn textpos2screenpos(win: Win, pos: &mut Pos, local: bool) -> (c_int, c_int,
                 + off;
         } else {
             debug_assert!(lnum == pos.lnum, "lnum == pos->lnum");
-            (scol, ccol, ecol) = getvcol(win, pos);
+            (scol, ccol, ecol) = getvcol_disp(win, pos);
+            // A character fully hidden by extmark-conceal ends where it
+            // starts.
+            ecol = ecol.max(scol);
 
-            // As in `validate_cursor_col()`.
-            let mut col = scol + off;
+            // As in `validate_cursor_col()`. The cursor's row: inline virtual
+            // text or a tab may start the character on a row above, or left
+            // of the window; then `col` is the row's first cell.
+            let mut col = ccol + off;
             let width = win.w_view_width() - off + win.col_off2();
+            let mut row_vcol = win.w_leftcol();
             // Long line wrapping, adjusting the row.
             if win.wo_wrap() != 0 && col >= ColNr::new(win.w_view_width()) && width > 0 {
                 let rowoff = if visible_row {
@@ -283,15 +294,17 @@ pub fn textpos2screenpos(win: Win, pos: &mut Pos, local: bool) -> (c_int, c_int,
                 };
                 col -= rowoff * width;
                 row += rowoff;
+                row_vcol += rowoff * width - win.col_off2();
             }
             col -= win.w_leftcol().get();
+            scol = scol.max(row_vcol);
 
             if col >= ColNr::ZERO
                 && col < ColNr::new(win.w_view_width())
                 && row >= 0
                 && row < win.w_view_height()
             {
-                coloff = col - scol
+                coloff = col - ccol
                     + if local {
                         0
                     } else {

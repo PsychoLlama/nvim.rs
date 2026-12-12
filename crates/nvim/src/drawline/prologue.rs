@@ -131,6 +131,15 @@ pub(crate) fn prepare_line(
         s.has_decor = true;
         s.extra_check = true;
     }
+    // 'linebreak' looks ahead over what the next word displays.
+    if window.wo_lbr() != 0
+        && col_rows == 0
+        && s.draw_text
+        && !s.has_foldtext
+        && line_has_extconceal(window, lnum)
+    {
+        conceal_spans_collect(window, (lnum - 1).get(), &mut s.lc.spans);
+    }
 
     // An empty range never starts; doing it once here saves testing for it
     // on every character.
@@ -194,6 +203,7 @@ impl LineSetup {
             bg_attr: 0,
             may_have_inline_virt: false,
             has_terminal: false,
+            lc: LineConceal::new(window, wlv.lnum, has_fold),
 
             line: HeldLine::take(),
             pos: 0,
@@ -279,8 +289,10 @@ impl LineSetup {
             // Blockwise: the columns were worked out for the whole
             // selection when it last moved.
             if self.lnum_in_visual_area {
-                wlv.inverted =
-                    Inversion::new(window.w_old_cursor_fcol(), window.w_old_cursor_lcol());
+                wlv.inverted = Inversion::new(
+                    vcol2disp_vcol(window, lnum, window.w_old_cursor_fcol()),
+                    vcol2disp_vcol(window, lnum, window.w_old_cursor_lcol()),
+                );
             }
         } else {
             if lnum > top.lnum && lnum <= bot.lnum {
@@ -289,7 +301,7 @@ impl LineSetup {
                 wlv.inverted = if sel.mode.is_line() {
                     Inversion::new(ColNr::ZERO, ColNr::MAX)
                 } else {
-                    let from = getvvcol(window, &mut top).0;
+                    let from = getvvcol_disp(window, &mut top).0;
                     // On an empty line, invert the one cell past its end.
                     let to = if gchar_pos(&top) == Codepoint::NUL {
                         from + 1
@@ -309,9 +321,9 @@ impl LineSetup {
                 } else {
                     let mut pos = bot;
                     let to = if P_SEL.first_byte() == b'e' {
-                        getvvcol(window, &mut pos).0
+                        getvvcol_disp(window, &mut pos).0
                     } else {
-                        getvvcol(window, &mut pos).2 + 1
+                        getvvcol_disp(window, &mut pos).2 + 1
                     };
                     wlv.inverted.set_to(to);
                 }
@@ -329,7 +341,7 @@ impl LineSetup {
         let lnum = wlv.lnum;
         let from = if lnum == Win::current().cursor().lnum() {
             let win = Win::current();
-            win.vcol_triple(win.cursor()).0
+            getvcol_disp(win, &mut win.cursor().get()).0
         } else {
             ColNr::ZERO
         };
@@ -339,7 +351,7 @@ impl LineSetup {
                 col: SEARCH_MATCH_ENDCOL.get(),
                 coladd: 0,
             };
-            getvcol(Win::current(), &mut pos).0
+            getvcol_disp(Win::current(), &mut pos).0
         } else {
             ColNr::MAX
         };
@@ -419,7 +431,8 @@ impl LineSetup {
         if self.cul_screenline {
             // Only the cursor's own screen row is highlighted, so the loop
             // needs that row's margins.
-            (self.left_curline_col, self.right_curline_col) = window.cursorline_margins();
+            (self.left_curline_col, self.right_curline_col) =
+                window.cursorline_margins(self.lc.cursor_vcol);
         } else {
             wlv.apply_cursorline_highlight(window);
         }
@@ -603,16 +616,30 @@ impl LineSetup {
     /// on screen, when the line is scrolled sideways or `w_skipcol` is set.
     fn skip_to_start_vcol(&mut self, wlv: &mut WinLineVars, window: Win, spv: &mut SpellVars) {
         let start_vcol = self.start_vcol;
-        let mut cs = CharSize { width: 0, head: 0 };
+        // A line drawn without text has nothing to conceal.
+        let spans = if window.wo_wrap() != 0
+            && self.line.byte(0) != b'\0'
+            && line_has_extconceal(window, wlv.lnum)
+        {
+            let spans = line_conceal_spans(window, wlv.lnum);
+            // The `_on_conceal` provider may have changed the line.
+            self.line.fill(window.buffer(), wlv.lnum);
+            spans
+        } else {
+            ConcealSpans::new()
+        };
+        let mut cs = CharSize::default();
         let line = self.line.with_nul();
-        let (mut csarg, cstype) = CharsizeArg::new(window, wlv.lnum, self.line.text());
+        let (mut csarg, cstype) =
+            CharsizeArg::new_extconceal(window, wlv.lnum, self.line.text(), &spans);
         csarg.max_head_vcol = start_vcol;
+        // Counts the hidden cells too, see `WinLineVars::extconceal_off`.
         let mut vcol = wlv.vcol;
         let mut at = self.pos;
         let mut prev_at = at;
         let mut ci = c_char_info(line, at);
         let mut multispace = (self.in_multispace, self.multispace_pos);
-        while vcol < ColNr::new(start_vcol) {
+        while vcol.get() - csarg.extconceal_off < start_vcol {
             cs = win_charsize(cstype, vcol.get(), at, ci.value, &mut csarg);
             vcol += cs.width;
             prev_at = at;
@@ -624,9 +651,12 @@ impl LineSetup {
                 multispace = window.track_multispace(line, self.leadcol, multispace, prev_at, at);
             }
         }
+        let hidden = csarg.extconceal_off;
         drop(csarg);
+        drop(spans);
         (self.in_multispace, self.multispace_pos) = multispace;
-        wlv.vcol = vcol;
+        wlv.vcol = vcol - hidden;
+        wlv.extconceal_off = hidden;
         self.pos = at;
 
         // The end of the line can be left of the first displayed column
@@ -646,7 +676,8 @@ impl LineSetup {
         // A character that is only partly on screen: stand on it, and skip
         // the cells of it that are not.
         if wlv.vcol > ColNr::new(start_vcol) {
-            wlv.vcol -= cs.width;
+            wlv.vcol -= cs.width - cs.hidden;
+            wlv.extconceal_off -= cs.hidden;
             self.pos = prev_at;
         }
         if start_vcol > wlv.vcol.get() {

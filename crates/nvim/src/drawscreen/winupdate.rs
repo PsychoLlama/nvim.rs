@@ -23,6 +23,7 @@ use crate::narrow::count_as_int;
 use crate::narrow::number_as_u16;
 use crate::normal::{VisualSelection, visual_selection};
 use crate::optionstr::OptString;
+use crate::plines::linetabsize_disp_eol;
 use crate::winlayer::Buf;
 use crate::winlayer::{self, Win};
 
@@ -179,6 +180,15 @@ pub(crate) fn win_update(window: Win) {
     window.init_search_hl();
 
     clamp_skipcol(window);
+    // On the cursor line `curs_columns()` places skipcol, also past the end;
+    // elsewhere it may now be past the topline's displayed size (after a
+    // conceal mark or 'conceallevel' change).
+    if window.w_skipcol() > ColNr::ZERO
+        && window.cursor().lnum() != window.w_topline()
+        && linetabsize_disp_eol(window, window.w_topline()) <= window.w_skipcol().get()
+    {
+        window.set_w_skipcol(ColNr::ZERO);
+    }
 
     let nrwidth_before = win.w_nrwidth();
     let nrwidth_new = if win.wo_nu() != 0
