@@ -9,7 +9,6 @@
 #![forbid(unsafe_code)]
 
 use crate::mbyte::Codepoint;
-use crate::r#move::WinValid;
 use crate::ops::{Op, OpType, adjust_cursor_eol};
 use crate::strings::has_key;
 use crate::types::Key;
@@ -590,11 +589,6 @@ fn reselect_scaled(cmd_arg: &mut CmdArg) {
         // there while 'curswant' is recomputed and comes back after.
         let lnum = Win::current().cursor().lnum();
         Win::current().cursor().set_lnum(visual_anchor().lnum);
-        // Measured with Visual on: a Tab under the anchor counts from its
-        // first column then, not its last as the cached column (taken in
-        // Normal mode, at this very position) says. Upstream reuses the
-        // cached one and selects a Tab's width too much.
-        Win::current().set_w_valid(Win::current().w_valid().without(WinValid::VIRTCOL));
         update_curswant_force();
         Win::current().set_w_curswant(ColNr::new(
             Win::current().w_curswant().get().wrapping_add(
