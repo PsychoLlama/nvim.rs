@@ -37,9 +37,9 @@ use crate::input::state::{GOT_INT, TYPEBUF_WAS_FILLED};
 use crate::input::{before_blocking, typebuf_changed};
 use crate::keycodes::ParseFlags;
 use crate::keycodes::{
-    K_SPECIAL, KE_EVENT, KE_FILLER, KE_LEFTMOUSE, KE_MIDDLEMOUSE, KE_MOUSEDOWN, KE_MOUSEMOVE,
-    KE_MOUSERIGHT, KE_RIGHTMOUSE, KE_RIGHTRELEASE, KE_X1MOUSE, KE_X2MOUSE, KE_X2RELEASE, KS_EXTRA,
-    KS_MODIFIER, KS_SPECIAL,
+    K_SPECIAL, KE_EVENT, KE_FILLER, KE_LEFTDRAG, KE_LEFTMOUSE, KE_MIDDLEDRAG, KE_MIDDLEMOUSE,
+    KE_MOUSEDOWN, KE_MOUSEMOVE, KE_MOUSERIGHT, KE_RIGHTDRAG, KE_RIGHTMOUSE, KE_RIGHTRELEASE,
+    KE_X1DRAG, KE_X1MOUSE, KE_X2DRAG, KE_X2MOUSE, KE_X2RELEASE, KS_EXTRA, KS_MODIFIER, KS_SPECIAL,
 };
 use crate::keycodes::{KsBytes, ModMask, translate_key};
 use crate::log::{LOGLVL_DBG, logmsg};
@@ -484,21 +484,37 @@ fn check_multiclick(code: c_int, grid: c_int, row: c_int, col: c_int) -> Option<
     let no_move =
         ORIG_MOUSE_GRID.get() == grid && ORIG_MOUSE_COL.get() == col && ORIG_MOUSE_ROW.get() == row;
 
-    if code == KE_MOUSEMOVE as c_int {
-        if no_move {
-            return None;
-        }
-    } else if [
-        KE_LEFTMOUSE,
-        KE_RIGHTMOUSE,
-        KE_MIDDLEMOUSE,
-        KE_X1MOUSE,
-        KE_X2MOUSE,
-    ]
-    .contains(&(code as u8))
-    {
-        // For a click event the run length is updated; a drag or a release
-        // keeps whatever the click before it established.
+    let byte = u8::try_from(code).ok();
+    let is_click = byte.is_some_and(|b| {
+        [
+            KE_LEFTMOUSE,
+            KE_RIGHTMOUSE,
+            KE_MIDDLEMOUSE,
+            KE_X1MOUSE,
+            KE_X2MOUSE,
+        ]
+        .contains(&b)
+    });
+    // A bare move is a drag without a click.
+    let is_drag = byte.is_some_and(|b| {
+        [
+            KE_LEFTDRAG,
+            KE_RIGHTDRAG,
+            KE_MIDDLEDRAG,
+            KE_X1DRAG,
+            KE_X2DRAG,
+            KE_MOUSEMOVE,
+        ]
+        .contains(&b)
+    });
+
+    // A drag that did not move is dropped, as gVim does.
+    if is_drag && no_move {
+        return None;
+    }
+
+    if is_click {
+        // For a click event the run length is updated.
         let mouse_time = os_hrtime();
         let timediff = mouse_time.wrapping_sub(ORIG_MOUSE_TIME.get());
         // 'mousetime' is in milliseconds, `os_hrtime` in nanoseconds.
@@ -514,6 +530,10 @@ fn check_multiclick(code: c_int, grid: c_int, row: c_int, col: c_int) -> Option<
         });
         ORIG_MOUSE_CODE.set(code);
         ORIG_MOUSE_TIME.set(mouse_time);
+    } else if !no_move {
+        // A drag or a release keeps the run length; but once the mouse has
+        // moved, the next click starts a new run.
+        ORIG_MOUSE_CODE.set(code);
     }
 
     ORIG_MOUSE_GRID.set(grid);
