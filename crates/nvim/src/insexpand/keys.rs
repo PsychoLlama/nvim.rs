@@ -190,6 +190,7 @@ pub(crate) fn ins_compl_restart() {
     cpt_sources().clear();
     COMPL_AUTOCOMPLETE.set(false);
     COMPL_FROM_NONKEYWORD.set(false);
+    COMPL_AUTOSTARTED.set(false);
     COMPL_NUM_BESTS.set(0);
 }
 
@@ -361,6 +362,7 @@ pub(crate) fn ins_compl_stop(c: Key, prev_mode: CtrlXMode, mut retval: bool) -> 
     }
     COMPL_AUTOCOMPLETE.set(false);
     COMPL_FROM_NONKEYWORD.set(false);
+    COMPL_AUTOSTARTED.set(false);
     COMPL_NUM_BESTS.set(0);
     COMPL_INS_END_COL.set(ColNr::ZERO);
 

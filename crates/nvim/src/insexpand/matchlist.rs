@@ -676,6 +676,7 @@ pub fn ins_compl_clear() {
     cpt_sources().clear();
     COMPL_AUTOCOMPLETE.set(false);
     COMPL_FROM_NONKEYWORD.set(false);
+    COMPL_AUTOSTARTED.set(false);
     COMPL_NUM_BESTS.set(0);
     set_vim_var_dict(Vv::CompletedItem, Some(tv_dict_alloc_lock(VarLock::Fixed)));
 }

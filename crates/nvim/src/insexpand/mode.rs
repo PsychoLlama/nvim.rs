@@ -647,6 +647,17 @@ pub fn ins_compl_enable_autocomplete() {
     COMPL_GET_LONGEST.set(false);
 }
 
+/// Vim is about to start a completion by itself, rather than because a key
+/// was typed to ask for one.
+pub(crate) fn ins_compl_arm_autostart() {
+    COMPL_AUTOSTART_PENDING.set(true);
+}
+
+/// Forget what the automatic trigger armed: another key was typed since.
+pub(crate) fn ins_compl_disarm_autostart() {
+    COMPL_AUTOSTART_PENDING.set(false);
+}
+
 /// `preinserted()`: is a previewed match currently in the buffer?
 pub fn f_preinserted(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     if ins_compl_preinsert_effect() {

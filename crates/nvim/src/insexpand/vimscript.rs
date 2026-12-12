@@ -352,6 +352,9 @@ pub(crate) fn fill_complete_info_dict(di: &mut Dict, m: MatchId, add_match: bool
 
 /// Fill `retdict` with whatever of `complete_info()` `what_list` asked for;
 /// no list asks for the default set.
+/// `complete_info()`'s `auto`: asked for by name only.
+const CI_WHAT_AUTO: c_int = 0x80;
+
 pub(crate) fn get_complete_info(what_list: Option<&List>, retdict: &mut Dict) {
     let mut numbuf = NumBuf::new();
     let add_nr =
@@ -359,7 +362,7 @@ pub(crate) fn get_complete_info(what_list: Option<&List>, retdict: &mut Dict) {
 
     let mut what_flag;
     if what_list.is_none() {
-        what_flag = CI_WHAT_ALL & !(CI_WHAT_MATCHES | CI_WHAT_COMPLETED);
+        what_flag = CI_WHAT_ALL & !(CI_WHAT_MATCHES | CI_WHAT_COMPLETED | CI_WHAT_AUTO);
     } else {
         what_flag = 0;
         for item in list_iter(what_list) {
@@ -372,6 +375,7 @@ pub(crate) fn get_complete_info(what_list: Option<&List>, retdict: &mut Dict) {
                 b"completed" => CI_WHAT_COMPLETED,
                 b"preinserted_text" => CI_WHAT_PREINSERTED_TEXT,
                 b"matches" => CI_WHAT_MATCHES,
+                b"auto" => CI_WHAT_AUTO,
                 _ => 0,
             };
         }
@@ -384,6 +388,10 @@ pub(crate) fn get_complete_info(what_list: Option<&List>, retdict: &mut Dict) {
 
     if ret.is_ok() && what_flag & CI_WHAT_PUM_VISIBLE != 0 {
         ret = add_nr(retdict, "pum_visible", VarNumber::from(pum_visible()));
+    }
+
+    if ret.is_ok() && what_flag & CI_WHAT_AUTO != 0 {
+        ret = add_nr(retdict, "auto", VarNumber::from(COMPL_AUTOSTARTED.get()));
     }
 
     if ret.is_ok() && what_flag & CI_WHAT_PREINSERTED_TEXT != 0 {

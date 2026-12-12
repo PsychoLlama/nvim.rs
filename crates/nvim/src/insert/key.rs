@@ -639,6 +639,7 @@ fn start_autocomplete(s: &mut InsertState) {
     let _ = update_screen();
     ui_flush();
     ins_compl_enable_autocomplete();
+    ins_compl_arm_autostart();
     insert_do_complete(s);
 }
 

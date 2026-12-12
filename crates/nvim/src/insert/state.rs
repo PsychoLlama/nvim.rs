@@ -404,6 +404,7 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
             s.c = before.map_or(Key::from_raw(-1), Key::from_code);
             if before.is_some_and(vim_isprintc) {
                 ins_compl_enable_autocomplete();
+                ins_compl_arm_autostart();
                 ins_compl_init_get_longest();
                 insert_do_complete(s);
                 insert_handle_key_post(s);
@@ -480,9 +481,11 @@ pub(crate) fn insert_execute(s: &mut InsertState, key: Key) -> Step {
     }
     s.c = key;
 
-    // Any key but a K_EVENT resets the CursorHold timer.
+    // Any key but a K_EVENT resets the CursorHold timer, and forgets an
+    // automatic completion start the previous key armed.
     if key != SpecialKey::Event {
         DID_CURSORHOLD.set(true);
+        ins_compl_disarm_autostart();
     }
 
     if compl_takes_key(s) {

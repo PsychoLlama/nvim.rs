@@ -797,6 +797,10 @@ state_record! {
     COMPL_CURR_BUF: Option<BufId> = None;
     /// The completion is `'autocomplete'`'s.
     COMPL_AUTOCOMPLETE: bool = false;
+    /// Vim started this completion by itself (`complete_info()`'s `auto`).
+    COMPL_AUTOSTARTED: bool = false;
+    /// The automatic trigger armed the next start.
+    COMPL_AUTOSTART_PENDING: bool = false;
     /// The time budget of one `'complete'` source.
     COMPL_TIMEOUT_MS: uint64_t = COMPL_INITIAL_TIMEOUT_MS.cast_unsigned();
     /// The current source ran out of time.

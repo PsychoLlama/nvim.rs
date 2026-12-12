@@ -593,6 +593,9 @@ pub fn ins_complete(c: Key, enable_pum: bool) -> Result<(), Failed> {
     let insert_match = ins_compl_use_match(c);
 
     if !COMPL_STARTED.get() {
+        // Only what the automatic trigger armed counts as started by Vim.
+        COMPL_AUTOSTARTED.set(COMPL_AUTOSTART_PENDING.get());
+        COMPL_AUTOSTART_PENDING.set(false);
         ins_compl_start()?;
     } else if insert_match && stop_arrow().is_err() {
         return Err(Failed);
