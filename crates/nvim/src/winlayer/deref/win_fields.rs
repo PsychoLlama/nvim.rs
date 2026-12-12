@@ -90,6 +90,7 @@ slot_fields! {
         w_virtcol, set_w_virtcol: ColNr;
         w_wrow, set_w_wrow: c_int;
         w_wcol, set_w_wcol: c_int;
+        w_wcol_conceal_off, set_w_wcol_conceal_off: c_int;
         w_botline, set_w_botline: LineNr;
         w_empty_rows, set_w_empty_rows: c_int;
         w_filler_rows, set_w_filler_rows: c_int;

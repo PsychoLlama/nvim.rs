@@ -15,7 +15,8 @@ use crate::charset::{ptr2cells_at, strsize, transstr_owned};
 use crate::cmdexpand::{cmdline_compl_is_fuzzy, cmdline_compl_pattern};
 use crate::drawscreen::state::{CMDLINE_ROW, REDRAWING_DISABLED};
 use crate::drawscreen::{
-    UPD_NOT_VALID, UPD_SOME_VALID, redraw_later, setcursor_mayforce, update_screen,
+    UPD_NOT_VALID, UPD_SOME_VALID, conceal_cursor_line, redraw_later, setcursor_mayforce,
+    update_screen,
 };
 use crate::ex_cmds::{do_ecmd, prepare_tagpreview};
 use crate::fuzzy::fuzzy_match_str_with_pos;
@@ -229,10 +230,17 @@ fn pum_compute_anchor(cmd_startcol: c_int) -> PumAnchor {
     } else {
         // The start of the completed word.
         win_row = win.w_wrow();
+        let mut wcol = win.w_wcol();
+        // `w_wcol` does not account for text concealed before the cursor:
+        // shift by the offset `win_line` recorded for the cursor line so the
+        // menu lines up with the visible text.
+        if win.wo_cole() > 0 && conceal_cursor_line(win) {
+            wcol = (wcol - win.w_wcol_conceal_off()).max(0);
+        }
         cursor_col = if PUM_RL.get() {
-            win.w_view_width() - win.w_wcol() - 1
+            win.w_view_width() - wcol - 1
         } else {
-            win.w_wcol()
+            wcol
         };
     }
 

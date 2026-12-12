@@ -188,6 +188,7 @@ fn zeroed_window() -> Win {
             w_virtcol: ColNr::ZERO,
             w_wrow: 0,
             w_wcol: 0,
+            w_wcol_conceal_off: 0,
             w_botline: LineNr::ZERO,
             w_empty_rows: 0,
             w_filler_rows: 0,

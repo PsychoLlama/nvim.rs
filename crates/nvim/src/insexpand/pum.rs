@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::autocmd::fire_autocmds;
+use crate::drawscreen::{conceal_cursor_line, redraw_win_line};
 use crate::formatted;
 use crate::guard::{Allow, Lock};
 use crate::memline::Lines;
@@ -498,6 +499,15 @@ pub fn ins_compl_show_pum() {
     COMPL_SELECTED_ITEM.set(cur);
     pum_display(compl_match_array().rows(), cur, array_changed, 0);
     Win::current().cursor().set_col(col);
+
+    // The cursor was moved to `COMPL_COL` above to place the menu, so the
+    // screen update left `w_wcol` conceal-corrected for that column rather
+    // than for the real cursor. Redraw the cursor line so the caret lands
+    // right when the cursor line has concealed text.
+    let win = Win::current();
+    if win.wo_cole() > 0 && conceal_cursor_line(win) {
+        redraw_win_line(win, win.cursor().lnum());
+    }
 
     if COMPL_STARTED.get() && COMPL_CURR_MATCH.get() != COMPL_SHOWN_MATCH.get() {
         COMPL_CURR_MATCH.set(COMPL_SHOWN_MATCH.get());

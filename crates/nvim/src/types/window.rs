@@ -203,6 +203,9 @@ pub struct Window {
     pub w_virtcol: ColNr,
     pub w_wrow: ::core::ffi::c_int,
     pub w_wcol: ::core::ffi::c_int,
+    /// Screen cells concealed before `w_wcol` on the cursor's screen line,
+    /// set by `win_line`, so the popup menu lines up with the visible text.
+    pub w_wcol_conceal_off: ::core::ffi::c_int,
     pub w_botline: LineNr,
     pub w_empty_rows: ::core::ffi::c_int,
     pub w_filler_rows: ::core::ffi::c_int,

@@ -620,6 +620,10 @@ impl Cells {
             return;
         }
         window.set_w_wcol(wlv.col - wlv.boguscols);
+        // Screen cells concealed before the cursor on this screen line, so
+        // `pum_display` can line the menu up with the visible text;
+        // `skip_cells` is the concealed cell at the cursor not yet counted.
+        window.set_w_wcol_conceal_off(wlv.vcol_off_co + skip_cells);
         if wlv.vcol + skip_cells < cursor_vcol {
             // Cursor beyond the end of the line with 'virtualedit'.
             window.set_w_wcol(window.w_wcol() + (cursor_vcol - wlv.vcol - skip_cells));

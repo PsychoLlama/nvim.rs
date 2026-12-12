@@ -358,7 +358,6 @@ pub fn nvim_win_text_height(
     if opts.end_row.is_none() {
         // With no 'end_row' the answer covers the whole buffer, so the virtual
         // lines below its last line count too.
-        //
         let end_fill = int64_t::from(win_get_fill(w, line_count + 1));
         fill += end_fill;
         all += end_fill;
