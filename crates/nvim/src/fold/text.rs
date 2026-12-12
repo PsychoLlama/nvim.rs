@@ -94,7 +94,7 @@ pub(crate) fn get_foldtext(
                     // A list of `[text, hl]` chunks: the caller draws them,
                     // and the text is empty.
                     let chunks = obj.into_array().expect("the tag says Array");
-                    if let Ok(parsed) = parse_virt_text(&chunks, None) {
+                    if let Ok(parsed) = parse_virt_text(&chunks, None, false) {
                         buf[0] = 0;
                         answer = Some(FoldText::Chunks(parsed));
                     }

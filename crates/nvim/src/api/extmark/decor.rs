@@ -116,15 +116,17 @@ pub fn nvim__buf_set_conceal_provider(buf: BufferHandle, enabled: Boolean) -> Re
 /// The `[[text, hl], ..]` chunk array every virtual-text entry point decodes.
 ///
 /// `width` takes the total display width of the chunks, for the callers that
-/// need it to lay the text out.
+/// need it to lay the text out. With `untab` a tab is shown as `^I` like any
+/// other control character, as a float's title and footer want (70cfeabe23).
 pub fn parse_virt_text(
     chunks: &Array,
     width: Option<&mut ::core::ffi::c_int>,
+    untab: bool,
 ) -> Result<VirtText, Error> {
     let mut virt_text = VirtText::new();
     let mut cells = 0;
     for chunk in chunks.iter() {
-        push_chunk(chunk, &mut virt_text, &mut cells)?;
+        push_chunk(chunk, &mut virt_text, &mut cells, untab)?;
     }
     if let Some(width) = width {
         *width = cells;
@@ -137,6 +139,7 @@ fn push_chunk(
     chunk: &Object,
     into: &mut VirtText,
     cells: &mut ::core::ffi::c_int,
+    untab: bool,
 ) -> Result<(), Error> {
     let Some(chunk) = chunk.as_array() else {
         let want = api_typename(OBJECT_TYPE_ARRAY);
@@ -168,7 +171,7 @@ fn push_chunk(
             None => hl_id = object_to_hl_id(hl, what)?,
         }
     }
-    let text = printable_text(str.as_bytes());
+    let text = printable_text(str.as_bytes(), untab);
     *cells += len_as_int(c_string_cells(text.to_bytes()));
     into.push(VirtTextChunk {
         text: Some(text),
@@ -178,9 +181,9 @@ fn push_chunk(
 }
 
 /// `bytes` made printable for the screen, up to the first NUL as upstream's
-/// `transstr` of the C string reads it.
-pub(crate) fn printable_text(bytes: &[u8]) -> ::std::ffi::CString {
-    let shown = transstr_owned(crate::cstr::until_nul(bytes), false);
+/// `transstr` of the C string reads it; `untab` shows a tab as `^I` too.
+pub(crate) fn printable_text(bytes: &[u8], untab: bool) -> ::std::ffi::CString {
+    let shown = transstr_owned(crate::cstr::until_nul(bytes), untab);
     ::std::ffi::CString::from_vec_with_nul(shown.into_vec())
         .expect("transstr writes no NUL before its terminator")
 }

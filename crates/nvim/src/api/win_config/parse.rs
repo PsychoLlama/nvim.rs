@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::api::extmark::printable_text;
 use crate::api::private::validate::{Bad, err_conflict, err_expected, err_invalid, err_required};
 use crate::narrow::{len_as_int, number_as_int, number_as_lnum};
 use crate::os::cshim::cstr_ncasecmp;
@@ -203,14 +204,21 @@ fn set_border_text(
             chunks: None,
             width: None,
         },
-        Object::String(string) => BorderText {
-            present: true,
-            chunks: Some(one_chunk(string)),
-            width: Some(len_as_int(c_string_cells(string.as_bytes()))),
-        },
+        Object::String(string) => {
+            let chunk = one_chunk(string);
+            let cells = chunk[0]
+                .text
+                .as_ref()
+                .map_or(0, |text| c_string_cells(text.to_bytes()));
+            BorderText {
+                present: true,
+                chunks: Some(chunk),
+                width: Some(len_as_int(cells)),
+            }
+        }
         Object::Array(array) => {
             let mut cells = 0;
-            let chunks = parse_virt_text(array, Some(&mut cells))?;
+            let chunks = parse_virt_text(array, Some(&mut cells), true)?;
             BorderText {
                 present: true,
                 chunks: Some(chunks),
@@ -230,11 +238,11 @@ fn set_border_text(
     Ok(())
 }
 
-/// One border text holding `string` and no highlight of its own.
+/// One border text holding `string`, made printable (a tab shows as `^I`,
+/// 70cfeabe23), and no highlight of its own.
 fn one_chunk(string: &ApiString) -> VirtText {
-    let text = crate::cstr::until_nul(string.as_bytes());
     vec![VirtTextChunk {
-        text: Some(::std::ffi::CString::new(text).expect("cut at the first NUL")),
+        text: Some(printable_text(string.as_bytes(), true)),
         hl_id: -1,
     }]
 }

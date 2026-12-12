@@ -146,7 +146,7 @@ impl Decoration {
     fn virtual_text(&mut self, opts: &Opts) -> Result<(), Error> {
         if let Some(given) = opts.virt_text.as_ref() {
             let mut width = 0;
-            let text = parse_virt_text(given, Some(&mut width))?;
+            let text = parse_virt_text(given, Some(&mut width), false)?;
             self.virt_text.width = width;
             *self.virt_text.data.text_mut() = text;
         }
@@ -215,7 +215,7 @@ impl Decoration {
                     return Err(err_expected(c"virt_text_line", want, Some(got)));
                 };
                 let line = VirtLine {
-                    line: parse_virt_text(chunks, None)?,
+                    line: parse_virt_text(chunks, None, false)?,
                     flags,
                     overflow,
                 };

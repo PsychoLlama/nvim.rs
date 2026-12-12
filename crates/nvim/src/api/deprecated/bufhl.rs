@@ -128,7 +128,7 @@ pub fn nvim_buf_set_virtual_text(
     }
     let ns_id = src2ns(&mut src_id);
     let mut width: ::core::ffi::c_int = 0;
-    let virt_text: VirtText = parse_virt_text(&chunks, Some(&mut width))?;
+    let virt_text: VirtText = parse_virt_text(&chunks, Some(&mut width), false)?;
 
     let lnum = number_as_int(line);
     if let Some(existing) = decor_find_virttext(buf, lnum, uint64_t::from(ns_id)) {
