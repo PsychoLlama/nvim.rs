@@ -125,10 +125,6 @@ fn u_forget_header(buffer: Buf, link: UndoLink) {
 /// followed by an edit), and the newest header with it when no entry is
 /// left, restoring the redo branch it displaced. Undoing the entry would
 /// only have put identical lines back.
-#[expect(
-    dead_code,
-    reason = "the multicursor insert commit drops an unchanged session's step"
-)]
 pub(crate) fn u_forget_unchanged(buffer: Buf) {
     let link = buffer.b_u_newhead();
     if buffer.has_header(buffer.b_u_curhead()) {

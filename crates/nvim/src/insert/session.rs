@@ -125,13 +125,6 @@ state_record! {
     pub(crate) REVINS_SCOL: c_int = 0;
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the save and restore around a nested insert session"
-    )
-)]
 impl InsState {
     /// The whole session, to put back with [`restore`](Self::restore).
     pub(crate) fn snapshot() -> Self {

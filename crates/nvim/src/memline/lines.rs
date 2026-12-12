@@ -373,6 +373,36 @@ pub fn ml_get_buf_len(buffer: Buf, lnum: LineNr) -> ColNr {
     (buffer.ml().cached_len() - 1).max(ColNr::ZERO)
 }
 
+/// The text of `buffer` from `start` to `end` (end-exclusive, multiline,
+/// lines joined by NL). Columns past a line's end are clamped to it.
+pub(crate) fn ml_region_text(buffer: Buf, start: Pos, end: Pos) -> Vec<u8> {
+    let mut text = Vec::new();
+    let mut lines = Lines::in_buffer(buffer);
+    let mut lnum = start.lnum;
+    while lnum <= end.lnum {
+        let line = lines.line(lnum);
+        let len = line.len();
+        let clamp = |col: ColNr| usize::try_from(col).unwrap_or(0).min(len);
+        let from = if lnum == start.lnum {
+            clamp(start.col)
+        } else {
+            0
+        };
+        let to = if lnum == end.lnum {
+            clamp(end.col)
+        } else {
+            len
+        };
+        text.extend_from_slice(&line[from..to.max(from)]);
+        drop(line);
+        if lnum < end.lnum {
+            text.push(b'\n');
+        }
+        lnum += 1;
+    }
+    text
+}
+
 /// The codepoint at `pos`, which must either be valid or have `col` set to
 /// `MAXCOL`.
 ///

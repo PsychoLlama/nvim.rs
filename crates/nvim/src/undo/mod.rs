@@ -97,6 +97,7 @@ pub(crate) use error::{Corruption, UndoError, UndoFileError};
 use crate::winlayer::{Buf, buffers};
 use tree::*;
 
+pub(crate) use apply::u_forget_unchanged;
 pub use apply::{u_redo, u_undo, u_undo_and_forget, undo_time};
 pub(crate) use bufinfo::BufInfo;
 pub use eval::{ex_undolist, f_undofile, f_undotree, u_force_get_undo_header};

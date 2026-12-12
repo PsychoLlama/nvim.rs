@@ -125,7 +125,7 @@ fn atom_from_frame(cmd_arg: &CmdArg, idx: usize) -> CmdAtom {
 /// atom and its own atom then lands in the composite (`,v` + `d`). Depth
 /// would invert `v@q`, where the `@q` composite opened last yet collects
 /// nothing.
-pub(super) fn atom_push_raw(cascade: bool, mut atom: CmdAtom) {
+pub(crate) fn atom_push_raw(cascade: bool, mut atom: CmdAtom) {
     debug_assert!(atom.keys.is_some(), "a pushed atom has keys");
     if atom.origin.is_set() {
         // From the atom's own baseline.

@@ -33,7 +33,7 @@ mod insert;
 mod keyclass;
 mod visual;
 
-pub(crate) use self::capture::atom_capture_op;
+pub(crate) use self::capture::{atom_capture_op, atom_push_raw};
 pub(crate) use self::composite::{
     atom_composite_abort, atom_composite_active, atom_composite_queued, atom_lhs_replay_queue,
     atom_macro_start, atom_map_start, atom_queue_clear, atom_queue_has_edit, atom_queue_is_empty,
@@ -45,6 +45,7 @@ pub(crate) use self::frame::{
     atom_payload_start, atom_redo_cancel, atom_redo_prepped, atom_typed_add, atom_typed_del,
 };
 pub(crate) use self::insert::{VisualIns, atom_ins_end, atom_ins_opaque_end, atom_ins_start};
+pub(crate) use self::keyclass::{KeyClass, atom_key_class};
 pub(crate) use self::visual::{atom_visual_end, atom_visual_redoable, atom_visual_reset};
 
 use self::composite::Composite;

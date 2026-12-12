@@ -64,6 +64,8 @@ struct McState {
     /// The primary's current insert span deleted a line break (`<BS>` or
     /// `CTRL-U` at column 0).
     ins_joined: bool,
+    /// The insert cascade.
+    span: insert::InsSpan,
 }
 
 static MC: GlobalCell<McState> = GlobalCell::new(McState {
@@ -72,6 +74,7 @@ static MC: GlobalCell<McState> = GlobalCell::new(McState {
     start_ctx: None,
     cascading: false,
     ins_joined: false,
+    span: insert::InsSpan::EMPTY,
 });
 
 /// Set `v:cascading`.
