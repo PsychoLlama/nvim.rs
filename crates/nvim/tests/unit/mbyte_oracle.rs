@@ -97,8 +97,11 @@ fn until_nul(text: &[u8]) -> &[u8] {
 /// length-taking packer (`utfc_ptrlen2schar`) folded in too; that packer's
 /// last caller went, and with it the packer. This value was recorded from
 /// the pointer forms with only that packer's lines taken out, and the twins
-/// reproduce it.
-const DRAWING_WALK: u64 = 0xad76c89878a519dd;
+/// reproduce it. It was `0xad76c89878a519dd` until upstream's cluster fixes
+/// (85a3069260, 58e860e65d): an undecodable byte now breaks the cluster
+/// before it, and a consonant after a virama is no sure cluster start
+/// walking backwards. Nothing else moves it (checked on the commit before).
+const DRAWING_WALK: u64 = 0x09a450b74276df1d;
 
 /// The lengths a bounded reader is asked about at offset `at` of `text`:
 /// nothing, the first few bytes, and everything left.

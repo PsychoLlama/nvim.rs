@@ -67,14 +67,14 @@ fn place_list_unplace_and_jump_by_command() {
     ] {
         fx.check_error(cmd, err);
     }
-    fx.check_output("sign place", "\n--- Signs ---\nSigns for [NULL]:\n    line=1  id=3  name=Sc  priority=30\n    line=1  id=2  name=Sb  priority=20\n    line=1  id=1  name=Sa  priority=10\n    line=2  id=14  name=Sa  priority=10\n    line=2  id=7  name=Sa  priority=10");
-    fx.check_output("sign place group=G1", "\n--- Signs ---\nSigns for [NULL]:\n    line=3  id=4  group=G1  name=Sa  priority=10\n    line=5  id=6  group=G1  name=Sc  priority=10");
-    fx.check_output("sign place group=*", "\n--- Signs ---\nSigns for [NULL]:\n    line=1  id=3  name=Sc  priority=30\n    line=1  id=2  name=Sb  priority=20\n    line=1  id=1  name=Sa  priority=10\n    line=2  id=14  name=Sa  priority=10\n    line=2  id=7  name=Sa  priority=10\n    line=3  id=4  group=G1  name=Sa  priority=10\n    line=3  id=5  group=G2  name=Sb  priority=5\n    line=5  id=6  group=G1  name=Sc  priority=10");
+    fx.check_output("sign place", "\n--- Signs ---\nSigns for Untitled:\n    line=1  id=3  name=Sc  priority=30\n    line=1  id=2  name=Sb  priority=20\n    line=1  id=1  name=Sa  priority=10\n    line=2  id=14  name=Sa  priority=10\n    line=2  id=7  name=Sa  priority=10");
+    fx.check_output("sign place group=G1", "\n--- Signs ---\nSigns for Untitled:\n    line=3  id=4  group=G1  name=Sa  priority=10\n    line=5  id=6  group=G1  name=Sc  priority=10");
+    fx.check_output("sign place group=*", "\n--- Signs ---\nSigns for Untitled:\n    line=1  id=3  name=Sc  priority=30\n    line=1  id=2  name=Sb  priority=20\n    line=1  id=1  name=Sa  priority=10\n    line=2  id=14  name=Sa  priority=10\n    line=2  id=7  name=Sa  priority=10\n    line=3  id=4  group=G1  name=Sa  priority=10\n    line=3  id=5  group=G2  name=Sb  priority=5\n    line=5  id=6  group=G1  name=Sc  priority=10");
     fx.check_output(
         "sign place group=Nope",
-        "\n--- Signs ---\nSigns for [NULL]:",
+        "\n--- Signs ---\nSigns for Untitled:",
     );
-    fx.check_output("sign place buffer=1", "\n--- Signs ---\nSigns for [NULL]:\n    line=1  id=3  name=Sc  priority=30\n    line=1  id=2  name=Sb  priority=20\n    line=1  id=1  name=Sa  priority=10\n    line=2  id=14  name=Sa  priority=10\n    line=2  id=7  name=Sa  priority=10");
+    fx.check_output("sign place buffer=1", "\n--- Signs ---\nSigns for Untitled:\n    line=1  id=3  name=Sc  priority=30\n    line=1  id=2  name=Sb  priority=20\n    line=1  id=1  name=Sa  priority=10\n    line=2  id=14  name=Sa  priority=10\n    line=2  id=7  name=Sa  priority=10");
     fx.check("sign_getplaced(1, {'group': '*'})", "[{'signs': [{'lnum': 1, 'id': 3, 'name': 'Sc', 'priority': 30, 'group': ''}, {'lnum': 1, 'id': 2, 'name': 'Sb', 'priority': 20, 'group': ''}, {'lnum': 1, 'id': 1, 'name': 'Sa', 'priority': 10, 'group': ''}, {'lnum': 2, 'id': 14, 'name': 'Sa', 'priority': 10, 'group': ''}, {'lnum': 2, 'id': 7, 'name': 'Sa', 'priority': 10, 'group': ''}, {'lnum': 3, 'id': 4, 'name': 'Sa', 'priority': 10, 'group': 'G1'}, {'lnum': 3, 'id': 5, 'name': 'Sb', 'priority': 5, 'group': 'G2'}, {'lnum': 5, 'id': 6, 'name': 'Sc', 'priority': 10, 'group': 'G1'}], 'bufnr': 1}]");
     for (cmd, err) in [
         ("sign jump 4 group=G1", "none"),
@@ -178,7 +178,7 @@ fn placements_follow_redefinition() {
     fx.check(details, "[{'sign_name': 'Sa', 'invalidate': v:true, 'cursorline_hl_group': 'Search', 'priority': 10, 'line_hl_group': 'Visual', 'sign_text': 'é ', 'right_gravity': v:true, 'sign_hl_group': 'Search', 'undo_restore': v:false}, {'sign_name': 'Sa', 'invalidate': v:true, 'cursorline_hl_group': 'Search', 'priority': 10, 'line_hl_group': 'Visual', 'sign_text': 'é ', 'right_gravity': v:true, 'sign_hl_group': 'Search', 'undo_restore': v:false}, {'priority': 4096, 'sign_text': '\\x', 'right_gravity': v:true, 'sign_hl_group': 'Error'}]");
     fx.check("sign_getplaced(1, {'group': '*'})", "[{'signs': [{'lnum': 1, 'id': 1, 'name': 'Sa', 'priority': 10, 'group': ''}, {'lnum': 2, 'id': 2, 'name': 'Sa', 'priority': 10, 'group': 'G1'}, {'lnum': 3, 'id': 1, 'name': '', 'priority': 4096, 'group': 'ext'}], 'bufnr': 1}]");
     fx.run("sign undefine Sa");
-    fx.check_output("sign place group=*", "\n--- Signs ---\nSigns for [NULL]:\n    line=1  id=1  name=[Deleted]  priority=10\n    line=2  id=2  group=G1  name=[Deleted]  priority=10\n    line=3  id=1  group=ext  priority=4096");
+    fx.check_output("sign place group=*", "\n--- Signs ---\nSigns for Untitled:\n    line=1  id=1  name=[Deleted]  priority=10\n    line=2  id=2  group=G1  name=[Deleted]  priority=10\n    line=3  id=1  group=ext  priority=4096");
     fx.check("sign_getplaced(1, {'group': '*'})", "[{'signs': [{'lnum': 1, 'id': 1, 'name': '[Deleted]', 'priority': 10, 'group': ''}, {'lnum': 2, 'id': 2, 'name': '[Deleted]', 'priority': 10, 'group': 'G1'}, {'lnum': 3, 'id': 1, 'name': '', 'priority': 4096, 'group': 'ext'}], 'bufnr': 1}]");
     fx.check_error(
         "call nvim_buf_set_extmark(0, nvim_create_namespace('ext'), 0, 0, {'sign_text': 'abc'})",

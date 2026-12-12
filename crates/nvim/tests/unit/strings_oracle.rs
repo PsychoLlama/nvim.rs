@@ -205,5 +205,8 @@ fn string_builtins() {
     ] {
         d.bytes(probe.eval(e).as_bytes());
     }
-    assert_eq!(d.value(), 0xa0a92d93fbc62791, "builtins");
+    // Was 0xa0a92d93fbc62791 before upstream's cluster fixes (85a3069260,
+    // 58e860e65d: an undecodable byte breaks the cluster before it) and
+    // `strwidth()` counting such a byte as one cell (957d18d821).
+    assert_eq!(d.value(), 0xf70fc62d08e14754, "builtins");
 }
