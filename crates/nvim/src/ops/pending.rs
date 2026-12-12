@@ -474,6 +474,9 @@ fn run_operator(
                 restore_lbr(lbr_saved != 0);
                 // `zy` yanks without the trailing white space.
                 op.edit().excl_tr_ws = cmd_arg.cmdchar.is('z');
+                if op.read().restore_cursor {
+                    Win::current().set_w_cursor(op.read().cursor_start);
+                }
                 // A copy: TextYankPost runs user code.
                 let arg = OpArg::clone(&op.read());
                 op_yank(&arg, !gui_yank);

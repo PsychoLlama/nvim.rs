@@ -124,6 +124,8 @@ pub struct OpArg {
     pub start: Pos,
     pub end: Pos,
     pub cursor_start: Pos,
+    /// Put the cursor back at `cursor_start` before a yank (`yal`).
+    pub restore_cursor: bool,
     pub line_count: i32,
     pub empty: bool,
     pub is_visual: bool,
@@ -163,6 +165,7 @@ impl OpArg {
             col: ColNr::ZERO,
             coladd: 0,
         },
+        restore_cursor: false,
         line_count: 0,
         empty: false,
         is_visual: false,

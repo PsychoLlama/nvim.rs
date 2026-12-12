@@ -41,7 +41,8 @@ use crate::pos::{equalpos, lt};
 use crate::state::mode::{FINISH_OP, MOTION_FORCE};
 use crate::state::{may_trigger_modechanged, virtual_active};
 use crate::textobject::{
-    current_block, current_par, current_quote, current_sent, current_tagblock, current_word,
+    current_block, current_line, current_par, current_quote, current_sent, current_tagblock,
+    current_word,
 };
 use crate::types::{ColNr, LineNr, Pos};
 use core::ffi::c_int;
@@ -858,6 +859,8 @@ pub(crate) fn nv_object(cmd_arg: &mut CmdArg) {
             op.on_copy(|op| current_tagblock(op, n, include).is_ok())
         }
         b'p' => op.on_copy(|op| current_par(op, n, include, b'p').is_ok()),
+        // `il`: the inner line; `al`: all lines.
+        b'l' => op.on_copy(|op| current_line(op, include).is_ok()),
         b's' => op.on_copy(|op| current_sent(op, n, include).is_ok()),
         b'"' | b'\'' | b'`' => {
             let quote = cmd_arg.nchar;

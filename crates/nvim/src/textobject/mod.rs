@@ -7,6 +7,7 @@
 //! | file | objects | motions |
 //! | --- | --- | --- |
 //! | `word` | `iw` `aw` `iW` `aW` | `w` `W` `b` `B` `e` `E` `ge` `gE` |
+//! | `line` | `il` `al` | -- |
 //! | `sent` | `is` `as` | `(` `)` |
 //! | `para` | `ip` `ap` | `{` `}` `[[` `]]` `[]` `][` |
 //! | `pair` | `i(` `a{` ... `it` `at` | -- |
@@ -23,12 +24,14 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+mod line;
 mod pair;
 mod para;
 mod quote;
 mod sent;
 mod word;
 
+pub(crate) use self::line::*;
 pub(crate) use self::pair::*;
 pub use self::para::*;
 pub(crate) use self::quote::*;

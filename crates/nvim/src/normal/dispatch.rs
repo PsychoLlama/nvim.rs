@@ -736,6 +736,7 @@ pub(crate) fn clear_op(op: Op) {
     op.edit().regname = RegName::UNNAMED;
     op.edit().motion_force = Key::NUL;
     op.edit().use_reg_one = false;
+    op.edit().restore_cursor = false;
     MOTION_FORCE.set(Key::NUL);
 }
 
