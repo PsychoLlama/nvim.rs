@@ -785,7 +785,9 @@ pub(crate) fn nv_put_opt(cmd_arg: &mut CmdArg, fix_indent: bool) {
 /// selection, "swap to the other corner".
 pub(crate) fn nv_open(cmd_arg: &mut CmdArg) {
     if cmd_arg.op().op_type() == OpType::Delete && cmd_arg.cmdchar.is('o') {
-        // `do` is `:diffget`, not "delete, then open".
+        // `do` is `:diffget`, not "delete, then open". The atom, and `.`,
+        // for it.
+        atom_capture_op(cmd_arg.op(), cmd_arg, false);
         clear_op(cmd_arg.op());
         debug_assert!(cmd_arg.opcount >= 0);
         nv_diffgetput(false, usize::try_from(cmd_arg.opcount).unwrap_or(0));
