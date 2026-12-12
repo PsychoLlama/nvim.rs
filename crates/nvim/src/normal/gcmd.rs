@@ -17,6 +17,7 @@ use crate::ex_cmds::describe_cursor_char;
 use crate::ex_docmd::{do_cmdline_cmd, do_sleep};
 use crate::fold::has_any_folding;
 use crate::input::state::{MOD_MASK, REG_EXECUTING, REG_RECORDING};
+use crate::input::stuff_readbuf_char;
 use crate::insert::{BeginlineOpts, beginline, cursor_down, cursor_up, oneleft, oneright};
 use crate::lua::executor::{LuaRetMode, nlua_exec_cstr};
 use crate::mbyte::{cells_at, show_utf8, utf_find_illegal};
@@ -25,6 +26,7 @@ use crate::message::emsg;
 use crate::message::show_sb_text;
 use crate::mouse::do_mouse;
 use crate::normal::VISUAL_RESELECT;
+use crate::normal::exec_stuffed;
 use crate::normal::{
     adjust_for_sel, check_clear_op, check_clear_op_quit, clear_op_beep, invoke_edit, nv_addsub,
     nv_edit, nv_gd, nv_gomark, nv_goto, nv_gotofile, nv_gv_cmd, nv_ident, nv_join, nv_operator,
@@ -252,16 +254,18 @@ fn nv_g_key(cmd_arg: &mut CmdArg, nchar: Key) -> bool {
         Some(SpecialKey::Up) => nv_g_screen_line(cmd_arg, BACKWARD as c_int),
         Some(SpecialKey::Home | SpecialKey::Khome) => nv_g_home_m_cmd(cmd_arg),
         Some(SpecialKey::End | SpecialKey::Kend) => nv_g_dollar_cmd(cmd_arg),
-        // A mouse click after `g` acts as the CTRL-modified click.
-        // BRINGUP-STUB(m): upstream gives `g<LeftMouse>` an arm of its own
-        // (the click, then CTRL-] run through `exec_stuffed`), because a
-        // CTRL-click toggles a cursor there; until it does here, the
-        // CTRL-click still jumps to the tag, and runs its CTRL-] itself.
+        // `g<LeftMouse>`: jump to the clicked tag, like CTRL-].
+        Some(SpecialKey::Leftmouse) => {
+            if do_mouse(Some(cmd_arg.op()), nchar, BACKWARD, cmd_arg.count1, false) {
+                stuff_readbuf_char(Key::CTRL_RSB);
+                exec_stuffed(Some(cmd_arg));
+            }
+        }
+        // Any other mouse key after `g` acts as the CTRL-modified one.
         Some(
             SpecialKey::Middlemouse
             | SpecialKey::Middledrag
             | SpecialKey::Middlerelease
-            | SpecialKey::Leftmouse
             | SpecialKey::Leftdrag
             | SpecialKey::Leftrelease
             | SpecialKey::Mousemove

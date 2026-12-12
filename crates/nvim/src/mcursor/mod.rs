@@ -216,7 +216,6 @@ pub(crate) fn mc_follow_set(on: Option<bool>) {
 }
 
 /// Toggle a cursor at `pos` in `buffer`; `on` forces it (`None` toggles).
-#[expect(dead_code, reason = "`Q` and the cursor-toggling click call it")]
 pub(crate) fn mc_toggle(buffer: Buf, pos: Pos, end_follow: bool, on: Option<bool>) {
     // BRINGUP-STUB(m): cursors cannot be created yet.
     let _ = (buffer, pos, end_follow, on);

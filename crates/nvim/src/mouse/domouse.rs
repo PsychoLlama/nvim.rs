@@ -37,6 +37,7 @@ use crate::input::{
 };
 use crate::keycodes::SpecialKey;
 use crate::keycodes::{ModMask, mouse_button};
+use crate::mcursor::mc_toggle;
 use crate::memline::{gchar_pos, inc};
 use crate::message::state::MSG_SILENT;
 use crate::mouse::state::{
@@ -78,41 +79,8 @@ static ORIG_CURSOR: GlobalCell<Pos> = GlobalCell::new(Pos {
 });
 
 /// Do the appropriate action for the current mouse click in the current mode.
-/// Not used for Command-line mode.
-///
-/// Normal and Visual Mode:
-/// ```text
-/// event         modi-  position      visual       change   action
-///               fier   cursor                     window
-/// left press     -     yes         end             yes
-/// left press     C     yes         end             yes     "^]" (2)
-/// left press     S     yes     end (popup: extend) yes     "*" (2)
-/// left drag      -     yes     start if moved      no
-/// left relse     -     yes     start if moved      no
-/// middle press   -     yes      if not active      no      put register
-/// middle press   -     yes      if active          no      yank and put
-/// right press    -     yes     start or extend     yes
-/// right press    S     yes     no change           yes     "#" (2)
-/// right drag     -     yes     extend              no
-/// right relse    -     yes     extend              no
-/// ```
-///
-/// Insert or Replace Mode:
-/// ```text
-/// event         modi-  position      visual       change   action
-///               fier   cursor                     window
-/// left press     -     yes     (cannot be active)  yes
-/// left press     C     yes     (cannot be active)  yes     "CTRL-O^]" (2)
-/// left press     S     yes     (cannot be active)  yes     "CTRL-O*" (2)
-/// left drag      -     yes     start or extend (1) no      CTRL-O (1)
-/// left relse     -     yes     start or extend (1) no      CTRL-O (1)
-/// middle press   -     no      (cannot be active)  no      put register
-/// right press    -     yes     start or extend     yes     CTRL-O
-/// right press    S     yes     (cannot be active)  yes     "CTRL-O#" (2)
-/// ```
-///
-/// (1) only if mouse pointer moved since press
-/// (2) only if click is in same buffer
+/// Not used for Command-line mode. What each button does in each mode is
+/// `:help mouse-mode-table`.
 ///
 /// @param op        operator argument, can be NULL
 /// @param c          `K_LEFTMOUSE`, etc
@@ -160,6 +128,23 @@ pub(crate) fn do_mouse(
         && let Some(answer) = tab_line_click(defs, is_click, is_drag, which_button, old_curwin)
     {
         return answer;
+    }
+
+    // CTRL-click toggles a cursor at the click, without moving the primary
+    // cursor. Not in a quickfix window, where CTRL-click jumps to the item;
+    // a no-op in Insert mode.
+    if is_click && MOD_MASK.get().has(ModMask::CTRL) && which_button == MOUSE_LEFT {
+        let mut pos = Pos::NOWHERE;
+        if let (IN_BUFFER, Some(win)) = get_fpos_of_mouse_any(&mut pos)
+            && !buf_is_quickfix(Some(win.buffer()))
+        {
+            GOT_CLICK.set(false); // ignore drag&release now
+            if STATE.get() & MODE_INSERT == 0 {
+                pos.coladd = 0;
+                mc_toggle(win.buffer(), pos, false, None);
+            }
+            return false;
+        }
     }
 
     let (m_pos_flag, m_pos) = match popup_translation(&mut which_button, is_click) {
@@ -774,9 +759,8 @@ fn dispatch_action(a: Action, win: Win) {
         return;
     }
 
-    if mods.has(ModMask::CTRL) || (buf.b_help() && double_click) {
-        // Ctrl-Mouse click (or double click in a help window) jumps to the
-        // tag under the mouse pointer.
+    if buf.b_help() && double_click {
+        // A double click in a help window jumps to the clicked tag.
         if STATE.get() & MODE_INSERT != 0 {
             stuff_char(Key::CTRL_O);
         }

@@ -60,17 +60,27 @@ pub(crate) fn call_click_def_func(click_defs: ClickDefs, col: c_int, which_butto
 
 /// Translate window coordinates to a buffer position without any side effects.
 ///
-/// Returns `IN_BUFFER` and sets `mpos.col` to the column when in buffer text.
-/// The column is one for the first column.
+/// Returns `IN_BUFFER` and sets `mpos` (zero-based column) when in the
+/// current window's buffer text.
 pub(crate) fn get_fpos_of_mouse(mpos: &mut Pos) -> c_int {
+    fpos_of_mouse(mpos, false).0
+}
+
+/// [`get_fpos_of_mouse`] over any window, not just the current one; also
+/// answers the window the mouse is over.
+pub(crate) fn get_fpos_of_mouse_any(mpos: &mut Pos) -> (c_int, Option<Win>) {
+    fpos_of_mouse(mpos, true)
+}
+
+fn fpos_of_mouse(mpos: &mut Pos, any_window: bool) -> (c_int, Option<Win>) {
     let mut pos = MousePos::current();
     if pos.row < 0 || pos.col < 0 {
-        return IN_UNKNOWN; // check if it makes sense
+        return (IN_UNKNOWN, None); // check if it makes sense
     }
 
     // Find the window where the row is in.
     let Some(win) = find_win_inner(&mut pos) else {
-        return IN_UNKNOWN;
+        return (IN_UNKNOWN, None);
     };
     let (winrow, wincol) = (pos.row, pos.col);
 
@@ -78,37 +88,33 @@ pub(crate) fn get_fpos_of_mouse(mpos: &mut Pos) -> c_int {
     let (lnum, below_buffer) = comp_pos(win, &mut pos.row, &mut pos.col);
     mpos.lnum = lnum;
 
-    if !below_buffer && !win.statuscolumn_empty() && win.in_statuscolumn(wincol) {
-        return MOUSE_STATUSCOL;
-    }
-
-    // winpos and height may change in win_enter()!
-    if winrow >= win.w_view_height() + win.w_status_height() {
-        // Below the window; the global status line spans the whole screen.
+    let flag = if !below_buffer && !win.statuscolumn_empty() && win.in_statuscolumn(wincol) {
+        MOUSE_STATUSCOL
+    } else if winrow >= win.w_view_height() + win.w_status_height() {
+        // Below the window (winpos and height may change in win_enter()!);
+        // the global status line spans the whole screen.
         let below_screen = OptInt::from(ROWS.get()) - p_ch();
         if MOUSE_GRID.get() <= 1
             && OptInt::from(MOUSE_ROW.get()) < below_screen
             && OptInt::from(MOUSE_ROW.get()) >= below_screen - OptInt::from(global_stl_height())
         {
-            return IN_STATUS_LINE;
+            IN_STATUS_LINE
+        } else {
+            IN_UNKNOWN
         }
-        return IN_UNKNOWN;
     } else if winrow >= win.w_view_height() {
-        return IN_STATUS_LINE; // In window status line
-    }
-
-    if winrow < 0 && winrow + win.w_winbar_height() >= 0 {
-        return MOUSE_WINBAR; // In winbar
-    }
-    if wincol >= win.w_view_width() {
-        return IN_SEP_LINE; // In vertical separator line
-    }
-    if !win.is_current() || below_buffer {
-        return IN_UNKNOWN;
-    }
-
-    (mpos.col, mpos.coladd) = vcol_to_col(win, mpos.lnum, ColNr::new(pos.col));
-    IN_BUFFER
+        IN_STATUS_LINE // In window status line
+    } else if winrow < 0 && winrow + win.w_winbar_height() >= 0 {
+        MOUSE_WINBAR // In winbar
+    } else if wincol >= win.w_view_width() {
+        IN_SEP_LINE // In vertical separator line
+    } else if (!any_window && !win.is_current()) || below_buffer {
+        IN_UNKNOWN
+    } else {
+        (mpos.col, mpos.coladd) = vcol_to_col(win, mpos.lnum, ColNr::new(pos.col));
+        IN_BUFFER
+    };
+    (flag, Some(win))
 }
 
 /// Show the `'mousemodel'` popup menu, having first moved the cursor there if
