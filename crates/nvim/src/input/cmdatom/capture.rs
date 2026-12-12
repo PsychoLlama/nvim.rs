@@ -207,7 +207,7 @@ pub(super) fn atom_stage_set(atom: CmdAtom) {
         // Dropped now, not at the flush, for an internal operator.
         if !blocked {
             debug_assert!(atom.keys.is_some(), "a staged atom has keys");
-            frame.staged = Some(atom);
+            frame.staged = Some(Box::new(atom));
         }
     });
 }
@@ -233,7 +233,7 @@ pub(super) fn atom_stage_flush(idx: usize) {
         })
     });
     if let Some((cascade, atom)) = staged {
-        atom_push(cascade, atom);
+        atom_push(cascade, *atom);
     }
 }
 

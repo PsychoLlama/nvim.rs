@@ -58,7 +58,7 @@ pub(super) struct CmdFrame {
     pub(super) origin: CmdOrigin,
     /// An atom built before the command executed (a prep-exempt operator, a
     /// Visual operator), pushed at the frame's end once `changed` is known.
-    pub(super) staged: Option<CmdAtom>,
+    pub(super) staged: Option<Box<CmdAtom>>,
     pub(super) visual: VisualSnap,
     pub(super) keytyped: bool,
     /// The class of the command's first key.
@@ -165,10 +165,16 @@ pub(super) fn atom_origin_moved(origin: &CmdOrigin) -> bool {
     let (Some(buf), Some(win)) = (origin.buf.get(), origin.win) else {
         return false;
     };
-    if !win_valid(win) {
+    // The current window is on the current tab page: skip the list walk
+    // for the common case, a command that stayed in its window.
+    let current = Win::current();
+    let win = if win == current.id() {
+        current
+    } else if win_valid(win) {
+        win.get().expect("a valid window resolves")
+    } else {
         return false;
-    }
-    let win = win.get().expect("a valid window resolves");
+    };
     win.buffer() == buf && origin.pos != win.w_cursor()
 }
 
