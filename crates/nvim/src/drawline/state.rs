@@ -242,11 +242,6 @@ pub(crate) struct LineSetup {
     pub(crate) search_attr: ::core::ffi::c_int,
     /// [`LineSetup::search_attr`] came from `:match` rather than `'hlsearch'`.
     pub(crate) search_attr_from_match: bool,
-    /// The cursor has to stay visible, so inverting skips over it.
-    pub(crate) noinvcur: bool,
-    /// Virtual column inverting resumes at after the cursor `noinvcur`
-    /// skipped, if it does.
-    pub(crate) invert_resume: Option<ColNr>,
     /// The line is between the two ends of the Visual selection.
     pub(crate) lnum_in_visual_area: bool,
     /// `'cursorlineopt'` is "screenline", so `'cursorline'` applies to the
@@ -593,11 +588,8 @@ impl Win {
 /// Upstream's `fromcol`/`tocol` pair, which spelled its states with
 /// sentinels (`-10` with `MAXCOL`, `-1`). There are three, and the line
 /// attribute tells two of them apart: there may be no range at all
-/// ([`Inversion::NONE`]); a range whose start has been given up — the
-/// cursor that `noinvcur` keeps visible sits on it, or it is empty — but
-/// whose end still binds; and a range from a column. A start given up can
-/// still be resumed after the cursor, at the column the setup half keeps
-/// beside it ([`LineSetup::invert_resume`]).
+/// ([`Inversion::NONE`]); a range whose start has been given up — it is
+/// empty — but whose end still binds; and a range from a column.
 ///
 /// Not a `Range<ColNr>`: the middle state is a range with no start, which a
 /// `Range` would have to spell with a sentinel again.
@@ -662,37 +654,22 @@ impl Inversion {
         self.to() == vcol
     }
 
-    /// Whether inverting resumes at `vcol`, after the cursor that `noinvcur`
-    /// skipped: the previous cell was the cursor's (`resume`, the column
-    /// [`Inversion::keep_cursor_visible`] answered) and the range goes on.
-    #[inline]
-    pub(crate) fn resumes_at(&self, resume: Option<ColNr>, prev_vcol: ColNr, vcol: ColNr) -> bool {
-        resume == Some(prev_vcol) && prev_vcol < vcol && vcol < self.to()
-    }
-
     /// Whether the line's own attribute shows at `vcol`: there is no range,
     /// or `vcol` is outside it.
     ///
     /// Inside a range whose start was given up nothing is "before" it, so
-    /// the attribute stays off up to its end unless the cursor was skipped.
-    pub(crate) fn line_attr_shows(
-        &self,
-        resume: Option<ColNr>,
-        prev_vcol: ColNr,
-        vcol: ColNr,
-    ) -> bool {
+    /// the attribute stays off up to its end.
+    pub(crate) fn line_attr_shows(&self, vcol: ColNr) -> bool {
         let Some(span) = &self.0 else {
             return true;
         };
-        span.from.is_some_and(|from| vcol < from)
-            || resume.is_some_and(|resume| prev_vcol < resume)
-            || vcol >= span.to
+        span.from.is_some_and(|from| vcol < from) || vcol >= span.to
     }
 
     /// Whether the range takes in the line break at `vcol`, so that a cell
     /// has to be drawn for it.
-    pub(crate) fn reaches_eol(&self, resume: Option<ColNr>, vcol: ColNr) -> bool {
-        (self.from().is_some() || resume.is_some()) && self.to() > vcol
+    pub(crate) fn reaches_eol(&self, vcol: ColNr) -> bool {
+        self.from().is_some() && self.to() > vcol
     }
 
     /// Whether the range ends at a column past `vcol` rather than at the end
@@ -718,33 +695,15 @@ impl Inversion {
         }
     }
 
-    /// Keep a cursor at `cursor_vcol` that `noinvcur` asks to stay visible
-    /// out of the range, and give up an empty range's start; answers the
-    /// column inverting resumes at past the cursor, when it changed.
+    /// Give up an empty range's start.
     ///
     /// Done once per line, so that the character loop need not test for it.
-    pub(crate) fn keep_cursor_visible(
-        &mut self,
-        noinvcur: bool,
-        cursor_vcol: ColNr,
-    ) -> Option<ColNr> {
-        let span = self.0.as_mut()?;
-        let from = span.from?;
-        let mut resume = None;
-        if noinvcur {
-            if from == cursor_vcol {
-                // Inverting starts at the cursor; start just after it.
-                resume = Some(from);
-                span.from = None;
-            } else if from < cursor_vcol {
-                // Resume inverting after the cursor.
-                resume = Some(cursor_vcol);
-            }
-        }
-        if span.from.is_some_and(|from| from >= span.to) {
+    pub(crate) fn drop_empty(&mut self) {
+        if let Some(span) = &mut self.0
+            && span.from.is_some_and(|from| from >= span.to)
+        {
             span.from = None;
         }
-        resume
     }
 
     /// Move the range past padding drawn from `before` to `after`
@@ -915,10 +874,10 @@ impl WinLineVars {
 #[cfg(test)]
 mod tests {
     //! The inverted range's transitions, pinned value by value: which cells
-    //! start, resume and end the Visual or `'incsearch'` highlighting, and
+    //! start and end the Visual or `'incsearch'` highlighting, and
     //! where the line attribute shows through.
 
-    use super::Inversion;
+    use super::{Inversion, Span};
     use crate::types::ColNr;
 
     const fn c(n: i32) -> ColNr {
@@ -930,12 +889,12 @@ mod tests {
         Inversion::new(c(from), ColNr::MAX)
     }
 
-    /// `inv` once `keep_cursor_visible` gave up its start, with the column
-    /// inverting resumes at.
-    fn given_up(mut inv: Inversion, cursor: i32) -> (Inversion, Option<ColNr>) {
-        let resume = inv.keep_cursor_visible(true, c(cursor));
-        assert_eq!(inv.from(), None, "the start is given up");
-        (inv, resume)
+    /// A range up to `to` whose start was given up.
+    const fn given_up(to: i32) -> Inversion {
+        Inversion(Some(Span {
+            from: None,
+            to: c(to),
+        }))
     }
 
     #[test]
@@ -946,10 +905,8 @@ mod tests {
             assert!(!none.starts_at(c(vcol)));
             assert!(!none.ends_at(c(vcol)));
             assert!(!none.runs_past(c(vcol)));
-            assert!(!none.reaches_eol(None, c(vcol)));
-            // Nothing to resume either: only a range's start is ever given up.
-            assert!(!none.resumes_at(None, c(vcol), c(vcol + 1)));
-            assert!(none.line_attr_shows(None, c(vcol - 1), c(vcol)));
+            assert!(!none.reaches_eol(c(vcol)));
+            assert!(none.line_attr_shows(c(vcol)));
         }
     }
 
@@ -963,10 +920,13 @@ mod tests {
         assert!(inv.ends_at(c(9)));
         assert!(!inv.ends_at(c(8)));
         // The line attribute shows outside it, not inside.
-        assert!(inv.line_attr_shows(None, c(2), c(3)));
-        assert!(!inv.line_attr_shows(None, c(3), c(4)));
-        assert!(!inv.line_attr_shows(None, c(7), c(8)));
-        assert!(inv.line_attr_shows(None, c(8), c(9)));
+        assert!(inv.line_attr_shows(c(3)));
+        assert!(!inv.line_attr_shows(c(4)));
+        assert!(!inv.line_attr_shows(c(8)));
+        assert!(inv.line_attr_shows(c(9)));
+        // So does the line break, while the range lasts.
+        assert!(inv.reaches_eol(c(6)));
+        assert!(!inv.reaches_eol(c(9)));
         // A bounded end past the text is what 'virtualedit' draws blanks for.
         assert!(inv.runs_past(c(8)));
         assert!(!inv.runs_past(c(9)));
@@ -979,57 +939,26 @@ mod tests {
     #[test]
     fn an_empty_range_is_not_no_range() {
         let mut inv = Inversion::new(c(5), c(5));
-        assert_eq!(inv.keep_cursor_visible(false, c(0)), None);
+        inv.drop_empty();
         assert_eq!(inv.from(), None, "an empty range's start is given up");
         assert_ne!(inv, Inversion::NONE);
         assert!(!inv.starts_at(c(5)));
         // Before its end nothing is "outside" it: the line attribute stays
         // off, where with no range at all it would show.
-        assert!(!inv.line_attr_shows(None, c(2), c(3)));
-        assert!(inv.line_attr_shows(None, c(4), c(5)));
-        assert!(Inversion::NONE.line_attr_shows(None, c(2), c(3)));
+        assert!(!inv.line_attr_shows(c(3)));
+        assert!(inv.line_attr_shows(c(5)));
+        assert!(Inversion::NONE.line_attr_shows(c(3)));
+        assert!(!inv.reaches_eol(c(3)));
     }
 
     #[test]
-    fn the_cursor_at_the_start_moves_it_past_the_cursor() {
-        let (inv, resume) = given_up(Inversion::new(c(4), c(9)), 4);
-        assert_eq!(resume, Some(c(4)));
-        assert!(!inv.starts_at(c(4)));
-        // It resumes on the cell after the cursor's, while the range lasts.
-        assert!(inv.resumes_at(resume, c(4), c(5)));
-        assert!(!inv.resumes_at(resume, c(4), c(4)));
-        assert!(!inv.resumes_at(resume, c(3), c(4)));
-        assert!(!Inversion::new(c(4), c(5)).resumes_at(resume, c(4), c(5)));
-        // The line attribute shows until the cursor was skipped.
-        assert!(inv.line_attr_shows(resume, c(3), c(4)));
-        assert!(!inv.line_attr_shows(resume, c(4), c(5)));
-        assert!(inv.line_attr_shows(resume, c(8), c(9)));
-        // And the line break still counts as inside it.
-        assert!(inv.reaches_eol(resume, c(6)));
-        assert!(!inv.reaches_eol(None, c(6)));
-        assert!(!inv.reaches_eol(resume, c(9)));
-    }
-
-    #[test]
-    fn the_cursor_inside_the_range_only_sets_where_to_resume() {
+    fn a_range_with_room_keeps_its_start() {
         let mut inv = Inversion::new(c(2), c(9));
-        assert_eq!(inv.keep_cursor_visible(true, c(6)), Some(c(6)));
-        assert_eq!(inv.from(), Some(c(2)), "the start stays");
-        // Without noinvcur, or with the cursor before the range, nothing moves.
-        let mut inv = Inversion::new(c(2), c(9));
-        assert_eq!(inv.keep_cursor_visible(false, c(6)), None);
+        inv.drop_empty();
         assert_eq!(inv, Inversion::new(c(2), c(9)));
-        let mut inv = Inversion::new(c(2), c(9));
-        assert_eq!(inv.keep_cursor_visible(true, c(1)), None);
-        assert_eq!(inv, Inversion::new(c(2), c(9)));
-        // No range, and a start already given up, are left alone.
         let mut none = Inversion::NONE;
-        assert_eq!(none.keep_cursor_visible(true, c(0)), None);
+        none.drop_empty();
         assert_eq!(none, Inversion::NONE);
-        let (mut inv, _) = given_up(Inversion::new(c(4), c(9)), 4);
-        let before = inv.clone();
-        assert_eq!(inv.keep_cursor_visible(true, c(4)), None);
-        assert_eq!(inv, before);
     }
 
     #[test]
@@ -1053,7 +982,7 @@ mod tests {
         none.clip_left(c(1000));
         assert_eq!(none, Inversion::NONE);
         // A start given up stays given up when its end is still ahead.
-        let (mut inv, _) = given_up(Inversion::new(c(4), c(30)), 4);
+        let mut inv = given_up(30);
         let before = inv.clone();
         inv.clip_left(c(10));
         assert_eq!(inv, before);
@@ -1071,7 +1000,7 @@ mod tests {
         let mut none = Inversion::NONE;
         none.skip_padding(c(0), c(4));
         assert_eq!(none, Inversion::NONE);
-        let (mut inv, _) = given_up(Inversion::new(c(0), c(9)), 0);
+        let mut inv = given_up(9);
         let before = inv.clone();
         inv.skip_padding(c(0), c(4));
         assert_eq!(inv, before, "a start given up is not revived");

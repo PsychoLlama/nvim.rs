@@ -8,7 +8,6 @@ use crate::charset::{
     transstr_into, vim_isbreak, vim_isprintc,
 };
 use crate::cursor::get_cursor_rel_lnum;
-use crate::cursor_shape::cursor_is_block_during_visual;
 use crate::decoration::defs::VirtText;
 use crate::decoration::defs::{DecorRange, HlMode, VirtTextPos};
 use crate::decoration::{

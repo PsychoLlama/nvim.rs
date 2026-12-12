@@ -5,9 +5,7 @@
 //! reject it without touching anything, once to apply it — and the eighteen
 //! entries it fills are what every consumer reads afterwards: the
 //! `mode_info_set` UI event ([`mode_style_array`]), the TUI's DECSCUSR
-//! codes, a terminal buffer's initial cursor, and the redraw's decision to
-//! leave the cursor cell uninverted inside a Visual selection
-//! ([`cursor_is_block_during_visual`]).
+//! codes and a terminal buffer's initial cursor.
 //!
 //! The table itself is private. [`shape_entry`] copies one entry out and
 //! [`update_shape_entry`] changes one in place; neither hands out a pointer
@@ -490,17 +488,6 @@ fn parse_parts(
         }
     }
     Ok(())
-}
-
-/// Whether the cursor is a non-blinking block during a Visual selection —
-/// in which case the selection highlight may cover the cursor cell, because
-/// the cursor is drawn over it anyway.
-///
-/// `exclusive` says `'selection'` is "exclusive", which selects the `ve`
-/// entry over the `v` one.
-pub(crate) fn cursor_is_block_during_visual(exclusive: bool) -> bool {
-    let entry = shape_entry(if exclusive { SHAPE_IDX_VE } else { SHAPE_IDX_V });
-    entry.shape == SHAPE_BLOCK && entry.blinkon == 0
 }
 
 /// Whether any mode's cursor is coloured by highlight group `syn_id`, and

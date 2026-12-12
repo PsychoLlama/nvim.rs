@@ -132,7 +132,9 @@ pub(crate) fn prepare_line(
         s.extra_check = true;
     }
 
-    s.keep_cursor_visible(wlv, window);
+    // An empty range never starts; doing it once here saves testing for it
+    // on every character.
+    wlv.inverted.drop_empty();
 
     if col_rows == 0 && s.draw_text && !s.has_foldtext {
         let at = ColNr::try_from(s.pos).unwrap_or(ColNr::MAX);
@@ -209,8 +211,6 @@ impl LineSetup {
             vi_attr: 0,
             search_attr: 0,
             search_attr_from_match: false,
-            noinvcur: false,
-            invert_resume: None,
             lnum_in_visual_area: false,
             cul_screenline: false,
             left_curline_col: 0,
@@ -315,15 +315,6 @@ impl LineSetup {
                     wlv.inverted.set_to(to);
                 }
             }
-        }
-
-        // The character under the cursor is inverted only if the cursor is
-        // drawn as a block inside the selection anyway.
-        if !SEARCH_HL_MATCH.get()
-            && self.in_curline
-            && cursor_is_block_during_visual(P_SEL.first_byte() == b'e')
-        {
-            self.noinvcur = true;
         }
 
         if wlv.inverted.from().is_some() {
@@ -705,19 +696,6 @@ impl LineSetup {
         // Syntax highlighting has to be restarted for this line.
         if self.has_syntax {
             window.syntax_start(lnum);
-        }
-    }
-
-    /// Correct the inverted range so that it never swallows a cursor that has
-    /// to stay visible.
-    ///
-    /// Doing it once here saves testing for it on every character.
-    fn keep_cursor_visible(&mut self, wlv: &mut WinLineVars, window: Win) {
-        if let Some(resume) = wlv
-            .inverted
-            .keep_cursor_visible(self.noinvcur, window.w_virtcol())
-        {
-            self.invert_resume = Some(resume);
         }
     }
 }

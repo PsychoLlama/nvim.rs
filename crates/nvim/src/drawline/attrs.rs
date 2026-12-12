@@ -54,9 +54,7 @@ impl Cells {
         if self.area_starts_here(wlv) {
             area = self.vi_attr;
             self.area_active = true;
-        } else if area != 0
-            && (wlv.inverted.ends_at(wlv.vcol) || (self.noinvcur && wlv.vcol == window.w_virtcol()))
-        {
+        } else if area != 0 && wlv.inverted.ends_at(wlv.vcol) {
             area = 0;
             self.area_active = false;
         }
@@ -85,13 +83,7 @@ impl Cells {
             }
         } else if self.search_attr != 0 {
             hl_combine_attr(wlv.line_attr, self.search_attr)
-        } else if wlv.line_attr != 0
-            && wlv
-                .inverted
-                .line_attr_shows(self.invert_resume, self.prev_vcol, wlv.vcol)
-        {
-            // `area_attr` may be 0 here even inside the range, when
-            // "noinvcur" made it skip the cursor.
+        } else if wlv.line_attr != 0 && wlv.inverted.line_attr_shows(wlv.vcol) {
             wlv.line_attr
         } else {
             0
@@ -102,18 +94,13 @@ impl Cells {
 
     /// Is this the cell the Visual or `'incsearch'` range starts at?
     ///
-    /// Three ways in: exactly at the start; one column before it when the
-    /// character is double-width, so that inverting starts on its first half;
-    /// or resuming after the cursor that "noinvcur" skipped, which is what
-    /// `prev_vcol == invert_resume` says.
+    /// Two ways in: exactly at the start, or one column before it when the
+    /// character is double-width, so that inverting starts on its first half.
     pub(super) fn area_starts_here(&self, wlv: &WinLineVars) -> bool {
         wlv.inverted.starts_at(wlv.vcol)
             || (wlv.inverted.starts_at(wlv.vcol + 1)
                 && ((wlv.extra_todo == 0 && c_cells_at(self.rest()) > 1)
                     || (wlv.extra_todo > 0 && c_cells_at(wlv.extra.rest()) > 1)))
-            || wlv
-                .inverted
-                .resumes_at(self.invert_resume, self.prev_vcol, wlv.vcol)
     }
 
     /// Run the decoration walk for this cell and feed the loop whatever inline
@@ -125,19 +112,13 @@ impl Cells {
             || (wlv.inverted.starts_at(wlv.vcol + 1)
                 && wlv.extra_todo == 0
                 && c_cells_at(self.rest()) > 1)
-            || wlv
-                .inverted
-                .resumes_at(self.invert_resume, self.prev_vcol, wlv.vcol)
         {
             self.area_active = true;
-        } else if self.area_active
-            && (wlv.inverted.ends_at(wlv.vcol) || (self.noinvcur && wlv.vcol == window.w_virtcol()))
-        {
+        } else if self.area_active && wlv.inverted.ends_at(wlv.vcol) {
             self.area_active = false;
         }
 
-        let selected = self.area_active
-            || (self.area_highlighting && self.noinvcur && wlv.vcol == window.w_virtcol());
+        let selected = self.area_active;
 
         // Where non-inline virtual text goes can only be decided once the
         // inline text with a lower priority has been drawn.

@@ -147,11 +147,6 @@ pub(crate) struct Cells {
     pub(super) search_attr: ::core::ffi::c_int,
     /// [`Cells::search_attr`] came from `:match` rather than `'hlsearch'`.
     pub(super) search_attr_from_match: bool,
-    /// The cursor has to stay visible, so inverting skips over it.
-    pub(super) noinvcur: bool,
-    /// Virtual column inverting resumes at after the cursor `noinvcur`
-    /// skipped, if it does.
-    pub(super) invert_resume: Option<ColNr>,
     /// The line is between the two ends of the Visual selection.
     pub(super) lnum_in_visual_area: bool,
     /// `'cursorlineopt'` is "screenline".
@@ -226,9 +221,6 @@ pub(crate) struct Cells {
     /// Bytes it took in the buffer.
     pub(super) char_len: ::core::ffi::c_int,
 
-    /// Virtual column of the previous pass, for the "not at a margin" tests
-    /// that resume inverting after a skipped cursor.
-    pub(super) prev_vcol: ColNr,
     /// Attribute to restore when [`WinLineVars::n_attr`] runs out.
     pub(super) attr_before_run: ::core::ffi::c_int,
     /// Cells left of the `'listchars'` "precedes" attribute.
@@ -332,8 +324,6 @@ impl Cells {
             vi_attr: s.vi_attr,
             search_attr: s.search_attr,
             search_attr_from_match: s.search_attr_from_match,
-            noinvcur: s.noinvcur,
-            invert_resume: s.invert_resume,
             lnum_in_visual_area: s.lnum_in_visual_area,
             cul_screenline: s.cul_screenline,
             left_curline_col: s.left_curline_col,
@@ -367,7 +357,6 @@ impl Cells {
             char_code: 0,
             char_len: 1,
 
-            prev_vcol: ColNr::NONE,
             attr_before_run: 0,
             prec_attr_todo: 0,
             attr_before_prec: 0,
@@ -555,9 +544,6 @@ impl Cells {
         wlv.advance_color_col(window, wlv.hl_vcol());
         self.column_highlight(wlv, window);
         self.apply_line_attr_lowprio(wlv);
-        if wlv.filler_todo <= 0 {
-            self.prev_vcol = wlv.vcol;
-        }
         self.store_cell(wlv, window);
         self.advance_vcol(wlv);
         self.peek_decor_past_edge(wlv, window);

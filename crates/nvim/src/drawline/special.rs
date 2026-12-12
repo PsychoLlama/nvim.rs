@@ -380,12 +380,9 @@ impl Cells {
     /// `'incsearch'` range includes the break and needs somewhere to show it.
     pub(super) fn wants_eol_cell(&self, wlv: &WinLineVars, window: Win) -> bool {
         (window.wo_list() != 0
-            || (wlv.inverted.reaches_eol(self.invert_resume, wlv.vcol)
+            || (wlv.inverted.reaches_eol(wlv.vcol)
                 && !visual_mode().is_block()
-                && wlv.col < self.view_width
-                && !(self.noinvcur
-                    && wlv.lnum == window.cursor().lnum()
-                    && wlv.vcol == window.w_virtcol())))
+                && wlv.col < self.view_width))
             && self.lcs_eol_todo
             && self.lcs_eol != 0
     }
