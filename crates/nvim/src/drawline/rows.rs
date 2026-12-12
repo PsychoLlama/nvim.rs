@@ -360,9 +360,11 @@ impl Cells {
         wlv.boguscols = 0;
         wlv.advance_color_col(window, wlv.hl_vcol());
 
-        // Keep the alignment the same whether or not "eol" is in
-        // 'listchars'.
-        let eol_skip = ::core::ffi::c_int::from(self.lcs_eol_todo && self.eol_extra_cell == 0);
+        // Keep end-of-line virtual text separated from the line or a
+        // displayed 'listchars' eol character.
+        let eol_skip = ::core::ffi::c_int::from(
+            self.eol_extra_cell == 0 && (self.lcs_eol_todo || window.wo_list() != 0),
+        );
         if self.has_decor {
             decor_redraw_eol(window, &mut wlv.line_attr, wlv.col + eol_skip);
         }
