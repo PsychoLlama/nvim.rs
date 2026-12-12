@@ -252,6 +252,10 @@ pub fn do_check_cursorbind() {
             // Only scroll when 'scrollbind' has not done it already.
             if win.wo_scb() == 0 {
                 win.update_topline();
+            } else {
+                // A later view query must not scroll an already bound view.
+                win.check_cursor_moved();
+                win.set_w_valid(win.w_valid() | WinValid::TOPLINE);
             }
             win.set_w_redr_status(true);
         }
