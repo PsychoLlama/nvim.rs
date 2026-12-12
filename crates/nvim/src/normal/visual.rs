@@ -585,10 +585,12 @@ fn reselect_scaled(cmd_arg: &mut CmdArg) {
         Win::current().set_w_curswant(ColNr::MAX);
         coladvance(Win::current(), ColNr::MAX);
     } else if visual_mode().is_block() {
-        // The width is measured from the *start* line, so the cursor goes
-        // there while 'curswant' is recomputed and comes back after.
-        let lnum = Win::current().cursor().lnum();
-        Win::current().cursor().set_lnum(visual_anchor().lnum);
+        // The width is measured from where the selection starts, so the
+        // cursor goes there while 'curswant' is recomputed and comes back
+        // after. The whole position: the `check_cursor` above may have
+        // moved the column too.
+        let saved_cursor = Win::current().w_cursor();
+        Win::current().set_w_cursor(visual_anchor());
         update_curswant_force();
         Win::current().set_w_curswant(ColNr::new(
             Win::current().w_curswant().get().wrapping_add(
@@ -599,7 +601,7 @@ fn reselect_scaled(cmd_arg: &mut CmdArg) {
                     .wrapping_sub(1),
             ),
         ));
-        Win::current().cursor().set_lnum(lnum);
+        Win::current().set_w_cursor(saved_cursor);
         if sel_exclusive() {
             Win::current().set_w_curswant(Win::current().w_curswant() + 1);
         }
