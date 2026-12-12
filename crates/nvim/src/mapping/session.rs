@@ -74,9 +74,11 @@ fn is_cpo_forcing(b: u8) -> bool {
 /// Whether `mp` is a mapping `:mkexrc` can write out at all.
 ///
 /// Script-local and Lua mappings are skipped, as is anything whose RHS
-/// mentions `<SNR>`: none of the three would work when read back.
+/// mentions `<SNR>`: none of the three would work when read back. So is a
+/// simplified mapping (`<Tab>` for a `<C-I>` one): defining its original
+/// makes it again, and writing it would add a mapping of its own.
 fn is_writable_map(mp: &MapBlock) -> bool {
-    if mp.m_noremap == Remap::Script || mp.luaref() != LUA_NOREF {
+    if mp.m_simplified || mp.m_noremap == Remap::Script || mp.luaref() != LUA_NOREF {
         return false;
     }
     // A `<SNR>` in the RHS is the three-byte escape `K_SPECIAL KS_EXTRA
