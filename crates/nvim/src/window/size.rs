@@ -92,7 +92,7 @@ impl FrameRef {
     /// instead. A frame in a column takes the room from the frames above and below
     /// it, growing the containing frame — or borrowing from the command line — when
     /// they cannot pay.
-    fn set_height(self, height: c_int, from_top: bool) {
+    pub(super) fn set_height(self, height: c_int, from_top: bool) {
         // If the height already is the desired value, nothing to do.
         if self.fr_height() == height {
             return;

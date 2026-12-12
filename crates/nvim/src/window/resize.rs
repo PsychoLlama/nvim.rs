@@ -541,14 +541,21 @@ impl FrameRef {
     }
 
     /// Make room for the status line `self`'s window has just been given.
+    ///
+    /// When the row comes from another frame, this frame is grown back with
+    /// `frame_setheight()`, which keeps every frame between the two
+    /// consistent (3a39646693).
     fn resize_for_status(self) -> Result<(), WinError> {
         let wp = self.win().expect("a leaf frame holds a window");
         let Some(fp) = self.resizable_ancestor() else {
             return Err(err(WinError::NoRoom));
         };
         if fp != self {
-            new_height(fp, fp.fr_height() - 1, false, false, false);
-            frame_fix_height(wp);
+            let old_height = self.fr_height();
+            self.set_height(old_height + 1, false);
+            if self.fr_height() == old_height {
+                return Err(err(WinError::NoRoom));
+            }
             comp_positions();
         } else {
             new_win_height(wp, wp.w_height() - 1);
@@ -557,15 +564,15 @@ impl FrameRef {
     }
 
     /// Make room for the window bar `self`'s window has just been given, which --
-    /// unlike a status line -- cannot come out of the window's own text.
+    /// unlike a status line -- cannot come out of the window's own text: the
+    /// frame grows by a row, from wherever `frame_setheight()` finds one
+    /// (bc9d27b0bc).
     fn resize_for_winbar(self) -> Result<(), WinError> {
-        let wp = self.win().expect("a leaf frame holds a window");
-        let Some(fp) = self.resizable_ancestor().filter(|fp| *fp != self) else {
+        let old_height = self.fr_height();
+        self.set_height(old_height + 1, false);
+        if self.fr_height() == old_height {
             return Err(err(WinError::NoRoom));
-        };
-        new_height(fp, fp.fr_height() - 1, false, false, false);
-        new_win_height(wp, wp.w_height() + 1);
-        frame_fix_height(wp);
+        }
         comp_positions();
         Ok(())
     }
