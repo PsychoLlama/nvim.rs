@@ -416,7 +416,7 @@ impl Buf {
         }
 
         if !should_abort_err(retval) {
-            buf.write_post_autocmds(fname, excmd, mode);
+            buf.write_post_autocmds(fname, ffname, excmd, mode);
             if aborting() {
                 retval = Err(Failed); // autocmds may abort script processing
             }

@@ -52,8 +52,9 @@ pub(crate) fn cmdpreview_open_buf() -> Option<Buf> {
         return None;
     }
 
-    // Rename the preview buffer.
-    let switch = CtxSwitch::to_buf(cmdpreview_buf, CtxSwitchFlags::NONE);
+    // Rename the preview buffer. KEEP_DIRS: a preview must not leave a
+    // directory change behind.
+    let switch = CtxSwitch::to_buf(cmdpreview_buf, CtxSwitchFlags::KEEP_DIRS);
     let retv = rename_buffer(c"[Preview]");
     switch.restore();
 
@@ -62,7 +63,7 @@ pub(crate) fn cmdpreview_open_buf() -> Option<Buf> {
     }
 
     // Temporarily switch to the preview buffer to set it up.
-    let switch = CtxSwitch::to_buf(cmdpreview_buf, CtxSwitchFlags::NONE);
+    let switch = CtxSwitch::to_buf(cmdpreview_buf, CtxSwitchFlags::KEEP_DIRS);
     buf_clear();
     Buf::current().set_b_p_ma(1);
     Buf::current().set_b_p_ul(-1);

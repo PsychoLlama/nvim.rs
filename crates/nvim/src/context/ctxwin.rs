@@ -18,8 +18,6 @@
 
 use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::global_cell::GlobalCell;
-use crate::memory::XString;
-use crate::os::state::GLOBALDIR;
 use crate::window::{
     close_tabpage, goto_tabpage_tp, valid_tabpage_win, win_alloc_ctx_win, win_append, win_goto,
     win_init_empty, win_remove,
@@ -94,15 +92,6 @@ pub(super) struct Claim {
     need_append: bool,
 }
 
-/// What the hidden window's entry held aside, for [`ctx_win_rest`]'s caller
-/// to give back: `w_localdir`, `tp_localdir` and `globaldir` all have to be
-/// unset, or `win_enter_ext` chdir()s.
-#[derive(Debug, Default)]
-pub(super) struct StashedDirs {
-    pub(super) tp_localdir: Option<XString>,
-    pub(super) globaldir: Option<XString>,
-}
-
 /// Take a free slot of the pool, growing it when every slot is in use (a
 /// switch made from inside another one), and give the slot a window if it
 /// has none yet.
@@ -138,22 +127,14 @@ pub(super) fn ctx_win_claim() -> Claim {
 
 /// Point the claimed window at `buffer` and put it in the current tab page:
 /// the window's lifecycle only. Entering it is the caller's, which does it
-/// without `win_enter` -- so without autocommands, `chdir` or redraw.
-///
-/// The window's directory state is cleared first; what the tab page and
-/// the editor held is answered, for the restore to give back.
-pub(super) fn ctx_win_prep(claim: &Claim, buffer: Buf) -> StashedDirs {
+/// without `win_enter` -- so without autocommands, `chdir` or redraw -- and
+/// which also stashes the directory state the window must not see.
+pub(super) fn ctx_win_prep(claim: &Claim, buffer: Buf) {
     let win = claim.win;
     win.set_w_buffer(buffer);
     win.set_w_s(buffer.syntax_block());
     buffer.set_b_nwindows(buffer.b_nwindows() + 1);
     win_init_empty(win);
-
-    win.edit().w_localdir = None;
-    let stashed = StashedDirs {
-        tp_localdir: TabPage::current().edit().tp_localdir.take(),
-        globaldir: GLOBALDIR.take(),
-    };
 
     if claim.need_append {
         // Findable by handle again *before* it goes on a list, not after:
@@ -165,7 +146,6 @@ pub(super) fn ctx_win_prep(claim: &Claim, buffer: Buf) -> StashedDirs {
         let config = win.config();
         win_config_float(win, config);
     }
-    stashed
 }
 
 /// Take the hidden window of `slot` off the window list -- entering it

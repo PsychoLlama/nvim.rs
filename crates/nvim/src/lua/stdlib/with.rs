@@ -2,7 +2,8 @@
 //!
 //! One function, because unwinding it is one linear sequence: the option
 //! table at slot 1 is read into a set of `:command` modifier flags plus at
-//! most one of a buffer or a window, those are applied, the callback at slot
+//! most one of a buffer or a window (and whether to keep every working
+//! directory, `keepcwd`), those are applied, the callback at slot
 //! 2 is called through `lua_pcall`, and everything is put back in reverse —
 //! through the same `try_enter`/`try_leave` bracket the API uses.
 
@@ -14,7 +15,6 @@ use core::ffi::{CStr, c_int};
 
 use crate::api::private::helpers::{try_enter, try_leave};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
-use crate::eval::window::RUN_IN_WIN;
 use crate::ex_docmd::CmdModScope;
 use crate::log::G_MIN_LOG_LEVEL;
 use crate::narrow::number_as_int;
@@ -52,6 +52,7 @@ pub(crate) fn with(stack: &mut Stack) -> Result<c_int, Raise> {
     let mut flags = CmdModFlags::NONE;
     let mut buf: Option<Buf> = None;
     let mut win: Option<Win> = None;
+    let mut keepcwd = false;
     let mut log_level: c_int = -1;
 
     if stack.kind(At::arg(1)) != Kind::Table {
@@ -66,6 +67,8 @@ pub(crate) fn with(stack: &mut Stack) -> Result<c_int, Raise> {
                 buf = winlayer::buffer(Handle::new(int_value(stack)?));
             } else if key == c"win" {
                 win = winlayer::window(Handle::new(int_value(stack)?));
+            } else if key == c"keepcwd" {
+                keepcwd = stack.to_boolean(At::TOP);
             } else if key == c"log_level" {
                 log_level = int_value(stack)?;
             } else if stack.to_boolean(At::TOP) {
@@ -102,20 +105,30 @@ pub(crate) fn with(stack: &mut Stack) -> Result<c_int, Raise> {
     try_enter(&mut tstate);
     {
         // `win` implies its buffer: `vim._with` checked that it is `buf`.
+        if win.is_some() {
+            buf = None;
+        }
         // A window that cannot be entered leaves everything below
-        // untouched: no call, no results.
-        let (switch, entered) = if let Some(win) = win {
-            let tabpage = win_find_tabpage(win.id()).expect("a live window is on a tab page");
-            let (switch, entered) = CtxSwitch::to_win(win, Some(tabpage), RUN_IN_WIN);
-            (Some(switch), entered)
+        // untouched: no call, no results. `keepcwd` undoes every directory
+        // change, explicit ones included; without it only the incidental
+        // ones are.
+        let dirs = if keepcwd {
+            CtxSwitchFlags::KEEP_DIRS
         } else {
-            (
-                buf.map(|buf| {
-                    let flags = CtxSwitchFlags::NO_DISPLAY | CtxSwitchFlags::KEEP_CWD;
-                    CtxSwitch::to_buf(buf, flags)
-                }),
-                true,
-            )
+            CtxSwitchFlags::KEEP_CWD
+        };
+        let flags = CtxSwitchFlags::NO_DISPLAY | dirs;
+        let (switch, entered) = if let Some(win) = win {
+            let tab = win_find_tabpage(win.id());
+            let flags = flags | CtxSwitchFlags::VALIDATE;
+            let (switch, entered) = CtxSwitch::to_win(win, tab, flags);
+            (Some(switch), entered)
+        } else if let Some(buf) = buf {
+            (Some(CtxSwitch::to_buf(buf, flags)), true)
+        } else if keepcwd {
+            (Some(CtxSwitch::dirs_only(flags)), true)
+        } else {
+            (None, true)
         };
 
         if entered {

@@ -10,7 +10,8 @@
 //!   autocommands for a hidden buffer, `win_execute()`, `nvim_win_call()`,
 //!   `nvim_buf_call()`, `vim._with()` and reading or writing another
 //!   window's options all run inside. `ctxwin` is its pool of hidden
-//!   windows, for a buffer no window shows.
+//!   windows, for a buffer no window shows; `dirs` the working-directory
+//!   state it saves and puts back.
 //!
 //! Not every "make that window current" is a `CtxSwitch`: a stretch that
 //! runs no user code and only needs `curwin`/`curbuf` to answer for another
@@ -20,6 +21,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod ctxwin;
+mod dirs;
 mod shada;
 pub(crate) mod switch;
 

@@ -13,6 +13,7 @@ use crate::buffer::DOBUF_FIRST;
 use crate::buffer::DOBUF_UNLOAD;
 use crate::buffer::DOBUF_WIPE;
 use crate::guard::Suppress;
+use crate::path::fix_fname;
 use crate::types::Failed;
 
 use crate::winlayer::Buf;
@@ -103,9 +104,16 @@ pub fn nvim_buf_set_name(buf: BufferHandle, name: ApiString) -> Result<(), Error
         if !is_curbuf {
             P_ACD.set(false);
         }
+        // A relative name is resolved before the switch, which may enter
+        // the buffer's own directory (`:bcd`).
+        let ffname = (!name.as_cstr().is_empty()).then(|| fix_fname(name.as_cstr()));
         // `rename_buffer` runs autocommands, in the context of `b`.
         let switch = CtxSwitch::to_buf(b, CtxSwitchFlags::NONE);
-        let ren_ret = rename_buffer(name.as_cstr());
+        let new_name = match &ffname {
+            Some(ffname) if switch.entered_dir() => ffname.as_cstr(),
+            _ => name.as_cstr(),
+        };
+        let ren_ret = rename_buffer(new_name);
         switch.restore();
         drop(redraw_off);
         if !is_curbuf {

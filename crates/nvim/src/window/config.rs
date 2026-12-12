@@ -67,7 +67,10 @@ fn set_buf(win: Win, buffer: Buf) -> Result<(), Error> {
 
     let mut tstate = TRY_STATE;
     try_enter(&mut tstate);
-    let (switch, entered) = CtxSwitch::to_win(win, tab, CtxSwitchFlags::NO_DISPLAY);
+    // KEEP_CWD: the buffer may bring its own directory (`:bcd`), and
+    // entering `win` its window's; neither may leak into the caller's.
+    let flags = CtxSwitchFlags::NO_DISPLAY | CtxSwitchFlags::KEEP_CWD;
+    let (switch, entered) = CtxSwitch::to_win(win, tab, flags);
     if entered {
         // Do not trigger 'autochdir' in the window we switched to.
         let save_acd = p_acd();

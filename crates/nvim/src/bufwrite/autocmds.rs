@@ -24,6 +24,7 @@ use crate::types::{CmdModFlags, Failed};
 use super::*;
 use crate::buffer::BufRef;
 use crate::option::cpo_has;
+use crate::path::path_try_shorten_fname;
 use crate::winlayer::Buf;
 
 /// How a write was asked for. Chooses which autocommand events fire, and is
@@ -153,8 +154,6 @@ impl Buf {
         let old_line_count = self.line_count();
         let msg_save = MSG_SCROLL.get();
         let empty_memline = self.ml().ml_mfp.is_none();
-        // The short name the events are fired with, each firing its own.
-        let sfname = names.sfname.text.clone();
 
         // Which of the three names are the buffer's own, and so have to be
         // re-read if the autocommands rename it.
@@ -166,6 +165,13 @@ impl Buf {
         // Set curwin/curbuf to buf and save a few things.
         let switch = CtxSwitch::to_buf(self, CtxSwitchFlags::NONE);
         let bufref = BufRef::of_opt(Some(self));
+        // The short name the events are fired with, each firing its own --
+        // relative to the buffer's own directory when the switch entered it.
+        let sfname = if switch.entered_dir() {
+            XString::from_cstr(path_try_shorten_fname(names.ffname.as_cstr()))
+        } else {
+            names.sfname.text.clone()
+        };
 
         // One firing of a `*WriteCmd`-family event against the short name.
         // `with_io` names the file as `<afile>` too.
@@ -304,28 +310,31 @@ impl Buf {
         }
 
         // The autocommands may have renamed the buffer; the names that came
-        // from it have to be re-read.
+        // from it have to be re-read. A directory change may also have
+        // dropped the short name: the shown one falls back to the full name.
         if buf_ffname {
             names.ffname.reread(self.read().name.full());
         }
         if buf_sfname {
-            names.sfname.reread(self.read().name.short());
+            names.sfname.reread(self.read().name.shown());
         }
         if buf_fname_f {
             names.fname.reread(self.read().name.full());
         }
         if buf_fname_s {
-            names.fname.reread(self.read().name.short());
+            names.fname.reread(self.read().name.shown());
         }
         PreWrite::Proceed
     }
 
-    /// Apply the post-write autocommands, against the write's copy of the name.
+    /// Apply the post-write autocommands, against the write's copy of the
+    /// name (`ffname` the full one).
     ///
     /// Careful: the autocommands may call `buf_write` recursively.
     pub(crate) fn write_post_autocmds(
         self,
         fname: &CStr,
+        ffname: &CStr,
         excmd: Option<&mut ExArg>,
         mode: WriteMode,
     ) {
@@ -333,6 +342,12 @@ impl Buf {
         Buf::current().set_b_no_eol_lnum(LineNr::ZERO);
 
         let switch = CtxSwitch::to_buf(self, CtxSwitchFlags::NONE);
+        // Relative to the buffer's own directory when the switch entered it.
+        let fname = if switch.entered_dir() {
+            path_try_shorten_fname(ffname)
+        } else {
+            fname
+        };
 
         let event = if mode.req.append {
             AutoEvent::FileAppendPost
