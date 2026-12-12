@@ -175,9 +175,11 @@ fn prompt_hit_return() -> Key {
         )
     ) {
         jump_to_mouse(MOUSE_SETPOS as c_int, None, 0);
-    } else if !matches!(c, Key::CAR | Key::NL | KEY_SPACE | Key::CTRL_C | KEY_Q) {
+    } else if !KEY_TYPED.get() || !matches!(c, Key::CAR | Key::NL | KEY_SPACE | Key::CTRL_C | KEY_Q)
+    {
         // Put the character back in the typeahead buffer. Not the
-        // stuff buffer, because lmaps wouldn't work.
+        // stuff buffer, because lmaps wouldn't work. A key that was not
+        // typed (a mapping's, a macro's) is a command, never a dismissal.
         // Recording was suppressed while the prompt read the key.
         requeue_key(VGETC_CHAR.get(), VGETC_MOD_MASK.get(), 0, false);
         DO_REDRAW.set(true); // need a redraw even though there is typeahead
@@ -203,12 +205,13 @@ fn read_hit_return_key(had_got_int: bool) -> Key {
     c
 }
 
-/// With 'more', a scroll key at the hit-return prompt pages back through
-/// the messages (or is ignored when they fit), and a scroll-down key is
-/// ignored when messages fill the screen, so one 'j' too many does not make
-/// them disappear. Answers the key the prompt goes on with.
+/// With 'more', a typed scroll key at the hit-return prompt pages back
+/// through the messages (or is ignored when they fit), and a typed
+/// scroll-down key is ignored when messages fill the screen, so one 'j' too
+/// many does not make them disappear. A key from a mapping is left for the
+/// mapping. Answers the key the prompt goes on with.
 fn hit_return_scroll(c: Key) -> Key {
-    if !p_more() {
+    if !KEY_TYPED.get() || !p_more() {
         return c;
     }
     if matches!(
