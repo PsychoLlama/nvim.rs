@@ -39,7 +39,7 @@ use crate::os::cshim::gettext;
 use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, BoolVarValue, TypVal, VAR_FLOAT, VAR_NUMBER, VarNumber, Vv,
 };
-use crate::ui::state::CALLED_VIM_BEEP;
+use crate::ui::state::DID_BEEP;
 
 /// Which `assert_*()` is reporting. Decides the wording of the message.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -156,13 +156,14 @@ fn assert_beeps(args: &[TypVal], no_beep: bool) -> bool {
     // has reported itself and runs as the empty command. The text is the
     // argument's own, which the call holds for its whole length.
     let cmd = numbuf.string_chk(&args[0]).unwrap_or(c"");
-    CALLED_VIM_BEEP.set(false);
+    let beeps = DID_BEEP.get();
     SUPPRESS_ERRTHROW.set(true);
     EMSG_SILENT.set(0);
     let _ = do_cmdline_cmd(cmd);
 
     let mut held = true;
-    if CALLED_VIM_BEEP.get() == no_beep {
+    let beeped = DID_BEEP.get() != beeps;
+    if beeped == no_beep {
         let mut message = prepare_assert_error();
         push_lit(
             &mut message,

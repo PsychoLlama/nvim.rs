@@ -31,7 +31,10 @@ pub(crate) static UI_EXT_NAMES: [&CStr; 10] = [
 ];
 pub(crate) static ROWS: GlobalCell<c_int> = GlobalCell::new(24 as c_int);
 pub(crate) static COLUMNS: GlobalCell<c_int> = GlobalCell::new(80 as c_int);
-pub(crate) static CALLED_VIM_BEEP: GlobalCell<bool> = GlobalCell::new(false);
+/// Counts the beeps `vim_beep` gave: a command that beeped moved it.
+pub(crate) static DID_BEEP: GlobalCell<u64> = GlobalCell::new(0);
+/// Counts the beeps `vim_beep` swallowed under `:silent!` or `assert_fails()`.
+pub(crate) static DID_BEEP_SILENT: GlobalCell<u64> = GlobalCell::new(0);
 pub(crate) static CURRENT_UI: GlobalCell<uint64_t> = GlobalCell::new(0 as uint64_t);
 pub(crate) static T_COLORS: GlobalCell<c_int> = GlobalCell::new(256 as c_int);
 pub(crate) static UI_EVENT_NS_ID: GlobalCell<uint32_t> = GlobalCell::new(0 as uint32_t);

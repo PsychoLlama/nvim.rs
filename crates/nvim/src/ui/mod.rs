@@ -73,7 +73,9 @@ use crate::state::MODE_CMDLINE;
 use crate::state::mode::STATE;
 use crate::types::DictBuilder;
 use crate::types::{ApiDict, ApiString, Array, Boolean, Error, Handle, Integer, Object};
-use crate::ui::state::{CALLED_VIM_BEEP, RESIZE_EVENTS, UI_EXT_NAMES, UI_REFRESH_CMDHEIGHT};
+use crate::ui::state::{
+    DID_BEEP, DID_BEEP_SILENT, RESIZE_EVENTS, UI_EXT_NAMES, UI_REFRESH_CMDHEIGHT,
+};
 use crate::ui::state::{
     LINE_FLAG_INVALID, LINE_FLAG_WRAP, UI_EXT_COUNT, UI_FLOAT_DEBUG, UI_HL_STATE, UI_LINEGRID,
     UI_MESSAGES, UI_MULTIGRID, UI_TERM_COLORS,
@@ -405,10 +407,11 @@ pub fn ui_busy_stop() {
 
 /// Beeps, unless `'belloff'` covers `val`.
 pub fn vim_beep(val: core::ffi::c_uint) {
-    CALLED_VIM_BEEP.set(true);
     if EMSG_SILENT.get() != 0 || IN_ASSERT_FAILS.get() {
+        DID_BEEP_SILENT.set(DID_BEEP_SILENT.get() + 1);
         return;
     }
+    DID_BEEP.set(DID_BEEP.get() + 1);
     if BO_FLAGS.get() & val == 0 && BO_FLAGS.get() & OPT_BO_FLAG_ALL == 0 {
         // At most three beeps per half second: a stuck macro that beeps on
         // every iteration should not make the terminal unusable.
