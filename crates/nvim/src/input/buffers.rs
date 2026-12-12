@@ -375,6 +375,18 @@ pub fn flush_buffers(flush_typeahead: FlushBuffers) {
     flush_typebuf(flush_typeahead == FLUSH_MINIMAL);
 }
 
+/// Hide keys from `vim.on_key()` callbacks: keys that are not editor input,
+/// read by `getchar()` (#40010) or executed internally (a multicursor dry
+/// run). Nests; undone by [`unblock_on_key`].
+pub(crate) fn block_on_key() {
+    ON_KEY_BLOCKED.set(ON_KEY_BLOCKED.get() + 1);
+}
+
+/// Undo one [`block_on_key`].
+pub(crate) fn unblock_on_key() {
+    ON_KEY_BLOCKED.set(ON_KEY_BLOCKED.get() - 1);
+}
+
 /// Flush the map and typeahead buffers and beep about an error.
 pub fn beep_flush() {
     // Not during a multicursor replay: a failed motion (`vt;` with no `;`)

@@ -98,7 +98,7 @@ pub fn vgetc() -> Key {
     // read keys, which append to it, and all of that is cleared below
     // anyway.
     let mut typed = ON_KEY_BUF.take();
-    let discarded = GETCHAR_DEPTH.get() == 0 && nlua_execute_on_key(c, &mut typed);
+    let discarded = ON_KEY_BLOCKED.get() == 0 && nlua_execute_on_key(c, &mut typed);
     typed.clear();
     ON_KEY_BUF.set(typed);
     if discarded {

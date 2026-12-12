@@ -66,6 +66,8 @@ struct McState {
     ins_joined: bool,
     /// The insert cascade.
     span: insert::InsSpan,
+    /// The buffer showing the fake Visual selections; `None` for none.
+    vsel_buf: Option<crate::winlayer::BufId>,
 }
 
 static MC: GlobalCell<McState> = GlobalCell::new(McState {
@@ -75,6 +77,7 @@ static MC: GlobalCell<McState> = GlobalCell::new(McState {
     cascading: false,
     ins_joined: false,
     span: insert::InsSpan::EMPTY,
+    vsel_buf: None,
 });
 
 /// Set `v:cascading`.

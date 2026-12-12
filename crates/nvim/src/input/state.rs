@@ -110,9 +110,10 @@ state_record! {
     /// Bytes a re-queued key (`ungetchars`) has to keep from `vim.on_key()`
     /// beyond what it could take back off the report.
     pub(super) ON_KEY_IGNORE_LEN: size_t = 0;
-    /// Nesting depth of `getchar()`/`getcharstr()`: the keys they consume
-    /// never reach a mode, so `vim.on_key()` is not told of them (#40010).
-    pub(super) GETCHAR_DEPTH: c_int = 0;
+    /// Nesting depth of [`block_on_key`](super::block_on_key): keys that
+    /// are not editor input (read by `getchar()`, #40010, or executed
+    /// internally by a multicursor dry run) are hidden from `vim.on_key()`.
+    pub(super) ON_KEY_BLOCKED: c_int = 0;
     /// The key `vungetc` put back, until `vgetc` answers it.
     pub(super) UNGOT: Option<UngotKey> = None;
     /// The key the previous forced answer to `:normal` used, so that the

@@ -54,7 +54,7 @@ use crate::undo::node::VisualInfo;
 use crate::winlayer::{Buf, Win};
 
 /// The primary's state, set aside across the replays.
-struct Sandbox {
+pub(super) struct Sandbox {
     /// Its editor state (and its registers, when saved).
     primary: Context,
     /// The registers were saved.
@@ -75,7 +75,7 @@ struct Sandbox {
 /// Enter a replay sandbox: keys fed at each cursor touch neither the pending
 /// typeahead nor the primary's state. `save_regs`: the registers too (not
 /// for pure motions).
-fn mc_sandbox_enter(save_regs: bool) -> Sandbox {
+pub(super) fn mc_sandbox_enter(save_regs: bool) -> Sandbox {
     debug_assert!(!super::mc_replaying(), "sandboxes do not nest");
     set_cascading(true); // The capture ignores keys fed in the sandbox.
     // The change and Visual marks and the counts belong to the primary's
@@ -117,7 +117,7 @@ fn mc_sandbox_enter(save_regs: bool) -> Sandbox {
 
 /// Leave the sandbox: put the primary's state back, its cursor and topline
 /// where the replays' edits moved them.
-fn mc_sandbox_leave(mut sb: Sandbox) {
+pub(super) fn mc_sandbox_leave(mut sb: Sandbox) {
     if sb.saved_regs {
         ctx_load(&mut sb.primary, CTX_REGS, 0);
     }
@@ -165,11 +165,11 @@ fn is_gv(keys: &[u8]) -> bool {
     keys[start..].starts_with(b"gv")
 }
 
-/// Load cursor `ctx` to replay `atom` there. A cursor that cannot replay it
+/// Load cursor `ctx` to replay (or dry-run) `atom` there. A cursor that cannot replay it
 /// is skipped (another buffer's, the primary-overlapping one `overlap`) or
 /// dropped (`gv` with no Visual area). Answers the sections loaded, to save
 /// back after the replay; `None` when the cursor does not replay.
-fn mc_ctx_load(ctx: &mut Context, atom: &CmdAtom, overlap: u32) -> Option<c_int> {
+pub(super) fn mc_ctx_load(ctx: &mut Context, atom: &CmdAtom, overlap: u32) -> Option<c_int> {
     // Another buffer's cursor, or its mark disappeared; or the cursor
     // overlapping the primary.
     if !mc_cur_resolve(ctx.buf, ctx.mark, &mut ctx.pos) || (overlap != 0 && ctx.mark == overlap) {
@@ -234,25 +234,57 @@ fn mc_ctx_load(ctx: &mut Context, atom: &CmdAtom, overlap: u32) -> Option<c_int>
 fn take_cursor(idx: usize) -> Option<Context> {
     MC.with_mut(|s| {
         let c = s.cursors.get_mut(idx)?;
+        let regs = mem::take(&mut c.regs);
         Some(Context {
-            pos: c.pos,
-            mark: c.mark,
-            curswant: c.curswant,
-            visual_mode_eval: c.visual_mode_eval,
-            visual: c.visual,
-            op_start: c.op_start,
-            op_end: c.op_end,
-            last_change: c.last_change.clone(),
-            last_insert: c.last_insert.clone(),
-            pos_marks: c.pos_marks,
-            count: c.count,
-            count1: c.count1,
-            prevcount: c.prevcount,
-            buf: c.buf,
-            regs: mem::take(&mut c.regs),
-            ..Context::default()
+            regs,
+            ..cursor_copy(c)
         })
     })
+}
+
+/// A copy of cursor `c`'s in-memory sections, without its registers.
+fn cursor_copy(c: &Context) -> Context {
+    Context {
+        pos: c.pos,
+        mark: c.mark,
+        curswant: c.curswant,
+        visual_mode_eval: c.visual_mode_eval,
+        visual: c.visual,
+        op_start: c.op_start,
+        op_end: c.op_end,
+        last_change: c.last_change.clone(),
+        last_insert: c.last_insert.clone(),
+        pos_marks: c.pos_marks,
+        count: c.count,
+        count1: c.count1,
+        prevcount: c.prevcount,
+        buf: c.buf,
+        ..Context::default()
+    }
+}
+
+/// A copy of cursor `idx` without its registers, for a dry run (which
+/// loads no registers and saves nothing back but the positions,
+/// [`store_positions`]). `None` when there is no such cursor.
+pub(super) fn peek_cursor(idx: usize) -> Option<Context> {
+    MC.with(|s| s.cursors.get(idx).map(cursor_copy))
+}
+
+/// Write back the positions a load of `ctx` (a [`peek_cursor`] copy of
+/// cursor `idx`) refreshed from their extmarks.
+pub(super) fn store_positions(idx: usize, ctx: &Context) {
+    MC.with_mut(|s| {
+        if let Some(c) = s.cursors.get_mut(idx)
+            && c.mark == ctx.mark
+        {
+            c.pos = ctx.pos;
+            c.visual = ctx.visual;
+            c.op_start = ctx.op_start;
+            c.op_end = ctx.op_end;
+            c.last_change.mark = ctx.last_change.mark;
+            c.last_insert.mark = ctx.last_insert.mark;
+        }
+    });
 }
 
 /// Hand the registers [`take_cursor`] moved out back to cursor `idx`, which

@@ -178,7 +178,7 @@ pub(crate) fn getchar_common(args: &[TypVal], result: &mut TypVal, allow_number:
         ui_busy_start();
     }
     let raw_key = Keys::unmapped_with_codes();
-    let in_getchar = Depth::of(GETCHAR_DEPTH);
+    let in_getchar = Depth::of(ON_KEY_BLOCKED); // block_on_key()
     let unsimplified = (!opts.simplify).then(|| Suppress::counter(NO_REDUCE_KEYS));
 
     atom_payload_start();
