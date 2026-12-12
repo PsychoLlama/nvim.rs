@@ -194,7 +194,10 @@ fn apply_motion_force(op: Op) {
 fn start_visual_region(op: Op, gui_yank: bool) -> bool {
     let mut include_line_break = false;
 
-    if !gui_yank {
+    // Not when the operator's target made the Visual area (`cgn`,
+    // `d<C-v>j`, an omap running `:normal! viw`): the user's own `'<`/`'>`,
+    // `gv` and `visualmode()` stay.
+    if !gui_yank && !FINISH_OP.get() {
         // Keep the area for `'<`/`'>` and for `gv`.
         Buf::current().edit().b_visual.vi_start = visual_anchor();
         Buf::current().edit().b_visual.vi_end = Win::current().w_cursor();
