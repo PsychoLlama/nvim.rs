@@ -57,9 +57,7 @@ use crate::window::{
     NotClosed, check_can_set_curbuf_forceit, last_window, one_window, swbuf_goto_win_with_buf,
     win_close, win_locked, win_split,
 };
-use crate::winlayer::{
-    TabPage, buffers, first_window, last_window as last_listed_window, windows,
-};
+use crate::winlayer::{TabPage, buffers, first_window, last_window as last_listed_window, windows};
 
 use super::expand::find_buf;
 use crate::normal::visual_active;
@@ -751,7 +749,10 @@ fn unload_buffer(
             );
             let (switch, entered) =
                 CtxSwitch::to_win(holder, Some(TabPage::current()), CtxSwitchFlags::NO_DISPLAY);
-            assert!(entered, "the first window of the current tab page can be entered");
+            assert!(
+                entered,
+                "the first window of the current tab page can be entered"
+            );
             retry();
             switch.restore();
         }
