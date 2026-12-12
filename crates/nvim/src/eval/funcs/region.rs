@@ -262,9 +262,21 @@ pub fn f_getregionpos(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData)
         return;
     };
     // Whether a position may sit one past the end of its line.
-    let allow_eol = args.get(2).is_some_and(|arg| arg.v_type() == VAR_DICT)
-        && dict_get_bool(args[2].dict_ref().as_deref(), b"eol", 0) != 0;
+    let opts = args.get(2).filter(|arg| arg.v_type() == VAR_DICT);
+    let opt =
+        |key: &[u8]| opts.is_some_and(|arg| dict_get_bool(arg.dict_ref().as_deref(), key, 0) != 0);
+    let allow_eol = opt(b"eol");
 
+    if opt(b"bounds") {
+        // Only the outer bounds are wanted: the lines between do not move
+        // them, so they are not visited.
+        let (start, mut end) = getregionpos_line(&r, r.p1.lnum, allow_eol);
+        if r.p2.lnum != r.p1.lnum {
+            end = getregionpos_line(&r, r.p2.lnum, allow_eol).1;
+        }
+        add_regionpos_range(result, start, end);
+        return;
+    }
     for lnum in r.p1.lnum.through(r.p2.lnum) {
         let (ret_p1, ret_p2) = getregionpos_line(&r, lnum, allow_eol);
         add_regionpos_range(result, ret_p1, ret_p2);
