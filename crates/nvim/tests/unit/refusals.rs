@@ -149,7 +149,7 @@ fn eval_file_refusals() {
         ),
         (
             "let g:r = haslocaldir(0, -1)",
-            "E5001: Higher scope cannot be -1 if lower scope is >= 0.",
+            "E5001: Argument cannot be -1 if preceding argument is >= 0.",
         ),
         (
             "let g:r = haslocaldir(99, 0)",
