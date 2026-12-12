@@ -446,6 +446,9 @@ pub fn ui_can_attach_more() -> bool {
     ui_count() < MAX_UI_COUNT
 }
 
+/// The working directory last sent to the UIs (the "chdir" event).
+static UI_CWD: GlobalCell<Option<crate::memory::XString>> = GlobalCell::new(None);
+
 /// Adds `ui` to the attach table and brings it up to date.
 pub fn ui_attach_impl(mut ui: RemoteUI) {
     assert!(ui_can_attach_more(), "attach table is full");
@@ -464,11 +467,10 @@ pub fn ui_attach_impl(mut ui: RemoteUI) {
     ui_refresh_options();
     resettitle();
 
-    // Tell it where the server is, so that a UI on another machine can
-    // resolve the paths the server sends.
-    if let Some(cwd) = current_dir() {
-        ui_call_chdir(ApiString::from_xstring(cwd));
-    }
+    // The new UI needs to be told where the server is, so that a UI on
+    // another machine can resolve the paths the server sends: forget what
+    // was sent, and the next flush sends it again.
+    UI_CWD.set(None);
 
     for widget in UI_LINEGRID as usize..UI_EXT_COUNT as usize {
         let Some(active) = with_ui(chanid, |ui| ui.ui_ext[widget]) else {
@@ -691,6 +693,16 @@ pub fn ui_flush() {
         let enabled = P_GUICURSOR.first_byte() != 0;
         ui_call_mode_info_set(enabled as Boolean, style);
         PENDING_MODE_INFO_UPDATE.set(false);
+    }
+
+    // Send the working directory when it changed since the last flush:
+    // not on every `chdir`, which a context switch makes in pairs, entering
+    // and leaving a buffer's `:bcd`, potentially hundreds of times.
+    if let Some(cwd) = current_dir()
+        && UI_CWD.with(|sent| sent.as_ref() != Some(&cwd))
+    {
+        UI_CWD.set(Some(cwd.clone()));
+        ui_call_chdir(ApiString::from_xstring(cwd));
     }
 
     // A cursor behind a floating window is reported as the "replace" shape,

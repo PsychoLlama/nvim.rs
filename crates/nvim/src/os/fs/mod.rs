@@ -50,8 +50,7 @@ use crate::os::libc::{ptrdiff_t, size_t};
 use crate::path::{append_path, gettail_dir, save_abs_path};
 use crate::smsg;
 use crate::startup::STDIN_FD;
-use crate::types::{ApiString, OptInt};
-use crate::ui::ui_call_chdir;
+use crate::types::OptInt;
 use ::libc::{fcntl, fdopen, write};
 use uv::{
     uv__queue, uv__work, uv_buf_t, uv_fs_type, uv_loop_s, uv_loop_t, uv_req_type, uv_timespec_t,
@@ -235,7 +234,7 @@ pub(crate) fn last_errno_text() -> CString {
     errno_text(io::Error::last_os_error().raw_os_error().unwrap_or(0))
 }
 
-/// Changes the current directory to `path`, telling the UI when it did.
+/// Changes the current directory to `path`.
 pub fn os_chdir(path: &CStr) -> io::Result<()> {
     if p_verbose() >= 5 as OptInt {
         // SAFETY: `path` is NUL-terminated, and `%s` is the one conversion
@@ -244,9 +243,10 @@ pub fn os_chdir(path: &CStr) -> io::Result<()> {
         smsg!(0, "chdir({})", msg_cstr(path));
         verbose_leave();
     }
-    // `uv_chdir` is `chdir(2)`, which is what std calls.
+    // `uv_chdir` is `chdir(2)`, which is what std calls. The UIs hear of
+    // the new directory at the next flush (`ui_flush`), not here: a context
+    // switch enters and leaves a buffer's `:bcd` many times between two.
     std::env::set_current_dir(OsStr::from_bytes(path.to_bytes()))?;
-    ui_call_chdir(ApiString::from_cstr(path));
     Ok(())
 }
 
