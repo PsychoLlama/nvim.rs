@@ -333,8 +333,10 @@ pub(crate) fn shorten_index(full_path: &[u8], dir_name: &[u8]) -> Option<usize> 
     let dir_name = cstr::until_nul(dir_name);
     let len = dir_name.len();
 
-    // Names that do not start alike cannot be made relative at all.
-    if path_fnamencmp(dir_name, full_path, len) != 0 {
+    // Names that do not start alike cannot be made relative at all. A byte
+    // compare first: the common case, and `path_fnamencmp` folds case a
+    // character at a time.
+    if full_path.get(..len) != Some(dir_name) && path_fnamencmp(dir_name, full_path, len) != 0 {
         return None;
     }
     // Everything is under the head of a path.

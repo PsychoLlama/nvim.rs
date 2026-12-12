@@ -383,7 +383,9 @@ impl BufName {
     /// Drop the short name if it is an allocation of its own, leaving the
     /// full name alone: `shorten_buf_fname`'s opening move.
     pub fn drop_own_short(&mut self) {
-        self.short = ShortName::Unset;
+        if let ShortName::Own(_) = self.short {
+            self.short = ShortName::Unset;
+        }
     }
 }
 

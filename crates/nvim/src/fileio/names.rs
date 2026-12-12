@@ -28,15 +28,20 @@ use crate::regexp::{OwnedProg, RE_MAGIC};
 use crate::winlayer::buffers;
 
 /// Shorten `buffer`'s displayed file name to be relative to `dirname`.
-pub fn shorten_buf_fname(buffer: Buf, dirname: &[u8], force: bool) {
+/// Answers whether the name it shows changed.
+///
+/// A short name that comes out the same is kept as it is, allocation and
+/// all: `readfile` and `buf_write` tell the buffer's own names from a
+/// caller's by address, across autocommands that may move the working
+/// directory and back.
+pub fn shorten_buf_fname(buffer: Buf, dirname: &[u8], force: bool) -> bool {
     if buffer.read().name.is_unnamed()
         || buf_is_nofilename(Some(buffer))
         || buffer.read().name.shown().is_some_and(path_with_url)
         || !(force || buffer.read().name.short().is_none_or(path_is_absolute))
     {
-        return;
+        return false;
     }
-    buffer.edit().name.drop_own_short();
     let held = buffer.read();
     let short = held
         .name
@@ -46,27 +51,43 @@ pub fn shorten_buf_fname(buffer: Buf, dirname: &[u8], force: bool) {
         // which would leave it unnamed: it keeps its full name instead.
         .filter(|short| !short.is_empty())
         .map(XString::from_cstr);
+    if let Some(short) = &short
+        && held.name.short() == Some(short.as_cstr())
+    {
+        return false; // Same name: keep the allocation.
+    }
+    // Decided now: the old name goes below.
+    let new_fname = short.as_ref().map(XString::as_cstr).or(held.name.full());
+    let changed = new_fname.is_none() || new_fname != held.name.shown();
     drop(held);
+    let mut edit = buffer.edit();
+    edit.name.drop_own_short();
     match short {
         // The one place in the tree that shows the *full* name.
-        None => buffer.edit().name.show_full(),
-        Some(short) => buffer.edit().name.set_short(Some(short)),
+        None => edit.name.show_full(),
+        Some(short) => edit.name.set_short(Some(short)),
     }
+    drop(edit);
+    changed
 }
 
-/// Shorten file names for all buffers.
+/// Shorten the file names of all(!) buffers, and redraw the status lines
+/// and the tab line when any name changed.
 pub fn shorten_fnames(force: bool) {
     // Upstream ignores a failure here too, and works on what the buffer was
     // left holding.
     let dirname = dirname_within(MAXPATHL as usize).unwrap_or_else(|left| left);
+    let mut changed = false;
     for buf in buffers() {
-        shorten_buf_fname(buf, &dirname, force);
+        changed |= shorten_buf_fname(buf, &dirname, force);
         // Always make the swap file name a full path; a "nofile" buffer
         // may also have a swap file.
         buf.make_swap_name_full();
     }
-    status_redraw_all();
-    REDRAW_TABLINE.set(true);
+    if changed {
+        status_redraw_all();
+        REDRAW_TABLINE.set(true);
+    }
 }
 
 /// Get a new file name ended by the given extension.

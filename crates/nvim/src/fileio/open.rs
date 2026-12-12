@@ -27,8 +27,9 @@ use uv::{UV_EFBIG, UV_ENOENT};
 use crate::bufwrite::translate;
 
 use super::*;
+use crate::buffer::otherfile;
 use crate::option::defs::ShmFlag;
-use crate::path::MAXPATHL;
+use crate::path::{MAXPATHL, fix_fname};
 
 /// `filemess` about the current buffer, with a translated note.
 fn filemess_note(fname: Option<&CStr>, note: &'static CStr) {
@@ -83,10 +84,14 @@ const REFUSED: Unread = Err(ReadError::Reported(Failed));
 #[derive(Debug)]
 struct BufferWatch {
     buffer: *mut Buffer,
-    /// The addresses of the buffer's full and shown names: a name that
-    /// moved was changed.
+    /// The address of the buffer's full name: a name that moved was
+    /// changed.
     full: usize,
-    shown: usize,
+    /// The name the buffer showed. Compared as a file, not by address or
+    /// text: a working-directory round trip (a context switch entering a
+    /// buffer's `:bcd`, 'autochdir', `:tcd`) may re-shorten it, "./f" to
+    /// "f", which is no rename.
+    shown: Option<XString>,
     /// The name being read is the buffer's full name.
     using_full: bool,
     /// The name being read is the name the buffer shows.
@@ -102,7 +107,7 @@ impl BufferWatch {
         let watch = BufferWatch {
             buffer: Buf::current_raw(),
             full: held.name.full_ptr().addr(),
-            shown: held.name.shown_ptr().addr(),
+            shown: shown.map(XString::from_cstr),
             using_full: is_named(fname, full) || is_named(sfname, full),
             using_shown: is_named(fname, shown) || is_named(sfname, shown),
         };
@@ -114,8 +119,18 @@ impl BufferWatch {
     fn changed(&self) -> bool {
         Buf::current_raw() != self.buffer
             || (self.using_full && self.full != Buf::current().read().name.full_ptr().addr())
-            || (self.using_shown && self.shown != Buf::current().read().name.shown_ptr().addr())
+            || (self.using_shown && !is_curbuf_fname(self.shown.as_ref().map(XString::as_cstr)))
     }
+}
+
+/// Whether `fname` still names the current buffer's file, "./f" when the
+/// buffer now shows "f". Resolved even when unchanged: after a raw `chdir`,
+/// a relative name is another file.
+fn is_curbuf_fname(fname: Option<&CStr>) -> bool {
+    let Some(fname) = fname else {
+        return Buf::current().read().name.is_unnamed();
+    };
+    !otherfile(fix_fname(fname).as_cstr())
 }
 
 /// Set the '[ mark to the line above where the lines go, line 1 if zero.
