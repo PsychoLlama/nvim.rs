@@ -37,8 +37,10 @@ use crate::highlight_group::{
     HLF_MSG, HLF_TPF, HLF_WBR, HLF_WBRNC, syn_id2attr, syn_name2id_bytes,
 };
 use crate::message::{msg_clr_eos, msg_grid_view};
+use crate::normal::showcmd_update_clear_state;
 use crate::option::defs::{OptIndex, OptionSetFlags};
-use crate::option::vars::{P_STL, P_WBR, p_ch, p_ru, p_ruf, p_tal};
+use crate::option::find_option;
+use crate::option::vars::{P_STL, P_WBR, p_ch, p_ru, p_ruf, p_sc, p_sloc, p_tal};
 use crate::options::{OPT_RULERFORMAT, OPT_STATUSLINE, OPT_TABLINE, OPT_WINBAR};
 use crate::optionstr::OptStringRef;
 use crate::path::MAXPATHL;
@@ -442,6 +444,7 @@ fn draw_custom(window: Option<Win>, draw_winbar: bool, draw_ruler: bool, ui_even
         return;
     };
     let (win, ewp) = (window, window.unwrap_or_else(Win::current));
+    let opt_idx = source.opt.0;
 
     // Temporarily reset 'cursorbind': a side effect from moving the cursor
     // away and back is not wanted.
@@ -474,6 +477,11 @@ fn draw_custom(window: Option<Win>, draw_winbar: bool, draw_ruler: bool, ui_even
         screengrid_line_start(target.canvas, target.row, 0);
     }
     let (col, curattr) = paint_chunks(&target, &built.text, &built.hl, win, content.as_mut());
+
+    // `%S` drew the pending command here, so it is shown (b2570e6852).
+    if p_sc() && p_sloc(find_option) as c_int == opt_idx as c_int {
+        showcmd_update_clear_state();
+    }
 
     if let Some(content) = content {
         ui_call_msg_ruler(content.into());

@@ -135,10 +135,10 @@ fn showcmd_limit() -> usize {
     }
 }
 
-/// Keys that never appear in the 'showcmd' area: the mouse events and the
-/// two internal no-ops. Upstream spells this as a NUL-terminated array and
+/// Keys that never appear in the 'showcmd' area: the mouse events, the two
+/// internal no-ops, and the `<Cmd>` and Lua mapping keys (b2570e6852). Upstream spells this as a NUL-terminated array and
 /// walks it; the terminator is not a member, so it is not here either.
-const IGNORED: [SpecialKey; 22] = [
+const IGNORED: [SpecialKey; 24] = [
     SpecialKey::Ignore,
     SpecialKey::Leftmouse,
     SpecialKey::Leftdrag,
@@ -161,6 +161,8 @@ const IGNORED: [SpecialKey; 22] = [
     SpecialKey::X2drag,
     SpecialKey::X2release,
     SpecialKey::Event,
+    SpecialKey::Command,
+    SpecialKey::Lua,
 ];
 
 /// The two lines the Visual selection spans, with any fold at either end
@@ -369,6 +371,15 @@ pub(crate) fn pop_showcmd() {
     display_showcmd();
 }
 
+/// Record whether the area is empty, which is what decides whether the next
+/// `clear_showcmd()` has anything to clear. Called wherever the area is
+/// shown, the status line and the tab line included (b2570e6852).
+pub(crate) fn showcmd_update_clear_state() -> bool {
+    let clear = SHOWCMD_BUF.get().is_empty();
+    SHOWCMD_IS_CLEAR.set(clear);
+    clear
+}
+
 /// Hand the area's current contents to whichever of the four places
 /// 'showcmdloc' names is showing it.
 pub(crate) fn display_showcmd() {
@@ -376,8 +387,7 @@ pub(crate) fn display_showcmd() {
         // No redraws (one per cursor, and broken) during a cascade.
         return;
     }
-    let clear = SHOWCMD_BUF.get().is_empty();
-    SHOWCMD_IS_CLEAR.set(clear);
+    let clear = showcmd_update_clear_state();
 
     let loc = p_sloc(cstr::first);
     if loc == b's' {

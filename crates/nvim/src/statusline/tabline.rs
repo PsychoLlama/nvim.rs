@@ -28,7 +28,7 @@ use crate::drawscreen::state::REDRAW_TABLINE;
 use crate::grid::{default_grid_ref, default_gridview, schar_from_ascii};
 use crate::highlight_group::{HLF_T, HLF_TP, HLF_TPF, HLF_TPS};
 use crate::mbyte::c_cluster_len;
-use crate::normal::SHOWCMD_BUF;
+use crate::normal::{SHOWCMD_BUF, showcmd_update_clear_state};
 use crate::path::shorten_dir;
 use crate::statusline::defs::StlClickDefinition_type_0;
 use crate::statusline::state::TAB_PAGE_CLICK_DEFS;
@@ -223,6 +223,7 @@ fn draw_default_tabline() {
 
     if p_sc() && c_int::from(P_SLOC.first_byte()) == c_int::from(b't') {
         paint_showcmd(col, tabcount, attr_nosel);
+        showcmd_update_clear_state();
     }
 
     // An "X" to close the current tab, if there are several.
