@@ -32,7 +32,7 @@ use super::*;
 use crate::autocmd::state::AU_NEW_CURBUF;
 use crate::buffer::state::{SWAP_EXISTS_ACTION, SWAP_EXISTS_DID_QUIT};
 use crate::charset::{getdigits_int_at, skip};
-use crate::context::is_ctx_win;
+use crate::context::{CtxSwitch, CtxSwitchFlags, is_ctx_win};
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::ex_cmds2::{can_abandon, dialog_changed, dialog_close_terminal};
 use crate::ex_docmd::{cmdmod_has, ex_errmsg, ex_msg};
@@ -54,10 +54,12 @@ use crate::search::FORWARD;
 use crate::terminal::buf_terminal_running;
 use crate::types::{CmdModFlags, ExArg, Failed, LineNr, OptInt};
 use crate::window::{
-    NotClosed, check_can_set_curbuf_forceit, last_window, swbuf_goto_win_with_buf, win_close,
-    win_locked, win_split,
+    NotClosed, check_can_set_curbuf_forceit, last_window, one_window, swbuf_goto_win_with_buf,
+    win_close, win_locked, win_split,
 };
-use crate::winlayer::{buffers, last_window as last_listed_window, windows};
+use crate::winlayer::{
+    TabPage, buffers, first_window, last_window as last_listed_window, windows,
+};
 
 use super::expand::find_buf;
 use crate::normal::visual_active;
@@ -468,7 +470,12 @@ fn do_buffer_ext(
     // delete buffer "buf" from memory and/or the list
     let mut target = Some(buf);
     if unload {
-        match unload_buffer(buf, action, flags, &mut update_jumplist) {
+        // The retry from the window that still shows the buffer.
+        let retry = || {
+            // The answer is the retry's own: it has reported any failure.
+            let _ = do_buffer_ext(action, start, dir, count, flags);
+        };
+        match unload_buffer(buf, action, flags, &mut update_jumplist, retry) {
             Unloaded::Done(rc) => return rc,
             Unloaded::Replace(replacement) => target = replacement,
         }
@@ -666,7 +673,16 @@ enum Unloaded {
 }
 
 /// Unload, delete or wipe `buffer`, and pick the buffer to show in its place.
-fn unload_buffer(buffer: Buf, action: c_int, flags: c_int, update_jumplist: &mut bool) -> Unloaded {
+///
+/// `retry` runs the whole command again, from the last non-floating window
+/// when that still shows a buffer deleted from a floating one.
+fn unload_buffer(
+    buffer: Buf,
+    action: c_int,
+    flags: c_int,
+    update_jumplist: &mut bool,
+    retry: impl FnOnce(),
+) -> Unloaded {
     if !can_unload_buffer(buffer) {
         return Unloaded::Done(Err(Failed));
     }
@@ -716,6 +732,29 @@ fn unload_buffer(buffer: Buf, action: c_int, flags: c_int, update_jumplist: &mut
         }
 
         close_all_windows(buffer, false);
+        // `close_windows` refuses to close the current tab page's last
+        // non-floating window. If that still shows the buffer, retry the
+        // delete from there.
+        if let Some(holder) = first_window()
+            && buffer.raw() != Buf::current_raw()
+            && bufref.valid()
+            && holder.w_buffer() == buffer
+            && one_window(holder, None)
+        {
+            // Into the holder without entering it: the caller keeps focus,
+            // and BufEnter does not fire for the buffer being deleted. The
+            // current window is a float: the buffer is not current, yet
+            // the last non-float shows it.
+            assert!(
+                Win::current().w_floating(),
+                "a buffer shown by the last non-float, yet not current, is deleted from a float"
+            );
+            let (switch, entered) =
+                CtxSwitch::to_win(holder, Some(TabPage::current()), CtxSwitchFlags::NO_DISPLAY);
+            assert!(entered, "the first window of the current tab page can be entered");
+            retry();
+            switch.restore();
+        }
 
         if let Some(gone) = bufref
             .get()

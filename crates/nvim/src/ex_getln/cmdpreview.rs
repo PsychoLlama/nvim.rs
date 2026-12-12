@@ -273,8 +273,14 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
             if !Buf::current().b_u_synced() {
                 u_sync(true);
             }
-            // Undo `count` states of the buffer just entered.
-            if !u_undo_and_forget(count, false) {
+            // Undo `count` states of the buffer just entered. A
+            // `:command-preview` callback may have set 'nomodifiable'
+            // (#42893), which must not stop the revert.
+            let save_ma = buf.b_p_ma();
+            buf.set_b_p_ma(1);
+            let undone = u_undo_and_forget(count, false);
+            buf.set_b_p_ma(save_ma);
+            if !undone {
                 ::std::process::abort();
             }
             switch.restore();
