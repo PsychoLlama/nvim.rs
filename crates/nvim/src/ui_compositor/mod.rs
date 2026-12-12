@@ -623,6 +623,13 @@ fn compose_area<T: Into<Integer>>(startrow: T, endrow: T, startcol: T, endcol: T
     }
 }
 
+/// Recompose the area `grid` covers, after its layer moved in the stack.
+pub(crate) fn ui_comp_compose_grid(grid: GridRef) {
+    if ui_comp_should_draw() {
+        compose_under(grid);
+    }
+}
+
 /// Recomposes the area under `grid`.
 fn compose_under(grid: GridRef) {
     let bot = grid.comp_row() + grid.rows();

@@ -45,7 +45,9 @@ use crate::ui::{
     ui_call_win_external_pos, ui_call_win_float_pos, ui_call_win_hide, ui_call_win_pos,
     ui_call_win_viewport, ui_check_cursor_grid, ui_has,
 };
-use crate::ui_compositor::{ui_comp_layers_adjust, ui_comp_put_grid, ui_comp_remove_grid};
+use crate::ui_compositor::{
+    ui_comp_compose_grid, ui_comp_layers_adjust, ui_comp_put_grid, ui_comp_remove_grid,
+};
 use crate::window::state::FLOAT_ANCHOR_STR;
 use crate::winfloat::WIN_CONFIG_INIT;
 use crate::winlayer::{Buf, Win};
@@ -239,6 +241,11 @@ fn ext_win_position(window: Win, validate: bool) {
     }
     let (h, w) = (wp.w_height_outer(), wp.w_width_outer());
     ui_comp_put_grid(wp.grid_alloc(), comp_row, comp_col, h, w, valid, false);
+    if resort {
+        // Only the stacking changed: what shows through has to be composed
+        // again (bf4b0ea764).
+        ui_comp_compose_grid(wp.grid_alloc());
+    }
     if ui_has(UI_MULTIGRID) {
         let anchor = ApiString::from_cstr(FLOAT_ANCHOR_STR[as_index(c.anchor)]);
         let anchor_grid = grid.handle();
