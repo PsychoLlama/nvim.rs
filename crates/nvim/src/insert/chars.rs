@@ -316,8 +316,13 @@ pub(crate) fn echeck_abbr(c: Key, literal: bool) -> bool {
 /// Answers the replacement string when the autocommand changed `v:char`, and
 /// `None` to go on inserting `c` -- which is also the answer when there is no
 /// such autocommand at all.
+///
+/// Not for `i_CTRL-]`, which only triggers abbreviations, nor for stuffed
+/// text (`.`, `i_CTRL-R`, `i_CTRL-A`): that was transformed when it was
+/// typed and went into the redo literally, so like abbreviations it is not
+/// transformed again.
 pub(crate) fn do_insert_char_pre(c: Key) -> Option<XString> {
-    if c == Key::CTRL_RSB || !has_event(AutoEvent::InsertCharPre) {
+    if c == Key::CTRL_RSB || KEY_STUFFED.get() || !has_event(AutoEvent::InsertCharPre) {
         return None;
     }
     // A special key has no text for `v:char` (upstream wrote a byte of its
