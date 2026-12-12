@@ -647,6 +647,9 @@ fn restart_for_statuscol(window: Win) {
     window.set_w_redr_statuscol(false);
     window.set_w_lines_valid(0);
     window.set_w_valid(window.w_valid().without(WinValid::WCOL));
+    // The search highlight state already points past the lines about to be
+    // drawn again (52164152c1).
+    window.init_search_hl();
     window.decor_redraw_reset();
     decor_providers_invoke_win(window);
 }
