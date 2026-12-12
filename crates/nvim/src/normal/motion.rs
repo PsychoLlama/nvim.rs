@@ -664,7 +664,10 @@ pub(crate) fn nv_home(cmd_arg: &mut CmdArg) {
 pub(crate) fn nv_pipe(cmd_arg: &mut CmdArg) {
     cmd_arg.op().edit().motion_type = MotionType::CharWise;
     cmd_arg.op().edit().inclusive = false;
-    beginline(BeginlineOpts::NONE);
+    // Not `beginline()`: the columns 'smoothscroll' skips must be adjusted
+    // for the column the cursor ends up in, not for column zero.
+    Win::current().cursor().set_col(ColNr::ZERO);
+    Win::current().cursor().set_coladd(0);
     if cmd_arg.count0 > 0 {
         coladvance(Win::current(), ColNr::new(cmd_arg.count0 - 1));
         Win::current().set_w_curswant(ColNr::new(cmd_arg.count0 - 1));
@@ -673,6 +676,7 @@ pub(crate) fn nv_pipe(cmd_arg: &mut CmdArg) {
     }
     // The column was named outright, so it is not a remembered want.
     Win::current().set_w_set_curswant(false);
+    adjust_skipcol();
 }
 
 /// `b` and `B`: back a word.

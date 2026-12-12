@@ -137,10 +137,21 @@ impl Win {
             self.reset_skipcol();
         } else if self.w_topline() == self.cursor().lnum() {
             self.validate_virtcol();
-            if self.w_skipcol() >= cursor_disp_vcol(self) {
-                // TODO(vim): when the line doesn't fit, optimise `w_skipcol`
-                // rather than zeroing it.
-                self.reset_skipcol();
+            let cursor_col = cursor_disp_vcol(self);
+            if self.w_skipcol() >= cursor_col {
+                // Skip up to the screen line the cursor is in, so that the
+                // position in the line is kept.
+                let (width1, width2) = self.text_widths();
+                let plines_off = if width2 > 0 && cursor_col.get() >= width1 {
+                    (cursor_col.get() - width1) / width2 + 1
+                } else {
+                    0
+                };
+                let skipcol = self.skipcol_from_plines(plines_off);
+                if skipcol != self.w_skipcol() {
+                    self.set_w_skipcol(skipcol);
+                    self.redraw_later(UPD_SOME_VALID);
+                }
             }
         }
         if self.w_topline() != old_topline
@@ -610,17 +621,6 @@ impl Win {
             && i64::from(cursor_lnum) < i64::from(self.w_botline()) - below_wanted
             && !self.lines_concealed()
         {
-            return;
-        }
-
-        // 'smoothscroll' is active. TODO(vim): when the cursor line does not
-        // fit in the window, adjust `w_skipcol` instead.
-        if self.wo_sms() != 0
-            && self.wo_wrap() == 0
-            && self.w_cline_height() == self.w_view_height()
-        {
-            // The cursor line just fits in the window: don't scroll.
-            self.reset_skipcol();
             return;
         }
 

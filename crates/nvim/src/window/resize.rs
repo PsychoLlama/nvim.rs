@@ -275,14 +275,17 @@ pub(crate) fn to_fraction(window: Win, prev_height: c_int) {
             if window.w_wrow() >= window.w_view_height()
                 && window.w_view_width() - col_off(window) > 0
             {
+                // The cursor must be visible: this overrides the scroll
+                // position.
                 let width1 = window.w_view_width() - col_off(window);
-                window.set_w_skipcol(window.w_skipcol() + width1);
+                let mut skipcol = ColNr::new(width1);
                 window.set_w_wrow(window.w_wrow() - 1);
                 while window.w_wrow() >= window.w_view_height() {
                     let width2 = window.w_view_width() - col_off(window) + col_off2(window);
-                    window.set_w_skipcol(window.w_skipcol() + width2);
+                    skipcol += width2;
                     window.set_w_wrow(window.w_wrow() - 1);
                 }
+                window.set_w_skipcol(skipcol);
             }
         } else if sline > 0 {
             while sline > 0 && lnum > LineNr::ONE {
@@ -361,7 +364,12 @@ pub(crate) fn set_inner_size(window: Win, valid_cursor: bool) {
         window.set_w_view_height(height);
         comp_scroll(window);
         if valid_cursor && !EXITING.get() && (keeps_cursor || window.w_floating()) {
-            window.set_w_skipcol(ColNr::ZERO);
+            // With 'smoothscroll' `w_skipcol` is the scroll position: keep
+            // it. Otherwise it only keeps the cursor visible and is computed
+            // again.
+            if window.wo_sms() == 0 {
+                window.set_w_skipcol(ColNr::ZERO);
+            }
             to_fraction(window, prev_height);
         }
         window.redraw_later(UPD_SOME_VALID);
