@@ -228,8 +228,9 @@ pub fn op_yank_reg(op: &OpArg, message: bool, reg: Reg, append: bool) {
             Buf::current().edit().b_op_start.col = ColNr::ZERO;
             Buf::current().edit().b_op_end.col = ColNr::MAX;
         }
-        if yank_type != MotionType::LineWise && !region.inclusive {
-            // An exclusive region's `']` is the character *before* the end.
+        if yank_type == MotionType::CharWise && !region.inclusive {
+            // An exclusive region's `']` is the character *before* the end;
+            // a block includes its corner.
             // Stepped on a copy: `decl` reads the current buffer itself.
             let mut end = Buf::current().b_op_end();
             decl(&mut end);

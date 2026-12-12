@@ -120,8 +120,8 @@ pub(crate) fn op_function(op: &OpArg) {
     // Set '[ and '] to the text to be operated on.
     Buf::current().set_b_op_start(op.start);
     Buf::current().set_b_op_end(op.end);
-    if op.motion_type != MotionType::LineWise && !op.inclusive {
-        // Exclude the end position.
+    if op.motion_type == MotionType::CharWise && !op.inclusive {
+        // Exclude the end position; a block includes its corner.
         let mut end = Buf::current().b_op_end();
         decl(&mut end);
         Buf::current().set_b_op_end(end);

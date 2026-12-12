@@ -345,6 +345,11 @@ fn finish_visual_region(op: Op, include_line_break: bool, gui_yank: bool, lbr_sa
                 op.edit().line_count += 1;
             }
         }
+    } else if visual_mode().is_block() {
+        // Only now: `inclusive` above is decided by the motion's own type,
+        // so a forced-blockwise exclusive motion (`y<C-V>w`) stays
+        // exclusive.
+        op.edit().motion_type = MotionType::BlockWise;
     }
 
     if !gui_yank {
