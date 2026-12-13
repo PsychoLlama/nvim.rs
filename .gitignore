@@ -36,6 +36,8 @@ target-*/
 *.o
 *.so
 
+# Made by scripts/prep-test-tree.sh: upstream's <repo>/src, for the specs.
+/src
 /src/nvim/po/vim.pot
 /src/nvim/po/*.ck
 

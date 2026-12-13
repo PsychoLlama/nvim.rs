@@ -108,9 +108,19 @@ build_fixtures() {
   fixture printenv-test printenv-test.c
 }
 
+# Specs that walk the source tree name upstream's layout, `<repo>/src`
+# (embed_spec's `:bcd` into `t.paths.test_source_path .. '/src'`); the Rust
+# sources are its stand-in. Ignored by git (/.gitignore).
+source_link() {
+  link "$root/crates/nvim/src" "$root/src"
+}
+
 for suite in "$@"; do
   case $suite in
-    functional | benchmark) build_fixtures ;;
+    functional | benchmark)
+      build_fixtures
+      source_link
+      ;;
     oldtest) ;;
     *)
       echo "prep-test-tree.sh: unknown suite: $suite" >&2

@@ -313,7 +313,13 @@ xdg=$run_dir/Xtest_xdg
 # use"). A repo-relative Xtest_tmpdir exceeds the cap; upstream CI paths only
 # pass because they are shorter. Keyed by the run root, so each run has its
 # own.
-tmpdir=${XDG_RUNTIME_DIR:-/tmp}/nvim.rs-Xtest-$(cksum <<<"$run_dir" | cut -d' ' -f1)
+#
+# It is also stdpath("run"), where server addresses (`serverstart()`,
+# `new_pipename()`) live, and tests type those into 50-column TUIs: upstream's
+# runner uses "/tmp/nvim_<pid>" (test/runner.lua), and a longer prefix wraps
+# a command line that fits upstream's into a hit-enter prompt (tui_spec
+# ":connect … relative to CWD").
+tmpdir=/tmp/nvim_$(cksum <<<"$run_dir" | cut -d' ' -f1)
 # The marker is what makes the root ours to delete: a mistyped
 # NVIM_TEST_RUN_DIR naming a real directory is refused, not emptied.
 if [[ -e $run_dir && ! -e $run_dir/.nvim-test-run ]]; then
