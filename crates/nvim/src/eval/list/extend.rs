@@ -20,7 +20,7 @@ use crate::eval::typval::NumBuf;
 use crate::message_fmt::msg_cstr;
 use crate::os::libc::int64_t;
 use crate::semsg;
-use crate::types::{TypVal, VarLock};
+use crate::types::{Failed, TypVal, VarLock};
 
 /// `extend()`/`extendnew()` over two Dicts: merge `argvars[1]`'s keys into
 /// `argvars[0]` (or into a copy of it) under the policy `argvars[2]` names.
@@ -37,11 +37,6 @@ fn extend_dict(args: &[TypVal], arg_errmsg: &'static CStr, is_new: bool, result:
     let Container::Dict(d2) = Container::of(&args[1]) else {
         unreachable!("dispatched on VAR_DICT")
     };
-    if d2.is_null() {
-        // Do nothing.
-        copy_tv(&args[0], result);
-        return;
-    }
 
     if !is_new && check_lock(d1.lock(), arg_errmsg) {
         return;
@@ -59,30 +54,37 @@ fn extend_dict(args: &[TypVal], arg_errmsg: &'static CStr, is_new: bool, result:
         d1 = DictArg::of(Some(copy));
     }
 
-    // Check the third argument.
-    let mut numbuf = NumBuf::new();
-    let mut action = c"force";
-    if args.len() > 2 {
-        let Some(name) = cstr_of_chk(&args[2], &mut numbuf) else {
-            // Type error; error message already given. The copy goes with
-            // `held`, which is its only reference.
-            return;
-        };
-        if !matches!(name.to_bytes(), b"keep" | b"force" | b"error") {
-            let what = msg_cstr(name);
-            semsg!("E475: Invalid argument: {what}");
-            return;
-        }
-        action = name;
+    // A NULL Dict adds nothing; `extendnew()` still answers the copy.
+    if !d2.is_null() && extend_dict_with(args, d1, d2).is_err() {
+        return;
     }
-
-    d1.extend_with(d2, action);
 
     if is_new {
         result.write_dict(held);
     } else {
         copy_tv(&args[0], result);
     }
+}
+
+/// Merge `d2` into `d1` under the policy `args[2]` names, which is checked
+/// first: an invalid one is an error and merges nothing.
+fn extend_dict_with(args: &[TypVal], d1: DictArg, d2: DictArg) -> Result<(), Failed> {
+    let mut numbuf = NumBuf::new();
+    let mut action = c"force";
+    if args.len() > 2 {
+        let Some(name) = cstr_of_chk(&args[2], &mut numbuf) else {
+            // Type error; error message already given.
+            return Err(Failed);
+        };
+        if !matches!(name.to_bytes(), b"keep" | b"force" | b"error") {
+            let what = msg_cstr(name);
+            semsg!("E475: Invalid argument: {what}");
+            return Err(Failed);
+        }
+        action = name;
+    }
+    d1.extend_with(d2, action);
+    Ok(())
 }
 
 /// `extend()`/`extendnew()` over two Lists: splice `argvars[1]` into

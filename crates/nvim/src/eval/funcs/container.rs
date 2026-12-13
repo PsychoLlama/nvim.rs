@@ -30,7 +30,7 @@ use crate::types::{
     BOOL_VAR_TRUE, BoolVarValue, SPECIAL_VAR_NULL, TypVal, VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT,
     VAR_FUNC, VAR_LIST, VAR_NUMBER, VAR_PARTIAL, VAR_SPECIAL, VAR_STRING, VAR_TYPE_BLOB,
     VAR_TYPE_BOOL, VAR_TYPE_DICT, VAR_TYPE_FLOAT, VAR_TYPE_FUNC, VAR_TYPE_LIST, VAR_TYPE_NUMBER,
-    VAR_TYPE_SPECIAL, VAR_TYPE_STRING, VAR_UNKNOWN, VarNumber, Vv,
+    VAR_TYPE_SPECIAL, VAR_TYPE_STRING, VAR_UNKNOWN, VarLock, VarNumber, Vv,
 };
 use core::ffi::{CStr, c_int};
 
@@ -530,9 +530,13 @@ fn indexof_list(list: Option<&ListRef>, startidx: VarNumber, expr: &TypVal) -> V
     };
     let Some(start) = start else { return -1 };
     set_vim_var_type(Vv::Key, VAR_NUMBER);
+    // Disallow changing the List while `expr` is evaluated: it could free
+    // the current item. Fixed, so that `:unlockvar` can't undo it.
+    let prev_lock = list.read().lock();
+    list.edit().set_lock(VarLock::Fixed);
     let called_emsg_start = CALLED_EMSG.get();
-    // By index, through the handle: `expr` is the user's, and may edit the
-    // list it is testing.
+    // By index, through the handle: `expr` is the user's code.
+    let mut found_at = -1;
     let mut at = start;
     while at < list.read().items().len() {
         set_vim_var_nr(Vv::Key, idx);
@@ -540,15 +544,17 @@ fn indexof_list(list: Option<&ListRef>, startidx: VarNumber, expr: &TypVal) -> V
         let found = indexof_matches(expr);
         clear_vimvar(Vv::Val);
         if found {
-            return idx;
+            found_at = idx;
+            break;
         }
         if CALLED_EMSG.get() != called_emsg_start {
-            return -1;
+            break;
         }
         at += 1;
         idx += 1;
     }
-    -1
+    list.edit().set_lock(prev_lock);
+    found_at
 }
 
 /// `len({expr})` — bytes for a String or Number, items otherwise.

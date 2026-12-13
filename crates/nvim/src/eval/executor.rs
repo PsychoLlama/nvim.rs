@@ -13,7 +13,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::eval::typval::{NumBuf, list_extend, tv_clear, tv_get_number};
+use crate::eval::typval::{NumBuf, list_copy, list_extend, tv_clear, tv_get_number};
 use crate::eval::{num_divide, num_modulus};
 use crate::message_fmt::msg_bytes;
 use crate::types::{
@@ -76,9 +76,9 @@ fn tv_op_list(lhs: &mut TypVal, rhs: &TypVal, op: u8) -> Result<(), Failed> {
     match lhs.list_shared() {
         // `l += l` is the one list twice, which the extend answers.
         Some(l1) => list_extend(l1, Some(l2), None),
-        // Appending to an unallocated list shares the right-hand one
-        // rather than copying it.
-        None => lhs.write_list(Some(l2.clone())),
+        // Appending to an unallocated list makes a copy: the left-hand
+        // side must not become the same List as the right-hand one.
+        None => lhs.write_list(list_copy(None, l2, false, None)),
     }
     Ok(())
 }

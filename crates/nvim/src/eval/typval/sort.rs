@@ -241,30 +241,17 @@ fn msort(order: &mut [usize], tmp: &mut Vec<usize>, cmp: &mut impl FnMut(usize, 
 
 /// `sort()` over `list`, in place.
 ///
-/// The items are **taken out of the list** for the duration: the sort
-/// permutes indexes into them, and a user comparator that re-enters the
-/// evaluator must not be able to move them.  Upstream sorted the links in
-/// place and left a comparator that edited the list holding freed items;
-/// what a comparator sees here is an empty list instead, and anything it
-/// appends is dropped when the sorted items go back (upstream leaked them).
+/// The sort permutes indexes into the items, so the caller fixes the list
+/// for the duration (vim 9.2.1336): a user comparator that re-enters the
+/// evaluator can read it and change an item's value, but not add, remove or
+/// move items.
 pub(crate) fn do_sort(list: &ListRef, info: &mut SortInfo<'_>) {
-    let taken = ::core::mem::take(&mut list.edit().lv_items);
-    let len = taken.len();
-
     info.func_err = false;
-    let builtin = info.is_builtin();
+    let len = list.read().len();
     let mut order: Vec<usize> = (0..len).collect();
     let mut tmp = Vec::with_capacity(len);
-    msort(&mut order, &mut tmp, &mut |a, b| {
-        let res = if builtin {
-            compare_builtin(info, &taken[a].li_tv, &taken[b].li_tv)
-        } else if info.func_err {
-            // Shortcut after failure in previous call; compare all items
-            // equal.
-            return 0;
-        } else {
-            compare_user(info, [taken[a].li_tv.clone(), taken[b].li_tv.clone()])
-        };
+    // Equal items keep their order.
+    let tie = |res: c_int, a: usize, b: usize| {
         if res != 0 {
             res
         } else if a > b {
@@ -272,18 +259,51 @@ pub(crate) fn do_sort(list: &ListRef, info: &mut SortInfo<'_>) {
         } else {
             -1
         }
-    });
+    };
+    if info.is_builtin() {
+        // No user code runs: compare under one borrow.
+        let items = list.read();
+        msort(&mut order, &mut tmp, &mut |a, b| {
+            tie(
+                compare_builtin(info, &items.items()[a].li_tv, &items.items()[b].li_tv),
+                a,
+                b,
+            )
+        });
+        drop(items);
+    } else {
+        // The items stay in the list, which the caller fixed: the compare
+        // function sees it whole and can change an item's value, never the
+        // items. Each pair is copied out of a short borrow.
+        msort(&mut order, &mut tmp, &mut |a, b| {
+            if info.func_err {
+                // Shortcut after failure in previous call; compare all
+                // items equal.
+                return 0;
+            }
+            let pair = {
+                let items = list.read();
+                match (items.items().get(a), items.items().get(b)) {
+                    (Some(x), Some(y)) => Some([x.li_tv.clone(), y.li_tv.clone()]),
+                    _ => None,
+                }
+            };
+            let Some(pair) = pair else {
+                info.func_err = true;
+                return 0;
+            };
+            tie(compare_user(info, pair), a, b)
+        });
+    }
 
     if info.func_err {
         emsg(gettext(c"E702: Sort compare function failed"));
         // The list is left as it was.
-        let appended = ::core::mem::replace(&mut list.edit().lv_items, taken);
-        drop(appended);
         return;
     }
 
     // Put the items back in the sorted order; each moves out exactly once.
-    let mut taken = taken;
+    let mut taken = ::core::mem::take(&mut list.edit().lv_items);
     let sorted: Vec<ListItem> = order
         .iter()
         .map(|&from| {
@@ -305,9 +325,7 @@ pub(crate) fn do_sort(list: &ListRef, info: &mut SortInfo<'_>) {
         }
         watch_permute(&mut list.edit(), &moved);
     }
-    // Anything the comparator appended goes once the borrow has ended.
-    let appended = ::core::mem::replace(&mut list.edit().lv_items, sorted);
-    drop(appended);
+    list.edit().lv_items = sorted;
 }
 
 /// `uniq()` over `list`, in place: drop each item equal to the one before
@@ -460,11 +478,16 @@ pub(crate) fn do_sort_uniq(args: &[TypVal], result: &mut TypVal, sort: bool) {
             && list.read().len() > 1
             && parse_sort_uniq_args(args, &mut info, &mut how).is_ok()
         {
+            // A compare function could otherwise add, remove or reorder
+            // items while the sort still holds positions in the list.
+            let prev_lock = list.read().lock();
+            list.edit().set_lock(VarLock::Fixed);
             if sort {
                 do_sort(list, &mut info);
             } else {
                 do_uniq(list, &mut info);
             }
+            list.edit().set_lock(prev_lock);
         }
     }
 }

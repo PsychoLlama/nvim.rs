@@ -53,10 +53,10 @@ pub(crate) fn filter_map_dict(
 
     let d_ret = (filtermap == FilterMap::MapNew).then(|| DictArg::alloc_ret(result));
 
+    // Disallow changing the Dict while `expr` is evaluated: it could free
+    // the current item. Fixed, so that `:unlockvar` can't undo it.
     let prev_lock = d.lock();
-    if prev_lock == VarLock::Unlocked {
-        d.set_lock(VarLock::Locked);
-    }
+    d.set_lock(VarLock::Fixed);
     d.hash_lock();
     for di in d.items() {
         if filtermap == FilterMap::Map
@@ -275,10 +275,10 @@ pub(crate) fn filter_map_list(
     // set_vim_var_nr() doesn't set the type.
     set_key_type(VAR_NUMBER);
 
+    // Disallow changing the List while `expr` is evaluated: it could free
+    // the current item. Fixed, so that `:unlockvar` can't undo it.
     let prev_lock = l.locked();
-    if prev_lock == VarLock::Unlocked {
-        l.set_lock(VarLock::Locked);
-    }
+    l.set_lock(VarLock::Fixed);
 
     let mark = l.mark();
     let mut idx = 0;
