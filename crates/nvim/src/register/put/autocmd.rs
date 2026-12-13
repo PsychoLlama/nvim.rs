@@ -48,7 +48,6 @@ pub(super) fn put_do_autocmd(regname: RegName, text: PutText<'_>, post: bool, di
 
     let mut save_v_event = SaveVEvent {
         sve_did_save: false,
-        sve_hashtab: DictTab::new(),
     };
     let dict = get_v_event(&mut save_v_event);
 

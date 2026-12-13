@@ -43,7 +43,7 @@ use crate::eval::userfunc::{
     free_unref_funccal, set_ref_in_call_stack, set_ref_in_func, set_ref_in_func_args,
     set_ref_in_functions, set_ref_in_previous_funccal,
 };
-use crate::eval::vars::emsg_static;
+use crate::eval::vars::{emsg_static, set_ref_in_saved_v_event};
 use crate::eval::vars::{
     garbage_collect_globvars, garbage_collect_scriptvars, garbage_collect_vimvars,
 };
@@ -202,6 +202,8 @@ pub fn garbage_collect(testing: bool) -> bool {
     // function call arguments, if v:testing is set
     abort = abort || set_ref_in_func_args(copy_id);
     abort = abort || garbage_collect_vimvars(copy_id);
+    // `v:event` items saved for a nested autocommand.
+    abort = abort || set_ref_in_saved_v_event(copy_id);
     abort = abort || set_ref_in_quickfix(copy_id);
 
     // 2. Free what nothing marked — but only if every root was seen.

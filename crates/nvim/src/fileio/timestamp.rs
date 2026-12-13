@@ -18,6 +18,7 @@ use crate::input::typeahead;
 use crate::mcursor::mc_buf_clear;
 use crate::semsg;
 use crate::undo::UNDO_HASH_SIZE;
+use crate::window::check_lnums;
 use crate::winlayer::graph::switch_buffer;
 use crate::winlayer::{Buf, Win, first_buffer, tab_windows};
 use core::ffi::c_int;
@@ -667,6 +668,8 @@ pub fn buf_reload(buffer: Buf, orig_mode: c_int, reload_options: bool) {
     Win::current().set_w_cursor(old_cursor);
     check_cursor(Win::current());
     update_topline(Win::current());
+    // Other windows on the buffer may now be past its end.
+    check_lnums(false);
     Buf::current().set_b_keep_filetype(false);
 
     // Update folds unless they are defined manually.

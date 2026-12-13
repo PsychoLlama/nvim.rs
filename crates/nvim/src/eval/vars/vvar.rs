@@ -30,6 +30,7 @@ use core::ffi::{CStr, c_int};
 use core::mem;
 
 use super::*;
+use crate::eval::collect::set_ref_in_item_dict;
 use crate::eval::typval::DictTab;
 use crate::eval::typval::NumBuf;
 use crate::eval::typval::tv_dict_free_contents;
@@ -784,13 +785,33 @@ pub(crate) fn get_v_event(sve: &mut SaveVEvent) -> DictRef {
     sve.sve_did_save = did_save;
     if did_save {
         // A plain move: the table owns its slots, so what the surrounding
-        // autocommand put in `v:event` travels to `sve` intact and
-        // `v:event` starts the inner one empty. `restore_v_event` moves it
-        // back.
-        sve.sve_hashtab = mem::replace(&mut edit.dv_hashtab, DictTab::init());
+        // autocommand put in `v:event` travels intact into a dictionary of
+        // its own, and `v:event` starts the inner one empty.
+        // `restore_v_event` moves it back. The garbage collector marks the
+        // saved ones: a collection in the nested autocommand must not free
+        // what the outer one still has (vim 9.2.1383).
+        let table = mem::replace(&mut edit.dv_hashtab, DictTab::init());
+        drop(edit);
+        let saved = tv_dict_alloc();
+        saved.edit().dv_hashtab = table;
+        SAVED_V_EVENTS.with_mut(|stack| stack.push(saved));
+    } else {
+        drop(edit);
     }
-    drop(edit);
     v_event
+}
+
+/// The `v:event` contents set aside for nested autocommands, latest last.
+static SAVED_V_EVENTS: GlobalCell<Vec<DictRef>> = GlobalCell::new(Vec::new());
+
+/// Mark the `v:event` contents saved for nested autocommands, for the
+/// garbage collector. Answers true when marking failed.
+pub(crate) fn set_ref_in_saved_v_event(copy_id: c_int) -> bool {
+    // Handles of their own: marking takes borrows of the dictionaries.
+    let saved = SAVED_V_EVENTS.with(Clone::clone);
+    saved
+        .iter()
+        .any(|dict| set_ref_in_item_dict(dict, copy_id, None, None))
 }
 
 /// Put back what `get_v_event` saved.
@@ -801,8 +822,11 @@ pub(crate) fn restore_v_event(v_event: DictRef, sve: &mut SaveVEvent) {
     // `tv_dict_free_contents` already left `v:event` with a fresh empty
     // table, so the not-saved case has nothing left to do.
     if sve.sve_did_save {
-        // The move back. `sve` is left with a table that owns nothing,
-        // which is what its `Default` is.
-        v_event.edit().dv_hashtab = mem::take(&mut sve.sve_hashtab);
+        // The move back, from the latest saved table.
+        let saved = SAVED_V_EVENTS
+            .with_mut(Vec::pop)
+            .expect("restore_v_event pairs with a saving get_v_event");
+        v_event.edit().dv_hashtab = mem::take(&mut saved.edit().dv_hashtab);
+        sve.sve_did_save = false;
     }
 }

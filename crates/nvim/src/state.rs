@@ -25,7 +25,6 @@ use crate::drawscreen::state::CMDLINE_ROW;
 use crate::drawscreen::state::MUST_REDRAW;
 use crate::drawscreen::{setcursor, update_screen};
 use crate::eval::gc::MAY_GARBAGE_COLLECT;
-use crate::eval::typval::DictTab;
 use crate::eval::{get_v_event, restore_v_event};
 use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
 use crate::ex_getln::Cc;
@@ -585,7 +584,6 @@ pub fn may_trigger_modechanged() {
 
     let mut save_v_event = SaveVEvent {
         sve_did_save: false,
-        sve_hashtab: DictTab::new(),
     };
     let v_event = get_v_event(&mut save_v_event);
     let new_mode = letters(&curr_mode);

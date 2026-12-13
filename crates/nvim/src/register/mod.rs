@@ -36,7 +36,6 @@ use crate::clipboard;
 use crate::cursor::{coladvance_force, gchar_cursor, get_cursor_line_len, getviscol};
 use crate::drawscreen::state::MUST_REDRAW;
 use crate::drawscreen::{showmode, update_screen};
-use crate::eval::typval::DictTab;
 use crate::eval::typval::{list_set_lock, tv_list_alloc};
 use crate::eval::{eval_to_string, get_v_event, restore_v_event};
 use crate::ex_cmds2::check_fname;

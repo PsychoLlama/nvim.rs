@@ -3,7 +3,6 @@
 // Canonical type definitions, hoisted out of the per-module copies c2rust
 // emitted. One definition per logical type; every module re-exports here.
 use super::*;
-use crate::eval::typval::DictTab;
 use crate::os::libc::int64_t;
 
 pub type MessagePackType = ::core::ffi::c_uint;
@@ -396,8 +395,9 @@ crate::flag_set! {
 pub type ExprType = ::core::ffi::c_uint;
 #[derive(Default, Debug)]
 pub struct SaveVEvent {
+    /// A surrounding autocommand's `v:event` was set aside, on the stack
+    /// `get_v_event` keeps for the garbage collector.
     pub sve_did_save: bool,
-    pub sve_hashtab: DictTab,
 }
 /// A `timer_start()` timer, as the timer table owns it.
 #[derive(Debug)]
@@ -425,5 +425,4 @@ pub const VAR_FLAVOUR_SHADA: VarFlavour = 4;
 /// A zeroed `SaveVEvent`, which `get_v_event` fills in.
 pub(crate) const SAVE_V_EVENT_INIT: SaveVEvent = SaveVEvent {
     sve_did_save: false,
-    sve_hashtab: DictTab::new(),
 };
