@@ -295,35 +295,56 @@ pub(crate) fn stop_insert(end_insert_pos: Option<InsertEnd>, esc: bool, nomove: 
 
             Win::current().set_w_cursor(end_insert_pos.pos());
             check_cursor_col(Win::current()); // make sure it is not past the line
-            loop {
-                if char_at_cursor() == 0 && Win::current().cursor().col() > ColNr::ZERO {
-                    Win::current()
-                        .cursor()
-                        .set_col(Win::current().cursor().col() - 1);
-                }
-                cc = char_at_cursor();
-                if !ascii_iswhite(cc) || del_char(true).is_err() {
-                    break;
-                }
+
+            // Where the loop would actually start (back up if on the NUL).
+            let mut strip_col = Win::current().cursor().col();
+            if char_at_cursor() == 0 && strip_col > ColNr::ZERO {
+                strip_col -= 1;
             }
 
-            if Win::current().cursor().lnum() != tpos.lnum {
+            // Don't strip if non-white space follows: setline() from a
+            // <Cmd> mapping or a CursorHoldI autocommand may have inserted
+            // text.
+            let mut lines = Lines::current();
+            let line = lines.line(Win::current().cursor().lnum());
+            let rest = line.get(strip_col.as_usize()..).unwrap_or_default();
+            let only_white = rest.iter().all(|&b| b == b' ' || b == b'\t');
+            drop(line);
+            if only_white {
+                Win::current().cursor().set_col(strip_col);
+                loop {
+                    if char_at_cursor() == 0 && Win::current().cursor().col() > ColNr::ZERO {
+                        Win::current()
+                            .cursor()
+                            .set_col(Win::current().cursor().col() - 1);
+                    }
+                    cc = char_at_cursor();
+                    if !ascii_iswhite(cc) || del_char(true).is_err() {
+                        break;
+                    }
+                }
+
+                if Win::current().cursor().lnum() != tpos.lnum {
+                    Win::current().set_w_cursor(tpos);
+                } else if Win::current().cursor().col() < prev_col {
+                    // Reset `tpos`: the loop above may have invalidated it.
+                    tpos = Win::current().w_cursor();
+                    tpos.col += 1;
+                    if cc != 0 && gchar_pos(&tpos) == Codepoint::NUL {
+                        Win::current()
+                            .cursor()
+                            .set_col(Win::current().cursor().col() + 1); // put the cursor back on the NUL
+                    }
+                }
+
+                // `<C-S-Right>` may have started Visual mode; adjust its
+                // position for the characters just deleted.
+                if visual_active() {
+                    check_visual_pos();
+                }
+            } else {
+                // Non-white space follows: keep the cursor where it was.
                 Win::current().set_w_cursor(tpos);
-            } else if Win::current().cursor().col() < prev_col {
-                // Reset `tpos`: the loop above may have invalidated it.
-                tpos = Win::current().w_cursor();
-                tpos.col += 1;
-                if cc != 0 && gchar_pos(&tpos) == Codepoint::NUL {
-                    Win::current()
-                        .cursor()
-                        .set_col(Win::current().cursor().col() + 1); // put the cursor back on the NUL
-                }
-            }
-
-            // `<C-S-Right>` may have started Visual mode; adjust its
-            // position for the characters just deleted.
-            if visual_active() {
-                check_visual_pos();
             }
         }
     }
