@@ -20,7 +20,7 @@ use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::optionstr::OptStringRef;
 use crate::search::{BACKWARD, FORWARD};
-use crate::search::{FM_BACKWARD, FM_BLOCKSTOP, FM_FORWARD};
+use crate::search::{FM_BACKWARD, FM_BLOCKSTOP, FM_FORWARD, FM_SKIPCOMM};
 use crate::strings::has_char;
 use crate::winlayer::{Buf, LineText, Win};
 use core::ffi::c_int;
@@ -41,8 +41,9 @@ pub fn findmatch(op: Option<&mut OpArg>, initc: Codepoint) -> Option<Pos> {
 /// for the start of a raw string `R"delim(text)delim"` (backwards only).
 ///
 /// `flags` is `FM_BACKWARD`/`FM_FORWARD` (which way to look, for the
-/// `'/'`, `'*'` and `'#'` forms) and `FM_BLOCKSTOP` (stop at a `{` or `}`
-/// in column 0).
+/// `'/'`, `'*'` and `'#'` forms), `FM_BLOCKSTOP` (stop at a `{` or `}`
+/// in column 0) and `FM_SKIPCOMM` (skip over comments; the cursor must
+/// start outside a block comment).
 ///
 /// `op` is only ever written to — `op.motion_type`, for the linewise
 /// `#if` case — and all but four of the callers have no operator to
@@ -427,6 +428,10 @@ struct Walk {
     /// The start position is inside a Lisp comment, so the match has to
     /// be inside it too.
     lispcomm: bool,
+    /// `FM_SKIPCOMM`: matches inside comments do not count.
+    skip_comments: bool,
+    /// Inside a `/* */` comment, with `skip_comments`.
+    in_block_comment: bool,
     /// Lines stepped over so far, against `maxtravel`.
     traveled: c_int,
     maxtravel: int64_t,
@@ -499,11 +504,11 @@ impl Walk {
         self.do_quotes = -1;
         line_breakcheck();
         // Does this line hold a single-line comment?
-        if comment_dir != 0 || self.lisp {
+        if comment_dir != 0 || self.lisp || self.skip_comments {
             self.find_comment();
         }
-        if self.lisp
-            && let Some(comment) = self.comment_col
+        if let Some(comment) = self.comment_col
+            && (self.lisp || (self.skip_comments && !self.in_block_comment && self.col > comment))
         {
             self.col = comment; // skip the comment
         }
@@ -539,7 +544,7 @@ impl Walk {
         self.col = 0;
         self.do_quotes = -1;
         line_breakcheck();
-        if self.lisp {
+        if self.lisp || self.skip_comments {
             // In the new line.
             self.find_comment();
         }
@@ -632,6 +637,33 @@ impl Walk {
         Step::Next
     }
 
+    /// Keep `in_block_comment` up to date, for `FM_SKIPCOMM`: backwards an
+    /// end marker enters a comment, forwards a start marker does. A marker
+    /// inside a `//` comment (or, per the caller, a string) is not one.
+    fn track_block_comment(&mut self) {
+        let col = self.col;
+        let before_line_comment = self.comment_col.is_none_or(|comment| col < comment);
+        let line = self.lines.line(self.lnum);
+        let at = |off: isize| at_col(&line, col, off);
+        if self.backwards {
+            if !self.in_block_comment
+                && col > 0
+                && at(-1) == b'*'
+                && at(0) == b'/'
+                && before_line_comment
+            {
+                self.in_block_comment = true;
+            } else if self.in_block_comment && col > 0 && at(-1) == b'/' && at(0) == b'*' {
+                self.in_block_comment = false;
+            }
+        } else if !self.in_block_comment && at(0) == b'/' && at(1) == b'*' && before_line_comment {
+            self.in_block_comment = true;
+        } else if self.in_block_comment && col > 0 && at(-1) == b'*' && at(0) == b'/' {
+            self.in_block_comment = false;
+        }
+        drop(line);
+    }
+
     /// Count the quotes on the current line, deciding whether quoted text
     /// on it can be skipped at all.
     ///
@@ -678,9 +710,10 @@ impl Walk {
             if line.last() == Some(&b'\\') {
                 self.do_quotes = 1;
                 if self.start_in_quotes.is_none() {
-                    // Do we need to use at_start here?
-                    self.inquote = true;
-                    self.start_in_quotes = Some(true);
+                    self.inquote = at_start != 0;
+                    if self.inquote {
+                        self.start_in_quotes = Some(true);
+                    }
                 } else if self.backwards {
                     self.inquote = true;
                 }
@@ -797,6 +830,13 @@ impl Walk {
             return Step::Next;
         }
 
+        // With FM_SKIPCOMM, a match inside a comment does not count.
+        if self.skip_comments
+            && (self.in_block_comment || self.comment_col.is_some_and(|comment| col >= comment))
+        {
+            return Step::Next;
+        }
+
         // Check for a match outside of quotes, and inside of quotes
         // when the start position is inside quotes too.
         if (!self.inquote || self.start_in_quotes == Some(true))
@@ -871,6 +911,8 @@ fn find_match(
         lisp,
         comment_col: None,
         lispcomm: false,
+        skip_comments: flags & FM_SKIPCOMM != 0,
+        in_block_comment: false,
         traveled: 0,
         maxtravel,
         do_quotes: -1,
@@ -881,11 +923,18 @@ fn find_match(
     };
 
     // Backward search: does this line hold a single-line comment?
-    if (walk.backwards && target.comment_dir != 0) || lisp {
+    if (walk.backwards && target.comment_dir != 0) || lisp || walk.skip_comments {
         walk.find_comment();
     }
     if lisp && walk.comment_col.is_some_and(|comment| walk.col > comment) {
         walk.lispcomm = true; // find the match inside this comment
+    }
+    // Skip the `//` comment part at the starting position.
+    if let Some(comment) = walk
+        .comment_col
+        .filter(|&c| walk.skip_comments && walk.backwards && walk.col > c)
+    {
+        walk.col = comment;
     }
 
     while !GOT_INT.get() {
@@ -898,6 +947,10 @@ fn find_match(
         };
         if !moved {
             break;
+        }
+
+        if walk.skip_comments && target.comment_dir == 0 && !walk.inquote {
+            walk.track_block_comment();
         }
 
         // With FM_BLOCKSTOP, stop at a '{' or '}' in column 0. The line is

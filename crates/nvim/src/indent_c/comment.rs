@@ -110,13 +110,13 @@ pub(crate) fn ind_find_start_comment_or_raw_string(is_raw: Option<&mut LineNr>) 
 /// Strings concatenate (`"date""time"`), which is why this is a loop, and the
 /// walk deliberately ends one byte *past* the closing quote -- upstream's
 /// `for (;; p++)` runs its increment on every `continue`.  Ending on the
-/// terminator steps back one, so the answer is always a byte of the line --
-/// which is why [`find_last_paren`] can go round again on it.
+/// terminator steps back one, so the answer is always a byte of the line.
 ///
 /// `at` at the end of the line therefore answers the byte *before* it.  That
-/// is upstream's own arithmetic, and `find_last_paren` is the caller that
-/// reaches it (a line ending in a comment); nothing calls this on an empty
-/// line, where the answer would have to be negative.
+/// is upstream's own arithmetic; [`find_last_paren`] used to reach it after
+/// a trailing comment and count that comment's last byte (vim 9.2.0610 stops
+/// it first).  Nothing calls this on an empty line, where the answer would
+/// have to be negative.
 pub(crate) fn string_end_at(line: &[u8], at: usize) -> usize {
     let mut p = at;
     loop {
@@ -331,14 +331,12 @@ mod tests {
         assert_eq!(skip("\"abc\""), 4);
         assert_eq!(skip("plain"), 0);
         // The empty tail: upstream steps off the NUL onto the byte *before*
-        // the argument, which `find_last_paren` reaches after a trailing
-        // comment and which makes it revisit the line's last byte.
+        // the argument.
         assert_eq!(skip(""), -1);
         // From the middle of a line, the answer is an offset into the whole
         // of it: the walk is the same one, only its origin moves.
         assert_eq!(string_end_at(b"x = \"abc\" y", 4), 9);
-        // At the end of a line, upstream steps back onto the last byte --
-        // which is what makes `find_last_paren` look at it a second time.
+        // At the end of a line, upstream steps back onto the last byte.
         assert_eq!(string_end_at(b"code", 4), 3);
     }
 

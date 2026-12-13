@@ -246,7 +246,7 @@ pub(crate) fn while_closes_do(lnum: LineNr) -> bool {
         .set_col(ColNr::try_from(w).unwrap_or(ColNr::MAX));
 
     let maxparen = int64_t::from(Buf::current().b_ind_maxparen());
-    let matched = findmatchlimit(None, Codepoint::NUL, 0, maxparen);
+    let matched = findmatchlimit(None, Codepoint::NUL, FM_SKIPCOMM, maxparen);
     let retval = matched.is_some_and(|pos| {
         // The match is a position in this buffer, so the cache answers with
         // its line; a column past its end answers the terminator.

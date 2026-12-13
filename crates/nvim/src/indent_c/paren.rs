@@ -51,7 +51,7 @@ pub(crate) fn find_start_brace() -> Option<Pos> {
     let cursor_save = Win::current().w_cursor();
     let mut trypos;
     loop {
-        trypos = findmatchlimit(None, Codepoint::byte(b'{'), FM_BLOCKSTOP, 0);
+        trypos = findmatchlimit(None, Codepoint::byte(b'{'), FM_BLOCKSTOP | FM_SKIPCOMM, 0);
         let Some(brace) = trypos else {
             break;
         };
@@ -94,7 +94,7 @@ pub(crate) fn find_match_char(c: u8, ind_maxparen: c_int) -> Option<Pos> {
 
     let found = loop {
         let limit = int64_t::from(ind_maxp_wk);
-        let found = findmatchlimit(None, Codepoint::from(c), 0, limit);
+        let found = findmatchlimit(None, Codepoint::from(c), FM_SKIPCOMM, limit);
         let Some(trypos) = found else {
             break None;
         };
@@ -170,6 +170,9 @@ pub(crate) fn find_last_paren(line: &[u8], start: u8, end: u8) -> bool {
     let mut at = 0usize;
     while byte_at(line, at) != 0 {
         at = code_at(line, at); // brackets in comments
+        if byte_at(line, at) == 0 {
+            break; // the line ends in a comment
+        }
         at = string_end_at(line, at); // ... and in quotes
         let c = byte_at(line, at);
         if c == start {

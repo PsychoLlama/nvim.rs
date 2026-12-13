@@ -138,6 +138,8 @@ pub const SEARCH_OPT: ::core::ffi::c_int = 16;
 pub const SEARCH_MSG: ::core::ffi::c_int = 12;
 pub const SEARCH_ECHO: ::core::ffi::c_int = 2;
 pub const SEARCH_REV: ::core::ffi::c_int = 1;
+/// Skip over comments (the cursor must start outside a block comment).
+pub(crate) const FM_SKIPCOMM: core::ffi::c_int = 8;
 pub const FM_BLOCKSTOP: ::core::ffi::c_int = 4;
 pub const FM_FORWARD: ::core::ffi::c_int = 2;
 pub const FM_BACKWARD: ::core::ffi::c_int = 1;

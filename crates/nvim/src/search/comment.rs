@@ -12,6 +12,7 @@
 use super::*;
 use crate::charset::skip;
 use crate::cstr::byte_at;
+use crate::indent_c::string_end_at;
 use crate::memline::Lines;
 use crate::winlayer::Buf;
 
@@ -102,21 +103,26 @@ pub fn check_linecomment(line: &[u8]) -> Option<usize> {
             at += 1;
         }
     } else {
-        loop {
-            let off = line[at..].iter().position(|&b| b == b'/')?;
-            at += off;
+        // Scan the line once, stepping over strings, char constants and raw
+        // strings, rather than asking `is_pos_in_string` about each '/'
+        // (which rescans from the start: quadratic on a line of slashes).
+        while at < line.len() {
+            at = string_end_at(line, at);
+            if at >= line.len() {
+                return None;
+            }
             // Accept a double '/', unless it is preceded by '*' and
             // followed by '*', because "*//*" ends one comment and
-            // starts the next. Only accept the position when it is
-            // not inside a string.
-            if byte_at(line, at + 1) == b'/'
+            // starts the next.
+            if line[at] == b'/'
+                && byte_at(line, at + 1) == b'/'
                 && (at == 0 || line[at - 1] != b'*' || byte_at(line, at + 2) != b'*')
-                && !is_pos_in_string(line, ColNr::from_index(at))
             {
-                break;
+                return Some(at);
             }
             at += 1;
         }
+        return None;
     }
     Some(at)
 }

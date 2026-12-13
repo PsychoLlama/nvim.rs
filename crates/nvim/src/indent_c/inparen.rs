@@ -148,7 +148,7 @@ fn align_with_unclosed_paren(
             .cursor()
             .set_col(ColNr::try_from(look_col).unwrap_or(ColNr::MAX - 1) + 1);
         let maxparen = int64_t::from(Buf::current().b_ind_maxparen());
-        let trypos = findmatchlimit(None, Codepoint::byte(b')'), 0, maxparen);
+        let trypos = findmatchlimit(None, Codepoint::byte(b')'), FM_SKIPCOMM, maxparen);
         if let Some(trypos) = trypos
             && trypos.lnum == our_paren_pos.lnum
             && trypos.col < our_paren_pos.col

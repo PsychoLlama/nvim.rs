@@ -27,6 +27,7 @@ use crate::insert::{
 };
 use crate::mark::setpcmark;
 use crate::mbyte::{cluster_len, mb_adjust_cursor};
+use crate::memline::Lines;
 use crate::normal::VISUAL_SELECT_EXCLU_ADJ;
 use crate::normal::defs::{CmdArg, Outcome};
 use crate::normal::{
@@ -34,16 +35,18 @@ use crate::normal::{
     visual_mode,
 };
 use crate::option::defs::CpoFlag;
+use crate::option::option_parts;
 use crate::option::vars::{P_SEL, p_sel, p_ww};
 use crate::option::{cpo_has, get_ve_flags};
 use crate::options::{
     OPT_FDO_FLAG_BLOCK, OPT_FDO_FLAG_HOR, OPT_FDO_FLAG_JUMP, OPT_FDO_FLAG_PERCENT,
     OPT_VE_FLAG_ONEMORE,
 };
+use crate::optionstr::OptStringRef as _;
 use crate::plines::{disp_vcol2vcol, linetabsize_disp, plines_win, vcol2disp_vcol, win_get_fill};
 use crate::pos::lt;
 use crate::quickfix::qf_view_result;
-use crate::search::{BACKWARD, FORWARD, findmatch, searchc};
+use crate::search::{BACKWARD, FM_SKIPCOMM, FORWARD, check_linecomment, findmatchlimit, searchc};
 use crate::state::mode::{INS_AT_EOL, RESTART_EDIT};
 use crate::state::virtual_active;
 use crate::textobject::{bck_word, end_word, findpar, findsent, fwd_word};
@@ -598,9 +601,20 @@ pub(crate) fn nv_percent(cmd_arg: &mut CmdArg) {
             beginline(BeginlineOpts::SOL | BeginlineOpts::FIX);
         }
     } else {
+        // Skip matching parens inside C-style comments, like the "="
+        // operator does, but not when "%" is in 'cpoptions' (Vi-compatible)
+        // or the cursor sits in a line comment (so a match there can still
+        // be found).
+        let mut flags = 0;
+        if !cpo_has(CpoFlag::MATCH) && buf_has_cstyle_comments() {
+            let comment_col = check_linecomment(&Lines::current().line(win.cursor().lnum()));
+            if comment_col.is_none_or(|comment| win.cursor().col().as_usize() < comment) {
+                flags = FM_SKIPCOMM;
+            }
+        }
         op.edit().motion_type = MotionType::CharWise;
         op.edit().use_reg_one = true;
-        let pos = findmatch(Some(&mut *op.edit()), Codepoint::NUL);
+        let pos = findmatchlimit(Some(&mut *op.edit()), Codepoint::NUL, flags, 0);
         if let Some(pos) = pos {
             setpcmark();
             win.set_w_cursor(pos);
@@ -614,6 +628,22 @@ pub(crate) fn nv_percent(cmd_arg: &mut CmdArg) {
     if lnum != win.cursor().lnum() {
         may_fold_open(cmd_arg, OPT_FDO_FLAG_PERCENT as c_uint);
     }
+}
+
+/// Whether 'comments' defines a C-style line (`//`) or block comment, which
+/// is when `%` skips parens in comments, as the `=` operator does.
+fn buf_has_cstyle_comments() -> bool {
+    let buf = Buf::current();
+    let held = buf.read();
+    let found = option_parts(held.b_p_com.bytes()).any(|part| {
+        // The flags, then the comment leader.
+        part.iter().position(|&b| b == b':').is_some_and(|colon| {
+            let leader = &part[colon + 1..];
+            leader.first() == Some(&b'/') && matches!(leader.get(1), Some(b'/' | b'*'))
+        })
+    });
+    drop(held);
+    found
 }
 
 /// `(` and `)`: back and forward a sentence.

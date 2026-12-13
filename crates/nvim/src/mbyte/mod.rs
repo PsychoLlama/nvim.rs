@@ -226,6 +226,7 @@ pub fn utf_find_illegal() {
             Win::current()
                 .cursor()
                 .set_col(Win::current().cursor().col() + at.get());
+            Win::current().set_w_set_curswant(true);
             break true;
         }
 
