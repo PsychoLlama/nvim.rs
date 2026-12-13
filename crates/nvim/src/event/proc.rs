@@ -59,7 +59,7 @@ use eventloop::queue::{self as event_queue, QueueId};
 use eventloop::{RawEvent, process_events, process_events_until};
 use uv::{
     uv_close, uv_pipe_init, uv_recv_buffer_size, uv_signal_init, uv_signal_start, uv_signal_stop,
-    uv_timer_init, uv_timer_start, uv_timer_stop, uv_unref,
+    uv_timer_init, uv_timer_start, uv_timer_stop, uv_unref, uv_update_time,
 };
 use uv::{uv_signal_t, uv_timer_t};
 
@@ -578,8 +578,16 @@ unsafe fn create_event(
 /// (Re)arm the kill timer, which fires [`children_kill_cb`] once
 /// `KILL_TIMEOUT_MS` has passed. There is one timer, not one per child.
 fn arm_kill_timer() {
-    // SAFETY: the static's own timer, registered by `job_control_init`.
-    unsafe { uv_timer_start(kill_timer(), Some(children_kill_cb), KILL_TIMEOUT_MS, 0) };
+    // libuv counts the timeout from the loop's cached time, taken when the
+    // loop last woke; after blocking code (a script that ran a while before
+    // `jobstop()`) the timer would SIGKILL before the grace period is over.
+    // Refresh it first, as the timer watchers do.
+    // SAFETY: the main loop, live from startup until exit, and the static's
+    // own timer, registered by `job_control_init`.
+    unsafe {
+        uv_update_time(eventloop::uv_loop());
+        uv_timer_start(kill_timer(), Some(children_kill_cb), KILL_TIMEOUT_MS, 0);
+    }
 }
 
 // ---------------------------------------------------------------------------

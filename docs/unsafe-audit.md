@@ -9,7 +9,7 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **65 files**, holding **1,364 unchecked
+tree that code is confined to **65 files**, holding **1,365 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
 other 1,227 of the editor's 1,292 source files (`crates/nvim/src`, the libuv
@@ -20,7 +20,7 @@ compiler enforces; the 9 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
-- **A foreign ABI — 34 files, 898 statements.** Calls into C libraries the
+- **A foreign ABI — 34 files, 899 statements.** Calls into C libraries the
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
@@ -89,7 +89,7 @@ in the sections below are the same measurement, by hand.
 | `lua/treesitter/`                  | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
 | `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                        |
 | `crates/eventloop/src/`            | foreign  |     3 |         59 |           13 | libuv: the loop, timers, signal watchers    |
-| `event/`                           | foreign  |     8 |        278 |           52 | libuv: streams, children                    |
+| `event/`                           | foreign  |     8 |        279 |           52 | libuv: streams, children                    |
 | `tui/{tui,input,output,events}.rs` | foreign  |     4 |         46 |            3 | the terminal's libuv handles                |
 | `os/`                              | OS       |    14 |        214 |           14 | system calls                                |
 | `allocator.rs`                     | memory   |     1 |         16 |            4 | the global allocator                        |
