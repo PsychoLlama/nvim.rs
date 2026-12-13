@@ -160,11 +160,18 @@ pub fn tui_visual_bell(tui: &mut TUIData) {
 /// How long the screen stays reversed for a visual bell.
 const VISUAL_BELL_MS: core::ffi::c_uint = 100;
 
-/// Send `content` to the terminal verbatim, outside the staging buffer.
+/// Send `content` to the terminal verbatim.
 ///
 /// This is `ui_send`: whatever the editor wrote goes out as it stands,
-/// synchronously, without the TUI interpreting any of it.
+/// without the TUI interpreting any of it -- staged with the frame being
+/// assembled, if one is (regions to repaint, or output already staged), so
+/// it does not tear from the frame it was computed for; and otherwise
+/// written at once, outside the staging buffer.
 pub fn tui_ui_send(tui: &mut TUIData, content: ApiString) {
+    if !tui.invalid_regions.is_empty() || !tui.staging.is_empty() {
+        out(tui, content.as_bytes());
+        return;
+    }
     let Some(output) = tui.handles.output_stream() else {
         return;
     };

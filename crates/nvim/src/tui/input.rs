@@ -482,6 +482,7 @@ enum Said {
         args: Vec<c_int>,
         command: u8,
         initial: u8,
+        intermediate: u8,
     },
     /// Everything the terminal says outside a CSI sequence: the string, and
     /// the introducer of its kind.
@@ -520,6 +521,7 @@ impl Said {
             args: csi.values().collect(),
             command: csi.final_byte(),
             initial: csi.initial(),
+            intermediate: csi.intermediate(),
         }
     }
 
@@ -540,7 +542,8 @@ fn dispatch(tui: &mut TUIData, said: Said) {
             args,
             command,
             initial,
-        } => handle_unknown_csi(tui, &args, command, initial),
+            intermediate,
+        } => handle_unknown_csi(tui, &args, command, initial, intermediate),
         Said::Response { introducer, text } => handle_term_response(tui, introducer, &text),
         Said::Nothing => {}
     }
@@ -609,8 +612,27 @@ fn handle_bracketed_paste(input: &mut TermInput, data: &[u8]) -> (usize, bool) {
 
 /// Anything else the terminal says in a CSI sequence: its parameters'
 /// values, its final byte and its private-use marker.
-fn handle_unknown_csi(tui: &mut TUIData, args: &[c_int], command: u8, initial: u8) {
+fn handle_unknown_csi(
+    tui: &mut TUIData,
+    args: &[c_int],
+    command: u8,
+    initial: u8,
+    intermediate: u8,
+) {
     match (command, initial) {
+        // The kitty multiple-cursors protocol's answer to a query:
+        // `CSI > shape;shape;… SP q`, forwarded as a TermResponse.
+        (b'q', b'>') if intermediate == b' ' => {
+            let mut response = b"\x1b[>".to_vec();
+            for (i, &arg) in args.iter().enumerate() {
+                if i > 0 {
+                    response.push(b';');
+                }
+                let _ = write!(Bytes(&mut response), "{arg}");
+            }
+            response.extend_from_slice(b" q");
+            send_term_event(&mut response);
+        }
         // The terminal supports the kitty keyboard protocol, which the TUI
         // has by now asked it to speak.
         (b'u', b'?') => tui.input.key_encoding = KEY_ENCODING_KITTY,
