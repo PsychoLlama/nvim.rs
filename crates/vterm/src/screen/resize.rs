@@ -235,7 +235,10 @@ impl Screen {
                         count -= 1;
                     }
                     // The cursor sat in the blank tail of the old row.
-                    if old_cursor.row == old_row && old_cursor.col >= old_col {
+                    if old_row <= old_row_end
+                        && old_cursor.row == old_row
+                        && old_cursor.col >= old_col
+                    {
                         new_cursor.row = new_row;
                         new_cursor.col = (old_cursor.col - old_col + new_col).min(new_cols - 1);
                     }
