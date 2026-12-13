@@ -119,7 +119,7 @@ fn recording_is_shown_after_the_mode_and_without_showmode() {
     );
     assert_eq!(
         showmodes(&fx, "qqi\\<Esc>q"),
-        "['recording @q', '-- INSERT --recording @q', 'recording @q', 'recording @q', '']"
+        "['recording @q', '-- INSERT -- recording @q', 'recording @q', 'recording @q', '']"
     );
     fx.run("set noshowmode");
     assert_eq!(showmodes(&fx, "i\\<Esc>"), "[]", "no mode, no message");
