@@ -23,9 +23,12 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::narrow::{float_as_int, number_as_int, number_as_lnum};
+use crate::state::MODE_CMDLINE;
+use crate::state::mode::STATE;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use crate::types::{ColNr, Handle};
 use crate::window::{Z_INDEX_FLOAT_DEFAULT, Z_INDEX_MESSAGES};
+use crate::winlayer::graph::CMDLINE_WIN;
 use crate::winlayer::prev_window;
 use core::ffi::{CStr, c_int};
 
@@ -467,6 +470,23 @@ pub(crate) fn win_border_width(win: Win) -> c_int {
     win.w_border_adj()[1] + win.w_border_adj()[3]
 }
 
+/// The rows at the bottom of the screen -- the command line and message area
+/// -- that float `win` must not overlay.
+pub(crate) fn win_float_above_ch(win: Win) -> c_int {
+    if win.config_zindex() >= Z_INDEX_MESSAGES {
+        return 0; // The message layer may overlay the command line.
+    }
+    let rows = number_as_int(p_ch());
+    // In Cmdline mode the ext_cmdline window (ui2) may overlay beyond
+    // 'cmdheight'.
+    match CMDLINE_WIN.get().and_then(WinId::get) {
+        Some(cmdline) if STATE.get() & MODE_CMDLINE != 0 && !cmdline.read().w_config.hide => {
+            rows.max(cmdline.w_height_outer())
+        }
+        _ => rows,
+    }
+}
+
 /// Apply `fconfig` to `win`: its size, its screen position and everything
 /// that has to be redrawn because they changed.
 pub(crate) fn win_config_float(win: Win, mut fconfig: WinConfig) {
@@ -518,14 +538,9 @@ pub(crate) fn win_config_float(win: Win, mut fconfig: WinConfig) {
     }
 
     if !ui_has(UI_MULTIGRID) {
-        let above_ch = if win.config_zindex() < Z_INDEX_MESSAGES {
-            number_as_int(p_ch())
-        } else {
-            0
-        };
         win.set_w_height(
             win.w_height()
-                .min(ROWS.get() - win_border_height(win) - above_ch),
+                .min(ROWS.get() - win_border_height(win) - win_float_above_ch(win)),
         );
         win.set_w_width(win.w_width().min(COLUMNS.get() - win_border_width(win)));
     }

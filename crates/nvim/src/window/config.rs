@@ -50,6 +50,7 @@ use crate::ui_compositor::{
 };
 use crate::window::state::FLOAT_ANCHOR_STR;
 use crate::winfloat::WIN_CONFIG_INIT;
+use crate::winfloat::win_float_above_ch;
 use crate::winlayer::{Buf, Win};
 
 /// The zeroed `TryState` `try_enter()` fills in.
@@ -215,16 +216,11 @@ fn ext_win_position(window: Win, validate: bool) {
     let south = c.anchor as c_int & FLOAT_ANCHOR_SOUTH as c_int != 0;
     let mut comp_row = float_as_int(row) - if south { wp.w_height_outer() } else { 0 };
     let mut comp_col = float_as_int(col) - if east { wp.w_width_outer() } else { 0 };
-    // Don't cover the command line unless the float sits above the messages.
-    let above_ch = if wp.config_zindex() < Z_INDEX_MESSAGES {
-        number_as_int(p_ch())
-    } else {
-        0
-    };
     comp_row += grid.comp_row();
     comp_col += grid.comp_col();
+    // Don't cover the command line unless the float sits above the messages.
     comp_row = comp_row
-        .min(ROWS.get() - wp.w_height_outer() - above_ch)
+        .min(ROWS.get() - wp.w_height_outer() - win_float_above_ch(wp))
         .max(0);
     if !c.fixed || east {
         comp_col = comp_col.min(COLUMNS.get() - wp.w_width_outer()).max(0);

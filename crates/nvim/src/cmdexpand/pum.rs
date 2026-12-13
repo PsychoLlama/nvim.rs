@@ -17,6 +17,7 @@ use crate::cstr;
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::ex_getln::Cc;
 use crate::ex_getln::cmd_screencol;
+use crate::ex_getln::cmdline_ui_flush;
 use crate::grid::{
     default_gridview, grid_line_fill, grid_line_flush, grid_line_puts, grid_line_start,
 };
@@ -106,6 +107,9 @@ pub(crate) fn cmdline_pum_create(
 }
 
 pub fn cmdline_pum_display(changed_array: bool) {
+    // Show a pending ext_cmdline first (after typeahead, say): the menu is
+    // anchored to it.
+    cmdline_ui_flush();
     // A share: placing the menu can run autocommands that remove it.
     let rows = CMDLINE_PUM.with(|pum| pum.as_ref().map(|pum| pum.rows.clone()));
     pum_display(
