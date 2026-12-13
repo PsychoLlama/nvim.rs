@@ -18,6 +18,7 @@
 //! [`unpacker`]: crate::msgpack_rpc::unpacker
 //! [`packer`]: crate::msgpack_rpc::packer
 
+use crate::autocmd::defs::AutoEvent;
 use crate::message_fmt::{msg_addr, msg_bytes, msg_cstr};
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use core::ffi::{CStr, c_int};
@@ -28,8 +29,8 @@ use crate::api::ui::remote_ui_disconnect;
 use crate::channel::CHANNELS;
 use crate::channel::defs::{Channel, ChannelCallFrame, ChannelPart, ClientType};
 use crate::channel::{
-    channel_close, channel_decref, channel_free_later, channel_incref, channel_info_changed,
-    with_channel,
+    channel_close, channel_close_event, channel_decref, channel_event, channel_free_later,
+    channel_incref, with_channel,
 };
 use crate::event::channel::{
     Reads, start_reads, stream_addresses, wait_on_channel_events, write_shared,
@@ -292,6 +293,7 @@ fn rpc_send_call(
         .unwrap_or(true)
     });
     // The frame back, and the reference taken above given up, in one step.
+    channel_close_event(id);
     let (frame, closed, last) = with_channel(id, |chan| {
         let frame = chan.rpc.call_stack.pop();
         (frame, chan.rpc.closed, chan.refcount.release() == 0)
@@ -474,7 +476,7 @@ pub fn rpc_set_client_info(id: uint64_t, info: ApiDict) {
         true
     });
     if recorded == Some(true) {
-        channel_info_changed(id, false);
+        channel_event(id, AutoEvent::ChanInfo);
     }
 }
 

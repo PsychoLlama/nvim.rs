@@ -63,19 +63,14 @@ pub fn channel_create_event(id: uint64_t, ext_source: Option<&CStr>) {
         258,
         "new channel {id} ({source}) : {info}"
     );
-    channel_info_changed(id, true);
+    channel_event(id, AutoEvent::ChanOpen);
 }
 
 /// Queues the `ChanOpen`/`ChanInfo` autocommand, if anything is listening.
 ///
 /// It is queued rather than fired here because the caller is often inside the
 /// channel's own setup, where running arbitrary Vimscript would be reentrant.
-pub fn channel_info_changed(id: uint64_t, new_chan: bool) {
-    let event = if new_chan {
-        AutoEvent::ChanOpen
-    } else {
-        AutoEvent::ChanInfo
-    };
+pub fn channel_event(id: uint64_t, event: AutoEvent) {
     if !has_event(event) {
         return;
     }

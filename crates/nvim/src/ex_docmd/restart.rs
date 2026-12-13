@@ -2,6 +2,7 @@
 //! session to another process or take it back.
 #![forbid(unsafe_code)]
 
+use crate::autocmd::defs::AutoEvent;
 use crate::channel::channel_job_start;
 use crate::channel::channel_job_stop_wait;
 use crate::channel::open::JobOptions;
@@ -23,7 +24,7 @@ use crate::semsg;
 
 use crate::api::ui::{remote_ui_connect, remote_ui_restart, ui_detach_channel, ui_detach_others};
 use crate::api::vimscript::nvim_command;
-use crate::channel::{channel_info_changed, with_channel};
+use crate::channel::{channel_event, with_channel};
 
 use crate::eval::typval::{NumBuf, list_items, list_len};
 use crate::eval::vars::{get_vim_var_list_handle, set_vim_var_string, vim_var_bytes};
@@ -427,7 +428,7 @@ pub(crate) fn ex_detach(excmd: &mut ExArg) {
 
     if excmd.forceit {
         if with_channel(current, |channel| channel.detach = true).is_some() {
-            channel_info_changed(current, false);
+            channel_event(current, AutoEvent::ChanInfo);
         }
         msg(
             gettext(c"Nvim will continue running if the UI disconnects"),

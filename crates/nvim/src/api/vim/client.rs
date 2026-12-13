@@ -11,7 +11,8 @@
 use super::*;
 use crate::api::keysets::KeyDict_chan_set;
 use crate::api::private::validate::err_bad_number;
-use crate::channel::channel_info_changed;
+use crate::autocmd::defs::AutoEvent;
+use crate::channel::channel_event;
 use crate::types::DictBuilder;
 
 pub fn nvim_get_api_info(channel_id: uint64_t) -> Array {
@@ -80,7 +81,7 @@ pub fn nvim_chan_set(
         return Err(err_bad_number(c"chan", chan));
     };
     if config.detach.is_some() || config.trust.is_some() || config.addr.is_some() {
-        channel_info_changed(id, false);
+        channel_event(id, AutoEvent::ChanInfo);
     }
     Ok(())
 }

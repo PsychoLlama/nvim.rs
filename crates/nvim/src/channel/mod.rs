@@ -34,6 +34,7 @@
 use core::ffi::{CStr, c_int};
 use luajit::ffi::LUA_NOREF;
 
+use crate::autocmd::defs::AutoEvent;
 use crate::channel::defs::{
     CHANNEL_STREAM_INTERNAL, CHANNEL_STREAM_PROC, CHANNEL_STREAM_SOCKET, CHANNEL_STREAM_STDERR,
     CHANNEL_STREAM_STDIO,
@@ -70,7 +71,7 @@ pub mod term;
 
 pub(crate) use info::channel_stream_type;
 pub use info::{
-    channel_all_info, channel_create_event, channel_info, channel_info_changed, channel_job_running,
+    channel_all_info, channel_create_event, channel_event, channel_info, channel_job_running,
 };
 pub use open::{channel_connect, channel_from_stdio, channel_job_start};
 pub(crate) use open::{channel_from_connection, rpc_job_start};
@@ -182,10 +183,28 @@ pub fn channel_incref(id: uint64_t) {
 /// The free is deferred to an event because the caller is very often a
 /// libuv callback still standing on the channel's own memory.
 pub fn channel_decref(id: uint64_t) {
+    channel_close_event(id);
     let last = with_channel(id, |channel| channel.refcount.release() == 0)
         .expect("a reference to a live channel");
     if last {
         channel_free_later(id);
+    }
+}
+
+/// The last reference to channel `id` is about to go: queue `ChanClose`
+/// (once), with the channel's info, before the channel is removed. The
+/// queued event holds a reference of its own, so the channel outlives it.
+pub(crate) fn channel_close_event(id: uint64_t) {
+    let first = with_channel(id, |channel| {
+        let last = channel.refcount.get() == 1 && !channel.did_close_event;
+        if last {
+            channel.did_close_event = true;
+        }
+        last
+    })
+    .expect("a reference to a live channel");
+    if first {
+        channel_event(id, AutoEvent::ChanClose);
     }
 }
 

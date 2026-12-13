@@ -100,6 +100,8 @@ pub struct Channel {
     pub exit_status: ::core::ffi::c_int,
     pub callback_busy: bool,
     pub callback_scheduled: bool,
+    /// `ChanClose` was queued, when the last reference was about to go.
+    pub did_close_event: bool,
 }
 
 impl Channel {
@@ -136,6 +138,7 @@ impl Channel {
             exit_status: -1,
             callback_busy: false,
             callback_scheduled: false,
+            did_close_event: false,
         }
     }
 
