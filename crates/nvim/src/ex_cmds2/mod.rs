@@ -74,6 +74,8 @@ use crate::semsg;
 use crate::startup::EXITING;
 use crate::types::{CmdIdx, Handle};
 use crate::types::{CmdModFlags, ExArg, Failed, LineNr, VarNumber, Vv};
+use crate::ui::state::UI_MESSAGES;
+use crate::ui::ui_has;
 use crate::undo::buf_is_changed;
 use crate::window::goto_tabpage_win;
 use crate::winlayer::TabPage;
@@ -510,8 +512,8 @@ fn report_unwritten(buffer: Buf) {
         )
     };
     // Only makes sense if the error is shown, which `cause_errthrow` may
-    // prevent.
-    if shown && MSG_DIDANY.get() {
+    // prevent. An ext_messages UI never prompts.
+    if shown && MSG_DIDANY.get() && !ui_has(UI_MESSAGES) {
         let _prompt = Allow::wait_return();
         wait_return(PromptRedraw::IfScrolled);
     }
