@@ -195,32 +195,29 @@ pub(crate) fn cstrncmp<H: Host>(rex: Rex<'_, H>, s1: &[u8], s2: &[u8], n: &mut c
     let mut result = if !rex.reg_ic() {
         compare_prefix(s1, s2, bound(*n))
     } else {
-        // Count the characters `*n` bytes of s1 spans, then measure how
-        // many bytes the same count takes in s2. NB: upstream subtracts
-        // the length of s1's *first* character every time round rather
-        // than the current one's, so a multibyte s1 overcounts the
-        // characters; the result feeds only the length hint below, and
-        // the quirk is load-bearing for what `*n` comes back as.
-        // Counted in signed bytes, as upstream's `int`s: a negative `*n`
-        // counts nothing.
-        let joins = rex.joins();
-        let first = cluster_len_at(s1, 0, joins).cast_signed();
+        // Count the base characters `*n` bytes of s1 span, then advance s2
+        // over as many. Composing characters are left out on both sides:
+        // the composing atom or the check after the match handles them, as
+        // without 'ignorecase' (vim 9.2.1298). Counted in signed bytes, as
+        // upstream's `int`s: a negative `*n` counts nothing.
         let mut p = 0;
         let mut chars = 0;
         let mut left = *n as isize;
         while left > 0 && cstr::byte_at(s1, p) != 0 {
-            left -= first;
-            p += cluster_len_at(s1, p, joins);
+            let len = char_len_at(s1, p);
+            left -= len.cast_signed();
+            p += len;
             chars += 1;
         }
         p = 0;
         while chars > 0 && cstr::byte_at(s2, p) != 0 {
             chars -= 1;
-            p += cluster_len_at(s2, p, joins);
+            p += char_len_at(s2, p);
         }
-        // `strnicmp_in` ends either side at a NUL itself.
+        // `strnicmp_in` ends either side at a NUL itself. On a match `*n`
+        // becomes the length in s2, longer or shorter (vim 9.2.1199).
         let result = strnicmp_in(head(s1, bound(*n)), head(s2, p));
-        if result == 0 && p.cast_signed() < *n as isize {
+        if result == 0 {
             *n = byte_count(p);
         }
         result

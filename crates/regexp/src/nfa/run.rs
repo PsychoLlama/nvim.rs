@@ -16,7 +16,6 @@ use unicode::Codepoint;
 
 use super::matcher::nfa_regmatch;
 use crate::ascii::{ascii_isdigit, ascii_isxdigit};
-use crate::text::utf_char2len;
 use crate::{ColNr, Failed, LPos};
 use crate::{
     ESC, MatchPos, NFA_TOO_EXPENSIVE, RegSub, Rex, Verdict, char_at_nul, char_len_at,
@@ -374,20 +373,16 @@ pub(crate) fn find_match_text<H: Host>(
     match_text: &[u8],
 ) -> c_int {
     let mut col = *startcol;
-    let regstart_len = utf_char2len(Codepoint::new(regstart));
     let line = rex.line();
     loop {
         let mut matched = true;
         let at = usize::try_from(col).unwrap_or(0);
         let mut s1 = 0;
         // The first character is `regstart`, which `skip_to_start`
-        // already found — but a fold can encode to a different length,
-        // so measure what is actually there.
-        let mut regstart_len2 = regstart_len;
-        if regstart_len2 > 1 && byte_count(char_len_at(line, at)) != regstart_len2 {
-            regstart_len2 = utf_char2len(Codepoint::new(regstart).fold());
-        }
-        let mut s2 = at + regstart_len2.cast_unsigned() as usize;
+        // already found; skip the input character, whose byte length a
+        // case fold can change (vim 9.2.1196).
+        let first_len = char_len_at(line, at);
+        let mut s2 = at + first_len;
         while match_text[s1] != 0 {
             // The same ASCII byte on both sides is the same one-byte
             // character: the common case, decided without decoding.
@@ -423,7 +418,7 @@ pub(crate) fn find_match_text<H: Host>(
             *startcol = col;
             return 1;
         }
-        col += regstart_len;
+        col += byte_count(first_len);
         if skip_to_start(rex, regstart, &mut col).is_err() {
             break;
         }

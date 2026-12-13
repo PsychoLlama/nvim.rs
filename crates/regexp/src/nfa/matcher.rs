@@ -26,7 +26,7 @@ use super::step::{Run, Step, lookaround_held, step};
 use super::sub::{copy_sub, copy_sub_off, has_zsubexpr, match_follows_from};
 use crate::{
     NFA_MAX_STATES, NFA_TOO_EXPENSIVE, PimResult, RegSubs, Rex, recursive_regmatch, reg_breakcheck,
-    reg_nextline, skip_to_start,
+    reg_getline, reg_nextline, skip_to_start,
 };
 
 /// Run the machine `start` over the input, from `rex.input`.
@@ -347,8 +347,24 @@ fn restart<'p, H: Host>(
         return true;
     }
     if !toplevel {
-        // A lookaround's own machine has no start column to move.
-        return seed(rex, nextlist, entry, run, clen);
+        // A lookaround's own machine has no start column to move. At the
+        // end of a line its match can only start on the next one: seed it
+        // there rather than at the line break, so a capture in it does not
+        // start before its text (vim 9.2.0825).
+        let saved = (rex.line(), rex.input(), rex.lnum());
+        if clen == 0
+            && sub_match_spans_lines(rex)
+            && let Some(next) = reg_getline(rex, rex.lnum() + 1)
+        {
+            rex.set_line(next);
+            rex.set_input(0);
+            rex.set_lnum(rex.lnum() + 1);
+        }
+        let seeded = seed(rex, nextlist, entry, run, clen);
+        rex.set_line(saved.0);
+        rex.set_input(saved.1);
+        rex.set_lnum(saved.2);
+        return seeded;
     }
 
     // The program may know the character every match starts with, in

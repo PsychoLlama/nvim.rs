@@ -78,17 +78,10 @@ impl<'a> BtProg<'a> {
         self.0.regmust.map(|at| &self.0.program[at..])
     }
 
-    /// How long that run is. The matcher *writes* it back: `cstrncmp`
-    /// reports the byte length it actually compared, which differs from the
-    /// byte length of the pattern under 'ignorecase' folding.
+    /// How long that run is, in bytes.
     #[inline(always)]
     pub(crate) fn regmlen(self) -> c_int {
-        self.0.regmlen.get()
-    }
-
-    #[inline(always)]
-    pub(crate) fn set_regmlen(self, len: c_int) {
-        self.0.regmlen.set(len);
+        self.0.regmlen
     }
 
     /// Does the pattern have `\z(` groups?

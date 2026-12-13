@@ -219,12 +219,10 @@ fn has_regmust<H: Host>(rex: Rex<'_, H>, prog: BtProg, line: &[u8], col: ColNr) 
             Some(off) => at += off,
             None => return false,
         }
-        // `cstrncmp` reports back how much it compared, and upstream let
-        // it write straight into the program's own `regmlen`.
+        // `cstrncmp` reports back the length it matched in a scratch copy:
+        // the program's own `regmlen` stays put (vim 9.2.1199).
         let mut mlen = prog.regmlen();
-        let same = cstrncmp(rex, &line[at..], run, &mut mlen) == 0;
-        prog.set_regmlen(mlen);
-        if same {
+        if cstrncmp(rex, &line[at..], run, &mut mlen) == 0 {
             return true;
         }
         at += cluster_len_at(line, at, rex.joins());

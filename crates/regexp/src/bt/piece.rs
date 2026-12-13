@@ -31,7 +31,6 @@ use crate::{
     getdecchrs, gethexchrs, getoctchrs, multi_kind, peekchr, read_limits, skipchr,
     skipchr_keepstart, spelled, unmagic,
 };
-use core::cell::Cell;
 
 /// An atom, optionally followed by a repeat.
 ///
@@ -403,7 +402,7 @@ pub fn bt_regcomp(rc: &mut RegCompiler) -> Result<BtRegProg, CompileError> {
         regstart: 0,
         reganch: 0,
         regmust: None,
-        regmlen: Cell::new(0),
+        regmlen: 0,
         reghasz: low_byte(rc.has_z),
         program: rc.code.take_text(),
     };
@@ -476,7 +475,7 @@ fn find_shortcuts(prog: &mut BtRegProg, flags: c_int) {
             scan = regnext(code, scan);
         }
         prog.regmust = longest;
-        prog.regmlen.set(byte_count(len));
+        prog.regmlen = byte_count(len);
     }
 }
 

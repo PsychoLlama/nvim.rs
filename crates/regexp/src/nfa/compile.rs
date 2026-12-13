@@ -234,5 +234,10 @@ pub(crate) fn nfa_recognize_char_class(
     if p != end {
         return None;
     }
+    // U+017F and U+212A fold to ASCII 's' and 'k', which the class opcodes
+    // miss: `[a-z]` and `[A-Z]` stay collections (vim 9.2.1134).
+    if config.has(CollParts::AZ) || config.has(CollParts::AZ_UPPER) {
+        return None;
+    }
     class_opcode(config).map(|op| (op, newl))
 }

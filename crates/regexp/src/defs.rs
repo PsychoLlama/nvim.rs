@@ -57,8 +57,8 @@ pub struct BtRegProg {
     /// A literal run every matching line holds: the offset of an `EXACTLY`
     /// operand in `program`.
     pub(crate) regmust: Option<usize>,
-    /// Its length, which a match writes back (see `BtProg::regmlen`).
-    pub(crate) regmlen: core::cell::Cell<c_int>,
+    /// Its length in bytes.
+    pub(crate) regmlen: c_int,
     pub(crate) reghasz: u8,
     /// The nodes, `REGMAGIC` stamp first, as the parser wrote them.
     pub(crate) program: Vec<u8>,
