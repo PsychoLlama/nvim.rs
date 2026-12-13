@@ -177,7 +177,7 @@ fn fixed_argument_lists() {
     let _fx = Fixture::new();
     assert_eq!(
         complete("", "filetypecmd"),
-        strings(&["indent", "off", "on", "plugin"])
+        strings(&["detect", "indent", "off", "on", "plugin"])
     );
     assert_eq!(
         complete("filetype plugin ", "cmdline"),
@@ -233,7 +233,7 @@ fn fuzzy_matching_scores_and_orders() {
     assert!(found.contains(&"fileformats".to_owned()), "{found:?}");
     // An empty pattern is no fuzzy match: everything, in table order.
     let all = complete("", "filetypecmd");
-    assert_eq!(all, strings(&["indent", "plugin", "on", "off"]));
+    assert_eq!(all, strings(&["detect", "indent", "plugin", "on", "off"]));
     // File-like contexts never match fuzzily.
     assert!(!fuzzy_supported(ExpandContext::Files));
     assert!(fuzzy_supported(ExpandContext::Commands));
