@@ -129,12 +129,12 @@ fn resolve_user_dir(src: &[u8], at: usize, room: usize) -> Expansion {
 /// Expand `$VAR` and `~` in a path, into at most `dstlen - 1` bytes.
 ///
 /// `esc_chars` are backslash-escaped inside an expanded value: whitespace
-/// for `:e ~/tt` when `$HOME` has a space in it, and [`PATH_ESC_WILDCARDS`]
+/// for `:e ~/tt` when `$HOME` has a space in it, and `PATH_ESC_WILDCARDS`
 /// too when the result goes on to wildcard expansion, which would read a
 /// `[` in the value as a pattern (941f2f9522, 9.2.0418).
 ///
-/// [`PATH_ESC_WILDCARDS`]: crate::path::PATH_ESC_WILDCARDS `one` treats `src` as a
-/// single file name, so `~` after a space is *not* the start of a new name.
+/// `one` treats `src` as a single file name, so `~` after a space is *not*
+/// the start of a new name.
 /// `prefix` restarts name recognition after each occurrence of it.
 ///
 /// Whenever a name cannot be expanded, or its value does not fit, it is
