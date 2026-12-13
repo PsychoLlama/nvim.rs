@@ -84,12 +84,14 @@ mod database;
 mod entry;
 mod param;
 pub mod quirks;
+mod termdefs;
 
 pub use builtin::Builtin;
 pub use caps::{BoolCap, Cap, KeyCap, MAX_FUNCTION_KEY, NumCap, StrCap};
 pub use database::{Description, Error};
 pub use entry::Entry;
 pub use param::{ExpandError, Param, expand, expand_into};
+pub use termdefs::{FieldError, FieldValue};
 
 /// Does `term` name a terminal of the `family` family?
 ///

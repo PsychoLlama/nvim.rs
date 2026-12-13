@@ -41,18 +41,21 @@ type Capability = Option<Cow<'static, [u8]>>;
 /// ```
 #[derive(Debug)]
 pub struct Entry {
-    back_color_erase: bool,
-    truecolor: bool,
-    extended_underline: bool,
-    max_colors: i32,
-    lines: i32,
-    columns: i32,
+    pub(crate) back_color_erase: bool,
+    /// The `Tc` extension: 24-bit colour.
+    pub(crate) tc: bool,
+    /// The `RGB` extension: 24-bit colour, by its standard name.
+    pub(crate) rgb: bool,
+    pub(crate) extended_underline: bool,
+    pub(crate) max_colors: i32,
+    pub(crate) lines: i32,
+    pub(crate) columns: i32,
     /// By [`Cap`]: the standard string capabilities, then the extensions.
-    caps: [Capability; Cap::COUNT],
+    pub(crate) caps: [Capability; Cap::COUNT],
     /// By [`KeyCap`]: the sequence and its shifted variant.
-    keys: [[Capability; 2]; KeyCap::COUNT],
+    pub(crate) keys: [[Capability; 2]; KeyCap::COUNT],
     /// `key_f1` upward.
-    function_keys: [Capability; MAX_FUNCTION_KEY],
+    pub(crate) function_keys: [Capability; MAX_FUNCTION_KEY],
 }
 
 impl Default for Entry {
@@ -60,7 +63,8 @@ impl Default for Entry {
     fn default() -> Self {
         Self {
             back_color_erase: false,
-            truecolor: false,
+            tc: false,
+            rgb: false,
             extended_underline: false,
             max_colors: 0,
             lines: 0,
@@ -90,7 +94,8 @@ impl From<&Description> for Entry {
         };
         for name in description.ext_booleans() {
             match name {
-                b"Tc" | b"RGB" => entry.truecolor = true,
+                b"Tc" => entry.tc = true,
+                b"RGB" => entry.rgb = true,
                 b"Su" => entry.extended_underline = true,
                 _ => {}
             }
@@ -155,7 +160,17 @@ impl Entry {
     /// Does the description advertise 24-bit colour, through either the
     /// `Tc` or the `RGB` extension?
     pub fn truecolor(&self) -> bool {
-        self.truecolor
+        self.tc || self.rgb
+    }
+
+    /// Does the description carry the `Tc` extension?
+    pub fn tc(&self) -> bool {
+        self.tc
+    }
+
+    /// Does the description carry the `RGB` extension?
+    pub fn rgb(&self) -> bool {
+        self.rgb
     }
 
     /// Does the description advertise the `Su` extension: underline styles
@@ -228,7 +243,8 @@ impl Entry {
     pub(crate) fn from_builtin(builtin: &Builtin) -> Self {
         let mut entry = Entry {
             back_color_erase: builtin.bce,
-            truecolor: builtin.has_tc_or_rgb,
+            // No built-in description has either; the one flag says `Tc`.
+            tc: builtin.has_tc_or_rgb,
             extended_underline: builtin.su,
             max_colors: builtin.max_colors,
             lines: builtin.lines,

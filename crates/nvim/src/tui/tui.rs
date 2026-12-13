@@ -47,6 +47,7 @@ use crate::tui::negotiate::{
 use crate::tui::output::{flush, out, out_cstr, terminfo_out};
 use crate::tui::paint::cursor_goto;
 use crate::tui::state::{KEY_ENCODING_XTERM, Staging, TUIData, TermInput, TerminfoExt};
+use crate::tui::terminfo::{apply_termdefs, has_termdefs};
 use crate::types::ApiString;
 use crate::ui::state::T_COLORS;
 use crate::ui_client::{ui_client_attach, ui_client_detach, ui_client_set_size};
@@ -427,7 +428,10 @@ fn terminfo_start(tui: &mut TUIData) {
     let term = getenv_owned(c"TERM");
     let term_name = term.as_ref().map(XString::as_cstr);
     tui.terminfo_found_in_db = false;
+    // `$NVIM_TERMDEFS` overrides the built-in description, never the
+    // database's.
     if let Some(name) = term_name
+        && !has_termdefs()
         && let Ok(entry) = Entry::from_database(name.to_bytes())
     {
         tui.ti = entry;
@@ -462,6 +466,7 @@ fn terminfo_start(tui: &mut TUIData) {
     if augmented.extended_underline {
         tui_enable_extended_underline(tui);
     }
+    apply_termdefs(&mut tui.ti);
 
     let defined = |tui: &TUIData, cap: Cap| tui.ti.has(cap);
     tui.can_change_scroll_region = defined(tui, Cap::ChangeScrollRegion);
