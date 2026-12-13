@@ -101,6 +101,10 @@ pub fn showmode() -> c_int {
 
         // The submode text already gets too long to share the line with it.
         if REG_RECORDING.get() != 0 && EDIT_SUBMODE.get().is_none() {
+            // A space between the mode and the recording message.
+            if do_mode {
+                msg_str_hl(c" ", hl_id, false);
+            }
             recording_mode(hl_id);
             need_clear = true;
         }
