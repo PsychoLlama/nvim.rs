@@ -74,7 +74,7 @@ use eventloop::Event;
 use eventloop::queue::{self as event_queue, ParkingQueue, put_id_event_on_main_loop};
 use vterm::{ColorKind, CursorShape, Damage, Prop, Underline};
 
-use scrollback::{fetch_cell, refresh_scrollback, term_may_alloc_scrollback};
+use scrollback::{fetch_cell, fetch_row, refresh_scrollback, term_may_alloc_scrollback};
 
 use crate::state::MODE_TERMINAL;
 pub(crate) use crate::winlayer::Term;
@@ -355,8 +355,23 @@ pub(crate) fn terminal_close(term: Term, status: c_int) {
     let only_destroy = term.read().closed.get();
     if !only_destroy {
         if !EXITING.get() {
+            // A child that left the cursor on a written last row: start a new
+            // line, else "[Process exited]" (the line after the cursor) hides
+            // it (326d764e3e).
+            let (height, width) = term.read().size();
+            if status != -1 && term.read().cursor.row.get() == height - 1 {
+                fetch_row(term, term.read().cursor.row.get(), width);
+                if term
+                    .read()
+                    .textbuf
+                    .borrow()
+                    .first()
+                    .is_some_and(|&b| b != 0)
+                {
+                    terminal_receive(term, b"\r\n");
+                }
+            }
             // Show the child's last output before announcing its death.
-            //
             block_autocmds();
             refresh::refresh_terminal(term);
             unblock_autocmds();
