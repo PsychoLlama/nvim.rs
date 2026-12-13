@@ -14,6 +14,7 @@ use crate::guard::Keys;
 use crate::keycodes::{ModMask, SpecialKey};
 use crate::mbyte::MB_MAXCHAR;
 use crate::message::msg_put_ascii;
+use crate::mouse::{MSCR_DOWN, MSCR_LEFT, MSCR_RIGHT, MSCR_UP, cmdline_mousescroll};
 use crate::narrow::len_as_int;
 use crate::state::Step;
 use crate::types::KeyKind;
@@ -290,14 +291,28 @@ fn command_line_dispatch_key(s: &mut CommandLineState) -> Option<Step> {
             | SpecialKey::Leftmouse
             | SpecialKey::Rightmouse,
         ) => Some(key_click(s)),
-        // The mouse scroll wheel and the alternate buttons are ignored
-        // here, as is the end of a Select-mode mapping.
+        // Mouse scroll wheel: scroll the completion info popup when the
+        // mouse is on top of it, otherwise ignored here.
         KeyKind::Special(
-            SpecialKey::Mousedown
+            wheel @ (SpecialKey::Mousedown
             | SpecialKey::Mouseup
             | SpecialKey::Mouseleft
-            | SpecialKey::Mouseright
-            | SpecialKey::X1mouse
+            | SpecialKey::Mouseright),
+        ) => {
+            if cmdline_pum_active() {
+                cmdline_mousescroll(match wheel {
+                    SpecialKey::Mousedown => MSCR_DOWN,
+                    SpecialKey::Mouseup => MSCR_UP,
+                    SpecialKey::Mouseleft => MSCR_LEFT,
+                    _ => MSCR_RIGHT,
+                });
+            }
+            Some(command_line_not_changed(s))
+        }
+        // The alternate buttons are ignored here, as is the end of a
+        // Select-mode mapping.
+        KeyKind::Special(
+            SpecialKey::X1mouse
             | SpecialKey::X1drag
             | SpecialKey::X1release
             | SpecialKey::X2mouse

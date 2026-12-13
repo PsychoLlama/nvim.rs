@@ -388,7 +388,8 @@ fn command_line_wildmenu_key(s: &mut CommandLineState, cc: Cc) -> Option<WildMod
     // The wildmenu is cleared if the pressed key is not used for
     // navigating it (i.e. is not 'wildchar' or 'wildcharm' or Ctrl-N or
     // Ctrl-P or Ctrl-A or Ctrl-L). If the popup menu is displayed then
-    // PageDown and PageUp navigate it too.
+    // PageDown and PageUp navigate it too, and the mouse wheel may scroll
+    // its info popup.
     let end_wildmenu = !key_is_wc
         && s.c != Key::CTRL_Z
         && s.c != Key::CTRL_N
@@ -399,7 +400,11 @@ fn command_line_wildmenu_key(s: &mut CommandLineState, cc: Cc) -> Option<WildMod
             || (s.c != SpecialKey::Pagedown
                 && s.c != SpecialKey::Pageup
                 && s.c != SpecialKey::Kpagedown
-                && s.c != SpecialKey::Kpageup));
+                && s.c != SpecialKey::Kpageup
+                && s.c != SpecialKey::Mousedown
+                && s.c != SpecialKey::Mouseup
+                && s.c != SpecialKey::Mouseleft
+                && s.c != SpecialKey::Mouseright));
 
     // Free the expanded names when finished walking through the matches.
     if end_wildmenu {

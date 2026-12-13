@@ -16,7 +16,7 @@ use crate::types::Key;
 
 use super::*;
 use crate::buffer::buf_is_prompt;
-use crate::drawscreen::redraw_statuslines;
+use crate::drawscreen::{redraw_statuslines, update_screen};
 use crate::input::state::MOD_MASK;
 use crate::insert::{InsertEnd, set_can_cindent, start_arrow, undisplay_dollar};
 use crate::mouse::state::{MOUSE_COL, MOUSE_ROW};
@@ -32,6 +32,7 @@ use crate::siemsg;
 use crate::state::MODE_NORMAL;
 use crate::state::mode::STATE;
 use crate::types::Direction;
+use crate::types::WinKind;
 
 /// A mouse click in Insert mode: place the cursor, then get Insert mode's own
 /// bookkeeping back in order around the move.
@@ -175,6 +176,48 @@ fn ins_mousescroll_with(cmd_arg: &mut CmdArg, dir: c_int) {
         start_arrow(Some(InsertEnd::At(orig_cursor)), true, Key::NUL);
         set_can_cindent(true);
     }
+}
+
+/// Command-line mode scrolling in direction `dir`, one of the `MSCR_`
+/// values: scrolls the completion info popup when the mouse pointer is on
+/// top of it. Answers whether it scrolled.
+pub(crate) fn cmdline_mousescroll(dir: c_int) -> bool {
+    with_scratch_cmd(|cmd_arg| cmdline_mousescroll_with(cmd_arg, dir))
+}
+
+/// [`cmdline_mousescroll`] with the command it builds.
+fn cmdline_mousescroll_with(cmd_arg: &mut CmdArg, dir: c_int) -> bool {
+    cmd_arg.arg = dir;
+    cmd_arg.cmdchar = match dir {
+        MSCR_UP => Key::from(SpecialKey::Mouseup),
+        MSCR_DOWN => Key::from(SpecialKey::Mousedown),
+        MSCR_LEFT => Key::from(SpecialKey::Mouseleft),
+        MSCR_RIGHT => Key::from(SpecialKey::Mouseright),
+        _ => Key::NUL,
+    };
+
+    if MOUSE_ROW.get() < 0 || MOUSE_COL.get() < 0 {
+        return false;
+    }
+
+    // Only scroll when the mouse is on top of the info popup.
+    let mut pos = MousePos::current();
+    let Some(win) = find_win_inner(&mut pos).filter(|w| w.w_kind() == WinKind::Info) else {
+        return false;
+    };
+
+    // No autocommands: a raw switch to the popup and back.
+    let old_curwin = Win::current();
+    win.make_current();
+    win.buffer().make_current();
+    // Call the common mouse scroll function shared with other modes.
+    do_mousescroll(cmd_arg);
+    old_curwin.make_current();
+    old_curwin.buffer().make_current();
+
+    // Command-line mode doesn't normally update the screen, so do it here.
+    let _ = update_screen();
+    true
 }
 
 /// Whether `'mousemodel'` is set to "popup" or "popup_setpos".
