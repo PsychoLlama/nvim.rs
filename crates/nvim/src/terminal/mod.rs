@@ -170,7 +170,15 @@ fn buf_for_handle(handle: Handle) -> Option<Buf> {
 ///
 /// The buffer owns the terminal from here; whoever drives it frees it with
 /// [`terminal_destroy`].
-pub(crate) fn terminal_alloc(buffer: Buf, opts: TerminalOptions) -> Term {
+pub(crate) fn terminal_alloc(buffer: Buf, mut opts: TerminalOptions) -> Term {
+    // A zero-size window (hidden float, 'cmdheight' taking every row) gets
+    // the pty's default 80x24: libvterm aborts resizing from zero rows.
+    if opts.width == 0 {
+        opts.width = 80;
+    }
+    if opts.height == 0 {
+        opts.height = 24;
+    }
     // Owned by the buffer from here; every other reference reaches it
     // through `Buffer::terminal`, and `terminal_destroy` frees it.
     let term = Term::alloc(Terminal::new(opts, buffer.handle()));
