@@ -19,6 +19,7 @@ use super::sinks::log_event;
 use super::{Reach, each_ui_reached, ui_refresh};
 use crate::api::extmark::describe_ns;
 use crate::api::ui::remote_ui_event;
+use crate::context::{CTX_COUNT, Context, ctx_free, ctx_load, ctx_save};
 use crate::global_cell::GlobalCell;
 use crate::guard::Allow;
 use crate::log::{LOGLVL_ERR, logmsg};
@@ -132,7 +133,14 @@ fn update_ext() {
 /// Offers `name` to every registered handler, then to the attached UIs
 /// unless a handler claimed it by returning `true`.
 pub fn ui_call_event(name: &'static CStr, args: Array) {
+    // A handler may run Normal commands (ui2 scrolls its msg window with
+    // `:normal`), which must not leak into `v:count` and friends of the
+    // command that emitted the event (d299306564).
+    let mut counts = Context::default();
+    ctx_save(&mut counts, CTX_COUNT);
     let handled = offer_to_handlers(name, &args);
+    ctx_load(&mut counts, CTX_COUNT, 0);
+    ctx_free(&mut counts);
     if !handled {
         let any_call = each_ui_reached(Reach::All, |ui| remote_ui_event(ui, name, args.clone()));
         if any_call {
