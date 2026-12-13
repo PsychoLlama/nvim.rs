@@ -25,6 +25,7 @@ use super::str_arg;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::NumBuf;
 use crate::eval::typval::{tv_blob_alloc_ret, tv_get_number, tv_list_alloc_ret};
+use crate::ex_cmds::check_secure;
 use crate::fileio::FileOffset;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_cstr;
@@ -412,10 +413,16 @@ fn read_file_or_blob(args: &[TypVal], result: &mut TypVal, always_blob: bool) {
 
 /// `readblob({fname} [, {offset} [, {size}]])`: the file's bytes as a Blob.
 pub fn f_readblob(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
+    if check_secure() {
+        return;
+    }
     read_file_or_blob(args, result, true);
 }
 
 /// `readfile({fname} [, {type} [, {max}]])`: the file's lines as a List.
 pub fn f_readfile(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
+    if check_secure() {
+        return;
+    }
     read_file_or_blob(args, result, false);
 }

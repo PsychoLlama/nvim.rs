@@ -33,6 +33,7 @@ use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::NumBuf;
 use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear, tv_get_number_chk, tv_list_alloc_ret};
 use crate::eval::vars::{prepare_vimvar, restore_vimvar, set_vim_var_string};
+use crate::ex_cmds::check_secure;
 use crate::file_search::FINDFILE_DIR;
 use crate::file_search::{FileNameOpts, PathWalk};
 use crate::fileio::readdir_core;
@@ -327,6 +328,9 @@ fn readdir_checkitem(expr: &TypVal, name: &CStr) -> VarNumber {
 pub fn f_readdir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     tv_list_alloc_ret(result, LIST_LEN_UNKNOWN as c_int as ptrdiff_t);
+    if check_secure() {
+        return;
+    }
     let path = str_arg(args, 0, &mut numbuf);
     // No filter expression keeps everything. The filter runs user code, so
     // nothing of the answer is held across the walk.
