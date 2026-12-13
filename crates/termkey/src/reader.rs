@@ -429,7 +429,7 @@ impl Reader {
 
     /// Whatever neither driver claimed: a plain character, or an escape
     /// prefix that makes the key after it an Alt- key (unless that key is a
-    /// repeat or release).
+    /// repeat or release, or a terminal response).
     fn peek_simple(&mut self, key: &mut RawKey, force: bool) -> Peek {
         if self.count == 0 {
             return Peek::None;
@@ -451,10 +451,15 @@ impl Reader {
             self.start -= 1;
             self.count += 1;
             return match found {
-                Peek::Key(_) if matches!(key.event, EventKind::Repeat | EventKind::Release) => {
+                Peek::Key(_)
+                    if matches!(key.event, EventKind::Repeat | EventKind::Release)
+                        || matches!(key.body, Body::Dcs | Body::Osc | Body::Apc) =>
+                {
                     // A repeat or release carries its modifiers in its own
-                    // escape sequence, so the escape before it cannot be
-                    // its Alt: it was the escape key, pressed on its own.
+                    // escape sequence, and a DCS/OSC/APC string (a terminal
+                    // response) is not a key, so the escape before it
+                    // cannot be its Alt: it was the escape key, pressed on
+                    // its own.
                     key.event = EventKind::Press;
                     // Whatever that key parked for itself is not this
                     // key's: the sequence is still unread, whole.
@@ -582,6 +587,28 @@ mod tests {
         };
         assert_eq!(key.as_char(), Some('a'));
         assert_eq!(key.event(), EventKind::Release);
+    }
+
+    #[test]
+    fn an_escape_before_a_response_is_the_escape_key() {
+        let mut reader = Reader::new(Flags::NONE);
+        let bytes = b"\x1b\x1bP1$r0m\x1b\\";
+        assert_eq!(reader.push_bytes(bytes), bytes.len());
+        let Read::Key(key) = reader.read() else {
+            panic!("a whole sequence");
+        };
+        assert!(matches!(
+            key,
+            Key::Sym {
+                sym: Sym::Escape,
+                ..
+            }
+        ));
+        let Read::Key(key) = reader.read() else {
+            panic!("the response is still there");
+        };
+        assert!(matches!(key, Key::Dcs(b"1$r0m")));
+        assert_eq!(key.modifiers(), Modifiers::NONE);
     }
 
     #[test]
