@@ -49,13 +49,19 @@ pub(super) fn cells_in<T: Text>(t: T, i: usize) -> i32 {
     cells
 }
 
-/// The total width of the text from `i` to its end.
+/// The total width of the text from `i` to its end: each cluster's cells,
+/// an unprintable byte as wide as `strtrans()` spells it (`^I`, `<80>`).
 #[inline]
 pub(super) fn string_cells_in<T: Text>(t: T, mut i: usize) -> usize {
     let mut cells = 0;
     while !t.ends_at(i) {
+        let first = t.byte(i);
         // A width is never negative, and a cluster is never empty here.
-        cells += cells_in(t, i).unsigned_abs() as usize;
+        cells += if first < 0x80 {
+            crate::charset::byte2cells(first).unsigned_abs() as usize
+        } else {
+            cells_in(t, i).unsigned_abs() as usize
+        };
         i += cluster_len_in(t, i, arabic_combine);
     }
     cells
@@ -143,18 +149,6 @@ pub(super) fn partial_cells_in<T: Text>(t: T, at: usize, size: usize) -> i32 {
         && char_at_in(t, next).get() == VS16
     {
         return 2;
-    }
-    cells
-}
-
-/// The total width of the first `size` bytes of the text, stopping early at
-/// a NUL, each character measured by [`partial_cells_in`].
-pub(super) fn partial_string_cells_in<T: Text>(t: T, size: usize) -> usize {
-    let mut cells = 0;
-    let mut at = 0;
-    while at < size && t.byte(at) != 0 {
-        cells += partial_cells_in(t, at, size).unsigned_abs() as usize;
-        at += cluster_len_in(Prefix::new(t, at, size), 0, arabic_combine);
     }
     cells
 }

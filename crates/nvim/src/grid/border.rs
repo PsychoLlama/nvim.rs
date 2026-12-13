@@ -11,7 +11,7 @@ use super::*;
 use crate::cstr;
 use crate::highlight::hl_combine_attr;
 use crate::highlight_group::{HLF_BFOOTER, HLF_BTITLE};
-use crate::mbyte::{c_cells_at, c_cluster_len, c_string_cells};
+use crate::mbyte::{c_cluster_len, c_string_cells};
 use crate::statusline::hl_attr;
 use crate::winfloat::ALIGN_LEFT;
 
@@ -48,20 +48,17 @@ fn grid_draw_bordertext(
 
         // Skip characters from the beginning when the text overflows.
         if overflow > 0 {
-            let cells = c_string_cells(text);
-            let cells = c_int::try_from(cells).expect("a chunk is never wider than an int");
-            if overflow >= cells {
-                // The whole chunk is off the left edge.
-                overflow -= cells;
-                continue;
-            }
-            // Skip partial characters within the chunk.
             let mut at = 0;
             while at < text.len() && overflow > 0 {
-                overflow -= c_cells_at(&text[at..]);
-                at += c_cluster_len(&text[at..]);
+                let len = c_cluster_len(&text[at..]);
+                let cells = c_string_cells(&text[at..at + len]);
+                overflow -= c_int::try_from(cells).expect("a cluster is narrow");
+                at += len;
             }
             text = &text[at..];
+            if text.is_empty() {
+                continue; // skipped the entire chunk
+            }
         }
 
         // Resolved only for a chunk that is drawn.

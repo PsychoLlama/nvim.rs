@@ -19,7 +19,7 @@ use crate::charset::str2nr::atoi;
 use crate::cstr;
 use crate::eval::typval::ListRef;
 use crate::mbyte::Codepoint;
-use crate::mbyte::{c_partial_cells_in, c_string_cells, promised_char_len};
+use crate::mbyte::{c_string_cells, string_cells};
 use crate::memory::{ThinCString, XString};
 use crate::normal::defs::MotionType;
 use crate::register::defs::RegLines;
@@ -268,29 +268,14 @@ fn str_to_reg(reg: &mut YankReg, mut yank_type: MotionType, text: RegText<'_>, b
             let limit = end + usize::from(extraline);
             let mut start = 0;
             while start < limit {
-                let mut charlen: c_int = 0;
-                let mut line_end = start;
-                while line_end < end {
-                    let byte = text[line_end];
-                    if byte == b'\n' {
-                        break;
-                    }
-                    if yank_type == MotionType::BlockWise {
-                        charlen += c_partial_cells_in(text, line_end, end);
-                    }
-                    // A NUL is one byte and is translated below, so it must
-                    // not be handed to the UTF-8 length.
-                    if byte == 0 {
-                        line_end += 1;
-                    } else {
-                        // A sequence `text`'s end cuts short is as long as the
-                        // lead byte promised, so the step stops at `end`:
-                        // upstream's walked past it and copied the bytes after.
-                        let left = end - line_end;
-                        line_end += promised_char_len(&text[line_end..]).min(left);
-                    }
+                // A register can hold NULs: only a newline ends the line.
+                let line_end = text[start.min(end)..]
+                    .iter()
+                    .position(|&byte| byte == b'\n')
+                    .map_or(end, |off| start + off);
+                if yank_type == MotionType::BlockWise {
+                    maxlen = maxlen.max(string_cells(&text[start.min(end)..line_end]));
                 }
-                maxlen = maxlen.max(usize::try_from(charlen).unwrap_or(0));
 
                 // Appending continues the register's current last line.
                 let mut joined = Vec::new();
@@ -355,15 +340,14 @@ pub fn write_reg_contents_lst(
     yank_type: MotionType,
     block_len: i32,
 ) {
-    if name == b'/' || name == b'=' {
-        // Neither register can hold more than one line.
+    if name == b'/' || name == b'=' || name == b'#' {
+        // None of these registers can hold more than one line.
         let line = match lines {
             [] => c"",
             [line] => line,
             _ => {
-                emsg(gettext(
-                    E_SEARCH_PATTERN_AND_EXPRESSION_REGISTER_MAY_NOT_CONTAIN_TWO_OR_MORE_LINES,
-                ));
+                let name = char::from(name.byte());
+                crate::semsg!("E883: Register '{name}' cannot contain multiple lines");
                 return;
             }
         };
@@ -413,8 +397,12 @@ pub fn write_reg_contents_ex(
     }
 
     if name == b'#' {
-        // The alternate file, by number or by name.
+        // The alternate file, by number or by name; nothing clears it.
         let text = cstr::until_nul(text);
+        if text.is_empty() {
+            Win::current().set_w_alt_fnum(None);
+            return;
+        }
         let buf = if text.first().is_some_and(|&b| ascii_isdigit(c_int::from(b))) {
             let num = atoi(text);
             let buf = find_buf(Handle::from_number(num));

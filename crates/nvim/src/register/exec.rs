@@ -14,6 +14,7 @@
 //! the read buffer rather than the typeahead one.
 
 #![forbid(unsafe_code)]
+use crate::keycodes::{SpecialKey, key_escape};
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::charset::skip;
@@ -181,20 +182,22 @@ fn put_reedit_in_typebuf(silent: bool) {
     if RESTART_EDIT.get().is_nul() {
         return;
     }
-    let mut buf: [u8; 3] = [0; 3];
-    if RESTART_EDIT.get().is('V') {
-        buf[0] = b'g';
-        buf[1] = b'R';
+    // A `<Cmd>` running the command that restarts the mode: typed keys
+    // would land in the text when the register already ended in Insert
+    // mode (vim 9.2.0415).
+    let restart = RESTART_EDIT.get();
+    let cmd: &[u8] = if restart.is('R') {
+        b"startr\r"
+    } else if restart.is('V') {
+        b"startg\r"
+    } else if restart.is('A') {
+        b"start!\r"
     } else {
-        // `I` means "insert at the first non-blank", which as a key is a
-        // plain `i` -- the column has already been set.
-        buf[0] = if RESTART_EDIT.get().is('I') {
-            b'i'
-        } else {
-            RESTART_EDIT.get().as_byte().unwrap_or(0)
-        };
-    }
-    // `ins_typebuf` reads `buf` up to the NUL the branches above left.
+        b"starti\r"
+    };
+    let mut buf = key_escape(Key::from(SpecialKey::Command)).to_vec();
+    buf.extend_from_slice(cmd);
+    buf.push(0);
     let queued = ins_typebuf(&buf, Remap::No, 0, true, silent);
     if queued.is_ok() {
         RESTART_EDIT.set(Key::NUL);

@@ -195,8 +195,8 @@ pub fn ex_display(excmd: &mut ExArg) {
         false,
     );
 
-    // `"#` is listed under the `%` argument, as upstream has it.
-    let want_alt = arg.is_none_or(|arg| arg.to_bytes().contains(&b'%'));
+    // `"#`, the alternate file name.
+    let want_alt = arg.is_none_or(|arg| arg.to_bytes().contains(&b'#'));
     if want_alt && !GOT_INT.get() {
         // A copy: the filter runs a regexp and the display the message
         // machinery.

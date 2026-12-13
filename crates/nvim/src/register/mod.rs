@@ -146,6 +146,3 @@ static Y_REGS: GlobalCell<[YankReg; NUM_REGISTERS]> =
     GlobalCell::new([YankReg::EMPTY; NUM_REGISTERS]);
 /// The slot of `Y_REGS` that `""` reads: the last register written.
 static Y_PREVIOUS: GlobalCell<Option<usize>> = GlobalCell::new(None);
-static E_SEARCH_PATTERN_AND_EXPRESSION_REGISTER_MAY_NOT_CONTAIN_TWO_OR_MORE_LINES:
-    &::core::ffi::CStr =
-    c"E883: Search pattern and expression register may not contain two or more lines";

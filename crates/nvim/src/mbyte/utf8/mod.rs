@@ -394,8 +394,8 @@ pub(crate) fn c_strwidth(bytes: &[u8]) -> usize {
     text::strwidth_in(CBytes(bytes), 0)
 }
 
-/// The total width of `bytes`. A NUL inside the slice is an ordinary byte,
-/// one cell wide, rather than the end of the string.
+/// The total width of `bytes`. A NUL inside the slice is an ordinary
+/// (unprintable, `^@`) byte rather than the end of the string.
 pub fn string_cells(bytes: &[u8]) -> usize {
     string_cells_in(bytes, 0)
 }
@@ -409,12 +409,12 @@ pub fn c_partial_cells_in(bytes: &[u8], at: usize, size: usize) -> c_int {
     text::partial_cells_in(CBytes(bytes), at, size)
 }
 
-/// The width of at most `size` of the bytes of a C string, stopping early at
-/// a NUL, each character measured as [`c_partial_cells_in`] measures it:
-/// upstream's `mb_string2cells_len`.
+/// The width of exactly the first `size` bytes of `bytes`, a NUL among them
+/// an unprintable byte rather than the end: upstream's `mb_string2cells_len`.
+/// A sequence `size` cuts short is invalid bytes.
 #[inline]
 pub fn c_string_cells_len(bytes: &[u8], size: usize) -> usize {
-    text::partial_string_cells_in(CBytes(bytes), size)
+    string_cells(&bytes[..size.min(bytes.len())])
 }
 
 /// Might the character at the start of `bytes` be drawn at a width the grid

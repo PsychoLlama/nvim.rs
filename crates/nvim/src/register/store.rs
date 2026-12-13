@@ -27,7 +27,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::mbyte::c_string_cells_len;
+use crate::mbyte::string_cells;
 use crate::normal::defs::MotionType;
 use crate::os::time::os_realtime;
 use crate::register::defs::RegLines;
@@ -75,13 +75,13 @@ impl RegName {
     pub const EXPRESSION: RegName = RegName(b'=');
 
     /// The register `name` names, if it is one. With `writing`, the
-    /// read-only registers (`"/ ". "% ": "=`) are refused. The unnamed
+    /// read-only registers (`"/ "# ". "% ": "=`) are refused. The unnamed
     /// register (0) is not a name typed and is refused too; the black hole
     /// `"_` is a register.
     pub fn valid(name: u8, writing: bool) -> Option<RegName> {
         let ok = name.is_ascii_alphanumeric()
-            || !writing && b"/.%:=".contains(&name)
-            || b"#\"-_*+".contains(&name);
+            || !writing && b"/#.%:=".contains(&name)
+            || b"\"-_*+".contains(&name);
         ok.then_some(RegName(name))
     }
 
@@ -350,7 +350,7 @@ impl YankReg {
         let widest = self
             .lines
             .iter()
-            .map(|line| c_string_cells_len(line, line.len()))
+            .map(|line| string_cells(line))
             .max()
             .unwrap_or(0);
         let widest = c_int::try_from(widest).expect("a register line is narrower than c_int");
