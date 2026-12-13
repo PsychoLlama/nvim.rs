@@ -108,6 +108,10 @@ state_record! {
     pub(crate) MSG_DIDOUT: bool = false;
     /// Anything was shown since the last `msg_start`.
     pub(crate) MSG_DIDANY: bool = false;
+    /// A raw Lua `print()` already wrote its text to stdout: the message
+    /// path skips stdio until the next `msg_start`, which also starts its
+    /// line on the grid alone.
+    pub(crate) MSG_RAW_LUA_PRINT: bool = false;
     /// Don't wait for this message.
     pub(crate) MSG_NOWAIT: bool = false;
     /// Nonzero: errors are not shown at all.

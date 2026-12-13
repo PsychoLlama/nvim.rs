@@ -117,11 +117,11 @@ use crate::message::state::{
     MSG_EXT_LAST_CHUNK, MSG_EXT_LAST_HL_ID, MSG_EXT_OVERWRITE, MSG_EXT_SKIP_FLUSH,
     MSG_EXT_SKIP_VERBOSE, MSG_EXT_TRIGGER, MSG_GRID, MSG_GRID_POS, MSG_GRID_POS_AT_FLUSH,
     MSG_GRID_SCROLL_DISCOUNT, MSG_HIST_OFF, MSG_HIT_ENTER, MSG_ID_NEXT, MSG_KEEP_DEPTH,
-    MSG_NO_MORE, MSG_NOWAIT, MSG_ROW, MSG_SCROLL, MSG_SCROLLED, MSG_SCROLLED_AT_FLUSH,
-    MSG_SCROLLED_IGN, MSG_SILENT, MSG_SOURCE_BUSY, MSG_WAIT, NEED_CLR_EOS, NEED_FILEINFO,
-    NEED_WAIT_RETURN, NO_WAIT_RETURN, ON_PRINT, PRE_VERBOSE_KIND, PROGRESS_MSG_TARGET, QUIT_MORE,
-    REDIR_COL, REDIR_FD, REDIR_OFF, REDIR_REG, REDIR_VNAME, SHOWMODE_CLEAR_PENDING,
-    VERBOSE_DID_OPEN, VERBOSE_FD,
+    MSG_NO_MORE, MSG_NOWAIT, MSG_RAW_LUA_PRINT, MSG_ROW, MSG_SCROLL, MSG_SCROLLED,
+    MSG_SCROLLED_AT_FLUSH, MSG_SCROLLED_IGN, MSG_SILENT, MSG_SOURCE_BUSY, MSG_WAIT, NEED_CLR_EOS,
+    NEED_FILEINFO, NEED_WAIT_RETURN, NO_WAIT_RETURN, ON_PRINT, PRE_VERBOSE_KIND,
+    PROGRESS_MSG_TARGET, QUIT_MORE, REDIR_COL, REDIR_FD, REDIR_OFF, REDIR_REG, REDIR_VNAME,
+    SHOWMODE_CLEAR_PENDING, VERBOSE_DID_OPEN, VERBOSE_FD,
 };
 use crate::mouse::{MOUSE_SETPOS, jump_to_mouse, setmouse};
 use crate::option::defs::ShmFlag;
@@ -131,6 +131,7 @@ use crate::option::vars::{
     P_MORE, RDB_FLAGS, p_ch, p_debug, p_eb, p_lz, p_more, p_report, p_verbose,
 };
 use crate::options::{OPT_BO_FLAG_MESS, OPT_BO_FLAG_SHELL, OPT_RDB_FLAG_NOTHROTTLE};
+use crate::os::cshim::write_c_stdout;
 use crate::os::cshim::{gettext, ngettext};
 use crate::os::input::os_breakcheck;
 use crate::os::libc::{int64_t, size_t, uint64_t};
@@ -270,6 +271,12 @@ pub fn msg_multiline(
 /// was not shown on the command line, or was shown reformatted.
 ///
 /// The chunks are the caller's; the history keeps a copy of its own.
+///
+/// `raw_lua_print` (a Lua `print()` with no screen, redirection or
+/// `on_print` to go through) writes the single chunk to stdout as it is,
+/// and the message path then goes on for its side effects (history, the
+/// headless grid) without writing it again.
+#[allow(clippy::too_many_arguments)]
 pub fn msg_multihl(
     id: Object,
     hl_msg: &[HlMessageChunk],
@@ -278,6 +285,7 @@ pub fn msg_multihl(
     err: bool,
     msg_data: Option<&MessageData>,
     needs_msg_clear: &mut bool,
+    raw_lua_print: bool,
 ) -> Object {
     // Message `id`:
     // - Nil: generate a new Integer id.
@@ -318,6 +326,13 @@ pub fn msg_multihl(
     let mut need_clear = false;
     if kind.is_some() {
         msg_ext_set_kind_opt(kind);
+    }
+    if raw_lua_print {
+        MSG_RAW_LUA_PRINT.set(true);
+        let [chunk] = hl_msg else {
+            panic!("a raw Lua print is one chunk");
+        };
+        write_c_stdout(&[chunk.text.as_bytes(), b"\n"].concat());
     }
     MSG_EXT_SKIP_FLUSH.set(true);
     MSG_EXT_ID.set(id.clone());

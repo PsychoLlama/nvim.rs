@@ -19,6 +19,7 @@ use crate::message::IOSIZE;
 use crate::message::msg_ext_no_fast;
 use crate::message::msg_multihl;
 use crate::message::msg_put_ascii;
+use crate::message::{msg_use_printf, redirecting, with_on_print};
 use crate::os::cshim::gettext;
 use crate::profile::startup_timing;
 use crate::profile::{time_msg, time_pop, time_push};
@@ -73,6 +74,9 @@ fn show_printed(text: Vec<u8>) {
     };
     let mut needs_clear = false;
     msg_ext_no_fast();
+    // With no screen to put it on, the text goes to stdout as it is, like
+    // plain Lua's `print` (`nvim -l`): no escaping, every newline kept.
+    let raw = msg_use_printf() != 0 && !redirecting() && !with_on_print(|cb| cb.is_set());
     msg_multihl(
         Object::Nil,
         &[chunk],
@@ -81,6 +85,7 @@ fn show_printed(text: Vec<u8>) {
         false,
         None,
         &mut needs_clear,
+        raw,
     );
 }
 

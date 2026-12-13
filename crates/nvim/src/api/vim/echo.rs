@@ -124,6 +124,7 @@ pub fn nvim_echo(
         err,
         Some(&msg_data),
         &mut needs_clear,
+        false,
     );
     if truncate {
         MSG_NO_MORE.set(false);

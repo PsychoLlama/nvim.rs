@@ -113,6 +113,7 @@ pub fn msg_progress<'t>(
         false,
         Some(&data),
         &mut clear,
+        false,
     );
     ui_flush();
     shown

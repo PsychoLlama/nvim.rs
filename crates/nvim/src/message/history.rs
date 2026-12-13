@@ -298,6 +298,7 @@ pub fn ex_messages(excmd: &mut ExArg) {
                 false,
                 None,
                 &mut needs_clear,
+                false,
             );
             MSG_SILENT.set(MSG_SILENT.get() - c_int::from(ui_has(UI_MESSAGES)));
         }

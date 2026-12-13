@@ -62,7 +62,8 @@ pub fn msg_start() {
         MSG_COL.set(0);
     } else if (MSG_DIDOUT.get() || p_ch() == 0) && !ui_has(UI_MESSAGES) {
         // Start the message on the next line.
-        if p_ch() == 0 && !MSG_DIDOUT.get() && msg_use_printf() != 0 {
+        if ((p_ch() == 0 && !MSG_DIDOUT.get()) || MSG_RAW_LUA_PRINT.get()) && msg_use_printf() != 0
+        {
             msg_bytes_to_grid(b"\n", 0, false);
         } else {
             msg_put_ascii(NL);
@@ -70,6 +71,7 @@ pub fn msg_start() {
         did_return = true;
         CMDLINE_ROW.set(MSG_ROW.get());
     }
+    MSG_RAW_LUA_PRINT.set(false);
     if !MSG_DIDANY.get() || LINES_LEFT.get() < 0 {
         msg_starthere();
     }
@@ -178,7 +180,7 @@ fn put_bytes(bytes: &[u8], hl_id: c_int, hist: bool, whole_message: bool) {
     // With no valid screen, use stderr so error messages are still seen.
     // A headless process that nonetheless has a grid (`--headless` with a
     // UI attached) gets both.
-    if msg_use_printf() != 0 {
+    if msg_use_printf() != 0 && !MSG_RAW_LUA_PRINT.get() {
         let saved_msg_col = MSG_COL.get();
         msg_bytes_to_stdio(bytes);
         if HEADLESS_MODE.get() {
