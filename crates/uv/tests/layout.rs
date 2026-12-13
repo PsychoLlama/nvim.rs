@@ -25,7 +25,6 @@ const UV_HANDLE: uv_handle_type = 5;
 const UV_IDLE: uv_handle_type = 6;
 const UV_PROCESS: uv_handle_type = 10;
 const UV_STREAM: uv_handle_type = 11;
-const UV_TCP: uv_handle_type = 12;
 const UV_TIMER: uv_handle_type = 13;
 const UV_SIGNAL: uv_handle_type = 16;
 
@@ -57,7 +56,7 @@ fn every_handle_is_the_size_the_library_says() {
         ("uv_process_t", size_of::<uv_process_t>(), UV_PROCESS),
         ("uv_signal_t", size_of::<uv_signal_t>(), UV_SIGNAL),
         ("uv_stream_t", size_of::<uv_stream_t>(), UV_STREAM),
-        ("uv_tcp_t", size_of::<uv_tcp_t>(), UV_TCP),
+        ("uv_tcp_t", size_of::<uv_tcp_t>(), uv::UV_TCP),
         ("uv_timer_t", size_of::<uv_timer_t>(), UV_TIMER),
         ("uv_tty_t", size_of::<uv_tty_t>(), uv::UV_TTY),
     ];

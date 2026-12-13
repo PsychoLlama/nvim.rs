@@ -109,6 +109,10 @@ pub(crate) struct MainParams {
     pub(crate) scriptout_append: bool,
     /// A `-` argument asked for standard input.
     pub(crate) dash_for_stdin: bool,
+    /// `--embed` uses stdio as its RPC channel: always, except with
+    /// `--listen` when stdin is not a pipe or socket (a tty, /dev/null),
+    /// where the server waits for a UI at the address instead.
+    pub(crate) stdio_rpc: bool,
 }
 
 impl MainParams {
@@ -139,6 +143,7 @@ impl MainParams {
             scriptout: None,
             scriptout_append: false,
             dash_for_stdin: false,
+            stdio_rpc: true,
         }
     }
 }

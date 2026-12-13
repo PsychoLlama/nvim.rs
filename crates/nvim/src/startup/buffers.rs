@@ -19,6 +19,7 @@ use crate::memline::{SEA_DIALOG, SEA_NONE, SEA_QUIT, ml_recover};
 use crate::memory::XString;
 use crate::runtime::SID_CARG;
 use crate::semsg;
+use crate::startup::args::has_stdin;
 use crate::window::win_valid;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
@@ -152,16 +153,18 @@ pub(crate) fn read_stdin() {
         let initial_buf_handle: Handle = Buf::current().handle();
         set_curbuf(stdin_buf, 0, false);
         let flags = ReadFlags::NEW | ReadFlags::STDIN;
-        let _ = readfile_named(
-            None,
-            None,
-            LineNr::ZERO,
-            0,
-            MAXLNUM.get(),
-            None,
-            flags,
-            true,
-        );
+        if has_stdin() {
+            let _ = readfile_named(
+                None,
+                None,
+                LineNr::ZERO,
+                0,
+                MAXLNUM.get(),
+                None,
+                flags,
+                true,
+            );
+        }
         let stdin_buf_handle: Handle = stdin_buf.handle();
         let stdin_buf_empty = buf_is_empty(Buf::current());
 
@@ -175,7 +178,7 @@ pub(crate) fn read_stdin() {
         }
     } else {
         set_buflisted(1);
-        let _ = open_buffer(true, None, ReadFlags::NONE);
+        let _ = open_buffer(has_stdin(), None, ReadFlags::NONE);
         if buf_is_empty(Buf::current()) && Buf::current().b_next().is_some() {
             let _ = do_cmdline_cmd(c"silent! bnext");
             let _ = do_cmdline_cmd(c"silent! bwipeout 1");

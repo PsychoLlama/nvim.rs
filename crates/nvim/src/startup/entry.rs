@@ -11,13 +11,17 @@
 use crate::arglist::ArgListId;
 use crate::autocmd::defs::AutoEvent;
 use crate::env::appname_is_valid;
+use crate::eval::vars::vim_var_bytes;
 use crate::mcursor::mc_init;
 use crate::memory::ThinCString;
+use crate::os::env::process_id;
+use crate::startup::args::has_stdin;
 use crate::types::Key;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 use eventloop::queue::ChildQueue;
 use std::ffi::CString;
+use uv::{UV_NAMED_PIPE, UV_TCP, uv_guess_handle};
 
 use crate::api::ui::remote_ui_wait_for_attach;
 use crate::arglist::alist_count;
@@ -201,6 +205,21 @@ pub(crate) fn run(argv: Vec<CString>) -> c_int {
     // startup waits for it so the first redraw has somewhere to go.
     let use_remote_ui = EMBEDDED_MODE.get() && !HEADLESS_MODE.get();
     if use_remote_ui {
+        if !params.stdio_rpc {
+            let addr = vim_var_bytes(Vv::Servername);
+            write_c_stderr(
+                &[
+                    format!(
+                        "Nvim server (pid: {}) waiting for UI, listening on: \"",
+                        process_id()
+                    )
+                    .as_bytes(),
+                    &addr,
+                    b"\"\n",
+                ]
+                .concat(),
+            );
+        }
         time_msg_at(c"waiting for UI");
         remote_ui_wait_for_attach();
         time_msg_at(c"done waiting for UI");
@@ -292,7 +311,15 @@ fn read_command_line(argv: Vec<CString>) -> MainParams {
     nlua_init(&params.argv, params.script_args_at);
     time_msg_at(c"init lua interpreter");
 
-    if EMBEDDED_MODE.get() && channel_from_stdio(true, CallbackReader::none()).is_err() {
+    // `--embed --listen …` uses stdio as the RPC channel only if stdin is a
+    // pipe or socket; otherwise (a tty, /dev/null, EOF) it waits for a UI.
+    let stdin_type = uv_guess_handle(0);
+    params.stdio_rpc =
+        params.listen_addr.is_none() || stdin_type == UV_NAMED_PIPE || stdin_type == UV_TCP;
+    if EMBEDDED_MODE.get()
+        && params.stdio_rpc
+        && channel_from_stdio(true, CallbackReader::none()).is_err()
+    {
         // stdin/stdout were to become the RPC channel.
         std::process::abort();
     }
@@ -378,7 +405,9 @@ fn open_script_files(params: &mut MainParams) {
     if edit_stdin(params) {
         params.edit_type = EDIT_STDIN.cast_signed();
     }
+    // `-s -` reads stdin only if it is readable (`has_stdin`).
     if let Some(scriptin) = params.scriptin.as_deref()
+        && (has_stdin() || scriptin != c"-")
         && !open_scriptin(scriptin)
     {
         os_exit(2);

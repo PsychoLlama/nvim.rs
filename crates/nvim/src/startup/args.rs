@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::arglist::ArgListId;
+use crate::channel::{CHAN_STDIO, channel_exists};
 use crate::memory::XString;
 use crate::runtime::SID_ENV;
 use crate::runtime::defs::ETYPE_ENV;
@@ -118,12 +119,20 @@ pub(crate) fn get_number_arg(word: &[u8], idx: &mut usize, def: c_int) -> c_int 
 /// did not already take it.
 pub(crate) fn edit_stdin(parm: &MainParams) -> bool {
     let implicit = !HEADLESS_MODE.get()
-        && !(EMBEDDED_MODE.get() && STDIN_FD.get() <= 0)
+        // Like `--headless`, `--embed` needs `-`, unless the UI forwarded
+        // stdin.
+        && (!EMBEDDED_MODE.get() || STDIN_FD.get() > 0)
         && (!parm.exmode || parm.input_is_text)
         && !STDIN_ISATTY.get()
         && parm.edit_type <= EDIT_STDIN.cast_signed()
         && parm.scriptin.is_none();
     parm.dash_for_stdin || implicit
+}
+
+/// Is stdin readable? Only if stdio is not the RPC channel, or if the UI
+/// forwarded stdin. |ui-startup-stdin|
+pub(crate) fn has_stdin() -> bool {
+    STDIN_FD.get() > 0 || !channel_exists(CHAN_STDIO)
 }
 
 /// The walking cursor over argv.
