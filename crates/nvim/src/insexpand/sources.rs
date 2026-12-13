@@ -478,12 +478,17 @@ impl Buf {
                 };
                 if at < lines.line(current_pos.lnum).len() {
                     if whole_line {
-                        let text = lines.line_cstr(current_pos.lnum, 0);
-                        if fuzzy_match_str(&text, pattern) != FUZZY_SCORE_NONE {
+                        let line = lines.line_cstr(current_pos.lnum, 0);
+                        // The line's indent is not part of the match.
+                        let bytes = line.to_bytes_with_nul();
+                        let indent = bytes.iter().take_while(|&&b| matches!(b, b' ' | b'\t'));
+                        let text = CStr::from_bytes_with_nul(&bytes[indent.count()..])
+                            .expect("a line ends at its NUL");
+                        if fuzzy_match_str(text, pattern) != FUZZY_SCORE_NONE {
                             *pos = current_pos;
                             out.clear();
                             out.extend_from_slice(text.to_bytes());
-                            drop(text);
+                            drop(line);
                             let len = out.len();
                             return Some(LineMatch { len, score: None });
                         }
