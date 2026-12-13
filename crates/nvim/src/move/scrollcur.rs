@@ -473,6 +473,10 @@ impl Win {
         }
 
         let mut topfill = 0;
+        // Screen rows taken above and below the cursor so far: they add up
+        // across the scan, so tall lines on one side count in full.
+        let mut above = 0;
+        let mut below = 0;
         while topline > LineNr::ONE {
             if do_sms {
                 // With 'smoothscroll' we can scroll to the exact point where
@@ -506,8 +510,6 @@ impl Win {
             // `prefer_above` decides whether a line above or below goes in
             // first; the two rounds exist only to avoid duplicating the code.
             let mut done = false;
-            let mut above = 0;
-            let mut below = 0;
             for round in 1..=2 {
                 let add_below = if prefer_above {
                     round == 2 && below < above
