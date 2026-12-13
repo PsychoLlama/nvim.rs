@@ -38,12 +38,11 @@ use crate::profile::{profile_dump, time_finish};
 use crate::shada::shada_write_file;
 use crate::startup::entry::event_teardown;
 use crate::startup::{
-    EX_EXITVAL, EXITING, STDERR_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID, UI_CLIENT_EXIT_STATUS,
-    V_DYING,
+    EX_EXITVAL, EXITING, STDERR_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID, V_DYING,
 };
 use crate::state::mode::EXMODE_ACTIVE;
 use crate::types::{VAR_NUMBER, VarNumber, Vv};
-use crate::ui::{ui_active, ui_call_set_title, ui_call_stop, ui_flush};
+use crate::ui::{ui_active, ui_call_set_title, ui_flush};
 use crate::ui_client::ui_client_stop;
 
 use crate::winlayer::{Buf, WinId, buffers, first_tab, first_window};
@@ -54,15 +53,13 @@ use crate::winlayer::{Buf, WinId, buffers, first_tab, first_window};
 /// and a botched event-loop teardown turns a success into a failure.
 pub fn os_exit(mut r: c_int) -> ! {
     EXITING.set(true);
+    // No nesting when SIGTERM arrives during the teardown below.
+    signal_reject_deadly();
 
     if UI_CLIENT_CHANNEL_ID.get() != 0 {
-        ui_client_stop();
-        if r == 0 {
-            r = UI_CLIENT_EXIT_STATUS.get();
-        }
+        r = ui_client_stop(r);
     } else {
         ui_flush();
-        ui_call_stop();
     }
 
     if !event_teardown() && r == 0 {
@@ -244,7 +241,7 @@ pub fn preserve_exit(errmsg: Option<&CStr>) -> ! {
         abandon_loans(emergency);
         if UI_CLIENT_CHANNEL_ID.get() != 0 {
             // Leave the alternate screen so the message below can be read.
-            ui_client_stop();
+            ui_client_stop(0);
         }
 
         if let Some(text) = errmsg.map(CStr::to_bytes).filter(|text| !text.is_empty()) {

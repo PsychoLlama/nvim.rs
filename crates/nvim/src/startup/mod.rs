@@ -188,7 +188,6 @@ pub(crate) const MAX_ARG_CMDS: usize = 10;
 pub static NVIM_TESTING: GlobalCell<bool> = GlobalCell::new(false);
 pub static UI_CLIENT_CHANNEL_ID: GlobalCell<uint64_t> = GlobalCell::new(0 as uint64_t);
 pub static UI_CLIENT_ERROR_EXIT: GlobalCell<c_int> = GlobalCell::new(-1 as c_int);
-pub static UI_CLIENT_EXIT_STATUS: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
 pub static UI_CLIENT_ATTACHED: GlobalCell<bool> = GlobalCell::new(false);
 pub static UI_CLIENT_FORWARD_STDIN: GlobalCell<bool> = GlobalCell::new(false);
 pub(crate) const WRITEBIN: &CStr = c"wb";

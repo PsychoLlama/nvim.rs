@@ -180,3 +180,13 @@ pub fn nvim__redraw(opts: &mut KeyDict_redraw) -> Result<(), Error> {
 fn report(msg: &CStr) -> Error {
     Error::validation(msg)
 }
+
+/// Asks every UI to start a server of its own, `progpath` with `argv`,
+/// should this one crash: the "press ENTER"-free way to read a sanitizer's
+/// crash log in a working Nvim.
+// `nvim__set_restart_on_crash` is an API method's own name, published over
+// msgpack-RPC.
+#[allow(non_snake_case)]
+pub fn nvim__set_restart_on_crash(progpath: ApiString, argv: Array) {
+    crate::ui::ui_call_set_restart_on_crash_exit(progpath, argv);
+}

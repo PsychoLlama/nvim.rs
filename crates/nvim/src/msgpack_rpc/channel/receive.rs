@@ -31,9 +31,10 @@ use crate::msgpack_rpc::handler::{ApiDispatchFn, MsgpackRpcRequestHandler};
 use crate::os::input::input_blocking;
 use crate::os::libc::{uint32_t, uint64_t};
 use crate::startup::UI_CLIENT_ATTACHED;
+use crate::startup::UI_CLIENT_CHANNEL_ID;
 use crate::types::{Array, Error, MessageType, Object};
 use crate::ui::state::RESIZE_EVENTS;
-use crate::ui_client::ui_client_event_raw_line;
+use crate::ui_client::{ui_client_event_raw_line, ui_client_set_error_exit};
 use eventloop::queue::{put_job, put_job_in, put_job_on_either};
 
 use super::envelope::serialize_response;
@@ -99,10 +100,12 @@ fn parse_msgpack_reporting(id: uint64_t, bytes: &[u8]) -> (usize, bool) {
         match step {
             Step::Wait => return (input.len(), false),
             Step::Rejected(why) => {
+                server_sent_invalid(id, why.to_bytes());
                 chan_close_on_err(id, why.to_bytes(), LOGLVL_INF);
                 return (input.len(), true);
             }
             Step::Close(why, level) => {
+                server_sent_invalid(id, &why);
                 chan_close_on_err(id, &why, level);
                 return (input.len(), false);
             }
@@ -364,4 +367,15 @@ fn send_error(request: &Request, why: &Error) {
         &e,
         &mut answer,
     );
+}
+
+/// The peer on `id` sent invalid (malicious?) data, `why`: when that peer
+/// is this UI client's server, the client exits with 1 and says so.
+fn server_sent_invalid(id: uint64_t, why: &[u8]) {
+    if id == UI_CLIENT_CHANNEL_ID.get() {
+        ui_client_set_error_exit(
+            1,
+            &[&b"Server sent invalid msgpack-rpc: "[..], why].concat(),
+        );
+    }
 }

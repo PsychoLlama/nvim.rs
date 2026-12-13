@@ -2,10 +2,8 @@
 //! session to another process or take it back.
 #![forbid(unsafe_code)]
 
-use crate::channel::channel_close_or_report;
 use crate::channel::channel_job_start;
 use crate::channel::channel_job_stop_wait;
-use crate::channel::defs::ChannelPart;
 use crate::channel::open::JobOptions;
 use crate::eval::funcs::create_environment;
 use crate::eval::typval::tv_dict_alloc;
@@ -23,18 +21,29 @@ use core::ffi::CStr;
 
 use crate::semsg;
 
-use crate::api::ui::{remote_ui_connect, remote_ui_disconnect, remote_ui_restart};
+use crate::api::ui::{remote_ui_connect, remote_ui_restart, ui_detach_channel, ui_detach_others};
 use crate::api::vimscript::nvim_command;
-use crate::channel::{channel_exists, channel_info_changed, with_channel};
+use crate::channel::{channel_info_changed, with_channel};
 
 use crate::eval::typval::{NumBuf, list_items, list_len};
 use crate::eval::vars::{get_vim_var_list_handle, set_vim_var_string, vim_var_bytes};
 
+use crate::event::socket::{socket_address_is_tcp, socket_alive};
+use crate::ex_cmds2::check_changed_any;
 use crate::ex_docmd::cmdmod_has;
 use crate::log::{LOGLVL_INF, logmsg};
-use crate::message::E_INVCHAN;
+use crate::lua::executor::nlua_call_typval;
+use crate::message::{E_INVRANGE, E_NOBANG, E_NOUI, msg};
+use crate::os::cshim::gettext;
+use crate::path::full_name_save;
+use crate::path::path_is_absolute;
+use crate::smsg;
 use crate::startup::{EXITING, getout};
+use crate::types::{BOOL_VAR_TRUE, LineNr};
 use crate::ui::state::CURRENT_UI;
+use crate::ui::ui_is_attached;
+use crate::winlayer::Buf;
+use std::ffi::CString;
 
 use crate::msgpack_rpc::server::{server_start, server_stop};
 
@@ -404,68 +413,168 @@ fn blank_callback() -> Callback {
     Callback::None
 }
 
-/// `:detach` — let the UI go, and keep running headless.
+/// `:detach` — let the current UI go, and keep running headless.
+///
+/// `:detach!` keeps the UI attached but marks its channel `detach`: the
+/// server goes on running when that UI disconnects. `:%detach` detaches
+/// every UI *but* the current one.
 pub(crate) fn ex_detach(excmd: &mut ExArg) {
+    let current = CURRENT_UI.get();
+    if !ui_is_attached(current) {
+        emsg(gettext(E_NOUI));
+        return;
+    }
+
     if excmd.forceit {
-        emsg(c"bang (!) not supported yet");
+        if with_channel(current, |channel| channel.detach = true).is_some() {
+            channel_info_changed(current, false);
+        }
+        msg(
+            gettext(c"Nvim will continue running if the UI disconnects"),
+            0,
+        );
         return;
     }
-    detach_ui();
+
+    if excmd.addr_count > 0 {
+        // Only the whole-buffer range, `%`, means "the other UIs".
+        if excmd.line1 != LineNr::ONE || excmd.line2 != Buf::current().line_count() {
+            emsg(gettext(E_INVRANGE));
+            return;
+        }
+        let detached = ui_detach_others(current);
+        if detached == 0 {
+            msg(gettext(c"No other UIs are attached"), 0);
+        } else {
+            smsg!(0, "Detached {detached} non-current UIs");
+        }
+        logmsg!(
+            LOGLVL_INF,
+            c"ex_detach",
+            line!(),
+            "%detach current_ui={current} detached={detached}"
+        );
+    } else {
+        detach_ui(current);
+    }
 }
 
-/// Let the current UI go without taking the server down with it.
-///
-/// Split from the handler because `:connect` detaches once it has attached
-/// somewhere else, and has no bang of its own to answer for.
-fn detach_ui() {
-    if CURRENT_UI.get() == 0 {
-        emsg(c"UI not attached");
+/// Let the UI on `chan` go without taking the server down with it: it is
+/// sent "error_exit" (with the address to come back by), and its channel
+/// closed.
+fn detach_ui(chan: u64) {
+    if let Err(err) = ui_detach_channel(chan) {
+        // The UI went away already?
+        emsg(err.message_or_empty());
         return;
     }
-    let id = CURRENT_UI.get();
-    if !channel_exists(id) {
-        emsg(E_INVCHAN);
-        return;
-    }
-
-    // Tell the UI's channel not to take the server down with it.
-    if with_channel(id, |channel| channel.detach = true).is_some() {
-        channel_info_changed(id, false);
-    }
-
-    if let Err(e) = remote_ui_disconnect(id, true) {
-        emsg(e.message_or_empty());
-        return;
-    }
-
-    if channel_close_or_report(id, ChannelPart::All).is_err() {
-        return;
-    }
-    logmsg!(LOGLVL_INF, c"ex_detach", 6019, "detach current_ui={id}");
+    logmsg!(
+        LOGLVL_INF,
+        c"ex_detach",
+        line!(),
+        "detach current_ui={chan}"
+    );
 }
 
-/// `:connect` — attach this session's UI to another server, then detach
-/// from here.
+/// `:connect` — attach the current UI to another server, then detach it
+/// from this one, which stops when that loses nothing.
 ///
-/// `:connect!` also *exits* when this was the only UI, so that the session
-/// really moves rather than being left running.
+/// `:connect` with no address offers a menu of known servers (peers, and
+/// `ssh://` hosts); `:connect ssh://{uri}` starts a remote Nvim over SSH
+/// first and connects through the tunnel.
+///
+/// Refused (E162) when this is the last UI, it is not detachable, and
+/// `:qall` would fail (a modified buffer).
 pub(crate) fn ex_connect(excmd: &mut ExArg) {
-    let stop_server = excmd.forceit && ui_active() == 1;
-    let addr = excmd.line.cstr_from(excmd.line.arg);
-    if addr.is_empty() {
-        // BRINGUP-STUB(r): no address means a menu of known servers
-        // (`vim._core.server.select_connect`), not here yet. Refuse rather
-        // than detach the UI towards nothing, which left a server running
-        // with no client.
-        emsg(c"E319: The command is not available in this version: :connect without an address");
+    let arg = excmd.line.cstr_from(excmd.line.arg).to_owned();
+    let is_tcp = socket_address_is_tcp(&arg);
+    let is_ssh = arg
+        .to_bytes()
+        .get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"ssh://"));
+
+    // No `!` for the menu or SSH: the tunnel is this server's, and stopping
+    // it would end the session.
+    if excmd.forceit && (arg.is_empty() || is_ssh) {
+        emsg(gettext(E_NOBANG));
         return;
     }
-    if let Err(e) = remote_ui_connect(CURRENT_UI.get(), addr) {
-        emsg(e.message_or_empty());
+    let current = CURRENT_UI.get();
+    if !ui_is_attached(current) {
+        emsg(gettext(E_NOUI));
         return;
     }
-    detach_ui();
-    if stop_server {
+    // The last UI, not detachable, and something would be lost: refuse.
+    let detachable = with_channel(current, |channel| channel.detach);
+    if ui_active() == 1 && detachable == Some(false) && check_changed_any(false, false) {
+        return;
+    }
+
+    if arg.is_empty() {
+        nlua_call_typval("vim._core.server", "select_connect", &[], None);
+        return;
+    }
+
+    let addr: CString = if is_ssh {
+        // Starts the remote Nvim; answers the local end of the tunnel.
+        let ssh_args = [
+            TypVal::string(Some(ThinCString::from_cstr(&arg))),
+            TypVal::Number(current.cast_signed()),
+        ];
+        let mut tunnel = TypVal::Unknown;
+        nlua_call_typval("vim.net._ssh", "connect", &ssh_args, Some(&mut tunnel));
+        match &tunnel {
+            TypVal::String(addr) if let Some(addr) = &**addr => addr.as_cstr().to_owned(),
+            // Declined, interrupted (CTRL-C), or failed (E6101 shown).
+            _ => return,
+        }
+    } else {
+        // Relative to the current directory (not the UI's), like any other
+        // file argument.
+        let addr = if !is_tcp && !path_is_absolute(&arg) {
+            full_name_save(&arg, true).as_cstr().to_owned()
+        } else {
+            arg
+        };
+        if let Err(why) = socket_alive(is_tcp, &addr) {
+            let (addr, why) = (msg_cstr(&addr), msg_cstr(why));
+            semsg!("E6102: Cannot connect to {addr}: {why}");
+            return;
+        }
+        // remote-ssh: the UI reconnects through the tunnel it came by,
+        // relinked to `addr`.
+        let tunnel = with_channel(current, |channel| channel.addr.clone()).flatten();
+        match tunnel {
+            Some(tunnel) if !is_tcp => {
+                let relink_args = [
+                    TypVal::string(Some(ThinCString::from_cstr(&tunnel))),
+                    TypVal::string(Some(ThinCString::from_cstr(&addr))),
+                ];
+                let mut relinked = TypVal::Unknown;
+                nlua_call_typval("vim.net._ssh", "relink", &relink_args, Some(&mut relinked));
+                match relinked {
+                    TypVal::Bool(BOOL_VAR_TRUE) => tunnel.as_c_str().to_owned(),
+                    TypVal::Bool(_) => addr,
+                    // An error, already shown.
+                    _ => return,
+                }
+            }
+            _ => addr,
+        }
+    };
+
+    let detachable = with_channel(current, |channel| channel.detach);
+    let stop_server = !is_ssh && ui_active() == 1 && detachable == Some(false);
+
+    if let Err(err) = remote_ui_connect(current, &addr) {
+        emsg(err.message_or_empty());
+        return;
+    }
+    detach_ui(current);
+    // `stop_server` was decided before connecting; probing the socket and
+    // relinking ran the event loop meanwhile, so ask about unsaved changes
+    // again before going.
+    if stop_server && !check_changed_any(false, false) {
         EXITING.set(true);
         getout(0);
     }

@@ -353,7 +353,7 @@ pub(crate) fn job_exited(id: uint64_t, status: c_int) {
     }
     // A UI client whose server died: try to reconnect before following it.
     if !EXITING.get() && UI_CLIENT_CHANNEL_ID.get() == id {
-        ui_client_attach_to_restarted_server();
+        ui_client_attach_to_restarted_server(status != 0);
         if UI_CLIENT_CHANNEL_ID.get() == id {
             exit_on_closed_chan(status);
         }

@@ -7,6 +7,35 @@
 
 use super::*;
 
+/// The msgpack-RPC dispatch wrapper for `nvim_get_hl`.
+///
+/// Decodes the argument array against the signature, answers `Err` if
+/// the arity or a type is wrong, and encodes the answer as an
+/// `Object`.
+pub fn handle_nvim_get_hl(channel_id: uint64_t, args: Array) -> Result<Object, Error> {
+    let mut args = args;
+    log_invoke(c"handle_nvim_get_hl", c"nvim_get_hl", line!(), channel_id);
+    if args.is_empty() || args.len() > 2 {
+        return Err(wrong_arity_range(1, 2, args.len()));
+    }
+    let Some(arg_1) = as_integer(args[0].take()) else {
+        return Err(wrong_type(1, c"nvim_get_hl", c"Integer"));
+    };
+    let mut arg_2: KeyDict_get_highlight = if args.len() > 1 {
+        match read_keydict(args[1].take()) {
+            KeySetArg::Read(v) => v,
+            KeySetArg::Refused(e) => return Err(e),
+            KeySetArg::WrongType => {
+                return Err(wrong_type(2, c"nvim_get_hl", c"Dict(get_highlight) *"));
+            }
+        }
+    } else {
+        KeyDict_get_highlight::default()
+    };
+    let rv = nvim_get_hl(arg_1, &mut arg_2)?;
+    Ok(Object::dict(rv))
+}
+
 /// The msgpack-RPC dispatch wrapper for `nvim_get_hl_id_by_name`.
 ///
 /// Decodes the argument array against the signature, answers `Err` if

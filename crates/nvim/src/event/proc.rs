@@ -49,9 +49,7 @@ use crate::os::proc::os_proc_tree_kill;
 use crate::os::pty_proc_unix::PtyProc;
 use crate::os::pty_proc_unix::{pty_proc_close_master, pty_proc_flush_master, pty_proc_spawn};
 use crate::os::time::os_hrtime;
-use crate::startup::{
-    EXITING, UI_CLIENT_CHANNEL_ID, UI_CLIENT_EXIT_STATUS, os_exit, preserve_exit,
-};
+use crate::startup::{EXITING, UI_CLIENT_CHANNEL_ID, os_exit, preserve_exit};
 use crate::types::Refcount;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
@@ -785,7 +783,6 @@ fn exit_with(status: u64, _: u64) {
 
     if !EXITING.get() {
         if UI_CLIENT_CHANNEL_ID.get() != 0 {
-            UI_CLIENT_EXIT_STATUS.set(status);
             os_exit(status);
         } else {
             // The only other caller is `rpc_close`, which passes 0.

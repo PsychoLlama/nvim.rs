@@ -9,7 +9,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub static METHOD_HANDLERS: [MsgpackRpcRequestHandler; 284] = [
+pub static METHOD_HANDLERS: [MsgpackRpcRequestHandler; 285] = [
     handler(c"redraw", handle_ui_client_redraw, true),
     handler(c"nvim__id", handle_nvim__id, false),
     handler(c"nvim_cmd", handle_nvim_cmd, false),
@@ -487,6 +487,11 @@ pub static METHOD_HANDLERS: [MsgpackRpcRequestHandler; 284] = [
         false,
     ),
     handler(
+        c"nvim__set_restart_on_crash",
+        handle_nvim__set_restart_on_crash,
+        false,
+    ),
+    handler(
         c"nvim_buf_get_extmark_by_id",
         handle_nvim_buf_get_extmark_by_id,
         false,
@@ -791,10 +796,11 @@ pub fn handler_index(name: &[u8]) -> Option<usize> {
         b"nvim_get_all_options_info" => 277,
         b"nvim_buf_del_user_command" => 278,
         b"nvim_buf_set_virtual_text" => 279,
-        b"nvim_buf_get_extmark_by_id" => 280,
-        b"nvim_select_popupmenu_item" => 281,
-        b"nvim__invalidate_glyph_cache" => 282,
-        b"nvim_buf_create_user_command" => 283,
+        b"nvim__set_restart_on_crash" => 280,
+        b"nvim_buf_get_extmark_by_id" => 281,
+        b"nvim_select_popupmenu_item" => 282,
+        b"nvim__invalidate_glyph_cache" => 283,
+        b"nvim_buf_create_user_command" => 284,
         _ => return None,
     })
 }

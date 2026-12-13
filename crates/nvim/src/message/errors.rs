@@ -396,6 +396,7 @@ pub(crate) static E_NESTING: &CStr = c"E22: Scripts nested too deep";
 pub(crate) static E_NOALT: &CStr = c"E23: No alternate file";
 pub(crate) static E_NOABBR: &CStr = c"E24: No such abbreviation";
 pub(crate) static E_NOBANG: &CStr = c"E477: No ! allowed";
+pub(crate) static E_NOUI: &CStr = c"E5768: No UI attached";
 pub(crate) static E_NOINSTEXT: &CStr = c"E29: No inserted text yet";
 pub(crate) static E_NOLASTCMD: &CStr = c"E30: No previous command line";
 pub(crate) static E_NOMAP: &CStr = c"E31: No such mapping";

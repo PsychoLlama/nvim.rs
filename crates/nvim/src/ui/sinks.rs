@@ -39,8 +39,8 @@ use crate::api::ui::{
     remote_ui_hl_attr_define, remote_ui_hl_group_set, remote_ui_mode_change,
     remote_ui_mode_info_set, remote_ui_mouse_off, remote_ui_mouse_on, remote_ui_msg_set_pos,
     remote_ui_option_set, remote_ui_raw_line, remote_ui_screenshot, remote_ui_set_icon,
-    remote_ui_set_title, remote_ui_stop, remote_ui_suspend, remote_ui_ui_send,
-    remote_ui_update_menu, remote_ui_visual_bell, remote_ui_win_viewport,
+    remote_ui_set_restart_on_crash_exit, remote_ui_set_title, remote_ui_stop, remote_ui_suspend,
+    remote_ui_ui_send, remote_ui_update_menu, remote_ui_visual_bell, remote_ui_win_viewport,
     remote_ui_win_viewport_margins,
 };
 use crate::global_cell::GlobalCell;
@@ -287,6 +287,8 @@ broadcast! {
     ) => remote_ui_win_viewport_margins, All, c"win_viewport_margins";
     fn ui_call_error_exit(status: Integer, addr: ApiString)
         => remote_ui_error_exit, All, c"error_exit";
+    fn ui_call_set_restart_on_crash_exit(progpath: ApiString, argv: Array)
+        => remote_ui_set_restart_on_crash_exit, All, c"_set_restart_on_crash_exit";
 
     // Compositor-split events. `ui_call_*` runs the compositor and reaches
     // the UIs that see the real grids; `ui_composed_call_*` reaches the

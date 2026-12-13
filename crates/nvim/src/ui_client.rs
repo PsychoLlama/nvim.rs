@@ -46,7 +46,7 @@ use crate::profile::{time_finish, time_msg_at};
 use crate::shell::Argv;
 use crate::startup::{
     STDERR_ISATTY, STDIN_ISATTY, STDOUT_ISATTY, UI_CLIENT_ATTACHED, UI_CLIENT_CHANNEL_ID,
-    UI_CLIENT_ERROR_EXIT, UI_CLIENT_EXIT_STATUS, UI_CLIENT_FORWARD_STDIN, os_exit,
+    UI_CLIENT_ERROR_EXIT, UI_CLIENT_FORWARD_STDIN, os_exit,
 };
 use crate::tui::attrs::{tui_add_url, tui_default_colors_set, tui_hl_attr_define};
 use crate::tui::events::{
@@ -75,10 +75,9 @@ use std::ffi::CString;
 /// take slot 0.
 const FORWARDED_STDIN_FD: Integer = 3;
 
-/// How long to wait for the server's socket, in milliseconds. Shorter than
-/// `--server`'s own timeout: the server here was either just spawned by
-/// this process or named by a `:restart` that has already bound it.
-const UI_CONNECT_TIMEOUT_MS: c_int = 50;
+/// How long to wait for the server's socket, in milliseconds: long enough
+/// for a slow network (#42331).
+const UI_CONNECT_TIMEOUT_MS: c_int = 500;
 
 /// The TUI this client draws through, and the size and terminal it was
 /// started with. Attaching needs all four, and so does re-attaching after
@@ -103,11 +102,13 @@ static TUI_HEIGHT: GlobalCell<c_int> = GlobalCell::new(0);
 static TUI_TERM: GlobalCell<ApiString> = GlobalCell::new(ApiString::NULL);
 static TUI_RGB: GlobalCell<bool> = GlobalCell::new(false);
 
-/// Spawns the server this client will talk to, returning its channel.
+/// Spawns the server this client will talk to, returning its channel, or
+/// 0 when it could not be started.
 ///
-/// The server gets this process's own argv with `--embed` inserted, so
-/// that every option the user typed reaches the process that will act on
-/// it.
+/// The server gets `argv` with `--embed` inserted after `argv[0]`: this
+/// process's own argv at startup, so that every option the user typed
+/// reaches the process that will act on it; or the argv a server asked for
+/// with `nvim__set_restart_on_crash`.
 pub(crate) fn ui_client_start_server(exepath: &CStr, argv: &[CString]) -> u64 {
     // A copy of `argv[0]`, `--embed`, then of the rest.
     let words = argv.iter().map(CString::as_c_str);
@@ -303,36 +304,39 @@ pub(crate) fn ui_client_run(server_addr: Option<&CStr>) -> ! {
     }
 }
 
-/// Stops drawing, on the way out.
-pub(crate) fn ui_client_stop() {
+/// Stops drawing, on the way out, and prints the exit message if there is
+/// one ("Detached from", a fatal error).
+///
+/// `status` is the server's exit code, or 0. Answers the exit code: `status`
+/// when nonzero, else the one "error_exit" announced.
+pub(crate) fn ui_client_stop(status: c_int) -> c_int {
     UI_CLIENT_ATTACHED.set(false);
+    let announced = UI_CLIENT_ERROR_EXIT.get().max(0);
     TUI.with(|started| {
         if let Some(started) = started
             && !started.is_stopped()
         {
-            started.stop();
+            // A nonzero status "error_exit" did not announce (as `:1cquit`
+            // would) is likely a server crash: stay on the alternate screen,
+            // so that what it printed there stays visible. #21608
+            started.stop(status != 0 && status != announced);
         }
     });
-    // After `:detach`, say how to come back, now that the terminal is the
-    // shell's again.
-    if let Some(addr) = DETACHED_ADDR.take() {
-        let addr = addr.as_bytes();
-        write_c_stderr(
-            &[
-                &b"Detached from "[..],
-                addr,
-                b"\nTo reattach: nvim --remote-ui --server \"",
-                addr,
-                b"\"\n",
-            ]
-            .concat(),
-        );
+    if let Some(msg) = EXIT_MSG.take() {
+        write_c_stderr(&[msg.as_bytes(), b"\n"].concat());
     }
+    if status != 0 { status } else { announced }
 }
 
-/// The server address `:detach` disconnected this client from, sent with
-/// its `error_exit`; printed when the client stops.
-static DETACHED_ADDR: GlobalCell<Option<CString>> = GlobalCell::new(None);
+/// What to print once the TUI has stopped: how to reattach after a detach,
+/// or why the client is giving up.
+static EXIT_MSG: GlobalCell<Option<CString>> = GlobalCell::new(None);
+
+/// The client will exit with `status` and print `msg`.
+pub(crate) fn ui_client_set_error_exit(status: c_int, msg: &[u8]) {
+    UI_CLIENT_ERROR_EXIT.set(status);
+    EXIT_MSG.set(Some(CString::new(msg).unwrap_or_default()));
+}
 
 /// Reports a new terminal size to the server, and remembers it for a
 /// re-attach.
@@ -393,7 +397,7 @@ struct Handler {
 /// Ordered by name length and then by name, which is the order the
 /// generated perfect hash imposed; nothing depends on it now, but it keeps
 /// the table diffable against upstream's.
-static EVENT_HANDLERS: [Handler; 27] = {
+static EVENT_HANDLERS: [Handler; 28] = {
     macro_rules! handlers {
         ($($event:literal => $wrapper:ident),* $(,)?) => {
             [$(Handler { event: $event, wrapper: $wrapper }),*]
@@ -427,6 +431,7 @@ static EVENT_HANDLERS: [Handler; 27] = {
         c"hl_attr_define" => ui_client_event_hl_attr_define,
         c"grid_cursor_goto" => ui_client_event_grid_cursor_goto,
         c"default_colors_set" => ui_client_event_default_colors_set,
+        c"_set_restart_on_crash_exit" => ui_client_event_set_restart_on_crash_exit,
     }
 };
 
@@ -679,7 +684,8 @@ fn dict_to_hlattrs(d: &ApiDict, rgb: bool) -> HlAttrs {
 }
 
 /// Records the exit status the server asked for; the client exits when the
-/// channel closes.
+/// channel closes. An address with it is where the client may reattach,
+/// which is what it will say on the way out.
 pub(crate) fn ui_client_event_error_exit(mut args: Array) {
     let Some(status) = take_arg(&mut args, 0, Some(OBJECT_TYPE_INTEGER)) else {
         return bad_event(c"error_exit", c"ui_client_event_error_exit");
@@ -691,7 +697,15 @@ pub(crate) fn ui_client_event_error_exit(mut args: Array) {
         .as_ref()
         .and_then(Object::as_string)
         .filter(|a| !a.is_empty());
-    DETACHED_ADDR.set(addr.map(|addr| addr.as_cstr().to_owned()));
+    EXIT_MSG.set(addr.map(|addr| {
+        let msg = [
+            &b"Detached from: "[..],
+            addr.as_bytes(),
+            b"\nTo reattach run :connect or nvim +\"connect <address>\"",
+        ]
+        .concat();
+        CString::new(msg).unwrap_or_default()
+    }));
 }
 
 /// Moves this client to the server listening at the given address.
@@ -734,12 +748,24 @@ fn connect_and_reattach(address: &CStr) {
                 msg_cstr(address),
                 msg_cstr(err)
             );
-            UI_CLIENT_EXIT_STATUS.set(1);
+            // Leave the alternate screen, and print the "Detached from"
+            // hint.
+            ui_client_stop(0);
+            write_c_stderr(
+                &[
+                    &b"Cannot connect to server "[..],
+                    address.to_bytes(),
+                    b": ",
+                    err.to_bytes(),
+                    b"\n",
+                ]
+                .concat(),
+            );
             os_exit(1);
         }
     };
     // Attached to the new server instead.
-    DETACHED_ADDR.set(None);
+    EXIT_MSG.set(None);
     UI_CLIENT_CHANNEL_ID.set(chan);
     set_chan_addr(address);
     ui_client_reattach();
@@ -777,6 +803,9 @@ impl Default for RestartArgs {
 /// server's channel has finished closing.
 static RESTART_ARGS: GlobalCell<RestartArgs> = GlobalCell::new(RestartArgs::EMPTY);
 static RESTART_PENDING: GlobalCell<bool> = GlobalCell::new(false);
+/// How to start a new server should this one crash
+/// (`nvim__set_restart_on_crash`): the program and its argv.
+static RESTART_ARGS_AFTER_CRASH: GlobalCell<RestartArgs> = GlobalCell::new(RestartArgs::EMPTY);
 
 /// Remembers where to reconnect after `:restart`.
 pub(crate) fn ui_client_event_restart(args: Array) {
@@ -785,72 +814,110 @@ pub(crate) fn ui_client_event_restart(args: Array) {
     RESTART_PENDING.set(true);
 }
 
-/// Connects to the restarted server, if one was announced.
+/// Remembers how to start a server should this one crash.
+pub(crate) fn ui_client_event_set_restart_on_crash_exit(args: Array) {
+    RESTART_ARGS_AFTER_CRASH.set(RestartArgs(args.into_vec()));
+}
+
+/// Connects to the restarted server, if one was announced; or, when the
+/// server failed (`error_restart`) without announcing an exit status and
+/// asked for it, starts a new one.
 ///
 /// Called once the old channel is gone, which is why this is separate from
 /// [`ui_client_event_restart`].
-pub(crate) fn ui_client_attach_to_restarted_server() {
-    if !RESTART_PENDING.get() {
+pub(crate) fn ui_client_attach_to_restarted_server(error_restart: bool) {
+    let after_crash = !RESTART_PENDING.get()
+        && error_restart
+        && UI_CLIENT_ERROR_EXIT.get() == -1
+        && RESTART_ARGS_AFTER_CRASH.with(|args| !args.0.is_empty());
+    if !RESTART_PENDING.get() && !after_crash {
         return;
     }
     RESTART_PENDING.set(false);
-    // The arguments move out here, so the cell has nothing left to free and
-    // dropping `args` at the end of the scope is the only free.
-    let mut args = RESTART_ARGS.take();
-    let address = take_arg(&mut args.0, 0, Some(OBJECT_TYPE_STRING));
-    match address {
-        None => bad_event(c"restart", c"ui_client_attach_to_restarted_server"),
-        Some(address) => {
-            let address = address
-                .as_string()
-                .expect("`take_arg` checked the tag")
-                .as_cstr();
-            let tcp = socket_address_is_tcp(address);
-            let connected = channel_connect(
-                tcp,
-                address,
-                true,
-                false,
-                CallbackReader::none(),
-                UI_CONNECT_TIMEOUT_MS,
-            );
-            match connected {
-                Err(err) => {
-                    let line = line!();
-                    logmsg!(
-                        LOGLVL_ERR,
-                        c"ui_client_attach_to_restarted_server",
-                        line,
-                        "cannot connect to server {}: {}",
-                        msg_cstr(address),
-                        msg_cstr(err)
-                    );
+    // The arguments move out here, so the cells have nothing left to free
+    // and dropping them at the end of the scope is the only free.
+    let restart_args = RESTART_ARGS.take();
+    let crash_args = RESTART_ARGS_AFTER_CRASH.take();
+    let mut args = if after_crash {
+        crash_args
+    } else {
+        restart_args
+    };
+    let Some(first) = take_arg(&mut args.0, 0, Some(OBJECT_TYPE_STRING)) else {
+        return bad_event(c"restart", c"ui_client_attach_to_restarted_server");
+    };
+    let first = first
+        .as_string()
+        .expect("`take_arg` checked the tag")
+        .as_cstr();
+
+    let chan_id = if after_crash {
+        // `first` is the program; the argv follows.
+        let Some(argv) = take_arg(&mut args.0, 1, Some(OBJECT_TYPE_ARRAY)) else {
+            return bad_event(c"restart", c"ui_client_attach_to_restarted_server");
+        };
+        let argv: Vec<CString> = argv
+            .into_array()
+            .expect("`take_arg` checked the tag")
+            .iter()
+            .map(|word| {
+                word.as_string()
+                    .map_or_else(CString::default, |w| w.as_cstr().to_owned())
+            })
+            .collect();
+        ui_client_start_server(first, &argv)
+    } else {
+        // The "restart" event: connect to the new server.
+        let connected = channel_connect(
+            socket_address_is_tcp(first),
+            first,
+            true,
+            false,
+            CallbackReader::none(),
+            UI_CONNECT_TIMEOUT_MS,
+        );
+        match connected {
+            Err(err) => {
+                let line = line!();
+                logmsg!(
+                    LOGLVL_ERR,
+                    c"ui_client_attach_to_restarted_server",
+                    line,
+                    "cannot connect to server {}: {}",
+                    msg_cstr(first),
+                    msg_cstr(err)
+                );
+                return;
+            }
+            Ok(chan_id) => {
+                // Restore the channel properties the old server had. Before
+                // attaching, so a `:detach!` in the user's config wins.
+                if let Some(chan_config) = take_arg(&mut args.0, 1, Some(OBJECT_TYPE_DICT)) {
+                    let mut chan_args = ArrayBuf::<2>::new();
+                    chan_args.push(Object::integer(0));
+                    chan_args.push(chan_config);
+                    rpc_send_event(chan_id, c"nvim_chan_set", chan_args.array());
                 }
-                Ok(chan_id) => {
-                    UI_CLIENT_CHANNEL_ID.set(chan_id);
-                    // Restore the channel properties the old server had.
-                    // Before attaching, so a `:detach!` in the user's
-                    // config wins.
-                    if let Some(chan_config) = take_arg(&mut args.0, 1, Some(OBJECT_TYPE_DICT)) {
-                        let mut chan_args = ArrayBuf::<2>::new();
-                        chan_args.push(Object::integer(0));
-                        chan_args.push(chan_config);
-                        rpc_send_event(chan_id, c"nvim_chan_set", chan_args.array());
-                    }
-                    ui_client_reattach();
-                    let line = line!();
-                    logmsg!(
-                        LOGLVL_INF,
-                        c"ui_client_attach_to_restarted_server",
-                        line,
-                        "restarted server address={} id={}",
-                        msg_cstr(address),
-                        chan_id
-                    );
-                }
+                chan_id
             }
         }
-    }
+    };
+
+    // Client-side re-attach.
+    UI_CLIENT_CHANNEL_ID.set(chan_id);
+    // Attached to the new server instead.
+    UI_CLIENT_ERROR_EXIT.set(-1);
+    EXIT_MSG.set(None);
+    ui_client_reattach();
+    let line = line!();
+    logmsg!(
+        LOGLVL_INF,
+        c"ui_client_attach_to_restarted_server",
+        line,
+        "restarted server address={} id={}",
+        msg_cstr(first),
+        chan_id
+    );
 }
 
 #[cfg(test)]

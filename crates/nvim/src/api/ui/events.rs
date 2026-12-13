@@ -149,6 +149,10 @@ serialize! {
     /// The editor is exiting because of an error, with `status`; `addr`,
     /// when not empty, is where the client may reattach.
     fn remote_ui_error_exit(status: Integer, addr: ApiString) => c"error_exit";
+    /// How the UI may start a new server should this one crash
+    /// (`nvim__set_restart_on_crash`): the program and its argv.
+    fn remote_ui_set_restart_on_crash_exit(progpath: ApiString, argv: Array)
+        => c"_set_restart_on_crash_exit";
 }
 
 /// Nothing. A UI is stopped by closing its channel, not by an event; this

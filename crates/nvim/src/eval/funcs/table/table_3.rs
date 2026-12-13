@@ -10,7 +10,7 @@
 use super::*;
 
 /// This file's run of the builtin table, spliced in by the parent.
-pub(super) const PART: [EvalFuncDef; 223] = [
+pub(super) const PART: [EvalFuncDef; 224] = [
     builtin(
         c"getcharsearch",
         Arity::Exact(0),
@@ -555,8 +555,9 @@ pub(super) const PART: [EvalFuncDef; 223] = [
     api(c"nvim_get_all_options_info", 0, 277),
     api(c"nvim_buf_del_user_command", 2, 278),
     api_between(c"nvim_buf_set_virtual_text", 4, 5, 279),
-    api_between(c"nvim_buf_get_extmark_by_id", 3, 4, 280),
-    api_between(c"nvim_select_popupmenu_item", 3, 4, 281),
-    api(c"nvim__invalidate_glyph_cache", 0, 282),
-    api_between(c"nvim_buf_create_user_command", 3, 4, 283),
+    api(c"nvim__set_restart_on_crash", 2, 280),
+    api_between(c"nvim_buf_get_extmark_by_id", 3, 4, 281),
+    api_between(c"nvim_select_popupmenu_item", 3, 4, 282),
+    api(c"nvim__invalidate_glyph_cache", 0, 283),
+    api_between(c"nvim_buf_create_user_command", 3, 4, 284),
 ];

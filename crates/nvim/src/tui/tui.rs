@@ -36,7 +36,6 @@ use crate::os::env::{env_get_within, getenv_owned};
 use crate::os::fs::os_strerror;
 use crate::os::input::os_isatty;
 use crate::os::libc::STDOUT_FILENO;
-use crate::startup::{UI_CLIENT_ERROR_EXIT, UI_CLIENT_EXIT_STATUS};
 use crate::tui::events::{tui_mode_change, tui_mouse_off, tui_mouse_on, tui_set_title};
 use crate::tui::input::{tinput_destroy, tinput_init, tinput_start, tinput_stop};
 use crate::tui::negotiate::{
@@ -304,9 +303,10 @@ impl Tui {
     }
 
     /// Stop the TUI: reset the terminal, wait for it to say so, and let go
-    /// of everything.
-    pub fn stop(&self) {
-        tui_stop();
+    /// of everything. `keep_altscreen` stays on the alternate screen, so
+    /// that what a crashed server printed there stays visible.
+    pub fn stop(&self, keep_altscreen: bool) {
+        tui_stop(keep_altscreen);
     }
 
     /// Run `f`, one of the drawing sinks, on the TUI's state.
@@ -588,14 +588,11 @@ fn terminfo_disable(tui: &mut TUIData) {
 }
 
 /// Close the terminal down and give back everything terminfo allocated.
-fn terminfo_stop(tui: &mut TUIData) {
-    // On a clean exit the cursor is left on the last line, so whatever the
-    // shell prints next starts below the editor's output rather than over
-    // it. After an error the screen is left as it is.
-    if UI_CLIENT_EXIT_STATUS.get() == 0 && UI_CLIENT_ERROR_EXIT.get() > 0 {
-        UI_CLIENT_EXIT_STATUS.set(UI_CLIENT_ERROR_EXIT.get());
-    }
-    if UI_CLIENT_EXIT_STATUS.get() == UI_CLIENT_ERROR_EXIT.get().max(0) {
+fn terminfo_stop(tui: &mut TUIData, keep_altscreen: bool) {
+    // The cursor is left on the last line, so whatever the shell prints
+    // next starts below the editor's output rather than over it. Kept on
+    // the alternate screen, the screen is left as it is.
+    if !keep_altscreen {
         cursor_goto(tui, tui.height - 1, 0);
         terminfo_out(tui, Cap::ExitCaMode);
     }
@@ -653,7 +650,7 @@ fn tui_terminal_after_startup(tui: &mut TUIData) {
 ///
 /// The wait turns the event loop, whose read callback reaches the state, so
 /// it holds nothing of it: the state is borrowed before and after.
-fn tui_stop() {
+fn tui_stop(keep_altscreen: bool) {
     let stopping = with_tui(|tui| {
         if tui.handles.output_stream().is_none() {
             logmsg!(LOGLVL_ERR, c"tui_stop", 0, "TUI already stopped (race?)");
@@ -681,7 +678,7 @@ fn tui_stop() {
             );
         }
         tui.stopped = true;
-        tui_terminal_stop(tui);
+        tui_terminal_stop(tui, keep_altscreen);
         stream_set_blocking(tui.input.in_fd, true);
         tinput_destroy(&mut tui.input, &tui.handles);
         tui.handles.winch.stop();
@@ -701,9 +698,9 @@ fn tui_stop_cb(tui: &mut TUIData) {
 }
 
 /// Stop reading input and close the terminal.
-fn tui_terminal_stop(tui: &mut TUIData) {
+fn tui_terminal_stop(tui: &mut TUIData, keep_altscreen: bool) {
     tinput_stop(&tui.handles);
-    terminfo_stop(tui);
+    terminfo_stop(tui, keep_altscreen);
 }
 
 /// Has the TUI been stopped?
@@ -725,7 +722,7 @@ pub fn tui_suspend(tui: &mut TUIData) {
 
 /// Actually suspend, once the terminal has confirmed the reset.
 fn tui_suspend_cb(tui: &mut TUIData) {
-    tui_terminal_stop(tui);
+    tui_terminal_stop(tui, false);
     stream_set_blocking(tui.input.in_fd, true);
     // Stop the whole process group, which is what returns to the shell.
     // SAFETY: signals this process's own group.

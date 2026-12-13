@@ -48,6 +48,7 @@ use crate::tui::state::{KEY_ENCODING_KITTY, TUIData};
 use crate::tui::tui::{Handles, tui_set_size, with_started_tui};
 use crate::types::builders::ArrayBuf;
 use crate::types::{ApiString, Array, Integer, Object};
+use crate::ui_client::ui_client_stop;
 use ::libc::tcgetattr;
 use ::terminfo::Entry;
 use ::termkey::{Canon, EventKind, Flags, Key, Read, Reader, UnknownCsi};
@@ -286,7 +287,11 @@ fn take_arrived(tui: &mut TUIData, arrived: &[u8], eof: bool) -> usize {
         // The terminal is gone; there is nothing to go on reading. The exit
         // runs on the editor's loop rather than here, so this read finishes
         // first.
-        schedule_fast_job(Box::new(|| os_exit(1)));
+        schedule_fast_job(Box::new(|| {
+            // Leave the alternate screen.
+            ui_client_stop(0);
+            os_exit(1);
+        }));
         return consumed;
     }
     // Bytes left over are an incomplete sequence: give the rest of it

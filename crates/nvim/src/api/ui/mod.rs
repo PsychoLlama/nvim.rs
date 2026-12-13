@@ -36,10 +36,12 @@ use crate::api::private::validate::handle_arg;
 use crate::api::private::validate::{err_bad_number, err_bad_value, err_expected};
 use crate::api_error;
 use crate::autocmd::{do_autocmd_focusgained, may_trigger_vim_suspend_resume};
-use crate::channel::{CHAN_STDIO, with_channel};
+use crate::channel::defs::ChannelPart;
+use crate::channel::{CHAN_STDIO, channel_close, with_channel};
 use crate::eval::vars::vim_var_bytes;
 use crate::grid::DEFAULT_GRID_HANDLE;
 use crate::memory::XString;
+use crate::message::E_INVCHAN;
 use crate::msgpack_rpc::server::server_owns_pipe_address;
 use crate::narrow::number_as_int;
 use crate::option::set_tty_option;
@@ -102,6 +104,36 @@ pub fn remote_ui_disconnect(channel_id: u64, send_error_exit: bool) -> Result<()
     // Out of the table, the UI and whatever it still had packed are dropped.
     drop(ui_detach_impl(channel_id));
     Ok(())
+}
+
+/// Detaches the UI on channel `chan`, the server running on: marks the
+/// channel `detach`, sends the UI its "error_exit" event, and closes the
+/// channel.
+pub(crate) fn ui_detach_channel(chan: u64) -> Result<(), Error> {
+    // Stop the server exiting when the channel closes.
+    with_channel(chan, |channel| channel.detach = true)
+        .ok_or_else(|| Error::validation(E_INVCHAN))?;
+    // Server-side UI detach, which leaves the channel open.
+    remote_ui_disconnect(chan, true)?;
+    // An error here is a channel already closing, which is what was wanted.
+    let _ = channel_close(chan, ChannelPart::All);
+    Ok(())
+}
+
+/// Detaches every UI but the one on `keep_chan`, the server running on.
+/// Returns how many were detached.
+pub(crate) fn ui_detach_others(keep_chan: u64) -> usize {
+    // The ids first: detaching changes the attach table.
+    let mut chans = Vec::new();
+    each_ui_reached(Reach::All, |ui| {
+        if ui.channel_id != keep_chan {
+            chans.push(ui.channel_id);
+        }
+    });
+    chans
+        .into_iter()
+        .filter(|&chan| ui_detach_channel(chan).is_ok())
+        .count()
 }
 
 /// Pumps the event loop until some UI has attached.

@@ -268,6 +268,7 @@ nvim_get_mark since=8
 nvim_eval_statusline fast since=8
 nvim__complete_set since=-1
 nvim__redraw since=-1
+nvim__set_restart_on_crash since=-1
 
 # api/vimscript/
 nvim_exec2 since=11

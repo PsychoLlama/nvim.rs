@@ -144,7 +144,7 @@ fn rpc_close_event(id: uint64_t, _: uint64_t) {
     if UI_CLIENT_CHANNEL_ID.get() != 0 && id == UI_CLIENT_CHANNEL_ID.get() {
         // A `--remote-ui` client whose server went away: try to reconnect
         // before giving up.
-        ui_client_attach_to_restarted_server();
+        ui_client_attach_to_restarted_server(false);
         if UI_CLIENT_CHANNEL_ID.get() != id {
             return;
         }

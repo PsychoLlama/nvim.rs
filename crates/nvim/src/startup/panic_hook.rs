@@ -197,7 +197,7 @@ pub(super) fn clean_up(report: impl FnOnce()) {
     if ui_client {
         // Leave the alternate screen and raw mode, so the message can be
         // read and the shell gets a sane terminal back.
-        ui_client_stop();
+        ui_client_stop(0);
     }
     report();
     if !ui_client {

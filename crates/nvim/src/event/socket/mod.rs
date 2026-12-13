@@ -430,7 +430,7 @@ fn record_bound_port(watcher: Watcher) {
 fn rebind_stale_socket(watcher: Watcher, failure: c_int) -> c_int {
     // SAFETY: a copy, taken before the loop runs below.
     let address = unsafe { watcher.address() }.to_owned();
-    if socket_alive(&address) {
+    if socket_alive(false, &address).is_ok() {
         logmsg!(
             LOGLVL_ERR,
             c"socket_watcher_start",
@@ -482,15 +482,14 @@ fn rebind_stale_socket(watcher: Watcher, failure: c_int) -> c_int {
     watcher.bind_pipe().err().unwrap_or(0)
 }
 
-/// Is anything listening on `address`? Probed by connecting to it, with a
-/// 500ms timeout so a dead socket is diagnosed quickly.
-fn socket_alive(address: &CStr) -> bool {
+/// Is anything listening on `address` (a TCP `host:port` when `is_tcp`,
+/// else a pipe)? Probed by connecting to it, with a 500ms timeout so a
+/// dead socket is diagnosed quickly. `Err` says why not.
+pub(crate) fn socket_alive(is_tcp: bool, address: &CStr) -> Result<(), &'static CStr> {
     let stream = ReadStream::unopened();
     // SAFETY: a stream on this frame, which is not moved and outlives the
     // probe: the frame waits for the close below before it returns.
-    if unsafe { socket_connect(&stream, false, address, 500) }.is_err() {
-        return false;
-    }
+    unsafe { socket_connect(&stream, is_tcp, address, 500) }?;
 
     // Take the probe connection back down before answering: the stream is on
     // this stack frame.
@@ -499,7 +498,7 @@ fn socket_alive(address: &CStr) -> bool {
     stream.set_internal_close_cb(Some(connect_close_cb), closed.as_ptr().cast());
     may_close(stream.conn());
     eventloop::wait(Drain::Nothing, -1, || closed.get());
-    true
+    Ok(())
 }
 
 /// A client waiting on a listening socket, as its connection callback sees
