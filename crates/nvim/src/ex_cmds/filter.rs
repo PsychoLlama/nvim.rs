@@ -529,8 +529,26 @@ impl Filter {
             // Adjust '[ and '] (set by buf_write()).
             Win::current().cursor().set_lnum(line1);
             del_lines(linecount, true);
-            Buf::current().edit().b_op_start.lnum -= linecount;
-            Buf::current().edit().b_op_end.lnum -= linecount;
+            if read_linecount == LineNr::ZERO {
+                // No filter output: clamp '[ and '] to a valid line.
+                let buf = Buf::current();
+                let lnum = line1.min(buf.line_count());
+                let mut edit = buf.edit();
+                edit.b_op_start = Pos {
+                    lnum,
+                    col: ColNr::ZERO,
+                    coladd: edit.b_op_start.coladd,
+                };
+                edit.b_op_end = Pos {
+                    lnum,
+                    col: ColNr::ZERO,
+                    coladd: edit.b_op_end.coladd,
+                };
+                drop(edit);
+            } else {
+                Buf::current().edit().b_op_start.lnum -= linecount;
+                Buf::current().edit().b_op_end.lnum -= linecount;
+            }
             // adjust last line for next write
             write_lnum_adjust(-linecount);
             fold_update(

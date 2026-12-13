@@ -10,7 +10,7 @@ use crate::profile::{DO_PROFILING, PROF_YES};
 use core::ffi::{CStr, c_int};
 use luajit::ffi::LUA_NOREF;
 
-use crate::ascii::{ascii_isident, ascii_iswhite, ascii_iswhite_nl_or_nul};
+use crate::ascii::{ascii_isident, ascii_iswhite};
 use crate::charset::skip;
 use crate::cmdexpand::defs::Expand;
 use crate::debugger::state::{DEBUG_BACKTRACE_LEVEL, DEBUG_TICK};

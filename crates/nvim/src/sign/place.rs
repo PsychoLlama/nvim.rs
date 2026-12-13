@@ -9,7 +9,10 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::buffer::buf_hide;
 use crate::decoration::decor_sign;
+use crate::ex_cmds::{EcmdFlags, do_ecmd};
+use crate::mark::setpcmark;
 use crate::types::ColNr;
 
 impl Buf {
@@ -367,14 +370,24 @@ pub(crate) fn sign_jump(id: c_int, group: Option<&[u8]>, buffer: Buf) -> Result<
         beginline(BeginlineOpts::WHITE);
     } else {
         let held = buffer.read();
-        let Some(name) = held.name.shown() else {
-            return Err(SignError::NoBufferName);
-        };
-        let mut cmd = format!("e +{lnum} ").into_bytes();
-        cmd.extend_from_slice(name.to_bytes());
-        let cmd = CString::new(cmd).expect("a buffer name is a C string");
+        let named = held.name.shown().is_some();
         drop(held);
-        let _ = do_cmdline_cmd(&cmd);
+        if !named {
+            return Err(SignError::NoBufferName);
+        }
+        // Edit the buffer itself rather than run an ":edit" built from its
+        // name, which a name holding "|" would turn into more commands
+        // (vim 9.2.1090).
+        setpcmark();
+        do_ecmd(
+            Some(buffer.handle()),
+            None,
+            None,
+            None,
+            LineNr::new(lnum),
+            EcmdFlags::HIDE.when(buf_hide(Buf::current())),
+            Some(Win::current().id()),
+        )?;
     }
 
     fold_open_cursor();

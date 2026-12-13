@@ -36,7 +36,7 @@ use crate::option::vars::{p_confirm, p_write};
 use crate::state::MODE_INSERT;
 use crate::state::mode::{RESTART_EDIT, STATE};
 use crate::types::{CmdModFlags, LineNr};
-use crate::winlayer::graph::leave_curbuf;
+use crate::winlayer::graph::{LASTUSED_TABPAGE, leave_curbuf};
 use crate::winlayer::{Win, WinId, first_buffer, first_window, tabs};
 
 pub fn entering_window(win: Win) {
@@ -258,6 +258,7 @@ pub(crate) fn close_last_tabpage_window(win: Win, free_buf: bool, prev_curtab: T
         return false;
     }
     let old_curbuf = Buf::current_raw();
+    let save_lastused = LASTUSED_TABPAGE.get();
     if win
         .buffer_or_none()
         .is_some_and(|buf| buf.terminal().is_some())
@@ -281,6 +282,14 @@ pub(crate) fn close_last_tabpage_window(win: Win, free_buf: bool, prev_curtab: T
         && prev.tp_firstwin() == Some(win.id())
     {
         let _ = close_othertab(win, free_buf, prev, false);
+    }
+
+    // Entering the other tab page made the closed one the last used tab
+    // page. Restore the previous one when it is still there.
+    if let Some(lastused) = save_lastused.and_then(valid_tab)
+        && lastused.raw() != TabPage::current_raw()
+    {
+        LASTUSED_TABPAGE.set(Some(lastused.id()));
     }
     enter_window(Win::current());
 

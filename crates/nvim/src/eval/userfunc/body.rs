@@ -145,19 +145,15 @@ impl BodyScan {
         }
 
         // Check for ":append", ":change", ":insert", which run
-        // until a line holding only a dot.
+        // until a line holding only a dot, whatever follows the name: the
+        // arguments are not validated here (vim 9.2.1441).
         // A null context is "not completing".
         p += skip_range(&line[p..], None);
-        let ranged = check_for_word_in(line, p, b"append", 1)
+        let text_input = check_for_word_in(line, p, b"append", 1)
             .or_else(|| check_for_word_in(line, p, b"change", 1))
             .or_else(|| check_for_word_in(line, p, b"insert", 1));
-        if let Some(after) = ranged
-            && (byte_at(line, after) == b'!'
-                || byte_at(line, after) == b'|'
-                || ascii_iswhite_nl_or_nul(c_int::from(byte_at(line, after))))
-        {
+        if text_input.is_some() {
             self.skip_until = Some(b".".to_vec());
-            p = after;
         }
 
         p = self.start_command_heredoc(line, p, indented);

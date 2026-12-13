@@ -193,6 +193,11 @@ impl ExArg<'_> {
         if end == Some(cmd) {
             self.cmdidx = CmdIdx::SIZE;
         }
+        // ":ho" is not ":horizontal", the only "ho*" entry: the modifier
+        // needs three letters, "hor" (vim 9.2.0573).
+        if self.cmdidx == CmdIdx::horizontal && end == Some(cmd + 2) {
+            self.cmdidx = CmdIdx::SIZE;
+        }
         end
     }
 }

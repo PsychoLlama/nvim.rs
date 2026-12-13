@@ -46,7 +46,6 @@ use crate::eval::typval::{
     tv_check_for_opt_dict_arg, tv_check_for_string_arg, tv_dict_alloc, tv_get_lnum,
     tv_get_number_chk, tv_list_alloc, tv_list_alloc_ret,
 };
-use crate::ex_docmd::do_cmdline_cmd;
 use crate::extmark::cursor::{Cursor, lookup_ns};
 use crate::extmark::{self, extmark_del_id};
 use crate::fold::fold_open_cursor;
