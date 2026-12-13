@@ -233,10 +233,12 @@ pub enum Vv {
     Starttime = 104,
     /// `v:exitreason`
     Exitreason = 105,
+    /// `v:useractive`
+    Useractive = 106,
     /// `v:startreason`
-    Startreason = 106,
+    Startreason = 107,
     /// `v:cascading`
-    Cascading = 107,
+    Cascading = 108,
 }
 
 /// A number that is not a `v:` variable's slot.
@@ -255,7 +257,7 @@ impl TryFrom<usize> for Vv {
 
 impl Vv {
     /// How many `v:` variables there are; the length of the `vimvars` table.
-    pub const COUNT: usize = 108;
+    pub const COUNT: usize = 109;
 
     /// Every `v:` variable, in table order.
     pub const ALL: [Vv; Self::COUNT] = ALL_VIM_VARS;
@@ -373,6 +375,7 @@ const ALL_VIM_VARS: [Vv; Vv::COUNT] = [
     Vv::Virtnum,
     Vv::Starttime,
     Vv::Exitreason,
+    Vv::Useractive,
     Vv::Startreason,
     Vv::Cascading,
 ];

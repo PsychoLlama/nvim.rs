@@ -183,7 +183,7 @@ const fn vv(name: &'static CStr, declared: VarType, flags: VimVarFlags) -> VimVa
 }
 
 /// How many rows the `v:` table has; one per `Vv` discriminant.
-pub(crate) const VIMVAR_COUNT: usize = 108;
+pub(crate) const VIMVAR_COUNT: usize = 109;
 
 /// The `v:` table, in [`Vv`] order -- which is also the order the rows go
 /// into the `v:` dictionary, and so what `keys(v:)` answers.
@@ -298,6 +298,7 @@ pub(crate) static VIMVAR_ROWS: [VimVarRow; VIMVAR_COUNT] = [
     vv(c"virtnum", VAR_NUMBER, VimVarFlags::RO),
     vv(c"starttime", VAR_NUMBER, VimVarFlags::RO),
     vv(c"exitreason", VAR_STRING, VimVarFlags::RO),
+    vv(c"useractive", VAR_NUMBER, VimVarFlags::RO),
     vv(c"startreason", VAR_STRING, VimVarFlags::RO),
     vv(c"cascading", VAR_BOOL, VimVarFlags::RO),
 ];

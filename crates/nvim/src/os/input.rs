@@ -32,6 +32,7 @@ use crate::ascii::CTRL_C;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::DID_CURSORHOLD;
 use crate::autocmd::{fire_autocmds, trigger_cursorhold};
+use crate::eval::vars::set_vim_var_nr;
 use crate::global_cell::GlobalCell;
 use crate::input::state::{GOT_INT, TYPEBUF_WAS_FILLED};
 use crate::input::{before_blocking, typebuf_changed};
@@ -47,7 +48,7 @@ use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::msgpack_rpc::channel::CH_BEFORE_BLOCKING_EVENTS;
 use crate::option::vars::{p_mouset, p_ut};
 use crate::os::libc::{size_t, uint8_t, uint64_t};
-use crate::os::time::os_hrtime;
+use crate::os::time::{os_hrtime, os_realtime};
 use crate::profile::{DO_PROFILING, PROF_YES};
 use crate::profile::{prof_input_end, prof_input_start};
 use crate::startup::{SILENT_MODE, getout};
@@ -55,6 +56,7 @@ use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
 use crate::state::mode::STATE_WAITING;
 use crate::types::ApiString;
+use crate::types::eval::Vv;
 use crate::ui::state::{COLUMNS, CURRENT_UI, ROWS};
 use crate::winlayer::Buf;
 use core::ffi::{c_int, c_uint};
@@ -418,6 +420,9 @@ pub fn input_enqueue(chan_id: uint64_t, keys: ApiString) -> size_t {
     }
 
     let keys = keys.as_bytes();
+    if !keys.is_empty() {
+        set_vim_var_nr(Vv::Useractive, os_realtime());
+    }
     let mut at = 0;
     while input_space() >= MAX_TRANS_SPECIAL && at < keys.len() {
         // Sized for the longest sequence `trans_special` can produce, and no

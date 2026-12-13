@@ -283,22 +283,18 @@ describe('server', function()
     client:close()
   end)
 
-  it(
-    'serverlist({peer=true}) keeps its own servers when the peer helper answers garbage',
-    function()
-      clear()
-      local own = fn.serverlist()
-      for _, answer in ipairs({ '5', '{ 1 }', '{ "ok", {} }' }) do
-        n.exec_lua(
-          "package.loaded['vim._core.server'] = { serverlist = function() return "
-            .. answer
-            .. ' end }'
-        )
-        eq(own, fn.serverlist({ peer = true }))
-      end
-      n.assert_alive()
+  it('serverlist({peer=true}) answers whatever a replaced peer helper answers', function()
+    clear()
+    for _, answer in ipairs({ '5', '{ 1 }', '{ "ok", {} }' }) do
+      n.exec_lua(
+        "package.loaded['vim._core.server'] = { serverlist = function() return "
+          .. answer
+          .. ' end }'
+      )
+      eq(n.exec_lua('return ' .. answer), fn.serverlist({ peer = true }))
     end
-  )
+    n.assert_alive()
+  end)
 
   it(':connect (no args) shows peers + ssh hosts', function()
     t.skip(is_os('win'), 'peer discovery is not supported on Windows')

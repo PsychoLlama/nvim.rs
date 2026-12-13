@@ -13,8 +13,7 @@ use crate::eval::typval::{
 };
 use crate::eval::userfunc::{CallStackAside, set_current_fc};
 use crate::ex_cmds::check_secure;
-use crate::log::{LOGLVL_ERR, logmsg};
-use crate::lua::executor::{LuaRetMode, nlua_exec_cstr};
+use crate::lua::executor::nlua_call_typval;
 use crate::memory::{ThinCString, XString};
 use crate::message::{E_INVARG, emsg, with_on_print};
 use crate::message_fmt::msg_cstr;
@@ -30,8 +29,8 @@ use crate::runtime::state::CURRENT_SCTX;
 use crate::semsg;
 use crate::semsg_multiline;
 use crate::types::{
-    ApiString, Array, Object, ScriptCtx, TypVal, VAR_BLOB, VAR_DICT, VAR_NUMBER, VAR_STRING,
-    VarNumber,
+    Array, Object, SPECIAL_VAR_NULL, ScriptCtx, TypVal, VAR_BLOB, VAR_DICT, VAR_NUMBER, VAR_STRING,
+    VAR_UNKNOWN, VarNumber,
 };
 use core::ffi::{CStr, c_int};
 
@@ -277,59 +276,20 @@ pub fn f_rpcrequest(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// `serverlist([{opts}])` — this instance's listen addresses, plus the
 /// peers Lua knows about when asked for them.
 pub fn f_serverlist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
+    // The (internal) addresses as a List for Lua, which handles the
+    // options (`{peer=true}`, `{info=true}`), discovers peers and answers
+    // the combined list.
     let addrs = server_addresses();
-    // The same addresses twice: once in the List, once copied into the
-    // Array the Lua helper is passed.
     let list = tv_list_alloc(addrs.len().cast_signed());
-    result.write_list(Some(list.clone()));
-    let mut addrs_arr = Vec::with_capacity(addrs.len());
     for addr in &addrs {
         list.edit().push_str(Some(addr));
-        addrs_arr.push(Object::string(ApiString::from_cstr(addr)));
     }
-
-    if args.first().is_some_and(|arg| arg.v_type() == VAR_DICT)
-        && dict_get_bool(args[0].dict_ref().as_deref(), b"peer", 0) != 0
-    {
-        let lua_args = Array::from(vec![Object::array(addrs_arr)]);
-        const PEERS: &CStr = c"return require('vim._core.server').serverlist(...)";
-        match nlua_exec_cstr(PEERS, lua_args, LuaRetMode::Object) {
-            Err(err) => {
-                // A missing or broken helper is logged, not reported: the
-                // local addresses above are still a useful answer.
-                let why = msg_cstr(err.message_or_empty());
-                logmsg!(
-                    LOGLVL_ERR,
-                    c"f_serverlist",
-                    6338,
-                    "vim._core.serverlist failed: {why}"
-                );
-            }
-            Ok(rv) => {
-                // The module is a user's to replace, so a malformed answer is
-                // logged like a failure rather than trusted.
-                let peers = rv.as_array().and_then(|peers| {
-                    peers
-                        .iter()
-                        .map(Object::as_string)
-                        .collect::<Option<Vec<_>>>()
-                });
-                let Some(peers) = peers else {
-                    logmsg!(
-                        LOGLVL_ERR,
-                        c"f_serverlist",
-                        6338,
-                        "vim._core.serverlist failed: expected a list of strings"
-                    );
-                    return;
-                };
-                for addr in peers {
-                    let addr = (!addr.is_null()).then(|| addr.as_cstr());
-                    list.edit().push_str(addr);
-                }
-            }
-        }
-    }
+    let opts = args
+        .first()
+        .filter(|arg| arg.v_type() != VAR_UNKNOWN)
+        .map_or(TypVal::Special(SPECIAL_VAR_NULL), Clone::clone);
+    let lua_args = [opts, TypVal::list(Some(list))];
+    nlua_call_typval("vim._core.server", "serverlist", &lua_args, Some(result));
 }
 
 /// `serverstart([{address}])`
