@@ -95,6 +95,9 @@ pub struct TUIData {
     pub mouse_enabled_save: bool,
     pub title_enabled: bool,
     pub sync_output: bool,
+    /// Has a flush opened a synchronised update that no final flush has
+    /// closed yet?
+    pub sync_output_active: bool,
     pub busy: bool,
     /// Is the terminal's cursor hidden right now?
     pub is_invisible: bool,

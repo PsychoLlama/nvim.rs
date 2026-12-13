@@ -58,9 +58,9 @@ fn should_invisible(tui: &TUIData) -> bool {
 /// work however much room were made.
 pub fn out(tui: &mut TUIData, bytes: &[u8]) {
     if bytes.len() > tui.staging.room() {
-        flush(tui);
+        flush_part(tui);
         if bytes.len() > BUF_SIZE {
-            write_out(tui, Some(bytes));
+            write_out(tui, Some(bytes), Finish::Partial);
             return;
         }
     }
@@ -130,7 +130,7 @@ pub fn out_repeat(tui: &mut TUIData, byte: u8, count: usize) {
         if left == 0 {
             return;
         }
-        flush(tui);
+        flush_part(tui);
     }
 }
 
@@ -173,7 +173,7 @@ fn terminfo_print(tui: &mut TUIData, what: Cap, params: &[Param<'_>]) {
             return;
         }
     }
-    flush(tui);
+    flush_part(tui);
     let len = expand_staged(tui, what, params);
     if len > 0 {
         tui.staging.commit(len);
@@ -204,11 +204,16 @@ fn fmt_into(capability: &[u8], buf: &mut [u8]) -> usize {
 // ------------------------------------------------------------------ flushing
 
 /// Build the bytes that precede a flush: open a synchronised update if the
-/// terminal has one, and otherwise hide the cursor for the duration.
+/// terminal has one and none is open, and otherwise hide the cursor for the
+/// duration.
 fn flush_buf_start(tui: &mut TUIData, buf: &mut [u8]) -> usize {
+    if tui.sync_output_active {
+        return 0;
+    }
     if tui.sync_output && tui.has_sync_mode {
         let bytes = SYNC_START.to_bytes();
         buf[..bytes.len()].copy_from_slice(bytes);
+        tui.sync_output_active = true;
         return bytes.len();
     }
     if !tui.is_invisible {
@@ -220,14 +225,19 @@ fn flush_buf_start(tui: &mut TUIData, buf: &mut [u8]) -> usize {
     0
 }
 
-/// Build the bytes that follow a flush: close the synchronised update, then
-/// bring the cursor back to whatever visibility the editor last asked for.
-fn flush_buf_end(tui: &mut TUIData, buf: &mut [u8]) -> usize {
+/// Build the bytes that follow a flush: on the final one, close the
+/// synchronised update; then, once none is open, bring the cursor back to
+/// whatever visibility the editor last asked for.
+fn flush_buf_end(tui: &mut TUIData, buf: &mut [u8], finish: Finish) -> usize {
     let mut offset = 0;
-    if tui.sync_output && tui.has_sync_mode {
+    if finish == Finish::Final && tui.sync_output_active {
         let bytes = SYNC_END.to_bytes();
         buf[..bytes.len()].copy_from_slice(bytes);
         offset += bytes.len();
+        tui.sync_output_active = false;
+    }
+    if tui.sync_output_active {
+        return offset;
     }
     let want_hidden = should_invisible(tui);
     let slot = if tui.is_invisible && !want_hidden {
@@ -245,6 +255,20 @@ fn flush_buf_end(tui: &mut TUIData, buf: &mut [u8]) -> usize {
     offset
 }
 
+/// Whether a flush ends the frame. A partial one (the staging buffer filled
+/// mid-frame) keeps a synchronised update open, so the terminal does not
+/// paint half a frame.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Finish {
+    Partial,
+    Final,
+}
+
+/// [`flush`] in the middle of a frame: see [`Finish::Partial`].
+fn flush_part(tui: &mut TUIData) {
+    write_out(tui, None, Finish::Partial);
+}
+
 /// Write everything staged, wrapped in its prologue and epilogue.
 ///
 /// Nothing is written when there is nothing staged *and* the cursor is
@@ -253,15 +277,21 @@ fn flush_buf_end(tui: &mut TUIData, buf: &mut [u8]) -> usize {
 /// terminal.
 ///
 pub fn flush(tui: &mut TUIData) {
-    write_out(tui, None);
+    write_out(tui, None, Finish::Final);
 }
 
 /// [`flush`], writing `oversized` in place of what is staged.
 ///
 /// Nothing is staged when there is an oversized write: it got here through
 /// [`out`], which flushes before handing one over.
-fn write_out(tui: &mut TUIData, oversized: Option<&[u8]>) {
-    if oversized.is_none() && tui.staging.is_empty() && tui.is_invisible == should_invisible(tui) {
+fn write_out(tui: &mut TUIData, oversized: Option<&[u8]>, finish: Finish) {
+    // Nothing to write, unless a final flush must end an open synchronised
+    // update.
+    if oversized.is_none()
+        && tui.staging.is_empty()
+        && tui.is_invisible == should_invisible(tui)
+        && !(finish == Finish::Final && tui.sync_output_active)
+    {
         return;
     }
 
@@ -270,7 +300,7 @@ fn write_out(tui: &mut TUIData, oversized: Option<&[u8]>) {
     // The wrappers first: both decide what to send from the cursor state,
     // and both change it.
     let pre_len = flush_buf_start(tui, &mut pre);
-    let post_len = flush_buf_end(tui, &mut post);
+    let post_len = flush_buf_end(tui, &mut post, finish);
 
     if let Some(file) = tui.screenshot.as_mut() {
         let body = oversized.unwrap_or_else(|| tui.staging.as_bytes());

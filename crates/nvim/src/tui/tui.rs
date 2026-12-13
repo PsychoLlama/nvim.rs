@@ -371,6 +371,7 @@ impl TUIData {
                 mouse_enabled_save: false,
                 title_enabled: false,
                 sync_output: false,
+                sync_output_active: false,
                 busy: false,
                 is_invisible: false,
                 want_invisible: false,
