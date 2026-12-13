@@ -186,12 +186,18 @@ describe('a callback that unlocks the container being walked', function()
     eq({}, eval('uniq(g:l, {a, b -> len(remove(g:l, 0, -1)) * 0})'))
   end)
 
-  it('matchfuzzy() visits only the items the list had', function()
+  it('matchfuzzy() refuses a callback that edits the list, unlocked or not', function()
+    -- The list stays locked for the whole walk (9.2.1362): `unlockvar`
+    -- inside the callback does not reach it.
     command("let g:l = [{'t': 'aa'}, {'t': 'ab'}]")
     eq(
-      2,
-      eval("len(matchfuzzy(g:l, 'a', {'text_cb': {v -> add(g:l, {'t': 'ax'}) is 0 ? 'a' : 'a'}}))")
+      false,
+      pcall(
+        eval,
+        "matchfuzzy(g:l, 'a', {'text_cb': {v -> execute('unlockvar g:l') .. add(g:l, {'t': 'ax'})[0].t}})"
+      )
     )
-    eq(4, eval('len(g:l)'))
+    eq(2, eval('len(g:l)'))
+    eq(0, eval("islocked('g:l')"))
   end)
 end)
