@@ -5,12 +5,12 @@
 //! grid and attribute table with. The server is not necessarily this build
 //! (`--remote-ui` connects to whatever listens), so each is checked against
 //! the grid the TUI holds: out of range is a bad event, logged and skipped,
-//! except a cursor position or a clear's end, which are clamped into the
-//! grid. Upstream checks none of them.
+//! except a cursor position, which is clamped into the grid. An attribute
+//! id the server never defined is drawn with the default attributes.
 
 #![forbid(unsafe_code)]
 
-use super::{bad_event, take_arg, tui_state};
+use super::{bad_event, invalid_event, out_of_range, take_arg, tui_state};
 use crate::drawscreen::{MAX_COLUMNS, MAX_ROWS};
 use crate::grid::defs::GridLineEvent;
 use crate::msgpack_rpc::unpacker::Unpacker;
@@ -19,7 +19,7 @@ use crate::tui::paint::{
     tui_grid_clear, tui_grid_cursor_goto, tui_grid_resize, tui_grid_scroll, tui_raw_line,
 };
 use crate::tui::state::TUIData;
-use crate::types::{Array, Integer, OBJECT_TYPE_INTEGER, ScreenAttr};
+use crate::types::{Array, Integer, OBJECT_TYPE_INTEGER};
 use crate::ui::state::LINE_FLAG_WRAP;
 use core::ffi::c_int;
 
@@ -28,15 +28,13 @@ use core::ffi::c_int;
 /// cell before it.
 const MIN_GRID_WIDTH: Integer = 2;
 
-/// The extent of the TUI's shadow grid and attribute table, as the
+/// The extent of the TUI's shadow grid, as the
 /// `Integer`s the events carry, so every check is plain arithmetic.
 #[derive(Debug)]
 struct GridBounds {
     /// Zero, both, until the first `grid_resize`.
     width: Integer,
     height: Integer,
-    /// How many attribute ids are defined (`0..attrs`).
-    attrs: Integer,
 }
 
 impl GridBounds {
@@ -46,12 +44,7 @@ impl GridBounds {
         GridBounds {
             width: extent(t.grid.width),
             height: extent(t.grid.height),
-            attrs: Integer::try_from(t.attrs.len()).unwrap_or(Integer::MAX),
         }
-    }
-
-    fn holds_attr(&self, id: Integer) -> bool {
-        (0..self.attrs).contains(&id)
     }
 
     /// `(row, col)` moved to the nearest cell of the grid (or the origin
@@ -84,26 +77,19 @@ impl GridBounds {
             && rows.unsigned_abs() <= (bot - top).unsigned_abs()
     }
 
-    /// Does a `grid_line` painting `attrs` from `startcol` on `row`, and
-    /// clearing to `clearcol` in `clearattr`, stay inside the grid and name
-    /// only defined attributes? Answers the clear's end, clamped to the
-    /// row's: a clear past it is a clear to the end of the row.
-    fn holds_line(
-        &self,
-        row: Integer,
-        startcol: Integer,
-        attrs: &[ScreenAttr],
-        clearcol: Integer,
-        clearattr: Integer,
-    ) -> Option<Integer> {
-        let endcol = startcol.checked_add(Integer::try_from(attrs.len()).ok()?)?;
-        let clearcol = clearcol.min(self.width);
-        let fits = (0..self.height).contains(&row)
+    /// Does a `grid_line` painting `cells` cells from `startcol` on `row`,
+    /// and clearing to `clearcol`, stay inside the grid?
+    fn holds_line(&self, row: Integer, startcol: Integer, cells: usize, clearcol: Integer) -> bool {
+        let Some(endcol) = Integer::try_from(cells)
+            .ok()
+            .and_then(|cells| startcol.checked_add(cells))
+        else {
+            return false;
+        };
+        (0..self.height).contains(&row)
             && 0 <= startcol
-            && endcol <= self.width
-            && attrs.iter().all(|&id| self.holds_attr(id.into()))
-            && (clearcol <= endcol || self.holds_attr(clearattr));
-        fits.then_some(clearcol)
+            && endcol <= clearcol
+            && clearcol <= self.width
     }
 }
 
@@ -116,7 +102,7 @@ pub(crate) fn ui_client_event_grid_resize(mut args: Array) {
         take_arg(&mut args, 1, tag!(Integer)),
         take_arg(&mut args, 2, tag!(Integer)),
     ) else {
-        return bad_event(c"grid_resize", c"ui_client_event_grid_resize");
+        return invalid_event(c"grid_resize", c"ui_client_event_grid_resize", "wrong type");
     };
     let (grid, width, height) = (
         payload!(Integer, grid),
@@ -126,7 +112,7 @@ pub(crate) fn ui_client_event_grid_resize(mut args: Array) {
     let fits = (MIN_GRID_WIDTH..=Integer::from(MAX_COLUMNS)).contains(&width)
         && (1..=Integer::from(MAX_ROWS)).contains(&height);
     if !fits {
-        return bad_event(c"grid_resize", c"ui_client_event_grid_resize");
+        return out_of_range(c"grid_resize", c"ui_client_event_grid_resize");
     }
     tui_state(|t| {
         tui_grid_resize(t, grid, width, height);
@@ -198,7 +184,7 @@ pub(crate) fn ui_client_event_grid_scroll(mut args: Array) {
         fits
     });
     if !scrolled {
-        bad_event(c"grid_scroll", c"ui_client_event_grid_scroll");
+        out_of_range(c"grid_scroll", c"ui_client_event_grid_scroll");
     }
 }
 
@@ -227,10 +213,9 @@ pub(crate) fn ui_client_event_raw_line(g: &GridLineEvent) {
         };
         let (chars, attrs) = (&chars[..cells], &attrs[..cells]);
         tui_state(|t| {
-            let bounds = GridBounds::of(t);
-            let Some(clearcol) = bounds.holds_line(row, startcol, attrs, clearcol, attr) else {
+            if !GridBounds::of(t).holds_line(row, startcol, cells, clearcol) {
                 return false;
-            };
+            }
             tui_raw_line(
                 t, grid, row, startcol, endcol, clearcol, attr, flags, chars, attrs,
             );
@@ -238,7 +223,7 @@ pub(crate) fn ui_client_event_raw_line(g: &GridLineEvent) {
         })
     });
     if !painted {
-        bad_event(c"grid_line", c"ui_client_event_raw_line");
+        out_of_range(c"grid_line", c"ui_client_event_raw_line");
     }
 }
 
@@ -275,18 +260,16 @@ mod tests {
         }
     }
 
-    /// An 80x24 grid with three attributes defined.
+    /// An 80x24 grid.
     const BOUNDS: GridBounds = GridBounds {
         width: 80,
         height: 24,
-        attrs: 3,
     };
 
     /// Before the first resize there is no grid at all.
     const UNSIZED: GridBounds = GridBounds {
         width: 0,
         height: 0,
-        attrs: 1,
     };
 
     #[test]
@@ -327,29 +310,27 @@ mod tests {
 
     #[test]
     fn a_grid_line_outside_the_grid_is_refused() {
-        assert_eq!(BOUNDS.holds_line(0, 0, &[0, 1, 2], 3, 0), Some(3));
-        // A clear past the row is a clear to its end.
-        assert_eq!(BOUNDS.holds_line(23, 70, &[1], Integer::MAX, 2), Some(80));
-        // No clear, so its attribute is never used and not checked.
-        assert_eq!(BOUNDS.holds_line(0, 78, &[0, 0], 80, -1), Some(80));
-        let refused: [(Integer, Integer, &[ScreenAttr], Integer, Integer); 8] = [
-            (-1, 0, &[0], 1, 0),
-            (24, 0, &[0], 1, 0),
-            (0, -1, &[0], 0, 0),
-            (0, 79, &[0, 0], 81, 0),
-            (0, 0, &[-1], 1, 0),
-            (0, 0, &[3], 1, 0),
-            (0, 0, &[0], 5, -1),
-            (0, Integer::MAX, &[0], 0, 0),
+        assert!(BOUNDS.holds_line(0, 0, 3, 3));
+        assert!(BOUNDS.holds_line(23, 70, 1, 80));
+        assert!(BOUNDS.holds_line(0, 78, 2, 80));
+        let refused: [(Integer, Integer, usize, Integer); 7] = [
+            (-1, 0, 1, 1),
+            (24, 0, 1, 1),
+            (0, -1, 1, 0),
+            (0, 79, 2, 81),
+            // A clear past the row.
+            (23, 70, 1, Integer::MAX),
+            // A clear that ends before the cells do.
+            (0, 0, 3, 2),
+            (0, Integer::MAX, 1, 0),
         ];
-        for (row, startcol, attrs, clearcol, clearattr) in refused {
-            let line = (row, startcol, attrs, clearcol, clearattr);
-            assert_eq!(
-                BOUNDS.holds_line(row, startcol, attrs, clearcol, clearattr),
-                None,
+        for (row, startcol, cells, clearcol) in refused {
+            let line = (row, startcol, cells, clearcol);
+            assert!(
+                !BOUNDS.holds_line(row, startcol, cells, clearcol),
                 "{line:?}"
             );
         }
-        assert_eq!(UNSIZED.holds_line(0, 0, &[], 0, 0), None);
+        assert!(!UNSIZED.holds_line(0, 0, 0, 0));
     }
 }

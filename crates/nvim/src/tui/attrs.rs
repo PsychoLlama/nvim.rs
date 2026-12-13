@@ -92,10 +92,13 @@ pub(crate) fn reserve_attr(tui: &mut TUIData, id: usize) {
     }
 }
 
-/// Highlight `id`'s definition.
+/// Highlight `id`'s definition, or the default attributes for an id the
+/// server did not define.
 pub(crate) fn attr(tui: &TUIData, id: c_int) -> &HlAttrs {
-    assert!(as_index(id) < tui.attrs.len(), "attribute {id} not defined");
-    &tui.attrs[as_index(id)]
+    usize::try_from(id)
+        .ok()
+        .and_then(|id| tui.attrs.get(id))
+        .unwrap_or(&DEFAULT_ATTRS)
 }
 
 /// Would painting under `id1` look any different from painting under `id2`?

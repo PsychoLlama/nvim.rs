@@ -487,10 +487,6 @@ pub fn tui_raw_line(
     let (startcol, endcol) = (number_as_int(startcol), number_as_int(endcol));
     let clearcol = number_as_int(clearcol);
     for (i, (&data, &attr)) in chunk.iter().zip(attrs).enumerate() {
-        assert!(
-            as_index(attr) < tui.attrs.len(),
-            "undefined attribute {attr}"
-        );
         let col = startcol + count_as_int(i);
         tui.grid.set_cell(row, col, UCell { data, attr });
     }

@@ -103,8 +103,10 @@ pub fn set_mode(tui: &mut TUIData, mode: usize) {
         reset_style(tui);
         return;
     }
-    // `mode` indexes the fixed-size shape array, whose bounds Rust checks.
-    let entry = tui.cursor_shapes[mode].clone();
+    // A mode the server sent out of range has no shape to show.
+    let Some(entry) = tui.cursor_shapes.get(mode).cloned() else {
+        return;
+    };
     apply_color(tui, &entry);
     terminfo_print_nums(tui, Cap::SetCursorStyle, &[decscusr_code(&entry)]);
 }
@@ -117,7 +119,7 @@ pub fn set_mode(tui: &mut TUIData, mode: usize) {
 /// sensible to send it from a palette index.
 ///
 fn apply_color(tui: &mut TUIData, entry: &CursorEntry) {
-    let in_range = entry.id != 0 && as_index(entry.id) < tui.attrs.len() && tui.rgb;
+    let in_range = entry.id > 0 && as_index(entry.id) < tui.attrs.len() && tui.rgb;
     if !in_range {
         // Attribute 0 means "no special cursor". Only bother resetting if a
         // previous mode actually changed something.

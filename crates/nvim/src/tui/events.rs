@@ -86,12 +86,12 @@ pub fn tui_mode_info_set(tui: &mut TUIData, guicursor_enabled: bool, args: Array
         cursor_reset_style(tui);
         return;
     }
-    assert!(!args.is_empty(), "mode_info_set with no modes");
-    for i in 0..args.len() {
-        let entry = (args[i])
-            .as_dict()
-            .expect("mode_info_set entry is not a dict");
-        tui.cursor_shapes[i] = decode_cursor_entry(entry);
+    // Shapes past the modes the TUI knows, and entries that are not a
+    // dict, are the server's mistake: skipped.
+    for (shape, entry) in tui.cursor_shapes.iter_mut().zip(args.iter()) {
+        if let Some(entry) = entry.as_dict() {
+            *shape = decode_cursor_entry(entry);
+        }
     }
     let showing = tui.showing_mode;
     cursor_set_mode(tui, showing);
@@ -123,7 +123,9 @@ pub fn tui_mode_change(tui: &mut TUIData, _mode: ApiString, mode_idx: Integer) {
             }
         }
     }
-    let mode_idx = usize::try_from(mode_idx).expect("the editor names a mode by index");
+    // A mode out of range (from a server that is not this build) shows no
+    // shape: `cursor_set_mode` skips it.
+    let mode_idx = usize::try_from(mode_idx).unwrap_or(usize::MAX);
     cursor_set_mode(tui, mode_idx);
     if tui.is_starting && tui.verbose >= 3 {
         show_verbose_terminfo(tui);
