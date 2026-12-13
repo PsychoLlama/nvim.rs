@@ -25,9 +25,10 @@
 //! fzy scores in floating point, where a run of consecutive characters, a
 //! character after a path separator, and the capital of a CamelCase word all
 //! earn a bonus. Vim compares `int` scores, so the result is scaled by a
-//! thousand and rounded away from zero; the two infinities become
-//! `i32::MAX` and `i32::MIN + 1`, which leaves `i32::MIN` free for a caller
-//! that wants a sentinel.
+//! thousand and rounded away from zero. A perfect match becomes `i32::MAX`;
+//! no score at all (the pattern only matches past [`MAX_LEN`] characters)
+//! rejects the candidate, and sums saturate at `i32::MIN + 1`, which leaves
+//! `i32::MIN` free for a caller that wants a sentinel.
 //!
 //! # Characters, not bytes
 //!
@@ -249,10 +250,8 @@ fn match_row(
 
 /// Score `needle` against `haystack` and record, in `positions`, which
 /// haystack character each needle character matched. Only callable when
-/// [`has_match`] said yes. `positions` is filled up to its length; upstream
-/// writes one entry per needle character with no bound at all, overrunning
-/// the caller's array once two pattern words together have more characters
-/// than it holds.
+/// [`has_match`] said yes. `positions` is filled up to its length
+/// ([`find_into`] has already refused a word that would not fit).
 fn match_positions<C: CharClass>(
     class: &C,
     needle: &[Codepoint],
@@ -270,9 +269,10 @@ fn match_positions<C: CharClass>(
         // MAX_LEN here, which `Tables` has already truncated to it.
         return SCORE_MIN;
     }
-    if n == m {
-        // `has_match` only lets equal-length strings through when they are
-        // the same string, ignoring case.
+    // `has_match` only lets equal-length strings through when they are the
+    // same string, ignoring case — but after the truncation to MAX_LEN
+    // equal lengths can also be unequal strings, which take the long way.
+    if n == m && mtch.lower_needle == mtch.lower_haystack {
         for (slot, i) in positions.iter_mut().take(n).zip(0..) {
             *slot = i;
         }
@@ -322,16 +322,19 @@ fn match_positions<C: CharClass>(
     m_best[(n - 1) * m + m - 1]
 }
 
-/// fzy's score as the `int` score a caller compares.
-fn scale(score: Score) -> i32 {
+/// fzy's score as the `int` score a caller compares, or `None` for no
+/// score at all: a pattern that only matches past [`MAX_LEN`] characters,
+/// whose positions were never set. Upstream once ranked such a candidate
+/// last at `i32::MIN + 1`; it drops it now.
+fn scale(score: Score) -> Option<i32> {
     if score == SCORE_MIN {
-        i32::MIN + 1
+        None
     } else if score == SCORE_MAX {
-        i32::MAX
+        Some(i32::MAX)
     } else if score < 0.0 {
-        float_as_int((score * SCORE_SCALE - 0.5).ceil())
+        Some(float_as_int((score * SCORE_SCALE - 0.5).ceil()))
     } else {
-        float_as_int((score * SCORE_SCALE + 0.5).floor())
+        Some(float_as_int((score * SCORE_SCALE + 0.5).floor()))
     }
 }
 
@@ -368,11 +371,11 @@ pub fn placed_len(pattern: &[Codepoint], mode: Mode) -> usize {
 }
 
 /// Match `pattern` against `haystack`, filling `positions` with the haystack
-/// character index of each pattern character, as far as it has room.
+/// character index of each pattern character.
 ///
-/// Answers the summed score and how many positions the match has — which,
-/// for a pattern of several words, counts each word whole, so it can pass
-/// the length of `positions` — or `None` when the candidate is rejected.
+/// Answers the summed score and how many positions the match filled, or
+/// `None` when the candidate is rejected — including when the next word's
+/// positions would not fit in what is left of `positions`.
 ///
 /// This is the form for a caller scoring many candidates into one buffer;
 /// [`find`] allocates the positions it answers.
@@ -383,17 +386,11 @@ pub fn find_into<C: CharClass>(
     mode: Mode,
     positions: &mut [u32],
 ) -> Option<(i32, usize)> {
-    if mode == Mode::Sequence {
-        if !has_match(class, pattern, haystack) {
-            return None;
-        }
-        let score = scale(match_positions(class, pattern, haystack, positions));
-        return Some((add_score(0, score), pattern.len()));
-    }
-
-    let (mut total, mut filled) = (0, 0);
-    for word in words(pattern) {
-        if !has_match(class, word, haystack) {
+    let room = positions.len();
+    let mut score_word = |word: &[Codepoint], filled: usize| -> Option<(i32, usize)> {
+        // Every needle character takes a position: bail if they won't fit.
+        let placed = word.len().min(room);
+        if filled > room - placed || !has_match(class, word, haystack) {
             return None;
         }
         let score = scale(match_positions(
@@ -401,10 +398,20 @@ pub fn find_into<C: CharClass>(
             word,
             haystack,
             &mut positions[filled..],
-        ));
+        ))?;
+        Some((score, placed))
+    };
+    if mode == Mode::Sequence {
+        let (score, placed) = score_word(pattern, 0)?;
+        return Some((add_score(0, score), placed));
+    }
+
+    let (mut total, mut filled) = (0, 0);
+    for word in words(pattern) {
+        let (score, placed) = score_word(word, filled)?;
         total = add_score(total, score);
-        filled += word.len();
-        if filled >= positions.len() {
+        filled += placed;
+        if filled >= room {
             break;
         }
     }

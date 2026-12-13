@@ -128,7 +128,7 @@ fn placed_len_counts_what_a_match_reports() {
 }
 
 #[test]
-fn find_into_fills_as_far_as_there_is_room() {
+fn find_into_rejects_a_word_that_would_not_fit() {
     let mut room = [u32::MAX; 4];
     let found = find_into(
         &Unicode,
@@ -137,17 +137,30 @@ fn find_into_fills_as_far_as_there_is_room() {
         Mode::Words,
         &mut room,
     );
-    // Both words are counted; the second had room for one position.
+    // After "baz" one position is left, and "foo" needs three.
+    assert_eq!(found, None);
+    let mut room = [u32::MAX; 6];
+    let found = find_into(
+        &Unicode,
+        &points("foo bar baz"),
+        &points("baz foo"),
+        Mode::Words,
+        &mut room,
+    );
     assert_eq!(found.map(|(_, filled)| filled), Some(6));
-    assert_eq!(room, [8, 9, 10, 0]);
+    assert_eq!(room, [8, 9, 10, 0, 1, 2]);
 }
 
 #[test]
 fn text_past_the_limit_is_not_looked_at() {
     let long = format!("{}b", "a".repeat(MAX_LEN));
-    // The `b` is past the limit: in order, so not rejected, but unscored.
-    assert_eq!(score(&long, "b"), Some(i32::MIN + 1));
+    // The `b` is past the limit: in order, but unscored, so rejected.
+    assert_eq!(score(&long, "b"), None);
     assert!(score(&long, "a").unwrap() > i32::MIN + 1);
+    // Truncated to the needle's length, but not the needle: no false
+    // perfect match.
+    let x_long = format!("x{}", "a".repeat(MAX_LEN));
+    assert_eq!(score(&x_long, &"a".repeat(MAX_LEN)), None);
 }
 
 #[test]
