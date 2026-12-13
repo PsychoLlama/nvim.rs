@@ -39,6 +39,7 @@ use crate::ex_docmd::{
 };
 
 use crate::option::magic_isset;
+use crate::option::vars::p_magic;
 use crate::pos::MAXLNUM;
 use crate::quickfix::{qf_get_cur_idx, qf_get_cur_valid_idx, qf_get_size, qf_get_valid_size};
 
@@ -316,15 +317,18 @@ pub fn skip_range(text: &[u8], mut ctx: Option<&mut ExpandContext>) -> usize {
                 nothing();
             }
         } else if byte(at) == b'/' || byte(at) == b'?' {
-            let delim = byte(at);
-            at += 1;
-            while byte(at) != 0 && byte(at) != delim {
-                let escape = byte(at) == b'\\';
-                at += 1;
-                if escape && byte(at) != 0 {
-                    at += 1;
-                }
-            }
+            // Skipped as a pattern, so a delimiter inside a `[]`
+            // collection does not end it.
+            let delim = c_int::from(byte(at));
+            let magic = c_int::from(p_magic());
+            let tail = &text[at + 1..];
+            at += 1 + if tail.contains(&0) {
+                skip_regexp_at(tail, delim, magic)
+            } else {
+                let mut terminated = tail.to_vec();
+                terminated.push(0);
+                skip_regexp_at(&terminated, delim, magic)
+            };
             if byte(at) == 0 {
                 nothing();
             }
