@@ -8,7 +8,7 @@ use crate::guard::Depth;
 use crate::input::{Remap, ins_typebuf};
 use crate::keycodes::KS_SPECIAL;
 use crate::mbyte::cluster_len;
-use crate::message::{E_SECURE, emsg};
+use crate::message::{E_MODIFIABLE, E_SECURE, emsg};
 use crate::os::cshim::gettext;
 use crate::types::{CmdIdx, Key, LineNr};
 use core::ffi::CStr;
@@ -168,6 +168,10 @@ fn escape_k_special(src: &[u8]) -> Option<Vec<u8>> {
 
 /// `:startinsert`, `:startreplace` and `:startgreplace`.
 pub(crate) fn ex_startinsert(excmd: &mut ExArg) {
+    if Buf::current().b_p_ma() == 0 && Buf::current().terminal().is_none() {
+        emsg(gettext(E_MODIFIABLE));
+        return;
+    }
     if excmd.forceit {
         if Win::current().cursor().lnum() == LineNr::ZERO {
             Win::current().cursor().set_lnum(LineNr::ONE);
