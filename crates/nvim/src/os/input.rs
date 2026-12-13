@@ -93,9 +93,11 @@ enum Polling {
     Blocking,
 }
 static POLLING: GlobalCell<Polling> = GlobalCell::new(Polling::None);
-/// Time already spent waiting for a CursorHold, and the `tb_change_cnt` that
-/// wait started under — a change to the typeahead restarts the clock.
-static CURSORHOLD_TIME: GlobalCell<c_int> = GlobalCell::new(0);
+/// Time (ns) already spent waiting for a CursorHold, and the
+/// `tb_change_cnt` that wait started under — a change to the typeahead
+/// restarts the clock. Nanoseconds, so frequent sub-millisecond wakeups
+/// still add up.
+static CURSORHOLD_TIME: GlobalCell<u64> = GlobalCell::new(0);
 static CURSORHOLD_TB_CHANGE_CNT: GlobalCell<c_int> = GlobalCell::new(0);
 
 /// From now on, a wait for input that only a key could end panics instead
@@ -222,8 +224,10 @@ pub(crate) fn input_get(
         }
     } else {
         let wait_start = os_hrtime();
-        CURSORHOLD_TIME.set(CURSORHOLD_TIME.get().min(p_ut() as c_int));
-        if !inbuf_poll(p_ut() as c_int - CURSORHOLD_TIME.get(), events) {
+        let updatetime_ns = u64::try_from(p_ut()).unwrap_or(0).saturating_mul(1_000_000);
+        CURSORHOLD_TIME.set(CURSORHOLD_TIME.get().min(updatetime_ns));
+        let waited_ms = c_int::try_from(CURSORHOLD_TIME.get() / 1_000_000).unwrap_or(c_int::MAX);
+        if !inbuf_poll(p_ut() as c_int - waited_ms, events) {
             if GOT_INT.get() {
                 // Interrupted while waiting.
                 return 0;
@@ -245,8 +249,8 @@ pub(crate) fn input_get(
                 inbuf_poll(-1, events);
             }
         } else {
-            let waited = os_hrtime().wrapping_sub(wait_start) / 1_000_000;
-            CURSORHOLD_TIME.set(CURSORHOLD_TIME.get().wrapping_add(waited as c_int));
+            let waited = os_hrtime().wrapping_sub(wait_start);
+            CURSORHOLD_TIME.set(CURSORHOLD_TIME.get().wrapping_add(waited));
         }
     }
 

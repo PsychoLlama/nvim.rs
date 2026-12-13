@@ -439,16 +439,19 @@ impl Drain {
 /// taken as a closure rather than a value.
 #[derive(Debug)]
 pub struct Budget {
+    timeout: i64,
     remaining: i64,
-    /// The reading `remaining` was last charged against.
-    before: u64,
+    /// The reading the wait started at: `remaining` is always measured from
+    /// it, so passes shorter than a millisecond still add up.
+    start: u64,
 }
 
 impl Budget {
     pub fn new(ms: i64, now: impl FnOnce() -> u64) -> Self {
         Budget {
+            timeout: ms,
             remaining: ms,
-            before: if ms > 0 { now() } else { 0 },
+            start: if ms > 0 { now() } else { 0 },
         }
     }
 
@@ -456,7 +459,7 @@ impl Budget {
         self.remaining
     }
 
-    /// Charge the time elapsed since the last call. Returns false once the
+    /// Charge the time elapsed since the start. Returns false once the
     /// budget is spent and the loop should stop.
     pub fn charge(&mut self, now: impl FnOnce() -> u64) -> bool {
         if self.remaining == 0 {
@@ -465,12 +468,8 @@ impl Budget {
         if self.remaining < 0 {
             return true;
         }
-        let now = now();
-        self.remaining -= now
-            .wrapping_sub(self.before)
-            .wrapping_div(1_000_000)
-            .cast_signed();
-        self.before = now;
+        let elapsed = now().wrapping_sub(self.start).wrapping_div(1_000_000);
+        self.remaining = self.timeout - elapsed.cast_signed();
         self.remaining > 0
     }
 }
@@ -667,9 +666,18 @@ mod tests {
         // 2.9ms rounds down to 2.
         assert!(budget.charge(|| 1_002_900_000));
         assert_eq!(budget.remaining(), 8);
-        // Charging is against the previous reading, not the start.
+        // Charging is against the start, not the previous reading.
         assert!(budget.charge(|| 1_005_900_000));
         assert_eq!(budget.remaining(), 5);
+    }
+
+    #[test]
+    fn passes_shorter_than_a_millisecond_add_up() {
+        let mut budget = Budget::new(2, || 0);
+        assert!(budget.charge(|| 600_000));
+        assert!(budget.charge(|| 1_200_000));
+        assert_eq!(budget.remaining(), 1);
+        assert!(!budget.charge(|| 2_400_000));
     }
 
     #[test]

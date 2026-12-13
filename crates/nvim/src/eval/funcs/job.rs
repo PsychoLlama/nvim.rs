@@ -199,12 +199,13 @@ pub fn f_jobwait(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     }
 
     // A negative or absent timeout means "no limit".
-    let mut remaining = -1;
-    let mut before = 0u64;
+    let mut timeout = -1;
+    let mut start = 0u64;
     if args.get(1).is_some_and(|arg| arg.v_type() == VAR_NUMBER) && args[1].number_or_zero() >= 0 {
-        remaining = number_as_int(args[1].number_or_zero());
-        before = os_hrtime();
+        timeout = number_as_int(args[1].number_or_zero());
+        start = os_hrtime();
     }
+    let mut remaining = timeout;
     // Only mark the UI busy when this actually blocks.
     let busy = remaining != 0;
     if busy {
@@ -222,17 +223,14 @@ pub fn f_jobwait(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
             break;
         }
         if remaining > 0 {
-            let now = os_hrtime();
+            // What is left of the timeout, from the start.
             let elapsed = number_as_int(
-                now.wrapping_sub(before)
+                os_hrtime()
+                    .wrapping_sub(start)
                     .wrapping_div(1_000_000)
                     .cast_signed(),
             );
-            // Upstream writes MIN here, not MAX, so any positive
-            // timeout collapses to 0 after the first job and the loop
-            // stops. Preserved; see the commit that rewrote this file.
-            remaining = (remaining - elapsed).min(0);
-            before = now;
+            remaining = (timeout - elapsed).max(0);
         }
     }
 
