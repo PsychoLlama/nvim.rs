@@ -94,7 +94,7 @@ pub(crate) fn ins_compl_add_tv(tv: &TypVal, dir: Option<Direction>, fast: bool) 
         extra[CPT_KIND] = owned(b"kind");
         extra[CPT_INFO] = owned(b"info");
 
-        let mut highlight = |key: &[u8]| get_user_highlight_attr(numbuf2.dict_string(d, key));
+        let mut highlight = |key: &[u8]| get_user_highlight_id(numbuf2.dict_string(d, key));
         user_hl[0] = highlight(b"abbr_hlgroup");
         user_hl[1] = highlight(b"kind_hlgroup");
 
@@ -338,6 +338,8 @@ pub(crate) fn fill_complete_info_dict(di: &mut Dict, m: MatchId, add_match: bool
         add_str(di, "menu", extra(CPT_MENU));
         add_str(di, "kind", extra(CPT_KIND));
         add_str(di, "info", extra(CPT_INFO));
+        add_str(di, "abbr_hlgroup", Some(syn_id2name(item.user_abbr_hl_id)));
+        add_str(di, "kind_hlgroup", Some(syn_id2name(item.user_kind_hl_id)));
         if add_match {
             let _ = di.add_bool(b"match", BoolVarValue::from(item.in_match_array));
         }

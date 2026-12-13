@@ -25,8 +25,8 @@ use core::cmp::Ordering;
 /// No `abbr`/`kind`/`menu`/`info` strings.
 pub(crate) const NO_EXTRA: [Option<XString>; CPT_COUNT] = [None, None, None, None];
 
-/// No user highlight for the `abbr` and `kind` columns.
-pub(crate) const NO_HL: [c_int; 2] = [-1, -1];
+/// No user highlight group for the `abbr` and `kind` columns.
+pub(crate) const NO_HL: [c_int; 2] = [0, 0];
 
 /// What [`ins_compl_add`] did with a match.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -58,7 +58,7 @@ impl Added {
 /// strings (an empty one is dropped), `user_data` taken over only when the
 /// match is added, `cdir` the side of `COMPL_CURR_MATCH` to link it on
 /// (`None` means `COMPL_DIRECTION`), `adup` whether a duplicate
-/// is acceptable, and `user_hl` the `abbr` and `kind` highlight attributes.
+/// is acceptable, and `user_hl` the `abbr` and `kind` highlight group ids.
 ///
 /// Answers [`Added::Duplicate`] when the text is already in the list and
 /// [`Added::Refused`] on interrupt.
@@ -117,8 +117,8 @@ pub(crate) fn ins_compl_add(
         number: if flags & CP_ORIGINAL_TEXT != 0 { 0 } else { -1 },
         score,
         in_match_array: false,
-        user_abbr_hlattr: user_hl[0],
-        user_kind_hlattr: user_hl[1],
+        user_abbr_hl_id: user_hl[0],
+        user_kind_hl_id: user_hl[1],
         cpt_source_idx: cpt_sources().index(),
         cpt_generation: cpt_sources().generation(),
     };

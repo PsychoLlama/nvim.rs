@@ -41,7 +41,9 @@ use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
 use crate::ex_eval::aborting;
 use crate::extmark::{ExtmarkUndoObject, extmark_apply_undo};
 use crate::global_cell::state_record;
-use crate::highlight_group::{HLF_COUNT, HLF_E, HLF_R, HLF_W, syn_name2attr};
+use crate::highlight_group::{
+    HLF_COUNT, HLF_E, HLF_R, HLF_W, syn_check_group, syn_id2attr, syn_id2name, syn_name2attr,
+};
 use crate::indent::{get_indent, inindent};
 use crate::indent_c::{cindent_on, do_c_expr_indent, in_cinkeys};
 use crate::input::state::{GOT_INT, KEY_TYPED, test_disable_char_avail};
@@ -236,10 +238,11 @@ pub(crate) struct ComplItem {
     pub(crate) score: c_int,
     /// The match is in the popup menu's item array.
     pub(crate) in_match_array: bool,
-    /// The highlight attributes of the `abbr` and `kind` columns, `-1` for
-    /// the default.
-    pub(crate) user_abbr_hlattr: c_int,
-    pub(crate) user_kind_hlattr: c_int,
+    /// The highlight groups of the `abbr` and `kind` columns, 0 for the
+    /// default. The id, not its attribute: `complete_info()` reports the
+    /// name, and the menu resolves the attribute when it is built.
+    pub(crate) user_abbr_hl_id: c_int,
+    pub(crate) user_kind_hl_id: c_int,
     /// The `'complete'` entry it came from, `-1` for none.
     pub(crate) cpt_source_idx: c_int,
     /// The `'complete'` rows' generation when it was added; see

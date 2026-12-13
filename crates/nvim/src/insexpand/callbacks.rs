@@ -449,12 +449,12 @@ pub(crate) fn expand_by_function(type_0: CtrlXMode, base: ComplStr, cb: Option<&
     drop(matchlist);
 }
 
-/// The attribute of the named highlight group, or `-1` for no name.
+/// The id of the named highlight group (added if new), or 0 for no name.
 #[inline]
-pub(crate) fn get_user_highlight_attr(hlname: Option<&CStr>) -> c_int {
+pub(crate) fn get_user_highlight_id(hlname: Option<&CStr>) -> c_int {
     match hlname {
-        Some(name) if !name.is_empty() => syn_name2attr(name),
-        _ => -1,
+        Some(name) if !name.is_empty() => syn_check_group(name.to_bytes()),
+        _ => 0,
     }
 }
 

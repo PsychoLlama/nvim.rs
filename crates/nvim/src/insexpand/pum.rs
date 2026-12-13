@@ -433,6 +433,13 @@ pub(crate) fn ins_compl_build_pum() -> Option<c_int> {
     // Collected straight into the shared array: one allocation, not a
     // vector copied into one.
     let array: Rc<[PumItem]> = MATCHES.with(|list| {
+        // The attribute of a user highlight group, -1 when it has none.
+        let user_attr = |hl_id: c_int| match hl_id {
+            1.. => Some(syn_id2attr(hl_id))
+                .filter(|&attr| attr > 0)
+                .unwrap_or(-1),
+            _ => -1,
+        };
         let item = |id: MatchId| {
             let m = list.get(id);
             let extra = |which: usize| m.extra[which].clone();
@@ -441,8 +448,8 @@ pub(crate) fn ins_compl_build_pum() -> Option<c_int> {
                 pum_kind: extra(CPT_KIND),
                 pum_info: extra(CPT_INFO),
                 pum_cpt_source_idx: m.cpt_source_idx,
-                pum_user_abbr_hlattr: m.user_abbr_hlattr,
-                pum_user_kind_hlattr: m.user_kind_hlattr,
+                pum_user_abbr_hlattr: user_attr(m.user_abbr_hl_id),
+                pum_user_kind_hlattr: user_attr(m.user_kind_hl_id),
                 pum_extra: extra(CPT_MENU).or_else(|| m.fname.as_deref().cloned()),
             }
         };
