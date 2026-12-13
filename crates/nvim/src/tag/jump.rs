@@ -616,7 +616,13 @@ impl Pattern {
         buf[..len].copy_from_slice(&command[..len]);
 
         if let Some(extra) = find_extra(&buf, 0) {
-            len = extra;
+            // Drop a trailing "|" that terminates a generic Ex command, so
+            // it is not executed as an empty command separator.
+            len = if extra > 0 && buf[extra - 1] == b'|' {
+                extra - 1
+            } else {
+                extra
+            };
             buf[len] = 0;
         }
         Pattern { buf, len }

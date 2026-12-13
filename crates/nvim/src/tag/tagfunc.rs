@@ -10,6 +10,7 @@
 use super::*;
 use crate::eval::typval::{CallFrame, TV_INITIAL_VALUE};
 use crate::option::vars::P_TFU;
+use crate::regexp::skip_regexp_at;
 use crate::types::TypVal;
 use crate::types::{SPECIAL_VAR_NULL, VAR_DICT, VAR_LIST, VarLock};
 use crate::winlayer::{Buf, Win};
@@ -151,7 +152,7 @@ pub(crate) fn find_tagfunc_tags(
 /// global match in another file.
 ///
 /// Answers `None` when the dictionary is missing `name`, `filename` or
-/// `cmd`.
+/// `cmd`, or its `cmd` cannot be stored in a tag line.
 fn tag_of(d: &Dict, flags: c_int) -> Option<Found> {
     let fields = string_fields(d);
     let mut name = None;
@@ -175,6 +176,7 @@ fn tag_of(d: &Dict, flags: c_int) -> Option<Found> {
     let (Some(name), Some(fname), Some(cmd)) = (name, fname, cmd) else {
         return None;
     };
+    let cmdkind = tagfunc_cmd_kind(cmd)?;
 
     if flags & TAG_NAMES != 0 {
         // Only the name is wanted.
@@ -188,7 +190,10 @@ fn tag_of(d: &Dict, flags: c_int) -> Option<Found> {
     out.extend_from_slice(fname.to_bytes());
     out.push(b'\t');
     out.extend_from_slice(cmd.to_bytes());
-    if has_extra {
+    if cmdkind == TagCmd::Generic {
+        out.push(b'|'); // terminate the command
+    }
+    if cmdkind == TagCmd::Generic || has_extra {
         out.extend_from_slice(b";\"");
         if let Some(kind) = kind {
             out.push(b'\t');
@@ -205,6 +210,38 @@ fn tag_of(d: &Dict, flags: c_int) -> Option<Found> {
         }
     }
     Some(Found::new(out, MT_GL_OTH))
+}
+
+/// What a `'tagfunc'` result's `cmd` is, as a tags file line would hold it.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum TagCmd {
+    /// A line number or a `/pat/`/`?pat?`: stored as it is.
+    Address,
+    /// Any other Ex command: stored with a `|` to terminate it, so the
+    /// fields after it are not taken for part of it.
+    Generic,
+}
+
+/// Classify `cmd` like a tags file address; `None` for a value that cannot
+/// be stored in a tag line at all.
+fn tagfunc_cmd_kind(cmd: &CStr) -> Option<TagCmd> {
+    let text = cmd.to_bytes_with_nul();
+    match text[0] {
+        b'0'..=b'9' => {
+            let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+            (text[digits] == 0).then_some(TagCmd::Address)
+        }
+        delim @ (b'/' | b'?') => {
+            // A Tab inside the pattern is fine (Universal Ctags emits one
+            // for a tab-indented line); only trailing content after the
+            // closing delimiter, which would break the tag line fields, is
+            // rejected.
+            let end = 1 + skip_regexp_at(&text[1..], c_int::from(delim), 0);
+            (text[end] == delim && text[end + 1] == 0).then_some(TagCmd::Address)
+        }
+        _ if text.iter().any(|b| matches!(b, b'\t' | b'\r' | b'\n')) => None,
+        _ => Some(TagCmd::Generic),
+    }
 }
 
 /// One string-valued entry of a `'tagfunc'` result dictionary, borrowed
