@@ -157,11 +157,12 @@ struct FileHeader {
 ///
 /// `bi` is positioned at the shadow-line length.
 fn read_file_header(bi: &mut BufInfo) -> Result<FileHeader, UndoFileError> {
-    let str_len = usize::try_from(bi.read_4c()).map_err(|_| UndoFileError::Quiet)?;
-    // A line the file ran out in the middle of is no line, as upstream's
-    // NULL from `read_string_decrypt` was.
+    let str_len = bi
+        .read_len(Corruption::LineLength)
+        .map_err(UndoFileError::Corrupt)?;
+    // A line the file ran out in the middle of is corruption.
     let line = if str_len > 0 {
-        undo_read_string(bi, str_len)
+        Some(undo_read_string(bi, str_len).ok_or(UndoFileError::Corrupt(Corruption::Truncated))?)
     } else {
         None
     };
@@ -269,7 +270,7 @@ fn graft(mut headers: Vec<UndoHeader>, header: FileHeader) -> Result<(), UndoFil
             UndoLink::NONE
         }
     };
-    if !is_tree(&headers, head(header.old_head)) {
+    if !is_tree(&headers, head(header.old_head), head(header.new_head)) {
         return Err(UndoFileError::Corrupt(Corruption::TreeShape));
     }
 
@@ -310,7 +311,7 @@ fn graft(mut headers: Vec<UndoHeader>, header: FileHeader) -> Result<(), UndoFil
 /// exactly once. Each link resolves on its own, so a corrupt file could
 /// otherwise link them into a cycle that every walk of the tree (`:undo 0`,
 /// `undotree()`, `:earlier`) follows for ever.
-fn is_tree(headers: &[UndoHeader], old_head: UndoLink) -> bool {
+fn is_tree(headers: &[UndoHeader], old_head: UndoLink, new_head: UndoLink) -> bool {
     if headers.is_empty() {
         return true;
     }
@@ -319,6 +320,13 @@ fn is_tree(headers: &[UndoHeader], old_head: UndoLink) -> bool {
         .enumerate()
         .map(|(i, uh)| (uh.seq, i))
         .collect();
+    // The newest header has no newer change below it.
+    let Some(&newest) = at.get(&new_head.seq()).filter(|_| new_head.is_some()) else {
+        return false;
+    };
+    if headers[newest].prev.is_some() {
+        return false;
+    }
     let mut reached = vec![false; headers.len()];
     let mut count = 0;
     // A header still to visit, the `next` it must have, and the

@@ -11,10 +11,11 @@
 
 use core::ffi::c_int;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, Write};
 
 use super::format::encode_be;
 use crate::os::libc::time_t;
+use crate::undo::error::Corruption;
 use crate::undo::node::UndoLink;
 use crate::winlayer::Buf;
 
@@ -30,14 +31,18 @@ enum Stream {
 pub(crate) struct BufInfo {
     pub(crate) bi_buf: Buf,
     stream: Stream,
+    /// The size of the file being read, 0 when unknown or writing.
+    size: u64,
 }
 
 impl BufInfo {
     /// `file`, open for reading the undo tree of `buffer`.
     pub(crate) fn reader(buffer: Buf, file: File) -> Self {
+        let size = file.metadata().map_or(0, |meta| meta.len());
         BufInfo {
             bi_buf: buffer,
             stream: Stream::Read(BufReader::new(file)),
+            size,
         }
     }
 
@@ -46,6 +51,7 @@ impl BufInfo {
         BufInfo {
             bi_buf: buffer,
             stream: Stream::Write(BufWriter::new(file)),
+            size: 0,
         }
     }
 
@@ -151,6 +157,29 @@ impl BufInfo {
     pub(crate) fn read_4c(&mut self) -> c_int {
         self.read_array()
             .map_or(-1, |b| u32::from_be_bytes(b).cast_signed())
+    }
+
+    /// Reads a four-byte count or length field. A corrupt file can hold any
+    /// value there, so a negative one, or one past the bytes left in the
+    /// file, is refused: `what`, or [`Corruption::Truncated`] when the file
+    /// ended in the field itself.
+    pub(crate) fn read_len(&mut self, what: Corruption) -> Result<usize, Corruption> {
+        let Some(bytes) = self.read_array::<4>() else {
+            return Err(Corruption::Truncated);
+        };
+        let len = u32::from_be_bytes(bytes).cast_signed();
+        let len = usize::try_from(len).map_err(|_| what)?;
+        if self.size > 0 {
+            let pos = match &mut self.stream {
+                Stream::Read(r) => r.stream_position().map_err(|_| what)?,
+                Stream::Write(_) => return Err(what),
+            };
+            let left = self.size.saturating_sub(pos);
+            if u64::try_from(len).map_or(true, |len| len > left) {
+                return Err(what);
+            }
+        }
+        Ok(len)
     }
 
     /// Reads an eight-byte timestamp, or -1 at the end of the file.

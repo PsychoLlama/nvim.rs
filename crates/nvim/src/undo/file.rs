@@ -439,15 +439,15 @@ pub(crate) fn unserialize_uep(bi: &mut BufInfo) -> Result<UndoEntry, UndoFileErr
     if top < 0 || bot < 0 || lcount < 0 || (bot != 0 && bot <= top) {
         return Err(UndoFileError::Corrupt(Corruption::EntryLines));
     }
-    // A count, not an offset. Upstream widens it to `size_t` for the loop
-    // below, so a negative one becomes about 2^64 iterations over an array
-    // it never allocated.
-    let size =
-        usize::try_from(bi.read_4c()).map_err(|_| UndoFileError::Corrupt(Corruption::EntrySize))?;
+    // A count, not an offset, and no more than the file has bytes left.
+    let size = bi
+        .read_len(Corruption::EntrySize)
+        .map_err(UndoFileError::Corrupt)?;
     let mut lines = Vec::with_capacity(size.min(ENTRY_LINES_RESERVED));
     for _ in 0..size {
-        let line_len = usize::try_from(bi.read_4c())
-            .map_err(|_| UndoFileError::Corrupt(Corruption::LineLength))?;
+        let line_len = bi
+            .read_len(Corruption::LineLength)
+            .map_err(UndoFileError::Corrupt)?;
         lines.push(undo_read_string(bi, line_len).ok_or(UndoFileError::Quiet)?);
     }
     Ok(UndoEntry {

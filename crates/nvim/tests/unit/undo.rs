@@ -549,9 +549,12 @@ mod tree {
         );
         // Cut inside the file header.
         sandbox.write("Xshort.un", &good[..50]);
-        // Silently: upstream rejects a shadow-line length it cannot read
-        // without a word.
-        fx.check_error("rundo Xshort.un", "none");
+        // A shadow-line length the file ends in, or that runs past its end,
+        // is reported (upstream 214bcf24cc).
+        fx.check_error(
+            "rundo Xshort.un",
+            "E825: Corrupted undo file (truncated): Xshort.un",
+        );
         // A version this build does not know.
         let mut future = good.clone();
         future[9..11].copy_from_slice(&[0, 4]);
