@@ -299,7 +299,11 @@ pub fn get_leader_len(
 ///
 /// The item is the one that matched last, kept when a later round finds
 /// nothing; `None` when nothing ever matched.
-pub fn get_last_leader_offset(line: &[u8]) -> (c_int, Option<ComFlags>) {
+///
+/// With `skip_first`, an item with the `f` flag is ignored unless it is part
+/// of a three-piece comment: such a leader starts a new item, as a list
+/// bullet does, rather than continuing a comment.
+pub fn get_last_leader_offset(line: &[u8], skip_first: bool) -> (c_int, Option<ComFlags>) {
     // Every byte of the line is tried against every item, so the items are
     // copied out of the option once rather than once per byte.
     let items = {
@@ -335,6 +339,12 @@ pub fn get_last_leader_offset(line: &[u8]) -> (c_int, Option<ComFlags>) {
         let found = items.iter().find(|(_, item, has_colon)| {
             // No ':' cannot happen for a well-formed 'comments'.
             if !has_colon {
+                return false;
+            }
+            if skip_first
+                && item.has(COM_FIRST)
+                && !(item.has(COM_START) || item.has(COM_MIDDLE) || item.has(COM_END))
+            {
                 return false;
             }
             let Some(j) = leader_match(line, i, item.leader()) else {

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::change::{COM_FIRST, COM_MIDDLE, COM_START};
 use crate::extmark::EXTMARK_UNDO;
 use crate::guard::Suppress;
 use crate::mbyte::Codepoint;
@@ -37,8 +38,17 @@ use crate::types::Failed;
 /// 0; that is how the caller decides whether the *next* line's leader may be
 /// removed at all, since a leader is only noise when the line before it was a
 /// comment too.
-pub fn skip_comment(line: &[u8], process: bool, include_space: bool) -> (usize, bool) {
-    let (leader_offset, comment_flags) = get_last_leader_offset(line);
+///
+/// `skip_first` ignores a leader with the `f` flag (one that starts a new
+/// item, like a list bullet) unless it is part of a three-piece comment,
+/// both when asking about an unclosed comment and when removing it.
+pub fn skip_comment(
+    line: &[u8],
+    process: bool,
+    include_space: bool,
+    skip_first: bool,
+) -> (usize, bool) {
+    let (leader_offset, comment_flags) = get_last_leader_offset(line, skip_first);
     // A flag string walked to its `COM_END`, its colon, or its end, whichever
     // comes first.
     let end_or_colon =
@@ -57,9 +67,23 @@ pub fn skip_comment(line: &[u8], process: bool, include_space: bool) -> (usize, 
     }
 
     // A colon means this is not the closing part of a three-part comment.
-    // Those are left alone: removing them would be annoying.
-    let flag = end_or_colon(flags.or(comment_flags));
-    if flag == b':' || flag == 0 {
+    // Those are left alone: removing them would be annoying. So is a leader
+    // with the 'f' flag, which starts a new item, unless it is part of a
+    // three-piece comment.
+    let flags = flags.or(comment_flags);
+    let flag = end_or_colon(flags);
+    let (first, three_piece) = flags.map_or((false, false), |flags| {
+        flags.with_rest(|rest| {
+            let letters = rest.iter().take_while(|&&b| b != COM_END && b != b':');
+            letters.fold((false, false), |(first, three), &b| {
+                (
+                    first || b == COM_FIRST,
+                    three || b == COM_START || b == COM_MIDDLE,
+                )
+            })
+        })
+    });
+    if (flag == b':' || flag == 0) && (!first || three_piece) {
         return (usize::try_from(lead_len).unwrap_or(0), is_comment);
     }
     (0, is_comment)
@@ -161,9 +185,9 @@ fn measure_join(
             // The leader is only noise when the line before was a comment
             // too; otherwise just ask whether *this* line is one.
             if t > 0 && prev_was_comment {
-                (curr, prev_was_comment) = skip_comment(&line, true, insert_space);
+                (curr, prev_was_comment) = skip_comment(&line, true, insert_space, true);
             } else {
-                prev_was_comment = skip_comment(&line, false, insert_space).1;
+                prev_was_comment = skip_comment(&line, false, insert_space, true).1;
             }
         }
 

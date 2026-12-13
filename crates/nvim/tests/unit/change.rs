@@ -255,7 +255,7 @@ fn get_leader_len_measures_the_leader_and_names_its_item() {
         );
     }
     // The trailing comment of a line of code.
-    let offset = |line: &str| get_last_leader_offset(line.as_bytes()).0;
+    let offset = |line: &str| get_last_leader_offset(line.as_bytes(), false).0;
     assert_eq!(offset("code(); // why"), 8);
     // The last leader is the closed comment's end part, not its start.
     assert_eq!(offset("a = b; /* why */"), 14);
@@ -263,7 +263,7 @@ fn get_leader_len_measures_the_leader_and_names_its_item() {
     // A leader that is the tail of a longer one: the longer one wins.
     fx.run("setlocal comments=b:#,:##,n:>,fb:-");
     let last = |line: &str| {
-        let (at, flags) = get_last_leader_offset(line.as_bytes());
+        let (at, flags) = get_last_leader_offset(line.as_bytes(), false);
         (
             at,
             flags.map(|f| String::from_utf8_lossy(&f.letters()).into_owned()),

@@ -79,7 +79,7 @@ pub(super) fn fold_add_marker(buffer: Buf, pos: Pos, marker: &[u8]) {
     // A copy, because the line is rewritten from it below.
     let text = Lines::in_buffer(buffer).line_copy(lnum);
     // Does the line already end inside a comment?
-    let (_, line_is_comment) = skip_comment(&text, false, false);
+    let (_, line_is_comment) = skip_comment(&text, false, false, false);
 
     let mut new = Vec::with_capacity(text.len() + marker.len() + cms.len() + 1);
     new.extend_from_slice(&text);
