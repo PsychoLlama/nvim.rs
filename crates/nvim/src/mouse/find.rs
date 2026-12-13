@@ -22,11 +22,14 @@ use core::ffi::c_int;
 
 use super::*;
 use crate::cstr;
+use crate::diff::diff_check_fill;
+use crate::eval::vars::set_vim_var_nr;
 use crate::mbyte::{c_char_info, c_next_cluster};
 use crate::message::state::{MSG_GRID, MSG_GRID_POS};
 use crate::plines::{CharsizeArg, disp_vcol2vcol, win_charsize};
 use crate::popupmenu::pum_grid_ref;
 use crate::types::{Handle, LineNr};
+use crate::types::{VarNumber, Vv};
 use crate::ui_compositor::ui_comp_mouse_focus;
 use crate::winlayer::{current_topframe, first_window, windows};
 
@@ -136,6 +139,10 @@ fn find_grid_win(pos: &mut MousePos) -> Option<Win> {
 /// Compute the buffer line position from the screen position `row`/`col` in
 /// window `win`, both rewritten to be relative to that line.
 ///
+/// Also sets `v:lnum` and `v:virtnum` to what they were when the
+/// `'statuscolumn'` row there was drawn: the click definitions of that row
+/// are filed under them, and a click handler may read them.
+///
 /// Answers the line, and whether the position is below the last one.
 pub(crate) fn comp_pos(win: Win, row: &mut c_int, col: &mut c_int) -> (LineNr, bool) {
     let mut screen_col = if win.wo_rl() != 0 {
@@ -149,17 +156,13 @@ pub(crate) fn comp_pos(win: Win, row: &mut c_int, col: &mut c_int) -> (LineNr, b
     let mut lnum = win.w_topline();
 
     while screen_row > 0 {
-        // Don't include filler lines in "count".
-        let mut count = if win.may_fill() {
-            screen_row -= if lnum == win.w_topline() {
-                win.w_topfill()
-            } else {
-                win.fill_above(lnum)
-            };
-            win.plines_nofill(lnum, false)
+        // Filler lines are counted apart from the line's own rows.
+        let filler_lines = if lnum == win.w_topline() {
+            win.w_topfill()
         } else {
-            win.plines(lnum, false)
+            win.fill_above(lnum)
         };
+        let mut count = win.plines_nofill(lnum, false);
 
         if win.w_skipcol() > ColNr::ZERO && lnum == win.w_topline() {
             let (width1, width2) = win.text_widths();
@@ -169,7 +172,7 @@ pub(crate) fn comp_pos(win: Win, row: &mut c_int, col: &mut c_int) -> (LineNr, b
             }
         }
 
-        if count > screen_row {
+        if count + filler_lines > screen_row {
             break; // Position is in this buffer line.
         }
 
@@ -178,9 +181,51 @@ pub(crate) fn comp_pos(win: Win, row: &mut c_int, col: &mut c_int) -> (LineNr, b
             below_last = true;
             break; // past end of file
         }
-        screen_row -= count;
+        screen_row -= count + filler_lines;
         lnum += 1;
     }
+
+    let mut virt_below = 0;
+    let virt_lines = win.virt_lines(
+        (lnum - 1).get(),
+        lnum.get(),
+        Some(&mut virt_below),
+        None,
+        true,
+    );
+    let diff_fill = diff_check_fill(win, lnum);
+    let skip_fill = if lnum == win.w_topline() {
+        virt_lines + diff_fill - win.w_topfill()
+    } else {
+        0
+    };
+    let fill_rows = virt_lines + diff_fill - skip_fill;
+
+    // `v:lnum`/`v:virtnum` as they were when the 'statuscolumn' was drawn,
+    // which is how `draw_statuscol` numbers the rows.
+    let mut virtnum = screen_row - fill_rows;
+    if screen_row < virt_below - skip_fill {
+        // Clicking a "below" virtual line should interact with the line
+        // above, rather than the next line to which it is attached in the
+        // decor/draw sense.
+        lnum -= 1;
+        let mut virt_below_prev = 0;
+        let virt_lines_prev = win.virt_lines(
+            (lnum - 1).get(),
+            lnum.get(),
+            Some(&mut virt_below_prev),
+            None,
+            true,
+        );
+        let diff_fill_prev = diff_check_fill(win, lnum - 1);
+        virtnum = -screen_row - 1 - virt_lines_prev - diff_fill_prev + virt_below_prev;
+    } else if screen_row < fill_rows {
+        virtnum = -screen_row;
+    }
+    set_vim_var_nr(Vv::Lnum, VarNumber::from(lnum));
+    set_vim_var_nr(Vv::Virtnum, VarNumber::from(virtnum));
+
+    screen_row -= fill_rows;
 
     // Mouse row reached, adjust lnum for concealed lines.
     while lnum < last_line && win.conceals_line((lnum - 1).get(), false) {

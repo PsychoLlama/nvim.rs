@@ -27,6 +27,7 @@ use crate::cursor::with_cursor_rest;
 use crate::drawscreen::state::{MODE_DISPLAYED, REDRAW_CMDLINE};
 use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later};
 use crate::eval::eval_has_provider;
+use crate::eval::vars::get_vim_var_nr;
 use crate::ex_docmd::{do_cmdline_cmd, tabpage_new};
 use crate::fold::{close_fold, open_fold};
 use crate::global_cell::GlobalCell;
@@ -62,6 +63,7 @@ use crate::state::{MODE_INSERT, MODE_NORMAL, REPLACE_FLAG};
 use crate::statusline::{
     STL_CLICK_DISABLED, STL_CLICK_FUNC_RUN, STL_CLICK_TAB_CLOSE, STL_CLICK_TAB_SWITCH,
 };
+use crate::types::Vv;
 use crate::types::{Direction, Key};
 use crate::ui::state::COLUMNS;
 use crate::ui::{MOUSE_VISUAL, ui_mouse_has};
@@ -189,14 +191,20 @@ pub(crate) fn do_mouse(
         }
     }
 
+    if MOD_MASK.get().is_empty()
+        && !is_drag
+        && jump_flags & (MOUSE_FOLD_CLOSE | MOUSE_FOLD_OPEN) != 0
+        && which_button == MOUSE_LEFT
+    {
+        fold_click(Win::current(), jump_flags, old_curwin, save_cursor);
+    }
+
     let moved = jump_flags & CURSOR_MOVED != 0;
     let landed = Landed::of(jump_flags);
 
     if (landed.winbar || landed.status_line || landed.statuscol) && is_click {
-        if let Some(answer) = click_definition(landed, jump_flags, which_button, m_pos_flag, m_pos)
-        {
-            return answer;
-        }
+        click_definition(landed, which_button, m_pos_flag, m_pos);
+        return false;
     } else if landed.winbar || landed.statuscol {
         // A drag or release event in the window bar and status column has no
         // side effects.
@@ -209,14 +217,6 @@ pub(crate) fn do_mouse(
     // friendlier than beeping and not jumping to that window.
     if let Some(op) = op.filter(|o| win != old_curwin && o.pending()) {
         clear_op(op);
-    }
-
-    if MOD_MASK.get().is_empty()
-        && !is_drag
-        && jump_flags & (MOUSE_FOLD_CLOSE | MOUSE_FOLD_OPEN) != 0
-        && which_button == MOUSE_LEFT
-    {
-        fold_click(win, jump_flags, old_curwin, save_cursor);
     }
     if is_drag {
         drag_scroll(win, landed);
@@ -585,78 +585,68 @@ fn tab_line_click(
 /// A click on a window bar, status line or status column: run the `%@Func@`
 /// handler recorded for the column, or open the popup menu where a status
 /// column has none.
-///
-/// Answers `Some` unless the click also toggled a fold, which the caller goes
-/// on to handle.
-fn click_definition(
-    landed: Landed,
-    jump_flags: c_int,
-    which_button: c_int,
-    m_pos_flag: c_int,
-    m_pos: Pos,
-) -> Option<bool> {
+fn click_definition(landed: Landed, which_button: c_int, m_pos_flag: c_int, m_pos: Pos) {
     let mut pos = MousePos::current();
-    let Some(win) = find_win_inner(&mut pos) else {
-        return Some(false);
-    };
-
-    let (mut click_defs, mut limit) = if landed.status_line {
-        win.status_click_defs()
-    } else if landed.winbar {
-        (win.winbar_click_defs(), c_int::MAX)
-    } else {
-        win.statuscol_click_defs()
+    let Some(mut win) = find_win_inner(&mut pos) else {
+        return;
     };
     let mut click_col = pos.col;
 
     if landed.global_status_line {
         // The global statusline is displayed for the current window, and
         // spans the whole screen.
-        let (defs, size) = Win::current().status_click_defs();
-        (click_defs, limit) = (defs, size);
+        win = Win::current();
         click_col = MOUSE_COL.get();
     } else if landed.status_line
         && (win.w_status_height() == 0 || pos.row != win.w_height() - win.w_winbar_height())
     {
         // Below the window but not on its status line: the command line, or
         // a window separator under 'laststatus' 3 (47d559113b).
-        return Some(false);
+        return;
     }
 
-    if landed.statuscol && win.wo_rl() != 0 {
-        click_col = win.w_view_width() - click_col - 1;
-    }
-
-    if (landed.statuscol || landed.status_line) && click_col >= limit {
-        return Some(false);
-    }
-
-    if let Some(click_defs) = click_defs {
-        match click_defs.at(click_col).type_0 {
-            STL_CLICK_DISABLED => {
-                // If there is no click definition, still open the popupmenu
-                // for a statuscolumn click like a click in the sign/number
-                // column does.
-                if landed.statuscol
-                    && mouse_model_popup()
-                    && which_button == MOUSE_RIGHT
-                    && !MOD_MASK.get().has(ModMask::SHIFT | ModMask::CTRL)
-                {
-                    do_popup(which_button, m_pos_flag, m_pos);
-                }
-            }
-            STL_CLICK_FUNC_RUN => call_click_def_func(click_defs, click_col, which_button),
-            _ => debug_assert!(
-                false,
-                "winbar, statusline and statuscolumn only support %@ for clicks"
-            ),
+    let click_defs = if landed.status_line {
+        ClickDefs::Status(win)
+    } else if landed.winbar {
+        ClickDefs::Winbar(win)
+    } else {
+        if win.wo_rl() != 0 {
+            click_col = win.w_view_width() - click_col - 1;
         }
-    }
+        // The row's definitions are filed under the `v:lnum`/`v:virtnum`
+        // `comp_pos` set while finding the clicked line.
+        let lnum = get_vim_var_nr(Vv::Lnum);
+        let virtnum = get_vim_var_nr(Vv::Virtnum);
+        ClickDefs::Statuscol(
+            win,
+            c_int::try_from(lnum).unwrap_or(0),
+            c_int::try_from(virtnum).unwrap_or(0),
+        )
+    };
 
-    if landed.statuscol && jump_flags & (MOUSE_FOLD_CLOSE | MOUSE_FOLD_OPEN) != 0 {
-        return None;
+    // A float border next to the bar is outside it (af2baaf141).
+    if !click_defs.covers(click_col) {
+        return;
     }
-    Some(false)
+    match click_defs.at(click_col).type_0 {
+        STL_CLICK_DISABLED => {
+            // If there is no click definition, still open the popupmenu for
+            // a statuscolumn click like a click in the sign/number column
+            // does.
+            if landed.statuscol
+                && mouse_model_popup()
+                && which_button == MOUSE_RIGHT
+                && !MOD_MASK.get().has(ModMask::SHIFT | ModMask::CTRL)
+            {
+                do_popup(which_button, m_pos_flag, m_pos);
+            }
+        }
+        STL_CLICK_FUNC_RUN => call_click_def_func(click_defs, click_col, which_button),
+        _ => debug_assert!(
+            false,
+            "winbar, statusline and statuscolumn only support %@ for clicks"
+        ),
+    }
 }
 
 /// Everything the click and the modifiers decide once the cursor is where it

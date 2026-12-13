@@ -228,6 +228,8 @@ pub struct Window {
     pub w_redr_status: bool,
     pub w_redr_border: bool,
     pub w_redr_statuscol: bool,
+    /// The `v:virtnum` the last `'statuscolumn'` row drawn here left.
+    pub(crate) w_stc_virtnum: crate::statusline::defs::StcVirtnum,
     pub w_display_tick: DispTick,
     pub w_stl_cursor: Pos,
     pub w_stl_virtcol: ColNr,

@@ -408,7 +408,12 @@ impl LineSetup {
         self.total_virt_rows = wlv.n_virt_lines;
         wlv.filler_lines += wlv.n_virt_lines;
         if wlv.lnum == window.w_topline() {
-            // The top line shows only as much filler as it is scrolled to.
+            // The top line shows only as much filler as it is scrolled to;
+            // count what is skipped, the virtual lines below the line above
+            // first, so the 'statuscolumn' numbers its rows as if drawn.
+            wlv.virt_below_skip = wlv.n_virt_below.min(wlv.n_virt_lines - window.w_topfill());
+            wlv.n_virt_below -= wlv.virt_below_skip;
+            wlv.filler_lines_skip = wlv.filler_lines - wlv.virt_below_skip - window.w_topfill();
             wlv.filler_lines = window.w_topfill();
             wlv.n_virt_lines = wlv.n_virt_lines.min(wlv.filler_lines);
         }

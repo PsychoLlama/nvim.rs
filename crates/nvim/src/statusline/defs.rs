@@ -48,7 +48,23 @@ impl ClickLine {
 pub struct WinClickDefs {
     pub status: ClickLine,
     pub winbar: ClickLine,
-    pub statuscol: ClickLine,
+    /// One per `'statuscolumn'` row ever drawn with a click item, filed
+    /// under the `v:lnum` and `v:virtnum` it was drawn with: each row has
+    /// its own (69160854c5). Upstream's map never forgets a row either.
+    pub statuscol: ::std::collections::HashMap<(::core::ffi::c_int, ::core::ffi::c_int), ClickLine>,
+}
+
+/// Where the last `'statuscolumn'` row drawn in a window left `v:virtnum`, so
+/// that every filler row of a line gets a number of its own: the next row
+/// of the same line in the same redraw counts on from it.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct StcVirtnum {
+    /// The redraw (`display_tick`) it was drawn in.
+    pub(crate) tick: u64,
+    /// The line it belonged to; 0 forces the next row to start over.
+    pub(crate) lnum: LineNr,
+    /// The last filler row's `v:virtnum`.
+    pub(crate) virtnum: ::core::ffi::c_int,
 }
 /// A letter of the statusline format language.
 ///

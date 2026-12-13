@@ -117,6 +117,11 @@ pub struct WinLineVars {
     pub filler_lines: ::core::ffi::c_int,
     /// Filler lines still to do, plus one.
     pub filler_todo: ::core::ffi::c_int,
+    /// Virtual lines below the previous line scrolled off the top
+    /// (`w_topfill`), for numbering the `'statuscolumn'` rows.
+    pub virt_below_skip: ::core::ffi::c_int,
+    /// This line's own filler lines scrolled off the top.
+    pub filler_lines_skip: ::core::ffi::c_int,
     /// Signs to show in the sign column.
     pub sign_attrs: [SignTextAttrs; 9],
 

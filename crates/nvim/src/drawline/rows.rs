@@ -83,12 +83,7 @@ impl Cells {
         {
             // A virtual line pinned to the left edge covers the columns.
         } else if f.statuscol.draw {
-            wlv.draw_statuscol(
-                window,
-                wlv.row - wlv.startrow - wlv.filler_lines,
-                f.col_rows,
-                &mut f.statuscol,
-            );
+            wlv.draw_statuscol(window, f.col_rows, &mut f.statuscol);
             if window.w_redr_statuscol() {
                 return Step::Done;
             }

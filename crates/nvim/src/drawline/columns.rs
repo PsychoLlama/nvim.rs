@@ -19,6 +19,8 @@
 
 use super::*;
 use crate::decoration::{SCL_NUM, SIGN_WIDTH};
+use crate::diff::diff_check_fill;
+use crate::drawscreen::state::display_tick;
 use crate::grid::with_linebuf;
 use crate::r#move::WinValid;
 use crate::narrow::{as_index, count_as_int};
@@ -26,8 +28,7 @@ use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::optionstr::OptString;
 use crate::path::MAXPATHL;
-use crate::statusline::defs::StlOpt;
-use crate::types::Vv;
+use crate::statusline::defs::{StcVirtnum, StlOpt};
 use crate::winlayer::Win;
 use std::io::Write as _;
 
@@ -513,8 +514,11 @@ impl WinLineVars {
 impl WinLineVars {
     /// Build and draw the `'statuscolumn'` string for this row.
     ///
-    /// `virtnum` is `v:virtnum`: 0 on a buffer line's first row, positive on
-    /// its wrapped continuation rows and negative on a filler line above it.
+    /// Each row gets a `v:virtnum` of its own: 0 on a buffer line's first
+    /// row, positive on its wrapped continuation rows, and on its filler rows
+    /// -1, -2, ... counting on through the virtual lines below it, which are
+    /// drawn with the next line (69160854c5; `comp_pos` numbers a clicked
+    /// row the same way).
     ///
     /// The expression can come out wider than the column it was sized for, in
     /// which case this widens `w_nrwidth` and asks for another redraw rather
@@ -525,24 +529,53 @@ impl WinLineVars {
     pub(crate) fn draw_statuscol(
         &mut self,
         window: Win,
-        virtnum: ::core::ffi::c_int,
         col_rows: ::core::ffi::c_int,
         stc: &mut StatusCol,
     ) {
         // Filler lines belonging to the line above report that line's
-        // number; `v:relnum` is only set on the first row of each of the
-        // three groups (filler, buffer line, virtual lines below).
+        // number.
         let lnum = self.lnum
             - LineNr::new(i32::from(
                 self.n_virt_lines - self.filler_todo < self.n_virt_below,
             ));
-        let relnum = if virtnum == -self.filler_lines
-            || virtnum == 0
-            || virtnum == self.n_virt_below - self.filler_lines
-        {
+
+        // Count the filler rows' `v:virtnum` down from where the last row of
+        // the same line left it, starting over for a new line or redraw.
+        // Only above the top line can the line above have virtual lines
+        // below it that were scrolled off.
+        let last = window.read().w_stc_virtnum.clone();
+        let tick = display_tick.get();
+        let reset = last.tick != tick || LineNr::new(lnum) != last.lnum;
+        let mut reset_virt = if LineNr::new(lnum) == self.lnum {
+            self.filler_lines_skip
+        } else {
+            self.virt_below_skip
+        };
+        if reset && LineNr::new(lnum) < window.w_topline() {
+            let mut virt_below_prev = 0;
+            let virt_lines_prev =
+                window.virt_lines(lnum - 1, lnum, Some(&mut virt_below_prev), None, true);
+            let diff_fill_prev = diff_check_fill(window, LineNr::new(lnum - 1));
+            reset_virt += virt_lines_prev + diff_fill_prev - virt_below_prev;
+        }
+        let filler_virtnum = if reset { -reset_virt } else { last.virtnum }
+            - ::core::ffi::c_int::from(self.filler_todo > 0);
+        let virtnum = if self.filler_todo > 0 {
+            filler_virtnum
+        } else {
+            self.row - self.startrow - self.filler_lines
+        };
+        // `v:relnum` is only set on the first row, the first non-filler row
+        // and the first filler row belonging to the line.
+        let relnum = if virtnum == -reset_virt - 1 || virtnum == 0 {
             get_cursor_rel_lnum(window, LineNr::new(lnum)).abs()
         } else {
             -1
+        };
+        window.edit().w_stc_virtnum = StcVirtnum {
+            tick,
+            lnum: LineNr::new(lnum),
+            virtnum: filler_virtnum,
         };
 
         if window.w_statuscol_line_count() != window.w_nrwidth_line_count() {
@@ -550,11 +583,11 @@ impl WinLineVars {
             // with the largest line number there can be, and widen before
             // anything is drawn.
             window.set_w_statuscol_line_count(window.w_nrwidth_line_count());
-            set_vim_var_nr(Vv::Virtnum, 0);
             let width = build_statuscol_str(
                 window,
                 window.w_nrwidth_line_count(),
                 window.w_nrwidth_line_count(),
+                0,
                 stc,
                 &self.sign_attrs,
             )
@@ -567,6 +600,7 @@ impl WinLineVars {
                     // Only the columns were being redrawn; the text has to
                     // move too now.
                     window.set_w_redr_statuscol(true);
+                    window.edit().w_stc_virtnum.lnum = LineNr::ZERO;
                     return;
                 }
                 stc.width += addwidth;
@@ -574,11 +608,11 @@ impl WinLineVars {
             }
         }
 
-        set_vim_var_nr(Vv::Virtnum, VarNumber::from(virtnum));
         let built = build_statuscol_str(
             window,
             LineNr::new(lnum),
             LineNr::new(relnum),
+            virtnum,
             stc,
             &self.sign_attrs,
         );
@@ -599,6 +633,7 @@ impl WinLineVars {
                 window.set_w_nrwidth_width(window.w_nrwidth());
             }
             window.set_w_redr_statuscol(true);
+            window.edit().w_stc_virtnum.lnum = LineNr::ZERO;
             return;
         }
 

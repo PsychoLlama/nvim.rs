@@ -227,27 +227,6 @@ impl Win {
     fn drag_sep_line(self, count: c_int) {
         win_drag_vsep_line(self, count);
     }
-
-    /// The click definitions drawn for this window's status line, winbar and
-    /// `'statuscolumn'`, with the number of columns each covers.
-    fn status_click_defs(self) -> (Option<ClickDefs>, c_int) {
-        let defs = &self.read().w_click_defs.status.cells;
-        let len = c_int::try_from(defs.len()).unwrap_or(c_int::MAX);
-        ((!defs.is_empty()).then_some(ClickDefs::Status(self)), len)
-    }
-
-    fn winbar_click_defs(self) -> Option<ClickDefs> {
-        (!self.read().w_click_defs.winbar.cells.is_empty()).then_some(ClickDefs::Winbar(self))
-    }
-
-    fn statuscol_click_defs(self) -> (Option<ClickDefs>, c_int) {
-        let defs = &self.read().w_click_defs.statuscol.cells;
-        let len = c_int::try_from(defs.len()).unwrap_or(c_int::MAX);
-        (
-            (!defs.is_empty()).then_some(ClickDefs::Statuscol(self)),
-            len,
-        )
-    }
 }
 
 /// Which `%@Func@` click definitions a click is read from: one entry per
@@ -259,7 +238,8 @@ pub(crate) enum ClickDefs {
     Tabline,
     Status(Win),
     Winbar(Win),
-    Statuscol(Win),
+    /// The `'statuscolumn'` row drawn with this `v:lnum` and `v:virtnum`.
+    Statuscol(Win, c_int, c_int),
 }
 
 impl ClickDefs {
@@ -274,8 +254,20 @@ impl ClickDefs {
             Self::Tabline => TAB_PAGE_CLICK_DEFS.with(f),
             Self::Status(win) => f(&win.read().w_click_defs.status),
             Self::Winbar(win) => f(&win.read().w_click_defs.winbar),
-            Self::Statuscol(win) => f(&win.read().w_click_defs.statuscol),
+            Self::Statuscol(win, lnum, virtnum) => {
+                let none = ClickLine::default();
+                let read = win.read();
+                let line = read.w_click_defs.statuscol.get(&(lnum, virtnum));
+                let out = f(line.unwrap_or(&none));
+                drop(read);
+                out
+            }
         }
+    }
+
+    /// Whether the definitions cover screen column `col`.
+    fn covers(self, col: c_int) -> bool {
+        usize::try_from(col).is_ok_and(|col| self.with_line(|line| col < line.cells.len()))
     }
 
     /// The definition recorded for screen column `col`. A column past the

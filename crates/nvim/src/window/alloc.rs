@@ -208,6 +208,7 @@ fn zeroed_window() -> Win {
             w_redr_status: false,
             w_redr_border: false,
             w_redr_statuscol: false,
+            w_stc_virtnum: crate::statusline::defs::StcVirtnum::default(),
             w_display_tick: 0,
             w_stl_cursor: ZERO_POS,
             w_stl_virtcol: ColNr::ZERO,

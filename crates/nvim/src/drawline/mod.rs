@@ -23,7 +23,6 @@ use crate::drawscreen::{
     compute_foldcolumn, conceal_cursor_line, conceal_cursor_reveals_line, number_width,
     win_draw_end,
 };
-use crate::eval::vars::set_vim_var_nr;
 use crate::fold::FoldInfo;
 use crate::fold::{FOLD_TEXT_LEN, FoldText, VIRTTEXT_EMPTY, get_foldtext};
 use crate::global_cell::GlobalCell;
@@ -81,7 +80,7 @@ use crate::statusline::{SIGN_SHOW_MAX, build_statuscol_str};
 use crate::syntax::{SynFlags, syn_get_sub_char, syntax_present};
 use crate::terminal::{TERM_ATTRS_MAX, terminal_get_line_attributes};
 use crate::types::NS;
-use crate::types::{ColNr, DiffLine, LineNr, Pos, ScreenAttr, ScreenChar, VarNumber};
+use crate::types::{ColNr, DiffLine, LineNr, Pos, ScreenAttr, ScreenChar};
 use crate::ui::ui_rgb_attached;
 use crate::winlayer::Win;
 use core::mem::ManuallyDrop;
@@ -161,6 +160,8 @@ pub fn win_line(
         n_virt_below: 0,
         filler_lines: 0,
         filler_todo: 0,
+        virt_below_skip: 0,
+        filler_lines_skip: 0,
         sign_attrs: [SignTextAttrs {
             text: [0; 2],
             hl_id: 0,

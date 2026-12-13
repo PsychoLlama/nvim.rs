@@ -92,12 +92,20 @@ fn fpos_of_mouse(mpos: &mut Pos, any_window: bool) -> (c_int, Option<Win>) {
         return (IN_UNKNOWN, None);
     };
     let (winrow, wincol) = (pos.row, pos.col);
+    // Columns outside the view are the vertical separator or a float border.
+    let in_view_col = wincol >= 0 && wincol < win.w_view_width();
 
     // Compute the position in the buffer line from the position on the screen.
     let (lnum, below_buffer) = comp_pos(win, &mut pos.row, &mut pos.col);
     mpos.lnum = lnum;
 
-    let flag = if !below_buffer && !win.statuscolumn_empty() && win.in_statuscolumn(wincol) {
+    let flag = if !below_buffer
+        && in_view_col
+        && winrow >= 0
+        && winrow < win.w_view_height()
+        && !win.statuscolumn_empty()
+        && win.in_statuscolumn(wincol)
+    {
         MOUSE_STATUSCOL
     } else if winrow >= win.w_view_height() + win.w_status_height() {
         // Below the window (winpos and height may change in win_enter()!);
@@ -109,7 +117,7 @@ fn fpos_of_mouse(mpos: &mut Pos, any_window: bool) -> (c_int, Option<Win>) {
         }
     } else if winrow >= win.w_view_height() {
         IN_STATUS_LINE // In window status line
-    } else if winrow < 0 && winrow + win.w_winbar_height() >= 0 {
+    } else if in_view_col && winrow < 0 && winrow + win.w_winbar_height() >= 0 {
         MOUSE_WINBAR // In winbar
     } else if wincol >= win.w_view_width() {
         IN_SEP_LINE // In vertical separator line

@@ -343,29 +343,27 @@ pub(crate) fn fillchar_status_of(win: Win) -> (Hlf, ScreenChar) {
     }
 }
 
-/// Build the `'statuscolumn'` string for line `lnum`.
+/// Build the `'statuscolumn'` string for row `virtnum` of line `lnum`.
 ///
 /// `relnum` of -1 means the caller has already set `v:lnum`/`v:relnum` and
-/// only wants the text -- which is also what keeps the click definitions
-/// from being rebuilt for every line of the window. `stcp` is this line's
-/// status-column state, whose `fold_vcol` the expansion writes, and `signs`
-/// the line's signs. The answer's `hl` is the highlight runs over its text.
+/// only wants the text. `stcp` is this line's status-column state, whose
+/// `fold_vcol` the expansion writes, and `signs` the line's signs. The
+/// answer's `hl` is the highlight runs over its text. A row with click items
+/// files its click definitions under `lnum` and `virtnum`.
 pub(crate) fn build_statuscol_str(
     window: Win,
     lnum: LineNr,
     relnum: LineNr,
+    virtnum: c_int,
     stcp: &mut StatusCol,
     signs: &[SignTextAttrs],
 ) -> StlOutput {
     let win = window;
-    // Only update the click definitions once per window per redraw, and not
-    // at all while the column is empty -- it is redrawn again once it is not.
-    let fillclick = relnum >= LineNr::ZERO && stcp.width > 0 && lnum == win.w_topline();
-
     if relnum >= LineNr::ZERO {
         set_vim_var_nr(Vv::Lnum, i64::from(lnum));
         set_vim_var_nr(Vv::Relnum, i64::from(relnum));
     }
+    set_vim_var_nr(Vv::Virtnum, i64::from(virtnum));
 
     let job = StlJob {
         win,
@@ -375,7 +373,7 @@ pub(crate) fn build_statuscol_str(
         maxwidth: stcp.width,
         room: MAXPATHL as usize,
         want_hl: true,
-        want_clicks: fillclick,
+        want_clicks: true,
         stc: Some(StcLine {
             foldinfo: stcp.foldinfo,
             lnum: stcp.lnum,
@@ -390,12 +388,18 @@ pub(crate) fn build_statuscol_str(
         stcp.fold_vcol = fold_vcol;
     }
 
-    if fillclick {
-        let defs = &mut win.edit().w_click_defs.statuscol;
+    if !built.clicks.is_empty() {
+        let mut edit = win.edit();
+        let defs = edit
+            .w_click_defs
+            .statuscol
+            .entry((lnum.get(), virtnum))
+            .or_default();
         clear_click_defs(defs);
         reserve_click_defs(defs, built.width);
         let recs = core::mem::take(&mut built.clicks);
         fill_click_defs(defs, recs, &built.text, built.width, false);
+        drop(edit);
     }
     built
 }

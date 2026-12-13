@@ -196,12 +196,14 @@ fn classify(pos: MousePos, win: Win) -> bool {
             && pos.col >= win.w_width()
             && pos.col - win.w_width() == 0,
     );
-    ON_WINBAR.set(pos.row < 0 && pos.row + win.w_winbar_height() >= 0);
+    // Columns outside the view are e.g. the vertical separator or a float
+    // border.
+    let in_view_col = pos.col >= 0 && pos.col < win.w_view_width();
+    ON_WINBAR.set(in_view_col && pos.row < 0 && pos.row + win.w_winbar_height() >= 0);
     ON_STATUSCOL.set(
-        !below_window
-            && !ON_STATUS_LINE.get()
-            && !ON_SEP_LINE.get()
-            && !ON_WINBAR.get()
+        in_view_col
+            && pos.row >= 0
+            && pos.row < win.w_view_height()
             && !win.statuscolumn_empty()
             && in_statuscolumn(pos, win),
     );
