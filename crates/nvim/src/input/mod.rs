@@ -138,7 +138,7 @@ pub const RM_SCRIPT: u8 = 2;
 pub const RM_ABBR: u8 = 4;
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct GotcharsState {
-    pub buf: [uint8_t; 67],
+    pub buf: [uint8_t; crate::mbyte::MB_MAXBYTES * 3 + 4],
     /// The byte before this one: inside a key escape, its second byte.
     pub prev_byte: u8,
     pub buflen: size_t,

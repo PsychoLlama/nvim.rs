@@ -68,10 +68,10 @@ pub const MB_MAXCHAR: usize = 6;
 /// reader keeps after a base character.
 pub const MAX_MCO: i32 = 6;
 
-/// The most bytes a character and the composing characters kept with it
-/// take: a base character of up to three bytes and [`MAX_MCO`] marks of
-/// up to three.
-pub const MB_MAXBYTES: usize = 21;
+/// The most bytes the character of one screen cell takes: a character of
+/// up to six bytes and [`MAX_MCO`] composing characters of up to four
+/// (vim 9.2.1147: marks in the higher planes are four bytes).
+pub const MB_MAXBYTES: usize = 30;
 
 /// A codepoint and the bytes it occupies, as the strict decoder reports
 /// them: a negative `value` (with a `len` of one) is a byte that is not a

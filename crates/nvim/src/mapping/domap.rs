@@ -25,7 +25,10 @@ use core::ffi::c_int;
 /// keyword characters or all non-keyword ones -- `#i` for `#include` is the
 /// point of the rule -- and it may never contain white space.
 fn abbrev_lhs_ok(lhs: &MapStr) -> bool {
-    let bytes = lhs.as_bytes();
+    // The characters are those of the unescaped keys: an escaped 0x80 byte
+    // inside a character is not three characters (vim 9.2.0629, 9.2.0645).
+    let unescaped = unescape_k_special(lhs.as_bytes());
+    let bytes = unescaped.as_slice();
     // Whether the character starting at `at` is a keyword character.
     let is_word = |at: usize| c_int::from(is_word_at(&bytes[at..], Buf::current()));
 
@@ -46,7 +49,9 @@ fn abbrev_lhs_ok(lhs: &MapStr) -> bool {
         return false;
     }
     // An abbreviation cannot contain white space.
-    !bytes.iter().any(|&byte| ascii_iswhite(c_int::from(byte)))
+    !lhs.as_bytes()
+        .iter()
+        .any(|&byte| ascii_iswhite(c_int::from(byte)))
 }
 
 /// Whether a *global* mapping already claims exactly these keys in any of
