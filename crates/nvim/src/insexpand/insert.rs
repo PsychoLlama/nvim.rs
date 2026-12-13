@@ -42,6 +42,7 @@ pub(crate) fn untyped_part(text: &[u8]) -> &[u8] {
 pub(crate) fn ins_compl_longest_insert(prefix: &[u8]) {
     ins_compl_delete(false);
     ins_compl_insert_text(untyped_part(prefix));
+    COMPL_LONGEST_END_COL.set(Win::current().cursor().col());
     ins_redraw(false);
 }
 

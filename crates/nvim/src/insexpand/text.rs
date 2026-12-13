@@ -231,14 +231,17 @@ pub(crate) fn find_common_prefix(curbuf_only: bool) -> Option<(XString, usize)> 
     for compl in matches_from(first_match()) {
         let leader = get_leader_for_startcol(compl, true);
 
-        // Apply 'smartcase' behavior during normal mode.
-        if ctrl_x_mode_normal() && !p_inf() && !leader.is_unset() && !leader.with_bytes(ignorecase)
+        // Apply 'smartcase', judging case from the original text.
+        if ctrl_x_mode_normal()
+            && !p_inf()
+            && !compl_orig_text().is_unset()
+            && !compl_orig_text().with_bytes(ignorecase)
         {
             compl.update(|m| m.flags &= !CP_ICASE);
         }
 
         let displayed =
-            !compl.is_original() && (leader.is_unset() || ins_compl_equal(compl, leader));
+            !compl.is_original() && (leader.is_unset() || ins_compl_equal_sc(compl, leader));
         if !displayed {
             continue;
         }

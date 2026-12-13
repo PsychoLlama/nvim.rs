@@ -504,6 +504,38 @@ pub(crate) fn ins_compl_equal(m: MatchId, leader: ComplStr) -> bool {
     leader.with_bytes(|leader| m.with(|item| starts_with_leader(item, leader)))
 }
 
+/// [`ins_compl_equal`], but ignoring case in the part of the leader that
+/// 'longest' inserted, so CTRL-N and CTRL-P filter the same way.
+pub(crate) fn ins_compl_equal_sc(m: MatchId, leader: ComplStr) -> bool {
+    let typed = usize::try_from(COMPL_LENGTH.get()).unwrap_or(0);
+    let (col, longest_end_col) = (COMPL_COL.get(), COMPL_LONGEST_END_COL.get());
+    let longest_end = if COMPL_GET_LONGEST.get() && longest_end_col > col {
+        usize::try_from(longest_end_col - col).unwrap_or(0)
+    } else {
+        typed
+    };
+    leader.with_bytes(|leader| {
+        m.with(|item| {
+            if item.flags & (CP_EQUAL | CP_ICASE) != 0 || longest_end <= typed {
+                return starts_with_leader(item, leader);
+            }
+            // Byte by byte, as upstream's `TOLOWER_LOC`: only ASCII folds.
+            item.text.len() >= leader.len()
+                && leader
+                    .iter()
+                    .zip(item.text.iter())
+                    .enumerate()
+                    .all(|(i, (&l, &t))| {
+                        if (typed..longest_end).contains(&i) {
+                            l.eq_ignore_ascii_case(&t)
+                        } else {
+                            l == t
+                        }
+                    })
+        })
+    })
+}
+
 /// C's `strncmp(text, leader, len) == 0` (`strncasecmp` under `CP_ICASE`)
 /// over the whole of `leader`.
 fn starts_with_leader(item: &ComplItem, leader: &[u8]) -> bool {
@@ -665,6 +697,7 @@ pub fn ins_compl_clear() {
     COMPL_MATCHES.set(0);
     COMPL_SELECTED_ITEM.set(-1);
     COMPL_INS_END_COL.set(ColNr::ZERO);
+    COMPL_LONGEST_END_COL.set(ColNr::ZERO);
     COMPL_CURR_WIN.set(None);
     COMPL_CURR_BUF.set(None);
     compl_pattern().clear();

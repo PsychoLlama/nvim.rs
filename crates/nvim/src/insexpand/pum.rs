@@ -344,11 +344,13 @@ pub(crate) fn ins_compl_build_pum() -> Option<c_int> {
 
         let leader = get_leader_for_startcol(comp, true);
 
-        // Apply 'smartcase' behaviour during normal mode.
+        // Apply 'smartcase': judge case from the original text, not the
+        // leader, which 'longest' may fill with uppercase the user never
+        // typed.
         if ctrl_x_mode_normal()
             && !p_inf()
-            && !leader.is_unset()
-            && !leader.with_bytes(ignorecase)
+            && !compl_orig_text().is_unset()
+            && !compl_orig_text().with_bytes(ignorecase)
             && !cot_fuzzy()
         {
             comp.update(|m| m.flags &= !CP_ICASE);
@@ -356,7 +358,7 @@ pub(crate) fn ins_compl_build_pum() -> Option<c_int> {
 
         let displayed = !comp.is_original()
             && (leader.is_unset()
-                || ins_compl_equal(comp, leader)
+                || ins_compl_equal_sc(comp, leader)
                 || (cot_fuzzy() && comp.with(|m| m.score) != FUZZY_SCORE_NONE));
         if displayed {
             // Limit the number of items from each source where

@@ -780,6 +780,8 @@ state_record! {
     COMPL_COL: ColNr = ColNr::ZERO;
     /// Where the inserted completion text ends.
     COMPL_INS_END_COL: ColNr = ColNr::ZERO;
+    /// Where the text 'longest' inserted ends.
+    COMPL_LONGEST_END_COL: ColNr = ColNr::ZERO;
     /// See [`compl_orig_text`].
     COMPL_ORIG_TEXT: ApiString = ApiString::NULL;
     /// See [`ComplOrigExtmarks`].
