@@ -51,6 +51,7 @@ use crate::drawscreen::redraw_buf_line_later;
 use crate::eval::typval::DictRef;
 use crate::eval::vars::globvar_dict;
 use crate::eval::{get_v_event, restore_v_event};
+use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
 use crate::highlight::{HlAttrFlags, hl_combine_attr, hl_get_term_attr};
 use crate::highlight::{HlAttrs, RgbValue};
 use crate::highlight_group::name_to_color;
@@ -407,6 +408,11 @@ pub(crate) fn terminal_close(term: Term, status: c_int) {
 
     if only_destroy {
         return;
+    }
+    // The job may have changed files on disk, as `:!cmd` may (ac167f943a).
+    if status >= 0 {
+        DID_CHECK_TIMESTAMPS.set(false);
+        NEED_CHECK_TIMESTAMPS.set(true);
     }
     let Some(buf) = buf else { return };
     if is_autocmd_blocked() {
