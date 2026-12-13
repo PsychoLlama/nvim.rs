@@ -11,6 +11,7 @@ use core::ffi::CStr;
 use core::mem;
 
 use crate::channel::defs::{CallbackReader, Channel};
+use crate::channel::{ChannelPart, ChannelStream, channel_close};
 use crate::eval::callback_call;
 use crate::eval::encode::encode_list_write;
 use crate::eval::typval::TV_INITIAL_VALUE;
@@ -57,7 +58,7 @@ pub(crate) fn on_channel_output(id: uint64_t, stderr: bool, bytes: &[u8], eof: b
     // One step for the bytes and the scheduling, which run no user code.
     // The terminal is told afterwards; scheduling first changes nothing it
     // sees, since the event only runs from the channel's queue.
-    let term = with_channel(id, |channel| {
+    let seen = with_channel(id, |channel| {
         let reader = reader_of(channel, stderr);
         if eof {
             reader.eof = true;
@@ -66,12 +67,22 @@ pub(crate) fn on_channel_output(id: uint64_t, stderr: bool, bytes: &[u8], eof: b
             reader.buffer.extend_from_slice(bytes);
             schedule_in(channel);
         }
-        channel.term
+        let socket = matches!(*channel.stream(), ChannelStream::Socket(_));
+        (channel.term, socket)
     });
+    let Some((term, socket)) = seen else {
+        return bytes.len();
+    };
     // It re-enters the channel (its replies to the child), so nothing of the
     // channel is borrowed meanwhile.
-    if let Some(Some(term)) = term {
+    if let Some(term) = term {
         terminal_receive(term, bytes);
+    }
+    if eof && socket {
+        // The peer stopped sending (half-close is not supported): close the
+        // channel, as an RPC one is. Other streams stay open on read-side
+        // EOF: a job may still read its stdin, stdio's stdout is writable.
+        let _ = channel_close(id, ChannelPart::All);
     }
     bytes.len()
 }
