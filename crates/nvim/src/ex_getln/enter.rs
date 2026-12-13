@@ -43,8 +43,12 @@ impl CommandLineState {
 }
 
 /// C's `showmatches(&s->xpc, …)`.
-pub(crate) fn show_matches(display_wildmenu: bool, display_list: bool, noselect: bool) -> Expanded {
-    Cc::current().with_completion(|xpc| showmatches(xpc, display_wildmenu, display_list, noselect))
+pub(crate) fn show_matches(
+    display_wildmenu: bool,
+    display_list: bool,
+    wim_flags: OptWimFlags,
+) -> Expanded {
+    Cc::current().with_completion(|xpc| showmatches(xpc, display_wildmenu, display_list, wim_flags))
 }
 
 /// C's `expand_one(&s->xpc, NULL, NULL, options, mode)`.

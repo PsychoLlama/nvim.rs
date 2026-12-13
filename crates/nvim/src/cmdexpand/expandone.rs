@@ -181,7 +181,7 @@ pub(crate) fn nextwild(
 
     if let Some(text) = &p
         && !GOT_INT.get()
-        && !options.has(WildOpts::NOSELECT)
+        && !options.has(WildOpts::NOSELECT | WildOpts::NOINSERT)
     {
         // Replace what was typed with the match, the cursor moving with it.
         // A packed tag match is inserted only as far as its name.
@@ -203,7 +203,10 @@ pub(crate) fn nextwild(
 
     if expand.match_count() <= 0 && p.is_none() {
         beep_flush();
-    } else if expand.match_count() == 1 && !options.has(WildOpts::NOSELECT) && !wild_navigate {
+    } else if expand.match_count() == 1
+        && !options.has(WildOpts::NOSELECT | WildOpts::NOINSERT)
+        && !wild_navigate
+    {
         // Only one match: free the expanded pattern again.
         expand_one(expand, None, None, WildOpts::NONE, WildMode::Free);
     }

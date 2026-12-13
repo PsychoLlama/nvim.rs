@@ -63,7 +63,7 @@ pub(crate) fn cmdline_pum_create(
     expand: &Expand,
     matches: Option<Vec<XString>>,
     showtail: bool,
-    noselect: bool,
+    cmdline_unchanged: bool,
 ) {
     let list = matches.as_deref().unwrap_or(expand.matches());
     // Add all the completion matches, with what a `customlist` function
@@ -104,7 +104,7 @@ pub(crate) fn cmdline_pum_create(
     let line = ccline.bytes();
     let from = expand.pattern.min(line.len());
     let endpos = if showtail {
-        from + showmatches_gettail(&line[from..], noselect)
+        from + showmatches_gettail(&line[from..], cmdline_unchanged)
     } else {
         from
     };

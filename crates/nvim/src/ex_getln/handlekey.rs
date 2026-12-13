@@ -432,7 +432,7 @@ fn key_escape(s: &mut CommandLineState) -> Step {
 /// CTRL-D: list the completion matches, or insert a plain ^D when there are
 /// none to list.
 fn key_list_matches() -> Option<Step> {
-    if show_matches(false, true, wim_has(0, OPT_WIM_FLAG_NOSELECT)) == Expanded::Nothing {
+    if show_matches(false, true, wim_menu_flags(0)) == Expanded::Nothing {
         return None; // use ^D as a normal character instead
     }
     redrawcmd();

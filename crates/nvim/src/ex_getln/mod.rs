@@ -99,7 +99,8 @@ use crate::option::{
 use crate::option::{is_wildcharm, wildchar};
 use crate::options::{
     OPT_BO_FLAG_ERROR, OPT_BO_FLAG_WILDMODE, OPT_INCCOMMAND, OPT_WIM_FLAG_FULL,
-    OPT_WIM_FLAG_LASTUSED, OPT_WIM_FLAG_LIST, OPT_WIM_FLAG_LONGEST, OPT_WIM_FLAG_NOSELECT,
+    OPT_WIM_FLAG_LASTUSED, OPT_WIM_FLAG_LIST, OPT_WIM_FLAG_LONGEST, OPT_WIM_FLAG_NOINSERT,
+    OPT_WIM_FLAG_NOSELECT, OptWimFlags,
 };
 use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;

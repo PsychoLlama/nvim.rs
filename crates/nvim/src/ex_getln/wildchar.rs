@@ -12,7 +12,7 @@ use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::{WildMode, WildOpts};
 use crate::cstr;
 use crate::keycodes::SpecialKey;
-use crate::options::OptWimFlags;
+
 use crate::types::Failed;
 
 /// Whether stage `idx` of `'wildmode'` carries `flag` (a `kOptWimFlag*`).
@@ -24,6 +24,16 @@ pub(crate) fn wim_has(idx: ::core::ffi::c_int, flag: OptWimFlags) -> bool {
     OptWimFlags::from(WIM_FLAGS.get()[usize::try_from(idx).unwrap_or(usize::MAX)]) & flag != 0
 }
 
+/// Stage `idx`'s `'wildmode'` flags as the menu reads them: none without
+/// 'wildmenu'.
+pub(crate) fn wim_menu_flags(idx: ::core::ffi::c_int) -> OptWimFlags {
+    if p_wmnu() {
+        OptWimFlags::from(WIM_FLAGS.get()[usize::try_from(idx).unwrap_or(usize::MAX)])
+    } else {
+        0
+    }
+}
+
 /// One `'wildchar'` press: run the current `'wildmode'` stage.
 pub(crate) fn command_line_wildchar_complete(s: &mut CommandLineState) -> KeyOutcome {
     let cc = Cc::current();
@@ -31,6 +41,7 @@ pub(crate) fn command_line_wildchar_complete(s: &mut CommandLineState) -> KeyOut
     let mut options = WildOpts::NO_BEEP;
     let redraw_if_menu_empty = s.c == SpecialKey::Wild;
     let wim_noselect = p_wmnu() && wim_has(0, OPT_WIM_FLAG_NOSELECT);
+    let wim_noinsert = p_wmnu() && wim_has(0, OPT_WIM_FLAG_NOINSERT);
 
     if wim_has(s.wim_index, OPT_WIM_FLAG_LASTUSED) {
         options |= WildOpts::BUFLASTUSED;
@@ -40,7 +51,7 @@ pub(crate) fn command_line_wildchar_complete(s: &mut CommandLineState) -> KeyOut
         // Typed 'wildchar' at least twice. If "list" is present, list the
         // matches unless they are already listed.
         if match_count() > 1 && !s.did_wild_list && wim_has(s.wim_index, OPT_WIM_FLAG_LIST) {
-            show_matches(false, true, wim_noselect);
+            show_matches(false, true, wim_menu_flags(s.wim_index));
             redrawcmd();
             s.did_wild_list = true;
         }
@@ -73,8 +84,13 @@ pub(crate) fn command_line_wildchar_complete(s: &mut CommandLineState) -> KeyOut
         if wim_longest {
             res = s.next_wild(WildMode::Longest, options);
         } else {
-            if wim_noselect || wim_list {
+            // "list" alone only lists; with "full" in the same stage the
+            // first match is completed as well.
+            if wim_noselect || (wim_list && !wim_full) {
                 options |= WildOpts::NOSELECT;
+            }
+            if wim_noinsert {
+                options |= WildOpts::NOINSERT;
             }
             res = s.next_wild(WildMode::ExpandKeep, options);
         }
@@ -93,32 +109,43 @@ pub(crate) fn command_line_wildchar_complete(s: &mut CommandLineState) -> KeyOut
         }
 
         // Display the matches.
-        if res && match_count() > if wim_noselect { 0 } else { 1 } {
+        if res && match_count() > if wim_noselect || wim_noinsert { 0 } else { 1 } {
             if wim_longest {
                 let found_longest_prefix = cc.cmdpos() != cmdpos_before;
-                if wim_list || (p_wmnu() && wim_full) {
-                    show_matches(p_wmnu(), wim_list, true);
+                let show_menu = p_wmnu() && (wim_full || wim_noselect || wim_noinsert);
+                if wim_list || show_menu {
+                    show_matches(show_menu, wim_list, OPT_WIM_FLAG_NOSELECT);
                 } else if !found_longest_prefix {
                     // Nothing was inserted, so look at what the *next*
                     // 'wildmode' stage asks for and do that now.
                     let wim_list_next = wim_has(1, OPT_WIM_FLAG_LIST);
                     let wim_full_next = wim_has(1, OPT_WIM_FLAG_FULL);
                     let wim_noselect_next = wim_has(1, OPT_WIM_FLAG_NOSELECT);
-                    if wim_list_next || (p_wmnu() && (wim_full_next || wim_noselect_next)) {
-                        if wim_full_next && !wim_noselect_next {
+                    let wim_noinsert_next = wim_has(1, OPT_WIM_FLAG_NOINSERT);
+                    if wim_list_next
+                        || (p_wmnu() && (wim_full_next || wim_noselect_next || wim_noinsert_next))
+                    {
+                        if wim_full_next && !wim_noselect_next && !wim_noinsert_next {
                             s.next_wild(WildMode::Next, options);
                         } else {
-                            show_matches(p_wmnu(), wim_list_next, wim_noselect_next);
+                            show_matches(
+                                p_wmnu() && (wim_noselect_next || wim_noinsert_next),
+                                wim_list_next,
+                                wim_menu_flags(1),
+                            );
                         }
                         if wim_list_next {
                             s.did_wild_list = true;
                         }
                     }
                 }
-            } else if wim_list || (p_wmnu() && (wim_full || wim_noselect)) {
-                show_matches(p_wmnu(), wim_list, wim_noselect);
             } else {
-                vim_beep(OPT_BO_FLAG_WILDMODE);
+                let show_menu = p_wmnu() && (wim_full || wim_noselect || wim_noinsert);
+                if wim_list || show_menu {
+                    show_matches(show_menu, wim_list, wim_menu_flags(0));
+                } else {
+                    vim_beep(OPT_BO_FLAG_WILDMODE);
+                }
             }
 
             redrawcmd();
@@ -147,16 +174,13 @@ pub(crate) fn command_line_wildchar_complete(s: &mut CommandLineState) -> KeyOut
 
 /// The `'wildmode'` words, in the order `check_opt_wim` tests them.  Keep in
 /// sync with `OPT_WIM_VALUES`.
-///
-/// BRINGUP-STUB(v): "noinsert" (vim-patch 9.2.0417, upstream c79d5f5028)
-/// is in the option's schema but its completion behaviour is not ported, so
-/// the word is refused (E474) rather than accepted and ignored.
-const WIM_WORDS: [(&[u8], OptWimFlags); 5] = [
+const WIM_WORDS: [(&[u8], OptWimFlags); 6] = [
     (b"longest", OPT_WIM_FLAG_LONGEST),
     (b"full", OPT_WIM_FLAG_FULL),
     (b"list", OPT_WIM_FLAG_LIST),
     (b"lastused", OPT_WIM_FLAG_LASTUSED),
     (b"noselect", OPT_WIM_FLAG_NOSELECT),
+    (b"noinsert", OPT_WIM_FLAG_NOINSERT),
 ];
 
 /// Read a `'wildmode'` value into the flags of its (at most four) stages.

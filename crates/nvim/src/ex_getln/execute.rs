@@ -452,11 +452,8 @@ fn select_last_match(s: &mut CommandLineState) -> Step {
         && ((!s.did_wild_list && wim_has(s.wim_index, OPT_WIM_FLAG_LIST)) || p_wmnu())
     {
         // Trigger the popup menu when wildoptions=pum.
-        show_matches(
-            p_wmnu(),
-            wim_has(s.wim_index, OPT_WIM_FLAG_LIST),
-            wim_has(0, OPT_WIM_FLAG_NOSELECT),
-        );
+        let list = wim_has(s.wim_index, OPT_WIM_FLAG_LIST);
+        show_matches(p_wmnu() && !list, list, wim_menu_flags(0));
     }
     s.next_wild(WildMode::Prev, WildOpts::NONE);
     s.next_wild(WildMode::Prev, WildOpts::NONE);

@@ -147,6 +147,9 @@ crate::flag_set! {
     const MAY_EXPAND_PATTERN = 32768;
     /// The completion was asked for by `'wildmode'`'s function trigger.
     const FUNC_TRIGGER = 65536;
+    /// Select the first match in the menu but leave the command line as
+    /// typed: `'wildmode'` "noinsert".
+    const NOINSERT = 131072;
 }
 /// Which of the `:breakadd` family's arguments to offer: upstream's
 /// `EXP_BREAKPT_*`.

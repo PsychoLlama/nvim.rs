@@ -24,6 +24,7 @@ use crate::message::{
     msg_advance, msg_clr_eos, msg_display, msg_display_elided, msg_ext_set_kind, msg_start,
     msg_str, msg_str_hl,
 };
+use crate::options::{OPT_WIM_FLAG_NOINSERT, OPT_WIM_FLAG_NOSELECT, OptWimFlags};
 use crate::os::cshim::gettext;
 use crate::os::fs::dir_exists;
 use crate::path::MAXPATHL;
@@ -132,7 +133,24 @@ pub(crate) fn showmatches_oneline(
     }
 }
 
-/// Display completion matches.
+/// Show the matches in the popup menu, the first one selected unless
+/// `noselect`.
+fn show_pum_matches(
+    expand: &Expand,
+    matches: Option<Vec<XString>>,
+    showtail: bool,
+    noselect: bool,
+    cmdline_unchanged: bool,
+) {
+    cmdline_pum_create(Cc::current(), expand, matches, showtail, cmdline_unchanged);
+    COMPL_SELECTED.set(if noselect { -1 } else { 0 });
+    pum_clear();
+    cmdline_pum_display(true);
+}
+
+/// Display completion matches. `wim_flags` are the `'wildmode'` flags of
+/// the stage asking (0 without 'wildmenu'): "noselect" and "noinsert" leave
+/// the command line as typed.
 ///
 /// Answers `Expanded::Nothing` when the character that triggered expansion
 /// should be inserted as a normal character.
@@ -140,9 +158,12 @@ pub fn showmatches(
     expand: &mut Expand,
     display_wildmenu: bool,
     display_list: bool,
-    noselect: bool,
+    wim_flags: OptWimFlags,
 ) -> Expanded {
     let ccline = Cc::current();
+    let noselect = wim_flags & OPT_WIM_FLAG_NOSELECT != 0;
+    let noinsert = wim_flags & OPT_WIM_FLAG_NOINSERT != 0;
+    let cmdline_unchanged = noselect || noinsert;
     // The matches when nothing was expanded yet: found here, for this
     // listing only.
     let mut found = None;
@@ -164,10 +185,7 @@ pub fn showmatches(
     }
 
     if cmdline_compl_use_pum(display_wildmenu && !display_list) {
-        cmdline_pum_create(Cc::current(), expand, found, showtail, noselect);
-        COMPL_SELECTED.set(if noselect { -1 } else { 0 });
-        pum_clear();
-        cmdline_pum_display(true);
+        show_pum_matches(expand, found, showtail, noselect, cmdline_unchanged);
         return Expanded::Ok;
     }
 
@@ -243,6 +261,16 @@ pub fn showmatches(
         // We redraw the command below the lines that we have just listed.
         // This is a bit tricky, but it saves a lot of screen updating.
         CMDLINE_ROW.set(MSG_ROW.get()); // will put it back later
+    }
+
+    // "list" and "full" in the same 'wildmode' stage: the matches are
+    // listed above and shown in the menu as well.
+    if display_wildmenu && display_list {
+        if cmdline_compl_use_pum(true) {
+            show_pum_matches(expand, found, showtail, noselect, cmdline_unchanged);
+        } else {
+            redraw_wildmenu(expand, matches, if noselect { -1 } else { 0 }, showtail);
+        }
     }
 
     Expanded::Ok
