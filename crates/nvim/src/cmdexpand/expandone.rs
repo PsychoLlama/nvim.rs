@@ -465,6 +465,7 @@ pub fn expand_one(
             cmdline_pum_remove(false);
         }
         expand.matches = None;
+        expand.extras = None;
         expand.orig = None;
     }
     expand.selected = first_selected(options);
@@ -525,6 +526,7 @@ pub fn expand_one(
 /// Clean up an expand structure after use.
 pub fn expand_cleanup(expand: &mut Expand) {
     expand.matches = None;
+    expand.extras = None;
     expand.orig = None;
 }
 

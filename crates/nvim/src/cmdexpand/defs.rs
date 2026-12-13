@@ -269,6 +269,24 @@ impl TryFrom<::core::ffi::c_int> for ExpandContext {
 ///
 /// An empty one is skipped but still counts, which is how a generator keeps
 /// its numbering across an entry it does not want offered.
+/// The popup-menu metadata of one completion match, from a dict a
+/// `customlist` function (or 'findfunc') answered: `abbr` replaces the text
+/// shown, `kind` and `menu` are shown beside it, `info` in the info popup.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct MatchExtra {
+    pub(crate) abbr: Option<XString>,
+    pub(crate) kind: Option<XString>,
+    pub(crate) menu: Option<XString>,
+    pub(crate) info: Option<XString>,
+}
+
+impl MatchExtra {
+    /// Whether the dict said anything beyond the match's text.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.abbr.is_none() && self.kind.is_none() && self.menu.is_none() && self.info.is_none()
+    }
+}
+
 pub type Candidate = ::std::borrow::Cow<'static, ::core::ffi::CStr>;
 
 /// A completion generator: the `idx`th candidate for `expand`, or `None` once
@@ -325,6 +343,10 @@ pub struct Expand {
     /// The matches, kept between `<Tab>` presses: upstream's `xp_files`
     /// and `xp_numfiles`, whose -1 -- "nothing expanded yet" -- is `None`.
     pub matches: Option<Vec<XString>>,
+    /// What a `customlist` function (or 'findfunc') said about each match
+    /// beyond its text, parallel to the last expansion's matches: upstream's
+    /// `xp_files_abbr`/`_kind`/`_menu`/`_info`. `None` when no match had any.
+    pub(crate) extras: Option<Vec<MatchExtra>>,
     /// Whether the last expansion found anything, which upstream's
     /// `xp_files != NULL` answers -- and keeps answering after the matches
     /// are freed, because freeing them does not clear the pointer.
@@ -359,6 +381,7 @@ impl Expand {
             backslash: BackslashEscape::NONE,
             shell: false,
             matches: None,
+            extras: None,
             found_any: false,
             selected: 0,
             orig: None,

@@ -376,12 +376,19 @@ fn pum_restore_window(curwin_save: WinId, curtab_save: TabId, resized: bool) -> 
     }
 
     // Draw the screen before the menu goes back on top of it, with the
-    // status lines enabled again.
+    // status lines enabled again -- and as if no menu were drawn, so the
+    // redraw does not take the menu's own cells for drawn.
     // TODO(bfredl): can simplify, get rid of the flag munging? or at
     // least eliminate the extra redraw before win_enter()?
-    PUM_IS_VISIBLE.set(false);
-    let _ = update_screen();
-    PUM_IS_VISIBLE.set(true);
+    let save_pum_is_drawn = PUM_IS_DRAWN.get();
+    let update_without_pum = || {
+        PUM_IS_VISIBLE.set(false);
+        PUM_IS_DRAWN.set(false);
+        let _ = update_screen();
+        PUM_IS_VISIBLE.set(true);
+        PUM_IS_DRAWN.set(save_pum_is_drawn);
+    };
+    update_without_pum();
 
     if !resized && let Some(saved) = valid_win(curwin_save) {
         let _no_sync = Suppress::undo_sync();
@@ -389,9 +396,7 @@ fn pum_restore_window(curwin_save: WinId, curtab_save: TabId, resized: bool) -> 
     }
 
     // Autocommands may have changed it again.
-    PUM_IS_VISIBLE.set(false);
-    let _ = update_screen();
-    PUM_IS_VISIBLE.set(true);
+    update_without_pum();
     resized
 }
 

@@ -517,9 +517,38 @@ pub(crate) fn get_next_cmdline_completion() {
     // Moved out for the expansion, which can run a user completion function.
     let mut xp = COMPL_XP.take().unwrap_or_default();
     let (expanded, matches) = expand_cmdline(&mut xp, col);
+    // What a `customlist` function said about the matches goes with them.
+    let extras = xp.extras.take();
     COMPL_XP.set(Some(xp));
-    if expanded == Expanded::Ok {
-        ins_compl_add_match_list(&matches, false);
+    if expanded != Expanded::Ok {
+        return;
+    }
+    let mut dir = COMPL_DIRECTION.get();
+    for (i, text) in matches.iter().enumerate() {
+        let mut extra = NO_EXTRA;
+        if let Some(e) = extras.as_ref().and_then(|extras| extras.get(i)) {
+            extra[CPT_ABBR] = e.abbr.clone();
+            extra[CPT_KIND] = e.kind.clone();
+            extra[CPT_MENU] = e.menu.clone();
+            extra[CPT_INFO] = e.info.clone();
+        }
+        let text = text.as_cstr().to_bytes();
+        match ins_compl_add(
+            text,
+            None,
+            extra,
+            None,
+            Some(dir),
+            CP_FAST,
+            false,
+            NO_HL,
+            FUZZY_SCORE_NONE,
+        ) {
+            Added::Refused => break,
+            // If dir was BACKWARD then honor it just once.
+            Added::Linked => dir = FORWARD,
+            Added::Duplicate => {}
+        }
     }
 }
 

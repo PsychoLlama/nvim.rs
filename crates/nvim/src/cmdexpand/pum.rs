@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::charset::{ptr2cells_at, transchar, transchar_byte};
-use crate::cmdexpand::defs::ExpandContext;
+use crate::cmdexpand::defs::{ExpandContext, MatchExtra};
 use crate::cmdexpand::state::{SAVED_STATUS_OPTS, WILD_MENU_SHOWING};
 use crate::cstr;
 use crate::drawscreen::state::CMDLINE_ROW;
@@ -66,22 +66,32 @@ pub(crate) fn cmdline_pum_create(
     noselect: bool,
 ) {
     let list = matches.as_deref().unwrap_or(expand.matches());
-    // Add all the completion matches.
+    // Add all the completion matches, with what a `customlist` function
+    // said about them.
+    let extra = |i: usize| expand.extras.as_ref().and_then(|extras| extras.get(i));
     let rows = list
         .iter()
-        .map(|m| PumItem {
-            // C's SHOW_MATCH(i).
-            pum_text: XString::from_bytes(if showtail {
-                &m[showmatches_gettail(m, false)..]
-            } else {
-                m
-            }),
-            pum_info: None,
-            pum_extra: None,
-            pum_kind: None,
-            pum_cpt_source_idx: 0,
-            pum_user_abbr_hlattr: -1,
-            pum_user_kind_hlattr: -1,
+        .enumerate()
+        .map(|(i, m)| {
+            let extra = extra(i);
+            let field =
+                |pick: fn(&MatchExtra) -> &Option<XString>| extra.and_then(|e| pick(e).clone());
+            PumItem {
+                // The abbreviation, or C's SHOW_MATCH(i).
+                pum_text: field(|e| &e.abbr).unwrap_or_else(|| {
+                    XString::from_bytes(if showtail {
+                        &m[showmatches_gettail(m, false)..]
+                    } else {
+                        m
+                    })
+                }),
+                pum_info: field(|e| &e.info),
+                pum_extra: field(|e| &e.menu),
+                pum_kind: field(|e| &e.kind),
+                pum_cpt_source_idx: 0,
+                pum_user_abbr_hlattr: -1,
+                pum_user_kind_hlattr: -1,
+            }
         })
         .collect();
     CMDLINE_PUM.set(Some(CmdlinePum {

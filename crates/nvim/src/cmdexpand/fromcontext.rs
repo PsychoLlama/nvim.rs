@@ -66,6 +66,9 @@ pub(crate) fn expand_from_context(
     pat: &CStr,
     options: WildOpts,
 ) -> Option<Vec<XString>> {
+    // The metadata describes the last expansion's matches only: a context
+    // that has none must not show the previous one's.
+    expand.extras = None;
     let flags = map_wildopts_to_ewflags(options);
     let fuzzy =
         cmdline_fuzzy_complete(pat.to_bytes()) && cmdline_fuzzy_completion_supported(expand);
@@ -108,8 +111,8 @@ pub(crate) fn expand_from_context(
             return runtime_dir_matches(pat, RTP_ONLY, &dirs);
         }
         ExpandContext::Keymap => return runtime_dir_matches(pat, RTP_ONLY, &[c"keymap"]),
-        ExpandContext::UserList => return expand_user_list(expand),
-        ExpandContext::UserLua => return expand_user_lua(expand),
+        ExpandContext::UserList => return expand_user_list(expand).map(|l| expand.keep_extras(l)),
+        ExpandContext::UserLua => return expand_user_lua(expand).map(|l| expand.keep_extras(l)),
         ExpandContext::Packadd => return packadd_dir_matches(pat),
         ExpandContext::Runtime => return runtime_cmd_matches(pat),
         ExpandContext::PatternInBuf => return expand_pattern_in_buf(pat, expand.search_dir),

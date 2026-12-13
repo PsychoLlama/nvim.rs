@@ -51,7 +51,7 @@ const fn dirs_only(flags: ExpandFlags) -> ExpandFlags {
 /// un-escaped first, which is what [`Expand::backslash`] records — on a
 /// copy, because the caller still owns `pat`.
 pub(crate) fn expand_files_and_dirs(
-    expand: &Expand,
+    expand: &mut Expand,
     pat: &CStr,
     flags: ExpandFlags,
     options: WildOpts,
@@ -96,7 +96,7 @@ pub(crate) fn expand_files_and_dirs(
     };
 
     if expand.context == ExpandContext::Findfunc {
-        return expand_findfunc_matches(pat);
+        return expand_findfunc_matches(pat).map(|list| expand.keep_extras(list));
     }
     flags = match expand.context {
         ExpandContext::Files => flags | ExpandFlags::FILE,

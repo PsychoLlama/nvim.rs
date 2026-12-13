@@ -29,8 +29,9 @@ use crate::winlayer::{Buf, TabPage, Win};
 use core::ffi::CStr;
 use core::ffi::{c_int, c_uint};
 
+use crate::cmdexpand::{UserList, expand_process_user_list};
 use crate::eval::typval::{
-    ListRef, TV_INITIAL_VALUE, callback_free, list_copy, list_find, list_iter, list_len, tv_clear,
+    ListRef, NumBuf, TV_INITIAL_VALUE, callback_free, list_copy, list_find, list_len, tv_clear,
 };
 
 use crate::eval::typval::CopyWalk;
@@ -54,7 +55,7 @@ use crate::options::OPT_FINDFUNC;
 use crate::option::defs::CpoFlag;
 use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, BoolVarValue, CdCause, CdScope, ExArg, Failed, OptInt,
-    ScriptCtx, TypVal, VAR_LIST, VAR_STRING, VAR_UNKNOWN,
+    ScriptCtx, TypVal, VAR_DICT, VAR_LIST, VAR_STRING, VAR_UNKNOWN,
 };
 
 /// Call 'findfunc' with the pattern, and answer the List it returned.
@@ -94,19 +95,17 @@ pub(crate) fn call_findfunc(pat: &[u8], cmdcomplete: BoolVarValue) -> Option<Lis
     retlist
 }
 
-/// Complete a `:find` argument through 'findfunc': the strings in the list
-/// it answers, the rest skipped.
-pub(crate) fn expand_findfunc_matches(pat: &CStr) -> Option<Vec<XString>> {
+/// Complete a `:find` argument through 'findfunc': its list answer, read
+/// like a `customlist` function's.
+pub(crate) fn expand_findfunc_matches(pat: &CStr) -> Option<UserList> {
     let held = call_findfunc(pat.to_bytes(), BOOL_VAR_TRUE)?;
     if list_len(Some(&held.read())) == 0 {
         return None;
     }
-    Some(
-        list_iter(Some(&held.read()))
-            .filter_map(|li| li.li_tv.string_cstr())
-            .map(XString::from_cstr)
-            .collect(),
-    )
+    let list = held.read();
+    let found = expand_process_user_list(Some(&list));
+    drop(list);
+    Some(found)
 }
 
 /// Resolve the `count`'th name 'findfunc' answers for `findarg`.
@@ -126,14 +125,20 @@ pub(crate) fn findfunc_find_file(findarg: &[u8], count: c_int) -> Option<ThinCSt
     } else if count > fname_count {
         let findarg = msg_cstr(&findarg);
         semsg!("E347: No more file \"{findarg}\" found in path");
-    } else if let Some(li) = list_find(held.as_ref().map(ListRef::edit).as_deref_mut(), count - 1)
-        && li.li_tv.v_type() as c_uint == VAR_STRING as c_uint
-    {
-        // The null string, which upstream's `xstrdup` crashed on, reads
-        // as the empty one.
-        return Some(ThinCString::from_cstr(
-            li.li_tv.string_cstr().unwrap_or(c""),
-        ));
+    } else if let Some(li) = list_find(held.as_ref().map(ListRef::edit).as_deref_mut(), count - 1) {
+        // A string (not the null one), or a dict's "word" as a
+        // `customlist` answer gives it.
+        let tv = &li.li_tv;
+        if tv.v_type() as c_uint == VAR_STRING as c_uint {
+            return tv.string_cstr().map(ThinCString::from_cstr);
+        }
+        if tv.v_type() as c_uint == VAR_DICT as c_uint {
+            let mut numbuf = NumBuf::new();
+            let d = tv.dict_ref();
+            return numbuf
+                .dict_string(d.as_deref(), b"word")
+                .map(ThinCString::from_cstr);
+        }
     }
     None
 }

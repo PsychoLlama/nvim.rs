@@ -13,10 +13,10 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::cmdexpand::defs::ExpandContext;
+use crate::cmdexpand::defs::{ExpandContext, MatchExtra};
 use crate::env::getenv_resolved;
 use crate::eval::list::string_tv;
-use crate::eval::typval::list_iter;
+use crate::eval::typval::{NumBuf, list_iter};
 use crate::eval::{call_func_retlist, call_func_retstr};
 use crate::fuzzy::{FUZZY_SCORE_NONE, fuzzy_match_str};
 use crate::lua::executor::nlua_call_user_expand_func;
@@ -26,7 +26,7 @@ use crate::path::{ExpandFlags, expand_wildcards, path_is_absolute, vim_ispathsep
 use crate::regexp::RegMatch;
 use crate::regexp::vim_regexec;
 use crate::runtime::state::CURRENT_SCTX;
-use crate::types::{TypVal, VarNumber};
+use crate::types::{List, TypVal, VAR_DICT, VAR_STRING, VarNumber};
 use core::ffi::CStr;
 use std::collections::HashSet;
 use std::ffi::CString;
@@ -247,22 +247,70 @@ pub(crate) fn expand_user_defined(
     })
 }
 
-/// The strings of a `customlist,` answer, the rest skipped.
-fn user_list_strings(list: &TypVal) -> Vec<XString> {
-    list_iter(list.list_ref().as_deref())
-        .filter_map(|li| li.li_tv.string_cstr())
-        .map(XString::from_cstr)
-        .collect()
+/// The matches of a `customlist,` answer (also 'findfunc''s): each item a
+/// string, or a dict with the match in `word` and its popup-menu metadata
+/// in `abbr`/`kind`/`menu`/`info`. Anything else, a null string and a dict
+/// without `word` are skipped. The metadata is `None` when no dict had any.
+pub(crate) fn expand_process_user_list(list: Option<&List>) -> UserList {
+    let mut numbuf = NumBuf::new();
+    let mut matches = Vec::new();
+    let mut extras = Vec::new();
+    for li in list_iter(list) {
+        let tv = &li.li_tv;
+        let (word, extra) = if tv.v_type() == VAR_STRING {
+            // Skip null strings.
+            let Some(word) = tv.string_cstr() else {
+                continue;
+            };
+            (XString::from_cstr(word), MatchExtra::default())
+        } else if let Some(d) = tv.dict_ref().filter(|_| tv.v_type() == VAR_DICT) {
+            // "word" is required.
+            let Some(word) = numbuf
+                .dict_string(Some(&d), b"word")
+                .map(XString::from_cstr)
+            else {
+                continue;
+            };
+            let mut get = |key: &[u8]| numbuf.dict_string(Some(&d), key).map(XString::from_cstr);
+            let extra = MatchExtra {
+                abbr: get(b"abbr"),
+                kind: get(b"kind"),
+                menu: get(b"menu"),
+                info: get(b"info"),
+            };
+            (word, extra)
+        } else {
+            continue; // Skip other types.
+        };
+        matches.push(word);
+        extras.push(extra);
+    }
+    let extras = extras.iter().any(|e| !e.is_empty()).then_some(extras);
+    UserList { matches, extras }
+}
+
+/// The matches a user's list answer gave, and their popup-menu metadata.
+pub(crate) struct UserList {
+    pub(crate) matches: Vec<XString>,
+    pub(crate) extras: Option<Vec<MatchExtra>>,
+}
+
+impl Expand {
+    /// Keep `list`'s metadata for the menu, answering its matches.
+    pub(crate) fn keep_extras(&mut self, list: UserList) -> Vec<XString> {
+        self.extras = list.extras;
+        list.matches
+    }
 }
 
 /// Expand names with a list returned by a function defined by the user.
-pub(crate) fn expand_user_list(expand: &Expand) -> Option<Vec<XString>> {
+pub(crate) fn expand_user_list(expand: &Expand) -> Option<UserList> {
     let retlist = call_user_expand_func(call_func_retlist, expand)?;
-    Some(user_list_strings(&retlist))
+    Some(expand_process_user_list(retlist.list_ref().as_deref()))
 }
 
 /// Expand names with a Lua completion function.
-pub(crate) fn expand_user_lua(expand: &Expand) -> Option<Vec<XString>> {
+pub(crate) fn expand_user_lua(expand: &Expand) -> Option<UserList> {
     let rettv = nlua_call_user_expand_func(
         expand.luaref,
         &c_string(expand.pattern_text()),
@@ -272,7 +320,7 @@ pub(crate) fn expand_user_lua(expand: &Expand) -> Option<Vec<XString>> {
     if !matches!(rettv, TypVal::List(_)) {
         return None;
     }
-    Some(user_list_strings(&rettv))
+    Some(expand_process_user_list(rettv.list_ref().as_deref()))
 }
 
 /// Expand `file` for all comma-separated directories in `path`, answering

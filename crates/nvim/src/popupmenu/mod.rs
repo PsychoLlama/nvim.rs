@@ -142,7 +142,7 @@ static PUM_ABOVE: GlobalCell<bool> = GlobalCell::new(false);
 /// The menu is wanted on screen.
 static PUM_IS_VISIBLE: GlobalCell<bool> = GlobalCell::new(false);
 /// The menu's grid (or the external UI's menu) is still up.
-static PUM_IS_DRAWN: GlobalCell<bool> = GlobalCell::new(false);
+pub(super) static PUM_IS_DRAWN: GlobalCell<bool> = GlobalCell::new(false);
 /// The UI draws the menu itself; nothing here paints anything.
 static PUM_EXTERNAL: GlobalCell<bool> = GlobalCell::new(false);
 /// The screen was cleared, so the whole grid has to be sent again.
