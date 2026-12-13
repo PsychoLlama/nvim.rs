@@ -370,6 +370,7 @@ fn coalesce_drags(c: Key) -> (c_int, bool, bool) {
 fn ignore_stray_event(is_click: bool, is_drag: bool) -> Option<bool> {
     if is_click {
         GOT_CLICK.set(true);
+        IN_TAB_LINE.set(false);
         return None;
     }
     if !GOT_CLICK.get() {
@@ -543,7 +544,7 @@ fn tab_line_click(
     }
 
     // A click in a tab selects that tab page.
-    if is_click && MOUSE_COL.get() < COLUMNS.get() {
+    if is_click && MOUSE_COL.get() >= 0 && MOUSE_COL.get() < COLUMNS.get() {
         let def = defs.at(MOUSE_COL.get());
         IN_TAB_LINE.set(true);
 

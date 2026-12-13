@@ -54,6 +54,7 @@ use crate::statusline::defs::{ClickLine, StlClickDefinition};
 use crate::statusline::state::TAB_PAGE_CLICK_DEFS;
 use crate::statusline::stl_connected;
 use crate::types::{ColNr, LineNr, Pos, TypVal, VarNumber};
+use crate::ui::state::COLUMNS;
 use crate::ui::{ui_check_mouse, ui_cursor_shape};
 use crate::window::{
     self, find_tabpage, tabpage_move, win_drag_status_line, win_drag_vsep_line, win_enter,
@@ -391,7 +392,9 @@ fn end_of_word(pos: &mut Pos, line: &[u8]) {
 /// Move the current tab to the tab in the same column as the mouse, or to the
 /// end of the tabline if there is no tab there.
 fn move_tab_to_mouse(defs: ClickDefs) {
-    let tabnr = defs.at(MOUSE_COL.get()).tabnr;
+    // A drag may leave the screen.
+    let col = MOUSE_COL.get().min(COLUMNS.get() - 1).max(0);
+    let tabnr = defs.at(col).tabnr;
     // The index is read even where the C would not ask for it, which is a
     // pure walk of the tab page list.
     let current = tab_index(TabPage::current());
