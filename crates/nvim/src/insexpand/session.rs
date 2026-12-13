@@ -583,13 +583,6 @@ pub(crate) fn ins_compl_start() -> Result<(), Failed> {
 /// Do Insert mode completion, called when the character `c` was typed and it
 /// means something for completion; answers `Ok`, or `Err` if something failed.
 pub fn ins_complete(c: Key, enable_pum: bool) -> Result<(), Failed> {
-    // Milliseconds of `'autocompletelinger'` elapsed since collection began.
-    let elapsed_ms = |start: uint64_t| os_hrtime().wrapping_sub(start) / 1_000_000;
-
-    let disable_ac_delay = COMPL_STARTED.get()
-        && ctrl_x_mode_normal()
-        && (c == Key::CTRL_N || c == Key::CTRL_P || c == Key::CTRL_R || ins_compl_pum_key(c));
-
     COMPL_DIRECTION.set(ins_compl_key2dir(c));
     let insert_match = ins_compl_use_match(c);
 
@@ -602,11 +595,6 @@ pub fn ins_complete(c: Key, enable_pum: bool) -> Result<(), Failed> {
         return Err(Failed);
     }
 
-    // Time when match collection starts.
-    let mut compl_start_tv: uint64_t = 0;
-    if COMPL_AUTOCOMPLETE.get() && p_acl() > 0 && !disable_ac_delay {
-        compl_start_tv = os_hrtime();
-    }
     // The identities, taken while both are provably live: the completion
     // below runs user functions and Lua, and only the *identity* survives
     // that (see `COMPL_CURR_WIN`).
@@ -674,32 +662,6 @@ pub fn ins_complete(c: Key, enable_pum: bool) -> Result<(), Failed> {
         // already reported the result.
         let style = IdMsgStyle::default();
         msg_progress(None, c"nvim.completion", c"success", -1, style);
-    }
-
-    // Wait for the autocompletion delay to expire.
-    if COMPL_AUTOCOMPLETE.get()
-        && p_acl() > 0
-        && !disable_ac_delay
-        && !no_matches_found
-        && elapsed_ms(compl_start_tv) < p_acl().cast_unsigned()
-    {
-        setcursor();
-        ui_flush();
-        loop {
-            if char_avail() {
-                if ins_compl_preinsert_effect() && ins_compl_win_active(Win::current()) {
-                    ins_compl_delete(false); // Remove pre-inserted text
-                    COMPL_INS_END_COL.set(COMPL_COL.get());
-                }
-                ins_compl_restart();
-                COMPL_INTERRUPTED.set(true);
-                break;
-            }
-            os_delay(2, true);
-            if elapsed_ms(compl_start_tv) >= p_acl().cast_unsigned() {
-                break;
-            }
-        }
     }
 
     // Show the popup menu, unless we got interrupted.

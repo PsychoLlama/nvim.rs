@@ -106,3 +106,6 @@ pub const KE_EVENT: u8 = 102;
 pub const KE_LUA: u8 = 103;
 pub const KE_COMMAND: u8 = 104;
 pub const KE_WILD: u8 = 108;
+// 109 is Vim's `KE_OSC`.
+/// `'autocompletedelay'` expired.
+pub(crate) const KE_COMPLETE_DELAY: u8 = 110;

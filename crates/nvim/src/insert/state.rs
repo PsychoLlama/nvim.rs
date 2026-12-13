@@ -207,6 +207,9 @@ fn insert_enter(s: &mut InsertState) {
         }
     }
 
+    // Drop a pending autocompletion so it does not outlive Insert mode.
+    ins_compl_clear_autocomplete_delay();
+
     if INS_AT_EOL.get() {
         O_LNUM.set(Win::current().cursor().lnum());
     }
@@ -379,8 +382,9 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
     s.old_topline = Win::current().w_topline();
     s.old_topfill = Win::current().w_topfill();
 
-    // `lastc` is the previous *real* key: a K_EVENT is not one.
-    if s.c != SpecialKey::Event {
+    // `lastc` is the previous *real* key: a K_EVENT is not one, nor is
+    // the K_COMPLETE_DELAY the input wait injects.
+    if s.c != SpecialKey::Event && s.c != SpecialKey::CompleteDelay {
         s.lastc = s.c;
     }
 
@@ -406,9 +410,13 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
                 ins_compl_enable_autocomplete();
                 ins_compl_arm_autostart();
                 ins_compl_init_get_longest();
-                insert_do_complete(s);
-                insert_handle_key_post(s);
-                return Step::Go;
+                // Defer until the delay expires (K_COMPLETE_DELAY), or
+                // start now when no delay is in effect.
+                if !ins_compl_arm_autocomplete_delay() {
+                    insert_do_complete(s);
+                    insert_handle_key_post(s);
+                    return Step::Go;
+                }
             }
         }
     }
@@ -481,11 +489,19 @@ pub(crate) fn insert_execute(s: &mut InsertState, key: Key) -> Step {
     }
     s.c = key;
 
-    // Any key but a K_EVENT resets the CursorHold timer, and forgets an
-    // automatic completion start the previous key armed.
+    // Any key but a K_EVENT resets the CursorHold timer.
     if key != SpecialKey::Event {
         DID_CURSORHOLD.set(true);
+    }
+    if key != SpecialKey::Event && key != SpecialKey::CompleteDelay {
+        // A typed key forgets the delayed or automatic completion the
+        // previous key armed.
+        ins_compl_clear_autocomplete_delay();
         ins_compl_disarm_autostart();
+        // A completion already on screen goes on being what it was.
+        if !ins_compl_active() {
+            ins_compl_disable_autocomplete();
+        }
     }
 
     if compl_takes_key(s) {
@@ -648,6 +664,7 @@ fn compl_takes_key(s: &mut InsertState) -> bool {
 
 /// Run one round of completion for the key in `s->c`.
 pub(crate) fn insert_do_complete(s: &mut InsertState) {
+    ins_compl_clear_autocomplete_delay();
     COMPL_BUSY.set(true);
     // Folds must not be updated while the popup menu is being built.
     let folds_frozen = Suppress::fold_update();
@@ -661,7 +678,10 @@ pub(crate) fn insert_do_complete(s: &mut InsertState) {
 
 /// The tail every key runs after [`insert_handle_key`].
 pub(crate) fn insert_handle_key_post(s: &mut InsertState) {
-    if s.c != SpecialKey::Event && ctrl_x_mode_normal() {
+    // A typed key may trigger CursorHoldI again (K_COMPLETE_DELAY is
+    // injected, not typed), but not in CTRL-X mode: a script can't restore
+    // the state.
+    if s.c != SpecialKey::Event && s.c != SpecialKey::CompleteDelay && ctrl_x_mode_normal() {
         DID_CURSORHOLD.set(false);
     }
     // The completion popup belongs to the window it was started in.

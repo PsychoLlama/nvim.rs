@@ -643,6 +643,38 @@ pub fn ins_compl_enable_autocomplete() {
     COMPL_GET_LONGEST.set(false);
 }
 
+/// Turn autocompletion off: a typed key takes the completion over.
+pub(crate) fn ins_compl_disable_autocomplete() {
+    COMPL_AUTOCOMPLETE.set(false);
+}
+
+/// Arm the `'autocompletedelay'` timer when the delay is in effect.
+/// Answers true when the popup is deferred, false to start it now.
+pub(crate) fn ins_compl_arm_autocomplete_delay() -> bool {
+    if p_acl() > 0 {
+        COMPL_AUTOCOMPLETE_START_TV.set(os_hrtime());
+        COMPL_AUTOCOMPLETE_PENDING.set(true);
+        return true;
+    }
+    false
+}
+
+/// Forget a pending `'autocompletedelay'`.
+pub(crate) fn ins_compl_clear_autocomplete_delay() {
+    COMPL_AUTOCOMPLETE_PENDING.set(false);
+}
+
+/// Whether the editor waits for `'autocompletedelay'` to expire.
+pub(crate) fn ins_compl_autocomplete_pending() -> bool {
+    COMPL_AUTOCOMPLETE_PENDING.get()
+}
+
+/// Milliseconds since the `'autocompletedelay'` was armed.
+pub(crate) fn ins_compl_autocomplete_elapsed() -> i64 {
+    let ns = os_hrtime().wrapping_sub(COMPL_AUTOCOMPLETE_START_TV.get());
+    i64::try_from(ns / 1_000_000).unwrap_or(i64::MAX)
+}
+
 /// Vim is about to start a completion by itself, rather than because a key
 /// was typed to ask for one.
 pub(crate) fn ins_compl_arm_autostart() {

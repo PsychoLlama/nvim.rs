@@ -101,13 +101,15 @@ use crate::insexpand::{
     ctrl_x_mode_none, ctrl_x_mode_normal, ctrl_x_mode_omni, ctrl_x_mode_path_defines,
     ctrl_x_mode_path_patterns, ctrl_x_mode_register, ctrl_x_mode_scroll, ctrl_x_mode_spell,
     ctrl_x_mode_tags, ctrl_x_mode_thesaurus, ctrl_x_mode_whole_line, ins_compl_accept_char,
-    ins_compl_active, ins_compl_addfrommatch, ins_compl_addleader, ins_compl_arm_autostart,
-    ins_compl_bs, ins_compl_cancel, ins_compl_clear, ins_compl_col, ins_compl_delete,
-    ins_compl_disarm_autostart, ins_compl_enable_autocomplete, ins_compl_enter_selects,
-    ins_compl_has_autocomplete, ins_compl_has_shown_match, ins_compl_init_get_longest,
-    ins_compl_insert, ins_compl_is_match_selected, ins_compl_long_shown_match,
-    ins_compl_preinsert_effect, ins_compl_preinsert_longest, ins_compl_prep, ins_compl_used_match,
-    ins_compl_win_active, ins_complete, ins_ctrl_x, pum_wanted,
+    ins_compl_active, ins_compl_addfrommatch, ins_compl_addleader,
+    ins_compl_arm_autocomplete_delay, ins_compl_arm_autostart, ins_compl_bs, ins_compl_cancel,
+    ins_compl_clear, ins_compl_clear_autocomplete_delay, ins_compl_col, ins_compl_delete,
+    ins_compl_disable_autocomplete, ins_compl_disarm_autostart, ins_compl_enable_autocomplete,
+    ins_compl_enter_selects, ins_compl_has_autocomplete, ins_compl_has_shown_match,
+    ins_compl_init_get_longest, ins_compl_insert, ins_compl_is_match_selected,
+    ins_compl_long_shown_match, ins_compl_preinsert_effect, ins_compl_preinsert_longest,
+    ins_compl_prep, ins_compl_used_match, ins_compl_win_active, ins_complete, ins_ctrl_x,
+    pum_wanted,
 };
 use crate::keycodes::KS_MODIFIER;
 use crate::keycodes::{K_SPECIAL, escape_char, key_notation};

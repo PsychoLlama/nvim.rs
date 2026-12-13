@@ -14,8 +14,8 @@
 
 use super::*;
 use crate::input::cmdatom::atom_typed_add;
-use crate::keycodes::ModMask;
 use crate::keycodes::{KE_IGNORE, KS_EXTRA, key_unescape};
+use crate::keycodes::{ModMask, SpecialKey};
 use crate::mbyte::MB_MAXBYTES;
 use crate::mbyte::{char_at, unescape_at};
 use crate::types::Key;
@@ -79,7 +79,12 @@ pub(crate) fn gotchars_add_byte(state: &mut GotcharsState, byte: u8) -> bool {
                     state.prev_byte = byte;
                     return false;
                 }
-                key_unescape(state.prev_byte, byte)
+                let key = key_unescape(state.prev_byte, byte);
+                // K_COMPLETE_DELAY is no use in a recording: drop it.
+                if key == SpecialKey::CompleteDelay {
+                    state.buflen = 0;
+                }
+                key
             } else {
                 Key::byte(byte)
             };

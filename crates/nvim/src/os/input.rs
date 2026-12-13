@@ -35,19 +35,21 @@ use crate::autocmd::{fire_autocmds, trigger_cursorhold};
 use crate::eval::vars::set_vim_var_nr;
 use crate::global_cell::GlobalCell;
 use crate::input::state::{GOT_INT, TYPEBUF_WAS_FILLED};
-use crate::input::{before_blocking, typebuf_changed};
+use crate::input::{before_blocking, typeahead, typebuf_changed};
+use crate::insexpand::ins_compl_autocomplete_pending;
+use crate::insexpand::{ins_compl_active, ins_compl_autocomplete_elapsed};
 use crate::keycodes::ParseFlags;
 use crate::keycodes::{
     K_SPECIAL, KE_EVENT, KE_FILLER, KE_LEFTDRAG, KE_LEFTMOUSE, KE_MIDDLEDRAG, KE_MIDDLEMOUSE,
     KE_MOUSEDOWN, KE_MOUSEMOVE, KE_MOUSERIGHT, KE_RIGHTDRAG, KE_RIGHTMOUSE, KE_RIGHTRELEASE,
     KE_X1DRAG, KE_X1MOUSE, KE_X2DRAG, KE_X2MOUSE, KE_X2RELEASE, KS_EXTRA, KS_MODIFIER, KS_SPECIAL,
 };
-use crate::keycodes::{KsBytes, ModMask, translate_key};
+use crate::keycodes::{KsBytes, ModMask, SpecialKey, key_escape, translate_key};
 use crate::log::LOGLVL_WRN;
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::msgpack_rpc::channel::CH_BEFORE_BLOCKING_EVENTS;
-use crate::option::vars::{p_mouset, p_ut};
+use crate::option::vars::{p_acl, p_mouset, p_ut};
 use crate::os::libc::{size_t, uint8_t, uint64_t};
 use crate::os::time::{os_hrtime, os_realtime};
 use crate::profile::{DO_PROFILING, PROF_YES};
@@ -55,9 +57,9 @@ use crate::profile::{prof_input_end, prof_input_start};
 use crate::startup::input_unanswerable;
 use crate::startup::{SILENT_MODE, getout};
 use crate::state::MODE_INSERT;
-use crate::state::get_mode;
 use crate::state::mode::STATE;
 use crate::state::mode::STATE_WAITING;
+use crate::state::{get_mode, get_real_state};
 use crate::types::ApiString;
 use crate::types::eval::Vv;
 use crate::ui::state::{COLUMNS, CURRENT_UI, ROWS};
@@ -231,7 +233,25 @@ pub(crate) fn input_get(
         let updatetime_ns = u64::try_from(p_ut()).unwrap_or(0).saturating_mul(1_000_000);
         CURSORHOLD_TIME.set(CURSORHOLD_TIME.get().min(updatetime_ns));
         let waited_ms = c_int::try_from(CURSORHOLD_TIME.get() / 1_000_000).unwrap_or(c_int::MAX);
-        if !inbuf_poll(p_ut() as c_int - waited_ms, events) {
+        // With an autocompletion pending, wake at the sooner of
+        // 'autocompletedelay' and 'updatetime', so the delay does not put
+        // CursorHold off; once CursorHold has fired only the delay is left.
+        // Gated like `trigger_cursorhold`, so the key cannot come outside
+        // Insert mode -- but it does while recording a register (the
+        // recording drops it).
+        let delay_pending = ins_compl_autocomplete_pending()
+            && p_acl() > 0
+            && typeahead().len() == 0
+            && !ins_compl_active()
+            && get_real_state() & MODE_INSERT != 0;
+        let mut wait_time = i64::from(p_ut() as c_int - waited_ms);
+        if delay_pending {
+            // Measured from when it was armed (the keystroke), so a
+            // CursorHold in between does not push the menu back.
+            let delay_left = p_acl() - ins_compl_autocomplete_elapsed();
+            wait_time = delay_left.max(0).min(wait_time);
+        }
+        if !inbuf_poll(c_int::try_from(wait_time).unwrap_or(c_int::MAX), events) {
             if GOT_INT.get() {
                 // Interrupted while waiting.
                 return 0;
@@ -239,6 +259,21 @@ pub(crate) fn input_get(
             if SILENT_MODE.get() {
                 // Ran out of input: exit silent/batch mode (`-es`/`-Es`).
                 getout(0);
+            }
+            // The 'autocompletedelay' expired: ask for the menu. When
+            // 'updatetime' is the shorter, CursorHold comes first instead.
+            if delay_pending
+                && ins_compl_autocomplete_elapsed() >= p_acl()
+                && (buf.is_empty() || buf.len() >= 3)
+                && !typebuf_changed(tb_change_cnt)
+            {
+                let key = key_escape(SpecialKey::CompleteDelay.into());
+                if buf.is_empty() {
+                    input_enqueue_raw(&key);
+                    return 0;
+                }
+                buf[..3].copy_from_slice(&key);
+                return 3;
             }
             reset_cursorhold_wait(tb_change_cnt);
             if trigger_cursorhold() && !typebuf_changed(tb_change_cnt) {

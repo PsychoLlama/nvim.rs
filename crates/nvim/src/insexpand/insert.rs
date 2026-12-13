@@ -480,7 +480,6 @@ pub(crate) fn ins_compl_next(
     let compl_preinsert = ins_compl_has_preinsert();
     let compl_no_insert = cur_cot_flags & OPT_COT_FLAG_NOINSERT as c_uint != 0
         || COMPL_AUTOCOMPLETE.get() && !compl_preinsert;
-    let has_autocomplete_delay = COMPL_AUTOCOMPLETE.get() && p_acl() > 0;
 
     // When a user completion function answers -1 for findstart, which is
     // the next time round with 'always', compl_shown_match becomes NULL.
@@ -520,9 +519,6 @@ pub(crate) fn ins_compl_next(
     // Insert the text of the new completion, or the compl_leader.
     if !started && ins_compl_preinsert_longest() {
         ins_compl_insert(true, true);
-        if has_autocomplete_delay {
-            let _ = update_screen(); // Show the inserted text right away
-        }
     } else if compl_no_insert && !started && !compl_preinsert {
         ins_compl_insert_text(untyped_part(&compl_orig_text().to_vec()));
         COMPL_USED_MATCH.set(false);
@@ -556,10 +552,8 @@ pub(crate) fn ins_compl_next(
     if !allow_get_expansion {
         // Redraw to show the user what was inserted.
         let _ = update_screen(); // TODO(bfredl): no!
-        if !has_autocomplete_delay {
-            // Display the updated popup menu.
-            ins_compl_show_pum();
-        }
+        // Display the updated popup menu.
+        ins_compl_show_pum();
         // Delete old text to be replaced, since we're still searching and
         // don't want to match ourselves!
         ins_compl_delete(false);

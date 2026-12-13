@@ -175,6 +175,9 @@ pub enum SpecialKey {
     Xup = extra(KE_XUP),
     /// The 'wildchar' key, as command-line completion feeds it to itself.
     Wild = extra(KE_WILD),
+    /// `'autocompletedelay'` expired: the input wait feeds it to Insert
+    /// mode, which then shows the completion menu.
+    CompleteDelay = extra(KE_COMPLETE_DELAY),
     /// `<zEnd>`.
     Zend = extra(KE_ZEND),
     /// `<zHome>`.
@@ -424,7 +427,7 @@ impl SpecialKey {
     /// highest `KE_*` byte, and nothing else about the order means anything.
     /// It is the table [`SpecialKey::from_code`] binary searches, and the `const`
     /// block below fails the build if it ever stops being sorted.
-    pub const ALL: [SpecialKey; 184] = [
+    pub const ALL: [SpecialKey; 185] = [
         SpecialKey::Up,
         SpecialKey::Kup,
         SpecialKey::Right,
@@ -433,6 +436,7 @@ impl SpecialKey {
         SpecialKey::F62,
         SpecialKey::F61,
         SpecialKey::F60,
+        SpecialKey::CompleteDelay,
         SpecialKey::F59,
         SpecialKey::F58,
         SpecialKey::Wild,

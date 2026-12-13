@@ -156,6 +156,11 @@ pub(crate) fn insert_handle_key(s: &mut InsertState) -> Step {
             Next::Continue
         }
 
+        KeyKind::Special(SpecialKey::CompleteDelay) => {
+            key_complete_delay(s);
+            Next::Continue
+        }
+
         KeyKind::Special(
             SpecialKey::Home | SpecialKey::Khome | SpecialKey::SHome | SpecialKey::CHome,
         ) => {
@@ -629,7 +634,9 @@ fn insert_normal_char(s: &mut InsertState) {
     }
 }
 
-/// Show the text as it now stands, then start completing on it.
+/// Show the text as it now stands, then start completing on it -- or,
+/// with `'autocompletedelay'`, arm the delay and let the main loop fire the
+/// Insert-mode autocommands: the menu comes on `K_COMPLETE_DELAY`.
 #[inline(always)]
 fn start_autocomplete(s: &mut InsertState) {
     // Multicursor: replay the pending keys, completion having refused
@@ -638,6 +645,31 @@ fn start_autocomplete(s: &mut InsertState) {
     redraw_later(Win::current(), UPD_VALID);
     let _ = update_screen();
     ui_flush();
+    ins_compl_enable_autocomplete();
+    ins_compl_arm_autostart();
+    if !ins_compl_arm_autocomplete_delay() {
+        insert_do_complete(s);
+    }
+}
+
+/// `K_COMPLETE_DELAY`: `'autocompletedelay'` expired, so start completing
+/// on the character before the cursor, as a zero delay would have.
+fn key_complete_delay(s: &mut InsertState) {
+    // If CTRL-G U was used, apply it to the next typed key.
+    if DONT_SYNC_UNDO.get() == KeepUndo::Now {
+        DONT_SYNC_UNDO.set(KeepUndo::Armed);
+    }
+    ins_compl_clear_autocomplete_delay();
+    if !ins_compl_has_autocomplete() || char_avail() || Win::current().cursor().col() == ColNr::ZERO
+    {
+        return;
+    }
+    s.c = char_before_cursor().map_or(Key::from_raw(-1), Key::from_code);
+    if !printable(s.c) {
+        return;
+    }
+    // The completion may have been cleared while waiting, so enable
+    // autocompletion again, to match a zero delay.
     ins_compl_enable_autocomplete();
     ins_compl_arm_autostart();
     insert_do_complete(s);

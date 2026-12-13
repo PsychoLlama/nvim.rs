@@ -26,9 +26,7 @@ use crate::cmdexpand::defs::Expand;
 use crate::cmdexpand::{addstar, expand_cmdline, set_cmd_context};
 use crate::cursor::{check_cursor, dec_cursor, get_cursor_line_len, inc_cursor};
 use crate::drawscreen::state::{DOLLAR_VCOL, REDRAW_CMDLINE, REDRAW_MODE, SC_COL};
-use crate::drawscreen::{
-    UPD_VALID, redraw_later, redraw_win_line, setcursor, showmode, update_screen,
-};
+use crate::drawscreen::{redraw_win_line, setcursor, showmode, update_screen};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{
     dict_find, dict_get_number, dict_get_tv, tv_clear, tv_dict_alloc, tv_dict_alloc_lock,
@@ -48,8 +46,7 @@ use crate::indent::{get_indent, inindent};
 use crate::indent_c::{cindent_on, do_c_expr_indent, in_cinkeys};
 use crate::input::state::{GOT_INT, KEY_TYPED, test_disable_char_avail};
 use crate::input::{
-    char_avail, redo_append_char, redo_append_lit, safe_vgetc, using_script, vpeekc, vpeekc_any,
-    vungetc,
+    redo_append_char, redo_append_lit, safe_vgetc, using_script, vpeekc, vpeekc_any, vungetc,
 };
 use crate::insert::{CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, INS_MOVED};
 use crate::insert::{
@@ -79,7 +76,7 @@ use crate::options::{
 use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, os_breakcheck};
 use crate::os::libc::{ptrdiff_t, size_t, uint64_t};
-use crate::os::time::{os_delay, os_hrtime};
+use crate::os::time::os_hrtime;
 use crate::path::{expand_wildcards, path_tail, vim_ispathsep};
 use crate::popupmenu::state::{PUM_WANT, PumItem};
 use crate::popupmenu::{
@@ -809,6 +806,10 @@ state_record! {
     COMPL_AUTOSTARTED: bool = false;
     /// The automatic trigger armed the next start.
     COMPL_AUTOSTART_PENDING: bool = false;
+    /// An automatic completion waits for `'autocompletedelay'`.
+    COMPL_AUTOCOMPLETE_PENDING: bool = false;
+    /// When the delay was armed (`os_hrtime`).
+    COMPL_AUTOCOMPLETE_START_TV: u64 = 0;
     /// The time budget of one `'complete'` source.
     COMPL_TIMEOUT_MS: uint64_t = COMPL_INITIAL_TIMEOUT_MS.cast_unsigned();
     /// The current source ran out of time.
