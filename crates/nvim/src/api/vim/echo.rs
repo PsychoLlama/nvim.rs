@@ -11,6 +11,7 @@ use super::*;
 use crate::api::private::validate::{err_bad_value, err_expected, err_out_of_range, err_required};
 use crate::api_error;
 use crate::guard::Suppress;
+use crate::message::msg_ext_no_fast;
 use crate::message_fmt::msg_cstr_opt;
 use crate::types::HlMessage;
 use core::ffi::CStr;
@@ -114,6 +115,7 @@ pub fn nvim_echo(
         MSG_DIDANY.set(true);
         MSG_NO_MORE.set(true);
     }
+    msg_ext_no_fast();
     let id = msg_multihl(
         given_id.clone(),
         &hl_msg,

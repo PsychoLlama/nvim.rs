@@ -104,6 +104,7 @@ pub fn msg_progress<'t>(
     }];
     let id = Object::string(ApiString::from_cstr(id));
     let mut clear = false;
+    msg_ext_no_fast();
     msg_multihl(
         id,
         &chunks,

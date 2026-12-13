@@ -25,6 +25,7 @@ use crate::guard::Allow;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::lua::executor::LuaRetMode;
 use crate::lua::executor::{nlua_call_ref_ctx, release_luaref};
+use crate::message::state::MSG_EXT_FAST;
 use crate::message_fmt::{msg_bytes, msg_cstr};
 use crate::msg_schedule_semsg;
 use crate::msg_schedule_semsg_multiline;
@@ -173,7 +174,7 @@ fn offer_to_handlers(name: &CStr, args: &Array) -> bool {
             continue;
         };
         UI_EVENT_NS_ID.set(ns_id);
-        let fast = is_fast(name, args);
+        let fast = is_fast(name);
         let res = nlua_call_ref_ctx(
             fast,
             callback,
@@ -199,40 +200,14 @@ fn offer_to_handlers(name: &CStr, args: &Array) -> bool {
     handled
 }
 
-/// Whether the handler may run on the fast event loop, where the editor
-/// state is not safe to touch.
+/// Whether the handler runs in |api-fast| context, where the editor state
+/// is not safe to touch.
 ///
-/// Only `msg_show` qualifies, and only for the kinds a redraw produces on
-/// its own. The rest are raised by something the user asked for, so the
-/// handler is allowed to be a full-fat callback.
-fn is_fast(name: &CStr, args: &Array) -> bool {
-    /// `msg_show` kinds that are not redraw-driven.
-    const SLOW_KINDS: [&CStr; 12] = [
-        c"empty",
-        c"echo",
-        c"echomsg",
-        c"echoerr",
-        c"list_cmd",
-        c"lua_error",
-        c"lua_print",
-        c"progress",
-        c"shell_cmd",
-        c"shell_err",
-        c"shell_out",
-        c"shell_ret",
-    ];
-    if name != c"msg_show" {
-        return false;
-    }
-    // `kind` is `msg_show`'s first argument, and an unkinded message
-    // carries it as an empty string with no buffer behind it at all.
-    let kind = args[0]
-        .as_string()
-        .expect("`msg_show`'s first argument is its kind");
-    if kind.is_null() {
-        return true;
-    }
-    !SLOW_KINDS.contains(&kind.as_cstr())
+/// Only an internal `msg_show` does: a message the user asked for (`:echo`,
+/// `print()`, `nvim_echo()`, shell output, ...) cleared [`MSG_EXT_FAST`] at
+/// its callsite, whatever kind it claims.
+fn is_fast(name: &CStr) -> bool {
+    MSG_EXT_FAST.get() && name == c"msg_show"
 }
 
 /// Reports that `ns_id`'s handler for `name` raised `msg`.

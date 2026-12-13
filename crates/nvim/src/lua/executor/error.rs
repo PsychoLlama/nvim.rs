@@ -18,6 +18,7 @@ use std::sync::atomic::Ordering;
 use super::{IN_FAST_CALLBACK, IN_SCRIPT, LUA_ERRMEM, LUVF_CALLBACK_NOEXIT};
 use crate::guard::Depth;
 use crate::message::E_OUTOFMEM;
+use crate::message::msg_ext_no_fast;
 use crate::message_fmt::{msg_bytes, report_emsg_multiline};
 use crate::os::cshim::gettext;
 use crate::startup::preserve_exit;
@@ -98,6 +99,7 @@ pub fn nlua_error(stack: &mut Stack, template: &'static CStr) {
         let _ = std::io::stderr().write_all(&line);
     } else {
         let len = c_int::try_from(text.len()).unwrap_or(c_int::MAX);
+        msg_ext_no_fast();
         report_emsg_multiline(LUA_ERROR_KIND, || tr_c!(template, len, msg_bytes(text)));
     }
     stack.pop(1);
@@ -165,6 +167,10 @@ pub(crate) fn report_luv_error(kind: LuvError, error: &[u8]) {
         LuvError::Thread => c"Luv thread:\n%s",
         LuvError::ThreadCallback => c"Luv callback, thread:\n%s",
     };
+    // Upstream takes only a callback's error out of fast context.
+    if matches!(kind, LuvError::Callback) {
+        msg_ext_no_fast();
+    }
     report_emsg_multiline(LUA_ERROR_KIND, || tr_c!(template, msg_bytes(error)));
 }
 

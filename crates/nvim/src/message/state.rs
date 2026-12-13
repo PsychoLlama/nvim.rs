@@ -67,6 +67,10 @@ state_record! {
     pub(crate) MSG_EXT_OVERWRITE: bool = false;
     /// Keep the current kind across the next `verbose_enter`.
     pub(crate) MSG_EXT_SKIP_VERBOSE: bool = false;
+    /// The pending `msg_show` is internal, so a UI handler runs it in
+    /// |api-fast| context; cleared by [`msg_ext_no_fast`] at the callsites
+    /// of messages the user asked for, set again by each flush.
+    pub(crate) MSG_EXT_FAST: bool = true;
 
     // -- the message grid --
     /// The row of the default grid the message grid starts at.

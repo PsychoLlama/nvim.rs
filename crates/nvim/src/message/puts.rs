@@ -148,7 +148,7 @@ fn put_bytes(bytes: &[u8], hl_id: c_int, hist: bool, whole_message: bool) {
     // Print nothing under `:silent`, or for an empty message.
     if MSG_SILENT.get() != 0 || bytes.is_empty() {
         if bytes.is_empty() && whole_message && ui_has(UI_MESSAGES) {
-            msg_ext_ui_flush(); // ensure messages until now are emitted
+            msg_ext_no_fast(); // also emits the messages until now
             ui_call_msg_show(
                 ApiString::from_cstr(c"empty"),
                 Array::new(),

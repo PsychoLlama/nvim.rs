@@ -16,6 +16,7 @@ use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear};
 use crate::ex_getln::{get_user_input, ui_ext_cmdline_block_append, ui_ext_cmdline_block_leave};
 use crate::message::HlMessageChunk;
 use crate::message::IOSIZE;
+use crate::message::msg_ext_no_fast;
 use crate::message::msg_multihl;
 use crate::message::msg_put_ascii;
 use crate::os::cshim::gettext;
@@ -71,6 +72,7 @@ fn show_printed(text: Vec<u8>) {
         hl_id: 0,
     };
     let mut needs_clear = false;
+    msg_ext_no_fast();
     msg_multihl(
         Object::Nil,
         &[chunk],

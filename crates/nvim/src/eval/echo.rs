@@ -18,6 +18,7 @@ use crate::ex_eval::aborting;
 use crate::ex_eval::state::FORCE_ABORT;
 use crate::highlight_group::syn_name2id;
 use crate::input::state::GOT_INT;
+use crate::message::msg_ext_no_fast;
 use crate::message::state::{
     CALLED_EMSG, DID_EMSG, LINE_MSG, MSG_DIDOUT, MSG_EXT_SKIP_VERBOSE, NEED_CLR_EOS,
 };
@@ -76,6 +77,7 @@ pub fn ex_echo(excmd: &mut ExArg) {
             if atstart {
                 atstart = false;
                 msg_ext_set_append(excmd.cmdidx == CmdIdx::echon);
+                msg_ext_no_fast();
                 msg_ext_set_kind(c"echo");
                 if excmd.cmdidx == CmdIdx::echo {
                     if !MSG_DIDOUT.get() {
@@ -166,12 +168,14 @@ pub fn ex_execute(excmd: &mut ExArg) {
     if ret.is_ok() && built {
         text.push(0);
         if excmd.cmdidx == CmdIdx::echomsg {
+            msg_ext_no_fast();
             msg_ext_set_kind(c"echomsg");
             msg(cstr::in_bytes(&text), ECHO_HL_ID.get());
         } else if excmd.cmdidx == CmdIdx::echoerr {
             // `:echoerr` reports without counting as an error unless
             // something is already unwinding.
             let save_did_emsg = DID_EMSG.get();
+            msg_ext_no_fast();
             emsg_multiline_text(cstr::in_bytes(&text), c"echoerr");
             if !FORCE_ABORT.get() {
                 DID_EMSG.set(save_did_emsg);

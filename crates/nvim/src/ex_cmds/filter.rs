@@ -41,6 +41,7 @@ use crate::input::{redo_append_lit, redo_append_str};
 use crate::insert::{BeginlineOpts, beginline};
 use crate::mark::mark_adjust;
 use crate::memory::XString;
+use crate::message::msg_ext_no_fast;
 use crate::message::state::{INFO_MESSAGE, MSG_COL, MSG_DIDOUT, MSG_ROW, MSG_SCROLL, MSG_SILENT};
 use crate::message::{E_NOPREV, E_NOTMP};
 use crate::message::{
@@ -173,6 +174,7 @@ pub fn do_bang(addr_count: c_int, args: &mut ExArg, forceit: bool, do_in: bool, 
     if addr_count == 0 {
         // Echo the command; it is not remembered in the message history.
         say::start();
+        msg_ext_no_fast();
         msg_ext_set_kind(c"shell_cmd");
         say::putchar(b':');
         say::putchar(b'!');

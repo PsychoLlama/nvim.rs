@@ -33,6 +33,17 @@ pub(crate) fn msg_ext_set_kind_opt(msg_kind: Option<&CStr>) {
     if !MSG_EXT_APPEND.get() {
         REDIR_COL.set(0);
     }
+    if msg_kind == Some(c"list_cmd") {
+        msg_ext_no_fast();
+    }
+}
+
+/// Mark the pending message as one the user asked for, whose UI handler is
+/// not confined to |api-fast| context. Every callsite emitting a
+/// non-internal message calls it; the flush first emits what came before.
+pub(crate) fn msg_ext_no_fast() {
+    msg_ext_ui_flush();
+    MSG_EXT_FAST.set(false);
 }
 
 /// Mark the next message as continuing the last one rather than replacing it.
@@ -159,6 +170,7 @@ pub fn msg_ext_ui_flush() {
     MSG_EXT_OVERWRITE.set(false);
     MSG_EXT_HISTORY.set(false);
     MSG_EXT_APPEND.set(false);
+    MSG_EXT_FAST.set(true);
     MSG_EXT_KIND.set(ApiString::NULL);
     // Only claim the next id if nothing else took it in the meantime. An id
     // the caller supplied is a `String`, not an `Integer`, and never matches.

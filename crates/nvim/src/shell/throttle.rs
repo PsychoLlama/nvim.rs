@@ -19,6 +19,7 @@
 use crate::global_cell::GlobalCell;
 use crate::highlight_group::{HLF_SE, HLF_SO};
 use crate::mbyte::{UTF8LEN_TAB_ZERO, cluster_len};
+use crate::message::msg_ext_no_fast;
 use crate::message::msg_put_ascii;
 use crate::message::{msg_ext_set_append, msg_ext_set_kind, msg_multiline, msg_str};
 use crate::os::libc::uint64_t;
@@ -160,6 +161,7 @@ fn draw_chunk(text: &[u8], fd: c_int) {
         c"shell_out"
     });
     msg_ext_set_append(true);
+    msg_ext_no_fast();
     let mut need_clear = true;
     msg_multiline(text, hl, false, false, &mut need_clear);
     ui_flush();

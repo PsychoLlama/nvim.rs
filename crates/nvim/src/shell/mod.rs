@@ -29,6 +29,7 @@ use crate::fileio::temp_name;
 use crate::guard::Suppress;
 use crate::memline::ml_append_terminated;
 use crate::memory::{ThinCString, XString};
+use crate::message::msg_ext_no_fast;
 use crate::message::msg_put_ascii;
 use crate::message::state::EMSG_SILENT;
 use crate::message::{E_NOTMP, E_SHELLEMPTY};
@@ -214,6 +215,7 @@ pub(crate) fn run_shell(cmd: Option<&CStr>, opts: ShellOpts, extra_args: Option<
 
     if EMSG_SILENT.get() == 0 && exitcode != 0 && !opts.has(ShellOpts::SILENT) {
         msg_ext_set_kind(c"shell_ret");
+        msg_ext_no_fast();
         if !ui_has(UI_MESSAGES) {
             msg_put_ascii(NL);
         }

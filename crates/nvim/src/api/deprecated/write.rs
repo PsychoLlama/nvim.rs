@@ -11,6 +11,7 @@
 use super::*;
 use crate::guard::Suppress;
 use crate::lua::executor::LuaRetMode;
+use crate::message::msg_ext_no_fast;
 use crate::message::{emsg, msg};
 use crate::types::builders::ArrayBuf;
 use core::ffi::CStr;
@@ -26,6 +27,7 @@ static ERR_LINE: GlobalCell<Vec<u8>> = GlobalCell::new(Vec::new());
 
 fn write_msg(message: ApiString, to_err: bool, writeln: bool) {
     let line_buf = if to_err { &ERR_LINE } else { &OUT_LINE };
+    msg_ext_no_fast();
     let push = |byte: u8| line_buf.with_mut(|line| line.push(byte));
     // Publish the line the buffer holds and empty it. The line is out of
     // its cell while it is shown: `msg`/`emsg` can re-enter this function.
