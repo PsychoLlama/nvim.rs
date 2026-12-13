@@ -108,18 +108,21 @@ build_fixtures() {
   fixture printenv-test printenv-test.c
 }
 
-# Specs that walk the source tree name upstream's layout, `<repo>/src`
-# (embed_spec's `:bcd` into `t.paths.test_source_path .. '/src'`); the Rust
-# sources are its stand-in. Ignored by git (/.gitignore).
-source_link() {
-  link "$root/crates/nvim/src" "$root/src"
+# Specs that name upstream's source dir, `<repo>/src`, need it to exist
+# (embed_spec's `:bcd` into `t.paths.test_source_path .. '/src'`). An empty
+# directory, not a link to the Rust sources: `fnamemodify('src/…', ':p')`
+# resolves a directory through `chdir`, and a link would come back as
+# `crates/nvim/src` (fnamemodify_spec). Ignored by git (/.gitignore).
+source_dir() {
+  [[ -L $root/src ]] && rm -f "$root/src"
+  mkdir -p "$root/src"
 }
 
 for suite in "$@"; do
   case $suite in
     functional | benchmark)
       build_fixtures
-      source_link
+      source_dir
       ;;
     oldtest) ;;
     *)
