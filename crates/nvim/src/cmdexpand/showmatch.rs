@@ -378,6 +378,7 @@ pub fn addstar(fname: &[u8], context: ExpandContext) -> XString {
                 | ExpandContext::Packdel
                 | ExpandContext::Packupdate
                 | ExpandContext::Marks
+                | ExpandContext::Connect
                 | ExpandContext::Lua
         ) || (matches!(context, ExpandContext::TagsListFiles | ExpandContext::Tags)
             && fname.first() == Some(&b'/'))

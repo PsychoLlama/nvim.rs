@@ -174,6 +174,8 @@ pub enum ExpandContext {
     Packupdate = 67,
     /// `:marks` arguments: marks and extmark namespaces.
     Marks = 68,
+    /// `:connect` arguments: servers to connect to.
+    Connect = 69,
 }
 
 /// A number that is not one of [`ExpandContext`]'s values.
@@ -259,6 +261,7 @@ impl TryFrom<::core::ffi::c_int> for ExpandContext {
             66 => Self::Packdel,
             67 => Self::Packupdate,
             68 => Self::Marks,
+            69 => Self::Connect,
             _ => return Err(NotAContext),
         })
     }

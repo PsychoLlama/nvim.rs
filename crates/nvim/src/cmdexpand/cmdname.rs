@@ -201,6 +201,7 @@ pub(crate) fn set_context_by_cmdname(
         CmdIdx::lsp => expand.context = ExpandContext::Lsp,
         CmdIdx::packdel => expand.context = ExpandContext::Packdel,
         CmdIdx::packupdate => expand.context = ExpandContext::Packupdate,
+        CmdIdx::connect => expand.context = ExpandContext::Connect,
 
         CmdIdx::argdelete => {
             expand.context = ExpandContext::Arglist;

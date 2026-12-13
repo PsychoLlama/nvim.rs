@@ -275,6 +275,15 @@ pub(crate) fn get_packdel_arg(expand: &Expand, idx: usize) -> Option<Candidate> 
     )
 }
 
+/// Completion for `:connect`.
+pub(crate) fn get_connect_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
+    get_arg1_from_lua(
+        c"return require'vim._core.server'.complete_connect(...)",
+        expand,
+        idx,
+    )
+}
+
 /// Completion for `:packupdate`.
 pub(crate) fn get_packupdate_arg(expand: &Expand, idx: usize) -> Option<Candidate> {
     get_arg1_from_lua(
@@ -289,7 +298,7 @@ pub(crate) fn get_packupdate_arg(expand: &Expand, idx: usize) -> Option<Candidat
 /// The contexts whose matches come from walking a list one item at a time.
 /// Everything else has a generator of its own in
 /// [`super::fromcontext::expand_from_context`].
-const GENERATORS: [(ExpandContext, CompleteListItemGetter, bool, bool); 37] = [
+const GENERATORS: [(ExpandContext, CompleteListItemGetter, bool, bool); 38] = [
     (ExpandContext::Commands, get_command_name, false, true),
     (ExpandContext::FiletypeCmd, get_filetypecmd_arg, true, true),
     (ExpandContext::Mapclear, get_mapclear_arg, true, true),
@@ -342,6 +351,7 @@ const GENERATORS: [(ExpandContext, CompleteListItemGetter, bool, bool); 37] = [
     (ExpandContext::Lsp, get_lsp_arg, true, false),
     (ExpandContext::Packdel, get_packdel_arg, true, false),
     (ExpandContext::Packupdate, get_packupdate_arg, true, false),
+    (ExpandContext::Connect, get_connect_arg, true, false),
 ];
 
 /// Do the expansion based on `expand.context` and `rmp`.
