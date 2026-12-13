@@ -691,7 +691,12 @@ pub fn ui_comp_raw_line(
         endcol = endcol.min(clearcol);
     }
 
-    let covered = curgrid_covered_above(number_as_int(row));
+    let covered = curgrid_covered_above(
+        number_as_int(row),
+        number_as_int(row),
+        number_as_int(startcol),
+        number_as_int(clearcol),
+    );
     // Upstream's TODO: `compose_line` should learn to respect clearing, and
     // be optimized for uncovered lines.
     if flags & LINE_FLAG_INVALID != 0 || covered || cur.blending() {
@@ -773,13 +778,21 @@ pub fn ui_comp_msg_set_pos(
     MSG_WAS_SCROLLED.set(scrolled);
 }
 
-/// Whether `CURGRID` has something over it on `row` or above.
-///
-/// Upstream's TODO: this only handles the message row.
-fn curgrid_covered_above(row: c_int) -> bool {
-    let above_msg = layer_at(layer_count() - 1).same(msg_layer())
-        && row < MSG_CURRENT_ROW.get() - c_int::from(MSG_WAS_SCROLLED.get());
-    layer_count() - usize::from(above_msg) > cur_layer().comp_index() + 1
+/// Whether a layer above `CURGRID` intersects the screen rectangle `top`..=`bot`
+/// by `left`..=`right` (73cfc3ca03). A layer elsewhere does not force the
+/// covered grid to be recomposed, so ui2's message floats leave scrolling
+/// to `grid_scroll`. The message grid's `'msgsep'` row counts as part of it.
+fn curgrid_covered_above(top: c_int, bot: c_int, left: c_int, right: c_int) -> bool {
+    (cur_layer().comp_index() + 1..layer_count())
+        .map(layer_at)
+        .any(|layer| {
+            let sep_row = layer.same(msg_layer()) && MSG_WAS_SCROLLED.get();
+            let layer_top = layer.comp_row() - c_int::from(sep_row);
+            let layer_bot = layer.comp_row() + layer.comp_height() - 1;
+            let layer_left = layer.comp_col();
+            let layer_right = layer.comp_col() + layer.comp_width() - 1;
+            right >= layer_left && left <= layer_right && bot >= layer_top && top <= layer_bot
+        })
 }
 
 pub fn ui_comp_grid_scroll(
@@ -799,7 +812,12 @@ pub fn ui_comp_grid_scroll(
     let bot = bot + Integer::from(cur.comp_row());
     let left = left + Integer::from(cur.comp_col());
     let right = right + Integer::from(cur.comp_col());
-    let covered = curgrid_covered_above(number_as_int(bot - rows.max(0)));
+    let covered = curgrid_covered_above(
+        number_as_int(top),
+        number_as_int(bot),
+        number_as_int(left),
+        number_as_int(right),
+    );
 
     if covered || cur.blending() {
         // Upstream's TODO: check whether the rectangles overlap at all, and
