@@ -212,7 +212,7 @@ pub fn redraw_buf_range_later(buffer: Buf, first: LineNr, last: LineNr) {
     }
 }
 
-/// Mark the status lines and window bars of every window showing `buffer`.
+/// Mark the status lines, window bars and cmdline ruler of `buffer`.
 pub fn redraw_buf_status_later(buffer: Buf) {
     for wp in winlayer::windows() {
         if wp.w_buffer() == buffer
@@ -223,6 +223,11 @@ pub fn redraw_buf_status_later(buffer: Buf) {
             wp.set_w_redr_status(true);
             set_must_redraw(UPD_VALID);
         }
+    }
+    // The 'ruler' in the cmdline (e.g. 'laststatus=0') when not marked above.
+    let cur = Win::current();
+    if p_ru() && cur.w_buffer() == buffer && cur.w_status_height() == 0 && !cur.w_redr_status() {
+        REDRAW_CMDLINE.set(true);
     }
 }
 
