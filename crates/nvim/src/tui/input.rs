@@ -294,13 +294,29 @@ fn take_arrived(tui: &mut TUIData, arrived: &[u8], eof: bool) -> usize {
         }));
         return consumed;
     }
-    // Bytes left over are an incomplete sequence: give the rest of it
-    // `'ttimeoutlen'` to arrive.
-    if consumed < arrived.len() {
+    // Wait for the rest of an incomplete sequence (left in the raw buffer,
+    // or in the parser): `'ttimeoutlen'` for a key, and at least a second
+    // for a terminal response, which may arrive in fragments with pauses
+    // (over SSH, say), like Vim's 'osctimeoutlen'. Decided once per read,
+    // so a response ending in `ESC \` is not forced at its `ESC`.
+    stop_timer(&tui.handles);
+    let tk = parser(&mut tui.input);
+    let (half_read, response_pending) = (
+        tk.buffer_remaining() < tk.buffer_size(),
+        tk.response_pending(),
+    );
+    if consumed < arrived.len() || half_read {
         let ms = tui.input.ttimeout_ms().unwrap_or(0);
+        let ms = if response_pending { ms.max(1000) } else { ms };
         restart_timer(&tui.handles, ms);
     }
     consumed
+}
+
+/// Stop waiting for the rest of a sequence.
+fn stop_timer(handles: &Handles) {
+    // SAFETY: the input layer's own timer.
+    unsafe { uv_timer_stop(handles.input_timer()) };
 }
 
 /// Wait `ms` for the rest of a sequence, from now.
@@ -427,17 +443,17 @@ fn shrink_parser_buffer(tk: &mut Reader) {
 /// `force` takes an incomplete sequence as whatever it already spells, which
 /// is how a lone `<Esc>` eventually arrives.
 fn tk_getkeys(tui: &mut TUIData, force: bool) {
-    let half_read = loop {
+    loop {
         let tk = parser(&mut tui.input);
         let read = if force {
             tk.read_forced().map_or(Read::None, Read::Key)
         } else {
             tk.read()
         };
-        let key = match read {
-            Read::Key(key) => key,
-            Read::Again => break true,
-            Read::None => break false,
+        // Half a sequence waits in the parser: the read callback decides
+        // how long it may.
+        let Read::Key(key) = read else {
+            return;
         };
         // A key going up is not something the editor has a notion of.
         if !matches!(key.event(), EventKind::Press | EventKind::Repeat) {
@@ -447,16 +463,6 @@ fn tk_getkeys(tui: &mut TUIData, force: bool) {
         // worked out first and acted on once the key is let go.
         let said = Said::by(&key);
         dispatch(tui, said);
-    };
-    if !half_read {
-        return;
-    }
-    // Half a sequence: either it is worth waiting for the rest, or
-    // `'ttimeout'` says to take it as it is straight away.
-    if let Some(ms) = tui.input.ttimeout_ms() {
-        restart_timer(&tui.handles, ms);
-    } else {
-        tk_getkeys(tui, true);
     }
 }
 

@@ -180,6 +180,17 @@ impl Reader {
         self.buffer.len() - self.count
     }
 
+    /// Does the unread input start with a DCS/OSC/APC string whose content
+    /// starts with a digit? That is what a terminal's answer to a query
+    /// looks like (`ESC ] 52;c;…`, `ESC P 1+r…`), and not `<M-P>`, `<M-]>`
+    /// or `<M-_>`.
+    pub fn response_pending(&self) -> bool {
+        matches!(
+            self.buffered(),
+            [ESC, b'P' | b']' | b'_', digit, ..] if digit.is_ascii_digit()
+        )
+    }
+
     /// The input that has been pushed in and not yet read out.
     pub(crate) fn buffered(&self) -> &[u8] {
         &self.buffer[self.start..self.start + self.count]
@@ -609,6 +620,19 @@ mod tests {
         };
         assert!(matches!(key, Key::Dcs(b"1$r0m")));
         assert_eq!(key.modifiers(), Modifiers::NONE);
+    }
+
+    #[test]
+    fn a_response_is_pending_by_its_first_digit() {
+        let mut reader = Reader::new(Flags::NONE);
+        reader.push_bytes(b"\x1b]11;rgb:");
+        assert!(reader.response_pending());
+        let mut reader = Reader::new(Flags::NONE);
+        reader.push_bytes(b"\x1b]a");
+        assert!(!reader.response_pending());
+        let mut reader = Reader::new(Flags::NONE);
+        reader.push_bytes(b"\x1bP");
+        assert!(!reader.response_pending());
     }
 
     #[test]
