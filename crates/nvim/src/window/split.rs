@@ -389,10 +389,8 @@ fn split_room_horizontal(
         save_fraction(*oldwin);
         did_set_fraction = true;
         setheight_win(oldwin.w_height() + new_size + STATUS_HEIGHT, *oldwin);
+        // `w_height` now excludes the status line (vim 9.2.0871).
         oldwin_height = oldwin.w_height();
-        if need_status != 0 {
-            oldwin_height -= STATUS_HEIGHT;
-        }
     }
 
     if !do_equal && p_ea() && size == 0 && ead() != b'h' {

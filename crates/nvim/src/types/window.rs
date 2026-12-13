@@ -129,7 +129,8 @@ pub struct Window {
     /// puts it back in the registry before `win_append` files it here.
     pub(crate) w_prev: Option<WinId>,
     pub(crate) w_next: Option<WinId>,
-    pub w_locked: bool,
+    /// How many callers are keeping autocommands from closing the window.
+    pub w_locked: u32,
     /// The leaf frame this window sits in. An identity: `winframe_remove`
     /// frees a frame under whoever held it. `winlayer::Win::frame` resolves it.
     pub(crate) w_frame: Option<FrameId>,

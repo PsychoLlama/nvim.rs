@@ -116,7 +116,7 @@ fn zeroed_window() -> Win {
             w_hl_needs_update: false,
             w_prev: None,
             w_next: None,
-            w_locked: false,
+            w_locked: 0,
             w_frame: None,
             w_cursor: ZERO_POS,
             w_curswant: ColNr::ZERO,

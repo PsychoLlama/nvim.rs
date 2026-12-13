@@ -106,7 +106,7 @@ fn may_close(win: Win, force: bool) -> Result<(), NotClosed> {
     if !win.w_floating() && layout_locked(CmdIdx::close) {
         return Err(NotClosed);
     }
-    if win.w_locked() || win.buffer_or_none().is_some_and(|buf| buf.b_locked() > 0) {
+    if win.w_locked() > 0 || win.buffer_or_none().is_some_and(|buf| buf.b_locked() > 0) {
         return Err(NotClosed); // window is already being closed
     }
     if is_autocmd_window(Some(win)) {
@@ -340,7 +340,7 @@ impl Closing {
         }
 
         if FIRSTWIN.get() == LASTWIN.get()
-            && Win::current().w_locked()
+            && Win::current().w_locked() > 0
             && Buf::current().b_locked_split() != 0
             && first_tab().next().is_some()
         {
@@ -450,22 +450,22 @@ fn leave_closing_window(win: Win) -> Leave {
         if valid_win(win.id()).is_none() {
             return Leave::Failed;
         }
-        win.set_w_locked(true);
+        win.set_w_locked(win.w_locked() + 1);
         fire(AutoEvent::BufLeave, Buf::current());
         if valid_win(win.id()).is_none() {
             return Leave::Failed;
         }
-        win.set_w_locked(false);
+        win.set_w_locked(win.w_locked() - 1);
         if is_last_window(win) {
             return Leave::Failed;
         }
     }
-    win.set_w_locked(true);
+    win.set_w_locked(win.w_locked() + 1);
     fire(AutoEvent::WinLeave, Buf::current());
     if valid_win(win.id()).is_none() {
         return Leave::Failed;
     }
-    win.set_w_locked(false);
+    win.set_w_locked(win.w_locked() - 1);
     if is_last_window(win) {
         return Leave::Failed;
     }
@@ -583,7 +583,7 @@ pub(crate) fn close_othertab(
     }
     // Get here with `win->w_buffer == NULL` when `close()` detects that the tab
     // page changed.
-    if win.w_locked() || win.buffer_or_none().is_some_and(|buf| buf.b_locked() > 0) {
+    if win.w_locked() > 0 || win.buffer_or_none().is_some_and(|buf| buf.b_locked() > 0) {
         return Err(NotClosed); // window is already being closed
     }
     if is_autocmd_window(Some(win)) {

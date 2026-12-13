@@ -27,7 +27,7 @@ slot_fields! {
         w_hl_attr_normal, set_w_hl_attr_normal: c_int;
         w_hl_attr_normalnc, set_w_hl_attr_normalnc: c_int;
         w_hl_needs_update, set_w_hl_needs_update: bool;
-        w_locked, set_w_locked: bool;
+        w_locked, set_w_locked: u32;
         w_cursor, set_w_cursor: Pos;
         w_curswant, set_w_curswant: ColNr;
         w_set_curswant, set_w_set_curswant: bool;

@@ -190,7 +190,7 @@ fn close_all_elsewhere(buffer: Buf) {
 
 /// Whether `window` or the buffer it shows is pinned against closing.
 fn locked(window: Win) -> bool {
-    window.w_locked() || window.buffer().b_locked() > 0
+    window.w_locked() > 0 || window.buffer().b_locked() > 0
 }
 
 pub fn last_window(win: Win) -> bool {
@@ -310,10 +310,10 @@ pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> 
     }
     // Close the link to the buffer.
     let bufref = BufRef::of(Buf::current());
-    win.set_w_locked(true);
+    win.set_w_locked(win.w_locked() + 1);
     let retval = close_buffer(Some(win), buf, action, abort_if_last, true, true);
     if valid_win_any_tab(win.id()) {
-        win.set_w_locked(false);
+        win.set_w_locked(win.w_locked() - 1);
     }
     // Make sure `CURBUF` is valid: it can become invalid if 'bufhidden' is
     // "wipe".

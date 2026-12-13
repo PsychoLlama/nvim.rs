@@ -109,13 +109,23 @@ pub(crate) fn winframe_remove(win: Win, tabpage: Option<TabPage>, keep_unflat: b
     }
     frp_close.unlink();
     let altfr = alt.frame;
+    // A non-leaf frame that is not fixed itself passes the room on past its
+    // fixed-size windows (vim 9.2.1174). Upstream asks about the *height*
+    // on both axes, and so does this.
+    let skip_fixed = !altfr.fixed_height();
     if alt.dir == b'v' {
         let taller = altfr.fr_height() + frp_close.fr_height();
-        new_height(altfr, taller, Some(altfr) == frp_close.next(), false, false);
+        new_height(
+            altfr,
+            taller,
+            Some(altfr) == frp_close.next(),
+            skip_fixed,
+            false,
+        );
     } else {
         debug_assert!(alt.dir == b'h', "*dirp == 'h'");
         let wider = altfr.fr_width() + frp_close.fr_width();
-        new_width(altfr, wider, Some(altfr) == frp_close.next(), false);
+        new_width(altfr, wider, Some(altfr) == frp_close.next(), skip_fixed);
     }
     if Some(altfr) != frp_close.prev() {
         parent.compute_position(&mut row, &mut col);

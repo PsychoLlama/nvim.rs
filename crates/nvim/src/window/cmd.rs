@@ -31,6 +31,7 @@ use crate::ex_docmd::state::CMDMOD;
 use crate::ex_getln::curbuf_locked;
 use crate::file_search::grab_file_name;
 use crate::guard::Keys;
+use crate::input::state::GOT_INT;
 use crate::input::state::{KEY_STUFFED, KEY_TYPED, VGETC_BUSY};
 use crate::input::{plain_vgetc, typeahead};
 use crate::insert::{BeginlineOpts, beginline};
@@ -568,8 +569,12 @@ fn goto_file(nchar: Key, prenum1: c_int) {
         cur.set_wo_scb(0);
         cur.set_wo_crb(0);
         if edit_file(name.as_cstr()).is_err() {
-            // Failed to open the file: close the window opened for it.
+            // Failed to open the file: close the window opened for it. An
+            // aborted edit leaves `got_int` set, which would make the close
+            // fail and leave the split behind (vim 9.2.0566).
+            let old_got_int = GOT_INT.replace(false);
             let _ = close(Win::current(), false, false);
+            GOT_INT.set(GOT_INT.get() || old_got_int);
             goto_tab_win(oldtab, oldwin);
         } else {
             wp = Some(Win::current());

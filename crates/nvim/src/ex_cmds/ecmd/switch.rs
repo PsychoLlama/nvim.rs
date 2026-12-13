@@ -229,7 +229,7 @@ fn leave_for_buffer(
 
     // Set w_locked to avoid that autocommands close the window.  Set
     // b_locked for the same reason.
-    Win::current().set_w_locked(true);
+    Win::current().set_w_locked(Win::current().w_locked() + 1);
     buffer.set_b_locked(buffer.b_locked() + 1);
 
     if old_curbuf.is(Buf::current_or_none()) {
@@ -255,7 +255,7 @@ fn leave_for_buffer(
 
     // Autocommands may have closed the window; a stale id answers `None`.
     if let Some(win) = valid_win(the_curwin) {
-        win.set_w_locked(false);
+        win.set_w_locked(win.w_locked() - 1);
     }
     buffer.set_b_locked(buffer.b_locked() - 1);
 

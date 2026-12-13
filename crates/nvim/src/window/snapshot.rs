@@ -361,7 +361,7 @@ pub fn get_last_winid() -> c_int {
 }
 
 pub fn win_locked(window: Win) -> c_int {
-    c_int::from(window.w_locked())
+    c_int::from(window.w_locked() > 0)
 }
 
 /// The tab page and window number of the window with handle `id`, both

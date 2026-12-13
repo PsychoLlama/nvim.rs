@@ -295,14 +295,14 @@ pub(crate) fn alist_add(id: ArgListId, name: XString, set_fnum: c_int) {
     }
     let wp = Win::current();
     ARGLIST_LOCKED.set(true);
-    wp.set_w_locked(true);
+    wp.set_w_locked(wp.w_locked() + 1);
     let fnum = if set_fnum > 0 {
         let flags = BLN_LISTED | if set_fnum == 2 { BLN_CURBUF } else { 0 };
         buflist_add_name(Some(name.as_cstr()), LineNr::ZERO, flags).map(|buf| buf.handle())
     } else {
         None
     };
-    wp.set_w_locked(false);
+    wp.set_w_locked(wp.w_locked() - 1);
     ARGLIST_LOCKED.set(false);
     with_list(id, |al| al.entries.push(ArgEntry { name, fnum }));
 }
@@ -419,7 +419,7 @@ fn alist_add_list(files: Vec<XString>, after: c_int, will_edit: bool) {
     let after = after.clamp(0, argcount());
     let count = count_of(files.len());
     ARGLIST_LOCKED.set(true);
-    wp.set_w_locked(true);
+    wp.set_w_locked(wp.w_locked() + 1);
     // The entries are built before any of them joins the list, so the
     // autocommands `buflist_add` may run see the list they started with.
     let added: Vec<ArgEntry> = files
@@ -431,7 +431,7 @@ fn alist_add_list(files: Vec<XString>, after: c_int, will_edit: bool) {
         })
         .collect();
     ARGLIST_LOCKED.set(false);
-    wp.set_w_locked(false);
+    wp.set_w_locked(wp.w_locked() - 1);
     // The window's list, found again now that the autocommands are done.
     let at = as_count(after);
     with_list(wp.w_alist(), |al| {

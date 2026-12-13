@@ -134,7 +134,10 @@ pub(crate) fn ex_listdo(excmd: &mut ExArg) {
 /// must not run at all -- has been said.
 fn leave_winfixbuf(list: ListDo, forceit: bool) -> Result<(), Failed> {
     const E_WINFIXBUF: &CStr = c"E1513: Cannot switch buffer. 'winfixbuf' is enabled";
-    if Win::current().wo_wfb() == 0 {
+    // `:windo` and `:tabdo` only visit existing windows and tab pages; they
+    // don't change the current window's buffer, so they need not escape a
+    // 'winfixbuf' window with a split (vim 9.2.0702).
+    if Win::current().wo_wfb() == 0 || matches!(list, ListDo::Windows | ListDo::Tabs) {
         return Ok(());
     }
     if list == (ListDo::Quickfix { location: true }) && !forceit {
