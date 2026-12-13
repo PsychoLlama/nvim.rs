@@ -11,6 +11,7 @@
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
+use super::call::fast_api_refusal;
 use super::{IN_FAST_CALLBACK, REQUIRE_REF, nlua_error, nlua_get_error, nlua_pcall, until_nul};
 use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear};
 use crate::ex_getln::{get_user_input, ui_ext_cmdline_block_append, ui_ext_cmdline_block_leave};
@@ -20,9 +21,11 @@ use crate::message::msg_ext_no_fast;
 use crate::message::msg_multihl;
 use crate::message::msg_put_ascii;
 use crate::message::{msg_use_printf, redirecting, with_on_print};
+use crate::narrow::number_as_int;
 use crate::os::cshim::gettext;
 use crate::profile::startup_timing;
 use crate::profile::{time_msg, time_pop, time_push};
+use crate::startup::getout;
 use crate::types::{ApiString, Object, TypVal};
 use crate::ui::state::UI_CMDLINE;
 use crate::ui::ui_has;
@@ -38,6 +41,7 @@ lua_functions! {
         0 => c"print": print,
         1 => c"debug": debug,
         2 => c"require": require,
+        3 => c"exit": os_exit,
     }
 }
 
@@ -53,7 +57,8 @@ pub(crate) fn require_function() -> CFunction {
 
 /// Replace the main state's `print` and `debug.debug`.
 pub(crate) fn register_runtime(stack: &mut Stack) {
-    let [print, debug, _]: &[Function; 3] = RUNTIME_FUNCTIONS.try_into().expect("three functions");
+    let [print, debug, _, exit]: &[Function; 4] =
+        RUNTIME_FUNCTIONS.try_into().expect("four functions");
     stack.push_function(print.entry());
     stack.set_global(print.name());
 
@@ -61,6 +66,31 @@ pub(crate) fn register_runtime(stack: &mut Stack) {
     stack.push_function(debug.entry());
     stack.set_field(At::from_top(2), debug.name());
     stack.pop(1);
+
+    stack.get_global(c"os");
+    stack.push_function(exit.entry());
+    stack.set_field(At::from_top(2), exit.name());
+    stack.pop(1);
+}
+
+/// `os.exit([status])` on the main state: leave through the editor's own
+/// teardown (`VimLeave`, `v:exiting`, the exit code), not Lua's raw process
+/// exit. `true`/`false` are 0/1, as in Lua. Refused in a fast callback,
+/// where teardown would poll the loop it is already inside (#39783).
+fn os_exit(stack: &mut Stack) -> Result<c_int, Raise> {
+    if IN_FAST_CALLBACK.get() > 0 {
+        return Err(Raise::message(fast_api_refusal(b"os.exit")));
+    }
+    let status = if stack.top().index() >= 1 && !stack.is_nil(At::arg(1)) {
+        if stack.kind(At::arg(1)) == Kind::Boolean {
+            c_int::from(!stack.to_boolean(At::arg(1)))
+        } else {
+            number_as_int(i64::try_from(stack.check_integer(At::arg(1))?).unwrap_or(i64::MAX))
+        }
+    } else {
+        0
+    };
+    getout(status)
 }
 
 /// The message kind `print()`'s output is reported under.
