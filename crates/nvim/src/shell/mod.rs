@@ -282,7 +282,9 @@ pub(crate) fn call_shell(
             "Executing command: \"{}\"",
             msg_cstr(cmd.unwrap_or(shell.as_cstr()))
         );
-        msg_put_ascii(NL);
+        if !ui_has(UI_MESSAGES) {
+            msg_put_ascii(NL);
+        }
         verbose_leave();
     }
 

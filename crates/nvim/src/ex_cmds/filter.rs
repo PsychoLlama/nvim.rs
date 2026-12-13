@@ -377,14 +377,18 @@ impl Filter {
         if !self.write_input(args) || self.curbuf_changed() {
             return;
         }
-        if !self.do_out {
+        // No newline and no prompt with ext_messages: they would only add
+        // empty lines and a "Press any key" to its output (2f577f7c5c).
+        if !self.do_out && !ui_has(UI_MESSAGES) {
             say::putchar(b'\n');
         }
         if self.shell(args, cmd) == Ran::PutBack {
             // put cursor back in same position for ":w !cmd"
             Win::current().set_w_cursor(self.cursor_save);
             drop(self.no_prompt.take());
-            wait_return(PromptRedraw::IfScrolled);
+            if !ui_has(UI_MESSAGES) {
+                wait_return(PromptRedraw::IfScrolled);
+            }
         }
     }
 
