@@ -42,7 +42,7 @@ use crate::file_search::{FileNameOpts, file_name_at_cursor};
 use crate::message::{E_USINGSID, emsg, msg_make};
 use crate::option::vars::{P_GP, P_MP, p_wic};
 use crate::os::cshim::gettext;
-use crate::path::MAXPATHL;
+use crate::path::{MAXPATHL, PATH_ESC_WILDCARDS};
 use crate::path::{full_name_save, has_wildcard, path_try_shorten_fname, tail_index};
 use crate::quickfix::grep_internal;
 use crate::runtime::estack_sfile;
@@ -206,7 +206,12 @@ impl ExArg<'_> {
             // may be all that looked like one.
             let arg = self.line.rest_of(start);
             if arg.contains(&b'$') || arg.contains(&b'~') {
-                let out = expand_env_escaped(self.line.cstr_from(start), true, true, None);
+                let out = expand_env_escaped(
+                    self.line.cstr_from(start),
+                    Some(&[b" \t".as_slice(), PATH_ESC_WILDCARDS].concat()),
+                    true,
+                    None,
+                );
                 has_wildcards = has_wildcard(&out);
                 repl_cmdline(self, start, len, &out);
             }

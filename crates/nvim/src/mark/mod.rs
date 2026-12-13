@@ -350,7 +350,7 @@ pub(super) fn fname2fnum(fname: &CStr) {
     let mut name = if bytes.first() == Some(&b'~')
         && vim_ispathsep_nocolon(c_int::from(bytes.get(1).copied().unwrap_or(0)))
     {
-        let mut home = expand_env_escaped(c"~/", false, false, None)
+        let mut home = expand_env_escaped(c"~/", None, false, None)
             .as_cstr()
             .to_bytes()
             .to_vec();

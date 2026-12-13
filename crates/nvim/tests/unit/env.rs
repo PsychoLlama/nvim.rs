@@ -95,7 +95,7 @@ fn text(bytes: &[u8]) -> String {
 /// `expand_env_bounded`, told `dstlen` about its destination.
 fn expand(src: &str, dstlen: c_int, one: bool) -> String {
     let dstlen = usize::try_from(dstlen).expect("a positive bound");
-    let out = expand_env_bounded(src.as_bytes(), dstlen, false, one, None);
+    let out = expand_env_bounded(src.as_bytes(), dstlen, None, one, None);
     String::from_utf8(out).expect("the fixtures are text")
 }
 

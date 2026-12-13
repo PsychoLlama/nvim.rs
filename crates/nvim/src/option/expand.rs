@@ -80,7 +80,7 @@ pub(crate) fn option_expand(opt_idx: OptIndex, val: Option<&CStr>) -> Option<XSt
     }
     // 'path' and 'tags' hold escaped file names, so their separators
     // must survive the expansion.
-    let esc = matches!(opt_idx, OPT_TAGS | OPT_PATH);
+    let esc = matches!(opt_idx, OPT_TAGS | OPT_PATH).then_some(b" \t".as_slice());
     // 'spellsuggest' items are `file:<name>`; only that prefix's tail
     // is a path.
     let one_prefix = (opt_idx == OPT_SPELLSUGGEST).then_some(c"file:");

@@ -91,7 +91,7 @@ pub(crate) fn find_directory_in_path(
 /// space, so that a name escaped for the command line reaches the file
 /// system whole.
 fn prepare_name(name: &[u8], options: FileNameOpts) -> XString {
-    let expanded = cstr::with_terminated(name, |name| expand_env_escaped(name, false, true, None));
+    let expanded = cstr::with_terminated(name, |name| expand_env_escaped(name, None, true, None));
     if !options.has(FileNameOpts::UNESC) {
         return expanded;
     }

@@ -521,3 +521,10 @@ pub const DEFAULT_MAXPATHL: ::core::ffi::c_int = 4096;
 /// buffer it builds one in (`NameBuff` among them). One copy for the tree;
 /// the places that index with it say `MAXPATHL as usize`.
 pub const MAXPATHL: ::core::ffi::c_int = DEFAULT_MAXPATHL;
+
+/// The wildcards to escape in an expanded `$VAR` whose result goes on to
+/// wildcard expansion, so that a value holding them is taken literally.
+#[cfg(windows)]
+pub(crate) const PATH_ESC_WILDCARDS: &[u8] = b"*?[";
+#[cfg(not(windows))]
+pub(crate) const PATH_ESC_WILDCARDS: &[u8] = b"*?[{";

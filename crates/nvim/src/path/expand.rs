@@ -14,7 +14,7 @@
 use crate::charset::backslash_halved;
 use crate::cmdexpand::WildOpts;
 use crate::cstr;
-use crate::env::expand_env;
+use crate::env::expand_env_escaped;
 use crate::ex_docmd::Expansion;
 use crate::memory::XString;
 use crate::option::split_option_part;
@@ -27,7 +27,7 @@ use std::ffi::CStr;
 
 use super::*;
 use crate::guard::Suppress;
-use crate::path::MAXPATHL;
+use crate::path::{MAXPATHL, PATH_ESC_WILDCARDS};
 use crate::shell::ShellOpts;
 use crate::types::Failed;
 
@@ -256,7 +256,7 @@ pub fn gen_expand_wildcards(
             let bytes = pattern.to_bytes();
             if has_env_var(bytes) && !flags.has(ExpandFlags::NOTENV) || bytes.first() == Some(&b'~')
             {
-                let env = expand_env(pattern, true);
+                let env = expand_env_escaped(pattern, Some(PATH_ESC_WILDCARDS), true, None);
                 if has_env_var(&env) || env.first() == Some(&b'~') {
                     // What `expand_env` could not expand, the shell can.
                     // Throw away what has been found so far and start over.

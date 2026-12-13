@@ -24,20 +24,14 @@ use core::ffi::{CStr, c_int};
 /// that buffer cuts it). `one` treats `src` as a single file name, so only
 /// a leading `~` is expanded.
 pub(crate) fn expand_env(src: &CStr, one: bool) -> XString {
-    XString::from_vec(expand_env_bounded(
-        src.to_bytes(),
-        MAXPATHL as usize,
-        false,
-        one,
-        None,
-    ))
+    expand_env_escaped(src, None, one, None)
 }
 
 /// [`expand_env`] with escaping and a restart prefix: see
 /// [`expand_env_bounded`].
 pub(crate) fn expand_env_escaped(
     src: &CStr,
-    esc: bool,
+    esc_chars: Option<&[u8]>,
     one: bool,
     prefix: Option<&CStr>,
 ) -> XString {
@@ -45,7 +39,7 @@ pub(crate) fn expand_env_escaped(
     XString::from_vec(expand_env_bounded(
         src.to_bytes(),
         MAXPATHL as usize,
-        esc,
+        esc_chars,
         one,
         prefix,
     ))
@@ -55,7 +49,7 @@ pub(crate) fn expand_env_escaped(
 /// expansion, cut to fit exactly as upstream's fixed-size destination cuts
 /// it when told one byte less than it holds.
 pub(crate) fn expand_env_within(src: &CStr, capacity: usize) -> Vec<u8> {
-    expand_env_bounded(src.to_bytes(), capacity - 1, false, false, None)
+    expand_env_bounded(src.to_bytes(), capacity - 1, None, false, None)
 }
 
 /// What one `$VAR`, `~`, or `~user` at the cursor expands to.
@@ -134,8 +128,12 @@ fn resolve_user_dir(src: &[u8], at: usize, room: usize) -> Expansion {
 
 /// Expand `$VAR` and `~` in a path, into at most `dstlen - 1` bytes.
 ///
-/// `esc` backslash-escapes whitespace inside an expanded value, which
-/// `:e ~/tt` needs when `$HOME` has a space in it. `one` treats `src` as a
+/// `esc_chars` are backslash-escaped inside an expanded value: whitespace
+/// for `:e ~/tt` when `$HOME` has a space in it, and [`PATH_ESC_WILDCARDS`]
+/// too when the result goes on to wildcard expansion, which would read a
+/// `[` in the value as a pattern (941f2f9522, 9.2.0418).
+///
+/// [`PATH_ESC_WILDCARDS`]: crate::path::PATH_ESC_WILDCARDS `one` treats `src` as a
 /// single file name, so `~` after a space is *not* the start of a new name.
 /// `prefix` restarts name recognition after each occurrence of it.
 ///
@@ -144,7 +142,7 @@ fn resolve_user_dir(src: &[u8], at: usize, room: usize) -> Expansion {
 pub fn expand_env_bounded(
     src: &[u8],
     dstlen: usize,
-    esc: bool,
+    esc_chars: Option<&[u8]>,
     one: bool,
     prefix: Option<&[u8]>,
 ) -> Vec<u8> {
@@ -195,12 +193,13 @@ pub fn expand_env_bounded(
             };
 
             // Whitespace inside the value has to be escaped, or the
-            // caller's ' '-separated list would gain an entry.
-            if esc
+            // caller's ' '-separated list would gain an entry; wildcards,
+            // or a glob would read them as a pattern.
+            if let Some(esc_chars) = esc_chars
                 && let Some(text) = &value
-                && text.iter().any(|&b| b == b' ' || b == b'\t')
+                && text.iter().any(|b| esc_chars.contains(b))
             {
-                value = Some(escaped_bytes(text, b" \t").to_vec());
+                value = Some(escaped_bytes(text, esc_chars).to_vec());
             }
 
             if let Some(text) = value.filter(|text| !text.is_empty()) {
