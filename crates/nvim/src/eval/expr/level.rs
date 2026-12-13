@@ -535,7 +535,13 @@ pub(crate) fn eval7(
             if cursor.byte() == b')' {
                 cursor.bump(1);
             } else if ret.is_ok() {
-                emsg(gettext(c"E110: Missing ')'"));
+                // Show where the expression stopped, unless at the end.
+                if cursor.byte() == b'\0' {
+                    emsg(gettext(c"E110: Missing ')'"));
+                } else {
+                    let rest = msg_bytes(cursor.rest());
+                    semsg!("E110: Missing ')': {rest}");
+                }
                 tv_clear(result);
                 ret = Err(Failed);
             }

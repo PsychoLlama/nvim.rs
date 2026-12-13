@@ -170,6 +170,8 @@ fn buf_set_append_line(args: &[TypVal], result: &mut TypVal, append: bool) {
     let lnum = arg_lnum_buf(args, 1, Some(buf));
     if DID_EMSG.get() == did_emsg_before {
         set_buffer_lines(Some(buf), lnum, append, &args[2], result);
+    } else {
+        result.write_number(1); // FAIL
     }
 }
 
@@ -232,6 +234,8 @@ pub fn f_append(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let lnum = arg_lnum(args, 0);
     if DID_EMSG.get() == did_emsg_before {
         set_buffer_lines(Buf::current_or_none(), lnum, true, &args[1], result);
+    } else {
+        result.write_number(1); // FAIL
     }
 }
 
@@ -251,6 +255,8 @@ pub fn f_setline(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let lnum = arg_lnum(args, 0);
     if DID_EMSG.get() == did_emsg_before {
         set_buffer_lines(Buf::current_or_none(), lnum, false, &args[1], result);
+    } else {
+        result.write_number(1); // FAIL
     }
 }
 

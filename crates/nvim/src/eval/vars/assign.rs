@@ -13,6 +13,7 @@
 
 use crate::cstr::{self, byte_at};
 use crate::env::getenv_resolved;
+use crate::eval::typval::list_copy;
 use crate::guard::Suppress;
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::register::defs::G_REG_EXPR_SRC;
@@ -216,11 +217,12 @@ pub(crate) fn ex_let_vars(
     }
     // `:let [] = v:_null_list` fails with E688 or earlier before it can get
     // here, so the list is there.
-    let list = tv.list_handle().ok_or(Failed)?;
+    let source = tv.list_handle().ok_or(Failed)?;
+    // Each target's subscripts run the evaluator, which may edit the very
+    // list being unpacked: unpack a shallow copy (vim 9.2.1444).
+    let list = list_copy(None, &source, false, None).ok_or(Failed)?;
+    drop(source);
 
-    // An index, not an address: each target's subscripts run the
-    // evaluator, which may edit the very list being unpacked. Each item is
-    // copied out before its target is resolved.
     let mut at: usize = 0;
     let mut pos: usize = 0;
     while byte_at(text, pos) != b']' {

@@ -314,6 +314,12 @@ pub fn ex_argdelete(excmd: &mut ExArg) {
         let arg = excmd.line.arg().to_vec();
         let _ = do_arglist(&arg, ArgListOp::Delete, 0, false);
     }
+    // Both ways, keep the index inside the list (vim 9.2.0812).
+    if argcount() == 0 {
+        set_cur_arg_idx(0);
+    } else if cur_arg_idx() >= argcount() {
+        set_cur_arg_idx(argcount() - 1);
+    }
     maketitle();
 }
 
@@ -354,11 +360,6 @@ fn delete_arg_range(excmd: &mut ExArg) {
         set_cur_arg_idx(idx - count);
     } else if idx > first {
         set_cur_arg_idx(first);
-    }
-    if argcount() == 0 {
-        set_cur_arg_idx(0);
-    } else if cur_arg_idx() >= argcount() {
-        set_cur_arg_idx(argcount() - 1);
     }
 }
 
