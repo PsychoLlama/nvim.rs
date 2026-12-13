@@ -74,7 +74,7 @@ use crate::option::{callback_from_option, can_bs, install_callback, magic_isset,
 use crate::options::{
     OPT_BO_FLAG_COMPLETE, OPT_COT_FLAG_FUZZY, OPT_COT_FLAG_LONGEST, OPT_COT_FLAG_MENU,
     OPT_COT_FLAG_MENUONE, OPT_COT_FLAG_NEAREST, OPT_COT_FLAG_NOINSERT, OPT_COT_FLAG_NOSELECT,
-    OPT_COT_FLAG_NOSORT, OPT_COT_FLAG_PREINSERT,
+    OPT_COT_FLAG_NOSORT, OPT_COT_FLAG_PATHOPT, OPT_COT_FLAG_PREINSERT,
 };
 use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, os_breakcheck};

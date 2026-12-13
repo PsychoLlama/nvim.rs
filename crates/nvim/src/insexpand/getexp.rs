@@ -443,7 +443,12 @@ pub(crate) fn get_next_filename_completion() {
 
     // A copy: the expansion can run user code, which may complete again.
     let pattern = compl_pattern().with_cstr(XString::from_cstr);
-    let flags = ExpandFlags::FILE | ExpandFlags::DIR | ExpandFlags::ADDSLASH | ExpandFlags::SILENT;
+    let mut flags =
+        ExpandFlags::FILE | ExpandFlags::DIR | ExpandFlags::ADDSLASH | ExpandFlags::SILENT;
+    if get_cot_flags() & OPT_COT_FLAG_PATHOPT != 0 {
+        // 'completeopt' "pathopt": also look in 'path'.
+        flags |= ExpandFlags::PATH;
+    }
     let Ok(mut matches) = expand_wildcards(&[pattern.as_cstr()], flags) else {
         return;
     };
