@@ -18,7 +18,7 @@ use crate::option::{option_parts, split_option_part};
 use crate::optionstr::OptString;
 use crate::os::fs::path_exists;
 use crate::path::MAXPATHL;
-use crate::path::buffer_path;
+use crate::path::{buffer_path, simplify_filename};
 use crate::tr;
 use crate::winlayer::Buf;
 use core::ffi::c_int;
@@ -126,7 +126,8 @@ fn needs_no_path(name: &XString) -> bool {
 }
 
 /// Try `stem`, then `stem` with each part of `'suffixesadd'` appended, and
-/// answer the first that exists and is of the wanted kind.
+/// answer the first that exists and is of the wanted kind, simplified (so
+/// that "dir/./file" reads "dir/file").
 fn try_suffixes(stem: &[u8], find_what: c_int, suffixes: &[u8]) -> Option<XString> {
     let mut candidate = Name::from_bytes(stem);
     let mut suffixes = option_parts(suffixes);
@@ -135,7 +136,12 @@ fn try_suffixes(stem: &[u8], find_what: c_int, suffixes: &[u8]) -> Option<XStrin
             && (find_what == FINDFILE_BOTH
                 || (find_what == FINDFILE_DIR) == dir_exists(candidate.as_cstr()))
         {
-            return Some(XString::from_bytes(candidate.bytes()));
+            let mut name = candidate.bytes().to_vec();
+            name.push(0);
+            simplify_filename(&mut name);
+            let len = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+            name.truncate(len);
+            return Some(XString::from_bytes(&name));
         }
         let suffix = suffixes.next()?;
         // Cut where upstream's `copy_option_part` into the rest of a

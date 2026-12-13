@@ -27,6 +27,7 @@ use crate::narrow::len_as_int;
 use crate::option::defs::ShmFlag;
 use crate::option::vars::{P_DEF, P_INC, P_PVP};
 use crate::optionstr::{OptString, local_or_global};
+use crate::path::path_try_shorten_fname;
 use crate::regexp::RE_MAGIC;
 use crate::smsg;
 use crate::strings::has_bytes;
@@ -651,7 +652,11 @@ fn expand_match(walk: &mut Walk, startp: usize, dir: &mut Option<Direction>) -> 
         Some(joined) => &joined[..],
         None => &walk.text()[aux..],
     };
-    let from_file = from_file.as_ref().map(XString::as_cstr);
+    // An included file goes by its name under the current directory, as a
+    // buffer's does.
+    let from_file = from_file
+        .as_ref()
+        .map(|name| path_try_shorten_fname(name.as_cstr()));
     match ins_compl_add_infercase(rest, i, p_ic(), from_file, *dir, cont_s_ipos, 0) {
         // If dir was BACKWARD, honour it just once.
         Added::Linked => *dir = Some(FORWARD),
