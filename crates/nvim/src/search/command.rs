@@ -121,8 +121,16 @@ fn as_char(byte: u8) -> c_int {
 /// Answers the offset of the first byte after it. For `get_address` (echo
 /// off) the character offsets are not looked for, because they are
 /// meaningless there and the `s` could be a `:substitute`.
-fn parse_offset(text: &[u8], mut at: usize, options: c_int) -> usize {
+fn parse_offset(text: &[u8], at: usize, options: c_int) -> usize {
     let mut off = search_offset();
+    let at = parse_offset_into(text, at, options, &mut off);
+    set_search_offset(off);
+    at
+}
+
+/// [`parse_offset`] into `off`'s `line`/`end`/`off`, its direction left
+/// alone.
+fn parse_offset_into(text: &[u8], mut at: usize, options: c_int, off: &mut SearchOffset) -> usize {
     off.line = false;
     off.end = false;
     off.off = 0;
@@ -149,9 +157,42 @@ fn parse_offset(text: &[u8], mut at: usize, options: c_int) -> usize {
             at += 1;
         }
     }
-
-    set_search_offset(off);
     at
+}
+
+/// Split `text` -- a search pattern, perhaps its closing `delim` and an
+/// offset after it, as typed on the command line -- into the pattern to
+/// search for and its offset (`SEARCH_OPT` rules): upstream's
+/// `parse_search_pattern_offset` for `'incsearch'`. An escaped delimiter
+/// in a `?` pattern is searched for unescaped; a pattern without its
+/// closing delimiter is all of `text`.
+pub(crate) fn split_search_offset(text: &[u8], delim: c_int) -> (Vec<u8>, SearchOffset) {
+    let mut offset = SearchOffset {
+        dir: 0,
+        line: false,
+        end: false,
+        off: 0,
+    };
+    let mut text = text.to_vec();
+    text.push(b'\0');
+    // Find the end of the regular expression.
+    let is_magic = c_int::from(magic_isset());
+    let (end, copy) = skip_regexp_copy(&text, delim, is_magic);
+    if let Some(copy) = copy {
+        // Made a copy to change "\?" to "?".
+        text = copy;
+        let len = cstr::until_nul(&text).len();
+        text.truncate(len);
+        text.push(b'\0');
+    }
+    let mut pattern = cstr::until_nul(&text).to_vec();
+    let mut p = end;
+    if as_char(cstr::byte_at(&text, p)) == delim {
+        pattern.truncate(p);
+        p += 1;
+    }
+    parse_offset_into(&text, p, SEARCH_OPT, &mut offset);
+    (pattern, offset)
 }
 
 /// C's `atol` over the start of `text`: leading white space, a sign and

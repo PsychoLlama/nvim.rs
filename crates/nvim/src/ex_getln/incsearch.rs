@@ -613,27 +613,11 @@ pub(crate) fn may_do_command_line_next_incsearch(
 
     let mut search_flags = SEARCH_NOOF;
 
-    // A copy of the pattern, which is changed below for the search.
-    let mut pat: Vec<u8> = if search_delim == ::core::ffi::c_int::from(cc.byte_at(skiplen)) {
-        let Some(last) = last_search_pattern() else {
-            restore_last_search_pattern();
-            return Err(Failed);
-        };
-        last.to_vec()
-    } else {
-        pattern_of(cc, skiplen, patlen)
-    };
-
-    // Do not search for the search end delimiter, unless it is part of
-    // the pattern; an escaped one is searched for unescaped.
-    if pat.len() > 2 && pat.last() == Some(&firstc) {
-        pat.pop();
-        if let Some(last) = pat.last_mut()
-            && *last == b'\\'
-        {
-            *last = firstc;
-        }
-    }
+    // The pattern and any offset after it, up to the end of the line: do
+    // not search for the search end delimiter, unless it is part of the
+    // pattern. An empty pattern searches for the last one.
+    let rest = pattern_of(cc, skiplen, ::core::ffi::c_int::MAX);
+    let (pat, offset) = split_search_offset(&rest, search_delim);
 
     let mut t: Pos;
     if next_match {
@@ -660,7 +644,21 @@ pub(crate) fn may_do_command_line_next_incsearch(
     ui_busy_stop();
 
     if found.is_ok() {
+        // Where the previous match puts the cursor, its offset applied.
         s.search_start = s.match_start;
+        let mut off = offset.off;
+        if !offset.line && (offset.end || off != 0) {
+            if offset.end {
+                s.search_start = s.match_end;
+                decl(&mut s.search_start);
+            }
+            while off > 0 && incl(&mut s.search_start) != Moved::Stuck {
+                off -= 1;
+            }
+            while off < 0 && decl(&mut s.search_start) != Moved::Stuck {
+                off += 1;
+            }
+        }
         s.match_end = t;
         s.match_start = t;
         if !next_match && firstc != b'?' {

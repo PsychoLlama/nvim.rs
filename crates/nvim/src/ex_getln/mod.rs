@@ -69,6 +69,7 @@ use crate::mbyte::{
     UTF8LEN_TAB_ZERO, c_cells_at, c_char_info, c_cluster_len, class_in, encode_char, head_off,
     utf_char2len, utf_iscomposing_first,
 };
+use crate::memline::Moved;
 use crate::memline::{decl, incl};
 use crate::memory::XString;
 use crate::message::state::{
@@ -127,8 +128,8 @@ use crate::search::state::{
 };
 use crate::search::{
     BACKWARD, FORWARD, SEARCH_COL, SEARCH_KEEP, SEARCH_NOOF, SEARCH_OPT, SEARCH_PEEK, SEARCH_START,
-    do_search, last_search_pattern, pat_has_uppercase, restore_last_search_pattern,
-    restore_search_patterns, save_last_search_pattern, save_search_patterns, searchit,
+    do_search, pat_has_uppercase, restore_last_search_pattern, restore_search_patterns,
+    save_last_search_pattern, save_search_patterns, searchit, split_search_offset,
 };
 use crate::state::mode::{NO_ABBR, STATE};
 use crate::state::{
