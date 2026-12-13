@@ -240,17 +240,13 @@ pub(crate) fn replace_do_bs(limit_col: c_int) {
             // reads the memline.
             let p = cursor_tail(<[u8]>::to_vec);
             let ins_len = get_cursor_pos_len() - orig_len;
-            // O-B15-22: upstream steps by the length of the *first*
-            // character every time (`utfc_ptr2len(p)`, not `p + i`), so a
-            // restored run of differently-sized characters is measured
-            // wrong.  Reproduced as it is.
-            let step = c_cluster_len(&p);
             let mut vcol = start_vcol;
             let mut i = 0;
             while i < usize::try_from(ins_len).unwrap_or(0) {
                 let at = &p[i.min(p.len())..(i + CHAR_CELLS_SPAN).min(p.len())];
                 vcol += win_chartabsize(Win::current(), at, vcol);
-                i += step;
+                // A character at a time: each its own length.
+                i += c_cluster_len(&p[i.min(p.len())..]).max(1);
             }
             vcol -= start_vcol.get();
 
