@@ -319,7 +319,12 @@ xdg=$run_dir/Xtest_xdg
 # runner uses "/tmp/nvim_<pid>" (test/runner.lua), and a longer prefix wraps
 # a command line that fits upstream's into a hit-enter prompt (tui_spec
 # ":connect … relative to CWD").
-tmpdir=/tmp/nvim_$(cksum <<<"$run_dir" | cut -d' ' -f1)
+#
+# $TMPDIR itself is a directory below it, as upstream's is a directory of its
+# own: legacy/fnamemodify_spec sets $HOME three levels up from $TMPDIR and
+# expects `:~` not to reach $TMPDIR.
+rundir=/tmp/nvim_$(cksum <<<"$run_dir" | cut -d' ' -f1)
+tmpdir=$rundir/tmp
 # The marker is what makes the root ours to delete: a mistyped
 # NVIM_TEST_RUN_DIR naming a real directory is refused, not emptied.
 if [[ -e $run_dir && ! -e $run_dir/.nvim-test-run ]]; then
@@ -338,8 +343,8 @@ if ((jobs > 1)); then
   run_shards || status=$?
   exit "$status"
 fi
-chmod -R u+rwX "$run_dir" "$tmpdir" 2>/dev/null || true
-rm -rf "$run_dir" "$tmpdir"
+chmod -R u+rwX "$run_dir" "$rundir" 2>/dev/null || true
+rm -rf "$run_dir" "$rundir"
 mkdir -p "$xdg" "$tmpdir" "$run_dir/home"
 touch "$run_dir/.nvim-test-run"
 
@@ -357,7 +362,7 @@ export XDG_CONFIG_HOME=$xdg/config
 export XDG_DATA_HOME=$xdg/share
 export XDG_STATE_HOME=$xdg/state
 export XDG_CACHE_HOME=$xdg/cache
-export XDG_RUNTIME_DIR=$tmpdir
+export XDG_RUNTIME_DIR=$rundir
 # Children started with an env of their own get HOME passed through
 # (testnvim.lua) and derive their XDG dirs from it: keep that in the run too.
 export HOME=$run_dir/home
