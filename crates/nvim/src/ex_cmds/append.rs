@@ -45,6 +45,15 @@ static APPEND_INDENT: GlobalCell<c_int> = GlobalCell::new(0);
 
 /// `:insert` and `:append`, also used by [`ex_change`].
 pub fn ex_append(excmd: &mut ExArg) {
+    if excmd.skip {
+        // Not executing the command: only read the lines up to the ".".
+        while let Some(Some(line)) = next_append_line(excmd, 0) {
+            if line == b"." {
+                break;
+            }
+        }
+        return;
+    }
     let mut did_undo = false;
     let (cmdidx, forceit, line2) = (excmd.cmdidx, excmd.forceit, excmd.line2);
     let mut lnum = line2;
@@ -219,6 +228,10 @@ fn next_append_line(args: &mut ExArg, indent: c_int) -> Option<Option<Vec<u8>>> 
 
 /// `:change` -- delete the range, then append in its place.
 pub fn ex_change(excmd: &mut ExArg) {
+    if excmd.skip {
+        ex_append(excmd);
+        return;
+    }
     let (forceit, line1, line2) = (excmd.forceit, excmd.line1, excmd.line2);
     if line2 >= line1 && u_save(line1 - 1, line2 + 1).is_err() {
         return;

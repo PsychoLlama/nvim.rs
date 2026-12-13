@@ -680,6 +680,11 @@ pub fn ex_loadkeymap(excmd: &mut ExArg) {
         crate::semsg!("E105: Using :loadkeymap not in a sourced file");
         return;
     }
+    if excmd.skip {
+        // The rest of the script is the keymap: read it and throw it away.
+        while excmd.next_source_line(Some(0), 0, true).is_some() {}
+        return;
+    }
     // Stop any active keymap and load the new entries.
     keymap_unload();
     // `keymap_unload` left the keymap garray cleared.

@@ -138,6 +138,8 @@ pub(crate) fn skip_cmd(excmd: &mut ExArg) -> bool {
         CmdIdx::r#while | CmdIdx::endwhile | CmdIdx::r#for | CmdIdx::endfor |
         CmdIdx::r#if | CmdIdx::elseif | CmdIdx::r#else | CmdIdx::endif | CmdIdx::r#try |
         CmdIdx::catch | CmdIdx::finally | CmdIdx::endtry | CmdIdx::function |
+        // Commands that read a block of lines.
+        CmdIdx::append | CmdIdx::change | CmdIdx::insert | CmdIdx::loadkeymap |
         CmdIdx::aboveleft | CmdIdx::and | CmdIdx::belowright | CmdIdx::botright |
         CmdIdx::browse | CmdIdx::call | CmdIdx::confirm | CmdIdx::r#const |
         CmdIdx::delfunction | CmdIdx::djump | CmdIdx::dlist | CmdIdx::dsearch |
