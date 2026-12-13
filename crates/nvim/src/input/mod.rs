@@ -34,7 +34,9 @@ use crate::input::state::{
 use crate::input::state::{FlushBuffers, TypeaheadSave};
 use crate::insert::{DID_AI, INS_MOVED};
 use crate::insert::{edit_putchar, edit_unputchar};
-use crate::insexpand::{compl_status_local, ctrl_x_mode_not_default, vim_is_ctrl_x_key};
+use crate::insexpand::{
+    compl_status_local, ctrl_x_mode_eval, ctrl_x_mode_not_default, vim_is_ctrl_x_key,
+};
 use crate::keycodes::{K_SPECIAL, KS_EXTRA, KS_MODIFIER, KsBytes, encode_key};
 use crate::lua::executor::nlua_execute_on_key;
 use crate::mapping::{MapAt, MapExpr, eval_map_expr, with_maphash_lists};

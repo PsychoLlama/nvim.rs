@@ -181,10 +181,6 @@ pub fn check_compl_option(dict_opt: bool) -> bool {
 
 /// Is `c` a key that goes to, or keeps us in, the current CTRL-X mode?
 pub fn vim_is_ctrl_x_key(c: Key) -> bool {
-    // Always allow CTRL-R — let its results then be checked.
-    if c == Key::CTRL_R && CTRL_X_MODE.get() != CtrlXMode::Register {
-        return true;
-    }
     // Accept <PageUp> and <PageDown> if the popup menu is visible.
     if ins_compl_pum_key(c) {
         return true;

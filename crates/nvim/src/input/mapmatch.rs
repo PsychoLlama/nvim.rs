@@ -76,7 +76,8 @@ pub(crate) fn put_string_in_typebuf(
 }
 
 /// Whether the typeahead starts with a key that Insert-mode completion uses,
-/// including the form with a Ctrl modifier.
+/// including the form with a Ctrl modifier. During completion started by
+/// `complete()` keys are mapped as usual.
 pub(crate) fn at_ins_compl_key() -> bool {
     let tb = typeahead();
     let mut c = Key::byte(tb.byte(0));
@@ -88,8 +89,9 @@ pub(crate) fn at_ins_compl_key() -> bool {
     {
         c = Key::ctrl(tb.byte(3));
     }
-    (ctrl_x_mode_not_default() && vim_is_ctrl_x_key(c))
-        || (compl_status_local() && (c == Key::ctrl(b'N') || c == Key::ctrl(b'P')))
+    !ctrl_x_mode_eval()
+        && ((ctrl_x_mode_not_default() && vim_is_ctrl_x_key(c))
+            || (compl_status_local() && (c == Key::ctrl(b'N') || c == Key::ctrl(b'P'))))
 }
 
 /// Fold a modifier at the front of the typeahead into the key it modifies,

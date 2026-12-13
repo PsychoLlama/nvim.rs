@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::input::state::REG_EXECUTING;
 use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
 use crate::mbyte::head_off;
@@ -15,6 +16,7 @@ use crate::mbyte::{char_at, cluster_len, encode_char};
 use crate::mcursor::mc_ins_compl_done;
 use crate::memline::Lines;
 use crate::option::defs::{BsFlag, ShmFlag};
+use crate::register::RegName;
 use crate::types::Key;
 use crate::winlayer::Win;
 
@@ -456,8 +458,9 @@ pub fn ins_compl_prep(c: Key) -> bool {
         // mode it will be yet.  Now we decide.
         retval = set_ctrl_x_mode(c);
     } else if ctrl_x_mode_not_default() {
-        // We're already in CTRL-X mode, do we stay in it?
-        if !vim_is_ctrl_x_key(c) {
+        // We're already in CTRL-X mode, do we stay in it? CTRL-R is
+        // checked by what it gives.
+        if c != Key::CTRL_R && !vim_is_ctrl_x_key(c) {
             CTRL_X_MODE.set(if ctrl_x_mode_scroll() {
                 CtrlXMode::Normal
             } else {
@@ -488,7 +491,7 @@ pub fn ins_compl_prep(c: Key) -> bool {
 
     // Reset continue_* if we left expansion mode; if we stay they'll be
     // (re)set properly in ins_complete().
-    if !vim_is_ctrl_x_key(c) {
+    if c != Key::CTRL_R && !vim_is_ctrl_x_key(c) {
         COMPL_CONT_STATUS.set(0);
         COMPL_CONT_MODE.set(CtrlXMode::Normal);
     }
@@ -578,9 +581,12 @@ pub fn ins_compl_check_keys(frequency: c_int, in_compl_func: bool) {
             // back with vungetc() below.  But skip K_IGNORE.
             c = safe_vgetc();
             if c != SpecialKey::Ignore {
-                // Don't interrupt completion when the character wasn't
-                // typed, e.g. when doing @q to replay keys.
-                if c != Key::CTRL_R && KEY_TYPED.get() {
+                // Typed keys that get mapped lose KeyTyped. Still let
+                // complete_check() interrupt, except during @r replay.
+                if c != Key::CTRL_R
+                    && (KEY_TYPED.get()
+                        || (in_compl_func && REG_EXECUTING.get() == RegName::UNNAMED))
+                {
                     COMPL_INTERRUPTED.set(true);
                 }
                 vungetc(c);
