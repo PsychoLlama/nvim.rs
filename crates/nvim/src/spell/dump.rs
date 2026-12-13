@@ -533,8 +533,9 @@ fn dump_prefixes(
                     }
                 }
             }
-        } else {
-            // An ordinary byte: descend.
+        } else if d < MAXWLEN - 1 {
+            // An ordinary byte: descend, no deeper than a word can be long
+            // (vim 9.2.0662).
             prefix[d] = tree.byte(n);
             depth += 1;
             arridx[depth.cast_unsigned()] = tree.child_node(n);

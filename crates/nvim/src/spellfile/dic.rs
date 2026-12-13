@@ -68,6 +68,8 @@ use super::{
     MAXLINELEN, MAXWLEN, SpellInfo, spell_message_fmt, vim_regexec_prog,
 };
 use crate::memory::ThinCString;
+use crate::message::emsg;
+use crate::os::cshim::gettext;
 
 /// The size of upstream's buffer for the progress line.
 const PROGRESS_ROOM: usize = 754;
@@ -208,11 +210,21 @@ pub(super) fn spell_read_dic(
             {
                 need_affix = true;
             }
+            let mut totlen = 0;
             if affile.af_pfxpostpone != 0 {
-                pfxlen = get_pfxlist(affile, afflist, &mut store_afflist);
+                // The prefix ids are stored with the word.
+                if get_pfxlist(affile, afflist, &mut store_afflist, &mut totlen).is_err() {
+                    retval = Err(Failed);
+                    break;
+                }
+                pfxlen = totlen;
             }
-            if spin.si_compflags.is_some() {
-                get_compflags(affile, afflist, &mut store_afflist[pfxlen..]);
+            // The compound ids follow them.
+            if spin.si_compflags.is_some()
+                && get_compflags(affile, afflist, &mut store_afflist, &mut totlen).is_err()
+            {
+                retval = Err(Failed);
+                break;
             }
         }
 
@@ -289,10 +301,29 @@ fn put(list: &mut [u8], at: usize, byte: u8) {
     }
 }
 
+/// Append one affix or compound id to the id list `list`, which holds
+/// `*cnt` of them, and terminate it. E1578 when the list is full.
+fn store_afflist_add(list: &mut [u8; MAXWLEN], cnt: &mut usize, id: u8) -> Result<(), Failed> {
+    if *cnt >= MAXWLEN - 1 {
+        emsg(gettext(
+            c"E1578: Too many postponed prefixes and/or compound flags",
+        ));
+        return Err(Failed);
+    }
+    list[*cnt] = id;
+    *cnt += 1;
+    list[*cnt] = 0;
+    Ok(())
+}
+
 /// Collect the ids of the postponed prefixes a word accepts into `out`,
-/// terminated, and return how many there were.
-fn get_pfxlist(affile: &AffFile, afflist: &[u8], out: &mut [u8]) -> usize {
-    let mut cnt = 0;
+/// after the `*cnt` it holds, terminated. E1578 when they don't fit.
+fn get_pfxlist(
+    affile: &AffFile,
+    afflist: &[u8],
+    out: &mut [u8; MAXWLEN],
+    cnt: &mut usize,
+) -> Result<(), Failed> {
     let mut p = 0;
     while byte_at(afflist, p) != 0 {
         let prevp = p;
@@ -303,35 +334,91 @@ fn get_pfxlist(affile: &AffFile, afflist: &[u8], out: &mut [u8]) -> usize {
             // the rest were expanded into the word list.
             let id = affile.af_pref.get(at).ah_new_id;
             if id != 0 {
-                put(out, cnt, low_byte(id));
-                cnt += 1;
+                store_afflist_add(out, cnt, low_byte(id))?;
             }
         }
         if affile.af_flagtype == AFT_NUM && byte_at(afflist, p) == b',' {
             p += 1;
         }
     }
-    put(out, cnt, 0);
-    cnt
+    Ok(())
 }
 
-/// Collect the compound ids a word accepts into `out`, terminated.
-fn get_compflags(affile: &AffFile, afflist: &[u8], out: &mut [u8]) {
-    let mut cnt = 0;
+/// Collect the compound ids a word accepts into `out`, after the `*cnt` it
+/// holds, terminated. E1578 when they don't fit.
+fn get_compflags(
+    affile: &AffFile,
+    afflist: &[u8],
+    out: &mut [u8; MAXWLEN],
+    cnt: &mut usize,
+) -> Result<(), Failed> {
     let mut p = 0;
     while byte_at(afflist, p) != 0 {
         let prevp = p;
         if get_affitem(affile.af_flagtype, afflist, &mut p) != 0
             && let Some(at) = affile.af_comp.find(&afflist[prevp..p.min(afflist.len())])
         {
-            put(out, cnt, low_byte(affile.af_comp.get(at).ci_new_id));
-            cnt += 1;
+            store_afflist_add(out, cnt, low_byte(affile.af_comp.get(at).ci_new_id))?;
         }
         if affile.af_flagtype == AFT_NUM && byte_at(afflist, p) == b',' {
             p += 1;
         }
     }
-    put(out, cnt, 0);
+    Ok(())
+}
+
+/// The id list of an affixed word: the affix's own prefix ids, then the
+/// word's that the affix does not repeat, then the compound ids likewise.
+/// Answers how many of them are prefix ids; E1578 when they don't fit.
+fn merge_id_lists(
+    affile: &AffFile,
+    ae_flags: &[u8],
+    has_compflags: bool,
+    pfxlist: &[u8],
+    pfxlen: usize,
+    list: &mut [u8; MAXWLEN],
+) -> Result<usize, Failed> {
+    let mut listlen = 0;
+    let mut use_pfxlen = 0;
+    if affile.af_pfxpostpone != 0 {
+        // The prefix ids from the affix list.
+        get_pfxlist(affile, ae_flags, list, &mut listlen)?;
+        use_pfxlen = listlen;
+    }
+
+    // Merge in the ids the word already had, skipping any this affix
+    // repeats.
+    for i in 0..pfxlen {
+        let want = byte_at(pfxlist, i);
+        if !list[..use_pfxlen].contains(&want) {
+            store_afflist_add(list, &mut listlen, want)?;
+        }
+        use_pfxlen = listlen;
+    }
+
+    // The compound ids follow the prefix ids.
+    if has_compflags {
+        get_compflags(affile, ae_flags, list, &mut listlen)?;
+    } else {
+        list[use_pfxlen] = 0;
+    }
+    // Then the word's compound ids this affix does not repeat.
+    let mut i = pfxlen;
+    while byte_at(pfxlist, i) != 0 {
+        let want = byte_at(pfxlist, i);
+        let mut j = use_pfxlen;
+        while list[j] != 0 {
+            if want == list[j] {
+                break;
+            }
+            j += 1;
+        }
+        if list[j] == 0 {
+            store_afflist_add(list, &mut listlen, want)?;
+        }
+        i += 1;
+    }
+    Ok(use_pfxlen)
 }
 
 /// One call's worth of [`store_aff_word`] arguments.
@@ -442,50 +529,22 @@ fn store_aff_word(spin: &mut SpellInfo, affile: &AffFile, req: &AffWord<'_>) -> 
                     }
                 }
                 if affile.af_pfxpostpone != 0 || spin.si_compflags.is_some() {
-                    use_pfxlen = if affile.af_pfxpostpone != 0 {
-                        get_pfxlist(affile, ae_flags, &mut store_afflist)
-                    } else {
-                        0
-                    };
+                    let has_compflags = spin.si_compflags.is_some();
+                    match merge_id_lists(
+                        affile,
+                        ae_flags,
+                        has_compflags,
+                        pfxlist,
+                        pfxlen,
+                        &mut store_afflist,
+                    ) {
+                        Ok(len) => use_pfxlen = len,
+                        Err(Failed) => {
+                            retval = Err(Failed);
+                            break;
+                        }
+                    }
                     use_list = IdList::Store(0);
-                    let list = &mut store_afflist;
-
-                    // Merge in the ids the word already had, skipping any
-                    // this affix repeats.
-                    for i in 0..pfxlen {
-                        let want = byte_at(pfxlist, i);
-                        if !list[..use_pfxlen.min(MAXWLEN)].contains(&want) {
-                            put(list, use_pfxlen, want);
-                            use_pfxlen += 1;
-                        }
-                    }
-
-                    // The compound ids follow the prefix ids.
-                    if spin.si_compflags.is_some() {
-                        get_compflags(
-                            affile,
-                            ae_flags,
-                            list.get_mut(use_pfxlen..).unwrap_or_default(),
-                        );
-                    } else {
-                        put(list, use_pfxlen, 0);
-                    }
-                    let mut i = pfxlen;
-                    while byte_at(pfxlist, i) != 0 {
-                        let want = byte_at(pfxlist, i);
-                        let mut j = use_pfxlen;
-                        while byte_at(list, j) != 0 {
-                            if want == list[j] {
-                                break;
-                            }
-                            j += 1;
-                        }
-                        if byte_at(list, j) == 0 {
-                            put(list, j, want);
-                            put(list, j + 1, 0);
-                        }
-                        i += 1;
-                    }
                 }
             }
 

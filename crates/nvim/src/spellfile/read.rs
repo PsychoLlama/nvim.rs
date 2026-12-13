@@ -287,8 +287,11 @@ fn read_spl(spl: &mut Spl, slang: &mut SpellLang, fname: &CStr) -> Result<(), Sp
         return Err(SpellLoadError::TooNew);
     }
 
+    // A file has a SAL or a SOFO section, not both and not two of one.
+    let mut had_soundfold = false;
     loop {
         let id = spl.getc().map_or(-1, c_int::from);
+        let is_soundfold = id == SN_SAL.cast_signed() || id == SN_SOFO.cast_signed();
         let res = if id == SN_END.cast_signed() {
             match read_trees(spl, slang) {
                 Ok(()) => return Ok(()),
@@ -300,7 +303,12 @@ fn read_spl(spl: &mut Spl, slang: &mut SpellLang, fname: &CStr) -> Result<(), Sp
             if len < 0 {
                 break;
             }
-            read_section(spl, slang, id, flags, len)
+            if is_soundfold && had_soundfold {
+                Err(Stop::Read(SpellReadError::Format))
+            } else {
+                had_soundfold |= is_soundfold;
+                read_section(spl, slang, id, flags, len)
+            }
         };
 
         match res {
@@ -517,17 +525,16 @@ fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
 ///
 /// # Depth
 ///
-/// The stacks are one longer than [`MAXWLEN`] on purpose. [`TreeReader::node`]
-/// rejects a tree nested deeper than `MAXWLEN`, which still admits a node
-/// *at* depth `MAXWLEN`; sizing these to `MAXWLEN` alone left the deepest
-/// such tree writing one past the end of all three.
+/// A shared sub-tree can hang anywhere, itself included, so the walk goes
+/// no deeper than `MAXWLEN - 1` levels, as upstream's: its stacks are
+/// `MAXWLEN` long.
 fn tree_count_words(tree: &mut WordTree) {
     if tree.is_empty() {
         return;
     }
-    let mut arridx = [0usize; MAXWLEN + 1];
-    let mut curi = [0usize; MAXWLEN + 1];
-    let mut wordcount = [0 as SpellIdx; MAXWLEN + 1];
+    let mut arridx = [0usize; MAXWLEN];
+    let mut curi = [0usize; MAXWLEN];
+    let mut wordcount = [0 as SpellIdx; MAXWLEN];
 
     let mut depth: usize = 0;
     curi[0] = 1;
@@ -555,11 +562,20 @@ fn tree_count_words(tree: &mut WordTree) {
 
         let mut n = arridx[depth] + curi[depth];
         curi[depth] += 1;
+        // A node that claims more children than the tree has room for
+        // (vim 9.2.1392).
+        if n >= tree.len() {
+            break;
+        }
         if !tree.ends_word(n) {
-            depth += 1;
-            arridx[depth] = tree.child_node(n);
-            curi[depth] = 1;
-            wordcount[depth] = 0;
+            // A shared sub-tree can be hung under itself: go no deeper than
+            // a word can be long.
+            if depth < MAXWLEN - 1 {
+                depth += 1;
+                arridx[depth] = tree.child_node(n);
+                curi[depth] = 1;
+                wordcount[depth] = 0;
+            }
             continue;
         }
 
@@ -613,7 +629,6 @@ fn spell_read_tree(
         spl,
         byts: vec![0u8; len_usize].into_boxed_slice(),
         idxs: vec![0 as SpellIdx; len_usize].into_boxed_slice(),
-        marks: vec![0u16; len_usize],
         prefixtree,
         maxprefcondnr: prefixcnt,
     };
@@ -623,7 +638,6 @@ fn spell_read_tree(
     if idx != len {
         return Err(SpellReadError::Format);
     }
-    check_shape(&reader.byts, &reader.idxs, &mut reader.marks)?;
     *out = WordTree::from_parts(reader.byts, reader.idxs);
     Ok(())
 }
@@ -634,9 +648,6 @@ struct TreeReader<'a> {
     spl: &'a mut Spl,
     byts: Box<[uint8_t]>,
     idxs: Box<[SpellIdx]>,
-    /// [`NODE_START`] where a node starts, zero everywhere else; the
-    /// scratch [`check_shape`] works in once the tree is read.
-    marks: Vec<u16>,
     prefixtree: bool,
     maxprefcondnr: c_int,
 }
@@ -672,7 +683,6 @@ impl TreeReader<'_> {
         }
 
         self.byts[idx.cast_unsigned() as usize] = low_byte(len);
-        self.marks[idx.cast_unsigned() as usize] = NODE_START;
         idx += 1;
 
         for _ in 1..=len {
@@ -719,21 +729,18 @@ impl TreeReader<'_> {
                     // earlier in the file, or later: the writer hands a
                     // sub-tree to the first parent that reaches it and
                     // writes it only once that parent's turn comes.
-                    // Whether it names a node is for `check_shape`, once
-                    // every node is in.
+                    // Like upstream, only its range is checked: the walks
+                    // bound themselves on whatever it names.
                     let n = spl.get3c().unwrap_or(-1);
                     if n < 0 || n >= maxidx {
                         return Err(SpellReadError::Format);
                     }
                     self.idxs[idx.cast_unsigned() as usize] =
                         n.wrapping_add(SHARED_MASK) as SpellIdx;
+                    // The byte the sub-tree hangs under. A NUL there is a
+                    // word end whose flags are the reference, which the
+                    // second pass leaves marked as shared, as upstream's.
                     c = spl.getc().map_or(-1, c_int::from);
-                    // The byte the sub-tree hangs under. A NUL there would
-                    // be a word end whose flags are the reference, which
-                    // the second pass leaves marked as shared.
-                    if c == 0 {
-                        return Err(SpellReadError::Format);
-                    }
                 }
             }
             self.byts[idx.cast_unsigned() as usize] = low_byte(c);
@@ -756,71 +763,6 @@ impl TreeReader<'_> {
         }
         Ok(idx)
     }
-}
-
-/// [`TreeReader::marks`] for an index where a node starts.
-const NODE_START: u16 = 1;
-/// [`check_shape`]'s mark for a node on the path it is walking.
-const ON_PATH: u16 = 2;
-/// [`check_shape`]'s mark for a node it has finished: this plus the
-/// levels its sub-tree spans.
-const SPANS: u16 = 2;
-
-/// Check that a tree just read is a tree the walks can take: every child
-/// index names the start of a node, no path comes back to a node it
-/// passed through, and no path is deeper than [`MAXWLEN`] — the walks
-/// size their stacks by that.
-///
-/// The reader already holds the nodes it read itself to all three, so
-/// this is about the shared sub-trees a [`BY_INDEX`] reference hangs
-/// somewhere: one into the middle of a node reads a child byte as a count
-/// and runs past the arrays, one to a node above it is a cycle, and one
-/// hung deeper than it was read can nest past `MAXWLEN`.
-///
-/// Each node is walked once; a shared one answers how many levels it
-/// spans from its mark the second time.
-fn check_shape(byts: &[u8], idxs: &[SpellIdx], marks: &mut [u16]) -> SplResult<()> {
-    // The node, the next child of it to look at, and the most levels
-    // its children have spanned so far.
-    let mut path: Vec<(usize, usize, u16)> = Vec::with_capacity(MAXWLEN + 1);
-    marks[0] = ON_PATH;
-    path.push((0, 1, 0));
-    while let Some(&mut (node, ref mut next, ref mut below)) = path.last_mut() {
-        if *next > usize::from(byts[node]) {
-            let spans = *below + 1;
-            marks[node] = SPANS + spans;
-            path.pop();
-            if let Some(parent) = path.last_mut() {
-                parent.2 = parent.2.max(spans);
-            }
-            continue;
-        }
-        let at = node + *next;
-        *next += 1;
-        if byts[at] == 0 {
-            continue; // a word end: its index is flags
-        }
-        let child = usize::try_from(idxs[at]).map_err(|_| SpellReadError::Format)?;
-        match marks.get(child).copied() {
-            Some(NODE_START) => {
-                if path.len() > MAXWLEN {
-                    return Err(SpellReadError::Format);
-                }
-                marks[child] = ON_PATH;
-                path.push((child, 1, 0));
-            }
-            Some(done) if done > SPANS => {
-                let spans = done - SPANS;
-                *below = (*below).max(spans);
-                if path.len() + usize::from(spans) > MAXWLEN + 1 {
-                    return Err(SpellReadError::Format);
-                }
-            }
-            // Not a node start, or one on the path: a cycle.
-            _ => return Err(SpellReadError::Format),
-        }
-    }
-    Ok(())
 }
 
 /// Re-read every loaded language that came from `fname`, and redraw the

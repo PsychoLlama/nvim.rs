@@ -119,6 +119,13 @@ impl WordTree {
     }
 }
 
+/// The `len` entries of `array` from `first`, cut short where it ends.
+#[inline(always)]
+fn clamped<T>(array: &[T], first: usize, len: usize) -> &[T] {
+    let rest = array.get(first..).unwrap_or_default();
+    &rest[..len.min(rest.len())]
+}
+
 /// A borrowed view of one tree: the two arrays side by side.
 ///
 /// `Copy`, so a walk that moves between the case-folded tree and the
@@ -146,33 +153,33 @@ impl<'a> Tree<'a> {
     /// of its children's bytes otherwise.
     #[inline]
     pub(crate) fn byte(&self, i: usize) -> u8 {
-        self.byts[i]
+        self.byts.get(i).copied().unwrap_or(0)
     }
 
     /// The index beside the byte at `i`: where that child continues, or —
     /// when the byte is zero — the word's flags.
     #[inline]
     pub(crate) fn idx(&self, i: usize) -> SpellIdx {
-        self.idxs[i]
+        self.idxs.get(i).copied().unwrap_or(0)
     }
 
     /// How many children the node starting at `n` has.
     #[inline]
     pub(crate) fn node_len(&self, n: usize) -> usize {
-        usize::from(self.byts[n])
+        usize::from(self.byte(n))
     }
 
     /// Whether the child at `i` is a "word ends here" entry.
     #[inline]
     pub(crate) fn ends_word(&self, i: usize) -> bool {
-        self.byts[i] == 0
+        self.byte(i) == 0
     }
 
     /// How many of the `len` children from `first` are word ends. They are
     /// the node's first children, so this is where the real bytes start.
     #[inline]
     pub(crate) fn word_ends(&self, first: usize, len: usize) -> usize {
-        self.byts[first..first + len]
+        clamped(self.byts, first, len)
             .iter()
             .take_while(|&&b| b == 0)
             .count()
@@ -188,8 +195,8 @@ impl<'a> Tree<'a> {
     /// finds, and most nodes here are small enough for that to show.
     #[inline]
     pub(crate) fn child(&self, first: usize, len: usize, c: u8) -> Option<usize> {
-        let bytes = &self.byts[first..first + len];
-        let (mut lo, mut hi) = (0usize, len);
+        let bytes = clamped(self.byts, first, len);
+        let (mut lo, mut hi) = (0usize, bytes.len());
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             match bytes[mid].cmp(&c) {
@@ -209,10 +216,10 @@ impl<'a> Tree<'a> {
     /// each read separately.
     #[inline]
     pub(crate) fn node(&self, at: usize) -> (&'a [u8], &'a [SpellIdx]) {
-        let len = usize::from(self.byts[at]);
+        let len = self.node_len(at);
         (
-            &self.byts[at + 1..at + 1 + len],
-            &self.idxs[at + 1..at + 1 + len],
+            clamped(self.byts, at + 1, len),
+            clamped(self.idxs, at + 1, len),
         )
     }
 
@@ -249,6 +256,6 @@ impl<'a> Tree<'a> {
     #[inline]
     pub(crate) fn child_node(&self, i: usize) -> usize {
         // A tree the reader accepted never stores a negative index.
-        usize::try_from(self.idxs[i]).unwrap_or(0)
+        usize::try_from(self.idx(i)).unwrap_or(0)
     }
 }
