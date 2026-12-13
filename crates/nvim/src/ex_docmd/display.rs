@@ -6,6 +6,7 @@ use crate::env::expand_env;
 use crate::guard::{Allow, Saved, Suppress};
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
+use crate::state::MODE_HITRETURN;
 use core::ffi::c_int;
 
 use crate::buffer::maketitle;
@@ -161,6 +162,12 @@ pub(crate) fn ex_redraw(excmd: &mut ExArg) {
     } else if visual_active() {
         redraw_curbuf_later(UPD_INVERTED);
     }
+    if STATE.get() != MODE_HITRETURN {
+        // No need to wait after an intentional redraw: `:redraw` drops a
+        // pending hit-enter prompt (the `:echo … | redraw` idiom), where
+        // other redraws wait for it.
+        NEED_WAIT_RETURN.set(false);
+    }
     let redrawn = update_screen().is_ok();
     if NEED_MAKETITLE.get() {
         maketitle();
@@ -171,7 +178,6 @@ pub(crate) fn ex_redraw(excmd: &mut ExArg) {
         // The command line is clean again after a full redraw.
         MSG_DIDOUT.set(false);
         MSG_COL.set(0);
-        NEED_WAIT_RETURN.set(false);
     }
     ui_flush();
 }

@@ -4,9 +4,11 @@
 pub mod state;
 use crate::autocmd::defs::AutoEvent;
 use crate::mbyte::Codepoint;
+use crate::message::state::NO_WAIT_RETURN;
 use crate::narrow::number_as_int;
 use crate::normal::SHOWCMD_COLS;
 use crate::option::MIN_COLUMNS;
+use crate::ui::ui_active;
 use core::ffi::c_int;
 
 use crate::buffer::{buf_meta_total, maketitle};
@@ -329,13 +331,18 @@ pub fn update_screen() -> Result<(), Failed> {
     }
 
     // Postpone redrawing when it's not needed and when called recursively.
-    // Also at the hit-enter prompt: a redraw (by an event) would clear the
-    // messages.
+    // Also at the hit-enter prompt, or with one deferred to the end of the
+    // command: a redraw would clear the messages. Not without a UI, where
+    // the prompt is never shown and would postpone redrawing for good.
     if !redrawing()
         || UPDATING_SCREEN.get()
         || cmdline_number_prompt()
         || STATE.get() == MODE_HITRETURN
         || STATE.get() == MODE_SETWSIZE
+        || (MSG_SCROLLED.get() != 0
+            && NEED_WAIT_RETURN.get()
+            && NO_WAIT_RETURN.get() != 0
+            && ui_active() != 0)
     {
         return Err(Failed);
     }
