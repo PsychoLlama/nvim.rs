@@ -172,5 +172,6 @@ fn every_special_key_round_trips_through_the_typeahead() {
 }
 
 /// Recorded on the `c_int` pipeline the `Key` newtype replaced, and
-/// re-recorded when `K_CMDWIN` left the special-key table.
-const EXPECTED: u64 = 0xb203_5fcf_d5d8_682f;
+/// re-recorded when `K_CMDWIN` left the special-key table and when
+/// `K_COMPLETE_DELAY` joined it.
+const EXPECTED: u64 = 0x0c5f_aa1a_9334_6e07;
