@@ -32,7 +32,7 @@ use crate::regexp::{OwnedProg, RE_MAGIC, RE_STRING};
 use crate::semsg;
 use crate::types::{
     Callback, Failed, LIST_LEN_MAY_KNOW, LIST_LEN_UNKNOWN, LineNr, List, TypVal, VAR_BOOL,
-    VAR_DICT, VAR_LIST, VAR_NUMBER, VAR_STRING, VarNumber,
+    VAR_DICT, VAR_LIST, VAR_NUMBER, VAR_STRING, VarLock, VarNumber,
 };
 use core::ffi::{CStr, c_int};
 
@@ -558,6 +558,11 @@ fn fuzzy_match_in_list(list: &ListRef, request: &Request) -> Vec<FuzzyItem> {
     let mut found: Vec<FuzzyItem> = Vec::new();
     let mut matches = [0u32; FUZZY_MATCH_MAX_LEN];
     let len = list.read().items().len();
+    // The `text_cb` callback must not change the list, which could free
+    // the current item upstream. `Fixed`, so that `:unlockvar` can't undo
+    // it.
+    let prev_lock = list.read().lock();
+    list.edit().set_lock(VarLock::Fixed);
     let mut at = 0;
     while at < len.min(list.read().items().len()) {
         if request.limit > 0 && found.len() >= as_index(request.limit) {
@@ -628,6 +633,7 @@ fn fuzzy_match_in_list(list: &ListRef, request: &Request) -> Vec<FuzzyItem> {
         tv_clear(&mut rettv);
         at += 1;
     }
+    list.edit().set_lock(prev_lock);
 
     // Best score first; an exact match wins a tie, and the input order
     // settles the rest. No two items share an `idx`, so this is a total
