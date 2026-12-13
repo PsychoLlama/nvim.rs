@@ -9,6 +9,7 @@
 //! that have arrived, committed back to the caller's input at every stage
 //! boundary.
 
+use crate::grid::schar::MAX_SCHAR_SIZE;
 use crate::grid::schar_from_buf;
 use core::ffi::c_int;
 
@@ -96,10 +97,15 @@ impl<'a> Cursor<'a> {
         Ok(self.next(Kind::Array)?.count().unwrap_or(0))
     }
 
-    /// A string (or blob): its bytes.
-    fn string(&mut self) -> Result<&'a [u8], Halt> {
-        let len = self.next(Kind::Str)?.body_len();
-        self.take(len as size_t)
+    /// A string (or blob) of at most `max` bytes: its bytes. A longer one
+    /// is refused before its bytes are waited for: one larger than the read
+    /// buffer would never arrive whole.
+    fn string(&mut self, max: usize) -> Result<&'a [u8], Halt> {
+        let len = self.next(Kind::Str)?.body_len() as size_t;
+        if len > max {
+            return Err(Halt::Invalid);
+        }
+        self.take(len)
     }
 
     /// An integer of the sign `expected` says, as the `int` every redraw
@@ -183,7 +189,8 @@ fn parse_redraw<'a>(
             return Err(Halt::Invalid);
         }
 
-        let name = cursor.string()?;
+        // No event name is longer (the same limit as method names').
+        let name = cursor.string(100)?;
         *ui_handler = ui_client_get_redraw_handler(name);
 
         *nevents -= 1;
@@ -245,7 +252,13 @@ fn parse_grid_line_cell(g: &mut GridLineEvent, cursor: &mut Cursor) -> Result<()
         return Err(Halt::Invalid);
     }
 
-    let cell_bytes = cursor.string()?;
+    // What `schar_from_buf` takes: shorter than `MAX_SCHAR_SIZE`, without
+    // a NUL, and not starting with 0xFF (its glyph-cache index marker). A
+    // server of this build never sends anything else.
+    let cell_bytes = cursor.string(MAX_SCHAR_SIZE - 1)?;
+    if cell_bytes.first() == Some(&0xFF) || cell_bytes.contains(&0) {
+        return Err(Halt::Invalid);
+    }
 
     if arity >= 2 {
         g.cur_attr = cursor.int(Kind::Int)?;
