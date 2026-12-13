@@ -573,14 +573,15 @@ fn a_summed_score_saturates_rather_than_wrapping() {
 
 #[test]
 fn positions_are_bounded_by_the_array_the_caller_gave() {
-    // Upstream writes one position per pattern character with no bound at
-    // all; two words that together outrun the caller's array overrun it.
+    // Two words that together outrun the caller's array: since 9.2.0647
+    // the match bails (no score, no positions) rather than writing a word's
+    // positions that do not fit.
     let _sandbox = Sandbox::globals();
     let (hay, pat) = (cstr("abcdef"), cstr("abc def"));
     let mut matches = [0u32; 8];
     // An array deliberately shorter than the pattern's six matching
     // characters would need.
-    let (_, filled) = fuzzy_match(&hay, &pat, false, &mut matches[..4]);
-    assert!(filled != 0);
+    let (score, filled) = fuzzy_match(&hay, &pat, false, &mut matches[..4]);
+    assert_eq!((score, filled), (FUZZY_SCORE_NONE, 0));
     assert_eq!(matches[4..], [0; 4], "wrote past the caller's four entries");
 }
