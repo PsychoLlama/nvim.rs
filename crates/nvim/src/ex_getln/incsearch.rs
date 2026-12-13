@@ -14,6 +14,7 @@ use crate::cstr;
 use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::strings::has_char;
+use crate::window::may_trigger_win_scrolled_resized;
 use crate::winlayer::{Buf, Win};
 
 use crate::guard::Suppress;
@@ -469,6 +470,9 @@ pub(crate) fn may_do_incsearch_highlighting(
     msg_starthere();
     redrawcmdline();
     s.did_incsearch = true;
+    // WinScrolled/WinResized last, once all the state is final: the
+    // autocommand may change the window or the command line.
+    may_trigger_win_scrolled_resized();
 }
 
 /// CTRL-L: add the character under the match to the pattern, and say so in
@@ -574,6 +578,7 @@ pub(crate) fn finish_incsearch_highlighting(
     redraw_all_later(UPD_SOME_VALID);
     if call_update_screen {
         let _ = update_screen();
+        may_trigger_win_scrolled_resized();
     }
 }
 
