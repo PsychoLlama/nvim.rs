@@ -240,6 +240,31 @@ pub(crate) fn insert_chars(text: &[u8]) {
     }
 }
 
+/// How many bytes of `m`'s text are already in front of the completion
+/// column: a `'complete'` source may start its matches before it.
+pub(crate) fn ins_compl_skip(m: MatchId) -> usize {
+    if cpt_sources().is_unset() {
+        return 0;
+    }
+    let Some(cpt_idx) = m.with(ComplItem::cpt_source) else {
+        return 0;
+    };
+    let compl_col = COMPL_COL.get();
+    let Some(startcol) = cpt_sources()
+        .row_at(cpt_idx)
+        .cs_startcol
+        .filter(|&s| s < compl_col)
+    else {
+        return 0;
+    };
+    let skip = usize::try_from(compl_col - startcol).unwrap_or(0);
+    if skip <= m.with(|item| item.text.len()) {
+        skip
+    } else {
+        0
+    }
+}
+
 /// Insert the new text being completed.
 ///
 /// `move_cursor` is for `'completeopt'` `preinsert`: when true the cursor
@@ -263,23 +288,13 @@ pub fn ins_compl_insert(move_cursor: bool, insert_prefix: bool) {
         {
             (text, len) = (prefix, prefix_len);
         }
-    } else if !cpt_sources().is_unset() {
+    } else {
         // Since completion sources may provide matches with varying start
         // positions, insert only the portion of the match that corresponds
         // to the intended replacement range.
-        let cpt_idx = shown.with(ComplItem::cpt_source);
-        if let Some(cpt_idx) = cpt_idx
-            && COMPL_COL.get() >= ColNr::ZERO
-        {
-            let startcol = cpt_sources().row_at(cpt_idx).cs_startcol;
-            if let Some(startcol) = startcol.filter(|&start| start < COMPL_COL.get()) {
-                let skip = usize::try_from(COMPL_COL.get() - startcol).unwrap_or(0);
-                if skip <= len {
-                    len -= skip;
-                    start = skip;
-                }
-            }
-        }
+        let skip = ins_compl_skip(shown);
+        len -= skip;
+        start = skip;
     }
 
     // Make sure we don't go over the end of the string, this can happen

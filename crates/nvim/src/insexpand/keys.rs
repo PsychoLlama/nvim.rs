@@ -264,7 +264,7 @@ pub(crate) fn ins_compl_stop(c: Key, prev_mode: CtrlXMode, mut retval: bool) -> 
         // current match.
         let used = curr_match()
             .filter(|_| COMPL_USED_MATCH.get() && c != Key::CTRL_E)
-            .map(MatchId::text_copy);
+            .map(|m| XString::from_bytes(&m.text_copy()[ins_compl_skip(m)..]));
         ins_compl_fix_redo_buf_for_leader(used.as_ref().map(XString::as_cstr));
     }
 
