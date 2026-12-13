@@ -283,14 +283,20 @@ pub(crate) fn ins_compl_stop(c: Key, prev_mode: CtrlXMode, mut retval: bool) -> 
     // If the popup menu is displayed, pressing CTRL-Y means accepting the
     // selection without inserting anything.  When compl_enter_selects is
     // set the Enter key does the same.
+    // Unlike CTRL-Y, a commit character accepts the match but is not
+    // consumed.
     let mut word: Option<XString> = None;
+    let is_commit = pum_visible() && ins_compl_commit_char(c);
     if (c == Key::CTRL_Y
+        || is_commit
         || (COMPL_ENTER_SELECTS.get()
             && (c == Key::CAR || c == SpecialKey::Kenter || c == Key::NL)))
         && pum_visible()
     {
         word = shown_match().map(MatchId::text_copy);
-        retval = true;
+        if !is_commit {
+            retval = true;
+        }
         // May need to remove ComplMatchIns highlight.
         redraw_win_line(Win::current(), Win::current().cursor().lnum());
     }

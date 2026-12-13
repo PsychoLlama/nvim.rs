@@ -75,6 +75,7 @@ pub(crate) fn ins_compl_add_tv(tv: &TypVal, dir: Option<Direction>, fast: bool) 
     let mut extra = NO_EXTRA;
     let mut user_hl = NO_HL;
     let mut user_data = TYPVAL_T_INIT;
+    let mut props = NO_PROPS;
 
     if (*tv).v_type() == VAR_DICT && (*tv).dict_ref().is_some() {
         // The four extra strings are copied and owned by the match from
@@ -93,6 +94,7 @@ pub(crate) fn ins_compl_add_tv(tv: &TypVal, dir: Option<Direction>, fast: bool) 
         extra[CPT_MENU] = owned(b"menu");
         extra[CPT_KIND] = owned(b"kind");
         extra[CPT_INFO] = owned(b"info");
+        props.commit_chars = owned(b"commit_chars");
 
         let mut highlight = |key: &[u8]| get_user_highlight_id(numbuf2.dict_string(d, key));
         user_hl[0] = highlight(b"abbr_hlgroup");
@@ -105,6 +107,7 @@ pub(crate) fn ins_compl_add_tv(tv: &TypVal, dir: Option<Direction>, fast: bool) 
         }
         dup = get_nr(c"dup") != 0;
         empty = get_nr(c"empty") != 0;
+        props.preselect = get_nr(c"preselect") != 0;
         if numbuf2.dict_string(d, b"equal").is_some() && get_nr(c"equal") != 0 {
             flags |= CP_EQUAL;
         }
@@ -121,7 +124,9 @@ pub(crate) fn ins_compl_add_tv(tv: &TypVal, dir: Option<Direction>, fast: bool) 
     let data = Some(&mut user_data);
     // Anything but `Linked` leaves the value with this frame -- a duplicate
     // included -- which drops it.
-    ins_compl_add(text, None, extra, data, dir, flags, dup, user_hl, score)
+    ins_compl_add(
+        text, None, extra, data, dir, flags, dup, user_hl, score, props,
+    )
 }
 
 /// Add every entry of `list` as a match.
@@ -269,7 +274,16 @@ pub(crate) fn set_completion(mut startcol: ColNr, list: Option<&ListRef>) {
 
     COMPL_CURR_MATCH.set(COMPL_FIRST_MATCH.get());
     let no_select = compl_no_select || compl_longest;
-    if compl_no_insert || no_select {
+    if let Some(preselect) = COMPL_PRESELECT_MATCH.get().filter(|_| !no_select) {
+        // Step onto the preselected item from the one before it.
+        COMPL_CURR_MATCH.set(preselect.prev());
+        let key = if compl_no_insert {
+            Key::from(SpecialKey::Down)
+        } else {
+            Key::CTRL_N
+        };
+        let _ = ins_complete(key, false);
+    } else if compl_no_insert || no_select {
         let _ = ins_complete(Key::from(SpecialKey::Down), false);
         if no_select {
             let _ = ins_complete(Key::from(SpecialKey::Up), false);
@@ -335,13 +349,25 @@ pub(crate) fn fill_complete_info_dict(di: &mut Dict, m: MatchId, add_match: bool
         };
         add_str(di, "word", Some(item.text.as_cstr()));
         add_str(di, "abbr", extra(CPT_ABBR));
-        add_str(di, "menu", extra(CPT_MENU));
+        // The file name the menu falls back to, so that items rebuilt
+        // from this keep it.
+        let fname = item.fname.as_deref().map(XString::as_cstr);
+        add_str(di, "menu", extra(CPT_MENU).or(fname));
         add_str(di, "kind", extra(CPT_KIND));
         add_str(di, "info", extra(CPT_INFO));
         add_str(di, "abbr_hlgroup", Some(syn_id2name(item.user_abbr_hl_id)));
         add_str(di, "kind_hlgroup", Some(syn_id2name(item.user_kind_hl_id)));
         if add_match {
             let _ = di.add_bool(b"match", BoolVarValue::from(item.in_match_array));
+        }
+        if item.flags & CP_EQUAL != 0 {
+            let _ = di.add_number(b"equal", 1);
+        }
+        if item.preselect {
+            let _ = di.add_number(b"preselect", 1);
+        }
+        if let Some(chars) = &item.commit_chars {
+            add_str(di, "commit_chars", Some(chars.as_cstr()));
         }
         if item.user_data.v_type() == VAR_UNKNOWN {
             // Add an empty string for backwards compatibility.

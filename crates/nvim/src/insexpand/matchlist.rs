@@ -40,6 +40,21 @@ pub(crate) enum Added {
     Refused,
 }
 
+/// What a `complete-items` dict can ask of its match beyond the text.
+#[derive(Debug, Default)]
+pub(crate) struct ItemProps {
+    /// Select it when the menu comes up (`'completeopt'` "preselect").
+    pub(crate) preselect: bool,
+    /// Typing one of these characters accepts it, then goes in.
+    pub(crate) commit_chars: Option<XString>,
+}
+
+/// No [`ItemProps`].
+pub(crate) const NO_PROPS: ItemProps = ItemProps {
+    preselect: false,
+    commit_chars: None,
+};
+
 impl Added {
     /// `complete_add()`'s answer: 1 added, 2 already there, 0 not added.
     pub(crate) fn number(self) -> VarNumber {
@@ -58,7 +73,8 @@ impl Added {
 /// strings (an empty one is dropped), `user_data` taken over only when the
 /// match is added, `cdir` the side of `COMPL_CURR_MATCH` to link it on
 /// (`None` means `COMPL_DIRECTION`), `adup` whether a duplicate
-/// is acceptable, and `user_hl` the `abbr` and `kind` highlight group ids.
+/// is acceptable, `user_hl` the `abbr` and `kind` highlight group ids, and
+/// `props` the item's `preselect` and `commit_chars`.
 ///
 /// Answers [`Added::Duplicate`] when the text is already in the list and
 /// [`Added::Refused`] on interrupt.
@@ -73,6 +89,7 @@ pub(crate) fn ins_compl_add(
     adup: bool,
     user_hl: [c_int; 2],
     score: c_int,
+    props: ItemProps,
 ) -> Added {
     let dir = cdir.unwrap_or_else(|| COMPL_DIRECTION.get());
 
@@ -116,6 +133,8 @@ pub(crate) fn ins_compl_add(
         flags,
         number: if flags & CP_ORIGINAL_TEXT != 0 { 0 } else { -1 },
         order: -1,
+        preselect: props.preselect,
+        commit_chars: props.commit_chars,
         score,
         in_match_array: false,
         user_abbr_hl_id: user_hl[0],
@@ -126,9 +145,14 @@ pub(crate) fn ins_compl_add(
     // The direction is ignored under `longest` + `fuzzy`, because matches
     // are inserted sorted by score.
     let by_score = cot_fuzzy() && score != FUZZY_SCORE_NONE && COMPL_GET_LONGEST.get();
+    let preselect = item.preselect && get_cot_flags() & OPT_COT_FLAG_PRESELECT != 0;
     let added = MATCHES.with_mut(|list| {
         let id = list.push(item);
         list.link(id, dir, by_score);
+        // The first item asking to be preselected is the one.
+        if preselect && list.COMPL_PRESELECT_MATCH.is_none() {
+            list.COMPL_PRESELECT_MATCH = Some(id);
+        }
         id
     });
 
@@ -398,6 +422,9 @@ impl ComplMatches {
             if self.COMPL_SHOWN_MATCH == Some(cur) {
                 shown_match_removed = true;
             }
+            if self.COMPL_PRESELECT_MATCH == Some(cur) {
+                self.COMPL_PRESELECT_MATCH = None;
+            }
             if Some(cur) == self.COMPL_FIRST_MATCH {
                 // Head.
                 self.COMPL_FIRST_MATCH = next;
@@ -444,6 +471,7 @@ impl ComplMatches {
         self.COMPL_CURR_MATCH = None;
         self.COMPL_SHOWN_MATCH = None;
         self.COMPL_OLD_MATCH = None;
+        self.COMPL_PRESELECT_MATCH = None;
         self.MATCH_GENERATION = self.MATCH_GENERATION.wrapping_add(1);
         core::mem::take(&mut self.MATCH_SLOTS)
     }
@@ -511,7 +539,9 @@ fn merge_sort<T: Copy>(items: &mut Vec<T>, compare: impl Fn(&T, &T) -> Ordering)
 pub(crate) fn ins_compl_add_orig_text(flags: c_int) -> Result<(), Failed> {
     let text = compl_orig_text().to_vec();
     let (dir, score) = (None, FUZZY_SCORE_NONE);
-    let added = ins_compl_add(&text, None, NO_EXTRA, None, dir, flags, false, NO_HL, score);
+    let added = ins_compl_add(
+        &text, None, NO_EXTRA, None, dir, flags, false, NO_HL, score, NO_PROPS,
+    );
     // A text already in the list is "not added" to upstream's callers here.
     if added == Added::Linked {
         Ok(())
@@ -641,6 +671,7 @@ pub(crate) fn ins_compl_add_match_list(matches: &[XString], icase: bool) {
             false,
             NO_HL,
             score,
+            NO_PROPS,
         ) {
             Added::Refused => break,
             Added::Linked => dir = FORWARD,

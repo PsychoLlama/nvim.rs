@@ -71,7 +71,7 @@ use crate::option::{callback_from_option, can_bs, install_callback, magic_isset,
 use crate::options::{
     OPT_BO_FLAG_COMPLETE, OPT_COT_FLAG_FUZZY, OPT_COT_FLAG_LONGEST, OPT_COT_FLAG_MENU,
     OPT_COT_FLAG_MENUONE, OPT_COT_FLAG_NEAREST, OPT_COT_FLAG_NOINSERT, OPT_COT_FLAG_NOSELECT,
-    OPT_COT_FLAG_NOSORT, OPT_COT_FLAG_PATHOPT, OPT_COT_FLAG_PREINSERT,
+    OPT_COT_FLAG_NOSORT, OPT_COT_FLAG_PATHOPT, OPT_COT_FLAG_PREINSERT, OPT_COT_FLAG_PRESELECT,
 };
 use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, os_breakcheck};
@@ -234,6 +234,10 @@ pub(crate) struct ComplItem {
     /// The list position when first fuzzy-scored, `-1` until then: equal
     /// scores sort in this order.
     pub(crate) order: c_int,
+    /// The item asked to be preselected.
+    pub(crate) preselect: bool,
+    /// Characters that accept the match when typed, then go in.
+    pub(crate) commit_chars: Option<XString>,
     /// The fuzzy score, or under `nearest` the distance from the cursor.
     pub(crate) score: c_int,
     /// The match is in the popup menu's item array.
@@ -583,6 +587,9 @@ state_record! {
     COMPL_SHOWN_MATCH: Option<MatchId> = None;
     /// The current match before the collection that is running.
     COMPL_OLD_MATCH: Option<MatchId> = None;
+    /// The first match that asked to be preselected, under `'completeopt'`
+    /// "preselect".
+    COMPL_PRESELECT_MATCH: Option<MatchId> = None;
     /// How many times the list has been freed: a [`MatchId`] taken before
     /// a call that ran user code is stale when this moved.
     MATCH_GENERATION: u32 = 0;

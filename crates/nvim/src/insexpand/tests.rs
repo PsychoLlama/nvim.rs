@@ -73,6 +73,7 @@ fn add_with(text: &str, dir: Option<Direction>, flags: c_int, adup: bool, score:
         adup,
         NO_HL,
         score,
+        NO_PROPS,
     )
 }
 
@@ -241,6 +242,7 @@ fn add_full(text: &str, fname: Option<&str>, extra: [&str; 4], user_data: Option
         false,
         NO_HL,
         score,
+        NO_PROPS,
     )
 }
 

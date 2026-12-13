@@ -323,6 +323,7 @@ pub(crate) fn ins_compl_build_pum() -> Option<c_int> {
     }
 
     let mut did_find_shown_match = false;
+    let mut preselect_ok = false;
     let mut shown_compl: Option<MatchId> = None;
     let mut i = 0;
     let mut cur = None;
@@ -400,6 +401,16 @@ pub(crate) fn ins_compl_build_pum() -> Option<c_int> {
                         cur = Some(i);
                         shown_match_ok = true;
                     }
+                }
+                // The first preselected item that made it into the menu.
+                if !preselect_ok
+                    && COMPL_PRESELECT_MATCH.get().is_some()
+                    && comp.with(|m| m.preselect)
+                {
+                    cur = Some(i);
+                    COMPL_SHOWN_MATCH.set(Some(comp));
+                    shown_match_ok = true;
+                    preselect_ok = true;
                 }
                 i += 1;
             }

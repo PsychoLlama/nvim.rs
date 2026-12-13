@@ -628,7 +628,11 @@ fn compl_takes_key(s: &mut InsertState) -> bool {
     // An ordinary character extends the leader.  `InsertCharPre` may
     // replace it with a whole string, which goes in a character at a
     // time.
-    if let Some(c) = s.c.codepoint().filter(|&c| ins_compl_accept_char(c)) {
+    let is_commit = ins_compl_commit_char(s.c);
+    if let Some(c) =
+        s.c.codepoint()
+            .filter(|&c| !is_commit && ins_compl_accept_char(c))
+    {
         match do_insert_char_pre(s.c) {
             None => ins_compl_addleader(c),
             Some(text) => {
@@ -645,6 +649,7 @@ fn compl_takes_key(s: &mut InsertState) -> bool {
     // CTRL-Y accepts the match; so does <CR> under 'completeopt'
     // `noinsert`.
     if (s.c == Key::CTRL_Y
+        || is_commit
         || (ins_compl_enter_selects()
             && (s.c == Key::CAR || s.c == SpecialKey::Kenter || s.c == Key::NL)))
         && stop_arrow_ok()

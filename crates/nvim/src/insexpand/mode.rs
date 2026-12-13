@@ -247,6 +247,25 @@ pub(crate) fn is_first_match(m: Option<MatchId>) -> bool {
 
 /// Is `c` part of the item being completed?  Decides whether typing it
 /// abandons the completion while the menu is up.
+/// Whether `c` is a commit character of the selected match (its
+/// `commit_chars`, see `complete-items`): typing it accepts the match, then
+/// `c` goes in as usual.
+pub(crate) fn ins_compl_commit_char(c: Key) -> bool {
+    // Control characters and special keys never are: CR and NL must keep
+    // what `compl_enter_selects` makes of them.
+    let Some(c) = c.codepoint().filter(|c| c.get() >= 0x20) else {
+        return false;
+    };
+    shown_match().is_some_and(|shown| {
+        shown.with(|m| {
+            !m.is_original()
+                && m.commit_chars
+                    .as_ref()
+                    .is_some_and(|chars| crate::strings::has_char(chars.as_cstr(), c))
+        })
+    })
+}
+
 pub fn ins_compl_accept_char(c: Codepoint) -> bool {
     if COMPL_AUTOCOMPLETE.get() && COMPL_FROM_NONKEYWORD.get() {
         return false;

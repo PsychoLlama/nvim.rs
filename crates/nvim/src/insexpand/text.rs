@@ -124,7 +124,9 @@ pub(crate) fn ins_compl_add_infercase(
     if icase {
         flags |= CP_ICASE;
     }
-    ins_compl_add(text, fname, NO_EXTRA, None, dir, flags, false, NO_HL, score)
+    ins_compl_add(
+        text, fname, NO_EXTRA, None, dir, flags, false, NO_HL, score, NO_PROPS,
+    )
 }
 
 /// The offset of the first character of the next word in `text` from `at`,
@@ -181,7 +183,9 @@ pub(crate) fn get_next_bufname_token() {
             let flags = if p_ic() { CP_ICASE } else { 0 };
             let (dir, score) = (None, FUZZY_SCORE_NONE);
             let tail = tail.to_bytes();
-            ins_compl_add(tail, None, NO_EXTRA, None, dir, flags, false, NO_HL, score);
+            ins_compl_add(
+                tail, None, NO_EXTRA, None, dir, flags, false, NO_HL, score, NO_PROPS,
+            );
         }
         drop(held);
     }

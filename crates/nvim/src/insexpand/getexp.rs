@@ -486,6 +486,7 @@ pub(crate) fn get_next_filename_completion() {
                     false,
                     NO_HL,
                     score,
+                    NO_PROPS,
                 );
                 if added == Added::Linked {
                     dir = FORWARD;
@@ -548,6 +549,7 @@ pub(crate) fn get_next_cmdline_completion() {
             false,
             NO_HL,
             FUZZY_SCORE_NONE,
+            NO_PROPS,
         ) {
             Added::Refused => break,
             // If dir was BACKWARD then honor it just once.
