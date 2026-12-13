@@ -111,7 +111,8 @@ pub fn evalvars_init() {
 }
 
 /// Why this instance started, for `v:startreason`: `restart` or `restart!`
-/// when `:restart` spawned it, and `normal` otherwise. The variable that
+/// when `:restart` spawned it, `remote-ssh` when remote-ssh's `serve()` did,
+/// and `normal` otherwise. The variable that
 /// says so is meant for this process alone, so it is unset here rather than
 /// passed on to whatever this one starts.
 fn start_reason() -> &'static CStr {
@@ -125,7 +126,7 @@ fn start_reason() -> &'static CStr {
     if env_exists(ENV_STARTREASON, false) {
         env_unset(ENV_STARTREASON);
     }
-    [c"restart", c"restart!"]
+    [c"restart", c"restart!", c"remote-ssh"]
         .into_iter()
         .find(|reason| {
             given
