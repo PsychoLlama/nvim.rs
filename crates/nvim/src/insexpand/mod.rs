@@ -75,7 +75,7 @@ use crate::options::{
     OPT_COT_FLAG_NOSORT, OPT_COT_FLAG_PREINSERT,
 };
 use crate::os::cshim::gettext;
-use crate::os::input::{fast_breakcheck, line_breakcheck, os_breakcheck};
+use crate::os::input::{fast_breakcheck, os_breakcheck};
 use crate::os::libc::{ptrdiff_t, size_t, uint64_t};
 use crate::os::time::{os_delay, os_hrtime};
 use crate::path::{expand_wildcards, path_tail, vim_ispathsep};

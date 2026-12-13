@@ -886,7 +886,7 @@ pub fn find_pattern_in_path(
             }
         }
 
-        line_breakcheck();
+        fast_breakcheck();
         if action == ACTION_EXPAND {
             ins_compl_check_keys(30, false);
         }

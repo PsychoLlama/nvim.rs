@@ -28,7 +28,7 @@ use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::r#move::changed_line_abv_curs;
 use crate::option::magic_isset;
 use crate::os::cshim::gettext;
-use crate::os::input::{line_breakcheck, os_breakcheck};
+use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::regexp::RegMMatch;
 use crate::regexp::{RE_BOTH, RE_LAST, RE_SEARCH, RE_SUBST, char_delim, skip_regexp_in_place};
 use crate::search::{SEARCH_HIS, search_regcomp_owned};
@@ -176,7 +176,7 @@ fn global_mark(args: &ExArg, regmatch: &mut RegMMatch, kind: u8) -> c_int {
             ml_setmarked(lnum);
             ndone += 1;
         }
-        line_breakcheck();
+        fast_breakcheck();
         lnum += 1;
     }
     ndone
@@ -286,7 +286,7 @@ pub fn global_exe(cmd: &[u8]) {
             break;
         }
         global_exe_one(cmd, lnum);
-        os_breakcheck();
+        line_breakcheck();
     }
 
     GLOBAL_BUSY.set(0 as c_int);

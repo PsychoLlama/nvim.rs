@@ -48,7 +48,7 @@ use crate::memory::XString;
 use crate::message::{E_WRITE, emsg};
 use crate::message_fmt::msg_cstr;
 use crate::os::cshim::gettext;
-use crate::os::input::line_breakcheck;
+use crate::os::input::fast_breakcheck;
 use crate::spell::{SpellIdx, SpellLang};
 use crate::spell::{languages, open_spellbuf, put_lang, spell_soundfold, take_lang, with_lang};
 use crate::types::{Failed, LineNr};
@@ -162,7 +162,7 @@ fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Faile
                 wordcount[depth - 1] += total;
                 depth -= 1;
             }
-            line_breakcheck();
+            fast_breakcheck();
             if at_root {
                 break;
             }

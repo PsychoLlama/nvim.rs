@@ -293,7 +293,7 @@ fn match_buflines(
             }
         }
 
-        line_breakcheck();
+        fast_breakcheck();
         if GOT_INT.get() {
             break;
         }

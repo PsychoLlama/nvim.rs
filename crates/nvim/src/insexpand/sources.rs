@@ -270,7 +270,7 @@ pub(crate) fn ins_compl_files(
                     }
                 }
             }
-            line_breakcheck();
+            fast_breakcheck();
             ins_compl_check_keys(50, false);
         }
     }

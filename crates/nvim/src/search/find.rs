@@ -360,7 +360,7 @@ impl Searcher<'_, '_> {
                     }
 
                     if nmatched == LineNr::ZERO {
-                        line_breakcheck(); // stop if ctrl-C typed
+                        fast_breakcheck(); // stop if ctrl-C typed
                         if GOT_INT.get() {
                             break 'lines;
                         }

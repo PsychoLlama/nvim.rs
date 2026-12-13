@@ -88,7 +88,7 @@ use crate::options::{
 use crate::os::cshim::gettext;
 use crate::os::env::process_id;
 use crate::os::fs::os_remove;
-use crate::os::input::{line_breakcheck, os_breakcheck};
+use crate::os::input::{fast_breakcheck, line_breakcheck, os_breakcheck};
 use crate::os::libc::{ptrdiff_t, size_t};
 use crate::path::{path_fnamecmp, path_is_absolute, vim_is_abs_name};
 use crate::pos::MAXLNUM;

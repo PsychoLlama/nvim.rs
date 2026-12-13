@@ -31,7 +31,7 @@ use ::libc::abort;
 use globalcell::RawStatic;
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use uv::{
     uv_async_init, uv_async_send, uv_close, uv_hrtime, uv_is_closing, uv_loop_close, uv_loop_init,
     uv_run, uv_stop, uv_timer_init, uv_timer_start, uv_timer_stop, uv_walk,
@@ -104,6 +104,18 @@ static MAIN_LOOP: RawStatic<Loop> = RawStatic::new(
 /// closed loop is still libuv's to refuse.
 static INITIALISED: AtomicBool = AtomicBool::new(false);
 
+/// When [`poll`] last returned from libuv ([`now`]'s clock): what
+/// `line_breakcheck()` measures "time without polling" from. Not libuv's
+/// cached loop time, which `timer_start()` and friends update without
+/// polling. Main-thread only; `Relaxed` is a plain load and store.
+static POLL_TIME: AtomicU64 = AtomicU64::new(0);
+
+/// When the loop last polled (nanoseconds, [`uv_hrtime`]'s clock).
+#[inline]
+pub fn poll_time() -> u64 {
+    POLL_TIME.load(Ordering::Relaxed)
+}
+
 /// The loop, for a place read or write of one of its parts.
 fn main_loop() -> *mut Loop {
     MAIN_LOOP.ptr()
@@ -173,6 +185,7 @@ pub fn init() {
         uv_loop_init(uv_loop());
     }
     INITIALISED.store(true, Ordering::Relaxed);
+    POLL_TIME.store(now(), Ordering::Relaxed);
     queue::create_loop_queues(wake);
     // SAFETY: as above; each handle is registered with that loop.
     unsafe {
@@ -350,6 +363,9 @@ pub fn poll(ms: i64) -> bool {
         unsafe { uv_timer_stop(poll_timer()) };
     }
     set_running(false);
+    // Before the fast queue, else its breakchecks would count the wait as
+    // time without polling.
+    POLL_TIME.store(now(), Ordering::Relaxed);
 
     // Read before the queue is drained: a handler may poll again.
     // SAFETY: a word only the main thread reads and writes, by value.

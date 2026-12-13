@@ -50,7 +50,7 @@ use crate::option::set_option_direct;
 use crate::option::vars::{p_ch, p_cwh, p_icm};
 use crate::options::OPT_INCCOMMAND;
 use crate::os::cshim::gettext;
-use crate::os::input::line_breakcheck;
+use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::os::libc::{int64_t, size_t};
 use crate::profile::profile_passed_limit;
 use crate::regexp::{RegMMatch, vim_regexec_multi};
@@ -510,7 +510,7 @@ fn substitute_range(st: &mut Sub, args: &SubArgs) {
         if st.nmatch != 0 {
             substitute_line(st, args);
         }
-        line_breakcheck();
+        fast_breakcheck();
         if st.timed_out || profile_passed_limit(args.timeout) {
             st.got_quit = true;
         }

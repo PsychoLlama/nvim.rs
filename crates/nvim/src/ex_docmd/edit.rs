@@ -52,7 +52,7 @@ use crate::normal::{end_visual_mode, get_vtopline, visual_active};
 use crate::option::{cpo_has, get_scrolloff_value};
 
 use crate::option::defs::CpoFlag;
-use crate::os::input::os_breakcheck;
+use crate::os::input::line_breakcheck;
 use crate::os::libc::int64_t;
 use crate::plines::plines_m_win_fill;
 use crate::pos::MAXLNUM;
@@ -79,7 +79,7 @@ pub(crate) fn ex_print(excmd: &mut ExArg) {
         while line <= excmd.line2 && !GOT_INT.get() {
             print_line(line, numbered, listed, line == excmd.line1);
             line += 1;
-            os_breakcheck();
+            line_breakcheck();
         }
         setpcmark();
         Win::current().cursor().set_lnum(excmd.line2);

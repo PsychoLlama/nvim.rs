@@ -81,7 +81,7 @@ fn hgr_search_file(qfl: Qfl, fname: &CStr, prog: &mut OwnedProg) {
             );
         }
         lnum += 1;
-        line_breakcheck();
+        fast_breakcheck();
     }
 }
 

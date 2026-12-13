@@ -47,7 +47,7 @@ use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::vars::p_ic;
 use crate::option::{get_option_value, set_option_value_give_err};
 use crate::options::{OPT_SPELL, OPT_SPELLLANG};
-use crate::os::input::line_breakcheck;
+use crate::os::input::fast_breakcheck;
 use crate::search::FORWARD;
 use crate::spell::SpellLang;
 use crate::types::{Direction, ExArg, LineNr};
@@ -294,7 +294,7 @@ fn dump_language(
             if curi[d] > tree.node_len(arridx[d]) {
                 // Every child of this node is done.
                 depth -= 1;
-                line_breakcheck();
+                fast_breakcheck();
                 ins_compl_check_keys(50, false);
                 continue;
             }
@@ -498,7 +498,7 @@ fn dump_prefixes(
         let len = tree.node_len(n);
         if curi[d] > len {
             depth -= 1;
-            line_breakcheck();
+            fast_breakcheck();
             continue;
         }
 

@@ -331,7 +331,7 @@ pub fn list_join(out: &mut XString, l: Option<&List>, sep: &CStr) -> Result<(), 
             text.extend_from_slice(sep);
         }
         text.extend_from_slice(s);
-        line_breakcheck();
+        fast_breakcheck();
     }
     out.push_bytes(&text);
     Ok(())

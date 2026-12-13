@@ -63,7 +63,7 @@ use core::ffi::{c_int, c_uint};
 use eventloop::Drain;
 use eventloop::Event;
 use eventloop::queue::{self as event_queue, ChildQueue, QueueId, queue_in};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use uv::UV_TTY;
 use uv::uv_guess_handle;
 
@@ -315,13 +315,16 @@ fn test_loop_up() -> bool {
     true
 }
 
-const BREAKCHECK_SKIP: c_int = 1000;
+/// How long the loop may go unpolled before [`line_breakcheck`] polls it:
+/// CTRL-C is caught within about this long.
+const BREAKCHECK_NS: u64 = 20_000_000;
 
-/// Calls since [`breakcheck_every`] last checked. An atomic rather than a
-/// `GlobalCell`: it is never lent, so the cell's borrow check would only
-/// cost the matchers' inner loops a compare per step (rebench +5 %).
+/// Calls of [`fast_breakcheck`], which reads the clock once every 1024. An
+/// atomic rather than a `GlobalCell`: it is never lent, so the cell's borrow
+/// check would only cost the matchers' inner loops a compare per step.
 /// Main-thread only all the same; `Relaxed` is a plain load and store.
-static BREAKCHECK_COUNT: AtomicI32 = AtomicI32::new(0);
+/// Wraps.
+static BREAKCHECK_COUNT: AtomicU32 = AtomicU32::new(0);
 
 /// Start the [`fast_breakcheck`] count over, so a lib test that adds matches
 /// never reaches the event loop it has not got.
@@ -330,35 +333,29 @@ pub(crate) fn reset_breakcheck_count() {
     BREAKCHECK_COUNT.store(0, Ordering::Relaxed);
 }
 
-/// [`os_breakcheck`], but only once every `every` calls.
-#[inline]
-fn breakcheck_every(every: c_int) {
-    let count = BREAKCHECK_COUNT.load(Ordering::Relaxed) + 1;
-    if count >= every {
-        BREAKCHECK_COUNT.store(0, Ordering::Relaxed);
+/// [`os_breakcheck`] if the main loop has not polled for 20 ms. For loops
+/// that check per line or per command: CTRL-C is caught after about 20 ms
+/// or one iteration, however slow or fast the iterations are.
+pub fn line_breakcheck() {
+    // No libuv clock to read under Miri, and no loop to poll.
+    #[cfg(test)]
+    if cfg!(miri) {
+        return;
+    }
+    if os_hrtime().wrapping_sub(eventloop::poll_time()) >= BREAKCHECK_NS {
         os_breakcheck();
-    } else {
-        BREAKCHECK_COUNT.store(count, Ordering::Relaxed);
     }
 }
 
-/// Check for CTRL-C, but only once in a while.
-///
-/// Use this rather than [`os_breakcheck`] in anything that runs per line of a
-/// file: `os_breakcheck` makes system calls and is far too slow to do that
-/// often.
-pub fn line_breakcheck() {
-    breakcheck_every(BREAKCHECK_SKIP);
-}
-
-/// [`line_breakcheck`], checking ten times less often.
+/// [`line_breakcheck`], reading the clock only once every 1024 calls: for
+/// tight loops where a call does under about a microsecond of work (and
+/// runs no user code).
 pub fn fast_breakcheck() {
-    breakcheck_every(BREAKCHECK_SKIP * 10);
-}
-
-/// [`line_breakcheck`], checking a hundred times less often.
-pub fn veryfast_breakcheck() {
-    breakcheck_every(BREAKCHECK_SKIP * 100);
+    let count = BREAKCHECK_COUNT.load(Ordering::Relaxed).wrapping_add(1);
+    BREAKCHECK_COUNT.store(count, Ordering::Relaxed);
+    if count & 1023 == 0 {
+        line_breakcheck();
+    }
 }
 
 /// Whether file descriptor `fd` refers to a terminal.
