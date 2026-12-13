@@ -24,6 +24,7 @@ use crate::mouse::setmouse;
 use crate::os::cshim::gettext;
 use crate::os::input::input_available;
 use crate::startup::SILENT_MODE;
+use crate::startup::input_unanswerable;
 use crate::state::mode::STATE;
 use crate::types::{Key, KeyKind};
 use crate::ui::state::UI_MESSAGES;
@@ -128,8 +129,8 @@ pub(crate) fn do_dialog(
     let hotkeys = msg_show_console_dialog(message.to_bytes(), buttons.to_bytes(), default);
     let retval;
     loop {
-        // Without a UI Nvim waits for input forever.
-        if ui_active() == 0 && input_available() == 0 {
+        // Use the default button when user input is unlikely or impossible.
+        if (ui_active() == 0 || input_unanswerable()) && input_available() == 0 {
             retval = DialogAnswer::Default;
             break;
         }

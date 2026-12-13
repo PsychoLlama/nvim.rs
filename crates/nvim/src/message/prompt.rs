@@ -18,6 +18,7 @@ use crate::guard::Keys;
 use crate::keycodes::SpecialKey;
 use crate::log::logmsg;
 use crate::register::RegName;
+use crate::startup::input_unanswerable;
 use crate::state::state_wait_key;
 use crate::types::{Key, KeyKind};
 use crate::winlayer::Win;
@@ -78,7 +79,7 @@ pub(crate) fn wait_return(redraw: PromptRedraw) {
     if MSG_SILENT.get() != 0 {
         return;
     }
-    if HEADLESS_MODE.get() && ui_active() == 0 {
+    if (HEADLESS_MODE.get() && ui_active() == 0) || input_unanswerable() {
         return;
     }
     // Inside vgetc().code() we can't wait for a typed character at all.
@@ -350,8 +351,10 @@ pub(crate) fn do_more_prompt(typed_char: Key) -> bool {
 
     // We get called recursively when a timer callback outputs a message.
     // In that case don't show another prompt. Also don't take over a
-    // hit-return prompt nobody asked us to.
-    let no_need_more = HEADLESS_MODE.get() && !EMBEDDED_MODE.get() && ui_active() == 0;
+    // hit-return prompt nobody asked us to. Nor when no one can answer it:
+    // `--headless` without `--embed` or a UI, or `input_unanswerable`.
+    let no_need_more =
+        (HEADLESS_MODE.get() && !EMBEDDED_MODE.get() && ui_active() == 0) || input_unanswerable();
     if no_need_more
         || MORE_PROMPT_BUSY.get()
         || (STATE.get() == MODE_HITRETURN && typed_char.is_nul())

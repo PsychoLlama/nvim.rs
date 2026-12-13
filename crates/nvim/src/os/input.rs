@@ -43,6 +43,7 @@ use crate::keycodes::{
     KE_X1DRAG, KE_X1MOUSE, KE_X2DRAG, KE_X2MOUSE, KE_X2RELEASE, KS_EXTRA, KS_MODIFIER, KS_SPECIAL,
 };
 use crate::keycodes::{KsBytes, ModMask, translate_key};
+use crate::log::LOGLVL_WRN;
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::msgpack_rpc::channel::CH_BEFORE_BLOCKING_EVENTS;
@@ -51,8 +52,10 @@ use crate::os::libc::{size_t, uint8_t, uint64_t};
 use crate::os::time::{os_hrtime, os_realtime};
 use crate::profile::{DO_PROFILING, PROF_YES};
 use crate::profile::{prof_input_end, prof_input_start};
+use crate::startup::input_unanswerable;
 use crate::startup::{SILENT_MODE, getout};
 use crate::state::MODE_INSERT;
+use crate::state::get_mode;
 use crate::state::mode::STATE;
 use crate::state::mode::STATE_WAITING;
 use crate::types::ApiString;
@@ -63,6 +66,7 @@ use core::ffi::{c_int, c_uint};
 use eventloop::Drain;
 use eventloop::Event;
 use eventloop::queue::{self as event_queue, ChildQueue, QueueId, queue_in};
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, Ordering};
 use uv::UV_TTY;
 use uv::uv_guess_handle;
@@ -749,12 +753,31 @@ fn inbuf_poll(ms: c_int, events: InputEvents) -> bool {
     // queue instead" branch is dead: `events` is only read by
     // `input_ready`.
     eventloop::wait(Drain::Nothing, i64::from(ms), || {
-        input_ready(events) || GOT_INT.get()
+        input_ready(events) || GOT_INT.get() || input_unanswerable()
     });
     POLLING.set(Polling::None);
 
     if DO_PROFILING.get() == PROF_YES && ms != 0 {
         prof_input_end();
+    }
+
+    if !GOT_INT.get() && input_unanswerable() && !input_ready(events) {
+        // The editor is exiting: instead of waiting forever, dismiss the
+        // prompt and interrupt the code that prompted. Skips the remaining
+        // exit autocommands.
+        static DID_LOG: AtomicBool = AtomicBool::new(false);
+        if !DID_LOG.swap(true, Ordering::Relaxed) {
+            let mode = get_mode();
+            let len = mode.iter().position(|&c| c == 0).unwrap_or(mode.len());
+            let mode = String::from_utf8_lossy(&mode[..len]);
+            logmsg!(
+                LOGLVL_WRN,
+                c"inbuf_poll",
+                553,
+                "Interrupted prompt (mode={mode}): user input is unlikely"
+            );
+        }
+        GOT_INT.set(true);
     }
 
     input_ready(events)

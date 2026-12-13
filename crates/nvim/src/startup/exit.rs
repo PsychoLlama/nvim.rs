@@ -12,8 +12,11 @@
 use crate::autocmd::apply_autocmds_win;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{fire_autocmds, fire_autocmds_for};
+use crate::eval::vars::vim_var_bytes;
 use crate::global_cell::Emergency;
+use crate::log::LOGLVL_WRN;
 use crate::memory::XString;
+use crate::startup::HEADLESS_MODE;
 use crate::types::ApiString;
 use core::ffi::CStr;
 use core::ffi::c_int;
@@ -93,6 +96,12 @@ pub fn os_exit(mut r: c_int) -> ! {
 /// ShaDa file and then hands over to [`os_exit`]. A deadly signal has raised
 /// `V_DYING` by the time it gets here, and the autocommands are skipped --
 /// running user code inside a signal handler is how one crash becomes two.
+/// Prompts and dialogs should not wait for a key: there is no chance of
+/// meaningful input. After a deadly signal, or exiting without a UI.
+pub(crate) fn input_unanswerable() -> bool {
+    V_DYING.get() != 0 || (EXITING.get() && ui_active() == 0)
+}
+
 pub fn getout(mut exitval: c_int) -> ! {
     debug_assert!(
         UI_CLIENT_CHANNEL_ID.get() == 0,
@@ -182,9 +191,19 @@ pub fn getout(mut exitval: c_int) -> ! {
 
     profile_dump();
 
-    // Give the user a chance to read the error, if anyone can: with no UI
-    // (an embedder that went away), nothing will ever answer the prompt.
-    if DID_EMSG.get() != 0 && ui_active() != 0 {
+    if DID_EMSG.get() != 0 {
+        if !HEADLESS_MODE.get() && input_unanswerable() {
+            let errmsg = vim_var_bytes(Vv::Errmsg);
+            let errmsg = String::from_utf8_lossy(&errmsg);
+            logmsg!(
+                LOGLVL_WRN,
+                c"getout",
+                880,
+                "Exiting with error: \"{errmsg}\""
+            );
+        }
+        // Give the user a chance to read the (error) message; skipped when
+        // no one can answer it (`input_unanswerable`).
         NO_WAIT_RETURN.set(0);
         // NB: upstream notes this may itself call getout(0) and clobber
         // `exitval`.
