@@ -290,6 +290,11 @@ pub(crate) fn ex_copymove(excmd: &mut ExArg) {
     };
     excmd.line.arg = at;
     get_flags(excmd);
+    if excmd.line.byte_at(excmd.line.arg) != 0 {
+        let arg = msg_bytes(excmd.line.arg());
+        semsg!("E488: Trailing characters: {arg}");
+        return;
+    }
 
     // `MAXLNUM` is what `get_address` answers for "no address at all".
     if n == MAXLNUM || n < LineNr::ZERO || n > Buf::current().line_count() {
