@@ -972,7 +972,7 @@ describe('messages2', function()
       {1:~                                                    }|*12
       {9:E486: Pattern not found: foo}{100:                         }|
     ]])
-    set_msg_target_zero_ch()
+    set_msg_target_zero_ch(msg_timeout)
     command('echo "foo"')
     screen:expect([[
       ^                                                     |
