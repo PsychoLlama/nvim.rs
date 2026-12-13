@@ -33,7 +33,7 @@ use crate::buffer::{
 };
 use crate::change::changed_lines;
 use crate::charset::{getdigits_int_at, vim_isprintc};
-use crate::cursor::{check_cursor, coladvance};
+use crate::cursor::check_cursor;
 use crate::drawscreen::state::{CMDLINE_ROW, MUST_REDRAW};
 use crate::drawscreen::{
     UPD_NOT_VALID, UPD_VALID, redraw_buf_later, redraw_curbuf_later, update_screen,

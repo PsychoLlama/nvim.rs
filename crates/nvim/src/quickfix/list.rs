@@ -360,6 +360,11 @@ fn adjust_entries(
                 continue;
             }
             found_one = true;
+            // A cleared entry's line is gone: moving it would put it on
+            // another line after undo (vim 9.2.0585).
+            if entry.cleared {
+                continue;
+            }
             if entry.lnum >= line1 && entry.lnum <= line2 {
                 if amount == MAXLNUM.get() {
                     entry.cleared = true;

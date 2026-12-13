@@ -114,12 +114,13 @@ pub fn do_pending_operator(cmd_arg: &mut CmdArg, old_col: c_int, gui_yank: bool)
     Win::current().set_w_set_curswant(true);
 
     // `empty` is set when start and end are the same. `inclusive` affects
-    // that too, unless yanking with the end on a NUL.
+    // that too, unless yanking with the end on a NUL. For a block `end` is
+    // already the last column (vim 9.2.1233).
     // The `gchar_pos` reads a live position of the current buffer,
     // and only when the operator is a yank -- the chain is left as it is so
     // that it stays as conditional as upstream wrote it.
     let empty = op.motion_type() != MotionType::LineWise
-        && (!op.inclusive()
+        && ((!op.inclusive() && op.motion_type() != MotionType::BlockWise)
             || (op.op_type() == OpType::Yank && gchar_pos(&op.end()) == Codepoint::NUL))
         && equalpos(op.start(), op.end())
         && !(op_virtual() && op.start().coladd != op.end().coladd);

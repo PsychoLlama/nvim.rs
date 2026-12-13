@@ -15,10 +15,12 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::charset::skip;
+use crate::charset::{ptr2cells_at, skip};
 use crate::ex_cmds::{EcmdFlags, edit_buffer_number};
 use crate::ex_docmd::cmdmod_tab;
 use crate::insert::BeginlineOpts;
+use crate::mbyte::cluster_len;
+use crate::memline::Lines;
 use crate::message::msg_keep_text;
 use crate::option::defs::ShmFlag;
 use crate::search::search_forward_keep;
@@ -98,6 +100,11 @@ fn qf_jump_edit_buffer(
         if !can_abandon(Buf::current(), forceit) {
             no_write_message();
             return Jumped::Restore;
+        }
+        // Set the previous context mark when going to another buffer, like
+        // `buflist_getfile` does for a normal file (vim 9.2.1359).
+        if fnum != Some(Buf::current().handle()) {
+            setpcmark();
         }
         let oldwin = (prev_winid == Win::current().handle().get()).then(|| Win::current().id());
         edit_buffer_number(
@@ -224,7 +231,8 @@ fn qf_jump_goto_line(position: &Position) {
     }
     Win::current().cursor().set_coladd(0);
     if c_int::from(position.viscol) == 1 {
-        coladvance(Win::current(), ColNr::new(position.col - 1));
+        let col = screen_col_to_idx(position.col - 1);
+        Win::current().cursor().set_col(col);
     } else {
         Win::current()
             .cursor()
@@ -232,6 +240,31 @@ fn qf_jump_goto_line(position: &Position) {
     }
     Win::current().set_w_set_curswant(true);
     check_cursor(Win::current());
+}
+
+/// The byte index in the cursor line of zero-based screen column `vcol`.
+///
+/// A tab always counts as 8 columns, matching the column numbers compilers
+/// report for the "%v" item of 'errorformat', whatever 'tabstop' the buffer
+/// has (vim 9.2.0547).
+fn screen_col_to_idx(vcol: c_int) -> ColNr {
+    let mut lines = Lines::current();
+    let line = lines.line(Win::current().cursor().lnum());
+    let mut at = 0;
+    let mut col = 0;
+    while at < line.len() && col < vcol {
+        if line[at] == b'\t' {
+            col += 8 - col % 8;
+        } else {
+            col += ptr2cells_at(&line[at..]);
+        }
+        if col > vcol {
+            break;
+        }
+        at += cluster_len(&line[at..]);
+    }
+    drop(line);
+    ColNr::from_index(at)
 }
 
 /// Say which entry of how many the jump landed on, and what it said.

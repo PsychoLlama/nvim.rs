@@ -315,14 +315,20 @@ pub fn state_handle_k_event(prompt: bool) {
 
 /// Whether the cursor may sit where there is no character, in `window`.
 pub(crate) fn virtual_active(window: Win) -> bool {
-    // Inside an operator, the operator's own answer stands.
-    if let Some(active) = VIRTUAL_OP.get() {
-        return active;
-    }
     if STATE.get() & MODE_TERMINAL != 0 {
         return true;
     }
     let flags = get_ve_flags(window);
+    // `ve=all`, and `ve=insert` in Insert mode, hold even inside an
+    // operator: a change operator's Insert mode needs them (vim 9.2.0515).
+    if ve_flags_allow(flags, STATE.get(), false, 0) {
+        return true;
+    }
+    // Inside an operator, the operator's own answer stands: Visual mode
+    // has already ended, so "block" cannot be checked.
+    if let Some(active) = VIRTUAL_OP.get() {
+        return active;
+    }
     ve_flags_allow(flags, STATE.get(), visual_active(), visual_mode().raw())
 }
 

@@ -250,8 +250,8 @@ fn want_backup_copy(
         return true;
     }
 
-    // Can we create a file here and give it the original's owner and
-    // group? Find a name that does not exist yet (some arbitrary
+    // Can we create a file here and give it the original's owner, group
+    // and mode? Find a name that does not exist yet (some arbitrary
     // numbers) and try it out.
     let dir = &fname.to_bytes()[..tail_index(fname.to_bytes())];
     let mut i: c_int = 4913;
@@ -272,6 +272,11 @@ fn want_backup_copy(
     };
     let (uid, gid) = (file_info_old.stat.st_uid, file_info_old.stat.st_gid);
     let _ = std::os::unix::fs::fchown(&file, file_info_old.uid(), file_info_old.gid());
+    // And the mode: the umask may have taken bits off it (vim 9.2.1005).
+    if let Ok(mode) = u32::try_from(perm) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = file.set_permissions(std::fs::Permissions::from_mode(mode));
+    }
     let copy = file_info(&tmp_fname).is_none_or(|info| {
         info.stat.st_uid != uid || info.stat.st_gid != gid || info.mode() != perm
     });
