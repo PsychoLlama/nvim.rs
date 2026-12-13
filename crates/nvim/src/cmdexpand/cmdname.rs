@@ -608,7 +608,14 @@ pub(crate) fn set_one_cmd_context(expand: &mut Expand, text: &CStr, buff: usize)
     }
 
     if ea.argt.has(ExArgt::XFILE) {
-        set_context_for_wildcard_arg(Some(ea.cmdidx), text, arg, usefilter, expand, &mut context);
+        set_context_for_wildcard_arg(
+            Some((ea.cmdidx, ea.argt)),
+            text,
+            arg,
+            usefilter,
+            expand,
+            &mut context,
+        );
     }
 
     // Switch on command name.
@@ -630,6 +637,11 @@ pub fn set_cmd_context(expand: &mut Expand, line: &[u8], col: c_int, use_ccline:
     // of other modules read, and the two are the same bytes.
     let snapshot = expand.line.clone();
     let text = snapshot.as_cstr();
+
+    // A previous `:filetype`/`:breakdel` completion's state is not this
+    // one's.
+    FILETYPE_EXPAND_WHAT.set(FiletypeWhat::All);
+    BREAKPT_EXPAND_WHAT.set(BreakptWhat::Add);
 
     if use_ccline && ccline.cmdfirstc() == b'=' {
         // Pass CmdIdx::SIZE because there is no real command.

@@ -66,7 +66,11 @@ pub fn f_getcompletion(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData
     }
 
     if args[0].v_type() != VAR_STRING {
-        emsg(gettext(E_INVARG));
+        // A value with no string form has already said so (E730 and the
+        // like); only one that has one is the wrong type.
+        if numbuf2.string_chk(&args[0]).is_ok() {
+            emsg(gettext(E_INVARG));
+        }
         return;
     }
     let pattern = cstr_of(&args[0], &mut numbuf2).to_bytes();
@@ -141,6 +145,7 @@ pub fn f_getcompletion(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData
                 xpc.pattern_len -= xpc.pattern - pattern_start;
             }
             ExpandContext::FiletypeCmd => FILETYPE_EXPAND_WHAT.set(FiletypeWhat::All),
+            ExpandContext::Breakpoint => BREAKPT_EXPAND_WHAT.set(BreakptWhat::Add),
             _ => {}
         }
     }

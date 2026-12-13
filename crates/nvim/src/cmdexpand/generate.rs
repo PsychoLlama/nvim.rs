@@ -126,7 +126,7 @@ fn nth_option(list: &[&'static CStr], idx: usize) -> Option<Candidate> {
 pub(crate) fn get_filetypecmd_arg(_expand: &Expand, idx: usize) -> Option<Candidate> {
     nth_option(
         match FILETYPE_EXPAND_WHAT.get() {
-            FiletypeWhat::All => &[c"indent", c"plugin", c"on", c"off"],
+            FiletypeWhat::All => &[c"detect", c"indent", c"plugin", c"on", c"off"],
             FiletypeWhat::Plugin => &[c"plugin", c"on", c"off"],
             FiletypeWhat::Indent => &[c"indent", c"on", c"off"],
             FiletypeWhat::OnOff => &[c"on", c"off"],

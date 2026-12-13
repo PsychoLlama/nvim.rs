@@ -35,7 +35,7 @@ use crate::search::{BACKWARD, FORWARD};
 use crate::strings::has_char;
 use crate::syntax::set_context_in_echohl_cmd;
 use crate::types::LineNr;
-use crate::types::{CmdIdx, CmdLine, ExArg};
+use crate::types::{CmdIdx, CmdLine, ExArg, ExArgt};
 use core::ffi::{CStr, c_int};
 
 /// `ASCII_ISALPHA(c) || c == '*'` — the bytes a built-in command name is made
@@ -243,8 +243,12 @@ pub(crate) fn set_cmd_index(
 
 /// Set the completion context for a command argument with wild card
 /// characters, starting at `arg`.
+///
+/// `cmd` is the command and its argument flags, `None` outside one: an
+/// argument that is one file name (`ExArgt::NOSPC`) does not split at white
+/// space, unless it goes to a filter.
 pub(crate) fn set_context_for_wildcard_arg(
-    cmdidx: Option<CmdIdx>,
+    cmd: Option<(CmdIdx, ExArgt)>,
     text: &CStr,
     arg: usize,
     usefilter: bool,
@@ -252,6 +256,8 @@ pub(crate) fn set_context_for_wildcard_arg(
     complp: &mut ExpandContext,
 ) {
     let t = text.to_bytes();
+    let cmdidx = cmd.map(|(idx, _)| idx);
+    let one_file = cmd.is_some_and(|(_, argt)| argt.has(ExArgt::NOSPC));
     let mut in_quote = false;
     let mut bow = None; // Beginning of word.
 
@@ -271,7 +277,11 @@ pub(crate) fn set_context_for_wildcard_arg(
             in_quote = !in_quote;
             // An argument can contain just about everything, except
             // characters that end the command and white space.
-        } else if c == b'|' || c == b'\n' || c == b'"' || ascii_iswhite(c) {
+        } else if c == b'|'
+            || c == b'\n'
+            || c == b'"'
+            || (ascii_iswhite(c) && (!one_file || usefilter))
+        {
             let mut len = 0; // avoid getting stuck when space is in 'isfname'
             while byte(t, p) != 0 {
                 c = char_at(&t[p..]);
@@ -638,12 +648,14 @@ pub(crate) fn set_context_in_filetype_cmd(
     let mut saw_indent = false;
 
     loop {
-        if t[p..].starts_with(b"plugin") {
+        // A word only when the whole word is there: "pluginindent" is
+        // neither.
+        if t[p..].starts_with(b"plugin") && ascii_iswhite(byte(t, p + 6)) {
             saw_plugin = true;
             p = skip::white_from(t, p + 6);
             continue;
         }
-        if t[p..].starts_with(b"indent") {
+        if t[p..].starts_with(b"indent") && ascii_iswhite(byte(t, p + 6)) {
             saw_indent = true;
             p = skip::white_from(t, p + 6);
             continue;
