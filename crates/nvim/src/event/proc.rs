@@ -267,7 +267,7 @@ crate::event::stream::field_writers!(Child {
 
 /// A signal number as `exit_signal` records it.
 ///
-/// Every signal the editor sends a child is one of the three named below, so
+/// Every signal the editor sends a child is one of the four named below, so
 /// the narrowing the C wrote as `(uint8_t)` cannot lose anything.
 fn as_exit_signal(signal: c_int) -> u8 {
     u8::try_from(signal).expect("the editor only ever sends a small signal number")
@@ -473,7 +473,10 @@ pub unsafe fn proc_wait(proc: *mut Proc, ms: c_int, events: Option<QueueId>) -> 
         } else {
             process_events(events, 0);
         }
-        child.set_status(-2);
+        // A child sent SIGINT may handle it: keep its own status.
+        if !child.interrupt {
+            child.set_status(-2);
+        }
     }
 
     if child.refcount == Refcount::one() {
@@ -509,8 +512,13 @@ pub unsafe fn proc_stop(proc: *mut Proc) {
         // SAFETY: a pty child, live, and borrowed for this one call.
         pty_proc_close_master(unsafe { child.pty() });
     } else {
-        child.set_exit_signal(as_exit_signal(libc::SIGTERM));
-        os_proc_tree_kill(child.pid, libc::SIGTERM);
+        let signal = if child.interrupt {
+            libc::SIGINT
+        } else {
+            libc::SIGTERM
+        };
+        child.set_exit_signal(as_exit_signal(signal));
+        os_proc_tree_kill(child.pid, signal);
     }
 
     arm_kill_timer();
@@ -596,9 +604,10 @@ fn arm_kill_timer() {
 
 /// The kill timer: SIGKILL anything that did not exit after [`proc_stop`].
 ///
-/// A pty child gets SIGTERM first (SIGHUP having already been sent by closing
-/// its streams) and the timer is restarted; `stopped_time` is set to
-/// `u64::MAX` to record that.
+/// A pty child (SIGHUP having already been sent by closing its streams) and
+/// an `interrupt` child (sent SIGINT, which it may handle) get SIGTERM first
+/// and the timer is restarted; `stopped_time` is set to `u64::MAX` to record
+/// that.
 ///
 /// # Safety
 /// libuv's timer callback, on the kill timer.
@@ -611,7 +620,7 @@ unsafe extern "C" fn children_kill_cb(_handle: *mut uv_timer_t) {
             continue;
         }
         let term_sent = child.stopped_time == u64::MAX;
-        if !child.is_pty() || term_sent {
+        if (!child.is_pty() && !child.interrupt) || term_sent {
             child.set_exit_signal(as_exit_signal(libc::SIGKILL));
             os_proc_tree_kill(child.pid, libc::SIGKILL);
         } else {
@@ -870,6 +879,7 @@ mod tests {
     #[test]
     fn a_signal_number_fits_in_the_exit_signal_byte() {
         assert_eq!(as_exit_signal(libc::SIGHUP), 1);
+        assert_eq!(as_exit_signal(libc::SIGINT), 2);
         assert_eq!(as_exit_signal(libc::SIGKILL), 9);
         assert_eq!(as_exit_signal(libc::SIGTERM), 15);
         assert_eq!(as_exit_signal(0), 0);

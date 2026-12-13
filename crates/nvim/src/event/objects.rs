@@ -42,6 +42,9 @@ pub struct proc {
     pub detach: bool,
     pub overlapped: bool,
     pub fwd_err: bool,
+    /// Send CTRL-C to the process tree as SIGINT (`:!`, `system()`), and
+    /// never SIGKILL it on a timer: the child may handle the signal.
+    pub interrupt: bool,
     pub stdio_noinherit: bool,
     pub events: Option<eventloop::queue::QueueId>,
 }

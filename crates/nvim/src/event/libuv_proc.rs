@@ -350,6 +350,8 @@ pub(crate) fn run_to_exit(
     let mut uvproc = libuv_proc_init(ptr::null_mut());
     uvproc.proc.events = Some(events.id());
     uvproc.proc.command = Some(Box::new(Command::new(argv)));
+    // Send CTRL-C to the child as SIGINT. #8678
+    uvproc.proc.interrupt = true;
     let proc = &raw mut uvproc.proc;
 
     // SAFETY: the child on this frame, unspawned, with its command set.

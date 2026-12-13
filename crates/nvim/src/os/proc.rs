@@ -29,15 +29,15 @@ use uv::uv_kill;
 ///
 /// Returns whether the signal was delivered.
 pub fn os_proc_tree_kill(pid: c_int, sig: c_int) -> bool {
-    debug_assert!(sig == libc::SIGTERM || sig == libc::SIGKILL);
+    debug_assert!(sig == libc::SIGINT || sig == libc::SIGTERM || sig == libc::SIGKILL);
     if pid == 0 {
         // Never kill self: `kill(0, ...)` signals our own process group.
         return false;
     }
-    let name = if sig == libc::SIGTERM {
-        "SIGTERM"
-    } else {
-        "SIGKILL"
+    let name = match sig {
+        libc::SIGINT => "SIGINT",
+        libc::SIGTERM => "SIGTERM",
+        _ => "SIGKILL",
     };
     let text = CString::new(format!("sending {name} to PID {}", -pid)).expect("no interior NUL");
     // SAFETY: `logmsg` is variadic and printf-shaped, so the message goes
