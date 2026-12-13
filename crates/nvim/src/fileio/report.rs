@@ -9,6 +9,7 @@
 
 use crate::env::home_to_tilde;
 use crate::memory::XString;
+use crate::path::MAXPATHL;
 use crate::strings::{FmtArg, format_into};
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
@@ -48,13 +49,18 @@ impl Report {
         report
     }
 
-    /// The id of the progress message about writing the file a fresh
-    /// [`Report::quoted_fname`] names: `nvim.bufwrite "name"`, the report
-    /// without its trailing space.
-    pub(crate) fn bufwrite_progress_id(&self) -> XString {
-        let text = self.0.as_cstr().to_bytes();
-        let mut id = XString::from_bytes(b"nvim.bufwrite ");
-        id.push_bytes(&text[..text.len().saturating_sub(1)]);
+    /// The message id of reading or writing file `fname`, e.g.
+    /// `nvim.bufread "foo.txt"`: `prefix`, a space and the quoted name.
+    /// Made once per read or write, so all its messages share the id.
+    pub(crate) fn fname_msg_id(prefix: &[u8], buffer: Buf, fname: Option<&CStr>) -> XString {
+        // Upstream's buffer is `MAXPATHL + 32` bytes.
+        let size = MAXPATHL as usize + 32;
+        let mut id = XString::from_bytes(prefix);
+        id.push_bytes(b" ");
+        let quoted = Report::quoted_fname(buffer, fname, size - id.len());
+        let quoted = quoted.as_cstr().to_bytes();
+        // `quoted_fname` appends a space for display only.
+        id.push_bytes(&quoted[..quoted.len().saturating_sub(1)]);
         id
     }
 
@@ -147,7 +153,12 @@ pub(crate) struct Outcome {
 }
 
 /// Report what was read.
-pub(crate) fn report_read(sfname: Option<&CStr>, how: &How, out: &Outcome) {
+pub(crate) fn report_read(
+    sfname: Option<&CStr>,
+    how: &How,
+    out: &Outcome,
+    progress: &ReadProgress,
+) {
     // The report. Upstream assembles it in `IObuff`, which `msg_trunc` and
     // `set_keep_msg` reach the message machinery through.
     let mut report = Report::quoted_fname(Buf::current(), sfname, IOSIZE as usize);
@@ -209,7 +220,12 @@ pub(crate) fn report_read(sfname: Option<&CStr>, how: &How, out: &Outcome) {
         if MSG_COL.get() > 0 {
             msg_put_ascii(b'\r'); // overwrite previous message
         }
-        shown = msg_fit_head(report.as_cstr(), false, 0);
+        shown = if progress.shown() {
+            let status = if out.error { c"failed" } else { c"success" };
+            progress.show(Some(report.as_cstr()), status, -1, true)
+        } else {
+            msg_fit_head(report.as_cstr(), false, 0)
+        };
     }
 
     // The message has to be repeated after redrawing when reading from

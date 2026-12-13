@@ -39,7 +39,7 @@ use crate::mbyte::{c_char_info, c_cluster_len, c_next_cluster};
 use crate::memline::Lines;
 use crate::memline::ml_replace_owned;
 use crate::message::{E_INTERR, E_MODIFIABLE, E_RESULTING_TEXT_TOO_LONG};
-use crate::message::{emsg, msg_progress};
+use crate::message::{IdMsgStyle, emsg, msg_progress};
 use crate::r#move::changed_cline_bef_curs;
 use crate::ops::shift_line;
 use crate::option::set_option_value;
@@ -68,7 +68,11 @@ pub fn inindent(extra: c_int) -> bool {
 /// upstream's shared `IObuff` would cut it.
 fn indent_progress(fmt: &CStr, n: int64_t, status: &CStr) {
     let line = XString::from_bytes(&crate::formatted!(IOSIZE as usize, fmt.to_bytes(), n));
-    msg_progress(line.as_cstr(), c"nvim.indent", status, 0, true, false);
+    let style = IdMsgStyle {
+        hist: true,
+        ..IdMsgStyle::default()
+    };
+    msg_progress(Some(line.as_cstr()), c"nvim.indent", status, -1, style);
 }
 
 /// Reindents `op`'s lines with `how`, one of the three indent engines.

@@ -29,9 +29,13 @@ pub(crate) fn report_and_place(
     out: &Outcome,
     bad_char: c_int,
     from: LineNr,
+    progress: &ReadProgress,
 ) {
     if !how.filtering && !how.dummy && !silent {
-        report_read(sfname, how, out);
+        report_read(sfname, how, out, progress);
+    } else if progress.shown() {
+        let status = if out.error { c"failed" } else { c"success" };
+        progress.show(None, status, -1, false);
     }
 
     // With errors, writing the file requires ":w!".

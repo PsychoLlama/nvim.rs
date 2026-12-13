@@ -64,54 +64,88 @@ pub(crate) fn format_progress_message(
     Some(updated)
 }
 
-/// Show `text` as a progress message from `id`, in state `status`.
+/// How [`msg_with_id`] shows its text.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct IdMsgStyle {
+    pub(crate) hl_id: c_int,
+    /// Add the text to the message history.
+    pub(crate) hist: bool,
+    /// Cut the text at the head to avoid a hit-enter prompt.
+    pub(crate) trunc: bool,
+    /// Show it as an error message.
+    pub(crate) err: bool,
+}
+
+/// Show `text` as a progress message from `id`, in state `status`; a
+/// non-"running" `status` ends the message and announces the task as done.
+/// `percent` is -1 when unknown. A `None` text ends the message without
+/// showing anything.
 ///
 /// Answers the text that was actually shown, which `trunc` may have cut at
 /// the head.
-pub fn msg_progress<'t>(
-    text: &'t CStr,
+pub(crate) fn msg_progress<'t>(
+    text: Option<&'t CStr>,
     id: &CStr,
     status: &CStr,
-    hl_id: c_int,
-    hist: bool,
-    trunc: bool,
-) -> Cow<'t, [u8]> {
-    // Under ext_messages the UI keeps the untruncated text, so history
-    // gets the original either way; on a grid it gets what fits.
-    if hist && (!trunc || ui_has(UI_MESSAGES)) {
-        msg_hist_add(text.to_bytes(), 0);
-    }
-    let shown = if trunc {
-        fit_head(text.to_bytes(), false)
-    } else {
-        Cow::Borrowed(text.to_bytes())
-    };
-
+    percent: c_int,
+    style: IdMsgStyle,
+) -> Option<Cow<'t, [u8]>> {
     // Straight to `msg_multihl` rather than through `nvim_echo`, which
     // refuses the "nvim" source to everyone else.
     let data = MessageData {
         source: ApiString::from_cstr(c"nvim"),
-        percent: -1,
+        percent: i64::from(percent),
         // Upstream leaves this field zeroed, so `title.data` is null
         // rather than a pointer to "".
         title: ApiString::NULL,
         status: ApiString::from_cstr(status),
         data: ApiDict::new(),
     };
-    let chunks = [HlMessageChunk {
-        text: ApiString::from_bytes(&shown),
-        hl_id,
-    }];
+    msg_with_id(text, id, c"progress", Some(&data), style)
+}
+
+/// Show `text` with message id `id`, of kind `kind`: it replaces the message
+/// with the same id, if any. `data` is a progress message's. A `None` text
+/// shows nothing (it only ends a progress message).
+///
+/// Answers the text that was actually shown, which `style.trunc` may have
+/// cut at the head.
+pub(crate) fn msg_with_id<'t>(
+    text: Option<&'t CStr>,
+    id: &CStr,
+    kind: &CStr,
+    data: Option<&MessageData>,
+    style: IdMsgStyle,
+) -> Option<Cow<'t, [u8]>> {
+    let shown = text.map(|text| {
+        // Under ext_messages the UI keeps the untruncated text, so history
+        // gets the original either way; on a grid it gets what fits.
+        if style.hist && (!style.trunc || ui_has(UI_MESSAGES)) {
+            msg_hist_add(text.to_bytes(), 0);
+        }
+        if style.trunc {
+            fit_head(text.to_bytes(), false)
+        } else {
+            Cow::Borrowed(text.to_bytes())
+        }
+    });
+    let chunks: Vec<HlMessageChunk> = shown
+        .iter()
+        .map(|shown| HlMessageChunk {
+            text: ApiString::from_bytes(shown),
+            hl_id: style.hl_id,
+        })
+        .collect();
     let id = Object::string(ApiString::from_cstr(id));
     let mut clear = false;
     msg_ext_no_fast();
     msg_multihl(
         id,
         &chunks,
-        Some(c"progress"),
+        Some(kind),
         false,
-        false,
-        Some(&data),
+        style.err,
+        data,
         &mut clear,
         false,
     );

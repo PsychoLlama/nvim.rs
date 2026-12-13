@@ -51,8 +51,9 @@ use crate::message::state::{
 };
 use crate::message::{E_INTERR, IOSIZE};
 use crate::message::{
-    emsg, fit_head, msg, msg_check_for_delay, msg_clr_eos, msg_delay, msg_display_bytes, msg_end,
-    msg_fit_head, msg_progress, msg_start, msg_str, msg_str_hl, set_keep_msg,
+    IdMsgStyle, emsg, fit_head, msg, msg_check_for_delay, msg_clr_eos, msg_delay,
+    msg_display_bytes, msg_end, msg_fit_head, msg_start, msg_str, msg_str_hl, msg_with_id,
+    set_keep_msg,
 };
 use crate::message_fmt::msg_bytes;
 use crate::r#move::update_topline;
@@ -114,7 +115,10 @@ pub(crate) use self::open::*;
 mod read;
 pub(crate) use self::read::*;
 mod report;
+
+mod progress;
 pub(crate) use self::report::*;
+pub(crate) use progress::{ReadProgress, WriteProgress};
 mod timestamp;
 pub use self::timestamp::*;
 mod names;
@@ -188,11 +192,12 @@ pub(crate) const READ_NEW: ::core::ffi::c_uint = 1;
 pub(crate) const READ_KEEP_UNDO: ::core::ffi::c_uint = 32;
 pub(crate) const READ_NOWINENTER: ::core::ffi::c_uint = 128;
 impl Buf {
-    /// Report which file is being read or written.
+    /// Report which file is being read or written, e.g. `"foo.txt" [New]`.
     ///
-    /// `note` is appended; an empty one means the message is progress on a
-    /// write that is still running.
-    pub fn file_message(self, name: Option<&CStr>, note: &CStr) {
+    /// `note` is appended. With `msg_id` the message is a "bufwrite" one with
+    /// that id, which the write replaces when done (or with a progress
+    /// message, if slow).
+    pub fn file_message(self, name: Option<&CStr>, note: &CStr, msg_id: Option<&CStr>) {
         // The report. Upstream builds it in `IObuff` and then calls
         // `msg_progress`/`msg_display`, which write it again.
         let prev_msg_col = MSG_COL.get();
@@ -200,7 +205,6 @@ impl Buf {
             return;
         }
         let mut report = Report::quoted_fname(self, name, IOSIZE as usize - 100);
-        let progress_id = report.bufwrite_progress_id();
         // Avoid an over-long translation causing trouble.
         report.push(note.to_bytes());
 
@@ -225,8 +229,12 @@ impl Buf {
         MSG_SCROLL.set(msg_scroll_save);
         MSG_SCROLLED_IGN.set(true);
         let text = report.as_cstr();
-        if note.is_empty() {
-            msg_progress(text, progress_id.as_cstr(), c"running", 0, false, true);
+        if let Some(msg_id) = msg_id {
+            let style = IdMsgStyle {
+                trunc: true,
+                ..IdMsgStyle::default()
+            };
+            msg_with_id(Some(text), msg_id, c"bufwrite", None, style);
         } else {
             // May truncate the message to avoid a hit-return prompt.
             msg_display_bytes(&fit_head(text.to_bytes(), false), 0, false);

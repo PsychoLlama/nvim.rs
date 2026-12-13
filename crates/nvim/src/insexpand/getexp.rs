@@ -15,6 +15,7 @@ use crate::formatted;
 use crate::mbyte::Codepoint;
 use crate::memory::XString;
 use crate::message::IOSIZE;
+use crate::message::IdMsgStyle;
 use crate::narrow::len_as_int;
 use crate::option::defs::ShmFlag;
 use crate::option::next_option_part;
@@ -881,5 +882,10 @@ pub(crate) fn check_elapsed_time() {
 /// `msg_progress` for the scan, with the kind and state every caller here
 /// passes.
 pub(crate) fn scan_progress(msg: &CStr) {
-    msg_progress(msg, c"nvim.completion", c"running", HLF_R, false, true);
+    let style = IdMsgStyle {
+        hl_id: HLF_R,
+        trunc: true,
+        ..IdMsgStyle::default()
+    };
+    msg_progress(Some(msg), c"nvim.completion", c"running", -1, style);
 }

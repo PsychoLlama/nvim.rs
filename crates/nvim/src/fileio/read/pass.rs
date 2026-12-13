@@ -73,6 +73,8 @@ pub(crate) struct Reader<'a> {
     /// Don't retry when a character doesn't fit in the destination
     /// encoding.
     keep_dest_enc: bool,
+    /// The progress message of a slow read; set before the read starts.
+    pub progress: Option<ReadProgress>,
     /// Re-use the bytes already read, after a BOM.
     skip_read: bool,
     /// Rewind the file and read it again.
@@ -143,6 +145,7 @@ impl<'a> Reader<'a> {
             notconverted: false,
             tmpname: None,
             keep_dest_enc,
+            progress: None,
             skip_read: false,
             file_rewind: false,
             keep_fileformat: false,
@@ -405,6 +408,10 @@ impl<'a> Reader<'a> {
                 }
             }
             self.w.linerest = self.w.ptr - self.w.line_start;
+            // Slow read: show a progress message (with updated %).
+            if let Some(progress) = &mut self.progress {
+                progress.tick(self.input.as_ref(), self.filesize);
+            }
             os_breakcheck();
         }
         Next::Done

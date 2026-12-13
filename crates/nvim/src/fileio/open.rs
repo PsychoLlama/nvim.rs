@@ -33,7 +33,7 @@ use crate::path::{MAXPATHL, fix_fname};
 
 /// `filemess` about the current buffer, with a translated note.
 fn filemess_note(fname: Option<&CStr>, note: &'static CStr) {
-    Buf::current().file_message(fname, translate(note));
+    Buf::current().file_message(fname, translate(note), None);
 }
 
 /// One of the `*ReadPre`/`*ReadCmd` autocommands, which all take the same
@@ -451,7 +451,7 @@ fn cannot_open(
         } else {
             c"[Permission Denied]"
         };
-        Buf::current().file_message(sfname, translate(note));
+        Buf::current().file_message(sfname, translate(note), None);
         Buf::current().edit().b_p_ro = c_int::from(true); // must use "w!" now
         return REFUSED;
     }
@@ -475,7 +475,7 @@ fn cannot_open(
         } else {
             c"[New DIRECTORY]"
         };
-        Buf::current().file_message(sfname, translate(note));
+        Buf::current().file_message(sfname, translate(note), None);
     }
     // Even though this is a new file, it might have been edited before and
     // deleted. Get the old marks.

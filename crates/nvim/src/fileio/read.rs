@@ -157,13 +157,23 @@ pub(crate) fn readfile_named(
     // empty now.
     let wasempty = Buf::current().ml_flags().has(MlFlags::EMPTY);
 
-    if !RECOVERYMODE.get() && !how.filtering && !how.dummy && !silent && !how.stdin && !how.buffer {
-        Buf::current().file_message(sfname, c"");
+    // `silent` ('shortmess' F) skips the file message, but not the progress
+    // message of a slow read.
+    let show_msg = !RECOVERYMODE.get()
+        && !how.filtering
+        && !how.dummy
+        && !how.stdin
+        && !how.buffer
+        && MSG_SILENT.get() == 0;
+    if show_msg && !silent {
+        Buf::current().file_message(sfname, c"", None);
     }
+    let progress = ReadProgress::new(show_msg, sfname);
     MSG_SCROLL.set(c_int::from(false)); // overwrite the file message
 
     let counts = (lines_to_skip, lines_to_read);
     let mut reader = Reader::new(&how, from, counts, fname, input, guess, excmd.as_deref());
+    reader.progress = Some(progress);
     reader.read_passes(excmd.as_deref());
     let read_no_eol_lnum = reader.finish_last_line();
     let read = close_read(reader);
@@ -172,8 +182,11 @@ pub(crate) fn readfile_named(
     if !RECOVERYMODE.get() {
         let linecnt = settle_lines(&how, from, wasempty, read.linecnt, read.filesize);
         if GOT_INT.get() {
+            if read.progress.shown() {
+                read.progress.show(None, c"cancel", -1, false);
+            }
             if !how.dummy {
-                Buf::current().file_message(sfname, gettext(E_INTERR));
+                Buf::current().file_message(sfname, gettext(E_INTERR), None);
                 if how.newfile {
                     Buf::current().edit().b_p_ro = c_int::from(true); // must use "w!" now
                 }
@@ -188,7 +201,15 @@ pub(crate) fn readfile_named(
             linecnt,
             ..read.outcome
         };
-        report_and_place(sfname, &how, silent, &out, read.bad_char, from);
+        report_and_place(
+            sfname,
+            &how,
+            silent,
+            &out,
+            read.bad_char,
+            from,
+            &read.progress,
+        );
     }
     MSG_SCROLL.set(msg_save);
 
@@ -240,6 +261,7 @@ struct ReadDone {
     bad_char: c_int,
     /// The hash of the text read, when the undo file is to be read.
     undo_hash: Option<Sha256>,
+    progress: ReadProgress,
 }
 
 /// Settle what the read decided — the file format, and 'fileencoding' when
@@ -264,6 +286,7 @@ fn close_read(reader: Reader<'_>) -> ReadDone {
         w,
         mut conv,
         tmpname,
+        progress,
         ..
     } = reader;
     conv.close_iconv();
@@ -305,6 +328,7 @@ fn close_read(reader: Reader<'_>) -> ReadDone {
         filesize: reader.filesize,
         bad_char: conv.bad_char,
         undo_hash: reader.read_undo_file.then_some(reader.sha_ctx),
+        progress: progress.expect("the read was given its progress"),
     }
 }
 

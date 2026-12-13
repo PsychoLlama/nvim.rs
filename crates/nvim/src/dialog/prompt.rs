@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ui::ui_call_busy_stop;
 use crate::ui::{MOUSE_COMMAND, ui_mouse_has};
 
 use crate::cmdexpand::defs::ExpandContext;
@@ -123,6 +124,7 @@ fn prompt_line(
     };
 
     CMDLINE_ROW.set(MSG_ROW.get());
+    ui_call_busy_stop(); // show the cursor, e.g. if a prompt interrupts :write
     ui_flush();
 
     // Don't map prompt input, but do allow special keys.

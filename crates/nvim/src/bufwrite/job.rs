@@ -49,6 +49,8 @@ pub(super) struct WriteJob {
     /// The undo file is written too, from a hash of the text written.
     write_undo_file: bool,
     sha_ctx: Sha256,
+    /// The progress message, if the write turns out slow.
+    progress: WriteProgress,
 }
 
 /// The encoding to write in: a forced 'fileencoding' from a "++opt=val"
@@ -62,7 +64,13 @@ fn write_encoding(buffer: Buf, excmd: Option<&ExArg>) -> XString {
 }
 
 impl WriteJob {
-    pub(super) fn new(buffer: Buf, start: LineNr, end: LineNr, mode: WriteMode) -> Self {
+    pub(super) fn new(
+        buffer: Buf,
+        start: LineNr,
+        end: LineNr,
+        mode: WriteMode,
+        progress: WriteProgress,
+    ) -> Self {
         WriteJob {
             buf: buffer,
             start,
@@ -78,15 +86,16 @@ impl WriteJob {
             dobackup: false,
             write_undo_file: false,
             sha_ctx: Sha256::new(),
+            progress,
         }
     }
 
     /// Free the conversion state and the ACL; the hash for the undo file,
-    /// when there is one to write.
-    pub(super) fn release(self) -> Option<Sha256> {
+    /// when there is one to write, and the progress.
+    pub(super) fn release(self) -> (Option<Sha256>, WriteProgress) {
         drop(self.writer); // frees the conversion buffer and closes iconv
         os_free_acl(self.acl);
-        self.write_undo_file.then_some(self.sha_ctx)
+        (self.write_undo_file.then_some(self.sha_ctx), self.progress)
     }
 
     /// Write the file, with its backup: why it failed, if it did. `None`
@@ -304,7 +313,9 @@ impl WriteJob {
         }
 
         if self.end == LineNr::ZERO {
-            let err = err.unwrap_or(if self.writer.conv_error {
+            let err = err.unwrap_or(if self.progress.changed {
+                WriteError::ChangedUnexpectedly
+            } else if self.writer.conv_error {
                 WriteError::ConversionFailed(self.writer.conv_error_lnum)
             } else if GOT_INT.get() {
                 WriteError::Interrupted
@@ -459,7 +470,13 @@ impl WriteJob {
             let fileformat = buf.fileformat_forced(excmd);
             let hash = self.write_undo_file.then_some(&mut self.sha_ctx);
             let lines = (self.start, self.end);
-            let mut written = buf.write_lines(lines, &mut self.writer, fileformat, write_bin, hash);
+            let mut written = buf.write_lines(
+                lines,
+                (&mut self.writer, &mut self.progress),
+                fileformat,
+                write_bin,
+                hash,
+            );
             written.nchars += bom_chars;
             if written.failed {
                 self.end = LineNr::ZERO;
@@ -487,16 +504,18 @@ impl WriteJob {
         NO_WAIT_RETURN.set(NO_WAIT_RETURN.get() - 1); // may wait now
 
         if !req.filtering {
-            report_written(buf, fname, &written, &notes, req.append);
+            report_written(buf, fname, &written, &notes, req.append, &self.progress);
         }
 
         // Everything went out correctly: reset 'modified'. Unless this was
-        // not the original file and 'cpoptions' has no "+".
+        // not the original file and 'cpoptions' has no "+", or the buffer
+        // changed (by autocommands) while it was being written.
         if req.reset_changed
             && self.mode.whole
             && !req.append
             && !self.writer.conv_error
             && (self.mode.overwriting || cpo_has(CpoFlag::PLUS))
+            && self.progress.unchanged_since_start(buf)
         {
             unchanged(buf, true, false);
             let changedtick = buf_get_changedtick(buf);

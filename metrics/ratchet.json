@@ -585,7 +585,7 @@
     "crates/nvim/src/message/history.rs": {"pub_items": 3},
     "crates/nvim/src/message/mod.rs": {"pub_items": 35},
     "crates/nvim/src/message/outtrans.rs": {"pub_items": 12},
-    "crates/nvim/src/message/progress.rs": {"pub_items": 2},
+    "crates/nvim/src/message/progress.rs": {"pub_items": 1},
     "crates/nvim/src/message/prompt.rs": {"pub_items": 4},
     "crates/nvim/src/message/prtline.rs": {"pub_items": 1},
     "crates/nvim/src/message/puts.rs": {"pub_items": 9},

@@ -12,14 +12,15 @@
 
 use crate::ascii::NL;
 use crate::ex_docmd::cmdmod_has;
+use crate::fileio::WriteProgress;
 use crate::fileio::{EOL_DOS, EOL_MAC, EOL_UNIX, FileOffset};
 use crate::mbyte::canonize;
 use crate::memline::MlFlags;
 use crate::narrow::len_as_int;
 use crate::os::fs::NODE_WRITABLE;
-use crate::semsg;
 use crate::tr_plural;
 use crate::types::ColNr;
+use crate::ui::{ui_busy_start, ui_busy_stop};
 use core::ffi::{CStr, c_int, c_uint};
 use std::ffi::CString;
 
@@ -45,7 +46,7 @@ use crate::memory::XString;
 use crate::message::IOSIZE;
 use crate::message::state::{MSG_SCROLL, MSG_SILENT, NO_WAIT_RETURN};
 use crate::message::{E_EMPTY_BUFFER, E_FSYNC, E_INTERR, E_LONGNAME};
-use crate::message::{emsg, msg_progress, msg_str_hl, set_keep_msg};
+use crate::message::{IdMsgStyle, emsg, msg_progress, msg_str_hl, msg_with_id, set_keep_msg};
 use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::option::defs::{CpoFlag, ShmFlag};
 use crate::option::vars::{P_BSK, P_CCV, P_PM, p_bk, p_bsk, p_fs, p_pm, p_wb};
@@ -122,6 +123,8 @@ pub(crate) enum WriteError {
     ConversionFailed(LineNr),
     /// `E514`: the write itself failed.
     WriteFailed,
+    /// `E787`: a `Progress` handler changed the text during the write.
+    ChangedUnexpectedly,
 }
 
 #[cfg(not(randomized_layout))]
@@ -134,29 +137,56 @@ pub(crate) fn translate(msg: &'static CStr) -> &'static CStr {
 
 impl WriteError {
     /// Report the error, against the already-quoted file name in `fname`.
-    pub(crate) fn report(&self, fname: &CStr) {
+    /// With `progress_id` (a slow write) it ends that progress message with
+    /// "failed" status, else it is a plain error message.
+    pub(crate) fn report(&self, fname: &CStr, progress_id: Option<&CStr>) {
+        let mut text = self.text(fname);
+        // Upstream formats into `IOSIZE` bytes.
+        if text.len() >= IOSIZE as usize {
+            let mut end = IOSIZE as usize - 1;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
+        }
+        match progress_id {
+            Some(id) => {
+                let text = CString::new(text).unwrap_or_default();
+                let style = IdMsgStyle {
+                    hl_id: HLF_E,
+                    err: true,
+                    ..IdMsgStyle::default()
+                };
+                msg_progress(Some(&text), id, c"failed", -1, style);
+            }
+            None => {
+                emsg_text(text);
+            }
+        }
+    }
+
+    /// The error message, against the already-quoted file name in `fname`.
+    fn text(&self, fname: &CStr) -> String {
         let iobuff = msg_cstr(fname);
         // A numbered error: `E502: "name" is a directory`.
         let numbered = |num: &'static CStr, msg: &'static CStr| {
             let (num, msg) = (msg_cstr(num), msg_cstr(translate(msg)));
-            semsg!("{num}: {iobuff}{msg}");
+            format!("{num}: {iobuff}{msg}")
         };
         // A message whose single `%s` takes the text of libuv error `arg`;
         // the message is deliberately its own format string here.
         let with_errno = |msg: &'static CStr, arg: c_int| {
             let why = msg_cstr(os_strerror(arg));
-            emsg_text(tr_plural!(translate(msg), why));
+            tr_plural!(translate(msg), why)
         };
-        let plain = |msg: &'static CStr| {
-            emsg(translate(msg));
-        };
+        let plain = |msg: &'static CStr| translate(msg).to_string_lossy().into_owned();
         match *self {
             Self::IsDirectory => numbered(c"E502", c"is a directory"),
             Self::NotWritable => numbered(c"E503", c"is not a file or writable device"),
             Self::ReadOnlyCpo => numbered(c"E504", E_READONLY_CPO),
             Self::ReadOnly => numbered(c"E505", c"is read-only (add ! to override)"),
             Self::CannotCreateBackup => {
-                plain(c"E509: Cannot create backup file (add ! to override)");
+                plain(c"E509: Cannot create backup file (add ! to override)")
             }
             Self::CannotMakeBackup => plain(c"E510: Can't make backup file (add ! to override)"),
             Self::LinkedFile => plain(c"E166: Can't open linked file for writing"),
@@ -166,10 +196,10 @@ impl WriteError {
             Self::Interrupted => plain(E_INTERR),
             Self::NoTempFile => plain(c"E214: Can't find temp file for writing"),
             Self::CannotConvert => {
-                plain(c"E213: Cannot convert (add ! to write without conversion)");
+                plain(c"E213: Cannot convert (add ! to write without conversion)")
             }
             Self::ConversionFailed(lnum) if lnum == LineNr::ZERO => {
-                plain(c"E513: Write error, conversion failed (make 'fenc' empty to override)");
+                plain(c"E513: Write error, conversion failed (make 'fenc' empty to override)")
             }
             Self::ConversionFailed(lnum) => {
                 // Upstream formats into 300 bytes.
@@ -179,15 +209,17 @@ impl WriteError {
                 let mut msg = vec![0; 300];
                 let len = format_into(&mut msg, fmt.to_bytes(), &[FmtArg::from(lnum)]).min(299);
                 msg.truncate(len);
-                emsg(&CString::new(msg).unwrap_or_default());
+                String::from_utf8_lossy(&msg).into_owned()
             }
             Self::WriteFailed => plain(c"E514: Write error (file system full?)"),
+            Self::ChangedUnexpectedly => plain(E_BUFFER_CHANGED_UNEXPECTEDLY),
         }
     }
 }
 
 pub const UV_FS_COPYFILE_FICLONE: ::core::ffi::c_int = 0x2 as ::core::ffi::c_int;
 /// `'cpoptions'` "W": refuse to overwrite a read-only file even with `!`.
+pub(crate) const E_BUFFER_CHANGED_UNEXPECTEDLY: &CStr = c"E787: Buffer changed unexpectedly";
 pub(crate) const E_READONLY_CPO: &CStr = c"is read-only (cannot override: \"W\" in 'cpoptions')";
 
 /// What the caller is asking a write to be.
@@ -377,12 +409,20 @@ impl Buf {
         } else {
             1
         });
-        if !req.filtering {
-            buf.file_message(Some(fname), c""); // show that we are busy
+        // Hide the cursor until done writing, else it jumps to the filename
+        // message. #25974
+        let show_msg = !req.filtering && MSG_SILENT.get() == 0;
+        if show_msg {
+            ui_busy_start();
         }
+        let mut progress = WriteProgress::new(show_msg, buf, fname);
+        if !req.filtering {
+            buf.file_message(Some(fname), c"", Some(progress.msg_id.as_cstr()));
+        }
+        progress.restart_clock(buf);
         MSG_SCROLL.set(0); // always overwrite the file message now
 
-        let mut job = WriteJob::new(buf, start, end, mode);
+        let mut job = WriteJob::new(buf, start, end, mode, progress);
         let err = job.write(
             fname,
             sfname,
@@ -391,17 +431,22 @@ impl Buf {
             bkc,
             &mut prev_got_int,
         );
+        if show_msg {
+            ui_busy_stop();
+        }
 
-        // Done saving; accept changed-buffer warnings again.
-        buf.set_b_saving(false);
         let original_lost = job.end == LineNr::ZERO;
-        let undo_hash = job.release();
+        let (undo_hash, progress) = job.release();
 
         let mut retval = Ok(());
         if let Some(err) = &err {
-            buf.report_write_failure(fname, err, original_lost);
+            let progress_id = progress.is_slow().then(|| progress.msg_id.as_cstr());
+            buf.report_write_failure(fname, err, original_lost, progress_id);
             retval = Err(Failed);
         }
+        // Done saving, and any error reported: accept changed-buffer warnings,
+        // and unloading the buffer, again.
+        buf.set_b_saving(false);
         MSG_SCROLL.set(msg_save);
 
         // Writing the whole file with 'undofile' set writes the undo file too.
@@ -442,10 +487,16 @@ impl Buf {
 
     /// Say why the write to `fname` failed, and warn when the original may
     /// be gone too.
-    fn report_write_failure(self, fname: &CStr, err: &WriteError, original_lost: bool) {
+    fn report_write_failure(
+        self,
+        fname: &CStr,
+        err: &WriteError,
+        original_lost: bool,
+        progress_id: Option<&CStr>,
+    ) {
         // -100 to save some space for a further error message.
         let quoted = Report::quoted_fname(self, Some(fname), IOSIZE as usize - 100);
-        err.report(quoted.as_cstr());
+        err.report(quoted.as_cstr(), progress_id);
         if !original_lost {
             return;
         }

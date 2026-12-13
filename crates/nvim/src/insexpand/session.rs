@@ -19,6 +19,7 @@ use crate::mbyte::{char_at, class_in, head_off};
 use crate::memline::Lines;
 use crate::memory::XString;
 use crate::message::IOSIZE;
+use crate::message::{IdMsgStyle, msg_progress};
 use crate::narrow::{len_as_int, number_as_col};
 use crate::option::defs::{OptionSetFlags, ShmFlag};
 use crate::option::was_set_insecurely;
@@ -666,6 +667,13 @@ pub fn ins_complete(c: Key, enable_pum: bool) -> Result<(), Failed> {
 
     if !shortmess(ShmFlag::COMPLETIONMENU) && !COMPL_AUTOCOMPLETE.get() {
         ins_compl_show_statusmsg();
+    }
+
+    if !shortmess(ShmFlag::COMPLETIONSCAN) && !COMPL_AUTOCOMPLETE.get() {
+        // End the "Scanning..." progress message: ins_compl_show_statusmsg()
+        // already reported the result.
+        let style = IdMsgStyle::default();
+        msg_progress(None, c"nvim.completion", c"success", -1, style);
     }
 
     // Wait for the autocompletion delay to expire.

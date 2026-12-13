@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::buffer::buflist_findpat_prefix;
+use crate::bufwrite::E_BUFFER_CHANGED_UNEXPECTEDLY;
 use crate::charset::skip;
 use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
@@ -212,7 +213,7 @@ pub fn ex_diffgetput(excmd: &mut ExArg) {
         false
     };
     if moved {
-        emsg_gettext(c"E787: Buffer changed unexpectedly");
+        emsg_gettext(E_BUFFER_CHANGED_UNEXPECTEDLY);
         // Upstream 0f7bd6a3cd: the jump past the restore leaked the switch.
         drop(switch);
     } else {

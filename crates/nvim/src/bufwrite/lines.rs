@@ -74,7 +74,7 @@ impl Buf {
     pub(crate) fn write_lines(
         self,
         range: (LineNr, LineNr),
-        writer: &mut ByteWriter,
+        (writer, progress): (&mut ByteWriter, &mut WriteProgress),
         fileformat: c_int,
         write_bin: bool,
         mut sha: Option<&mut Sha256>,
@@ -152,6 +152,13 @@ impl Buf {
                     break;
                 }
             }
+
+            // Show a progress message (with updated %) if slow.
+            let span = (lnum.get(), start.get(), end.get());
+            if !progress.tick(self, span, i64::from(nchars)) {
+                end = LineNr::ZERO; // E787: the text changed under the write
+                break;
+            }
             lnum += 1;
         }
 
@@ -189,12 +196,12 @@ pub(crate) fn report_written(
     written: &Written,
     notes: &WriteNotes,
     append: bool,
+    progress: &WriteProgress,
 ) {
     // The report. Upstream assembles it in `IObuff`, which `msg_progress`
     // and `set_keep_msg` write again.
     let (lnum, nchars) = (written.lnum, FileOffset::from(written.nchars));
     let mut report = Report::quoted_fname(buffer, Some(fname), IOSIZE as usize);
-    let progress_id = report.bufwrite_progress_id();
     let note = |report: &mut Report, text: &'static CStr| report.push(translate(text).to_bytes());
 
     let mut insert_space = notes.conv_error || notes.notconverted || notes.converted;
@@ -240,13 +247,17 @@ pub(crate) fn report_written(
         );
     }
     let text = report.as_cstr();
-    let shown = XString::from_bytes(&msg_progress(
-        text,
-        progress_id.as_cstr(),
-        c"success",
-        0,
-        true,
-        true,
-    ));
-    set_keep_msg(Some(shown.as_cstr()), 0);
+    let style = IdMsgStyle {
+        hist: true,
+        trunc: true,
+        ..IdMsgStyle::default()
+    };
+    let id = progress.msg_id.as_cstr();
+    let shown = if progress.is_slow() {
+        msg_progress(Some(text), id, c"success", -1, style)
+    } else {
+        msg_with_id(Some(text), id, c"bufwrite", None, style)
+    };
+    let shown = shown.map(|shown| XString::from_bytes(&shown));
+    set_keep_msg(shown.as_ref().map(XString::as_cstr), 0);
 }
