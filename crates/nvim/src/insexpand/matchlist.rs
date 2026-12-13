@@ -115,6 +115,7 @@ pub(crate) fn ins_compl_add(
         fname,
         flags,
         number: if flags & CP_ORIGINAL_TEXT != 0 { 0 } else { -1 },
+        order: -1,
         score,
         in_match_array: false,
         user_abbr_hl_id: user_hl[0],
@@ -274,24 +275,45 @@ impl ComplMatches {
     fn sort_chain(&mut self, head: Option<MatchId>, order: MatchOrder) -> Option<MatchId> {
         let mut chain = self.chain(head);
         merge_sort(&mut chain, |&a, &b| {
-            order.compare(self.get(a).score, self.get(b).score)
+            let (a, b) = (self.get(a), self.get(b));
+            order.compare(a.score, b.score).then_with(|| match order {
+                // Equal scores keep the order the matches were first scored
+                // in.
+                MatchOrder::Fuzzy => a.order.cmp(&b.order),
+                MatchOrder::Nearest => Ordering::Equal,
+            })
         });
         self.relink(&chain)
     }
 
-    /// Sort the ring by `order`, leaving the original text where it is: at
-    /// the head when the shown matches run `forward`, else at the tail.
-    fn sort(&mut self, order: MatchOrder, forward: bool) {
+    /// The entry holding the original text: the first one, or the last one
+    /// for backward completion.
+    pub(crate) fn find_original_text(&self) -> Option<MatchId> {
+        let first = self.COMPL_FIRST_MATCH?;
+        if self.get(first).is_original() {
+            return Some(first);
+        }
+        self.get(first)
+            .prev
+            .filter(|&prev| self.get(prev).is_original())
+    }
+
+    /// Sort the ring by `order`, leaving the entry with the original text
+    /// in place: at the head or at the tail.
+    fn sort(&mut self, order: MatchOrder) {
         let Some(first) = self.COMPL_FIRST_MATCH else {
             return;
         };
         if self.is_first(self.get(first).next) {
             return;
         }
+        let Some(orig_text) = self.find_original_text() else {
+            return;
+        };
 
         let tail = self.get(first).prev;
         self.make_linear();
-        if forward {
+        if orig_text == first {
             // The leader sits at the head; sort everything after it.
             let rest = self.get(first).next;
             let sorted = self.sort_chain(rest, order);
@@ -654,7 +676,15 @@ pub(crate) fn set_fuzzy_score() {
         return;
     }
 
+    let mut next = 0;
     for comp in matches_from(Some(first)) {
+        // The list position when first scored, which equal scores keep.
+        let mut order = comp.with(|m| m.order);
+        if order < 0 {
+            order = next;
+            comp.update(|m| m.order = order);
+        }
+        next = next.max(order + 1);
         let pattern = if use_leader {
             get_leader_for_startcol(comp, true)
         } else {
@@ -665,11 +695,10 @@ pub(crate) fn set_fuzzy_score() {
     }
 }
 
-/// Sort the match list by `order`, leaving the node holding the leader
-/// (the original text) where it is.
+/// Sort the match list by `order`, leaving the entry with the original
+/// text where it is.
 pub(crate) fn sort_compl_match_list(order: MatchOrder) {
-    let forward = compl_shows_dir_forward();
-    MATCHES.with_mut(|list| list.sort(order, forward));
+    MATCHES.with_mut(|list| list.sort(order));
 }
 
 /// Free the whole match list and the pattern and leader that built it.

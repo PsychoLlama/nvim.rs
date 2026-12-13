@@ -462,12 +462,13 @@ fn fuzzy_scores_sort_the_matches_and_leave_the_original() {
     assert_eq!(texts()[1..], sorted(c"ap", &before));
     assert_cyclic();
 
-    // A leader scores in place of the original text.
+    // A leader scores in place of the original text; equal scores keep
+    // the order the matches were first scored in, not the last sort's.
     compl_leader().set(ApiString::from_bytes(b"pa"));
     set_fuzzy_score();
-    let before = texts()[1..].to_vec();
     sort_fuzzy();
-    assert_eq!(texts()[1..], sorted(c"pa", &before));
+    let first_scored: Vec<String> = words.iter().map(ToString::to_string).collect();
+    assert_eq!(texts()[1..], sorted(c"pa", &first_scored));
     reset();
 
     // Backward: the original text is the tail and stays there.

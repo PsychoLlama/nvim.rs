@@ -198,17 +198,7 @@ pub(crate) fn ins_compl_restart() {
 
 /// Replace the first match — the original text — with `text`.
 pub(crate) fn ins_compl_set_original_text(text: &[u8]) {
-    // The CP_ORIGINAL_TEXT flag is at the first item, or possibly at the
-    // last one for backward completion.
-    // Upstream dereferences `COMPL_FIRST_MATCH` here without checking.
-    let first = first_match().expect("a running completion has matches");
-    let original = if first.is_original() {
-        // Safety check.
-        Some(first)
-    } else {
-        first.prev().filter(|prev| prev.is_original())
-    };
-    if let Some(m) = original {
+    if let Some(m) = MATCHES.with(ComplMatches::find_original_text) {
         // The assignment releases the text the match already had.
         m.update(|m| m.text = XString::from_bytes(text));
     }

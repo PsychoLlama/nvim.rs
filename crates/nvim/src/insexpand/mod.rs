@@ -234,6 +234,9 @@ pub(crate) struct ComplItem {
     pub(crate) flags: c_int,
     /// The position "match 3 of 17" reports, `-1` until numbered.
     pub(crate) number: c_int,
+    /// The list position when first fuzzy-scored, `-1` until then: equal
+    /// scores sort in this order.
+    pub(crate) order: c_int,
     /// The fuzzy score, or under `nearest` the distance from the cursor.
     pub(crate) score: c_int,
     /// The match is in the popup menu's item array.
