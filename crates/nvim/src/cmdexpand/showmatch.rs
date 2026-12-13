@@ -96,7 +96,8 @@ pub(crate) fn showmatches_oneline(
             msg_advance(maxlen + 1);
             msg_str(m.cstr_at(kind_at));
             msg_advance(maxlen + 3);
-            msg_display_elided(m.cstr_at(kind_at + 2), HLF_D);
+            let kind = m.cstr_at(kind_at);
+            msg_display_elided(m.cstr_at(kind_at + kind.count_bytes() + 1), HLF_D);
             break;
         }
         for _ in 0..(maxlen - lastlen).max(0) {

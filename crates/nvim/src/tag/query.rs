@@ -33,7 +33,7 @@ fn byte(s: &[u8], at: usize) -> u8 {
 /// `Err` -- the completion's "no list", which skips E480 -- when the search
 /// could not run ([`find_tags`]'s `None`).
 pub(crate) fn tag_matches(tagnames: bool, pat: &CStr) -> Option<Vec<XString>> {
-    let mut flags = TAG_REGEXP | TAG_VERBOSE | TAG_NO_TAGFUNC;
+    let mut flags = TAG_REGEXP | TAG_VERBOSE;
     // A leading '/' asks for the rest to be read as a regexp; without
     // one the pattern is a literal name, and case is then not folded.
     let pat = match pat.to_bytes() {
@@ -64,16 +64,21 @@ fn reshape_match(found: &TagMatch) -> XString {
     let line = found.line_nul();
     let name = parts.tagname.of(line);
     let fname = parts.fname.of(line);
-    // A match with no kind of its own is reported as a function.
+    // A match with no kind of its own is reported as a function. The kind
+    // may be a multibyte character: all of its bytes are kept.
     let kind = parts
         .tagkind
-        .map(|kind| byte(line, kind.start))
-        .filter(|&kind| kind != 0)
-        .unwrap_or(b'f');
+        .filter(|kind| kind.start < kind.end)
+        .map_or(&b"f"[..], |kind| {
+            let at = &line[kind.start..];
+            &at[..c_cluster_len(at)]
+        });
 
-    let mut text = XString::with_capacity(name.len() + fname.len() + 3);
+    let mut text = XString::with_capacity(name.len() + kind.len() + fname.len() + 2);
     text.push_bytes(name);
-    text.push_bytes(&[0, kind, 0]);
+    text.push_bytes(&[0]);
+    text.push_bytes(kind);
+    text.push_bytes(&[0]);
     text.push_bytes(fname);
     text
 }
