@@ -403,13 +403,15 @@ pub fn process_events(queue: Option<QueueId>, timeout: i64) {
 /// the value does not change for the borrow's life; a callback writing it
 /// through an address handed to libuv breaks that promise, and a release
 /// build reads the local once and waits for ever (`nvim --listen` did).
+///
+/// `done` is checked once more after the last pass, which may have run past
+/// the timeout: an event in it may be what made `done` true.
 pub fn process_events_until(queue: Option<QueueId>, ms: i64, mut done: impl FnMut() -> bool) {
     let mut budget = Budget::new(ms, now);
-    while !done() {
+    let mut expired = false;
+    while !done() && !expired {
         process_events(queue, budget.remaining());
-        if !budget.charge(now) {
-            break;
-        }
+        expired = !budget.charge(now);
     }
 }
 

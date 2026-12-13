@@ -45,6 +45,7 @@ use crate::message::state::{MSG_ROW, MSG_SCROLL, NEED_FILEINFO};
 use crate::message::{E_CANNOT_SWITCH_TO_A_CLOSING_BUFFER, E_TRAILING_ARG};
 use crate::message_fmt::{msg_cstr_opt, report_msg};
 use crate::option::defs::OptionSetFlags;
+use crate::option::defs::ShmFlag;
 use crate::option::vars::{JOP_FLAGS, p_confirm, p_report, p_write};
 use crate::options::OPT_JOP_FLAG_CLEAN;
 use crate::os::cshim::ngettext;
@@ -424,6 +425,9 @@ fn empty_curbuf(close_others: bool, forceit: c_int, action: c_int) -> Result<(),
 
     if !close_others {
         NEED_FILEINFO.set(false);
+    } else if retval.is_ok() && !shortmess(ShmFlag::FILEINFO) {
+        // `do_ecmd` does not show the file info of a new empty buffer.
+        NEED_FILEINFO.set(true);
     }
 
     retval

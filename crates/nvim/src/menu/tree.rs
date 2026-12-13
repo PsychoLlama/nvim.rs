@@ -191,9 +191,10 @@ fn menu_get_recursive(menu: &VimMenu, modes: c_int) -> Option<DictRef> {
             let noremap = menu.noremap[bit];
             let _ = mapping.add_number(b"noremap", VarNumber::from(noremap == Remap::No));
             let _ = mapping.add_number(b"sid", VarNumber::from(noremap == Remap::Script));
-            // One byte of the mode letters, so `tl` files under `t`.
+            // The whole mode name: terminal mode files under `tl`, not
+            // under the tooltip's `t`.
             drop(mapping);
-            let _ = commands.add_dict(&mode.to_bytes()[..1], Some(mapping_held));
+            let _ = commands.add_dict(mode.to_bytes(), Some(mapping_held));
         }
     } else {
         let list = list_alloc();
