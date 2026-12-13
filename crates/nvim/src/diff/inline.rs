@@ -326,9 +326,19 @@ pub(crate) fn diff_find_change(window: Win, lnum: LineNr, diffline: &mut DiffLin
             return false;
         }
         let last = &changes[changes.len() - 1];
-        (0..DB_COUNT as usize).all(|i| {
+        let added = (0..DB_COUNT as usize).all(|i| {
             len_as_int(i) == idx || slots[i].is_none() || last.dc_start_lnum_off[i] == c_int::MAX
-        })
+        });
+        // Text appended to a line is not an added line. Leading white space
+        // may not be a token when ignoring white space (vim 9.2.1458).
+        if added && last.dc_start_lnum_off[at] == off {
+            let line = window.buffer().lines().line_copy(lnum);
+            let indent = line.len() - skip::past_white(&line).len();
+            if last.dc_start[at].get() > len_as_int(indent) {
+                return false;
+            }
+        }
+        added
     })
 }
 

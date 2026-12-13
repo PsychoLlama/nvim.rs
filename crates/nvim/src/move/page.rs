@@ -17,6 +17,7 @@ use crate::winlayer::WinId;
 use core::ffi::c_int;
 
 use super::*;
+use crate::buffer::buf_get_changedtick;
 use crate::cursor::check_cursor;
 use crate::diff::diff_get_corresponding_line;
 use crate::drawscreen::UPD_VALID;
@@ -35,7 +36,7 @@ use crate::option::vars::{p_sol, p_window};
 use crate::pos::equalpos;
 use crate::search::FORWARD;
 use crate::state::mode::RESTART_EDIT;
-use crate::types::{ColNr, Direction, LineNr, OptInt, Pos};
+use crate::types::{ColNr, Direction, Handle, LineNr, OptInt, Pos, VarNumber};
 use crate::ui::state::ROWS;
 use crate::winlayer::graph::{FIRSTWIN, LASTWIN};
 use crate::winlayer::{Buf, Win, windows};
@@ -189,21 +190,25 @@ fn whole_page(win: Win, dir: Direction, count: c_int) -> bool {
 /// Give every 'cursorbind' window in this tab page the current window's cursor
 /// position, adjusted for 'diff' where the two buffers disagree.
 pub fn do_check_cursorbind() {
-    static PREV_CURWIN: GlobalCell<Option<WinId>> = GlobalCell::new(None);
-    static PREV_CURSOR: GlobalCell<Pos> = GlobalCell::new(Pos {
-        lnum: LineNr::ZERO,
-        col: ColNr::ZERO,
-        coladd: 0,
-    });
+    /// The window, buffer, text state and cursor the last check saw.
+    type Seen = (Option<WinId>, Option<Handle>, VarNumber, Pos);
+    static PREV: GlobalCell<Seen> = GlobalCell::new((None, None, 0, Pos::NOWHERE));
 
+    // Nothing to do when the cursor didn't move and the text didn't change.
+    // After a change the corresponding line in a diff may be different.
     let old_curwin = Win::current();
-    if PREV_CURWIN.get() == Some(old_curwin.id())
-        && equalpos(old_curwin.w_cursor(), PREV_CURSOR.get())
-    {
+    let curbuf = Buf::current();
+    let seen = (
+        Some(old_curwin.id()),
+        Some(curbuf.handle()),
+        buf_get_changedtick(curbuf),
+        old_curwin.w_cursor(),
+    );
+    let prev = PREV.get();
+    if prev.0 == seen.0 && prev.1 == seen.1 && prev.2 == seen.2 && equalpos(prev.3, seen.3) {
         return;
     }
-    PREV_CURWIN.set(Some(old_curwin.id()));
-    PREV_CURSOR.set(old_curwin.w_cursor());
+    PREV.set(seen);
 
     let cursor = old_curwin.w_cursor();
     let curswant = old_curwin.w_curswant();

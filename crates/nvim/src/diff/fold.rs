@@ -226,7 +226,12 @@ pub fn diff_infold(window: Win, lnum: LineNr) -> bool {
     if window.wo_diff() == 0 {
         return false;
     }
-    let tp = TabPage::current();
+    // `window` may be in another tab page.
+    let tp = if win_valid(window.id()) {
+        TabPage::current()
+    } else {
+        crate::window::win_find_tabpage(window.id()).unwrap_or_else(TabPage::current)
+    };
     let mut idx = None;
     let mut other = false;
     for i in 0..DB_COUNT as usize {
@@ -240,7 +245,7 @@ pub fn diff_infold(window: Win, lnum: LineNr) -> bool {
         return false;
     };
 
-    if tp.tp_diff_invalid() != 0 {
+    if tp.is_current() && tp.tp_diff_invalid() != 0 {
         diff_update(None);
     }
     let context = LineNr::new(DIFF_CONTEXT.get());

@@ -300,7 +300,10 @@ fn diffgetput(
         let mut count = df_count[idx_to];
         let generation = tp.tp_diff_gen();
         // The short circuit is upstream's.
-        let undoable = end(idx_cur) > line1 + off && u_save(lnum - 1, lnum + count).is_ok();
+        // The empty line of an empty buffer is deleted below: include it in
+        // the undo information, or undo leaves a line behind.
+        let undo_bot = lnum + count + i32::from(count == 0 && buf_is_empty(Buf::current()));
+        let undoable = end(idx_cur) > line1 + off && u_save(lnum - 1, undo_bot).is_ok();
         // `u_save` can run `FileChangedRO`.
         if tp.tp_diff_gen() != generation {
             break;
