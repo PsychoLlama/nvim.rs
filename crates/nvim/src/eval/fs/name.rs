@@ -41,7 +41,7 @@ use crate::mbyte::{cluster_len, head_off};
 use crate::memory::XString;
 use crate::os::fs::{dir_exists, dirname_text};
 use crate::path::{MAXPATHL, add_pathsep, after_pathsep};
-use crate::path::{full_name_save, path_fnamencmp, tail_index, vim_is_abs_name};
+use crate::path::{full_name_save, path_fnamencmp, path_with_url, tail_index, vim_is_abs_name};
 use crate::strings::{find_char, shellescape};
 use crate::types::TypVal;
 use core::ffi::{CStr, c_int};
@@ -143,6 +143,11 @@ fn until_nul(text: &[u8]) -> &[u8] {
 
 /// Where the part of `s` that may be stripped begins -- past a leading `/`,
 /// which `:h` never removes.
+/// [`path_with_url`] over a name that is not yet a C string.
+fn path_with_url_bytes(s: &[u8]) -> bool {
+    CString::new(s).is_ok_and(|name| path_with_url(&name))
+}
+
 fn past_head_off(s: &[u8]) -> usize {
     s.iter().position(|&b| b != b'/').unwrap_or(s.len())
 }
@@ -260,21 +265,31 @@ fn trim_stages(mods: &mut Mods<'_>, f: &mut Fname<'_>, valid: &mut c_int) {
     let mut start = 0usize;
     let mut len = f.cstr().to_bytes().len();
 
-    // ":h" -- drop "/name", repeatable.  Never the leading "/".
+    // ":h" -- drop "/name", repeatable.  Never the logical root: the
+    // leading slashes, of which exactly two stay "//" and three or more are
+    // one "/" (POSIX; upstream fa9b3381bc).
+    let mut head = 0;
+    if mods.is(b'h') {
+        let s = until_nul(&f.with_nul()[base..]);
+        if !path_with_url_bytes(s) {
+            head = past_head_off(s);
+            start = if head > 2 { head - 1 } else { 0 };
+            len -= start;
+        }
+    }
     while mods.is(b'h') {
         *valid |= VALID_HEAD.cast_signed();
         mods.advance(2);
         let s = until_nul(&f.with_nul()[base..]);
-        let head = past_head_off(s);
         while tail > head && after_pathsep(s, tail) {
             tail -= head_off(s, tail - 1) + 1;
         }
-        len = tail - start;
+        len = tail.max(head) - start;
         if len == 0 {
             // The result is empty: make it "." so that `:cd %:h` works.
             f.adopt_at(b".\0".to_vec(), 0);
             base = 0;
-            (tail, start, len) = (0, 0, 1);
+            (tail, start, len, head) = (0, 0, 1, 0);
         } else {
             while tail > head && !after_pathsep(s, tail) {
                 tail -= head_off(s, tail - 1) + 1;
