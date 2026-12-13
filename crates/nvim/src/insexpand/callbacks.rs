@@ -64,32 +64,17 @@ pub(crate) fn cpt_cb() -> CptCallbacks {
 }
 
 impl CptCallbacks {
-    /// The number of slots; zero when `'complete'` has never been set
-    /// globally.
-    pub(crate) fn count(self) -> c_int {
-        c_int::try_from(CPT_CB.with(Vec::len)).unwrap_or(c_int::MAX)
-    }
-
-    /// Replace the cached array with a copy of `src`. An empty `src`
-    /// leaves the cache alone, as upstream's did.
-    pub(crate) fn replace_from(self, src: &[Callback]) {
-        if src.is_empty() {
-            return;
-        }
-        let fresh: Vec<Callback> = src.iter().map(Callback::duplicate).collect();
+    /// Replace the cached array with `fresh`, freeing what was there.
+    pub(crate) fn replace(self, fresh: Vec<Callback>) {
         for mut old in CPT_CB.replace(fresh) {
             old.clear();
         }
     }
 
-    /// Copy the cache into `buffer`'s array, freeing what was there. An
-    /// empty cache leaves the buffer's array alone.
+    /// Copy the cache into `buffer`'s array, freeing what was there.
     pub(crate) fn copy_to_buffer(self, buffer: Buf) {
         let fresh: Vec<Callback> =
             CPT_CB.with(|slots| slots.iter().map(Callback::duplicate).collect());
-        if fresh.is_empty() {
-            return;
-        }
         clear_buffer_cpt_callbacks(buffer);
         buffer.edit().b_p_cpt_cb = fresh;
     }
@@ -264,13 +249,6 @@ pub(crate) fn leading_number(text: &[u8]) -> c_int {
     }
 }
 
-/// The number of entries in `'complete'` — every non-empty comma-separated
-/// segment counts as one.
-pub(crate) fn get_cpt_sources_count() -> c_int {
-    c_int::try_from(cpt_entries(Buf::current().read().b_p_cpt.bytes()).count())
-        .unwrap_or(c_int::MAX)
-}
-
 /// Free `buffer`'s `'complete'` `F{func}` callbacks.
 pub(crate) fn clear_buffer_cpt_callbacks(buffer: Buf) {
     // Taken out first: a `for` head's temporaries (the edit) would live
@@ -287,55 +265,66 @@ pub(crate) fn clear_buffer_cpt_callbacks(buffer: Buf) {
 /// Safe: [`Buf`] is the live buffer whose own callback array this rebuilds --
 /// which is also what retires upstream's NULL check.
 pub fn set_buflocal_cpt_callbacks(buffer: Buf) {
-    if cpt_cb().count() == 0 {
-        return;
-    }
     cpt_cb().copy_to_buffer(buffer);
 }
 
-/// Parse `'complete'` and (re)build the `F{func}` callbacks; entries other
-/// than `F{func}` are counted but leave their slot empty.
-///
-/// `local` says the set was a `:setlocal`, which leaves the cached global
-/// array alone.
-pub fn set_cpt_callbacks(local: bool) -> Result<(), Failed> {
-    if Buf::current_or_none().is_none() {
-        return Err(Failed);
-    }
-
-    clear_buffer_cpt_callbacks(Buf::current());
-
-    let count = get_cpt_sources_count();
-    if count == 0 {
-        return Ok(());
-    }
-    // An entry nothing fills reads back as `Callback::None`.
-    Buf::current().edit().b_p_cpt_cb = (0..count).map(|_| Callback::None).collect();
-
-    // A copy: the walk writes the buffer's callback array.
-    let option = Buf::current().read().b_p_cpt.bytes().to_vec();
-    for (idx, entry) in cpt_entries(&option).enumerate() {
-        let part = entry.part;
-        if part.first() == Some(&b'F') && part.len() > 1 {
+/// The callbacks for the `F{func}` entries of the `'complete'` value `cpt`:
+/// one slot for every entry, a function's or not, so that the array is
+/// indexed with the entry's index; an entry that names no function leaves
+/// its slot empty.
+fn parse_cpt_callbacks(cpt: &[u8]) -> Vec<Callback> {
+    cpt_entries(cpt)
+        .map(|entry| {
+            let part = entry.part;
+            if part.first() != Some(&b'F') || part.len() <= 1 {
+                return Callback::None;
+            }
             // Drop the `^N` max-matches suffix.
             let end = part.iter().position(|&b| b == b'^').unwrap_or(part.len());
             let name = XString::from_bytes(&part[1..end]);
-            let cb = callback_from_option(name.as_cstr());
-            // `idx` counts the entries, which is the array's length.
-            let buf = Buf::current();
-            if let Some(slot) = buf.edit().b_p_cpt_cb.get_mut(idx) {
-                match cb {
-                    Ok(cb) => install_callback(slot, cb),
-                    Err(_) => *slot = Callback::None,
-                }
+            let mut slot = Callback::None;
+            if let Ok(cb) = callback_from_option(name.as_cstr()) {
+                install_callback(&mut slot, cb);
             }
-        }
+            slot
+        })
+        .collect()
+}
+
+/// Parse `'complete'` and (re)build the `F{func}` callbacks of the value(s)
+/// that changed: the buffer's unless `global` (`:setglobal`), the cached
+/// global array unless `local` (`:setlocal`).
+pub fn set_cpt_callbacks(local: bool, global: bool) -> Result<(), Failed> {
+    let Some(buffer) = Buf::current_or_none() else {
+        return Err(Failed);
+    };
+
+    // ":setglobal" does not change the buffer-local option value.
+    if !global {
+        clear_buffer_cpt_callbacks(buffer);
+        let option = buffer.read().b_p_cpt.bytes().to_vec();
+        let fresh = parse_cpt_callbacks(&option);
+        buffer.edit().b_p_cpt_cb = fresh;
     }
 
-    if !local {
-        // ':set' was used instead of ':setlocal': cache the callback array.
-        let buf = Buf::current();
-        cpt_cb().replace_from(&buf.read().b_p_cpt_cb);
+    // ":setlocal" does not change the global option value.
+    if local {
+        return Ok(());
+    }
+
+    if global {
+        // Cache the callbacks for the global value.
+        let option = p_cpt(|value| value.to_bytes().to_vec());
+        cpt_cb().replace(parse_cpt_callbacks(&option));
+    } else {
+        // ':set': the global value is the buffer's.
+        let fresh = buffer
+            .read()
+            .b_p_cpt_cb
+            .iter()
+            .map(Callback::duplicate)
+            .collect();
+        cpt_cb().replace(fresh);
     }
     Ok(())
 }

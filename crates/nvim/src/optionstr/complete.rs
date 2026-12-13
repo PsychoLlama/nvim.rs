@@ -23,7 +23,8 @@ use super::{completeitemalign_order, illegal_char_after_chr, opt_strings_flags};
 /// 'complete': the "F" sources name functions, which are resolved now.
 pub fn did_set_complete(args: &mut OptSet) -> Result<(), OptError> {
     let local = args.os_flags.has(OptionSetFlags::LOCAL);
-    if set_cpt_callbacks(local).is_err() {
+    let global = args.os_flags.has(OptionSetFlags::GLOBAL);
+    if set_cpt_callbacks(local, global).is_err() {
         return Err(illegal_char_after_chr(c_int::from(b'F')));
     }
     Ok(())
