@@ -433,11 +433,11 @@ fn load_config(params: &mut MainParams) {
     nlua_init_defaults();
     time_msg_at(c"init default mappings & autocommands");
 
-    // `-u NONE` also turns the plugins off, unless `--clean` asked for
-    // the defaults.
+    // `-u NONE` also turns the plugins off, before `--cmd` can turn them
+    // back on. `--clean` keeps them (unless `--noplugin` was given too).
     let vimrc_none = params.vimrc.as_deref() == Some(c"NONE");
-    if vimrc_none {
-        P_LPL.set(params.clean);
+    if vimrc_none && !params.clean {
+        P_LPL.set(false);
     }
 
     exe_pre_commands(params);
