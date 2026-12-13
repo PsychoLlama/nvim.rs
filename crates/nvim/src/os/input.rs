@@ -241,7 +241,7 @@ pub(crate) fn input_get(
         // recording drops it).
         let delay_pending = ins_compl_autocomplete_pending()
             && p_acl() > 0
-            && typeahead().len() == 0
+            && typeahead().is_empty()
             && !ins_compl_active()
             && get_real_state() & MODE_INSERT != 0;
         let mut wait_time = i64::from(p_ut() as c_int - waited_ms);
