@@ -271,6 +271,9 @@ fn restore_scrolled_messages(redr_type: c_int, is_stl_global: bool) {
 /// `display_tick` stamps are for.
 fn update_buffer_state(redr_type: c_int, hl_changed: bool) {
     for wp in winlayer::windows() {
+        if skips_redraw(wp) {
+            continue;
+        }
         update_window_hl(wp, redr_type >= UPD_NOT_VALID || hl_changed);
 
         let buf = wp.buffer();
@@ -286,6 +289,12 @@ fn update_buffer_state(redr_type: c_int, hl_changed: bool) {
             buf.set_b_mod_tick_decor(display_tick.get());
         }
     }
+}
+
+/// A hidden window is not redrawn, unless its grid was never allocated
+/// (253378f86a).
+fn skips_redraw(window: Win) -> bool {
+    window.config_hide() && window.grid_alloc().is_allocated()
 }
 
 /// Redraw the parts of the screen that are marked for redraw.
@@ -344,6 +353,14 @@ pub fn update_screen() -> Result<(), Failed> {
     SearchHl::current().forget_regprog();
 
     for wp in winlayer::windows() {
+        if skips_redraw(wp) {
+            // The current window's status is still the global status line.
+            if wp == Win::current() && is_stl_global {
+                win_redr_status(wp);
+            }
+            wp.set_w_redr_type(0);
+            continue;
+        }
         if wp.w_redr_type() == UPD_CLEAR && wp.w_floating() && wp.grid_alloc().is_allocated() {
             wp.grid_alloc().invalidate();
             wp.set_w_redr_type(UPD_NOT_VALID);

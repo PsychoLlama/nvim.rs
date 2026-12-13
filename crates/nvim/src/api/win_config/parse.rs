@@ -660,6 +660,12 @@ impl Decode<'_> {
             if hide && !self.will_float {
                 return Err(err_conflict(c"hide", c"non-float window"));
             }
+            // A hidden window was not redrawn: draw it whole when shown.
+            if self.fconfig.hide && !hide {
+                if let Some(window) = self.window {
+                    window.redraw_later(UPD_NOT_VALID);
+                }
+            }
             self.fconfig.hide = hide;
         }
         if let Some(offset) = self.config._cmdline_offset {
