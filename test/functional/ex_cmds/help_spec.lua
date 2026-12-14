@@ -307,7 +307,7 @@ describe(':help', function()
   end)
 
   it('K resolves generic type names in help', function()
-    command('helptags ++t $VIMRUNTIME/doc')
+    -- Nvim.rs: $VIMRUNTIME/doc/tags (++t) comes from scripts/prep-test-tree.sh.
     for _, ty in ipairs({
       'vim.async.Task<R>',
       'vim.async.Task<R...>',
@@ -322,7 +322,7 @@ describe(':help', function()
   end)
 
   it('K resolves nullable type names in help', function()
-    command('helptags ++t $VIMRUNTIME/doc')
+    -- Nvim.rs: $VIMRUNTIME/doc/tags (++t) comes from scripts/prep-test-tree.sh.
     for _, ref in ipairs({
       { 'lsp', 'vim.lsp.Client', '?' },
       { 'diagnostic', 'vim.Diagnostic', '?' },

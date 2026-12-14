@@ -73,15 +73,18 @@ if [[ -x $build/bin/nvim ]]; then
   # The help tags every suite's :help reads. Generated here, once, instead of
   # by the specs that need them (help_spec used to rewrite the in-tree file
   # mid-run, under the other suites' feet); written beside the docs and
-  # renamed into place, so a reader never sees half a file.
+  # renamed into place, so a reader never sees half a file. Regenerated
+  # every run and compared, not trusted by its timestamp: a spec or a hand
+  # that rewrote the file (without ++t, or from another doc set) leaves a
+  # newer but wrong one, and every later run's :help would read it.
   doc=$root/runtime/doc
-  if [[ ! -f $doc/tags || -n $(find "$doc" -maxdepth 1 -name '*.txt' -newer "$doc/tags" -print -quit) ]]; then
-    tmp=$(mktemp -d "$build/helptags.XXXXXX")
-    ln -s "$doc"/*.txt "$tmp/"
-    "$build/bin/nvim" -u NONE -i NONE --headless -c "helptags ++t $tmp" -c 'qa!'
+  tmp=$(mktemp -d "$build/helptags.XXXXXX")
+  ln -s "$doc"/*.txt "$tmp/"
+  "$build/bin/nvim" -u NONE -i NONE --headless -c "helptags ++t $tmp" -c 'qa!'
+  if [[ -f $tmp/tags ]] && ! cmp -s "$tmp/tags" "$doc/tags"; then
     mv -f "$tmp/tags" "$doc/tags"
-    rm -rf "$tmp"
   fi
+  rm -rf "$tmp"
 fi
 
 # The C fixture programs (upstream: test/functional/fixtures/CMakeLists.txt)
