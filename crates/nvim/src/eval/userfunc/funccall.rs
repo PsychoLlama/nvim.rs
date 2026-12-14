@@ -681,7 +681,19 @@ fn set_ref_in_funccal(frame: &FuncCall, copy_id: c_int) -> bool {
     set_ref_in_dict_items(&scopes.l_vars, copy_id, None)
         || set_ref_in_dict_items(&scopes.a_vars, copy_id, None)
         || set_ref_in_list_items(&scopes.a_list, copy_id, None)
+        || set_ref_in_defer(frame, copy_id)
         || set_ref_in_func(None, Some(&frame.func), copy_id)
+}
+
+/// Mark the arguments of the calls `:defer` recorded in `frame`: they are
+/// held nowhere else once the expression that built them is done.
+fn set_ref_in_defer(frame: &FuncCall, copy_id: c_int) -> bool {
+    frame
+        .defer
+        .borrow()
+        .iter()
+        .flat_map(|dr| &dr.args)
+        .any(|arg| mark_root(arg, copy_id))
 }
 
 /// Mark every local and argument on the call stack, including the stacks

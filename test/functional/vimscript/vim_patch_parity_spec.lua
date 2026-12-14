@@ -164,4 +164,21 @@ describe('vim-patch parity', function()
     ]])
     eq({ 'e\204\129', '1\204\128', 'e\204\129', 'e', 'e' }, eval('g:r'))
   end)
+
+  -- 9.2.1250: the collector marks the arguments of a pending :defer.
+  it('garbage collection keeps the arguments of a pending :defer', function()
+    exec([=[
+      let v:testing = 1
+      let g:r = []
+      func Show(l, d)
+        call add(g:r, [a:l, a:d])
+      endfunc
+      func F()
+        defer Show([1, [2, 3]], {'a': [4]})
+        call test_garbagecollect_now()
+      endfunc
+      call F()
+    ]=])
+    eq({ { { 1, { 2, 3 } }, { a = { 4 } } } }, eval('g:r'))
+  end)
 end)
