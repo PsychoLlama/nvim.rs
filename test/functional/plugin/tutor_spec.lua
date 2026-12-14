@@ -13,10 +13,7 @@ describe(':Tutor', function()
 
   before_each(function()
     clear({ args = { '--clean' } })
-    -- 'redrawtime' is wall clock: on a loaded machine the tutor's syntax
-    -- (a debug build, a thousand lines with vim/sh included) can take over
-    -- the default 2 s, and then syntax is switched off for the window.
-    command('set cmdheight=0 redrawtime=60000')
+    command('set cmdheight=0')
     command('Tutor')
     screen = Screen.new(81, 30)
     screen:set_default_attr_ids({
@@ -141,10 +138,7 @@ describe(':Tutor', function()
     ]]
 
     feed(':983<CR>zt')
-    -- The jump syncs the syntax over the thousand lines above: seconds in a
-    -- debug build, past the default screen timeout under ASan on a loaded
-    -- machine. The wait is on the screen, so a long one costs nothing.
-    screen:expect({ grid = expected, timeout = 60000 })
+    screen:expect(expected)
   end)
 
   it("removing a line doesn't affect highlight/mark of other lines", function()

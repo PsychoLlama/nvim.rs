@@ -9,13 +9,9 @@ local describe, it, before_each, after_each, finally =
 local api, clear, command, exec_lua, feed = n.api, n.clear, n.command, n.exec_lua, n.feed
 
 local msg_timeout = 400
---- @param timeout? integer how long a message stays. The default is one no
---- load reaches: with 400 ms, messages a case still expected expired first on
---- a loaded machine. A case that waits for the timer passes `msg_timeout`.
-local function set_msg_target_zero_ch(timeout)
-  timeout = timeout or 60000
+local function set_msg_target_zero_ch()
   exec_lua(function()
-    vim.o.messagesopt = 'hit-enter,history:500,progress:c,timeout:' .. timeout
+    vim.o.messagesopt = 'hit-enter,history:500,progress:c,timeout:' .. msg_timeout
     require('vim._core.ui2').enable({ msg = { targets = 'msg' } })
     vim.o.cmdheight = 0
   end)
@@ -972,7 +968,7 @@ describe('messages2', function()
       {1:~                                                    }|*12
       {9:E486: Pattern not found: foo}{100:                         }|
     ]])
-    set_msg_target_zero_ch(msg_timeout)
+    set_msg_target_zero_ch()
     command('echo "foo"')
     screen:expect([[
       ^                                                     |
@@ -1261,7 +1257,7 @@ describe('messages2', function()
   end)
 
   it('closed msg window timer removes empty lines', function()
-    set_msg_target_zero_ch(msg_timeout)
+    set_msg_target_zero_ch()
     command('echo "foo" | echo "bar\n"')
     screen:expect([[
       ^                                                     |
@@ -1278,8 +1274,6 @@ describe('messages2', function()
       {1:~                                                    }|*12
       {1:~                                                 }{4:baz}|
     ]])
-    -- From here "4" must outlive the steps below: no timer may fire.
-    set_msg_target_zero_ch(60000)
     -- Last message line is at bottom of window after closing it.
     screen:try_resize(screen._width, 8)
     command('mode | echo "1\n" | echo "2\n" | echo "3\n" | echo "4\n"')

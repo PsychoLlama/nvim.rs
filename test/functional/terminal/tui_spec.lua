@@ -2822,12 +2822,8 @@ describe('TUI', function()
 
   it('paste: split "start paste" code', function()
     t.skip(is_os('win'), 'FIXME: wrong behavior on Windows')
-    -- The two halves arrive in two writes: on a loaded machine the gap can
-    -- pass the default 'ttimeoutlen' and the first half is flushed as keys.
-    -- The option reaches the TUI before the mode change it then draws.
-    child_exec_lua('vim.o.ttimeoutlen = 10000')
     feed_data('i')
-    screen:expect({ any = '%-%- INSERT %-%-' })
+    wait_for_mode('i')
     -- Send split "start paste" sequence.
     feed_data('\027[2')
     feed_data('00~pasted from terminal\027[201~')
@@ -2842,12 +2838,8 @@ describe('TUI', function()
 
   it('paste: split "stop paste" code', function()
     t.skip(is_os('win'), 'FIXME: wrong behavior on Windows')
-    -- The two halves arrive in two writes: on a loaded machine the gap can
-    -- pass the default 'ttimeoutlen' and the first half is flushed as keys.
-    -- The option reaches the TUI before the mode change it then draws.
-    child_exec_lua('vim.o.ttimeoutlen = 10000')
     feed_data('i')
-    screen:expect({ any = '%-%- INSERT %-%-' })
+    wait_for_mode('i')
     -- Send split "stop paste" sequence.
     feed_data('\027[200~pasted from terminal\027[20')
     feed_data('1~')
@@ -3718,21 +3710,10 @@ describe('TUI', function()
         '--clean',
         '--cmd',
         'set ' .. guicolors,
-        -- What the detection answers, set up front: the OSC 11 reply is only
-        -- waited for 100 ms, and a loaded host answers later -- the screen
-        -- below (drawn during the sleep) then has the dark default.
-        '--cmd',
-        is_os('win') and 'set background=dark' or 'set background=light',
         '--cmd',
         'echo "foo"',
         '--cmd',
-        -- The screen below is the one during this sleep, before the first
-        -- full redraw. A sleep the test could outlast was a race: 10 ms was
-        -- shorter than a loaded terminal's refresh (the two states reached
-        -- the screen as one), and 500 ms ended before a loaded startup had
-        -- drawn the first state (the full redraw replaced it). The sleep
-        -- outlasts every wait; the job goes with the session.
-        'sleep 1000',
+        'sleep 10',
       }, {
         term = true,
         env = { VIMRUNTIME = os.getenv('VIMRUNTIME') },
@@ -5395,10 +5376,7 @@ describe('TUI client', function()
       ffi.C.ui_call_set_title(to_api_string(('a'):rep(65536)))
     ]])
     screen_client:expect_unchanged()
-    -- The client keeps logging redraw batches (DBG lines in a debug build)
-    -- after the error, and under load more of them land before the read:
-    -- look past the default tail, as the chdir case below does.
-    assert_log('set_title: title string too long!', testlog, 100)
+    assert_log('set_title: title string too long!', testlog)
     eq(old_title, api.nvim_buf_get_var(0, 'term_title'))
 
     -- Following escape sequences are not affected.
@@ -5422,9 +5400,7 @@ describe('TUI client', function()
       ffi.C.ui_call_chdir(to_api_string('README.md'))
     ]])
     screen_client:expect_unchanged()
-    -- A debug build logs DBG lines, and under ASan the client writes about a
-    -- dozen redraw-batch lines after the error: look past the default tail.
-    assert_log('Failed to chdir to README%.md: not a directory', testlog, 100)
+    assert_log('Failed to chdir to README%.md: not a directory', testlog)
   end)
 
   it('nvim_ui_send works with remote client #36317', function()

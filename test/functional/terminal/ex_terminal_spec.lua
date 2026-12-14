@@ -43,18 +43,12 @@ describe(':terminal', function()
       ok(fn.line('$') > 6)
     end)
     feed(':messages<CR>')
-    -- The keys wait behind the terminal's output, which takes longer than
-    -- the default screen timeout in an ASan build on a loaded machine. The
-    -- wait is on the screen, so a long one costs nothing.
-    screen:expect({
-      grid = [[
+    screen:expect([[
       msg1                                              |
       msg2                                              |
       msg3                                              |
       Press ENTER or type command to continue^           |
-    ]],
-      timeout = 60000,
-    })
+    ]])
   end)
 
   it('reads output buffer on terminal reporting #4151', function()
@@ -75,14 +69,7 @@ describe(':terminal', function()
         [[terminal for /L \\%I in (1,0,2) do ( echo foo & ping -w 100 -n 1 127.0.0.1 > nul )]]
       )
     else
-      -- Exactly the window's three rows and no more: output that keeps
-      -- coming scrolls a line into the scrollback whenever the case runs
-      -- slower than the shell (ASan under sharded load), and the cursor,
-      -- kept on its text, moves down with it.
-      command([[terminal printf 'foo\nfoo\nfoo'; sleep 100]])
-      retry(nil, nil, function()
-        eq('foo', eval('getline(3)'))
-      end)
+      command([[terminal while true; do echo foo; sleep .1; done]])
     end
     feed([[<C-\><C-N>M]]) -- move cursor away from last line
     poke_eventloop()

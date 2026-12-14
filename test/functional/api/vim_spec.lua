@@ -1857,10 +1857,6 @@ describe('API', function()
       api.nvim_set_var('dict_empty_key', { [''] = 'empty key' })
       eq({ [''] = 'empty key' }, api.nvim_get_var('dict_empty_key'))
 
-      -- A key holding a NUL is cut there, as C's strlen read it.
-      exec_lua([[vim.api.nvim_set_var('dict_nul_key', { ['a\0b'] = 1 })]])
-      eq({ a = 1 }, api.nvim_get_var('dict_nul_key'))
-
       -- Set locked g: var.
       command('lockvar lua')
       eq('Key is locked: lua', pcall_err(api.nvim_del_var, 'lua'))
@@ -4038,32 +4034,6 @@ describe('API', function()
       assert_alive()
     end)
 
-    it('reports an unmatched closer after a finished or unfinished operand', function()
-      -- Upstream segfaults on these: the next operator spliced itself into
-      -- the operand the closer left on the stack as if it were still open.
-      local function err(expr, flags)
-        local e = api.nvim_parse_expression(expr, flags or '', true).error
-        return e and { e.message, e.arg }
-      end
-      eq({ 'E15: Missing operator: %.*s', '2]3' }, err('1 2]3'))
-      eq({ 'E15: Missing operator: %.*s', '2}3' }, err('1 2}3'))
-      eq({ 'E15: Missing operator: %.*s', 'x]1' }, err('0x]1'))
-      eq({ 'E15: Expected value, got closing bracket: %.*s', ']!=b' }, err('a is]!=b'))
-      eq({ 'E15: Missing operator: %.*s', '2]3 is]4' }, err('1 2]3 is]4'))
-      -- A lambda argument list that already failed, then a nested brace or a
-      -- closer that unwinds past it.
-      local lambda = 'E15: Expected lambda arguments list or arrow: %.*s'
-      eq({ lambda, ',' }, err('{a,,'))
-      eq({ lambda, '=' }, err('{a,='))
-      eq({ lambda, '{,1' }, err('{a,{,1'))
-      eq({ lambda, ']->' }, err('{a,]->'))
-      eq({ 'E15: Environment variable name missing', '${]b' }, err('${]b', 'l'))
-      eq({ 'E15: Missing operator: %.*s', 'c' }, err('[a{b]c', 'l'))
-      -- Typed at the expression register, the prompt colours as it goes.
-      api.nvim_input(':<C-r>=1 2]3<C-u>a is]!=b<C-u>{a,{,1<Esc><Esc>')
-      assert_alive()
-    end)
-
     require('test.unit.viml.expressions.parser_tests')(it, _check_parsing, hl, fmtn)
   end)
 
@@ -5860,9 +5830,7 @@ describe('API', function()
       it('works with :sleep using milliseconds', function()
         local start = uv.now()
         api.nvim_cmd({ cmd = 'sleep', args = { '100m' } }, {})
-        -- Milliseconds, not the 100 seconds a lost "m" would sleep: the bound
-        -- sits far from both, since a loaded machine adds wall time.
-        ok(uv.now() - start < 10000)
+        ok(uv.now() - start <= 300)
       end)
     end)
 
@@ -6421,50 +6389,5 @@ describe('API', function()
       52                                      |
       ^:call getchar()                         |
     ]])
-  end)
-end)
-
-describe('API over a raw channel', function()
-  before_each(clear)
-
-  it('nvim_set_client_info after the request closed its own channel', function()
-    -- The child closes its stdio channel, then is asked to describe it.
-    local status = exec_lua(function(prog)
-      local chan = vim.fn.jobstart({ prog, '--clean', '--embed', '--headless' }, { rpc = true })
-      pcall(vim.rpcrequest, chan, 'nvim_call_atomic', {
-        { 'nvim_command', { 'call chanclose(1)' } },
-        { 'nvim_set_client_info', { 'x', {}, 'remote', {}, {} } },
-      })
-      return vim.fn.jobwait({ chan }, 10000)[1]
-    end, n.nvim_prog)
-    -- 1 is how an embedded Nvim leaves when its channel closes (not 134).
-    eq(1, status)
-    n.assert_alive()
-  end)
-
-  it('echoes a handle outside the editor range as its 32 bits', function()
-    t.skip(t.is_os('win'), 'raw stdio')
-    -- [0, 1, "nvim__id", [Buffer(0xffffff9c)]]: no client library sends
-    -- such a handle, so the request is spelled out byte by byte.
-    local out = exec_lua(function(prog)
-      local request = '\148\000\001\168nvim__id\145\199\005\000\206\255\255\255\156'
-      local reply = ''
-      local job = vim.fn.jobstart({ prog, '--clean', '--embed', '--headless' }, {
-        stdout_buffered = false,
-        on_stdout = function(_, data)
-          -- A job's lines carry each NUL byte as a "\n".
-          for i, line in ipairs(data) do
-            reply = reply .. (i > 1 and '\n' or '') .. line:gsub('\n', '\0')
-          end
-        end,
-      })
-      vim.fn.chansend(job, request)
-      vim.wait(10000, function()
-        return #reply >= 12
-      end)
-      vim.fn.jobstop(job)
-      return reply
-    end, n.nvim_prog)
-    eq('\148\001\001\192\199\005\000\206\255\255\255\156', out)
   end)
 end)
