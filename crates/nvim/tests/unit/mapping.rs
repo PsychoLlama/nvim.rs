@@ -93,14 +93,14 @@ fn langmap_parses_pairs_halves_and_escapes() {
     typed("xyza", "'XYZa'");
     fx.run(r"set langmap=\\,\\;,q\\,");
     typed(",q;", "';,;'");
-    // A multi-byte `from` reaches the Normal-mode command, not the mapping
-    // match, which looks at the first byte only.
+    // A multi-byte `from` is mapped before the mapping match too, which
+    // walks the typeahead a character at a time (db0fca2443).
     fx.run("set langmap=\u{e9}e,\u{3b1}a,\u{3b2}b");
-    typed("\u{e9}\u{3b1}\u{3b2}", "'\u{e9}'");
+    typed("\u{e9}\u{3b1}\u{3b2}", "'eab'");
     fx.run("set langmap=\u{3b1}l,\u{e9}\u{3b2};lh");
     fx.run("call setline(1, 'abcdef') | call cursor(1, 1)");
     fx.run("call feedkeys(\"\u{3b1}\u{3b1}\u{e9}\u{3b1}\u{3b2}\", 'xt')");
-    fx.check("col('.')", "3");
+    fx.check("col('.')", "4");
     for (cmd, err) in [
         (
             "set langmap=abc;AB",
