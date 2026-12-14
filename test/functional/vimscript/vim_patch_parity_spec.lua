@@ -122,4 +122,26 @@ describe('vim-patch parity', function()
     command('set shell=sh')
     eq({ '-n', '-n' }, eval([[expand('-[n]{,}', 0, 1)]]))
   end)
+
+  -- 9.2.0445: 'splitkeep' fixes the view after the window positions are
+  -- recomputed for a new 'cmdheight'.
+  it("'splitkeep' screen keeps a window that 'cmdheight' moves and shrinks", function()
+    api.nvim_set_option_value('lines', 40, {})
+    api.nvim_set_option_value('columns', 80, {})
+    exec([=[
+      set splitkeep=screen nowrap
+      call setline(1, range(1, 300))
+      split | split
+      3wincmd w | resize 4 | normal! 150Gzt
+      1wincmd w | normal! 100Gzt
+      redraw
+      let g:r = []
+      for ch in [8, 1, 12]
+        exe 'set ch=' . ch
+        redraw
+        call add(g:r, [line('w0', win_getid(3)), winheight(3), win_screenpos(3)[0]])
+      endfor
+    ]=])
+    eq({ { 146, 1, 31 }, { 146, 8, 31 }, { 142, 1, 27 } }, eval('g:r'))
+  end)
 end)

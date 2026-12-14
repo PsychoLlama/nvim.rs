@@ -22,6 +22,7 @@ use super::*;
 use crate::buffer::{buf_is_help, current_buf};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::decoration::decor_conceal_line;
+use crate::drawscreen::NO_SCREEN;
 use crate::drawscreen::state::{CMDLINE_ROW, REDRAW_CMDLINE, UPDATING_SCREEN};
 use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, comp_col};
 use crate::grid::{default_gridview, grid_clear, win_grid_alloc};
@@ -38,7 +39,7 @@ use crate::option::vars::{P_CH, P_SPK, P_WBR, p_ch, p_ls, p_stal, p_wbr};
 use crate::options::WIN_OPT_SCROLL;
 use crate::optionstr::OptString;
 use crate::plines::{plines_win, plines_win_col, plines_win_nofill};
-use crate::startup::EXITING;
+use crate::startup::{EXITING, starting};
 use crate::state::{MODE_CMDLINE, MODE_NORMAL, MODE_TERMINAL, get_real_state};
 use crate::statusline::defs::ClickLine;
 use crate::terminal::buf_terminal_check_size;
@@ -462,26 +463,28 @@ pub(crate) fn comp_scroll(window: Win) {
 // ---------------------------------------------------------------------------
 // The rows that are not text
 
+/// Give the command line the rows 'cmdheight' asks for, taking them from (or
+/// giving them back to) the frame at the bottom, from `command_height()`.
 pub fn command_height() {
     let mut old_p_ch = number_as_int(TabPage::current().tp_ch_used());
-    // Find the last frame that spans the whole width and is not pinned by
-    // 'winfixheight', which is the one the command line trades rows with.
-    let mut frp = Some(lastwin_nofloating(None).frame());
-    while let Some(fr) = frp.filter(|fr| fr.fr_width() != COLUMNS.get()) {
-        frp = fr.parent();
-        if frp.is_none() {
-            frp = Some(fr);
-            break;
-        }
-    }
-    while let Some(fr) = frp.filter(|fr| {
-        fr.prev().is_some()
-            && c_int::from(fr.fr_layout()) == FR_LEAF
-            && fr.win().is_some_and(|w| w.wo_wfh() != 0)
-    }) {
-        frp = fr.prev();
+
+    // Find bottom frame with width of screen.
+    let mut frp = lastwin_nofloating(None).frame();
+    while frp.fr_width() != COLUMNS.get()
+        && let Some(parent) = frp.parent()
+    {
+        frp = parent;
     }
 
+    // Avoid changing the height of a window with 'winfixheight' set.
+    while let Some(prev) = frp.prev()
+        && c_int::from(frp.fr_layout()) == FR_LEAF
+        && frp.win().is_some_and(|w| w.wo_wfh() != 0)
+    {
+        frp = prev;
+    }
+
+    let mut frp = Some(frp);
     while p_ch() > OptInt::from(old_p_ch) && COMMAND_FRAME_HEIGHT.get() {
         let Some(fr) = frp else {
             err(WinError::NoRoom);
@@ -500,14 +503,16 @@ pub fn command_height() {
     {
         fr.add_height(number_as_int(OptInt::from(old_p_ch) - p_ch()));
     }
-    // 'splitkeep' keeps the text where it was in a window the command line
-    // just grew over or gave back to.
-    win_fix_scroll(true);
 
+    // Recompute window positions, then let 'splitkeep' put the text back
+    // where it was in a window the command line grew over or gave back to.
     comp_positions();
+    win_fix_scroll(true);
     CMDLINE_ROW.set(ROWS.get() - number_as_int(p_ch()));
     REDRAW_CMDLINE.set(true);
-    if MSG_SCROLLED.get() == 0 {
+
+    // Clear the cmdheight area.
+    if MSG_SCROLLED.get() == 0 && starting.get() != NO_SCREEN {
         let mut grid = default_gridview();
         if !ui_has(UI_MESSAGES) {
             msg_grid_validate();
@@ -516,6 +521,9 @@ pub fn command_height() {
         grid_clear(grid, CMDLINE_ROW.get(), ROWS.get(), 0, COLUMNS.get(), 0);
         MSG_ROW.set(CMDLINE_ROW.get());
     }
+
+    // Use the value of p_ch that we remembered: it may have been changed in
+    // another tab page.
     TabPage::current().set_tp_ch_used(p_ch());
     MIN_SET_CH.set(p_ch());
 }
