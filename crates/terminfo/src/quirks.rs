@@ -413,8 +413,7 @@ pub fn patch(ti: &mut Entry, t: &Terminal) {
 
     // DECSCUSR: nearly universal, described almost nowhere.
     let has_decscusr = !t.bsdvt
-        && (t.xterm
-            || t.putty
+        && (t.putty
             || t.hterm
             || t.vte_version != 0
             || t.konsole_version != 0
@@ -442,6 +441,11 @@ pub fn patch(ti: &mut Entry, t: &Terminal) {
             c"\x1b[?%?%p1%{2}%<%t%{8}%e%p1%{2}%=%t%{112}%e%p1%{3}%=%t%{4}%e%p1%{4}%=%t%{4}%e%p1%{5}%=%t%{2}%e%p1%{6}%=%t%{2}%e%{0}%;%dc",
         );
         set(ti, Cap::ResetCursorStyle, c"\x1b[?c");
+    } else if !t.bsdvt && t.xterm {
+        // xterm's cursor shape is configurable, but its default is 2 and
+        // `\x1b[0 q` does not restore it (#41047): its own description wins.
+        set_if_empty(ti, Cap::SetCursorStyle, c"\x1b[%p1%d q");
+        set_if_empty(ti, Cap::ResetCursorStyle, c"\x1b[2 q");
     }
 }
 

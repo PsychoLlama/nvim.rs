@@ -192,3 +192,30 @@ fn patch_leaves_a_linux_console_cursor_without_its_shape_reset() {
     quirks::patch(&mut ti, &linux);
     assert_eq!(ti.get(Cap::CursorNormal), Some(&b"\x1b[?25h"[..]));
 }
+
+/// xterm's default cursor is shape 2 and `\x1b[0 q` does not restore it
+/// (#41047): a plain xterm gets DECSCUSR only where its description has
+/// none, with a steady-block reset.
+#[test]
+fn patch_resets_an_xterm_cursor_to_a_steady_block_unless_described() {
+    let xterm = identify("xterm-256color", &[]);
+    let mut ti = entry("xterm-256color");
+    ti.clear(Cap::SetCursorStyle);
+    ti.clear(Cap::ResetCursorStyle);
+    quirks::patch(&mut ti, &xterm);
+    assert_eq!(ti.get(Cap::SetCursorStyle), Some(&b"\x1b[%p1%d q"[..]));
+    assert_eq!(ti.get(Cap::ResetCursorStyle), Some(&b"\x1b[2 q"[..]));
+
+    // What the description says wins.
+    let mut ti = entry("xterm-256color");
+    ti.set(Cap::SetCursorStyle, b"\x1b[%p1%d q".to_vec());
+    ti.set(Cap::ResetCursorStyle, b"\x1b[7 q".to_vec());
+    quirks::patch(&mut ti, &xterm);
+    assert_eq!(ti.get(Cap::ResetCursorStyle), Some(&b"\x1b[7 q"[..]));
+
+    // A terminal on the DECSCUSR list still resets with `\x1b[0 q`.
+    let kitty = identify("xterm-kitty", &[]);
+    let mut ti = entry("xterm-kitty");
+    quirks::patch(&mut ti, &kitty);
+    assert_eq!(ti.get(Cap::ResetCursorStyle), Some(&b"\x1b[0 q"[..]));
+}
