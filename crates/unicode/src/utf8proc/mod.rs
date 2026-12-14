@@ -1,7 +1,7 @@
 //! Unicode character properties, case mapping, and grapheme-cluster breaks.
 //!
-//! This is an in-tree port of the subset of utf8proc v2.11.3 (Unicode
-//! 17.0.0) that nvim used: `utf8proc_get_property` and its property table,
+//! This is an in-tree port of the subset of utf8proc v2.12.0 (Unicode
+//! 18.0.0) that nvim used: `utf8proc_get_property` and its property table,
 //! the extended-grapheme-cluster break functions, `utf8proc_tolower` /
 //! `utf8proc_toupper`, and `utf8proc_decompose_char`. The composition and
 //! whole-string map/normalize APIs had no callers and are not ported.
@@ -225,11 +225,7 @@ fn grapheme_break_extended(
     let mut state_icb;
     if *state == 0 {
         state_bc = lbc;
-        state_icb = if licb == UTF8PROC_INDIC_CONJUNCT_BREAK_CONSONANT {
-            licb
-        } else {
-            UTF8PROC_INDIC_CONJUNCT_BREAK_NONE
-        };
+        state_icb = licb;
     } else {
         state_bc = *state & 0xff;
         state_icb = *state >> 8;
@@ -239,20 +235,13 @@ fn grapheme_break_extended(
         && !(state_icb == UTF8PROC_INDIC_CONJUNCT_BREAK_LINKER
             && ticb == UTF8PROC_INDIC_CONJUNCT_BREAK_CONSONANT); // GB9c
 
-    // GB9c bookkeeping: don't break between two consonants separated by 1+
-    // linkers and 0+ extends in any order; LINKER state is entered after at
-    // least one linker following a consonant.
-    if ticb == UTF8PROC_INDIC_CONJUNCT_BREAK_CONSONANT
-        || state_icb == UTF8PROC_INDIC_CONJUNCT_BREAK_CONSONANT
-        || state_icb == UTF8PROC_INDIC_CONJUNCT_BREAK_EXTEND
+    // GB9c bookkeeping (Unicode 18): don't break between a linker followed
+    // by 0+ extends and a consonant. LINKER state is entered after a linker
+    // and kept through extends.
+    if !(state_icb == UTF8PROC_INDIC_CONJUNCT_BREAK_LINKER
+        && ticb == UTF8PROC_INDIC_CONJUNCT_BREAK_EXTEND)
     {
         state_icb = ticb;
-    } else if state_icb == UTF8PROC_INDIC_CONJUNCT_BREAK_LINKER {
-        state_icb = if ticb == UTF8PROC_INDIC_CONJUNCT_BREAK_EXTEND {
-            UTF8PROC_INDIC_CONJUNCT_BREAK_LINKER
-        } else {
-            ticb
-        };
     }
 
     // GB12/13: after two regional indicators, reset the second one's class
@@ -623,5 +612,35 @@ mod tests {
             0x1F469,
             Some(&mut state)
         ));
+    }
+
+    /// Breaks along `cps`, stateful from the first pair: true where a
+    /// cluster ends between two code points.
+    fn breaks(cps: &[i32]) -> Vec<bool> {
+        let mut state = 0;
+        cps.windows(2)
+            .map(|pair| utf8proc_grapheme_break_stateful(pair[0], pair[1], Some(&mut state)))
+            .collect()
+    }
+
+    /// GB9c as Unicode 18 has it (utf8proc 2.12.0): a linker followed by
+    /// extends joins the next consonant whatever came before the linker.
+    /// Under Unicode 17 the linker had to follow a consonant.
+    #[test]
+    fn a_linker_joins_the_next_consonant() {
+        const KA: i32 = 0x0915;
+        const SSA: i32 = 0x0937;
+        const VIRAMA: i32 = 0x094D;
+        const NUKTA: i32 = 0x093C;
+        // क्ष: one cluster, as before.
+        assert_eq!(breaks(&[KA, VIRAMA, SSA]), [false, false]);
+        // ्क: a leading linker now joins the consonant after it.
+        assert_eq!(breaks(&[VIRAMA, KA]), [false]);
+        // a्क: so does a linker after a base that is not a consonant.
+        assert_eq!(breaks(&[0x61, VIRAMA, KA]), [false, false]);
+        // Extends between the linker and the consonant keep it joined.
+        assert_eq!(breaks(&[KA, VIRAMA, NUKTA, SSA]), [false, false, false]);
+        // A consonant after a consonant still breaks.
+        assert_eq!(breaks(&[KA, SSA]), [true]);
     }
 }

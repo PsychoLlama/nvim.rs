@@ -867,7 +867,7 @@
     "crates/unicode/src/tables.rs": {"pub_items": 3},
     "crates/unicode/src/text.rs": {"pub_items": 21},
     "crates/unicode/src/utf8proc/mod.rs": {"pub_items": 54},
-    "crates/unicode/src/utf8proc/tables.rs": {"lines": 12412},
+    "crates/unicode/src/utf8proc/tables.rs": {"lines": 12666},
     "crates/unicode/src/width.rs": {"pub_items": 3},
     "crates/uv/src/error.rs": {"pub_items": 23},
     "crates/uv/src/ffi.rs": {"unsafe_stmts": 97},
