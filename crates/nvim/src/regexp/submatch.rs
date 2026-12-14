@@ -15,10 +15,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::eval::partial_name;
 use crate::eval::typval::{NumBuf, TV_INITIAL_VALUE, tv_clear};
 use crate::eval::userfunc::{CallWith, call_func_with};
+use crate::eval::{E_EMPTY_FUNCTION_NAME, partial_name};
 use crate::memory::{ThinCString, XString};
+use crate::message::emsg;
+use crate::os::cshim::gettext;
 use crate::os::libc::ptrdiff_t;
 use crate::types::{VAR_FUNC, VAR_PARTIAL, VAR_UNKNOWN};
 use core::ffi::c_int;
@@ -291,7 +293,14 @@ pub(crate) fn call_replacement(expr: &TypVal) -> Option<Vec<u8>> {
 
     let mut with = CallWith::new(true);
     with.argv_func = Some(fill_submatch_list);
-    let name = if expr.v_type() == VAR_FUNC {
+    // A null Funcref or partial has no name to call.
+    let null = (expr.v_type() == VAR_FUNC && expr.func_name().is_none())
+        || (expr.v_type() == VAR_PARTIAL && expr.partial_ref().is_none());
+    let name = if null {
+        emsg(gettext(E_EMPTY_FUNCTION_NAME));
+        rettv = TV_INITIAL_VALUE; // nothing to report: the call failed
+        None
+    } else if expr.v_type() == VAR_FUNC {
         Some(expr.func_name().map_or(c"", ThinCString::as_cstr))
     } else if expr.v_type() == VAR_PARTIAL {
         with.partial = expr.partial_shared();

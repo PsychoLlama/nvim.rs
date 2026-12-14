@@ -1539,3 +1539,33 @@ fn empty_of_a_null_partial_is_true() {
     f_empty(&[tv::partial_tv(None)], &mut result, EvalFuncData::None);
     assert!(matches!(result, TypVal::Number(1)));
 }
+
+// --------------------------------------------------------- substitute()
+
+/// `substitute()` with a null partial or Funcref as the replacement says
+/// E1192, as calling one does (vim-patch 9.2.1476). Vimscript cannot spell
+/// either, so this is the only place they are reached.
+#[test]
+fn substitute_with_a_null_funcref_is_e1192() {
+    use neovim::eval::funcs::builtin::EvalFuncData;
+    use neovim::eval::funcs::f_substitute;
+    let log = AllocLog::start();
+    let (text, pat, flags) = (cstr("a"), cstr("a"), cstr(""));
+    for replacement in [tv::partial_tv(None), tv::func_tv(ptr::null_mut())] {
+        // The strings are borrowed, not adopted: never release them.
+        let args = ManuallyDrop::new([
+            tv::string_tv(text.as_ptr().cast_mut()),
+            tv::string_tv(pat.as_ptr().cast_mut()),
+            replacement,
+            tv::string_tv(flags.as_ptr().cast_mut()),
+        ]);
+        let mut result = TypVal::Unknown;
+        check_emsg(
+            log.editor(),
+            || f_substitute(&*args, &mut result, EvalFuncData::None),
+            Some("E1192: Empty function name"),
+        );
+        tv_clear(&mut result);
+    }
+    log.clear();
+}
