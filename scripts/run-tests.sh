@@ -39,6 +39,7 @@ esac
 # clock); this list is for what cannot be.
 SERIAL_TAIL=(
   "test/functional/terminal/tui_spec.lua: startup waits a fixed 100 ms (runtime/lua/vim/_core/defaults.lua) for the terminal's background answer before the user's config; a child beside eleven workers answers later and OptionSet fires"
+  "test/functional/plugin/tutor_spec.lua: the tutor's syntax (vim and sh included, a thousand lines) runs under the default 2 s 'redrawtime', a wall clock; a debug build beside eleven workers passes it and syntax is switched off for the window, failing the highlight screens"
 )
 
 # What a spec leaves running. The runner of a spec (or of a non-sharded run)
