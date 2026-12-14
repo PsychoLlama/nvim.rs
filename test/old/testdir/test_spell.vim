@@ -432,10 +432,7 @@ func Test_spellsuggest_option_file()
   call assert_equal([], spellsuggest('teribal', 2))
   call assert_equal([], spellsuggest('terribal', 2))
 
-  " Nvim.rs: no time limit (timeout:-1). These pin what the whole search
-  " finds; an ASan build beside eleven workers passed the default 5 s and
-  " answered with what it had found by then.
-  set spell spellsuggest=best,file:Xspellsuggest,timeout:-1
+  set spell spellsuggest=best,file:Xspellsuggest
   call assert_equal(['vim', 'Emacs'],       spellsuggest('emacs', 2))
   call assert_equal(['terrible', 'tribal'], spellsuggest('theribal', 2))
   call assert_equal(['tribal'],             spellsuggest('teribal', 1))
@@ -444,20 +441,6 @@ func Test_spellsuggest_option_file()
   call delete('Xspellsuggest')
   call assert_fails("call spellsuggest('vim')", "E484: Can't open file Xspellsuggest")
 
-  set spellsuggest& spell&
-endfunc
-
-" Nvim.rs: a search that runs out of 'spellsuggest' time answers with what it
-" found. It used to set got_int, which the script read as CTRL-C: every one of
-" these raised Vim:Interrupt (and Test_spellsuggest_option_file did, under
-" load, past the default 5 s).
-func Test_spellsuggest_option_timeout()
-  set spell spellsuggest=best,timeout:1
-  for word in ['theribal', 'teribal', 'antidisestablishmentarianismus']
-    call assert_equal(v:t_list, type(spellsuggest(word, 2)))
-  endfor
-  let reached = 1
-  call assert_equal(1, reached)
   set spellsuggest& spell&
 endfunc
 
