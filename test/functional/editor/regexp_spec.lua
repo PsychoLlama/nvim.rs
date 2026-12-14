@@ -411,7 +411,9 @@ describe('the editor survives pathological patterns', function()
   --- Assert a child Nvim runs `script` to completion: not a timeout (-1) and
   --- not a signal (anything above 128).
   local function survives(what, script, ms)
-    local status = run_child(script, ms or 20000)
+    -- The bound only tells a hang from a slow run: an ASan build beside eleven
+    -- other specs needs more than 20 s for the syntax case.
+    local status = run_child(script, ms or (t.is_asan() and 120000 or 20000))
     local why = status == -1 and 'timed out (the pattern did not terminate)'
       or status > 128 and ('died on signal %d'):format(status - 128)
       or ('exited with %d'):format(status)

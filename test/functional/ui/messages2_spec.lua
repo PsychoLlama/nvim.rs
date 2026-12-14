@@ -469,6 +469,11 @@ describe('messages2', function()
       {1:~                                                    }|*13
     ]])
     -- But not with target='msg'
+    -- Nvim.rs deflake (test/DEFLAKES.md): "foo" has to outlive the five steps below, and the
+    -- 400 ms message timeout does not cover them in an ASan build beside eleven other specs.
+    exec_lua(function()
+      vim.o.messagesopt = 'hit-enter,history:500,progress:c,timeout:60000'
+    end)
     command('echo "foo"')
     screen:expect([[
       ^                                                     |
