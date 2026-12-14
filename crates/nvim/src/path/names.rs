@@ -156,8 +156,7 @@ pub fn dir_of_file_exists(fname: &[u8]) -> bool {
 /// always differ.
 pub fn path_fnamecmp(fname1: &[u8], fname2: &[u8]) -> c_int {
     let (a, b) = (cstr::until_nul(fname1), cstr::until_nul(fname2));
-    let is_url = |name: &[u8]| cstr::with_terminated(name, path_with_url);
-    if a.len() != b.len() && (is_url(a) || is_url(b)) {
+    if a.len() != b.len() && (bytes_with_url(a) || bytes_with_url(b)) {
         return if a < b { -1 } else { 1 };
     }
     pathcmp(a, b, None)
@@ -219,7 +218,12 @@ pub fn path_is_url(p: &CStr) -> bool {
 /// `"fugitive:///a"` are; `"C:/a"` (a drive letter) and `"mailto:a"` are
 /// not.
 pub fn path_with_url(fname: &CStr) -> bool {
-    let bytes = fname.to_bytes();
+    bytes_with_url(fname.to_bytes())
+}
+
+/// [`path_with_url`] over bytes that end where the name does, so a caller
+/// holding a slice need not copy it into a C string first.
+fn bytes_with_url(bytes: &[u8]) -> bool {
     // A scheme starts with a letter — and a Windows drive letter, which
     // also does, is not a scheme.
     if !bytes.first().is_some_and(u8::is_ascii_alphabetic) || path_has_drive_letter(bytes) {
@@ -234,7 +238,7 @@ pub fn path_with_url(fname: &CStr) -> bool {
     if matches!(bytes[end - 1], b'+' | b'-' | b'.') {
         return false;
     }
-    path_is_url(cstr::suffix(fname, end))
+    bytes[end..].starts_with(b":/")
 }
 
 /// Does `path` end in `extension`, ignoring the dot and honouring
