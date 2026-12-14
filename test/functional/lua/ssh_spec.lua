@@ -579,13 +579,21 @@ describe('remote-ssh', function()
           return vim.uv.fs_stat(addr) ~= nil
         end)
         local ch = vim.fn.sockconnect('pipe', addr, { rpc = true })
+        -- Nvim.rs deflake (test/DEFLAKES.md): a connection the server takes
+        -- while it still sources its defaults, before `--cmd` defines the
+        -- autocmd, gets no ChanOpen (upstream's binary alike, when slowed),
+        -- so `ch` counts 1 or 0: count from what it counted once started.
+        assert(vim.wait(60000, function()
+          return vim.rpcrequest(ch, 'nvim_get_vvar', 'vim_did_enter') == 1
+        end))
+        local before = vim.rpcrequest(ch, 'nvim_eval', 'g:chans')
         vim.rpcnotify(old, 'nvim_command', 'qall!')
         -- `vim.net._ssh.serve()` connects to the new server (to get its PID).
         -- Nvim.rs deflake (test/DEFLAKES.md): a condition wait whose deadline
         -- only bounds a hang; 5 s did not cover an ASan build beside eleven
         -- other specs (a new server's startup and a reconnect).
         assert(vim.wait(60000, function()
-          return vim.rpcrequest(ch, 'nvim_eval', 'g:chans') > 1
+          return vim.rpcrequest(ch, 'nvim_eval', 'g:chans') > before
         end))
         obj:write(nil) -- ssh disconnects: stops the new server (no user activity).
         return { mode, new:wait(5000).code ~= 124, obj:wait(5000).code == 0 }

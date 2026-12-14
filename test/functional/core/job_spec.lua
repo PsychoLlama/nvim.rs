@@ -982,11 +982,15 @@ describe('jobs', function()
         \  jobstart('Start-Sleep -Milliseconds 50; exit 4'),
         \  jobstart('Start-Sleep -Milliseconds 300; exit 5'),
         \  ] : [
-        \  jobstart('sleep 0.05; exit 4'),
-        \  jobstart('sleep 0.3; exit 5'),
+        \  jobstart('sleep 1; exit 4'),
+        \  jobstart('sleep 1.5; exit 5'),
         \  ]
         call rpcnotify(g:channel, 'wait', jobwait(g:jobs, 0))
         ]])
+        -- Nvim: 1 s and 1.5 s, not 0.05 s and 0.3 s (test/DEFLAKES.md). A job
+        -- that exits while the editor is idle between the two calls is freed,
+        -- and the second jobwait() then answers -3 for it, upstream's binary
+        -- alike; an ASan build under load took longer than 50 ms to get there.
         eq({ 'notification', 'wait', { { -1, -1 } } }, next_msg())
 
         -- With a timeout, keeps waiting for the second job after the first one exits.
