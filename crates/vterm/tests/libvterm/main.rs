@@ -8,6 +8,7 @@
 mod harness;
 
 mod parser;
+mod restore;
 mod screen;
 mod state_a;
 mod state_a2;

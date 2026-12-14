@@ -760,11 +760,6 @@ impl StateCx<'_> {
             self.scrollregion_left = 0;
             self.scrollregion_right = -1;
         }
-        // The cursor DECSC saved must still be on the screen when DECRC puts
-        // it back (upstream reads past the line marks there).
-        self.saved.pos.row = self.saved.pos.row.clamp(0, (rows - 1).max(0));
-        self.saved.pos.col = self.saved.pos.col.clamp(0, (cols - 1).max(0));
-
         self.resize_consumer(rows, cols);
         self.follow_active_buffer();
 

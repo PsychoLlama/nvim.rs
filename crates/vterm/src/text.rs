@@ -290,6 +290,10 @@ pub(super) fn save_cursor(state: &mut StateCx<'_>, save: bool) {
     } else {
         let oldpos = state.pos;
         state.pos = state.saved.pos;
+        // The terminal may have shrunk since the cursor was saved; one that
+        // grew back puts it where it was.
+        state.pos.row = state.pos.row.min(state.rows - 1);
+        state.pos.col = state.pos.col.min(state.cols - 1);
         let (visible, blink, shape) = (
             state.saved.cursor_visible,
             state.saved.cursor_blink,
