@@ -96,8 +96,8 @@ pub(crate) fn plines_win_nofold(window: Win, lnum: LineNr) -> c_int {
     }
 }
 
-/// Window lines used from the start of line `lnum` up to `column`.
-pub(crate) fn plines_win_col(window: Win, lnum: LineNr, mut column: c_long) -> c_int {
+/// Window lines used from the start of line `lnum` up to byte column `column`.
+pub(crate) fn plines_win_col(window: Win, lnum: LineNr, column: c_long) -> c_int {
     // Filler lines above this buffer line.
     let mut lines = win_get_fill(window, lnum);
 
@@ -115,13 +115,12 @@ pub(crate) fn plines_win_col(window: Win, lnum: LineNr, mut column: c_long) -> c
     let mut raw_vcol: ColNr = ColNr::ZERO;
     let mut at = 0;
     let mut chr = c_char_info(&line, 0);
+    // The walk stops at the byte column, not after `column` characters.
+    let before_column = |at: usize| c_long::try_from(at).is_ok_and(|at| at < column);
     if cstype == CharsizeKind::Fast {
         let use_tabstop = csarg.use_tabstop;
         with_byte_cells(|cells| {
-            while !ends_at(&line, at, chr) && {
-                column -= 1;
-                column >= 0
-            } {
+            while !ends_at(&line, at, chr) && before_column(at) {
                 let byte_width = |byte| cells.of(byte);
                 vcol +=
                     charsize_fast_impl(window, &line, at, use_tabstop, vcol, chr.value, byte_width)
@@ -131,10 +130,7 @@ pub(crate) fn plines_win_col(window: Win, lnum: LineNr, mut column: c_long) -> c
         });
         raw_vcol = vcol;
     } else {
-        while !ends_at(&line, at, chr) && {
-            column -= 1;
-            column >= 0
-        } {
+        while !ends_at(&line, at, chr) && before_column(at) {
             let cs = charsize_regular(&mut csarg, at, raw_vcol, chr.value);
             vcol += cs.width - cs.hidden;
             raw_vcol += cs.width;

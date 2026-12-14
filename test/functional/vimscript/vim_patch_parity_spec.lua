@@ -10,6 +10,7 @@ local eq = t.eq
 local clear = n.clear
 local exec = n.exec
 local eval = n.eval
+local api = n.api
 
 describe('vim-patch parity', function()
   before_each(clear)
@@ -21,5 +22,23 @@ describe('vim-patch parity', function()
       let g:r = [getchar(2), getchar(1), getchar(-1), getchar(3), getcharstr(2)]
     ]])
     eq({ 120, 120, 120, 121, 'y' }, eval('g:r'))
+  end)
+
+  -- 9.2.0880: the height up to the cursor is measured to its byte column, so
+  -- 'splitkeep' keeps the view behind multibyte text.
+  it("'splitkeep' measures the cursor line to the byte column", function()
+    api.nvim_set_option_value('lines', 30, {})
+    api.nvim_set_option_value('columns', 80, {})
+    exec([[
+      set splitkeep=cursor
+      call setline(1, repeat([repeat(nr2char(0x3042), 200)], 40))
+      normal! G0100l
+      redraw
+      let g:r = [line('w0')]
+      split | redraw | call add(g:r, line('w0'))
+      close | redraw | call add(g:r, line('w0'))
+      set ch=5 | redraw | call add(g:r, line('w0'))
+    ]])
+    eq({ 36, 39, 36, 37 }, eval('g:r'))
   end)
 end)
