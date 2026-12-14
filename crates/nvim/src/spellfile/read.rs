@@ -17,10 +17,10 @@
 //! The trees are the part worth watching, because they are read into flat
 //! arrays and index into themselves. [`TreeReader::node`] checks every index
 //! against the array length before storing it and caps nesting at
-//! [`MAXWLEN`]; a shared sub-tree must start where a node it has finished
-//! reading starts, and must not nest past `MAXWLEN` where it is hung, so a
-//! cycle or a wild index cannot get through. What it
-//! permits, [`tree_count_words`] then has to survive — see the note there.
+//! [`MAXWLEN`]; a shared sub-tree's index is only checked to be inside the
+//! array, as upstream's, so it may name a node's middle or form a cycle.
+//! What it permits, the walks and [`tree_count_words`] then have to survive
+//! — see the note there.
 //!
 //! # Where the end of the file is *not* an error
 //!

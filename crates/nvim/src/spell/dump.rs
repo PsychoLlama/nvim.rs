@@ -42,11 +42,12 @@ use crate::mbyte::{c_cluster_len, char_at, strnicmp_in};
 use crate::memline::{ml_append_text, ml_delete};
 use crate::memory::XString;
 use crate::message::IOSIZE;
-use crate::message::{msg_end, msg_ext_set_kind, msg_start, msg_str};
+use crate::message::{emsg, msg_end, msg_ext_set_kind, msg_start, msg_str};
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::vars::p_ic;
 use crate::option::{get_option_value, set_option_value_give_err};
 use crate::options::{OPT_SPELL, OPT_SPELLLANG};
+use crate::os::cshim::gettext;
 use crate::os::input::fast_breakcheck;
 use crate::search::FORWARD;
 use crate::spell::SpellLang;
@@ -55,7 +56,8 @@ use crate::types::{Direction, ExArg, LineNr};
 use super::chartab::{captype, make_case_word, onecap_copy, spell_toupper};
 use super::check::no_spell_checking;
 use super::lookup::valid_word_prefix;
-use super::{LOADED_LANGS, MAXWLEN};
+use super::wordtree::WordTree;
+use super::{E_FORMAT, LOADED_LANGS, MAXWLEN};
 use crate::message::msg_put_ascii;
 
 /// Round 2 of the walk: the keep-case tree.
@@ -166,6 +168,26 @@ struct Sink<'a> {
     /// The direction completions are added in; `FORWARD` after the first.
     dir: Option<&'a mut Direction>,
     dumpflags: c_int,
+    /// A shared sub-tree was found pointing into the middle of a node, and
+    /// said so: the walk stops.
+    malformed: bool,
+}
+
+impl Sink<'_> {
+    /// Whether the child at `n` of `tree` continues at a node; if not, say
+    /// the file is malformed (once) and stop the walk. Without this a
+    /// child byte read as a count can make the walk multiply by up to 255
+    /// a level, for as deep as a word goes: it would never finish.
+    fn descends(&mut self, tree: &WordTree, n: usize) -> bool {
+        if tree.is_node_start(tree.child_node(n)) {
+            return true;
+        }
+        if !self.malformed {
+            emsg(gettext(E_FORMAT));
+            self.malformed = true;
+        }
+        false
+    }
 }
 
 /// Walk every word of every loaded language.
@@ -234,6 +256,7 @@ pub fn spell_dump_compl(
         pat,
         dir,
         dumpflags,
+        malformed: false,
     };
     for lp in &langp {
         LOADED_LANGS.with(|langs| {
@@ -275,13 +298,14 @@ fn dump_language(
 
     // Round 1 is the case-folded tree, round 2 the keep-case one.
     for round in 1..=2 {
-        let tree = if round == 1 {
+        let owner = if round == 1 {
             sink.dumpflags &= !DUMPFLAG_KEEPCASE;
-            slang.sl_fold_tree.view()
+            &slang.sl_fold_tree
         } else {
             sink.dumpflags |= DUMPFLAG_KEEPCASE;
-            slang.sl_keep_tree.view()
+            &slang.sl_keep_tree
         };
+        let tree = owner.view();
         if tree.is_empty() {
             continue; // this tree is empty
         }
@@ -289,7 +313,11 @@ fn dump_language(
         let mut depth: isize = 0;
         arridx[0] = 0;
         curi[0] = 1;
-        while depth >= 0 && !GOT_INT.get() && (sink.pat.is_none() || !ins_compl_interrupted()) {
+        while depth >= 0
+            && !GOT_INT.get()
+            && !sink.malformed
+            && (sink.pat.is_none() || !ins_compl_interrupted())
+        {
             let d = depth.cast_unsigned();
             if curi[d] > tree.node_len(arridx[d]) {
                 // Every child of this node is done.
@@ -333,7 +361,7 @@ fn dump_language(
                         *lnum = dump_prefixes(slang, &word, sink, flags, *lnum);
                     }
                 }
-            } else {
+            } else if sink.descends(owner, n) {
                 // An ordinary byte: descend.
                 word[d] = c;
                 depth += 1;
@@ -482,7 +510,8 @@ fn dump_prefixes(
         has_word_up = true;
     }
 
-    let tree = slang.sl_prefix_tree.view();
+    let owner = &slang.sl_prefix_tree;
+    let tree = owner.view();
     if tree.is_empty() {
         return lnum;
     }
@@ -492,7 +521,7 @@ fn dump_prefixes(
     let mut depth: isize = 0;
     arridx[0] = 0;
     curi[0] = 1;
-    while depth >= 0 && !GOT_INT.get() {
+    while depth >= 0 && !GOT_INT.get() && !sink.malformed {
         let d = depth.cast_unsigned();
         let mut n = arridx[d];
         let len = tree.node_len(n);
@@ -533,7 +562,7 @@ fn dump_prefixes(
                     }
                 }
             }
-        } else if d < MAXWLEN - 1 {
+        } else if d < MAXWLEN - 1 && sink.descends(owner, n) {
             // An ordinary byte: descend, no deeper than a word can be long
             // (vim 9.2.0662).
             prefix[d] = tree.byte(n);

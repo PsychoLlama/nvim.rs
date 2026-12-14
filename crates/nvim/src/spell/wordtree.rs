@@ -25,10 +25,15 @@
 //! whose node lengths run past the array: it rejects a node with no
 //! children and one whose last child would land at or past the end, so
 //! after reading a count at `n` the byte at `n + 1` is always there. A
-//! shared sub-tree must start where a node it finished reading starts, so
-//! a child index always lands on a node's count. A
-//! panic here would therefore mean the reader let a malformed tree
-//! through, not that a caller mis-stepped.
+//! shared sub-tree's index is only checked to be inside the array, as
+//! upstream's: it may land in the middle of a node, where a child byte is
+//! read as a count, so every accessor is total and the walks bound
+//! themselves by depth. A walk that would multiply on such a tree asks
+//! [`WordTree::is_node_start`].
+//!
+//! The reader lays the nodes out one after another, each node's own
+//! sub-trees after it, so the node starts are found by stepping from 0 by
+//! each count plus one.
 
 #![forbid(unsafe_code)]
 
@@ -42,6 +47,9 @@ use crate::spell::SpellIdx;
 pub struct WordTree {
     byts: Box<[u8]>,
     idxs: Box<[SpellIdx]>,
+    /// One bit per entry, set where a node starts; worked out the first
+    /// time a walk asks.
+    node_starts: core::cell::OnceCell<Box<[u64]>>,
 }
 
 impl WordTree {
@@ -49,7 +57,27 @@ impl WordTree {
     /// length, which is what `spell_read_tree` allocates them as.
     pub(crate) fn from_parts(byts: Box<[u8]>, idxs: Box<[SpellIdx]>) -> WordTree {
         debug_assert_eq!(byts.len(), idxs.len());
-        WordTree { byts, idxs }
+        WordTree {
+            byts,
+            idxs,
+            node_starts: core::cell::OnceCell::new(),
+        }
+    }
+
+    /// Whether a node starts at `i`: where a shared sub-tree that was
+    /// written by `:mkspell` points, and a malformed one may not.
+    pub(crate) fn is_node_start(&self, i: usize) -> bool {
+        let bits = self.node_starts.get_or_init(|| {
+            let mut bits = vec![0u64; self.byts.len().div_ceil(64)].into_boxed_slice();
+            let mut at = 0;
+            while at < self.byts.len() {
+                bits[at / 64] |= 1 << (at % 64);
+                at += usize::from(self.byts[at]) + 1;
+            }
+            bits
+        });
+        bits.get(i / 64)
+            .is_some_and(|word| word & (1 << (i % 64)) != 0)
     }
 
     /// Whether the language has this tree at all.

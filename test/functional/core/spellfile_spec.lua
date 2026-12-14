@@ -173,21 +173,25 @@ describe('spellfile', function()
     -- what is bounded (by index and by MAXWLEN depth), so none of them
     -- indexes past the tree or goes round a cycle for good.
     it('loads anywhere else, and the walks over it stay bounded', function()
-      local function walks(dump)
+      local function walks(dump_error)
         fn.spellbadword('acc bcc abc')
         fn.spellsuggest('acx', 5)
-        if dump ~= false then
+        if dump_error then
+          eq(dump_error, t.pcall_err(n.command, 'silent spelldump'))
+          n.command('bwipe!')
+        else
           n.command('silent spelldump | bwipe!')
         end
         eq(2, n.eval('1 + 1'))
         n.command('set nospell')
       end
-      -- Into the middle of a node: its byte 'c' read as a child count. No
-      -- :spelldump: it walks 99 children a level (upstream crashes there).
+      -- Into the middle of a node: its byte 'c' read as a child count would
+      -- make :spelldump walk 99 children a level (upstream crashes there),
+      -- so it stops with an error instead.
       loads(2, function(s)
         return s[1] + 1
       end)
-      walks(false)
+      walks('Vim(spelldump):E759: Format error in spell file')
       -- The root, still being read: a cycle.
       loads(2, function()
         return 0
