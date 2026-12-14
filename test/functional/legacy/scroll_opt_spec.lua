@@ -1283,7 +1283,7 @@ describe('smoothscroll', function()
 
   it('works with very long line', function()
     exec([[
-      edit test/functional/fixtures/bigfile_oneline.txt
+      silent edit test/functional/fixtures/bigfile_oneline.txt
       setlocal smoothscroll number
     ]])
     screen:expect([[
