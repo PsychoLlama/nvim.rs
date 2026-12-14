@@ -1449,7 +1449,17 @@ describe('pty process teardown', function()
     -- the test runner while its detached child is still writing.
     vim.uv.sleep(100)
     feed('<C-C>')
+    -- Nvim: a CTRL-C that arrives while the editor still works through the
+    -- terminal output queued ahead of the exit event is read as a key, and
+    -- the drain then waits for another one: repeat it until the editor
+    -- answers, seconds apart so the keys do not starve the event queue.
+    local session = n.get_session()
+    local again = vim.uv.new_timer()
+    again:start(3000, 3000, function()
+      session:notify('nvim_input', '<C-C>')
+    end)
     assert_alive()
+    again:close()
   end)
 
   it('does not prevent/delay exit. #4798 #4900', function()
