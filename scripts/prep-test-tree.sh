@@ -84,15 +84,17 @@ if [[ -x $build/bin/nvim ]]; then
   fi
 fi
 
-# The C fixture programs (upstream: test/functional/fixtures/CMakeLists.txt),
-# next to the nvim binary under test, where testnvim.lua's testprg() expects
-# them. tty-test and streams-test need libuv from the Nix deps prefix.
+# The C fixture programs (upstream: test/functional/fixtures/CMakeLists.txt)
+# and xxd (upstream: src/xxd/CMakeLists.txt), next to the nvim binary under
+# test, where testnvim.lua's testprg() expects them. tty-test and
+# streams-test need libuv from the Nix deps prefix.
 build_fixtures() {
   local bin_dir fixtures=$root/test/functional/fixtures
   bin_dir=$(dirname "${NVIM_PRG:-$build/bin/nvim}")
   local uv_flags=(-I"$NVIM_DEPS_PREFIX/include" "$NVIM_DEPS_PREFIX/lib/libuv.a" -lpthread -ldl -lrt -lm)
   fixture() {
-    local out=$bin_dir/$1 src=$fixtures/$2
+    local out=$bin_dir/$1 src=$2
+    [[ $src == /* ]] || src=$fixtures/$src
     shift 2
     if [[ ! -x $out || $src -nt $out ]]; then
       echo "compiling test fixture: $(basename "$out")" >&2
@@ -106,6 +108,9 @@ build_fixtures() {
   fixture pwsh-test shell-test.c # fake pwsh for make_filter_cmd() tests
   fixture printargs-test printargs-test.c
   fixture printenv-test printenv-test.c
+  # Upstream's xxd (src/xxd/xxd.c, vendored as tools/xxd/xxd.c), which
+  # upstream builds beside nvim for xxd_spec and installs on Windows only.
+  fixture xxd "$root/tools/xxd/xxd.c"
 }
 
 # Specs that name upstream's source dir, `<repo>/src`, need it to exist

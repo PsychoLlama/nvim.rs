@@ -237,6 +237,10 @@ The externally maintained libraries used by Neovim are:
     with the full notice retained in that file
   - unibilium (ported to Rust as crates/terminfo/src/database.rs): LGPL
     v3 or later
+  - xxd (vendored unchanged as tools/xxd/xxd.c, a separate program built
+    only for the test suite, as upstream's src/xxd/): X11-MIT or GPL-2.0
+    at the user's choice, (c) 1990-1998 by Juergen Weigert, with the
+    notice retained in that file
   - utf8proc (ported to Rust as crates/unicode/src/utf8proc/): MIT
     license, with Unicode-derived data tables under the Unicode, Inc.
     license; both notices are reproduced in licenses/utf8proc-LICENSE.md
