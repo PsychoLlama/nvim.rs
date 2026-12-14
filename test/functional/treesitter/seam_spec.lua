@@ -341,14 +341,13 @@ describe('treesitter parse timeout', function()
     )
   end)
 
-  it('treats an absent timeout argument as zero', function()
-    -- `lua_isnil` is false for a missing argument, so `lua_tointeger` reads 0
-    -- and the parse is cancelled at once (upstream's binding does the same;
-    -- LanguageTree always passes the fifth argument).
+  it('treats an absent timeout argument as none', function()
+    -- `lua_isnil` is false for a missing argument, so `lua_tointeger` reads 0,
+    -- which since 3309b48c83 means no timeout, as nil does.
     eq(
-      0,
+      5000,
       exec_lua(function()
-        return select('#', vim._create_ts_parser('c'):parse(nil, _G.buf, true))
+        return vim._create_ts_parser('c'):parse(nil, _G.buf, true):root():named_child_count()
       end)
     )
   end)
