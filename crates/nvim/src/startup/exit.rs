@@ -252,6 +252,9 @@ pub fn preserve_exit(errmsg: Option<&CStr>) -> ! {
     if !begin_emergency_exit() {
         std::process::exit(2);
     }
+    // Set now, so a stray `exit_event` a breakcheck runs during the
+    // teardown is a no-op rather than a second exit (#39675).
+    EXITING.set(true);
 
     // Whatever the exit interrupted -- a dialog inside a buffer unload,
     // holding a read of the buffer, when the channel goes -- never resumes,
