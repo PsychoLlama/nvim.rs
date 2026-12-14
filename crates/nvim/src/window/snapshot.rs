@@ -24,7 +24,7 @@ use crate::message::msg_ui_flush;
 use crate::r#move::WinValid;
 use crate::option::defs::OptError;
 use crate::optionstr::OptStringRef;
-use crate::popupmenu::pum_ui_flush;
+use crate::popupmenu::pum_pos_ui_flush;
 use crate::pos::equalpos;
 use crate::types::{Handle, Integer, LineNr, OptInt};
 use crate::ui::ui_call_win_hide;
@@ -407,7 +407,7 @@ pub fn win_ui_flush(validate: bool) {
             }
         }
     }
-    pum_ui_flush();
+    pum_pos_ui_flush(false);
     msg_ui_flush();
 }
 

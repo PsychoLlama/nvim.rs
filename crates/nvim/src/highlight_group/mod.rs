@@ -165,7 +165,7 @@ pub(crate) fn highlight_changed() {
         let id = syn_check_group(name.to_bytes());
         assert!(id != 0, "builtin highlight group {hlf} could not be added");
 
-        let mut ns_id = Handle::new(-1);
+        let mut ns_id = Handle::new(0);
         let mut final_id = id;
         syn_ns_get_final_id(&mut ns_id, &mut final_id);
         if hlf == HLF_SNC {

@@ -696,7 +696,7 @@ pub fn pum_redraw() {
         grid.invalidate();
     }
     if ui_has(UI_MULTIGRID) {
-        pum_send_float_pos();
+        pum_pos_ui_flush(true);
     }
 
     let mut grid_row = 0;

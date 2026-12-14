@@ -552,15 +552,17 @@ fn pum_send_float_pos() {
     );
 }
 
-/// Re-send the menu's float position if the compositor moved it since the
-/// last redraw.
-pub fn pum_ui_flush() {
+/// Send the menu's float position: always when `force`d (a redraw of the
+/// menu), otherwise only if the compositor moved it since the last one.
+/// Either way the compositor's pending move has then been told.
+pub fn pum_pos_ui_flush(force: bool) {
     let grid = pum_grid_ref();
-    if ui_has(UI_MULTIGRID)
-        && PUM_IS_DRAWN.get()
-        && !PUM_EXTERNAL.get()
-        && grid.handle() != Handle::NONE
-        && grid.pending_comp_index_update()
+    if force
+        || (ui_has(UI_MULTIGRID)
+            && PUM_IS_DRAWN.get()
+            && !PUM_EXTERNAL.get()
+            && grid.handle() != Handle::NONE
+            && grid.pending_comp_index_update())
     {
         pum_send_float_pos();
         grid.set_pending_comp_index_update(false);

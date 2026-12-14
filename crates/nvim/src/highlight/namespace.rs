@@ -35,8 +35,7 @@ use crate::global_cell::GlobalCell;
 use crate::guard::Depth;
 use crate::highlight::HlAttrFlags;
 use crate::highlight::state::{
-    HIGHLIGHT_ATTR, HL_ATTR_ACTIVE, HlAttrTable, NEED_HIGHLIGHT_CHANGED, NS_HL_ACTIVE, NS_HL_FAST,
-    NS_HL_GLOBAL, NS_HL_WIN,
+    HIGHLIGHT_ATTR, HL_ATTR_ACTIVE, HlAttrTable, NS_HL_ACTIVE, NS_HL_FAST, NS_HL_GLOBAL, NS_HL_WIN,
 };
 use crate::highlight::{ColorItem, ColorKey, HlAttrs, HlEntry};
 use crate::highlight_group::{
@@ -337,7 +336,6 @@ pub fn hl_check_ns() -> bool {
             HL_ATTR_ACTIVE.set(table);
         }
     }
-    NEED_HIGHLIGHT_CHANGED.set(true);
     true
 }
 
@@ -412,17 +410,15 @@ pub fn hl_get_ui_attr(ns_id: c_int, idx: c_int, final_id: c_int, optional: bool)
 pub fn update_window_hl(window: Win, invalid: bool) {
     let ns_id = window.w_ns_hl();
     update_ns_hl(ns_id.get());
-    let hl_def = match window.w_ns_hl_attr() {
-        Some(table) if ns_id == window.w_ns_hl_active() => table,
-        _ => {
-            window.set_w_ns_hl_active(ns_id);
-            let table = NS_HL_ATTR.with(|tables| tables.get(&ns_id).map(|table| table.0));
-            // No namespace table: read the global one.
-            let table = table.unwrap_or(&HIGHLIGHT_ATTR);
-            window.set_w_ns_hl_attr(Some(table));
-            table
-        }
-    };
+    if ns_id != window.w_ns_hl_active() {
+        window.set_w_ns_hl_active(ns_id);
+        // No table of the namespace's own: `None` reads the active one.
+        let table = NS_HL_ATTR.with(|tables| tables.get(&ns_id).map(|table| table.0));
+        window.set_w_ns_hl_attr(table);
+    }
+    let hl_def = window
+        .w_ns_hl_attr()
+        .unwrap_or_else(|| HL_ATTR_ACTIVE.get());
     let hl_def = |hlf: c_int| table_attr(hl_def, hlf);
 
     if !window.w_hl_needs_update() && !invalid {
