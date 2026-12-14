@@ -216,15 +216,19 @@ fn get_buffer_lines(
 fn getbufline(args: &[TypVal], result: &mut TypVal, retlist: bool) {
     let did_emsg_before = DID_EMSG.get();
     let buf = arg_buf_chk(args, 0);
-    let lnum = arg_lnum_buf(args, 1, buf);
-    if DID_EMSG.get() > did_emsg_before {
-        return;
+    // No buffer: the line arguments are not evaluated, so they cannot fail.
+    let (mut lnum, mut end) = (LineNr::ONE, LineNr::ONE);
+    if buf.is_some() {
+        lnum = arg_lnum_buf(args, 1, buf);
+        if DID_EMSG.get() > did_emsg_before {
+            return;
+        }
+        end = if args.len() > 2 {
+            arg_lnum_buf(args, 2, buf)
+        } else {
+            lnum
+        };
     }
-    let end = if args.len() > 2 {
-        arg_lnum_buf(args, 2, buf)
-    } else {
-        lnum
-    };
     get_buffer_lines(buf, lnum, end, retlist, result);
 }
 

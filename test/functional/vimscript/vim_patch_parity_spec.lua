@@ -105,4 +105,10 @@ describe('vim-patch parity', function()
       eval('winrestcmd()')
     )
   end)
+
+  -- 8.2.1888: no buffer, no evaluation of the line arguments.
+  it('getbufline() of a missing buffer ignores its line arguments', function()
+    eq({}, eval('getbufline(-1, [], 2)'))
+    eq('', eval('getbufoneline(-1, [])'))
+  end)
 end)
