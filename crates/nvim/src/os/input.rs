@@ -758,11 +758,23 @@ fn inbuf_poll(ms: c_int, events: InputEvents) -> bool {
         return true;
     }
 
-    if DO_PROFILING.get() == PROF_YES && ms != 0 {
+    if ms == 0 {
+        // A non-blocking poll waits for nobody, so nothing below applies:
+        // it is never interrupted for want of a UI. It may run nested in
+        // an input wait (`getchar(0)` in a `%{F()}` while idle), so the
+        // outer wait's state is restored rather than reset.
+        let prev = POLLING.get();
+        POLLING.set(Polling::Input);
+        eventloop::process_events(None, 0);
+        POLLING.set(prev);
+        return input_ready(events);
+    }
+
+    if DO_PROFILING.get() == PROF_YES {
         prof_input_start();
     }
 
-    let polling = if ms != 0 && !events.is_main_loop() {
+    let polling = if !events.is_main_loop() {
         Polling::Blocking
     } else {
         Polling::Input
@@ -792,7 +804,7 @@ fn inbuf_poll(ms: c_int, events: InputEvents) -> bool {
     });
     POLLING.set(Polling::None);
 
-    if DO_PROFILING.get() == PROF_YES && ms != 0 {
+    if DO_PROFILING.get() == PROF_YES {
         prof_input_end();
     }
 
