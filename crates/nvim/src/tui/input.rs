@@ -38,7 +38,7 @@ use crate::message_fmt::msg_bytes;
 use crate::msgpack_rpc::channel::rpc_send_event;
 use crate::option::vars::{p_ttimeout, p_ttm};
 use crate::os::libc::{STDIN_FILENO, termios};
-use crate::startup::{UI_CLIENT_CHANNEL_ID, os_exit};
+use crate::startup::{EXITING, UI_CLIENT_CHANNEL_ID, os_exit};
 use crate::tui::keys::{KEYMOD_RECOGNIZED, KeyText, modified_utf8, mouse_event, simple_utf8};
 use crate::tui::negotiate::{
     tui_enable_extended_underline, tui_handle_term_mode, tui_query_bg_color, tui_tk_ti_getstr,
@@ -678,7 +678,9 @@ fn handle_primary_device_attr(tui: &mut TUIData, params: &[c_int]) {
     if let Some(callback) = tui.input.callbacks.primary_device_attr.take() {
         callback(tui);
     }
-    if params.is_empty() {
+    // The reply to the DA1 `tui_stop()` sends arrives while the RPC
+    // channel is already closing: the server has no use for it then.
+    if params.is_empty() || EXITING.get() {
         return;
     }
     let mut response = Vec::new();
