@@ -180,8 +180,8 @@ pub fn f_winrestcmd(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
         let numbered = || (1..).zip(windows_in_tab(tp).filter(|wp| wp.has_winnr(tp)));
         for _ in 0..2 {
             for (winnr, wp) in numbered() {
-                emit("", winnr, wp.w_height());
-                emit("vert ", winnr, wp.w_width());
+                emit(":", winnr, wp.w_height());
+                emit("vert :", winnr, wp.w_width());
             }
         }
     }

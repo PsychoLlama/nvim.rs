@@ -93,4 +93,16 @@ describe('vim-patch parity', function()
     end, dir)
     eq({ true, false }, seen)
   end)
+
+  -- 8.2.2245: winrestcmd() puts a colon before each count.
+  it('winrestcmd() puts a colon before each count', function()
+    api.nvim_set_option_value('lines', 20, {})
+    api.nvim_set_option_value('columns', 40, {})
+    exec('split | resize 5')
+    eq(
+      ':1resize 5|vert :1resize 40|:2resize 12|vert :2resize 40|'
+        .. ':1resize 5|vert :1resize 40|:2resize 12|vert :2resize 40|',
+      eval('winrestcmd()')
+    )
+  end)
 end)
