@@ -8,6 +8,7 @@ use crate::eval::typval::{PartialRef, partial_name};
 use crate::guard::Depth;
 use crate::lua::executor::LuaRetMode;
 use crate::memory::ThinCString;
+use crate::types::CopyId;
 use crate::types::{Array, Failed, Object};
 use core::ffi::{CStr, c_int};
 use core::mem::ManuallyDrop;
@@ -116,7 +117,7 @@ impl Callback {
 
     /// Mark what this callback keeps alive for the collector, answering
     /// whether the walk should be given up.
-    pub fn mark(&self, copy_id: c_int) -> bool {
+    pub fn mark(&self, copy_id: CopyId) -> bool {
         // No stacks, as for a root.
         set_ref_in_callback(self, copy_id, None, None)
     }
@@ -316,7 +317,7 @@ pub fn callback_call(
 /// [`set_ref_in_item`](crate::eval::collect::set_ref_in_item)'s.
 pub fn set_ref_in_callback(
     callback: &Callback,
-    copy_id: c_int,
+    copy_id: CopyId,
     ht_stack: Option<&mut DictStack>,
     list_stack: Option<&mut ListStack>,
 ) -> bool {

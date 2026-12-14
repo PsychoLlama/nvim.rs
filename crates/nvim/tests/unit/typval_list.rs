@@ -27,6 +27,7 @@
 
 #![cfg(not(miri))]
 
+use neovim::types::CopyId;
 use std::ffi::{CStr, c_char, c_int};
 use std::ptr;
 
@@ -52,7 +53,12 @@ use crate::support::{check_emsg, cstr};
 ///
 /// # Safety
 /// As [`list_copy`].
-unsafe fn copied(conv: Option<&VimConv>, orig: *mut List, deep: bool, copy_id: c_int) -> *mut List {
+unsafe fn copied(
+    conv: Option<&VimConv>,
+    orig: *mut List,
+    deep: bool,
+    copy_id: CopyId,
+) -> *mut List {
     let Some(held) = (unsafe { ListRef::retained(tv::lbox(orig)) }) else {
         // A NULL list copies to a NULL list.
         return ptr::null_mut();
@@ -1170,9 +1176,22 @@ fn a_copy_id_preserves_sharing() {
             Tv::List(vec![Tv::List(vec![]), Tv::List(vec![])])
         );
 
+        // A copyID past 32 bits (#42231): a walk of its own, not the one
+        // under 2 that a truncated id would share.
+        let wide = copied(None, l, true, 2 + 0x1_0000_0000);
+        assert_ne!(
+            list_first(with.as_mut()).unwrap().li_tv.list(),
+            list_first(wide.as_mut()).unwrap().li_tv.list()
+        );
+        assert_eq!(
+            list_first(wide.as_mut()).unwrap().li_tv.list(),
+            list_last(wide.as_mut()).unwrap().li_tv.list()
+        );
+
         assert_eq!(tv::lrefs(inner), 3);
         drop(ListRef::owning(tv::lbox(without)));
         drop(ListRef::owning(tv::lbox(with)));
+        drop(ListRef::owning(tv::lbox(wide)));
         tv_clear(&mut l_tv);
         tv_clear(&mut inner_tv);
     }

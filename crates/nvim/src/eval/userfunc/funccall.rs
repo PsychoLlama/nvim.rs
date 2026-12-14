@@ -14,6 +14,7 @@
 
 use crate::eval::typval::DI_FLAGS_FIX;
 use crate::eval::typval::DI_FLAGS_RO;
+use crate::types::CopyId;
 use core::cell::{Cell, RefCell};
 use core::ffi::{CStr, c_int};
 use core::ptr;
@@ -487,7 +488,7 @@ fn fc_referenced(frame: &FuncCall) -> bool {
 
 /// Whether nothing in `frame` carries `copy_id`, i.e. nothing in use reaches
 /// it.
-fn can_free_funccal(frame: &FuncCall, copy_id: c_int) -> bool {
+fn can_free_funccal(frame: &FuncCall, copy_id: CopyId) -> bool {
     frame.scopes.a_list.read().lv_copy_id != copy_id
         && frame.scopes.l_vars.read().dv_copy_id != copy_id
         && frame.scopes.a_vars.read().dv_copy_id != copy_id
@@ -496,7 +497,7 @@ fn can_free_funccal(frame: &FuncCall, copy_id: c_int) -> bool {
 
 /// Free every parked funccall the garbage collector did not reach. This is
 /// what finally gives back the reference `create_funccal` took.
-pub fn free_unref_funccal(copy_id: c_int, testing: c_int) -> bool {
+pub fn free_unref_funccal(copy_id: CopyId, testing: c_int) -> bool {
     let did_free = unlink_parked_funccals(Sweep::All, |frame| can_free_funccal(frame, copy_id));
     if did_free {
         // Freeing a funccall may have made more items collectable.
@@ -656,7 +657,7 @@ pub(crate) fn current_func_has_scope() -> bool {
 
 /// Mark the parked funccalls with `copyID + 1`, so that the collector can
 /// tell "reachable from a live value" from "merely parked".
-pub fn set_ref_in_previous_funccal(copy_id: c_int) -> bool {
+pub fn set_ref_in_previous_funccal(copy_id: CopyId) -> bool {
     let mark = copy_id + 1;
     for frame in parked_funccals().into_iter().map(FcId::funccall) {
         frame.copy_id.set(mark);
@@ -672,7 +673,7 @@ pub fn set_ref_in_previous_funccal(copy_id: c_int) -> bool {
 }
 
 /// Mark everything `frame` holds, once per collection.
-fn set_ref_in_funccal(frame: &FuncCall, copy_id: c_int) -> bool {
+fn set_ref_in_funccal(frame: &FuncCall, copy_id: CopyId) -> bool {
     if frame.copy_id.get() == copy_id {
         return false;
     }
@@ -687,7 +688,7 @@ fn set_ref_in_funccal(frame: &FuncCall, copy_id: c_int) -> bool {
 
 /// Mark the arguments of the calls `:defer` recorded in `frame`: they are
 /// held nowhere else once the expression that built them is done.
-fn set_ref_in_defer(frame: &FuncCall, copy_id: c_int) -> bool {
+fn set_ref_in_defer(frame: &FuncCall, copy_id: CopyId) -> bool {
     frame
         .defer
         .borrow()
@@ -698,7 +699,7 @@ fn set_ref_in_defer(frame: &FuncCall, copy_id: c_int) -> bool {
 
 /// Mark every local and argument on the call stack, including the stacks
 /// set aside.
-pub fn set_ref_in_call_stack(copy_id: c_int) -> bool {
+pub fn set_ref_in_call_stack(copy_id: CopyId) -> bool {
     let stacks = ::core::iter::once(current_fc_id()).chain(set_aside_call_stacks());
     stacks
         .flat_map(call_chain)
@@ -706,7 +707,7 @@ pub fn set_ref_in_call_stack(copy_id: c_int) -> bool {
 }
 
 /// Mark everything reachable from a function that is still available by name.
-pub fn set_ref_in_functions(copy_id: c_int) -> bool {
+pub fn set_ref_in_functions(copy_id: CopyId) -> bool {
     for func in all_funcs() {
         if GOT_INT.get() {
             break;
@@ -744,7 +745,7 @@ pub(crate) fn pop_func_args(pushed: usize) {
 }
 
 /// Mark everything reachable from an argument of a call in progress.
-pub fn set_ref_in_func_args(copy_id: c_int) -> bool {
+pub fn set_ref_in_func_args(copy_id: CopyId) -> bool {
     // Marking only reads and calls no function: the borrow may span it.
     FUNCARGS.with(|frames| {
         frames
@@ -756,7 +757,7 @@ pub fn set_ref_in_func_args(copy_id: c_int) -> bool {
 /// Mark every list and dictionary reachable through the function `name`, or
 /// through `func` when the caller already has it. Answers whether marking
 /// failed somehow.
-pub fn set_ref_in_func(name: Option<&[u8]>, func: Option<&Rc<UserFunc>>, copy_id: c_int) -> bool {
+pub fn set_ref_in_func(name: Option<&[u8]>, func: Option<&Rc<UserFunc>>, copy_id: CopyId) -> bool {
     let found;
     let func = match (func, name) {
         (Some(func), _) => func,

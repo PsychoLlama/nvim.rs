@@ -25,6 +25,7 @@ pub mod vars;
 pub mod window;
 
 use crate::global_cell::GlobalCell;
+use crate::types::CopyId;
 // Named here so the expression tree and `list.rs` can reach it by one
 // path; it belongs to `message`.
 pub(crate) use crate::message::E_INVALBLOB;
@@ -112,8 +113,8 @@ impl Parsed {
         answer.map(|()| Parsed::Done)
     }
 }
-pub const COPYID_INC: c_int = 2 as c_int;
-pub const COPYID_MASK: c_int = !(0x1 as c_int);
+pub const COPYID_INC: CopyId = 2;
+pub const COPYID_MASK: CopyId = !0x1;
 pub const FNE_INCL_BR: c_int = 1 as c_int;
 pub const FNE_CHECK_START: c_int = 2 as c_int;
 /// The separator of an autoload name's path: `foo#bar#baz()`.

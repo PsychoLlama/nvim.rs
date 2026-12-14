@@ -16,6 +16,7 @@ use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
 use crate::option::vars::P_QFTF;
 use crate::semsg;
+use crate::types::CopyId;
 use crate::types::{
     LIST_LEN_MAY_KNOW, Refcount, VAR_DICT, VAR_FLOAT, VAR_LIST, VAR_NUMBER, VAR_STRING,
 };
@@ -34,7 +35,7 @@ fn holds_references(tv: &TypVal) -> bool {
 /// reports when it finds a cycle it cannot follow.
 ///
 /// Marking runs no user code, so the stack is borrowed for the walk.
-fn mark_stack(stack: &QfStack, copy_id: c_int) -> bool {
+fn mark_stack(stack: &QfStack, copy_id: CopyId) -> bool {
     let mut aborted = false;
     for list in &stack.lists {
         if aborted {
@@ -73,7 +74,7 @@ fn mark_stack(stack: &QfStack, copy_id: c_int) -> bool {
 
 /// Mark everything the quickfix stack and every location list stack hold,
 /// so that the garbage collector does not free it.
-pub fn set_ref_in_quickfix(copy_id: c_int) -> bool {
+pub fn set_ref_in_quickfix(copy_id: CopyId) -> bool {
     if mark_stack(&Qi::global().read(), copy_id) || P_QFTF.with(|cb| cb.mark(copy_id)) {
         return true;
     }

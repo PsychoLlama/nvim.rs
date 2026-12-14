@@ -16,6 +16,7 @@
 use crate::eval::typval::TV_INITIAL_VALUE;
 use crate::normal::defs::MotionType;
 use crate::option::vars::{P_FP, P_OPFUNC};
+use crate::types::CopyId;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
@@ -96,7 +97,7 @@ pub(crate) fn op_colon(op: &OpArg) {
 }
 
 /// Mark the 'operatorfunc' callback with `copy_id` so the collector keeps it.
-pub fn set_ref_in_opfunc(copy_id: c_int) -> bool {
+pub fn set_ref_in_opfunc(copy_id: CopyId) -> bool {
     P_OPFUNC.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
 }
 

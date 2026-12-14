@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 use crate::guard::Depth;
+use crate::types::CopyId;
 use core::ffi::c_int;
 
 use crate::channel::CHANNELS;
@@ -81,26 +82,26 @@ const EXESTACK_GROWSIZE: usize = 50;
 
 /// The next mark. Two apart, so `set_ref_in_previous_funccal` can use the
 /// odd value in between.
-pub(crate) fn get_copy_id() -> c_int {
-    static CURRENT_COPY_ID: GlobalCell<c_int> = GlobalCell::new(0);
+pub(crate) fn get_copy_id() -> CopyId {
+    static CURRENT_COPY_ID: GlobalCell<CopyId> = GlobalCell::new(0);
     CURRENT_COPY_ID.set(CURRENT_COPY_ID.get() + COPYID_INC);
     CURRENT_COPY_ID.get()
 }
 
 /// Mark one root's variable, with neither stack: the collector recurses
 /// into whatever it holds rather than deferring it to a caller's loop.
-pub(crate) fn mark_root(tv: &TypVal, copy_id: c_int) -> bool {
+pub(crate) fn mark_root(tv: &TypVal, copy_id: CopyId) -> bool {
     set_ref_in_item(tv, copy_id, None, None)
 }
 
 /// Mark one callback, with neither stack.
-fn mark_cb(cb: &Callback, copy_id: c_int) -> bool {
+fn mark_cb(cb: &Callback, copy_id: CopyId) -> bool {
     set_ref_in_callback(cb, copy_id, None, None)
 }
 
 /// Mark what a callback *reader* keeps alive, with neither stack: its
 /// callback, and the `self` dictionary it would be called with.
-fn mark_reader(reader: &CallbackReader, copy_id: c_int) -> bool {
+fn mark_reader(reader: &CallbackReader, copy_id: CopyId) -> bool {
     if mark_cb(&reader.cb, copy_id) {
         return true;
     }
@@ -249,10 +250,10 @@ fn trim_exestack() {
 /// dictionary's contents may hold the last reference to another one, so
 /// nothing may be *unlinked* until every unreachable value has been
 /// emptied.
-pub(crate) fn free_unref_items(copy_id: c_int) -> c_int {
+pub(crate) fn free_unref_items(copy_id: CopyId) -> c_int {
     /// Is this mark stale? The low bit is the previous-funccal flag and
     /// is not part of the comparison.
-    fn stale(mark: c_int, copy_id: c_int) -> bool {
+    fn stale(mark: CopyId, copy_id: CopyId) -> bool {
         mark & COPYID_MASK != copy_id & COPYID_MASK
     }
 
@@ -341,7 +342,7 @@ fn markable(tv: &TypVal) -> Option<TypVal> {
 /// The dictionary itself is not marked: its holder does that.
 pub fn set_ref_in_dict_items(
     dict: &DictRef,
-    copy_id: c_int,
+    copy_id: CopyId,
     mut list_stack: Option<&mut ListStack>,
 ) -> bool {
     let mut ht_stack = DictStack::new();
@@ -359,7 +360,7 @@ pub fn set_ref_in_dict_items(
 /// this dictionary -- `g:` holding `g:`.
 fn mark_dict_items(
     dict: &DictRef,
-    copy_id: c_int,
+    copy_id: CopyId,
     ht_stack: &mut DictStack,
     mut list_stack: Option<&mut ListStack>,
 ) -> bool {
@@ -386,7 +387,7 @@ fn mark_dict_items(
 /// `ht_stack` when there is one.
 pub fn set_ref_in_list_items(
     list: &ListRef,
-    copy_id: c_int,
+    copy_id: CopyId,
     mut ht_stack: Option<&mut DictStack>,
 ) -> bool {
     let mut list_stack = ListStack::new();
@@ -401,7 +402,7 @@ pub fn set_ref_in_list_items(
 /// reason [`mark_dict_items`] gives.
 fn mark_list_items(
     list: &ListRef,
-    copy_id: c_int,
+    copy_id: CopyId,
     mut ht_stack: Option<&mut DictStack>,
     list_stack: &mut ListStack,
 ) -> bool {
@@ -428,7 +429,7 @@ fn mark_list_items(
 /// pushing the dictionary for the caller's loop to drain.
 pub(crate) fn set_ref_in_item_dict(
     dd: &DictRef,
-    copy_id: c_int,
+    copy_id: CopyId,
     ht_stack: Option<&mut DictStack>,
     mut list_stack: Option<&mut ListStack>,
 ) -> bool {
@@ -461,7 +462,7 @@ pub(crate) fn set_ref_in_item_dict(
 /// Mark a list. With no `list_stack` it recurses; with one it defers.
 pub(crate) fn set_ref_in_item_list(
     ll: &ListRef,
-    copy_id: c_int,
+    copy_id: CopyId,
     ht_stack: Option<&mut DictStack>,
     list_stack: Option<&mut ListStack>,
 ) -> bool {
@@ -480,7 +481,7 @@ pub(crate) fn set_ref_in_item_list(
 /// arguments.
 pub(crate) fn set_ref_in_item_partial(
     pt: &PartialRef,
-    copy_id: c_int,
+    copy_id: CopyId,
     mut ht_stack: Option<&mut DictStack>,
     mut list_stack: Option<&mut ListStack>,
 ) -> bool {
@@ -520,7 +521,7 @@ pub(crate) fn set_ref_in_item_partial(
 /// value it can only see.
 pub fn set_ref_in_item(
     tv: &TypVal,
-    copy_id: c_int,
+    copy_id: CopyId,
     ht_stack: Option<&mut DictStack>,
     list_stack: Option<&mut ListStack>,
 ) -> bool {

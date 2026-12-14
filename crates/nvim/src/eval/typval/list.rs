@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::types::CopyId;
 
 /// The items of `l` as a slice; a NULL list is empty.
 #[inline(always)]
@@ -81,14 +82,14 @@ impl List {
 
     /// The garbage collector's mark on this list.
     #[inline(always)]
-    pub fn copy_id(&self) -> ::core::ffi::c_int {
+    pub fn copy_id(&self) -> CopyId {
         self.lv_copy_id
     }
 
     /// Mark this list with `copy_id`, which the caller reserved from
     /// `get_copyID`.
     #[inline(always)]
-    pub fn set_copy_id(&mut self, copy_id: ::core::ffi::c_int) {
+    pub fn set_copy_id(&mut self, copy_id: CopyId) {
         self.lv_copy_id = copy_id;
     }
 

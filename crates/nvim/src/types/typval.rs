@@ -352,6 +352,12 @@ mod refcount_tests {
     }
 }
 
+/// The garbage collector's mark on a container, from `get_copy_id`. 64
+/// bits wide: a session long-lived enough to collect 2^30 times would
+/// otherwise wrap the counter onto a stale mark, and a container would read
+/// as already visited.
+pub type CopyId = i64;
+
 /// A `Blob`: a byte vector and a lock. Its reference count and borrow word
 /// sit beside it, in the [`Counted`](crate::eval::typval::Counted) a
 /// [`BlobRef`] points at.
@@ -373,7 +379,7 @@ pub struct Dict {
     pub dv_lock: VarLock,
     pub dv_scope: ScopeType,
     /// The garbage collector's mark.
-    pub dv_copy_id: ::core::ffi::c_int,
+    pub dv_copy_id: CopyId,
     pub dv_hashtab: DictTab,
     pub watchers: Vec<::std::rc::Rc<DictWatcher>>,
     pub lua_table_ref: LuaRef,
@@ -412,7 +418,7 @@ pub struct FuncCall {
     pub(crate) id: FcId,
     /// How many closures captured this call's scope.
     pub(crate) refcount: ::core::cell::Cell<::core::ffi::c_int>,
-    pub(crate) copy_id: ::core::cell::Cell<::core::ffi::c_int>,
+    pub(crate) copy_id: ::core::cell::Cell<CopyId>,
     /// The functions defined as closures over this call. A slot is emptied
     /// when its function lets go of the scope.
     pub(crate) ufuncs: ::core::cell::RefCell<Vec<::std::rc::Weak<UserFunc>>>,
@@ -468,7 +474,7 @@ pub struct List {
     /// The `:for` cursors on this list, each named by its `id`.
     pub lv_watch: Vec<ListWatch>,
     /// The garbage collector's mark.
-    pub lv_copy_id: ::core::ffi::c_int,
+    pub lv_copy_id: CopyId,
     pub lv_lock: VarLock,
     pub lua_table_ref: LuaRef,
 }
@@ -522,7 +528,7 @@ impl ListWatch {
 /// handle ([`PartialRef::get_mut`]).
 #[derive(Debug)]
 pub struct Partial {
-    pub pt_copy_id: ::core::cell::Cell<::core::ffi::c_int>,
+    pub pt_copy_id: ::core::cell::Cell<CopyId>,
     /// The function's name, holding a reference to it by name. `None` when
     /// `pt_func` is the function instead.
     pub pt_name: Option<ThinCString>,

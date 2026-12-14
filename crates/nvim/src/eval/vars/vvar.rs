@@ -26,6 +26,7 @@ use crate::eval::typval::PartialRef;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
+use crate::types::CopyId;
 use core::ffi::{CStr, c_int};
 use core::mem;
 
@@ -806,7 +807,7 @@ static SAVED_V_EVENTS: GlobalCell<Vec<DictRef>> = GlobalCell::new(Vec::new());
 
 /// Mark the `v:event` contents saved for nested autocommands, for the
 /// garbage collector. Answers true when marking failed.
-pub(crate) fn set_ref_in_saved_v_event(copy_id: c_int) -> bool {
+pub(crate) fn set_ref_in_saved_v_event(copy_id: CopyId) -> bool {
     // Handles of their own: marking takes borrows of the dictionaries.
     let saved = SAVED_V_EVENTS.with(Clone::clone);
     saved

@@ -10,6 +10,7 @@
 use super::*;
 use crate::deref::deref_to_field;
 use crate::option::vars::{CbOpt, P_CFU, P_OFU, P_TSRFU};
+use crate::types::CopyId;
 
 use crate::eval::typval::{DictRef, ListRef};
 use crate::guard::Lock;
@@ -81,7 +82,7 @@ impl CptCallbacks {
 
     /// Mark what the cache references with `copy_id`. Answers whether to
     /// abort.
-    pub(crate) fn set_ref(self, copy_id: c_int) -> bool {
+    pub(crate) fn set_ref(self, copy_id: CopyId) -> bool {
         CPT_CB.with_mut(|slots| {
             // No containing list or dict to mark.
             let mark = |slot: &mut Callback| set_ref_in_callback(slot, copy_id, None, None);
@@ -331,14 +332,14 @@ pub fn set_cpt_callbacks(local: bool, global: bool) -> Result<(), Failed> {
 
 /// Mark `copy_id` references in `buffer`'s `F{func}` `'complete'` callbacks
 /// so they are not garbage collected.
-pub fn mark_cpt_callbacks(buffer: Buf, copy_id: c_int) -> bool {
+pub fn mark_cpt_callbacks(buffer: Buf, copy_id: CopyId) -> bool {
     let mark = |slot: &Callback| set_ref_in_callback(slot, copy_id, None, None);
     buffer.read().b_p_cpt_cb.iter().any(mark)
 }
 
 /// Mark the global `'completefunc'`, `'omnifunc'` and `'thesaurusfunc'`
 /// callbacks with `copy_id` so they are not garbage collected.
-pub fn set_ref_in_insexpand_funcs(copy_id: c_int) -> bool {
+pub fn set_ref_in_insexpand_funcs(copy_id: CopyId) -> bool {
     let mark = |option: CbOpt| option.with(|cb| set_ref_in_callback(cb, copy_id, None, None));
     let mut abort = mark(P_CFU);
     abort = abort || mark(P_OFU);

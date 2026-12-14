@@ -22,8 +22,7 @@ use neovim::guard::{SANDBOX, Suppress};
 use neovim::mbyte::CONV_NONE_INIT;
 use neovim::mbyte::VimConv;
 use neovim::memory::{ThinCString, xfree, xmalloc, xstrdup};
-use neovim::types::{Callback, Dict, Failed, TypVal, VarLock};
-use std::ffi::c_int;
+use neovim::types::{Callback, CopyId, Dict, Failed, TypVal, VarLock};
 
 use crate::support::alloc::{self, AllocLog};
 use crate::support::tv::{self, Cb, Payload, Pt, Tv};
@@ -40,7 +39,7 @@ unsafe fn dict_copied(
     conv: *const VimConv,
     orig: *mut Dict,
     deep: bool,
-    copy_id: c_int,
+    copy_id: CopyId,
 ) -> *mut Dict {
     // A view of the case's dict that takes no reference.
     let orig = ManuallyDrop::new(unsafe { DictRef::owning(tv::dbox(orig)) });

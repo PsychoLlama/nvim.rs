@@ -12,6 +12,7 @@ use crate::eval::{VARNUMBER_MAX, VARNUMBER_MIN};
 use crate::memory::ThinCString;
 use crate::narrow::len_as_integer;
 use crate::os::env::{ENV_STARTREASON, env_exists, env_unset, getenv_owned};
+use crate::types::CopyId;
 use core::ffi::CStr;
 use core::ffi::c_int;
 
@@ -145,17 +146,17 @@ pub(crate) fn is_compat_name(name: &[u8]) -> bool {
 }
 
 /// Mark everything `g:` reaches as live, for the garbage collector.
-pub fn garbage_collect_globvars(copy_id: c_int) -> c_int {
+pub fn garbage_collect_globvars(copy_id: CopyId) -> c_int {
     c_int::from(set_ref_in_dict_items(&globvar_dict(), copy_id, None))
 }
 
 /// [`garbage_collect_globvars`] for `v:`.
-pub fn garbage_collect_vimvars(copy_id: c_int) -> bool {
+pub fn garbage_collect_vimvars(copy_id: CopyId) -> bool {
     set_ref_in_dict_items(&vimvar_dict(), copy_id, None)
 }
 
 /// [`garbage_collect_globvars`] for every script's `s:`.
-pub fn garbage_collect_scriptvars(copy_id: c_int) -> bool {
+pub fn garbage_collect_scriptvars(copy_id: CopyId) -> bool {
     let mut abort = false;
     for i in 1..=script_count() {
         if let Some(dict) = script_scope_dict(i) {

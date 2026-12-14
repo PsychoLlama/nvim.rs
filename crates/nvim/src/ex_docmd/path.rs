@@ -22,6 +22,7 @@ use crate::path::pathcmp;
 use crate::semsg;
 use crate::smsg;
 use crate::types::CmdIdx;
+use crate::types::CopyId;
 use crate::window::{
     DirOwner, has_own_dir, own_dir, prev_dir_of, set_own_dir, set_prev_dir, update_cwd,
 };
@@ -145,7 +146,7 @@ pub(crate) fn findfunc_find_file(findarg: &[u8], count: c_int) -> Option<ThinCSt
 
 /// Mark what the global 'findfunc' callback holds, for the garbage
 /// collector.
-pub fn set_ref_in_findfunc(copy_id: c_int) -> bool {
+pub fn set_ref_in_findfunc(copy_id: CopyId) -> bool {
     P_FFU.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
 }
 

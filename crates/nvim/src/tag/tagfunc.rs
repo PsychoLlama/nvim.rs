@@ -11,6 +11,7 @@ use super::*;
 use crate::eval::typval::{CallFrame, TV_INITIAL_VALUE};
 use crate::option::vars::P_TFU;
 use crate::regexp::skip_regexp_at;
+use crate::types::CopyId;
 use crate::types::TypVal;
 use crate::types::{SPECIAL_VAR_NULL, VAR_DICT, VAR_LIST, VarLock};
 use crate::winlayer::{Buf, Win};
@@ -26,7 +27,7 @@ pub(crate) static TAGFUNC_RUNNING: GlobalCell<bool> = GlobalCell::new(false);
 const E_INVALID_RETURN: &CStr = c"E987: Invalid return value from tagfunc";
 
 /// Mark the global `'tagfunc'` callback so the collector keeps it.
-pub fn set_ref_in_tagfunc(copy_id: c_int) -> bool {
+pub fn set_ref_in_tagfunc(copy_id: CopyId) -> bool {
     P_TFU.with(|cb| set_ref_in_callback(cb, copy_id, None, None))
 }
 

@@ -55,14 +55,14 @@ pub use self::pos::{ColNr, LPos, LineNr, Pos};
 pub use self::time::Timestamp;
 pub use self::types::{Float, Handle, NS, OptInt, ProfTime, ScreenAttr, ScreenChar};
 pub use self::typval::{
-    BOOL_VAR_FALSE, BOOL_VAR_TRUE, Blob, BoolVarValue, Callback, Dict, DictWatcher, FuncCall,
-    LIST_LEN_MAY_KNOW, LIST_LEN_SHOULD_KNOW, LIST_LEN_UNKNOWN, List, ListItem, ListLenSpecials,
-    ListWatch, Partial, Refcount, RefcountSize, SPECIAL_VAR_NULL, ScopeType, ScriptCtx, ScriptId,
-    SpecialVarValue, TypVal, UVarNumber, UserFunc, VAR_BLOB, VAR_BOOL, VAR_DEF_SCOPE, VAR_DICT,
-    VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NO_SCOPE, VAR_NUMBER, VAR_PARTIAL, VAR_SCOPE, VAR_SHORT_LEN,
-    VAR_SPECIAL, VAR_STRING, VAR_TYPE_BLOB, VAR_TYPE_BOOL, VAR_TYPE_DICT, VAR_TYPE_FLOAT,
-    VAR_TYPE_FUNC, VAR_TYPE_LIST, VAR_TYPE_NUMBER, VAR_TYPE_SPECIAL, VAR_TYPE_STRING, VAR_UNKNOWN,
-    VarLock, VarNumber, VarType, VarTypeCode,
+    BOOL_VAR_FALSE, BOOL_VAR_TRUE, Blob, BoolVarValue, Callback, CopyId, Dict, DictWatcher,
+    FuncCall, LIST_LEN_MAY_KNOW, LIST_LEN_SHOULD_KNOW, LIST_LEN_UNKNOWN, List, ListItem,
+    ListLenSpecials, ListWatch, Partial, Refcount, RefcountSize, SPECIAL_VAR_NULL, ScopeType,
+    ScriptCtx, ScriptId, SpecialVarValue, TypVal, UVarNumber, UserFunc, VAR_BLOB, VAR_BOOL,
+    VAR_DEF_SCOPE, VAR_DICT, VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NO_SCOPE, VAR_NUMBER, VAR_PARTIAL,
+    VAR_SCOPE, VAR_SHORT_LEN, VAR_SPECIAL, VAR_STRING, VAR_TYPE_BLOB, VAR_TYPE_BOOL, VAR_TYPE_DICT,
+    VAR_TYPE_FLOAT, VAR_TYPE_FUNC, VAR_TYPE_LIST, VAR_TYPE_NUMBER, VAR_TYPE_SPECIAL,
+    VAR_TYPE_STRING, VAR_UNKNOWN, VarLock, VarNumber, VarType, VarTypeCode,
 };
 pub(crate) use self::typval::{FuncBody, FuncProfile};
 pub use self::vim::{CdCause, CdScope, Direction, Failed};
