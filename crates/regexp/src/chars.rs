@@ -240,3 +240,95 @@ pub(crate) fn take_bracketed(text: &[u8], at: &mut usize, delim: u8, joins: impl
     *at = p + len + 4;
     char_at_nul(text, p + 2).get()
 }
+
+crate::flag_set! {
+    /// The `[a-z0-9_]`-shaped pieces a `[]` collection is built from --
+    /// upstream's `CLASS_*`. A collection made only of these adds up to one
+    /// of the `\w`-style classes, and recognising that lets it compile to a
+    /// single state instead of one per member.
+    ///
+    /// The combinations below are the sums that have a name; anything else
+    /// is a collection that has to be compiled member by member.
+    pub(crate) struct CollParts;
+
+    /// A leading `^`.
+    const NOT = 0x80;
+    const AF = 0x40;
+    const AF_UPPER = 0x20;
+    const AZ = 0x10;
+    const AZ_UPPER = 0x8;
+    const O7 = 0x4;
+    const O9 = 0x2;
+    const UNDERSCORE = 0x1;
+
+    const NDIGIT = Self::NOT.bits() | Self::O9.bits();
+    const HEX = Self::O9.bits() | Self::AF.bits() | Self::AF_UPPER.bits();
+    const NHEX = Self::NOT.bits() | Self::HEX.bits();
+    const NOCTAL = Self::NOT.bits() | Self::O7.bits();
+    const WORD = Self::UNDERSCORE.bits()
+        | Self::O9.bits()
+        | Self::AZ.bits()
+        | Self::AZ_UPPER.bits();
+    const NWORD = Self::NOT.bits() | Self::WORD.bits();
+    const HEAD = Self::UNDERSCORE.bits() | Self::AZ.bits() | Self::AZ_UPPER.bits();
+    const NHEAD = Self::NOT.bits() | Self::HEAD.bits();
+    const ALPHA = Self::AZ.bits() | Self::AZ_UPPER.bits();
+    const NALPHA = Self::NOT.bits() | Self::ALPHA.bits();
+    const NAZ = Self::NOT.bits() | Self::AZ.bits();
+    const NUP = Self::NOT.bits() | Self::AZ_UPPER.bits();
+}
+
+/// Read the collection running from `text[start]` up to `text[end]` (its
+/// closing `]`) as a sum of [`CollParts`], so that it can compile to one of
+/// the `\d`/`\x`-style classes; also answers whether it accepts a line break
+/// (a `\n` member). `None` when it is anything but a plain sum of the
+/// recognised ranges -- upstream's `get_char_class_bits()`, which both engines
+/// share.
+pub(crate) fn char_class_bits(text: &[u8], start: usize, end: usize) -> Option<(CollParts, bool)> {
+    let byte = |i: usize| cstr::byte_at(text, i);
+    if byte(end) != b']' {
+        return None;
+    }
+    let mut config = CollParts::NONE;
+    let mut newl = false;
+    let mut p = start;
+    if byte(p) == b'^' {
+        config |= CollParts::NOT;
+        p += 1;
+    }
+    while p < end {
+        if p + 2 < end && byte(p + 1) == b'-' {
+            config |= match (byte(p), byte(p + 2)) {
+                (b'0', b'9') => CollParts::O9,
+                (b'0', b'7') => CollParts::O7,
+                (b'a', b'z') => CollParts::AZ,
+                (b'a', b'f') => CollParts::AF,
+                (b'A', b'Z') => CollParts::AZ_UPPER,
+                (b'A', b'F') => CollParts::AF_UPPER,
+                _ => return None,
+            };
+            p += 3;
+        } else if p + 1 < end && byte(p) == b'\\' && byte(p + 1) == b'n' {
+            newl = true;
+            p += 2;
+        } else if byte(p) == b'_' {
+            config |= CollParts::UNDERSCORE;
+            p += 1;
+        } else if byte(p) == b'\n' {
+            newl = true;
+            p += 1;
+        } else {
+            return None;
+        }
+    }
+    // A range that straddled `end` would have left `p` past it.
+    if p != end {
+        return None;
+    }
+    // U+017F and U+212A fold to ASCII 's' and 'k', which the class opcodes
+    // miss: `[a-z]` and `[A-Z]` stay collections (vim 9.2.1134).
+    if config.has(CollParts::AZ) || config.has(CollParts::AZ_UPPER) {
+        return None;
+    }
+    Some((config, newl))
+}

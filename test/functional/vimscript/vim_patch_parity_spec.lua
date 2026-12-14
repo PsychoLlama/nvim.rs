@@ -150,4 +150,18 @@ describe('vim-patch parity', function()
     eq({ 1 }, eval('extend([1], v:_null_list, 5)'))
     eq({ 1 }, eval('extendnew([1], v:_null_list, 5)'))
   end)
+
+  -- 9.2.1131: the backtracking engine compiles [0-9a-fA-F] and its kin to
+  -- the class nodes, which take a character's composing marks along;
+  -- [a-z] and [a-zA-Z] stay collections (9.2.1134).
+  it('backtracking engine matches spelled-out classes as class atoms', function()
+    exec([[
+      let s = "e\u0301t1\u0300"
+      let g:r = []
+      for p in ['[0-9a-fA-F]', '[0-9]', '[^0-7]', '[a-z]', '[a-zA-Z]']
+        call add(g:r, matchstr(s, '\%#=1' .. p))
+      endfor
+    ]])
+    eq({ 'e\204\129', '1\204\128', 'e\204\129', 'e', 'e' }, eval('g:r'))
+  end)
 end)

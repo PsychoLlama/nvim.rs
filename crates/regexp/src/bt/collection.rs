@@ -18,6 +18,7 @@ use super::equi_class::reg_equi_class;
 use super::op::BtOp;
 use super::piece::coll_get_char;
 use crate::ascii::{ascii_isdigit, ascii_isxdigit};
+use crate::chars::{CollParts, char_class_bits};
 use crate::text::utf_char2len;
 use crate::{
     CharClass, CompileError, Compiled, ESC, HASNL, HASWIDTH, MAGIC_OFF, REGEXP_ABBR,
@@ -47,6 +48,20 @@ pub(crate) fn collection(
             return Err(CompileError::MissingBracket(spelled));
         }
         return Ok(Collection::Literal);
+    }
+
+    // A collection that spells out one of the `\d`/`\x`-style classes
+    // compiles to that class's node. Not under `\_[`, whose line-break
+    // variant is not worth the bother.
+    if !crosses_lines {
+        let end = skip_anyof(rc.text, rc.cursor, rc.cpo_lit, rc.joins());
+        if let Some(class) = bt_recognize_char_class(rc.text, rc.cursor, end) {
+            let ret = rc.code.node(class);
+            rc.cursor = end;
+            skipchr(rc);
+            *flagp |= HASWIDTH | SIMPLE;
+            return Ok(Collection::Node(ret));
+        }
     }
 
     let negated = pat_byte(rc, 0) == b'^';
@@ -111,6 +126,33 @@ pub(crate) fn collection(
     skipchr(rc);
     *flagp |= HASWIDTH | SIMPLE;
     Ok(Collection::Node(ret))
+}
+
+/// The class node the collection from `text[start]` to its closing
+/// `text[end]` spells out, if it is one: upstream's
+/// `bt_recognize_char_class()`. A collection that also takes a line break
+/// is left alone, and so are `[a-z]` and `[A-Z]` (see [`char_class_bits`]):
+/// this engine has no case-folding class node for them.
+fn bt_recognize_char_class(text: &[u8], start: usize, end: usize) -> Option<BtOp> {
+    let (config, newl) = char_class_bits(text, start, end)?;
+    if newl {
+        return None;
+    }
+    Some(match config {
+        CollParts::O9 => BtOp::Digit,
+        CollParts::NDIGIT => BtOp::Ndigit,
+        CollParts::HEX => BtOp::Hex,
+        CollParts::NHEX => BtOp::Nhex,
+        CollParts::O7 => BtOp::Octal,
+        CollParts::NOCTAL => BtOp::Noctal,
+        CollParts::WORD => BtOp::Word,
+        CollParts::NWORD => BtOp::Nword,
+        CollParts::HEAD => BtOp::Head,
+        CollParts::NHEAD => BtOp::Nhead,
+        CollParts::ALPHA => BtOp::Alpha,
+        CollParts::NALPHA => BtOp::Nalpha,
+        _ => return None,
+    })
 }
 
 /// Does the collection at the cursor have a closing `]`?
