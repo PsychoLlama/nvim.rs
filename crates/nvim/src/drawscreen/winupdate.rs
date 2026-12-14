@@ -661,10 +661,11 @@ fn plan_visual_area(win: Win, buffer: Buf, rg: &mut Regions) {
 
     // No need to update lines above the top of the window.
     from = from.max(win.w_topline());
-    // If `w_botline` is known, restrict to what is visible.
+    // If `w_botline` is known, restrict to what is visible. `w_botline`
+    // itself may be partially visible or not visible at all.
     if win.w_valid().has(WinValid::BOTLINE) {
-        from = from.min(win.w_botline() - 1);
-        to = to.min(win.w_botline() - 1);
+        from = from.min(win.w_botline());
+        to = to.min(win.w_botline());
     }
 
     // Find the minimal row range covering `from ..= to`. Entries that
