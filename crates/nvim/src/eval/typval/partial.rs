@@ -300,9 +300,10 @@ mod tests {
     }
 
     /// The partial's allocation -- the value and its count -- which every
-    /// bound callable pays.
+    /// bound callable pays. 64 until the copy ID went to 64 bits so a
+    /// long session cannot wrap it (0fda20a18b).
     #[test]
-    fn a_partial_is_sixty_four_bytes() {
-        assert_eq!(::core::mem::size_of::<Counted<Partial>>(), 64);
+    fn a_partial_is_seventy_two_bytes() {
+        assert_eq!(::core::mem::size_of::<Counted<Partial>>(), 72);
     }
 }
