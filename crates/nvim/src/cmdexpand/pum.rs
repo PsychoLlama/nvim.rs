@@ -73,6 +73,9 @@ pub(crate) fn cmdline_pum_create(
         .iter()
         .enumerate()
         .map(|(i, m)| {
+            // C's string ends at the first NUL: a tag match under
+            // 'wildoptions' "tagfile" packs the kind and file after its name.
+            let m = m.as_cstr().to_bytes();
             let extra = extra(i);
             let field =
                 |pick: fn(&MatchExtra) -> &Option<XString>| extra.and_then(|e| pick(e).clone());
