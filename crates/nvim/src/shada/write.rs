@@ -143,11 +143,13 @@ pub(crate) fn shada_write(writer: &mut WriteFile, reader: Option<&mut Source>) -
     }
     find_removable_bufs(&mut writing.removable_bufs);
 
-    let ret = writing.run(reader, kinds);
-    // Whatever is left goes out however the write went; an error here is
-    // the close's to report.
+    let mut ret = writing.run(reader, kinds);
+    // Whatever is left goes out however the write went. A failure to get it
+    // to the file fails the write, so the file is not renamed into place.
     let rest = writing.out.take();
-    let _ = writing.file.write(&rest);
+    if writing.file.write(&rest) < 0 || writing.file.flush().is_err() {
+        ret = WriteStatus::Error;
+    }
     ret
 }
 
@@ -177,7 +179,8 @@ fn init_histories(wms: &mut WriteMergerState) -> [bool; HIST_COUNT] {
 /// The kinds of entry the merging read wants out of the old file. What is
 /// not asked for is copied straight through rather than merged.
 fn wanted_kinds(limits: &Limits, histories: &[bool; HIST_COUNT]) -> ReadKinds {
-    let mut kinds = WANT_ALWAYS | WANT_UNKNOWN;
+    // The header is read to tell a damaged ShaDa file from another file.
+    let mut kinds = want(kind::HEADER) | WANT_ALWAYS | WANT_UNKNOWN;
     if histories.contains(&true) {
         kinds |= want(kind::HISTORY_ENTRY);
     }

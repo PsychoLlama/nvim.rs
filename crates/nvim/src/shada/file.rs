@@ -16,8 +16,7 @@
 use crate::ascii::ascii_isdigit;
 use crate::env::{expand_env_within, home_to_tilde, state_subpath};
 use crate::fileio::buffered::{
-    FILE_CREATE, FILE_CREATE_ONLY, FILE_NO_SYMLINK, FILE_READ_ONLY, FILE_TRUNCATE, FileOpenFlags,
-    ReadFile, WriteFile,
+    FILE_CREATE_ONLY, FILE_NO_SYMLINK, FILE_READ_ONLY, FileOpenFlags, ReadFile, WriteFile,
 };
 use crate::fileio::{modname, rename_file};
 use crate::global_cell::GlobalCell;
@@ -29,10 +28,10 @@ use crate::option::vars::{P_SHADA, P_SHADAFILE, p_fs, p_shada, p_shadafile, p_ve
 use crate::option::{ROOT_UID, split_option_part};
 use crate::os::cshim::gettext;
 use crate::os::fs::{FileInfo, S_IFDIR, S_IFMT};
-use crate::os::fs::{dir_exists, file_info, getperm, link_info, mkdir_recurse, os_remove};
+use crate::os::fs::{file_info, file_mkdir, getperm, link_info, os_remove};
 use crate::os::users::{os_getgid, os_getuid};
 use crate::path::MAXPATHL;
-use crate::path::{concat_fnames, tail_with_sep_index};
+use crate::path::concat_fnames;
 use crate::smsg;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
@@ -45,13 +44,16 @@ use super::unpack::Source;
 use super::write::shada_write;
 use super::{ShadaError, WriteStatus, read_flags};
 
-/// Close a file written to, saying so if that fails: it is the last thing
-/// a write does, so there is nothing left to do about it but say.
-/// `'fsync'` decides whether the bytes are pushed to the platter first.
-fn close_writer(file: WriteFile) {
-    if let Err(error) = file.close(p_fs()) {
+/// Close a file written to, saying so if that fails, and answer whether it
+/// closed: a failed close may have lost the last bytes, so a file that did
+/// not close is not renamed into place. `'fsync'` decides whether the bytes
+/// are pushed to the platter first.
+fn close_writer(file: WriteFile) -> bool {
+    let closed = file.close(p_fs());
+    if let Err(error) = closed {
         ShadaError::Close(error).report();
     }
+    closed.is_ok()
 }
 
 /// The default ShaDa file, worked out once and remembered.
@@ -245,30 +247,15 @@ fn remove_oldest_temp(tempname: &mut [u8]) -> bool {
     os_remove(&name) == 0
 }
 
-/// Open the ShaDa file itself for writing, making the directory it lives in
-/// if it is not there yet.
-fn open_direct_writer(fname: &CStr) -> Result<WriteFile, ShadaError> {
-    // Everything before the file name is the directory.
-    let tail = tail_with_sep_index(fname.to_bytes());
-    if tail != 0 {
-        let dir = CString::new(&fname.to_bytes()[..tail]).expect("a part of a C string");
-        if !dir_exists(&dir)
-            && let Err(failure) = mkdir_recurse(&dir, 0o700)
-        {
-            let failed = failure.dir.as_deref().map(ThinCString::from_cstr);
-            return Err(ShadaError::CreateDir(Box::new((failed, failure.why))));
-        }
-    }
-
-    WriteFile::open(fname, FILE_CREATE | FILE_TRUNCATE, 0o600)
-        .map_err(|error| ShadaError::OpenForWriting(ThinCString::from_cstr(fname), error))
-}
-
 /// Write the ShaDa file.
 ///
 /// `nomerge` writes this session's state alone; otherwise the existing file
 /// is read and merged in first. Falling back to `nomerge` is normal — it is
 /// what happens when there is no file yet.
+///
+/// The file is always built in a temporary file next to it, flushed (and
+/// synced, per 'fsync'), then renamed over it, so a crash cannot leave it
+/// half written.
 ///
 /// `None` is "the file 'shada' names". What goes wrong is said here; a
 /// problem with the old file is said and the write goes on regardless.
@@ -282,48 +269,49 @@ pub fn shada_write_file(file: Option<&CStr>, nomerge: bool) {
 fn write_file(file: Option<&CStr>, nomerge: bool) -> Result<(), ShadaError> {
     let fname = shada_filename(file).ok_or(ShadaError::Off)?;
 
-    // The merge half: open the old file, then a temporary next to it.
-    let mut merge: Option<(Source, WriteFile, CString)> = None;
+    // The old file, to merge.
+    let mut reader: Option<Source> = None;
     if !nomerge {
         match ReadFile::open(&fname, FILE_READ_ONLY) {
-            Err(error) => {
-                if error != UV_ENOENT {
-                    // Something other than "no file yet" — say so, but still
-                    // try to write: that may work regardless.
-                    ShadaError::OpenForMerging(ThinCString::from_cstr(&fname), error).report();
-                }
+            Ok(file) => reader = Some(Source::File(file)),
+            // Something other than "no file yet" — say so, but still try to
+            // write: that may work regardless.
+            Err(error) if error != UV_ENOENT => {
+                ShadaError::OpenForMerging(ThinCString::from_cstr(&fname), error).report();
             }
-            Ok(reader) => {
-                // The old file's permissions, less the setuid bit and with
-                // read and write for its owner, so that the result is always
-                // readable by whoever wrote it. If the file went away between
-                // the open and here, start from u=rw.
-                let perm = getperm(&fname);
-                let perm = if perm >= 0 {
-                    (perm & 0o777) | 0o600
-                } else {
-                    0o600
-                };
-                let source = Source::File(reader);
-                match open_temp_writer(&fname, perm) {
-                    Ok((writer, tempname)) => merge = Some((source, writer, tempname)),
-                    Err(err) => {
-                        // Said before the old file is closed, which may say
-                        // something too.
-                        err.report();
-                        source.close();
-                        return Ok(());
-                    }
-                }
-            }
+            Err(_) => {}
         }
     }
 
-    let (mut writer, reader) = match merge {
-        Some((source, writer, tempname)) => (writer, Some((source, tempname))),
-        // No merge: the file itself is what gets written.
-        None => (open_direct_writer(&fname)?, None),
+    // The old file's permissions, less the setuid bit and with read and
+    // write for its owner, so that the result is always readable by whoever
+    // wrote it. No file: u=rw.
+    let perm = getperm(&fname);
+    let perm = if perm >= 0 {
+        (perm & 0o777) | 0o600
+    } else {
+        0o600
     };
+    // `file_mkdir` says what went wrong itself.
+    let opened = match file_mkdir(&fname, 0o700) {
+        Ok(()) => open_temp_writer(&fname, perm).map(Some),
+        Err(_) => Ok(None),
+    };
+    let (writer, tempname) = match opened {
+        Ok(Some(opened)) => opened,
+        failed => {
+            // Said before the old file is closed, which may say something
+            // too.
+            if let Err(err) = failed {
+                err.report();
+            }
+            if let Some(source) = reader {
+                source.close();
+            }
+            return Ok(());
+        }
+    };
+    let mut writer = Some(writer);
 
     if p_verbose() > 1 {
         verbose_enter();
@@ -332,72 +320,78 @@ fn write_file(file: Option<&CStr>, nomerge: bool) -> Result<(), ShadaError> {
         verbose_leave();
     }
 
-    match reader {
-        None => {
-            let sw_ret = shada_write(&mut writer, None);
-            debug_assert!(
-                sw_ret != WriteStatus::IgnError,
-                "shada: an ignorable error reached the top of the write"
-            );
-        }
-        Some((mut source, tempname)) => {
-            let sw_ret = shada_write(&mut writer, Some(&mut source));
-            debug_assert!(
-                sw_ret != WriteStatus::IgnError,
-                "shada: an ignorable error reached the top of the write"
-            );
-            source.close();
-            if let Err(err) = replace_original(&writer, &fname, &tempname, sw_ret) {
-                // Why it was not replaced, then where it is.
-                err.report();
-                ShadaError::TempLeft(ShadaError::names(&tempname, &fname)).report();
-            }
-        }
+    let sw_ret = shada_write(writer.as_mut().expect("just opened"), reader.as_mut());
+    debug_assert!(
+        sw_ret != WriteStatus::IgnError,
+        "shada: an ignorable error reached the top of the write"
+    );
+    if let Some(source) = reader {
+        source.close();
     }
-    close_writer(writer);
+    if let Err(err) = replace_original(&mut writer, &fname, &tempname, sw_ret) {
+        // Why it was not replaced (unless the close said it), then where
+        // it is.
+        if let Some(err) = err {
+            err.report();
+        }
+        ShadaError::TempLeft(ShadaError::names(&tempname, &fname)).report();
+    }
+    if let Some(writer) = writer {
+        close_writer(writer);
+    }
     Ok(())
 }
 
-/// Move the finished temporary file over the real one, or answer why it
-/// was not; the temporary file is then still there, which the caller says.
+/// Close the finished temporary file and move it over the real one, or
+/// answer why it was not; the temporary file is then still there, which the
+/// caller says. `None` is a failed close, which [`close_writer`] reported.
 fn replace_original(
-    writer: &WriteFile,
+    writer: &mut Option<WriteFile>,
     fname: &CStr,
     tempname: &CStr,
     sw_ret: WriteStatus,
-) -> Result<(), ShadaError> {
+) -> Result<(), Option<ShadaError>> {
     if sw_ret != WriteStatus::Successful {
         let names = ShadaError::names(tempname, fname);
-        return Err(if sw_ret == WriteStatus::ReadNotShada {
+        return Err(Some(if sw_ret == WriteStatus::ReadNotShada {
             ShadaError::NotRenamedNotShada(names)
         } else {
             ShadaError::NotRenamedErrors(names)
-        });
+        }));
     }
 
-    let Some(old_info) = file_info(fname).filter(writable_by_us) else {
-        return Err(ShadaError::NotWritable(ThinCString::from_cstr(fname)));
-    };
+    let open = writer.as_ref().expect("closed only here");
+    if let Some(old_info) = file_info(fname) {
+        if !writable_by_us(&old_info) {
+            return Err(Some(ShadaError::NotWritable(ThinCString::from_cstr(fname))));
+        }
 
-    // Running as root, the new file is given the old one's owner: it is
-    // not friendly to leave a user with a ShaDa file they cannot read
-    // after a `su root`.
-    if os_getuid() == ROOT_UID
-        && (old_info.stat.st_uid != u64::from(ROOT_UID)
-            || old_info.stat.st_gid != u64::from(os_getgid()))
-    {
-        let (uid, gid) = (old_info.uid(), old_info.gid());
-        let fchown_ret = writer.fchown(uid.unwrap_or(uv_uid_t::MAX), gid.unwrap_or(uv_gid_t::MAX));
-        if fchown_ret != 0 {
-            return Err(ShadaError::Chown(
-                ThinCString::from_cstr(tempname),
-                fchown_ret,
-            ));
+        // Running as root, the new file is given the old one's owner: it is
+        // not friendly to leave a user with a ShaDa file they cannot read
+        // after a `su root`.
+        if os_getuid() == ROOT_UID
+            && (old_info.stat.st_uid != u64::from(ROOT_UID)
+                || old_info.stat.st_gid != u64::from(os_getgid()))
+        {
+            let (uid, gid) = (old_info.uid(), old_info.gid());
+            let fchown_ret =
+                open.fchown(uid.unwrap_or(uv_uid_t::MAX), gid.unwrap_or(uv_gid_t::MAX));
+            if fchown_ret != 0 {
+                return Err(Some(ShadaError::Chown(
+                    ThinCString::from_cstr(tempname),
+                    fchown_ret,
+                )));
+            }
         }
     }
 
+    // Flush (and sync) before the rename, so that a crash cannot leave the
+    // old file partly replaced.
+    if !close_writer(writer.take().expect("closed only here")) {
+        return Err(None);
+    }
     if rename_file(tempname, fname).is_err() {
-        return Err(ShadaError::Rename(ShadaError::names(tempname, fname)));
+        return Err(Some(ShadaError::Rename(ShadaError::names(tempname, fname))));
     }
     os_remove(tempname);
     Ok(())

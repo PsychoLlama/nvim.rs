@@ -419,6 +419,8 @@ pub(crate) fn read_when_writing(
     out: &mut Packer,
 ) -> WriteStatus {
     let mut ret = WriteStatus::Successful;
+    // A good header says the file is ShaDa, damaged or not.
+    let mut has_header = false;
     loop {
         let entry = match source.next_entry(kinds, max_kbyte) {
             Ok(entry) => entry,
@@ -427,7 +429,10 @@ pub(crate) fn read_when_writing(
                 status.report();
                 match status {
                     ReadStatus::Malformed(_) => continue,
-                    // Whatever has been merged so far is still worth writing.
+                    // Damage after a valid header (truncated by a crash,
+                    // say): the file is ShaDa, so keep what was merged so
+                    // far and replace it. Without one it is left alone.
+                    ReadStatus::NotShada(_) if has_header => return ret,
                     ReadStatus::NotShada(_) => return WriteStatus::ReadNotShada,
                     _ => return ret,
                 }
@@ -436,7 +441,8 @@ pub(crate) fn read_when_writing(
 
         match &entry.data {
             ShadaEntryData::Missing => {}
-            ShadaEntryData::Header(_) | ShadaEntryData::BufferList(_) => {
+            ShadaEntryData::Header(_) => has_header = true,
+            ShadaEntryData::BufferList(_) => {
                 unreachable!("shada: entry type {} is never merged", entry.kind())
             }
             ShadaEntryData::Unknown(_) => ret = pack_entry(out, &entry, 0),

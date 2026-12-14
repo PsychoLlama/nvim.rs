@@ -63,8 +63,12 @@ pub(crate) fn parse_known(header: &Header, cursor: &mut Cursor) -> Result<ShadaE
     // been taken.
     let (data, trailing) = match header.kind {
         kind::HEADER => {
-            // The header is written for the benefit of anyone reading the
-            // file by hand; Nvim has never read it back.
+            // Only checked to be well formed, which is what tells a damaged
+            // ShaDa file from another file when writing; its contents are
+            // for anyone reading the file by hand.
+            if cursor.skip() != Parsed::Ok {
+                return Err(Malformed(None));
+            }
             (ShadaEntryData::Header(ApiDict::new()), 0)
         }
         kind::SEARCH_PATTERN => parse_search_pattern(pos, cursor, &mut extra)?,

@@ -70,27 +70,6 @@ pub(crate) enum ShadaError {
         tr!("E138: All {}.tmp.X files exist, cannot write ShaDa file!", msg_cstr(.0.as_cstr()))
     )]
     AllTempsTaken(ThinCString),
-    /// The directory the file lives in could not be made: the directory
-    /// that failed (if known), and libuv's word for why.
-    #[error(
-        "{}",
-        tr!(
-            "E886: Failed to create directory {} for writing ShaDa file: {}",
-            msg_cstr(.0.0.as_ref().map_or(c"[NULL]", ThinCString::as_cstr)),
-            msg_cstr(.0.1)
-        )
-    )]
-    CreateDir(Box<(Option<ThinCString>, &'static CStr)>),
-    /// The file to write would not open.
-    #[error(
-        "{}",
-        tr!(
-            "E886: System error while opening ShaDa file {} for writing: {}",
-            msg_cstr(.0.as_cstr()),
-            msg_cstr(os_strerror(*.1))
-        )
-    )]
-    OpenForWriting(ThinCString, c_int),
     /// The temporary file was left behind: it, and the file it was for.
     #[error(
         "{}",
