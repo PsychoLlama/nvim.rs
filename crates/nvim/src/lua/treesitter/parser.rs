@@ -227,9 +227,11 @@ fn parser_parse(stack: &mut Stack) -> Result<c_int, Raise> {
         }
     };
     let include_bytes = stack.top().index() >= 4 && stack.to_boolean(At::arg(4));
-    // An absent timeout (none, not nil) reads as 0, as upstream's does.
+    // A timeout of 0 is none, like a nil one (3309b48c83); so is an absent
+    // one, which reads as 0 as upstream's does.
     let timeout = (stack.kind(At::arg(5)) != Kind::Nil)
-        .then(|| u64::try_from(stack.to_integer(At::arg(5)).cast_unsigned()).unwrap_or(u64::MAX));
+        .then(|| u64::try_from(stack.to_integer(At::arg(5)).cast_unsigned()).unwrap_or(u64::MAX))
+        .filter(|&ns| ns != 0);
 
     let log = LogScope::begin(stack, At::arg(1));
     // Both userdata are lent out for the parse and given back after it: the

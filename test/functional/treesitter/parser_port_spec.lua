@@ -126,4 +126,17 @@ describe('treesitter parser API', function()
     )
     assert_alive()
   end)
+
+  it('parses a buffer to the end when the timeout is 0', function()
+    eq(
+      true,
+      exec_lua(function()
+        local buf = vim.api.nvim_create_buf(false, true)
+        local text = string.rep('local x = { 1, 2, 3 }\nprint(x)\n', 20000)
+        vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, '\n'))
+        local parser = vim.treesitter.get_parser(buf, 'lua')
+        return parser._parser:parse(nil, buf, true, 0) ~= nil
+      end)
+    )
+  end)
 end)
