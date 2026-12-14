@@ -16,7 +16,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cstr;
-use crate::mbyte::{strcmp_ic_in, strnicmp_in};
+use crate::mbyte::strcmp_ic_in;
 use crate::memory::XString;
 use core::ffi::c_int;
 use std::ffi::CStr;
@@ -162,20 +162,10 @@ pub fn path_fnamecmp(fname1: &[u8], fname2: &[u8]) -> c_int {
     pathcmp(a, b, None)
 }
 
-/// [`path_fnamecmp`] over at most `len` bytes of each.
+/// [`pathcmp`] over at most `len` bytes of `fname1`: one trailing separator
+/// makes no difference, and a separator sorts first.
 pub fn path_fnamencmp(fname1: &[u8], fname2: &[u8], len: usize) -> c_int {
-    let (a, b) = (prefix_of(fname1, len), prefix_of(fname2, len));
-    if p_fic() {
-        strnicmp_in(a, b)
-    } else {
-        a.cmp(b) as c_int
-    }
-}
-
-/// At most `len` bytes of `name`, which ends at its first NUL.
-pub(crate) fn prefix_of(name: &[u8], len: usize) -> &[u8] {
-    let name = cstr::until_nul(name);
-    &name[..len.min(name.len())]
+    pathcmp(fname1, fname2, Some(len))
 }
 
 /// Join `fname1` and `fname2`, with a path separator between them if `sep`

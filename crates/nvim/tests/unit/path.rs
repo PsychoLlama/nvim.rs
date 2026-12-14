@@ -19,7 +19,7 @@ use std::path::Path;
 use neovim::option::vars::P_FIC;
 use neovim::path::{
     BOTH_FILES_MISSING, DIFFERENT_FILES, EQUAL_FILE_NAMES, EQUAL_FILES, ONE_FILE_MISSING,
-    append_path, invocation_path_tail, invocation_program_name, next_component_index,
+    append_path, invocation_path_tail, invocation_program_name, next_component_index, path_cmp,
     path_fix_case, path_fnamecmp, path_fnamencmp, path_full_compare, path_full_dir_name,
     path_guess_exepath, path_is_absolute, path_shorten_fname, path_tail, path_try_shorten_fname,
     path_with_extension, path_with_url, pathcmp, shorten_dir_name, tail_with_sep_index,
@@ -613,6 +613,48 @@ fn comparing_names_sorts_a_separator_first_and_ignores_a_trailing_one() {
     assert_eq!(cmp("\u{e9}", "\u{e9}", -1), 0);
     assert_eq!(cmp("a\u{4e2d}b", "a\u{4e2d}c", -1), -1);
     assert_eq!(cmp("\u{4e2d}/x", "\u{4e2d}-x", -1), -1);
+}
+
+/// `path_cmp` with its case argument given rather than read from
+/// `'fileignorecase'`: upstream's `test/unit/path_spec.lua` cases, plus the
+/// two rules that changed when it replaced `pathcmp` and `path_fnamencmp`
+/// (f0a0182285): case is folded with `utf_fold` (not `mb_toupper`), and
+/// without `ic` the names compare byte for byte.
+#[test]
+fn path_cmp_folds_case_only_when_asked_and_bounds_by_the_first_name() {
+    let _sandbox = Sandbox::globals();
+    #[track_caller]
+    fn cmp(ic: bool, a: &str, b: &str, maxlen: usize) -> c_int {
+        path_cmp(ic, a.as_bytes(), b.as_bytes(), Some(maxlen)).signum()
+    }
+
+    assert_eq!(cmp(false, "foo/bar", "foo/bar", 7), 0);
+    assert_eq!(cmp(false, "foobar", "foo/bar", 7), 1);
+    assert_eq!(cmp(false, "foo/bar", "foobar", 7), -1);
+    assert_ne!(cmp(false, "foo/bar", "foo/baz", 7), 0);
+    assert_eq!(
+        cmp(false, "foo/bar", "foo/baz", 6),
+        0,
+        "maxlen cuts before the difference"
+    );
+    assert_eq!(cmp(false, "foo", "foo/", 4), 0, "one trailing separator");
+    assert_ne!(cmp(false, "/", "//", 2), 0);
+    assert_ne!(cmp(false, "foo", "foo//", 5), 0);
+    assert_ne!(cmp(false, "foo/", "foo//", 5), 0);
+
+    assert_ne!(cmp(false, "Foo", "foo", 9), 0);
+    assert_eq!(cmp(true, "Foo", "foo", 9), 0);
+    // `utf_fold` keeps ß and İ as they are, where `mb_toupper` matched ß
+    // with ẞ.
+    assert_ne!(cmp(true, "fo\u{df}", "fo\u{1e9e}", 9), 0);
+    assert_ne!(cmp(true, "fo\u{130}", "foi", 9), 0);
+    // Folded, '_' (0x5f) sorts before 'a' (0x61); upper-cased it sorted
+    // after 'A' (0x41).
+    assert_eq!(cmp(true, "_b", "a", 9), -1);
+    // Without `ic` composing characters are bytes like any other; with it
+    // they go with their base and are not compared.
+    assert_ne!(cmp(false, "e\u{301}", "e\u{300}", 9), 0);
+    assert_eq!(cmp(true, "e\u{301}", "e\u{300}", 9), 0);
 }
 
 /// `shorten_dir_len` keeps `trim_len` characters of every component but the

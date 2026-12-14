@@ -13,8 +13,6 @@
 
 use crate::cstr;
 use crate::env::expand_env_within;
-use crate::mbyte::CaseMap;
-use crate::mbyte::Codepoint;
 use core::ffi::c_int;
 use std::ffi::CStr;
 
@@ -120,82 +118,87 @@ pub fn same_directory(f1: &CStr, f2: &CStr) -> bool {
     head == head2 && pathcmp(&full, f2.to_bytes(), Some(head)) == 0
 }
 
-/// Which of the two names [`pathcmp`] was still reading when the other ran
-/// out.
-#[derive(PartialEq, Eq, Debug)]
-enum Side {
-    Left,
-    Right,
+/// Compare the file names `p` and `q`, over at most `maxlen` bytes of `p`,
+/// with `'fileignorecase'` deciding case: [`path_cmp`].
+pub fn pathcmp(p: &[u8], q: &[u8], maxlen: Option<usize>) -> c_int {
+    path_cmp(p_fic(), p, q, maxlen)
 }
 
-/// Compare the file names `p` and `q`, over at most `maxlen` bytes of each.
-/// Each ends at its end or its first NUL.
+/// The character at the start of `s` as a path comparison sees it, and how
+/// many bytes it takes: a path separator is `/`, and with `ic` a character
+/// is case-folded and takes its composing characters with it (they are not
+/// compared); otherwise each byte stands for itself. Upstream's
+/// `path_fold_char`. `s` ends at its end, which reads as NUL.
+fn path_fold_char(ic: bool, s: &[u8]) -> (c_int, usize) {
+    let Some(&first) = s.first() else {
+        return (0, 0);
+    };
+    if vim_ispathsep_nocolon(c_int::from(first)) {
+        return (c_int::from(b'/'), 1);
+    }
+    if ic {
+        (char_at(s).fold().get(), cluster_len(s))
+    } else {
+        (c_int::from(first), 1)
+    }
+}
+
+/// Compare the file names `p` and `q` as text, like `strncmp`, over at most
+/// `maxlen` bytes of `p`; each ends at its end or its first NUL. Upstream's
+/// `path_cmp`, which makes no file system calls.
 ///
-/// Answers zero when they name the same thing, which includes one of them
-/// having a trailing separator the other lacks. Otherwise the sign says
-/// which sorts first, and a path separator sorts before anything else — so
-/// `"foo/bar"` comes before `"foo-bar"`, and a name that is a prefix of the
-/// other comes first. `'fileignorecase'` folds case.
-pub fn pathcmp(p: &[u8], q: &[u8], maxlen: Option<usize>) -> c_int {
-    let ignorecase = p_fic();
-    let fold = |c: c_int| {
-        if ignorecase {
-            Codepoint::new(c).to_upper()
-        } else {
-            Codepoint::new(c)
-        }
-    };
-    let limit = maxlen.unwrap_or(usize::MAX);
-    let (left, right) = (prefix_of(p, limit), prefix_of(q, limit));
-
-    // The name that still had bytes left when the other ran out: which one
-    // it is, and how far into it the leftovers start. `None` means neither
-    // ran out -- the comparison reached `maxlen` with both still going.
-    let mut leftover: Option<(Side, &[u8], usize)> = None;
-    let mut at = 0;
-    let mut j = 0;
-    while at < limit && j < limit {
-        // The end of a slice is the name's end. The other name may still
-        // match, if all it has left is a trailing separator.
-        if at >= left.len() {
-            if j >= right.len() {
-                return 0;
-            }
-            leftover = Some((Side::Right, right, j));
+/// - With `ic` characters compare by their case fold, otherwise byte for
+///   byte.
+/// - One trailing separator is ignored: `"foo"` equals `"foo/"`, but not
+///   `"foo//"`.
+/// - A separator sorts before any other character: `"foo/bar"` comes before
+///   `"foobar"`.
+///
+/// Answers zero when they are equal, otherwise a value whose sign says
+/// which sorts first.
+pub fn path_cmp(ic: bool, p: &[u8], q: &[u8], maxlen: Option<usize>) -> c_int {
+    let (p, q) = (cstr::until_nul(p), cstr::until_nul(q));
+    let maxlen = maxlen.unwrap_or(usize::MAX);
+    let (mut at_p, mut at_q) = (0, 0);
+    let (mut c1, mut c2) = (0, 0);
+    let mut len = 0;
+    while len < maxlen {
+        let (step_p, step_q);
+        (c1, step_p) = path_fold_char(ic, &p[at_p..]);
+        (c2, step_q) = path_fold_char(ic, &q[at_q..]);
+        if c1 == 0 || c2 == 0 || c1 != c2 {
             break;
         }
-        if j >= right.len() {
-            leftover = Some((Side::Left, left, at));
-            break;
-        }
-
-        let c1 = char_at(&left[at..]);
-        let c2 = char_at(&right[j..]);
-        if fold(c1.get()) != fold(c2.get()) {
-            if vim_ispathsep(c1.get()) {
-                return -1;
-            }
-            if vim_ispathsep(c2.get()) {
-                return 1;
-            }
-            return fold(c1.get()).get() - fold(c2.get()).get();
-        }
-        at += cluster_len(&left[at..]);
-        j += cluster_len(&right[j..]);
+        at_p += step_p;
+        at_q += step_q;
+        len += step_p;
     }
 
-    let Some((side, name, at)) = leftover else {
-        return 0;
-    };
-
-    // The longer name matches if all it has left is a trailing
-    // separator — but "//" and ":/" are not that.
-    let rest = &name[at..];
-    let after = char_at(&rest[cluster_len(rest)..]);
-    if after == Codepoint::NUL && at > 0 && !after_pathsep(name, at) && char_at(rest) == b'/' {
+    if (c1 == 0 && c2 == 0) || len >= maxlen {
         return 0;
     }
-    if side == Side::Right { -1 } else { 1 }
+    if c1 != 0 && c2 != 0 {
+        if vim_ispathsep(c1) {
+            return -1;
+        }
+        if vim_ispathsep(c2) {
+            return 1;
+        }
+        return c1 - c2;
+    }
+
+    // One name ran out: the other matches with a single trailing separator,
+    // but not "//" or ":/".
+    let (rest_of, at) = if c1 == 0 { (q, at_q) } else { (p, at_p) };
+    let rest = &rest_of[at..];
+    if rest.len() == 1
+        && vim_ispathsep_nocolon(c_int::from(rest[0]))
+        && len > 0
+        && !after_pathsep(rest_of, at)
+    {
+        return 0;
+    }
+    if c1 == 0 { -1 } else { 1 }
 }
 
 pub type FileComparison = ::core::ffi::c_uint;
