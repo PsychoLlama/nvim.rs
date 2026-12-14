@@ -87,6 +87,7 @@ count	callee	no_raw	defs	def
 2	seam_calloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_malloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_realloc	0	1	crates/nvim/src/memory/mod.rs
+2	signal	0	0	
 2	socket_connect	1	1	crates/nvim/src/event/socket/mod.rs
 2	stream_init	0	1	crates/nvim/src/event/stream.rs
 2	ts_node_child_with_descendant	0	0	
@@ -208,7 +209,6 @@ count	callee	no_raw	defs	def
 1	setpwent	0	0	
 1	setsid	0	0	
 1	setxattr	0	0	
-1	signal	0	0	
 1	step	0	0	
 1	strftime	0	0	
 1	strncasecmp	0	1	crates/nvim/src/os/cshim.rs

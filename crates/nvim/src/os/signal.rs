@@ -85,10 +85,22 @@ pub fn signal_init() {
     signal_start();
 }
 
-/// Stop and close every watcher.
+/// Stop and close every watcher, leaving the deadly signals ignored: a
+/// stopped watcher restores the default action, and a SIGHUP after that
+/// (closing a pty sends one beside the EOF) would kill the editor while it
+/// preserves swap files.
 pub fn signal_teardown() {
     signal_stop();
+    signal_ignore_deadly();
     WATCHERS.with(|watchers| watchers.iter().for_each(SignalWatcher::close));
+}
+
+/// Ignore the deadly signals outright, for the rest of the process.
+fn signal_ignore_deadly() {
+    for signum in [libc::SIGHUP, libc::SIGINT, libc::SIGTERM, libc::SIGQUIT] {
+        // SAFETY: `SIG_IGN` installs no handler, so no code runs on delivery.
+        unsafe { libc::signal(signum, libc::SIG_IGN) };
+    }
 }
 
 /// Start delivering every watched signal to [`handle_signal`].
