@@ -20,6 +20,8 @@ use crate::message::msg;
 use crate::narrow::len_as_int;
 use crate::option::defs::ShmFlag;
 use crate::tr;
+use crate::ui::state::{COLUMNS, UI_MESSAGES};
+use crate::ui::ui_has;
 use crate::winlayer::Buf;
 use crate::winlayer::Win;
 
@@ -562,7 +564,16 @@ pub(crate) fn compl_match_curr_select(selected: c_int) -> bool {
 /// left to whatever room the status line leaves.
 pub(crate) fn ins_compl_show_filename() {
     let lead = gettext(c"match in file");
-    let mut space = SC_COL.get() - strsize(lead.to_bytes()) - 2;
+    // ui2 has no use for the 'showcmd' column. A long message is no
+    // trouble there, but cut it anyway: with 'showmode' and 'cmdheight' 1 a
+    // message of more than a line shows in part, and whether one shows at
+    // all should not hang on its length.
+    let width = if ui_has(UI_MESSAGES) {
+        COLUMNS.get()
+    } else {
+        SC_COL.get()
+    };
+    let mut space = width - strsize(lead.to_bytes()) - 2;
     if space <= 0 {
         return;
     }

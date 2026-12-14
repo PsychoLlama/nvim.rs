@@ -469,8 +469,16 @@ pub(crate) fn fit_middle(text: &[u8], force: bool) -> Option<XString> {
         // Use all the columns.
         (ROWS.get() - MSG_ROW.get()) * COLUMNS.get() - 1
     } else {
-        // Use up to the 'showcmd' column.
-        (ROWS.get() - MSG_ROW.get() - 1) * COLUMNS.get() + SC_COL.get() - 1
+        // Use up to the 'showcmd' column. ui2 has no hit-enter prompt to
+        // avoid, but the message still keeps to one line: a long search
+        // pattern that grew the cmdline would collapse it again when the
+        // search count shows, flickering on every hit.
+        let last_row = if ui_has(UI_MESSAGES) {
+            COLUMNS.get()
+        } else {
+            SC_COL.get() - 1
+        };
+        (ROWS.get() - MSG_ROW.get() - 1) * COLUMNS.get() + last_row
     };
     if len <= room || room <= 0 {
         return None;
