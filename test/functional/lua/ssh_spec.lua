@@ -283,6 +283,10 @@ describe('remote-ssh', function()
     local sock, logfile, progress, listed = unpack(n.exec_lua([[
       local logfile = vim.fs.joinpath(vim.fn.stdpath('log'), 'remote-ssh.log')
       os.remove(logfile)
+      -- Nvim.rs (test/DEFLAKES.md): upstream's runner leaves $XDG_CACHE_HOME unset, so the
+      -- ControlPath is the short ~/.cache/nvim/ssh/mux_%C; this harness's cache is below the
+      -- run root, too long for a socket, and multiplexing would be off.
+      vim.env.XDG_CACHE_HOME = vim.env.XDG_RUNTIME_DIR .. '/c'
       local sock, teardown = require('vim.net._ssh').connect('ssh://user@test-server')
       -- `:connect` lists it, e.g. to reattach after `:detach`.
       local listed = vim.list_contains(vim.fn.serverlist({ peer = true }), sock)
@@ -299,7 +303,9 @@ describe('remote-ssh', function()
     }, progress)
     local msg = 'Connect to ssh://user@test-server\n'
       .. '- Installs Nvim (if needed) to ~/.local/share/nvim-remote/\n'
-    local choices = n.exec_lua('return vim.version().prerelease') and '&Yes\n&Update Nvim\n&No'
+    -- Nvim: a release build's nil prerelease arrives over RPC as vim.NIL, which is truthy.
+    local choices = n.exec_lua('return vim.version().prerelease ~= nil')
+        and '&Yes\n&Update Nvim\n&No'
       or '&Yes\n&No'
     eq({ { msg, choices, 1, 'Question' } }, n.exec_lua('return _G.confirm_log'))
     t.matches('Connected to ssh://user@test%-server', t.read_file(logfile))
