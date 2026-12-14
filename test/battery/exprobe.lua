@@ -316,6 +316,11 @@ local function setup(name)
   local prev = api.nvim_get_current_buf()
   pcall(api.nvim_command, 'enew!')
   pcall(api.nvim_command, 'bwipeout! ' .. prev)
+  -- An empty insert, so the "." register is never unset. With nothing
+  -- inserted yet `:put .` fails (E29) after stuffing `<Cmd>put _<CR>i`, and
+  -- since 0.13 those keys run inside the failing API call: Insert mode,
+  -- waiting on stdin for good (upstream's binary alike).
+  pcall(api.nvim_command, 'normal! i\27')
   api.nvim_command('setlocal buftype= modifiable')
   api.nvim_command('set foldmethod=manual shiftwidth=8 noexpandtab nofoldenable')
   api.nvim_command('set nowrap nostartofline whichwrap= selection=inclusive virtualedit=')
