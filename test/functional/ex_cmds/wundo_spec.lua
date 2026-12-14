@@ -166,7 +166,7 @@ describe('the undo file format', function()
       command('bwipe!')
       command('edit ' .. fn.fnameescape(target))
       t.matches(
-        'E825: Corrupted undo file %(entry line numbers%)',
+        'E825: Corrupted undo file %(entry lnum%)',
         t.pcall_err(command, 'rundo ' .. fn.fnameescape(undofile))
       )
       command('silent! undo 0')
@@ -275,7 +275,7 @@ describe('the undo file format', function()
     command('bwipe!')
     command('edit ' .. fn.fnameescape(target))
     t.matches(
-      'E825: Corrupted undo file %(tree shape%)',
+      'E825: Corrupted undo file %(header links%)',
       t.pcall_err(command, 'rundo ' .. fn.fnameescape(undofile))
     )
     command('undo 0')

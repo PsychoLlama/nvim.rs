@@ -80,14 +80,23 @@ describe('Dictionary iteration order', function()
   end)
 end)
 
--- filter()/map()/foreach() lock what they walk, but the callback can
--- `:unlockvar` it and then edit it. Upstream then wrote into (or stepped
--- from) a freed item; here the walk carries on from wherever the edit left
--- it, and an item the callback removed is neither replaced nor removed again.
+-- filter()/map()/foreach()/sort()/uniq()/indexof() fix what they walk for
+-- the whole walk (VarLock::Fixed, as upstream 0.13): `:unlockvar` in the
+-- callback does not reach it, so an edit is refused with E742 and the
+-- container keeps its items. A Blob is not locked: its walk carries on from
+-- wherever the edit left it.
 describe('a callback that unlocks the container being walked', function()
   local exec = n.exec
 
-  it('may empty a List under map()/filter()/foreach()/mapnew()', function()
+  --- Runs `cmd`, which must fail with E742, and checks `var` kept `len` items.
+  local function refused(cmd, var, len)
+    local ok, err = pcall(command, cmd)
+    eq(false, ok, cmd)
+    t.matches('E742: Cannot change value of remove%(%) argument', err)
+    eq(len, eval('len(' .. var .. ')'), cmd)
+  end
+
+  it('cannot empty a List under map()/filter()/foreach()', function()
     exec([[
       func Empty(i, v)
         unlockvar g:l
@@ -97,26 +106,16 @@ describe('a callback that unlocks the container being walked', function()
     ]])
     for _, fn in ipairs({ 'map', 'filter', 'foreach' }) do
       command('let g:l = [1, 2, 3, 4]')
-      command('call ' .. fn .. "(g:l, function('Empty'))")
-      eq({}, eval('g:l'), fn)
+      refused('call ' .. fn .. "(g:l, function('Empty'))", 'g:l', 4)
     end
-    command('let g:l = [1, 2, 3, 4]')
-    eq({ 9 }, eval("mapnew(g:l, function('Empty'))"))
   end)
 
-  it('maps the item where the edit moved it, and skips one it removed', function()
+  it('cannot remove an item from a List under map()/filter()', function()
     exec([[
       func DropFirst(i, v)
         if a:i == 1
           unlockvar g:l
           call remove(g:l, 0)
-        endif
-        return a:v * 10
-      endfunc
-      func PushFront(i, v)
-        if a:i == 0
-          unlockvar g:l
-          call insert(g:l, 0)
         endif
         return a:v * 10
       endfunc
@@ -129,37 +128,31 @@ describe('a callback that unlocks the container being walked', function()
       endfunc
     ]])
     command('let g:l = [1, 2, 3, 4]')
-    eq({ 20, 30, 40 }, eval("map(g:l, function('DropFirst'))"))
+    refused("call map(g:l, function('DropFirst'))", 'g:l', 4)
+    -- filter() still drops the items the callback answered 0 for; the one
+    -- it tried to remove itself stays.
     command('let g:l = [1, 2, 3]')
-    eq({ 0, 10, 20, 30 }, eval("map(g:l, function('PushFront'))"))
-    command('let g:l = [1, 2, 3]')
-    eq({}, eval("filter(g:l, function('DropSelf'))"))
+    local ok, err = pcall(command, "call filter(g:l, function('DropSelf'))")
+    eq(false, ok)
+    t.matches('E742', err)
+    eq(1, eval('count(g:l, 2)'))
   end)
 
-  it('may empty a Dictionary under map()/filter()/foreach()/mapnew()', function()
+  it('cannot empty a Dictionary under map()/filter()/foreach()', function()
     exec([[
       func Empty(k, v)
         unlockvar g:d
         for k in keys(g:d) | call remove(g:d, k) | endfor
         return 0
       endfunc
-      func Refill(k, v)
-        unlockvar g:d
-        for k in keys(g:d) | call remove(g:d, k) | endfor
-        let g:d.zz = 5
-        return 7
-      endfunc
     ]])
     for _, fn in ipairs({ 'map', 'filter', 'foreach' }) do
       command("let g:d = {'a': 1, 'b': 2, 'c': 3}")
-      command('call ' .. fn .. "(g:d, function('Empty'))")
-      eq({}, eval('g:d'), fn)
+      local ok, err = pcall(command, 'call ' .. fn .. "(g:d, function('Empty'))")
+      eq(false, ok, fn)
+      t.matches('E742', err)
+      eq({ 'a', 'b', 'c' }, eval('sort(keys(g:d))'), fn)
     end
-    command("let g:d = {'a': 1, 'b': 2, 'c': 3}")
-    eq(1, eval("len(mapnew(g:d, function('Empty')))"))
-    -- A key added in a slot the walk has yet to reach is visited.
-    command("let g:d = {'a': 1, 'b': 2, 'c': 3}")
-    eq({ zz = 7 }, eval("map(g:d, function('Refill'))"))
   end)
 
   it('may empty a Blob under map()/filter()/mapnew()', function()
@@ -179,12 +172,15 @@ describe('a callback that unlocks the container being walked', function()
     eq('0z09020304', eval("string(mapnew(g:b, function('Empty')))"))
   end)
 
-  it('indexof() and uniq() survive a callback that shortens the list', function()
-    command('let g:b = 0z01020304')
-    eq(-1, eval('indexof(g:b, {i, v -> remove(g:b, 0, -1) is 0})'))
-    command('let g:l = [1, 1, 1, 1]')
-    eq({}, eval('uniq(g:l, {a, b -> len(remove(g:l, 0, -1)) * 0})'))
-  end)
+  it(
+    'indexof() survives a callback that empties a Blob; uniq() refuses one that edits the List',
+    function()
+      command('let g:b = 0z01020304')
+      eq(-1, eval('indexof(g:b, {i, v -> remove(g:b, 0, -1) is 0})'))
+      command('let g:l = [1, 1, 1, 1]')
+      refused('call uniq(g:l, {a, b -> len(remove(g:l, 0, -1)) * 0})', 'g:l', 4)
+    end
+  )
 
   it('matchfuzzy() refuses a callback that edits the list, unlocked or not', function()
     -- The list stays locked for the whole walk (9.2.1362): `unlockvar`

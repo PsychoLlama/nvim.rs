@@ -129,7 +129,12 @@ describe('spellfile', function()
     -- 'c' names, by index, the chain node `ref` (an index into the tree)
     -- instead of a sub-tree of its own. `after` is the byte the reference
     -- hangs under.
+    -- Each tree gets a language of its own: a loaded spell file is kept
+    -- by name, so rewriting the same file would not be read again.
+    local loaded = 0
     local function load(depth, ref, after)
+      loaded = loaded + 1
+      local lang = 'x' .. string.char(96 + loaded)
       local nodes = { '\002ab' }
       local starts = {}
       local at = 3
@@ -143,16 +148,12 @@ describe('spellfile', function()
       nodes[#nodes + 1] = '\001\001' .. be3(ref(starts)) .. (after or 'c')
       at = at + 2
       write_file(
-        testdir .. '/spell/en.utf-8.spl',
+        testdir .. '/spell/' .. lang .. '.utf-8.spl',
         spellheader .. '\255' .. be4(at) .. table.concat(nodes) .. be4(0) .. be4(0),
         true
       )
       api.nvim_set_option_value('runtimepath', testdir, {})
-      api.nvim_set_option_value('spelllang', 'en', {})
-    end
-    local function refused(...)
-      load(...)
-      return pcall_err(n.command, 'set spell')
+      api.nvim_set_option_value('spelllang', lang, {})
     end
     local function loads(...)
       load(...)
@@ -168,46 +169,45 @@ describe('spellfile', function()
       eq('bc', fn.spellbadword('bc')[1])
     end)
 
-    -- Each of these used to load, and the first walk over it indexed past
-    -- the tree (a panic) or round a cycle.
-    it('is refused anywhere else', function()
-      local format = 'Vim%(set%):E759: Format error in spell file'
-      -- Into the middle of a node: its byte 'c' read as a child count.
-      t.matches(
-        format,
-        refused(2, function(s)
-          return s[1] + 1
-        end)
-      )
-      n.command('set nospell')
+    -- Each of these loads, as upstream's do: the walks over the tree are
+    -- what is bounded (by index and by MAXWLEN depth), so none of them
+    -- indexes past the tree or goes round a cycle for good.
+    it('loads anywhere else, and the walks over it stay bounded', function()
+      local function walks(dump)
+        fn.spellbadword('acc bcc abc')
+        fn.spellsuggest('acx', 5)
+        if dump ~= false then
+          n.command('silent spelldump | bwipe!')
+        end
+        eq(2, n.eval('1 + 1'))
+        n.command('set nospell')
+      end
+      -- Into the middle of a node: its byte 'c' read as a child count. No
+      -- :spelldump: it walks 99 children a level (upstream crashes there).
+      loads(2, function(s)
+        return s[1] + 1
+      end)
+      walks(false)
       -- The root, still being read: a cycle.
-      t.matches(
-        format,
-        refused(2, function()
-          return 0
-        end)
-      )
-      n.command('set nospell')
-      -- Under a NUL, which would make it a word end.
-      t.matches(
-        format,
-        refused(2, function(s)
-          return s[2]
-        end, '\000')
-      )
-      n.command('set nospell')
+      loads(2, function()
+        return 0
+      end)
+      walks()
+      -- Under a NUL, which makes it a word end.
+      loads(2, function(s)
+        return s[2]
+      end, '\000')
+      walks()
       -- Hung one level deeper than it was read, the word ending under it
       -- would pass the 254 letters a word may have; one node down it fits.
-      t.matches(
-        format,
-        refused(253, function(s)
-          return s[1]
-        end)
-      )
-      n.command('set nospell')
+      loads(253, function(s)
+        return s[1]
+      end)
+      walks()
       loads(253, function(s)
         return s[2]
       end)
+      walks()
     end)
   end)
 
