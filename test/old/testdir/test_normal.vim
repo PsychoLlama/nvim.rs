@@ -4581,7 +4581,10 @@ func Test_scroll_longline_benchmark()
   call setline(1, ['foo'->repeat(20000)] + [''])
   let start = reltime()
   exe "normal! \<C-F>"
-  call assert_inrange(0, 0.1, reltimefloat(reltime(start)))
+  " Nvim.rs deflake (test/DEFLAKES.md): 1 s, not 0.1 s. The debug build the
+  " suite runs takes 0.03 s alone and 0.24-0.47 s beside a loaded machine; the
+  " regression this guards was a scroll that took seconds.
+  call assert_inrange(0, 1.0, reltimefloat(reltime(start)))
   bwipe!
 endfunc
 

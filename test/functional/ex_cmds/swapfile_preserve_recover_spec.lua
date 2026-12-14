@@ -684,7 +684,11 @@ describe('quitting swapfile dialog on startup stops TUI properly', function()
     feed('Gisometext<esc>')
     poke_eventloop()
     clear() -- Leaves a swap file behind
-    api.nvim_ui_attach(80, 30, {})
+    -- Nvim.rs deflake (test/DEFLAKES.md): tall enough that the E325 dialog
+    -- never pages. It names the swap file (cwd twice over, with `//`) three
+    -- times, so its height grows with the run root, and at a sharded
+    -- worker's root a "-- More --" hid the prompt -- on upstream's binary too.
+    api.nvim_ui_attach(80, 50, {})
   end)
   after_each(function()
     rmdir(swapdir)

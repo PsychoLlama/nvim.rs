@@ -5828,9 +5828,15 @@ describe('API', function()
       end)
 
       it('works with :sleep using milliseconds', function()
+        -- Nvim.rs deflake (test/DEFLAKES.md): `uv.now()` is the loop's cached
+        -- time, stale by however long the runner went without a loop turn;
+        -- and milliseconds, not the 100 seconds a lost "m" would sleep, need
+        -- a bound far from both, since a loaded machine adds wall time.
+        uv.update_time()
         local start = uv.now()
         api.nvim_cmd({ cmd = 'sleep', args = { '100m' } }, {})
-        ok(uv.now() - start <= 300)
+        uv.update_time()
+        ok(uv.now() - start < 10000)
       end)
     end)
 
