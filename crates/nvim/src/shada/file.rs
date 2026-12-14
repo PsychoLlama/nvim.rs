@@ -29,7 +29,7 @@ use crate::option::vars::{P_SHADA, P_SHADAFILE, p_fs, p_shada, p_shadafile, p_ve
 use crate::option::{ROOT_UID, split_option_part};
 use crate::os::cshim::gettext;
 use crate::os::fs::{FileInfo, S_IFDIR, S_IFMT};
-use crate::os::fs::{dir_exists, file_info, getperm, mkdir_recurse, os_remove};
+use crate::os::fs::{dir_exists, file_info, getperm, link_info, mkdir_recurse, os_remove};
 use crate::os::users::{os_getgid, os_getuid};
 use crate::path::MAXPATHL;
 use crate::path::{concat_fnames, tail_with_sep_index};
@@ -195,6 +195,7 @@ fn open_temp_writer(fname: &CStr, perm: c_int) -> Result<(WriteFile, CString), S
         .into_vec();
     tempname.pop(); // the terminator: the name is rebuilt for each try
     let last = tempname.len() - 1;
+    let mut removed_one = false;
 
     loop {
         let name = CString::new(tempname.clone()).expect("shada: a NUL crept in");
@@ -207,10 +208,41 @@ fn open_temp_writer(fname: &CStr, perm: c_int) -> Result<(WriteFile, CString), S
             Err(_) => {}
         }
         if tempname[last] == b'z' {
+            // Every letter is taken: reuse the oldest, once (upstream
+            // 33a812f4fd), so stale files left by a crash cannot block
+            // writes for good.
+            if !removed_one && remove_oldest_temp(&mut tempname) {
+                removed_one = true;
+                continue;
+            }
             return Err(ShadaError::AllTempsTaken(ThinCString::from_cstr(fname)));
         }
         tempname[last] += 1;
     }
+}
+
+/// Delete the oldest of the `.tmp.a` … `.tmp.z` files `tempname` (any of
+/// those names) is one of, and leave `tempname` naming it. Whether one was
+/// removed.
+fn remove_oldest_temp(tempname: &mut [u8]) -> bool {
+    let last = tempname.len() - 1;
+    let mut oldest: Option<(u8, i64)> = None;
+    for letter in b'a'..=b'z' {
+        tempname[last] = letter;
+        let name = CString::new(&*tempname).expect("shada: a NUL crept in");
+        if let Some(info) = link_info(&name) {
+            let mtime = info.stat.st_mtim.tv_sec;
+            if oldest.is_none_or(|(_, old)| mtime < old) {
+                oldest = Some((letter, mtime));
+            }
+        }
+    }
+    let Some((letter, _)) = oldest else {
+        return false;
+    };
+    tempname[last] = letter;
+    let name = CString::new(&*tempname).expect("shada: a NUL crept in");
+    os_remove(&name) == 0
 }
 
 /// Open the ShaDa file itself for writing, making the directory it lives in
