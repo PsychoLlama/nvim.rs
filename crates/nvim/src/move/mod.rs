@@ -52,6 +52,7 @@ pub use self::topline::*;
 
 use crate::cursor::check_cursor_lnum;
 use crate::decoration::{SIGN_WIDTH, decor_conceal_line, win_lines_concealed};
+use crate::drawscreen::state::DOLLAR_VCOL;
 use crate::drawscreen::{
     UPD_INVERTED, UPD_SOME_VALID, UPD_VALID, conceal_cursor_line, number_width, redraw_buf_later,
     redraw_win_line, redrawing, win_cursorline_standout,
@@ -341,13 +342,51 @@ pub fn plines_correct_topline(window: Win, lnum: LineNr, limit_winheight: bool) 
 fn comp_botline(win: Win) {
     win.check_cursor_moved();
     // If `w_cline_row` is valid start there, otherwise at the top line.
+    // The heights the previous redraw remembered in `w_lines` are what
+    // `corrected_plines` would compute while the display is up to date, so
+    // reuse them rather than measure every line on each scroll, as
+    // `curs_rows` does. Only when redrawing, the buffer is unchanged, no "$"
+    // is shown for a change and `w_lines` starts at or above the top line.
+    // With 'smoothscroll' or filler lines a remembered height counts the
+    // skipped rows or the filler too, so not then either.
+    let use_cache = redrawing()
+        && !win.buffer().b_mod_set()
+        && DOLLAR_VCOL.get() == ColNr::NONE
+        && win.w_skipcol() == ColNr::ZERO
+        && !win.may_fill()
+        && win.w_lines_valid() > 0
+        && win.remembered_line(0).wl_lnum <= win.w_topline();
     let (mut lnum, mut done) = if win.w_valid().has(WinValid::CROW) {
         (win.cursor().lnum(), win.w_cline_row())
     } else {
         (win.w_topline(), 0)
     };
+    // The remembered entry for the starting line.
+    let mut i: c_int = 0;
+    if use_cache {
+        while i < win.w_lines_valid() && win.remembered_line(i).wl_lnum < lnum {
+            i += 1;
+        }
+    }
     while lnum <= win.buffer().line_count() {
-        let (n, last, folded) = win.corrected_plines(lnum, true);
+        let mut remembered = None;
+        if use_cache && i < win.w_lines_valid() {
+            let wl = win.remembered_line(i);
+            if wl.wl_lnum < lnum || !wl.wl_valid {
+                // A changed or deleted line: on to the next entry.
+                i += 1;
+                continue;
+            }
+            if wl.wl_lnum == lnum {
+                remembered = Some(wl);
+                i += 1;
+            }
+            // Otherwise hold at the entry: lines were inserted above it.
+        }
+        let (n, last, folded) = match remembered {
+            Some(wl) => (c_int::from(wl.wl_size), wl.wl_lastlnum, wl.wl_folded),
+            None => win.corrected_plines(lnum, true),
+        };
         if lnum <= win.cursor().lnum() && last >= win.cursor().lnum() {
             win.set_w_cline_row(done);
             win.set_w_cline_height(n);
