@@ -807,7 +807,11 @@ pub(crate) fn terminal_notify_theme(buffer: Buf, dark: bool) {
     if !term.read().theme_updates.get() {
         return;
     }
-    let report: &[u8] = if dark { b"\x1b[997;1n" } else { b"\x1b[997;2n" };
+    let report: &[u8] = if dark {
+        b"\x1b[?997;1n"
+    } else {
+        b"\x1b[?997;2n"
+    };
     terminal_send(term, report);
 }
 
