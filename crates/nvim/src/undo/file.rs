@@ -16,6 +16,7 @@
 use crate::extmark::{ExtmarkUndoObject, UndoObjectType};
 use crate::os::libc::{size_t, uintmax_t};
 use crate::path::MAXPATHL;
+use crate::path::vim_ispathsep_nocolon;
 use crate::types::{ColNr, Handle, LineNr, Pos, Timestamp};
 use crate::undo::node::{UndoEntry, UndoHeader, UndoLink, VisualInfo};
 use core::ffi::CStr;
@@ -124,15 +125,13 @@ fn munge_separators(ffname: &[u8]) -> Vec<u8> {
     munged
 }
 
-/// Cuts the trailing path separators off a directory name. A name of one
-/// byte is left alone, so `/` stays the root.
+/// Cuts the trailing path separators off a directory name, keeping its first
+/// byte, so `/` and `//` stay the root.
 fn trim_path_separators(dir_name: &mut Vec<u8>) {
-    if dir_name.len() <= 1 {
-        return;
-    }
-    while dir_name
-        .last()
-        .is_some_and(|&c| vim_ispathsep(c_int::from(c)))
+    while dir_name.len() > 1
+        && dir_name
+            .last()
+            .is_some_and(|&c| vim_ispathsep_nocolon(c_int::from(c)))
     {
         dir_name.pop();
     }
@@ -708,5 +707,11 @@ mod tests {
         let mut root = b"/".to_vec();
         trim_path_separators(&mut root);
         assert_eq!(root, b"/");
+        // A name of separators only keeps one: `//` in 'undodir' is the root.
+        for slashes in [&b"//"[..], b"///"] {
+            let mut root = slashes.to_vec();
+            trim_path_separators(&mut root);
+            assert_eq!(root, b"/");
+        }
     }
 }
