@@ -95,6 +95,8 @@ pub(crate) fn ins_compl_new_leader() {
     ins_compl_insert_text(untyped_part(&compl_leader().to_vec()));
     COMPL_USED_MATCH.set(false);
 
+    let save_w_wrow = Win::current().w_wrow();
+    let save_w_leftcol = Win::current().w_leftcol();
     if COMPL_STARTED.get() {
         ins_compl_set_original_text(&compl_leader().to_vec());
         if is_cpt_func_refresh_always() {
@@ -113,7 +115,7 @@ pub(crate) fn ins_compl_new_leader() {
         } else {
             COMPL_AUTOCOMPLETE.set(false);
         }
-        if ins_complete(Key::CTRL_N, true).is_err() {
+        if ins_complete(Key::CTRL_N, false).is_err() {
             COMPL_CONT_STATUS.set(0);
         }
         COMPL_RESTARTING.set(false);
@@ -124,8 +126,10 @@ pub(crate) fn ins_compl_new_leader() {
     // Show the popup menu with a different set of matches.  With
     // 'autocompletedelay' the menu is already visible here, so it is
     // updated right away rather than the delay armed again, like a zero
-    // delay does.
-    ins_compl_show_pum();
+    // delay does. A restart that was interrupted shows nothing.
+    if !COMPL_INTERRUPTED.get() {
+        show_pum(save_w_wrow, save_w_leftcol.get());
+    }
 
     // Don't let Enter select the original text when there is no popup menu.
     if compl_match_array().is_unset() {
