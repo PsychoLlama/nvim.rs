@@ -229,6 +229,11 @@ pub(crate) struct Cells {
 
     /// The character being placed, as a screen cell.
     pub(super) cell_char: ScreenChar,
+    /// The cells it takes: a character read from the text takes what its
+    /// whole cluster does (upstream's `mb_schar_width`), which is not
+    /// always what the cell alone would say; any other cell is one wide,
+    /// but for a conceal replacement, which takes its own width.
+    pub(super) cell_width: ::core::ffi::c_int,
     /// Its first codepoint, or the character the cell came from.
     pub(super) char_code: ::core::ffi::c_int,
     /// Bytes it took in the buffer.
@@ -373,6 +378,7 @@ impl Cells {
             fold_attr: 0,
 
             cell_char: 0,
+            cell_width: 1,
             char_code: 0,
             char_len: 1,
 
@@ -652,7 +658,7 @@ impl Cells {
                 wlv.char_attr
             };
             put_cell(wlv.off, self.cell_char, attr, wlv.vcol);
-            if schar_cells(self.cell_char) > 1 {
+            if self.cell_width > 1 {
                 // A double-width character needs two screen columns; the
                 // second carries a 0 and the same attribute.
                 wlv.off += 1;
@@ -674,7 +680,7 @@ impl Cells {
         } else if window.wo_cole() > 0 && self.is_concealing && self.cc.reflow {
             self.hide_cell(wlv);
         } else if window.wo_cole() > 0 && self.is_concealing {
-            self.skip_concealed(wlv, schar_cells(self.cell_char) > 1);
+            self.skip_concealed(wlv, self.cell_width > 1);
         } else {
             wlv.skip_cells -= 1;
         }

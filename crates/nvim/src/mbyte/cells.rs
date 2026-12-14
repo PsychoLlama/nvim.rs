@@ -12,6 +12,11 @@
 //! emoji presentation and widens too, which is why the `ptr` spellings look
 //! at the *next* character and `utf_char2cells` cannot.
 //!
+//! A cluster can widen too: a SpacingMark (a Devanagari matra, Thai SARA AM)
+//! or a halfwidth katakana sound mark after a one-cell base gives the
+//! cluster a second cell, though the cursor still treats it as one unit
+//! (`utf8::text::cells_in`).
+//!
 //! `setcellwidths()` overrides the answer for chosen ranges, for terminals
 //! and fonts that disagree with Unicode.
 

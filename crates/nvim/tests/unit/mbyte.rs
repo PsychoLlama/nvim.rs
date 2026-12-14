@@ -629,6 +629,59 @@ fn a_sequence_cut_short_is_measured_past_the_cut() {
     }
 }
 
+/// A spacing mark takes a display cell of its own (upstream 4397aad1d3,
+/// `utf_ptr2cells` in `mbyte_spec.lua`): the cluster stays one unit, but
+/// its width is the base's plus one, at most two.
+#[test]
+fn a_spacing_mark_takes_its_own_cell() {
+    let _editor = editor_lock();
+    let check = |s: &str, want: c_int| {
+        let bytes = s.as_bytes();
+        assert_eq!(c_cells_at(bytes), want, "c_cells_at {s:?}");
+        assert_eq!(cells_at(bytes), want, "cells_at {s:?}");
+        assert_eq!(
+            c_partial_cells_in(bytes, 0, bytes.len()),
+            want,
+            "c_partial_cells_in {s:?}"
+        );
+    };
+    // A spacing mark: SARA AM, a Devanagari matra.
+    check("\u{e33}", 1);
+    check("\u{e17}", 1);
+    check("\u{e17}\u{e33}", 2);
+    check("\u{915}\u{93e}", 2);
+    // The halfwidth katakana sound marks are Grapheme_Extend, matched alone.
+    check("\u{ff76}", 1);
+    check("\u{ff76}\u{ff9e}", 2);
+    check("\u{ff8a}\u{ff9f}", 2);
+    // Non-spacing marks do not widen.
+    check("\u{e17}\u{e48}", 1);
+    check("e\u{301}", 1);
+    // Two cells at most.
+    check("\u{e17}\u{e33}\u{e33}", 2);
+    // Double-width and illegal bytes are left alone.
+    check("\u{6f22}", 2);
+    assert_eq!(c_cells_at(b"\xff"), 4);
+    // An ASCII base is never widened, as upstream's grid cannot promote one.
+    check("a\u{93f}", 1);
+    // The bounded form reads no mark past its size.
+    let bytes = "\u{915}\u{93e}".as_bytes();
+    assert_eq!(c_partial_cells_in(bytes, 0, 3), 1);
+    // A mark past what a cell holds of the cluster does not count.
+    let mut long = String::from("\u{915}");
+    long.extend(std::iter::repeat_n('\u{301}', 13));
+    long.push('\u{93f}');
+    assert_eq!(long.len(), 3 + 26 + 3);
+    assert_eq!(c_cells_at(long.as_bytes()), 1);
+    long.remove(3);
+    assert_eq!(c_cells_at(long.as_bytes()), 2);
+    // Every width walk sees it.
+    assert_eq!(
+        c_string_cells("x\u{915}\u{93f}y\u{ff76}\u{ff9e}".as_bytes()),
+        6
+    );
+}
+
 /// Characters and cells over a whole string, in both the NUL-terminated and
 /// the bounded spelling.
 ///

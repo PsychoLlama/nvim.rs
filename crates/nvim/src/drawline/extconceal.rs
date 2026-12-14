@@ -134,7 +134,7 @@ impl Cells {
     pub(super) fn hide_cell(&mut self, wlv: &mut WinLineVars) {
         wlv.skip_cells -= 1;
         wlv.extconceal_off +=
-            1 + ::core::ffi::c_int::from(schar_cells(self.cell_char) > 1) + wlv.extra_todo.max(0);
+            1 + ::core::ffi::c_int::from(self.cell_width > 1) + wlv.extra_todo.max(0);
         wlv.extra_todo = 0;
         wlv.n_attr = 0;
         self.cc.hidden = true;

@@ -10,13 +10,17 @@
 
 use crate::arabic::arabic_combine;
 use crate::charset::char2cells;
+use crate::grid::schar::MAX_SCHAR_SIZE;
 use crate::mbyte::Codepoint;
-use crate::mbyte::{emoji_widens, prop_is_emojilike, utf_char2cells};
+use crate::mbyte::{
+    GRAPHEME_STATE_INIT, emoji_widens, iscomposing, prop_is_emojilike, utf_char2cells,
+    utf_iscomposing_first,
+};
 use unicode::text::{
     Prefix, Text, VS16, announced, char_at_in, char_info_in, char_len_in, cluster_len_in,
     cut_short, next_cluster_in, promised_len_in, sequence_value_in,
 };
-use unicode::utf8proc::utf8proc_get_property;
+use unicode::utf8proc::{UTF8PROC_BOUNDCLASS_SPACINGMARK, utf8proc_get_property};
 
 /// How many cells the character at `i` occupies. Where the text ends that is
 /// 1: nothing to print still occupies the cell the cursor sits in.
@@ -39,14 +43,69 @@ pub(super) fn cells_in<T: Text>(t: T, i: usize) -> i32 {
     }
     // An ASCII answer from a multibyte lead byte means an overlong sequence,
     // which is displayed the way that ASCII character is.
-    if c < 0x80 {
-        return char2cells(Codepoint::new(c));
-    }
-    let cells = utf_char2cells(Codepoint::new(c));
-    if cells == 1 && emoji_widens(Codepoint::new(c)) && char_at_in(t, i + len).get() == VS16 {
+    let cells = if c < 0x80 {
+        char2cells(Codepoint::new(c))
+    } else {
+        utf_char2cells(Codepoint::new(c))
+    };
+    // Only a cluster can widen a one-cell character, and a cluster needs a
+    // byte at or above 0x80 after the base: plain text never leaves here.
+    if cells == 1 && t.byte(i + len) >= 0x80 && cluster_widens(t, i, len, Codepoint::new(c)) {
         return 2;
     }
     cells
+}
+
+/// Does the cluster whose one-cell base `base` takes the `len` (at least
+/// two) bytes at `i` need a second cell? Upstream's `utf_ClusterInfo_impl`
+/// answers yes for two kinds:
+///
+/// - an emoji-like base followed by VS-16 under 'emoji' (emoji
+///   presentation);
+/// - a cluster holding a SpacingMark, or one of the halfwidth katakana sound
+///   marks U+FF9E/U+FF9F (Grapheme_Extend, not SpacingMark, but just as
+///   wide). Such a mark does not break the cluster (UAX #29 GB9a) but has
+///   advance width of its own (Unicode core spec D55): क + ि, ท + ำ and
+///   ｶ + ﾞ are two cells, though the cursor still treats them as one unit.
+///
+/// A mark past what a `ScreenChar` holds of the cluster (`MAX_SCHAR_SIZE`,
+/// less the terminator and the space a leading composing character is
+/// drawn on) does not count: the grid would not draw it.
+#[inline(never)]
+fn cluster_widens<T: Text>(t: T, i: usize, len: usize, base: Codepoint) -> bool {
+    if emoji_widens(base) && char_at_in(t, i + len).get() == VS16 {
+        return true;
+    }
+    let limit = MAX_SCHAR_SIZE - 1 - usize::from(utf_iscomposing_first(base));
+    let mut state = GRAPHEME_STATE_INIT;
+    let mut prev = base;
+    let mut cluster_len = len;
+    let mut next = i + len;
+    // A text's end, a NUL among them, reads as ASCII.
+    while t.byte(next) >= 0x80 {
+        let next_len = announced(t, next);
+        let code = sequence_value_in(t, next, next_len);
+        // An undecodable byte ends the cluster, as does a character that
+        // does not compose.
+        if code < 0 || !iscomposing(prev, Codepoint::new(code), Some(&mut state)) {
+            return false;
+        }
+        cluster_len += next_len;
+        if is_wide_mark(code) && cluster_len < limit {
+            return true;
+        }
+        prev = Codepoint::new(code);
+        next += next_len;
+    }
+    false
+}
+
+/// A composing character that takes a cell of its own: a SpacingMark, or a
+/// halfwidth katakana voiced/semi-voiced sound mark.
+#[inline(always)]
+fn is_wide_mark(code: i32) -> bool {
+    i32::from(utf8proc_get_property(code).boundclass) == UTF8PROC_BOUNDCLASS_SPACINGMARK
+        || (code & !1) == 0xff9e
 }
 
 /// The total width of the text from `i` to its end: each cluster's cells,
@@ -148,6 +207,11 @@ pub(super) fn partial_cells_in<T: Text>(t: T, at: usize, size: usize) -> i32 {
         && emoji_widens(c)
         && char_at_in(t, next).get() == VS16
     {
+        return 2;
+    }
+    // The spacing marks of the cluster, read no further than the buffer.
+    let bounded = Prefix::new(t, 0, size);
+    if cells == 1 && bounded.byte(next) >= 0x80 && cluster_widens(bounded, at, len, c) {
         return 2;
     }
     cells
