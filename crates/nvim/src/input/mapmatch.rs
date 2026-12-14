@@ -79,6 +79,24 @@ fn char_iter(bytes: &[u8], at: &mut usize, raw: bool) -> Codepoint {
     char_iter_multibyte(bytes, at, c)
 }
 
+/// How many leading bytes of `typed` (through `map`, the 'langmap' byte
+/// table, when given) equal those of `keys` while each typed byte is ASCII
+/// and each LHS byte leads no sequence, and whether the run ended at a
+/// difference rather than at a byte [`char_iter`] has to look at.
+#[inline(always)]
+fn ascii_run(typed: &[u8], keys: &[u8], map: Option<&[u8; 256]>) -> (usize, bool) {
+    for (run, (&typed, &key)) in typed.iter().zip(keys).enumerate() {
+        if typed == 0 || typed >= 0x80 || key >= 0xC0 {
+            return (run, false);
+        }
+        let typed = map.map_or(typed, |map| map[usize::from(typed)]);
+        if typed != key {
+            return (run, true);
+        }
+    }
+    (typed.len().min(keys.len()), false)
+}
+
 /// [`char_iter`] at a byte that leads a multibyte sequence.
 #[cold]
 fn char_iter_multibyte(bytes: &[u8], at: &mut usize, lead: u8) -> Codepoint {
@@ -314,6 +332,95 @@ fn first_key(langmap: bool) -> Option<FirstKey> {
     Some(key)
 }
 
+/// [`ascii_run`] of the typeahead from `tb_at` against `keys`, through
+/// the 'langmap' byte table when `langmap` says it applies.
+#[inline(always)]
+fn ascii_run_from(tb: &[u8], tb_at: usize, keys: &[u8], langmap: bool) -> (usize, bool) {
+    let typed = &tb[tb_at.min(tb.len())..];
+    if langmap {
+        LANGMAP_MAPCHAR.with(|map| ascii_run(typed, keys, Some(map)))
+    } else {
+        ascii_run(typed, keys, None)
+    }
+}
+
+/// How far `tb` (from `tb_at`) and `lhs` (from `key_at`) agree, each in its
+/// own bytes, walking both a character at a time as upstream does: the
+/// typeahead through 'langmap' when `langmap` says it applies (and merging
+/// a pending CTRL would not make another character), the bytes after a
+/// K_SPECIAL as they are. `nomap` is how many raw bytes are still due
+/// (`FirstKey::nolmaplen` for the first key). ASCII stretches go a run at a
+/// time (`ascii_run`).
+fn agreement(
+    tb: &[u8],
+    lhs: &[u8],
+    mut tb_at: usize,
+    mut key_at: usize,
+    mut nomap: c_int,
+    langmap: bool,
+) -> (usize, usize) {
+    let mut modifiers = ModMask::NONE;
+    // Upstream keeps `modifiers == 1` as the marker for "the byte after this
+    // one is the modifier byte", which is not a modifier bit at all (they
+    // start at 0x02); it is a separate flag here.
+    let mut modifier_next = false;
+    let (mut lhs_agreed, mut tb_agreed) = (key_at, tb_at);
+    loop {
+        // ASCII keys against LHS bytes that lead no sequence, outside a
+        // K_SPECIAL triple and with no modifier pending: `char_iter` would
+        // answer every such byte as it is.
+        if nomap == 0 && !modifier_next && modifiers == ModMask::NONE {
+            let (run, differs) = ascii_run_from(tb, tb_at, &lhs[key_at..], langmap);
+            if run > 0 {
+                tb_at += run;
+                key_at += run;
+                (lhs_agreed, tb_agreed) = (key_at, tb_at);
+            }
+            if differs {
+                break;
+            }
+        }
+        // The typeahead byte(s) after a K_SPECIAL are taken as they are, and
+        // so are the LHS's.
+        let raw = nomap > 0;
+        let mut c2 = char_iter(tb, &mut tb_at, raw);
+        if c2.is_nul() {
+            break;
+        }
+        if raw {
+            // A raw read is a byte.
+            let byte = c2.as_byte().unwrap_or(0);
+            if nomap == 2 && byte == KS_MODIFIER {
+                modifier_next = true;
+            } else if nomap == 1 && modifier_next {
+                modifiers = ModMask::from_byte(byte);
+            }
+            nomap -= 1;
+        } else {
+            if c2 == Codepoint::byte(K_SPECIAL) {
+                nomap = 2;
+            } else if langmap
+                && (!modifiers.has(ModMask::CTRL)
+                    || merge_modifiers(Key::from_code(c2), &mut modifiers) == Key::from_code(c2))
+            {
+                // Only apply 'langmap' when merging the modifiers into the key
+                // would not produce another character, so that 'langmap'
+                // behaves the same in different terminals and GUIs. (Only
+                // CTRL merges into anything, and `modifiers` is reset below
+                // whatever the merge left in it.)
+                c2 = langmap_map(c2);
+            }
+            modifiers = ModMask::NONE;
+            modifier_next = false;
+        }
+        if char_iter(lhs, &mut key_at, raw) != c2 {
+            break;
+        }
+        (lhs_agreed, tb_agreed) = (key_at, tb_at);
+    }
+    (lhs_agreed, tb_agreed)
+}
+
 /// Walk the maphash buckets for `first` looking for the longest mapping whose
 /// LHS is a prefix of the typeahead.
 ///
@@ -346,90 +453,67 @@ fn search_maphash(
     // first, as upstream's lists run. The typeahead is lent for the walk,
     // which runs no user code.
     let partial = typeahead().with_valid(|tb, noremaps| {
-        let tb_len = c_int::try_from(tb.len()).expect("the typeahead is shorter than an int");
-        with_maphash_lists(local_state, first.b, |hash, lists| {
+        // Lengths stay `usize` through the walk, which rejects nearly every
+        // candidate: `found` takes the last LHS length and the longest
+        // agreement once it is over, as upstream's `keylen` and `max_mlen`
+        // end up.
+        let mut last_keylen = None;
+        let mut max_agreed = 0;
+        // A first key that is one ASCII byte is compared as that byte: it
+        // is what `char_iter` would answer for an LHS byte equal to it.
+        let first_ascii = (first.len == 1)
+            .then(|| first.c.as_byte())
+            .flatten()
+            .filter(|b| *b < 0x80);
+        let partial = with_maphash_lists(local_state, first.b, |hash, lists| {
             for (table, list) in lists {
                 for (index, mp) in list.iter().enumerate().rev() {
                     let lhs = mp.m_keys.as_bytes();
-                    let keylen = c_int::try_from(lhs.len()).expect("a short LHS");
                     // Only consider an entry whose first character matches
                     // and that is for the current state. Skip `:lmap`
                     // mappings when keys were mapped.
                     let mut key_at = 0;
-                    if char_iter(lhs, &mut key_at, false) != first.c
+                    let first_matches = match first_ascii {
+                        Some(byte) => {
+                            key_at = 1;
+                            lhs.first() == Some(&byte)
+                        }
+                        None => char_iter(lhs, &mut key_at, false) == first.c,
+                    };
+                    if !first_matches
                         || mp.m_mode & local_state == 0
                         || (mp.m_mode & MODE_LANGMAP != 0 && maplen != 0)
                     {
                         continue;
                     }
 
-                    // How many bytes of the typeahead this mapping agrees
-                    // with.
-                    let mut nomap = nolmaplen;
-                    let mut modifiers = ModMask::NONE;
-                    // Upstream keeps `modifiers == 1` as the marker for "the
-                    // byte after this one is the modifier byte", which is
-                    // not a modifier bit at all (they start at 0x02); it is
-                    // a separate flag here.
-                    let mut modifier_next = false;
-                    // How far the LHS and the typeahead agree, each in its
-                    // own bytes.
-                    let mut tb_at = first.len;
-                    let mut mlen = c_int::try_from(key_at).expect("a short LHS");
-                    let mut tb_mlen = c_int::try_from(tb_at).expect("a short typeahead");
-                    loop {
-                        // The typeahead byte(s) after a K_SPECIAL are taken
-                        // as they are, and so are the LHS's.
-                        let raw = nomap > 0;
-                        let mut c2 = char_iter(tb, &mut tb_at, raw);
-                        if c2.is_nul() {
-                            break;
-                        }
-                        if raw {
-                            // A raw read is a byte.
-                            let byte = c2.as_byte().unwrap_or(0);
-                            if nomap == 2 && byte == KS_MODIFIER {
-                                modifier_next = true;
-                            } else if nomap == 1 && modifier_next {
-                                modifiers = ModMask::from_byte(byte);
-                            }
-                            nomap -= 1;
-                        } else {
-                            if c2 == Codepoint::byte(K_SPECIAL) {
-                                nomap = 2;
-                            } else if langmap
-                                && (!modifiers.has(ModMask::CTRL)
-                                    || merge_modifiers(Key::from_code(c2), &mut modifiers)
-                                        == Key::from_code(c2))
-                            {
-                                // Only apply 'langmap' when merging the
-                                // modifiers into the key would not produce
-                                // another character, so that 'langmap'
-                                // behaves the same in different terminals and
-                                // GUIs. (Only CTRL merges into anything, and
-                                // `modifiers` is reset below whatever the
-                                // merge left in it.)
-                                c2 = langmap_map(c2);
-                            }
-                            modifiers = ModMask::NONE;
-                            modifier_next = false;
-                        }
-                        if char_iter(lhs, &mut key_at, raw) != c2 {
-                            break;
-                        }
-                        mlen = c_int::try_from(key_at).expect("a short LHS");
-                        tb_mlen = c_int::try_from(tb_at).expect("a short typeahead");
-                    }
-
-                    // A full match is `mlen == keylen`; a partial one is the
+                    // How far this mapping and the typeahead agree. Most
+                    // candidates end at a difference in the first ASCII run,
+                    // checked here before the walk's state is set up.
+                    let tb_at = first.len;
+                    let (run, differs) = if nolmaplen == 0 {
+                        ascii_run_from(tb, tb_at, &lhs[key_at..], langmap)
+                    } else {
+                        (0, false)
+                    };
+                    let (lhs_agreed, tb_agreed) = if differs {
+                        (key_at + run, tb_at + run)
+                    } else {
+                        agreement(tb, lhs, tb_at + run, key_at + run, nolmaplen, langmap)
+                    };
+                    // A full match is the whole LHS; a partial one is the
                     // whole typeahead agreeing with a longer mapping.
-                    found.keylen = keylen;
-                    if mlen != found.keylen && !(tb_mlen == tb_len && mlen < found.keylen) {
+                    last_keylen = Some(lhs.len());
+                    if lhs_agreed != lhs.len() && !(tb_agreed == tb.len() && lhs_agreed < lhs.len())
+                    {
                         // No match; a termcode may still match at the next
                         // character, so remember how far this one agreed.
-                        found.max_mlen = found.max_mlen.max(mlen);
+                        max_agreed = max_agreed.max(lhs_agreed);
                         continue;
                     }
+                    found.keylen = c_int::try_from(lhs.len()).expect("a short LHS");
+                    let mlen = c_int::try_from(lhs_agreed).expect("a short LHS");
+                    let tb_mlen = c_int::try_from(tb_agreed).expect("a short typeahead");
 
                     // When only script-local mappings are allowed, the
                     // mapping has to start with K_SNR.
@@ -483,7 +567,13 @@ fn search_maphash(
                 }
             }
             false
-        })
+        });
+        if !partial && let Some(keylen) = last_keylen {
+            found.keylen = c_int::try_from(keylen).expect("a short LHS");
+        }
+        let max_agreed = c_int::try_from(max_agreed).expect("a short LHS");
+        found.max_mlen = found.max_mlen.max(max_agreed);
+        partial
     });
     if partial {
         return finish_search(found, mp_match);
