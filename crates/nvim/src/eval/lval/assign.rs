@@ -30,10 +30,7 @@ use crate::eval::typval::{
     BlobRef, DictRef, assign_range, dict_is_watched, dict_watcher_notify, set_range,
     tv_check_lock_named, tv_copy, tv_get_number_chk, value_check_lock_named,
 };
-use crate::eval::vars::{
-    clear_local, emsg_static, set_var_const, set_vvar_key, var_check_ro_named, vimvar_dict,
-    with_var,
-};
+use crate::eval::vars::{clear_local, emsg_static, set_var_const, var_check_ro_named, with_var};
 use crate::message::{E_CANNOT_MOD, E_LISTREQ};
 use crate::types::{TypVal, VAR_BLOB, VAR_LIST, VAR_UNKNOWN, VarLock, VarNumber};
 
@@ -126,16 +123,6 @@ pub(crate) fn set_var_lval(
             slot: Slot::Key { dict, key },
             ..
         } => {
-            // Writing an *existing* key of the `v:` scope dictionary is a
-            // write to a `v:` variable, and has to pass the same type
-            // enforcement the unsubscripted spelling does. Upstream stores
-            // straight into the item, which permanently re-types the
-            // variable and, for `v:oldfiles`, crashes the next reader
-            // (docket O-B14-10).
-            if dict.ptr_eq(&vimvar_dict()) {
-                set_vvar_key(key, value, copy, op);
-                return;
-            }
             // Only a watched dictionary needs them after the write.
             dict_is_watched(Some(&dict.read())).then(|| (dict.clone(), key.clone()))
         }

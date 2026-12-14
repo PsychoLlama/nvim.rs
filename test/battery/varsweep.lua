@@ -1244,7 +1244,7 @@ section('s6-vvars', function()
     -- The same write, read back: `scopeset` records what the write
     -- *said*, this what it left behind.  Writing a v: variable through
     -- the scope dictionary is the one path that can change its declared
-    -- type (O-B14-10), and only the read shows it.
+    -- type (upstream's behaviour, kept), and only the read shows it.
     { 'scopetype', "execute('try | let v:[\"%s\"] = 4 | echo \"->\" . string(type(v:%s)) | catch | echo v:exception | endtry')" },
     { 'remove', "execute('try | call remove(v:, \"%s\") | catch | echo v:exception | endtry')" },
   }
@@ -1287,10 +1287,11 @@ section('s6-vvars', function()
 
   -- Writing a v: variable *through the scope dictionary*, with every
   -- operator, against the plain spelling of the same write.  This is
-  -- O-B14-10's ground: `let v:name = …` reaches before_set_vvar, which
-  -- coerces into the declared type or raises E963 and runs the two side
-  -- effects; `let v:['name'] = …` used to reach the dictionary item
-  -- directly and replace the type outright.  b:changedtick is asked the
+  -- `let v:name = …` reaches before_set_vvar, which coerces into the
+  -- declared type or raises E963 and runs the two side effects;
+  -- `let v:['name'] = …` reaches the dictionary item directly and replaces
+  -- the type outright, as upstream does (test_assert's
+  -- Test_wrong_error_type depends on it).  b:changedtick is asked the
   -- same way because it is the other hand-written read-only entry, and
   -- the same question was open for it.
   local SCOPEDICT = {

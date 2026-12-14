@@ -20,7 +20,6 @@ use crate::cmdexpand::defs::Expand;
 use crate::drawscreen::state::SC_COL;
 use crate::drawscreen::{UPD_SOME_VALID, redraw_all_later};
 use crate::eval::encode::{encode_tv2echo, encode_tv2string};
-use crate::eval::executor::eexe_mod_op;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::funcs::{tv_get_buf, tv_get_buf_from_arg};
 use crate::eval::typval::{DictItem, ScopeDictItem};

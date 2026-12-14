@@ -24,8 +24,6 @@ use crate::eval::typval::DictRef;
 use crate::eval::typval::ListRef;
 use crate::eval::typval::PartialRef;
 use crate::memory::ThinCString;
-use crate::message_fmt::msg_bytes;
-use crate::semsg;
 use crate::types::CopyId;
 use core::ffi::{CStr, c_int};
 use core::mem;
@@ -288,26 +286,28 @@ pub(crate) fn get_vim_var_dict_handle(idx: Vv) -> Option<DictRef> {
 /// Lend `v:` variable `idx`'s string to `f`, with an unset one reading as
 /// empty.
 ///
-/// Every variable asked for here is declared `VAR_STRING` and `E963` refuses
-/// an assignment of another type, so there is nothing to convert. `f` sees
-/// a copy, so it may do anything; a caller that holds the string across
-/// user code takes [`vim_var_string`] or [`vim_var_bytes`] all the same.
+/// `f` sees a copy, so it may do anything; a caller that holds the string
+/// across user code takes [`vim_var_string`] or [`vim_var_bytes`] all the
+/// same.
 pub(crate) fn with_vim_var_str<R>(idx: Vv, f: impl FnOnce(&CStr) -> R) -> R {
     let value = vim_var_string(idx);
     f(value.as_ref().map_or(c"", ThinCString::as_cstr))
 }
 
 /// A copy of `v:` variable `idx`'s string, `None` for the null string.
+///
+/// Every variable asked for here is declared `VAR_STRING`, but the
+/// subscripted spelling `let v:['errmsg'] = 4` stores without the type
+/// check, as upstream's does; such a value reads as `tv_get_string` reads
+/// it -- a Number's digits, or `E730` and the empty string for a List.
 pub(crate) fn vim_var_string(idx: Vv) -> Option<ThinCString> {
-    with_vimvar_ref(idx, |item| {
-        let tv = &item.di_tv;
-        debug_assert_eq!(
-            tv.v_type(),
-            VAR_STRING,
-            "v: variable {idx:?} is not a String"
-        );
-        tv.string_ref().cloned()
-    })
+    let retyped = with_vimvar_ref(idx, |item| match item.di_tv.string_ref() {
+        Some(string) => Ok(Some(string.clone())),
+        None if item.di_tv.v_type() == VAR_STRING => Ok(None),
+        None => Err(item.di_tv.clone()),
+    });
+    // The conversion may report an error, so it runs with no borrow of `v:`.
+    retyped.unwrap_or_else(|value| Some(ThinCString::from_cstr(NumBuf::new().string(&value))))
 }
 
 /// A reference of the caller's own to `v:lua`, the partial a `v:lua.name`
@@ -673,83 +673,6 @@ pub(crate) fn before_set_vvar(key: &[u8], tv: &mut TypVal, copy: bool, watched: 
         return VvarStore::TypeError;
     }
     VvarStore::Store
-}
-
-/// A write to the existing `v:` variable `key` that reached the scope
-/// dictionary directly: `let v:['name'] = value`, with `op` the compound
-/// operator's byte. Nothing happens for a key `v:` does not have.
-///
-/// The subscripted spelling makes `get_lval` resolve `v:` to a plain
-/// `Dict` and `set_var_lval` store straight into the `DictItem`, so
-/// upstream never runs [`before_set_vvar`] for it and the declared type of
-/// the variable is simply replaced.  That is a crash and not only a
-/// surprise: `get_vim_var_list(Vv::Oldfiles)` reads `vval.v_list` with no
-/// type test, so `let v:['oldfiles'] = 1` followed by `:oldfiles`
-/// dereferences the address 1.  See docket O-B14-10.
-///
-/// This does the same work `set_var_const` does for the unsubscripted
-/// spelling, including the compound operators -- which `set_whole_var`
-/// applies to a *copy* of the current value before handing the result to
-/// `set_var_const`, so that `let v:searchforward .= 'x'` converts back to a
-/// Number rather than replacing one.
-pub(crate) fn set_vvar_key(key: &[u8], tv: &mut TypVal, copy: bool, op: Option<u8>) {
-    let dict = vimvar_dict();
-    if dict.read().find(key).is_none() {
-        return;
-    }
-    let watched = dict_is_watched(Some(&dict.read()));
-
-    // `+=` and friends act on the current value, so evaluate them into a
-    // temporary first and enforce the type on the *result*.
-    let compound = op.is_some_and(|op| op != b'=');
-    let mut tmp = TV_INITIAL_VALUE;
-    let val: &mut TypVal = match op.filter(|_| compound) {
-        Some(op) => {
-            if let Some(item) = dict.read().find(key) {
-                tmp = item.di_tv.clone();
-            }
-            if eexe_mod_op(&mut tmp, tv, op).is_err() {
-                clear_local(&mut tmp);
-                return;
-            }
-            &mut tmp
-        }
-        None => tv,
-    };
-
-    // The temporary is ours to free, so the store must copy out of it
-    // rather than take its string.
-    let copy_out = copy || compound;
-    match before_set_vvar(key, val, copy_out, watched) {
-        VvarStore::Store => {}
-        VvarStore::Done => return,
-        VvarStore::TypeError => {
-            let varname = msg_bytes(key);
-            semsg!("E963: Setting v:{varname} to value with wrong type");
-            return;
-        }
-    }
-
-    // The declared type matched: the ordinary store, as `set_var_const`
-    // performs it.
-    let val_type = val.v_type();
-    let new = if !compound && (copy || val_type == VAR_NUMBER || val_type == VAR_FLOAT) {
-        val.clone()
-    } else {
-        val.take()
-    };
-    let Some(old) = dict.edit().find_mut(key).map(|item| {
-        // As `set_var_const`: the value stored is unlocked, which with the
-        // lock on the slot means this item.
-        item.di_lock = VarLock::Unlocked;
-        mem::replace(&mut item.di_tv, new)
-    }) else {
-        return;
-    };
-    if watched {
-        notify_vvar_watchers(key, &old);
-    }
-    drop(old);
 }
 
 /// Blank the six `v:option_*` variables the `OptionSet` autocommand reads.
