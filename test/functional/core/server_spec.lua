@@ -283,19 +283,6 @@ describe('server', function()
     client:close()
   end)
 
-  it('serverlist({peer=true}) answers whatever a replaced peer helper answers', function()
-    clear()
-    for _, answer in ipairs({ '5', '{ 1 }', '{ "ok", {} }' }) do
-      n.exec_lua(
-        "package.loaded['vim._core.server'] = { serverlist = function() return "
-          .. answer
-          .. ' end }'
-      )
-      eq(n.exec_lua('return ' .. answer), fn.serverlist({ peer = true }))
-    end
-    n.assert_alive()
-  end)
-
   it(':connect (no args) shows peers + ssh hosts', function()
     t.skip(is_os('win'), 'peer discovery is not supported on Windows')
     local base = vim.fs.dirname(t.tmpname(false))

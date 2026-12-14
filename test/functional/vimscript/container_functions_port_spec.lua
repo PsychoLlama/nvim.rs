@@ -1,0 +1,185 @@
+-- Port-authored cases beside upstream's vimscript/container_functions_spec.lua, which stays
+-- verbatim; the setup they share is repeated here.
+
+local t = require('test.testutil')
+local n = require('test.functional.testnvim')()
+
+local describe, it, before_each = t.describe, t.it, t.before_each
+local eq = t.eq
+local eval = n.eval
+local clear = n.clear
+local command = n.command
+
+before_each(clear)
+
+-- A Dictionary is a hash table and `keys()` walks its slots in index order, so
+-- the order is a function of the hash and the probe sequence, not of the
+-- insertion order. Every listing that iterates a Dictionary (`keys()`,
+-- `values()`, `items()`, `:echo` of a dict, `string()`) inherits it, which
+-- makes the placement observable behaviour rather than an internal detail.
+--
+-- The expectations below are hand-computed from the hash fold
+-- (`hash = hash * 101 + byte`, seeded with the first byte) and the perturbed
+-- probe sequence (`idx = idx * 5 + perturb + 1`, `perturb >>= 5`, masked to
+-- the table size), so they pin the placement itself and not merely "some
+-- stable order".
+describe('Dictionary iteration order', function()
+  it('is slot order, not insertion order', function()
+    -- A Dictionary starts on a 16-slot table. "a" (97), "q" (113), "A" (65)
+    -- and "Q" (81) all mask to slot 1, so the last three walk on to 7, 6 and
+    -- 15; "b" (98) and "r" (114) both mask to 2, so "r" walks on to 13.
+    command('let g:d = {}')
+    for _, key in ipairs({ 'a', 'q', 'A', 'Q', 'b', 'r' }) do
+      command(('let g:d[%q] = 1'):format(key))
+    end
+    eq({ 'a', 'b', 'A', 'q', 'r', 'Q' }, eval('keys(g:d)'))
+  end)
+
+  it('reuses the slot a removed key left behind', function()
+    -- "a" at 1, "A" at 6, "q" at 7. Removing "q" leaves a tombstone there,
+    -- and "Q" -- whose probe sequence is 1, 7, 6, 15 -- stops at the first
+    -- tombstone it crosses rather than at the empty slot that ends the walk,
+    -- so it takes slot 7 instead of 15.
+    command('let g:d = {}')
+    for _, key in ipairs({ 'a', 'q', 'A' }) do
+      command(('let g:d[%q] = 1'):format(key))
+    end
+    command('unlet g:d["q"]')
+    command('let g:d["Q"] = 1')
+    eq({ 'a', 'A', 'Q' }, eval('keys(g:d)'))
+  end)
+
+  it('survives the rehash that growing off the initial table forces', function()
+    -- The 16th key trips the load factor and the table quadruples to 64
+    -- slots, rehashing every key by its stored hash. "k18" and "k19" mask
+    -- ahead of "k0" on the bigger table, which is exactly the reordering a
+    -- caller sees across a growth.
+    command('let g:d = {}')
+    for i = 0, 19 do
+      command(('let g:d["k%d"] = %d'):format(i, i))
+    end
+    local expected = { 'k18', 'k19' }
+    for i = 0, 17 do
+      expected[#expected + 1] = ('k%d'):format(i)
+    end
+    eq(expected, eval('keys(g:d)'))
+  end)
+end)
+
+-- filter()/map()/foreach()/sort()/uniq()/indexof() fix what they walk for
+-- the whole walk (VarLock::Fixed, as upstream 0.13): `:unlockvar` in the
+-- callback does not reach it, so an edit is refused with E742 and the
+-- container keeps its items. A Blob is not locked: its walk carries on from
+-- wherever the edit left it.
+describe('a callback that unlocks the container being walked', function()
+  local exec = n.exec
+
+  --- Runs `cmd`, which must fail with E742, and checks `var` kept `len` items.
+  local function refused(cmd, var, len)
+    local ok, err = pcall(command, cmd)
+    eq(false, ok, cmd)
+    t.matches('E742: Cannot change value of remove%(%) argument', err)
+    eq(len, eval('len(' .. var .. ')'), cmd)
+  end
+
+  it('cannot empty a List under map()/filter()/foreach()', function()
+    exec([[
+      func Empty(i, v)
+        unlockvar g:l
+        call remove(g:l, 0, -1)
+        return 9
+      endfunc
+    ]])
+    for _, fn in ipairs({ 'map', 'filter', 'foreach' }) do
+      command('let g:l = [1, 2, 3, 4]')
+      refused('call ' .. fn .. "(g:l, function('Empty'))", 'g:l', 4)
+    end
+  end)
+
+  it('cannot remove an item from a List under map()/filter()', function()
+    exec([[
+      func DropFirst(i, v)
+        if a:i == 1
+          unlockvar g:l
+          call remove(g:l, 0)
+        endif
+        return a:v * 10
+      endfunc
+      func DropSelf(i, v)
+        if a:v == 2
+          unlockvar g:l
+          call remove(g:l, index(g:l, 2))
+        endif
+        return 0
+      endfunc
+    ]])
+    command('let g:l = [1, 2, 3, 4]')
+    refused("call map(g:l, function('DropFirst'))", 'g:l', 4)
+    -- filter() still drops the items the callback answered 0 for; the one
+    -- it tried to remove itself stays.
+    command('let g:l = [1, 2, 3]')
+    local ok, err = pcall(command, "call filter(g:l, function('DropSelf'))")
+    eq(false, ok)
+    t.matches('E742', err)
+    eq(1, eval('count(g:l, 2)'))
+  end)
+
+  it('cannot empty a Dictionary under map()/filter()/foreach()', function()
+    exec([[
+      func Empty(k, v)
+        unlockvar g:d
+        for k in keys(g:d) | call remove(g:d, k) | endfor
+        return 0
+      endfunc
+    ]])
+    for _, fn in ipairs({ 'map', 'filter', 'foreach' }) do
+      command("let g:d = {'a': 1, 'b': 2, 'c': 3}")
+      local ok, err = pcall(command, 'call ' .. fn .. "(g:d, function('Empty'))")
+      eq(false, ok, fn)
+      t.matches('E742', err)
+      eq({ 'a', 'b', 'c' }, eval('sort(keys(g:d))'), fn)
+    end
+  end)
+
+  it('may empty a Blob under map()/filter()/mapnew()', function()
+    exec([[
+      func Empty(i, v)
+        unlockvar g:b
+        call remove(g:b, 0, -1)
+        return 9
+      endfunc
+    ]])
+    for _, fn in ipairs({ 'map', 'filter' }) do
+      command('let g:b = 0z01020304')
+      command('call ' .. fn .. "(g:b, function('Empty'))")
+      eq('0z', eval('string(g:b)'), fn)
+    end
+    command('let g:b = 0z01020304')
+    eq('0z09020304', eval("string(mapnew(g:b, function('Empty')))"))
+  end)
+
+  it(
+    'indexof() survives a callback that empties a Blob; uniq() refuses one that edits the List',
+    function()
+      command('let g:b = 0z01020304')
+      eq(-1, eval('indexof(g:b, {i, v -> remove(g:b, 0, -1) is 0})'))
+      command('let g:l = [1, 1, 1, 1]')
+      refused('call uniq(g:l, {a, b -> len(remove(g:l, 0, -1)) * 0})', 'g:l', 4)
+    end
+  )
+
+  it('matchfuzzy() refuses a callback that edits the list, unlocked or not', function()
+    -- The list stays locked for the whole walk (9.2.1362): `unlockvar`
+    -- inside the callback does not reach it.
+    command("let g:l = [{'t': 'aa'}, {'t': 'ab'}]")
+    eq(
+      false,
+      pcall(
+        eval,
+        "matchfuzzy(g:l, 'a', {'text_cb': {v -> execute('unlockvar g:l') .. add(g:l, {'t': 'ax'})[0].t}})"
+      )
+    )
+    eq(2, eval('len(g:l)'))
+    eq(0, eval("islocked('g:l')"))
+  end)
+end)

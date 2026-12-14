@@ -440,8 +440,10 @@ function M:file_end(file, test_count)
   )
   io.flush()
   -- The same line, uncoloured, for the run's timing table (scripts/run-tests.sh
-  -- sorts it; scripts/test-timings.sh has the format).
-  if self.timings then
+  -- sorts it; scripts/test-timings.sh has the format). Only the tree's own
+  -- specs: harness_spec runs throwaway fixtures from a temp dir through a
+  -- nested harness that inherits the environment.
+  if self.timings and vim.startswith(vim.fs.normalize(file.name), 'test/') then
     local f = assert(io.open(self.timings, 'a'))
     f:write(
       ('%.3f\t%d\t%s\n'):format(

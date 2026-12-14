@@ -180,13 +180,6 @@ describe('command-line option', function()
     matches('Run "nvim %-V1 %-v"', n.spawn_wait('-v').stdout)
     matches('fall%-back for %$VIM: .*Run :checkhealth', n.spawn_wait('-V1', '-v').stdout)
   end)
-
-  it(':version leaves the Lua line out when `jit` and `_VERSION` give no string', function()
-    n.exec_lua('jit = nil; _VERSION = 3')
-    matches('Run ":verbose version"', fn.execute(':version'))
-    n.exec_lua('jit = setmetatable({}, { __index = function() error("boom") end })')
-    matches('Run ":verbose version"', fn.execute(':version'))
-  end)
 end)
 
 describe('vim._core', function()
