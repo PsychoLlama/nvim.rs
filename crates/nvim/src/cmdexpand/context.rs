@@ -15,9 +15,10 @@
 use super::*;
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
 use crate::charset::skip;
-use crate::charset::{vim_is_ident_char, vim_isfilec_or_wc};
+use crate::charset::vim_isfilec_or_wc;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
+use crate::eval::env_name_len;
 use crate::ex_cmds::skip_vimgrep_pat_at;
 use crate::ex_docmd::{ends_excmd, excmd_get_cmdidx_bytes};
 use crate::ex_getln::Cc;
@@ -324,9 +325,7 @@ pub(crate) fn set_context_for_wildcard_arg(
     // Check for environment variable.
     if byte(t, expand.pattern) == b'$' {
         p = expand.pattern + 1;
-        while byte(t, p) != 0 && vim_is_ident_char(Codepoint::from(byte(t, p))) {
-            p += 1;
-        }
+        p += env_name_len(t.get(p..).unwrap_or_default());
         if byte(t, p) == 0 {
             expand.context = ExpandContext::EnvVars;
             expand.pattern += 1;

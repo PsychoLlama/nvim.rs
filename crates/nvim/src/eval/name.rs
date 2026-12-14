@@ -12,7 +12,6 @@
 #![forbid(unsafe_code)]
 
 use crate::ascii::{ascii_isalpha, ascii_isdigit};
-use crate::charset::vim_is_ident_char;
 use crate::cstr::byte_at;
 use crate::eval::typval::PartialRef;
 use crate::eval::userfunc::fname_script_len;
@@ -37,10 +36,38 @@ pub(crate) const END: u8 = b'\0';
 
 /// How long the environment-variable name `text` starts with is. Zero when
 /// there is none.
+///
+/// ASCII letters, digits and `_`, and Unicode letters, marks and numbers;
+/// not 'isident', and the same on every platform (upstream 96bbe82ed8).
+/// "aあ-b" has a four-byte name, "aあ".
 pub(crate) fn env_name_len(text: &[u8]) -> usize {
-    text.iter()
-        .take_while(|&&b| vim_is_ident_char(Codepoint::from(b)))
-        .count()
+    let mut at = 0;
+    while let Some(&b) = text.get(at) {
+        if b < 0x80 {
+            if !b.is_ascii_alphanumeric() && b != b'_' {
+                break;
+            }
+            at += 1;
+            continue;
+        }
+        let len = unicode::char_len(&text[at..]);
+        // An illegal byte, or not a letter, mark or number.
+        if len == 1 || !is_unicode_alnum(unicode::char_at(&text[at..])) {
+            break;
+        }
+        at += len;
+    }
+    at
+}
+
+/// Whether `c` is a letter, mark or number per Unicode (categories L*, M*,
+/// N*), in any script: "é", "あ", "٣". Marks keep a decomposed letter
+/// whole ("e" + U+0301).
+fn is_unicode_alnum(c: Codepoint) -> bool {
+    use unicode::utf8proc::{UTF8PROC_CATEGORY_LU, utf8proc_get_property};
+    /// Number, other: the last of the letter, mark and number categories.
+    const CATEGORY_NO: i16 = 11;
+    (UTF8PROC_CATEGORY_LU..=CATEGORY_NO).contains(&utf8proc_get_property(c.get()).category)
 }
 
 /// How long the plain identifier `text` starts with is. Zero when there is

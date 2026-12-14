@@ -8,8 +8,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::charset::{vim_is_ident_char, vim_isfilec};
+use crate::charset::vim_isfilec;
 use crate::env::getenv_resolved;
+use crate::eval::env_name_len;
 use crate::eval::skip_expr;
 use crate::mbyte::Codepoint;
 use crate::memory::XString;
@@ -74,11 +75,9 @@ fn resolve_env_var(src: &[u8], at: usize, room: usize) -> Expansion {
     let mut left = room.saturating_sub(1);
 
     // A `${VAR}` name may hold anything but '}'; a `$VAR` one is limited to
-    // 'isident' characters -- which is why the check below asks about the
-    // brace rather than about `braced`: 'isident' may itself contain '{'.
+    // the characters of an environment variable name.
     let brace = byte_at(src, tail) == b'{';
-    let braced = brace && !vim_is_ident_char(Codepoint::byte(b'{'));
-    if braced {
+    if brace {
         tail += 1; // ignore '{'
         while left > 0 && byte_at(src, tail) != 0 && byte_at(src, tail) != b'}' {
             left -= 1;
@@ -86,11 +85,9 @@ fn resolve_env_var(src: &[u8], at: usize, room: usize) -> Expansion {
             tail += 1;
         }
     } else {
-        while left > 0 && byte_at(src, tail) != 0 && vim_is_ident_char(Codepoint::from(src[tail])) {
-            left -= 1;
-            name.push(src[tail]);
-            tail += 1;
-        }
+        let len = env_name_len(src.get(tail..).unwrap_or_default()).min(left);
+        name.extend_from_slice(&src[tail..tail + len]);
+        tail += len;
     }
 
     // A `${VAR}` that never reached its '}' is not a variable at all.

@@ -65,7 +65,7 @@ describe('vim.fn.environ()', function()
       os.exit(2)
     ]]
     )
-    finally(function()
+    t.finally(function()
       os.remove(script)
     end)
     eq('{ "1" }', system({ nvim_prog, '-l', script, nvim_prog }))
