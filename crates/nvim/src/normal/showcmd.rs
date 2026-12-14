@@ -34,7 +34,7 @@ use crate::normal::{
     visual_selection,
 };
 use crate::option::vars::{P_SBR, P_SEL, p_ch, p_sc, p_sloc};
-use crate::plines::getvcols;
+use crate::plines::{VcolEnd, getvcols};
 use crate::pos::lt;
 use crate::statusline::{draw_tabline, hl_attr, win_redr_status};
 use crate::types::{ApiString, LineNr, Object, OptInt};
@@ -191,7 +191,7 @@ fn blockwise_width(sel: VisualSelection) -> c_int {
     let saved_w_sbr = Win::current().edit().w_onebuf_opt.wo_sbr.take();
     let win = Win::current();
     let mut cursor = win.w_cursor();
-    let (leftcol, rightcol) = getvcols(win, &mut cursor, &mut anchor);
+    let (leftcol, rightcol) = getvcols(win, &mut cursor, &mut anchor, VcolEnd::ExclLinebreak);
     win.set_w_cursor(cursor);
     P_SBR.restore(saved_sbr);
     Win::current().edit().w_onebuf_opt.wo_sbr = saved_w_sbr;

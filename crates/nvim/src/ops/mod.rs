@@ -73,7 +73,7 @@ use crate::os::cshim::{gettext, ngettext};
 use crate::os::input::{line_breakcheck, os_breakcheck};
 use crate::os::libc::{int32_t, int64_t, size_t, ssize_t};
 use crate::plines::CharsizeArg;
-use crate::plines::{getvcols, getvvcol, linetabsize_str, win_charsize};
+use crate::plines::{VcolEnd, getvcols, getvvcol, linetabsize_str, win_charsize};
 use crate::pos::{MAXCOL, equalpos, lt, ltoreq};
 use crate::register::YREG_YANK;
 use crate::register::defs::BlockDef;

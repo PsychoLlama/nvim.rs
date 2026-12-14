@@ -47,7 +47,7 @@ use crate::narrow::len_as_int;
 use crate::normal::defs::CmdArg;
 use crate::normal::sel_exclusive;
 use crate::optionstr::OptString;
-use crate::plines::{disp_vcol2vcol, getvcols, win_chartabsize};
+use crate::plines::{VcolEnd, disp_vcol2vcol, getvcols, win_chartabsize};
 use crate::search::BACKWARD;
 use crate::state::virtual_active;
 use crate::statusline::defs::{ClickLine, StlClickDefinition};
@@ -179,7 +179,7 @@ fn global_stl_height() -> c_int {
 
 /// The leftmost and rightmost virtual column two positions span.
 fn vcols_between(win: Win, mut first: Pos, mut second: Pos) -> (ColNr, ColNr) {
-    getvcols(win, &mut first, &mut second)
+    getvcols(win, &mut first, &mut second, VcolEnd::InclLinebreak)
 }
 
 impl Win {

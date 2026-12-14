@@ -36,7 +36,7 @@ use crate::normal::{
 use crate::option::get_ve_flags;
 use crate::option::vars::{P_SEL, p_slm, p_smd};
 use crate::options::OPT_VE_FLAG_BLOCK;
-use crate::plines::{getvcol, getvcols};
+use crate::plines::{VcolEnd, getvcol, getvcols};
 use crate::pos::{equalpos, lt};
 use crate::state::mode::{FINISH_OP, MOTION_FORCE};
 use crate::state::{may_trigger_modechanged, virtual_active};
@@ -452,7 +452,12 @@ pub(crate) fn v_swap_corners(cmdchar: Key) {
     }
 
     let mut old_cursor = Win::current().w_cursor();
-    let (left, mut right) = getvcols(Win::current(), &mut old_cursor, &mut anchor);
+    let (left, mut right) = getvcols(
+        Win::current(),
+        &mut old_cursor,
+        &mut anchor,
+        VcolEnd::InclLinebreak,
+    );
     Win::current().cursor().set_lnum(visual_anchor().lnum);
     coladvance(Win::current(), left);
     set_visual_anchor(Win::current().w_cursor());

@@ -197,7 +197,8 @@ fn measure_selection(sel: VisualSelection) -> Selection {
         oparg.is_visual = true;
         oparg.motion_type = MotionType::BlockWise;
         oparg.op_type = OpType::Nop;
-        (oparg.start_vcol, oparg.end_vcol) = getvcols(Win::current(), &mut min, &mut max);
+        (oparg.start_vcol, oparg.end_vcol) =
+            getvcols(Win::current(), &mut min, &mut max, VcolEnd::InclLinebreak);
 
         P_SBR.restore(saved_sbr);
         Win::current().edit().w_onebuf_opt.wo_sbr = saved_w_sbr;
@@ -390,7 +391,7 @@ fn report_counts(counts: &PosCounts, selection: Option<&Selection>) -> String {
         let cols = int64_t::from(sel.oparg.end_vcol) + 1 - int64_t::from(sel.oparg.start_vcol);
         // Upstream measures the two corners into their own columns and
         // reads neither; the walk is kept for its clamp of them.
-        let _ = getvcols(Win::current(), &mut min, &mut max);
+        let _ = getvcols(Win::current(), &mut min, &mut max, VcolEnd::InclLinebreak);
         tr!("{cols} Cols; ")
     } else {
         String::new()

@@ -34,7 +34,7 @@ use crate::r#move::update_curswant;
 use crate::normal::defs::{CmdArg, MotionType, OpArg};
 use crate::normal::{end_visual_mode, visual_active};
 use crate::options::vars::P_WW;
-use crate::plines::getvcols;
+use crate::plines::{VcolEnd, getvcols};
 use crate::pos::{equalpos, lt, ltoreq};
 use crate::register::RegName;
 use crate::search::{restore_search_patterns, save_search_patterns};
@@ -352,7 +352,7 @@ pub(crate) fn mc_zq(op: &OpArg, cmd_arg: &CmdArg, origin: Pos) {
     let mut vcols = [ColNr::ZERO, ColNr::MAX];
     let blockwise = op.from_visual && v.vi_mode == CTRL_V.into() && !lines;
     if blockwise {
-        let (left, right) = getvcols(win, &mut v.vi_start, &mut v.vi_end);
+        let (left, right) = getvcols(win, &mut v.vi_start, &mut v.vi_end, VcolEnd::InclLinebreak);
         // `$`: to the end of every line.
         vcols = [
             left,

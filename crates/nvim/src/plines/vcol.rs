@@ -22,24 +22,36 @@ fn past_end(at: usize, end_col: ColNr) -> bool {
     usize::try_from(end_col).map_or(true, |end| at > end)
 }
 
+/// Where a character's last column is, when 'linebreak' pads the line after
+/// it to the next screen row.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum VcolEnd {
+    /// The last column of the padding.
+    InclLinebreak,
+    /// The character's own last column, before the padding: where a Visual
+    /// block that ends on it stops.
+    ExclLinebreak,
+}
+
 /// Virtual columns of `pos`: the first column the character occupies,
 /// where the cursor sits on it (the last column of a tab, in Normal mode
-/// without 'list'), and the last column it occupies.
+/// without 'list'), and the last column it occupies ('linebreak' padding
+/// after it included).
 ///
 /// Called very often; keep it fast. A `pos.col` past the end of the line is
 /// clamped to the line length on the way out.
 pub(crate) fn getvcol(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
-    getvcol_impl(window, pos, false)
+    getvcol_impl(window, pos, false, VcolEnd::InclLinebreak)
 }
 
 /// [`getvcol`] in displayed vcols (see [`CharsizeArg::extconceal_off`]):
 /// cells extmark-conceal hides are not counted.
 pub(crate) fn getvcol_disp(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
-    getvcol_impl(window, pos, true)
+    getvcol_impl(window, pos, true, VcolEnd::InclLinebreak)
 }
 
 #[inline(always)]
-fn getvcol_impl(window: Win, pos: &mut Pos, disp: bool) -> (ColNr, ColNr, ColNr) {
+fn getvcol_impl(window: Win, pos: &mut Pos, disp: bool, end_at: VcolEnd) -> (ColNr, ColNr, ColNr) {
     // Runs the `_on_conceal` provider, so before the line is read.
     let spans = if disp {
         line_conceal_spans(window, pos.lnum)
@@ -108,9 +120,14 @@ fn getvcol_impl(window: Win, pos: &mut Pos, disp: bool) -> (ColNr, ColNr, ColNr)
     let head = char_size.head;
     let incr = char_size.width;
     let hidden = char_size.hidden;
+    // The fast walk has no 'linebreak', so no tail.
+    let tail = match end_at {
+        VcolEnd::InclLinebreak => 0,
+        VcolEnd::ExclLinebreak => char_size.tail,
+    };
 
     let start = vcol + head - off;
-    let end = vcol + incr - hidden - 1 - off;
+    let end = vcol + incr - hidden - tail - 1 - off;
     let cursor_at_tab_end = chr.value == c_int::from(TAB)
         && !concealed
         && STATE.get() & MODE_NORMAL != 0
@@ -176,22 +193,22 @@ fn walk_fast(
 /// [`getvcol`] in virtual-edit mode, where the cursor can sit past the end of
 /// a line or inside a tab.
 pub(crate) fn getvvcol(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
-    getvvcol_impl(window, pos, false)
+    getvvcol_impl(window, pos, false, VcolEnd::InclLinebreak)
 }
 
 /// [`getvvcol`] in displayed vcols (see [`getvcol_disp`]).
 pub(crate) fn getvvcol_disp(window: Win, pos: &mut Pos) -> (ColNr, ColNr, ColNr) {
-    getvvcol_impl(window, pos, true)
+    getvvcol_impl(window, pos, true, VcolEnd::InclLinebreak)
 }
 
 #[inline(always)]
-fn getvvcol_impl(window: Win, pos: &mut Pos, disp: bool) -> (ColNr, ColNr, ColNr) {
+fn getvvcol_impl(window: Win, pos: &mut Pos, disp: bool, end_at: VcolEnd) -> (ColNr, ColNr, ColNr) {
     if !virtual_active(window) {
-        return getvcol_impl(window, pos, disp);
+        return getvcol_impl(window, pos, disp, end_at);
     }
 
     // In virtual mode only one value is wanted.
-    let mut col = getvcol_impl(window, pos, disp).0;
+    let mut col = getvcol_impl(window, pos, disp, end_at).0;
 
     let mut coladd = pos.coladd;
     let mut endadd: i32 = 0;
@@ -220,16 +237,22 @@ fn getvvcol_impl(window: Win, pos: &mut Pos, disp: bool) -> (ColNr, ColNr, ColNr
 }
 
 /// Leftmost and rightmost virtual column of `pos1` and `pos2`, for Visual
-/// block mode.
-pub(crate) fn getvcols(window: Win, pos1: &mut Pos, pos2: &mut Pos) -> (ColNr, ColNr) {
+/// block mode; `end_at` says whether the rightmost one takes in 'linebreak'
+/// padding after its character.
+pub(crate) fn getvcols(
+    window: Win,
+    pos1: &mut Pos,
+    pos2: &mut Pos,
+    end_at: VcolEnd,
+) -> (ColNr, ColNr) {
     let (first, second) = if lt(*pos1, *pos2) {
         (pos1, pos2)
     } else {
         (pos2, pos1)
     };
 
-    let (from1, _, to1) = getvvcol(window, first);
-    let (from2, _, to2) = getvvcol(window, second);
+    let (from1, _, to1) = getvvcol_impl(window, first, false, end_at);
+    let (from2, _, to2) = getvvcol_impl(window, second, false, end_at);
 
     let left = from1.min(from2);
     // With 'selection' exclusive the block stops one column short of the

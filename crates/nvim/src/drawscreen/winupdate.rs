@@ -770,16 +770,11 @@ fn visual_block_columns(win: Win, sel: VisualSelection) -> (ColNr, ColNr) {
     let mut anchor = sel.anchor;
     let mut cursor = Win::current().w_cursor();
 
-    // With 'linebreak' the columns are computed as if 'virtualedit' were
-    // "all", because that is how the selection is drawn.
-    let save_ve_flags = Win::current().wo_ve_flags();
-    if Win::current().wo_lbr() != 0 {
-        Win::current().set_wo_ve_flags(OPT_VE_FLAG_ALL);
-    }
-    let (fromc, mut toc) = getvcols(win, &mut anchor, &mut cursor);
+    // A block ending on a character 'linebreak' pads after stops at the
+    // character, not at the end of the padding.
+    let (fromc, mut toc) = getvcols(win, &mut anchor, &mut cursor, VcolEnd::ExclLinebreak);
     Win::current().set_w_cursor(cursor);
     toc += 1;
-    Win::current().set_wo_ve_flags(save_ve_flags);
 
     if Win::current().w_curswant() != ColNr::MAX {
         return (fromc, toc);

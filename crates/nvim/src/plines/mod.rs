@@ -779,7 +779,9 @@ pub(crate) use lines::{
     plines_m_win, plines_m_win_fill, plines_win, plines_win_col, plines_win_nofill,
     plines_win_nofold, win_get_fill, win_may_fill,
 };
-pub(crate) use vcol::{getvcol, getvcol_disp, getvcol_nolist, getvcols, getvvcol, getvvcol_disp};
+pub(crate) use vcol::{
+    VcolEnd, getvcol, getvcol_disp, getvcol_nolist, getvcols, getvvcol, getvvcol_disp,
+};
 
 /// Which of the two charsize functions a line needs. `CharsizeArg::new`
 /// decides once per line and every walk over that line uses the answer.
