@@ -41,7 +41,7 @@ use crate::log::{LOGLVL_DBG, LOGLVL_ERR, LOGLVL_INF, logmsg, logmsg_line};
 use crate::msgpack_rpc::packer::Addressees;
 use crate::msgpack_rpc::unpacker::Unpacker;
 use crate::os::libc::uint64_t;
-use crate::startup::{UI_CLIENT_CHANNEL_ID, UI_CLIENT_ERROR_EXIT};
+use crate::startup::{EXITING, UI_CLIENT_CHANNEL_ID, UI_CLIENT_ERROR_EXIT};
 use crate::types::{ApiDict, ApiString, Array, ERROR_TYPE_VALIDATION, Error, Integer, Object};
 use crate::ui_client::ui_client_attach_to_restarted_server;
 
@@ -144,8 +144,12 @@ fn rpc_close_event(id: uint64_t, _: uint64_t) {
 
     if UI_CLIENT_CHANNEL_ID.get() != 0 && id == UI_CLIENT_CHANNEL_ID.get() {
         // A `--remote-ui` client whose server went away: try to reconnect
-        // before giving up.
-        ui_client_attach_to_restarted_server(false);
+        // before giving up. Not while exiting, when the TUI may already be
+        // stopped; and not for an embedded server, whose process-exit
+        // callback does it, with the exit status in hand.
+        if !EXITING.get() && streamtype != CHANNEL_STREAM_PROC {
+            ui_client_attach_to_restarted_server(false);
+        }
         if UI_CLIENT_CHANNEL_ID.get() != id {
             return;
         }
