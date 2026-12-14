@@ -334,6 +334,7 @@ pub fn prompt_invoke_callback() {
     let value = Buf::current().line_count();
     Buf::current().edit().b_prompt_start.mark.lnum = value;
     Buf::current().set_b_prompt_append_new_line(true);
+    crate::eval::buffer::prompt_trim_scrollback(Buf::current());
 }
 
 /// CTRL-C in a prompt buffer. Answers whether the buffer had an interrupt

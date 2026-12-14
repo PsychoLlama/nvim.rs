@@ -29,6 +29,7 @@ pub use lookup::{
     f_bufadd, f_bufexists, f_buflisted, f_bufload, f_bufloaded, f_bufname, f_bufnr, f_bufwinid,
     f_bufwinnr, find_buffer,
 };
+pub(crate) use prompt::prompt_trim_scrollback;
 pub use prompt::{
     f_prompt_appendbuf, f_prompt_setcallback, f_prompt_setinterrupt, f_prompt_setprompt,
 };
