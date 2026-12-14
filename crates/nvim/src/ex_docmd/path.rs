@@ -18,7 +18,7 @@ use crate::message::{emsg, msg};
 use crate::os::cshim::gettext;
 use crate::os::fs::current_dir;
 use crate::os::fs::os_chdir;
-use crate::path::pathcmp;
+use crate::path::path_fnamecmp;
 use crate::semsg;
 use crate::smsg;
 use crate::types::CmdIdx;
@@ -253,7 +253,7 @@ pub(crate) fn change_dir(new_dir: &CStr, scope: CdScope) -> Result<(), Failed> {
 
     let dir_differs = pdir
         .as_ref()
-        .is_none_or(|pdir| pathcmp(pdir, &new_dir, None) != 0);
+        .is_none_or(|pdir| path_fnamecmp(pdir, &new_dir) != 0);
     if dir_differs {
         if !bcd_active {
             do_autocmd_dirchanged(new_dir.as_cstr(), scope, CdCause::Manual, true);

@@ -40,7 +40,7 @@ use crate::option::buf_copy_options;
 use crate::option::vars::{P_SPK, p_acd, p_wh, p_wiw};
 use crate::os::fs::{current_dir, os_chdir};
 use crate::os::state::{GLOBALDIR, LAST_CHDIR_REASON};
-use crate::path::pathcmp;
+use crate::path::path_fnamecmp;
 use crate::state::mode::RESTART_EDIT;
 use crate::state::{MODE_CMDLINE, MODE_NORMAL, MODE_TERMINAL, get_real_state, virtual_active};
 use crate::types::{CdCause, CdScope, OptInt};
@@ -511,7 +511,7 @@ pub(crate) fn update_cwd(cause: CdCause) {
 /// `chdir()` to `dir`, firing `DirChangedPre` and `DirChanged` around it when
 /// it actually differs from `cwd` and `'autochdir'` is off.
 fn chdir_to(dir: &CStr, scope: CdScope, cause: CdCause, cwd: &CStr) {
-    let differs = pathcmp(dir.to_bytes(), cwd.to_bytes(), None) != 0;
+    let differs = path_fnamecmp(dir.to_bytes(), cwd.to_bytes()) != 0;
     let announce = !p_acd() && differs;
     if announce {
         do_autocmd_dirchanged(dir, scope, cause, true);

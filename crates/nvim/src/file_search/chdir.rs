@@ -81,7 +81,7 @@ pub(crate) fn vim_chdirfile(fname: &CStr, cause: CdCause) -> Result<(), IoFailed
     let dir = cstr::owned(&dir);
 
     let cwd = dirname_within(MAXPATHL as usize).unwrap_or_default();
-    if pathcmp(dir.to_bytes(), &cwd, None) == 0 {
+    if path_fnamecmp(dir.to_bytes(), &cwd) == 0 {
         return Ok(()); // nothing to do
     }
 

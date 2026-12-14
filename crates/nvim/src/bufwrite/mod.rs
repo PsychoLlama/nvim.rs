@@ -405,7 +405,7 @@ impl Buf {
                 .read()
                 .name
                 .full()
-                .is_some_and(|full| full.to_bytes() == ffname.to_bytes()),
+                .is_some_and(|full| path_fnamecmp(full.to_bytes(), ffname.to_bytes()) == 0),
             ..mode
         };
 

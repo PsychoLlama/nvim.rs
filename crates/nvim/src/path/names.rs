@@ -146,7 +146,8 @@ pub fn dir_of_file_exists(fname: &[u8]) -> bool {
 
 /// Compare two file names, honouring `'fileignorecase'`: [`pathcmp`], so a
 /// trailing separator makes no difference (a directory buffer's name ends in
-/// one). Each ends at its end or its first NUL.
+/// one). Each ends at its end or its first NUL. Zero is upstream's
+/// `path_equal(s1, s2, kPathCmpLiteral)`.
 ///
 /// Not exact — it knows nothing about maximum name lengths or `"../dir"`,
 /// and the file system may fold case by some other rule.

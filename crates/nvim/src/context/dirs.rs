@@ -35,7 +35,7 @@ use crate::memory::XString;
 use crate::option::vars::p_acd;
 use crate::os::fs::{current_dir, os_chdir};
 use crate::os::state::GLOBALDIR;
-use crate::path::pathcmp;
+use crate::path::path_fnamecmp;
 use crate::types::{CdCause, Handle};
 use crate::window::{DirOwner, own_dir, set_own_dir, update_cwd, valid_tab};
 use crate::winlayer::{Buf, TabId, TabPage, Win, window};
@@ -66,7 +66,7 @@ pub(super) struct SavedDirs {
 
 /// Whether two directory names are the same directory, compared as names.
 fn same_dir(a: &[u8], b: &[u8]) -> bool {
-    pathcmp(a, b, None) == 0
+    path_fnamecmp(a, b) == 0
 }
 
 impl SavedDirs {

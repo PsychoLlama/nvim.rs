@@ -38,7 +38,7 @@ use crate::os::input::os_breakcheck;
 use crate::path::MAXPATHL;
 use crate::path::{
     ExpandFlags, after_pathsep, expand_wildcards, full_name_save, path_fnamecmp, path_fnamencmp,
-    path_has_drive_letter, path_with_url, pathcmp, shorten_index, simplify_filename, tail_index,
+    path_has_drive_letter, path_with_url, shorten_index, simplify_filename, tail_index,
     tail_with_sep_index, vim_is_abs_name, vim_ispathsep,
 };
 use crate::types::{BoolVarValue, CdCause, CdScope, LineNr, SaveVEvent};
