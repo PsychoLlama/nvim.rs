@@ -1227,7 +1227,9 @@ fn history_of_each_kind_with_separators() {
 }
 
 /// `:wshada!` and `:wshada` over a file this process may not open: the
-/// open fails and says so, and nothing is renamed over it.
+/// entries go to a temp file, which is not renamed over the original and
+/// is left for the user (E137, E136), as upstream does since it always
+/// writes through a temp file (79b1fea2b5).
 #[test]
 fn writing_over_an_unreadable_file() {
     let sandbox = Sandbox::dir("shada_unreadable");
@@ -1254,18 +1256,30 @@ fn writing_over_an_unreadable_file() {
                 .into_string()
                 .expect("text")
         })
-        .collect::<Vec<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     let mut perm = std::fs::metadata(&path).expect("the file").permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o600);
     std::fs::set_permissions(&path, perm).expect("chmod");
+    let kept = |tmp: &str| {
+        format!(
+            "E137: ShaDa file is not writable: <DIR>/locked.shada\n\
+             E136: Do not forget to remove <DIR>/locked.shada.{tmp} or rename it manually to <DIR>/locked.shada."
+        )
+    };
     assert_eq!(
         [forced, merged],
         [
-            "E886: System error while opening ShaDa file <DIR>/locked.shada for writing: permission denied",
-            "E886: System error while opening ShaDa file <DIR>/locked.shada for reading to merge before writing it: permission denied\nE886: System error while opening ShaDa file <DIR>/locked.shada for writing: permission denied"
+            kept("tmp.a"),
+            format!(
+                "E886: System error while opening ShaDa file <DIR>/locked.shada for reading to merge before writing it: permission denied\n{}",
+                kept("tmp.b")
+            ),
         ]
     );
-    assert_eq!(left, ["locked.shada"]);
+    assert_eq!(
+        left.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["locked.shada", "locked.shada.tmp.a", "locked.shada.tmp.b"]
+    );
     restore(&fx);
 }
 
@@ -1600,7 +1614,7 @@ fn refusals_report_once() {
     // Writing: a file that is not ShaDa is left alone, a read-only one is
     // not replaced, and a directory that cannot be made is said so.
     sandbox.write("Xnot.shada", b"\x01\x00\x05\x91");
-    fx.check_messages("wshada Xnot.shada", "E576: Reading ShaDa file: last entry specified that it occupies 5 bytes, but file ended earlier\nE136: Did not rename Xnot.shada.tmp.a because Xnot.shada does not look like a ShaDa file\nE136: Do not forget to remove Xnot.shada.tmp.a or rename it manually to Xnot.shada.");
+    fx.check_messages("wshada Xnot.shada", "E576: Error while reading ShaDa file: last entry specified that it occupies 5 bytes, but file ended earlier\nE136: Did not rename Xnot.shada.tmp.a because Xnot.shada does not look like a ShaDa file\nE136: Do not forget to remove Xnot.shada.tmp.a or rename it manually to Xnot.shada.");
     fx.check_messages("wshada Xro.shada", "none");
     std::fs::set_permissions(
         sandbox.path("Xro.shada"),
@@ -1609,7 +1623,7 @@ fn refusals_report_once() {
     .expect("read-only");
     fx.check_messages("wshada Xro.shada", "E137: ShaDa file is not writable: Xro.shada\nE136: Do not forget to remove Xro.shada.tmp.a or rename it manually to Xro.shada.");
     sandbox.write("plain", b"");
-    fx.check_messages("wshada plain/sub/x.shada", "E886: System error while opening ShaDa file plain/sub/x.shada for reading to merge before writing it: not a directory\nE886: Failed to create directory plain for writing ShaDa file: file already exists");
+    fx.check_messages("wshada plain/sub/x.shada", "E886: System error while opening ShaDa file plain/sub/x.shada for reading to merge before writing it: not a directory\nE739: Cannot create directory plain: file already exists");
     let _ = std::fs::set_permissions(
         sandbox.path("Xro.shada"),
         std::fs::Permissions::from_mode(0o644),
