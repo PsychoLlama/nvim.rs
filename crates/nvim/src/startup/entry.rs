@@ -53,7 +53,7 @@ use crate::input::{open_scriptin, stuff_readbuf_char};
 use crate::keycodes::KE_NOP;
 use crate::log::{LOGLVL_DBG, LOGLVL_INF, log_init, logmsg};
 use crate::lua::executor::nlua_call_typval;
-use crate::lua::executor::{nlua_exec_file, nlua_init, nlua_init_defaults, nlua_run_script};
+use crate::lua::executor::{nlua_exec_file, nlua_init, nlua_init_defaults};
 use crate::mark::setpcmark;
 use crate::memline::list_swap_files;
 use crate::message::msg_put_ascii;
@@ -87,12 +87,11 @@ use crate::startup::exit::{getout, os_exit};
 use crate::startup::out_of_memory::take_reserve;
 use crate::startup::panic_hook::install_panic_hook;
 use crate::startup::remote::remote_request;
-use crate::startup::usage::{mainerr, print_mainerr};
+use crate::startup::usage::mainerr;
 use crate::startup::{
-    APPENDBIN, ARGV0, EDIT_QF, EDIT_STDIN, EMBEDDED_MODE, ERR_ARG_MISSING, HEADLESS_MODE,
-    MainParams, NO_BUFFERS, OPT_CB_FLAG_UNNAMED, OPT_CB_FLAG_UNNAMEDPLUS, RECOVERYMODE,
-    SILENT_MODE, STDERR_ISATTY, STDIN_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID,
-    UI_CLIENT_FORWARD_STDIN, WRITEBIN, starting,
+    APPENDBIN, ARGV0, EDIT_QF, EDIT_STDIN, EMBEDDED_MODE, HEADLESS_MODE, MainParams, NO_BUFFERS,
+    OPT_CB_FLAG_UNNAMED, OPT_CB_FLAG_UNNAMEDPLUS, RECOVERYMODE, SILENT_MODE, STDERR_ISATTY,
+    STDIN_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID, UI_CLIENT_FORWARD_STDIN, WRITEBIN, starting,
 };
 use crate::state::mode::RESTART_EDIT;
 use crate::syntax::syn_maybe_enable;
@@ -266,7 +265,7 @@ pub(crate) fn run(argv: Vec<CString>) -> c_int {
     0
 }
 
-/// The first phase: `argv[0]`, `-ll`, the arguments scanned into the
+/// The first phase: `argv[0]`, the arguments scanned into the
 /// startup's parameters, the event loop, the early options and the Lua
 /// interpreter, and an `--embed` process's RPC channel.
 fn read_command_line(argv: Vec<CString>) -> MainParams {
@@ -278,19 +277,6 @@ fn read_command_line(argv: Vec<CString>) -> MainParams {
     if !appname_is_valid() {
         write_c_stderr(b"$NVIM_APPNAME must be a name or relative path.\n");
         std::process::exit(1);
-    }
-
-    // `-ll` is handled before anything else: it is a bare Lua
-    // interpreter with none of the editor behind it.
-    if argv
-        .get(1)
-        .is_some_and(|arg| arg.to_bytes().eq_ignore_ascii_case(b"-ll"))
-    {
-        if argv.len() == 2 {
-            print_mainerr(ERR_ARG_MISSING, Some(&argv[1]), None);
-            std::process::exit(1);
-        }
-        nlua_run_script(&argv, 3);
     }
 
     let mut params = MainParams::new(argv);

@@ -77,7 +77,6 @@ count	callee	no_raw	defs	def
 2	lua_getinfo	0	0	
 2	lua_newuserdata	0	0	
 2	lua_settop	0	0	
-2	luv_set_thread_cb	0	0	
 2	nlua_luv_thread_common_cfpcall	0	1	crates/nvim/src/lua/executor/luv.rs
 2	proc_close_streams	0	1	crates/nvim/src/event/proc.rs
 2	proc_spawn	0	1	crates/nvim/src/event/proc.rs
@@ -188,6 +187,7 @@ count	callee	no_raw	defs	def
 1	lua_topointer	0	0	
 1	lua_type	0	0	
 1	luaopen_lpeg	0	0	
+1	luv_set_thread_cb	0	0	
 1	malloc	0	0	
 1	ngettext_raw	0	1	crates/nvim/src/os/cshim.rs
 1	nlua_luv_thread_cfpcall	0	1	crates/nvim/src/lua/executor/luv.rs

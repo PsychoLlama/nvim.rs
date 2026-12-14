@@ -21,7 +21,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use core::ffi::c_int;
-use std::sync::atomic::{AtomicBool, AtomicI32};
+use std::sync::atomic::AtomicI32;
 
 use crate::global_cell::GlobalCell;
 use crate::types::LuaRef;
@@ -81,10 +81,6 @@ pub type FuncErrorType = ::core::ffi::c_uint;
 /// main loop, where nothing that touches the editor's own state may run.
 /// Counted rather than flagged, because one may nest inside another.
 static IN_FAST_CALLBACK: GlobalCell<c_int> = GlobalCell::new(0);
-
-/// Whether this process is `nvim -l`, with no editor at all: errors go to
-/// stderr and the runtime path is never rebuilt.
-static IN_SCRIPT: AtomicBool = AtomicBool::new(false);
 
 /// The stock `require`, kept so `--startuptime`'s wrapper can delegate to it.
 static REQUIRE_REF: GlobalCell<LuaRef> = GlobalCell::new(LUA_REFNIL);

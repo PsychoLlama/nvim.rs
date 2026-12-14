@@ -347,7 +347,7 @@ fn module_preloader(stack: &mut Stack) -> Result<c_int, Raise> {
 /// `NLUA_DISABLE_PRELOAD` (`--luamod-dev`) stops the registration at
 /// `vim.inspect`, so everything after it is loaded from the runtime
 /// directory instead.
-pub(crate) fn init_packages(stack: &mut Stack, is_standalone: bool) -> bool {
+pub(crate) fn init_packages(stack: &mut Stack) -> bool {
     let preloader = COMMON_FUNCTIONS[4].entry();
     stack.get_global(c"package");
     stack.get_field(At::TOP, c"preload");
@@ -355,10 +355,7 @@ pub(crate) fn init_packages(stack: &mut Stack, is_standalone: bool) -> bool {
         stack.push_integer(index);
         stack.push_closure(preloader, 1);
         stack.set_field(At::from_top(2), def.name);
-        if NLUA_DISABLE_PRELOAD.load(Ordering::Relaxed)
-            && !is_standalone
-            && def.name == FIRST_DEV_MODULE
-        {
+        if NLUA_DISABLE_PRELOAD.load(Ordering::Relaxed) && def.name == FIRST_DEV_MODULE {
             break;
         }
     }

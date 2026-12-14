@@ -12,15 +12,12 @@
 #![forbid(unsafe_code)]
 
 use core::ffi::{CStr, c_int};
-use std::io::Write;
-use std::sync::atomic::Ordering;
 
-use super::{IN_FAST_CALLBACK, IN_SCRIPT, LUA_ERRMEM, LUVF_CALLBACK_NOEXIT};
+use super::{IN_FAST_CALLBACK, LUA_ERRMEM, LUVF_CALLBACK_NOEXIT};
 use crate::guard::Depth;
 use crate::message::E_OUTOFMEM;
 use crate::message::msg_ext_no_fast;
 use crate::message_fmt::{msg_bytes, report_emsg_multiline};
-use crate::os::cshim::gettext;
 use crate::startup::preserve_exit;
 use crate::tr_c;
 use eventloop::queue::put_job_on_main_loop;
@@ -81,27 +78,11 @@ pub(crate) fn nlua_get_error(stack: &mut Stack) -> &[u8] {
 /// Report the error on top of the stack, and pop it. `template` is the
 /// message, with one `%.*s` for the error's own text.
 ///
-/// A `-l` script has no editor to show a message in, so its errors go to
-/// stderr.
 pub fn nlua_error(stack: &mut Stack, template: &'static CStr) {
     let text = nlua_get_error(stack);
-    if IN_SCRIPT.load(Ordering::Relaxed) {
-        // `fprintf(stderr, template, len, text)`: the bytes as they are,
-        // `%.*s` stopping at a NUL.
-        let template = gettext(template).to_bytes();
-        let at = template
-            .windows(4)
-            .position(|w| w == b"%.*s")
-            .unwrap_or(template.len());
-        let rest = template.get(at + 4..).unwrap_or_default();
-        let text = until_nul(text);
-        let line = [&template[..at], text, rest, b"\n"].concat();
-        let _ = std::io::stderr().write_all(&line);
-    } else {
-        let len = c_int::try_from(text.len()).unwrap_or(c_int::MAX);
-        msg_ext_no_fast();
-        report_emsg_multiline(LUA_ERROR_KIND, || tr_c!(template, len, msg_bytes(text)));
-    }
+    let len = c_int::try_from(text.len()).unwrap_or(c_int::MAX);
+    msg_ext_no_fast();
+    report_emsg_multiline(LUA_ERROR_KIND, || tr_c!(template, len, msg_bytes(text)));
     stack.pop(1);
 }
 

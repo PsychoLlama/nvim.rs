@@ -1,7 +1,7 @@
 //! The editor's Lua states: creating them, and lending the main one out.
 //!
-//! The main state is built once by [`nlua_init`] (or [`nlua_run_script`] for
-//! `nvim -l`) and owned here for the life of the process. Editor code reaches
+//! The main state is built once by [`nlua_init`]
+//! and owned here for the life of the process. Editor code reaches
 //! it as a [`Stack`] view through [`with_main_stack`]; the state an API call came
 //! in on (a coroutine's, say) is [`with_active_stack`]'s, set around each call by
 //! [`ActiveState`]. A luv thread gets a state of its own from
@@ -20,11 +20,10 @@ use core::ptr::NonNull;
 use std::ffi::CString;
 use std::io::Write;
 use std::sync::OnceLock;
-use std::sync::atomic::Ordering;
 
 use super::{
-    IN_SCRIPT, REQUIRE_REF, VIM_FUNCTIONS, add_common, add_core, init_packages, install_luv,
-    nlua_exec_file, nlua_thread_acquire_vm, register_runtime, thread_api,
+    REQUIRE_REF, VIM_FUNCTIONS, add_common, add_core, init_packages, install_luv,
+    nlua_thread_acquire_vm, register_runtime, thread_api,
 };
 use crate::global_cell::GlobalCell;
 use crate::guard::Restore;
@@ -55,7 +54,7 @@ unsafe extern "C-unwind" {
     );
 }
 
-/// The editor's main state, from [`nlua_init`] (or [`nlua_run_script`]) on.
+/// The editor's main state, from [`nlua_init`] on.
 static MAIN_STATE: GlobalCell<Option<NonNull<lua_State>>> = GlobalCell::new(None);
 
 /// The state the running API call came in on: the main state's, or one of
@@ -187,7 +186,7 @@ fn main_state_init(stack: &mut Stack) -> bool {
     add_common(stack, false);
     add_core(stack);
     // SAFETY: the main state, with the `vim` table on top.
-    unsafe { install_luv(stack.lua_state(), false, false) };
+    unsafe { install_luv(stack.lua_state(), false) };
 
     // Only `--startuptime` needs `require` wrapped, and the wrapper needs
     // the original to delegate to.
@@ -204,7 +203,7 @@ fn main_state_init(stack: &mut Stack) -> bool {
     add_vendored(stack);
     stack.set_global(c"vim");
 
-    init_packages(stack, false)
+    init_packages(stack)
 }
 
 /// Populate the global `arg` table from the command line, with `arg[0]` the
@@ -254,24 +253,7 @@ pub fn nlua_init(argv: &[CString], lua_arg0: c_int) {
     })
 }
 
-/// `nvim -ll script.lua`: run the script and leave, with no editor at all.
-/// `argv[lua_arg0 - 1]` is the script.
-///
-/// Once, from `main()`, instead of [`nlua_init`].
-pub fn nlua_run_script(argv: &[CString], lua_arg0: c_int) -> ! {
-    IN_SCRIPT.store(true, Ordering::Relaxed);
-    let lstate = nlua_init_state(false);
-    let lstate = NonNull::new(lstate).expect("a script's state");
-    adopt_main(lstate);
-    // SAFETY: as in `nlua_init`.
-    unsafe { luv_set_thread_cb(Some(nlua_thread_acquire_vm), Some(nlua_common_free_all_mem)) };
-    with_main_stack(|stack| init_argv(stack, argv, lua_arg0));
-    let script = usize::try_from(lua_arg0 - 1).expect("the script follows `-ll`");
-    let lua_ok = nlua_exec_file(&argv[script]).is_ok();
-    std::process::exit(if lua_ok { 0 } else { 1 });
-}
-
-/// A state for a luv thread (`thread`), or for a `-l` script.
+/// A state for a luv thread (`thread`), or the main one.
 ///
 /// It gets the shared half of the `vim` table and the thread-safe half of the
 /// standard library; a thread also gets the one api function it is allowed.
@@ -298,7 +280,7 @@ pub(crate) fn nlua_init_state(thread: bool) -> *mut lua_State {
         // SAFETY: two thread ids, both live for the call, compared.
         unsafe { uv_thread_equal(main, &raw const this_thread) != 0 }
     });
-    if !IN_SCRIPT.load(Ordering::Relaxed) && on_main_thread {
+    if on_main_thread {
         runtime_search_path_validate();
     }
 
@@ -309,26 +291,22 @@ pub(crate) fn nlua_init_state(thread: bool) -> *mut lua_State {
     // SAFETY: the state just made, on the thread it belongs to, used by
     // nothing else until this returns it.
     let mut stack = unsafe { Stack::from_raw(lstate.as_ptr()) };
-    if !IN_SCRIPT.load(Ordering::Relaxed) {
-        stack.push_function(super::print_function());
-        stack.set_global(c"print");
-    }
+    stack.push_function(super::print_function());
+    stack.set_global(c"print");
     stack.push_integer(0);
     stack.set_field(At::REGISTRY, c"nlua.refcount");
 
     stack.new_table(0, 0);
     add_common(&mut stack, thread);
     // SAFETY: as above, with the `vim` table on top.
-    unsafe { install_luv(lstate.as_ptr(), thread, IN_SCRIPT.load(Ordering::Relaxed)) };
+    unsafe { install_luv(lstate.as_ptr(), thread) };
     add_vendored(&mut stack);
-    if !IN_SCRIPT.load(Ordering::Relaxed) {
-        stack.new_table(0, 0);
-        stack.register_functions(thread_api());
-        stack.set_field(At::from_top(2), c"api");
-    }
+    stack.new_table(0, 0);
+    stack.register_functions(thread_api());
+    stack.set_field(At::from_top(2), c"api");
     stack.set_global(c"vim");
 
-    init_packages(&mut stack, IN_SCRIPT.load(Ordering::Relaxed));
+    init_packages(&mut stack);
 
     // package.loaded.vim = vim
     stack.get_global(c"package");

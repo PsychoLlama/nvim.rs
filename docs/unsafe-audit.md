@@ -9,7 +9,7 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **65 files**, holding **1,366 unchecked
+tree that code is confined to **65 files**, holding **1,364 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
 other 1,227 of the editor's 1,292 source files (`crates/nvim/src`, the libuv
@@ -20,7 +20,7 @@ compiler enforces; the 9 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
-- **A foreign ABI — 34 files, 900 statements.** Calls into C libraries the
+- **A foreign ABI — 34 files, 898 statements.** Calls into C libraries the
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
@@ -84,7 +84,7 @@ in the sections below are the same measurement, by hand.
 | row                                | class    | files | statements | `unsafe fn`s | what it holds                               |
 | ---------------------------------- | -------- | ----: | ---------: | -----------: | ------------------------------------------- |
 | `crates/luajit/src/ffi.rs`         | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations     |
-| `lua/executor/{luv,state}.rs`      | foreign  |     2 |         35 |            8 | luv's hooks, state making                   |
+| `lua/executor/{luv,state}.rs`      | foreign  |     2 |         33 |            8 | luv's hooks, state making                   |
 | `crates/luajit/src/stack/`         | foreign  |     5 |        111 |            7 | the typed Lua stack                         |
 | `lua/treesitter/`                  | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
 | `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                        |

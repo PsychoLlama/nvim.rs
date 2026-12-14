@@ -58,19 +58,17 @@ pub(crate) const LUA_ERRMEM: c_int = 4;
 /// # Safety
 /// `lstate` must be a live state with the `vim` table on top, on the thread
 /// it belongs to.
-pub(crate) unsafe fn install_luv(lstate: *mut lua_State, is_thread: bool, is_standalone: bool) {
+pub(crate) unsafe fn install_luv(lstate: *mut lua_State, is_thread: bool) {
     // SAFETY: the caller's state; the hooks are functions of the shape luv
     // calls, and the main loop is a static.
     unsafe {
-        if !is_standalone {
-            if is_thread {
-                luv_set_callback(lstate, Some(nlua_luv_thread_cb_cfpcall));
-                luv_set_thread(lstate, Some(nlua_luv_thread_cfpcall));
-                luv_set_cthread(lstate, Some(nlua_luv_thread_cfcpcall));
-            } else {
-                luv_set_loop(lstate, eventloop::uv_loop());
-                luv_set_callback(lstate, Some(nlua_fast_cfpcall));
-            }
+        if is_thread {
+            luv_set_callback(lstate, Some(nlua_luv_thread_cb_cfpcall));
+            luv_set_thread(lstate, Some(nlua_luv_thread_cfpcall));
+            luv_set_cthread(lstate, Some(nlua_luv_thread_cfcpcall));
+        } else {
+            luv_set_loop(lstate, eventloop::uv_loop());
+            luv_set_callback(lstate, Some(nlua_fast_cfpcall));
         }
         luaopen_luv(lstate);
     }
