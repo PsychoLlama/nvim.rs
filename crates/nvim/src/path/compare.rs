@@ -159,9 +159,20 @@ fn path_fold_char(ic: bool, s: &[u8]) -> (c_int, usize) {
 pub fn path_cmp(ic: bool, p: &[u8], q: &[u8], maxlen: Option<usize>) -> c_int {
     let (p, q) = (cstr::until_nul(p), cstr::until_nul(q));
     let maxlen = maxlen.unwrap_or(usize::MAX);
-    let (mut at_p, mut at_q) = (0, 0);
+    // Byte for byte, an equal byte folds equal and steps one: skip the common
+    // prefix in one go. Buffer-name lookups compare long shared directories.
+    let common = if ic {
+        0
+    } else {
+        p.iter()
+            .zip(q)
+            .take(maxlen)
+            .take_while(|(a, b)| a == b)
+            .count()
+    };
+    let (mut at_p, mut at_q) = (common, common);
     let (mut c1, mut c2) = (0, 0);
-    let mut len = 0;
+    let mut len = common;
     while len < maxlen {
         let (step_p, step_q);
         (c1, step_p) = path_fold_char(ic, &p[at_p..]);
