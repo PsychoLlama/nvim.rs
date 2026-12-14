@@ -330,33 +330,43 @@ fn write_out(tui: &mut TUIData, oversized: Option<&[u8]>, finish: Finish) {
                 len: post_len,
             },
         ];
-        // SAFETY: the output handle is this TUI's own, open since
-        // `tui_start`; the three buffers are this frame's scratch, the
-        // staging buffer and the caller's slice, all of which outlive the
-        // write, which the loop below runs to completion. The request is
-        // zeroed rather than filled field by field: `uv_write` fills it in,
-        // and every field starts as null or zero.
-        unsafe {
-            let mut req: uv_write_t = core::mem::zeroed();
-            let ret = uv_write(
-                &raw mut req,
-                output,
-                bufs.as_ptr(),
-                bufs.len().try_into().expect("`bufs` holds three buffers"),
-                None,
-            );
-            if ret != 0 {
-                logmsg!(
-                    LOGLVL_ERR,
-                    c"flush_buf",
-                    0,
-                    "uv_write failed: {}",
-                    msg_cstr(os_strerror(ret))
+        // Trailing empty buffers are pointless, and libuv cannot finish a
+        // write ending in one without a trip through the poller, which an
+        // output the poller cannot watch (`/dev/null`) fails at
+        // (https://github.com/libuv/libuv/issues/5182).
+        let nbufs = bufs
+            .iter()
+            .rposition(|buf| buf.len != 0)
+            .map_or(0, |last| last + 1);
+        if nbufs > 0 {
+            // SAFETY: the output handle is this TUI's own, open since
+            // `tui_start`; the three buffers are this frame's scratch, the
+            // staging buffer and the caller's slice, all of which outlive the
+            // write, which the loop below runs to completion. The request is
+            // zeroed rather than filled field by field: `uv_write` fills it in,
+            // and every field starts as null or zero.
+            unsafe {
+                let mut req: uv_write_t = core::mem::zeroed();
+                let ret = uv_write(
+                    &raw mut req,
+                    output,
+                    bufs.as_ptr(),
+                    nbufs.try_into().expect("`bufs` holds three buffers"),
+                    None,
                 );
+                if ret != 0 {
+                    logmsg!(
+                        LOGLVL_ERR,
+                        c"flush_buf",
+                        0,
+                        "uv_write failed: {}",
+                        msg_cstr(os_strerror(ret))
+                    );
+                }
+                // The write loop is private to the TUI and runs to completion
+                // here, which is what makes the flush synchronous.
+                uv_run(tui.handles.write_loop(), UV_RUN_DEFAULT);
             }
-            // The write loop is private to the TUI and runs to completion
-            // here, which is what makes the flush synchronous.
-            uv_run(tui.handles.write_loop(), UV_RUN_DEFAULT);
         }
     }
 
