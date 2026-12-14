@@ -57,7 +57,9 @@ func Test_hlsearch_hangs()
   let @/ = '\%#=1a*.*X\@<=b*'
   redraw
   let elapsed = reltimefloat(reltime(start))
-  call assert_inrange(min_timeout, 1.0, elapsed)
+  " Nvim: an ASan build is the unoptimized dev profile, where measuring the
+  " 400000-byte line (outside the 'redrawtime' budget) alone takes ~0.4 s.
+  call assert_inrange(min_timeout, $NVIM_TEST_ASAN == '1' ? 3.0 : 1.0, elapsed)
   set nohlsearch redrawtime&
   bwipe!
 endfunc

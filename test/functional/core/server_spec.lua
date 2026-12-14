@@ -276,7 +276,11 @@ describe('server', function()
       return { (vim.uv.hrtime() - start) / 1e6, servers }
     end))
     -- One timeout (1s) for all, not one per server.
-    t.ok(ms < 3000, '< 3000 ms', ms)
+    -- Nvim: under ASan (an unoptimized build) the walk and the probes take
+    -- ~0.7 s besides the timeout alone, and over 2 s beside eleven other
+    -- specs; four serial timeouts would still exceed 4 s.
+    local bound = t.is_asan() and 4000 or 3000
+    t.ok(ms < bound, ('< %d ms'):format(bound), ms)
     t.not_matches('nvim%.hung', table.concat(servers, ' '))
     eq(true, vim.list_contains(servers, peer_addr))
 
