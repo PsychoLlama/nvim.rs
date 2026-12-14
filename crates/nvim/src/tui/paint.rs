@@ -299,7 +299,7 @@ pub(crate) fn clear_region(
         cursor_goto(tui, row, left);
         if tui.can_clear_attr && right == tui.width {
             emit_out(tui, Cap::ClrEol);
-        } else if tui.can_erase_chars && tui.can_clear_attr && width >= 5 {
+        } else if tui.can_erase_chars && tui.can_clear_attr {
             emit(tui, Cap::EraseChars, &[width]);
         } else {
             print_spaces(tui, width);
