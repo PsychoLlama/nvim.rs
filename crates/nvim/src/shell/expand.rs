@@ -37,7 +37,7 @@ use std::os::unix::ffi::OsStrExt;
 
 /// The `vimglob()` shell function, for a POSIX shell.
 const SH_VIMGLOB_FUNC: &str =
-    "vimglob() { while [ $# -ge 1 ]; do echo \"$1\"; shift; done }; vimglob >";
+    "vimglob() { while [ $# -ge 1 ]; do printf '%s\n' \"$1\"; shift; done }; vimglob >";
 /// Turning on bash's `globstar`, so `**` works. bash >= 4 only.
 const SH_GLOBSTAR_OPT: &str = "[[ ${BASH_VERSINFO[0]} -ge 4 ]] && shopt -s globstar; ";
 

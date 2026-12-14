@@ -11,6 +11,7 @@ local clear = n.clear
 local exec = n.exec
 local eval = n.eval
 local api = n.api
+local command = n.command
 local exec_lua = n.exec_lua
 
 describe('vim-patch parity', function()
@@ -110,5 +111,15 @@ describe('vim-patch parity', function()
   it('getbufline() of a missing buffer ignores its line arguments', function()
     eq({}, eval('getbufline(-1, [], 2)'))
     eq('', eval('getbufoneline(-1, [])'))
+  end)
+
+  -- 9.2.1227: the shell's vimglob() prints names with printf, not echo.
+  it('expands a shell pattern matching a name that starts with a dash', function()
+    finally(function()
+      os.remove('-n')
+    end)
+    t.write_file('-n', '')
+    command('set shell=sh')
+    eq({ '-n', '-n' }, eval([[expand('-[n]{,}', 0, 1)]]))
   end)
 end)
