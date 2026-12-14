@@ -167,9 +167,9 @@ pub(crate) fn search_regcomp(
     pat_save: c_int,
     pat_use: c_int,
     options: c_int,
+    mut magic: bool,
     regmatch: &mut RegMMatch,
 ) -> Result<XString, Refused> {
-    let mut magic = magic_isset();
     // The pattern stops at a NUL, as upstream's copies of it did.
     let typed = cstr::until_nul(pat);
 
@@ -247,11 +247,12 @@ pub(crate) fn search_regcomp_owned(
     pat_save: c_int,
     pat_use: c_int,
     options: c_int,
+    magic: bool,
     want_used: bool,
 ) -> Option<(RegMMatch, Option<XString>)> {
     let mut regmatch = RegMMatch::default();
     let pat = pat.to_bytes();
-    let used = search_regcomp(pat, pat_save, pat_use, options, &mut regmatch).ok()?;
+    let used = search_regcomp(pat, pat_save, pat_use, options, magic, &mut regmatch).ok()?;
     Some((regmatch, want_used.then_some(used)))
 }
 
@@ -436,7 +437,7 @@ pub fn pat_has_uppercase(pat: &[u8]) -> bool {
     let pat = cstr::until_nul(pat);
     // Which of `\`, `%` and `_` introduce an escape depends on the
     // pattern's own magicness, which only a parse can tell us.
-    let is_magic = c_int::from(magic_isset());
+    let is_magic = c_int::from(p_magic());
     let magic_val = cstr::with_terminated(pat, |pat| {
         skip_regexp_magic(pat.to_bytes_with_nul(), 0, is_magic).1
     });
@@ -522,7 +523,7 @@ pub fn last_pat_prog(regmatch: &mut RegMMatch) {
     }
     // So it doesn't beep if the pattern is bad.
     let _no_emsg = Suppress::emsg();
-    let _ = search_regcomp(b"", 0, LAST_IDX.get(), SEARCH_KEEP, regmatch);
+    let _ = search_regcomp(b"", 0, LAST_IDX.get(), SEARCH_KEEP, p_magic(), regmatch);
 }
 
 /// Set the direction `n` repeats in, for `:let v:searchforward =`.
@@ -553,7 +554,15 @@ pub(crate) fn is_zero_width(
 ) -> Option<bool> {
     let mut regmatch = RegMMatch::default();
     let called_emsg_before = CALLED_EMSG.get();
-    search_regcomp(pattern, RE_SEARCH, RE_SEARCH, SEARCH_KEEP, &mut regmatch).ok()?;
+    search_regcomp(
+        pattern,
+        RE_SEARCH,
+        RE_SEARCH,
+        SEARCH_KEEP,
+        p_magic(),
+        &mut regmatch,
+    )
+    .ok()?;
 
     // Init startcol correctly.
     regmatch.startpos[0].col = ColNr::NONE;
@@ -573,6 +582,7 @@ pub(crate) fn is_zero_width(
         1,
         SEARCH_KEEP + flag,
         RE_SEARCH,
+        p_magic(),
         None,
     )
     .ok()?;
@@ -703,7 +713,7 @@ mod tests {
         let flags = CMDMOD.with(|c| c.cmod_flags);
         CMDMOD.with_mut(|c| c.cmod_flags |= CmdModFlags::KEEPPATTERNS);
         let mut regmatch = RegMMatch::default();
-        let rc = search_regcomp(b"a\xc0", 0, 0, 0, &mut regmatch);
+        let rc = search_regcomp(b"a\xc0", 0, 0, 0, true, &mut regmatch);
         CMDMOD.with_mut(|c| c.cmod_flags = flags);
         assert!(rc.is_ok(), "the pattern compiles");
         get_search_pat()

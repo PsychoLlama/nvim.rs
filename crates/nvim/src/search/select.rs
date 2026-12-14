@@ -76,6 +76,7 @@ fn search_around(
             if i != 0 { count } else { 1 },
             SEARCH_KEEP | flags,
             RE_SEARCH,
+            p_magic(),
             None,
         );
         P_WS.set(old_p_ws);

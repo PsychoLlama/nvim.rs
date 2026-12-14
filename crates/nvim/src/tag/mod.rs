@@ -40,7 +40,7 @@ use crate::message::{
 };
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::r#move::{set_topline, validate_cursor};
-use crate::option::magic_isset;
+use crate::option::vars::p_magic;
 use crate::option::vars::{
     FDO_FLAGS, JOP_FLAGS, P_IC, P_SCS, P_WS, SWB_FLAGS, TC_FLAGS, p_enc, p_ic, p_scs, p_sft, p_tbs,
     p_tgst, p_tl, p_tr, p_verbose, p_ws,
@@ -54,8 +54,8 @@ use crate::os::input::{fast_breakcheck, line_breakcheck, os_breakcheck};
 use crate::path::{full_name_save, has_wildcard, path_full_compare, vim_is_abs_name};
 use crate::pos::MAXLNUM;
 use crate::quickfix::set_errorlist;
-use crate::regexp::{OPTION_MAGIC_OFF, vim_regexec};
-use crate::search::state::{MAGIC_OVERRULED, NO_HLSEARCH};
+use crate::regexp::vim_regexec;
+use crate::search::state::NO_HLSEARCH;
 use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
 use crate::tag::state::{

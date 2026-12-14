@@ -10,6 +10,7 @@
 use super::wrappers::arg_number_chk;
 use crate::narrow::number_as_lnum;
 use crate::option::SavedCpo;
+use crate::option::vars::p_magic;
 use crate::types::ColNr;
 
 use crate::cursor::check_cursor;
@@ -229,8 +230,16 @@ fn search_cmn(
     // Repeat until {skip} answers false.
     let mut subpatnum;
     loop {
-        subpatnum =
-            search_in_current(&mut pos, dir as Direction, &pat, options, lnum_stop, &tm).ok();
+        subpatnum = search_in_current(
+            &mut pos,
+            dir as Direction,
+            &pat,
+            options,
+            p_magic(),
+            lnum_stop,
+            &tm,
+        )
+        .ok();
         // Coming back to the first match means every match was skipped.
         if firstpos.lnum != LineNr::ZERO && equalpos(pos, firstpos) {
             subpatnum = None;
@@ -500,7 +509,16 @@ pub fn do_searchpair(
     // nested, since a middle only counts at the outermost level.
     let mut pat = &full;
     loop {
-        let found = search_in_current(&mut pos, dir as Direction, pat, options, lnum_stop, &tm);
+        // Always 'magic': the pattern built from the three opens with `\m`.
+        let found = search_in_current(
+            &mut pos,
+            dir as Direction,
+            pat,
+            options,
+            true,
+            lnum_stop,
+            &tm,
+        );
         // No match, or back at the first one: the walk is done.
         let Ok(n) = found else {
             break;

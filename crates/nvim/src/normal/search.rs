@@ -14,6 +14,7 @@ use crate::mark::{
     MARK_MOVE_FAILED, MARK_MOVE_SUCCESS, MARK_SET_VIEW, MARK_SWITCHED_BUF,
 };
 use crate::normal::defs::{CmdArg, MotionType};
+use crate::option::vars::p_magic;
 use crate::types::{Failed, Key};
 use crate::winlayer::{Buf, Win};
 
@@ -140,6 +141,7 @@ pub(crate) fn normal_search(
         pat,
         n,
         flags,
+        p_magic(),
         Some(&mut sia),
     );
     if let Some(wrapped) = wrapped {

@@ -151,7 +151,7 @@ pub(crate) struct Patterns {
 /// Compile `pat` with the current `'magic'`, answering false when it did
 /// not compile.
 fn compile(into: &mut RegMatch, pat: &CStr, ignore_case: bool) -> bool {
-    into.regprog = vim_regcomp(pat, if magic_isset() { RE_MAGIC } else { 0 });
+    into.regprog = vim_regcomp(pat, if p_magic() { RE_MAGIC } else { 0 });
     into.rm_ic = ignore_case;
     into.regprog.is_some()
 }

@@ -43,7 +43,7 @@ use crate::input::state::GOT_INT;
 use crate::mark::{setmark, setpcmark};
 use crate::memory::XString;
 use crate::normal::reset_visual_and_resel;
-use crate::option::magic_isset;
+use crate::option::vars::p_magic;
 use crate::option::vars::{P_EA, p_ea, p_fic, p_tpm};
 use crate::os::input::os_breakcheck;
 use crate::path::EQUAL_FILES;
@@ -481,7 +481,7 @@ fn arglist_del_files(patterns: &[XString]) {
         else {
             break;
         };
-        let re_flags = if magic_isset() { RE_MAGIC } else { 0 };
+        let re_flags = if p_magic() { RE_MAGIC } else { 0 };
         // Ignore case when 'fileignorecase' is set.
         let Some(mut regmatch) = RegMatch::compile(regexp.as_cstr(), re_flags, p_fic()) else {
             break;

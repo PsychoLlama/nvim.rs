@@ -550,7 +550,19 @@ pub(crate) fn search_last_pattern(
     pat_use: c_int,
 ) -> Result<u8, SearchError> {
     let (win, buf) = (Some(Win::current()), Buf::current());
-    searchit(win, buf, pos, None, dir, b"", 1, options, pat_use, None)
+    searchit(
+        win,
+        buf,
+        pos,
+        None,
+        dir,
+        b"",
+        1,
+        options,
+        pat_use,
+        p_magic(),
+        None,
+    )
 }
 
 /// Search for the `count`th occurrence of `pat` in direction `dir`,
@@ -584,10 +596,11 @@ pub(crate) fn searchit(
     count: c_int,
     options: c_int,
     pat_use: c_int,
+    magic: bool,
     extra_arg: Option<&mut SearchItArg>,
 ) -> Result<u8, SearchError> {
     let found = search_buffer(
-        win, buffer, pos, end_pos, dir, pat, count, options, pat_use, extra_arg,
+        win, buffer, pos, end_pos, dir, pat, count, options, pat_use, magic, extra_arg,
     );
     if let Err(err) = found {
         err.report(options);
@@ -607,11 +620,13 @@ fn search_buffer(
     count: c_int,
     options: c_int,
     pat_use: c_int,
+    magic: bool,
     extra_arg: Option<&mut SearchItArg>,
 ) -> Result<u8, SearchError> {
     let mut regmatch = RegMMatch::default();
     let keep = options & (SEARCH_HIS | SEARCH_KEEP);
-    search_regcomp(pat, RE_SEARCH, pat_use, keep, &mut regmatch).map_err(SearchError::Pattern)?;
+    search_regcomp(pat, RE_SEARCH, pat_use, keep, magic, &mut regmatch)
+        .map_err(SearchError::Pattern)?;
     search_compiled(
         &mut regmatch,
         win,
@@ -748,6 +763,7 @@ pub(crate) fn searchit_buf(
         1,
         options,
         pat_use,
+        p_magic(),
         None,
     )
     .is_ok()
@@ -763,6 +779,7 @@ pub(crate) fn search_in_current(
     dir: Direction,
     pat: &[u8],
     options: c_int,
+    magic: bool,
     stop_lnum: LineNr,
     deadline: &ProfTime,
 ) -> Result<u8, SearchError> {
@@ -782,6 +799,7 @@ pub(crate) fn search_in_current(
         1,
         options,
         RE_SEARCH,
+        magic,
         Some(&mut extra),
     )
 }

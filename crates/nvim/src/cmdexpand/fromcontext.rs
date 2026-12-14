@@ -16,9 +16,9 @@ use crate::fuzzy::{FUZZY_SCORE_NONE, fuzzy_match_str};
 use crate::help::help_tag_matches;
 use crate::lua::executor::nlua_expand_matches;
 use crate::mapping::expand_mappings;
+use crate::option::vars::p_magic;
 use crate::option::{
     expand_old_setting, expand_setting_subtract, expand_settings, expand_string_setting,
-    magic_isset,
 };
 use crate::path::ExpandFlags;
 use crate::regexp::RegMatch;
@@ -139,7 +139,7 @@ pub(crate) fn expand_from_context(
     let mut regmatch = if fuzzy {
         RegMatch::default()
     } else {
-        let flags = if magic_isset() { RE_MAGIC } else { 0 };
+        let flags = if p_magic() { RE_MAGIC } else { 0 };
         // Set ignore-case according to 'ignorecase', 'smartcase' and pat.
         RegMatch::compile(pat, flags, ignorecase(pat.to_bytes()))?
     };

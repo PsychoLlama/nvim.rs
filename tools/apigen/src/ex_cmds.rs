@@ -44,26 +44,6 @@ const ROW_KEYS: &[&str] = &[
     "preview_func",
 ];
 
-/// Rows whose handler upstream changed while the crate still has the old
-/// one: `(command, key, upstream's, the crate's)`. Upstream folded
-/// `ex_submagic` into `ex_substitute`; TODO: fold it with that change.
-const PENDING_FUNCS: &[(&str, &str, &str, &str)] = &[
-    ("smagic", "func", "ex_substitute", "ex_submagic"),
-    (
-        "smagic",
-        "preview_func",
-        "ex_substitute_preview",
-        "ex_submagic_preview",
-    ),
-    ("snomagic", "func", "ex_substitute", "ex_submagic"),
-    (
-        "snomagic",
-        "preview_func",
-        "ex_substitute_preview",
-        "ex_submagic_preview",
-    ),
-];
-
 /// One row of `ex_cmds.lua`'s `M.cmds`.
 struct Row {
     command: String,
@@ -107,10 +87,7 @@ fn parse(source: &str) -> Result<Vec<Row>, String> {
             .and_then(|v| fold_int(v, &consts))
             .ok_or_else(|| format!("ex_cmds.lua: `{command}` has no integer `flags`"))?;
         let addr_type = field(row, "addr_type", &command)?.to_string();
-        let preview_func = row
-            .str("preview_func")
-            .map(|f| pending_func(&command, "preview_func", f))
-            .transpose()?;
+        let preview_func = row.str("preview_func").map(str::to_string);
 
         // Upstream's four assertions, kept because they are the only thing
         // standing between a typo in the Lua and a command whose range is
@@ -135,7 +112,7 @@ fn parse(source: &str) -> Result<Vec<Row>, String> {
             enum_name: row
                 .str("enum")
                 .map_or_else(|| format!("CMD_{command}"), str::to_string),
-            func: pending_func(&command, "func", field(row, "func", &command)?)?,
+            func: field(row, "func", &command)?.to_string(),
             command,
             flags,
             addr_type,
@@ -143,23 +120,6 @@ fn parse(source: &str) -> Result<Vec<Row>, String> {
         });
     }
     Ok(out)
-}
-
-/// The handler a row names under `key`: upstream's, unless
-/// [`PENDING_FUNCS`] keeps the crate's old one. A pending entry whose
-/// upstream handler no longer matches is an error, so the list cannot
-/// outlive the change it waits for.
-fn pending_func(command: &str, key: &str, func: &str) -> Result<String, String> {
-    match PENDING_FUNCS
-        .iter()
-        .find(|(c, k, ..)| *c == command && *k == key)
-    {
-        None => Ok(func.to_string()),
-        Some((_, _, upstream, _)) if *upstream != func => Err(format!(
-            "ex_cmds.lua: `{command}` names `{func}` for `{key}`, not the `{upstream}` PENDING_FUNCS expects"
-        )),
-        Some((.., crate_func)) => Ok((*crate_func).to_string()),
-    }
 }
 
 /// `Ex::A.or(Ex::B)...`, low bit first, over the single-bit locals the Lua
@@ -528,20 +488,6 @@ mod tests {
              M.cmds = {{ {cmds} }}\n\
              M.flags = {{ RANGE = RANGE, DFLALL = DFLALL, PREVIEW = PREVIEW }}\nreturn M\n"
         ))
-    }
-
-    fn row(command: &str, func: &str) -> String {
-        format!(
-            "{{ command = '{command}', flags = BUFLOCK_OK, addr_type = 'ADDR_NONE', func = '{func}' }},"
-        )
-    }
-
-    #[test]
-    fn a_pending_func_keeps_the_crate_handler_until_upstream_moves_again() {
-        let out = rows(&row("smagic", "ex_substitute")).expect("rows");
-        assert_eq!(out[0].func, "ex_submagic");
-        let err = rows(&row("smagic", "ex_other")).err().expect("an error");
-        assert!(err.contains("PENDING_FUNCS"), "{err}");
     }
 
     #[test]

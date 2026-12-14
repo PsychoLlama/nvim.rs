@@ -88,14 +88,14 @@ use crate::mouse::setmouse;
 use crate::mouse::state::{MOUSE_COL, MOUSE_ROW};
 use crate::r#move::{changed_cline_bef_curs, update_topline, validate_cursor};
 use crate::option::defs::{OptSet, OptVal};
+use crate::option::vars::p_magic;
 use crate::option::vars::{
     P_HLS, WIM_FLAGS, p_ari, p_arshape, p_cedit, p_ch, p_cwh, p_hls, p_ic, p_icm, p_is, p_paste,
     p_ru, p_scs, p_tbidi, p_wmnu,
 };
 use crate::option::{B_IMODE_LMAP, B_IMODE_NONE, B_IMODE_USE_INSERT};
 use crate::option::{
-    csh_like_shell, magic_isset, set_iminsert_global, set_imsearch_global, set_option_direct,
-    string_to_key,
+    csh_like_shell, set_iminsert_global, set_imsearch_global, set_option_direct, string_to_key,
 };
 use crate::option::{is_wildcharm, wildchar};
 use crate::options::{
@@ -111,8 +111,8 @@ use crate::popupmenu::state::PUM_WANT;
 use crate::popupmenu::{pum_check_clear, pum_ext_want_done};
 use crate::pos::{MAXCOL, MAXLNUM, clearpos, equalpos, lt};
 use crate::profile::profile_setlimit;
-use crate::regexp::{MAGIC_ALL, MAGIC_ON, OPTION_MAGIC_NOT_SET, OPTION_MAGIC_OFF, OPTION_MAGIC_ON};
-use crate::regexp::{Magic, OptMagic};
+use crate::regexp::Magic;
+use crate::regexp::{MAGIC_ALL, MAGIC_ON};
 use crate::regexp::{RE_SEARCH, skip_regexp_magic};
 use crate::register::{
     REG_CTRL_A, REG_CTRL_F, REG_CTRL_L, REG_CTRL_P, REG_CTRL_W, RegName, cmdline_paste_reg,
@@ -123,8 +123,8 @@ use crate::runtime::SID_NONE;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::search::state::SearchItArg;
 use crate::search::state::{
-    MAGIC_OVERRULED, NO_HLSEARCH, SEARCH_FIRST_LINE, SEARCH_HL_MATCH, SEARCH_LAST_LINE,
-    SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES,
+    NO_HLSEARCH, SEARCH_FIRST_LINE, SEARCH_HL_MATCH, SEARCH_LAST_LINE, SEARCH_MATCH_ENDCOL,
+    SEARCH_MATCH_LINES,
 };
 use crate::search::{
     BACKWARD, FORWARD, SEARCH_COL, SEARCH_KEEP, SEARCH_NOOF, SEARCH_OPT, SEARCH_PEEK, SEARCH_START,
@@ -268,7 +268,6 @@ pub struct IncsearchState {
     pub match_end: Pos,
     pub did_incsearch: bool,
     pub incsearch_postponed: bool,
-    pub magic_overruled_save: OptMagic,
 }
 #[derive(Clone, Debug)]
 pub struct ViewState {
@@ -403,7 +402,6 @@ pub(crate) const INCSEARCH_STATE_INIT: IncsearchState = IncsearchState {
     match_end: POS_INIT,
     did_incsearch: false,
     incsearch_postponed: false,
-    magic_overruled_save: OPTION_MAGIC_NOT_SET,
 };
 
 /// An all-zero [`ExArg`]; `parse_cmdline` fills it.

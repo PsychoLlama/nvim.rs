@@ -29,7 +29,7 @@ use crate::mark::mark_adjust;
 use crate::mbyte::cluster_len;
 use crate::memline::{Lines, ml_append_cstr, ml_delete, ml_get_len, ml_replace_buf_text};
 use crate::narrow::len_as_int;
-use crate::option::magic_isset;
+use crate::option::vars::p_magic;
 use crate::pos::MAXLNUM;
 use crate::regexp::{REGSUB_BACKSLASH, REGSUB_MAGIC};
 use crate::regexp::{regsub_multi_into, regsub_multi_len};
@@ -146,7 +146,7 @@ impl SubLine {
 /// The `regsub_multi_*` flags this command uses, without the copy bit.
 fn regsub_flags() -> c_int {
     REGSUB_BACKSLASH.cast_signed()
-        | if magic_isset() {
+        | if p_magic() {
             REGSUB_MAGIC.cast_signed()
         } else {
             0 as c_int

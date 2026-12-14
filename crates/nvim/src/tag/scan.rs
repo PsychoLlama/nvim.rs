@@ -93,7 +93,7 @@ impl Pattern {
             0
         } else {
             // The head ends at the first metacharacter.
-            let meta: &[u8] = if magic_isset() { b".[~*\\$" } else { b"\\$" };
+            let meta: &[u8] = if p_magic() { b".[~*\\$" } else { b"\\$" };
             pat[self.head_at..]
                 .iter()
                 .position(|b| meta.contains(b))
@@ -105,7 +105,7 @@ impl Pattern {
         {
             self.headlen = limit;
         }
-        let flags = if magic_isset() { RE_MAGIC } else { 0 };
+        let flags = if p_magic() { RE_MAGIC } else { 0 };
         self.regmatch = RegMatch::compile(self.pat.as_cstr(), flags, false).unwrap_or_default();
     }
 }

@@ -33,9 +33,10 @@ use crate::message::E_NOALT;
 use crate::message::state::{EMSG_SILENT, IN_ASSERT_FAILS};
 use crate::message::{emsg, msg_delay};
 use crate::message_fmt::msg_cstr;
+use crate::option::buf_copy_options;
 use crate::option::install_buf_callback;
+use crate::option::vars::p_magic;
 use crate::option::vars::{JOP_FLAGS, SWB_FLAGS, p_sol};
-use crate::option::{buf_copy_options, magic_isset};
 use crate::options::{
     OPT_JOP_FLAG_VIEW, OPT_SWB_FLAG_NEWTAB, OPT_SWB_FLAG_SPLIT, OPT_SWB_FLAG_VSPLIT,
 };
@@ -734,7 +735,7 @@ fn match_pattern(
             }
             // Add or remove the '^'.
             let from = usize::from(buf[0] == b'^' && attempt & 1 == 0);
-            let flags = if magic_isset() { RE_MAGIC } else { 0 };
+            let flags = if p_magic() { RE_MAGIC } else { 0 };
             let mut regmatch =
                 RegMatch::compile(cstr::in_bytes(&buf[from..]), flags, false).unwrap_or_default();
 

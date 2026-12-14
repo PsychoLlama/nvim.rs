@@ -13,7 +13,6 @@ use crate::fileio::{EOL_DOS, EOL_MAC, EOL_UNIX};
 use crate::keycodes::SpecialKey;
 use crate::mcursor::mc_ins_replay_can_join;
 use crate::optionstr::{OptString, local_or_global};
-use crate::regexp::{OPTION_MAGIC_OFF, OPTION_MAGIC_ON};
 use crate::strings::find_bytes;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
@@ -27,15 +26,14 @@ use crate::eval::{callback_from_typval, eval_expr};
 use crate::memory::XString;
 use crate::option::defs::{BsFlag, CpoFlag, InvalidValue, OptVal, OptionSetFlags, ShmFlag};
 use crate::option::vars::{
-    BKC_FLAGS, P_BS, P_CPO, P_FFS, P_SHM, P_SISO, P_SO, VE_FLAGS, p_magic, p_sh, p_siso, p_so,
-    p_sop, p_wc, p_wcm,
+    BKC_FLAGS, P_BS, P_CPO, P_FFS, P_SHM, P_SISO, P_SO, VE_FLAGS, p_sh, p_siso, p_so, p_sop, p_wc,
+    p_wcm,
 };
 use crate::options::*;
 use crate::optionstr::OptStringRef;
 use crate::os::env::env_set;
 use crate::os::libc::{int64_t, uint8_t};
 use crate::path::{full_name_save, tail_index};
-use crate::search::state::MAGIC_OVERRULED;
 use crate::state::mode::STATE;
 use crate::types::{Buffer, Callback, ExArg, Failed, OptInt, ScriptId, TypVal};
 use slot::EditPart;
@@ -135,16 +133,6 @@ pub(crate) fn fill_culopt_flags(val: Option<&CStr>, window: Win) -> Result<(), I
     }?;
     window.set_w_p_culopt_flags(flags);
     Ok(())
-}
-
-/// Whether patterns are magic right now — `\v`/`\V` in the pattern override
-/// 'magic' for the pattern they appear in.
-pub(crate) fn magic_isset() -> bool {
-    match MAGIC_OVERRULED.get() {
-        OPTION_MAGIC_ON => true,
-        OPTION_MAGIC_OFF => false,
-        _ => p_magic(),
-    }
 }
 
 /// Why a function option's value names no callback; the option keeps the

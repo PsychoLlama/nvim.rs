@@ -34,7 +34,7 @@ use crate::normal::{
     FIND_IDENT, FIND_STRING, check_clear_op_quit, check_text_or_curbuf_locked, clear_op,
     get_visual_text, normal_search, visual_active,
 };
-use crate::option::magic_isset;
+use crate::option::vars::p_magic;
 use crate::optionstr::{OptString, OptStringRef, local_or_global};
 use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
@@ -128,18 +128,10 @@ fn build_keywordprg_cmd(
 /// built, given what it is.
 fn ident_escapes(cmdchar: Key, tag_cmd: bool) -> &'static CStr {
     if cmdchar.is('*') {
-        return if magic_isset() {
-            c"/.*~[^$\\"
-        } else {
-            c"/^$\\"
-        };
+        return if p_magic() { c"/.*~[^$\\" } else { c"/^$\\" };
     }
     if cmdchar.is('#') {
-        return if magic_isset() {
-            c"/?.*~[^$\\"
-        } else {
-            c"/?^$\\"
-        };
+        return if p_magic() { c"/?.*~[^$\\" } else { c"/?^$\\" };
     }
     if !tag_cmd {
         return c"\\|\"\n*?[";

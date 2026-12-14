@@ -97,11 +97,6 @@ static REG_PREV_SUB: GlobalCell<Option<XString>> = GlobalCell::new(None);
 static CAN_F_SUBMATCH: GlobalCell<bool> = GlobalCell::new(false);
 static RSM: GlobalCell<RegSubMatch> = GlobalCell::new(RegSubMatch::None);
 
-pub type OptMagic = c_uint;
-pub(crate) const OPTION_MAGIC_NOT_SET: OptMagic = 0;
-pub(crate) const OPTION_MAGIC_OFF: OptMagic = 2;
-pub(crate) const OPTION_MAGIC_ON: OptMagic = 1;
-
 /// The low byte of `c`, as C's store of an `int` in a `char_u`.
 #[inline(always)]
 pub(crate) const fn low_byte(c: c_int) -> u8 {

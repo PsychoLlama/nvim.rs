@@ -6,13 +6,11 @@
 //! bound the incsearch preview. `NO_HLSEARCH` is `'hlsearch'` switched off
 //! for this search only (what `:nohlsearch` sets), `NO_SMARTCASE` the same
 //! for `'smartcase'`, and `SEARCH_CMDLEN` how long the last search command
-//! was. `MAGIC_OVERRULED`, outside the record as it is upstream, records
-//! that the pattern itself said `\v` or `\V`.
+//! was.
 #![forbid(unsafe_code)]
 
-use crate::global_cell::{GlobalCell, state_record};
+use crate::global_cell::state_record;
 use crate::os::libc::int64_t;
-use crate::regexp::{OPTION_MAGIC_NOT_SET, OptMagic};
 use crate::types::ProfTime;
 use crate::types::{ColNr, LineNr};
 use core::ffi::c_int;
@@ -57,8 +55,6 @@ impl SearchState {
         SEARCH.set(self);
     }
 }
-
-pub(crate) static MAGIC_OVERRULED: GlobalCell<OptMagic> = GlobalCell::new(OPTION_MAGIC_NOT_SET);
 
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct SearchOffset {

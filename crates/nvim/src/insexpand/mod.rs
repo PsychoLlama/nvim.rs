@@ -63,11 +63,12 @@ use crate::message::{
     emsg, internal_error, msg_clr_cmdline, msg_delay, msg_ext_set_kind, msg_progress,
 };
 use crate::r#move::{changed_cline_bef_curs, curs_columns, validate_cursor};
+use crate::option::vars::p_magic;
 use crate::option::vars::{
     COT_FLAGS, P_IC, P_SCS, P_WS, p_ac, p_acl, p_act, p_cpt, p_cto, p_dict, p_fic, p_ic, p_inf,
     p_js, p_paste, p_scs, p_smd, p_tsr, p_wic, p_ws,
 };
-use crate::option::{callback_from_option, can_bs, install_callback, magic_isset, shortmess};
+use crate::option::{callback_from_option, can_bs, install_callback, shortmess};
 use crate::options::{
     OPT_BO_FLAG_COMPLETE, OPT_COT_FLAG_FUZZY, OPT_COT_FLAG_LONGEST, OPT_COT_FLAG_MENU,
     OPT_COT_FLAG_MENUONE, OPT_COT_FLAG_NEAREST, OPT_COT_FLAG_NOINSERT, OPT_COT_FLAG_NOSELECT,

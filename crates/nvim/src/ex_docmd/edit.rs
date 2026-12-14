@@ -11,7 +11,6 @@ use crate::normal::defs::{MotionType, OpArg};
 use crate::ops::{OpType, do_join, run_ex_operator};
 use crate::os::cshim::gettext;
 use crate::os::time::sleep_serving_events;
-use crate::regexp::{OPTION_MAGIC_OFF, OPTION_MAGIC_ON, OptMagic};
 use crate::register::{do_execreg, put_at_cursor};
 use crate::semsg;
 use crate::smsg;
@@ -22,7 +21,7 @@ use crate::charset::getdigits_int_at;
 use crate::cursor::{check_cursor, check_cursor_col};
 
 use crate::drawscreen::{UPD_VALID, redraw_later, setcursor_mayforce};
-use crate::ex_cmds::{do_move, ex_copy, ex_substitute, ex_substitute_preview, global_exe};
+use crate::ex_cmds::{do_move, ex_copy, global_exe};
 use crate::insert::{BeginlineOpts, beginline};
 
 use crate::ex_docmd::address::get_address;
@@ -38,7 +37,6 @@ use crate::input::state::GOT_INT;
 use crate::lua::executor::ex_lua;
 use crate::mark::{checkpcmark, setmark, setpcmark};
 use crate::message::{E_ARGREQ, E_EMPTY_BUFFER, E_INVRANGE, E_UNDOBANG_CANNOT_REDO_OR_MOVE_BRANCH};
-use crate::search::state::MAGIC_OVERRULED;
 use crate::state::mode::{DID_SYNCBIND, VIRTUAL_OP};
 
 use crate::memline::{goto_byte, ml_clearmarked, ml_setmarked};
@@ -58,7 +56,7 @@ use crate::plines::plines_m_win_fill;
 use crate::pos::MAXLNUM;
 use crate::register::defs::{PUT_CURSLINE, PUT_FIXINDENT, PUT_LINE, PutFlags};
 use crate::search::{BACKWARD, FORWARD};
-use crate::types::{ColNr, ExArg, Handle, LineNr, Pos};
+use crate::types::{ColNr, ExArg, LineNr, Pos};
 use crate::ui::{ui_busy_start, ui_busy_stop, ui_flush};
 
 use crate::undo::{u_clearline, u_redo, u_undo};
@@ -324,37 +322,6 @@ pub fn ex_may_print(excmd: &mut ExArg) {
             true,
         );
     }
-}
-
-/// `:smagic` and `:snomagic` — `:substitute` with 'magic' forced either
-/// way for the duration.
-pub(crate) fn ex_submagic(excmd: &mut ExArg) {
-    let saved = force_magic(excmd);
-    ex_substitute(excmd);
-    MAGIC_OVERRULED.set(saved);
-}
-
-/// The 'inccommand' preview of the same.
-pub(crate) fn ex_submagic_preview(
-    excmd: &mut ExArg,
-    cmdpreview_ns: c_int,
-    cmdpreview_bufnr: Handle,
-) -> c_int {
-    let saved = force_magic(excmd);
-    let retv = ex_substitute_preview(excmd, cmdpreview_ns, cmdpreview_bufnr);
-    MAGIC_OVERRULED.set(saved);
-    retv
-}
-
-/// Override 'magic' for this command, answering what it was.
-fn force_magic(excmd: &mut ExArg) -> OptMagic {
-    let saved = MAGIC_OVERRULED.get();
-    MAGIC_OVERRULED.set(if excmd.cmdidx == CmdIdx::smagic {
-        OPTION_MAGIC_ON
-    } else {
-        OPTION_MAGIC_OFF
-    } as OptMagic);
-    saved
 }
 
 /// `:join`.

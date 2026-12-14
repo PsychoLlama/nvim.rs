@@ -56,10 +56,11 @@ use crate::mouse::setmouse;
 use crate::r#move::validate_cursor;
 use crate::normal::defs::{CmdArg, OpArg};
 use crate::normal::may_start_select;
+use crate::option::shortmess;
+use crate::option::vars::p_magic;
 use crate::option::vars::{
     FDO_FLAGS, P_WS, p_hls, p_ic, p_js, p_mat, p_msc, p_ri, p_scs, p_verbose, p_ws,
 };
-use crate::option::{magic_isset, shortmess};
 use crate::options::{OPT_BO_FLAG_SHOWMATCH, OPT_FDO_FLAG_SEARCH};
 use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, line_breakcheck};

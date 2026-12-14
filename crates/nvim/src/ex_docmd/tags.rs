@@ -22,7 +22,7 @@ use crate::ex_docmd::scan::ends_excmd;
 use crate::ex_docmd::source::ex_errmsg;
 use crate::ex_docmd::{CMDNAMES, cmdmod_split, cmdmod_tab};
 use crate::message::E_TRAILING_ARG;
-use crate::option::magic_isset;
+use crate::option::vars::p_magic;
 use crate::option::vars::p_pvh;
 use crate::tag::state::{
     G_DO_TAGPREVIEW, POSTPONED_SPLIT, POSTPONED_SPLIT_FLAGS, POSTPONED_SPLIT_TAB,
@@ -67,7 +67,7 @@ pub(crate) fn ex_findpat(excmd: &mut ExArg) {
     if excmd.line.byte_at(excmd.line.arg) == b'/' {
         whole = false;
         excmd.line.arg += 1;
-        let magic = c_int::from(magic_isset());
+        let magic = c_int::from(p_magic());
         let mut at = excmd.line.arg
             + skip_regexp_at(excmd.line.tail(excmd.line.arg), c_int::from(b'/'), magic);
         if excmd.line.byte_at(at) != 0 {

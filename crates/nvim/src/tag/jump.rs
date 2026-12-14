@@ -463,9 +463,6 @@ impl Jump {
 
     /// Run the tag's command: a search, or an ex command in the sandbox.
     fn run_command(&mut self, line: &[u8], tagp: &TagParts) -> Result<(), Failed> {
-        // Tag commands always run with 'nomagic'.
-        let save_magic = MAGIC_OVERRULED.get();
-        MAGIC_OVERRULED.set(OPTION_MAGIC_OFF);
         // Jumping to a tag is not a real search, so 'hlsearch' must
         // not light up because of it.
         let save_no_hlsearch = NO_HLSEARCH.get();
@@ -484,7 +481,6 @@ impl Jump {
             Ok(())
         };
 
-        MAGIC_OVERRULED.set(save_magic);
         if search_options != 0 {
             set_no_hlsearch(save_no_hlsearch);
         }
@@ -643,7 +639,8 @@ impl Pattern {
     /// Run the command as a search, its first byte the delimiter.
     fn search(&mut self, options: c_int) -> bool {
         let delim = c_int::from(self.buf[0]);
-        do_search_in(&self.buf[1..], delim, delim, options).is_some()
+        // A tag's search is always 'nomagic'.
+        do_search_in(&self.buf[1..], delim, delim, options, false).is_some()
     }
 
     /// Format a guess into the buffer and search for that instead.
@@ -653,7 +650,7 @@ impl Pattern {
     fn search_for(&mut self, fmt: &[u8], name: &[u8], options: c_int) -> bool {
         self.len = format_into(&mut self.buf, fmt, &[FmtArg::Str(name)]);
         let slash = c_int::from(b'/');
-        do_search_in(&self.buf, slash, slash, options).is_some()
+        do_search_in(&self.buf, slash, slash, options, false).is_some()
     }
 
     /// Run the command as an ex command, in the sandbox: it came out of a

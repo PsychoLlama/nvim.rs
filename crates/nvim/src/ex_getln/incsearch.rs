@@ -83,7 +83,6 @@ pub(crate) fn init_incsearch_state(s: &mut IncsearchState) {
     s.match_start = Win::current().w_cursor();
     s.did_incsearch = false;
     s.incsearch_postponed = false;
-    s.magic_overruled_save = MAGIC_OVERRULED.get();
     clearpos(&mut s.match_end);
     s.save_cursor = Win::current().w_cursor();
     s.search_start = Win::current().w_cursor();
@@ -109,6 +108,9 @@ pub(crate) struct PatternSpan {
     pub(crate) delim: ::core::ffi::c_int,
     pub(crate) skiplen: ::core::ffi::c_int,
     pub(crate) patlen: ::core::ffi::c_int,
+    /// Whether the pattern is 'magic': the option, unless the command is
+    /// `:smagic` or `:snomagic`.
+    pub(crate) magic: bool,
 }
 
 /// Parse a `:[range]s/foo`-style command line into the parts `'incsearch'`
@@ -119,6 +121,7 @@ pub(crate) struct PatternSpan {
 pub(crate) fn parse_pattern_and_range(incsearch_start: Pos) -> Option<PatternSpan> {
     let mut delim_optional = false;
     let mut magic: Magic = 0;
+    let mut is_magic = p_magic();
 
     // A copy of what is typed so far: the scan below only reads it, and an
     // offset into the copy is the same offset into the line.
@@ -179,9 +182,9 @@ pub(crate) fn parse_pattern_and_range(incsearch_start: Pos) -> Option<PatternSpa
             || abbreviates(c"vglobal", 0)
         {
             if at(cmd) == b's' && at(cmd + 1) == b'm' {
-                MAGIC_OVERRULED.set(OPTION_MAGIC_ON);
+                is_magic = true;
             } else if at(cmd) == b's' && at(cmd + 1) == b'n' {
-                MAGIC_OVERRULED.set(OPTION_MAGIC_OFF);
+                is_magic = false;
             }
         } else if abbreviates(c"sort", 3) || abbreviates(c"uniq", 3) {
             // Skip over "!" and the flags.
@@ -229,7 +232,7 @@ pub(crate) fn parse_pattern_and_range(incsearch_start: Pos) -> Option<PatternSpa
             },
         );
 
-        let end = p + skip_pattern(&buf[p.min(buf.len())..], delim, &mut magic);
+        let end = p + skip_pattern(&buf[p.min(buf.len())..], delim, is_magic, &mut magic);
         let use_last_pat = end == p && ::core::ffi::c_int::from(at(end)) == delim;
 
         if end == p && !use_last_pat {
@@ -246,6 +249,7 @@ pub(crate) fn parse_pattern_and_range(incsearch_start: Pos) -> Option<PatternSpa
             delim,
             skiplen: len_as_int(p),
             patlen: len_as_int(end - p),
+            magic: is_magic,
         }
     };
 
@@ -300,6 +304,7 @@ pub(crate) fn do_incsearch_highlighting(
             delim: ::core::ffi::c_int::from(firstc),
             skiplen: 0,
             patlen: Cc::current().len(),
+            magic: p_magic(),
         });
     }
 
@@ -327,6 +332,7 @@ pub(crate) fn may_do_incsearch_highlighting(
         delim: search_delim,
         skiplen,
         patlen,
+        magic,
     }) = do_incsearch_highlighting(firstc, s)
     else {
         restore_last_search_pattern();
@@ -390,7 +396,17 @@ pub(crate) fn may_do_incsearch_highlighting(
         // from `skiplen`.
         let pat = pattern_of(cc, skiplen, patlen);
         let flags = search_flags;
-        found = do_search(None, dir, search_delim, &pat, count, flags, Some(&mut sia)).is_some();
+        found = do_search(
+            None,
+            dir,
+            search_delim,
+            &pat,
+            count,
+            flags,
+            magic,
+            Some(&mut sia),
+        )
+        .is_some();
         drop(no_emsg);
 
         if Win::current().cursor().lnum() < SEARCH_FIRST_LINE.get()
@@ -516,7 +532,7 @@ pub(crate) fn may_add_char_to_search(
             {
                 ch = ch.to_lower();
             }
-            let magics = if magic_isset() { c"\\~^$.*[" } else { c"\\^$" };
+            let magics = if p_magic() { c"\\~^$.*[" } else { c"\\^$" };
             if ch.get() == search_delim || has_char(magics, ch) {
                 // Put a backslash before the special characters.
                 stuff_readbuf_char(Key::from_code(ch));
@@ -571,8 +587,6 @@ pub(crate) fn finish_incsearch_highlighting(
     SEARCH_FIRST_LINE.set(LineNr::ZERO);
     SEARCH_LAST_LINE.set(MAXLNUM);
 
-    MAGIC_OVERRULED.set(s.magic_overruled_save);
-
     // Needed for TAB.
     validate_curwin_cursor();
     status_redraw_all();
@@ -604,6 +618,7 @@ pub(crate) fn may_do_command_line_next_incsearch(
         delim: search_delim,
         skiplen,
         patlen,
+        magic,
     }) = do_incsearch_highlighting(firstc, s)
     else {
         restore_last_search_pattern();
@@ -645,7 +660,19 @@ pub(crate) fn may_do_command_line_next_incsearch(
     let (w, b) = (Some(Win::current()), Buf::current());
     let dir = if next_match { FORWARD } else { BACKWARD } as Direction;
     let re = RE_SEARCH as ::core::ffi::c_int;
-    let found = searchit(w, b, &mut t, None, dir, &pat, count, search_flags, re, None);
+    let found = searchit(
+        w,
+        b,
+        &mut t,
+        None,
+        dir,
+        &pat,
+        count,
+        search_flags,
+        re,
+        magic,
+        None,
+    );
     drop(no_emsg);
     ui_busy_stop();
 
@@ -720,7 +747,7 @@ pub(crate) fn empty_pattern(pat: &[u8], delim: ::core::ffi::c_int) -> bool {
     text.extend_from_slice(pat);
     text.push(0);
     let mut magic_val: Magic = MAGIC_ON;
-    skip_pattern(&text, delim, &mut magic_val);
+    skip_pattern(&text, delim, p_magic(), &mut magic_val);
     empty_pattern_magic(pat, magic_val)
 }
 
@@ -743,11 +770,16 @@ pub(crate) fn empty_pattern_magic(pat: &[u8], magic_val: Magic) -> bool {
                 || at(len - 2) != b'\\' && magic_val == MAGIC_ALL)
 }
 
-/// C's `skip_regexp_ex(p, delim, magic_isset(), NULL, NULL, &magic)`: how
+/// C's `skip_regexp_ex(p, delim, is_magic, NULL, NULL, &magic)`: how
 /// long the pattern `text` starts with is, and what magicness it ended
 /// under. `text` holds a NUL.
-fn skip_pattern(text: &[u8], delim: ::core::ffi::c_int, magic: &mut Magic) -> usize {
-    let is_magic = ::core::ffi::c_int::from(magic_isset());
+fn skip_pattern(
+    text: &[u8],
+    delim: ::core::ffi::c_int,
+    is_magic: bool,
+    magic: &mut Magic,
+) -> usize {
+    let is_magic = ::core::ffi::c_int::from(is_magic);
     let (end, ended) = skip_regexp_magic(text, delim, is_magic);
     *magic = ended;
     end

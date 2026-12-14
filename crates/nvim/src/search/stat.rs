@@ -253,9 +253,16 @@ fn update_search_stat(
         let (win, buf) = (Some(Win::current()), Buf::current());
         let mut regmatch = RegMMatch::default();
         let compiled = !GOT_INT.get()
-            && search_regcomp(b"", RE_SEARCH, RE_LAST, SEARCH_KEEP, &mut regmatch)
-                .map_err(|err| SearchError::Pattern(err).report(SEARCH_KEEP))
-                .is_ok();
+            && search_regcomp(
+                b"",
+                RE_SEARCH,
+                RE_LAST,
+                SEARCH_KEEP,
+                p_magic(),
+                &mut regmatch,
+            )
+            .map_err(|err| SearchError::Pattern(err).report(SEARCH_KEEP))
+            .is_ok();
         while compiled
             && !GOT_INT.get()
             && searchit_compiled(

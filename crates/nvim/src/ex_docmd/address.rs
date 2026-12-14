@@ -38,7 +38,6 @@ use crate::ex_docmd::{
     E_BACKSLASH, E_INVRANGE, E_LINE_NUMBER_OUT_OF_RANGE, E_NO_ERRORS, E_NORANGE, SEARCH_CMDLEN,
 };
 
-use crate::option::magic_isset;
 use crate::option::vars::p_magic;
 use crate::pos::MAXLNUM;
 use crate::quickfix::{qf_get_cur_idx, qf_get_cur_valid_idx, qf_get_size, qf_get_valid_size};
@@ -505,7 +504,7 @@ fn search_address(
         return Err(CmdError::Message(addr_error(addr_type)));
     }
     if skip {
-        *cmd += skip_regexp_at(&text[*cmd..], c, c_int::from(magic_isset()));
+        *cmd += skip_regexp_at(&text[*cmd..], c, c_int::from(p_magic()));
         if byte_at(text, *cmd) == delim {
             *cmd += 1;
         }
@@ -530,7 +529,7 @@ fn search_address(
     } else {
         SEARCH_HIS as c_int | SEARCH_MSG as c_int
     };
-    if do_search_in(&text[*cmd..], c, c, flags).is_none() {
+    if do_search_in(&text[*cmd..], c, c, flags, p_magic()).is_none() {
         Win::current().set_w_cursor(pos);
         return Err(CmdError::Quiet);
     }

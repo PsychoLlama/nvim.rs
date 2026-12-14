@@ -27,8 +27,8 @@ use crate::guard::Suppress;
 use crate::mbyte::Codepoint;
 use crate::mbyte::char_at;
 use crate::mbyte::cluster_len;
-use crate::option::magic_isset;
 use crate::option::vars::p_ic;
+use crate::option::vars::p_magic;
 use crate::os::users::{UserMatch, match_user};
 use crate::regexp::skip_regexp_at;
 use crate::search::state::SEARCH_FIRST_LINE;
@@ -405,7 +405,7 @@ pub(crate) fn set_context_in_match_cmd(
             expand.context = ExpandContext::Nothing;
             let delim = c_int::from(byte(t, arg));
             let pattern = &text.to_bytes_with_nul()[arg + 1..];
-            arg += 1 + skip_regexp_at(pattern, delim, c_int::from(magic_isset()));
+            arg += 1 + skip_regexp_at(pattern, delim, c_int::from(p_magic()));
         }
     }
     find_nextcmd(t, arg)
@@ -436,7 +436,7 @@ pub(crate) fn find_cmd_after_substitute_cmd(text: &CStr, mut arg: usize) -> Opti
         // Skip "from" part.
         arg += 1;
         let pattern = &text.to_bytes_with_nul()[arg..];
-        arg += skip_regexp_at(pattern, c_int::from(delim), c_int::from(magic_isset()));
+        arg += skip_regexp_at(pattern, c_int::from(delim), c_int::from(p_magic()));
 
         if byte(t, arg) != 0 && byte(t, arg) == delim {
             // Skip "to" part.

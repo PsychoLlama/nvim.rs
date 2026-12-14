@@ -365,7 +365,10 @@ pub(crate) fn find_decl(word: &[u8], locally: bool, thisblock: bool, flags_arg: 
         let (win, buf) = (Some(wp), Buf::current());
         let opts = searchflags;
         let re = RE_LAST as c_int;
-        let hit = searchit(win, buf, &mut pos, None, FORWARD, &pat, 1, opts, re, None);
+        // Not 'magic': the pattern is built very nomagic.
+        let hit = searchit(
+            win, buf, &mut pos, None, FORWARD, &pat, 1, opts, re, false, None,
+        );
         Win::current().set_w_cursor(pos);
         found = hit.is_ok();
         if Win::current().cursor().lnum() >= old_pos.lnum {

@@ -80,7 +80,7 @@ fn complete_from_dictionaries(
         anchored.push_bytes(&escaped_bytes(pat.to_bytes(), b"\\"));
         regmatch.regprog = vim_regcomp(anchored.as_cstr(), RE_MAGIC);
     } else {
-        regmatch.regprog = vim_regcomp(pat, if magic_isset() { RE_MAGIC } else { 0 });
+        regmatch.regprog = vim_regcomp(pat, if p_magic() { RE_MAGIC } else { 0 });
         if regmatch.regprog.is_none() {
             return;
         }
@@ -607,7 +607,17 @@ pub(crate) fn get_next_default_completion(st: &mut InsComplNextState, start_pos:
             let pat = compl_pattern().to_vec();
             let flags = SEARCH_KEEP + SEARCH_NFMSG;
             let found = searchit(
-                None, ins_buf, &mut pos, None, dir, &pat, 1, flags, RE_LAST, None,
+                None,
+                ins_buf,
+                &mut pos,
+                None,
+                dir,
+                &pat,
+                1,
+                flags,
+                RE_LAST,
+                p_magic(),
+                None,
             );
             found_new_match = found.is_ok();
         }

@@ -23,7 +23,7 @@ use crate::charset::getdigits_int_at;
 use crate::ex_cmds::{SUB_IGNORE_CASE, SUB_MATCH_CASE};
 use crate::memory::{ThinCString, XString};
 use crate::message_fmt::{emsg_text, msg_bytes};
-use crate::option::magic_isset;
+use crate::option::vars::p_magic;
 use crate::regexp::RegMMatch;
 use crate::regexp::{RE_LAST, RE_SEARCH, RE_SUBST, regtilde_owned, skip_regexp_in_place};
 use crate::search::{SEARCH_HIS, search_regcomp_owned};
@@ -193,7 +193,7 @@ fn read_pattern(
             args.line.buffer_mut(),
             at,
             delimiter,
-            c_int::from(magic_isset()),
+            c_int::from(p_magic()),
         );
         if c_int::from(args.line.byte_at(at)) == delimiter {
             // End delimiter found: replace it with a NUL.
@@ -315,11 +315,20 @@ pub(super) fn parse_sub(
     }
 
     let options = if cmdpreview_ns > 0 { 0 } else { SEARCH_HIS };
+    // `:smagic` and `:snomagic` force 'magic' for the pattern -- and only
+    // for it: the replacement, and any search a `\=` expression in it
+    // runs, follow the option.
+    let magic = match args.cmdidx {
+        CmdIdx::smagic => true,
+        CmdIdx::snomagic => false,
+        _ => p_magic(),
+    };
     let compiled = search_regcomp_owned(
         pat.as_deref().unwrap_or_default(),
         RE_SUBST as c_int,
         which_pat,
         options,
+        magic,
         false,
     );
     let Some((mut regmatch, _)) = compiled else {
@@ -344,7 +353,7 @@ pub(super) fn parse_sub(
     let sub = if sub.starts_with(b"\\=") {
         sub
     } else {
-        regtilde_owned(sub, magic_isset(), cmdpreview_ns > 0).0
+        regtilde_owned(sub, p_magic(), cmdpreview_ns > 0).0
     };
 
     Ok(Some(SubSetup {

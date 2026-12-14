@@ -26,7 +26,7 @@ use crate::message::{E_INTERR, E_INVCMD};
 use crate::message::{emsg, msg};
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::r#move::changed_line_abv_curs;
-use crate::option::magic_isset;
+use crate::option::vars::p_magic;
 use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::regexp::RegMMatch;
@@ -145,7 +145,7 @@ fn global_pattern(args: &mut ExArg) -> Result<GlobalPat, GlobalError> {
         args.line.buffer_mut(),
         pat_at,
         char_delim(delim),
-        c_int::from(magic_isset()),
+        c_int::from(p_magic()),
     );
     if args.line.byte_at(cmd_at) == delim {
         // End delimiter found: replace it with a NUL.
@@ -224,6 +224,7 @@ pub fn ex_global(excmd: &mut ExArg) {
         RE_BOTH as c_int,
         parsed.which_pat,
         SEARCH_HIS as c_int,
+        p_magic(),
         true,
     );
     let Some((mut regmatch, Some(used_pat))) = compiled else {

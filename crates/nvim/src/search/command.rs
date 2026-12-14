@@ -176,7 +176,7 @@ pub(crate) fn split_search_offset(text: &[u8], delim: c_int) -> (Vec<u8>, Search
     let mut text = text.to_vec();
     text.push(b'\0');
     // Find the end of the regular expression.
-    let is_magic = c_int::from(magic_isset());
+    let is_magic = c_int::from(p_magic());
     let (end, copy) = skip_regexp_copy(&text, delim, is_magic);
     if let Some(copy) = copy {
         // Made a copy to change "\?" to "?".
@@ -436,7 +436,7 @@ fn add_offset(pos: &mut Pos, off: SearchOffset) -> Hit {
 /// Answers whether it was found; the cursor is on the match when it was.
 pub(crate) fn search_forward_keep(pattern: &[u8]) -> bool {
     let slash = c_int::from(b'/');
-    do_search(None, slash, slash, pattern, 1, SEARCH_KEEP, None).is_some()
+    do_search(None, slash, slash, pattern, 1, SEARCH_KEEP, p_magic(), None).is_some()
 }
 
 /// [`do_search`] once for the pattern that starts `text` and ends at its
@@ -446,9 +446,10 @@ pub(crate) fn do_search_in(
     dirc: c_int,
     search_delim: c_int,
     options: c_int,
+    magic: bool,
 ) -> Option<Hit> {
     let pat = cstr::until_nul(text);
-    do_search(None, dirc, search_delim, pat, 1, options, None)
+    do_search(None, dirc, search_delim, pat, 1, options, magic, None)
 }
 
 /// Search for `pat`, `count` times, from the cursor.
@@ -470,6 +471,7 @@ pub(crate) fn do_search(
     pat: &[u8],
     count: c_int,
     options: c_int,
+    magic: bool,
     sia: Option<&mut SearchItArg>,
 ) -> Option<Hit> {
     SEARCH_CMDLEN.set(0);
@@ -483,7 +485,7 @@ pub(crate) fn do_search(
     // Saved for when SEARCH_KEEP is used.
     let old_off = search_offset();
 
-    let mut command = Command::new(pat, dirc, off.dir, search_delim, options);
+    let mut command = Command::new(pat, dirc, off.dir, search_delim, options, magic);
     let mut pos = start_position(command.dirc);
 
     // Turn 'hlsearch' highlighting back on.
@@ -541,6 +543,9 @@ struct Command {
     /// The character that ends this leg's pattern -- usually the direction,
     /// but `:s%pat%rep` passes its own.
     delim: c_int,
+    /// Whether the pattern is compiled as 'magic' -- the option, unless
+    /// the caller says otherwise (`:tag` never is).
+    magic: bool,
 }
 
 impl Command {
@@ -548,7 +553,14 @@ impl Command {
     /// `?`), which is remembered as the search direction and
     /// `v:searchforward`; or `previous`, the remembered one, when `dirc` is
     /// 0. `SEARCH_REV` turns it round.
-    fn new(pat: &[u8], dirc: c_int, previous: c_char, delim: c_int, options: c_int) -> Self {
+    fn new(
+        pat: &[u8],
+        dirc: c_int,
+        previous: c_char,
+        delim: c_int,
+        options: c_int,
+        magic: bool,
+    ) -> Self {
         let mut dirc = dirc;
         if dirc == 0 {
             dirc = c_int::from(previous.to_ne_bytes()[0]);
@@ -574,6 +586,7 @@ impl Command {
             copied: false,
             dirc,
             delim,
+            magic,
         }
     }
 
@@ -595,7 +608,7 @@ impl Command {
             let at = self.at;
             // Find the end of the regular expression. If there is a
             // matching '/' or '?', toss it.
-            let is_magic = c_int::from(magic_isset());
+            let is_magic = c_int::from(p_magic());
             let end = if self.copied {
                 skip_regexp_in_place(&mut self.text, at, self.delim, is_magic) - at
             } else {
@@ -752,6 +765,7 @@ fn search_leg(
         count,
         opts,
         RE_LAST,
+        command.magic,
         sia.as_deref_mut(),
     );
 

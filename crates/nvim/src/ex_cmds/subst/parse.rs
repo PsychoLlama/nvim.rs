@@ -22,8 +22,8 @@ use crate::mbyte::cluster_len;
 use crate::memory::XString;
 use crate::message::emsg;
 use crate::ops::do_join;
-use crate::option::magic_isset;
 use crate::option::vars::p_gd;
+use crate::option::vars::p_magic;
 use crate::os::cshim::IS_ALPHA;
 use crate::os::cshim::{ctype_bits, gettext};
 use crate::os::time::os_time;
@@ -108,7 +108,7 @@ pub(crate) fn sub_restore_replacement(
     timestamp: Timestamp,
     extra: Option<ShadaExtra>,
 ) {
-    let (expanded, fresh) = regtilde_owned(text.clone(), magic_isset(), false);
+    let (expanded, fresh) = regtilde_owned(text.clone(), p_magic(), false);
     let stored = if fresh { text } else { expanded };
     let displaced = OLD_SUB.with_mut(|last| {
         core::mem::replace(
@@ -177,7 +177,7 @@ impl ExArg<'_> {
 
         if save {
             if !keeppatterns {
-                save_re_pat(RE_SUBST as c_int, pat, magic_isset());
+                save_re_pat(RE_SUBST as c_int, pat, p_magic());
             }
             // Put the pattern in the search history.
             add_to_history(HIST_SEARCH, pat, true, 0);

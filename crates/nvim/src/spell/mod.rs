@@ -35,6 +35,7 @@ use crate::memline::{Lines, ml_replace_owned};
 use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::{const_len_as_int, len_as_int};
+use crate::option::vars::p_magic;
 use crate::os::libc::{time_t, uint8_t};
 use crate::semsg;
 use crate::winlayer::Win;
@@ -397,7 +398,16 @@ pub fn ex_spellrepall(_excmd: &mut ExArg) {
     Win::current().cursor().set_lnum(LineNr::ZERO);
     while !GOT_INT.get() {
         let slash = c_int::from(b'/');
-        let found = do_search(None, slash, slash, &frompat, 1, SEARCH_KEEP, None);
+        let found = do_search(
+            None,
+            slash,
+            slash,
+            &frompat,
+            1,
+            SEARCH_KEEP,
+            p_magic(),
+            None,
+        );
         if found.is_none() || u_save_cursor().is_err() {
             break;
         }

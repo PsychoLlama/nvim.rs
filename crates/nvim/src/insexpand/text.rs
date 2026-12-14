@@ -358,7 +358,7 @@ pub(crate) fn quote_meta(dest: &mut Vec<u8>, src: &[u8], mut len: c_int) {
         let dict_or_thesaurus = || ctrl_x_mode_dictionary() || ctrl_x_mode_thesaurus();
         let byte = byte_at(src, at);
         let quote = match byte {
-            b'.' | b'*' | b'[' | b'~' => magic_isset() && !dict_or_thesaurus(),
+            b'.' | b'*' | b'[' | b'~' => p_magic() && !dict_or_thesaurus(),
             b'\\' => !dict_or_thesaurus(),
             // Currently `^` is not needed.
             b'^' | b'$' => true,
