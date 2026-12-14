@@ -34,11 +34,9 @@ impl Cells {
             // still give the cell something to be.
             self.char_code = ::core::ffi::c_int::from(b' ');
             self.cell_char = schar_from_ascii(b' ');
-            self.cell_width = 1;
         } else if self.has_foldtext || (self.has_fold && wlv.col >= self.view_width) {
             // The fold text is already placed; skip the buffer line.
             self.cell_char = 0;
-            self.cell_width = 1;
         } else {
             self.char_from_buffer(wlv, window, f);
         }
@@ -53,29 +51,26 @@ impl Cells {
             } else {
                 wlv.extra_fill
             };
-            self.cell_width = 1;
+            self.compose_wide = false;
             self.char_code = schar_get_first_codepoint(self.cell_char);
             wlv.extra_todo -= 1;
         } else {
-            (
-                self.char_len,
-                self.cell_char,
-                self.cell_width,
-                self.char_code,
-            ) = cluster_at(wlv.extra.rest());
+            (self.char_len, self.cell_char, self.char_code) = cluster_at(wlv.extra.rest());
+            if self.cell_char >= 0x80 {
+                self.compose_wide = composed_wide(wlv.extra.rest(), self.char_code);
+            }
             // `char_len` is 0 at the end-of-line NUL.
             if self.char_len > wlv.extra_todo || self.char_len == 0 {
                 self.char_len = 1;
             }
 
-            if wlv.col >= self.view_width - 1 && self.cell_width == 2 {
+            if wlv.col >= self.view_width - 1 && self.cell_wide() {
                 // A double-width character with one column left: show a
                 // `>` and leave the pointer where it is, so the character
                 // itself starts the next row.
                 self.char_code = ::core::ffi::c_int::from(b'>');
                 self.char_len = 1;
                 self.cell_char = schar_from_ascii(b'>');
-                self.cell_width = 1;
                 self.overflow_attr = win_hl_attr(window, HLF_AT);
                 if wlv.cursorline_attr != 0 {
                     self.overflow_attr = if wlv.line_attr_lowprio != 0 {
@@ -101,7 +96,6 @@ impl Cells {
                 wlv.extra_fill = schar_from_ascii(MB_FILLER_CHAR);
                 wlv.extra_last = 0;
                 self.cell_char = schar_from_ascii(b' ');
-                self.cell_width = 1;
                 self.char_code = ::core::ffi::c_int::from(b' ');
                 self.char_len = 1;
                 wlv.n_attr += 1;
@@ -165,12 +159,10 @@ impl Cells {
             wlv.skip_cells = 0;
         }
 
-        (
-            self.char_len,
-            self.cell_char,
-            self.cell_width,
-            self.char_code,
-        ) = cluster_at(self.rest());
+        (self.char_len, self.cell_char, self.char_code) = cluster_at(self.rest());
+        if self.cell_char >= 0x80 {
+            self.compose_wide = composed_wide(self.rest(), self.char_code);
+        }
         // The character as read, whatever it is drawn as.
         let mb_c = self.char_code;
 
@@ -199,7 +191,7 @@ impl Cells {
             wlv.extra.set(text);
             wlv.extra.advance(first);
             self.cell_char = schar_from_char(Codepoint::new(self.char_code));
-            self.cell_width = 1;
+            self.compose_wide = false;
             wlv.extra_todo = ::core::ffi::c_int::try_from(len - first).unwrap_or(0);
             wlv.extra_fill = 0;
             wlv.extra_last = 0;
@@ -223,7 +215,6 @@ impl Cells {
                 self.lc.tab_vcol = wlv.vcol.get();
             }
             self.cell_char = schar_from_ascii(b'>');
-            self.cell_width = 1;
             self.char_code = ::core::ffi::c_int::from(b'>');
             self.char_len = 1;
             self.overflow_attr = win_hl_attr(window, HLF_AT);
@@ -244,7 +235,6 @@ impl Cells {
             wlv.extra_fill = schar_from_ascii(MB_FILLER_CHAR);
             wlv.extra_last = 0;
             self.cell_char = schar_from_ascii(b' ');
-            self.cell_width = 1;
             self.char_code = ::core::ffi::c_int::from(b' ');
             self.char_len = 1;
             if self.area_attr == 0 && self.search_attr == 0 {
@@ -575,7 +565,6 @@ impl Cells {
             if window.wo_list() == 0 {
                 self.char_code = ::core::ffi::c_int::from(b' ');
                 self.cell_char = schar_from_ascii(b' ');
-                self.cell_width = 1;
             }
         }
     }
@@ -611,14 +600,14 @@ impl Cells {
                 && let Some(run) = lcs.multispace.as_deref()
             {
                 self.cell_char = cycle_run(run, &mut self.multispace_pos);
-                self.cell_width = 1;
+                self.compose_wide = false;
             } else {
                 self.cell_char = if self.char_code == ::core::ffi::c_int::from(b' ') {
                     lcs.space
                 } else {
                     lcs.nbsp
                 };
-                self.cell_width = 1;
+                self.compose_wide = false;
             }
             wlv.n_attr = 1;
             wlv.extra_attr = win_hl_attr(window, HLF_0);
@@ -639,16 +628,16 @@ impl Cells {
                 && let Some(run) = lcs.leadmultispace.as_deref()
             {
                 self.cell_char = cycle_run(run, &mut self.multispace_pos);
-                self.cell_width = 1;
+                self.compose_wide = false;
             } else if at > self.trailcol.get() as isize && lcs.trail != 0 {
                 self.cell_char = lcs.trail;
-                self.cell_width = 1;
+                self.compose_wide = false;
             } else if at < self.leadcol.get() as isize && lcs.lead != 0 {
                 self.cell_char = lcs.lead;
-                self.cell_width = 1;
+                self.compose_wide = false;
             } else if self.leadcol != ColNr::ZERO && lcs.space != 0 {
                 self.cell_char = lcs.space;
-                self.cell_width = 1;
+                self.compose_wide = false;
             }
             wlv.n_attr = 1;
             wlv.extra_attr = win_hl_attr(window, HLF_0);
@@ -673,41 +662,34 @@ fn cycle_run(run: &[ScreenChar], pos: &mut ::core::ffi::c_int) -> ScreenChar {
 
 /// The grapheme cluster at the start of `rest` -- the line from the read
 /// cursor on, its NUL included: its length in bytes (0 at the NUL), the cell
-/// it makes, the cells it takes and its first codepoint. `utfc_ptr2len`,
-/// `utfc_ptr2schar` and the cluster's width in one, with the cell for a lone
-/// printable-or-control ASCII byte read off directly: a byte under 0x80
-/// followed by another is a cluster of one.
-///
-/// The width is the text's, not the cell's: a cluster that starts with a
-/// composing character is drawn on a space, which the cell's own width
-/// would read as an ASCII character's one cell, though its spacing marks
-/// take two. An ASCII-led cluster is one cell here; an unprintable one is
-/// redrawn as its escape, whose cells are counted there.
+/// it makes, and its first codepoint. `utfc_ptr2len` and `utfc_ptr2schar` in
+/// one, with the cell for a lone printable-or-control ASCII byte read off
+/// directly: a byte under 0x80 followed by another is a cluster of one.
 #[inline(always)]
-fn cluster_at(
-    rest: &[u8],
-) -> (
-    ::core::ffi::c_int,
-    ScreenChar,
-    ::core::ffi::c_int,
-    ::core::ffi::c_int,
-) {
+fn cluster_at(rest: &[u8]) -> (::core::ffi::c_int, ScreenChar, ::core::ffi::c_int) {
     if let [b, next, ..] = *rest
         && b.wrapping_sub(1) < 0x7f
         && next < 0x80
     {
-        return (1, schar_from_ascii(b), 1, ::core::ffi::c_int::from(b));
+        return (1, schar_from_ascii(b), ::core::ffi::c_int::from(b));
     }
     let (len, cell, first) = c_cluster_cell(rest);
-    let width = if rest.first().is_some_and(|&b| b >= 0x80) {
-        c_cells_at(rest)
-    } else {
-        1
-    };
     (
         ::core::ffi::c_int::try_from(len).unwrap_or(0),
         cell,
-        width,
         first.get(),
     )
+}
+
+/// Whether the cluster at the start of `rest`, whose first codepoint is
+/// `first`, is one a cell holds behind a space (it starts with a composing
+/// character) and still takes two cells: its spacing marks do. Upstream's
+/// drawline carries the text's width beside the cell (`mb_schar_width`);
+/// here only this case differs from the cell's own width, which reads the
+/// space as one ASCII cell.
+#[inline(never)]
+fn composed_wide(rest: &[u8], first: ::core::ffi::c_int) -> bool {
+    first >= 0x80
+        && crate::mbyte::utf_iscomposing_first(Codepoint::new(first))
+        && c_cells_at(rest) > 1
 }

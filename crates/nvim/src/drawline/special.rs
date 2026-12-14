@@ -39,7 +39,7 @@ impl Cells {
             return;
         }
         self.lcs_prec_todo = 0;
-        if self.cell_width > 1 {
+        if self.cell_wide() {
             // The "precedes" character overwrites a double-width one;
             // fill up its other half.
             wlv.extra_fill = schar_from_ascii(MB_FILLER_CHAR);
@@ -55,7 +55,7 @@ impl Cells {
             wlv.extra_attr = win_hl_attr(window, HLF_AT);
         }
         self.cell_char = window.lcs_prec();
-        self.cell_width = 1;
+        self.compose_wide = false;
         self.char_code = schar_get_first_codepoint(self.cell_char);
         self.attr_before_prec = wlv.char_attr;
         wlv.char_attr = win_hl_attr(window, HLF_AT);
@@ -90,7 +90,7 @@ impl Cells {
             || (self.may_have_inline_virt && wlv.has_more_inline_virt(self.byte_col()))
         {
             self.cell_char = lcs_ext;
-            self.cell_width = 1;
+            self.compose_wide = false;
             wlv.char_attr = win_hl_attr(window, HLF_AT);
             self.char_code = schar_get_first_codepoint(self.cell_char);
         }
@@ -213,7 +213,7 @@ impl Cells {
             // line; draw a blank for it.
             self.char_code = ::core::ffi::c_int::from(b' ');
             self.cell_char = schar_from_char(Codepoint::new(self.char_code));
-            self.cell_width = 1;
+            self.compose_wide = false;
             // Put the pointer back at the NUL.
             self.pos -= 1;
         }
@@ -279,7 +279,7 @@ impl Cells {
                 }
                 let len = len.cast_unsigned();
                 self.cell_char = lcs_tab1;
-                self.cell_width = 1;
+                self.compose_wide = false;
                 self.char_code = schar_get_first_codepoint(self.cell_char);
                 let buf = wlv.extra.set_room(len);
                 buf[..len].fill(b' ');
@@ -332,7 +332,7 @@ impl Cells {
             } else {
                 lcs_tab1
             };
-            self.cell_width = 1;
+            self.compose_wide = false;
             if window.wo_lbr() != 0 && wlv.extra.byte() != b'\0' {
                 // Using the run's text from above.
                 wlv.extra_fill = 0;
@@ -347,7 +347,6 @@ impl Cells {
             wlv.extra_last = 0;
             wlv.extra_fill = schar_from_ascii(b' ');
             self.cell_char = schar_from_ascii(b' ');
-            self.cell_width = 1;
         }
         self.char_code = schar_get_first_codepoint(self.cell_char);
     }
@@ -388,7 +387,6 @@ impl Cells {
         wlv.extra_attr = win_hl_attr(window, HLF_8);
         self.attr_before_run = wlv.char_attr;
         self.cell_char = schar_from_ascii(first);
-        self.cell_width = 1;
     }
 
     /// Should a cell be drawn for the line break itself?
@@ -424,7 +422,7 @@ impl Cells {
         } else {
             schar_from_ascii(b' ')
         };
-        self.cell_width = 1;
+        self.compose_wide = false;
         self.lcs_eol_todo = false;
         // Put the pointer back at the NUL.
         self.pos -= 1;
@@ -482,13 +480,13 @@ impl Cells {
 
         if cc.extconceal && cc.lbr_body > 0 {
             wlv.extra_todo = cc.lbr_body - 1;
-        } else if self.cell_width > 1 {
+        } else if self.cell_wide() {
             // The first concealed character is double-width, so one more
             // virtual column goes with it.
             wlv.extra_todo += 1;
         }
         self.cell_char = replacement;
-        self.cell_width = schar_cells(replacement);
+        self.compose_wide = false;
         if (decor_cchar || (cc.reflow && decor_char != 0)) && decor_attr != 0 {
             wlv.char_attr = decor_attr;
         } else if cc.reflow && cc.attr != 0 {

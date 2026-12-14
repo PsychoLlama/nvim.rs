@@ -229,11 +229,12 @@ pub(crate) struct Cells {
 
     /// The character being placed, as a screen cell.
     pub(super) cell_char: ScreenChar,
-    /// The cells it takes: a character read from the text takes what its
-    /// whole cluster does (upstream's `mb_schar_width`), which is not
-    /// always what the cell alone would say; any other cell is one wide,
-    /// but for a conceal replacement, which takes its own width.
-    pub(super) cell_width: ::core::ffi::c_int,
+    /// Whether [`Cells::cell_char`], a cluster read from the text that
+    /// starts with a composing character, takes two cells though the cell
+    /// alone says one: see [`Cells::cell_wide`]. Set with every non-ASCII
+    /// cluster read, cleared with every other non-ASCII cell; an ASCII cell
+    /// never reads it.
+    pub(super) compose_wide: bool,
     /// Its first codepoint, or the character the cell came from.
     pub(super) char_code: ::core::ffi::c_int,
     /// Bytes it took in the buffer.
@@ -378,7 +379,7 @@ impl Cells {
             fold_attr: 0,
 
             cell_char: 0,
-            cell_width: 1,
+            compose_wide: false,
             char_code: 0,
             char_len: 1,
 
@@ -416,6 +417,14 @@ impl Cells {
             did_decrement_ptr: false,
             did_cursor_col: false,
         }
+    }
+
+    /// Whether [`Cells::cell_char`] takes two cells: its own width says so,
+    /// or it is a cluster from the text that the cell holds behind a space
+    /// and whose spacing marks take two ([`Cells::compose_wide`]).
+    #[inline(always)]
+    pub(super) fn cell_wide(&self) -> bool {
+        (self.cell_char >= 0x80 && self.compose_wide) || schar_cells(self.cell_char) > 1
     }
 
     /// Byte index of the read cursor in the line.
@@ -658,7 +667,7 @@ impl Cells {
                 wlv.char_attr
             };
             put_cell(wlv.off, self.cell_char, attr, wlv.vcol);
-            if self.cell_width > 1 {
+            if self.cell_wide() {
                 // A double-width character needs two screen columns; the
                 // second carries a 0 and the same attribute.
                 wlv.off += 1;
@@ -680,7 +689,7 @@ impl Cells {
         } else if window.wo_cole() > 0 && self.is_concealing && self.cc.reflow {
             self.hide_cell(wlv);
         } else if window.wo_cole() > 0 && self.is_concealing {
-            self.skip_concealed(wlv, self.cell_width > 1);
+            self.skip_concealed(wlv, self.cell_wide());
         } else {
             wlv.skip_cells -= 1;
         }
