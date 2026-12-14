@@ -84,6 +84,12 @@ if [[ -x $build/bin/nvim ]]; then
   if [[ -f $tmp/tags ]] && ! cmp -s "$tmp/tags" "$doc/tags"; then
     mv -f "$tmp/tags" "$doc/tags"
   fi
+  # Read-only, so no spec writes it in place: `:helptags ALL` (help_spec)
+  # walks 'runtimepath', $VIMRUNTIME included, whose doc/ is this one in
+  # every functional tree, and would truncate and rewrite it under another
+  # worker's :help (E431 "Before byte 81920"). It skips a tags file it
+  # cannot open, silently; the rename above replaces it all the same.
+  [[ -f $doc/tags ]] && chmod a-w "$doc/tags"
   rm -rf "$tmp"
 fi
 
