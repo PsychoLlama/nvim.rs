@@ -443,10 +443,10 @@ fn attached_values_and_conflicts() {
         fail(&["--headless", "-t", "needle", "-q", "errors.txt"]),
         "Some(1) nvim: Too many edit arguments: \"-q\"\nMore info with \"nvim -h\"",
     );
-    // `-ll` is only the bare interpreter as the first argument.
+    // `-ll` (the bare interpreter) is gone: it is `-l` with garbage after.
     book.eq(
         fail(&["-ll"]),
-        "Some(1) nvim: Argument missing after: \"-ll\"\nMore info with \"nvim -h\"",
+        "Some(1) nvim: Garbage after option argument: \"-ll\"\nMore info with \"nvim -h\"",
     );
     book.eq(
         fail(&["--headless", "-u", "NONE", "-c", "qa!", "-ll"]),
@@ -475,7 +475,7 @@ fn attached_values_and_conflicts() {
 }
 
 #[test]
-fn a_bare_lua_interpreter_and_odd_bytes() {
+fn a_lua_script_and_odd_bytes() {
     let book = Book::default();
     let sandbox = files("startup_ll");
     let dir = sandbox.root();
@@ -483,7 +483,7 @@ fn a_bare_lua_interpreter_and_odd_bytes() {
         "s.lua",
         b"io.open('report', 'w'):write(table.concat(arg, ',', 0) .. ' ' .. tostring(vim == nil))\nos.exit(4)\n",
     );
-    let run = nvim(dir, &["-ll", "s.lua", "x", "--y"], None);
+    let run = nvim(dir, &["-l", "s.lua", "x", "--y"], None);
     book.eq(
         (run.code, run.report),
         (Some(4), "s.lua,x,--y false".to_owned()),

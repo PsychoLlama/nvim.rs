@@ -133,7 +133,8 @@ fn a_blockwise_register_is_as_wide_as_its_widest_line_in_cells() {
     // Cells, not bytes and not characters: two double-width characters are
     // four cells in six bytes; a combining mark adds nothing.
     fx.run("call setreg('d', ['日本', 'e\u{301}'], 'b')");
-    // A TAB counts as one cell here -- it is measured with no column.
+    // A TAB is as wide as `strtrans()` spells it, "^I": it is measured with
+    // no column (upstream 957d18d821).
     fx.run("call setreg('e', [\"\\tx\", 'ab'], 'b')");
     // A string with NLs, blockwise.
     fx.run("call setreg('f', \"abc\\nd\", 'b')");
@@ -142,7 +143,7 @@ fn a_blockwise_register_is_as_wide_as_its_widest_line_in_cells() {
         ("getregtype('b')", "'\u{16}10'"),
         ("getregtype('c')", "'\u{16}1'"),
         ("getregtype('d')", "'\u{16}4'"),
-        ("getregtype('e')", "'\u{16}2'"),
+        ("getregtype('e')", "'\u{16}3'"),
         (
             "[getreg('f', 1, 1), getregtype('f')]",
             "[['abc', 'd'], '\u{16}3']",

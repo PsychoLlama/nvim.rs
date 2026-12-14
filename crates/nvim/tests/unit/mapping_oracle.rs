@@ -204,9 +204,18 @@ fn mapping_tables_over_the_corpus() {
     load_texts(&fx);
 
     let mut digests = Vec::new();
+    // `MAPPING_ORACLE_DUMP=path` writes each folded answer out, for a diff
+    // against the old code's when a digest moves.
+    let mut dump = String::new();
     let mut fold = |expr: &str| {
+        let text = fx.eval(expr);
+        dump.push_str(&format!(
+            "== {} {expr}\n{}\n",
+            digests.len(),
+            text.replace("', '", "',\n'")
+        ));
         let mut d = Digest::new();
-        d.bytes(fx.eval(expr).as_bytes());
+        d.bytes(text.as_bytes());
         digests.push(d.value());
     };
     fold("MoDefine(g:texts)");
@@ -245,6 +254,9 @@ fn mapping_tables_over_the_corpus() {
     fx.run("silent! tlunmenu *");
     fold("MoMenuReaders()");
 
+    if let Ok(path) = std::env::var("MAPPING_ORACLE_DUMP") {
+        std::fs::write(path, dump).expect("a dump file");
+    }
     assert_eq!(digests, EXPECTED, "mapping oracle digests moved");
     for name in [
         "MoStrip",
@@ -268,21 +280,25 @@ fn mapping_tables_over_the_corpus() {
 /// the first `MoMenuReaders`): re-recorded when `menu_get()` began reporting
 /// `noremap`/`sid` by equality (upstream v0.12.6), and the `:mkview` one,
 /// re-recorded when sessions stopped writing simplified mappings
-/// (vim-patch 9.2.1071).
+/// (vim-patch 9.2.1071). Then re-recorded for v0.13.0: an abbreviation's
+/// keyword check reads the unescaped keys (vim-patch 9.2.0629/0645), so
+/// abbreviations holding an escaped 0x80 byte are accepted (the abbreviation,
+/// listing, table, exrc/view and re-source digests), and `menu_get()` files
+/// a terminal-mode entry under `tl` (both `MoMenuReaders` after `MoMenus`).
 const EXPECTED: [u64; 15] = [
     18_325_338_693_757_688_101,
-    10_546_707_823_912_418_311,
-    14_512_619_515_441_789_438,
-    8_011_306_603_908_761_186,
-    11_407_086_432_930_885_848,
-    6_789_356_592_897_059_292,
+    14_995_220_586_667_495_473,
+    7_056_349_410_084_010_351,
+    14_557_127_085_777_341_582,
+    5_587_426_679_141_603_295,
+    3_939_954_042_601_590_980,
     14_621_063_569_095_319_848,
-    9_336_110_215_120_305_768,
+    18_153_427_292_309_389_679,
     8_641_896_876_056_060_866,
-    8_944_349_779_487_404_315,
+    13_606_898_742_153_457_547,
     7_797_769_361_626_727_342,
     8_101_208_710_798_376_915,
-    1_424_953_540_592_255_650,
-    8_502_670_605_520_003_403,
+    4_330_028_445_886_445_381,
+    7_948_098_173_989_057_003,
     18_080_044_942_998_795_006,
 ];

@@ -248,10 +248,11 @@ fn filename_expansion() {
     let mut d = Digest::new();
     d.bytes(text.as_bytes());
     // Re-cut when the home directory's name was written out: the answers
-    // are the recorded ones with that name read `<h>`.
+    // are the recorded ones with that name read `<h>`. Re-cut for v0.13.0's
+    // E77 text, "Too many file names (glob not allowed)"; nothing else moved.
     assert_eq!(
         d.value(),
-        0x6925_5bc7_0f00_11a4,
+        0xb9d6_bfc5_175b_cf43,
         "filename expansion:\n{}",
         &text[..text.len().min(2000)]
     );

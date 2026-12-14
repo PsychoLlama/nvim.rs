@@ -183,6 +183,9 @@ fn the_drawing_walk() {
     assert_eq!(got, DRAWING_WALK, "drawing walk");
 }
 
+/// Re-recorded for upstream 957d18d821 (v0.13.0): a string's width counts
+/// an ASCII control byte as `strtrans()` spells it (`^X`, 2 cells), and
+/// `c_string_cells_len` measures exactly the bytes it is given.
 #[test]
 fn the_width_readers() {
     let got = digest(|d, text, buf| {
@@ -197,7 +200,7 @@ fn the_width_readers() {
         }
         d.add_len(c_string_cells(text));
     });
-    assert_eq!(got, 0x30bc2fa857ad5ffb, "width readers");
+    assert_eq!(got, 0x33958dd2d2e06411, "width readers");
 }
 
 #[test]
