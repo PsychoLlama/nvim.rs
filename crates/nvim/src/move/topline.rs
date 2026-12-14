@@ -44,10 +44,6 @@ impl Win {
 }
 
 fn update_topline_win(win: Win) {
-    let mut check_botline = false;
-    let so = ScrollOff::of(win, ScrollMargin::Lines);
-    let save_so = so.get();
-
     // With 'splitkeep' the cursor is moved instead.
     if SKIP_UPDATE_TOPLINE.get() {
         return;
@@ -64,9 +60,18 @@ fn update_topline_win(win: Win) {
     }
 
     win.check_cursor_moved();
+    // Cursor checks update `w_valid_cursor`; the line the view was chosen
+    // for is tracked apart, so those checks do not hide a pending update.
+    if win.cursor().lnum() != win.w_topline_cursor_lnum() {
+        win.set_w_valid(win.w_valid().without(WinValid::TOPLINE));
+    }
     if win.w_valid().has(WinValid::TOPLINE) {
         return;
     }
+
+    let mut check_botline = false;
+    let so = ScrollOff::of(win, ScrollMargin::Lines);
+    let save_so = so.get();
 
     // Dragging with the mouse should not scroll that quickly. This writes
     // the option value itself and restores it on the way out, so a window
@@ -152,7 +157,7 @@ fn update_topline_win(win: Win) {
         }
     }
 
-    win.set_w_valid(win.w_valid() | WinValid::TOPLINE);
+    win.set_topline_valid();
     win.set_w_viewport_invalid(true);
     win.check_anchored_floats();
 
@@ -351,8 +356,7 @@ fn check_cursor_moved_win(win: Win) {
                 | WinValid::WCOL
                 | WinValid::VIRTCOL
                 | WinValid::CHEIGHT
-                | WinValid::CROW
-                | WinValid::TOPLINE,
+                | WinValid::CROW,
         ));
         if win.is_current()
             && win.w_valid_cursor().lnum > LineNr::ZERO

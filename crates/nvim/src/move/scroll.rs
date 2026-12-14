@@ -145,7 +145,7 @@ pub(super) fn scroll_redraw_cur(win: Win, up: bool, count: i32) {
         // otherwise the screen jumps back at the end of the file.
         win.cursor_correct();
         win.check_cursor_moved();
-        win.set_w_valid(win.w_valid() | WinValid::TOPLINE);
+        win.set_topline_valid();
 
         // If we ended up back where we were, at least move the cursor, or we
         // get stuck at one position. Don't move it up when the first line of
@@ -166,7 +166,7 @@ pub(super) fn scroll_redraw_cur(win: Win, up: bool, count: i32) {
                 }
             }
             win.check_cursor_moved();
-            win.set_w_valid(win.w_valid() | WinValid::TOPLINE);
+            win.set_topline_valid();
         }
     }
 

@@ -79,6 +79,7 @@ slot_fields! {
         w_valid_cursor, set_w_valid_cursor: Pos;
         w_valid_leftcol, set_w_valid_leftcol: ColNr;
         w_valid_skipcol, set_w_valid_skipcol: ColNr;
+        w_topline_cursor_lnum, set_w_topline_cursor_lnum: LineNr;
         w_viewport_invalid, set_w_viewport_invalid: bool;
         w_viewport_last_topline, set_w_viewport_last_topline: LineNr;
         w_viewport_last_botline, set_w_viewport_last_botline: LineNr;

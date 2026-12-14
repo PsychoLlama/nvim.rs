@@ -474,6 +474,14 @@ pub fn changed_line_abv_curs_win(window: Win) {
 }
 
 impl Win {
+    /// Mark the current view valid for the current cursor position. A
+    /// bound cursor can be off screen; later cursor checks must keep this
+    /// view (upstream 1ddfd385d2).
+    pub(crate) fn set_topline_valid(self) {
+        self.set_w_topline_cursor_lnum(self.cursor().lnum());
+        self.set_w_valid(self.w_valid() | WinValid::TOPLINE);
+    }
+
     /// Forget everything that depends on the cursor line's screen height.
     fn invalidate_above_cursor(self) {
         self.set_w_valid(self.w_valid().without(

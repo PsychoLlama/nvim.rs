@@ -177,6 +177,7 @@ fn zeroed_window() -> Win {
             w_valid_cursor: ZERO_POS,
             w_valid_leftcol: ColNr::ZERO,
             w_valid_skipcol: ColNr::ZERO,
+            w_topline_cursor_lnum: LineNr::ZERO,
             w_viewport_invalid: false,
             w_viewport_last_topline: LineNr::ZERO,
             w_viewport_last_botline: LineNr::ZERO,

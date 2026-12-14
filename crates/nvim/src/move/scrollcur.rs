@@ -162,7 +162,7 @@ impl Win {
                 WinValid::WROW | WinValid::CROW | WinValid::BOTLINE | WinValid::BOTLINE_AP,
             ));
         }
-        self.set_w_valid(self.w_valid() | WinValid::TOPLINE);
+        self.set_topline_valid();
         self.set_w_viewport_invalid(true);
     }
 }
@@ -257,7 +257,7 @@ impl Win {
             self.set_w_empty_rows(old_empty_rows);
             self.set_w_valid(old_valid);
         }
-        self.set_w_valid(self.w_valid() | WinValid::TOPLINE);
+        self.set_topline_valid();
         self.set_w_viewport_invalid(true);
 
         // Make sure the cursor is still visible after `zb` adjusted `w_skipcol`.
@@ -589,7 +589,7 @@ impl Win {
                 WinValid::WROW | WinValid::CROW | WinValid::BOTLINE | WinValid::BOTLINE_AP,
             ),
         );
-        self.set_w_valid(self.w_valid() | WinValid::TOPLINE);
+        self.set_topline_valid();
     }
 }
 
@@ -680,7 +680,7 @@ impl Win {
             }
         }
         self.check_cursor_moved();
-        self.set_w_valid(self.w_valid() | WinValid::TOPLINE);
+        self.set_topline_valid();
         self.set_w_viewport_invalid(true);
     }
 }

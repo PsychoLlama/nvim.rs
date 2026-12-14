@@ -193,6 +193,10 @@ pub struct Window {
     pub w_valid_cursor: Pos,
     pub w_valid_leftcol: ColNr,
     pub w_valid_skipcol: ColNr,
+    /// The cursor line the view was last chosen for: cursor checks update
+    /// `w_valid_cursor`, so this tells `update_topline` a view update is
+    /// still pending.
+    pub w_topline_cursor_lnum: LineNr,
     pub w_viewport_invalid: bool,
     pub w_viewport_last_topline: LineNr,
     pub w_viewport_last_botline: LineNr,

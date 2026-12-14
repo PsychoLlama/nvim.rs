@@ -259,8 +259,7 @@ pub fn do_check_cursorbind() {
                 win.update_topline();
             } else {
                 // A later view query must not scroll an already bound view.
-                win.check_cursor_moved();
-                win.set_w_valid(win.w_valid() | WinValid::TOPLINE);
+                win.set_topline_valid();
             }
             win.set_w_redr_status(true);
         }

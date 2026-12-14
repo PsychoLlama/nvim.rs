@@ -465,6 +465,7 @@ pub(crate) fn may_do_incsearch_highlighting(
         Win::current().set_w_cursor(end_pos);
         // Mark as valid for the cmdline_show redraw.
         Win::current().set_w_valid_cursor(end_pos);
+        Win::current().set_topline_valid();
     }
 
     msg_starthere();

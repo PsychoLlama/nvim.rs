@@ -18,7 +18,7 @@ use crate::mbyte::Codepoint;
 use crate::mbyte::{c_cluster_len, char_at, encode_char};
 use crate::memline::MlFlags;
 use crate::types::Failed;
-use crate::winlayer::{Buf, TabPage, Win};
+use crate::winlayer::{Buf, TabPage};
 use core::ffi::c_int;
 
 /// Release one side of a diff: the temp file if there is one, else the
@@ -387,7 +387,8 @@ pub(crate) fn diff_update(excmd: Option<&mut ExArg>) {
             ..DiffIo::default()
         };
         diff_try_update(&mut diffio, idx_orig, excmd);
-        Win::current().edit().w_valid_cursor.lnum = LineNr::ZERO;
+        // Force updating the cursor position on screen.
+        changed_line_abv_curs();
     }
 
     if had_diffs || tp.diff_len() != 0 {

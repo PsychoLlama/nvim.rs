@@ -195,6 +195,7 @@ pub fn diff_set_topline(fromwin: Win, towin: Win) {
     if let Some(first) = towin.fold_first(towin.w_topline()) {
         towin.set_w_topline(first);
     }
+    towin.set_topline_valid();
 }
 
 /// `]c` / `[c`: move the cursor to the start of the `count`th next or
