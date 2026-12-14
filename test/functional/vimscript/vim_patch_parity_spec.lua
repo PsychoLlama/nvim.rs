@@ -144,4 +144,10 @@ describe('vim-patch parity', function()
     ]=])
     eq({ { 146, 1, 31 }, { 146, 8, 31 }, { 142, 1, 27 } }, eval('g:r'))
   end)
+
+  -- 9.2.0794: a null second List is checked before the index.
+  it('extend() with a null List ignores the index', function()
+    eq({ 1 }, eval('extend([1], v:_null_list, 5)'))
+    eq({ 1 }, eval('extendnew([1], v:_null_list, 5)'))
+  end)
 end)

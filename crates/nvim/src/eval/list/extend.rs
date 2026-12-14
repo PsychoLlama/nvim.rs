@@ -16,7 +16,7 @@ use core::ffi::CStr;
 
 use super::{Container, DictArg, ListArg, check_lock, copy_tv, cstr_of, cstr_of_chk, number_of};
 use crate::eval::funcs::builtin::EvalFuncData;
-use crate::eval::typval::NumBuf;
+use crate::eval::typval::{ListRef, NumBuf};
 use crate::message_fmt::msg_cstr;
 use crate::os::libc::int64_t;
 use crate::semsg;
@@ -114,6 +114,12 @@ fn extend_list(args: &[TypVal], arg_errmsg: &'static CStr, is_new: bool, result:
         l1 = ListArg::of(Some(copy));
     }
 
+    // A null second List adds nothing, and the index is not even looked at.
+    if l2.is_null() {
+        finish_extend_list(args, is_new, held, result);
+        return;
+    }
+
     // The item to splice in before, or None for "at the end".  Every way out
     // of this block that is not an item has to undo the copy above.
     let before = match args.get(2) {
@@ -136,7 +142,11 @@ fn extend_list(args: &[TypVal], arg_errmsg: &'static CStr, is_new: bool, result:
     };
 
     l1.extend_with(l2, before);
+    finish_extend_list(args, is_new, held, result);
+}
 
+/// The answer of `extend()` (the first List) or `extendnew()` (the copy).
+fn finish_extend_list(args: &[TypVal], is_new: bool, held: Option<ListRef>, result: &mut TypVal) {
     if is_new {
         result.write_list(held);
     } else {
