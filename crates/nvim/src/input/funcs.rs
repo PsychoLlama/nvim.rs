@@ -96,8 +96,8 @@ fn getchar_opts(args: &[TypVal], allow_number: bool) -> Option<GetcharOpts> {
 
 /// Read one key for `getchar()` / `getcharstr()`.
 ///
-/// `argvars[0]` decides how: absent or -1 blocks, 1 only peeks, 0 takes a key
-/// if one is there. Keys nothing can act on are skipped.
+/// `argvars[0]` decides how: absent or -1 blocks, any other true value only
+/// peeks, 0 takes a key if one is there. Keys nothing can act on are skipped.
 fn getchar_read(args: &[TypVal], cursor: CursorFlag) -> Key {
     loop {
         if cursor == CursorFlag::Msg || (cursor == CursorFlag::Default && MSG_COL.get() > 0) {
@@ -116,8 +116,9 @@ fn getchar_read(args: &[TypVal], cursor: CursorFlag) -> Key {
                 continue;
             }
             safe_vgetc()
-        } else if how == Some(Ok(1)) {
-            // getchar(1): only check whether a character is available.
+        } else if matches!(how, Some(Ok(n)) if n != 0) {
+            // getchar(1) (any true value): only check whether a character is
+            // available.
             vpeekc_any()
         } else if how == Some(Err(Unconvertible)) || vpeekc_any().is_nul() {
             // An illegal argument, or getchar(0) with nothing there.
