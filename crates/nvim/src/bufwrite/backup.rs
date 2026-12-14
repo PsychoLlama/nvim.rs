@@ -251,13 +251,14 @@ fn want_backup_copy(
     }
 
     // Can we create a file here and give it the original's owner, group
-    // and mode? Find a name that does not exist yet (some arbitrary
-    // numbers) and try it out.
+    // and mode? Find a name that does not exist yet and try it out. The
+    // name is a hidden swap file's, so that file watchers' usual ignore
+    // patterns cover this short-lived probe.
     let dir = &fname.to_bytes()[..tail_index(fname.to_bytes())];
     let mut i: c_int = 4913;
     let tmp_fname = loop {
         let mut name = dir.to_vec();
-        name.extend_from_slice(i.to_string().as_bytes());
+        name.extend_from_slice(format!(".{i}.swp").as_bytes());
         let name = CString::new(name).expect("a file name holds no NUL");
         if link_info(&name).is_none() {
             break name;

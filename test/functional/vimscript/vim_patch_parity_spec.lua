@@ -4,13 +4,14 @@
 
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
-local describe, it, before_each = t.describe, t.it, t.before_each
+local describe, it, before_each, finally = t.describe, t.it, t.before_each, t.finally
 
 local eq = t.eq
 local clear = n.clear
 local exec = n.exec
 local eval = n.eval
 local api = n.api
+local exec_lua = n.exec_lua
 
 describe('vim-patch parity', function()
   before_each(clear)
@@ -63,5 +64,33 @@ describe('vim-patch parity', function()
       call add(g:r, &winfixheight)
     ]])
     eq({ 1, 0 }, eval('g:r'))
+  end)
+
+  -- 9.2.1176: the 'backupcopy'=auto probe is a hidden swap file name.
+  it("'backupcopy' auto probes with a hidden swap file name", function()
+    local dir = t.tmpname(false)
+    vim.uv.fs_mkdir(dir, 493)
+    finally(function()
+      n.rmdir(dir)
+    end)
+    local seen = exec_lua(function(d)
+      local names = {}
+      local fname = d .. '/Xprobe.txt'
+      vim.fn.writefile({ 'a' }, fname)
+      vim.cmd.edit(fname)
+      vim.o.backupcopy = 'auto'
+      vim.o.backupskip = ''
+      local watcher = assert(vim.uv.new_fs_event())
+      watcher:start(d, {}, function(_, name)
+        names[name] = true
+      end)
+      vim.cmd.write()
+      vim.wait(1000, function()
+        return names['.4913.swp'] or names['4913']
+      end)
+      watcher:stop()
+      return { names['.4913.swp'] == true, names['4913'] == true }
+    end, dir)
+    eq({ true, false }, seen)
   end)
 end)
