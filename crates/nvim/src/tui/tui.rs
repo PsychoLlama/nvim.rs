@@ -730,6 +730,7 @@ pub fn tui_suspend(tui: &mut TUIData) {
 fn tui_suspend_cb(tui: &mut TUIData) {
     tui_terminal_stop(tui, false);
     stream_set_blocking(tui.input.in_fd, true);
+    crate::os::proc::stop_parent_in_own_group();
     // Stop the whole process group, which is what returns to the shell.
     // SAFETY: signals this process's own group.
     unsafe { kill(0, libc::SIGSTOP) };

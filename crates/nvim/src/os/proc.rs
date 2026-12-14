@@ -71,14 +71,44 @@ fn parse_pids(text: &str) -> Vec<c_int> {
         .collect()
 }
 
-/// Whether process `pid` is running.
-///
+/// The process group of process `pid`, from `/proc/<pid>/stat`: the fifth
+/// field, counting past the command name, which may itself hold spaces
+/// and parentheses.
+fn process_group(pid: u32) -> Option<i64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parse_stat_pgrp(&stat)
+}
+
+/// The `pgrp` field of a `/proc/<pid>/stat` line.
+fn parse_stat_pgrp(stat: &str) -> Option<i64> {
+    let after_comm = &stat[stat.rfind(')')? + 1..];
+    // state, ppid, pgrp
+    after_comm.split_ascii_whitespace().nth(2)?.parse().ok()
+}
+
+/// Stops the parent process if it shares this process's group, as a shell
+/// running `fish -c nvim` does. Done before stopping the group itself, so
+/// such a parent cannot see this process stop while it still runs, and
+/// then exit instead of waiting when the group resumes.
+pub(crate) fn stop_parent_in_own_group() {
+    let parent = std::os::unix::process::parent_id();
+    let ours = process_group(std::process::id());
+    if ours.is_some()
+        && process_group(parent) == ours
+        && let Ok(parent) = c_int::try_from(parent)
+    {
+        os_kill(parent, libc::SIGSTOP);
+    }
+}
+
 /// Send `sig` to process `pid`; whether it was sent.
 pub(crate) fn os_kill(pid: c_int, sig: c_int) -> bool {
     // SAFETY: `uv_kill` takes no pointers.
     unsafe { uv_kill(pid, sig) == 0 }
 }
 
+/// Whether process `pid` is running.
+///
 /// A process owned by another user answers EPERM rather than ESRCH; only a
 /// definite ESRCH counts as "gone".
 pub fn os_proc_running(pid: c_int) -> bool {
@@ -128,5 +158,16 @@ mod tests {
         assert_eq!(parse_pids("7 x 9"), [7]);
         assert_eq!(parse_pids(""), []);
         assert_eq!(parse_pids("  \n "), []);
+    }
+
+    #[test]
+    fn the_process_group_is_read_past_the_command_name() {
+        assert_eq!(parse_stat_pgrp("42 (nvim) S 1 42 42 0"), Some(42));
+        assert_eq!(parse_stat_pgrp("42 (a) b (c) S 7 99 42 0"), Some(99));
+        assert_eq!(parse_stat_pgrp("42 (nvim) S 1"), None);
+        assert_eq!(parse_stat_pgrp(""), None);
+        // This process is in some group, and its parent is readable.
+        assert!(process_group(std::process::id()).is_some());
+        assert!(process_group(std::os::unix::process::parent_id()).is_some());
     }
 }
