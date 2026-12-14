@@ -576,7 +576,11 @@ fn with_scope_funccal<R>(f: impl FnOnce(&FuncCall) -> R) -> Option<R> {
         with_current_fc(|frame| frame.map(f))
     } else {
         current_fc_id()?;
-        get_funccal().map(|frame| f(&frame))
+        // The frame `:backtrace` selected must have its scopes too (vim
+        // 9.2.0996).
+        get_funccal()
+            .filter(|frame| frame.scope_ready.get())
+            .map(|frame| f(&frame))
     }
 }
 
