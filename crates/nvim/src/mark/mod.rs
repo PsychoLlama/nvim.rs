@@ -223,7 +223,11 @@ fn setmark_pos(
     } else if c.is_ascii_lowercase() {
         // A buffer-local mark keeps the *caller's* `fnum` rather than the
         // buffer's own handle. The two agree everywhere but `nvim_buf_set_mark`.
-        buf.edit().b_namedm[usize::from(c - b'a')] = FileMark::fresh(at, fnum, view);
+        let idx = usize::from(c - b'a');
+        buf.edit().b_namedm[idx] = FileMark::fresh(at, fnum, view);
+        // Moving a mark is not part of the pending change, so undo must not
+        // revert it. #5754
+        crate::undo::u_update_named_mark(buf, idx);
     } else if c.is_ascii_uppercase() || c.is_ascii_digit() {
         let idx = slot(lookup::mark_global_index(mark_name(c)));
         store::set_global_mark(

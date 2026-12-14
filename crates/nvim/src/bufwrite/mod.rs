@@ -398,6 +398,17 @@ impl Buf {
             names.ffname.as_cstr(),
         );
 
+        // Autocommands may have renamed the buffer, or ":0file" unnamed it
+        // (it then stays modified).
+        let mode = WriteMode {
+            overwriting: buf
+                .read()
+                .name
+                .full()
+                .is_some_and(|full| full.to_bytes() == ffname.to_bytes()),
+            ..mode
+        };
+
         if cmdmod_has(CmdModFlags::LOCKMARKS) {
             // Restore the original '[ and '] positions.
             buf.set_b_op_start(orig.start);

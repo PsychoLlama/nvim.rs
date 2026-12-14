@@ -749,3 +749,18 @@ mod tests {
         );
     }
 }
+
+/// Drop named mark `idx` from the pending undo snapshot: the user moved the
+/// mark after the change was recorded, so undo must not put it back. The
+/// mark is then left to `mark_adjust`, so undo shifts it with its text, like
+/// other marks the change did not touch (upstream 37c670e682, #5754).
+pub(crate) fn u_update_named_mark(b: Buf, idx: usize) {
+    let link = if b.b_u_curhead().is_some() {
+        b.b_u_curhead()
+    } else {
+        b.b_u_newhead()
+    };
+    if let Some(mut uh) = b.header_mut(link) {
+        uh.named_marks[idx].mark.lnum = LineNr::ZERO;
+    }
+}
