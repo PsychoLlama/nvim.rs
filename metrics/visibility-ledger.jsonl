@@ -62,6 +62,8 @@
 {"path":"neovim::eval::encode::encode_tv2json","kind":"fn","file":"crates/nvim/src/eval/encode/mod.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
 {"path":"neovim::eval::encode::encode_tv2string","kind":"fn","file":"crates/nvim/src/eval/encode/mod.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
 {"path":"neovim::eval::encode::encode_vim_to_msgpack","kind":"fn","file":"crates/nvim/src/eval/encode/msgpack.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
+{"path":"neovim::eval::funcs::f_empty","kind":"fn","file":"crates/nvim/src/eval/funcs/container.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
+{"path":"neovim::eval::funcs::builtin::EvalFuncData","kind":"enum","file":"crates/nvim/src/eval/funcs/builtin.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::gc::rooted_lists","kind":"fn","file":"crates/nvim/src/eval/gc.rs","tests":["crates/nvim/tests/unit/channel_reader.rs"]}
 {"path":"neovim::eval::typval::BlobRef","kind":"type","file":"crates/nvim/src/eval/typval/handle.rs","tests":["crates/nvim/tests/unit/support/tv.rs"]}
 {"path":"neovim::eval::typval::CallbackRefused","kind":"enum","file":"crates/nvim/src/eval/typval/dictitem.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}

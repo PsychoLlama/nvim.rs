@@ -1525,3 +1525,17 @@ fn an_unconvertible_value_reports_its_own_message() {
     assert_eq!(tv_get_number_chk(&string), Ok(0));
     log.clear();
 }
+
+// --------------------------------------------------------------- empty()
+
+/// `empty()` of a null partial is true, of a Funcref name false
+/// (vim-patch 9.1.0387). Vimscript cannot spell a null partial, so this is
+/// the only place it is reached.
+#[test]
+fn empty_of_a_null_partial_is_true() {
+    use neovim::eval::funcs::builtin::EvalFuncData;
+    use neovim::eval::funcs::f_empty;
+    let mut result = TypVal::Unknown;
+    f_empty(&[tv::partial_tv(None)], &mut result, EvalFuncData::None);
+    assert!(matches!(result, TypVal::Number(1)));
+}

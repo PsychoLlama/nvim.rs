@@ -63,7 +63,7 @@ pub fn f_empty(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     // still be null, which each reader treats as empty.
     let empty = match tv.v_type() {
         VAR_STRING | VAR_FUNC => tv.text_or_name().is_none_or(ThinCString::is_empty),
-        VAR_PARTIAL => false,
+        VAR_PARTIAL => tv.partial_ref().is_none(),
         VAR_NUMBER => (tv.number_or_zero()) == 0,
         VAR_FLOAT => (tv.float_or_zero()) == 0.0,
         VAR_LIST => tv.list_ref().is_none_or(|list| list.is_empty()),
