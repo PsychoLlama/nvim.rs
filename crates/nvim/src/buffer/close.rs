@@ -412,6 +412,14 @@ fn close_buffer_inner(
         restore_curwin(true, wp.id(), the_curtab);
     }
 
+    // When a quickfix buffer is deleted from a window, clear the
+    // 'winfixheight' option.
+    if buf_is_quickfix(Some(buffer))
+        && let Some(wp) = live_win.filter(|wp| wp.w_buffer() == buffer)
+    {
+        wp.set_wo_wfh(0);
+    }
+
     // Remember if the buffer may be hidden soon, or is already hidden.
     let hiding_buf =
         buffer.b_nwindows() <= 0 || shows(live_win, buffer) && buffer.b_nwindows() == 1;

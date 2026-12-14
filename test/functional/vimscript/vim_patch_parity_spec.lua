@@ -53,4 +53,15 @@ describe('vim-patch parity', function()
     end
     eq({ 'utf-16be', 'utf-16be', 'utf-16be', 'latin1', 'latin1', 'iso-8859x', 'iso-8859-2' }, got)
   end)
+
+  -- 9.2.0581: a window that loses its quickfix buffer loses 'winfixheight'.
+  it("deleting the quickfix buffer from a window clears 'winfixheight'", function()
+    exec([[
+      copen
+      let g:r = [&winfixheight]
+      enew
+      call add(g:r, &winfixheight)
+    ]])
+    eq({ 1, 0 }, eval('g:r'))
+  end)
 end)
