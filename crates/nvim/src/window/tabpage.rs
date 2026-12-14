@@ -36,7 +36,7 @@ use crate::mouse::reset_dragwin;
 use crate::normal::reset_visual_and_resel;
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::set_option_value;
-use crate::option::vars::{p_ch, p_tpm};
+use crate::option::vars::{P_CH, p_ch, p_tpm};
 use crate::options::OPT_CMDHEIGHT;
 use crate::os::libc::int64_t;
 use crate::startup::starting;
@@ -64,6 +64,10 @@ pub(crate) fn stash_tabpage(tabpage: TabPage) {
     tabpage.set_tp_firstwin(FIRSTWIN.get());
     tabpage.set_tp_lastwin(LASTWIN.get());
     tabpage.set_tp_curwin(Win::current_or_none().map(Win::id));
+    // The tab's own 'cmdheight', for `adopt_tabpage` to put back. Resizing
+    // the command line keeps it in step for the current tab too; this
+    // catches a no-display context switch, which bypasses that.
+    tabpage.set_tp_ch_used(p_ch());
 }
 
 pub fn use_tabpage(tabpage: TabPage) {
@@ -80,6 +84,9 @@ pub(crate) fn adopt_tabpage(tabpage: TabPage) {
         .current_window()
         .expect("a live tab page has a current window")
         .make_current();
+    // The tab's own 'cmdheight'. Adjusting the layout to it (`OptionSet`,
+    // frame sizes) is the caller's business: see `enter_tab`.
+    P_CH.set(tabpage.tp_ch_used());
 }
 
 impl TabPage {
@@ -488,16 +495,17 @@ fn enter_tab(
         .w_winrow();
     let next_prevwin = tabpage.tp_prevwin();
     let old_curtab = TabPage::current();
+    let prev_p_ch = p_ch();
     adopt_tabpage(tabpage);
 
     if old_curtab.raw() != TabPage::current_raw() {
         check_tabpage_windows(old_curtab);
-        if p_ch() != TabPage::current().tp_ch_used() {
-            // Use the stored value of 'cmdheight', which may differ per tab
-            // page. Handle the other side effects, but avoid setting frame
-            // sizes, which are still correct.
-            let new_ch = TabPage::current().tp_ch_used();
-            TabPage::current().set_tp_ch_used(p_ch());
+        if p_ch() != prev_p_ch {
+            // `adopt_tabpage` loaded the new tab's own 'cmdheight': fire
+            // `OptionSet` and move the command line, but leave the frame
+            // sizes, which are already right for this tab.
+            let new_ch = p_ch();
+            P_CH.set(prev_p_ch);
             COMMAND_FRAME_HEIGHT.set(false);
             set_cmdheight(new_ch);
             COMMAND_FRAME_HEIGHT.set(true);
