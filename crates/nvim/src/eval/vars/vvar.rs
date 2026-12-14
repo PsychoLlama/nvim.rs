@@ -325,6 +325,14 @@ pub(crate) fn testing_enabled() -> bool {
     enabled
 }
 
+/// Re-read `v:testing` into the cache [`testing_enabled`] answers from,
+/// after a write that went around [`set_vim_var_nr`]: `let v:['testing'] =
+/// 1` stores through the scope dictionary, as upstream's does, and
+/// upstream reads the variable itself.
+pub(crate) fn resync_vim_testing() {
+    VIM_TESTING.set(get_vim_var_nr(Vv::Testing) != 0);
+}
+
 /// Whether the partial at address `partial` is `v:lua`'s. A comparison of
 /// addresses; nothing is read.
 #[inline]
