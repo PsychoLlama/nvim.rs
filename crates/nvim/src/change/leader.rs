@@ -316,7 +316,13 @@ pub fn get_last_leader_offset(line: &[u8], skip_first: bool) -> (c_int, Option<C
             let at = ComFlags(com.len() - list.len());
             let mut item = ComItem::new();
             let has_colon = item.take(&mut list);
-            items.push((at, item, has_colon));
+            // With `skip_first`, a lone `f` item never matches: leave it out
+            // here rather than testing its flags at every byte.
+            let lone_first = item.has(COM_FIRST)
+                && !(item.has(COM_START) || item.has(COM_MIDDLE) || item.has(COM_END));
+            if !(skip_first && lone_first) {
+                items.push((at, item, has_colon));
+            }
         }
         drop(held);
         items
@@ -339,12 +345,6 @@ pub fn get_last_leader_offset(line: &[u8], skip_first: bool) -> (c_int, Option<C
         let found = items.iter().find(|(_, item, has_colon)| {
             // No ':' cannot happen for a well-formed 'comments'.
             if !has_colon {
-                return false;
-            }
-            if skip_first
-                && item.has(COM_FIRST)
-                && !(item.has(COM_START) || item.has(COM_MIDDLE) || item.has(COM_END))
-            {
                 return false;
             }
             let Some(j) = leader_match(line, i, item.leader()) else {

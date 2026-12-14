@@ -107,6 +107,16 @@ pub fn check_linecomment(line: &[u8]) -> Option<usize> {
         // strings, rather than asking `is_pos_in_string` about each '/'
         // (which rescans from the start: quadratic on a line of slashes).
         while at < line.len() {
+            // Only a quote, an 'R' (raw string) or a '/' can change the
+            // answer; `string_end_at` returns any other byte's offset as
+            // it is, so the bytes between are skipped in one search.
+            at += line[at..]
+                .iter()
+                .position(|&b| matches!(b, b'\'' | b'"' | b'R' | b'/'))
+                .unwrap_or(line.len() - at);
+            if at >= line.len() {
+                return None;
+            }
             at = string_end_at(line, at);
             if at >= line.len() {
                 return None;
