@@ -20,7 +20,7 @@ use core::ffi::c_int;
 use std::rc::Rc;
 
 use super::*;
-use crate::types::{Failed, FuncBody, FuncProfile, Refcount, ScriptCtx};
+use crate::types::{Failed, FuncBody, FuncProfile, Refcount, ScriptCtx, VAR_PARTIAL};
 
 /// Give `func` the funccall that is running as its scope, so that the locals
 /// it closed over stay alive for as long as it does. Nothing happens when no
@@ -226,11 +226,13 @@ fn make_lambda(body: &[u8], args: Vec<Box<[u8]>>, uses_locals: bool) -> Partial 
 }
 
 /// Bind `selfdict` to the Funcref in `result`: `dict.Func` read out of
-/// `dict`. Not for a partial that was bound explicitly (`pt_auto` clear).
+/// `dict`. Not for a partial that was bound explicitly (`pt_auto` clear),
+/// nor for a null partial, which stays what it is.
 pub(crate) fn set_selfdict(result: &mut TypVal, selfdict: &DictRef) {
-    if let Some(pt) = result.partial_ref()
-        && !pt.pt_auto
-        && pt.pt_dict.is_some()
+    if result.v_type() == VAR_PARTIAL
+        && result
+            .partial_ref()
+            .is_none_or(|pt| !pt.pt_auto && pt.pt_dict.is_some())
     {
         return;
     }
