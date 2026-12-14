@@ -464,6 +464,7 @@ pub(crate) fn do_search_in(
 ///
 /// Answers what was found, or `None` -- having said why, as `options`
 /// asks.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn do_search(
     op: Option<&mut OpArg>,
     dirc: c_int,
