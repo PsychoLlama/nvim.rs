@@ -21,7 +21,8 @@ Classes:
 - **divergence** -- the test asserts behaviour the port has deliberately
   changed; listed for the record, each with the ruling that allowed it.
 
-Evidence paths are under `~/agents/scratch/u0130/` (`fix-2/`, `fix-3/flake/`).
+Evidence paths are relative to the integration's scratch directory, outside
+the repository (`fix-2/`, `fix-3/flake/`, `close/`).
 "N-par" is N concurrent single-spec runs (`fix-3/flake/funcload.sh`), "L busy"
 L busy loops beside it (12 cores).
 

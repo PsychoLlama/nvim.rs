@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Integrated neovim's upstream changes from `v0.13.0` (API level 15). See [release notes](https://github.com/neovim/neovim/releases/tag/v0.13.0) for what changed: among the sweeping ones, multiple cursors and the command atoms behind them, Ex commands backed by Lua, buffer-local working directories (`:bcd`), `:connect`/`:detach`, progress messages, conceal-aware wrapping and Unicode 18. Only upstream's Windows, MSVC, zig and wasm build changes were omitted; the few deliberate differences are in `docs/upstream-deviations.md`.
+
 ## [2026.12.10-f22a2446cb]
 
 ### Changed
