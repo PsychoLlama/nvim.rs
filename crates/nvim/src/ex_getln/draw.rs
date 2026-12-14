@@ -357,6 +357,9 @@ pub fn redrawcmd() {
 
     sb_text_restart_cmdline();
     msg_start();
+    // Reset lines_left so a wrapped command line isn't truncated by
+    // msg_no_more.
+    msg_starthere();
     redrawcmdprompt();
 
     // Don't use the more prompt; truncate the command line if it doesn't
