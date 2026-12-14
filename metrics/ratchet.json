@@ -559,7 +559,7 @@
     "crates/nvim/src/mbyte/class.rs": {"pub_items": 5},
     "crates/nvim/src/mbyte/convert.rs": {"pub_items": 4},
     "crates/nvim/src/mbyte/encoding/mod.rs": {"pub_items": 19},
-    "crates/nvim/src/mbyte/encoding/tables.rs": {"pub_items": 72},
+    "crates/nvim/src/mbyte/encoding/tables.rs": {"pub_items": 73},
     "crates/nvim/src/mbyte/linebreak.rs": {"pub_items": 4},
     "crates/nvim/src/mbyte/mod.rs": {"pub_items": 24},
     "crates/nvim/src/mbyte/utf8/mod.rs": {"pub_items": 30},

@@ -41,4 +41,16 @@ describe('vim-patch parity', function()
     ]])
     eq({ 36, 39, 36, 37 }, eval('g:r'))
   end)
+
+  -- 9.2.0769 (utf-16be is canonical) and 8.2.4439 ("iso8859" is latin1).
+  it('canonicalizes encoding names', function()
+    local names =
+      { 'utf-16be', 'utf16be', 'UTF_16BE', 'iso8859', 'iso-8859', 'iso8859x', 'iso88592' }
+    local got = {}
+    for _, name in ipairs(names) do
+      api.nvim_set_option_value('fileencoding', name, {})
+      got[#got + 1] = api.nvim_get_option_value('fileencoding', {})
+    end
+    eq({ 'utf-16be', 'utf-16be', 'utf-16be', 'latin1', 'latin1', 'iso-8859x', 'iso-8859-2' }, got)
+  end)
 end)

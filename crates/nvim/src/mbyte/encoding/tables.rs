@@ -70,46 +70,47 @@ pub const IDX_UTF8: usize = 16;
 pub const IDX_UCS2: usize = 17;
 pub const IDX_UCS2LE: usize = 18;
 pub const IDX_UTF16: usize = 19;
-pub const IDX_UTF16LE: usize = 20;
-pub const IDX_UCS4: usize = 21;
-pub const IDX_UCS4LE: usize = 22;
-pub const IDX_DEBUG: usize = 23;
-pub const IDX_EUC_JP: usize = 24;
-pub const IDX_SJIS: usize = 25;
-pub const IDX_EUC_KR: usize = 26;
-pub const IDX_EUC_CN: usize = 27;
-pub const IDX_EUC_TW: usize = 28;
-pub const IDX_BIG5: usize = 29;
-pub const IDX_CP437: usize = 30;
-pub const IDX_CP737: usize = 31;
-pub const IDX_CP775: usize = 32;
-pub const IDX_CP850: usize = 33;
-pub const IDX_CP852: usize = 34;
-pub const IDX_CP855: usize = 35;
-pub const IDX_CP857: usize = 36;
-pub const IDX_CP860: usize = 37;
-pub const IDX_CP861: usize = 38;
-pub const IDX_CP862: usize = 39;
-pub const IDX_CP863: usize = 40;
-pub const IDX_CP865: usize = 41;
-pub const IDX_CP866: usize = 42;
-pub const IDX_CP869: usize = 43;
-pub const IDX_CP874: usize = 44;
-pub const IDX_CP932: usize = 45;
-pub const IDX_CP936: usize = 46;
-pub const IDX_CP949: usize = 47;
-pub const IDX_CP950: usize = 48;
-pub const IDX_CP1250: usize = 49;
-pub const IDX_CP1251: usize = 50;
-pub const IDX_CP1253: usize = 51;
-pub const IDX_CP1254: usize = 52;
-pub const IDX_CP1255: usize = 53;
-pub const IDX_CP1256: usize = 54;
-pub const IDX_CP1257: usize = 55;
-pub const IDX_CP1258: usize = 56;
-pub const IDX_MACROMAN: usize = 57;
-pub const IDX_HPROMAN8: usize = 58;
-pub const IDX_COUNT: usize = 59;
+pub const IDX_UTF16BE: usize = 20;
+pub const IDX_UTF16LE: usize = 21;
+pub const IDX_UCS4: usize = 22;
+pub const IDX_UCS4LE: usize = 23;
+pub const IDX_DEBUG: usize = 24;
+pub const IDX_EUC_JP: usize = 25;
+pub const IDX_SJIS: usize = 26;
+pub const IDX_EUC_KR: usize = 27;
+pub const IDX_EUC_CN: usize = 28;
+pub const IDX_EUC_TW: usize = 29;
+pub const IDX_BIG5: usize = 30;
+pub const IDX_CP437: usize = 31;
+pub const IDX_CP737: usize = 32;
+pub const IDX_CP775: usize = 33;
+pub const IDX_CP850: usize = 34;
+pub const IDX_CP852: usize = 35;
+pub const IDX_CP855: usize = 36;
+pub const IDX_CP857: usize = 37;
+pub const IDX_CP860: usize = 38;
+pub const IDX_CP861: usize = 39;
+pub const IDX_CP862: usize = 40;
+pub const IDX_CP863: usize = 41;
+pub const IDX_CP865: usize = 42;
+pub const IDX_CP866: usize = 43;
+pub const IDX_CP869: usize = 44;
+pub const IDX_CP874: usize = 45;
+pub const IDX_CP932: usize = 46;
+pub const IDX_CP936: usize = 47;
+pub const IDX_CP949: usize = 48;
+pub const IDX_CP950: usize = 49;
+pub const IDX_CP1250: usize = 50;
+pub const IDX_CP1251: usize = 51;
+pub const IDX_CP1253: usize = 52;
+pub const IDX_CP1254: usize = 53;
+pub const IDX_CP1255: usize = 54;
+pub const IDX_CP1256: usize = 55;
+pub const IDX_CP1257: usize = 56;
+pub const IDX_CP1258: usize = 57;
+pub const IDX_MACROMAN: usize = 58;
+pub const IDX_HPROMAN8: usize = 59;
+pub const IDX_COUNT: usize = 60;
 
 /// Every encoding nvim knows by name. Indexed by the `IDX_*` constants.
 #[rustfmt::skip]
@@ -134,6 +135,7 @@ pub static ENCODINGS: [Encoding; IDX_COUNT] = [
     Encoding { name: c"ucs-2", prop: ENC_UNICODE | ENC_ENDIAN_B | ENC_2BYTE, codepage: 0 },
     Encoding { name: c"ucs-2le", prop: ENC_UNICODE | ENC_ENDIAN_L | ENC_2BYTE, codepage: 0 },
     Encoding { name: c"utf-16", prop: ENC_UNICODE | ENC_ENDIAN_B | ENC_2WORD, codepage: 0 },
+    Encoding { name: c"utf-16be", prop: ENC_UNICODE | ENC_ENDIAN_B | ENC_2WORD, codepage: 0 },
     Encoding { name: c"utf-16le", prop: ENC_UNICODE | ENC_ENDIAN_L | ENC_2WORD, codepage: 0 },
     Encoding { name: c"ucs-4", prop: ENC_UNICODE | ENC_ENDIAN_B | ENC_4BYTE, codepage: 0 },
     Encoding { name: c"ucs-4le", prop: ENC_UNICODE | ENC_ENDIAN_L | ENC_4BYTE, codepage: 0 },
@@ -184,9 +186,10 @@ pub static ENCODINGS: [Encoding; IDX_COUNT] = [
 ///
 /// Order matters: the first match wins, and `"950"` appears twice.
 #[rustfmt::skip]
-pub static ENCODING_ALIASES: [(&CStr, usize); 63] = [
+pub static ENCODING_ALIASES: [(&CStr, usize); 64] = [
     (c"ansi", IDX_LATIN_1),
     (c"iso-8859-1", IDX_LATIN_1),
+    (c"iso-8859", IDX_LATIN_1),
     (c"latin2", IDX_ISO_2),
     (c"latin3", IDX_ISO_3),
     (c"latin4", IDX_ISO_4),
@@ -209,8 +212,8 @@ pub static ENCODING_ALIASES: [(&CStr, usize); 63] = [
     (c"ucs-2be", IDX_UCS2),
     (c"ucs2le", IDX_UCS2LE),
     (c"utf16", IDX_UTF16),
-    (c"utf16be", IDX_UTF16),
-    (c"utf-16be", IDX_UTF16),
+    (c"utf16be", IDX_UTF16BE),
+    (c"utf-16be", IDX_UTF16BE),
     (c"utf16le", IDX_UTF16LE),
     (c"ucs4", IDX_UCS4),
     (c"ucs4be", IDX_UCS4),

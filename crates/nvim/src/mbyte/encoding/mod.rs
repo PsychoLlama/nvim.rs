@@ -153,8 +153,8 @@ fn normalise_punctuation(name: &[u8]) -> Vec<u8> {
     if out.starts_with(b"iso8859") {
         out.insert(3, b'-'); // "iso88591" -> "iso-88591"
     }
-    if out.starts_with(b"iso-8859") && out.get(8) != Some(&b'-') {
-        out.insert(8, b'-'); // "iso-88591" -> "iso-8859-1"
+    if out.starts_with(b"iso-8859") && out.get(8).is_some_and(u8::is_ascii_digit) {
+        out.insert(8, b'-'); // "iso-88591" -> "iso-8859-1"; "iso-8859" is an alias
     }
     if out.starts_with(b"latin-") {
         out.remove(5); // "latin-1" -> "latin1"
