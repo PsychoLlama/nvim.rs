@@ -1088,6 +1088,12 @@ describe(':terminal buffer', function()
           -- Terminal refresh delay is 10 ms.
           it(('%.1f * terminal refresh delay'):format(delay / 10), function()
             local cmd = ('sleep %dm'):format(delay)
+            -- Nvim.rs deflake (test/DEFLAKES.md): nvim_create_autocmd is a
+            -- FAST request, so on a slow startup it can run inside the
+            -- defaults' breakcheck, before their TermOpen handler exists, and
+            -- that handler then clears the exit message this case checks. A
+            -- request that is not FAST waits for startup to finish.
+            command('')
             api.nvim_create_autocmd(event, { command = cmd, nested = true })
             check_term_rep('REPFAST', 200, 10000)
           end)
