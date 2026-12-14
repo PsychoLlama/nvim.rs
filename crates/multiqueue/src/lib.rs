@@ -119,8 +119,6 @@ struct Queue<E> {
     parent: Option<QueueId>,
     /// Answered by a put to one of this queue's children.
     on_put: Option<fn()>,
-    /// See [`Queues::size`].
-    size: usize,
     items: List<Item<E>>,
 }
 
@@ -129,7 +127,6 @@ impl<E> Queue<E> {
         Queue {
             parent,
             on_put,
-            size: 0,
             items: List::new(),
         }
     }
@@ -232,11 +229,12 @@ impl<E> Queues<E> {
         }
     }
 
-    /// Count a new child in `parent`, which must be able to have one.
-    fn adopt(&mut self, parent: QueueId) {
-        let parent = self.get_mut(parent);
-        assert!(parent.parent.is_none(), "queues nest only one level deep");
-        parent.size = parent.size.wrapping_add(1);
+    /// Check that `parent` can have a child.
+    fn adopt(&self, parent: QueueId) {
+        assert!(
+            self.get(parent).parent.is_none(),
+            "queues nest only one level deep"
+        );
     }
 
     /// A queue with no parent. `on_put` is answered by every put to one of
@@ -345,7 +343,6 @@ impl<E> Queues<E> {
         };
         let queue = self.get_mut(id);
         queue.items.push_back(Item::Event { event, parent_slot });
-        queue.size = queue.size.wrapping_add(1);
         on_put
     }
 
@@ -354,11 +351,10 @@ impl<E> Queues<E> {
     pub fn take(&mut self, id: QueueId) -> Option<E> {
         let queue = self.get_mut(id);
         let item = queue.items.pop_front()?;
-        queue.size = queue.size.wrapping_sub(1);
         let parent = queue.parent;
         Some(match item {
             // Reached from a parent: the link stands for the child's head
-            // event. The child's own count is left alone -- see `size`.
+            // event.
             Item::Link { child } => match self.get_mut(child).items.pop_front() {
                 Some(Item::Event { event, .. }) => event,
                 _ => panic!("a link names an event of a non-empty child"),
@@ -379,15 +375,11 @@ impl<E> Queues<E> {
         self.get(id).items.is_empty()
     }
 
-    /// Neovim's `multiqueue_size`, kept as it counts: puts to `id` less
-    /// takes from `id`, plus one per child ever made under it.
-    ///
-    /// It is the number of events held only for a queue that is drained
-    /// from one side. A parent's count does not fall when a child takes
-    /// its own event, and a child's does not fall when the parent takes
-    /// it. Use [`Queues::is_empty`] to ask whether anything is waiting.
+    /// How many items `id` holds: a child's events, or a parent's own
+    /// events plus a link per event waiting on one of its children.
+    /// Neovim's `multiqueue_size`.
     pub fn size(&self, id: QueueId) -> usize {
-        self.get(id).size
+        self.get(id).items.len()
     }
 
     /// Re-home a child under `new_parent`. The child must be empty: its

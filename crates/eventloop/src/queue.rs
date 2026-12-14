@@ -89,7 +89,8 @@ pub fn is_empty(id: QueueId) -> bool {
     QUEUES.with(|queues| queues.is_empty(id))
 }
 
-/// How many events `id` holds -- plus, for a parent, one per child.
+/// How many items `id` holds: its events, and for a parent a link per
+/// event waiting on one of its children.
 pub fn size(id: QueueId) -> usize {
     QUEUES.with(|queues| queues.size(id))
 }

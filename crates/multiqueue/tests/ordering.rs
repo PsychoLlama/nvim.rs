@@ -63,6 +63,8 @@ fn counts_added_events() {
     assert_eq!(f.queues.size(f.child1), 3);
     assert_eq!(f.queues.size(f.child2), 4);
     assert_eq!(f.queues.size(f.child3), 2);
+    // The parent holds a link per child event.
+    assert_eq!(f.queues.size(f.parent), 9);
 }
 
 #[test]
@@ -82,14 +84,17 @@ fn counts_removed_events() {
 }
 
 #[test]
-fn a_parents_size_counts_its_children_and_only_its_own_takes() {
+fn a_take_from_either_side_counts_on_both() {
     let mut f = Fixture::new();
-    // Three children, and no event was put on the parent itself.
-    assert_eq!(f.queues.size(f.parent), 3);
-    // Taken from the parent, the child's count stays where it was.
+    // Taken from the parent, the event leaves the child's count too.
     assert_eq!(f.get(f.parent), "c1i1");
-    assert_eq!(f.queues.size(f.child1), 3);
-    assert!(!f.queues.is_empty(f.child1));
+    assert_eq!((f.queues.size(f.child1), f.queues.size(f.parent)), (2, 8));
+    // Taken from the child, it leaves the parent's.
+    assert_eq!(f.get(f.child2), "c2i1");
+    assert_eq!((f.queues.size(f.child2), f.queues.size(f.parent)), (3, 7));
+    // A new child is no item of the parent's.
+    let _child4 = f.queues.new_child(f.parent);
+    assert_eq!(f.queues.size(f.parent), 7);
 }
 
 #[test]
@@ -98,6 +103,8 @@ fn removing_from_the_parent_removes_from_the_child() {
     for expected in ["c1i1", "c1i2", "c2i1", "c1i3", "c2i2", "c2i3", "c2i4"] {
         assert_eq!(f.get(f.parent), expected);
     }
+    let sizes = [f.child1, f.child2, f.child3, f.parent].map(|q| f.queues.size(q));
+    assert_eq!(sizes, [0, 0, 2, 2]);
     assert!(f.queues.is_empty(f.child1));
     assert!(f.queues.is_empty(f.child2));
     assert_eq!(f.drain(f.child3), ["c3i1", "c3i2"]);
@@ -110,9 +117,13 @@ fn removing_from_a_child_removes_from_the_parent() {
     assert_eq!(f.get(f.child2), "c2i1");
     assert_eq!(f.get(f.child2), "c2i2");
     assert_eq!(f.get(f.child1), "c1i1");
+    let sizes = [f.child1, f.child2, f.parent].map(|q| f.queues.size(q));
+    assert_eq!(sizes, [2, 2, 6]);
     for expected in ["c1i2", "c1i3", "c2i3", "c2i4"] {
         assert_eq!(f.get(f.parent), expected);
     }
+    let sizes = [f.child1, f.child2, f.parent].map(|q| f.queues.size(q));
+    assert_eq!(sizes, [0, 0, 2]);
 }
 
 #[test]
@@ -174,6 +185,7 @@ fn putting_after_draining_a_child_at_the_tail_of_the_parent() {
 fn freeing_a_child_answers_its_events_and_unlinks_them_from_the_parent() {
     let mut f = Fixture::new();
     assert_eq!(f.queues.free(f.child2), ["c2i1", "c2i2", "c2i3", "c2i4"]);
+    assert_eq!(f.queues.size(f.parent), 5);
     for expected in ["c1i1", "c1i2", "c1i3"] {
         assert_eq!(f.get(f.parent), expected);
     }
