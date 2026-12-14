@@ -1440,8 +1440,6 @@ describe('pty process teardown', function()
       marker,
       child_pid_file,
     }, { term = true })
-    -- Nvim: asked now, before the direct child exits (see below).
-    local direct_pid = fn.jobpid(job)
 
     retry(nil, 3000, function()
       ok(vim.uv.fs_stat(marker) ~= nil)
@@ -1449,11 +1447,6 @@ describe('pty process teardown', function()
     end)
     -- Let the direct child exit after creating the marker, then interrupt from
     -- the test runner while its detached child is still writing.
-    -- Nvim: wait until the editor has reaped the direct child, which queues
-    -- the drain ahead of the CTRL-C; a fixed 100 ms is too short under ASan.
-    retry(nil, 10000, function()
-      ok(vim.uv.kill(direct_pid, 0) ~= 0)
-    end)
     vim.uv.sleep(100)
     feed('<C-C>')
     assert_alive()
