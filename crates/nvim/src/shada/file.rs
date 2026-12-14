@@ -197,11 +197,11 @@ fn open_temp_writer(fname: &CStr, perm: c_int) -> Result<(WriteFile, CString), S
         .into_vec();
     tempname.pop(); // the terminator: the name is rebuilt for each try
     let last = tempname.len() - 1;
-    let mut removed_one = false;
+    let flags: FileOpenFlags = FILE_CREATE_ONLY | FILE_NO_SYMLINK;
 
-    loop {
+    for letter in b'a'..=b'z' {
+        tempname[last] = letter;
         let name = CString::new(tempname.clone()).expect("shada: a NUL crept in");
-        let flags: FileOpenFlags = FILE_CREATE_ONLY | FILE_NO_SYMLINK;
         match WriteFile::open(&name, flags, perm) {
             Ok(file) => return Ok((file, name)),
             Err(error) if error != UV_EEXIST && error != UV_ELOOP => {
@@ -209,18 +209,17 @@ fn open_temp_writer(fname: &CStr, perm: c_int) -> Result<(WriteFile, CString), S
             }
             Err(_) => {}
         }
-        if tempname[last] == b'z' {
-            // Every letter is taken: reuse the oldest, once (upstream
-            // 33a812f4fd), so stale files left by a crash cannot block
-            // writes for good.
-            if !removed_one && remove_oldest_temp(&mut tempname) {
-                removed_one = true;
-                continue;
-            }
-            return Err(ShadaError::AllTempsTaken(ThinCString::from_cstr(fname)));
-        }
-        tempname[last] += 1;
     }
+    // Every letter is taken: reuse the oldest (33a812f4fd), so stale files
+    // left by a crash cannot block writes for good. One try at it: losing
+    // that name to another writer is the same "all taken" (aeb1e67d0f).
+    if remove_oldest_temp(&mut tempname) {
+        let name = CString::new(tempname.clone()).expect("shada: a NUL crept in");
+        if let Ok(file) = WriteFile::open(&name, flags, perm) {
+            return Ok((file, name));
+        }
+    }
+    Err(ShadaError::AllTempsTaken(ThinCString::from_cstr(fname)))
 }
 
 /// Delete the oldest of the `.tmp.a` … `.tmp.z` files `tempname` (any of
