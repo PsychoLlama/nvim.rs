@@ -20,8 +20,9 @@
 #![allow(unsafe_code)]
 
 use crate::event::objects::Stream;
-use crate::log::{LOGLVL_DBG, LOGLVL_WRN, logmsg};
+use crate::log::{LOGLVL_DBG, LOGLVL_INF, logmsg};
 use crate::message_fmt::msg_addr;
+use crate::startup::EXITING;
 use core::ffi::{c_int, c_void};
 use core::ops::Deref;
 use core::ptr;
@@ -243,10 +244,12 @@ pub(super) fn close_handle(stream: Conn) {
         Some(uvstream) => {
             // SAFETY: the stream's handle, open until this call closes it.
             let unwritten = unsafe { uv_stream_get_write_queue_size(uvstream) };
-            if unwritten > 0 {
+            // Unwritten bytes are expected while exiting, which force-closes
+            // every stream; otherwise they are worth a note, not a warning.
+            if !EXITING.get() && unwritten > 0 {
                 // SAFETY: the log takes its own lock.
                 logmsg!(
-                    LOGLVL_WRN,
+                    LOGLVL_INF,
                     c"stream_close_handle",
                     124,
                     "closed Stream ({}) with {} unwritten bytes",
