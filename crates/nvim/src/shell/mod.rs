@@ -333,7 +333,10 @@ pub(crate) fn get_cmd_output(cmd: &CStr, flags: ShellOpts) -> Result<XString, Fa
     drop(unchecked);
     drop(command);
 
-    let mut buffer = read_output(tempname.as_cstr()).map_err(|e| e.report())?;
+    let read = read_output(tempname.as_cstr());
+    // Whether or not it could be read, the file is done with.
+    os_remove(tempname.as_cstr());
+    let mut buffer = read.map_err(|e| e.report())?;
     // A NUL would truncate the string, so it becomes SOH instead.
     for b in &mut buffer {
         if *b == 0 {
@@ -358,7 +361,6 @@ fn read_output(tempname: &CStr) -> Result<Vec<u8>, ShellError> {
     let mut buffer = Vec::new();
     let read = file.by_ref().take(len).read_to_end(&mut buffer);
     drop(file);
-    os_remove(tempname);
     if read.ok() != usize::try_from(len).ok() {
         return Err(ShellError::ReadShort(ThinCString::from_cstr(tempname)));
     }
