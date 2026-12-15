@@ -12,7 +12,7 @@ code, where the programmer promises what the compiler cannot verify. In this
 tree that code is confined to **65 files**, holding **1,365 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,224 of the editor's 1,289 source files (`crates/nvim/src`, the libuv
+other 1,222 of the editor's 1,287 source files (`crates/nvim/src`, the libuv
 declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 10 say so with `#![forbid(unsafe_code)]`, which the
@@ -448,24 +448,24 @@ ways -- a type that holds the invariant, a check that is always on, or an
 `unsafe fn` with a real contract. There is no fourth state; the detail of
 each is its section in [safe-surface.md](safe-surface.md).
 
-| row     | what it was                       | closed by                          | where                                                                                         |
-| ------- | --------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------- |
-| S1      | `GlobalCell` re-entrant borrows   | always-on check                    | `global_cell.rs` loan word                                                                    |
-| S2      | main-thread confinement           | `unsafe fn` contract               | the ways off the main thread (`nlua_init`'s thread states, libuv work)                        |
-| S3      | `SharedCell<T>`                   | type                               | `global_cell.rs`                                                                              |
-| S4      | `ConstTable<T>`                   | type                               | `global_cell.rs`                                                                              |
-| S5      | `Copy` handles lending `&`/`&mut` | type (checked guards)              | `crates/slot/src/`, `winlayer/`                                                               |
-| S6      | value-handle edits                | always-on check, type for partials | `eval/typval/handle.rs`                                                                       |
-| S7      | Lua stack consuming operations    | always-on check                    | `crates/luajit/src/stack/`                                                                    |
-| S8      | event handles' `DerefMut`         | type                               | `event/stream.rs` field writers, `Incoming`                                                   |
-| S9      | a safe fn adopting a raw pointer  | `unsafe fn` contract               | `treesitter::push_tree`                                                                       |
-| S10     | value bit copies                  | type                               | `CallFrame`, copies                                                                           |
-| S11     | container header words            | type                               | `Counted<T, H>` (`handle.rs`)                                                                 |
-| S12     | dictionary item store slots       | type                               | `DictTab` (`store.rs`)                                                                        |
-| S13     | line cache slices                 | always-on check                    | `LineText` + `MemFile::lend_text` (`winlayer/deref.rs`, `memfile/`); `MemPin` for `HeldLines` |
-| S14     | TUI libuv handles under `&mut`    | type                               | `tui::tui::Handles`                                                                           |
-| S15     | emergency abandons                | type                               | `global_cell::Emergency`                                                                      |
-| keepers | emulator offset keepers           | deleted with the C interface       | —                                                                                             |
+| row     | what it was                       | closed by                          | where                                                                                             |
+| ------- | --------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------- |
+| S1      | `GlobalCell` re-entrant borrows   | always-on check                    | `global_cell.rs` loan word                                                                        |
+| S2      | main-thread confinement           | `unsafe fn` contract               | the ways off the main thread (`nlua_init`'s thread states, libuv work)                            |
+| S3      | `SharedCell<T>`                   | type                               | `global_cell.rs`                                                                                  |
+| S4      | `ConstTable<T>`                   | type                               | `global_cell.rs`                                                                                  |
+| S5      | `Copy` handles lending `&`/`&mut` | type (checked guards)              | `crates/slot/src/`, `winlayer/`                                                                   |
+| S6      | value-handle edits                | always-on check, type for partials | `eval/typval/handle.rs`                                                                           |
+| S7      | Lua stack consuming operations    | always-on check                    | `crates/luajit/src/stack/`                                                                        |
+| S8      | event handles' `DerefMut`         | type                               | `event/stream.rs` field writers, `Incoming`                                                       |
+| S9      | a safe fn adopting a raw pointer  | `unsafe fn` contract               | `treesitter::push_tree`                                                                           |
+| S10     | value bit copies                  | type                               | `CallFrame`, copies                                                                               |
+| S11     | container header words            | type                               | `Counted<T, H>` (`handle.rs`)                                                                     |
+| S12     | dictionary item store slots       | type                               | `DictTab` (`store.rs`)                                                                            |
+| S13     | line cache slices                 | always-on check                    | `LineText` + `MemFile::lend_text` (`winlayer/deref.rs`, `nvim-memfile`); `MemPin` for `HeldLines` |
+| S14     | TUI libuv handles under `&mut`    | type                               | `tui::tui::Handles`                                                                               |
+| S15     | emergency abandons                | type                               | `global_cell::Emergency`                                                                          |
+| keepers | emulator offset keepers           | deleted with the C interface       | —                                                                                                 |
 
 ## Listed for later
 

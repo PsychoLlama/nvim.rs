@@ -24,6 +24,7 @@ dependencies = [
  "nvim-luajit",
  "nvim-mainthread",
  "nvim-marktree",
+ "nvim-memfile",
  "nvim-msgpack",
  "nvim-pos",
  "nvim-regexp",
@@ -109,6 +110,15 @@ version = "0.0.0"
 [[package]]
 name = "nvim-marktree"
 version = "0.0.0"
+
+[[package]]
+name = "nvim-memfile"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "nvim-globalcell",
+ "thiserror",
+]
 
 [[package]]
 name = "nvim-msgpack"

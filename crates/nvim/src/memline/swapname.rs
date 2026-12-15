@@ -97,7 +97,7 @@ pub fn ml_setname(buffer: Buf) {
             let mut held = buffer.ml();
             let memfile = held.memfile();
             memfile.free_fnames();
-            memfile.set_fnames(fname.as_cstr().to_owned());
+            memfile.set_fnames(crate::memfile::swap_name(fname.as_cstr().to_owned()));
             drop(held);
             ml_upd_block0(buffer, UB_SAME_DIR);
             break;

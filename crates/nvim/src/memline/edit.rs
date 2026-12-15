@@ -357,7 +357,7 @@ fn ml_split_data_block(
     space_needed_arg: int64_t,
 ) -> SplitBlocks {
     let InsertAt { db_idx, line_count } = at;
-    let page_size = int64_t::from(buffer.ml().memfile().mf_page_size);
+    let page_size = int64_t::from(buffer.ml().memfile().page_size());
     let mut space_needed = space_needed_arg;
 
     let mut data_moved = 0;

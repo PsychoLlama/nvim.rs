@@ -912,7 +912,7 @@ mod tests {
     #[test]
     fn a_block_line_is_not_owned_and_a_replacement_is() {
         let mut ml = MemLine::closed();
-        ml.ml_mfp = Some(MemFile::in_memory());
+        ml.ml_mfp = Some(MemFile::in_memory(crate::memfile::SwapMessages));
         let id = ml.memfile().new_block(false, 1);
         // One line, "hello", at offset 100 of a data block that ends at 106.
         let mut data = crate::memline::DataBlock(ml.memfile().page_mut(id));

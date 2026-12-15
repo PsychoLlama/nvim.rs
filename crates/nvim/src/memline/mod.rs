@@ -39,7 +39,9 @@ use crate::guard::{Allow, Suppress};
 use crate::input::state::GOT_INT;
 use crate::mark::setpcmark;
 use crate::mbyte::{char_at, cluster_len, head_off, mb_adjust_cursor, utf_lengths};
-use crate::memfile::{MFS_ALL, MFS_FLUSH, MFS_STOP, MFS_ZERO, MemFile, MfDirty, mf_close_file};
+use crate::memfile::{
+    MemFile, MfDirty, Scope, SwapMessages, close_memfile, mf_close_file, open_swap_file, sync_swap,
+};
 use crate::memline::state::InfoPtr;
 use crate::memory::XString;
 use crate::message::state::{
@@ -255,14 +257,14 @@ pub fn ml_open(buffer: Buf) -> Result<(), Failed> {
     // A swap file may still be opened later, when 'updatecount' is set.
     buffer.set_b_may_swap(buffer.terminal().is_none() && p_uc() != 0 && buffer.b_p_swf() != 0);
 
-    buffer.ml().ml_mfp = Some(MemFile::in_memory());
+    buffer.ml().ml_mfp = Some(MemFile::in_memory(SwapMessages));
     buffer.set_ml_flags(MlFlags::EMPTY);
     buffer.set_line_count(LineNr::ONE);
     if ml_open_blocks(buffer).is_ok() {
         return Ok(());
     }
     if let Some(memfile) = buffer.ml().ml_mfp.take() {
-        memfile.close(true); // also frees the swap file's name
+        close_memfile(memfile, true); // also frees the swap file's name
     }
     Err(Failed)
 }
@@ -279,7 +281,7 @@ fn ml_open_blocks(buffer: Buf) -> Result<(), Failed> {
         iemsg(gettext(c"E298: Didn't get block nr 0?"));
         return Err(Failed);
     }
-    let page_size = ::core::ffi::c_long::from(memfile.mf_page_size);
+    let page_size = ::core::ffi::c_long::from(memfile.page_size());
     let mut b0 = ZeroBlock(memfile.page_mut(id));
     b0.set_identity();
     // "VIM " and a five-byte version name, terminated, in the ten bytes.
@@ -326,7 +328,7 @@ fn ml_open_blocks(buffer: Buf) -> Result<(), Failed> {
     buffer.ml().put(id, true);
     if !buffer.b_help() && !buffer.b_spell() {
         // Best effort; there may not be a swap file yet.
-        let _ = buffer.ml().memfile().sync(0);
+        let _ = sync_swap(buffer.ml().memfile(), Scope::Filed, false, false);
     }
 
     // Block one: the root pointer block, pointing at the one data block.
@@ -392,7 +394,7 @@ pub fn ml_open_file(buffer: Buf) {
     if buffer.b_spell() {
         if let Some(fname) = temp_name() {
             // A spell buffer keeps working without a swap file.
-            let _ = buffer.ml().memfile().open_file(fname.as_cstr().to_owned());
+            let _ = open_swap_file(buffer.ml().memfile(), fname.as_cstr().to_owned());
         }
         buffer.set_b_may_swap(false);
         return;
@@ -414,22 +416,17 @@ pub fn ml_open_file(buffer: Buf) {
         let Some(fname) = found else {
             continue;
         };
-        if buffer
-            .ml()
-            .memfile()
-            .open_file(fname.as_cstr().to_owned())
-            .is_err()
-        {
+        if open_swap_file(buffer.ml().memfile(), fname.as_cstr().to_owned()).is_err() {
             continue;
         }
-        buffer.ml().memfile().mf_dirty = MfDirty::YesNoSync; // don't sync yet in ml_sync_all
+        buffer.ml().memfile().set_dirty(MfDirty::YesNoSync); // don't sync yet in ml_sync_all
         ml_upd_block0(buffer, UB_SAME_DIR);
 
         // Flush block zero, so others can read it.
-        if buffer.ml().memfile().sync(MFS_ZERO).is_ok() {
+        if sync_swap(buffer.ml().memfile(), Scope::ZeroOnly, false, false).is_ok() {
             // Mark every block that belongs in the swap file dirty, for
             // when 'swapfile' was reset (deleting the file) and set again.
-            buffer.ml().memfile().set_dirty();
+            buffer.ml().memfile().mark_all_dirty();
             break;
         }
         // Writing block zero failed: close it and try another directory.
@@ -471,7 +468,7 @@ pub fn ml_close(buffer: Buf, del_file: ::core::ffi::c_int) {
     };
     // Nothing is held any more: the memfile goes, and every block in it.
     buffer.ml().ml_locked = None;
-    memfile.close(del_file != 0); // closes the .swp file
+    close_memfile(memfile, del_file != 0); // closes the .swp file
     // The cached line, whatever it was: an owned one is dropped here.
     buffer.ml().clear_cache();
     buffer.ml().stack_free();

@@ -526,6 +526,6 @@ pub fn ml_setflags(buffer: Buf) {
     memfile.mark_dirty(id);
     // Best effort: a swap file that cannot take block zero is reported
     // where it is created, and there is nothing to do about it here.
-    let _ = memfile.sync(MFS_ZERO);
+    let _ = sync_swap(memfile, Scope::ZeroOnly, false, false);
     drop(held);
 }

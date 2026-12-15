@@ -322,7 +322,7 @@ pub(crate) fn ml_new_data(memfile: &mut MemFile, negative: bool, page_count: int
 /// A new, empty pointer block.
 pub(crate) fn ml_new_ptr(memfile: &mut MemFile) -> BlockId {
     let id = memfile.new_block(false, 1);
-    let page_size = memfile.mf_page_size;
+    let page_size = memfile.page_size();
     PointerBlock(memfile.page_mut(id)).init(page_size);
     id
 }

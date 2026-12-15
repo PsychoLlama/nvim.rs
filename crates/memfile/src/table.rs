@@ -1,7 +1,7 @@
 //! The blocks a memfile holds in memory, found by number or by handle.
 //!
-//! Split out of [`super`] for the file-size cap. The order the table keeps
-//! is the one the module docs describe — insertion order, with a removal
+//! The order the table keeps
+//! is the one the crate docs describe — insertion order, with a removal
 //! swapping the last block into the hole — and it is observable in the swap
 //! file, so every operation here reproduces exactly what the `PMap` it
 //! replaced did to that order. What it adds is a handle: a block is filed
@@ -11,10 +11,8 @@
 
 #![forbid(unsafe_code)]
 
-use super::BlockMap;
-use crate::memfile::BlockNr;
+use super::{BlockMap, BlockNr};
 use core::cell::Cell;
-use core::ffi::c_uint;
 
 /// A handle on a block in memory.
 ///
@@ -23,16 +21,15 @@ use core::ffi::c_uint;
 /// released; after that the slot's generation has moved on and the handle
 /// names nothing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct BlockId {
+pub struct BlockId {
     slot: u32,
     generation: u32,
 }
 
 impl BlockId {
     /// A handle that names no block in any memfile, for tests of what holds
-    /// one.
-    #[cfg(test)]
-    pub(crate) fn unbacked() -> BlockId {
+    /// one: using it panics.
+    pub fn unbacked() -> BlockId {
         BlockId {
             slot: u32::MAX,
             generation: 0,
@@ -42,14 +39,14 @@ impl BlockId {
 
 /// One block: a run of `page_count` pages, and the bytes holding them.
 #[derive(Debug)]
-pub(crate) struct BlockHdr {
+pub(super) struct BlockHdr {
     /// The block number, which is also the key it is filed under.
     pub(super) bnum: BlockNr,
     /// `page_count` pages, zeroed when the block is made.
     pub(super) data: Box<[u8]>,
-    pub(super) page_count: c_uint,
+    pub(super) page_count: u32,
     /// `BH_DIRTY` and/or `BH_LOCKED`.
-    pub(super) flags: c_uint,
+    pub(super) flags: u32,
     /// The pin a line of this block was last lent under
     /// ([`MemFile::lend_page`](super::MemFile::lend_page)); the block is
     /// lent while that pin is the memfile's current one.
@@ -74,7 +71,7 @@ impl BlockHdr {
     /// straight from `malloc` would carry whatever the last owner of that
     /// memory held — up to and including the contents of a file the user
     /// read earlier in the session.
-    pub(super) fn new(page_size: c_uint, page_count: c_uint) -> BlockHdr {
+    pub(super) fn new(page_size: u32, page_count: u32) -> BlockHdr {
         let bytes = page_size as usize * page_count as usize;
         BlockHdr {
             bnum: 0,

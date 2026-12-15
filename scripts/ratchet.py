@@ -2256,7 +2256,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/mark/adjust.rs::ColShift": "value",
     "crates/nvim/src/mbyte/cells.rs::CellWidthRange": "value",
     "crates/unicode/src/text.rs::Prefix": "value",
-    "crates/nvim/src/memfile/table.rs::BlockId": "value",
+    "crates/memfile/src/table.rs::BlockId": "value",
     "crates/nvim/src/memline/blocks.rs::PointerEntry": "value",
     "crates/nvim/src/mouse/geom.rs::MousePos": "value",
     "crates/nvim/src/mouse/mod.rs::Landed": "value",
@@ -5625,7 +5625,7 @@ SELF_TEST_PERIMETER = [
     ("crates/nvim/src/winlayer/deref.rs", True),
     # The editor proper, including modules that merely look raw.
     ("crates/nvim/src/memline/block0.rs", False),
-    ("crates/nvim/src/memfile/swapfile.rs", False),
+    ("crates/nvim/src/memfile.rs", False),
     ("crates/nvim/src/extmark/mark.rs", False),
     ("crates/nvim/src/eval/typval.rs", False),
     # The Lua runtime's editor logic, beside the exact paths that stay.

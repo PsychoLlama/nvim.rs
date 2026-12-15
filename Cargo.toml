@@ -14,6 +14,7 @@ members = [
   "crates/luajit",
   "crates/mainthread",
   "crates/marktree",
+  "crates/memfile",
   "crates/msgpack",
   "crates/multiqueue",
   "crates/nvim",

@@ -22,7 +22,7 @@ use crate::cstr;
 use crate::env::{expand_env_within, home_to_tilde};
 use crate::fileio::{Loaded, ReadFlags};
 use crate::guard::Suppress;
-use crate::memfile::{BlockId, MAX_SWAP_PAGE_SIZE, MemFile};
+use crate::memfile::{BlockId, MAX_SWAP_PAGE_SIZE, Scope, close_memfile, open_memfile, sync_swap};
 use crate::message_fmt::msg_cstr;
 use crate::narrow::len_as_int;
 use crate::os::fs::file_info;
@@ -194,7 +194,7 @@ impl Recovery {
         buf.ml().ml_locked = None; // no locked block
         buf.set_ml_flags(MlFlags::NONE);
 
-        let Some(memfile) = MemFile::open(fname_used.to_owned(), libc::O_RDONLY) else {
+        let Some(memfile) = open_memfile(fname_used.to_owned()) else {
             return Err(MemlineError::CannotOpen(ThinCString::from_cstr(fname_used)));
         };
         buf.ml().ml_mfp = Some(memfile);
@@ -211,7 +211,7 @@ impl Recovery {
                 buf.ml().put(locked.id, false);
             }
             if let Some(memfile) = buf.ml().ml_mfp.take() {
-                memfile.close(false);
+                close_memfile(memfile, false);
             }
         }
         drop(self.owned);
@@ -326,7 +326,7 @@ fn read_block_zero(recovery: Buf, directly: bool) -> Result<Recorded, MemlineErr
     // file was written with; the real one is in block zero. Reading
     // block zero needs *a* page size, so use the smallest one a swap
     // file can have, and correct it below.
-    recovery.ml().memfile().mf_page_size = MIN_SWAP_PAGE_SIZE;
+    recovery.ml().memfile().set_page_size(MIN_SWAP_PAGE_SIZE);
 
     msg_ext_set_kind(c"emsg");
     let Some(id) = recovery.ml().memfile().get(0, 1) else {
@@ -370,29 +370,28 @@ fn check_block_zero(
     drop(held);
     let mut held = recovery.ml();
     let memfile = held.memfile();
-    if memfile.mf_page_size != recorded_page_size {
-        let previous_page_size = memfile.mf_page_size;
+    if memfile.page_size() != recorded_page_size {
+        let previous_page_size = memfile.page_size();
         memfile.set_page_size(recorded_page_size);
-        if memfile.mf_page_size < previous_page_size {
+        if memfile.page_size() < previous_page_size {
             return Err(MemlineError::PageTooSmall(swap()));
         }
         // The largest page `MemFile::open` would ever pick. Block zero's
         // page is reallocated at this size below, so a corrupt header
         // claiming gigabytes must stop here (upstream allocates it).
-        if u64::from(memfile.mf_page_size) > MAX_SWAP_PAGE_SIZE {
+        if u64::from(memfile.page_size()) > MAX_SWAP_PAGE_SIZE {
             return Err(MemlineError::PageTooLarge(swap()));
         }
         let size = memfile.file_size();
         // Zero means no file, or an empty one.
-        memfile.mf_blocknr_max = if size <= 0 {
+        memfile.set_pages_in_file(if size <= 0 {
             0
         } else {
-            size / FileOffset::from(memfile.mf_page_size)
-        };
-        memfile.mf_infile_count = memfile.mf_blocknr_max;
+            size / FileOffset::from(memfile.page_size())
+        });
 
         // Block zero's own page was read at the guessed size.
-        memfile.resize_page(id, memfile.mf_page_size as usize);
+        memfile.resize_page(id, memfile.page_size() as usize);
     }
     drop(held);
 
@@ -588,7 +587,7 @@ impl Walk {
         let buffer = self.buffer;
         // The counts in the header have to fit the page size this build
         // uses, or the entries cannot be walked at all.
-        let page_size = buffer.ml().memfile().mf_page_size;
+        let page_size = buffer.ml().memfile().page_size();
         let count_max = PointerBlock::<&[u8]>::count_max_for(page_size);
         let mut held = buffer.ml();
         let mut pointers = PointerBlock(held.page_mut(id));
@@ -681,7 +680,7 @@ impl Walk {
         // `pe_page_count` sizes the allocation `get` makes, so a bogus
         // value (0x40000000, say) would ask for gigabytes. It must be at
         // least one page, and the block must lie inside the file.
-        let blocknr_max = buffer.ml().memfile().mf_blocknr_max;
+        let blocknr_max = buffer.ml().memfile().blocknr_max();
         if self.page_count < 1 || self.bnum + BlockNr::from(self.page_count) > blocknr_max + 1 {
             self.problem(c"???ILLEGAL BLOCK NUMBER");
             // Skip this entry and pop back up, to recover whatever else
@@ -701,7 +700,7 @@ impl Walk {
     fn copy_data_block(&mut self, id: BlockId) {
         let buffer = self.buffer;
         let mut has_error = false;
-        let page_size = buffer.ml().memfile().mf_page_size;
+        let page_size = buffer.ml().memfile().page_size();
 
         // A cached block keeps the size it was first read with: a crafted
         // swap file pointing at it twice with different page counts would
@@ -890,16 +889,11 @@ pub fn ml_sync_all(check_file: c_int, check_char: c_int, do_fsync: bool) {
             }
         }
 
-        if buf.ml().memfile().mf_dirty == MfDirty::Yes {
+        if buf.ml().memfile().dirty() == MfDirty::Yes {
             // Best effort: `ml_sync_all` writes what it can and leaves
             // the rest dirty.
-            let stop = if check_char != 0 { MFS_STOP } else { 0 };
-            let flush = if do_fsync && buf_is_changed(buf) {
-                MFS_FLUSH
-            } else {
-                0
-            };
-            let _ = buf.ml().memfile().sync(stop | flush);
+            let flush = do_fsync && buf_is_changed(buf);
+            let _ = sync_swap(buf.ml().memfile(), Scope::Filed, flush, check_char != 0);
             if check_char != 0 && os_char_avail() {
                 break; // a character is available now
             }
@@ -940,11 +934,7 @@ fn preserve(buffer: Buf, do_fsync: bool) -> Result<(), MemlineError> {
 
     ml_flush_line(buffer); // flush the buffered line
     let _ = ml_find_line(buffer, LineNr::ZERO, ML_FLUSH); // flush the locked block
-    let sync_flags = MFS_ALL | if do_fsync { MFS_FLUSH } else { 0 };
-    let mut status = buffer
-        .ml()
-        .memfile()
-        .sync(sync_flags)
+    let mut status = sync_swap(buffer.ml().memfile(), Scope::All, do_fsync, false)
         .map_err(|_| MemlineError::PreserveFailed);
     buffer.ml().stack_clear(); // the stack is invalid after MFS_ALL
 
@@ -957,7 +947,7 @@ fn preserve(buffer: Buf, do_fsync: bool) -> Result<(), MemlineError> {
     // the negative numbers as it fetches each block's first line.
     if buffer.ml().memfile().need_trans()
         && !GOT_INT.get()
-        && let Err(err) = update_pointer_blocks(buffer, sync_flags)
+        && let Err(err) = update_pointer_blocks(buffer, do_fsync)
     {
         status = Err(err);
     }
@@ -969,7 +959,7 @@ fn preserve(buffer: Buf, do_fsync: bool) -> Result<(), MemlineError> {
 /// translations left, or the buffer ends, then sync the pointer blocks that
 /// were updated. Errs when a block cannot be fetched (nothing more is done
 /// then) or the sync fails.
-fn update_pointer_blocks(buffer: Buf, sync_flags: c_int) -> Result<(), MemlineError> {
+fn update_pointer_blocks(buffer: Buf, do_fsync: bool) -> Result<(), MemlineError> {
     let mut lnum: LineNr = LineNr::ONE;
     let need_trans = || buffer.ml().memfile().need_trans();
     while need_trans() && lnum <= buffer.line_count() {
@@ -979,7 +969,7 @@ fn update_pointer_blocks(buffer: Buf, sync_flags: c_int) -> Result<(), MemlineEr
         lnum = buffer.ml().locked_high() + 1;
     }
     let _ = ml_find_line(buffer, LineNr::ZERO, ML_FLUSH); // flush the locked block
-    let synced = buffer.ml().memfile().sync(sync_flags);
+    let synced = sync_swap(buffer.ml().memfile(), Scope::All, do_fsync, false);
     buffer.ml().stack_clear(); // the stack is invalid now
     synced.map_err(|_| MemlineError::PreserveFailed)
 }
