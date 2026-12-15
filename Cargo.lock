@@ -22,6 +22,7 @@ dependencies = [
  "nvim-keys",
  "nvim-linematch",
  "nvim-lmpack",
+ "nvim-logmsg",
  "nvim-luajit",
  "nvim-mainthread",
  "nvim-marktree",
@@ -105,6 +106,10 @@ dependencies = [
  "nvim-luajit",
  "nvim-msgpack",
 ]
+
+[[package]]
+name = "nvim-logmsg"
+version = "0.0.0"
 
 [[package]]
 name = "nvim-luajit"

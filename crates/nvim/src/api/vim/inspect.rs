@@ -14,7 +14,7 @@ use crate::api::private::validate::err_bad_number;
 use crate::api::private::validate::handle_arg;
 use crate::api_error;
 use crate::grid::default_grid_ref;
-use crate::log::logmsg;
+use crate::log::{log_skip, logmsg};
 use crate::lua::executor::LuaRetMode;
 use crate::narrow::{len_as_integer, number_as_int};
 use crate::popupmenu::pum_grid_ref;
@@ -53,7 +53,7 @@ pub fn nvim__stats() -> ApiDict {
     let lua_refcount = nlua_get_global_ref_count();
     let entries = [
         (c"fsync", Object::integer(stats.fsync)),
-        (c"log_skip", Object::integer(Integer::from(stats.log_skip))),
+        (c"log_skip", Object::integer(Integer::from(log_skip()))),
         (
             c"lua_refcount",
             Object::integer(Integer::from(lua_refcount)),

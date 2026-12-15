@@ -11,6 +11,7 @@ members = [
   "crates/globalcell",
   "crates/keys",
   "crates/linematch",
+  "crates/logmsg",
   "crates/lmpack",
   "crates/luajit",
   "crates/mainthread",

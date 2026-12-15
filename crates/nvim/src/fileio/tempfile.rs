@@ -48,7 +48,7 @@ static VIM_TEMPDIR_DP: GlobalCell<Option<File>> = GlobalCell::new(None);
 /// `fileio.c`, so that moving this code does not move the log output.
 macro_rules! log_at {
     ($level:expr, $line:literal, $($fmt:tt)*) => {
-        $crate::logmsg!($level, c"vim_mktempdir", $line, $($fmt)*)
+        $crate::log::logmsg!($level, c"vim_mktempdir", $line, $($fmt)*)
     };
 }
 
@@ -329,7 +329,7 @@ pub fn vim_gettempdir() -> Option<CString> {
             NOTFOUND.set(notfound);
             if notfound == 1 {
                 let gone = msg_cstr(&gone);
-                crate::logmsg!(
+                crate::log::logmsg!(
                     LOGLVL_ERR,
                     c"vim_gettempdir",
                     3534,

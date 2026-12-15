@@ -84,6 +84,9 @@ nvim-memfile = { path = "../memfile" }
 # a buffer and hears of faults and line changes through its `Host`
 # (`memline/host.rs`); recovery and swap-file naming stay here.
 nvim-memline = { path = "../memline" }
+# The log's front half: the levels, `logmsg!`/`logmsg_tagged!`, and the
+# writer `log_init` installs (`log.rs`), so a crate beside this one can log.
+nvim-logmsg = { path = "../logmsg" }
 # The API's values -- `Object`, `Array`, `ApiDict`, `ApiString`, a dict's
 # `DictKey` -- with their msgpack packer and the walk that builds them back.
 # `types` re-exports them; the editor installs itself as the owner of the

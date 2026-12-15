@@ -1,12 +1,14 @@
 //! The `$NVIM_LOG_FILE` log: where the file lives, how a line is framed, and
 //! the lock and recursion guard that keep two lines from interleaving.
 //!
-//! [`logmsg_line`] writes one line: it takes the lock, opens the file,
-//! renders the `LVL date.millis name func:line:` prefix and the caller's
-//! payload into one buffer, and appends that buffer in a single write.
-//! [`logmsg!`] / [`logmsg_tagged!`] are how the ~100 call sites across the
-//! tree spell it — a `format_args!` template the compiler checks, not a
-//! `printf` format the compiler cannot see.
+//! This is the log's back half. The front -- the levels, [`logmsg!`] /
+//! [`logmsg_tagged!`] and [`logmsg_line`], which is how the ~100 call sites
+//! across the tree (and the crates beside it) spell a line -- is the
+//! `nvim-logmsg` crate, and what it hands a line to is [`write_line`] here,
+//! once [`log_init`] has installed it. `write_line` takes the lock, opens
+//! the file, renders the `LVL date.millis name func:line:` prefix and the
+//! caller's payload into one buffer, and appends that buffer in a single
+//! write.
 //!
 //! The file is chosen once, by [`log_init`], from `$NVIM_LOG_FILE` with two
 //! fallbacks (`$XDG_STATE_HOME/nvim/logs/nvim.log`, then `./nvim.log`) and a last
@@ -55,11 +57,9 @@ use crate::os::time::{os_localtime, tm_zeroed};
 use crate::path::{concat_fnames, tail_index};
 use crate::startup::UI_CLIENT_CHANNEL_ID;
 use crate::types::Vv;
-/// `#[macro_export]` publishes at the crate root; this re-export lets callers
-/// name the macro where the rest of the logging API lives, and brings it into
-/// scope here ahead of its own textual definition.
-pub(crate) use crate::{logmsg, logmsg_tagged};
 use core::ffi::{CStr, c_int};
+pub use logmsg::{LOG_DEBUG, LOGLVL_DBG, LOGLVL_ERR, LOGLVL_INF, LOGLVL_WRN, Line, logmsg_line};
+pub(crate) use logmsg::{logmsg, logmsg_tagged};
 use std::cell::Cell;
 use std::ffi::{CString, OsStr};
 use std::fs::{File, OpenOptions};
@@ -67,24 +67,6 @@ use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-
-/// Whether DBG and INF lines exist at all: upstream's `NVIM_LOG_DEBUG`,
-/// which its CMake defines for Debug builds only. Without it `DLOG`/`ILOG`
-/// expand to nothing and the level starts at WRN, so a release build never
-/// renders, opens or writes a line below WRN (the per-key `input:` line made
-/// a long session's log grow without bound, and cost a `getenv` and a file
-/// open per key).
-pub(crate) const LOG_DEBUG: bool = cfg!(debug_assertions);
-
-/// Whether a [`logmsg!`]/[`logmsg_tagged!`] line at `log_level` is compiled
-/// in. Every call site names its level as a constant, so this folds and the
-/// line, its payload and whatever it formats vanish from a release build.
-/// A level only known at run time (upstream's `LOG(level, …)`) goes to
-/// [`logmsg_line`] directly instead, which filters by [`G_MIN_LOG_LEVEL`].
-#[inline(always)]
-pub(crate) const fn compiled_in(log_level: c_int) -> bool {
-    LOG_DEBUG || log_level >= LOGLVL_WRN
-}
 
 /// The lowest level written. Lowered at run time only by `vim._with`.
 pub static G_MIN_LOG_LEVEL: GlobalCell<c_int> =
@@ -94,12 +76,6 @@ pub(crate) static G_STATS: GlobalCell<NvimStats> = GlobalCell::new(NvimStats {
     redraw: 0 as int64_t,
     log_skip: 0 as int16_t,
 });
-
-/// The levels [`logmsg_line`] takes, and 'verbose' compares against.
-pub const LOGLVL_DBG: c_int = 1;
-pub const LOGLVL_INF: c_int = 2;
-pub const LOGLVL_WRN: c_int = 3;
-pub const LOGLVL_ERR: c_int = 4;
 
 /// `MAXPATHL + 1`: what `log_file_path[]` is declared as upstream, and the
 /// bound `expand_env`/`xstrlcpy` truncate the path to.
@@ -114,7 +90,6 @@ const ENV_LOGFILE_REF: &CStr = c"$NVIM_LOG_FILE";
 /// falls back to stderr (before `log_init`, or when no candidate path was
 /// writable).
 static LOG_FILE_PATH: GlobalCell<Option<CString>> = GlobalCell::new(None);
-static DID_LOG_INIT: GlobalCell<bool> = GlobalCell::new(false);
 
 /// Held across a whole log line, so that two threads' lines cannot
 /// interleave. Upstream logs from libuv callbacks as well as from the editor
@@ -275,7 +250,17 @@ fn log_path_init() {
 /// `set_init_1` — the path depends on both (#11501).
 pub fn log_init() {
     log_path_init();
-    DID_LOG_INIT.set(true);
+    logmsg::install(write_line);
+}
+
+/// How many log lines were dropped: the ones that came before [`log_init`]
+/// (`set_init_1` may try logging before the log is ready, #10183) and the
+/// ones a recursive log call lost. Wraps at 16 bits, as upstream's counter.
+pub(crate) fn log_skip() -> int16_t {
+    G_STATS
+        .get()
+        .log_skip
+        .wrapping_add(logmsg::skipped().cast_signed())
 }
 
 /// The log file's path, or `None` when logging falls back to stderr.
@@ -352,41 +337,24 @@ fn report_no_log_file(reason: &str, path: Option<CString>) {
     let _ = sink.write_all(&line).and_then(|()| sink.flush());
 }
 
-/// Write one line to the log at `log_level`, tagged with
-/// `context`/`func_name`/`line_num` and terminated by a newline when `eol`.
-/// Answers whether the line landed. The source location (`func_name:line_num:`)
-/// is printed only when both halves are present.
+/// Write `line` to the log, with the payload `text` renders, and answer
+/// whether it landed: the writer [`log_init`] installs. The source location
+/// (`func_name:line_num:`) is printed only when both halves are present.
 ///
-/// `text` renders the payload; the prefix and it are written together, so a
-/// line either lands whole or not at all.
+/// The prefix and the payload are written together, so a line either lands
+/// whole or not at all.
 ///
-/// **`text` runs only when the line is actually going to be written.** C
-/// evaluated every variadic argument before `logmsg()` could decide, and the
-/// macro that replaced it did the same on purpose; a closure lets the
-/// arguments of a `LOGLVL_DBG` line cost nothing in a build that is not
-/// logging at that level, which is what the per-message RPC trace wanted.
-/// Nothing passed here has a side effect, so the only difference is the
-/// cost — and the two tests that decide it, on `DID_LOG_INIT` and the
-/// minimum level, come first and read one cell each.
-///
-/// The two tags are `'static` literals, which is the whole difference
-/// between this and the `fprintf` it replaced: a log line no longer has a
-/// raw pointer anywhere in it, so the call site needs no `unsafe`.
-pub fn logmsg_line(
-    log_level: c_int,
-    context: Option<&'static CStr>,
-    func_name: Option<&'static CStr>,
-    line_num: Option<u32>,
-    eol: bool,
-    text: impl FnOnce() -> String,
-) -> bool {
-    if !DID_LOG_INIT.get() {
-        // set_init_1 may try logging before we are ready (#10183). A
-        // process that never brings the log up (a lib test) counts past
-        // the 16 bits upstream gives the counter, which wraps there.
-        G_STATS.with_mut(|s| s.log_skip = s.log_skip.wrapping_add(1));
-        return false;
-    }
+/// **`text` runs only when the line is actually going to be written**, so
+/// the arguments of a line below the minimum level cost nothing; the test
+/// that decides it comes first and reads one cell.
+fn write_line(line: &Line, text: &mut dyn FnMut() -> String) -> bool {
+    let &Line {
+        level: log_level,
+        context,
+        func_name,
+        line_num,
+        eol,
+    } = line;
     if log_level < G_MIN_LOG_LEVEL.get() {
         return false;
     }
@@ -414,67 +382,6 @@ pub fn logmsg_line(
         // append to, so the line is not written at all.
         None => false,
     }
-}
-
-/// One log line: the level, who is logging, the line number they are at, and
-/// a `format_args!` template.
-///
-/// ```ignore
-/// logmsg!(LOGLVL_ERR, c"os_proc_tree_kill", 103, "invalid pid {pid}");
-/// ```
-///
-/// The template is a Rust literal and the arguments are `Display`s, so the
-/// compiler checks the two against each other — which is the whole point of
-/// retiring the `fprintf` this replaced, where a `&CStr` handed to a `%s`
-/// passed its *length word* off as string bytes. A pointer argument goes
-/// through `message_fmt`'s adaptors (`msg_cstr`, `msg_bytes`, `msg_addr`) the
-/// same way a message's does; bytes that are not UTF-8 survive.
-///
-/// `who` is a `CStr` literal — the upstream function name, which the log
-/// prefix prints with the line number.
-///
-/// `$level` is a constant: a DBG or INF line is upstream's `DLOG`/`ILOG`
-/// and is compiled out without [`LOG_DEBUG`](crate::log::LOG_DEBUG).
-#[macro_export]
-macro_rules! logmsg {
-    ($level:expr, $who:expr, $line:expr, $($fmt:tt)*) => {
-        if $crate::log::compiled_in($level) {
-            $crate::log::logmsg_line(
-                $level,
-                ::core::option::Option::None,
-                ::core::option::Option::Some($who),
-                ::core::option::Option::Some($line),
-                true,
-                || ::std::format!($($fmt)*),
-            )
-        } else {
-            false
-        }
-    };
-}
-
-/// [`logmsg!`] for a line that carries a *tag* instead of a source location:
-/// the RPC trace and the UI event log, which name a channel or an event
-/// rather than a function.
-///
-/// `eol` is false where the payload carries its own terminator, so that the
-/// line is not ended twice.
-#[macro_export]
-macro_rules! logmsg_tagged {
-    ($level:expr, $tag:expr, $eol:expr, $($fmt:tt)*) => {
-        if $crate::log::compiled_in($level) {
-            $crate::log::logmsg_line(
-                $level,
-                ::core::option::Option::Some($tag),
-                ::core::option::Option::None,
-                ::core::option::Option::None,
-                $eol,
-                || ::std::format!($($fmt)*),
-            )
-        } else {
-            false
-        }
-    };
 }
 
 // ---------------------------------------------------------------------------
