@@ -40,6 +40,7 @@ esac
 SERIAL_TAIL=(
   "test/functional/terminal/tui_spec.lua: startup waits a fixed 100 ms (runtime/lua/vim/_core/defaults.lua) for the terminal's background answer before the user's config; a child beside eleven workers answers later and OptionSet fires"
   "test/functional/plugin/tutor_spec.lua: the tutor's syntax (vim and sh included, a thousand lines) runs under the default 2 s 'redrawtime', a wall clock; a debug build beside eleven workers passes it and syntax is switched off for the window, failing the highlight screens"
+  "test/functional/plugin/lsp/codelens_spec.lua: 'refreshes code lenses on request' counts the codeLens requests between an edit and the debounced refresh it schedules, a wall clock; beside eleven workers the refresh has already gone out when the count is read (3 for 2), in a plain build and an ASan one alike"
   "test/functional/core/server_spec.lua: serverlist({peer=true}) must answer in one 1 s probe timeout rather than one per hung socket, which only a wall clock can tell apart; an ASan build beside eleven workers takes 5-7 s for the walk and the probes, past any bound that still excludes four serial timeouts"
 )
 
