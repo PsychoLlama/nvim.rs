@@ -24,8 +24,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::memory::claimed::CLAIM_STEP;
-use crate::narrow::float_as_int;
+use crate::narrow::float_as_u8;
 use core::ffi::c_int;
 
 use super::{geti, is_nil_sentinel, objlen, push_nil_sentinel, reference, unreference};
@@ -36,13 +35,13 @@ use msgpack::{Decode, Encode, Kind as TokenKind, Token};
 
 /// The references a node holds: its object, and a map's pending key (or,
 /// encoding, the key `lua_next` resumes from).
-pub type NodeRefs = [c_int; 2];
+pub(crate) type NodeRefs = [c_int; 2];
 
 type Node = msgpack::Node<NodeRefs>;
 
 /// Why a walk stopped: what the binding raises once the codec returns.
 #[derive(Debug)]
-pub enum Failure {
+pub(crate) enum Failure {
     /// `luaL_error`'s message.
     Message(&'static str),
     /// A Lua error value, parked in the registry by its reference.
@@ -57,7 +56,7 @@ impl Failure {
     }
 
     /// The error to raise, its value (if any) pushed back on top.
-    pub fn raise(self, stack: &mut Stack) -> Raise {
+    pub(crate) fn raise(self, stack: &mut Stack) -> Raise {
         match self {
             Failure::Message(message) => Raise::message(message),
             Failure::Value(handle) => {
@@ -71,7 +70,7 @@ impl Failure {
 
 /// The decoding walk of one [`super::Unpacker`] (or of `mpack.decode`).
 #[derive(Debug)]
-pub struct LuaDecoder<'s> {
+pub(crate) struct LuaDecoder<'s> {
     stack: &'s mut Stack,
     /// The instance's private table.
     reg: At,
@@ -84,7 +83,13 @@ pub struct LuaDecoder<'s> {
 }
 
 impl<'s> LuaDecoder<'s> {
-    pub fn new(stack: &'s mut Stack, reg: At, ext: c_int, mtdict: c_int, buffer: Vec<u8>) -> Self {
+    pub(crate) fn new(
+        stack: &'s mut Stack,
+        reg: At,
+        ext: c_int,
+        mtdict: c_int,
+        buffer: Vec<u8>,
+    ) -> Self {
         LuaDecoder {
             stack,
             reg,
@@ -96,7 +101,7 @@ impl<'s> LuaDecoder<'s> {
     }
 
     /// The blob buffer to keep for the next call, and why the walk stopped.
-    pub fn finish(self) -> (Vec<u8>, Option<Failure>) {
+    pub(crate) fn finish(self) -> (Vec<u8>, Option<Failure>) {
         (self.buffer, self.failure)
     }
 }
@@ -114,20 +119,20 @@ impl Decode<NodeRefs> for LuaDecoder<'_> {
             }
             Token::Chunk(_) => {
                 // A blob's body arrives in pieces; the parent's `pos` is how
-                // much of it has landed. The buffer was sized by the header
+                // much of it has landed. The buffer was emptied by the header
                 // token, which is the frame below this one.
                 let offset = parents.last().expect("a chunk has a parent").pos;
                 debug_assert_eq!(offset, self.buffer.len(), "chunks arrive in order");
                 self.buffer.truncate(offset);
                 self.buffer.extend_from_slice(chunk);
             }
-            Token::Bin(len) | Token::Str(len) | Token::Ext { len, .. } => {
+            Token::Bin(_) | Token::Str(_) | Token::Ext { .. } => {
                 // Only the header is known here; `exit` pushes the string
                 // once every chunk has been copied in.
-                // The length is the input's claim; the chunks grow the
-                // buffer as they land.
+                // The length is the input's claim, so nothing is reserved
+                // for it: the chunks grow the buffer as they land, and the
+                // buffer keeps its capacity from one string to the next.
                 self.buffer.clear();
-                self.buffer.reserve((len as usize).min(CLAIM_STEP));
             }
             Token::Array(_) | Token::Map(_) => {
                 // The container has to outlive this call, so it goes into the
@@ -247,18 +252,18 @@ fn store_in_parent(stack: &mut Stack, reg: At, parent: &mut Node) {
 
 /// What a [`super::Packer`] was built with.
 #[derive(Debug)]
-pub struct PackOptions {
+pub(crate) struct PackOptions {
     /// The `ext` option's handler table, or `LUA_NOREF`.
-    pub ext: c_int,
-    pub mtdict: c_int,
-    pub is_bin: bool,
+    pub(crate) ext: c_int,
+    pub(crate) mtdict: c_int,
+    pub(crate) is_bin: bool,
     /// `is_bin` as a predicate, or `LUA_NOREF`.
-    pub is_bin_fn: c_int,
+    pub(crate) is_bin_fn: c_int,
 }
 
 /// The encoding walk of one [`super::Packer`] (or of `mpack.encode`).
 #[derive(Debug)]
-pub struct LuaEncoder<'s> {
+pub(crate) struct LuaEncoder<'s> {
     stack: &'s mut Stack,
     /// The instance's private table.
     reg: At,
@@ -271,7 +276,7 @@ pub struct LuaEncoder<'s> {
 }
 
 impl<'s> LuaEncoder<'s> {
-    pub fn new(stack: &'s mut Stack, reg: At, root: c_int, options: PackOptions) -> Self {
+    pub(crate) fn new(stack: &'s mut Stack, reg: At, root: c_int, options: PackOptions) -> Self {
         LuaEncoder {
             stack,
             reg,
@@ -283,7 +288,7 @@ impl<'s> LuaEncoder<'s> {
     }
 
     /// Why the walk stopped, if it did.
-    pub fn finish(self) -> Option<Failure> {
+    pub(crate) fn finish(self) -> Option<Failure> {
         self.failure
     }
 }
@@ -487,7 +492,7 @@ impl LuaEncoder<'_> {
             return true;
         }
         node.token = Token::Ext {
-            ty: u8::try_from(float_as_int(ext)).expect("an integer between 0 and 127"),
+            ty: float_as_u8(ext),
             len: objlen(stack, None),
         };
         // Leave only the returned string, where the table was.

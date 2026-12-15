@@ -10,6 +10,7 @@ members = [
   "crates/globalcell",
   "crates/keys",
   "crates/linematch",
+  "crates/lmpack",
   "crates/luajit",
   "crates/mainthread",
   "crates/marktree",

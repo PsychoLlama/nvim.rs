@@ -30,7 +30,7 @@ use msgpack::rpc::{self, Message, Unreceived};
 
 /// One `mpack.Session` instance. Its private table is its environment.
 #[derive(Debug)]
-pub struct Session {
+pub(crate) struct Session {
     /// The envelope framer; what a request leaves for its response is the
     /// reference of its handle in the private table.
     session: Option<Box<rpc::Session<c_int>>>,
@@ -59,12 +59,12 @@ impl Userdata for Session {
 
 /// The message [`receive`] is part way through.
 #[derive(Debug)]
-pub struct Unpacked {
+pub(crate) struct Unpacked {
     /// The envelope read so far: [`Unreceived::Pending`] until it closes.
     /// A response carries the reference of its request's handle.
-    pub envelope: Result<Message<c_int>, Unreceived>,
-    pub method_or_error: c_int,
-    pub args_or_result: c_int,
+    pub(crate) envelope: Result<Message<c_int>, Unreceived>,
+    pub(crate) method_or_error: c_int,
+    pub(crate) args_or_result: c_int,
 }
 
 lua_functions! {
@@ -84,7 +84,7 @@ fn session(stack: &mut Stack) -> Result<&mut Session, Raise> {
 }
 
 /// `mpack.Session([{unpack = <Unpacker>}])`.
-pub fn new(stack: &mut Stack) -> Result<c_int, Raise> {
+pub(crate) fn new(stack: &mut Stack) -> Result<c_int, Raise> {
     stack.new_userdata(Session {
         session: Some(Box::new(rpc::Session::new())),
         ..Session::default()
@@ -114,7 +114,7 @@ pub fn new(stack: &mut Stack) -> Result<c_int, Raise> {
 /// two middle values only when the session has an unpacker; all of them nil
 /// until a whole message has arrived. `next_offset` is always last, so a
 /// caller can resume from a partial buffer.
-pub fn receive(stack: &mut Stack) -> Result<c_int, Raise> {
+pub(crate) fn receive(stack: &mut Stack) -> Result<c_int, Raise> {
     let argc = stack.top();
     if !(2..=3).contains(&argc.index()) {
         return Err(Raise::message("expecting between 2 and 3 arguments"));
@@ -251,7 +251,7 @@ fn push_body(stack: &mut Stack, reg: At) -> Result<(), Raise> {
 
 /// `session:request([handle])`: the envelope of a fresh request, whose id is
 /// allocated here and whose `handle` comes back with the response.
-pub fn request(stack: &mut Stack) -> Result<c_int, Raise> {
+pub(crate) fn request(stack: &mut Stack) -> Result<c_int, Raise> {
     if !(1..=2).contains(&stack.top().index()) {
         return Err(Raise::message("expecting 1 or 2 arguments"));
     }
@@ -276,7 +276,7 @@ pub fn request(stack: &mut Stack) -> Result<c_int, Raise> {
 }
 
 /// `session:reply(id)`.
-pub fn reply(stack: &mut Stack) -> Result<c_int, Raise> {
+pub(crate) fn reply(stack: &mut Stack) -> Result<c_int, Raise> {
     if stack.top().index() != 2 {
         return Err(Raise::message("expecting exactly 2 arguments"));
     }
@@ -290,7 +290,7 @@ pub fn reply(stack: &mut Stack) -> Result<c_int, Raise> {
 }
 
 /// `session:notify()`.
-pub fn notify(stack: &mut Stack) -> Result<c_int, Raise> {
+pub(crate) fn notify(stack: &mut Stack) -> Result<c_int, Raise> {
     if stack.top().index() != 1 {
         return Err(Raise::message("expecting exactly 1 argument"));
     }

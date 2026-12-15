@@ -7,7 +7,6 @@ pub mod api_wrappers;
 pub mod base64;
 pub mod converter;
 pub mod executor;
-pub mod mpack;
 pub(crate) mod refs;
 pub mod secure;
 pub mod spell;

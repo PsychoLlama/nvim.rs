@@ -1,23 +1,23 @@
-//! `lmpack.c`: the `vim.mpack` Lua module.
+//! `lmpack.c`: the `vim.mpack` Lua module, which [`luaopen_mpack`] builds.
 //!
 //! Three userdata classes and two shorthands. `Unpacker` and `Packer` are
 //! reusable, suspendable codecs — you hand them a partial buffer and they
 //! hand back what they got plus where to resume — and `mpack.decode` /
 //! `mpack.encode` are one-shot wrappers that run a codec over a table on the
-//! stack. `Session` (in [`session`]) adds msgpack-RPC framing on top.
+//! stack. `Session` (in `session.rs`) adds msgpack-RPC framing on top.
 //!
 //! **Every instance owns a private table.** Values in flight during a walk
 //! have to outlive the call that produced them, and the walk cannot use the
 //! Lua stack for that because it suspends. Upstream parks them in a table it
 //! holds by registry reference; here the table is the userdatum's
 //! environment, so the collector frees it with the instance and nothing
-//! needs releasing. A walk pushes the table once and [`reference()`] /
-//! [`geti`] / [`unreference`] are `luaL_ref` / `lua_rawgeti` / `luaL_unref`
+//! needs releasing. A walk pushes the table once and `reference` /
+//! `geti` / `unreference` are `luaL_ref` / `lua_rawgeti` / `luaL_unref`
 //! against that slot.
 //!
 //! A walk never raises from inside the codec. A failure -- an ext handler
 //! that errors, a value msgpack cannot spell -- is recorded by the walker
-//! ([`walk::Failure`]), which stops the walk; the binding raises it once the
+//! (`walk::Failure`), which stops the walk; the binding raises it once the
 //! codec has returned. As upstream, an instance whose walk failed stays
 //! "already working".
 //!
@@ -31,8 +31,9 @@
 
 #![forbid(unsafe_code)]
 
-pub mod session;
-pub mod walk;
+mod narrow;
+mod session;
+mod walk;
 
 use crate::narrow::float_as_usize;
 use core::ffi::{CStr, c_int};
@@ -60,7 +61,7 @@ const BUFFER_SIZE: usize = 8192;
 
 /// One `mpack.Unpacker` instance. Its private table is its environment.
 #[derive(Debug)]
-pub struct Unpacker {
+pub(crate) struct Unpacker {
     /// Out of the instance while a walk runs (see `unpacking`).
     parser: Option<Box<LuaParser>>,
     /// The `ext` option: a table of decoders keyed by ext type code.
@@ -92,7 +93,7 @@ impl Userdata for Unpacker {
 
 /// One `mpack.Packer` instance. Its private table is its environment.
 #[derive(Debug)]
-pub struct Packer {
+pub(crate) struct Packer {
     /// As [`Unpacker::parser`].
     parser: Option<Box<LuaParser>>,
     /// The `ext` option: a table of encoders keyed by *metatable*.
@@ -160,17 +161,17 @@ lua_functions! {
 
 /// Move the value on top of the stack into the private table at `reg` (an
 /// absolute slot) and answer its reference.
-pub fn reference(stack: &mut Stack, reg: At) -> c_int {
+pub(crate) fn reference(stack: &mut Stack, reg: At) -> c_int {
     stack.reference_in(reg)
 }
 
 /// Release a reference taken by [`reference()`].
-pub fn unreference(stack: &mut Stack, reg: At, handle: c_int) {
+pub(crate) fn unreference(stack: &mut Stack, reg: At, handle: c_int) {
     stack.unreference_in(reg, handle);
 }
 
 /// Push the value a reference names.
-pub fn geti(stack: &mut Stack, reg: At, handle: c_int) {
+pub(crate) fn geti(stack: &mut Stack, reg: At, handle: c_int) {
     stack.raw_get_index(reg, handle);
 }
 
@@ -223,7 +224,7 @@ fn ext_option(stack: &mut Stack, reg: At) -> Result<c_int, Raise> {
 // ---------------------------------------------------------------------------
 
 /// Whether the value at `at` is the shared msgpack-nil userdatum.
-pub fn is_nil_sentinel(stack: &mut Stack, at: At) -> bool {
+pub(crate) fn is_nil_sentinel(stack: &mut Stack, at: At) -> bool {
     if stack.kind(at) != Kind::Userdata {
         return false;
     }
@@ -235,7 +236,7 @@ pub fn is_nil_sentinel(stack: &mut Stack, at: At) -> bool {
 }
 
 /// Push it.
-pub fn push_nil_sentinel(stack: &mut Stack) {
+pub(crate) fn push_nil_sentinel(stack: &mut Stack) {
     stack.get_field(At::REGISTRY, NIL_NAME);
 }
 
@@ -246,7 +247,7 @@ pub fn push_nil_sentinel(stack: &mut Stack) {
 /// The `start` argument of `unpacker(str[, start])` and
 /// `session:receive(str[, start])`, as a zero-based offset into a `len`-byte
 /// string. Always argument 3 in both.
-pub fn start_offset(stack: &Stack, len: usize) -> Result<usize, Raise> {
+pub(crate) fn start_offset(stack: &Stack, len: usize) -> Result<usize, Raise> {
     let start = if stack.top().index() == 3 {
         stack.check_number(At::arg(3))?
     } else {
@@ -277,7 +278,7 @@ pub fn start_offset(stack: &Stack, len: usize) -> Result<usize, Raise> {
 /// that costs a full traversal, which is also where the count comes from.
 /// An *empty* table tells the caller nothing, so `is_array` is left as the
 /// caller set it. Adapted from lua-cmsgpack.
-pub fn objlen(stack: &mut Stack, is_array: Option<&mut bool>) -> u32 {
+pub(crate) fn objlen(stack: &mut Stack, is_array: Option<&mut bool>) -> u32 {
     let mut len: usize = 0;
     if stack.kind(At::TOP) != Kind::Table {
         len = stack.raw_len(At::TOP);
@@ -342,7 +343,7 @@ fn unpacker_new(stack: &mut Stack) -> Result<c_int, Raise> {
 /// Growing the parser here is what lets a document nest arbitrarily deep;
 /// `parse` rolls the input back to the token that would not fit, so the
 /// retry starts in exactly the same place.
-pub fn unpack_into_registry(
+pub(crate) fn unpack_into_registry(
     stack: &mut Stack,
     at: At,
     reg: At,
