@@ -14,8 +14,9 @@ use crate::ascii::CAR;
 use crate::cstr;
 use crate::fileio::EOL_MAC;
 use crate::mbyte::CaseMap;
-use crate::mbyte::Codepoint;
+use crate::mbyte::{Codepoint, EditorWidths};
 use crate::types::Key;
+use cells::{WidthRules, byte_cells};
 use core::ffi::CStr;
 use core::ffi::c_int;
 
@@ -26,9 +27,7 @@ use crate::option::vars::DY_FLAGS;
 use crate::os::libc::uint8_t;
 use crate::winlayer::Buf;
 
-use super::{
-    NL, OPT_DY_FLAG_UHEX, TAB, ascii_cells, transchar as render, unprintable_width, vim_isprintc,
-};
+use super::{NL, OPT_DY_FLAG_UHEX, TAB, transchar as render, unprintable_width, vim_isprintc};
 
 /// A cursor over the characters of a C string's bytes.
 ///
@@ -102,21 +101,6 @@ impl<'a> Chars<'a> {
     }
 }
 
-/// The display width of the ASCII byte `b`.
-#[inline(always)]
-fn table_cells(b: uint8_t) -> c_int {
-    c_int::from(ascii_cells(b, unprintable_width()))
-}
-
-/// The display width of a byte, zero for a multibyte lead byte.
-#[inline(always)]
-fn byte_cells(b: u8) -> c_int {
-    if b >= 0x80 {
-        return 0;
-    }
-    table_cells(b)
-}
-
 /// Replace every unprintable byte in `buf` with its display form, in place.
 ///
 /// `bytes` is the whole buffer, the string NUL-terminated inside it. Stops
@@ -185,13 +169,10 @@ fn transstr_len_in(s: &[u8], untab: bool) -> usize {
             len += 1;
             cursor.advance(1);
         } else {
-            let cells = byte_cells(byte);
+            let cells = byte_width(byte);
             cursor.advance(1);
             // A zero width means the table has no entry: `<xx>` is four.
-            len += usize::try_from(cells)
-                .ok()
-                .filter(|&cells| cells > 0)
-                .unwrap_or(4);
+            len += if cells == 0 { 4 } else { usize::from(cells) };
         }
     }
 }
@@ -440,16 +421,13 @@ pub(crate) fn mirror_ascii(bytes: &mut [u8]) {
 
 /// The display width of the byte `b`, or zero for a multibyte lead byte.
 pub fn byte2cells(b: u8) -> c_int {
-    byte_cells(b)
+    c_int::from(byte_width(b))
 }
 
 /// [`byte2cells`] as the byte it is: a width is at most four.
 #[inline(always)]
 pub(crate) fn byte_width(b: u8) -> u8 {
-    if b >= 0x80 {
-        return 0;
-    }
-    ascii_cells(b, unprintable_width())
+    EditorWidths.byte_cells(b)
 }
 
 /// [`byte2cells`] for a walk over a line: the escape width read once around
@@ -461,10 +439,7 @@ impl ByteCells<'_> {
     /// [`byte_width`] of `b`.
     #[inline(always)]
     pub(crate) fn of(self, b: u8) -> u8 {
-        if b >= 0x80 {
-            return 0;
-        }
-        ascii_cells(b, self.0)
+        byte_cells(b, self.0)
     }
 }
 
@@ -479,7 +454,7 @@ pub(crate) fn with_byte_cells<R>(f: impl FnOnce(ByteCells<'_>) -> R) -> R {
 /// they are a `Key`, sized by whoever shows their name.
 pub fn char2cells(c: Codepoint) -> c_int {
     match c.as_byte() {
-        Some(byte) if byte < 0x80 => table_cells(byte),
+        Some(byte) if byte < 0x80 => byte2cells(byte),
         _ => utf_char2cells(c),
     }
 }
@@ -491,7 +466,7 @@ pub fn ptr2cells_at(bytes: &[u8]) -> c_int {
     if first >= 0x80 {
         return crate::mbyte::cells_at(bytes);
     }
-    table_cells(first)
+    byte2cells(first)
 }
 
 /// The display width of the whole of `s`, the bytes of a C string.

@@ -30,7 +30,7 @@ use crate::os::libc::uint32_t;
 use crate::sign::buf_has_signs;
 use crate::sign::{SignItem, SignTextAttrs};
 use crate::statusline::SIGN_SHOW_MAX;
-use crate::types::LineNr;
+use crate::types::{LineNr, ScreenChar};
 use crate::winlayer::{Buf, Win, tab_windows};
 use core::ffi::{CStr, c_int};
 
@@ -48,7 +48,7 @@ impl DecorSignHighlight {
     /// Whether the sign has text of its own, which is what takes a cell of
     /// the sign column. A sign with none only contributes highlights.
     fn has_text(&self) -> bool {
-        self.text[0] != 0
+        self.text[0] != ScreenChar::EMPTY
     }
 }
 

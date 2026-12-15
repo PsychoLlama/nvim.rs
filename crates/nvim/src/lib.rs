@@ -76,8 +76,6 @@ pub mod insexpand;
 pub mod keycodes;
 pub mod log;
 pub mod lua;
-pub mod map;
-pub(crate) mod map_glyph_cache;
 pub mod mapping;
 pub mod mark;
 pub(crate) mod r#match;

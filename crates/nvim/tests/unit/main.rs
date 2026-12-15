@@ -59,7 +59,6 @@ mod key_oracle;
 mod keycodes_oracle;
 mod keys_number;
 mod log;
-mod map;
 mod mapping;
 mod mapping_oracle;
 mod mark;

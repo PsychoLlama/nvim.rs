@@ -51,7 +51,8 @@ pub use crate::case::{strcmp_ic_in, strnicmp_in};
 pub use crate::class::{CLASS_BLANK, CLASS_EMOJI, CLASS_PUNCT, CLASS_WORD, WordSet, is_printable};
 pub use crate::codepoint::Codepoint;
 pub use crate::slice::{
-    char_at, char_info_at, char_len, encode_char, find_char, promised_char_len, strict_char_at,
+    char_at, char_info_at, char_len, char_span, encode_char, find_char, promised_char_len,
+    strict_char_at,
 };
 pub use crate::tables::{UTF8LEN_TAB, UTF8LEN_TAB_ZERO, lead_byte_lengths};
 pub use crate::width::{WidthClass, is_emojilike, width_class};

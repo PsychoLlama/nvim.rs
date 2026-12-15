@@ -31,7 +31,6 @@ use crate::extmark::{
     EXTMARK_HIGHLIGHT, EXTMARK_SIGN, EXTMARK_VIRT_LINES, EXTMARK_VIRT_TEXT, ExtmarkType,
 };
 use crate::extmark::{extmark_clear, extmark_del_id, extmark_from_id, extmark_get};
-use crate::grid::schar_high;
 use crate::mbyte::c_cluster_schar;
 use crate::r#move::changed_window_setting;
 use crate::os::libc::{int32_t, size_t, uint8_t, uint32_t};

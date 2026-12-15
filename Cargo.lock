@@ -14,7 +14,9 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "nvim-apivalue",
+ "nvim-cells",
  "nvim-cjson",
+ "nvim-denseset",
  "nvim-errorformat",
  "nvim-eventloop",
  "nvim-fuzzy",
@@ -53,11 +55,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nvim-cells"
+version = "0.0.0"
+dependencies = [
+ "nvim-denseset",
+ "nvim-unicode",
+]
+
+[[package]]
 name = "nvim-cjson"
 version = "0.0.0"
 dependencies = [
  "nvim-luajit",
 ]
+
+[[package]]
+name = "nvim-denseset"
+version = "0.0.0"
 
 [[package]]
 name = "nvim-errorformat"

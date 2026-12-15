@@ -36,13 +36,12 @@
 //! batch's target are all `GridRef`, not wrappers around it. `Rex` is the
 //! same shape for the same reason.
 
-use crate::arabic::arabic_shape;
 use crate::decoration::{decor_check_invalid_glyphs, next_virt_text_chunk};
 use crate::drawscreen::state::RESIZING_SCREEN;
 use crate::global_cell::GlobalCell;
 use crate::highlight::{hl_apply_winblend, hl_combine_attr};
 use crate::log::LOGLVL_DBG;
-use crate::mbyte::{cluster_len, utf_char2len};
+use crate::mbyte::cluster_len;
 use crate::types::buffer::{ALIGN_CENTER, ALIGN_RIGHT};
 
 use crate::decoration::defs::VirtText;
@@ -50,7 +49,7 @@ use crate::grid::defs::{GridCells, GridView, ScreenGrid};
 use crate::option::vars::{RDB_FLAGS, p_arshape, p_tbidi};
 use crate::options::{OPT_RDB_FLAG_INVALID, OPT_RDB_FLAG_NODELTA};
 use crate::optionstr::check_chars_options;
-use crate::os::libc::{size_t, uint32_t};
+use crate::os::libc::size_t;
 use crate::types::{AlignTextPos, ColNr, Handle, Integer, ScreenChar, WLine, WinConfig};
 use crate::ui::state::UI_MULTIGRID;
 use crate::ui::{
@@ -61,7 +60,7 @@ pub use crate::winlayer::GridRef;
 pub(crate) use crate::winlayer::{GridCell, grid_of_view};
 use crate::winlayer::{Win, windows};
 
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 
 // Split out for size; the rest of the tree calls all of it as `grid::*`.
 pub mod border;
@@ -79,8 +78,8 @@ pub use line::{
 };
 pub use schar::{
     MAX_SCHAR_SIZE, line_do_arabic_shape, schar_cache_clear, schar_cache_clear_if_full,
-    schar_cells, schar_from_ascii, schar_from_buf, schar_from_char, schar_from_str, schar_get_adv,
-    schar_get_ascii, schar_get_first_codepoint, schar_high, schar_len,
+    schar_cells, schar_from_buf, schar_from_str, schar_get_adv, schar_get_first_codepoint,
+    schar_len,
 };
 pub(crate) use schar::{
     SCHAR_BUF_SIZE, SCharBuf, schar_bytes, schar_copy, schar_get_first_byte, schar_put_scratch,
@@ -146,7 +145,7 @@ pub fn grid_getchar(
 ) -> ScreenChar {
     // Safety check.
     if !grid.is_allocated() || row >= grid.rows() || col >= grid.cols() {
-        return 0;
+        return ScreenChar::EMPTY;
     }
 
     let off = grid.cell_offset(row, col);

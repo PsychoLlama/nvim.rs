@@ -180,7 +180,7 @@ fn raw_line_linegrid(
         ui.ncells_pending += repeat.min(2) as usize;
         last_hl = hl as c_int;
         repeat = 0;
-        was_space = text == ScreenChar::from(b' ');
+        was_space = text == ScreenChar::ascii(b' ');
     }
 
     if endcol < clearcol || was_space {

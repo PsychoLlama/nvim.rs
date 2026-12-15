@@ -66,7 +66,7 @@ pub fn nvim_eval_statusline(
 
     let mut statuscol = StatusCol::default();
     let mut sattrs = [SignTextAttrs {
-        text: [0; 2],
+        text: [ScreenChar::EMPTY; 2],
         hl_id: 0,
     }; SIGN_SHOW_MAX as usize];
     let ctx = Context::of(opts, &mut statuscol, &mut sattrs)?;
@@ -131,7 +131,7 @@ impl Context {
             opts.use_winbar.unwrap_or(false),
             opts.use_tabline.unwrap_or(false),
         );
-        let mut fillchar = 0 as ScreenChar;
+        let mut fillchar = ScreenChar::EMPTY;
         if let Some(given) = opts.fillchar.as_ref() {
             // A fill character is one whole cluster, one cell wide. The
             // string is read as the C string it is: to its first NUL.
@@ -178,7 +178,7 @@ impl Context {
         let (mut stc_hl_id, mut scl_hl_id) = (0, 0);
         if statuscol_lnum != 0 {
             (stc_hl_id, scl_hl_id) = statuscol_state(win, statuscol_lnum, statuscol, sattrs);
-        } else if fillchar == 0 && !use_tabline {
+        } else if fillchar == ScreenChar::EMPTY && !use_tabline {
             fillchar = if use_winbar {
                 win.fcs_wbr()
             } else {

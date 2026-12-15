@@ -227,7 +227,7 @@ pub(super) fn linebreak_size(
         // character.
         if let Some(span) = span {
             let replacement = conceal_span_char(span, col);
-            if replacement != 0 {
+            if replacement != ScreenChar::EMPTY {
                 c = schar_get_first_codepoint(replacement);
             }
         }

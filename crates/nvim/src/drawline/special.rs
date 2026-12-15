@@ -29,21 +29,21 @@ impl Cells {
         } else {
             window.w_leftcol() > ColNr::ZERO
         };
-        if self.lcs_prec_todo == 0
+        if self.lcs_prec_todo == ScreenChar::EMPTY
             || window.wo_list() == 0
             || !scrolled
             || wlv.filler_todo > 0
             || wlv.skip_cells > 0
-            || self.cell_char == 0
+            || self.cell_char == ScreenChar::EMPTY
         {
             return;
         }
-        self.lcs_prec_todo = 0;
+        self.lcs_prec_todo = ScreenChar::EMPTY;
         if self.cell_wide() {
             // The "precedes" character overwrites a double-width one;
             // fill up its other half.
-            wlv.extra_fill = schar_from_ascii(MB_FILLER_CHAR);
-            wlv.extra_last = 0;
+            wlv.extra_fill = ScreenChar::ascii(MB_FILLER_CHAR);
+            wlv.extra_last = ScreenChar::EMPTY;
             if wlv.extra_todo > 0 {
                 self.extra_todo_next = wlv.extra_todo;
                 self.extra_attr_next = Some(wlv.extra_attr);
@@ -66,14 +66,18 @@ impl Cells {
     /// line goes on past the right edge.
     pub(super) fn draw_extends(&mut self, wlv: &mut WinLineVars, window: Win) {
         let lcs_ext = get_lcs_ext(window);
-        if lcs_ext == 0
+        if lcs_ext == ScreenChar::EMPTY
             || wlv.filler_todo > 0
             || wlv.col != self.view_width - 1
             || self.has_foldtext
         {
             return;
         }
-        if self.has_decor && self.byte() == b'\0' && self.lcs_eol == 0 && self.lcs_eol_todo {
+        if self.has_decor
+            && self.byte() == b'\0'
+            && self.lcs_eol == ScreenChar::EMPTY
+            && self.lcs_eol_todo
+        {
             // Tricky: there might be a virtual text just *after* the last
             // character.
             decor_redraw_col(
@@ -85,8 +89,9 @@ impl Cells {
             );
         }
         if self.byte() != b'\0'
-            || (self.lcs_eol > 0 && self.lcs_eol_todo)
-            || (wlv.extra_todo > 0 && (wlv.extra_fill != 0 || wlv.extra.byte() != b'\0'))
+            || (self.lcs_eol != ScreenChar::EMPTY && self.lcs_eol_todo)
+            || (wlv.extra_todo > 0
+                && (wlv.extra_fill != ScreenChar::EMPTY || wlv.extra.byte() != b'\0'))
             || (self.may_have_inline_virt && wlv.has_more_inline_virt(self.byte_col()))
         {
             self.cell_char = lcs_ext;
@@ -118,8 +123,8 @@ impl Cells {
             }
             let text_len = wlv.extra.rest().len() - 1;
             wlv.extra_todo = ::core::ffi::c_int::try_from(text_len).unwrap_or(0);
-            wlv.extra_fill = 0;
-            wlv.extra_last = 0;
+            wlv.extra_fill = ScreenChar::EMPTY;
+            wlv.extra_last = ScreenChar::EMPTY;
             // Evaluating 'foldtext' may have changed the line.
             self.recopy_line(window, wlv.lnum);
         }
@@ -131,10 +136,12 @@ impl Cells {
             && wlv.col < self.view_width
             && (self.has_foldtext
                 || (self.byte() == b'\0'
-                    && (window.wo_list() == 0 || !self.lcs_eol_todo || self.lcs_eol == 0)))
+                    && (window.wo_list() == 0
+                        || !self.lcs_eol_todo
+                        || self.lcs_eol == ScreenChar::EMPTY)))
         {
             wlv.extra_fill = window.fcs_fold();
-            wlv.extra_last = 0;
+            wlv.extra_last = ScreenChar::EMPTY;
             wlv.extra_todo = self.view_width - wlv.col;
             // Search highlighting stops at the first filler character.
             self.search_attr = 0;
@@ -149,7 +156,7 @@ impl Cells {
     /// Invert one cell past the end of the text, for a Visual selection that
     /// includes the line break or an `'hlsearch'` match that ends there.
     pub(super) fn highlight_at_eol(&mut self, wlv: &mut WinLineVars, window: Win) {
-        if self.cell_char != 0 || self.eol_extra_cell != 0 {
+        if self.cell_char != ScreenChar::EMPTY || self.eol_extra_cell != 0 {
             return;
         }
         // Does the previous column start a search match?
@@ -171,7 +178,7 @@ impl Cells {
             wlv.col -= 1;
         } else {
             // Add a blank character to highlight.
-            with_linebuf(|line| line.chars_mut()[as_index(wlv.off)] = schar_from_ascii(b' '));
+            with_linebuf(|line| line.chars_mut()[as_index(wlv.off)] = ScreenChar::ascii(b' '));
         }
         if self.area_attr == 0 && !self.has_fold {
             // Use the attributes of the highest-priority match.
@@ -196,12 +203,12 @@ impl Cells {
     /// that ends the line, or something that shows as `^X` or `<xx>`.
     pub(super) fn unprintable(&mut self, wlv: &mut WinLineVars, window: Win) {
         if self.char_code == ::core::ffi::c_int::from(TAB)
-            && (window.wo_list() == 0 || window.lcs_tab1() != 0)
+            && (window.wo_list() == 0 || window.lcs_tab1() != ScreenChar::EMPTY)
         {
             self.tab(wlv, window);
-        } else if self.cell_char == 0 && self.wants_eol_cell(wlv, window) {
+        } else if self.cell_char == ScreenChar::EMPTY && self.wants_eol_cell(wlv, window) {
             self.eol_cell(wlv, window);
-        } else if self.cell_char != 0 {
+        } else if self.cell_char != ScreenChar::EMPTY {
             self.escaped(wlv, window);
         } else if visual_active()
             && (visual_mode().is_block() || visual_mode().is_char())
@@ -212,7 +219,7 @@ impl Cells {
             // With 'virtualedit' the selection can run past the end of the
             // line; draw a blank for it.
             self.char_code = ::core::ffi::c_int::from(b' ');
-            self.cell_char = schar_from_char(Codepoint::new(self.char_code));
+            self.cell_char = ScreenChar::from_char(Codepoint::new(self.char_code));
             self.compose_wide = false;
             // Put the pointer back at the NUL.
             self.pos -= 1;
@@ -223,7 +230,10 @@ impl Cells {
     pub(super) fn tab(&mut self, wlv: &mut WinLineVars, window: Win) {
         let lcs = &window.read().w_p_lcs_chars;
         let (mut lcs_tab1, mut lcs_tab2, mut lcs_tab3) = (lcs.tab1, lcs.tab2, lcs.tab3);
-        if window.wo_list() != 0 && lcs.leadtab1 != 0 && self.byte_col() < self.leadcol.get() {
+        if window.wo_list() != 0
+            && lcs.leadtab1 != ScreenChar::EMPTY
+            && self.byte_col() < self.leadcol.get()
+        {
             lcs_tab1 = lcs.leadtab1;
             lcs_tab2 = lcs.leadtab2;
             lcs_tab3 = lcs.leadtab3;
@@ -257,7 +267,7 @@ impl Cells {
                 tab_len += concealed;
             }
             // The bogus columns from before `fix_for_boguscols` above.
-            if lcs_tab1 != 0 && wlv.old_boguscols > 0 && wlv.extra_todo > tab_len {
+            if lcs_tab1 != ScreenChar::EMPTY && wlv.old_boguscols > 0 && wlv.extra_todo > tab_len {
                 tab_len += wlv.extra_todo - tab_len;
             }
             if tab_len > 0 {
@@ -271,7 +281,7 @@ impl Cells {
                 // arithmetic and relies on the total coming back positive.
                 let tab2_len = schar_len(lcs_tab2).cast_signed();
                 let mut len = tab_len as isize * tab2_len;
-                if lcs_tab3 != 0 {
+                if lcs_tab3 != ScreenChar::EMPTY {
                     len += schar_len(lcs_tab3).cast_signed() - tab2_len;
                 }
                 if wlv.extra_todo > 0 {
@@ -290,7 +300,7 @@ impl Cells {
                         break;
                     }
                     // The last cell takes "tab3" when there is one.
-                    let lcs_here = if lcs_tab3 != 0 && i == (tab_len - 1) {
+                    let lcs_here = if lcs_tab3 != ScreenChar::EMPTY && i == (tab_len - 1) {
                         lcs_tab3
                     } else {
                         lcs_tab2
@@ -320,14 +330,14 @@ impl Cells {
             // highlight right.
             if wlv.extra_todo == (tab_len + vc_saved)
                 && window.wo_list() != 0
-                && window.read().w_p_lcs_chars.tab1 != 0
+                && window.read().w_p_lcs_chars.tab1 != ScreenChar::EMPTY
             {
                 tab_len += vc_saved;
             }
         }
 
         if window.wo_list() != 0 {
-            self.cell_char = if wlv.extra_todo == 0 && lcs_tab3 != 0 {
+            self.cell_char = if wlv.extra_todo == 0 && lcs_tab3 != ScreenChar::EMPTY {
                 lcs_tab3
             } else {
                 lcs_tab1
@@ -335,7 +345,7 @@ impl Cells {
             self.compose_wide = false;
             if window.wo_lbr() != 0 && wlv.extra.byte() != b'\0' {
                 // Using the run's text from above.
-                wlv.extra_fill = 0;
+                wlv.extra_fill = ScreenChar::EMPTY;
             } else {
                 wlv.extra_fill = lcs_tab2;
             }
@@ -344,9 +354,9 @@ impl Cells {
             wlv.extra_attr = win_hl_attr(window, HLF_0);
             self.attr_before_run = wlv.char_attr;
         } else {
-            wlv.extra_last = 0;
-            wlv.extra_fill = schar_from_ascii(b' ');
-            self.cell_char = schar_from_ascii(b' ');
+            wlv.extra_last = ScreenChar::EMPTY;
+            wlv.extra_fill = ScreenChar::ascii(b' ');
+            self.cell_char = ScreenChar::ascii(b' ');
         }
         self.char_code = schar_get_first_codepoint(self.cell_char);
     }
@@ -364,7 +374,7 @@ impl Cells {
             // Reverse "<12>".
             mirror_ascii(text);
         }
-        (wlv.extra_fill, wlv.extra_last) = (0, 0);
+        (wlv.extra_fill, wlv.extra_last) = (ScreenChar::EMPTY, ScreenChar::EMPTY);
         // The first byte is this cell; the rest is the run.
         let unprintable = self.char_code;
         let first = text.first().copied().unwrap_or(0);
@@ -386,7 +396,7 @@ impl Cells {
         wlv.n_attr = wlv.extra_todo + 1;
         wlv.extra_attr = win_hl_attr(window, HLF_8);
         self.attr_before_run = wlv.char_attr;
-        self.cell_char = schar_from_ascii(first);
+        self.cell_char = ScreenChar::ascii(first);
     }
 
     /// Should a cell be drawn for the line break itself?
@@ -399,7 +409,7 @@ impl Cells {
                 && !visual_mode().is_block()
                 && wlv.col < self.view_width))
             && self.lcs_eol_todo
-            && self.lcs_eol != 0
+            && self.lcs_eol != ScreenChar::EMPTY
     }
 
     /// Draw the `'listchars'` "eol" character, or a highlighted blank standing
@@ -417,11 +427,12 @@ impl Cells {
             }
             wlv.extra_todo = 0;
         }
-        self.cell_char = if window.wo_list() != 0 && window.read().w_p_lcs_chars.eol > 0 {
-            window.lcs_eol()
-        } else {
-            schar_from_ascii(b' ')
-        };
+        self.cell_char =
+            if window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY {
+                window.lcs_eol()
+            } else {
+                ScreenChar::ascii(b' ')
+            };
         self.compose_wide = false;
         self.lcs_eol_todo = false;
         // Put the pointer back at the NUL.
@@ -450,15 +461,16 @@ impl Cells {
         // replacement.
         let (_, decor_char, decor_attr) = decor_conceal();
         let match_cchar = self.has_match_conc != 0 && self.match_conc != 0;
-        let decor_cchar = !match_cchar && self.decor_conceal != 0 && decor_char != 0;
+        let decor_cchar =
+            !match_cchar && self.decor_conceal != 0 && decor_char != ScreenChar::EMPTY;
         let cchar = if match_cchar {
-            schar_from_char(Codepoint::new(self.match_conc))
+            ScreenChar::from_char(Codepoint::new(self.match_conc))
         } else if decor_cchar {
             decor_char
         } else if syntax_conceal && syn_get_sub_char() != 0 {
-            schar_from_char(Codepoint::new(syn_get_sub_char()))
+            ScreenChar::from_char(Codepoint::new(syn_get_sub_char()))
         } else {
-            0
+            ScreenChar::EMPTY
         };
         // The first character of a concealed run shows the stand-in; the
         // rest of the run shows nothing.
@@ -470,7 +482,7 @@ impl Cells {
         } else {
             conceal_replacement(window, is_start, cchar)
         };
-        if replacement == 0 {
+        if replacement == ScreenChar::EMPTY {
             if wlv.skip_cells == 0 {
                 self.is_concealing = true;
                 wlv.skip_cells = 1;
@@ -487,7 +499,7 @@ impl Cells {
         }
         self.cell_char = replacement;
         self.compose_wide = false;
-        if (decor_cchar || (cc.reflow && decor_char != 0)) && decor_attr != 0 {
+        if (decor_cchar || (cc.reflow && decor_char != ScreenChar::EMPTY)) && decor_attr != 0 {
             wlv.char_attr = decor_attr;
         } else if cc.reflow && cc.attr != 0 {
             wlv.char_attr = cc.attr;
@@ -515,8 +527,8 @@ impl Cells {
         // A replacement before a 'linebreak' still pads out the row.
         wlv.extra_todo = if cc.extconceal { cc.lbr_tail } else { 0 };
         if wlv.extra_todo > 0 {
-            wlv.extra_fill = schar_from_ascii(b' ');
-            wlv.extra_last = 0;
+            wlv.extra_fill = ScreenChar::ascii(b' ');
+            wlv.extra_last = ScreenChar::EMPTY;
         }
         wlv.n_attr = 0;
     }

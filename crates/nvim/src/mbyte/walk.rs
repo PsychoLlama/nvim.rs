@@ -22,6 +22,7 @@
 use super::*;
 use crate::types::Pos;
 use crate::winlayer::{Buf, Win};
+use unicode::char_span;
 
 /// Both ends of the codepoint covering byte `at` of `bytes`, as offsets from
 /// it.
@@ -38,42 +39,10 @@ use crate::winlayer::{Buf, Win};
 ///
 /// If `at` is not a byte of `bytes`.
 pub fn cp_bounds(bytes: &[u8], at: usize) -> CharBoundsOff {
-    /// "This byte is its own character."
-    const JUST_THIS_BYTE: CharBoundsOff = CharBoundsOff {
-        begin_off: 0,
-        end_off: 1,
-    };
-    let rest = &bytes[at..];
-    assert!(!rest.is_empty(), "`at` is a byte of `bytes`");
-    if rest[0] < 0x80 {
-        return JUST_THIS_BYTE;
-    }
-
-    // How far back the lead byte may be: never before the start, and never
-    // more than a sequence's worth.
-    let max_back = at.min(MB_MAXCHAR - 1);
-    let mut back = 0;
-    while utf_is_trail_byte(bytes[at - back]) {
-        if back == max_back {
-            return JUST_THIS_BYTE;
-        }
-        back += 1;
-    }
-
-    // The sequence has to be complete *and* within what is left.
-    let end_off = usize::from(UTF8LEN_TAB[usize::from(bytes[at - back])]);
-    if end_off <= back || end_off - back > rest.len() {
-        return JUST_THIS_BYTE;
-    }
-    if !bytes[at - back + 1..at - back + end_off]
-        .iter()
-        .all(|&byte| utf_is_trail_byte(byte))
-    {
-        return JUST_THIS_BYTE;
-    }
+    let span = char_span(bytes, at);
     CharBoundsOff {
-        begin_off: int8_t::try_from(back).expect("at most a sequence back"),
-        end_off: int8_t::try_from(end_off - back).expect("at most a sequence forward"),
+        begin_off: int8_t::try_from(at - span.start).expect("at most a sequence back"),
+        end_off: int8_t::try_from(span.end - at).expect("at most a sequence forward"),
     }
 }
 

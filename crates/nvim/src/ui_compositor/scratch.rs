@@ -12,13 +12,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::grid::{schar_from_ascii, schar_from_char};
 use crate::mbyte::Codepoint;
 use crate::types::{ScreenAttr, ScreenChar};
 
 /// An empty cell: never drawn into, or the right half of a double-width
 /// character whose left half carries the whole thing.
-pub(super) const EMPTY_CELL: ScreenChar = 0;
+pub(super) const EMPTY_CELL: ScreenChar = ScreenChar::EMPTY;
 
 /// The default grid's own text and attributes for the row being composed.
 pub(super) type Backdrop<'a> = (&'a [ScreenChar], &'a [ScreenAttr]);
@@ -59,8 +58,8 @@ pub(super) fn blend(
     mut blend_attrs: impl FnMut(ScreenAttr, ScreenAttr, &mut bool) -> ScreenAttr,
 ) {
     let (bg_line, bg_attrs) = bg;
-    let blank = schar_from_ascii(b' ');
-    let braille = schar_from_char(Codepoint::new(0x2800));
+    let blank = ScreenChar::ascii(b' ');
+    let braille = ScreenChar::from_char(Codepoint::new(0x2800));
     let mut i = cells.start;
     while i < cells.end {
         let mut width = 1;
@@ -107,7 +106,7 @@ mod tests {
     use crate::grid::defs::BLANK;
 
     fn text(s: &str) -> Vec<ScreenChar> {
-        s.bytes().map(schar_from_ascii).collect()
+        s.bytes().map(ScreenChar::ascii).collect()
     }
 
     /// `back * 100 + front`, logging each call; `veto` names backdrop
@@ -146,8 +145,8 @@ mod tests {
 
     #[test]
     fn braille_blank_is_negative_space_too() {
-        let braille = schar_from_char(Codepoint::new(0x2800));
-        let mut line = vec![braille, schar_from_ascii(b'q')];
+        let braille = ScreenChar::from_char(Codepoint::new(0x2800));
+        let mut line = vec![braille, ScreenChar::ascii(b'q')];
         let mut attrs = vec![0, 0];
         let (bg, bg_attrs) = (text("xy"), vec![0, 0]);
         blend(
@@ -165,7 +164,7 @@ mod tests {
     fn a_never_drawn_backdrop_cell_is_not_shown_through() {
         let mut line = vec![BLANK, BLANK];
         let mut attrs = vec![0, 0];
-        let (bg, bg_attrs) = (vec![EMPTY_CELL, schar_from_ascii(b'y')], vec![5, 6]);
+        let (bg, bg_attrs) = (vec![EMPTY_CELL, ScreenChar::ascii(b'y')], vec![5, 6]);
         let mut log = Vec::new();
         // `end` is 1: no lookahead, so cell 0 is a single cell whose backdrop
         // was never drawn.
@@ -186,14 +185,14 @@ mod tests {
         // The backdrop holds a wide character at 1 (its right half, 2, is the
         // empty cell). The layer is blank over both halves, so both are
         // copied, and both attributes blended, in one step of two.
-        let wide = schar_from_char(Codepoint::new(0x4e00));
-        let mut line = vec![schar_from_ascii(b'a'), BLANK, BLANK, BLANK];
+        let wide = ScreenChar::from_char(Codepoint::new(0x4e00));
+        let mut line = vec![ScreenChar::ascii(b'a'), BLANK, BLANK, BLANK];
         let mut attrs = vec![1, 2, 3, 4];
         let bg = vec![
-            schar_from_ascii(b'x'),
+            ScreenChar::ascii(b'x'),
             wide,
             EMPTY_CELL,
-            schar_from_ascii(b'z'),
+            ScreenChar::ascii(b'z'),
         ];
         let bg_attrs = vec![10, 20, 30, 40];
         let mut log = Vec::new();
@@ -208,10 +207,10 @@ mod tests {
         assert_eq!(
             line,
             vec![
-                schar_from_ascii(b'a'),
+                ScreenChar::ascii(b'a'),
                 wide,
                 EMPTY_CELL,
-                schar_from_ascii(b'z')
+                ScreenChar::ascii(b'z')
             ]
         );
         assert_eq!(attrs, vec![1001, 2002, 3003, 4004]);
@@ -220,8 +219,8 @@ mod tests {
 
     #[test]
     fn a_wide_backdrop_shows_through_only_if_both_halves_are_blank() {
-        let wide = schar_from_char(Codepoint::new(0x4e00));
-        let mut line = vec![BLANK, schar_from_ascii(b'q')];
+        let wide = ScreenChar::from_char(Codepoint::new(0x4e00));
+        let mut line = vec![BLANK, ScreenChar::ascii(b'q')];
         let mut attrs = vec![0, 0];
         let (bg, bg_attrs) = (vec![wide, EMPTY_CELL], vec![0, 0]);
         blend(
@@ -232,12 +231,12 @@ mod tests {
             2,
             |_, front, _| front,
         );
-        assert_eq!(line, vec![BLANK, schar_from_ascii(b'q')]);
+        assert_eq!(line, vec![BLANK, ScreenChar::ascii(b'q')]);
     }
 
     #[test]
     fn the_pair_lookahead_stops_at_end_but_may_pass_the_range() {
-        let wide = schar_from_char(Codepoint::new(0x4e00));
+        let wide = ScreenChar::from_char(Codepoint::new(0x4e00));
         let bg = vec![wide, EMPTY_CELL];
         let bg_attrs = vec![10, 20];
         // `end` 1: the right half is out of reach, so cell 0 is single.
@@ -280,7 +279,7 @@ mod tests {
             3,
             blend_log(&mut log, &[8]),
         );
-        assert_eq!(line, vec![BLANK, BLANK, schar_from_ascii(b'z')]);
+        assert_eq!(line, vec![BLANK, BLANK, ScreenChar::ascii(b'z')]);
         assert_eq!(attrs, vec![1, 802, 903], "cell 0 is outside the range");
     }
 

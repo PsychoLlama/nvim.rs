@@ -1,109 +1,71 @@
-//! Display width: how many screen cells a character occupies.
+//! Display width: the editor's answers to what Unicode leaves open, and
+//! `setcellwidths()`.
 //!
-//! Almost everything is one cell. The exceptions are the East Asian wide and
-//! fullwidth characters (two), the combining marks (zero — they render on top
-//! of the character before), the *ambiguous-width* characters, which are one
-//! or two depending on `'ambiwidth'`, and anything unprintable, which is
-//! shown as a `<xx>` or `<xxxx>` escape and so takes four or six.
-//!
-//! Emoji are the awkward case. Unicode calls most of them ambiguous, but a
-//! terminal draws them two cells wide, so `'emoji'` widens everything from
-//! `U+1F000` up — and a character followed by VS-16 (`U+FE0F`) asks for
-//! emoji presentation and widens too, which is why the `ptr` spellings look
-//! at the *next* character and `utf_char2cells` cannot.
-//!
-//! A cluster can widen too: a SpacingMark (a Devanagari matra, Thai SARA AM)
-//! or a halfwidth katakana sound mark after a one-cell base gives the
-//! cluster a second cell, though the cursor still treats it as one unit
-//! (`utf8::text::cells_in`).
-//!
-//! `setcellwidths()` overrides the answer for chosen ranges, for terminals
-//! and fonts that disagree with Unicode.
+//! The measuring is the [`cells`](::cells) crate's. [`EditorWidths`] is what
+//! it asks: 'ambiwidth', 'emoji', 'display', 'arabicshape', and the ranges
+//! `setcellwidths()` chose for terminals and fonts that disagree with
+//! Unicode.
 
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::arabic::arabic_combine;
+use crate::charset::unprintable_width;
 use crate::eval::typval::{index_of, list_iter};
 use crate::message_fmt::emsg_text;
 use crate::option::vars::P_AMBW;
 use crate::tr;
 use crate::types::VAR_NUMBER;
-use core::cmp::Ordering;
+use ::cells::{Overlap, Override, Overrides, WidthRules};
 use core::ffi::{c_int, c_uint};
-use unicode::{WidthClass, width_class};
+use unicode::text::Joins;
 
-/// One `setcellwidths()` override: every codepoint in `first..=last` is
-/// `width` cells wide.
-#[derive(Copy, Clone, Debug)]
-struct CellWidthRange {
-    first: VarNumber,
-    last: VarNumber,
-    width: c_int,
-}
+/// The `setcellwidths()` overrides.
+static CELL_WIDTHS: GlobalCell<Overrides> = GlobalCell::new(Overrides::new());
 
-/// The `setcellwidths()` overrides, sorted by `first` and non-overlapping.
+/// The [`WidthRules`] the options spell.
 ///
-/// [`cw_value`] binary-searches this, and [`f_setcellwidths`] is where both
-/// properties are established: it sorts the user's list and rejects it with
-/// `E1113` if two ranges meet.
-static CELL_WIDTHS: GlobalCell<Vec<CellWidthRange>> = GlobalCell::new(Vec::new());
+/// The rules that read an option are out of line on purpose, but for the
+/// escape width: they are reached from `#[inline]` readers, and an option
+/// read inlined into one of those would export the option record, whose every
+/// read in the editor then goes through the GOT (`just state-exports`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EditorWidths;
 
-/// The width `setcellwidths()` was told to give `c`, or 0 for "not overridden".
-fn cw_value(c: c_int) -> c_int {
-    let c = VarNumber::from(c);
-    CELL_WIDTHS.with(|table| {
-        table
-            .binary_search_by(|r| {
-                if r.last < c {
-                    Ordering::Less
-                } else if r.first > c {
-                    Ordering::Greater
-                } else {
-                    Ordering::Equal
-                }
-            })
-            .map_or(0, |i| table[i].width)
-    })
+impl WidthRules for EditorWidths {
+    #[inline(always)]
+    fn escape_cells(self) -> u8 {
+        unprintable_width()
+    }
+
+    #[inline(never)]
+    fn ambiguous_wide(self) -> bool {
+        P_AMBW.first_byte() == b'd'
+    }
+
+    #[inline(never)]
+    fn emoji_wide(self) -> bool {
+        p_emoji()
+    }
+
+    #[inline(never)]
+    fn chosen_cells(self, c: Codepoint) -> Option<u8> {
+        CELL_WIDTHS.with(|chosen| chosen.cells(c))
+    }
+
+    #[inline(always)]
+    fn joins(self) -> impl Joins {
+        arabic_combine
+    }
 }
 
-/// How many cells the codepoint `c` occupies on its own.
+/// How many cells the codepoint `c` occupies on its own, one for any ASCII
+/// character.
 ///
 /// "On its own" is the limit of this answer: a character whose width depends
 /// on what follows it — an emoji base plus VS-16 — needs [`cells_at`].
 pub fn utf_char2cells(c: Codepoint) -> c_int {
-    if c < 0x80 {
-        return 1;
-    }
-
-    if !vim_isprintc(c) {
-        debug_assert!(c.get() <= 0xffff, "c <= 0xFFFF");
-        // Shown as <xx> or <xxxx>.
-        return if c > 0xff { 6 } else { 4 };
-    }
-
-    let overridden = cw_value(c.get());
-    if overridden != 0 {
-        return overridden;
-    }
-
-    match width_class(c) {
-        WidthClass::Narrow => 1,
-        WidthClass::Wide => 2,
-        WidthClass::Ambiguous => 1 + c_int::from(P_AMBW.first_byte() == b'd'),
-        WidthClass::Emoji => 1 + c_int::from(p_emoji()),
-    }
-}
-
-/// Whether `c`, one cell wide on its own, is an emoji-like character that a
-/// VS-16 after it widens to two cells under 'emoji' -- the half of that
-/// question that does not need the next character.
-///
-/// Out of the readers' bodies on purpose: they are `#[inline]`, and an
-/// option read inlined into them would export the option record, whose every
-/// read in the editor then goes through the GOT.
-#[inline(never)]
-pub(crate) fn emoji_widens(c: Codepoint) -> bool {
-    p_emoji() && prop_is_emojilike(utf8proc_get_property(c.get()))
+    c_int::from(EditorWidths.char_cells(c))
 }
 
 /// `setcellwidths({list})` — override the width of chosen codepoint ranges.
@@ -157,36 +119,26 @@ enum CellWidthError {
     BelowNonAscii,
 }
 
-/// Validate `setcellwidths()`'s argument into the sorted, disjoint table
-/// [`cw_value`] needs, or say why it cannot be one.
+/// Validate `setcellwidths()`'s argument into a table, or say why it cannot
+/// be one.
 ///
 /// An empty list is a valid empty table — that is how the overrides are
 /// cleared.
-fn parse_cell_widths(list: &List) -> Result<Vec<CellWidthRange>, CellWidthError> {
-    let mut rows: Vec<CellWidthRange> = Vec::with_capacity(list.len());
+fn parse_cell_widths(list: &List) -> Result<Overrides, CellWidthError> {
+    let mut rows: Vec<Override> = Vec::with_capacity(list.len());
     for (item, li) in list_iter(Some(list)).enumerate() {
         let item = index_of(item);
         let row = li.li_tv.list_ref().ok_or(CellWidthError::NotAList(item))?;
         rows.push(parse_cell_width_row(&row, item)?);
     }
-
-    // Upstream sorts with qsort, which is unstable; two rows sharing a
-    // `first` overlap either way round and are rejected below with the
-    // same number, so a stable sort answers identically.
-    rows.sort_by_key(|r| r.first);
-    for i in 1..rows.len() {
-        if rows[i].first <= rows[i - 1].last {
-            return Err(CellWidthError::Overlap(rows[i].first));
-        }
-    }
-    Ok(rows)
+    Overrides::from_ranges(rows).map_err(|Overlap(at)| CellWidthError::Overlap(at))
 }
 
 /// One `[first, last, width]` entry, or why it is not one.
 ///
 /// `item` is the entry's index in the outer list, which is what the messages
 /// name.
-fn parse_cell_width_row(row: &List, item: c_int) -> Result<CellWidthRange, CellWidthError> {
+fn parse_cell_width_row(row: &List, item: c_int) -> Result<Override, CellWidthError> {
     let mut numbers = [0 as VarNumber; 3];
     let mut seen = 0;
     for lili in list_iter(Some(row)) {
@@ -211,24 +163,25 @@ fn parse_cell_width_row(row: &List, item: c_int) -> Result<CellWidthRange, CellW
     if seen != 3 {
         return Err(CellWidthError::NotThreeNumbers(item));
     }
-    Ok(CellWidthRange {
+    Ok(Override {
         first: numbers[0],
         last: numbers[1],
-        width: c_int::try_from(numbers[2]).expect("checked to be 1 or 2"),
+        cells: u8::try_from(numbers[2]).expect("checked to be 1 or 2"),
     })
 }
 
 /// `getcellwidths()` — the table `setcellwidths()` installed, as a List of
 /// `[first, last, width]`.
 pub fn f_getcellwidths(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let rows = CELL_WIDTHS.with(|t| t.clone());
+    let chosen = CELL_WIDTHS.with(Overrides::clone);
+    let rows = chosen.ranges();
     let mut list = tv_list_alloc_ret(result, isize::try_from(rows.len()).expect("a short table"));
-    for row in &rows {
+    for row in rows {
         let entry = tv_list_alloc(3);
         let mut into = entry.edit();
         into.push_number(row.first);
         into.push_number(row.last);
-        into.push_number(VarNumber::from(row.width));
+        into.push_number(VarNumber::from(row.cells));
         drop(into);
         list.push_list(Some(entry));
     }

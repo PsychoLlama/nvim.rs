@@ -24,7 +24,8 @@
 //!
 //! # Two kinds of text
 //!
-//! Every reader is written once, in [`text`], over a [`text::Text`]. The
+//! Every reader is written once, in [`unicode::text`] and (for the widths)
+//! [`cells`](::cells), over a [`Text`]. The
 //! slice forms (`char_at`, `cluster_len`, `cells_at`, ...) read a `&[u8]`
 //! whose end is the end of the text and in which a NUL is an ordinary byte.
 //! The `c_*` forms read the bytes of a C string: the slice's end *or* its
@@ -43,15 +44,13 @@
 use super::*;
 use core::ffi::{CStr, c_int};
 
-// The carve of the transpiled module; see each child's docs.
-mod text;
-
 /// Sequence length per lead byte, answering **1** for a byte that introduces
 /// nothing — so a walk over invalid text always makes progress.
 pub static UTF8LEN_TAB: [u8; 256] = lead_byte_lengths(1);
 
-use self::text::{ambiguous_width_in, cells_in, string_cells_in};
 use crate::arabic::arabic_combine;
+use crate::narrow::len_as_int;
+use ::cells::{WidthRules, width_may_vary_in};
 use unicode::text::{
     CBytes, Prefix, Text, char_at_in, char_info_in, cluster_len_in, head_off_in, joins_with,
     next_cluster_in,
@@ -85,7 +84,7 @@ pub fn chars(s: &CStr) -> Clusters<'_> {
 /// string, packed into a `ScreenChar`, and its base codepoint: upstream's
 /// `utfc_ptr2schar`. The slice's end or a NUL in it ends the text.
 ///
-/// The cell is 0 for a byte that is not a character (the caller displays
+/// The cell is empty for a byte that is not a character (the caller displays
 /// it) and for the end of the text.
 pub fn c_cluster_schar(bytes: &[u8]) -> (ScreenChar, Codepoint) {
     let text = CBytes(bytes);
@@ -94,7 +93,7 @@ pub fn c_cluster_schar(bytes: &[u8]) -> (ScreenChar, Codepoint) {
     let maxlen = (MAX_SCHAR_SIZE - 1) - usize::from(first_compose);
     let len = cluster_len_in(Prefix::new(text, 0, maxlen), 0, arabic_combine);
     if len == 1 && text.byte(0) >= 0x80 {
-        return (0, c);
+        return (ScreenChar::EMPTY, c);
     }
     (pack_cluster(&bytes[..len], first_compose), c)
 }
@@ -161,7 +160,7 @@ pub(crate) fn c_cluster_cell(bytes: &[u8]) -> (usize, ScreenChar, Codepoint) {
         cluster_len_in(Prefix::new(text, 0, maxlen), 0, arabic_combine)
     };
     if cell_len == 1 && text.byte(0) >= 0x80 {
-        return (len, 0, c);
+        return (len, ScreenChar::EMPTY, c);
     }
     // A cluster never runs past the end of the text it is read from, and
     // `maxlen` left room for the space.
@@ -172,14 +171,14 @@ pub(crate) fn c_cluster_cell(bytes: &[u8]) -> (usize, ScreenChar, Codepoint) {
 /// string, occupies: upstream's `utf_ptr2cells`, read the way
 /// [`c_cluster_schar`] reads.
 pub fn c_cells_at(bytes: &[u8]) -> c_int {
-    cells_in(CBytes(bytes), 0)
+    c_int::from(EditorWidths.cells_in(CBytes(bytes), 0))
 }
 
 /// [`c_cells_at`] of the character at byte `at`, without slicing: the
 /// per-character walks in `plines` measure in place.
 #[inline(always)]
 pub(crate) fn c_cells_in(bytes: &[u8], at: usize) -> c_int {
-    cells_in(CBytes(bytes), at)
+    c_int::from(EditorWidths.cells_in(CBytes(bytes), at))
 }
 
 /// The codepoint at byte `at` of the bytes of a C string and the number of
@@ -234,7 +233,8 @@ pub fn c_cluster_len(bytes: &[u8]) -> usize {
 /// bound counted whole: upstream's `vim_strnsize`.
 #[inline]
 pub fn c_display_width(bytes: &[u8], len: c_int) -> c_int {
-    text::display_width_in(CBytes(bytes), len)
+    let len = usize::try_from(len).unwrap_or(0);
+    len_as_int(EditorWidths.display_width_in(CBytes(bytes), len))
 }
 
 /// The grapheme clusters of `bytes`, as `(byte offset, codepoint)`.
@@ -374,7 +374,7 @@ pub fn c_utf_index_to_byte(
 /// drawn as `<xx>`.
 #[inline]
 pub fn cells_at(bytes: &[u8]) -> c_int {
-    cells_in(bytes, 0)
+    c_int::from(EditorWidths.cells_in(bytes, 0))
 }
 
 /// [`string_cells`] of the bytes of a C string, as upstream's
@@ -382,31 +382,31 @@ pub fn cells_at(bytes: &[u8]) -> c_int {
 /// byte.
 #[inline]
 pub fn c_string_cells(bytes: &[u8]) -> usize {
-    string_cells_in(CBytes(bytes), 0)
+    EditorWidths.string_cells_in(CBytes(bytes), 0)
 }
 
-/// `strwidth()` of the bytes of a C string: see `text::strwidth_in`.
+/// `strwidth()` of the bytes of a C string: see [`WidthRules::strwidth_in`].
 pub(crate) fn c_strwidth(bytes: &[u8]) -> usize {
     // Every ASCII byte is one cell and nothing composes onto it.
     if bytes.is_ascii() {
         return bytes.len();
     }
-    text::strwidth_in(CBytes(bytes), 0)
+    EditorWidths.strwidth_in(CBytes(bytes), 0)
 }
 
 /// The total width of `bytes`. A NUL inside the slice is an ordinary
 /// (unprintable, `^@`) byte rather than the end of the string.
 pub fn string_cells(bytes: &[u8]) -> usize {
-    string_cells_in(bytes, 0)
+    EditorWidths.string_cells_in(bytes, 0)
 }
 
 /// How many cells the character at byte `at` of the bytes of a C string
 /// occupies, out of a buffer `size` bytes long: upstream's
 /// `utf_ptr2cells_len`. A sequence `size` cuts short is decoded out of the
-/// bytes past it; see `text::partial_cells_in`.
+/// bytes past it; see [`WidthRules::partial_cells_in`].
 #[inline]
 pub fn c_partial_cells_in(bytes: &[u8], at: usize, size: usize) -> c_int {
-    text::partial_cells_in(CBytes(bytes), at, size)
+    c_int::from(EditorWidths.partial_cells_in(CBytes(bytes), at, size))
 }
 
 /// The width of exactly the first `size` bytes of `bytes`, a NUL among them
@@ -422,11 +422,11 @@ pub fn c_string_cells_len(bytes: &[u8], size: usize) -> usize {
 /// `'ambiwidth'` currently says, an emoji whatever `'emoji'` says, and a VS-16
 /// after any character turns it into an emoji.
 pub fn ambiguous_width_at(bytes: &[u8]) -> bool {
-    ambiguous_width_in(bytes, 0)
+    width_may_vary_in(bytes, 0)
 }
 
 /// [`ambiguous_width_at`] over the bytes of a C string, which end at their
 /// first NUL: upstream's `utf_ambiguous_width`.
 pub fn c_ambiguous_width(bytes: &[u8]) -> bool {
-    ambiguous_width_in(CBytes(bytes), 0)
+    width_may_vary_in(CBytes(bytes), 0)
 }

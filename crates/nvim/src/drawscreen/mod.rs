@@ -45,7 +45,7 @@ use crate::grid::{
     default_grid_ref, default_gridview, grid_adjust, grid_alloc, grid_clear, grid_del_lines,
     grid_draw_border, grid_ins_lines, grid_line_clear_end, grid_line_fill, grid_line_flush,
     grid_line_getchar, grid_line_mirror, grid_line_put_schar, grid_line_start,
-    schar_cache_clear_if_full, schar_from_ascii, win_grid_alloc,
+    schar_cache_clear_if_full, win_grid_alloc,
 };
 use crate::highlight::Hlf;
 use crate::highlight::state::{NEED_HIGHLIGHT_CHANGED, NS_HL_FAST};

@@ -39,14 +39,17 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
     let mut trail = None;
     let mut lead = None;
     if list {
-        if lcs.trail != 0 {
+        if lcs.trail != ScreenChar::EMPTY {
             let mut start = text.len();
             while start > 0 && ascii_iswhite(c_int::from(text[start - 1])) {
                 start -= 1;
             }
             trail = Some(start);
         }
-        if lcs.lead != 0 || leadmultispace.is_some() || lcs.leadtab1 != 0 {
+        if lcs.lead != ScreenChar::EMPTY
+            || leadmultispace.is_some()
+            || lcs.leadtab1 != ScreenChar::EMPTY
+        {
             let mut end = 0;
             while ascii_iswhite(c_int::from(at(end))) {
                 end += 1;
@@ -58,7 +61,7 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
 
     // Output a space for an empty line, or it would not overwrite what is
     // already on the row.
-    if at(0) == 0 && !(list && lcs.eol != 0) {
+    if at(0) == 0 && !(list && lcs.eol != ScreenChar::EMPTY) {
         msg_put_ascii(b' ');
     }
 
@@ -71,8 +74,8 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
     // all but the last, `extra_last` for the last one, or, when neither is
     // set, one byte at a time out of `extra_text` from `extra_at` on.
     let mut extra_left = 0;
-    let mut extra_fill: ScreenChar = 0;
-    let mut extra_last: ScreenChar = 0;
+    let mut extra_fill: ScreenChar = ScreenChar::EMPTY;
+    let mut extra_last: ScreenChar = ScreenChar::EMPTY;
     let mut extra_text: CharDisplay = [0; _];
     let mut extra_at = 0;
 
@@ -80,14 +83,14 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
         let sc: ScreenChar;
         if extra_left > 0 {
             extra_left -= 1;
-            sc = if extra_left == 0 && extra_last != 0 {
+            sc = if extra_left == 0 && extra_last != ScreenChar::EMPTY {
                 extra_last
-            } else if extra_fill != 0 {
+            } else if extra_fill != ScreenChar::EMPTY {
                 extra_fill
             } else {
                 let byte = extra_text.get(extra_at).copied().unwrap_or(0);
                 extra_at += 1;
-                ScreenChar::from(byte)
+                ScreenChar::ascii(byte)
             };
         } else {
             let rest = &text[s.min(text.len())..];
@@ -99,7 +102,7 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
                 let c = char_at(rest);
                 let shown: &[u8] = if len >= MB_MAXBYTES {
                     b"?"
-                } else if lcs.nbsp != 0 && list && (c == 160 || c.get() == 0x202f) {
+                } else if lcs.nbsp != ScreenChar::EMPTY && list && (c == 160 || c.get() == 0x202f) {
                     schar_text(lcs.nbsp, &mut glyph)
                 } else {
                     &rest[..len]
@@ -118,8 +121,8 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
                 msg_putchar(Codepoint::from(c));
                 continue;
             }
-            extra_fill = 0;
-            extra_last = 0;
+            extra_fill = ScreenChar::EMPTY;
+            extra_last = ScreenChar::EMPTY;
             if list {
                 // `s` is already past `c`, so `s - 2` is the byte before it
                 // -- the lookbehind that makes the *second* space of a run
@@ -132,17 +135,17 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
             }
             let in_lead = lead.is_some_and(|lead| s <= lead);
 
-            if c == TAB && (!list || lcs.tab1 != 0) {
+            if c == TAB && (!list || lcs.tab1 != ScreenChar::EMPTY) {
                 // How wide the tab is depends on where it starts.
                 extra_left = Buf::current().tab_padding(ColNr::new(col)) - 1;
                 if list {
                     let (mut tab1, mut tab2, mut tab3) = (lcs.tab1, lcs.tab2, lcs.tab3);
-                    if in_lead && lcs.leadtab1 != 0 {
+                    if in_lead && lcs.leadtab1 != ScreenChar::EMPTY {
                         tab1 = lcs.leadtab1;
                         tab2 = lcs.leadtab2;
                         tab3 = lcs.leadtab3;
                     }
-                    sc = if extra_left == 0 && tab3 != 0 {
+                    sc = if extra_left == 0 && tab3 != ScreenChar::EMPTY {
                         tab3
                     } else {
                         tab1
@@ -151,10 +154,10 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
                     extra_last = tab3;
                     hl_id = HLF_0;
                 } else {
-                    sc = ScreenChar::from(b' ');
-                    extra_fill = ScreenChar::from(b' ');
+                    sc = ScreenChar::ascii(b' ');
+                    extra_fill = ScreenChar::ascii(b' ');
                 }
-            } else if c == 0 && list && lcs.eol != 0 {
+            } else if c == 0 && list && lcs.eol != ScreenChar::EMPTY {
                 // One more turn of the loop, which reads a NUL out of
                 // `extra_text` and stops.
                 extra_text = [0; _];
@@ -167,7 +170,7 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
                 // An unprintable byte, shown as `<xx>`.
                 extra_left = byte2cells(c) - 1;
                 extra_text = transchar_byte_buf(None, c);
-                sc = ScreenChar::from(extra_text[0] as u8);
+                sc = ScreenChar::ascii(extra_text[0] as u8);
                 extra_at = 1;
                 // Its own highlight, so `<ff>` can be told apart from the
                 // same four characters typed literally.
@@ -179,7 +182,7 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
                         leadmultispace.as_deref().unwrap_or_default(),
                         &mut multispace_pos,
                     )
-                } else if in_lead && lcs.lead != 0 {
+                } else if in_lead && lcs.lead != ScreenChar::EMPTY {
                     lcs.lead
                 } else if trail.is_some_and(|trail| s > trail) {
                     lcs.trail
@@ -188,18 +191,18 @@ pub fn msg_prt_line(line: &CStr, list: bool) {
                         multispace.as_deref().unwrap_or_default(),
                         &mut multispace_pos,
                     )
-                } else if list && lcs.space != 0 {
+                } else if list && lcs.space != ScreenChar::EMPTY {
                     lcs.space
                 } else {
                     hl_id = 0;
-                    ScreenChar::from(b' ')
+                    ScreenChar::ascii(b' ')
                 };
             } else {
-                sc = ScreenChar::from(c);
+                sc = ScreenChar::ascii(c);
             }
         }
 
-        if sc == 0 {
+        if sc == ScreenChar::EMPTY {
             break;
         }
         emit(sc, hl_id, &mut col);
@@ -217,7 +220,7 @@ fn emit(sc: ScreenChar, hl_id: c_int, col: &mut c_int) {
 
 /// One character of a cycling `'listchars'` sequence, wrapping at its end.
 fn cycle(seq: &[ScreenChar], at: &mut usize) -> ScreenChar {
-    let sc = seq.get(*at).copied().unwrap_or(0);
+    let sc = seq.get(*at).copied().unwrap_or(ScreenChar::EMPTY);
     *at += 1;
     if *at >= seq.len() {
         *at = 0;

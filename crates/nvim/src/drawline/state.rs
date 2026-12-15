@@ -507,16 +507,16 @@ pub(crate) fn put_cell(
 pub(crate) fn get_lcs_ext(window: Win) -> ScreenChar {
     if window.wo_wrap() != 0 {
         // With 'wrap' a line never continues past the right of the screen.
-        return 0;
+        return ScreenChar::EMPTY;
     }
     if window.wo_wrap_flags() & OPT_FLAG_INSECURE != 0 {
         // 'nowrap' set from a modeline: forcibly use '>'.
-        return schar_from_ascii(b'>');
+        return ScreenChar::ascii(b'>');
     }
     if window.wo_list() != 0 {
         window.lcs_ext()
     } else {
-        0
+        ScreenChar::EMPTY
     }
 }
 
@@ -759,7 +759,7 @@ impl WinLineVars {
         self.col = 0;
         self.off = 0;
         for i in 0..window.w_view_width() {
-            put_cell(i, schar_from_ascii(b' '), 0, ColNr::NONE);
+            put_cell(i, ScreenChar::ascii(b' '), 0, ColNr::NONE);
         }
     }
 

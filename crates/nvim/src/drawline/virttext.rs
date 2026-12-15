@@ -49,12 +49,12 @@ pub(crate) fn line_putchar(
 ) -> (::core::ffi::c_int, usize) {
     // The caller handles overwriting the right half of a double-width
     // character; a zero here means it did not.
-    debug_assert!(dest[0] != 0);
+    debug_assert!(dest[0] != ScreenChar::EMPTY);
     debug_assert!(maxcells > 0);
 
     let mut cells = c_cells_at(text);
     if cells > maxcells {
-        dest[0] = schar_from_ascii(b' ');
+        dest[0] = ScreenChar::ascii(b' ');
         return (1, 0);
     }
     let (c_len, cell, _) = c_cluster_cell(text);
@@ -65,16 +65,16 @@ pub(crate) fn line_putchar(
     }
     // Overwriting the left half of a double-width character: clear its
     // orphaned right half.
-    if cells < maxcells && dest[as_index(cells)] == 0 {
-        dest[as_index(cells)] = schar_from_ascii(b' ');
+    if cells < maxcells && dest[as_index(cells)] == ScreenChar::EMPTY {
+        dest[as_index(cells)] = ScreenChar::ascii(b' ');
     }
     if is_tab {
-        dest[..as_index(cells)].fill(schar_from_ascii(b' '));
+        dest[..as_index(cells)].fill(ScreenChar::ascii(b' '));
     } else {
         dest[0] = cell;
         if cells > 1 {
             // The right half of a double-width glyph is a zero cell.
-            dest[1] = 0;
+            dest[1] = ScreenChar::EMPTY;
         }
     }
     (cells, c_len)
@@ -350,13 +350,13 @@ impl Buf {
                 // Landing on the right half of a double-width character: clear
                 // its left half too, and the right half itself so `line_putchar`
                 // has a non-zero cell to start from.
-                if !through && line.chars()[as_index(col)] == 0 {
+                if !through && line.chars()[as_index(col)] == ScreenChar::EMPTY {
                     debug_assert!(col > 0);
-                    line.chars_mut()[as_index(col) - 1] = schar_from_ascii(b' ');
-                    line.chars_mut()[as_index(col)] = schar_from_ascii(b' ');
+                    line.chars_mut()[as_index(col) - 1] = ScreenChar::ascii(b' ');
+                    line.chars_mut()[as_index(col)] = ScreenChar::ascii(b' ');
                 }
 
-                let mut dummy: [ScreenChar; 2] = [schar_from_ascii(b' '); 2];
+                let mut dummy: [ScreenChar; 2] = [ScreenChar::ascii(b' '); 2];
                 let dest: &mut [ScreenChar] = if through {
                     &mut dummy
                 } else {
@@ -465,8 +465,8 @@ impl WinLineVars {
             if self.extra_todo == 0 {
                 continue;
             }
-            self.extra_fill = 0;
-            self.extra_last = 0;
+            self.extra_fill = ScreenChar::EMPTY;
+            self.extra_last = ScreenChar::EMPTY;
             self.extra_attr = attr;
             let text = self.extra.rest();
             let text = &text[..text.len() - 1];

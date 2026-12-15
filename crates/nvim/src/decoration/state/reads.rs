@@ -6,7 +6,6 @@
 use super::{read_state, with_state};
 use crate::decoration::defs::DecorRangeSlot;
 use crate::decoration::{DECOR_KIND_VIRT_TEXT, SH_CONCEAL_CONT, V_POS_INLINE, with_decor_virt};
-use crate::grid::schar_from_ascii;
 use crate::types::ScreenChar;
 use crate::winlayer::Win;
 use core::ffi::c_int;
@@ -118,17 +117,17 @@ pub(crate) fn decor_state_measure_conceal() {
 /// Only the start of a concealed region shows one.
 pub(crate) fn conceal_replacement(window: Win, is_start: bool, cchar: ScreenChar) -> ScreenChar {
     let cole = window.wo_cole();
-    if !is_start || cole == 3 || (cchar == 0 && cole != 1) {
-        return 0;
+    if !is_start || cole == 3 || (cchar == ScreenChar::EMPTY && cole != 1) {
+        return ScreenChar::EMPTY;
     }
-    if cchar != 0 {
+    if cchar != ScreenChar::EMPTY {
         return cchar;
     }
     let lcs = window.read().w_p_lcs_chars.conceal;
-    if lcs != 0 {
+    if lcs != ScreenChar::EMPTY {
         lcs
     } else {
-        schar_from_ascii(b' ')
+        ScreenChar::ascii(b' ')
     }
 }
 
@@ -153,10 +152,10 @@ pub(crate) fn decor_extconceal_char(window: Win, col: c_int) -> (ScreenChar, c_i
         Some((is_start, sh.conceal_char, r.attr_id))
     });
     let Some((is_start, cchar, attr_id)) = found else {
-        return (0, 0);
+        return (ScreenChar::EMPTY, 0);
     };
     let replacement = conceal_replacement(window, is_start, cchar);
-    let attr = if replacement != 0 && cchar != 0 {
+    let attr = if replacement != ScreenChar::EMPTY && cchar != ScreenChar::EMPTY {
         attr_id
     } else {
         0

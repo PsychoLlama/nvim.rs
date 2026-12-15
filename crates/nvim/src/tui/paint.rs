@@ -15,9 +15,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::grid::{
-    SCHAR_BUF_SIZE, SCharBuf, schar_cache_clear_if_full, schar_get_ascii, schar_text,
-};
+use crate::grid::{SCHAR_BUF_SIZE, SCharBuf, schar_cache_clear_if_full, schar_text};
 use crate::log::{LOGLVL_WRN, logmsg};
 use crate::mbyte::{ambiguous_width_at, char_at, utf_char2cells};
 use crate::narrow::as_index;
@@ -40,7 +38,7 @@ use std::os::unix::ffi::OsStrExt;
 
 /// The `ScreenChar` value of a cell nothing has been drawn into, and of the
 /// second half of a double-width character.
-const NOTHING: ScreenChar = 0;
+const NOTHING: ScreenChar = ScreenChar::EMPTY;
 
 /// The line flag saying this row is the continuation of the one above.
 const WRAPPED: c_int = 1;
@@ -85,7 +83,7 @@ fn cheap_to_print(tui: &TUIData, row: c_int, col: c_int, next: c_int) -> bool {
             return false;
         }
         // SAFETY: a grapheme handle is always readable.
-        if schar_get_ascii(cell.data) == 0 {
+        if cell.data.as_ascii().is_none_or(|c| c == 0) {
             return false;
         }
     }
@@ -568,7 +566,7 @@ fn repaint_row(tui: &mut TUIData, row: c_int, left: c_int, right: c_int) {
     let mut clear_col = right;
     while clear_col > 0 {
         let cell = tui.grid.cell(row, clear_col - 1);
-        if cell.data != ScreenChar::from(b' ') || cell.attr != clear_attr {
+        if cell.data != ScreenChar::ascii(b' ') || cell.attr != clear_attr {
             break;
         }
         clear_col -= 1;

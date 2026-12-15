@@ -8,14 +8,9 @@
 //! 2008, 2009, 2011 Attractive Chaos, under the MIT license; the notice is
 //! reproduced in licenses/klib-LICENSE.txt.
 
-use crate::narrow::float_as_i64;
-
 mod limits {
     /// Smallest bucket table. Below this the probe sequence is not worth it.
     pub(super) const MIN_BUCKETS: u32 = 16;
-
-    /// Occupancy at which the table is considered full.
-    pub(super) const UPPER_FILL: f64 = 0.77;
 }
 
 /// Round a request up to a power of two, never below `MIN_BUCKETS`.
@@ -26,9 +21,11 @@ pub(super) fn bucket_count(n_min_buckets: u32) -> u32 {
     n.next_power_of_two()
 }
 
-/// How many buckets may be occupied before the table is resized.
+/// How many buckets may be occupied before the table is resized: 0.77 of
+/// them, rounded to nearest.
 pub(super) fn upper_bound(n_buckets: u32) -> u32 {
-    let bound = float_as_i64(f64::from(n_buckets) * limits::UPPER_FILL + 0.5);
+    // In integers, so nothing is narrowed from a float: `n * 77 / 100 + 1/2`.
+    let bound = (u64::from(n_buckets) * 77 + 50) / 100;
     u32::try_from(bound).expect("the fill fraction keeps the bound inside a u32")
 }
 
@@ -65,5 +62,10 @@ mod tests {
         assert_eq!(upper_bound(32), 25); // 24.64
         assert_eq!(upper_bound(64), 49); // 49.28
         assert_eq!(upper_bound(1024), 788); // 788.48 + 0.5 truncates to 788
+        for shift in 4..32 {
+            // What upstream computes, in the `double` it computes it in.
+            let exact = (f64::from(1u32 << shift) * 0.77 + 0.5).floor();
+            assert!(f64::from(upper_bound(1 << shift)) == exact, "1 << {shift}");
+        }
     }
 }

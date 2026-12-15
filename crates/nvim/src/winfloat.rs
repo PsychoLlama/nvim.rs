@@ -400,7 +400,7 @@ pub(crate) fn win_set_minimal_style(win: Win) {
     win.set_wo_list(0);
 
     // Hide EOB region: use " " fillchar and cleared highlighting
-    if win.fcs_eob() != ' ' as ScreenChar {
+    if win.fcs_eob() != ScreenChar::ascii(b' ') {
         let mut edit = win.edit();
         let fcs = &edit.w_onebuf_opt.wo_fcs;
         let new = if fcs.bytes().is_empty() {

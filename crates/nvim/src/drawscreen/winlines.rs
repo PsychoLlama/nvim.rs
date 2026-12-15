@@ -681,13 +681,14 @@ fn draw_unfinished_last_line(window: Win, w: &Walk) {
             window.fcs_lastline(),
             at_attr,
         );
-        grid_line_fill(3, window.w_view_width(), schar_from_ascii(b' '), at_attr);
+        grid_line_fill(3, window.w_view_width(), ScreenChar::ascii(b' '), at_attr);
         grid_line_flush();
     } else if DY_FLAGS.get() & OPT_DY_FLAG_LASTLINE != 0 {
         // "@@@" at the end of the last screen line, over the text. Four
         // cells when three would split a double-width character in half.
         grid_line_start(window.w_grid(), window.w_view_height() - 1);
-        let width = if grid_line_getchar((window.w_view_width() - 3).max(0)).0 == 0 {
+        let width = if grid_line_getchar((window.w_view_width() - 3).max(0)).0 == ScreenChar::EMPTY
+        {
             4
         } else {
             3
@@ -818,7 +819,7 @@ pub fn win_draw_end(
                 n = grid_line_fill(
                     n,
                     view_width.min(n + fdc),
-                    schar_from_ascii(b' '),
+                    ScreenChar::ascii(b' '),
                     win_hl_attr(window, HLF_FC),
                 );
             }
@@ -826,7 +827,7 @@ pub fn win_draw_end(
                 n = grid_line_fill(
                     n,
                     view_width.min(n + scwidth * SIGN_WIDTH as c_int),
-                    schar_from_ascii(b' '),
+                    ScreenChar::ascii(b' '),
                     win_hl_attr(window, HLF_SC),
                 );
             }
@@ -835,7 +836,7 @@ pub fn win_draw_end(
                 n = grid_line_fill(
                     n,
                     view_width.min(n + width),
-                    schar_from_ascii(b' '),
+                    ScreenChar::ascii(b' '),
                     win_hl_attr(window, HLF_N),
                 );
             }

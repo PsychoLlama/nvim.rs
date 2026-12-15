@@ -30,7 +30,7 @@ use crate::ascii::ascii_isdigit;
 use crate::charset::transstr_into;
 use crate::drawscreen::state::RU_COL;
 use crate::global_cell::GlobalCell;
-use crate::grid::{default_grid_ref, schar_from_ascii};
+use crate::grid::default_grid_ref;
 use crate::highlight::Hlf;
 use crate::highlight::state::{HIGHLIGHT_STLNC, HIGHLIGHT_USER};
 use crate::highlight_group::{
@@ -110,7 +110,7 @@ impl Target {
                 row: 0,
                 col: 0,
                 maxwidth: COLUMNS.get(),
-                fillchar: schar_from_ascii(b' '),
+                fillchar: ScreenChar::ascii(b' '),
                 group: HLF_TPF,
                 attr: hl_attr(HLF_TPF),
             };
@@ -181,7 +181,7 @@ impl Target {
                 row,
                 col,
                 maxwidth,
-                fillchar: schar_from_ascii(b' '),
+                fillchar: ScreenChar::ascii(b' '),
                 group: HLF_MSG,
                 attr: hl_attr(HLF_MSG),
             };

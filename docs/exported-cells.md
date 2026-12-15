@@ -35,10 +35,7 @@ binary as well as the default one.
 
 ## `log`
 
-- `neovim::log::DID_LOG_INIT`
-- `neovim::log::DID_RECURSION_MSG`
 - `neovim::log::G_MIN_LOG_LEVEL`
-- `neovim::log::G_STATS`
 
 ## `option`
 

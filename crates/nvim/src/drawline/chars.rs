@@ -33,10 +33,10 @@ impl Cells {
             // Wait with reading text until the filler lines are done, but
             // still give the cell something to be.
             self.char_code = ::core::ffi::c_int::from(b' ');
-            self.cell_char = schar_from_ascii(b' ');
+            self.cell_char = ScreenChar::ascii(b' ');
         } else if self.has_foldtext || (self.has_fold && wlv.col >= self.view_width) {
             // The fold text is already placed; skip the buffer line.
-            self.cell_char = 0;
+            self.cell_char = ScreenChar::EMPTY;
         } else {
             self.char_from_buffer(wlv, window, f);
         }
@@ -44,9 +44,11 @@ impl Cells {
 
     /// Take one cell from the run in [`WinLineVars::extra_todo`].
     pub(super) fn char_from_extra(&mut self, wlv: &mut WinLineVars, window: Win) {
-        if wlv.extra_fill != 0 || (wlv.extra_todo == 1 && wlv.extra_last != 0) {
+        if wlv.extra_fill != ScreenChar::EMPTY
+            || (wlv.extra_todo == 1 && wlv.extra_last != ScreenChar::EMPTY)
+        {
             // One character repeated, with an optional different last one.
-            self.cell_char = if wlv.extra_todo == 1 && wlv.extra_last != 0 {
+            self.cell_char = if wlv.extra_todo == 1 && wlv.extra_last != ScreenChar::EMPTY {
                 wlv.extra_last
             } else {
                 wlv.extra_fill
@@ -56,7 +58,7 @@ impl Cells {
             wlv.extra_todo -= 1;
         } else {
             (self.char_len, self.cell_char, self.char_code) = cluster_at(wlv.extra.rest());
-            if self.cell_char >= 0x80 {
+            if self.cell_char.as_ascii().is_none() {
                 self.compose_wide = composed_wide(wlv.extra.rest(), self.char_code);
             }
             // `char_len` is 0 at the end-of-line NUL.
@@ -70,7 +72,7 @@ impl Cells {
                 // itself starts the next row.
                 self.char_code = ::core::ffi::c_int::from(b'>');
                 self.char_len = 1;
-                self.cell_char = schar_from_ascii(b'>');
+                self.cell_char = ScreenChar::ascii(b'>');
                 self.overflow_attr = win_hl_attr(window, HLF_AT);
                 if wlv.cursorline_attr != 0 {
                     self.overflow_attr = if wlv.line_attr_lowprio != 0 {
@@ -93,9 +95,9 @@ impl Cells {
                     self.extra_attr_next = Some(wlv.extra_attr);
                 }
                 wlv.extra_todo = 1;
-                wlv.extra_fill = schar_from_ascii(MB_FILLER_CHAR);
-                wlv.extra_last = 0;
-                self.cell_char = schar_from_ascii(b' ');
+                wlv.extra_fill = ScreenChar::ascii(MB_FILLER_CHAR);
+                wlv.extra_last = ScreenChar::EMPTY;
+                self.cell_char = ScreenChar::ascii(b' ');
                 self.char_code = ::core::ffi::c_int::from(b' ');
                 self.char_len = 1;
                 wlv.n_attr += 1;
@@ -129,9 +131,11 @@ impl Cells {
             wlv.extra_is_virt_text = false;
         } else {
             // A `<` filler interrupted a longer run; resume it.
-            debug_assert!(wlv.extra_fill != 0 || wlv.extra_last != 0);
-            wlv.extra_fill = 0;
-            wlv.extra_last = 0;
+            debug_assert!(
+                wlv.extra_fill != ScreenChar::EMPTY || wlv.extra_last != ScreenChar::EMPTY
+            );
+            wlv.extra_fill = ScreenChar::EMPTY;
+            wlv.extra_last = ScreenChar::EMPTY;
             wlv.extra_todo = self.extra_todo_next;
             self.extra_todo_next = 0;
             // `extra_attr` applies at this position; `extra_attr_next`
@@ -160,7 +164,7 @@ impl Cells {
         }
 
         (self.char_len, self.cell_char, self.char_code) = cluster_at(self.rest());
-        if self.cell_char >= 0x80 {
+        if self.cell_char.as_ascii().is_none() {
             self.compose_wide = composed_wide(self.rest(), self.char_code);
         }
         // The character as read, whatever it is drawn as.
@@ -190,11 +194,11 @@ impl Cells {
             let first = c_cluster_len(text);
             wlv.extra.set(text);
             wlv.extra.advance(first);
-            self.cell_char = schar_from_char(Codepoint::new(self.char_code));
+            self.cell_char = ScreenChar::from_char(Codepoint::new(self.char_code));
             self.compose_wide = false;
             wlv.extra_todo = ::core::ffi::c_int::try_from(len - first).unwrap_or(0);
-            wlv.extra_fill = 0;
-            wlv.extra_last = 0;
+            wlv.extra_fill = ScreenChar::EMPTY;
+            wlv.extra_last = ScreenChar::EMPTY;
             if self.area_attr == 0 && self.search_attr == 0 {
                 wlv.n_attr = wlv.extra_todo + 1;
                 wlv.extra_attr = win_hl_attr(window, HLF_8);
@@ -207,14 +211,17 @@ impl Cells {
 
         // Extmark-conceal shows a replacement, or nothing (NUL).
         let disp_char = self.display_char(window);
-        if wlv.col >= self.view_width - 1 && disp_char != 0 && schar_cells(disp_char) == 2 {
+        if wlv.col >= self.view_width - 1
+            && disp_char != ScreenChar::EMPTY
+            && schar_cells(disp_char) == 2
+        {
             // A double-width character with one column left: show a `>`
             // and put the pointer back, so the character is drawn at the
             // start of the next row.
             if self.cc.extconceal && mb_c == ::core::ffi::c_int::from(TAB) {
                 self.lc.tab_vcol = wlv.vcol.get();
             }
-            self.cell_char = schar_from_ascii(b'>');
+            self.cell_char = ScreenChar::ascii(b'>');
             self.char_code = ::core::ffi::c_int::from(b'>');
             self.char_len = 1;
             self.overflow_attr = win_hl_attr(window, HLF_AT);
@@ -232,9 +239,9 @@ impl Cells {
             // shows a `<`. Not for unprintable characters, which took the
             // branch above.
             wlv.extra_todo = 1;
-            wlv.extra_fill = schar_from_ascii(MB_FILLER_CHAR);
-            wlv.extra_last = 0;
-            self.cell_char = schar_from_ascii(b' ');
+            wlv.extra_fill = ScreenChar::ascii(MB_FILLER_CHAR);
+            wlv.extra_last = ScreenChar::EMPTY;
+            self.cell_char = ScreenChar::ascii(b' ');
             self.char_code = ::core::ffi::c_int::from(b' ');
             self.char_len = 1;
             if self.area_attr == 0 && self.search_attr == 0 {
@@ -370,7 +377,7 @@ impl Cells {
 
         // No concealing past the end of the line: it would interfere with
         // the line highlighting.
-        self.syntax_flags = if self.cell_char == 0 {
+        self.syntax_flags = if self.cell_char == ScreenChar::EMPTY {
             SynFlags::NONE
         } else {
             self.syntax_seqnr = cell.seqnr;
@@ -402,7 +409,10 @@ impl Cells {
         // No capital column at the end of the line, or when only white
         // space follows.
         let rest = self.line.text().get(prev_at..).unwrap_or_default();
-        if self.cell_char == 0 || rest.iter().all(|&c| c == b' ' || c == b'\t') || !can_spell {
+        if self.cell_char == ScreenChar::EMPTY
+            || rest.iter().all(|&c| c == b' ' || c == b'\t')
+            || !can_spell
+        {
             return;
         }
 
@@ -483,7 +493,7 @@ impl Cells {
         }
         let lbr_char = if !self.cc.extconceal {
             mb_c
-        } else if self.cc.disp_char == 0 {
+        } else if self.cc.disp_char == ScreenChar::EMPTY {
             0
         } else {
             schar_get_first_codepoint(self.cc.disp_char)
@@ -548,15 +558,18 @@ impl Cells {
             let at = wlv.vcol + wlv.extconceal_off;
             wlv.extra_todo = window.w_buffer().tab_padding(at) - 1;
         }
-        wlv.extra_fill = schar_from_ascii(if mb_off > 0 { MB_FILLER_CHAR } else { b' ' });
-        wlv.extra_last = 0;
+        wlv.extra_fill = ScreenChar::ascii(if mb_off > 0 { MB_FILLER_CHAR } else { b' ' });
+        wlv.extra_last = ScreenChar::EMPTY;
         if mb_c < 128 && ascii_iswhite(mb_c) {
             if mb_c == tab {
                 // See "Tab alignment" in `unprintable`.
                 wlv.fix_for_boguscols();
                 if !self.cc.extconceal && window.wo_list() == 0 {
                     wlv.tab_absorb_extconceal();
-                } else if !self.cc.extconceal && window.lcs_tab1() != 0 && wlv.extconceal_off > 0 {
+                } else if !self.cc.extconceal
+                    && window.lcs_tab1() != ScreenChar::EMPTY
+                    && wlv.extconceal_off > 0
+                {
                     // The 'list' Tab is drawn over the hidden cells, and
                     // absorbs them at "Tab alignment".
                     wlv.extra_todo += wlv.extconceal_off;
@@ -564,7 +577,7 @@ impl Cells {
             }
             if window.wo_list() == 0 {
                 self.char_code = ::core::ffi::c_int::from(b' ');
-                self.cell_char = schar_from_ascii(b' ');
+                self.cell_char = ScreenChar::ascii(b' ');
             }
         }
     }
@@ -589,10 +602,11 @@ impl Cells {
         if window.wo_list() != 0
             && ((((self.char_code == 160 && self.char_len == 2)
                 || (self.char_code == 0x202f && self.char_len == 3))
-                && lcs.nbsp != 0)
+                && lcs.nbsp != ScreenChar::EMPTY)
                 || (self.char_code == ::core::ffi::c_int::from(b' ')
                     && self.char_len == 1
-                    && (lcs.space != 0 || (self.in_multispace && lcs.multispace.is_some()))
+                    && (lcs.space != ScreenChar::EMPTY
+                        || (self.in_multispace && lcs.multispace.is_some()))
                     && at >= self.leadcol.get() as isize
                     && at <= self.trailcol.get() as isize))
         {
@@ -629,13 +643,13 @@ impl Cells {
             {
                 self.cell_char = cycle_run(run, &mut self.multispace_pos);
                 self.compose_wide = false;
-            } else if at > self.trailcol.get() as isize && lcs.trail != 0 {
+            } else if at > self.trailcol.get() as isize && lcs.trail != ScreenChar::EMPTY {
                 self.cell_char = lcs.trail;
                 self.compose_wide = false;
-            } else if at < self.leadcol.get() as isize && lcs.lead != 0 {
+            } else if at < self.leadcol.get() as isize && lcs.lead != ScreenChar::EMPTY {
                 self.cell_char = lcs.lead;
                 self.compose_wide = false;
-            } else if self.leadcol != ColNr::ZERO && lcs.space != 0 {
+            } else if self.leadcol != ColNr::ZERO && lcs.space != ScreenChar::EMPTY {
                 self.cell_char = lcs.space;
                 self.compose_wide = false;
             }
@@ -671,7 +685,7 @@ fn cluster_at(rest: &[u8]) -> (::core::ffi::c_int, ScreenChar, ::core::ffi::c_in
         && b.wrapping_sub(1) < 0x7f
         && next < 0x80
     {
-        return (1, schar_from_ascii(b), ::core::ffi::c_int::from(b));
+        return (1, ScreenChar::ascii(b), ::core::ffi::c_int::from(b));
     }
     let (len, cell, first) = c_cluster_cell(rest);
     (

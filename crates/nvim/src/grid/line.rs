@@ -174,7 +174,7 @@ pub fn grid_line_getchar(mut col: c_int) -> (ScreenChar, Option<c_int>) {
     if col >= maxcol {
         // NUL is a very special value (right half of a double-width
         // cell); a space is True Neutral.
-        return (schar_from_ascii(b' '), None);
+        return (ScreenChar::ascii(b' '), None);
     }
     col += coloff;
     let grid = grid.expect("a batch is in progress");
@@ -222,7 +222,7 @@ pub fn grid_line_puts(col: c_int, text: &[u8], attr: c_int) -> c_int {
                 if first < 0x80 && rest.get(1).is_none_or(|&next| next < 0x80) {
                     // ASCII with nothing after it that could compose onto
                     // it: the glyph is the byte, one cell wide.
-                    (schar_from_ascii(first), 1, 1)
+                    (ScreenChar::ascii(first), 1, 1)
                 } else {
                     cluster_glyph(rest)
                 };
@@ -230,21 +230,25 @@ pub fn grid_line_puts(col: c_int, text: &[u8], attr: c_int) -> c_int {
             if col + mbyte_cells > max_col {
                 // Only one cell left but the character needs two: show a '>'
                 // in the last column rather than wrap.
-                schar = schar_from_ascii(b'>');
+                schar = ScreenChar::ascii(b'>');
                 mbyte_cells = 1;
             }
 
             // At the start of the text, overwriting the right half of a
             // two-cell character already in this batch truncates it to '>'.
-            if at == 0 && col > written_first && col < written_last && chars[as_index(col)] == 0 {
-                chars[as_index(col - 1)] = schar_from_ascii(b'>');
+            if at == 0
+                && col > written_first
+                && col < written_last
+                && chars[as_index(col)] == ScreenChar::EMPTY
+            {
+                chars[as_index(col - 1)] = ScreenChar::ascii(b'>');
             }
 
             chars[as_index(col)] = schar;
             attrs[as_index(col)] = attr;
             vcols[as_index(col)] = ColNr::NONE;
             if mbyte_cells == 2 {
-                chars[as_index(col + 1)] = 0;
+                chars[as_index(col + 1)] = ScreenChar::EMPTY;
                 attrs[as_index(col + 1)] = attr;
                 vcols[as_index(col + 1)] = ColNr::NONE;
             }
@@ -273,8 +277,8 @@ fn cluster_glyph(rest: &[u8]) -> (ScreenChar, c_int, usize) {
     let char_bytes = &rest[..blen];
     let (schar, _firstc) = c_cluster_schar(char_bytes);
     let cells = c_cells_at(char_bytes);
-    if cells > 2 || schar == 0 {
-        (schar_from_char(Codepoint::new(0xfffd)), 1, blen)
+    if cells > 2 || schar == ScreenChar::EMPTY {
+        (ScreenChar::from_char(Codepoint::new(0xfffd)), 1, blen)
     } else {
         (schar, cells, blen)
     }
@@ -450,7 +454,9 @@ fn grid_char_needs_redraw(
     cols > 0
         && ((chars[at] != on_grid.chars[at]
             || attrs[at] != on_grid.attrs[at]
-            || (cols > 1 && chars[at + 1] == 0 && chars[at + 1] != on_grid.chars[at + 1]))
+            || (cols > 1
+                && chars[at + 1] == ScreenChar::EMPTY
+                && chars[at + 1] != on_grid.chars[at + 1]))
             || force)
 }
 
@@ -497,14 +503,16 @@ impl ScreenGrid {
         if copied.clear_next {
             // Clear the second half of a double-width character whose left
             // half was overwritten with a single-width one.
-            on_grid.chars[as_index(copied.col)] = schar_from_ascii(b' ');
+            on_grid.chars[as_index(copied.col)] = ScreenChar::ascii(b' ');
             end_dirty += 1;
         }
 
         // Clearing the left half of a double-width char clears the right
         // too.
         let mut clear_width = put.clear_width;
-        if as_index(clear_width) < put.width && on_grid.chars[as_index(clear_width)] == 0 {
+        if as_index(clear_width) < put.width
+            && on_grid.chars[as_index(clear_width)] == ScreenChar::EMPTY
+        {
             clear_width += 1;
         }
 
@@ -561,7 +569,7 @@ fn copy_changed_cells(
 
     while col < endcol {
         // 1 for a normal char, 2 when it occupies two display cells.
-        let char_cells = if col + 1 < endcol && chars[as_index(col + 1)] == 0 {
+        let char_cells = if col + 1 < endcol && chars[as_index(col + 1)] == ScreenChar::EMPTY {
             2
         } else {
             1
@@ -587,7 +595,7 @@ fn copy_changed_cells(
             // over the left half of an existing one.
             if col + char_cells == endcol
                 && off + as_index(char_cells) < on_grid.chars.len()
-                && on_grid.chars[off + as_index(char_cells)] == 0
+                && on_grid.chars[off + as_index(char_cells)] == ScreenChar::EMPTY
             {
                 clear_next = true;
             }
@@ -658,11 +666,11 @@ fn clear_rest_of_line(
     let nodelta = RDB_FLAGS.get() & OPT_RDB_FLAG_NODELTA != 0;
     while col < clear_width {
         let off = as_index(col);
-        if on_grid.chars[off] != schar_from_ascii(b' ')
+        if on_grid.chars[off] != ScreenChar::ascii(b' ')
             || on_grid.attrs[off] != clear_attr
             || nodelta
         {
-            on_grid.chars[off] = schar_from_ascii(b' ');
+            on_grid.chars[off] = ScreenChar::ascii(b' ');
             on_grid.attrs[off] = clear_attr;
             if start == -1 {
                 start = col;
@@ -736,7 +744,7 @@ pub fn grid_put_linebuf(
 
     // At the start of the text, overwriting the right half of a two-cell
     // character already on the grid truncates it into a '>'.
-    let truncated = (col > 0 && grid.char_at(off_to + as_index(col)) == 0)
+    let truncated = (col > 0 && grid.char_at(off_to + as_index(col)) == ScreenChar::EMPTY)
         .then(|| (as_index(col - 1), grid.attr_at(off_to + as_index(col) - 1)));
     if truncated.is_some() {
         col -= 1;
@@ -755,7 +763,7 @@ pub fn grid_put_linebuf(
     // calls below draw, and drawing re-enters the line code.
     let (copied, mut end_dirty, cleared) = with_linebuf(|line| {
         if let Some((at, attr)) = truncated {
-            line.chars_mut()[at] = schar_from_ascii(b'>');
+            line.chars_mut()[at] = ScreenChar::ascii(b'>');
             line.attrs_mut()[at] = attr;
         }
 

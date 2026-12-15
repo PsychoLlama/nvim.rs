@@ -549,7 +549,7 @@ fn pum_draw_row(style: &RowStyle, items: &[PumItem], i: c_int, grid_row: c_int) 
             grid_line_fill(
                 style.col_off - basic_width - n + 1,
                 row.grid_col + 1,
-                schar_from_ascii(b' '),
+                ScreenChar::ascii(b' '),
                 row.orig_attr,
             );
             row.grid_col = style.col_off - basic_width - n;
@@ -557,7 +557,7 @@ fn pum_draw_row(style: &RowStyle, items: &[PumItem], i: c_int, grid_row: c_int) 
             grid_line_fill(
                 row.grid_col,
                 style.col_off + basic_width + n,
-                schar_from_ascii(b' '),
+                ScreenChar::ascii(b' '),
                 row.orig_attr,
             );
             row.grid_col = style.col_off + basic_width + n;
@@ -574,36 +574,36 @@ fn pum_draw_row(style: &RowStyle, items: &[PumItem], i: c_int, grid_row: c_int) 
         grid_line_fill(
             lcol,
             row.grid_col + 1,
-            schar_from_ascii(b' '),
+            ScreenChar::ascii(b' '),
             row.orig_attr,
         );
         if row.need_trunc {
             with_linebuf(|line| {
-                line.chars_mut()[cell_index(lcol)] = if style.fcs_trunc != 0 {
+                line.chars_mut()[cell_index(lcol)] = if style.fcs_trunc != ScreenChar::EMPTY {
                     style.fcs_trunc
                 } else {
-                    schar_from_ascii(b'<')
+                    ScreenChar::ascii(b'<')
                 };
                 line.attrs_mut()[cell_index(lcol)] = trunc_attr as ScreenAttr;
                 // The marker may have replaced the left half of a wide
                 // character; give the orphaned right half a space.
-                if PUM_WIDTH.get() > 1 && line.chars()[cell_index(lcol) + 1] == 0 {
-                    line.chars_mut()[cell_index(lcol) + 1] = schar_from_ascii(b' ');
+                if PUM_WIDTH.get() > 1 && line.chars()[cell_index(lcol) + 1] == ScreenChar::EMPTY {
+                    line.chars_mut()[cell_index(lcol) + 1] = ScreenChar::ascii(b' ');
                 }
             });
         }
     } else {
         let rcol = style.col_off + PUM_WIDTH.get();
-        grid_line_fill(row.grid_col, rcol, schar_from_ascii(b' '), row.orig_attr);
+        grid_line_fill(row.grid_col, rcol, ScreenChar::ascii(b' '), row.orig_attr);
         if row.need_trunc {
             with_linebuf(|line| {
-                if PUM_WIDTH.get() > 1 && line.chars()[cell_index(rcol - 1)] == 0 {
-                    line.chars_mut()[cell_index(rcol - 2)] = schar_from_ascii(b' ');
+                if PUM_WIDTH.get() > 1 && line.chars()[cell_index(rcol - 1)] == ScreenChar::EMPTY {
+                    line.chars_mut()[cell_index(rcol - 2)] = ScreenChar::ascii(b' ');
                 }
-                line.chars_mut()[cell_index(rcol - 1)] = if style.fcs_trunc != 0 {
+                line.chars_mut()[cell_index(rcol - 1)] = if style.fcs_trunc != ScreenChar::EMPTY {
                     style.fcs_trunc
                 } else {
-                    schar_from_ascii(b'>')
+                    ScreenChar::ascii(b'>')
                 };
                 line.attrs_mut()[cell_index(rcol - 1)] = trunc_attr as ScreenAttr;
             });
@@ -619,9 +619,9 @@ fn pum_draw_row(style: &RowStyle, items: &[PumItem], i: c_int, grid_row: c_int) 
                 PUM_WIDTH.get()
             };
         let (sc, attr) = match (thumb, style.border_scroll) {
-            (true, _) => (schar_from_ascii(b' '), style.attr_thumb),
+            (true, _) => (ScreenChar::ascii(b' '), style.attr_thumb),
             (false, Some(border)) => border,
-            (false, None) => (schar_from_ascii(b' '), style.attr_scroll),
+            (false, None) => (ScreenChar::ascii(b' '), style.attr_scroll),
         };
         grid_line_put_schar(scrollbar_col, sc, attr);
     }

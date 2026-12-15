@@ -152,14 +152,14 @@ pub(crate) fn edit_putchar(c: Codepoint, highlight: bool) {
     grid_line_start(win.w_grid(), PC_ROW.get());
     if win.wo_rl() != 0 {
         PC_COL.set(win.w_view_width() - 1 - win.w_wcol());
-        if grid_line_getchar(PC_COL.get()).0 == 0 {
-            grid_line_put_schar(PC_COL.get() - 1, ' ' as ScreenChar, attr);
+        if grid_line_getchar(PC_COL.get()).0 == ScreenChar::EMPTY {
+            grid_line_put_schar(PC_COL.get() - 1, ScreenChar::ascii(b' '), attr);
             win.set_w_wcol(win.w_wcol() - 1);
             PC_STATUS.set(PutChar::Right);
         }
     } else {
         PC_COL.set(win.w_wcol());
-        if grid_line_getchar(PC_COL.get() + 1).0 == 0 {
+        if grid_line_getchar(PC_COL.get() + 1).0 == ScreenChar::EMPTY {
             // pc_col is the left half of a double-width character.
             PC_STATUS.set(PutChar::Left);
         }

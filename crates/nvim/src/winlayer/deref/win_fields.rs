@@ -5,6 +5,7 @@
 // Unsafe perimeter: the `winlayer/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
+use crate::types::ScreenChar;
 use core::ffi::{c_int, c_uint};
 
 use crate::arglist::ArgListId;

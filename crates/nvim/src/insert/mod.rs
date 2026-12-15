@@ -274,7 +274,7 @@ state_record! {
     /// removal in the middle, and nothing outside [`replace`] may touch it.
     REPLACE_STACK: Vec<u8> = Vec::new();
     PC_STATUS: PutChar = PutChar::Unset;
-    PC_SCHAR: ScreenChar = 0;
+    PC_SCHAR: ScreenChar = ScreenChar::EMPTY;
     PC_ATTR: ::core::ffi::c_int = 0;
     PC_ROW: ::core::ffi::c_int = 0;
     PC_COL: ::core::ffi::c_int = 0;

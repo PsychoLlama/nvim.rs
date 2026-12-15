@@ -70,7 +70,7 @@ use crate::plines::{
     disp_vcol2vcol, getvvcol_disp, line_has_extconceal, linetabsize_disp_eol, plines_m_win,
     plines_win, plines_win_nofill, win_get_fill, win_may_fill,
 };
-use crate::types::{ColNr, LineNr, WLine};
+use crate::types::{ColNr, LineNr, ScreenChar, WLine};
 use crate::window::win_fdccol_count;
 use crate::winfloat::win_check_anchored_floats;
 
@@ -471,7 +471,7 @@ impl Win {
         arith::marker_overlap(
             extra2,
             self.has_showbreak(),
-            self.wo_list() != 0 && self.read().w_p_lcs_chars.prec != 0,
+            self.wo_list() != 0 && self.read().w_p_lcs_chars.prec != ScreenChar::EMPTY,
         )
     }
 

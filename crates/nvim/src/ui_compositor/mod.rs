@@ -34,7 +34,7 @@ use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 
 use crate::global_cell::GlobalCell;
-use crate::grid::{GridRef, default_grid_ref, schar_from_ascii, schar_from_buf};
+use crate::grid::{GridRef, default_grid_ref, schar_from_buf};
 use crate::highlight::hl_blend_attrs;
 use crate::highlight::namespace::hl_attr;
 use crate::highlight_group::{HLF_MSGSEP, syn_check_group, syn_id2attr};
@@ -102,7 +102,7 @@ static MSG_WAS_SCROLLED: GlobalCell<bool> = GlobalCell::new(false);
 /// The `'msgsep'` row drawn just above the message grid, and its fill
 /// character. `-1` means there is none.
 static MSG_SEP_ROW: GlobalCell<c_int> = GlobalCell::new(-1);
-static MSG_SEP_CHAR: GlobalCell<ScreenChar> = GlobalCell::new(schar_from_ascii(b' '));
+static MSG_SEP_CHAR: GlobalCell<ScreenChar> = GlobalCell::new(ScreenChar::ascii(b' '));
 
 /// Highlight ids for the `'redrawdebug'` overlays: a forwarded line, the
 /// cleared tail, a composed line, and a recomposed area.
@@ -519,10 +519,10 @@ fn compose_into(
                 line[at..at + n].copy_from_slice(chars);
                 attrbuf[at..at + n].copy_from_slice(attrs);
             });
-            if grid.comp_col() + grid.cols() > until && grid.char_at(off + n) == 0 {
+            if grid.comp_col() + grid.cols() > until && grid.char_at(off + n) == ScreenChar::EMPTY {
                 // The run ends on the left half of a double-width character;
                 // show a space instead.
-                line[at + n - 1] = schar_from_ascii(b' ');
+                line[at + n - 1] = ScreenChar::ascii(b' ');
                 if at == 0 && n == 1 {
                     skipstart = 0;
                 }
@@ -544,12 +544,12 @@ fn compose_into(
 
         // Tricky: an overlap that cut a double-width character in half must
         // show a space for the visible half.
-        if line[at] == 0 {
-            line[at] = schar_from_ascii(b' ');
+        if line[at] == ScreenChar::EMPTY {
+            line[at] = ScreenChar::ascii(b' ');
             if Integer::from(col) == endcol - 1 {
                 skipend = 0;
             }
-        } else if at == 0 && n > 1 && line[1] == 0 {
+        } else if at == 0 && n > 1 && line[1] == ScreenChar::EMPTY {
             skipstart = 0;
         }
 
@@ -557,7 +557,7 @@ fn compose_into(
     }
     // A zero-width range leaves both skips at 0 either way, so nothing the
     // upstream read one cell before the buffer could have changed.
-    if width > 0 && line[width - 1] == 0 {
+    if width > 0 && line[width - 1] == ScreenChar::EMPTY {
         skipend = 0;
     }
 
@@ -850,7 +850,7 @@ pub fn ui_comp_grid_resize(grid: Integer, width: Integer, height: Integer) {
         let new_bufsize = as_index(number_as_int(width));
         BUFS.with_mut(|bufs| {
             if bufs.chars.len() != new_bufsize {
-                bufs.chars = vec![0; new_bufsize];
+                bufs.chars = vec![ScreenChar::EMPTY; new_bufsize];
                 bufs.attrs = vec![0; new_bufsize];
             }
         });

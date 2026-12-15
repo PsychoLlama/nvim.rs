@@ -1,0 +1,32 @@
+[package]
+name = "nvim-cells"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Text in screen cells: the glyph a cell holds, and how many cells text takes"
+license = "Apache-2.0"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "cells"
+
+[dependencies]
+# The index of the glyph table.
+nvim-denseset = { path = "../denseset" }
+# Codepoints, clusters and Unicode's own answer about widths.
+nvim-unicode = { path = "../unicode" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

@@ -74,7 +74,7 @@ pub(crate) fn plines_win_nofold(window: Win, lnum: LineNr) -> c_int {
     drop(s);
 
     // In 'list' mode the trailing '$' may take one more column.
-    if window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != 0 {
+    if window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY {
         col += 1;
     }
 

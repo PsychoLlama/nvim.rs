@@ -40,7 +40,6 @@ use core::ffi::{CStr, c_int, c_uint};
 use crate::charset::{char2cells, hexhex_at};
 use crate::cmdexpand::defs::Expand;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_all_later};
-use crate::grid::schar_from_char;
 use crate::mbyte::c_cluster_schar;
 use crate::message::{E_INVARG, E_LEADTAB_REQUIRES_TAB};
 use crate::narrow::number_as_int;
@@ -246,15 +245,15 @@ fn take_encoded_char(bytes: &[u8], at: &mut usize) -> ScreenChar {
             *at += 2;
             let digits = hexhex_at(bytes.get(*at..).unwrap_or_default());
             if digits < 0 {
-                return 0;
+                return ScreenChar::EMPTY;
             }
             num = num * 256 + int64_t::from(digits);
         }
         *at += 2;
         return if char2cells(Codepoint::new(number_as_int(num))) > 1 {
-            0
+            ScreenChar::EMPTY
         } else {
-            schar_from_char(Codepoint::new(number_as_int(num)))
+            ScreenChar::from_char(Codepoint::new(number_as_int(num)))
         };
     }
 
@@ -263,7 +262,7 @@ fn take_encoded_char(bytes: &[u8], at: &mut usize) -> ScreenChar {
     *at += cluster.len;
     // An invalid UTF-8 byte, an unprintable one, or a double-width cluster.
     if cluster.cells > 1 {
-        0
+        ScreenChar::EMPTY
     } else {
         c_cluster_schar(rest).0
     }
@@ -368,10 +367,10 @@ fn parse_chars(bytes: &[u8], listchars: bool, apply: bool) -> Result<Option<Char
         if round > 0 {
             install_defaults(&mut chars, tab);
             if listchars {
-                chars.list.tab1 = 0;
-                chars.list.tab3 = 0;
-                chars.list.leadtab1 = 0;
-                chars.list.leadtab3 = 0;
+                chars.list.tab1 = ScreenChar::EMPTY;
+                chars.list.tab3 = ScreenChar::EMPTY;
+                chars.list.leadtab1 = ScreenChar::EMPTY;
+                chars.list.leadtab3 = ScreenChar::EMPTY;
                 chars.list.multispace = new_run(multispace_len);
                 chars.list.leadmultispace = new_run(lead_multispace_len);
             }
@@ -403,7 +402,7 @@ fn parse_chars(bytes: &[u8], listchars: bool, apply: bool) -> Result<Option<Char
                         *last = Some(p);
                         *len = 0;
                         while !at_field_end(bytes, s) {
-                            if take_encoded_char(bytes, &mut s) == 0 {
+                            if take_encoded_char(bytes, &mut s) == ScreenChar::EMPTY {
                                 return Err(width_err(field.name));
                             }
                             *len += 1;
@@ -440,23 +439,23 @@ fn parse_chars(bytes: &[u8], listchars: bool, apply: bool) -> Result<Option<Char
                         return Err(count_err(field.name));
                     }
                     let c1 = take_encoded_char(bytes, &mut s);
-                    if c1 == 0 {
+                    if c1 == ScreenChar::EMPTY {
                         return Err(width_err(field.name));
                     }
-                    let mut c2: ScreenChar = 0;
-                    let mut c3: ScreenChar = 0;
+                    let mut c2: ScreenChar = ScreenChar::EMPTY;
+                    let mut c3: ScreenChar = ScreenChar::EMPTY;
                     if matches!(field.shape, Shape::Tab | Shape::LeadTab) {
                         if at_end(bytes, s) {
                             return Err(count_err(field.name));
                         }
                         c2 = take_encoded_char(bytes, &mut s);
-                        if c2 == 0 {
+                        if c2 == ScreenChar::EMPTY {
                             return Err(width_err(field.name));
                         }
                         // The third character is optional.
                         if !at_field_end(bytes, s) {
                             c3 = take_encoded_char(bytes, &mut s);
-                            if c3 == 0 {
+                            if c3 == ScreenChar::EMPTY {
                                 return Err(width_err(field.name));
                             }
                         }
@@ -540,7 +539,9 @@ fn install_defaults(chars: &mut Chars, tab: &[Field]) {
         let text = if narrow { field.def } else { field.fallback };
         chars.store(
             slot,
-            text.map_or(0, |c| schar_from_char(Codepoint::new(codepoint(c)))),
+            text.map_or(ScreenChar::EMPTY, |c| {
+                ScreenChar::from_char(Codepoint::new(codepoint(c)))
+            }),
         );
     }
 }
@@ -560,7 +561,7 @@ impl LcsChars {
 /// The run of characters a "multispace:" field fills, `len` of them. A
 /// zero-length run is no run at all.
 fn new_run(len: usize) -> Option<Box<[ScreenChar]>> {
-    (len > 0).then(|| vec![0; len].into_boxed_slice())
+    (len > 0).then(|| vec![ScreenChar::EMPTY; len].into_boxed_slice())
 }
 
 /// Set the global 'fillchars' or 'listchars', and re-derive every window's

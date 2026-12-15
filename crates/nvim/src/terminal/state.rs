@@ -325,6 +325,6 @@ impl Glyphs for EditorGlyphs {
         usize::try_from(c_partial_cells_in(bytes, 0, bytes.len())).unwrap_or(0)
     }
     fn intern(&self, bytes: &[u8]) -> Glyph {
-        schar_from_buf(bytes)
+        schar_from_buf(bytes).to_bits()
     }
 }

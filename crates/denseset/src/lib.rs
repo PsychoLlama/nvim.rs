@@ -1,23 +1,24 @@
 #![forbid(unsafe_code)]
 
-//! What is left of the khash-derived open-addressing tables the editor used
-//! to keep everything in: a [`DenseSet`], a [`DenseMap`] over one, and the
-//! [`ProbeTable`] the glyph cache shares.
+//! A set that numbers its keys: [`DenseSet`] hands each key the position it
+//! was inserted at, its *dense index*, and that never changes while the set
+//! lives.
 //!
-//! Three callers remain, and none of them wants a `HashMap`, because each
-//! reads the *dense index* — the position of a key in insertion order:
+//! ```
+//! use denseset::DenseSet;
 //!
-//! - `tui/attrs.rs`' URL set, whose dense index is the OSC 8 id written to
-//!   the terminal;
-//! - `grid/schar.rs`' glyph cache, whose keys are a packed run of
-//!   NUL-terminated strings and whose "dense index" is therefore a byte
-//!   offset — it keeps its own keys and shares only the [`ProbeTable`]
-//!   (`map_glyph_cache.rs`);
-//! - `marktree/splice.rs`' damage map, walked in insertion order.
+//! let mut urls = DenseSet::<Vec<u8>>::new();
+//! assert_eq!(urls.insert_with(b"a".as_slice(), <[u8]>::to_vec), (0, true));
+//! assert_eq!(urls.insert_with(b"b".as_slice(), <[u8]>::to_vec), (1, true));
+//! assert_eq!(urls.insert_with(b"a".as_slice(), <[u8]>::to_vec), (0, false));
+//! assert_eq!(urls.keys()[1], b"b");
+//! ```
 //!
-//! Everything else the editor keeps is an `IdMap`, an `IdSet` or a
-//! `SlotTable` (see [`crate::registry`]). Nothing deletes from the three, so
-//! khash's swap-remove half is gone with them.
+//! [`ProbeTable`] is the index behind it, for an owner that keeps its keys
+//! some other way: a glyph table packs them into one run of bytes, and its
+//! "dense index" is a byte offset.
+//!
+//! Nothing is ever deleted, so khash's swap-remove half is not here.
 //!
 //! Derived, via upstream's `map.c`, from klib's `khash.h`, Copyright (c)
 //! 2008, 2009, 2011 Attractive Chaos, under the MIT license; the notice is
@@ -140,65 +141,6 @@ impl<K: MapKey + Eq> DenseSet<K> {
     }
 }
 
-/// A [`DenseSet`] with a value beside each key, by the same dense index.
-#[derive(Clone, Debug, Default)]
-pub struct DenseMap<K, V> {
-    set: DenseSet<K>,
-    values: Vec<V>,
-}
-
-impl<K, V> DenseMap<K, V> {
-    /// Nothing in it and nothing allocated.
-    pub const fn new() -> Self {
-        DenseMap {
-            set: DenseSet::new(),
-            values: Vec::new(),
-        }
-    }
-
-    /// The keys, by dense index.
-    pub fn keys(&self) -> &[K] {
-        self.set.keys()
-    }
-
-    /// The values, by dense index.
-    pub fn values(&self) -> &[V] {
-        &self.values
-    }
-
-    /// Every entry, in insertion order.
-    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
-        self.set.keys().iter().zip(&self.values)
-    }
-
-    /// How many entries the map holds.
-    pub fn len(&self) -> usize {
-        self.values.len()
-    }
-
-    /// Whether the map holds no entry.
-    pub fn is_empty(&self) -> bool {
-        self.values.is_empty()
-    }
-}
-
-impl<K: MapKey + Eq, V> DenseMap<K, V> {
-    /// The value under `key`, if it is in the map.
-    pub fn get(&self, key: &K) -> Option<&V> {
-        self.set.get(key).map(|k| &self.values[k as usize])
-    }
-
-    /// The value under `key`, inserting `init` first when it is absent —
-    /// upstream's `map_put_ref`.
-    pub fn get_or_insert(&mut self, key: K, init: V) -> &mut V {
-        let (k, new) = self.set.insert(key);
-        if new {
-            self.values.push(init);
-        }
-        &mut self.values[k as usize]
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,20 +230,5 @@ mod tests {
             assert_eq!(set.get(&(u64::from(key) * 7 + 1)), Some(key));
         }
         assert_eq!(set.get(&0), None);
-    }
-
-    /// A map's fresh slot starts from the value handed in, and later
-    /// lookups answer the same slot.
-    #[test]
-    fn a_map_slot_starts_from_its_initial_value() {
-        let mut map = DenseMap::new();
-        *map.get_or_insert(5u64, 0) += 1;
-        *map.get_or_insert(9u64, 100) += 1;
-        *map.get_or_insert(5u64, 0) += 1;
-        assert_eq!(map.get(&5), Some(&2));
-        assert_eq!(map.get(&9), Some(&101));
-        assert_eq!(map.get(&7), None);
-        let entries: Vec<_> = map.iter().map(|(&k, &v)| (k, v)).collect();
-        assert_eq!(entries, [(5, 2), (9, 101)]);
     }
 }

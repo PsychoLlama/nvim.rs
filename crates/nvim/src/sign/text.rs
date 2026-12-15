@@ -81,16 +81,16 @@ pub(crate) fn init_sign_text(text: &[u8], cells: &mut [ScreenChar; 2]) -> Result
         }
         cells[used] = c_cluster_schar(rest).0;
         if width == 2 {
-            cells[used + 1] = 0;
+            cells[used + 1] = ScreenChar::EMPTY;
         }
         used += width;
         at += cluster.len;
     }
 
     if used < 1 {
-        cells[0] = 0;
+        cells[0] = ScreenChar::EMPTY;
     } else if used == 1 {
-        cells[1] = ScreenChar::from(b' ');
+        cells[1] = ScreenChar::ascii(b' ');
     }
     Ok(())
 }

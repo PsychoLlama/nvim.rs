@@ -2259,7 +2259,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/mapping/table.rs::MapAt": "value",
     "crates/nvim/src/mark/adjust.rs::LineShift": "value",
     "crates/nvim/src/mark/adjust.rs::ColShift": "value",
-    "crates/nvim/src/mbyte/cells.rs::CellWidthRange": "value",
+    "crates/cells/src/overrides.rs::Override": "value",
     "crates/unicode/src/text.rs::Prefix": "value",
     "crates/memfile/src/table.rs::BlockId": "value",
     "crates/memline/src/blocks.rs::PointerEntry": "value",

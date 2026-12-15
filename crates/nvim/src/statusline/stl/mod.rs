@@ -314,7 +314,7 @@ impl Env<'_> {
     /// Draw the fold column's `fdc` glyphs into `text`, answering the
     /// highlight id they draw in.
     pub(super) fn fold_glyphs(&self, fdc: c_int, text: &mut Vec<u8>) -> c_int {
-        let mut glyphs = [0 as ScreenChar; 9];
+        let mut glyphs = [ScreenChar::EMPTY; 9];
         // The line the fold item describes is `v:lnum`, not the cursor line.
         let lnum = number_as_lnum(vim_var(Vv::Lnum));
         let stc = self.stc();
@@ -354,7 +354,7 @@ impl Env<'_> {
         // cover.
         let stc = self.stc();
         let sattr = stc.signs[i];
-        if sattr.text[0] == 0 || vim_var(Vv::Virtnum) != 0 {
+        if sattr.text[0] == ScreenChar::EMPTY || vim_var(Vv::Virtnum) != 0 {
             text.extend_from_slice(b"  ");
             return None;
         }
@@ -366,7 +366,7 @@ impl Env<'_> {
     /// Whether the sign column is the number column and already has a sign
     /// in it, which is what makes `%l` draw the sign instead.
     pub(super) fn number_column_has_sign(&self) -> bool {
-        self.stc().signs[0].text[0] != 0
+        self.stc().signs[0].text[0] != ScreenChar::EMPTY
     }
 }
 
@@ -466,8 +466,8 @@ pub(super) struct Fill {
 impl Fill {
     /// Resolve `schar`, defaulting a zero to the blank upstream uses.
     fn of(schar: ScreenChar) -> Self {
-        let schar = if schar == 0 {
-            ScreenChar::from(b' ')
+        let schar = if schar == ScreenChar::EMPTY {
+            ScreenChar::ascii(b' ')
         } else {
             schar
         };
@@ -483,7 +483,7 @@ impl Fill {
 
     /// Whether it is the `-` that must not be put in front of a digit.
     pub(super) fn is_dash(&self) -> bool {
-        self.schar == ScreenChar::from(b'-')
+        self.schar == ScreenChar::ascii(b'-')
     }
 
     /// Write one at `at`, answering where the next byte goes.
@@ -615,7 +615,7 @@ impl Win {
         from: FmtSource,
         maxwidth: c_int,
     ) -> Vec<u8> {
-        self.build_stl_str_hl(room, fmt, from, 0, maxwidth, StlWants::NONE)
+        self.build_stl_str_hl(room, fmt, from, ScreenChar::EMPTY, maxwidth, StlWants::NONE)
             .text
     }
 

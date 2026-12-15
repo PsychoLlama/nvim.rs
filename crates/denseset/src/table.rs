@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
-//! The open-addressing index behind [`DenseSet`](super::DenseSet),
-//! [`DenseMap`](super::DenseMap) and the glyph cache.
+//! The open-addressing index behind [`DenseSet`](super::DenseSet), and
+//! behind any owner that keeps its own keys.
 //!
 //! [`ProbeTable`] is a table of `n_buckets` slots holding *one-based*
 //! indices into a dense keys array its owner keeps (`0` means empty,

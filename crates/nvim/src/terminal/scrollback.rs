@@ -22,7 +22,7 @@ use crate::mark::{MARK_ADJUST_TERM, mark_adjust_buf};
 use crate::memline::{ml_append_buf_terminated, ml_delete_buf};
 use crate::narrow::{as_index, count_as_int, len_as_int};
 use crate::option::SB_MAX;
-use crate::types::{LineNr, OptInt};
+use crate::types::{LineNr, OptInt, ScreenChar};
 use crate::winlayer::Buf;
 use core::ffi::c_int;
 
@@ -165,7 +165,7 @@ fn render_row(
         if cell.glyph != 0 {
             // The bytes past the glyph are overwritten by the next cell or
             // lie past the terminator.
-            at += schar_put_scratch(text, at, cell.glyph);
+            at += schar_put_scratch(text, at, ScreenChar::from_bits(cell.glyph));
             line_len = at;
         } else {
             // Written but not counted, so that trailing blanks are dropped
@@ -313,12 +313,11 @@ pub(crate) fn refresh_scrollback(term: Term, buffer: Buf) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::schar_from_ascii;
     use crate::terminal::state::Scrollback;
 
     fn cell(c: u8) -> vterm::Cell {
         vterm::Cell {
-            glyph: schar_from_ascii(c),
+            glyph: u32::from(c),
             ..blank_cell()
         }
     }
@@ -373,12 +372,12 @@ mod tests {
         let mut screen_row = row("zz");
         let mut old_height = 10;
         assert!(sb.pop(&mut screen_row, &mut old_height));
-        assert_eq!(screen_row[0].glyph, schar_from_ascii(b'b'));
+        assert_eq!(screen_row[0].glyph, u32::from(b'b'));
         assert_eq!((sb.pending(), old_height), (1, 10), "owed, so cancelled");
         sb.mark_mirrored();
         assert_eq!(sb.pending(), 0);
         assert!(sb.pop(&mut screen_row, &mut old_height));
-        assert_eq!(screen_row[0].glyph, schar_from_ascii(b'a'));
+        assert_eq!(screen_row[0].glyph, u32::from(b'a'));
         assert_eq!(
             (sb.pending(), old_height),
             (0, 11),
@@ -419,7 +418,7 @@ mod tests {
         let mut old_height = 0;
         assert!(sb.pop(&mut screen_row, &mut old_height));
         let cells: Vec<_> = screen_row.iter().map(|c| (c.glyph, c.width)).collect();
-        let (a, b) = (schar_from_ascii(b'a'), schar_from_ascii(b'b'));
+        let (a, b) = (u32::from(b'a'), u32::from(b'b'));
         assert_eq!(cells, vec![(a, 1), (b, 1), (0, 1), (0, 1)]);
 
         sb.push(&row("abcd"));
@@ -435,7 +434,7 @@ mod tests {
         sb.push(&row("abc"));
         sb.push(&row("xyz"));
         assert_eq!(sb.row(0).map(<[_]>::len), Some(3));
-        assert_eq!(sb.row(0).expect("kept")[2].glyph, schar_from_ascii(b'z'));
+        assert_eq!(sb.row(0).expect("kept")[2].glyph, u32::from(b'z'));
         sb.push(&row("pq"));
         assert_eq!(sb.row(0).map(<[_]>::len), Some(2));
         assert_eq!(sb.deleted(), 2);

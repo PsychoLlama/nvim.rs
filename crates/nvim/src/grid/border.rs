@@ -153,7 +153,7 @@ pub fn grid_draw_border(
         }
         if side(1) {
             // With no top edge, the first row's right cell is the corner.
-            let ic: usize = if i == 0 && !side(0) && chars[2] != 0 {
+            let ic: usize = if i == 0 && !side(0) && chars[2] != ScreenChar::EMPTY {
                 2
             } else {
                 3
@@ -173,7 +173,7 @@ pub fn grid_draw_border(
         let mut i = 0;
         while i < icol {
             // With no left edge, the first column is the corner.
-            let ic: usize = if i == 0 && !side(3) && chars[6] != 0 {
+            let ic: usize = if i == 0 && !side(3) && chars[6] != ScreenChar::EMPTY {
                 6
             } else {
                 5

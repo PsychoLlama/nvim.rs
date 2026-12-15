@@ -104,7 +104,7 @@ pub(crate) fn sign_get_info_dict(sign: &Sign) -> DictRef {
     if let Some(icon) = &sign.icon {
         put_str(&mut d, "icon", icon);
     }
-    if sign.text[0] != 0 {
+    if sign.text[0] != ScreenChar::EMPTY {
         put_str(&mut d, "text", &sign_text_bytes(&sign.text));
     }
     if sign.priority > 0 {

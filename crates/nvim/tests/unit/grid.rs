@@ -1,6 +1,6 @@
 //! The glyph in a screen cell: `ScreenChar` and its intern table.
 //!
-//! The oracle the `grid/schar.rs` retype is checked against. A cell's glyph
+//! The oracle `grid/schar.rs` and the `cells` crate are checked against. A cell's glyph
 //! is a `u32`: up to four UTF-8 bytes inline, or -- for a longer grapheme
 //! cluster -- an index into the process-wide glyph cache, tagged by a low
 //! `0xFF` byte. The cases pin both forms, the round trip through
@@ -20,9 +20,8 @@ use neovim::mbyte::Codepoint;
 use std::ffi::{c_char, c_int};
 
 use neovim::grid::{
-    MAX_SCHAR_SIZE, line_do_arabic_shape, schar_cells, schar_from_buf, schar_from_char,
-    schar_from_str, schar_get_adv, schar_get_ascii, schar_get_first_codepoint, schar_high,
-    schar_len,
+    MAX_SCHAR_SIZE, line_do_arabic_shape, schar_cells, schar_from_buf, schar_from_str,
+    schar_get_adv, schar_get_first_codepoint, schar_len,
 };
 use neovim::harness::schar_get;
 use neovim::types::ScreenChar;
@@ -56,7 +55,7 @@ fn text(sc: ScreenChar) -> Vec<u8> {
 #[test]
 fn up_to_four_bytes_are_stored_inline() {
     let _lock = lock();
-    let cases: &[(&str, ScreenChar, c_int)] = &[
+    let cases: &[(&str, u32, c_int)] = &[
         ("a", 0x61, 1),
         ("\u{e9}", 0xa9c3, 1),
         ("日", 0x00a5_97e6, 2),
@@ -66,8 +65,8 @@ fn up_to_four_bytes_are_stored_inline() {
     ];
     for &(glyph, want, cells) in cases {
         let sc = intern(glyph);
-        assert_eq!(sc, want, "{glyph:?} inline");
-        assert!(!schar_high(sc), "{glyph:?} is not in the cache");
+        assert_eq!(sc.to_bits(), want, "{glyph:?} inline");
+        assert!(!sc.is_interned(), "{glyph:?} is not in the cache");
         assert_eq!(text(sc), glyph.as_bytes());
         // Cell widths read the printable-character tables, which only an
         // initialised editor has: under Miri `é` is `<e9>`, four cells.
@@ -78,12 +77,12 @@ fn up_to_four_bytes_are_stored_inline() {
     }
     // The empty glyph is zero, which is also the right half of a
     // double-width cell.
-    assert_eq!(intern(""), 0);
-    assert_eq!(text(0), b"");
+    assert_eq!(intern(""), ScreenChar::EMPTY);
+    assert_eq!(text(ScreenChar::EMPTY), b"");
     // `schar_from_str` measures to the NUL; the empty string is the empty
     // glyph (upstream's null pointer answers the same).
-    assert_eq!(schar_from_str(c"ab"), 0x6261);
-    assert_eq!(schar_from_str(c""), 0);
+    assert_eq!(schar_from_str(c"ab").to_bits(), 0x6261);
+    assert_eq!(schar_from_str(c""), ScreenChar::EMPTY);
 }
 
 #[test]
@@ -92,21 +91,21 @@ fn longer_glyphs_are_interned_once() {
     // Five bytes: a base and two combining marks.
     let five = "e\u{301}\u{302}";
     let a = intern(five);
-    assert!(schar_high(a), "five bytes go to the cache");
-    assert_eq!(a & 0xff, 0xff);
+    assert!(a.is_interned(), "five bytes go to the cache");
+    assert_eq!(a.to_bits() & 0xff, 0xff);
     // The same bytes intern to the same index; other bytes do not.
     assert_eq!(intern(five), a);
     let other = intern("o\u{301}\u{302}");
-    assert!(schar_high(other));
+    assert!(other.is_interned());
     assert_ne!(other, a);
     assert_eq!(text(a), five.as_bytes());
     assert_eq!(text(other), "o\u{301}\u{302}".as_bytes());
     assert_eq!(schar_cells(a), 1);
     assert_eq!(schar_get_first_codepoint(a), 'e' as c_int);
     // ASCII-only answers ASCII, NUL for anything else.
-    assert_eq!(u8::try_from(schar_get_ascii(intern("x"))).unwrap(), b'x');
-    assert_eq!(schar_get_ascii(a), 0);
-    assert_eq!(schar_get_ascii(intern("\u{e9}")), 0);
+    assert_eq!(intern("x").as_ascii(), Some(b'x'));
+    assert_eq!(a.as_ascii(), None);
+    assert_eq!(intern("\u{e9}").as_ascii(), None);
 }
 
 #[test]
@@ -120,7 +119,7 @@ fn the_longest_glyph_and_its_terminator_fill_the_buffer() {
     }
     assert_eq!(long.len(), MAX_SCHAR_SIZE - 1);
     let sc = intern(&long);
-    assert!(schar_high(sc));
+    assert!(sc.is_interned());
     assert_eq!(text(sc), long.as_bytes());
     assert_eq!(schar_get_first_codepoint(sc), 'a' as c_int);
     assert_eq!(schar_cells(sc), 1);
@@ -130,7 +129,7 @@ fn the_longest_glyph_and_its_terminator_fill_the_buffer() {
 /// the door, as upstream's `assert()` does.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "len < MAX_SCHAR_SIZE")]
+#[should_panic(expected = "a glyph's text is too long")]
 fn a_glyph_of_max_schar_size_bytes_is_refused() {
     let _lock = lock();
     let mut long = String::from("ab");
@@ -148,7 +147,7 @@ fn schar_get_adv_builds_a_string_from_glyphs() {
         intern("a"),
         intern("日"),
         intern("e\u{301}\u{302}"),
-        0,
+        ScreenChar::EMPTY,
         intern("z"),
     ];
     let mut buf = [0u8; 5 * MAX_SCHAR_SIZE];
@@ -169,21 +168,24 @@ fn schar_get_adv_builds_a_string_from_glyphs() {
 #[test]
 fn schar_from_char_encodes_one_codepoint() {
     let _lock = lock();
-    assert_eq!(schar_from_char(Codepoint::byte(b'A')), 0x41);
     assert_eq!(
-        text(schar_from_char(Codepoint::new(0x65e5))),
+        ScreenChar::from_char(Codepoint::byte(b'A')),
+        ScreenChar::ascii(b'A')
+    );
+    assert_eq!(
+        text(ScreenChar::from_char(Codepoint::new(0x65e5))),
         "日".as_bytes()
     );
     assert_eq!(
-        text(schar_from_char(Codepoint::new(0x1f600))),
+        text(ScreenChar::from_char(Codepoint::new(0x1f600))),
         "😀".as_bytes()
     );
     // Out of range becomes the replacement character.
     assert_eq!(
-        text(schar_from_char(Codepoint::new(0x20_0000))),
+        text(ScreenChar::from_char(Codepoint::new(0x20_0000))),
         "\u{fffd}".as_bytes()
     );
-    assert_eq!(schar_from_char(Codepoint::NUL), 0);
+    assert_eq!(ScreenChar::from_char(Codepoint::NUL), ScreenChar::EMPTY);
 }
 
 #[test]
@@ -192,7 +194,7 @@ fn arabic_text_takes_its_contextual_forms() {
     let shape = |text: &str| -> Vec<u32> {
         let mut cells: Vec<ScreenChar> = text
             .chars()
-            .map(|c| schar_from_char(Codepoint::new(c as c_int)))
+            .map(|c| ScreenChar::from_char(Codepoint::new(c as c_int)))
             .collect();
         line_do_arabic_shape(&mut cells);
         cells

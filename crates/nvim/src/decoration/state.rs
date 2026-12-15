@@ -87,7 +87,7 @@ static DECOR_STATE: GlobalCell<DecorState> = GlobalCell::new(DecorState {
     current_hl_eol: 0,
     eol_col: 0,
     conceal: 0,
-    conceal_char: 0,
+    conceal_char: ScreenChar::EMPTY,
     conceal_attr: 0,
     conceal_slot_i: None,
     spell: Some(false),
@@ -364,7 +364,7 @@ pub fn decor_redraw_line(window: Win, row: c_int) {
         // line it is not called for.
         state.conceal = 0;
         state.conceal_slot_i = None;
-        state.conceal_char = 0;
+        state.conceal_char = ScreenChar::EMPTY;
         state.conceal_attr = 0;
     });
 }
@@ -797,7 +797,7 @@ fn columns_reached(
     let mut hl_eol_attr = 0;
     let mut conceal = 0;
     let mut conceal_slot_i = None;
-    let mut conceal_char = 0;
+    let mut conceal_char = ScreenChar::EMPTY;
     let mut conceal_attr = 0;
     let mut spell = None;
 

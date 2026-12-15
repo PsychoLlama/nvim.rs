@@ -3,7 +3,7 @@
 // Canonical type definitions, hoisted out of the per-module copies c2rust
 // emitted. One definition per logical type; every module re-exports here.
 use super::*;
-use crate::os::libc::{int32_t, int64_t, uint32_t, uint64_t};
+use crate::os::libc::{int32_t, int64_t, uint64_t};
 use core::ffi::c_int;
 use core::fmt;
 use core::num::TryFromIntError;
@@ -117,4 +117,4 @@ impl fmt::Display for Handle {
 }
 pub type ProfTime = uint64_t;
 pub type ScreenAttr = int32_t;
-pub type ScreenChar = uint32_t;
+pub type ScreenChar = cells::Glyph;

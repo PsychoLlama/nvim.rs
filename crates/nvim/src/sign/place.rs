@@ -47,8 +47,8 @@ impl Buf {
         sign.priority = DecorPriority::from_le_bytes([lo, hi]);
 
         let has_hl = def.line_hl != 0 || def.num_hl != 0 || def.cul_hl != 0;
-        let decor_flags =
-            mark_tag::DECOR_SIGNTEXT.when(def.text[0] != 0) | mark_tag::DECOR_SIGNHL.when(has_hl);
+        let decor_flags = mark_tag::DECOR_SIGNTEXT.when(def.text[0] != ScreenChar::EMPTY)
+            | mark_tag::DECOR_SIGNHL.when(has_hl);
 
         let decor = DecorInline::Ext(DecorExt {
             sh_idx: decor_put_sh(sign),

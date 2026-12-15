@@ -369,7 +369,7 @@ pub(crate) fn build_statuscol_str(
         win,
         fmt: win.read().w_onebuf_opt.wo_stc.bytes().to_vec(),
         opt: (OPT_STATUSCOLUMN, OptionSetFlags::LOCAL),
-        fillchar: 0,
+        fillchar: ScreenChar::EMPTY,
         maxwidth: stcp.width,
         room: MAXPATHL as usize,
         want_hl: true,

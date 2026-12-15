@@ -193,9 +193,10 @@ impl Cells {
                 || self.byte() != b'\0'
                 || wlv.filler_todo > 0
                 || (window.wo_list() != 0
-                    && window.read().w_p_lcs_chars.eol != 0
+                    && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY
                     && self.lcs_eol_todo)
-                || (wlv.extra_todo != 0 && (wlv.extra_fill != 0 || wlv.extra.byte() != b'\0'))
+                || (wlv.extra_todo != 0
+                    && (wlv.extra_fill != ScreenChar::EMPTY || wlv.extra.byte() != b'\0'))
                 || (self.may_have_inline_virt && wlv.has_more_inline_virt(self.byte_col())))
     }
 
@@ -227,7 +228,7 @@ impl Cells {
             with_linebuf(|line| {
                 while draw_col < self.view_width {
                     let at = as_index(wlv.off);
-                    line.chars_mut()[at] = schar_from_ascii(b' ');
+                    line.chars_mut()[at] = ScreenChar::ascii(b' ');
                     line.attrs_mut()[at] = attr as ScreenAttr;
                     // The vcols were filled by the loop above.
                     wlv.off += 1;
@@ -295,7 +296,7 @@ impl Cells {
         if wlv.col <= self.left_columns_width {
             win_draw_end(
                 window,
-                schar_from_ascii(b'@'),
+                ScreenChar::ascii(b'@'),
                 true,
                 wlv.row,
                 window.w_view_height(),
@@ -453,7 +454,7 @@ impl Cells {
         }
 
         while wlv.col < self.view_width {
-            with_linebuf(|line| line.chars_mut()[as_index(wlv.off)] = schar_from_ascii(b' '));
+            with_linebuf(|line| line.chars_mut()[as_index(wlv.off)] = ScreenChar::ascii(b' '));
             wlv.advance_color_col(window, wlv.hl_vcol());
 
             let mut col_attr = base_attr;

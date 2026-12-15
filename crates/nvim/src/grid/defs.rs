@@ -76,7 +76,7 @@ pub(crate) struct GridCells<'a> {
 }
 
 /// The blank a cleared cell holds.
-pub(crate) const BLANK: ScreenChar = b' ' as ScreenChar;
+pub(crate) const BLANK: ScreenChar = ScreenChar::ascii(b' ');
 
 /// A row number as an index. Panics rather than wrapping: every caller has
 /// already bounded the row against `rows`.
@@ -366,10 +366,10 @@ impl LineBuf {
         if self.width() >= width {
             return;
         }
-        self.chars.resize(width, 0);
+        self.chars.resize(width, ScreenChar::EMPTY);
         self.attrs.resize(width, 0);
         self.vcols.resize(width, ColNr::ZERO);
-        self.mirror_chars.resize(width, 0);
+        self.mirror_chars.resize(width, ScreenChar::EMPTY);
         self.mirror_attrs.resize(width, 0);
         self.mirror_vcols.resize(width, ColNr::ZERO);
     }
@@ -422,7 +422,7 @@ impl LineBuf {
     /// assertion rather than drawing something plausible. `'redrawdebug'`
     /// asks for this.
     pub(crate) fn poison(&mut self) {
-        self.chars.fill(ScreenChar::MAX);
+        self.chars.fill(ScreenChar::INVALID);
         self.attrs.fill(-1);
     }
 
@@ -443,9 +443,9 @@ impl LineBuf {
         let mut col = first;
         while col < last {
             let rev = mirror - col;
-            if col + 1 < last && self.mirror_chars[col + 1] == 0 {
+            if col + 1 < last && self.mirror_chars[col + 1] == ScreenChar::EMPTY {
                 self.chars[rev - 1] = self.mirror_chars[col];
-                self.chars[rev] = 0;
+                self.chars[rev] = ScreenChar::EMPTY;
                 col += 1;
             } else {
                 self.chars[rev] = self.mirror_chars[col];
@@ -495,7 +495,7 @@ impl RawLine {
     /// not preserved; each event fills what it reports.
     pub(crate) fn widen(&mut self, width: size_t) {
         if self.width() < width {
-            self.chars.resize(width, 0);
+            self.chars.resize(width, ScreenChar::EMPTY);
             self.attrs.resize(width, 0);
         }
     }

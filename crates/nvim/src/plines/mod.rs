@@ -39,7 +39,7 @@ use crate::os::libc::{int32_t, int64_t, uint32_t};
 use crate::pos::{MAXCOL, lt, ltoreq};
 use crate::state::mode::STATE;
 use crate::state::{MODE_NORMAL, virtual_active};
-use crate::types::{ColNr, LineNr, Pos};
+use crate::types::{ColNr, LineNr, Pos, ScreenChar};
 use crate::winlayer::{Buf, Win};
 
 use core::ffi::{CStr, c_int, c_long};
@@ -63,7 +63,7 @@ impl Win {
     /// Whether a tab is expanded to a tabstop rather than shown as a
     /// 'listchars' character.
     fn expands_tab(self) -> bool {
-        self.wo_list() == 0 || self.lcs_tab1() != 0
+        self.wo_list() == 0 || self.lcs_tab1() != ScreenChar::EMPTY
     }
 }
 
@@ -182,7 +182,7 @@ pub(crate) fn win_line_prefix_cells(window: Win, lnum: LineNr, len: ColNr) -> Co
 
 /// Like [`linetabsize`], but counts the 'listchars' "eol".
 pub(crate) fn linetabsize_eol(window: Win, lnum: LineNr) -> c_int {
-    let eol = window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != 0;
+    let eol = window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY;
     linetabsize(window, lnum) + c_int::from(eol)
 }
 
@@ -461,7 +461,7 @@ pub(crate) fn charsize_regular(
     let wp = csarg.win;
     let buf = wp.buffer();
     let expand_tab = cur_char == c_int::from(TAB) && csarg.use_tabstop;
-    let has_lcs_eol = wp.wo_list() != 0 && wp.read().w_p_lcs_chars.eol != 0;
+    let has_lcs_eol = wp.wo_list() != 0 && wp.read().w_p_lcs_chars.eol != ScreenChar::EMPTY;
     let at_nul = byte_at(csarg.line, at) == b'\0';
     // See `CharsizeArg::extconceal_off`.
     let disp_vcol = vcol - csarg.extconceal_off;
@@ -496,8 +496,8 @@ pub(crate) fn charsize_regular(
             Some(span) => {
                 hidden = conceal_span_hidden(Some(span), col, own);
                 let replacement = conceal_span_char(span, col);
-                is_doublewidth = replacement != 0 && schar_cells(replacement) == 2;
-                lbr_char = if replacement == 0 {
+                is_doublewidth = replacement != ScreenChar::EMPTY && schar_cells(replacement) == 2;
+                lbr_char = if replacement == ScreenChar::EMPTY {
                     0
                 } else {
                     schar_get_first_codepoint(replacement)

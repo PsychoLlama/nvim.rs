@@ -11,7 +11,7 @@ use crate::winlayer::{Buf, Win};
 
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{NumBuf, tv_list_alloc_ret};
-use crate::grid::{GridRef, grid_getchar, schar_bytes, schar_from_char};
+use crate::grid::{GridRef, grid_getchar, schar_bytes};
 use crate::highlight::HlAttrFlags;
 use crate::highlight_group::HlColorText;
 use crate::highlight_group::{
@@ -299,16 +299,16 @@ pub fn f_synconcealed(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData)
         Win::current().syntax_id(lnum, col, false, None, false);
         (syntax_flags, matchid) = get_syntax_info();
         if syntax_flags.has(SynFlags::CONCEAL) && Win::current().wo_cole() < 3 {
-            let mut cchar = schar_from_char(Codepoint::new(syn_get_sub_char()));
+            let mut cchar = ScreenChar::from_char(Codepoint::new(syn_get_sub_char()));
             // At 'conceallevel' 1 a group with no `cchar` falls back to
             // 'listchars' "conceal", and to a space if that is unset.
-            if cchar == 0 && Win::current().wo_cole() == 1 {
+            if cchar == ScreenChar::EMPTY && Win::current().wo_cole() == 1 {
                 cchar = match Win::current().lcs_conceal() {
-                    0 => ' ' as ScreenChar,
+                    ScreenChar::EMPTY => ScreenChar::ascii(b' '),
                     c => c,
                 };
             }
-            if cchar != 0 {
+            if cchar != ScreenChar::EMPTY {
                 text = schar_bytes(cchar);
             }
         }

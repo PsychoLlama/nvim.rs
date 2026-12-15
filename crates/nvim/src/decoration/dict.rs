@@ -30,7 +30,7 @@ use crate::highlight::dict::put;
 use crate::highlight_group::syn_id2name;
 use crate::sign::sign_text_bytes;
 use crate::types::DictBuilder;
-use crate::types::{ApiString, Object};
+use crate::types::{ApiString, Object, ScreenChar};
 use core::ffi::{CStr, c_int};
 
 /// `VirtTextPos` as the API spells it. Keep in sync with `VirtTextPos`.
@@ -213,7 +213,7 @@ fn put_virt_lines(dict: &mut DictBuilder, vt: &DecorVirtText, hl_name: bool) {
 
 /// The sign half of [`decor_to_dict_legacy`].
 fn put_sign(dict: &mut DictBuilder, sh: &DecorSignHighlight, hl_name: bool) {
-    if sh.text[0] != 0 {
+    if sh.text[0] != ScreenChar::EMPTY {
         let value = Object::string(ApiString::from_bytes(&sign_text_bytes(&sh.text)));
         put(dict, c"sign_text", value);
     }

@@ -112,7 +112,7 @@ impl Statusline {
         let fmt = cstr(format);
         let fill_str = cstr(fill);
         let fillchar: ScreenChar = if fill.is_empty() {
-            0
+            ScreenChar::EMPTY
         } else {
             schar_from_str(&fill_str)
         };

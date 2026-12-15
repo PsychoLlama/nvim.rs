@@ -103,7 +103,7 @@ use crate::optionstr::{OptStringRef, check_chars_options};
 use crate::os::cshim::gettext;
 use crate::os::libc::uint64_t;
 use crate::types::{ColNr, List, ScreenChar, TypVal, VarNumber};
-use unicode::utf8proc::{utf8proc_get_property, utf8proc_tolower, utf8proc_toupper};
+use unicode::utf8proc::{utf8proc_tolower, utf8proc_toupper};
 
 // The carve of the transpiled module; see each child's docs.
 mod case;
@@ -123,7 +123,6 @@ pub use self::encoding::*;
 pub use self::linebreak::*;
 pub use self::utf8::*;
 pub use self::walk::*;
-pub(crate) use unicode::is_emojilike as prop_is_emojilike;
 pub use unicode::{CharInfo, Codepoint, GraphemeState, MB_MAXCHAR, strcmp_ic_in, strnicmp_in};
 
 /// The second byte of an escaped literal `K_SPECIAL`; see [`unescape_at`].

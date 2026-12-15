@@ -43,11 +43,11 @@ use crate::decoration_provider::decor_provider_running;
 use crate::drawscreen::{redraw_buf_line_later, redraw_buf_range_later};
 use crate::extmark::mark::{MarkKey, MetaIndex, mark_tag};
 use crate::global_cell::GlobalCell;
-use crate::grid::{schar_from_char, schar_get_first_codepoint, schar_high};
+use crate::grid::schar_get_first_codepoint;
 use crate::mbyte::Codepoint;
 use crate::r#move::changed_window_setting;
 use crate::os::libc::{uint8_t, uint16_t, uint32_t};
-use crate::types::{ColNr, LPos, LineNr};
+use crate::types::{ColNr, LPos, LineNr, ScreenChar};
 use crate::winlayer::{self, Buf, Win};
 use core::ffi::c_int;
 
@@ -158,7 +158,7 @@ pub(crate) const DECOR_HIGHLIGHT_INLINE_INIT: DecorHighlightInline = DecorHighli
     flags: 0,
     priority: DECOR_PRIORITY_BASE,
     hl_id: 0,
-    conceal_char: 0,
+    conceal_char: ScreenChar::EMPTY,
 };
 
 /// An unset sign/highlight item.
@@ -166,7 +166,7 @@ pub(crate) const DECOR_SIGN_HIGHLIGHT_INIT: DecorSignHighlight = DecorSignHighli
     flags: 0,
     priority: DECOR_PRIORITY_BASE,
     hl_id: 0,
-    text: [0; 2],
+    text: [ScreenChar::EMPTY; 2],
     sign_name: None,
     sign_add_id: 0,
     number_hl_id: 0,
@@ -329,7 +329,7 @@ pub fn decor_sh_from_inline(item: DecorHighlightInline) -> DecorSignHighlight {
         flags: item.flags,
         priority: item.priority,
         hl_id: item.hl_id,
-        text: [item.conceal_char, 0],
+        text: [item.conceal_char, ScreenChar::EMPTY],
         next: NO_ENTRY,
         ..DECOR_SIGN_HIGHLIGHT_INIT
     }
@@ -393,8 +393,8 @@ pub fn decor_check_invalid_glyphs() {
             0
         };
         for cell in it.text.iter_mut().take(width) {
-            if schar_high(*cell) {
-                *cell = schar_from_char(Codepoint::new(schar_get_first_codepoint(*cell)));
+            if cell.is_interned() {
+                *cell = ScreenChar::from_char(Codepoint::new(schar_get_first_codepoint(*cell)));
             }
         }
     });

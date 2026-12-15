@@ -25,7 +25,7 @@ use core::ffi::c_int;
 use super::*;
 use crate::charset::{ptr2cells_at, strsize};
 use crate::drawscreen::state::REDRAW_TABLINE;
-use crate::grid::{default_grid_ref, default_gridview, schar_from_ascii};
+use crate::grid::{default_grid_ref, default_gridview};
 use crate::highlight_group::{HLF_T, HLF_TP, HLF_TPF, HLF_TPS};
 use crate::mbyte::c_cluster_len;
 use crate::normal::{SHOWCMD_BUF, showcmd_update_clear_state};
@@ -162,13 +162,13 @@ fn draw_default_tabline() {
             attr = hl_combine_attr(attr_fill, win_hl(cwp, HLF_TPS));
         }
         if use_sep_chars && col > 0 {
-            paint_schar(col, schar_from_ascii(b'|'), attr);
+            paint_schar(col, ScreenChar::ascii(b'|'), attr);
             col += 1;
         }
         if !current {
             attr = hl_combine_attr(attr_fill, win_hl(cwp, HLF_TP));
         }
-        paint_schar(col, schar_from_ascii(b' '), attr);
+        paint_schar(col, ScreenChar::ascii(b' '), attr);
         col += 1;
 
         // How many windows the tab page holds, and whether any of their
@@ -194,10 +194,10 @@ fn draw_default_tabline() {
                 col += len;
             }
             if modified {
-                paint_schar(col, schar_from_ascii(b'+'), attr);
+                paint_schar(col, ScreenChar::ascii(b'+'), attr);
                 col += 1;
             }
-            paint_schar(col, schar_from_ascii(b' '), attr);
+            paint_schar(col, ScreenChar::ascii(b' '), attr);
             col += 1;
         }
 
@@ -205,7 +205,7 @@ fn draw_default_tabline() {
         if room > 0 {
             col += paint_bufname(col, room, attr, trans_bufname(cwp.buffer()));
         }
-        paint_schar(col, schar_from_ascii(b' '), attr);
+        paint_schar(col, ScreenChar::ascii(b' '), attr);
         col += 1;
 
         // Record the tab page number for every cell of the label, so that
@@ -219,7 +219,7 @@ fn draw_default_tabline() {
     set_tab_clicks(col..COLUMNS.get(), STL_CLICK_TAB_SWITCH, 0);
 
     let fill = if use_sep_chars { b'_' } else { b' ' };
-    paint_fill(col, COLUMNS.get(), schar_from_ascii(fill), attr_fill);
+    paint_fill(col, COLUMNS.get(), ScreenChar::ascii(fill), attr_fill);
 
     if p_sc() && c_int::from(P_SLOC.first_byte()) == c_int::from(b't') {
         paint_showcmd(col, tabcount, attr_nosel);
@@ -228,7 +228,7 @@ fn draw_default_tabline() {
 
     // An "X" to close the current tab, if there are several.
     if tabcount > 1 {
-        paint_schar(COLUMNS.get() - 1, schar_from_ascii(b'X'), attr_nosel);
+        paint_schar(COLUMNS.get() - 1, ScreenChar::ascii(b'X'), attr_nosel);
         set_tab_clicks(COLUMNS.get() - 1..COLUMNS.get(), STL_CLICK_TAB_CLOSE, 999);
     }
     paint_flush();

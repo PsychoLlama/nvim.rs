@@ -20,8 +20,10 @@
 #![forbid(unsafe_code)]
 
 use crate::{
-    CORRECTIONS, CharInfo, Codepoint, LEAD_PAYLOAD, LEAD_PREFIX, UTF8LEN_TAB, is_trail_byte,
+    CORRECTIONS, CharInfo, Codepoint, LEAD_PAYLOAD, LEAD_PREFIX, MB_MAXCHAR, UTF8LEN_TAB,
+    is_trail_byte,
 };
+use core::ops::Range;
 
 /// How many bytes the character at the start of `bytes` occupies, or 0 if
 /// there is no character there because `bytes` is empty.
@@ -163,6 +165,45 @@ pub fn char_at(bytes: &[u8]) -> Codepoint {
     Codepoint::new(code_point.cast_signed())
 }
 
+/// The bytes of the codepoint covering byte `at` of `bytes`.
+///
+/// Anything that is not a valid sequence is the one byte on its own, which is
+/// what makes every caller's arithmetic safe on arbitrary bytes. This is
+/// about the *codepoint*, not the cluster: composing characters are separate.
+///
+/// `bytes` is the text the walk may not leave in either direction: it never
+/// looks before its start, and never past its end.
+///
+/// # Panics
+///
+/// If `at` is not a byte of `bytes`.
+pub fn char_span(bytes: &[u8], at: usize) -> Range<usize> {
+    let this_byte = at..at + 1;
+    assert!(at < bytes.len(), "`at` is a byte of `bytes`");
+    if bytes[at] < 0x80 {
+        return this_byte;
+    }
+
+    // How far back the lead byte may be: never before the start, and never
+    // more than a sequence's worth.
+    let first = at - at.min(MB_MAXCHAR - 1);
+    let Some(back) = bytes[first..=at]
+        .iter()
+        .rev()
+        .position(|&b| !is_trail_byte(b))
+    else {
+        return this_byte;
+    };
+    let start = at - back;
+
+    // The sequence has to be complete *and* within what is left.
+    let end = start + usize::from(UTF8LEN_TAB[usize::from(bytes[start])]);
+    if end <= at || end > bytes.len() || !bytes[start + 1..end].iter().all(|&b| is_trail_byte(b)) {
+        return this_byte;
+    }
+    start..end
+}
+
 /// Encode `c` into `out`, answering how many bytes it took.
 ///
 /// The slice form of upstream's `utf_char2bytes`, which
@@ -205,7 +246,7 @@ pub fn find_char(haystack: &[u8], c: Codepoint) -> Option<usize> {
     if c <= 0 {
         return None;
     }
-    let mut encoded = [0u8; crate::MB_MAXCHAR];
+    let mut encoded = [0u8; MB_MAXCHAR];
     let len = encode_char(c, &mut encoded);
     if len == 1 {
         let byte = encoded[0];
@@ -255,6 +296,17 @@ mod tests {
                 assert_eq!(char_at(&whole[..cut]), Codepoint::from(whole[0]));
             }
         }
+    }
+
+    #[test]
+    fn a_char_span_is_the_whole_sequence_or_one_byte() {
+        let text = "a\u{e9}\u{1f4a9}".as_bytes();
+        let spans: Vec<_> = (0..text.len()).map(|at| char_span(text, at)).collect();
+        assert_eq!(spans, [0..1, 1..3, 1..3, 3..7, 3..7, 3..7, 3..7]);
+        // Cut short, a stray trail byte, and more trail bytes than any lead.
+        assert_eq!(char_span(&text[..6], 4), 4..5);
+        assert_eq!(char_span(b"a\x80", 1), 1..2);
+        assert_eq!(char_span(&[0x80; 9], 8), 8..9);
     }
 
     #[test]

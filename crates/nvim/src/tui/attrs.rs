@@ -16,7 +16,6 @@
 use crate::global_cell::GlobalCell;
 use crate::highlight::HlAttrFlags;
 use crate::highlight::HlAttrs;
-use crate::map::DenseSet;
 use crate::narrow::as_index;
 use crate::narrow::number_as_int;
 use crate::narrow::number_as_u16;
@@ -28,6 +27,7 @@ use crate::tui::tui::DEFAULT_ATTRS;
 use crate::types::{Array, Integer};
 use ::terminfo::Cap;
 use core::ffi::{CStr, c_int};
+use denseset::DenseSet;
 
 /// The underline style parameter each `UNDER*` bit asks the terminal for,
 /// in the order the sequences are emitted.

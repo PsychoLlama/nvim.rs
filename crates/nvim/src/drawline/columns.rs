@@ -154,12 +154,12 @@ fn foldcolumn_sep_char(
 ) -> ScreenChar {
     if first_level == 1 {
         window.fcs_foldsep()
-    } else if window.fcs_foldinner() != 0 {
+    } else if window.fcs_foldinner() != ScreenChar::EMPTY {
         window.fcs_foldinner()
     } else if first_level + i <= 9 {
-        schar_from_ascii(b"0123456789"[as_index(first_level + i)])
+        ScreenChar::ascii(b"0123456789"[as_index(first_level + i)])
     } else {
-        schar_from_ascii(b'>')
+        ScreenChar::ascii(b'>')
     }
 }
 
@@ -193,11 +193,11 @@ fn fold_column_cells(
         None
     };
 
-    let mut cells = [(0 as ScreenChar, ColNr::ZERO); MAX_FOLDCOLUMN];
+    let mut cells = [(ScreenChar::EMPTY, ColNr::ZERO); MAX_FOLDCOLUMN];
     for (i, cell) in cells.iter_mut().enumerate().take(as_index(fdc)) {
         let i = count_as_int(i);
         let mut symbol = if i >= level {
-            schar_from_ascii(b' ')
+            ScreenChar::ascii(b' ')
         } else if i == closedcol - 1 && closed {
             window.fcs_foldclosed()
         } else if foldinfo.fi_lnum == lnum && first_level + i >= foldinfo.fi_low_level {
@@ -207,7 +207,7 @@ fn fold_column_cells(
         };
         if let Some((outer_level, outer_first_level)) = outer {
             symbol = if i >= outer_level {
-                schar_from_ascii(b' ')
+                ScreenChar::ascii(b' ')
             } else {
                 foldcolumn_sep_char(outer_first_level, i, window)
             };
@@ -288,7 +288,7 @@ impl WinLineVars {
             },
         );
 
-        if sattr.text[0] == 0
+        if sattr.text[0] == ScreenChar::EMPTY
             || self.row != self.startrow + self.filler_lines
             || self.filler_todo > 0
         {
@@ -296,7 +296,7 @@ impl WinLineVars {
             // `draw_lnum_col` only asks for `nrcol` when there is a sign.
             debug_assert!(!nrcol);
             self.draw_col_fill(
-                schar_from_ascii(b' '),
+                ScreenChar::ascii(b' '),
                 SIGN_WIDTH as ::core::ffi::c_int,
                 scl_attr,
             );
@@ -319,7 +319,7 @@ impl WinLineVars {
         // sign text occupies: in the number column the sign is drawn at
         // the right, with the extra width padding it on the left.
         self.draw_col_fill(
-            schar_from_ascii(b' '),
+            ScreenChar::ascii(b' '),
             fill,
             hl_combine_attr(scl_attr, attr),
         );
@@ -455,7 +455,7 @@ impl WinLineVars {
         let first_row = self.row == self.startrow + self.filler_lines;
         // 'signcolumn'=number: a sign on this line replaces the number.
         if window.w_minscwidth() == SCL_NUM
-            && self.sign_attrs[0].text[0] != 0
+            && self.sign_attrs[0].text[0] != ScreenChar::EMPTY
             && first_row
             && self.filler_todo <= 0
         {
@@ -469,7 +469,7 @@ impl WinLineVars {
         if !(first_row && (window.w_skipcol() == ColNr::ZERO || self.row > 0 || both)) {
             // A continuation row, or the first row of a line whose top is
             // scrolled off with 'smoothscroll': blank.
-            self.draw_col_fill(schar_from_ascii(b' '), width, attr);
+            self.draw_col_fill(ScreenChar::ascii(b' '), width, attr);
             return;
         }
 
@@ -684,7 +684,7 @@ impl WinLineVars {
             fold_vcol = (run.item == Some(StlOpt::FoldCol)).then_some(&stc.fold_vcol[..]);
             p = run.start;
         }
-        self.draw_col_fill(schar_from_ascii(b' '), stc.width - width, cur_attr);
+        self.draw_col_fill(ScreenChar::ascii(b' '), stc.width - width, cur_attr);
     }
 }
 
@@ -720,7 +720,7 @@ impl WinLineVars {
                 // These really are vcols: the indent counts as part of the
                 // line for 'colorcolumn' and for the highlighted area.
                 let myattr = self.color_col_attr(window, attr);
-                put_cell(self.off, schar_from_ascii(b' '), myattr, self.vcol);
+                put_cell(self.off, ScreenChar::ascii(b' '), myattr, self.vcol);
                 self.vcol += 1;
                 self.off += 1;
             }
@@ -753,7 +753,7 @@ impl WinLineVars {
             // all this owes is the background.
             // TODO(bfredl): check this doesn't inhibit TUI-style
             //               clear-to-end-of-line.
-            self.draw_col_fill(schar_from_ascii(b' '), remaining, 0);
+            self.draw_col_fill(ScreenChar::ascii(b' '), remaining, 0);
         } else if self.filler_todo > 0 {
             // A "deleted" diff line.
             self.draw_col_fill(window.fcs_diff(), remaining, win_hl_attr(window, HLF_DED));

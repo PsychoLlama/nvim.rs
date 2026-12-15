@@ -127,7 +127,7 @@ pub(super) fn conceal_span_char(span: &ConcealSpan, col: c_int) -> ScreenChar {
     if span.start_col == col {
         span.replacement
     } else {
-        0
+        ScreenChar::EMPTY
     }
 }
 
@@ -138,7 +138,7 @@ pub(super) fn conceal_span_hidden(span: Option<&ConcealSpan>, col: c_int, width:
         return 0;
     };
     let replacement = conceal_span_char(span, col);
-    if replacement == 0 {
+    if replacement == ScreenChar::EMPTY {
         width
     } else {
         width - schar_cells(replacement)
@@ -154,7 +154,7 @@ pub(crate) fn conceal_disp_byte_in(spans: &[ConcealSpan], line: &[u8], col: usiz
         return byte_at(line, col);
     };
     let replacement = conceal_span_char(span, at);
-    if replacement == 0 {
+    if replacement == ScreenChar::EMPTY {
         0
     } else {
         schar_get_first_byte(replacement)
@@ -217,7 +217,7 @@ pub(crate) fn linetabsize_disp(window: Win, lnum: LineNr) -> c_int {
 
 /// Like [`linetabsize_disp`], but counts the 'listchars' "eol".
 pub(crate) fn linetabsize_disp_eol(window: Win, lnum: LineNr) -> c_int {
-    let eol = window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != 0;
+    let eol = window.wo_list() != 0 && window.read().w_p_lcs_chars.eol != ScreenChar::EMPTY;
     linetabsize_disp(window, lnum) + c_int::from(eol)
 }
 

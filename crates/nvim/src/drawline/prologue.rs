@@ -209,8 +209,8 @@ impl LineSetup {
             pos: 0,
             trailcol: ColNr::MAX,
             leadcol: ColNr::ZERO,
-            lcs_eol: 0,
-            lcs_prec_todo: 0,
+            lcs_eol: ScreenChar::EMPTY,
+            lcs_prec_todo: ScreenChar::EMPTY,
             in_multispace: false,
             multispace_pos: 0,
 
@@ -577,16 +577,16 @@ impl LineSetup {
     /// Find the leading and trailing whitespace the `'listchars'` "lead" and
     /// "trail" marks apply to.
     fn listchars_columns(&mut self, window: Win) {
-        if window.lcs_space() != 0
+        if window.lcs_space() != ScreenChar::EMPTY
             || window.read().w_p_lcs_chars.multispace.is_some()
             || window.read().w_p_lcs_chars.leadmultispace.is_some()
-            || window.lcs_trail() != 0
-            || window.lcs_lead() != 0
-            || window.lcs_nbsp() != 0
+            || window.lcs_trail() != ScreenChar::EMPTY
+            || window.lcs_lead() != ScreenChar::EMPTY
+            || window.lcs_nbsp() != ScreenChar::EMPTY
         {
             self.extra_check = true;
         }
-        if window.lcs_trail() != 0 {
+        if window.lcs_trail() != ScreenChar::EMPTY {
             let rest = self.line.from(self.pos);
             let text = &rest[..rest.len().saturating_sub(1)];
             let trailcol = text.len()
@@ -597,9 +597,9 @@ impl LineSetup {
                     .count();
             self.trailcol = ColNr::try_from(trailcol + self.pos).unwrap_or(ColNr::MAX);
         }
-        if window.lcs_lead() != 0
+        if window.lcs_lead() != ScreenChar::EMPTY
             || window.read().w_p_lcs_chars.leadmultispace.is_some()
-            || window.lcs_leadtab1() != 0
+            || window.lcs_leadtab1() != ScreenChar::EMPTY
         {
             let rest = self.line.from(self.pos);
             let leadcol = rest

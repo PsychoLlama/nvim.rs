@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use crate::ascii::TAB;
-use crate::ascii::{ascii_isdigit, ascii_iswhite};
+use crate::ascii::ascii_iswhite;
 use crate::buffer::{buf_is_quickfix, buf_meta_total};
 use crate::charset::{
     CHAR_DISPLAY_LEN, CharDisplay, byte2cells, mirror_ascii, transchar_buf, transchar_hex_into,
@@ -29,8 +29,7 @@ use crate::global_cell::GlobalCell;
 use crate::grid::defs::GridView;
 use crate::grid::{
     LineAttrs, LineSpan, SLF_RIGHTLEFT, grid_adjust, grid_put_linebuf, linebuf_mirror, schar_cells,
-    schar_from_ascii, schar_from_char, schar_get_adv, schar_get_ascii, schar_get_first_codepoint,
-    schar_len, with_linebuf,
+    schar_get_adv, schar_get_first_codepoint, schar_len, with_linebuf,
 };
 use crate::highlight::default_hl_attr;
 use crate::highlight::namespace::hl_attr;
@@ -152,8 +151,8 @@ pub fn win_line(
         n_attr: 0,
         extra: ExtraText::take(),
         extra_attr: 0,
-        extra_fill: 0,
-        extra_last: 0,
+        extra_fill: ScreenChar::EMPTY,
+        extra_last: ScreenChar::EMPTY,
         extra_is_virt_text: false,
         diff_hlf: HLF_NONE,
         n_virt_lines: 0,
@@ -163,7 +162,7 @@ pub fn win_line(
         virt_below_skip: 0,
         filler_lines_skip: 0,
         sign_attrs: [SignTextAttrs {
-            text: [0; 2],
+            text: [ScreenChar::EMPTY; 2],
             hl_id: 0,
         }; 9],
         virt_inline: NO_ENTRY,
@@ -254,7 +253,7 @@ fn wlv_put_linebuf(
         // Do not overwrite the 'showbreak' text with "<<<" ...
         && !window.has_showbreak()
         // ... nor the 'listchars' "precedes" text.
-        && !(window.wo_list() != 0 && window.read().w_p_lcs_chars.prec != 0)
+        && !(window.wo_list() != 0 && window.read().w_p_lcs_chars.prec != ScreenChar::EMPTY)
     {
         let at_attr = hl_attr(HLF_AT) as ScreenAttr;
         with_linebuf(|line| {
@@ -263,9 +262,9 @@ fn wlv_put_linebuf(
                 // Do not overwrite the line number either: "123 text"
                 // becomes "123<<<xt".
                 while off < window.w_view_width()
-                    && ascii_isdigit(::core::ffi::c_int::from(schar_get_ascii(
-                        line.chars()[as_index(off)],
-                    )))
+                    && line.chars()[as_index(off)]
+                        .as_ascii()
+                        .is_some_and(|c| c.is_ascii_digit())
                 {
                     off += 1;
                 }
@@ -274,12 +273,14 @@ fn wlv_put_linebuf(
                 if off >= window.w_view_width() {
                     break;
                 }
-                if off + 1 < window.w_view_width() && line.chars()[as_index(off) + 1] == 0 {
+                if off + 1 < window.w_view_width()
+                    && line.chars()[as_index(off) + 1] == ScreenChar::EMPTY
+                {
                     // The first half of a double-width character is being
                     // overwritten; blank its second half.
-                    line.chars_mut()[as_index(off) + 1] = schar_from_ascii(b' ');
+                    line.chars_mut()[as_index(off) + 1] = ScreenChar::ascii(b' ');
                 }
-                line.chars_mut()[as_index(off)] = schar_from_ascii(b'<');
+                line.chars_mut()[as_index(off)] = ScreenChar::ascii(b'<');
                 line.attrs_mut()[as_index(off)] = at_attr;
                 off += 1;
             }

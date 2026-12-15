@@ -136,7 +136,7 @@ pub(crate) fn sign_list_defined(sign: &Sign) {
         msg_display_bytes(icon, 0, false);
         msg_str(gettext(c" (not supported)"));
     }
-    if sign.text[0] != 0 {
+    if sign.text[0] != ScreenChar::EMPTY {
         msg_str(c" text=");
         msg_display_bytes(&sign_text_bytes(&sign.text), 0, false);
     }

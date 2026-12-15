@@ -46,7 +46,7 @@ pub struct UGrid {
 /// A cleared cell: an ASCII space carrying `attr`.
 fn blank(attr: ScreenAttr) -> UCell {
     UCell {
-        data: ScreenChar::from(b' '),
+        data: ScreenChar::ascii(b' '),
         attr,
     }
 }
@@ -174,7 +174,7 @@ mod tests {
                     row,
                     col,
                     UCell {
-                        data: (row * width + col).cast_unsigned(),
+                        data: ScreenChar::from_bits((row * width + col).cast_unsigned()),
                         attr: row as ScreenAttr,
                     },
                 );
@@ -183,8 +183,8 @@ mod tests {
         grid
     }
 
-    fn data(grid: &UGrid, row: c_int) -> Vec<ScreenChar> {
-        grid.row(row).iter().map(|c| c.data).collect()
+    fn data(grid: &UGrid, row: c_int) -> Vec<u32> {
+        grid.row(row).iter().map(|c| c.data.to_bits()).collect()
     }
 
     #[test]
@@ -211,9 +211,9 @@ mod tests {
     fn clear_chunk_stops_before_endcol() {
         let mut grid = filled(4, 1);
         grid.clear_chunk(0, 1, 3, 7);
-        assert_eq!(grid.cell(0, 0).data, 0);
+        assert_eq!(grid.cell(0, 0).data.to_bits(), 0);
         assert_eq!(grid.row(0)[1..3], [blank(7); 2]);
-        assert_eq!(grid.cell(0, 3).data, 3);
+        assert_eq!(grid.cell(0, 3).data.to_bits(), 3);
     }
 
     #[test]

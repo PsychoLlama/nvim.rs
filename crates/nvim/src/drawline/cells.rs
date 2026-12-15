@@ -378,7 +378,7 @@ impl Cells {
             fold_vt: ManuallyDrop::new(VIRTTEXT_EMPTY),
             fold_attr: 0,
 
-            cell_char: 0,
+            cell_char: ScreenChar::EMPTY,
             compose_wide: false,
             char_code: 0,
             char_len: 1,
@@ -424,7 +424,8 @@ impl Cells {
     /// and whose spacing marks take two ([`Cells::compose_wide`]).
     #[inline(always)]
     pub(super) fn cell_wide(&self) -> bool {
-        (self.cell_char >= 0x80 && self.compose_wide) || schar_cells(self.cell_char) > 1
+        (self.cell_char.as_ascii().is_none() && self.compose_wide)
+            || schar_cells(self.cell_char) > 1
     }
 
     /// Byte index of the read cursor in the line.
@@ -570,7 +571,7 @@ impl Cells {
         self.draw_precedes(wlv, window);
         self.highlight_at_eol(wlv, window);
 
-        if self.cell_char == 0 {
+        if self.cell_char == ScreenChar::EMPTY {
             self.finish_line(wlv, window, buffer, f);
             return Step::Done;
         }
@@ -630,7 +631,7 @@ impl Cells {
             || wlv.filler_todo > 0
             || !self.in_curline
             || !conceal_cursor_line(window)
-            || !(wlv.vcol + skip_cells >= cursor_vcol || self.cell_char == 0)
+            || !(wlv.vcol + skip_cells >= cursor_vcol || self.cell_char == ScreenChar::EMPTY)
         {
             return;
         }
@@ -679,7 +680,7 @@ impl Cells {
                 } else {
                     wlv.vcol += 1;
                 }
-                put_cell(wlv.off, 0, attr, wlv.vcol);
+                put_cell(wlv.off, ScreenChar::EMPTY, attr, wlv.vcol);
                 // When "tocol" is halfway through a character, put it at
                 // the end of it, or highlighting would not stop.
                 wlv.inverted.widen_end(wlv.vcol);

@@ -62,6 +62,12 @@ nvim-slot = { path = "../slot" }
 # Unicode text primitives (codec, clusters, folding, width classes) over
 # the vendored utf8proc tables; a crate of this repo's own.
 nvim-unicode = { path = "../unicode" }
+# Text in screen cells: the glyph a cell holds, the table of those too long
+# for one, and the measuring of text. The editor has the one table
+# (`grid/schar.rs`), and its options are the width rules (`mbyte/cells.rs`).
+nvim-cells = { path = "../cells" }
+# The set the TUI numbers its hyperlinks with.
+nvim-denseset = { path = "../denseset" }
 # Keys, their `<>` notation and their `K_SPECIAL` bytes, asking a host
 # the editor implements (`keycodes/mod.rs`); a crate of this repo's own.
 nvim-keys = { path = "../keys" }

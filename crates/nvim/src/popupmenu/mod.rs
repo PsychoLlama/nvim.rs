@@ -24,7 +24,7 @@ use crate::global_cell::GlobalCell;
 use crate::grid::{
     GridRef, default_grid_ref, get_win_by_grid_handle, grid_alloc, grid_assign_handle,
     grid_draw_border, grid_line_fill, grid_line_flush, grid_line_put_schar, grid_line_puts,
-    grid_of_view, schar_from_ascii, schar_from_str, screengrid_line_start,
+    grid_of_view, schar_from_str, screengrid_line_start,
 };
 use crate::highlight::Hlf;
 use crate::highlight::{hl_combine_attr, hl_get_ui_attr, win_hl_attr};

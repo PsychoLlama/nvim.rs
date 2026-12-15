@@ -19,6 +19,7 @@ use crate::narrow::number_as_int;
 use crate::narrow::number_as_lnum;
 use crate::narrow::number_as_u16;
 use crate::narrow::number_as_u32;
+use crate::types::ScreenChar;
 use crate::winlayer::Buf;
 
 /// The keyset this call was handed.
@@ -249,7 +250,7 @@ impl Decoration {
         let Some(given) = opts.sign_text.as_ref() else {
             return Ok(());
         };
-        self.sign.text[0] = 0;
+        self.sign.text[0] = ScreenChar::EMPTY;
         // Up to a NUL, as upstream's `strlen` reads it; no unescaping.
         let text = crate::cstr::until_nul(given.as_bytes());
         if init_sign_text(text, &mut self.sign.text).is_err() {
@@ -362,7 +363,7 @@ impl Decoration {
         }
         let mut decor_indexed: uint32_t = NO_ENTRY;
         if self.sign.flags & SH_IS_SIGN != 0 {
-            if self.sign.text[0] != 0 {
+            if self.sign.text[0] != ScreenChar::EMPTY {
                 decor_flags |= mark_tag::DECOR_SIGNTEXT;
             }
             if self.sign.number_hl_id != 0
@@ -409,7 +410,7 @@ impl Decoration {
         let decor = if decor_alloc != NO_ENTRY
             || decor_indexed != NO_ENTRY
             || self.url.is_some()
-            || schar_high(self.hl.conceal_char)
+            || self.hl.conceal_char.is_interned()
         {
             if self.has_hl {
                 let mut sh: DecorSignHighlight = decor_sh_from_inline(self.hl);

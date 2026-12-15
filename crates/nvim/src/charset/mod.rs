@@ -24,7 +24,7 @@ use crate::winlayer::Buf;
 use core::ffi::c_int;
 
 use crate::global_cell::GlobalCell;
-use crate::mbyte::{UTF8LEN_TAB, char_at, utf_printable};
+use crate::mbyte::{UTF8LEN_TAB, char_at};
 use crate::option::vars::{BREAKAT_FLAGS, DY_FLAGS, p_isf, p_isi};
 use crate::options::OPT_DY_FLAG_UHEX;
 use crate::optionstr::OptStringRef;
@@ -97,22 +97,11 @@ fn chartab_set(chartab: &mut Chartab, c: u8, on: bool) {
 /// two for `^X`. Upstream keeps it as `dy_escape_width`, which 'display'
 /// re-derives; the flag it is derived from is read here instead.
 #[inline(always)]
-fn unprintable_width() -> uint8_t {
+pub(crate) fn unprintable_width() -> uint8_t {
     if DY_FLAGS.get() & OPT_DY_FLAG_UHEX != 0 {
         4
     } else {
         2
-    }
-}
-
-/// The display width of an ASCII byte: printable ones take a cell, the rest
-/// are shown escaped.
-#[inline(always)]
-fn ascii_cells(b: u8, escape_width: uint8_t) -> uint8_t {
-    if (b' '..=b'~').contains(&b) {
-        1
-    } else {
-        escape_width
     }
 }
 
@@ -334,14 +323,11 @@ pub fn vim_isfilec_or_wc(c: Codepoint) -> bool {
     vim_isfilec(c) || c.get() == c_int::from(b']') || has_wildcard(&[low][..usize::from(low != 0)])
 }
 
-/// Whether `c` displays as itself. Below U+0100 that is fixed: the C0 and
-/// C1 controls and DEL are not, everything else is.
+/// Whether `c` displays as itself; see [`cells::is_printable`].
 pub fn vim_isprintc(c: Codepoint) -> bool {
-    match u8::try_from(c) {
-        Ok(byte) => byte > 0 && byte & 0x60 != 0 && byte != 0x7f,
-        Err(_) => c.get() >= 0x100 && utf_printable(c),
-    }
+    cells::is_printable(c)
 }
+
 /// Read a Float out of `text`, answering it and how many bytes it consumed.
 /// The three named values are recognised ahead of `strtod`, which does not
 /// know them in every locale. The float ends where the slice does.
