@@ -23,58 +23,11 @@
 //!   highlight-group name the converter resolves to an id.
 //! - A field whose name on the wire differs from its name here says so in a
 //!   doc comment of the form ``Wire key: `name`.``
-use crate::api::private::helpers::StringArray;
 use crate::types::{
     ApiDict, ApiString, Array, Boolean, BufferHandle, Float, HLGroupID, Integer, LuaRef, Object,
     TabpageHandle, WindowHandle,
 };
 
-#[derive(Default, Debug)]
-pub struct KeyDict__shada_buflist_item {
-    pub l: Option<Integer>,
-    pub c: Option<Integer>,
-    pub f: Option<ApiString>,
-}
-#[derive(Default, Debug)]
-pub struct KeyDict__shada_mark {
-    pub n: Option<Integer>,
-    pub l: Option<Integer>,
-    pub c: Option<Integer>,
-    pub f: Option<ApiString>,
-}
-#[derive(Default, Debug)]
-pub struct KeyDict__shada_register {
-    pub rc: Option<StringArray>,
-    pub ru: Option<Boolean>,
-    pub rt: Option<Integer>,
-    pub n: Option<Integer>,
-    pub rw: Option<Integer>,
-}
-/// ShaDa entries spell their keys as two-letter codes, so every field here
-/// names the one it travels under.
-#[derive(Default, Debug)]
-pub struct KeyDict__shada_search_pat {
-    /// Wire key: `sm`.
-    pub magic: Option<Boolean>,
-    /// Wire key: `sc`.
-    pub smartcase: Option<Boolean>,
-    /// Wire key: `sl`.
-    pub has_line_offset: Option<Boolean>,
-    /// Wire key: `se`.
-    pub place_cursor_at_end: Option<Boolean>,
-    /// Wire key: `su`.
-    pub is_last_used: Option<Boolean>,
-    /// Wire key: `ss`.
-    pub is_substitute_pattern: Option<Boolean>,
-    /// Wire key: `sh`.
-    pub highlighted: Option<Boolean>,
-    /// Wire key: `sb`.
-    pub search_backward: Option<Boolean>,
-    /// Wire key: `so`.
-    pub offset: Option<Integer>,
-    /// Wire key: `sp`.
-    pub pat: Option<ApiString>,
-}
 #[derive(Default, Debug)]
 pub struct KeyDict_buf_attach {
     pub on_lines: Option<LuaRef>,

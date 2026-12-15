@@ -31,6 +31,7 @@ dependencies = [
  "nvim-msgpack",
  "nvim-pos",
  "nvim-regexp",
+ "nvim-shada",
  "nvim-slot",
  "nvim-streams",
  "nvim-terminfo",
@@ -162,6 +163,15 @@ version = "0.0.0"
 dependencies = [
  "nvim-pos",
  "nvim-unicode",
+]
+
+[[package]]
+name = "nvim-shada"
+version = "0.0.0"
+dependencies = [
+ "nvim-apivalue",
+ "nvim-msgpack",
+ "nvim-pos",
 ]
 
 [[package]]

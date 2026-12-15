@@ -20,7 +20,6 @@
 #![forbid(unsafe_code)]
 
 use crate::ascii::{CAR, NL};
-use crate::deref::deref_to_field;
 use crate::ex_eval::defs::ExcId;
 use crate::narrow::{number_as_int, number_as_lnum};
 use crate::runtime::{SID_API_CLIENT, SID_LUA, script_is_lua};
@@ -347,41 +346,5 @@ impl TryState {
 impl Default for TryState {
     fn default() -> Self {
         Self::INIT
-    }
-}
-
-/// A vector of owned API strings: ShaDa's register contents, the one keyset
-/// field whose value is a list of binaries rather than an [`Object`](crate::types::Object) tree.
-#[derive(Clone, Default, Debug)]
-pub struct StringArray(Vec<ApiString>);
-
-impl StringArray {
-    /// No strings and nothing allocated.
-    pub const EMPTY: Self = Self(Vec::new());
-
-    pub fn push(&mut self, str: ApiString) {
-        self.0.push(str);
-    }
-
-    /// The strings, as the vector they are kept in.
-    pub fn into_vec(self) -> Vec<ApiString> {
-        self.0
-    }
-}
-
-impl From<Vec<ApiString>> for StringArray {
-    fn from(items: Vec<ApiString>) -> Self {
-        Self(items)
-    }
-}
-
-deref_to_field!(StringArray => [ApiString], 0);
-
-impl<'a> IntoIterator for &'a StringArray {
-    type Item = &'a ApiString;
-    type IntoIter = ::core::slice::Iter<'a, ApiString>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
     }
 }

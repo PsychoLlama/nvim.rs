@@ -40,7 +40,7 @@ use uv::{UV_EEXIST, UV_ELOOP, UV_ENOENT};
 use uv::{uv_gid_t, uv_uid_t};
 
 use super::read::shada_read;
-use super::unpack::Source;
+use super::source::{self, Source};
 use super::write::shada_write;
 use super::{ShadaError, WriteStatus, read_flags};
 
@@ -157,7 +157,7 @@ fn read_file(file: Option<&CStr>, flags: u32) -> Result<(), ShadaError> {
 
     let mut source = Source::File(file);
     shada_read(&mut source, flags);
-    source.close();
+    source::close(source);
     Ok(())
 }
 
@@ -305,7 +305,7 @@ fn write_file(file: Option<&CStr>, nomerge: bool) -> Result<(), ShadaError> {
                 err.report();
             }
             if let Some(source) = reader {
-                source.close();
+                source::close(source);
             }
             return Ok(());
         }
@@ -325,7 +325,7 @@ fn write_file(file: Option<&CStr>, nomerge: bool) -> Result<(), ShadaError> {
         "shada: an ignorable error reached the top of the write"
     );
     if let Some(source) = reader {
-        source.close();
+        source::close(source);
     }
     if let Err(err) = replace_original(&mut writer, &fname, &tempname, sw_ret) {
         // Why it was not replaced (unless the close said it), then where

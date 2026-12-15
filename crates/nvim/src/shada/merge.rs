@@ -40,12 +40,12 @@ use std::rc::Rc;
 
 use super::collect::replace_numbered_mark;
 use super::file::shada_removable;
-use super::pack::{Packer, pack_entry};
-use super::unpack::Source;
+use super::source::{self, Source};
 use super::{
     FileMarks, HistoryMergerState, ReadKinds, ReadStatus, ShadaEntry, ShadaEntryData,
     ShadaHistoryItem, WriteMergerState, WriteStatus, mark_global_index, mark_local_index,
 };
+use super::{Packer, pack_entry};
 use crate::register::RegName;
 
 /// One slot of a [`HistoryRing`]: an entry and its neighbours in timestamp
@@ -422,7 +422,7 @@ pub(crate) fn read_when_writing(
     // A good header says the file is ShaDa, damaged or not.
     let mut has_header = false;
     loop {
-        let entry = match source.next_entry(kinds, max_kbyte) {
+        let entry = match source::next_entry(source, kinds, max_kbyte) {
             Ok(entry) => entry,
             Err(ReadStatus::Finished) => return ret,
             Err(status) => {
@@ -488,7 +488,10 @@ pub(crate) fn read_when_writing(
             }
             ShadaEntryData::Variable(var) => {
                 // A variable this session has already written wins.
-                if !wms.dumped_variables.contains(var.name.as_cstr().to_bytes()) {
+                if !wms
+                    .dumped_variables
+                    .contains(var.name.as_c_str().to_bytes())
+                {
                     ret = pack_entry(out, &entry, 0);
                 }
             }
@@ -502,10 +505,10 @@ pub(crate) fn read_when_writing(
             }
             ShadaEntryData::Jump(jump) => {
                 let mark = jump.mark;
-                let fname = jump.fname.as_cstr().to_bytes().to_vec();
+                let fname = jump.fname.as_c_str().to_bytes().to_vec();
                 insert_mark_list(&mut wms.jumps, &mut wms.jumps_size, entry, |existing| {
                     let held = existing.data.filemark();
-                    marks_equal(held.mark, mark) && held.fname.as_cstr().to_bytes() == fname
+                    marks_equal(held.mark, mark) && held.fname.as_c_str().to_bytes() == fname
                 });
             }
         }
@@ -560,7 +563,7 @@ fn merge_numbered_mark(wms: &mut WriteMergerState, entry: ShadaEntry) {
             && existing.extra.is_none()
             && entry.extra.is_none()
             && marks_equal(held.mark, read.mark)
-            && held.fname.as_cstr() == read.fname.as_cstr()
+            && held.fname.as_c_str() == read.fname.as_c_str()
         {
             return;
         }
@@ -579,11 +582,11 @@ fn merge_numbered_mark(wms: &mut WriteMergerState, entry: ShadaEntry) {
 /// name of the file it belongs to.
 fn merge_file_mark(wms: &mut WriteMergerState, entry: ShadaEntry) {
     let fname = entry.data.filemark().fname.clone();
-    if shada_removable(fname.as_cstr()) {
+    if shada_removable(fname.as_c_str()) {
         return;
     }
 
-    let filemarks: &mut FileMarks = wms.file_marks_for(fname.as_cstr().to_bytes());
+    let filemarks: &mut FileMarks = wms.file_marks_for(fname.as_c_str().to_bytes());
     if entry.timestamp > filemarks.greatest_timestamp {
         filemarks.greatest_timestamp = entry.timestamp;
     }
@@ -620,7 +623,7 @@ fn merge_file_mark(wms: &mut WriteMergerState, entry: ShadaEntry) {
 /// [`keep_newer`] would otherwise make.
 fn beaten_by_a_loaded_buffer(entry: &ShadaEntry) -> bool {
     let mark = entry.data.filemark();
-    let name = mark.fname.as_cstr().to_bytes();
+    let name = mark.fname.as_c_str().to_bytes();
     for buf in buffers() {
         let Some(full) = buf.full_name() else {
             continue;

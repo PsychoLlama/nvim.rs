@@ -42,7 +42,7 @@ use crate::winlayer::{Buf, BufId, Win, buffers, tab_windows};
 use core::ffi::{c_char, c_int};
 
 use super::file::{find_shada_parameter, get_shada_parameter};
-use super::unpack::Source;
+use super::source::{self, Source};
 use super::{
     DEFAULT_SEARCH_PATTERN, HistoryMergerState, ReadKinds, ReadStatus, ShadaBufferListItem,
     ShadaEntry, ShadaEntryData, ShadaExtra, ShadaFileMark, WANT_ALWAYS, kind, read_flags, want,
@@ -160,7 +160,7 @@ pub(crate) fn shada_read(source: &mut Source, flags: u32) {
     };
 
     loop {
-        match source.next_entry(kinds, 0) {
+        match source::next_entry(source, kinds, 0) {
             Ok(entry) => state.apply(entry),
             Err(ReadStatus::Finished) => break,
             // One bad entry is said and skipped; a file that turned out not
@@ -193,7 +193,9 @@ impl Reading {
             ShadaEntryData::SearchPattern(pattern) => {
                 self.apply_search_pattern(pattern, timestamp, extra);
             }
-            ShadaEntryData::SubString(sub) => self.apply_sub_string(sub, timestamp, extra),
+            ShadaEntryData::SubString(sub) => {
+                self.apply_sub_string(XString::from_cstr(&sub), timestamp, extra);
+            }
             ShadaEntryData::HistoryEntry(item) => {
                 let histtype = usize::from(item.histtype);
                 if histtype < HIST_COUNT
@@ -238,7 +240,7 @@ impl Reading {
                 };
                 shada_set_register(reg.name, yank, reg.is_unnamed);
             }
-            ShadaEntryData::Variable(var) => var_set_global(var.name.as_cstr(), var.value),
+            ShadaEntryData::Variable(var) => var_set_global(var.name.as_c_str(), var.value),
             ShadaEntryData::GlobalMark(mark) => {
                 let (name, fm) = self.file_mark(mark, timestamp, extra);
                 shada_set_global_mark(name, fm, !self.force);
@@ -258,7 +260,7 @@ impl Reading {
     /// wins a tie, unless the read was forced.
     fn apply_search_pattern(
         &self,
-        mut pat: crate::api::keysets::KeyDict__shada_search_pat,
+        mut pat: ::shada::SearchPattern,
         timestamp: u64,
         extra: Option<ShadaExtra>,
     ) {
@@ -315,12 +317,12 @@ impl Reading {
         timestamp: u64,
         extra: Option<ShadaExtra>,
     ) -> (c_char, ShadaMark) {
-        let buf = buffer_for_fname(&mut self.fname_bufs, mark.fname.as_cstr().to_bytes());
+        let buf = buffer_for_fname(&mut self.fname_bufs, mark.fname.as_c_str().to_bytes());
         let fm = ShadaMark {
             mark: mark.mark,
             fnum: buf.map(|b| b.handle()),
             timestamp,
-            fname: buf.is_none().then_some(mark.fname),
+            fname: buf.is_none().then(|| XString::from_cstr(&mark.fname)),
             extra,
         };
         (mark.name, fm)
@@ -337,12 +339,12 @@ impl Reading {
         extra: Option<ShadaExtra>,
         change: bool,
     ) {
-        let fname = mark.fname.as_cstr().to_bytes();
+        let fname = mark.fname.as_c_str().to_bytes();
         if self.get_old_files && !self.oldfiles_set.contains(fname) {
             self.oldfiles_set.insert(fname.into());
             if let Some(list) = &mut self.oldfiles_list {
                 list.edit().push(TypVal::string(Some(ThinCString::from_cstr(
-                    mark.fname.as_cstr(),
+                    mark.fname.as_c_str(),
                 ))));
             }
         }
@@ -401,7 +403,7 @@ impl Reading {
 /// buffer with its cursor where it was left.
 fn apply_buffer_list(list: Vec<ShadaBufferListItem>) {
     for item in list {
-        let fname = item.fname.as_cstr();
+        let fname = item.fname.as_c_str();
         let sfname = path_try_shorten_fname(fname);
         let Some(buf) = buflist_new(Some(fname), Some(sfname), LineNr::ZERO, BLN_LISTED) else {
             continue;
@@ -444,5 +446,5 @@ pub fn shada_read_string(string: ApiString, flags: c_int) {
         read: 0,
     };
     shada_read(&mut source, flags.cast_unsigned());
-    source.close();
+    source::close(source);
 }

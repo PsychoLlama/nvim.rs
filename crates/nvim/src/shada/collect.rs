@@ -15,7 +15,6 @@
 #![forbid(unsafe_code)]
 
 use super::low_byte;
-use crate::api::keysets::KeyDict__shada_search_pat;
 use crate::buffer::{buf_is_quickfix, buf_is_terminal, find_buf};
 use crate::cmdhist::{HIST_DEBUG, HIST_EXPR, HIST_INPUT};
 use crate::eval::typval::{TV_INITIAL_VALUE, tv_copy};
@@ -38,14 +37,16 @@ use crate::types::{
     VAR_PARTIAL, VarFlavour,
 };
 use crate::winlayer::{Buf, Win, buffers};
+use ::shada::SearchPattern;
 use core::ffi::c_int;
+use std::ffi::CString;
 
 use super::file::{get_shada_parameter, shada_removable};
-use super::pack::{Packer, pack_entry};
 use super::{
     DEFAULT_SEARCH_PATTERN, RemovableBufs, ShadaBufferListItem, ShadaEntry, ShadaEntryData,
     ShadaFileMark, ShadaGlobalVar, ShadaRegister, WriteMergerState, WriteStatus,
 };
+use super::{Packer, pack_entry};
 use crate::cmdhist::{HIST_CMD, HIST_SEARCH};
 use crate::register::RegName;
 
@@ -88,7 +89,7 @@ pub(crate) fn shada_get_buflist(removable_bufs: &RemovableBufs) -> ShadaEntry {
         {
             wanted.push(ShadaBufferListItem {
                 pos: buf.read().b_last_cursor.mark,
-                fname: XString::from_cstr(fname),
+                fname: fname.to_owned(),
                 extra: buf.read().additional_data.clone(),
             });
         }
@@ -115,7 +116,7 @@ pub(crate) fn search_pattern_entry(
     let last_used = is_substitute_pattern != search_last_used;
     // Every key is named here, so the entry a collector builds reads the
     // same way as one the parser filled in over its defaults.
-    let data = ShadaEntryData::SearchPattern(KeyDict__shada_search_pat {
+    let data = ShadaEntryData::SearchPattern(SearchPattern {
         magic: Some(pat.magic),
         smartcase: Some(!pat.no_scs),
         has_line_offset: Some(!is_substitute_pattern && pat.off.line),
@@ -229,9 +230,9 @@ impl VarWalk {
 
 impl Iterator for VarWalk {
     /// The variable's name and a copy of its value.
-    type Item = (XString, TypVal);
+    type Item = (CString, TypVal);
 
-    fn next(&mut self) -> Option<(XString, TypVal)> {
+    fn next(&mut self) -> Option<(CString, TypVal)> {
         let globals = globvar_dict();
         let count = globals.read().dv_hashtab.slot_count();
         while self.next < count {
@@ -246,7 +247,9 @@ impl Iterator for VarWalk {
             }
             let mut value = TV_INITIAL_VALUE;
             tv_copy(&item.di_tv, &mut value);
-            let key = XString::from_bytes(item.di_key.bytes());
+            // As C reads a key: up to its first NUL.
+            let name = item.di_key.bytes().split(|&b| b == 0).next();
+            let key = CString::new(name.unwrap_or(&[])).expect("cut at the first NUL");
             drop(read);
             return Some((key, value));
         }
@@ -284,7 +287,7 @@ pub(crate) fn shada_init_jumps(
             data: ShadaEntryData::Jump(ShadaFileMark {
                 name: 0,
                 mark: fm.mark,
-                fname,
+                fname: fname.as_cstr().to_owned(),
             }),
             extra: fm.extra,
         };

@@ -42,13 +42,13 @@ use super::collect::{
 };
 use super::file::{find_shada_parameter, get_shada_parameter, shada_removable};
 use super::merge::{compare_file_marks, read_when_writing};
-use super::pack::{Packer, pack_entry};
-use super::unpack::Source;
+use super::source::Source;
 use super::{
     HistoryMergerState, ReadKinds, RemovableBufs, ShadaEntry, ShadaEntryData, ShadaFileMark,
     ShadaGlobalVar, WANT_ALWAYS, WANT_UNKNOWN, WriteMergerState, WriteStatus, kind,
     mark_global_index, mark_local_index, want,
 };
+use super::{Packer, pack_entry};
 
 /// How much packed output is kept before it is handed to the file.
 const FLUSH_AT: usize = 64 * 1024;
@@ -320,7 +320,7 @@ impl Writing<'_> {
                 let ShadaEntryData::Variable(var) = &entry.data else {
                     unreachable!("the entry just built");
                 };
-                let key = var.name.as_cstr().to_bytes();
+                let key = var.name.as_c_str().to_bytes();
                 self.wms.dumped_variables.insert(key.into());
             }
         }
@@ -353,7 +353,7 @@ impl Writing<'_> {
         if let Some((sub, timestamp, extra)) = shada_replacement() {
             self.wms.replacement = ShadaEntry {
                 timestamp,
-                data: ShadaEntryData::SubString(sub),
+                data: ShadaEntryData::SubString(sub.as_cstr().to_owned()),
                 extra,
             };
         }
@@ -377,7 +377,7 @@ impl Writing<'_> {
                 data: ShadaEntryData::GlobalMark(ShadaFileMark {
                     name,
                     mark: fm.mark,
-                    fname,
+                    fname: fname.as_cstr().to_owned(),
                 }),
                 extra: fm.extra,
             };
@@ -420,14 +420,13 @@ impl Writing<'_> {
     }
 
     fn collect_one_buffer(&mut self, buffer: Buf) {
-        let fname = XString::from_cstr(
-            buffer
-                .read()
-                .name
-                .full()
-                .expect("an ignored buffer has a name"),
-        );
-        let filemarks = self.wms.file_marks_for(fname.as_cstr().to_bytes());
+        let fname = buffer
+            .read()
+            .name
+            .full()
+            .expect("an ignored buffer has a name")
+            .to_owned();
+        let filemarks = self.wms.file_marks_for(fname.to_bytes());
 
         for (name, fm) in shada_buffer_marks(buffer) {
             filemarks.greatest_timestamp = filemarks.greatest_timestamp.max(fm.timestamp);
@@ -470,7 +469,11 @@ impl Writing<'_> {
         {
             return;
         }
-        let fname = Buf::current().read().name.full().map(XString::from_cstr);
+        let fname = Buf::current()
+            .read()
+            .name
+            .full()
+            .map(core::ffi::CStr::to_owned);
         let entry = ShadaEntry::new(
             os_time(),
             ShadaEntryData::GlobalMark(ShadaFileMark {

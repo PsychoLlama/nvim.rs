@@ -128,9 +128,6 @@ pub(crate) fn pop_keydict(
                 Slot::Array(slot) => *slot = Some(pop_array(stack)?),
                 Slot::Dict(slot) => *slot = Some(pop_dict(stack, false)?),
                 Slot::LuaRef(slot) => *slot = Some(pop_luaref(stack)?),
-                Slot::StringArray(_) => {
-                    unreachable!("only ShaDa's own keysets hold a string array")
-                }
             }
             Ok(())
         })();

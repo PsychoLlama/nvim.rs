@@ -2,60 +2,66 @@
 //!
 //! `unpack` has read the entry's type, timestamp and length and handed the
 //! bytes over as a [`Cursor`]; the function here for that type turns them
-//! into a [`ShadaEntry`]. Anything in the payload this Nvim has no field for
+//! into a [`Entry`]. Anything in the payload this Nvim has no field for
 //! is collected as extra data, which travels with the entry and is written
 //! back out unchanged.
 
 #![forbid(unsafe_code)]
 
-use super::low_byte;
-use crate::api::keysets::{
-    KeyDict__shada_buflist_item, KeyDict__shada_mark, KeyDict__shada_register,
-};
-use crate::cmdhist::HIST_SEARCH;
-use crate::eval::decode::decode_string;
-use crate::memory::XString;
-use crate::memory::claimed::claimed_capacity;
-use crate::narrow::{number_as_col, number_as_lnum};
-use crate::types::{ApiDict, ColNr, Integer, LineNr, VAR_TYPE_BLOB};
+use apivalue::{ApiDict, Integer};
 use core::ffi::CStr;
+use msgpack::claim::claimed_capacity;
+use pos::{ColNr, LineNr};
 use std::ffi::CString;
 use std::rc::Rc;
 
-use super::unpack::{Cursor, Header, Parsed};
-use super::{
-    DEFAULT_POS, DEFAULT_REGISTER, DEFAULT_SEARCH_PATTERN, EntryFault, Keyed, ShadaBufferListItem,
-    ShadaEntry, ShadaEntryData, ShadaError, ShadaExtra, ShadaFileMark, ShadaGlobalVar,
-    ShadaHistoryItem, ShadaRegister, default_mark_name, kind,
+use crate::entry::{
+    BufferListItem, DEFAULT_POS, DEFAULT_REGISTER, DEFAULT_SEARCH_PATTERN, Entry, EntryData, Extra,
+    FileMark, GlobalVar, HistoryItem, Register, default_mark_name, kind, low_byte,
 };
+use crate::error::{EntryFault, Error, Keyed};
+use crate::fields::{BufferFields, MarkFields, RegisterFields};
+use crate::unpack::{Cursor, Header, Parsed};
+use crate::{BLOB_TAG, SEARCH_HISTORY, Value};
+
+/// The low 32 bits of `n`, wrapping: what C's `(int)` cast keeps, which is
+/// what a line or column number in a file is read through.
+fn low_int(n: Integer) -> i32 {
+    let [a, b, c, d, ..] = n.to_le_bytes();
+    i32::from_le_bytes([a, b, c, d])
+}
 
 /// A parse failure: the entry is dropped, with what to say about it --
 /// `None` for a value msgpack could not step over, which upstream drops
 /// without a word.
 #[derive(Debug)]
-pub(crate) struct Malformed(pub(crate) Option<ShadaError>);
+pub(crate) struct Malformed(pub(crate) Option<Error>);
 
 /// The `E575` for an entry at `pos` that says something it cannot.
 fn fault(fault: EntryFault, pos: u64) -> Malformed {
-    Malformed(Some(ShadaError::Entry(fault, pos)))
+    Malformed(Some(Error::Entry(fault, pos)))
 }
 
 /// The `E575` for an entry at `pos` whose map did not read as its keyset.
 fn keyed(entry: Keyed, pos: u64, why: Option<CString>) -> Malformed {
-    Malformed(Some(ShadaError::Keyed(Box::new((entry, pos, why)))))
+    Malformed(Some(Error::Keyed(Box::new((entry, pos, why)))))
 }
 
 /// A file name, mark name or variable name as C reads it: up to its first
 /// NUL.
-fn c_string(bytes: &[u8]) -> XString {
-    XString::from_bytes(bytes.split(|&b| b == 0).next().unwrap_or(&[]))
+fn c_string(bytes: &[u8]) -> CString {
+    let text = bytes.split(|&b| b == 0).next().unwrap_or(&[]);
+    CString::new(text).expect("cut at the first NUL")
 }
 
 /// Parse the payload of an entry whose type this Nvim knows.
-pub(crate) fn parse_known(header: &Header, cursor: &mut Cursor) -> Result<ShadaEntry, Malformed> {
+pub(crate) fn parse_known<V: Value>(
+    header: &Header,
+    cursor: &mut Cursor,
+) -> Result<Entry<V>, Malformed> {
     // Map keys this Nvim does not know, and trailing array elements, are
     // collected here and written back out with the entry.
-    let mut extra: Option<ShadaExtra> = None;
+    let mut extra: Option<Extra> = None;
     let pos = header.fpos;
 
     // Each parser answers the payload, and how many elements of an array
@@ -69,7 +75,7 @@ pub(crate) fn parse_known(header: &Header, cursor: &mut Cursor) -> Result<ShadaE
             if cursor.skip() != Parsed::Ok {
                 return Err(Malformed(None));
             }
-            (ShadaEntryData::Header(ApiDict::new()), 0)
+            (EntryData::Header(ApiDict::new()), 0)
         }
         kind::SEARCH_PATTERN => parse_search_pattern(pos, cursor, &mut extra)?,
         kind::CHANGE | kind::JUMP | kind::GLOBAL_MARK | kind::LOCAL_MARK => {
@@ -89,12 +95,12 @@ pub(crate) fn parse_known(header: &Header, cursor: &mut Cursor) -> Result<ShadaE
             return Err(Malformed(None));
         }
         let used = item_start.len() - cursor.left();
-        ShadaExtra::push(&mut extra, &item_start[..used]);
+        Extra::push(&mut extra, &item_start[..used]);
     }
     if cursor.left() != 0 {
         return Err(fault(EntryFault::ItemExtraBytes, pos));
     }
-    Ok(ShadaEntry {
+    Ok(Entry {
         timestamp: header.timestamp,
         data,
         extra,
@@ -103,10 +109,14 @@ pub(crate) fn parse_known(header: &Header, cursor: &mut Cursor) -> Result<ShadaE
 
 /// What one parser answers: the payload, and how many array elements are
 /// left over for the extra data.
-type Parsed2 = Result<(ShadaEntryData, usize), Malformed>;
+type Parsed2<V> = Result<(EntryData<V>, usize), Malformed>;
 
 /// The last search pattern, as a map of the two-letter `s*` keys.
-fn parse_search_pattern(pos: u64, cursor: &mut Cursor, extra: &mut Option<ShadaExtra>) -> Parsed2 {
+fn parse_search_pattern<V: Value>(
+    pos: u64,
+    cursor: &mut Cursor,
+    extra: &mut Option<Extra>,
+) -> Parsed2<V> {
     let mut it = DEFAULT_SEARCH_PATTERN;
     if let Err(why) = cursor.keydict(&mut it, extra) {
         return Err(keyed(Keyed::SearchPattern, pos, why));
@@ -114,13 +124,17 @@ fn parse_search_pattern(pos: u64, cursor: &mut Cursor, extra: &mut Option<ShadaE
     if it.pat.is_none() {
         return Err(fault(EntryFault::PatternWithoutPattern, pos));
     }
-    Ok((ShadaEntryData::SearchPattern(it), 0))
+    Ok((EntryData::SearchPattern(it), 0))
 }
 
 /// A global mark, local mark, jump or change: all four are the same map.
-fn parse_mark(header: &Header, cursor: &mut Cursor, extra: &mut Option<ShadaExtra>) -> Parsed2 {
+fn parse_mark<V: Value>(
+    header: &Header,
+    cursor: &mut Cursor,
+    extra: &mut Option<Extra>,
+) -> Parsed2<V> {
     let pos = header.fpos;
-    let mut it = KeyDict__shada_mark::default();
+    let mut it = MarkFields::default();
     if let Err(why) = cursor.keydict(&mut it, extra) {
         return Err(keyed(Keyed::Mark, pos, why));
     }
@@ -134,10 +148,10 @@ fn parse_mark(header: &Header, cursor: &mut Cursor, extra: &mut Option<ShadaExtr
     }
     let mut mark = DEFAULT_POS;
     if let Some(lnum) = it.l {
-        mark.lnum = number_as_lnum(lnum);
+        mark.lnum = LineNr::new(low_int(lnum));
     }
     if let Some(col) = it.c {
-        mark.col = number_as_col(col);
+        mark.col = ColNr::new(low_int(col));
     }
     let Some(fname) = it.f.as_ref().map(|f| c_string(f.as_bytes())) else {
         return Err(fault(EntryFault::MarkWithoutFile, pos));
@@ -148,27 +162,31 @@ fn parse_mark(header: &Header, cursor: &mut Cursor, extra: &mut Option<ShadaExtr
     if mark.col < ColNr::ZERO {
         return Err(fault(EntryFault::MarkColumn, pos));
     }
-    let mark = ShadaFileMark { name, mark, fname };
+    let mark = FileMark { name, mark, fname };
     let data = match header.kind {
-        kind::GLOBAL_MARK => ShadaEntryData::GlobalMark(mark),
-        kind::JUMP => ShadaEntryData::Jump(mark),
-        kind::LOCAL_MARK => ShadaEntryData::LocalMark(mark),
-        _ => ShadaEntryData::Change(mark),
+        kind::GLOBAL_MARK => EntryData::GlobalMark(mark),
+        kind::JUMP => EntryData::Jump(mark),
+        kind::LOCAL_MARK => EntryData::LocalMark(mark),
+        _ => EntryData::Change(mark),
     };
     Ok((data, 0))
 }
 
 /// One register: a name, a motion type, a width and the lines in it.
-fn parse_register(pos: u64, cursor: &mut Cursor, extra: &mut Option<ShadaExtra>) -> Parsed2 {
-    let mut it = KeyDict__shada_register::default();
+fn parse_register<V: Value>(
+    pos: u64,
+    cursor: &mut Cursor,
+    extra: &mut Option<Extra>,
+) -> Parsed2<V> {
+    let mut it = RegisterFields::default();
     if let Err(why) = cursor.keydict(&mut it, extra) {
         return Err(keyed(Keyed::Register, pos, why));
     }
-    let contents = it.rc.take().map(|rc| rc.into_vec()).unwrap_or_default();
+    let contents = it.rc.take().unwrap_or_default();
     if contents.is_empty() {
         return Err(fault(EntryFault::RegisterWithoutContents, pos));
     }
-    let mut reg = ShadaRegister {
+    let mut reg = Register {
         contents,
         ..DEFAULT_REGISTER
     };
@@ -185,11 +203,11 @@ fn parse_register(pos: u64, cursor: &mut Cursor, extra: &mut Option<ShadaExtra>)
         // A negative width wraps, as C's conversion to `size_t` does.
         reg.width = usize::try_from(width.cast_unsigned()).unwrap_or(usize::MAX);
     }
-    Ok((ShadaEntryData::Register(reg), 0))
+    Ok((EntryData::Register(reg), 0))
 }
 
 /// One history line: `[type, text]`, plus a separator for search history.
-fn parse_history(pos: u64, cursor: &mut Cursor) -> Parsed2 {
+fn parse_history<V: Value>(pos: u64, cursor: &mut Cursor) -> Parsed2<V> {
     let len = cursor.array().filter(|&len| len >= 2);
     let Some(len) = len else {
         return Err(fault(EntryFault::HistoryNotArray, pos));
@@ -205,7 +223,7 @@ fn parse_history(pos: u64, cursor: &mut Cursor) -> Parsed2 {
     };
 
     let histtype = low_byte(hist_type);
-    let is_search = core::ffi::c_int::from(histtype) == HIST_SEARCH;
+    let is_search = histtype == SEARCH_HISTORY;
     let mut sep = 0;
     if is_search {
         if len < 3 {
@@ -216,20 +234,20 @@ fn parse_history(pos: u64, cursor: &mut Cursor) -> Parsed2 {
         };
         sep = low_byte(read);
     }
-    let item = ShadaHistoryItem {
+    let item = HistoryItem {
         histtype,
         text,
         sep,
     };
     Ok((
-        ShadaEntryData::HistoryEntry(item),
+        EntryData::HistoryEntry(item),
         len - 2 - usize::from(is_search),
     ))
 }
 
 /// One global variable: `[name, value]`, with a trailing type tag when the
 /// value is a Blob (which is otherwise indistinguishable from a String).
-fn parse_variable(pos: u64, cursor: &mut Cursor) -> Parsed2 {
+fn parse_variable<V: Value>(pos: u64, cursor: &mut Cursor) -> Parsed2<V> {
     let Some(len) = cursor.array().filter(|&len| len >= 2) else {
         return Err(fault(EntryFault::VariableNotArray, pos));
     };
@@ -241,55 +259,52 @@ fn parse_variable(pos: u64, cursor: &mut Cursor) -> Parsed2 {
     let mut is_blob = false;
     let value = if let Some(binval) = cursor.string() {
         if len > 2 {
-            if cursor.integer() != Some(Integer::from(VAR_TYPE_BLOB)) {
+            if cursor.integer() != Some(BLOB_TAG) {
                 return Err(fault(EntryFault::VariableType, pos));
             }
             is_blob = true;
         }
-        decode_string(binval, is_blob)
+        V::from_string(binval, is_blob)
     } else {
         cursor
-            .typval()
+            .value()
             .map_err(|_| fault(EntryFault::VariableValue, pos))?
     };
-    let var = ShadaGlobalVar { name, value };
-    Ok((
-        ShadaEntryData::Variable(var),
-        len - 2 - usize::from(is_blob),
-    ))
+    let var = GlobalVar { name, value };
+    Ok((EntryData::Variable(var), len - 2 - usize::from(is_blob)))
 }
 
 /// The last `:substitute` replacement string: a one-element array.
-fn parse_sub_string(pos: u64, cursor: &mut Cursor) -> Parsed2 {
+fn parse_sub_string<V: Value>(pos: u64, cursor: &mut Cursor) -> Parsed2<V> {
     let Some(len) = cursor.array().filter(|&len| len >= 1) else {
         return Err(fault(EntryFault::SubNotArray, pos));
     };
     let Some(sub) = cursor.string() else {
         return Err(fault(EntryFault::SubType, pos));
     };
-    Ok((ShadaEntryData::SubString(c_string(sub)), len - 1))
+    Ok((EntryData::SubString(c_string(sub)), len - 1))
 }
 
 /// The buffer list: an array of maps, one per buffer, each a file name and
 /// the cursor position in it.
-fn parse_buffer_list(pos: u64, cursor: &mut Cursor) -> Parsed2 {
+fn parse_buffer_list<V: Value>(pos: u64, cursor: &mut Cursor) -> Parsed2<V> {
     let Some(len) = cursor.array() else {
         return Err(fault(EntryFault::BufferListNotArray, pos));
     };
     // Each item is a map, at least one byte of the entry.
     let mut items = Vec::with_capacity(claimed_capacity(len, cursor.left(), 1));
     for _ in 0..len {
-        let mut it = KeyDict__shada_buflist_item::default();
+        let mut it = BufferFields::default();
         let mut extra = None;
         if let Err(why) = cursor.keydict(&mut it, &mut extra) {
             return Err(keyed(Keyed::BufferList, pos, why));
         }
         let mut at = DEFAULT_POS;
         if let Some(lnum) = it.l {
-            at.lnum = number_as_lnum(lnum);
+            at.lnum = LineNr::new(low_int(lnum));
         }
         if let Some(col) = it.c {
-            at.col = number_as_col(col);
+            at.col = ColNr::new(low_int(col));
         }
         let fname = it.f.as_ref().map(|f| c_string(f.as_bytes()));
 
@@ -298,7 +313,7 @@ fn parse_buffer_list(pos: u64, cursor: &mut Cursor) -> Parsed2 {
         } else if at.col < ColNr::ZERO {
             EntryFault::BufferListColumn
         } else if let Some(fname) = fname {
-            items.push(ShadaBufferListItem {
+            items.push(BufferListItem {
                 pos: at,
                 fname,
                 extra,
@@ -309,5 +324,5 @@ fn parse_buffer_list(pos: u64, cursor: &mut Cursor) -> Parsed2 {
         };
         return Err(fault(complaint, pos));
     }
-    Ok((ShadaEntryData::BufferList(items), 0))
+    Ok((EntryData::BufferList(items), 0))
 }

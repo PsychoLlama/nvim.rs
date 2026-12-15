@@ -38,6 +38,7 @@
 //! Ported from libmpack, Copyright (c) 2016 Thiago de Arruda, under the
 //! MIT license; the notice is reproduced in licenses/libmpack-LICENSE.txt.
 
+pub mod claim;
 mod narrow;
 mod object;
 pub mod rpc;

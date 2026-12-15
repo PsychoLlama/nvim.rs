@@ -11,6 +11,8 @@
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
+use ::shada::{EntryFault, Keyed};
+
 use crate::memory::ThinCString;
 use crate::message_fmt::{emsg_text, msg_cstr, msg_cstr_opt};
 use crate::os::cshim::gettext;
@@ -224,7 +226,7 @@ pub(crate) enum ShadaError {
     )]
     NotMsgpack(u64),
     /// One entry, at this position, says something it cannot.
-    #[error("{}", .0.render(*.1))]
+    #[error("{}", render_fault(*.0, *.1))]
     Entry(EntryFault, u64),
     /// One entry's map, at this position, did not read as its keyset: the
     /// entry, the position, and the keyset reader's reason.
@@ -253,142 +255,102 @@ impl ShadaError {
     }
 }
 
-/// What one entry says that it cannot (`E575`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EntryFault {
-    ItemExtraBytes,
-    PatternWithoutPattern,
-    MarkWithN,
-    MarkWithoutFile,
-    MarkLine,
-    MarkColumn,
-    RegisterWithoutContents,
-    HistoryNotArray,
-    HistoryType,
-    HistoryString,
-    HistoryNul,
-    SearchHistoryWithoutSeparator,
-    SearchHistorySeparatorType,
-    VariableNotArray,
-    VariableNameType,
-    VariableType,
-    VariableValue,
-    SubNotArray,
-    SubType,
-    BufferListNotArray,
-    BufferListLine,
-    BufferListColumn,
-    BufferListWithoutFile,
-}
-
-impl EntryFault {
-    /// The message, for an entry at `pos`.
-    fn render(self, pos: u64) -> String {
-        match self {
-            Self::ItemExtraBytes => tr!(
-                "E575: Error while reading ShaDa file: item entry at position {} additional bytes",
-                pos
-            ),
-            Self::PatternWithoutPattern => tr!(
-                "E575: Error while reading ShaDa file: search pattern entry at position {} has no pattern",
-                pos
-            ),
-            Self::MarkWithN => tr!(
-                "E575: Error while reading ShaDa file: mark entry at position {} has n key which is only valid for local and global mark entries",
-                pos
-            ),
-            Self::MarkWithoutFile => tr!(
-                "E575: Error while reading ShaDa file: mark entry at position {} is missing file name",
-                pos
-            ),
-            Self::MarkLine => tr!(
-                "E575: Error while reading ShaDa file: mark entry at position {} has invalid line number",
-                pos
-            ),
-            Self::MarkColumn => tr!(
-                "E575: Error while reading ShaDa file: mark entry at position {} has invalid column number",
-                pos
-            ),
-            Self::RegisterWithoutContents => tr!(
-                "E575: Error while reading ShaDa file: register entry at position {} has rc key with missing or empty array",
-                pos
-            ),
-            Self::HistoryNotArray => tr!(
-                "E575: Error while reading ShaDa file: history entry at position {} is not an array with enough elements",
-                pos
-            ),
-            Self::HistoryType => tr!(
-                "E575: Error while reading ShaDa file: history entry at position {} has wrong history type type",
-                pos
-            ),
-            Self::HistoryString => tr!(
-                "E575: Error while reading ShaDa file: history entry at position {} has wrong history string type",
-                pos
-            ),
-            Self::HistoryNul => tr!(
-                "E575: Error while reading ShaDa file: history entry at position {} contains string with zero byte inside",
-                pos
-            ),
-            Self::SearchHistoryWithoutSeparator => tr!(
-                "E575: Error while reading ShaDa file: search history entry at position {} does not have separator character",
-                pos
-            ),
-            Self::SearchHistorySeparatorType => tr!(
-                "E575: Error while reading ShaDa file: search history entry at position {} has wrong history separator type",
-                pos
-            ),
-            Self::VariableNotArray => tr!(
-                "E575: Error while reading ShaDa file: variable entry at position {} is not an array with enough elements",
-                pos
-            ),
-            Self::VariableNameType => tr!(
-                "E575: Error while reading ShaDa file: variable entry at position {} has wrong variable name type",
-                pos
-            ),
-            Self::VariableType => tr!(
-                "E575: Error while reading ShaDa file: variable entry at position {} has wrong variable type",
-                pos
-            ),
-            Self::VariableValue => tr!(
-                "E575: Error while reading ShaDa file: variable entry at position {} has value that cannot be converted to the Vimscript value",
-                pos
-            ),
-            Self::SubNotArray => tr!(
-                "E575: Error while reading ShaDa file: sub string entry at position {} is not an array with enough elements",
-                pos
-            ),
-            Self::SubType => tr!(
-                "E575: Error while reading ShaDa file: sub string entry at position {} has wrong sub string type",
-                pos
-            ),
-            Self::BufferListNotArray => tr!(
-                "E575: Error while reading ShaDa file: buffer list entry at position {} is not an array",
-                pos
-            ),
-            Self::BufferListLine => tr!(
-                "E575: Error while reading ShaDa file: buffer list at position {} contains entry with invalid line number",
-                pos
-            ),
-            Self::BufferListColumn => tr!(
-                "E575: Error while reading ShaDa file: buffer list at position {} contains entry with invalid column number",
-                pos
-            ),
-            Self::BufferListWithoutFile => tr!(
-                "E575: Error while reading ShaDa file: buffer list at position {} contains entry that does not have a file name",
-                pos
-            ),
-        }
+/// The `E575` for an entry at `pos` that says something it cannot.
+fn render_fault(fault: EntryFault, pos: u64) -> String {
+    match fault {
+        EntryFault::ItemExtraBytes => tr!(
+            "E575: Error while reading ShaDa file: item entry at position {} additional bytes",
+            pos
+        ),
+        EntryFault::PatternWithoutPattern => tr!(
+            "E575: Error while reading ShaDa file: search pattern entry at position {} has no pattern",
+            pos
+        ),
+        EntryFault::MarkWithN => tr!(
+            "E575: Error while reading ShaDa file: mark entry at position {} has n key which is only valid for local and global mark entries",
+            pos
+        ),
+        EntryFault::MarkWithoutFile => tr!(
+            "E575: Error while reading ShaDa file: mark entry at position {} is missing file name",
+            pos
+        ),
+        EntryFault::MarkLine => tr!(
+            "E575: Error while reading ShaDa file: mark entry at position {} has invalid line number",
+            pos
+        ),
+        EntryFault::MarkColumn => tr!(
+            "E575: Error while reading ShaDa file: mark entry at position {} has invalid column number",
+            pos
+        ),
+        EntryFault::RegisterWithoutContents => tr!(
+            "E575: Error while reading ShaDa file: register entry at position {} has rc key with missing or empty array",
+            pos
+        ),
+        EntryFault::HistoryNotArray => tr!(
+            "E575: Error while reading ShaDa file: history entry at position {} is not an array with enough elements",
+            pos
+        ),
+        EntryFault::HistoryType => tr!(
+            "E575: Error while reading ShaDa file: history entry at position {} has wrong history type type",
+            pos
+        ),
+        EntryFault::HistoryString => tr!(
+            "E575: Error while reading ShaDa file: history entry at position {} has wrong history string type",
+            pos
+        ),
+        EntryFault::HistoryNul => tr!(
+            "E575: Error while reading ShaDa file: history entry at position {} contains string with zero byte inside",
+            pos
+        ),
+        EntryFault::SearchHistoryWithoutSeparator => tr!(
+            "E575: Error while reading ShaDa file: search history entry at position {} does not have separator character",
+            pos
+        ),
+        EntryFault::SearchHistorySeparatorType => tr!(
+            "E575: Error while reading ShaDa file: search history entry at position {} has wrong history separator type",
+            pos
+        ),
+        EntryFault::VariableNotArray => tr!(
+            "E575: Error while reading ShaDa file: variable entry at position {} is not an array with enough elements",
+            pos
+        ),
+        EntryFault::VariableNameType => tr!(
+            "E575: Error while reading ShaDa file: variable entry at position {} has wrong variable name type",
+            pos
+        ),
+        EntryFault::VariableType => tr!(
+            "E575: Error while reading ShaDa file: variable entry at position {} has wrong variable type",
+            pos
+        ),
+        EntryFault::VariableValue => tr!(
+            "E575: Error while reading ShaDa file: variable entry at position {} has value that cannot be converted to the Vimscript value",
+            pos
+        ),
+        EntryFault::SubNotArray => tr!(
+            "E575: Error while reading ShaDa file: sub string entry at position {} is not an array with enough elements",
+            pos
+        ),
+        EntryFault::SubType => tr!(
+            "E575: Error while reading ShaDa file: sub string entry at position {} has wrong sub string type",
+            pos
+        ),
+        EntryFault::BufferListNotArray => tr!(
+            "E575: Error while reading ShaDa file: buffer list entry at position {} is not an array",
+            pos
+        ),
+        EntryFault::BufferListLine => tr!(
+            "E575: Error while reading ShaDa file: buffer list at position {} contains entry with invalid line number",
+            pos
+        ),
+        EntryFault::BufferListColumn => tr!(
+            "E575: Error while reading ShaDa file: buffer list at position {} contains entry with invalid column number",
+            pos
+        ),
+        EntryFault::BufferListWithoutFile => tr!(
+            "E575: Error while reading ShaDa file: buffer list at position {} contains entry that does not have a file name",
+            pos
+        ),
     }
-}
-
-/// The entries read as a keyset, for the `E575`s that pass on what the
-/// keyset reader said.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Keyed {
-    SearchPattern,
-    Mark,
-    Register,
-    BufferList,
 }
 
 /// The `E575` for a keyset that did not read: `[NULL]` when the reader gave
@@ -417,5 +379,28 @@ fn render_keyed(failure: &(Keyed, u64, Option<CString>)) -> String {
             pos,
             why
         ),
+    }
+}
+
+impl From<::shada::Error> for ShadaError {
+    fn from(why: ::shada::Error) -> Self {
+        use ::shada::Error as Format;
+        match why {
+            Format::Read(code) => Self::Read(code),
+            Format::ReadShort(len) => Self::ReadShort(len),
+            Format::Skip(code) => Self::Skip(code),
+            Format::SkipShort => Self::SkipShort,
+            Format::SkipEnded(len) => Self::SkipEnded(len),
+            Format::ReadInteger(code) => Self::ReadInteger(code),
+            Format::NoInteger(at) => Self::NoInteger(at),
+            Format::NotInteger(at) => Self::NotInteger(at),
+            Format::TooLong(at) => Self::TooLong(at),
+            Format::MissingKind(at) => Self::MissingKind(at),
+            Format::ExtraBytes(at) => Self::ExtraBytes(at),
+            Format::Incomplete(at) => Self::Incomplete(at),
+            Format::NotMsgpack(at) => Self::NotMsgpack(at),
+            Format::Entry(fault, at) => Self::Entry(fault, at),
+            Format::Keyed(failure) => Self::Keyed(failure),
+        }
     }
 }

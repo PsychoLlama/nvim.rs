@@ -23,7 +23,7 @@
 /// How much [`read_claimed`] reads before its buffer grows again, and
 /// [`claimed_capacity`]'s ceiling: large enough that an honest payload
 /// takes few steps, small enough to allocate on any claim.
-pub(crate) const CLAIM_STEP: usize = 64 * 1024;
+pub const CLAIM_STEP: usize = 64 * 1024;
 
 /// Reads the `len` bytes input claims follow, through `read_exact`, which
 /// fills the buffer it is handed or fails.
@@ -32,7 +32,7 @@ pub(crate) const CLAIM_STEP: usize = 64 * 1024;
 /// arrives, so a stream that ends early fails having allocated at most
 /// twice what it held. The pieces are contiguous: what comes back is the
 /// same as one `read_exact` into a `len`-byte buffer.
-pub(crate) fn read_claimed<E>(
+pub fn read_claimed<E>(
     len: usize,
     mut read_exact: impl FnMut(&mut [u8]) -> Result<(), E>,
 ) -> Result<Vec<u8>, E> {
@@ -51,7 +51,7 @@ pub(crate) fn read_claimed<E>(
 /// `min_item_bytes` of them: never more items than the input could hold,
 /// and never more than [`CLAIM_STEP`] up front. A vector reserved this way
 /// still grows to `count` if the items do arrive.
-pub(crate) fn claimed_capacity(count: usize, remaining: usize, min_item_bytes: usize) -> usize {
+pub fn claimed_capacity(count: usize, remaining: usize, min_item_bytes: usize) -> usize {
     count.min(remaining / min_item_bytes.max(1)).min(CLAIM_STEP)
 }
 

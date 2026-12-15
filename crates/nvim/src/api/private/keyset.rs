@@ -18,7 +18,6 @@
 use crate::types::api::{OBJECT_TYPE_BUFFER, OBJECT_TYPE_TABPAGE, OBJECT_TYPE_WINDOW};
 use core::ffi::CStr;
 
-use crate::api::private::helpers::StringArray;
 use crate::types::{
     ApiDict, ApiString, Array, Boolean, Float, Handle, Integer, LuaRef, OBJECT_TYPE_ARRAY,
     OBJECT_TYPE_BOOLEAN, OBJECT_TYPE_DICT, OBJECT_TYPE_FLOAT, OBJECT_TYPE_INTEGER,
@@ -43,8 +42,6 @@ pub(crate) enum FieldKind {
     Buffer,
     Window,
     Tabpage,
-    /// ShaDa's array of strings, which only the msgpack reader fills.
-    StringArray,
 }
 
 impl FieldKind {
@@ -56,7 +53,7 @@ impl FieldKind {
             FieldKind::Integer | FieldKind::HlGroup => OBJECT_TYPE_INTEGER,
             FieldKind::Float => OBJECT_TYPE_FLOAT,
             FieldKind::String => OBJECT_TYPE_STRING,
-            FieldKind::Array | FieldKind::StringArray => OBJECT_TYPE_ARRAY,
+            FieldKind::Array => OBJECT_TYPE_ARRAY,
             FieldKind::Dict => OBJECT_TYPE_DICT,
             FieldKind::LuaRef => OBJECT_TYPE_LUA_REF,
             FieldKind::Buffer => OBJECT_TYPE_BUFFER,
@@ -94,7 +91,6 @@ pub(crate) enum Slot<'a> {
     /// A buffer or window field: the [`KeyField`] says which. No keyset
     /// holds a tab page yet; `FieldKind` gains the variant when one does.
     Handle(&'a mut Option<Handle>),
-    StringArray(&'a mut Option<StringArray>),
 }
 
 impl Slot<'_> {
@@ -110,7 +106,6 @@ impl Slot<'_> {
             Slot::Dict(v) => v.is_some(),
             Slot::LuaRef(v) => v.is_some(),
             Slot::Handle(v) => v.is_some(),
-            Slot::StringArray(v) => v.is_some(),
         }
     }
 }

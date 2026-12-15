@@ -84,6 +84,12 @@ nvim-memfile = { path = "../memfile" }
 # a buffer and hears of faults and line changes through its `Host`
 # (`memline/host.rs`); recovery and swap-file naming stay here.
 nvim-memline = { path = "../memline" }
+# The ShaDa file format: the entries a file holds, read off the wire and
+# packed back onto it. `shada/` is what the editor does with them: the
+# file, the merge, and applying entries to and collecting them from the
+# editor's state. A variable's value is the editor's (`shada::Value` for
+# `TypVal`), and so is the text of every error.
+nvim-shada = { path = "../shada" }
 # Streams, sockets and child processes on the event loop: libuv pipes, TCP
 # and TTY handles, children spawned through libuv or on a PTY. `event`
 # re-exports it, and the editor is its `Host` (`event/host.rs`): the

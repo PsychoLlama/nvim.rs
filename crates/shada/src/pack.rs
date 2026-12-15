@@ -1,4 +1,4 @@
-//! Turning a [`ShadaEntry`] into msgpack.
+//! Turning a [`Entry`] into msgpack.
 //!
 //! One entry becomes four things in a row: its type, its timestamp, the byte
 //! length of its payload, and the payload — see `unpack` for the reading
@@ -10,7 +10,7 @@
 //! is what keeps a ShaDa file small, and it is why the map sizes below are
 //! counted before anything is written.
 //!
-//! The encodings are the API packer's (`msgpack_rpc::packer::format`), not
+//! The encodings are the API packer's (`apivalue::pack::format`), not
 //! the shortest msgpack allows: an unsigned value goes eight bytes wide
 //! above 2^28, and a string or binary of exactly 255 or 65535 bytes steps up
 //! a width. Both are on the wire of every ShaDa file ever written, so the
@@ -18,24 +18,19 @@
 
 #![forbid(unsafe_code)]
 
-use crate::api::keysets::KeyDict__shada_search_pat;
-use crate::cmdhist::HIST_SEARCH;
-use crate::eval::encode::encode_vim_to_msgpack;
-use crate::message_fmt::msg_cstr;
-use crate::msgpack_rpc::packer::{format, pack_to_bytes};
-use crate::semsg;
-use crate::types::{ApiDict, Integer, Object, VAR_BLOB, VAR_TYPE_BLOB};
-use std::ffi::CString;
+use apivalue::pack::format;
+use apivalue::{ApiDict, Integer, Object};
 
-use super::{
-    DEFAULT_POS, DEFAULT_REGISTER, DEFAULT_SEARCH_PATTERN, ShadaBufferListItem, ShadaEntry,
-    ShadaEntryData, ShadaExtra, ShadaFileMark, ShadaGlobalVar, ShadaHistoryItem, ShadaRegister,
-    WriteStatus, default_mark_name,
+use crate::entry::{
+    BufferListItem, DEFAULT_POS, DEFAULT_REGISTER, DEFAULT_SEARCH_PATTERN, Entry, EntryData, Extra,
+    FileMark, GlobalVar, HistoryItem, Register, WriteStatus, default_mark_name,
 };
+use crate::fields::SearchPattern;
+use crate::{BLOB_TAG, SEARCH_HISTORY, Value};
 
 /// A msgpack encoder into a byte vector.
 #[derive(Default, Debug)]
-pub(crate) struct Packer {
+pub struct Packer {
     out: Vec<u8>,
     /// Where one entry's payload is packed before its length is known,
     /// kept between entries so that its room is reused.
@@ -44,17 +39,17 @@ pub(crate) struct Packer {
 
 impl Packer {
     /// What has been packed.
-    pub(crate) fn bytes(&self) -> &[u8] {
+    pub fn bytes(&self) -> &[u8] {
         &self.out
     }
 
     /// Take what has been packed, leaving the packer empty.
-    pub(crate) fn take(&mut self) -> Vec<u8> {
+    pub fn take(&mut self) -> Vec<u8> {
         core::mem::take(&mut self.out)
     }
 
     /// Forget what has been packed, keeping the room.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.out.clear();
     }
 
@@ -94,7 +89,7 @@ impl Packer {
         self.out.extend_from_slice(bytes);
     }
 
-    fn bin(&mut self, bytes: &[u8]) {
+    pub(crate) fn bin(&mut self, bytes: &[u8]) {
         let header = format::bin_header(bytes.len()).expect("blob too long for msgpack");
         self.out.extend_from_slice(header.bytes());
         self.out.extend_from_slice(bytes);
@@ -106,7 +101,7 @@ impl Packer {
 
     /// The keys or elements an entry carries that this Nvim has no field
     /// for, exactly as they were read.
-    fn extra(&mut self, extra: &Option<ShadaExtra>) {
+    fn extra(&mut self, extra: &Option<Extra>) {
         if let Some(extra) = extra {
             self.raw(extra.bytes());
         }
@@ -115,8 +110,8 @@ impl Packer {
 
 /// How many map keys or array elements an entry carries that this Nvim has
 /// no field for.
-fn extra_len(extra: &Option<ShadaExtra>) -> u32 {
-    extra.as_ref().map_or(0, ShadaExtra::items)
+fn extra_len(extra: &Option<Extra>) -> u32 {
+    extra.as_ref().map_or(0, Extra::items)
 }
 
 /// 1 when a field differs from its default and so has to be written.
@@ -134,7 +129,7 @@ fn count(len: usize) -> u32 {
 /// `max_kbyte`, if non-zero, drops an entry whose payload comes out longer
 /// than that many kilobytes — quietly, since the file is still valid
 /// without it.
-pub(crate) fn pack_entry(out: &mut Packer, entry: &ShadaEntry, max_kbyte: usize) -> WriteStatus {
+pub fn pack_entry<V: Value>(out: &mut Packer, entry: &Entry<V>, max_kbyte: usize) -> WriteStatus {
     let mut scratch = core::mem::take(&mut out.scratch);
     scratch.clear();
     let mut payload = Packer {
@@ -159,32 +154,32 @@ pub(crate) fn pack_entry(out: &mut Packer, entry: &ShadaEntry, max_kbyte: usize)
 }
 
 /// Pack `entry`'s payload into `payload`.
-fn pack_payload(entry: &ShadaEntry, payload: &mut Packer) -> WriteStatus {
+fn pack_payload<V: Value>(entry: &Entry<V>, payload: &mut Packer) -> WriteStatus {
     let extra = &entry.extra;
     match &entry.data {
-        ShadaEntryData::Missing => unreachable!("shada: a missing entry is never written"),
-        ShadaEntryData::Unknown(item) => payload.raw(&item.contents),
-        ShadaEntryData::Header(header) => pack_header(header, payload),
-        ShadaEntryData::HistoryEntry(history) => pack_history(history, extra, payload),
-        ShadaEntryData::Variable(var) => {
+        EntryData::Missing => unreachable!("shada: a missing entry is never written"),
+        EntryData::Unknown(item) => payload.raw(&item.contents),
+        EntryData::Header(header) => pack_header(header, payload),
+        EntryData::HistoryEntry(history) => pack_history(history, extra, payload),
+        EntryData::Variable(var) => {
             if let Err(ignorable) = pack_variable(var, extra, payload) {
                 return ignorable;
             }
         }
-        ShadaEntryData::SubString(sub) => {
+        EntryData::SubString(sub) => {
             payload.array(1 + extra_len(extra));
-            payload.bin(sub.as_cstr().to_bytes());
+            payload.bin(sub.to_bytes());
             payload.extra(extra);
         }
-        ShadaEntryData::SearchPattern(pattern) => {
+        EntryData::SearchPattern(pattern) => {
             pack_search_pattern(pattern, extra, payload);
         }
-        ShadaEntryData::GlobalMark(mark)
-        | ShadaEntryData::LocalMark(mark)
-        | ShadaEntryData::Jump(mark)
-        | ShadaEntryData::Change(mark) => pack_mark(entry.kind(), mark, extra, payload),
-        ShadaEntryData::Register(reg) => pack_register(reg, extra, payload),
-        ShadaEntryData::BufferList(list) => pack_buffer_list(list, payload),
+        EntryData::GlobalMark(mark)
+        | EntryData::LocalMark(mark)
+        | EntryData::Jump(mark)
+        | EntryData::Change(mark) => pack_mark(entry.kind(), mark, extra, payload),
+        EntryData::Register(reg) => pack_register(reg, extra, payload),
+        EntryData::BufferList(list) => pack_buffer_list(list, payload),
     }
 
     WriteStatus::Successful
@@ -207,8 +202,8 @@ fn pack_header(header: &ApiDict, out: &mut Packer) {
 
 /// One history line: the history it belongs to, its text, and — for search
 /// history only — the character the search was started with.
-fn pack_history(history: &ShadaHistoryItem, extra: &Option<ShadaExtra>, out: &mut Packer) {
-    let is_search = core::ffi::c_int::from(history.histtype) == HIST_SEARCH;
+fn pack_history(history: &HistoryItem, extra: &Option<Extra>, out: &mut Packer) {
+    let is_search = history.histtype == SEARCH_HISTORY;
     out.array(2 + u32::from(is_search) + extra_len(extra));
     out.uint(u32::from(history.histtype));
     out.bin(history.text.to_bytes());
@@ -220,33 +215,22 @@ fn pack_history(history: &ShadaHistoryItem, extra: &Option<ShadaExtra>, out: &mu
 
 /// One global variable. A Blob is packed as binary like a String, so it
 /// carries a trailing type tag to tell the two apart when read back.
-fn pack_variable(
-    var: &ShadaGlobalVar,
-    extra: &Option<ShadaExtra>,
+fn pack_variable<V: Value>(
+    var: &GlobalVar<V>,
+    extra: &Option<Extra>,
     out: &mut Packer,
 ) -> Result<(), WriteStatus> {
-    let is_blob = var.value.v_type() == VAR_BLOB;
+    let is_blob = var.value.is_blob();
     out.array(2 + u32::from(is_blob) + extra_len(extra));
-    let varname = var.name.as_cstr().to_bytes();
-    out.bin(varname);
+    out.bin(var.name.to_bytes());
 
-    // What the encoder calls the value in its complaints.
-    let mut vardesc = b"variable g:".to_vec();
-    vardesc.extend_from_slice(varname);
-    let vardesc = CString::new(vardesc).expect("a name up to its first NUL");
-    let mut encoded = true;
-    let value = pack_to_bytes(|packer| {
-        encoded = encode_vim_to_msgpack(packer, &var.value, &vardesc);
-    });
-    if !encoded {
-        let name = msg_cstr(var.name.as_cstr());
-        semsg!("E574: Failed to write variable {name}");
+    let Ok(value) = var.value.pack(&var.name) else {
         // The rest of the file is still worth writing.
         return Err(WriteStatus::IgnError);
-    }
+    };
     out.raw(&value);
     if is_blob {
-        out.integer(Integer::from(VAR_TYPE_BLOB));
+        out.integer(BLOB_TAG);
     }
     out.extra(extra);
     Ok(())
@@ -256,11 +240,7 @@ fn pack_variable(
 /// written only when it differs from the default, and then always as the
 /// *negation* of that default — a flag that is present is by definition not
 /// the default value.
-fn pack_search_pattern(
-    pattern: &KeyDict__shada_search_pat,
-    extra: &Option<ShadaExtra>,
-    out: &mut Packer,
-) {
+fn pack_search_pattern(pattern: &SearchPattern, extra: &Option<Extra>, out: &mut Packer) {
     let default = DEFAULT_SEARCH_PATTERN;
     // Each flag, as (wire key, its value here, its default).
     let flags: [(&[u8], Option<bool>, Option<bool>); 8] = [
@@ -303,7 +283,7 @@ fn pack_search_pattern(
 
 /// A global mark, local mark, jump or change: a file name and a position in
 /// it, plus the mark's letter for the two kinds that have one.
-fn pack_mark(kind: u64, mark: &ShadaFileMark, extra: &Option<ShadaExtra>, out: &mut Packer) {
+fn pack_mark(kind: u64, mark: &FileMark, extra: &Option<Extra>, out: &mut Packer) {
     let default_name = default_mark_name(kind);
     let default = DEFAULT_POS;
 
@@ -315,7 +295,7 @@ fn pack_mark(kind: u64, mark: &ShadaFileMark, extra: &Option<ShadaExtra>, out: &
     out.map(size);
 
     out.key(b"f");
-    out.bin(mark.fname.as_cstr().to_bytes());
+    out.bin(mark.fname.to_bytes());
     if mark.mark.lnum != default.lnum {
         out.key(b"l");
         out.integer(Integer::from(mark.mark.lnum));
@@ -332,7 +312,7 @@ fn pack_mark(kind: u64, mark: &ShadaFileMark, extra: &Option<ShadaExtra>, out: &
 }
 
 /// One register: its lines, its name, and how it is put back.
-fn pack_register(reg: &ShadaRegister, extra: &Option<ShadaExtra>, out: &mut Packer) {
+fn pack_register(reg: &Register, extra: &Option<Extra>, out: &mut Packer) {
     let default = DEFAULT_REGISTER;
 
     let size = 2 // the contents and the name are always there
@@ -366,7 +346,7 @@ fn pack_register(reg: &ShadaRegister, extra: &Option<ShadaExtra>, out: &mut Pack
 
 /// The buffer list: one map per buffer, each a file name and the cursor
 /// position in it. The position's defaults are the same for every buffer.
-fn pack_buffer_list(list: &[ShadaBufferListItem], out: &mut Packer) {
+fn pack_buffer_list(list: &[BufferListItem], out: &mut Packer) {
     let default = DEFAULT_POS;
     out.array(count(list.len()));
     for buffer in list {
@@ -377,7 +357,7 @@ fn pack_buffer_list(list: &[ShadaBufferListItem], out: &mut Packer) {
         out.map(size);
 
         out.key(b"f");
-        out.bin(buffer.fname.as_cstr().to_bytes());
+        out.bin(buffer.fname.to_bytes());
         if buffer.pos.lnum != default.lnum {
             out.key(b"l");
             out.uint64(u64::from(buffer.pos.lnum.get().cast_unsigned()));

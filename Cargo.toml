@@ -23,6 +23,7 @@ members = [
   "crates/nvim",
   "crates/pos",
   "crates/regexp",
+  "crates/shada",
   "crates/slot",
   "crates/streams",
   "crates/terminfo",

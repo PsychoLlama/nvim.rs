@@ -12,22 +12,61 @@
 
 #![forbid(unsafe_code)]
 
-use crate::api::private::helpers::StringArray;
-use crate::api::private::keyset::{KeySet, Slot};
-use crate::eval::decode::unpack_typval;
-use crate::fileio::buffered::ReadFile;
-use crate::memory::claimed::read_claimed;
-use crate::types::{ApiString, Integer, TypVal};
+use apivalue::{ApiString, Integer};
 use core::ffi::c_int;
+use msgpack::claim::read_claimed;
 use msgpack::{Stop, Token};
 use std::borrow::Cow;
 use std::ffi::CString;
 
-use super::parse::{Malformed, parse_known};
-use super::{
-    ReadKinds, ReadStatus, ShadaEntry, ShadaEntryData, ShadaError, ShadaExtra, ShadaUnknownItem,
-};
-use super::{WANT_UNKNOWN, kind};
+use crate::Value;
+use crate::entry::{Entry, EntryData, Extra, ReadKinds, UnknownItem, WANT_UNKNOWN, kind};
+use crate::error::{Error, ReadStatus};
+use crate::fields::{Fields, Slot};
+use crate::parse::{Malformed, parse_known};
+
+/// A file entries are read from: what the reader needs of one, so that
+/// nothing has to be buffered twice or seeked over.
+pub trait Input {
+    /// Whether everything has been read.
+    fn at_eof(&self) -> bool;
+    /// How many bytes reading and skipping have consumed so far.
+    fn bytes_read(&self) -> u64;
+    /// Read into `buf`: how many bytes came (fewer only at the end), or a
+    /// negative error code.
+    fn read(&mut self, buf: &mut [u8]) -> isize;
+    /// Step over `size` bytes: how many went, or a negative error code.
+    fn skip(&mut self, size: usize) -> isize;
+    /// How many bytes the file holds without reading.
+    fn buffered(&self) -> usize;
+    /// The next `len` bytes, consumed, when the file already holds them.
+    fn try_read_buffered(&mut self, len: usize) -> Option<&[u8]>;
+}
+
+/// The file of a [`Source`] that only ever reads bytes: there is none.
+#[derive(Debug)]
+pub enum NoFile {}
+
+impl Input for NoFile {
+    fn at_eof(&self) -> bool {
+        match *self {}
+    }
+    fn bytes_read(&self) -> u64 {
+        match *self {}
+    }
+    fn read(&mut self, _: &mut [u8]) -> isize {
+        match *self {}
+    }
+    fn skip(&mut self, _: usize) -> isize {
+        match *self {}
+    }
+    fn buffered(&self) -> usize {
+        match *self {}
+    }
+    fn try_read_buffered(&mut self, _: usize) -> Option<&[u8]> {
+        match *self {}
+    }
+}
 
 /// A negative read or skip count, which is libuv's error code.
 fn uv_code(count: isize) -> c_int {
@@ -119,10 +158,10 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    /// One value as a Vimscript value, or why it is not one.
-    pub(crate) fn typval(&mut self) -> Result<TypVal, Stop> {
+    /// One value as the caller's variable value, or why it is not one.
+    pub(crate) fn value<V: Value>(&mut self) -> Result<V, Stop> {
         let mut data = self.rest;
-        let value = unpack_typval(&mut data);
+        let value = V::unpack(&mut data);
         self.rest = data;
         value
     }
@@ -135,8 +174,8 @@ impl<'a> Cursor<'a> {
     /// as a null `%s`.
     pub(crate) fn keydict(
         &mut self,
-        into: &mut dyn KeySet,
-        extra: &mut Option<ShadaExtra>,
+        into: &mut dyn Fields,
+        extra: &mut Option<Extra>,
     ) -> Result<(), Option<CString>> {
         let Some(Token::Map(pairs)) = self.token() else {
             return Err(Some(c"is not a dict".to_owned()));
@@ -154,19 +193,19 @@ impl<'a> Cursor<'a> {
             if key.is_empty() {
                 return Err(Some(complaint(b"has empty key", key)));
             }
-            let Some(field) = into.find(key) else {
+            let Some((field, slot)) = into.field(key) else {
                 if self.skip() != Parsed::Ok {
                     return Err(None);
                 }
                 let used = item_start.len() - self.rest.len();
-                ShadaExtra::push(extra, &item_start[..used]);
+                Extra::push(extra, &item_start[..used]);
                 continue;
             };
             if filled.contains(&field) {
                 return Err(Some(c"duplicate key".to_owned()));
             }
             filled.push(field);
-            if let Err(message) = self.field(into.slot(field)) {
+            if let Err(message) = self.field(slot) {
                 return Err(Some(complaint(message, key)));
             }
         }
@@ -198,13 +237,13 @@ impl<'a> Cursor<'a> {
                 };
                 *slot = Some(ApiString::from_bytes(val));
             }
-            Slot::StringArray(slot) => {
+            Slot::Strings(slot) => {
                 let Some(len) = self.array() else {
                     return Err(b"has %.*s key with non-array value");
                 };
                 // Built beside the slot and stored whole, a partial one too:
                 // the field is unset when this reaches it.
-                let mut array = StringArray::EMPTY;
+                let mut array = Vec::new();
                 let mut read = Ok(());
                 for _ in 0..len {
                     let Some(item) = self.string() else {
@@ -216,7 +255,6 @@ impl<'a> Cursor<'a> {
                 *slot = Some(array);
                 return read;
             }
-            _ => unreachable!("ShaDa's keysets hold booleans, integers and strings"),
         }
         Ok(())
     }
@@ -241,12 +279,12 @@ fn complaint(message: &[u8], key: &[u8]) -> CString {
 /// Where the entries come from: a file, or a ShaDa string the context stack
 /// holds in memory.
 #[derive(Debug)]
-pub(crate) enum Source<'a> {
-    File(ReadFile),
+pub enum Source<'a, F = NoFile> {
+    File(F),
     Bytes { data: &'a [u8], read: usize },
 }
 
-impl<'a> Source<'a> {
+impl<'a, F: Input> Source<'a, F> {
     /// Whether everything has been read.
     fn at_eof(&self) -> bool {
         match self {
@@ -318,8 +356,8 @@ impl<'a> Source<'a> {
         // file ends short of it.
         let owned = read_claimed(len, |piece| {
             self.read_exact(piece).map_err(|status| match status {
-                ReadStatus::NotShada(ShadaError::ReadShort(_)) => {
-                    ReadStatus::NotShada(ShadaError::ReadShort(len as u64))
+                ReadStatus::NotShada(Error::ReadShort(_)) => {
+                    ReadStatus::NotShada(Error::ReadShort(len as u64))
                 }
                 other => other,
             })
@@ -331,12 +369,10 @@ impl<'a> Source<'a> {
     fn read_exact(&mut self, buf: &mut [u8]) -> Result<(), ReadStatus> {
         let read_bytes = self.read(buf);
         if read_bytes < 0 {
-            return Err(ReadStatus::ReadError(ShadaError::Read(uv_code(read_bytes))));
+            return Err(ReadStatus::ReadError(Error::Read(uv_code(read_bytes))));
         }
         if read_bytes.cast_unsigned() != buf.len() {
-            return Err(ReadStatus::NotShada(
-                ShadaError::ReadShort(buf.len() as u64),
-            ));
+            return Err(ReadStatus::NotShada(Error::ReadShort(buf.len() as u64)));
         }
         Ok(())
     }
@@ -345,7 +381,7 @@ impl<'a> Source<'a> {
     fn skip_exact(&mut self, size: usize) -> Result<(), ReadStatus> {
         let skip_bytes = self.skip(size);
         if skip_bytes < 0 {
-            return Err(ReadStatus::ReadError(ShadaError::Skip(uv_code(skip_bytes))));
+            return Err(ReadStatus::ReadError(Error::Skip(uv_code(skip_bytes))));
         }
         if skip_bytes.cast_unsigned() != size {
             assert!(
@@ -353,9 +389,9 @@ impl<'a> Source<'a> {
                 "skipped past end of file"
             );
             return Err(ReadStatus::NotShada(if self.at_eof() {
-                ShadaError::SkipEnded(size as u64)
+                Error::SkipEnded(size as u64)
             } else {
-                ShadaError::SkipShort
+                Error::SkipShort
             }));
         }
         Ok(())
@@ -375,7 +411,7 @@ impl<'a> Source<'a> {
         let mut first = [0u8; 1];
         let read_bytes = self.read(&mut first);
         if read_bytes < 0 {
-            return Err(ReadStatus::ReadError(ShadaError::ReadInteger(uv_code(
+            return Err(ReadStatus::ReadError(Error::ReadInteger(uv_code(
                 read_bytes,
             ))));
         }
@@ -383,7 +419,7 @@ impl<'a> Source<'a> {
             if allow_eof && self.at_eof() {
                 return Err(ReadStatus::Finished);
             }
-            return Err(ReadStatus::NotShada(ShadaError::NoInteger(fpos)));
+            return Err(ReadStatus::NotShada(Error::NoInteger(fpos)));
         }
 
         // A positive fixint is its own value; the four uint formats say how
@@ -397,7 +433,7 @@ impl<'a> Source<'a> {
             0xcd => 2,
             0xce => 4,
             0xcf => 8,
-            _ => return Err(ReadStatus::NotShada(ShadaError::NotInteger(fpos))),
+            _ => return Err(ReadStatus::NotShada(Error::NotInteger(fpos))),
         };
         let mut bytes = [0u8; 8];
         self.read_exact(&mut bytes[8 - length..])?;
@@ -412,12 +448,12 @@ impl<'a> Source<'a> {
         let length = self.read_uint64(false)?;
 
         if length > isize::MAX as u64 {
-            return Err(ReadStatus::NotShada(ShadaError::TooLong(fpos)));
+            return Err(ReadStatus::NotShada(Error::TooLong(fpos)));
         }
         if kind == 0 {
             // The internal "missing" kind would otherwise be skipped
             // silently, because `1 << 0` is never in the flags.
-            return Err(ReadStatus::NotShada(ShadaError::MissingKind(fpos)));
+            return Err(ReadStatus::NotShada(Error::MissingKind(fpos)));
         }
         Ok(Header {
             kind,
@@ -427,27 +463,29 @@ impl<'a> Source<'a> {
         })
     }
 
-    /// Close a file source, saying so if that fails: the file was read, so
-    /// there is nothing to do about it but say. A string has nothing to
-    /// close.
-    pub(crate) fn close(self) {
-        if let Source::File(file) = self
-            && let Err(error) = file.close()
-        {
-            ShadaError::Close(error).report();
+    /// The file of a file source, to be closed; a string has none.
+    pub fn into_file(self) -> Option<F> {
+        match self {
+            Source::File(file) => Some(file),
+            Source::Bytes { .. } => None,
         }
     }
 
     /// Read the next entry.
     ///
-    /// `kinds` says which kinds the caller wants (see [`super::want`]);
+    /// `kinds` says which kinds the caller wants (see [`crate::want`]);
     /// anything else is skipped. `max_kbyte`, if non-zero, skips entries
     /// longer than that many kilobytes.
-    pub(crate) fn next_entry(
+    ///
+    /// # Errors
+    /// [`ReadStatus::Finished`] at the end, and otherwise why no entry
+    /// came: the file could not be read, is not ShaDa, or this one entry
+    /// is malformed.
+    pub fn next_entry<V: Value>(
         &mut self,
         kinds: ReadKinds,
         max_kbyte: usize,
-    ) -> Result<ShadaEntry, ReadStatus> {
+    ) -> Result<Entry<V>, ReadStatus> {
         loop {
             if self.at_eof() {
                 return Err(ReadStatus::Finished);
@@ -477,14 +515,11 @@ impl<'a> Source<'a> {
                     let status = cursor.skip();
                     check_status(parse_pos, status, cursor.left())?;
                 }
-                let item = ShadaUnknownItem {
+                let item = UnknownItem {
                     kind: header.kind,
                     contents: body.into_owned(),
                 };
-                return Ok(ShadaEntry::new(
-                    header.timestamp,
-                    ShadaEntryData::Unknown(item),
-                ));
+                return Ok(Entry::new(header.timestamp, EntryData::Unknown(item)));
             }
 
             return parse_known(&header, &mut cursor)
@@ -501,10 +536,10 @@ pub(crate) fn check_status(
 ) -> Result<(), ReadStatus> {
     let at = initial_fpos;
     match status {
-        Parsed::Ok if remaining != 0 => Err(ReadStatus::NotShada(ShadaError::ExtraBytes(at))),
+        Parsed::Ok if remaining != 0 => Err(ReadStatus::NotShada(Error::ExtraBytes(at))),
         Parsed::Ok => Ok(()),
-        Parsed::Eof => Err(ReadStatus::NotShada(ShadaError::Incomplete(at))),
-        Parsed::Error => Err(ReadStatus::NotShada(ShadaError::NotMsgpack(at))),
+        Parsed::Eof => Err(ReadStatus::NotShada(Error::Incomplete(at))),
+        Parsed::Error => Err(ReadStatus::NotShada(Error::NotMsgpack(at))),
     }
 }
 

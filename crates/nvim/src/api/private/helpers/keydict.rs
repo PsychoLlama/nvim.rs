@@ -89,7 +89,6 @@ pub(crate) fn api_dict_to_keydict(retval: &mut dyn KeySet, dict: ApiDict) -> Res
                     "Invalid key: '{name}' is only allowed from Lua"
                 ));
             }
-            Slot::StringArray(_) => unreachable!("only ShaDa's own keysets hold a string array"),
         }
     }
     Ok(())
@@ -119,9 +118,6 @@ pub(crate) fn api_keydict_to_dict(value: &mut dyn KeySet) -> ApiDict {
                 _ => Object::window(*h),
             },
             Slot::LuaRef(Some(_)) => Object::Nil,
-            Slot::StringArray(Some(_)) => {
-                unreachable!("only ShaDa's own keysets hold a string array")
-            }
             // A field the caller never named is not a key of the answer.
             _ => continue,
         };

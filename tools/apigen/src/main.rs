@@ -678,8 +678,6 @@ fn key_kind(ty: &str) -> Option<(&'static str, &'static str)> {
         "TabpageHandle" => ("Tabpage", "Handle"),
         // Anything goes.
         "Object" => ("Any", "Any"),
-        // ShaDa's own unpacked-in-place array of strings.
-        "StringArray" => ("StringArray", "StringArray"),
         _ => return None,
     })
 }
