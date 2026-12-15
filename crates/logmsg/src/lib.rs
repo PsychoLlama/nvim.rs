@@ -12,6 +12,8 @@
 //! ([`skipped`]): a process may log before it has decided where the log
 //! is, and one that never decides -- a test, a tool -- logs nowhere.
 
+pub mod arg;
+
 use core::ffi::CStr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU16, Ordering};
