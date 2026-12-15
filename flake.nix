@@ -1,6 +1,9 @@
 {
   description = "Port of Neovim to Rust";
 
+  # `fenix.toolchainOf` reads the channel manifest out of a derivation.
+  nixConfig.allow-import-from-derivation = true;
+
   inputs = {
     # Linux-only: the build.rs link line (`-lrt`, `-ldl`/`-lutil`,
     # `--export-dynamic`) and the ported sources are GNU/Linux-bound,
