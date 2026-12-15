@@ -15,6 +15,7 @@ members = [
   "crates/mainthread",
   "crates/marktree",
   "crates/memfile",
+  "crates/memline",
   "crates/msgpack",
   "crates/multiqueue",
   "crates/nvim",

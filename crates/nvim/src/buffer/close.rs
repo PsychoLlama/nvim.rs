@@ -612,7 +612,7 @@ pub fn buf_clear_file(buffer: Buf) {
     // cached line, without freeing it; the memfile it pointed into is gone
     // either way.
     buffer.ml().forget_line();
-    buffer.ml().ml_flags = MlFlags::EMPTY; // empty buffer
+    buffer.ml().empty = true; // empty buffer
 }
 
 /// Clear the current buffer's contents.

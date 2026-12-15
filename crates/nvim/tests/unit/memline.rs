@@ -29,12 +29,13 @@ use neovim::types::ColNr;
 use std::ffi::{CString, c_int, c_long};
 use std::mem::offset_of;
 
-use neovim::buffer::{BLN_LISTED, DOBUF_WIPE, buflist_new, close_buffer};
-use neovim::memline::{
+use memline::{
     B0_FNAME_SIZE_CRYPT, B0_FNAME_SIZE_NOCRYPT, B0_FNAME_SIZE_ORG, B0_HNAME_SIZE, B0_MAGIC_CHAR,
-    B0_MAGIC_INT, B0_MAGIC_LONG, B0_MAGIC_SHORT, B0_UNAME_SIZE, BLOCK0_ID0, BLOCK0_ID1, Lines,
-    ZeroBlockLayout, ml_append_bytes, ml_close, ml_open, ml_open_file, ml_preserve,
+    B0_MAGIC_INT, B0_MAGIC_LONG, B0_MAGIC_SHORT, B0_UNAME_SIZE, BLOCK0_ID0, BLOCK0_ID1,
+    ZeroBlockLayout,
 };
+use neovim::buffer::{BLN_LISTED, DOBUF_WIPE, buflist_new, close_buffer};
+use neovim::memline::{Lines, ml_append_bytes, ml_close, ml_open, ml_open_file, ml_preserve};
 use neovim::memory::{XString, try_malloc};
 use neovim::option::vars::P_DIR;
 use neovim::types::{Buffer, LineNr};

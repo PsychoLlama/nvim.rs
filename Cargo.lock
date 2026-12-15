@@ -25,6 +25,7 @@ dependencies = [
  "nvim-mainthread",
  "nvim-marktree",
  "nvim-memfile",
+ "nvim-memline",
  "nvim-msgpack",
  "nvim-pos",
  "nvim-regexp",
@@ -118,6 +119,14 @@ dependencies = [
  "libc",
  "nvim-globalcell",
  "thiserror",
+]
+
+[[package]]
+name = "nvim-memline"
+version = "0.0.0"
+dependencies = [
+ "nvim-memfile",
+ "nvim-pos",
 ]
 
 [[package]]

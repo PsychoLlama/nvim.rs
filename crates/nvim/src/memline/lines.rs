@@ -1,7 +1,7 @@
 //! The line API the rest of the editor calls.
 //!
-//! Everything here is a thin front for the tree in
-//! [`tree`](super::tree) and [`edit`](super::edit): flush whatever line
+//! Everything here is a thin front for the tree in the `nvim-memline`
+//! crate, reached through [`host`](super::host): flush whatever line
 //! `ml_replace` left pending, check the line number, dispatch. The one
 //! thing that lives here in its own right is the `DB_MARKED` bit, which
 //! `:global` uses to remember which lines it still has to visit.
@@ -555,6 +555,7 @@ pub(crate) fn deleted_counts(buffer: Buf, text: &[u8], len: usize) -> Option<Del
         .update_need_codepoints()
         .then(|| utf_lengths(text, text.len()));
     Some(DeletedCounts {
+        lines: 1,
         bytes: text.len(),
         units,
     })
@@ -563,8 +564,22 @@ pub(crate) fn deleted_counts(buffer: Buf, text: &[u8], len: usize) -> Option<Del
 /// [`deleted_counts`]' answer: bytes, and code points and units when the
 /// buffer's watchers want them.
 pub(crate) struct DeletedCounts {
+    /// How many lines were measured: each carries a newline besides.
+    lines: usize,
     bytes: usize,
     units: Option<(usize, usize)>,
+}
+
+impl DeletedCounts {
+    /// Count another line's in.
+    pub(crate) fn merge(&mut self, other: DeletedCounts) {
+        self.lines += other.lines;
+        self.bytes += other.bytes;
+        if let (Some(sum), Some(more)) = (&mut self.units, other.units) {
+            sum.0 += more.0;
+            sum.1 += more.1;
+        }
+    }
 }
 
 /// Add what [`deleted_counts`] measured to `buffer`'s counts.
@@ -572,12 +587,13 @@ pub(crate) fn book_deleted(buffer: Buf, counts: Option<DeletedCounts>) {
     let Some(counts) = counts else {
         return;
     };
-    // The + 1 is the newline the line carries internally.
-    buffer.set_deleted_bytes(buffer.deleted_bytes() + counts.bytes + 1);
-    buffer.set_deleted_bytes2(buffer.deleted_bytes2() + counts.bytes + 1);
+    // The lines are the newlines they carry internally.
+    let newlines = counts.lines;
+    buffer.set_deleted_bytes(buffer.deleted_bytes() + counts.bytes + newlines);
+    buffer.set_deleted_bytes2(buffer.deleted_bytes2() + counts.bytes + newlines);
     if let Some((points, units)) = counts.units {
-        buffer.set_deleted_codepoints(buffer.deleted_codepoints() + points + 1); // NL char
-        buffer.set_deleted_codeunits(buffer.deleted_codeunits() + units + 1);
+        buffer.set_deleted_codepoints(buffer.deleted_codepoints() + points + newlines); // NL char
+        buffer.set_deleted_codeunits(buffer.deleted_codeunits() + units + newlines);
     }
 }
 
@@ -674,7 +690,7 @@ pub fn ml_delete_flags(lnum: LineNr, flags: c_int) -> Result<(), LineError> {
     ml_delete_int(Buf::current(), lnum, flags)
 }
 
-/// Set the [`DB_MARKED`] bit on line `lnum`.
+/// Set the [`DB_MARKED`](::memline::DB_MARKED) bit on line `lnum`.
 pub fn ml_setmarked(lnum: LineNr) {
     let buffer = Buf::current();
     if lnum < LineNr::ONE || lnum > buffer.line_count() || !buffer.ml().is_open() {
@@ -683,7 +699,7 @@ pub fn ml_setmarked(lnum: LineNr) {
     if LOWEST_MARKED.get() == LineNr::ZERO || LOWEST_MARKED.get() > lnum {
         LOWEST_MARKED.set(lnum);
     }
-    let Some(id) = ml_find_line(buffer, lnum, ML_FIND) else {
+    let Some(id) = ml_find_line(buffer, lnum, Action::Find) else {
         return;
     };
     let idx = (lnum - buffer.ml().locked_low()).cast_unsigned() as usize;
@@ -691,7 +707,7 @@ pub fn ml_setmarked(lnum: LineNr) {
     buffer.ml().locked_is_dirty();
 }
 
-/// Walk the lines from `LOWEST_MARKED` on, clearing every [`DB_MARKED`] bit
+/// Walk the lines from `LOWEST_MARKED` on, clearing every [`DB_MARKED`](::memline::DB_MARKED) bit
 /// found. With `first`, stop at the first one and answer its line; otherwise
 /// answer 0 once all are clear.
 fn clear_marks(first: bool) -> LineNr {
@@ -702,7 +718,7 @@ fn clear_marks(first: bool) -> LineNr {
     // starting at line 1 skips only a read that could find nothing.
     let mut lnum = LOWEST_MARKED.get().max(LineNr::ONE);
     while lnum <= buffer.line_count() {
-        let Some(id) = ml_find_line(buffer, lnum, ML_FIND) else {
+        let Some(id) = ml_find_line(buffer, lnum, Action::Find) else {
             return LineNr::ZERO;
         };
         let mut held = buffer.ml();
@@ -732,7 +748,7 @@ fn clear_marks(first: bool) -> LineNr {
     LineNr::ZERO
 }
 
-/// The first line with its [`DB_MARKED`] bit set, clearing the bit. Zero when
+/// The first line with its [`DB_MARKED`](::memline::DB_MARKED) bit set, clearing the bit. Zero when
 /// there is none left.
 pub fn ml_firstmarked() -> LineNr {
     if !Buf::current().ml_is_open() {
@@ -743,7 +759,7 @@ pub fn ml_firstmarked() -> LineNr {
     clear_marks(true)
 }
 
-/// Clear every [`DB_MARKED`] bit.
+/// Clear every [`DB_MARKED`](::memline::DB_MARKED) bit.
 pub fn ml_clearmarked() {
     if !Buf::current().ml_is_open() {
         return; // nothing to do

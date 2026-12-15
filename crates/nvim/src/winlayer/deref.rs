@@ -399,7 +399,11 @@ impl Buf {
     #[track_caller]
     pub(crate) fn ml_flags(self) -> MlFlags {
         // SAFETY: one read.
-        unsafe { self.ml_unlent() }.ml_flags
+        if unsafe { self.ml_unlent() }.empty {
+            MlFlags::EMPTY
+        } else {
+            MlFlags::NONE
+        }
     }
 
     /// Store the memline's flags in place.
@@ -408,7 +412,7 @@ impl Buf {
     pub(crate) fn set_ml_flags(self, flags: MlFlags) {
         // SAFETY: one write.
         let ml = unsafe { self.ml_unlent_mut() };
-        ml.ml_flags = flags;
+        ml.empty = flags.has(MlFlags::EMPTY);
     }
 
     /// The cached line, lent out of the walk that just filled the cache

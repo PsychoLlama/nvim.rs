@@ -3,18 +3,20 @@
 //!
 //! Pointer blocks branch by line count and data blocks hold the text; block
 //! zero is the header that makes a swap file recognisable to another Nvim.
-//! This module owns opening and closing one; the children own the rest —
-//! [`tree`] the walk, [`edit`] the insert and delete, [`lines`] the API the
-//! editor calls, [`offsets`] byte offsets, [`block0`] the header,
-//! [`swapname`] where the swap file goes and [`recover`] reading one back;
-//! [`blocks`] is the three block layouts, as views over a memfile page.
+//! The tree itself -- the walk, the insert and delete, byte offsets and the
+//! three block layouts -- is the `nvim-memline` crate ([`::memline`]), which
+//! knows nothing of buffers. This module owns opening and closing one for a
+//! buffer; the children own the rest — [`host`] lends a buffer's memline to
+//! the crate and reports what it found, [`lines`] is the API the editor
+//! calls, [`offsets`] byte offsets, [`block0`] the header, [`swapname`]
+//! where the swap file goes and [`recover`] reading one back.
 
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::autocmd::defs::AutoEvent;
 use crate::cstr;
-use crate::fileio::{EOL_DOS, FileOffset, READ_NEW};
+use crate::fileio::{FileOffset, READ_NEW};
 use crate::input::{FLUSH_TYPEAHEAD, flush_buffers};
 use crate::memfile::{BlockNr, MIN_SWAP_PAGE_SIZE};
 use crate::path::EQUAL_FILES;
@@ -24,7 +26,7 @@ use crate::autocmd::has_autocmd;
 use crate::buffer::state::SWAP_EXISTS_ACTION;
 use crate::buffer::{BufFlags, buf_inc_changedtick, buf_spname, open_buffer};
 use crate::change::{changed_internal, unchanged};
-use crate::cursor::{check_cursor, coladvance};
+use crate::cursor::check_cursor;
 use crate::dialog::do_dialog;
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later};
@@ -37,19 +39,16 @@ use crate::fileio::{
 use crate::global_cell::GlobalCell;
 use crate::guard::{Allow, Suppress};
 use crate::input::state::GOT_INT;
-use crate::mark::setpcmark;
-use crate::mbyte::{char_at, cluster_len, head_off, mb_adjust_cursor, utf_lengths};
+use crate::mbyte::{char_at, cluster_len, head_off, utf_lengths};
 use crate::memfile::{
     MemFile, MfDirty, Scope, SwapMessages, close_memfile, mf_close_file, open_swap_file, sync_swap,
 };
 use crate::memline::state::InfoPtr;
 use crate::memory::XString;
-use crate::message::state::{
-    MSG_EXT_SKIP_FLUSH, MSG_ROW, MSG_SILENT, NEED_WAIT_RETURN, NO_LINES_MSG,
-};
+use crate::message::state::{MSG_EXT_SKIP_FLUSH, MSG_ROW, MSG_SILENT, NEED_WAIT_RETURN};
 use crate::message::{
     emsg, iemsg, msg, msg_ext_set_kind, msg_multiline, msg_outnum, msg_reset_scroll, msg_str,
-    msg_str_hl, set_keep_msg, verb_msg,
+    msg_str_hl, verb_msg,
 };
 use crate::message_fmt::msg_cstr_opt;
 use crate::option::defs::OptVal;
@@ -60,13 +59,12 @@ use crate::os::cshim::gettext;
 use crate::os::env::process_id;
 use crate::os::fs::{os_remove, path_exists};
 use crate::os::input::{line_breakcheck, os_char_avail};
-use crate::os::libc::{int64_t, size_t, time_t, uint64_t};
+use crate::os::libc::{size_t, time_t, uint64_t};
 use crate::os::proc::os_proc_running;
 use crate::os::time::{ctime_text, os_time};
 use crate::path::{
     after_pathsep, concat_fnames, expand_wildcards, fix_fname, path_fnamecmp, path_full_compare,
-    path_is_absolute, path_tail, same_directory, shorten_dir, tail_index, vim_full_name,
-    vim_ispathsep,
+    path_is_absolute, path_tail, same_directory, tail_index, vim_full_name, vim_ispathsep,
 };
 use crate::pos::MAXLNUM;
 use crate::semsg;
@@ -84,25 +82,35 @@ use core::ffi::c_int;
 
 // The carve of the transpiled module; see each child's docs.
 mod error;
-pub use self::error::LineError;
 pub(crate) use self::error::MemlineError;
-mod blocks;
-pub use self::blocks::*;
+pub use ::memline::LineError;
+pub(crate) use ::memline::{
+    APPEND_NEW as ML_APPEND_NEW, Action, B0_FF_MASK, B0_FNAME_SIZE_CRYPT, B0_FNAME_SIZE_NOCRYPT,
+    B0_HAS_FENC, B0_HNAME_SIZE, B0_MAGIC_CHAR, B0_MAGIC_INT, B0_MAGIC_LONG, B0_MAGIC_SHORT,
+    B0_SAME_DIR, B0_SIZE, B0_UNAME_SIZE, BLOCK0_ID0, BLOCK0_ID1, DataBlock, HEADER_SIZE,
+    PointerBlock, PointerEntry, WrongBlock, ZeroBlock, low32,
+};
 mod block0;
 pub use self::block0::*;
 mod swapname;
 pub use self::swapname::*;
 mod recover;
 pub use self::recover::*;
-mod tree;
-pub(crate) use self::tree::*;
-mod edit;
-pub(crate) use self::edit::*;
+mod host;
+pub(crate) use self::host::*;
 mod offsets;
 pub use self::offsets::*;
 mod lines;
-pub mod state;
 pub use self::lines::*;
+
+/// The line store's types, as the editor holds them: a memline whose
+/// memfile reports to the editor's messages.
+pub mod state {
+    pub use ::memline::InfoPtr;
+
+    /// A buffer's memline.
+    pub type MemLine = ::memline::MemLine<crate::memfile::SwapMessages>;
+}
 
 pub(crate) static INHIBIT_DELETE_COUNT: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
 
@@ -162,33 +170,12 @@ impl SwapExistsChoice {
 pub type UpdBlock0 = ::core::ffi::c_uint;
 pub const UB_SAME_DIR: UpdBlock0 = 1;
 pub const UB_FNAME: UpdBlock0 = 0;
-/// `action` for [`ml_find_line`]: only release the locked block.
-pub const ML_FLUSH: ::core::ffi::c_int = 2;
-/// `action` for [`ml_find_line`]: a line is about to be deleted here.
-pub const ML_DELETE: ::core::ffi::c_int = 17;
-/// `action` for [`ml_find_line`]: a line is about to be inserted here.
-pub const ML_INSERT: ::core::ffi::c_int = 18;
-/// `action` for [`ml_find_line`]: just look the line up.
-pub const ML_FIND: ::core::ffi::c_int = 19;
-/// Lines below which two neighbouring chunk-index entries are merged, and
-/// the size a split aims for.
-pub const MLCS_MINL: ::core::ffi::c_int = 400;
-/// Lines above which a chunk-index entry is split in two.
-pub const MLCS_MAXL: ::core::ffi::c_int = 800;
-/// `flags` for `ml_append_int`: carry the `DB_MARKED` bit onto the new line.
-pub const ML_APPEND_MARK: ::core::ffi::c_int = 2;
-/// `flags` for `ml_append_int`: this is a fresh file being read in, so the
-/// block may be numbered negatively and need not keep its position.
-pub const ML_APPEND_NEW: ::core::ffi::c_int = 1;
 /// `flags` for `ml_delete_int`: say "--No lines in buffer--" if the buffer
 /// ends up empty.
 pub const ML_DEL_MESSAGE: ::core::ffi::c_int = 1;
-pub const ML_CHNK_ADDLINE: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
-pub const ML_CHNK_DELLINE: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
-pub const ML_CHNK_UPDLINE: ::core::ffi::c_int = 3 as ::core::ffi::c_int;
 crate::flag_set! {
     /// What a buffer's memline is holding right now -- upstream's `ML_*`,
-    /// the bits [`crate::memline::state::MemLine::ml_flags`] carries.
+    /// which the memline keeps as its `empty` flag.
     ///
     /// c2rust emitted these as a bare `int` and re-emitted the `#define`s
     /// once per translation unit: seventeen copies of `ML_EMPTY` alone, in
@@ -204,7 +191,6 @@ pub const SEA_NONE: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
 pub const SEA_QUIT: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
 pub const SEA_RECOVER: ::core::ffi::c_int = 3 as ::core::ffi::c_int;
 pub const SEA_READONLY: ::core::ffi::c_int = 4 as ::core::ffi::c_int;
-pub const STACK_INCR: ::core::ffi::c_int = 5 as ::core::ffi::c_int;
 pub(crate) const SEA_DIALOG: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
 /// One translated static message on the report, in `hl_id`.
 ///
@@ -232,7 +218,7 @@ fn tell(text: &'static ::core::ffi::CStr, hl_id: ::core::ffi::c_int) {
     msg(gettext(text), hl_id);
 }
 
-/// The lowest line number that may still carry a [`DB_MARKED`] bit, so
+/// The lowest line number that may still carry a [`DB_MARKED`](::memline::DB_MARKED) bit, so
 /// `ml_firstmarked` need not start its search at line one.
 static LOWEST_MARKED: GlobalCell<LineNr> = GlobalCell::new(LineNr::ZERO);
 
@@ -249,7 +235,7 @@ pub fn ml_open(buffer: Buf) -> Result<(), Failed> {
     buffer.ml().stack_clear();
     buffer.ml().ml_locked = None;
     buffer.ml().clear_cache();
-    buffer.ml().ml_chunks.free();
+    buffer.ml().free_chunks();
 
     if cmdmod_has(CmdModFlags::NOSWAPFILE) {
         buffer.set_b_p_swf(0);
@@ -331,37 +317,20 @@ fn ml_open_blocks(buffer: Buf) -> Result<(), Failed> {
         let _ = sync_swap(buffer.ml().memfile(), Scope::Filed, false, false);
     }
 
-    // Block one: the root pointer block, pointing at the one data block.
-    let mut held = buffer.ml();
-    let memfile = held.memfile();
-    let id = ml_new_ptr(memfile);
-    if memfile.block_nr(id) != 1 {
-        iemsg(gettext(c"E298: Didn't get block nr 1?"));
-        memfile.put(id, false, false);
-        return Err(Failed);
+    // Blocks one and two: the root pointer block and the data block holding
+    // the one empty line.
+    let planted = buffer.ml().plant();
+    match planted {
+        Ok(()) => Ok(()),
+        Err(WrongBlock(1)) => {
+            iemsg(gettext(c"E298: Didn't get block nr 1?"));
+            Err(Failed)
+        }
+        Err(WrongBlock(_)) => {
+            iemsg(gettext(c"E298: Didn't get block nr 2?"));
+            Err(Failed)
+        }
     }
-    let mut pointers = PointerBlock(memfile.page_mut(id));
-    pointers.set_count(1);
-    // Line count after the insertion below.
-    pointers.set_child(0, 2, 1, 1, LineNr::ONE);
-    memfile.put(id, true, false);
-
-    // Block two: the first data block, holding one empty line.
-    let id = ml_new_data(memfile, false, 1);
-    if memfile.block_nr(id) != 2 {
-        iemsg(gettext(c"E298: Didn't get block nr 2?"));
-        memfile.put(id, false, false);
-        return Err(Failed);
-    }
-    let mut data = DataBlock(memfile.page_mut(id));
-    let start = data.txt_start() - 1; // at the end of the block
-    data.set_txt_start(start);
-    data.set_index(0, start);
-    data.set_free(data.free() - 1 - INDEX_BYTES);
-    data.set_line_count(1);
-    data.write(start as usize, &[0]);
-    drop(held);
-    Ok(())
 }
 
 /// Open a swap file for every buffer that could use one.
@@ -472,7 +441,7 @@ pub fn ml_close(buffer: Buf, del_file: ::core::ffi::c_int) {
     // The cached line, whatever it was: an owned one is dropped here.
     buffer.ml().clear_cache();
     buffer.ml().stack_free();
-    buffer.ml().ml_chunks.free();
+    buffer.ml().free_chunks();
 
     // Clear the "recovered" flag, so the ATTENTION prompt comes back the
     // next time this buffer is loaded.

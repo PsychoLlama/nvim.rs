@@ -17,20 +17,20 @@
 //!   per child, in line order.
 //! * **Block zero** is the swap file's header: [`ZeroBlockLayout`].
 //!
-//! [`MemFile::page`]: crate::memfile::MemFile::page
+//! [`MemFile::page`]: memfile::MemFile::page
 
 #![forbid(unsafe_code)]
 
 use core::ffi::{c_int, c_long, c_uint};
 use core::mem::{offset_of, size_of};
 
-use crate::memfile::BlockNr;
-use crate::types::LineNr;
+use memfile::BlockNr;
+use pos::LineNr;
 
 /// The data block layout: a header and the index that follows it.
 #[repr(C)]
 #[derive(Debug)]
-pub(crate) struct DataBlockLayout {
+pub struct DataBlockLayout {
     pub db_id: u16,
     /// Bytes free between the end of the index and the start of the text.
     pub db_free: c_uint,
@@ -43,30 +43,30 @@ pub(crate) struct DataBlockLayout {
 }
 
 /// `db_id` of a data block: `"da"`.
-pub(crate) const DATA_ID: u16 = 25697;
+pub const DATA_ID: u16 = 25697;
 /// The marker `:global` sets on a line it still has to visit.
-pub(crate) const DB_MARKED: c_uint = 1 << (c_uint::BITS - 1);
+pub const DB_MARKED: c_uint = 1 << (c_uint::BITS - 1);
 /// An index entry without its [`DB_MARKED`] bit: the line's start.
-pub(crate) const DB_INDEX_MASK: c_uint = !DB_MARKED;
+pub const DB_INDEX_MASK: c_uint = !DB_MARKED;
 /// One index entry.
-pub(crate) const INDEX_SIZE: usize = size_of::<c_uint>();
+pub const INDEX_SIZE: usize = size_of::<c_uint>();
 /// [`INDEX_SIZE`] in the block's own unit, for the free-space arithmetic.
-pub(crate) const INDEX_BYTES: c_uint = c_uint::BITS / 8;
+pub const INDEX_BYTES: c_uint = c_uint::BITS / 8;
 const _: () = assert!(INDEX_SIZE == 4 && INDEX_BYTES == 4);
 
 /// The low 32 bits of `n`: what C keeps when it stores a wider integer in an
 /// `int` or `unsigned`. Free -- the same truncating move the cast was.
-pub(crate) fn low32(n: i64) -> c_uint {
+pub fn low32(n: i64) -> c_uint {
     let [a, b, c, d, ..] = n.to_le_bytes();
     c_uint::from_le_bytes([a, b, c, d])
 }
 /// The data block header: where the index starts.
-pub(crate) const HEADER_SIZE: usize = offset_of!(DataBlockLayout, db_index);
+pub const HEADER_SIZE: usize = offset_of!(DataBlockLayout, db_index);
 
 /// One child of a pointer block.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
-pub(crate) struct PointerEntry {
+pub struct PointerEntry {
     /// The child's block number.
     pub pe_bnum: BlockNr,
     /// How many lines the child holds.
@@ -81,7 +81,7 @@ pub(crate) struct PointerEntry {
 /// The pointer block layout: a header and the entries that follow it.
 #[repr(C)]
 #[derive(Debug)]
-pub(crate) struct PointerBlockLayout {
+pub struct PointerBlockLayout {
     pub pb_id: u16,
     pub pb_count: u16,
     /// How many entries fit: stored, so a swap file written with another
@@ -91,7 +91,7 @@ pub(crate) struct PointerBlockLayout {
 }
 
 /// `pb_id` of a pointer block: `"tp"`.
-pub(crate) const PTR_ID: u16 = 28788;
+pub const PTR_ID: u16 = 28788;
 
 pub const B0_HNAME_SIZE: c_uint = 40;
 pub const B0_UNAME_SIZE: c_uint = 40;
@@ -104,10 +104,10 @@ pub const B0_MAGIC_INT: c_uint = 539_042_339;
 pub const B0_MAGIC_LONG: c_uint = 808_530_483;
 pub const BLOCK0_ID1: u8 = b'0';
 pub const BLOCK0_ID0: u8 = b'b';
-pub(crate) const B0_DIRTY: u8 = 0x55;
-pub(crate) const B0_FF_MASK: c_int = 3;
-pub(crate) const B0_SAME_DIR: c_int = 4;
-pub(crate) const B0_HAS_FENC: c_int = 8;
+pub const B0_DIRTY: u8 = 0x55;
+pub const B0_FF_MASK: c_int = 3;
+pub const B0_SAME_DIR: c_int = 4;
+pub const B0_HAS_FENC: c_int = 8;
 
 /// Block zero's layout. The strings are NUL-terminated inside their field
 /// when the block is sane; the four magic numbers are one value per C width
@@ -132,7 +132,7 @@ pub struct ZeroBlockLayout {
 }
 
 /// How many bytes of a page block zero uses.
-pub(crate) const B0_SIZE: usize = size_of::<ZeroBlockLayout>();
+pub const B0_SIZE: usize = size_of::<ZeroBlockLayout>();
 
 /// `N` bytes of `bytes` from `at`.
 ///
@@ -193,24 +193,24 @@ fn set_i64(bytes: &mut [u8], at: usize, value: i64) {
 /// Only the low 32 bits survive — the format has no room for more, and a
 /// timestamp or inode wider than that is simply truncated, as upstream's
 /// `(unsigned)n >> 8` stepping did.
-pub(crate) fn b0_store_number(n: c_long, dest: &mut [u8; 4]) {
+pub fn b0_store_number(n: c_long, dest: &mut [u8; 4]) {
     *dest = n.to_le_bytes()[..4].try_into().expect("four bytes");
 }
 
 /// Read back a number stored by [`b0_store_number`]. The result is the
 /// unsigned 32-bit value widened, never negative.
-pub(crate) fn b0_read_number(src: &[u8; 4]) -> c_long {
+pub fn b0_read_number(src: &[u8; 4]) -> c_long {
     c_long::from(u32::from_le_bytes(*src))
 }
 
 /// The four numbers of a data block's header that an edit changes, read
 /// and written together: one bounds check for the lot.
 #[derive(Debug)]
-pub(crate) struct DataHeader {
-    pub(crate) free: c_uint,
-    pub(crate) txt_start: c_uint,
-    pub(crate) txt_end: c_uint,
-    pub(crate) line_count: c_long,
+pub struct DataHeader {
+    pub free: c_uint,
+    pub txt_start: c_uint,
+    pub txt_end: c_uint,
+    pub line_count: c_long,
 }
 
 /// Field `$field` of the header array `$header`, as a `$ty`: a fixed range
@@ -247,7 +247,7 @@ fn shifted(entry: [u8; INDEX_SIZE], delta: c_uint) -> [u8; INDEX_SIZE] {
 
 /// A data block, over its page.
 #[derive(Debug)]
-pub(crate) struct DataBlock<P>(pub(crate) P);
+pub struct DataBlock<P>(pub P);
 
 impl<P: AsRef<[u8]>> DataBlock<P> {
     #[inline]
@@ -256,38 +256,38 @@ impl<P: AsRef<[u8]>> DataBlock<P> {
     }
 
     /// The whole block's length.
-    pub(crate) fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.bytes().len()
     }
 
-    pub(crate) fn id(&self) -> u16 {
+    pub fn id(&self) -> u16 {
         get_u16(self.bytes(), offset_of!(DataBlockLayout, db_id))
     }
 
     /// Whether this is a data block, rather than a pointer block or garbage.
-    pub(crate) fn is_data(&self) -> bool {
+    pub fn is_data(&self) -> bool {
         self.id() == DATA_ID
     }
 
-    pub(crate) fn free(&self) -> c_uint {
+    pub fn free(&self) -> c_uint {
         get_u32(self.bytes(), offset_of!(DataBlockLayout, db_free))
     }
 
-    pub(crate) fn txt_start(&self) -> c_uint {
+    pub fn txt_start(&self) -> c_uint {
         get_u32(self.bytes(), offset_of!(DataBlockLayout, db_txt_start))
     }
 
-    pub(crate) fn txt_end(&self) -> c_uint {
+    pub fn txt_end(&self) -> c_uint {
         get_u32(self.bytes(), offset_of!(DataBlockLayout, db_txt_end))
     }
 
-    pub(crate) fn line_count(&self) -> c_long {
+    pub fn line_count(&self) -> c_long {
         get_i64(self.bytes(), offset_of!(DataBlockLayout, db_line_count))
     }
 
     /// [`DataHeader`]'s four fields at once.
     #[inline]
-    pub(crate) fn header(&self) -> DataHeader {
+    pub fn header(&self) -> DataHeader {
         let header: &[u8; HEADER_SIZE] = field(self.bytes(), 0);
         DataHeader {
             free: header_field!(header, db_free, c_uint),
@@ -299,19 +299,19 @@ impl<P: AsRef<[u8]>> DataBlock<P> {
 
     /// Where index entry `i` is.
     #[inline]
-    pub(crate) fn index_at(i: usize) -> usize {
+    pub fn index_at(i: usize) -> usize {
         HEADER_SIZE + i * INDEX_SIZE
     }
 
     /// Index entry `i`, mark bit and all.
     #[inline]
-    pub(crate) fn index(&self, i: usize) -> c_uint {
+    pub fn index(&self, i: usize) -> c_uint {
         get_u32(self.bytes(), Self::index_at(i))
     }
 
     /// Where line `i` of the block starts.
     #[inline]
-    pub(crate) fn line_start(&self, i: usize) -> c_uint {
+    pub fn line_start(&self, i: usize) -> c_uint {
         self.index(i) & DB_INDEX_MASK
     }
 
@@ -319,7 +319,7 @@ impl<P: AsRef<[u8]>> DataBlock<P> {
     /// before it in the block starts — lines are stored back to front — or
     /// the end of the text for the first.
     #[inline]
-    pub(crate) fn line_end(&self, i: usize) -> c_uint {
+    pub fn line_end(&self, i: usize) -> c_uint {
         if i == 0 {
             self.txt_end()
         } else {
@@ -330,19 +330,19 @@ impl<P: AsRef<[u8]>> DataBlock<P> {
     /// The first `count` index entries, for a walk that reads many: one
     /// bounds check for the slice, then each entry is a plain index.
     #[inline]
-    pub(crate) fn index_entries(&self, count: usize) -> &[[u8; INDEX_SIZE]] {
+    pub fn index_entries(&self, count: usize) -> &[[u8; INDEX_SIZE]] {
         self.bytes()[HEADER_SIZE..Self::index_at(count)]
             .as_chunks::<INDEX_SIZE>()
             .0
     }
 
-    pub(crate) fn is_marked(&self, i: usize) -> bool {
+    pub fn is_marked(&self, i: usize) -> bool {
         self.index(i) & DB_MARKED != 0
     }
 
     /// The bytes from `from` to `to`.
     #[inline]
-    pub(crate) fn text(&self, from: usize, to: usize) -> &[u8] {
+    pub fn text(&self, from: usize, to: usize) -> &[u8] {
         &self.bytes()[from..to]
     }
 }
@@ -354,7 +354,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
     }
 
     /// Make the page an empty data block filling all of it.
-    pub(crate) fn init(&mut self) {
+    pub fn init(&mut self) {
         let end = c_uint::try_from(self.len()).expect("a block shorter than 4 GiB");
         set_u16(
             self.bytes_mut(),
@@ -370,7 +370,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
 
     /// Write [`DataHeader`]'s four fields at once; the id is left alone.
     #[inline]
-    pub(crate) fn set_header(&mut self, h: &DataHeader) {
+    pub fn set_header(&mut self, h: &DataHeader) {
         let header: &mut [u8; HEADER_SIZE] = field_mut(self.bytes_mut(), 0);
         set_header_field!(header, db_free, h.free);
         set_header_field!(header, db_txt_start, h.txt_start);
@@ -378,7 +378,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
         set_header_field!(header, db_line_count, h.line_count);
     }
 
-    pub(crate) fn set_free(&mut self, value: c_uint) {
+    pub fn set_free(&mut self, value: c_uint) {
         set_u32(
             self.bytes_mut(),
             offset_of!(DataBlockLayout, db_free),
@@ -386,7 +386,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
         );
     }
 
-    pub(crate) fn set_txt_start(&mut self, value: c_uint) {
+    pub fn set_txt_start(&mut self, value: c_uint) {
         set_u32(
             self.bytes_mut(),
             offset_of!(DataBlockLayout, db_txt_start),
@@ -394,7 +394,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
         );
     }
 
-    pub(crate) fn set_txt_end(&mut self, value: c_uint) {
+    pub fn set_txt_end(&mut self, value: c_uint) {
         set_u32(
             self.bytes_mut(),
             offset_of!(DataBlockLayout, db_txt_end),
@@ -402,7 +402,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
         );
     }
 
-    pub(crate) fn set_line_count(&mut self, value: c_long) {
+    pub fn set_line_count(&mut self, value: c_long) {
         set_i64(
             self.bytes_mut(),
             offset_of!(DataBlockLayout, db_line_count),
@@ -411,7 +411,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
     }
 
     #[inline]
-    pub(crate) fn set_index(&mut self, i: usize, value: c_uint) {
+    pub fn set_index(&mut self, i: usize, value: c_uint) {
         set_u32(self.bytes_mut(), Self::index_at(i), value);
     }
 
@@ -424,7 +424,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
     /// Add `delta` (wrapping, as the C arithmetic did) to index entries
     /// `from..to`: the lines whose text moved by that much. The mark bit
     /// rides along, as it did.
-    pub(crate) fn shift_index(&mut self, from: usize, to: usize, delta: c_uint) {
+    pub fn shift_index(&mut self, from: usize, to: usize, delta: c_uint) {
         let (entries, _) = self.index_bytes_mut(from, to).as_chunks_mut::<INDEX_SIZE>();
         for entry in entries {
             *entry = shifted(*entry, delta);
@@ -436,7 +436,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
     /// pass over the moved entries. (A single pass in the safe spelling
     /// keeps a bounds check per entry and measured twice as long.)
     #[inline]
-    pub(crate) fn move_index(&mut self, from: usize, to: usize, count: usize, delta: c_uint) {
+    pub fn move_index(&mut self, from: usize, to: usize, count: usize, delta: c_uint) {
         // A line inserted into a block moves the entries after it, and when
         // a file is read that is the one empty line the buffer started
         // with: for a handful, entry by entry costs a fraction of the
@@ -462,13 +462,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
     /// run when it is short, which on a file read it always is (the one
     /// empty line the buffer started with).
     #[inline(always)]
-    pub(crate) fn insert_index(
-        &mut self,
-        slot: usize,
-        following: usize,
-        delta: c_uint,
-        entry: c_uint,
-    ) {
+    pub fn insert_index(&mut self, slot: usize, following: usize, delta: c_uint, entry: c_uint) {
         if following > SHORT_INDEX_MOVE {
             self.move_index_bulk(slot, slot + 1, following, delta);
             self.set_index(slot, entry);
@@ -488,7 +482,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
     /// it down by its length: `start` is the block's new text start,
     /// `text.len()` below the old one. One bounds check for the run.
     #[inline]
-    pub(crate) fn insert_text(&mut self, start: usize, end: usize, text: &[u8]) {
+    pub fn insert_text(&mut self, start: usize, end: usize, text: &[u8]) {
         let run = &mut self.bytes_mut()[start..end];
         let at = run.len() - text.len();
         run.copy_within(text.len().., 0);
@@ -505,7 +499,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
 
     /// Copy `count` index entries from `other`'s `from` to this block's
     /// `to`, adding `delta` to each.
-    pub(crate) fn copy_index_from<Q: AsRef<[u8]>>(
+    pub fn copy_index_from<Q: AsRef<[u8]>>(
         &mut self,
         other: &DataBlock<Q>,
         from: usize,
@@ -520,7 +514,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
         self.shift_index(to, to + count, delta);
     }
 
-    pub(crate) fn set_marked(&mut self, i: usize, marked: bool) {
+    pub fn set_marked(&mut self, i: usize, marked: bool) {
         let entry = self.index(i);
         let entry = if marked {
             entry | DB_MARKED
@@ -532,24 +526,24 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> DataBlock<P> {
 
     /// Move `len` bytes from `from` to `to` inside the block; the two may
     /// overlap.
-    pub(crate) fn move_bytes(&mut self, from: usize, to: usize, len: usize) {
+    pub fn move_bytes(&mut self, from: usize, to: usize, len: usize) {
         self.bytes_mut().copy_within(from..from + len, to);
     }
 
     /// Write `text` at `at`.
-    pub(crate) fn write(&mut self, at: usize, text: &[u8]) {
+    pub fn write(&mut self, at: usize, text: &[u8]) {
         self.bytes_mut()[at..at + text.len()].copy_from_slice(text);
     }
 
     /// The whole page, for copying a run of text out of or into it.
-    pub(crate) fn raw_mut(&mut self) -> &mut [u8] {
+    pub fn raw_mut(&mut self) -> &mut [u8] {
         self.bytes_mut()
     }
 }
 
 /// A pointer block, over its page.
 #[derive(Debug)]
-pub(crate) struct PointerBlock<P>(pub(crate) P);
+pub struct PointerBlock<P>(pub P);
 
 const PE_AT: usize = offset_of!(PointerBlockLayout, pb_pointer);
 const PE_SIZE: usize = size_of::<PointerEntry>();
@@ -563,25 +557,25 @@ impl<P: AsRef<[u8]>> PointerBlock<P> {
     /// How many entries fit in a pointer block of this page size. It is
     /// stored in the block itself (`pb_count_max`), so that a swap file
     /// written by a build with a different page size is recognisable.
-    pub(crate) fn count_max_for(page_size: c_uint) -> u16 {
+    pub fn count_max_for(page_size: c_uint) -> u16 {
         let room = (page_size as usize).saturating_sub(PE_AT) / PE_SIZE;
         u16::try_from(room).unwrap_or(u16::MAX)
     }
 
-    pub(crate) fn id(&self) -> u16 {
+    pub fn id(&self) -> u16 {
         get_u16(self.bytes(), offset_of!(PointerBlockLayout, pb_id))
     }
 
     /// Whether this is a pointer block.
-    pub(crate) fn is_pointer(&self) -> bool {
+    pub fn is_pointer(&self) -> bool {
         self.id() == PTR_ID
     }
 
-    pub(crate) fn count(&self) -> u16 {
+    pub fn count(&self) -> u16 {
         get_u16(self.bytes(), offset_of!(PointerBlockLayout, pb_count))
     }
 
-    pub(crate) fn count_max(&self) -> u16 {
+    pub fn count_max(&self) -> u16 {
         get_u16(self.bytes(), offset_of!(PointerBlockLayout, pb_count_max))
     }
 
@@ -592,7 +586,7 @@ impl<P: AsRef<[u8]>> PointerBlock<P> {
 
     /// Entry `i`.
     #[inline]
-    pub(crate) fn entry(&self, i: usize) -> PointerEntry {
+    pub fn entry(&self, i: usize) -> PointerEntry {
         let at = Self::entry_at(i);
         let bytes = self.bytes();
         PointerEntry {
@@ -605,7 +599,7 @@ impl<P: AsRef<[u8]>> PointerBlock<P> {
 
     /// The line count of entry `i`, without reading the rest of it.
     #[inline]
-    pub(crate) fn line_count(&self, i: usize) -> i32 {
+    pub fn line_count(&self, i: usize) -> i32 {
         get_i32(
             self.bytes(),
             Self::entry_at(i) + offset_of!(PointerEntry, pe_line_count),
@@ -616,7 +610,7 @@ impl<P: AsRef<[u8]>> PointerBlock<P> {
     /// adds up to find the child holding a line. One bounds check for the
     /// lot rather than one per entry.
     #[inline]
-    pub(crate) fn line_counts(&self) -> impl Iterator<Item = i32> + '_ {
+    pub fn line_counts(&self) -> impl Iterator<Item = i32> + '_ {
         let count = usize::from(self.count());
         let at = offset_of!(PointerEntry, pe_line_count);
         let (entries, _) = self.bytes()[PE_AT..Self::entry_at(count)].as_chunks::<PE_SIZE>();
@@ -624,13 +618,13 @@ impl<P: AsRef<[u8]>> PointerBlock<P> {
     }
 
     /// The lines every entry accounts for, added up.
-    pub(crate) fn line_total(&self) -> c_int {
+    pub fn line_total(&self) -> c_int {
         self.line_counts().sum()
     }
 
     /// The bytes of entries `from..from + count`, for copying them into
     /// another block.
-    pub(crate) fn entry_bytes(&self, from: usize, count: usize) -> &[u8] {
+    pub fn entry_bytes(&self, from: usize, count: usize) -> &[u8] {
         &self.bytes()[Self::entry_at(from)..Self::entry_at(from + count)]
     }
 }
@@ -642,7 +636,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> PointerBlock<P> {
     }
 
     /// Make the page an empty pointer block.
-    pub(crate) fn init(&mut self, page_size: c_uint) {
+    pub fn init(&mut self, page_size: c_uint) {
         set_u16(
             self.bytes_mut(),
             offset_of!(PointerBlockLayout, pb_id),
@@ -652,7 +646,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> PointerBlock<P> {
         self.set_count_max(Self::count_max_for(page_size));
     }
 
-    pub(crate) fn set_count(&mut self, count: u16) {
+    pub fn set_count(&mut self, count: u16) {
         set_u16(
             self.bytes_mut(),
             offset_of!(PointerBlockLayout, pb_count),
@@ -660,7 +654,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> PointerBlock<P> {
         );
     }
 
-    pub(crate) fn set_count_max(&mut self, count: u16) {
+    pub fn set_count_max(&mut self, count: u16) {
         set_u16(
             self.bytes_mut(),
             offset_of!(PointerBlockLayout, pb_count_max),
@@ -668,7 +662,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> PointerBlock<P> {
         );
     }
 
-    pub(crate) fn set_bnum(&mut self, i: usize, bnum: BlockNr) {
+    pub fn set_bnum(&mut self, i: usize, bnum: BlockNr) {
         set_i64(
             self.bytes_mut(),
             Self::entry_at(i) + offset_of!(PointerEntry, pe_bnum),
@@ -676,29 +670,29 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> PointerBlock<P> {
         );
     }
 
-    pub(crate) fn set_line_count(&mut self, i: usize, count: i32) {
+    pub fn set_line_count(&mut self, i: usize, count: i32) {
         let at = Self::entry_at(i) + offset_of!(PointerEntry, pe_line_count);
         set_i32(self.bytes_mut(), at, count);
     }
 
-    pub(crate) fn add_line_count(&mut self, i: usize, delta: i32) {
+    pub fn add_line_count(&mut self, i: usize, delta: i32) {
         let count = self.line_count(i);
         self.set_line_count(i, count + delta);
     }
 
-    pub(crate) fn set_old_lnum(&mut self, i: usize, lnum: LineNr) {
+    pub fn set_old_lnum(&mut self, i: usize, lnum: LineNr) {
         let at = Self::entry_at(i) + offset_of!(PointerEntry, pe_old_lnum);
         set_i32(self.bytes_mut(), at, lnum.get());
     }
 
-    pub(crate) fn set_page_count(&mut self, i: usize, count: c_int) {
+    pub fn set_page_count(&mut self, i: usize, count: c_int) {
         let at = Self::entry_at(i) + offset_of!(PointerEntry, pe_page_count);
         set_i32(self.bytes_mut(), at, count);
     }
 
     /// Point entry `i` at a child: its number, line count and page count,
     /// and — when `old_lnum` is not zero — the line it started at.
-    pub(crate) fn set_child(
+    pub fn set_child(
         &mut self,
         i: usize,
         bnum: BlockNr,
@@ -716,14 +710,14 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> PointerBlock<P> {
 
     /// Move entries `from..from + count` to start at `to`; the ranges may
     /// overlap.
-    pub(crate) fn move_entries(&mut self, from: usize, to: usize, count: usize) {
+    pub fn move_entries(&mut self, from: usize, to: usize, count: usize) {
         let (src, dst) = (Self::entry_at(from), Self::entry_at(to));
         self.bytes_mut()
             .copy_within(src..src + count * PE_SIZE, dst);
     }
 
     /// Write `entries` (whole entries' bytes) starting at entry `at`.
-    pub(crate) fn write_entries(&mut self, at: usize, entries: &[u8]) {
+    pub fn write_entries(&mut self, at: usize, entries: &[u8]) {
         let from = Self::entry_at(at);
         self.bytes_mut()[from..from + entries.len()].copy_from_slice(entries);
     }
@@ -732,7 +726,7 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> PointerBlock<P> {
 /// Block zero, over its page (or over the bytes read from a swap file's
 /// start).
 #[derive(Debug)]
-pub(crate) struct ZeroBlock<P>(pub(crate) P);
+pub struct ZeroBlock<P>(pub P);
 
 impl ZeroBlock<()> {
     /// Upstream keeps two more fields in the last two bytes of the name:
@@ -745,11 +739,11 @@ impl ZeroBlock<()> {
 
 macro_rules! b0_field {
     ($get:ident, $get_mut:ident, $field:ident, $n:expr) => {
-        pub(crate) fn $get(&self) -> &[u8; $n] {
+        pub fn $get(&self) -> &[u8; $n] {
             field(self.bytes(), offset_of!(ZeroBlockLayout, $field))
         }
 
-        pub(crate) fn $get_mut(&mut self) -> &mut [u8; $n]
+        pub fn $get_mut(&mut self) -> &mut [u8; $n]
         where
             P: AsMut<[u8]>,
         {
@@ -775,76 +769,76 @@ impl<P: AsRef<[u8]>> ZeroBlock<P> {
     b0_field!(fname, fname_mut, b0_fname, B0_FNAME_SIZE_ORG as usize);
 
     /// The page size the file was written with.
-    pub(crate) fn page_size(&self) -> c_long {
+    pub fn page_size(&self) -> c_long {
         b0_read_number(self.page_size_field())
     }
 
     /// The edited file's modification time, low 32 bits.
-    pub(crate) fn mtime(&self) -> c_long {
+    pub fn mtime(&self) -> c_long {
         b0_read_number(self.mtime_field())
     }
 
     /// The edited file's inode, low 32 bits.
-    pub(crate) fn ino(&self) -> c_long {
+    pub fn ino(&self) -> c_long {
         b0_read_number(self.ino_field())
     }
 
     /// The PID recorded by the Nvim that last wrote this block.
-    pub(crate) fn pid(&self) -> c_long {
+    pub fn pid(&self) -> c_long {
         b0_read_number(self.pid_field())
     }
 
-    pub(crate) fn magic_long(&self) -> c_long {
+    pub fn magic_long(&self) -> c_long {
         get_i64(self.bytes(), offset_of!(ZeroBlockLayout, b0_magic_long))
     }
 
-    pub(crate) fn magic_int(&self) -> c_int {
+    pub fn magic_int(&self) -> c_int {
         get_i32(self.bytes(), offset_of!(ZeroBlockLayout, b0_magic_int))
     }
 
-    pub(crate) fn magic_short(&self) -> i16 {
+    pub fn magic_short(&self) -> i16 {
         i16::from_ne_bytes(*field(
             self.bytes(),
             offset_of!(ZeroBlockLayout, b0_magic_short),
         ))
     }
 
-    pub(crate) fn magic_char(&self) -> u8 {
+    pub fn magic_char(&self) -> u8 {
         self.bytes()[offset_of!(ZeroBlockLayout, b0_magic_char)]
     }
 
     /// [`B0_SAME_DIR`], [`B0_HAS_FENC`] and the `'fileformat'` in
     /// [`B0_FF_MASK`].
-    pub(crate) fn flags(&self) -> c_int {
+    pub fn flags(&self) -> c_int {
         c_int::from(self.fname()[ZeroBlock::FLAGS])
     }
 
     /// Whether the buffer had unsaved changes when this was last written.
     /// It is what makes `:recover` worth offering.
-    pub(crate) fn dirty(&self) -> bool {
+    pub fn dirty(&self) -> bool {
         self.fname()[ZeroBlock::DIRTY] != 0
     }
 }
 
 impl<P: AsRef<[u8]> + AsMut<[u8]>> ZeroBlock<P> {
-    pub(crate) fn set_page_size(&mut self, size: c_long) {
+    pub fn set_page_size(&mut self, size: c_long) {
         b0_store_number(size, self.page_size_mut());
     }
 
-    pub(crate) fn set_mtime(&mut self, mtime: c_long) {
+    pub fn set_mtime(&mut self, mtime: c_long) {
         b0_store_number(mtime, self.mtime_mut());
     }
 
-    pub(crate) fn set_ino(&mut self, ino: c_long) {
+    pub fn set_ino(&mut self, ino: c_long) {
         b0_store_number(ino, self.ino_mut());
     }
 
-    pub(crate) fn set_pid(&mut self, pid: c_long) {
+    pub fn set_pid(&mut self, pid: c_long) {
         b0_store_number(pid, self.pid_mut());
     }
 
     /// Write the id and the four magic numbers that make a page block zero.
-    pub(crate) fn set_identity(&mut self) {
+    pub fn set_identity(&mut self) {
         *self.id_mut() = [BLOCK0_ID0, BLOCK0_ID1];
         let bytes = self.0.as_mut();
         set_i64(
@@ -863,17 +857,17 @@ impl<P: AsRef<[u8]> + AsMut<[u8]>> ZeroBlock<P> {
         bytes[offset_of!(ZeroBlockLayout, b0_magic_char)] = B0_MAGIC_CHAR;
     }
 
-    pub(crate) fn set_flags(&mut self, flags: c_int) {
+    pub fn set_flags(&mut self, flags: c_int) {
         // A byte of the name field: only the low eight bits are kept.
         self.fname_mut()[ZeroBlock::FLAGS] = flags.to_le_bytes()[0];
     }
 
-    pub(crate) fn set_flag(&mut self, flag: c_int, on: bool) {
+    pub fn set_flag(&mut self, flag: c_int, on: bool) {
         let flags = self.flags();
         self.set_flags(if on { flags | flag } else { flags & !flag });
     }
 
-    pub(crate) fn set_dirty(&mut self, dirty: bool) {
+    pub fn set_dirty(&mut self, dirty: bool) {
         self.fname_mut()[ZeroBlock::DIRTY] = if dirty { B0_DIRTY } else { 0 };
     }
 }

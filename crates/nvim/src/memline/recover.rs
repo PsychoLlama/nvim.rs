@@ -665,7 +665,7 @@ impl Walk {
     /// block cannot be in the file, which skips it.
     fn descend(&mut self, entry: &PointerEntry) {
         let buffer = self.buffer;
-        let top = ml_add_stack(buffer);
+        let top = buffer.ml().stack_push();
         let frame = InfoPtr {
             ip_bnum: self.bnum,
             ip_low: LineNr::ZERO,
@@ -868,7 +868,7 @@ pub fn ml_sync_all(check_file: c_int, check_char: c_int, do_fsync: bool) {
             continue;
         }
         ml_flush_line(buf); // flush the buffered line
-        let _ = ml_find_line(buf, LineNr::ZERO, ML_FLUSH); // flush the locked block
+        let _ = ml_find_line(buf, LineNr::ZERO, Action::Flush); // flush the locked block
 
         if buf_is_changed(buf)
             && check_file != 0
@@ -933,7 +933,7 @@ fn preserve(buffer: Buf, do_fsync: bool) -> Result<(), MemlineError> {
     GOT_INT.set(false);
 
     ml_flush_line(buffer); // flush the buffered line
-    let _ = ml_find_line(buffer, LineNr::ZERO, ML_FLUSH); // flush the locked block
+    let _ = ml_find_line(buffer, LineNr::ZERO, Action::Flush); // flush the locked block
     let mut status = sync_swap(buffer.ml().memfile(), Scope::All, do_fsync, false)
         .map_err(|_| MemlineError::PreserveFailed);
     buffer.ml().stack_clear(); // the stack is invalid after MFS_ALL
@@ -963,12 +963,12 @@ fn update_pointer_blocks(buffer: Buf, do_fsync: bool) -> Result<(), MemlineError
     let mut lnum: LineNr = LineNr::ONE;
     let need_trans = || buffer.ml().memfile().need_trans();
     while need_trans() && lnum <= buffer.line_count() {
-        if ml_find_line(buffer, lnum, ML_FIND).is_none() {
+        if ml_find_line(buffer, lnum, Action::Find).is_none() {
             return Err(MemlineError::PreserveFailed);
         }
         lnum = buffer.ml().locked_high() + 1;
     }
-    let _ = ml_find_line(buffer, LineNr::ZERO, ML_FLUSH); // flush the locked block
+    let _ = ml_find_line(buffer, LineNr::ZERO, Action::Flush); // flush the locked block
     let synced = sync_swap(buffer.ml().memfile(), Scope::All, do_fsync, false);
     buffer.ml().stack_clear(); // the stack is invalid now
     synced.map_err(|_| MemlineError::PreserveFailed)

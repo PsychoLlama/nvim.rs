@@ -1,0 +1,32 @@
+[package]
+name = "nvim-memline"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Lines of text in a swap-backed B-tree: the block layouts of a swap file and the tree that reads, inserts and deletes lines in them"
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "memline"
+
+[dependencies]
+# The pages the tree's blocks live in.
+nvim-memfile = { path = "../memfile" }
+# Line and column numbers.
+nvim-pos = { path = "../pos" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"
