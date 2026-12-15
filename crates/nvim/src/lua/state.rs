@@ -7,9 +7,7 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::global_cell::GlobalCell;
 use crate::lua::executor::NluaRefState;
-use crate::os::libc::uint64_t;
 use luajit::ffi::LUA_NOREF;
 use std::sync::atomic::{AtomicBool, AtomicI32};
 
@@ -24,4 +22,3 @@ pub(crate) static MAIN_REFS: NluaRefState = NluaRefState {
 /// `--luamod-dev`: the `vim` dev modules are not preloaded, so they load
 /// from the runtime path.
 pub(crate) static NLUA_DISABLE_PRELOAD: AtomicBool = AtomicBool::new(false);
-pub(crate) static TSLUA_QUERY_PARSE_COUNT: GlobalCell<uint64_t> = GlobalCell::new(0 as uint64_t);

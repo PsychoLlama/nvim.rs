@@ -1073,7 +1073,7 @@ libuv's static or leaked strings); `memory/`'s owned strings (`XString`,
 `ThinCString`: `as_cstr` scans for the NUL, `filled` hands a raw pointer
 whose writes need the caller's own `unsafe`); `allocator.rs`;
 the `crates/luajit/src/ffi.rs`, `crates/uv/src/ffi.rs` and `os/cshim.rs` declarations (in
-`unsafe extern` blocks: unsafe to call); the `lua/treesitter/` `check_*`
+`unsafe extern` blocks: unsafe to call); the `crates/treesitter/src/` `check_*`
 readers (answer raw pointers); `harness.rs`;
 `proc_init`/`libuv_proc_init`/`pty_proc_init` (store pointers only — the
 `unsafe` spawn reads them); `GlobalCell::ptr`/`as_raw`, `Field`.

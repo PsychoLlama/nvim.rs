@@ -62,7 +62,6 @@ use crate::keycodes::ReplaceFlags;
 use crate::keycodes::replace_termcodes;
 use crate::log::{G_STATS, LOGLVL_DBG};
 use crate::lua::executor::{nlua_exec, nlua_get_global_ref_count, nlua_is_deferred_safe};
-use crate::lua::state::TSLUA_QUERY_PARSE_COUNT;
 use crate::mapping::{MAPTYPE_MAP, keymap_array, modify_keymap};
 use crate::mark::mark_get_global;
 use crate::mbyte::c_cluster_schar;

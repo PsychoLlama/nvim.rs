@@ -1,14 +1,16 @@
 //! Registering the whole `vim._ts_*` surface on the main state.
 //!
-//! [`nlua_treesitter_init`] builds the six metatables and sets the module
+//! [`open`] builds the six metatables and sets the module
 //! functions on the table on top. The two `*_language_version` functions
 //! report the ABI range this build accepts.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/treesitter/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/treesitter/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::ffi::c_int;
+
+use crate::{HOST, Host};
 
 use super::cursor::{
     Match, QUERY_CURSOR_METHODS, QUERY_MATCH_METHODS, QueryCursor, create_query_cursor,
@@ -22,7 +24,6 @@ use super::{
     Node, Query, TREE_SITTER_LANGUAGE_VERSION, TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION,
     register_class, ts_set_allocator,
 };
-use crate::memory::{xcalloc, xfree, xmalloc, xrealloc};
 use luajit::lua_functions;
 use luajit::stack::{Raise, Stack};
 
@@ -55,7 +56,9 @@ fn minimum_language_version(stack: &mut Stack) -> Result<c_int, Raise> {
 
 /// Register the metatables, route tree-sitter's allocations through the
 /// editor's allocator, and set the module functions on the table on top.
-pub fn nlua_treesitter_init(stack: &mut Stack) {
+pub fn open(stack: &mut Stack, host: &'static Host) {
+    // Every state is opened with the one host.
+    HOST.get_or_init(|| host);
     register_class::<Parser>(stack, PARSER_METHODS);
     register_class::<Tree>(stack, TREE_METHODS);
     register_class::<Node>(stack, NODE_METHODS);
@@ -65,7 +68,12 @@ pub fn nlua_treesitter_init(stack: &mut Stack) {
     // SAFETY: four functions with the C allocator's contracts, which
     // tree-sitter calls from here on.
     unsafe {
-        ts_set_allocator(Some(xmalloc), Some(xcalloc), Some(xrealloc), Some(xfree));
+        ts_set_allocator(
+            Some(host.malloc),
+            Some(host.calloc),
+            Some(host.realloc),
+            Some(host.free),
+        );
     }
     stack.register_functions(TREESITTER_FUNCTIONS);
 }

@@ -7,7 +7,7 @@
 //! them.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/treesitter/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/treesitter/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 // Casts: perimeter: a Lua number as a TSPoint row (a `CAST_ALLOW_FLOOR` row, scripts/ratchet.py).
 #![allow(
@@ -23,7 +23,6 @@ use core::ffi::{c_int, c_void};
 use super::node::check_node;
 use super::parser::check_parser;
 use super::*;
-use crate::memory::xfree;
 use luajit::stack::{Kind, Raise};
 
 /// Push `ranges` as a list of lists: `{start_row, start_col, end_row,
@@ -74,7 +73,7 @@ pub(crate) unsafe fn push_owned_ranges(
     // SAFETY: the caller's array, read before it is freed.
     unsafe {
         push_ranges(stack, range_slice(ranges, length), include_bytes);
-        xfree(ranges.cast::<c_void>());
+        (host().free)(ranges.cast::<c_void>());
     }
 }
 

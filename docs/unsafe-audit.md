@@ -12,7 +12,7 @@ code, where the programmer promises what the compiler cannot verify. In this
 tree that code is confined to **65 files**, holding **1,365 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,219 of the editor's 1,284 source files (`crates/nvim/src`, the libuv
+other 1,220 of the editor's 1,285 source files (`crates/nvim/src`, the libuv
 declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 10 say so with `#![forbid(unsafe_code)]`, which the
@@ -86,7 +86,7 @@ in the sections below are the same measurement, by hand.
 | `crates/luajit/src/ffi.rs`         | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations     |
 | `lua/executor/{luv,state}.rs`      | foreign  |     2 |         33 |            8 | luv's hooks, state making                   |
 | `crates/luajit/src/stack/`         | foreign  |     5 |        111 |            7 | the typed Lua stack                         |
-| `lua/treesitter/`                  | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
+| `crates/treesitter/src/`           | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
 | `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                        |
 | `crates/eventloop/src/`            | foreign  |     3 |         59 |           13 | libuv: the loop, timers, signal watchers    |
 | `event/`                           | foreign  |     8 |        279 |           52 | libuv: streams, children                    |
@@ -141,7 +141,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   sound while its holder keeps the userdatum reachable.
 - **Retires:** with LuaJIT. Not planned.
 
-### `lua/treesitter/` — the tree-sitter library
+### `crates/treesitter/src/` — the tree-sitter library
 
 - **What:** parsers, trees, queries and cursors are C objects with C
   lifetimes, held by Lua userdata whose finaliser deletes them (`mod.rs` 76,
@@ -502,6 +502,6 @@ Editor-shaped residue on the perimeter, each with what removes it.
   cases read the slice forms, which leaves the file's unsafe code to the
   `HarnessString` reader alone.
 - **The cast floor's perimeter files.** `os/input.rs`, `os/fs/meta.rs`,
-  `lua/treesitter/ranges.rs` and `crates/xdiff`'s vendored files still allow
+  `crates/treesitter/src/ranges.rs` and `crates/xdiff`'s vendored files still allow
   clippy's cast lints (`CAST_ALLOW_FLOOR` in `scripts/ratchet.py`).
   Removed by finishing each file's casts, which drops its row.

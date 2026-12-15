@@ -32,6 +32,7 @@ dependencies = [
  "nvim-slot",
  "nvim-terminfo",
  "nvim-termkey",
+ "nvim-treesitter",
  "nvim-unicode",
  "nvim-uv",
  "nvim-vimlexpr",
@@ -165,6 +166,15 @@ name = "nvim-termkey"
 version = "0.0.0"
 dependencies = [
  "nvim-terminfo",
+]
+
+[[package]]
+name = "nvim-treesitter"
+version = "0.0.0"
+dependencies = [
+ "nvim-globalcell",
+ "nvim-luajit",
+ "nvim-uv",
 ]
 
 [[package]]

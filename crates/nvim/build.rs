@@ -259,9 +259,9 @@ fn main() {
         );
     }
 
-    // The one static archive that is the editor's own to link. LuaJIT, luv
-    // and lpeg are `nvim-luajit`'s and libuv is `nvim-uv`'s.
-    println!("cargo:rustc-link-lib=static=tree-sitter");
+    // No static archive is the editor's own to link: LuaJIT, luv and lpeg
+    // are `nvim-luajit`'s, libuv is `nvim-uv`'s and tree-sitter is
+    // `nvim-treesitter`'s.
 
     // System libraries, as neovim links them.
     println!("cargo:rustc-link-lib=dylib=m");

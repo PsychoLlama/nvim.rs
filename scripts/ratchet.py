@@ -1004,6 +1004,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/slot/src/",
     "crates/luajit/src/",
     "crates/eventloop/src/",
+    "crates/treesitter/src/",
 )
 
 
@@ -1159,7 +1160,7 @@ PERIMETER = {
     "callback against the right `lua_State`, and opening the library",
     "crates/nvim/src/lua/executor/state.rs": "making and closing `lua_State`s "
     "and opening the C libraries (LuaJIT's own, lpeg, luv) onto them",
-    "crates/nvim/src/lua/treesitter/": "the tree-sitter C library: parsers, "
+    "crates/treesitter/src/": "the tree-sitter C library: parsers, "
     "trees, queries and cursors are opaque C objects with C lifetimes",
     "crates/uv/src/ffi.rs": "libuv's C API, declared: the one `extern` block "
     "every `uv_*` call in the tree resolves through",
@@ -2195,7 +2196,7 @@ CAST_ALLOW_FLOOR = {
     "crates/lmpack/src/narrow.rs": "home: a Lua number as an index, a request id, an ext type code",
     "crates/nvim/src/os/input.rs": "perimeter: option widths, mouse codes, key bytes (35)",
     "crates/nvim/src/os/fs/meta.rs": "perimeter: stat mode, xattr sizes (6)",
-    "crates/nvim/src/lua/treesitter/ranges.rs": "perimeter: a Lua number as a TSPoint row (2)",
+    "crates/treesitter/src/ranges.rs": "perimeter: a Lua number as a TSPoint row (2)",
     "crates/xdiff/src/xdiffi/mod.rs": "perimeter: vendored libxdiff (32)",
     "crates/xdiff/src/xhistogram.rs": "perimeter: vendored libxdiff (20)",
     "crates/xdiff/src/xpatience.rs": "perimeter: vendored libxdiff (18)",
@@ -2248,7 +2249,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/input/mod.rs::GotcharsState": "value",
     "crates/nvim/src/indent/tabstop.rs::TabStops": "value",
     "crates/nvim/src/insexpand/mod.rs::CptSource": "value",
-    "crates/nvim/src/lua/treesitter/mod.rs": "ffi: tree-sitter's public structs",
+    "crates/treesitter/src/lib.rs": "ffi: tree-sitter's public structs",
     "crates/nvim/src/lua/xdiff.rs::Hunk": "value",
     "crates/nvim/src/diff/mod.rs::DiffAlgorithm": "value",
     "crates/nvim/src/mapping/table.rs::MapAt": "value",

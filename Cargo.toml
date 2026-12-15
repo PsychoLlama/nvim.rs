@@ -24,6 +24,7 @@ members = [
   "crates/slot",
   "crates/terminfo",
   "crates/termkey",
+  "crates/treesitter",
   "crates/unicode",
   "crates/uv",
   "crates/vimlexpr",

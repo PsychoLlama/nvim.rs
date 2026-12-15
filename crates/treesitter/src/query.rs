@@ -7,7 +7,7 @@
 //! patterns, captures and predicates back to Lua.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/treesitter/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/treesitter/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::ffi::{CStr, c_char, c_int};
@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 
 use super::lang::check_language;
 use super::*;
-use crate::lua::state::TSLUA_QUERY_PARSE_COUNT;
+use globalcell::GlobalCell;
 use luajit::lua_functions;
 use luajit::stack::Raise;
 
@@ -46,13 +46,22 @@ lua_functions! {
     }
 }
 
+/// How many queries [`parse_query`] has been asked to parse.
+static QUERY_PARSE_COUNT: GlobalCell<u64> = GlobalCell::new(0);
+
+/// How many queries have been parsed since the program started: a
+/// statistic, for a caller that checks its query cache works.
+pub fn query_parse_count() -> u64 {
+    QUERY_PARSE_COUNT.get()
+}
+
 /// `vim._ts_parse_query(lang, source)`.
 pub(crate) fn parse_query(stack: &mut Stack) -> Result<c_int, Raise> {
     if stack.top().index() < 2 || !stack.is_string(At::arg(1)) || !stack.is_string(At::arg(2)) {
         return Err(Raise::message("string expected"));
     }
     let language = check_language(stack, At::arg(1))?;
-    TSLUA_QUERY_PARSE_COUNT.set(TSLUA_QUERY_PARSE_COUNT.get().wrapping_add(1));
+    QUERY_PARSE_COUNT.set(QUERY_PARSE_COUNT.get().wrapping_add(1));
     let source = stack.to_bytes(At::arg(2)).unwrap_or_default();
     // `(uint32_t)len`: the low 32 bits.
     let length = u32::try_from(source.len() & 0xFFFF_FFFF).expect("masked to 32 bits");

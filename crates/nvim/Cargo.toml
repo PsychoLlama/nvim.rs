@@ -84,6 +84,11 @@ nvim-memfile = { path = "../memfile" }
 # a buffer and hears of faults and line changes through its `Host`
 # (`memline/host.rs`); recovery and swap-file naming stay here.
 nvim-memline = { path = "../memline" }
+# The tree-sitter binding for Lua (`vim._ts_*`): parsers, trees, nodes,
+# queries and cursors as userdata over libtree-sitter, which it links. The
+# editor is its `Host` (`lua/treesitter.rs`): the allocator, and a buffer's
+# text by number.
+nvim-treesitter = { path = "../treesitter" }
 # The extmark tree: a B-tree of marks at (row, col) that follow text edits,
 # generic over what a mark carries; a crate of this repo's own.
 nvim-marktree = { path = "../marktree" }

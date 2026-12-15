@@ -7,10 +7,9 @@
 //! changed.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `lua/treesitter/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/treesitter/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::types::Handle;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr::NonNull;
 use std::rc::Rc;
@@ -20,11 +19,9 @@ use super::logger::{LogScope, Logger, parser_get_logger, parser_set_logger};
 use super::ranges::{parser_get_ranges, parser_set_ranges, push_owned_ranges};
 use super::tree::{check_tree, push_tree};
 use super::*;
-use crate::os::time::os_hrtime;
-use crate::types::LineNr;
-use crate::winlayer;
 use luajit::lua_functions;
 use luajit::stack::{Kind, Raise};
+use std::time::{Duration, Instant};
 
 /// A parser, as its userdatum owns it, with the logger it was given.
 /// Empty once collected.
@@ -101,20 +98,19 @@ fn parser_tostring(stack: &mut Stack) -> Result<c_int, Raise> {
     Ok(1)
 }
 
-/// How much of a line [`input_cb`] hands tree-sitter at a time.
-const CHUNK_SIZE: usize = 256;
+/// How much of a line a buffer read hands tree-sitter at a time.
+pub const CHUNK_SIZE: usize = 256;
 
 /// A buffer parse's source: the buffer, and the chunk the last read
 /// answered, which tree-sitter reads until it asks again.
 #[derive(Debug)]
 struct BufferInput {
-    buffer: Handle,
+    buffer: i32,
     chunk: [u8; CHUNK_SIZE],
 }
 
-/// Tree-sitter's read callback over a buffer: up to [`CHUNK_SIZE`] bytes
-/// of the line at `position`, with the line break after its end (unless
-/// the last line has none).
+/// Tree-sitter's read callback over a buffer: the host's next chunk of the
+/// line at `position` ([`Host::read_buffer`](crate::Host::read_buffer)).
 ///
 /// # Safety
 /// `payload` is the parse's [`BufferInput`], unaliased for the call;
@@ -128,52 +124,27 @@ unsafe extern "C" fn input_cb(
 ) -> *const c_char {
     // SAFETY: the caller's payload and out-parameter.
     let (input, bytes_read) = unsafe { (&mut *payload.cast::<BufferInput>(), &mut *bytes_read) };
-    *bytes_read = 0;
-    // Looked up afresh: a log callback runs Lua between two reads, and may
-    // have wiped the buffer (or unloaded it). The rest of the text is then
-    // simply not there.
-    let Some(buffer) = winlayer::buffer(input.buffer).filter(|b| b.ml().ml_mfp.is_some()) else {
-        return c"".as_ptr();
-    };
-    let line_count = buffer.line_count();
-    let row = i32::try_from(position.row).map_or(LineNr::MAX, LineNr::new);
-    if row >= line_count {
+    // Asked afresh each time: a log callback runs Lua between two reads,
+    // and may have wiped the buffer. The rest of the text is then simply
+    // not there.
+    let read = (host().read_buffer)(
+        input.buffer,
+        position.row,
+        position.column,
+        &mut input.chunk,
+    );
+    *bytes_read = u32::try_from(read.min(CHUNK_SIZE)).expect("a chunk");
+    if read == 0 {
         return c"".as_ptr();
     }
-    let lnum = row + 1;
-    let mut lines = buffer.lines();
-    let line = lines.line(lnum);
-    let Some(rest) = line.get(position.column as usize..) else {
-        return c"".as_ptr();
-    };
-    let count = rest.len().min(CHUNK_SIZE);
-    let chunk = &mut input.chunk;
-    chunk[..count].copy_from_slice(&rest[..count]);
-    drop(line);
-    // The memline keeps a NUL as an NL.
-    for byte in &mut chunk[..count] {
-        if *byte == b'\n' {
-            *byte = 0;
-        }
-    }
-    let mut read = count;
-    if count < CHUNK_SIZE
-        && (lnum != line_count
-            || buffer.b_p_bin() == 0 && buffer.b_p_fixeol() != 0
-            || lnum != buffer.b_no_eol_lnum() && buffer.b_p_eol() != 0)
-    {
-        chunk[count] = b'\n';
-        read += 1;
-    }
-    *bytes_read = u32::try_from(read).expect("a chunk and a line break");
-    chunk.as_ptr().cast::<c_char>()
+    input.chunk.as_ptr().cast::<c_char>()
 }
 
 /// When a parse with a timeout started, and the timeout.
 #[derive(Debug)]
 struct ParseDeadline {
-    start: u64,
-    timeout: u64,
+    start: Instant,
+    timeout: Duration,
 }
 
 /// Tree-sitter's progress callback: `true` cancels the parse once its
@@ -185,14 +156,14 @@ struct ParseDeadline {
 unsafe extern "C" fn on_parser_progress(state: *mut TSParseState) -> bool {
     // SAFETY: the caller's state and payload.
     let deadline = unsafe { &*(*state).payload.cast_const().cast::<ParseDeadline>() };
-    os_hrtime().wrapping_sub(deadline.start) >= deadline.timeout
+    deadline.start.elapsed() >= deadline.timeout
 }
 
 /// The source `parse` was asked to read.
 #[derive(Debug)]
 enum Source {
     String,
-    Buffer(Handle),
+    Buffer(i32),
 }
 
 /// `parser:parse(old_tree, source, include_bytes, timeout_ns)`: the new
@@ -209,15 +180,13 @@ fn parser_parse(stack: &mut Stack) -> Result<c_int, Raise> {
         Kind::String => Source::String,
         Kind::Number => {
             let handle = wrap_u32(stack.to_integer(At::arg(3))).cast_signed();
-            match winlayer::buffer(Handle::new(handle)) {
-                Some(buffer) => Source::Buffer(buffer.handle()),
-                None => {
-                    return Err(Raise::argument(
-                        3,
-                        format!("invalid buffer handle: {handle}"),
-                    ));
-                }
+            if !(host().buffer_exists)(handle) {
+                return Err(Raise::argument(
+                    3,
+                    format!("invalid buffer handle: {handle}"),
+                ));
             }
+            Source::Buffer(handle)
         }
         _ => {
             return Err(Raise::argument(
@@ -304,8 +273,8 @@ fn parse_lent(
             match timeout {
                 Some(timeout) => {
                     let mut deadline = ParseDeadline {
-                        start: os_hrtime(),
-                        timeout,
+                        start: Instant::now(),
+                        timeout: Duration::from_nanos(timeout),
                     };
                     let options = TSParseOptions {
                         payload: (&raw mut deadline).cast::<c_void>(),

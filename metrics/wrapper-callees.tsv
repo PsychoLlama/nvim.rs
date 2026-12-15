@@ -7,7 +7,7 @@ count	callee	no_raw	defs	def
 10	from_raw_parts	0	0	
 9	Child::new	0	1	crates/nvim/src/event/proc.rs
 8	Conn::new	0	1	crates/nvim/src/event/stream.rs
-7	c_bytes	0	1	crates/nvim/src/lua/treesitter/mod.rs
+7	c_bytes	0	1	crates/treesitter/src/lib.rs
 7	check_write	0	1	crates/slot/src/guards.rs
 7	notify	0	0	
 7	slot_of	0	1	crates/slot/src/lib.rs
@@ -81,8 +81,8 @@ count	callee	no_raw	defs	def
 2	proc_close_streams	0	1	crates/nvim/src/event/proc.rs
 2	proc_spawn	0	1	crates/nvim/src/event/proc.rs
 2	proc_wait	0	1	crates/nvim/src/event/proc.rs
-2	push_c_string	0	1	crates/nvim/src/lua/treesitter/mod.rs
-2	query_string	0	1	crates/nvim/src/lua/treesitter/query.rs
+2	push_c_string	0	1	crates/treesitter/src/lib.rs
+2	query_string	0	1	crates/treesitter/src/query.rs
 2	rstream_may_close	0	1	crates/nvim/src/event/rstream.rs
 2	seam_calloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_malloc	0	1	crates/nvim/src/memory/mod.rs
@@ -195,10 +195,10 @@ count	callee	no_raw	defs	def
 1	notify_internal	0	0	
 1	open_duplicate	0	1	crates/nvim/src/os/pty_proc_unix/mod.rs
 1	poll	0	0	
-1	predicate_steps	0	1	crates/nvim/src/lua/treesitter/query.rs
+1	predicate_steps	0	1	crates/treesitter/src/query.rs
 1	ptsname	0	0	
-1	push_owned_ranges	0	1	crates/nvim/src/lua/treesitter/ranges.rs
-1	push_tree	0	1	crates/nvim/src/lua/treesitter/tree.rs
+1	push_owned_ranges	0	1	crates/treesitter/src/ranges.rs
+1	push_tree	0	1	crates/treesitter/src/tree.rs
 1	raise	0	1	crates/luajit/src/stack/dispatch.rs
 1	realloc	0	1	crates/nvim/src/allocator.rs
 1	report	0	0	
