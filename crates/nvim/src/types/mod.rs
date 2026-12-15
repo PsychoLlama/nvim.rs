@@ -6,9 +6,7 @@
 // is re-exported below by name, so a clash is a compile error.
 pub mod api;
 pub mod api_error;
-pub mod api_string;
 pub mod buffer;
-pub mod builders;
 pub mod cmdidx;
 pub mod eval;
 pub mod ex_cmds;
@@ -26,10 +24,9 @@ pub use self::api::{
     Integer, KeyValuePair, LuaRef, MessageType, OBJECT_TYPE_ARRAY, OBJECT_TYPE_BOOLEAN,
     OBJECT_TYPE_BUFFER, OBJECT_TYPE_DICT, OBJECT_TYPE_FLOAT, OBJECT_TYPE_INTEGER,
     OBJECT_TYPE_LUA_REF, OBJECT_TYPE_NIL, OBJECT_TYPE_STRING, OBJECT_TYPE_TABPAGE,
-    OBJECT_TYPE_WINDOW, Object, ObjectType, TabpageHandle, WindowHandle, key_value_pair,
+    OBJECT_TYPE_WINDOW, Object, ObjectType, TabpageHandle, WindowHandle,
 };
 pub use self::api_error::Error;
-pub use self::api_string::ApiString;
 pub use self::buffer::{
     AlignTextPos, BfaFlags, BlnFlags, BorderTextType, BufName, BufUpdateCallbacks, Buffer,
     BufferRef, DiffBlock, DiffLineChange, DispTick, DoBufAction, DoBufStart, FLOAT_ANCHOR_EAST,
@@ -39,7 +36,6 @@ pub use self::buffer::{
     Shown, SynBlock, SynTime, Taggy, WinConfig, WinSplit, WinStyle, file_buffer_b_signcols,
 };
 pub(crate) use self::buffer::{DiffLine, DiffLineChanges, KeymapEntry};
-pub use self::builders::{ArrayBuf, DictBuf};
 pub use self::cmdidx::CmdIdx;
 pub use self::eval::{
     ExprType, MessagePackType, NotAVimVar, SaveVEvent, Timer, VAR_FLAVOUR_DEFAULT,
@@ -68,3 +64,5 @@ pub(crate) use self::typval::{FuncBody, FuncProfile};
 pub use self::vim::{CdCause, CdScope, Direction, Failed};
 pub(crate) use self::window::WinKind;
 pub use self::window::{Frame, Tabpage, WLine, WinInfo, WinOpt, Window};
+pub use apivalue::ApiString;
+pub use apivalue::{ArrayBuf, DictBuf, builders};

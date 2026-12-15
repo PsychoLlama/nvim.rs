@@ -41,7 +41,7 @@ use crate::options::OPT_CMDHEIGHT;
 use crate::os::libc::int64_t;
 use crate::startup::starting;
 use crate::tag::state::POSTPONED_SPLIT_TAB;
-use crate::types::{ApiDict, Integer, Object, key_value_pair};
+use crate::types::{ApiDict, Integer, KeyValuePair, Object};
 use crate::types::{Failed, Handle, OptInt, Tabpage, VAR_SCOPE};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::window::state::{SKIP_WIN_FIX_SCROLL, TABPAGE_MOVE_DISALLOWED};
@@ -762,11 +762,11 @@ pub fn tabpage_move(nr: c_int) {
     if has_event(AutoEvent::TabMoved) {
         let new_nr = tabpage_index(Some(cur));
         let data = Object::dict(ApiDict::from(vec![
-            key_value_pair {
+            KeyValuePair {
                 key: c"tabnr_old".into(),
                 value: Object::Integer(Integer::from(old_nr)),
             },
-            key_value_pair {
+            KeyValuePair {
                 key: c"tabnr_new".into(),
                 value: Object::Integer(Integer::from(new_nr)),
             },

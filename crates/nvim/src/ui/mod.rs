@@ -713,7 +713,7 @@ pub fn ui_flush() {
         && UI_CWD.with(|sent| sent.as_ref() != Some(&cwd))
     {
         UI_CWD.set(Some(cwd.clone()));
-        ui_call_chdir(ApiString::from_xstring(cwd));
+        ui_call_chdir(ApiString::from(cwd));
     }
 
     // A cursor behind a floating window is reported as the "replace" shape,

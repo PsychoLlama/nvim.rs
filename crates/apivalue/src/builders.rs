@@ -12,30 +12,30 @@
 //! that know their element count from the shape of the code and would
 //! rather say it once than at every `push`.
 
-#![forbid(unsafe_code)]
-
-use super::{
-    ApiDict, ApiString, Array, BufferHandle, Float, Integer, KeyValuePair, LuaRef, Object,
-    TabpageHandle, WindowHandle,
-};
-use crate::eval::typval::DictKey;
+use crate::key::DictKey;
+use crate::object::{ApiDict, Array, Float, Integer, KeyValuePair, LuaRef, Object};
+use crate::string::ApiString;
 use core::ffi::CStr;
 use core::mem::ManuallyDrop;
 
 impl Object {
+    #[inline]
     pub const fn boolean(value: bool) -> Self {
         Self::Boolean(value)
     }
 
+    #[inline]
     pub const fn integer(value: Integer) -> Self {
         Self::Integer(value)
     }
 
+    #[inline]
     pub const fn float(value: Float) -> Self {
         Self::Float(value)
     }
 
     /// An API string, whose bytes the object takes over.
+    #[inline]
     pub const fn string(value: ApiString) -> Self {
         Self::String(ManuallyDrop::new(value))
     }
@@ -43,42 +43,49 @@ impl Object {
     /// [`Object::string`] for a string literal, whose bytes are copied: an
     /// object owns its string, and the binary's read-only data is not
     /// something it can own.
+    #[inline]
     pub fn literal(text: &'static str) -> Self {
         Self::string(ApiString::from(text))
     }
 
     /// An array, whose elements the object takes over: an [`Array`], or
     /// the `Vec<Object>` it was built in, frozen here.
+    #[inline]
     pub fn array(value: impl Into<Array>) -> Self {
         Self::Array(ManuallyDrop::new(value.into()))
     }
 
     /// A dictionary, whose entries the object takes over: an [`ApiDict`],
-    /// or the [`DictBuilder`](super::DictBuilder) it was built in, frozen here.
+    /// or the [`DictBuilder`](crate::DictBuilder) it was built in, frozen here.
+    #[inline]
     pub fn dict(value: impl Into<ApiDict>) -> Self {
         Self::Dict(ManuallyDrop::new(value.into()))
     }
 
     /// A reference to a Lua value, held in that state's registry. The
     /// reference is owned: dropping the object releases it.
+    #[inline]
     pub const fn luaref(value: LuaRef) -> Self {
         Self::LuaRef(value)
     }
 
-    /// A window handle. Handles are `Handle`; the variant carries the
-    /// widened [`Integer`] the wire and the payload always did.
-    pub const fn window(value: WindowHandle) -> Self {
-        Self::Window(value.to_integer())
+    /// A window handle. The variant carries the widened [`Integer`] the
+    /// wire and the payload always did.
+    #[inline]
+    pub fn window(value: impl Into<Integer>) -> Self {
+        Self::Window(value.into())
     }
 
     /// A buffer handle. See [`Object::window`].
-    pub const fn buffer(value: BufferHandle) -> Self {
-        Self::Buffer(value.to_integer())
+    #[inline]
+    pub fn buffer(value: impl Into<Integer>) -> Self {
+        Self::Buffer(value.into())
     }
 
     /// A tabpage handle. See [`Object::window`].
-    pub const fn tabpage(value: TabpageHandle) -> Self {
-        Self::Tabpage(value.to_integer())
+    #[inline]
+    pub fn tabpage(value: impl Into<Integer>) -> Self {
+        Self::Tabpage(value.into())
     }
 }
 

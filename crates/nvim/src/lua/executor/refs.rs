@@ -24,6 +24,22 @@ pub(crate) fn nlua_get_global_ref_count() -> c_int {
     MAIN_REFS.ref_count.load(Ordering::Relaxed)
 }
 
+/// The editor as the owner of the references API values hold: an `Object`
+/// that carries one copies, drops and packs it through these.
+static OBJECT_REFS: apivalue::LuaRefs = apivalue::LuaRefs {
+    retain: api_new_luaref,
+    release: release_luaref,
+    describe: |reference| {
+        super::funcref_description(reference, true).map(|text| text.as_bytes().to_vec())
+    },
+};
+
+/// Route the references API values hold to the main state's registry.
+/// Called as the state is set up: no reference exists before one does.
+pub(crate) fn own_object_refs() {
+    apivalue::luaref::install(&OBJECT_REFS);
+}
+
 /// Give up a reference the caller owns, against the main state. A sentinel
 /// is a no-op.
 pub(crate) fn release_luaref(reference: LuaRef) {

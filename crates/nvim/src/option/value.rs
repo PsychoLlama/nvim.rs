@@ -145,7 +145,7 @@ impl OptVal {
                 None => Object::Nil,
             },
             OptVal::Number(n) => Object::Integer(n),
-            OptVal::String(text) => Object::string(ApiString::from_xstring(text.into_xstring())),
+            OptVal::String(text) => Object::string(ApiString::from(text.into_xstring())),
             OptVal::Lua(func) => Object::LuaRef(func.into_raw()),
         }
     }

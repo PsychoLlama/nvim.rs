@@ -84,6 +84,7 @@ impl Item {
         self.len += bytes.len();
     }
 
+    #[inline]
     pub fn bytes(&self) -> &[u8] {
         &self.bytes[..self.len]
     }
@@ -92,11 +93,13 @@ impl Item {
 /// The nil object, and the only encoding that is a bare byte.
 pub const NIL: u8 = tag::NIL;
 
+#[inline]
 pub fn boolean(value: bool) -> Item {
     Item::of(&[tag::FALSE | u8::from(value)])
 }
 
 /// An unsigned value up to 32 bits.
+#[inline]
 pub fn uint(value: u32) -> Item {
     if value > 0xffff {
         let mut item = Item::of(&[tag::UINT32]);
@@ -126,6 +129,7 @@ pub fn uint(value: u32) -> Item {
 /// so values in between are written eight bytes wide when four would do. That
 /// is upstream's boundary (a `0xfffffff` literal one digit short of the 32-bit
 /// maximum) and it is on the wire, not just in memory.
+#[inline]
 pub fn uint64(value: u64) -> Item {
     if value > 0xfff_ffff {
         let mut item = Item::of(&[tag::UINT64]);
@@ -138,6 +142,7 @@ pub fn uint64(value: u64) -> Item {
 
 /// A signed value. Non-negative values go through [`uint64`], so they inherit
 /// its early cutover.
+#[inline]
 pub fn integer(value: i64) -> Item {
     if value >= 0 {
         return uint64(value.cast_unsigned());
@@ -177,12 +182,14 @@ pub fn integer(value: i64) -> Item {
 }
 
 /// Always the 64-bit form; the packer has no single-precision path.
+#[inline]
 pub fn float8(value: f64) -> Item {
     let mut item = Item::of(&[tag::FLOAT64]);
     item.push_all(&value.to_bits().to_be_bytes());
     item
 }
 
+#[inline]
 pub fn array_header(len: u32) -> Item {
     if len < 0x10 {
         Item::of(&[
@@ -203,6 +210,7 @@ pub fn array_header(len: u32) -> Item {
     }
 }
 
+#[inline]
 pub fn map_header(len: u32) -> Item {
     if len < 0x10 {
         Item::of(&[
@@ -231,6 +239,7 @@ pub use tag::ARRAY16;
 ///
 /// Panics above that: the callers that reach for it are writing UI event and
 /// method names, all of which are fixed and short.
+#[inline]
 pub fn fixstr_header(len: usize) -> Item {
     assert!(len < 32, "not a fixstr");
     Item::of(
@@ -243,6 +252,7 @@ pub fn fixstr_header(len: usize) -> Item {
 ///
 /// Each width is chosen with a strict `<`, so a length that exactly saturates
 /// one width (255, 65535) steps up to the next. Harmless, and preserved.
+#[inline]
 pub fn str_header(len: usize) -> Option<Item> {
     if len < 32 {
         Some(Item::of(&[tag::FIXSTR
@@ -276,6 +286,7 @@ pub fn str_header(len: usize) -> Option<Item> {
 
 /// The header for a binary blob of `len` bytes. Same saturation quirk as
 /// [`str_header`].
+#[inline]
 pub fn bin_header(len: usize) -> Option<Item> {
     if len < 0xff {
         Some(Item::of(&[
@@ -310,6 +321,7 @@ pub fn bin_header(len: usize) -> Option<Item> {
 /// fixext8 and fixext16 are never emitted, so a four-byte payload takes the
 /// ext8 form. Note the `<=` at the ext8 boundary where the string and binary
 /// headers use `<`.
+#[inline]
 pub fn ext_header(len: usize, ext_type: i8) -> Option<Item> {
     let mut item = if len == 1 {
         Item::of(&[tag::FIXEXT1])
@@ -351,6 +363,7 @@ pub fn ext_header(len: usize, ext_type: i8) -> Option<Item> {
 /// number as a handle and have it echoed back (`nvim__id`), and the decoder
 /// keeps it as it came; a larger negative one goes out as its unsigned bits,
 /// as C's `(uint32_t)` cast wrote it.
+#[inline]
 pub fn handle(ext_type: i8, value: i32) -> Item {
     if (-0x1f..=0x7f).contains(&value) {
         return Item::of(&[
@@ -395,6 +408,7 @@ impl<T> Default for SmallStack<T> {
 }
 
 impl<T> SmallStack<T> {
+    #[inline]
     pub fn push(&mut self, value: T) {
         if self.inline_len < self.inline.len() {
             self.inline[self.inline_len] = Some(value);
@@ -404,6 +418,7 @@ impl<T> SmallStack<T> {
         }
     }
 
+    #[inline]
     pub fn pop(&mut self) -> Option<T> {
         if let Some(value) = self.spill.pop() {
             return Some(value);
@@ -414,6 +429,7 @@ impl<T> SmallStack<T> {
 
     /// Whether the stack has ever reached the heap. Only the tests care.
     #[cfg(test)]
+    #[inline]
     pub fn spilled(&self) -> bool {
         self.spill.capacity() > 0
     }

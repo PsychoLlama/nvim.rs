@@ -344,6 +344,14 @@ impl PartialEq<&CStr> for XString {
     }
 }
 
+impl From<XString> for apivalue::ApiString {
+    /// Take over the string's buffer: the two hold the same bytes,
+    /// terminator included.
+    fn from(string: XString) -> Self {
+        Self::from_vec_with_nul(string.into_vec())
+    }
+}
+
 impl From<&[u8]> for XString {
     fn from(bytes: &[u8]) -> Self {
         Self::from_bytes(bytes)

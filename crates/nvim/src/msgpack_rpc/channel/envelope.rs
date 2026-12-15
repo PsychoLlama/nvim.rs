@@ -117,7 +117,7 @@ fn report_failed_notification(
 /// out whole), so this message cannot land inside one.
 fn packer_buffer_init(chans: Addressees) -> PackerBuffer {
     let mut packer = PackerBuffer::new(block_vec(), Some(channel_flush_callback));
-    packer.channels = chans;
+    packer.addressees = chans;
     packer
 }
 
@@ -132,7 +132,7 @@ fn packer_buffer_finish(packer: &mut PackerBuffer) {
     let buf = SharedBuffer::from_vec(block);
     // Every addressee but the last takes a reference of its own; the last
     // takes this one.
-    if let Some((&last, others)) = packer.channels.as_slice().split_last() {
+    if let Some((&last, others)) = packer.addressees.as_slice().split_last() {
         for &chan in others {
             channel_write(chan, buf.clone());
         }
@@ -143,6 +143,6 @@ fn packer_buffer_finish(packer: &mut PackerBuffer) {
 /// The packer ran out of room: send what there is and start a fresh block.
 fn channel_flush_callback(packer: &mut PackerBuffer) {
     packer_buffer_finish(packer);
-    let chans = core::mem::take(&mut packer.channels);
+    let chans = core::mem::take(&mut packer.addressees);
     *packer = packer_buffer_init(chans);
 }

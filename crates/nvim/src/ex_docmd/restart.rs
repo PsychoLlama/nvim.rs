@@ -52,7 +52,6 @@ use crate::channel::defs::CallbackReader;
 use crate::strings::has_bytes;
 use crate::types::{
     ApiDict, ApiString, Array, Callback, CmdModFlags, Error, ExArg, KeyValuePair, Object, Vv,
-    key_value_pair,
 };
 use crate::ui::{ui_active, ui_flush};
 
@@ -78,7 +77,7 @@ fn dict_of<const N: usize>(items: [KeyValuePair; N]) -> ApiDict {
 
 /// A `key = value` entry for a borrowed `ApiDict`.
 fn entry(key: &'static CStr, value: Object) -> KeyValuePair {
-    key_value_pair {
+    KeyValuePair {
         key: key.into(),
         value,
     }

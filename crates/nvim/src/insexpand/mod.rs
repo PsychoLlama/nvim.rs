@@ -507,7 +507,7 @@ impl ComplStr {
 
     /// Take over an [`XString`]'s block.
     pub(crate) fn set_string(self, pattern: XString) {
-        self.0.set(ApiString::from_xstring(pattern));
+        self.0.set(ApiString::from(pattern));
     }
 
     /// Shorten the string to `len` bytes. Panics past the current length.

@@ -78,7 +78,7 @@ impl Drop for SavedCpo {
         if p_cpo(CStr::is_empty) {
             set_option_value_give_err(
                 OPT_CPOPTIONS,
-                OptVal::string(ApiString::from_xstring(saved.unwrap_or_default())),
+                OptVal::string(ApiString::from(saved.unwrap_or_default())),
                 OptionSetFlags::NONE,
             );
         }

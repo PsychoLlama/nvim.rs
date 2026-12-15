@@ -3,6 +3,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/apivalue",
   "crates/cjson",
   "crates/errorformat",
   "crates/eventloop",

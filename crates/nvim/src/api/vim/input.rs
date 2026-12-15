@@ -197,7 +197,7 @@ pub fn nvim_replace_termcodes(
             .position(|&b| b == 0)
             .unwrap_or(replaced.len()),
     );
-    ApiString::from_xstring(crate::memory::XString::from_vec(replaced))
+    ApiString::from(crate::memory::XString::from_vec(replaced))
 }
 
 pub fn nvim_get_keymap(mode: ApiString) -> Array {

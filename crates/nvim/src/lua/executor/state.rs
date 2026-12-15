@@ -198,6 +198,7 @@ fn main_state_init(stack: &mut Stack) -> bool {
         stack.set_global(c"require");
     }
 
+    super::refs::own_object_refs();
     nlua_treesitter_init(stack);
     add_editor_stdlib(stack);
     add_vendored(stack);

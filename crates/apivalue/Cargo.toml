@@ -1,0 +1,33 @@
+[package]
+name = "nvim-apivalue"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "The Nvim API's values -- Object, Array, Dict, String -- and their msgpack encoding"
+license = "Apache-2.0"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "apivalue"
+
+[dependencies]
+# Tokens, the resumable reader and the depth-first walk the object decoder
+# is a walker of.
+nvim-msgpack = { path = "../msgpack" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+# The size assertions are skipped where field order is randomised.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(randomized_layout)'] }
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

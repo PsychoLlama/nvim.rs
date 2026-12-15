@@ -6,9 +6,8 @@
 //! plus the boundaries where this implementation deliberately differs from
 //! it, and the object walker is checked end to end through a string buffer.
 
-use neovim::eval::typval::DictKey;
-use neovim::msgpack_rpc::packer::{format, mpack_object, pack_to_bytes};
-use neovim::types::{ApiDict, ApiString, Array, KeyValuePair, Object};
+use apivalue::pack::{format, mpack_object, pack_to_bytes};
+use apivalue::{ApiDict, ApiString, Array, DictKey, KeyValuePair, Object};
 
 #[test]
 fn booleans_are_one_byte() {
@@ -199,7 +198,7 @@ fn a_large_negative_handle_is_written_as_its_unsigned_bits() {
 /// Packs one object through a heap-backed buffer and returns the bytes.
 fn pack(object: &mut Object) -> Vec<u8> {
     // SAFETY: the object is the caller's, live for the call.
-    pack_to_bytes(|buffer| mpack_object(object, buffer))
+    pack_to_bytes::<()>(|buffer| mpack_object(object, buffer))
 }
 
 fn string(text: &[u8]) -> Object {

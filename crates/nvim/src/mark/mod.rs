@@ -41,7 +41,6 @@ use crate::tag::tagstack_clear_entry;
 use crate::types::Failed;
 use crate::types::{
     ApiDict, ApiString, Buffer, ColNr, Handle, Integer, KeyValuePair, Object, Timestamp,
-    key_value_pair,
 };
 use crate::types::{LineNr, Pos};
 use crate::winlayer::{Buf, Win, windows};
@@ -137,15 +136,15 @@ fn do_markset_autocmd(c: c_char, pos: Pos, buffer: Buf) {
     }
     let mark_str: [u8; 2] = [c.cast_unsigned(), 0];
     let items: Vec<KeyValuePair> = vec![
-        key_value_pair {
+        KeyValuePair {
             key: c"name".into(),
             value: Object::string(ApiString::from_bytes(&mark_str[..1])),
         },
-        key_value_pair {
+        KeyValuePair {
             key: c"line".into(),
             value: Object::Integer(Integer::from(pos.lnum)),
         },
-        key_value_pair {
+        KeyValuePair {
             key: c"col".into(),
             value: Object::Integer(Integer::from(pos.col)),
         },

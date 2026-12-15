@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 //! Serialisation of API objects to msgpack.
 //!
 //! The packer writes into a [`PackerBuffer`] — an owned block with a `flush`
@@ -13,16 +11,12 @@
 //! The encodings themselves live in [`mod@format`], which is pure and tested
 //! against fixed byte sequences.
 
-use core::ffi::{c_double, c_int};
-use luajit::ffi::LUA_NOREF;
-
-use crate::lua::executor::{funcref_description, release_luaref};
-use crate::os::libc::{int8_t, size_t, uint32_t, uint64_t};
-use crate::types::{Array, Handle, Integer, KeyValuePair, LuaRef, Object};
+use crate::luaref;
+use crate::object::{Array, Integer, KeyValuePair, Object};
 
 pub mod format;
 
-pub type PackerBufferFlush = fn(&mut PackerBuffer);
+pub type PackerBufferFlush<A = ()> = fn(&mut PackerBuffer<A>);
 
 /// A block the msgpack packer writes into, and the hook that makes room again
 /// when it is nearly full.
@@ -31,32 +25,38 @@ pub type PackerBufferFlush = fn(&mut PackerBuffer);
 /// has been packed, `capacity - len` how much room is left. A detached
 /// packer holds no block (capacity 0) until its owner [`adopt`](Self::adopt)s
 /// one.
+///
+/// `A` is whatever the flush hook needs to know about where the bytes go
+/// -- the channels of an RPC packer -- and `()` for a packer that only
+/// grows.
 #[derive(Debug)]
-pub struct PackerBuffer {
+pub struct PackerBuffer<A = ()> {
     block: Vec<u8>,
-    /// The channels an RPC packer's flush writes to.
-    pub(crate) channels: Addressees,
-    pub packer_flush: Option<PackerBufferFlush>,
+    /// Who the flush hook writes to.
+    pub addressees: A,
+    pub packer_flush: Option<PackerBufferFlush<A>>,
 }
 
-impl PackerBuffer {
+impl<A: Default> PackerBuffer<A> {
     /// A packer over `block`, which is empty and whose capacity is the
     /// window.
-    pub fn new(block: Vec<u8>, packer_flush: Option<PackerBufferFlush>) -> Self {
+    pub fn new(block: Vec<u8>, packer_flush: Option<PackerBufferFlush<A>>) -> Self {
         debug_assert!(block.is_empty());
         Self {
             block,
-            channels: Addressees::Nobody,
+            addressees: A::default(),
             packer_flush,
         }
     }
+}
 
+impl<A> PackerBuffer<A> {
     /// A packer holding no block at all, for an owner that allocates one
     /// lazily.
-    pub const fn detached(packer_flush: Option<PackerBufferFlush>) -> Self {
+    pub const fn detached(packer_flush: Option<PackerBufferFlush<A>>, addressees: A) -> Self {
         Self {
             block: Vec::new(),
-            channels: Addressees::Nobody,
+            addressees,
             packer_flush,
         }
     }
@@ -119,100 +119,79 @@ impl PackerBuffer {
 
     /// Overwrite the 16-bit placeholder at `at`, most significant byte
     /// first: a header written before its length was known.
-    pub fn patch_be16(&mut self, at: usize, value: uint32_t) {
+    pub fn patch_be16(&mut self, at: usize, value: u32) {
         self.block[at..at + 2].copy_from_slice(&value.to_be_bytes()[2..]);
     }
 }
 
-/// Who an RPC message goes to: almost always one channel, which needs no
-/// allocation; a broadcast names them all.
-#[derive(Default, Debug)]
-pub(crate) enum Addressees {
-    #[default]
-    Nobody,
-    One(uint64_t),
-    Many(Vec<uint64_t>),
-}
-
-impl Addressees {
-    /// The channel ids.
-    pub(crate) fn as_slice(&self) -> &[uint64_t] {
-        match self {
-            Addressees::Nobody => &[],
-            Addressees::One(id) => core::slice::from_ref(id),
-            Addressees::Many(ids) => ids,
-        }
-    }
-}
-
 /// The most bytes one msgpack item's tag and inline payload can take.
-pub const MPACK_ITEM_SIZE: c_int = 9;
+pub const MPACK_ITEM_SIZE: usize = 9;
 
 /// Appends an encoded item.
 ///
 /// The block must have [`MPACK_ITEM_SIZE`] bytes of room, which is what
 /// [`mpack_check_buffer`] leaves behind.
 #[inline(always)]
-fn emit(packer: &mut PackerBuffer, bytes: &[u8]) {
+fn emit<A>(packer: &mut PackerBuffer<A>, bytes: &[u8]) {
     packer.push(bytes);
 }
 
 /// Hands the buffer back to its owner to make room, then resumes in
 /// whatever block the owner set up.
-fn flush(packer: &mut PackerBuffer) {
+fn flush<A>(packer: &mut PackerBuffer<A>) {
     let hook = packer.packer_flush.expect("packer has no flush hook");
     hook(packer);
 }
 
 /// The low 16 bits of `value`, most significant byte first.
 #[inline]
-pub fn mpack_be16(packer: &mut PackerBuffer, value: uint32_t) {
+pub fn mpack_be16<A>(packer: &mut PackerBuffer<A>, value: u32) {
     emit(packer, &value.to_be_bytes()[2..]);
 }
 
 /// All 32 bits of `value`, most significant byte first.
 #[inline]
-pub fn mpack_be32(packer: &mut PackerBuffer, value: uint32_t) {
+pub fn mpack_be32<A>(packer: &mut PackerBuffer<A>, value: u32) {
     emit(packer, &value.to_be_bytes());
 }
 
 #[inline]
-pub fn mpack_uint(packer: &mut PackerBuffer, value: uint32_t) {
+pub fn mpack_uint<A>(packer: &mut PackerBuffer<A>, value: u32) {
     emit(packer, format::uint(value).bytes());
 }
 
 #[inline]
-pub fn mpack_uint64(packer: &mut PackerBuffer, value: uint64_t) {
+pub fn mpack_uint64<A>(packer: &mut PackerBuffer<A>, value: u64) {
     emit(packer, format::uint64(value).bytes());
 }
 
 #[inline]
-pub fn mpack_integer(packer: &mut PackerBuffer, value: Integer) {
+pub fn mpack_integer<A>(packer: &mut PackerBuffer<A>, value: Integer) {
     emit(packer, format::integer(value).bytes());
 }
 
 #[inline]
-pub fn mpack_float8(packer: &mut PackerBuffer, value: c_double) {
+pub fn mpack_float8<A>(packer: &mut PackerBuffer<A>, value: f64) {
     emit(packer, format::float8(value).bytes());
 }
 
 #[inline]
-pub fn mpack_bool(packer: &mut PackerBuffer, value: bool) {
+pub fn mpack_bool<A>(packer: &mut PackerBuffer<A>, value: bool) {
     emit(packer, format::boolean(value).bytes());
 }
 
 #[inline]
-pub fn mpack_nil(packer: &mut PackerBuffer) {
+pub fn mpack_nil<A>(packer: &mut PackerBuffer<A>) {
     emit(packer, &[format::NIL]);
 }
 
 #[inline]
-pub fn mpack_array(packer: &mut PackerBuffer, len: uint32_t) {
+pub fn mpack_array<A>(packer: &mut PackerBuffer<A>, len: u32) {
     emit(packer, format::array_header(len).bytes());
 }
 
 #[inline]
-pub fn mpack_map(packer: &mut PackerBuffer, len: uint32_t) {
+pub fn mpack_map<A>(packer: &mut PackerBuffer<A>, len: u32) {
     emit(packer, format::map_header(len).bytes());
 }
 
@@ -222,7 +201,7 @@ pub fn mpack_map(packer: &mut PackerBuffer, len: uint32_t) {
 /// The UI event stream is built by appending to an array whose size is not
 /// known until it is flushed, so the header goes out with a placeholder and is
 /// overwritten in place with [`PackerBuffer::patch_be16`].
-pub fn mpack_array_dyn16(packer: &mut PackerBuffer) -> usize {
+pub fn mpack_array_dyn16<A>(packer: &mut PackerBuffer<A>) -> usize {
     emit(packer, &[format::ARRAY16]);
     let pos = packer.used();
     // A recognisable placeholder rather than zero: a header left unpatched
@@ -237,14 +216,14 @@ pub fn mpack_array_dyn16(packer: &mut PackerBuffer) -> usize {
 /// the 31-byte limit, so the width choice the general [`mpack_str`] makes is
 /// an assertion here instead.
 #[inline]
-pub fn mpack_str_small(packer: &mut PackerBuffer, str: &[u8]) {
+pub fn mpack_str_small<A>(packer: &mut PackerBuffer<A>, str: &[u8]) {
     emit(packer, format::fixstr_header(str.len()).bytes());
     emit(packer, str);
 }
 
 /// How much room is left before the buffer has to be flushed.
 #[inline]
-pub fn mpack_remaining(packer: &PackerBuffer) -> size_t {
+pub fn mpack_remaining<A>(packer: &PackerBuffer<A>) -> usize {
     packer.remaining()
 }
 
@@ -253,8 +232,8 @@ pub fn mpack_remaining(packer: &PackerBuffer) -> size_t {
 /// Two rather than one because a dict entry writes its key and its value
 /// between checks.
 #[inline]
-pub fn mpack_check_buffer(packer: &mut PackerBuffer) {
-    if mpack_remaining(packer) < 2 * MPACK_ITEM_SIZE as size_t {
+pub fn mpack_check_buffer<A>(packer: &mut PackerBuffer<A>) {
+    if mpack_remaining(packer) < 2 * MPACK_ITEM_SIZE {
         flush(packer);
     }
 }
@@ -264,19 +243,20 @@ pub fn mpack_check_buffer(packer: &mut PackerBuffer) {
 /// The panic is unreachable: 2^32 `Object`s is 128 GiB of arena. It matches
 /// the `expect` the string and extension headers already carry for the same
 /// reason.
-fn container_len(size: size_t) -> uint32_t {
-    uint32_t::try_from(size).expect("container too long for msgpack")
+#[inline]
+fn container_len(size: usize) -> u32 {
+    u32::try_from(size).expect("container too long for msgpack")
 }
 
 /// Packs `bytes` as a msgpack string.
-pub fn mpack_str(bytes: &[u8], packer: &mut PackerBuffer) {
+pub fn mpack_str<A>(bytes: &[u8], packer: &mut PackerBuffer<A>) {
     let header = format::str_header(bytes.len()).expect("string too long for msgpack");
     emit(packer, header.bytes());
     mpack_raw(bytes, packer);
 }
 
 /// Packs `bytes` as a msgpack binary.
-pub fn mpack_bin(bytes: &[u8], packer: &mut PackerBuffer) {
+pub fn mpack_bin<A>(bytes: &[u8], packer: &mut PackerBuffer<A>) {
     let header = format::bin_header(bytes.len()).expect("blob too long for msgpack");
     emit(packer, header.bytes());
     mpack_raw(bytes, packer);
@@ -287,7 +267,7 @@ pub fn mpack_bin(bytes: &[u8], packer: &mut PackerBuffer) {
 /// Leaves the buffer ready for another item, so callers that follow a payload
 /// with more structure do not need their own check.
 #[inline]
-pub fn mpack_raw(data: &[u8], packer: &mut PackerBuffer) {
+pub fn mpack_raw<A>(data: &[u8], packer: &mut PackerBuffer<A>) {
     // The common case: it fits.
     if data.len() <= mpack_remaining(packer) {
         packer.push(data);
@@ -307,7 +287,7 @@ pub fn mpack_raw(data: &[u8], packer: &mut PackerBuffer) {
 }
 
 /// An extension object: the header, the type byte, then the raw bytes.
-pub fn mpack_ext(bytes: &[u8], ext_type: int8_t, packer: &mut PackerBuffer) {
+pub fn mpack_ext<A>(bytes: &[u8], ext_type: i8, packer: &mut PackerBuffer<A>) {
     let header = format::ext_header(bytes.len(), ext_type).expect("extension too long for msgpack");
     emit(packer, header.bytes());
     mpack_raw(bytes, packer);
@@ -317,23 +297,32 @@ pub fn mpack_ext(bytes: &[u8], ext_type: int8_t, packer: &mut PackerBuffer) {
 /// type the wire gives that kind of handle: the variant's distance from
 /// [`Object::Buffer`], so the three are 0, 1 and 2.
 #[inline]
-pub fn mpack_handle(ext_type: int8_t, handle: Handle, packer: &mut PackerBuffer) {
-    emit(packer, format::handle(ext_type, handle.get()).bytes());
+pub fn mpack_handle<A>(ext_type: i8, handle: i32, packer: &mut PackerBuffer<A>) {
+    emit(packer, format::handle(ext_type, handle).bytes());
+}
+
+/// A handle's 64-bit payload narrowed to the 32 bits the wire carries: the
+/// low half, wrapping, as upstream's `(int)` cast does.
+#[inline]
+fn low_half(handle: Integer) -> i32 {
+    u32::try_from(handle.cast_unsigned() & u64::from(u32::MAX))
+        .expect("masked to 32 bits")
+        .cast_signed()
 }
 
 /// The three extension types, spelled once so the packer's arms and the
 /// unpacker's agree.
-pub(crate) const EXT_BUFFER: int8_t = 0;
-pub(crate) const EXT_WINDOW: int8_t = 1;
-pub(crate) const EXT_TABPAGE: int8_t = 2;
+pub const EXT_BUFFER: i8 = 0;
+pub const EXT_WINDOW: i8 = 1;
+pub const EXT_TABPAGE: i8 = 2;
 
 /// Packs `obj`. A luaref inside it is released and packs as its `<Lua …>` hint.
-pub fn mpack_object(obj: &mut Object, packer: &mut PackerBuffer) {
+pub fn mpack_object<A>(obj: &mut Object, packer: &mut PackerBuffer<A>) {
     mpack_object_inner(obj, packer);
 }
 
 /// Packs an array's elements without wrapping them in another object.
-pub fn mpack_object_array(arr: &mut Array, packer: &mut PackerBuffer) {
+pub fn mpack_object_array<A>(arr: &mut Array, packer: &mut PackerBuffer<A>) {
     mpack_array(packer, container_len(arr.len()));
     for item in arr.iter_mut() {
         mpack_object_inner(item, packer);
@@ -363,7 +352,7 @@ impl Resume<'_> {
 /// first two levels. A container whose last element is being walked is not
 /// remembered at all, which is what keeps deeply nested one-element arrays
 /// from growing the stack.
-fn mpack_object_inner(root: &mut Object, packer: &mut PackerBuffer) {
+fn mpack_object_inner<A>(root: &mut Object, packer: &mut PackerBuffer<A>) {
     let mut stack: format::SmallStack<Resume<'_>> = format::SmallStack::default();
     let mut container: Option<Resume<'_>> = None;
     let mut current = root;
@@ -376,12 +365,10 @@ fn mpack_object_inner(root: &mut Object, packer: &mut PackerBuffer) {
                 // `<Lua N: file:line>` hint `:map` shows for one. The
                 // reference is released, and the slot overwritten so a
                 // second pass cannot free it twice.
-                let repr = funcref_description(*reference, true).map_or_else(
-                    || format!("<Lua {reference}>").into_bytes(),
-                    |repr| repr.as_bytes().to_vec(),
-                );
-                release_luaref(*reference);
-                *reference = LUA_NOREF as LuaRef;
+                let repr = luaref::describe(*reference)
+                    .unwrap_or_else(|| format!("<Lua {reference}>").into_bytes());
+                luaref::release(*reference);
+                *reference = luaref::NOREF;
                 mpack_str(&repr, packer);
                 None
             }
@@ -406,27 +393,15 @@ fn mpack_object_inner(root: &mut Object, packer: &mut PackerBuffer) {
                 None
             }
             Object::Buffer(handle) => {
-                mpack_handle(
-                    EXT_BUFFER,
-                    Handle::new(crate::narrow::number_as_int(*handle)),
-                    packer,
-                );
+                mpack_handle(EXT_BUFFER, low_half(*handle), packer);
                 None
             }
             Object::Window(handle) => {
-                mpack_handle(
-                    EXT_WINDOW,
-                    Handle::new(crate::narrow::number_as_int(*handle)),
-                    packer,
-                );
+                mpack_handle(EXT_WINDOW, low_half(*handle), packer);
                 None
             }
             Object::Tabpage(handle) => {
-                mpack_handle(
-                    EXT_TABPAGE,
-                    Handle::new(crate::narrow::number_as_int(*handle)),
-                    packer,
-                );
+                mpack_handle(EXT_TABPAGE, low_half(*handle), packer);
                 None
             }
             Object::Array(array) => {
@@ -477,11 +452,11 @@ fn mpack_object_inner(root: &mut Object, packer: &mut PackerBuffer) {
 }
 
 /// The initial window of a [`packer_string_buffer`].
-const STRING_BUFFER_INITIAL: size_t = 64;
+const STRING_BUFFER_INITIAL: usize = 64;
 
 /// A buffer that grows on the heap instead of flushing anywhere, for callers
 /// that want the packed bytes rather than a stream.
-pub fn packer_string_buffer() -> PackerBuffer {
+pub fn packer_string_buffer<A: Default>() -> PackerBuffer<A> {
     PackerBuffer::new(
         Vec::with_capacity(STRING_BUFFER_INITIAL),
         Some(flush_string_buffer),
@@ -489,14 +464,14 @@ pub fn packer_string_buffer() -> PackerBuffer {
 }
 
 /// Doubles a [`packer_string_buffer`]'s block, keeping what was packed.
-fn flush_string_buffer(buffer: &mut PackerBuffer) {
+fn flush_string_buffer<A>(buffer: &mut PackerBuffer<A>) {
     buffer.grow();
 }
 
 /// Pack with `pack` into a fresh [`packer_string_buffer`] and answer the
 /// bytes, which keep the buffer's own allocation.
-pub fn pack_to_bytes(pack: impl FnOnce(&mut PackerBuffer)) -> Vec<u8> {
-    let mut packer = packer_string_buffer();
+pub fn pack_to_bytes<A: Default>(pack: impl FnOnce(&mut PackerBuffer<A>)) -> Vec<u8> {
+    let mut packer = packer_string_buffer::<A>();
     pack(&mut packer);
     packer.take()
 }

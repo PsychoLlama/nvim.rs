@@ -16,7 +16,7 @@ reader who is not a specialist: what each row holds, the contract that keeps
 it sound, and what would retire it.
 
 Today: **1,365** unchecked statements inside the perimeter (63 files),
-**0** outside it (0 files, of 1,472 measured). It was 138,877 when this
+**0** outside it (0 files, of 1,478 measured). It was 138,877 when this
 file was written, at the end of phase 23's slice 15 — in _lines_, which is what
 this metric counted until phase 31 changed the unit to statements.
 
@@ -187,7 +187,7 @@ that needs `unsafe` — so a few appear there; they are listed too.
   `Box::leak`ed at the allocation) and a dictionary's items
   (`eval/typval/store.rs` 2 and 1), Lua userdata (`crates/luajit/src/stack/userdata.rs` 1
   and 2). One
-  `into_raw` sits off the perimeter (`types/api_string.rs`): `into_raw` is
+  `into_raw` sits off the perimeter (`crates/apivalue/src/string.rs`): `into_raw` is
   safe, and it hands its box to a perimeter file that takes it back.
 - `GlobalCell`s holding a raw pointer (`cell_raw_ptr`, 3), all on the
   perimeter: `curwin`/`CURBUF`/`CURTAB` (`winlayer/graph.rs`; `curwin` is a C

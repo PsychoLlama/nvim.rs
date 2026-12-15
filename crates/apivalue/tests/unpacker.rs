@@ -1,37 +1,30 @@
 //! Decoding at the RPC boundary, where the input is whatever a client sent.
 //!
-//! `test/unit/msgpack_spec.lua` covers two regressions in the streaming
-//! `grid_line` decoder. These cover `unpack`, which every `nvim_*` call that
-//! takes msgpack goes through, with an emphasis on inputs that are not valid
+//! The editor's own tests cover its streaming `grid_line` decoder. These
+//! cover `unpack`, which every `nvim_*` call that takes msgpack goes
+//! through, with an emphasis on inputs that are not valid
 //! msgpack at all.
 
-use neovim::msgpack_rpc::packer::{mpack_object, pack_to_bytes};
-use neovim::msgpack_rpc::unpacker::unpack;
-use neovim::types::{Error, Object};
+use apivalue::pack::{mpack_object, pack_to_bytes};
+use apivalue::{Object, UnpackError, unpack};
 
-/// What one decode produced: the object plus whatever error was reported.
+/// What one decode produced: the object, or why there is none.
 struct Decoded {
     object: Object,
-    error: Error,
+    error: Option<UnpackError>,
 }
 
 impl Decoded {
-    /// The reported message, or `None` for a decode that reported nothing.
-    ///
-    /// `Error`'s `Display` -- what this crate reaches it through from
-    /// outside -- is the message and nothing else, so an unset error and a
-    /// set one are told apart by whether there is any text. Every message
-    /// the decoder produces has some.
+    /// The refusal's message, or `None` for a decode that refused nothing.
     fn message(&self) -> Option<String> {
-        let text = self.error.to_string();
-        (!text.is_empty()).then_some(text)
+        self.error.map(|error| error.to_string())
     }
 }
 
 fn decode(bytes: &[u8]) -> Decoded {
     let (object, error) = match unpack(bytes) {
-        Ok(object) => (object, Error::default()),
-        Err(error) => (Object::Nil, error),
+        Ok(object) => (object, None),
+        Err(error) => (Object::Nil, Some(error)),
     };
     Decoded { object, error }
 }
@@ -84,7 +77,7 @@ fn decoded_strings_are_nul_terminated() {
     let string = decode(&[0xa3, b'a', b'b', b'c']);
     let raw = string.object.as_string().expect("decoded a string");
     assert_eq!(raw.len(), 3);
-    assert_eq!(unsafe { *raw.data().add(3) }, 0);
+    assert_eq!(raw.as_cstr().to_bytes_with_nul(), b"abc\0");
 }
 
 /// Handles arrive as extension objects whose type byte is the handle kind's
@@ -220,6 +213,6 @@ fn a_nested_tree_round_trips_through_the_packer() {
     assert_eq!(wide[0].as_array().map(|a| a.len()), Some(20));
     assert_eq!(wide[1].as_dict().map(|d| d.len()), Some(17));
 
-    let packed = pack_to_bytes(|buffer| mpack_object(&mut decoded.object, buffer));
+    let packed = pack_to_bytes::<()>(|buffer| mpack_object(&mut decoded.object, buffer));
     assert_eq!(packed, wire);
 }

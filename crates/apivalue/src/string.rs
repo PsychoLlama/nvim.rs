@@ -1,7 +1,7 @@
 //! `api/private/defs.h`'s `String`: the API's byte string.
 //!
 //! The rest of that header's types are plain records and live in
-//! [`super::api`]. This one has behaviour -- owning, reading and releasing
+//! [`crate::object`]. This one has behaviour -- owning, reading and releasing
 //! its bytes -- so it gets its own file.
 //!
 //! **The string owns its bytes.** It is the [`NULL` string](ApiString::NULL)
@@ -18,12 +18,8 @@
 //! Interior NULs are still allowed and still counted in `len()`.
 //!
 //! The layout is a boxed slice, two words, and not C's `{ char *data; size_t
-//! size; }`: nothing outside the crate reads one. The two test exports that
-//! take a `String` from LuaJIT by value declare their own C-shaped argument
-//! (`crate::harness`).
-#![forbid(unsafe_code)]
+//! size; }`: nothing reads one as a C struct.
 
-use crate::os::libc::size_t;
 use core::ffi::{CStr, c_char};
 use core::{fmt, ptr};
 
@@ -45,6 +41,7 @@ impl ApiString {
     /// The bytes as the `char *` a C callee takes: null for
     /// [`NULL`](Self::NULL), otherwise the string's own NUL-terminated run,
     /// valid while the string is and not to be written through.
+    #[inline]
     pub fn data(&self) -> *mut c_char {
         self.bytes
             .as_ref()
@@ -53,17 +50,20 @@ impl ApiString {
 
     /// The byte count. Interior NULs are included and the terminator is
     /// not: this is a byte string that happens to also be a C string.
-    pub fn len(&self) -> size_t {
+    #[inline]
+    pub fn len(&self) -> usize {
         self.bytes.as_ref().map_or(0, |bytes| bytes.len() - 1)
     }
 
     /// Whether the string has no bytes. Says nothing about nullness --
     /// [`NULL`](Self::NULL) and the empty string are both empty.
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Whether this is the null string rather than a string of no bytes.
+    #[inline]
     pub const fn is_null(&self) -> bool {
         self.bytes.is_none()
     }
@@ -81,6 +81,7 @@ impl ApiString {
     /// The string as a C string, stopping at its first NUL -- the terminator
     /// this type always writes, or an interior one, as every C consumer of
     /// the bytes sees it. [`NULL`](Self::NULL) answers `c""`.
+    #[inline]
     pub fn as_cstr(&self) -> &CStr {
         match &self.bytes {
             Some(bytes) => CStr::from_bytes_until_nul(bytes).expect("a String ends in a NUL"),
@@ -89,6 +90,7 @@ impl ApiString {
     }
 
     /// A copy of `bytes`, NUL-terminated, owned by the answer.
+    #[inline]
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let mut owned = Vec::with_capacity(bytes.len() + 1);
         owned.extend_from_slice(bytes);
@@ -99,6 +101,7 @@ impl ApiString {
     }
 
     /// `bytes` as a string, terminated in place.
+    #[inline]
     pub fn from_vec(mut bytes: Vec<u8>) -> Self {
         bytes.push(0);
         Self {
@@ -107,23 +110,29 @@ impl ApiString {
     }
 
     /// A copy of `str`'s bytes, stopping at its terminator.
+    #[inline]
     pub fn from_cstr(str: &CStr) -> Self {
         Self {
             bytes: Some(str.to_bytes_with_nul().into()),
         }
     }
 
-    /// Take over an [`XString`](crate::memory::XString)'s buffer: the two
-    /// hold the same bytes, terminator included.
-    pub fn from_xstring(string: crate::memory::XString) -> Self {
+    /// `bytes` as a string, whose last byte is already the terminator.
+    ///
+    /// # Panics
+    /// When `bytes` does not end in a NUL.
+    #[inline]
+    pub fn from_vec_with_nul(bytes: Vec<u8>) -> Self {
+        assert!(bytes.last() == Some(&0), "the bytes end in a NUL");
         Self {
-            bytes: Some(string.into_vec().into_boxed_slice()),
+            bytes: Some(bytes.into_boxed_slice()),
         }
     }
 
     /// Give the bytes up as an allocation a C consumer releases with
     /// `xfree` (the Rust allocator is `malloc`'s); null for
     /// [`NULL`](Self::NULL).
+    #[inline]
     pub fn into_raw(self) -> *mut c_char {
         self.bytes.map_or(ptr::null_mut(), |bytes| {
             Box::into_raw(bytes).cast::<c_char>()

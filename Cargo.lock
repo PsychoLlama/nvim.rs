@@ -13,6 +13,7 @@ name = "neovim"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "nvim-apivalue",
  "nvim-cjson",
  "nvim-errorformat",
  "nvim-eventloop",
@@ -39,6 +40,13 @@ dependencies = [
  "nvim-vterm",
  "nvim-xdiff",
  "thiserror",
+]
+
+[[package]]
+name = "nvim-apivalue"
+version = "0.0.0"
+dependencies = [
+ "nvim-msgpack",
 ]
 
 [[package]]

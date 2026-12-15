@@ -301,8 +301,8 @@ fn parse_grid_line_cell(g: &mut GridLineEvent, cursor: &mut Cursor) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::msgpack_rpc::unpacker::scalar_object;
     use crate::types::{Integer, Object};
+    use apivalue::unpack::scalar_object;
 
     fn cursor(bytes: &[u8]) -> Cursor<'_> {
         Cursor::new(bytes)

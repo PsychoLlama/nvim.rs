@@ -29,10 +29,17 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_BINARY = REPO / "target/release/nvim"
 
-# Each row is (label, the type's path as `nm -C` spells it).
+# Each row is (label, the type's path as `nm -C` spells it, the symbol that
+# shows the type still has a destructor). `Object`'s `Drop::drop` is
+# `#[inline]` -- it is another crate's, and has to be for the tag test to
+# stay in the caller -- so it leaves no symbol; the walk it calls does.
 WATCHED = [
-    ("TypVal", "neovim::types::typval::TypVal"),
-    ("Object", "neovim::types::api::Object"),
+    (
+        "TypVal",
+        "neovim::types::typval::TypVal",
+        "<neovim::types::typval::TypVal as core::ops::drop::Drop>::drop",
+    ),
+    ("Object", "apivalue::object::Object", "apivalue::object::release"),
 ]
 
 UNWIND = re.compile(rb"_Unwind_Resume")
@@ -87,9 +94,8 @@ def main() -> int:
 
     table = list(symbols(binary))
     failed = False
-    for label, path in WATCHED:
+    for label, path, impl in WATCHED:
         glue = f"core::ptr::drop_glue::<{path}>"
-        impl = f"<{path} as core::ops::drop::Drop>::drop"
         shims = [row for row in table if row[2] == glue]
         has_impl = any(row[2] == impl for row in table)
 
