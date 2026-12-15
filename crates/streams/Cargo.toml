@@ -1,0 +1,41 @@
+[package]
+name = "nvim-streams"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Streams, sockets and child processes on the Nvim event loop: libuv pipes, TCP and TTY handles, spawned and PTY children"
+license = "Apache-2.0"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "streams"
+
+[dependencies]
+# libuv, declared: the handles a stream and a child are.
+nvim-uv = { path = "../uv" }
+# The loop the handles are registered with, its queues and its timers.
+nvim-eventloop = { path = "../eventloop" }
+# The cells the children's table and the job-control handles sit in.
+nvim-globalcell = { path = "../globalcell" }
+# `logmsg!`, and the arguments a log line carries a path or an address in.
+nvim-logmsg = { path = "../logmsg" }
+# `forkpty` and what a PTY child does between the fork and the exec.
+libc = "0.2"
+
+# See crates/nvim/Cargo.toml for each of these. Unsafe code is denied and
+# each file that hands libuv or the kernel an address allows it back;
+# `scripts/ratchet.py` holds that placement (`UNSAFE_PLACED_SRCS`).
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

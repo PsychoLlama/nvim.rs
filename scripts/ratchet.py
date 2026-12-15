@@ -1005,6 +1005,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/luajit/src/",
     "crates/eventloop/src/",
     "crates/treesitter/src/",
+    "crates/streams/src/",
 )
 
 
@@ -1166,8 +1167,11 @@ PERIMETER = {
     "every `uv_*` call in the tree resolves through",
     "crates/eventloop/src/": "libuv: the loop, its timers and its signal "
     "watchers are C objects registered by address",
-    "crates/nvim/src/event/": "libuv: streams and processes are C objects "
-    "registered by address",
+    "crates/streams/src/": "libuv and the PTY: streams, sockets and "
+    "children are C objects registered by address, and a PTY child is "
+    "forked and exec'd through libc",
+    "crates/nvim/src/event/": "libuv: a channel's streams and child are C "
+    "objects reached by address",
     "crates/nvim/src/os/": "the operating system: syscalls through libc and "
     "libuv, the PTY, spawning a child, the environment",
     "crates/nvim/src/tui/tui.rs": "the terminal's lifecycle: the output "
@@ -1231,9 +1235,9 @@ FOREIGN_ABI_TYPES = {
     "crates/luajit/src/abi.rs": "LuaJIT's `lua_State`, `luaL_Buffer` and "
     "`luaL_Reg` -- the interpreter defines every one of them",
     "crates/nvim/src/os/libc.rs": "the C library's nominal aggregates",
-    "crates/nvim/src/event/libuv_proc.rs": "a `uv_process_t` and its options "
+    "crates/streams/src/libuv_proc.rs": "a `uv_process_t` and its options "
     "embedded by value and handed to `uv_spawn` by address",
-    "crates/nvim/src/os/pty_proc_unix/mod.rs": "a libc `winsize` embedded by "
+    "crates/streams/src/pty/mod.rs": "a libc `winsize` embedded by "
     "value and handed to the tty ioctls by address",
 }
 
@@ -2239,7 +2243,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/eval/list/mod.rs::Item": "value",
     "crates/nvim/src/eval/lval.rs::Span": "value",
     "crates/nvim/src/eval/vars/assign.rs::VarList": "value",
-    "crates/nvim/src/event/objects.rs::stream_uv": "value",
+    "crates/streams/src/objects.rs::stream_uv": "value",
     "crates/uv/src/types.rs": "ffi: libuv's structs, copied as C copies them",
     "crates/nvim/src/ex_cmds/mod.rs::SubResult": "value",
     "crates/nvim/src/ex_cmds/sort.rs::StringOrder": "value",

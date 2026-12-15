@@ -84,6 +84,11 @@ nvim-memfile = { path = "../memfile" }
 # a buffer and hears of faults and line changes through its `Host`
 # (`memline/host.rs`); recovery and swap-file naming stay here.
 nvim-memline = { path = "../memline" }
+# Streams, sockets and child processes on the event loop: libuv pipes, TCP
+# and TTY handles, children spawned through libuv or on a PTY. `event`
+# re-exports it, and the editor is its `Host` (`event/host.rs`): the
+# interrupt flag, the exit, the block pool, the process-tree kill.
+nvim-streams = { path = "../streams" }
 # The log's front half: the levels, `logmsg!`/`logmsg_tagged!`, and the
 # writer `log_init` installs (`log.rs`), so a crate beside this one can log.
 nvim-logmsg = { path = "../logmsg" }

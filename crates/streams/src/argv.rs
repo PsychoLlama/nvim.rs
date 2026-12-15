@@ -6,7 +6,7 @@
 use core::ffi::{CStr, c_char};
 use core::ptr;
 
-use crate::memory::ThinCString;
+use std::ffi::CString;
 
 /// Owned NUL-terminated words and the NULL-terminated pointer vector over
 /// them, built once.
@@ -15,15 +15,15 @@ use crate::memory::ThinCString;
 /// the `CStrVec` does, so it stays valid for as long as the value lives;
 /// both are freed by `Drop`.
 #[derive(Debug)]
-pub(crate) struct CStrVec {
-    words: Vec<ThinCString>,
+pub struct CStrVec {
+    words: Vec<CString>,
     /// One pointer per word, then the null.
     slots: Vec<*mut c_char>,
 }
 
 impl CStrVec {
     /// `words`, in order.
-    pub(crate) fn new(words: Vec<ThinCString>) -> Self {
+    pub fn new(words: Vec<CString>) -> Self {
         let slots = words
             .iter()
             .map(|word| word.as_ptr().cast_mut())
@@ -33,19 +33,19 @@ impl CStrVec {
     }
 
     /// Every word, in order.
-    pub(crate) fn words(&self) -> impl Iterator<Item = &CStr> {
-        self.words.iter().map(ThinCString::as_cstr)
+    pub fn words(&self) -> impl Iterator<Item = &CStr> {
+        self.words.iter().map(CString::as_c_str)
     }
 
     /// The first word, if there is one.
-    pub(crate) fn first(&self) -> Option<&CStr> {
-        self.words.first().map(ThinCString::as_cstr)
+    pub fn first(&self) -> Option<&CStr> {
+        self.words.first().map(CString::as_c_str)
     }
 
     /// The NULL-terminated vector, valid while `self` lives. C spells it
     /// `char **`, but its readers (`execvp`, `environ`, `uv_spawn`) only
     /// read it.
-    pub(crate) fn as_ptr(&self) -> *mut *mut c_char {
+    pub fn as_ptr(&self) -> *mut *mut c_char {
         self.slots.as_ptr().cast_mut()
     }
 }
@@ -53,11 +53,11 @@ impl CStrVec {
 #[cfg(test)]
 mod tests {
     use super::CStrVec;
-    use crate::memory::ThinCString;
+    use std::ffi::CString;
 
     #[test]
     fn the_vector_ends_in_null_after_one_pointer_per_word() {
-        let words = CStrVec::new(vec![ThinCString::from("sh"), ThinCString::from("-c")]);
+        let words = CStrVec::new(vec![CString::from(c"sh"), CString::from(c"-c")]);
         assert_eq!(words.slots.len(), 3);
         assert!(words.slots[2].is_null());
         assert_eq!(
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn the_vector_survives_a_move() {
-        let words = CStrVec::new(vec![ThinCString::from("x")]);
+        let words = CStrVec::new(vec![CString::from(c"x")]);
         let before = words.slots[0];
         let moved = Box::new(words);
         assert_eq!(moved.slots[0], before);

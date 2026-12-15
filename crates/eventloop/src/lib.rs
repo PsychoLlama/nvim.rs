@@ -712,3 +712,22 @@ mod tests {
         assert_eq!(budget.remaining(), -45);
     }
 }
+
+// ---------------------------------------------------------------------------
+// An error code's text.
+
+/// libuv's text for the error code `error` -- upstream's `os_strerror`.
+pub fn strerror(error: core::ffi::c_int) -> &'static core::ffi::CStr {
+    // SAFETY: `uv_strerror` answers a static NUL-terminated string for any
+    // code, a code it does not know included.
+    unsafe { core::ffi::CStr::from_ptr(uv::uv_strerror(error)) }
+}
+
+/// libuv's name for the error code `error` (`"ENOENT"`), as `uv_err_name`
+/// spells it.
+pub fn err_name(error: core::ffi::c_int) -> &'static core::ffi::CStr {
+    // SAFETY: `uv_err_name` answers a static NUL-terminated string for any
+    // code; one it does not know it names from a leaked allocation that is
+    // never freed.
+    unsafe { core::ffi::CStr::from_ptr(uv::uv_err_name(error)) }
+}

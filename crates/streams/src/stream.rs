@@ -16,16 +16,16 @@
 //! the `stream_uv` union's three arms from costing a line per access.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/streams/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::objects::Stream;
-use crate::log::{LOGLVL_DBG, LOGLVL_INF, logmsg};
-use crate::message_fmt::msg_addr;
-use crate::startup::EXITING;
+use crate::host::host;
+use crate::objects::Stream;
 use core::ffi::{c_int, c_void};
 use core::ops::Deref;
 use core::ptr;
+use logmsg::arg::msg_addr;
+use logmsg::{LOGLVL_DBG, LOGLVL_INF, logmsg};
 use uv::{UV_FILE, UV_NAMED_PIPE, UV_RUN_NOWAIT, UV_TTY};
 use uv::{
     uv_close, uv_guess_handle, uv_idle_init, uv_is_closing, uv_loop_close, uv_loop_init,
@@ -33,7 +33,7 @@ use uv::{
 };
 use uv::{uv_handle_t, uv_idle_t, uv_loop_t, uv_pipe_t, uv_stream_t, uv_tcp_t};
 
-pub(super) use eventloop::field_writers;
+pub use eventloop::field_writers;
 
 /// A stream, reached through the raw pointer libuv keeps in its handle's
 /// `data` field.
@@ -43,52 +43,52 @@ pub(super) use eventloop::field_writers;
 /// wrapped pointer rather than from a borrow of the stream: a pointer taken
 /// from a borrow would be invalidated by the next field write.
 #[derive(Copy, Clone, Debug)]
-pub(super) struct Conn(*mut Stream);
+pub struct Conn(*mut Stream);
 
 impl Conn {
     /// # Safety
     /// `stream` is live, does not move while it is open, and outlives every
     /// use of this handle.
-    pub(super) unsafe fn new(stream: *mut Stream) -> Self {
+    pub unsafe fn new(stream: *mut Stream) -> Self {
         debug_assert!(!stream.is_null());
         Conn(stream)
     }
 
     /// The pointer back, for the callbacks and the callers that still take
     /// one.
-    pub(super) fn as_ptr(self) -> *mut Stream {
+    pub fn as_ptr(self) -> *mut Stream {
         self.0
     }
 
     /// The idle handle that stands in for readiness on a regular file. Only
     /// meaningful for a stream with no `uv_stream_t`.
-    pub(super) fn idle(self) -> *mut uv_idle_t {
+    pub fn idle(self) -> *mut uv_idle_t {
         // SAFETY: a field of the live stream.
         unsafe { &raw mut (*self.0).uv.idle }
     }
 
     /// The pipe handle a descriptor-backed stream owns.
-    pub(super) fn pipe(self) -> *mut uv_pipe_t {
+    pub fn pipe(self) -> *mut uv_pipe_t {
         // SAFETY: a field of the live stream.
         unsafe { &raw mut (*self.0).uv.pipe }
     }
 
     /// The TCP handle a socket-backed stream owns.
-    pub(super) fn tcp(self) -> *mut uv_tcp_t {
+    pub fn tcp(self) -> *mut uv_tcp_t {
         // SAFETY: a field of the live stream.
         unsafe { &raw mut (*self.0).uv.tcp }
     }
 
     /// The libuv handle the union holds, whichever arm it is. Every arm
     /// starts with a `uv_handle_t`, and they share an address.
-    pub(super) fn uv_handle(self) -> *mut uv_handle_t {
+    pub fn uv_handle(self) -> *mut uv_handle_t {
         // SAFETY: a field of the live stream.
         unsafe { (&raw mut (*self.0).uv).cast() }
     }
 
     /// The loop the stream's own handle is registered with. A stream that
     /// borrowed someone else's `uv_stream_t` has none of its own.
-    pub(super) fn uv_loop(self) -> *mut uv_loop_t {
+    pub fn uv_loop(self) -> *mut uv_loop_t {
         // SAFETY: a field of the live stream; every arm of the union starts
         // with the `uv_handle_t` header this reads.
         unsafe { (*self.idle()).loop_0 }
@@ -96,7 +96,7 @@ impl Conn {
 
     /// The `uv_stream_t` this stream reads and writes, when it has one. A
     /// regular file does not: it is read and written synchronously.
-    pub(super) fn uv_stream(self) -> Option<*mut uv_stream_t> {
+    pub fn uv_stream(self) -> Option<*mut uv_stream_t> {
         let uvstream = self.uvstream;
         (!uvstream.is_null()).then_some(uvstream)
     }
@@ -111,20 +111,20 @@ impl Deref for Conn {
     }
 }
 
-crate::event::stream::field_writers!(Conn {
-    pub(super) fn set_closed => closed: bool;
-    pub(super) fn set_uvstream => uvstream: *mut uv_stream_t;
-    pub(super) fn set_fd => fd: c_int;
-    pub(super) fn set_fpos => fpos: i64;
-    pub(super) fn set_cb_data => cb_data: *mut c_void;
-    pub(super) fn set_close_cb => close_cb: crate::event::objects::stream_close_cb;
-    pub(super) fn set_internal_close_cb => internal_close_cb: crate::event::objects::stream_close_cb;
-    pub(super) fn set_close_cb_data => close_cb_data: *mut c_void;
-    pub(super) fn set_internal_data => internal_data: *mut c_void;
-    pub(super) fn set_pending_reqs => pending_reqs: usize;
-    pub(super) fn set_write_cb => write_cb: crate::event::objects::stream_write_cb;
-    pub(super) fn set_curmem => curmem: usize;
-    pub(super) fn set_maxmem => maxmem: usize;
+crate::stream::field_writers!(Conn {
+    pub fn set_closed => closed: bool;
+    pub fn set_uvstream => uvstream: *mut uv_stream_t;
+    pub fn set_fd => fd: c_int;
+    pub fn set_fpos => fpos: i64;
+    pub fn set_cb_data => cb_data: *mut c_void;
+    pub fn set_close_cb => close_cb: crate::objects::stream_close_cb;
+    pub fn set_internal_close_cb => internal_close_cb: crate::objects::stream_close_cb;
+    pub fn set_close_cb_data => close_cb_data: *mut c_void;
+    pub fn set_internal_data => internal_data: *mut c_void;
+    pub fn set_pending_reqs => pending_reqs: usize;
+    pub fn set_write_cb => write_cb: crate::objects::stream_write_cb;
+    pub fn set_curmem => curmem: usize;
+    pub fn set_maxmem => maxmem: usize;
 });
 
 /// Put `fd` into (or out of) blocking mode.
@@ -219,7 +219,7 @@ pub unsafe fn stream_may_close(stream: *mut Stream) {
 }
 
 /// [`stream_may_close`] with the handle already built.
-pub(super) fn may_close(stream: Conn) {
+pub fn may_close(stream: Conn) {
     if stream.closed {
         return;
     }
@@ -238,7 +238,7 @@ pub(super) fn may_close(stream: Conn) {
 }
 
 /// Close the stream's libuv handle, running the before-close hook first.
-pub(super) fn close_handle(stream: Conn) {
+pub fn close_handle(stream: Conn) {
     let handle = match stream.uv_stream() {
         None => stream.idle().cast::<uv_handle_t>(),
         Some(uvstream) => {
@@ -246,7 +246,7 @@ pub(super) fn close_handle(stream: Conn) {
             let unwritten = unsafe { uv_stream_get_write_queue_size(uvstream) };
             // Unwritten bytes are expected while exiting, which force-closes
             // every stream; otherwise they are worth a note, not a warning.
-            if !EXITING.get() && unwritten > 0 {
+            if !(host().exiting)() && unwritten > 0 {
                 // SAFETY: the log takes its own lock.
                 logmsg!(
                     LOGLVL_INF,

@@ -32,6 +32,7 @@ dependencies = [
  "nvim-pos",
  "nvim-regexp",
  "nvim-slot",
+ "nvim-streams",
  "nvim-terminfo",
  "nvim-termkey",
  "nvim-treesitter",
@@ -168,6 +169,17 @@ name = "nvim-slot"
 version = "0.0.0"
 dependencies = [
  "nvim-globalcell",
+]
+
+[[package]]
+name = "nvim-streams"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "nvim-eventloop",
+ "nvim-globalcell",
+ "nvim-logmsg",
+ "nvim-uv",
 ]
 
 [[package]]

@@ -271,28 +271,6 @@ impl JobProc {
     }
 }
 
-impl Stream {
-    /// Mark the stream closed; its handle closes once nothing is in flight.
-    pub(crate) fn close(self: Pin<&mut Self>) {
-        // SAFETY: a stream this module initialised, at its fixed address.
-        unsafe { stream_may_close(self.get_unchecked_mut()) };
-    }
-
-    /// Queue `bytes` for writing, handing their block to the write queue;
-    /// whether libuv took it.
-    pub(crate) fn write_owned(self: Pin<&mut Self>, bytes: Vec<u8>) -> bool {
-        let buffer = SharedBuffer::from_vec(bytes);
-        // SAFETY: a write stream this module initialised, at its fixed
-        // address.
-        unsafe { wstream_write(self.get_unchecked_mut(), buffer) == 0 }
-    }
-
-    /// Queue a copy of `bytes` for writing; whether libuv took it.
-    pub(crate) fn write_bytes(self: Pin<&mut Self>, bytes: &[u8]) -> bool {
-        self.write_owned(bytes.to_vec())
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Registering, by id
 // ---------------------------------------------------------------------------
@@ -319,7 +297,7 @@ pub(crate) fn spawn_job(id: u64, spec: JobSpawn<'_>) -> Result<(), c_int> {
         exepath: spec.exepath.map(CStr::to_owned),
         cwd: spec.cwd.map(CStr::to_owned),
         env: spec.env.map(|env| dict_to_env(&env.read())),
-        ..Command::new(spec.argv)
+        ..Command::new(spec.argv.into_words())
     });
     let proc = with(id, |channel| {
         let events = channel.events.id();

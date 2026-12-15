@@ -17,7 +17,7 @@ pub mod input;
 pub mod lang;
 pub mod libc;
 pub mod proc;
-pub mod pty_proc_unix;
+pub use streams::pty as pty_proc_unix;
 pub mod signal;
 pub(crate) mod state;
 pub mod time;

@@ -24,6 +24,7 @@ members = [
   "crates/pos",
   "crates/regexp",
   "crates/slot",
+  "crates/streams",
   "crates/terminfo",
   "crates/termkey",
   "crates/treesitter",

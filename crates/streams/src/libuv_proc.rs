@@ -10,27 +10,25 @@
 //! and a write is a field writer (`set_proc_pid`), never a `&mut LibuvProc`.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/streams/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::objects::{Command, Proc, Stream, stream_read_cb};
-use crate::event::proc::{PROC_TYPE_UV, proc_init, proc_spawn, proc_stop, proc_wait};
-use crate::event::rstream::{Arrived, rstream_init, rstream_start};
-use crate::event::stream::stream_may_close;
-use crate::event::wstream::{SharedBuffer, wstream_init, wstream_set_write_cb, wstream_write};
-use crate::log::{LOGLVL_INF, logmsg};
-use crate::memory::cstr_vec::CStrVec;
-use crate::message_fmt::msg_cstr;
-use crate::narrow::number_as_int;
-use crate::os::fs::os_strerror;
-use crate::os::libc::STDERR_FILENO;
-use crate::shell::Argv;
-use crate::startup::UI_CLIENT_FORWARD_STDIN;
-use ::libc::close;
+use crate::argv::CStrVec;
+use crate::host::host;
+use crate::objects::{Command, Proc, Stream, stream_read_cb};
+use crate::proc::{PROC_TYPE_UV, proc_init, proc_spawn, proc_stop, proc_wait};
+use crate::rstream::{Arrived, rstream_init, rstream_start};
+use crate::stream::stream_may_close;
+use crate::wstream::{SharedBuffer, wstream_init, wstream_set_write_cb, wstream_write};
 use core::ffi::{CStr, c_int, c_void};
 use core::ops::Deref;
 use core::ptr;
 use eventloop::queue::{self as event_queue, ChildQueue};
+use eventloop::strerror as os_strerror;
+use libc::STDERR_FILENO;
+use libc::close;
+use logmsg::arg::msg_cstr;
+use logmsg::{LOGLVL_INF, logmsg};
 use uv::{uv_close, uv_pipe, uv_pipe_open, uv_spawn};
 use uv::{
     uv_file, uv_handle_t, uv_pipe_t, uv_process_options_t, uv_process_t, uv_stdio_container_s_data,
@@ -101,7 +99,7 @@ impl Deref for Uv {
     }
 }
 
-crate::event::stream::field_writers!(Uv {
+crate::stream::field_writers!(Uv {
     fn set_uv_data => uv.data: *mut c_void;
     fn set_proc_pid => proc.pid: c_int;
     fn set_proc_status => proc.status: c_int;
@@ -180,7 +178,7 @@ pub unsafe fn libuv_proc_spawn(uvproc: *mut LibuvProc) -> c_int {
     };
     let mut stdio = [unused; 4];
     let mut stdio_count = 3;
-    if UI_CLIENT_FORWARD_STDIN.get() {
+    if (host().forward_stdin)() {
         // A UI client reads the editor's own stdin, on the descriptor the
         // remote side knows as UI_CLIENT_STDIN_FD.
         stdio_count = 4;
@@ -298,7 +296,10 @@ fn exit_status(status: i64, term_signal: c_int) -> c_int {
     if term_signal != 0 {
         128 + term_signal
     } else {
-        number_as_int(status)
+        // The low 32 bits, wrapping, as upstream's `(int)` cast.
+        u32::try_from(status.cast_unsigned() & u64::from(u32::MAX))
+            .expect("masked to 32 bits")
+            .cast_signed()
     }
 }
 
@@ -309,11 +310,11 @@ fn exit_status(status: i64, term_signal: c_int) -> c_int {
 /// What reads a child's output in [`run_to_exit`]: each chunk, the
 /// descriptor it came from (1 or 2), and whether the stream ended. Answers
 /// how much it took.
-pub(crate) type OutputSink<'a> = &'a mut dyn FnMut(&[u8], c_int, bool) -> usize;
+pub type OutputSink<'a> = &'a mut dyn FnMut(&[u8], c_int, bool) -> usize;
 
 /// How a [`run_to_exit`] went.
 #[derive(Debug)]
-pub(crate) enum ChildRun {
+pub enum ChildRun {
     /// The child could not be started: libuv's error.
     NotStarted(c_int),
     /// Its stdin would not take the input; it has been asked to stop.
@@ -331,8 +332,8 @@ pub(crate) enum ChildRun {
 ///
 /// The child, its streams and its queue live on this frame, which outlives
 /// every callback they register.
-pub(crate) fn run_to_exit(
-    argv: Argv,
+pub fn run_to_exit(
+    argv: Vec<std::ffi::CString>,
     input: &[u8],
     output: Option<OutputSink<'_>>,
     on_input_written: fn(c_int),

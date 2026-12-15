@@ -23,42 +23,43 @@
 //! every site.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/streams/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::objects::{RStream, Stream, stream_read_cb};
-use crate::event::stream::{Conn, close_handle, may_close, stream_init};
-use crate::log::{LOGLVL_DBG, logmsg};
-use crate::memory::{BLOCK_SIZE, block_vec, recycle_block};
-use crate::message_fmt::{msg_addr, msg_cstr};
-use crate::os::fs::{os_err_name, os_strerror};
-use crate::os::libc::{size_t, ssize_t};
+use crate::host::host;
+use crate::objects::{RStream, Stream, stream_read_cb};
+use crate::stream::{Conn, close_handle, may_close, stream_init};
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ops::Deref;
 use core::pin::Pin;
 use core::ptr;
+use eventloop::{err_name as os_err_name, strerror as os_strerror};
+use libc::{size_t, ssize_t};
+use logmsg::arg::{msg_addr, msg_cstr};
+use logmsg::{LOGLVL_DBG, logmsg};
 use uv::UV_TTY;
 use uv::{UV_ENOBUFS, UV_EOF};
 use uv::{uv_buf_t, uv_fs_t, uv_handle_t, uv_idle_t, uv_stream_t};
 use uv::{uv_fs_read, uv_fs_req_cleanup, uv_idle_start, uv_idle_stop, uv_read_start, uv_read_stop};
 
-/// The size of the pool block an `RStream` reads into.
-pub(crate) const ARENA_BLOCK_SIZE: usize = BLOCK_SIZE;
+/// The size of the pool block an `RStream` reads into: what the host's
+/// `take_block` answers the capacity of.
+pub const ARENA_BLOCK_SIZE: usize = 4096;
 
 /// What a read stream hands its consumer.
 #[derive(Debug)]
-pub(crate) struct Arrived<'a> {
+pub struct Arrived<'a> {
     /// The unread bytes, from the front of the stream's block.
-    pub(crate) bytes: &'a [u8],
+    pub bytes: &'a [u8],
     /// Whether the stream has reached the end of its input.
-    pub(crate) eof: bool,
+    pub eof: bool,
     /// The word the consumer was started with.
-    pub(crate) data: *mut c_void,
+    pub data: *mut c_void,
     /// The descriptor the stream reads, or -1 for a handle it was given.
-    pub(crate) fd: c_int,
+    pub fd: c_int,
     /// The stream's address, for a log line; never dereferenced.
-    pub(crate) stream: *const c_void,
+    pub stream: *const c_void,
 }
 
 /// The block a stream reads into, and how far it is read and written:
@@ -69,7 +70,7 @@ pub(crate) struct Arrived<'a> {
 /// `None` box and two zero offsets), which is how the C-shaped owners
 /// zero-fill a stream before opening it.
 #[derive(Debug, Default)]
-pub(crate) struct ReadBuffer {
+pub struct ReadBuffer {
     block: Option<Box<[u8; ARENA_BLOCK_SIZE]>>,
     read: usize,
     write: usize,
@@ -78,7 +79,7 @@ pub(crate) struct ReadBuffer {
 impl ReadBuffer {
     /// Take a block from the pool, empty.
     fn acquire(&mut self) {
-        let mut block = block_vec();
+        let mut block = (host().take_block)();
         block.resize(ARENA_BLOCK_SIZE, 0);
         self.block = Some(
             block
@@ -93,7 +94,7 @@ impl ReadBuffer {
     /// Give the block back to the pool.
     fn release(&mut self) {
         if let Some(block) = self.block.take() {
-            recycle_block((block as Box<[u8]>).into_vec());
+            (host().recycle_block)((block as Box<[u8]>).into_vec());
         }
         self.read = 0;
         self.write = 0;
@@ -171,24 +172,24 @@ impl ReadBuffer {
 /// also a [`Conn`] — but the two are kept apart on purpose: only the reading
 /// half knows about the block, and only the common half knows about closing.
 #[derive(Copy, Clone, Debug)]
-pub(super) struct Reader(*mut RStream);
+pub struct Reader(*mut RStream);
 
 impl Reader {
     /// # Safety
     /// `stream` is live, does not move while it is open, and outlives every
     /// use of this handle.
-    pub(super) unsafe fn new(stream: *mut RStream) -> Self {
+    pub unsafe fn new(stream: *mut RStream) -> Self {
         debug_assert!(!stream.is_null());
         Reader(stream)
     }
 
     /// The pointer back, for the consumer's callback, which still takes one.
-    pub(super) fn as_ptr(self) -> *mut RStream {
+    pub fn as_ptr(self) -> *mut RStream {
         self.0
     }
 
     /// The common half: the libuv handle, and closing.
-    pub(super) fn conn(self) -> Conn {
+    pub fn conn(self) -> Conn {
         // SAFETY: a field of the live stream, so it inherits this handle's
         // promise.
         unsafe { Conn::new(&raw mut (*self.0).s) }
@@ -219,7 +220,7 @@ impl Deref for Reader {
 }
 
 /// All-zero: every handle unregistered, every pointer null, no block.
-pub(super) const fn zeroed_rstream() -> RStream {
+pub const fn zeroed_rstream() -> RStream {
     // SAFETY: a stream is plain C data -- pointers, integers, flags,
     // `Option`s of function pointers and libuv handles -- for all of which
     // all-zero is the unset value, and its block is an `Option<Box>`, for
@@ -253,12 +254,12 @@ impl core::fmt::Debug for ReadStream {
 impl ReadStream {
     /// A stream before it is opened: every handle unregistered, every
     /// pointer null, no block.
-    pub(crate) const fn unopened() -> Self {
+    pub const fn unopened() -> Self {
         Self(UnsafeCell::new(zeroed_rstream()))
     }
 
     /// The stream's address: libuv's view of it, and a log line's.
-    pub(crate) fn as_ptr(&self) -> *mut RStream {
+    pub fn as_ptr(&self) -> *mut RStream {
         self.0.get()
     }
 
@@ -291,7 +292,7 @@ impl ReadStream {
     /// `fd` is open. The stream stays at this address, alive, until its
     /// close callback has run (after [`ReadStream::close`] and the loop
     /// turn that finishes it).
-    pub(crate) unsafe fn open_fd(&self, fd: c_int) {
+    pub unsafe fn open_fd(&self, fd: c_int) {
         self.refuse_reopen();
         // SAFETY: the editor's loop, live for the process, and the caller's
         // promise about the stream and the descriptor.
@@ -307,7 +308,7 @@ impl ReadStream {
     /// # Safety
     /// The common half has been through `stream_init`; and as
     /// [`ReadStream::open_fd`].
-    pub(crate) unsafe fn open(&self) {
+    pub unsafe fn open(&self) {
         self.refuse_reopen();
         // SAFETY: the caller's promise.
         unsafe { rstream_init(self.as_ptr()) };
@@ -323,7 +324,7 @@ impl ReadStream {
     }
 
     /// Deliver reads to `consume`, told `data` each time.
-    pub(crate) fn start(&self, consume: fn(&Arrived<'_>) -> usize, data: *mut c_void) {
+    pub fn start(&self, consume: fn(&Arrived<'_>) -> usize, data: *mut c_void) {
         let stream = self
             .opened()
             .expect("a read stream is opened before it is started");
@@ -331,7 +332,7 @@ impl ReadStream {
     }
 
     /// Stop delivering reads.
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         if let Some(stream) = self.opened() {
             stop_reading(stream);
             stream.set_want_read(false);
@@ -340,27 +341,27 @@ impl ReadStream {
 
     /// Mark the stream closed; its handle closes once nothing is in flight,
     /// and the close callback gives its block back.
-    pub(crate) fn close(&self) {
+    pub fn close(&self) {
         if let Some(stream) = self.opened() {
             may_close(stream.conn());
         }
     }
 
     /// Has the stream seen the end of its input?
-    pub(crate) fn at_eof(&self) -> bool {
+    pub fn at_eof(&self) -> bool {
         self.reader().did_eof
     }
 
     /// A copy of the bytes read but not consumed, for a consumer outside a
     /// delivery (a timer giving up on the rest of a sequence) whose owner
     /// also holds the stream.
-    pub(crate) fn unread(&self) -> Vec<u8> {
+    pub fn unread(&self) -> Vec<u8> {
         self.reader().buf.unread().to_vec()
     }
 
     /// Drop the first `consumed` unread bytes, and resume reads if that made
     /// room.
-    pub(crate) fn consume(&self, consumed: usize) {
+    pub fn consume(&self, consumed: usize) {
         if let Some(stream) = self.opened() {
             consume_bytes(stream, consumed);
         }
@@ -368,7 +369,7 @@ impl ReadStream {
 
     /// The common half, pinned with the stream: what a socket writes
     /// through.
-    pub(super) fn common(self: Pin<&mut Self>) -> Pin<&mut Stream> {
+    pub fn common(self: Pin<&mut Self>) -> Pin<&mut Stream> {
         // SAFETY: structural pinning: a field of the pinned stream, lent
         // pinned, and the exclusive borrow of the whole is what makes the
         // `&mut` to the part unique.
@@ -377,24 +378,20 @@ impl ReadStream {
 
     /// The common half's handle, for the socket layer, which connects and
     /// accepts through it before the stream is opened.
-    pub(super) fn conn(&self) -> Conn {
+    pub fn conn(&self) -> Conn {
         self.reader().conn()
     }
 
     /// Who hears that the common half finished closing: a socket channel's
     /// reference.
-    pub(crate) fn set_internal_close_cb(
-        &self,
-        cb: crate::event::objects::stream_close_cb,
-        data: *mut c_void,
-    ) {
+    pub fn set_internal_close_cb(&self, cb: crate::objects::stream_close_cb, data: *mut c_void) {
         let conn = self.reader().conn();
         conn.set_internal_close_cb(cb);
         conn.set_internal_data(data);
     }
 }
 
-crate::event::stream::field_writers!(Reader {
+crate::stream::field_writers!(Reader {
     fn set_did_eof => did_eof: bool;
     fn set_want_read => want_read: bool;
     fn set_pending_read => pending_read: bool;
@@ -419,7 +416,7 @@ unsafe fn rstream_init_fd(stream: *mut RStream, fd: c_int) {
 ///
 /// # Safety
 /// `stream` has been through [`stream_init`] and has no block yet.
-pub(super) unsafe fn rstream_init(stream: *mut RStream) {
+pub unsafe fn rstream_init(stream: *mut RStream) {
     // SAFETY: the caller's stream.
     let stream = unsafe { Reader::new(stream) };
     stream.set_read_cb(None);
@@ -434,7 +431,7 @@ pub(super) unsafe fn rstream_init(stream: *mut RStream) {
 ///
 /// # Safety
 /// `stream` has been through [`rstream_init`].
-pub(super) unsafe fn rstream_start_inner(stream: *mut RStream) {
+pub unsafe fn rstream_start_inner(stream: *mut RStream) {
     // SAFETY: the caller's stream.
     start_reading(unsafe { Reader::new(stream) });
 }
@@ -452,12 +449,12 @@ fn start_reading(stream: Reader) {
 }
 
 /// Deliver reads to `cb`. Does not start libuv reading while the buffer is
-/// still full; [`rstream_consume`] resumes them once there is room.
+/// still full; consuming from the stream resumes them once there is room.
 ///
 /// # Safety
 /// `stream` has been through [`rstream_init`], and `cb` is safe to call with
 /// `data`.
-pub(super) unsafe fn rstream_start(stream: *mut RStream, cb: stream_read_cb, data: *mut c_void) {
+pub unsafe fn rstream_start(stream: *mut RStream, cb: stream_read_cb, data: *mut c_void) {
     // SAFETY: the caller's stream.
     start_with(unsafe { Reader::new(stream) }, cb, data);
 }
@@ -474,7 +471,7 @@ fn start_with(stream: Reader, cb: stream_read_cb, data: *mut c_void) {
 
 /// # Safety
 /// `stream` has been through [`rstream_init`].
-pub(super) unsafe fn rstream_stop_inner(stream: *mut RStream) {
+pub unsafe fn rstream_stop_inner(stream: *mut RStream) {
     // SAFETY: the caller's stream.
     stop_reading(unsafe { Reader::new(stream) });
 }
@@ -593,7 +590,7 @@ unsafe extern "C" fn fread_idle_cb(handle: *mut uv_idle_t) {
 
 /// Tell the consumer the stream is at its end with nothing more read: a
 /// child that keeps its output open would otherwise deny it the end.
-pub(super) fn deliver_eof(stream: Reader) {
+pub fn deliver_eof(stream: Reader) {
     if let Some(consume) = stream.read_cb {
         consume(&Arrived {
             bytes: &[],
@@ -671,7 +668,7 @@ unsafe fn rstream_close_cb(s: *mut Stream, data: *mut c_void) {
 
 /// # Safety
 /// `stream` has been through [`rstream_init`].
-pub(super) unsafe fn rstream_may_close(stream: *mut RStream) {
+pub unsafe fn rstream_may_close(stream: *mut RStream) {
     // SAFETY: the caller's stream.
     may_close(unsafe { Reader::new(stream) }.conn());
 }
@@ -679,7 +676,44 @@ pub(super) unsafe fn rstream_may_close(stream: *mut RStream) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::global_cell::editor_state_lock;
+    use crate::host::Host;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    /// The pool the test host hands blocks out of: the last one given
+    /// back comes out first, as the editor's does.
+    static POOL: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+    /// One test at a time has the pool.
+    static POOL_USER: Mutex<()> = Mutex::new(());
+
+    /// A host that is only a block pool: nothing here spawns or exits.
+    static HOST: Host = Host {
+        interrupted: || false,
+        clear_interrupt: || {},
+        exiting: || false,
+        exit: |_| unreachable!("no test here ends the program"),
+        forward_stdin: || false,
+        kill_tree: |_, _| unreachable!("no test here has a child"),
+        take_block: || {
+            let pooled = POOL.lock().unwrap_or_else(PoisonError::into_inner).pop();
+            pooled.unwrap_or_else(|| Vec::with_capacity(ARENA_BLOCK_SIZE))
+        },
+        recycle_block: |mut block| {
+            block.clear();
+            POOL.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(block);
+        },
+        translate: |msgid| msgid,
+    };
+
+    /// Install the test host and take the pool, emptied.
+    fn pool() -> MutexGuard<'static, ()> {
+        crate::host::install(&HOST);
+        let held = POOL_USER.lock().unwrap_or_else(PoisonError::into_inner);
+        POOL.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        held
+    }
 
     /// Fill the tail as libuv would, at the address `tail` hands out.
     fn read_in(buffer: &mut ReadBuffer, bytes: &[u8]) {
@@ -708,7 +742,7 @@ mod tests {
     /// to the front, a whole one empties the block.
     #[test]
     fn consuming_compacts_the_rest_to_the_front() {
-        let _held = editor_state_lock();
+        let _held = pool();
         let mut buffer = ReadBuffer::default();
         buffer.acquire();
         assert_eq!(buffer.space(), ARENA_BLOCK_SIZE);
@@ -733,7 +767,7 @@ mod tests {
     /// A full block has no tail left, and taking any of it makes room.
     #[test]
     fn a_full_block_has_no_tail() {
-        let _held = editor_state_lock();
+        let _held = pool();
         let mut buffer = ReadBuffer::default();
         buffer.acquire();
         read_in(&mut buffer, &[b'x'; ARENA_BLOCK_SIZE]);
@@ -749,8 +783,7 @@ mod tests {
     /// is that one.
     #[test]
     fn a_released_block_is_the_next_one_acquired() {
-        let _held = editor_state_lock();
-        crate::memory::free_reuse_blks();
+        let _held = pool();
         let mut first = ReadBuffer::default();
         first.acquire();
         let address = first.tail().base;

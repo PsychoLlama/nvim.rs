@@ -1,12 +1,12 @@
 count	callee	no_raw	defs	def
-18	CStr::from_ptr	0	0	
+19	CStr::from_ptr	0	0	
 15	.as_ref	0	0	
-12	Reader::new	0	1	crates/nvim/src/event/rstream.rs
+12	Reader::new	0	1	crates/streams/src/rstream.rs
 11	Box::from_raw	0	6	
 11	zeroed	0	0	
 10	from_raw_parts	0	0	
-9	Child::new	0	1	crates/nvim/src/event/proc.rs
-8	Conn::new	0	1	crates/nvim/src/event/stream.rs
+9	Child::new	0	1	crates/streams/src/proc.rs
+8	Conn::new	0	1	crates/streams/src/stream.rs
 7	c_bytes	0	1	crates/treesitter/src/lib.rs
 7	check_write	0	1	crates/slot/src/guards.rs
 7	notify	0	0	
@@ -14,19 +14,19 @@ count	callee	no_raw	defs	def
 7	uv_close	0	0	
 6	Stack::from_raw	0	1	crates/luajit/src/stack/mod.rs
 6	lua_tolstring	0	0	
-5	.address	1	1	crates/nvim/src/event/socket/mod.rs
+5	.address	1	1	crates/streams/src/socket/mod.rs
 5	.as_mut	0	0	
 5	.next_arg::<::core::ffi::c_ulong>	0	0	
 5	Handle::new	0	1	crates/eventloop/src/timer.rs
 5	NonNull::new_unchecked	0	0	
 5	read_at	0	1	crates/slot/src/guards.rs
 4	.ml_unlent	1	1	crates/nvim/src/winlayer/deref.rs
-4	.pty	1	1	crates/nvim/src/event/proc.rs
-4	Uv::new	0	1	crates/nvim/src/event/libuv_proc.rs
+4	.pty	1	1	crates/streams/src/proc.rs
+4	Uv::new	0	1	crates/streams/src/libuv_proc.rs
 4	fcntl	0	0	
 4	generation_at	0	1	crates/slot/src/lib.rs
-4	proc_stop	0	1	crates/nvim/src/event/proc.rs
-4	stream_may_close	0	1	crates/nvim/src/event/stream.rs
+4	proc_stop	0	1	crates/streams/src/proc.rs
+4	stream_may_close	0	1	crates/streams/src/stream.rs
 4	try_to_free_memory	1	1	crates/nvim/src/memory/mod.rs
 4	ts_node_child	0	0	
 4	ts_node_child_count	0	0	
@@ -41,10 +41,10 @@ count	callee	no_raw	defs	def
 3	XString::from_raw	0	1	crates/nvim/src/memory/xstring.rs
 3	cbytes	0	1	crates/nvim/src/memory/mod.rs
 3	copy_entry	0	1	crates/nvim/src/os/users.rs
-3	create_event	0	1	crates/nvim/src/event/proc.rs
+3	create_event	0	1	crates/streams/src/proc.rs
 3	edit_at	0	1	crates/slot/src/guards.rs
 3	lend_part_at	0	1	crates/slot/src/guards.rs
-3	rstream_init	0	1	crates/nvim/src/event/rstream.rs
+3	rstream_init	0	1	crates/streams/src/rstream.rs
 3	ts_tree_root_node	0	0	
 3	uv_fs_access	0	0	
 3	uv_fs_req_cleanup	0	0	
@@ -60,13 +60,13 @@ count	callee	no_raw	defs	def
 2	File::from_raw_fd	0	0	
 2	RawEvent::event	0	1	crates/eventloop/src/lib.rs
 2	Stack::entry	0	1	crates/luajit/src/stack/dispatch.rs
-2	Watcher::new	0	1	crates/nvim/src/event/socket/mod.rs
+2	Watcher::new	0	1	crates/streams/src/socket/mod.rs
 2	_exit	0	0	
 2	character_bytes	0	1	crates/nvim/src/harness.rs
 2	check_part_unlent	0	1	crates/slot/src/guards.rs
 2	close	0	0	
 2	copy_nonoverlapping	0	0	
-2	decref	0	1	crates/nvim/src/event/proc.rs
+2	decref	0	1	crates/streams/src/proc.rs
 2	free	0	0	
 2	gettext_raw	0	1	crates/nvim/src/os/cshim.rs
 2	iconv	0	0	
@@ -78,18 +78,18 @@ count	callee	no_raw	defs	def
 2	lua_newuserdata	0	0	
 2	lua_settop	0	0	
 2	nlua_luv_thread_common_cfpcall	0	1	crates/nvim/src/lua/executor/luv.rs
-2	proc_close_streams	0	1	crates/nvim/src/event/proc.rs
-2	proc_spawn	0	1	crates/nvim/src/event/proc.rs
-2	proc_wait	0	1	crates/nvim/src/event/proc.rs
+2	proc_close_streams	0	1	crates/streams/src/proc.rs
+2	proc_spawn	0	1	crates/streams/src/proc.rs
+2	proc_wait	0	1	crates/streams/src/proc.rs
 2	push_c_string	0	1	crates/treesitter/src/lib.rs
 2	query_string	0	1	crates/treesitter/src/query.rs
-2	rstream_may_close	0	1	crates/nvim/src/event/rstream.rs
+2	rstream_may_close	0	1	crates/streams/src/rstream.rs
 2	seam_calloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_malloc	0	1	crates/nvim/src/memory/mod.rs
 2	seam_realloc	0	1	crates/nvim/src/memory/mod.rs
 2	signal	0	0	
-2	socket_connect	1	1	crates/nvim/src/event/socket/mod.rs
-2	stream_init	0	1	crates/nvim/src/event/stream.rs
+2	socket_connect	1	1	crates/streams/src/socket/mod.rs
+2	stream_init	0	1	crates/streams/src/stream.rs
 2	ts_node_child_with_descendant	0	0	
 2	ts_node_is_null	0	0	
 2	ts_tree_delete	0	0	
@@ -102,9 +102,9 @@ count	callee	no_raw	defs	def
 2	watcher_of	0	1	crates/eventloop/src/signal.rs
 2	word_at	0	1	crates/slot/src/lib.rs
 2	write	0	0	
-2	wstream_write	0	1	crates/nvim/src/event/wstream.rs
+2	wstream_write	0	1	crates/streams/src/wstream.rs
 2	xmemdupz	0	1	crates/nvim/src/memory/mod.rs
-1	.accept	1	1	crates/nvim/src/event/socket/mod.rs
+1	.accept	1	1	crates/streams/src/socket/mod.rs
 1	.add	0	0	
 1	.assume_init_mut	0	0	
 1	.bit_copy	1	1	crates/nvim/src/eval/typval/handle.rs
@@ -145,8 +145,8 @@ count	callee	no_raw	defs	def
 1	ioctl	0	0	
 1	kill	0	0	
 1	killpg	0	0	
-1	libuv_proc_close	0	1	crates/nvim/src/event/libuv_proc.rs
-1	libuv_proc_spawn	0	1	crates/nvim/src/event/libuv_proc.rs
+1	libuv_proc_close	0	1	crates/streams/src/libuv_proc.rs
+1	libuv_proc_spawn	0	1	crates/streams/src/libuv_proc.rs
 1	log_uv_handles	0	1	crates/nvim/src/event/loop.rs
 1	luaL_loadbuffer	0	0	
 1	luaL_ref	0	0	
@@ -193,7 +193,7 @@ count	callee	no_raw	defs	def
 1	ngettext_raw	0	1	crates/nvim/src/os/cshim.rs
 1	nlua_luv_thread_cfpcall	0	1	crates/nvim/src/lua/executor/luv.rs
 1	notify_internal	0	0	
-1	open_duplicate	0	1	crates/nvim/src/os/pty_proc_unix/mod.rs
+1	open_duplicate	0	1	crates/streams/src/pty/mod.rs
 1	poll	0	0	
 1	predicate_steps	0	1	crates/treesitter/src/query.rs
 1	ptsname	0	0	
@@ -202,8 +202,8 @@ count	callee	no_raw	defs	def
 1	raise	0	1	crates/luajit/src/stack/dispatch.rs
 1	realloc	0	1	crates/nvim/src/allocator.rs
 1	report	0	0	
-1	rstream_init_fd	0	1	crates/nvim/src/event/rstream.rs
-1	rstream_start	0	1	crates/nvim/src/event/rstream.rs
+1	rstream_init_fd	0	1	crates/streams/src/rstream.rs
+1	rstream_start	0	1	crates/streams/src/rstream.rs
 1	seam_free	0	1	crates/nvim/src/memory/mod.rs
 1	setlocale	0	0	
 1	setpwent	0	0	
@@ -295,6 +295,6 @@ count	callee	no_raw	defs	def
 1	uv_unref	0	0	
 1	uv_uptime	0	0	
 1	waitpid	0	0	
-1	wstream_init	0	1	crates/nvim/src/event/wstream.rs
-1	wstream_set_write_cb	0	1	crates/nvim/src/event/wstream.rs
+1	wstream_init	0	1	crates/streams/src/wstream.rs
+1	wstream_set_write_cb	0	1	crates/streams/src/wstream.rs
 1	xcalloc_retry	0	1	crates/nvim/src/memory/mod.rs

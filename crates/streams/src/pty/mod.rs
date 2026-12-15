@@ -14,26 +14,25 @@
 //! Some of this code came from pangoterm and libuv.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `os/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/streams/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 mod termios;
 mod wait_status;
 
-use crate::event::objects::Proc;
-use crate::event::proc::{PROC_TYPE_PTY, nth_child_ptr, proc_init, start_children_watcher};
-use crate::global_cell::GlobalCell;
-use crate::log::{LOGLVL_ERR, logmsg};
-use crate::message_fmt::msg_cstr;
-use crate::os::cshim::environ;
-use crate::os::fs::{errno_text, os_strerror, set_cloexec};
-use crate::os::libc::{speed_t, uint16_t, winsize};
-use ::libc::{
+use crate::objects::Proc;
+use crate::proc::{PROC_TYPE_PTY, nth_child_ptr, proc_init, start_children_watcher};
+use core::ffi::{CStr, c_char, c_int, c_short, c_ulong, c_void};
+use core::ptr;
+use eventloop::strerror as os_strerror;
+use globalcell::GlobalCell;
+use libc::{
     __errno_location, _exit, SIG_DFL, cfsetispeed, cfsetospeed, close, execvp, fcntl, forkpty,
     ioctl, kill, killpg, poll, pollfd, ptsname, setsid, signal, waitpid,
 };
-use core::ffi::{CStr, c_char, c_int, c_short, c_ulong, c_void};
-use core::ptr;
+use libc::{speed_t, winsize};
+use logmsg::arg::msg_cstr;
+use logmsg::{LOGLVL_ERR, logmsg};
 use std::ffi::CString;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, IntoRawFd as _, OwnedFd};
 use uv::uv_code;
@@ -43,6 +42,11 @@ use wait_status::ChildState;
 
 const POLLIN: c_short = 0x1;
 const EINTR: c_int = 4;
+
+unsafe extern "C" {
+    /// The environment block, which the `libc` crate does not declare.
+    static mut environ: *mut *mut c_char;
+}
 
 const F_GETFL: c_int = 3;
 const F_SETFL: c_int = 4;
@@ -79,6 +83,55 @@ fn why() -> CString {
     errno_text(errno())
 }
 
+/// The C library's text for the `errno` value `error` -- `strerror(3)`,
+/// copied out before another call can overwrite it.
+fn errno_text(error: c_int) -> CString {
+    // SAFETY: `strerror` answers a NUL-terminated message for any number,
+    // good until the next call on this thread; it is copied at once.
+    unsafe { CStr::from_ptr(libc::strerror(error)) }.to_owned()
+}
+
+/// Marks `fd` close-on-exec, logging a failure. `Err` is the libuv code.
+pub fn set_cloexec(fd: BorrowedFd<'_>) -> Result<(), c_int> {
+    let raw = fd.as_raw_fd();
+    // SAFETY: `F_GETFD` reads the flags of a descriptor the borrow keeps
+    // open.
+    let flags = unsafe { fcntl(raw, libc::F_GETFD) };
+    if flags < 0 {
+        return Err(cloexec_failure(
+            497,
+            "Failed to get flags on descriptor",
+            raw,
+        ));
+    }
+    // SAFETY: `F_SETFD` on the same descriptor, adding one flag.
+    if flags & libc::FD_CLOEXEC == 0
+        && unsafe { fcntl(raw, libc::F_SETFD, flags | libc::FD_CLOEXEC) } == -1
+    {
+        return Err(cloexec_failure(
+            504,
+            "Failed to set CLOEXEC on descriptor",
+            raw,
+        ));
+    }
+    Ok(())
+}
+
+/// Log why [`set_cloexec`] failed and answer the libuv code. The line
+/// numbers are the sites in `v0.12.4:os/fs.c`.
+fn cloexec_failure(line: u32, what: &str, fd: c_int) -> c_int {
+    let error = std::io::Error::last_os_error();
+    let why = errno_text(error.raw_os_error().unwrap_or(0));
+    logmsg!(
+        LOGLVL_ERR,
+        c"os_set_cloexec",
+        line,
+        "{what} {fd}: {}",
+        msg_cstr(&why)
+    );
+    uv_code(&error)
+}
+
 /// One `LOGLVL_ERR` line about a failed syscall, with `strerror(errno)` for
 /// its tail.
 ///
@@ -102,17 +155,16 @@ fn warn(who: &'static CStr, line: u32, what: &str) {
 /// libuv here.
 pub fn pty_proc_spawn(ptyproc: &mut PtyProc) -> c_int {
     // Built at first use and reused, as upstream did.
-    static TERMIOS_DEFAULT: GlobalCell<crate::os::libc::termios> =
-        GlobalCell::new(crate::os::libc::termios {
-            c_iflag: 0,
-            c_oflag: 0,
-            c_cflag: 0,
-            c_lflag: 0,
-            c_line: 0,
-            c_cc: [0; 32],
-            c_ispeed: 0,
-            c_ospeed: 0,
-        });
+    static TERMIOS_DEFAULT: GlobalCell<libc::termios> = GlobalCell::new(libc::termios {
+        c_iflag: 0,
+        c_oflag: 0,
+        c_cflag: 0,
+        c_lflag: 0,
+        c_line: 0,
+        c_cc: [0; 32],
+        c_ispeed: 0,
+        c_ospeed: 0,
+    });
     if TERMIOS_DEFAULT.with(|t| t.c_cflag) == 0 {
         TERMIOS_DEFAULT.set(termios::default_termios());
         // Upstream passes the literal 38400 where these want a `B38400`
@@ -338,6 +390,8 @@ fn init_child(ptyproc: &PtyProc) -> ! {
     if let Some(env) = &command.env {
         // SAFETY: `environ` is this process's own, about to be replaced by
         // the exec; the vector is the parent's copy, built before the fork.
+        // Set rather than passed to `execvpe`: the program is looked up on
+        // the child's `PATH`, not the parent's.
         unsafe { environ = env.as_ptr() };
     }
     // SAFETY: the program and the NULL-terminated argv the parent built;
@@ -443,8 +497,8 @@ unsafe extern "C" fn chld_handler(_handle: *mut uv_signal_t, _signum: c_int) {
 #[derive(Debug)]
 pub struct PtyProc {
     pub proc: Proc,
-    pub width: uint16_t,
-    pub height: uint16_t,
+    pub width: u16,
+    pub height: u16,
     pub winsize: winsize,
     pub tty_fd: ::core::ffi::c_int,
 }

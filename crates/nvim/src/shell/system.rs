@@ -89,7 +89,13 @@ pub(crate) fn do_os_system(
             LINES_LEFT.set(-1);
         }
     };
-    let exitcode = match run_to_exit(argv, input, output, report_input_written, before_wait) {
+    let exitcode = match run_to_exit(
+        argv.into_words(),
+        input,
+        output,
+        report_input_written,
+        before_wait,
+    ) {
         ChildRun::NotStarted(status) => {
             // Probably 'shell' is not executable.
             if !silent {

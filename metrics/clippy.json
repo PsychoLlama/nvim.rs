@@ -1,5 +1,6 @@
 {
   "files": {
+    "crates/eventloop/src/lib.rs": 1,
     "crates/memline/src/lib.rs": 1,
     "crates/nvim/src/api/buffer/lines.rs": 1,
     "crates/nvim/src/api/buffer/text.rs": 1,
@@ -17,6 +18,7 @@
     "crates/nvim/src/mark/adjust.rs": 1,
     "crates/nvim/src/mbyte/case.rs": 3,
     "crates/nvim/src/option/didset.rs": 1,
+    "crates/nvim/src/os/fs/mod.rs": 1,
     "crates/vterm/src/output.rs": 1
   }
 }

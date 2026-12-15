@@ -41,7 +41,6 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use uv::{UV_EAGAIN, UV_EINTR, UV_ENOBUFS, UV_UNKNOWN, uv_code};
 use uv::{uv_dirent_t, uv_fs_t, uv_gid_t, uv_stat_t, uv_uid_t};
 
-use crate::log::{LOGLVL_ERR, logmsg};
 use crate::message::{verbose_enter, verbose_leave};
 use crate::message_fmt::msg_cstr;
 use crate::option::vars::p_verbose;
@@ -51,11 +50,11 @@ use crate::path::{append_path, gettail_dir, save_abs_path};
 use crate::smsg;
 use crate::startup::STDIN_FD;
 use crate::types::OptInt;
-use ::libc::{fcntl, fdopen, write};
+use ::libc::{fdopen, write};
 use uv::{
     uv__queue, uv__work, uv_buf_t, uv_fs_type, uv_loop_s, uv_loop_t, uv_req_type, uv_timespec_t,
 };
-use uv::{uv_err_name, uv_fs_access, uv_fs_copyfile, uv_fs_lstat, uv_fs_req_cleanup, uv_strerror};
+use uv::{uv_fs_access, uv_fs_copyfile, uv_fs_lstat, uv_fs_req_cleanup};
 
 pub mod dir;
 pub mod meta;
@@ -76,9 +75,6 @@ const W_OK: c_int = 2;
 const X_OK: c_int = 1;
 
 /// `fcntl(2)`'s close-on-exec commands and flag.
-const F_GETFD: c_int = 1;
-const F_SETFD: c_int = 2;
-const FD_CLOEXEC: c_int = 1;
 
 /// What [`os_nodetype`] answers: an ordinary file or directory, something
 /// writable like a character device or socket, or something that is neither.
@@ -286,21 +282,8 @@ pub(crate) fn dirname_text() -> crate::memory::XString {
     crate::memory::XString::from_vec(text)
 }
 
-/// libuv's text for the error code `error` -- upstream's `os_strerror`.
-pub(crate) fn os_strerror(error: c_int) -> &'static CStr {
-    // SAFETY: `uv_strerror` answers a static NUL-terminated string for any
-    // code, a code it does not know included.
-    unsafe { CStr::from_ptr(uv_strerror(error)) }
-}
-
-/// libuv's name for the error code `error` (`"ENOENT"`), as `uv_err_name`
-/// spells it.
-pub(crate) fn os_err_name(error: c_int) -> &'static CStr {
-    // SAFETY: `uv_err_name` answers a static NUL-terminated string for any
-    // code; one it does not know it names from a leaked allocation that is
-    // never freed.
-    unsafe { CStr::from_ptr(uv_err_name(error)) }
-}
+pub(crate) use eventloop::{err_name as os_err_name, strerror as os_strerror};
+use streams::pty::set_cloexec;
 
 /// [`os_can_exe`] asking only whether `name` is executable.
 pub(crate) fn can_execute(name: &CStr, use_path: bool) -> bool {
@@ -553,45 +536,6 @@ impl Drop for CFile {
         unsafe { ::libc::fclose(self.stream.as_ptr()) };
         // `buffer` is dropped after this, with the stream already closed.
     }
-}
-
-/// Marks `fd` close-on-exec, logging a failure. `Err` is the libuv code.
-pub fn set_cloexec(fd: BorrowedFd<'_>) -> Result<(), c_int> {
-    let raw = fd.as_raw_fd();
-    // SAFETY: `F_GETFD` reads the flags of a descriptor the borrow keeps
-    // open.
-    let flags = unsafe { fcntl(raw, F_GETFD) };
-    if flags < 0 {
-        return Err(cloexec_failure(
-            497,
-            "Failed to get flags on descriptor",
-            raw,
-        ));
-    }
-    // SAFETY: `F_SETFD` on the same descriptor, adding one flag.
-    if flags & FD_CLOEXEC == 0 && unsafe { fcntl(raw, F_SETFD, flags | FD_CLOEXEC) } == -1 {
-        return Err(cloexec_failure(
-            504,
-            "Failed to set CLOEXEC on descriptor",
-            raw,
-        ));
-    }
-    Ok(())
-}
-
-/// Log why [`set_cloexec`] failed and answer the libuv code. The line
-/// numbers are the sites in `v0.12.4:os/fs.c`.
-fn cloexec_failure(line: u32, what: &str, fd: c_int) -> c_int {
-    let error = io::Error::last_os_error();
-    let why = errno_text(error.raw_os_error().unwrap_or(0));
-    logmsg!(
-        LOGLVL_ERR,
-        c"os_set_cloexec",
-        line,
-        "{what} {fd}: {}",
-        msg_cstr(&why)
-    );
-    uv_code(&error)
 }
 
 /// Writes all of `bytes` to `fd`, handling short writes and `EINTR` but no

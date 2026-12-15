@@ -9,25 +9,26 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **65 files**, holding **1,365 unchecked
+tree that code is confined to **65 files**, holding **1,367 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,217 of the editor's 1,282 source files (`crates/nvim/src`, the libuv
-declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, and the
+other 1,220 of the editor's 1,285 source files (`crates/nvim/src`, the libuv
+declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
-unsafe code, and all but 10 say so with `#![forbid(unsafe_code)]`, which the
-compiler enforces; the 9 are module roots that cannot carry the attribute
+unsafe code, and all but 11 say so with `#![forbid(unsafe_code)]`, which the
+compiler enforces; the 10 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
-- **A foreign ABI — 34 files, 898 statements.** Calls into C libraries the
+- **A foreign ABI — 35 files, 936 statements.** Calls into C libraries the
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
-- **The operating system — 14 files, 215 statements.** System calls the
+- **The operating system — 13 files, 179 statements.** System calls the
   standard library does not offer, or offers with different error text:
   libuv's file-system calls, the environment, locales, the user database,
-  clocks, the PTY, signals, `dlopen` and `iconv`.
+  clocks, signals, `dlopen` and `iconv`. (The PTY's libc calls sit with
+  the streams and children they serve, in the foreign class.)
 - **Raw memory — 16 files, 244 statements.** The few primitives every safe
   type above them is built on: the allocator, the `xmalloc` family and the
   owned C strings, the checked cell that replaces C's global variables, the
@@ -88,10 +89,11 @@ in the sections below are the same measurement, by hand.
 | `crates/luajit/src/stack/`         | foreign  |     5 |        111 |            7 | the typed Lua stack                         |
 | `crates/treesitter/src/`           | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
 | `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                        |
-| `crates/eventloop/src/`            | foreign  |     3 |         59 |           13 | libuv: the loop, timers, signal watchers    |
-| `event/`                           | foreign  |     8 |        279 |           52 | libuv: streams, children                    |
+| `crates/eventloop/src/`            | foreign  |     3 |         61 |           13 | libuv: the loop, timers, signal watchers    |
+| `crates/streams/src/`              | foreign  |     7 |        275 |           53 | libuv: streams, sockets, children, the PTY  |
+| `event/`                           | foreign  |     2 |         40 |            1 | libuv: a channel's transport                |
 | `tui/{tui,input,output,events}.rs` | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
-| `os/`                              | OS       |    14 |        215 |           14 | system calls                                |
+| `os/`                              | OS       |    13 |        179 |           12 | system calls                                |
 | `allocator.rs`                     | memory   |     1 |         16 |            4 | the global allocator                        |
 | `memory/`                          | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                  |
 | `crates/globalcell/src/lib.rs`     | memory   |     1 |         13 |            1 | the cell under every global                 |
@@ -163,8 +165,8 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 ### `crates/eventloop/src/` — libuv's loop
 
 - **What:** the one libuv loop, the poll timer and wake-up handle beside
-  it, timer watchers and signal watchers (`lib.rs` 30, `timer.rs` 15,
-  `signal.rs` 14). Each region is a libuv call, a place read or write of
+  it, timer watchers and signal watchers, and `uv_strerror`/`uv_err_name`
+  as static strings (`lib.rs` 32, `timer.rs` 15, `signal.rs` 14). Each region is a libuv call, a place read or write of
   the loop's static, or a watcher rebuilt from the address libuv hands
   back to a callback.
 - **Contract:** the loop is a static, so it never moves; it is libuv's from
@@ -177,20 +179,21 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 - **Checked by:** both ASan suites; `tests/queue.rs` for the queue table.
 - **Retires:** if the C library were replaced. Not planned.
 
-### `event/` — libuv's streams and processes
+### `crates/streams/src/` — libuv's streams and processes, and the PTY
 
-- **What:** streams and child processes are C objects libuv holds _by
-  address_ (`socket/mod.rs` 65, `proc.rs` 62, `channel.rs` 37,
-  `rstream.rs` 34, `stream.rs` 31, `libuv_proc.rs` 30, `wstream.rs` 14,
-  `loop.rs` 5). Each region is a libuv call, a handle rebuilt from the
-  address libuv hands back to a callback, or a pin projection.
-- **Contract:** a registered handle never moves. A channel's transport sits
-  in a pinned box (`Pin<Box<ChannelStream>>`, private to `Channel`) and a
-  stream is neither `Unpin` nor `Copy`, so safe code cannot move or swap one;
-  `event/channel.rs` is the one place it is projected. Callbacks carry a
-  channel id rather than an address wherever libuv allows it, and the
-  C-shaped event (`RawEvent`: a handler and one word) is built only here and
-  by the loop's own watchers. The `# Safety` sections say the rest: "`stream` has been through
+- **What:** streams, sockets and child processes are C objects libuv holds
+  _by address_ (`socket/mod.rs` 65, `proc.rs` 63, `pty/mod.rs` 36,
+  `rstream.rs` 34, `stream.rs` 31, `libuv_proc.rs` 30, `wstream.rs` 16).
+  Each region is a libuv call, a handle rebuilt from the address libuv
+  hands back to a callback, a pin projection, or one of the PTY's libc
+  calls: `forkpty`, `fcntl`, `ioctl`, `ptsname`, and in the forked child
+  `setsid`/`execvp`.
+- **Contract:** a registered handle never moves: a stream is neither
+  `Unpin` nor `Copy`, so safe code cannot move or swap one. The C-shaped
+  event (`RawEvent`: a handler and one word) is built only here and by the
+  loop's own watchers. The crate names no editor state: the interrupt
+  flag, the exit, the block pool and the process-tree kill are its `Host`,
+  installed once (`event/host.rs`). The `# Safety` sections say the rest: "`stream` has been through
   `rstream_init`", "`uv_loop` is live and `stream` points at storage that
   does not move afterwards".
 - **Owned, handed over by address:** a child's command line, directory and
@@ -198,7 +201,20 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   NULL-terminated vector over them), lent to `uv_spawn`/`execvp` at the
   one spawn call and freed by `Drop`. A read stream's block is a pool block
   with two offsets, and its consumer takes a slice.
+- **Checked by:** both ASan suites; the crate's own tests for the read
+  buffer, the argument vector, the socket addresses and the wait status.
 - **Retires:** with libuv. Not planned.
+
+### `event/` — a channel's transport
+
+- **What:** the editor's side of the streams (`channel.rs` 35, `loop.rs`
+  5): a channel's stream or child reached at its fixed address, and the
+  loop's handles walked for the debug dump.
+- **Contract:** a channel's transport sits in a pinned box
+  (`Pin<Box<ChannelStream>>`, private to `Channel`); `event/channel.rs` is
+  the one place it is projected. Callbacks carry a channel id rather than
+  an address wherever libuv allows it.
+- **Retires:** with a typed child owner (below), and with libuv.
 
 ### `tui/{tui,input,output,events}.rs` — the terminal's libuv handles
 
@@ -223,8 +239,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   (`env/mod.rs` 13), `setlocale`/`nl_langinfo`/gettext's binds (`lang.rs` 5),
   the `getpw*` family (`users.rs` 8), the clocks and `strftime`/`strptime`
   (`time.rs` 8), `tcdrain` and the loop polls (`input.rs` 3), the
-  PTY — `forkpty`, `ioctl`, `ptsname`, and in the forked child
-  `setsid`/`execvp` (`pty_proc_unix/mod.rs` 35) — signals (`signal.rs` 5),
+  signals (`signal.rs` 5),
   `dlopen` for `libcall()` (`dl.rs` 13), `iconv` (`iconv.rs` 7), process
   inspection (`proc.rs` 7), and the C library surface the `libc` crate
   lacks (`cshim.rs` 72: declarations — among them the four C globals
@@ -259,8 +274,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   callers and the unit specs still call (`mod.rs` 37); `XString` and
   `ThinCString`, the owned NUL-terminated strings that adopt a `malloc`
   block from C and hand one back (`thin_cstring.rs` 18, `xstring.rs` 9). The
-  block pool (`blocks.rs`, a list of spent `Vec<u8>` blocks) and a
-  child's argument and environment vectors (`cstr_vec.rs`) are safe Rust
+  block pool (`blocks.rs`, a list of spent `Vec<u8>` blocks) is safe Rust
   beside them.
 - **Contract:** a block from the family is freed once, with `xfree`; the
   retry frees the scrollback and memfile caches, so no borrow of them may be
@@ -457,7 +471,7 @@ each is its section in [safe-surface.md](safe-surface.md).
 | S5      | `Copy` handles lending `&`/`&mut` | type (checked guards)              | `crates/slot/src/`, `winlayer/`                                                                   |
 | S6      | value-handle edits                | always-on check, type for partials | `eval/typval/handle.rs`                                                                           |
 | S7      | Lua stack consuming operations    | always-on check                    | `crates/luajit/src/stack/`                                                                        |
-| S8      | event handles' `DerefMut`         | type                               | `event/stream.rs` field writers, `Incoming`                                                       |
+| S8      | event handles' `DerefMut`         | type                               | `crates/streams/src/stream.rs` field writers, `Incoming`                                          |
 | S9      | a safe fn adopting a raw pointer  | `unsafe fn` contract               | `treesitter::push_tree`                                                                           |
 | S10     | value bit copies                  | type                               | `CallFrame`, copies                                                                               |
 | S11     | container header words            | type                               | `Counted<T, H>` (`handle.rs`)                                                                     |

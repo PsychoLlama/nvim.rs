@@ -33,12 +33,12 @@ use crate::deref::deref_to_field;
 use crate::eval::vars::var_wrong_func_name_named;
 use crate::mbyte::cluster_len;
 use crate::memory::ThinCString;
-use crate::memory::cstr_vec::CStrVec;
 use crate::os::libc::uint8_t;
 use crate::semsg;
 use crate::types::Failed;
 use core::ffi::CStr;
 use core::mem::ManuallyDrop;
+use streams::argv::CStrVec;
 
 /// The dictionary already has an entry under that key — or, in a scope
 /// dictionary, the key would shadow a builtin function — so nothing was
@@ -238,7 +238,8 @@ pub(crate) fn dict_to_env(denv: &Dict) -> CStrVec {
         .items()
         .map(|var| {
             let value = numbuf.string(&var.di_tv);
-            ThinCString::from_vec([var.key(), b"=", value.to_bytes()].concat())
+            std::ffi::CString::new([var.key(), b"=", value.to_bytes()].concat())
+                .expect("a key and a string value hold no NUL")
         })
         .collect();
     CStrVec::new(vars)

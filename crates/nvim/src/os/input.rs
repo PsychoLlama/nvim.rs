@@ -349,7 +349,7 @@ fn test_loop_up() -> bool {
     // Initialised once and never closed.
     UP.call_once(|| {
         eventloop::init();
-        crate::event::proc::job_control_init();
+        crate::event::host::job_control_init();
     });
     true
 }

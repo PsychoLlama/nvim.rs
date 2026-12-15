@@ -41,8 +41,9 @@ use crate::eval::vars::{
     vim_var_string,
 };
 use crate::eval::{eval_has_provider, eval_init, set_argv_var, timer_teardown};
+use crate::event::host::job_control_init;
 use crate::event::r#loop::close_main_loop;
-use crate::event::proc::{job_control_close, job_control_init, proc_teardown};
+use crate::event::proc::{job_control_close, proc_teardown};
 use crate::ex_docmd::{do_cmdline_cmd, filetype_maybe_enable, filetype_plugin_enable};
 use crate::ex_getln::cmdline_init;
 use crate::fileio::shorten_fnames;

@@ -7,8 +7,8 @@
 //! full-screen program will), so this is only the state it starts in.
 #![forbid(unsafe_code)]
 
-use crate::os::libc::termios;
-use crate::os::libc::{cc_t, tcflag_t};
+use libc::termios;
+use libc::{cc_t, tcflag_t};
 
 // Input modes.
 pub(super) const ICRNL: tcflag_t = 0o400;

@@ -2,7 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::charset::try_getdigits_at;
 use std::ffi::{CStr, CString};
 
 /// What an address to listen on names, parsed whole.
@@ -51,7 +50,25 @@ impl Endpoint {
 /// service — `https://example.com` is host `https`, service
 /// `//example.com`, and fails its lookup, which server_spec pins.
 fn port_in_range(text: &[u8]) -> bool {
-    try_getdigits_at(text, 0).is_some_and(|(port, _)| (0..=i64::from(u16::MAX)).contains(&port))
+    let at = text
+        .iter()
+        .take_while(|&&b| matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
+        .count();
+    // A sign with digits after it is out of range if it is a minus (or a
+    // zero, which is in range either way); with none, nothing was read.
+    let (negative, at) = match text.get(at) {
+        Some(b'-') => (true, at + 1),
+        Some(b'+') => (false, at + 1),
+        _ => (false, at),
+    };
+    let mut port: u32 = 0;
+    for digit in text[at..].iter().take_while(|b| b.is_ascii_digit()) {
+        port = port * 10 + u32::from(digit - b'0');
+        if port > u32::from(u16::MAX) {
+            return false;
+        }
+    }
+    !negative || port == 0
 }
 
 /// The offset of the colon that separates host from port, or `None` when

@@ -11,15 +11,18 @@
 //! Past the cap a write is refused with `UV_ENOMEM` rather than queued.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/streams/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::objects::{Stream, stream_write_cb};
-use crate::event::stream::{Conn, close_handle, stream_init};
-use crate::memory::recycle_block;
-use crate::os::libc::size_t;
+use crate::host::host;
+use crate::objects::Stream as PinnedStream;
+use crate::objects::{Stream, stream_write_cb};
+use crate::stream::stream_may_close;
+use crate::stream::{Conn, close_handle, stream_init};
 use core::ffi::{c_char, c_int, c_void};
+use core::pin::Pin;
 use core::ptr;
+use libc::size_t;
 use std::rc::Rc;
 use uv::{UV_ENOMEM, UV_UNKNOWN};
 use uv::{uv_buf_t, uv_fs_t, uv_write_t};
@@ -78,7 +81,7 @@ pub unsafe fn wstream_set_write_cb(stream: *mut Stream, cb: stream_write_cb, dat
 ///
 /// # Safety
 /// `stream` has been through [`wstream_init`].
-pub(crate) unsafe fn wstream_write(stream: *mut Stream, buffer: SharedBuffer) -> c_int {
+pub unsafe fn wstream_write(stream: *mut Stream, buffer: SharedBuffer) -> c_int {
     // SAFETY: the caller's stream.
     let stream = unsafe { Conn::new(stream) };
     debug_assert!(stream.maxmem != 0, "wstream_init was not called");
@@ -191,7 +194,7 @@ unsafe extern "C" fn write_cb(req: *mut uv_write_t, status: c_int) {
 /// Cloning takes a reference and dropping gives one up; the last frees the
 /// bytes, back onto the block pool's reuse list when they are a block's size.
 #[derive(Clone, Debug)]
-pub(crate) struct SharedBuffer(Rc<Payload>);
+pub struct SharedBuffer(Rc<Payload>);
 
 /// The bytes a [`SharedBuffer`] shares.
 #[derive(Debug)]
@@ -199,18 +202,18 @@ struct Payload(Vec<u8>);
 
 impl Drop for Payload {
     fn drop(&mut self) {
-        recycle_block(core::mem::take(&mut self.0));
+        (host().recycle_block)(core::mem::take(&mut self.0));
     }
 }
 
 impl SharedBuffer {
     /// `bytes` as a buffer, one reference held.
-    pub(crate) fn from_vec(bytes: Vec<u8>) -> Self {
+    pub fn from_vec(bytes: Vec<u8>) -> Self {
         Self(Rc::new(Payload(bytes)))
     }
 
     /// The bytes.
-    pub(crate) fn bytes(&self) -> &[u8] {
+    pub fn bytes(&self) -> &[u8] {
         &self.0.0
     }
 
@@ -221,5 +224,27 @@ impl SharedBuffer {
             base: self.0.0.as_ptr().cast::<c_char>().cast_mut(),
             len: self.0.0.len(),
         }
+    }
+}
+
+impl PinnedStream {
+    /// Mark the stream closed; its handle closes once nothing is in flight.
+    pub fn close(self: Pin<&mut Self>) {
+        // SAFETY: a stream this crate initialised, at its fixed address.
+        unsafe { stream_may_close(self.get_unchecked_mut()) };
+    }
+
+    /// Queue `bytes` for writing, handing their block to the write queue;
+    /// whether libuv took it.
+    pub fn write_owned(self: Pin<&mut Self>, bytes: Vec<u8>) -> bool {
+        let buffer = SharedBuffer::from_vec(bytes);
+        // SAFETY: a write stream this crate initialised, at its fixed
+        // address.
+        unsafe { wstream_write(self.get_unchecked_mut(), buffer) == 0 }
+    }
+
+    /// Queue a copy of `bytes` for writing; whether libuv took it.
+    pub fn write_bytes(self: Pin<&mut Self>, bytes: &[u8]) -> bool {
+        self.write_owned(bytes.to_vec())
     }
 }

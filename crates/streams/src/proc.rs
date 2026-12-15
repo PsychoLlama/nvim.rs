@@ -32,31 +32,28 @@
 //! child's two output streams.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/streams/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::event::libuv_proc::LibuvProc;
-use crate::event::libuv_proc::{libuv_proc_close, libuv_proc_spawn};
-use crate::event::objects::{Command, Proc, ProcType, Stream};
-use crate::event::rstream::{Reader, deliver_eof, rstream_may_close};
-use crate::event::stream::{stream_init, stream_may_close};
-use crate::global_cell::{GlobalCell, RawStatic};
-use crate::input::state::GOT_INT;
-use crate::log::{LOGLVL_DBG, LOGLVL_INF, logmsg};
-use crate::message_fmt::msg_cstr_opt;
-use crate::os::proc::os_proc_tree_kill;
-use crate::os::pty_proc_unix::PtyProc;
-use crate::os::pty_proc_unix::{pty_proc_close_master, pty_proc_flush_master, pty_proc_spawn};
-use crate::os::time::os_hrtime;
-use crate::startup::{EXITING, UI_CLIENT_CHANNEL_ID, os_exit, preserve_exit};
-use crate::types::Refcount;
+use crate::host::host;
+use crate::libuv_proc::LibuvProc;
+use crate::libuv_proc::{libuv_proc_close, libuv_proc_spawn};
+use crate::objects::Refcount;
+use crate::objects::{Command, Proc, ProcType, Stream};
+use crate::pty::PtyProc;
+use crate::pty::{pty_proc_close_master, pty_proc_flush_master, pty_proc_spawn};
+use crate::rstream::{Reader, deliver_eof, rstream_may_close};
+use crate::stream::{stream_init, stream_may_close};
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ops::Deref;
 use eventloop::Event;
 use eventloop::queue::{self as event_queue, QueueId};
 use eventloop::{RawEvent, process_events, process_events_until};
+use globalcell::{GlobalCell, RawStatic};
+use logmsg::arg::msg_cstr_opt;
+use logmsg::{LOGLVL_DBG, LOGLVL_INF, logmsg};
 use uv::{
     uv_close, uv_pipe_init, uv_recv_buffer_size, uv_signal_init, uv_signal_start, uv_signal_stop,
     uv_timer_init, uv_timer_start, uv_timer_stop, uv_unref, uv_update_time,
@@ -128,7 +125,7 @@ fn exit_delay_timer() -> *mut uv_timer_t {
 
 /// Register job control's handles with the editor's loop. Once, at startup,
 /// after the loop is up.
-pub(crate) fn job_control_init() {
+pub fn job_control_init() {
     // SAFETY: the static's own handles, not registered before, on the
     // editor's loop.
     unsafe {
@@ -140,7 +137,7 @@ pub(crate) fn job_control_init() {
 
 /// Close job control's handles, on the way out: the loop cannot close while
 /// they are open.
-pub(crate) fn job_control_close() {
+pub fn job_control_close() {
     // SAFETY: the static's own handles, each still open.
     unsafe {
         uv_close(children_watcher().cast(), None);
@@ -152,14 +149,14 @@ pub(crate) fn job_control_close() {
 /// Arm the `SIGCHLD` watcher with `on_child`: what reaps the children libuv
 /// did not spawn itself (the pty ones). Starting it again replaces the
 /// callback.
-pub(crate) fn start_children_watcher(on_child: unsafe extern "C" fn(*mut uv_signal_t, c_int)) {
+pub fn start_children_watcher(on_child: unsafe extern "C" fn(*mut uv_signal_t, c_int)) {
     // SAFETY: the static's own watcher, registered by `job_control_init`.
     unsafe { uv_signal_start(children_watcher(), Some(on_child), libc::SIGCHLD) };
 }
 
 /// The `i`th live child, or `None` once the list runs out: how a caller
 /// walks a list that changes under it.
-pub(crate) fn nth_child_ptr(i: usize) -> Option<*mut Proc> {
+pub fn nth_child_ptr(i: usize) -> Option<*mut Proc> {
     CHILDREN.with(|children| children.get(i).copied())
 }
 
@@ -256,19 +253,19 @@ impl Deref for Child {
     }
 }
 
-crate::event::stream::field_writers!(Child {
+crate::stream::field_writers!(Child {
     fn set_status => status: c_int;
     fn set_exit_signal => exit_signal: u8;
     fn set_stopped_time => stopped_time: u64;
-    fn set_internal_exit_cb => internal_exit_cb: crate::event::objects::internal_proc_cb;
-    fn set_internal_close_cb => internal_close_cb: crate::event::objects::internal_proc_cb;
+    fn set_internal_exit_cb => internal_exit_cb: crate::objects::internal_proc_cb;
+    fn set_internal_close_cb => internal_close_cb: crate::objects::internal_proc_cb;
     fn set_closed => closed: bool;
 });
 
 /// A signal number as `exit_signal` records it.
 ///
 /// Every signal the editor sends a child is one of the four named below, so
-/// the narrowing the C wrote as `(uint8_t)` cannot lose anything.
+/// the narrowing the C wrote as `(u8)` cannot lose anything.
 fn as_exit_signal(signal: c_int) -> u8 {
     u8::try_from(signal).expect("the editor only ever sends a small signal number")
 }
@@ -394,7 +391,7 @@ pub unsafe fn proc_spawn(proc: *mut Proc, has_in: bool, has_out: bool, has_err: 
 /// Detached and pty children are not killed — their handles are closed and
 /// they are left to run — but everything else is asked to terminate. The
 /// editor's own loop, once, on the way out.
-pub(crate) fn proc_teardown() {
+pub fn proc_teardown() {
     PROC_IS_TEARING_DOWN.set(true);
     // Re-read the list each pass: closing a child's handles can run its exit
     // callback inline, which unlinks it from this very list.
@@ -458,12 +455,12 @@ pub unsafe fn proc_wait(proc: *mut Proc, ms: c_int, events: Option<QueueId>) -> 
     // Hold a reference of our own so the exit callback cannot free the child
     // before its status has been read.
     child.refcount.retain();
-    let interrupted_or_last = move || GOT_INT.get() || child.refcount == Refcount::one();
+    let interrupted_or_last = move || (host().interrupted)() || child.refcount == Refcount::one();
     process_events_until(events, i64::from(ms), interrupted_or_last);
 
     // A user hitting CTRL-C is assumed not to like the current job.
-    if GOT_INT.get() {
-        GOT_INT.set(false);
+    if (host().interrupted)() {
+        (host().clear_interrupt)();
         // SAFETY: a live child.
         unsafe { proc_stop(child.as_ptr()) };
         if ms == -1 {
@@ -502,7 +499,7 @@ pub unsafe fn proc_stop(proc: *mut Proc) {
     if proc_is_stopped(&child) {
         return;
     }
-    child.set_stopped_time(os_hrtime());
+    child.set_stopped_time(uv::uv_hrtime());
 
     if child.is_pty() {
         // Closing every stream is what sends SIGHUP to a pty child.
@@ -518,7 +515,7 @@ pub unsafe fn proc_stop(proc: *mut Proc) {
             libc::SIGTERM
         };
         child.set_exit_signal(as_exit_signal(signal));
-        os_proc_tree_kill(child.pid, signal);
+        (host().kill_tree)(child.pid, signal);
     }
 
     arm_kill_timer();
@@ -622,10 +619,10 @@ unsafe extern "C" fn children_kill_cb(_handle: *mut uv_timer_t) {
         let term_sent = child.stopped_time == u64::MAX;
         if (!child.is_pty() && !child.interrupt) || term_sent {
             child.set_exit_signal(as_exit_signal(libc::SIGKILL));
-            os_proc_tree_kill(child.pid, libc::SIGKILL);
+            (host().kill_tree)(child.pid, libc::SIGKILL);
         } else {
             child.set_exit_signal(as_exit_signal(libc::SIGTERM));
-            os_proc_tree_kill(child.pid, libc::SIGTERM);
+            (host().kill_tree)(child.pid, libc::SIGTERM);
             child.set_stopped_time(u64::MAX);
             arm_kill_timer();
         }
@@ -727,7 +724,7 @@ fn flush_stream(child: Child, stream: Reader) {
     // interrupt stops the drain: a detached child of an exited pty process
     // can keep writing forever.
     #[allow(clippy::while_immutable_condition)]
-    while !stream.s.closed && stream.num_bytes < max_bytes && !GOT_INT.get() {
+    while !stream.s.closed && stream.num_bytes < max_bytes && !(host().interrupted)() {
         let num_bytes = stream.num_bytes;
 
         if child.is_pty() && !stream.did_eof {
@@ -798,15 +795,7 @@ fn exit_with(status: u64, _: u64) {
         return;
     }
 
-    if !EXITING.get() {
-        if UI_CLIENT_CHANNEL_ID.get() != 0 {
-            os_exit(status);
-        } else {
-            // The only other caller is `rpc_close`, which passes 0.
-            debug_assert!(status == 0);
-            preserve_exit(None);
-        }
-    }
+    (host().exit)(status);
 }
 
 /// libuv told us the child exited.

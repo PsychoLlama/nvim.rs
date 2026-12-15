@@ -16,29 +16,29 @@
 //! watcher, whose handle libuv writes behind any such borrow.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `event/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/streams/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 pub mod address;
 
-use crate::message_fmt::{msg_bytes, msg_cstr};
 use core::cell::Cell;
 use core::ffi::{CStr, c_int, c_uint, c_void};
 use core::{mem, ptr};
+use logmsg::arg::{msg_bytes, msg_cstr};
 use uv::{UV_EACCES, UV_EADDRINUSE, UV_EINVAL, UV_ENOENT};
 
-use crate::event::objects::Stream;
-use crate::event::rstream::ReadStream;
-use crate::event::socket::address::{Endpoint, InvalidPort, tcp_host_end};
-use crate::event::stream::{may_close, stream_init, stream_may_close};
-use crate::log::{LOGLVL_ERR, LOGLVL_INF, LOGLVL_WRN, logmsg};
-use crate::os::cshim::gettext;
-use crate::os::fs::{os_remove, os_strerror, path_exists};
-use crate::os::libc::sa_family_t;
-use crate::path::tail_index;
-use ::libc::ntohs;
+use crate::host::host;
+use crate::objects::Stream;
+use crate::rstream::ReadStream;
+use crate::socket::address::{Endpoint, InvalidPort, tcp_host_end};
+use crate::stream::{may_close, stream_init, stream_may_close};
 use eventloop::Drain;
-use std::ffi::CString;
+use eventloop::strerror as os_strerror;
+use libc::ntohs;
+use libc::sa_family_t;
+use logmsg::{LOGLVL_ERR, LOGLVL_INF, LOGLVL_WRN, logmsg};
+use std::ffi::{CString, OsStr};
+use std::os::unix::ffi::OsStrExt;
 use uv::{
     addrinfo, sockaddr, uv_connect_t, uv_getaddrinfo_t, uv_handle_t, uv_pipe_t, uv_stream_t,
     uv_tcp_t,
@@ -125,7 +125,11 @@ union ListenHandle {
     tcp: uv_tcp_t,
     pipe: uv_pipe_t,
 }
-crate::untagged_union_debug!(ListenHandle);
+impl core::fmt::Debug for ListenHandle {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ListenHandle").finish_non_exhaustive()
+    }
+}
 
 /// What a connection is reported to: the listener lent for the call, and
 /// libuv's status for the connection.
@@ -235,7 +239,7 @@ impl Watcher {
     }
 }
 
-crate::event::stream::field_writers!(Watcher {
+crate::stream::field_writers!(Watcher {
     fn set_address => address: CString;
     fn set_cb => cb: Option<ConnectionCb>;
 });
@@ -253,12 +257,12 @@ pub fn socket_address_is_tcp(address: &CStr) -> bool {
 /// libuv's handle points back to, from [`Listener::new`] until
 /// [`Listener::close`] hands it to libuv's close callback, which frees it.
 #[derive(Debug)]
-pub(crate) struct Listener(Watcher);
+pub struct Listener(Watcher);
 
 impl Listener {
     /// A watcher for `endpoint`, resolved if it is TCP but not yet bound;
     /// the libuv error otherwise.
-    pub(crate) fn new(endpoint: &CStr) -> Result<Self, c_int> {
+    pub fn new(endpoint: &CStr) -> Result<Self, c_int> {
         let (address, lookup) = match Endpoint::parse(endpoint) {
             Ok(Endpoint::Pipe(path)) => (path, None),
             Ok(Endpoint::Tcp { host, port }) => match Lookup::resolve(&host, port.as_deref(), 0) {
@@ -318,7 +322,7 @@ impl Listener {
 
     /// The address it listens on: the endpoint as resolved, with the port
     /// the kernel picked once it is bound.
-    pub(crate) fn address(&self) -> &CStr {
+    pub fn address(&self) -> &CStr {
         // SAFETY: the watcher this value owns, live until `close` consumes
         // it; the address is written only by `start`, which takes `&mut
         // self`, so not while the answer borrows `self`.
@@ -331,7 +335,7 @@ impl Listener {
     /// A TCP watcher tries every address the lookup produced; a pipe watcher
     /// gets one retry, after clearing a socket file left behind by an nvim
     /// that is no longer running.
-    pub(crate) fn start(&mut self, backlog: c_int, cb: ConnectionCb) -> c_int {
+    pub fn start(&mut self, backlog: c_int, cb: ConnectionCb) -> c_int {
         let watcher = self.0;
         watcher.set_cb(Some(cb));
         let result = if watcher.is_tcp() {
@@ -345,7 +349,7 @@ impl Listener {
 
     /// Stop listening; the watcher, and a lookup it never bound, are freed
     /// once libuv is done with it.
-    pub(crate) fn close(self) {
+    pub fn close(self) {
         // SAFETY: the watcher's own handle; the watcher stays allocated
         // until `close_cb` frees it.
         unsafe { uv_close(self.0.stream().cast(), Some(close_cb)) };
@@ -391,9 +395,7 @@ fn listen_pipe(watcher: Watcher, backlog: c_int) -> c_int {
         // compatibility. ENOENT is the more useful answer.
         // SAFETY: nothing writes the address while this borrow lives.
         let address = unsafe { watcher.address() }.to_bytes();
-        let parent = &address[..tail_index(address)];
-        let parent = CString::new(parent).expect("a C string's prefix holds no NUL");
-        if !path_exists(&parent) {
+        if !parent_exists(address) {
             result = UV_ENOENT;
         }
     }
@@ -406,8 +408,8 @@ fn listen_pipe(watcher: Watcher, backlog: c_int) -> c_int {
 /// is the address string, so it has to be told.
 fn record_bound_port(watcher: Watcher) {
     // SAFETY: `sockaddr_storage` is inhabited by the all-zero bit pattern.
-    let mut sas: ::libc::sockaddr_storage = unsafe { mem::zeroed() };
-    let size = size_of::<::libc::sockaddr_storage>();
+    let mut sas: libc::sockaddr_storage = unsafe { mem::zeroed() };
+    let size = size_of::<libc::sockaddr_storage>();
     let mut len = c_int::try_from(size).expect("a socket address fits in an int");
     // SAFETY: the watcher's own handle, and a buffer on this frame.
     unsafe { uv_tcp_getsockname(watcher.tcp(), (&raw mut sas).cast(), &raw mut len) };
@@ -448,8 +450,7 @@ fn rebind_stale_socket(watcher: Watcher, failure: c_int) -> c_int {
         "Removing stale socket: {}",
         msg_cstr(&address)
     );
-    let rm_result = os_remove(&address);
-    if rm_result != 0 {
+    if let Err(rm_result) = remove_file(&address) {
         logmsg!(
             LOGLVL_WRN,
             c"socket_watcher_start",
@@ -485,7 +486,7 @@ fn rebind_stale_socket(watcher: Watcher, failure: c_int) -> c_int {
 /// Is anything listening on `address` (a TCP `host:port` when `is_tcp`,
 /// else a pipe)? Probed by connecting to it, with a 500ms timeout so a
 /// dead socket is diagnosed quickly. `Err` says why not.
-pub(crate) fn socket_alive(is_tcp: bool, address: &CStr) -> Result<(), &'static CStr> {
+pub fn socket_alive(is_tcp: bool, address: &CStr) -> Result<(), &'static CStr> {
     let stream = ReadStream::unopened();
     // SAFETY: a stream on this frame, which is not moved and outlives the
     // probe: the frame waits for the close below before it returns.
@@ -517,7 +518,7 @@ impl Incoming<'_> {
     /// # Safety
     /// `stream` is unopened, and the caller keeps it alive, unmoved, until
     /// its handle's close callback has run.
-    pub(in crate::event) unsafe fn accept(&self, stream: &ReadStream) -> c_int {
+    pub unsafe fn accept(&self, stream: &ReadStream) -> c_int {
         let watcher = self.watcher;
         let conn = stream.conn();
         let uv_loop = eventloop::uv_loop();
@@ -551,7 +552,7 @@ impl Incoming<'_> {
     }
 
     /// The address the listener is bound to.
-    pub(crate) fn address(&self) -> CString {
+    pub fn address(&self) -> CString {
         // SAFETY: the listener, live for the callback this is lent to; the
         // copy is taken before the borrow ends.
         unsafe { self.watcher.address() }.to_owned()
@@ -573,7 +574,7 @@ impl Incoming<'_> {
 /// `stream` is unopened; on success the caller keeps it alive, unmoved,
 /// until its handle's close callback has run (a failure has closed it
 /// before this returns).
-pub(crate) unsafe fn socket_connect(
+pub unsafe fn socket_connect(
     stream: &ReadStream,
     is_tcp: bool,
     address: &CStr,
@@ -585,12 +586,14 @@ pub(crate) unsafe fn socket_connect(
     let lookup = if is_tcp {
         let bytes = address.to_bytes();
         let Some(host_end) = bytes.iter().rposition(|&b| b == b':') else {
-            return Err(gettext(c"tcp address must be host:port"));
+            return Err((host().translate)(c"tcp address must be host:port"));
         };
         let host = CString::new(&bytes[..host_end]).expect("a C string holds no NUL");
         let port = CString::new(&bytes[host_end + 1..]).expect("a C string holds no NUL");
         let Ok(lookup) = Lookup::resolve(&host, Some(&port), AI_NUMERICSERV) else {
-            return Err(gettext(c"failed to lookup host or port"));
+            return Err((crate::host::host().translate)(
+                c"failed to lookup host or port",
+            ));
         };
         Some(lookup)
     } else {
@@ -610,7 +613,7 @@ pub(crate) unsafe fn socket_connect(
     let mut req: uv_connect_t = unsafe { mem::zeroed() };
     req.data = status.as_ptr().cast();
 
-    let mut settled = Err(gettext(c"connection refused"));
+    let mut settled = Err((host().translate)(c"connection refused"));
     for candidate in candidates {
         let uv_stream: *mut uv_stream_t = match candidate {
             // SAFETY: the caller's stream, the editor's loop, and an address
@@ -717,4 +720,20 @@ unsafe fn connect_close_cb(_stream: *mut Stream, data: *mut c_void) {
 unsafe extern "C" fn early_server_close_cb(handle: *mut uv_handle_t) {
     // SAFETY: the caller's promise.
     unsafe { *(*handle).data.cast::<bool>() = true };
+}
+
+/// Whether the directory the socket file `address` would sit in is there.
+fn parent_exists(address: &[u8]) -> bool {
+    // The leading separators are the root, not a component.
+    let head = address.iter().take_while(|&&b| b == b'/').count();
+    let tail = address[head..]
+        .iter()
+        .rposition(|&b| b == b'/')
+        .map_or(head, |at| head + at + 1);
+    std::fs::metadata(OsStr::from_bytes(&address[..tail])).is_ok()
+}
+
+/// Unlink `path`, or answer libuv's code for why not.
+fn remove_file(path: &CStr) -> Result<(), c_int> {
+    std::fs::remove_file(OsStr::from_bytes(path.to_bytes())).map_err(|error| uv::uv_code(&error))
 }

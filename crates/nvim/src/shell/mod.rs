@@ -165,8 +165,11 @@ impl Argv {
     }
 
     /// The words, for the spawner that lays them out for libuv.
-    pub(crate) fn into_words(self) -> Vec<ThinCString> {
+    pub(crate) fn into_words(self) -> Vec<std::ffi::CString> {
         self.0
+            .iter()
+            .map(|word| word.as_cstr().to_owned())
+            .collect()
     }
 }
 
