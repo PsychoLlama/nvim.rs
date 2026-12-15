@@ -15,6 +15,9 @@
 //! assert_eq!(glyphs.intern(b"x"), Glyph::ascii(b'x'));
 //! ```
 //!
+//! What the text is dressed in is an [`HlAttrs`], which a screen keeps a
+//! table of and a cell names by number.
+//!
 //! Unicode answers most of "how wide is it" and leaves the rest to the
 //! program and its font. [`WidthRules`] is a program's answers, and its
 //! provided methods are the measuring done with them. [`DefaultRules`] are a
@@ -31,10 +34,12 @@
 
 #![forbid(unsafe_code)]
 
+mod attrs;
 mod glyph;
 mod overrides;
 mod width;
 
+pub use attrs::{HlAttrFlags, HlAttrs, RgbValue};
 pub use glyph::{Glyph, Glyphs, MAX_GLYPH_SIZE};
 pub use overrides::{Overlap, Override, Overrides};
 pub use width::{DefaultRules, WidthRules, byte_cells, is_printable, width_may_vary_in};

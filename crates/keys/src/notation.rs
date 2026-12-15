@@ -36,7 +36,7 @@ impl fmt::Display for NotationError {
 
 impl core::error::Error for NotationError {}
 
-crate::flags::flag_set! {
+flags::flag_set! {
     /// How [`parse_key`] reads a name.
     pub struct ParseFlags: u8;
 

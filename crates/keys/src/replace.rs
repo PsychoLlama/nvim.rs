@@ -11,7 +11,7 @@ use crate::extra::KE_SNR;
 use crate::host::Host;
 use crate::notation::{NotationError, ParseFlags, parse_key};
 
-crate::flags::flag_set! {
+flags::flag_set! {
     /// How [`replace_termcodes`] reads its text.
     pub struct ReplaceFlags: u8;
 

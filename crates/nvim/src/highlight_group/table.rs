@@ -31,7 +31,7 @@ use crate::charset::vim_isprintc;
 use crate::cursor_shape::cursor_mode_uses_syn_id;
 use crate::global_cell::GlobalCell;
 use crate::highlight::state::{NORMAL_BG, NORMAL_FG};
-use crate::highlight::{HLATTRS_INIT, HlAttrFlags, hl_get_syn_attr, ns_get_attr, ns_get_link};
+use crate::highlight::{HlAttrFlags, hl_get_syn_attr, ns_get_attr, ns_get_link};
 use crate::highlight::{HlAttrs, RgbValue};
 use crate::types::{NS, ScriptCtx};
 use crate::ui::ui_mode_info_set;
@@ -269,7 +269,7 @@ pub(crate) fn set_hl_attr(id: c_int) {
             },
             hl_blend: group.blend,
             font: group.font,
-            ..HLATTRS_INIT
+            ..HlAttrs::NONE
         }
     });
 

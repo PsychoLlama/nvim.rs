@@ -32,7 +32,7 @@ use crate::channel::{channel_connect, channel_job_start, with_channel};
 use crate::event::socket::socket_address_is_tcp;
 use crate::global_cell::GlobalCell;
 use crate::highlight::HlAttrs;
-use crate::highlight::{HLATTRS_INIT, MAX_TYPENR, dict2hlattrs};
+use crate::highlight::{MAX_TYPENR, dict2hlattrs};
 use crate::log::{LOGLVL_ERR, LOGLVL_INF, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::msgpack_rpc::channel::rpc_send_event;
@@ -679,10 +679,10 @@ fn dict_to_hlattrs(d: &ApiDict, rgb: bool) -> HlAttrs {
     // `bold = false`" from "the UI said nothing about `bold`".
     let mut dict = KeyDict_highlight::default();
     if api_dict_to_keydict(&mut dict, d.clone()).is_err() {
-        return HLATTRS_INIT;
+        return HlAttrs::NONE;
     }
     let Ok(mut attrs) = dict2hlattrs(&dict, rgb, None, None) else {
-        return HLATTRS_INIT;
+        return HlAttrs::NONE;
     };
     // A URL is not an attribute the terminal understands; the TUI
     // interns it and the entry keeps the index.

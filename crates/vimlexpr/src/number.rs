@@ -27,7 +27,7 @@
 
 #![forbid(unsafe_code)]
 
-crate::flags::flag_set! {
+flags::flag_set! {
     /// The bases a read may recognise, plus two behaviour flags.
     ///
     /// Decimal is the *empty* set: it is what a number is when none of the

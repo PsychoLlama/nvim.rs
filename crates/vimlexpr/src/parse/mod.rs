@@ -20,7 +20,7 @@ use crate::strings::parse_quoted_string;
 use crate::syntax::VarScope;
 use crate::token::{LexFlags, Token, TokenKind};
 
-crate::flags::flag_set! {
+flags::flag_set! {
     /// How an expression is to be parsed.
     pub struct ParseFlags: u8;
 

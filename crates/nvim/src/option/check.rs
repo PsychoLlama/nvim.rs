@@ -10,7 +10,7 @@
 
 use crate::drawscreen::NO_SCREEN;
 use crate::global_cell::{GlobalCell, field};
-use crate::highlight::{HLATTRS_INIT, HlAttrs};
+use crate::highlight::HlAttrs;
 use crate::types::Handle;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
@@ -372,7 +372,7 @@ pub(crate) fn parse_winhl_opt(winhl: Option<&[u8]>, window: Option<Win>) -> bool
         }
 
         if window.is_some() {
-            let mut attrs: HlAttrs = HLATTRS_INIT;
+            let mut attrs: HlAttrs = HlAttrs::NONE;
             attrs.rgb_ae_attr |= HlAttrFlags::GLOBAL;
             ns_hl_def(Handle::new(ns_hl), hl_id_link, attrs, hl_id, None);
         }

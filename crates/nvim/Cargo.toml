@@ -71,6 +71,9 @@ nvim-denseset = { path = "../denseset" }
 # Keys, their `<>` notation and their `K_SPECIAL` bytes, asking a host
 # the editor implements (`keycodes/mod.rs`); a crate of this repo's own.
 nvim-keys = { path = "../keys" }
+# `flag_set!`: a C flag word as a newtype, one per family of flags; a crate
+# of this repo's own, with no dependencies.
+nvim-flags = { path = "../flags" }
 # Fuzzy matching: fzy's scorer over characters, asking a `CharClass` the
 # editor implements (`fuzzy.rs`); a crate of this repo's own.
 nvim-fuzzy = { path = "../fuzzy" }

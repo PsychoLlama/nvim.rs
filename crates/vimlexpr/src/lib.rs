@@ -131,7 +131,6 @@
 #![forbid(unsafe_code)]
 
 mod ast;
-mod flags;
 mod highlight;
 mod input;
 mod lexer;

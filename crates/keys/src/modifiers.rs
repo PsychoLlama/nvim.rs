@@ -4,7 +4,7 @@
 
 use crate::tables;
 
-crate::flags::flag_set! {
+flags::flag_set! {
     /// Modifier bits, as they travel in a `K_SPECIAL KS_MODIFIER <bits>`
     /// sequence and beside a [`Key`](crate::Key) that could not take them
     /// in.

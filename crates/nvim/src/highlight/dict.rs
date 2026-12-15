@@ -15,7 +15,7 @@
 //! false`" has to be told from "the caller said nothing" — which is the
 //! whole reason a keyset's fields are `Option`s.
 
-use super::{HLATTRS_INIT, attr_entry_count, hl_add_font_idx, hl_get_font, syn_attr2entry};
+use super::{attr_entry_count, hl_add_font_idx, hl_get_font, syn_attr2entry};
 use crate::api::keysets::{KeyDict_highlight, KeyDict_highlight_cterm};
 use crate::api::private::helpers::api_dict_to_keydict;
 use crate::api::private::validate::{err_bad_value, err_expected, err_out_of_range};
@@ -419,7 +419,7 @@ pub fn dict2hlattrs(
             c.wrapping_add(1) as int16_t
         }
     };
-    let mut hlattrs = HLATTRS_INIT;
+    let mut hlattrs = HlAttrs::NONE;
     if use_rgb {
         // The gui bits stand in for the cterm ones unless a `cterm` key said
         // otherwise.

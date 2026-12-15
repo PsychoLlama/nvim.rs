@@ -13,8 +13,7 @@ use core::ffi::{CStr, c_int};
 use crate::api::keysets::KeyDict_get_highlight;
 use crate::highlight::dict::put;
 use crate::highlight::{
-    HLATTRS_DICT_SIZE, HLATTRS_INIT, HlAttrFlags, hlattrs2dict, ns_get_attr, ns_get_link,
-    syn_attr2entry,
+    HLATTRS_DICT_SIZE, HlAttrFlags, HlAttrs, hlattrs2dict, ns_get_attr, ns_get_link, syn_attr2entry,
 };
 use crate::narrow::number_as_int;
 use crate::types::{ApiDict, ApiString, Error, NS, Object};
@@ -50,7 +49,7 @@ fn hlgroup2dict(hl: &mut DictBuilder, ns_id: NS, hl_id: c_int) -> bool {
     let attr = if ns_id == Handle::NONE {
         syn_attr2entry(entry.attr)
     } else {
-        ns_get_attr(&mut ns, hl_id, entry.set != 0).map_or(HLATTRS_INIT, syn_attr2entry)
+        ns_get_attr(&mut ns, hl_id, entry.set != 0).map_or(HlAttrs::NONE, syn_attr2entry)
     };
 
     // `default` and `link`, then the rgb pass, then the `cterm` sub-dict

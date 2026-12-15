@@ -24,8 +24,8 @@
 
 use super::default_hl_attr;
 use super::{
-    HL_UI, HLATTRS_INIT, dict2hlattrs, get_attr_entry, hl_apply_winblend, hl_combine_attr,
-    hl_get_syn_attr, syn_attr2entry,
+    HL_UI, dict2hlattrs, get_attr_entry, hl_apply_winblend, hl_combine_attr, hl_get_syn_attr,
+    syn_attr2entry,
 };
 use crate::api::keysets::KeyDict_highlight;
 use crate::api::private::helpers::api_dict_to_keydict;
@@ -270,7 +270,7 @@ fn ns_get_item(ns_hl: &mut NS, hl_id: c_int, link: bool, nodefault: bool) -> Opt
         // answer is provisional", recorded as a version one behind the
         // provider's so the next lookup asks again.
         let mut provisional = false;
-        let mut attrs = HLATTRS_INIT;
+        let mut attrs = HlAttrs::NONE;
         if let Some(answer) = ret.into_dict() {
             fallback = false;
             let mut dict = KeyDict_highlight::default();
@@ -370,7 +370,7 @@ pub fn hl_ns_get_attrs(ns_id: c_int, hl_id: c_int, optional: Option<&mut bool>) 
 /// `NormalNC` and `NormalFloat`, where "not defined" and "defined as
 /// nothing" mean different things to the drawing code.
 pub fn hl_get_ui_attr(ns_id: c_int, idx: c_int, final_id: c_int, optional: bool) -> c_int {
-    let mut attrs = HLATTRS_INIT;
+    let mut attrs = HlAttrs::NONE;
     let mut optional = optional;
     let mut available = false;
     if final_id > 0

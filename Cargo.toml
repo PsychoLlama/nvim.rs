@@ -9,6 +9,7 @@ members = [
   "crates/denseset",
   "crates/errorformat",
   "crates/eventloop",
+  "crates/flags",
   "crates/fuzzy",
   "crates/globalcell",
   "crates/keys",

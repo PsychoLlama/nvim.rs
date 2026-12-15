@@ -47,12 +47,13 @@ use crate::highlight_group::{
 };
 use crate::narrow::as_index;
 use crate::narrow::{len_as_int, len_as_integer};
+use crate::os::libc::int32_t;
 use crate::os::libc::uint32_t;
-use crate::os::libc::{int16_t, int32_t};
 use crate::types::DictBuilder;
 use crate::types::{ApiString, Array, Integer, Object};
 use crate::ui::ui_call_hl_attr_define;
 use cache::AttrCache;
+pub use cells::{HlAttrFlags, HlAttrs, RgbValue};
 use core::ffi::{CStr, c_int};
 use core::hash::BuildHasherDefault;
 use std::collections::HashMap;
@@ -74,46 +75,6 @@ pub use namespace::{
 };
 pub(crate) use namespace::{ns_get_attr, ns_get_link, win_hl_attr};
 
-crate::flag_set! {
-    /// The attribute bits an `HlAttrs`' `rgb_ae_attr`/`cterm_ae_attr` carry.
-    ///
-    /// The sign bit stays clear: a negative attribute value is an invalid
-    /// one.
-    ///
-    /// **Five of these are not bits.** The underline styles share the three
-    /// bits of [`UNDERLINE_MASK`](Self::UNDERLINE_MASK) and are an
-    /// enumeration inside a flag word: `UNDERDOUBLE` is `UNDERLINE |
-    /// UNDERCURL`, so [`has`](Self::has) answers *yes* for a style that is
-    /// not set. Ask with `masked(UNDERLINE_MASK) == …`, which is what every
-    /// site here does.
-    pub struct HlAttrFlags;
-
-    const INVERSE = 0x01;
-    const BOLD = 0x02;
-    const ITALIC = 0x04;
-    /// The three bits the underline styles share: at most one style at a
-    /// time.
-    const UNDERLINE_MASK = 0x38;
-    const UNDERLINE = 0x08;
-    const UNDERCURL = 0x10;
-    const UNDERDOUBLE = 0x18;
-    const UNDERDOTTED = 0x20;
-    const UNDERDASHED = 0x28;
-    const STANDOUT = 0x40;
-    const STRIKETHROUGH = 0x80;
-    const ALTFONT = 0x100;
-    const DIM = 0x200;
-    const NOCOMBINE = 0x400;
-    const BG_INDEXED = 0x800;
-    const FG_INDEXED = 0x1000;
-    const DEFAULT = 0x2000;
-    const GLOBAL = 0x4000;
-    const BLINK = 0x8000;
-    /// The SGR attribute, unrelated to `SynFlags::CONCEAL`.
-    const CONCEALED = 0x1_0000;
-    const OVERLINE = 0x2_0000;
-}
-
 // The `HLF_*` builtin-group indices this family names. The full list lives
 // with `HLF_NAMES`; these are the ones the code here singles out.
 
@@ -126,21 +87,6 @@ pub(crate) const HL_COMBINE: HlKind = 4;
 pub(crate) const HL_BLEND: HlKind = 5;
 pub(crate) const HL_BLEND_THROUGH: HlKind = 6;
 pub(crate) const HL_INVALID: HlKind = 7;
-
-/// An attribute set with nothing set. -1 is "unset" for an RGB colour and 0
-/// for a cterm one, which is why the two halves do not look alike.
-pub const HLATTRS_INIT: HlAttrs = HlAttrs {
-    rgb_ae_attr: HlAttrFlags::NONE,
-    cterm_ae_attr: HlAttrFlags::NONE,
-    rgb_fg_color: -1,
-    rgb_bg_color: -1,
-    rgb_sp_color: -1,
-    cterm_fg_color: 0,
-    cterm_bg_color: 0,
-    hl_blend: -1,
-    url: -1,
-    font: -1,
-};
 
 /// How many entries the table may hold before it is thrown away and rebuilt:
 /// an id has to fit a `ScreenAttr`.
@@ -274,7 +220,7 @@ impl NameTable {
 pub fn highlight_init() {
     ATTRS.with_mut(|attrs| {
         attrs.put(&HlEntry {
-            attr: HLATTRS_INIT,
+            attr: HlAttrs::NONE,
             kind: HL_INVALID,
             id1: 0,
             id2: 0,
@@ -416,7 +362,7 @@ pub fn hl_apply_winblend(winbl: c_int, attr: c_int) -> c_int {
 
 /// The id for plain `HlAttrFlags::UNDERLINE`, which is what a URL is drawn with.
 pub fn hl_get_underline() -> c_int {
-    let mut attrs = HLATTRS_INIT;
+    let mut attrs = HlAttrs::NONE;
     attrs.cterm_ae_attr = HlAttrFlags::UNDERLINE;
     attrs.rgb_ae_attr = HlAttrFlags::UNDERLINE;
     let entry = HlEntry {
@@ -434,7 +380,7 @@ pub fn hl_get_underline() -> c_int {
 /// string and one attribute entry.
 ///
 pub fn hl_add_url(attr: c_int, url: &CStr) -> c_int {
-    let mut attrs = HLATTRS_INIT;
+    let mut attrs = HlAttrs::NONE;
     attrs.url = URLS.with_mut(|urls| urls.intern(url)).cast_signed();
     let entry = HlEntry {
         attr: attrs,
@@ -629,7 +575,7 @@ pub fn syn_attr2entry(attr: c_int) -> HlAttrs {
     ATTRS.with(|attrs| {
         attrs
             .live(attr)
-            .map_or(HLATTRS_INIT, |entry| entry.attr.clone())
+            .map_or(HlAttrs::NONE, |entry| entry.attr.clone())
     })
 }
 
@@ -724,20 +670,6 @@ pub struct ColorKey {
     pub syn_id: ::core::ffi::c_int,
 }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct HlAttrs {
-    pub rgb_ae_attr: HlAttrFlags,
-    pub cterm_ae_attr: HlAttrFlags,
-    pub rgb_fg_color: RgbValue,
-    pub rgb_bg_color: RgbValue,
-    pub rgb_sp_color: RgbValue,
-    pub cterm_fg_color: int16_t,
-    pub cterm_bg_color: int16_t,
-    pub hl_blend: int32_t,
-    pub url: int32_t,
-    /// Index into the font table, -1 for none.
-    pub font: int32_t,
-}
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct HlEntry {
     pub attr: HlAttrs,
     pub kind: HlKind,
@@ -745,7 +677,6 @@ pub struct HlEntry {
     pub id2: ::core::ffi::c_int,
 }
 pub type HlKind = ::core::ffi::c_uint;
-pub type RgbValue = int32_t;
 pub type Hlf = ::core::ffi::c_int;
 
 #[cfg(test)]
@@ -756,7 +687,7 @@ mod tests {
     fn the_table_deduplicates_and_numbers_from_zero() {
         let mut table = AttrTable::new();
         let entry = |id1| HlEntry {
-            attr: HLATTRS_INIT,
+            attr: HlAttrs::NONE,
             kind: HL_SYNTAX,
             id1,
             id2: 0,

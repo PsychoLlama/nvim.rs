@@ -16,6 +16,8 @@ include = ["**/*.rs", "Cargo.toml"]
 name = "regexp"
 
 [dependencies]
+# `flag_set!`, which the families of switches are declared with.
+nvim-flags = { path = "../flags" }
 # Line numbers and columns, which a match's positions are made of.
 nvim-pos = { path = "../pos" }
 # The lenient UTF-8 codec, grapheme clusters, case folding and the keyword

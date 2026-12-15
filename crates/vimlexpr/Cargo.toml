@@ -15,6 +15,8 @@ include = ["**/*.rs", "Cargo.toml"]
 name = "vimlexpr"
 
 [dependencies]
+# `flag_set!`, which the families of switches are declared with.
+nvim-flags = { path = "../flags" }
 # Whole characters (composing marks included) and the lenient UTF-8 encoder,
 # for the character an unknown escape or an unidentified byte takes.
 nvim-unicode = { path = "../unicode" }

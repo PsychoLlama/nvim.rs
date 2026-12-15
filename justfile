@@ -224,7 +224,7 @@ doc *args:
 # the two reaches.
 cargo-test: && cargo-unit
   cargo test --lib --quiet
-  cargo test --doc -p nvim-denseset -p nvim-cells -p nvim-memfile -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-pos -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-msgpack -p nvim-marktree -p nvim-errorformat -p nvim-fuzzy -p nvim-linematch -p nvim-uv -p nvim-luajit -p nvim-cjson -p nvim-multiqueue --quiet -p nvim-slot -p nvim-eventloop
+  cargo test --doc -p nvim-flags -p nvim-denseset -p nvim-cells -p nvim-memfile -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-pos -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-msgpack -p nvim-marktree -p nvim-errorformat -p nvim-fuzzy -p nvim-linematch -p nvim-uv -p nvim-luajit -p nvim-cjson -p nvim-multiqueue --quiet -p nvim-slot -p nvim-eventloop
   cargo test --test '*' -p nvim-apivalue -p nvim-vterm -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-marktree -p nvim-errorformat -p nvim-fuzzy -p nvim-linematch -p nvim-uv -p nvim-luajit -p nvim-cjson -p nvim-multiqueue -p nvim-eventloop --quiet
 
 # Run tests/unit (ports of former test/unit specs; they call the same exported

@@ -57,6 +57,7 @@ pub mod extmark;
 pub(crate) mod file_search;
 pub mod fileio;
 pub(crate) mod flags;
+pub(crate) use ::flags::flag_set;
 pub mod fold;
 pub mod fuzzy;
 pub mod global_cell;

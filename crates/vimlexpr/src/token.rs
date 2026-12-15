@@ -6,7 +6,7 @@ use crate::input::Position;
 use crate::number::Radix;
 use crate::syntax::{AssignOp, CaseStrategy, CompareOp, OptionScope, VarScope};
 
-crate::flags::flag_set! {
+flags::flag_set! {
     /// What the lexer should make of the few spellings that depend on
     /// where in an expression they stand. The parser sets these from its
     /// own state; a caller lexing on its own picks them once.

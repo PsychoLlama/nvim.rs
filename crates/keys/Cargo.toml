@@ -14,6 +14,8 @@ include = ["**/*.rs", "Cargo.toml"]
 name = "keys"
 
 [dependencies]
+# `flag_set!`, which the families of switches are declared with.
+nvim-flags = { path = "../flags" }
 # Codepoints as Vim's lenient UTF-8 decodes them, and the lengths of a
 # character and of its composing marks.
 nvim-unicode = { path = "../unicode" }

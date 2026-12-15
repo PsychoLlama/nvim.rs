@@ -83,7 +83,6 @@
 
 mod encoding;
 pub mod extra;
-mod flags;
 mod host;
 mod key;
 mod modifiers;
