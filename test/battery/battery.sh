@@ -220,6 +220,10 @@ SERIAL_TAIL=(
   # loaded child reordered (NonText 1 -> 31) with two batteries running.
   scrsweep
   msgsweep
+  # 'spellsuggest' stops searching after 5000 ms of wall clock; with
+  # twelve rows running a debug build's `double` search was cut short and
+  # ranked a different word's suggestions on each run.
+  spellsweep
 )
 run() { # name script [args...]
   local n=$1
