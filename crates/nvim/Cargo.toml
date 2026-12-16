@@ -102,6 +102,9 @@ nvim-memline = { path = "../memline" }
 # editor's state. A variable's value is the editor's (`shada::Value` for
 # `TypVal`), and so is the text of every error.
 nvim-shada = { path = "../shada" }
+# The other half of a bracket, a comment or an `#if`: `%` and friends, and
+# what C indenting asks of the text above a line.
+nvim-bracket = { path = "../bracket" }
 # Spell checking over its dictionaries: reading and making `.spl` files,
 # looking words up and suggesting corrections. `spell/`, `spellfile/` and
 # `spellsuggest/` are what the editor does with it.

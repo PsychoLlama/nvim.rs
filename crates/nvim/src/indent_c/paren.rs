@@ -51,7 +51,15 @@ pub(crate) fn find_start_brace() -> Option<Pos> {
     let cursor_save = Win::current().w_cursor();
     let mut trypos;
     loop {
-        trypos = findmatchlimit(None, Codepoint::byte(b'{'), FM_BLOCKSTOP | FM_SKIPCOMM, 0);
+        trypos = findmatchlimit(
+            None,
+            Target::Bracket(Codepoint::byte(b'{')),
+            &Limits {
+                stop_at_block: true,
+                skip_comments: true,
+                ..Limits::default()
+            },
+        );
         let Some(brace) = trypos else {
             break;
         };
@@ -94,7 +102,15 @@ pub(crate) fn find_match_char(c: u8, ind_maxparen: c_int) -> Option<Pos> {
 
     let found = loop {
         let limit = int64_t::from(ind_maxp_wk);
-        let found = findmatchlimit(None, Codepoint::from(c), FM_SKIPCOMM, limit);
+        let found = findmatchlimit(
+            None,
+            Target::Bracket(Codepoint::from(c)),
+            &Limits {
+                skip_comments: true,
+                max_lines: limit,
+                ..Limits::default()
+            },
+        );
         let Some(trypos) = found else {
             break None;
         };

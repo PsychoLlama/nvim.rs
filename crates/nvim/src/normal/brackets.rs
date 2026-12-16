@@ -8,12 +8,12 @@ use crate::mark::{MARK_BEGIN_LINE, MARK_CONTEXT};
 use crate::mbyte::Codepoint;
 use crate::normal::defs::{CmdArg, MotionType};
 use crate::search::{ACTION_GOTO, ACTION_SHOW, ACTION_SHOW_ALL, FIND_ANY, FIND_DEFINE};
-use crate::search::{FM_BACKWARD, FM_FORWARD};
 use crate::spell::{SMT_BAD, SMT_RARE};
 use crate::strings::has_char;
 use crate::strings::has_key;
 use crate::types::{BOOL_VAR_TRUE, ColNr, Key, LineNr, Pos, TypVal};
 use crate::winlayer::{Buf, Win};
+use ::bracket::{Limits, Target};
 
 use crate::cursor::{dec_cursor, gchar_cursor, inc_cursor};
 use crate::diff::diff_move_to;
@@ -46,13 +46,16 @@ fn direction(cmd_arg: &mut CmdArg) -> c_int {
     }
 }
 
-/// The same choice spelled in `findmatchlimit`'s own flags, which are not the
-/// `Direction` constants.
-fn match_direction(cmd_arg: &mut CmdArg) -> c_int {
-    if cmd_arg.cmdchar.is('[') {
-        FM_BACKWARD
+/// The same choice, for [`findmatchlimit`].
+fn match_limits(cmd_arg: &mut CmdArg) -> Limits {
+    let direction = if cmd_arg.cmdchar.is('[') {
+        ::bracket::Direction::Backward
     } else {
-        FM_FORWARD
+        ::bracket::Direction::Forward
+    };
+    Limits {
+        direction: Some(direction),
+        ..Limits::default()
     }
 }
 
@@ -79,7 +82,7 @@ fn nv_bracket_block(cmd_arg: &mut CmdArg, nchar: Codepoint, old_pos: Pos) {
     };
     let mut pos: Option<Pos> = None;
 
-    // `[*` and `]*` are spelled `[/` and `]/` to findmatchlimit.
+    // `[*` and `]*` are `[/` and `]/` from here on.
     let nchar = if nchar == b'*' {
         cmd_arg.nchar = Key::ascii(b'/');
         Codepoint::from(b'/')
@@ -96,14 +99,19 @@ fn nv_bracket_block(cmd_arg: &mut CmdArg, nchar: Codepoint, old_pos: Pos) {
     } else {
         nchar
     };
+    let target = match u8::try_from(findc) {
+        // For `[*` any comment will do.
+        Ok(b'/') => Target::Comment { past_others: true },
+        Ok(b'#') => Target::Directive,
+        _ => Target::Bracket(findc),
+    };
     let mut n = if method { 9999 } else { cmd_arg.count1 };
 
     while n > 0 {
         pos = findmatchlimit(
             Some(&mut *cmd_arg.op().edit()),
-            findc,
-            match_direction(cmd_arg),
-            0,
+            target,
+            &match_limits(cmd_arg),
         );
         let Some(found) = pos else {
             if new_pos.lnum == LineNr::ZERO {
@@ -170,9 +178,8 @@ fn nv_bracket_block(cmd_arg: &mut CmdArg, nchar: Codepoint, old_pos: Pos) {
                     // opens or closes.
                     pos = findmatchlimit(
                         Some(&mut *cmd_arg.op().edit()),
-                        findc,
-                        match_direction(cmd_arg),
-                        0,
+                        target,
+                        &match_limits(cmd_arg),
                     );
                     match pos {
                         None => n = 0,

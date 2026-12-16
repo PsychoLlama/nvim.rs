@@ -24,7 +24,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::mbyte::Codepoint;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
 
@@ -43,7 +42,15 @@ pub(crate) fn ind_find_start_comment() -> Option<Pos> {
 pub fn find_start_comment(ind_maxcomment: c_int) -> Option<Pos> {
     let mut cur_maxcomment = int64_t::from(ind_maxcomment);
     loop {
-        let pos = findmatchlimit(None, Codepoint::byte(b'*'), FM_BACKWARD, cur_maxcomment)?;
+        let pos = findmatchlimit(
+            None,
+            Target::Comment { past_others: false },
+            &Limits {
+                direction: Some(Direction::Backward),
+                max_lines: cur_maxcomment,
+                ..Limits::default()
+            },
+        )?;
         // `findmatchlimit` found `pos` in the current buffer, so the cache
         // answers with the line it sits on.
         if !is_pos_in_string(&Lines::current().line(pos.lnum), pos.col) {
@@ -62,9 +69,12 @@ pub(crate) fn find_start_rawstring(ind_maxcomment: c_int) -> Option<Pos> {
     loop {
         let pos = findmatchlimit(
             None,
-            Codepoint::byte(b'R'),
-            FM_BACKWARD,
-            int64_t::from(cur_maxcomment),
+            Target::RawString,
+            &Limits {
+                direction: Some(Direction::Backward),
+                max_lines: int64_t::from(cur_maxcomment),
+                ..Limits::default()
+            },
         )?;
         // `findmatchlimit` found `pos` in the current buffer, so the cache
         // answers with the line it sits on.
@@ -102,99 +112,6 @@ pub(crate) fn ind_find_start_comment_or_raw_string(is_raw: Option<&mut LineNr>) 
         return rs_pos;
     }
     comment_pos
-}
-
-/// Step over the run of `"string"`s and `'c'` constants starting at
-/// `line[at]`, answering the offset upstream's pointer walk ends on.
-///
-/// Strings concatenate (`"date""time"`), which is why this is a loop, and the
-/// walk deliberately ends one byte *past* the closing quote -- upstream's
-/// `for (;; p++)` runs its increment on every `continue`.  Ending on the
-/// terminator steps back one, so the answer is always a byte of the line.
-///
-/// `at` at the end of the line therefore answers the byte *before* it.  That
-/// is upstream's own arithmetic; [`find_last_paren`] used to reach it after
-/// a trailing comment and count that comment's last byte (vim 9.2.0610 stops
-/// it first).  Nothing calls this on an empty line, where the answer would
-/// have to be negative.
-pub(crate) fn string_end_at(line: &[u8], at: usize) -> usize {
-    let mut p = at;
-    loop {
-        if byte_at(line, p) == b'\'' {
-            // 'c', '\n' or '\000'.
-            if byte_at(line, p + 1) == 0 {
-                break; // ' at end of line
-            }
-            let mut i = 2;
-            if byte_at(line, p + 1) == b'\\' && byte_at(line, p + 2) != 0 {
-                i += 1;
-                while byte_at(line, p + i - 1).is_ascii_digit() {
-                    i += 1;
-                }
-            }
-            // Check for the trailing '.
-            if byte_at(line, p + i - 1) == 0 || byte_at(line, p + i) != b'\'' {
-                break;
-            }
-            p += i;
-        } else if byte_at(line, p) == b'"' {
-            p += 1;
-            while byte_at(line, p) != 0 {
-                if byte_at(line, p) == b'\\' && byte_at(line, p + 1) != 0 {
-                    p += 1;
-                } else if byte_at(line, p) == b'"' {
-                    break; // end of string
-                }
-                p += 1;
-            }
-            if byte_at(line, p) != b'"' {
-                break;
-            }
-        } else if byte_at(line, p) == b'R' && byte_at(line, p + 1) == b'"' {
-            // Raw string: R"[delim](...)[delim]"
-            let delim = p + 2;
-            let Some(delim_len) = line
-                .get(delim..)
-                .and_then(|t| t.iter().position(|&b| b == b'('))
-            else {
-                break;
-            };
-            p += 3;
-            while byte_at(line, p) != 0 {
-                if byte_at(line, p) == b')'
-                    && line[p + 1..].starts_with(&line[delim..delim + delim_len])
-                    && byte_at(line, p + delim_len + 1) == b'"'
-                {
-                    p += delim_len + 1;
-                    break;
-                }
-                p += 1;
-            }
-            if byte_at(line, p) != b'"' {
-                break;
-            }
-        } else {
-            break; // no string found
-        }
-        p += 1;
-    }
-    // Back up off the terminator, as upstream does.
-    if byte_at(line, p) == 0 {
-        p.saturating_sub(1)
-    } else {
-        p
-    }
-}
-
-/// Whether `line[col]` is inside a C string.
-pub fn is_pos_in_string(line: &[u8], col: ColNr) -> bool {
-    let mut p = 0usize;
-    while p < line.len() && ColNr::try_from(p).unwrap_or(ColNr::MAX) < col {
-        // `p < line.len()` is upstream's `*p`, so the walk below cannot be
-        // the "back up off the terminator" case and `p` strictly grows.
-        p = string_end_at(line, p) + 1;
-    }
-    ColNr::try_from(p).unwrap_or(ColNr::MAX) > col
 }
 
 /// Whether 'cinoptions' `#N` is on, i.e. a `#` starts a comment.
@@ -308,71 +225,8 @@ pub(crate) fn starts_line_comment(line: &[u8], at: usize) -> bool {
 mod tests {
     use super::*;
 
-    fn skip(s: &str) -> isize {
-        // The offset form never answers a negative, so the empty case --
-        // upstream's "back up onto the byte before the argument" -- is read
-        // off the saturating answer instead.
-        if s.is_empty() {
-            return -1;
-        }
-        string_end_at(s.as_bytes(), 0).cast_signed()
-    }
-
     fn skip_comment(s: &[u8], hash_comment: bool) -> usize {
         code_from(s, 0, hash_comment)
-    }
-
-    #[test]
-    fn skip_string_stops_past_a_closing_quote() {
-        // Upstream's loop increment runs on every continue, so the walk ends
-        // one byte past the string -- unless that byte is the terminator, in
-        // which case it steps back onto the quote.
-        assert_eq!(skip("\"abc\" x"), 5);
-        assert_eq!(skip("\"abc\""), 4);
-        assert_eq!(skip("plain"), 0);
-        // The empty tail: upstream steps off the NUL onto the byte *before*
-        // the argument.
-        assert_eq!(skip(""), -1);
-        // From the middle of a line, the answer is an offset into the whole
-        // of it: the walk is the same one, only its origin moves.
-        assert_eq!(string_end_at(b"x = \"abc\" y", 4), 9);
-        // At the end of a line, upstream steps back onto the last byte.
-        assert_eq!(string_end_at(b"code", 4), 3);
-    }
-
-    #[test]
-    fn skip_string_concatenates() {
-        assert_eq!(skip("\"date\"\"time\"!"), 12);
-    }
-
-    #[test]
-    fn skip_string_takes_escapes_and_char_constants() {
-        assert_eq!(skip("\"a\\\"b\" "), 6);
-        assert_eq!(skip("'c' "), 3);
-        assert_eq!(skip("'\\n' "), 4);
-        // An *octal* escape is not recognised: upstream's digit scan opens
-        // at `i = 3` and then adds one per digit, so it looks for the
-        // closing quote one byte past where it is (O-B15-18).  Reproduced.
-        assert_eq!(skip("'\\0' "), 0);
-        assert_eq!(skip("'\\000' "), 0);
-        // No digit count works: the closing quote of `'\\<k digits>'` is at
-        // `2 + k` and the scan always looks at `3 + k`.  A non-digit escape
-        // is fine, which is what localises the defect to the digit loop.
-        assert_eq!(skip("'\\0000' "), 0);
-        assert_eq!(skip("'\\\\' "), 4);
-        // An unterminated char constant is not one.
-        assert_eq!(skip("'abc"), 0);
-        assert_eq!(skip("'"), 0);
-    }
-
-    #[test]
-    fn skip_string_takes_raw_strings() {
-        assert_eq!(skip("R\"d(x)d\" "), 8);
-        assert_eq!(skip("R\"(x)\" "), 6);
-        // No `(` after the delimiter: not a raw string at all.
-        assert_eq!(skip("R\"nope"), 0);
-        // The closing delimiter never arrives.
-        assert_eq!(skip("R\"d(xxx"), 6);
     }
 
     #[test]

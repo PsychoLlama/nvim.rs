@@ -35,11 +35,11 @@ use crate::memline::Lines;
 use crate::option::vars::p_paste;
 use crate::os::libc::int64_t;
 use crate::pos::{MAXLNUM, lt};
-use crate::search::{FM_BACKWARD, FM_BLOCKSTOP, FM_SKIPCOMM};
 use crate::search::{check_linecomment, findmatchlimit, linewhite};
 use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
 use crate::types::{ColNr, LPos, LineNr, Pos, TypVal, VarNumber};
+use ::bracket::{Direction, Limits, Target};
 
 // The carve of the transpiled module; see each child's docs.
 mod cino;
@@ -74,6 +74,7 @@ pub use self::recog::*;
 // imported so the children keep reaching them through `use super::*`.
 pub(crate) use crate::cstr::byte_at;
 pub(crate) use crate::indent::line_vcol;
+pub(crate) use ::bracket::lexical::{is_pos_in_string, string_end_at};
 
 #[derive(Debug)]
 pub struct CppBaseclassCache {

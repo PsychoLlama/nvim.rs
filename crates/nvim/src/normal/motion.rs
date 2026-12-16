@@ -46,11 +46,12 @@ use crate::optionstr::OptStringRef as _;
 use crate::plines::{disp_vcol2vcol, linetabsize_disp, plines_win, vcol2disp_vcol, win_get_fill};
 use crate::pos::lt;
 use crate::quickfix::qf_view_result;
-use crate::search::{BACKWARD, FM_SKIPCOMM, FORWARD, check_linecomment, findmatchlimit, searchc};
+use crate::search::{BACKWARD, FORWARD, check_linecomment, findmatchlimit, searchc};
 use crate::state::mode::{INS_AT_EOL, RESTART_EDIT};
 use crate::state::virtual_active;
 use crate::textobject::{bck_word, end_word, findpar, findsent, fwd_word};
 use crate::types::{ColNr, Direction, LineNr};
+use ::bracket::{Limits, Target};
 use core::ffi::{c_int, c_uint};
 
 use crate::r#move::{
@@ -605,16 +606,16 @@ pub(crate) fn nv_percent(cmd_arg: &mut CmdArg) {
         // operator does, but not when "%" is in 'cpoptions' (Vi-compatible)
         // or the cursor sits in a line comment (so a match there can still
         // be found).
-        let mut flags = 0;
+        let mut limits = Limits::default();
         if !cpo_has(CpoFlag::MATCH) && buf_has_cstyle_comments() {
             let comment_col = check_linecomment(&Lines::current().line(win.cursor().lnum()));
             if comment_col.is_none_or(|comment| win.cursor().col().as_usize() < comment) {
-                flags = FM_SKIPCOMM;
+                limits.skip_comments = true;
             }
         }
         op.edit().motion_type = MotionType::CharWise;
         op.edit().use_reg_one = true;
-        let pos = findmatchlimit(Some(&mut *op.edit()), Codepoint::NUL, flags, 0);
+        let pos = findmatchlimit(Some(&mut *op.edit()), Target::Here, &limits);
         if let Some(pos) = pos {
             setpcmark();
             win.set_w_cursor(pos);

@@ -533,6 +533,12 @@ impl Pos {
         coladd: 0,
     };
 
+    /// Whether this comes strictly before `other` in the text.
+    #[inline]
+    pub fn is_before(self, other: Pos) -> bool {
+        (self.lnum, self.col, self.coladd) < (other.lnum, other.col, other.coladd)
+    }
+
     /// The same position moved to `col`, for the read-modify-write of a
     /// position held in a cell.
     #[inline]

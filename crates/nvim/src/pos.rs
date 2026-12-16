@@ -24,13 +24,7 @@ pub fn equalpos(a: Pos, b: Pos) -> bool {
 
 /// Whether `a` comes strictly before `b`.
 pub fn lt(a: Pos, b: Pos) -> bool {
-    if a.lnum != b.lnum {
-        a.lnum < b.lnum
-    } else if a.col != b.col {
-        a.col < b.col
-    } else {
-        a.coladd < b.coladd
-    }
+    a.is_before(b)
 }
 
 /// Whether `a` comes before `b`, or is the same place.

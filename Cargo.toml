@@ -4,6 +4,7 @@
 resolver = "3"
 members = [
   "crates/apivalue",
+  "crates/bracket",
   "crates/cells",
   "crates/cjson",
   "crates/denseset",

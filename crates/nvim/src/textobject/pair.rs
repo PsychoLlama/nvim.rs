@@ -29,8 +29,9 @@ use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_SEL, P_WS, p_ws};
 use crate::option::{SavedCpo, cpo_has};
 use crate::pos::{equalpos, lt, ltoreq};
-use crate::search::{BACKWARD, FM_FORWARD, FORWARD, findmatch, findmatchlimit};
+use crate::search::{BACKWARD, FORWARD, findmatch, findmatchlimit};
 use crate::types::{ColNr, Pos};
+use ::bracket::{Direction, Limits, Target};
 
 /// The `do_searchpair` pattern that matches any HTML start tag, used to find
 /// the one enclosing the cursor before its name is known.
@@ -116,7 +117,14 @@ pub(crate) fn current_block(
             break;
         }
         pos = if unbounded {
-            findmatchlimit(None, what, FM_FORWARD, 0)
+            findmatchlimit(
+                None,
+                Target::Bracket(what),
+                &Limits {
+                    direction: Some(Direction::Forward),
+                    ..Limits::default()
+                },
+            )
         } else {
             findmatch(None, what)
         };

@@ -10,9 +10,9 @@ const CLASS_WHITE: c_int = 0;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{CLASS_PUNCT, CLASS_WORD};
 use crate::ops::{Op, OpType};
-use crate::search::FM_FORWARD;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
+use ::bracket::{Direction, Limits, Target};
 
 use crate::ascii::ascii_iswhite;
 use crate::change::get_leader_len;
@@ -380,8 +380,13 @@ pub(crate) fn find_decl(word: &[u8], locally: bool, thisblock: bool, flags_arg: 
             // Refuse a match whose enclosing block closes before the
             // cursor: it is a different scope.
             let travel = int64_t::from(old_pos.lnum - Win::current().cursor().lnum() + 1);
-            let brace = c_int::from(b'}');
-            let close = findmatchlimit(None, Codepoint::new(brace), FM_FORWARD, travel);
+            let limits = Limits {
+                direction: Some(Direction::Forward),
+                max_lines: travel,
+                ..Limits::default()
+            };
+            let brace = Target::Bracket(Codepoint::byte(b'}'));
+            let close = findmatchlimit(None, brace, &limits);
             if let Some(close) = close
                 && close.lnum < old_pos.lnum
             {

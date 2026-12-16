@@ -124,10 +124,7 @@ impl Lines {
     #[inline(always)]
     #[track_caller]
     pub fn line(&mut self, lnum: LineNr) -> LineText<'_> {
-        match self.0.lend_line_if_cached(lnum, false) {
-            Some(text) => text,
-            None => line_by_walk(self.0, lnum),
-        }
+        self.0.lend(lnum)
     }
 
     /// Line `lnum`, writable in place.
@@ -199,6 +196,22 @@ impl Lines {
         drop(line);
         bytes.push(0);
         LineCopy(bytes)
+    }
+}
+
+impl Buf {
+    /// [`Lines::line`] for a reader the buffer handle itself is the text of.
+    ///
+    /// Nothing but the reader sees to it that a line is let go before the
+    /// next is asked for; one that is not panics when the cache has to move
+    /// on.
+    #[inline(always)]
+    #[track_caller]
+    pub(crate) fn lend<'a>(self, lnum: LineNr) -> LineText<'a> {
+        match self.lend_line_if_cached(lnum, false) {
+            Some(text) => text,
+            None => line_by_walk(self, lnum),
+        }
     }
 }
 
