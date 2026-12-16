@@ -604,15 +604,15 @@ pub fn buf_clear_file(buffer: Buf) {
     // Every caller has closed the memline already (`buf_freeall`), so there
     // is no memfile left to drop here.
     debug_assert!(
-        buffer.ml().ml_mfp.is_none(),
+        !buffer.ml().is_open(),
         "a buffer cleared with its memline open"
     );
-    buffer.ml().ml_mfp = None;
+    buffer.ml().close();
     // Upstream's `ml_flags = ML_EMPTY` also dropped the ownership of the
     // cached line, without freeing it; the memfile it pointed into is gone
     // either way.
     buffer.ml().forget_line();
-    buffer.ml().empty = true; // empty buffer
+    buffer.ml().set_empty(true);
 }
 
 /// Clear the current buffer's contents.
@@ -700,7 +700,7 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) -> bool {
 
     let count = buf.line_count();
     close_memline(buf); // close and delete the memline/memfile
-    buf.ml().ml_line_count = LineNr::ZERO; // no lines in buffer
+    buf.ml().set_line_count(LineNr::ZERO); // no lines in buffer
     mc_buf_clear(buf); // the cursor positions died with the text
 
     // Ensure marks are adjusted for cleared buffer in case buffer not on
@@ -736,7 +736,7 @@ fn announce_unload(buffer: Buf, flags: c_int) -> Option<Buf> {
     }
     detach_updates(buffer);
 
-    let loaded = buffer.ml().ml_mfp.is_some();
+    let loaded = buffer.ml().is_open();
     if loaded && fire_named(AutoEvent::BufUnload, buffer) && !bufref.valid() {
         // Autocommands deleted the buffer.
         return None;

@@ -245,7 +245,7 @@ pub(crate) fn undisplay_dollar() {
 /// contains `L`, which says the option should be honoured after all.
 pub(crate) fn get_nolist_virtcol() -> ColNr {
     let win = Win::current();
-    let unloaded = win.w_buffer().is_null() || win.buffer().ml().ml_mfp.is_none();
+    let unloaded = win.w_buffer().is_null() || !win.buffer().ml().is_open();
     if unloaded || win.cursor().lnum() > win.buffer().line_count() {
         return ColNr::ZERO;
     }

@@ -48,7 +48,7 @@ impl<R: Report> MemLine<R> {
     /// Block `id`'s bytes.
     #[inline]
     pub fn page(&self, id: BlockId) -> &[u8] {
-        self.ml_mfp.as_deref().expect("an open memline").page(id)
+        self.memfile.as_deref().expect("an open memline").page(id)
     }
 
     /// Block `id`'s bytes, writable.
@@ -73,7 +73,7 @@ impl<R: Report> MemLine<R> {
         if let Some(cached) = self.fetch_in_reach(lnum) {
             return cached;
         }
-        if lnum > self.ml_line_count {
+        if lnum > self.line_count {
             return self.fetch_past_the_end(lnum, host);
         }
         // Pretend line 0 is line 1.
@@ -91,7 +91,7 @@ impl<R: Report> MemLine<R> {
             return Some(Cached::Placeholder);
         }
 
-        if lnum > self.ml_line_count {
+        if lnum > self.line_count {
             return None;
         }
 
@@ -281,7 +281,7 @@ impl<R: Report> MemLine<R> {
         let mut bnum: BlockNr = 1; // start at the root of the tree
         let mut page_count: c_int = 1;
         let mut low: LineNr = LineNr::ONE;
-        let mut high: LineNr = self.ml_line_count;
+        let mut high: LineNr = self.line_count;
 
         if action == Action::Find {
             // The previous walk's stack usually still covers this line —
@@ -351,7 +351,7 @@ impl<R: Report> MemLine<R> {
 
             if idx >= count {
                 // Past the end: the tree disagrees with the line count.
-                let line_count = self.ml_line_count;
+                let line_count = self.line_count;
                 self.put(id, false);
                 host.fault(if lnum > line_count {
                     Fault::PastTheEnd(i64::from(lnum) - i64::from(line_count))
@@ -461,7 +461,7 @@ impl<R: Report> MemLine<R> {
     ///
     /// # Panics
     /// When the memline is closed.
-    pub fn plant(&mut self) -> Result<(), WrongBlock> {
+    pub(crate) fn plant(&mut self) -> Result<(), WrongBlock> {
         let memfile = self.memfile();
         // Block one: the root pointer block, pointing at the one data block.
         let id = new_pointer_block(memfile);
@@ -491,7 +491,7 @@ impl<R: Report> MemLine<R> {
         // The data block is not given back, as upstream's is not: it is
         // new, so dirty already, and stays in memory for the memline's life.
 
-        self.ml_line_count = LineNr::ONE;
+        self.line_count = LineNr::ONE;
         self.empty = true;
         Ok(())
     }

@@ -99,7 +99,7 @@ pub(crate) fn splice(
     // -- an edge case.
     //
     // TODO(vigoux): maybe there is a better way of testing that?
-    if offset < 0 && !buffer.ml().ml_chunks.is_built() {
+    if offset < 0 && !buffer.ml().has_offsets() {
         offset = 0;
     }
     let start = Extent {

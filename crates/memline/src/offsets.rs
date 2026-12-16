@@ -51,17 +51,17 @@ impl<R: Report> MemLine<R> {
         update: ChunkUpdate,
         host: &mut impl Host,
     ) {
-        if self.ml_chunks.is_off() || len_arg == 0 {
+        if self.chunks.is_off() || len_arg == 0 {
             return;
         }
-        if !self.ml_chunks.is_built() {
-            self.ml_chunks.build();
+        if !self.chunks.is_built() {
+            self.chunks.build();
         }
 
-        if update == ChunkUpdate::Resized && self.ml_line_count == LineNr::ONE {
+        if update == ChunkUpdate::Resized && self.line_count == LineNr::ONE {
             // First line in an empty memline, from a flush: reset.
             let textlen = self.cached_len();
-            self.ml_chunks.reset_to_one(textlen.get());
+            self.chunks.reset_to_one(textlen.get());
             return;
         }
 
@@ -73,7 +73,7 @@ impl<R: Report> MemLine<R> {
             .filter(|cursor| update == ChunkUpdate::Added && line == cursor.line + 1)
             .map(|cursor| (cursor.chunk_start, cursor.chunk));
         let (mut curline, mut curix) = resumed.unwrap_or((LineNr::ONE, 0));
-        let chunks = &self.ml_chunks;
+        let chunks = &self.chunks;
         if resumed.is_none() {
             while curix + 1 < chunks.len() && line >= curline + chunks.lines(curix) {
                 curline += chunks.lines(curix);
@@ -90,7 +90,7 @@ impl<R: Report> MemLine<R> {
         } else {
             len_arg
         };
-        self.ml_chunks.add_size(curix, len);
+        self.chunks.add_size(curix, len);
 
         match update {
             ChunkUpdate::Added => {
@@ -100,7 +100,7 @@ impl<R: Report> MemLine<R> {
             }
             ChunkUpdate::Deleted => {
                 self.chunk_cursor = None; // force a recalc
-                self.ml_chunks.delete_line(curix, MLCS_MINL);
+                self.chunks.delete_line(curix, MLCS_MINL);
                 return;
             }
             ChunkUpdate::Resized => {}
@@ -126,26 +126,26 @@ impl<R: Report> MemLine<R> {
         curix: usize,
         host: &mut impl Host,
     ) -> bool {
-        self.ml_chunks.add_lines(curix, 1);
+        self.chunks.add_lines(curix, 1);
 
-        if self.ml_chunks.lines(curix) >= MLCS_MAXL {
+        if self.chunks.lines(curix) >= MLCS_MAXL {
             return self.chunk_split(curix, curline, host);
         }
 
-        if self.ml_chunks.lines(curix) >= MLCS_MINL
-            && curix + 1 == self.ml_chunks.len()
-            && self.ml_line_count - line <= 1
+        if self.chunks.lines(curix) >= MLCS_MINL
+            && curix + 1 == self.chunks.len()
+            && self.line_count - line <= 1
         {
             // This is the last chunk and starting another one after it is
             // cheap right now, so do it and save the walk later on.
-            self.ml_chunks.push_empty();
-            if line != self.ml_line_count {
+            self.chunks.push_empty();
+            if line != self.line_count {
                 // The line is just before the last one, so move the last
                 // line's size over. This is the common case while loading a
                 // file.
-                let last = self.ml_line_count;
+                let last = self.line_count;
                 let Some(id) = self.find_line(last, Action::Find, host) else {
-                    self.ml_chunks.switch_off();
+                    self.chunks.switch_off();
                     return false;
                 };
                 let data = DataBlock(self.page(id));
@@ -156,7 +156,7 @@ impl<R: Report> MemLine<R> {
                         usize::try_from(data.line_count() - 2).expect("two lines or more");
                     data.line_start(last_but_one).cast_signed() - data.txt_start().cast_signed()
                 };
-                let chunks = &mut self.ml_chunks;
+                let chunks = &mut self.chunks;
                 chunks.set(curix + 1, 1, rest);
                 chunks.add_size(curix, -rest);
                 chunks.add_lines(curix, -1);
@@ -176,15 +176,15 @@ impl<R: Report> MemLine<R> {
     /// # Panics
     /// When the chunk index has no chunk `curix`.
     fn chunk_split(&mut self, curix: usize, curline_arg: LineNr, host: &mut impl Host) -> bool {
-        self.ml_chunks.split_at(curix);
+        self.chunks.split_at(curix);
 
         // Total size of the first MLCS_MINL lines of the chunk.
         let mut curline = curline_arg;
         let mut size = 0;
         let mut linecnt = 0;
-        while curline < self.ml_line_count && linecnt < MLCS_MINL {
+        while curline < self.line_count && linecnt < MLCS_MINL {
             let Some(id) = self.find_line(curline, Action::Find, host) else {
-                self.ml_chunks.switch_off();
+                self.chunks.switch_off();
                 return false;
             };
             let count = self.locked_high() - self.locked_low() + 1;
@@ -211,9 +211,9 @@ impl<R: Report> MemLine<R> {
                     .cast_signed();
         }
 
-        self.ml_chunks.add_lines(curix + 1, -linecnt);
-        self.ml_chunks.add_size(curix + 1, -size);
-        self.ml_chunks.set(curix, linecnt, size);
+        self.chunks.add_lines(curix + 1, -linecnt);
+        self.chunks.add_size(curix + 1, -size);
+        self.chunks.set(curix, linecnt, size);
         self.chunk_cursor = None; // force a recalc
         false
     }
@@ -251,7 +251,7 @@ impl<R: Report> MemLine<R> {
         let ffdos = Wide::from(breaks.crlf);
         let mut extra: i32 = 0;
 
-        if self.ml_chunks.is_off() || !self.ml_chunks.is_built() || lnum < LineNr::ZERO {
+        if self.chunks.is_off() || !self.chunks.is_built() || lnum < LineNr::ZERO {
             // The memline is empty. If it is open at all it still behaves as
             // though it held one empty line.
             if breaks.plain && self.is_open() && (lnum == LineNr::ONE || lnum == LineNr::new(2)) {
@@ -268,7 +268,7 @@ impl<R: Report> MemLine<R> {
 
         // Skip whole chunks, up to but not including the one the answer is
         // in. The last chunk is special: it never qualifies.
-        let chunks = &self.ml_chunks;
+        let chunks = &self.chunks;
         let lines_in = |at: usize| Wide::from(chunks.lines(at));
         let size_of_chunk = |at: usize| Wide::from(chunks.size(at));
         let mut curline: LineNr = LineNr::ONE;
@@ -289,7 +289,7 @@ impl<R: Report> MemLine<R> {
         // Then walk the data blocks of that chunk line by line. A find
         // changes no line count, so the bound is read once; each block is
         // read through one borrow of the memline, taken after the find.
-        let line_count = self.ml_line_count;
+        let line_count = self.line_count;
         while lnum != LineNr::ZERO && curline < lnum || offset != 0 && size < offset {
             // The bounds test has to come first: ml_find_line complains about
             // a line past the end.
@@ -360,7 +360,7 @@ impl<R: Report> MemLine<R> {
                 size += Wide::from(lnum - 1);
             }
             // Do not count a line break the last line does not have.
-            if breaks.last_missing && lnum > self.ml_line_count {
+            if breaks.last_missing && lnum > self.line_count {
                 size -= ffdos + 1;
             }
         }

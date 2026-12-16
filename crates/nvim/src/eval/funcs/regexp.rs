@@ -358,7 +358,7 @@ pub fn f_matchbufline(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData)
         }
         return;
     };
-    if buf.ml().ml_mfp.is_none() {
+    if !buf.ml().is_open() {
         emsg(gettext(E_BUFFER_IS_NOT_LOADED));
         return;
     }

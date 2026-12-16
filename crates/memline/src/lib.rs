@@ -139,7 +139,7 @@ mod tests {
         let zero = memfile.new_block(false, 1);
         assert_eq!(memfile.block_nr(zero), 0);
         memfile.put(zero, true, false);
-        ml.ml_mfp = Some(memfile);
+        ml.memfile = Some(memfile);
         ml.plant().expect("blocks one and two");
         ml
     }
@@ -156,7 +156,7 @@ mod tests {
 
     /// The memline holds exactly `model`, line for line and byte for byte.
     fn assert_matches(ml: &mut MemLine, model: &[Vec<u8>], host: &mut Notes) {
-        assert_eq!(ml.ml_line_count, lnum(model.len()));
+        assert_eq!(ml.line_count, lnum(model.len()));
         let mut offset = 0;
         for (at, want) in model.iter().enumerate() {
             assert_eq!(&read(ml, at + 1, host), want, "line {}", at + 1);

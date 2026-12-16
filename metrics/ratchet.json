@@ -121,7 +121,7 @@
     "crates/memline/src/blocks.rs": {"pub_items": 34},
     "crates/memline/src/lib.rs": {"pub_items": 9},
     "crates/memline/src/offsets.rs": {"pub_items": 1},
-    "crates/memline/src/state.rs": {"pub_items": 7},
+    "crates/memline/src/state.rs": {"pub_items": 3},
     "crates/memline/src/tree.rs": {"pub_items": 5},
     "crates/msgpack/src/claim.rs": {"pub_items": 3},
     "crates/msgpack/src/lib.rs": {"pub_items": 5},

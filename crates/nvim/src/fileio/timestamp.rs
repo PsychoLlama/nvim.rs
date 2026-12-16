@@ -363,7 +363,7 @@ pub(crate) fn buf_check_timestamp(buffer: Buf) -> TimestampCheck {
     // being called recursively: ignore this buffer.
     if buffer.terminal().is_some()
         || buffer.read().name.full().is_none()
-        || buffer.ml().ml_mfp.is_none()
+        || !buffer.ml().is_open()
         || !buf_is_normal(Some(buffer))
         || buffer.b_saving()
         || BUSY.get()

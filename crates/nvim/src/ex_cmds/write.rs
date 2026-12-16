@@ -313,7 +313,7 @@ pub fn do_write(args: &mut ExArg) -> Result<(), Failed> {
         // Overwriting a file that is loaded in another buffer is not a good
         // idea.
         if let Some(alt_buf) = alt_buf
-            && alt_buf.ml().ml_mfp.is_some()
+            && alt_buf.ml().is_open()
         {
             emsg(gettext(E_BUFLOADED));
             return Err(Failed);

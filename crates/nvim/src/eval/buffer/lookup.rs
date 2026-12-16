@@ -72,7 +72,7 @@ pub fn f_bufload(args: &[TypVal], _unused: &mut TypVal, _fptr: EvalFuncData) {
 
 /// `bufloaded({buf})`.
 pub fn f_bufloaded(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let loaded = find_buffer(&args[0]).is_some_and(|b| b.ml().ml_mfp.is_some());
+    let loaded = find_buffer(&args[0]).is_some_and(|b| b.ml().is_open());
     result.write_number(VarNumber::from(loaded));
 }
 

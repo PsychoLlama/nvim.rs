@@ -481,7 +481,7 @@ impl Buf {
     /// Refuse a write that cannot work at all: no memline yet, the sandbox,
     /// or a name too long to handle. Said here.
     fn check_can_write(self, fname: &CStr) -> Result<(), Failed> {
-        if self.ml().ml_mfp.is_none() {
+        if !self.ml().is_open() {
             // Can happen during startup, from a stray "w" in the vimrc.
             emsg(gettext(E_EMPTY_BUFFER));
             return Err(Failed);

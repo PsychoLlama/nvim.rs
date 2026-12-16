@@ -153,7 +153,7 @@ impl Buf {
     ) -> PreWrite {
         let old_line_count = self.line_count();
         let msg_save = MSG_SCROLL.get();
-        let empty_memline = self.ml().ml_mfp.is_none();
+        let empty_memline = !self.ml().is_open();
 
         // Which of the three names are the buffer's own, and so have to be
         // re-read if the autocommands rename it.
@@ -235,7 +235,7 @@ impl Buf {
         // In three situations the file is not written here: the buffer is
         // gone, script processing was aborted, or one of the "Cmd"
         // autocommands already did it.
-        let unloaded = |b: &Buf| b.ml().ml_mfp.is_none() && !empty_memline;
+        let unloaded = |b: &Buf| !b.ml().is_open() && !empty_memline;
         if live.is_none_or(|b| unloaded(&b)) || did_cmd || nofile_err || aborting() {
             if let Some(b) = live.filter(|_| cmdmod_has(CmdModFlags::LOCKMARKS)) {
                 b.set_b_op_start(orig.start);

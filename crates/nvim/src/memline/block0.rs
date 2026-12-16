@@ -80,8 +80,7 @@ pub(crate) fn ml_check_b0_strings<P: AsRef<[u8]>>(b0: &ZeroBlock<P>) -> bool {
 pub(crate) fn ml_upd_block0(buffer: Buf, what: UpdBlock0) {
     let Some(id) = buffer
         .ml()
-        .ml_mfp
-        .as_deref_mut()
+        .try_memfile_mut()
         .and_then(|memfile| memfile.get(0, 1))
     else {
         return;
@@ -179,8 +178,7 @@ pub(crate) fn set_b0_fname(buffer: Buf, id: BlockId) {
 pub(crate) fn set_b0_dir_flag(buffer: Buf, id: BlockId) {
     let swap_name = buffer
         .ml()
-        .ml_mfp
-        .as_ref()
+        .try_memfile()
         .and_then(|memfile| memfile.fname())
         .map(CStr::to_owned);
     let same = match (swap_name, buffer.read().name.full()) {
@@ -503,8 +501,7 @@ pub fn ml_setflags(buffer: Buf) {
     // worth a read for.
     let Some(id) = buffer
         .ml()
-        .ml_mfp
-        .as_ref()
+        .try_memfile()
         .and_then(|memfile| memfile.find(0))
     else {
         return;

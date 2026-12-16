@@ -292,7 +292,7 @@ impl Buf {
         // (which reaches no memline: `Buffer::b_ml` is private).
         let walk =
             unsafe { slot::lend_part_at(self.ptr, self.stamp.generation(), self.ml_place()) };
-        if walk.ml_mfp.as_deref().is_some_and(MemFile::has_lent_text) {
+        if walk.try_memfile().is_some_and(MemFile::has_lent_text) {
             line_lent_out();
         }
         walk
@@ -306,7 +306,7 @@ impl Buf {
         // SAFETY: as `ml`.
         let walk =
             unsafe { slot::try_lend_part_at(self.ptr, self.stamp.generation(), self.ml_place()) }?;
-        (!walk.ml_mfp.as_deref().is_some_and(MemFile::has_lent_text)).then_some(walk)
+        (!walk.try_memfile().is_some_and(MemFile::has_lent_text)).then_some(walk)
     }
 
     /// [`Buf::ml`] for the emergency exits' abandon, after the slot loans
@@ -377,12 +377,12 @@ impl Buf {
         unsafe { self.ml_unlent() }.is_open()
     }
 
-    /// The buffer's line count: `b_ml.ml_line_count`.
+    /// The buffer's line count.
     #[inline(always)]
     #[track_caller]
     pub fn line_count(self) -> LineNr {
         // SAFETY: one read.
-        unsafe { self.ml_unlent() }.ml_line_count
+        unsafe { self.ml_unlent() }.line_count()
     }
 
     /// Store the line count in place.
@@ -391,7 +391,7 @@ impl Buf {
     pub(crate) fn set_line_count(self, count: LineNr) {
         // SAFETY: one write.
         let ml = unsafe { self.ml_unlent_mut() };
-        ml.ml_line_count = count;
+        ml.set_line_count(count);
     }
 
     /// The memline's flags: `b_ml.ml_flags`.
@@ -399,7 +399,7 @@ impl Buf {
     #[track_caller]
     pub(crate) fn ml_flags(self) -> MlFlags {
         // SAFETY: one read.
-        if unsafe { self.ml_unlent() }.empty {
+        if unsafe { self.ml_unlent() }.is_empty() {
             MlFlags::EMPTY
         } else {
             MlFlags::NONE
@@ -412,7 +412,7 @@ impl Buf {
     pub(crate) fn set_ml_flags(self, flags: MlFlags) {
         // SAFETY: one write.
         let ml = unsafe { self.ml_unlent_mut() };
-        ml.empty = flags.has(MlFlags::EMPTY);
+        ml.set_empty(flags.has(MlFlags::EMPTY));
     }
 
     /// The cached line, lent out of the walk that just filled the cache
@@ -434,7 +434,7 @@ impl Buf {
         // A `match`, not `map`: a closure would hide the lender from
         // `#[track_caller]`, which names it in debug builds.
         #[allow(clippy::manual_map)]
-        let lent = match walk.ml_mfp.as_deref() {
+        let lent = match walk.try_memfile() {
             Some(memfile) => Some(lent_at::record(memfile.lend_text())),
             None => None,
         };
@@ -458,14 +458,14 @@ impl Buf {
         // SAFETY: read here, the text counted out before the answer goes.
         let ml = unsafe { self.ml_unlent() };
         let lnum = lnum.max(LineNr::ONE);
-        if ml.cached_lnum() != lnum || !ml.is_open() || lnum > ml.ml_line_count {
+        if ml.cached_lnum() != lnum || !ml.is_open() || lnum > ml.line_count() {
             return None;
         }
         let text = NonNull::from(cached_text(ml, nul));
         // A `match`, not `map`: a closure would hide the lender from
         // `#[track_caller]`, which names it in debug builds.
         #[allow(clippy::manual_map)]
-        let lent = match ml.ml_mfp.as_deref() {
+        let lent = match ml.try_memfile() {
             Some(memfile) => Some(lent_at::record(memfile.lend_text())),
             None => None,
         };

@@ -142,7 +142,7 @@ pub(super) fn switch_to_other_buffer(
         Win::current().set_w_alt_fnum(prev_alt_fnum);
     }
 
-    if buffer.ml().ml_mfp.is_none() {
+    if !buffer.ml().is_open() {
         // No memfile yet.
         state.oldbuf = false;
     } else {

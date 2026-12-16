@@ -123,7 +123,7 @@ pub fn ex_doautoall(excmd: &mut ExArg) {
     // it, and the body stops the walk when that buffer was deleted.
     for buf in buffers() {
         // Loaded buffers only, and the current one is done last.
-        if buf.ml().ml_mfp.is_some() && buf.raw() != Buf::current_raw() {
+        if buf.ml().is_open() && buf.raw() != Buf::current_raw() {
             let switch = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
             let bufref = BufRef::of(buf);
 

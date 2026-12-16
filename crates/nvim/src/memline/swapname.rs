@@ -668,8 +668,7 @@ pub fn recover_names(fname: Option<&CStr>, skip_curbuf: bool, ret_list: &mut Lis
         // The current buffer's own swap file is not one to recover from.
         let mine = Buf::current()
             .ml()
-            .ml_mfp
-            .as_ref()
+            .try_memfile()
             .and_then(|memfile| memfile.fname().map(CStr::to_owned));
         if let Some(mine) = mine
             && skip_curbuf

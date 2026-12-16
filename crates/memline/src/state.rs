@@ -4,13 +4,14 @@
 //! that lets an offset lookup skip whole runs of lines, the locked data block
 //! and the cached line.
 
+use crate::WrongBlock;
 use memfile::{BlockId, BlockNr, MemFile, MemPin, Report, Silent};
 use pos::{ColNr, LineNr};
 
 #[derive(Copy, Clone, Debug)]
-pub struct ChunkSize {
-    pub mlcs_numlines: ::core::ffi::c_int,
-    pub mlcs_totalsize: ::core::ffi::c_int,
+pub(crate) struct ChunkSize {
+    pub(crate) mlcs_numlines: ::core::ffi::c_int,
+    pub(crate) mlcs_totalsize: ::core::ffi::c_int,
 }
 
 /// The chunk index: a run of between `MLCS_MINL` and `MLCS_MAXL`
@@ -27,7 +28,7 @@ pub struct ChunkSize {
 ///
 /// All of the arithmetic lives here, in a file that forbids `unsafe`.
 #[derive(Default, Debug)]
-pub struct MlChunks {
+pub(crate) struct MlChunks {
     entries: Vec<ChunkSize>,
     /// `ml_chunksize != NULL`.
     built: bool,
@@ -38,23 +39,23 @@ pub struct MlChunks {
 impl MlChunks {
     /// Whether a failed walk has switched the index off. It stays off until
     /// the memline is reopened.
-    pub fn is_off(&self) -> bool {
+    pub(crate) fn is_off(&self) -> bool {
         self.off
     }
 
     /// Switch it off: a tree walk could not find a line it had counted, so
     /// nothing in here can be trusted.
-    pub fn switch_off(&mut self) {
+    pub(crate) fn switch_off(&mut self) {
         self.off = true;
     }
 
     /// Whether the table has been allocated at all.
-    pub fn is_built(&self) -> bool {
+    pub(crate) fn is_built(&self) -> bool {
         self.built
     }
 
     /// Build it, holding the one line a fresh memline has.
-    pub fn build(&mut self) {
+    pub(crate) fn build(&mut self) {
         self.entries.clear();
         self.entries.reserve(100);
         self.entries.push(ChunkSize {
@@ -66,7 +67,7 @@ impl MlChunks {
 
     /// Back to one chunk of one line `size` bytes long: the first line
     /// written into an empty buffer.
-    pub fn reset_to_one(&mut self, size: ::core::ffi::c_int) {
+    pub(crate) fn reset_to_one(&mut self, size: ::core::ffi::c_int) {
         self.entries.truncate(1);
         self.entries[0] = ChunkSize {
             mlcs_numlines: 1,
@@ -75,42 +76,37 @@ impl MlChunks {
     }
 
     /// Forget the table and give its memory back, at `ml_close`.
-    pub fn free(&mut self) {
+    pub(crate) fn free(&mut self) {
         *self = Self::default();
     }
 
     /// How many chunks are live: upstream's `ml_usedchunks`.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
 
-    /// Whether no chunk is live.
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
     /// Lines in chunk `at`.
-    pub fn lines(&self, at: usize) -> ::core::ffi::c_int {
+    pub(crate) fn lines(&self, at: usize) -> ::core::ffi::c_int {
         self.entries[at].mlcs_numlines
     }
 
     /// Bytes in chunk `at`.
-    pub fn size(&self, at: usize) -> ::core::ffi::c_int {
+    pub(crate) fn size(&self, at: usize) -> ::core::ffi::c_int {
         self.entries[at].mlcs_totalsize
     }
 
     /// Add `delta` lines to chunk `at`.
-    pub fn add_lines(&mut self, at: usize, delta: ::core::ffi::c_int) {
+    pub(crate) fn add_lines(&mut self, at: usize, delta: ::core::ffi::c_int) {
         self.entries[at].mlcs_numlines += delta;
     }
 
     /// Add `delta` bytes to chunk `at`.
-    pub fn add_size(&mut self, at: usize, delta: ::core::ffi::c_int) {
+    pub(crate) fn add_size(&mut self, at: usize, delta: ::core::ffi::c_int) {
         self.entries[at].mlcs_totalsize += delta;
     }
 
     /// Overwrite chunk `at`.
-    pub fn set(&mut self, at: usize, lines: ::core::ffi::c_int, size: ::core::ffi::c_int) {
+    pub(crate) fn set(&mut self, at: usize, lines: ::core::ffi::c_int, size: ::core::ffi::c_int) {
         self.entries[at] = ChunkSize {
             mlcs_numlines: lines,
             mlcs_totalsize: size,
@@ -118,7 +114,7 @@ impl MlChunks {
     }
 
     /// Start an empty chunk after the last one.
-    pub fn push_empty(&mut self) {
+    pub(crate) fn push_empty(&mut self) {
         self.entries.push(ChunkSize {
             mlcs_numlines: 0,
             mlcs_totalsize: 0,
@@ -127,7 +123,7 @@ impl MlChunks {
 
     /// Chunk `at` is about to be cut in two: put a copy of it next to
     /// itself, for the caller to divide the lines and bytes between.
-    pub fn split_at(&mut self, at: usize) {
+    pub(crate) fn split_at(&mut self, at: usize) {
         self.entries.insert(at, self.entries[at]);
     }
 
@@ -137,7 +133,7 @@ impl MlChunks {
     /// The whole of upstream's `ml_updatechunk(ML_CHNK_DELLINE)` tail, and
     /// pure table arithmetic -- no block is read, so none of it has to be
     /// unsafe any more.
-    pub fn delete_line(&mut self, at: usize, min_lines: ::core::ffi::c_int) {
+    pub(crate) fn delete_line(&mut self, at: usize, min_lines: ::core::ffi::c_int) {
         let mut at = at;
         self.add_lines(at, -1);
 
@@ -208,7 +204,7 @@ pub struct LockedBlock {
 
 /// Where the line `ml_get` last handed out lives.
 #[derive(Default, Debug)]
-pub enum CachedText {
+pub(crate) enum CachedText {
     /// Nothing is cached.
     #[default]
     None,
@@ -240,7 +236,7 @@ pub enum CachedText {
 /// be released -- is only ever set under `ML_GET_ALLOC_LINES`, a build-time
 /// debugging switch that is off in every shipped build; it was not ported.)
 #[derive(Default, Debug)]
-pub struct LineCache {
+pub(crate) struct LineCache {
     /// `ml_line_lnum`: which line is cached, or 0 for none.
     lnum: LineNr,
     /// `ml_line_ptr`: where its text is. Stale whenever `lnum` is 0.
@@ -263,13 +259,13 @@ pub struct InfoPtr {
 }
 #[derive(Debug)]
 pub struct MemLine<R: Report = Silent> {
-    pub ml_line_count: LineNr,
+    pub(crate) line_count: LineNr,
     /// The memfile holding the lines, or `None` while the buffer is not
     /// loaded. The holder owns it and closes it: taking it out is where it
     /// ends.
-    pub ml_mfp: Option<Box<MemFile<R>>>,
+    pub(crate) memfile: Option<Box<MemFile<R>>>,
     /// The path from the root of the block tree down to the block
-    /// [`MemLine::ml_locked`] names, one entry per pointer block, the
+    /// [`MemLine::locked`] names, one entry per pointer block, the
     /// root first. Upstream grew this by hand (`ml_stack` plus
     /// `ml_stack_top` and `ml_stack_size`); the length *is* the top, and
     /// the capacity is nobody's business.
@@ -277,20 +273,20 @@ pub struct MemLine<R: Report = Silent> {
     /// Truncating it to zero is how every failure path says "the tree
     /// moved under me"; the entries are plain data and cost nothing to
     /// drop.
-    pub ml_stack: Vec<InfoPtr>,
+    pub(crate) stack: Vec<InfoPtr>,
     /// The buffer is empty: its one line is the stand-in an empty memline
     /// keeps. Upstream's `ML_EMPTY`.
-    pub empty: bool,
+    pub(crate) empty: bool,
     /// The line `ml_get` last handed out.
-    pub ml_line: LineCache,
+    pub(crate) cached: LineCache,
     /// The data block the walk is holding, if it is holding one.
-    pub ml_locked: Option<LockedBlock>,
+    pub(crate) locked: Option<LockedBlock>,
     /// The chunk index that keeps a byte-offset lookup from walking every
     /// block.
-    pub ml_chunks: MlChunks,
+    pub(crate) chunks: MlChunks,
     /// How many times the cached line was written back: a debug counter
     /// `nvim__buf_stats` reports.
-    pub flush_count: core::ffi::c_int,
+    pub(crate) flush_count: u32,
     /// Where the chunk index was last updated, for the next line of a run
     /// of appends.
     pub(crate) chunk_cursor: Option<ChunkCursor>,
@@ -318,21 +314,109 @@ impl<R: Report> MemLine<R> {
     /// over the zeroes.
     pub fn closed() -> Self {
         MemLine {
-            ml_line_count: LineNr::ZERO,
-            ml_mfp: None,
-            ml_stack: Vec::new(),
+            line_count: LineNr::ZERO,
+            memfile: None,
+            stack: Vec::new(),
             empty: false,
-            ml_line: LineCache::default(),
-            ml_locked: None,
-            ml_chunks: MlChunks::default(),
+            cached: LineCache::default(),
+            locked: None,
+            chunks: MlChunks::default(),
             flush_count: 0,
             chunk_cursor: None,
         }
     }
 
+    /// Open the memline on a memfile in memory, with the blocks every
+    /// memline starts with: block zero, for the holder to fill in, the root
+    /// pointer block, and a data block holding one empty line. Whatever it
+    /// held before is gone. On an error it is closed.
+    pub fn open(&mut self, report: R) -> Result<(), WrongBlock> {
+        self.close();
+        let mut memfile = MemFile::in_memory(report);
+        let zero = memfile.new_block(false, 1);
+        let nr = memfile.block_nr(zero);
+        memfile.put(zero, nr == 0, false);
+        if nr != 0 {
+            return Err(WrongBlock(0));
+        }
+        self.memfile = Some(memfile);
+        let planted = self.plant();
+        if planted.is_err() {
+            self.close();
+        }
+        planted
+    }
+
+    /// Open the memline on `memfile`, whose blocks are somebody's lines: a
+    /// swap file being recovered. The line count is the caller's to find.
+    pub fn open_on(&mut self, memfile: Box<MemFile<R>>) {
+        self.close();
+        self.empty = false;
+        self.memfile = Some(memfile);
+    }
+
+    /// Close the memline: the memfile, for the caller to dispose of, or
+    /// `None` when there was none. Every line and block held is let go; the
+    /// line count stays.
+    pub fn close(&mut self) -> Option<Box<MemFile<R>>> {
+        self.locked = None;
+        self.clear_cache();
+        self.stack_free();
+        self.free_chunks();
+        self.memfile.take()
+    }
+
+    /// The memfile holding the lines, when the memline is open.
+    #[inline]
+    pub fn try_memfile(&self) -> Option<&MemFile<R>> {
+        self.memfile.as_deref()
+    }
+
+    /// [`Self::try_memfile`], to change.
+    #[inline]
+    pub fn try_memfile_mut(&mut self) -> Option<&mut MemFile<R>> {
+        self.memfile.as_deref_mut()
+    }
+
+    /// How many lines there are.
+    #[inline]
+    pub fn line_count(&self) -> LineNr {
+        self.line_count
+    }
+
+    /// Say how many lines there are: none, when a buffer is unloaded.
+    #[inline]
+    pub fn set_line_count(&mut self, count: LineNr) {
+        self.line_count = count;
+    }
+
+    /// Whether the one line there is stands in for none at all: upstream's
+    /// `ML_EMPTY`.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.empty
+    }
+
+    /// See [`Self::is_empty`].
+    #[inline]
+    pub fn set_empty(&mut self, empty: bool) {
+        self.empty = empty;
+    }
+
+    /// Whether byte offsets have been asked for, so that an index of them is
+    /// kept.
+    pub fn has_offsets(&self) -> bool {
+        self.chunks.is_built()
+    }
+
+    /// How many times a changed line was written back to its block.
+    pub fn flush_count(&self) -> u32 {
+        self.flush_count
+    }
+
     /// How deep the block stack is: upstream's `ml_stack_top`.
     pub fn stack_len(&self) -> usize {
-        self.ml_stack.len()
+        self.stack.len()
     }
 
     /// Entry `idx` of the block stack, by value.
@@ -340,62 +424,62 @@ impl<R: Report> MemLine<R> {
     /// Every entry is [`Copy`] and no method hands out a reference into the
     /// stack, so no caller can be holding one when a push moves it.
     pub fn stack_at(&self, idx: usize) -> InfoPtr {
-        self.ml_stack[idx]
+        self.stack[idx]
     }
 
     /// Overwrite entry `idx`.
     pub fn stack_set(&mut self, idx: usize, entry: InfoPtr) {
-        self.ml_stack[idx] = entry;
+        self.stack[idx] = entry;
     }
 
     /// Record which entry of the pointer block at `idx` the walk went down.
-    pub fn stack_set_index(&mut self, idx: usize, index: ::core::ffi::c_int) {
-        self.ml_stack[idx].ip_index = index;
+    pub(crate) fn stack_set_index(&mut self, idx: usize, index: ::core::ffi::c_int) {
+        self.stack[idx].ip_index = index;
     }
 
     /// Correct the last line entry `idx` covers, after lines were added to
     /// or removed from the block below it.
-    pub fn stack_add_high(&mut self, idx: usize, count: i32) {
-        self.ml_stack[idx].ip_high += count;
+    pub(crate) fn stack_add_high(&mut self, idx: usize, count: i32) {
+        self.stack[idx].ip_high += count;
     }
 
     /// Push a blank entry and answer its index. Every caller fills it in.
     pub fn stack_push(&mut self) -> usize {
-        self.ml_stack.push(InfoPtr::default());
-        self.ml_stack.len() - 1
+        self.stack.push(InfoPtr::default());
+        self.stack.len() - 1
     }
 
     /// Drop the deepest entry, if there is one.
     pub fn stack_pop(&mut self) -> Option<InfoPtr> {
-        self.ml_stack.pop()
+        self.stack.pop()
     }
 
     /// Keep only the first `len` entries.
-    pub fn stack_truncate(&mut self, len: usize) {
-        self.ml_stack.truncate(len);
+    pub(crate) fn stack_truncate(&mut self, len: usize) {
+        self.stack.truncate(len);
     }
 
     /// Forget the whole path: what every failure says, and what a walk that
     /// has to start again at the root says.
     pub fn stack_clear(&mut self) {
-        self.ml_stack.clear();
+        self.stack.clear();
     }
 
     /// Give the stack's memory back. Only closing the memline does
     /// this; every other reset keeps the allocation for the next walk.
-    pub fn stack_free(&mut self) {
-        self.ml_stack = Vec::new();
+    pub(crate) fn stack_free(&mut self) {
+        self.stack = Vec::new();
     }
 
     /// Drop the chunk index, and with it where it was last updated.
-    pub fn free_chunks(&mut self) {
-        self.ml_chunks.free();
+    pub(crate) fn free_chunks(&mut self) {
+        self.chunks.free();
         self.chunk_cursor = None;
     }
 
     /// Whether the memline is open: the buffer is loaded.
     pub fn is_open(&self) -> bool {
-        self.ml_mfp.is_some()
+        self.memfile.is_some()
     }
 
     /// The memfile, which an open memline has.
@@ -404,25 +488,25 @@ impl<R: Report> MemLine<R> {
     /// When the memline is closed: every caller has just checked.
     #[inline]
     pub fn memfile(&mut self) -> &mut MemFile<R> {
-        self.ml_mfp.as_deref_mut().expect("an open memline")
+        self.memfile.as_deref_mut().expect("an open memline")
     }
 
     /// Which line is cached, or 0 for none: upstream's `ml_line_lnum`.
     pub fn cached_lnum(&self) -> LineNr {
-        self.ml_line.lnum
+        self.cached.lnum
     }
 
     /// The cached line's bytes, its NUL left out. Empty when nothing is
     /// cached.
     #[inline]
     pub fn cached_bytes(&self) -> &[u8] {
-        let len = usize::try_from(self.ml_line.textlen - 1).unwrap_or(0);
-        match &self.ml_line.text {
+        let len = usize::try_from(self.cached.textlen - 1).unwrap_or(0);
+        match &self.cached.text {
             CachedText::None => &[],
             CachedText::Owned(text) => &text[..len],
             CachedText::Placeholder(text) => text.to_bytes(),
             &CachedText::Block { id, start, .. } => {
-                let page = self.ml_mfp.as_deref().expect("an open memline").page(id);
+                let page = self.memfile.as_deref().expect("an open memline").page(id);
                 &page[start as usize..start as usize + len]
             }
         }
@@ -430,13 +514,13 @@ impl<R: Report> MemLine<R> {
 
     /// [`Self::cached_bytes`] and the NUL after them.
     pub fn cached_bytes_with_nul(&self) -> &[u8] {
-        let len = usize::try_from(self.ml_line.textlen).unwrap_or(0).max(1);
-        match &self.ml_line.text {
+        let len = usize::try_from(self.cached.textlen).unwrap_or(0).max(1);
+        match &self.cached.text {
             CachedText::None => b"\0",
             CachedText::Owned(text) => &text[..len],
             CachedText::Placeholder(text) => text.to_bytes_with_nul(),
             &CachedText::Block { id, start, .. } => {
-                let page = self.ml_mfp.as_deref().expect("an open memline").page(id);
+                let page = self.memfile.as_deref().expect("an open memline").page(id);
                 &page[start as usize..start as usize + len]
             }
         }
@@ -453,14 +537,14 @@ impl<R: Report> MemLine<R> {
     /// memfile.
     #[track_caller]
     pub fn lend_cached_bytes_with_nul(&self, pin: &MemPin) -> &[u8] {
-        let len = usize::try_from(self.ml_line.textlen).unwrap_or(0).max(1);
-        match &self.ml_line.text {
+        let len = usize::try_from(self.cached.textlen).unwrap_or(0).max(1);
+        match &self.cached.text {
             CachedText::None => b"\0",
             CachedText::Owned(_) => panic!("a held line is never a pending replacement"),
             CachedText::Placeholder(text) => text.to_bytes_with_nul(),
             &CachedText::Block { id, start, .. } => {
                 let page = self
-                    .ml_mfp
+                    .memfile
                     .as_deref()
                     .expect("an open memline")
                     .lend_page(id, pin);
@@ -472,7 +556,7 @@ impl<R: Report> MemLine<R> {
     /// [`Self::cached_bytes_with_nul`] when they are static -- a stand-in,
     /// or nothing cached -- as they are while the memline has no memfile.
     pub fn static_cached_bytes_with_nul(&self) -> Option<&'static [u8]> {
-        match self.ml_line.text {
+        match self.cached.text {
             CachedText::None => Some(b"\0"),
             CachedText::Placeholder(text) => Some(text.to_bytes_with_nul()),
             CachedText::Owned(_) | CachedText::Block { .. } => None,
@@ -485,20 +569,20 @@ impl<R: Report> MemLine<R> {
     #[track_caller]
     fn refuse_while_held(&self) {
         assert!(
-            !self.ml_mfp.as_deref().is_some_and(MemFile::is_pinned),
+            !self.memfile.as_deref().is_some_and(MemFile::is_pinned),
             "a buffer line changes while a running match holds its lines"
         );
     }
 
     /// [`Self::cached_bytes`], writable: only the bytes already there.
     pub fn cached_bytes_mut(&mut self) -> &mut [u8] {
-        let len = usize::try_from(self.ml_line.textlen - 1).unwrap_or(0);
-        match &mut self.ml_line.text {
+        let len = usize::try_from(self.cached.textlen - 1).unwrap_or(0);
+        match &mut self.cached.text {
             CachedText::None | CachedText::Placeholder(_) => &mut [],
             CachedText::Owned(text) => &mut text[..len],
             &mut CachedText::Block { id, start, .. } => {
                 let page = self
-                    .ml_mfp
+                    .memfile
                     .as_deref_mut()
                     .expect("an open memline")
                     .page_mut(id);
@@ -514,8 +598,8 @@ impl<R: Report> MemLine<R> {
     /// The one shape an in-place edit can take: a block's line cannot
     /// change length, and an owned one can shrink inside its allocation.
     pub fn owned_bytes_with_nul_mut(&mut self) -> Option<&mut [u8]> {
-        let len = usize::try_from(self.ml_line.textlen).unwrap_or(0);
-        match &mut self.ml_line.text {
+        let len = usize::try_from(self.cached.textlen).unwrap_or(0);
+        match &mut self.cached.text {
             CachedText::Owned(text) => Some(&mut text[..len]),
             _ => None,
         }
@@ -524,46 +608,46 @@ impl<R: Report> MemLine<R> {
     /// The cached line's length, NUL included: upstream's
     /// `ml_line_textlen`.
     pub fn cached_len(&self) -> ColNr {
-        self.ml_line.textlen
+        self.cached.textlen
     }
 
     /// Say how long the cached line is without touching its text -- the
     /// callers that shorten an owned line in place.
     pub fn set_cached_len(&mut self, textlen: ColNr) {
-        self.ml_line.textlen = textlen;
+        self.cached.textlen = textlen;
     }
 
     /// The cached line's byte offset in the buffer, or 0 for "not worked
     /// out": upstream's `ml_line_offset`.
     pub fn cached_offset(&self) -> usize {
-        self.ml_line.offset
+        self.cached.offset
     }
 
     /// Remember the cached line's byte offset.
-    pub fn set_cached_offset(&mut self, offset: usize) {
-        self.ml_line.offset = offset;
+    pub(crate) fn set_cached_offset(&mut self, offset: usize) {
+        self.cached.offset = offset;
     }
 
     /// Cache line `idx` of data block `id` as line `lnum`: a line that
     /// lives *inside* the block, so nothing here owns it.
-    pub fn cache_block_line(&mut self, id: BlockId, idx: usize, lnum: LineNr) {
-        let page = self.ml_mfp.as_deref().expect("an open memline").page(id);
+    pub(crate) fn cache_block_line(&mut self, id: BlockId, idx: usize, lnum: LineNr) {
+        let page = self.memfile.as_deref().expect("an open memline").page(id);
         let data = crate::DataBlock(page);
         let start = data.line_start(idx);
         // The text ends where the previous line starts; the first line of
         // the block ends at the end of the block.
         let textlen = data.line_end(idx).wrapping_sub(start).cast_signed();
-        self.ml_line.lnum = lnum;
-        self.ml_line.text = CachedText::Block { id, start };
-        self.ml_line.textlen = ColNr::new(textlen);
+        self.cached.lnum = lnum;
+        self.cached.text = CachedText::Block { id, start };
+        self.cached.textlen = ColNr::new(textlen);
     }
 
     /// Answer one of the two literals a failed read hands back, for line
     /// `lnum`.
-    pub fn cache_placeholder(&mut self, text: &'static ::core::ffi::CStr, lnum: LineNr) {
-        self.ml_line.lnum = lnum;
-        self.ml_line.text = CachedText::Placeholder(text);
-        self.ml_line.textlen = ColNr::try_from(text.count_bytes() + 1).unwrap_or(ColNr::MAX);
+    pub(crate) fn cache_placeholder(&mut self, text: &'static ::core::ffi::CStr, lnum: LineNr) {
+        self.cached.lnum = lnum;
+        self.cached.text = CachedText::Placeholder(text);
+        self.cached.textlen = ColNr::try_from(text.count_bytes() + 1).unwrap_or(ColNr::MAX);
     }
 
     /// Cache a *replacement* for line `lnum`, which the memline now owns:
@@ -577,9 +661,9 @@ impl<R: Report> MemLine<R> {
     pub fn cache_replacement(&mut self, text: Vec<u8>, lnum: LineNr) {
         self.refuse_while_held();
         let textlen = ColNr::try_from(text.len()).expect("a line shorter than INT_MAX");
-        self.ml_line.lnum = lnum;
-        self.ml_line.text = CachedText::Owned(text);
-        self.ml_line.textlen = textlen;
+        self.cached.lnum = lnum;
+        self.cached.text = CachedText::Owned(text);
+        self.cached.textlen = textlen;
         self.empty = false;
     }
 
@@ -587,9 +671,9 @@ impl<R: Report> MemLine<R> {
     /// be written straight into its block with no copy cached: the chunk
     /// index reads the length while it happens.
     pub fn cache_pending(&mut self, lnum: LineNr, textlen: ColNr) {
-        self.ml_line.lnum = lnum;
-        self.ml_line.text = CachedText::None;
-        self.ml_line.textlen = textlen;
+        self.cached.lnum = lnum;
+        self.cached.text = CachedText::None;
+        self.cached.textlen = textlen;
         self.empty = false;
     }
 
@@ -602,24 +686,24 @@ impl<R: Report> MemLine<R> {
     pub fn swap_cached_text(&mut self, text: Vec<u8>) {
         self.refuse_while_held();
         let textlen = ColNr::try_from(text.len()).expect("a line shorter than INT_MAX");
-        self.ml_line.text = CachedText::Owned(text);
-        self.ml_line.textlen = textlen;
+        self.cached.text = CachedText::Owned(text);
+        self.cached.textlen = textlen;
         self.empty = false;
     }
 
     /// Whether the cached text is a replacement that has to be written back:
     /// `ML_LINE_DIRTY`.
     pub fn line_is_dirty(&self) -> bool {
-        matches!(self.ml_line.text, CachedText::Owned(_))
+        matches!(self.cached.text, CachedText::Owned(_))
     }
 
     /// Take the replacement waiting to be written back, if there is one,
     /// leaving the line cached with no text.
-    pub fn take_replacement(&mut self) -> Option<Vec<u8>> {
-        match core::mem::take(&mut self.ml_line.text) {
+    pub(crate) fn take_replacement(&mut self) -> Option<Vec<u8>> {
+        match core::mem::take(&mut self.cached.text) {
             CachedText::Owned(text) => Some(text),
             other => {
-                self.ml_line.text = other;
+                self.cached.text = other;
                 None
             }
         }
@@ -627,19 +711,19 @@ impl<R: Report> MemLine<R> {
 
     /// Forget the cached line, and drop its text if the memline owned it.
     pub fn forget_line(&mut self) {
-        self.ml_line.text = CachedText::None;
+        self.cached.text = CachedText::None;
     }
 
     /// Nothing is cached any more.
     pub fn clear_cache(&mut self) {
-        self.ml_line = LineCache::default();
+        self.cached = LineCache::default();
     }
 
     /// Take a data block: `MemFile::get` handed `id` out, and it holds lines
     /// `low` through `high`. Nothing has changed in it yet, so neither it nor
     /// the index above it needs writing back.
     pub fn lock(&mut self, id: BlockId, low: LineNr, high: LineNr) {
-        self.ml_locked = Some(LockedBlock {
+        self.locked = Some(LockedBlock {
             id,
             low,
             high,
@@ -653,39 +737,39 @@ impl<R: Report> MemLine<R> {
     /// about it. The caller does the `put`.
     #[must_use]
     pub fn unlock(&mut self) -> Option<LockedBlock> {
-        self.ml_locked.take()
+        self.locked.take()
     }
 
     /// Forget the block without giving it back -- for the one caller that
     /// freed it outright (`ml_free_data_block`) and still needs the lines it
     /// owes the pointer blocks above.
     #[must_use]
-    pub fn forget_locked(&mut self) -> ::core::ffi::c_int {
-        self.ml_locked.take().map_or(0, |locked| locked.lineadd)
+    pub(crate) fn forget_locked(&mut self) -> ::core::ffi::c_int {
+        self.locked.take().map_or(0, |locked| locked.lineadd)
     }
 
     /// Whether a block is being held.
     pub fn is_locked(&self) -> bool {
-        self.ml_locked.is_some()
+        self.locked.is_some()
     }
 
     /// The held block itself, for the one caller that hands the same one
     /// back out again (`ml_find_line`'s already-locked answer).
-    pub fn locked_id(&self) -> Option<BlockId> {
-        self.ml_locked.as_ref().map(|locked| locked.id)
+    pub(crate) fn locked_id(&self) -> Option<BlockId> {
+        self.locked.as_ref().map(|locked| locked.id)
     }
 
     /// The first line of the locked block. Every caller has just had one
     /// back from `ml_find_line`, so the "no block" answer never arises.
     pub fn locked_low(&self) -> LineNr {
-        self.ml_locked
+        self.locked
             .as_ref()
             .map_or(LineNr::ZERO, |locked| locked.low)
     }
 
     /// The last line of the locked block; see [`Self::locked_low`].
     pub fn locked_high(&self) -> LineNr {
-        self.ml_locked
+        self.locked
             .as_ref()
             .map_or(LineNr::ZERO, |locked| locked.high)
     }
@@ -693,8 +777,8 @@ impl<R: Report> MemLine<R> {
     /// A line is going into (`delta` 1) or out of (-1) the locked block
     /// after all: it holds one more or one fewer line, and owes the pointer
     /// blocks above it the same correction.
-    pub fn shift_locked(&mut self, delta: ::core::ffi::c_int) {
-        if let Some(locked) = self.ml_locked.as_mut() {
+    pub(crate) fn shift_locked(&mut self, delta: ::core::ffi::c_int) {
+        if let Some(locked) = self.locked.as_mut() {
             locked.lineadd += delta;
             locked.high += delta;
         }
@@ -702,8 +786,8 @@ impl<R: Report> MemLine<R> {
 
     /// Take the lines the locked block owes the pointer blocks above it,
     /// because the caller is about to correct them by hand.
-    pub fn take_locked_lineadd(&mut self) -> ::core::ffi::c_int {
-        match self.ml_locked.as_mut() {
+    pub(crate) fn take_locked_lineadd(&mut self) -> ::core::ffi::c_int {
+        match self.locked.as_mut() {
             Some(locked) => core::mem::replace(&mut locked.lineadd, 0),
             None => 0,
         }
@@ -711,7 +795,7 @@ impl<R: Report> MemLine<R> {
 
     /// The locked block changed and has to be written back.
     pub fn locked_is_dirty(&mut self) {
-        if let Some(locked) = self.ml_locked.as_mut() {
+        if let Some(locked) = self.locked.as_mut() {
             locked.dirty = true;
         }
     }
@@ -719,7 +803,7 @@ impl<R: Report> MemLine<R> {
     /// The locked block changed and its line positions moved with it, so the
     /// pointer block above needs correcting too.
     pub fn locked_has_moved(&mut self) {
-        if let Some(locked) = self.ml_locked.as_mut() {
+        if let Some(locked) = self.locked.as_mut() {
             locked.dirty = true;
             locked.moved = true;
         }
@@ -937,7 +1021,7 @@ mod tests {
     #[test]
     fn a_block_line_is_not_owned_and_a_replacement_is() {
         let mut ml = MemLine::<Silent>::closed();
-        ml.ml_mfp = Some(MemFile::in_memory(Silent));
+        ml.memfile = Some(MemFile::in_memory(Silent));
         let id = ml.memfile().new_block(false, 1);
         // One line, "hello", at offset 100 of a data block that ends at 106.
         let mut data = crate::DataBlock(ml.memfile().page_mut(id));

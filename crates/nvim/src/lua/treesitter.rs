@@ -41,8 +41,7 @@ fn read_buffer(handle: i32, row: u32, column: u32, chunk: &mut [u8; CHUNK_SIZE])
     // Looked up afresh: a log callback runs Lua between two reads, and may
     // have wiped the buffer (or unloaded it). The rest of the text is then
     // simply not there.
-    let Some(buffer) = winlayer::buffer(Handle::new(handle)).filter(|b| b.ml().ml_mfp.is_some())
-    else {
+    let Some(buffer) = winlayer::buffer(Handle::new(handle)).filter(|b| b.ml().is_open()) else {
         return 0;
     };
     let line_count = buffer.line_count();

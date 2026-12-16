@@ -266,7 +266,7 @@ pub fn mark_adjust_buf(
         // shifting that would invent a position the user never visited — and,
         // for a terminal buffer, while it names the last line, which the
         // terminal is about to rewrite anyway.
-        let line_count = b.memline().ml_line_count;
+        let line_count = b.memline().line_count();
         if !equalpos(b.b_last_cursor.mark, INIT_POS)
             && (!by_term || b.b_last_cursor.mark.lnum < line_count)
         {

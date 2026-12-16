@@ -241,7 +241,7 @@ fn scan_other_buffer(st: &mut InsComplNextState) -> Option<CtrlXMode> {
         .ins_buf
         .and_then(BufId::get)
         .expect("ins_compl_next_buf answered a live buffer");
-    if buf.ml().ml_mfp.is_some() {
+    if buf.ml().is_open() {
         // Loaded buffer.
         COMPL_STARTED.set(true);
         st.first_match_pos.col = ColNr::ZERO;

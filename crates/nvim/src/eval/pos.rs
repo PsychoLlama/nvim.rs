@@ -27,7 +27,7 @@ pub fn buf_byteidx_to_charidx(buffer: Option<Buf>, mut lnum: LineNr, byteidx: c_
     let Some(buf) = buffer else {
         return -1;
     };
-    if buf.ml().ml_mfp.is_none() {
+    if !buf.ml().is_open() {
         return -1;
     }
     if lnum > buf.line_count() {
@@ -64,7 +64,7 @@ pub fn buf_charidx_to_byteidx(buffer: Option<Buf>, mut lnum: LineNr, charidx: c_
     let Some(buf) = buffer else {
         return -1;
     };
-    if buf.ml().ml_mfp.is_none() {
+    if !buf.ml().is_open() {
         return -1;
     }
     if lnum > buf.line_count() {
@@ -267,8 +267,7 @@ pub fn list2fpos(
     }
     if charcol {
         let handle = fnum.map_or(Buf::current().handle().get(), |fnum| *fnum);
-        let Some(buf) = find_buf(Handle::from_number(handle)).filter(|b| b.ml().ml_mfp.is_some())
-        else {
+        let Some(buf) = find_buf(Handle::from_number(handle)).filter(|b| b.ml().is_open()) else {
             return Err(Failed);
         };
         let lnum = if pos.lnum == LineNr::ZERO {

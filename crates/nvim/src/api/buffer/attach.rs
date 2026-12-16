@@ -19,7 +19,7 @@ pub(crate) fn api_buf_ensure_loaded(buffer: BufferHandle) -> Result<Option<Buf>,
     let Some(b) = find_buffer_by_handle(buffer)? else {
         return Ok(None);
     };
-    if b.ml().ml_mfp.is_none() && !buf_ensure_loaded(b) {
+    if !b.ml().is_open() && !buf_ensure_loaded(b) {
         return Err(Error::exception(c"Failed to load buffer"));
     }
     Ok(Some(b))
@@ -97,7 +97,7 @@ pub fn nvim__buf_stats(buf: BufferHandle) -> Result<ApiDict, Error> {
     };
     let buffer = b;
     let mut rv = DictBuilder::with_capacity(8 as size_t);
-    let d_flush_count = Object::integer(Integer::from(b.ml().flush_count));
+    let d_flush_count = Object::integer(Integer::from(b.ml().flush_count()));
     rv.insert(c"flush_count", d_flush_count);
     let d_current_lnum = Object::integer(Integer::from(b.ml().cached_lnum()));
     rv.insert(c"current_lnum", d_current_lnum);

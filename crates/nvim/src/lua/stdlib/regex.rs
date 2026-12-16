@@ -116,7 +116,7 @@ fn loaded_buffer(bufnr: Handle) -> Option<Buf> {
     } else {
         Buf::current_or_none()
     };
-    buf.filter(|b| b.ml().ml_mfp.is_some())
+    buf.filter(|b| b.ml().is_open())
 }
 
 /// `luaL_checkinteger` narrowed to an `int` as the C casts do: the low 32

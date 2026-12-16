@@ -285,7 +285,7 @@ pub fn buf_updates_register(
 
 fn register(buffer: Buf, channel_id: uint64_t, cb: BufUpdateCallbacks, send_buffer: bool) -> bool {
     // Must fail if the buffer isn't loaded.
-    if buffer.ml().ml_mfp.is_none() {
+    if !buffer.ml().is_open() {
         return false;
     }
 

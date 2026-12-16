@@ -101,7 +101,7 @@ impl<R: Report> MemLine<R> {
         if !self.is_open() {
             return Err(LineError::NoSuchLine);
         }
-        let line_count = self.ml_line_count;
+        let line_count = self.line_count;
         if lnum > line_count {
             return Err(LineError::NoSuchLine);
         }
@@ -115,7 +115,7 @@ impl<R: Report> MemLine<R> {
             return self.append_by_walk(lnum, &new, space_needed, host);
         }
         self.empty = false;
-        self.ml_line_count += 1;
+        self.line_count += 1;
         // The line was inserted below `lnum`.
         self.update_chunks(lnum + 1, new.len().cast_signed(), ChunkUpdate::Added, host);
         Ok(())
@@ -134,7 +134,7 @@ fn append_to_locked<R: Report>(
     new: &NewLine,
     space_needed: i64,
 ) -> bool {
-    let (Some(locked), Some(memfile)) = (ml.ml_locked.as_mut(), ml.ml_mfp.as_deref_mut()) else {
+    let (Some(locked), Some(memfile)) = (ml.locked.as_mut(), ml.memfile.as_deref_mut()) else {
         return false;
     };
     // The line `ml_find_line` would be asked for.
@@ -202,7 +202,7 @@ impl<R: Report> MemLine<R> {
         // and it is not the last line of the file, insert at the front of the
         // *next* block instead — that one may have room, and this keeps a
         // sequential insert from splitting a block per line.
-        if i64::from(free) < space_needed && db_idx == line_count - 1 && lnum < self.ml_line_count {
+        if i64::from(free) < space_needed && db_idx == line_count - 1 && lnum < self.line_count {
             // The line is not going into the block the walk just charged
             // it to, so take it back off through the block's `lineadd`.
             self.shift_locked(-1);
@@ -215,7 +215,7 @@ impl<R: Report> MemLine<R> {
             free = DataBlock(self.page(id)).free();
         }
 
-        self.ml_line_count += 1;
+        self.line_count += 1;
 
         let at = InsertAt { db_idx, line_count };
         if i64::from(free) >= space_needed {
@@ -611,7 +611,7 @@ impl<R: Report> MemLine<R> {
         let ip = (*stack_idx).cast_unsigned() as usize;
         loop {
             let new_id = new_pointer_block(self.memfile());
-            let line_count = self.ml_line_count;
+            let line_count = self.line_count;
             let memfile = self.memfile();
             if memfile.block_nr(*id) != 1 {
                 return new_id;
@@ -643,7 +643,7 @@ impl<R: Report> MemLine<R> {
     /// [`LineError::NoSuchLine`] and the holder puts an empty line in its
     /// place instead.
     pub fn delete(&mut self, lnum: LineNr, host: &mut impl Host) -> Result<(), LineError> {
-        if self.ml_line_count == LineNr::ONE {
+        if self.line_count == LineNr::ONE {
             return Err(LineError::NoSuchLine);
         }
         host.deleting(lnum);
@@ -664,8 +664,8 @@ impl<R: Report> MemLine<R> {
         let count = (self.locked_high() - self.locked_low() + 2).cast_unsigned() as usize;
         let idx = (lnum - self.locked_low()).cast_unsigned() as usize;
 
-        let count_before = self.ml_line_count;
-        self.ml_line_count -= 1;
+        let count_before = self.line_count;
+        self.line_count -= 1;
 
         let data = DataBlock(self.page(id));
         let line_start = data.line_start(idx);

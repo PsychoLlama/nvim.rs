@@ -41,7 +41,7 @@ use crate::guard::{Allow, Suppress};
 use crate::input::state::GOT_INT;
 use crate::mbyte::{char_at, cluster_len, head_off, utf_lengths};
 use crate::memfile::{
-    MemFile, MfDirty, Scope, SwapMessages, close_memfile, mf_close_file, open_swap_file, sync_swap,
+    MfDirty, Scope, SwapMessages, close_memfile, mf_close_file, open_swap_file, sync_swap,
 };
 use crate::memline::state::InfoPtr;
 use crate::memory::XString;
@@ -231,42 +231,31 @@ static PROC_RUNNING: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
 ///
 /// No swap file is created here; [`ml_open_file`] does that later.
 pub fn ml_open(buffer: Buf) -> Result<(), Failed> {
-    // No stack, no cached block, no cached line, no chunk table yet.
-    buffer.ml().stack_clear();
-    buffer.ml().ml_locked = None;
-    buffer.ml().clear_cache();
-    buffer.ml().free_chunks();
-
     if cmdmod_has(CmdModFlags::NOSWAPFILE) {
         buffer.set_b_p_swf(0);
     }
     // A swap file may still be opened later, when 'updatecount' is set.
     buffer.set_b_may_swap(buffer.terminal().is_none() && p_uc() != 0 && buffer.b_p_swf() != 0);
 
-    buffer.ml().ml_mfp = Some(MemFile::in_memory(SwapMessages));
-    buffer.set_ml_flags(MlFlags::EMPTY);
-    buffer.set_line_count(LineNr::ONE);
-    if ml_open_blocks(buffer).is_ok() {
-        return Ok(());
-    }
-    if let Some(memfile) = buffer.ml().ml_mfp.take() {
-        close_memfile(memfile, true); // also frees the swap file's name
-    }
-    Err(Failed)
-}
-
-/// Fill in the three blocks a fresh memline starts with.
-fn ml_open_blocks(buffer: Buf) -> Result<(), Failed> {
-    // Block zero: the header that says what the rest of the file means.
-    let mut held = buffer.ml();
-    let memfile = held.memfile();
-    let id = memfile.new_block(false, 1);
-    if memfile.block_nr(id) != 0 {
-        memfile.put(id, false, false);
-        drop(held);
-        iemsg(gettext(c"E298: Didn't get block nr 0?"));
+    let opened = buffer.ml().open(SwapMessages);
+    if let Err(WrongBlock(nr)) = opened {
+        iemsg(gettext(match nr {
+            0 => c"E298: Didn't get block nr 0?",
+            1 => c"E298: Didn't get block nr 1?",
+            _ => c"E298: Didn't get block nr 2?",
+        }));
         return Err(Failed);
     }
+    fill_block_zero(buffer);
+    Ok(())
+}
+
+/// Fill in block zero of `buffer`'s fresh memline: the header that says
+/// what the rest of the swap file means.
+fn fill_block_zero(buffer: Buf) {
+    let mut held = buffer.ml();
+    let memfile = held.memfile();
+    let id = memfile.get(0, 1).expect("an open memline has a block zero");
     let page_size = ::core::ffi::c_long::from(memfile.page_size());
     let mut b0 = ZeroBlock(memfile.page_mut(id));
     b0.set_identity();
@@ -316,21 +305,6 @@ fn ml_open_blocks(buffer: Buf) -> Result<(), Failed> {
         // Best effort; there may not be a swap file yet.
         let _ = sync_swap(buffer.ml().memfile(), Scope::Filed, false, false);
     }
-
-    // Blocks one and two: the root pointer block and the data block holding
-    // the one empty line.
-    let planted = buffer.ml().plant();
-    match planted {
-        Ok(()) => Ok(()),
-        Err(WrongBlock(1)) => {
-            iemsg(gettext(c"E298: Didn't get block nr 1?"));
-            Err(Failed)
-        }
-        Err(WrongBlock(_)) => {
-            iemsg(gettext(c"E298: Didn't get block nr 2?"));
-            Err(Failed)
-        }
-    }
 }
 
 /// Open a swap file for every buffer that could use one.
@@ -349,8 +323,7 @@ pub fn ml_open_files() {
 pub fn ml_open_file(buffer: Buf) {
     if buffer
         .ml()
-        .ml_mfp
-        .as_ref()
+        .try_memfile()
         .is_none_or(|memfile| memfile.has_file())
         || buffer.b_p_swf() == 0
         || cmdmod_has(CmdModFlags::NOSWAPFILE)
@@ -432,16 +405,13 @@ pub fn check_need_swap(newfile: bool) {
 
 /// Close `buffer`'s memline, deleting the swap file if `del_file`.
 pub fn ml_close(buffer: Buf, del_file: ::core::ffi::c_int) {
-    let Some(memfile) = buffer.ml().ml_mfp.take() else {
-        return; // not open
-    };
-    // Nothing is held any more: the memfile goes, and every block in it.
-    buffer.ml().ml_locked = None;
-    close_memfile(memfile, del_file != 0); // closes the .swp file
-    // The cached line, whatever it was: an owned one is dropped here.
-    buffer.ml().clear_cache();
-    buffer.ml().stack_free();
-    buffer.ml().free_chunks();
+    if !buffer.ml().is_open() {
+        return;
+    }
+    let memfile = buffer.ml().close();
+    if let Some(memfile) = memfile {
+        close_memfile(memfile, del_file != 0); // closes the .swp file
+    }
 
     // Clear the "recovered" flag, so the ATTENTION prompt comes back the
     // next time this buffer is loaded.

@@ -267,7 +267,7 @@ fn diff_each_segment(dio: &mut DiffIo, idx_orig: c_int, excmd: Option<&mut ExArg
             return;
         }
         for idx_new in idx_orig + 1..DB_COUNT as usize {
-            let Some(buf) = tp.diffbuf(idx_new).filter(|b| b.ml().ml_mfp.is_some()) else {
+            let Some(buf) = tp.diffbuf(idx_new).filter(|b| b.ml().is_open()) else {
                 continue;
             };
             let (start, end) = segment(idx_new);

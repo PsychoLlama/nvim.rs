@@ -96,7 +96,7 @@ impl Buf {
                     // During startup a window may use a buffer that is not
                     // loaded yet.
                     let in_use = tab_windows().any(|win| win.w_buffer() == o);
-                    if o.ml().ml_mfp.is_some() || in_use {
+                    if o.ml().is_open() || in_use {
                         // It is loaded or used in a window: fail.
                         if message {
                             emsg(gettext(c"E95: Buffer with this name already exists"));
@@ -172,7 +172,7 @@ pub(crate) fn buf_set_name(fnum: c_int, name: &CStr) {
 
 /// What has to happen once a buffer's name has changed.
 pub fn buf_name_changed(b: Buf) {
-    if b.ml().ml_mfp.is_some() {
+    if b.ml().is_open() {
         // The swap file's name follows the buffer's.
         ml_setname(b);
     }

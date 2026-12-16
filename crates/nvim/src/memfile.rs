@@ -167,7 +167,7 @@ pub(crate) fn close_memfile(memfile: Box<MemFile>, del_file: bool) {
 
 /// A copy of `buffer`'s swap file name, or `None` when it has none.
 pub(crate) fn buf_swap_name(buffer: Buf) -> Option<CString> {
-    buffer.ml().ml_mfp.as_ref()?.fname().map(CStr::to_owned)
+    buffer.ml().try_memfile()?.fname().map(CStr::to_owned)
 }
 
 impl Buf {
@@ -175,27 +175,26 @@ impl Buf {
     /// nothing, so the out-of-memory exit may ask.
     pub(crate) fn has_swap_file(self) -> bool {
         self.ml()
-            .ml_mfp
-            .as_ref()
+            .try_memfile()
             .is_some_and(|memfile| memfile.fname().is_some())
     }
 
     /// Make the swap file's name absolute, if the buffer has one: before a
     /// `:cd` makes the relative one mean something else.
     pub(crate) fn make_swap_name_full(self) {
-        if let Some(memfile) = self.ml().ml_mfp.as_deref_mut() {
+        if let Some(memfile) = self.ml().try_memfile_mut() {
             memfile.make_name_full();
         }
     }
 
     /// The memfile's dirty state, `None` when the buffer has no memfile.
     pub(crate) fn memfile_dirty(self) -> Option<MfDirty> {
-        self.ml().ml_mfp.as_ref().map(|memfile| memfile.dirty())
+        self.ml().try_memfile().map(|memfile| memfile.dirty())
     }
 
     /// Set the memfile's dirty state, when the buffer has a memfile.
     pub(crate) fn set_memfile_dirty(self, state: MfDirty) {
-        if let Some(memfile) = self.ml().ml_mfp.as_deref_mut() {
+        if let Some(memfile) = self.ml().try_memfile_mut() {
             memfile.set_dirty(state);
         }
     }
@@ -204,8 +203,7 @@ impl Buf {
     /// file.
     pub(crate) fn swap_file_closed(self) -> bool {
         self.ml()
-            .ml_mfp
-            .as_ref()
+            .try_memfile()
             .is_none_or(|memfile| !memfile.has_file())
     }
 
@@ -218,7 +216,7 @@ impl Buf {
     /// does.
     pub(crate) fn set_swap_file_group(self, gid: uv_gid_t) -> bool {
         let held = self.ml();
-        let Some(memfile) = held.ml_mfp.as_ref() else {
+        let Some(memfile) = held.try_memfile() else {
             return false;
         };
         let Some(file) = memfile.file() else {
@@ -246,8 +244,7 @@ impl Buf {
 pub(crate) fn mf_close_file(buffer: Buf, getlines: bool) {
     if buffer
         .ml()
-        .ml_mfp
-        .as_ref()
+        .try_memfile()
         .is_none_or(|memfile| !memfile.has_file())
     {
         return;
@@ -263,7 +260,7 @@ pub(crate) fn mf_close_file(buffer: Buf, getlines: bool) {
     }
 
     let mut held = buffer.ml();
-    let Some(memfile) = held.ml_mfp.as_deref_mut() else {
+    let Some(memfile) = held.try_memfile_mut() else {
         return;
     };
     if let Some(file) = memfile.take_file()
@@ -288,7 +285,7 @@ pub(crate) fn mf_release_all() -> bool {
         // of it up the stack -- keeps its blocks, which either may point into.
         let Some(has_file) = buf
             .try_ml()
-            .and_then(|walk| walk.ml_mfp.as_deref().map(MemFile::has_file))
+            .and_then(|walk| walk.try_memfile().map(MemFile::has_file))
         else {
             continue;
         };
@@ -297,8 +294,7 @@ pub(crate) fn mf_release_all() -> bool {
             ml_open_file(buf);
         }
         released |= buf.try_ml().is_some_and(|mut walk| {
-            walk.ml_mfp
-                .as_deref_mut()
+            walk.try_memfile_mut()
                 .is_some_and(MemFile::release_unlocked)
         });
     }

@@ -312,7 +312,7 @@ impl Drop for HeldLines {
     fn drop(&mut self) {
         if let Some(pin) = self.pin.take() {
             let mut ml = self.buffer.ml();
-            let memfile = ml.ml_mfp.as_deref_mut();
+            let memfile = ml.try_memfile_mut();
             if std::thread::panicking() && !memfile.as_ref().is_some_and(|m| m.is_pinned_by(&pin)) {
                 // The panic that is unwinding already ends the process.
                 return;
@@ -443,7 +443,7 @@ fn ml_append_flush_held(
     line: &[u8],
     flags: c_int,
 ) -> Result<(), LineError> {
-    if lnum > ml.ml_line_count {
+    if lnum > ml.line_count() {
         return Err(LineError::NoSuchLine);
     }
     if ml.cached_lnum() != LineNr::ZERO {

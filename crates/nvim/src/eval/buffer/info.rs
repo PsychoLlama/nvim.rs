@@ -34,13 +34,13 @@ fn get_buffer_info(buffer: Buf) -> DictRef {
     };
     nr(c"lnum", VarNumber::from(lnum));
     nr(c"linecount", VarNumber::from(buffer.line_count()));
-    nr(c"loaded", VarNumber::from(buffer.ml().ml_mfp.is_some()));
+    nr(c"loaded", VarNumber::from(buffer.ml().is_open()));
     nr(c"listed", VarNumber::from(buffer.b_p_bl()));
     nr(c"changed", VarNumber::from(buf_is_changed(buffer)));
     nr(c"changedtick", buf_get_changedtick(buffer));
     nr(
         c"hidden",
-        VarNumber::from(buffer.ml().ml_mfp.is_some() && buffer.b_nwindows() == 0),
+        VarNumber::from(buffer.ml().is_open() && buffer.b_nwindows() == 0),
     );
     nr(c"command", VarNumber::from(buf_is_cmdwin(Some(buffer))));
     // The buffer's own `b:` scope; the answer takes a reference.
@@ -113,7 +113,7 @@ impl Filter {
     /// Whether `buffer` fails one of the selectors that is switched on.
     fn rejects(&self, buffer: Buf) -> bool {
         self.on
-            && (self.bufloaded && buffer.ml().ml_mfp.is_none()
+            && (self.bufloaded && !buffer.ml().is_open()
                 || self.buflisted && buffer.b_p_bl() == 0
                 || self.bufmodified && buffer.b_changed() == 0)
     }

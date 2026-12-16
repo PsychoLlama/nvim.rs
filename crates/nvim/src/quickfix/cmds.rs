@@ -137,7 +137,7 @@ fn cbuffer_process_args(excmd: &mut ExArg) -> Option<Buf> {
         qf_emsg(E_INVARG);
         return None;
     };
-    if buf.ml().ml_mfp.is_none() {
+    if !buf.ml().is_open() {
         qf_emsg(E_BUFFER_IS_NOT_LOADED);
         return None;
     }

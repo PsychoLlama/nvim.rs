@@ -327,7 +327,7 @@ pub(crate) fn ins_compl_next_buf(mut buffer: Buf, flag: u8) -> Buf {
             let skip_buffer = if flag == b'U' {
                 buffer.b_p_bl() != 0
             } else {
-                buffer.b_p_bl() == 0 || buffer.ml().ml_mfp.is_none() != (flag == b'u')
+                buffer.b_p_bl() == 0 || !buffer.ml().is_open() != (flag == b'u')
             };
             // Stop if we found a buffer that matches our criteria.
             if !skip_buffer && !buffer.b_scanned() {

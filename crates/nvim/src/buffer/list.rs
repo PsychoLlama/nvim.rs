@@ -404,7 +404,7 @@ pub fn curbuf_reusable() -> bool {
     let Some(buf) = current_buf() else {
         return false;
     };
-    let empty = buf.ml().ml_mfp.is_none() || buf_is_empty(buf);
+    let empty = !buf.ml().is_open() || buf_is_empty(buf);
     buf.read().name.full().is_none()
         && buf.b_nwindows() <= 1
         && buf.terminal().is_none()
@@ -839,11 +839,11 @@ mod tests {
             assert!(!b.b_s.b_sst.is_allocated());
             assert!(b.b_s.b_keywtab.is_empty());
             assert!(b.b_s.b_keywtab_ic.is_empty());
-            assert!(b.memline().ml_stack.is_empty());
-            assert_eq!(b.memline().ml_chunks.len(), 0);
-            assert!(b.memline().ml_locked.is_none());
+            assert_eq!(b.memline().stack_len(), 0);
+            assert!(!b.memline().has_offsets());
+            assert!(!b.memline().is_locked());
             // The memfile and the line cache's owned text, both owners.
-            assert!(b.memline().ml_mfp.is_none());
+            assert!(!b.memline().is_open());
             assert!(!b.memline().line_is_dirty());
             assert!(b.memline().cached_bytes().is_empty());
             assert!(b.b_marktree.is_empty());

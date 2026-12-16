@@ -25,7 +25,7 @@ pub fn nvim_buf_line_count(buf: BufferHandle) -> Result<Integer, Error> {
     let Some(b) = find_buffer_by_handle(buf)? else {
         return Ok(0);
     };
-    if b.ml().ml_mfp.is_none() {
+    if !b.ml().is_open() {
         return Ok(0);
     }
     Ok(i64::from(b.line_count()))
@@ -47,7 +47,7 @@ pub fn nvim_buf_get_lines(
         return Ok(rv.into());
     };
     // An unloaded buffer has no lines: an empty table for Lua too.
-    if b.ml().ml_mfp.is_none() {
+    if !b.ml().is_open() {
         LineSink::new(stack, &mut rv, 0);
         return Ok(rv.into());
     }
@@ -245,7 +245,7 @@ pub fn nvim_buf_get_text(
         return Ok(rv.into());
     };
     // An unloaded buffer has no text: an empty table for Lua too.
-    if b.ml().ml_mfp.is_none() {
+    if !b.ml().is_open() {
         LineSink::new(stack, &mut rv, 0);
         return Ok(rv.into());
     }
@@ -280,7 +280,7 @@ pub fn nvim_buf_get_offset(buf: BufferHandle, index: Integer) -> Result<Integer,
     let Some(b) = find_buffer_by_handle(buf)? else {
         return Ok(0);
     };
-    if b.ml().ml_mfp.is_none() {
+    if !b.ml().is_open() {
         return Ok(-1);
     }
     let Some(lnum) = LineNr::try_from(index)

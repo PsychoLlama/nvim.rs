@@ -554,7 +554,7 @@ fn attach_terminal(id: uint64_t, cwd: &CStr, cmd: &CStr) {
     let pid = with_job(id, |job| job.proc().pid).unwrap_or(0);
     let buf = Buf::current();
     buf.set_b_p_swf(0);
-    if buf.ml().ml_mfp.is_none() && ml_open(buf).is_err() {
+    if !buf.ml().is_open() && ml_open(buf).is_err() {
         with_job(id, JobProc::stop);
         channel_decref(id);
         return;

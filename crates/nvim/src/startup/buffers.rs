@@ -235,7 +235,7 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
     if RECOVERYMODE.get() {
         MSG_SCROLL.set(1);
         ml_recover(true);
-        if Buf::current().ml().ml_mfp.is_none() {
+        if !Buf::current().ml().is_open() {
             // Recovery failed; there is nothing to edit.
             getout(1);
         }
@@ -274,7 +274,7 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
         dorewind = false;
         Win::current().buffer().make_current();
 
-        if Buf::current().ml().ml_mfp.is_none() {
+        if !Buf::current().ml().is_open() {
             if p_fdls() >= 0 as OptInt {
                 Win::current().set_wo_fdl(p_fdls());
             }

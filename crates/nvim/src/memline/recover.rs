@@ -189,15 +189,10 @@ impl Recovery {
     fn open_swapfile(&mut self, fname_used: &CStr) -> Result<Buf, MemlineError> {
         let buf = Buf::owned_by(self.owned.insert(alloc_unregistered_buffer()));
         self.buf = Some(buf);
-        buf.ml().stack_clear(); // nothing in the stack
-        buf.ml().clear_cache(); // no cached line
-        buf.ml().ml_locked = None; // no locked block
-        buf.set_ml_flags(MlFlags::NONE);
-
         let Some(memfile) = open_memfile(fname_used.to_owned()) else {
             return Err(MemlineError::CannotOpen(ThinCString::from_cstr(fname_used)));
         };
-        buf.ml().ml_mfp = Some(memfile);
+        buf.ml().open_on(memfile);
         Ok(buf)
     }
 
@@ -210,7 +205,7 @@ impl Recovery {
             if let Some(locked) = unlocked {
                 buf.ml().put(locked.id, false);
             }
-            if let Some(memfile) = buf.ml().ml_mfp.take() {
+            if let Some(memfile) = buf.ml().close() {
                 close_memfile(memfile, false);
             }
         }
@@ -861,8 +856,7 @@ pub fn ml_sync_all(check_file: c_int, check_char: c_int, do_fsync: bool) {
     for buf in buffers() {
         if buf
             .ml()
-            .ml_mfp
-            .as_ref()
+            .try_memfile()
             .is_none_or(|memfile| memfile.fname().is_none())
         {
             continue;
@@ -921,8 +915,7 @@ pub fn ml_preserve(buffer: Buf, message: bool, do_fsync: bool) {
 fn preserve(buffer: Buf, do_fsync: bool) -> Result<(), MemlineError> {
     if buffer
         .ml()
-        .ml_mfp
-        .as_ref()
+        .try_memfile()
         .is_none_or(|memfile| memfile.fname().is_none())
     {
         return Err(MemlineError::NothingToPreserve);

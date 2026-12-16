@@ -121,7 +121,7 @@ pub fn spell_add_word(word: &[u8], what: SpellAddType, idx: c_int, undo: bool) {
 
         // Refuse to write the file behind the user's back if they are
         // editing it and have unsaved changes.
-        let open = find_buffer_by_name(name.as_cstr()).filter(|b| b.ml().ml_mfp.is_some());
+        let open = find_buffer_by_name(name.as_cstr()).filter(|b| b.ml().is_open());
         if open.is_some_and(buf_is_changed) {
             emsg(gettext(E_BUFLOADED));
             return;

@@ -148,7 +148,7 @@ fn resolve(args: &[TypVal], result: &mut TypVal) -> Result<Region, Unresolved> {
     } else {
         Buf::current_or_none()
     };
-    let loaded = findbuf.filter(|b| b.ml().ml_mfp.is_some());
+    let loaded = findbuf.filter(|b| b.ml().is_open());
     let Some(findbuf) = loaded else {
         return Err(Unresolved::NotLoaded);
     };

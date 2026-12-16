@@ -265,7 +265,7 @@ fn read_buffer(
 /// Ensure buffer `buffer` is loaded.
 ///
 pub fn buf_ensure_loaded(buffer: Buf) -> bool {
-    if buffer.ml().ml_mfp.is_some() {
+    if buffer.ml().is_open() {
         // already open (common case)
         return true;
     }
@@ -273,7 +273,7 @@ pub fn buf_ensure_loaded(buffer: Buf) -> bool {
     // Make sure the buffer is in a window. Reading nothing is no failure.
     let status = buffer.run_in(|| open_buffer_inner(false, None, ReadFlags::NONE));
     // Autocommands may have wiped out or unloaded the buffer (#42443).
-    status.is_ok() && bufref.valid() && buffer.ml().ml_mfp.is_some()
+    status.is_ok() && bufref.valid() && buffer.ml().is_open()
 }
 
 /// Open the current buffer: open the memfile and read the file into memory.
@@ -460,7 +460,7 @@ fn open_buffer_inner(
 
     // The autocommands may have changed the current buffer.  Apply the
     // modelines to the correct buffer, if it still exists and is loaded.
-    let Some(old) = old_curbuf.get().filter(|b| b.ml().ml_mfp.is_some()) else {
+    let Some(old) = old_curbuf.get().filter(|b| b.ml().is_open()) else {
         return retval;
     };
     // Go to the buffer that was opened, make sure it is in a window.
@@ -508,7 +508,7 @@ fn no_memfile(old_tw: OptInt) -> Result<(), Failed> {
     close_buffer(Some(Win::current()), Buf::current(), 0, false, false, false);
 
     leave_curbuf();
-    if let Some(buf) = buffers().find(|b| b.ml().ml_mfp.is_some()) {
+    if let Some(buf) = buffers().find(|b| b.ml().is_open()) {
         buf.make_current();
     }
 

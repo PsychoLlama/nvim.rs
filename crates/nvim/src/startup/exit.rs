@@ -162,7 +162,7 @@ pub fn getout(mut exitval: c_int) -> ! {
 
         // `BufUnload` for every loaded buffer.
         for buf in buffers() {
-            if buf.ml().ml_mfp.is_some() {
+            if buf.ml().is_open() {
                 let bufref = BufRef::of(buf);
                 let name = buf.read().name.shown().map(XString::from_cstr);
                 let some = Some(buf);
@@ -307,7 +307,7 @@ pub(super) fn abandon_loans(emergency: &Emergency) {
     crate::winlayer::abandon_loans(emergency);
     crate::winlayer::abandon_terminal_loans(emergency);
     for buf in buffers() {
-        if let Some(memfile) = buf.ml_abandoning(emergency).ml_mfp.as_deref_mut() {
+        if let Some(memfile) = buf.ml_abandoning(emergency).try_memfile_mut() {
             memfile.abandon_pins(emergency);
         }
     }

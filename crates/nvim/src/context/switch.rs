@@ -444,7 +444,7 @@ impl CtxSwitch {
         if Win::current().handle() == self.new_curwin
             && !new_curbuf.is(Buf::current_or_none())
             && let Some(new_curbuf) = new_curbuf.get()
-            && new_curbuf.ml().ml_mfp.is_some()
+            && new_curbuf.ml().is_open()
         {
             if Win::current().w_s() == Buf::current().syntax_block() {
                 Win::current().set_w_s(new_curbuf.syntax_block());

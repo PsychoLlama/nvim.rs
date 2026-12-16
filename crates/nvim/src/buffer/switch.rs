@@ -692,7 +692,7 @@ fn unload_buffer(
 
     // When unloading or deleting a buffer that's already unloaded and
     // unlisted: fail silently.
-    if action != DOBUF_WIPE && buffer.ml().ml_mfp.is_none() && buffer.b_p_bl() == 0 {
+    if action != DOBUF_WIPE && !buffer.ml().is_open() && buffer.b_p_bl() == 0 {
         return Unloaded::Done(Err(Failed));
     }
 
@@ -897,7 +897,7 @@ fn walk_jumplist(unloaded: &mut Option<Buf>, update_jumplist: &mut bool) -> Opti
                 || b.b_locked_split() != 0
             {
                 buf = None;
-            } else if b.ml().ml_mfp.is_none() {
+            } else if !b.ml().is_open() {
                 // skip unloaded buf, but may keep it for later
                 unloaded.get_or_insert(b);
                 buf = None;
@@ -947,7 +947,7 @@ fn walk_neighbours(unloaded: &mut Option<Buf>) -> Option<Buf> {
             && !is_quickfix(b)
             && b.b_locked_split() == 0
         {
-            if b.ml().ml_mfp.is_some() {
+            if b.ml().is_open() {
                 return Some(b); // found loaded buffer
             }
             unloaded.get_or_insert(b); // remember unloaded buf for later

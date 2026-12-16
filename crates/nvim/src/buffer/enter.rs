@@ -318,7 +318,7 @@ pub(crate) fn enter_buffer(buffer: Buf) {
     win.set_w_valid(WinValid::NONE);
 
     // Make sure the buffer is loaded.
-    if buffer.ml().ml_mfp.is_none() {
+    if !buffer.ml().is_open() {
         // need to load the file
         //
         // If there is no filetype, allow for detecting one.  Esp. useful for

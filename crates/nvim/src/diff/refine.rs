@@ -420,10 +420,7 @@ fn tokenize_and_diff(dp: &mut DiffBlock, slots: &DiffSlots) {
 
     for (i, map) in linemap.iter_mut().enumerate() {
         dio.diff.hunks.clear();
-        let Some(buf) = slots[i]
-            .and_then(BufId::get)
-            .filter(|b| b.ml().ml_mfp.is_some())
-        else {
+        let Some(buf) = slots[i].and_then(BufId::get).filter(|b| b.ml().is_open()) else {
             continue; // not loaded
         };
         if dp.df_count[i] == 0 {
