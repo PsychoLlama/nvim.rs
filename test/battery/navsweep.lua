@@ -145,13 +145,14 @@ local fixture_basenames = {}
 --- wall-clock second prints too.  Which ones those are is a function of
 --- how fast the machine ran, not of what the code did: an A/B of two
 --- identical binaries differed by exactly one of these lines.  A line
---- that is nothing but the name of a fixture file is therefore dropped.
+--- that is nothing but the name of a fixture file is therefore dropped,
+--- with or without directories before it (`**` finds files in both).
 --- Nothing else the quickfix commands print has that shape.
 local function runv(label, cmd)
   local out = exec(cmd)
   local kept = {}
   for line in (out .. '\n'):gmatch('([^\n]*)\n') do
-    if not fixture_basenames[line] then
+    if not fixture_basenames[line:match('[^/]*$')] then
       kept[#kept + 1] = line
     end
   end
