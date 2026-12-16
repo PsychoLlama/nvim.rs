@@ -2,20 +2,16 @@
 //!
 //! [`jumpto_tag`] takes one stored match, opens the file it names and runs
 //! the search command (or line number) that follows, then puts the cursor
-//! on the tag. [`parse_match`] and [`parse_tag_line`] are the readers for
-//! the two line formats, and [`find_extra`] finds the optional
-//! `;"<Tab>field:value` fields at the end of a line.
+//! on the tag.
 
 #![forbid(unsafe_code)]
 
 use super::Jumped;
 use super::*;
 use crate::buffer::find_buffer_by_name;
-use crate::charset::atoi;
 use crate::cstr;
 use crate::ex_docmd::{cmdmod_add_split, cmdmod_set_tab, cmdmod_tab};
 use crate::guard::{Lock, Suppress};
-use crate::mbyte::c_cluster_len;
 use crate::memory::XString;
 use crate::message::PromptRedraw;
 use crate::option::cpo_has;
@@ -24,7 +20,7 @@ use crate::option::vars::P_PVP;
 use crate::os::fs::path_exists;
 use crate::regexp::skip_regexp_at;
 use crate::search::{SEARCH_KEEP, do_search_in};
-use crate::strings::{FmtArg, find_bytes, format_into};
+use crate::strings::{FmtArg, format_into};
 use crate::tag::LSIZE;
 use crate::types::Failed;
 use crate::window::{WSP_VERT, tab_index};
@@ -32,156 +28,9 @@ use crate::winlayer::TabPage;
 use crate::winlayer::{Buf, Win, WinId};
 use core::ffi::{CStr, c_int, c_uint};
 
-/// The byte `at` of a C string's bytes, NUL past the end.
-fn byte(s: &[u8], at: usize) -> u8 {
-    cstr::byte_at(s, at)
-}
-
-/// Split a tags-file line into name, file name and command.
-///
-/// The three are separated by TABs and the command runs to the end of the
-/// line. Answers `None` for a line that is not of that shape.
-#[inline]
-pub(crate) fn parse_tag_line(line: &[u8]) -> Option<TagParts> {
-    let (parts, complete) = split_fields(line)?;
-    complete.then_some(parts)
-}
-
-/// The name, file name and command of `line`, and whether there is a
-/// command at all; `None` when the line lacks either TAB.
-#[inline]
-fn split_fields(line: &[u8]) -> Option<(TagParts, bool)> {
-    let name_end = find_tab(line, 0)?;
-    let fname = name_end + 1;
-    let fname_end = find_tab(line, fname)?;
-    let command = fname_end + 1;
-    let parts = TagParts {
-        tagname: Span {
-            start: 0,
-            end: name_end,
-        },
-        fname: Span {
-            start: fname,
-            end: fname_end,
-        },
-        command,
-        ..TagParts::default()
-    };
-    // A line that stops after the file name has no command at all.
-    Some((parts, command < line.len()))
-}
-
-/// Whether the line marks the tag as local to its file — a `file:` field.
-pub(crate) fn test_for_static(line: &[u8], tagp: &TagParts) -> bool {
-    let mut at = tagp.command;
-    while let Some(tab) = find_tab(line, at) {
-        at = tab + 1;
-        if line[at..].starts_with(b"file:") {
-            return true;
-        }
-    }
-    false
-}
-
-/// Split a stored match's line into its parts.
-///
-/// On top of what [`parse_tag_line`] finds, this picks the optional
-/// `kind:`, `user_data:` and `line:` fields out of the extra fields at the
-/// end. `line` is the match's line *with* its terminator.
-///
-/// The flag is false for a line that is not a whole tag line. The parts
-/// are still the ones the line has — a line with an empty command still
-/// has its name and file name, which the listings show — and the default
-/// for one without its two TABs.
-pub(crate) fn parse_match(line: &[u8]) -> (TagParts, bool) {
-    let text = &line[..line.len() - 1];
-    let Some((mut tagp, complete)) = split_fields(text) else {
-        return (TagParts::default(), false);
-    };
-    if !complete {
-        return (tagp, false);
-    }
-
-    let mut kind_at = None;
-    let mut user_data_at = None;
-    if let Some(extra) = find_extra(line, tagp.command) {
-        // The command ends where the extra fields begin, less the '|'
-        // an ex-command address is terminated with.
-        tagp.command_end = Some(if extra > tagp.command && line[extra - 1] == b'|' {
-            extra - 1
-        } else {
-            extra
-        });
-        // Past the `;"`; the fields themselves follow a TAB.
-        let after = extra + 2;
-        if byte(line, after) == b'\t' {
-            read_extra_fields(text, after + 1, &mut tagp, &mut kind_at, &mut user_data_at);
-        }
-    }
-
-    tagp.tagkind = kind_at.map(|start| Span {
-        start,
-        end: field_text_end(text, start),
-    });
-    tagp.user_data = user_data_at.map(|start| Span {
-        start,
-        end: field_text_end(text, start),
-    });
-    (tagp, true)
-}
-
-/// Read the `field:value` pairs after a tag's command, from `at`.
-///
-/// Only `kind:`, `user_data:` and `line:` are wanted. A field with no
-/// colon before the next TAB is the kind written in its short form.
-fn read_extra_fields(
-    line: &[u8],
-    mut at: usize,
-    tagp: &mut TagParts,
-    kind: &mut Option<usize>,
-    user_data: &mut Option<usize>,
-) {
-    // Field names are ASCII letters, and any multibyte character is
-    // taken for one too: the loop ends at the first byte that is
-    // neither.
-    while byte(line, at).is_ascii_alphabetic() || c_cluster_len(&line[at..]) > 1 {
-        let field = &line[at..];
-        if field.starts_with(b"kind:") {
-            *kind = Some(at + 5);
-        } else if field.starts_with(b"user_data:") {
-            *user_data = Some(at + 10);
-        } else if field.starts_with(b"line:") {
-            tagp.tagline = LineNr::new(atoi(&field[5..]));
-        }
-        if kind.is_some() && user_data.is_some() {
-            // Nothing else is read from here.
-            return;
-        }
-
-        let colon = field.iter().position(|&b| b == b':');
-        let tab = find_tab(field, 0);
-        if colon.is_none() || tab.is_some_and(|tab| colon > Some(tab)) {
-            // No colon in this field: it is the kind on its own.
-            *kind = Some(at);
-        }
-        let Some(tab) = tab else {
-            return;
-        };
-        at += tab + c_cluster_len(&field[tab..]);
-    }
-}
-
-/// Where a field's value ends: at a TAB, a line ending or the end.
-fn field_text_end(line: &[u8], mut at: usize) -> usize {
-    while !matches!(byte(line, at), 0 | b'\t' | b'\r' | b'\n') {
-        at += c_cluster_len(&line[at..]);
-    }
-    at
-}
-
 /// The name of the file a match points at, as the editor can open it.
-pub(crate) fn tag_full_fname(found: &TagMatch, tagp: &TagParts) -> XString {
-    expand_tag_fname(tagp.fname.of(found.line()), found.tag_fname(), false)
+pub(crate) fn tag_full_fname(found: &TagMatch) -> XString {
+    expand_tag_fname(found.entry().file, found.tag_fname(), false)
 }
 
 /// Whether a match's file name, `fname` in the tags file `tag_fname`, names
@@ -195,47 +44,6 @@ pub(crate) fn test_for_current(fname: &[u8], tag_fname: &[u8], buf_ffname: Optio
     path_full_compare(fullname.as_cstr(), buf_ffname, true, true) as c_uint
         & crate::path::EQUAL_FILES as c_uint
         != 0
-}
-
-/// Find the `;"` that ends a tag's command, skipping over the command.
-///
-/// A command is a line number, a `/pattern/` or a `?pattern?`, optionally
-/// chained with `;`. `text` is NUL-terminated and the command starts at
-/// `start`. Answers where the `;"` starts, or `None` when the line has no
-/// extra fields.
-pub(crate) fn find_extra(text: &[u8], start: usize) -> Option<usize> {
-    let mut at = start;
-    let mut first_char = byte(text, start);
-    loop {
-        let here = byte(text, at);
-        if here.is_ascii_digit() {
-            at += 1;
-            while byte(text, at).is_ascii_digit() {
-                at += 1;
-            }
-        } else if matches!(here, b'/' | b'?') {
-            at += 1 + skip_regexp_at(&text[at + 1..], c_int::from(here), 0);
-            if byte(text, at) != first_char {
-                // The pattern was never closed.
-                return None;
-            }
-            at += 1;
-        } else {
-            // Not a command we know: look for the fields directly.
-            // The '|' is what an ex-command address ends with.
-            let rest = cstr::until_nul(&text[at..]);
-            at += find_bytes(rest, b"|;\"")? + 1;
-            break;
-        }
-        // A ';' chains a second command onto the first.
-        let next = byte(text, at + 1);
-        if byte(text, at) != b';' || !(next.is_ascii_digit() || matches!(next, b'/' | b'?')) {
-            break;
-        }
-        at += 1;
-        first_char = byte(text, at);
-    }
-    text[at..].starts_with(b";\"").then_some(at)
 }
 
 /// Jump to the tag one stored match describes.
@@ -255,23 +63,26 @@ pub(crate) fn jumpto_tag(
         return Err(Failed);
     }
 
-    let retval = match found.parse() {
-        (tagp, true) => {
-            let line = found.line_nul();
-            Jump {
-                pattern: Pattern::of_command(line, &tagp),
-                expanded: expand_tag_fname(tagp.fname.of(line), found.tag_fname(), true),
-                full_fname: None,
-                preview: G_DO_TAGPREVIEW.get() != 0,
-                saved_win: None,
-                reused_window: false,
-                // Opening the file may reset it.
-                key_typed: KEY_TYPED.get(),
-            }
-            .run(line, &tagp, forceit, keep_help)
-        }
-        (_, false) => Err(Failed),
-    };
+    let entry = found.entry();
+    if entry.rest.is_empty() {
+        // It does not say where to go.
+        G_DO_TAGPREVIEW.set(0);
+        return Err(Failed);
+    }
+    let details = entry.details();
+    let retval = Jump {
+        name: entry.name,
+        line: LineNr::new(details.line.unwrap_or(0)),
+        pattern: Pattern::of_command(details.command),
+        expanded: expand_tag_fname(entry.file, found.tag_fname(), true),
+        full_fname: None,
+        preview: G_DO_TAGPREVIEW.get() != 0,
+        saved_win: None,
+        reused_window: false,
+        // Opening the file may reset it.
+        key_typed: KEY_TYPED.get(),
+    }
+    .run(forceit, keep_help);
 
     // For next time.
     G_DO_TAGPREVIEW.set(0);
@@ -280,7 +91,11 @@ pub(crate) fn jumpto_tag(
 
 /// One jump in progress.
 #[derive(Debug)]
-struct Jump {
+struct Jump<'a> {
+    /// The tag.
+    name: &'a [u8],
+    /// The line that a "line:" field names, or 0.
+    line: LineNr,
     /// The tag's command, as a search pattern or an ex command.
     pattern: Pattern,
     /// The expanded name of the file the tag is in.
@@ -303,20 +118,14 @@ struct Jump {
     key_typed: bool,
 }
 
-impl Jump {
+impl Jump<'_> {
     /// The name to open: the absolute form once a preview window made one.
     fn fname(&self) -> &CStr {
         self.full_fname.as_ref().unwrap_or(&self.expanded).as_cstr()
     }
 
     /// Open the file and run the tag's command in it.
-    fn run(
-        &mut self,
-        line: &[u8],
-        tagp: &TagParts,
-        forceit: c_int,
-        keep_help: bool,
-    ) -> Result<Jumped, Failed> {
+    fn run(&mut self, forceit: c_int, keep_help: bool) -> Result<Jumped, Failed> {
         // Check the file exists before abandoning the current one. A
         // name a BufReadCmd autocommand claims (say "http://sys/file")
         // counts as existing.
@@ -375,7 +184,7 @@ impl Jump {
 
         Win::current().set_w_set_curswant(true);
         POSTPONED_SPLIT.set(0);
-        let mut retval = self.run_command(line, tagp).map(|()| Jumped::Done);
+        let mut retval = self.run_command().map(|()| Jumped::Done);
         // Jumping to another file counts as success: at least the file
         // was found.
         if opened == GETFILE_OPEN_OTHER as c_int {
@@ -462,7 +271,7 @@ impl Jump {
     }
 
     /// Run the tag's command: a search, or an ex command in the sandbox.
-    fn run_command(&mut self, line: &[u8], tagp: &TagParts) -> Result<(), Failed> {
+    fn run_command(&mut self) -> Result<(), Failed> {
         // Jumping to a tag is not a real search, so 'hlsearch' must
         // not light up because of it.
         let save_no_hlsearch = NO_HLSEARCH.get();
@@ -475,7 +284,7 @@ impl Jump {
         };
 
         let retval = if self.pattern.is_whole_search() {
-            self.search(line, tagp, search_options)
+            self.search(search_options)
         } else {
             self.pattern.execute();
             Ok(())
@@ -489,12 +298,7 @@ impl Jump {
 
     /// Search for the tag's pattern, guessing at it if it is not there;
     /// E434 when there is nothing to guess from.
-    fn search(
-        &mut self,
-        line: &[u8],
-        tagp: &TagParts,
-        search_options: c_int,
-    ) -> Result<(), Failed> {
+    fn search(&mut self, search_options: c_int) -> Result<(), Failed> {
         let save_p_ws = p_ws();
         let save_p_ic = p_ic();
         let save_p_scs = p_scs();
@@ -509,7 +313,7 @@ impl Jump {
         // first line.
         Win::current()
             .cursor()
-            .set_lnum((tagp.tagline - 1).max(LineNr::ZERO));
+            .set_lnum((self.line - 1).max(LineNr::ZERO));
 
         let found = if self.pattern.search(search_options) {
             Found::Exactly
@@ -519,7 +323,7 @@ impl Jump {
             if self.pattern.search(search_options) {
                 Found::IgnoringCase
             } else {
-                self.guess(tagp.tagname.of(line), search_options)
+                self.guess(self.name, search_options)
             }
         };
 
@@ -597,30 +401,17 @@ struct Pattern {
 }
 
 impl Pattern {
-    /// Copy a tag's command out of its match, dropping any trailing CR/NL
-    /// and the `;"<Tab>field:value` stuff, which is of no use here.
-    fn of_command(line: &[u8], tagp: &TagParts) -> Self {
+    /// Copy a tag's command, up to a line break.
+    fn of_command(command: &[u8]) -> Self {
         let mut buf = vec![0; LSIZE];
-        let command = &line[tagp.command..];
         // The copy stops one short of the buffer's end so that the
         // terminator always fits.
-        let mut len = command
+        let len = command
             .iter()
             .position(|b| matches!(b, 0 | b'\n' | b'\r'))
             .unwrap_or(command.len())
             .min(LSIZE - 1);
         buf[..len].copy_from_slice(&command[..len]);
-
-        if let Some(extra) = find_extra(&buf, 0) {
-            // Drop a trailing "|" that terminates a generic Ex command, so
-            // it is not executed as an empty command separator.
-            len = if extra > 0 && buf[extra - 1] == b'|' {
-                extra - 1
-            } else {
-                extra
-            };
-            buf[len] = 0;
-        }
         Pattern { buf, len }
     }
 

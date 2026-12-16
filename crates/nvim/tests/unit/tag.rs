@@ -1,17 +1,13 @@
 //! Tag lookup: `taglist()`, `:tag`, `:tselect` and the tag stack, over tags
 //! files of the case's own.
 //!
-//! `find_tags` answers the match list everything here reads, and
-//! `parse_match`/`TagParts` split each line into the fields `taglist()`
-//! reports: the name, the file (made relative to the tags file's directory
-//! by `expand_tag_fname`), the command, the kind, `static` (`file:`) and
-//! every other extension field. Sorted files are binary-searched, unsorted
-//! ones scanned; 'tagcase' and 'ignorecase' decide the comparison. `:tag`
-//! jumps by the command and pushes a `Taggy` onto the window's stack.
-//!
-//! Written against the behaviour before the match list stops being a
-//! `char **`, `TagParts` becomes offsets and the stack entry owns its
-//! strings; a row that moves is a behaviour change.
+//! `find_tags` answers the match list everything here reads, and the
+//! `tagsfile` crate splits each line into the fields `taglist()` reports:
+//! the name, the file (made relative to the tags file's directory by
+//! `expand_tag_fname`), the command, the kind, `static` (`file:`) and every
+//! other extension field. Sorted files are bisected, unsorted ones read;
+//! 'tagcase' and 'ignorecase' decide the comparison. `:tag` jumps by the
+//! command and pushes a `Taggy` onto the window's stack.
 
 #![cfg(not(miri))]
 
@@ -122,12 +118,11 @@ fn patterns_case_and_the_unsorted_scan() {
     fx.check(&names("^dup$"), "['dup', 'dup']");
     fx.check(&names("^alpha$"), "['alpha']");
     // Reversed with no header, the file claims nothing and is binary
-    // searched as if sorted: E432, and whether a name is found depends on
-    // where the bisection happens to land.
+    // searched as if sorted: the first line is already behind both names.
     let headless: String = lines.iter().rev().map(|line| format!("{line}\n")).collect();
     sandbox.write("tags", headless.as_bytes());
     fx.check(&names("^dup$"), "[]");
-    fx.check(&names("^alpha$"), "['alpha']");
+    fx.check(&names("^alpha$"), "[]");
     restore(&fx);
 }
 
@@ -291,6 +286,18 @@ fn a_foldcase_file_is_bisected_folded() {
     fx.run("set tagcase=smart");
     fx.check(&names("^ab$"), "['ab']");
     fx.check(&names("^Ab"), "['Abc']");
+    restore(&fx);
+}
+
+/// A `kind:` with nothing behind it is a kind all the same, and the fields
+/// behind it count.
+#[test]
+fn an_empty_kind_does_not_hold_up_the_fields() {
+    let sandbox = sources("tag_empty_kind");
+    sandbox.write("tags", b"foo\tsrc/a.c\t1;\"\tkind:\tin:a b\tfile:\n");
+    let fx = Probe::new(sandbox.editor());
+    fx.run("set tags=./tags");
+    fx.check(&rows("foo"), "[['foo', 'src/a.c', '1', '', 1, 'in=a b']]");
     restore(&fx);
 }
 

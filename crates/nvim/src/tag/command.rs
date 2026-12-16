@@ -676,12 +676,8 @@ impl DoTag {
         let (cur_match, cur_fnum) = (self.cur_match, self.cur_fnum);
         let user_data = if self.use_tfu {
             let found = match_at(self.cur_match);
-            match found.parse() {
-                (tp, true) => tp
-                    .user_data
-                    .map(|span| ThinCString::from_bytes(span.of(found.line()))),
-                (_, false) => None,
-            }
+            let user_data = found.entry().details().user_data();
+            user_data.map(ThinCString::from_bytes)
         } else {
             None
         };

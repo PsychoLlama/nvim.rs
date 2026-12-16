@@ -1,11 +1,9 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod state;
-use crate::ascii::ascii_iswhite;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::has_autocmd;
 use crate::buffer::{buf_is_help, buflist_getfile, find_buf};
-use crate::charset::is_blank_line;
 use crate::cmdexpand::defs::Expand;
 use crate::cmdexpand::expand_one;
 use crate::cursor::check_cursor;
@@ -19,7 +17,6 @@ use crate::eval::{callback_call, list2fpos, set_ref_in_callback};
 use crate::ex_cmds::{GETFILE_OPEN_OTHER, GETFILE_SAME_FILE};
 use crate::ex_cmds::{getfile, prepare_tagpreview};
 use crate::ex_docmd::{do_cmdline_cmd, set_no_hlsearch};
-use crate::fileio::FileOffset;
 use crate::fold::fold_open_cursor;
 use crate::global_cell::GlobalCell;
 use crate::guard::SECURE;
@@ -70,8 +67,6 @@ use i18n::tr;
 // The carve of the transpiled module; see each child's docs.
 mod scan;
 pub(crate) use self::scan::*;
-mod parse;
-pub(crate) use self::parse::*;
 mod collect;
 mod tagfile;
 pub(crate) use self::tagfile::*;
@@ -143,40 +138,6 @@ pub(crate) enum TagCmd {
     LTag,
 }
 
-/// Where one field of a line starts and ends, as byte offsets into it.
-#[derive(Clone, Default, Debug, PartialEq, Eq)]
-pub(crate) struct Span {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-}
-
-impl Span {
-    /// The field's bytes in `line`, the line it was taken from.
-    pub(crate) fn of<'a>(&self, line: &'a [u8]) -> &'a [u8] {
-        &line[self.start..self.end]
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.end - self.start
-    }
-}
-
-/// The parts of one tags-file line, as offsets into the line.
-///
-/// The name and the file name are bracketed; the command runs from
-/// `command` to the end of the line, or to `command_end` when extension
-/// fields follow it. The parts a line need not have — the kind, the user
-/// data — are `None` when absent.
-#[derive(Clone, Default, Debug)]
-pub(crate) struct TagParts {
-    pub(crate) tagname: Span,
-    pub(crate) fname: Span,
-    pub(crate) command: usize,
-    pub(crate) command_end: Option<usize>,
-    pub(crate) tagkind: Option<Span>,
-    pub(crate) user_data: Option<Span>,
-    pub(crate) tagline: LineNr,
-}
 /// Added when the match only holds with case ignored.
 pub const MT_IC_OFF: usize = 4;
 pub const MT_MASK: usize = 7;
@@ -239,9 +200,6 @@ static PREVIEW_ENTRY: GlobalCell<Taggy> = GlobalCell::new(Taggy {
     cur_fnum: None,
     user_data: None,
 });
-/// What separates a tags-file line from the name of the file it came from
-/// in a match.
-pub const TAG_SEP: u8 = 0x2;
 /// Forget which tag the remembered matches are for.
 pub fn tag_freematch() {
     drop(MATCHES_ARE_FOR.take());

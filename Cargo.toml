@@ -38,6 +38,7 @@ members = [
   "crates/spell",
   "crates/statusline",
   "crates/streams",
+  "crates/tagsfile",
   "crates/terminfo",
   "crates/termkey",
   "crates/treesitter",

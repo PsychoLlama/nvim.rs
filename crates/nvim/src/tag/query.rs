@@ -8,7 +8,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::cstr;
 use crate::mbyte::c_cluster_len;
 use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
@@ -17,11 +16,6 @@ use crate::smsg;
 use crate::types::Failed;
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
-
-/// The byte `at` of a C string's bytes, NUL past the end.
-fn byte(s: &[u8], at: usize) -> u8 {
-    cstr::byte_at(s, at)
-}
 
 /// Command-line completion of tag names: the tags `pat` matches, owned.
 ///
@@ -60,19 +54,15 @@ pub(crate) fn tag_matches(tagnames: bool, pat: &CStr) -> Option<Vec<XString>> {
 /// A match with no command of its own still has its name and file name,
 /// and is reshaped all the same.
 fn reshape_match(found: &TagMatch) -> XString {
-    let (parts, _) = found.parse();
-    let line = found.line_nul();
-    let name = parts.tagname.of(line);
-    let fname = parts.fname.of(line);
+    let entry = found.entry();
+    let (name, fname) = (entry.name, entry.file);
     // A match with no kind of its own is reported as a function. The kind
     // may be a multibyte character: all of its bytes are kept.
-    let kind = parts
-        .tagkind
-        .filter(|kind| kind.start < kind.end)
-        .map_or(&b"f"[..], |kind| {
-            let at = &line[kind.start..];
-            &at[..c_cluster_len(at)]
-        });
+    let kind = entry
+        .details()
+        .kind()
+        .filter(|kind| !kind.is_empty())
+        .map_or(&b"f"[..], |kind| &kind[..c_cluster_len(kind)]);
 
     let mut text = XString::with_capacity(name.len() + kind.len() + fname.len() + 2);
     text.push_bytes(name);
@@ -114,101 +104,32 @@ fn trim_eol(mut text: &[u8]) -> &[u8] {
 /// is not a tag line, or is one of a tags file's own `!_TAG_` header
 /// lines, is silently passed over.
 fn describe_match(list: &mut List, found: &TagMatch) -> bool {
-    let (tp, complete) = found.parse();
-    if !complete {
+    let entry = found.entry();
+    // A pseudo-tag line is the file's own metadata, not a tag.
+    if found.line().starts_with(b"!_TAG_") {
         return true;
     }
-    let line = found.line_nul();
-    let text = found.line();
-    let is_static = test_for_static(text, &tp);
-    if text.starts_with(b"!_TAG_") {
-        // A pseudo-tag line: the file's own metadata, not a tag.
-        return true;
-    }
+    let details = entry.details();
 
     let held = tv_dict_alloc();
     let mut dict = held.edit();
 
     // Short-circuiting is upstream's: once one field fails, the rest
     // of these are not tried.
-    let full_fname = tag_full_fname(found, &tp);
-    // A command with no extra fields runs to the end of the line.
-    let command = match tp.command_end {
-        Some(end) => &line[tp.command..end],
-        None => trim_eol(&text[tp.command..]),
-    };
-    let mut ok = add_tag_field(&mut dict, b"name", Some(tp.tagname.of(line))).is_ok()
+    let full_fname = tag_full_fname(found);
+    let mut ok = add_tag_field(&mut dict, b"name", Some(entry.name)).is_ok()
         && add_tag_field(&mut dict, b"filename", Some(trim_eol(&full_fname))).is_ok()
-        && add_tag_field(&mut dict, b"cmd", Some(command)).is_ok()
-        && add_tag_field(
-            &mut dict,
-            b"kind",
-            tp.tagkind.as_ref().map(|kind| kind.of(line)),
-        )
-        .is_ok()
+        && add_tag_field(&mut dict, b"cmd", Some(trim_eol(details.command))).is_ok()
+        && add_tag_field(&mut dict, b"kind", details.kind()).is_ok()
         && dict
-            .add_number(b"static", VarNumber::from(is_static))
+            .add_number(b"static", VarNumber::from(entry.is_static()))
             .is_ok();
-
-    ok &= add_extra_fields(&mut dict, line, &tp);
+    // The others, under the names that the line has for them.
+    for (name, value) in details.named_fields() {
+        ok &= add_tag_field(&mut dict, name, Some(value)).is_ok();
+    }
     drop(dict);
     list.push_dict(Some(held));
-    ok
-}
-
-/// Record the `field:value` pairs after a tag's command as dict entries.
-/// `line` is NUL-terminated.
-///
-/// The kind and the `file:` marker are passed over: both are already
-/// reported under their own keys.
-fn add_extra_fields(dict: &mut Dict, line: &[u8], parts: &TagParts) -> bool {
-    let Some(command_end) = parts.command_end else {
-        return true;
-    };
-    let kind_start = parts.tagkind.as_ref().map(|kind| kind.start);
-    let mut ok = true;
-    // Past the `;"` and the separator after it.
-    let mut p = command_end + 3;
-    while !matches!(byte(line, p), 0 | b'\n' | b'\r') {
-        if let Some(kind) = &parts.tagkind
-            && (Some(p) == kind_start
-                || (Some(p + 5) == kind_start && line[p..].starts_with(b"kind:")))
-        {
-            // "kind:<kind>" or a bare "<kind>": already reported.
-            p = kind.end - 1;
-        } else if line[p..].starts_with(b"file:") {
-            // The static-tag marker, already reported.
-            p += 4;
-        } else if !ascii_iswhite(c_int::from(byte(line, p))) {
-            let name = p;
-            // The field name, read through a *signed* char: a byte
-            // above 0x7f reads negative and ends the name. The value
-            // below is read unsigned; the two really do differ.
-            while (b' '..127).contains(&byte(line, p)) && byte(line, p) != b':' {
-                p += 1;
-            }
-            let len = p - name;
-            if byte(line, p) == b':' && len > 0 {
-                p += 1;
-                let value = p;
-                while byte(line, p) >= b' ' {
-                    p += 1;
-                }
-                if add_tag_field(dict, &line[name..name + len], Some(&line[value..p])).is_err() {
-                    ok = false;
-                }
-            } else {
-                // A field with no colon: pass over its text.
-                while byte(line, p) >= b' ' {
-                    p += 1;
-                }
-            }
-            if byte(line, p) == 0 {
-                break;
-            }
-        }
-        p += c_cluster_len(&line[p..]);
-    }
     ok
 }
 

@@ -368,11 +368,6 @@ pub fn escapes_next(text: &[u8]) -> bool {
     text.first() == Some(&b'\\') && text.get(1).is_some_and(|&next| next != 0)
 }
 
-/// Whether `text` holds nothing but white space, up to a line end or a NUL.
-pub(crate) fn is_blank_line(text: &[u8]) -> bool {
-    matches!(cstr::byte_at(text, skip::white(text)), 0 | b'\r' | b'\n')
-}
-
 /// `text` with each backslash that escapes the byte after it removed, up to
 /// the first NUL.
 pub fn backslash_halved(text: &[u8]) -> Vec<u8> {

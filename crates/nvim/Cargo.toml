@@ -108,6 +108,8 @@ nvim-filename = { path = "../filename" }
 nvim-filesearch = { path = "../filesearch" }
 # The format language of 'statusline' and the options like it.
 nvim-statusline = { path = "../statusline" }
+# Tags files read and searched.
+nvim-tagsfile = { path = "../tagsfile" }
 # Digraphs: the default table, the user's own, and typing one.
 nvim-digraph = { path = "../digraph" }
 # C indenting: 'cindent', 'cinoptions' and 'cinkeys'.
