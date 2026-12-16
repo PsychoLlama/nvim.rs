@@ -55,7 +55,7 @@ use crate::smsg;
 use crate::spell::{
     DICTIONARIES, LAST_REPLACEMENT, SMT_ALL, SpellReplacement, check_need_cap, parse_spelllang,
 };
-use crate::spellsuggest::{SPELL_SUGGEST_TIMEOUT, SPS_LIMIT, SPS_METHOD, spell_find_suggest};
+use crate::spellsuggest::{SPS_LIMIT, SPS_METHOD, spell_find_suggest};
 use crate::types::Key;
 use crate::types::{BoolVarValue, TypVal, VarNumber};
 use crate::types::{ColNr, Pos};
@@ -121,7 +121,6 @@ fn suggest_and_replace(count: c_int, prev_cursor: Pos) -> Result<Option<Search>,
 
     // Autocommands may free the line, so work from a copy.
     let line = Lines::current().line(lnum).to_vec();
-    SPELL_SUGGEST_TIMEOUT.set(5000);
 
     // List at most as many as fit on the screen, or as `'spellsuggest'`
     // allows, whichever is smaller.

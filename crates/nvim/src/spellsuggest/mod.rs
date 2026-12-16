@@ -38,9 +38,9 @@ pub(crate) use prompt::spell_suggest;
 pub(crate) use sps::{spell_apply_sps, spell_check_sps};
 use sps::{spell_suggest_expr, spell_suggest_file};
 
-/// How long the trie walk may run for, in milliseconds; `timeout:` in
-/// `'spellsuggest'` sets it, and a fresh `z=` resets it.
-static SPELL_SUGGEST_TIMEOUT: GlobalCell<c_int> = GlobalCell::new(5000);
+/// How long the trie walk may run for, in milliseconds, when there is no
+/// `timeout:` in `'spellsuggest'`.
+const DEFAULT_TIMEOUT: c_int = 5000;
 
 /// How `'spellsuggest'` asks for the search to be done.
 static SPS_METHOD: GlobalCell<Method> = GlobalCell::new(Method::Best);
@@ -108,6 +108,7 @@ fn spell_find_suggest(mut request: Request<'_>, interactive: bool) -> Option<Sea
     // a copy.
     let sps = P_SPS.get();
     let mut rest: &[u8] = until_nul(&sps);
+    let mut timeout = DEFAULT_TIMEOUT;
     // How the internal search was done, once it was.
     let mut searched = None;
     while !rest.is_empty() {
@@ -123,12 +124,11 @@ fn spell_find_suggest(mut request: Request<'_>, interactive: bool) -> Option<Sea
         } else if let Some(fname) = part.strip_prefix(b"file:") {
             spell_suggest_file(&mut su, fname);
         } else if let Some(ms) = part.strip_prefix(b"timeout:") {
-            SPELL_SUGGEST_TIMEOUT.set(atoi(ms));
+            timeout = atoi(ms);
         } else if searched.is_none() {
             // The internal method runs at most once.
             suggest_load_files();
             let method = SPS_METHOD.get();
-            let timeout = SPELL_SUGGEST_TIMEOUT.get();
             DICTIONARIES.with(|dicts| su.search(dicts, &Editor, method, timeout));
             // Interrupted searches still show what they found. `GOT_INT` is
             // only cleared for a command, not for `spellsuggest()`.
