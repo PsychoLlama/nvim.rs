@@ -334,7 +334,7 @@ impl LoadedLangs {
     }
 }
 
-/// The language table. Windows name its slots in their `b_langp`.
+/// The language table. Windows name its slots in their spell context.
 pub(crate) static LOADED_LANGS: GlobalCell<LoadedLangs> = GlobalCell::new(LoadedLangs::new());
 
 /// The loaded languages' slots, newest first: a copy to walk, because a

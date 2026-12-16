@@ -57,6 +57,7 @@ use crate::undo::u_save_cursor;
 
 mod chartab;
 mod check;
+mod context;
 mod dump;
 mod lang;
 mod lookup;
@@ -72,10 +73,12 @@ pub use chartab::{
 pub(crate) use chartab::{
     casefold_len, spell_isupper, spelltab_fold, spelltab_isu, spelltab_isw, spelltab_upper,
 };
+pub(crate) use check::spell_check_in;
 pub use check::{
     check_need_cap, expand_spelling, no_spell_checking, spell_check_window, spell_expand_check_cap,
     spell_to_word_end, spell_valid_case, spell_word_start,
 };
+pub use context::{SpellContext, WordChars};
 pub use dump::{ex_spelldump, ex_spellinfo, spell_dump_compl};
 pub(crate) use lang::{compile_cap_prog, compile_cap_prog_value};
 pub use lang::{
@@ -256,8 +259,8 @@ pub(crate) struct MatchInf<'a> {
     /// The best result so far, and the capitalisation it assumed.
     pub result: SpellResult,
     pub capflags: WordFlags,
-    /// The window the lookup is for.
-    pub win: Win,
+    /// The window's word characters.
+    pub chars: &'a WordChars,
     /// For NOBREAK: the best result reached *without* a good word
     /// following, kept as a fall-back.
     pub result2: SpellResult,
@@ -269,19 +272,18 @@ pub(crate) struct MatchInf<'a> {
 }
 
 impl<'a> MatchInf<'a> {
-    /// The state for checking `word` in `win`, whose languages are `langp`
-    /// in `langs`, with the walk at the word's first character and nothing
+    /// The state for checking `word` in `context`, whose languages are in
+    /// `langs`, with the walk at the word's first character and nothing
     /// accepted yet. The language being tried is set per language.
     pub(crate) fn new(
         word: &'a [u8],
-        win: Win,
+        context: &'a SpellContext,
         langs: &'a LoadedLangs,
-        langp: &'a [LangP],
         ends: &'a mut Vec<WordEnd>,
     ) -> Self {
         MatchInf {
             langs,
-            langp,
+            langp: &context.langs,
             lp: LangP {
                 slang: LangId(u32::MAX),
                 sallang: None,
@@ -305,7 +307,7 @@ impl<'a> MatchInf<'a> {
             compextra: 0,
             result: 0,
             capflags: WordFlags::NONE,
-            win,
+            chars: &context.chars,
             result2: 0,
             end2: 0,
             ends,

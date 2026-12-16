@@ -536,8 +536,8 @@ w_lines[b].clone()` (the right side's read temporary lives to the end of
   need out of the pattern first, and the state cache walk in
   `record_line` scopes its borrow before storing a state. The spell
   checker's per-character `MIDWORD`/`cjk` questions read their two `Copy`
-  fields in place (`Win::spell_ismw`, `Win::spell_cjk`: the owner checked,
-  no count), and `current_attr` asks the block's three flags once per call
+  fields in place (the owner checked, no count; they go through the
+  `SpellContext` the check borrows once now), and `current_attr` asks the block's three flags once per call
   rather than per loop. Cost (release, codegen-units = 1, cachegrind Ir)
   against the build before both rows: spellbench +1.25 % (the owner check
   in `spell_iswordp`), scrbench +0.65 % (most of it `win_line` register

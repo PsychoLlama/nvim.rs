@@ -18,7 +18,7 @@ use crate::os::fs::FileID;
 use crate::os::libc::{int16_t, int64_t, size_t, time_t, uint32_t, uint64_t};
 use crate::regexp::RegMMatch;
 use crate::registry::IdMap;
-use crate::spell::LangP;
+use crate::spell::SpellContext;
 use crate::syntax::{SynCluster, SynPat};
 use crate::undo::node::{UndoLink, VisualInfo};
 use crate::usercmd::UserCmd;
@@ -859,11 +859,8 @@ pub struct SynBlock {
     /// `display_tick` at the last parse, which the cache's cleanup ages its
     /// entries against.
     pub b_sst_lasttick: DispTick,
-    /// The window's `'spelllang'`, resolved.
-    pub b_langp: Vec<LangP>,
-    pub b_spell_ismw: [bool; 256],
-    /// The `MIDWORD` characters above 255, run together.
-    pub b_spell_ismw_mb: Vec<u8>,
+    /// The window's spell options, resolved.
+    pub b_spell: SpellContext,
     pub b_p_spc: Option<XString>,
     /// `'spellcapcheck'` compiled.
     pub b_cap_prog: Option<crate::regexp::OwnedProg>,
@@ -871,7 +868,6 @@ pub struct SynBlock {
     pub b_p_spl: Option<XString>,
     pub b_p_spo: Option<XString>,
     pub b_p_spo_flags: ::core::ffi::c_uint,
-    pub b_cjk: ::core::ffi::c_int,
     pub b_syn_chartab: [uint64_t; 4],
     pub b_syn_isk: Option<XString>,
 }

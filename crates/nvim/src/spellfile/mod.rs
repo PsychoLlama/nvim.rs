@@ -6,7 +6,9 @@ use crate::charset::getdigits_int_at;
 use crate::cstr;
 use crate::input::state::GOT_INT;
 use crate::mbyte::Codepoint;
+use crate::spell::WordChars;
 use crate::spell::{SPELL_ADD_BAD, SPELL_ADD_GOOD, SpellBuf};
+use crate::winlayer::Win;
 use core::cell::RefCell;
 
 use crate::ascii::TAB;
@@ -143,6 +145,9 @@ pub(crate) struct SpellInfo {
     /// Per depth: the head of the chain the last word walked there, and the
     /// node it stopped at; see `wordtree`.
     si_path_hint: [Option<(NodeId, NodeId)>; MAXWLEN],
+    /// The word characters of the window `:mkspell` was given in, which is
+    /// what cases and sounds are worked out with.
+    si_chars: WordChars,
     si_spellbuf: Option<SpellBuf>,
     si_ascii: ::core::ffi::c_int,
     si_add: ::core::ffi::c_int,
@@ -371,6 +376,7 @@ impl SpellInfo {
             si_free_count: 0,
             si_end_hint: wordtree::EndHints::default(),
             si_path_hint: [None; MAXWLEN],
+            si_chars: WordChars::NONE,
             si_spellbuf: None,
             si_ascii: 0,
             si_add: 0,
@@ -510,6 +516,7 @@ pub fn mkspell(fnames: &[&[u8]], ascii: bool, over_write: bool, added_word: bool
     let fcount = ::core::ffi::c_int::try_from(fnames.len()).unwrap_or(::core::ffi::c_int::MAX);
     let mut afile: Vec<Option<AffFile>> = Vec::new();
     let mut spin = SpellInfo::new();
+    spin.si_chars = Win::current().syntax().read().b_spell.chars.clone();
     spin.si_verbose = ::core::ffi::c_int::from(!added_word);
     spin.si_ascii = ::core::ffi::c_int::from(ascii);
     spin.si_followup = 1;

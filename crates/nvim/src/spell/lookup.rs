@@ -151,7 +151,7 @@ pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
     }
 
     // Now try the endings, longest first.
-    let win = mip.win;
+    let chars = mip.chars;
     while mip.ends.len() > base {
         let WordEnd { len: end_len, node } = mip.ends.pop().expect("above base");
         let mut arridx = node;
@@ -164,7 +164,7 @@ pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
         // A word character right after the match means this is not the
         // end of a word — unless the language compounds or does not
         // break, in which case what follows may continue it.
-        let word_ends = if spell_iswordp(tail(text!(mip, keep), wlen), win) {
+        let word_ends = if spell_iswordp(tail(text!(mip, keep), wlen), chars) {
             if slang.sl_compprog.borrow().is_none() && !slang.sl_nobreak {
                 continue;
             }
@@ -336,7 +336,7 @@ fn try_variant(
         // are not worth checking.
         if mip.cend != Some(wlen) {
             mip.cend = Some(wlen);
-            mip.capflags = captype(mip.word, wlen);
+            mip.capflags = captype(mip.word, wlen, mip.chars);
         }
 
         if mip.capflags == WordFlags::KEEPCAP || !spell_valid_case(mip.capflags, flags) {
@@ -588,7 +588,7 @@ fn compound_part_allowed(
         } else {
             compoff
         };
-        let capflags = captype(tail(mip.word, p), wlen - p.min(wlen));
+        let capflags = captype(tail(mip.word, p), wlen - p.min(wlen), mip.chars);
         if capflags == WordFlags::KEEPCAP
             || (capflags == WordFlags::ALLCAP && flags.has(WordFlags::FIXCAP))
         {
@@ -602,7 +602,7 @@ fn compound_part_allowed(
             if p > 0 {
                 p -= head_off(mip.word, p - 1) + 1;
             }
-            let reject = if spell_iswordp_nmw(tail(mip.word, p), mip.win) {
+            let reject = if spell_iswordp_nmw(tail(mip.word, p), mip.chars) {
                 capflags == WordFlags::ONECAP
             } else {
                 flags.has(WordFlags::ONECAP) && capflags != WordFlags::ONECAP
@@ -627,7 +627,7 @@ fn compound_part_allowed(
         if counts_syllables(slang) {
             // Only syllable counting needs the word itself.
             if keep {
-                let _ = spell_casefold(mip.win, mip.word, wlen, &mut fword);
+                let _ = spell_casefold(mip.chars, mip.word, wlen, &mut fword);
             } else {
                 let n = endlen.min(MAXWLEN - 1);
                 fword[..n].copy_from_slice(&mip.fword[..n]);
@@ -906,11 +906,11 @@ pub(super) fn find_prefix(mip: &mut MatchInf<'_>, mode: c_int) {
 /// the word ends.
 fn fold_more(mip: &mut MatchInf<'_>) -> usize {
     let p = mip.fend;
-    let win = mip.win;
+    let chars = mip.chars;
     let word = mip.word;
     loop {
         mip.fend = advance(word, mip.fend);
-        if byte_at(word, mip.fend) == 0 || !spell_iswordp(tail(word, mip.fend), win) {
+        if byte_at(word, mip.fend) == 0 || !spell_iswordp(tail(word, mip.fend), chars) {
             break;
         }
     }
@@ -922,7 +922,12 @@ fn fold_more(mip: &mut MatchInf<'_>) -> usize {
 
     let fwordlen = mip.fwordlen;
     let taken = mip.fend - p;
-    let folded = casefold_len(win, tail(word, p), taken, &mut mip.fword[fwordlen..MAXWLEN]);
+    let folded = casefold_len(
+        chars,
+        tail(word, p),
+        taken,
+        &mut mip.fword[fwordlen..MAXWLEN],
+    );
     let flen = folded.unwrap_or_else(|written| written);
     mip.fwordlen += flen;
     flen

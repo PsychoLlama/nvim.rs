@@ -494,7 +494,7 @@ fn copy_spell_options(b: Buf) {
     copy_sctx(b, BUF_OPT_SPELLLANG);
     b.edit().b_s.b_p_spo = p_spo(dup);
     copy_sctx(b, BUF_OPT_SPELLOPTIONS);
-    b.edit().b_s.b_p_spo_flags = SPO_FLAGS.get();
+    b.edit().b_s.set_spell_options(SPO_FLAGS.get());
 }
 
 /// The indent and format expressions, suffixes and the keymap with its

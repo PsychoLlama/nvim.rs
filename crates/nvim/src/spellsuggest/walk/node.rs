@@ -48,7 +48,6 @@ use crate::spellsuggest::walk::{
 use crate::spellsuggest::{
     MAXWLEN, SCORE_ICASE, SCORE_NONWORD, SCORE_RARE, SCORE_REGION, SugInfo, copy_terminated,
 };
-use crate::winlayer::Win;
 use core::ffi::c_int;
 
 /// Where the last blank-separated word of `text` starts. `text` ends at its
@@ -195,7 +194,7 @@ impl Walk<'_> {
             || if self.soundfold {
                 ascii_iswhite(self.fword_at(bad_idx))
             } else {
-                !spell_iswordp(&self.fword[bad_idx..], Win::current())
+                !spell_iswordp(&self.fword[bad_idx..], &self.su.su_context.chars)
             };
         self.tword[self.stack[level].good_len as usize] = 0;
 
@@ -268,7 +267,11 @@ impl Walk<'_> {
                 newscore += SCORE_RARE;
             }
             let preword_len = self.stack[level].preword_len as usize;
-            let caps = captype(&self.preword[preword_len..], usize::MAX);
+            let caps = captype(
+                &self.preword[preword_len..],
+                usize::MAX,
+                &self.su.su_context.chars,
+            );
             if !spell_valid_case(self.su.su_badflags, caps) {
                 newscore += SCORE_ICASE;
             }
@@ -495,7 +498,7 @@ impl Walk<'_> {
             // A compound word appended after a word character must not
             // start with a capital.
             if let Some(tail) = prev_word_tail
-                && spell_iswordp_nmw(&self.preword[tail..], Win::current())
+                && spell_iswordp_nmw(&self.preword[tail..], &self.su.su_context.chars)
             {
                 caps -= WordFlags::ONECAP;
             }
@@ -525,10 +528,12 @@ impl Walk<'_> {
         // as in "thes," -> "these". `bad_idx` is not zero -- tested just
         // above -- so there is a character before it to step back over.
         let p = char_back(self.fword, self.stack[level].bad_idx as usize);
-        if !spell_iswordp(until_nul(&self.fword[p..]), Win::current()) && self.preword[0] != 0 {
+        if !spell_iswordp(until_nul(&self.fword[p..]), &self.su.su_context.chars)
+            && self.preword[0] != 0
+        {
             let end = self.preword_len();
             let q = char_back(&self.preword, end);
-            if spell_iswordp(&self.preword[q..end], Win::current()) {
+            if spell_iswordp(&self.preword[q..end], &self.su.su_context.chars) {
                 newscore += SCORE_NONWORD;
             }
         }
@@ -561,7 +566,7 @@ impl Walk<'_> {
         if self.su.su_badflags.has(WordFlags::MIXCAP) {
             // With mixed case there is no telling whether the word
             // should be upper or lower case, so offer both.
-            let caps = captype(&self.preword, usize::MAX);
+            let caps = captype(&self.preword, usize::MAX, &self.su.su_context.chars);
             if caps.is_empty() || caps == WordFlags::ALLCAP {
                 let split_off = self.stack[level].split_off as usize;
                 // `tword` was terminated before this ran.

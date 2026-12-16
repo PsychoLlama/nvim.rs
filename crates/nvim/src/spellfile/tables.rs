@@ -16,8 +16,8 @@ use crate::cstr;
 use crate::mbyte::Codepoint;
 use crate::message_fmt::msg_cstr;
 use crate::smsg;
+use crate::spell::WordChars;
 use crate::strings::find_char;
-use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
@@ -99,7 +99,7 @@ pub(super) fn add_rep_entry(
     } else {
         &mut spin.si_rep
     };
-    add_fromto(out, &from, &to);
+    add_fromto(out, &spin.si_chars, &from, &to);
 }
 
 /// `MAP`: a group of characters that count as near-equivalent.
@@ -162,15 +162,15 @@ pub(super) fn handle_sal(spin: &mut SpellInfo, items: &[&CStr]) {
     }
     // "_" means the rule deletes what it matched.
     let to = if items[2] == c"_" { c"" } else { items[2] };
-    add_fromto(&mut spin.si_sal, items[1], to);
+    add_fromto(&mut spin.si_sal, &spin.si_chars, items[1], to);
 }
 
 /// Add a case-folded from/to pair to one of the substitution tables.
-pub(super) fn add_fromto(out: &mut Vec<RepItem>, from: &CStr, to: &CStr) {
+pub(super) fn add_fromto(out: &mut Vec<RepItem>, chars: &WordChars, from: &CStr, to: &CStr) {
     // `word` is MAXWLEN, the bound `spell_casefold` is given.
     let folded = |s: &CStr| -> Box<[u8]> {
         let mut word = [0u8; MAXWLEN];
-        let _ = spell_casefold(Win::current(), s.to_bytes(), s.count_bytes(), &mut word);
+        let _ = spell_casefold(chars, s.to_bytes(), s.count_bytes(), &mut word);
         cstr::until_nul(&word).into()
     };
     out.push(RepItem {

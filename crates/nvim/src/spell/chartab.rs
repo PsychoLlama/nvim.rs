@@ -7,7 +7,7 @@
 //! and the folded and upper-cased forms.
 //!
 //! Only bytes below 256 live in the table. Wider characters are classified
-//! by [`utf_class`] instead, through [`spell_mb_isword_class`], and folded
+//! by [`utf_class`] instead, through [`WordChars::is_word_class`], and folded
 //! and upper-cased by the general [`Codepoint::fold`]/[`Codepoint::to_upper`].
 //!
 //! [`init_spell_chartab`] fills the table from the current encoding at
@@ -25,8 +25,6 @@ use crate::cstr::byte_at;
 use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::spell::WordFlags;
-use crate::strings::find_char;
-use crate::winlayer::Win;
 use core::ffi::c_int;
 
 use crate::mbyte::MB_MAXBYTES;
@@ -35,7 +33,7 @@ use crate::os::libc::uint8_t;
 use crate::spell::SpellTab;
 use crate::types::Failed;
 
-use super::{DID_SET_SPELLTAB, MAXWLEN, SPELLTAB};
+use super::{DID_SET_SPELLTAB, MAXWLEN, SPELLTAB, WordChars};
 
 /// A table holding the ASCII answers: digits and letters are word
 /// characters, `A`-`Z` are upper case, and everything else maps to itself.
@@ -145,86 +143,59 @@ pub(crate) fn tail(text: &[u8], at: usize) -> &[u8] {
     text.get(at..).unwrap_or(&[])
 }
 
-/// Whether `c` is one of the window's multibyte `MIDWORD` characters.
-fn is_midword_mb(window: Win, c: c_int) -> bool {
-    find_char(&window.syntax().read().b_spell_ismw_mb, Codepoint::new(c)).is_some()
-}
-
 /// Whether `p` starts with a word character.
 ///
 /// `p` is the text from the position of interest to the end of its string;
-/// its end, or a NUL in it, is the terminator.
+/// its end, or a NUL in it, is the terminator. `chars` are the window's.
 ///
 /// A "midword" character — one listed in the language's `MIDWORD` — counts
 /// as a word character when a word character follows it, so that
 /// `they're` is one word but `they there` is two. That only works past the
 /// first character of a word, which is all the callers need.
-pub fn spell_iswordp(p: &[u8], window: Win) -> bool {
+pub fn spell_iswordp(p: &[u8], chars: &WordChars) -> bool {
     let first = p.first().copied().unwrap_or(0);
     let mut s = p;
     if first != 0 && first < 0x80 && p.get(1).is_none_or(|&next| next < 0x80) {
         // Be quick for ASCII: one byte, and nothing composing on it.
-        if window.spell_ismw(usize::from(first)) {
+        if chars.is_midword(Codepoint::byte(first)) {
             s = &p[1..];
         }
     } else {
         // An illegal byte is a cluster of its own and reads as its value,
         // so it lands in the table like any other byte below 256.
-        let c = char_at(p);
-        let midword = if c.get() < 256 {
-            window.spell_ismw(tab_index(c.get()))
-        } else {
-            is_midword_mb(window, c.get())
-        };
-        if midword {
+        if chars.is_midword(char_at(p)) {
             s = tail(p, c_cluster_len(p));
         }
     }
 
     let c = char_at(s);
     if c > 255 {
-        return spell_mb_isword_class(utf_class(c), window);
+        return chars.is_word_class(utf_class(c));
     }
     spelltab_isw(tab_index(c.get()))
 }
 
 /// Whether `p` starts with a word character, ignoring midword characters.
-pub fn spell_iswordp_nmw(p: &[u8], window: Win) -> bool {
+pub fn spell_iswordp_nmw(p: &[u8], chars: &WordChars) -> bool {
     let c = char_at(p);
     if c > 255 {
-        return spell_mb_isword_class(utf_class(c), window);
+        return chars.is_word_class(utf_class(c));
     }
     spelltab_isw(tab_index(c.get()))
 }
 
-/// Whether a character class from [`utf_class`] is a word character.
-///
-/// Only meaningful above 255. Unicode sub- and superscripts are excluded;
-/// with `'spelloptions'` containing `cjk` the East Asian scripts are too.
-fn spell_mb_isword_class(cl: c_int, window: Win) -> bool {
-    if window.spell_cjk() {
-        return cl == 2 || cl == 0x2800;
-    }
-    cl >= 2 && cl != 0x2070 && cl != 0x2080 && cl != 3
-}
-
 /// Wide-character [`spell_iswordp`]: `w` is the tail of a character array
 /// starting at the position of interest, its end or a zero the terminator.
-pub(super) fn spell_iswordp_w(w: &[c_int], window: Win) -> bool {
+pub(super) fn spell_iswordp_w(w: &[c_int], chars: &WordChars) -> bool {
     let first = w.first().copied().unwrap_or(0);
-    let midword = if first < 256 {
-        window.spell_ismw(tab_index(first))
-    } else {
-        is_midword_mb(window, first)
-    };
-    let c = if midword {
+    let c = if chars.is_midword(Codepoint::new(first)) {
         w.get(1).copied().unwrap_or(0)
     } else {
         first
     };
 
     if c > 255 {
-        return spell_mb_isword_class(utf_class(Codepoint::new(c)), window);
+        return chars.is_word_class(utf_class(Codepoint::new(c)));
     }
     spelltab_isw(tab_index(c))
 }
@@ -238,8 +209,13 @@ pub(super) fn spell_iswordp_w(w: &[c_int], window: Win) -> bool {
 ///
 /// Answers `Err` when the result does not fit in `out`, having still
 /// terminated what was written.
-pub fn spell_casefold(window: Win, text: &[u8], len: usize, out: &mut [u8]) -> Result<(), Failed> {
-    casefold_len(window, text, len, out)
+pub fn spell_casefold(
+    chars: &WordChars,
+    text: &[u8],
+    len: usize,
+    out: &mut [u8],
+) -> Result<(), Failed> {
+    casefold_len(chars, text, len, out)
         .map(|_| ())
         .map_err(|_| Failed)
 }
@@ -247,7 +223,7 @@ pub fn spell_casefold(window: Win, text: &[u8], len: usize, out: &mut [u8]) -> R
 /// [`spell_casefold`], answering how many bytes it wrote before the
 /// terminator: `Err` with that count when the result did not fit.
 pub(crate) fn casefold_len(
-    window: Win,
+    chars: &WordChars,
     text: &[u8],
     len: usize,
     out: &mut [u8],
@@ -288,7 +264,7 @@ pub(crate) fn casefold_len(
         if c.get() == 0x3a3 || c.get() == 0x3c2 {
             // Greek sigma folds to the final form at the end of a word
             // and to the medial form anywhere else.
-            c = if p == len || !spell_iswordp(tail(text, p), window) {
+            c = if p == len || !spell_iswordp(tail(text, p), chars) {
                 Codepoint::new(0x3c2)
             } else {
                 Codepoint::new(0x3c3)
@@ -325,12 +301,11 @@ pub(crate) fn step(text: &[u8], at: usize) -> usize {
 ///
 /// `WordFlags::KEEPCAP` means the pattern is neither of the simple ones —
 /// "MacBeth" — so the word tree has to store it spelled out.
-pub fn captype(text: &[u8], end: usize) -> WordFlags {
+pub fn captype(text: &[u8], end: usize, chars: &WordChars) -> WordFlags {
     let at_end = |p: usize| p >= end || byte_at(text, p) == 0;
-    let window = Win::current();
     // Skip over any leading non-word characters.
     let mut p = 0;
-    while !spell_iswordp_nmw(tail(text, p), window) {
+    while !spell_iswordp_nmw(tail(text, p), chars) {
         if at_end(p) {
             return WordFlags::NONE;
         }
@@ -345,7 +320,7 @@ pub fn captype(text: &[u8], end: usize) -> WordFlags {
 
     while !at_end(p) {
         let rest = tail(text, p);
-        if spell_iswordp_nmw(rest, window) {
+        if spell_iswordp_nmw(rest, chars) {
             if !spell_isupper(char_at(rest).get()) {
                 // A lower-case letter after two upper-case ones, or
                 // after a mix, cannot be described by a flag.

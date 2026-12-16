@@ -87,7 +87,6 @@ use super::low16;
 use crate::cstr;
 use crate::narrow::len_as_int;
 use crate::spell::WordFlags;
-use crate::winlayer::Win;
 use core::ffi::{CStr, c_int, c_uint};
 use core::hash::{BuildHasherDefault, Hasher};
 use core::num::NonZeroU32;
@@ -323,7 +322,7 @@ pub(super) fn store_word(
 ) -> Result<(), Failed> {
     debug_assert!(!word.contains(&(0)), "a word is cut at its NUL");
     let text = word;
-    let ct = captype(text, text.len());
+    let ct = captype(text, text.len(), &spin.si_chars);
     if !valid_spell_word(text) {
         return Err(Failed);
     }
@@ -332,7 +331,7 @@ pub(super) fn store_word(
     // What was written before the terminator, whether or not it all fit;
     // folding a character never yields a NUL.
     let (Ok(folded_len) | Err(folded_len)) =
-        casefold_len(Win::current(), text, text.len(), &mut foldword);
+        casefold_len(&spin.si_chars, text, text.len(), &mut foldword);
 
     let root = spin.si_foldroot.expect("mkspell allocates the roots first");
     let with_case = ct | flags;

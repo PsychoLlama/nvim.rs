@@ -106,7 +106,7 @@ pub fn did_set_spelloptions(args: &mut OptSet) -> Result<(), OptError> {
             SPO_FLAGS.set(mask);
         }
         if local {
-            wp.syntax().edit().b_p_spo_flags = mask;
+            wp.syntax().edit().set_spell_options(mask);
         }
     }
     Ok(())

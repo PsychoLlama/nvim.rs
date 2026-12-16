@@ -148,7 +148,7 @@ pub(super) fn spell_suggest_file(su: &mut SugInfo, fname: &[u8]) {
         let mut good = &good[..good.iter().position(|&b| b < b' ').unwrap_or(good.len())];
 
         // A suggestion with no case of its own takes the bad word's.
-        if captype(good, good.len()).is_empty() {
+        if captype(good, good.len(), &su.su_context.chars).is_empty() {
             make_case_word(good, &mut cword, su.su_badflags);
             good = crate::cstr::until_nul(&cword);
         }

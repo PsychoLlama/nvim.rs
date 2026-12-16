@@ -245,7 +245,7 @@ fn comment_out_word(fname: &CStr, word: &[u8], undo: bool) -> bool {
 /// `.add` file named after the language and encoding in use.
 fn init_spellfile() {
     if Win::current().syntax().read().b_p_spl.first_byte() == 0
-        || Win::current().syntax().read().b_langp.is_empty()
+        || Win::current().syntax().read().b_spell.langs.is_empty()
     {
         return;
     }
@@ -294,7 +294,7 @@ fn init_spellfile() {
 
     // The suffix has to match the file actually loaded, which may be
     // the ASCII build of the language rather than the current encoding.
-    let first = Win::current().syntax().read().b_langp[0].slang;
+    let first = Win::current().syntax().read().b_spell.langs[0].slang;
     let ascii = with_lang(first, |slang| {
         has_bytes(path_tail(slang.sl_fname.as_cstr()), b".ascii.")
     });

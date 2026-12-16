@@ -809,51 +809,6 @@ impl Win {
     }
 }
 
-impl Win {
-    /// The syntax block the window uses, checked for a place read: its
-    /// buffer's `b_s` (the buffer checked live and lent to no edit) or its
-    /// own `:ownsyntax` block (owned by the window, whose `w_s` getter just
-    /// checked it). The address is only ever read through by place, for one
-    /// `Copy` field.
-    #[inline(always)]
-    #[track_caller]
-    fn syn_block_place(self) -> *const SynBlock {
-        let at = self.w_s();
-        let buffer = self.w_buffer();
-        if !buffer.is_null() && ptr::eq(at, buffer.syntax_block()) {
-            buffer.check_live();
-        }
-        at
-    }
-
-    /// Whether character `c` (below 256) is one of the window's spell
-    /// `MIDWORD` characters: `b_spell_ismw[c]` of the block it uses, read in
-    /// place (the spell checker asks per character).
-    ///
-    /// # Panics
-    /// When `c` is 256 or more.
-    #[inline(always)]
-    #[track_caller]
-    pub(crate) fn spell_ismw(self, c: usize) -> bool {
-        let at = self.syn_block_place();
-        // SAFETY: a live window's `w_s` is its buffer's block or its own
-        // (every writer stores one of the two), and its owner was just
-        // checked live and lent to no edit; a place read of one element
-        // forms no reference to the block.
-        unsafe { (*at).b_spell_ismw[c] }
-    }
-
-    /// `'spelloptions'` "cjk" for the block the window uses: `b_cjk`, read
-    /// in place.
-    #[inline(always)]
-    #[track_caller]
-    pub(crate) fn spell_cjk(self) -> bool {
-        let at = self.syn_block_place();
-        // SAFETY: as `spell_ismw`.
-        unsafe { (*at).b_cjk != 0 }
-    }
-}
-
 /// The cursor of its window: read by value, written in place, each access
 /// checked against the window's slot as the window's own are.
 impl PosRef {
@@ -998,8 +953,7 @@ mod tests {
 
     /// A buffer's syntax block lent through the buffer: a read counts as a
     /// read of the buffer (a setter refuses), an edit as an edit of it (a
-    /// getter refuses), and the in-place spell reads go through the block
-    /// the window uses.
+    /// getter refuses), and a window's go through the block it uses.
     #[test]
     fn a_syntax_block_borrows_its_owner() {
         let _held = editor_state_lock();
@@ -1007,17 +961,20 @@ mod tests {
         let win = bare_window();
         win.set_w_buffer(buffer);
         win.set_w_s(buffer.syntax_block());
-        buffer.syn_block_edit().b_spell_ismw[7] = true;
-        assert!(win.spell_ismw(7));
-        assert!(!win.spell_cjk());
+        buffer.syn_block_edit().b_syn_chartab[3] = 7;
+        assert_eq!(win.syntax().read().b_syn_chartab[3], 7);
         let read = buffer.syn_block_read();
-        assert!(read.b_spell_ismw[7]);
+        assert_eq!(read.b_syn_chartab[3], 7);
         assert!(catch_unwind(AssertUnwindSafe(|| buffer.set_b_changed(1))).is_err());
-        assert!(win.spell_ismw(7), "a place read beside a read");
+        assert_eq!(
+            win.syntax().read().b_syn_chartab[3],
+            7,
+            "a read beside a read"
+        );
         drop(read);
         let edit = buffer.syn_block_edit();
         assert!(catch_unwind(AssertUnwindSafe(|| buffer.b_changed())).is_err());
-        assert!(catch_unwind(AssertUnwindSafe(|| win.spell_ismw(7))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| win.syntax().read().b_syn_chartab[3])).is_err());
         drop(edit);
         win.set_w_buffer(Buf::NULL);
         free_bare_window(win);

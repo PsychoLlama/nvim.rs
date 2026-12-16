@@ -47,7 +47,6 @@ use crate::spellsuggest::{
     SCORE_MAXMAX, SCORE_SIMILAR, SCORE_SUBST, SCORE_SWAP, SCORE_THRES2, SCORE_THRES3, SugInfo,
     copy_terminated,
 };
-use crate::winlayer::Win;
 use core::ffi::c_int;
 
 /// A sound-folded word and the room around it, as the callers keep it.
@@ -678,7 +677,12 @@ pub(super) fn stp_sal_score(
         // Sound-fold the bad word with the extra characters that the
         // suggestion covers.
         let mut fword = EMPTY_SOUND;
-        let _ = spell_casefold(Win::current(), &su.su_bad, as_index(orglen), &mut fword);
+        let _ = spell_casefold(
+            &su.su_context.chars,
+            &su.su_bad,
+            as_index(orglen),
+            &mut fword,
+        );
 
         // Joining two words changes the sound a lot -- "t he" sounds
         // like "t h" where "the" sounds like "@" -- so drop the blanks,
@@ -698,7 +702,7 @@ pub(super) fn stp_sal_score(
             fword[kept] = 0;
         }
 
-        spell_soundfold(slang, &fword, true, &mut badsound2);
+        spell_soundfold(slang, &su.su_context.chars, &fword, true, &mut badsound2);
         &badsound2
     };
 
@@ -718,7 +722,7 @@ pub(super) fn stp_sal_score(
         word
     };
 
-    spell_soundfold(slang, pgood, false, &mut goodsound);
+    spell_soundfold(slang, &su.su_context.chars, pgood, false, &mut goodsound);
 
     soundalike_score(&goodsound, pbad)
 }

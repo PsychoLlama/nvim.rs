@@ -204,14 +204,19 @@ fn move_to_bad_word(prev_cursor: Pos) -> Option<c_int> {
         .as_usize()
         .min(curline.len());
     // Back up to before the start of the word...
-    while p > 0 && spell_iswordp_nmw(&curline[p..], Win::current()) {
+    let win = Win::current();
+    let syn = win.syntax().read();
+    let chars = &syn.b_spell.chars;
+    while p > 0 && spell_iswordp_nmw(&curline[p..], chars) {
         p -= head_off(&curline, p - 1) + 1;
     }
     // ...then forward to its start.
-    while p < curline.len() && !spell_iswordp_nmw(&curline[p..], Win::current()) {
+    while p < curline.len() && !spell_iswordp_nmw(&curline[p..], chars) {
         p += c_cluster_len(&curline[p..]);
     }
-    if !spell_iswordp_nmw(&curline[p..], Win::current()) {
+    let on_word = spell_iswordp_nmw(&curline[p..], chars);
+    drop(syn);
+    if !on_word {
         beep_flush(); // no word at all
         return None;
     }

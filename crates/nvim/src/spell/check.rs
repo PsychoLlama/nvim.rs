@@ -39,7 +39,6 @@ use crate::highlight::Hlf;
 use crate::mbyte::{c_cluster_len, char_at, head_off};
 use crate::message::E_NO_SPELL;
 use crate::message::emsg;
-use crate::options::OPT_SPO_FLAG_CAMEL;
 use crate::os::cshim::gettext;
 use crate::regexp::RegMatch;
 use crate::regexp::vim_regexec;
@@ -52,8 +51,8 @@ use super::lookup::{find_prefix, find_word};
 use super::slang::LoadedLangs;
 use super::{
     CHAR_DIGIT, CHAR_OTHER, CHAR_UPPER, FIND_COMPOUND, FIND_FOLDWORD, FIND_KEEPWORD, LOADED_LANGS,
-    MAXWLEN, MatchInf, SP_BAD, SP_BANNED, SP_OK, SP_RARE, WordEnd, c_text, count_common_word,
-    spell_isupper,
+    MAXWLEN, MatchInf, SP_BAD, SP_BANNED, SP_OK, SP_RARE, SpellContext, WordChars, WordEnd, c_text,
+    count_common_word, spell_isupper,
 };
 use crate::highlight_group::{HLF_COUNT, HLF_SPB, HLF_SPC, HLF_SPL, HLF_SPR};
 use crate::optionstr::OptString;
@@ -82,33 +81,18 @@ impl Win {
         if byte_at(text, 0) <= b' ' {
             return (1, HLF_COUNT);
         }
-        // Loading the language files failed.
-        if self.syntax().read().b_langp.is_empty() {
-            return (1, HLF_COUNT);
-        }
-
-        // The languages are resolved once for the whole lookup.
-        let mut counted = None;
-        let checked = LOADED_LANGS.with(|langs| {
-            langs.with_word_ends(|ends| {
-                self.look_up_word(
-                    text,
-                    langs,
-                    ends,
-                    capcol.as_deref_mut(),
-                    docount,
-                    &mut counted,
-                )
-            })
-        });
-        if let Some((id, len)) = counted {
-            // Counted once the lookup is over, which only reads the language.
-            LOADED_LANGS.with_mut(|langs| {
-                if let Some(slang) = langs.get_mut(id) {
-                    count_common_word(slang, &text[..len.min(text.len())], 1);
-                }
+        let checked = {
+            let syn = self.syntax().read();
+            // Loading the language files failed.
+            if syn.b_spell.langs.is_empty() {
+                return (1, HLF_COUNT);
+            }
+            let capcol = capcol.as_deref_mut().map(|column| CapColumn {
+                column,
+                wanted: syn.b_cap_prog.is_some(),
             });
-        }
+            check_word(&syn.b_spell, text, capcol, docount)
+        };
         if let Some(checked) = checked {
             return checked;
         }
@@ -130,183 +114,228 @@ impl Win {
         }
         (c_cluster_len(text), HLF_COUNT)
     }
+}
 
-    /// The lookup half of [`Win::spell_check`], over the language table `langs`:
-    /// the word's length and highlight, or `None` when `text` starts with a
-    /// character that is not part of a word. A word to count towards
-    /// `COMMON` is left in `counted`, as the language and the word's length.
-    fn look_up_word(
-        self,
-        text: &[u8],
-        langs: &LoadedLangs,
-        ends: &mut Vec<WordEnd>,
-        capcol: Option<&mut ColNr>,
-        docount: bool,
-        counted: &mut Option<(LangId, usize)>,
-    ) -> Option<(usize, Hlf)> {
-        let syn = self.syntax().read();
-        let langp = &syn.b_langp[..];
-        let mut nrlen = 0usize; // a number came first
-        let mut wrongcaplen = 0usize;
-        let mut count_word = docount;
-        let use_camel_case = syn.b_p_spo_flags & OPT_SPO_FLAG_CAMEL != 0;
-        let mut is_camel_case = false;
+/// Where [`Win::spell_check`] was asked to look for a missing capital.
+struct CapColumn<'a> {
+    column: &'a mut ColNr,
+    /// `'spellcapcheck'` wants one at all.
+    wanted: bool,
+}
 
-        // Nearly everything lives in "mi" so that it can be handed to the
-        // lookup functions in one go.
-        let mut mi = MatchInf::new(text, self, langs, langp, ends);
+/// Check the word `text` starts with, in `context`: its length and
+/// highlight, as [`Win::spell_check`] answers them, or `None` when `text`
+/// starts with a character that is not part of a word.
+fn check_word(
+    context: &SpellContext,
+    text: &[u8],
+    capcol: Option<CapColumn>,
+    docount: bool,
+) -> Option<(usize, Hlf)> {
+    // The languages are resolved once for the whole lookup.
+    let mut counted = None;
+    let checked = LOADED_LANGS.with(|langs| {
+        langs.with_word_ends(|ends| {
+            look_up_word(context, text, langs, ends, capcol, docount, &mut counted)
+        })
+    });
+    if let Some((id, len)) = counted {
+        // Counted once the lookup is over, which only reads the language.
+        LOADED_LANGS.with_mut(|langs| {
+            if let Some(slang) = langs.get_mut(id) {
+                count_common_word(slang, &text[..len.min(text.len())], 1);
+            }
+        });
+    }
+    checked
+}
 
-        // A number is always fine, including hex and binary literals. The
-        // word is still checked, so that "3GPP" and "11 julifeest" are
-        // caught.
-        let first = text[0];
-        if first.is_ascii_digit() {
-            let second = byte_at(text, 1);
-            mi.end = if first == b'0' && matches!(second, b'b' | b'B') {
-                2 + skip::bin(tail(text, 2))
-            } else if first == b'0' && matches!(second, b'x' | b'X') {
-                2 + skip::hex(tail(text, 2))
-            } else {
-                skip::digits(text)
-            };
-            nrlen = mi.end;
+/// The highlight for the word `text` starts with, by the languages and
+/// characters in `context`, as [`Win::spell_check`] answers it: `HLF_COUNT`
+/// for one spelled right. Its length comes first.
+pub(crate) fn spell_check_in(context: &SpellContext, text: &[u8]) -> (usize, Hlf) {
+    // A word never starts at a space or a control character, and without
+    // languages there is nothing to check against.
+    if byte_at(text, 0) <= b' ' || context.langs.is_empty() {
+        return (1, HLF_COUNT);
+    }
+    check_word(context, text, None, false).unwrap_or_else(|| (c_cluster_len(text), HLF_COUNT))
+}
+
+/// [`check_word`], over the language table `langs`. A word to count towards
+/// `COMMON` is left in `counted`, as the language and the word's length.
+fn look_up_word(
+    context: &SpellContext,
+    text: &[u8],
+    langs: &LoadedLangs,
+    ends: &mut Vec<WordEnd>,
+    capcol: Option<CapColumn>,
+    docount: bool,
+    counted: &mut Option<(LangId, usize)>,
+) -> Option<(usize, Hlf)> {
+    let (langp, chars) = (&context.langs[..], &context.chars);
+    let mut nrlen = 0usize; // a number came first
+    let mut wrongcaplen = 0usize;
+    let mut count_word = docount;
+    let mut is_camel_case = false;
+
+    // Nearly everything lives in "mi" so that it can be handed to the
+    // lookup functions in one go.
+    let mut mi = MatchInf::new(text, context, langs, ends);
+
+    // A number is always fine, including hex and binary literals. The
+    // word is still checked, so that "3GPP" and "11 julifeest" are
+    // caught.
+    let first = text[0];
+    if first.is_ascii_digit() {
+        let second = byte_at(text, 1);
+        mi.end = if first == b'0' && matches!(second, b'b' | b'B') {
+            2 + skip::bin(tail(text, 2))
+        } else if first == b'0' && matches!(second, b'x' | b'X') {
+            2 + skip::hex(tail(text, 2))
+        } else {
+            skip::digits(text)
+        };
+        nrlen = mi.end;
+    }
+
+    // Find the end of the word: the next non-word character.
+    if spell_iswordp(tail(text, mi.fend), chars) {
+        if context.camel_case {
+            mi.fend = advance_camelcase_word(text, chars, &mut is_camel_case);
+        } else {
+            loop {
+                mi.fend += step(text, mi.fend);
+                if byte_at(text, mi.fend) == 0 || !spell_iswordp(tail(text, mi.fend), chars) {
+                    break;
+                }
+            }
         }
 
-        // Find the end of the word: the next non-word character.
-        if spell_iswordp(tail(text, mi.fend), self) {
-            if use_camel_case {
-                mi.fend = advance_camelcase_word(text, self, &mut is_camel_case);
-            } else {
+        if capcol
+            .as_ref()
+            .is_some_and(|cap| cap.wanted && *cap.column == ColNr::ZERO)
+        {
+            // This word should have started with a capital.
+            if !spell_isupper(char_at(text).get()) {
+                wrongcaplen = mi.fend;
+            }
+        }
+    }
+    if let Some(capcol) = capcol {
+        *capcol.column = ColNr::NONE;
+    }
+
+    // Characters up to the next non-word character are consumed even
+    // for a bad word.
+    mi.end = mi.fend;
+
+    // The caps type is worked out later, on demand.
+    mi.capflags = WordFlags::NONE;
+    mi.cend = None;
+
+    // Fold one character past the word, so the lookup can see where the
+    // word ends.
+    if byte_at(text, mi.fend) != 0 {
+        mi.fend += step(text, mi.fend);
+    }
+    let folded = casefold_len(chars, text, mi.fend, &mut mi.fword[..MAXWLEN + 1]);
+    mi.fwordlen = folded.unwrap_or_else(|written| written);
+
+    if is_camel_case && mi.fwordlen > 0 {
+        // Put a fake word end into the folded word.
+        mi.fword[mi.fwordlen - 1] = b' ';
+    }
+
+    // Bad until recognised.
+    mi.result = SP_BAD;
+    mi.result2 = SP_BAD;
+
+    // Every language is tried, because a later one may match longer.
+    for lp in langp {
+        mi.lp = *lp;
+        mi.slang = langs.get(lp.slang);
+
+        // A language whose reload failed stays in the list with
+        // everything cleared out.
+        let Some(slang) = mi.slang.filter(|slang| !slang.sl_fold_tree.is_empty()) else {
+            continue;
+        };
+
+        find_word(&mut mi, FIND_FOLDWORD);
+        find_word(&mut mi, FIND_KEEPWORD);
+        find_prefix(&mut mi, FIND_FOLDWORD);
+
+        // A NOBREAK language may fall back on a word with nothing valid
+        // after it.
+        if slang.sl_nobreak && mi.result == SP_BAD && mi.result2 != SP_BAD {
+            mi.result = mi.result2;
+            mi.end = mi.end2;
+        }
+
+        // Count the word in the first language that accepts it.
+        if count_word && mi.result == SP_OK {
+            *counted = Some((lp.slang, mi.end));
+            count_word = false;
+        }
+    }
+
+    let mut attr = HLF_COUNT;
+    if mi.result != SP_OK {
+        let first_lang = langs.get(langp[0].slang);
+        if nrlen > 0 {
+            // Skip over a leading number, so that "42nd" works. Rare and
+            // local words are still flagged, for "3GPP".
+            if mi.result == SP_BAD || mi.result == SP_BANNED {
+                return Some((nrlen, HLF_COUNT));
+            }
+        } else if !spell_iswordp_nmw(text, chars) {
+            return None;
+        } else if mi.end == 0 {
+            // Always consume at least one character, in case 'midword'
+            // left the word empty.
+            mi.end = c_cluster_len(text);
+        } else if mi.result == SP_BAD && first_lang.is_some_and(|slang| slang.sl_nobreak) {
+            // The first language is NOBREAK: find the first position at
+            // which any word would be valid.
+            let save_result = mi.result;
+            mi.lp = langp[0];
+            mi.slang = first_lang;
+            if first_lang.is_some_and(|slang| !slang.sl_fold_tree.is_empty()) {
+                let mut p = 0;
+                let mut fp = 0;
                 loop {
-                    mi.fend += step(text, mi.fend);
-                    if byte_at(text, mi.fend) == 0 || !spell_iswordp(tail(text, mi.fend), self) {
+                    p += c_cluster_len(tail(text, p));
+                    fp += c_cluster_len(tail(&mi.fword, fp));
+                    if p >= mi.end {
+                        break;
+                    }
+                    mi.compoff = fp;
+                    find_word(&mut mi, FIND_COMPOUND);
+                    if mi.result != SP_BAD {
+                        mi.end = p;
                         break;
                     }
                 }
-            }
-
-            if capcol.as_deref() == Some(&ColNr::ZERO) && syn.b_cap_prog.is_some() {
-                // This word should have started with a capital.
-                if !spell_isupper(char_at(text).get()) {
-                    wrongcaplen = mi.fend;
-                }
-            }
-        }
-        if let Some(capcol) = capcol {
-            *capcol = ColNr::NONE;
-        }
-
-        // Characters up to the next non-word character are consumed even
-        // for a bad word.
-        mi.end = mi.fend;
-
-        // The caps type is worked out later, on demand.
-        mi.capflags = WordFlags::NONE;
-        mi.cend = None;
-
-        // Fold one character past the word, so the lookup can see where the
-        // word ends.
-        if byte_at(text, mi.fend) != 0 {
-            mi.fend += step(text, mi.fend);
-        }
-        let folded = casefold_len(self, text, mi.fend, &mut mi.fword[..MAXWLEN + 1]);
-        mi.fwordlen = folded.unwrap_or_else(|written| written);
-
-        if is_camel_case && mi.fwordlen > 0 {
-            // Put a fake word end into the folded word.
-            mi.fword[mi.fwordlen - 1] = b' ';
-        }
-
-        // Bad until recognised.
-        mi.result = SP_BAD;
-        mi.result2 = SP_BAD;
-
-        // Every language is tried, because a later one may match longer.
-        for lp in langp {
-            mi.lp = *lp;
-            mi.slang = langs.get(lp.slang);
-
-            // A language whose reload failed stays in the list with
-            // everything cleared out.
-            let Some(slang) = mi.slang.filter(|slang| !slang.sl_fold_tree.is_empty()) else {
-                continue;
-            };
-
-            find_word(&mut mi, FIND_FOLDWORD);
-            find_word(&mut mi, FIND_KEEPWORD);
-            find_prefix(&mut mi, FIND_FOLDWORD);
-
-            // A NOBREAK language may fall back on a word with nothing valid
-            // after it.
-            if slang.sl_nobreak && mi.result == SP_BAD && mi.result2 != SP_BAD {
-                mi.result = mi.result2;
-                mi.end = mi.end2;
-            }
-
-            // Count the word in the first language that accepts it.
-            if count_word && mi.result == SP_OK {
-                *counted = Some((lp.slang, mi.end));
-                count_word = false;
+                mi.result = save_result;
             }
         }
 
-        let mut attr = HLF_COUNT;
-        if mi.result != SP_OK {
-            let first_lang = langs.get(langp[0].slang);
-            if nrlen > 0 {
-                // Skip over a leading number, so that "42nd" works. Rare and
-                // local words are still flagged, for "3GPP".
-                if mi.result == SP_BAD || mi.result == SP_BANNED {
-                    return Some((nrlen, HLF_COUNT));
-                }
-            } else if !spell_iswordp_nmw(text, self) {
-                return None;
-            } else if mi.end == 0 {
-                // Always consume at least one character, in case 'midword'
-                // left the word empty.
-                mi.end = c_cluster_len(text);
-            } else if mi.result == SP_BAD && first_lang.is_some_and(|slang| slang.sl_nobreak) {
-                // The first language is NOBREAK: find the first position at
-                // which any word would be valid.
-                let save_result = mi.result;
-                mi.lp = langp[0];
-                mi.slang = first_lang;
-                if first_lang.is_some_and(|slang| !slang.sl_fold_tree.is_empty()) {
-                    let mut p = 0;
-                    let mut fp = 0;
-                    loop {
-                        p += c_cluster_len(tail(text, p));
-                        fp += c_cluster_len(tail(&mi.fword, fp));
-                        if p >= mi.end {
-                            break;
-                        }
-                        mi.compoff = fp;
-                        find_word(&mut mi, FIND_COMPOUND);
-                        if mi.result != SP_BAD {
-                            mi.end = p;
-                            break;
-                        }
-                    }
-                    mi.result = save_result;
-                }
-            }
-
-            attr = if mi.result == SP_BAD || mi.result == SP_BANNED {
-                HLF_SPB
-            } else if mi.result == SP_RARE {
-                HLF_SPR
-            } else {
-                HLF_SPL
-            };
-        }
-
-        if wrongcaplen > 0 && (mi.result == SP_OK || mi.result == SP_RARE) {
-            // SpellCap is only reported when the word itself is fine.
-            return Some((wrongcaplen, HLF_SPC));
-        }
-
-        Some((mi.end, attr))
+        attr = if mi.result == SP_BAD || mi.result == SP_BANNED {
+            HLF_SPB
+        } else if mi.result == SP_RARE {
+            HLF_SPR
+        } else {
+            HLF_SPL
+        };
     }
+
+    if wrongcaplen > 0 && (mi.result == SP_OK || mi.result == SP_RARE) {
+        // SpellCap is only reported when the word itself is fine.
+        return Some((wrongcaplen, HLF_SPC));
+    }
+
+    Some((mi.end, attr))
 }
 
 /// Classify `c` for the camel-case split.
@@ -327,7 +356,7 @@ fn get_char_type(c: c_int) -> c_int {
 /// word boundary explains: `fooBar`, `fooA1`, `1a`, and — looking two
 /// characters back — `HTTPServer`, which splits before the `S` rather than
 /// after it.
-fn advance_camelcase_word(text: &[u8], window: Win, is_camel_case: &mut bool) -> usize {
+fn advance_camelcase_word(text: &[u8], chars: &WordChars, is_camel_case: &mut bool) -> usize {
     *is_camel_case = false;
     if byte_at(text, 0) == 0 {
         return 0;
@@ -340,7 +369,7 @@ fn advance_camelcase_word(text: &[u8], window: Win, is_camel_case: &mut bool) ->
     let mut last_last_type = -1;
     let mut last_type = get_char_type(c.get());
 
-    while byte_at(text, end) != 0 && spell_iswordp(tail(text, end), window) {
+    while byte_at(text, end) != 0 && spell_iswordp(tail(text, end), chars) {
         let this_type = get_char_type(char_at(tail(text, end)).get());
 
         if last_last_type == CHAR_UPPER && last_type == CHAR_UPPER && this_type == CHAR_OTHER {
@@ -376,14 +405,14 @@ pub fn spell_valid_case(wordflags: WordFlags, treeflags: WordFlags) -> bool {
 /// Whether spell checking is on for `window` and a language is actually loaded.
 pub fn spell_check_window(window: Win) -> bool {
     let syn = window.syntax().read();
-    window.wo_spell() != 0 && syn.b_p_spl.first_byte() != 0 && !syn.b_langp.is_empty()
+    window.wo_spell() != 0 && syn.b_p_spl.first_byte() != 0 && !syn.b_spell.langs.is_empty()
 }
 
 /// Whether spell checking is *off* for `window`, giving an error if so.
 pub fn no_spell_checking(window: Win) -> bool {
     if window.wo_spell() == 0
         || window.syntax().read().b_p_spl.first_byte() == 0
-        || window.syntax().read().b_langp.is_empty()
+        || window.syntax().read().b_spell.langs.is_empty()
     {
         emsg(gettext(E_NO_SPELL));
         return true;
@@ -432,7 +461,7 @@ pub fn check_need_cap(window: Win, lnum: LineNr, col: ColNr) -> bool {
     let mut at = endcol;
     loop {
         at -= head_off(&text[..endcol], at - 1) + 1;
-        if at == 0 || spell_iswordp_nmw(&text[at..], window) {
+        if at == 0 || spell_iswordp_nmw(&text[at..], &window.syntax().read().b_spell.chars) {
             break;
         }
         // The match has to end exactly where the word begins, which is
@@ -491,10 +520,13 @@ fn sentence_before(prev: &[u8]) -> CapCheck {
 /// The end of the word `text` starts with, by the spell word characters, as
 /// an offset into it.
 pub fn spell_to_word_end(text: &[u8], win: Win) -> usize {
+    let syn = win.syntax().read();
+    let chars = &syn.b_spell.chars;
     let mut p = 0;
-    while byte_at(text, p) != 0 && spell_iswordp(tail(text, p), win) {
+    while byte_at(text, p) != 0 && spell_iswordp(tail(text, p), chars) {
         p += step(text, p);
     }
+    drop(syn);
     p
 }
 
@@ -512,11 +544,14 @@ pub fn spell_word_start(startcol: c_int) -> c_int {
     let mut lines = Lines::current();
     let line = lines.line(win.cursor().lnum());
 
+    let syn = win.syntax().read();
+    let chars = &syn.b_spell.chars;
+
     // Back up to a word character.
     let mut p = usize::try_from(startcol).unwrap_or(0).min(line.len());
     while p > 0 {
         p -= head_off(&line, p - 1) + 1;
-        if spell_iswordp_nmw(&line[p..], win) {
+        if spell_iswordp_nmw(&line[p..], chars) {
             break;
         }
     }
@@ -526,11 +561,12 @@ pub fn spell_word_start(startcol: c_int) -> c_int {
     while p > 0 {
         col = len_as_int(p);
         p -= head_off(&line, p - 1) + 1;
-        if !spell_iswordp(&line[p..], win) {
+        if !spell_iswordp(&line[p..], chars) {
             break;
         }
         col = 0;
     }
+    drop(syn);
     drop(line);
 
     col

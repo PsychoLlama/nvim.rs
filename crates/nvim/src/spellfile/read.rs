@@ -410,7 +410,8 @@ pub fn suggest_load_files() {
     let ids: Vec<LangId> = Win::current()
         .syntax()
         .read()
-        .b_langp
+        .b_spell
+        .langs
         .iter()
         .map(|lp| lp.slang)
         .collect();

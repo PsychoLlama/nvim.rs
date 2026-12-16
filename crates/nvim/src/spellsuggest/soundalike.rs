@@ -48,7 +48,7 @@ use crate::spellsuggest::score::{
 use crate::spellsuggest::walk::suggest_trie_walk;
 use crate::spellsuggest::{
     MAXWLEN, SCORE_ICASE, SCORE_LIMITMAX, SCORE_MAXMAX, SCORE_REGION, SPS_DOUBLE, SPS_FLAGS,
-    SugInfo, window_langs,
+    SugInfo,
 };
 use crate::types::LineNr;
 use core::ffi::c_int;
@@ -69,13 +69,19 @@ fn has_sound_tree(slang: &SpellLang) -> bool {
 ///
 /// Postponed prefixes are not supported here.
 pub(super) fn suggest_try_soundalike(su: &mut SugInfo) {
-    for langp in window_langs() {
+    for langp in su.su_context.langs.clone() {
         LOADED_LANGS.with(|langs| {
             let Some(slang) = langs.get(langp.slang).filter(|slang| has_sound_tree(slang)) else {
                 return;
             };
             let mut salword = EMPTY_SOUND;
-            spell_soundfold(slang, &su.su_fbadword, true, &mut salword);
+            spell_soundfold(
+                slang,
+                &su.su_context.chars,
+                &su.su_fbadword,
+                true,
+                &mut salword,
+            );
             // The same walker as the edit-distance search, told to treat
             // the tree it walks as sounds rather than letters.
             suggest_trie_walk(su, langp, langs, &mut salword, true);

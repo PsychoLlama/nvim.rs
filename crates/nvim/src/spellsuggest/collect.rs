@@ -27,14 +27,14 @@
 use crate::cstr::until_nul;
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
-use crate::winlayer::Win;
+use crate::spell::spell_check_in;
 
 use crate::highlight_group::HLF_COUNT;
 use crate::mbyte::{char_at, head_off};
 use crate::spell::{LOADED_LANGS, spell_soundfold};
 use crate::spell::{LangId, SpellLang};
 use crate::spellsuggest::score::{EMPTY_SOUND, spell_edit_score, stp_sal_score};
-use crate::spellsuggest::{MAXWLEN, SCORE_INS, SCORE_MAXMAX, SugInfo, Suggest, window_langs};
+use crate::spellsuggest::{MAXWLEN, SCORE_INS, SCORE_MAXMAX, SugInfo, Suggest};
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::mem;
@@ -242,7 +242,7 @@ pub(super) fn check_suggestions(su: &mut SugInfo, list: List) {
         longword.extend_from_slice(word);
         longword.extend_from_slice(&rest[..rest.len().min(MAXWLEN - word.len())]);
 
-        let (_, attr) = Win::current().spell_check(&longword, None, false);
+        let (_, attr) = spell_check_in(&su.su_context, &longword);
         if attr != HLF_COUNT {
             su.list_mut(list).remove(i);
         }
@@ -313,7 +313,13 @@ fn sal_rescore(
     let badsound = if Some(id) == su.su_sallang {
         &su.su_sal_badword
     } else {
-        spell_soundfold(lang, &su.su_fbadword, true, &mut sal_badword);
+        spell_soundfold(
+            lang,
+            &su.su_context.chars,
+            &su.su_fbadword,
+            true,
+            &mut sal_badword,
+        );
         &sal_badword
     };
 
@@ -377,14 +383,20 @@ fn with_first_soundfold<R>(
     su: &SugInfo,
     f: impl FnOnce(&SpellLang, &[u8; MAXWLEN]) -> R,
 ) -> Option<R> {
-    let langs = window_langs();
+    let langs = &su.su_context.langs;
     LOADED_LANGS.with(|table| {
         let lang = langs
             .iter()
             .filter_map(|lp| table.get(lp.slang))
             .find(|lang| lang.has_soundfold())?;
         let mut badsound = EMPTY_SOUND;
-        spell_soundfold(lang, &su.su_fbadword, true, &mut badsound);
+        spell_soundfold(
+            lang,
+            &su.su_context.chars,
+            &su.su_fbadword,
+            true,
+            &mut badsound,
+        );
         Some(f(lang, &badsound))
     })
 }

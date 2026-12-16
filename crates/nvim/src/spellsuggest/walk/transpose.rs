@@ -40,7 +40,6 @@ use crate::narrow::as_index;
 use crate::spell::spell_iswordp;
 use crate::spellsuggest::walk::{State, Walk, frame_pos};
 use crate::spellsuggest::{SCORE_SWAP, SCORE_SWAP3};
-use crate::winlayer::Win;
 use core::ffi::c_int;
 
 impl Walk<'_> {
@@ -73,7 +72,7 @@ impl Walk<'_> {
         //
         // The byte at `bad_idx` was just tested non-NUL, so the
         // character there is inside the bad word.
-        if !self.soundfold && !spell_iswordp(&self.fword[bad_idx..], Win::current()) {
+        if !self.soundfold && !spell_iswordp(&self.fword[bad_idx..], &self.su.su_context.chars) {
             self.stack[level].state = State::RepIni;
             return;
         }
@@ -85,7 +84,7 @@ impl Walk<'_> {
         } else if !self.soundfold
             // The byte after the first character was just tested
             // non-NUL, so the character there is inside the bad word too.
-            && !spell_iswordp(&self.fword[bad_idx + first_len..], Win::current())
+            && !spell_iswordp(&self.fword[bad_idx + first_len..], &self.su.su_context.chars)
         {
             first // don't swap a non-word character
         } else {
@@ -156,7 +155,7 @@ impl Walk<'_> {
         // `third_at` is a character boundary at or before the
         // terminator, so the character there is inside the bad word.
         let third = if !self.soundfold
-            && !spell_iswordp(&self.fword[bad_idx + third_at..], Win::current())
+            && !spell_iswordp(&self.fword[bad_idx + third_at..], &self.su.su_context.chars)
         {
             first // don't swap a non-word character
         } else {
@@ -214,7 +213,12 @@ impl Walk<'_> {
         // were, at the swap and the three-way swap.
         //
         // `first_len` is a character boundary inside the bad word.
-        if !self.soundfold && !spell_iswordp(&self.fword[bad_idx + first_len..], Win::current()) {
+        if !self.soundfold
+            && !spell_iswordp(
+                &self.fword[bad_idx + first_len..],
+                &self.su.su_context.chars,
+            )
+        {
             self.stack[level].state = State::RepIni;
             return;
         }

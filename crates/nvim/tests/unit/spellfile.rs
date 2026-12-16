@@ -342,7 +342,7 @@ fn the_golden_answers_spell_check() {
     // language, every region.
     let saved = unsafe {
         std::mem::replace(
-            &mut (*(*wp).w_s).b_langp,
+            &mut (*(*wp).w_s).b_spell.langs,
             vec![LangP {
                 slang: id,
                 sallang: Some(id),
@@ -375,7 +375,7 @@ fn the_golden_answers_spell_check() {
     assert_eq!(verdict("oNe").1, bad, "`oNe` is not");
 
     // SAFETY: as above — the borrowed list goes, the window's comes back.
-    unsafe { (*(*wp).w_s).b_langp = saved };
+    unsafe { (*(*wp).w_s).b_spell.langs = saved };
     drop(take_lang(id));
 }
 

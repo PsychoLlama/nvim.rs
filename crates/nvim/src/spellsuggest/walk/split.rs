@@ -39,7 +39,6 @@ use crate::spellsuggest::walk::{
     FLAG_DID_SPLIT, PFD_NOPREFIX, PFD_PREFIXTREE, State, Walk, frame_pos, saved_flags,
 };
 use crate::spellsuggest::{SCORE_SPLIT, SCORE_SPLIT_NO, SCORE_SUBST};
-use crate::winlayer::Win;
 use core::ffi::c_int;
 
 impl Walk<'_> {
@@ -253,7 +252,7 @@ impl Walk<'_> {
         // `bad_idx` is a position the walk reached inside the bad
         // word, the caller's NUL-terminated buffer.
         let replacing_nonword =
-            !try_compound && !spell_iswordp_nmw(&self.fword[bad_idx..], Win::current());
+            !try_compound && !spell_iswordp_nmw(&self.fword[bad_idx..], &self.su.su_context.chars);
         if !((replacing_nonword || bad_word_ends) && self.fword_at(bad_idx) != 0 && good_word_ends)
         {
             return;

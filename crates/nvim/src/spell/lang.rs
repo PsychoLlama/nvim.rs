@@ -4,7 +4,7 @@
 //! `de`, `cjk`, or a path ending in `.spl`. [`parse_spelllang`] resolves
 //! each of them to a [`SpellLang`], loading it from `'runtimepath'` if it is
 //! not already in the global chain, and leaves the result in the window's
-//! `b_langp` as a list of [`LangP`]: a language plus the region mask
+//! `b_spell.langs` as a list of [`LangP`]: a language plus the region mask
 //! selected for it.
 //!
 //! `'spellfile'` entries are appended to the same list, along with the
@@ -36,6 +36,7 @@ use crate::message_fmt::msg_bytes;
 use crate::narrow::len_as_int;
 use crate::path::{EQUAL_FILES, MAXPATHL};
 use crate::smsg;
+use crate::spell::WordChars;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 
@@ -45,7 +46,6 @@ use crate::charset::vim_is_fname_char;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_later};
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::global_cell::GlobalCell;
-use crate::mbyte::{c_cluster_len, char_at};
 use crate::message::E_INVARG;
 use crate::option::defs::OptError;
 use crate::option::vars::{P_ENC, p_enc};
@@ -277,7 +277,7 @@ fn name_head(slang: &SpellLang) -> [u8; 2] {
     }
 }
 
-/// Parse `'spelllang'` and fill `window.w_s->b_langp`.
+/// Parse `'spelllang'` and fill the window's [`SpellContext`](super::SpellContext).
 ///
 /// Returns null on success, or an untranslated error message.
 pub fn parse_spelllang(window: Win) -> Result<(), OptError> {
@@ -288,11 +288,10 @@ pub fn parse_spelllang(window: Win) -> Result<(), OptError> {
 
     let bufref = BufRef::of_opt(window.buffer_or_none());
     let mut parse = LangParse::new(window);
-    clear_midword(window);
+    window.edit_word_chars(|chars| *chars = WordChars::NONE);
 
     // The SpellFileMissing autocommands may change 'spelllang' underfoot.
     let spl_copy = window.syntax().read().b_p_spl.bytes().to_vec();
-    parse.window.set_spell_cjk(false);
 
     let mut splp: &[u8] = &spl_copy;
     let mut result = Ok(());
@@ -364,7 +363,7 @@ impl LangParse {
             return Ok(());
         }
         if cstr::until_nul(&self.lang) == b"cjk" {
-            self.window.set_spell_cjk(true);
+            self.window.edit_word_chars(WordChars::skip_cjk);
             return Ok(());
         }
 
@@ -651,11 +650,6 @@ fn lend_tables(ga: &mut [LangP]) {
     });
 }
 
-/// Forget the midword characters recorded for `window`.
-fn clear_midword(window: Win) {
-    window.clear_spell_midword();
-}
-
 /// The index of region `region[..2]` in `regions` (which is `sl_regions`,
 /// two characters per region, NUL terminated), or `REGION_ALL` when it is
 /// not there.
@@ -686,7 +680,7 @@ pub fn spell_delete_wordlist() {
 /// Free every loaded language and everything derived from them.
 pub fn spell_free_all() {
     for buf in buffers() {
-        buf.syntax().edit().b_langp = Vec::new();
+        buf.syntax().edit().b_spell.langs = Vec::new();
     }
 
     free_langs();
@@ -778,18 +772,11 @@ pub(crate) fn compile_cap_prog(block: SynBlockRef) -> Result<(), OptError> {
     Ok(())
 }
 
-/// Record the `MIDWORD` characters of the language in slot `id` in
-/// `window`, so that [`spell_iswordp`] treats them as part of a word when a
-/// word character follows.
-///
-/// Characters below 256 that take at most two bytes go in the flat
-/// `b_spell_ismw` table; anything wider is appended to the
-/// `b_spell_ismw_mb` string, which is scanned instead.
-///
-/// [`spell_iswordp`]: super::chartab::spell_iswordp
+/// Make the `MIDWORD` characters of the language in slot `id` part of a word
+/// in `window` when a word character follows.
 fn use_midword(id: LangId, window: Win) {
     let midword = with_lang(id, |slang| slang.sl_midword.clone()).unwrap_or_default();
-    window.add_spell_midword(&midword);
+    window.edit_word_chars(|chars| chars.add_midword(&midword));
 }
 
 /// The spell state a window's syntax block keeps, written in place.
@@ -801,14 +788,15 @@ fn use_midword(id: LangId, window: Win) {
 /// code) while it holds one -- what an assignment drops is plain data, a
 /// language list or a compiled program.
 impl Win {
-    /// Whether `'spelllang'` named `cjk`: `b_cjk`.
-    pub(super) fn set_spell_cjk(self, cjk: bool) {
-        self.syntax().edit().b_cjk = c_int::from(cjk);
+    /// Change the window's word characters, through `edit`, which touches
+    /// nothing else.
+    fn edit_word_chars(self, edit: impl FnOnce(&mut WordChars)) {
+        edit(&mut self.syntax().edit().b_spell.chars);
     }
 
-    /// Publish the languages `'spelllang'` resolved to: `b_langp`.
+    /// Publish the languages `'spelllang'` resolved to.
     pub(super) fn set_spell_langs(self, langs: Vec<LangP>) {
-        self.syntax().edit().b_langp = langs;
+        self.syntax().edit().b_spell.langs = langs;
     }
 
     /// Take the compiled `'spellcapcheck'` out for a match, leaving none.
@@ -819,33 +807,5 @@ impl Win {
     /// Put the compiled `'spellcapcheck'` back (or a new one).
     pub(super) fn set_cap_prog(self, prog: Option<OwnedProg>) {
         self.syntax().edit().b_cap_prog = prog;
-    }
-
-    /// Forget the midword characters.
-    fn clear_spell_midword(self) {
-        let syn = self.syntax();
-        syn.edit().b_spell_ismw = [false; 256];
-        syn.edit().b_spell_ismw_mb = Vec::new();
-    }
-
-    /// Record `midword`'s characters as midword characters, beside those
-    /// already recorded.
-    fn add_spell_midword(self, midword: &[u8]) {
-        let syn = self.syntax();
-        let mut p = 0;
-        while p < midword.len() {
-            let rest = &midword[p..];
-            let c = char_at(rest);
-            let l = c_cluster_len(rest).max(1);
-            if let Ok(c) = usize::try_from(c.get())
-                && c < 256
-                && l <= 2
-            {
-                syn.edit().b_spell_ismw[c] = true;
-            } else {
-                syn.edit().b_spell_ismw_mb.extend_from_slice(&rest[..l]);
-            }
-            p += l;
-        }
     }
 }

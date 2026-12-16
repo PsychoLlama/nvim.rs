@@ -71,7 +71,7 @@ use crate::os::input::os_breakcheck;
 use crate::path::MAXPATHL;
 use crate::spell::spell_isupper;
 use crate::spell::{LOADED_LANGS, captype, make_case_word, spell_casefold, spell_soundfold};
-use crate::spell::{LangId, LangP};
+use crate::spell::{LangId, SpellContext, WordChars, spell_check_in};
 use crate::spellfile::suggest_load_files;
 use crate::spellsuggest::collect::{
     List, add_banned, add_suggestion, check_suggestions, clean_count, cleanup_suggestions,
@@ -199,6 +199,9 @@ pub(crate) struct SugInfo {
     pub su_fbadword: [u8; MAXWLEN],
     /// `su_badword`, sound-folded.
     pub su_sal_badword: [u8; MAXWLEN],
+    /// The current window's languages and word characters when the search
+    /// began: a copy, because an `expr:` item runs user code.
+    pub su_context: SpellContext,
     /// Words that must never be suggested.
     pub su_banned: Banned,
     /// The language sound folding defaults to.
@@ -229,6 +232,7 @@ impl SugInfo {
             su_badword: [0; MAXWLEN],
             su_fbadword: [0; MAXWLEN],
             su_sal_badword: [0; MAXWLEN],
+            su_context: SpellContext::default(),
             su_banned: Banned::default(),
             su_sallang: None,
             su_sounddone: Vec::new(),
@@ -254,7 +258,11 @@ impl SugInfo {
 
     /// The caps type of the bad word from `from` to `to` bytes into it.
     pub(crate) fn captype_between(&self, from: usize, to: usize) -> WordFlags {
-        badword_captype(self.bad_from(from), to.saturating_sub(from))
+        badword_captype(
+            self.bad_from(from),
+            to.saturating_sub(from),
+            &self.su_context.chars,
+        )
     }
 }
 
@@ -295,13 +303,6 @@ pub(crate) static SPS_FLAGS: GlobalCell<c_int> = GlobalCell::new(SPS_BEST);
 /// How many suggestions `z=` may list; the number in `'spellsuggest'`.
 static SPS_LIMIT: GlobalCell<c_int> = GlobalCell::new(9999);
 
-/// The spell languages the current window has loaded, in the order
-/// `'spelllang'` put them in: a copy, because a search reaches back into
-/// the window for its word characters while it walks them.
-pub(crate) fn window_langs() -> Vec<LangP> {
-    Win::current().syntax().read().b_langp.clone()
-}
-
 /// The capitalisation of a bad word, for reproducing it in the
 /// replacement.
 ///
@@ -309,8 +310,8 @@ pub(crate) fn window_langs() -> Vec<LangP> {
 /// so that `make_case_word` can turn "WOrd" into "Word" and "WOrD" into
 /// "WORD". The word is the first `end` bytes of `word`, which runs on to
 /// the end of its line.
-pub(crate) fn badword_captype(word: &[u8], end: usize) -> WordFlags {
-    let mut flags = captype(word, end);
+pub(crate) fn badword_captype(word: &[u8], end: usize, chars: &WordChars) -> WordFlags {
+    let mut flags = captype(word, end, chars);
     if !flags.has(WordFlags::KEEPCAP) {
         return flags;
     }
@@ -418,12 +419,13 @@ fn spell_find_suggest(
         return;
     }
     su.su_bad = bad.to_vec();
+    su.su_context = Win::current().syntax().read().b_spell.clone();
 
     su.su_badlen = if badlen != 0 {
         badlen
     } else {
         let len;
-        (len, attr) = Win::current().spell_check(bad, None, false);
+        (len, attr) = spell_check_in(&su.su_context, bad);
         len_as_int(len)
     };
     // `spellsuggest(w, v:numbermax)` asks for every suggestion there is;
@@ -433,13 +435,13 @@ fn spell_find_suggest(
     su.su_badlen = su.su_badlen.min(MAXWLEN_INT - 1); // just in case
     let badlen = as_index(su.su_badlen);
     copy_terminated(&mut su.su_badword, &bad[..badlen.min(bad.len())]);
-    let _ = spell_casefold(Win::current(), bad, badlen, &mut su.su_fbadword);
+    let _ = spell_casefold(&su.su_context.chars, bad, badlen, &mut su.su_fbadword);
     // Upstream note: this breaks if the case-folded text comes out
     // longer than the original, because an illegal byte then throws
     // the pointer arithmetic off.
     su.su_fbadword[badlen] = 0;
 
-    su.su_badflags = badword_captype(bad, badlen);
+    su.su_badflags = badword_captype(bad, badlen, &su.su_context.chars);
     if need_cap {
         su.su_badflags |= WordFlags::ONECAP;
     }
@@ -451,7 +453,8 @@ fn spell_find_suggest(
     su.su_sallang = Buf::current()
         .syntax()
         .read()
-        .b_langp
+        .b_spell
+        .langs
         .iter()
         .find_map(|lp| lp.sallang);
     if let Some(id) = su.su_sallang {
@@ -459,11 +462,18 @@ fn spell_find_suggest(
         let SugInfo {
             su_fbadword,
             su_sal_badword,
+            su_context,
             ..
         } = su;
         LOADED_LANGS.with(|langs| {
             if let Some(lang) = langs.get(id) {
-                spell_soundfold(lang, &su_fbadword[..], true, su_sal_badword);
+                spell_soundfold(
+                    lang,
+                    &su_context.chars,
+                    &su_fbadword[..],
+                    true,
+                    su_sal_badword,
+                );
             }
         });
     }
@@ -627,7 +637,7 @@ fn suggest_try_change(su: &mut SugInfo) {
     let n = folded.len();
     fword[..n].copy_from_slice(folded);
     let tail = su.bad_from(as_index(su.su_badlen));
-    let _ = spell_casefold(Win::current(), tail, tail.len(), &mut fword[n..]);
+    let _ = spell_casefold(&su.su_context.chars, tail, tail.len(), &mut fword[n..]);
 
     // Keep the result no longer than the original text.
     let n = su.su_bad.len();
@@ -635,7 +645,7 @@ fn suggest_try_change(su: &mut SugInfo) {
         fword[n] = 0;
     }
 
-    for lp in window_langs() {
+    for lp in su.su_context.langs.clone() {
         LOADED_LANGS.with(|langs| {
             // A spell file that failed to reload is still in the list, but
             // everything in it has been cleared.

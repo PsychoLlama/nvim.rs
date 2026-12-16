@@ -95,7 +95,8 @@ pub fn ex_spellinfo(_excmd: &mut ExArg) {
         Win::current()
             .syntax()
             .read()
-            .b_langp
+            .b_spell
+            .langs
             .iter()
             .filter_map(|lp| {
                 let slang = langs.get(lp.slang)?;
@@ -212,7 +213,11 @@ pub fn spell_dump_compl(
         if ic != 0 {
             dumpflags |= DUMPFLAG_ICASE;
         } else {
-            let n = captype(pat, pat.len());
+            let n = captype(
+                pat,
+                pat.len(),
+                &Win::current().syntax().read().b_spell.chars,
+            );
             if n == WordFlags::ONECAP {
                 dumpflags |= DUMPFLAG_ONECAP;
             } else if n == WordFlags::ALLCAP && pat.len() > c_cluster_len(pat) {
@@ -221,7 +226,7 @@ pub fn spell_dump_compl(
         }
     }
 
-    let langp = Win::current().syntax().read().b_langp.clone();
+    let langp = Win::current().syntax().read().b_spell.langs.clone();
 
     // Regions can only be dumped when every language agrees on them.
     let mut region_names: Option<Vec<u8>> = None;
@@ -416,7 +421,13 @@ fn dump_word(
         until_nul(&cword)
     } else {
         if dumpflags & DUMPFLAG_KEEPCASE != 0
-            && (!captype(word, word.len()).has(WordFlags::KEEPCAP) || flags.has(WordFlags::FIXCAP))
+            && (!captype(
+                word,
+                word.len(),
+                &Win::current().syntax().read().b_spell.chars,
+            )
+            .has(WordFlags::KEEPCAP)
+                || flags.has(WordFlags::FIXCAP))
         {
             keepcap = true;
         }

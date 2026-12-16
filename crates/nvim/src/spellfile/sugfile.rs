@@ -184,7 +184,7 @@ fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Faile
         // A word end. Its number goes in through the flags and region
         // arguments, split across the two.
         tword[depth] = 0;
-        spell_soundfold(slang, &tword, true, &mut tsalword);
+        spell_soundfold(slang, &spin.si_chars, &tword, true, &mut tsalword);
         let (hi, lo) = (
             (words_done >> 16).cast_signed(),
             (words_done & 0xffff).cast_signed(),
