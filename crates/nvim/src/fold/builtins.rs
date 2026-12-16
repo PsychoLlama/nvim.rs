@@ -36,7 +36,7 @@ pub(super) fn foldclosed_both(args: &[TypVal], result: &mut TypVal, end: bool) {
         let mut first: LineNr = LineNr::ZERO;
         let mut last: LineNr = LineNr::ZERO;
         let win = Win::current();
-        let closed = win.has_folding_with(lnum, Some(&mut first), Some(&mut last), false, None);
+        let closed = win.has_folding_with(lnum, Some(&mut first), Some(&mut last), false);
         if closed {
             rv.write_number(VarNumber::from(if end { last } else { first }));
             return;

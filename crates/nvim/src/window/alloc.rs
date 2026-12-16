@@ -195,7 +195,7 @@ fn zeroed_window() -> Win {
             w_filler_rows: 0,
             w_lines_valid: 0,
             w_lines: Vec::new(),
-            w_folds: Vec::new(),
+            w_folds: ::folds::Folds::new(),
             w_fold_manual: false,
             w_foldinvalid: false,
             w_nrwidth: 0,
@@ -457,7 +457,7 @@ fn win_tabpage(win: Win) -> Option<TabPage> {
 pub fn free_wininfo(entry: &mut WinInfo) {
     if entry.wi_optset {
         clear_winopt(&mut entry.wi_opt);
-        entry.wi_folds = Vec::new();
+        entry.wi_folds = ::folds::Folds::new();
     }
 }
 
@@ -558,7 +558,7 @@ fn forget_wininfo(buffer: Buf, window: Win) {
     // Discard saved options if the style is minimal.
     if window.config_style() == WIN_STYLE_MINIMAL && entry.wi_optset {
         clear_winopt(&mut entry.wi_opt);
-        entry.wi_folds = Vec::new();
+        entry.wi_folds = ::folds::Folds::new();
         entry.wi_optset = false;
     }
     if pos_null < len {

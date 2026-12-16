@@ -69,7 +69,7 @@ pub fn buflist_setfpos(
             let mut entry = buffer.edit().b_wininfo.remove(i);
             if copy_options && entry.wi_optset {
                 clear_winopt(&mut entry.wi_opt);
-                entry.wi_folds = Vec::new();
+                entry.wi_folds = ::folds::Folds::new();
             }
             entry
         }

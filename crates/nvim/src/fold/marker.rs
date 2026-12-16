@@ -27,6 +27,7 @@ use core::ffi::c_int;
 use i18n::gettext;
 
 use super::*;
+use ::folds::Line;
 
 use crate::optionstr::OptString;
 use crate::winlayer::Buf;
@@ -111,34 +112,11 @@ pub(super) fn fold_add_marker(buffer: Buf, pos: Pos, marker: &[u8]) {
     }
 }
 
-/// The lines whose markers make `fold` (and, with `recursive`, the folds
-/// nested in it), as `(first, last)` buffer lines in the order they are
-/// deleted: the nested folds first.
-///
-/// Collected before any marker goes: deleting one edits the buffer, which
-/// runs `u_save` and so maybe autocommands, and the tree is not held across
-/// that. Deleting a marker never moves a line, so the numbers stay good.
-///
-/// `lnum_off` — offset for `fold.top`
-pub(super) fn marker_spans(fold: &Fold, recursive: bool, lnum_off: i32) -> Vec<(LineNr, LineNr)> {
-    fn collect(fold: &Fold, recursive: bool, lnum_off: i32, out: &mut Vec<(LineNr, LineNr)>) {
-        if recursive {
-            for child in &fold.nested {
-                collect(child, true, lnum_off + fold.top.get(), out);
-            }
-        }
-        out.push((fold.top + lnum_off, fold.last() + lnum_off));
-    }
-    let mut spans = Vec::new();
-    collect(fold, recursive, lnum_off, &mut spans);
-    spans
-}
-
 impl Win {
-    /// Delete the markers at each `(first, last)` of `spans`, causing those
+    /// Delete the markers at the ends of each of `spans`, causing those
     /// folds to be deleted.
-    pub(super) fn delete_fold_markers(self, spans: &[(LineNr, LineNr)]) {
-        for &(first, last) in spans {
+    pub(super) fn delete_fold_markers(self, spans: &[Span]) {
+        for &Span { first, last } in spans {
             // Re-read per fold, as upstream reads 'foldmarker' per call; copied
             // because the deletion may run autocommands.
             let (open, close) = {
@@ -228,23 +206,19 @@ pub(super) fn parse_marker(window: Win) {
     drop(held);
 }
 
-/// Low level function to get the foldlevel for the "marker" method.
-/// "foldstartmarkerlen" and "foldendmarkerlen" must have been
-/// set before calling this.
-/// Requires that flp->lvl is set to the fold level of the previous line!
-/// Careful: This means you can't call this function twice on the same line.
-/// Doesn't use any caching.
-/// Sets flp->start when a start marker was found.
-///
-/// `startmarker`/`endmarker` are 'foldmarker''s halves, cut once per update.
-pub(super) fn foldlevel_marker(line: &mut FoldLine, startmarker: &[u8], endmarker: &[u8]) {
-    let window = line.win;
-    let start_lvl = line.lvl;
-    line.start = 0;
-    line.lvl_next = line.lvl;
+/// The level of `lnum` by the markers in it: `startmarker` and `endmarker`,
+/// the halves of 'foldmarker'.
+pub(super) fn foldlevel_marker(
+    buffer: Buf,
+    lnum: LineNr,
+    line: &mut Line,
+    startmarker: &[u8],
+    endmarker: &[u8],
+) {
+    let start_lvl = line.level;
+    line.starts = 0;
+    line.next_level = line.level;
 
-    let buffer = window.buffer();
-    let lnum = line.lnum + line.off;
     let mut lines = buffer.lines();
     let text = lines.line(lnum);
 
@@ -260,30 +234,30 @@ pub(super) fn foldlevel_marker(line: &mut FoldLine, startmarker: &[u8], endmarke
                 // Levels saturate: a `{{{2147483647 {{{` is as deep as it
                 // gets, and the fold tree stops at its own depth anyway.
                 Some(n) => {
-                    line.lvl = n;
-                    line.lvl_next = n;
-                    line.start = n.saturating_sub(start_lvl).max(1);
+                    line.level = n;
+                    line.next_level = n;
+                    line.starts = n.saturating_sub(start_lvl).max(1);
                 }
                 None => {
-                    line.lvl = line.lvl.saturating_add(1);
-                    line.lvl_next = line.lvl_next.saturating_add(1);
-                    line.start = line.start.saturating_add(1);
+                    line.level = line.level.saturating_add(1);
+                    line.next_level = line.next_level.saturating_add(1);
+                    line.starts = line.starts.saturating_add(1);
                 }
             }
         } else if rest.first() == endmarker.first() && rest.starts_with(endmarker) {
             at += endmarker.len();
             match marker_number(&text[at..]) {
                 Some(n) => {
-                    line.lvl = n;
-                    line.lvl_next = (n - 1).min(start_lvl);
+                    line.level = n;
+                    line.next_level = (n - 1).min(start_lvl);
                 }
-                None => line.lvl_next -= 1,
+                None => line.next_level -= 1,
             }
         } else {
             at += cluster_len(rest);
         }
     }
-    line.lvl_next = line.lvl_next.max(0);
+    line.next_level = line.next_level.max(0);
 }
 
 /// The positive number a `{{{N` marker carries, if it carries one.

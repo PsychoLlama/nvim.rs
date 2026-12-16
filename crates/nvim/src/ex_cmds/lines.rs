@@ -18,7 +18,6 @@ use crate::cursor::check_pos;
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::state::GLOBAL_BUSY;
 use crate::extmark::{BCount, EXTMARK_NOOP, EXTMARK_UNDO, extmark_move_region};
-use crate::fold::fold_move_range;
 use crate::guard::Suppress;
 use crate::mark::mark_adjust_nofold;
 use crate::memline::ML_DEL_MESSAGE;
@@ -33,6 +32,7 @@ use crate::types::{Failed, LineNr, OptInt};
 use crate::undo::u_save;
 use crate::winlayer::Buf;
 use crate::winlayer::{Win, tab_windows};
+use ::folds::Span;
 use core::ffi::c_ulong;
 use i18n::tr_plural;
 use i18n::{gettext, ngettext};
@@ -218,9 +218,13 @@ fn folds_frozen<R>(f: impl FnOnce() -> R) -> R {
 /// Move the folds of `line1`..`line2` to `dest` in every window showing the
 /// current buffer -- a window on another tab page holds folds of its own.
 fn move_folds_in_windows(line1: LineNr, line2: LineNr, dest: LineNr) {
+    let lines = Span {
+        first: line1,
+        last: line2,
+    };
     for win in tab_windows() {
         if win.w_buffer().is_current() {
-            fold_move_range(&mut win.edit().w_folds, line1, line2, dest);
+            win.with_folds(|folds| folds.move_lines(lines, dest));
         }
     }
 }

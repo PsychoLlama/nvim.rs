@@ -247,12 +247,12 @@ fn redraw_win_for_change(window: Win, mut lnum: LineNr, col: ColNr, lnume: LineN
     // w_cline_folded here is the cheap way to keep it right when inserting
     // just above a closed fold.
     // Only `firstp` is asked for, and it is a local.
-    let mut folded = window.has_folding_with(lnum, Some(&mut lnum), None, false, None);
+    let mut folded = window.has_folding_with(lnum, Some(&mut lnum), None, false);
     if window.cursor().lnum() == lnum {
         window.set_w_cline_folded(folded);
     }
     // As above, for `lastp`.
-    folded = window.has_folding_with(last, None, Some(&mut last), false, None);
+    folded = window.has_folding_with(last, None, Some(&mut last), false);
     if window.cursor().lnum() == last {
         window.set_w_cline_folded(folded);
     }

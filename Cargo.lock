@@ -25,6 +25,7 @@ dependencies = [
  "nvim-filename",
  "nvim-filesearch",
  "nvim-flags",
+ "nvim-folds",
  "nvim-fuzzy",
  "nvim-globalcell",
  "nvim-hashtab",
@@ -147,6 +148,13 @@ dependencies = [
 [[package]]
 name = "nvim-flags"
 version = "0.0.0"
+
+[[package]]
+name = "nvim-folds"
+version = "0.0.0"
+dependencies = [
+ "nvim-pos",
+]
 
 [[package]]
 name = "nvim-fuzzy"

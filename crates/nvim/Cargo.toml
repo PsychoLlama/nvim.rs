@@ -110,6 +110,8 @@ nvim-filesearch = { path = "../filesearch" }
 nvim-statusline = { path = "../statusline" }
 # Tags files read and searched.
 nvim-tagsfile = { path = "../tagsfile" }
+# The tree of folds.
+nvim-folds = { path = "../folds" }
 # Digraphs: the default table, the user's own, and typing one.
 nvim-digraph = { path = "../digraph" }
 # C indenting: 'cindent', 'cinoptions' and 'cinkeys'.

@@ -145,8 +145,6 @@
 {"path":"neovim::fileio::buffered::FILE_TRUNCATE","kind":"const","file":"crates/nvim/src/fileio/buffered.rs","tests":["crates/nvim/tests/unit/fileio.rs"]}
 {"path":"neovim::fileio::buffered::FILE_WRITE_ONLY","kind":"const","file":"crates/nvim/src/fileio/buffered.rs","tests":["crates/nvim/tests/unit/fileio.rs"]}
 {"path":"neovim::fileio::buffered::FileOpenFlags","kind":"type","file":"crates/nvim/src/fileio/buffered.rs","tests":["crates/nvim/tests/unit/fileio.rs"]}
-{"path":"neovim::fold::Fold","kind":"struct","file":"crates/nvim/src/fold/mod.rs","tests":["crates/nvim/tests/unit/fold.rs"]}
-{"path":"neovim::fold::adjust_fold_list","kind":"fn","file":"crates/nvim/src/fold/adjust.rs","tests":["crates/nvim/tests/unit/fold.rs"]}
 {"path":"neovim::fuzzy::FUZZY_MATCH_MAX_LEN","kind":"const","file":"crates/nvim/src/fuzzy.rs","tests":["crates/nvim/tests/unit/fuzzy.rs"]}
 {"path":"neovim::fuzzy::FUZZY_SCORE_NONE","kind":"const","file":"crates/nvim/src/fuzzy.rs","tests":["crates/nvim/tests/unit/fuzzy.rs"]}
 {"path":"neovim::fuzzy::fuzzy_match","kind":"fn","file":"crates/nvim/src/fuzzy.rs","tests":["crates/nvim/tests/unit/fuzzy.rs"]}
@@ -330,7 +328,6 @@
 {"path":"neovim::path::pathcmp","kind":"fn","file":"crates/nvim/src/path/compare.rs","tests":["crates/nvim/tests/unit/path.rs"]}
 {"path":"neovim::path::vim_full_name","kind":"fn","file":"crates/nvim/src/path/mod.rs","tests":["crates/nvim/tests/unit/path.rs"]}
 {"path":"neovim::pos::MAXCOL","kind":"const","file":"crates/nvim/src/pos.rs","tests":["crates/nvim/tests/unit/cursor.rs"]}
-{"path":"neovim::pos::MAXLNUM","kind":"const","file":"crates/nvim/src/pos.rs","tests":["crates/nvim/tests/unit/fold.rs"]}
 {"path":"neovim::profile::profile_add","kind":"fn","file":"crates/nvim/src/profile/mod.rs","tests":["crates/nvim/tests/unit/profile.rs"]}
 {"path":"neovim::profile::profile_cmp","kind":"fn","file":"crates/nvim/src/profile/mod.rs","tests":["crates/nvim/tests/unit/profile.rs"]}
 {"path":"neovim::profile::profile_divide","kind":"fn","file":"crates/nvim/src/profile/mod.rs","tests":["crates/nvim/tests/unit/profile.rs"]}
@@ -414,7 +411,7 @@
 {"path":"neovim::types::Handle","kind":"struct","file":"crates/nvim/src/types/types.rs","tests":["crates/nvim/tests/unit/buffer.rs","crates/nvim/tests/unit/namespace.rs","crates/nvim/tests/unit/options.rs"]}
 {"path":"neovim::types::Key","kind":"use","file":"crates/nvim/src/types/key.rs","tests":["crates/nvim/tests/unit/key_oracle.rs","crates/nvim/tests/unit/keycodes_oracle.rs"]}
 {"path":"neovim::types::LIST_LEN_UNKNOWN","kind":"const","file":"crates/nvim/src/types/typval.rs","tests":["crates/nvim/tests/unit/channel_reader.rs","crates/nvim/tests/unit/typval.rs"]}
-{"path":"neovim::types::LineNr","kind":"use","file":"crates/nvim/src/types/pos.rs","tests":["crates/nvim/tests/unit/buffer.rs","crates/nvim/tests/unit/cursor.rs","crates/nvim/tests/unit/ex_docmd.rs","crates/nvim/tests/unit/fold.rs","crates/nvim/tests/unit/memline.rs","crates/nvim/tests/unit/regexp.rs","crates/nvim/tests/unit/typval_value.rs"]}
+{"path":"neovim::types::LineNr","kind":"use","file":"crates/nvim/src/types/pos.rs","tests":["crates/nvim/tests/unit/buffer.rs","crates/nvim/tests/unit/cursor.rs","crates/nvim/tests/unit/ex_docmd.rs","crates/nvim/tests/unit/memline.rs","crates/nvim/tests/unit/regexp.rs","crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::types::List","kind":"struct","file":"crates/nvim/src/types/typval.rs","tests":["crates/nvim/tests/unit/eval_encode.rs","crates/nvim/tests/unit/support/tv.rs","crates/nvim/tests/unit/typval.rs","crates/nvim/tests/unit/typval_list.rs"]}
 {"path":"neovim::types::ListItem","kind":"struct","file":"crates/nvim/src/types/typval.rs","tests":["crates/nvim/tests/unit/support/tv.rs"]}
 {"path":"neovim::types::Object","kind":"use","file":"crates/nvim/src/types/api.rs","tests":["crates/nvim/tests/unit/api_converter.rs","crates/nvim/tests/unit/options.rs","crates/nvim/tests/unit/support/tv.rs"]}

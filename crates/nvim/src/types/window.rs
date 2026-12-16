@@ -219,7 +219,7 @@ pub struct Window {
     /// one entry per text row and one more; the first `w_lines_valid` are
     /// meaningful. Sized by `win_grid_alloc`.
     pub w_lines: Vec<WLine>,
-    pub w_folds: Vec<crate::fold::Fold>,
+    pub w_folds: ::folds::Folds,
     pub w_fold_manual: bool,
     pub w_foldinvalid: bool,
     pub w_nrwidth: ::core::ffi::c_int,
@@ -333,7 +333,7 @@ pub struct WinInfo {
     pub wi_optset: bool,
     pub wi_opt: WinOpt,
     pub wi_fold_manual: bool,
-    pub wi_folds: Vec<crate::fold::Fold>,
+    pub wi_folds: ::folds::Folds,
     pub wi_changelistidx: ::core::ffi::c_int,
 }
 
@@ -360,7 +360,7 @@ impl WinInfo {
             wi_optset: false,
             wi_opt: WinOpt::UNSET,
             wi_fold_manual: false,
-            wi_folds: Vec::new(),
+            wi_folds: ::folds::Folds::new(),
             wi_changelistidx: 0,
         }
     }

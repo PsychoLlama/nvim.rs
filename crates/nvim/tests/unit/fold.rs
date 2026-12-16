@@ -1,112 +1,12 @@
-//! The fold tree's line-number bookkeeping, and the tree the editor builds.
+//! The folds the editor builds: manual folds under `:move`, the computed
+//! methods under edits, markers with multibyte text, and the user code
+//! ('foldexpr', 'foldtext') the update and the drawing run. The tree itself is
+//! the `folds` crate's, which has tests of its own.
 //!
-//! `adjust_fold_list` is what every buffer change that inserts, deletes or
-//! moves lines eventually reaches, and it is the only part of the fold
-//! machinery that runs without a window: it walks a `Vec<Fold>` and rewrites
-//! `top`/`len` in place, recursing into `nested`. The first cases are the
-//! shapes its `if` chain distinguishes, with the expected results derived
-//! from `v0.12.4`'s `src/nvim/fold.c` rather than from this port; Miri runs
-//! them.
+//! Every case reads the tree back through the Vimscript builtins
+//! (`foldlevel()`, `foldclosed()`, `foldclosedend()`, `foldtextresult()`),
+//! which walk it without the display cache.
 
-use neovim::fold::{Fold, adjust_fold_list};
-use neovim::pos::MAXLNUM;
-use neovim::types::LineNr;
-
-/// The sentinel `mark_adjust` passes as `amount` to mean "these lines are
-/// gone".
-const DELETED: LineNr = MAXLNUM;
-
-/// Every fold in `folds` as `(top, len)`.
-fn spans(folds: &[Fold]) -> Vec<(i32, i32)> {
-    folds
-        .iter()
-        .map(|fold| (fold.top.get(), fold.len))
-        .collect()
-}
-
-#[test]
-fn lines_inserted_above_a_fold_push_it_down() {
-    let mut folds = vec![Fold::new(LineNr::new(10), 5)];
-    // `:normal 3O` at line 5 -> mark_adjust(5, MAXLNUM, 3, 0).
-    adjust_fold_list(&mut folds, LineNr::new(5), DELETED, 3, 0);
-    assert_eq!(spans(&folds), [(13, 5)]);
-}
-
-#[test]
-fn a_fold_swallowed_whole_is_deleted() {
-    let mut folds = vec![Fold::new(LineNr::new(10), 5), Fold::new(LineNr::new(20), 2)];
-    // `:10,14d` -> the first fold's every line is gone, and the second
-    // one slides up by the five removed lines.
-    adjust_fold_list(
-        &mut folds,
-        LineNr::new(10),
-        LineNr::new(14),
-        DELETED.get(),
-        -5,
-    );
-    assert_eq!(spans(&folds), [(15, 2)]);
-}
-
-#[test]
-fn a_deletion_inside_a_fold_only_shortens_it() {
-    let mut folds = vec![Fold::new(LineNr::new(10), 5)];
-    // `:12,13d` -> the fold still starts at 10 and is two lines shorter.
-    adjust_fold_list(
-        &mut folds,
-        LineNr::new(12),
-        LineNr::new(13),
-        DELETED.get(),
-        -2,
-    );
-    assert_eq!(spans(&folds), [(10, 3)]);
-}
-
-#[test]
-fn a_deletion_reaches_nested_folds() {
-    let mut parent = Fold::new(LineNr::new(10), 10);
-    // Absolute 12..14, i.e. 2..4 relative to the parent.
-    parent.nested.push(Fold::new(LineNr::new(2), 3));
-    let mut folds = vec![parent];
-    adjust_fold_list(
-        &mut folds,
-        LineNr::new(12),
-        LineNr::new(13),
-        DELETED.get(),
-        -2,
-    );
-    assert_eq!(spans(&folds), [(10, 8)]);
-    assert_eq!(spans(&folds[0].nested), [(2, 1)]);
-}
-
-#[test]
-fn a_fold_entirely_below_the_change_only_shifts() {
-    let mut folds = vec![Fold::new(LineNr::new(10), 3), Fold::new(LineNr::new(30), 4)];
-    // `:15,19d` touches neither fold's lines; only the later one moves.
-    adjust_fold_list(
-        &mut folds,
-        LineNr::new(15),
-        LineNr::new(19),
-        DELETED.get(),
-        -5,
-    );
-    assert_eq!(spans(&folds), [(10, 3), (25, 4)]);
-}
-
-#[test]
-fn an_empty_list_is_left_alone() {
-    let mut folds: Vec<Fold> = Vec::new();
-    adjust_fold_list(&mut folds, LineNr::ONE, LineNr::new(10), DELETED.get(), -10);
-    assert!(folds.is_empty());
-}
-
-/// The fold tree as the editor builds it: manual folds under `:move`, the
-/// computed methods under edits, markers with multibyte text, and the
-/// user code ('foldexpr', 'foldtext') the update and the drawing run.
-///
-/// Every case reads the tree back through the Vimscript builtins
-/// (`foldlevel()`, `foldclosed()`, `foldclosedend()`, `foldtextresult()`),
-/// which walk it without the display cache. The expected shapes were
-/// recorded on the `GArray` tree before it became nested vectors.
 #[cfg(not(miri))]
 mod editor {
     use crate::support::{Editor, cstr, editor_lock};
@@ -209,6 +109,23 @@ mod editor {
                 "0 0 0 1:4-8 2:4-8 2:4-8 1:4-8 1:4-8 0 0 0 0 0 1:14-15 1:14-15 0 0 1:18-28 1:18-28 1:18-28 2:18-28 2:18-28 2:18-28 2:18-28 3:18-28 2:18-28 1:18-28 1:18-28 0 0",
             ].map(String::from)
         );
+    }
+
+    /// Each is the innermost open one over its line, however deep the one
+    /// before it was.
+    #[test]
+    fn deleting_several_nested_folds() {
+        let editor = editor_lock();
+        let _restore = Restore;
+        numbered(&editor, 12);
+        run(&editor, "set foldmethod=manual foldminlines=0");
+        for range in ["1,5", "2,5", "7,11", "7,9"] {
+            run(&editor, &format!("{range}fold | normal! zR"));
+        }
+        run(&editor, "set foldlevel=2");
+        run(&editor, "normal! 2GV5jzd");
+        let levels = "join(map(range(1, 12), {_, l -> foldlevel(l)}), '')";
+        assert_eq!(string(&editor, levels), "111110111110");
     }
 
     #[test]

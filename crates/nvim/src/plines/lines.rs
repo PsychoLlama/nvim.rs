@@ -174,7 +174,7 @@ impl Win {
         cache: bool,
         limit_winheight: bool,
     ) -> c_int {
-        let folded = self.has_folding_with(lnum, Some(&mut lnum), nextp, cache, None);
+        let folded = self.has_folding_with(lnum, Some(&mut lnum), nextp, cache);
         if let Some(foldedp) = foldedp {
             *foldedp = folded;
         }

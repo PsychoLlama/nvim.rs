@@ -1,36 +1,21 @@
 //! Folding.
 //!
-//! The toplevel folds of a window live in its `w_folds` vector. Each of them
-//! can hold a vector of second-level folds in `nested`, and so on: every
-//! level is a `Vec<Fold>` sorted by `top`, searched with [`list::find`].
-//!
-//! A fold's `top` is relative to its parent, which is what makes inserting
-//! and deleting lines cheap — only the folds on the changed line's own path
-//! need adjusting.
+//! The tree of folds itself is the `folds` crate's: a window has one
+//! ([`Folds`]), and this is what it is asked and told. The level of each line
+//! for the 'foldmethod' values that compute folds is in [`level`], the commands
+//! that make, delete, open and close folds in [`open_close`], the `{{{`/`}}}`
+//! markers in [`marker`], what is drawn for a closed fold in [`text`], the
+//! motions and what follows changed lines in [`adjust`], `:mkview` output in
+//! [`session`], and the Vimscript functions in [`builtins`].
 //!
 //! # Reaching the tree
 //!
-//! The tree is a field of the window record, reached through the [`Win`]
-//! handle. Its pure operations — the line-number arithmetic in [`adjust`],
-//! the inserts, splits and merges the update makes — take `&mut Vec<Fold>`
-//! and touch nothing else, so a caller lends them the field for the length
-//! of the call (`Win::with_folds`). Everything that also has to ask the
-//! window, the buffer or the user something — a fold's screen-line count for
-//! 'foldminlines', 'foldexpr', the syntax and diff level getters — runs
-//! *between* such loans, and the walk holds positions (indices, a depth, a
-//! line) rather than a reference across it, re-deriving its place afterwards.
-//! That is what lets a 'foldexpr' that deletes every fold (`zE` after
-//! switching to "manual") end the update instead of writing into freed
-//! storage.
-//!
-//! The per-'foldmethod' level computations live in [`level`], the manual
-//! fold commands and the open/closed state in [`open_close`], the
-//! `{{{`/`}}}` marker handling in [`marker`], the fold-text rendering in
-//! [`text`], line-number bookkeeping in [`adjust`], `:mkview` output in
-//! [`session`], and the Vimscript builtins in [`builtins`].
+//! It is lent for one call at a time ([`Win::with_folds`]), and nothing that
+//! runs then may ask for it. How many rows a line takes can be up to a Lua
+//! callback, so a walk that needs that ends, and starts again with the answer
+//! ([`Win::ask_folds`]).
 
 #![forbid(unsafe_code)]
-// The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::ascii::TAB;
 use crate::decoration::defs::VirtText;
@@ -43,21 +28,18 @@ use crate::plines::plines_win_nofold;
 use crate::state::mode::STATE;
 use crate::types::{LineNr, OptInt};
 use crate::winlayer::Win;
+use ::folds::{At, Changed, Folds, MAX_LEVEL, Span, View};
 use core::ffi::{c_int, c_uint};
 
 pub mod adjust;
 mod builtins;
 mod level;
-mod list;
 mod marker;
 mod open_close;
 mod session;
 mod text;
 
-pub use adjust::{
-    adjust_fold_list, fold_adjust_cursor, fold_adjust_visual, fold_mark_adjust, fold_move_range,
-    fold_move_to,
-};
+pub use adjust::{fold_adjust_cursor, fold_adjust_visual, fold_mark_adjust, fold_move_to};
 pub use builtins::{f_foldclosed, f_foldclosedend, f_foldlevel, f_foldtext, f_foldtextresult};
 pub use open_close::{
     close_fold, close_fold_recurse, delete_fold, fold_check_close, fold_create,
@@ -72,102 +54,14 @@ use crate::state::MODE_INSERT;
 
 use crate::optionstr::OptStringRef;
 use level::fold_update_computed;
-use list::{find, find_at_or_below, fold_on_line};
-use open_close::check_closed;
 
 pub(crate) static DISABLE_FOLD_UPDATE: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
 
 pub const VIRTTEXT_EMPTY: VirtText = VirtText::new();
 
-/// The deepest nesting 'foldnestmax' will accept.
-pub const MAX_LEVEL: c_int = 20;
 /// Size of the buffer `get_foldtext` renders the default fold text into.
 pub const FOLD_TEXT_LEN: c_uint = 51;
 
-/// What `set_manual_fold` and friends did, so the caller knows whether to
-/// keep looking for a fold to act on.
-pub const DONE_NOTHING: c_int = 0;
-pub const DONE_ACTION: c_int = 1;
-pub const DONE_FOLD: c_int = 2;
-
-/// The `amount` `mark_adjust` passes to mean "these lines are gone".
-const LINES_DELETED: LineNr = MAXLNUM;
-
-/// Whether a fold is drawn open or closed, or takes its state from
-/// 'foldlevel' — upstream's `FD_OPEN`, `FD_CLOSED` and `FD_LEVEL`.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum FoldState {
-    Open,
-    Closed,
-    Level,
-}
-
-#[derive(Clone, Debug)]
-pub struct Fold {
-    /// First line of the fold; relative to the parent for a nested fold.
-    pub top: LineNr,
-    /// Number of lines in the fold.
-    pub len: i32,
-    /// The folds nested inside this one.
-    pub nested: Vec<Fold>,
-    /// Drawn open, closed, or as 'foldlevel' says.
-    pub state: FoldState,
-    /// Whether the fold is smaller than 'foldminlines'. `None` means "not
-    /// worked out yet", and applies to the nested folds too.
-    pub small: Option<bool>,
-}
-
-impl Fold {
-    /// A fold over `top..top + len`, open, with nothing inside.
-    pub fn new(top: LineNr, len: i32) -> Self {
-        Self {
-            top,
-            len,
-            nested: Vec::new(),
-            state: FoldState::Open,
-            small: None,
-        }
-    }
-
-    /// The fold's last line, in the same frame as [`Fold::top`].
-    pub fn last(&self) -> LineNr {
-        self.top + self.len - 1
-    }
-
-    /// Whether the fold is drawn as `state` says.
-    pub fn is(&self, state: FoldState) -> bool {
-        self.state == state
-    }
-}
-
-/// What the per-'foldmethod' level computations are handed, and what they
-/// answer in.
-#[derive(Debug)]
-pub struct FoldLine {
-    /// The window whose folds are being computed, taken live by
-    /// `fold_update`; the computation is one call.
-    pub win: Win,
-    /// Current line number.
-    pub lnum: LineNr,
-    /// Offset between `lnum` and the real line number.
-    pub off: i32,
-    /// Line number used by `fold_update_computed_recurse`.
-    pub lnum_save: LineNr,
-    /// Current level; -1 for undefined.
-    pub lvl: c_int,
-    /// Level to use for the next line.
-    pub lvl_next: c_int,
-    /// Number of folds forced to start at this line.
-    pub start: c_int,
-    /// Level of the fold forced to end below this line.
-    pub end: c_int,
-    /// Level of the fold forced to end above this line — the previous line's
-    /// `end`.
-    pub had_end: c_int,
-}
-
-/// Set when the folds changed and the window needs redrawing.
-static FOLD_CHANGED: GlobalCell<bool> = GlobalCell::new(false);
 static E_NOFOLD: &::core::ffi::CStr = c"E490: No fold found";
 
 /// While the folds are being updated, the lines between `INVALID_TOP` and
@@ -245,16 +139,39 @@ impl Win {
         has_any_folding(self) != 0
     }
 
-    /// Lend the window's toplevel fold list to `f`.
-    ///
-    /// The loan is the field and nothing else: `f` must not reach the window
-    /// (or anything that reads its folds) while it holds the list, which is
-    /// why the closures handed to this are the pure tree operations and why
-    /// every option they need is read before the call.
+    /// Lend the window's folds to `f`, which must not reach the window.
     #[inline(always)]
-    fn with_folds<R>(self, f: impl FnOnce(&mut Vec<Fold>) -> R) -> R {
-        let window = self;
-        f(&mut window.edit().w_folds)
+    pub(crate) fn with_folds<R>(self, f: impl FnOnce(&mut Folds) -> R) -> R {
+        f(&mut self.edit().w_folds)
+    }
+
+    /// [`with_folds`](Self::with_folds) for what wants to know whether closed
+    /// folds take no more than 'foldminlines' rows. `f` is called again when
+    /// that had to be found out.
+    fn ask_folds<R>(
+        self,
+        mut f: impl FnMut(&mut Folds, View, &dyn Fn(Span) -> Result<bool, Span>) -> Result<R, Span>,
+    ) -> R {
+        let view = View {
+            level: self.wo_fdl(),
+            min_rows: self.wo_fml(),
+        };
+        let mut known: Vec<(Span, bool)> = Vec::new();
+        loop {
+            let has_few_rows = |span| {
+                let answer = known.iter().find(|(asked, _)| *asked == span);
+                answer.map(|&(_, is_small)| is_small).ok_or(span)
+            };
+            match self.with_folds(|folds| f(folds, view, &has_few_rows)) {
+                Ok(answer) => return answer,
+                Err(span) => known.push((span, fits_in_rows(self, span, view.min_rows))),
+            }
+        }
+    }
+
+    /// What is folded at `lnum`, without any cache.
+    fn look_at_fold(self, lnum: LineNr) -> At {
+        self.ask_folds(|folds, view, has_few_rows| folds.look(lnum, view, has_few_rows))
     }
 }
 
@@ -283,197 +200,44 @@ impl Win {
         firstp: Option<&mut LineNr>,
         lastp: Option<&mut LineNr>,
     ) -> bool {
-        self.has_folding_with(lnum, firstp, lastp, true, None)
+        self.has_folding_with(lnum, firstp, lastp, true)
     }
 
-    /// Search folds starting at lnum
-    /// `lnum` — first line to search
-    /// `firstp` — first line of fold containing lnum
-    /// `lastp` — last line with a fold
-    /// `cache` — when true: use cached values of window
-    /// `infop` — where to store fold info
-    ///
-    /// Returns true if range contains folds
-    ///
+    /// [`has_folding`](Self::has_folding), which may take the answer from what
+    /// is drawn if `cache`.
     pub fn has_folding_with(
         self,
         lnum: LineNr,
         firstp: Option<&mut LineNr>,
         lastp: Option<&mut LineNr>,
         cache: bool,
-        mut infop: Option<&mut FoldInfo>,
     ) -> bool {
         checkupdate(self);
         if has_any_folding(self) == 0 {
-            if let Some(info) = infop.as_mut() {
-                info.fi_level = 0;
-            }
             return false;
         }
-        let mut had_folded = false;
-        let mut first: LineNr = LineNr::ZERO;
-        let mut last: LineNr = LineNr::ZERO;
-        if cache && let Some(entry) = find_wl_entry(self, lnum) {
-            first = entry.wl_lnum;
-            last = entry.wl_foldend;
-            had_folded = entry.wl_folded;
-        }
-        let mut walk = ClosedWalk {
-            lnum_rel: lnum,
-            level: 0,
-            low_level: 0,
-            use_level: false,
-            maybe_small: false,
-            first,
-            last,
+        let drawn = if cache {
+            find_wl_entry(self, lnum)
+        } else {
+            None
         };
-        if first == LineNr::ZERO {
-            let (foldlevel, foldminlines) = (self.wo_fdl(), self.wo_fml());
-            loop {
-                let end = self.with_folds(|root| walk.descend(root, lnum, foldlevel, foldminlines));
-                match end {
-                    WalkEnd::Done { closed } => {
-                        had_folded = closed;
-                        break;
-                    }
-                    WalkEnd::CountRows { top, len } => {
-                        let lnum_off = lnum - walk.lnum_rel;
-                        let small = fits_in_rows(self, top + lnum_off, len, foldminlines);
-                        let level = usize::try_from(walk.level).unwrap_or(0);
-                        self.with_folds(|root| {
-                            if let Some(fold) = fold_on_line(root, lnum, level) {
-                                fold.small = Some(small);
-                            }
-                        });
-                        if !small {
-                            walk.last += len - 1;
-                            had_folded = true;
-                            break;
-                        }
-                        // 'foldminlines' vetoes it: look further down.
-                        walk.lnum_rel -= top.get();
-                        walk.level += 1;
-                    }
-                }
-            }
-            first = walk.first;
-            last = walk.last;
-        }
-        let ClosedWalk {
-            lnum_rel,
-            level,
-            low_level,
-            ..
-        } = walk;
-        if !had_folded {
-            if let Some(info) = infop.as_mut() {
-                info.fi_level = level;
-                info.fi_lnum = LineNr::new(lnum - lnum_rel);
-                info.fi_low_level = if low_level == 0 { level } else { low_level };
-            }
+        let closed = match drawn.filter(|entry| entry.wl_lnum != LineNr::ZERO) {
+            Some(entry) => entry.wl_folded.then_some(Span {
+                first: entry.wl_lnum,
+                last: entry.wl_foldend,
+            }),
+            None => self.look_at_fold(lnum).closed,
+        };
+        let Some(span) = closed else {
             return false;
-        }
-        last = last.min(self.buffer().line_count());
+        };
         if let Some(lastp) = lastp {
-            *lastp = last;
+            *lastp = span.last.min(self.buffer().line_count());
         }
         if let Some(firstp) = firstp {
-            *firstp = first;
-        }
-        if let Some(info) = infop.as_mut() {
-            info.fi_level = level + 1;
-            info.fi_lnum = first;
-            info.fi_low_level = if low_level == 0 { level + 1 } else { low_level };
+            *firstp = span.first;
         }
         true
-    }
-}
-
-/// Where [`Win::has_folding_with`]'s walk down the tree has got to.
-#[derive(Debug)]
-struct ClosedWalk {
-    /// `lnum` relative to the list the walk is in.
-    lnum_rel: LineNr,
-    /// Depth of that list; 0 is the window's toplevel.
-    level: c_int,
-    /// The shallowest level whose fold starts at `lnum`, plus one; 0 for none.
-    low_level: c_int,
-    use_level: bool,
-    maybe_small: bool,
-    /// The absolute first and last line of the fold the walk stands in.
-    first: LineNr,
-    last: LineNr,
-}
-
-/// What a stretch of [`ClosedWalk::descend`] ended on.
-#[derive(Debug)]
-enum WalkEnd {
-    /// The walk ran out of folds containing the line, or found it closed
-    /// (`closed`).
-    Done { closed: bool },
-    /// A closed fold whose 'foldminlines' answer needs its screen lines
-    /// counted, which needs the window: the walk lets go of the tree first.
-    /// `top` is relative to the list the walk is in, as [`Fold::top`] is.
-    CountRows { top: LineNr, len: i32 },
-}
-
-impl ClosedWalk {
-    /// Walk down from depth `self.level` towards `lnum` until a fold says
-    /// "closed here", accumulating each fold's `top` — relative to its parent
-    /// — into the absolute `first`/`last`.
-    #[inline(always)]
-    fn descend(
-        &mut self,
-        root: &mut [Fold],
-        lnum: LineNr,
-        foldlevel: OptInt,
-        foldminlines: OptInt,
-    ) -> WalkEnd {
-        let mut folds = root;
-        if self.level > 0 {
-            // Resuming after a row count: find the list again.
-            let mut lnum_rel = lnum;
-            for _ in 0..self.level {
-                let Ok(i) = find(folds, lnum_rel) else {
-                    return WalkEnd::Done { closed: false };
-                };
-                lnum_rel -= folds[i].top.get();
-                folds = &mut folds[i].nested;
-            }
-        }
-        while let Ok(i) = find(folds, self.lnum_rel) {
-            let fold = &mut folds[i];
-            if self.lnum_rel == fold.top && self.low_level == 0 {
-                self.low_level = self.level + 1;
-            }
-            self.first += fold.top.get();
-            self.last += fold.top.get();
-            let verdict = check_closed(
-                fold,
-                &mut self.use_level,
-                self.level,
-                &mut self.maybe_small,
-                foldlevel,
-                foldminlines,
-            );
-            match verdict {
-                Closed::Yes => {
-                    self.last += fold.len - 1;
-                    return WalkEnd::Done { closed: true };
-                }
-                Closed::CountRows => {
-                    return WalkEnd::CountRows {
-                        top: fold.top,
-                        len: fold.len,
-                    };
-                }
-                Closed::No => {}
-            }
-            self.lnum_rel -= fold.top.get();
-            self.level += 1;
-            folds = &mut fold.nested;
-        }
-        WalkEnd::Done { closed: false }
     }
 }
 
@@ -512,11 +276,20 @@ pub fn line_folded(win: Win, lnum: LineNr) -> bool {
 ///                    or 0 if line is not folded.
 ///
 pub fn fold_info(win: Win, lnum: LineNr) -> FoldInfo {
-    let mut info = FoldInfo::default();
-    let mut last: LineNr = LineNr::ZERO;
-    let folded = win.has_folding_with(lnum, None, Some(&mut last), false, Some(&mut info));
-    info.fi_lines = if folded { last - lnum + 1 } else { 0 };
-    info
+    checkupdate(win);
+    if has_any_folding(win) == 0 {
+        return FoldInfo::default();
+    }
+    let at = win.look_at_fold(lnum);
+    let line_count = win.buffer().line_count();
+    FoldInfo {
+        fi_lnum: at.first,
+        fi_level: at.level,
+        fi_low_level: at.low_level,
+        fi_lines: at
+            .closed
+            .map_or(0, |span| span.last.min(line_count) - lnum + 1),
+    }
 }
 
 /// Whether 'foldmethod' in `window` is non-empty and carries `c` at index `at`.
@@ -564,7 +337,7 @@ pub fn foldmethod_is_diff(window: Win) -> bool {
 /// Remove all folding for window "win".
 ///
 pub fn clear_folding(win: Win) {
-    win.edit().w_folds = Vec::new();
+    win.edit().w_folds = Folds::new();
     win.set_w_foldinvalid(false);
 }
 
@@ -582,15 +355,12 @@ pub fn fold_update(window: Win, top: LineNr, bot: LineNr) {
     if NEED_DIFF_REDRAW.get() {
         return;
     }
-    window.with_folds(|folds| {
-        // Every fold that starts inside the changed range may have changed
-        // size, so its 'foldminlines' answer has to be worked out again.
-        let (start, end) = (top.min(bot), top.max(bot));
-        let first = find_at_or_below(folds, start);
-        for fold in folds[first..].iter_mut().take_while(|fold| fold.top <= end) {
-            fold.small = None;
-        }
-    });
+    // They may take other rows now.
+    let changed = Span {
+        first: top.min(bot),
+        last: top.max(bot),
+    };
+    window.with_folds(|folds| folds.forget_sizes_in(changed));
     if foldmethod_is_indent(window)
         || foldmethod_is_expr(window)
         || foldmethod_is_marker(window)
@@ -630,16 +400,7 @@ pub fn fold_update_all(win: Win) {
 /// Returns fold level at line number "lnum" in window "wp".
 ///
 fn fold_level_win(window: Win, lnum: LineNr) -> c_int {
-    let mut folds: &[Fold] = &window.read().w_folds;
-    let mut lnum_rel = lnum;
-    let mut level = 0;
-    while let Ok(i) = find(folds, lnum_rel) {
-        let fold = &folds[i];
-        lnum_rel -= fold.top.get();
-        level += 1;
-        folds = &fold.nested;
-    }
-    level
+    window.read().w_folds.depth_at(lnum)
 }
 
 /// Check if the folds in window "wp" are invalid and update them if needed.
@@ -652,79 +413,22 @@ fn checkupdate(window: Win) {
     window.set_w_foldinvalid(false);
 }
 
-/// Delete fold "idx" from fold list "folds".
-///
-/// `recursive` — when true, also delete all the folds contained in it.
-///                   when false, contained folds are moved one level up.
-fn delete_fold_entry(folds: &mut Vec<Fold>, idx: usize, recursive: bool) {
-    let mut fold = folds.remove(idx);
-    if recursive || fold.nested.is_empty() {
-        return;
-    }
-    // Not recursive and it has children: the children take its place.
-    let mut children = core::mem::take(&mut fold.nested);
-    for child in &mut children {
-        // The children were relative to the fold that is going away.
-        child.top += fold.top.get();
-        if fold.is(FoldState::Level) {
-            child.state = FoldState::Level;
-        }
-        if fold.small.is_none() {
-            child.small = None;
-        }
-    }
-    folds.splice(idx..idx, children);
-}
-
 /// Get the lowest 'foldlevel' value that makes the deepest nested fold in
 /// window `window`.
 ///
 pub fn deepest_fold_nesting(window: Win) -> c_int {
     checkupdate(window);
-    deepest_nesting_of(&window.read().w_folds)
+    window.read().w_folds.max_depth()
 }
 
-/// How many levels of fold `folds` holds, counting itself.
-fn deepest_nesting_of(folds: &[Fold]) -> c_int {
-    folds
-        .iter()
-        .map(|fold| deepest_nesting_of(&fold.nested) + 1)
-        .max()
-        .unwrap_or(0)
-}
-
-/// Whether the `len` lines from `first` take no more than `foldminlines`
-/// screen lines in `window` — the half of a fold's `small` answer that is
-/// not a function of the tree: 'foldminlines' counts *screen* lines, so
-/// `plines_win_nofold` makes it depend on the window's width and 'wrap' too.
-fn fits_in_rows(window: Win, first: LineNr, len: i32, foldminlines: OptInt) -> bool {
+/// Do the lines in `span` take no more than `foldminlines` rows in `window`?
+/// That may run a Lua callback.
+fn fits_in_rows(window: Win, span: Span, foldminlines: OptInt) -> bool {
     let mut count = 0;
-    for n in 0..len {
-        count += plines_win_nofold(window, first + n);
-        if OptInt::from(count) > foldminlines {
-            return false;
-        }
-    }
-    true
-}
-
-/// Forget the `small` answer for every fold in `folds`, so the next
-/// [`check_closed`] works it out again.
-fn forget_small_flags(folds: &mut [Fold]) {
-    for fold in folds {
-        fold.small = None;
-    }
-}
-
-/// [`check_closed`]'s answer.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-enum Closed {
-    No,
-    Yes,
-    /// Closed by its flags, but whether 'foldminlines' vetoes it depends on
-    /// how many screen lines it takes: the caller counts them with
-    /// [`fits_in_rows`] and stores the answer in the fold's `small`.
-    CountRows,
+    span.first.through(span.last).all(|lnum| {
+        count += OptInt::from(plines_win_nofold(window, lnum));
+        count <= foldminlines
+    })
 }
 
 #[derive(Copy, Clone, Default, Debug)]

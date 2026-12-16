@@ -343,5 +343,5 @@ fn fold_start(win: Win, lnum: LineNr, first: &mut LineNr) -> bool {
 /// [`fold_start`], leaving the fold's *last* line in `last` instead.
 #[inline(always)]
 fn fold_end(win: Win, lnum: LineNr, last: &mut LineNr) -> bool {
-    win.has_folding_with(lnum, None, Some(last), true, None)
+    win.has_folding_with(lnum, None, Some(last), true)
 }
