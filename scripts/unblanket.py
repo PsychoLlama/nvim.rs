@@ -8,7 +8,7 @@ one unsafe operation or fifty. This script does the mechanical half -- remove th
 its body by four -- and then `cargo check` lists the residue, which the
 author wraps tightly, one operation at a time, with a SAFETY note.
 
-    scripts/unblanket.py crates/nvim/src/indent_c/toplevel.rs
+    scripts/unblanket.py crates/nvim/src/indent/edit.rs
     scripts/unblanket.py --lines=42,118 crates/nvim/src/register/yank.rs
 
 Only a line that is exactly `<indent>unsafe {` whose matching close is

@@ -85,7 +85,7 @@ use crate::indent::{
     change_indent, fix_indent, get_indent, get_sts_value, get_sw_value, inindent, ins_try_si,
     may_do_si,
 };
-use crate::indent_c::{cindent_on, do_c_expr_indent, in_cinkeys};
+use crate::indent_c::{When, cindent_on, do_c_expr_indent, in_cinkeys};
 use crate::input::state::{
     GOT_INT, KEY_STUFFED, KEY_TYPED, MOD_MASK, REG_RECORDING, VGETC_BUSY, test_disable_char_avail,
 };

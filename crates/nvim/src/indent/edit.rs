@@ -29,7 +29,7 @@ use crate::ex_docmd::cmdmod_has;
 use crate::ex_eval::state::TRYLEVEL;
 use crate::extmark::extmark_splice_cols;
 use crate::guard::Suppress;
-use crate::indent_c::in_cinkeys;
+use crate::indent_c::{When, in_cinkeys};
 use crate::input::state::GOT_INT;
 use crate::insert::{AI_COL, CAN_SI, CAN_SI_BACK, DID_SI, INS_START};
 use crate::insert::{
@@ -177,8 +177,8 @@ pub fn preprocs_left() -> bool {
     let buf = Buf::current();
     buf.b_p_si() != 0 && buf.b_p_cin() == 0
         || buf.b_p_cin() != 0
-            && in_cinkeys(Key::ascii(b'#'), b' ', true)
-            && buf.b_ind_hash_comment() == 0
+            && in_cinkeys(Key::ascii(b'#'), When::After, true)
+            && buf.read().b_cinoptions.hash_comment == 0
 }
 
 /// Whether the conditions are right for smart indenting.

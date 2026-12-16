@@ -422,7 +422,7 @@ fn wants_cindent(dir: c_int, flags: c_int) -> bool {
     // the cursor line.
     !p_paste()
         && (Buf::current().b_p_cin() != 0 || Buf::current().read().b_p_inde.is_set())
-        && in_cinkeys(key, b' ', linewhite(Win::current().cursor().lnum()))
+        && in_cinkeys(key, When::After, linewhite(Win::current().cursor().lnum()))
         && flags & OPENLINE_FORCE_INDENT == 0
 }
 

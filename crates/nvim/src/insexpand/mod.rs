@@ -43,7 +43,7 @@ use crate::highlight_group::{
     HLF_COUNT, HLF_E, HLF_R, HLF_W, syn_check_group, syn_id2attr, syn_id2name, syn_name2attr,
 };
 use crate::indent::{get_indent, inindent};
-use crate::indent_c::{cindent_on, do_c_expr_indent, in_cinkeys};
+use crate::indent_c::{When, cindent_on, do_c_expr_indent, in_cinkeys};
 use crate::input::state::{GOT_INT, KEY_TYPED, test_disable_char_avail};
 use crate::input::{
     redo_append_char, redo_append_lit, safe_vgetc, using_script, vpeekc, vpeekc_any, vungetc,

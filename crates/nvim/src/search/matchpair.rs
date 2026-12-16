@@ -50,23 +50,28 @@ pub fn findmatch(op: Option<&mut OpArg>, initc: Codepoint) -> Option<Pos> {
 /// `#if`'s.
 pub fn findmatchlimit(op: Option<&mut OpArg>, target: Target, limits: &Limits) -> Option<Pos> {
     let buffer = Buf::current();
-    let win = Win::current();
+    let cursor = Win::current().w_cursor();
     // A copy: looking for CTRL-C on the way may change the buffer.
     let pairs = buffer.read().b_p_mps.get();
-    let rules = Rules {
-        pairs: &pairs,
-        lisp: buffer.b_p_lisp() != 0,
-        right_to_left: win.wo_rl() != 0,
-        count_quoted: cpo_has(CpoFlag::MATCH),
-        count_escaped: cpo_has(CpoFlag::MATCHBSL),
-    };
-    let found = ::bracket::find_match(&buffer, win.w_cursor(), target, limits, &rules);
+    let found = ::bracket::find_match(&buffer, cursor, target, limits, &bracket_rules(&pairs));
     if found.linewise
         && let Some(op) = op
     {
         op.motion_type = MotionType::LineWise;
     }
     found.at
+}
+
+/// The options in force in the current window and buffer, whose 'matchpairs'
+/// is `pairs`.
+pub(crate) fn bracket_rules(pairs: &[u8]) -> Rules<'_> {
+    Rules {
+        pairs,
+        lisp: Buf::current().b_p_lisp() != 0,
+        right_to_left: Win::current().wo_rl() != 0,
+        count_quoted: cpo_has(CpoFlag::MATCH),
+        count_escaped: cpo_has(CpoFlag::MATCHBSL),
+    }
 }
 
 /// The byte column a `//` comment starts at on `line`, if it has one; with

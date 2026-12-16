@@ -6,6 +6,7 @@ members = [
   "crates/apivalue",
   "crates/bracket",
   "crates/cells",
+  "crates/cindent",
   "crates/cjson",
   "crates/denseset",
   "crates/errorformat",

@@ -1,0 +1,36 @@
+[package]
+name = "nvim-cindent"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vim's C indenting: the column a line of C, C++, Java or Javascript starts at"
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "cindent"
+
+[dependencies]
+# The bracket, comment or raw string around a position.
+nvim-bracket = { path = "../bracket" }
+# The keys 'cinkeys' names.
+nvim-keys = { path = "../keys" }
+# Line numbers and columns.
+nvim-pos = { path = "../pos" }
+# Characters and grapheme clusters: what a step along a line is.
+nvim-unicode = { path = "../unicode" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

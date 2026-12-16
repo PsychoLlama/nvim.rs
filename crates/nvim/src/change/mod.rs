@@ -45,7 +45,7 @@ use crate::indent::{
     copy_indent, fixthisline, get_indent, get_sw_value, may_do_si, set_indent,
     use_indentexpr_for_lisp,
 };
-use crate::indent_c::{do_c_expr_indent, in_cinkeys, starts_with_cinword};
+use crate::indent_c::{When, do_c_expr_indent, in_cinkeys, starts_with_cinword};
 use crate::insert::{AI_COL, CAN_SI, CAN_SI_BACK, DID_AI, DID_SI, END_COMMENT_PENDING, INS_START};
 use crate::insert::{replace_push, replace_push_nul, truncate_spaces};
 use crate::insexpand::ins_compl_active;

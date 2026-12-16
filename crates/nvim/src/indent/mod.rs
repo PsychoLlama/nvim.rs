@@ -3,7 +3,7 @@
 //! "How wide is this line's indent" ([`get_indent`] and the `indent_size_*`
 //! pair) and "make it this wide" ([`set_indent`]). The tabstop arithmetic
 //! both are written against lives in [`tabstop`]; the engines that decide
-//! *what* the width should be are `indent_c.rs` (C), [`expr`] ('indentexpr'
+//! *what* the width should be are the `nvim-cindent` crate (C), [`expr`] ('indentexpr'
 //! and Lisp) and [`breakindent`] ('breakindent'), and [`edit`] holds the
 //! commands that apply one.
 //!
@@ -103,8 +103,7 @@ fn first_stop(vts: Option<&[i32]>) -> c_int {
 /// The screen column byte `col` of line `lnum` sits at.
 ///
 /// `getvcol` needs a `Pos` and three out-parameters to answer one
-/// position, which is all any indent amount wants of it. Promoted out of
-/// `indent_c.rs` at B15-17, where four functions ask it and two here do.
+/// position, which is all any indent amount wants of it.
 pub(crate) fn line_vcol(lnum: LineNr, col: ColNr) -> c_int {
     let mut fp = Pos {
         lnum,

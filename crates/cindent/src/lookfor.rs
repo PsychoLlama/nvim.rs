@@ -1,20 +1,20 @@
 //! What each line the backwards scan passes means.
 //!
 //! [`BlockScan`]'s `lookfor` is the state: what the scan is still searching
-//! for.  It starts as `LOOKFOR_INITIAL` (or `LOOKFOR_CASE`/`LOOKFOR_SCOPEDECL`
+//! for.  It starts as `Initial` (or `Case`/`ScopeDecl`
 //! when the line being indented is a label), and each line it walks past
 //! either answers the question, refines it, or is skipped.
 //!
 //! | state | what the scan is looking for |
 //! | --- | --- |
-//! | `LOOKFOR_INITIAL` | anything at all -- nothing has been decided |
-//! | `LOOKFOR_TERM` | a *terminated* statement, to line up with |
-//! | `LOOKFOR_UNTERM` | the start of the unterminated statement above |
-//! | `LOOKFOR_ENUM_OR_INIT` | whether a run of `,` lines is a declaration or an initialiser |
-//! | `LOOKFOR_CASE` / `LOOKFOR_SCOPEDECL` | a previous `case`/`private:` label |
-//! | `LOOKFOR_NOBREAK` / `LOOKFOR_ANY` | as above, past a lone `break` ('cinoptions' `b`) |
-//! | `LOOKFOR_CPP_BASECLASS` | a base-class list before an opening brace |
-//! | `LOOKFOR_JS_KEY` / `LOOKFOR_COMMA` | the Javascript object-literal shapes |
+//! | `Initial` | anything at all -- nothing has been decided |
+//! | `Terminated` | a *terminated* statement, to line up with |
+//! | `Unterminated` | the start of the unterminated statement above |
+//! | `EnumOrInit` | whether a run of `,` lines is a declaration or an initialiser |
+//! | `Case` / `ScopeDecl` | a previous `case`/`private:` label |
+//! | `NoBreak` / `Any` | as above, past a lone `break` ('cinoptions' `b`) |
+//! | `BaseClass` | a base-class list before an opening brace |
+//! | `JsKey` / `Comma` | the Javascript object-literal shapes |
 //!
 //! Each method here answers [`Step`]: `Again` is upstream's `continue`,
 //! `Done` its `break`, at which point `amount` is the answer.
@@ -22,9 +22,32 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::winlayer::{Buf, Win};
 
-impl BlockScan<'_> {
+/// What a backwards scan is still looking for; the table above says what
+/// each is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LookFor {
+    Initial,
+    /// The `if` of an `else`.
+    If,
+    /// The `do` of a `while`.
+    Do,
+    Case,
+    Any,
+    Terminated,
+    Unterminated,
+    ScopeDecl,
+    NoBreak,
+    BaseClass,
+    EnumOrInit,
+    JsKey,
+    Comma,
+}
+
+/// How many lines above a `{` in the first column may hold its `namespace`.
+const FIND_NAMESPACE_LIM: i32 = 20;
+
+impl<T: Text + ?Sized> BlockScan<'_, '_, T> {
     /// A continuation line's amount: the remembered base, or one more level.
     fn continuation(&mut self) {
         if self.cont_amount > 0 {
@@ -36,39 +59,39 @@ impl BlockScan<'_> {
 
     /// Put the cursor one line *below* `lnum`, so that the scan's next
     /// decrement lands on `lnum` itself.
-    fn resume_at(&self, lnum: LineNr) {
-        Win::current().cursor().set_lnum(lnum + 1);
-        Win::current().cursor().set_col(ColNr::ZERO);
+    fn resume_at(&mut self, lnum: LineNr) {
+        self.scan.cursor.lnum = lnum + 1;
+        self.scan.cursor.col = ColNr::ZERO;
     }
 
     /// The scan reached the line the enclosing `{` is on.
     ///
-    /// Two states keep going past it: `LOOKFOR_ENUM_OR_INIT`, which has to
+    /// Two states keep going past it: `LookFor::EnumOrInit`, which has to
     /// decide whether the run of `,`-terminated lines was a declaration (add
     /// a continuation) or an initialiser (do not), and the C++ namespace
     /// hunt, which looks a further [`FIND_NAMESPACE_LIM`] lines back.
     pub(crate) fn at_scope_start(&mut self) -> Step {
-        if self.lookfor == LOOKFOR_ENUM_OR_INIT {
+        if self.lookfor == LookFor::EnumOrInit {
             return self.at_scope_start_enum_or_init();
         }
-        if self.lookfor == LOOKFOR_UNTERM {
+        if self.lookfor == LookFor::Unterminated {
             self.continuation();
             return Step::Done;
         }
 
-        if self.lookfor != LOOKFOR_TERM
-            && self.lookfor != LOOKFOR_CPP_BASECLASS
-            && self.lookfor != LOOKFOR_COMMA
+        if self.lookfor != LookFor::Terminated
+            && self.lookfor != LookFor::BaseClass
+            && self.lookfor != LookFor::Comma
         {
             self.amount = self.scope_amount;
             if self.line.starts_with(b'{') {
-                self.amount += Buf::current().b_ind_open_extra();
-                self.added_to_amount = Buf::current().b_ind_open_extra();
+                self.amount += self.scan.rules.amounts.open_extra;
+                self.added_to_amount = self.scan.rules.amounts.open_extra;
             }
         }
 
         if self.lookfor_cpp_namespace {
-            let lnum = Win::current().cursor().lnum();
+            let lnum = self.scan.cursor.lnum;
             if lnum == self.ourscope {
                 return Step::Again;
             }
@@ -76,38 +99,34 @@ impl BlockScan<'_> {
                 return Step::Done;
             }
 
-            if let Some(trypos) = ind_find_start_comment_or_raw_string(None) {
+            if let Some(trypos) = self.scan.comment_or_raw_string_start(None) {
                 self.resume_at(trypos.lnum);
                 return Step::Again;
             }
 
-            if Win::current()
-                .cursor()
-                .modify(|c| preproc_start(&mut c.lnum, &mut self.amount))
-            {
+            if self.scan.skip_preproc(&mut self.amount) {
                 return Step::Again;
             }
 
             // Finally, the actual check for "namespace".
-            let cursor_lnum = Win::current().cursor().lnum();
-            let mut lines = Lines::current();
-            let l = lines.line(cursor_lnum);
-            if opens_namespace(&l, 0) {
-                self.amount += Buf::current().b_ind_cpp_namespace() - self.added_to_amount;
+            let cursor_lnum = self.scan.cursor.lnum;
+            let l = self.scan.line(cursor_lnum);
+            if self.scan.rules.opens_namespace(&l, 0) {
+                self.amount += self.scan.rules.amounts.namespace - self.added_to_amount;
                 return Step::Done;
             }
-            if opens_extern_c(&l, 0) {
-                self.amount += Buf::current().b_ind_cpp_extern_c() - self.added_to_amount;
+            if self.scan.rules.opens_extern_c(&l, 0) {
+                self.amount += self.scan.rules.amounts.extern_c - self.added_to_amount;
                 return Step::Done;
             }
-            if only_comment_left(&l, 0) {
+            if self.scan.rules.only_comment_left(&l, 0) {
                 return Step::Again;
             }
         }
         Step::Done
     }
 
-    /// [`at_scope_start`](Self::at_scope_start) for `LOOKFOR_ENUM_OR_INIT`.
+    /// [`at_scope_start`](Self::at_scope_start) for `LookFor::EnumOrInit`.
     ///
     /// ```text
     /// int x,
@@ -116,43 +135,45 @@ impl BlockScan<'_> {
     ///        here  <-- an initialiser: do not
     /// ```
     fn at_scope_start_enum_or_init(&mut self) -> Step {
-        let lnum = Win::current().cursor().lnum();
-        if lnum == LineNr::ZERO || lnum < self.ourscope - Buf::current().b_ind_maxparen() {
-            // Nothing found (abusing `b_ind_maxparen` as the limit):
+        let lnum = self.scan.cursor.lnum;
+        if lnum == LineNr::ZERO || lnum < self.ourscope - self.scan.rules.amounts.max_paren_lines {
+            // Nothing found (abusing `max_paren_lines` as the limit):
             // assume a terminated line, i.e. a variable initialisation.
             if self.cont_amount > 0 {
                 self.amount = self.cont_amount;
-            } else if Buf::current().b_ind_js() == 0 {
+            } else if !self.scan.rules.amounts.js {
                 self.amount += self.ind_continuation;
             }
             return Step::Done;
         }
 
-        if let Some(trypos) = ind_find_start_comment_or_raw_string(None) {
+        if let Some(trypos) = self.scan.comment_or_raw_string_start(None) {
             self.resume_at(trypos.lnum);
             return Step::Again;
         }
 
         // The chain stays whole: `preproc_start` may move the cursor's line
         // number on before the text is read.
-        let skipped = Win::current()
-            .cursor()
-            .modify(|c| preproc_start(&mut c.lnum, &mut self.amount))
-            || {
-                let cursor_lnum = Win::current().cursor().lnum();
-                only_comment_left(&Lines::current().line(cursor_lnum), 0)
-            };
+        let skipped = self.scan.skip_preproc(&mut self.amount) || {
+            let cursor_lnum = self.scan.cursor.lnum;
+            self.scan
+                .rules
+                .only_comment_left(&self.scan.line(cursor_lnum), 0)
+        };
         if skipped {
             return Step::Again;
         }
 
-        let cursor_lnum = Win::current().cursor().lnum();
-        let terminated = terminator(&Lines::current().line(cursor_lnum), 0, false, true);
+        let cursor_lnum = self.scan.cursor.lnum;
+        let terminated = self
+            .scan
+            .rules
+            .terminator(&self.scan.line(cursor_lnum), 0, false, true);
 
         // At top level and looking like a function declaration: done, it
         // is a variable declaration.
-        let is_var_decl = self.start_brace != BRACE_IN_COL0
-            || !is_func_decl(Win::current().cursor().lnum(), LineNr::ZERO);
+        let is_var_decl = self.start_brace != Brace::InFirstColumn
+            || !self.scan.is_func_decl(self.scan.cursor.lnum, LineNr::ZERO);
         if is_var_decl {
             // Terminated with another ',': a continued initialisation, so
             // no extra indent.
@@ -162,7 +183,7 @@ impl BlockScan<'_> {
                 return Step::Done;
             }
             // An enum declaration or an assignment: done.
-            if terminated != b';' && is_enum_or_init() {
+            if terminated != b';' && self.scan.is_enum_or_init() {
                 return Step::Done;
             }
             if terminated == 0 || terminated == b'{' {
@@ -174,16 +195,22 @@ impl BlockScan<'_> {
             // Skip parens and braces: position on the rightmost paren so
             // that matching it takes us to the start of the line.
             let mut trypos = None;
-            let cursor_lnum = Win::current().cursor().lnum();
-            // The borrow ends with the statement; the match runs only when a
-            // paren was found, as upstream has it.
-            if find_last_paren(&Lines::current().line(cursor_lnum), b'(', b')') {
-                trypos = find_match_paren(Buf::current().b_ind_maxparen());
-            }
-            let cursor_lnum = Win::current().cursor().lnum();
-            if trypos.is_none() && find_last_paren(&Lines::current().line(cursor_lnum), b'{', b'}')
+            let cursor_lnum = self.scan.cursor.lnum;
+            if self
+                .scan
+                .find_last_paren(&self.scan.line(cursor_lnum), b'(', b')')
             {
-                trypos = find_start_brace();
+                trypos = self
+                    .scan
+                    .find_match_paren(self.scan.rules.amounts.max_paren_lines);
+            }
+            let cursor_lnum = self.scan.cursor.lnum;
+            if trypos.is_none()
+                && self
+                    .scan
+                    .find_last_paren(&self.scan.line(cursor_lnum), b'{', b'}')
+            {
+                trypos = self.scan.find_start_brace();
             }
             if let Some(trypos) = trypos {
                 self.resume_at(trypos.lnum);
@@ -201,7 +228,9 @@ impl BlockScan<'_> {
     /// One line of the backwards scan, above `ourscope`.
     pub(crate) fn step(&mut self) -> Step {
         // In a comment or raw string now: skip to the start of it.
-        let trypos = ind_find_start_comment_or_raw_string(Some(&mut self.raw_string_start));
+        let trypos = self
+            .scan
+            .comment_or_raw_string_start(Some(&mut self.raw_string_start));
         if let Some(trypos) = trypos {
             self.resume_at(trypos.lnum);
             return Step::Again;
@@ -209,11 +238,13 @@ impl BlockScan<'_> {
 
         // A switch() label or a C++ scope declaration may be what we line
         // up relative to.
-        let cursor_lnum = Win::current().cursor().lnum();
+        let cursor_lnum = self.scan.cursor.lnum;
         let (iscase, isscopedecl) = {
-            let mut lines = Lines::current();
-            let l = lines.line(cursor_lnum);
-            (is_case_label(&l, 0, false), is_scope_decl(&l, 0))
+            let l = self.scan.line(cursor_lnum);
+            (
+                self.scan.rules.is_case_label(&l, 0, false),
+                self.scan.rules.is_scope_decl(&l, 0),
+            )
         };
         if iscase || isscopedecl {
             return self.on_label(iscase);
@@ -221,24 +252,25 @@ impl BlockScan<'_> {
 
         // Looking for a switch() label or scope declaration: ignore other
         // lines and skip `{}` blocks whole.
-        if self.lookfor == LOOKFOR_CASE || self.lookfor == LOOKFOR_SCOPEDECL {
-            // The borrow ends with the statement; the hunt runs only when a
-            // brace was found.
-            let has_brace = find_last_paren(&Lines::current().line(cursor_lnum), b'{', b'}');
-            if has_brace && let Some(trypos) = find_start_brace() {
+        if self.lookfor == LookFor::Case || self.lookfor == LookFor::ScopeDecl {
+            let has_brace = self
+                .scan
+                .find_last_paren(&self.scan.line(cursor_lnum), b'{', b'}');
+            if has_brace && let Some(trypos) = self.scan.find_start_brace() {
                 self.resume_at(trypos.lnum);
             }
             return Step::Again;
         }
 
         // Ignore jump labels with nothing after them.
-        if Buf::current().b_ind_js() == 0 && is_jump_label() {
-            // `is_jump_label` may have unlocked the line, so it is read again.
-            let cursor_lnum = Win::current().cursor().lnum();
-            let mut lines = Lines::current();
-            let text = lines.line(cursor_lnum);
-            let nothing_after =
-                after_label(&text).is_none_or(|after| only_comment_left(&text, after));
+        if !self.scan.rules.amounts.js && self.scan.is_jump_label() {
+            let cursor_lnum = self.scan.cursor.lnum;
+            let text = self.scan.line(cursor_lnum);
+            let nothing_after = self
+                .scan
+                .rules
+                .after_label(&text)
+                .is_none_or(|after| self.scan.rules.only_comment_left(&text, after));
             drop(text);
             if nothing_after {
                 return Step::Again;
@@ -248,13 +280,12 @@ impl BlockScan<'_> {
         // Ignore #defines, comments and empty lines.  The chain stays whole:
         // `preproc_start` may move the cursor's line number on before the
         // text is read.
-        let skipped = Win::current()
-            .cursor()
-            .modify(|c| preproc_start(&mut c.lnum, &mut self.amount))
-            || {
-                let cursor_lnum = Win::current().cursor().lnum();
-                only_comment_left(&Lines::current().line(cursor_lnum), 0)
-            };
+        let skipped = self.scan.skip_preproc(&mut self.amount) || {
+            let cursor_lnum = self.scan.cursor.lnum;
+            self.scan
+                .rules
+                .only_comment_left(&self.scan.line(cursor_lnum), 0)
+        };
         if skipped {
             return Step::Again;
         }
@@ -262,28 +293,32 @@ impl BlockScan<'_> {
         // The start of a C++ base-class declaration or constructor
         // initialisation?
         let mut is_baseclass = false;
-        if self.lookfor != LOOKFOR_TERM && Buf::current().b_ind_cpp_baseclass() > 0 {
-            is_baseclass = in_baseclass_list(&mut self.cache);
+        if self.lookfor != LookFor::Terminated && self.scan.rules.amounts.base_class > 0 {
+            is_baseclass = self.scan.in_base_class_list(&mut self.cache);
         }
         if is_baseclass {
-            if self.lookfor == LOOKFOR_UNTERM {
+            if self.lookfor == LookFor::Unterminated {
                 self.continuation();
             } else if self.line.starts_with(b'{') {
                 // Need to find the start of the declaration.
-                self.lookfor = LOOKFOR_UNTERM;
+                self.lookfor = LookFor::Unterminated;
                 self.ind_continuation = 0;
                 return Step::Again;
             } else {
-                self.amount = get_baseclass_amount(self.cache.lpos.col.get());
+                self.amount = self.scan.base_class_amount(self.cache.lpos.col.get());
             }
             return Step::Done;
         }
-        if self.lookfor == LOOKFOR_CPP_BASECLASS {
+        if self.lookfor == LookFor::BaseClass {
             // Only interested in whether there is a base-class
-            // declaration or initialisation before the opening brace.  The
-            // check above may have unlocked the line, so it is read again.
-            let cursor_lnum = Win::current().cursor().lnum();
-            return if terminator(&Lines::current().line(cursor_lnum), 0, true, false) != 0 {
+            // declaration or initialisation before the opening brace.
+            let cursor_lnum = self.scan.cursor.lnum;
+            return if self
+                .scan
+                .rules
+                .terminator(&self.scan.line(cursor_lnum), 0, true, false)
+                != 0
+            {
                 Step::Done
             } else {
                 Step::Again
@@ -296,12 +331,15 @@ impl BlockScan<'_> {
         //   123,
         //   sizeof
         //      here
-        let cursor_lnum = Win::current().cursor().lnum();
-        let terminated = terminator(&Lines::current().line(cursor_lnum), 0, false, true);
+        let cursor_lnum = self.scan.cursor.lnum;
+        let terminated = self
+            .scan
+            .rules
+            .terminator(&self.scan.line(cursor_lnum), 0, false, true);
 
         if self.js_cur_has_key {
             self.js_cur_has_key = false; // only check the first line
-            if Buf::current().b_ind_js() != 0 && terminated == b',' {
+            if self.scan.rules.amounts.js && terminated == b',' {
                 // Inside a Javascript object:
                 //   key: something,  <- align with this
                 //   key: something
@@ -309,15 +347,17 @@ impl BlockScan<'_> {
                 //   key: something +  <- align with this
                 //       something,
                 //   key: something
-                self.lookfor = LOOKFOR_JS_KEY;
+                self.lookfor = LookFor::JsKey;
             }
         }
-        if self.lookfor == LOOKFOR_JS_KEY && has_js_key(&Lines::current().line(cursor_lnum), 0) {
-            self.amount = get_indent();
+        if self.lookfor == LookFor::JsKey
+            && self.scan.rules.has_js_key(&self.scan.line(cursor_lnum), 0)
+        {
+            self.amount = self.scan.indent_here();
             return Step::Done;
         }
-        if self.lookfor == LOOKFOR_COMMA {
-            if self.brace.lnum >= Win::current().cursor().lnum() {
+        if self.lookfor == LookFor::Comma {
+            if self.brace.lnum >= self.scan.cursor.lnum {
                 return Step::Done;
             }
             if terminated == b',' {
@@ -325,17 +365,17 @@ impl BlockScan<'_> {
                 // broken) line ending in a comma.
                 return Step::Done;
             }
-            self.amount = get_indent();
-            if Win::current().cursor().lnum() - 1 == self.ourscope {
+            self.amount = self.scan.indent_here();
+            if self.scan.cursor.lnum - 1 == self.ourscope {
                 // The line above starts the scope, so this line is the
                 // one that starts the comma-terminated line.
                 return Step::Done;
             }
         }
 
-        if terminated == 0 || (self.lookfor != LOOKFOR_UNTERM && terminated == b',') {
+        if terminated == 0 || (self.lookfor != LookFor::Unterminated && terminated == b',') {
             self.on_unterminated(terminated)
-        } else if ends_a_do_while(terminated) {
+        } else if self.scan.ends_a_do_while(terminated) {
             self.on_while_of_do_end()
         } else {
             self.on_terminated()
@@ -345,7 +385,7 @@ impl BlockScan<'_> {
     /// The line is a `case`/`default` label or a scope declaration.
     fn on_label(&mut self, iscase: bool) -> Step {
         // Only a cpp base class is still of interest.
-        if self.lookfor == LOOKFOR_CPP_BASECLASS {
+        if self.lookfor == LookFor::BaseClass {
             return Step::Done;
         }
         // Looking for a "do", labels are not interesting.
@@ -356,7 +396,7 @@ impl BlockScan<'_> {
         //  case xx:
         //      c = 99 +        <- this indent plus continuation
         // ->          here;
-        if self.lookfor == LOOKFOR_UNTERM || self.lookfor == LOOKFOR_ENUM_OR_INIT {
+        if self.lookfor == LookFor::Unterminated || self.lookfor == LookFor::EnumOrInit {
             self.continuation();
             return Step::Done;
         }
@@ -364,20 +404,20 @@ impl BlockScan<'_> {
         // case xx: <- line up with this case
         //     x = 333;
         // case yy:
-        if (iscase && self.lookfor == LOOKFOR_CASE)
+        if (iscase && self.lookfor == LookFor::Case)
             || (iscase && self.lookfor_break)
-            || (!iscase && self.lookfor == LOOKFOR_SCOPEDECL)
+            || (!iscase && self.lookfor == LookFor::ScopeDecl)
         {
             // Check that this label is not for another switch().
-            let brace = find_start_brace();
+            let brace = self.scan.find_start_brace();
             if brace.is_none_or(|trypos| trypos.lnum == self.ourscope) {
-                self.amount = get_indent();
+                self.amount = self.scan.indent_here();
                 return Step::Done;
             }
             return Step::Again;
         }
 
-        let n = get_indent_nolabel(Win::current().cursor().lnum());
+        let n = self.scan.indent_after_label(self.scan.cursor.lnum);
 
         //   case xx: if (cond)         <- line up with this if
         //                y = y + 1;
@@ -387,7 +427,7 @@ impl BlockScan<'_> {
         //       if (cond)          <- line up with this line
         //           y = y + 1;
         // ->    s = 99;
-        if self.lookfor == LOOKFOR_TERM {
+        if self.lookfor == LookFor::Terminated {
             if n != 0 {
                 self.amount = n;
             }
@@ -403,17 +443,19 @@ impl BlockScan<'_> {
         // ->              y = y + 1;
         if n != 0 {
             self.amount = n;
-            let cursor_lnum = Win::current().cursor().lnum();
-            let mut lines = Lines::current();
-            let text = lines.line(cursor_lnum);
-            let cinword =
-                after_label(&text).is_some_and(|after| starts_with_cinword(&text[after..]));
+            let cursor_lnum = self.scan.cursor.lnum;
+            let text = self.scan.line(cursor_lnum);
+            let cinword = self
+                .scan
+                .rules
+                .after_label(&text)
+                .is_some_and(|after| self.scan.rules.starts_with_keyword(&text[after..]));
             drop(text);
             if cinword {
                 self.amount += if self.line.starts_with(b'{') {
-                    Buf::current().b_ind_open_extra()
+                    self.scan.rules.amounts.open_extra
                 } else {
-                    Buf::current().b_ind_level() + Buf::current().b_ind_no_brace()
+                    self.scan.rules.amounts.level + self.scan.rules.amounts.no_brace
                 };
             }
             return Step::Done;
@@ -424,16 +466,16 @@ impl BlockScan<'_> {
         //      break;              <- may line up with this line
         //   case xx:
         // ->   y = 1;
-        self.scope_amount = get_indent()
+        self.scope_amount = self.scan.indent_here()
             + if iscase {
-                Buf::current().b_ind_case_code()
+                self.scan.rules.amounts.case_code
             } else {
-                Buf::current().b_ind_scopedecl_code()
+                self.scan.rules.amounts.scope_decl_code
             };
-        self.lookfor = if Buf::current().b_ind_case_break() != 0 {
-            LOOKFOR_NOBREAK
+        self.lookfor = if self.scan.rules.amounts.case_break {
+            LookFor::NoBreak
         } else {
-            LOOKFOR_ANY
+            LookFor::Any
         };
         Step::Again
     }
@@ -446,15 +488,15 @@ impl BlockScan<'_> {
         //      while (cond);
         //      100 +               <- line up with this one
         // ->           here;
-        if self.lookfor == LOOKFOR_UNTERM || self.lookfor == LOOKFOR_ENUM_OR_INIT {
+        if self.lookfor == LookFor::Unterminated || self.lookfor == LookFor::EnumOrInit {
             self.continuation();
             return Step::Done;
         }
         if self.whilelevel == 0 {
-            self.lookfor = LOOKFOR_TERM;
-            self.amount = get_indent();
+            self.lookfor = LookFor::Terminated;
+            self.amount = self.scan.indent_here();
             if self.line.starts_with(b'{') {
-                self.amount += Buf::current().b_ind_open_extra();
+                self.amount += self.scan.rules.amounts.open_extra;
             }
         }
         self.whilelevel += 1;
@@ -463,24 +505,23 @@ impl BlockScan<'_> {
 
     /// The line is a terminated "normal" statement.
     fn on_terminated(&mut self) -> Step {
-        let cursor_lnum = Win::current().cursor().lnum();
+        let cursor_lnum = self.scan.cursor.lnum;
         let (isbreak, isdo) = {
-            let mut lines = Lines::current();
-            let l = lines.line(cursor_lnum);
+            let l = self.scan.line(cursor_lnum);
             (
                 // Skip a lone `break` before a switch label: it may be lined
                 // up with the label ('cinoptions' `b`).
-                self.lookfor == LOOKFOR_NOBREAK && is_break(&l, skip::white(&l)),
+                self.lookfor == LookFor::NoBreak && self.scan.rules.is_break(&l, white(&l)),
                 // Handle a "do {" line.
-                self.whilelevel > 0 && is_do(&l, code_at(&l, 0)),
+                self.whilelevel > 0 && self.scan.rules.is_do(&l, self.scan.rules.code_at(&l, 0)),
             )
         };
         if isbreak {
-            self.lookfor = LOOKFOR_ANY;
+            self.lookfor = LookFor::Any;
             return Step::Again;
         }
         if isdo {
-            self.amount = get_indent();
+            self.amount = self.scan.indent_here();
             self.whilelevel -= 1;
             return Step::Again;
         }
@@ -490,7 +531,7 @@ impl BlockScan<'_> {
         //   x = 1;
         //   y = foo +
         // ->       here;
-        if self.lookfor == LOOKFOR_UNTERM || self.lookfor == LOOKFOR_ENUM_OR_INIT {
+        if self.lookfor == LookFor::Unterminated || self.lookfor == LookFor::EnumOrInit {
             self.continuation();
             return Step::Done;
         }
@@ -502,7 +543,7 @@ impl BlockScan<'_> {
         //       while (asdf)         ->here;
         //          here;
         // ->foo;
-        if self.lookfor == LOOKFOR_TERM {
+        if self.lookfor == LookFor::Terminated {
             if !self.lookfor_break && self.whilelevel == 0 {
                 return Step::Done;
             }
@@ -523,25 +564,28 @@ impl BlockScan<'_> {
             //     func(asdr,
             //              asdfasdf);
             //     here;
-            // The borrow ends with the statement; the match runs only when a
-            // paren was found, as upstream has it.
-            let cursor_lnum = Win::current().cursor().lnum();
-            if find_last_paren(&Lines::current().line(cursor_lnum), b'(', b')') {
-                let trypos = find_match_paren(Buf::current().b_ind_maxparen());
+            let cursor_lnum = self.scan.cursor.lnum;
+            if self
+                .scan
+                .find_last_paren(&self.scan.line(cursor_lnum), b'(', b')')
+            {
+                let trypos = self
+                    .scan
+                    .find_match_paren(self.scan.rules.amounts.max_paren_lines);
                 if let Some(trypos) = trypos {
                     // Check whether we are on a case label now; that is
                     // handled above.
                     //         case xx:  if ( asdf &&
                     //                          asdf)
-                    Win::current().set_w_cursor(trypos);
+                    self.scan.cursor = trypos;
                     let labelled = {
-                        let mut lines = Lines::current();
-                        let l = lines.line(trypos.lnum);
-                        is_case_label(&l, 0, false) || is_scope_decl(&l, 0)
+                        let l = self.scan.line(trypos.lnum);
+                        self.scan.rules.is_case_label(&l, 0, false)
+                            || self.scan.rules.is_scope_decl(&l, 0)
                     };
                     if labelled {
-                        // Upstream's `w_cursor.lnum++; col = 0;`: re-read this line.
-                        self.resume_at(Win::current().cursor().lnum());
+                        // Look at this line again.
+                        self.resume_at(self.scan.cursor.lnum);
                         return Step::Again;
                     }
                 }
@@ -555,40 +599,48 @@ impl BlockScan<'_> {
             //  case 2:
             //        stat;
             // }
-            let cursor_lnum = Win::current().cursor().lnum();
-            let iscase = Buf::current().b_ind_keep_case_label() != 0
-                && is_case_label(&Lines::current().line(cursor_lnum), 0, false);
+            let cursor_lnum = self.scan.cursor.lnum;
+            let iscase = self.scan.rules.amounts.keep_case_label
+                && self
+                    .scan
+                    .rules
+                    .is_case_label(&self.scan.line(cursor_lnum), 0, false);
 
             // The indent of the current line, ignoring any jump label.
-            let (amount, at) = skip_label(cursor_lnum);
+            let (amount, at) = self.scan.skip_label(cursor_lnum);
             self.amount = amount;
             if self.line.starts_with(b'{') {
-                self.amount += Buf::current().b_ind_open_extra();
+                self.amount += self.scan.rules.amounts.open_extra;
             }
-            // See the remark above: only add `b_ind_open_extra` when the
+            // See the remark above: only add `open_extra` when the
             // line does not itself start with a '{'.
             let (opens_brace, is_else_line) = {
-                let mut lines = Lines::current();
-                let l = lines.line(cursor_lnum);
-                let at = at + skip::white(&l[at.min(l.len())..]);
+                let l = self.scan.line(cursor_lnum);
+                let at = white_from(&l, at);
                 let out = (
                     byte_at(&l, at) == b'{',
-                    byte_at(&l, at) != b'}' && is_else(&l, at),
+                    byte_at(&l, at) != b'}' && self.scan.rules.is_else(&l, at),
                 );
                 drop(l);
                 out
             };
             if opens_brace {
-                self.amount -= Buf::current().b_ind_open_extra();
+                self.amount -= self.scan.rules.amounts.open_extra;
             }
-            self.lookfor = if iscase { LOOKFOR_ANY } else { LOOKFOR_TERM };
+            self.lookfor = if iscase {
+                LookFor::Any
+            } else {
+                LookFor::Terminated
+            };
 
             // A terminated line starting with "else" needs the scope of
             // *that* else, so skip to the matching "if".  With
             // `whilelevel != 0` keep looking for a "do {" instead.
-            if self.lookfor == LOOKFOR_TERM && is_else_line && self.whilelevel == 0 {
-                let unmatched =
-                    find_start_brace().is_none_or(|pos| !find_match(LOOKFOR_IF, pos.lnum));
+            if self.lookfor == LookFor::Terminated && is_else_line && self.whilelevel == 0 {
+                let unmatched = self
+                    .scan
+                    .find_start_brace()
+                    .is_none_or(|pos| !self.scan.find_match(LookFor::If, pos.lnum));
                 if unmatched {
                     return Step::Done;
                 }
@@ -598,25 +650,26 @@ impl BlockScan<'_> {
             // At the end of a block: skip to the start of that block.  The
             // borrow ends with the statement; the hunt runs only when a
             // brace was found.
-            let cursor_lnum = Win::current().cursor().lnum();
-            let has_brace = find_last_paren(&Lines::current().line(cursor_lnum), b'{', b'}');
-            if has_brace && let Some(trypos) = find_start_brace() {
-                Win::current().set_w_cursor(trypos);
+            let cursor_lnum = self.scan.cursor.lnum;
+            let has_brace = self
+                .scan
+                .find_last_paren(&self.scan.line(cursor_lnum), b'{', b'}');
+            if has_brace && let Some(trypos) = self.scan.find_start_brace() {
+                self.scan.cursor = trypos;
                 // If not "else {", check for terminated again; but
                 // skip the block for "} else {".
                 let term_again = {
-                    let mut lines = Lines::current();
-                    let l = lines.line(trypos.lnum);
-                    let at = code_at(&l, 0);
-                    let out = byte_at(&l, at) == b'}' || !is_else(&l, at);
+                    let l = self.scan.line(trypos.lnum);
+                    let at = self.scan.rules.code_at(&l, 0);
+                    let out = byte_at(&l, at) == b'}' || !self.scan.rules.is_else(&l, at);
                     drop(l);
                     out
                 };
                 if term_again {
                     continue;
                 }
-                // Upstream's `w_cursor.lnum++; col = 0;`: re-read this line.
-                self.resume_at(Win::current().cursor().lnum());
+                // Look at this line again.
+                self.resume_at(self.scan.cursor.lnum);
             }
             return Step::Again;
         }
@@ -624,13 +677,12 @@ impl BlockScan<'_> {
 
     /// The line is *not* terminated (or ends in a `,` that does not count).
     fn on_unterminated(&mut self, terminated: u8) -> Step {
-        let cursor_lnum = Win::current().cursor().lnum();
-        let opens_bracket = self.lookfor != LOOKFOR_ENUM_OR_INIT && {
-            let mut lines = Lines::current();
-            let l = lines.line(cursor_lnum);
+        let cursor_lnum = self.scan.cursor.lnum;
+        let opens_bracket = self.lookfor != LookFor::EnumOrInit && {
+            let l = self.scan.line(cursor_lnum);
             // The line holds code -- `only_comment_left` was false -- so
             // upstream's `l[strlen(l) - 1]` is in bounds.
-            byte_at(&l, skip::white(&l)) == b'[' || l.last() == Some(&b'[')
+            byte_at(&l, white(&l)) == b'[' || l.last() == Some(&b'[')
         };
         if opens_bracket {
             self.amount += self.ind_continuation;
@@ -643,8 +695,11 @@ impl BlockScan<'_> {
         // Position on the rightmost paren so that matching it takes us to
         // the start of the line, and ignore a match before the block.  The
         // borrow ends with the statement.
-        find_last_paren(&Lines::current().line(cursor_lnum), b'(', b')');
-        let mut trypos = find_match_paren(corr_ind_maxparen(&self.line.cur_curpos));
+        self.scan
+            .find_last_paren(&self.scan.line(cursor_lnum), b'(', b')');
+        let mut trypos = self
+            .scan
+            .find_match_paren(self.scan.max_paren_lines_from(&self.line.cur_curpos));
         if let Some(pos) = trypos
             && (pos.lnum < self.brace.lnum
                 || (pos.lnum == self.brace.lnum && pos.col < self.brace.col))
@@ -654,10 +709,13 @@ impl BlockScan<'_> {
 
         // Looking for a ',' means matching braces count too.
         if trypos.is_none() && terminated == b',' {
-            let cursor_lnum = Win::current().cursor().lnum();
+            let cursor_lnum = self.scan.cursor.lnum;
             // The hunt runs only when a brace was found.
-            if find_last_paren(&Lines::current().line(cursor_lnum), b'{', b'}') {
-                trypos = find_start_brace();
+            if self
+                .scan
+                .find_last_paren(&self.scan.line(cursor_lnum), b'{', b'}')
+            {
+                trypos = self.scan.find_start_brace();
             }
         }
 
@@ -666,15 +724,14 @@ impl BlockScan<'_> {
             // above.
             //     case xx:  if ( asdf &&
             //                        asdf)
-            Win::current().set_w_cursor(trypos);
+            self.scan.cursor = trypos;
             let labelled = {
-                let mut lines = Lines::current();
-                let l = lines.line(trypos.lnum);
-                is_case_label(&l, 0, false) || is_scope_decl(&l, 0)
+                let l = self.scan.line(trypos.lnum);
+                self.scan.rules.is_case_label(&l, 0, false) || self.scan.rules.is_scope_decl(&l, 0)
             };
             if labelled {
-                // Upstream's `w_cursor.lnum++; col = 0;`: re-read this line.
-                self.resume_at(Win::current().cursor().lnum());
+                // Look at this line again.
+                self.resume_at(self.scan.cursor.lnum);
                 return Step::Again;
             }
         }
@@ -685,27 +742,25 @@ impl BlockScan<'_> {
         //               bla",
         //          here;
         if terminated == b',' {
-            while Win::current().cursor().lnum() > LineNr::ONE {
+            while self.scan.cursor.lnum > LineNr::ONE {
                 // `lnum - 1` is at least 1, so it is a line of the buffer.
-                let above = Win::current().cursor().lnum() - 1;
-                if !ends_in_backslash(&Lines::current().line(above)) {
+                let above = self.scan.cursor.lnum - 1;
+                if !ends_in_backslash(&self.scan.line(above)) {
                     break;
                 }
-                Win::current()
-                    .cursor()
-                    .set_lnum(Win::current().cursor().lnum() - 1);
-                Win::current().cursor().set_col(ColNr::ZERO);
+                self.scan.cursor.lnum -= 1;
+                self.scan.cursor.col = ColNr::ZERO;
             }
         }
 
         // The indent and the offset of the current line's text, ignoring
         // any jump label.
-        let cursor_lnum = Win::current().cursor().lnum();
-        let at = if Buf::current().b_ind_js() != 0 {
-            self.cur_amount = get_indent();
+        let cursor_lnum = self.scan.cursor.lnum;
+        let at = if self.scan.rules.amounts.js {
+            self.cur_amount = self.scan.indent_here();
             0
         } else {
-            let (amount, label_end) = skip_label(cursor_lnum);
+            let (amount, label_end) = self.scan.skip_label(cursor_lnum);
             self.cur_amount = amount;
             label_end
         };
@@ -715,25 +770,25 @@ impl BlockScan<'_> {
         //          while (not)
         // ->       {
         //          }
-        if terminated != b',' && self.lookfor != LOOKFOR_TERM && self.line.starts_with(b'{') {
+        if terminated != b',' && self.lookfor != LookFor::Terminated && self.line.starts_with(b'{')
+        {
             self.amount = self.cur_amount;
-            // Only add `b_ind_open_extra` when the line does not itself
+            // Only add `open_extra` when the line does not itself
             // start with a '{', which must have a match on the same line
             // (the same scope).  Probably:
             //        { 1, 2 },
             // ->     { 3, 4 }
             let opens_brace = {
-                let mut lines = Lines::current();
-                let l = lines.line(cursor_lnum);
-                byte_at(&l, at + skip::white(&l[at.min(l.len())..])) == b'{'
+                let l = self.scan.line(cursor_lnum);
+                byte_at(&l, white_from(&l, at)) == b'{'
             };
             if !opens_brace {
-                self.amount += Buf::current().b_ind_open_extra();
+                self.amount += self.scan.rules.amounts.open_extra;
             }
-            if Buf::current().b_ind_cpp_baseclass() != 0 && Buf::current().b_ind_js() == 0 {
+            if self.scan.rules.amounts.base_class != 0 && !self.scan.rules.amounts.js {
                 // Have to look back for a cpp base-class declaration or
                 // initialisation.
-                self.lookfor = LOOKFOR_CPP_BASECLASS;
+                self.lookfor = LookFor::BaseClass;
                 return Step::Again;
             }
             return Step::Done;
@@ -741,10 +796,9 @@ impl BlockScan<'_> {
 
         // After an "if", "while", etc.  Also allow "   } else".
         let cinword = {
-            let mut lines = Lines::current();
-            let l = lines.line(cursor_lnum);
-            (starts_with_cinword(&l[at.min(l.len())..]))
-                || is_else(&l, at + skip::white(&l[at.min(l.len())..]))
+            let l = self.scan.line(cursor_lnum);
+            (self.scan.rules.starts_with_keyword(&l[at.min(l.len())..]))
+                || self.scan.rules.is_else(&l, white_from(&l, at))
         };
         if cinword {
             self.after_cinword()
@@ -760,7 +814,7 @@ impl BlockScan<'_> {
         //   if (cond)
         //             100 +
         // ->              here;
-        if self.lookfor == LOOKFOR_UNTERM || self.lookfor == LOOKFOR_ENUM_OR_INIT {
+        if self.lookfor == LookFor::Unterminated || self.lookfor == LookFor::EnumOrInit {
             self.continuation();
             return Step::Done;
         }
@@ -777,10 +831,10 @@ impl BlockScan<'_> {
         // ->     here;
         self.amount = self.cur_amount;
         if self.line.starts_with(b'{') {
-            self.amount += Buf::current().b_ind_open_extra();
+            self.amount += self.scan.rules.amounts.open_extra;
         }
-        if self.lookfor != LOOKFOR_TERM {
-            self.amount += Buf::current().b_ind_level() + Buf::current().b_ind_no_brace();
+        if self.lookfor != LookFor::Terminated {
+            self.amount += self.scan.rules.amounts.level + self.scan.rules.amounts.no_brace;
             return Step::Done;
         }
 
@@ -789,14 +843,13 @@ impl BlockScan<'_> {
         //     do
         //            x = 1;
         // ->  here
-        let cursor_lnum = Win::current().cursor().lnum();
+        let cursor_lnum = self.scan.cursor.lnum;
         let (isdo, is_else_line, at) = {
-            let mut lines = Lines::current();
-            let l = lines.line(cursor_lnum);
-            let at = skip::white(&l);
+            let l = self.scan.line(cursor_lnum);
+            let at = white(&l);
             let out = (
-                is_do(&l, at),
-                is_else(&l, at) && byte_at(&l, at) == b'}',
+                self.scan.rules.is_do(&l, at),
+                self.scan.rules.is_else(&l, at) && byte_at(&l, at) == b'}',
                 at,
             );
             drop(l);
@@ -812,19 +865,17 @@ impl BlockScan<'_> {
         // Searching for a terminated line: do not use the one between the
         // "if" and the matching "else"; use the scope of *this* "else".
         // With `whilelevel != 0` keep looking for a "do {".
-        let iselse = {
-            let mut lines = Lines::current();
-            is_else(&lines.line(cursor_lnum), at)
-        };
+        let iselse = { self.scan.rules.is_else(&self.scan.line(cursor_lnum), at) };
         if iselse && self.whilelevel == 0 {
             // For "} else", find the opening brace of the enclosing
             // scope, not the one from "if () {".
             if is_else_line {
-                Win::current()
-                    .cursor()
-                    .set_col(ColNr::try_from(at).unwrap_or(ColNr::MAX - 1) + 1);
+                self.scan.cursor.col = ColNr::try_from(at).unwrap_or(ColNr::MAX - 1) + 1;
             }
-            let unmatched = find_start_brace().is_none_or(|pos| !find_match(LOOKFOR_IF, pos.lnum));
+            let unmatched = self
+                .scan
+                .find_start_brace()
+                .is_none_or(|pos| !self.scan.find_match(LookFor::If, pos.lnum));
             if unmatched {
                 return Step::Done;
             }
@@ -838,7 +889,7 @@ impl BlockScan<'_> {
         //   c = 99 +
         //            100 +
         // ->         here;
-        if self.lookfor == LOOKFOR_UNTERM {
+        if self.lookfor == LookFor::Unterminated {
             // A line ending in a comma gets extra indent.
             if terminated == b',' {
                 self.amount += self.ind_continuation;
@@ -846,15 +897,15 @@ impl BlockScan<'_> {
             return Step::Done;
         }
 
-        if self.lookfor == LOOKFOR_ENUM_OR_INIT {
+        if self.lookfor == LookFor::EnumOrInit {
             // Two lines ending in ',': line up with the lowest -- but
             // check for a cpp base-class declaration first, if this is an
             // opening brace or we are only looking for enums.
             if terminated == b',' {
-                if Buf::current().b_ind_cpp_baseclass() == 0 {
+                if self.scan.rules.amounts.base_class == 0 {
                     return Step::Done;
                 }
-                self.lookfor = LOOKFOR_CPP_BASECLASS;
+                self.lookfor = LookFor::BaseClass;
                 return Step::Again;
             }
             // Ignore unterminated lines in between, but reduce indent.
@@ -866,15 +917,13 @@ impl BlockScan<'_> {
         // line up with, so remember its indent.
         //          100 +
         // ->       here;
-        let cursor_lnum = Win::current().cursor().lnum();
+        let cursor_lnum = self.scan.cursor.lnum;
         self.amount = self.cur_amount;
 
-        let ends_in_bracket = Buf::current().b_ind_js() != 0 && terminated == b',' && {
-            let mut lines = Lines::current();
-            let l = lines.line(cursor_lnum);
+        let ends_in_bracket = self.scan.rules.amounts.js && terminated == b',' && {
+            let l = self.scan.line(cursor_lnum);
             // Upstream reads `l[strlen(l) - 2]`, the byte before the last.
-            byte_at(&l, skip::white(&l)) == b']'
-                || l.len().checked_sub(2).is_some_and(|i| l[i] == b']')
+            byte_at(&l, white(&l)) == b']' || l.len().checked_sub(2).is_some_and(|i| l[i] == b']')
         };
         if ends_in_bracket {
             return Step::Done;
@@ -888,10 +937,10 @@ impl BlockScan<'_> {
         //          124 };
         // -- or in an ordinary continuation line.  Only when no other
         // statement has been found yet.
-        if self.lookfor == LOOKFOR_INITIAL && terminated == b',' {
-            if Buf::current().b_ind_js() == 0 {
-                self.lookfor = LOOKFOR_ENUM_OR_INIT;
-                self.cont_amount = first_id_amount();
+        if self.lookfor == LookFor::Initial && terminated == b',' {
+            if !self.scan.rules.amounts.js {
+                self.lookfor = LookFor::EnumOrInit;
+                self.cont_amount = self.scan.first_id_amount();
                 return Step::Again;
             }
             // Javascript: search for a line ending in a comma and line up
@@ -905,16 +954,18 @@ impl BlockScan<'_> {
             //            5,
             //         6,
             let commented = {
-                let mut lines = Lines::current();
-                let l = lines.line(cursor_lnum);
-                starts_comment(&l, skip::white(&l))
+                let l = self.scan.line(cursor_lnum);
+                starts_comment(&l, white(&l))
             };
             if commented {
                 return Step::Done;
             }
-            self.lookfor = LOOKFOR_COMMA;
-            if let Some(trypos) = find_match_char(b'[', Buf::current().b_ind_maxparen()) {
-                if trypos.lnum == Win::current().cursor().lnum() - 1 {
+            self.lookfor = LookFor::Comma;
+            if let Some(trypos) = self
+                .scan
+                .find_match_char(b'[', self.scan.rules.amounts.max_paren_lines)
+            {
+                if trypos.lnum == self.scan.cursor.lnum - 1 {
                     // The current line is the first inside [], so line up
                     // with it.
                     return Step::Done;
@@ -924,16 +975,15 @@ impl BlockScan<'_> {
             return Step::Again;
         }
 
-        if self.lookfor == LOOKFOR_INITIAL && ends_in_backslash(&Lines::current().line(cursor_lnum))
-        {
-            self.cont_amount = equal_amount(Win::current().cursor().lnum());
+        if self.lookfor == LookFor::Initial && ends_in_backslash(&self.scan.line(cursor_lnum)) {
+            self.cont_amount = self.scan.equal_amount(self.scan.cursor.lnum);
         }
-        if self.lookfor != LOOKFOR_TERM
-            && self.lookfor != LOOKFOR_JS_KEY
-            && self.lookfor != LOOKFOR_COMMA
-            && self.raw_string_start != Win::current().cursor().lnum()
+        if self.lookfor != LookFor::Terminated
+            && self.lookfor != LookFor::JsKey
+            && self.lookfor != LookFor::Comma
+            && self.raw_string_start != self.scan.cursor.lnum
         {
-            self.lookfor = LOOKFOR_UNTERM;
+            self.lookfor = LookFor::Unterminated;
         }
         Step::Again
     }

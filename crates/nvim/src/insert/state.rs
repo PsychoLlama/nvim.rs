@@ -555,11 +555,11 @@ pub(crate) fn insert_execute(s: &mut InsertState, key: Key) -> Step {
     // inserted.
     if cindent_on() && ctrl_x_mode_none() {
         s.line_is_white = inindent(0);
-        if in_cinkeys(s.c, b'!', s.line_is_white) && stop_arrow_ok() {
+        if in_cinkeys(s.c, When::Instead, s.line_is_white) && stop_arrow_ok() {
             c_expr_indent();
             return Step::Go; // don't insert the key
         }
-        if CAN_CINDENT.get() && in_cinkeys(s.c, b'*', s.line_is_white) && stop_arrow_ok() {
+        if CAN_CINDENT.get() && in_cinkeys(s.c, When::Before, s.line_is_white) && stop_arrow_ok() {
             c_expr_indent();
         }
     }
@@ -700,7 +700,7 @@ pub(crate) fn insert_handle_key_post(s: &mut InsertState) {
     if CAN_CINDENT.get()
         && cindent_on()
         && ctrl_x_mode_normal()
-        && in_cinkeys(s.c, b' ', s.line_is_white)
+        && in_cinkeys(s.c, When::After, s.line_is_white)
         && stop_arrow_ok()
     {
         c_expr_indent();

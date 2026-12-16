@@ -16,6 +16,7 @@ dependencies = [
  "nvim-apivalue",
  "nvim-bracket",
  "nvim-cells",
+ "nvim-cindent",
  "nvim-cjson",
  "nvim-denseset",
  "nvim-errorformat",
@@ -74,6 +75,16 @@ version = "0.0.0"
 dependencies = [
  "nvim-denseset",
  "nvim-flags",
+ "nvim-unicode",
+]
+
+[[package]]
+name = "nvim-cindent"
+version = "0.0.0"
+dependencies = [
+ "nvim-bracket",
+ "nvim-keys",
+ "nvim-pos",
  "nvim-unicode",
 ]
 

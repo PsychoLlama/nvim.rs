@@ -265,6 +265,11 @@ pub(crate) fn parse_isopt(var: &[u8], mut chartab: Option<&mut Chartab>) -> Resu
     Ok(())
 }
 
+/// What may appear in an identifier ('isident').
+pub(crate) fn ident_chars() -> unicode::WordSet {
+    unicode::WordSet(ISI_CHARTAB.get())
+}
+
 /// Whether `c` may appear in an identifier ('isident').
 pub fn vim_is_ident_char(c: Codepoint) -> bool {
     u8::try_from(c).is_ok_and(|byte| byte > 0 && chartab_has(&ISI_CHARTAB.get(), byte))
