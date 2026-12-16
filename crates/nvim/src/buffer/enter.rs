@@ -33,13 +33,13 @@ use crate::os::time::os_time_raw;
 
 use crate::channel::channel_job_running;
 use crate::diff::diff_buf_add;
-use crate::digraph::keymap_init;
 use crate::drawscreen::UPD_NOT_VALID;
 use crate::eval::typval::DictItem;
 use crate::ex_docmd::cmdmod_has;
 use crate::file_search::vim_chdirfile;
 use crate::fileio::{buf_check_timestamp, shorten_fnames};
 use crate::indent::inindent;
+use crate::keymap::keymap_init;
 use crate::message::state::{MSG_SILENT, NEED_FILEINFO};
 use crate::message::{
     E_JOB_STILL_RUNNING, E_JOB_STILL_RUNNING_ADD_BANG_TO_END_THE_JOB, E_NO_WRITE_SINCE_LAST_CHANGE,

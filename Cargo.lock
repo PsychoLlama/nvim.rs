@@ -19,6 +19,7 @@ dependencies = [
  "nvim-cindent",
  "nvim-cjson",
  "nvim-denseset",
+ "nvim-digraph",
  "nvim-errorformat",
  "nvim-eventloop",
  "nvim-flags",
@@ -98,6 +99,14 @@ dependencies = [
 [[package]]
 name = "nvim-denseset"
 version = "0.0.0"
+
+[[package]]
+name = "nvim-digraph"
+version = "0.0.0"
+dependencies = [
+ "nvim-keys",
+ "nvim-unicode",
+]
 
 [[package]]
 name = "nvim-errorformat"

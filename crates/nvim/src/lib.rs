@@ -73,6 +73,7 @@ pub mod input;
 pub(crate) mod insert;
 pub mod insexpand;
 pub mod keycodes;
+pub mod keymap;
 pub mod log;
 pub mod lua;
 pub mod mapping;

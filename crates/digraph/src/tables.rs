@@ -3,136 +3,134 @@
 //! Vim's RFC1345-derived default digraph set. The entries and their order
 //! are part of the user-visible contract: `:digraphs` prints in table
 //! order and `digraph_get()` results must not change. The table matches
-//! the C original entry for entry; `tests/unit/digraph.rs` locks it with a
-//! checksum.
+//! the C original entry for entry; the tests below lock it with a checksum.
 
 #![forbid(unsafe_code)]
 
 use super::Digraph;
-use crate::mbyte::Codepoint;
-use core::ffi::c_int;
+use core::ffi::CStr;
+use unicode::Codepoint;
 
 /// A `:digraphs!` section header: the first codepoint of a Unicode block
-/// and its display name (NUL-terminated, translated with `gettext` when
-/// printed).
+/// and its display name (for the caller to translate).
 #[derive(Debug)]
 pub(super) struct BlockHeader {
-    pub start: c_int,
-    pub name: &'static [u8],
+    pub start: i32,
+    pub name: &'static CStr,
 }
 
 /// Exclusive upper bound of the last header block.
-pub(super) const BLOCK_END: c_int = 0xfffffff;
+pub(super) const BLOCK_END: i32 = 0xfffffff;
 
 /// Section headers for `:digraphs!`, in display order.
-pub(super) const BLOCK_HEADERS: [BlockHeader; 26] = [
+pub(super) static BLOCK_HEADERS: [BlockHeader; 26] = [
     BlockHeader {
         start: 0xa1,
-        name: b"Latin supplement\0",
+        name: c"Latin supplement",
     },
     BlockHeader {
         start: 0x386,
-        name: b"Greek and Coptic\0",
+        name: c"Greek and Coptic",
     },
     BlockHeader {
         start: 0x401,
-        name: b"Cyrillic\0",
+        name: c"Cyrillic",
     },
     BlockHeader {
         start: 0x5d0,
-        name: b"Hebrew\0",
+        name: c"Hebrew",
     },
     BlockHeader {
         start: 0x60c,
-        name: b"Arabic\0",
+        name: c"Arabic",
     },
     BlockHeader {
         start: 0x1e02,
-        name: b"Latin extended\0",
+        name: c"Latin extended",
     },
     BlockHeader {
         start: 0x1f00,
-        name: b"Greek extended\0",
+        name: c"Greek extended",
     },
     BlockHeader {
         start: 0x2002,
-        name: b"Punctuation\0",
+        name: c"Punctuation",
     },
     BlockHeader {
         start: 0x2070,
-        name: b"Super- and subscripts\0",
+        name: c"Super- and subscripts",
     },
     BlockHeader {
         start: 0x20a4,
-        name: b"Currency\0",
+        name: c"Currency",
     },
     BlockHeader {
         start: 0x2103,
-        name: b"Other\0",
+        name: c"Other",
     },
     BlockHeader {
         start: 0x2160,
-        name: b"Roman numbers\0",
+        name: c"Roman numbers",
     },
     BlockHeader {
         start: 0x2190,
-        name: b"Arrows\0",
+        name: c"Arrows",
     },
     BlockHeader {
         start: 0x2200,
-        name: b"Mathematical operators\0",
+        name: c"Mathematical operators",
     },
     BlockHeader {
         start: 0x2302,
-        name: b"Technical\0",
+        name: c"Technical",
     },
     BlockHeader {
         start: 0x2423,
-        name: b"Other\0",
+        name: c"Other",
     },
     BlockHeader {
         start: 0x2500,
-        name: b"Box drawing\0",
+        name: c"Box drawing",
     },
     BlockHeader {
         start: 0x2580,
-        name: b"Block elements\0",
+        name: c"Block elements",
     },
     BlockHeader {
         start: 0x25a0,
-        name: b"Geometric shapes\0",
+        name: c"Geometric shapes",
     },
     BlockHeader {
         start: 0x2605,
-        name: b"Symbols\0",
+        name: c"Symbols",
     },
     BlockHeader {
         start: 0x2713,
-        name: b"Dingbats\0",
+        name: c"Dingbats",
     },
     BlockHeader {
         start: 0x3000,
-        name: b"CJK symbols and punctuation\0",
+        name: c"CJK symbols and punctuation",
     },
     BlockHeader {
         start: 0x3041,
-        name: b"Hiragana\0",
+        name: c"Hiragana",
     },
     BlockHeader {
         start: 0x30a1,
-        name: b"Katakana\0",
+        name: c"Katakana",
     },
     BlockHeader {
         start: 0x3105,
-        name: b"Bopomofo\0",
+        name: c"Bopomofo",
     },
     BlockHeader {
         start: 0x3220,
-        name: b"Other\0",
+        name: c"Other",
     },
 ];
 
-const fn d(char1: u8, char2: u8, result: c_int) -> Digraph {
+const fn d(char1: u8, char2: u8, result: i32) -> Digraph {
     Digraph {
         char1,
         char2,
@@ -142,7 +140,7 @@ const fn d(char1: u8, char2: u8, result: c_int) -> Digraph {
 
 /// The default digraphs, in Vim's canonical order.
 #[rustfmt::skip]
-pub(super) const DEFAULT_DIGRAPHS: [Digraph; 1366] = [
+pub(super) static DEFAULT_DIGRAPHS: [Digraph; 1366] = [
     d(b'N',b'U',0x000a), d(b'S',b'H',0x0001), d(b'S',b'X',0x0002), d(b'E',b'X',0x0003),
     d(b'E',b'T',0x0004), d(b'E',b'Q',0x0005), d(b'A',b'K',0x0006), d(b'B',b'L',0x0007),
     d(b'B',b'S',0x0008), d(b'H',b'T',0x0009), d(b'L',b'F',0x000a), d(b'V',b'T',0x000b),
@@ -486,3 +484,38 @@ pub(super) const DEFAULT_DIGRAPHS: [Digraph; 1366] = [
     d(b'9',b'c',0x3228), d(b'f',b'f',0xfb00), d(b'f',b'i',0xfb01), d(b'f',b'l',0xfb02),
     d(b'f',b't',0xfb05), d(b's',b't',0xfb06),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn the_table_is_unchanged() {
+        assert_eq!(DEFAULT_DIGRAPHS.len(), 1366);
+        // FNV-1a over (char1, char2, result as little-endian u32), matching
+        // the extraction of the original table.
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for d in &DEFAULT_DIGRAPHS {
+            let mut bytes = vec![d.char1, d.char2];
+            bytes.extend_from_slice(&d.result.get().to_le_bytes());
+            for b in bytes {
+                hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        assert_eq!(hash, 0x4abb_9183_e972_bd54);
+    }
+
+    #[test]
+    fn the_table_is_well_formed() {
+        let mut seen = HashSet::new();
+        for d in &DEFAULT_DIGRAPHS {
+            // Pairs are printable ASCII, results are valid nonzero
+            // codepoints, and no pair is defined twice.
+            assert!(d.char1.is_ascii() && !d.char1.is_ascii_control(), "{d:?}");
+            assert!(d.char2.is_ascii() && !d.char2.is_ascii_control(), "{d:?}");
+            assert!(!d.result.is_nul() && d.result.to_char().is_some(), "{d:?}");
+            assert!(seen.insert((d.char1, d.char2)), "duplicate {d:?}");
+        }
+    }
+}

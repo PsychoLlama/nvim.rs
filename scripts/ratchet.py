@@ -2236,7 +2236,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/decoration/state.rs::HlSource": "value",
     "crates/nvim/src/decoration/state/reads.rs::DecorLists": "value",
     "crates/nvim/src/diff/mod.rs::DiffHunk": "value",
-    "crates/nvim/src/digraph/mod.rs::Digraph": "value",
+    "crates/digraph/src/lib.rs::Digraph": "value",
     "crates/nvim/src/eval/list/mod.rs::Item": "value",
     "crates/nvim/src/eval/lval.rs::Span": "value",
     "crates/nvim/src/eval/vars/assign.rs::VarList": "value",

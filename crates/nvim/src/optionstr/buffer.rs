@@ -14,7 +14,6 @@ use core::ffi::c_uint;
 
 use crate::charset::{buf_init_isk_chartab, init_isf_chartab, init_isi_chartab};
 use crate::diff::{diffanchors_changed, diffopt_changed};
-use crate::digraph::keymap_init;
 use crate::drawscreen::{
     UPD_NOT_VALID, UPD_VALID, redraw_buf_later, redraw_later, status_redraw_buf,
 };
@@ -25,6 +24,7 @@ use crate::fold::{
 use crate::guard::SECURE;
 use crate::indent::tabstop_parse;
 use crate::indent_c::parse_cino;
+use crate::keymap::keymap_init;
 use crate::mark::defs::{FileMark, FileMarkView};
 use crate::mbyte::canonize;
 use crate::memline::ml_setflags;

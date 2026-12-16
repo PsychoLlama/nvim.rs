@@ -9,6 +9,7 @@ members = [
   "crates/cindent",
   "crates/cjson",
   "crates/denseset",
+  "crates/digraph",
   "crates/errorformat",
   "crates/eventloop",
   "crates/flags",

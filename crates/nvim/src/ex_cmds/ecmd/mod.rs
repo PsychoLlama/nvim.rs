@@ -46,7 +46,6 @@ use crate::buffer::{
 use crate::charset::skip;
 use crate::cursor::{check_cursor, check_cursor_col, check_cursor_lnum};
 use crate::diff::{diff_buf_add, diff_invalidate};
-use crate::digraph::keymap_init;
 use crate::drawscreen::state::SKIP_REDRAW;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later};
 use crate::eval::vars::{set_vim_var_string, with_vim_var_str};
@@ -57,6 +56,7 @@ use crate::fold::fold_update_all;
 use crate::guard::{Bump, Suppress};
 use crate::help::prepare_help_buffer;
 use crate::insert::{BeginlineOpts, beginline};
+use crate::keymap::keymap_init;
 use crate::mark::set_last_cursor;
 use crate::message::msg_check_for_delay;
 use crate::message::state::{MSG_LISTDO_OVERWRITE, MSG_SCROLL, MSG_SCROLLED_IGN};

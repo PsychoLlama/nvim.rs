@@ -25,7 +25,6 @@ use crate::decoration_provider::{
 };
 use crate::diff::diff_redraw;
 use crate::diff::state::NEED_DIFF_REDRAW;
-use crate::digraph::keymap_str;
 use crate::drawline::{SpellVars, win_line};
 use crate::drawscreen::state::{
     CLEAR_CMDLINE, CMDLINE_ROW, DO_REDRAW, DOLLAR_VCOL, MODE_DISPLAYED, MUST_REDRAW,
@@ -58,6 +57,7 @@ use crate::highlight_group::{
 use crate::input::char_avail;
 use crate::input::state::{GOT_INT, KEY_TYPED, REG_RECORDING};
 use crate::insexpand::ins_compl_show_pum;
+use crate::keymap::keymap_str;
 use crate::r#match::prepare_search_hl;
 use crate::mbyte::{c_cells_at, c_char_info};
 use crate::memline::ml_get_buf_len;

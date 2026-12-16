@@ -49,8 +49,6 @@
 {"path":"neovim::cursor::arith::gap_coladd","kind":"fn","file":"crates/nvim/src/cursor/arith.rs","tests":["crates/nvim/tests/unit/cursor.rs"]}
 {"path":"neovim::cursor::arith::step_back","kind":"fn","file":"crates/nvim/src/cursor/arith.rs","tests":["crates/nvim/tests/unit/cursor.rs"]}
 {"path":"neovim::cursor::arith::wrap_target_col","kind":"fn","file":"crates/nvim/src/cursor/arith.rs","tests":["crates/nvim/tests/unit/cursor.rs"]}
-{"path":"neovim::digraph::default_digraphs","kind":"fn","file":"crates/nvim/src/digraph/mod.rs","tests":["crates/nvim/tests/unit/digraph.rs"]}
-{"path":"neovim::digraph::lookup_default","kind":"fn","file":"crates/nvim/src/digraph/mod.rs","tests":["crates/nvim/tests/unit/digraph.rs"]}
 {"path":"neovim::drawscreen::default_grid_alloc","kind":"fn","file":"crates/nvim/src/drawscreen/resize.rs","tests":["crates/nvim/tests/unit/support.rs"]}
 {"path":"neovim::env::expand::expand_env_bounded","kind":"fn","file":"crates/nvim/src/env/expand.rs","tests":["crates/nvim/tests/unit/env.rs"]}
 {"path":"neovim::eval::eval0","kind":"fn","file":"crates/nvim/src/eval/expr/level.rs","tests":["crates/nvim/tests/unit/support/tv.rs"]}

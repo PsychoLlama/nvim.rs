@@ -22,7 +22,6 @@ use crate::debugger::{ex_breakadd, ex_breakdel, ex_breaklist, ex_debug, ex_debug
 use crate::diff::{
     ex_diffgetput, ex_diffoff, ex_diffpatch, ex_diffsplit, ex_diffthis, ex_diffupdate,
 };
-use crate::digraph::ex_loadkeymap;
 use crate::eval::userfunc::{ex_call, ex_delfunction, ex_function, ex_return};
 use crate::eval::vars::{ex_let, ex_lockvar, ex_unlet};
 use crate::eval::{ex_echo, ex_echohl, ex_execute};
@@ -43,6 +42,7 @@ use crate::ex_session::{ex_loadview, ex_mkrc};
 use crate::global_cell::GlobalCell;
 use crate::help::{ex_exusage, ex_help, ex_helpclose, ex_helptags, ex_viusage};
 use crate::indent::ex_retab;
+use crate::keymap::ex_loadkeymap;
 use crate::lua::executor::{ex_lua, ex_luado, ex_luafile};
 use crate::lua::secure::ex_trust;
 use crate::mapping::{ex_abbreviate, ex_abclear, ex_map, ex_mapclear, ex_unmap};
