@@ -988,6 +988,20 @@ describe('TUI :restart', function()
   end)
 
   it('[command] triggers autocommands properly #38549', function()
+    -- The top of bigfile.txt: a read slower than 0.5 s shows a progress message,
+    -- which stops at a hit-enter prompt. The name is as long as bigfile.txt's, so that the
+    -- command wraps and is cleared.
+    local head_file = 'Xrestart_the_first_lines_of_bigfile.txt'
+    write_file(
+      head_file,
+      table.concat(
+        vim.list_slice(fn.readfile('test/functional/fixtures/bigfile.txt'), 1, 100),
+        '\n'
+      ) .. '\n'
+    )
+    finally(function()
+      os.remove(head_file)
+    end)
     local screen = tt.setup_child_nvim({
       '--clean',
       '--cmd',
@@ -1003,7 +1017,7 @@ describe('TUI :restart', function()
     ]])
 
     -- 'laststatus' should be 0 in the new Nvim and FileType event should be triggered.
-    feed_data(':restart! set nowrap | edit test/functional/fixtures/bigfile.txt\r')
+    feed_data(':restart! set nowrap | edit ' .. head_file .. '\r')
     screen:expect([[
       ^0000;<control>;Cc;0;BN;;;;;N;NULL;;;;             |
       0001;<control>;Cc;0;BN;;;;;N;START OF HEADING;;;; |
@@ -1022,6 +1036,17 @@ describe('TUI :restart', function()
   it('new server loads user config after old server exits #38569', function()
     local config_file = 'Xrestart_session_config.lua'
     local session_file = 'Xrestart_session.vim'
+    -- The top of bigfile.txt: a read slower than 0.5 s shows a progress message,
+    -- which stops at a hit-enter prompt. The name is as long as bigfile.txt's, so that the
+    -- command wraps and is cleared.
+    local head_file = 'Xrestart_the_first_lines_of_bigfile.txt'
+    write_file(
+      head_file,
+      table.concat(
+        vim.list_slice(fn.readfile('test/functional/fixtures/bigfile.txt'), 1, 100),
+        '\n'
+      ) .. '\n'
+    )
     write_file(
       config_file,
       ([[
@@ -1039,6 +1064,7 @@ describe('TUI :restart', function()
     finally(function()
       os.remove(config_file)
       os.remove(session_file)
+      os.remove(head_file)
     end)
 
     local screen = tt.setup_child_nvim({
@@ -1055,7 +1081,7 @@ describe('TUI :restart', function()
       {5:-- TERMINAL --}                                    |
     ]])
 
-    feed_data(':rightbelow 28vsplit test/functional/fixtures/bigfile.txt\r')
+    feed_data(':rightbelow 28vsplit ' .. head_file .. '\r')
     screen:expect([[
                            │^0000;<control>;Cc;0;BN;;;;;N|
       ~                    │0001;<control>;Cc;0;BN;;;;;N|
