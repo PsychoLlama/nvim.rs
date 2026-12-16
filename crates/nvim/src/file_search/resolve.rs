@@ -1,88 +1,60 @@
 //! Looking a name up along `'path'` or `'cdpath'`.
 //!
-//! [`PathWalk`] is the loop over the option's entries: it expands
-//! environment variables in the name, decides whether the name is absolute
-//! enough to skip the option entirely, and otherwise drives a
-//! [`FindContext`] once per entry, remembering where it got to so that a
-//! repeat call answers the next match. `'suffixesadd'` is tried at every
-//! candidate.
+//! [`PathWalk`] puts the editor's side to a `filesearch` walk: it expands
+//! environment variables in the name, reads the options, decides whether the
+//! name needs them at all, and says when there is nothing.
 
 #![forbid(unsafe_code)]
 
-use super::*;
+use super::FileNameOpts;
+use crate::cstr;
 use crate::env::expand_env_escaped;
 use crate::memory::XString;
 use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::option::vars::P_CDPATH;
 use crate::option::{option_parts, split_option_part};
 use crate::optionstr::OptString;
-use crate::os::fs::path_exists;
-use crate::path::MAXPATHL;
-use crate::path::{buffer_path, simplify_filename};
+use crate::os::fs::FileID;
+use crate::path::{MAXPATHL, OnDisk, buffer_path, path_with_url};
 use crate::winlayer::Buf;
-use core::ffi::c_int;
+use ::filesearch::{Kind, Place, Settings, Walk, find_placed, is_placed};
 use i18n::tr;
+use std::ffi::CStr;
 
 /// The `nth` match (from 1) for `name` along `'path'`, relative to the
 /// current buffer's file; reported when there is none and `options` asks
-/// for it. Each match after the first resumes the walk the first started.
+/// for it.
 pub(crate) fn find_nth_file_in_path(
     name: &[u8],
     options: FileNameOpts,
     nth: i32,
 ) -> Option<XString> {
-    let mut walk = PathWalk::new();
-    // A copy: the search can run user code, which may rename the buffer.
     let rel_fname = Buf::current().read().name.full().map(XString::from_cstr);
-    let rel_fname = rel_fname.as_ref().map(XString::as_cstr);
-    let mut found = find_file_in_path(&mut walk, name, options, rel_fname);
-    let mut n = nth;
-    while found.is_some() && {
-        n -= 1;
-        n > 0
-    } {
+    let mut walk = walk_path(name, options, rel_fname.as_ref().map(XString::as_cstr));
+    let mut found = walk.next(options);
+    for _ in 1..nth {
+        if found.is_none() {
+            break;
+        }
         found = walk.next(options);
     }
     found
 }
 
-/// Start `walk` on the file `name` in `'path'`, answering the first match.
-/// Also finds directory names. [`PathWalk::next`] answers the others.
-///
-/// If nothing is found, `FileNameOpts::MESS` issues
-/// `Can't find file "<file>" in path`.
-///
+/// A walk for the files and directories called `name` in `'path'`.
 /// `rel_fname` is the file the search is relative to.
-pub(crate) fn find_file_in_path(
-    walk: &mut PathWalk,
-    name: &[u8],
-    options: FileNameOpts,
-    rel_fname: Option<&CStr>,
-) -> Option<XString> {
-    let suffixes = Buf::current().read().b_p_sua.get();
-    walk.start(
-        name,
-        options,
-        buffer_path(),
-        FINDFILE_BOTH,
-        rel_fname,
-        suffixes.as_cstr(),
-    )
+pub(crate) fn walk_path(name: &[u8], options: FileNameOpts, rel_fname: Option<&CStr>) -> PathWalk {
+    PathWalk::new(name, options, &buffer_path(), Kind::Any, rel_fname)
 }
 
-/// Find the directory name `name` in `'cdpath'`.
-///
-/// options:
-/// - `FileNameOpts::MESS`   give error message when not found
-/// - `FileNameOpts::UNESC`  unescape backslashes
-///
-/// `rel_fname` is the file the search is relative to.
+/// Find the directory `name` in `'cdpath'`. `rel_fname` is the file the search
+/// is relative to.
 pub(crate) fn find_directory_in_path(
     name: &[u8],
     options: FileNameOpts,
     rel_fname: Option<&CStr>,
 ) -> Option<XString> {
-    PathWalk::new().start(name, options, P_CDPATH.get(), FINDFILE_DIR, rel_fname, c"")
+    PathWalk::new(name, options, &P_CDPATH.get(), Kind::Directory, rel_fname).next(options)
 }
 
 /// `name` with environment variables expanded.
@@ -111,80 +83,11 @@ fn prepare_name(name: &[u8], options: FileNameOpts) -> XString {
     XString::from_vec(name)
 }
 
-/// Is `name` `"."`, `".."`, or something below one of them? Such a name is
-/// meant relative to the current directory and never looked for in `'path'`.
-fn rel_to_curdir(name: &[u8]) -> bool {
-    let at = |i: usize| cstr::byte_at(name, i);
-    let ends_component = |i: usize| at(i) == 0 || is_path_separator(at(i));
-    at(0) == b'.' && (ends_component(1) || (at(1) == b'.' && ends_component(2)))
-}
-
-/// Does `name` need no `'path'` at all? An absolute name means itself, and
-/// "..", "../path", "." and "./path" mean the current directory.
-fn needs_no_path(name: &XString) -> bool {
-    vim_is_abs_name(name.as_cstr()) || rel_to_curdir(name)
-}
-
-/// Try `stem`, then `stem` with each part of `'suffixesadd'` appended, and
-/// answer the first that exists and is of the wanted kind, simplified (so
-/// that "dir/./file" reads "dir/file").
-fn try_suffixes(stem: &[u8], find_what: c_int, suffixes: &[u8]) -> Option<XString> {
-    let mut candidate = Name::from_bytes(stem);
-    let mut suffixes = option_parts(suffixes);
-    loop {
-        if path_exists(candidate.as_cstr())
-            && (find_what == FINDFILE_BOTH
-                || (find_what == FINDFILE_DIR) == dir_exists(candidate.as_cstr()))
-        {
-            return Some(XString::from_vec(simplify_filename(candidate.bytes())));
-        }
-        let suffix = suffixes.next()?;
-        // Cut where upstream's `copy_option_part` into the rest of a
-        // `MAXPATHL` buffer cuts it.
-        let room = (MAXPATHL as usize - 1).saturating_sub(stem.len());
-        candidate.truncate(stem.len());
-        candidate.extend(&suffix[..suffix.len().min(room)]);
-    }
-}
-
-/// Look for a name that needs no `'path'`: absolute, or relative to the
-/// current directory.
-///
-/// `FileNameOpts::REL` asks for the directory of `rel_fname` to be tried
-/// first; the current directory is the second and last try.
-fn find_without_path(
-    name: &XString,
-    options: FileNameOpts,
-    find_what: c_int,
-    rel_fname: Option<&CStr>,
-    suffixes: &[u8],
-) -> Option<XString> {
-    if path_with_url(name.as_cstr()) {
-        return Some(name.clone());
-    }
-
-    // Run 1 is relative to "rel_fname"'s directory, run 2 is relative to
-    // the current directory. Only run 2 happens when the first does not
-    // apply.
-    if let Some(rel_fname) = rel_fname
-        && rel_to_curdir(name)
-        && options.has(FileNameOpts::REL)
-        && rel_fname.count_bytes() + name.len() < MAXPATHL as usize
-    {
-        let rel_fname = rel_fname.to_bytes();
-        let stem = [&rel_fname[..tail_start(rel_fname)], &name[..]].concat();
-        if let Some(found) = try_suffixes(&stem, find_what, suffixes) {
-            return Some(found);
-        }
-    }
-    try_suffixes(name, find_what, suffixes)
-}
-
 /// Say that `name` is not there, in the wording the caller earned: a first
 /// call has not found it at all, a repeat call has run out.
-fn report_missing(first: bool, find_what: c_int, name: &CStr) {
+fn report_missing(first: bool, kind: Kind, name: &CStr) {
     let name = msg_cstr(name);
-    emsg_text(match (first, find_what == FINDFILE_DIR) {
+    emsg_text(match (first, kind == Kind::Directory) {
         (true, true) => tr!("E344: Can't find directory \"{}\" in cdpath", name),
         (true, false) => tr!("E345: Can't find file \"{}\" in path", name),
         (false, true) => tr!("E346: No more directory \"{}\" found in cdpath", name),
@@ -192,152 +95,108 @@ fn report_missing(first: bool, find_what: c_int, name: &CStr) {
     });
 }
 
-/// The walk over the entries of `'path'` or `'cdpath'`: the search running
-/// over one entry, and where in the option the next entry starts.
-#[derive(Default, Debug)]
-struct OptionWalk {
-    /// A copy of the option, and how far into it the walk has got: the walk
-    /// outlives the call that started it, and the option's own value may
-    /// not.
-    entries: Option<(XString, usize)>,
-    /// The search over the current entry. It is handed on from entry to
-    /// entry, which keeps one entry from answering a file an earlier one
-    /// already did.
-    search: Option<FindContext>,
-    /// Whether `search` is set up for an entry and may be resumed.
-    searching: bool,
-}
-
-impl OptionWalk {
-    /// Start over on `option`, forgetting everything visited.
-    fn restart(&mut self, option: XString) {
-        if let Some(search) = &mut self.search {
-            search.forget_visited();
-        }
-        self.entries = Some((option, 0));
-        self.searching = false;
+/// The places that `option`, `'path'` or `'cdpath'`, has for `name`.
+fn places(option: &[u8], name: &[u8]) -> Vec<Place> {
+    let mut places = Vec::new();
+    let mut rest = option;
+    while !rest.is_empty() {
+        let (entry, after) = split_option_part(rest, MAXPATHL as usize, b" ,");
+        rest = after;
+        places.push(Place {
+            name: name.to_vec(),
+            ..Place::from_entry(&entry)
+        });
     }
-
-    /// The next match for `name`, one entry of the option at a time.
-    fn next(&mut self, name: &[u8], find_what: c_int, rel_fname: Option<&CStr>) -> Option<XString> {
-        loop {
-            if self.searching {
-                if let Some(found) = self.search.as_mut().and_then(FindContext::next_match) {
-                    return Some(found);
-                }
-                self.searching = false;
-                continue;
-            }
-
-            let entry = self.entries.as_mut().and_then(|(value, at)| {
-                let rest = value.get(*at..).filter(|rest| !rest.is_empty())?;
-                let (entry, after) = split_option_part(rest, MAXPATHL as usize, b" ,");
-                *at = value.len() - after.len();
-                Some(entry)
-            });
-            let Some(entry) = entry else {
-                // We searched all entries of the option, now we can free
-                // the search context.
-                self.search = None;
-                return None;
-            };
-            // Split the entry at an unescaped ';' into the directory and
-            // the stop directories after it.
-            let (dir, stopdirs) = split_stop_directories(&entry);
-            self.search = FindContext::start(
-                self.search.take(),
-                &dir,
-                name,
-                stopdirs,
-                FIND_LEVEL,
-                find_what,
-                false,
-                rel_fname,
-            );
-            self.searching = self.search.is_some();
-        }
-    }
+    places
 }
 
 /// One name's walk along a search option, resumed once per match: what
-/// `findfile()`, `finddir()`, `gf` and `:find` drive. Dropping it ends the
-/// walk.
+/// `findfile()`, `finddir()`, `gf` and `:find` drive.
 ///
-/// Everything a later match is looked for with is the walk's own copy,
-/// taken when it starts, so no option value or buffer name is held across
-/// the calls in between -- which can run user code. For the same reason
-/// every string handed to it must be the caller's own, never a borrow of an
-/// option or a buffer: the search itself can reach user code.
-#[derive(Default, Debug)]
+/// The name, the option and the buffer's name are the walk's own copies: user
+/// code can run between two matches.
+#[derive(Debug)]
 pub(crate) struct PathWalk {
-    /// The name looked for, environment variables expanded; `None` until a
-    /// start that had a name.
-    name: Option<XString>,
-    /// `FINDFILE_FILE`, `_DIR` or `_BOTH`.
-    find_what: c_int,
+    /// The name looked for, environment variables expanded.
+    name: XString,
+    kind: Kind,
     /// The file the search is relative to; never a URL.
     rel_fname: Option<XString>,
-    option: OptionWalk,
+    /// `None` when the name says itself where it is.
+    walk: Option<Walk<FileID>>,
+    /// Was [`PathWalk::next`] called?
+    started: bool,
 }
 
 impl PathWalk {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    /// Start looking for `name` along `path_option` (`'path'` or
-    /// `'cdpath'`), answering the first match.
-    ///
-    /// `find_what` is `FINDFILE_FILE`, `_DIR` or `_BOTH`; `rel_fname` the
-    /// file the search is relative to, and `suffixes` `'suffixesadd'`. A
-    /// walk that was already started starts over.
-    pub(crate) fn start(
-        &mut self,
+    /// Look for `name` along `option`, the value of `'path'` or `'cdpath'`.
+    /// `rel_fname` is the file the search is relative to. Of `options` only
+    /// `UNESC` matters here. An empty name finds nothing, and silently.
+    pub(crate) fn new(
         name: &[u8],
         options: FileNameOpts,
-        path_option: XString,
-        find_what: c_int,
+        option: &[u8],
+        kind: Kind,
         rel_fname: Option<&CStr>,
-        suffixes: &CStr,
-    ) -> Option<XString> {
-        // Do not attempt to search "relative" to a URL. #6009
-        self.rel_fname = rel_fname
-            .filter(|rel| !path_with_url(rel))
-            .map(XString::from_cstr);
-        self.find_what = find_what;
-        if name.is_empty() {
+    ) -> Self {
+        let name = if name.is_empty() {
+            XString::new()
+        } else {
+            prepare_name(name, options)
+        };
+        PathWalk {
+            walk: (!is_placed(&name)).then(|| Walk::new(places(option, &name))),
+            name,
+            kind,
+            // Do not attempt to search "relative" to a URL. #6009
+            rel_fname: rel_fname
+                .filter(|rel| !path_with_url(rel))
+                .map(XString::from_cstr),
+            started: false,
+        }
+    }
+
+    /// The next match, or `None` when there are no more. With
+    /// `FileNameOpts::MESS` that is reported. `FileNameOpts::REL` has a name
+    /// that starts with dots looked for next to `rel_fname` first.
+    pub(crate) fn next(&mut self, options: FileNameOpts) -> Option<XString> {
+        if self.name.is_empty() {
             return None;
         }
-        let name = self.name.insert(prepare_name(name, options));
-        let rel_fname = self.rel_fname.as_ref().map(XString::as_cstr);
-
-        let found = if needs_no_path(name) {
-            find_without_path(name, options, find_what, rel_fname, suffixes.to_bytes())
-        } else {
-            self.option.restart(path_option);
-            self.option.next(name, find_what, rel_fname)
+        let first = !core::mem::replace(&mut self.started, true);
+        let relative_to = self.rel_fname.as_deref();
+        let found = match &mut self.walk {
+            Some(walk) => {
+                let settings = Settings {
+                    kind: self.kind,
+                    relative_to,
+                    suffixes: &suffixes(),
+                };
+                walk.next(&settings, &OnDisk)
+            }
+            // Such a name has one match.
+            None if first => {
+                let settings = Settings {
+                    kind: self.kind,
+                    relative_to: relative_to.filter(|_| options.has(FileNameOpts::REL)),
+                    suffixes: &if self.kind == Kind::Directory {
+                        Vec::new()
+                    } else {
+                        suffixes()
+                    },
+                };
+                find_placed(&self.name, &settings, &OnDisk)
+            }
+            None => None,
         };
         if found.is_none() && options.has(FileNameOpts::MESS) {
-            report_missing(true, find_what, name.as_cstr());
+            report_missing(first, self.kind, self.name.as_cstr());
         }
-        found
+        found.map(XString::from_vec)
     }
+}
 
-    /// The next match of the name the walk started on, or `None` when there
-    /// are no more -- reported when `options` asks for it.
-    pub(crate) fn next(&mut self, options: FileNameOpts) -> Option<XString> {
-        let name = self.name.as_ref()?;
-        // A name that needs no path answered its one match on the first
-        // call.
-        let found = if needs_no_path(name) {
-            None
-        } else {
-            let rel_fname = self.rel_fname.as_ref().map(XString::as_cstr);
-            self.option.next(name, self.find_what, rel_fname)
-        };
-        if found.is_none() && options.has(FileNameOpts::MESS) {
-            report_missing(false, self.find_what, name.as_cstr());
-        }
-        found
-    }
+/// The parts of the current buffer's `'suffixesadd'`.
+fn suffixes() -> Vec<Vec<u8>> {
+    option_parts(&Buf::current().read().b_p_sua.get()).collect()
 }

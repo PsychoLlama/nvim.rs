@@ -12,9 +12,9 @@
 
 use super::*;
 use crate::cstr;
-use crate::file_search::Name;
 use crate::guard::Suppress;
 use crate::mbyte::{CONV_NONE, CONV_NONE_INIT};
+use crate::memory::XString;
 use crate::message_fmt::msg_cstr;
 use crate::option::vars::P_HLG;
 use crate::options::{
@@ -276,7 +276,7 @@ pub(crate) struct FindTags {
     /// How long the line in `lbuf` is, up to its terminator.
     pub(crate) line_len: usize,
     /// The name of the tags file being read.
-    pub(crate) tag_fname: Name,
+    pub(crate) tag_fname: XString,
     /// The tags file being read.
     pub(crate) reader: Option<TagReader>,
     /// The `TAG_*` flags the caller passed.
@@ -331,7 +331,7 @@ impl FindTags {
             },
             lbuf: vec![0; LSIZE],
             line_len: 0,
-            tag_fname: Name::default(),
+            tag_fname: XString::default(),
             reader: None,
             flags,
             tag_file_sorted: 0,
@@ -390,7 +390,7 @@ impl FindTags {
     fn in_help_init(&mut self) -> bool {
         // "doc/tags-xx" names its language; anything else, and a
         // ".txt" help file, is English.
-        self.help_lang = match self.tag_fname.bytes() {
+        self.help_lang = match &self.tag_fname[..] {
             _ if self.is_txt => *b"en",
             [_, .., b'-', a, b] => [*a, *b],
             _ => *b"en",

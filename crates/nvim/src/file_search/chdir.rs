@@ -7,11 +7,18 @@
 
 #![forbid(unsafe_code)]
 
-use super::*;
+use super::{FileNameOpts, find_directory_in_path};
+use crate::autocmd::defs::AutoEvent;
+use crate::autocmd::{fire_autocmds_for, has_event, is_autocmd_blocked};
 use crate::cstr;
+use crate::eval::{get_v_event, restore_v_event};
 use crate::fileio::IoFailed;
+use crate::global_cell::GlobalCell;
 use crate::memory::XString;
+use crate::os::fs::{dirname_within, os_chdir};
 use crate::path::MAXPATHL;
+use crate::path::{path_fnamecmp, tail_start_with_separators};
+use crate::types::{BoolVarValue, CdCause, CdScope, SaveVEvent};
 use crate::winlayer::Buf;
 use std::ffi::CStr;
 

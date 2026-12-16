@@ -104,6 +104,8 @@ nvim-memline = { path = "../memline" }
 nvim-shada = { path = "../shada" }
 # File names as text: their parts, comparing, joining and simplifying them.
 nvim-filename = { path = "../filename" }
+# Looking for a file along 'path', 'cdpath' and 'tags'.
+nvim-filesearch = { path = "../filesearch" }
 # Digraphs: the default table, the user's own, and typing one.
 nvim-digraph = { path = "../digraph" }
 # C indenting: 'cindent', 'cinoptions' and 'cinkeys'.

@@ -129,8 +129,8 @@ pub fn save_abs_path(name: &CStr) -> XString {
     }
 }
 
-/// The file system, as [`::filename::simplified`] asks it.
-struct OnDisk;
+/// The file system, as [`::filename::simplified`] and a file search ask it.
+pub(crate) struct OnDisk;
 
 impl ::filename::Disk for OnDisk {
     type File = FileID;

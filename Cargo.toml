@@ -11,6 +11,7 @@ members = [
   "crates/denseset",
   "crates/digraph",
   "crates/filename",
+  "crates/filesearch",
   "crates/errorformat",
   "crates/eventloop",
   "crates/flags",

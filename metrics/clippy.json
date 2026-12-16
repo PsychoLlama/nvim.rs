@@ -21,6 +21,7 @@
     "crates/nvim/src/option/defaults.rs": 1,
     "crates/nvim/src/option/didset.rs": 1,
     "crates/nvim/src/os/fs/mod.rs": 1,
+    "crates/nvim/src/tag/tagfile.rs": 2,
     "crates/vterm/src/output.rs": 1
   }
 }

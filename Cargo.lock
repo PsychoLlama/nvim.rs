@@ -23,6 +23,7 @@ dependencies = [
  "nvim-errorformat",
  "nvim-eventloop",
  "nvim-filename",
+ "nvim-filesearch",
  "nvim-flags",
  "nvim-fuzzy",
  "nvim-globalcell",
@@ -130,6 +131,14 @@ dependencies = [
 name = "nvim-filename"
 version = "0.0.0"
 dependencies = [
+ "nvim-unicode",
+]
+
+[[package]]
+name = "nvim-filesearch"
+version = "0.0.0"
+dependencies = [
+ "nvim-filename",
  "nvim-unicode",
 ]
 

@@ -677,6 +677,11 @@ impl FileInfo {
         }
     }
 
+    /// Whether this is a directory.
+    pub(crate) fn is_dir(&self) -> bool {
+        is_dir(self.stat.st_mode)
+    }
+
     /// Whether `other` is the same file -- the (device, inode) pair, not
     /// the path.
     pub fn same_file_as(&self, other: &FileInfo) -> bool {

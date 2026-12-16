@@ -49,7 +49,7 @@ impl FindTags {
     ) {
         let name_only = self.flags & TAG_NAMES != 0;
         let line = self.line();
-        let is_current = test_for_current(tagp.fname.of(line), self.tag_fname.bytes(), buf_ffname);
+        let is_current = test_for_current(tagp.fname.of(line), &self.tag_fname[..], buf_ffname);
         let is_static = test_for_static(line, tagp);
         let bucket = self.bucket(is_static, is_current, margs);
 
@@ -99,7 +99,7 @@ impl FindTags {
     /// `<tags file>NUL<line>`.
     fn whole_match(&self, bucket: usize) -> Found {
         let line = self.line();
-        let fname = self.tag_fname.bytes();
+        let fname = &self.tag_fname[..];
         let mut key = Vec::with_capacity(fname.len() + 1 + line.len() + 1);
         key.extend_from_slice(fname);
         key.push(0);

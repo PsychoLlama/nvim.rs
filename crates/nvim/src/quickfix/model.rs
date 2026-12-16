@@ -4,7 +4,6 @@
 //! window with a location list), a list of entries, and the directory stack
 //! the error-format parser keeps while it reads a list.
 
-use crate::file_search::Name;
 use crate::memory::XString;
 use crate::types::{Callback, Handle, LineNr, Refcount, TypVal};
 
@@ -211,12 +210,12 @@ impl QfList {
 
     /// The directory a relative file name is resolved against: the last one
     /// `%D` pushed, if any.
-    pub(crate) fn directory(&self) -> Option<&Name> {
+    pub(crate) fn directory(&self) -> Option<&XString> {
         self.dir_stack.dirs.last()
     }
 
     /// The file a `%P` claimed the following lines for, if any.
-    pub(crate) fn current_file(&self) -> Option<&Name> {
+    pub(crate) fn current_file(&self) -> Option<&XString> {
         self.file_stack.dirs.last()
     }
 
@@ -238,7 +237,7 @@ impl Drop for QfList {
 /// one most recently entered last. See `quickfix::entry` for the operations.
 #[derive(Default, Debug)]
 pub struct DirStack {
-    pub(crate) dirs: Vec<Name>,
+    pub(crate) dirs: Vec<XString>,
 }
 
 /// One entry in a quickfix list.

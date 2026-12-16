@@ -19,8 +19,6 @@ use crate::eval::{callback_call, list2fpos, set_ref_in_callback};
 use crate::ex_cmds::{GETFILE_OPEN_OTHER, GETFILE_SAME_FILE};
 use crate::ex_cmds::{getfile, prepare_tagpreview};
 use crate::ex_docmd::{do_cmdline_cmd, set_no_hlsearch};
-use crate::file_search::FINDFILE_FILE;
-use crate::file_search::{FindContext, split_stop_directories};
 use crate::fileio::FileOffset;
 use crate::fold::fold_open_cursor;
 use crate::global_cell::GlobalCell;

@@ -224,14 +224,8 @@ impl<'a> EntryText<'a> {
     /// The name is the one the line gave, or the file a `%P` claimed, or
     /// none at all.
     pub(crate) fn entry(&mut self, qfl: Qfl) -> NewEntry<'_> {
-        self.directory = qfl
-            .read()
-            .directory()
-            .map(|dir| XString::from_bytes(dir.bytes()));
-        self.current_file = qfl
-            .read()
-            .current_file()
-            .map(|file| XString::from_bytes(file.bytes()));
+        self.directory = qfl.read().directory().cloned();
+        self.current_file = qfl.read().current_file().cloned();
         let fields = self.fields;
         let fname = if fields.has_name() || self.directory.is_some() {
             Some(self.name.as_cstr())

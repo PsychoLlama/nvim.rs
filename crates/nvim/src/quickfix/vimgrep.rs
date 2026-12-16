@@ -21,7 +21,6 @@ use crate::charset::skip;
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::ex_cmds::split_vimgrep_pat;
 use crate::ex_docmd::cmdmod_has;
-use crate::file_search::Name;
 use crate::memory::XString;
 use crate::message::fit_middle;
 use crate::message_fmt::msg_bytes;
@@ -68,7 +67,7 @@ struct Search {
     prog: OwnedProg,
     ignore_case: bool,
     /// The title the list gets, which outlives the command line.
-    qf_title: Name,
+    qf_title: XString,
 }
 
 impl Search {
@@ -109,7 +108,7 @@ impl Search {
             tomatch,
             prog,
             ignore_case: p_ic(),
-            qf_title: Name::from_bytes(title.to_bytes()),
+            qf_title: XString::from_cstr(&title),
         };
         Some((search, files))
     }
@@ -371,7 +370,7 @@ fn process_files(
         }
 
         // Autocommands may have changed the list under us.
-        let title = XString::from_bytes(search.qf_title.bytes());
+        let title = search.qf_title.clone();
         if !list_still_usable(window, qi, save_qfid, title.as_cstr()) {
             return false;
         }
@@ -523,7 +522,7 @@ pub fn ex_vimgrep(excmd: &mut ExArg) {
     );
     if !adding || qi.is_empty() {
         // Make a new list.
-        let title = XString::from_bytes(search.qf_title.bytes());
+        let title = search.qf_title.clone();
         qf_new_list(qi, Some(title.as_cstr()));
     }
 

@@ -34,7 +34,6 @@ use crate::eval::typval::NumBuf;
 use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear, tv_get_number_chk, tv_list_alloc_ret};
 use crate::eval::vars::{prepare_vimvar, restore_vimvar, set_vim_var_string};
 use crate::ex_cmds::check_secure;
-use crate::file_search::FINDFILE_DIR;
 use crate::file_search::{FileNameOpts, PathWalk};
 use crate::fileio::readdir_core;
 use crate::memory::{ThinCString, XString};
@@ -44,6 +43,7 @@ use crate::optionstr::{OptString, local_or_global};
 use crate::os::libc::ptrdiff_t;
 use crate::types::{LIST_LEN_UNKNOWN, TypVal, VAR_LIST, VAR_STRING, VarNumber, Vv};
 use crate::winlayer::Buf;
+use ::filesearch::Kind;
 use core::ffi::{CStr, c_int};
 
 // ---------------------------------------------------------------------
@@ -106,14 +106,6 @@ fn ret_list(result: &mut TypVal) {
     result.write_list(None);
 }
 
-/// The suffixes `findfile()` tries, and none for `finddir()`.
-fn suffixes(find_what: c_int) -> XString {
-    if find_what == FINDFILE_DIR {
-        return XString::new();
-    }
-    Buf::current().read().b_p_sua.get()
-}
-
 // ---------------------------------------------------------------------
 // The builtins
 // ---------------------------------------------------------------------
@@ -121,7 +113,7 @@ fn suffixes(find_what: c_int) -> XString {
 /// The shared body of `finddir()` and `findfile()`: walk 'path' for `count`
 /// matches of a name, answering the last one -- or, for a negative count,
 /// all of them as a List.
-fn findfilendir(args: &[TypVal], result: &mut TypVal, find_what: c_int) {
+fn findfilendir(args: &[TypVal], result: &mut TypVal, kind: Kind) {
     let mut numbuf = NumBuf::new();
     // `None` is the buffer's own 'path'.
     let mut path = None;
@@ -154,15 +146,14 @@ fn findfilendir(args: &[TypVal], result: &mut TypVal, find_what: c_int) {
 
     let path =
         path.unwrap_or_else(|| local_or_global(&Buf::current().read().b_p_path, P_PATH).get());
-    let sua = suffixes(find_what);
     // A copy: the walk can run user code, which may rename the buffer.
     let rel = Buf::current().read().name.full().map(XString::from_cstr);
     // `findfile()` is quiet and takes the name as written: no message, no
     // `'includeexpr'`, no relative-path preference.
     let quiet = FileNameOpts::NONE;
-    let mut walk = PathWalk::new();
     let rel = rel.as_ref().map(XString::as_cstr);
-    let mut found = walk.start(fname.to_bytes(), quiet, path, find_what, rel, sua.as_cstr());
+    let mut walk = PathWalk::new(fname.to_bytes(), quiet, &path, kind, rel);
+    let mut found = walk.next(quiet);
     loop {
         if let Some(name) = &found
             && let Some(mut list) = result.list_mut()
@@ -176,7 +167,6 @@ fn findfilendir(args: &[TypVal], result: &mut TypVal, find_what: c_int) {
         if !more || found.is_none() {
             break;
         }
-        // The rounds after the first continue the walk.
         found = walk.next(quiet);
     }
     drop(walk);
@@ -190,16 +180,12 @@ fn findfilendir(args: &[TypVal], result: &mut TypVal, find_what: c_int) {
 
 /// `finddir({name} [, {path} [, {count}]])`.
 pub fn f_finddir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    findfilendir(args, result, FINDFILE_DIR);
+    findfilendir(args, result, Kind::Directory);
 }
 
 /// `findfile({name} [, {path} [, {count}]])`.
 pub fn f_findfile(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    findfilendir(
-        args,
-        result,
-        crate::file_search::FINDFILE_FILE.cast_signed(),
-    );
+    findfilendir(args, result, Kind::File);
 }
 
 /// `glob({pattern} [, {nosuf} [, {list} [, {alllinks}]]])`.

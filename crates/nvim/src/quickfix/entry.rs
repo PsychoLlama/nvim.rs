@@ -15,7 +15,6 @@
 
 use super::*;
 use crate::buffer::{BufRef, buflist_add_name};
-use crate::file_search::Name;
 use crate::memory::XString;
 use crate::os::fs::{dir_exists, path_exists};
 use crate::path::concat_fnames;
@@ -26,7 +25,7 @@ use core::ffi::{CStr, c_int};
 /// The file name the previous entry was filed under, and the buffer it
 /// named. Consecutive entries usually name the same file, so remembering
 /// the last answer saves a `buflist_new` lookup per entry.
-static LAST_BUFNAME: GlobalCell<Option<Name>> = GlobalCell::new(None);
+static LAST_BUFNAME: GlobalCell<Option<XString>> = GlobalCell::new(None);
 static LAST_BUFREF: GlobalCell<BufRef> = GlobalCell::new(BufRef::NONE);
 
 /// Throw the cache away. The buffer it names may have been wiped out since,
@@ -39,13 +38,13 @@ pub(crate) fn forget_last_buffer() {
 fn buffer_for(bufname: &CStr) -> Option<Buf> {
     let cached = LAST_BUFNAME.with(|name| {
         name.as_ref()
-            .is_some_and(|name| name.bytes() == bufname.to_bytes())
+            .is_some_and(|name| name[..] == *bufname.to_bytes())
     });
     if cached && LAST_BUFREF.get().valid() {
         return LAST_BUFREF.get().get();
     }
     let buf = buflist_add_name(Some(bufname), LineNr::ZERO, BLN_NOOPT);
-    LAST_BUFNAME.with_mut(|slot| *slot = Some(Name::from_bytes(bufname.to_bytes())));
+    LAST_BUFNAME.with_mut(|slot| *slot = Some(XString::from_cstr(bufname)));
     LAST_BUFREF.set(BufRef::of_opt(buf));
     buf
 }
@@ -96,7 +95,7 @@ impl DirStack {
     ///
     /// Answers where the accepted directory now is; the drain only removes
     /// entries above it, so its index does not move.
-    fn keep_matching(&mut self, wanted: impl FnMut(&Name) -> bool) -> Option<usize> {
+    fn keep_matching(&mut self, wanted: impl FnMut(&XString) -> bool) -> Option<usize> {
         let below = self.dirs.len() - 1;
         let found = self.dirs[..below].iter().rposition(wanted);
         self.dirs.drain(found.map_or(0, |at| at + 1)..below);
@@ -112,7 +111,7 @@ impl DirStack {
 /// for the first directory pushed, the name is taken as given.
 pub(crate) fn qf_push_dir(dirbuf: &CStr, stack: &mut DirStack, is_file_stack: bool) {
     let plain = vim_is_abs_name(dirbuf) || stack.dirs.is_empty() || is_file_stack;
-    stack.dirs.push(Name::from_bytes(dirbuf.to_bytes()));
+    stack.dirs.push(XString::from_cstr(dirbuf));
     if plain {
         return;
     }
@@ -130,7 +129,7 @@ pub(crate) fn qf_push_dir(dirbuf: &CStr, stack: &mut DirStack, is_file_stack: bo
         && let Some(top) = stack.dirs.last_mut()
     {
         // Under a known directory: keep the two joined.
-        *top = Name::from_bytes(&joined);
+        *top = XString::from_bytes(&joined);
     }
     // Nothing matched, so it must be a top-level directory: the name pushed
     // above is already the right one.
@@ -147,7 +146,7 @@ pub(crate) fn qf_pop_dir(stack: &mut DirStack) {
 /// This is what recovers from `make` entering two sibling directories in a
 /// row without saying it left the first: the pushed directory is wrong, but
 /// one further down the stack holds the file.
-pub(crate) fn qf_guess_filepath(qfl: Qfl, filename: &CStr) -> Option<Name> {
+pub(crate) fn qf_guess_filepath(qfl: Qfl, filename: &CStr) -> Option<XString> {
     // Nothing in the walk can run user code.
     let stack = &mut qfl.edit().dir_stack;
     if stack.dirs.is_empty() {

@@ -9,25 +9,38 @@
 
 #![forbid(unsafe_code)]
 
-use super::*;
+use super::{FileNameOpts, walk_path};
 use crate::charset::skip;
+use crate::charset::vim_isfilec;
 use crate::charset::{getdigits_at, getdigits_int_at};
+use crate::cstr;
 use crate::eval::eval_expr_option_tv;
 use crate::eval::typval::{NumBuf, TV_INITIAL_VALUE, tv_clear};
+use crate::eval::vars::set_vim_var_string;
 use crate::guard::Script;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{c_cluster_len, head_off};
 use crate::memline::Lines;
 use crate::memory::XString;
+use crate::message::emsg;
+use crate::message::state::LINE_MSG;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::number_as_lnum;
+use crate::normal::get_visual_text;
 use crate::normal::visual_active;
 use crate::option::defs::OptionSetFlags;
+use crate::option::was_set_insecurely;
+use crate::options::BUF_OPT_INCLUDEEXPR;
+use crate::options::OPT_INCLUDEEXPR;
+use crate::path::{has_drive_letter, is_path_separator};
 use crate::semsg;
 use crate::strings::has_char;
+use crate::types::LineNr;
 use crate::types::Vv;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{c_int, c_long};
+use i18n::gettext;
+use std::ffi::CStr;
 
 /// The current buffer's full name, copied: the name is looked up after
 /// `'includeexpr'` has run, and that may rename the buffer.
@@ -315,10 +328,10 @@ pub(crate) fn find_file_name_in_path(
         return Some(included.unwrap_or_else(|| XString::from_bytes(name)));
     }
 
-    let mut walk = PathWalk::new();
     let quiet = options.without(FileNameOpts::MESS);
     let current = included.as_deref().unwrap_or(name);
-    let mut file_name = find_file_in_path(&mut walk, current, quiet, rel_fname);
+    let mut walk = walk_path(current, quiet, rel_fname);
+    let mut file_name = walk.next(quiet);
 
     // If the file could not be found in a normal way, try applying
     // 'includeexpr' (unless done already).
@@ -328,7 +341,8 @@ pub(crate) fn find_file_name_in_path(
         && let Some(expr) = eval_includeexpr(name)
     {
         let current = included.insert(expr);
-        file_name = find_file_in_path(&mut walk, current, quiet, rel_fname);
+        walk = walk_path(current, quiet, rel_fname);
+        file_name = walk.next(quiet);
     }
     let name = included.as_deref().unwrap_or(name);
     if file_name.is_none() && options.has(FileNameOpts::MESS) {

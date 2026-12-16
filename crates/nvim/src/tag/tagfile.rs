@@ -12,14 +12,15 @@ use super::*;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::{WildMode, WildOpts};
 use crate::cstr;
-use crate::file_search::{FIND_LEVEL, Name};
-use crate::option::split_option_part;
+use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_HF, P_TAGS};
+use crate::option::{cpo_has, split_option_part};
 use crate::optionstr::{OptString, local_or_global};
-use crate::path::MAXPATHL;
-use crate::path::tail_start;
+use crate::os::fs::FileID;
+use crate::path::{MAXPATHL, OnDisk, simplify_filename, tail_start};
 use crate::runtime::{RuntimeOpts, do_in_runtimepath_visit};
 use crate::winlayer::Buf;
+use ::filesearch::{Kind, Place, Settings, Walk};
 use core::ffi::CStr;
 
 /// The tags files that apply to the current buffer, in the order they are
@@ -34,152 +35,86 @@ use core::ffi::CStr;
 /// through a walk would dereference a NULL `'tags'` copy. Deciding once
 /// is the same behaviour without the crash.)
 #[derive(Debug)]
-pub(crate) struct TagFiles {
-    /// The help tags files found in `'runtimepath'`, and how many of them
-    /// have been answered. `None` outside a help buffer.
-    help: Option<HelpTags>,
-    /// A private copy of `'tags'`: autocommands may change the option
-    /// without telling us. `None` in a help buffer.
-    tags: Option<Name>,
-    /// How far into that copy the walk has got.
-    at: usize,
-    /// The file search running over the current `'tags'` entry.
-    search: Search,
+pub(crate) enum TagFiles {
+    /// The files in `'runtimepath'`.
+    Help(HelpTags),
+    /// A walk along a copy of `'tags'`: autocommands may change the option
+    /// without telling us.
+    Listed(Walk<FileID>),
 }
 
 /// The help tags files, once `'runtimepath'` has been walked for them.
 #[derive(Debug)]
-struct HelpTags {
-    found: Vec<Name>,
+pub(crate) struct HelpTags {
+    found: Vec<XString>,
     /// How many have been answered. One past the end means the
     /// `'helpfile'` fallback has been answered too.
     at: usize,
 }
 
-/// A [`FindContext`], dropped when the walk ends.
-///
-/// The same context is handed back to [`FindContext::start`] for each new
-/// `'tags'` entry, which is what keeps one entry from answering a file an
-/// earlier entry already did.
-#[derive(Default, Debug)]
-struct Search {
-    ctx: Option<FindContext>,
-    /// Whether `ctx` is set up for an entry and can be stepped.
-    open: bool,
-}
-
 impl TagFiles {
     /// Start a walk over the tags files for the current buffer.
     pub(crate) fn new() -> Self {
-        // SAFETY: `CURBUF` is live, and the buffer-local and global
-        // `'tags'` are NUL-terminated option strings.
-        let help = Buf::current().b_help();
-        let tags = (!help).then(|| local_or_global(&Buf::current().read().b_p_tags, P_TAGS).get());
-        TagFiles {
-            help: help.then(HelpTags::collect),
-            tags: tags.map(|tags| Name::from_bytes(&tags)),
-            at: 0,
-            search: Search::default(),
+        if Buf::current().b_help() {
+            return TagFiles::Help(HelpTags::collect());
         }
+        let tags = local_or_global(&Buf::current().read().b_p_tags, P_TAGS).get();
+        TagFiles::Listed(Walk::new(places(&tags)))
     }
 
     /// The next tags file to read, or `None` when there are no more.
     ///
     /// The name is not checked for existence in a help buffer; elsewhere
-    /// it is one [`FindContext::next_match`] just found.
-    pub(crate) fn next(&mut self) -> Option<Name> {
-        match &mut self.help {
-            Some(help) => help.next(),
-            None => self.next_listed(),
-        }
-    }
-
-    /// The next name from `'tags'`.
-    fn next_listed(&mut self) -> Option<Name> {
-        loop {
-            if !self.search.open {
-                self.open_next_entry()?;
-                continue;
+    /// it is one the search just found.
+    pub(crate) fn next(&mut self) -> Option<XString> {
+        match self {
+            TagFiles::Help(help) => help.next(),
+            TagFiles::Listed(walk) => {
+                // With "d" in 'cpoptions' "./" is the current directory, not
+                // that of the current file.
+                let file = if cpo_has(CpoFlag::DOTTAG) {
+                    None
+                } else {
+                    Buf::current().read().name.full().map(XString::from_cstr)
+                };
+                let settings = Settings {
+                    kind: Kind::File,
+                    relative_to: file.as_deref(),
+                    suffixes: &[],
+                };
+                walk.next(&settings, &OnDisk).map(XString::from_vec)
             }
-            match self.search.ctx.as_mut().and_then(FindContext::next_match) {
-                Some(found) => return Some(Name::from_bytes(&found)),
-                None => self.search.open = false,
-            }
         }
-    }
-
-    /// Set the search up for the next `'tags'` entry, answering `None`
-    /// when every entry has been used.
-    fn open_next_entry(&mut self) -> Option<()> {
-        let tags = self.tags.as_mut()?;
-        if tags.at(self.at) == 0 {
-            // Every part of 'tags' has been used. Free the context now
-            // rather than at the end of the walk, as upstream does.
-            self.search = Search::default();
-            return None;
-        }
-
-        let entry = Entry::split(tags, &mut self.at);
-        let buffer = Buf::current();
-        self.search.ctx = FindContext::start(
-            self.search.ctx.take(),
-            entry.dir.bytes(),
-            entry.file.bytes(),
-            entry.stop.as_ref().map(Name::bytes),
-            FIND_LEVEL,
-            FINDFILE_FILE.cast_signed(),
-            true,
-            buffer.read().name.full(),
-        );
-        self.search.open = self.search.ctx.is_some();
-        Some(())
     }
 }
 
-/// One `'tags'` entry, split into what [`FindContext::start`] wants.
-#[derive(Debug)]
-struct Entry {
-    /// Where to start looking, wildcards and all.
-    dir: Name,
-    /// The name of the file to look for.
-    file: Name,
-    /// Where an upward search stops, from the entry's `;` on.
-    stop: Option<Name>,
-}
-
-impl Entry {
-    /// Take the next entry out of `tags`, advancing `at` past it.
-    fn split(tags: &Name, at: &mut usize) -> Self {
+/// The places `'tags'` names. The last component of an entry is the name to
+/// look for.
+fn places(tags: &[u8]) -> Vec<Place> {
+    let mut places = Vec::new();
+    let mut rest = tags;
+    while !rest.is_empty() {
         // Cut where upstream's `copy_option_part` into a `MAXPATHL` buffer
         // cuts it.
-        let rest = &tags.bytes()[*at..];
         let (entry, after) = split_option_part(rest, MAXPATHL as usize - 1, b" ,");
-        *at = tags.len() - after.len();
-        let (entry, stop) = split_stop_directories(&entry);
-
-        // What is left is the directory to search and, as its last
-        // component, the name to look for.
-        let tail = tail_start(&entry);
-        Entry {
-            dir: Name::from_bytes(&entry[..tail]),
-            file: Name::from_bytes(&entry[tail..]),
-            stop: stop.map(Name::from_bytes),
-        }
+        rest = after;
+        let mut place = Place::from_entry(&entry);
+        place.name = place.dir.split_off(tail_start(&place.dir));
+        places.push(place);
     }
+    places
 }
 
 impl HelpTags {
     /// Find every `doc/tags` and `doc/tags-??` in `'runtimepath'`.
     fn collect() -> Self {
-        let mut found: Vec<Name> = Vec::new();
+        let mut found: Vec<XString> = Vec::new();
         do_in_runtimepath_visit(
             c"doc/tags doc/tags-??",
             RuntimeOpts::ALL,
             &mut |fnames: &[&CStr], all: bool| {
                 for name in fnames {
-                    let mut name = Name::from_bytes(name.to_bytes());
-                    name.simplify();
-                    found.push(name);
+                    found.push(simplified(name.to_bytes()));
                     if !all {
                         break;
                     }
@@ -190,7 +125,7 @@ impl HelpTags {
         HelpTags { found, at: 0 }
     }
 
-    fn next(&mut self) -> Option<Name> {
+    fn next(&mut self) -> Option<XString> {
         if let Some(name) = self.found.get(self.at) {
             self.at += 1;
             return Some(name.clone());
@@ -210,11 +145,15 @@ impl HelpTags {
         // Upstream copies it into a `MAXPATHL` buffer with four bytes
         // held back for "tags"; the truncation is kept.
         let hf = &hf[..hf.len().min(MAXPATHL as usize - c"tags".count_bytes() - 1)];
-        let mut name = Name::from_bytes(&[&hf[..tail_start(hf)], b"tags".as_slice()].concat());
-        name.simplify();
+        let name = simplified(&[&hf[..tail_start(hf)], b"tags".as_slice()].concat());
         // Avoid answering a name 'runtimepath' already gave us.
-        (!self.found.iter().any(|f| f.bytes() == name.bytes())).then_some(name)
+        (!self.found.iter().any(|f| *f == name)).then_some(name)
     }
+}
+
+/// [`simplify_filename`], in a string of the editor's.
+fn simplified(name: &[u8]) -> XString {
+    XString::from_vec(simplify_filename(name))
 }
 
 /// The name of the file a tags file's entry points at, as the editor can
@@ -253,16 +192,9 @@ pub(crate) fn expand_tag_fname(fname: &[u8], tag_fname: &[u8], expand: bool) -> 
         && !cstr::with_terminated(fname, vim_is_abs_name)
         && !dir.is_empty()
     {
-        let mut joined = Name::from_bytes(
-            &[
-                dir,
-                &fname[..fname.len().min(MAXPATHL as usize - dir.len() - 1)],
-            ]
-            .concat(),
-        );
         // Translate names like "src/a/../b/file.c" into "src/b/file.c".
-        joined.simplify();
-        XString::from_bytes(joined.bytes())
+        let room = MAXPATHL as usize - dir.len() - 1;
+        simplified(&[dir, &fname[..fname.len().min(room)]].concat())
     } else {
         XString::from_bytes(fname)
     }
