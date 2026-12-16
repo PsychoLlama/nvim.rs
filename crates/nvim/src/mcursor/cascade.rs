@@ -480,11 +480,13 @@ pub(super) fn mc_cascade() {
     let cursor = Win::current().w_cursor();
     mc_cleanup(true, Some(cursor), overlap);
     let buffer = Buf::current();
-    if primary_buf == Some(buffer.id()) && !buffer.b_u_synced() {
+    if primary_buf == Some(buffer.id()) && !buffer.undo().is_closed() {
         // The primary's position after the cascade, in the still open undo
         // block: redo puts it back.
-        if let Some(mut header) = buffer.header_mut(buffer.b_u_newhead()) {
-            header.cursor_after = Win::current().w_cursor();
+        let mut undo = buffer.undo_mut();
+        let newest = undo.newest();
+        if let Some(change) = undo.change_mut(newest) {
+            change.data.cursor_after = Win::current().w_cursor();
         }
     }
 }

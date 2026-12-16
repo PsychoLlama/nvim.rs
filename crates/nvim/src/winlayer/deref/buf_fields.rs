@@ -9,7 +9,7 @@ use core::ffi::{c_int, c_uint};
 use crate::buffer::BufFlags;
 use crate::os::libc::{int16_t, int64_t, size_t, time_t, uint64_t};
 use crate::types::*;
-use crate::undo::node::{UndoLink, VisualInfo};
+use crate::undo::node::VisualInfo;
 use crate::winlayer::Term;
 use crate::winlayer::{Buf, BufId};
 
@@ -55,18 +55,6 @@ slot_fields! {
         b_did_filetype, set_b_did_filetype: bool;
         b_keep_filetype, set_b_keep_filetype: bool;
         b_au_did_filetype, set_b_au_did_filetype: bool;
-        b_u_oldhead, set_b_u_oldhead: UndoLink;
-        b_u_newhead, set_b_u_newhead: UndoLink;
-        b_u_curhead, set_b_u_curhead: UndoLink;
-        b_u_numhead, set_b_u_numhead: c_int;
-        b_u_synced, set_b_u_synced: bool;
-        b_u_seq_last, set_b_u_seq_last: c_int;
-        b_u_save_nr_last, set_b_u_save_nr_last: c_int;
-        b_u_seq_cur, set_b_u_seq_cur: c_int;
-        b_u_time_cur, set_b_u_time_cur: time_t;
-        b_u_save_nr_cur, set_b_u_save_nr_cur: c_int;
-        b_u_line_lnum, set_b_u_line_lnum: LineNr;
-        b_u_line_colnr, set_b_u_line_colnr: ColNr;
         b_scanned, set_b_scanned: bool;
         b_p_iminsert, set_b_p_iminsert: OptInt;
         b_p_imsearch, set_b_p_imsearch: OptInt;

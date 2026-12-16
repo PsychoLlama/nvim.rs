@@ -19,7 +19,7 @@ use crate::os::libc::{int16_t, int64_t, size_t, time_t, uint32_t, uint64_t};
 use crate::regexp::RegMMatch;
 use crate::registry::IdMap;
 use crate::syntax::{SynCluster, SynPat};
-use crate::undo::node::{UndoLink, VisualInfo};
+use crate::undo::node::{UndoTree, VisualInfo};
 use crate::usercmd::UserCmd;
 use crate::winlayer::Term;
 use ::spell::SpellContext;
@@ -30,7 +30,6 @@ use core::ptr;
 /// `b_extmark_ns`, which upstream declared `Map(uint32_t, uint32_t)[1]` so
 /// that it decayed to a pointer.
 pub(crate) type ExtmarkNs = IdMap<uint32_t, uint32_t>;
-use crate::undo::store::UndoStore;
 use crate::winlayer::{Buf, BufId};
 
 pub type AlignTextPos = ::core::ffi::c_uint;
@@ -420,26 +419,9 @@ pub struct Buffer {
     pub b_did_filetype: bool,
     pub b_keep_filetype: bool,
     pub b_au_did_filetype: bool,
-    /// Owns every header the three links below (and the tree they hang off)
-    /// name; `None` until the buffer's first undoable change. See
-    /// [`crate::undo::store`].
-    pub b_u_store: Option<Box<UndoStore>>,
-    pub b_u_oldhead: UndoLink,
-    pub b_u_newhead: UndoLink,
-    pub b_u_curhead: UndoLink,
-    pub b_u_numhead: ::core::ffi::c_int,
-    pub b_u_synced: bool,
-    pub b_u_seq_last: ::core::ffi::c_int,
-    pub b_u_save_nr_last: ::core::ffi::c_int,
-    pub b_u_seq_cur: ::core::ffi::c_int,
-    pub b_u_time_cur: time_t,
-    pub b_u_save_nr_cur: ::core::ffi::c_int,
-    /// The line `U` puts back, as it was before the changes to it began.
-    /// The zeroed allocator writes it: an `Option<XString>` is `Some` at
-    /// all-zero bytes.
-    pub b_u_line: Option<XString>,
-    pub b_u_line_lnum: LineNr,
-    pub b_u_line_colnr: ColNr,
+    /// The changes the buffer went through, and the line `U` puts back. Read
+    /// through [`Buf::undo`](crate::winlayer::Buf::undo).
+    pub b_undo: UndoTree,
     pub b_scanned: bool,
     pub b_p_iminsert: OptInt,
     pub b_p_imsearch: OptInt,

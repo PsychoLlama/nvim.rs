@@ -181,7 +181,7 @@ pub(super) fn atom_origin_undoseq(origin: &CmdOrigin) -> Integer {
     origin
         .buf
         .get()
-        .map_or(0, |buf| Integer::from(buf.b_u_seq_cur()))
+        .map_or(0, |buf| Integer::from(buf.undo().number()))
 }
 
 /// The cursor where the pending atom started, else the cursor when `buffer`

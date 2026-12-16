@@ -104,7 +104,7 @@ use crate::options::{
     OPT_WIM_FLAG_NOSELECT, OptWimFlags,
 };
 use crate::os::input::line_breakcheck;
-use crate::os::libc::{size_t, time_t, uint8_t};
+use crate::os::libc::{size_t, uint8_t};
 use crate::path::is_path_separator;
 use crate::popupmenu::state::PUM_WANT;
 use crate::popupmenu::{pum_check_clear, pum_ext_want_done};
@@ -150,8 +150,8 @@ use crate::ui::{
     ui_call_cmdline_block_show, ui_call_cmdline_hide, ui_call_cmdline_pos, ui_call_cmdline_show,
     ui_call_cmdline_special_char, ui_cursor_shape, ui_flush, ui_has, vim_beep,
 };
-use crate::undo::node::UndoLink;
-use crate::undo::{u_blockfree, u_clearall, u_sync, u_undo_and_forget};
+use crate::undo::node::UndoTree;
+use crate::undo::{u_sync, u_undo_and_forget};
 use crate::usercmd::{cmdcomplete_type_to_str, parse_compl_arg};
 use i18n::gettext;
 
@@ -280,7 +280,7 @@ pub struct ViewState {
     pub vs_empty_rows: ::core::ffi::c_int,
 }
 pub const MAX_CB_ERRORS: ::core::ffi::c_int = 1;
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct CpInfo {
     pub win_info: Vec<CpWinInfo>,
     pub buf_info: Vec<CpBufInfo>,
@@ -288,7 +288,7 @@ pub struct CpInfo {
     pub save_cmdmod: CmdMod,
     pub save_view: Vec<::core::ffi::c_int>,
 }
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct CpBufInfo {
     /// The buffer saved. An id: the preview runs the command's Lua
     /// `preview` callback between the save and the restore.
@@ -299,23 +299,7 @@ pub struct CpBufInfo {
     pub save_b_op_start: Pos,
     pub save_b_op_end: Pos,
     pub save_changedtick: VarNumber,
-    pub undo_info: CpUndoInfo,
-}
-#[derive(Clone, Debug)]
-pub struct CpUndoInfo {
-    pub save_b_u_oldhead: UndoLink,
-    pub save_b_u_newhead: UndoLink,
-    pub save_b_u_curhead: UndoLink,
-    pub save_b_u_numhead: ::core::ffi::c_int,
-    pub save_b_u_synced: bool,
-    pub save_b_u_seq_last: ::core::ffi::c_int,
-    pub save_b_u_save_nr_last: ::core::ffi::c_int,
-    pub save_b_u_seq_cur: ::core::ffi::c_int,
-    pub save_b_u_time_cur: time_t,
-    pub save_b_u_save_nr_cur: ::core::ffi::c_int,
-    pub save_b_u_line: Option<XString>,
-    pub save_b_u_line_lnum: LineNr,
-    pub save_b_u_line_colnr: ColNr,
+    pub undo: UndoTree,
 }
 #[derive(Clone, Debug)]
 pub struct CpWinInfo {
@@ -451,35 +435,6 @@ impl Default for CmdParseInfo {
         CMD_PARSE_INFO_INIT
     }
 }
-
-/// An all-zero [`CpUndoInfo`], which `cmdpreview_save_undo` fills.
-pub(crate) const CP_UNDO_INFO_INIT: CpUndoInfo = CpUndoInfo {
-    save_b_u_oldhead: UndoLink::NONE,
-    save_b_u_newhead: UndoLink::NONE,
-    save_b_u_curhead: UndoLink::NONE,
-    save_b_u_numhead: 0,
-    save_b_u_synced: false,
-    save_b_u_seq_last: 0,
-    save_b_u_save_nr_last: 0,
-    save_b_u_seq_cur: 0,
-    save_b_u_time_cur: 0,
-    save_b_u_save_nr_cur: 0,
-    save_b_u_line: None,
-    save_b_u_line_lnum: LineNr::ZERO,
-    save_b_u_line_colnr: ColNr::ZERO,
-};
-
-/// An all-zero [`CpBufInfo`]; every field is assigned before it is pushed.
-pub(crate) const CP_BUF_INFO_INIT: CpBufInfo = CpBufInfo {
-    buf: None,
-    save_b_p_ul: 0,
-    save_b_p_ma: 0,
-    save_b_changed: 0,
-    save_b_op_start: POS_INIT,
-    save_b_op_end: POS_INIT,
-    save_changedtick: 0,
-    undo_info: CP_UNDO_INFO_INIT,
-};
 
 /// An all-zero [`CpWinInfo`]; every field is assigned before it is pushed.
 pub(crate) const CP_WIN_INFO_INIT: CpWinInfo = CpWinInfo {

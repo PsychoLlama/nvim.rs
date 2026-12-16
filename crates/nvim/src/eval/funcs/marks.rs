@@ -27,7 +27,7 @@ use core::ffi::c_int;
 
 /// `changenr()` — the sequence number of the change the undo tree is at.
 pub fn f_changenr(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    result.write_number(VarNumber::from(Buf::current().b_u_seq_cur()));
+    result.write_number(VarNumber::from(Buf::current().undo().number()));
 }
 
 /// One `{lnum, col, coladd}` entry, for the caller to add to and push.

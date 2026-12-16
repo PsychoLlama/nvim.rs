@@ -61,7 +61,7 @@ use crate::normal::{set_visual_active, visual_active};
 use crate::path::path_with_url;
 use crate::sign::{buf_has_signs, get_buffer_signs};
 use crate::undo::U_SYNC_ONCE;
-use crate::undo::{buf_is_changed, u_clearallandblockfree, u_save, u_savesub, u_sync};
+use crate::undo::{buf_is_changed, u_clearall, u_save, u_savesub, u_sync};
 use crate::winlayer::{Buf, TabPage, Win, buffers, tab_windows, windows_in_tab};
 
 /// Argument `i` as a Number.

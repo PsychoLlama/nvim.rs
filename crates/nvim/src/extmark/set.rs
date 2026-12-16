@@ -67,7 +67,7 @@ impl Buf {
         // Inside an open undo block an explicit placement is recorded:
         // replaying the surrounding splices reproduces only the shifts they
         // caused.
-        let recorded = !no_undo && !self.b_u_synced();
+        let recorded = !no_undo && !self.undo().is_closed();
         if id == 0 {
             id = ns_counter(&mut self.extmark_ns(), ns_id) + 1;
             ns_set_counter(&mut self.extmark_ns(), ns_id, id);

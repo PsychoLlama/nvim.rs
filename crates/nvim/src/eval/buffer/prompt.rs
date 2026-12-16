@@ -287,5 +287,5 @@ fn rewrite_prompt_line(buffer: Buf, new_prompt: &[u8]) {
         check_cursor_col(win);
     }
     changed_lines(buffer, prompt_lno, ColNr::ZERO, prompt_lno + 1, 0, true);
-    u_clearallandblockfree(buffer);
+    u_clearall(buffer);
 }

@@ -89,7 +89,7 @@ pub(crate) fn init_prompt(cmdchar_todo: Key) {
             Buf::current().set_b_prompt_append_new_line(true);
             // Like submitting: the undo history belonged to the old
             // prompt.
-            u_clearallandblockfree(Buf::current());
+            u_clearall(Buf::current());
         }
         set_start_col(ColNr::new(prompt_len));
         win.cursor().set_lnum(Buf::current().line_count());

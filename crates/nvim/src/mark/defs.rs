@@ -96,7 +96,7 @@ impl FileMark {
     }
 }
 
-/// A [`FileMark`] without its ShaDa extra data: what an undo header keeps of
+/// A [`FileMark`] without its ShaDa extra data: what an undo change keeps of
 /// a named mark, to put back when the change is undone. `Copy`, because a
 /// header is saved per change and a deep copy of twenty-six marks each time
 /// costs more than the save.
@@ -105,7 +105,7 @@ pub struct SavedMark {
     pub mark: Pos,
     /// [`FileMark::fnum`] with `Handle::NONE` for `None`: an
     /// `Option<Handle>` has no niche and would add a word to each of the
-    /// twenty-six marks every undo header saves (+0.5 % Ir on undobench).
+    /// twenty-six marks every undo change saves (+0.5 % Ir on undobench).
     pub(crate) fnum: Handle,
     pub timestamp: Timestamp,
     pub view: FileMarkView,

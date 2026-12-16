@@ -104,7 +104,7 @@ use crate::types::{
 };
 use crate::ui::state::COLUMNS;
 use crate::ui::ui_flush;
-use crate::undo::u_clearallandblockfree;
+use crate::undo::u_clearall;
 use crate::window::{
     check_can_set_curbuf_forceit, check_lnums, goto_tabpage_win, win_close, win_enter, win_goto,
     win_setheight, win_split, win_valid,

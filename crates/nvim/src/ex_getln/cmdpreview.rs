@@ -129,44 +129,6 @@ pub(crate) fn cmdpreview_close_win() {
     }
 }
 
-/// Save `buffer`'s whole undo state, so the preview's edits can be taken back.
-pub(crate) fn cmdpreview_save_undo(cp_undoinfo: &mut CpUndoInfo, buffer: Buf) {
-    cp_undoinfo.save_b_u_synced = buffer.b_u_synced();
-    cp_undoinfo.save_b_u_oldhead = buffer.b_u_oldhead();
-    cp_undoinfo.save_b_u_newhead = buffer.b_u_newhead();
-    cp_undoinfo.save_b_u_curhead = buffer.b_u_curhead();
-    cp_undoinfo.save_b_u_numhead = buffer.b_u_numhead();
-    cp_undoinfo.save_b_u_seq_last = buffer.b_u_seq_last();
-    cp_undoinfo.save_b_u_save_nr_last = buffer.b_u_save_nr_last();
-    cp_undoinfo.save_b_u_seq_cur = buffer.b_u_seq_cur();
-    cp_undoinfo.save_b_u_time_cur = buffer.b_u_time_cur();
-    cp_undoinfo.save_b_u_save_nr_cur = buffer.b_u_save_nr_cur();
-    // Taken, not copied: the preview's `u_clearall` leaves the buffer none,
-    // and the restore hands this one back.
-    cp_undoinfo.save_b_u_line = buffer.edit().b_u_line.take();
-    cp_undoinfo.save_b_u_line_lnum = buffer.b_u_line_lnum();
-    cp_undoinfo.save_b_u_line_colnr = buffer.b_u_line_colnr();
-}
-
-/// Put back the undo state [`cmdpreview_save_undo`] recorded.
-pub(crate) fn cmdpreview_restore_undo(cp_undoinfo: CpUndoInfo, buffer: Buf) {
-    buffer.set_b_u_oldhead(cp_undoinfo.save_b_u_oldhead);
-    buffer.set_b_u_newhead(cp_undoinfo.save_b_u_newhead);
-    buffer.set_b_u_curhead(cp_undoinfo.save_b_u_curhead);
-    buffer.set_b_u_numhead(cp_undoinfo.save_b_u_numhead);
-    buffer.set_b_u_seq_last(cp_undoinfo.save_b_u_seq_last);
-    buffer.set_b_u_save_nr_last(cp_undoinfo.save_b_u_save_nr_last);
-    buffer.set_b_u_seq_cur(cp_undoinfo.save_b_u_seq_cur);
-    buffer.set_b_u_time_cur(cp_undoinfo.save_b_u_time_cur);
-    buffer.set_b_u_save_nr_cur(cp_undoinfo.save_b_u_save_nr_cur);
-    buffer.edit().b_u_line = cp_undoinfo.save_b_u_line;
-    buffer.set_b_u_line_lnum(cp_undoinfo.save_b_u_line_lnum);
-    buffer.set_b_u_line_colnr(cp_undoinfo.save_b_u_line_colnr);
-    if buffer.b_u_curhead().is_none() {
-        buffer.set_b_u_synced(cp_undoinfo.save_b_u_synced);
-    }
-}
-
 /// Save the state of every window and buffer in the current tab page, and put
 /// the options the preview must not be disturbed by out of the way.
 pub(crate) fn cmdpreview_prepare(cpinfo: &mut CpInfo) {
@@ -187,19 +149,20 @@ pub(crate) fn cmdpreview_prepare(cpinfo: &mut CpInfo) {
         // The key is a pointer value the set only ever compares.
         let seen = saved_bufs.contains(&buf.raw());
         if !seen {
-            let mut cp_bufinfo = CP_BUF_INFO_INIT;
-            cp_bufinfo.buf = Some(buf.id());
-            cp_bufinfo.save_b_p_ma = buf.b_p_ma();
-            cp_bufinfo.save_b_p_ul = buf.b_p_ul();
-            cp_bufinfo.save_b_changed = buf.b_changed();
-            cp_bufinfo.save_b_op_start = buf.b_op_start();
-            cp_bufinfo.save_b_op_end = buf.b_op_end();
-            cp_bufinfo.save_changedtick = buf_get_changedtick(buf);
-            cmdpreview_save_undo(&mut cp_bufinfo.undo_info, buf);
+            let cp_bufinfo = CpBufInfo {
+                buf: Some(buf.id()),
+                save_b_p_ma: buf.b_p_ma(),
+                save_b_p_ul: buf.b_p_ul(),
+                save_b_changed: buf.b_changed(),
+                save_b_op_start: buf.b_op_start(),
+                save_b_op_end: buf.b_op_end(),
+                save_changedtick: buf_get_changedtick(buf),
+                // The preview's changes get a tree of their own.
+                undo: buf.undo_mut().take(),
+            };
             cpinfo.buf_info.push(cp_bufinfo);
             saved_bufs.insert(buf.raw());
 
-            u_clearall(buf);
             // Make sure every change can be undone.
             buf.set_b_p_ul(OptInt::from(c_int::MAX));
         }
@@ -259,18 +222,14 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
         );
 
         // Undo all the changes the preview made to this buffer.
-        if buf.b_u_seq_cur() != cp_bufinfo.undo_info.save_b_u_seq_cur {
-            let start = if buf.b_u_curhead().is_some() {
-                buf.b_u_curhead()
-            } else {
-                buf.b_u_newhead()
-            };
-            let chain = buf.header_chain(start, |uh| uh.next);
-            let count =
-                ::core::ffi::c_int::try_from(chain.count()).unwrap_or(::core::ffi::c_int::MAX);
+        if buf.undo().number() != cp_bufinfo.undo.number() {
+            let undo = buf.undo();
+            let count = undo.back_from(undo.nearest()).count();
+            let count = c_int::try_from(count).unwrap_or(c_int::MAX);
+            drop(undo);
 
             let switch = CtxSwitch::to_buf(buf, CtxSwitchFlags::NONE);
-            if !Buf::current().b_u_synced() {
+            if !Buf::current().undo().is_closed() {
                 u_sync(true);
             }
             // Undo `count` states of the buffer just entered. A
@@ -286,8 +245,7 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
             switch.restore();
         }
 
-        u_blockfree(buf);
-        cmdpreview_restore_undo(cp_bufinfo.undo_info, buf);
+        *buf.undo_mut() = cp_bufinfo.undo;
 
         buf.set_b_op_start(cp_bufinfo.save_b_op_start);
         buf.set_b_op_end(cp_bufinfo.save_b_op_end);

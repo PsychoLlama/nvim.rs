@@ -43,7 +43,7 @@ fn every_field_width_round_trips() {
         (0xffff, 2),
         (0x7fff_ffff, 4),
         (0xffff_ffff, 4),
-        // `uh_time` and `b_u_time_cur` are eight-byte fields.
+        // A change's time and the tree's are eight-byte fields.
         (0x0000_0000_6800_0000, 8),
         (u64::MAX, 8),
     ];
@@ -66,27 +66,27 @@ fn an_oversized_value_truncates_from_the_top() {
 }
 
 /// A header link is the same four-byte big-endian sequence number the file
-/// carries, both ways round. `put_header_link` writes `link.seq()` and
-/// `unserialize_uhp` reads it back through `UndoLink::to_seq`, so this is the
+/// carries, both ways round. `put_header_link` writes `link.number()` and
+/// `unserialize_uhp` reads it back through `Link::new`, so this is the
 /// whole of the on-disk link format.
 #[test]
 fn a_link_round_trips_through_its_four_byte_field() {
-    use neovim::undo::node::UndoLink;
+    use undotree::Link;
 
     for seq in [1, 2, 0x7f, 0x80, 0xffff, 0x0100_0000, i32::MAX] {
-        let link = UndoLink::to_seq(seq);
-        let field = encode_be(i64::from(link.seq()).cast_unsigned(), 4);
+        let link = Link::new(seq);
+        let field = encode_be(i64::from(link.number()).cast_unsigned(), 4);
         let read_back = i32::from_be_bytes([field[0], field[1], field[2], field[3]]);
-        assert_eq!(UndoLink::to_seq(read_back), link, "seq {seq}");
+        assert_eq!(Link::new(read_back), link, "seq {seq}");
     }
     // "No link" is the zero the writer put down for a NULL pointer, and a
     // negative field -- which no writer produces and only a corrupt file
     // has -- reads back as no link rather than as a lookup.
     assert_eq!(
-        &encode_be(i64::from(UndoLink::NONE.seq()).cast_unsigned(), 4)[..4],
+        &encode_be(i64::from(Link::NONE.number()).cast_unsigned(), 4)[..4],
         &[0, 0, 0, 0]
     );
-    assert!(UndoLink::to_seq(-1).is_none());
+    assert!(Link::new(-1).is_none());
 }
 
 // ---------------------------------------------------------------- u_write_undo
@@ -116,6 +116,7 @@ mod write {
     use neovim::memory::XString;
     use neovim::option::vars::P_UDIR;
     use neovim::undo::format::UF_START_MAGIC;
+    use neovim::undo::node::UndoState;
     use neovim::undo::{UNDO_HASH_SIZE, u_compute_hash, u_get_undo_file_name, u_write_undo};
     use neovim::winlayer::Buf;
 
@@ -125,7 +126,7 @@ mod write {
     /// enough of `u_write_undo`'s inputs filled in to be worth writing, and
     /// the hash the writer stamps into the header.
     struct Fixture {
-        // `p_udir` and the current buffer's `b_u_synced` are process-wide,
+        // `p_udir` and whether the current buffer's undo is closed are process-wide,
         // so the cases run one at a time and put them back. This is the
         // *same* lock every other case in this binary takes: a second mutex
         // over the same globals would serialise these cases against each
@@ -151,14 +152,13 @@ mod write {
             let udir = CString::new(dir.to_str().unwrap()).unwrap();
 
             // `buflist_new()` leaves a fresh buffer synced with no undo
-            // header; the spec then set `b_u_numhead` to pretend the buffer
-            // had been changed, which is what makes the writer write.
+            // header; a change is what makes the writer write.
             // A zeroed buffer nobody numbers or lists, freed with the
             // fixture.
             let scratch = ScratchBuffer::new();
             let buf = scratch.buf();
-            buf.set_b_u_synced(true);
-            buf.set_b_u_numhead(1);
+            let link = buf.undo_mut().start(1, 0, UndoState::default());
+            assert_eq!(link.number(), 1);
 
             let old_udir = P_UDIR.swap(Some(XString::from_cstr(&udir)));
             // `u_write_undo` syncs the *current* buffer before serialising
@@ -169,8 +169,8 @@ mod write {
             // that pointing `CURBUF` at an already-synced fixture bought --
             // `u_sync` returns at its first test either way.
             let current = Buf::current();
-            let old_synced = current.b_u_synced();
-            current.set_b_u_synced(true);
+            let old_synced = current.undo().is_closed();
+            current.undo_mut().set_closed(true);
 
             let mut fixture = Fixture {
                 _guard: guard,
@@ -219,7 +219,7 @@ mod write {
     impl Drop for Fixture {
         fn drop(&mut self) {
             P_UDIR.restore(self.old_udir.take());
-            Buf::current().set_b_u_synced(self.old_synced);
+            Buf::current().undo_mut().set_closed(self.old_synced);
             let _ = fs::remove_dir_all(&self.dir);
         }
     }
@@ -335,7 +335,6 @@ mod write {
         let first = fs::File::open(&written).unwrap();
         let first_meta = first.metadata().unwrap();
 
-        fixture.buf.buf().set_b_u_numhead(1); // Mark it as if there are changes again.
         fixture.write(None, false);
 
         let replaced = first.metadata().unwrap();
@@ -351,7 +350,7 @@ mod write {
     fn nothing_is_written_when_the_buffer_has_no_undo_information() {
         let mut fixture = Fixture::new("nothing");
         fixture.set_ffname(&fixture.path("Xtest-unit-undo"));
-        fixture.buf.buf().set_b_u_numhead(0);
+        fixture.buf.buf().undo_mut().skip_change();
 
         let written = fixture.undo_file_name();
         assert!(!written.exists());

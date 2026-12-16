@@ -1287,7 +1287,7 @@ fn writing_over_an_unreadable_file() {
 /// jump, all in one file), then moved by `:move`, undo, redo and a
 /// deletion before the file is written back: which extras survive, and
 /// where each mark ends up. A local mark's extra is dropped the first time
-/// an undo step is saved -- the undo header keeps a copy of the marks, and
+/// an undo step is saved -- the undo change keeps a copy of the marks, and
 /// upstream will not let two copies own one payload.
 #[test]
 fn mark_extra_data_under_edits() {

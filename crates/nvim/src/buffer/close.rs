@@ -52,7 +52,7 @@ use crate::syntax::syntax_clear;
 use crate::terminal::close_buf_terminal;
 use crate::types::TypVal;
 use crate::types::{Callback, ColNr, Handle, LineNr, Pos, Timestamp};
-use crate::undo::u_clearallandblockfree;
+use crate::undo::u_clearall;
 use crate::usercmd::{Table, uc_clear};
 use crate::window::{free_wininfo, goto_tabpage_win, one_window};
 use crate::winlayer::graph::{FIRSTBUF, LASTBUF, leave_curbuf};
@@ -165,7 +165,7 @@ fn forget_lines(buffer: Buf, count: i32) {
 }
 
 fn free_undo(buffer: Buf) {
-    u_clearallandblockfree(buffer);
+    u_clearall(buffer);
 }
 
 /// Close the memline and delete the swap file.

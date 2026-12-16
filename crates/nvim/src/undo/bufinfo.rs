@@ -16,8 +16,8 @@ use std::io::{BufReader, BufWriter, Read, Seek, Write};
 use super::format::encode_be;
 use crate::os::libc::time_t;
 use crate::undo::error::Corruption;
-use crate::undo::node::UndoLink;
 use crate::winlayer::Buf;
+use ::undotree::Link;
 
 /// Which way the undo file is open.
 #[derive(Debug)]
@@ -86,9 +86,9 @@ impl BufInfo {
     /// Writes one link as the four big-endian bytes of the sequence number
     /// it already holds -- 0 for a link to nothing, which is what the reader
     /// takes it back as.
-    pub(crate) fn put_header_link(&mut self, link: UndoLink) {
-        debug_assert!(link.seq() >= 0, "an undo link is 0 or a sequence number");
-        self.write_bytes(u64::from(link.seq().cast_unsigned()), 4);
+    pub(crate) fn put_header_link(&mut self, link: Link) {
+        debug_assert!(link.number() >= 0, "an undo link is 0 or a sequence number");
+        self.write_bytes(u64::from(link.number().cast_unsigned()), 4);
     }
 
     /// Writes a timestamp as eight bytes. The one clock-dependent field in

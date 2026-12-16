@@ -9,30 +9,29 @@ use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::ListRef;
 use crate::os::libc::ptrdiff_t;
 use crate::types::{ExArg, LineNr, TypVal, VarNumber};
-use crate::undo::node::{UndoHeader, UndoLink};
 use std::ffi::CString;
 
 use super::file::u_get_undo_file_name;
-use super::store::Marks;
 use super::*;
 use crate::eval::typval::NumBuf;
 use crate::highlight_group::HLF_T;
 use crate::memory::ThinCString;
 use crate::message::msg_put_ascii;
 use crate::types::{LIST_LEN_MAY_KNOW, VAR_STRING};
+use crate::undo::node::UndoTree;
 use crate::winlayer::Buf;
 
-/// One `:undolist` row: the header's sequence number, how many changes deep
+/// One `:undolist` row: the change's number, how many changes deep
 /// in the tree it sits, when it was made, and — if it was ever written out —
 /// which file write it belongs to.
-fn undolist_row(uh: &UndoHeader, changes: c_int) -> CString {
-    let mut row = format!("{:>6} {:>7}  ", uh.seq, changes).into_bytes();
+fn undolist_row(change: &UndoChange, changes: c_int) -> CString {
+    let mut row = format!("{:>6} {:>7}  ", change.number(), changes).into_bytes();
     // What a 64-byte scratch buffer held.
-    row.extend_from_slice(&undo_time_text(uh.time, 64));
-    if uh.save_nr > 0 {
+    row.extend_from_slice(&undo_time_text(change.time, 64));
+    if change.save > 0 {
         // The "saved" column starts at 33, however long the time took.
         row.resize(row.len().max(33), b' ');
-        row.extend_from_slice(format!("  {:>3}", uh.save_nr).as_bytes());
+        row.extend_from_slice(format!("  {:>3}", change.save).as_bytes());
     }
     CString::new(row).expect("a row is digits, spaces and a time with no NUL")
 }
@@ -40,17 +39,14 @@ fn undolist_row(uh: &UndoHeader, changes: c_int) -> CString {
 /// `:undolist` — every leaf of the undo tree, oldest first.
 pub fn ex_undolist(_excmd: &mut ExArg) {
     let buf = Buf::current();
-    // A leaf is a header nothing branches off downwards, and the whole tree
-    // has to be walked to find them all.
-    let mut rows: Vec<CString> = Vec::new();
-    for visit in buf.tree_walk(buf.b_u_oldhead(), Marks::next()) {
-        if let Some(uh) = buf
-            .header(visit.link)
-            .filter(|uh| visit.first && uh.prev.is_none())
-        {
-            rows.push(undolist_row(&uh, visit.depth));
-        }
-    }
+    // A leaf is a change that nothing was made after.
+    let is_leaf = |change: &UndoChange| change.links().newer.is_none();
+    let mut rows: Vec<CString> = buf
+        .undo()
+        .iter()
+        .filter(|visit| is_leaf(visit.change))
+        .map(|visit| undolist_row(visit.change, visit.depth))
+        .collect();
 
     msg_ext_set_kind(c"list_cmd");
     if rows.is_empty() {
@@ -81,32 +77,31 @@ pub fn ex_undolist(_excmd: &mut ExArg) {
 /// Every dictionary gets its keys in one fixed order — `seq`, `time`, then
 /// `newhead`/`curhead`/`save`/`alt` where they apply — which is the order
 /// upstream adds them in.
-fn eval_tree(buffer: Buf, first: UndoLink) -> ListRef {
+fn eval_tree(undo: &UndoTree, first: Link) -> ListRef {
     let list = tv_list_alloc(LIST_LEN_MAY_KNOW as ptrdiff_t);
     let mut link = first;
-    while let Some((seq, time, save_nr, alt_next, prev)) = buffer
-        .header(link)
-        .map(|uh| (uh.seq, uh.time, uh.save_nr, uh.alt_next, uh.prev))
-    {
+    while let Some(change) = undo.change(link) {
         let dict = tv_dict_alloc();
-        let _ = dict.edit().add_number(b"seq", VarNumber::from(seq));
-        let _ = dict.edit().add_number(b"time", time);
-        if link == buffer.b_u_newhead() {
+        let number = VarNumber::from(change.number());
+        let _ = dict.edit().add_number(b"seq", number);
+        let _ = dict.edit().add_number(b"time", change.time);
+        if link == undo.newest() {
             let _ = dict.edit().add_number(b"newhead", 1);
         }
-        if link == buffer.b_u_curhead() {
+        if link == undo.current() {
             let _ = dict.edit().add_number(b"curhead", 1);
         }
-        if save_nr > 0 {
-            let _ = dict.edit().add_number(b"save", VarNumber::from(save_nr));
+        if change.save > 0 {
+            let save = VarNumber::from(change.save);
+            let _ = dict.edit().add_number(b"save", save);
         }
-        if alt_next.is_some() {
-            let _ = dict
-                .edit()
-                .add_list(b"alt", Some(eval_tree(buffer, alt_next)));
+        let links = change.links();
+        if links.next_branch.is_some() {
+            let alt = eval_tree(undo, links.next_branch);
+            let _ = dict.edit().add_list(b"alt", Some(alt));
         }
         list.edit().push_dict(Some(dict));
-        link = prev;
+        link = links.newer;
     }
     list
 }
@@ -133,39 +128,40 @@ pub fn f_undotree(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
         None => Buf::current_or_none(),
     };
     let Some(buf) = buf else { return };
-    let entries = eval_tree(buf, buf.b_u_oldhead());
+    let undo = buf.undo();
+    let entries = eval_tree(&undo, undo.oldest());
     let Some(mut dict) = result.dict_mut() else {
         return;
     };
-    let _ = dict.add_number(b"synced", VarNumber::from(buf.b_u_synced()));
-    let _ = dict.add_number(b"seq_last", VarNumber::from(buf.b_u_seq_last()));
-    let _ = dict.add_number(b"save_last", VarNumber::from(buf.b_u_save_nr_last()));
-    let _ = dict.add_number(b"seq_cur", VarNumber::from(buf.b_u_seq_cur()));
-    let _ = dict.add_number(b"time_cur", buf.b_u_time_cur());
-    let _ = dict.add_number(b"save_cur", VarNumber::from(buf.b_u_save_nr_cur()));
+    let _ = dict.add_number(b"synced", VarNumber::from(undo.is_closed()));
+    let _ = dict.add_number(b"seq_last", VarNumber::from(undo.last_number()));
+    let _ = dict.add_number(b"save_last", VarNumber::from(undo.last_save()));
+    let _ = dict.add_number(b"seq_cur", VarNumber::from(undo.number()));
+    let _ = dict.add_number(b"time_cur", undo.time());
+    let _ = dict.add_number(b"save_cur", VarNumber::from(undo.save()));
+    drop(undo);
     let _ = dict.add_list(b"entries", Some(entries));
 }
 
-/// The header a change to `buffer` would be recorded against, making one if
-/// the buffer has none yet. `None` when undo is off for the buffer.
+/// The change that goes with what happens to `buffer` now, making one if the
+/// buffer has none yet. `None` when undo is off for the buffer.
 ///
 /// `extmark` hangs its undo records off the answer, looked up through the
 /// buffer as it needs it.
-pub fn u_force_get_undo_header(buffer: Buf) -> Option<UndoLink> {
-    let current = |b: Buf| {
-        [b.b_u_curhead(), b.b_u_newhead()]
-            .into_iter()
-            .find(|&link| b.has_header(link))
+pub fn u_force_change(buffer: Buf) -> Option<Link> {
+    let nearest = |b: Buf| {
+        let undo = b.undo();
+        undo.change(undo.nearest()).map(UndoChange::link)
     };
-    if let Some(link) = current(buffer) {
+    if let Some(link) = nearest(buffer) {
         return Some(link);
     }
-    // Nothing to hang it on: force an undo header, even for an empty change.
+    // Nothing to hang it on: force a change, even if it has no lines.
     let _ = u_savecommon(buffer, LineNr::ZERO, LineNr::ONE, LineNr::ONE, true);
-    let link = current(buffer);
+    let link = nearest(buffer);
     assert!(
         link.is_some() || get_undolevel(buffer) <= 0,
-        "u_savecommon made no undo header while undo was enabled"
+        "u_savecommon made no change while undo was enabled"
     );
     link
 }

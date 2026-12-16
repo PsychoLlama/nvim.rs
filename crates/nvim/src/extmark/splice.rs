@@ -132,7 +132,7 @@ pub(crate) fn splice_impl(buffer: Buf, start: Extent, old: Extent, new: Extent, 
             col: end_col.get(),
         };
         // The marks it saves are gathered here and appended after: the walk
-        // runs with no undo header borrowed.
+        // runs with no undo change borrowed.
         let mut saved = Vec::new();
         buffer.splice_delete(lo, hi, header.map(|_| &mut saved), false, undo);
         if let Some(link) = header
@@ -206,7 +206,7 @@ pub(crate) fn splice_impl(buffer: Buf, start: Extent, old: Extent, new: Extent, 
     }
 }
 
-/// Fold this splice into the undo header's last entry, when both are
+/// Fold this splice into the undo change's last entry, when both are
 /// single-line edits that abut. Answers whether it merged.
 fn merge_into_last(
     list: &mut [ExtmarkUndoObject],
@@ -297,7 +297,7 @@ pub(crate) fn move_region(
     }
 }
 
-/// How a single-line splice folds into the undo header's last entry: an
+/// How a single-line splice folds into the undo change's last entry: an
 /// insert typed at, inside or just past the last insert grows it; a forward
 /// delete at its end and a backspace onto its start grow a delete; anything
 /// else, or a last entry that spans rows or is not a splice, is kept as an

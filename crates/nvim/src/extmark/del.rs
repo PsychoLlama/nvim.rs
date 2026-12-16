@@ -76,7 +76,7 @@ pub(crate) fn del(buffer: Buf, iter: &mut MarkCursor, mut key: MarkKey, restore:
 
     invalidate_decor_state(buffer);
 
-    // TODO(bfredl): delete it from the current undo header, opportunistically?
+    // TODO(bfredl): delete it from the current undo change, opportunistically?
 }
 
 /// Free every mark of namespace `ns_id` (or of every namespace, when it is 0)

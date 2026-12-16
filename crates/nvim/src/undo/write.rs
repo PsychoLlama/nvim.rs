@@ -10,7 +10,6 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 use super::file::*;
 use super::format::*;
-use super::store::Marks;
 use super::*;
 use crate::memory::XString;
 use crate::message_fmt::msg_cstr;
@@ -79,7 +78,7 @@ fn write_undo_file(
         }
         os_remove(file_name);
     }
-    if buffer.b_u_numhead() == 0 && buffer.read().b_u_line.is_none() {
+    if buffer.undo().is_empty() && buffer.undo().line.text.is_none() {
         if p_verbose() > 0 {
             verb_msg(gettext(c"Skipping undo file write, nothing to undo"));
         }
@@ -192,20 +191,13 @@ fn write_tree(bi: &mut BufInfo, buffer: Buf, hash: &[u8; UNDO_HASH_SIZE as usize
     if !serialize_header(bi, hash) {
         return false;
     }
-    // Every header exactly once, in whatever order the depth-first walk
-    // reaches them: the links are sequence numbers, so the reader does
-    // not care which order they arrive in. One stamp does for both of the
-    // walk's marks, because "reached" is the whole question here.
-    let tree = buffer.tree_walk(buffer.b_u_oldhead(), Marks::next_once());
-    for visit in tree {
-        if !visit.first {
-            continue;
-        }
-        if let Some(uh) = buffer.header(visit.link)
-            && !serialize_uhp(bi, &uh)
-        {
-            return false;
-        }
+    // In any order: the links are numbers.
+    if !buffer
+        .undo()
+        .iter()
+        .all(|visit| serialize_uhp(bi, visit.change))
+    {
+        return false;
     }
     let mut write_ok = bi.write_bytes(UF_HEADER_END_MAGIC as uintmax_t, 2);
     // 'fsync' asks for the bytes to be on the disk before we call the

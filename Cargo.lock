@@ -53,6 +53,7 @@ dependencies = [
  "nvim-termkey",
  "nvim-treesitter",
  "nvim-tui",
+ "nvim-undotree",
  "nvim-unicode",
  "nvim-uv",
  "nvim-vimlexpr",
@@ -362,6 +363,13 @@ dependencies = [
  "nvim-termkey",
  "nvim-unicode",
  "nvim-uv",
+]
+
+[[package]]
+name = "nvim-undotree"
+version = "0.0.0"
+dependencies = [
+ "nvim-pos",
 ]
 
 [[package]]

@@ -1,9 +1,9 @@
-//! Applying one header: the part of undo that actually changes text.
+//! Applying one change: the part of undo that actually changes text.
 //!
-//! A header holds a list of entries, and an entry is "lines `top+1`..`bot-1`
+//! A change holds a list of edits, and an edit is "lines `top+1`..`bot-1`
 //! of the buffer used to be these lines instead". Applying it swaps the two —
-//! the saved lines go into the buffer and the buffer's go into the entry — so
-//! the very same header applied again moves back, which is what makes undo
+//! the saved lines go into the buffer and the buffer's go into the edit — so
+//! the very same change applied again moves back, which is what makes undo
 //! and redo one function.
 
 #![forbid(unsafe_code)]
@@ -16,18 +16,18 @@ use crate::memline::{MlFlags, ml_append_flags, ml_replace_buf_owned};
 use crate::memory::XString;
 use crate::pos::MAXLNUM;
 use crate::types::{Buffer, ColNr, LineNr, Pos};
-use crate::undo::node::{UndoEntry, UndoLink, VisualInfo};
+use crate::undo::node::{UndoEdit, VisualInfo};
 use crate::winlayer::{Buf, Win};
 
 // ---------------------------------------------------------------------------
-// Applying one header
+// Applying one change
 
-/// Where the cursor should land once every entry in a header has been
+/// Where the cursor should land once every edit of a change has been
 /// applied.
 #[derive(Debug)]
 struct CursorPick {
     /// The earliest line an entry actually changed: `MAXLNUM` until one
-    /// does, and `-1` once the header's own saved cursor claimed the
+    /// does, and `-1` once the change's own saved cursor claimed the
     /// position, which no later entry may override.
     line: LineNr,
     /// The position itself.
@@ -38,8 +38,8 @@ impl CursorPick {
     /// Decides where the cursor should end up from what this entry is about
     /// to change. Nothing moves yet — the lines are not there.
     ///
-    /// `SAVED_CURSOR` is the header's own; `last` says the entry is the
-    /// last of the header's list, the one applied last.
+    /// `saved_cursor` is the change's own; `last` says the edit is the
+    /// one applied last.
     fn consider(
         &mut self,
         saved_cursor: Pos,
@@ -49,7 +49,7 @@ impl CursorPick {
         oldsize: i32,
         newsize: i32,
     ) {
-        // If the header's saved cursor falls inside this entry it wins: that
+        // If the change's saved cursor falls inside this entry it wins: that
         // is what puts the cursor back where it was after a "gwap".
         let saved_line = saved_cursor.lnum;
         // Line 0: no cursor was saved.
@@ -86,40 +86,34 @@ impl CursorPick {
     }
 }
 
-/// Applies the header at `b_u_curhead`: every entry's saved lines replace the
-/// buffer lines they cover, and those lines take their place in the entry, so
-/// that applying the same header again moves back.
+/// Applies the tree's current change: every edit's saved lines replace the
+/// buffer lines they cover, and those lines take their place in the edit, so
+/// that applying the same change again moves back.
 ///
-/// The entries are taken out of the header while they are applied and put
+/// The edits are taken out of the change while they are applied and put
 /// back afterwards: the memline calls in between reach buffer-update
-/// callbacks, and nothing of the store is borrowed across them. The header
+/// callbacks, and nothing of the tree is borrowed across them. The change
 /// is looked up by its link again at every step after.
 pub(crate) fn u_undoredo(undo: bool, do_buf_event: bool) {
     let buf = Buf::current();
-    let link = buf.b_u_curhead();
-    let Some(mut header) = buf.header_mut(link) else {
+    let mut undo_tree = buf.undo_mut();
+    let link = undo_tree.current();
+    let Some(change) = undo_tree.change_mut(link) else {
         return;
     };
-    let old_flags = header.flags;
-    let saved_cursor = header.cursor;
-    let mut entries = core::mem::take(&mut header.entries);
-    let getbot = header.getbot.take();
-    drop(header);
+    let old_flags = change.data.flags;
+    let saved_cursor = change.data.cursor;
+    let mut edits = core::mem::take(&mut change.edits);
+    drop(undo_tree);
 
     // Autocommands must not see the undo structures: they are inconsistent
     // until the end.
     block_autocmds();
 
-    let new_flags = (if buf.b_changed() != 0 { UH_CHANGED } else { 0 })
-        | (if buf.ml_flags().has(MlFlags::EMPTY) {
-            UH_EMPTYBUF
-        } else {
-            0
-        })
-        | (old_flags & UH_RELOAD);
+    let new_flags = buffer_flags(buf) | (old_flags & UH_RELOAD);
     setpcmark();
 
-    // The marks and visual area from before the move; they go into the header
+    // The marks and visual area from before the move; they go into the change
     // at the end, swapped with the ones it was carrying.
     drop_named_mark_extras(&mut buf.edit().b_namedm);
     let saved_marks = buf.read().b_namedm.each_ref().map(SavedMark::of);
@@ -134,39 +128,18 @@ pub(crate) fn u_undoredo(undo: bool, do_buf_event: bool) {
         line: MAXLNUM,
         pos: Win::current().w_cursor(),
     };
-    // Newest first, which is the end of the vector; the list comes back in
-    // the reverse of the order it is applied, which is the order the next
-    // move wants it in.
-    let count = entries.len();
-    for (applied, at) in (0..count).rev().enumerate() {
-        if !apply_entry(
-            buf,
-            saved_cursor,
-            &mut entries[at],
-            at == 0,
-            &mut pick,
-            do_buf_event,
-        ) {
-            // Upstream had relinked the entries it applied into a list of
-            // their own by now, and the header kept only the first of them
-            // -- or all of them, when the first one was the bad one.
-            if let Some(mut header) = buf.header_mut(link) {
-                if applied == 0 {
-                    header.entries = entries;
-                    header.getbot = getbot;
-                } else {
-                    header.getbot = getbot.filter(|&g| g == count - 1).map(|_| 0);
-                    header.entries = entries.drain(count - 1..).collect();
-                }
-            }
-            unblock_autocmds();
-            iemsg(gettext(c"E438: u_undo: line numbers wrong"));
-            changed(buf); // don't want UNCHANGED now
-            return;
+    let applied = edits.apply(|edit, last| {
+        apply_entry(buf, saved_cursor, edit, last, &mut pick, do_buf_event).then_some(())
+    });
+    if applied.is_none() {
+        if let Some(change) = buf.undo_mut().change_mut(link) {
+            change.edits = edits;
         }
+        unblock_autocmds();
+        iemsg(gettext(c"E438: u_undo: line numbers wrong"));
+        changed(buf); // don't want UNCHANGED now
+        return;
     }
-    entries.reverse();
-    let getbot = getbot.map(|g| count - 1 - g);
 
     // Keep the '[ and '] marks inside the buffer.
     let last_line = buf.line_count();
@@ -175,12 +148,13 @@ pub(crate) fn u_undoredo(undo: bool, do_buf_event: bool) {
     let value = buf.b_op_end().lnum.min(last_line);
     buf.edit().b_op_end.lnum = value;
 
-    // Undo replays the header's extmark moves backwards; redo replays them in
+    // Undo replays the change's extmark moves backwards; redo replays them in
     // the order they were recorded. The list is taken out for the replay,
     // which records nothing (`EXTMARK_NO_UNDO`), and put back after it.
     let marks = buf
-        .header_mut(link)
-        .map(|mut uh| core::mem::take(&mut uh.extmarks))
+        .undo_mut()
+        .change_mut(link)
+        .map(|change| core::mem::take(&mut change.data.extmarks))
         .unwrap_or_default();
     if undo {
         marks
@@ -193,10 +167,10 @@ pub(crate) fn u_undoredo(undo: bool, do_buf_event: bool) {
             .for_each(|mark| extmark_apply_undo(mark, false));
     }
     let reload = old_flags & UH_RELOAD != 0;
-    if let Some(mut header) = buf.header_mut(link) {
+    if let Some(change) = buf.undo_mut().change_mut(link) {
         let mut marks = marks;
-        marks.append(&mut header.extmarks);
-        header.extmarks = marks;
+        marks.append(&mut change.data.extmarks);
+        change.data.extmarks = marks;
     }
     if reload {
         // Upstream TODO(bfredl): crude. With 'undoreload' there is enough
@@ -204,15 +178,14 @@ pub(crate) fn u_undoredo(undo: bool, do_buf_event: bool) {
         buf_updates_unload(buf, true);
     }
 
-    // The cursor goes where the entries decided; check the line exists.
+    // The cursor goes where the edits decided; check the line exists.
     let win = Win::current();
     win.set_w_cursor(pick.pos);
     check_cursor_lnum(win);
 
-    if let Some(mut header) = buf.header_mut(link) {
-        header.entries = entries;
-        header.getbot = getbot;
-        header.flags = new_flags;
+    if let Some(change) = buf.undo_mut().change_mut(link) {
+        change.edits = edits;
+        change.data.flags = new_flags;
     }
     if old_flags & UH_EMPTYBUF != 0 && buf_is_empty(buf) {
         buf.set_ml_flags(buf.ml_flags() | MlFlags::EMPTY);
@@ -229,46 +202,26 @@ pub(crate) fn u_undoredo(undo: bool, do_buf_event: bool) {
     }
 
     swap_marks(buf, link, &saved_marks, saved_visual);
-    if let Some(uh) = buf
-        .header(link)
-        .map(|uh| (uh.cursor, uh.cursor_vcol, uh.cursor_after))
-    {
-        place_cursor(buf, win, undo, uh);
+    let saved = buf.undo().change(link).map(|change| {
+        let state = &change.data;
+        (state.cursor, state.cursor_vcol, state.cursor_after)
+    });
+    if let Some(saved) = saved {
+        place_cursor(buf, win, undo, saved);
     }
-
-    // Where "g-" and ":earlier 10s" resume from. After an undo we are below
-    // the change just undone, but it is recorded as just *above* it so that
-    // ":earlier 1s" works.
-    let Some((seq, next, save_nr, time)) = buf
-        .header(link)
-        .map(|uh| (uh.seq, uh.next, uh.save_nr, uh.time))
-    else {
-        unblock_autocmds();
-        return;
-    };
-    let value = if undo {
-        buf.header(next).map_or(0, |uh| uh.seq)
-    } else {
-        seq
-    };
-    buf.edit().b_u_seq_cur = value;
-    // Where ":earlier 1f" and ":later 1f" resume from.
-    if save_nr != 0 {
-        buf.set_b_u_save_nr_cur(if undo { save_nr - 1 } else { save_nr });
-    }
-    // Several changes can share a timestamp; the one that moved wins.
-    buf.set_b_u_time_cur(time);
+    // Where "g-" and ":earlier" resume from.
+    buf.undo_mut().set_moved(link, undo);
     unblock_autocmds();
 }
 
-/// Swaps one entry's saved lines with the buffer lines it covers.
+/// Swaps one edit's saved lines with the buffer lines it covers.
 ///
-/// Answers `false` — having changed nothing — when the entry's line numbers
-/// do not fit the buffer. The entry is the caller's own, out of its header.
+/// Answers `false` — having changed nothing — when the edit's line numbers
+/// do not fit the buffer.
 fn apply_entry(
     buffer: Buf,
     saved_cursor: Pos,
-    entry: &mut UndoEntry,
+    entry: &mut UndoEdit,
     last: bool,
     pick: &mut CursorPick,
     do_buf_event: bool,
@@ -358,46 +311,43 @@ fn apply_entry(
     true
 }
 
-/// Gives the buffer the named marks (and Visual area) the header was
-/// carrying, and the header the ones the buffer had, so that it can put them
+/// Gives the buffer the named marks (and Visual area) the change was
+/// carrying, and the change the ones the buffer had, so that it can put them
 /// back on the next move.
 fn swap_marks(
     buffer: Buf,
-    link: UndoLink,
+    link: Link,
     saved: &[SavedMark; NMARKS as usize],
     saved_visual: VisualInfo,
 ) {
     let mut edit = buffer.edit();
     let b: &mut Buffer = &mut edit;
-    let Some(header) = b
-        .b_u_store
-        .as_deref_mut()
-        .and_then(|store| store.get_mut(link))
-    else {
+    let Some(change) = b.b_undo.change_mut(link) else {
         return;
     };
+    let state = &mut change.data;
     for (i, saved) in saved.iter().enumerate() {
-        if header.named_marks[i].mark.lnum != LineNr::ZERO {
+        if state.named_marks[i].mark.lnum != LineNr::ZERO {
             // The buffer's mark is replaced, and its payload goes with it.
-            b.b_namedm[i] = header.named_marks[i].to_mark();
+            b.b_namedm[i] = state.named_marks[i].to_mark();
         }
         if saved.mark.lnum != LineNr::ZERO {
-            header.named_marks[i] = *saved;
+            state.named_marks[i] = *saved;
         } else {
             // Only the line number is cleared, as the C clears it: the rest
             // of the mark is left as it was.
-            header.named_marks[i].mark.lnum = LineNr::ZERO;
+            state.named_marks[i].mark.lnum = LineNr::ZERO;
         }
     }
-    if header.visual.vi_start.lnum != LineNr::ZERO {
-        b.b_visual = header.visual;
-        header.visual = saved_visual;
+    if state.visual.vi_start.lnum != LineNr::ZERO {
+        b.b_visual = state.visual;
+        state.visual = saved_visual;
     }
     drop(edit);
 }
 
-/// Puts the cursor where the header says it was, or on the first line the
-/// move actually changed. `saved` is the header's cursor before the change,
+/// Puts the cursor where the change says it was, or on the first line the
+/// move actually changed. `saved` is its cursor before the change,
 /// its virtual column, and its cursor after the change.
 fn place_cursor(buffer: Buf, win: Win, undo: bool, saved: (Pos, ColNr, Pos)) {
     let (cursor, cursor_vcol, cursor_after) = saved;

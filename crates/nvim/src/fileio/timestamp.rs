@@ -645,7 +645,7 @@ pub fn buf_reload(buffer: Buf, orig_mode: c_int, reload_options: bool) {
             // the undo info.
             unchanged(buffer, true, true);
             if !flags.has(ReadFlags::KEEP_UNDO) {
-                u_clearallandblockfree(buffer);
+                u_clearall(buffer);
             } else {
                 // Mark all undo states as changed.
                 u_unchanged(Buf::current());

@@ -112,13 +112,15 @@ pub fn nvim__buf_stats(buf: BufferHandle) -> Result<ApiDict, Error> {
     rv.insert(c"virt_blocks", d_virt_blocks);
     let d_conceal_providers = Object::integer(Integer::from(b.read().b_conceal_providers));
     rv.insert(c"conceal_providers", d_conceal_providers);
-    let tip = buffer;
-    if let Some(uhp) = tip
-        .header(tip.b_u_curhead())
-        .or_else(|| tip.header(tip.b_u_newhead()))
-    {
-        let d_uhp_extmark_size = Object::integer(len_as_integer(uhp.extmarks.len()));
-        rv.insert(c"uhp_extmark_size", d_uhp_extmark_size);
+    let undo = buffer.undo();
+    let nearest = undo.change(undo.nearest());
+    let extmarks = nearest.map(|change| change.data.extmarks.len());
+    drop(undo);
+    if let Some(extmarks) = extmarks {
+        rv.insert(
+            c"uhp_extmark_size",
+            Object::integer(len_as_integer(extmarks)),
+        );
     }
     Ok(rv.into())
 }

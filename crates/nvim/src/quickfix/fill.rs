@@ -294,7 +294,7 @@ fn clear_qf_buffer() -> Result<(), Failed> {
         }
         false
     });
-    u_clearallandblockfree(Buf::current());
+    u_clearall(Buf::current());
     Ok(())
 }
 

@@ -59,7 +59,8 @@ use crate::search::{BACKWARD, FORWARD};
 use crate::types::{ColNr, ExArg, LineNr, Pos};
 use crate::ui::{ui_busy_start, ui_busy_stop, ui_flush};
 
-use crate::undo::{u_clearline, u_redo, u_undo};
+use crate::undo::{u_clearline, u_redo, u_undo, undo_time};
+use ::undotree::Goal;
 
 use crate::register::RegName;
 use crate::winlayer::{Buf, Win, windows};
@@ -395,33 +396,31 @@ pub(crate) fn ex_undo(excmd: &mut ExArg) {
     }
     let step = excmd.number2;
     if !excmd.forceit {
-        undo_time(step, false, false, true);
+        undo_time(Goal::Number(step));
         return;
     }
 
-    if step >= Buf::current().b_u_seq_cur() {
+    let buf = Buf::current();
+    let undo = buf.undo();
+    if step >= undo.number() {
+        drop(undo);
         emsg(gettext(E_UNDOBANG_CANNOT_REDO_OR_MOVE_BRANCH));
         return;
     }
     // Count how many states back `step` is along this branch.
-    let start = if Buf::current().b_u_curhead().is_none() {
-        Buf::current().b_u_newhead()
-    } else {
-        Buf::current().b_u_curhead()
-    };
     let mut count = 0;
-    let mut reached = None;
-    for link in Buf::current().header_chain(start, |uh| uh.next) {
-        if link.seq() <= step {
-            reached = Some(link.seq());
+    let mut reached = 0;
+    for change in undo.back_from(undo.nearest()) {
+        if change.number() <= step {
+            reached = change.number();
             break;
         }
         count += 1;
     }
+    drop(undo);
     // Running past it, or off the end, means `step` is on another
-    // branch. Sequence 0 is the state before any change and is always
-    // reachable.
-    if step != 0 && reached.is_none_or(|seq| seq < step) {
+    // branch. 0 is the state before any change and is always reachable.
+    if reached < step {
         emsg(gettext(E_UNDOBANG_CANNOT_REDO_OR_MOVE_BRANCH));
         return;
     }
@@ -437,8 +436,7 @@ pub(crate) fn ex_redo(_excmd: &mut ExArg) {
 /// `h`, `d`) or of file writes (`f`).
 pub(crate) fn ex_later(excmd: &mut ExArg) {
     let mut count = 0;
-    let mut sec = false;
-    let mut file = false;
+    let mut unit: fn(c_int) -> Goal = Goal::Changes;
     let mut at = excmd.line.arg;
     if excmd.line.byte_at(at) == 0 {
         count = 1;
@@ -449,7 +447,7 @@ pub(crate) fn ex_later(excmd: &mut ExArg) {
         match excmd.line.byte_at(at) {
             b's' => {
                 at += 1;
-                sec = true;
+                unit = Goal::Seconds;
             }
             // The three multiplications are `int` arithmetic on a
             // number the user typed, and the C wraps: `:later
@@ -457,22 +455,22 @@ pub(crate) fn ex_later(excmd: &mut ExArg) {
             // `undo_time` clamps whatever comes out.
             b'm' => {
                 at += 1;
-                sec = true;
+                unit = Goal::Seconds;
                 count = count.wrapping_mul(60);
             }
             b'h' => {
                 at += 1;
-                sec = true;
+                unit = Goal::Seconds;
                 count = count.wrapping_mul(60 * 60);
             }
             b'd' => {
                 at += 1;
-                sec = true;
+                unit = Goal::Seconds;
                 count = count.wrapping_mul(24 * 60 * 60);
             }
             b'f' => {
                 at += 1;
-                file = true;
+                unit = Goal::Saves;
             }
             _ => {}
         }
@@ -483,16 +481,8 @@ pub(crate) fn ex_later(excmd: &mut ExArg) {
         semsg!("E475: Invalid argument: {arg}");
         return;
     }
-    undo_time(
-        if excmd.cmdidx == CmdIdx::earlier {
-            count.wrapping_neg()
-        } else {
-            count
-        },
-        sec,
-        file,
-        false,
-    );
+    let is_back = excmd.cmdidx == CmdIdx::earlier;
+    undo_time(unit(if is_back { count.wrapping_neg() } else { count }));
 }
 
 /// `:mark` and `:k`.
@@ -595,9 +585,4 @@ fn u_undo_and_forget(count: c_int, do_buf_event: bool) -> bool {
 /// `ui_cursor_shape()` as checked code.
 pub(super) fn ui_cursor_shape() {
     crate::ui::ui_cursor_shape()
-}
-
-/// `undo_time()` as checked code.
-fn undo_time(step: c_int, sec: bool, file: bool, absolute: bool) {
-    crate::undo::undo_time(step, sec, file, absolute)
 }

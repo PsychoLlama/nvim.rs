@@ -469,8 +469,8 @@ pub(crate) fn alloc_unregistered_buffer() -> SlotBox<Buffer> {
         // are the user-command list, the keymap, the remembered window
         // positions, the `'complete'` function callbacks, the buffer's syntax
         // block (`SynBlock::new`), what the memline owns, the two extmark
-        // tables, the ShaDa extra data (a vector inside an `Option`), the `U`
-        // line, the two 'vartabstop' arrays, the string options and the file
+        // tables, the ShaDa extra data (a vector inside an `Option`), the undo
+        // tree, the two 'vartabstop' arrays, the string options and the file
         // name. The unit case `buffer::a_fresh_buffer_holds_valid_owners`
         // reads each of them back.
         // SAFETY: all are inside the place just zeroed, nothing has read or
@@ -488,7 +488,7 @@ pub(crate) fn alloc_unregistered_buffer() -> SlotBox<Buffer> {
         unsafe { (&raw mut (*at).b_marktree).write(MarkTree::EMPTY) };
         unsafe { (&raw mut (*at).b_extmark_ns).write(id_map()) };
         unsafe { (&raw mut (*at).additional_data).write(None) };
-        unsafe { (&raw mut (*at).b_u_line).write(None) };
+        unsafe { (&raw mut (*at).b_undo).write(crate::undo::node::UndoTree::default()) };
         // The 'vartabstop' arrays: a boxed slice's `None` is a null data
         // pointer, but only a `Sized` box's niche is promised.
         unsafe { (&raw mut (*at).b_p_vts_array).write(None) };
@@ -581,7 +581,7 @@ mod tests {
         assert!(!buffer.is_null() && buffer.try_id().is_none());
         assert!(buffer.read().b_ucmds.is_empty() && buffer.read().b_wininfo.is_empty());
         assert!(buffer.read().b_kmap_ga.is_empty() && buffer.read().b_p_cpt_cb.is_empty());
-        assert!(buffer.read().b_u_line.is_none() && buffer.read().additional_data.is_none());
+        assert!(buffer.undo().is_empty() && buffer.read().additional_data.is_none());
         assert!(buffer.read().b_p_vts_array.is_none() && buffer.read().b_p_vsts_array.is_none());
         drop(owned);
     }

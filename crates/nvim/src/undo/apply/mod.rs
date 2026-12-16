@@ -3,18 +3,14 @@
 //!
 //! Three layers, and only the middle one touches text:
 //!
-//! - [`u_undo`], [`u_redo`] and [`undo_time`] choose *which* header to move
-//!   to — one step along the current branch here, or, in [`time`], the header
-//!   nearest a target sequence number, timestamp or file write anywhere in
-//!   the tree;
-//! - [`u_undoredo`] ([`entry`]) applies one header, swapping every entry's
+//! - [`u_undo`], [`u_redo`] and [`undo_time`] have the tree choose *which*
+//!   change to go over, one step along the branch or on the way to any state;
+//! - [`u_undoredo`] ([`entry`]) applies one change, swapping every edit's
 //!   saved lines with the buffer lines they cover so that applying the same
-//!   header again moves back;
+//!   change again moves back;
 //! - [`u_undo_end`] reports what happened.
 //!
-//! Every header is named by an [`UndoLink`] and reached through the buffer's
-//! store ([`Buf::header`](crate::winlayer::Buf::header)), looked up afresh
-//! at each step.
+//! The tree is looked up afresh at each step ([`Buf::undo`]).
 
 #![forbid(unsafe_code)]
 
@@ -33,8 +29,6 @@ use crate::option::defs::ShmFlag;
 use crate::option::{cpo_has, shortmess};
 use crate::os::libc::int64_t;
 use crate::smsg_keep;
-use crate::undo::node::UndoLink;
-use crate::undo::u_entry_resized;
 use crate::winlayer::{Buf, windows};
 use core::ffi::CStr;
 
@@ -73,95 +67,41 @@ pub fn u_undo_and_forget(count: c_int, do_buf_event: bool) -> bool {
     UNDO_UNDOES.set(true);
     u_doit(count, true, do_buf_event);
 
-    let buf = Buf::current();
-    let forgotten = buf.b_u_curhead();
-    if !buf.has_header(forgotten) {
-        return false; // nothing was undone
+    let mut undo = Buf::current().undo_mut();
+    let forgotten = undo.current();
+    let was_undone = undo.change(forgotten).is_some();
+    if was_undone {
+        undo.forget(forgotten); // The undone branch.
     }
-
-    u_forget_header(buf, forgotten); // The undone branch.
-    true
+    was_undone
 }
 
-/// Forget header `link` and its branch (the changes above it). The
-/// alternate branch it displaced takes its place as the redo branch; without
-/// one the tree is at a leaf, with nothing to redo.
-fn u_forget_header(buffer: Buf, link: UndoLink) {
-    let Some((parent, alt, alt_prev, seq)) = buffer
-        .header(link)
-        .map(|uh| (uh.next, uh.alt_next, uh.alt_prev, uh.seq))
-    else {
-        return;
-    };
-    if let Some(mut uh) = buffer.header_mut(alt) {
-        uh.alt_prev = alt_prev;
-    }
-    if let Some(mut uh) = buffer.header_mut(alt_prev) {
-        uh.alt_next = alt;
-    }
-    if let Some(mut uh) = buffer.header_mut(parent) {
-        uh.prev = alt;
-    }
-    if buffer.b_u_oldhead() == link {
-        buffer.set_b_u_oldhead(alt);
-    }
-    // Detached: freeing the branch must not touch the alternate one.
-    if let Some(mut uh) = buffer.header_mut(link) {
-        uh.alt_next = UndoLink::NONE;
-        uh.alt_prev = UndoLink::NONE;
-    }
-    // At the parent, with the alternate branch to redo.
-    buffer.set_b_u_newhead(parent);
-    buffer.set_b_u_curhead(alt);
-    buffer.set_b_u_seq_cur(buffer.header(parent).map_or(0, |uh| uh.seq));
-    if buffer.b_u_seq_last() == seq {
-        buffer.set_b_u_seq_last(buffer.b_u_seq_last() - 1);
-    }
-    buffer.set_b_u_synced(true);
-    buffer.free_undo_branch(link, None);
-}
-
-/// Prune the newest undo entry when it changed nothing (a `u_save` not
-/// followed by an edit), and the newest header with it when no entry is
-/// left, restoring the redo branch it displaced. Undoing the entry would
-/// only have put identical lines back.
+/// Drop the newest edit when it changed nothing (a `u_save` not followed by an
+/// edit), and the newest change with it when that was all. Undoing the edit
+/// would only have put identical lines back.
 pub(crate) fn u_forget_unchanged(buffer: Buf) {
-    let link = buffer.b_u_newhead();
-    if buffer.has_header(buffer.b_u_curhead()) {
+    let line_count = buffer.line_count();
+    let undo = buffer.undo();
+    if undo.change(undo.current()).is_some() {
         return; // Not at a leaf.
     }
-    let line_count = buffer.line_count();
-    let Some((top, lines)) = buffer.header(link).and_then(|uh| {
-        let at = uh.entries.len().checked_sub(1)?;
-        // Lines were added or deleted: the entry has changes.
-        if u_entry_resized(&uh, at, line_count) {
-            return None;
-        }
-        let entry = &uh.entries[at];
-        Some((entry.top, entry.lines.clone()))
+    let newest = undo.change(undo.newest());
+    let Some((top, lines)) = newest.and_then(|change| {
+        let edit = change.edits.last()?;
+        // Lines were added or deleted: the edit has changes.
+        (!change.is_resized(line_count)).then(|| (edit.top, edit.lines.clone()))
     }) else {
         return;
     };
+    drop(undo);
     let mut buffer_lines = buffer.lines();
     for (i, saved) in lines.iter().enumerate() {
-        let lnum = top + 1 + i32::try_from(i).expect("an entry's size fits a line number");
+        let lnum = top + 1 + i32::try_from(i).expect("an edit's size fits a line number");
         if **saved != *buffer_lines.line(lnum) {
             return; // The lines differ from the buffer: it has changes.
         }
     }
-    let Some(mut uh) = buffer.header_mut(link) else {
-        return;
-    };
-    let at = uh.entries.len() - 1;
-    uh.entries.pop();
-    if uh.getbot == Some(at) {
-        uh.getbot = None;
-    }
-    let empty = uh.entries.is_empty();
-    drop(uh);
-    if empty {
-        u_forget_header(buffer, link); // A state with no changes.
-    }
+    buffer.undo_mut().drop_last_edit();
 }
 
 /// Syncs a pending change before undoing it, and answers the count to use:
@@ -169,7 +109,7 @@ pub(crate) fn u_forget_unchanged(buffer: Buf) {
 /// one change however the command was counted. Twice in one macro and the
 /// result stops being vi-compatible either way.
 fn count_after_sync(count: c_int) -> c_int {
-    if Buf::current().b_u_synced() {
+    if Buf::current().undo().is_closed() {
         return count;
     }
     u_sync(true);
@@ -195,51 +135,31 @@ pub(crate) fn u_doit(startcount: c_int, quiet: bool, do_buf_event: bool) {
     while count != 0 {
         count -= 1;
         // The change warning goes first so that FileChangedRO fires before
-        // anything else: it may reload the file, and that moves
-        // `b_u_curhead` and more.
+        // anything else: it may reload the file, and that changes the tree.
         change_warning(Buf::current(), 0);
         let buf = Buf::current();
-        if UNDO_UNDOES.get() {
-            if buf.b_u_curhead().is_none() {
-                let value = buf.b_u_newhead();
-                buf.edit().b_u_curhead = value; // the first undo
-            } else if get_undolevel(buf) > 0 {
-                // Multi-level undo: on to the next one.
-                buf.set_b_u_curhead(buf.header_link(buf.b_u_curhead(), |uh| uh.next));
-            }
-            if buf.b_u_numhead() == 0 || buf.b_u_curhead().is_none() {
-                // Nothing to undo: park `b_u_curhead` at the end.
-                buf.set_b_u_curhead(buf.b_u_oldhead());
-                beep_flush();
-                if first {
-                    if !shortmess(ShmFlag::UNDO) {
-                        msg(gettext(c"Already at oldest change"), 0);
-                    }
-                    return;
-                }
-                break;
-            }
-            u_undoredo(true, do_buf_event);
+        let is_undo = UNDO_UNDOES.get();
+        let level = get_undolevel(buf);
+        let is_step = if is_undo {
+            buf.undo_mut().step_back(level > 0)
         } else {
-            if buf.b_u_curhead().is_none() || get_undolevel(buf) <= 0 {
-                beep_flush();
-                if first {
-                    if !shortmess(ShmFlag::UNDO) {
-                        msg(gettext(c"Already at newest change"), 0);
-                    }
-                    return;
-                }
-                break;
+            level > 0 && buf.undo().step_forward()
+        };
+        if !is_step {
+            beep_flush();
+            if first {
+                let error = if is_undo {
+                    UndoError::AtOldest
+                } else {
+                    UndoError::AtNewest
+                };
+                return error.report();
             }
-            u_undoredo(false, do_buf_event);
-            // Advance for the next redo, and mark the end of the redoable
-            // changes with `b_u_newhead`.
-            if let Some(prev) = buf.header(buf.b_u_curhead()).map(|uh| uh.prev) {
-                if prev.is_none() {
-                    buf.set_b_u_newhead(buf.b_u_curhead());
-                }
-                buf.set_b_u_curhead(prev);
-            }
+            break;
+        }
+        u_undoredo(is_undo, do_buf_event);
+        if !is_undo {
+            buf.undo_mut().set_redone();
         }
         first = false;
     }
@@ -282,21 +202,23 @@ pub(crate) fn u_undo_end(did_undo: bool, absolute: bool, quiet: bool) {
     let (count, what) = undo_report(U_OLDCOUNT.get(), U_NEWCOUNT.get());
     U_OLDCOUNT.set(count);
 
-    // Which header's timestamp and sequence number to name. For ":undo N" an
-    // "after #N" message reads better than a "before" one.
-    let current = buf.b_u_curhead();
-    let above = buf.header_link(current, |uh| uh.next);
-    let (target, did_undo) = if !buf.has_header(current) {
-        (buf.b_u_newhead(), did_undo)
+    // Which change's time and number to name. For ":undo N" an "after #N" message
+    // reads better than a "before" one.
+    let undo = buf.undo();
+    let current = undo.change(undo.current());
+    let above = undo.change(undo.above());
+    let (target, did_undo) = if current.is_none() {
+        (above, did_undo)
     } else if absolute && above.is_some() {
         (above, false)
     } else if did_undo {
         (current, true)
     } else {
-        (above, did_undo)
+        (above, false)
     };
-    let target = buf.header(target).map(|uh| (uh.seq, uh.time));
-    // Already the empty string when there is no header to date.
+    let target = target.map(|change| (change.number(), change.time));
+    drop(undo);
+    // Already the empty string when there is no change to date.
     let when = target.map_or_else(XString::new, |(_, time)| undo_time_text(time, 80));
 
     // What is concealed may have changed, so every window on this buffer with

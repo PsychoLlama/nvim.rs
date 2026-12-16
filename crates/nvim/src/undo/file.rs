@@ -18,7 +18,8 @@ use crate::os::libc::{size_t, uintmax_t};
 use crate::path::MAXPATHL;
 use crate::path::is_path_separator;
 use crate::types::{ColNr, Handle, LineNr, Pos, Timestamp};
-use crate::undo::node::{UndoEntry, UndoHeader, UndoLink, VisualInfo};
+use crate::undo::node::{UndoChange, UndoEdit, UndoState, VisualInfo};
+use ::undotree::{Edits, Links};
 use core::ffi::CStr;
 
 use super::format::*;
@@ -169,50 +170,50 @@ pub(crate) fn serialize_header(bi: &mut BufInfo, hash: &[u8; UNDO_HASH_SIZE as u
     }
     bi.write_int(buf.line_count().get(), 4);
 
-    let held = buf.read();
-    let line: &[u8] = held.b_u_line.as_deref().unwrap_or_default();
+    let undo = buf.undo();
+    let line: &[u8] = undo.line.text.as_deref().unwrap_or_default();
     bi.write_len(line.len());
     if !line.is_empty() && !bi.write(line) {
         return false;
     }
-    drop(held);
-    bi.write_int(buf.b_u_line_lnum().get(), 4);
-    bi.write_int(buf.b_u_line_colnr().get(), 4);
+    bi.write_int(undo.line.lnum.get(), 4);
+    bi.write_int(undo.line.col.get(), 4);
 
-    bi.put_header_link(buf.b_u_oldhead());
-    bi.put_header_link(buf.b_u_newhead());
-    bi.put_header_link(buf.b_u_curhead());
-    bi.write_int(buf.b_u_numhead(), 4);
-    bi.write_int(buf.b_u_seq_last(), 4);
-    bi.write_int(buf.b_u_seq_cur(), 4);
-    bi.put_time(buf.b_u_time_cur());
-    bi.put_optional_field(UF_LAST_SAVE_NR, buf.b_u_save_nr_last());
+    bi.put_header_link(undo.oldest());
+    bi.put_header_link(undo.newest());
+    bi.put_header_link(undo.current());
+    bi.write_len(undo.len());
+    bi.write_int(undo.last_number(), 4);
+    bi.write_int(undo.number(), 4);
+    bi.put_time(undo.time());
+    bi.put_optional_field(UF_LAST_SAVE_NR, undo.last_save());
     true
 }
 
 /// Writes one undo header and everything hanging off it: its four links, its
 /// cursor and marks, its entries (newest first, as upstream's list ran), and
 /// its extmark records.
-pub(crate) fn serialize_uhp(bi: &mut BufInfo, uh: &UndoHeader) -> bool {
+pub(crate) fn serialize_uhp(bi: &mut BufInfo, change: &UndoChange) -> bool {
     if !bi.write_bytes(UF_HEADER_MAGIC as uintmax_t, 2) {
         return false;
     }
-    bi.put_header_link(uh.next);
-    bi.put_header_link(uh.prev);
-    bi.put_header_link(uh.alt_next);
-    bi.put_header_link(uh.alt_prev);
-    bi.write_int(uh.seq, 4);
-    serialize_pos(bi, uh.cursor);
-    bi.write_int(uh.cursor_vcol.get(), 4);
-    bi.write_int(uh.flags, 2);
-    for mark in &uh.named_marks {
+    let (links, state) = (change.links(), &change.data);
+    bi.put_header_link(links.older);
+    bi.put_header_link(links.newer);
+    bi.put_header_link(links.next_branch);
+    bi.put_header_link(links.previous_branch);
+    bi.write_int(change.number(), 4);
+    serialize_pos(bi, state.cursor);
+    bi.write_int(state.cursor_vcol.get(), 4);
+    bi.write_int(state.flags, 2);
+    for mark in &state.named_marks {
         serialize_pos(bi, mark.mark);
     }
-    serialize_visualinfo(bi, &uh.visual);
-    bi.put_time(uh.time);
-    bi.put_optional_field(UHP_SAVE_NR, uh.save_nr);
+    serialize_visualinfo(bi, &state.visual);
+    bi.put_time(change.time);
+    bi.put_optional_field(UHP_SAVE_NR, change.save);
 
-    for entry in uh.entries_newest_first() {
+    for entry in change.edits.newest_first() {
         bi.write_bytes(UF_ENTRY_MAGIC as uintmax_t, 2);
         if !serialize_uep(bi, entry) {
             return false;
@@ -220,7 +221,7 @@ pub(crate) fn serialize_uhp(bi: &mut BufInfo, uh: &UndoHeader) -> bool {
     }
     bi.write_bytes(UF_ENTRY_END_MAGIC as uintmax_t, 2);
 
-    for extup in &uh.extmarks {
+    for extup in &state.extmarks {
         if !serialize_extmark(bi, extup) {
             return false;
         }
@@ -238,29 +239,31 @@ pub(crate) fn serialize_uhp(bi: &mut BufInfo, uh: &UndoHeader) -> bool {
 /// or less is not one a buffer ever hands out.
 ///
 /// `bi` is positioned just after the header magic.
-pub(crate) fn unserialize_uhp(bi: &mut BufInfo) -> Result<UndoHeader, UndoFileError> {
-    let mut uh = UndoHeader {
-        next: UndoLink::to_seq(bi.read_4c()),
-        prev: UndoLink::to_seq(bi.read_4c()),
-        alt_next: UndoLink::to_seq(bi.read_4c()),
-        alt_prev: UndoLink::to_seq(bi.read_4c()),
-        seq: bi.read_4c(),
-        ..Default::default()
+pub(crate) fn unserialize_uhp(bi: &mut BufInfo) -> Result<UndoChange, UndoFileError> {
+    let links = Links {
+        older: Link::new(bi.read_4c()),
+        newer: Link::new(bi.read_4c()),
+        next_branch: Link::new(bi.read_4c()),
+        previous_branch: Link::new(bi.read_4c()),
     };
-    if !is_counter(uh.seq) || uh.seq == 0 {
+    let number = bi.read_4c();
+    if !is_counter(number) || number == 0 {
         return Err(UndoFileError::Corrupt(Corruption::UhSeq));
     }
-    uh.cursor = unserialize_pos(bi);
-    uh.cursor_vcol = ColNr::new(bi.read_4c());
-    uh.flags = bi.read_2c();
+    let mut state = UndoState {
+        cursor: unserialize_pos(bi),
+        cursor_vcol: ColNr::new(bi.read_4c()),
+        flags: bi.read_2c(),
+        ..Default::default()
+    };
     let now: Timestamp = os_time();
-    for mark in &mut uh.named_marks {
+    for mark in &mut state.named_marks {
         mark.mark = unserialize_pos(bi);
         mark.timestamp = now;
         mark.fnum = Handle::NONE;
     }
-    uh.visual = unserialize_visualinfo(bi);
-    uh.time = bi.read_time();
+    state.visual = unserialize_visualinfo(bi);
+    let mut change = UndoChange::new(number, links, bi.read_time(), state);
     // Unlike the file header's, a truncated trailer here is corruption:
     // the entry records that must follow it are gone.
     let fields = optional_fields(bi).ok_or(UndoFileError::Corrupt(Corruption::Truncated))?;
@@ -269,12 +272,13 @@ pub(crate) fn unserialize_uhp(bi: &mut BufInfo) -> Result<UndoHeader, UndoFileEr
             if !is_counter(value) {
                 return Err(UndoFileError::Corrupt(Corruption::Counter));
             }
-            uh.save_nr = value;
+            change.save = value;
         }
     }
-    unserialize_entries(bi, &mut uh)?;
-    unserialize_extmarks(bi, &mut uh)?;
-    Ok(uh)
+    let edits = unserialize_run(bi, unserialize_uep)?;
+    change.edits = Edits::from_newest_first(edits);
+    change.data.extmarks = unserialize_run(bi, unserialize_extmark)?;
+    Ok(change)
 }
 
 /// Whether `n` is a value one of the buffer's undo counters (a sequence
@@ -316,37 +320,18 @@ pub(crate) fn optional_fields(bi: &mut BufInfo) -> Option<Vec<(c_int, c_int)>> {
     }
 }
 
-/// Reads the run of entry records into `uh`, up to the end marker; the
-/// caller drops the header either way it fails.
-fn unserialize_entries(bi: &mut BufInfo, uh: &mut UndoHeader) -> Result<(), UndoFileError> {
+/// Reads a run of records with `read`, up to the end marker.
+fn unserialize_run<T>(
+    bi: &mut BufInfo,
+    read: impl Fn(&mut BufInfo) -> Result<T, UndoFileError>,
+) -> Result<Vec<T>, UndoFileError> {
+    let mut records = Vec::new();
     loop {
-        let c = bi.read_2c();
-        if c != UF_ENTRY_MAGIC {
-            if c == UF_ENTRY_END_MAGIC {
-                // The file lists them newest first; the header keeps the
-                // newest last.
-                uh.entries.reverse();
-                return Ok(());
-            }
-            return Err(UndoFileError::Corrupt(Corruption::EntryEnd));
+        match bi.read_2c() {
+            UF_ENTRY_MAGIC => records.push(read(bi)?),
+            UF_ENTRY_END_MAGIC => return Ok(records),
+            _ => return Err(UndoFileError::Corrupt(Corruption::EntryEnd)),
         }
-        uh.entries.push(unserialize_uep(bi)?);
-    }
-}
-
-/// Reads the run of extmark records into `uh`'s list, up to the end marker.
-fn unserialize_extmarks(bi: &mut BufInfo, uh: &mut UndoHeader) -> Result<(), UndoFileError> {
-    loop {
-        let c = bi.read_2c();
-        if c != UF_ENTRY_MAGIC {
-            if c == UF_ENTRY_END_MAGIC {
-                return Ok(());
-            }
-            return Err(UndoFileError::Corrupt(Corruption::EntryEnd));
-        }
-        // Upstream leaks the header here; every other failure in this
-        // function frees it, and so does dropping it.
-        uh.extmarks.push(unserialize_extmark(bi)?);
     }
 }
 
@@ -400,10 +385,10 @@ pub(crate) fn unserialize_extmark(bi: &mut BufInfo) -> Result<ExtmarkUndoObject,
 }
 
 /// Writes one undo entry: where the lines it saved came from, and the lines.
-pub(crate) fn serialize_uep(bi: &mut BufInfo, entry: &UndoEntry) -> bool {
+pub(crate) fn serialize_uep(bi: &mut BufInfo, entry: &UndoEdit) -> bool {
     bi.write_int(entry.top.get(), 4);
     bi.write_int(entry.bot.get(), 4);
-    bi.write_int(entry.lcount.get(), 4);
+    bi.write_int(entry.line_count.get(), 4);
     bi.write_len(entry.lines.len());
     for line in &entry.lines {
         if !bi.write_len(line.len()) {
@@ -422,7 +407,7 @@ const ENTRY_LINES_RESERVED: usize = 1024;
 
 /// Reads one undo entry back, or why not: it is corrupt, or the file ran
 /// out in the middle of it (not said, as upstream).
-pub(crate) fn unserialize_uep(bi: &mut BufInfo) -> Result<UndoEntry, UndoFileError> {
+pub(crate) fn unserialize_uep(bi: &mut BufInfo) -> Result<UndoEdit, UndoFileError> {
     let top = bi.read_4c();
     let bot = bi.read_4c();
     let lcount = bi.read_4c();
@@ -445,10 +430,10 @@ pub(crate) fn unserialize_uep(bi: &mut BufInfo) -> Result<UndoEntry, UndoFileErr
             .map_err(UndoFileError::Corrupt)?;
         lines.push(undo_read_string(bi, line_len).ok_or(UndoFileError::Quiet)?);
     }
-    Ok(UndoEntry {
+    Ok(UndoEdit {
         top: LineNr::new(top),
         bot: LineNr::new(bot),
-        lcount: LineNr::new(lcount),
+        line_count: LineNr::new(lcount),
         lines,
     })
 }
@@ -550,21 +535,21 @@ mod tests {
     }
 
     /// What `serialize_uhp` writes, `unserialize_uhp` reads back: the links,
-    /// the cursor, the marks, the Visual area, the entries in their order
-    /// (newest last in memory, newest first in the file) with multibyte and
-    /// empty lines, and the extmark records — minus the saved positions,
+    /// the cursor, the marks, the Visual area, the edits in their order with multibyte
+    /// and empty lines, and the extmark records — minus the saved positions,
     /// which are never written.
     #[test]
     fn a_header_round_trips_through_the_file() {
         let _held = editor_state_lock();
         let buffer = bare_buffer();
         let scratch = Scratch::new("header");
-        let mut uh = UndoHeader {
-            next: UndoLink::to_seq(3),
-            prev: UndoLink::to_seq(7),
-            alt_next: UndoLink::to_seq(8),
-            alt_prev: UndoLink::NONE,
-            seq: 5,
+        let links = Links {
+            older: Link::new(3),
+            newer: Link::new(7),
+            next_branch: Link::new(8),
+            previous_branch: Link::NONE,
+        };
+        let mut uh = UndoState {
             cursor: Pos {
                 lnum: LineNr::new(4),
                 col: ColNr::new(2),
@@ -572,26 +557,24 @@ mod tests {
             },
             cursor_vcol: ColNr::NONE,
             flags: UH_CHANGED | UH_RELOAD,
-            save_nr: 2,
-            time: 1_700_000_000,
             ..Default::default()
         };
         uh.named_marks[0].mark.lnum = LineNr::new(9);
         uh.named_marks[25].mark.col = ColNr::new(3);
         uh.visual.vi_start.lnum = LineNr::ONE;
         uh.visual.vi_mode = c_int::from(b'V');
-        uh.entries.push(UndoEntry {
+        let oldest = UndoEdit {
             top: LineNr::ZERO,
             bot: LineNr::ZERO,
-            lcount: LineNr::ZERO,
+            line_count: LineNr::ZERO,
             lines: vec![XString::from_bytes("h\u{e9}llo".as_bytes()), XString::new()],
-        });
-        uh.entries.push(UndoEntry {
+        };
+        let newest = UndoEdit {
             top: LineNr::new(3),
             bot: LineNr::new(5),
-            lcount: LineNr::new(12),
+            line_count: LineNr::new(12),
             lines: vec![XString::from_bytes(b"newest")],
-        });
+        };
         uh.extmarks.push(ExtmarkUndoObject::Splice(splice(1)));
         uh.extmarks.push(ExtmarkUndoObject::SavePos(ExtmarkSavePos {
             mark: 0,
@@ -613,6 +596,9 @@ mod tests {
             new_byte: 20,
         }));
         uh.extmarks.push(ExtmarkUndoObject::Splice(splice(2)));
+        let mut uh = UndoChange::new(5, links, 1_700_000_000, uh);
+        uh.edits = Edits::from_newest_first(vec![newest, oldest]);
+        uh.save = 2;
 
         let mut bi = BufInfo::writer(buffer, File::create(&scratch.0).expect("a scratch file"));
         assert!(serialize_uhp(&mut bi, &uh));
@@ -621,40 +607,18 @@ mod tests {
         let mut bi = BufInfo::reader(buffer, File::open(&scratch.0).expect("written"));
         assert_eq!(bi.read_2c(), UF_HEADER_MAGIC);
         let back = unserialize_uhp(&mut bi).expect("reads back");
-        assert_eq!(back.link(), UndoLink::to_seq(5));
-        assert_eq!(
-            (back.next, back.prev, back.alt_next, back.alt_prev),
-            (uh.next, uh.prev, uh.alt_next, uh.alt_prev)
-        );
+        assert_eq!((back.number(), back.links()), (5, links));
+        assert_eq!((back.save, back.time), (2, 1_700_000_000));
+        assert_eq!(back.edits, uh.edits);
+        let (back, uh) = (back.data, uh.data);
         assert!(back.cursor == uh.cursor);
         assert_eq!((back.cursor_vcol, back.flags), (ColNr::NONE, uh.flags));
-        assert_eq!((back.save_nr, back.time), (2, 1_700_000_000));
         assert_eq!(back.named_marks[0].mark.lnum, LineNr::new(9));
         assert_eq!(back.named_marks[25].mark.col, ColNr::new(3));
         assert_eq!(
             (back.visual.vi_start.lnum.get(), back.visual.vi_mode),
             (1, c_int::from(b'V'))
         );
-        let entries: Vec<(i32, i32, i32, Vec<Vec<u8>>)> = back
-            .entries
-            .iter()
-            .map(|e| {
-                (
-                    e.top.get(),
-                    e.bot.get(),
-                    e.lcount.get(),
-                    e.lines.iter().map(|l| l.to_vec()).collect(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            entries,
-            vec![
-                (0, 0, 0, vec!["h\u{e9}llo".as_bytes().to_vec(), Vec::new()]),
-                (3, 5, 12, vec![b"newest".to_vec()]),
-            ]
-        );
-        assert!(back.getbot.is_none());
         let kinds: Vec<UndoObjectType> = back
             .extmarks
             .iter()

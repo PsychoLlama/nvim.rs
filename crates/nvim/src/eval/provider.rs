@@ -37,7 +37,7 @@ use crate::os::libc::{ptrdiff_t, uint64_t};
 use crate::runtime::state::CURRENT_SCTX;
 use crate::runtime::{script_autoload_named, sourcing_name_copy};
 use crate::types::{Callback, ScriptCtx, TypVal, VAR_NUMBER, VAR_STRING, VarNumber};
-use crate::undo::u_clearallandblockfree;
+use crate::undo::u_clearall;
 use crate::winlayer::{Buf, Win};
 
 pub(crate) static PROVIDER_CALLER_SCOPE: GlobalCell<CallerScope> = GlobalCell::new(CallerScope {
@@ -330,7 +330,7 @@ pub fn prompt_invoke_callback() {
         clear_local(&mut rettv);
     }
 
-    u_clearallandblockfree(Buf::current());
+    u_clearall(Buf::current());
     let value = Buf::current().line_count();
     Buf::current().edit().b_prompt_start.mark.lnum = value;
     Buf::current().set_b_prompt_append_new_line(true);

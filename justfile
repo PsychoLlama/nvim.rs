@@ -218,15 +218,15 @@ doc *args:
 # `nvim-linematch`, `nvim-uv`, `nvim-multiqueue`, `nvim-slot`,
 # `nvim-luajit`, `nvim-cjson`, `nvim-eventloop`, `nvim-memfile`,
 # `nvim-denseset`, `nvim-cells`, `nvim-flags`, `nvim-tui`, `nvim-i18n`, `nvim-hashtab`, `nvim-spell`, `nvim-bracket`, `nvim-cindent`, `nvim-digraph`, `nvim-filename`, `nvim-filesearch`, `nvim-statusline`,
-# `nvim-tagsfile`, `nvim-folds`, `nvim-diffblocks`) are its
+# `nvim-tagsfile`, `nvim-folds`, `nvim-diffblocks`, `nvim-undotree`) are its
 # documented examples.
 # Cargo will not mix `--doc` with `--lib`, so it is a run of its own, as are
 # the library crates' integration tests (`crates/*/tests`), which neither of
 # the two reaches.
 cargo-test: && cargo-unit
   cargo test --lib --quiet
-  cargo test --doc -p nvim-diffblocks -p nvim-folds -p nvim-tagsfile -p nvim-statusline -p nvim-filesearch -p nvim-filename -p nvim-digraph -p nvim-cindent -p nvim-bracket -p nvim-spell -p nvim-hashtab -p nvim-i18n -p nvim-tui -p nvim-flags -p nvim-denseset -p nvim-cells -p nvim-memfile -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-pos -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-msgpack -p nvim-marktree -p nvim-errorformat -p nvim-fuzzy -p nvim-linematch -p nvim-uv -p nvim-luajit -p nvim-cjson -p nvim-multiqueue --quiet -p nvim-slot -p nvim-eventloop
-  cargo test --test '*' -p nvim-diffblocks -p nvim-folds -p nvim-tagsfile -p nvim-statusline -p nvim-filesearch -p nvim-filename -p nvim-cindent -p nvim-bracket -p nvim-spell -p nvim-hashtab -p nvim-apivalue -p nvim-vterm -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-marktree -p nvim-errorformat -p nvim-fuzzy -p nvim-linematch -p nvim-uv -p nvim-luajit -p nvim-cjson -p nvim-multiqueue -p nvim-eventloop --quiet
+  cargo test --doc -p nvim-undotree -p nvim-diffblocks -p nvim-folds -p nvim-tagsfile -p nvim-statusline -p nvim-filesearch -p nvim-filename -p nvim-digraph -p nvim-cindent -p nvim-bracket -p nvim-spell -p nvim-hashtab -p nvim-i18n -p nvim-tui -p nvim-flags -p nvim-denseset -p nvim-cells -p nvim-memfile -p neovim -p nvim-xdiff -p nvim-vterm -p nvim-unicode -p nvim-pos -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-msgpack -p nvim-marktree -p nvim-errorformat -p nvim-fuzzy -p nvim-linematch -p nvim-uv -p nvim-luajit -p nvim-cjson -p nvim-multiqueue --quiet -p nvim-slot -p nvim-eventloop
+  cargo test --test '*' -p nvim-undotree -p nvim-diffblocks -p nvim-folds -p nvim-tagsfile -p nvim-statusline -p nvim-filesearch -p nvim-filename -p nvim-cindent -p nvim-bracket -p nvim-spell -p nvim-hashtab -p nvim-apivalue -p nvim-vterm -p nvim-regexp -p nvim-terminfo -p nvim-termkey -p nvim-keys -p nvim-vimlexpr -p nvim-marktree -p nvim-errorformat -p nvim-fuzzy -p nvim-linematch -p nvim-uv -p nvim-luajit -p nvim-cjson -p nvim-multiqueue -p nvim-eventloop --quiet
 
 # Run tests/unit (ports of former test/unit specs; they call the same exported
 # surface the LuaJIT FFI harness did, minus the child process) under

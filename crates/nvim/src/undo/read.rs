@@ -15,10 +15,10 @@ use crate::os::libc::{time_t, uint64_t};
 use crate::os::users::os_getuid;
 use crate::smsg;
 use crate::types::{ColNr, LineNr};
-use crate::undo::node::{UndoHeader, UndoLink};
+use crate::undo::node::{UndoChange, UndoTree};
 use crate::winlayer::Buf;
+use ::undotree::{Defect, KeptLine, Parts};
 use core::ffi::CStr;
-use std::collections::HashSet;
 
 use super::file::*;
 use super::format::*;
@@ -208,8 +208,8 @@ fn read_file_header(bi: &mut BufInfo) -> Result<FileHeader, UndoFileError> {
 /// that actually turned up. On failure nothing survives.
 ///
 /// `bi` is positioned at the first header record.
-fn read_headers(bi: &mut BufInfo, num_head: c_int) -> Result<Vec<UndoHeader>, UndoFileError> {
-    let mut headers: Vec<UndoHeader> = Vec::new();
+fn read_headers(bi: &mut BufInfo, num_head: c_int) -> Result<Vec<UndoChange>, UndoFileError> {
+    let mut headers: Vec<UndoChange> = Vec::new();
     loop {
         let c = bi.read_2c();
         if c != UF_HEADER_MAGIC {
@@ -230,124 +230,30 @@ fn read_headers(bi: &mut BufInfo, num_head: c_int) -> Result<Vec<UndoHeader>, Un
     }
 }
 
-/// Replaces the current buffer's undo tree with the one the file describes.
-///
-/// Refused when a file names one header twice: that describes a tree with
-/// two headers of the same name, which is not a tree.
-fn graft(mut headers: Vec<UndoHeader>, header: FileHeader) -> Result<(), UndoFileError> {
-    let mut seqs: HashSet<c_int> = HashSet::with_capacity(headers.len());
-    for uh in &headers {
-        if !seqs.insert(uh.seq) {
-            return Err(UndoFileError::Corrupt(Corruption::DuplicateUhSeq));
-        }
-    }
-
-    // A link to the header's own sequence number, or to one no header in
-    // this file carries, links to nothing — which is what the scans
-    // worked out to, since they skipped `i == j` and left NULL when
-    // nothing matched.
-    let resolve = |from: c_int, link: UndoLink| {
-        if link.seq() == from || !seqs.contains(&link.seq()) {
-            UndoLink::NONE
-        } else {
-            link
-        }
-    };
-    for uh in &mut headers {
-        let seq = uh.seq;
-        uh.next = resolve(seq, uh.next);
-        uh.prev = resolve(seq, uh.prev);
-        uh.alt_next = resolve(seq, uh.alt_next);
-        uh.alt_prev = resolve(seq, uh.alt_prev);
-    }
-
-    // `unserialize_uhp` refuses a header whose sequence number is not
-    // positive, so a number the set holds is always a usable link.
-    let head = |seq: c_int| {
-        if seqs.contains(&seq) {
-            UndoLink::to_seq(seq)
-        } else {
-            UndoLink::NONE
-        }
-    };
-    if !is_tree(&headers, head(header.old_head), head(header.new_head)) {
-        return Err(UndoFileError::Corrupt(Corruption::TreeShape));
-    }
-
-    let buf = Buf::current();
-    u_blockfree(buf);
-    // The links already name these headers; the store is what turns a
-    // name back into one.
-    for uh in headers {
-        buf.adopt_header(Box::new(uh));
-    }
-    buf.set_b_u_oldhead(head(header.old_head));
-    buf.set_b_u_newhead(head(header.new_head));
-    buf.set_b_u_curhead(head(header.cur_head));
-    buf.edit().b_u_line = header.line;
-    buf.set_b_u_line_lnum(header.line_lnum);
-    buf.set_b_u_line_colnr(header.line_colnr);
-    buf.set_b_u_numhead(header.num_head);
-    // Every header the file carried has already been handed out, so the
-    // next sequence number must come after them all. A well-formed file
-    // says so itself; a corrupt one would otherwise hand out a number
-    // some header already has.
-    buf.set_b_u_seq_last(header.seq_last.max(seqs.iter().copied().max().unwrap_or(0)));
-    buf.set_b_u_seq_cur(header.seq_cur);
-    buf.set_b_u_time_cur(header.seq_time);
-    buf.set_b_u_save_nr_last(header.last_save_nr);
-    buf.set_b_u_save_nr_cur(header.last_save_nr);
-    buf.set_b_u_synced(true);
+/// Replaces the current buffer's undo tree with the one the file describes, if
+/// that is a tree.
+fn graft(changes: Vec<UndoChange>, header: FileHeader) -> Result<(), UndoFileError> {
+    let tree = UndoTree::restore(Parts {
+        changes,
+        oldest: Link::new(header.old_head),
+        newest: Link::new(header.new_head),
+        current: Link::new(header.cur_head),
+        number: header.seq_cur,
+        last_number: header.seq_last,
+        last_save: header.last_save_nr,
+        time: header.seq_time,
+        line: KeptLine {
+            lnum: header.line_lnum,
+            col: header.line_colnr,
+            text: header.line,
+        },
+    });
+    let tree = tree.map_err(|defect| {
+        UndoFileError::Corrupt(match defect {
+            Defect::DuplicateNumber => Corruption::DuplicateUhSeq,
+            Defect::Shape => Corruption::TreeShape,
+        })
+    })?;
+    *Buf::current().undo_mut() = tree;
     Ok(())
-}
-
-/// Whether `headers`' links make the tree an undo tree is: what upstream's
-/// `u_check_tree` (compiled only under `U_DEBUG`) checks.
-///
-/// From the oldest header, `prev` leads to the next newer change and
-/// `alt_next` to the next alternative branch, and every header points back
-/// along the way it was reached: its `next` to the header it is newer
-/// than, its `alt_prev` to the branch before it. Every header is reached
-/// exactly once. Each link resolves on its own, so a corrupt file could
-/// otherwise link them into a cycle that every walk of the tree (`:undo 0`,
-/// `undotree()`, `:earlier`) follows for ever.
-fn is_tree(headers: &[UndoHeader], old_head: UndoLink, new_head: UndoLink) -> bool {
-    if headers.is_empty() {
-        return true;
-    }
-    let at: std::collections::HashMap<c_int, usize> = headers
-        .iter()
-        .enumerate()
-        .map(|(i, uh)| (uh.seq, i))
-        .collect();
-    // The newest header has no newer change below it.
-    let Some(&newest) = at.get(&new_head.seq()).filter(|_| new_head.is_some()) else {
-        return false;
-    };
-    if headers[newest].prev.is_some() {
-        return false;
-    }
-    let mut reached = vec![false; headers.len()];
-    let mut count = 0;
-    // A header still to visit, the `next` it must have, and the
-    // `alt_prev` it must have. Iterative: a long history is a deep tree.
-    let mut todo = vec![(old_head, UndoLink::NONE, UndoLink::NONE)];
-    while let Some((link, next, alt_prev)) = todo.pop() {
-        let Some(&i) = at.get(&link.seq()).filter(|_| link.is_some()) else {
-            return false;
-        };
-        let uh = &headers[i];
-        if reached[i] || uh.next != next || uh.alt_prev != alt_prev {
-            return false;
-        }
-        reached[i] = true;
-        count += 1;
-        if uh.alt_next.is_some() {
-            todo.push((uh.alt_next, uh.next, link));
-        }
-        if uh.prev.is_some() {
-            todo.push((uh.prev, link, UndoLink::NONE));
-        }
-    }
-    count == headers.len()
 }

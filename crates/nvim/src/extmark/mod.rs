@@ -48,9 +48,9 @@ use crate::global_cell::GlobalCell;
 use crate::os::libc::{int32_t, uint32_t};
 use crate::types::buffer::ExtmarkNs;
 use crate::types::{ColNr, LineNr};
-use crate::undo::node::UndoLink;
-use crate::undo::u_force_get_undo_header;
+use crate::undo::u_force_change;
 use crate::winlayer::Buf;
+use ::undotree::Link;
 
 // The carve of the transpiled module; see each child's docs.
 pub mod cursor;
@@ -295,10 +295,10 @@ fn line_offset(buffer: Buf, lnum: LineNr) -> c_int {
     buffer.find_line_or_offset(lnum, None, true).unwrap_or(-1)
 }
 
-/// The undo header a change to `buffer` is recorded against, made if need
-/// be (`u_force_get_undo_header`). `None` when the change is not undoable.
-fn undo_header(buffer: Buf) -> Option<UndoLink> {
-    u_force_get_undo_header(buffer)
+/// The undo change that what happens to `buffer` is recorded against, made if need
+/// be (`u_force_change`). `None` when the change is not undoable.
+fn undo_header(buffer: Buf) -> Option<Link> {
+    u_force_change(buffer)
 }
 
 /// Record the raw mark `mark`'s positions in the open undo block, for
@@ -320,15 +320,19 @@ fn push_savepos(buffer: Buf, mark: uint64_t, undo: (c_int, ColNr), redo: (c_int,
 }
 
 impl Buf {
-    /// The extmark list of the header `link` names in `self`, handed to `f`.
+    /// The extmark list of the change `link` names in `self`, handed to `f`.
     /// The borrow is the closure's: the list is looked up through the buffer
     /// each time.
     fn with_undo_marks<R>(
         self,
-        link: UndoLink,
+        link: Link,
         f: impl FnOnce(&mut Vec<ExtmarkUndoObject>) -> R,
     ) -> Option<R> {
-        self.header_mut(link).map(|mut uh| f(&mut uh.extmarks))
+        let mut undo = self.undo_mut();
+        let change = undo.change_mut(link);
+        let answer = change.map(|change| f(&mut change.data.extmarks));
+        drop(undo);
+        answer
     }
 }
 

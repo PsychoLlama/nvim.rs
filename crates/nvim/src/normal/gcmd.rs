@@ -41,6 +41,7 @@ use crate::types::{ColNr, LineNr};
 use crate::ui::vim_beep;
 use crate::undo::undo_time;
 use crate::window::{goto_tabpage, goto_tabpage_lastused};
+use ::undotree::Goal;
 use core::ffi::c_int;
 
 use crate::ascii::{CTRL_A, CTRL_G, CTRL_H, CTRL_RSB, CTRL_X, TAB};
@@ -482,7 +483,7 @@ pub(crate) fn nv_g_cmd(cmd_arg: &mut CmdArg) {
                 } else {
                     cmd_arg.count1
                 };
-                undo_time(count, false, false, false);
+                undo_time(Goal::Changes(count));
             }
         }
         _ => clear_op_beep(op),

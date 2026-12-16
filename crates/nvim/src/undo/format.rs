@@ -29,9 +29,9 @@ pub const UF_ENTRY_MAGIC: c_int = 0xf518;
 /// Closes a run of undo entries.
 pub const UF_ENTRY_END_MAGIC: c_int = 0x3581;
 
-/// The file header's optional-field tag for `b_u_save_nr_last`.
+/// The file header's optional-field tag for the number of the last file write.
 pub const UF_LAST_SAVE_NR: c_int = 1;
-/// An undo header's optional-field tag for `uh_save_nr`.
+/// An undo header's optional-field tag for the file write it led to.
 pub const UHP_SAVE_NR: c_int = 1;
 
 /// Encodes `nr` as `len` bytes, most significant first — the file's one and

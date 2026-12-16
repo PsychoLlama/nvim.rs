@@ -340,7 +340,7 @@ fn key_opaque(s: &mut InsertState, key: SpecialKey) {
     check_pum(s);
 
     let changed = origin.buf.is(Buf::current_or_none()) && atom_origin_changed(&origin);
-    if Buf::current().b_u_synced() || changed {
+    if Buf::current().undo().is_closed() || changed {
         // The key synced undo or changed this buffer: save the cursor line
         // before the next typed edit.
         INS_NEED_UNDO.set(true);

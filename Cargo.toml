@@ -45,6 +45,7 @@ members = [
   "crates/termkey",
   "crates/treesitter",
   "crates/tui",
+  "crates/undotree",
   "crates/unicode",
   "crates/uv",
   "crates/vimlexpr",

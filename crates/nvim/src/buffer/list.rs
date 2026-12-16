@@ -221,7 +221,7 @@ pub fn buflist_new(
     if let Some(file_id) = file_id {
         buf.edit().file_id = file_id;
     }
-    buf.set_b_u_synced(true);
+    buf.undo_mut().set_closed(true);
     buf.set_b_flags(BufFlags::CHECK_RO | BufFlags::NEVERLOADED);
     if flags & BLN_DUMMY != 0 {
         buf.set_b_flags(buf.b_flags() | BufFlags::DUMMY);
@@ -852,10 +852,8 @@ mod tests {
             assert!(b.b_prompt_text.is_none());
             assert!(b.b_localdir.is_none() && b.b_prevdir.is_none());
             assert!(b.additional_data.is_none());
-            // The undo store (a `Box`, so `None` at zero) and the `U` line
-            // (an `Option<XString>`, which the allocator writes).
-            assert!(b.b_u_store.is_none());
-            assert!(b.b_u_line.is_none());
+            // The undo tree and the `U` line in it, which the allocator writes.
+            assert!(b.b_undo.is_empty() && b.b_undo.line.text.is_none());
             assert!(b.b_maps.is_none());
             assert!(b.b_p_vts_array.is_none() && b.b_p_vsts_array.is_none());
             assert!(b.b_next.is_none() && b.b_prev.is_none());

@@ -185,7 +185,7 @@ use crate::types::{ApiString, CmdModFlags, ColNr, LineNr, OptInt, Pos, ScreenCha
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_cursor_shape, ui_flush, ui_has, vim_beep};
 use crate::undo::U_SYNC_ONCE;
-use crate::undo::{u_clearallandblockfree, u_save, u_save_cursor, u_sync};
+use crate::undo::{u_clearall, u_save, u_save_cursor, u_sync};
 use crate::window::{goto_tabpage, may_trigger_win_scrolled_resized};
 use i18n::gettext;
 
