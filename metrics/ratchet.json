@@ -64,7 +64,7 @@
     "crates/apivalue/src/luaref.rs": {"pub_items": 3},
     "crates/apivalue/src/object.rs": {"pub_items": 21},
     "crates/apivalue/src/pack/format.rs": {"pub_items": 16},
-    "crates/apivalue/src/pack/mod.rs": {"pub_items": 30},
+    "crates/apivalue/src/pack/mod.rs": {"pub_items": 8},
     "crates/apivalue/src/string.rs": {"pub_items": 1},
     "crates/apivalue/src/unpack.rs": {"pub_items": 7},
     "crates/cells/src/attrs.rs": {"pub_items": 2},

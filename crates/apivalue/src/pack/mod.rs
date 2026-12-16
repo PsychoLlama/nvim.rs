@@ -2,7 +2,7 @@
 //!
 //! The packer writes into a [`PackerBuffer`] — an owned block with a `flush`
 //! hook the owner supplies (a socket write for RPC, growth for the string
-//! buffer below). Room is not checked per byte: [`mpack_check_buffer`]
+//! buffer below). Room is not checked per byte: [`PackerBuffer::make_room`]
 //! guarantees room for two whole items, and the header/scalar writers spend
 //! at most one of those, so a caller only has to call it once per item. A
 //! write past the block's end grows the block rather than overrunning it,
@@ -125,118 +125,7 @@ impl<A> PackerBuffer<A> {
 }
 
 /// The most bytes one msgpack item's tag and inline payload can take.
-pub const MPACK_ITEM_SIZE: usize = 9;
-
-/// Appends an encoded item.
-///
-/// The block must have [`MPACK_ITEM_SIZE`] bytes of room, which is what
-/// [`mpack_check_buffer`] leaves behind.
-#[inline(always)]
-fn emit<A>(packer: &mut PackerBuffer<A>, bytes: &[u8]) {
-    packer.push(bytes);
-}
-
-/// Hands the buffer back to its owner to make room, then resumes in
-/// whatever block the owner set up.
-fn flush<A>(packer: &mut PackerBuffer<A>) {
-    let hook = packer.packer_flush.expect("packer has no flush hook");
-    hook(packer);
-}
-
-/// The low 16 bits of `value`, most significant byte first.
-#[inline]
-pub fn mpack_be16<A>(packer: &mut PackerBuffer<A>, value: u32) {
-    emit(packer, &value.to_be_bytes()[2..]);
-}
-
-/// All 32 bits of `value`, most significant byte first.
-#[inline]
-pub fn mpack_be32<A>(packer: &mut PackerBuffer<A>, value: u32) {
-    emit(packer, &value.to_be_bytes());
-}
-
-#[inline]
-pub fn mpack_uint<A>(packer: &mut PackerBuffer<A>, value: u32) {
-    emit(packer, format::uint(value).bytes());
-}
-
-#[inline]
-pub fn mpack_uint64<A>(packer: &mut PackerBuffer<A>, value: u64) {
-    emit(packer, format::uint64(value).bytes());
-}
-
-#[inline]
-pub fn mpack_integer<A>(packer: &mut PackerBuffer<A>, value: Integer) {
-    emit(packer, format::integer(value).bytes());
-}
-
-#[inline]
-pub fn mpack_float8<A>(packer: &mut PackerBuffer<A>, value: f64) {
-    emit(packer, format::float8(value).bytes());
-}
-
-#[inline]
-pub fn mpack_bool<A>(packer: &mut PackerBuffer<A>, value: bool) {
-    emit(packer, format::boolean(value).bytes());
-}
-
-#[inline]
-pub fn mpack_nil<A>(packer: &mut PackerBuffer<A>) {
-    emit(packer, &[format::NIL]);
-}
-
-#[inline]
-pub fn mpack_array<A>(packer: &mut PackerBuffer<A>, len: u32) {
-    emit(packer, format::array_header(len).bytes());
-}
-
-#[inline]
-pub fn mpack_map<A>(packer: &mut PackerBuffer<A>, len: u32) {
-    emit(packer, format::map_header(len).bytes());
-}
-
-/// Writes a 16-bit array header whose length is filled in later, and returns
-/// the offset to fill it in at.
-///
-/// The UI event stream is built by appending to an array whose size is not
-/// known until it is flushed, so the header goes out with a placeholder and is
-/// overwritten in place with [`PackerBuffer::patch_be16`].
-pub fn mpack_array_dyn16<A>(packer: &mut PackerBuffer<A>) -> usize {
-    emit(packer, &[format::ARRAY16]);
-    let pos = packer.used();
-    // A recognisable placeholder rather than zero: a header left unpatched
-    // shows up as a decoder error rather than as a silently empty array.
-    mpack_be16(packer, 0xffef);
-    pos
-}
-
-/// Writes a string that is known to fit a fixstr header.
-///
-/// Every caller passes a UI event or method name, all of which are well under
-/// the 31-byte limit, so the width choice the general [`mpack_str`] makes is
-/// an assertion here instead.
-#[inline]
-pub fn mpack_str_small<A>(packer: &mut PackerBuffer<A>, str: &[u8]) {
-    emit(packer, format::fixstr_header(str.len()).bytes());
-    emit(packer, str);
-}
-
-/// How much room is left before the buffer has to be flushed.
-#[inline]
-pub fn mpack_remaining<A>(packer: &PackerBuffer<A>) -> usize {
-    packer.remaining()
-}
-
-/// Makes room for two more items, flushing if the buffer is nearly full.
-///
-/// Two rather than one because a dict entry writes its key and its value
-/// between checks.
-#[inline]
-pub fn mpack_check_buffer<A>(packer: &mut PackerBuffer<A>) {
-    if mpack_remaining(packer) < 2 * MPACK_ITEM_SIZE {
-        flush(packer);
-    }
-}
+const ITEM_SIZE: usize = 9;
 
 /// A container's element count as msgpack carries it.
 ///
@@ -246,59 +135,6 @@ pub fn mpack_check_buffer<A>(packer: &mut PackerBuffer<A>) {
 #[inline]
 fn container_len(size: usize) -> u32 {
     u32::try_from(size).expect("container too long for msgpack")
-}
-
-/// Packs `bytes` as a msgpack string.
-pub fn mpack_str<A>(bytes: &[u8], packer: &mut PackerBuffer<A>) {
-    let header = format::str_header(bytes.len()).expect("string too long for msgpack");
-    emit(packer, header.bytes());
-    mpack_raw(bytes, packer);
-}
-
-/// Packs `bytes` as a msgpack binary.
-pub fn mpack_bin<A>(bytes: &[u8], packer: &mut PackerBuffer<A>) {
-    let header = format::bin_header(bytes.len()).expect("blob too long for msgpack");
-    emit(packer, header.bytes());
-    mpack_raw(bytes, packer);
-}
-
-/// Copies opaque bytes, flushing as often as it takes.
-///
-/// Leaves the buffer ready for another item, so callers that follow a payload
-/// with more structure do not need their own check.
-#[inline]
-pub fn mpack_raw<A>(data: &[u8], packer: &mut PackerBuffer<A>) {
-    // The common case: it fits.
-    if data.len() <= mpack_remaining(packer) {
-        packer.push(data);
-        mpack_check_buffer(packer);
-        return;
-    }
-    let mut rest = data;
-    while !rest.is_empty() {
-        let (now, later) = rest.split_at(rest.len().min(mpack_remaining(packer)));
-        packer.push(now);
-        rest = later;
-        if !rest.is_empty() {
-            flush(packer);
-        }
-    }
-    mpack_check_buffer(packer);
-}
-
-/// An extension object: the header, the type byte, then the raw bytes.
-pub fn mpack_ext<A>(bytes: &[u8], ext_type: i8, packer: &mut PackerBuffer<A>) {
-    let header = format::ext_header(bytes.len(), ext_type).expect("extension too long for msgpack");
-    emit(packer, header.bytes());
-    mpack_raw(bytes, packer);
-}
-
-/// A buffer, window or tabpage handle. `ext_type` is the msgpack extension
-/// type the wire gives that kind of handle: the variant's distance from
-/// [`Object::Buffer`], so the three are 0, 1 and 2.
-#[inline]
-pub fn mpack_handle<A>(ext_type: i8, handle: i32, packer: &mut PackerBuffer<A>) {
-    emit(packer, format::handle(ext_type, handle).bytes());
 }
 
 /// A handle's 64-bit payload narrowed to the 32 bits the wire carries: the
@@ -316,19 +152,6 @@ pub const EXT_BUFFER: i8 = 0;
 pub const EXT_WINDOW: i8 = 1;
 pub const EXT_TABPAGE: i8 = 2;
 
-/// Packs `obj`. A luaref inside it is released and packs as its `<Lua …>` hint.
-pub fn mpack_object<A>(obj: &mut Object, packer: &mut PackerBuffer<A>) {
-    mpack_object_inner(obj, packer);
-}
-
-/// Packs an array's elements without wrapping them in another object.
-pub fn mpack_object_array<A>(arr: &mut Array, packer: &mut PackerBuffer<A>) {
-    mpack_array(packer, container_len(arr.len()));
-    for item in arr.iter_mut() {
-        mpack_object_inner(item, packer);
-    }
-}
-
 /// A container whose remaining elements the walk will come back for.
 #[derive(Debug)]
 enum Resume<'a> {
@@ -345,109 +168,266 @@ impl Resume<'_> {
     }
 }
 
-/// Walks `root` and everything below it, iteratively.
-///
-/// `container` is where to resume once the current object is done; deeper
-/// containers are remembered on a stack that stays off the heap for the
-/// first two levels. A container whose last element is being walked is not
-/// remembered at all, which is what keeps deeply nested one-element arrays
-/// from growing the stack.
-fn mpack_object_inner<A>(root: &mut Object, packer: &mut PackerBuffer<A>) {
-    let mut stack: format::SmallStack<Resume<'_>> = format::SmallStack::default();
-    let mut container: Option<Resume<'_>> = None;
-    let mut current = root;
-    loop {
-        mpack_check_buffer(packer);
-        // Everything that is not a container writes itself here and moves on.
-        let opened = match current {
-            Object::LuaRef(reference) => {
-                // A Lua function has no msgpack form: it goes out as the
-                // `<Lua N: file:line>` hint `:map` shows for one. The
-                // reference is released, and the slot overwritten so a
-                // second pass cannot free it twice.
-                let repr = luaref::describe(*reference)
-                    .unwrap_or_else(|| format!("<Lua {reference}>").into_bytes());
-                luaref::release(*reference);
-                *reference = luaref::NOREF;
-                mpack_str(&repr, packer);
-                None
-            }
-            Object::Nil => {
-                mpack_nil(packer);
-                None
-            }
-            Object::Boolean(value) => {
-                mpack_bool(packer, *value);
-                None
-            }
-            Object::Integer(value) => {
-                mpack_integer(packer, *value);
-                None
-            }
-            Object::Float(value) => {
-                mpack_float8(packer, *value);
-                None
-            }
-            Object::String(value) => {
-                mpack_str(value.as_bytes(), packer);
-                None
-            }
-            Object::Buffer(handle) => {
-                mpack_handle(EXT_BUFFER, low_half(*handle), packer);
-                None
-            }
-            Object::Window(handle) => {
-                mpack_handle(EXT_WINDOW, low_half(*handle), packer);
-                None
-            }
-            Object::Tabpage(handle) => {
-                mpack_handle(EXT_TABPAGE, low_half(*handle), packer);
-                None
-            }
-            Object::Array(array) => {
-                mpack_array(packer, container_len(array.len()));
-                (!array.is_empty()).then(|| Resume::Array(array.iter_mut()))
-            }
-            Object::Dict(dict) => {
-                mpack_map(packer, container_len(dict.len()));
-                (!dict.is_empty()).then(|| Resume::Dict(dict.iter_mut()))
-            }
-        };
-        if let Some(opened) = opened {
-            if let Some(parent) = container.take()
-                && !parent.is_exhausted()
-            {
-                stack.push(parent);
-            }
-            container = Some(opened);
-        }
+/// Packing. A scalar or a header takes at most nine bytes,
+/// which [`make_room`](PackerBuffer::make_room) leaves behind twice over.
+impl<A> PackerBuffer<A> {
+    /// Hands the buffer back to its owner to make room, then resumes in
+    /// whatever block the owner set up.
+    fn flush(&mut self) {
+        let hook = self.packer_flush.expect("packer has no flush hook");
+        hook(self);
+    }
 
-        // The next element of the innermost unfinished container.
-        current = loop {
-            let Some(resume) = container.as_mut() else {
-                match stack.pop() {
-                    Some(parent) => {
-                        container = Some(parent);
-                        continue;
-                    }
-                    None => return,
+    /// The low 16 bits of `value`, most significant byte first.
+    #[inline]
+    fn be16(&mut self, value: u32) {
+        self.push(&value.to_be_bytes()[2..]);
+    }
+
+    #[inline]
+    pub fn uint(&mut self, value: u32) {
+        self.push(format::uint(value).bytes());
+    }
+
+    #[inline]
+    pub fn uint64(&mut self, value: u64) {
+        self.push(format::uint64(value).bytes());
+    }
+
+    #[inline]
+    pub fn integer(&mut self, value: Integer) {
+        self.push(format::integer(value).bytes());
+    }
+
+    #[inline]
+    pub fn float(&mut self, value: f64) {
+        self.push(format::float8(value).bytes());
+    }
+
+    #[inline]
+    pub fn bool(&mut self, value: bool) {
+        self.push(format::boolean(value).bytes());
+    }
+
+    #[inline]
+    pub fn nil(&mut self) {
+        self.push(&[format::NIL]);
+    }
+
+    #[inline]
+    pub fn array(&mut self, len: u32) {
+        self.push(format::array_header(len).bytes());
+    }
+
+    #[inline]
+    pub fn map(&mut self, len: u32) {
+        self.push(format::map_header(len).bytes());
+    }
+
+    /// Writes a 16-bit array header whose length is filled in later, and returns
+    /// the offset to fill it in at.
+    ///
+    /// The UI event stream is built by appending to an array whose size is not
+    /// known until it is flushed, so the header goes out with a placeholder and is
+    /// overwritten in place with [`patch_be16`](Self::patch_be16).
+    pub fn array_dyn16(&mut self) -> usize {
+        self.push(&[format::ARRAY16]);
+        let pos = self.used();
+        // A recognisable placeholder rather than zero: a header left unpatched
+        // shows up as a decoder error rather than as a silently empty array.
+        self.be16(0xffef);
+        pos
+    }
+
+    /// Writes a string that is known to fit a fixstr header.
+    ///
+    /// Every caller passes a UI event or method name, all of which are well under
+    /// the 31-byte limit, so the width choice the general [`str`](Self::str) makes is
+    /// an assertion here instead.
+    #[inline]
+    pub fn short_str(&mut self, str: &[u8]) {
+        self.push(format::fixstr_header(str.len()).bytes());
+        self.push(str);
+    }
+
+    /// Makes room for two more items, flushing if the buffer is nearly full.
+    ///
+    /// Two rather than one because a dict entry writes its key and its value
+    /// between checks.
+    #[inline]
+    pub fn make_room(&mut self) {
+        if self.remaining() < 2 * ITEM_SIZE {
+            self.flush();
+        }
+    }
+
+    /// Packs `bytes` as a msgpack string.
+    pub fn str(&mut self, bytes: &[u8]) {
+        let header = format::str_header(bytes.len()).expect("string too long for msgpack");
+        self.push(header.bytes());
+        self.raw(bytes);
+    }
+
+    /// Packs `bytes` as a msgpack binary.
+    pub fn bin(&mut self, bytes: &[u8]) {
+        let header = format::bin_header(bytes.len()).expect("blob too long for msgpack");
+        self.push(header.bytes());
+        self.raw(bytes);
+    }
+
+    /// Copies opaque bytes, flushing as often as it takes.
+    ///
+    /// Leaves the buffer ready for another item, so callers that follow a payload
+    /// with more structure do not need their own check.
+    #[inline]
+    fn raw(&mut self, data: &[u8]) {
+        // The common case: it fits.
+        if data.len() <= self.remaining() {
+            self.push(data);
+            self.make_room();
+            return;
+        }
+        let mut rest = data;
+        while !rest.is_empty() {
+            let (now, later) = rest.split_at(rest.len().min(self.remaining()));
+            self.push(now);
+            rest = later;
+            if !rest.is_empty() {
+                self.flush();
+            }
+        }
+        self.make_room();
+    }
+
+    /// An extension object: the header, the type byte, then the raw bytes.
+    pub fn ext(&mut self, bytes: &[u8], ext_type: i8) {
+        let header =
+            format::ext_header(bytes.len(), ext_type).expect("extension too long for msgpack");
+        self.push(header.bytes());
+        self.raw(bytes);
+    }
+
+    /// A buffer, window or tabpage handle. `ext_type` is the msgpack extension
+    /// type the wire gives that kind of handle: the variant's distance from
+    /// [`Object::Buffer`], so the three are 0, 1 and 2.
+    #[inline]
+    pub fn handle(&mut self, ext_type: i8, handle: i32) {
+        self.push(format::handle(ext_type, handle).bytes());
+    }
+
+    /// Packs an array's elements without wrapping them in another object.
+    pub fn objects(&mut self, arr: &mut Array) {
+        self.array(container_len(arr.len()));
+        for item in arr.iter_mut() {
+            self.object(item);
+        }
+    }
+
+    /// Packs `root` and everything below it, iteratively. A luaref in it is
+    /// released and packs as its `<Lua …>` hint.
+    ///
+    /// `container` is where to resume once the current object is done; deeper
+    /// containers are remembered on a stack that stays off the heap for the
+    /// first two levels. A container whose last element is being walked is not
+    /// remembered at all, which is what keeps deeply nested one-element arrays
+    /// from growing the stack.
+    pub fn object(&mut self, root: &mut Object) {
+        let mut stack: format::SmallStack<Resume<'_>> = format::SmallStack::default();
+        let mut container: Option<Resume<'_>> = None;
+        let mut current = root;
+        loop {
+            self.make_room();
+            // Everything that is not a container writes itself here and moves on.
+            let opened = match current {
+                Object::LuaRef(reference) => {
+                    // A Lua function has no msgpack form: it goes out as the
+                    // `<Lua N: file:line>` hint `:map` shows for one. The
+                    // reference is released, and the slot overwritten so a
+                    // second pass cannot free it twice.
+                    let repr = luaref::describe(*reference)
+                        .unwrap_or_else(|| format!("<Lua {reference}>").into_bytes());
+                    luaref::release(*reference);
+                    *reference = luaref::NOREF;
+                    self.str(&repr);
+                    None
+                }
+                Object::Nil => {
+                    self.nil();
+                    None
+                }
+                Object::Boolean(value) => {
+                    self.bool(*value);
+                    None
+                }
+                Object::Integer(value) => {
+                    self.integer(*value);
+                    None
+                }
+                Object::Float(value) => {
+                    self.float(*value);
+                    None
+                }
+                Object::String(value) => {
+                    self.str(value.as_bytes());
+                    None
+                }
+                Object::Buffer(handle) => {
+                    self.handle(EXT_BUFFER, low_half(*handle));
+                    None
+                }
+                Object::Window(handle) => {
+                    self.handle(EXT_WINDOW, low_half(*handle));
+                    None
+                }
+                Object::Tabpage(handle) => {
+                    self.handle(EXT_TABPAGE, low_half(*handle));
+                    None
+                }
+                Object::Array(array) => {
+                    self.array(container_len(array.len()));
+                    (!array.is_empty()).then(|| Resume::Array(array.iter_mut()))
+                }
+                Object::Dict(dict) => {
+                    self.map(container_len(dict.len()));
+                    (!dict.is_empty()).then(|| Resume::Dict(dict.iter_mut()))
                 }
             };
-            match resume {
-                Resume::Array(items) => match items.next() {
-                    Some(item) => break item,
-                    None => container = None,
-                },
-                Resume::Dict(entries) => match entries.next() {
-                    Some(entry) => {
-                        mpack_check_buffer(packer);
-                        mpack_str(entry.key.bytes(), packer);
-                        break &mut entry.value;
-                    }
-                    None => container = None,
-                },
+            if let Some(opened) = opened {
+                if let Some(parent) = container.take()
+                    && !parent.is_exhausted()
+                {
+                    stack.push(parent);
+                }
+                container = Some(opened);
             }
-        };
+
+            // The next element of the innermost unfinished container.
+            current = loop {
+                let Some(resume) = container.as_mut() else {
+                    match stack.pop() {
+                        Some(parent) => {
+                            container = Some(parent);
+                            continue;
+                        }
+                        None => return,
+                    }
+                };
+                match resume {
+                    Resume::Array(items) => match items.next() {
+                        Some(item) => break item,
+                        None => container = None,
+                    },
+                    Resume::Dict(entries) => match entries.next() {
+                        Some(entry) => {
+                            self.make_room();
+                            self.str(entry.key.bytes());
+                            break &mut entry.value;
+                        }
+                        None => container = None,
+                    },
+                }
+            };
+        }
     }
 }
 

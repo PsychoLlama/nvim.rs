@@ -6,7 +6,7 @@
 //! plus the boundaries where this implementation deliberately differs from
 //! it, and the object walker is checked end to end through a string buffer.
 
-use apivalue::pack::{format, mpack_object, pack_to_bytes};
+use apivalue::pack::{format, pack_to_bytes};
 use apivalue::{ApiDict, ApiString, Array, DictKey, KeyValuePair, Object};
 
 #[test]
@@ -198,7 +198,7 @@ fn a_large_negative_handle_is_written_as_its_unsigned_bits() {
 /// Packs one object through a heap-backed buffer and returns the bytes.
 fn pack(object: &mut Object) -> Vec<u8> {
     // SAFETY: the object is the caller's, live for the call.
-    pack_to_bytes::<()>(|buffer| mpack_object(object, buffer))
+    pack_to_bytes::<()>(|buffer| buffer.object(object))
 }
 
 fn string(text: &[u8]) -> Object {

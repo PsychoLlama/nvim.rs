@@ -44,7 +44,7 @@ pub use unpack::{BodyWalk, Building, UnpackError, unpack};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pack::{mpack_object, pack_to_bytes};
+    use crate::pack::pack_to_bytes;
 
     /// A value of every kind the wire carries, nested both ways.
     fn sample() -> Object {
@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn a_packed_value_unpacks_to_itself() {
         let mut value = sample();
-        let bytes = pack_to_bytes::<()>(|packer| mpack_object(&mut value, packer));
+        let bytes = pack_to_bytes::<()>(|packer| packer.object(&mut value));
         let back = unpack(&bytes).expect("what the packer wrote is msgpack");
         assert_eq!(format!("{back:?}"), format!("{:?}", sample()));
     }
@@ -83,7 +83,7 @@ mod tests {
     #[test]
     fn a_truncated_value_is_incomplete_and_a_longer_one_trails() {
         let mut value = sample();
-        let mut bytes = pack_to_bytes::<()>(|packer| mpack_object(&mut value, packer));
+        let mut bytes = pack_to_bytes::<()>(|packer| packer.object(&mut value));
         assert_eq!(
             unpack(&bytes[..bytes.len() - 1]).err(),
             Some(UnpackError::Incomplete)
@@ -108,7 +108,7 @@ mod tests {
         // stands, drops without a release, and packs as its hint.
         let mut value = Object::luaref(41);
         assert_eq!(value.clone().into_luaref(), Some(41));
-        let bytes = pack_to_bytes::<()>(|packer| mpack_object(&mut value, packer));
+        let bytes = pack_to_bytes::<()>(|packer| packer.object(&mut value));
         assert_eq!(
             unpack(&bytes).ok().and_then(Object::into_string),
             Some(ApiString::from("<Lua 41>"))

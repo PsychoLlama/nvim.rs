@@ -16,10 +16,6 @@ use crate::eval::typval_encode::{
     Container, ConvPath, ConvType, Flow, Refused, TypvalSink, encode_typval,
 };
 use crate::msgpack_rpc::packer::PackerBuffer;
-use crate::msgpack_rpc::packer::{
-    mpack_array, mpack_bin, mpack_bool, mpack_check_buffer, mpack_ext, mpack_float8, mpack_integer,
-    mpack_map, mpack_nil, mpack_str, mpack_uint64,
-};
 use crate::types::{Float, TypVal};
 
 #[derive(Debug)]
@@ -34,51 +30,51 @@ impl TypvalSink for MsgpackSink<'_> {
     /// msgpack is written straight into a fixed buffer, so every item starts
     /// by making sure there is room for a header.
     fn check_before(&mut self) -> Result<(), Refused> {
-        mpack_check_buffer(self.packer);
+        self.packer.make_room();
         Ok(())
     }
 
     fn conv_nil(&mut self) {
-        mpack_nil(self.packer);
+        self.packer.nil();
     }
 
     fn conv_bool(&mut self, num: bool) {
-        mpack_bool(self.packer, num);
+        self.packer.bool(num);
     }
 
     fn conv_number(&mut self, num: i64) {
-        mpack_integer(self.packer, num);
+        self.packer.integer(num);
     }
 
     fn conv_unsigned_number(&mut self, num: u64) {
-        mpack_uint64(self.packer, num);
+        self.packer.uint64(num);
     }
 
     fn conv_float(&mut self, flt: Float) -> Flow {
-        mpack_float8(self.packer, flt);
+        self.packer.float(flt);
         Flow::Go
     }
 
     /// A Vimscript string is bytes, not text: it can hold NULs and invalid
     /// UTF-8, so it goes out as `bin`.
     fn conv_string(&mut self, bytes: &[u8]) -> Flow {
-        mpack_bin(bytes, self.packer);
+        self.packer.bin(bytes);
         Flow::Go
     }
 
     /// A dictionary key, or a `{_TYPE: string}` payload: text, so `str`.
     fn conv_str_string(&mut self, bytes: &[u8]) -> Flow {
-        mpack_str(bytes, self.packer);
+        self.packer.str(bytes);
         Flow::Go
     }
 
     fn conv_ext_string(&mut self, bytes: &[u8], ext_type: i8) -> Flow {
-        mpack_ext(bytes, ext_type, self.packer);
+        self.packer.ext(bytes, ext_type);
         Flow::Go
     }
 
     fn conv_blob(&mut self, bytes: &[u8]) {
-        mpack_bin(bytes, self.packer);
+        self.packer.bin(bytes);
     }
 
     fn conv_func_start(
@@ -91,22 +87,22 @@ impl TypvalSink for MsgpackSink<'_> {
     }
 
     fn conv_empty_list(&mut self) {
-        mpack_array(self.packer, 0);
+        self.packer.array(0);
     }
 
     fn conv_empty_dict(&mut self) {
-        mpack_map(self.packer, 0);
+        self.packer.map(0);
     }
 
     fn conv_list_start(&mut self, len: c_int) -> Flow {
         let len = u32::try_from(len).expect("a list length is never negative");
-        mpack_array(self.packer, len);
+        self.packer.array(len);
         Flow::Go
     }
 
     fn conv_dict_start(&mut self, len: usize) -> Flow {
         let len = u32::try_from(len).expect("a dict never holds four billion keys");
-        mpack_map(self.packer, len);
+        self.packer.map(len);
         Flow::Go
     }
 

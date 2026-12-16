@@ -5,7 +5,7 @@
 //! through, with an emphasis on inputs that are not valid
 //! msgpack at all.
 
-use apivalue::pack::{mpack_object, pack_to_bytes};
+use apivalue::pack::pack_to_bytes;
 use apivalue::{Object, UnpackError, unpack};
 
 /// What one decode produced: the object, or why there is none.
@@ -213,6 +213,6 @@ fn a_nested_tree_round_trips_through_the_packer() {
     assert_eq!(wide[0].as_array().map(|a| a.len()), Some(20));
     assert_eq!(wide[1].as_dict().map(|d| d.len()), Some(17));
 
-    let packed = pack_to_bytes::<()>(|buffer| mpack_object(&mut decoded.object, buffer));
+    let packed = pack_to_bytes::<()>(|buffer| buffer.object(&mut decoded.object));
     assert_eq!(packed, wire);
 }

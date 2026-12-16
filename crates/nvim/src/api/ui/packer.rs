@@ -11,7 +11,7 @@
 //! Two of those array lengths are not known when their header has to be
 //! written — how many events the batch will hold, and how many argument
 //! lists this event will get. Both are emitted as a fixed-width 16-bit
-//! header with a placeholder ([`mpack_array_dyn16`]) whose position is
+//! header with a placeholder (`PackerBuffer::array_dyn16`) whose position is
 //! remembered on the [`RemoteUI`] (`nevents_pos`, `ncalls_pos`) and
 //! overwritten once the count is known. That back-patch is what lets the
 //! batch be streamed into a fixed 4 KiB block instead of being assembled in
@@ -42,9 +42,6 @@ use crate::event::wstream::SharedBuffer;
 use crate::memory::{BLOCK_SIZE, block_vec};
 use crate::msgpack_rpc::channel::rpc_write_raw;
 use crate::msgpack_rpc::packer::{Addressees, PackerBuffer};
-use crate::msgpack_rpc::packer::{
-    mpack_array, mpack_array_dyn16, mpack_object_array, mpack_str_small, mpack_uint,
-};
 use crate::types::Array;
 use crate::ui::state::RemoteUI;
 use core::ffi::CStr;
@@ -105,18 +102,18 @@ pub(super) fn prepare_call(ui: &mut RemoteUI, name: &'static CStr) {
     if ui.nevents_pos.is_none() {
         // The notification header, once per batch. The block has room --
         // `EVENT_BUF_SIZE` bytes are kept free for exactly this.
-        mpack_array(&mut ui.packer, 3);
-        mpack_uint(&mut ui.packer, 2);
-        mpack_str_small(&mut ui.packer, b"redraw");
-        let pos = mpack_array_dyn16(&mut ui.packer);
+        ui.packer.array(3);
+        ui.packer.uint(2);
+        ui.packer.short_str(b"redraw");
+        let pos = ui.packer.array_dyn16();
         ui.nevents_pos = Some(pos);
         debug_assert!(ui.cur_event.is_none());
     }
     flush_event(ui);
     ui.cur_event = Some(name);
-    let pos = mpack_array_dyn16(&mut ui.packer);
+    let pos = ui.packer.array_dyn16();
     ui.ncalls_pos = Some(pos);
-    mpack_str_small(&mut ui.packer, name.to_bytes());
+    ui.packer.short_str(name.to_bytes());
     ui.nevents += 1;
     ui.ncalls = 1;
 }
@@ -124,7 +121,7 @@ pub(super) fn prepare_call(ui: &mut RemoteUI, name: &'static CStr) {
 /// Queues `name(args...)` on `ui`'s buffer.
 pub(super) fn push_call(ui: &mut RemoteUI, name: &'static CStr, mut args: Array) {
     prepare_call(ui, name);
-    mpack_object_array(&mut args, &mut ui.packer);
+    ui.packer.objects(&mut args);
     if ui.packer.capacity() > UI_BUF_SIZE {
         // The arguments outgrew the block (see the module docs): the event
         // is complete now, so the batch goes out whole.

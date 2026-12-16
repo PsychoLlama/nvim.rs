@@ -11,11 +11,9 @@ use crate::api::private::dispatch_wrappers::handle_nvim_paste;
 use crate::event::wstream::SharedBuffer;
 use crate::memory::{block_vec, recycle_block};
 use crate::msgpack_rpc::handler::{ApiDispatchFn, MsgpackRpcRequestHandler};
+use crate::msgpack_rpc::packer::Addressees;
 use crate::msgpack_rpc::packer::PackerBuffer;
 use crate::msgpack_rpc::packer::format::NIL;
-use crate::msgpack_rpc::packer::{
-    Addressees, mpack_array, mpack_integer, mpack_object, mpack_object_array, mpack_str, mpack_uint,
-};
 use crate::os::libc::{uint32_t, uint64_t};
 use crate::types::api::{MESSAGE_TYPE_NOTIFICATION, MESSAGE_TYPE_REQUEST, MESSAGE_TYPE_RESPONSE};
 use crate::types::{ApiString, Array, ERROR_TYPE_NONE, Error, Integer, MessageType, Object};
@@ -32,7 +30,7 @@ pub(crate) fn serialize_request(
 ) {
     let mut packer = packer_buffer_init(chans);
     let is_request = request_id != 0;
-    mpack_array(&mut packer, if is_request { 4 } else { 3 });
+    packer.array(if is_request { 4 } else { 3 });
     let kind = if is_request {
         MESSAGE_TYPE_REQUEST
     } else {
@@ -40,10 +38,10 @@ pub(crate) fn serialize_request(
     };
     packer.push_byte(kind.to_le_bytes()[0]);
     if is_request {
-        mpack_uint(&mut packer, request_id);
+        packer.uint(request_id);
     }
-    mpack_str(method, &mut packer);
-    mpack_object_array(&mut args, &mut packer);
+    packer.str(method);
+    packer.objects(&mut args);
     packer_buffer_finish(&mut packer);
 }
 
@@ -73,17 +71,17 @@ pub fn serialize_response(
     }
 
     let mut packer = packer_buffer_init(Addressees::One(channel_id));
-    mpack_array(&mut packer, 4);
+    packer.array(4);
     packer.push_byte(MESSAGE_TYPE_RESPONSE.to_le_bytes()[0]);
-    mpack_uint(&mut packer, response_id);
+    packer.uint(response_id);
     if errored {
-        mpack_array(&mut packer, 2);
-        mpack_integer(&mut packer, Integer::from(err_type));
-        mpack_str(err.message_or_empty().to_bytes(), &mut packer);
+        packer.array(2);
+        packer.integer(Integer::from(err_type));
+        packer.str(err.message_or_empty().to_bytes());
         packer.push_byte(NIL);
     } else {
         packer.push_byte(NIL);
-        mpack_object(arg, &mut packer);
+        packer.object(arg);
     }
     packer_buffer_finish(&mut packer);
     trace::log_response(trace::SEND, channel_id, errored, response_id);

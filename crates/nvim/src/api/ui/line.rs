@@ -32,9 +32,6 @@ use super::packer::{MAX_CELLS_PENDING, UI_BUF_SIZE, prepare_call, push_call, ui_
 use crate::grid::schar::MAX_SCHAR_SIZE;
 use crate::grid::{SCHAR_BUF_SIZE, SCharBuf, schar_copy, schar_get_adv};
 use crate::mbyte::ambiguous_width_at;
-use crate::msgpack_rpc::packer::{
-    mpack_array, mpack_array_dyn16, mpack_bool, mpack_str_small, mpack_uint,
-};
 use crate::narrow::{len_as_integer, number_as_int, number_as_u32};
 use crate::types::builders::ArrayBuf;
 use crate::types::{Integer, ScreenAttr, ScreenChar};
@@ -141,7 +138,7 @@ fn raw_line_linegrid(
             // `lenpos` is this event's placeholder, in the block still
             // being packed into.
             ui.packer.patch_be16(lenpos, nelem);
-            mpack_bool(&mut ui.packer, false);
+            ui.packer.bool(false);
             ui_flush_buf(ui);
             prepare_call(ui, GRID_LINE);
             let reached = startcol + len_as_integer(i - (repeat as usize - 1));
@@ -159,7 +156,7 @@ fn raw_line_linegrid(
         };
         nelem += 1;
         // The check above left room for a whole cell.
-        mpack_array(&mut ui.packer, fields);
+        ui.packer.array(fields);
         // The text's fixstr header carries its length, so the text is
         // copied out first and goes down after it.
         let mut glyph = [0u8; MAX_SCHAR_SIZE];
@@ -168,9 +165,9 @@ fn raw_line_linegrid(
             .push_byte(u8::try_from(0xa0 | len).expect("a cell's text fits a fixstr"));
         ui.packer.push(&glyph[..len]);
         if fields >= 2 {
-            mpack_uint(&mut ui.packer, hl.cast_unsigned());
+            ui.packer.uint(hl.cast_unsigned());
             if fields >= 3 {
-                mpack_uint(&mut ui.packer, repeat);
+                ui.packer.uint(repeat);
             }
         }
 
@@ -195,27 +192,27 @@ fn raw_line_linegrid(
     // `lenpos` is the last event's placeholder, and the reserve covers the
     // closing byte.
     ui.packer.patch_be16(lenpos, nelem);
-    mpack_bool(&mut ui.packer, flags & LINE_FLAG_WRAP != 0);
+    ui.packer.bool(flags & LINE_FLAG_WRAP != 0);
 }
 
 /// Writes a `grid_line` argument list up to its cell array, returning where
 /// that array's length has to be patched in. The block must have room for
 /// the header.
 fn open_line(ui: &mut RemoteUI, grid: Integer, row: Integer, startcol: Integer) -> usize {
-    mpack_array(&mut ui.packer, 5);
+    ui.packer.array(5);
     for value in [grid, row, startcol] {
-        mpack_uint(&mut ui.packer, number_as_u32(value));
+        ui.packer.uint(number_as_u32(value));
     }
-    mpack_array_dyn16(&mut ui.packer)
+    ui.packer.array_dyn16()
 }
 
 /// Writes a cell that clears `repeat` columns with `attr`. The block must
 /// have room for it.
 fn push_clear(ui: &mut RemoteUI, attr: Integer, repeat: u32) {
-    mpack_array(&mut ui.packer, 3);
-    mpack_str_small(&mut ui.packer, b" ");
-    mpack_uint(&mut ui.packer, number_as_u32(attr));
-    mpack_uint(&mut ui.packer, repeat);
+    ui.packer.array(3);
+    ui.packer.short_str(b" ");
+    ui.packer.uint(number_as_u32(attr));
+    ui.packer.uint(repeat);
 }
 
 /// [`remote_ui_raw_line`] for a UI on the pre-`ext_linegrid` protocol.
