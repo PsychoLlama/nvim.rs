@@ -80,6 +80,9 @@ nvim-tui = { path = "../tui" }
 # Fuzzy matching: fzy's scorer over characters, asking a `CharClass` the
 # editor implements (`fuzzy.rs`); a crate of this repo's own.
 nvim-fuzzy = { path = "../fuzzy" }
+# Where the buffers in a diff differ: the list of blocks, kept in step with
+# edits, and what has changed inside a line.
+nvim-diffblocks = { path = "../diffblocks" }
 # The `linematch` refinement of one diff block's lines, for 'diffopt' and
 # `vim.text.diff()`; a crate of this repo's own, with no dependencies.
 nvim-linematch = { path = "../linematch" }

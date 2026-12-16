@@ -26,6 +26,7 @@ use crate::types::EcmdCmd;
 use crate::types::Handle;
 use crate::types::{CmdLine, ExArgt};
 use crate::winlayer::{Buf, TabPage, Win, windows};
+use ::diffblocks::{LineKind, Status};
 use core::ffi::{CStr, c_int};
 
 /// `emsg(gettext(msg))`, the pair every error here is reported through.
@@ -183,10 +184,10 @@ pub fn ex_diffgetput(excmd: &mut ExArg) {
         let line1 = excmd.line1;
         // The short circuit is upstream's.
         let below_end = line1 == Buf::current().line_count()
-            && diff_check_with_linestatus(Win::current(), line1) == (0, 0)
+            && diff_status(Win::current(), line1) == Status::default()
             && (line1 == LineNr::ONE || {
-                let (fill, linestatus) = diff_check_with_linestatus(Win::current(), line1 - 1);
-                fill >= 0 && linestatus == 0
+                let above = diff_status(Win::current(), line1 - 1);
+                above.filler >= 0 && above.line == LineKind::Same
             });
         if below_end {
             excmd.line2 += 1;
@@ -260,7 +261,7 @@ pub fn ex_diffgetput(excmd: &mut ExArg) {
 /// `end_skip` are how much of the first and last block the range cuts off.
 ///
 /// The walk holds an index, never a block: `u_save` and `changed_lines` run
-/// user code, and the list's generation says whether the index still means
+/// user code, and the list's shape number says whether the index still means
 /// what it did. Any change of shape stops the walk there.
 fn diffgetput(
     addr_count: c_int,
@@ -275,37 +276,39 @@ fn diffgetput(
     let mut off: i32 = 0;
     let mut at = 0;
     while at < tp.diff_len() {
-        let (df_lnum, df_count) = {
+        let spans = {
             let tpr = tp.read();
             let blocks = &tpr.tp_diff;
+            let start = |at: usize| blocks.get(at).map(|block| block[idx_cur].first);
+            let end = |at: usize| blocks.get(at).map(|block| block[idx_cur].end());
             if addr_count == 0 {
                 // Without a range, a run of blocks that touch is taken as one.
-                while let Some(next) = blocks.get(at + 1)
-                    && next.df_lnum[idx_cur] == blocks[at].end(idx_cur)
-                    && next.df_lnum[idx_cur] == line1 + off + 1
+                while start(at + 1).is_some()
+                    && start(at + 1) == end(at)
+                    && start(at + 1) == Some(line1 + off + 1)
                 {
                     at += 1;
                 }
             }
-            let out = (blocks[at].df_lnum, blocks[at].df_count);
+            let spans = blocks.get(at).expect("a block of the list").spans();
             drop(tpr);
-            out
+            spans
         };
-        let end = |idx: usize| df_lnum[idx] + df_count[idx];
-        if df_lnum[idx_cur] > line2 + off {
+        let (cur, from, to) = (spans[idx_cur], spans[idx_from], spans[idx_to]);
+        if cur.first > line2 + off {
             break;
         }
         let mut freed = false;
-        let mut lnum = df_lnum[idx_to];
-        let mut count = df_count[idx_to];
-        let generation = tp.tp_diff_gen();
+        let mut lnum = to.first;
+        let mut count = to.count;
+        let generation = tp.diff_shape();
         // The short circuit is upstream's.
         // The empty line of an empty buffer is deleted below: include it in
         // the undo information, or undo leaves a line behind.
         let undo_bot = lnum + count + i32::from(count == 0 && buf_is_empty(Buf::current()));
-        let undoable = end(idx_cur) > line1 + off && u_save(lnum - 1, undo_bot).is_ok();
+        let undoable = cur.end() > line1 + off && u_save(lnum - 1, undo_bot).is_ok();
         // `u_save` can run `FileChangedRO`.
-        if tp.tp_diff_gen() != generation {
+        if tp.diff_shape() != generation {
             break;
         }
         if undoable {
@@ -314,7 +317,7 @@ fn diffgetput(
             let mut start_skip = 0;
             let mut end_skip = 0;
             if addr_count > 0 {
-                start_skip = line1 + off - df_lnum[idx_cur];
+                start_skip = line1 + off - cur.first;
                 if start_skip > 0 {
                     if start_skip > count {
                         lnum += count;
@@ -326,13 +329,13 @@ fn diffgetput(
                 } else {
                     start_skip = 0;
                 }
-                end_skip = end(idx_cur) - 1 - (line2 + off);
+                end_skip = cur.end() - 1 - (line2 + off);
                 if end_skip > 0 {
                     if idx_cur == idx_from {
-                        count = count.min(df_count[idx_cur] - start_skip - end_skip);
+                        count = count.min(cur.count - start_skip - end_skip);
                     } else {
                         count -= end_skip;
-                        end_skip = (df_count[idx_from] - start_skip - count).max(0);
+                        end_skip = (from.count - start_skip - count).max(0);
                     }
                 } else {
                     end_skip = 0;
@@ -348,9 +351,9 @@ fn diffgetput(
                 }
             }
             let mut i = 0;
-            while i < df_count[idx_from] - start_skip - end_skip {
+            while i < from.count - start_skip - end_skip {
                 let src = tp.used_diffbuf(idx_from);
-                let nr = df_lnum[idx_from] + start_skip + i;
+                let nr = from.first + start_skip + i;
                 if nr > src.line_count() {
                     break;
                 }
@@ -367,32 +370,26 @@ fn diffgetput(
                 }
                 i += 1;
             }
-            let new_count = df_count[idx_to] + added;
-            tp.edit().tp_diff[at].df_count[idx_to] = new_count;
+            let new_count = to.count + added;
+            tp.with_diff(|blocks| blocks.set_count(at, idx_to, new_count));
 
             // A block that now reads the same in every buffer is not a
             // difference any more.
             let mut freed_ranges = None;
             if start_skip == 0 && end_skip == 0 {
-                let slots = tp.tp_diffbuf();
-                let tpr = tp.read();
-                let dp = &tpr.tp_diff[at];
-                let all_equal = (0..DB_COUNT as usize).all(|i| {
-                    slots[i].is_none()
-                        || i == idx_from
-                        || i == idx_to
-                        || diff_equal_entry(dp, &slots, idx_from, i)
-                });
-                drop(tpr);
-                if all_equal {
+                let texts = tp.diff_texts();
+                let is_settled =
+                    tp.read()
+                        .tp_diff
+                        .is_settled(at, &texts, diff_rules(), idx_from, idx_to);
+                if is_settled {
                     // The ranges, kept for the fold update below; the block
                     // itself goes now.
-                    let dp = tp.with_diff(|blocks| blocks.remove(at));
-                    freed_ranges = Some((dp.df_lnum, dp.df_count));
+                    freed_ranges = Some(tp.with_diff(|blocks| blocks.remove(at)).spans());
                     freed = true;
                 }
             }
-            let generation = tp.tp_diff_gen();
+            let generation = tp.diff_shape();
 
             let last = lnum + count - 1;
             let max = MAXLNUM.get();
@@ -413,20 +410,20 @@ fn diffgetput(
             let cb = Buf::current();
             extmark_adjust(cb, lnum, last, max, amount, EXTMARK_UNDO);
             changed_lines(cb, lnum, ColNr::ZERO, lnum + count, amount, true);
-            if let Some((lnum, count)) = &freed_ranges {
-                diff_fold_update(lnum, count, len_as_int(idx_to));
+            if let Some(lines) = &freed_ranges {
+                diff_fold_update(lines, len_as_int(idx_to));
             }
             // `mark_adjust` may drop blocks, and `changed_lines` runs
             // autocommands and buffer-update callbacks: if either changed
             // the list's shape, the index no longer means this block.
             // Upstream re-checks only when lines were added or removed, and
             // otherwise writes through a block that may be gone.
-            if tp.tp_diff_gen() != generation {
+            if tp.diff_shape() != generation {
                 break;
             }
             if !freed {
                 // `mark_adjust` may have changed the count in a wrong way.
-                tp.edit().tp_diff[at].df_count[idx_to] = new_count;
+                tp.with_diff(|blocks| blocks.set_count(at, idx_to, new_count));
             }
             if idx_cur == idx_to {
                 off += amount;

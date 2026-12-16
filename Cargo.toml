@@ -9,6 +9,7 @@ members = [
   "crates/cindent",
   "crates/cjson",
   "crates/denseset",
+  "crates/diffblocks",
   "crates/digraph",
   "crates/filename",
   "crates/filesearch",

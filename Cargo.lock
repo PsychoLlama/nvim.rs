@@ -19,6 +19,7 @@ dependencies = [
  "nvim-cindent",
  "nvim-cjson",
  "nvim-denseset",
+ "nvim-diffblocks",
  "nvim-digraph",
  "nvim-errorformat",
  "nvim-eventloop",
@@ -104,6 +105,16 @@ dependencies = [
 [[package]]
 name = "nvim-denseset"
 version = "0.0.0"
+
+[[package]]
+name = "nvim-diffblocks"
+version = "0.0.0"
+dependencies = [
+ "nvim-linematch",
+ "nvim-pos",
+ "nvim-unicode",
+ "nvim-xdiff",
+]
 
 [[package]]
 name = "nvim-digraph"

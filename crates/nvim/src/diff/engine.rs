@@ -16,10 +16,11 @@ use crate::os::cshim::{IS_SPACE, ctype_bits};
 use crate::os::env::{env_exists, env_unset};
 use crate::shell::call_shell_text;
 use crate::types::Failed;
-use core::ffi::{CStr, c_int};
+use ::diffblocks::{Engine, Hunk, Rules, read_hunks};
+use core::ffi::CStr;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::Write;
+use std::io::{BufReader, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
@@ -31,9 +32,6 @@ use std::path::Path;
 /// remembered as unsupported and the whole thing is tried again without it.
 pub(crate) fn check_external_diff(names: TempNames<'_>) -> Result<(), Failed> {
     let [orig, new, out] = names;
-    fn path(name: &CStr) -> &Path {
-        OsStr::from_bytes(name.to_bytes()).as_ref()
-    }
     // `fopen(name, "w")` and one `fwrite`: whether the write failed.
     let write = |name: &CStr, text: &[u8]| {
         File::create(path(name)).map(|mut file| file.write_all(text).is_err())
@@ -101,55 +99,58 @@ pub(crate) fn check_external_diff(names: TempNames<'_>) -> Result<(), Failed> {
 pub(crate) fn diff_file_internal(
     orig: &[u8],
     new: &[u8],
-    hunks: &mut Vec<DiffHunk>,
+    hunks: &mut Vec<Hunk>,
 ) -> Result<(), Failed> {
-    let flags = DIFF_FLAGS.get();
-    let DiffAlgorithm {
-        algorithm,
-        indent_heuristic,
-    } = DIFF_ALGORITHM.get();
-    // `'diffopt'`'s ignore flags map onto the engine's own; `icase` does not,
-    // and is applied while writing the buffers out instead. `'diffanchors'`
-    // is implemented by splitting the buffers, not by the engine's anchors.
-    let options = xdiff::Options {
-        algorithm,
-        indent_heuristic,
-        ignore: xdiff::Ignore {
-            whitespace: flags & DIFF_IWHITEALL != 0,
-            whitespace_change: flags & DIFF_IWHITE != 0,
-            whitespace_at_eol: flags & DIFF_IWHITEEOL != 0,
-            cr_at_eol: false,
-            blank_lines: flags & DIFF_IBLANK != 0,
-        },
-        spaces: locale_spaces(),
-        anchors: Vec::new(),
-    };
-    let too_big = |text: &[u8]| i64::try_from(text.len()).map_or(true, |n| n > MAX_XDIFF_SIZE);
-    // Each hunk comes back as zero-based line ranges; the list wants line
-    // numbers and counts.
-    let as_hunk = |hunk: xdiff::Hunk| {
-        let int = |n: usize| c_int::try_from(n).ok();
-        Some(DiffHunk {
-            lnum_orig: LineNr::new(int(hunk.before.start + 1)?),
-            count_orig: int(hunk.before.len())?,
-            lnum_new: LineNr::new(int(hunk.after.start + 1)?),
-            count_new: int(hunk.after.len())?,
-        })
-    };
-    let found = (!too_big(orig) && !too_big(new))
-        .then(|| xdiff::diff(orig, new, &options).ok())
-        .flatten()
-        .and_then(|diff| {
-            diff.hunks(xdiff::Context::NONE)
-                .map(as_hunk)
-                .collect::<Option<Vec<_>>>()
-        });
-    let Some(found) = found else {
+    let Ok(found) = diff_engine().hunks(diff_rules(), orig, new) else {
         emsg(gettext(E_PROBLEM_CREATING_INTERNAL_DIFF));
         return Err(Failed);
     };
     hunks.extend(found);
     Ok(())
+}
+
+/// The differences that `'diffopt'` says do not matter.
+pub(crate) fn diff_rules() -> Rules {
+    let flags = DIFF_FLAGS.get();
+    Rules {
+        ignore_case: flags & DIFF_ICASE != 0,
+        ignore_blank_lines: flags & DIFF_IBLANK != 0,
+        ignore_white_amount: flags & DIFF_IWHITE != 0,
+        ignore_white: flags & DIFF_IWHITEALL != 0,
+        ignore_white_at_end: flags & DIFF_IWHITEEOL != 0,
+    }
+}
+
+/// The built-in engine, as `'diffopt'` wants it.
+pub(crate) fn diff_engine() -> Engine {
+    let DiffAlgorithm {
+        algorithm,
+        indent_heuristic,
+    } = DIFF_ALGORITHM.get();
+    Engine {
+        algorithm,
+        indent_heuristic,
+        spaces: locale_spaces(),
+    }
+}
+
+/// The hunks of `dio`'s run, or E98, said, when the external diff's output
+/// cannot be opened.
+pub(crate) fn found_hunks(dio: &mut DiffIo) -> Result<Vec<Hunk>, Failed> {
+    if dio.internal {
+        return Ok(core::mem::take(&mut dio.diff.hunks));
+    }
+    let name = dio.diff.fname.as_ref();
+    let Some(file) = name.and_then(|name| File::open(path(name.as_cstr())).ok()) else {
+        emsg(gettext(c"E98: Cannot read diff output"));
+        return Err(Failed);
+    };
+    Ok(read_hunks(BufReader::new(file)).collect())
+}
+
+/// A temp file's name, for `std`.
+fn path(name: &CStr) -> &Path {
+    OsStr::from_bytes(name.to_bytes()).as_ref()
 }
 
 /// Which bytes are whitespace to the diff engine: `isspace(3)`'s answer in

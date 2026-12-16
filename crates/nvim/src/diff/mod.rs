@@ -1,7 +1,8 @@
 //! Diff mode: the block list, the engines that build it, and the answers
 //! the drawer reads off it.
 //!
-//! The thirteen children hold the code; this file holds the surface they
+//! The blocks themselves are [`diffblocks`]'s. The nine children hold what
+//! the editor does with them; this file holds the surface they
 //! share -- the owned `DiffIn`/`DiffOut`/`DiffIo` triple a diff run is
 //! carried in, the `DIFF_*` bits of `'diffopt'`, and the module's
 //! **process-wide state**, which is six cells and nothing else:
@@ -24,9 +25,8 @@
 //! Everything a *window* knows about its diff lives on `Window`/`Tabpage`
 //! instead (`w_p_diff`, `tp_diffbuf`, `tp_diff`, `tp_diff_invalid`), so
 //! there is no per-window state here to narrow. The block list `tp_diff` is
-//! lent by `TabPage::with_diff` to pure list operations only; code that holds
-//! a position in it across user code holds an index and the list's
-//! generation, `tp_diff_gen`.
+//! lent by `TabPage::with_diff`; code that holds a position in it across user
+//! code holds an index and the list's shape number, `TabPage::diff_shape`.
 
 #![forbid(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
@@ -61,7 +61,6 @@ use crate::highlight::Hlf;
 use crate::highlight_group::{HLF_ADD, HLF_CHD, HLF_NONE, HLF_TXA, HLF_TXD};
 use crate::input::state::KEY_TYPED;
 use crate::mark::{mark_adjust, setpcmark};
-use crate::mbyte::{head_off, utf_char2len};
 use crate::memline::{Lines, ml_append_cstr, ml_delete};
 use crate::memory::XString;
 use crate::message::emsg;
@@ -79,48 +78,38 @@ use crate::option::vars::{P_DEX, p_sbo, p_srr};
 use crate::option::{OptionTarget, set_option_direct_for, set_option_value_give_err};
 use crate::options::{OPT_BO_FLAG_OPERATOR, OPT_DIFF, OPT_FOLDMETHOD};
 use crate::os::fs::{os_chdir, os_remove};
-use crate::os::libc::{size_t, uint64_t};
+use crate::os::libc::size_t;
 use crate::pos::{MAXCOL, MAXLNUM};
-use crate::search::{BACKWARD, FORWARD};
+use crate::search::BACKWARD;
 use crate::shell::ShellOpts;
 use crate::strings::shellescape;
 use crate::types::{
-    ApiString, CmdAddr, CmdModFlags, ColNr, DiffBlock, DiffLine, DiffLineChange, ExArg, LineNr,
-    OptInt, ScriptId, TypVal, VarNumber,
+    ApiString, CmdAddr, CmdModFlags, ColNr, ExArg, LineNr, OptInt, ScriptId, TypVal, VarNumber,
 };
 use crate::ui::vim_beep;
 use crate::undo::{u_save, u_sync};
 use crate::window::{
     WSP_VERT, frames_locked, scroll_to_fraction, set_fraction, win_split, win_valid,
 };
-use linematch::Decision;
 
 // The carve of the transpiled module; see each child's docs.
 mod block;
-mod compare;
 mod engine;
 mod excmd;
 mod fold;
 mod getput;
-mod hunk;
 mod inline;
-mod lmatch;
 mod opts;
-mod refine;
 mod scroll;
 mod update;
 
 pub use self::block::*;
-pub(crate) use self::compare::*;
 pub(crate) use self::engine::*;
 pub use self::excmd::*;
 pub use self::fold::*;
 pub use self::getput::*;
-pub(crate) use self::hunk::*;
 pub use self::inline::*;
-pub use self::lmatch::*;
 pub use self::opts::*;
-pub(crate) use self::refine::*;
 pub use self::scroll::*;
 pub use self::update::*;
 /// One diff run: the two sides and the answer.
@@ -154,7 +143,7 @@ pub struct DiffOut {
     pub fname: Option<XString>,
     /// The hunks the internal engine produced; empty when the run went
     /// through a temp file named by `fname` instead.
-    pub hunks: Vec<DiffHunk>,
+    pub hunks: Vec<::diffblocks::Hunk>,
 }
 #[derive(Default, Debug)]
 pub struct DiffIn {
@@ -164,21 +153,12 @@ pub struct DiffIn {
     /// The buffer's lines as one NL-terminated memory image.
     pub text: Vec<u8>,
 }
-#[derive(Copy, Clone, Debug)]
-pub struct DiffHunk {
-    pub lnum_orig: LineNr,
-    pub count_orig: ::core::ffi::c_int,
-    pub lnum_new: LineNr,
-    pub count_new: ::core::ffi::c_int,
-}
 pub const MAX_DIFF_ANCHORS: ::core::ffi::c_int = 20;
-#[derive(Debug)]
-pub struct LinemapEntry {
-    pub byte_start: ColNr,
-    pub num_bytes: i32,
-    pub lineoff: ::core::ffi::c_int,
-}
 pub const DB_COUNT: ::core::ffi::c_int = 8 as ::core::ffi::c_int;
+const _: () = assert!(
+    DB_COUNT as usize == ::diffblocks::MAX_SIDES,
+    "a slot is a side"
+);
 static DIFF_BUSY: GlobalCell<bool> = GlobalCell::new(false);
 static DIFF_NEED_UPDATE: GlobalCell<bool> = GlobalCell::new(false);
 pub const DIFF_FILLER: ::core::ffi::c_int = 0x1 as ::core::ffi::c_int;
@@ -217,14 +197,6 @@ static DIFF_ALGORITHM: GlobalCell<DiffAlgorithm> = GlobalCell::new(DiffAlgorithm
     algorithm: xdiff::Algorithm::Myers,
     indent_heuristic: true,
 });
-/// `inline:word`'s gap threshold, in bytes.
-///
-/// A `static int` upstream, with no setter: `'diffopt'` has no spelling that
-/// reaches it, so it is a tuning constant rather than option state and does
-/// not belong in a cell.
-const DIFF_WORD_GAP: ::core::ffi::c_int = 5;
 static LINEMATCH_LINES: GlobalCell<::core::ffi::c_int> = GlobalCell::new(40 as ::core::ffi::c_int);
 pub const LBUFLEN: ::core::ffi::c_int = 50 as ::core::ffi::c_int;
-pub const MAX_XDIFF_SIZE: ::core::ffi::c_long =
-    1024 as ::core::ffi::c_long * 1024 as ::core::ffi::c_long * 1023 as ::core::ffi::c_long;
 static DIFF_A_WORKS: GlobalCell<Option<bool>> = GlobalCell::new(None);

@@ -27,15 +27,15 @@ pub use self::api::{
     OBJECT_TYPE_WINDOW, Object, ObjectType, TabpageHandle, WindowHandle,
 };
 pub use self::api_error::Error;
+pub(crate) use self::buffer::KeymapEntry;
 pub use self::buffer::{
     AlignTextPos, BfaFlags, BlnFlags, BorderTextType, BufName, BufUpdateCallbacks, Buffer,
-    BufferRef, DiffBlock, DiffLineChange, DispTick, DoBufAction, DoBufStart, FLOAT_ANCHOR_EAST,
-    FLOAT_ANCHOR_SOUTH, FLOAT_RELATIVE_CURSOR, FLOAT_RELATIVE_EDITOR, FLOAT_RELATIVE_LASTSTATUS,
-    FLOAT_RELATIVE_MOUSE, FLOAT_RELATIVE_TABLINE, FLOAT_RELATIVE_WINDOW, FcsChars, FloatAnchor,
-    FloatRelative, GetFileFlags, GetFileRet, LLPos, LcsChars, MatchItem, MatchState, PosSave,
-    Shown, SynBlock, SynTime, Taggy, WinConfig, WinSplit, WinStyle, file_buffer_b_signcols,
+    BufferRef, DispTick, DoBufAction, DoBufStart, FLOAT_ANCHOR_EAST, FLOAT_ANCHOR_SOUTH,
+    FLOAT_RELATIVE_CURSOR, FLOAT_RELATIVE_EDITOR, FLOAT_RELATIVE_LASTSTATUS, FLOAT_RELATIVE_MOUSE,
+    FLOAT_RELATIVE_TABLINE, FLOAT_RELATIVE_WINDOW, FcsChars, FloatAnchor, FloatRelative,
+    GetFileFlags, GetFileRet, LLPos, LcsChars, MatchItem, MatchState, PosSave, Shown, SynBlock,
+    SynTime, Taggy, WinConfig, WinSplit, WinStyle, file_buffer_b_signcols,
 };
-pub(crate) use self::buffer::{DiffLine, DiffLineChanges, KeymapEntry};
 pub use self::cmdidx::CmdIdx;
 pub use self::eval::{
     ExprType, MessagePackType, NotAVimVar, SaveVEvent, Timer, VAR_FLAVOUR_DEFAULT,

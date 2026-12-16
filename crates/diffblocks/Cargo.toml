@@ -1,0 +1,38 @@
+[package]
+name = "nvim-diffblocks"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "What differs between up to eight texts: blocks of lines, kept in step with edits"
+# Vim's diff.c, under the Vim license. See LICENSE.txt.
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "diffblocks"
+
+[dependencies]
+# Which lines of a block go together.
+nvim-linematch = { path = "../linematch" }
+# Line numbers and columns.
+nvim-pos = { path = "../pos" }
+# Characters, and how they look without case.
+nvim-unicode = { path = "../unicode" }
+# The diff engine.
+nvim-xdiff = { path = "../xdiff" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+missing_docs = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

@@ -17,7 +17,7 @@ use crate::decoration::{
     decor_virt_pos_kind, with_decor_virt,
 };
 use crate::decoration_provider::{decor_providers_invoke_line, decor_providers_invoke_range};
-use crate::diff::{diff_check_with_linestatus, diff_find_change};
+use crate::diff::{DiffLine, diff_find_change, diff_status};
 use crate::drawscreen::state::{DOLLAR_VCOL, WIN_EXTMARK_ARR};
 use crate::drawscreen::{
     compute_foldcolumn, conceal_cursor_line, conceal_cursor_reveals_line, number_width,
@@ -79,7 +79,7 @@ use crate::statusline::{SIGN_SHOW_MAX, build_statuscol_str};
 use crate::syntax::{SynFlags, syn_get_sub_char, syntax_present};
 use crate::terminal::{TERM_ATTRS_MAX, terminal_get_line_attributes};
 use crate::types::NS;
-use crate::types::{ColNr, DiffLine, LineNr, Pos, ScreenAttr, ScreenChar};
+use crate::types::{ColNr, LineNr, Pos, ScreenAttr, ScreenChar};
 use crate::ui::ui_rgb_attached;
 use crate::winlayer::Win;
 use core::mem::ManuallyDrop;

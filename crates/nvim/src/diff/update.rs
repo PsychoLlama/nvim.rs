@@ -2,7 +2,7 @@
 //!
 //! [`ex_diffupdate`] is `:diffupdate`; [`diff_try_update`] is the body it and
 //! every implicit recompute share -- write each buffer out
-//! ([`Buf::write_for_diff`] for the internal engine, [`diff_write`] through a
+//! ([`diff_write_internal`] for the internal engine, [`diff_write`] through a
 //! temp file for the external one), run the diff, read the hunks back.
 //!
 //! `'diffanchors'` is implemented here rather than in the engine: the
@@ -14,11 +14,10 @@
 
 use super::*;
 use crate::ex_docmd::{cmdmod_add_flags, cmdmod_flags, cmdmod_set_flags};
-use crate::mbyte::Codepoint;
-use crate::mbyte::{c_cluster_len, char_at, encode_char};
 use crate::memline::MlFlags;
 use crate::types::Failed;
 use crate::winlayer::{Buf, TabPage};
+use ::diffblocks::{Blocks, Texts};
 use core::ffi::c_int;
 
 /// Release one side of a diff: the temp file if there is one, else the
@@ -43,85 +42,25 @@ fn clear_diffout(dout: &mut DiffOut) {
     }
 }
 
-impl Buf {
-    /// Write lines `start`..`end` of `self` into `out` as one memory image for
-    /// the internal engine.
-    ///
-    /// The image is one NL-terminated line after another.  A NL *inside* a line
-    /// stands for a NUL byte in the file -- `ml_get_buf` answers the two swapped
-    /// -- and is written back as one, so the terminators are unambiguous.
-    /// `icase` is applied here, by folding each character, because xdiff has no
-    /// flag for it.
-    pub(crate) fn write_for_diff(self, out: &mut Vec<u8>, start: LineNr, mut end: LineNr) {
-        out.clear();
-        if end < LineNr::ZERO {
-            end = self.line_count();
-        }
-        if self.ml_flags().has(MlFlags::EMPTY) || end < start {
-            return;
-        }
-
-        let mut lines = self.lines();
-        let len = start
-            .through(end)
-            .map(|lnum| lines.line(lnum).len() + 1)
-            .sum::<usize>();
-        out.resize(len, 0);
-
-        let mut at = 0;
-        for lnum in start.through(end) {
-            let line = lines.line(lnum);
-            if DIFF_FLAGS.get() & DIFF_ICASE == 0 {
-                let copy = &mut out[at..at + line.len()];
-                copy.copy_from_slice(&line);
-                for byte in copy.iter_mut().filter(|byte| **byte == b'\n') {
-                    *byte = 0;
-                }
-                at += line.len();
-            } else {
-                at += fold_line(&line, &mut out[at..]);
-            }
-            drop(line);
-            out[at] = b'\n';
-            at += 1;
-        }
+/// Write lines `start`..`end` of `buffer` into `out` for the internal engine.
+fn diff_write_internal(buffer: Buf, out: &mut Vec<u8>, start: LineNr, mut end: LineNr) {
+    out.clear();
+    if end < LineNr::ZERO {
+        end = buffer.line_count();
     }
-}
-
-/// Copy `line` into `out` with every character case-folded, answering how
-/// many bytes were written.
-///
-/// Always exactly `line.len()`: where the folded form is a different length
-/// from the original the *original* is written instead, which is what keeps
-/// the caller's precomputed allocation exact.  A NUL byte stands for a NL,
-/// and folds to itself.
-fn fold_line(line: &[u8], out: &mut [u8]) -> usize {
-    let mut at = 0;
-    while at < line.len() {
-        // The line's tail, read as the C string it is the end of.
-        let rest = &line[at..];
-        let (folded, c_len) = if line[at] == b'\n' {
-            (Codepoint::NUL, 1)
-        } else {
-            let c = char_at(rest);
-            (c.fold(), usize::try_from(utf_char2len(c)).unwrap_or(1))
-        };
-        let orig_len = c_cluster_len(rest);
-        // MB_MAXBYTES + 1.
-        let mut cbuf = [0u8; 22];
-        let same_len = encode_char(folded, &mut cbuf) == c_len;
-        if same_len {
-            out[at..at + c_len].copy_from_slice(&cbuf[..c_len]);
-            if orig_len > c_len {
-                // Composing characters follow; they are not folded.
-                out[at + c_len..at + orig_len].copy_from_slice(&line[at + c_len..at + orig_len]);
-            }
-        } else {
-            out[at..at + orig_len].copy_from_slice(&line[at..at + orig_len]);
-        }
-        at += orig_len;
+    if buffer.ml_flags().has(MlFlags::EMPTY) || end < start {
+        return;
     }
-    at
+    let rules = diff_rules();
+    let mut lines = buffer.lines();
+    let len: usize = start
+        .through(end)
+        .map(|lnum| lines.line(lnum).len() + 1)
+        .sum();
+    out.reserve(len);
+    for lnum in start.through(end) {
+        rules.write_line(&lines.line(lnum), out);
+    }
 }
 
 /// Write lines `start`..`end` of `buffer` out for the diff.
@@ -130,7 +69,7 @@ fn fold_line(line: &[u8], out: &mut [u8]) -> usize {
 /// being `None` selects; otherwise the lines go through a temp file.
 fn diff_write(buffer: Buf, din: &mut DiffIn, start: LineNr, mut end: LineNr) -> Result<(), Failed> {
     let Some(name) = &din.fname else {
-        buffer.write_for_diff(&mut din.text, start, end);
+        diff_write_internal(buffer, &mut din.text, start, end);
         return Ok(());
     };
     // Writing a buffer switches context (`CtxSwitch`), which can
@@ -179,8 +118,8 @@ fn diff_write(buffer: Buf, din: &mut DiffIn, start: LineNr, mut end: LineNr) -> 
 /// Recompute the current tabpage's blocks with `idx_orig` as the reference
 /// buffer.
 ///
-/// Every other buffer is diffed against that one in turn, and `diff_read`
-/// merges each answer into the shared block list.  With `'diffopt'`'s
+/// Every other buffer is diffed against that one in turn, and [`Blocks::merge`]
+/// adds each answer to the shared block list.  With `'diffopt'`'s
 /// `anchor` the whole thing runs once per segment between anchors, and the
 /// segments' block lists are shifted back into place and chained together.
 ///
@@ -247,7 +186,7 @@ fn diff_each_segment(dio: &mut DiffIo, idx_orig: c_int, excmd: Option<&mut ExArg
         let earlier = if anchor_i == 0 {
             Vec::new()
         } else {
-            tp.with_diff(::core::mem::take)
+            tp.with_diff(Blocks::take)
         };
 
         let (start, end) = segment(idx_orig);
@@ -274,12 +213,10 @@ fn diff_each_segment(dio: &mut DiffIo, idx_orig: c_int, excmd: Option<&mut ExArg
             if diff_write(buf, &mut dio.new, LineNr::new(start), LineNr::new(end)).is_ok()
                 && diff_file(dio).is_ok()
             {
-                if let Ok(hunks) = HunkSource::open(dio) {
+                if let Ok(hunks) = found_hunks(dio) {
                     let current = TabPage::current();
-                    let slots = current.tp_diffbuf();
-                    current.with_diff(|blocks| {
-                        diff_read(blocks, &slots, idx_orig, idx_new, hunks);
-                    });
+                    let sides = current.diff_texts().sides();
+                    current.with_diff(|blocks| blocks.merge(sides, idx_orig, idx_new, hunks));
                 }
                 clear_diffin(&mut dio.new);
                 clear_diffout(&mut dio.diff);
@@ -293,18 +230,8 @@ fn diff_each_segment(dio: &mut DiffIo, idx_orig: c_int, excmd: Option<&mut ExArg
         // This segment's diff was computed over lines starting at 1;
         // shift it down to where the segment really begins, and put the
         // earlier segments in front of it.
-        tp.with_diff(|blocks| {
-            for dp in blocks.iter_mut() {
-                for (idx, row) in anchors.iter().enumerate() {
-                    let anchor = row[anchor_i - 1];
-                    if anchor > LineNr::ZERO {
-                        dp.df_lnum[idx] += (anchor - 1).get();
-                    }
-                }
-            }
-            let this_segment = ::core::mem::replace(blocks, earlier);
-            blocks.extend(this_segment);
-        });
+        let starts = anchors.map(|row| row[anchor_i - 1]);
+        tp.with_diff(|blocks| blocks.put_above(earlier, starts));
     }
 }
 

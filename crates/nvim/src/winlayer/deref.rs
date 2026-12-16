@@ -257,7 +257,6 @@ slot_fields! {
         tp_old_columns, set_tp_old_columns: i64;
         tp_ch_used, set_tp_ch_used: OptInt;
         tp_did_tabclosedpre, set_tp_did_tabclosedpre: bool;
-        tp_diff_gen, set_tp_diff_gen: u32;
         tp_diffbuf: [Option<crate::winlayer::BufId>; 8];
         tp_diff_invalid, set_tp_diff_invalid: c_int;
         tp_diff_update, set_tp_diff_update: c_int;

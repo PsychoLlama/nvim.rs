@@ -28,6 +28,7 @@ use crate::option::vars::P_SEL;
 use crate::optionstr::OptString;
 use crate::pos::MAXCOL;
 use crate::spell::SMT_ALL;
+use ::diffblocks::LineKind;
 
 /// Work out everything about `wlv.lnum` that does not depend on which cell is
 /// being drawn, and leave `wlv` ready for the character loop.
@@ -368,14 +369,20 @@ impl LineSetup {
     /// Diff-mode state for this line: how many filler lines it needs above it
     /// and which diff highlight its text takes.
     fn diff_state(&mut self, wlv: &mut WinLineVars, window: Win) {
-        let (filler_lines, linestatus) = diff_check_with_linestatus(window, wlv.lnum);
-        wlv.filler_lines = filler_lines;
-        if linestatus >= 0 {
-            return;
-        }
+        let status = diff_status(window, wlv.lnum);
+        wlv.filler_lines = status.filler;
         // An added line, either because the status says so or because
         // the change scan found nothing to narrow it to.
-        if linestatus != -1 || diff_find_change(window, wlv.lnum, &mut self.line_changes) {
+        let is_added = match status.line {
+            LineKind::Same => return,
+            LineKind::Added => true,
+            LineKind::Changed => {
+                let is_added;
+                (self.line_changes, is_added) = diff_find_change(window, wlv.lnum);
+                is_added
+            }
+        };
+        if is_added {
             wlv.diff_hlf = HLF_ADD;
         } else if self.line_changes.num_changes() > 0 {
             let (start, end, added) = self.line_changes.change(0);
