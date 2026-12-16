@@ -218,7 +218,7 @@ fn next_append_line(args: &mut ExArg, indent: c_int) -> Option<Option<Vec<u8>>> 
     let first = if in_loop { None } else { Some(0) };
     // Up to its first NUL, which is where upstream's `char *` ended it.
     let line = source.next_line(first, indent, true).map(|line| {
-        let mut line = line.into_vec();
+        let mut line = line.into_vec_with_nul();
         line.truncate(line.iter().position(|&byte| byte == 0).unwrap_or(0));
         line
     });

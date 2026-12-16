@@ -145,7 +145,14 @@ impl XString {
     /// For a caller that wants the vector's own API over the whole block --
     /// the command line, which holds several NUL-terminated strings at once
     /// and so is not an `XString` at all.
-    pub fn into_vec(self) -> Vec<u8> {
+    pub fn into_vec_with_nul(self) -> Vec<u8> {
+        self.0
+    }
+
+    /// The payload as a `Vec<u8>`, keeping the allocation: what
+    /// [`from_vec`](Self::from_vec) was given.
+    pub fn into_bytes(mut self) -> Vec<u8> {
+        self.0.pop();
         self.0
     }
 
@@ -348,7 +355,7 @@ impl From<XString> for apivalue::ApiString {
     /// Take over the string's buffer: the two hold the same bytes,
     /// terminator included.
     fn from(string: XString) -> Self {
-        Self::from_vec_with_nul(string.into_vec())
+        Self::from_vec_with_nul(string.into_vec_with_nul())
     }
 }
 

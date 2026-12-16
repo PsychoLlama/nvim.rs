@@ -448,11 +448,8 @@ impl PumRow {
             let mut run = if PUM_RL.get() {
                 reversed_text(&st)
             } else {
-                st.into_vec()
+                st.into_bytes()
             };
-            if !PUM_RL.get() {
-                run.pop();
-            }
             self.emit(style, &mut run, width, attrs.as_deref(), attr, next_isempty);
 
             if byte != b'\t' {

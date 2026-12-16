@@ -445,7 +445,7 @@ fn the_loop_store_reads_through_stores_and_replays_at_depth() {
         let mut first = twice
             .next_line(Some(0), 0, false)
             .expect("a stored line")
-            .into_vec();
+            .into_vec_with_nul();
         first[0] = 0;
         assert_eq!(
             twice.next_line(Some(0), 0, false).as_deref(),

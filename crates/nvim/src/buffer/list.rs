@@ -713,7 +713,7 @@ fn match_pattern(
         .inspect_err(|err| err.report())
         .ok()?;
     // The pattern and its terminator, which the attempts below write.
-    let mut buf = pat.into_vec();
+    let mut buf = pat.into_vec_with_nul();
     let patlen = buf.len() - 1;
     // Whether the pattern ends in '$', which attempts 0 and 1 take off.
     let toggledollar = patlen > 1 && buf[patlen - 1] == b'$';

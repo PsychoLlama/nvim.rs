@@ -319,7 +319,7 @@ fn step_backup_name(
     // Upstream computes `backup + strlen(backup) - 1 - strlen(ext)` and
     // clamps it up to `backup`; the clamp is what makes an empty name
     // safe, so do the arithmetic where it cannot go below zero.
-    let mut name = core::mem::take(backup).into_vec();
+    let mut name = core::mem::take(backup).into_vec_with_nul();
     let at = (name.len() - 1).saturating_sub(1 + backup_ext.len());
     name[at] = b'z';
     while name[at] > b'a' {

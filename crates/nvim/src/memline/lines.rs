@@ -639,7 +639,7 @@ pub(crate) fn ml_replace_buf_text(buffer: Buf, lnum: LineNr, line: &[u8]) -> Res
 
 /// Replace line `lnum` of `buffer` with `line`, which the memline takes over.
 pub(crate) fn ml_replace_buf_owned(buffer: Buf, lnum: LineNr, line: XString) -> Result<(), Failed> {
-    buffer.replace_line(lnum, line.into_vec())
+    buffer.replace_line(lnum, line.into_vec_with_nul())
 }
 
 /// [`ml_replace_buf_owned`] for the current buffer.

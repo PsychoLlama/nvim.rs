@@ -286,13 +286,6 @@ fn regtilde(mut source: Vec<u8>, magic: bool, preview: bool) -> (Vec<u8>, bool) 
     (newsub, is_fresh)
 }
 
-/// The bytes of `text`, its terminator left off.
-fn payload(text: XString) -> Vec<u8> {
-    let mut bytes = text.into_vec();
-    bytes.pop();
-    bytes
-}
-
 /// Expand every `~` in `source` into the previous replacement text, and —
 /// unless this is an 'inccommand' `preview` pass — remember the result as
 /// what the *next* `~` stands for. With `magic` clear the tilde has to be
@@ -302,7 +295,7 @@ fn payload(text: XString) -> Vec<u8> {
 /// upstream's caller can tell an expansion from an edit in place (a `~`
 /// with nothing to stand for is dropped from `source` itself).
 pub(crate) fn regtilde_owned(source: XString, magic: bool, preview: bool) -> (XString, bool) {
-    let (text, fresh) = regtilde(payload(source), magic, preview);
+    let (text, fresh) = regtilde(source.into_bytes(), magic, preview);
     (XString::from_vec(text), fresh)
 }
 
@@ -535,7 +528,7 @@ fn eval_replacement(
             // text this one came from. It stops at a NUL, as the C string
             // it was.
             let expr = XString::from_bytes(cstr::until_nul(&source[2..]));
-            eval_to_string(&expr, true, false).map(payload)
+            eval_to_string(&expr, true, false).map(XString::into_bytes)
         }
         Some(expr) => call_replacement(expr),
     };
@@ -546,7 +539,7 @@ fn eval_replacement(
         {
             // The backslashes will be consumed downstream; double them
             // so they survive.
-            text = payload(escaped_bytes(&text, b"\\"));
+            text = escaped_bytes(&text, b"\\").into_bytes();
         }
         out.skip(text.len());
         text

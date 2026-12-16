@@ -549,8 +549,7 @@ fn put_session_global(
     tv: &mut TypVal,
 ) -> Written {
     let mut numbuf = NumBuf::new();
-    let mut escaped = escaped_bytes(numbuf.string(tv).to_bytes(), b"\\\"\n\r").into_vec();
-    escaped.pop(); // the terminator
+    let mut escaped = escaped_bytes(numbuf.string(tv).to_bytes(), b"\\\"\n\r").into_bytes();
     for byte in &mut escaped {
         match *byte {
             b'\n' => *byte = b'n',

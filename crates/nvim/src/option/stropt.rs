@@ -340,8 +340,7 @@ pub(crate) fn stropt_get_newval(
     if *op == OP_NONE || flags & OPT_FLAG_COMMA as uint32_t != 0 {
         let value = XString::from_vec(newval);
         let value = option_expand(opt_idx, Some(value.as_cstr())).unwrap_or(value);
-        newval = value.into_vec();
-        newval.pop(); // the terminator
+        newval = value.into_bytes();
     }
 
     let keyed = flags & OPT_FLAG_COMMA as uint32_t != 0

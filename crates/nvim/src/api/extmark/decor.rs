@@ -184,6 +184,6 @@ fn push_chunk(
 /// `transstr` of the C string reads it; `untab` shows a tab as `^I` too.
 pub(crate) fn printable_text(bytes: &[u8], untab: bool) -> ::std::ffi::CString {
     let shown = transstr_owned(crate::cstr::until_nul(bytes), untab);
-    ::std::ffi::CString::from_vec_with_nul(shown.into_vec())
+    ::std::ffi::CString::from_vec_with_nul(shown.into_vec_with_nul())
         .expect("transstr writes no NUL before its terminator")
 }

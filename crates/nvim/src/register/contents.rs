@@ -282,8 +282,7 @@ fn str_to_reg(reg: &mut YankReg, mut yank_type: MotionType, text: RegText<'_>, b
                 if append {
                     append = false;
                     if let Some(last) = lines.pop() {
-                        joined = last.into_vec();
-                        joined.pop(); // its terminator
+                        joined = last.into_bytes();
                     }
                 }
                 joined.extend_from_slice(&text[start..line_end]);

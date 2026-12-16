@@ -262,7 +262,7 @@ fn ask_for_line(
         REPEAT_CMDLINE.set((count == 0).then(|| XString::from_cstr(line.as_cstr())));
     }
     // Taken over: the source answers a block of its own.
-    Some(CmdLine::from_vec(line.into_vec()))
+    Some(CmdLine::from_vec(line.into_vec_with_nul()))
 }
 
 /// One pass of the loop bookkeeping, after a command has run inside a

@@ -132,7 +132,7 @@ impl Fname<'_> {
 
     /// Adopt `text` as both the string and the name.
     fn adopt(&mut self, text: XString) {
-        self.adopt_at(text.into_vec(), 0);
+        self.adopt_at(text.into_vec_with_nul(), 0);
     }
 }
 
@@ -239,7 +239,7 @@ fn home_stages(
                 if is_sep(rest, 0) {
                     let skip = (0..).take_while(|&i| is_sep(rest, i)).count();
                     match made {
-                        Some(made) => f.adopt_at(made.into_vec(), namelen + skip),
+                        Some(made) => f.adopt_at(made.into_vec_with_nul(), namelen + skip),
                         None => f.start += namelen + skip,
                     }
                 }

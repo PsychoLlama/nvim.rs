@@ -194,8 +194,7 @@ pub fn shada_read_everything(fname: Option<&CStr>, forceit: bool, missing_ok: bo
 fn open_temp_writer(fname: &CStr, perm: c_int) -> Result<(WriteFile, CString), ShadaError> {
     let mut tempname = modname(Some(fname), b".tmp.a", false)
         .ok_or(ShadaError::Quiet)?
-        .into_vec();
-    tempname.pop(); // the terminator: the name is rebuilt for each try
+        .into_bytes();
     let last = tempname.len() - 1;
     let flags: FileOpenFlags = FILE_CREATE_ONLY | FILE_NO_SYMLINK;
 

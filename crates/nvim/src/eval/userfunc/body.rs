@@ -425,7 +425,7 @@ impl ExArg<'_> {
             // the command takes over.
             Some(NextCommand::InRead(at)) => {
                 let taken = line_to_free.take().expect("the line just read");
-                self.line.take_over(taken.into_vec());
+                self.line.take_over(taken.into_vec_with_nul());
                 self.line.next = Some(at);
             }
             None => {}

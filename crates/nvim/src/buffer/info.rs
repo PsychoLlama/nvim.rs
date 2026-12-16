@@ -265,7 +265,7 @@ fn show(buffer: Buf, by_time: bool, name: &XString) {
     }
     let room = IOSIZE as usize - line.len();
     let tail = if by_time && last_used != 0 {
-        undo_time_text(last_used, room).into_vec()
+        undo_time_text(last_used, room).into_vec_with_nul()
     } else {
         formatted!(room, gettext(c"line %ld").to_bytes(), i64::from(lnum))
     };

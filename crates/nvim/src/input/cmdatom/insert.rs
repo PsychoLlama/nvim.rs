@@ -191,7 +191,7 @@ fn atom_ins_push(session: InsSession, cascade: bool) {
     if !ends {
         return;
     }
-    atom.text = get_last_insert_save().map(XString::into_vec);
+    atom.text = get_last_insert_save().map(XString::into_vec_with_nul);
     atom.origin = session.origin;
     atom_push_raw(cascade, atom);
 }
