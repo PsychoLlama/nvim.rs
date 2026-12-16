@@ -7,8 +7,8 @@
 //! Vim shows the result, so placement is observable behaviour and not an
 //! implementation detail.
 
-use neovim::hashtab::HashTab;
-use neovim::hashtab::{HT_INIT_SIZE, SlotEntry, hash_bytes};
+use hashtab::HashTab;
+use hashtab::{HT_INIT_SIZE, SlotEntry, hash_bytes};
 
 /// A table entry: a 1-based index into [`Table::keys`], with `0` empty and
 /// `u32::MAX` the tombstone -- the shape the syntax keyword tables use.
@@ -51,7 +51,7 @@ impl Table {
     }
 
     /// The slot `key` holds, or the one it belongs in.
-    fn find(&self, key: &str) -> neovim::hashtab::Slot<Key> {
+    fn find(&self, key: &str) -> hashtab::Slot<Key> {
         self.ht.probe(hash_bytes(key.as_bytes()), |entry| {
             self.key(entry) == key.as_bytes()
         })

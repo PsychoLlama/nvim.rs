@@ -23,7 +23,7 @@
 use ::core::ptr::NonNull;
 
 use super::*;
-use crate::hashtab::{HT_INIT_SIZE, HashItem, HashTab, HashValue, SlotEntry};
+use hashtab::{HT_INIT_SIZE, HashItem, HashTab, HashValue, SlotEntry};
 
 /// A dictionary's hash table, owning the item every kept slot names.
 #[derive(Debug, Default)]
@@ -147,7 +147,7 @@ impl DictTab {
     /// Take `item` over. When its key is already there the item comes back,
     /// untouched.
     pub(crate) fn insert(&mut self, item: Box<DictItem>) -> Result<(), Box<DictItem>> {
-        let hash = crate::hashtab::hash_bytes(item.di_key.bytes());
+        let hash = hashtab::hash_bytes(item.di_key.bytes());
         let key = item.di_key.bytes();
         // SAFETY: as `find`'s.
         let hi = self
@@ -268,7 +268,7 @@ mod tests {
         let refused = table.insert(item("b", 9)).expect_err("b is taken");
         assert_eq!(refused.di_tv.number_or_zero(), 9);
         let slot = table
-            .find(b"b", crate::hashtab::hash_bytes(b"b"))
+            .find(b"b", hashtab::hash_bytes(b"b"))
             .expect("b is in");
         assert_eq!(table.get(slot).map(|i| i.di_tv.number_or_zero()), Some(1));
         let removed = table.remove(slot).expect("a kept slot");

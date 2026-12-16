@@ -2312,7 +2312,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/extmark/mod.rs::ExtmarkSavePos": "value",
     "crates/nvim/src/fold/mod.rs::FoldInfo": "value",
     "crates/nvim/src/grid/defs.rs::GridView": "handle: a grid and an offset into it",
-    "crates/nvim/src/hashtab.rs::HashItem": "value",
+    "crates/hashtab/src/lib.rs::HashItem": "value",
     "crates/nvim/src/api/private/helpers/mod.rs::TryState": "value",
     "crates/nvim/src/highlight/mod.rs::ColorItem": "value",
     "crates/nvim/src/mapping/mod.rs::MapTwin": "value",

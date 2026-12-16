@@ -49,7 +49,6 @@ mod fold;
 mod fs;
 mod fuzzy;
 mod grid;
-mod hashtab;
 mod help;
 mod help_oracle;
 mod indent;

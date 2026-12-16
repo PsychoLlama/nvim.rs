@@ -22,6 +22,7 @@ dependencies = [
  "nvim-flags",
  "nvim-fuzzy",
  "nvim-globalcell",
+ "nvim-hashtab",
  "nvim-i18n",
  "nvim-keys",
  "nvim-linematch",
@@ -111,6 +112,10 @@ version = "0.0.0"
 dependencies = [
  "nvim-mainthread",
 ]
+
+[[package]]
+name = "nvim-hashtab"
+version = "0.0.0"
 
 [[package]]
 name = "nvim-i18n"

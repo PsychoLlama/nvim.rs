@@ -107,6 +107,9 @@ nvim-shada = { path = "../shada" }
 # re-exports it, and the editor is its `Host` (`event/host.rs`): the
 # interrupt flag, the exit, the block pool, the process-tree kill.
 nvim-streams = { path = "../streams" }
+# The hash table dictionaries, functions and syntax keywords are found in,
+# whose slot order `keys()` shows.
+nvim-hashtab = { path = "../hashtab" }
 # Message text in the user's language: gettext, and `tr!`'s templates that
 # are their own msgids.
 nvim-i18n = { path = "../i18n" }

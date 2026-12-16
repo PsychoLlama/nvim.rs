@@ -11,8 +11,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::hashtab::HashTab;
-use crate::hashtab::{SlotEntry, hash_bytes};
+use hashtab::HashTab;
+use hashtab::{SlotEntry, hash_bytes};
 
 /// What a slot holds: the index of its entry.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

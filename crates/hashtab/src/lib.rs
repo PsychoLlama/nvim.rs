@@ -23,10 +23,7 @@
 //!
 //! Every operation takes the table by reference; nothing here is `unsafe`.
 
-#![forbid(unsafe_code)]
-
-use crate::deref::deref_to_field;
-use crate::os::libc::size_t;
+use core::ops::Deref;
 
 /// The number of slots a table starts with, and the size it shrinks back to.
 pub const HT_INIT_SIZE: usize = 16;
@@ -36,8 +33,8 @@ const PERTURB_SHIFT: u32 = 5;
 /// What a slot of a [`HashTab`] holds when it is occupied.
 ///
 /// The table probes on a key's *hash* and stores whatever the caller wants
-/// to find again: a dictionary's slots name a
-/// [`DictItem`](crate::eval::typval::DictItem) and read the key out of it, and the
+/// to find again: a dictionary's slots name an item
+/// and read the key out of it, and the
 /// tables whose entries are indexes into storage beside them (the syntax
 /// keyword tables, the spell-file sections) look the key up there. Either way
 /// the probe sequence sees only the hash and the caller's equality test, so
@@ -107,7 +104,13 @@ impl<E: SlotEntry> Slot<E> {
     }
 }
 
-deref_to_field!(impl[E: SlotEntry] Slot<E> => HashItem<E>, 1);
+impl<E: SlotEntry> Deref for Slot<E> {
+    type Target = HashItem<E>;
+
+    fn deref(&self) -> &HashItem<E> {
+        &self.1
+    }
+}
 
 impl<E: SlotEntry> HashTab<E> {
     /// An empty table with its first slot array.
@@ -204,7 +207,7 @@ impl<E: SlotEntry> HashTab<E> {
 /// unmasked-after) index. Never terminates — every walk ends by finding an
 /// empty slot, which is guaranteed because the table is never full.
 #[derive(Debug)]
-pub(crate) struct Probe {
+pub struct Probe {
     idx: HashValue,
     perturb: HashValue,
     mask: HashValue,
@@ -212,7 +215,8 @@ pub(crate) struct Probe {
 }
 
 impl Probe {
-    pub(crate) fn new(hash: HashValue, mask: HashValue) -> Self {
+    #[inline]
+    pub fn new(hash: HashValue, mask: HashValue) -> Self {
         Probe {
             idx: hash & mask,
             perturb: hash,
@@ -225,6 +229,7 @@ impl Probe {
 impl Iterator for Probe {
     type Item = usize;
 
+    #[inline]
     fn next(&mut self) -> Option<usize> {
         if self.first {
             self.first = false;
@@ -243,6 +248,7 @@ impl Iterator for Probe {
 /// The `hash_hash` fold: seed with the first byte, then `hash * 101 + byte`.
 /// An empty key hashes to 0 (the C code returns early when the first byte is
 /// NUL, which for a C string means empty).
+#[inline]
 pub fn hash_bytes(key: &[u8]) -> HashValue {
     let (&first, rest) = match key.split_first() {
         Some(split) => split,
@@ -255,6 +261,7 @@ pub fn hash_bytes(key: &[u8]) -> HashValue {
 }
 
 /// The fold itself: `hash * 101 + byte`, seeded with `first`.
+#[inline]
 fn fold(first: u8, rest: &[u8]) -> HashValue {
     rest.iter().fold(HashValue::from(first), |hash, &b| {
         hash.wrapping_mul(101).wrapping_add(HashValue::from(b))
@@ -264,6 +271,7 @@ fn fold(first: u8, rest: &[u8]) -> HashValue {
 /// The `hash_hash_len` fold differs deliberately: it consumes exactly `len`
 /// bytes without stopping at NUL, and a leading NUL byte seeds the fold with
 /// 0 instead of ending it.
+#[inline]
 pub fn hash_bytes_len(key: &[u8]) -> HashValue {
     match key.split_first() {
         Some((&first, rest)) => fold(first, rest),
@@ -278,7 +286,7 @@ pub fn hash_bytes_len(key: &[u8]) -> HashValue {
 /// is the same question as `oldsize == HT_INIT_SIZE`, because the only way
 /// off the inline array was to grow past it and the only way back was to
 /// shrink to exactly its size.
-pub(crate) fn resize_decision(
+pub fn resize_decision(
     filled: usize,
     used: usize,
     oldsize: usize,
@@ -371,7 +379,7 @@ fn hash_may_resize<E: SlotEntry>(ht: &mut HashTab<E>, minitems: usize) {
     ht.ht_changed += 1;
 }
 
-pub type HashValue = size_t;
+pub type HashValue = usize;
 
 /// One slot of a [`HashTab`].
 ///
@@ -393,7 +401,7 @@ pub struct HashItem<E: SlotEntry> {
 /// the table stays movable.
 ///
 /// Growth past the small run moves to [`Slots::Heap`], and a shrink back to
-/// exactly [`crate::hashtab::HT_INIT_SIZE`] slots returns to the run -- the
+/// exactly [`HT_INIT_SIZE`] slots returns to the run -- the
 /// same two transitions the C made, which is why the resize's "is the array
 /// still the small one" test still reads `oldsize == HT_INIT_SIZE`.
 // `clippy::large_enum_variant` has nothing to say about a generic enum, but
@@ -402,7 +410,7 @@ pub struct HashItem<E: SlotEntry> {
 #[derive(Debug)]
 enum Slots<E: SlotEntry> {
     /// No array at all: a [`HashTab::new`], or a table
-    /// [`crate::hashtab::hash_clear`] emptied.
+    /// [`hash_clear`] emptied.
     None,
     /// The small run, in the table itself.
     Inline([HashItem<E>; HT_INIT_SIZE]),
@@ -460,16 +468,16 @@ impl<E: SlotEntry> Slots<E> {
 /// Because the small run lives *in* the table, a raw pointer into it is
 /// derived from the `HashTab` itself and dies at the next
 /// `&mut HashTab` -- which every mutation of the table takes. So a lookup
-/// answers a [`crate::hashtab::Slot`], an index plus a copy of what the slot
+/// answers a [`Slot`], an index plus a copy of what the slot
 /// held, and every write goes back through the table. An index survives a
 /// mutation; what it does not survive is a *resize*, which is what
 /// [`HashTab::lock`] exists to prevent.
 #[derive(Debug)]
 pub struct HashTab<E: SlotEntry> {
     /// Live entries.
-    pub ht_used: size_t,
+    pub ht_used: usize,
     /// Entries plus tombstones: what the load factor is measured against.
-    pub ht_filled: size_t,
+    pub ht_filled: usize,
     /// Bumped by every add, remove and resize, so a walk can tell that a
     /// callback rearranged the table under it.
     pub ht_changed: ::core::ffi::c_int,
@@ -503,7 +511,7 @@ impl<E: SlotEntry> Default for HashTab<E> {
 impl<E: SlotEntry> HashTab<E> {
     /// A table with no slots at all: the state a `HashTab` field has
     /// before [`HashTab::init`] gives it its first array, and
-    /// the one it is left in by [`crate::hashtab::hash_clear`].
+    /// the one it is left in by [`hash_clear`].
     ///
     /// `const`, so a table can be a `static` or a `const` field initialiser.
     /// It allocates nothing.
@@ -519,7 +527,7 @@ impl<E: SlotEntry> HashTab<E> {
 
     /// A table with its first slot array, which for the initial size is the
     /// inline run: what [`HashTab::init`] answers.
-    pub(crate) fn with_slots() -> Self {
+    fn with_slots() -> Self {
         Self {
             slots: Slots::with_size(HT_INIT_SIZE),
             ..Self::new()
@@ -553,7 +561,7 @@ impl<E: SlotEntry> HashTab<E> {
 
     /// Give the table a fresh array of `size` empty slots, handing `rehash`
     /// the old slots and the new ones so it can move the live entries over.
-    pub(crate) fn resize_slots(
+    fn resize_slots(
         &mut self,
         size: usize,
         rehash: impl FnOnce(&[HashItem<E>], &mut [HashItem<E>]),
@@ -563,7 +571,7 @@ impl<E: SlotEntry> HashTab<E> {
     }
 
     /// Release the table's slots, leaving it with none.
-    pub(crate) fn drop_slots(&mut self) {
+    fn drop_slots(&mut self) {
         self.slots = Slots::None;
     }
 }

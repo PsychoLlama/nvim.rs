@@ -548,8 +548,7 @@ impl Dict {
     /// The slot holding `key`, if any.
     #[inline]
     pub(crate) fn slot_of(&self, key: &[u8]) -> Option<usize> {
-        self.dv_hashtab
-            .find(key, crate::hashtab::hash_bytes_len(key))
+        self.dv_hashtab.find(key, hashtab::hash_bytes_len(key))
     }
 
     /// Put `item` in the table, which takes it over. When its key is

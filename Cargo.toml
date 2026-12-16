@@ -12,6 +12,7 @@ members = [
   "crates/flags",
   "crates/fuzzy",
   "crates/globalcell",
+  "crates/hashtab",
   "crates/i18n",
   "crates/keys",
   "crates/linematch",

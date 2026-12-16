@@ -9,12 +9,12 @@
 
 use crate::charset::display::foldcase;
 use crate::cstr;
-use crate::hashtab::{SlotEntry, hash_bytes};
 use crate::mbyte::c_cluster_len;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
 use core::ffi::c_int;
+use hashtab::{SlotEntry, hash_bytes};
 
 use super::*;
 
@@ -104,7 +104,7 @@ impl KeywordTable {
     }
 
     /// The slot `keyword` occupies, or the one it belongs in.
-    fn probe(&self, keyword: &[u8], hash: usize) -> crate::hashtab::Slot<ChainId> {
+    fn probe(&self, keyword: &[u8], hash: usize) -> hashtab::Slot<ChainId> {
         self.slots
             .probe(hash, |id| &*self.chains[id.0 as usize].keyword == keyword)
     }
