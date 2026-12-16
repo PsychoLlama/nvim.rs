@@ -38,7 +38,7 @@ use crate::suggest::walk::{
     char_back, frame_pos, saved_flags,
 };
 use crate::suggest::{
-    MAXWLEN, SCORE_ICASE, SCORE_NONWORD, SCORE_RARE, SCORE_REGION, SugInfo, copy_terminated,
+    MAXWLEN, SCORE_ICASE, SCORE_NONWORD, SCORE_RARE, SCORE_REGION, Search, copy_terminated,
 };
 use crate::text::{as_index, c_cluster_len, char_count, until_nul};
 use crate::{
@@ -84,7 +84,7 @@ impl Walk<'_> {
         if self.stack[level].child > node_len || self.byte_at(at) != 0 {
             // Past the bytes in the node and/or past its NUL bytes.
             self.stack[level].state = State::EndNul;
-            self.stack[level].saved_badflags = saved_flags(self.su.su_badflags);
+            self.stack[level].saved_badflags = saved_flags(self.su.bad_flags);
             return;
         }
 
@@ -111,7 +111,7 @@ impl Walk<'_> {
 
         // Always past the NUL bytes now.
         self.stack[level].state = State::EndNul;
-        self.stack[level].saved_badflags = saved_flags(self.su.su_badflags);
+        self.stack[level].saved_badflags = saved_flags(self.su.bad_flags);
 
         // At the end of a prefix, or at the very start of the prefix
         // tree: check for a word following. `at` is still the byte the
@@ -122,17 +122,13 @@ impl Walk<'_> {
             return;
         }
 
-        // Set `su_badflags` to the caps type at this position; the
+        // Set `bad_flags` to the caps type at this position; the
         // prefix itself keeps the caps type up to here.
-        let prefix_len = nofold_len(
-            self.fword,
-            self.stack[level].bad_idx as usize,
-            &self.su.su_bad,
-        );
+        let prefix_len = nofold_len(self.fword, self.stack[level].bad_idx as usize, &self.su.bad);
         let prefix_flags = self.su.captype_between(self.dicts, 0, prefix_len);
-        self.su.su_badflags =
+        self.su.bad_flags =
             self.su
-                .captype_between(self.dicts, prefix_len, as_index(self.su.su_badlen));
+                .captype_between(self.dicts, prefix_len, as_index(self.su.bad_len));
 
         self.go_deeper(0);
         self.depth += 1;
@@ -162,7 +158,7 @@ impl Walk<'_> {
     pub(super) fn split_undo(&mut self) {
         let level = self.depth;
         let saved = WordFlags::from_bits(self.stack[level].saved_badflags.into());
-        self.su.su_badflags = saved;
+        self.su.bad_flags = saved;
 
         self.stack[level].state = State::Start;
 
@@ -211,7 +207,7 @@ impl Walk<'_> {
         let mut prev_word_tail = None;
         let mut compound_ok = true;
         if self.stack[level].comp_len > self.stack[level].comp_split {
-            if self.slang.sl_nobreak {
+            if self.slang.no_break {
                 if self.nobreak_previous_word_matches() {
                     self.suggest_previous_word();
                     return;
@@ -242,7 +238,7 @@ impl Walk<'_> {
             let this_word_banned = self.stack[level].comp_len == self.stack[level].comp_split
                 && was_banned(self.su, &self.preword[preword_len..]);
             if this_word_banned || was_banned(self.su, &self.preword) {
-                if self.slang.sl_compprog.is_none() {
+                if self.slang.compound_regex.is_none() {
                     return;
                 }
                 // Banned so far, but compounding may still save it.
@@ -267,7 +263,7 @@ impl Walk<'_> {
                 .su
                 .chars(self.dicts)
                 .captype(&self.preword[preword_len..], usize::MAX);
-            if !spell_valid_case(self.su.su_badflags, caps) {
+            if !spell_valid_case(self.su.bad_flags, caps) {
                 newscore += SCORE_ICASE;
             }
         }
@@ -376,7 +372,7 @@ impl Walk<'_> {
             &self.preword[preword_len..],
             self.stack[level].preword_len > 0,
         );
-        if score <= self.su.su_maxscore {
+        if score <= self.su.max_score {
             add_suggestion(
                 self.su,
                 self.dicts,
@@ -412,12 +408,12 @@ impl Walk<'_> {
         let split_off = self.stack[level].split_off as usize;
 
         // No compound flag, or too short to be a compound part.
-        if compound_flag(flags) == 0 || this_word_len < self.slang.sl_compminlen {
+        if compound_flag(flags) == 0 || this_word_len < self.slang.compound_min_len {
             return None;
         }
         // `COMPOUNDMIN` counts characters, not bytes. `tword` was
         // terminated before this ran.
-        let compminlen = self.slang.sl_compminlen;
+        let compminlen = self.slang.compound_min_len;
         if compminlen > 0
             && usize::try_from(compminlen)
                 .is_ok_and(|min| char_count(until_nul(&self.tword[split_off..])) < min)
@@ -439,7 +435,7 @@ impl Walk<'_> {
         let forbidden_pair = match_checkcompoundpattern(
             &self.preword,
             self.stack[level].preword_len as usize,
-            &self.slang.sl_comppat,
+            &self.slang.compound_patterns,
         );
         let mut compound_ok = !forbidden_pair;
 
@@ -488,9 +484,9 @@ impl Walk<'_> {
             // Take the bad word's caps type: a one-cap or all-cap bad
             // word wants a good word to match. An all-cap bad word
             // one character long only says one-cap, though.
-            let mut caps = self.su.su_badflags;
+            let mut caps = self.su.bad_flags;
             if caps.has(WordFlags::ALLCAP)
-                && as_index(self.su.su_badlen) == c_cluster_len(&self.su.su_bad)
+                && as_index(self.su.bad_len) == c_cluster_len(&self.su.bad)
             {
                 caps = WordFlags::ONECAP;
             }
@@ -562,7 +558,7 @@ impl Walk<'_> {
             &self.preword[preword_len..],
             self.stack[level].preword_len > 0,
         );
-        if score > self.su.su_maxscore {
+        if score > self.su.max_score {
             return newscore;
         }
 
@@ -581,7 +577,7 @@ impl Walk<'_> {
             false,
         );
 
-        if self.su.su_badflags.has(WordFlags::MIXCAP) {
+        if self.su.bad_flags.has(WordFlags::MIXCAP) {
             // With mixed case there is no telling whether the word
             // should be upper or lower case, so offer both.
             let caps = self.su.chars(self.dicts).captype(&self.preword, usize::MAX);
@@ -613,6 +609,6 @@ impl Walk<'_> {
 
 /// Is this word, which ends at its end or at a NUL, one the walk has been
 /// told never to suggest?
-fn was_banned(su: &SugInfo, word: &[u8]) -> bool {
-    !su.su_banned.is_empty() && su.su_banned.contains(until_nul(word))
+fn was_banned(su: &Search, word: &[u8]) -> bool {
+    !su.banned.is_empty() && su.banned.contains(until_nul(word))
 }

@@ -12,7 +12,7 @@
 #![forbid(unsafe_code)]
 // The constants here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use core::ffi::{c_char, c_int, c_uint};
+use core::ffi::{c_int, c_uint};
 use std::borrow::Cow;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,8 @@ mod sections;
 mod spl;
 mod sugfile;
 mod tables;
+#[cfg(test)]
+mod tests;
 mod wordfile;
 mod wordtree;
 mod write;
@@ -41,7 +43,7 @@ mod write;
 use keyed::{Keyed, KeyedTable};
 pub use read::{SpellLoadError, SugError};
 pub use spl::Spl;
-pub use wordtree::{CompressionLimits, valid_spell_word};
+pub use wordtree::{CompressionLimits, is_valid_word};
 use wordtree::{NodeId, SpellArena, WordNode, wordtree_alloc, wordtree_compress};
 
 pub(crate) const MAXREGIONS: c_uint = 8;
@@ -103,7 +105,7 @@ pub(crate) const SN_INFO: c_uint = 15;
 pub(crate) const SN_END: c_uint = 255;
 /// A spell file under construction: what `:mkspell` has read so far.
 ///
-/// Parse-time only. The trees live in [`si_nodes`](Self::si_nodes) and are
+/// Parse-time only. The trees live in [`nodes`](Self::nodes) and are
 /// reached through the three roots; every string is owned.
 #[derive(Debug)]
 pub struct SpellBuilder<'h> {
@@ -111,77 +113,77 @@ pub struct SpellBuilder<'h> {
     host: &'h dyn BuildHost,
     /// When to compress the trees while they grow.
     limits: CompressionLimits,
-    si_foldroot: Option<NodeId>,
-    si_foldwcount: c_int,
-    si_keeproot: Option<NodeId>,
-    si_keepwcount: c_int,
-    si_prefroot: Option<NodeId>,
-    si_sugtree: c_int,
+    fold_root: Option<NodeId>,
+    fold_word_count: c_int,
+    keep_root: Option<NodeId>,
+    keep_word_count: c_int,
+    prefix_root: Option<NodeId>,
+    sug_tree: c_int,
     /// The nodes of every tree; see `wordtree`.
-    si_nodes: Vec<WordNode>,
-    si_arena: SpellArena,
-    si_compress_cnt: c_int,
-    si_first_free: Option<NodeId>,
-    si_free_count: c_int,
+    nodes: Vec<WordNode>,
+    arena: SpellArena,
+    compress_count: c_int,
+    first_free: Option<NodeId>,
+    free_count: c_int,
     /// The `.sug` tree's runs of word ends: by head, the word end last
     /// filed; see `wordtree`.
-    si_end_hint: wordtree::EndHints,
+    end_hints: wordtree::EndHints,
     /// Per depth: the head of the chain the last word walked there, and the
     /// node it stopped at; see `wordtree`.
-    si_path_hint: [Option<(NodeId, NodeId)>; MAXWLEN],
+    path_hints: [Option<(NodeId, NodeId)>; MAXWLEN],
     /// The word characters of the window `:mkspell` was given in, which is
     /// what cases and sounds are worked out with.
-    si_chars: WordChars,
+    words: WordChars,
     /// The character table the files are read and written with.
     table: CharTable,
-    si_word_numbers: Option<WordNumbers>,
-    si_ascii: c_int,
-    si_add: c_int,
-    si_clear_chartab: c_int,
-    si_region: c_int,
+    word_numbers: Option<WordNumbers>,
+    ascii: bool,
+    addition: bool,
+    clear_chartab: bool,
+    region: c_int,
     /// What turns the file being read into UTF-8; `None` when it is.
     decoder: Option<Box<dyn Decoder>>,
-    si_memtot: c_int,
-    si_msg_count: c_int,
+    memory_used: c_int,
+    message_count: c_int,
     /// The `NAME`/`VERSION`/... lines `:spellinfo` shows.
-    si_info: Option<Vec<u8>>,
-    si_region_count: c_int,
-    si_region_name: [u8; 17],
+    info: Option<Vec<u8>>,
+    region_count: c_int,
+    region_names: [u8; 17],
     /// `REP` pairs, sorted by the writer.
-    si_rep: Vec<RepItem>,
+    rep: Vec<RepItem>,
     /// `REPSAL` pairs, likewise.
-    si_repsal: Vec<RepItem>,
+    repsal: Vec<RepItem>,
     /// `SAL` rules, which keep the order the affix file gave.
-    si_sal: Vec<RepItem>,
-    si_sofofr: Option<Vec<u8>>,
-    si_sofoto: Option<Vec<u8>>,
-    si_nosugfile: c_int,
-    si_nosplitsugs: c_int,
-    si_nocompoundsugs: c_int,
-    si_followup: c_int,
-    si_collapse: c_int,
+    sal: Vec<RepItem>,
+    sofo_from: Option<Vec<u8>>,
+    sofo_to: Option<Vec<u8>>,
+    no_sug_file: bool,
+    no_split_suggestions: bool,
+    no_compound_suggestions: bool,
+    followup: bool,
+    collapse: bool,
     /// The `COMMON` words, written in the table's slot order.
-    si_commonwords: KeyedTable<Box<[u8]>>,
-    si_sugtime: i64,
-    si_rem_accents: c_int,
+    common_words: KeyedTable<Box<[u8]>>,
+    sug_time: i64,
+    remove_accents: bool,
     /// `MAP` groups, `/`-separated, as the section's payload.
-    si_map: Vec<u8>,
-    si_midword: Option<Vec<u8>>,
-    si_compmax: c_int,
-    si_compminlen: c_int,
-    si_compsylmax: c_int,
-    si_compoptions: c_int,
+    map: Vec<u8>,
+    midword: Option<Vec<u8>>,
+    compound_max: c_int,
+    compound_min_len: c_int,
+    compound_syllable_max: c_int,
+    compound_options: c_int,
     /// `CHECKCOMPOUNDPATTERN`'s strings, in pairs.
-    si_comppat: Vec<Box<[u8]>>,
+    compound_patterns: Vec<Box<[u8]>>,
     /// The compound pattern, in compound ids.
-    si_compflags: Option<Vec<u8>>,
-    si_nobreak: c_char,
-    si_syllable: Option<Vec<u8>>,
+    compound_flags: Option<Vec<u8>>,
+    no_break: bool,
+    syllable: Option<Vec<u8>>,
     /// One condition per postponed-prefix id; `None` where an id has
     /// none, which the writer emits as a zero length and no payload.
-    si_prefcond: Vec<Option<Box<[u8]>>>,
-    si_newpref_id: c_int,
-    si_newcomp_id: c_int,
+    prefix_conditions: Vec<Option<Box<[u8]>>>,
+    next_prefix_id: c_int,
+    next_compound_id: c_int,
 }
 /// What one `.aff` file declared.
 ///
@@ -192,59 +194,59 @@ pub struct SpellBuilder<'h> {
 pub(crate) struct AffFile {
     /// There was a `SET` line.
     has_encoding: bool,
-    af_flagtype: c_int,
-    af_rare: c_uint,
-    af_keepcase: c_uint,
-    af_bad: c_uint,
-    af_needaffix: c_uint,
-    af_circumfix: c_uint,
-    af_needcomp: c_uint,
-    af_comproot: c_uint,
-    af_compforbid: c_uint,
-    af_comppermit: c_uint,
-    af_nosuggest: c_uint,
-    af_pfxpostpone: c_int,
-    af_ignoreextra: bool,
-    af_pref: KeyedTable<AffHeader>,
-    af_suff: KeyedTable<AffHeader>,
-    af_comp: KeyedTable<CompItem>,
+    flag_type: c_int,
+    rare: c_uint,
+    keep_case: c_uint,
+    bad: c_uint,
+    need_affix: c_uint,
+    circumfix: c_uint,
+    need_compound: c_uint,
+    compound_root: c_uint,
+    compound_forbid: c_uint,
+    compound_permit: c_uint,
+    no_suggest: c_uint,
+    postpones_prefixes: c_int,
+    ignore_extra: bool,
+    prefixes: KeyedTable<AffHeader>,
+    suffixes: KeyedTable<AffHeader>,
+    compounds: KeyedTable<CompItem>,
 }
 
 impl AffFile {
     fn new() -> Self {
         AffFile {
             has_encoding: false,
-            af_flagtype: AFT_CHAR,
-            af_rare: 0,
-            af_keepcase: 0,
-            af_bad: 0,
-            af_needaffix: 0,
-            af_circumfix: 0,
-            af_needcomp: 0,
-            af_comproot: 0,
-            af_compforbid: 0,
-            af_comppermit: 0,
-            af_nosuggest: 0,
-            af_pfxpostpone: 0,
-            af_ignoreextra: false,
-            af_pref: KeyedTable::new(),
-            af_suff: KeyedTable::new(),
-            af_comp: KeyedTable::new(),
+            flag_type: AFT_CHAR,
+            rare: 0,
+            keep_case: 0,
+            bad: 0,
+            need_affix: 0,
+            circumfix: 0,
+            need_compound: 0,
+            compound_root: 0,
+            compound_forbid: 0,
+            compound_permit: 0,
+            no_suggest: 0,
+            postpones_prefixes: 0,
+            ignore_extra: false,
+            prefixes: KeyedTable::new(),
+            suffixes: KeyedTable::new(),
+            compounds: KeyedTable::new(),
         }
     }
 
     /// The prefix or the suffix table.
     fn affixes(&self, kind: AffixKind) -> &KeyedTable<AffHeader> {
         match kind {
-            AffixKind::Prefix => &self.af_pref,
-            AffixKind::Suffix => &self.af_suff,
+            AffixKind::Prefix => &self.prefixes,
+            AffixKind::Suffix => &self.suffixes,
         }
     }
 
     fn affixes_mut(&mut self, kind: AffixKind) -> &mut KeyedTable<AffHeader> {
         match kind {
-            AffixKind::Prefix => &mut self.af_pref,
-            AffixKind::Suffix => &mut self.af_suff,
+            AffixKind::Prefix => &mut self.prefixes,
+            AffixKind::Suffix => &mut self.suffixes,
         }
     }
 }
@@ -260,46 +262,46 @@ enum AffixKind {
 /// is the item without its terminator; `None` is upstream's null (`0`).
 #[derive(Debug)]
 pub(crate) struct AffEntry {
-    ae_chop: Option<Vec<u8>>,
-    ae_add: Option<Vec<u8>>,
+    chop: Option<Vec<u8>>,
+    add: Option<Vec<u8>>,
     /// The flags the added form carries, after its `/`.
-    ae_flags: Option<Vec<u8>>,
-    ae_cond: Option<Vec<u8>>,
-    /// `ae_cond` compiled.
-    ae_prog: Option<Regex>,
-    ae_compforbid: bool,
-    ae_comppermit: bool,
+    own_flags: Option<Vec<u8>>,
+    condition: Option<Vec<u8>>,
+    /// `condition` compiled.
+    regex: Option<Regex>,
+    compound_forbid: bool,
+    compound_permit: bool,
 }
 
 /// All the `PFX`/`SFX` blocks that share one affix name.
 #[derive(Debug)]
 pub(crate) struct AffHeader {
-    ah_key: Vec<u8>,
-    ah_flag: c_uint,
-    ah_new_id: c_int,
-    ah_combine: c_int,
-    ah_follows: c_int,
+    key: Vec<u8>,
+    flag: c_uint,
+    new_id: c_int,
+    combine: c_int,
+    follows: c_int,
     /// The entries, oldest first; upstream's list ran newest first, so a
-    /// walk is `ah_entries.iter().rev()`.
-    ah_entries: Vec<AffEntry>,
+    /// walk is `entries.iter().rev()`.
+    entries: Vec<AffEntry>,
 }
 
 impl Keyed for AffHeader {
     fn key(&self) -> &[u8] {
-        &self.ah_key
+        &self.key
     }
 }
 
 /// One `COMPOUNDFLAG` value and the internal id standing in for it.
 #[derive(Debug)]
 pub(crate) struct CompItem {
-    ci_key: Vec<u8>,
-    ci_new_id: c_int,
+    key: Vec<u8>,
+    new_id: c_int,
 }
 
 impl Keyed for CompItem {
     fn key(&self) -> &[u8] {
-        &self.ci_key
+        &self.key
     }
 }
 pub const SPL_FNAME_ADD: &::core::ffi::CStr = c".add.";
@@ -331,7 +333,7 @@ impl SpellBuilder<'_> {
     ///
     /// Before `sug_maketable` has run.
     pub(super) fn word_numbers(&mut self) -> &mut WordNumbers {
-        self.si_word_numbers
+        self.word_numbers
             .as_mut()
             .expect("sug_maketable makes the list first")
     }
@@ -340,7 +342,7 @@ impl SpellBuilder<'_> {
     fn chars(&self) -> Chars<'_> {
         Chars {
             table: &self.table,
-            words: &self.si_chars,
+            words: &self.words,
         }
     }
 }
@@ -366,64 +368,64 @@ impl<'h> SpellBuilder<'h> {
         let mut spin = Self {
             host,
             limits: options.limits,
-            si_foldroot: None,
-            si_foldwcount: 0,
-            si_keeproot: None,
-            si_keepwcount: 0,
-            si_prefroot: None,
-            si_sugtree: 0,
-            si_nodes: wordtree::empty_slab(),
-            si_arena: SpellArena::new(),
-            si_compress_cnt: 0,
-            si_first_free: None,
-            si_free_count: 0,
-            si_end_hint: wordtree::EndHints::default(),
-            si_path_hint: [None; MAXWLEN],
-            si_chars: options.words,
+            fold_root: None,
+            fold_word_count: 0,
+            keep_root: None,
+            keep_word_count: 0,
+            prefix_root: None,
+            sug_tree: 0,
+            nodes: wordtree::empty_slab(),
+            arena: SpellArena::new(),
+            compress_count: 0,
+            first_free: None,
+            free_count: 0,
+            end_hints: wordtree::EndHints::default(),
+            path_hints: [None; MAXWLEN],
+            words: options.words,
             table: options.table,
-            si_word_numbers: None,
-            si_ascii: options.ascii.into(),
-            si_add: options.add.into(),
+            word_numbers: None,
+            ascii: options.ascii,
+            addition: options.add,
             // An affix file with case tables replaces the table, once.
-            si_clear_chartab: (!options.add).into(),
-            si_region: 0,
+            clear_chartab: !options.add,
+            region: 0,
             decoder: None,
-            si_memtot: 0,
-            si_msg_count: 0,
-            si_info: None,
-            si_region_count: 0,
-            si_region_name: [0; 17],
-            si_rep: Vec::new(),
-            si_repsal: Vec::new(),
-            si_sal: Vec::new(),
-            si_sofofr: None,
-            si_sofoto: None,
-            si_nosugfile: 0,
-            si_nosplitsugs: 0,
-            si_nocompoundsugs: 0,
-            si_followup: 1,
-            si_collapse: 0,
-            si_commonwords: KeyedTable::new(),
-            si_sugtime: 0,
-            si_rem_accents: 1,
-            si_map: Vec::new(),
-            si_midword: None,
-            si_compmax: 0,
-            si_compminlen: 0,
-            si_compsylmax: 0,
-            si_compoptions: 0,
-            si_comppat: Vec::new(),
-            si_compflags: None,
-            si_nobreak: 0,
-            si_syllable: None,
-            si_prefcond: Vec::new(),
-            si_newpref_id: 0,
+            memory_used: 0,
+            message_count: 0,
+            info: None,
+            region_count: 0,
+            region_names: [0; 17],
+            rep: Vec::new(),
+            repsal: Vec::new(),
+            sal: Vec::new(),
+            sofo_from: None,
+            sofo_to: None,
+            no_sug_file: false,
+            no_split_suggestions: false,
+            no_compound_suggestions: false,
+            followup: true,
+            collapse: false,
+            common_words: KeyedTable::new(),
+            sug_time: 0,
+            remove_accents: true,
+            map: Vec::new(),
+            midword: None,
+            compound_max: 0,
+            compound_min_len: 0,
+            compound_syllable_max: 0,
+            compound_options: 0,
+            compound_patterns: Vec::new(),
+            compound_flags: None,
+            no_break: false,
+            syllable: None,
+            prefix_conditions: Vec::new(),
+            next_prefix_id: 0,
             // Compound ids count down from here, postponed prefixes up.
-            si_newcomp_id: 127,
+            next_compound_id: 127,
         };
-        spin.si_foldroot = Some(wordtree_alloc(&mut spin));
-        spin.si_keeproot = Some(wordtree_alloc(&mut spin));
-        spin.si_prefroot = Some(wordtree_alloc(&mut spin));
+        spin.fold_root = Some(wordtree_alloc(&mut spin));
+        spin.keep_root = Some(wordtree_alloc(&mut spin));
+        spin.prefix_root = Some(wordtree_alloc(&mut spin));
         spin
     }
 
@@ -440,20 +442,20 @@ impl<'h> SpellBuilder<'h> {
             return Err(BuildError::TooManyRegions);
         }
         self.read_region_names(inputs)?;
-        self.si_region_count = len_as_int(inputs.len());
+        self.region_count = len_as_int(inputs.len());
         for (i, &stem) in inputs.iter().enumerate() {
-            self.si_region = 1 << i;
+            self.region = 1 << i;
             let read = self.read_input(stem);
             self.decoder = None;
             read?;
         }
-        if self.si_compflags.is_some() && self.si_nobreak != 0 {
+        if self.compound_flags.is_some() && self.no_break {
             say_warning!(self.host, "Warning: both compounding and NOBREAK specified");
         }
         Ok(())
     }
 
-    /// Fill in `si_region_name` from the `_xy` each input name ends with.
+    /// Fill in `region_names` from the `_xy` each input name ends with.
     ///
     /// A single input covers every region and carries no suffix. Refused,
     /// naming the input, when one of several does not carry one.
@@ -469,7 +471,7 @@ impl<'h> SpellBuilder<'h> {
             else {
                 return Err(BuildError::InvalidRegion(path.to_path_buf()));
             };
-            self.si_region_name[i * 2..][..2].copy_from_slice(&region.to_ascii_lowercase());
+            self.region_names[i * 2..][..2].copy_from_slice(&region.to_ascii_lowercase());
         }
         Ok(())
     }
@@ -489,9 +491,9 @@ impl<'h> SpellBuilder<'h> {
     pub fn write(&mut self, path: &Path) -> Result<(), BuildError> {
         self.host.note(wordtree::COMPRESSING);
         for (root, name) in [
-            (self.si_foldroot, "case-folded"),
-            (self.si_keeproot, "keep-case"),
-            (self.si_prefroot, "prefixes"),
+            (self.fold_root, "case-folded"),
+            (self.keep_root, "keep-case"),
+            (self.prefix_root, "prefixes"),
         ] {
             wordtree_compress(self, root, name);
         }
@@ -503,17 +505,17 @@ impl<'h> SpellBuilder<'h> {
         self.host.note(&format!("Writing spell file {name}..."));
         write::write_vim_spell(self, path)?;
         self.host.note("Done!");
-        let used = self.si_memtot;
+        let used = self.memory_used;
         self.host
             .note(&format!("Estimated runtime memory use: {used} bytes"));
 
-        self.si_rep = Vec::new();
-        self.si_repsal = Vec::new();
-        self.si_sal = Vec::new();
-        self.si_map = Vec::new();
-        self.si_comppat = Vec::new();
-        self.si_prefcond = Vec::new();
-        self.si_commonwords = KeyedTable::new();
+        self.rep = Vec::new();
+        self.repsal = Vec::new();
+        self.sal = Vec::new();
+        self.map = Vec::new();
+        self.compound_patterns = Vec::new();
+        self.prefix_conditions = Vec::new();
+        self.common_words = KeyedTable::new();
         self.clear_trees();
         Ok(())
     }
@@ -534,7 +536,7 @@ impl<'h> SpellBuilder<'h> {
 
     /// Whether the `.spl` written says there is a `.sug` beside it.
     pub fn wants_sug(&self) -> bool {
-        self.si_sugtime != 0
+        self.sug_time != 0
     }
 }
 

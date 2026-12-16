@@ -12,7 +12,7 @@
 //!    sound-folds each word, and adds the result to a fresh tree. Words are
 //!    numbered as they are met, and the number is smuggled through
 //!    `tree_add_word`'s flags and region arguments — which is why
-//!    `si_sugtree` exists, to stop the tree from merging two entries that
+//!    `sug_tree` exists, to stop the tree from merging two entries that
 //!    differ only in their number.
 //! 2. `wordtree_compress` shares the tails, as for any tree.
 //! 3. [`sug_maketable`] and [`sug_filltable`] collect, for each word end,
@@ -40,7 +40,7 @@ use super::write::{SplWriter, clear_node, put_node};
 use super::{BuildError, MAXWLEN, SpellBuilder, VIMSUGMAGIC, VIMSUGVERSION, low_byte, msg_path};
 use crate::host::{Pace, say_warning};
 use crate::text::len_as_int;
-use crate::{CharTable, SpellIdx, SpellLang, WordNumbers, spell_soundfold};
+use crate::{CharTable, SpellIdx, SpellLang, WordNumbers};
 
 impl SpellBuilder<'_> {
     /// Write the `.sug` file beside `spl`, the `.spl` just written. `slang`
@@ -58,13 +58,13 @@ impl SpellBuilder<'_> {
         // compressed the freed keep-case tree; here only the new tree is
         // left to compress.
         self.clear_trees();
-        self.si_keeproot = None;
-        self.si_prefroot = None;
-        self.si_compress_cnt = 0;
-        self.si_foldwcount = 0;
+        self.keep_root = None;
+        self.prefix_root = None;
+        self.compress_count = 0;
+        self.fold_word_count = 0;
 
         self.host.note("Performing soundfolding...");
-        if slang.sl_fold_tree.is_empty() {
+        if slang.fold_tree.is_empty() {
             return Ok(());
         }
         sug_filltree(self, slang);
@@ -73,12 +73,12 @@ impl SpellBuilder<'_> {
         let done = self.word_numbers().len() + 1;
         say_warning!(self.host, "Number of words after soundfolding: {}", done);
         self.host.note(super::wordtree::COMPRESSING);
-        let foldroot = self.si_foldroot;
+        let foldroot = self.fold_root;
         wordtree_compress(self, foldroot, "case-folded");
 
         let written = sug_write(self, &spl.with_extension("sug"));
         self.clear_trees();
-        self.si_word_numbers = None;
+        self.word_numbers = None;
         written
     }
 }
@@ -86,7 +86,7 @@ impl SpellBuilder<'_> {
 /// Walk the loaded `.spl`'s case-folded tree and add every word's
 /// sound-folded form to a new tree, numbering words as they are met.
 ///
-/// The walk doubles as a rewrite of the loaded tree: `sl_fidxs` for a word
+/// The walk doubles as a rewrite of the loaded tree: `fold_indices` for a word
 /// end is overwritten with the number of words in that sub-tree, which is
 /// what the suggestion search will later use to turn a position in the tree
 /// into a word number.
@@ -101,8 +101,8 @@ fn sug_filltree(spin: &mut SpellBuilder<'_>, slang: &mut SpellLang) {
     let mut words_done: c_uint = 0;
 
     let foldroot = wordtree_alloc(spin);
-    spin.si_foldroot = Some(foldroot);
-    spin.si_sugtree = 1;
+    spin.fold_root = Some(foldroot);
+    spin.sug_tree = 1;
 
     curi[0] = 1;
     let mut depth: usize = 0;
@@ -110,12 +110,12 @@ fn sug_filltree(spin: &mut SpellBuilder<'_>, slang: &mut SpellLang) {
         if spin.host.interrupted() {
             break;
         }
-        if curi[depth] > slang.sl_fold_tree.node_len(arridx[depth]) {
+        if curi[depth] > slang.fold_tree.node_len(arridx[depth]) {
             // Done with this node: publish the sub-tree's word count
             // where its index used to be, and fold it into the parent.
             let at = arridx[depth];
             let total = wordcount[depth];
-            slang.sl_fold_tree.idxs_mut()[at] = total;
+            slang.fold_tree.idxs_mut()[at] = total;
             let at_root = depth == 0;
             if !at_root {
                 wordcount[depth - 1] += total;
@@ -130,11 +130,11 @@ fn sug_filltree(spin: &mut SpellBuilder<'_>, slang: &mut SpellLang) {
 
         let mut n = arridx[depth] + curi[depth];
         curi[depth] += 1;
-        if !slang.sl_fold_tree.ends_word(n) {
+        if !slang.fold_tree.ends_word(n) {
             // Descend one byte.
-            tword[depth] = slang.sl_fold_tree.byte(n);
+            tword[depth] = slang.fold_tree.byte(n);
             depth += 1;
-            arridx[depth] = slang.sl_fold_tree.child_node(n);
+            arridx[depth] = slang.fold_tree.child_node(n);
             curi[depth] = 1;
             wordcount[depth] = 0;
             continue;
@@ -143,7 +143,7 @@ fn sug_filltree(spin: &mut SpellBuilder<'_>, slang: &mut SpellLang) {
         // A word end. Its number goes in through the flags and region
         // arguments, split across the two.
         tword[depth] = 0;
-        spell_soundfold(slang, spin.chars(), &tword, true, &mut tsalword);
+        slang.soundfold(spin.chars(), &tword, true, &mut tsalword);
         let (hi, lo) = (
             (words_done >> 16).cast_signed(),
             (words_done & 0xffff).cast_signed(),
@@ -154,11 +154,11 @@ fn sug_filltree(spin: &mut SpellBuilder<'_>, slang: &mut SpellLang) {
 
         // Compressing here would renumber what has already been
         // written, so hold it off for the whole walk.
-        spin.si_arena.block_count = 0;
+        spin.arena.block_count = 0;
 
         // One word may end several times over, once per flag set; they
         // are the same word for this purpose.
-        while n + 1 < slang.sl_fold_tree.len() && slang.sl_fold_tree.ends_word(n + 1) {
+        while n + 1 < slang.fold_tree.len() && slang.fold_tree.ends_word(n + 1) {
             n += 1;
             curi[depth] += 1;
         }
@@ -169,10 +169,10 @@ fn sug_filltree(spin: &mut SpellBuilder<'_>, slang: &mut SpellLang) {
 
 /// Collect each word end's word numbers into a list.
 fn sug_maketable(spin: &mut SpellBuilder<'_>) {
-    spin.si_word_numbers = Some(WordNumbers::default());
+    spin.word_numbers = Some(WordNumbers::default());
 
     let mut line: Vec<u8> = Vec::with_capacity(100);
-    let root = spin.si_foldroot.and_then(|root| spin.node(root).wn_sibling);
+    let root = spin.fold_root.and_then(|root| spin.node(root).sibling);
     sug_filltable(spin, root, &mut line);
 }
 
@@ -186,10 +186,10 @@ fn sug_maketable(spin: &mut SpellBuilder<'_>) {
 fn sug_filltable(spin: &mut SpellBuilder<'_>, node: Option<NodeId>, line: &mut Vec<u8>) {
     let mut next = node;
     while let Some(p) = next {
-        if spin.node(p).wn_byte != 0 {
-            let child = spin.node(p).wn_child;
+        if spin.node(p).byte != 0 {
+            let child = spin.node(p).child;
             sug_filltable(spin, child, line);
-            next = spin.node(p).wn_sibling;
+            next = spin.node(p).sibling;
             continue;
         }
 
@@ -197,31 +197,31 @@ fn sug_filltable(spin: &mut SpellBuilder<'_>, node: Option<NodeId>, line: &mut V
         let mut prev_nr = 0;
         let mut run = Some(p);
         while let Some(np) = run
-            && spin.node(np).wn_byte == 0
+            && spin.node(np).byte == 0
         {
             let n = spin.node(np);
-            let nr = (c_int::from(n.wn_flags) << 16) + (c_int::from(n.wn_region) & 0xffff);
+            let nr = (c_int::from(n.flags) << 16) + (c_int::from(n.region) & 0xffff);
             let mut bytes = [0u8; 4];
             let len = offset2bytes(nr - prev_nr, &mut bytes);
             prev_nr = nr;
             line.extend_from_slice(&bytes[..len]);
-            run = n.wn_sibling;
+            run = n.sibling;
         }
 
         spin.word_numbers().push(line);
 
         // Drop the rest of the run and blank what is left, so the node
         // carries no word number into the file.
-        while let Some(sib) = spin.node(p).wn_sibling
-            && spin.node(sib).wn_byte == 0
+        while let Some(sib) = spin.node(p).sibling
+            && spin.node(sib).byte == 0
         {
-            spin.node_mut(p).wn_sibling = spin.node(sib).wn_sibling;
+            spin.node_mut(p).sibling = spin.node(sib).sibling;
         }
         let n = spin.node_mut(p);
-        n.wn_flags = 0;
-        n.wn_region = 0;
+        n.flags = 0;
+        n.region = 0;
 
-        next = n.wn_sibling;
+        next = n.sibling;
     }
 }
 
@@ -277,16 +277,16 @@ fn sug_write(spin: &mut SpellBuilder<'_>, fname: &Path) -> Result<(), BuildError
     w.byte(VIMSUGVERSION);
     // The same timestamp the `.spl` carries, so a stale pair is
     // detectable.
-    w.bytes(&spin.si_sugtime.to_be_bytes());
+    w.bytes(&spin.sug_time.to_be_bytes());
 
-    spin.si_memtot = 0;
+    spin.memory_used = 0;
     // The fold tree is built and compressed by now.
-    let tree = spin.si_foldroot.and_then(|root| spin.node(root).wn_sibling);
+    let tree = spin.fold_root.and_then(|root| spin.node(root).sibling);
     clear_node(spin, tree);
     let nodecount = (put_node(None, spin, tree, 0, 0, false)).cast_unsigned() as usize;
     w.u32(nodecount);
     debug_assert!(nodecount + nodecount * size_of::<c_int>() < c_int::MAX as usize);
-    spin.si_memtot += len_as_int(nodecount + nodecount * size_of::<c_int>());
+    spin.memory_used += len_as_int(nodecount + nodecount * size_of::<c_int>());
     put_node(Some(&mut w), spin, tree, 0, 0, false);
 
     // One line per word end, and the empty one after them.
@@ -302,14 +302,14 @@ fn sug_write(spin: &mut SpellBuilder<'_>, fname: &Path) -> Result<(), BuildError
         if !w.landed() {
             return Err(BuildError::Write);
         }
-        spin.si_memtot += len_as_int(len);
+        spin.memory_used += len_as_int(len);
     }
 
     w.byte(0);
     if !w.finish() {
         return Err(BuildError::Write);
     }
-    let used = spin.si_memtot;
+    let used = spin.memory_used;
     spin.host
         .note(&format!("Estimated runtime memory use: {used} bytes"));
     Ok(())

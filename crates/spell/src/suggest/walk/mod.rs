@@ -11,7 +11,7 @@
 //! Because each edit can be combined with the ones already made, the walk
 //! is a search over sequences of edits, not a single pass. Every edit adds
 //! to a running score and the search is pruned as soon as that score
-//! exceeds `su_maxscore`, which is what keeps the space finite. Kemal
+//! exceeds `max_score`, which is what keeps the space finite. Kemal
 //! Oflazer's "Error-tolerant Finite State Recognition with Applications to
 //! Morphological Analysis and Spelling Correction" (1996) describes the
 //! same idea; the version here needs no more stack than the word is long.
@@ -87,9 +87,9 @@ use core::ffi::c_int;
 use std::time::{Duration, Instant};
 
 use crate::host::{Host, Pace};
-use crate::suggest::{MAXWLEN, SugInfo};
+use crate::suggest::{MAXWLEN, Search};
 use crate::text::{as_index, head_off, until_nul};
-use crate::{Dictionaries, LangP, SpellIdx, SpellLang, Tree, WordFlags};
+use crate::{Dictionaries, LangEntry, SpellIdx, SpellLang, Tree, WordFlags};
 
 /// One level per byte of the bad word is all the walk can ever need.
 const STACK_SIZE: usize = MAXWLEN;
@@ -224,7 +224,7 @@ pub(crate) struct Frame {
     /// the last split was.
     pub comp_len: u8,
     pub comp_split: u8,
-    /// `su_badflags` as it was before a split changed it.
+    /// `bad_flags` as it was before a split changed it.
     pub saved_badflags: u8,
     /// Where in `fword` the deleted character was; valid when `flags` has
     /// [`FLAG_DID_DEL`].
@@ -245,7 +245,7 @@ pub(crate) fn frame_pos(n: usize) -> u8 {
 }
 
 /// What a [`Frame`] saves of the bad word's case flags: their low byte, as
-/// upstream's `(u8)su_badflags` did. The case flags all sit there.
+/// upstream's `(u8)bad_flags` did. The case flags all sit there.
 #[inline(always)]
 pub(crate) fn saved_flags(flags: WordFlags) -> u8 {
     flags.bits().to_le_bytes()[0]
@@ -263,10 +263,10 @@ const _: () = assert!(size_of::<Frame>() == 32);
 #[derive(Debug)]
 pub(crate) struct Walk<'a> {
     /// The suggestion state being filled, and the language being searched.
-    pub su: &'a mut SugInfo,
+    pub su: &'a mut Search,
     pub host: &'a dyn Host,
     pub dicts: &'a Dictionaries,
-    pub langp: LangP,
+    pub langp: LangEntry,
     pub slang: &'a SpellLang,
     /// The language whose `REP` items the walk uses, if any.
     pub replang: Option<&'a SpellLang>,
@@ -325,18 +325,18 @@ pub(crate) struct Walk<'a> {
 /// The mechanism is the same, but the match is with a sound-folded word
 /// that stands for one or more real words; turning it back into those is
 /// `add_sound_suggest`'s job. In that mode the walk must not use the
-/// prefix tree or the keep-case tree, `su_badlen`, anything to do with
+/// prefix tree or the keep-case tree, `bad_len`, anything to do with
 /// case, word versus non-word characters, banned words, word flags (rare,
 /// region, compounding), word splitting or `similar_chars`, and it takes
-/// its `REP` items from `sl_repsal` rather than the replacement language's
-/// `sl_rep`.
+/// its `REP` items from `repsal` rather than the replacement language's
+/// `rep`.
 ///
 /// `fword` is the bad word, NUL-terminated in a buffer of `MAXWLEN`, and
 /// `langp`'s language is looked up in `dicts`; a language whose slot is empty
 /// is not walked.
 pub(super) fn suggest_trie_walk(
-    su: &mut SugInfo,
-    langp: LangP,
+    su: &mut Search,
+    langp: LangEntry,
     dicts: &Dictionaries,
     host: &dyn Host,
     fword: &mut [u8],
@@ -350,8 +350,8 @@ pub(super) fn suggest_trie_walk(
 impl<'a> Walk<'a> {
     /// Set the walk up at the root of whichever tree it starts in.
     fn new(
-        su: &'a mut SugInfo,
-        langp: LangP,
+        su: &'a mut Search,
+        langp: LangEntry,
         dicts: &'a Dictionaries,
         host: &'a dyn Host,
         fword: &'a mut [u8],
@@ -363,12 +363,12 @@ impl<'a> Walk<'a> {
         let replang = langp.replang.and_then(|id| dicts.get(id));
         // The sound-fold tree has no prefixes.
         let words = if soundfold {
-            &slang.sl_sound_tree
+            &slang.sound_tree
         } else {
-            &slang.sl_fold_tree
+            &slang.fold_tree
         };
-        let (word_tree, prefix_tree) = (words.view(), slang.sl_prefix_tree.view());
-        let deadline = u64::try_from(su.su_timeout)
+        let (word_tree, prefix_tree) = (words.view(), slang.prefix_tree.view());
+        let deadline = u64::try_from(su.timeout)
             .ok()
             .filter(|&timeout| timeout > 0)
             .map(|timeout| Instant::now() + Duration::from_millis(timeout));
@@ -416,7 +416,7 @@ impl<'a> Walk<'a> {
     #[inline(always)]
     fn run(&mut self) {
         self.interrupted = self.host.interrupted();
-        while !self.finished && !self.su.su_gave_up && !self.interrupted {
+        while !self.finished && !self.su.gave_up && !self.interrupted {
             self.step();
         }
     }
@@ -468,7 +468,7 @@ impl<'a> Walk<'a> {
                 .deadline
                 .is_some_and(|deadline| Instant::now() > deadline)
             {
-                self.su.su_gave_up = true;
+                self.su.gave_up = true;
             }
         }
     }
@@ -496,7 +496,7 @@ impl<'a> Walk<'a> {
     /// already found is not worth trying.
     #[inline(always)]
     fn try_deeper(&self, score_add: c_int) -> bool {
-        self.depth < MAXWLEN - 1 && self.stack[self.depth].score + score_add < self.su.su_maxscore
+        self.depth < MAXWLEN - 1 && self.stack[self.depth].score + score_add < self.su.max_score
     }
 
     /// One byte of the tree currently being walked.

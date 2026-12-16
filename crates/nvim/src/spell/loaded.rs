@@ -5,7 +5,7 @@
 
 use core::ffi::CStr;
 
-use ::spell::{CharTable, Dictionaries, LangId, MAXWLEN, SpellLang, spell_soundfold};
+use ::spell::{CharTable, Dictionaries, LangId, MAXWLEN, SpellLang};
 
 use crate::cstr::until_nul;
 use crate::global_cell::GlobalCell;
@@ -64,8 +64,7 @@ pub fn eval_soundfold(word: &CStr) -> XString {
                 let slang = langs.get(lp.slang)?;
                 slang.has_soundfold().then(|| {
                     let mut sound = [0u8; MAXWLEN];
-                    spell_soundfold(
-                        slang,
+                    slang.soundfold(
                         langs.chars(&syn.b_spell.words),
                         word.to_bytes(),
                         false,

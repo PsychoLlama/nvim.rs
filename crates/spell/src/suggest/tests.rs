@@ -10,7 +10,7 @@ use super::score::{
     EMPTY_SOUND, SoundBuf, soundalike_score, spell_edit_score, spell_edit_score_limit,
 };
 use super::soundalike::{bytes2offset, find_keepcap_word, soundfold_find, word_number_to_letters};
-use super::{MAXWLEN, SCORE_DEL, SCORE_MAXMAX, SCORE_SUBST, SCORE_SWAP, SugInfo, Suggest};
+use super::{MAXWLEN, SCORE_DEL, SCORE_MAXMAX, SCORE_SUBST, SCORE_SWAP, Search, Suggestion};
 use crate::text::until_nul;
 use crate::{CharTable, Dictionaries, SpellIdx, SpellLang, WordTree};
 
@@ -27,11 +27,11 @@ fn ab_ac_b() -> WordTree {
 /// matched a byte per node.
 fn lang() -> Box<SpellLang> {
     let mut lang = SpellLang::new(b"test", "test.spl".as_ref());
-    lang.sl_fold_tree = ab_ac_b();
-    lang.sl_sound_tree = ab_ac_b();
+    lang.fold_tree = ab_ac_b();
+    lang.sound_tree = ab_ac_b();
     let keep = [1, 0xc3, 1, 0xa9, 1, b'b', 1, 0];
     let keep_idxs: [SpellIdx; 8] = [0, 2, 0, 4, 0, 6, 0, 0];
-    lang.sl_keep_tree = WordTree::from_parts(keep.into(), keep_idxs.into());
+    lang.keep_tree = WordTree::from_parts(keep.into(), keep_idxs.into());
     lang
 }
 
@@ -118,12 +118,12 @@ fn sound_alike_words_score_by_their_differences() {
     );
 }
 
-fn sug_for(line: &[u8], badlen: i32) -> SugInfo {
-    let mut su = SugInfo::empty();
-    su.su_bad = line.to_vec();
-    su.su_badlen = badlen;
-    su.su_maxcount = 10;
-    su.su_maxscore = 350;
+fn sug_for(line: &[u8], badlen: i32) -> Search {
+    let mut su = Search::empty();
+    su.bad = line.to_vec();
+    su.bad_len = badlen;
+    su.max_count = 10;
+    su.max_score = 350;
     su
 }
 
@@ -144,9 +144,9 @@ fn a_suggestion_replaces_no_more_than_it_changes() {
         None,
         false,
     );
-    assert_eq!(su.su_ga.len(), 1);
-    assert_eq!(su.su_ga[0].word_bytes(), b"the");
-    assert_eq!(su.su_ga[0].st_orglen, 3);
+    assert_eq!(su.found.len(), 1);
+    assert_eq!(su.found[0].word_bytes(), b"the");
+    assert_eq!(su.found[0].replaced_len, 3);
     // The same suggestion again only lowers the score.
     add_suggestion(
         &mut su,
@@ -172,8 +172,8 @@ fn a_suggestion_replaces_no_more_than_it_changes() {
         None,
         false,
     );
-    assert_eq!(su.su_ga.len(), 1);
-    assert_eq!(su.su_ga[0].st_score, 90);
+    assert_eq!(su.found.len(), 1);
+    assert_eq!(su.found[0].score, 90);
     // Replacing the bad word by itself is no suggestion at all.
     add_suggestion(
         &mut su,
@@ -187,24 +187,24 @@ fn a_suggestion_replaces_no_more_than_it_changes() {
         None,
         false,
     );
-    assert_eq!(su.su_ga.len(), 1);
+    assert_eq!(su.found.len(), 1);
     // A banned word is remembered without its NUL and only once.
     add_banned(&mut su, b"teh\0x");
     add_banned(&mut su, b"teh");
-    assert_eq!(su.su_banned.len(), 1);
-    assert!(su.su_banned.contains(&b"teh"[..]));
+    assert_eq!(su.banned.len(), 1);
+    assert!(su.banned.contains(&b"teh"[..]));
 }
 
-fn suggest(word: &[u8], score: i32, altscore: i32) -> Suggest {
-    Suggest {
-        st_word: word.into(),
-        st_wordlen: i32::try_from(word.len()).expect("a short word"),
-        st_orglen: 3,
-        st_score: score,
-        st_altscore: altscore,
-        st_salscore: false,
-        st_had_bonus: false,
-        st_slang: None,
+fn suggest(word: &[u8], score: i32, altscore: i32) -> Suggestion {
+    Suggestion {
+        word: word.into(),
+        word_len: i32::try_from(word.len()).expect("a short word"),
+        replaced_len: 3,
+        score,
+        alt_score: altscore,
+        scored_by_sound: false,
+        had_bonus: false,
+        lang: None,
     }
 }
 
@@ -219,7 +219,7 @@ fn cleaning_up_sorts_stably_and_lowers_the_ceiling() {
     ];
     // Case-insensitive ties keep the order they were found in.
     assert_eq!(cleanup_suggestions(&mut list, 350, 4), 50);
-    let words: Vec<&[u8]> = list.iter().map(Suggest::word_bytes).collect();
+    let words: Vec<&[u8]> = list.iter().map(Suggestion::word_bytes).collect();
     assert_eq!(words, [&b"c"[..], b"The", b"the", b"a"]);
     // Nothing dropped: the ceiling stays.
     assert_eq!(cleanup_suggestions(&mut list, 350, 9), 350);

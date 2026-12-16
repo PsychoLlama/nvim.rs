@@ -66,8 +66,7 @@ impl Walk<'_> {
         // Past the end of the bad word there is nothing left to split
         // off. Otherwise a split lets the *next* word be changed, as
         // in "the the" where it is the second "the" that is wrong.
-        let try_split = (c_int::from(self.stack[level].bad_idx) - self.repextra)
-            < self.su.su_badlen
+        let try_split = (c_int::from(self.stack[level].bad_idx) - self.repextra) < self.su.bad_len
             && !self.soundfold;
 
         let mut try_compound = self.may_compound(flags);
@@ -77,7 +76,7 @@ impl Walk<'_> {
             self.compflags[comp_len + 1] = 0;
         }
 
-        if self.slang.sl_nobreak && !self.slang.sl_nocompoundsugs {
+        if self.slang.no_break && !self.slang.no_compound_suggestions {
             // With NOBREAK a split can never make a word valid, so
             // compounding is the only way to check what follows.
             try_compound = true;
@@ -110,7 +109,7 @@ impl Walk<'_> {
         self.go_deeper(newscore);
 
         // Saved so that STATE_SPLITUNDO can put it back.
-        self.stack[level].saved_badflags = saved_flags(self.su.su_badflags);
+        self.stack[level].saved_badflags = saved_flags(self.su.bad_flags);
         self.stack[level].state = State::SplitUndo;
 
         self.depth += 1;
@@ -140,14 +139,10 @@ impl Walk<'_> {
         self.stack[child].prefix_depth = PFD_NOPREFIX;
 
         // The caps type for what is left of the bad word.
-        let consumed = nofold_len(
-            self.fword,
-            self.stack[child].bad_idx as usize,
-            &self.su.su_bad,
-        );
-        self.su.su_badflags =
+        let consumed = nofold_len(self.fword, self.stack[child].bad_idx as usize, &self.su.bad);
+        self.su.bad_flags =
             self.su
-                .captype_between(self.dicts, consumed, as_index(self.su.su_badlen));
+                .captype_between(self.dicts, consumed, as_index(self.su.bad_len));
 
         // Restart at the top of the tree.
         self.stack[child].node = 0;
@@ -176,17 +171,17 @@ impl Walk<'_> {
         // work to its right.
         let slang = self.slang;
         !self.soundfold
-            && !slang.sl_nocompoundsugs
-            && slang.sl_compprog.is_some()
+            && !slang.no_compound_suggestions
+            && slang.compound_regex.is_some()
             && compound_flag(flags) != 0
-            && this_word_len >= slang.sl_compminlen
-            && (slang.sl_compminlen == 0
-                || usize::try_from(slang.sl_compminlen)
+            && this_word_len >= slang.compound_min_len
+            && (slang.compound_min_len == 0
+                || usize::try_from(slang.compound_min_len)
                     .is_ok_and(|min| char_count(until_nul(&self.tword[split_off..])) >= min))
-            && (slang.sl_compsylmax < MAXWLEN_INT
+            && (slang.compound_syllable_max < MAXWLEN_INT
                 || (c_int::from(self.stack[level].comp_len) + 1
                     - c_int::from(self.stack[level].comp_split))
-                    < slang.sl_compmax)
+                    < slang.compound_max)
             && self.can_be_compound(compound_flag(flags))
     }
 
@@ -218,7 +213,7 @@ impl Walk<'_> {
             }
         }
 
-        newscore += if self.slang.sl_nosplitsugs {
+        newscore += if self.slang.no_split_suggestions {
             SCORE_SPLIT_NO
         } else {
             SCORE_SPLIT
@@ -292,9 +287,9 @@ impl Walk<'_> {
         // possibly compound.
         let slang = self.slang;
         let allowed = if comp_len == comp_split {
-            &slang.sl_compstartflags
+            &slang.compound_start_flags
         } else {
-            &slang.sl_compallflags
+            &slang.compound_flags
         };
         if !byte_in_str(allowed, flag) {
             return false;
@@ -303,7 +298,7 @@ impl Walk<'_> {
         // Without wildcards the flags so far can be matched against
         // the COMPOUNDRULE patterns, which only says anything once
         // there are two or more words.
-        if slang.sl_comprules.is_none() || comp_len <= comp_split {
+        if slang.compound_rules.is_none() || comp_len <= comp_split {
             return true;
         }
         self.compflags[comp_len] = flag;

@@ -2336,7 +2336,7 @@ COPY_KEEPERS = {
     "crates/nvim/src/sign/mod.rs::SignItem": "value",
     "crates/nvim/src/sign/mod.rs::SignTextAttrs": "value",
     "crates/spell/src/chartab.rs::Chars": "value",
-    "crates/spell/src/lib.rs::LangP": "value",
+    "crates/spell/src/lib.rs::LangEntry": "value",
     "crates/nvim/src/statusline/defs.rs::StlClickDefinition": "value",
     "crates/nvim/src/statusline/defs.rs::StlHlRun": "value",
     "crates/marktree/src/splice.rs::MTDamage": "value",

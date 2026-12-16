@@ -186,33 +186,33 @@ pub(super) fn flag_in_afflist(flagtype: c_int, afflist: &[u8], flag: c_uint) -> 
 /// Strip `COMPOUNDPERMITFLAG` and `COMPOUNDFORBIDFLAG` out of an affix
 /// entry's own flags, recording them as booleans on the entry instead.
 pub(super) fn aff_process_flags(affile: &AffFile, entry: &mut AffEntry) {
-    if affile.af_compforbid == 0 && affile.af_comppermit == 0 {
+    if affile.compound_forbid == 0 && affile.compound_permit == 0 {
         return;
     }
-    let Some(flags) = entry.ae_flags.as_mut() else {
+    let Some(flags) = entry.own_flags.as_mut() else {
         return;
     };
     let mut p = 0;
     while byte_at(flags, p) != 0 {
         let prevp = p;
-        let flag = get_affitem(affile.af_flagtype, flags, &mut p);
-        if flag == affile.af_comppermit || flag == affile.af_compforbid {
+        let flag = get_affitem(affile.flag_type, flags, &mut p);
+        if flag == affile.compound_permit || flag == affile.compound_forbid {
             // Remove the flag from the list and stay put, so the next
             // flag is read from where this one was.
             flags.drain(prevp..p.min(flags.len()));
             p = prevp;
-            if flag == affile.af_comppermit {
-                entry.ae_comppermit = true;
+            if flag == affile.compound_permit {
+                entry.compound_permit = true;
             } else {
-                entry.ae_compforbid = true;
+                entry.compound_forbid = true;
             }
         }
-        if affile.af_flagtype == AFT_NUM && byte_at(flags, p) == b',' {
+        if affile.flag_type == AFT_NUM && byte_at(flags, p) == b',' {
             p += 1;
         }
     }
     if flags.first().is_none_or(|&b| b == 0) {
-        entry.ae_flags = None;
+        entry.own_flags = None;
     }
 }
 
@@ -222,12 +222,12 @@ pub(super) fn process_compflags(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, 
     // What upstream allocated: the old pattern, a separator and the new one,
     // where each flag turns into at most one byte.
     let mut len = compflags.len() + 1;
-    if let Some(old) = &spin.si_compflags {
+    if let Some(old) = &spin.compound_flags {
         len += old.len() + 1;
     }
-    spin.si_arena.charge(len, false);
+    spin.arena.charge(len, false);
     let mut dest = Vec::with_capacity(len);
-    if let Some(old) = &spin.si_compflags {
+    if let Some(old) = &spin.compound_flags {
         dest.extend_from_slice(old);
         dest.push(b'/');
     }
@@ -242,37 +242,37 @@ pub(super) fn process_compflags(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, 
         }
 
         let prevp = p;
-        let flag = get_affitem(aff.af_flagtype, compflags, &mut p);
+        let flag = get_affitem(aff.flag_type, compflags, &mut p);
         if flag != 0 {
             let key = &compflags[prevp..p.min(compflags.len())];
-            let id = match aff.af_comp.find(key) {
-                Some(at) => aff.af_comp.get(at).ci_new_id,
+            let id = match aff.compounds.find(key) {
+                Some(at) => aff.compounds.get(at).new_id,
                 None => {
-                    spin.si_arena.charge(COMP_ITEM_BYTES, true);
+                    spin.arena.charge(COMP_ITEM_BYTES, true);
                     // Ids count downwards, skipping any byte that would be
                     // meaningful in the pattern this becomes.
                     let id = loop {
                         check_renumber(spin);
-                        let id = spin.si_newcomp_id;
-                        spin.si_newcomp_id -= 1;
+                        let id = spin.next_compound_id;
+                        spin.next_compound_id -= 1;
                         if !b"/?*+[]\\-^".contains(&low_byte(id)) {
                             break id;
                         }
                     };
-                    aff.af_comp.insert(CompItem {
-                        ci_key: key.to_vec(),
-                        ci_new_id: id,
+                    aff.compounds.insert(CompItem {
+                        key: key.to_vec(),
+                        new_id: id,
                     });
                     id
                 }
             };
             dest.push(low_byte(id));
         }
-        if aff.af_flagtype == AFT_NUM && byte_at(compflags, p) == b',' {
+        if aff.flag_type == AFT_NUM && byte_at(compflags, p) == b',' {
             p += 1;
         }
     }
-    spin.si_compflags = Some(dest);
+    spin.compound_flags = Some(dest);
 }
 
 /// Move the prefix and compound id counters apart before they meet.
@@ -281,8 +281,8 @@ pub(super) fn process_compflags(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, 
 /// reach the same value in the lower half, the split is redrawn at 127/255
 /// so each kind keeps a range to itself.
 pub(super) fn check_renumber(spin: &mut SpellBuilder<'_>) {
-    if spin.si_newpref_id == spin.si_newcomp_id && spin.si_newcomp_id < 128 {
-        spin.si_newpref_id = 127;
-        spin.si_newcomp_id = 255;
+    if spin.next_prefix_id == spin.next_compound_id && spin.next_compound_id < 128 {
+        spin.next_prefix_id = 127;
+        spin.next_compound_id = 255;
     }
 }

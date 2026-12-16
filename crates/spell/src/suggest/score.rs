@@ -40,16 +40,16 @@ use core::ffi::c_int;
 
 use crate::suggest::{
     MAXWLEN, SCORE_COMMON1, SCORE_COMMON2, SCORE_COMMON3, SCORE_DEL, SCORE_ICASE, SCORE_INS,
-    SCORE_MAXMAX, SCORE_SIMILAR, SCORE_SUBST, SCORE_SWAP, SCORE_THRES2, SCORE_THRES3, SugInfo,
+    SCORE_MAXMAX, SCORE_SIMILAR, SCORE_SUBST, SCORE_SWAP, SCORE_THRES2, SCORE_THRES3, Search,
     copy_terminated,
 };
 use crate::text::{Codepoint, as_index, char_at, char_len, len_as_int, until_nul};
-use crate::{CharTable, Dictionaries, MAXWLEN_INT, SpellLang, spell_soundfold};
+use crate::{CharTable, Dictionaries, MAXWLEN_INT, SpellLang};
 
 /// A sound-folded word and the room around it, as the callers keep it.
 pub(super) type SoundBuf = [u8; MAXWLEN];
 
-/// An empty sound-fold buffer, ready to be filled by `spell_soundfold`.
+/// An empty sound-fold buffer, ready to be filled by [`SpellLang::soundfold`].
 pub(super) const EMPTY_SOUND: SoundBuf = [0; MAXWLEN];
 
 /// The character that sound-folding puts at the front of a word starting
@@ -88,9 +88,9 @@ pub(super) fn similar_chars(slang: &SpellLang, c1: c_int, c2: c_int) -> bool {
 /// The `MAP` group a character belongs to, or 0 for none.
 fn map_class(slang: &SpellLang, c: c_int) -> c_int {
     if c < 256 {
-        return slang.sl_map_array[as_index(c)];
+        return slang.map_narrow[as_index(c)];
     }
-    slang.sl_map_hash.get(&c).copied().unwrap_or(0)
+    slang.map_wide.get(&c).copied().unwrap_or(0)
 }
 
 /// Discount the score of a word the dictionary counted as common.
@@ -111,10 +111,10 @@ pub(super) fn score_wordcount_adj(
     word: &[u8],
     split: bool,
 ) -> c_int {
-    if slang.sl_wordcount.is_empty() {
+    if slang.word_counts.is_empty() {
         return score;
     }
-    let Some(&count) = slang.sl_wordcount.get(until_nul(word)) else {
+    let Some(&count) = slang.word_counts.get(until_nul(word)) else {
         return score;
     };
     let count = c_int::from(count);
@@ -460,7 +460,7 @@ fn substitute_cost(table: &CharTable, slang: Option<&SpellLang>, bc: c_int, gc: 
         return SCORE_ICASE;
     }
     match slang {
-        Some(slang) if slang.sl_has_map && similar_chars(slang, gc, bc) => SCORE_SIMILAR,
+        Some(slang) if slang.has_map && similar_chars(slang, gc, bc) => SCORE_SIMILAR,
         _ => SCORE_SUBST,
     }
 }
@@ -649,7 +649,7 @@ fn pop(
 pub(super) fn stp_sal_score(
     word: &[u8],
     orglen: c_int,
-    su: &SugInfo,
+    su: &Search,
     dicts: &Dictionaries,
     slang: &SpellLang,
     badsound: &SoundBuf,
@@ -658,7 +658,7 @@ pub(super) fn stp_sal_score(
     let mut goodsound = EMPTY_SOUND;
     let mut goodword = EMPTY_SOUND;
 
-    let lendiff = su.su_badlen - orglen;
+    let lendiff = su.bad_len - orglen;
 
     let pbad: &SoundBuf = if lendiff >= 0 {
         badsound
@@ -668,12 +668,12 @@ pub(super) fn stp_sal_score(
         let mut fword = EMPTY_SOUND;
         let _ = su
             .chars(dicts)
-            .casefold(&su.su_bad, as_index(orglen), &mut fword);
+            .casefold(&su.bad, as_index(orglen), &mut fword);
 
         // Joining two words changes the sound a lot -- "t he" sounds
         // like "t h" where "the" sounds like "@" -- so drop the blanks,
         // unless the good word has one too.
-        if is_white(su.bad_byte(as_index(su.su_badlen))) && !word.iter().any(|&b| is_white(b)) {
+        if is_white(su.bad_byte(as_index(su.bad_len))) && !word.iter().any(|&b| is_white(b)) {
             let len = until_nul(&fword).len();
             let mut kept = 0;
             for i in 0..len {
@@ -685,7 +685,7 @@ pub(super) fn stp_sal_score(
             fword[kept] = 0;
         }
 
-        spell_soundfold(slang, su.chars(dicts), &fword, true, &mut badsound2);
+        slang.soundfold(su.chars(dicts), &fword, true, &mut badsound2);
         &badsound2
     };
 
@@ -705,7 +705,7 @@ pub(super) fn stp_sal_score(
         word
     };
 
-    spell_soundfold(slang, su.chars(dicts), pgood, false, &mut goodsound);
+    slang.soundfold(su.chars(dicts), pgood, false, &mut goodsound);
 
     soundalike_score(&goodsound, pbad)
 }

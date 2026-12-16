@@ -4,7 +4,7 @@
 //! `de`, `cjk`, or a path ending in `.spl`. [`parse_spelllang`] resolves
 //! each of them to a [`SpellLang`], loading it from `'runtimepath'` if it is
 //! not already in the global chain, and leaves the result in the window's
-//! `b_spell.langs` as a list of [`LangP`]: a language plus the region mask
+//! `b_spell.langs` as a list of [`LangEntry`]: a language plus the region mask
 //! selected for it.
 //!
 //! `'spellfile'` entries are appended to the same list, along with the
@@ -33,7 +33,6 @@ use crate::cstr;
 use crate::mbyte::Codepoint;
 use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
-use crate::narrow::len_as_int;
 use crate::path::MAXPATHL;
 use crate::smsg;
 use crate::winlayer::Win;
@@ -58,7 +57,7 @@ use crate::startup::starting;
 use crate::strings::concat;
 use crate::syntax::SynBlockRef;
 use crate::window::win_valid_any_tab;
-use ::spell::{Dictionaries, LangId, LangP, MAXWLEN, REGION_ALL, SpellLang, WordChars};
+use ::spell::{Dictionaries, LangEntry, LangId, MAXWLEN, REGION_ALL, SpellLang, WordChars};
 
 use super::loaded::{init_spell_chartab, register_lang, with_lang};
 use super::{DICTIONARIES, INT_WORDLIST, LAST_REPLACEMENT, SpellLoad, languages};
@@ -203,9 +202,9 @@ fn spell_load_cb(fnames: &[&CStr], all: bool, sl: &mut SpellLoad) -> bool {
             continue;
         };
 
-        if sl.nobreak && slang.sl_add {
-            slang.sl_nobreak = true;
-        } else if slang.sl_nobreak {
+        if sl.nobreak && slang.is_addition() {
+            slang.set_no_break(true);
+        } else if slang.no_break() {
             sl.nobreak = true;
         }
 
@@ -259,17 +258,7 @@ fn names_language(slang: &SpellLang, name: &[u8], filename: bool) -> bool {
     if filename {
         is_read_from(slang, &cstr::owned(name))
     } else {
-        name.eq_ignore_ascii_case(&slang.sl_name)
-    }
-}
-
-/// The first two bytes of a language name as `strncmp(…, 2)` compares them:
-/// a byte past the end of the name is its terminator.
-fn name_head(slang: &SpellLang) -> [u8; 2] {
-    let name = &slang.sl_name;
-    match name.first() {
-        None => [0, 0],
-        Some(&first) => [first, name.get(1).copied().unwrap_or(0)],
+        name.eq_ignore_ascii_case(slang.name())
     }
 }
 
@@ -303,7 +292,7 @@ pub fn parse_spelllang(window: Win) -> Result<(), OptError> {
     if result.is_ok() {
         parse.add_spellfiles();
         let LangParse { window, mut ga, .. } = parse;
-        lend_tables(&mut ga);
+        DICTIONARIES.with(|dicts| dicts.lend_tables(&mut ga));
         // Everything worked; publish the new list.
         window.set_spell_langs(ga);
         redraw_later(window, UPD_NOT_VALID);
@@ -332,7 +321,7 @@ struct LangParse {
     /// Some language is NOBREAK, so the additions are assumed to be too.
     nobreak: bool,
     /// The languages found so far, in order.
-    ga: Vec<LangP>,
+    ga: Vec<LangEntry>,
 }
 
 impl LangParse {
@@ -459,21 +448,14 @@ impl LangParse {
                 let mut region_mask = REGION_ALL;
                 let mut unsupported = false;
                 if !filename && let Some(region) = &region {
-                    let c = find_region(&slang.sl_regions, region);
-                    if c == REGION_ALL {
-                        if slang.sl_add {
-                            if slang.sl_regions[0] != 0 {
-                                // This addition file covers other regions.
-                                region_mask = 0;
-                            }
-                        } else {
-                            unsupported = true;
-                        }
-                    } else {
-                        region_mask = 1 << c;
+                    match slang.region_mask(region) {
+                        Some(mask) => region_mask = mask,
+                        // This addition file may cover other regions.
+                        None if slang.is_addition() && slang.has_regions() => region_mask = 0,
+                        None => unsupported = !slang.is_addition(),
                     }
                 }
-                Some((region_mask, slang.sl_nobreak, unsupported))
+                Some((region_mask, slang.no_break(), unsupported))
             });
             let Some((region_mask, lang_nobreak, unsupported)) = entry else {
                 continue;
@@ -494,7 +476,7 @@ impl LangParse {
 
     /// Adds a language with its region mask.
     fn push(&mut self, slang: LangId, region: c_int) {
-        self.ga.push(LangP {
+        self.ga.push(LangEntry {
             slang,
             sallang: None,
             replang: None,
@@ -569,7 +551,7 @@ impl LangParse {
                     // If any language has NOBREAK assume the additions do
                     // too.
                     if self.nobreak {
-                        loaded.sl_nobreak = true;
+                        loaded.set_no_break(true);
                     }
                     slang = Some(register_lang(loaded));
                 }
@@ -585,79 +567,20 @@ impl LangParse {
             && !self.dont_use_region
         {
             let used = self.region_text(used);
-            let regions = with_lang(id, |slang| slang.sl_regions).unwrap_or_default();
-            let c = find_region(&regions, used);
-            if c != REGION_ALL {
-                region_mask = 1 << c;
-            } else if regions[0] != 0 {
+            let (mask, has_regions) =
+                with_lang(id, |slang| (slang.region_mask(used), slang.has_regions()))
+                    .unwrap_or_default();
+            match mask {
+                Some(mask) => region_mask = mask,
                 // This spell file covers other regions.
-                region_mask = 0;
+                None if has_regions => region_mask = 0,
+                None => {}
             }
         }
         if region_mask != 0 {
             self.push(id, region_mask);
         }
     }
-}
-
-/// Fill in where each entry's sound folding and REP items come from: its own
-/// language when that has them, else the first entry's whose name starts
-/// with the same two letters, so that "en-math" uses "en"'s.
-fn lend_tables(ga: &mut [LangP]) {
-    DICTIONARIES.with(|langs| {
-        // What each entry's language offers: the first two bytes of its
-        // name (a region suffix past them does not have to match), whether
-        // it sound-folds, and whether it has REP items.
-        let offers: Vec<Option<([u8; 2], bool, bool)>> = ga
-            .iter()
-            .map(|lp| {
-                let slang = langs.get(lp.slang)?;
-                Some((
-                    name_head(slang),
-                    slang.has_soundfold(),
-                    !slang.sl_rep.is_empty(),
-                ))
-            })
-            .collect();
-        let ids: Vec<LangId> = ga.iter().map(|lp| lp.slang).collect();
-        let first = |head: [u8; 2], pick: fn(bool, bool) -> bool| {
-            offers
-                .iter()
-                .position(|offer| offer.is_some_and(|(h, s, r)| h == head && pick(s, r)))
-                .map(|j| ids[j])
-        };
-        for (lp, offer) in ga.iter_mut().zip(&offers) {
-            let Some((head, soundfolds, has_rep)) = *offer else {
-                continue;
-            };
-            if soundfolds {
-                lp.sallang = Some(lp.slang);
-            } else if let Some(lender) = first(head, |s, _| s) {
-                lp.sallang = Some(lender);
-            }
-            if has_rep {
-                lp.replang = Some(lp.slang);
-            } else if let Some(lender) = first(head, |_, r| r) {
-                lp.replang = Some(lender);
-            }
-        }
-    });
-}
-
-/// The index of region `region[..2]` in `regions` (which is `sl_regions`,
-/// two characters per region, NUL terminated), or `REGION_ALL` when it is
-/// not there.
-fn find_region(regions: &[u8], region: &[u8]) -> c_int {
-    let at = |i: usize| cstr::byte_at(region, i);
-    for (i, pair) in regions.chunks(2).enumerate() {
-        if pair[0] == 0 {
-            break;
-        }
-        if pair[0] == at(0) && pair.get(1).copied().unwrap_or(0) == at(1) {
-            return len_as_int(i);
-        }
-    }
-    REGION_ALL
 }
 
 /// Delete the internal word list and its compiled `.spl`.
@@ -769,7 +692,7 @@ pub(crate) fn compile_cap_prog(block: SynBlockRef) -> Result<(), OptError> {
 /// Make the `MIDWORD` characters of the language in slot `id` part of a word
 /// in `window` when a word character follows.
 fn use_midword(id: LangId, window: Win) {
-    let midword = with_lang(id, |slang| slang.sl_midword.clone()).unwrap_or_default();
+    let midword = with_lang(id, |slang| slang.midword().to_vec()).unwrap_or_default();
     window.edit_word_chars(|chars| chars.add_midword(&midword));
 }
 
@@ -789,7 +712,7 @@ impl Win {
     }
 
     /// Publish the languages `'spelllang'` resolved to.
-    pub(super) fn set_spell_langs(self, langs: Vec<LangP>) {
+    pub(super) fn set_spell_langs(self, langs: Vec<LangEntry>) {
         self.syntax().edit().b_spell.langs = langs;
     }
 

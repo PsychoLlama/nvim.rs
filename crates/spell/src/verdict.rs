@@ -20,7 +20,7 @@ use super::dictionaries::Dictionaries;
 use super::lookup::{find_prefix, find_word};
 use super::{
     CHAR_DIGIT, CHAR_OTHER, CHAR_UPPER, CharType, FIND_COMPOUND, FIND_FOLDWORD, FIND_KEEPWORD,
-    LangId, MAXWLEN, MatchInf, SP_BAD, SP_BANNED, SP_OK, SP_RARE, SpellContext, WordEnd, WordFlags,
+    LangId, MAXWLEN, Match, SP_BAD, SP_BANNED, SP_OK, SP_RARE, SpellContext, WordEnd, WordFlags,
 };
 use crate::text::{Codepoint, byte_at, c_cluster_len, char_at, head_off};
 
@@ -56,7 +56,7 @@ pub struct Checked {
     pub len: usize,
     pub verdict: Verdict,
     /// The first language to accept the word outright, and the length it
-    /// accepted: what [`count_common_word`](super::count_common_word) counts.
+    /// accepted: what [`SpellLang::count_word`](super::SpellLang::count_word) counts.
     pub accepted: Option<(LangId, usize)>,
     /// A tree nests deeper than any word, which only a damaged spell file
     /// can do: what it says may be missing from the verdict.
@@ -100,7 +100,7 @@ fn look_up_word(
 
     // Nearly everything lives in "mi" so that it can be handed to the
     // lookup functions in one go.
-    let mut mi = MatchInf::new(text, context, langs, ends);
+    let mut mi = Match::new(text, context, langs, ends);
 
     // A number is always fine, including hex and binary literals. The
     // word is still checked, so that "3GPP" and "11 julifeest" are
@@ -168,7 +168,7 @@ fn look_up_word(
 
         // A language whose reload failed stays in the list with
         // everything cleared out.
-        let Some(slang) = mi.slang.filter(|slang| !slang.sl_fold_tree.is_empty()) else {
+        let Some(slang) = mi.slang.filter(|slang| !slang.fold_tree.is_empty()) else {
             continue;
         };
 
@@ -178,7 +178,7 @@ fn look_up_word(
 
         // A NOBREAK language may fall back on a word with nothing valid
         // after it.
-        if slang.sl_nobreak && mi.result == SP_BAD && mi.result2 != SP_BAD {
+        if slang.no_break && mi.result == SP_BAD && mi.result2 != SP_BAD {
             mi.result = mi.result2;
             mi.end = mi.end2;
         }
@@ -189,7 +189,7 @@ fn look_up_word(
         }
     }
 
-    let answer = |mi: &MatchInf<'_>, len, verdict| Checked {
+    let answer = |mi: &Match<'_>, len, verdict| Checked {
         len,
         verdict,
         accepted,
@@ -210,13 +210,13 @@ fn look_up_word(
             // Always consume at least one character, in case 'midword'
             // left the word empty.
             mi.end = c_cluster_len(text);
-        } else if mi.result == SP_BAD && first_lang.is_some_and(|slang| slang.sl_nobreak) {
+        } else if mi.result == SP_BAD && first_lang.is_some_and(|slang| slang.no_break) {
             // The first language is NOBREAK: find the first position at
             // which any word would be valid.
             let save_result = mi.result;
             mi.lp = langp[0];
             mi.slang = first_lang;
-            if first_lang.is_some_and(|slang| !slang.sl_fold_tree.is_empty()) {
+            if first_lang.is_some_and(|slang| !slang.fold_tree.is_empty()) {
                 let mut p = 0;
                 let mut fp = 0;
                 loop {

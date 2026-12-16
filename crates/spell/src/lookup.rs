@@ -28,7 +28,7 @@
 //!
 //! The walk goes as deep as it can and *then* works back out, because the
 //! longest match wins. Every "word ends here" node passed on the way down
-//! is pushed onto [`MatchInf::ends`], and the second half of [`find_word`]
+//! is pushed onto [`Match::ends`], and the second half of [`find_word`]
 //! pops them longest-first, checking case, region, prefix conditions and
 //! compounding rules until one is accepted.
 //!
@@ -47,7 +47,7 @@ use core::ops::ControlFlow;
 
 use super::chartab::{byte_in_str, nofold_len, step, tail};
 use super::{
-    FIND_COMPOUND, FIND_FOLDWORD, FIND_KEEPCOMPOUND, FIND_KEEPWORD, FIND_PREFIX, MAXWLEN, MatchInf,
+    FIND_COMPOUND, FIND_FOLDWORD, FIND_KEEPCOMPOUND, FIND_KEEPWORD, FIND_PREFIX, MAXWLEN, Match,
     SP_BAD, SP_BANNED, SP_LOCAL, SP_OK, SP_RARE, SpellResult, Tree, WordEnd, c_text,
     count_syllables, spell_valid_case,
 };
@@ -95,7 +95,7 @@ macro_rules! text {
 ///   already matched.
 /// * `FIND_COMPOUND` / `FIND_KEEPCOMPOUND` — either tree, after the
 ///   compound parts found so far.
-pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
+pub(super) fn find_word(mip: &mut Match<'_>, mode: c_int) {
     let Some(slang) = mip.slang else {
         return;
     };
@@ -110,14 +110,14 @@ pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
         // The keep-case tree is matched against the word as written, so
         // no folding is needed and there are always enough bytes.
         flen = 9999;
-        tree = slang.sl_keep_tree.view();
+        tree = slang.keep_tree.view();
 
         if mode == FIND_KEEPCOMPOUND {
             wlen += mip.compoff;
         }
     } else {
         flen = mip.fwordlen.cast_signed();
-        tree = slang.sl_fold_tree.view();
+        tree = slang.fold_tree.view();
 
         if mode == FIND_PREFIX {
             wlen = mip.prefixlen;
@@ -155,7 +155,7 @@ pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
         // end of a word — unless the language compounds or does not
         // break, in which case what follows may continue it.
         let word_ends = if chars.is_word(tail(text!(mip, keep), wlen)) {
-            if slang.sl_compprog.is_none() && !slang.sl_nobreak {
+            if slang.compound_regex.is_none() && !slang.no_break {
                 continue;
             }
             false
@@ -207,13 +207,13 @@ pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
 /// Descend `tree` along the word from `wlen` (with `flen` folded bytes
 /// ahead of it) until a byte does not match, the tree runs out, or the
 /// word does, pushing every "a word could end here" node passed onto
-/// [`MatchInf::ends`].
+/// [`Match::ends`].
 ///
 /// Answers `false` when the tree nests deeper than any word, which only a
 /// corrupted spell file can do: that is noted and the stack is
 /// back where it was.
 fn push_word_ends(
-    mip: &mut MatchInf<'_>,
+    mip: &mut Match<'_>,
     tree: Tree<'_>,
     keep: bool,
     mut wlen: usize,
@@ -307,7 +307,7 @@ struct Ending {
 /// the result if it beats `mip`'s. Breaks when the ending is settled (no
 /// later entry can do better), continues on to the next entry otherwise.
 fn try_variant(
-    mip: &mut MatchInf<'_>,
+    mip: &mut Match<'_>,
     slang: &SpellLang,
     ending: &Ending,
     mut flags: WordFlags,
@@ -347,7 +347,7 @@ fn try_variant(
         *prefix_found = true;
     }
 
-    if slang.sl_nobreak {
+    if slang.no_break {
         if (mode == FIND_COMPOUND || mode == FIND_KEEPCOMPOUND) && !flags.has(WordFlags::BANNED) {
             // NOBREAK: a valid word follows, which is all the caller
             // wanted to know.
@@ -367,7 +367,7 @@ fn try_variant(
 
     if !word_ends {
         let following = find_following(mip, slang, mode, wlen, end_len, flags);
-        if slang.sl_nobreak {
+        if slang.no_break {
             nobreak_result = following;
         } else if mip.result == SP_OK {
             return ControlFlow::Break(());
@@ -424,7 +424,7 @@ fn try_variant(
 /// is the answer. For NOBREAK only whether a word follows matters: `mip`'s
 /// result and end are put back and what the recursion found is answered.
 fn find_following(
-    mip: &mut MatchInf<'_>,
+    mip: &mut Match<'_>,
     slang: &SpellLang,
     mode: c_int,
     wlen: usize,
@@ -435,7 +435,7 @@ fn find_following(
     let save_end = mip.end;
     let save_lp = (mip.lp, mip.slang);
 
-    if slang.sl_nobreak {
+    if slang.no_break {
         mip.result = SP_BAD;
     }
 
@@ -457,12 +457,12 @@ fn find_following(
     // ".add" files.
     let (langs, langp) = (mip.langs, mip.langp);
     for lp in langp {
-        if slang.sl_nobreak {
+        if slang.no_break {
             mip.lp = *lp;
             mip.slang = langs.get(lp.slang);
             if !mip
                 .slang
-                .is_some_and(|next| !next.sl_fold_tree.is_empty() && next.sl_nobreak)
+                .is_some_and(|next| !next.fold_tree.is_empty() && next.no_break)
             {
                 continue;
             }
@@ -472,12 +472,12 @@ fn find_following(
 
         // Under NOBREAK any match will do; otherwise the longest one is
         // wanted, so the keep-case tree is tried as well.
-        if !slang.sl_nobreak || mip.result == SP_BAD {
+        if !slang.no_break || mip.result == SP_BAD {
             mip.compoff = wlen;
             find_word(mip, FIND_KEEPCOMPOUND);
         }
 
-        if !slang.sl_nobreak {
+        if !slang.no_break {
             break;
         }
     }
@@ -488,7 +488,7 @@ fn find_following(
     (mip.lp, mip.slang) = save_lp;
 
     let found = mip.result;
-    if slang.sl_nobreak {
+    if slang.no_break {
         mip.result = save_result;
         mip.end = save_end;
     }
@@ -504,7 +504,7 @@ fn find_following(
 /// the folded word.
 #[inline]
 fn compound_part_allowed(
-    mip: &mut MatchInf<'_>,
+    mip: &mut Match<'_>,
     keep: bool,
     wlen: usize,
     flags: WordFlags,
@@ -520,7 +520,7 @@ fn compound_part_allowed(
     // word that is too short to use it.)
     let compflag = compound_flag(flags);
     // A part that ends before it starts is as short as one can be.
-    let minlen = usize::try_from(slang.sl_compminlen).unwrap_or(0);
+    let minlen = usize::try_from(slang.compound_min_len).unwrap_or(0);
     let Some(part_len) = wlen.checked_sub(mip.compoff) else {
         return false;
     };
@@ -539,8 +539,9 @@ fn compound_part_allowed(
     // COMPOUNDWORDMAX caps the number of parts, unless a syllable
     // maximum was given instead.
     if !word_ends
-        && usize::try_from(slang.sl_compmax).is_ok_and(|max| mip.complen + mip.compextra + 2 > max)
-        && usize::try_from(slang.sl_compsylmax) == Ok(MAXWLEN)
+        && usize::try_from(slang.compound_max)
+            .is_ok_and(|max| mip.complen + mip.compextra + 2 > max)
+        && usize::try_from(slang.compound_syllable_max) == Ok(MAXWLEN)
     {
         return false;
     }
@@ -556,15 +557,15 @@ fn compound_part_allowed(
 
     // Is this flag usable in this position at all?
     let usable = if mip.complen == 0 {
-        &slang.sl_compstartflags
+        &slang.compound_start_flags
     } else {
-        &slang.sl_compallflags
+        &slang.compound_flags
     };
     if !byte_in_str(usable, compflag) {
         return false;
     }
 
-    if match_checkcompoundpattern(text!(mip, keep), wlen, &slang.sl_comppat) {
+    if match_checkcompoundpattern(text!(mip, keep), wlen, &slang.compound_patterns) {
         return false;
     }
 
@@ -627,7 +628,7 @@ fn compound_part_allowed(
         if !can_compound(slang, &fword, &mip.compflags) {
             return false;
         }
-    } else if slang.sl_comprules.is_some() && !match_compoundrule(slang, &mip.compflags) {
+    } else if slang.compound_rules.is_some() && !match_compoundrule(slang, &mip.compflags) {
         return false;
     }
 
@@ -642,7 +643,7 @@ pub(crate) fn compound_flag(flags: WordFlags) -> u8 {
 /// Whether the language gave a COMPOUNDSYLMAX: a syllable maximum below
 /// `MAXWLEN`, the default that means none.
 fn counts_syllables(slang: &SpellLang) -> bool {
-    usize::try_from(slang.sl_compsylmax).map_or(true, |max| max < MAXWLEN)
+    usize::try_from(slang.compound_syllable_max).map_or(true, |max| max < MAXWLEN)
 }
 
 /// Whether joining another word onto `word[..wlen]` would hit a
@@ -684,7 +685,7 @@ fn starts_with_c(text: &[u8], prefix: &[u8]) -> bool {
 /// COMPOUNDSYLMAX is still accepted while it has fewer parts than
 /// COMPOUNDWORDMAX. `word` and `flags` end at a NUL or at their end.
 pub(crate) fn can_compound(slang: &SpellLang, word: &[u8], flags: &[u8]) -> bool {
-    let Some(compprog) = &slang.sl_compprog else {
+    let Some(compprog) = &slang.compound_regex else {
         return false;
     };
 
@@ -700,8 +701,8 @@ pub(crate) fn can_compound(slang: &SpellLang, word: &[u8], flags: &[u8]) -> bool
         return false;
     }
 
-    if counts_syllables(slang) && count_syllables(slang, word) > slang.sl_compsylmax {
-        return usize::try_from(slang.sl_compmax).is_ok_and(|max| flags.len() < max);
+    if counts_syllables(slang) && count_syllables(slang, word) > slang.compound_syllable_max {
+        return usize::try_from(slang.compound_max).is_ok_and(|max| flags.len() < max);
     }
     true
 }
@@ -713,7 +714,7 @@ pub(crate) fn can_compound(slang: &SpellLang, word: &[u8], flags: &[u8]) -> bool
 /// with `/` separating rules. A language without the rules has none to
 /// match. `compflags` ends at a NUL.
 pub(crate) fn match_compoundrule(slang: &SpellLang, compflags: &[u8]) -> bool {
-    let Some(rules) = &slang.sl_comprules else {
+    let Some(rules) = &slang.compound_rules else {
         return false;
     };
     let rule = |at: usize| byte_at(rules, at);
@@ -773,7 +774,7 @@ pub(crate) fn match_compoundrule(slang: &SpellLang, compflags: &[u8]) -> bool {
 /// A prefix entry packs its ID in the low byte and the index of its
 /// condition regexp in the two bytes above. `word` ends at a NUL or at its
 /// end.
-pub fn valid_word_prefix(
+pub(crate) fn valid_word_prefix(
     totprefcnt: usize,
     arridx: usize,
     flags: WordFlags,
@@ -781,7 +782,7 @@ pub fn valid_word_prefix(
     slang: &SpellLang,
     cond_req: bool,
 ) -> c_int {
-    let tree = slang.sl_prefix_tree.view();
+    let tree = slang.prefix_tree.view();
     // The prefix ID shares the top byte with the compound flag.
     let prefid = c_int::from(compound_flag(flags));
     for prefcnt in (0..totprefcnt).rev() {
@@ -800,7 +801,7 @@ pub fn valid_word_prefix(
         let prefprog_idx = ((pidx.cast_unsigned() >> 8) & 0xffff) as usize;
         // An index past the language's conditions (a damaged file) reads as
         // no condition.
-        if let Some(Some(condition)) = slang.sl_prefprog.get(prefprog_idx) {
+        if let Some(Some(condition)) = slang.prefix_conditions.get(prefprog_idx) {
             if !matches(condition, &c_text(word)) {
                 continue;
             }
@@ -817,11 +818,11 @@ pub fn valid_word_prefix(
 /// so look the remainder up with [`find_word`].
 ///
 /// `FIND_COMPOUND` does the same after the compound parts found so far.
-pub(super) fn find_prefix(mip: &mut MatchInf<'_>, mode: c_int) {
+pub(super) fn find_prefix(mip: &mut Match<'_>, mode: c_int) {
     let Some(slang) = mip.slang else {
         return;
     };
-    let tree = slang.sl_prefix_tree.view();
+    let tree = slang.prefix_tree.view();
     if tree.is_empty() {
         return; // this language has no prefixes
     }
@@ -891,7 +892,7 @@ pub(super) fn find_prefix(mip: &mut MatchInf<'_>, mode: c_int) {
 /// Folding runs to the next non-word character rather than one character at
 /// a time, and includes that character, so that the caller can see where
 /// the word ends.
-fn fold_more(mip: &mut MatchInf<'_>) -> usize {
+fn fold_more(mip: &mut Match<'_>) -> usize {
     let p = mip.fend;
     let chars = mip.chars;
     let word = mip.word;
@@ -921,7 +922,7 @@ mod tests {
 
     fn rules(text: &[u8]) -> Box<SpellLang> {
         let mut slang = SpellLang::new(b"", "".as_ref());
-        slang.sl_comprules = Some(text.to_vec());
+        slang.compound_rules = Some(text.to_vec());
         slang
     }
 
@@ -948,7 +949,7 @@ mod tests {
     #[test]
     fn a_language_without_rules_matches_nothing() {
         let mut slang = rules(b"");
-        slang.sl_comprules = None;
+        slang.compound_rules = None;
         assert!(!match_compoundrule(&slang, b"a\0"));
     }
 }

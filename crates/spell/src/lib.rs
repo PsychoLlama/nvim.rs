@@ -5,7 +5,7 @@
 //! loaded ones, and a [`SpellContext`] names those a text is checked against:
 //!
 //! * [`Dictionaries::check`] -- what the word a text starts with is worth;
-//! * [`suggest::SugInfo`] -- the search for words a bad one may stand for;
+//! * [`suggest::Search`] -- the search for words a bad one may stand for;
 //! * [`file::SpellBuilder`] -- making a `.spl` and its `.sug` from word lists
 //!   and Hunspell's `.aff`/`.dic` pairs, which [`file::Spl`] reads back.
 //!
@@ -26,6 +26,7 @@ use flags::flag_set;
 mod chartab;
 mod context;
 mod dictionaries;
+pub mod dump;
 pub mod file;
 pub mod host;
 mod lookup;
@@ -38,23 +39,21 @@ mod verdict;
 mod word_numbers;
 mod wordtree;
 
-pub use chartab::{CharTable, Chars, byte_in_str, nofold_len};
+pub use chartab::{CharTable, Chars};
+pub(crate) use chartab::{byte_in_str, nofold_len};
 pub use context::{SpellContext, WordChars};
 pub use dictionaries::Dictionaries;
-pub use lookup::valid_word_prefix;
 pub(crate) use lookup::{
-    can_compound, compound_flag, match_checkcompoundpattern, match_compoundrule,
+    can_compound, compound_flag, match_checkcompoundpattern, match_compoundrule, valid_word_prefix,
 };
 use slang::count_syllables;
 pub(crate) use slang::init_syl_tab;
-pub use slang::{WordCounts, WordHasher, count_common_word, slang_clear, slang_clear_sug};
-pub use soundfold::spell_soundfold;
-pub use text::c_text;
+pub(crate) use slang::{WordCounts, WordHasher};
+pub(crate) use text::c_text;
 pub(crate) use verdict::spell_valid_case;
 pub use verdict::{Checked, Verdict};
-pub use word_numbers::WordNumbers;
-pub(crate) use wordtree::Tree;
-pub use wordtree::WordTree;
+pub(crate) use word_numbers::WordNumbers;
+pub(crate) use wordtree::{Tree, WordTree};
 
 /// A step that could not go on. The host has been told why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +68,7 @@ const _: () = assert!(MAXWLEN_INT.cast_unsigned() as usize == MAXWLEN);
 
 flag_set! {
     /// Flags stored with a word in the tree, in the low bits of its
-    /// `sl_fidxs` entry. The region mask sits at bit 16 and the affix ID at
+    /// `fold_indices` entry. The region mask sits at bit 16 and the affix ID at
     /// bit 24, which is why the two prefix flags are so far up.
     pub struct WordFlags;
 
@@ -87,7 +86,7 @@ flag_set! {
     const AFX = 0x20;
     /// A mix of upper and lower case: "macaRONI". **The same bit as
     /// [`Self::AFX`]**, and upstream means it: this one appears only in
-    /// `SugInfo::su_badflags`, which never holds a tree flag, and that one
+    /// `Search::bad_flags`, which never holds a tree flag, and that one
     /// only in the tree.
     const MIXCAP = 0x20;
     /// Do not accept the word spelled in all capitals.
@@ -175,16 +174,16 @@ pub(crate) struct WordEnd {
 /// compound recursion can pass it around in one piece rather than a dozen
 /// arguments.
 ///
-/// Positions in the word are offsets into [`MatchInf::word`], the text from
+/// Positions in the word are offsets into [`Match::word`], the text from
 /// the word's first character to the end of its string.
 #[derive(Debug)]
-pub(crate) struct MatchInf<'a> {
+pub(crate) struct Match<'a> {
     /// The language table the window's entries name.
     pub langs: &'a Dictionaries,
     /// The window's languages.
-    pub langp: &'a [LangP],
+    pub langp: &'a [LangEntry],
     /// The entry being tried,
-    pub lp: LangP,
+    pub lp: LangEntry,
     /// and its language, when its slot holds one.
     pub slang: Option<&'a SpellLang>,
     /// The word as written, from its first character on.
@@ -230,7 +229,7 @@ pub(crate) struct MatchInf<'a> {
     pub ends: &'a mut Vec<WordEnd>,
 }
 
-impl<'a> MatchInf<'a> {
+impl<'a> Match<'a> {
     /// The state for checking `word` in `context`, whose languages are in
     /// `langs`, with the walk at the word's first character and nothing
     /// accepted yet. The language being tried is set per language.
@@ -240,10 +239,10 @@ impl<'a> MatchInf<'a> {
         langs: &'a Dictionaries,
         ends: &'a mut Vec<WordEnd>,
     ) -> Self {
-        MatchInf {
+        Match {
             langs,
             langp: &context.langs,
-            lp: LangP {
+            lp: LangEntry {
                 slang: LangId(u32::MAX),
                 sallang: None,
                 replang: None,
@@ -279,7 +278,7 @@ impl<'a> MatchInf<'a> {
 /// syllable.
 #[derive(Debug)]
 pub struct SylItem {
-    pub sy_chars: Box<[u8]>,
+    pub chars: Box<[u8]>,
 }
 
 pub const E_FORMAT: &CStr = c"E759: Format error in spell file";
@@ -303,7 +302,7 @@ pub struct LangId(pub(crate) u32);
 /// One entry of a window's `'spelllang'`: a language, the region mask
 /// chosen for it, and where its sound folding and REP items come from.
 #[derive(Copy, Clone, Debug)]
-pub struct LangP {
+pub struct LangEntry {
     pub slang: LangId,
     /// The language to sound-fold with: this one, or a similarly named one
     /// that has a table when this has none.
@@ -315,105 +314,158 @@ pub struct LangP {
 pub type SalFirst = c_int;
 /// One `SAL` sound-folding rule.
 ///
-/// Only the wide forms are kept: the narrow `sm_lead`/`sm_oneof`/`sm_to`
+/// Only the wide forms are kept: the narrow `lead`/`one_of`/`to`
 /// the file stores existed to be widened, and nothing but the reader ever
-/// looked at them. `sm_rules` stays narrow because it is a run of ASCII
+/// looked at them. `rules` stays narrow because it is a run of ASCII
 /// flag characters.
 #[derive(Debug)]
 pub struct SalItem {
     /// The characters this rule matches, terminated by a `NUL`.
-    pub sm_lead_w: Box<[c_int]>,
+    pub lead: Box<[c_int]>,
     /// How many of them there are.
-    pub sm_leadlen: usize,
+    pub lead_len: usize,
     /// The optional `(abc)` set: any one of these may follow the lead.
-    pub sm_oneof_w: Option<Box<[c_int]>>,
+    pub one_of: Option<Box<[c_int]>>,
     /// The flag characters after the lead, terminated by a `NUL`.
-    pub sm_rules: Box<[u8]>,
+    pub rules: Box<[u8]>,
     /// What the match is replaced by.
-    pub sm_to_w: Option<Box<[c_int]>>,
+    pub to: Option<Box<[c_int]>>,
 }
 #[derive(Debug)]
 pub struct SpellLang {
     /// The language name, as `'spelllang'` names it; empty for a file
     /// loaded without one.
-    pub sl_name: Vec<u8>,
+    pub(crate) name: Vec<u8>,
     /// The `.spl` file it was read from.
-    pub sl_fname: std::path::PathBuf,
-    pub sl_add: bool,
+    pub(crate) path: std::path::PathBuf,
+    pub(crate) addition: bool,
     /// Case-folded words.
-    pub sl_fold_tree: WordTree,
+    pub(crate) fold_tree: WordTree,
     /// Words whose capitalisation no flag can describe.
-    pub sl_keep_tree: WordTree,
+    pub(crate) keep_tree: WordTree,
     /// Postponed prefixes.
-    pub sl_prefix_tree: WordTree,
+    pub(crate) prefix_tree: WordTree,
     /// `SN_INFO`'s text, when the file has one.
-    pub sl_info: Option<Vec<u8>>,
+    pub(crate) info: Option<Vec<u8>>,
     /// Two letters per region, NUL terminated.
-    pub sl_regions: [u8; 17],
+    pub(crate) regions: [u8; 17],
     /// `MIDWORD`'s characters.
-    pub sl_midword: Vec<u8>,
+    pub(crate) midword: Vec<u8>,
     /// `COMMON` word counts.
-    pub sl_wordcount: WordCounts,
-    pub sl_compmax: c_int,
-    pub sl_compminlen: c_int,
-    pub sl_compsylmax: c_int,
-    pub sl_compoptions: c_int,
+    pub(crate) word_counts: WordCounts,
+    pub(crate) compound_max: c_int,
+    pub(crate) compound_min_len: c_int,
+    pub(crate) compound_syllable_max: c_int,
+    pub(crate) compound_options: c_int,
     /// `CHECKCOMPOUNDPATTERN`'s pairs, in order.
-    pub sl_comppat: Vec<Box<[u8]>>,
+    pub(crate) compound_patterns: Vec<Box<[u8]>>,
     /// COMPOUNDRULE compiled.
-    pub sl_compprog: Option<regexp::Regex>,
+    pub(crate) compound_regex: Option<regexp::Regex>,
     /// The COMPOUNDRULE flags in order, while they form a plain sequence
     /// (no `?`, `+` or `*`).
-    pub sl_comprules: Option<Vec<u8>>,
+    pub(crate) compound_rules: Option<Vec<u8>>,
     /// The compound flags that may start a compound.
-    pub sl_compstartflags: Vec<u8>,
+    pub(crate) compound_start_flags: Vec<u8>,
     /// Every compound flag.
-    pub sl_compallflags: Vec<u8>,
-    pub sl_nobreak: bool,
+    pub(crate) compound_flags: Vec<u8>,
+    pub(crate) no_break: bool,
     /// `SYLLABLE`'s single syllable characters, when there is the item.
-    pub sl_syllable: Option<Vec<u8>>,
-    pub sl_syl_items: Vec<SylItem>,
-    pub sl_prefixcnt: c_int,
-    /// The prefix conditions compiled, `sl_prefixcnt` of them.
-    pub sl_prefprog: Vec<Option<regexp::Regex>>,
-    pub sl_rep: Vec<RepItem>,
-    pub sl_rep_first: [c_int; 256],
+    pub(crate) syllable: Option<Vec<u8>>,
+    pub(crate) syllable_items: Vec<SylItem>,
+    pub(crate) prefix_count: c_int,
+    /// The prefix conditions compiled, `prefix_count` of them.
+    pub(crate) prefix_conditions: Vec<Option<regexp::Regex>>,
+    pub(crate) rep: Vec<RepItem>,
+    pub(crate) rep_first: [c_int; 256],
     /// The `SAL` rules, grouped by the low byte of their first character.
-    pub sl_sal: Vec<SalItem>,
+    pub(crate) sal: Vec<SalItem>,
     /// `SOFOFROM`/`SOFOTO`'s table for characters at or above 256: one
     /// list of `from, to` pairs per low byte, each ending in a zero. 256
     /// entries while the scheme is in force, none otherwise.
-    pub sl_sofo_map: Vec<Box<[c_int]>>,
+    pub(crate) sofo_map: Vec<Box<[c_int]>>,
     /// For `SAL`, the first rule for each low byte, or -1. For `SOFO`, the
     /// direct mapping of every character below 256.
-    pub sl_sal_first: [SalFirst; 256],
-    pub sl_followup: bool,
-    pub sl_collapse: bool,
-    pub sl_rem_accents: bool,
-    pub sl_sofo: bool,
-    pub sl_repsal: Vec<RepItem>,
-    pub sl_repsal_first: [c_int; 256],
-    pub sl_nosplitsugs: bool,
-    pub sl_nocompoundsugs: bool,
-    pub sl_sugtime: i64,
+    pub(crate) sal_first: [SalFirst; 256],
+    pub(crate) followup: bool,
+    pub(crate) collapse: bool,
+    pub(crate) remove_accents: bool,
+    pub(crate) sofo: bool,
+    pub(crate) repsal: Vec<RepItem>,
+    pub(crate) repsal_first: [c_int; 256],
+    pub(crate) no_split_suggestions: bool,
+    pub(crate) no_compound_suggestions: bool,
+    pub(crate) sug_time: i64,
     /// Sound-folded forms, from the `.sug` file.
-    pub sl_sound_tree: WordTree,
+    pub(crate) sound_tree: WordTree,
     /// The `.sug` file's word numbers, a list per sound-folded word end.
-    pub word_numbers: Option<WordNumbers>,
-    pub sl_sugloaded: bool,
-    pub sl_has_map: bool,
+    pub(crate) word_numbers: Option<WordNumbers>,
+    pub(crate) sug_loaded: bool,
+    pub(crate) has_map: bool,
     /// `MAP` groups above 255: each character to its group's head.
-    pub sl_map_hash: std::collections::HashMap<c_int, c_int>,
-    pub sl_map_array: [c_int; 256],
+    pub(crate) map_wide: std::collections::HashMap<c_int, c_int>,
+    pub(crate) map_narrow: [c_int; 256],
 }
 
 impl SpellLang {
+    /// The name it was loaded under, empty for none.
+    pub fn name(&self) -> &[u8] {
+        &self.name
+    }
+
+    /// The `.spl` file it was read from.
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    /// Whether the file adds words to a language rather than being one.
+    pub fn is_addition(&self) -> bool {
+        self.addition
+    }
+
+    /// Whether there are no words in it: its file could not be read again.
+    pub fn is_empty(&self) -> bool {
+        self.fold_tree.is_empty()
+    }
+
+    /// What its file says of itself: `NAME`, `VERSION` and such lines.
+    pub fn info(&self) -> Option<&[u8]> {
+        self.info.as_deref()
+    }
+
+    /// The characters that are part of a word only inside one.
+    pub fn midword(&self) -> &[u8] {
+        &self.midword
+    }
+
+    /// Whether words follow each other without a break.
+    pub fn no_break(&self) -> bool {
+        self.no_break
+    }
+
+    pub fn set_no_break(&mut self, no_break: bool) {
+        self.no_break = no_break;
+    }
+
+    /// Whether its file tells regions apart.
+    pub fn has_regions(&self) -> bool {
+        self.regions[0] != 0
+    }
+
+    /// The bit that stands for the region `name` starts with in the mask of a
+    /// [`LangEntry`].
+    pub fn region_mask(&self, name: &[u8]) -> Option<c_int> {
+        let wanted = name.first_chunk::<2>()?;
+        let regions = text::until_nul(&self.regions).as_chunks::<2>().0;
+        let at = regions.iter().position(|region| region == wanted)?;
+        Some(1 << at)
+    }
+
     /// Whether this language can sound-fold at all, under either scheme.
     pub fn has_soundfold(&self) -> bool {
-        if self.sl_sofo {
-            !self.sl_sofo_map.is_empty()
+        if self.sofo {
+            !self.sofo_map.is_empty()
         } else {
-            !self.sl_sal.is_empty()
+            !self.sal.is_empty()
         }
     }
 }

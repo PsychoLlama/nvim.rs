@@ -26,7 +26,7 @@
 //!
 //! With `PFXPOSTPONE`, a prefix that only adds letters is not expanded into
 //! the word list at all — it goes into the prefix tree with an id, and the
-//! condition it needs is filed in `si_prefcond` for the reader to compile.
+//! condition it needs is filed in `prefix_conditions` for the reader to compile.
 //!
 //! # The items
 //!
@@ -132,16 +132,16 @@ impl FlagField {
     /// The field of `aff` this keyword sets.
     fn slot(self, aff: &mut AffFile) -> &mut c_uint {
         match self {
-            Self::Rare => &mut aff.af_rare,
-            Self::KeepCase => &mut aff.af_keepcase,
-            Self::Bad => &mut aff.af_bad,
-            Self::NeedAffix => &mut aff.af_needaffix,
-            Self::Circumfix => &mut aff.af_circumfix,
-            Self::NoSuggest => &mut aff.af_nosuggest,
-            Self::NeedComp => &mut aff.af_needcomp,
-            Self::CompRoot => &mut aff.af_comproot,
-            Self::CompForbid => &mut aff.af_compforbid,
-            Self::CompPermit => &mut aff.af_comppermit,
+            Self::Rare => &mut aff.rare,
+            Self::KeepCase => &mut aff.keep_case,
+            Self::Bad => &mut aff.bad,
+            Self::NeedAffix => &mut aff.need_affix,
+            Self::Circumfix => &mut aff.circumfix,
+            Self::NoSuggest => &mut aff.no_suggest,
+            Self::NeedComp => &mut aff.need_compound,
+            Self::CompRoot => &mut aff.compound_root,
+            Self::CompForbid => &mut aff.compound_forbid,
+            Self::CompPermit => &mut aff.compound_permit,
         }
     }
 
@@ -333,13 +333,13 @@ pub(super) fn spell_read_aff(
         fol: false,
         upp: false,
         // Only take these from the first file that has them.
-        do_rep: spin.si_rep.is_empty(),
-        do_repsal: spin.si_repsal.is_empty(),
-        do_sal: spin.si_sal.is_empty(),
-        do_mapline: spin.si_map.is_empty(),
+        do_rep: spin.rep.is_empty(),
+        do_repsal: spin.repsal.is_empty(),
+        do_sal: spin.sal.is_empty(),
+        do_mapline: spin.map.is_empty(),
     };
 
-    spin.si_arena.charge(AFF_FILE_BYTES, true);
+    spin.arena.charge(AFF_FILE_BYTES, true);
     let mut aff = AffFile::new();
 
     let mut rline: Vec<u8> = Vec::new();
@@ -453,7 +453,7 @@ fn handle_line(
         return true;
     }
 
-    if is_aff_rule(items, c"FLAG", 2) && aff.af_flagtype == AFT_CHAR {
+    if is_aff_rule(items, c"FLAG", 2) && aff.flag_type == AFT_CHAR {
         handle_flag_type(spin.host, aff, items, fname, lnum);
         return true;
     }
@@ -496,7 +496,7 @@ fn handle_line(
         && st.aff_todo > 0
         && st
             .cur_aff
-            .is_some_and(|(kind, at)| aff.affixes(kind).get(at).ah_key == items[1].to_bytes())
+            .is_some_and(|(kind, at)| aff.affixes(kind).get(at).key == items[1].to_bytes())
         && items.len() >= 5
     {
         handle_affix_entry(spin, aff, st, items, fname, lnum);
@@ -513,8 +513,8 @@ fn handle_line(
     if items[0] == c"COMMON" {
         for item in &items[1..] {
             let word = item.to_bytes();
-            if spin.si_commonwords.find(word).is_none() {
-                spin.si_commonwords.insert(word.into());
+            if spin.common_words.find(word).is_none() {
+                spin.common_words.insert(word.into());
             }
         }
         return true;
@@ -532,7 +532,7 @@ fn handle_line(
 /// `SET`: the file's encoding, and the conversion from it to 'encoding'.
 fn set_encoding(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, name: &CStr, fname: &Path) {
     aff.has_encoding = true;
-    if spin.si_ascii == 0
+    if !spin.ascii
         && let Err(UnknownEncoding(from)) = spin.decode_from(name.to_bytes())
     {
         let (fname, from) = (msg_path(fname), msg_bytes(&from));
@@ -563,12 +563,12 @@ fn declare_flag(
         }
         let item = items[1].to_bytes();
         // A bad item is warned about and declares no flag.
-        let flag = affitem2flag(aff.af_flagtype, item).unwrap_or_else(|err| {
-            err.report(host, aff.af_flagtype, item, fname, lnum);
+        let flag = affitem2flag(aff.flag_type, item).unwrap_or_else(|err| {
+            err.report(host, aff.flag_type, item, fname, lnum);
             0
         });
         *field.slot(aff) = flag;
-        if aff.af_pref.len() > 0 {
+        if aff.prefixes.len() > 0 {
             field.warn_after_pfx(host, fname, lnum);
         }
         return true;
@@ -589,7 +589,7 @@ fn compound_rule(
         // One flag becomes a pattern matching one or more of it.
         let mut pattern = items[1].to_bytes().to_vec();
         pattern.push(b'+');
-        spin.si_arena.charge_str(&pattern);
+        spin.arena.charge_str(&pattern);
         st.compflags = Some(pattern);
         return true;
     }
@@ -617,7 +617,7 @@ fn compound_rule(
                 pattern.push(b'/');
             }
             pattern.extend_from_slice(items[1].to_bytes());
-            spin.si_arena.charge_str(&pattern);
+            spin.arena.charge_str(&pattern);
             st.compflags = Some(pattern);
         }
         return true;
@@ -694,12 +694,12 @@ fn toggle_rule(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, items: &[&CStr]) 
         return false;
     };
     match toggle {
-        Toggle::NoBreak => spin.si_nobreak = 1,
-        Toggle::NoSplitSugs => spin.si_nosplitsugs = 1,
-        Toggle::NoCompoundSugs => spin.si_nocompoundsugs = 1,
-        Toggle::NoSugFile => spin.si_nosugfile = 1,
-        Toggle::PfxPostpone => aff.af_pfxpostpone = 1,
-        Toggle::IgnoreExtra => aff.af_ignoreextra = true,
+        Toggle::NoBreak => spin.no_break = true,
+        Toggle::NoSplitSugs => spin.no_split_suggestions = true,
+        Toggle::NoCompoundSugs => spin.no_compound_suggestions = true,
+        Toggle::NoSugFile => spin.no_sug_file = true,
+        Toggle::PfxPostpone => aff.postpones_prefixes = 1,
+        Toggle::IgnoreExtra => aff.ignore_extra = true,
     }
     true
 }
@@ -787,7 +787,7 @@ fn sound_rule(
 /// A copy of `item`, charged to the arena as upstream's `getroom_save`.
 fn saved(spin: &mut SpellBuilder<'_>, item: &CStr) -> Vec<u8> {
     let bytes = item.to_bytes();
-    spin.si_arena.charge_str(bytes);
+    spin.arena.charge_str(bytes);
     bytes.to_vec()
 }
 
@@ -806,11 +806,11 @@ fn handle_flag_type(
     lnum: c_int,
 ) {
     if items[1] == c"long" {
-        aff.af_flagtype = AFT_LONG;
+        aff.flag_type = AFT_LONG;
     } else if items[1] == c"num" {
-        aff.af_flagtype = AFT_NUM;
+        aff.flag_type = AFT_NUM;
     } else if items[1] == c"caplong" {
-        aff.af_flagtype = AFT_CAPLONG;
+        aff.flag_type = AFT_CAPLONG;
     } else {
         let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
         say_warning!(
@@ -821,16 +821,16 @@ fn handle_flag_type(
     }
     // Anything already read used the old spelling, so it would be
     // interpreted wrongly.
-    let used = aff.af_rare != 0
-        || aff.af_keepcase != 0
-        || aff.af_bad != 0
-        || aff.af_needaffix != 0
-        || aff.af_circumfix != 0
-        || aff.af_needcomp != 0
-        || aff.af_comproot != 0
-        || aff.af_nosuggest != 0
-        || aff.af_suff.len() > 0
-        || aff.af_pref.len() > 0;
+    let used = aff.rare != 0
+        || aff.keep_case != 0
+        || aff.bad != 0
+        || aff.need_affix != 0
+        || aff.circumfix != 0
+        || aff.need_compound != 0
+        || aff.compound_root != 0
+        || aff.no_suggest != 0
+        || aff.suffixes.len() > 0
+        || aff.prefixes.len() > 0;
     if used {
         let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
         say_warning!(
@@ -846,18 +846,23 @@ fn handle_flag_type(
 fn finish_aff(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, st: &mut AffState, fname: &Path) {
     // The case tables are only used to decide whether the word characters
     // need rebuilding; their contents are not kept.
-    if (st.fol || st.low || st.upp) && spin.si_clear_chartab != 0 {
+    if (st.fol || st.low || st.upp) && spin.clear_chartab {
         spin.table = CharTable::unicode();
-        spin.si_clear_chartab = 0;
+        spin.clear_chartab = false;
     }
 
     if st.compmax != 0 {
-        aff_check_number(spin.host, spin.si_compmax, st.compmax, c"COMPOUNDWORDMAX");
-        spin.si_compmax = st.compmax;
+        aff_check_number(spin.host, spin.compound_max, st.compmax, c"COMPOUNDWORDMAX");
+        spin.compound_max = st.compmax;
     }
     if st.compminlen != 0 {
-        aff_check_number(spin.host, spin.si_compminlen, st.compminlen, c"COMPOUNDMIN");
-        spin.si_compminlen = st.compminlen;
+        aff_check_number(
+            spin.host,
+            spin.compound_min_len,
+            st.compminlen,
+            c"COMPOUNDMIN",
+        );
+        spin.compound_min_len = st.compminlen;
     }
     if st.compsylmax != 0 {
         if st.syllable.is_none() {
@@ -865,20 +870,20 @@ fn finish_aff(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, st: &mut AffState,
         }
         aff_check_number(
             spin.host,
-            spin.si_compsylmax,
+            spin.compound_syllable_max,
             st.compsylmax,
             c"COMPOUNDSYLMAX",
         );
-        spin.si_compsylmax = st.compsylmax;
+        spin.compound_syllable_max = st.compsylmax;
     }
     if st.compoptions != 0 {
         aff_check_number(
             spin.host,
-            spin.si_compoptions,
+            spin.compound_options,
             st.compoptions,
             c"COMPOUND options",
         );
-        spin.si_compoptions |= st.compoptions;
+        spin.compound_options |= st.compoptions;
     }
     if let Some(compflags) = &st.compflags {
         process_compflags(spin, aff, compflags);
@@ -886,10 +891,10 @@ fn finish_aff(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, st: &mut AffState,
 
     // Prefix ids count up and compound ids down; meeting means one kind
     // ran out of room.
-    if spin.si_newcomp_id < spin.si_newpref_id {
-        let complaint = if spin.si_newcomp_id == 127 || spin.si_newcomp_id == 255 {
+    if spin.next_compound_id < spin.next_prefix_id {
+        let complaint = if spin.next_compound_id == 127 || spin.next_compound_id == 255 {
             &tr!("Too many postponed prefixes")
-        } else if spin.si_newpref_id == 0 || spin.si_newpref_id == 127 {
+        } else if spin.next_prefix_id == 0 || spin.next_prefix_id == 127 {
             &tr!("Too many compound flags")
         } else {
             &tr!("Too many postponed prefixes and/or compound flags")
@@ -898,13 +903,8 @@ fn finish_aff(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, st: &mut AffState,
     }
 
     if let Some(syllable) = st.syllable.take() {
-        aff_check_string(
-            spin.host,
-            spin.si_syllable.as_deref(),
-            &syllable,
-            c"SYLLABLE",
-        );
-        spin.si_syllable = Some(syllable);
+        aff_check_string(spin.host, spin.syllable.as_deref(), &syllable, c"SYLLABLE");
+        spin.syllable = Some(syllable);
     }
 
     if st.sofofrom.is_some() || st.sofoto.is_some() {
@@ -912,22 +912,22 @@ fn finish_aff(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, st: &mut AffState,
             let which = if st.sofofrom.is_none() { "FROM" } else { "TO" };
             let fname = msg_path(fname);
             say_warning!(spin.host, "Missing SOFO{which} line in {fname}");
-        } else if !spin.si_sal.is_empty() {
+        } else if !spin.sal.is_empty() {
             // SAL rules and a SOFO pair are two ways to do the same
             // thing; taking both would be ambiguous.
             let fname = msg_path(fname);
             say_warning!(spin.host, "Both SAL and SOFO lines in {fname}");
         } else if let (Some(from), Some(to)) = (st.sofofrom.take(), st.sofoto.take()) {
-            aff_check_string(spin.host, spin.si_sofofr.as_deref(), &from, c"SOFOFROM");
-            aff_check_string(spin.host, spin.si_sofoto.as_deref(), &to, c"SOFOTO");
-            spin.si_sofofr = Some(from);
-            spin.si_sofoto = Some(to);
+            aff_check_string(spin.host, spin.sofo_from.as_deref(), &from, c"SOFOFROM");
+            aff_check_string(spin.host, spin.sofo_to.as_deref(), &to, c"SOFOTO");
+            spin.sofo_from = Some(from);
+            spin.sofo_to = Some(to);
         }
     }
 
     if let Some(midword) = st.midword.take() {
-        aff_check_string(spin.host, spin.si_midword.as_deref(), &midword, c"MIDWORD");
-        spin.si_midword = Some(midword);
+        aff_check_string(spin.host, spin.midword.as_deref(), &midword, c"MIDWORD");
+        spin.midword = Some(midword);
     }
 }
 

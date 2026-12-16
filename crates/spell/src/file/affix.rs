@@ -69,14 +69,14 @@ pub(super) fn handle_affix_header(
         Some(at) => {
             // A continued block for an affix already defined.
             let ah = aff.affixes(kind).get(at);
-            if (ah.ah_combine != 0) != combines {
+            if (ah.combine != 0) != combines {
                 let (file, item) = (msg_path(fname), msg_cstr(items[1]));
                 say_warning!(
                     spin.host,
                     "Different combining flag in continued affix block in {file} line {lnum}: {item}"
                 );
             }
-            if ah.ah_follows == 0 {
+            if ah.follows == 0 {
                 let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
                 say_warning!(
                     spin.host,
@@ -87,30 +87,30 @@ pub(super) fn handle_affix_header(
             at
         }
         None => {
-            spin.si_arena.charge(AFF_HEADER_BYTES, true);
+            spin.arena.charge(AFF_HEADER_BYTES, true);
             // An unusable name is fatal: the flag could not be read (which
             // is warned about), or the key would not fit.
-            let flag = match affitem2flag(aff.af_flagtype, name) {
+            let flag = match affitem2flag(aff.flag_type, name) {
                 Ok(flag) if name.len() < AH_KEY_LEN as usize => flag,
                 Ok(_) => {
                     st.cur_aff = None;
                     return false;
                 }
                 Err(err) => {
-                    err.report(spin.host, aff.af_flagtype, name, fname, lnum);
+                    err.report(spin.host, aff.flag_type, name, fname, lnum);
                     st.cur_aff = None;
                     return false;
                 }
             };
             let clashes = [
-                aff.af_bad,
-                aff.af_rare,
-                aff.af_keepcase,
-                aff.af_needaffix,
-                aff.af_circumfix,
-                aff.af_nosuggest,
-                aff.af_needcomp,
-                aff.af_comproot,
+                aff.bad,
+                aff.rare,
+                aff.keep_case,
+                aff.need_affix,
+                aff.circumfix,
+                aff.no_suggest,
+                aff.need_compound,
+                aff.compound_root,
             ];
             if clashes.contains(&flag) {
                 let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
@@ -121,12 +121,12 @@ pub(super) fn handle_affix_header(
                 );
             }
             aff.affixes_mut(kind).insert(AffHeader {
-                ah_key: name.to_vec(),
-                ah_flag: flag,
-                ah_new_id: 0,
-                ah_combine: c_int::from(combines),
-                ah_follows: 0,
-                ah_entries: Vec::new(),
+                key: name.to_vec(),
+                flag,
+                new_id: 0,
+                combine: c_int::from(combines),
+                follows: 0,
+                entries: Vec::new(),
             })
         }
     };
@@ -138,8 +138,8 @@ pub(super) fn handle_affix_header(
     if follows {
         lasti += 1;
     }
-    aff.affixes_mut(kind).get_mut(at).ah_follows = c_int::from(follows);
-    if items.len() > lasti && !aff.af_ignoreextra && !items[lasti].to_bytes().starts_with(b"#") {
+    aff.affixes_mut(kind).get_mut(at).follows = c_int::from(follows);
+    if items.len() > lasti && !aff.ignore_extra && !items[lasti].to_bytes().starts_with(b"#") {
         let (file, item) = (msg_path(fname), msg_cstr(items[lasti]));
         say_warning!(spin.host, "Trailing text in {file} line {lnum}: {item}");
     }
@@ -152,11 +152,11 @@ pub(super) fn handle_affix_header(
         );
     }
 
-    if kind == AffixKind::Prefix && aff.af_pfxpostpone != 0 {
-        if aff.af_pref.get(at).ah_new_id == 0 {
+    if kind == AffixKind::Prefix && aff.postpones_prefixes != 0 {
+        if aff.prefixes.get(at).new_id == 0 {
             check_renumber(spin);
-            spin.si_newpref_id += 1;
-            aff.af_pref.get_mut(at).ah_new_id = spin.si_newpref_id;
+            spin.next_prefix_id += 1;
+            aff.prefixes.get_mut(at).new_id = spin.next_prefix_id;
             // Nothing has used the id yet; it is given back at the end
             // of the block if nothing does.
             st.did_postpone_prefix = false;
@@ -189,39 +189,39 @@ pub(super) fn handle_affix_entry(
     st.aff_todo -= 1;
     let (kind, at) = st.cur_aff.expect("an entry follows its block's header");
 
-    spin.si_arena.charge(AFF_ENTRY_BYTES, true);
+    spin.arena.charge(AFF_ENTRY_BYTES, true);
     let mut entry = AffEntry {
-        ae_chop: None,
-        ae_add: None,
-        ae_flags: None,
-        ae_cond: None,
-        ae_prog: None,
-        ae_compforbid: false,
-        ae_comppermit: false,
+        chop: None,
+        add: None,
+        own_flags: None,
+        condition: None,
+        regex: None,
+        compound_forbid: false,
+        compound_permit: false,
     };
     if items[2] != c"0" {
         let chop = items[2].to_bytes();
-        spin.si_arena.charge_str(chop);
-        entry.ae_chop = Some(chop.to_vec());
+        spin.arena.charge_str(chop);
+        entry.chop = Some(chop.to_vec());
     }
     if items[3] != c"0" {
         let mut add = items[3].to_bytes().to_vec();
-        spin.si_arena.charge_str(&add);
+        spin.arena.charge_str(&add);
         // Flags the added form itself carries follow a "/".
         if let Some(slash) = find_char(&add, Codepoint::byte(b'/')) {
-            entry.ae_flags = Some(add[slash + 1..].to_vec());
+            entry.own_flags = Some(add[slash + 1..].to_vec());
             add.truncate(slash);
-            entry.ae_add = Some(add);
+            entry.add = Some(add);
             aff_process_flags(aff, &mut entry);
         } else {
-            entry.ae_add = Some(add);
+            entry.add = Some(add);
         }
     }
 
     // With 'ascii' set, an affix that needs more than ASCII is dropped.
-    if spin.si_ascii != 0
-        && (any_non_ascii(entry.ae_chop.as_deref().unwrap_or_default())
-            || any_non_ascii(entry.ae_add.as_deref().unwrap_or_default()))
+    if spin.ascii
+        && (any_non_ascii(entry.chop.as_deref().unwrap_or_default())
+            || any_non_ascii(entry.add.as_deref().unwrap_or_default()))
     {
         return;
     }
@@ -229,8 +229,8 @@ pub(super) fn handle_affix_entry(
     let is_prefix = kind == AffixKind::Prefix;
     if items[4] != c"." {
         let cond = items[4].to_bytes();
-        spin.si_arena.charge_str(cond);
-        entry.ae_cond = Some(cond.to_vec());
+        spin.arena.charge_str(cond);
+        entry.condition = Some(cond.to_vec());
         // A prefix condition anchors at the start, a suffix at the end.
         let (before, after): (&[u8], &[u8]) = if is_prefix { (b"^", b"") } else { (b"", b"$") };
         let pattern = condition(before, cond, after);
@@ -243,13 +243,13 @@ pub(super) fn handle_affix_entry(
                 lnum
             );
         }
-        entry.ae_prog = prog;
+        entry.regex = prog;
     }
 
-    if is_prefix && aff.af_pfxpostpone != 0 && entry.ae_flags.is_none() {
+    if is_prefix && aff.postpones_prefixes != 0 && entry.own_flags.is_none() {
         postpone_prefix(spin, aff, st, &mut entry, items);
     }
-    aff.affixes_mut(kind).get_mut(at).ah_entries.push(entry);
+    aff.affixes_mut(kind).get_mut(at).entries.push(entry);
 }
 
 /// File a prefix in the prefix tree instead of expanding it into words.
@@ -264,14 +264,14 @@ pub(super) fn postpone_prefix(
     // cased is really a capitalisation rule; record it as one so the
     // checker can apply it without a chop.
     let mut upper = false;
-    if let (Some(chop), Some(add)) = (&entry.ae_chop, &mut entry.ae_add)
+    if let (Some(chop), Some(add)) = (&entry.chop, &mut entry.add)
         && c_cluster_len(chop) == chop.len()
     {
         let c = char_at(chop);
         let c_up = spin.table.to_upper(c);
         if c_up != c
             && entry
-                .ae_cond
+                .condition
                 .as_deref()
                 .is_none_or(|cond| char_at(cond) == c)
         {
@@ -283,31 +283,31 @@ pub(super) fn postpone_prefix(
             if char_at(&add[last..]) == c_up {
                 upper = true;
                 add.truncate(last);
-                entry.ae_chop = None;
-                if entry.ae_cond.is_some() {
+                entry.chop = None;
+                if entry.condition.is_some() {
                     // The condition has to match the capitalised form.
                     let mut buf = [0u8; MAXLINELEN as usize];
                     spin.table.onecap_copy(items[4].to_bytes(), &mut buf, true);
                     let cond = crate::text::until_nul(&buf).to_vec();
-                    spin.si_arena.charge_str(&cond);
+                    spin.arena.charge_str(&cond);
                     let pattern = condition(b"^", &cond, b"");
-                    entry.ae_prog = compiled(Regex::new(&pattern), spin.host);
-                    entry.ae_cond = Some(cond);
+                    entry.regex = compiled(Regex::new(&pattern), spin.host);
+                    entry.condition = Some(cond);
                 }
             }
         }
     }
 
     // Only a prefix with nothing to chop can be applied at match time.
-    if entry.ae_chop.is_none() {
+    if entry.chop.is_none() {
         file_postponed_prefix(spin, aff, st, entry, upper);
     }
 
     // Nothing in the block was postponed after all; give the id back.
     if st.aff_todo == 0 && !st.did_postpone_prefix {
-        spin.si_newpref_id -= 1;
+        spin.next_prefix_id -= 1;
         let (kind, at) = st.cur_aff.expect("an entry follows its block's header");
-        aff.affixes_mut(kind).get_mut(at).ah_new_id = 0;
+        aff.affixes_mut(kind).get_mut(at).new_id = 0;
     }
 }
 
@@ -319,38 +319,38 @@ pub(super) fn file_postponed_prefix(
     entry: &AffEntry,
     upper: bool,
 ) {
-    // Conditions are shared: the tree stores an index into si_prefcond.
-    let want: Option<&[u8]> = entry.ae_cond.as_deref();
+    // Conditions are shared: the tree stores an index into prefix_conditions.
+    let want: Option<&[u8]> = entry.condition.as_deref();
     let found = spin
-        .si_prefcond
+        .prefix_conditions
         .iter()
         .rposition(|held| held.as_deref() == want);
     let idx = match found {
         Some(at) => len_as_int(at),
         None => {
-            spin.si_prefcond.push(want.map(Into::into));
-            len_as_int(spin.si_prefcond.len()) - 1
+            spin.prefix_conditions.push(want.map(Into::into));
+            len_as_int(spin.prefix_conditions.len()) - 1
         }
     };
 
-    let added = entry.ae_add.as_deref().unwrap_or_default();
+    let added = entry.add.as_deref().unwrap_or_default();
     let (kind, at) = st.cur_aff.expect("an entry follows its block's header");
     let ah = aff.affixes(kind).get(at);
     let mut n = PFX_FLAGS;
-    if ah.ah_combine == 0 {
+    if ah.combine == 0 {
         n |= WFP_NC.cast_signed();
     }
     if upper {
         n |= WFP_UP.cast_signed();
     }
-    if entry.ae_comppermit {
+    if entry.compound_permit {
         n |= WFP_COMPPERMIT.cast_signed();
     }
-    if entry.ae_compforbid {
+    if entry.compound_forbid {
         n |= WFP_COMPFORBID.cast_signed();
     }
-    let prefroot = spin.si_prefroot.expect("mkspell allocates the roots first");
-    let new_id = ah.ah_new_id;
+    let prefroot = spin.prefix_root.expect("mkspell allocates the roots first");
+    let new_id = ah.new_id;
     tree_add_word(spin, added, prefroot, n, idx, new_id);
     st.did_postpone_prefix = true;
 }

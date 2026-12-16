@@ -1,7 +1,7 @@
 //! Keeping the list of candidate suggestions.
 //!
 //! Everything that finds a candidate word funnels into [`add_suggestion`],
-//! which is the only place a `Suggest` is created. It also decides what
+//! which is the only place a `Suggestion` is created. It also decides what
 //! "the same suggestion" means: two candidates are the same when they
 //! replace the same stretch of the bad word with the same text, and the
 //! lower of the two scores wins.
@@ -29,9 +29,9 @@ use core::ffi::c_int;
 use core::mem;
 
 use crate::suggest::score::{EMPTY_SOUND, spell_edit_score, stp_sal_score};
-use crate::suggest::{MAXWLEN, SCORE_INS, SCORE_MAXMAX, SugInfo, Suggest};
+use crate::suggest::{MAXWLEN, SCORE_INS, SCORE_MAXMAX, Search, Suggestion};
 use crate::text::{as_index, char_at, head_off, len_as_int, until_nul};
-use crate::{Dictionaries, LangId, SpellLang, spell_soundfold};
+use crate::{Dictionaries, LangId, SpellLang};
 
 /// A sound-a-like score that could not be computed stands in as "three
 /// insertions apart", which is far but not infinitely so.
@@ -40,24 +40,24 @@ const SCORE_BIG: c_int = SCORE_INS * 3;
 /// Which of the two suggestion lists a candidate goes into.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum List {
-    /// `su_ga`, the list that is shown.
+    /// `found`, the list that is shown.
     Main,
-    /// `su_sga`, the sound-a-like list of "double" mode.
+    /// `found_by_sound`, the sound-a-like list of "double" mode.
     Sound,
 }
 
-impl SugInfo {
-    fn list(&self, list: List) -> &Vec<Suggest> {
+impl Search {
+    fn list(&self, list: List) -> &Vec<Suggestion> {
         match list {
-            List::Main => &self.su_ga,
-            List::Sound => &self.su_sga,
+            List::Main => &self.found,
+            List::Sound => &self.found_by_sound,
         }
     }
 
-    fn list_mut(&mut self, list: List) -> &mut Vec<Suggest> {
+    fn list_mut(&mut self, list: List) -> &mut Vec<Suggestion> {
         match list {
-            List::Main => &mut self.su_ga,
-            List::Sound => &mut self.su_sga,
+            List::Main => &mut self.found,
+            List::Sound => &mut self.found_by_sound,
         }
     }
 }
@@ -68,23 +68,23 @@ fn rescore(word_score: c_int, sound_score: c_int) -> c_int {
     (3 * word_score + sound_score) / 4
 }
 
-/// How far above `su_maxcount` the list grows before it is cleaned up
+/// How far above `max_count` the list grows before it is cleaned up
 /// ([`clean_count`]'s 20 plus [`max_count`]'s 50).
 pub(super) const COUNT_HEADROOM: c_int = 70;
 
 /// How many suggestions to keep when the list is cleaned up. Always
 /// comfortably more than will be displayed, because a later pass can
 /// rescore them and change the order.
-pub(super) fn clean_count(su: &SugInfo) -> c_int {
-    if su.su_maxcount < 130 {
+pub(super) fn clean_count(su: &Search) -> c_int {
+    if su.max_count < 130 {
         150
     } else {
-        su.su_maxcount + 20
+        su.max_count + 20
     }
 }
 
 /// The size the list is allowed to reach before it gets cleaned up.
-fn max_count(su: &SugInfo) -> c_int {
+fn max_count(su: &Search) -> c_int {
     clean_count(su) + 50
 }
 
@@ -96,7 +96,7 @@ fn max_count(su: &SugInfo) -> c_int {
 /// is the sound-fold one.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn add_suggestion(
-    su: &mut SugInfo,
+    su: &mut Search,
     dicts: &Dictionaries,
     list: List,
     goodword: &[u8],
@@ -113,7 +113,7 @@ pub(super) fn add_suggestion(
     // "thee". Walk both tails back over the characters they share.
     // The lengths are the ones measured before the last step back: a
     // shared trailing character is not part of the replacement.
-    let bad = &su.su_bad[..];
+    let bad = &su.bad[..];
     let mut gi = goodword.len();
     let mut bi = as_index(badlenarg.max(0));
     let (goodlen, badlen) = loop {
@@ -143,14 +143,14 @@ pub(super) fn add_suggestion(
     let found = su
         .list(list)
         .iter()
-        .position(|stp| stp.st_orglen == badlen && stp.word_bytes() == good);
+        .position(|stp| stp.replaced_len == badlen && stp.word_bytes() == good);
     if let Some(at) = found {
         let had_bonus_before = {
             let stp = &mut su.list_mut(list)[at];
-            if stp.st_slang.is_none() {
-                stp.st_slang = slang;
+            if stp.lang.is_none() {
+                stp.lang = slang;
             }
-            stp.st_had_bonus
+            stp.had_bonus
         };
 
         let mut new_score = score;
@@ -165,9 +165,9 @@ pub(super) fn add_suggestion(
             if had_bonus {
                 rescore_one(su, dicts, list, at);
                 let stp = &su.list(list)[at];
-                new_score = stp.st_score;
-                new_altscore = stp.st_altscore;
-                new_had_bonus = stp.st_had_bonus;
+                new_score = stp.score;
+                new_altscore = stp.alt_score;
+                new_had_bonus = stp.had_bonus;
             } else if let Some(id) = slang {
                 let lang = dicts.get(id).filter(|lang| lang.has_soundfold());
                 if let Some(lang) = lang {
@@ -180,23 +180,23 @@ pub(super) fn add_suggestion(
         }
 
         let stp = &mut su.list_mut(list)[at];
-        if stp.st_score > new_score {
-            stp.st_score = new_score;
-            stp.st_altscore = new_altscore;
-            stp.st_had_bonus = new_had_bonus;
+        if stp.score > new_score {
+            stp.score = new_score;
+            stp.alt_score = new_altscore;
+            stp.had_bonus = new_had_bonus;
         }
         return;
     }
 
-    let entry = Suggest {
-        st_word: good.into(),
-        st_wordlen: goodlen,
-        st_orglen: badlen,
-        st_score: score,
-        st_altscore: altscore,
-        st_salscore: false,
-        st_had_bonus: had_bonus,
-        st_slang: slang,
+    let entry = Suggestion {
+        word: good.into(),
+        word_len: goodlen,
+        replaced_len: badlen,
+        score,
+        alt_score: altscore,
+        scored_by_sound: false,
+        had_bonus,
+        lang: slang,
     };
     su.list_mut(list).push(entry);
 
@@ -204,15 +204,15 @@ pub(super) fn add_suggestion(
     if len_as_int(su.list(list).len()) > max_count(su) {
         let keep = clean_count(su);
         let ceiling = if maxsf {
-            su.su_sfmaxscore
+            su.sound_max_score
         } else {
-            su.su_maxscore
+            su.max_score
         };
         let ceiling = cleanup_suggestions(su.list_mut(list), ceiling, keep);
         if maxsf {
-            su.su_sfmaxscore = ceiling;
+            su.sound_max_score = ceiling;
         } else {
-            su.su_maxscore = ceiling;
+            su.max_score = ceiling;
         }
     }
 }
@@ -222,7 +222,7 @@ pub(super) fn add_suggestion(
 /// Banned words and split words -- "the the" -- only show up as errors
 /// once the replacement is checked against the rest of the line, which is
 /// why this cannot be done as candidates arrive.
-pub(super) fn check_suggestions(su: &mut SugInfo, dicts: &Dictionaries, list: List) {
+pub(super) fn check_suggestions(su: &mut Search, dicts: &Dictionaries, list: List) {
     let mut longword = Vec::with_capacity(MAXWLEN);
     for i in (0..su.list(list).len()).rev() {
         let stp = &su.list(list)[i];
@@ -230,12 +230,12 @@ pub(super) fn check_suggestions(su: &mut SugInfo, dicts: &Dictionaries, list: Li
         // recognisable; at most `MAXWLEN` bytes of the two.
         let word = stp.word_bytes();
         let word = &word[..word.len().min(MAXWLEN)];
-        let rest = su.bad_from(as_index(stp.st_orglen));
+        let rest = su.bad_from(as_index(stp.replaced_len));
         longword.clear();
         longword.extend_from_slice(word);
         longword.extend_from_slice(&rest[..rest.len().min(MAXWLEN - word.len())]);
 
-        let checked = dicts.check(&su.su_context, &longword, false);
+        let checked = dicts.check(&su.context, &longword, false);
         if !checked.verdict.is_fine() {
             su.list_mut(list).remove(i);
         }
@@ -244,48 +244,48 @@ pub(super) fn check_suggestions(su: &mut SugInfo, dicts: &Dictionaries, list: Li
 
 /// Remember a word that must never be suggested. It ends at its end or at a
 /// NUL.
-pub(super) fn add_banned(su: &mut SugInfo, word: &[u8]) {
+pub(super) fn add_banned(su: &mut Search, word: &[u8]) {
     let word = until_nul(word);
-    if !su.su_banned.contains(word) {
-        su.su_banned.insert(word.into());
+    if !su.banned.contains(word) {
+        su.banned.insert(word.into());
     }
 }
 
 /// Recompute every suggestion's score with sound folding taken into
 /// account. Slow, so only done once the list is final.
-pub(super) fn rescore_suggestions(su: &mut SugInfo, dicts: &Dictionaries) {
-    if su.su_sallang.is_none() {
+pub(super) fn rescore_suggestions(su: &mut Search, dicts: &Dictionaries) {
+    if su.sound_lang.is_none() {
         return;
     }
-    for at in 0..su.su_ga.len() {
+    for at in 0..su.found.len() {
         rescore_one(su, dicts, List::Main, at);
     }
 }
 
 /// Recompute one suggestion's score with sound folding taken into account.
-pub(super) fn rescore_one(su: &mut SugInfo, dicts: &Dictionaries, list: List, at: usize) {
+pub(super) fn rescore_one(su: &mut Search, dicts: &Dictionaries, list: List, at: usize) {
     let stp = &su.list(list)[at];
     // Only worth doing for a suggestion that has no sound-a-like score
     // yet and knows which language it came from.
-    let Some(id) = stp.st_slang.filter(|_| !stp.st_had_bonus) else {
+    let Some(id) = stp.lang.filter(|_| !stp.had_bonus) else {
         return;
     };
     let Some(lang) = dicts.get(id).filter(|lang| lang.has_soundfold()) else {
         return;
     };
-    let (word, orglen) = (stp.word_bytes(), stp.st_orglen);
-    let (score, altscore) = sal_rescore(su, dicts, id, lang, word, orglen, stp.st_score);
+    let (word, orglen) = (stp.word_bytes(), stp.replaced_len);
+    let (score, altscore) = sal_rescore(su, dicts, id, lang, word, orglen, stp.score);
 
     let stp = &mut su.list_mut(list)[at];
-    stp.st_score = score;
-    stp.st_altscore = altscore;
-    stp.st_had_bonus = true;
+    stp.score = score;
+    stp.alt_score = altscore;
+    stp.had_bonus = true;
 }
 
 /// What sound folding scores one suggestion, the language `id` being
-/// `lang`: the pair that replaces its `st_score` and `st_altscore`.
+/// `lang`: the pair that replaces its `score` and `alt_score`.
 fn sal_rescore(
-    su: &SugInfo,
+    su: &Search,
     dicts: &Dictionaries,
     id: LangId,
     lang: &SpellLang,
@@ -294,16 +294,10 @@ fn sal_rescore(
     score: c_int,
 ) -> (c_int, c_int) {
     let mut sal_badword = EMPTY_SOUND;
-    let badsound = if Some(id) == su.su_sallang {
-        &su.su_sal_badword
+    let badsound = if Some(id) == su.sound_lang {
+        &su.bad_word_sound
     } else {
-        spell_soundfold(
-            lang,
-            su.chars(dicts),
-            &su.su_fbadword,
-            true,
-            &mut sal_badword,
-        );
+        lang.soundfold(su.chars(dicts), &su.bad_word_folded, true, &mut sal_badword);
         &sal_badword
     };
 
@@ -333,10 +327,10 @@ pub(super) fn ascii_casecmp(a: &[u8], b: &[u8]) -> Ordering {
 /// The last comparison is case-insensitive, so two entries differing only
 /// in case tie; the sort is stable, as glibc's `qsort` (a merge sort) was,
 /// so they keep the order they were found in.
-fn sug_compare(p1: &Suggest, p2: &Suggest) -> Ordering {
-    p1.st_score
-        .cmp(&p2.st_score)
-        .then(p1.st_altscore.cmp(&p2.st_altscore))
+fn sug_compare(p1: &Suggestion, p2: &Suggestion) -> Ordering {
+    p1.score
+        .cmp(&p2.score)
+        .then(p1.alt_score.cmp(&p2.alt_score))
         .then_with(|| ascii_casecmp(p1.word_bytes(), p2.word_bytes()))
 }
 
@@ -344,7 +338,11 @@ fn sug_compare(p1: &Suggest, p2: &Suggest) -> Ordering {
 ///
 /// Returns the new score ceiling: the score of the worst suggestion still
 /// in the list, which nothing worse can now beat.
-pub(super) fn cleanup_suggestions(list: &mut Vec<Suggest>, maxscore: c_int, keep: c_int) -> c_int {
+pub(super) fn cleanup_suggestions(
+    list: &mut Vec<Suggestion>,
+    maxscore: c_int,
+    keep: c_int,
+) -> c_int {
     if list.is_empty() {
         return maxscore;
     }
@@ -356,7 +354,7 @@ pub(super) fn cleanup_suggestions(list: &mut Vec<Suggest>, maxscore: c_int, keep
     }
     list.truncate(keep);
     if keep >= 1 {
-        return list[keep - 1].st_score;
+        return list[keep - 1].score;
     }
     maxscore
 }
@@ -364,45 +362,51 @@ pub(super) fn cleanup_suggestions(list: &mut Vec<Suggest>, maxscore: c_int, keep
 /// The first language the window has that can sound-fold, and the bad word
 /// folded by it -- for `f` to score with.
 fn with_first_soundfold<R>(
-    su: &SugInfo,
+    su: &Search,
     dicts: &Dictionaries,
     f: impl FnOnce(&SpellLang, &[u8; MAXWLEN]) -> R,
 ) -> Option<R> {
-    let langs = &su.su_context.langs;
+    let langs = &su.context.langs;
     let lang = langs
         .iter()
         .filter_map(|lp| dicts.get(lp.slang))
         .find(|lang| lang.has_soundfold())?;
     let mut badsound = EMPTY_SOUND;
-    spell_soundfold(lang, su.chars(dicts), &su.su_fbadword, true, &mut badsound);
+    lang.soundfold(su.chars(dicts), &su.bad_word_folded, true, &mut badsound);
     Some(f(lang, &badsound))
 }
 
-/// Score every suggestion in `su_ga` by sound and put the ones that are
-/// close enough into `su_sga`.
-pub(super) fn score_comp_sal(su: &mut SugInfo, dicts: &Dictionaries) {
+/// Score every suggestion in `found` by sound and put the ones that are
+/// close enough into `found_by_sound`.
+pub(super) fn score_comp_sal(su: &mut Search, dicts: &Dictionaries) {
     // Use the sound folding of the first language that has any.
     let found = with_first_soundfold(su, dicts, |lang, badsound| {
-        su.su_ga
+        su.found
             .iter()
             .filter_map(|stp| {
-                let score =
-                    stp_sal_score(stp.word_bytes(), stp.st_orglen, su, dicts, lang, badsound);
-                (score < SCORE_MAXMAX).then(|| Suggest {
-                    st_word: stp.st_word.clone(),
-                    st_wordlen: stp.st_wordlen,
-                    st_orglen: stp.st_orglen,
-                    st_score: score,
-                    st_altscore: 0,
-                    st_salscore: false,
-                    st_had_bonus: false,
-                    st_slang: None,
+                let score = stp_sal_score(
+                    stp.word_bytes(),
+                    stp.replaced_len,
+                    su,
+                    dicts,
+                    lang,
+                    badsound,
+                );
+                (score < SCORE_MAXMAX).then(|| Suggestion {
+                    word: stp.word.clone(),
+                    word_len: stp.word_len,
+                    replaced_len: stp.replaced_len,
+                    score,
+                    alt_score: 0,
+                    scored_by_sound: false,
+                    had_bonus: false,
+                    lang: None,
                 })
             })
             .collect::<Vec<_>>()
     });
     if let Some(found) = found {
-        su.su_sga.extend(found);
+        su.found_by_sound.extend(found);
     }
 }
 
@@ -412,75 +416,84 @@ pub(super) fn score_comp_sal(su: &mut SugInfo, dicts: &Dictionaries) {
 /// comparable, then the two are taken from alternately -- best of one,
 /// best of the other -- so that "double" mode shows a mixture rather than
 /// whichever measure happened to score lower.
-pub(super) fn score_combine(su: &mut SugInfo, dicts: &Dictionaries) {
+pub(super) fn score_combine(su: &mut Search, dicts: &Dictionaries) {
     // Give the edit-distance list a sound-a-like score, and the sound-a-like
     // list an edit-distance one. Here the sound score is the one that
     // dominates.
     let scores = with_first_soundfold(su, dicts, |lang, badsound| {
         let main: Vec<c_int> = su
-            .su_ga
+            .found
             .iter()
-            .map(|stp| stp_sal_score(stp.word_bytes(), stp.st_orglen, su, dicts, lang, badsound))
+            .map(|stp| {
+                stp_sal_score(
+                    stp.word_bytes(),
+                    stp.replaced_len,
+                    su,
+                    dicts,
+                    lang,
+                    badsound,
+                )
+            })
             .collect();
         let sound: Vec<c_int> = su
-            .su_sga
+            .found_by_sound
             .iter()
-            .map(|stp| spell_edit_score(&dicts.table, Some(lang), su.badword(), stp.word_bytes()))
+            .map(|stp| spell_edit_score(&dicts.table, Some(lang), su.bad_word(), stp.word_bytes()))
             .collect();
         (main, sound)
     });
 
     let Some((main, sound)) = scores else {
         // "double" without a language that can sound-fold.
-        let (maxscore, maxcount) = (su.su_maxscore, su.su_maxcount);
-        cleanup_suggestions(&mut su.su_ga, maxscore, maxcount);
+        let (maxscore, maxcount) = (su.max_score, su.max_count);
+        cleanup_suggestions(&mut su.found, maxscore, maxcount);
         return;
     };
-    for (stp, altscore) in su.su_ga.iter_mut().zip(main) {
+    for (stp, altscore) in su.found.iter_mut().zip(main) {
         let alt = if altscore == SCORE_MAXMAX {
             SCORE_BIG
         } else {
             altscore
         };
-        stp.st_altscore = altscore;
-        stp.st_score = rescore(stp.st_score, alt);
-        stp.st_salscore = false;
+        stp.alt_score = altscore;
+        stp.score = rescore(stp.score, alt);
+        stp.scored_by_sound = false;
     }
-    for (stp, altscore) in su.su_sga.iter_mut().zip(sound) {
-        let base = if stp.st_score == SCORE_MAXMAX {
+    for (stp, altscore) in su.found_by_sound.iter_mut().zip(sound) {
+        let base = if stp.score == SCORE_MAXMAX {
             SCORE_BIG
         } else {
-            stp.st_score
+            stp.score
         };
-        stp.st_altscore = altscore;
-        stp.st_score = (base * 7 + altscore) / 8;
-        stp.st_salscore = true;
+        stp.alt_score = altscore;
+        stp.score = (base * 7 + altscore) / 8;
+        stp.scored_by_sound = true;
     }
 
-    let (maxscore, maxcount) = (su.su_maxscore, su.su_maxcount);
+    let (maxscore, maxcount) = (su.max_score, su.max_count);
     check_suggestions(su, dicts, List::Main);
-    cleanup_suggestions(&mut su.su_ga, maxscore, maxcount);
+    cleanup_suggestions(&mut su.found, maxscore, maxcount);
     check_suggestions(su, dicts, List::Sound);
-    cleanup_suggestions(&mut su.su_sga, maxscore, maxcount);
+    cleanup_suggestions(&mut su.found_by_sound, maxscore, maxcount);
 
     // Take from the two lists alternately, skipping a word already
     // merged.
-    let mut main = mem::take(&mut su.su_ga).into_iter();
-    let mut sound = mem::take(&mut su.su_sga).into_iter();
-    let mut merged: Vec<Suggest> = Vec::new();
+    let mut main = mem::take(&mut su.found).into_iter();
+    let mut sound = mem::take(&mut su.found_by_sound).into_iter();
+    let mut merged: Vec<Suggestion> = Vec::new();
     loop {
         let round = [main.next(), sound.next()];
         if round.iter().all(Option::is_none) {
             break;
         }
         for candidate in round.into_iter().flatten() {
-            if !merged.iter().any(|seen| seen.st_word == candidate.st_word) {
+            if !merged.iter().any(|seen| seen.word == candidate.word) {
                 merged.push(candidate);
             }
         }
     }
 
     // Keep only what will be displayed.
-    merged.truncate(as_index(su.su_maxcount.max(0)));
-    su.su_ga = merged;
+    merged.truncate(as_index(su.max_count.max(0)));
+    su.found = merged;
 }

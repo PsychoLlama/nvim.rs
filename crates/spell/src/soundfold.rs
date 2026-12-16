@@ -7,7 +7,7 @@
 //! word in the dictionary to build its second tree.
 //!
 //! A language picks one of two schemes in its `.aff` file, and the `.spl`
-//! reader records which in [`SpellLang::sl_sofo`]:
+//! reader records which in [`SpellLang::sofo`]:
 //!
 //! * `SOFOFROM`/`SOFOTO` — a plain character-for-character mapping, done
 //!   by [`spell_soundfold_sofo`]. Fast, and all that most languages need.
@@ -30,29 +30,25 @@ use crate::text::{Codepoint, MB_MAXBYTES, char_at, char_len, encode_char};
 use crate::{SalItem, SpellLang};
 use ::unicode::{CLASS_BLANK, WordSet};
 
-/// Sound-fold `inword` into `res` using `slang`'s scheme, NUL terminated.
-/// At most [`MAXWLEN`] bytes of `res` are used.
-///
-/// `folded` says whether `inword` has already been case-folded; the SAL
-/// rules are written against folded text, so an unfolded word is folded
-/// here first. The SOFO scheme folds case as part of its mapping and does
-/// not care. `inword` ends at its end or at a NUL, whichever comes first.
-pub fn spell_soundfold(
-    slang: &SpellLang,
-    chars: Chars<'_>,
-    inword: &[u8],
-    folded: bool,
-    res: &mut [u8],
-) {
-    if slang.sl_sofo {
-        spell_soundfold_sofo(slang, inword, res);
-    } else if folded {
-        spell_soundfold_wsal(slang, chars, inword, res);
-    } else {
-        let mut fword = [0u8; MAXWLEN];
-        let len = crate::text::until_nul(inword).len();
-        let _ = chars.casefold(inword, len, &mut fword);
-        spell_soundfold_wsal(slang, chars, &fword, res);
+impl SpellLang {
+    /// Sound-fold `inword` into `res` using the language's scheme, NUL terminated.
+    /// At most [`MAXWLEN`] bytes of `res` are used.
+    ///
+    /// `folded` says whether `inword` has already been case-folded; the SAL
+    /// rules are written against folded text, so an unfolded word is folded
+    /// here first. The SOFO scheme folds case as part of its mapping and does
+    /// not care. `inword` ends at its end or at a NUL, whichever comes first.
+    pub fn soundfold(&self, chars: Chars<'_>, inword: &[u8], folded: bool, res: &mut [u8]) {
+        if self.sofo {
+            spell_soundfold_sofo(self, inword, res);
+        } else if folded {
+            spell_soundfold_wsal(self, chars, inword, res);
+        } else {
+            let mut fword = [0u8; MAXWLEN];
+            let len = crate::text::until_nul(inword).len();
+            let _ = chars.casefold(inword, len, &mut fword);
+            spell_soundfold_wsal(self, chars, &fword, res);
+        }
     }
 }
 
@@ -60,7 +56,7 @@ pub fn spell_soundfold(
 /// drop the ones that map to nothing, and collapse runs of the same
 /// character.
 ///
-/// Characters below 256 are looked up in the flat `sl_sal_first` table.
+/// Characters below 256 are looked up in the flat `sal_first` table.
 /// Wider ones select a list by their low byte, where the reader left a
 /// zero-terminated run of from/to pairs to scan.
 fn spell_soundfold_sofo(slang: &SpellLang, inword: &[u8], res: &mut [u8]) {
@@ -74,11 +70,11 @@ fn spell_soundfold_sofo(slang: &SpellLang, inword: &[u8], res: &mut [u8]) {
         if is_blank(c) {
             c = Codepoint::byte(b' ');
         } else if let Ok(byte) = u8::try_from(c) {
-            c = Codepoint::new(slang.sl_sal_first[usize::from(byte)]);
+            c = Codepoint::new(slang.sal_first[usize::from(byte)]);
         } else {
             // The scheme's table has one entry per low byte, and each list
             // ends in a zero.
-            let list = &slang.sl_sofo_map[usize::from(low_byte(c.get()))];
+            let list = &slang.sofo_map[usize::from(low_byte(c.get()))];
             c = Codepoint::new(
                 list.as_chunks::<2>()
                     .0
@@ -106,13 +102,13 @@ fn spell_soundfold_sofo(slang: &SpellLang, inword: &[u8], res: &mut [u8]) {
 /// (collapsing each run of them to one space) when the language asks for
 /// accents to be removed. Then rules are applied left to right.
 ///
-/// Rules live in `sl_sal` sorted by the low byte of their first character,
-/// with `sl_sal_first` giving the index of the first rule for each byte, so
+/// Rules live in `sal` sorted by the low byte of their first character,
+/// with `sal_first` giving the index of the first rule for each byte, so
 /// the candidates for a position are a contiguous run. A candidate matches
-/// when its `sm_lead_w` is a prefix of the word at this position, and, if it
-/// has one, its `sm_oneof_w` set contains the character just after that.
+/// when its `lead` is a prefix of the word at this position, and, if it
+/// has one, its `one_of` set contains the character just after that.
 ///
-/// `sm_rules` then carries the flags that decide whether the match really
+/// `rules` then carries the flags that decide whether the match really
 /// applies and what it is worth:
 ///
 /// * leading `-` characters shorten the match by one each;
@@ -121,7 +117,7 @@ fn spell_soundfold_sofo(slang: &SpellLang, inword: &[u8], res: &mut [u8]) {
 /// * `^` requires the match to start a word, `$` requires it to end one;
 /// * `^^` additionally restarts the scan from the replacement.
 ///
-/// When the language sets `sl_followup`, a matched rule can still be
+/// When the language sets `followup`, a matched rule can still be
 /// rejected in favour of a longer rule starting at its last character, if
 /// that one's priority is at least as high.
 ///
@@ -136,7 +132,7 @@ fn spell_soundfold_wsal(slang: &SpellLang, chars: Chars<'_>, inword: &[u8], res:
     let mut word = [0 as c_int; MAXWLEN];
     let wordlen = widen_word(slang, inword, chars, &mut word);
 
-    let smp = &slang.sl_sal;
+    let smp = &slang.sal;
     let mut wres = [0 as c_int; MAXWLEN];
     let mut reslen = 0usize;
 
@@ -163,7 +159,7 @@ fn spell_soundfold_wsal(slang: &SpellLang, chars: Chars<'_>, inword: &[u8], res:
             // A crafted spell file may give the run no sentinel entry
             // (vim 9.2.0963): stop at the end of the table.
             while let Some(rule) = smp.get(n) {
-                let ws = &rule.sm_lead_w;
+                let ws = &rule.lead;
                 if !(ws[0] & 0xff == c & 0xff && ws[0] != 0) {
                     break;
                 }
@@ -172,9 +168,9 @@ fn spell_soundfold_wsal(slang: &SpellLang, chars: Chars<'_>, inword: &[u8], res:
                     continue;
                 }
 
-                // The rule applies: substitute "sm_to_w".
-                let to = smp[n].sm_to_w.as_deref();
-                let rules = &smp[n].sm_rules[..];
+                // The rule applies: substitute "to".
+                let to = smp[n].to.as_deref();
+                let rules = &smp[n].rules[..];
                 p0 = c_int::from(rules.contains(&b'<'));
                 if p0 == 1 && z == 0 {
                     // A '<' rule writes back into the word so the
@@ -238,7 +234,7 @@ fn spell_soundfold_wsal(slang: &SpellLang, chars: Chars<'_>, inword: &[u8], res:
                 && p0 == 0
                 && reslen < MAXWLEN
                 && c != 0
-                && (!slang.sl_collapse || reslen == 0 || wres[reslen - 1] != c)
+                && (!slang.collapse || reslen == 0 || wres[reslen - 1] != c)
             {
                 wres[reslen] = c;
                 reslen += 1;
@@ -276,7 +272,7 @@ fn widen_word(
         let t = &inword[s..];
         let mut c = char_at(t);
         s += char_len(t);
-        if slang.sl_rem_accents {
+        if slang.remove_accents {
             if is_blank(c) {
                 if did_white {
                     continue;
@@ -313,14 +309,14 @@ fn rule_applies(
     k: &mut usize,
     p0: &mut c_int,
 ) -> bool {
-    let rule = &slang.sl_sal[n];
-    let ws = &rule.sm_lead_w;
+    let rule = &slang.sal[n];
+    let ws = &rule.lead;
     // Most leads are one or two characters; check the cheap cases before
     // the loop.
     if word[i] != ws[0] {
         return false;
     }
-    *k = rule.sm_leadlen;
+    *k = rule.lead_len;
     if *k > 1 {
         if word[i + 1] != ws[1] {
             return false;
@@ -330,9 +326,9 @@ fn rule_applies(
         }
     }
 
-    // The character after the lead must be one of "sm_oneof", and counts
+    // The character after the lead must be one of "one_of", and counts
     // towards the match.
-    if let Some(oneof) = &rule.sm_oneof_w {
+    if let Some(oneof) = &rule.one_of {
         if !oneof
             .iter()
             .take_while(|&&ch| ch != 0)
@@ -343,7 +339,7 @@ fn rule_applies(
         *k += 1;
     }
 
-    let mut rules = &rule.sm_rules[..];
+    let mut rules = &rule.rules[..];
     let mut pri = 5;
 
     *p0 = c_int::from(rules[0]);
@@ -379,7 +375,7 @@ fn rule_applies(
 
 /// Whether a longer rule starting at the last character of a match of
 /// length `k` at `i`, with priority `pri`, overrides that match: its
-/// priority is at least as high. Only languages that set `sl_followup`
+/// priority is at least as high. Only languages that set `followup`
 /// look. Leaves the last follow-up's priority in `p0`.
 fn followup_overrides(
     slang: &SpellLang,
@@ -390,13 +386,13 @@ fn followup_overrides(
     pri: c_int,
     p0: &mut c_int,
 ) -> bool {
-    let smp = &slang.sl_sal;
+    let smp = &slang.sal;
     let c0 = word[i + k - 1];
     let first0 = first_rule(slang, c0);
     let Some(mut n0) = first0 else {
         return false;
     };
-    if !(slang.sl_followup && k > 1 && *p0 != c_int::from(b'-') && word[i + k] != 0) {
+    if !(slang.followup && k > 1 && *p0 != c_int::from(b'-') && word[i + k] != 0) {
         return false;
     }
     // The outer loop stops on the sentinel rule, whose lead is NUL; this
@@ -404,7 +400,7 @@ fn followup_overrides(
     // U+0100, U+0200, ... -- matches the sentinel too and walks off the end.
     // The C read past the array there; this stops.
     while let Some(followup) = smp.get(n0) {
-        if followup.sm_lead_w[0] & 0xff != c0 & 0xff {
+        if followup.lead[0] & 0xff != c0 & 0xff {
             break;
         }
         if followup_cuts(followup, chars, word, i, k, pri, p0) {
@@ -413,10 +409,7 @@ fn followup_overrides(
         n0 += 1;
     }
 
-    *p0 >= pri
-        && smp
-            .get(n0)
-            .is_some_and(|f| f.sm_lead_w[0] & 0xff == c0 & 0xff)
+    *p0 >= pri && smp.get(n0).is_some_and(|f| f.lead[0] & 0xff == c0 & 0xff)
 }
 
 /// Whether `followup`, a rule for the match's last character, ends the
@@ -432,11 +425,11 @@ fn followup_cuts(
     pri: c_int,
     p0: &mut c_int,
 ) -> bool {
-    let ws = &followup.sm_lead_w;
+    let ws = &followup.lead;
     if word[i + k - 1] != ws[0] {
         return false;
     }
-    let mut k0 = followup.sm_leadlen;
+    let mut k0 = followup.lead_len;
     if k0 > 1 {
         if word[i + k] != ws[1] {
             return false;
@@ -447,7 +440,7 @@ fn followup_cuts(
     }
     k0 += k - 1;
 
-    if let Some(oneof) = &followup.sm_oneof_w {
+    if let Some(oneof) = &followup.one_of {
         if !oneof
             .iter()
             .take_while(|&&ch| ch != 0)
@@ -459,7 +452,7 @@ fn followup_cuts(
     }
 
     *p0 = 5;
-    let mut frules = &followup.sm_rules[..];
+    let mut frules = &followup.rules[..];
     // "k0" is deliberately not reduced here: the "k0 == k" test below
     // depends on it.
     while frules[0] == b'-' {
@@ -482,7 +475,7 @@ fn followup_cuts(
 /// The first SAL rule for characters whose low byte is `c`'s, if any.
 /// Rules are grouped by the low byte of their first character.
 fn first_rule(slang: &SpellLang, c: c_int) -> Option<usize> {
-    usize::try_from(slang.sl_sal_first[usize::from(low_byte(c))]).ok()
+    usize::try_from(slang.sal_first[usize::from(low_byte(c))]).ok()
 }
 
 /// Whether `c` is of the blank class, which no word set has a say in.

@@ -74,7 +74,7 @@ pub(super) fn spell_read_dic(
         .note(&format!("Reading dictionary file {name}..."));
 
     // Force the first progress message.
-    spin.si_msg_count = 999999;
+    spin.message_count = 999999;
 
     let mut raw: Vec<u8> = Vec::new();
     // The first line is a word count, which is only checked, not used.
@@ -140,17 +140,17 @@ pub(super) fn spell_read_dic(
             p += c_cluster_len(&w[p..]);
         }
 
-        if spin.si_ascii != 0 && any_non_ascii(&w) {
+        if spin.ascii && any_non_ascii(&w) {
             non_ascii += 1;
             continue;
         }
 
         // Progress, at most once a second.
-        if spin.si_msg_count > 10000 {
-            spin.si_msg_count = 0;
+        if spin.message_count > 10000 {
+            spin.message_count = 0;
             if last_status.is_none_or(|last| last.elapsed() >= Duration::from_secs(1)) {
                 last_status = Some(Instant::now());
-                let count = spin.si_foldwcount + spin.si_keepwcount;
+                let count = spin.fold_word_count + spin.keep_word_count;
                 let shown = msg_bytes(&w);
                 let status = tr!("line {:6}, word {:6} - {}", lnum, count, shown);
                 spin.host.status(&status);
@@ -159,7 +159,7 @@ pub(super) fn spell_read_dic(
 
         // Upstream kept the word in the arena so its duplicate table could
         // point at it for the rest of the run.
-        spin.si_arena.charge_str(&w);
+        spin.arena.charge_str(&w);
         if !seen.insert(w.as_slice().into()) {
             // Report every duplicate when 'verbose' is on, otherwise
             // just the first, plus a count at the end.
@@ -183,13 +183,13 @@ pub(super) fn spell_read_dic(
         let mut need_affix = false;
         if let Some(afflist) = &afflist {
             flags |= get_affix_flags(affile, afflist);
-            if affile.af_needaffix != 0
-                && flag_in_afflist(affile.af_flagtype, afflist, affile.af_needaffix)
+            if affile.need_affix != 0
+                && flag_in_afflist(affile.flag_type, afflist, affile.need_affix)
             {
                 need_affix = true;
             }
             let mut totlen = 0;
-            if affile.af_pfxpostpone != 0 {
+            if affile.postpones_prefixes != 0 {
                 // The prefix ids are stored with the word.
                 if get_pfxlist(spin.host, affile, afflist, &mut store_afflist, &mut totlen).is_err()
                 {
@@ -199,7 +199,7 @@ pub(super) fn spell_read_dic(
                 pfxlen = totlen;
             }
             // The compound ids follow them.
-            if spin.si_compflags.is_some()
+            if spin.compound_flags.is_some()
                 && get_compflags(spin.host, affile, afflist, &mut store_afflist, &mut totlen)
                     .is_err()
             {
@@ -208,7 +208,7 @@ pub(super) fn spell_read_dic(
             }
         }
 
-        let region = spin.si_region;
+        let region = spin.region;
         if store_word(&mut *spin, &w, flags, region, &store_afflist, need_affix).is_err() {
             retval = Err(Failed);
         }
@@ -243,7 +243,7 @@ pub(super) fn spell_read_dic(
         let fname = msg_path(fname);
         say_warning!(spin.host, "{} duplicate word(s) in {fname}", duplicate);
     }
-    if spin.si_ascii != 0 && non_ascii > 0 {
+    if spin.ascii && non_ascii > 0 {
         let fname = msg_path(fname);
         say_warning!(
             spin.host,
@@ -256,15 +256,15 @@ pub(super) fn spell_read_dic(
 
 /// Turn the affix flags a word carries into the `WF_*` bits stored with it.
 fn get_affix_flags(affile: &AffFile, afflist: &[u8]) -> WordFlags {
-    let flagtype = affile.af_flagtype;
+    let flagtype = affile.flag_type;
     let mut flags = WordFlags::NONE;
     for (declared, bits) in [
-        (affile.af_keepcase, WordFlags::KEEPCAP | WordFlags::FIXCAP),
-        (affile.af_rare, WordFlags::RARE),
-        (affile.af_bad, WordFlags::BANNED),
-        (affile.af_needcomp, WordFlags::NEEDCOMP),
-        (affile.af_comproot, WordFlags::COMPROOT),
-        (affile.af_nosuggest, WordFlags::NOSUGGEST),
+        (affile.keep_case, WordFlags::KEEPCAP | WordFlags::FIXCAP),
+        (affile.rare, WordFlags::RARE),
+        (affile.bad, WordFlags::BANNED),
+        (affile.need_compound, WordFlags::NEEDCOMP),
+        (affile.compound_root, WordFlags::COMPROOT),
+        (affile.no_suggest, WordFlags::NOSUGGEST),
     ] {
         // A flag of zero means the affix file never declared it.
         if declared != 0 && flag_in_afflist(flagtype, afflist, declared) {
@@ -313,17 +313,17 @@ fn get_pfxlist(
     let mut p = 0;
     while byte_at(afflist, p) != 0 {
         let prevp = p;
-        if get_affitem(affile.af_flagtype, afflist, &mut p) != 0
-            && let Some(at) = affile.af_pref.find(&afflist[prevp..p.min(afflist.len())])
+        if get_affitem(affile.flag_type, afflist, &mut p) != 0
+            && let Some(at) = affile.prefixes.find(&afflist[prevp..p.min(afflist.len())])
         {
             // Only prefixes that were actually postponed have an id;
             // the rest were expanded into the word list.
-            let id = affile.af_pref.get(at).ah_new_id;
+            let id = affile.prefixes.get(at).new_id;
             if id != 0 {
                 store_afflist_add(host, out, cnt, low_byte(id))?;
             }
         }
-        if affile.af_flagtype == AFT_NUM && byte_at(afflist, p) == b',' {
+        if affile.flag_type == AFT_NUM && byte_at(afflist, p) == b',' {
             p += 1;
         }
     }
@@ -342,12 +342,12 @@ fn get_compflags(
     let mut p = 0;
     while byte_at(afflist, p) != 0 {
         let prevp = p;
-        if get_affitem(affile.af_flagtype, afflist, &mut p) != 0
-            && let Some(at) = affile.af_comp.find(&afflist[prevp..p.min(afflist.len())])
+        if get_affitem(affile.flag_type, afflist, &mut p) != 0
+            && let Some(at) = affile.compounds.find(&afflist[prevp..p.min(afflist.len())])
         {
-            store_afflist_add(host, out, cnt, low_byte(affile.af_comp.get(at).ci_new_id))?;
+            store_afflist_add(host, out, cnt, low_byte(affile.compounds.get(at).new_id))?;
         }
-        if affile.af_flagtype == AFT_NUM && byte_at(afflist, p) == b',' {
+        if affile.flag_type == AFT_NUM && byte_at(afflist, p) == b',' {
             p += 1;
         }
     }
@@ -360,7 +360,7 @@ fn get_compflags(
 fn merge_id_lists(
     host: &dyn BuildHost,
     affile: &AffFile,
-    ae_flags: &[u8],
+    own_flags: &[u8],
     has_compflags: bool,
     pfxlist: &[u8],
     pfxlen: usize,
@@ -368,9 +368,9 @@ fn merge_id_lists(
 ) -> Result<usize, Failed> {
     let mut listlen = 0;
     let mut use_pfxlen = 0;
-    if affile.af_pfxpostpone != 0 {
+    if affile.postpones_prefixes != 0 {
         // The prefix ids from the affix list.
-        get_pfxlist(host, affile, ae_flags, list, &mut listlen)?;
+        get_pfxlist(host, affile, own_flags, list, &mut listlen)?;
         use_pfxlen = listlen;
     }
 
@@ -386,7 +386,7 @@ fn merge_id_lists(
 
     // The compound ids follow the prefix ids.
     if has_compflags {
-        get_compflags(host, affile, ae_flags, list, &mut listlen)?;
+        get_compflags(host, affile, own_flags, list, &mut listlen)?;
     } else {
         list[use_pfxlen] = 0;
     }
@@ -486,12 +486,12 @@ fn store_aff_word(
         if retval.is_err() {
             break;
         }
-        if (condit & CONDIT_COMB != 0 && ah.ah_combine == 0)
-            || !flag_in_afflist(affile.af_flagtype, afflist, ah.ah_flag)
+        if (condit & CONDIT_COMB != 0 && ah.combine == 0)
+            || !flag_in_afflist(affile.flag_type, afflist, ah.flag)
         {
             continue;
         }
-        for ae in ah.ah_entries.iter().rev() {
+        for ae in ah.entries.iter().rev() {
             if !affix_applies(affile, ae, xht, word, wordlen, condit) {
                 continue;
             }
@@ -503,15 +503,15 @@ fn store_aff_word(
             let mut need_affix = false;
             let mut use_condit = condit | CONDIT_COMB | CONDIT_AFF;
 
-            if let Some(ae_flags) = &ae.ae_flags {
-                use_flags |= get_affix_flags(affile, ae_flags);
-                if affile.af_needaffix != 0
-                    && flag_in_afflist(affile.af_flagtype, ae_flags, affile.af_needaffix)
+            if let Some(own_flags) = &ae.own_flags {
+                use_flags |= get_affix_flags(affile, own_flags);
+                if affile.need_affix != 0
+                    && flag_in_afflist(affile.flag_type, own_flags, affile.need_affix)
                 {
                     need_affix = true;
                 }
-                if affile.af_circumfix != 0
-                    && flag_in_afflist(affile.af_flagtype, ae_flags, affile.af_circumfix)
+                if affile.circumfix != 0
+                    && flag_in_afflist(affile.flag_type, own_flags, affile.circumfix)
                 {
                     use_condit |= CONDIT_CFIX;
                     // The first half of a circumfix is not a word on its
@@ -520,12 +520,12 @@ fn store_aff_word(
                         need_affix = true;
                     }
                 }
-                if affile.af_pfxpostpone != 0 || spin.si_compflags.is_some() {
-                    let has_compflags = spin.si_compflags.is_some();
+                if affile.postpones_prefixes != 0 || spin.compound_flags.is_some() {
+                    let has_compflags = spin.compound_flags.is_some();
                     match merge_id_lists(
                         spin.host,
                         affile,
-                        ae_flags,
+                        own_flags,
                         has_compflags,
                         pfxlist,
                         pfxlen,
@@ -543,7 +543,7 @@ fn store_aff_word(
 
             // An affix that forbids compounding gets its own copy of the
             // prefix ids, so the compound ids are dropped from it.
-            if ae.ae_compforbid {
+            if ae.compound_forbid {
                 let mut copy = [0u8; MAXWLEN];
                 let n = use_pfxlen.min(MAXWLEN);
                 let from = use_list.read(pfxlist, &store_afflist, &pfx_pfxlist);
@@ -556,17 +556,17 @@ fn store_aff_word(
             }
 
             let has_prefixes = spin
-                .si_prefroot
-                .is_some_and(|root| spin.node(root).wn_sibling.is_some());
+                .prefix_root
+                .is_some_and(|root| spin.node(root).sibling.is_some());
             if has_prefixes {
                 use_flags |= WordFlags::HAS_AFF;
                 // A non-combinable affix keeps only the compound ids, not
                 // the prefix ids.
-                if ah.ah_combine == 0 {
+                if ah.combine == 0 {
                     use_list = use_list.skip(use_pfxlen);
                 }
             }
-            if spin.si_compflags.is_some() && !ae.ae_comppermit {
+            if spin.compound_flags.is_some() && !ae.compound_permit {
                 use_flags |= if xht.is_none() {
                     WordFlags::NOCOMPBEF
                 } else {
@@ -576,7 +576,7 @@ fn store_aff_word(
 
             let use_pfxlist = use_list.read(pfxlist, &store_afflist, &pfx_pfxlist);
             let newword = CStr::from_bytes_until_nul(&newword).expect("the word is terminated");
-            let region = spin.si_region;
+            let region = spin.region;
             if store_word(
                 &mut *spin,
                 newword.to_bytes(),
@@ -592,12 +592,12 @@ fn store_aff_word(
 
             // A suffix may follow, if this affix allows one.
             if condit & CONDIT_SUF != 0
-                && let Some(ae_flags) = &ae.ae_flags
+                && let Some(own_flags) = &ae.own_flags
             {
                 let deeper = use_condit & if xht.is_none() { !0 } else { !CONDIT_SUF };
                 let deep = AffWord {
                     word: newword,
-                    afflist: ae_flags,
+                    afflist: own_flags,
                     ht: AffixKind::Suffix,
                     xht,
                     condit: deeper,
@@ -613,7 +613,7 @@ fn store_aff_word(
             // And a prefix, when this is the suffix pass and the suffix
             // is combinable.
             if let Some(other) = xht
-                && ah.ah_combine != 0
+                && ah.combine != 0
             {
                 let mut cross = AffWord {
                     word: newword,
@@ -626,7 +626,7 @@ fn store_aff_word(
                     pfxlen,
                 };
                 let a = store_aff_word(spin, affile, &cross);
-                let b = ae.ae_flags.as_deref().map(|flags| {
+                let b = ae.own_flags.as_deref().map(|flags| {
                     cross.afflist = flags;
                     store_aff_word(spin, affile, &cross)
                 });
@@ -650,20 +650,19 @@ fn affix_applies(
 ) -> bool {
     // A postponed prefix with nothing to chop, nothing to add and no
     // flags is handled at match time instead.
-    if xht.is_none() && affile.af_pfxpostpone != 0 && ae.ae_chop.is_none() && ae.ae_flags.is_none()
+    if xht.is_none()
+        && affile.postpones_prefixes != 0
+        && ae.chop.is_none()
+        && ae.own_flags.is_none()
     {
         return false;
     }
     // There has to be something left after chopping.
-    if ae
-        .ae_chop
-        .as_ref()
-        .is_some_and(|chop| chop.len() >= wordlen)
-    {
+    if ae.chop.as_ref().is_some_and(|chop| chop.len() >= wordlen) {
         return false;
     }
     // The affix's condition must match the word.
-    if ae.ae_prog.as_ref().is_some_and(|prog| !matches(prog, word)) {
+    if ae.regex.as_ref().is_some_and(|prog| !matches(prog, word)) {
         return false;
     }
     // A circumfix affix only counts once its partner is present, and
@@ -671,9 +670,9 @@ fn affix_applies(
     let at_cfix = condit & CONDIT_CFIX == 0;
     let is_plain = condit & CONDIT_AFF == 0
         || ae
-            .ae_flags
+            .own_flags
             .as_ref()
-            .is_none_or(|flags| !flag_in_afflist(affile.af_flagtype, flags, affile.af_circumfix));
+            .is_none_or(|flags| !flag_in_afflist(affile.flag_type, flags, affile.circumfix));
     at_cfix == is_plain
 }
 
@@ -698,11 +697,11 @@ fn append_into(dst: &mut [u8; MAXWLEN], src: &[u8]) {
 
 /// Chop and add what one affix says, into `newword`.
 fn build_affixed_word(newword: &mut [u8; MAXWLEN], word: &[u8], ae: &AffEntry, prefix: bool) {
-    let chop_chars = ae.ae_chop.as_deref().map_or(0, char_count);
+    let chop_chars = ae.chop.as_deref().map_or(0, char_count);
     if prefix {
         // A prefix: chop from the front, then put the addition before
         // what is left.
-        copy_into(newword, ae.ae_add.as_deref().unwrap_or_default());
+        copy_into(newword, ae.add.as_deref().unwrap_or_default());
         let mut p = 0;
         for _ in 0..chop_chars {
             p += c_cluster_len(word.get(p..).unwrap_or_default());
@@ -713,7 +712,7 @@ fn build_affixed_word(newword: &mut [u8; MAXWLEN], word: &[u8], ae: &AffEntry, p
 
     // A suffix: chop from the end, then append.
     copy_into(newword, word);
-    if ae.ae_chop.is_some() {
+    if ae.chop.is_some() {
         let len = until_nul(newword).len();
         let mut p = len;
         for _ in 0..chop_chars {
@@ -725,7 +724,7 @@ fn build_affixed_word(newword: &mut [u8; MAXWLEN], word: &[u8], ae: &AffEntry, p
         }
         newword[p] = 0;
     }
-    if let Some(add) = &ae.ae_add {
+    if let Some(add) = &ae.add {
         append_into(newword, add);
     }
 }

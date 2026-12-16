@@ -2,8 +2,8 @@
 //! when it is compressed.
 //!
 //! Every word of a dictionary is added to a trie: one node per byte, with
-//! siblings chained through [`WordNode::wn_sibling`] in ascending byte
-//! order and the continuation hanging off [`WordNode::wn_child`]. A node
+//! siblings chained through [`WordNode::sibling`] in ascending byte
+//! order and the continuation hanging off [`WordNode::child`]. A node
 //! whose byte is NUL terminates a word and carries that word's flags,
 //! region mask and affix id instead of a child.
 //!
@@ -18,8 +18,8 @@
 //! [`wordtree_compress`] walks it bottom-up and replaces each child chain
 //! with an identical one already seen, bumping that one's reference count.
 //! The lookup is keyed on a five-byte digest of the chain
-//! ([`WordNode::wn_digest`]); chains with the same digest are linked
-//! through [`WordNode::wn_link`] and [`node_equal`] decides.
+//! ([`WordNode::digest`]); chains with the same digest are linked
+//! through [`WordNode::link`] and [`node_equal`] decides.
 //!
 //! Because a compressed sub-tree is shared, [`tree_add_word`] has to
 //! un-share any node it is about to modify: a node with more than one
@@ -29,13 +29,13 @@
 //!
 //! # The slab
 //!
-//! The nodes are a `Vec<WordNode>` in [`SpellBuilder::si_nodes`], linked by
+//! The nodes are a `Vec<WordNode>` in [`SpellBuilder::nodes`], linked by
 //! [`NodeId`] — an index, which is a node's identity: [`node_equal`]
 //! compares children by id, so two child chains are only equal once
 //! compression has made them the same node. After the first compression a
-//! node can be reachable from several parents, which [`WordNode::wn_refs`]
+//! node can be reachable from several parents, which [`WordNode::refs`]
 //! counts; [`deref_wordnode`] puts a chain on the free list
-//! (`si_first_free`, chained through `wn_child`, last in first out) when
+//! (`first_free`, chained through `child`, last in first out) when
 //! its last reference goes, and [`get_wordnode`] takes from it before it
 //! grows the slab. That is upstream's allocation order node for node, so a
 //! node gets the same id here as its address had rank there.
@@ -46,7 +46,7 @@
 //! the run of word ends before it. The `.sug` tree files words in
 //! ascending number, and words that fold alike share one run, so that walk
 //! made the `.sug` pass quadratic -- and so did every longer word whose
-//! byte sorts after such a run. `si_end_hint` remembers, by each run's
+//! byte sorts after such a run. `end_hints` remembers, by each run's
 //! head, the word end last filed in it: the next walk of a run with that
 //! head starts there, when that node still sorts before what is filed.
 //! Runs only ever grow between compression runs (a copy of a shared run
@@ -57,7 +57,7 @@
 //!
 //! Every word walks one sibling chain per byte, and a dictionary sorted
 //! alphabetically walks the same chains to the same nodes word after word.
-//! `si_path_hint` keeps, per depth, the head of the chain the last word
+//! `path_hints` keeps, per depth, the head of the chain the last word
 //! walked there and the node it stopped at: a walk of a chain with that
 //! head starts at that node when it sorts before what is filed, and takes
 //! it outright when it carries the very byte (below a word end, where a
@@ -187,22 +187,22 @@ impl NodeId {
     }
 }
 
-/// One byte of one word, or — when [`wn_byte`](Self::wn_byte) is NUL — the
+/// One byte of one word, or — when [`byte`](Self::byte) is NUL — the
 /// end of a word and the properties that go with it.
 #[derive(Clone, Default, Debug)]
 pub(crate) struct WordNode {
     /// Compression phase: this node's sibling chain's length and four hash
     /// bytes, none of them zero (upstream keyed a string on them). See
     /// [`write_digest`].
-    pub(crate) wn_digest: [u8; 5],
+    pub(crate) digest: [u8; 5],
     /// Write phase: this node's index in the written tree, or 0 while it
     /// has not been placed. See [`put_node`](super::write::put_node).
-    pub(crate) wn_index: c_int,
+    pub(crate) index: c_int,
     /// Whichever node currently has a claim on this one — the two phases
     /// mean different things by that, and never overlap:
     ///
     /// - while compressing, the next node whose sibling chain has the same
-    ///   [`wn_digest`](Self::wn_digest), so that [`node_compress`] can walk
+    ///   [`digest`](Self::digest), so that [`node_compress`] can walk
     ///   a bucket looking for a chain worth sharing;
     /// - while writing, the sibling chain that claimed this node and will
     ///   therefore emit it; every other parent emits a
@@ -211,34 +211,34 @@ pub(crate) struct WordNode {
     /// [`clear_node`](super::write::clear_node) is the handover. A link a
     /// compression run left is *not* cleared by the next run, as upstream
     /// did not clear it.
-    pub(crate) wn_link: Option<NodeId>,
-    pub(crate) wn_child: Option<NodeId>,
-    pub(crate) wn_sibling: Option<NodeId>,
+    pub(crate) link: Option<NodeId>,
+    pub(crate) child: Option<NodeId>,
+    pub(crate) sibling: Option<NodeId>,
     /// How many parents point here; above one the sub-tree is shared.
-    pub(crate) wn_refs: c_int,
-    pub(crate) wn_byte: u8,
-    pub(crate) wn_affix_id: u8,
-    pub(crate) wn_flags: u16,
-    pub(crate) wn_region: i16,
+    pub(crate) refs: c_int,
+    pub(crate) byte: u8,
+    pub(crate) affix_id: u8,
+    pub(crate) flags: u16,
+    pub(crate) region: i16,
 }
 
 impl SpellBuilder<'_> {
     pub(super) fn node(&self, id: NodeId) -> &WordNode {
-        &self.si_nodes[id.index()]
+        &self.nodes[id.index()]
     }
 
     pub(super) fn node_mut(&mut self, id: NodeId) -> &mut WordNode {
-        &mut self.si_nodes[id.index()]
+        &mut self.nodes[id.index()]
     }
 
     /// Drop every tree and the byte count with them.
     pub(super) fn clear_trees(&mut self) {
-        self.si_arena.clear();
-        self.si_nodes = empty_slab();
-        self.si_first_free = None;
-        self.si_free_count = 0;
-        self.si_end_hint.clear();
-        self.si_path_hint = [None; MAXWLEN];
+        self.arena.clear();
+        self.nodes = empty_slab();
+        self.first_free = None;
+        self.free_count = 0;
+        self.end_hints.clear();
+        self.path_hints = [None; MAXWLEN];
     }
 }
 
@@ -319,7 +319,7 @@ pub(super) fn wordtree_alloc(spin: &mut SpellBuilder<'_>) -> NodeId {
 /// string it was, which a NUL ends. Upstream tested the lead byte of each
 /// character, but in valid UTF-8 every other byte is 0x80 or above, so no
 /// byte but a lead can be a control character or a `/`.
-pub fn valid_spell_word(word: &[u8]) -> bool {
+pub fn is_valid_word(word: &[u8]) -> bool {
     if !valid_utf8(word) {
         return false;
     }
@@ -346,7 +346,7 @@ pub(super) fn store_word(
     debug_assert!(!word.contains(&(0)), "a word is cut at its NUL");
     let text = word;
     let ct = spin.chars().captype(text, text.len());
-    if !valid_spell_word(text) {
+    if !is_valid_word(text) {
         return Err(Failed);
     }
 
@@ -355,16 +355,16 @@ pub(super) fn store_word(
     // folding a character never yields a NUL.
     let (Ok(folded_len) | Err(folded_len)) = spin.chars().casefold(text, text.len(), &mut foldword);
 
-    let root = spin.si_foldroot.expect("mkspell allocates the roots first");
+    let root = spin.fold_root.expect("mkspell allocates the roots first");
     let with_case = ct | flags;
     let folded = &foldword[..folded_len];
     add_per_affix(spin, folded, root, with_case, region, pfxlist, need_affix);
-    spin.si_foldwcount += 1;
+    spin.fold_word_count += 1;
 
     if ct == WordFlags::KEEPCAP || flags.has(WordFlags::KEEPCAP) {
-        let root = spin.si_keeproot.expect("mkspell allocates the roots first");
+        let root = spin.keep_root.expect("mkspell allocates the roots first");
         add_per_affix(spin, text, root, flags, region, pfxlist, need_affix);
-        spin.si_keepwcount += 1;
+        spin.keep_word_count += 1;
     }
     Ok(())
 }
@@ -406,8 +406,8 @@ enum Link {
 fn set_link(spin: &mut SpellBuilder<'_>, link: Link, to: NodeId) {
     match link {
         Link::Root => {}
-        Link::Child(n) => spin.node_mut(n).wn_child = Some(to),
-        Link::Sibling(n) => spin.node_mut(n).wn_sibling = Some(to),
+        Link::Child(n) => spin.node_mut(n).child = Some(to),
+        Link::Sibling(n) => spin.node_mut(n).sibling = Some(to),
     }
 }
 
@@ -429,7 +429,7 @@ pub(super) fn tree_add_word(
     let order = EndOrder {
         flags,
         masked: flags & WN_MASK,
-        sugtree: spin.si_sugtree != 0,
+        sugtree: spin.sug_tree != 0,
         region,
         affix_id,
     };
@@ -441,32 +441,32 @@ pub(super) fn tree_add_word(
         let byte = byte_at(word, i);
         // A shared chain has to be copied before it can be changed.
         if let Some(n) = node
-            && spin.node(n).wn_refs > 1
+            && spin.node(n).refs > 1
         {
-            spin.node_mut(n).wn_refs -= 1;
+            spin.node_mut(n).refs -= 1;
             let mut copyprev = prev;
             let mut copyp = Some(n);
             while let Some(cp) = copyp {
                 let np = get_wordnode(spin);
                 let from = spin.node(cp).clone();
-                if let Some(child) = from.wn_child {
-                    spin.node_mut(child).wn_refs += 1;
+                if let Some(child) = from.child {
+                    spin.node_mut(child).refs += 1;
                 }
                 let new = spin.node_mut(np);
-                new.wn_child = from.wn_child;
-                new.wn_byte = from.wn_byte;
-                if from.wn_byte == 0 {
-                    new.wn_flags = from.wn_flags;
-                    new.wn_region = from.wn_region;
-                    new.wn_affix_id = from.wn_affix_id;
+                new.child = from.child;
+                new.byte = from.byte;
+                if from.byte == 0 {
+                    new.flags = from.flags;
+                    new.region = from.region;
+                    new.affix_id = from.affix_id;
                 }
-                new.wn_refs = 1;
+                new.refs = 1;
                 set_link(spin, copyprev, np);
                 copyprev = Link::Sibling(np);
                 if cp == n {
                     node = Some(np);
                 }
-                copyp = from.wn_sibling;
+                copyp = from.sibling;
             }
         }
 
@@ -477,9 +477,9 @@ pub(super) fn tree_add_word(
         let head = node;
         let hint = head.and_then(|head| {
             if order.sugtree {
-                spin.si_end_hint.get(&head).copied()
+                spin.end_hints.get(&head).copied()
             } else {
-                spin.si_path_hint
+                spin.path_hints
                     .get(i)
                     .copied()
                     .flatten()
@@ -488,16 +488,16 @@ pub(super) fn tree_add_word(
             }
         });
         let hinted = hint.and_then(|from| {
-            if byte != 0 && spin.node(from).wn_byte == byte {
+            if byte != 0 && spin.node(from).byte == byte {
                 // The byte's own node: everything ahead of it sorts before,
                 // and a match inserts nothing, so its predecessor is moot.
                 return Some((Some(from), None));
             }
-            Some(skip_siblings(&spin.si_nodes, Some(from), byte, &order))
+            Some(skip_siblings(&spin.nodes, Some(from), byte, &order))
                 .filter(|&(_, last)| last.is_some())
         });
         let last;
-        (node, last) = hinted.unwrap_or_else(|| skip_siblings(&spin.si_nodes, node, byte, &order));
+        (node, last) = hinted.unwrap_or_else(|| skip_siblings(&spin.nodes, node, byte, &order));
         if let Some(last) = last {
             prev = Link::Sibling(last);
         }
@@ -509,12 +509,12 @@ pub(super) fn tree_add_word(
             None => true,
             Some(n) => {
                 let n = spin.node(n);
-                n.wn_byte != byte
+                n.byte != byte
                     || (byte == 0
                         && (flags < 0
-                            || spin.si_sugtree != 0
-                            || c_int::from(n.wn_flags) != flags & WN_MASK
-                            || c_int::from(n.wn_affix_id) != affix_id))
+                            || spin.sug_tree != 0
+                            || c_int::from(n.flags) != flags & WN_MASK
+                            || c_int::from(n.affix_id) != affix_id))
             }
         };
         let n = if need_new {
@@ -523,7 +523,7 @@ pub(super) fn tree_add_word(
             node.expect("a matching node is a node")
         };
         if !order.sugtree
-            && let Some(slot) = spin.si_path_hint.get_mut(i)
+            && let Some(slot) = spin.path_hints.get_mut(i)
         {
             let chain_head = match head {
                 Some(head) if !(need_new && last.is_none()) => head,
@@ -539,46 +539,46 @@ pub(super) fn tree_add_word(
                     _ => {
                         // A new head: the run is known by it from now on.
                         if let Some(old) = head {
-                            spin.si_end_hint.remove(&old);
+                            spin.end_hints.remove(&old);
                         }
                         n
                     }
                 };
-                spin.si_end_hint.insert(run_head, n);
+                spin.end_hints.insert(run_head, n);
             }
             let end = spin.node_mut(n);
-            end.wn_flags = low16(flags);
-            end.wn_region |= low16(region).cast_signed();
-            end.wn_affix_id = low_byte(affix_id);
+            end.flags = low16(flags);
+            end.region |= low16(region).cast_signed();
+            end.affix_id = low_byte(affix_id);
             break;
         }
         prev = Link::Child(n);
-        node = spin.node(n).wn_child;
+        node = spin.node(n).child;
         i += 1;
     }
 
-    spin.si_msg_count += 1;
+    spin.message_count += 1;
 
     // Count down to the next compression run, then arm the "arena has
     // grown again" test by adding the increment back.
-    if spin.si_compress_cnt > 1 {
-        spin.si_compress_cnt -= 1;
-        if spin.si_compress_cnt == 1 {
-            spin.si_arena.block_count += spin.limits.incr;
+    if spin.compress_count > 1 {
+        spin.compress_count -= 1;
+        if spin.compress_count == 1 {
+            spin.arena.block_count += spin.limits.incr;
         }
     }
-    let due = if spin.si_compress_cnt == 1 {
-        spin.si_free_count < len_as_int(MAXWLEN)
+    let due = if spin.compress_count == 1 {
+        spin.free_count < len_as_int(MAXWLEN)
     } else {
-        spin.si_arena.block_count >= spin.limits.start
+        spin.arena.block_count >= spin.limits.start
     };
     if due {
-        spin.si_arena.block_count -= spin.limits.incr;
-        spin.si_compress_cnt = spin.limits.added;
+        spin.arena.block_count -= spin.limits.incr;
+        spin.compress_count = spin.limits.added;
         spin.host.status(&tr!("Compressing word tree..."));
-        wordtree_compress(spin, spin.si_foldroot, "case-folded");
+        wordtree_compress(spin, spin.fold_root, "case-folded");
         if affix_id >= 0 {
-            wordtree_compress(spin, spin.si_keeproot, "keep-case");
+            wordtree_compress(spin, spin.keep_root, "keep-case");
         }
     }
 }
@@ -612,20 +612,20 @@ fn skip_siblings(
     if order.flags < 0 {
         // The prefix tree: by affix id.
         let affix = order.affix_id.cast_unsigned();
-        skip_while(nodes, node, byte, |n| c_uint::from(n.wn_affix_id) < affix)
+        skip_while(nodes, node, byte, |n| c_uint::from(n.affix_id) < affix)
     } else if order.sugtree {
         // By flags, then region: the `.sug` tree's word number.
         let (flags, region) = (order.masked, order.region);
         skip_while(nodes, node, byte, |n| {
-            let f = c_int::from(n.wn_flags);
-            f < flags || (f == flags && (c_int::from(n.wn_region) & 0xffff) < region)
+            let f = c_int::from(n.flags);
+            f < flags || (f == flags && (c_int::from(n.region) & 0xffff) < region)
         })
     } else {
         // By flags, then affix id.
         let (flags, affix) = (order.masked, order.affix_id.cast_unsigned());
         skip_while(nodes, node, byte, |n| {
-            let f = c_int::from(n.wn_flags);
-            f < flags || (f == flags && c_uint::from(n.wn_affix_id) < affix)
+            let f = c_int::from(n.flags);
+            f < flags || (f == flags && c_uint::from(n.affix_id) < affix)
         })
     }
 }
@@ -643,12 +643,12 @@ fn skip_while(
     let mut last = None;
     while let Some(n) = node {
         let sibling = &nodes[n.index()];
-        let before = sibling.wn_byte < byte || (sibling.wn_byte == 0 && end_before(sibling));
+        let before = sibling.byte < byte || (sibling.byte == 0 && end_before(sibling));
         if !before {
             break;
         }
         last = node;
-        node = sibling.wn_sibling;
+        node = sibling.sibling;
     }
     (node, last)
 }
@@ -667,31 +667,31 @@ fn insert_before(
     // now reached only through it.
     let refs = match node {
         None => 1,
-        Some(old) => core::mem::replace(&mut spin.node_mut(old).wn_refs, 1),
+        Some(old) => core::mem::replace(&mut spin.node_mut(old).refs, 1),
     };
     let new = spin.node_mut(np);
-    new.wn_byte = byte;
-    new.wn_refs = refs;
-    new.wn_sibling = node;
+    new.byte = byte;
+    new.refs = refs;
+    new.sibling = node;
     set_link(spin, prev, np);
     np
 }
 
 /// A node the slab grows by, charged as the arena would have.
 fn fresh_node(spin: &mut SpellBuilder<'_>) -> NodeId {
-    spin.si_arena.charge(WORD_NODE_BYTES, true);
-    spin.si_nodes.push(WordNode::default());
-    NodeId::of_index(spin.si_nodes.len() - 1)
+    spin.arena.charge(WORD_NODE_BYTES, true);
+    spin.nodes.push(WordNode::default());
+    NodeId::of_index(spin.nodes.len() - 1)
 }
 
 /// Take a node from the free list, or a fresh one.
 fn get_wordnode(spin: &mut SpellBuilder<'_>) -> NodeId {
-    let Some(n) = spin.si_first_free else {
+    let Some(n) = spin.first_free else {
         return fresh_node(spin);
     };
-    spin.si_first_free = spin.node(n).wn_child;
+    spin.first_free = spin.node(n).child;
     *spin.node_mut(n) = WordNode::default();
-    spin.si_free_count -= 1;
+    spin.free_count -= 1;
     n
 }
 
@@ -701,13 +701,13 @@ fn get_wordnode(spin: &mut SpellBuilder<'_>) -> NodeId {
 /// Returns how many nodes were freed, for the compression report.
 fn deref_wordnode(spin: &mut SpellBuilder<'_>, node: NodeId) -> c_int {
     let mut cnt = 0;
-    spin.node_mut(node).wn_refs -= 1;
-    if spin.node(node).wn_refs == 0 {
+    spin.node_mut(node).refs -= 1;
+    if spin.node(node).refs == 0 {
         let mut np = Some(node);
         while let Some(p) = np {
             let (child, sibling) = {
                 let n = spin.node(p);
-                (n.wn_child, n.wn_sibling)
+                (n.child, n.sibling)
             };
             if let Some(child) = child {
                 cnt += deref_wordnode(spin, child);
@@ -724,9 +724,9 @@ fn deref_wordnode(spin: &mut SpellBuilder<'_>, node: NodeId) -> c_int {
 /// Put one node on the free list, chained through its child link. Its
 /// other fields stay as they were, as upstream left them.
 fn free_wordnode(spin: &mut SpellBuilder<'_>, n: NodeId) {
-    spin.node_mut(n).wn_child = spin.si_first_free;
-    spin.si_first_free = Some(n);
-    spin.si_free_count += 1;
+    spin.node_mut(n).child = spin.first_free;
+    spin.first_free = Some(n);
+    spin.free_count += 1;
 }
 
 /// Compress a whole tree and report how much it shrank. A tree that is not
@@ -734,13 +734,13 @@ fn free_wordnode(spin: &mut SpellBuilder<'_>, n: NodeId) {
 pub(super) fn wordtree_compress(spin: &mut SpellBuilder<'_>, root: Option<NodeId>, name: &str) {
     // The root's own chain is what holds the tree; an empty one has
     // nothing to share.
-    let Some(tree) = root.and_then(|root| spin.node(root).wn_sibling) else {
+    let Some(tree) = root.and_then(|root| spin.node(root).sibling) else {
         return;
     };
     // Compression frees nodes, and a freed id may come back as part of a
     // different run.
-    spin.si_end_hint.clear();
-    spin.si_path_hint = [None; MAXWLEN];
+    spin.end_hints.clear();
+    spin.path_hints = [None; MAXWLEN];
 
     let mut ht = DigestTable::default();
     let mut tot: c_int = 0;
@@ -774,7 +774,7 @@ fn remaining_percentage(compressed: c_int, total: c_int) -> core::ffi::c_long {
 /// nodes the sharing removed. `tot` accumulates the nodes seen.
 ///
 /// `ht` maps a digest to the first chain seen with it; the rest with the
-/// same digest hang off that one's [`WordNode::wn_link`].
+/// same digest hang off that one's [`WordNode::link`].
 fn node_compress(
     spin: &mut SpellBuilder<'_>,
     node: NodeId,
@@ -786,19 +786,19 @@ fn node_compress(
 
     let mut next = Some(node);
     while let Some(np) = next {
-        next = spin.node(np).wn_sibling;
+        next = spin.node(np).sibling;
         if spin.host.interrupted() {
             break;
         }
         len += 1;
-        let Some(child) = spin.node(np).wn_child else {
+        let Some(child) = spin.node(np).child else {
             continue;
         };
         // Depth first: the child's digest is only meaningful once
         // everything below it has been compressed.
         compressed += node_compress(spin, child, ht, tot);
 
-        let head = match ht.entry(digest_key(spin.node(child).wn_digest)) {
+        let head = match ht.entry(digest_key(spin.node(child).digest)) {
             Entry::Vacant(slot) => {
                 slot.insert(child);
                 continue;
@@ -811,17 +811,17 @@ fn node_compress(
         let mut tp = Some(head);
         while let Some(t) = tp {
             if node_equal(spin, child, t) {
-                spin.node_mut(t).wn_refs += 1;
+                spin.node_mut(t).refs += 1;
                 compressed += deref_wordnode(spin, child);
-                spin.node_mut(np).wn_child = Some(t);
+                spin.node_mut(np).child = Some(t);
                 break;
             }
-            tp = spin.node(t).wn_link;
+            tp = spin.node(t).link;
         }
         if tp.is_none() {
             // No match; join the chain for the next comer.
-            spin.node_mut(child).wn_link = spin.node(head).wn_link;
-            spin.node_mut(head).wn_link = Some(child);
+            spin.node_mut(child).link = spin.node(head).link;
+            spin.node_mut(head).link = Some(child);
         }
     }
     *tot += len + 1;
@@ -831,7 +831,7 @@ fn node_compress(
     compressed
 }
 
-/// Digest `node`'s whole sibling chain into [`WordNode::wn_digest`]: the
+/// Digest `node`'s whole sibling chain into [`WordNode::digest`]: the
 /// chain's length, then a rolling hash over every sibling's byte and either
 /// its child's id or, at a word end, its flags.
 ///
@@ -844,24 +844,22 @@ fn write_digest(spin: &mut SpellBuilder<'_>, node: NodeId, len: c_int) {
     let mut next = Some(node);
     while let Some(np) = next {
         let n = spin.node(np);
-        let v: c_uint = if n.wn_byte == 0 {
-            (c_int::from(n.wn_flags)
-                + (c_int::from(n.wn_region) << 8)
-                + (c_int::from(n.wn_affix_id) << 16))
+        let v: c_uint = if n.byte == 0 {
+            (c_int::from(n.flags) + (c_int::from(n.region) << 8) + (c_int::from(n.affix_id) << 16))
                 .cast_unsigned()
         } else {
-            let child = n.wn_child.map_or(0, NodeId::raw);
-            c_uint::from(n.wn_byte).wrapping_add(child.wrapping_shl(8))
+            let child = n.child.map_or(0, NodeId::raw);
+            c_uint::from(n.byte).wrapping_add(child.wrapping_shl(8))
         };
         nr = nr.wrapping_mul(101).wrapping_add(v);
-        next = n.wn_sibling;
+        next = n.sibling;
     }
 
     let mut digest = [low_byte(len), 0, 0, 0, 0];
     for (i, shift) in [0, 8, 16, 24].into_iter().enumerate() {
         digest[i + 1] = ((nr >> shift & 0xff) as u8).max(1);
     }
-    spin.node_mut(node).wn_digest = digest;
+    spin.node_mut(node).digest = digest;
 }
 
 /// The splitmix64 generator's finaliser.
@@ -923,19 +921,19 @@ fn node_equal(spin: &SpellBuilder<'_>, n1: NodeId, n2: NodeId) -> bool {
     let mut p2 = Some(n2);
     while let (Some(a), Some(b)) = (p1, p2) {
         let (a, b) = (spin.node(a), spin.node(b));
-        if a.wn_byte != b.wn_byte {
+        if a.byte != b.byte {
             break;
         }
-        let differs = if a.wn_byte == 0 {
-            a.wn_flags != b.wn_flags || a.wn_region != b.wn_region || a.wn_affix_id != b.wn_affix_id
+        let differs = if a.byte == 0 {
+            a.flags != b.flags || a.region != b.region || a.affix_id != b.affix_id
         } else {
-            a.wn_child != b.wn_child
+            a.child != b.child
         };
         if differs {
             break;
         }
-        p1 = a.wn_sibling;
-        p2 = b.wn_sibling;
+        p1 = a.sibling;
+        p2 = b.sibling;
     }
     p1.is_none() && p2.is_none()
 }
@@ -988,25 +986,25 @@ mod tests {
         let mut next = node;
         while let Some(n) = next {
             let node = spin.node(n);
-            if node.wn_byte == 0 {
+            if node.byte == 0 {
                 out.push(format!(
                     "{}/{}",
                     String::from_utf8_lossy(prefix),
-                    node.wn_affix_id
+                    node.affix_id
                 ));
             } else {
-                prefix.push(node.wn_byte);
-                words(spin, node.wn_child, prefix, out);
+                prefix.push(node.byte);
+                words(spin, node.child, prefix, out);
                 prefix.pop();
             }
-            next = node.wn_sibling;
+            next = node.sibling;
         }
     }
 
     fn tree_of(spin: &SpellBuilder<'_>) -> Vec<String> {
-        let root = spin.si_foldroot.expect("allocated");
+        let root = spin.fold_root.expect("allocated");
         let mut out = Vec::new();
-        words(spin, spin.node(root).wn_sibling, &mut Vec::new(), &mut out);
+        words(spin, spin.node(root).sibling, &mut Vec::new(), &mut out);
         out
     }
 
@@ -1029,7 +1027,7 @@ mod tests {
     #[test]
     fn words_are_filed_in_byte_order() {
         let mut spin = spin();
-        let root = spin.si_foldroot.unwrap();
+        let root = spin.fold_root.unwrap();
         for w in [&b"cab"[..], b"ab", b"abc", b"b"] {
             tree_add_word(&mut spin, w, root, 0, 1, 0);
         }
@@ -1037,9 +1035,9 @@ mod tests {
         // One node per byte and word end, plus the three roots: "cab" takes four,
         // "ab" three, "abc" and "b" two each. Slot 0 is the placeholder,
         // which the arena never paid for.
-        let nodes = spin.si_nodes.len() - 1;
+        let nodes = spin.nodes.len() - 1;
         assert_eq!(nodes, 3 + 4 + 3 + 2 + 2);
-        assert_eq!(spin.si_arena.used, nodes * WORD_NODE_BYTES);
+        assert_eq!(spin.arena.used, nodes * WORD_NODE_BYTES);
     }
 
     /// Compression shares equal tails; adding below a shared node copies
@@ -1048,23 +1046,23 @@ mod tests {
     #[test]
     fn a_shared_tail_is_copied_before_it_changes() {
         let mut spin = spin();
-        let root = spin.si_foldroot.unwrap();
+        let root = spin.fold_root.unwrap();
         tree_add_word(&mut spin, b"xa", root, 0, 1, 0);
         tree_add_word(&mut spin, b"ya", root, 0, 1, 0);
-        let before = spin.si_nodes.len();
+        let before = spin.nodes.len();
         wordtree_compress(&mut spin, Some(root), "t");
         // "a" + end under "y" went to the free list.
-        assert_eq!(spin.si_free_count, 2);
-        let x = spin.node(root).wn_sibling.unwrap();
-        let y = spin.node(x).wn_sibling.unwrap();
-        assert_eq!(spin.node(x).wn_child, spin.node(y).wn_child);
-        assert_eq!(spin.node(spin.node(x).wn_child.unwrap()).wn_refs, 2);
+        assert_eq!(spin.free_count, 2);
+        let x = spin.node(root).sibling.unwrap();
+        let y = spin.node(x).sibling.unwrap();
+        assert_eq!(spin.node(x).child, spin.node(y).child);
+        assert_eq!(spin.node(spin.node(x).child.unwrap()).refs, 2);
 
         tree_add_word(&mut spin, b"yab", root, 0, 1, 0);
         assert_eq!(tree_of(&spin), ["xa/0", "ya/0", "yab/0"]);
         // The two copies came off the free list; "b" and its end are new.
-        assert_eq!(spin.si_free_count, 0);
-        assert_eq!(spin.si_nodes.len(), before + 2);
+        assert_eq!(spin.free_count, 0);
+        assert_eq!(spin.nodes.len(), before + 2);
     }
 
     /// The `.sug` tree's word ends, filed in any order, end up sorted by
@@ -1073,8 +1071,8 @@ mod tests {
     #[test]
     fn word_ends_are_sorted_however_they_arrive() {
         let mut spin = spin();
-        spin.si_sugtree = 1;
-        let root = spin.si_foldroot.unwrap();
+        spin.sug_tree = 1;
+        let root = spin.fold_root.unwrap();
         let order = [5, 6, 7, 1, 8, 2, 9, 3, 10, 4, 11, 12];
         for (i, &nr) in order.iter().enumerate() {
             tree_add_word(&mut spin, b"ab", root, 0, nr, 0);
@@ -1083,13 +1081,13 @@ mod tests {
                 tree_add_word(&mut spin, b"x", root, 0, nr, 0);
             }
         }
-        let a = spin.node(root).wn_sibling.unwrap();
-        let b = spin.node(a).wn_child.unwrap();
+        let a = spin.node(root).sibling.unwrap();
+        let b = spin.node(a).child.unwrap();
         let mut run = Vec::new();
-        let mut next = spin.node(b).wn_child;
+        let mut next = spin.node(b).child;
         while let Some(n) = next {
-            run.push(spin.node(n).wn_region);
-            next = spin.node(n).wn_sibling;
+            run.push(spin.node(n).region);
+            next = spin.node(n).sibling;
         }
         assert_eq!(run, (1..=12).collect::<Vec<i16>>());
     }
@@ -1097,21 +1095,21 @@ mod tests {
     #[test]
     fn a_digest_has_no_zero_hash_byte() {
         let mut spin = spin();
-        let root = spin.si_foldroot.unwrap();
+        let root = spin.fold_root.unwrap();
         tree_add_word(&mut spin, b"x", root, 0, 1, 0);
-        let x = spin.node(root).wn_sibling.unwrap();
+        let x = spin.node(root).sibling.unwrap();
         write_digest(&mut spin, x, 1);
-        let d = spin.node(x).wn_digest;
+        let d = spin.node(x).digest;
         assert_eq!(d[0], 1);
         assert!(d[1..].iter().all(|&b| b != 0));
     }
 
     #[test]
     fn a_word_with_a_control_character_or_trailing_slash_is_refused() {
-        assert!(valid_spell_word(b"word"));
-        assert!(!valid_spell_word(b"wo\x01rd"));
-        assert!(!valid_spell_word(b"word/"));
-        assert!(valid_spell_word(b"wo/rd"));
-        assert!(!valid_spell_word(b"\xff"));
+        assert!(is_valid_word(b"word"));
+        assert!(!is_valid_word(b"wo\x01rd"));
+        assert!(!is_valid_word(b"word/"));
+        assert!(is_valid_word(b"wo/rd"));
+        assert!(!is_valid_word(b"\xff"));
     }
 }

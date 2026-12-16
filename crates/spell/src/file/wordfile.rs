@@ -74,7 +74,7 @@ pub(super) fn spell_read_wordfile(
 
         // A word, with optional flags after a "/".
         let mut flags = WordFlags::NONE;
-        let mut regionmask = spin.si_region;
+        let mut regionmask = spin.region;
         if let Some(slash) = find_char(line, Codepoint::byte(b'/')) {
             let flag_text = &line[slash + 1..];
             line = &line[..slash];
@@ -91,7 +91,7 @@ pub(super) fn spell_read_wordfile(
                         }
                         flags |= WordFlags::REGION;
                         let n = c_int::from(d - b'0');
-                        if n == 0 || n > spin.si_region_count {
+                        if n == 0 || n > spin.region_count {
                             let (fname, p) = (msg_path(fname), msg_bytes(&flag_text[i..]));
                             say_warning!(
                                 spin.host,
@@ -115,7 +115,7 @@ pub(super) fn spell_read_wordfile(
             }
         }
 
-        if spin.si_ascii != 0 && any_non_ascii(line) {
+        if spin.ascii && any_non_ascii(line) {
             non_ascii += 1;
         } else if store_word(&mut *spin, line, flags, regionmask, b"", false).is_err() {
             retval = Err(Failed);
@@ -125,7 +125,7 @@ pub(super) fn spell_read_wordfile(
         }
     }
 
-    if spin.si_ascii != 0 && non_ascii > 0 {
+    if spin.ascii && non_ascii > 0 {
         spin.host.note(&format!(
             "Ignored {non_ascii} words with non-ASCII characters"
         ));
@@ -167,7 +167,7 @@ fn read_wordfile_header(
                 lnum
             );
         } else {
-            if spin.si_ascii == 0 && spin.decode_from(enc).is_err() {
+            if !spin.ascii && spin.decode_from(enc).is_err() {
                 let (fname, from) = (msg_path(fname), msg_bytes(enc));
                 say_warning!(
                     spin.host,
@@ -176,7 +176,7 @@ fn read_wordfile_header(
             }
         }
     } else if let Some(regions) = line.strip_prefix(b"regions=") {
-        if spin.si_region_count > 1 {
+        if spin.region_count > 1 {
             let (fname, line) = (msg_path(fname), msg_bytes(line));
             say_warning!(
                 spin.host,
@@ -191,10 +191,10 @@ fn read_wordfile_header(
                 lnum
             );
         } else {
-            spin.si_region_count = len_as_int(regions.len()) / 2;
-            spin.si_region_name[..regions.len()].copy_from_slice(regions);
-            spin.si_region_name[regions.len()] = 0;
-            spin.si_region = (1 << spin.si_region_count) - 1;
+            spin.region_count = len_as_int(regions.len()) / 2;
+            spin.region_names[..regions.len()].copy_from_slice(regions);
+            spin.region_names[regions.len()] = 0;
+            spin.region = (1 << spin.region_count) - 1;
         }
     } else {
         let whole = whole();

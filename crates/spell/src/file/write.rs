@@ -158,7 +158,7 @@ pub(super) fn write_vim_spell(spin: &mut SpellBuilder<'_>, fname: &Path) -> Resu
 
 /// `SN_INFO`: the free-form text `:spellinfo` shows.
 fn put_info(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
-    let Some(text) = &spin.si_info else {
+    let Some(text) = &spin.info else {
         return;
     };
     w.section(SN_INFO.cast_signed(), 0, text.len());
@@ -168,14 +168,14 @@ fn put_info(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
 /// `SN_REGION`: the two-letter region names. Returns the mask of all
 /// regions, which the tree writer uses to spot words that are in every one.
 fn put_region(w: &mut SplWriter, spin: &SpellBuilder<'_>) -> c_int {
-    if spin.si_region_count <= 1 {
+    if spin.region_count <= 1 {
         return 0;
     }
-    // `si_region_name` holds `si_region_count` two-byte names.
-    let len = spin.si_region_count.cast_unsigned() as usize * 2;
+    // `region_names` holds `region_count` two-byte names.
+    let len = spin.region_count.cast_unsigned() as usize * 2;
     w.section(SN_REGION.cast_signed(), SNF_REQUIRED, len);
-    w.bytes(&spin.si_region_name[..len]);
-    (1 << spin.si_region_count) - 1
+    w.bytes(&spin.region_names[..len]);
+    (1 << spin.region_count) - 1
 }
 
 /// `SN_CHARFLAGS`: which of the bytes 128..255 are word characters and
@@ -184,7 +184,7 @@ fn put_region(w: &mut SplWriter, spin: &SpellBuilder<'_>) -> c_int {
 /// Only meaningful for a non-ASCII base dictionary; an `.add` file inherits
 /// the table from the file it extends.
 fn put_charflags(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
-    if spin.si_ascii != 0 || spin.si_add != 0 {
+    if spin.ascii || spin.addition {
         return;
     }
     let mut folchars: Vec<u8> = Vec::with_capacity(512);
@@ -220,7 +220,7 @@ fn put_charflags(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
 /// `SN_MIDWORD`: characters that may appear inside a word without ending
 /// it, such as an apostrophe.
 fn put_midword(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
-    let Some(text) = &spin.si_midword else {
+    let Some(text) = &spin.midword else {
         return;
     };
     w.section(SN_MIDWORD.cast_signed(), SNF_REQUIRED, text.len());
@@ -231,12 +231,12 @@ fn put_midword(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
 /// prefix id. Measured with a null file first, since the length has to
 /// precede the payload.
 fn put_prefcond(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
-    if spin.si_prefcond.is_empty() {
+    if spin.prefix_conditions.is_empty() {
         return;
     }
-    let len = write_spell_prefcond(None, &spin.si_prefcond);
+    let len = write_spell_prefcond(None, &spin.prefix_conditions);
     w.section(SN_PREFCOND.cast_signed(), SNF_REQUIRED, len);
-    write_spell_prefcond(Some(w), &spin.si_prefcond);
+    write_spell_prefcond(Some(w), &spin.prefix_conditions);
 }
 
 /// `SN_REP`, `SN_SAL` and `SN_REPSAL`: the three from/to tables.
@@ -246,13 +246,13 @@ fn put_prefcond(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
 /// folding applies its rules in sequence. `SAL` is skipped entirely when
 /// the language uses a `SOFOFROM`/`SOFOTO` pair instead.
 fn put_rep_and_sal(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
-    let sofo = spin.si_sofofr.is_some() && spin.si_sofoto.is_some();
+    let sofo = spin.sofo_from.is_some() && spin.sofo_to.is_some();
     for round in 1..=3 {
         let (table, sect_id) = match round {
-            1 => (&mut spin.si_rep, SN_REP),
+            1 => (&mut spin.rep, SN_REP),
             2 if sofo => continue,
-            2 => (&mut spin.si_sal, SN_SAL),
-            _ => (&mut spin.si_repsal, SN_REPSAL),
+            2 => (&mut spin.sal, SN_SAL),
+            _ => (&mut spin.repsal, SN_REPSAL),
         };
         if table.is_empty() {
             continue;
@@ -278,13 +278,13 @@ fn put_rep_and_sal(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
 
         if round == 2 {
             let mut flags = 0;
-            if spin.si_followup != 0 {
+            if spin.followup {
                 flags |= SAL_F0LLOWUP.cast_signed();
             }
-            if spin.si_collapse != 0 {
+            if spin.collapse {
                 flags |= SAL_COLLAPSE.cast_signed();
             }
-            if spin.si_rem_accents != 0 {
+            if spin.remove_accents {
                 flags |= SAL_REM_ACCENTS.cast_signed();
             }
             w.byte(flags);
@@ -292,9 +292,9 @@ fn put_rep_and_sal(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
         w.u16(count);
 
         let table = match round {
-            1 => &spin.si_rep,
-            2 => &spin.si_sal,
-            _ => &spin.si_repsal,
+            1 => &spin.rep,
+            2 => &spin.sal,
+            _ => &spin.repsal,
         };
         let halves: Vec<u8> = table
             .iter()
@@ -310,7 +310,7 @@ fn put_rep_and_sal(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
 
 /// `SN_SOFO`: the simple character-mapping alternative to `SAL`.
 fn put_sofo(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
-    let (Some(from), Some(to)) = (&spin.si_sofofr, &spin.si_sofoto) else {
+    let (Some(from), Some(to)) = (&spin.sofo_from, &spin.sofo_to) else {
         return;
     };
     // Two length-prefixed strings.
@@ -324,7 +324,7 @@ fn put_sofo(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
 /// `SN_WORDS`: the `COMMON` word list, which makes suggestions of everyday
 /// words score better. Counted on the first pass, written on the second.
 fn put_words(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
-    if spin.si_commonwords.len() == 0 {
+    if spin.common_words.len() == 0 {
         return;
     }
     w.byte(SN_WORDS.cast_signed());
@@ -332,7 +332,7 @@ fn put_words(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     // Keys go out with their terminator, so the reader can split them
     // apart again.
     let mut payload: Vec<u8> = Vec::new();
-    for word in spin.si_commonwords.iter() {
+    for word in spin.common_words.iter() {
         payload.extend_from_slice(word);
         payload.push(0);
     }
@@ -343,35 +343,35 @@ fn put_words(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
 /// `SN_MAP`: groups of characters that count as near-equivalent when
 /// scoring a suggestion.
 fn put_map(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
-    if spin.si_map.is_empty() {
+    if spin.map.is_empty() {
         return;
     }
-    w.section(SN_MAP.cast_signed(), 0, spin.si_map.len());
-    w.bytes(&spin.si_map);
+    w.section(SN_MAP.cast_signed(), 0, spin.map.len());
+    w.bytes(&spin.map);
 }
 
 /// `SN_SUGFILE`: a timestamp stamped into both this file and the `.sug`
 /// beside it, so a stale `.sug` can be spotted and ignored.
 fn put_sugfile(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
-    let wanted = !spin.si_sal.is_empty() || (spin.si_sofofr.is_some() && spin.si_sofoto.is_some());
-    if spin.si_nosugfile != 0 || !wanted {
+    let wanted = !spin.sal.is_empty() || (spin.sofo_from.is_some() && spin.sofo_to.is_some());
+    if spin.no_sug_file || !wanted {
         return;
     }
     w.section(SN_SUGFILE.cast_signed(), 0, 8);
     // `time(NULL)`: whole seconds since the epoch.
-    spin.si_sugtime = std::time::SystemTime::now()
+    spin.sug_time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| {
             i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
         });
-    w.bytes(&spin.si_sugtime.to_be_bytes());
+    w.bytes(&spin.sug_time.to_be_bytes());
 }
 
 /// The sections that are pure on/off flags, carrying no payload.
 fn put_flag_sections(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     for (set, id) in [
-        (spin.si_nosplitsugs != 0, SN_NOSPLITSUGS),
-        (spin.si_nocompoundsugs != 0, SN_NOCOMPOUNDSUGS),
+        (spin.no_split_suggestions, SN_NOSPLITSUGS),
+        (spin.no_compound_suggestions, SN_NOCOMPOUNDSUGS),
     ] {
         if set {
             w.section(id.cast_signed(), 0, 0);
@@ -382,10 +382,10 @@ fn put_flag_sections(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
 /// `SN_COMPOUND`: the compounding limits, the `CHECKCOMPOUNDPATTERN` pairs
 /// and the flags that say which words may join.
 fn put_compound(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
-    let Some(compflags) = &spin.si_compflags else {
+    let Some(compflags) = &spin.compound_flags else {
         return;
     };
-    let patterns = &spin.si_comppat;
+    let patterns = &spin.compound_patterns;
 
     let mut len = compflags.len();
     for pat in patterns {
@@ -394,11 +394,11 @@ fn put_compound(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     // Five limit bytes, a spare, and the two-byte pattern count.
     w.section(SN_COMPOUND.cast_signed(), 0, len + 7);
 
-    w.byte(spin.si_compmax);
-    w.byte(spin.si_compminlen);
-    w.byte(spin.si_compsylmax);
+    w.byte(spin.compound_max);
+    w.byte(spin.compound_min_len);
+    w.byte(spin.compound_syllable_max);
     w.byte(0);
-    w.byte(spin.si_compoptions);
+    w.byte(spin.compound_options);
     w.u16(patterns.len());
     for pat in patterns {
         debug_assert!(pat.len() < c_int::MAX as usize);
@@ -411,10 +411,10 @@ fn put_compound(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
 /// `SN_SYLLABLE`: the character groups that count as one syllable, for
 /// `COMPOUNDSYLMAX`. Emitted after `SN_NOBREAK`, which shares this test.
 fn put_syllable(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
-    if spin.si_nobreak != 0 {
+    if spin.no_break {
         w.section(SN_NOBREAK.cast_signed(), 0, 0);
     }
-    let Some(text) = &spin.si_syllable else {
+    let Some(text) = &spin.syllable else {
         return;
     };
     w.section(SN_SYLLABLE.cast_signed(), 0, text.len());
@@ -427,13 +427,13 @@ fn put_syllable(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
 /// also feeds the "estimated runtime memory use" figure `:mkspell` prints:
 /// one byte plus one `int` per node is what the reader will allocate.
 fn put_trees(w: &mut SplWriter, spin: &mut SpellBuilder<'_>, regionmask: c_int) {
-    spin.si_memtot = 0;
-    for (round, root) in [spin.si_foldroot, spin.si_keeproot, spin.si_prefroot]
+    spin.memory_used = 0;
+    for (round, root) in [spin.fold_root, spin.keep_root, spin.prefix_root]
         .into_iter()
         .enumerate()
     {
         // The root node itself is only a holder; the tree hangs off it.
-        let tree = root.and_then(|root| spin.node(root).wn_sibling);
+        let tree = root.and_then(|root| spin.node(root).sibling);
         let prefixtree = round == 2;
 
         clear_node(spin, tree);
@@ -441,7 +441,7 @@ fn put_trees(w: &mut SplWriter, spin: &mut SpellBuilder<'_>, regionmask: c_int) 
             (put_node(None, spin, tree, 0, regionmask, prefixtree)).cast_unsigned() as usize;
         w.u32(nodecount);
         debug_assert!(nodecount + nodecount * size_of::<c_int>() < c_int::MAX as usize);
-        spin.si_memtot += len_as_int(nodecount + nodecount * size_of::<c_int>());
+        spin.memory_used += len_as_int(nodecount + nodecount * size_of::<c_int>());
 
         put_node(Some(w), spin, tree, 0, regionmask, prefixtree);
     }
@@ -453,9 +453,9 @@ pub(super) fn clear_node(spin: &mut SpellBuilder<'_>, node: Option<NodeId>) {
     let mut next = node;
     while let Some(np) = next {
         let n = spin.node_mut(np);
-        n.wn_index = 0;
-        n.wn_link = None;
-        let (byte, child, sibling) = (n.wn_byte, n.wn_child, n.wn_sibling);
+        n.index = 0;
+        n.link = None;
+        let (byte, child, sibling) = (n.byte, n.child, n.sibling);
         if byte != 0 {
             clear_node(spin, child);
         }
@@ -471,7 +471,7 @@ pub(super) fn clear_node(spin: &mut SpellBuilder<'_>, node: Option<NodeId>) {
 ///
 /// A shared sub-tree is written once, under whichever parent reaches it
 /// first; the others emit a [`BY_INDEX`] reference to it.
-/// [`wn_link`](WordNode::wn_link) records that first parent, so the
+/// [`link`](WordNode::link) records that first parent, so the
 /// second pass makes the same choice as the first. `node` must head a
 /// chain [`clear_node`] has just been run over.
 pub(super) fn put_node(
@@ -485,13 +485,13 @@ pub(super) fn put_node(
     let Some(head) = node else {
         return 0;
     };
-    spin.node_mut(head).wn_index = idx;
+    spin.node_mut(head).index = idx;
 
     let mut siblingcount = 0;
     let mut next = node;
     while let Some(np) = next {
         siblingcount += 1;
-        next = spin.node(np).wn_sibling;
+        next = spin.node(np).sibling;
     }
     if let Some(w) = w.as_deref_mut() {
         w.byte(siblingcount);
@@ -500,28 +500,26 @@ pub(super) fn put_node(
     let mut next = node;
     while let Some(np) = next {
         let n = spin.node(np);
-        next = n.wn_sibling;
-        if n.wn_byte == 0 {
+        next = n.sibling;
+        if n.byte == 0 {
             if let Some(w) = w.as_deref_mut() {
                 put_word_end(w, n, regionmask, prefixtree);
             }
             continue;
         }
-        let byte = n.wn_byte;
-        let child = n
-            .wn_child
-            .expect("a node that is not a word end has a child");
+        let byte = n.byte;
+        let child = n.child.expect("a node that is not a word end has a child");
         let c = spin.node(child);
-        if c.wn_index != 0 && c.wn_link != Some(head) {
+        if c.index != 0 && c.link != Some(head) {
             // Already written under a different parent.
             if let Some(w) = w.as_deref_mut() {
                 w.byte(BY_INDEX.cast_signed());
-                let at = c.wn_index.cast_unsigned();
+                let at = c.index.cast_unsigned();
                 w.bytes(&at.to_be_bytes()[1..]);
             }
-        } else if c.wn_link.is_none() {
+        } else if c.link.is_none() {
             // Claim it: this chain will write it out below.
-            spin.node_mut(child).wn_link = Some(head);
+            spin.node_mut(child).link = Some(head);
         }
         if let Some(w) = w.as_deref_mut() {
             w.byte(c_int::from(byte));
@@ -540,10 +538,10 @@ pub(super) fn put_node(
     let mut next = node;
     while let Some(np) = next {
         let n = spin.node(np);
-        next = n.wn_sibling;
-        if n.wn_byte != 0
-            && let Some(child) = n.wn_child
-            && spin.node(child).wn_link == Some(head)
+        next = n.sibling;
+        if n.byte != 0
+            && let Some(child) = n.child
+            && spin.node(child).link == Some(head)
         {
             let sink = w.as_deref_mut();
             newindex = put_node(sink, spin, Some(child), newindex, regionmask, prefixtree);
@@ -558,31 +556,31 @@ fn put_word_end(w: &mut SplWriter, np: &WordNode, regionmask: c_int, prefixtree:
     if prefixtree {
         // Prefix ids carry their own flag set; the common case has
         // none of the interesting bits and needs no flags byte.
-        if np.wn_flags == low16(PFX_FLAGS) {
+        if np.flags == low16(PFX_FLAGS) {
             w.byte(BY_NOFLAGS.cast_signed());
         } else {
             w.byte(BY_FLAGS.cast_signed());
-            w.byte(c_int::from(np.wn_flags));
+            w.byte(c_int::from(np.flags));
         }
-        w.byte(c_int::from(np.wn_affix_id));
-        w.bytes(&np.wn_region.to_be_bytes());
+        w.byte(c_int::from(np.affix_id));
+        w.bytes(&np.region.to_be_bytes());
         return;
     }
 
     // Region and affix bytes only follow when the word is not in every
     // region, or does take an affix.
-    let mut flags = WordFlags::from_bits(c_int::from(np.wn_flags));
-    if regionmask != 0 && c_int::from(np.wn_region) != regionmask {
+    let mut flags = WordFlags::from_bits(c_int::from(np.flags));
+    if regionmask != 0 && c_int::from(np.region) != regionmask {
         flags |= WordFlags::REGION;
     }
-    if np.wn_affix_id != 0 {
+    if np.affix_id != 0 {
         flags |= WordFlags::AFX;
     }
     if flags.is_empty() {
         w.byte(BY_NOFLAGS.cast_signed());
         return;
     }
-    if np.wn_flags >= 0x100 {
+    if np.flags >= 0x100 {
         w.byte(BY_FLAGS2.cast_signed());
         w.byte(flags.bits());
         w.byte((flags.bits().cast_unsigned() >> 8).cast_signed());
@@ -591,10 +589,10 @@ fn put_word_end(w: &mut SplWriter, np: &WordNode, regionmask: c_int, prefixtree:
         w.byte(flags.bits());
     }
     if flags.has(WordFlags::REGION) {
-        w.byte(c_int::from(np.wn_region));
+        w.byte(c_int::from(np.region));
     }
     if flags.has(WordFlags::AFX) {
-        w.byte(c_int::from(np.wn_affix_id));
+        w.byte(c_int::from(np.affix_id));
     }
 }
 

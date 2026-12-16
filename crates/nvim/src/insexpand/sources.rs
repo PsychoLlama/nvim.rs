@@ -117,7 +117,7 @@ fn complete_from_dictionaries(
                 // pattern, we don't use it as a RE.
                 let pat = pat.to_bytes();
                 let word = pat.strip_prefix(b"\\<").unwrap_or(pat);
-                spell_dump_compl(Some(word), c_int::from(regmatch.rm_ic), Some(dir), 0);
+                complete_spelling(word, regmatch.rm_ic, dir);
             }
             Some(files) if !files.is_empty() => {
                 ins_compl_files(&files, thesaurus, flags, regmatch, dir);

@@ -5,7 +5,7 @@
 /// For every sound-folded word, the numbers of the words that sound like
 /// it: a list of encoded differences, which holds no NUL.
 #[derive(Debug, Default)]
-pub struct WordNumbers {
+pub(crate) struct WordNumbers {
     /// The lists, one after another.
     bytes: Vec<u8>,
     /// Where each list ends in `bytes`.
@@ -14,24 +14,19 @@ pub struct WordNumbers {
 
 impl WordNumbers {
     /// How many lists there are.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.ends.len()
     }
 
-    /// Whether there are no lists.
-    pub fn is_empty(&self) -> bool {
-        self.ends.is_empty()
-    }
-
     /// Make `list` the list of the next word.
-    pub fn push(&mut self, list: &[u8]) {
+    pub(crate) fn push(&mut self, list: &[u8]) {
         self.bytes.extend_from_slice(list);
         self.ends.push(self.bytes.len());
     }
 
     /// The list of word `nr`, counted from 0; empty when there is none, which
     /// is a damaged file.
-    pub fn list(&self, nr: usize) -> &[u8] {
+    pub(crate) fn list(&self, nr: usize) -> &[u8] {
         let Some(&end) = self.ends.get(nr) else {
             return &[];
         };

@@ -6,13 +6,12 @@
 //! sound-folded forms. They are listed in a
 //! [`Dictionaries`](super::Dictionaries), and shared by every window whose `'spelllang'` names them.
 //!
-//! Only three things happen to one here: it is allocated
-//! ([`slang_alloc`]), emptied so the file can be read again
-//! ([`slang_clear`]), or freed ([`slang_free`]). The reader in `spellfile`
-//! fills it in between.
+//! Two things happen to one here: it is made, empty ([`SpellLang::new`]), and
+//! emptied so that its file can be read again ([`SpellLang::clear`]). The
+//! reader in [`file`](crate::file) fills it in between.
 //!
 //! Two per-language tables that nothing else owns also live here: the
-//! `COMMON` word counts ([`count_common_word`]), used to prefer suggestions
+//! `COMMON` word counts ([`SpellLang::count_word`]), used to prefer suggestions
 //! that are ordinary words, and the syllable table
 //! ([`init_syl_tab`]/[`count_syllables`]) that `COMPOUNDSYLMAX` is measured
 //! against.
@@ -21,6 +20,7 @@
 
 use core::ffi::c_int;
 use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use super::{MAXWLEN, MAXWLEN_INT, MAXWORDCOUNT, SY_MAXLEN, SylItem, WordTree};
@@ -33,7 +33,7 @@ use crate::text::{c_cluster_len, char_at, find_char};
 /// is asked once per word checked while counting, where SipHash cost as
 /// much as the rest of the count.
 #[derive(Default, Debug)]
-pub struct WordHasher(u64);
+pub(crate) struct WordHasher(u64);
 
 impl core::hash::Hasher for WordHasher {
     fn write(&mut self, bytes: &[u8]) {
@@ -54,138 +54,139 @@ impl core::hash::Hasher for WordHasher {
 }
 
 /// `COMMON` word counts, by word.
-pub type WordCounts = HashMap<Box<[u8]>, u16, core::hash::BuildHasherDefault<WordHasher>>;
+pub(crate) type WordCounts = HashMap<Box<[u8]>, u16, core::hash::BuildHasherDefault<WordHasher>>;
 
 impl SpellLang {
     /// An empty language named `name` (which may be empty), read from
     /// `fname`. The caller fills it from the file and lists it with
     /// [`Dictionaries::insert`](super::Dictionaries::insert).
     pub fn new(name: &[u8], fname: &Path) -> Box<SpellLang> {
+        let file = fname.file_name().unwrap_or_default().as_bytes();
         Box::new(SpellLang {
-            sl_name: name.to_vec(),
-            sl_fname: fname.to_owned(),
-            sl_add: false,
-            sl_fold_tree: WordTree::default(),
-            sl_keep_tree: WordTree::default(),
-            sl_prefix_tree: WordTree::default(),
-            sl_info: None,
-            sl_regions: [0; 17],
-            sl_midword: Vec::new(),
-            sl_wordcount: WordCounts::default(),
-            sl_compmax: MAXWLEN_INT,
-            sl_compminlen: 0,
-            sl_compsylmax: MAXWLEN_INT,
-            sl_compoptions: 0,
-            sl_comppat: Vec::new(),
-            sl_compprog: None,
-            sl_comprules: None,
-            sl_compstartflags: Vec::new(),
-            sl_compallflags: Vec::new(),
-            sl_nobreak: false,
-            sl_syllable: None,
-            sl_syl_items: Vec::new(),
-            sl_prefixcnt: 0,
-            sl_prefprog: Vec::new(),
-            sl_rep: Vec::new(),
-            sl_rep_first: [0; 256],
-            sl_sal: Vec::new(),
-            sl_sofo_map: Vec::new(),
-            sl_sal_first: [0; 256],
-            sl_followup: false,
-            sl_collapse: false,
-            sl_rem_accents: false,
-            sl_sofo: false,
-            sl_repsal: Vec::new(),
-            sl_repsal_first: [0; 256],
-            sl_nosplitsugs: false,
-            sl_nocompoundsugs: false,
-            sl_sugtime: 0,
-            sl_sound_tree: WordTree::default(),
+            name: name.to_vec(),
+            path: fname.to_owned(),
+            addition: file.windows(5).any(|part| part == b".add."),
+            fold_tree: WordTree::default(),
+            keep_tree: WordTree::default(),
+            prefix_tree: WordTree::default(),
+            info: None,
+            regions: [0; 17],
+            midword: Vec::new(),
+            word_counts: WordCounts::default(),
+            compound_max: MAXWLEN_INT,
+            compound_min_len: 0,
+            compound_syllable_max: MAXWLEN_INT,
+            compound_options: 0,
+            compound_patterns: Vec::new(),
+            compound_regex: None,
+            compound_rules: None,
+            compound_start_flags: Vec::new(),
+            compound_flags: Vec::new(),
+            no_break: false,
+            syllable: None,
+            syllable_items: Vec::new(),
+            prefix_count: 0,
+            prefix_conditions: Vec::new(),
+            rep: Vec::new(),
+            rep_first: [0; 256],
+            sal: Vec::new(),
+            sofo_map: Vec::new(),
+            sal_first: [0; 256],
+            followup: false,
+            collapse: false,
+            remove_accents: false,
+            sofo: false,
+            repsal: Vec::new(),
+            repsal_first: [0; 256],
+            no_split_suggestions: false,
+            no_compound_suggestions: false,
+            sug_time: 0,
+            sound_tree: WordTree::default(),
             word_numbers: None,
-            sl_sugloaded: false,
-            sl_has_map: false,
-            sl_map_hash: HashMap::new(),
-            sl_map_array: [0; 256],
+            sug_loaded: false,
+            has_map: false,
+            map_wide: HashMap::new(),
+            map_narrow: [0; 256],
         })
     }
-}
 
-/// Empty a language so its file can be read again, leaving its name and
-/// file name intact.
-pub fn slang_clear(slang: &mut SpellLang) {
-    slang.sl_fold_tree = WordTree::default();
-    slang.sl_keep_tree = WordTree::default();
-    slang.sl_prefix_tree = WordTree::default();
+    /// Empty a language so its file can be read again, leaving its name and
+    /// file name intact.
+    pub fn clear(&mut self) {
+        self.fold_tree = WordTree::default();
+        self.keep_tree = WordTree::default();
+        self.prefix_tree = WordTree::default();
 
-    slang.sl_rep = Vec::new();
-    slang.sl_repsal = Vec::new();
+        self.rep = Vec::new();
+        self.repsal = Vec::new();
 
-    slang.sl_sal = Vec::new();
-    slang.sl_sofo_map = Vec::new();
+        self.sal = Vec::new();
+        self.sofo_map = Vec::new();
 
-    slang.sl_prefprog = Vec::new();
-    slang.sl_prefixcnt = 0;
-    slang.sl_info = None;
-    slang.sl_midword = Vec::new();
+        self.prefix_conditions = Vec::new();
+        self.prefix_count = 0;
+        self.info = None;
+        self.midword = Vec::new();
 
-    slang.sl_compprog = None;
-    slang.sl_comprules = None;
-    slang.sl_compstartflags = Vec::new();
-    slang.sl_compallflags = Vec::new();
+        self.compound_regex = None;
+        self.compound_rules = None;
+        self.compound_start_flags = Vec::new();
+        self.compound_flags = Vec::new();
 
-    slang.sl_syllable = None;
-    slang.sl_syl_items = Vec::new();
+        self.syllable = None;
+        self.syllable_items = Vec::new();
 
-    slang.sl_comppat = Vec::new();
+        self.compound_patterns = Vec::new();
 
-    slang.sl_wordcount = WordCounts::default();
-    slang.sl_map_hash = HashMap::new();
+        self.word_counts = WordCounts::default();
+        self.map_wide = HashMap::new();
 
-    slang_clear_sug(slang);
+        self.clear_sug();
 
-    slang.sl_compmax = MAXWLEN_INT;
-    slang.sl_compminlen = 0;
-    slang.sl_compsylmax = MAXWLEN_INT;
-    slang.sl_regions[0] = 0;
-}
-
-/// Drop what the `.sug` file contributed, so it can be read again.
-pub fn slang_clear_sug(slang: &mut SpellLang) {
-    slang.sl_sound_tree = WordTree::default();
-    slang.word_numbers = None;
-    slang.sl_sugloaded = false;
-    slang.sl_sugtime = 0;
-}
-
-/// Note that `word` is a `COMMON` word of `slang`, or bump its count if it is
-/// already known.
-///
-/// `count` is 1 to count one use and 10 to seed a word the `.spl` file
-/// declared common. The count saturates rather than wrapping. A word of
-/// [`MAXWLEN`] bytes or more is not counted.
-pub fn count_common_word(slang: &mut SpellLang, word: &[u8], count: u8) {
-    if word.len() >= MAXWLEN {
-        return;
+        self.compound_max = MAXWLEN_INT;
+        self.compound_min_len = 0;
+        self.compound_syllable_max = MAXWLEN_INT;
+        self.regions[0] = 0;
     }
-    let count = u16::from(count);
-    if let Some(total) = slang.sl_wordcount.get_mut(word) {
-        // The C adds and then checks for the wrap, which is a saturate
-        // spelled the long way round.
-        *total = total.checked_add(count).unwrap_or(MAXWORDCOUNT);
-    } else {
-        slang.sl_wordcount.insert(word.into(), count);
+
+    /// Drop what the `.sug` file contributed, so it can be read again.
+    pub(crate) fn clear_sug(&mut self) {
+        self.sound_tree = WordTree::default();
+        self.word_numbers = None;
+        self.sug_loaded = false;
+        self.sug_time = 0;
+    }
+
+    /// Note that `word` is a `COMMON` word of the language, or bump its count if it is
+    /// already known.
+    ///
+    /// `count` is 1 to count one use and 10 to seed a word the `.spl` file
+    /// declared common. The count saturates rather than wrapping. A word of
+    /// [`MAXWLEN`] bytes or more is not counted.
+    pub fn count_word(&mut self, word: &[u8], count: u8) {
+        if word.len() >= MAXWLEN {
+            return;
+        }
+        let count = u16::from(count);
+        if let Some(total) = self.word_counts.get_mut(word) {
+            // The C adds and then checks for the wrap, which is a saturate
+            // spelled the long way round.
+            *total = total.checked_add(count).unwrap_or(MAXWORDCOUNT);
+        } else {
+            self.word_counts.insert(word.into(), count);
+        }
     }
 }
 
 /// Split `SYLLABLE`'s value at its slashes: the part before the first
-/// becomes `sl_syllable`, the set of single syllable characters, and each
-/// part after it becomes an entry in `sl_syl_items`.
+/// becomes `syllable`, the set of single syllable characters, and each
+/// part after it becomes an entry in `syllable_items`.
 ///
 /// Refuses an entry longer than [`SY_MAXLEN`], having kept the syllable
 /// characters.
 pub(crate) fn init_syl_tab(slang: &mut SpellLang, value: &[u8]) -> Result<(), SyllableTooLong> {
     let mut parts = value.split(|&b| b == b'/');
-    slang.sl_syllable = Some(parts.next().unwrap_or_default().to_vec());
+    slang.syllable = Some(parts.next().unwrap_or_default().to_vec());
     let mut items: Vec<SylItem> = Vec::new();
     for item in parts {
         if item.is_empty() {
@@ -195,11 +196,9 @@ pub(crate) fn init_syl_tab(slang: &mut SpellLang, value: &[u8]) -> Result<(), Sy
         if item.len() >= SY_MAXLEN as usize {
             return Err(SyllableTooLong);
         }
-        items.push(SylItem {
-            sy_chars: item.into(),
-        });
+        items.push(SylItem { chars: item.into() });
     }
-    slang.sl_syl_items = items;
+    slang.syllable_items = items;
     Ok(())
 }
 
@@ -214,7 +213,7 @@ pub(crate) struct SyllableTooLong;
 /// last space. Zero means the language defines no syllables. `word` ends
 /// at its end or at a NUL.
 pub(super) fn count_syllables(slang: &SpellLang, word: &[u8]) -> c_int {
-    let Some(syllable) = &slang.sl_syllable else {
+    let Some(syllable) = &slang.syllable else {
         return 0;
     };
 
@@ -231,9 +230,9 @@ pub(super) fn count_syllables(slang: &SpellLang, word: &[u8]) -> c_int {
         // The longest matching syllable item wins.
         let rest = &word[p..];
         let mut len = 0;
-        for syl in &slang.sl_syl_items {
-            if syl.sy_chars.len() > len && rest.starts_with(&syl.sy_chars) {
-                len = syl.sy_chars.len();
+        for syl in &slang.syllable_items {
+            if syl.chars.len() > len && rest.starts_with(&syl.chars) {
+                len = syl.chars.len();
             }
         }
 

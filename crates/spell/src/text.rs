@@ -135,7 +135,7 @@ pub(crate) fn ncmp_eq(a: &[u8], b: &[u8], n: usize) -> bool {
 }
 
 /// `text` as a C string: up to its first NUL, copied only when it has none.
-pub fn c_text(text: &[u8]) -> Cow<'_, CStr> {
+pub(crate) fn c_text(text: &[u8]) -> Cow<'_, CStr> {
     match CStr::from_bytes_until_nul(text) {
         Ok(terminated) => Cow::Borrowed(terminated),
         Err(_) => Cow::Owned(

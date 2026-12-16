@@ -34,7 +34,7 @@ use crate::host::Host;
 use crate::pattern::compiled;
 use crate::text::until_nul;
 use crate::text::{Codepoint, c_cluster_len, char_at, char_len, encode_char, len_as_int};
-use crate::{CharTable, RepItem, SalFirst, SalItem, SpellLang, count_common_word};
+use crate::{CharTable, RepItem, SalFirst, SalItem, SpellLang};
 use i18n::tr;
 use regexp::Regex;
 
@@ -44,14 +44,14 @@ pub(super) fn read_region_section(
     slang: &mut SpellLang,
     len: c_int,
 ) -> SplResult<()> {
-    // `sl_regions` holds MAXREGIONS * 2 letters plus a terminator.
+    // `regions` holds MAXREGIONS * 2 letters plus a terminator.
     if len > MAXREGIONS.cast_signed() * 2 {
         return Err(SpellReadError::Format);
     }
     let len = len.cast_unsigned() as usize;
     let bytes = spl.read_nonnul_bytes(len)?;
-    slang.sl_regions[..len].copy_from_slice(&bytes[..len]);
-    slang.sl_regions[len] = 0;
+    slang.regions[..len].copy_from_slice(&bytes[..len]);
+    slang.regions[len] = 0;
     Ok(())
 }
 
@@ -106,8 +106,8 @@ pub(super) fn read_prefcond_section(
         progs.push(compiled(Regex::new(&pat), host));
     }
 
-    slang.sl_prefixcnt = len_as_int(cnt);
-    slang.sl_prefprog = progs;
+    slang.prefix_count = len_as_int(cnt);
+    slang.prefix_conditions = progs;
     Ok(())
 }
 
@@ -158,18 +158,18 @@ pub(super) fn read_rep_section(
 /// laid out end to end — which is why the parsing is one pass that cuts the
 /// blob into three.
 pub(super) fn read_sal_section(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
-    slang.sl_sofo = false;
+    slang.sofo = false;
 
     // A missing flags byte reads as -1, which sets all three.
     let flags = spl.getc().map_or(-1, c_int::from);
     if flags & SAL_F0LLOWUP.cast_signed() != 0 {
-        slang.sl_followup = true;
+        slang.followup = true;
     }
     if flags & SAL_COLLAPSE.cast_signed() != 0 {
-        slang.sl_collapse = true;
+        slang.collapse = true;
     }
     if flags & SAL_REM_ACCENTS.cast_signed() != 0 {
-        slang.sl_rem_accents = true;
+        slang.remove_accents = true;
     }
 
     let cnt = spl.get2c()?;
@@ -213,37 +213,37 @@ pub(super) fn read_sal_section(spl: &mut Spl, slang: &mut SpellLang) -> SplResul
         if rest.len() > 1 && rest[1..].contains(&0) {
             return Err(SpellReadError::Format);
         }
-        let mut sm_rules = rest.to_vec();
-        sm_rules.push(0);
+        let mut flags = rest.to_vec();
+        flags.push(0);
 
         let to = spl.read_cnt_string(1)?;
-        let sm_to_w = if to.is_empty() {
+        let replacement = if to.is_empty() {
             None
         } else {
             Some(bytes2wide(trim_nul(&to)))
         };
 
-        let sm_lead_w = bytes2wide(lead);
+        let lead = bytes2wide(lead);
         rules.push(SalItem {
-            sm_leadlen: sm_lead_w.len() - 1,
-            sm_lead_w,
-            sm_oneof_w: oneof.map(|set| bytes2wide(trim_nul(set))),
-            sm_rules: sm_rules.into_boxed_slice(),
-            sm_to_w,
+            lead_len: lead.len() - 1,
+            lead,
+            one_of: oneof.map(|set| bytes2wide(trim_nul(set))),
+            rules: flags.into_boxed_slice(),
+            to: replacement,
         });
     }
 
     if !rules.is_empty() {
         // A final empty rule, so the search always has one to stop on.
         rules.push(SalItem {
-            sm_lead_w: Box::new([0]),
-            sm_leadlen: 0,
-            sm_oneof_w: None,
-            sm_rules: Box::new([0]),
-            sm_to_w: None,
+            lead: Box::new([0]),
+            lead_len: 0,
+            one_of: None,
+            rules: Box::new([0]),
+            to: None,
         });
     }
-    slang.sl_sal = rules;
+    slang.sal = rules;
 
     set_sal_first(slang);
     Ok(())
@@ -271,14 +271,14 @@ pub(super) fn read_words_section(
             word.push(c);
         }
         done += len_as_int(word.len()) + 1;
-        count_common_word(slang, &word, 10);
+        slang.count_word(&word, 10);
     }
     Ok(())
 }
 
 /// `SN_SOFO`: a from/to character mapping used instead of `SAL` rules.
 pub(super) fn read_sofo_section(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
-    slang.sl_sofo = true;
+    slang.sofo = true;
 
     let from = spl.read_cnt_string(2)?;
     let to = spl.read_cnt_string(2)?;
@@ -331,13 +331,13 @@ pub(super) fn read_compound(
 
     todo -= 1;
     let mut c = spl.getc().map_or(-1, c_int::from);
-    slang.sl_compmax = if c < 2 { len_as_int(MAXWLEN) } else { c };
+    slang.compound_max = if c < 2 { len_as_int(MAXWLEN) } else { c };
     todo -= 1;
     c = spl.getc().map_or(-1, c_int::from);
-    slang.sl_compminlen = if c < 1 { 0 } else { c };
+    slang.compound_min_len = if c < 1 { 0 } else { c };
     todo -= 1;
     c = spl.getc().map_or(-1, c_int::from);
-    slang.sl_compsylmax = if c < 1 { len_as_int(MAXWLEN) } else { c };
+    slang.compound_syllable_max = if c < 1 { len_as_int(MAXWLEN) } else { c };
 
     // A zero here marks the newer layout, which adds the options byte
     // and the CHECKCOMPOUNDPATTERN list; anything else is a flag of
@@ -345,7 +345,7 @@ pub(super) fn read_compound(
     match spl.getc() {
         Some(0) => {
             todo -= 1;
-            slang.sl_compoptions = spl.getc().map_or(-1, c_int::from);
+            slang.compound_options = spl.getc().map_or(-1, c_int::from);
             todo -= 1;
 
             let cnt = spl.get2c()?;
@@ -356,7 +356,7 @@ pub(super) fn read_compound(
                 todo -= len_as_int(p.len()) + 1;
                 pats.push(trim_nul(&p).into());
             }
-            slang.sl_comppat = pats;
+            slang.compound_patterns = pats;
         }
         Some(b) => spl.unget(b),
         // The end of the file leaves the old layout in force, as an
@@ -434,12 +434,12 @@ pub(super) fn read_compound(
 
     pat.extend_from_slice(b"\\)$");
 
-    slang.sl_compallflags = all;
-    slang.sl_compstartflags = start;
-    slang.sl_comprules = rules;
+    slang.compound_flags = all;
+    slang.compound_start_flags = start;
+    slang.compound_rules = rules;
 
-    slang.sl_compprog = compiled(Regex::builder().strict(true).build(&pat), host);
-    match slang.sl_compprog {
+    slang.compound_regex = compiled(Regex::builder().strict(true).build(&pat), host);
+    match slang.compound_regex {
         Some(_) => Ok(()),
         None => Err(SpellReadError::Format),
     }
@@ -447,7 +447,7 @@ pub(super) fn read_compound(
 
 /// Turn a `SOFOFROM`/`SOFOTO` pair into the lookup the sound folder uses.
 ///
-/// Characters below 256 map directly through `sl_sal_first`. Above that,
+/// Characters below 256 map directly through `sal_first`. Above that,
 /// the low byte selects a list of from/to pairs, terminated by a zero.
 fn set_sofo(slang: &mut SpellLang, from: &[u8], to: &[u8]) -> SplResult<()> {
     let (from, to) = (bytes2wide(from), bytes2wide(to));
@@ -456,7 +456,7 @@ fn set_sofo(slang: &mut SpellLang, from: &[u8], to: &[u8]) -> SplResult<()> {
         return Err(SpellReadError::Format);
     }
 
-    // Characters below 256 map straight through `sl_sal_first`. Wider ones
+    // Characters below 256 map straight through `sal_first`. Wider ones
     // go in the list their low byte selects, as `from, to` pairs ending in
     // a zero.
     let mut sizes = [0usize; 256];
@@ -477,7 +477,7 @@ fn set_sofo(slang: &mut SpellLang, from: &[u8], to: &[u8]) -> SplResult<()> {
         .collect();
     let mut filled = [0usize; 256];
 
-    let first = &mut slang.sl_sal_first;
+    let first = &mut slang.sal_first;
     first.fill(0);
     for (&c, &to_c) in from.iter().zip(to.iter()).take(from.len() - 1) {
         if c >= 256 {
@@ -491,7 +491,7 @@ fn set_sofo(slang: &mut SpellLang, from: &[u8], to: &[u8]) -> SplResult<()> {
             first[c.cast_unsigned() as usize] = to_c as SalFirst;
         }
     }
-    slang.sl_sofo_map = map;
+    slang.sofo_map = map;
     Ok(())
 }
 
@@ -499,25 +499,24 @@ fn set_sofo(slang: &mut SpellLang, from: &[u8], to: &[u8]) -> SplResult<()> {
 /// gather the rules that share one so the search can stop at the first
 /// mismatch.
 fn set_sal_first(slang: &mut SpellLang) {
-    slang.sl_sal_first.fill(-1);
-    let rules = &mut slang.sl_sal;
-    let sfirst = &mut slang.sl_sal_first;
+    slang.sal_first.fill(-1);
+    let rules = &mut slang.sal;
+    let sfirst = &mut slang.sal_first;
 
     let mut i = 0;
     while i < rules.len() {
-        let c = (rules[i].sm_lead_w[0] & 0xff).cast_unsigned() as usize;
+        let c = (rules[i].lead[0] & 0xff).cast_unsigned() as usize;
         if sfirst[c] == -1 {
             sfirst[c] = SalFirst::try_from(i).expect("fewer rules than a SalFirst holds");
             // Skip the run that is already together.
-            while i + 1 < rules.len()
-                && (rules[i + 1].sm_lead_w[0] & 0xff).cast_unsigned() as usize == c
+            while i + 1 < rules.len() && (rules[i + 1].lead[0] & 0xff).cast_unsigned() as usize == c
             {
                 i += 1;
             }
             // Pull any later rule with the same low byte up to join it.
             let mut n = 1;
             while i + n < rules.len() {
-                if (rules[i + n].sm_lead_w[0] & 0xff).cast_unsigned() as usize == c {
+                if (rules[i + n].lead[0] & 0xff).cast_unsigned() as usize == c {
                     i += 1;
                     n -= 1;
                     rules[i..=i + n].rotate_right(1);
@@ -548,13 +547,13 @@ fn bytes2wide(bytes: &[u8]) -> Box<[c_int]> {
 /// group a character is in.
 pub(super) fn set_map_str(slang: &mut SpellLang, map: &[u8], host: &dyn Host) {
     if map.is_empty() {
-        slang.sl_has_map = false;
+        slang.has_map = false;
         return;
     }
-    slang.sl_has_map = true;
+    slang.has_map = true;
 
-    slang.sl_map_array.fill(0);
-    slang.sl_map_hash.clear();
+    slang.map_narrow.fill(0);
+    slang.map_wide.clear();
 
     // The first character of a group represents the whole group.
     let mut headc = Codepoint::NUL;
@@ -570,11 +569,11 @@ pub(super) fn set_map_str(slang: &mut SpellLang, map: &[u8], host: &dyn Host) {
             headc = c;
         }
         if let Some(byte) = c.as_byte() {
-            slang.sl_map_array[usize::from(byte)] = headc.get();
+            slang.map_narrow[usize::from(byte)] = headc.get();
             continue;
         }
 
-        match slang.sl_map_hash.entry(c.get()) {
+        match slang.map_wide.entry(c.get()) {
             Entry::Occupied(_) => {
                 host.error(&tr!("E783: Duplicate char in MAP entry"));
             }

@@ -12,7 +12,7 @@
 //! deletes and swaps of *sounds* are tried), and for every sound-folded
 //! word it reaches call [`add_sound_suggest`] to turn that back into real
 //! words. The passes share a per-language
-//! table of soundfolds already handled, `SugInfo::su_sounddone`, because
+//! table of soundfolds already handled, `Search::sounds_done`, because
 //! the same soundfold is reached many times over and the work below is far
 //! too slow to repeat.
 //!
@@ -43,12 +43,10 @@ use crate::suggest::score::{
 };
 use crate::suggest::walk::suggest_trie_walk;
 use crate::suggest::{
-    MAXWLEN, Method, SCORE_ICASE, SCORE_LIMITMAX, SCORE_MAXMAX, SCORE_REGION, SugInfo,
+    MAXWLEN, Method, SCORE_ICASE, SCORE_LIMITMAX, SCORE_MAXMAX, SCORE_REGION, Search,
 };
 use crate::text::{as_index, char_at, char_len, until_nul};
-use crate::{
-    CharTable, Dictionaries, LangId, LangP, SpellLang, WordFlags, WordHasher, spell_soundfold,
-};
+use crate::{CharTable, Dictionaries, LangEntry, LangId, SpellLang, WordFlags, WordHasher};
 use i18n::tr;
 
 /// The best score seen so far for each sound-folded word one language's
@@ -58,19 +56,19 @@ pub(crate) type SoundDone = HashMap<Box<[u8]>, i16, BuildHasherDefault<WordHashe
 /// Does a language have both a sound-folding table and a loaded `.sug`?
 /// Without both there is nothing to walk.
 fn has_sound_tree(slang: &SpellLang) -> bool {
-    slang.has_soundfold() && !slang.sl_sound_tree.is_empty()
+    slang.has_soundfold() && !slang.sound_tree.is_empty()
 }
 
 /// Find suggestions by comparing the bad word in sound-a-like form.
 ///
 /// Postponed prefixes are not supported here.
-pub(super) fn suggest_try_soundalike(su: &mut SugInfo, dicts: &Dictionaries, host: &dyn Host) {
-    for langp in su.su_context.langs.clone() {
+pub(super) fn suggest_try_soundalike(su: &mut Search, dicts: &Dictionaries, host: &dyn Host) {
+    for langp in su.context.langs.clone() {
         let Some(slang) = dicts.get(langp.slang).filter(|slang| has_sound_tree(slang)) else {
             continue;
         };
         let mut salword = EMPTY_SOUND;
-        spell_soundfold(slang, su.chars(dicts), &su.su_fbadword, true, &mut salword);
+        slang.soundfold(su.chars(dicts), &su.bad_word_folded, true, &mut salword);
         // The same walker as the edit-distance search, told to treat the
         // tree it walks as sounds rather than letters.
         suggest_trie_walk(su, langp, dicts, host, &mut salword, true);
@@ -116,11 +114,11 @@ pub(super) fn bytes2offset(bytes: &[u8], pos: &mut usize) -> c_int {
 /// `goodword` ends at its end or at a NUL; `score` is the sound-a-like score
 /// the walk arrived at; `slang` is `langp`'s language, with a loaded `.sug`.
 pub(super) fn add_sound_suggest(
-    su: &mut SugInfo,
+    su: &mut Search,
     dicts: &Dictionaries,
     host: &dyn Host,
     slang: &SpellLang,
-    langp: LangP,
+    langp: LangEntry,
     goodword: &[u8],
     score: c_int,
 ) {
@@ -171,15 +169,15 @@ fn score16(score: c_int) -> i16 {
 
 /// The table of soundfolds already handled for language `id`, made empty on
 /// first use in a run.
-fn sounddone(su: &mut SugInfo, id: LangId) -> &mut SoundDone {
-    let at = match su.su_sounddone.iter().position(|(lang, _)| *lang == id) {
+fn sounddone(su: &mut Search, id: LangId) -> &mut SoundDone {
+    let at = match su.sounds_done.iter().position(|(lang, _)| *lang == id) {
         Some(at) => at,
         None => {
-            su.su_sounddone.push((id, SoundDone::default()));
-            su.su_sounddone.len() - 1
+            su.sounds_done.push((id, SoundDone::default()));
+            su.sounds_done.len() - 1
         }
     };
-    &mut su.su_sounddone[at].1
+    &mut su.sounds_done[at].1
 }
 
 /// Turn a word number back into its letters by walking the case-folded
@@ -191,7 +189,7 @@ pub(super) fn word_number_to_letters(
     slang: &SpellLang,
     orgnr: c_int,
 ) -> ([u8; MAXWLEN], usize, usize) {
-    let tree = slang.sl_fold_tree.view();
+    let tree = slang.fold_tree.view();
 
     let mut theword = [0u8; MAXWLEN];
     let mut n: usize = 0;
@@ -248,16 +246,16 @@ pub(super) fn word_number_to_letters(
 /// records for it. `n`/`i` come from [`word_number_to_letters`].
 #[allow(clippy::too_many_arguments)]
 fn emit_word(
-    su: &mut SugInfo,
+    su: &mut Search,
     dicts: &Dictionaries,
-    langp: LangP,
+    langp: LangEntry,
     slang: &SpellLang,
     theword: &[u8; MAXWLEN],
     n: usize,
     mut i: usize,
     score: c_int,
 ) {
-    let tree = slang.sl_fold_tree.view();
+    let tree = slang.fold_tree.view();
 
     // The flags and regions are the NUL-byte children of this node, so the
     // scan stops at the node's child count.
@@ -276,7 +274,7 @@ fn emit_word(
             find_keepcap_word(&dicts.table, slang, theword, &mut cword);
             until_nul(&cword)
         } else {
-            flags |= su.su_badflags;
+            flags |= su.bad_flags;
             if flags.has(WordFlags::CAPMASK) {
                 dicts.table.make_case_word(theword, &mut cword, flags);
                 until_nul(&cword)
@@ -285,9 +283,9 @@ fn emit_word(
             }
         };
 
-        if su.su_method == Method::Double {
-            if score <= su.su_maxscore {
-                let badlen = su.su_badlen;
+        if su.method == Method::Double {
+            if score <= su.max_score {
+                let badlen = su.bad_len;
                 let id = Some(langp.slang);
                 add_suggestion(
                     su,
@@ -321,7 +319,7 @@ fn emit_word(
         let gc = char_at(p);
         let table = &dicts.table;
         if table.is_upper(gc) {
-            let bc = char_at(su.badword());
+            let bc = char_at(su.bad_word());
             if !table.is_upper(bc) && table.fold(bc) != table.fold(gc) {
                 goodscore += SCORE_ICASE / 2;
             }
@@ -331,11 +329,11 @@ fn emit_word(
         // considered, which may leave the score a little high. A
         // ceiling makes it faster; past a high enough ceiling the
         // depth-first search costs more than filling the table.
-        let limit = (4 * (su.su_sfmaxscore - goodscore) - score) / 3;
+        let limit = (4 * (su.sound_max_score - goodscore) - score) / 3;
         goodscore += if limit > SCORE_LIMITMAX {
-            spell_edit_score(table, Some(slang), su.badword(), p)
+            spell_edit_score(table, Some(slang), su.bad_word(), p)
         } else {
-            spell_edit_score_limit(table, Some(slang), su.badword(), p, limit)
+            spell_edit_score_limit(table, Some(slang), su.bad_word(), p, limit)
         };
 
         if goodscore >= SCORE_MAXMAX {
@@ -344,8 +342,8 @@ fn emit_word(
 
         goodscore = score_wordcount_adj(slang, goodscore, p, false);
         goodscore = (3 * goodscore + score) / 4;
-        if goodscore <= su.su_sfmaxscore {
-            let badlen = su.su_badlen;
+        if goodscore <= su.sound_max_score {
+            let badlen = su.bad_len;
             let id = Some(langp.slang);
             add_suggestion(
                 su,
@@ -366,7 +364,7 @@ fn emit_word(
 /// Find `word` in the sound-fold tree and return its word number, or `None`
 /// when it is not there. `word` ends at its end or at a NUL.
 pub(super) fn soundfold_find(slang: &SpellLang, word: &[u8]) -> Option<c_int> {
-    let tree = slang.sl_sound_tree.view();
+    let tree = slang.sound_tree.view();
     let byte = |at: usize| word.get(at).copied().unwrap_or(0);
 
     let mut arridx: usize = 0;
@@ -468,7 +466,7 @@ pub(super) fn find_keepcap_word(
     fword: &[u8],
     kword: &mut [u8],
 ) {
-    let tree = slang.sl_keep_tree.view();
+    let tree = slang.keep_tree.view();
     if tree.is_empty() {
         // The tree is empty: cannot happen.
         kword[0] = 0;

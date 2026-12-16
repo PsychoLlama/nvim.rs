@@ -91,7 +91,7 @@ use crate::search::{
     search_for_exact_line, searchit,
 };
 use crate::spell::{
-    SMT_ALL, expand_spelling, spell_dump_compl, spell_expand_check_cap, spell_word_start,
+    SMT_ALL, complete_spelling, expand_spelling, spell_expand_check_cap, spell_word_start,
 };
 use crate::state::mode::{
     EDIT_SUBMODE, EDIT_SUBMODE_EXTRA, EDIT_SUBMODE_HIGHL, EDIT_SUBMODE_PRE, STATE,

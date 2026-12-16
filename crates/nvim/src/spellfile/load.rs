@@ -13,23 +13,22 @@ use crate::drawscreen::{UPD_SOME_VALID, redraw_all_later};
 use crate::message::{verbose_enter, verbose_leave};
 use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::option::vars::p_verbose;
-use crate::path::{EQUAL_FILES, path_full_compare, path_tail};
+use crate::path::{EQUAL_FILES, path_full_compare};
 use crate::runtime::defs::{ETYPE_SPELL, FrameName};
 use crate::runtime::{estack_pop, estack_push};
 use crate::smsg;
 use crate::spell::editor::Editor;
 use crate::spell::{DICTIONARIES, languages, parse_spelllang, put_lang, take_lang, with_lang};
-use crate::strings::has_bytes;
 use crate::types::LineNr;
 use crate::winlayer::Win;
-use ::spell::file::{SPL_FNAME_ADD, Spl};
+use ::spell::file::Spl;
 use ::spell::host::Host;
-use ::spell::{LangId, SpellLang, slang_clear};
+use ::spell::{LangId, SpellLang};
 use i18n::tr;
 
 /// Whether `slang` was read from the file `fname` names.
 pub(crate) fn is_read_from(slang: &SpellLang, fname: &CStr) -> bool {
-    let read = cstr::owned(slang.sl_fname.as_os_str().as_bytes());
+    let read = cstr::owned(slang.path().as_os_str().as_bytes());
     path_full_compare(fname, &read, false, true) == EQUAL_FILES
 }
 
@@ -42,8 +41,6 @@ pub(crate) fn is_read_from(slang: &SpellLang, fname: &CStr) -> bool {
 pub fn spell_load_file(fname: &CStr, lang: Option<&[u8]>, silent: bool) -> Option<Box<SpellLang>> {
     let path = Path::new(OsStr::from_bytes(fname.to_bytes()));
     let mut slang = SpellLang::new(lang.unwrap_or_default(), path);
-    // ".add.spl" files add to an existing language rather than defining one.
-    slang.sl_add = has_bytes(path_tail(fname), SPL_FNAME_ADD.to_bytes());
     read_into(fname, &mut slang, silent).then_some(slang)
 }
 
@@ -123,10 +120,10 @@ pub(super) fn spell_reload_one(fname: &CStr, added_word: bool) {
         let Some(mut slang) = take_lang(id) else {
             continue;
         };
-        slang_clear(&mut slang);
+        slang.clear();
         if !read_into(fname, &mut slang, false) {
             // Leave it empty rather than half-read.
-            slang_clear(&mut slang);
+            slang.clear();
         }
         put_lang(id, slang);
         redraw_all_later(UPD_SOME_VALID);

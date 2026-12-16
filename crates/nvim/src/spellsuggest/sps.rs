@@ -24,7 +24,7 @@ use crate::spell::DICTIONARIES;
 use crate::types::Failed;
 use crate::types::VAR_LIST;
 use ::spell::MAXWLEN;
-use ::spell::suggest::{Method, SugInfo};
+use ::spell::suggest::{Method, Search};
 use core::ffi::c_int;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -78,12 +78,12 @@ pub(crate) fn spell_apply_sps(method: Method, limit: c_int) {
 
 /// Find suggestions by evaluating `expr`, the `expr:` item of
 /// `'spellsuggest'`.
-pub(super) fn spell_suggest_expr(su: &mut SugInfo, expr: &[u8]) {
+pub(super) fn spell_suggest_expr(su: &mut Search, expr: &[u8]) {
     let mut found = Vec::new();
     // The list the expression returns is owned here until the handle drops.
-    // The work is split up so that `SugInfo` need not be exported to
+    // The work is split up so that `Search` need not be exported to
     // the evaluator.
-    if let Some(list) = eval_spell_expr(su.badword(), expr) {
+    if let Some(list) = eval_spell_expr(su.bad_word(), expr) {
         for li in list_iter(Some(&list.read())) {
             if li.li_tv.v_type() == VAR_LIST {
                 // Each item is a [word, score] pair.
@@ -106,7 +106,7 @@ pub(super) fn spell_suggest_expr(su: &mut SugInfo, expr: &[u8]) {
 /// Find suggestions in `fname`, the `file:` item of `'spellsuggest'`.
 ///
 /// Every line of the file is `badword/goodword`.
-pub(super) fn spell_suggest_file(su: &mut SugInfo, fname: &[u8]) {
+pub(super) fn spell_suggest_file(su: &mut Search, fname: &[u8]) {
     let Ok(file) = File::open(OsStr::from_bytes(fname)) else {
         let fname = msg_bytes(fname);
         semsg!("E484: Can't open file {fname}");

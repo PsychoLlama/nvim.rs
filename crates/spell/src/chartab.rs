@@ -458,7 +458,7 @@ fn put_cstr(out: &mut [u8], at: usize, src: &[u8], room: usize) -> usize {
 ///
 /// Folding can change how many bytes a character takes, so a length into
 /// the folded word has to be converted before it can index the original.
-pub fn nofold_len(fword: &[u8], flen: usize, word: &[u8]) -> usize {
+pub(crate) fn nofold_len(fword: &[u8], flen: usize, word: &[u8]) -> usize {
     let mut i = 0;
     let mut p = 0;
     while p < flen {
@@ -478,7 +478,7 @@ pub fn nofold_len(fword: &[u8], flen: usize, word: &[u8]) -> usize {
 
 /// Whether `byte` is one of `set`'s, up to a NUL in it. Like `strchr()`
 /// but independent of the locale.
-pub fn byte_in_str(set: &[u8], byte: u8) -> bool {
+pub(crate) fn byte_in_str(set: &[u8], byte: u8) -> bool {
     set.iter().take_while(|&&b| b != 0).any(|&b| b == byte)
 }
 

@@ -5,7 +5,8 @@
 use core::cell::Cell;
 
 use super::chartab::{CharTable, Chars};
-use super::{LangId, SpellLang, WordChars, WordEnd};
+use super::{LangEntry, LangId, SpellLang, WordChars, WordEnd};
+use crate::text::byte_at;
 
 /// Every language loaded: a slot per language, never reused while the
 /// table lives, and the order they were loaded in.
@@ -115,6 +116,41 @@ impl Dictionaries {
         self.slots[id.0 as usize] = Some(slang);
     }
 
+    /// Fill in where each entry's sound folding and `REP` items come from: its
+    /// own language when that has them, else the first entry's whose name
+    /// starts with the same two letters, so that "en-math" uses "en"'s.
+    pub fn lend_tables(&self, entries: &mut [LangEntry]) {
+        // Copies, since what an entry borrows is another's slot.
+        let slots: Vec<LangId> = entries.iter().map(|entry| entry.slang).collect();
+        let lender = |borrower: &SpellLang, has: fn(&SpellLang) -> bool| {
+            slots.iter().copied().find(|&id| {
+                self.get(id)
+                    .is_some_and(|slang| has(slang) && name_head(slang) == name_head(borrower))
+            })
+        };
+        for entry in entries {
+            let Some(slang) = self.get(entry.slang) else {
+                continue;
+            };
+            for (from, has) in [
+                (
+                    &mut entry.sallang,
+                    SpellLang::has_soundfold as fn(&SpellLang) -> bool,
+                ),
+                (&mut entry.replang, |slang| !slang.rep.is_empty()),
+            ] {
+                let source = if has(slang) {
+                    Some(entry.slang)
+                } else {
+                    lender(slang, has)
+                };
+                if source.is_some() {
+                    *from = source;
+                }
+            }
+        }
+    }
+
     /// Drop every language. The slots stay allocated, empty, so that an id a
     /// window still holds names nothing rather than a later language.
     pub fn clear(&mut self) {
@@ -127,4 +163,9 @@ impl Default for Dictionaries {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The first two letters of a language's name: its region does not matter.
+fn name_head(slang: &SpellLang) -> [u8; 2] {
+    [byte_at(&slang.name, 0), byte_at(&slang.name, 1)]
 }

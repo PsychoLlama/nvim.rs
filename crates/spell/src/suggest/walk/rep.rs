@@ -37,12 +37,12 @@ impl<'a> Walk<'a> {
         // sound-fold tree, when the score would be too high anyway, or
         // when a REP item or a swap has already changed the text here.
         let first = if self.soundfold {
-            Some(&self.slang.sl_repsal_first)
+            Some(&self.slang.repsal_first)
         } else {
-            self.replang.map(|lang| &lang.sl_rep_first)
+            self.replang.map(|lang| &lang.rep_first)
         };
         let Some(first) = first.filter(|_| {
-            self.stack[level].score + SCORE_REP < self.su.su_maxscore
+            self.stack[level].score + SCORE_REP < self.su.max_score
                 && self.stack[level].bad_idx >= self.stack[level].change_from
         }) else {
             self.stack[level].state = State::Final;
@@ -145,9 +145,9 @@ impl<'a> Walk<'a> {
     /// be rewritten while an item is held.
     fn rep_items(&self) -> &'a [RepItem] {
         if self.soundfold {
-            &self.slang.sl_repsal
+            &self.slang.repsal
         } else {
-            self.replang.map_or(&[], |lang| &lang.sl_rep)
+            self.replang.map_or(&[], |lang| &lang.rep)
         }
     }
 }

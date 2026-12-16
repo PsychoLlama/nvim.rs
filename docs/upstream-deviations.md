@@ -28,6 +28,17 @@ at the bound `'tabstop'` already had.
 | `$NVIM_TERMDEFS` integers                        | clamped to an `int`                                                                                                 | truncated by a cast                       | `crates/terminfo/src/termdefs.rs`                    | not user documentation: a terminal database no terminal sends               |
 | UI client (`--remote-ui`, `:connect`) grids      | `grid_resize` narrower than 2 columns or wider than `MAX_COLUMNS` refused, `grid_cursor_goto` clamped into the grid | validated at flush, sizes up to `INT_MAX` | `crates/nvim/src/ui_client/grid.rs`                  | not user documentation: only a misbehaving server sends them                |
 
+## Spell checking
+
+The engine is a crate with no editor around it, which shows in a few places:
+
+- The patterns of a spell file (the conditions of its affixes, its compound
+  rules) do not depend on 'regexpengine', 'maxmempattern' or 'iskeyword', and
+  matching one is not interrupted by CTRL-C.
+- Letter case is Unicode's, whatever 'casemap' says, and a lam-alef is one
+  character whatever 'arabicshape' says.
+- `:spelldump` stops at the first language whose word tree is damaged.
+
 ## Where upstream crashes or hangs
 
 The port answers instead; each was reported as an upstream bug locally, not
@@ -39,6 +50,8 @@ copied.
   memory on a negative pad.
 - `:spelldump` over a spell file whose shared sub-tree points into a node: the
   port stops with E759; upstream reads out of bounds.
+- A good word of more than 253 bytes in the file 'spellsuggest' names: the port
+  passes it over; upstream writes past its buffer.
 - A `CmdAtom` whose origin buffer was wiped before it is emitted: the port
   skips the event; upstream reads freed memory.
 

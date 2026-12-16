@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::LangP;
+use super::LangEntry;
 use crate::text::{Codepoint, c_cluster_len, char_at, char_len};
 use ::unicode::WordSet;
 
@@ -12,7 +12,7 @@ use ::unicode::WordSet;
 #[derive(Clone, Debug, Default)]
 pub struct SpellContext {
     /// `'spelllang'`'s languages, in its order.
-    pub langs: Vec<LangP>,
+    pub langs: Vec<LangEntry>,
     pub words: WordChars,
     /// `'spelloptions'` has "camel": `fooBar` is two words.
     pub camel_case: bool,

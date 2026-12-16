@@ -51,7 +51,6 @@ use crate::host::{Host, Pace};
 use crate::text::len_as_int;
 use crate::{
     CharTable, E_FORMAT, SpellIdx, SpellLang, WordFlags, WordNumbers, WordTree, init_syl_tab,
-    slang_clear_sug,
 };
 use i18n::{gettext, tr};
 use logmsg::arg::msg_cstr;
@@ -222,7 +221,7 @@ fn read_section(
             let text = spl
                 .read_string(len.cast_unsigned() as usize)
                 .map_err(|_| Stop::Silent)?;
-            slang.sl_info = Some(trim_nul(&text).to_vec());
+            slang.info = Some(trim_nul(&text).to_vec());
         }
         SN_REGION => read_region_section(spl, slang, len)?,
         SN_CHARFLAGS => read_charflags_section(spl, table, host)?,
@@ -230,11 +229,11 @@ fn read_section(
             let text = spl
                 .read_string(len.cast_unsigned() as usize)
                 .map_err(|_| Stop::Silent)?;
-            slang.sl_midword = trim_nul(&text).to_vec();
+            slang.midword = trim_nul(&text).to_vec();
         }
         SN_PREFCOND => read_prefcond_section(spl, slang, host)?,
-        SN_REP => read_rep_section(spl, &mut slang.sl_rep, &mut slang.sl_rep_first)?,
-        SN_REPSAL => read_rep_section(spl, &mut slang.sl_repsal, &mut slang.sl_repsal_first)?,
+        SN_REP => read_rep_section(spl, &mut slang.rep, &mut slang.rep_first)?,
+        SN_REPSAL => read_rep_section(spl, &mut slang.repsal, &mut slang.repsal_first)?,
         SN_SAL => read_sal_section(spl, slang)?,
         SN_SOFO => read_sofo_section(spl, slang)?,
         SN_MAP => {
@@ -244,11 +243,11 @@ fn read_section(
             set_map_str(slang, trim_nul(&text), host);
         }
         SN_WORDS => read_words_section(spl, slang, len)?,
-        SN_SUGFILE => slang.sl_sugtime = spl.get8ctime().unwrap_or(-1),
-        SN_NOSPLITSUGS => slang.sl_nosplitsugs = true,
-        SN_NOCOMPOUNDSUGS => slang.sl_nocompoundsugs = true,
+        SN_SUGFILE => slang.sug_time = spl.get8ctime().unwrap_or(-1),
+        SN_NOSPLITSUGS => slang.no_split_suggestions = true,
+        SN_NOCOMPOUNDSUGS => slang.no_compound_suggestions = true,
         SN_COMPOUND => read_compound(spl, slang, len, host)?,
-        SN_NOBREAK => slang.sl_nobreak = true,
+        SN_NOBREAK => slang.no_break = true,
         SN_SYLLABLE => {
             let text = spl
                 .read_string(len.cast_unsigned() as usize)
@@ -278,12 +277,12 @@ fn read_section(
 /// Read the three trees that close a `.spl`: case-folded words, keep-case
 /// words, and prefixes.
 fn read_trees(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
-    spell_read_tree(spl, &mut slang.sl_fold_tree, false, 0)?;
-    spell_read_tree(spl, &mut slang.sl_keep_tree, false, 0)?;
+    spell_read_tree(spl, &mut slang.fold_tree, false, 0)?;
+    spell_read_tree(spl, &mut slang.keep_tree, false, 0)?;
     // The prefix tree's entries name a prefix condition by number, so
     // it can only be read once SN_PREFCOND has said how many there are.
-    let conds = slang.sl_prefixcnt;
-    spell_read_tree(spl, &mut slang.sl_prefix_tree, true, conds)
+    let conds = slang.prefix_count;
+    spell_read_tree(spl, &mut slang.prefix_tree, true, conds)
 }
 
 /// Why a `.sug` file did not load: the file, and what is wrong with it.
@@ -307,15 +306,15 @@ impl SpellLang {
     /// Read the `.sug` file beside the `.spl`, if there is one and it has not
     /// been tried. Without it the language has no sound-a-like suggestions.
     pub fn load_sug(&mut self, host: &dyn Host) -> Result<(), SugError> {
-        if self.sl_sugtime == 0 || self.sl_sugloaded {
+        if self.sug_time == 0 || self.sug_loaded {
             return Ok(());
         }
         // One attempt per language, successful or not.
-        self.sl_sugloaded = true;
-        if self.sl_fname.extension() != Some("spl".as_ref()) {
+        self.sug_loaded = true;
+        if self.path.extension() != Some("spl".as_ref()) {
             return Ok(());
         }
-        let path = self.sl_fname.with_extension("sug");
+        let path = self.path.with_extension("sug");
         let Ok(mut spl) = Spl::open(&path) else {
             return Ok(());
         };
@@ -332,11 +331,11 @@ impl SpellLang {
         if version > VIMSUGVERSION {
             return Err(SugError::TooNew(path));
         }
-        if spl.get8ctime().unwrap_or(-1) != self.sl_sugtime {
+        if spl.get8ctime().unwrap_or(-1) != self.sug_time {
             return Err(SugError::Stale(path));
         }
         read_sug_body(&mut spl, self, host).map_err(|_| {
-            slang_clear_sug(self);
+            self.clear_sug();
             SugError::Damaged(path)
         })
     }
@@ -344,7 +343,7 @@ impl SpellLang {
 
 /// The sound-fold tree and the word-number lines behind it.
 fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang, host: &dyn Host) -> SplResult<()> {
-    spell_read_tree(spl, &mut slang.sl_sound_tree, false, 0)?;
+    spell_read_tree(spl, &mut slang.sound_tree, false, 0)?;
 
     let word_numbers = slang.word_numbers.insert(WordNumbers::default());
     let wcount = spl.get4c()?;
@@ -369,8 +368,8 @@ fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang, host: &dyn Host) -> SplRe
 
     // Both trees get their word counts filled in, which is what turns
     // a position in a tree into a word number.
-    tree_count_words(&mut slang.sl_fold_tree, host);
-    tree_count_words(&mut slang.sl_sound_tree, host);
+    tree_count_words(&mut slang.fold_tree, host);
+    tree_count_words(&mut slang.sound_tree, host);
     Ok(())
 }
 

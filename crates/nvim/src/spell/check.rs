@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::cstr::byte_at;
+use crate::cstr::{byte_at, with_terminated};
 use crate::memline::Lines;
 use crate::memory::XString;
 use crate::narrow::len_as_int;
@@ -35,7 +35,7 @@ use i18n::gettext;
 use super::DICTIONARIES;
 use crate::highlight_group::{HLF_COUNT, HLF_SPB, HLF_SPC, HLF_SPL, HLF_SPR};
 use crate::optionstr::OptString;
-use ::spell::{E_FORMAT, Verdict, c_text, count_common_word};
+use ::spell::{E_FORMAT, Verdict};
 
 impl Win {
     /// Check the word `text` starts with in this window.
@@ -87,7 +87,7 @@ impl Win {
                 // language.
                 DICTIONARIES.with_mut(|dicts| {
                     if let Some(slang) = dicts.get_mut(id) {
-                        count_common_word(slang, &text[..len.min(text.len())], 1);
+                        slang.count_word(&text[..len.min(text.len())], 1);
                     }
                 });
             }
@@ -101,7 +101,7 @@ impl Win {
         {
             // Did a sentence end here?
             let mut regmatch = RegMatch::new(self.take_cap_prog(), false);
-            let r = vim_regexec(&mut regmatch, &c_text(text), 0);
+            let r = with_terminated(text, |text| vim_regexec(&mut regmatch, text, 0));
             self.set_cap_prog(regmatch.regprog.take());
             if let Some(end) = regmatch.ends[0]
                 && r

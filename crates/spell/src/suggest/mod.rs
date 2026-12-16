@@ -1,10 +1,10 @@
 //! Suggesting corrections: the words a misspelled one may have been meant to
 //! be.
 //!
-//! A [`SugInfo`] is one search. [`SugInfo::new`] takes the bad word,
-//! [`SugInfo::search`] looks through the dictionaries for words near it, and
-//! [`SugInfo::offer`] adds one found elsewhere; [`SugInfo::suggestions`] are
-//! the best of them, best first, once [`SugInfo::settle`] has sorted them.
+//! A [`Search`] is one search. [`Search::new`] takes the bad word,
+//! [`Search::search`] looks through the dictionaries for words near it, and
+//! [`Search::offer`] adds one found elsewhere; [`Search::suggestions`] are
+//! the best of them, best first, once [`Search::settle`] has sorted them.
 //!
 //! # The submodules
 //!
@@ -36,9 +36,7 @@ use std::collections::HashSet;
 
 use crate::host::Host;
 use crate::text::{as_index, c_cluster_len, char_at, len_as_int, until_nul};
-use crate::{
-    Chars, Dictionaries, LangId, MAXWLEN_INT, SpellContext, WordFlags, WordHasher, spell_soundfold,
-};
+use crate::{Chars, Dictionaries, LangId, MAXWLEN_INT, SpellContext, WordFlags, WordHasher};
 use collect::{
     List, add_banned, add_suggestion, ascii_casecmp, check_suggestions, clean_count,
     cleanup_suggestions, rescore_suggestions, score_combine, score_comp_sal,
@@ -51,7 +49,7 @@ use walk::suggest_trie_walk;
 pub(crate) use crate::MAXWLEN;
 
 // Word flags. These live beside each word in the tree, except for
-// `WordFlags::MIXCAP`, which only ever appears in `su_badflags`.
+// `WordFlags::MIXCAP`, which only ever appears in `bad_flags`.
 
 // What each kind of change costs. A suggestion's score is the sum over
 // the changes that reach it, and lower is offered first.
@@ -137,102 +135,111 @@ pub(crate) type Banned = HashSet<Box<[u8]>, BuildHasherDefault<WordHasher>>;
 /// What is known while looking for suggestions: the search's whole state,
 /// which every step of it is handed by reference.
 #[derive(Debug)]
-pub struct SugInfo {
+pub struct Search {
     /// The suggestions found so far, best last until they are sorted.
-    pub su_ga: Vec<Suggest>,
+    pub(crate) found: Vec<Suggestion>,
     /// How many suggestions will be displayed.
-    pub su_maxcount: c_int,
-    /// The score ceiling for adding to `su_ga`.
-    pub su_maxscore: c_int,
+    pub(crate) max_count: c_int,
+    /// The score ceiling for adding to `found`.
+    pub(crate) max_score: c_int,
     /// The same, while working on sound-folded words.
-    pub su_sfmaxscore: c_int,
-    /// Like `su_ga`, but scored by sound; only used in "double" mode.
-    pub su_sga: Vec<Suggest>,
+    pub(crate) sound_max_score: c_int,
+    /// Like `found`, but scored by sound; only used in "double" mode.
+    pub(crate) found_by_sound: Vec<Suggestion>,
     /// The bad word and the rest of its line after it, without a NUL.
     ///
     /// A copy, never the buffer's line: `z=`'s prompt redraws the screen
     /// and an `expr:` item runs user code, either of which may change or
     /// free the line while the search still reads the text after the bad
     /// word.
-    pub su_bad: Vec<u8>,
-    /// How much of `su_bad` the bad word covers.
-    pub su_badlen: c_int,
+    pub(crate) bad: Vec<u8>,
+    /// How much of `bad` the bad word covers.
+    pub(crate) bad_len: c_int,
     /// The bad word's capitalisation, as `WF_` bits.
-    pub su_badflags: WordFlags,
-    /// The bad word, truncated at `su_badlen` and NUL-terminated.
-    pub su_badword: [u8; MAXWLEN],
-    /// `su_badword`, case-folded.
-    pub su_fbadword: [u8; MAXWLEN],
-    /// `su_badword`, sound-folded.
-    pub su_sal_badword: [u8; MAXWLEN],
+    pub(crate) bad_flags: WordFlags,
+    /// The bad word, truncated at `bad_len` and NUL-terminated.
+    pub(crate) bad_word: [u8; MAXWLEN],
+    /// `bad_word`, case-folded.
+    pub(crate) bad_word_folded: [u8; MAXWLEN],
+    /// `bad_word`, sound-folded.
+    pub(crate) bad_word_sound: [u8; MAXWLEN],
     /// The current window's languages and word characters when the search
     /// began: a copy, because an `expr:` item runs user code.
-    pub su_context: SpellContext,
+    pub(crate) context: SpellContext,
     /// Words that must never be suggested.
-    pub su_banned: Banned,
+    pub(crate) banned: Banned,
     /// The language sound folding defaults to.
-    pub su_sallang: Option<LangId>,
+    pub(crate) sound_lang: Option<LangId>,
     /// Per language, the soundfolds the sound-a-like passes have already
     /// turned back into words; see [`soundalike`].
-    pub su_sounddone: Vec<(LangId, SoundDone)>,
+    pub(crate) sounds_done: Vec<(LangId, SoundDone)>,
     /// A walk ran out of 'spellsuggest' time, or met a tree that disagrees
     /// with its own length: no later walk of this search starts. Not
     /// `GOT_INT`, which C set here: a script reads that as CTRL-C, so a
     /// `spellsuggest()` that timed out raised `Vim:Interrupt` instead of
     /// answering with what it had found.
-    pub su_gave_up: bool,
+    pub(crate) gave_up: bool,
     /// How to search.
-    pub su_method: Method,
+    pub(crate) method: Method,
     /// How long one walk may run for, in milliseconds; no limit at 0 or
     /// below.
-    pub su_timeout: c_int,
+    pub(crate) timeout: c_int,
 }
 
-impl SugInfo {
+impl Search {
     /// One with no bad word yet.
     pub(crate) fn empty() -> Self {
         Self {
-            su_ga: Vec::new(),
-            su_maxcount: 0,
-            su_maxscore: 0,
-            su_sfmaxscore: 0,
-            su_sga: Vec::new(),
-            su_bad: Vec::new(),
-            su_badlen: 0,
-            su_badflags: WordFlags::NONE,
-            su_badword: [0; MAXWLEN],
-            su_fbadword: [0; MAXWLEN],
-            su_sal_badword: [0; MAXWLEN],
-            su_context: SpellContext::default(),
-            su_banned: Banned::default(),
-            su_sallang: None,
-            su_sounddone: Vec::new(),
-            su_gave_up: false,
-            su_method: Method::Best,
-            su_timeout: 0,
+            found: Vec::new(),
+            max_count: 0,
+            max_score: 0,
+            sound_max_score: 0,
+            found_by_sound: Vec::new(),
+            bad: Vec::new(),
+            bad_len: 0,
+            bad_flags: WordFlags::NONE,
+            bad_word: [0; MAXWLEN],
+            bad_word_folded: [0; MAXWLEN],
+            bad_word_sound: [0; MAXWLEN],
+            context: SpellContext::default(),
+            banned: Banned::default(),
+            sound_lang: None,
+            sounds_done: Vec::new(),
+            gave_up: false,
+            method: Method::Best,
+            timeout: 0,
         }
+    }
+
+    /// What the bad word becomes with `found`: a suggestion leaves off the
+    /// end it has in common with the bad word, and this puts it back.
+    pub fn replacement(&self, found: &Suggestion) -> Vec<u8> {
+        let kept = self
+            .bad_prefix(self.bad_len)
+            .get(as_index(found.replaced_len)..);
+        [&found.word, kept.unwrap_or_default()].concat()
     }
 
     /// The line from `at` bytes into the bad word to its end; empty past it.
     pub fn bad_from(&self, at: usize) -> &[u8] {
-        self.su_bad.get(at..).unwrap_or_default()
+        self.bad.get(at..).unwrap_or_default()
     }
 
     /// The byte `at` bytes into the bad word, NUL past the line's end -- what
     /// reading the C string the line was gave.
     pub(crate) fn bad_byte(&self, at: usize) -> u8 {
-        self.su_bad.get(at).copied().unwrap_or(0)
+        self.bad.get(at).copied().unwrap_or(0)
     }
 
     /// The bad word as typed, without its NUL.
-    pub fn badword(&self) -> &[u8] {
-        until_nul(&self.su_badword)
+    pub fn bad_word(&self) -> &[u8] {
+        until_nul(&self.bad_word)
     }
 
     /// The characters words are made of, in this search.
     #[inline]
     pub(crate) fn chars<'a>(&'a self, dicts: &'a Dictionaries) -> Chars<'a> {
-        dicts.chars(&self.su_context.words)
+        dicts.chars(&self.context.words)
     }
 
     /// The caps type of the bad word from `from` to `to` bytes into it.
@@ -250,7 +257,7 @@ impl SugInfo {
     }
 }
 
-/// What [`SugInfo::new`] looks for.
+/// What [`Search::new`] looks for.
 #[derive(Debug)]
 pub struct Request<'a> {
     /// The line from the bad word to its end.
@@ -268,7 +275,7 @@ pub struct Request<'a> {
     pub need_cap: bool,
 }
 
-impl SugInfo {
+impl Search {
     /// A search for the words the bad one in `request` may stand for in
     /// `context`. There is none for an empty text.
     pub fn new(dicts: &Dictionaries, context: SpellContext, request: &Request<'_>) -> Option<Self> {
@@ -277,42 +284,42 @@ impl SugInfo {
             return None;
         }
         let mut su = Self::empty();
-        su.su_bad = bad.to_vec();
-        su.su_context = context;
+        su.bad = bad.to_vec();
+        su.context = context;
 
         // Whether the spell checker has nothing against the word.
         let mut fine = true;
-        su.su_badlen = if request.len != 0 {
+        su.bad_len = if request.len != 0 {
             request.len
         } else {
-            let checked = dicts.check(&su.su_context, bad, false);
+            let checked = dicts.check(&su.context, bad, false);
             fine = checked.verdict.is_fine();
             len_as_int(checked.len)
         };
         // `spellsuggest(w, v:numbermax)` asks for every suggestion there is;
         // the list's growth room above the count must still fit in an `int`.
-        su.su_maxcount = request.max.min(c_int::MAX - collect::COUNT_HEADROOM);
-        su.su_maxscore = SCORE_MAXINIT;
-        su.su_badlen = su.su_badlen.min(MAXWLEN_INT - 1); // just in case
-        let badlen = as_index(su.su_badlen);
-        copy_terminated(&mut su.su_badword, &bad[..badlen.min(bad.len())]);
-        let chars = dicts.chars(&su.su_context.words);
-        let _ = chars.casefold(bad, badlen, &mut su.su_fbadword);
-        su.su_badflags = badword_captype(bad, badlen, chars);
+        su.max_count = request.max.min(c_int::MAX - collect::COUNT_HEADROOM);
+        su.max_score = SCORE_MAXINIT;
+        su.bad_len = su.bad_len.min(MAXWLEN_INT - 1); // just in case
+        let badlen = as_index(su.bad_len);
+        copy_terminated(&mut su.bad_word, &bad[..badlen.min(bad.len())]);
+        let chars = dicts.chars(&su.context.words);
+        let _ = chars.casefold(bad, badlen, &mut su.bad_word_folded);
+        su.bad_flags = badword_captype(bad, badlen, chars);
         // Upstream note: this breaks if the case-folded text comes out
         // longer than the original, because an illegal byte then throws
         // the pointer arithmetic off.
-        su.su_fbadword[badlen] = 0;
+        su.bad_word_folded[badlen] = 0;
 
         if request.need_cap {
-            su.su_badflags |= WordFlags::ONECAP;
+            su.bad_flags |= WordFlags::ONECAP;
         }
 
-        su.su_sallang = request.sallang;
-        if let Some(lang) = su.su_sallang.and_then(|id| dicts.get(id)) {
+        su.sound_lang = request.sallang;
+        if let Some(lang) = su.sound_lang.and_then(|id| dicts.get(id)) {
             // Once here, rather than once per candidate.
-            let chars = dicts.chars(&su.su_context.words);
-            spell_soundfold(lang, chars, &su.su_fbadword, true, &mut su.su_sal_badword);
+            let chars = dicts.chars(&su.context.words);
+            lang.soundfold(chars, &su.bad_word_folded, true, &mut su.bad_word_sound);
         }
 
         // A word the spell checker is happy with, spelled lower case, may
@@ -321,13 +328,13 @@ impl SugInfo {
             let mut capital = [0u8; MAXWLEN];
             dicts
                 .table
-                .make_case_word(&su.su_badword, &mut capital, WordFlags::ONECAP);
+                .make_case_word(&su.bad_word, &mut capital, WordFlags::ONECAP);
             su.take_up(dicts, &capital, SCORE_ICASE);
         }
 
         // Ban the bad word itself; it may be valid in another region.
         if request.ban {
-            let word = su.badword().to_vec();
+            let word = su.bad_word().to_vec();
             add_banned(&mut su, &word);
         }
         Some(su)
@@ -343,8 +350,8 @@ impl SugInfo {
         method: Method,
         timeout: c_int,
     ) {
-        self.su_method = method;
-        self.su_timeout = timeout;
+        self.method = method;
+        self.timeout = timeout;
         spell_suggest_intern(self, dicts, host);
     }
 
@@ -363,7 +370,7 @@ impl SugInfo {
 
     /// Suggest `word`, found somewhere else.
     pub fn offer(&mut self, dicts: &Dictionaries, word: &[u8], score: c_int) {
-        if (0..=self.su_maxscore).contains(&score) {
+        if (0..=self.max_score).contains(&score) {
             self.take_up(dicts, word, score);
         }
     }
@@ -374,7 +381,7 @@ impl SugInfo {
         let Some(slash) = line.iter().position(|&b| b == b'/') else {
             return; // no separator, so not an entry
         };
-        if ascii_casecmp(self.badword(), &line[..slash]) != Ordering::Equal {
+        if ascii_casecmp(self.bad_word(), &line[..slash]) != Ordering::Equal {
             return;
         }
 
@@ -385,9 +392,7 @@ impl SugInfo {
         // A suggestion with no case of its own takes the bad word's.
         let mut cased = [0u8; MAXWLEN];
         if self.chars(dicts).captype(good, good.len()).is_empty() {
-            dicts
-                .table
-                .make_case_word(good, &mut cased, self.su_badflags);
+            dicts.table.make_case_word(good, &mut cased, self.bad_flags);
             good = until_nul(&cased);
         }
         self.take_up(dicts, good, SCORE_FILE);
@@ -396,27 +401,27 @@ impl SugInfo {
     /// Check and sort the list after something [offered](Self::offer) to it.
     pub fn settle(&mut self, dicts: &Dictionaries) {
         check_suggestions(self, dicts, List::Main);
-        let (maxscore, maxcount) = (self.su_maxscore, self.su_maxcount);
-        cleanup_suggestions(&mut self.su_ga, maxscore, maxcount);
+        let (maxscore, maxcount) = (self.max_score, self.max_count);
+        cleanup_suggestions(&mut self.found, maxscore, maxcount);
     }
 
     /// What was found, best first.
-    pub fn suggestions(&self) -> &[Suggest] {
-        &self.su_ga
+    pub fn suggestions(&self) -> &[Suggestion] {
+        &self.found
     }
 
     /// How much of the line the bad word covers.
-    pub fn badlen(&self) -> c_int {
-        self.su_badlen
+    pub fn bad_len(&self) -> c_int {
+        self.bad_len
     }
 
     /// The first `len` bytes of the bad word's line, or as many as it has.
     pub fn bad_prefix(&self, len: c_int) -> &[u8] {
-        &self.su_bad[..usize::try_from(len).unwrap_or(0).min(self.su_bad.len())]
+        &self.bad[..usize::try_from(len).unwrap_or(0).min(self.bad.len())]
     }
 
     fn take_up(&mut self, dicts: &Dictionaries, word: &[u8], score: c_int) {
-        let (badlen, lang) = (self.su_badlen, self.su_sallang);
+        let (badlen, lang) = (self.bad_len, self.sound_lang);
         add_suggestion(
             self,
             dicts,
@@ -434,29 +439,30 @@ impl SugInfo {
 
 /// One suggestion.
 #[derive(Debug)]
-pub struct Suggest {
+pub struct Suggestion {
     /// The suggested word.
-    pub st_word: Box<[u8]>,
-    /// `st_word`'s length.
-    pub st_wordlen: c_int,
+    pub word: Box<[u8]>,
+    /// `word`'s length.
+    pub word_len: c_int,
     /// How much of the bad word it replaces.
-    pub st_orglen: c_int,
+    pub replaced_len: c_int,
     /// Lower is better.
-    pub st_score: c_int,
-    /// The tie-breaker when `st_score` compares equal.
-    pub st_altscore: c_int,
-    /// `st_score` is a sound-a-like score.
-    pub st_salscore: bool,
-    /// The sound-a-like bonus is already in `st_score`.
-    pub st_had_bonus: bool,
+    pub score: c_int,
+    /// The tie-breaker when `score` compares equal.
+    pub alt_score: c_int,
+    /// `score` is a sound-a-like score.
+    pub scored_by_sound: bool,
+    /// The sound-a-like bonus is already in `score`.
+    pub had_bonus: bool,
     /// The language the word was sound-folded with.
-    pub st_slang: Option<LangId>,
+    pub lang: Option<LangId>,
 }
 
-impl Suggest {
-    /// The suggested word.
+impl Suggestion {
+    /// The suggested word, without the end it shares with the bad one; see
+    /// [`Search::replacement`].
     pub fn word_bytes(&self) -> &[u8] {
-        &self.st_word
+        &self.word
     }
 }
 
@@ -512,8 +518,8 @@ pub(crate) fn copy_terminated(dest: &mut [u8], src: &[u8]) {
     dest[n] = 0;
 }
 
-/// Run the internal search, in whichever form `su_method` asks for.
-fn spell_suggest_intern(su: &mut SugInfo, dicts: &Dictionaries, host: &dyn Host) {
+/// Run the internal search, in whichever form `method` asks for.
+fn spell_suggest_intern(su: &mut Search, dicts: &Dictionaries, host: &dyn Host) {
     // 1. Special cases, such as a repeated word: "the the" -> "the".
     suggest_try_special(su, dicts);
 
@@ -522,48 +528,48 @@ fn spell_suggest_intern(su: &mut SugInfo, dicts: &Dictionaries, host: &dyn Host)
     suggest_try_change(su, dicts, host);
 
     // Give the top scorers a sound-a-like score to interleave on.
-    if su.su_method == Method::Double {
+    if su.method == Method::Double {
         score_comp_sal(su, dicts);
     }
 
     // 3. Words that sound alike.
-    if su.su_method != Method::Fast {
-        if su.su_method == Method::Best {
+    if su.method != Method::Fast {
+        if su.method == Method::Best {
             rescore_suggestions(su, dicts);
         }
 
-        // Through the sound-fold tree `su_maxscore` bounds the changes
-        // tried to the sound-folded word, while `su_sfmaxscore` bounds
+        // Through the sound-fold tree `max_score` bounds the changes
+        // tried to the sound-folded word, while `sound_max_score` bounds
         // the rescored result. Small edit distances come first because
         // they are much faster and usually enough; only if too little
-        // turns up is a wider search worth its time. `su_sounddone`
+        // turns up is a wider search worth its time. `sounds_done`
         // keeps the passes from redoing each other's work.
-        su.su_sounddone.clear();
-        su.su_maxscore = SCORE_SFMAX1;
-        su.su_sfmaxscore = SCORE_MAXINIT * 3;
+        su.sounds_done.clear();
+        su.max_score = SCORE_SFMAX1;
+        su.sound_max_score = SCORE_MAXINIT * 3;
         suggest_try_soundalike(su, dicts, host);
         for ceiling in [SCORE_SFMAX2, SCORE_SFMAX3] {
-            if len_as_int(su.su_ga.len()) >= clean_count(su) {
+            if len_as_int(su.found.len()) >= clean_count(su) {
                 break;
             }
-            su.su_maxscore = ceiling;
+            su.max_score = ceiling;
             suggest_try_soundalike(su, dicts, host);
         }
-        su.su_maxscore = su.su_sfmaxscore;
-        su.su_sounddone = Vec::new();
+        su.max_score = su.sound_max_score;
+        su.sounds_done = Vec::new();
     }
 }
 
 /// Sort what the internal search found and drop what will not be shown,
 /// unless the two lists of "double" mode are still to be combined.
-fn finish_intern(su: &mut SugInfo, dicts: &Dictionaries) {
-    if su.su_method != Method::Double && !su.su_ga.is_empty() {
-        if su.su_method == Method::Best {
+fn finish_intern(su: &mut Search, dicts: &Dictionaries) {
+    if su.method != Method::Double && !su.found.is_empty() {
+        if su.method == Method::Best {
             rescore_suggestions(su, dicts);
         }
         check_suggestions(su, dicts, List::Main);
-        let (maxscore, maxcount) = (su.su_maxscore, su.su_maxcount);
-        cleanup_suggestions(&mut su.su_ga, maxscore, maxcount);
+        let (maxscore, maxcount) = (su.max_score, su.max_count);
+        cleanup_suggestions(&mut su.found, maxscore, maxcount);
     }
 }
 
@@ -571,8 +577,8 @@ fn finish_intern(su: &mut SugInfo, dicts: &Dictionaries) {
 ///
 /// There is only one: a word typed twice, "the the", whose suggestion is
 /// the word once.
-fn suggest_try_special(su: &mut SugInfo, dicts: &Dictionaries) {
-    let fbadword = until_nul(&su.su_fbadword);
+fn suggest_try_special(su: &mut Search, dicts: &Dictionaries) {
+    let fbadword = until_nul(&su.bad_word_folded);
     let len = fbadword
         .iter()
         .position(|&b| b == b' ' || b == b'\t')
@@ -590,10 +596,10 @@ fn suggest_try_special(su: &mut SugInfo, dicts: &Dictionaries) {
     let mut word = [0u8; MAXWLEN];
     dicts
         .table
-        .make_case_word(&fbadword[..len], &mut word, su.su_badflags);
+        .make_case_word(&fbadword[..len], &mut word, su.bad_flags);
 
     // Score it as one deletion, with a sound-a-like score of zero.
-    let (badlen, lang) = (su.su_badlen, su.su_sallang);
+    let (badlen, lang) = (su.bad_len, su.sound_lang);
     let score = 3 * SCORE_REP / 4;
     add_suggestion(
         su,
@@ -611,29 +617,29 @@ fn suggest_try_special(su: &mut SugInfo, dicts: &Dictionaries) {
 
 /// Find suggestions by adding, removing and swapping letters, in every
 /// language the window has loaded.
-fn suggest_try_change(su: &mut SugInfo, dicts: &Dictionaries, host: &dyn Host) {
+fn suggest_try_change(su: &mut Search, dicts: &Dictionaries, host: &dyn Host) {
     // The walk rewrites the case-folded bad word in place (for `REP`
     // items especially), so it gets a copy. What follows the bad word
     // is appended: changing characters after it may help.
     let mut fword = [0u8; MAXWLEN];
-    let folded = until_nul(&su.su_fbadword);
+    let folded = until_nul(&su.bad_word_folded);
     let n = folded.len();
     fword[..n].copy_from_slice(folded);
-    let tail = su.bad_from(as_index(su.su_badlen));
+    let tail = su.bad_from(as_index(su.bad_len));
     let _ = su.chars(dicts).casefold(tail, tail.len(), &mut fword[n..]);
 
     // Keep the result no longer than the original text.
-    let n = su.su_bad.len();
+    let n = su.bad.len();
     if n < MAXWLEN {
         fword[n] = 0;
     }
 
-    for lp in su.su_context.langs.clone() {
+    for lp in su.context.langs.clone() {
         // A spell file that failed to reload is still in the list, but
         // everything in it has been cleared.
         if dicts
             .get(lp.slang)
-            .is_some_and(|lang| !lang.sl_fold_tree.is_empty())
+            .is_some_and(|lang| !lang.fold_tree.is_empty())
         {
             suggest_trie_walk(su, lp, dicts, host, &mut fword, false);
         }

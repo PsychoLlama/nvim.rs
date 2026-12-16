@@ -26,27 +26,27 @@ use logmsg::arg::msg_cstr;
 
 /// Append `KEYWORD value` to the text `:spellinfo` shows.
 pub(super) fn append_info(spin: &mut SpellBuilder<'_>, items: &[&CStr]) {
-    let old = spin.si_info.as_ref().map_or(0, Vec::len);
+    let old = spin.info.as_ref().map_or(0, Vec::len);
     // Upstream's room: the old text, a newline, both items and a space,
     // plus the terminator.
     let len = old + items[0].to_bytes().len() + items[1].to_bytes().len() + 3;
-    spin.si_arena.charge(len, false);
+    spin.arena.charge(len, false);
     let mut info = Vec::with_capacity(len);
-    if let Some(old) = &spin.si_info {
+    if let Some(old) = &spin.info {
         info.extend_from_slice(old);
         info.push(b'\n');
     }
     info.extend_from_slice(items[0].to_bytes());
     info.push(b' ');
     info.extend_from_slice(items[1].to_bytes());
-    spin.si_info = Some(info);
+    spin.info = Some(info);
 }
 
 /// `CHECKCOMPOUNDPATTERN`: a pair of strings that may not meet at a
 /// compound join, recorded once.
 pub(super) fn add_comppat(spin: &mut SpellBuilder<'_>, items: &[&CStr]) {
     let (a, b) = (items[1].to_bytes(), items[2].to_bytes());
-    let pats = &mut spin.si_comppat;
+    let pats = &mut spin.compound_patterns;
     let known = pats
         .as_chunks::<2>()
         .0
@@ -91,13 +91,13 @@ pub(super) fn add_rep_entry(
     };
     let (from, to) = (unescaped(items[1]), unescaped(items[2]));
     let out = if is_sal {
-        &mut spin.si_repsal
+        &mut spin.repsal
     } else {
-        &mut spin.si_rep
+        &mut spin.rep
     };
     let chars = Chars {
         table: &spin.table,
-        words: &spin.si_chars,
+        words: &spin.words,
     };
     add_fromto(out, chars, &from, &to);
 }
@@ -129,7 +129,7 @@ pub(super) fn handle_map(
     while at < group.len() {
         let c = char_at(&group[at..]);
         at += cluster_len(&group[at..]);
-        if chars_of(&spin.si_map).any(|seen| seen == c) || find_char(&group[at..], c).is_some() {
+        if chars_of(&spin.map).any(|seen| seen == c) || find_char(&group[at..], c).is_some() {
             let fname = msg_path(fname);
             say_warning!(
                 spin.host,
@@ -138,8 +138,8 @@ pub(super) fn handle_map(
             );
         }
     }
-    spin.si_map.extend_from_slice(group);
-    spin.si_map.push(b'/');
+    spin.map.extend_from_slice(group);
+    spin.map.push(b'/');
 }
 
 /// The characters `bytes` spells, in order.
@@ -155,22 +155,22 @@ fn chars_of(bytes: &[u8]) -> impl Iterator<Item = Codepoint> + '_ {
 /// `SAL`: either a sound-folding setting or one folding rule.
 pub(super) fn handle_sal(spin: &mut SpellBuilder<'_>, items: &[&CStr]) {
     let slot = match items[1].to_bytes() {
-        b"followup" => Some(&mut spin.si_followup),
-        b"collapse_result" => Some(&mut spin.si_collapse),
-        b"remove_accents" => Some(&mut spin.si_rem_accents),
+        b"followup" => Some(&mut spin.followup),
+        b"collapse_result" => Some(&mut spin.collapse),
+        b"remove_accents" => Some(&mut spin.remove_accents),
         _ => None,
     };
     if let Some(slot) = slot {
-        *slot = c_int::from(sal_to_bool(items[2]));
+        *slot = sal_to_bool(items[2]);
         return;
     }
     // "_" means the rule deletes what it matched.
     let to = if items[2] == c"_" { c"" } else { items[2] };
     let chars = Chars {
         table: &spin.table,
-        words: &spin.si_chars,
+        words: &spin.words,
     };
-    add_fromto(&mut spin.si_sal, chars, items[1], to);
+    add_fromto(&mut spin.sal, chars, items[1], to);
 }
 
 /// Add a case-folded from/to pair to one of the substitution tables.

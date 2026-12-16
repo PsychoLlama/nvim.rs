@@ -39,7 +39,8 @@ pub use check::{
     check_need_cap, expand_spelling, no_spell_checking, spell_check_window, spell_expand_check_cap,
     spell_to_word_end, spell_word_start,
 };
-pub use dump::{ex_spelldump, ex_spellinfo, spell_dump_compl};
+pub(crate) use dump::complete_spelling;
+pub use dump::{ex_spelldump, ex_spellinfo};
 pub(crate) use lang::{compile_cap_prog, compile_cap_prog_value};
 pub use lang::{
     did_set_spell_option, parse_spelllang, spell_delete_wordlist, spell_enc, spell_free_all,

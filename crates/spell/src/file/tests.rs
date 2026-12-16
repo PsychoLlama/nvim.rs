@@ -7,7 +7,7 @@
 //!
 //! # The golden
 //!
-//! `tests/fixtures/one-utf8.spl` is 424 bytes and is what upstream's
+//! `fixtures/one-utf8.spl` is 424 bytes and is what upstream's
 //! `Test_spellfile_verbose` builds: a `.dic` whose first line is the word
 //! count (`1`) and whose only word is `one`, and an empty `.aff`. It is
 //! reproducible because the one timestamp the format carries is written by
@@ -45,14 +45,14 @@
 //! section id is covered only by the read side, against
 //! `runtime/spell/en.utf-8.spl`.
 
-#![cfg(not(miri))]
+#![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
 
-use spell::file::{BuildOptions, CompressionLimits, SpellBuilder, Spl};
-use spell::host::{BuildHost, Decoder, Host, Pace, UnknownEncoding};
-use spell::{
-    CharTable, Dictionaries, LangP, REGION_ALL, SpellContext, SpellLang, Verdict, WordChars,
+use super::{BuildOptions, CompressionLimits, SpellBuilder, Spl};
+use crate::host::{BuildHost, Decoder, Host, Pace, UnknownEncoding};
+use crate::{
+    CharTable, Dictionaries, LangEntry, REGION_ALL, SpellContext, SpellLang, Verdict, WordChars,
 };
 
 /// Nobody is waiting for these files, and nothing in them is worth a word.
@@ -89,9 +89,9 @@ impl BuildHost for Quiet {
 
 /// An empty directory of the case's own.
 fn sandbox(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let dir = std::env::temp_dir().join(format!("nvim-spell-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the target directory is writable");
+    std::fs::create_dir_all(&dir).expect("the temporary directory is writable");
     dir
 }
 
@@ -211,7 +211,7 @@ fn tree_words(byts: &[u8], idxs: &[i32]) -> Vec<String> {
 
 /// The words of a language's case-folded tree.
 fn fold_words(slang: &SpellLang) -> Vec<String> {
-    let (byts, idxs) = slang.sl_fold_tree.as_slices();
+    let (byts, idxs) = slang.fold_tree.as_slices();
     tree_words(byts, idxs)
 }
 
@@ -228,6 +228,7 @@ fn write_one_spl(dir: &Path) -> Vec<u8> {
 /// for byte. A change to the format has to land here, in a diff a reviewer
 /// can see, rather than only in a `.spl` nobody reads.
 #[test]
+#[cfg_attr(miri, ignore)] // reads and writes files
 fn the_writer_reproduces_the_golden_byte_for_byte() {
     let dir = sandbox("golden");
     let written = write_one_spl(&dir);
@@ -244,6 +245,7 @@ fn the_writer_reproduces_the_golden_byte_for_byte() {
 /// no timestamp unless the affix file asks for a `.sug` file, and this one
 /// does not.
 #[test]
+#[cfg_attr(miri, ignore)] // reads and writes files
 fn the_writer_is_deterministic() {
     let dir = sandbox("deterministic");
     let first = write_one_spl(&dir);
@@ -254,6 +256,7 @@ fn the_writer_is_deterministic() {
 /// The header the reader refuses a file over, spelled out where a change to
 /// it is visible.
 #[test]
+#[cfg_attr(miri, ignore)] // reads and writes files
 fn the_golden_carries_the_documented_magic_and_version() {
     assert_eq!(&GOLDEN[..8], b"VIMspell");
     assert_eq!(GOLDEN[8], 50, "VIMSPELLVERSION");
@@ -268,6 +271,7 @@ fn the_golden_carries_the_documented_magic_and_version() {
 /// Round trip: the golden goes back through the reader and the word is in
 /// the tree it built, and nothing else is.
 #[test]
+#[cfg_attr(miri, ignore)] // reads and writes files
 fn the_golden_round_trips_through_the_reader() {
     let dir = sandbox("roundtrip");
     let path = dir.join("one-utf8.spl");
@@ -277,13 +281,14 @@ fn the_golden_round_trips_through_the_reader() {
     let words = fold_words(&lp);
     assert_eq!(words, vec![WORD.to_string()]);
     // The keep-case tree of a lower-case-only word list is empty.
-    assert!(lp.sl_keep_tree.as_slices().0.is_empty());
+    assert!(lp.keep_tree.as_slices().0.is_empty());
 }
 
 /// What the writer wrote is what the reader reads: the same tree comes back
 /// from the bytes the writer produced in this process, not only from the
 /// checked-in copy.
 #[test]
+#[cfg_attr(miri, ignore)] // reads and writes files
 fn the_writer_and_the_reader_agree() {
     let dir = sandbox("writer-reader");
     write_one_spl(&dir);
@@ -297,6 +302,7 @@ fn the_writer_and_the_reader_agree() {
 /// nothing to keep. This is the case that would notice a section parser
 /// going wrong; the 424-byte golden has only two of them.
 #[test]
+#[cfg_attr(miri, ignore)] // reads and writes files
 fn the_shipped_english_language_loads_with_its_sections() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -318,35 +324,32 @@ fn the_shipped_english_language_loads_with_its_sections() {
     //
     // SN_REGION: the five two-letter regions, lower-cased as the reader
     // stores them, in the order the file lists them.
-    let regions = std::ffi::CStr::from_bytes_until_nul(&lp.sl_regions).expect("terminated");
+    let regions = std::ffi::CStr::from_bytes_until_nul(&lp.regions).expect("terminated");
     assert_eq!(regions.to_bytes(), b"usaucagbnz");
     // SN_MIDWORD, one character long.
-    assert!(!lp.sl_midword.is_empty(), "SN_MIDWORD");
+    assert!(!lp.midword.is_empty(), "SN_MIDWORD");
     // SN_SOFO is absent and SN_SAL present, which is what makes
     // sound-folding fall to the `SAL` rules.
-    assert!(!lp.sl_sofo);
-    assert!(!lp.sl_sal.is_empty(), "SN_SAL");
-    assert!(!lp.sl_rep.is_empty(), "SN_REP");
-    assert!(!lp.sl_repsal.is_empty(), "SN_REPSAL");
-    assert!(lp.sl_has_map, "SN_MAP");
-    assert!(!lp.sl_wordcount.is_empty(), "SN_WORDS (the COMMON list)");
+    assert!(!lp.sofo);
+    assert!(!lp.sal.is_empty(), "SN_SAL");
+    assert!(!lp.rep.is_empty(), "SN_REP");
+    assert!(!lp.repsal.is_empty(), "SN_REPSAL");
+    assert!(lp.has_map, "SN_MAP");
+    assert!(!lp.word_counts.is_empty(), "SN_WORDS (the COMMON list)");
     // SN_SUGFILE: the timestamp a `.sug` file would have to match. There
     // is no `.sug` in the tree, so this is the only place the field is
     // seen at all.
-    assert_ne!(lp.sl_sugtime, 0, "SN_SUGFILE");
+    assert_ne!(lp.sug_time, 0, "SN_SUGFILE");
     // Sections the file does *not* carry, named so that a reader that
     // started inventing them is caught too.
-    assert!(lp.sl_info.is_none(), "no SN_INFO");
-    assert_eq!(lp.sl_prefixcnt, 0, "no SN_PREFCOND");
+    assert!(lp.info.is_none(), "no SN_INFO");
+    assert_eq!(lp.prefix_count, 0, "no SN_PREFCOND");
     // The constructor's default, untouched: no SN_COMPOUND.
-    assert_eq!(lp.sl_compmax, 254, "no SN_COMPOUND");
-    assert!(!lp.sl_nobreak, "no SN_NOBREAK");
-    assert!(lp.sl_syllable.is_none(), "no SN_SYLLABLE");
-    assert!(!lp.sl_fold_tree.as_slices().0.is_empty());
-    assert!(
-        !lp.sl_keep_tree.as_slices().0.is_empty(),
-        "a keep-case tree"
-    );
+    assert_eq!(lp.compound_max, 254, "no SN_COMPOUND");
+    assert!(!lp.no_break, "no SN_NOBREAK");
+    assert!(lp.syllable.is_none(), "no SN_SYLLABLE");
+    assert!(!lp.fold_tree.as_slices().0.is_empty());
+    assert!(!lp.keep_tree.as_slices().0.is_empty(), "a keep-case tree");
 
     let words = fold_words(&lp);
     // Sorted, and only weakly: a node may carry more than one word end,
@@ -379,6 +382,7 @@ fn the_shipped_english_language_loads_with_its_sections() {
 /// The tree walk above proves the bytes came back; this proves the lookup
 /// agrees.
 #[test]
+#[cfg_attr(miri, ignore)] // reads and writes files
 fn the_golden_answers_a_check() {
     let dir = sandbox("check");
     let path = dir.join("one-utf8.spl");
@@ -387,7 +391,7 @@ fn the_golden_answers_a_check() {
     dicts.table = CharTable::unicode();
     let id = dicts.insert(load(&path));
     let context = SpellContext {
-        langs: vec![LangP {
+        langs: vec![LangEntry {
             slang: id,
             sallang: Some(id),
             replang: Some(id),
@@ -424,6 +428,7 @@ fn the_golden_answers_a_check() {
 /// The fixtures are the `one` dictionary again with an `.aff` that carries
 /// two `SAL` rules — the smallest thing that makes a `.sug` file at all.
 #[test]
+#[cfg_attr(miri, ignore)] // reads and writes files
 fn a_sug_file_matches_its_spl_once_the_timestamp_is_masked() {
     const SAL_SPL: &[u8] = include_bytes!("fixtures/sal-utf8.spl");
     const SAL_SUG: &[u8] = include_bytes!("fixtures/sal-utf8.sug");

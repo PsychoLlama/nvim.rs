@@ -44,7 +44,7 @@ use crate::SpellIdx;
 /// An empty tree is the language not having that tree at all, which is
 /// what a null `byts` used to say; [`WordTree::is_empty`] is the test.
 #[derive(Default, Debug)]
-pub struct WordTree {
+pub(crate) struct WordTree {
     byts: Box<[u8]>,
     idxs: Box<[SpellIdx]>,
     /// One bit per entry, set where a node starts; worked out the first
@@ -66,7 +66,7 @@ impl WordTree {
 
     /// Whether a node starts at `i`: where a shared sub-tree that was
     /// written by `:mkspell` points, and a malformed one may not.
-    pub fn is_node_start(&self, i: usize) -> bool {
+    pub(crate) fn is_node_start(&self, i: usize) -> bool {
         let bits = self.node_starts.get_or_init(|| {
             let mut bits = vec![0u64; self.byts.len().div_ceil(64)].into_boxed_slice();
             let mut at = 0;
@@ -82,7 +82,7 @@ impl WordTree {
 
     /// Whether the language has this tree at all.
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.byts.is_empty()
     }
 
@@ -95,7 +95,7 @@ impl WordTree {
     /// walk once puts them in registers instead; it was worth 25% of the
     /// suggestion search.
     #[inline]
-    pub fn view(&self) -> Tree<'_> {
+    pub(crate) fn view(&self) -> Tree<'_> {
         Tree {
             byts: &self.byts,
             idxs: &self.idxs,
@@ -106,7 +106,8 @@ impl WordTree {
     /// The unit suite reads a loaded tree back this way, deliberately
     /// without going through the lookup.
     #[inline]
-    pub fn as_slices(&self) -> (&[u8], &[SpellIdx]) {
+    #[cfg(test)]
+    pub(crate) fn as_slices(&self) -> (&[u8], &[SpellIdx]) {
         (&self.byts, &self.idxs)
     }
 
@@ -125,7 +126,7 @@ impl WordTree {
     }
 
     #[inline]
-    pub fn byte(&self, i: usize) -> u8 {
+    pub(crate) fn byte(&self, i: usize) -> u8 {
         self.view().byte(i)
     }
 
@@ -135,7 +136,7 @@ impl WordTree {
     }
 
     #[inline]
-    pub fn child_node(&self, i: usize) -> usize {
+    pub(crate) fn child_node(&self, i: usize) -> usize {
         self.view().child_node(i)
     }
 
@@ -159,7 +160,7 @@ fn clamped<T>(array: &[T], first: usize, len: usize) -> &[T] {
 /// `Copy`, so a walk that moves between the case-folded tree and the
 /// prefix tree assigns rather than re-borrows.
 #[derive(Clone, Copy, Debug)]
-pub struct Tree<'a> {
+pub(crate) struct Tree<'a> {
     byts: &'a [u8],
     idxs: &'a [SpellIdx],
 }
@@ -167,7 +168,7 @@ pub struct Tree<'a> {
 impl<'a> Tree<'a> {
     /// Whether the language has this tree at all.
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.byts.is_empty()
     }
 
@@ -180,33 +181,33 @@ impl<'a> Tree<'a> {
     /// The byte at `i`: a node's child count when `i` is a node start, one
     /// of its children's bytes otherwise.
     #[inline]
-    pub fn byte(&self, i: usize) -> u8 {
+    pub(crate) fn byte(&self, i: usize) -> u8 {
         self.byts.get(i).copied().unwrap_or(0)
     }
 
     /// The index beside the byte at `i`: where that child continues, or —
     /// when the byte is zero — the word's flags.
     #[inline]
-    pub fn idx(&self, i: usize) -> SpellIdx {
+    pub(crate) fn idx(&self, i: usize) -> SpellIdx {
         self.idxs.get(i).copied().unwrap_or(0)
     }
 
     /// How many children the node starting at `n` has.
     #[inline]
-    pub fn node_len(&self, n: usize) -> usize {
+    pub(crate) fn node_len(&self, n: usize) -> usize {
         usize::from(self.byte(n))
     }
 
     /// Whether the child at `i` is a "word ends here" entry.
     #[inline]
-    pub fn ends_word(&self, i: usize) -> bool {
+    pub(crate) fn ends_word(&self, i: usize) -> bool {
         self.byte(i) == 0
     }
 
     /// How many of the `len` children from `first` are word ends. They are
     /// the node's first children, so this is where the real bytes start.
     #[inline]
-    pub fn word_ends(&self, first: usize, len: usize) -> usize {
+    pub(crate) fn word_ends(&self, first: usize, len: usize) -> usize {
         clamped(self.byts, first, len)
             .iter()
             .take_while(|&&b| b == 0)
@@ -282,7 +283,7 @@ impl<'a> Tree<'a> {
     /// Where the child at `i` continues. Only meaningful when the byte
     /// there is not zero: a word end's entry holds flags, not an index.
     #[inline]
-    pub fn child_node(&self, i: usize) -> usize {
+    pub(crate) fn child_node(&self, i: usize) -> usize {
         // A tree the reader accepted never stores a negative index.
         usize::try_from(self.idx(i)).unwrap_or(0)
     }

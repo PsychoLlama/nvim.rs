@@ -14,7 +14,7 @@
 
 use core::ffi::{CStr, c_int};
 
-use ::spell::suggest::{Method, Request, SugInfo};
+use ::spell::suggest::{Method, Request, Search};
 
 use crate::charset::atoi;
 use crate::cstr::until_nul;
@@ -75,7 +75,7 @@ pub(crate) fn spell_suggest_list(
             // A suggestion may replace only part of `word`; what it does
             // not replace goes on the end.
             let mut word = XString::from_bytes(stp.word_bytes());
-            word.push_bytes(sug.bad_from(as_index(stp.st_orglen)));
+            word.push_bytes(sug.bad_from(as_index(stp.replaced_len)));
             word
         })
         .collect()
@@ -87,7 +87,7 @@ pub(crate) fn spell_suggest_list(
 /// The word is checked in the current window, and sound-folded with the first
 /// of its buffer's languages that can. That is right for several files of one
 /// language and not too bad for a mixture like "pl,en".
-fn spell_find_suggest(mut request: Request<'_>, interactive: bool) -> Option<SugInfo> {
+fn spell_find_suggest(mut request: Request<'_>, interactive: bool) -> Option<Search> {
     // A `expr:` item may itself call `spellsuggest()`, which lands
     // back here; the inner call must not evaluate the expression
     // again.
@@ -102,7 +102,7 @@ fn spell_find_suggest(mut request: Request<'_>, interactive: bool) -> Option<Sug
         .find_map(|lp| lp.sallang);
     // A copy: an `expr:` item runs user code.
     let context = Win::current().syntax().read().b_spell.clone();
-    let mut su = DICTIONARIES.with(|dicts| SugInfo::new(dicts, context, &request))?;
+    let mut su = DICTIONARIES.with(|dicts| Search::new(dicts, context, &request))?;
 
     // An expression may change 'spellsuggest' while it runs, so this walks
     // a copy.

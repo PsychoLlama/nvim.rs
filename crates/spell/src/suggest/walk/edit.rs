@@ -57,7 +57,7 @@ impl Walk<'_> {
     pub(super) fn end_nul(&mut self) {
         let level = self.depth;
         let saved = WordFlags::from_bits(self.stack[level].saved_badflags.into());
-        self.su.su_badflags = saved;
+        self.su.bad_flags = saved;
 
         // `bad_idx` is a position the walk reached inside the bad
         // word, the caller's NUL-terminated buffer.
@@ -190,7 +190,7 @@ impl Walk<'_> {
                 // Changing a composing character counts for less.
                 self.stack[level].score -= SCORE_SUBST - SCORE_SUBCOMP;
             } else if !self.soundfold
-                && self.slang.sl_has_map
+                && self.slang.has_map
                 && similar_chars(self.slang, good.get(), bad.get())
             {
                 // So does substituting a character the language's MAP
@@ -335,7 +335,7 @@ impl Walk<'_> {
         // the mismatch had been seen; this guards whichever tree is being
         // walked, so a disagreement can never reach the index below.
         if as_index(at) >= self.tree.len() {
-            self.su.su_gave_up = true;
+            self.su.gave_up = true;
             return;
         }
 

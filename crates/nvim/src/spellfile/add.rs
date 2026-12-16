@@ -63,7 +63,7 @@ use crate::undo::buf_is_changed;
 use i18n::gettext;
 
 use super::mkspell;
-use ::spell::file::valid_spell_word;
+use ::spell::file::is_valid_word;
 
 const SPELL_ADD_RARE: SpellAddType = 2;
 use crate::optionstr::OptString;
@@ -75,7 +75,7 @@ use crate::optionstr::OptString;
 /// zero is the session-only internal word list, and anything else is the
 /// n-th entry of `'spellfile'`.
 pub fn spell_add_word(word: &[u8], what: SpellAddType, idx: c_int, undo: bool) {
-    if !valid_spell_word(word) {
+    if !is_valid_word(word) {
         emsg(gettext(c"E1280: Illegal character in word"));
         return;
     }
@@ -302,7 +302,7 @@ fn init_spellfile() {
     // the ASCII build of the language rather than the current encoding.
     let first = Win::current().syntax().read().b_spell.langs[0].slang;
     let ascii = with_lang(first, |slang| {
-        let file = slang.sl_fname.file_name().unwrap_or_default();
+        let file = slang.path().file_name().unwrap_or_default();
         has_bytes(&cstr::owned(file.as_bytes()), b".ascii.")
     });
     let encoding = spell_enc();
