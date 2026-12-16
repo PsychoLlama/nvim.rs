@@ -432,7 +432,9 @@ func Test_spellsuggest_option_file()
   call assert_equal([], spellsuggest('teribal', 2))
   call assert_equal([], spellsuggest('terribal', 2))
 
-  set spell spellsuggest=best,file:Xspellsuggest
+  " No time limit: a slow build on a busy machine does not get to the end of
+  " the search in the usual 5 seconds.
+  set spell spellsuggest=timeout:-1,best,file:Xspellsuggest
   call assert_equal(['vim', 'Emacs'],       spellsuggest('emacs', 2))
   call assert_equal(['terrible', 'tribal'], spellsuggest('theribal', 2))
   call assert_equal(['tribal'],             spellsuggest('teribal', 1))
