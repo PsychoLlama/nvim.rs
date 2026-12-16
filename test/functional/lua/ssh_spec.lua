@@ -602,7 +602,9 @@ describe('remote-ssh', function()
           return vim.rpcrequest(ch, 'nvim_eval', 'g:chans') > before
         end))
         obj:write(nil) -- ssh disconnects: stops the new server (no user activity).
-        return { mode, new:wait(5000).code ~= 124, obj:wait(5000).code == 0 }
+        -- Nvim.rs deflake (test/DEFLAKES.md): `serve()` itself waits up to 5 s for
+        -- the server it stopped, so a 5 s deadline here races it.
+        return { mode, new:wait(5000).code ~= 124, obj:wait(60000).code == 0 }
       end)
     )
 
