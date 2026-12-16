@@ -19,7 +19,6 @@
     "crates/nvim/src/mbyte/case.rs": 3,
     "crates/nvim/src/option/didset.rs": 1,
     "crates/nvim/src/os/fs/mod.rs": 1,
-    "crates/nvim/src/spell/word_numbers.rs": 1,
     "crates/vterm/src/output.rs": 1
   }
 }

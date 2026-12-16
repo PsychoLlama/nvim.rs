@@ -487,7 +487,7 @@ fn load_sug(spl: &mut Spl, slang: &mut SpellLang) {
 fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
     spell_read_tree(spl, &mut slang.sl_sound_tree, false, 0)?;
 
-    let word_numbers = slang.word_numbers.insert(WordNumbers::new());
+    let word_numbers = slang.word_numbers.insert(WordNumbers::default());
     let wcount = spl.get4c()?;
     if wcount < 0 {
         return Err(SpellReadError::Format);
@@ -496,18 +496,16 @@ fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
     // One list per word end, each a NUL-terminated run of encoded word
     // numbers.
     let mut line: Vec<u8> = Vec::with_capacity(100);
-    for wordnr in 0..wcount {
+    for _ in 0..wcount {
         line.clear();
         loop {
             let c = spl.byte()?;
-            line.push(c);
             if c == 0 {
                 break;
             }
+            line.push(c);
         }
-        word_numbers
-            .append(wordnr, &line)
-            .map_err(|_| SpellReadError::Other)?;
+        word_numbers.push(&line);
     }
 
     // Both trees get their word counts filled in, which is what turns

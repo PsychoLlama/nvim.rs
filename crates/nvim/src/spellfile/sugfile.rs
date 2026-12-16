@@ -44,7 +44,6 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use crate::input::state::GOT_INT;
-use crate::memline::LineError;
 use crate::memory::XString;
 use crate::message::{E_WRITE, emsg};
 use crate::message_fmt::msg_cstr;
@@ -97,8 +96,10 @@ pub(super) fn spell_make_sugfile(spin: &mut SpellInfo, wfname: &CStr) {
     spin.si_foldwcount = 0;
 
     spell_message(spin, c"Performing soundfolding...");
-    if sug_filltree(spin, &mut slang).is_ok() && sug_maketable(spin).is_ok() {
-        let done = spin.word_numbers().line_count();
+    if sug_filltree(spin, &mut slang).is_ok() {
+        sug_maketable(spin);
+        // Counted as the file counts them, with the empty list at the end.
+        let done = spin.word_numbers().len() + 1;
         smsg!(0, "Number of words after soundfolding: {}", done);
         spell_message(spin, super::wordtree::MSG_COMPRESSING);
         let foldroot = spin.si_foldroot;
@@ -210,37 +211,28 @@ fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Faile
     Ok(())
 }
 
-/// Collect each word end's word numbers into a list. `Err` when one could
-/// not be added.
-fn sug_maketable(spin: &mut SpellInfo) -> Result<(), LineError> {
-    spin.si_word_numbers = Some(WordNumbers::new());
+/// Collect each word end's word numbers into a list.
+fn sug_maketable(spin: &mut SpellInfo) {
+    spin.si_word_numbers = Some(WordNumbers::default());
 
     let mut line: Vec<u8> = Vec::with_capacity(100);
     let root = spin.si_foldroot.and_then(|root| spin.node(root).wn_sibling);
-    sug_filltable(spin, root, 0, &mut line).map(|_| ())
+    sug_filltable(spin, root, &mut line);
 }
 
 /// Walk the sound-fold tree, and for each run of word ends write one line
 /// holding their numbers as byte-encoded differences.
 ///
-/// Returns the next unused word number.
-///
 /// The run of word ends is collapsed to a single node as it goes: the tree
 /// that gets written only needs one, since the numbers now live in the
-/// buffer line rather than in the nodes. `line` is scratch the caller lends
-/// for each line built.
-fn sug_filltable(
-    spin: &mut SpellInfo,
-    node: Option<NodeId>,
-    startwordnr: c_int,
-    line: &mut Vec<u8>,
-) -> Result<c_int, LineError> {
-    let mut wordnr = startwordnr;
+/// lists rather than in the nodes. `line` is scratch the caller lends for
+/// each list built.
+fn sug_filltable(spin: &mut SpellInfo, node: Option<NodeId>, line: &mut Vec<u8>) {
     let mut next = node;
     while let Some(p) = next {
         if spin.node(p).wn_byte != 0 {
             let child = spin.node(p).wn_child;
-            wordnr = sug_filltable(spin, child, wordnr, line)?;
+            sug_filltable(spin, child, line);
             next = spin.node(p).wn_sibling;
             continue;
         }
@@ -259,10 +251,8 @@ fn sug_filltable(
             line.extend_from_slice(&bytes[..len]);
             run = n.wn_sibling;
         }
-        line.push(0);
 
-        spin.word_numbers().append(wordnr, line)?;
-        wordnr += 1;
+        spin.word_numbers().push(line);
 
         // Drop the rest of the run and blank what is left, so the node
         // carries no word number into the file.
@@ -277,7 +267,6 @@ fn sug_filltable(
 
         next = n.wn_sibling;
     }
-    Ok(wordnr)
 }
 
 /// Encode one word-number difference into one to four bytes.
@@ -348,16 +337,15 @@ fn sug_write(spin: &mut SpellInfo, fname: &CStr) {
     put_node(Some(&mut w), spin, tree, 0, 0, false);
 
     // One line per word end, and the empty one after them.
-    let count = spin.word_numbers().line_count();
+    let count = spin.word_numbers().len() + 1;
     w.u32(count);
 
-    for nr in 0..len_as_int(count) {
+    for nr in 0..count {
         let list = spin.word_numbers().list(nr);
-        w.bytes(&list);
+        w.bytes(list);
         // The terminator goes out with the list.
         w.byte(0);
         let len = list.len() + 1;
-        drop(list);
         if !w.landed() {
             emsg(gettext(E_WRITE));
             return;

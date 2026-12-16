@@ -35,6 +35,7 @@
 use crate::cstr::until_nul;
 use crate::mbyte::{char_at, char_len};
 use crate::message::internal_error;
+use crate::narrow::as_index;
 use crate::os::libc::int16_t;
 use crate::spell::{
     LOADED_LANGS, WordFlags, WordHasher, allcap_copy, make_case_word, spell_soundfold,
@@ -159,12 +160,12 @@ pub(super) fn add_sound_suggest(
         .word_numbers
         .as_ref()
         .expect("a loaded `.sug` has its word numbers");
-    let deltas = word_numbers.list(sfwordnr);
+    let deltas = word_numbers.list(as_index(sfwordnr));
     let mut pos = 0;
     let mut orgnr = 0;
 
     while pos < deltas.len() {
-        orgnr += bytes2offset(&deltas, &mut pos);
+        orgnr += bytes2offset(deltas, &mut pos);
         let (theword, n, i) = word_number_to_letters(slang, orgnr);
         emit_word(su, langp, slang, &theword, n, i, score);
     }
