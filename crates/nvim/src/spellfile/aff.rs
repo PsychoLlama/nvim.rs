@@ -63,7 +63,7 @@ use crate::message_fmt::{msg_bytes, msg_cstr};
 use crate::option::vars::p_enc;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::uint8_t;
-use crate::spell::init_spell_chartab;
+use crate::spell::CharTable;
 use i18n::gettext;
 
 use super::MkspellError;
@@ -829,7 +829,7 @@ fn finish_aff(spin: &mut SpellInfo, aff: &mut AffFile, st: &mut AffState, fname:
     // The case tables are only used to decide whether the word characters
     // need rebuilding; their contents are not kept.
     if (st.fol || st.low || st.upp) && spin.si_clear_chartab != 0 {
-        init_spell_chartab();
+        spin.table = CharTable::unicode();
         spin.si_clear_chartab = 0;
     }
 

@@ -37,7 +37,6 @@
 use crate::mbyte::Codepoint;
 use crate::mbyte::{char_at, char_len, cluster_len, encode_char, utf_char2len};
 use crate::narrow::as_index;
-use crate::spell::spell_iswordp;
 use crate::spellsuggest::walk::{State, Walk, frame_pos};
 use crate::spellsuggest::{SCORE_SWAP, SCORE_SWAP3};
 use core::ffi::c_int;
@@ -72,7 +71,7 @@ impl Walk<'_> {
         //
         // The byte at `bad_idx` was just tested non-NUL, so the
         // character there is inside the bad word.
-        if !self.soundfold && !spell_iswordp(&self.fword[bad_idx..], &self.su.su_context.chars) {
+        if !self.soundfold && !self.su.chars(self.dicts).is_word(&self.fword[bad_idx..]) {
             self.stack[level].state = State::RepIni;
             return;
         }
@@ -84,7 +83,7 @@ impl Walk<'_> {
         } else if !self.soundfold
             // The byte after the first character was just tested
             // non-NUL, so the character there is inside the bad word too.
-            && !spell_iswordp(&self.fword[bad_idx + first_len..], &self.su.su_context.chars)
+            && !self.su.chars(self.dicts).is_word(&self.fword[bad_idx + first_len..])
         {
             first // don't swap a non-word character
         } else {
@@ -155,7 +154,10 @@ impl Walk<'_> {
         // `third_at` is a character boundary at or before the
         // terminator, so the character there is inside the bad word.
         let third = if !self.soundfold
-            && !spell_iswordp(&self.fword[bad_idx + third_at..], &self.su.su_context.chars)
+            && !self
+                .su
+                .chars(self.dicts)
+                .is_word(&self.fword[bad_idx + third_at..])
         {
             first // don't swap a non-word character
         } else {
@@ -214,10 +216,10 @@ impl Walk<'_> {
         //
         // `first_len` is a character boundary inside the bad word.
         if !self.soundfold
-            && !spell_iswordp(
-                &self.fword[bad_idx + first_len..],
-                &self.su.su_context.chars,
-            )
+            && !self
+                .su
+                .chars(self.dicts)
+                .is_word(&self.fword[bad_idx + first_len..])
         {
             self.stack[level].state = State::RepIni;
             return;

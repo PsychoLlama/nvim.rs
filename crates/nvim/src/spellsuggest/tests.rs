@@ -14,7 +14,7 @@ use super::{MAXWLEN, SCORE_DEL, SCORE_MAXMAX, SCORE_SUBST, SCORE_SWAP, SugInfo, 
 use crate::cstr::until_nul;
 use crate::memory::XString;
 use crate::spell::WordTree;
-use crate::spell::{SpellIdx, SpellLang};
+use crate::spell::{CharTable, Dictionaries, SpellIdx, SpellLang};
 
 /// A tree of the words "ab", "ac" and "b", with every node's own entry the
 /// number of words below it, as the `.sug` reader leaves a case-folded tree.
@@ -26,8 +26,7 @@ fn ab_ac_b() -> WordTree {
 
 /// A language whose case-folded and sound-folded trees are both
 /// [`ab_ac_b`], and whose keep-case tree holds "éb": a multi-byte word,
-/// matched a byte per node. (Its upper-case round is not exercised: the
-/// case tables are only filled in by an editor's start-up.)
+/// matched a byte per node.
 fn lang() -> Box<SpellLang> {
     let mut lang = SpellLang::new(b"test", XString::from_bytes(b"test.spl"));
     lang.sl_fold_tree = ab_ac_b();
@@ -76,16 +75,18 @@ fn a_word_number_walks_back_to_its_letters() {
 #[test]
 fn the_keep_case_spelling_is_found_a_byte_per_node() {
     let lang = lang();
+    let table = CharTable::unicode();
     let mut kword = [0xffu8; MAXWLEN];
-    find_keepcap_word(&lang, "éb\0".as_bytes(), &mut kword);
+    find_keepcap_word(&table, &lang, "éb\0".as_bytes(), &mut kword);
     assert_eq!(until_nul(&kword), "éb".as_bytes());
     // A word the keep-case tree does not hold comes back empty.
-    find_keepcap_word(&lang, b"b", &mut kword);
+    find_keepcap_word(&table, &lang, b"b", &mut kword);
     assert_eq!(until_nul(&kword), b"");
 }
 
 #[test]
 fn the_two_edit_distances_agree_under_the_limit() {
+    let table = CharTable::unicode();
     let pairs: [(&[u8], &[u8], i32); 5] = [
         (b"the", b"the", 0),
         (b"teh", b"the", SCORE_SWAP),
@@ -94,12 +95,16 @@ fn the_two_edit_distances_agree_under_the_limit() {
         (b"ab\0junk", b"ab", 0),
     ];
     for (bad, good, want) in pairs {
-        assert_eq!(spell_edit_score(None, bad, good), want, "{bad:?} {good:?}");
-        assert_eq!(spell_edit_score_limit(None, bad, good, 300), want);
+        assert_eq!(
+            spell_edit_score(&table, None, bad, good),
+            want,
+            "{bad:?} {good:?}"
+        );
+        assert_eq!(spell_edit_score_limit(&table, None, bad, good, 300), want);
     }
     // Past the limit the cut-off answer is "too far".
     assert_eq!(
-        spell_edit_score_limit(None, b"abcdef", b"uvwxyz", 100),
+        spell_edit_score_limit(&table, None, b"abcdef", b"uvwxyz", 100),
         SCORE_MAXMAX
     );
 }
@@ -126,10 +131,12 @@ fn sug_for(line: &[u8], badlen: i32) -> SugInfo {
 
 #[test]
 fn a_suggestion_replaces_no_more_than_it_changes() {
+    let dicts = Dictionaries::new();
     let mut su = sug_for(b"teh word", 3);
     // The shared " word" is not part of the replacement.
     add_suggestion(
         &mut su,
+        &dicts,
         List::Main,
         b"the word\0",
         8,
@@ -143,12 +150,45 @@ fn a_suggestion_replaces_no_more_than_it_changes() {
     assert_eq!(su.su_ga[0].word_bytes(), b"the");
     assert_eq!(su.su_ga[0].st_orglen, 3);
     // The same suggestion again only lowers the score.
-    add_suggestion(&mut su, List::Main, b"the", 3, 90, 0, false, None, false);
-    add_suggestion(&mut su, List::Main, b"the", 3, 95, 0, false, None, false);
+    add_suggestion(
+        &mut su,
+        &dicts,
+        List::Main,
+        b"the",
+        3,
+        90,
+        0,
+        false,
+        None,
+        false,
+    );
+    add_suggestion(
+        &mut su,
+        &dicts,
+        List::Main,
+        b"the",
+        3,
+        95,
+        0,
+        false,
+        None,
+        false,
+    );
     assert_eq!(su.su_ga.len(), 1);
     assert_eq!(su.su_ga[0].st_score, 90);
     // Replacing the bad word by itself is no suggestion at all.
-    add_suggestion(&mut su, List::Main, b"teh", 3, 10, 0, false, None, false);
+    add_suggestion(
+        &mut su,
+        &dicts,
+        List::Main,
+        b"teh",
+        3,
+        10,
+        0,
+        false,
+        None,
+        false,
+    );
     assert_eq!(su.su_ga.len(), 1);
     // A banned word is remembered without its NUL and only once.
     add_banned(&mut su, b"teh\0x");

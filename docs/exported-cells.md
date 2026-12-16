@@ -59,9 +59,7 @@ binary as well as the default one.
 
 ## `spell`
 
-- `neovim::spell::DID_SET_SPELLTAB`
 - `neovim::spell::INT_WORDLIST`
-- `neovim::spell::SPELLTAB`
 
 ## `startup`
 

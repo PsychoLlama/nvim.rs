@@ -14,7 +14,7 @@ use crate::mbyte::{Codepoint, c_cluster_len, char_at, char_len};
 pub struct SpellContext {
     /// `'spelllang'`'s languages, in its order.
     pub langs: Vec<LangP>,
-    pub chars: WordChars,
+    pub words: WordChars,
     /// `'spelloptions'` has "camel": `fooBar` is two words.
     pub camel_case: bool,
 }

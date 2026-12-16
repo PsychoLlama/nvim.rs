@@ -90,9 +90,9 @@ use crate::narrow::as_index;
 use crate::os::input::os_breakcheck;
 use crate::os::libc::int64_t;
 use crate::profile::{profile_passed_limit, profile_setlimit};
+use crate::spell::{Dictionaries, Tree, WordFlags};
 use crate::spell::{LangP, SpellIdx, SpellLang};
-use crate::spell::{LoadedLangs, Tree, WordFlags};
-use crate::spellsuggest::{MAXWLEN, SPELL_SUGGEST_TIMEOUT, SugInfo};
+use crate::spellsuggest::{MAXWLEN, SugInfo};
 use crate::types::ProfTime;
 use core::ffi::c_int;
 
@@ -269,6 +269,7 @@ const _: () = assert!(size_of::<Frame>() == 32);
 pub(crate) struct Walk<'a> {
     /// The suggestion state being filled, and the language being searched.
     pub su: &'a mut SugInfo,
+    pub dicts: &'a Dictionaries,
     pub langp: LangP,
     pub slang: &'a SpellLang,
     /// The language whose `REP` items the walk uses, if any.
@@ -336,16 +337,16 @@ pub(crate) struct Walk<'a> {
 /// `sl_rep`.
 ///
 /// `fword` is the bad word, NUL-terminated in a buffer of `MAXWLEN`, and
-/// `langp`'s language is looked up in `langs`; a language whose slot is empty
+/// `langp`'s language is looked up in `dicts`; a language whose slot is empty
 /// is not walked.
 pub(super) fn suggest_trie_walk(
     su: &mut SugInfo,
     langp: LangP,
-    langs: &LoadedLangs,
+    dicts: &Dictionaries,
     fword: &mut [u8],
     soundfold: bool,
 ) {
-    if let Some(mut walk) = Walk::new(su, langp, langs, fword, soundfold) {
+    if let Some(mut walk) = Walk::new(su, langp, dicts, fword, soundfold) {
         walk.run();
     }
 }
@@ -355,14 +356,14 @@ impl<'a> Walk<'a> {
     fn new(
         su: &'a mut SugInfo,
         langp: LangP,
-        langs: &'a LoadedLangs,
+        dicts: &'a Dictionaries,
         fword: &'a mut [u8],
         soundfold: bool,
     ) -> Option<Walk<'a>> {
         debug_assert_eq!(fword.len(), MAXWLEN);
         // Resolved once: a lookup per step cost the search a per cent.
-        let slang = langs.get(langp.slang)?;
-        let replang = langp.replang.and_then(|id| langs.get(id));
+        let slang = dicts.get(langp.slang)?;
+        let replang = langp.replang.and_then(|id| dicts.get(id));
         // The sound-fold tree has no prefixes.
         let words = if soundfold {
             &slang.sl_sound_tree
@@ -372,6 +373,7 @@ impl<'a> Walk<'a> {
         let (word_tree, prefix_tree) = (words.view(), slang.sl_prefix_tree.view());
         let mut walk = Walk {
             su,
+            dicts,
             langp,
             slang,
             replang,
@@ -404,7 +406,7 @@ impl<'a> Walk<'a> {
             walk.stack[0].state = State::NoPrefix; // without a prefix first
         }
 
-        let timeout = SPELL_SUGGEST_TIMEOUT.get();
+        let timeout = walk.su.su_timeout;
         if timeout > 0 {
             walk.time_limit = profile_setlimit(int64_t::from(timeout));
         }
@@ -464,7 +466,7 @@ impl<'a> Walk<'a> {
             os_breakcheck();
             self.interrupted = GOT_INT.get();
             self.breakcheckcount = 1000;
-            if SPELL_SUGGEST_TIMEOUT.get() > 0 && profile_passed_limit(self.time_limit) {
+            if self.su.su_timeout > 0 && profile_passed_limit(self.time_limit) {
                 self.su.su_gave_up = true;
             }
         }

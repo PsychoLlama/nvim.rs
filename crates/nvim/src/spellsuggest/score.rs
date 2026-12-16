@@ -40,8 +40,8 @@ use crate::cstr::until_nul;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{char_at, char_len};
 use crate::narrow::{as_index, len_as_int};
+use crate::spell::{CharTable, Dictionaries, spell_soundfold};
 use crate::spell::{MAXWLEN_INT, SpellLang};
-use crate::spell::{spell_casefold, spell_soundfold, spelltab_fold};
 use crate::spellsuggest::{
     MAXWLEN, SCORE_COMMON1, SCORE_COMMON2, SCORE_COMMON3, SCORE_DEL, SCORE_ICASE, SCORE_INS,
     SCORE_MAXMAX, SCORE_SIMILAR, SCORE_SUBST, SCORE_SWAP, SCORE_THRES2, SCORE_THRES3, SugInfo,
@@ -58,17 +58,6 @@ pub(super) const EMPTY_SOUND: SoundBuf = [0; MAXWLEN];
 /// The character that sound-folding puts at the front of a word starting
 /// with a vowel. Adding or dropping one is cheaper than a real edit.
 pub(crate) const SOUND_VOWEL: u8 = b'*';
-
-/// Fold a character for comparison, mirroring the `SPELL_TOFOLD` macro:
-/// the byte table covers Latin-1, everything above it goes through the
-/// Unicode fold.
-pub(super) fn spell_tofold(c: c_int) -> c_int {
-    if c >= 128 {
-        Codepoint::new(c).fold().get()
-    } else {
-        c_int::from(spelltab_fold(as_index(c)))
-    }
-}
 
 /// Decode a word into code points, with a terminating zero after them.
 /// The word ends at its end or at a NUL, and has at most `MAXWLEN - 1`
@@ -421,6 +410,7 @@ pub(super) fn soundalike_score(goodstart: &SoundBuf, badstart: &SoundBuf) -> c_i
 /// Both words end at their end or at a NUL, and are shorter than
 /// `MAXWLEN` characters.
 pub(super) fn spell_edit_score(
+    table: &CharTable,
     slang: Option<&SpellLang>,
     badword: &[u8],
     goodword: &[u8],
@@ -452,7 +442,7 @@ pub(super) fn spell_edit_score(
                 continue;
             }
 
-            let mut best = substitute_cost(slang, bc, gc) + cnt[idx(i - 1, j - 1)];
+            let mut best = substitute_cost(table, slang, bc, gc) + cnt[idx(i - 1, j - 1)];
             if i > 1 && j > 1 && bc == wgoodword[j - 2] && wbadword[i - 2] == gc {
                 best = best.min(SCORE_SWAP + cnt[idx(i - 2, j - 2)]);
             }
@@ -468,8 +458,8 @@ pub(super) fn spell_edit_score(
 /// What replacing `bc` with `gc` costs: a case difference is cheap, a
 /// difference the language's `MAP` lines call similar is cheaper than a
 /// plain substitution.
-fn substitute_cost(slang: Option<&SpellLang>, bc: c_int, gc: c_int) -> c_int {
-    if spell_tofold(bc) == spell_tofold(gc) {
+fn substitute_cost(table: &CharTable, slang: Option<&SpellLang>, bc: c_int, gc: c_int) -> c_int {
+    if table.fold(Codepoint::new(bc)) == table.fold(Codepoint::new(gc)) {
         return SCORE_ICASE;
     }
     match slang {
@@ -500,6 +490,7 @@ const SCORE_EDIT_MIN: c_int = SCORE_SIMILAR;
 /// Both words end at their end or at a NUL, and are shorter than
 /// `MAXWLEN` characters.
 pub(super) fn spell_edit_score_limit(
+    table: &CharTable,
     slang: Option<&SpellLang>,
     badword: &[u8],
     goodword: &[u8],
@@ -609,7 +600,7 @@ pub(super) fn spell_edit_score_limit(
 
             // Substituting is the same as deleting a character from both
             // words at once.
-            score += substitute_cost(slang, bc, gc);
+            score += substitute_cost(table, slang, bc, gc);
             if score < minscore {
                 gi += 1;
                 bi += 1;
@@ -662,6 +653,7 @@ pub(super) fn stp_sal_score(
     word: &[u8],
     orglen: c_int,
     su: &SugInfo,
+    dicts: &Dictionaries,
     slang: &SpellLang,
     badsound: &SoundBuf,
 ) -> c_int {
@@ -677,12 +669,9 @@ pub(super) fn stp_sal_score(
         // Sound-fold the bad word with the extra characters that the
         // suggestion covers.
         let mut fword = EMPTY_SOUND;
-        let _ = spell_casefold(
-            &su.su_context.chars,
-            &su.su_bad,
-            as_index(orglen),
-            &mut fword,
-        );
+        let _ = su
+            .chars(dicts)
+            .casefold(&su.su_bad, as_index(orglen), &mut fword);
 
         // Joining two words changes the sound a lot -- "t he" sounds
         // like "t h" where "the" sounds like "@" -- so drop the blanks,
@@ -702,7 +691,7 @@ pub(super) fn stp_sal_score(
             fword[kept] = 0;
         }
 
-        spell_soundfold(slang, &su.su_context.chars, &fword, true, &mut badsound2);
+        spell_soundfold(slang, su.chars(dicts), &fword, true, &mut badsound2);
         &badsound2
     };
 
@@ -722,7 +711,7 @@ pub(super) fn stp_sal_score(
         word
     };
 
-    spell_soundfold(slang, &su.su_context.chars, pgood, false, &mut goodsound);
+    spell_soundfold(slang, su.chars(dicts), pgood, false, &mut goodsound);
 
     soundalike_score(&goodsound, pbad)
 }

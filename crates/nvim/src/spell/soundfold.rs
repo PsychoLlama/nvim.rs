@@ -33,8 +33,8 @@ use crate::memory::XString;
 use crate::regexp::low_byte;
 use crate::spell::{SalItem, SpellLang};
 
-use super::chartab::{spell_casefold, spell_iswordp_nmw, spell_iswordp_w};
-use super::{LOADED_LANGS, MAXWLEN, WordChars};
+use super::chartab::Chars;
+use super::{DICTIONARIES, MAXWLEN};
 use crate::optionstr::OptString;
 
 /// `soundfold()`: the sound-fold of `word` in the first of the window's
@@ -44,14 +44,14 @@ pub fn eval_soundfold(word: &CStr) -> XString {
     let win = Win::current();
     let syn = win.syntax().read();
     if win.wo_spell() != 0 && syn.b_p_spl.first_byte() != 0 {
-        let folded = LOADED_LANGS.with(|langs| {
+        let folded = DICTIONARIES.with(|langs| {
             syn.b_spell.langs.iter().find_map(|lp| {
                 let slang = langs.get(lp.slang)?;
                 slang.has_soundfold().then(|| {
                     let mut sound = [0u8; MAXWLEN];
                     spell_soundfold(
                         slang,
-                        &syn.b_spell.chars,
+                        langs.chars(&syn.b_spell.words),
                         word.to_bytes(),
                         false,
                         &mut sound,
@@ -77,7 +77,7 @@ pub fn eval_soundfold(word: &CStr) -> XString {
 /// not care. `inword` ends at its end or at a NUL, whichever comes first.
 pub fn spell_soundfold(
     slang: &SpellLang,
-    chars: &WordChars,
+    chars: Chars<'_>,
     inword: &[u8],
     folded: bool,
     res: &mut [u8],
@@ -89,7 +89,7 @@ pub fn spell_soundfold(
     } else {
         let mut fword = [0u8; MAXWLEN];
         let len = crate::cstr::until_nul(inword).len();
-        let _ = spell_casefold(chars, inword, len, &mut fword);
+        let _ = chars.casefold(inword, len, &mut fword);
         spell_soundfold_wsal(slang, chars, &fword, res);
     }
 }
@@ -170,7 +170,7 @@ fn spell_soundfold_sofo(slang: &SpellLang, inword: &[u8], res: &mut [u8]) {
 /// character the match already compared against the word and found
 /// non-NUL, or the NUL that terminates it, so no index passes `wordlen`.
 ///
-fn spell_soundfold_wsal(slang: &SpellLang, chars: &WordChars, inword: &[u8], res: &mut [u8]) {
+fn spell_soundfold_wsal(slang: &SpellLang, chars: Chars<'_>, inword: &[u8], res: &mut [u8]) {
     let mut word = [0 as c_int; MAXWLEN];
     let wordlen = widen_word(slang, inword, chars, &mut word);
 
@@ -304,7 +304,7 @@ fn spell_soundfold_wsal(slang: &SpellLang, chars: &WordChars, inword: &[u8], res
 fn widen_word(
     slang: &SpellLang,
     inword: &[u8],
-    chars: &WordChars,
+    chars: Chars<'_>,
     word: &mut [c_int; MAXWLEN],
 ) -> usize {
     let mut wordlen = 0usize;
@@ -323,7 +323,7 @@ fn widen_word(
                 did_white = true;
             } else {
                 did_white = false;
-                if !spell_iswordp_nmw(t, chars) {
+                if !chars.is_word_not_mid(t) {
                     continue;
                 }
             }
@@ -344,7 +344,7 @@ fn widen_word(
 /// rule does, the caller reads what the last candidate left there.
 fn rule_applies(
     slang: &SpellLang,
-    chars: &WordChars,
+    chars: Chars<'_>,
     word: &[c_int; MAXWLEN],
     i: usize,
     n: usize,
@@ -402,13 +402,12 @@ fn rule_applies(
     }
 
     let at_word_start = rules[0] == b'^'
-        && (i == 0
-            || !(word[i - 1] == c_int::from(b' ') || spell_iswordp_w(&word[i - 1..], chars)))
-        && (rules[1] != b'$' || !spell_iswordp_w(&word[i + k0..], chars));
+        && (i == 0 || !(word[i - 1] == c_int::from(b' ') || chars.is_word_wide(&word[i - 1..])))
+        && (rules[1] != b'$' || !chars.is_word_wide(&word[i + k0..]));
     let at_word_end = rules[0] == b'$'
         && i > 0
-        && spell_iswordp_w(&word[i - 1..], chars)
-        && !spell_iswordp_w(&word[i + k0..], chars);
+        && chars.is_word_wide(&word[i - 1..])
+        && !chars.is_word_wide(&word[i + k0..]);
     if !(rules[0] == 0 || at_word_start || at_word_end) {
         return false;
     }
@@ -422,7 +421,7 @@ fn rule_applies(
 /// look. Leaves the last follow-up's priority in `p0`.
 fn followup_overrides(
     slang: &SpellLang,
-    chars: &WordChars,
+    chars: Chars<'_>,
     word: &[c_int; MAXWLEN],
     i: usize,
     k: usize,
@@ -464,7 +463,7 @@ fn followup_overrides(
 /// current match.
 fn followup_cuts(
     followup: &SalItem,
-    chars: &WordChars,
+    chars: Chars<'_>,
     word: &[c_int; MAXWLEN],
     i: usize,
     k: usize,
@@ -513,7 +512,7 @@ fn followup_cuts(
     }
 
     // Same length means the follow-up is only a piece of this match.
-    (frules[0] == 0 || (frules[0] == b'$' && !spell_iswordp_w(&word[i + k0..], chars)))
+    (frules[0] == 0 || (frules[0] == b'$' && !chars.is_word_wide(&word[i + k0..])))
         && k0 != k
         && *p0 >= pri
 }

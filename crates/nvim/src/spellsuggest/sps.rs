@@ -20,7 +20,7 @@ use crate::message_fmt::msg_bytes;
 use crate::optionstr::{KeyVal, keyvals};
 use crate::os::input::line_breakcheck;
 use crate::semsg;
-use crate::spell::{captype, make_case_word};
+use crate::spell::DICTIONARIES;
 use crate::spellsuggest::collect::{
     List, add_suggestion, ascii_casecmp, check_suggestions, cleanup_suggestions,
 };
@@ -95,6 +95,7 @@ pub(crate) fn spell_apply_sps(flags: c_int, limit: c_int) {
 /// Find suggestions by evaluating `expr`, the `expr:` item of
 /// `'spellsuggest'`.
 pub(super) fn spell_suggest_expr(su: &mut SugInfo, expr: &[u8]) {
+    let mut found = Vec::new();
     // The list the expression returns is owned here until the handle drops.
     // The work is split up so that `SugInfo` need not be exported to
     // the evaluator.
@@ -105,17 +106,31 @@ pub(super) fn spell_suggest_expr(su: &mut SugInfo, expr: &[u8]) {
                 let Ok((word, score)) = get_spellword(li.li_tv.list_ref().as_deref()) else {
                     continue;
                 };
-                if score >= 0 && score <= su.su_maxscore {
-                    let (badlen, lang) = (su.su_badlen, su.su_sallang);
-                    add_suggestion(su, List::Main, &word, badlen, score, 0, true, lang, false);
-                }
+                found.push((word, score));
             }
         }
     }
 
-    check_suggestions(su, List::Main);
-    let (maxscore, maxcount) = (su.su_maxscore, su.su_maxcount);
-    cleanup_suggestions(&mut su.su_ga, maxscore, maxcount);
+    DICTIONARIES.with(|dicts| {
+        for (word, score) in &found {
+            if (0..=su.su_maxscore).contains(score) {
+                let (badlen, lang) = (su.su_badlen, su.su_sallang);
+                add_suggestion(
+                    su,
+                    dicts,
+                    List::Main,
+                    word,
+                    badlen,
+                    *score,
+                    0,
+                    true,
+                    lang,
+                    false,
+                );
+            }
+        }
+    });
+    finish_outside(su);
 }
 
 /// Find suggestions in `fname`, the `file:` item of `'spellsuggest'`.
@@ -147,27 +162,35 @@ pub(super) fn spell_suggest_file(su: &mut SugInfo, fname: &[u8]) {
         let good = &line[slash + 1..];
         let mut good = &good[..good.iter().position(|&b| b < b' ').unwrap_or(good.len())];
 
-        // A suggestion with no case of its own takes the bad word's.
-        if captype(good, good.len(), &su.su_context.chars).is_empty() {
-            make_case_word(good, &mut cword, su.su_badflags);
-            good = crate::cstr::until_nul(&cword);
-        }
+        DICTIONARIES.with(|dicts| {
+            // A suggestion with no case of its own takes the bad word's.
+            if su.chars(dicts).captype(good, good.len()).is_empty() {
+                dicts.table.make_case_word(good, &mut cword, su.su_badflags);
+                good = crate::cstr::until_nul(&cword);
+            }
 
-        let (badlen, lang) = (su.su_badlen, su.su_sallang);
-        add_suggestion(
-            su,
-            List::Main,
-            good,
-            badlen,
-            SCORE_FILE,
-            0,
-            true,
-            lang,
-            false,
-        );
+            let (badlen, lang) = (su.su_badlen, su.su_sallang);
+            let score = SCORE_FILE;
+            add_suggestion(
+                su,
+                dicts,
+                List::Main,
+                good,
+                badlen,
+                score,
+                0,
+                true,
+                lang,
+                false,
+            );
+        });
     }
+    finish_outside(su);
+}
 
-    check_suggestions(su, List::Main);
+/// Check and sort the list after an outside source added to it.
+fn finish_outside(su: &mut SugInfo) {
+    DICTIONARIES.with(|dicts| check_suggestions(su, dicts, List::Main));
     let (maxscore, maxcount) = (su.su_maxscore, su.su_maxcount);
     cleanup_suggestions(&mut su.su_ga, maxscore, maxcount);
 }

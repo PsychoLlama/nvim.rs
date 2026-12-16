@@ -61,10 +61,10 @@ use crate::strings::concat;
 use crate::syntax::SynBlockRef;
 use crate::window::win_valid_any_tab;
 
-use super::chartab::init_spell_chartab;
-use super::slang::{free_langs, register_lang, with_lang};
+use super::loaded::{init_spell_chartab, register_lang, with_lang};
 use super::{
-    INT_WORDLIST, LAST_REPLACEMENT, LOADED_LANGS, MAXWLEN, REGION_ALL, SpellLoad, languages,
+    DICTIONARIES, Dictionaries, INT_WORDLIST, LAST_REPLACEMENT, MAXWLEN, REGION_ALL, SpellLoad,
+    languages,
 };
 use crate::ascii::ascii_isalpha;
 use crate::optionstr::{OptString, OptStringRef};
@@ -371,7 +371,7 @@ impl LangParse {
         let region = self.split_region(len, filename);
 
         let name = cstr::until_nul(&self.lang).to_vec();
-        let loaded = LOADED_LANGS.with(|langs| {
+        let loaded = DICTIONARIES.with(|langs| {
             langs
                 .iter()
                 .any(|(_, slang)| names_language(slang, &name, filename))
@@ -455,7 +455,7 @@ impl LangParse {
         for id in languages() {
             // The mask, whether the language is NOBREAK, and whether its
             // region is one it does not have.
-            let entry = LOADED_LANGS.with(|langs| {
+            let entry = DICTIONARIES.with(|langs| {
                 let slang = langs.get(id)?;
                 if !names_language(slang, &name, filename) {
                     return None;
@@ -536,7 +536,7 @@ impl LangParse {
     fn has_file(&self, spf_name: &[u8]) -> bool {
         let name = cstr::owned(spf_name);
         self.ga.iter().any(|lp| {
-            LOADED_LANGS.with(|langs| {
+            DICTIONARIES.with(|langs| {
                 langs.get(lp.slang).is_some_and(|slang| {
                     path_full_compare(&name, slang.sl_fname.as_cstr(), false, true) == EQUAL_FILES
                 })
@@ -548,7 +548,7 @@ impl LangParse {
     /// unless it already is, and added with the region the names agreed on.
     fn add_spellfile(&mut self, internal: bool, spf_name: &[u8]) {
         let name = cstr::owned(spf_name);
-        let mut slang = LOADED_LANGS.with(|langs| {
+        let mut slang = DICTIONARIES.with(|langs| {
             langs
                 .iter()
                 .find(|(_, slang)| {
@@ -610,7 +610,7 @@ impl LangParse {
 /// language when that has them, else the first entry's whose name starts
 /// with the same two letters, so that "en-math" uses "en"'s.
 fn lend_tables(ga: &mut [LangP]) {
-    LOADED_LANGS.with(|langs| {
+    DICTIONARIES.with(|langs| {
         // What each entry's language offers: the first two bytes of its
         // name (a region suffix past them does not have to match), whether
         // it sound-folds, and whether it has REP items.
@@ -683,7 +683,7 @@ pub fn spell_free_all() {
         buf.syntax().edit().b_spell.langs = Vec::new();
     }
 
-    free_langs();
+    DICTIONARIES.with_mut(Dictionaries::clear);
 
     spell_delete_wordlist();
 
@@ -791,7 +791,7 @@ impl Win {
     /// Change the window's word characters, through `edit`, which touches
     /// nothing else.
     fn edit_word_chars(self, edit: impl FnOnce(&mut WordChars)) {
-        edit(&mut self.syntax().edit().b_spell.chars);
+        edit(&mut self.syntax().edit().b_spell.words);
     }
 
     /// Publish the languages `'spelllang'` resolved to.

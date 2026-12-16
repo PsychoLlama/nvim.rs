@@ -32,7 +32,7 @@ use crate::narrow::as_index;
 use crate::spell::MAXWLEN_INT;
 use crate::spell::WordFlags;
 use crate::spell::compound_flag;
-use crate::spell::{byte_in_str, can_compound, match_compoundrule, nofold_len, spell_iswordp_nmw};
+use crate::spell::{byte_in_str, can_compound, match_compoundrule, nofold_len};
 use crate::spellsuggest::score::score_wordcount_adj;
 use crate::spellsuggest::walk::node::last_word_start;
 use crate::spellsuggest::walk::{
@@ -146,9 +146,9 @@ impl Walk<'_> {
             self.stack[child].bad_idx as usize,
             &self.su.su_bad,
         );
-        self.su.su_badflags = self
-            .su
-            .captype_between(consumed, as_index(self.su.su_badlen));
+        self.su.su_badflags =
+            self.su
+                .captype_between(self.dicts, consumed, as_index(self.su.su_badlen));
 
         // Restart at the top of the tree.
         self.stack[child].node = 0;
@@ -251,8 +251,11 @@ impl Walk<'_> {
 
         // `bad_idx` is a position the walk reached inside the bad
         // word, the caller's NUL-terminated buffer.
-        let replacing_nonword =
-            !try_compound && !spell_iswordp_nmw(&self.fword[bad_idx..], &self.su.su_context.chars);
+        let replacing_nonword = !try_compound
+            && !self
+                .su
+                .chars(self.dicts)
+                .is_word_not_mid(&self.fword[bad_idx..]);
         if !((replacing_nonword || bad_word_ends) && self.fword_at(bad_idx) != 0 && good_word_ends)
         {
             return;

@@ -48,22 +48,17 @@ use crate::mbyte::Codepoint;
 use crate::spell::WordFlags;
 use core::ffi::c_int;
 use core::ops::ControlFlow;
-use i18n::gettext;
 
 use crate::mbyte::{c_cluster_len, char_count, encode_char, head_off};
-use crate::message::emsg;
 use crate::regexp::vim_regexec_prog;
 use crate::spell::SpellLang;
 
 use super::Tree;
-use super::chartab::{
-    byte_in_str, captype, casefold_len, nofold_len, spell_casefold, spell_iswordp,
-    spell_iswordp_nmw, step, tail,
-};
+use super::chartab::{byte_in_str, nofold_len, step, tail};
 use super::{
-    E_FORMAT, FIND_COMPOUND, FIND_FOLDWORD, FIND_KEEPCOMPOUND, FIND_KEEPWORD, FIND_PREFIX, MAXWLEN,
-    MatchInf, SP_BAD, SP_BANNED, SP_LOCAL, SP_OK, SP_RARE, SpellResult, WordEnd, c_text,
-    count_syllables, spell_valid_case,
+    FIND_COMPOUND, FIND_FOLDWORD, FIND_KEEPCOMPOUND, FIND_KEEPWORD, FIND_PREFIX, MAXWLEN, MatchInf,
+    SP_BAD, SP_BANNED, SP_LOCAL, SP_OK, SP_RARE, SpellResult, WordEnd, c_text, count_syllables,
+    spell_valid_case,
 };
 
 /// Step `at` past the character it starts in `text`, as the pointer walk's
@@ -164,7 +159,7 @@ pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
         // A word character right after the match means this is not the
         // end of a word — unless the language compounds or does not
         // break, in which case what follows may continue it.
-        let word_ends = if spell_iswordp(tail(text!(mip, keep), wlen), chars) {
+        let word_ends = if chars.is_word(tail(text!(mip, keep), wlen)) {
             if slang.sl_compprog.borrow().is_none() && !slang.sl_nobreak {
                 continue;
             }
@@ -220,7 +215,7 @@ pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
 /// [`MatchInf::ends`].
 ///
 /// Answers `false` when the tree nests deeper than any word, which only a
-/// corrupted spell file can do: the error is reported and the stack is
+/// corrupted spell file can do: that is noted and the stack is
 /// back where it was.
 fn push_word_ends(
     mip: &mut MatchInf<'_>,
@@ -249,7 +244,7 @@ fn push_word_ends(
         if children.first() == Some(&0) {
             if mip.ends.len() - base == MAXWLEN {
                 // Only a corrupted spell file can nest this deep.
-                emsg(gettext(E_FORMAT));
+                mip.damaged = true;
                 mip.ends.truncate(base);
                 return false;
             }
@@ -336,7 +331,7 @@ fn try_variant(
         // are not worth checking.
         if mip.cend != Some(wlen) {
             mip.cend = Some(wlen);
-            mip.capflags = captype(mip.word, wlen, mip.chars);
+            mip.capflags = mip.chars.captype(mip.word, wlen);
         }
 
         if mip.capflags == WordFlags::KEEPCAP || !spell_valid_case(mip.capflags, flags) {
@@ -588,7 +583,7 @@ fn compound_part_allowed(
         } else {
             compoff
         };
-        let capflags = captype(tail(mip.word, p), wlen - p.min(wlen), mip.chars);
+        let capflags = mip.chars.captype(tail(mip.word, p), wlen - p.min(wlen));
         if capflags == WordFlags::KEEPCAP
             || (capflags == WordFlags::ALLCAP && flags.has(WordFlags::FIXCAP))
         {
@@ -602,7 +597,7 @@ fn compound_part_allowed(
             if p > 0 {
                 p -= head_off(mip.word, p - 1) + 1;
             }
-            let reject = if spell_iswordp_nmw(tail(mip.word, p), mip.chars) {
+            let reject = if mip.chars.is_word_not_mid(tail(mip.word, p)) {
                 capflags == WordFlags::ONECAP
             } else {
                 flags.has(WordFlags::ONECAP) && capflags != WordFlags::ONECAP
@@ -627,7 +622,7 @@ fn compound_part_allowed(
         if counts_syllables(slang) {
             // Only syllable counting needs the word itself.
             if keep {
-                let _ = spell_casefold(mip.chars, mip.word, wlen, &mut fword);
+                let _ = mip.chars.casefold(mip.word, wlen, &mut fword);
             } else {
                 let n = endlen.min(MAXWLEN - 1);
                 fword[..n].copy_from_slice(&mip.fword[..n]);
@@ -910,7 +905,7 @@ fn fold_more(mip: &mut MatchInf<'_>) -> usize {
     let word = mip.word;
     loop {
         mip.fend = advance(word, mip.fend);
-        if byte_at(word, mip.fend) == 0 || !spell_iswordp(tail(word, mip.fend), chars) {
+        if byte_at(word, mip.fend) == 0 || !chars.is_word(tail(word, mip.fend)) {
             break;
         }
     }
@@ -922,12 +917,7 @@ fn fold_more(mip: &mut MatchInf<'_>) -> usize {
 
     let fwordlen = mip.fwordlen;
     let taken = mip.fend - p;
-    let folded = casefold_len(
-        chars,
-        tail(word, p),
-        taken,
-        &mut mip.fword[fwordlen..MAXWLEN],
-    );
+    let folded = chars.casefold(tail(word, p), taken, &mut mip.fword[fwordlen..MAXWLEN]);
     let flen = folded.unwrap_or_else(|written| written);
     mip.fwordlen += flen;
     flen

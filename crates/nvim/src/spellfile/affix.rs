@@ -20,7 +20,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::message_fmt::msg_cstr;
 use crate::narrow::len_as_int;
@@ -29,7 +28,6 @@ use core::cell::RefCell;
 use core::ffi::{CStr, c_int};
 
 use crate::mbyte::{c_cluster_len, char_at, head_off};
-use crate::spell::{onecap_copy, spelltab_upper};
 use crate::strings::{any_non_ascii, find_char};
 
 use super::aff::{AffState, item_number};
@@ -261,11 +259,7 @@ pub(super) fn postpone_prefix(
         && c_cluster_len(chop) == chop.len()
     {
         let c = char_at(chop);
-        let c_up = if c >= 128 {
-            c.to_upper()
-        } else {
-            Codepoint::from(spelltab_upper(c.get().cast_unsigned() as usize))
-        };
+        let c_up = spin.table.to_upper(c);
         if c_up != c
             && entry
                 .ae_cond
@@ -284,7 +278,7 @@ pub(super) fn postpone_prefix(
                 if entry.ae_cond.is_some() {
                     // The condition has to match the capitalised form.
                     let mut buf = [0u8; MAXLINELEN as usize];
-                    onecap_copy(items[4].to_bytes(), &mut buf, true);
+                    spin.table.onecap_copy(items[4].to_bytes(), &mut buf, true);
                     let cond = crate::cstr::until_nul(&buf).to_vec();
                     spin.si_arena.charge_str(&cond);
                     *entry.ae_prog.get_mut() =

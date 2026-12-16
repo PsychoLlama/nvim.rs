@@ -36,14 +36,14 @@ use std::collections::hash_map::Entry;
 
 use crate::mbyte::{c_cluster_len, char_at, char_len, encode_char, utf_char2len};
 use crate::message::emsg;
+use crate::spell::{CharTable, count_common_word};
 use crate::spell::{RepItem, SalFirst, SalItem, SpellLang};
-use crate::spell::{ascii_spell_chartab, count_common_word};
 use i18n::gettext;
 
 use super::spl::{SpellReadError, Spl, SplResult, trim_nul};
 use super::{
     COMPOUND_MAX_LEN, E_DUPLICATE_CHAR_IN_MAP_ENTRY, MAXREGIONS, MAXWLEN, SAL_COLLAPSE,
-    SAL_F0LLOWUP, SAL_REM_ACCENTS, set_spell_finish, vim_regcomp,
+    SAL_F0LLOWUP, SAL_REM_ACCENTS, vim_regcomp,
 };
 use crate::regexp::{OwnedProg, RE_MAGIC, RE_STRICT, RE_STRING};
 
@@ -66,11 +66,11 @@ pub(super) fn read_region_section(
 
 /// `SN_CHARFLAGS`: a flags byte per high character, then their folded
 /// forms. Either both parts are present or the section is malformed.
-pub(super) fn read_charflags_section(spl: &mut Spl) -> SplResult<()> {
+pub(super) fn read_charflags_section(spl: &mut Spl, table: &mut CharTable) -> SplResult<()> {
     let flags = spl.read_cnt_string(1)?;
     let fol = spl.read_cnt_string(2)?;
     if !flags.is_empty() && !fol.is_empty() {
-        set_spell_charflags(&flags, &fol);
+        set_spell_charflags(table, &flags, &fol);
     }
     if flags.is_empty() != fol.is_empty() {
         return Err(SpellReadError::Format);
@@ -590,8 +590,8 @@ pub(super) fn set_map_str(slang: &mut SpellLang, map: &[u8]) {
 
 /// Build the word-character table from a `CHARFLAGS` section and install
 /// it, if it agrees with what is already there.
-fn set_spell_charflags(flags: &[u8], fol: &[u8]) {
-    let mut new_st = ascii_spell_chartab();
+fn set_spell_charflags(table: &mut CharTable, flags: &[u8], fol: &[u8]) {
+    let mut new_st = CharTable::ascii();
 
     // `fol` is read as the C string upstream terminated: up to a NUL.
     let fol = cstr::until_nul(fol);
@@ -600,18 +600,20 @@ fn set_spell_charflags(flags: &[u8], fol: &[u8]) {
     // Only the high half is described; the low half is fixed.
     for i in 0..128usize {
         if let Some(&f) = flags.get(i) {
-            new_st.st_isw[i + 128] = f & CF_WORD_BIT != 0;
-            new_st.st_isu[i + 128] = f & CF_UPPER_BIT != 0;
+            new_st.word[i + 128] = f & CF_WORD_BIT != 0;
+            new_st.upper_case[i + 128] = f & CF_UPPER_BIT != 0;
         }
         if at < fol.len() {
             let c = char_at(&fol[at..]);
             at += c_cluster_len(&fol[at..]);
-            new_st.st_fold[i + 128] = low_byte(c.get());
+            new_st.fold[i + 128] = low_byte(c.get());
             // Record the reverse mapping too, when it fits.
-            if len_as_int(i) + 128 != c.get() && new_st.st_isu[i + 128] && c.get() < 256 {
-                new_st.st_upper[c.get().cast_unsigned() as usize] = len_byte(i + 128);
+            if len_as_int(i) + 128 != c.get() && new_st.upper_case[i + 128] && c.get() < 256 {
+                new_st.upper[c.get().cast_unsigned() as usize] = len_byte(i + 128);
             }
         }
     }
-    let _ = set_spell_finish(&new_st);
+    if table.adopt(new_st).is_err() {
+        emsg(gettext(c"E763: Word characters differ between spell files"));
+    }
 }

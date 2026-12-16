@@ -3,8 +3,8 @@
 //! A [`SpellLang`] is everything a single `.spl` file turned into: three word
 //! trees, the affix and compound rules, the sound-folding tables, the REP
 //! list, and — once a `.sug` file has been read — a fourth tree of
-//! sound-folded forms. They are listed in the global `LOADED_LANGS`, and
-//! shared by every window whose `'spelllang'` names them.
+//! sound-folded forms. They are listed in a
+//! [`Dictionaries`](super::Dictionaries), and shared by every window whose `'spelllang'` names them.
 //!
 //! Only three things happen to one here: it is allocated
 //! ([`slang_alloc`]), emptied so the file can be read again
@@ -19,11 +19,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::global_cell::GlobalCell;
 use crate::memory::XString;
-use crate::spell::LangId;
 use crate::strings::find_char;
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 use core::ffi::c_int;
 use std::collections::HashMap;
 
@@ -31,7 +29,7 @@ use crate::mbyte::{c_cluster_len, char_at};
 use crate::os::libc::{uint8_t, uint16_t};
 use crate::spell::SpellLang;
 
-use super::{MAXWLEN, MAXWLEN_INT, MAXWORDCOUNT, SY_MAXLEN, SylItem, WordEnd, WordTree};
+use super::{MAXWLEN, MAXWLEN_INT, MAXWORDCOUNT, SY_MAXLEN, SylItem, WordTree};
 
 /// The hash the `COMMON` table keys words with: upstream's `hash_hash`
 /// (`h = h * 101 + byte`), spread over the word by a multiplicative mix so
@@ -261,117 +259,4 @@ pub(super) fn count_syllables(slang: &SpellLang, word: &[u8]) -> c_int {
         p += len;
     }
     cnt
-}
-
-/// Every language loaded: a slot per language, never reused while the
-/// table lives, and the order they were loaded in.
-pub(crate) struct LoadedLangs {
-    /// The languages, by [`LangId`]. A slot is empty while its language is
-    /// being reloaded, and once [`spell_free_all`](super::spell_free_all)
-    /// has dropped it; a window still naming it then sees no language.
-    slots: Vec<Option<Box<SpellLang>>>,
-    /// Newest first, which is the order a search for a language by name
-    /// or file walks.
-    order: Vec<LangId>,
-    /// The word-endings stack a lookup's tree walks share, kept here so it
-    /// is allocated once rather than zeroed per walk. A `spell_check` takes
-    /// it for the length of one word and puts it back empty.
-    word_ends: Cell<Vec<WordEnd>>,
-}
-impl ::core::fmt::Debug for LoadedLangs {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("LoadedLangs")
-            .field("slots", &self.slots)
-            .field("order", &self.order)
-            .field("word_ends", &format_args!("Cell {{ .. }}"))
-            .finish()
-    }
-}
-
-impl LoadedLangs {
-    const fn new() -> Self {
-        LoadedLangs {
-            slots: Vec::new(),
-            order: Vec::new(),
-            word_ends: Cell::new(Vec::new()),
-        }
-    }
-
-    /// Run `f` with the word-endings stack, which is empty on entry and must
-    /// be left empty. A nested call gets an empty one, which costs it an
-    /// allocation and nothing else.
-    pub(crate) fn with_word_ends<R>(&self, f: impl FnOnce(&mut Vec<WordEnd>) -> R) -> R {
-        let mut ends = self.word_ends.take();
-        let r = f(&mut ends);
-        debug_assert!(ends.is_empty(), "a lookup left word endings behind");
-        self.word_ends.set(ends);
-        r
-    }
-
-    /// The language in slot `id`, if it is there.
-    #[inline]
-    pub(crate) fn get(&self, id: LangId) -> Option<&SpellLang> {
-        self.slots.get(id.0 as usize)?.as_deref()
-    }
-
-    /// [`LoadedLangs::get`], writable.
-    #[inline]
-    pub(crate) fn get_mut(&mut self, id: LangId) -> Option<&mut SpellLang> {
-        self.slots.get_mut(id.0 as usize)?.as_deref_mut()
-    }
-
-    /// The languages, newest first, with their slots.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (LangId, &SpellLang)> {
-        self.order
-            .iter()
-            .filter_map(|&id| self.get(id).map(|slang| (id, slang)))
-    }
-}
-
-/// The language table. Windows name its slots in their spell context.
-pub(crate) static LOADED_LANGS: GlobalCell<LoadedLangs> = GlobalCell::new(LoadedLangs::new());
-
-/// The loaded languages' slots, newest first: a copy to walk, because a
-/// walk may load another language.
-pub(crate) fn languages() -> Vec<LangId> {
-    LOADED_LANGS.with(|langs| langs.order.clone())
-}
-
-/// List a freshly read language as the newest, and answer its slot.
-pub fn register_lang(slang: Box<SpellLang>) -> LangId {
-    LOADED_LANGS.with_mut(|langs| {
-        let id = LangId(u32::try_from(langs.slots.len()).expect("fewer than 2^32 spell files"));
-        langs.slots.push(Some(slang));
-        langs.order.insert(0, id);
-        id
-    })
-}
-
-/// Run `f` over the language in slot `id`, if it is there.
-pub(crate) fn with_lang<R>(id: LangId, f: impl FnOnce(&SpellLang) -> R) -> Option<R> {
-    LOADED_LANGS.with(|langs| langs.get(id).map(f))
-}
-
-/// Take the language out of slot `id` to change it with the table unlocked
-/// -- a reload reads a file and gives messages -- leaving the slot empty
-/// until [`put_lang`] returns it. A lookup meanwhile sees no language
-/// there, as upstream's saw a cleared one.
-pub fn take_lang(id: LangId) -> Option<Box<SpellLang>> {
-    LOADED_LANGS.with_mut(|langs| langs.slots.get_mut(id.0 as usize)?.take())
-}
-
-/// Return a language [`take_lang`] took to its slot.
-pub(crate) fn put_lang(id: LangId, slang: Box<SpellLang>) {
-    LOADED_LANGS.with_mut(|langs| langs.slots[id.0 as usize] = Some(slang));
-}
-
-/// Drop every language. The slots stay allocated, empty, so that an id a
-/// window still holds names nothing rather than a later language.
-pub(crate) fn free_langs() {
-    let dropped = LOADED_LANGS.with_mut(|langs| {
-        langs.order.clear();
-        langs.slots.iter_mut().map(Option::take).collect::<Vec<_>>()
-    });
-    // Dropped outside the borrow: the word numbers of a `.sug` file are a memline to close.
-    drop(dropped);
 }

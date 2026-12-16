@@ -62,16 +62,13 @@ use sps::{spell_suggest_expr, spell_suggest_file};
 
 use crate::charset::atoi;
 use crate::global_cell::GlobalCell;
-use crate::highlight::Hlf;
 use crate::input::state::GOT_INT;
 use crate::mbyte::{c_cluster_len, char_at};
 use crate::option::split_option_part;
 use crate::option::vars::P_SPS;
 use crate::os::input::os_breakcheck;
 use crate::path::MAXPATHL;
-use crate::spell::spell_isupper;
-use crate::spell::{LOADED_LANGS, captype, make_case_word, spell_casefold, spell_soundfold};
-use crate::spell::{LangId, SpellContext, WordChars, spell_check_in};
+use crate::spell::{Chars, DICTIONARIES, Dictionaries, LangId, SpellContext, spell_soundfold};
 use crate::spellfile::suggest_load_files;
 use crate::spellsuggest::collect::{
     List, add_banned, add_suggestion, check_suggestions, clean_count, cleanup_suggestions,
@@ -83,7 +80,6 @@ use core::ffi::{CStr, c_int};
 use core::hash::BuildHasherDefault;
 use std::collections::HashSet;
 
-use crate::highlight_group::HLF_COUNT;
 /// The longest word the spell code handles, and so the size of every word
 /// buffer in this module tree.
 pub(crate) use crate::spell::MAXWLEN;
@@ -215,6 +211,11 @@ pub(crate) struct SugInfo {
     /// `spellsuggest()` that timed out raised `Vim:Interrupt` instead of
     /// answering with what it had found.
     pub su_gave_up: bool,
+    /// Which internal method is asked for, as `SPS_` bits.
+    pub su_method: c_int,
+    /// How long one walk may run for, in milliseconds; no limit at 0 or
+    /// below.
+    pub su_timeout: c_int,
 }
 
 impl SugInfo {
@@ -237,6 +238,8 @@ impl SugInfo {
             su_sallang: None,
             su_sounddone: Vec::new(),
             su_gave_up: false,
+            su_method: SPS_BEST,
+            su_timeout: 0,
         }
     }
 
@@ -256,12 +259,23 @@ impl SugInfo {
         until_nul(&self.su_badword)
     }
 
+    /// The characters words are made of, in this search.
+    #[inline]
+    pub(crate) fn chars<'a>(&'a self, dicts: &'a Dictionaries) -> Chars<'a> {
+        dicts.chars(&self.su_context.words)
+    }
+
     /// The caps type of the bad word from `from` to `to` bytes into it.
-    pub(crate) fn captype_between(&self, from: usize, to: usize) -> WordFlags {
+    pub(crate) fn captype_between(
+        &self,
+        dicts: &Dictionaries,
+        from: usize,
+        to: usize,
+    ) -> WordFlags {
         badword_captype(
             self.bad_from(from),
             to.saturating_sub(from),
-            &self.su_context.chars,
+            self.chars(dicts),
         )
     }
 }
@@ -310,8 +324,8 @@ static SPS_LIMIT: GlobalCell<c_int> = GlobalCell::new(9999);
 /// so that `make_case_word` can turn "WOrd" into "Word" and "WOrD" into
 /// "WORD". The word is the first `end` bytes of `word`, which runs on to
 /// the end of its line.
-pub(crate) fn badword_captype(word: &[u8], end: usize, chars: &WordChars) -> WordFlags {
-    let mut flags = captype(word, end, chars);
+pub(crate) fn badword_captype(word: &[u8], end: usize, chars: Chars<'_>) -> WordFlags {
+    let mut flags = chars.captype(word, end);
     if !flags.has(WordFlags::KEEPCAP) {
         return flags;
     }
@@ -322,7 +336,7 @@ pub(crate) fn badword_captype(word: &[u8], end: usize, chars: &WordChars) -> Wor
     let end = end.min(word.len());
     let mut p = 0;
     while p < end {
-        if spell_isupper(char_at(&word[p..]).get()) {
+        if chars.table.is_upper(char_at(&word[p..])) {
             upper += 1;
             if p == 0 {
                 first = true;
@@ -410,8 +424,6 @@ fn spell_find_suggest(
     // again.
     static EXPR_BUSY: GlobalCell<bool> = GlobalCell::new(false);
 
-    let mut attr: Hlf = HLF_COUNT;
-
     // Start clean.
     *su = SugInfo::new();
     let bad = until_nul(bad);
@@ -421,12 +433,14 @@ fn spell_find_suggest(
     su.su_bad = bad.to_vec();
     su.su_context = Win::current().syntax().read().b_spell.clone();
 
+    // Whether the spell checker has nothing against the word.
+    let mut fine = true;
     su.su_badlen = if badlen != 0 {
         badlen
     } else {
-        let len;
-        (len, attr) = spell_check_in(&su.su_context, bad);
-        len_as_int(len)
+        let checked = DICTIONARIES.with(|dicts| dicts.check(&su.su_context, bad, false));
+        fine = checked.verdict.is_fine();
+        len_as_int(checked.len)
     };
     // `spellsuggest(w, v:numbermax)` asks for every suggestion there is;
     // the list's growth room above the count must still fit in an `int`.
@@ -435,13 +449,16 @@ fn spell_find_suggest(
     su.su_badlen = su.su_badlen.min(MAXWLEN_INT - 1); // just in case
     let badlen = as_index(su.su_badlen);
     copy_terminated(&mut su.su_badword, &bad[..badlen.min(bad.len())]);
-    let _ = spell_casefold(&su.su_context.chars, bad, badlen, &mut su.su_fbadword);
+    DICTIONARIES.with(|dicts| {
+        let chars = dicts.chars(&su.su_context.words);
+        let _ = chars.casefold(bad, badlen, &mut su.su_fbadword);
+        su.su_badflags = badword_captype(bad, badlen, chars);
+    });
     // Upstream note: this breaks if the case-folded text comes out
     // longer than the original, because an illegal byte then throws
     // the pointer arithmetic off.
     su.su_fbadword[badlen] = 0;
 
-    su.su_badflags = badword_captype(bad, badlen, &su.su_context.chars);
     if need_cap {
         su.su_badflags |= WordFlags::ONECAP;
     }
@@ -465,11 +482,11 @@ fn spell_find_suggest(
             su_context,
             ..
         } = su;
-        LOADED_LANGS.with(|langs| {
-            if let Some(lang) = langs.get(id) {
+        DICTIONARIES.with(|dicts| {
+            if let Some(lang) = dicts.get(id) {
                 spell_soundfold(
                     lang,
-                    &su_context.chars,
+                    dicts.chars(&su_context.words),
                     &su_fbadword[..],
                     true,
                     su_sal_badword,
@@ -480,22 +497,28 @@ fn spell_find_suggest(
 
     // A word the spell checker is happy with, spelled lower case, may
     // simply be missing its capital.
-    if !spell_isupper(char_at(bad).get()) && attr == HLF_COUNT {
-        let mut buf = [0u8; MAXPATHL as usize];
-        make_case_word(&su.su_badword, &mut buf, WordFlags::ONECAP);
-        let (badlen, lang) = (su.su_badlen, su.su_sallang);
-        add_suggestion(
-            su,
-            List::Main,
-            &buf,
-            badlen,
-            SCORE_ICASE,
-            0,
-            true,
-            lang,
-            false,
-        );
-    }
+    DICTIONARIES.with(|dicts| {
+        if fine && !dicts.table.is_upper(char_at(bad)) {
+            let mut buf = [0u8; MAXPATHL as usize];
+            dicts
+                .table
+                .make_case_word(&su.su_badword, &mut buf, WordFlags::ONECAP);
+            let (badlen, lang) = (su.su_badlen, su.su_sallang);
+            let score = SCORE_ICASE;
+            add_suggestion(
+                su,
+                dicts,
+                List::Main,
+                &buf,
+                badlen,
+                score,
+                0,
+                true,
+                lang,
+                false,
+            );
+        }
+    });
 
     // Ban the bad word itself; it may be valid in another region.
     if banbadword {
@@ -525,38 +548,46 @@ fn spell_find_suggest(
             SPELL_SUGGEST_TIMEOUT.set(atoi(ms));
         } else if !did_intern {
             // The internal method runs at most once.
-            spell_suggest_intern(su, interactive);
-            do_combine = SPS_FLAGS.get() & SPS_DOUBLE != 0;
+            suggest_load_files();
+            su.su_method = SPS_FLAGS.get();
+            su.su_timeout = SPELL_SUGGEST_TIMEOUT.get();
+            DICTIONARIES.with(|dicts| spell_suggest_intern(su, dicts));
+            // Interrupted searches still show what they found. `GOT_INT` is
+            // only cleared for a command, not for `spellsuggest()`.
+            os_breakcheck();
+            if interactive {
+                GOT_INT.set(false);
+            }
+            DICTIONARIES.with(|dicts| finish_intern(su, dicts));
+            do_combine = su.su_method & SPS_DOUBLE != 0;
             did_intern = true;
         }
     }
 
     if do_combine {
         // Last, because sorting would undo the interleaving.
-        score_combine(su);
+        DICTIONARIES.with(|dicts| score_combine(su, dicts));
     }
 }
 
-/// Run the internal search, in whichever form [`SPS_FLAGS`] asks for.
-fn spell_suggest_intern(su: &mut SugInfo, interactive: bool) {
-    suggest_load_files();
-
+/// Run the internal search, in whichever form `su_method` asks for.
+fn spell_suggest_intern(su: &mut SugInfo, dicts: &Dictionaries) {
     // 1. Special cases, such as a repeated word: "the the" -> "the".
-    suggest_try_special(su);
+    suggest_try_special(su, dicts);
 
     // 2. Inserting, deleting, swapping and changing letters, `REP`
     //    items from the `.aff` file, and splitting the word in two.
-    suggest_try_change(su);
+    suggest_try_change(su, dicts);
 
     // Give the top scorers a sound-a-like score to interleave on.
-    if SPS_FLAGS.get() & SPS_DOUBLE != 0 {
-        score_comp_sal(su);
+    if su.su_method & SPS_DOUBLE != 0 {
+        score_comp_sal(su, dicts);
     }
 
     // 3. Words that sound alike.
-    if SPS_FLAGS.get() & SPS_FAST == 0 {
-        if SPS_FLAGS.get() & SPS_BEST != 0 {
-            rescore_suggestions(su);
+    if su.su_method & SPS_FAST == 0 {
+        if su.su_method & SPS_BEST != 0 {
+            rescore_suggestions(su, dicts);
         }
 
         // Through the sound-fold tree `su_maxscore` bounds the changes
@@ -568,30 +599,27 @@ fn spell_suggest_intern(su: &mut SugInfo, interactive: bool) {
         su.su_sounddone.clear();
         su.su_maxscore = SCORE_SFMAX1;
         su.su_sfmaxscore = SCORE_MAXINIT * 3;
-        suggest_try_soundalike(su);
+        suggest_try_soundalike(su, dicts);
         for ceiling in [SCORE_SFMAX2, SCORE_SFMAX3] {
             if len_as_int(su.su_ga.len()) >= clean_count(su) {
                 break;
             }
             su.su_maxscore = ceiling;
-            suggest_try_soundalike(su);
+            suggest_try_soundalike(su, dicts);
         }
         su.su_maxscore = su.su_sfmaxscore;
         su.su_sounddone = Vec::new();
     }
+}
 
-    // Interrupted searches still show what they found. `GOT_INT` is
-    // only cleared for a command, not for `spellsuggest()`.
-    os_breakcheck();
-    if interactive {
-        GOT_INT.set(false);
-    }
-
-    if SPS_FLAGS.get() & SPS_DOUBLE == 0 && !su.su_ga.is_empty() {
-        if SPS_FLAGS.get() & SPS_BEST != 0 {
-            rescore_suggestions(su);
+/// Sort what the internal search found and drop what will not be shown,
+/// unless the two lists of "double" mode are still to be combined.
+fn finish_intern(su: &mut SugInfo, dicts: &Dictionaries) {
+    if su.su_method & SPS_DOUBLE == 0 && !su.su_ga.is_empty() {
+        if su.su_method & SPS_BEST != 0 {
+            rescore_suggestions(su, dicts);
         }
-        check_suggestions(su, List::Main);
+        check_suggestions(su, dicts, List::Main);
         let (maxscore, maxcount) = (su.su_maxscore, su.su_maxcount);
         cleanup_suggestions(&mut su.su_ga, maxscore, maxcount);
     }
@@ -601,7 +629,7 @@ fn spell_suggest_intern(su: &mut SugInfo, interactive: bool) {
 ///
 /// There is only one: a word typed twice, "the the", whose suggestion is
 /// the word once.
-fn suggest_try_special(su: &mut SugInfo) {
+fn suggest_try_special(su: &mut SugInfo, dicts: &Dictionaries) {
     let fbadword = until_nul(&su.su_fbadword);
     let len = fbadword
         .iter()
@@ -618,17 +646,30 @@ fn suggest_try_special(su: &mut SugInfo) {
 
     // Take the bad word's case with it, so that "The the" -> "The".
     let mut word = [0u8; MAXWLEN];
-    make_case_word(&fbadword[..len], &mut word, su.su_badflags);
+    dicts
+        .table
+        .make_case_word(&fbadword[..len], &mut word, su.su_badflags);
 
     // Score it as one deletion, with a sound-a-like score of zero.
     let (badlen, lang) = (su.su_badlen, su.su_sallang);
     let score = 3 * SCORE_REP / 4;
-    add_suggestion(su, List::Main, &word, badlen, score, 0, true, lang, false);
+    add_suggestion(
+        su,
+        dicts,
+        List::Main,
+        &word,
+        badlen,
+        score,
+        0,
+        true,
+        lang,
+        false,
+    );
 }
 
 /// Find suggestions by adding, removing and swapping letters, in every
 /// language the window has loaded.
-fn suggest_try_change(su: &mut SugInfo) {
+fn suggest_try_change(su: &mut SugInfo, dicts: &Dictionaries) {
     // The walk rewrites the case-folded bad word in place (for `REP`
     // items especially), so it gets a copy. What follows the bad word
     // is appended: changing characters after it may help.
@@ -637,7 +678,7 @@ fn suggest_try_change(su: &mut SugInfo) {
     let n = folded.len();
     fword[..n].copy_from_slice(folded);
     let tail = su.bad_from(as_index(su.su_badlen));
-    let _ = spell_casefold(&su.su_context.chars, tail, tail.len(), &mut fword[n..]);
+    let _ = su.chars(dicts).casefold(tail, tail.len(), &mut fword[n..]);
 
     // Keep the result no longer than the original text.
     let n = su.su_bad.len();
@@ -646,15 +687,13 @@ fn suggest_try_change(su: &mut SugInfo) {
     }
 
     for lp in su.su_context.langs.clone() {
-        LOADED_LANGS.with(|langs| {
-            // A spell file that failed to reload is still in the list, but
-            // everything in it has been cleared.
-            if langs
-                .get(lp.slang)
-                .is_some_and(|lang| !lang.sl_fold_tree.is_empty())
-            {
-                suggest_trie_walk(su, lp, langs, &mut fword, false);
-            }
-        });
+        // A spell file that failed to reload is still in the list, but
+        // everything in it has been cleared.
+        if dicts
+            .get(lp.slang)
+            .is_some_and(|lang| !lang.sl_fold_tree.is_empty())
+        {
+            suggest_trie_walk(su, lp, dicts, &mut fword, false);
+        }
     }
 }

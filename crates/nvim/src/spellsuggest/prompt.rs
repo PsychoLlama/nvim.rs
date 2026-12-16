@@ -55,7 +55,7 @@ use crate::os::libc::ptrdiff_t;
 use crate::search::FORWARD;
 use crate::smsg;
 use crate::spell::{
-    LAST_REPLACEMENT, SMT_ALL, SpellReplacement, check_need_cap, parse_spelllang, spell_iswordp_nmw,
+    DICTIONARIES, LAST_REPLACEMENT, SMT_ALL, SpellReplacement, check_need_cap, parse_spelllang,
 };
 use crate::spellsuggest::{
     SPELL_SUGGEST_TIMEOUT, SPS_BEST, SPS_DOUBLE, SPS_FLAGS, SPS_LIMIT, SugInfo, Suggest,
@@ -206,15 +206,17 @@ fn move_to_bad_word(prev_cursor: Pos) -> Option<c_int> {
     // Back up to before the start of the word...
     let win = Win::current();
     let syn = win.syntax().read();
-    let chars = &syn.b_spell.chars;
-    while p > 0 && spell_iswordp_nmw(&curline[p..], chars) {
-        p -= head_off(&curline, p - 1) + 1;
-    }
-    // ...then forward to its start.
-    while p < curline.len() && !spell_iswordp_nmw(&curline[p..], chars) {
-        p += c_cluster_len(&curline[p..]);
-    }
-    let on_word = spell_iswordp_nmw(&curline[p..], chars);
+    let on_word = DICTIONARIES.with(|dicts| {
+        let chars = dicts.chars(&syn.b_spell.words);
+        while p > 0 && chars.is_word_not_mid(&curline[p..]) {
+            p -= head_off(&curline, p - 1) + 1;
+        }
+        // ...then forward to its start.
+        while p < curline.len() && !chars.is_word_not_mid(&curline[p..]) {
+            p += c_cluster_len(&curline[p..]);
+        }
+        chars.is_word_not_mid(&curline[p..])
+    });
     drop(syn);
     if !on_word {
         beep_flush(); // no word at all

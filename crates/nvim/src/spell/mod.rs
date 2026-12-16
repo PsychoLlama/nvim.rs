@@ -17,10 +17,12 @@
 //! * [`soundfold`] — turning a word into how it sounds. Shared with both
 //!   sibling directories.
 //! * [`lookup`] — walking a language's word tree, the innermost loop.
+//! * [`verdict`] — [`Dictionaries::check`], what one word is worth.
 //! * [`check`] — [`Win::spell_check`], the per-word entry point.
 //! * [`navigate`] — [`Win::spell_move_to`], scanning the buffer for the next
 //!   bad word.
 //! * [`slang`] — the lifetime of one loaded language.
+//! * [`dictionaries`] — all of them, and [`loaded`] the editor's.
 //! * [`lang`] — turning `'spelllang'` into a list of loaded languages.
 //! * [`dump`] — walking a whole tree, for `:spelldump` and completion.
 //!
@@ -58,44 +60,42 @@ use i18n::gettext;
 mod chartab;
 mod check;
 mod context;
+mod dictionaries;
 mod dump;
 mod lang;
+mod loaded;
 mod lookup;
 mod navigate;
 mod slang;
 mod soundfold;
+mod verdict;
 mod word_numbers;
 mod wordtree;
 
-pub use chartab::{
-    allcap_copy, ascii_spell_chartab, byte_in_str, captype, init_spell_chartab, make_case_word,
-    nofold_len, onecap_copy, spell_casefold, spell_iswordp, spell_iswordp_nmw,
-};
-pub(crate) use chartab::{
-    casefold_len, spell_isupper, spelltab_fold, spelltab_isu, spelltab_isw, spelltab_upper,
-};
-pub(crate) use check::spell_check_in;
+pub use chartab::{CharTable, Chars, WordCharsDiffer, byte_in_str, nofold_len};
 pub use check::{
     check_need_cap, expand_spelling, no_spell_checking, spell_check_window, spell_expand_check_cap,
-    spell_to_word_end, spell_valid_case, spell_word_start,
+    spell_to_word_end, spell_word_start,
 };
 pub use context::{SpellContext, WordChars};
+pub use dictionaries::Dictionaries;
 pub use dump::{ex_spelldump, ex_spellinfo, spell_dump_compl};
 pub(crate) use lang::{compile_cap_prog, compile_cap_prog_value};
 pub use lang::{
     did_set_spell_option, parse_spelllang, spell_delete_wordlist, spell_enc, spell_free_all,
     spell_reload, valid_spellfile, valid_spelllang,
 };
+pub(crate) use loaded::DICTIONARIES;
+pub use loaded::{init_spell_chartab, register_lang, take_lang};
+pub(crate) use loaded::{languages, put_lang, with_lang};
 pub(crate) use lookup::compound_flag;
 pub use lookup::{can_compound, match_checkcompoundpattern, match_compoundrule, valid_word_prefix};
 pub use navigate::spell_cat_line;
 use slang::count_syllables;
-pub(crate) use slang::{LOADED_LANGS, LoadedLangs, init_syl_tab, languages, put_lang, with_lang};
-pub use slang::{
-    WordCounts, WordHasher, count_common_word, register_lang, slang_clear, slang_clear_sug,
-    take_lang,
-};
+pub(crate) use slang::init_syl_tab;
+pub use slang::{WordCounts, WordHasher, count_common_word, slang_clear, slang_clear_sug};
 pub use soundfold::{eval_soundfold, spell_soundfold};
+pub use verdict::{Checked, Verdict, spell_valid_case};
 pub use word_numbers::WordNumbers;
 pub(crate) use wordtree::Tree;
 pub use wordtree::WordTree;
@@ -226,7 +226,7 @@ pub(crate) struct WordEnd {
 #[derive(Debug)]
 pub(crate) struct MatchInf<'a> {
     /// The language table the window's entries name.
-    pub langs: &'a LoadedLangs,
+    pub langs: &'a Dictionaries,
     /// The window's languages.
     pub langp: &'a [LangP],
     /// The entry being tried,
@@ -261,15 +261,18 @@ pub(crate) struct MatchInf<'a> {
     /// The best result so far, and the capitalisation it assumed.
     pub result: SpellResult,
     pub capflags: WordFlags,
-    /// The window's word characters.
-    pub chars: &'a WordChars,
+    /// The characters words are made of.
+    pub chars: Chars<'a>,
+    /// A tree nested deeper than any word; see
+    /// [`Checked::damaged`](super::Checked::damaged).
+    pub damaged: bool,
     /// For NOBREAK: the best result reached *without* a good word
     /// following, kept as a fall-back.
     pub result2: SpellResult,
     pub end2: usize,
     /// The endings stack every [`find_word`](lookup::find_word) call of
     /// this lookup shares, nested calls above their callers': a scratch
-    /// [`LoadedLangs`] lends out, so no call zeroes a `MAXWLEN` array.
+    /// [`Dictionaries`] lends out, so no call zeroes a `MAXWLEN` array.
     pub ends: &'a mut Vec<WordEnd>,
 }
 
@@ -280,7 +283,7 @@ impl<'a> MatchInf<'a> {
     pub(crate) fn new(
         word: &'a [u8],
         context: &'a SpellContext,
-        langs: &'a LoadedLangs,
+        langs: &'a Dictionaries,
         ends: &'a mut Vec<WordEnd>,
     ) -> Self {
         MatchInf {
@@ -309,7 +312,8 @@ impl<'a> MatchInf<'a> {
             compextra: 0,
             result: 0,
             capflags: WordFlags::NONE,
-            chars: &context.chars,
+            chars: langs.chars(&context.words),
+            damaged: false,
             result2: 0,
             end2: 0,
             ends,
@@ -346,16 +350,6 @@ pub struct SpellLoad {
 
 /// The word list `zg` appends to when `'spellfile'` is empty.
 pub static INT_WORDLIST: GlobalCell<Option<XString>> = GlobalCell::new(None);
-
-/// The character table currently in force.
-pub static SPELLTAB: GlobalCell<SpellTab> = GlobalCell::new(SpellTab {
-    st_isw: [false; 256],
-    st_isu: [false; 256],
-    st_fold: [0; 256],
-    st_upper: [0; 256],
-});
-/// Whether a `.spl` file replaced [`SPELLTAB`], rather than the encoding.
-pub static DID_SET_SPELLTAB: GlobalCell<bool> = GlobalCell::new(false);
 
 pub const E_FORMAT: &CStr = c"E759: Format error in spell file";
 
@@ -600,10 +594,3 @@ impl SpellLang {
     }
 }
 pub type SpellMoveType = ::core::ffi::c_uint;
-#[derive(Copy, Clone, Debug)]
-pub struct SpellTab {
-    pub st_isw: [bool; 256],
-    pub st_isu: [bool; 256],
-    pub st_fold: [uint8_t; 256],
-    pub st_upper: [uint8_t; 256],
-}

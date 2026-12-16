@@ -35,8 +35,7 @@ use crate::spell::SpellIdx;
 use crate::spell::WordFlags;
 use crate::spell::compound_flag;
 use crate::spell::{
-    can_compound, captype, make_case_word, match_checkcompoundpattern, nofold_len, spell_iswordp,
-    spell_iswordp_nmw, spell_valid_case, valid_word_prefix,
+    can_compound, match_checkcompoundpattern, nofold_len, spell_valid_case, valid_word_prefix,
 };
 use crate::spellsuggest::collect::{List, add_banned, add_suggestion};
 use crate::spellsuggest::score::score_wordcount_adj;
@@ -133,10 +132,10 @@ impl Walk<'_> {
             self.stack[level].bad_idx as usize,
             &self.su.su_bad,
         );
-        let prefix_flags = self.su.captype_between(0, prefix_len);
-        self.su.su_badflags = self
-            .su
-            .captype_between(prefix_len, as_index(self.su.su_badlen));
+        let prefix_flags = self.su.captype_between(self.dicts, 0, prefix_len);
+        self.su.su_badflags =
+            self.su
+                .captype_between(self.dicts, prefix_len, as_index(self.su.su_badlen));
 
         self.go_deeper(0);
         self.depth += 1;
@@ -152,7 +151,7 @@ impl Walk<'_> {
         self.tword[self.stack[child].good_len as usize] = 0;
         let split_off = self.stack[child].split_off as usize;
         let preword_len = self.stack[child].preword_len as usize;
-        make_case_word(
+        self.dicts.table.make_case_word(
             &self.tword[split_off..],
             &mut self.preword[preword_len..],
             prefix_flags,
@@ -194,7 +193,7 @@ impl Walk<'_> {
             || if self.soundfold {
                 ascii_iswhite(self.fword_at(bad_idx))
             } else {
-                !spell_iswordp(&self.fword[bad_idx..], &self.su.su_context.chars)
+                !self.su.chars(self.dicts).is_word(&self.fword[bad_idx..])
             };
         self.tword[self.stack[level].good_len as usize] = 0;
 
@@ -267,11 +266,10 @@ impl Walk<'_> {
                 newscore += SCORE_RARE;
             }
             let preword_len = self.stack[level].preword_len as usize;
-            let caps = captype(
-                &self.preword[preword_len..],
-                usize::MAX,
-                &self.su.su_context.chars,
-            );
+            let caps = self
+                .su
+                .chars(self.dicts)
+                .captype(&self.preword[preword_len..], usize::MAX);
             if !spell_valid_case(self.su.su_badflags, caps) {
                 newscore += SCORE_ICASE;
             }
@@ -384,6 +382,7 @@ impl Walk<'_> {
         if score <= self.su.su_maxscore {
             add_suggestion(
                 self.su,
+                self.dicts,
                 List::Main,
                 &self.preword,
                 c_int::from(self.stack[level].split_bad_idx) - self.repextra,
@@ -482,7 +481,12 @@ impl Walk<'_> {
             copy_terminated(&mut self.preword[preword_len..], until_nul(good));
         } else if flags.has(WordFlags::KEEPCAP) {
             // The spelling has to come from the keep-case tree.
-            find_keepcap_word(self.slang, good, &mut self.preword[preword_len..]);
+            find_keepcap_word(
+                &self.dicts.table,
+                self.slang,
+                good,
+                &mut self.preword[preword_len..],
+            );
         } else {
             // Take the bad word's caps type: a one-cap or all-cap bad
             // word wants a good word to match. An all-cap bad word
@@ -498,11 +502,16 @@ impl Walk<'_> {
             // A compound word appended after a word character must not
             // start with a capital.
             if let Some(tail) = prev_word_tail
-                && spell_iswordp_nmw(&self.preword[tail..], &self.su.su_context.chars)
+                && self
+                    .su
+                    .chars(self.dicts)
+                    .is_word_not_mid(&self.preword[tail..])
             {
                 caps -= WordFlags::ONECAP;
             }
-            make_case_word(good, &mut self.preword[preword_len..], caps);
+            self.dicts
+                .table
+                .make_case_word(good, &mut self.preword[preword_len..], caps);
         }
     }
 
@@ -517,7 +526,14 @@ impl Walk<'_> {
             // A sound-folded match stands for real words, which have
             // to be found and scored separately.
             let score = self.stack[level].score;
-            add_sound_suggest(self.su, self.slang, self.langp, &self.preword, score);
+            add_sound_suggest(
+                self.su,
+                self.dicts,
+                self.slang,
+                self.langp,
+                &self.preword,
+                score,
+            );
             return newscore;
         }
         if self.stack[level].bad_idx == 0 {
@@ -528,12 +544,15 @@ impl Walk<'_> {
         // as in "thes," -> "these". `bad_idx` is not zero -- tested just
         // above -- so there is a character before it to step back over.
         let p = char_back(self.fword, self.stack[level].bad_idx as usize);
-        if !spell_iswordp(until_nul(&self.fword[p..]), &self.su.su_context.chars)
+        if !self
+            .su
+            .chars(self.dicts)
+            .is_word(until_nul(&self.fword[p..]))
             && self.preword[0] != 0
         {
             let end = self.preword_len();
             let q = char_back(&self.preword, end);
-            if spell_iswordp(&self.preword[q..end], &self.su.su_context.chars) {
+            if self.su.chars(self.dicts).is_word(&self.preword[q..end]) {
                 newscore += SCORE_NONWORD;
             }
         }
@@ -553,6 +572,7 @@ impl Walk<'_> {
         let sallang = self.langp.sallang;
         add_suggestion(
             self.su,
+            self.dicts,
             List::Main,
             &self.preword,
             replaced,
@@ -566,17 +586,18 @@ impl Walk<'_> {
         if self.su.su_badflags.has(WordFlags::MIXCAP) {
             // With mixed case there is no telling whether the word
             // should be upper or lower case, so offer both.
-            let caps = captype(&self.preword, usize::MAX, &self.su.su_context.chars);
+            let caps = self.su.chars(self.dicts).captype(&self.preword, usize::MAX);
             if caps.is_empty() || caps == WordFlags::ALLCAP {
                 let split_off = self.stack[level].split_off as usize;
                 // `tword` was terminated before this ran.
-                make_case_word(
+                self.dicts.table.make_case_word(
                     &self.tword[split_off..],
                     &mut self.preword[preword_len..],
                     WordFlags::ALLCAP.when(caps.is_empty()),
                 );
                 add_suggestion(
                     self.su,
+                    self.dicts,
                     List::Main,
                     &self.preword,
                     replaced,

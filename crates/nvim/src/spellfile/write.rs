@@ -52,7 +52,6 @@ use crate::message::E_WRITE;
 use crate::message::emsg;
 use crate::message_fmt::msg_cstr;
 use crate::os::libc::time_t;
-use crate::spell::{spelltab_fold, spelltab_isu, spelltab_isw};
 use crate::types::Failed;
 use i18n::gettext;
 
@@ -211,8 +210,8 @@ fn put_charflags(w: &mut SplWriter, spin: &SpellInfo) {
     }
     let mut folchars: Vec<u8> = Vec::with_capacity(512);
     let mut buf = [0u8; 8];
-    for i in 128..256 {
-        let n = encode_char(Codepoint::from(spelltab_fold(i)), &mut buf);
+    for &folded in &spin.table.fold[128..] {
+        let n = encode_char(Codepoint::from(folded), &mut buf);
         folchars.extend_from_slice(&buf[..n]);
     }
 
@@ -225,10 +224,10 @@ fn put_charflags(w: &mut SplWriter, spin: &SpellInfo) {
     let flags: Vec<u8> = (128..256)
         .map(|i| {
             let mut f = 0u8;
-            if spelltab_isw(i) {
+            if spin.table.word[i] {
                 f |= CF_WORD_BIT;
             }
-            if spelltab_isu(i) {
+            if spin.table.upper_case[i] {
                 f |= CF_UPPER_BIT;
             }
             f

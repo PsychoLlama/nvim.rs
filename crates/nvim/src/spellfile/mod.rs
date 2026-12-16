@@ -15,15 +15,14 @@ use crate::ascii::TAB;
 use crate::mbyte::{CONV_NONE, VimConv};
 use crate::memory::{ThinCString, XString};
 use crate::message::{E_EXISTS, E_INVARG};
-use crate::message::{emsg, msg, verbose_enter, verbose_leave};
+use crate::message::{msg, verbose_enter, verbose_leave};
 use crate::message_fmt::{emsg_text, msg_bytes, msg_cstr};
 use crate::option::vars::{p_msm, p_verbose};
 use crate::os::fs::{dir_exists, path_exists};
 use crate::os::libc::time_t;
 use crate::path::MAXPATHL;
 use crate::path::{path_tail, tail_index};
-use crate::spell::{DID_SET_SPELLTAB, SPELLTAB, spell_enc};
-use crate::spell::{RepItem, SpellAddType, SpellTab};
+use crate::spell::{CharTable, Chars, DICTIONARIES, RepItem, SpellAddType, spell_enc};
 use crate::strings::{has_bytes, has_char};
 use crate::types::CmdIdx;
 use crate::types::{ExArg, Failed, OptInt};
@@ -147,6 +146,8 @@ pub(crate) struct SpellInfo {
     /// The word characters of the window `:mkspell` was given in, which is
     /// what cases and sounds are worked out with.
     si_chars: WordChars,
+    /// The character table the files are read and written with.
+    table: CharTable,
     si_word_numbers: Option<WordNumbers>,
     si_ascii: ::core::ffi::c_int,
     si_add: ::core::ffi::c_int,
@@ -354,6 +355,14 @@ impl SpellInfo {
             .expect("sug_maketable makes the list first")
     }
 
+    /// The characters words are made of, in this run.
+    fn chars(&self) -> Chars<'_> {
+        Chars {
+            table: &self.table,
+            words: &self.si_chars,
+        }
+    }
+
     /// A spell file under construction, with nothing read yet.
     ///
     /// The C listed an initialiser and then `memset` the whole struct to
@@ -375,6 +384,7 @@ impl SpellInfo {
             si_end_hint: wordtree::EndHints::default(),
             si_path_hint: [None; MAXWLEN],
             si_chars: WordChars::NONE,
+            table: DICTIONARIES.with(|dicts| dicts.table.clone()),
             si_word_numbers: None,
             si_ascii: 0,
             si_add: 0,
@@ -514,7 +524,7 @@ pub fn mkspell(fnames: &[&[u8]], ascii: bool, over_write: bool, added_word: bool
     let fcount = ::core::ffi::c_int::try_from(fnames.len()).unwrap_or(::core::ffi::c_int::MAX);
     let mut afile: Vec<Option<AffFile>> = Vec::new();
     let mut spin = SpellInfo::new();
-    spin.si_chars = Win::current().syntax().read().b_spell.chars.clone();
+    spin.si_chars = Win::current().syntax().read().b_spell.words.clone();
     spin.si_verbose = ::core::ffi::c_int::from(!added_word);
     spin.si_ascii = ::core::ffi::c_int::from(ascii);
     spin.si_followup = 1;
@@ -558,6 +568,9 @@ pub fn mkspell(fnames: &[&[u8]], ascii: bool, over_write: bool, added_word: bool
     let mut error = read_inputs(&mut spin, innames, &mut afile)
         .inspect_err(MkspellError::report)
         .is_err();
+    // An affix file with its own letters put the table back to what Unicode
+    // says; the new `.spl` is read with that.
+    DICTIONARIES.with_mut(|dicts| dicts.table.clone_from(&spin.table));
     if spin.si_compflags.is_some() && spin.si_nobreak != 0 {
         let text = c"Warning: both compounding and NOBREAK specified";
         msg(gettext(text), 0);
@@ -812,30 +825,4 @@ pub fn ex_spell(excmd: &mut ExArg) {
 
     let undo = cmdidx == CmdIdx::spellundo;
     spell_add_word(&word, kind as SpellAddType, which, undo);
-}
-
-/// Adopt `new_st` as the word character table, or check that it agrees with
-/// the one already in force.
-///
-/// The table is global, so two spell files that disagree about which bytes
-/// are word characters cannot be loaded together.
-fn set_spell_finish(new_st: &SpellTab) -> Result<(), Failed> {
-    if !DID_SET_SPELLTAB.get() {
-        SPELLTAB.set(*new_st);
-        DID_SET_SPELLTAB.set(true);
-        return Ok(());
-    }
-    let agrees = SPELLTAB.with(|st| {
-        (0..256).all(|i| {
-            st.st_isw[i] == new_st.st_isw[i]
-                && st.st_isu[i] == new_st.st_isu[i]
-                && st.st_fold[i] == new_st.st_fold[i]
-                && st.st_upper[i] == new_st.st_upper[i]
-        })
-    });
-    if !agrees {
-        emsg(gettext(c"E763: Word characters differ between spell files"));
-        return Err(Failed);
-    }
-    Ok(())
 }

@@ -48,8 +48,8 @@ use crate::memory::XString;
 use crate::message::{E_WRITE, emsg};
 use crate::message_fmt::msg_cstr;
 use crate::os::input::fast_breakcheck;
+use crate::spell::{DICTIONARIES, languages, put_lang, spell_soundfold, take_lang, with_lang};
 use crate::spell::{SpellIdx, SpellLang};
-use crate::spell::{languages, put_lang, spell_soundfold, take_lang, with_lang};
 use crate::types::Failed;
 use i18n::gettext;
 
@@ -84,6 +84,9 @@ pub(super) fn spell_make_sugfile(spin: &mut SpellInfo, wfname: &CStr) {
             (slang, None)
         }
     };
+
+    // Reading a `.spl` may have changed the table.
+    spin.table = DICTIONARIES.with(|dicts| dicts.table.clone());
 
     // Start a fresh tree: the ones the `.spl` was built from have already
     // been released. Upstream kept their dangling roots, and a compression
@@ -186,7 +189,7 @@ fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Faile
         // A word end. Its number goes in through the flags and region
         // arguments, split across the two.
         tword[depth] = 0;
-        spell_soundfold(slang, &spin.si_chars, &tword, true, &mut tsalword);
+        spell_soundfold(slang, spin.chars(), &tword, true, &mut tsalword);
         let (hi, lo) = (
             (words_done >> 16).cast_signed(),
             (words_done & 0xffff).cast_signed(),

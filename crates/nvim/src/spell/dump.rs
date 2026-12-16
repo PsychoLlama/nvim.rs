@@ -53,11 +53,10 @@ use crate::spell::SpellLang;
 use crate::types::{Direction, ExArg, LineNr};
 use i18n::gettext;
 
-use super::chartab::{captype, make_case_word, onecap_copy, spell_toupper};
 use super::check::no_spell_checking;
 use super::lookup::valid_word_prefix;
 use super::wordtree::WordTree;
-use super::{E_FORMAT, LOADED_LANGS, MAXWLEN};
+use super::{DICTIONARIES, E_FORMAT, MAXWLEN};
 use crate::message::msg_put_ascii;
 
 /// Round 2 of the walk: the keep-case tree.
@@ -91,7 +90,7 @@ pub fn ex_spellinfo(_excmd: &mut ExArg) {
     }
 
     // Copied out first: the messages may scroll and redraw.
-    let entries: Vec<(XString, Option<XString>)> = LOADED_LANGS.with(|langs| {
+    let entries: Vec<(XString, Option<XString>)> = DICTIONARIES.with(|langs| {
         Win::current()
             .syntax()
             .read()
@@ -213,11 +212,7 @@ pub fn spell_dump_compl(
         if ic != 0 {
             dumpflags |= DUMPFLAG_ICASE;
         } else {
-            let n = captype(
-                pat,
-                pat.len(),
-                &Win::current().syntax().read().b_spell.chars,
-            );
+            let n = window_captype(pat);
             if n == WordFlags::ONECAP {
                 dumpflags |= DUMPFLAG_ONECAP;
             } else if n == WordFlags::ALLCAP && pat.len() > c_cluster_len(pat) {
@@ -232,7 +227,7 @@ pub fn spell_dump_compl(
     let mut region_names: Option<Vec<u8>> = None;
     let mut do_region = true;
     for lp in &langp {
-        let Some(regions) = LOADED_LANGS.with(|langs| langs.get(lp.slang).map(|sl| sl.sl_regions))
+        let Some(regions) = DICTIONARIES.with(|langs| langs.get(lp.slang).map(|sl| sl.sl_regions))
         else {
             continue;
         };
@@ -264,7 +259,7 @@ pub fn spell_dump_compl(
         malformed: false,
     };
     for lp in &langp {
-        LOADED_LANGS.with(|langs| {
+        DICTIONARIES.with(|langs| {
             let Some(slang) = langs.get(lp.slang) else {
                 return;
             };
@@ -417,17 +412,11 @@ fn dump_word(
 
     let word = until_nul(word);
     let tw: &[u8] = if dumpflags & DUMPFLAG_KEEPCASE == 0 && flags.has(WordFlags::CAPMASK) {
-        make_case_word(word, &mut cword, flags);
+        DICTIONARIES.with(|dicts| dicts.table.make_case_word(word, &mut cword, flags));
         until_nul(&cword)
     } else {
         if dumpflags & DUMPFLAG_KEEPCASE != 0
-            && (!captype(
-                word,
-                word.len(),
-                &Win::current().syntax().read().b_spell.chars,
-            )
-            .has(WordFlags::KEEPCAP)
-                || flags.has(WordFlags::FIXCAP))
+            && (!window_captype(word).has(WordFlags::KEEPCAP) || flags.has(WordFlags::FIXCAP))
         {
             keepcap = true;
         }
@@ -516,10 +505,12 @@ fn dump_prefixes(
 
     // A word starting lower-case gets an upper-case twin to try.
     let c = char_at(word);
-    if spell_toupper(c.get()) != c.get() {
-        onecap_copy(word, &mut word_up, true);
-        has_word_up = true;
-    }
+    DICTIONARIES.with(|dicts| {
+        if dicts.table.to_upper(c) != c {
+            dicts.table.onecap_copy(word, &mut word_up, true);
+            has_word_up = true;
+        }
+    });
 
     let owner = &slang.sl_prefix_tree;
     let tree = owner.view();
@@ -591,4 +582,10 @@ fn put_tail(buf: &mut [u8], text: &[u8]) {
     let n = text.len().min(buf.len() - 1);
     buf[..n].copy_from_slice(&text[..n]);
     buf[n] = 0;
+}
+
+/// How `word` is capitalised, by the current window's word characters.
+fn window_captype(word: &[u8]) -> WordFlags {
+    let syn = Win::current().syntax().read();
+    DICTIONARIES.with(|dicts| dicts.chars(&syn.b_spell.words).captype(word, word.len()))
 }

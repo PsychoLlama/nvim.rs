@@ -100,7 +100,6 @@ use crate::message::state::{MSG_COL, MSG_DIDOUT};
 use crate::message::{msg_clr_eos, msg_start, msg_str};
 use crate::option::vars::p_verbose;
 use crate::os::input::fast_breakcheck;
-use crate::spell::{captype, casefold_len};
 use crate::types::Failed;
 use crate::ui::ui_flush;
 use i18n::gettext;
@@ -322,7 +321,7 @@ pub(super) fn store_word(
 ) -> Result<(), Failed> {
     debug_assert!(!word.contains(&(0)), "a word is cut at its NUL");
     let text = word;
-    let ct = captype(text, text.len(), &spin.si_chars);
+    let ct = spin.chars().captype(text, text.len());
     if !valid_spell_word(text) {
         return Err(Failed);
     }
@@ -330,8 +329,7 @@ pub(super) fn store_word(
     let mut foldword = [0u8; MAXWLEN];
     // What was written before the terminator, whether or not it all fit;
     // folding a character never yields a NUL.
-    let (Ok(folded_len) | Err(folded_len)) =
-        casefold_len(&spin.si_chars, text, text.len(), &mut foldword);
+    let (Ok(folded_len) | Err(folded_len)) = spin.chars().casefold(text, text.len(), &mut foldword);
 
     let root = spin.si_foldroot.expect("mkspell allocates the roots first");
     let with_case = ct | flags;

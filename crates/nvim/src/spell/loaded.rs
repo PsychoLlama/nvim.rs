@@ -1,0 +1,46 @@
+//! The editor's loaded spell files: the one [`Dictionaries`] every window
+//! looks words up in.
+
+#![forbid(unsafe_code)]
+
+use super::{CharTable, Dictionaries, LangId, SpellLang};
+use crate::global_cell::GlobalCell;
+
+/// The loaded spell files. Windows name the languages in it in their spell
+/// context.
+pub(crate) static DICTIONARIES: GlobalCell<Dictionaries> = GlobalCell::new(Dictionaries::new());
+
+/// Make the character table what Unicode says, discarding anything a `.spl`
+/// file installed. Called once at startup and again whenever the spell files
+/// are reloaded.
+pub fn init_spell_chartab() {
+    DICTIONARIES.with_mut(|dicts| dicts.table = CharTable::unicode());
+}
+
+/// The loaded languages' slots, newest first: a copy to walk, because a
+/// walk may load another language.
+pub(crate) fn languages() -> Vec<LangId> {
+    DICTIONARIES.with(Dictionaries::ids)
+}
+
+/// List a freshly read language as the newest, and answer its slot.
+pub fn register_lang(slang: Box<SpellLang>) -> LangId {
+    DICTIONARIES.with_mut(|dicts| dicts.insert(slang))
+}
+
+/// Run `f` over the language in slot `id`, if it is there.
+pub(crate) fn with_lang<R>(id: LangId, f: impl FnOnce(&SpellLang) -> R) -> Option<R> {
+    DICTIONARIES.with(|dicts| dicts.get(id).map(f))
+}
+
+/// Take the language out of slot `id` to change it with the table unlocked
+/// -- a reload reads a file and gives messages -- leaving the slot empty
+/// until [`put_lang`] returns it.
+pub fn take_lang(id: LangId) -> Option<Box<SpellLang>> {
+    DICTIONARIES.with_mut(|dicts| dicts.take(id))
+}
+
+/// Return a language [`take_lang`] took to its slot.
+pub(crate) fn put_lang(id: LangId, slang: Box<SpellLang>) {
+    DICTIONARIES.with_mut(|dicts| dicts.put(id, slang));
+}

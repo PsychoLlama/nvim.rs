@@ -40,6 +40,7 @@ use crate::runtime::defs::ETYPE_SPELL;
 use crate::semsg;
 use crate::smsg;
 use crate::spell::WordNumbers;
+use crate::spell::{CharTable, DICTIONARIES};
 use crate::spell::{WordFlags, WordTree};
 use crate::strings::has_bytes;
 use crate::winlayer::Win;
@@ -260,11 +261,21 @@ fn load_spl(
     );
     *did_estack_push = true;
 
-    read_spl(&mut spl, slang, fname)
+    // Read into a copy, because the reader gives messages; what the file says
+    // of the characters holds even when the rest of it is no good.
+    let mut table = DICTIONARIES.with(|dicts| dicts.table.clone());
+    let read = read_spl(&mut spl, slang, &mut table, fname);
+    DICTIONARIES.with_mut(|dicts| dicts.table = table);
+    read
 }
 
 /// Read the header, every section and the three trees.
-fn read_spl(spl: &mut Spl, slang: &mut SpellLang, fname: &CStr) -> Result<(), SpellLoadError> {
+fn read_spl(
+    spl: &mut Spl,
+    slang: &mut SpellLang,
+    table: &mut CharTable,
+    fname: &CStr,
+) -> Result<(), SpellLoadError> {
     match spell_check_magic_string(spl) {
         Err(SpellReadError::Format | SpellReadError::Trunc) => {
             return Err(SpellLoadError::NotSpellFile);
@@ -308,7 +319,7 @@ fn read_spl(spl: &mut Spl, slang: &mut SpellLang, fname: &CStr) -> Result<(), Sp
                 Err(Stop::Read(SpellReadError::Format))
             } else {
                 had_soundfold |= is_soundfold;
-                read_section(spl, slang, id, flags, len)
+                read_section(spl, slang, table, id, flags, len)
             }
         };
 
@@ -329,6 +340,7 @@ fn read_spl(spl: &mut Spl, slang: &mut SpellLang, fname: &CStr) -> Result<(), Sp
 fn read_section(
     spl: &mut Spl,
     slang: &mut SpellLang,
+    table: &mut CharTable,
     id: c_int,
     flags: c_int,
     mut len: c_int,
@@ -341,7 +353,7 @@ fn read_section(
             slang.sl_info = Some(XString::from_bytes(trim_nul(&text)));
         }
         SN_REGION => read_region_section(spl, slang, len)?,
-        SN_CHARFLAGS => read_charflags_section(spl)?,
+        SN_CHARFLAGS => read_charflags_section(spl, table)?,
         SN_MIDWORD => {
             let text = spl
                 .read_string(len.cast_unsigned() as usize)
