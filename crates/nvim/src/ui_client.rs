@@ -13,7 +13,7 @@ use crate::channel::open::JobOptions;
 use crate::channel::{channel_connect, channel_job_start, with_channel};
 use crate::charset::transstr_owned;
 use crate::event::socket::socket_address_is_tcp;
-use crate::highlight::{HlAttrs, MAX_TYPENR, dict2hlattrs};
+use crate::highlight::{HlAttrs, dict2hlattrs};
 use crate::lua::executor::{LuaRetMode, nlua_exec};
 use crate::memory::ThinCString;
 use crate::msgpack_rpc::channel::rpc_send_event;
@@ -24,12 +24,13 @@ use crate::profile::{time_finish, time_msg_at};
 use crate::shell::Argv;
 use crate::startup::{EXITING, NVIM_TESTING, STDERR_ISATTY, STDIN_ISATTY, STDOUT_ISATTY, os_exit};
 use crate::types::{ApiDict, ApiString, Array, Error, Object};
+use ::attrtable::MAX_ATTRS;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 use tui::{Host, client};
 
 // The client refuses what no server of this build sends.
-const _: () = assert!(client::MAX_ATTR_ID == MAX_TYPENR);
+const _: () = assert!(client::MAX_ATTR_ID == MAX_ATTRS);
 
 /// How long to wait for the server's socket, in milliseconds: long enough
 /// for a slow network (#42331).

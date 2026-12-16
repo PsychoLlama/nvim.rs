@@ -19,10 +19,7 @@ use crate::narrow::number_as_int;
 use crate::types::{ApiDict, ApiString, Error, NS, Object};
 use crate::ui::ui_rgb_attached;
 
-use super::{
-    HexBuf, coloridx_to_name, group, highlight_num_groups, syn_check_group, syn_get_final_id,
-    syn_name2id_bytes,
-};
+use super::{group, highlight_num_groups, syn_check_group, syn_get_final_id, syn_name2id_bytes};
 
 /// Describes the group with id `hl_id`, as namespace `ns_id` sees it.
 ///
@@ -202,20 +199,17 @@ pub(crate) fn highlight_color<'a>(
             }
             return answer(format_args!("#{n:06x}"), into);
         }
-        let (idx, value) = if fg {
-            (entry.rgb_fg_idx, entry.rgb_fg)
+        let (spelling, color) = if fg {
+            (entry.rgb_fg_spelling, entry.rgb_fg)
         } else if sp {
-            (entry.rgb_sp_idx, entry.rgb_sp)
+            (entry.rgb_sp_spelling, entry.rgb_sp)
         } else {
-            (entry.rgb_bg_idx, entry.rgb_bg)
+            (entry.rgb_bg_spelling, entry.rgb_bg)
         };
         // The name goes in the same buffer as the formatted answers, so that
         // every answer this function gives has the same lifetime.
-        let mut hexbuf: HexBuf = [0; 8];
-        return match coloridx_to_name(idx, value, &mut hexbuf) {
-            Some(name) => answer(format_args!("{}", name.to_string_lossy()), into),
-            None => None,
-        };
+        let name = spelling.text(color)?;
+        return answer(format_args!("{}", name.to_string_lossy()), into);
     }
 
     if font || sp {

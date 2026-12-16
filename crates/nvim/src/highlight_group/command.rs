@@ -8,9 +8,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::highlight::{HlAttrFlags, hl_add_font_idx};
+use crate::highlight::{HlAttrFlags, color_by_name, hl_add_font_idx};
 use crate::option::vars::P_BG;
 use crate::semsg;
+use ::attrtable::color::Spelling;
+use ::attrtable::palette;
 use core::ffi::{CStr, c_int};
 
 use crate::ascii::ascii_isdigit;
@@ -39,11 +41,10 @@ use i18n::gettext;
 use crate::memory::ThinCString;
 
 use super::{
-    ATTR_NAMES, COLOR_IDX_NONE, E_GROUP_HAS_SETTINGS_HIGHLIGHT_LINK_IGNORED, HighlightError,
-    SG_CTERM, SG_GUI, SG_LINK, cterm_color_index, group, highlight_attr_set_all, highlight_clear,
-    highlight_list_one, highlight_num_groups, hl_has_settings, init_highlight, lookup_color,
-    name_to_color, restore_cterm_colors, set_hl_attr, syn_check_group, syn_name2id_bytes,
-    with_group,
+    ATTR_NAMES, E_GROUP_HAS_SETTINGS_HIGHLIGHT_LINK_IGNORED, HighlightError, SG_CTERM, SG_GUI,
+    SG_LINK, group, highlight_attr_set_all, highlight_clear, highlight_list_one,
+    highlight_num_groups, hl_has_settings, init_highlight, restore_cterm_colors, set_hl_attr,
+    syn_check_group, syn_name2id_bytes, with_group,
 };
 use crate::highlight_group::highlight_changed;
 
@@ -535,26 +536,23 @@ impl KeyLoop {
             }
             CTERM_NORMAL_BG_COLOR.get().wrapping_sub(1)
         } else {
-            let name = arg.to_vec();
-            let name =
-                CStr::from_bytes_with_nul(&[name.as_slice(), b"\0"].concat()).map(CStr::to_owned);
-            let idx = name.ok().and_then(|name| cterm_color_index(&name));
-            let Some(idx) = idx else {
+            let color = palette::Name::find(arg);
+            let Some(color) = color.map(|name| name.color(T_COLORS.get())) else {
                 let key_start = ThinCString::from_cstr(key_start);
                 return Err(HighlightError::ColorNotRecognized(key_start));
             };
-            let (color, bold) = lookup_color(idx, foreground);
             // Set or reset bold to get the light foreground colours some
             // terminals (e.g. "linux") only have that way.
-            if bold == Some(true) {
-                with_group(self.id, |entry| {
+            let is_bold = color.as_ref().and_then(|color| color.is_bold);
+            match is_bold.filter(|_| foreground) {
+                Some(true) => with_group(self.id, |entry| {
                     entry.cterm |= HlAttrFlags::BOLD;
                     entry.cterm_bold = true;
-                });
-            } else if bold == Some(false) {
-                with_group(self.id, |entry| entry.cterm -= HlAttrFlags::BOLD);
+                }),
+                Some(false) => with_group(self.id, |entry| entry.cterm -= HlAttrFlags::BOLD),
+                None => {}
             }
-            color
+            color.map_or(-1, |color| color.number)
         };
 
         // Stored plus one, so that 0 can mean "NONE" (colour -1). The
@@ -613,29 +611,25 @@ impl KeyLoop {
             with_group(self.id, |entry| entry.set |= SG_GUI.cast_signed());
         }
 
-        let (color, idx) = if arg == b"NONE" {
-            (-1, COLOR_IDX_NONE)
+        let found = if arg == b"NONE" {
+            None
         } else {
-            let owned = [arg, b"\0"].concat();
-            match CStr::from_bytes_with_nul(&owned) {
-                Ok(name) => name_to_color(name),
-                // An embedded NUL cannot reach here: the parse stopped at it.
-                Err(_) => (-1, COLOR_IDX_NONE),
-            }
+            color_by_name(arg)
         };
+        let (color, spelling) = found.unwrap_or((-1, Spelling::Unset));
 
         let changed = with_group(self.id, |entry| {
-            let (old, old_idx) = match key[3] {
-                b'F' => (entry.rgb_fg, entry.rgb_fg_idx),
-                b'B' => (entry.rgb_bg, entry.rgb_bg_idx),
-                _ => (entry.rgb_sp, entry.rgb_sp_idx),
+            let (old, old_spelling) = match key[3] {
+                b'F' => (entry.rgb_fg, entry.rgb_fg_spelling),
+                b'B' => (entry.rgb_bg, entry.rgb_bg_spelling),
+                _ => (entry.rgb_sp, entry.rgb_sp_spelling),
             };
             match key[3] {
-                b'F' => (entry.rgb_fg, entry.rgb_fg_idx) = (color, idx),
-                b'B' => (entry.rgb_bg, entry.rgb_bg_idx) = (color, idx),
-                _ => (entry.rgb_sp, entry.rgb_sp_idx) = (color, idx),
+                b'F' => (entry.rgb_fg, entry.rgb_fg_spelling) = (color, spelling),
+                b'B' => (entry.rgb_bg, entry.rgb_bg_spelling) = (color, spelling),
+                _ => (entry.rgb_sp, entry.rgb_sp_spelling) = (color, spelling),
             }
-            color != old || idx != old_idx
+            color != old || spelling != old_spelling
         });
         self.did_change = changed;
 

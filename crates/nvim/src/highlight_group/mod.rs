@@ -22,10 +22,6 @@ mod hlf;
 pub(crate) use self::hlf::*;
 
 // The carve of the transpiled module; see each child's docs.
-mod colornames;
-pub(crate) use self::colornames::*;
-mod cterm;
-pub(crate) use self::cterm::*;
 mod defaults;
 pub(crate) use self::defaults::*;
 mod table;
@@ -48,13 +44,6 @@ pub(crate) const MAX_SYN_NAME: c_int = 200;
 pub(crate) const SG_CTERM: c_uint = 2;
 pub(crate) const SG_GUI: c_uint = 4;
 pub(crate) const SG_LINK: c_uint = 8;
-
-/// `HlGroup::rgb_*_idx`: where an RGB colour came from. A non-negative value
-/// is an index into `COLOR_NAMES` instead.
-pub(crate) const COLOR_IDX_NONE: c_int = -1;
-pub(crate) const COLOR_IDX_HEX: c_int = -2;
-pub(crate) const COLOR_IDX_FG: c_int = -3;
-pub(crate) const COLOR_IDX_BG: c_int = -4;
 
 pub(crate) const E_GROUP_HAS_SETTINGS_HIGHLIGHT_LINK_IGNORED: &CStr =
     c"E414: Group has settings, highlight link ignored";

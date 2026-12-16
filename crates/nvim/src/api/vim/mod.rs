@@ -48,12 +48,11 @@ use crate::grid::{
 use crate::highlight::HlAttrs;
 use crate::highlight::state::{NS_HL_FAST, NS_HL_GLOBAL};
 use crate::highlight::{
-    dict2hlattrs, highlight_use_hlstate, hl_check_ns, hl_get_attr_by_id, hl_inspect,
+    color_by_name, dict2hlattrs, highlight_use_hlstate, hl_check_ns, hl_get_attr_by_id, hl_inspect,
     hl_ns_get_attrs, ns_hl_def, win_check_ns_hl,
 };
 use crate::highlight_group::{
-    COLOR_NAMES, HLF_CLN, HLF_CLS, HLF_LNA, HLF_LNB, HLF_N, HLF_SC, name_to_color, ns_get_hl_defs,
-    syn_check_group, syn_id2name,
+    HLF_CLN, HLF_CLS, HLF_LNA, HLF_LNB, HLF_N, HLF_SC, ns_get_hl_defs, syn_check_group, syn_id2name,
 };
 use crate::input::state::{TYPEBUF_WAS_FILLED, VGETC_BUSY};
 use crate::input::{ins_typebuf, paste_store};

@@ -13,6 +13,7 @@ use crate::api::private::helpers::api_try;
 use crate::api::private::validate::err_bad_number;
 use crate::api::private::validate::handle_arg;
 use crate::types::DictBuilder;
+use ::attrtable::color::COLORS;
 
 /// Caught, so that a name the table refuses (an illegal character, or the
 /// table full) is an error the caller can `pcall`, not a message.
@@ -82,13 +83,13 @@ pub fn nvim_set_hl_ns_fast(ns_id: Integer) -> Result<(), Error> {
 }
 
 pub fn nvim_get_color_by_name(name: ApiString) -> Integer {
-    // An API string is NUL-terminated.
-    Integer::from(name_to_color(name.as_cstr()).0)
+    let found = color_by_name(name.as_bytes());
+    Integer::from(found.map_or(-1, |(color, _)| color))
 }
 
 pub fn nvim_get_color_map() -> ApiDict {
-    let mut colors = DictBuilder::with_capacity(COLOR_NAMES.len() as size_t);
-    for entry in &COLOR_NAMES {
+    let mut colors = DictBuilder::with_capacity(COLORS.len());
+    for entry in &COLORS {
         let color = Object::integer(Integer::from(entry.color));
         colors.insert(entry.name, color);
     }

@@ -15,18 +15,19 @@
 //! false`" has to be told from "the caller said nothing" — which is the
 //! whole reason a keyset's fields are `Option`s.
 
-use super::{attr_entry_count, hl_add_font_idx, hl_get_font, syn_attr2entry};
+use super::{attr_entry_count, color_by_name, hl_add_font_idx, hl_get_font, syn_attr2entry};
 use crate::api::keysets::{KeyDict_highlight, KeyDict_highlight_cterm};
 use crate::api::private::helpers::api_dict_to_keydict;
 use crate::api::private::validate::{err_bad_value, err_expected, err_out_of_range};
 use crate::api_error;
 use crate::highlight::{HlAttrFlags, HlAttrs};
-use crate::highlight_group::{name_to_color, name_to_ctermcolor};
 use crate::message_fmt::msg_cstr;
 use crate::os::libc::{int16_t, int32_t, size_t};
 use crate::types::DictBuilder;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use crate::types::{ApiDict, ApiString, Boolean, ERROR_TYPE_VALIDATION, Error, Integer, Object};
+use crate::ui::state::T_COLORS;
+use ::attrtable::palette;
 use core::ffi::{CStr, c_int};
 
 /// Most entries [`hlattrs2dict`] can write, and so the capacity every caller
@@ -49,8 +50,7 @@ pub(crate) fn put(dict: &mut DictBuilder, key: &'static CStr, value: Object) {
 /// Gets the highlight description of attribute id `attr_id` as a dict.
 ///
 /// Answers an empty dict for id 0 (which is "no attributes at all"), and sets
-/// Refuses an id no [`get_attr_entry`](super::get_attr_entry) ever handed
-/// out.
+/// Refuses an id that was never handed out.
 pub fn hl_get_attr_by_id(attr_id: Integer, rgb: Boolean) -> Result<ApiDict, Error> {
     let empty = ApiDict::new();
     if attr_id == 0 {
@@ -470,14 +470,13 @@ fn object_to_color(val: &Object, key: &CStr, rgb: bool) -> Result<int32_t, Error
     if str.is_empty() || str.as_bytes().eq_ignore_ascii_case(b"NONE") {
         return Ok(-1);
     }
-    let name = str.as_cstr();
+    let name = str.as_bytes();
     let color = if rgb {
-        name_to_color(name).0 as int32_t
+        color_by_name(name).map(|(color, _)| color)
     } else {
-        name_to_ctermcolor(name)
+        let color = palette::Name::find(name).and_then(|name| name.color(T_COLORS.get()));
+        color.map(|color| color.number)
     };
-    if color < 0 {
-        return Err(err_bad_value(c"highlight color", name));
-    }
-    Ok(color)
+    let color = color.filter(|&color| color >= 0);
+    color.ok_or_else(|| err_bad_value(c"highlight color", str.as_cstr()))
 }

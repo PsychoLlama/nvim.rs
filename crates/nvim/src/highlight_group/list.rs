@@ -28,7 +28,7 @@ use crate::ui::state::COLUMNS;
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_flush, ui_has};
 
-use super::{ATTR_NAMES, HLF_D, HexBuf, coloridx_to_name, group, highlight_num_groups};
+use super::{ATTR_NAMES, HLF_D, group, highlight_num_groups};
 use crate::message::msg_put_ascii;
 
 /// One value in `:highlight`'s `key=value` output for a group.
@@ -157,12 +157,6 @@ fn list_arg(id: c_int, didh: bool, value: ListValue, name: &CStr) -> bool {
     true
 }
 
-/// One `guifg=`/`guibg=`/`guisp=` value: the name the group was given, or
-/// `#rrggbb`.
-fn color(idx: c_int, value: c_int, buf: &mut HexBuf) -> ListValue<'_> {
-    ListValue::Text(coloridx_to_name(idx, value, buf))
-}
-
 /// Prints the group with id `id` the way `:highlight {group}` does.
 pub(crate) fn highlight_list_one(id: c_int) {
     let entry = group(id);
@@ -174,16 +168,19 @@ pub(crate) fn highlight_list_one(id: c_int) {
         return;
     }
 
-    let (mut fg, mut bg, mut sp) = ([0; 8], [0; 8], [0; 8]);
+    // Each colour the way the group was given it.
+    let fg = entry.rgb_fg_spelling.text(entry.rgb_fg);
+    let bg = entry.rgb_bg_spelling.text(entry.rgb_bg);
+    let sp = entry.rgb_sp_spelling.text(entry.rgb_sp);
     let font = hl_get_font(entry.font);
     let pairs: [(ListValue, &CStr); 9] = [
         (ListValue::Attrs(entry.cterm), c"cterm"),
         (ListValue::Number(entry.cterm_fg), c"ctermfg"),
         (ListValue::Number(entry.cterm_bg), c"ctermbg"),
         (ListValue::Attrs(entry.gui), c"gui"),
-        (color(entry.rgb_fg_idx, entry.rgb_fg, &mut fg), c"guifg"),
-        (color(entry.rgb_bg_idx, entry.rgb_bg, &mut bg), c"guibg"),
-        (color(entry.rgb_sp_idx, entry.rgb_sp, &mut sp), c"guisp"),
+        (ListValue::Text(fg.as_deref()), c"guifg"),
+        (ListValue::Text(bg.as_deref()), c"guibg"),
+        (ListValue::Text(sp.as_deref()), c"guisp"),
         (ListValue::Number(entry.blend.wrapping_add(1)), c"blend"),
         (ListValue::Text(font.as_deref()), c"font"),
     ];

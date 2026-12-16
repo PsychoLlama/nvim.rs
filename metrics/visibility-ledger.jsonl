@@ -162,6 +162,15 @@
 {"path":"neovim::harness::utf_ptr2char","kind":"fn","file":"crates/nvim/src/harness.rs","tests":["crates/nvim/tests/unit/mbyte.rs","crates/nvim/tests/unit/mbyte_oracle.rs"]}
 {"path":"neovim::harness::utf_ptr2char_info_impl","kind":"fn","file":"crates/nvim/src/harness.rs","tests":["crates/nvim/tests/unit/mbyte.rs"]}
 {"path":"neovim::harness::utf_ptr2len","kind":"fn","file":"crates/nvim/src/harness.rs","tests":["crates/nvim/tests/unit/mbyte.rs","crates/nvim/tests/unit/mbyte_oracle.rs"]}
+{"path":"neovim::highlight::HlAttrs","kind":"use","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
+{"path":"neovim::highlight::clear_hl_tables","kind":"fn","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
+{"path":"neovim::highlight::highlight_use_hlstate","kind":"fn","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
+{"path":"neovim::highlight::hl_add_url","kind":"fn","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
+{"path":"neovim::highlight::hl_combine_attr","kind":"fn","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
+{"path":"neovim::highlight::hl_get_syn_attr","kind":"fn","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
+{"path":"neovim::highlight::hl_get_url","kind":"fn","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
+{"path":"neovim::highlight::hl_inspect","kind":"fn","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
+{"path":"neovim::highlight::syn_attr2entry","kind":"fn","file":"crates/nvim/src/highlight/mod.rs","tests":["crates/nvim/tests/unit/highlight.rs"]}
 {"path":"neovim::indent::get_sts_value","kind":"fn","file":"crates/nvim/src/indent/mod.rs","tests":["crates/nvim/tests/unit/indent.rs"]}
 {"path":"neovim::indent::indent_size_ts","kind":"fn","file":"crates/nvim/src/indent/mod.rs","tests":["crates/nvim/tests/unit/indent.rs"]}
 {"path":"neovim::keycodes::KS_MODIFIER","kind":"use","file":"crates/nvim/src/keycodes/mod.rs","tests":["crates/nvim/tests/unit/key_oracle.rs"]}

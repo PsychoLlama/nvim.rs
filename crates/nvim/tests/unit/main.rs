@@ -51,6 +51,7 @@ mod fuzzy;
 mod grid;
 mod help;
 mod help_oracle;
+mod highlight;
 mod indent;
 mod input_oracle;
 mod insert;

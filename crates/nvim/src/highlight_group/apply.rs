@@ -17,17 +17,16 @@ use crate::highlight::state::{
     CTERM_NORMAL_BG_COLOR, CTERM_NORMAL_FG_COLOR, NEED_HIGHLIGHT_CHANGED, NORMAL_BG, NORMAL_FG,
     NORMAL_SP,
 };
-use crate::highlight::{HlAttrFlags, hl_get_syn_attr};
+use crate::highlight::{HlAttrFlags, color_by_name, hl_get_syn_attr};
 use crate::lua::executor::nlua_set_sctx;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::types::Object;
 use crate::ui::{ui_default_colors_set, ui_mode_info_set};
 
+use ::attrtable::color::Spelling;
+
 use super::command::sourcing_lnum;
-use super::{
-    COLOR_IDX_HEX, COLOR_IDX_NONE, SG_LINK, group, highlight_attr_set_all, hl_has_settings,
-    name_to_color, with_group,
-};
+use super::{SG_LINK, group, highlight_attr_set_all, hl_has_settings, with_group};
 
 /// Applies `attrs` (and `link_id`, if any) to the group with id `id`.
 ///
@@ -71,68 +70,67 @@ pub(crate) fn set_hl_group(id: c_int, attrs: HlAttrs, dict: &KeyDict_highlight, 
 
     let update = dict.update.unwrap_or(false);
     let entry = group(id);
-    // The colour *spellings*: what `:highlight` will print back. A name
-    // becomes its table index, a number `COLOR_IDX_HEX`, and an absent key
-    // either clears the index or — with `update` — inherits the linked
+    // The colour *spellings*: what `:highlight` will print back. An absent key
+    // either clears it or — with `update` — inherits the linked
     // group's, so that an inherited colour still shows a name.
     let linked = (old_link > 0).then(|| group(old_link));
     let spellings = [
         (
             entry.rgb_fg,
             pick(&dict.fg, &dict.foreground),
-            linked.as_ref().map(|g| g.rgb_fg_idx),
+            linked.as_ref().map(|g| g.rgb_fg_spelling),
         ),
         (
             entry.rgb_bg,
             pick(&dict.bg, &dict.background),
-            linked.as_ref().map(|g| g.rgb_bg_idx),
+            linked.as_ref().map(|g| g.rgb_bg_spelling),
         ),
         (
             entry.rgb_sp,
             pick(&dict.sp, &dict.special),
-            linked.as_ref().map(|g| g.rgb_sp_idx),
+            linked.as_ref().map(|g| g.rgb_sp_spelling),
         ),
     ];
-    let mut idxs = [KEEP; 3];
-    for (slot, &(value, name, linked_idx)) in idxs.iter_mut().zip(&spellings) {
+    let mut given = [None; 3];
+    for (slot, &(value, name, linked_spelling)) in given.iter_mut().zip(&spellings) {
         // An absent key and an explicit `nil` are the same thing here.
-        *slot = if name.is_some_and(|given| !given.is_nil()) {
+        *slot = Some(if name.is_some_and(|given| !given.is_nil()) {
             if value < 0 {
-                COLOR_IDX_NONE
+                Spelling::Unset
             } else if let Some(spelling) = name
                 .and_then(Object::as_string)
                 .filter(|spelling| !spelling.is_empty())
             {
-                name_to_color(spelling.as_cstr()).1
+                color_by_name(spelling.as_bytes()).map_or(Spelling::Unset, |(_, spelling)| spelling)
             } else {
-                COLOR_IDX_HEX
+                Spelling::Number
             }
         } else if !update {
-            COLOR_IDX_NONE
-        } else if let Some(linked_idx) = linked_idx
+            Spelling::Unset
+        } else if let Some(linked_spelling) = linked_spelling
             && value >= 0
         {
-            if linked_idx != COLOR_IDX_NONE {
-                linked_idx
+            if linked_spelling != Spelling::Unset {
+                linked_spelling
             } else {
-                COLOR_IDX_HEX
+                Spelling::Number
             }
         } else {
             // `update` with nothing to inherit: leave what is there.
-            KEEP
-        };
+            continue;
+        });
     }
 
     with_group(id, |entry| {
         for (slot, &new) in [
-            &mut entry.rgb_fg_idx,
-            &mut entry.rgb_bg_idx,
-            &mut entry.rgb_sp_idx,
+            &mut entry.rgb_fg_spelling,
+            &mut entry.rgb_bg_spelling,
+            &mut entry.rgb_sp_spelling,
         ]
         .into_iter()
-        .zip(&idxs)
+        .zip(&given)
         {
-            if new != KEEP {
+            if let Some(new) = new {
                 *slot = new;
             }
         }
@@ -190,9 +188,6 @@ pub(crate) fn set_hl_group(id: c_int, attrs: HlAttrs, dict: &KeyDict_highlight, 
     }
     NEED_HIGHLIGHT_CHANGED.set(true);
 }
-
-/// Not a colour index: "leave the one that is there alone".
-const KEEP: c_int = c_int::MIN;
 
 /// The long key wins only if the short one was not given, which is how
 /// `fg`/`foreground` and their two siblings pair up. Neither given is a nil

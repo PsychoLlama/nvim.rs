@@ -55,11 +55,8 @@ pub fn remote_ui_hl_attr_define(
     let mut cterm = DictBuilder::with_capacity(HLATTRS_DICT_SIZE);
     hlattrs2dict(&mut rgb, None, rgb_attrs, true, false);
     hlattrs2dict(&mut cterm, None, rgb_attrs, false, false);
-    if rgb_attrs.url >= 0 {
-        rgb.insert(
-            c"url",
-            Object::string(hl_get_url(rgb_attrs.url.cast_unsigned())),
-        );
+    if let Some(url) = hl_get_url(rgb_attrs.url) {
+        rgb.insert(c"url", Object::string(url));
     }
 
     // `info` says which highlight groups produced the attributes, which is

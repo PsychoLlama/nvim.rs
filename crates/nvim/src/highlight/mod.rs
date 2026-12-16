@@ -1,72 +1,50 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-//! The attribute set: every distinct combination of colours and attributes
-//! the screen is currently using, numbered.
+//! The attributes that text on the screen has, by number: the editor's one
+//! [`AttrTable`], which the `attrtable` crate explains.
 //!
-//! A screen cell carries an *attribute id*, not colours — one `ScreenAttr` per
-//! cell instead of nine fields, and the UI is told each definition once. Ids
-//! are indices into [`ATTRS`], handed out by [`get_attr_entry`] and never
-//! reused; id 0 is "no attributes at all" and is the table's first entry.
+//! Everything that makes a number goes through [`define`], which tells the UIs
+//! about a new one. When the table fills up it is thrown away and every group
+//! asks again, so a number is valid only until [`clear_hl_tables`] runs.
 //!
-//! Everything that produces an id goes through that one function, so the
-//! table is deduplicated by construction: asking twice for the same colours
-//! answers the same id, and only the first ask reaches the UI. When the table
-//! fills up (`MAX_TYPENR`) it is thrown away and rebuilt, which is why ids are
-//! valid only until [`clear_hl_tables`] runs.
+//! Numbers come from a syntax or `:highlight` group ([`hl_get_syn_attr`], and
+//! [`namespace`]'s `hl_get_ui_attr` for the builtin ones), from two numbers put
+//! together ([`hl_combine_attr`], and [`hl_blend_attrs`] for `'winblend'` and
+//! `'pumblend'`), and from the program in a `:terminal`
+//! ([`hl_get_term_attr`]).
 //!
-//! Where the ids come from:
+//! A UI that asked for `ext_hlstate` wants to know *why* a cell looks the way it
+//! does, which [`hl_inspect`] tells.
 //!
-//! * a syntax or `:highlight` group ([`hl_get_syn_attr`], and
-//!   [`namespace`]'s `hl_get_ui_attr` for the builtin ones),
-//! * two ids combined, spelling "this cell is a spelling error *and* a
-//!   comment" ([`hl_combine_attr`]),
-//! * two ids blended, for `'winblend'`/`'pumblend'` ([`blend`]),
-//! * `:terminal` forwarding what the program asked for ([`hl_get_term_attr`]).
-//!
-//! The last three are memoised ([`cache`]) because they are asked per cell.
-//!
-//! `hlstate` is the other axis. A UI that asked for `ext_hlstate` wants to
-//! know *why* a cell looks the way it does, so each entry records the ids or
-//! group it came from and [`hl_inspect`] flattens that back out. Without such
-//! a UI the provenance is erased on the way in, which keeps the table smaller.
-//!
-//! Split for size:
-//!
-//! * [`cache`] — the memo table type.
-//! * [`blend`] — `'winblend'`/`'pumblend'`.
-//! * [`dict`] — the API's dictionary form of an attribute set.
-//! * [`namespace`] — per-namespace group definitions and the `HLF_*` tables.
+//! [`dict`] has the API's dictionary form of attributes, and [`namespace`] the
+//! definitions of groups per namespace and the `HLF_*` tables.
 
 pub(crate) mod state;
 use crate::drawscreen::screen_invalidate_highlights;
 use crate::global_cell::GlobalCell;
-use crate::highlight::state::{HIGHLIGHT_ATTR, HIGHLIGHT_ATTR_LAST};
+use crate::highlight::state::{
+    HIGHLIGHT_ATTR, HIGHLIGHT_ATTR_LAST, NORMAL_BG, NORMAL_FG, NORMAL_SP,
+};
 use crate::highlight_group::{
     HLF_COUNT, HLF_NAMES, HighlightError, highlight_attr_set_all, highlight_changed, syn_id2name,
 };
 use crate::narrow::as_index;
-use crate::narrow::{len_as_int, len_as_integer};
+use crate::option::vars::P_BG;
 use crate::os::libc::int32_t;
-use crate::os::libc::uint32_t;
 use crate::types::DictBuilder;
 use crate::types::{ApiString, Array, Integer, Object};
 use crate::ui::ui_call_hl_attr_define;
-use cache::AttrCache;
+use crate::winlayer::Win;
+use ::attrtable::{Added, AttrTable, Blended, Full, Normal, Source, color};
 pub use cells::{HlAttrFlags, HlAttrs, RgbValue};
 use core::ffi::{CStr, c_int};
-use core::hash::BuildHasherDefault;
-use std::collections::HashMap;
 use std::ffi::CString;
-use std::hash::DefaultHasher;
 
 // Split out for size; the rest of the tree calls all of it as `highlight::*`.
-pub mod blend;
-pub mod cache;
 pub mod dict;
 pub mod namespace;
 
-pub use blend::{hl_blend_attrs, hl_invalidate_blends};
 use dict::put;
 pub use dict::{HLATTRS_DICT_SIZE, dict2hlattrs, hl_get_attr_by_id, hlattrs2dict};
 pub use namespace::{
@@ -75,32 +53,8 @@ pub use namespace::{
 };
 pub(crate) use namespace::{ns_get_attr, ns_get_link, win_hl_attr};
 
-// The `HLF_*` builtin-group indices this family names. The full list lives
-// with `HLF_NAMES`; these are the ones the code here singles out.
-
-// What an entry was made from, recorded for `ext_hlstate`.
-pub(crate) const HL_UNKNOWN: HlKind = 0;
-pub(crate) const HL_UI: HlKind = 1;
-pub(crate) const HL_SYNTAX: HlKind = 2;
-pub(crate) const HL_TERMINAL: HlKind = 3;
-pub(crate) const HL_COMBINE: HlKind = 4;
-pub(crate) const HL_BLEND: HlKind = 5;
-pub(crate) const HL_BLEND_THROUGH: HlKind = 6;
-pub(crate) const HL_INVALID: HlKind = 7;
-
-/// How many entries the table may hold before it is thrown away and rebuilt:
-/// an id has to fit a `ScreenAttr`.
-pub(crate) const MAX_TYPENR: usize = 65535;
-
-/// Does any UI want to know where an attribute came from (`ext_hlstate`)?
-/// Until one does, the provenance fields are erased on the way in.
-static HLSTATE_ACTIVE: GlobalCell<bool> = GlobalCell::new(false);
-
-/// The attribute sets, by id.
+/// The attributes, by number.
 static ATTRS: GlobalCell<AttrTable> = GlobalCell::new(AttrTable::new());
-
-/// Results of [`hl_combine_attr`], by the pair that produced them.
-static COMBINE: GlobalCell<AttrCache> = GlobalCell::new(AttrCache::new());
 
 /// The attribute the built-in highlight group `hlf` resolves to.
 ///
@@ -110,185 +64,83 @@ pub(crate) fn default_hl_attr(hlf: usize) -> c_int {
     HIGHLIGHT_ATTR.get_field(|attrs| &attrs[hlf])
 }
 
-/// The URLs entries refer to by index (OSC 8 hyperlinks).
-static URLS: GlobalCell<NameTable> = GlobalCell::new(NameTable::new());
-
-/// The font names entries refer to by index (`font=`, `nvim_set_hl`'s
-/// `font`). Unlike [`URLS`] it survives an attribute-table rebuild: a group
-/// keeps its font as an index into it.
-static FONTS: GlobalCell<NameTable> = GlobalCell::new(NameTable::new());
-
-/// Small keys, never iterated, so a fixed-seed hasher is enough and is
-/// constructible in a `static`.
-type Table<K, V> = HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
-
-/// The attribute sets in id order, plus the reverse lookup that makes
-/// [`get_attr_entry`] deduplicating.
-///
-/// An index map rather than a plain map because both directions are used: the
-/// screen has ids and wants colours, and everything that produces attributes
-/// has colours and wants an id.
-#[derive(Debug)]
-struct AttrTable {
-    entries: Vec<HlEntry>,
-    ids: Table<HlEntry, uint32_t>,
-}
-
-impl AttrTable {
-    const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-            ids: HashMap::with_hasher(BuildHasherDefault::new()),
-        }
-    }
-
-    /// `entry`'s id, and whether it had to be added.
-    fn put(&mut self, entry: &HlEntry) -> (c_int, bool) {
-        if let Some(&id) = self.ids.get(entry) {
-            return (id.cast_signed(), false);
-        }
-        let id = uint32_t::try_from(self.entries.len()).expect("attribute ids fit 32 bits");
-        self.entries.push(entry.clone());
-        self.ids.insert(entry.clone(), id);
-        (id.cast_signed(), true)
-    }
-
-    fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// The entry `id` names.
-    ///
-    /// Panics on an id the table never handed out. Upstream indexed the array
-    /// unchecked here; a panic is the honest answer for the case it read out
-    /// of bounds in.
-    fn at(&self, id: c_int) -> &HlEntry {
-        &self.entries[as_index(id)]
-    }
-
-    /// The entry `id` names, or `None` for anything outside the table — an id
-    /// from before the last rebuild, or the 0 sentinel.
-    fn live(&self, id: c_int) -> Option<&HlEntry> {
-        if id <= 0 || as_index(id) >= self.entries.len() {
-            None
-        } else {
-            Some(&self.entries[as_index(id)])
-        }
-    }
-
-    fn clear(&mut self) {
-        self.entries.clear();
-        self.ids.clear();
+/// The colours of text without any.
+fn normal_colors() -> Normal {
+    Normal {
+        foreground: NORMAL_FG.get(),
+        background: NORMAL_BG.get(),
+        special: NORMAL_SP.get(),
+        is_dark: P_BG.first_byte() == b'd',
     }
 }
 
-/// Interned strings (URLs, font names), by index. Same index-map shape as
-/// [`AttrTable`]: an attribute set stores the index, and the UI is sent the
-/// string.
-#[derive(Debug)]
-struct NameTable {
-    names: Vec<CString>,
-    ids: Table<CString, uint32_t>,
-}
-
-impl NameTable {
-    const fn new() -> Self {
-        Self {
-            names: Vec::new(),
-            ids: HashMap::with_hasher(BuildHasherDefault::new()),
-        }
-    }
-
-    fn intern(&mut self, name: &CStr) -> uint32_t {
-        if let Some(&id) = self.ids.get(name) {
-            return id;
-        }
-        let id = uint32_t::try_from(self.names.len()).expect("interned ids fit 32 bits");
-        self.names.push(name.to_owned());
-        self.ids.insert(name.to_owned(), id);
-        id
-    }
-
-    fn clear(&mut self) {
-        self.names.clear();
-        self.ids.clear();
-    }
-}
-
-/// Puts the id-0 entry in place: "no attributes", which every unhighlighted
-/// cell carries.
-pub fn highlight_init() {
-    ATTRS.with_mut(|attrs| {
-        attrs.put(&HlEntry {
-            attr: HlAttrs::NONE,
-            kind: HL_INVALID,
-            id1: 0,
-            id2: 0,
-        })
-    });
+/// The colour that `name` means, and how that spells it.
+pub(crate) fn color_by_name(name: &[u8]) -> Option<(RgbValue, color::Spelling)> {
+    color::find(name, &normal_colors())
 }
 
 /// Turns on `ext_hlstate` bookkeeping. Answers whether the tables had to be
-/// rebuilt — everything already in them was recorded without provenance.
+/// rebuilt — everything already in them was recorded without its source.
 pub fn highlight_use_hlstate() -> bool {
-    if HLSTATE_ACTIVE.get() {
+    if ATTRS.with(AttrTable::keeps_sources) {
         return false;
     }
-    HLSTATE_ACTIVE.set(true);
+    ATTRS.with_mut(AttrTable::keep_sources);
     clear_hl_tables(true);
     true
 }
 
-/// The id for `entry`, adding it to the table if it is new.
+/// The number of attributes from anywhere but other numbers.
+fn define_attrs(attrs: HlAttrs, source: Source) -> c_int {
+    let add = |table: &mut AttrTable| table.insert(attrs.clone(), source.clone());
+    define(&add, true)
+}
+
+/// The number that `ask` gets from the table. The UIs are told about a new one.
 ///
-/// Answers 0 — the empty attribute set — when the table is full and cannot be
-/// rebuilt, which is the only way this fails.
-pub(crate) fn get_attr_entry(mut entry: HlEntry) -> c_int {
+/// A full table is thrown away, for every group to ask again, and then so does
+/// `ask` if `survives` says that it means the same in the new table: numbers in
+/// the question do not.
+///
+/// Answers 0, no attributes, if there is none to be had.
+fn define(ask: &dyn Fn(&mut AttrTable) -> Result<Added, Full>, survives: bool) -> c_int {
     // Set while the table is being rebuilt from inside this function, so that
     // a rebuild triggered by the rebuild gives up instead of recursing.
     static REBUILDING: GlobalCell<bool> = GlobalCell::new(false);
 
-    if !HLSTATE_ACTIVE.get() {
-        // Nothing will read the provenance; erase it and keep the table small.
-        entry.kind = HL_UNKNOWN;
-        entry.id1 = 0;
-        entry.id2 = 0;
-    }
-
     let mut retried = false;
-    let id = loop {
-        let (id, is_new) = ATTRS.with_mut(|attrs| attrs.put(&entry));
-        if !is_new {
-            return id;
-        }
-        if ATTRS.with(AttrTable::len) <= MAX_TYPENR {
-            break id;
-        }
-
-        // Out of attribute entries: throw the table away and let every group
-        // compute a fresh one. Twice round means we are really out.
-        if REBUILDING.get() || retried {
-            // The attribute table is the boundary of its one refusal: it
-            // says so, and the entry draws with the empty attribute set.
-            HighlightError::TooManyAttributes.report();
-            return 0;
+    let added = loop {
+        match ATTRS.with_mut(ask) {
+            Ok(added) => break added,
+            Err(Full) if REBUILDING.get() || retried => {
+                // The attribute table is the boundary of its one refusal: it
+                // says so, and the text is drawn without attributes.
+                HighlightError::TooManyAttributes.report();
+                return 0;
+            }
+            Err(Full) => {}
         }
         REBUILDING.set(true);
         clear_hl_tables(true);
         REBUILDING.set(false);
-        if entry.kind == HL_COMBINE {
-            // The ids this entry combines are gone, so it means nothing now.
+        if !survives {
             return 0;
         }
         retried = true;
     };
+    if added.is_new {
+        announce(added.id);
+    }
+    added.id
+}
 
-    // A new id: tell the UIs what it looks like.
+/// Tells the UIs what a new number looks like.
+fn announce(id: c_int) {
     let inspect = hl_inspect(id);
+    let attrs = syn_attr2entry(id);
     // Internally there is one attribute set for cterm and rgb;
     // `remote_ui_hl_attr_define` is where they part company.
-    ui_call_hl_attr_define(Integer::from(id), entry.attr.clone(), entry.attr, inspect);
-    id
+    ui_call_hl_attr_define(Integer::from(id), attrs.clone(), attrs, inspect);
 }
 
 /// What a newly connected UI is sent: the whole table, as one
@@ -304,14 +156,11 @@ pub fn ui_send_all_hls(
     group_set: &mut dyn FnMut(ApiString, Integer),
 ) {
     // The bound is re-read each time round, as upstream's `for` did:
-    // sending an event is not supposed to touch the table, and if one
-    // ever did this stops rather than reading past the end.
-    let mut i = 1;
-    while i < ATTRS.with(AttrTable::len) {
-        let inspect = hl_inspect(len_as_int(i));
-        let attr = ATTRS.with(|attrs| attrs.at(len_as_int(i)).attr.clone());
-        define(len_as_integer(i), attr, inspect);
-        i += 1;
+    // sending an event is not supposed to touch the table.
+    let mut id = 1;
+    while id < attr_entry_count() {
+        define(Integer::from(id), syn_attr2entry(id), hl_inspect(id));
+        id += 1;
     }
     for (hlf, name) in HLF_NAMES.iter().enumerate() {
         group_set(
@@ -340,38 +189,31 @@ pub fn hl_get_syn_attr(ns_id: c_int, idx: c_int, at_en: HlAttrs) -> c_int {
     if !anything_set {
         return 0;
     }
-    let entry = HlEntry {
-        attr: at_en,
-        kind: HL_SYNTAX,
-        id1: idx,
-        id2: ns_id,
+    let source = Source::Syntax {
+        group: idx,
+        namespace: ns_id,
     };
-    get_attr_entry(entry)
+    define_attrs(at_en, source)
 }
 
 /// `attr` with `'winblend'` applied, unless it carries a `blend=` of its own
 /// — an explicit `blend=` on the group wins over the window's.
 pub fn hl_apply_winblend(winbl: c_int, attr: c_int) -> c_int {
-    let mut entry = ATTRS.with(|attrs| attrs.at(attr).clone());
-    if entry.attr.hl_blend != -1 || winbl <= 0 {
-        return attr;
-    }
-    entry.attr.hl_blend = winbl;
-    get_attr_entry(entry)
+    define(&|table| table.with_blend(attr, winbl), false)
 }
+
+/// The source of attributes that no element or group has.
+const PLAIN_UI: Source = Source::Ui {
+    element: 0,
+    group: 0,
+};
 
 /// The id for plain `HlAttrFlags::UNDERLINE`, which is what a URL is drawn with.
 pub fn hl_get_underline() -> c_int {
     let mut attrs = HlAttrs::NONE;
     attrs.cterm_ae_attr = HlAttrFlags::UNDERLINE;
     attrs.rgb_ae_attr = HlAttrFlags::UNDERLINE;
-    let entry = HlEntry {
-        attr: attrs,
-        kind: HL_UI,
-        id1: 0,
-        id2: 0,
-    };
-    get_attr_entry(entry)
+    define_attrs(attrs, PLAIN_UI)
 }
 
 /// `attr` combined with an entry carrying `url`.
@@ -381,23 +223,16 @@ pub fn hl_get_underline() -> c_int {
 ///
 pub fn hl_add_url(attr: c_int, url: &CStr) -> c_int {
     let mut attrs = HlAttrs::NONE;
-    attrs.url = URLS.with_mut(|urls| urls.intern(url)).cast_signed();
-    let entry = HlEntry {
-        attr: attrs,
-        kind: HL_UI,
-        id1: 0,
-        id2: 0,
-    };
-    let with_url = get_attr_entry(entry);
+    attrs.url = ATTRS.with_mut(|table| table.insert_link(url));
+    let with_url = define_attrs(attrs, PLAIN_UI);
     hl_combine_attr(attr, with_url)
 }
 
-/// The URL at `index`. Panics on an index no entry ever stored (upstream
-/// asserted the table was allocated and then read it unchecked).
+/// The URL at `index`, if any attributes have it.
 ///
 /// A copy: the table is emptied by [`clear_hl_tables`].
-pub fn hl_get_url(index: uint32_t) -> ApiString {
-    URLS.with(|urls| ApiString::from_cstr(&urls.names[index as usize]))
+pub fn hl_get_url(index: int32_t) -> Option<ApiString> {
+    ATTRS.with(|table| table.link(index).map(ApiString::from_cstr))
 }
 
 /// The index of font `name`, interning it; -1 for an empty name, which is
@@ -406,25 +241,18 @@ pub(crate) fn hl_add_font_idx(name: &CStr) -> int32_t {
     if name.is_empty() {
         return -1;
     }
-    FONTS.with_mut(|fonts| fonts.intern(name)).cast_signed()
+    ATTRS.with_mut(|table| table.insert_font(name))
 }
 
 /// The font at `index`, or `None` for -1 (no font). A copy: the caller
 /// usually hands it on in a dict.
 pub(crate) fn hl_get_font(index: int32_t) -> Option<CString> {
-    let index = usize::try_from(index).ok()?;
-    FONTS.with(|fonts| fonts.names.get(index).cloned())
+    ATTRS.with(|table| table.font(index).map(CStr::to_owned))
 }
 
 /// The id for attributes a `:terminal` program asked for directly.
 pub fn hl_get_term_attr(attrs: HlAttrs) -> c_int {
-    let entry = HlEntry {
-        attr: attrs,
-        kind: HL_TERMINAL,
-        id1: 0,
-        id2: 0,
-    };
-    get_attr_entry(entry)
+    define_attrs(attrs, Source::Terminal)
 }
 
 /// Empties every attribute table, invalidating every id in existence.
@@ -433,20 +261,14 @@ pub fn hl_get_term_attr(attrs: HlAttrs) -> c_int {
 /// screen is recomputed; without it this is the free-all-memory path, which
 /// also drops the namespace definitions.
 pub fn clear_hl_tables(reinit: bool) {
-    URLS.with_mut(NameTable::clear);
-    // A group's font is an index into this table, kept across a rebuild so
+    ATTRS.with_mut(AttrTable::clear);
+    // A group's font is an index into the table, kept across a rebuild so
     // that `set_hl_attr` can put it back; only the free-all path drops it.
     if !reinit {
-        FONTS.with_mut(NameTable::clear);
-    }
-    ATTRS.with_mut(AttrTable::clear);
-    COMBINE.with_mut(AttrCache::clear);
-    blend::clear_caches();
-    if !reinit {
+        ATTRS.with_mut(AttrTable::clear_fonts);
         namespace::clear_ns_defs();
         return;
     }
-    highlight_init();
     // No group's attribute matches its remembered one any more.
     HIGHLIGHT_ATTR_LAST.set([-1; HLF_COUNT as usize]);
     highlight_attr_set_all();
@@ -454,129 +276,65 @@ pub fn clear_hl_tables(reinit: bool) {
     screen_invalidate_highlights();
 }
 
-/// Combines two attribute-bit masks, `prim_ae` winning.
-///
-/// The underline styles share a field, so a style in `prim_ae` replaces the
-/// one in `char_ae` rather than or-ing with it; everything else is a union.
-fn hl_combine_ae(char_ae: HlAttrFlags, prim_ae: HlAttrFlags) -> HlAttrFlags {
-    let char_ul = char_ae.masked(HlAttrFlags::UNDERLINE_MASK);
-    let prim_ul = prim_ae.masked(HlAttrFlags::UNDERLINE_MASK);
-    let new_ul = if prim_ul.is_empty() { char_ul } else { prim_ul };
-    char_ae.without(HlAttrFlags::UNDERLINE_MASK)
-        | prim_ae.without(HlAttrFlags::UNDERLINE_MASK)
-        | new_ul
-}
-
 /// The id for `char_attr` overlaid with `prim_attr`.
 ///
 /// This is how "a spelling error inside a comment" gets one id: the
 /// character's own attributes are the base and the special ones override.
-/// Memoised, because the screen asks per cell and there tend to be a lot of
-/// spelling mistakes.
+/// The screen asks per cell, and the table remembers.
 pub fn hl_combine_attr(char_attr: c_int, prim_attr: c_int) -> c_int {
-    if char_attr == 0 {
-        return prim_attr;
-    } else if prim_attr == 0 {
-        return char_attr;
-    }
-
-    let cached = COMBINE.with(|cache| cache.get(char_attr, prim_attr));
-    if cached > 0 {
-        return cached;
-    }
-    combine_attr_uncached(char_attr, prim_attr)
+    let known = ATTRS.with(|table| table.combined(char_attr, prim_attr));
+    known.unwrap_or_else(|| combine_attr_anew(char_attr, prim_attr))
 }
 
-/// [`hl_combine_attr`] for a pair not in the cache yet: build the entry and
-/// remember it. Out of line, so the per-cell cache hit above stays a leaf.
+/// [`hl_combine_attr`] for a pair not asked for yet. Out of line, so the
+/// per-cell answer above stays a leaf.
 #[inline(never)]
-fn combine_attr_uncached(char_attr: c_int, prim_attr: c_int) -> c_int {
-    let char_aep = syn_attr2entry(char_attr);
-    let prim_aep = syn_attr2entry(prim_attr);
+fn combine_attr_anew(char_attr: c_int, prim_attr: c_int) -> c_int {
+    define(&|table| table.combine(char_attr, prim_attr), false)
+}
 
-    // Start from the low-priority set and override below.
-    let mut new_en = char_aep;
-    new_en.cterm_ae_attr = if prim_aep.cterm_ae_attr.has(HlAttrFlags::NOCOMBINE) {
-        prim_aep.cterm_ae_attr
-    } else {
-        hl_combine_ae(new_en.cterm_ae_attr, prim_aep.cterm_ae_attr)
-    };
-    new_en.rgb_ae_attr = if prim_aep.rgb_ae_attr.has(HlAttrFlags::NOCOMBINE) {
-        prim_aep.rgb_ae_attr
-    } else {
-        hl_combine_ae(new_en.rgb_ae_attr, prim_aep.rgb_ae_attr)
-    };
-
-    // Taking a colour from `prim_aep` takes its "this is a palette index"
-    // bit with it, which is why each of these clears the flag unless the
-    // overriding set had it too.
-    let inherit = |mask: &mut HlAttrFlags, flag: HlAttrFlags| {
-        if !prim_aep.rgb_ae_attr.has(flag) {
-            *mask -= flag;
+/// The id for `front_attr` blended over `back_attr`, for `'winblend'`.
+///
+/// `through` says that the front cell is blank, and is cleared if the cell
+/// below is hidden after all.
+pub fn hl_blend_attrs(back_attr: c_int, front_attr: c_int, through: &mut bool) -> c_int {
+    let is_blank = *through;
+    let ask = |table: &mut AttrTable| table.blend(back_attr, front_attr, is_blank, normal_colors);
+    if let Ok(blended) = ATTRS.with_mut(ask) {
+        *through = blended.shows_through;
+        if blended.is_new {
+            announce(blended.id);
         }
+        return blended.id;
+    }
+    let ask = |table: &mut AttrTable| {
+        let Blended { id, is_new, .. } = ask(table)?;
+        Ok(Added { id, is_new })
     };
-    if prim_aep.cterm_fg_color > 0 {
-        new_en.cterm_fg_color = prim_aep.cterm_fg_color;
-        inherit(&mut new_en.rgb_ae_attr, HlAttrFlags::FG_INDEXED);
-    }
-    if prim_aep.cterm_bg_color > 0 {
-        new_en.cterm_bg_color = prim_aep.cterm_bg_color;
-        inherit(&mut new_en.rgb_ae_attr, HlAttrFlags::BG_INDEXED);
-    }
-    if prim_aep.rgb_fg_color >= 0 {
-        new_en.rgb_fg_color = prim_aep.rgb_fg_color;
-        inherit(&mut new_en.rgb_ae_attr, HlAttrFlags::FG_INDEXED);
-    }
-    if prim_aep.rgb_bg_color >= 0 {
-        new_en.rgb_bg_color = prim_aep.rgb_bg_color;
-        inherit(&mut new_en.rgb_ae_attr, HlAttrFlags::BG_INDEXED);
-    }
-    if prim_aep.rgb_sp_color >= 0 {
-        new_en.rgb_sp_color = prim_aep.rgb_sp_color;
-    }
-    if prim_aep.hl_blend >= 0 {
-        new_en.hl_blend = prim_aep.hl_blend;
-    }
-    // A URL already on the cell is not replaced by the one overlaying it.
-    if new_en.url == -1 && prim_aep.url >= 0 {
-        new_en.url = prim_aep.url;
-    }
-    // A font, unlike a URL, is the overlay's when it has one.
-    if prim_aep.font >= 0 {
-        new_en.font = prim_aep.font;
-    }
+    define(&ask, false)
+}
 
-    let entry = HlEntry {
-        attr: new_en,
-        kind: HL_COMBINE,
-        id1: char_attr,
-        id2: prim_attr,
-    };
-    let id = get_attr_entry(entry);
-    if id > 0 {
-        COMBINE.with_mut(|cache| cache.insert(char_attr, prim_attr, id));
-    }
-    id
+/// Forgets every blend, as the colours they were mixed from have changed, and
+/// redraws.
+pub fn hl_invalidate_blends() {
+    ATTRS.with_mut(AttrTable::forget_blends);
+    highlight_changed();
+    update_window_hl(Win::current(), true);
 }
 
 /// The number of ids handed out so far, counting the id-0 sentinel. Every id
 /// below this is a live entry.
 pub fn attr_entry_count() -> c_int {
-    len_as_int(ATTRS.with(AttrTable::len))
+    ATTRS.with(AttrTable::next_id)
 }
 
 /// The attributes id `attr` names.
 ///
-/// Unlike [`AttrTable::at`] this tolerates any integer: an id past the end
-/// means the tables were rebuilt under the caller, and the empty set is the
-/// answer the drawing code expects for it.
+/// An id the table did not hand out means the tables were rebuilt under the
+/// caller, and no attributes is the answer the drawing code expects for it.
 #[inline]
 pub fn syn_attr2entry(attr: c_int) -> HlAttrs {
-    ATTRS.with(|attrs| {
-        attrs
-            .live(attr)
-            .map_or(HlAttrs::NONE, |entry| entry.attr.clone())
-    })
+    ATTRS.with(|table| table.get(attr).cloned().unwrap_or(HlAttrs::NONE))
 }
 
 /// What id `attr` was built from, as the `ext_hlstate` UI event carries it:
@@ -584,71 +342,36 @@ pub fn syn_attr2entry(attr: c_int) -> HlAttrs {
 ///
 /// Empty unless some UI asked for `ext_hlstate`.
 pub fn hl_inspect(attr: c_int) -> Array {
-    if !HLSTATE_ACTIVE.get() {
-        return Array::new();
-    }
-    let mut ret = Vec::with_capacity(hl_inspect_size(attr));
-    hl_inspect_impl(&mut ret, attr);
-    ret.into()
-}
-
-/// How many entries [`hl_inspect_impl`] will produce for `attr`. Combinations
-/// are flattened, so this recurses exactly as the filling does.
-fn hl_inspect_size(attr: c_int) -> usize {
-    let Some((kind, id1, id2)) =
-        ATTRS.with(|attrs| attrs.live(attr).map(|e| (e.kind, e.id1, e.id2)))
-    else {
-        return 0;
-    };
-    match kind {
-        HL_COMBINE | HL_BLEND | HL_BLEND_THROUGH => hl_inspect_size(id1) + hl_inspect_size(id2),
-        _ => 1,
-    }
-}
-
-/// Appends `attr`'s provenance to `arr`.
-fn hl_inspect_impl(arr: &mut Vec<Object>, attr: c_int) {
-    let Some((kind, id1, id2)) =
-        ATTRS.with(|attrs| attrs.live(attr).map(|e| (e.kind, e.id1, e.id2)))
-    else {
-        return;
-    };
-    let mut item = match kind {
-        HL_SYNTAX => {
-            let mut item = DictBuilder::with_capacity(3);
-            put(&mut item, c"kind", Object::literal("syntax"));
-            put(&mut item, c"hi_name", name_object(syn_id2name(id1)));
-            item
+    // Copied out of the table: a group's name is looked up for each.
+    let sources: Vec<(c_int, Source)> = ATTRS.with(|table| {
+        let sources = table.sources(attr).into_iter();
+        sources.map(|(id, source)| (id, source.clone())).collect()
+    });
+    let items = sources.into_iter().map(|(id, source)| {
+        let mut item = DictBuilder::with_capacity(4);
+        match source {
+            Source::Syntax { group, .. } => {
+                put(&mut item, c"kind", Object::literal("syntax"));
+                put(&mut item, c"hi_name", name_object(syn_id2name(group)));
+            }
+            Source::Ui { element, group } => {
+                put(&mut item, c"kind", Object::literal("ui"));
+                // -1 is `Normal`, which is not one of the `HLF_NAMES`.
+                let ui_name = if element == -1 {
+                    c"Normal"
+                } else {
+                    HLF_NAMES[as_index(element)]
+                };
+                put(&mut item, c"ui_name", name_object(ui_name));
+                put(&mut item, c"hi_name", name_object(syn_id2name(group)));
+            }
+            Source::Terminal => put(&mut item, c"kind", Object::literal("term")),
+            Source::Unknown | Source::Pair { .. } => unreachable!("not one that is listed"),
         }
-        HL_UI => {
-            let mut item = DictBuilder::with_capacity(4);
-            put(&mut item, c"kind", Object::literal("ui"));
-            // -1 is `Normal`, which is not one of the `HLF_NAMES`.
-            let ui_name = if id1 == -1 {
-                c"Normal"
-            } else {
-                HLF_NAMES[as_index(id1)]
-            };
-            put(&mut item, c"ui_name", name_object(ui_name));
-            put(&mut item, c"hi_name", name_object(syn_id2name(id2)));
-            item
-        }
-        HL_TERMINAL => {
-            let mut item = DictBuilder::with_capacity(2);
-            put(&mut item, c"kind", Object::literal("term"));
-            item
-        }
-        HL_COMBINE | HL_BLEND | HL_BLEND_THROUGH => {
-            // Combination is associative, so flatten it to an array.
-            hl_inspect_impl(arr, id1);
-            hl_inspect_impl(arr, id2);
-            return;
-        }
-        // kHlUnknown and kHlInvalid: nothing to say about the entry.
-        _ => return,
-    };
-    put(&mut item, c"id", Object::integer(Integer::from(attr)));
-    arr.push(Object::dict(item));
+        put(&mut item, c"id", Object::integer(Integer::from(id)));
+        Object::dict(item)
+    });
+    items.collect::<Vec<_>>().into()
 }
 
 /// A group name, copied into the object that carries it.
@@ -669,63 +392,4 @@ pub struct ColorKey {
     pub ns_id: ::core::ffi::c_int,
     pub syn_id: ::core::ffi::c_int,
 }
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct HlEntry {
-    pub attr: HlAttrs,
-    pub kind: HlKind,
-    pub id1: ::core::ffi::c_int,
-    pub id2: ::core::ffi::c_int,
-}
-pub type HlKind = ::core::ffi::c_uint;
 pub type Hlf = ::core::ffi::c_int;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_table_deduplicates_and_numbers_from_zero() {
-        let mut table = AttrTable::new();
-        let entry = |id1| HlEntry {
-            attr: HlAttrs::NONE,
-            kind: HL_SYNTAX,
-            id1,
-            id2: 0,
-        };
-        assert_eq!(table.put(&entry(1)), (0, true));
-        assert_eq!(table.put(&entry(2)), (1, true));
-        assert_eq!(table.put(&entry(1)), (0, false));
-        assert_eq!(table.len(), 2);
-        assert_eq!(table.at(1).id1, 2);
-        assert!(table.live(0).is_none());
-        assert!(table.live(2).is_none());
-        table.clear();
-        assert_eq!(table.put(&entry(2)), (0, true));
-    }
-
-    #[test]
-    fn urls_are_interned_by_value() {
-        let mut table = NameTable::new();
-        assert_eq!(table.intern(c"https://a"), 0);
-        assert_eq!(table.intern(c"https://b"), 1);
-        assert_eq!(table.intern(c"https://a"), 0);
-        table.clear();
-        assert_eq!(table.intern(c"https://b"), 0);
-    }
-
-    #[test]
-    fn combining_underline_styles_replaces_rather_than_ors() {
-        assert_eq!(
-            hl_combine_ae(HlAttrFlags::UNDERLINE, HlAttrFlags::UNDERCURL),
-            HlAttrFlags::UNDERCURL
-        );
-        assert_eq!(
-            hl_combine_ae(HlAttrFlags::UNDERCURL, HlAttrFlags::NONE),
-            HlAttrFlags::UNDERCURL
-        );
-        assert_eq!(
-            hl_combine_ae(HlAttrFlags::BOLD, HlAttrFlags::ITALIC),
-            HlAttrFlags::BOLD | HlAttrFlags::ITALIC
-        );
-    }
-}

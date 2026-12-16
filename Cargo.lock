@@ -14,6 +14,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "nvim-apivalue",
+ "nvim-attrtable",
  "nvim-bracket",
  "nvim-cells",
  "nvim-cindent",
@@ -67,6 +68,13 @@ name = "nvim-apivalue"
 version = "0.0.0"
 dependencies = [
  "nvim-msgpack",
+]
+
+[[package]]
+name = "nvim-attrtable"
+version = "0.0.0"
+dependencies = [
+ "nvim-cells",
 ]
 
 [[package]]

@@ -113,6 +113,8 @@ nvim-filesearch = { path = "../filesearch" }
 nvim-statusline = { path = "../statusline" }
 # Tags files read and searched.
 nvim-tagsfile = { path = "../tagsfile" }
+# Highlight attributes by number, and colours by name.
+nvim-attrtable = { path = "../attrtable" }
 # The tree of changes that undo and redo walk.
 nvim-undotree = { path = "../undotree" }
 # The tree of folds.

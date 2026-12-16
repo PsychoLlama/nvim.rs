@@ -52,9 +52,9 @@ use crate::eval::typval::DictRef;
 use crate::eval::vars::globvar_dict;
 use crate::eval::{get_v_event, restore_v_event};
 use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
+use crate::highlight::color_by_name;
 use crate::highlight::{HlAttrFlags, hl_combine_attr, hl_get_term_attr};
 use crate::highlight::{HlAttrs, RgbValue};
-use crate::highlight_group::name_to_color;
 use crate::memline::{MlFlags, ml_delete_buf};
 use crate::narrow::{as_index, count_as_int};
 use crate::option::defs::{OptVal, OptionSetFlags};
@@ -334,10 +334,10 @@ pub(crate) fn terminal_open(term: Term, buffer: Buf, attached: &dyn Fn() -> bool
         let Some(name) = get_config_string(buffer, key) else {
             continue;
         };
-        let rgb = name_to_color(name.as_cstr()).0;
-        if rgb == -1 as RgbValue {
+        let color = color_by_name(name.as_bytes()).map(|(color, _)| color);
+        let Some(rgb) = color.filter(|&color| color != -1) else {
             continue;
-        }
+        };
         let [blue, green, red, _] = rgb.to_le_bytes();
         let color = vterm::Color::rgb(red, green, blue);
         with_vt(term, |vt| vt.set_palette_color(i, color));

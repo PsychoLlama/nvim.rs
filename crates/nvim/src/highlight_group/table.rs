@@ -36,9 +36,9 @@ use crate::highlight::{HlAttrs, RgbValue};
 use crate::types::{NS, ScriptCtx};
 use crate::ui::ui_mode_info_set;
 
-use super::{
-    COLOR_IDX_BG, COLOR_IDX_FG, COLOR_IDX_NONE, HighlightError, MAX_HL_ID, MAX_SYN_NAME, SG_LINK,
-};
+use ::attrtable::color::Spelling;
+
+use super::{HighlightError, MAX_HL_ID, MAX_SYN_NAME, SG_LINK};
 
 /// Information about one highlight group.
 ///
@@ -80,11 +80,10 @@ pub(crate) struct HlGroup {
     pub rgb_fg: RgbValue,
     pub rgb_bg: RgbValue,
     pub rgb_sp: RgbValue,
-    /// Where each RGB colour came from: an index into
-    /// [`super::COLOR_NAMES`], or one of the `kColorIdx*` values.
-    pub rgb_fg_idx: c_int,
-    pub rgb_bg_idx: c_int,
-    pub rgb_sp_idx: c_int,
+    /// How each was spelled, which says whether it is set at all.
+    pub rgb_fg_spelling: Spelling,
+    pub rgb_bg_spelling: Spelling,
+    pub rgb_sp_spelling: Spelling,
     /// `blend=`, 0..=100, or -1 for unset.
     pub blend: c_int,
     /// `font=`: an index into the font table (which outlives every
@@ -116,9 +115,9 @@ impl HlGroup {
         rgb_fg: 0,
         rgb_bg: 0,
         rgb_sp: 0,
-        rgb_fg_idx: 0,
-        rgb_bg_idx: 0,
-        rgb_sp_idx: 0,
+        rgb_fg_spelling: Spelling::Name(0),
+        rgb_bg_spelling: Spelling::Name(0),
+        rgb_sp_spelling: Spelling::Name(0),
         blend: 0,
         // Upstream's NULL `sg_font`; 0 would name a font.
         font: -1,
@@ -134,9 +133,9 @@ impl HlGroup {
             rgb_fg: -1,
             rgb_bg: -1,
             rgb_sp: -1,
-            rgb_fg_idx: COLOR_IDX_NONE,
-            rgb_bg_idx: COLOR_IDX_NONE,
-            rgb_sp_idx: COLOR_IDX_NONE,
+            rgb_fg_spelling: Spelling::Unset,
+            rgb_bg_spelling: Spelling::Unset,
+            rgb_sp_spelling: Spelling::Unset,
             blend: -1,
             parent,
             ..Self::ZEROED
@@ -149,9 +148,9 @@ impl HlGroup {
             && (self.attr != 0
                 || self.cterm_fg != 0
                 || self.cterm_bg != 0
-                || self.rgb_fg_idx != COLOR_IDX_NONE
-                || self.rgb_bg_idx != COLOR_IDX_NONE
-                || self.rgb_sp_idx != COLOR_IDX_NONE
+                || self.rgb_fg_spelling != Spelling::Unset
+                || self.rgb_bg_spelling != Spelling::Unset
+                || self.rgb_sp_spelling != Spelling::Unset
                 || (check_link && self.set & SG_LINK.cast_signed() != 0))
     }
 }
@@ -228,9 +227,9 @@ pub(crate) fn highlight_clear(id: c_int) {
             rgb_fg: -1,
             rgb_bg: -1,
             rgb_sp: -1,
-            rgb_fg_idx: COLOR_IDX_NONE,
-            rgb_bg_idx: COLOR_IDX_NONE,
-            rgb_sp_idx: COLOR_IDX_NONE,
+            rgb_fg_spelling: Spelling::Unset,
+            rgb_bg_spelling: Spelling::Unset,
+            rgb_sp_spelling: Spelling::Unset,
             blend: -1,
             font: -1,
             ..*group
@@ -242,7 +241,7 @@ pub(crate) fn highlight_clear(id: c_int) {
 /// its settings changed.
 pub(crate) fn set_hl_attr(id: c_int) {
     // The unset value for an RGB colour is -1, but a group is created with
-    // zeroes, so the colour index is what says whether one was ever set.
+    // zeroes, so the spelling is what says whether one was ever set.
     let at_en = GROUPS.with(|table| {
         let group = &table.entries[as_index(id) - 1];
         HlAttrs {
@@ -252,17 +251,17 @@ pub(crate) fn set_hl_attr(id: c_int) {
             cterm_fg_color: number_as_u16(group.cterm_fg.into()).cast_signed(),
             cterm_bg_color: number_as_u16(group.cterm_bg.into()).cast_signed(),
             rgb_ae_attr: group.gui,
-            rgb_fg_color: if group.rgb_fg_idx != COLOR_IDX_NONE {
+            rgb_fg_color: if group.rgb_fg_spelling != Spelling::Unset {
                 group.rgb_fg
             } else {
                 -1
             },
-            rgb_bg_color: if group.rgb_bg_idx != COLOR_IDX_NONE {
+            rgb_bg_color: if group.rgb_bg_spelling != Spelling::Unset {
                 group.rgb_bg
             } else {
                 -1
             },
-            rgb_sp_color: if group.rgb_sp_idx != COLOR_IDX_NONE {
+            rgb_sp_color: if group.rgb_sp_spelling != Spelling::Unset {
                 group.rgb_sp
             } else {
                 -1
@@ -285,20 +284,20 @@ pub(crate) fn set_hl_attr(id: c_int) {
 }
 
 /// Recomputes every group's attributes, after the `Normal` colours moved:
-/// `guibg=fg` and friends are stored as an index and resolved here.
+/// `guibg=fg` and friends are stored as spelled and resolved here.
 pub(crate) fn highlight_attr_set_all() {
     let mut id = 1;
     // The count is re-read every round because `set_hl_attr` can add groups.
     while id <= highlight_num_groups() {
         with_group(id, |group| {
-            for (idx, color) in [
-                (group.rgb_bg_idx, &mut group.rgb_bg),
-                (group.rgb_fg_idx, &mut group.rgb_fg),
-                (group.rgb_sp_idx, &mut group.rgb_sp),
+            for (spelling, color) in [
+                (group.rgb_bg_spelling, &mut group.rgb_bg),
+                (group.rgb_fg_spelling, &mut group.rgb_fg),
+                (group.rgb_sp_spelling, &mut group.rgb_sp),
             ] {
-                if idx == COLOR_IDX_FG {
+                if spelling == Spelling::Foreground {
                     *color = NORMAL_FG.get();
-                } else if idx == COLOR_IDX_BG {
+                } else if spelling == Spelling::Background {
                     *color = NORMAL_BG.get();
                 }
             }

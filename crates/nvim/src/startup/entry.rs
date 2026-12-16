@@ -48,7 +48,6 @@ use crate::event::proc::{job_control_close, proc_teardown};
 use crate::ex_docmd::{do_cmdline_cmd, filetype_maybe_enable, filetype_plugin_enable};
 use crate::ex_getln::cmdline_init;
 use crate::fileio::shorten_fnames;
-use crate::highlight::highlight_init;
 use crate::highlight_group::init_highlight;
 use crate::input::state::SCRIPTOUT;
 use crate::input::{open_scriptin, stuff_readbuf_char};
@@ -158,7 +157,6 @@ pub fn early_init(clean: bool) {
     set_vim_var_nr(Vv::Starttime, os_realtime());
 
     init_path(ARGV0.get().unwrap_or(c"nvim"));
-    highlight_init();
     mc_init();
     time_msg_at(c"early init");
 

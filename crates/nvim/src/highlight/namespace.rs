@@ -24,8 +24,7 @@
 
 use super::default_hl_attr;
 use super::{
-    HL_UI, dict2hlattrs, get_attr_entry, hl_apply_winblend, hl_combine_attr, hl_get_syn_attr,
-    syn_attr2entry,
+    define_attrs, dict2hlattrs, hl_apply_winblend, hl_combine_attr, hl_get_syn_attr, syn_attr2entry,
 };
 use crate::api::keysets::KeyDict_highlight;
 use crate::api::private::helpers::api_dict_to_keydict;
@@ -37,7 +36,7 @@ use crate::highlight::HlAttrFlags;
 use crate::highlight::state::{
     HIGHLIGHT_ATTR, HL_ATTR_ACTIVE, HlAttrTable, NS_HL_ACTIVE, NS_HL_FAST, NS_HL_GLOBAL, NS_HL_WIN,
 };
-use crate::highlight::{ColorItem, ColorKey, HlAttrs, HlEntry};
+use crate::highlight::{ColorItem, ColorKey, HlAttrs};
 use crate::highlight_group::{
     HLF_BORDER, HLF_COUNT, HLF_INACTIVE, HLF_NAMES, HLF_NFLOAT, HLF_NONE, HLF_PNI, HLF_PST,
     set_hl_group, syn_check_group, syn_id2name, syn_ns_id2attr,
@@ -51,6 +50,7 @@ use crate::types::Handle;
 use crate::types::builders::ArrayBuf;
 use crate::types::{ApiString, NS, Object};
 use crate::winlayer::Win;
+use ::attrtable::Source;
 use core::ffi::c_int;
 use core::hash::BuildHasherDefault;
 use luajit::ffi::LUA_NOREF;
@@ -394,13 +394,11 @@ pub fn hl_get_ui_attr(ns_id: c_int, idx: c_int, final_id: c_int, optional: bool)
     if optional && !available {
         return 0;
     }
-    let entry = HlEntry {
-        attr: attrs,
-        kind: HL_UI,
-        id1: idx,
-        id2: final_id,
+    let source = Source::Ui {
+        element: idx,
+        group: final_id,
     };
-    get_attr_entry(entry)
+    define_attrs(attrs, source)
 }
 
 /// Brings `window`'s cached highlight state up to date: which namespace table it
