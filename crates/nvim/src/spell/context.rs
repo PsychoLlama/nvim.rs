@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 
 use super::LangP;
+use ::unicode::WordSet;
+
 use crate::mbyte::{Codepoint, c_cluster_len, char_at, char_len};
 
 /// What a window's spell options resolve to, as far as looking a word up
@@ -52,12 +54,12 @@ impl WordChars {
         }
     }
 
-    /// Whether a character of this class ([`utf_class`]) is a word
-    /// character. Only meaningful for one above 255. Superscripts and
-    /// subscripts are not; nor, with "cjk", are the East Asian scripts.
-    ///
-    /// [`utf_class`]: crate::mbyte::utf_class
-    pub fn is_word_class(&self, class: core::ffi::c_int) -> bool {
+    /// Whether `c`, a character above 255, is a word character.
+    /// Superscripts and subscripts are not; nor, with "cjk", are the East
+    /// Asian scripts.
+    pub fn is_wide_word(&self, c: Codepoint) -> bool {
+        // The word set has a say only up to 255.
+        let class = WordSet::default().class(c);
         if self.skips_cjk {
             return class == 2 || class == 0x2800;
         }

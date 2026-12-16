@@ -23,11 +23,12 @@
 
 use crate::mbyte::Codepoint;
 use crate::winlayer::Win;
+use ::unicode::{CLASS_BLANK, WordSet};
 use core::ffi::{CStr, c_int};
 
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
 use crate::mbyte::MB_MAXBYTES;
-use crate::mbyte::{char_at, char_len, encode_char, utf_class};
+use crate::mbyte::{char_at, char_len, encode_char};
 use crate::memory::XString;
 use crate::regexp::low_byte;
 use crate::spell::{SalItem, SpellLang};
@@ -108,7 +109,7 @@ fn spell_soundfold_sofo(slang: &SpellLang, inword: &[u8], res: &mut [u8]) {
         let rest = &inword[s..];
         let mut c = char_at(rest);
         s += char_len(rest);
-        if utf_class(c) == 0 {
+        if is_blank(c) {
             c = Codepoint::byte(b' ');
         } else if let Ok(byte) = u8::try_from(c) {
             c = Codepoint::new(slang.sl_sal_first[usize::from(byte)]);
@@ -299,7 +300,7 @@ fn spell_soundfold_wsal(slang: &SpellLang, chars: &WordChars, inword: &[u8], res
 /// Widen `inword` into `word`, NUL-terminated, and answer its length in
 /// characters. When the language asks for accents to be removed, what it
 /// does not consider part of a word is dropped, and each run of
-/// non-word characters (by `utf_class`) becomes one space.
+/// non-word characters (by their class) becomes one space.
 fn widen_word(
     slang: &SpellLang,
     inword: &[u8],
@@ -314,7 +315,7 @@ fn widen_word(
         let mut c = char_at(t);
         s += char_len(t);
         if slang.sl_rem_accents {
-            if utf_class(c) == 0 {
+            if is_blank(c) {
                 if did_white {
                     continue;
                 }
@@ -521,4 +522,9 @@ fn followup_cuts(
 /// Rules are grouped by the low byte of their first character.
 fn first_rule(slang: &SpellLang, c: c_int) -> Option<usize> {
     usize::try_from(slang.sl_sal_first[usize::from(low_byte(c))]).ok()
+}
+
+/// Whether `c` is of the blank class, which no word set has a say in.
+fn is_blank(c: Codepoint) -> bool {
+    WordSet::default().class(c) == CLASS_BLANK
 }

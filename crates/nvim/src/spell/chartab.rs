@@ -7,7 +7,7 @@
 //! and the folded and upper-cased forms.
 //!
 //! Only bytes below 256 live in the table. Wider characters are classified
-//! by [`utf_class`] instead, through [`WordChars::is_word_class`], and folded
+//! by their class instead, through [`WordChars::is_wide_word`], and folded
 //! and upper-cased by the general [`Codepoint::fold`]/[`Codepoint::to_upper`].
 //!
 //! [`init_spell_chartab`] fills the table from the current encoding at
@@ -28,7 +28,7 @@ use crate::spell::WordFlags;
 use core::ffi::c_int;
 
 use crate::mbyte::MB_MAXBYTES;
-use crate::mbyte::{c_cluster_len, char_at, char_len, encode_char, utf_class};
+use crate::mbyte::{c_cluster_len, char_at, char_len, encode_char};
 use crate::os::libc::uint8_t;
 use crate::spell::SpellTab;
 use crate::types::Failed;
@@ -170,7 +170,7 @@ pub fn spell_iswordp(p: &[u8], chars: &WordChars) -> bool {
 
     let c = char_at(s);
     if c > 255 {
-        return chars.is_word_class(utf_class(c));
+        return chars.is_wide_word(c);
     }
     spelltab_isw(tab_index(c.get()))
 }
@@ -179,7 +179,7 @@ pub fn spell_iswordp(p: &[u8], chars: &WordChars) -> bool {
 pub fn spell_iswordp_nmw(p: &[u8], chars: &WordChars) -> bool {
     let c = char_at(p);
     if c > 255 {
-        return chars.is_word_class(utf_class(c));
+        return chars.is_wide_word(c);
     }
     spelltab_isw(tab_index(c.get()))
 }
@@ -195,7 +195,7 @@ pub(super) fn spell_iswordp_w(w: &[c_int], chars: &WordChars) -> bool {
     };
 
     if c > 255 {
-        return chars.is_word_class(utf_class(Codepoint::new(c)));
+        return chars.is_wide_word(Codepoint::new(c));
     }
     spelltab_isw(tab_index(c))
 }
