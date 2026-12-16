@@ -14,6 +14,9 @@ describe(':Tutor', function()
   before_each(function()
     clear({ args = { '--clean' } })
     command('set cmdheight=0')
+    -- On a busy machine the jump to the end takes longer than the default, and then
+    -- there is no highlighting.
+    command('set redrawtime=100000')
     command('Tutor')
     screen = Screen.new(81, 30)
     screen:set_default_attr_ids({
