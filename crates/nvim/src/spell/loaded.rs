@@ -3,8 +3,15 @@
 
 #![forbid(unsafe_code)]
 
-use super::{CharTable, Dictionaries, LangId, SpellLang};
+use core::ffi::CStr;
+
+use ::spell::{CharTable, Dictionaries, LangId, MAXWLEN, SpellLang, spell_soundfold};
+
+use crate::cstr::until_nul;
 use crate::global_cell::GlobalCell;
+use crate::memory::XString;
+use crate::optionstr::OptString;
+use crate::winlayer::Win;
 
 /// The loaded spell files. Windows name the languages in it in their spell
 /// context.
@@ -43,4 +50,35 @@ pub fn take_lang(id: LangId) -> Option<Box<SpellLang>> {
 /// Return a language [`take_lang`] took to its slot.
 pub(crate) fn put_lang(id: LangId, slang: Box<SpellLang>) {
     DICTIONARIES.with_mut(|dicts| dicts.put(id, slang));
+}
+
+/// `soundfold()`: the sound-fold of `word` in the first of the window's
+/// languages that has a sound-folding table, or a copy of `word` itself
+/// when spell checking is off or no language defines one.
+pub fn eval_soundfold(word: &CStr) -> XString {
+    let win = Win::current();
+    let syn = win.syntax().read();
+    if win.wo_spell() != 0 && syn.b_p_spl.first_byte() != 0 {
+        let folded = DICTIONARIES.with(|langs| {
+            syn.b_spell.langs.iter().find_map(|lp| {
+                let slang = langs.get(lp.slang)?;
+                slang.has_soundfold().then(|| {
+                    let mut sound = [0u8; MAXWLEN];
+                    spell_soundfold(
+                        slang,
+                        langs.chars(&syn.b_spell.words),
+                        word.to_bytes(),
+                        false,
+                        &mut sound,
+                    );
+                    XString::from_bytes(until_nul(&sound))
+                })
+            })
+        });
+        if let Some(folded) = folded {
+            return folded;
+        }
+    }
+    drop(syn);
+    XString::from_bytes(word.to_bytes())
 }

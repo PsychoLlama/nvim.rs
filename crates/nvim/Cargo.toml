@@ -102,6 +102,10 @@ nvim-memline = { path = "../memline" }
 # editor's state. A variable's value is the editor's (`shada::Value` for
 # `TypVal`), and so is the text of every error.
 nvim-shada = { path = "../shada" }
+# Spell checking over its dictionaries: reading and making `.spl` files,
+# looking words up and suggesting corrections. `spell/`, `spellfile/` and
+# `spellsuggest/` are what the editor does with it.
+nvim-spell = { path = "../spell" }
 # Streams, sockets and child processes on the event loop: libuv pipes, TCP
 # and TTY handles, children spawned through libuv or on a PTY. `event`
 # re-exports it, and the editor is its `Host` (`event/host.rs`): the

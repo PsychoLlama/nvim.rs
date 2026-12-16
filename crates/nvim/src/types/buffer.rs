@@ -18,11 +18,11 @@ use crate::os::fs::FileID;
 use crate::os::libc::{int16_t, int64_t, size_t, time_t, uint32_t, uint64_t};
 use crate::regexp::RegMMatch;
 use crate::registry::IdMap;
-use crate::spell::SpellContext;
 use crate::syntax::{SynCluster, SynPat};
 use crate::undo::node::{UndoLink, VisualInfo};
 use crate::usercmd::UserCmd;
 use crate::winlayer::Term;
+use ::spell::SpellContext;
 use core::ffi::{CStr, c_char};
 use core::ptr;
 

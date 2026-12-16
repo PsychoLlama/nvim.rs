@@ -46,21 +46,16 @@ use crate::message::IOSIZE;
 use crate::message::state::{LINES_LEFT, MSG_SCROLL};
 use crate::message::{emsg, msg, msg_ext_set_kind};
 use crate::narrow::as_index;
-use crate::narrow::len_as_int;
 use crate::normal::{end_visual_mode, visual_active, visual_anchor};
 use crate::options::OPT_BO_FLAG_SPELL;
 use crate::optionstr::OptString;
-use crate::os::libc::int64_t;
 use crate::os::libc::ptrdiff_t;
 use crate::search::FORWARD;
 use crate::smsg;
 use crate::spell::{
     DICTIONARIES, LAST_REPLACEMENT, SMT_ALL, SpellReplacement, check_need_cap, parse_spelllang,
 };
-use crate::spellsuggest::{
-    SPELL_SUGGEST_TIMEOUT, SPS_BEST, SPS_DOUBLE, SPS_FLAGS, SPS_LIMIT, SugInfo, Suggest,
-    spell_find_suggest,
-};
+use crate::spellsuggest::{SPELL_SUGGEST_TIMEOUT, SPS_LIMIT, SPS_METHOD, spell_find_suggest};
 use crate::types::Key;
 use crate::types::{BoolVarValue, TypVal, VarNumber};
 use crate::types::{ColNr, Pos};
@@ -68,6 +63,7 @@ use crate::ui::state::ROWS;
 use crate::ui::vim_beep;
 use crate::undo::u_save_cursor;
 use crate::winlayer::Win;
+use ::spell::suggest::{Method, Request, SugInfo, Suggest};
 use core::ffi::c_int;
 use i18n::gettext;
 
@@ -130,34 +126,41 @@ fn suggest_and_replace(count: c_int, prev_cursor: Pos) -> Result<Option<SugInfo>
     // List at most as many as fit on the screen, or as `'spellsuggest'`
     // allows, whichever is smaller.
     let limit = SPS_LIMIT.get().min(ROWS.get() - 2);
-    let mut sug = SugInfo::new();
     let col = Win::current()
         .w_cursor()
         .col
         .max(ColNr::ZERO)
         .as_usize()
         .min(line.len());
-    spell_find_suggest(&line[col..], badlen, &mut sug, limit, true, need_cap, true);
+    let request = Request {
+        text: &line[col..],
+        len: badlen,
+        sallang: None,
+        max: limit,
+        ban: true,
+        need_cap,
+    };
+    let sug = spell_find_suggest(request, true).filter(|sug| !sug.suggestions().is_empty());
 
-    let selected = count;
-    if sug.su_ga.is_empty() {
+    let Some(sug) = sug else {
         msg_ext_set_kind(c"wmsg");
         msg(gettext(c"No suggestions"), 0);
-    } else if count > 0 {
-        if count > len_as_int(sug.su_ga.len()) {
-            msg_ext_set_kind(c"wmsg");
-            let found = int64_t::from(len_as_int(sug.su_ga.len()));
-            smsg!(0, "Only {} suggestions", found);
-        }
-    } else {
+        Win::current().set_w_cursor(prev_cursor);
+        return Ok(None);
+    };
+    if count <= 0 {
         return Ok(Some(sug));
     }
 
-    if selected > 0 && selected <= len_as_int(sug.su_ga.len()) && u_save_cursor().is_ok() {
-        let stp = &sug.su_ga[as_index(selected) - 1];
-        apply_suggestion(&sug, stp, &line, col);
-    } else {
-        Win::current().set_w_cursor(prev_cursor);
+    let found = sug.suggestions();
+    match found.get(as_index(count) - 1) {
+        None => {
+            msg_ext_set_kind(c"wmsg");
+            smsg!(0, "Only {} suggestions", found.len());
+            Win::current().set_w_cursor(prev_cursor);
+        }
+        Some(chosen) if u_save_cursor().is_ok() => apply_suggestion(&sug, chosen, &line, col),
+        Some(_) => Win::current().set_w_cursor(prev_cursor),
     }
     Ok(None)
 }
@@ -232,44 +235,37 @@ fn move_to_bad_word(prev_cursor: Pos) -> Option<c_int> {
 /// of the bad word when it replaces only part of it), the wider text it
 /// replaces (`extra`) and its scores, which Lua renders as it likes.
 fn select_spell_suggestion(sug: &SugInfo) {
-    let items = tv_list_alloc(ptrdiff_t::try_from(sug.su_ga.len()).unwrap_or(ptrdiff_t::MAX));
-    let double = SPS_FLAGS.get() & (SPS_DOUBLE | SPS_BEST) != 0;
-    for stp in &sug.su_ga {
+    let found = sug.suggestions();
+    let items = tv_list_alloc(ptrdiff_t::try_from(found.len()).unwrap_or(ptrdiff_t::MAX));
+    let by_sound = SPS_METHOD.get() != Method::Fast;
+    for stp in found {
         let item = tv_dict_alloc();
         {
             let mut item = item.edit();
             // The suggestion may replace only part of the bad word: the
             // rest of it goes on the end.
             let mut word = stp.word_bytes().to_vec();
-            let rest = sug.su_badlen - stp.st_orglen;
+            let rest = sug.badlen() - stp.st_orglen;
             if rest > 0 {
                 let tail = sug.bad_from(as_index(stp.st_orglen));
                 word.extend_from_slice(&tail[..tail.len().min(as_index(rest))]);
             }
             let _ = item.add_str_len(b"word", Some(&word));
             // It may also replace MORE of the line than the bad word.
-            if sug.su_badlen < stp.st_orglen {
-                let _ = item.add_str_len(b"extra", Some(bad_prefix(sug, stp.st_orglen)));
+            if sug.badlen() < stp.st_orglen {
+                let _ = item.add_str_len(b"extra", Some(sug.bad_prefix(stp.st_orglen)));
             }
             let _ = item.add_number(b"score", VarNumber::from(stp.st_score));
-            if double {
+            if by_sound {
                 let _ = item.add_number(b"altscore", VarNumber::from(stp.st_altscore));
                 let _ = item.add_bool(b"salscore", BoolVarValue::from(stp.st_salscore));
             }
         }
         items.edit().push_dict(Some(item));
     }
-    let bad = TypVal::string(Some(ThinCString::from_bytes(bad_prefix(
-        sug,
-        sug.su_badlen,
-    ))));
+    let bad = TypVal::string(Some(ThinCString::from_bytes(sug.bad_prefix(sug.badlen()))));
     let args = [TypVal::list(Some(items)), bad];
     nlua_call_typval("vim._core.spell", "select_suggest", &args, None);
-}
-
-/// The first `len` bytes of the bad word's line, or as many as it has.
-fn bad_prefix(sug: &SugInfo, len: c_int) -> &[u8] {
-    &sug.su_bad[..usize::try_from(len).unwrap_or(0).min(sug.su_bad.len())]
 }
 
 /// Put the chosen suggestion into the line, and record it for
@@ -279,10 +275,10 @@ fn bad_prefix(sug: &SugInfo, len: c_int) -> &[u8] {
 /// `col`; the undo state must already have been saved.
 fn apply_suggestion(sug: &SugInfo, stp: &Suggest, line: &[u8], col: usize) {
     // What `:spellrepall` will repeat.
-    let replacement = if sug.su_badlen > stp.st_orglen {
+    let replacement = if sug.badlen() > stp.st_orglen {
         // Replacing less than the bad word: what is left of it goes on
         // the end of the replacement.
-        let from = bad_prefix(sug, sug.su_badlen);
+        let from = sug.bad_prefix(sug.badlen());
         let rest = &from[usize::try_from(stp.st_orglen).unwrap_or(0).min(from.len())..];
         let mut repl = stp.word_bytes().to_vec();
         repl.extend_from_slice(rest);
@@ -296,7 +292,7 @@ fn apply_suggestion(sug: &SugInfo, stp: &Suggest, line: &[u8], col: usize) {
         // Replacing the whole bad word, or more of the line than it
         // covers.
         SpellReplacement {
-            from: XString::from_bytes(bad_prefix(sug, stp.st_orglen)),
+            from: XString::from_bytes(sug.bad_prefix(stp.st_orglen)),
             to: XString::from_bytes(stp.word_bytes()),
         }
     };
@@ -319,7 +315,7 @@ fn apply_suggestion(sug: &SugInfo, stp: &Suggest, line: &[u8], col: usize) {
             ..CmdSpec::EMPTY
         },
     );
-    let replaced_len = as_index((stp.st_wordlen + sug.su_badlen - stp.st_orglen).max(0));
+    let replaced_len = as_index((stp.st_wordlen + sug.badlen() - stp.st_orglen).max(0));
     // Quoting a trailing `0` or `^` looks at the end of the line, not at
     // where the replaced text stops.
     redo_append_lit_len(&newline[col..], replaced_len);

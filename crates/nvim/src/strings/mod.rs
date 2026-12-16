@@ -41,11 +41,6 @@ pub(crate) fn strict_bool_arg(tv: &TypVal) -> Result<bool, Failed> {
     Ok(value != 0)
 }
 
-/// Any byte outside 7-bit ASCII?
-pub(crate) fn any_non_ascii(s: &[u8]) -> bool {
-    s.iter().any(|&b| b >= 0x80)
-}
-
 /// Index where removable trailing whitespace starts: spaces/tabs not
 /// preceded by a backslash or Ctrl-V, never including the first byte.
 /// Upstream's `del_trailing_spaces` zero-fills from here.
@@ -146,9 +141,7 @@ pub fn replaced_all(src: &[u8], what: &[u8], rep: &[u8]) -> Option<XString> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        any_non_ascii, find_bytes, find_char, has_bytes, has_char, trailing_spaces_start, unquote,
-    };
+    use super::{find_bytes, find_char, has_bytes, has_char, trailing_spaces_start, unquote};
     use crate::mbyte::Codepoint;
 
     #[test]
@@ -257,11 +250,5 @@ mod tests {
         assert_eq!(trailing_spaces_start(&[b'a', 22, b' ']), 3); // Ctrl-V escapes
         assert_eq!(trailing_spaces_start(b" "), 1); // first byte never stripped
         assert_eq!(trailing_spaces_start(b""), 0);
-    }
-
-    #[test]
-    fn ascii_scan() {
-        assert!(any_non_ascii(b"caf\xc3\xa9"));
-        assert!(!any_non_ascii(b"cafe"));
     }
 }

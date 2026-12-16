@@ -117,6 +117,11 @@ pub(crate) fn first(s: &CStr) -> u8 {
     s.to_bytes().first().copied().unwrap_or(0)
 }
 
+/// `text` from `at` on; empty past the end.
+pub(crate) fn tail(text: &[u8], at: usize) -> &[u8] {
+    text.get(at..).unwrap_or(&[])
+}
+
 /// The byte at `i`, answering `NUL` past the end.
 ///
 /// The one adaptation almost every pointer walk needs when it becomes an

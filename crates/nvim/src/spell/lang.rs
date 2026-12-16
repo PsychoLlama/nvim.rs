@@ -36,7 +36,6 @@ use crate::message_fmt::msg_bytes;
 use crate::narrow::len_as_int;
 use crate::path::MAXPATHL;
 use crate::smsg;
-use crate::spell::WordChars;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 
@@ -54,18 +53,15 @@ use crate::os::fs::os_remove;
 use crate::path::{path_fnamecmp, tail_index};
 use crate::regexp::OwnedProg;
 use crate::regexp::{RE_MAGIC, vim_regcomp};
-use crate::spell::{LangId, LangP, SpellLang};
 use crate::spellfile::{is_read_from, spell_load_file};
 use crate::startup::starting;
 use crate::strings::concat;
 use crate::syntax::SynBlockRef;
 use crate::window::win_valid_any_tab;
+use ::spell::{Dictionaries, LangId, LangP, MAXWLEN, REGION_ALL, SpellLang, WordChars};
 
 use super::loaded::{init_spell_chartab, register_lang, with_lang};
-use super::{
-    DICTIONARIES, Dictionaries, INT_WORDLIST, LAST_REPLACEMENT, MAXWLEN, REGION_ALL, SpellLoad,
-    languages,
-};
+use super::{DICTIONARIES, INT_WORDLIST, LAST_REPLACEMENT, SpellLoad, languages};
 use crate::ascii::ascii_isalpha;
 use crate::optionstr::{OptString, OptStringRef};
 use crate::runtime::RuntimeOpts;
@@ -277,7 +273,7 @@ fn name_head(slang: &SpellLang) -> [u8; 2] {
     }
 }
 
-/// Parse `'spelllang'` and fill the window's [`SpellContext`](super::SpellContext).
+/// Parse `'spelllang'` and fill the window's [`SpellContext`](::spell::SpellContext).
 ///
 /// Returns null on success, or an untranslated error message.
 pub fn parse_spelllang(window: Win) -> Result<(), OptError> {

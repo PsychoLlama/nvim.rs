@@ -58,11 +58,12 @@ use crate::syntax::syntax_present;
 use crate::types::{ColNr, LineNr, Pos};
 use i18n::gettext;
 
-use super::chartab::tail;
 use super::check::{check_need_cap, no_spell_checking};
-use super::{MAXWLEN, SMT_BAD, SMT_RARE};
+use super::{SMT_BAD, SMT_RARE};
+use crate::cstr::tail;
 use crate::highlight_group::{HLF_COUNT, HLF_SPB, HLF_SPR};
 use crate::spell::SMT_ALL;
+use ::spell::MAXWLEN;
 
 /// Ask the decoration providers whether column `col` of line `lnum` is
 /// spell-checked, running the `_on_spell_nav` callbacks once per line.

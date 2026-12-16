@@ -38,6 +38,7 @@ dependencies = [
  "nvim-regexp",
  "nvim-shada",
  "nvim-slot",
+ "nvim-spell",
  "nvim-streams",
  "nvim-terminfo",
  "nvim-termkey",
@@ -218,6 +219,20 @@ name = "nvim-slot"
 version = "0.0.0"
 dependencies = [
  "nvim-globalcell",
+]
+
+[[package]]
+name = "nvim-spell"
+version = "0.0.0"
+dependencies = [
+ "nvim-flags",
+ "nvim-hashtab",
+ "nvim-i18n",
+ "nvim-logmsg",
+ "nvim-msgpack",
+ "nvim-regexp",
+ "nvim-unicode",
+ "thiserror",
 ]
 
 [[package]]

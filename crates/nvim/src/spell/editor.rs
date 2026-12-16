@@ -3,7 +3,6 @@
 
 #![forbid(unsafe_code)]
 
-use super::host::{BuildHost, Decoder, Host, Pace, UnknownEncoding};
 use crate::cstr;
 use crate::input::state::GOT_INT;
 use crate::mbyte::{CONV_NONE, VimConv, canonize};
@@ -15,6 +14,7 @@ use crate::message_fmt::{report_emsg, report_msg, to_bytes};
 use crate::option::vars::p_verbose;
 use crate::os::input::{fast_breakcheck, line_breakcheck, os_breakcheck};
 use crate::ui::ui_flush;
+use ::spell::host::{BuildHost, Decoder, Host, Pace, UnknownEncoding};
 
 /// The editor, for looking words up and reading spell files.
 #[derive(Debug)]

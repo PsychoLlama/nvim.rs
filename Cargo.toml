@@ -30,6 +30,7 @@ members = [
   "crates/regexp",
   "crates/shada",
   "crates/slot",
+  "crates/spell",
   "crates/streams",
   "crates/terminfo",
   "crates/termkey",

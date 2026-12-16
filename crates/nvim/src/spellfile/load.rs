@@ -18,18 +18,14 @@ use crate::runtime::defs::{ETYPE_SPELL, FrameName};
 use crate::runtime::{estack_pop, estack_push};
 use crate::smsg;
 use crate::spell::editor::Editor;
-use crate::spell::host::Host;
-use crate::spell::{
-    DICTIONARIES, LangId, SpellLang, languages, parse_spelllang, put_lang, slang_clear, take_lang,
-    with_lang,
-};
+use crate::spell::{DICTIONARIES, languages, parse_spelllang, put_lang, take_lang, with_lang};
 use crate::strings::has_bytes;
 use crate::types::LineNr;
 use crate::winlayer::Win;
+use ::spell::file::{SPL_FNAME_ADD, Spl};
+use ::spell::host::Host;
+use ::spell::{LangId, SpellLang, slang_clear};
 use i18n::tr;
-
-use super::SPL_FNAME_ADD;
-use super::spl::Spl;
 
 /// Whether `slang` was read from the file `fname` names.
 pub(crate) fn is_read_from(slang: &SpellLang, fname: &CStr) -> bool {

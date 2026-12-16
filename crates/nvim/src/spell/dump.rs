@@ -27,7 +27,6 @@
 #![forbid(unsafe_code)]
 
 use crate::cstr::until_nul;
-use crate::spell::WordFlags;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
 
@@ -48,17 +47,15 @@ use crate::option::{get_option_value, set_option_value_give_err};
 use crate::options::{OPT_SPELL, OPT_SPELLLANG};
 use crate::os::input::fast_breakcheck;
 use crate::search::FORWARD;
-use crate::spell::SpellLang;
 use crate::types::{Direction, ExArg, LineNr};
 use i18n::gettext;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
+use super::DICTIONARIES;
 use super::check::no_spell_checking;
-use super::lookup::valid_word_prefix;
-use super::wordtree::WordTree;
-use super::{DICTIONARIES, E_FORMAT, MAXWLEN};
 use crate::message::msg_put_ascii;
+use ::spell::{E_FORMAT, MAXWLEN, SpellLang, WordFlags, WordTree, valid_word_prefix};
 
 /// Round 2 of the walk: the keep-case tree.
 const DUMPFLAG_KEEPCASE: c_int = 1;

@@ -33,13 +33,13 @@ use crate::env::{home_to_tilde, xdg_home};
 use crate::mbyte::Codepoint;
 use crate::semsg;
 use crate::smsg;
-use crate::spell::MAXWLEN;
 use crate::spell::SPELL_ADD_GOOD;
 use crate::spell::{SPELL_ADD_BAD, SpellAddType};
 use crate::strings::{has_bytes, has_char};
 use crate::types::CmdIdx;
 use crate::types::ExArg;
 use crate::winlayer::Win;
+use ::spell::MAXWLEN;
 use core::ffi::{CStr, c_int};
 use std::ffi::OsStr;
 use std::fs::OpenOptions;
@@ -63,7 +63,7 @@ use crate::undo::buf_is_changed;
 use i18n::gettext;
 
 use super::mkspell;
-use super::wordtree::valid_spell_word;
+use ::spell::file::valid_spell_word;
 
 const SPELL_ADD_RARE: SpellAddType = 2;
 use crate::optionstr::OptString;

@@ -32,9 +32,10 @@ use crate::spellsuggest::spell_suggest_list;
 use crate::types::{ColNr, LineNr};
 use i18n::gettext;
 
-use super::{DICTIONARIES, E_FORMAT, Verdict, c_text, count_common_word};
+use super::DICTIONARIES;
 use crate::highlight_group::{HLF_COUNT, HLF_SPB, HLF_SPC, HLF_SPL, HLF_SPR};
 use crate::optionstr::OptString;
+use ::spell::{E_FORMAT, Verdict, c_text, count_common_word};
 
 impl Win {
     /// Check the word `text` starts with in this window.
@@ -90,7 +91,7 @@ impl Win {
                     }
                 });
             }
-            return (checked.len, checked.verdict.highlight());
+            return (checked.len, highlight(checked.verdict));
         }
 
         // Sitting on a non-word character is not an error; step over it and
@@ -112,16 +113,14 @@ impl Win {
     }
 }
 
-impl Verdict {
-    /// The highlight a word gets for it: `HLF_COUNT` for none.
-    pub(crate) fn highlight(self) -> Hlf {
-        match self {
-            Self::Good | Self::NoWord => HLF_COUNT,
-            Self::Bad => HLF_SPB,
-            Self::Rare => HLF_SPR,
-            Self::Local => HLF_SPL,
-            Self::NeedsCapital => HLF_SPC,
-        }
+/// The highlight a word gets for `verdict`: `HLF_COUNT` for none.
+fn highlight(verdict: Verdict) -> Hlf {
+    match verdict {
+        Verdict::Good | Verdict::NoWord => HLF_COUNT,
+        Verdict::Bad => HLF_SPB,
+        Verdict::Rare => HLF_SPR,
+        Verdict::Local => HLF_SPL,
+        Verdict::NeedsCapital => HLF_SPC,
     }
 }
 

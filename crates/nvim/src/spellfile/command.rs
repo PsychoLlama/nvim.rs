@@ -18,15 +18,15 @@ use crate::option::vars::p_msm;
 use crate::os::fs::{dir_exists, path_exists};
 use crate::path::{MAXPATHL, path_tail};
 use crate::spell::editor::Mkspell;
-use crate::spell::host::BuildHost;
 use crate::spell::{DICTIONARIES, languages, put_lang, spell_enc, take_lang, with_lang};
 use crate::strings::{has_bytes, has_char};
 use crate::types::ExArg;
 use crate::winlayer::Win;
+use ::spell::host::BuildHost;
 use i18n::{gettext, tr};
 
 use super::load::{is_read_from, spell_load_file, spell_reload_one};
-use super::{
+use ::spell::file::{
     BuildError, BuildOptions, CompressionLimits, SPL_FNAME_ADD, SPL_FNAME_ASCII, SpellBuilder,
 };
 

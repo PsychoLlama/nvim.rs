@@ -1,0 +1,48 @@
+[package]
+name = "nvim-spell"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vim's spell checking: the `.spl` and `.sug` dictionaries, checking words against them, and suggesting corrections"
+# The algorithms and the file formats are Vim's.
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "spell"
+
+[dependencies]
+# `flag_set!`, which the families of switches are declared with.
+nvim-flags = { path = "../flags" }
+# The table `COMMON` words are kept in: a `.spl` file lists them in its slot
+# order.
+nvim-hashtab = { path = "../hashtab" }
+# The messages for what is wrong with a file, in the user's language, and
+# the file's own bytes inside them.
+nvim-i18n = { path = "../i18n" }
+nvim-logmsg = { path = "../logmsg" }
+# The guard on a length a file claims.
+nvim-msgpack = { path = "../msgpack" }
+# Affix conditions and compound rules, which are Vim patterns.
+nvim-regexp = { path = "../regexp" }
+# The lenient UTF-8 codec, grapheme clusters and case folding words are
+# read with.
+nvim-unicode = { path = "../unicode" }
+thiserror = "2"
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+# The size assertion is skipped where field order is randomised.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(randomized_layout)'] }
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

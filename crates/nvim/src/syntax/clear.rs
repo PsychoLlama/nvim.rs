@@ -11,8 +11,8 @@
 use crate::message_fmt::msg_bytes;
 use crate::options::OPT_SPO_FLAG_CAMEL;
 use crate::semsg;
-use crate::spell::SpellContext;
 use crate::winlayer::Win;
+use ::spell::SpellContext;
 use core::cell::Cell;
 use core::ffi::c_int;
 
