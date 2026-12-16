@@ -3,14 +3,13 @@
 #![forbid(unsafe_code)]
 
 use core::ffi::{CStr, c_int};
+use tui::client;
 
 use crate::input::state::GOT_INT;
 use crate::memory::{BLOCK_SIZE, block_vec, recycle_block};
 use crate::os::cshim::gettext;
 use crate::os::proc::os_proc_tree_kill;
-use crate::startup::{
-    EXITING, UI_CLIENT_CHANNEL_ID, UI_CLIENT_FORWARD_STDIN, os_exit, preserve_exit,
-};
+use crate::startup::{EXITING, os_exit, preserve_exit};
 
 // A stream reads into one of the editor's pool blocks.
 const _: () = assert!(streams::ARENA_BLOCK_SIZE == BLOCK_SIZE);
@@ -20,7 +19,7 @@ static HOST: streams::Host = streams::Host {
     clear_interrupt: || GOT_INT.set(false),
     exiting: || EXITING.get(),
     exit,
-    forward_stdin: || UI_CLIENT_FORWARD_STDIN.get(),
+    forward_stdin: || client::forwards_stdin(),
     kill_tree: |pid, signal| {
         os_proc_tree_kill(pid, signal);
     },
@@ -41,7 +40,7 @@ pub(crate) fn job_control_init() {
 /// server's status, and anything else preserves its swap files and exits.
 fn exit(status: c_int) {
     if !EXITING.get() {
-        if UI_CLIENT_CHANNEL_ID.get() != 0 {
+        if client::is_client() {
             os_exit(status);
         } else {
             // The only other caller is `rpc_close`, which passes 0.

@@ -68,7 +68,7 @@ use crate::options::{OPT_BO_FLAG_ALL, OPT_CMDHEIGHT, OPT_RDB_FLAG_FLUSH, OPT_RDB
 use crate::os::cshim::gettext;
 use crate::os::fs::current_dir;
 use crate::os::time::{os_hrtime, os_sleep};
-use crate::startup::{EXITING, UI_CLIENT_CHANNEL_ID, starting};
+use crate::startup::{EXITING, starting};
 use crate::state::MODE_CMDLINE;
 use crate::state::mode::STATE;
 use crate::types::DictBuilder;
@@ -88,6 +88,7 @@ use crate::window::{win_set_inner_size, win_ui_flush};
 use crate::winfloat::win_config_float;
 use core::ffi::c_int;
 use eventloop::queue::put_job_in;
+use tui::client;
 
 use crate::api::private::validate::err_bad_number;
 use crate::winlayer::{Win, tabs};
@@ -265,10 +266,7 @@ fn is_tui(ui: &RemoteUI) -> bool {
 /// must be sent one drawn into the grid, and the others cannot be sent a
 /// different screen. [`ui_override`] opts out of the intersection.
 pub fn ui_refresh() {
-    assert!(
-        UI_CLIENT_CHANNEL_ID.get() == 0,
-        "the UI client has no UIs of its own"
-    );
+    assert!(!client::is_client(), "the UI client has no UIs of its own");
 
     let mut width = c_int::MAX;
     let mut height = c_int::MAX;
@@ -460,7 +458,7 @@ pub fn ui_attach_impl(mut ui: RemoteUI) {
     // flattened one. `_debug_float` is the same thing for debugging.
     let multigrid = ui.ui_ext[UI_MULTIGRID as usize];
     let float_debug = ui.ui_ext[UI_FLOAT_DEBUG as usize];
-    if !multigrid && !float_debug && UI_CLIENT_CHANNEL_ID.get() == 0 {
+    if !multigrid && !float_debug && !client::is_client() {
         ui_comp_attach(&mut ui);
     }
     UIS.with_mut(|table| table.push(ui));
@@ -656,10 +654,7 @@ pub fn ui_current_col() -> c_int {
 /// Until a UI sees `flush` it is free to show nothing of what came before,
 /// so this is what makes a redraw visible.
 pub fn ui_flush() {
-    assert!(
-        UI_CLIENT_CHANNEL_ID.get() == 0,
-        "the UI client has no UIs of its own"
-    );
+    assert!(!client::is_client(), "the UI client has no UIs of its own");
     if ui_active() == 0 {
         return;
     }

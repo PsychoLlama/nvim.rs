@@ -21,6 +21,7 @@ use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 use eventloop::queue::ChildQueue;
 use std::ffi::CString;
+use tui::client;
 use uv::{UV_NAMED_PIPE, UV_TCP, uv_guess_handle};
 
 use crate::api::ui::remote_ui_wait_for_attach;
@@ -92,7 +93,7 @@ use crate::startup::usage::mainerr;
 use crate::startup::{
     APPENDBIN, ARGV0, EDIT_QF, EDIT_STDIN, EMBEDDED_MODE, HEADLESS_MODE, MainParams, NO_BUFFERS,
     OPT_CB_FLAG_UNNAMED, OPT_CB_FLAG_UNNAMEDPLUS, RECOVERYMODE, SILENT_MODE, STDERR_ISATTY,
-    STDIN_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID, UI_CLIENT_FORWARD_STDIN, WRITEBIN, starting,
+    STDIN_ISATTY, STDOUT_ISATTY, WRITEBIN, starting,
 };
 use crate::state::mode::RESTART_EDIT;
 use crate::syntax::syn_maybe_enable;
@@ -101,7 +102,7 @@ use crate::types::TypVal;
 use crate::types::{OptInt, VarNumber, Vv};
 use crate::ui::state::{RESIZE_EVENTS, ROWS};
 use crate::ui::{do_autocmd_uienter_all, ui_init};
-use crate::ui_client::{ui_client_run, ui_client_start_server};
+use crate::ui_client;
 use crate::ui_compositor::ui_comp_syn_init;
 use crate::window::{win_alloc_first, win_init_size, win_new_screensize};
 use crate::winlayer::{Win, first_window, windows};
@@ -324,26 +325,25 @@ fn hand_over_to_ui_client(params: &mut MainParams, use_builtin_ui: bool) {
 
     // A `--remote-ui` handled above already has a channel; otherwise the
     // built-in UI starts a server of its own and re-executes into it.
-    let remote_ui = UI_CLIENT_CHANNEL_ID.get() != 0;
+    let remote_ui = client::is_client();
     if use_builtin_ui && !remote_ui {
-        UI_CLIENT_FORWARD_STDIN.set(!STDIN_ISATTY.get());
+        client::set_forwards_stdin(!STDIN_ISATTY.get());
         let progpath = vim_var_string(Vv::Progpath).unwrap_or_else(ThinCString::empty);
-        let chan = ui_client_start_server(progpath.as_cstr(), &params.argv);
-        if chan == 0 {
+        let Some(chan) = ui_client::start_server(progpath.as_cstr(), &params.argv) else {
             write_c_stderr(b"Failed to start Nvim server!\n");
             os_exit(1);
-        }
-        UI_CLIENT_CHANNEL_ID.set(chan);
+        };
+        client::set_channel(chan);
     }
-    if UI_CLIENT_CHANNEL_ID.get() != 0 {
+    if client::is_client() {
         // This process is now a UI, not an editor; it does not return.
         // The address a `--server` client reached the server by, which it
         // tells the server; one the client started itself has none.
         let server_addr = remote_ui.then_some(params.server_addr.as_deref()).flatten();
-        ui_client_run(server_addr);
+        ui_client::run(server_addr);
     }
     debug_assert!(
-        UI_CLIENT_CHANNEL_ID.get() == 0 && !use_builtin_ui,
+        !client::is_client() && !use_builtin_ui,
         "a UI client reached the editor startup"
     );
 }

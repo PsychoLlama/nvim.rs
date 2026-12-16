@@ -55,7 +55,6 @@ use crate::os::libc::int32_t;
 use crate::os::libc::{int16_t, int64_t};
 use crate::os::time::{os_localtime, tm_zeroed};
 use crate::path::{concat_fnames, tail_index};
-use crate::startup::UI_CLIENT_CHANNEL_ID;
 use crate::types::Vv;
 use core::ffi::{CStr, c_int};
 pub use logmsg::{LOG_DEBUG, LOGLVL_DBG, LOGLVL_ERR, LOGLVL_INF, LOGLVL_WRN, Line, logmsg_line};
@@ -67,6 +66,7 @@ use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use tui::client;
 
 /// The lowest level written. Lowered at run time only by `vim._with`.
 pub static G_MIN_LOG_LEVEL: GlobalCell<c_int> =
@@ -469,7 +469,7 @@ fn line_prefix(
     let (date_time, millis) = log_timestamp()?;
 
     // Running as a UI client (--remote-ui).
-    let ui = UI_CLIENT_CHANNEL_ID.get() != 0;
+    let ui = client::is_client();
     if name_is_stale(ui) {
         regen_name(ui);
     }

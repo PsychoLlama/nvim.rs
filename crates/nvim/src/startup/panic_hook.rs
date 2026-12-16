@@ -26,11 +26,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tui::client;
 
-use super::UI_CLIENT_CHANNEL_ID;
 use super::exit::{abandon_loans, begin_emergency_exit, preserve_swap_files};
 use crate::global_cell::emergency;
-use crate::ui_client::ui_client_stop;
 use eventloop::schedule_fast_job;
 
 /// The thread that installed the hook: the main thread, the only one that
@@ -193,11 +192,11 @@ fn clean_up_and_abort(report: impl FnOnce()) -> ! {
 /// caller then ends the process.
 pub(super) fn clean_up(report: impl FnOnce()) {
     mark_cleaning_up();
-    let ui_client = UI_CLIENT_CHANNEL_ID.get() != 0;
+    let ui_client = client::is_client();
     if ui_client {
         // Leave the alternate screen and raw mode, so the message can be
         // read and the shell gets a sane terminal back.
-        ui_client_stop(0);
+        client::stop(0);
     }
     report();
     if !ui_client {

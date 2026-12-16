@@ -5,6 +5,9 @@
 //! the socket happened to deliver and has to survive being stopped anywhere
 //! in the middle of one.
 //!
+//! What a `grid_line` decodes to is tested with the decoder, in
+//! `crates/tui/src/redraw.rs`; here it is the hand-over between the two.
+//!
 //! **Not runnable under Miri**, and the reason is worth knowing: the redraw
 //! fast path is entered only when `Unpacker::advance` recognises the `redraw`
 //! handler, which it does with `ptr::fn_addr_eq`. Miri does not give a
@@ -22,7 +25,6 @@
 
 use std::ffi::c_int;
 
-use neovim::grid::defs::GridLineEvent;
 use neovim::msgpack_rpc::unpacker::Unpacker;
 
 /// An unpacker and the bytes it is being fed, of which only a prefix has
@@ -73,121 +75,66 @@ impl Stream {
         self.unpacker.state
     }
 
-    /// The `grid_line` event the last `advance` completed, if it did.
-    fn event(&self) -> Option<&GridLineEvent> {
-        self.unpacker
-            .has_grid_line_event
-            .then_some(&self.unpacker.grid_line_event)
+    /// Whether the last `advance` completed a `redraw` event.
+    fn has_event(&self) -> bool {
+        self.unpacker.redraw_event.is_some()
     }
 }
 
-/// `[kMessageTypeNotification, "redraw", [["grid_line", [2, 0, 0, cells,
-/// false]]]]`, with `cells` spelled out by the caller.
-fn redraw_grid_line(cells: &[u8]) -> Vec<u8> {
+/// `[kMessageTypeNotification, "redraw", [["flush", []], ["grid_line", [2,
+/// 0, 0, [[" ", 0, 77]], false]]]]`: an event whose arguments the tree
+/// parser reads, then one the UI client's decoder reads itself.
+fn redraw() -> Vec<u8> {
     let mut out = vec![0x93, 0x02];
     out.extend(b"\xa6redraw");
-    out.extend([0x91, 0x92]);
+    out.push(0x92);
+    out.push(0x92);
+    out.extend(b"\xa5flush");
+    out.push(0x90);
+    out.push(0x92);
     out.extend(b"\xa9grid_line");
-    // [2, 0, 0, <cells>, false]
     out.extend([0x95, 0x02, 0x00, 0x00]);
-    out.extend_from_slice(cells);
+    out.extend([0x91, 0x93, 0xa1, b' ', 0x00, 0x4d]);
     out.push(0xc2);
     out
 }
 
-/// A `grid_line` event is decoded incrementally: the arguments before the
-/// cell array are read into the unpacker's own `GridLineEvent`, and each
-/// cell as it arrives. Pausing between the cells and the trailing `wrap`
-/// used to walk off the end of the partially-filled event (#25184).
+/// One message is as many events as its batch has calls, and the stream is
+/// back at a message's start after the last.
 #[test]
-fn a_grid_line_paused_before_its_wrap_flag_resumes() {
-    // One cell: [" ", 0, 77].
-    let payload = redraw_grid_line(&[0x91, 0x93, 0xa1, b' ', 0x00, 0x4d]);
-    let mut stream = Stream::new();
-
-    stream.feed(&payload, payload.len() - 1);
-    assert!(!stream.advance(), "the wrap flag has not arrived yet");
-
-    stream.one_more_byte();
-    assert!(stream.advance(), "the event completes on the last byte");
-    let event = stream.event().expect("a completed grid_line");
-    assert_eq!(event.args, [2, 0, 0]);
-    assert_eq!(event.ncells, 1);
-    assert!(!event.wrap);
-}
-
-/// The same event with no cells at all: the decoder used to read the first
-/// cell before checking whether there was one (#25184).
-#[test]
-fn a_grid_line_with_no_cells_decodes() {
-    let payload = redraw_grid_line(&[0x90]);
+fn a_redraw_batch_reports_each_of_its_events() {
+    let payload = [redraw(), redraw()].concat();
     let mut stream = Stream::new();
     stream.feed(&payload, payload.len());
-    assert!(stream.advance());
-    assert_eq!(stream.event().expect("a completed grid_line").ncells, 0);
-}
-
-/// The UI client's shared decode buffer, made wide enough for a case.
-///
-/// A cell that is not a trailing run of spaces is written straight into the
-/// buffer, which only a `grid_resize` from the server widens. A case that
-/// wants to decode one therefore has to widen it itself — under the editor
-/// lock, because it is process-wide. Nothing is restored on the way out: the
-/// buffer only ever grows, and each event fills what it reports.
-fn wide_decode_buffer(width: usize) -> crate::support::Editor {
-    let editor = crate::support::editor_lock();
-    Unpacker::widen_grid_line_buf(width);
-    editor
-}
-
-/// Every prefix of the message is a legal pause point, and none of them may
-/// report a finished event. The Lua spec only ever paused at one offset,
-/// one byte from the end.
-#[test]
-fn no_prefix_of_a_grid_line_reports_an_event() {
-    let cells = [
-        0x92, 0x93, 0xa1, b'a', 0x00, 0x02, 0x93, 0xa1, b'b', 0x01, 0x03,
-    ];
-    let payload = redraw_grid_line(&cells);
-    let _bufs = wide_decode_buffer(16);
-
-    for prefix in 0..payload.len() {
-        let mut stream = Stream::new();
-        stream.feed(&payload, prefix);
-        assert!(
-            !stream.advance(),
-            "a {prefix}-byte prefix must not finish the event"
-        );
-        assert!(
-            stream.state() >= 0,
-            "a {prefix}-byte prefix must not invalidate the stream"
-        );
+    for _ in 0..4 {
+        assert!(stream.advance());
+        assert!(stream.has_event());
+        stream.unpacker.redraw_event = None;
     }
-
-    // And the whole thing does finish, with both cells accounted for.
-    let mut stream = Stream::new();
-    stream.feed(&payload, payload.len());
-    assert!(stream.advance());
-    let event = stream.event().expect("a completed grid_line");
-    assert_eq!(event.ncells, 2);
-    assert_eq!(event.coloff, 5, "two cells, repeats 2 and 3");
+    assert!(!stream.advance(), "nothing is left");
+    assert!(stream.state() >= 0, "the stream is still good");
 }
 
-/// Feeding the message one byte at a time — the worst case a socket can
-/// produce — reaches the same answer as feeding it whole.
+/// Feeding the message one byte at a time, the worst case a socket can
+/// produce, reports each event on its last byte and never invalidates the
+/// stream. Pausing inside a `grid_line` used to walk off the end of the
+/// half-filled event (#25184).
 #[test]
-fn a_grid_line_delivered_one_byte_at_a_time_still_arrives() {
-    let payload = redraw_grid_line(&[0x91, 0x93, 0xa1, b'x', 0x00, 0x05]);
-    let _bufs = wide_decode_buffer(16);
+fn a_redraw_batch_may_pause_at_any_byte() {
+    let payload = redraw();
+    let flush_end =
+        payload.len() - b"\x92\xa9grid_line\x95\x02\x00\x00\x91\x93\xa1 \x00\x4d\xc2".len();
     let mut stream = Stream::new();
     stream.feed(&payload, 0);
-    let mut finished = false;
-    for _ in 0..payload.len() {
+    let mut events = Vec::new();
+    for arrived in 1..=payload.len() {
         stream.one_more_byte();
-        finished = stream.advance();
+        if stream.advance() {
+            assert!(stream.has_event());
+            stream.unpacker.redraw_event = None;
+            events.push(arrived);
+        }
+        assert!(stream.state() >= 0, "{arrived} bytes invalidate the stream");
     }
-    assert!(finished, "the last byte completes the event");
-    let event = stream.event().expect("a completed grid_line");
-    assert_eq!(event.ncells, 1);
-    assert_eq!(event.coloff, 5);
+    assert_eq!(events, [flush_end, payload.len()]);
 }

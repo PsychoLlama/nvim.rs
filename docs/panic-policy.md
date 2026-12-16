@@ -83,7 +83,7 @@ at <file>:<line>:<col>:`. In a release binary the backtrace has function
    - `begin_emergency_exit()`: if a deadly signal, an out-of-memory exit or an
      earlier panic is already preserving, the hook goes straight to `abort()`.
      Otherwise deadly signals are ignored from here on.
-   - In a TUI client process, `ui_client_stop()` gives the terminal back
+   - In a TUI client process, `tui::client::stop()` gives the terminal back
      (leaves the alternate screen and raw mode).
    - The standard panic message goes to stderr (`RUST_BACKTRACE` still works).
    - In the editor (server, `--embed`, `--headless`, plain), the swap files
@@ -109,7 +109,7 @@ Rust code runs on other threads in two ways, both started from Lua:
 Rust-backed helpers (`vim.mpack`, `vim.json`, `vim.base64`, `vim._get_runtime`,
 the `require` loader), and its error path posts back to the main loop. The
 editor starts no `std::thread` of its own and has no TUI thread: the TUI is
-a separate process (`ui_client`), single-threaded.
+a separate process (`nvim-tui`), single-threaded.
 
 Such a thread must not touch editor state, so its hook does not clean up.
 It logs the panic (step 1), leaves its message for the main thread, posts
@@ -141,7 +141,7 @@ instead.
 - **No test panics the TUI client process itself.** The client loads no
   config and talks only to its server, so there is no honest way to ask it to
   panic; a trigger would be a test-only hook in its input path. The client
-  path (`ui_client_stop()`, then the message) is the same code the
+  path (`tui::client::stop()`, then the message) is the same code the
   deadly-signal path runs there.
 - **If the cleanup itself breaks** (the panic was inside the memfile code, or
   a non-`GlobalCell` tracker such as a value's edit loan objects), the
@@ -192,7 +192,7 @@ to allocate <N> bytes` (no backtrace: symbolising one allocates
    a panic does ([above](#off-the-main-thread)), with the same 5 s / 10 s
    graces and the same gap.
 5. **On the main thread**, runs the panic hook's cleanup: abandon every borrow
-   and loan (as above), `ui_client_stop()` in a TUI client, print `E41: Out of
+   and loan (as above), `tui::client::stop()` in a TUI client, print `E41: Out of
 memory!`, write the swap files out (`Nvim: preserving files...`), put
    stdin back.
 6. **Exits 1**, upstream's status for `E41` (`preserve_exit` → `getout(1)`),

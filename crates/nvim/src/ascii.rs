@@ -99,9 +99,6 @@ pub(crate) const BS: u8 = 8;
 /// A form feed.
 pub(crate) const FF: u8 = 0x0c;
 
-/// The delete byte, which some terminals send for backspace.
-pub(crate) const DEL: u8 = 0x7f;
-
 // The control bytes by the letter that types them, upstream's `Ctrl_*`, for
 // readers of bytes (text, option values, `:menu` and mapping strings, the
 // typeahead's raw input). A key compares against `Key::CTRL_*`.

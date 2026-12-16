@@ -23,6 +23,7 @@ use crate::message_fmt::{msg_addr, msg_bytes, msg_cstr};
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use core::ffi::{CStr, c_int};
 use eventloop::queue::{ChildQueue, put_id_event_on_fast_events, put_job};
+use tui::client as ui_client;
 use uv::UV_EPIPE;
 
 use crate::api::ui::remote_ui_disconnect;
@@ -41,9 +42,8 @@ use crate::log::{LOGLVL_DBG, LOGLVL_ERR, LOGLVL_INF, logmsg, logmsg_line};
 use crate::msgpack_rpc::packer::Addressees;
 use crate::msgpack_rpc::unpacker::Unpacker;
 use crate::os::libc::uint64_t;
-use crate::startup::{EXITING, UI_CLIENT_CHANNEL_ID, UI_CLIENT_ERROR_EXIT};
+use crate::startup::EXITING;
 use crate::types::{ApiDict, ApiString, Array, ERROR_TYPE_VALIDATION, Error, Integer, Object};
-use crate::ui_client::ui_client_attach_to_restarted_server;
 
 pub mod call_stack;
 pub mod client;
@@ -142,20 +142,20 @@ fn rpc_close_event(id: uint64_t, _: uint64_t) {
     // Nothing reads the reason a closing channel's UI could not be found.
     drop(remote_ui_disconnect(id, false));
 
-    if UI_CLIENT_CHANNEL_ID.get() != 0 && id == UI_CLIENT_CHANNEL_ID.get() {
+    if ui_client::is_client() && id == ui_client::channel() {
         // A `--remote-ui` client whose server went away: try to reconnect
         // before giving up. Not while exiting, when the TUI may already be
         // stopped; and not for an embedded server, whose process-exit
         // callback does it, with the exit status in hand.
         if !EXITING.get() && streamtype != CHANNEL_STREAM_PROC {
-            ui_client_attach_to_restarted_server(false);
+            ui_client::reattach_to_restarted_server(false);
         }
-        if UI_CLIENT_CHANNEL_ID.get() != id {
+        if ui_client::channel() != id {
             return;
         }
         // An embedded server exits through its process-exit callback instead,
         // which is what carries the exit status.
-        if streamtype == CHANNEL_STREAM_PROC && UI_CLIENT_ERROR_EXIT.get() < 0 {
+        if streamtype == CHANNEL_STREAM_PROC && ui_client::announced_exit().is_none() {
             return;
         }
         exit_on_closed_chan(0);

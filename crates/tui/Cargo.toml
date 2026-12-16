@@ -1,0 +1,57 @@
+[package]
+name = "nvim-tui"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "The terminal UI: a client that draws an Nvim server's screen on a terminal and sends it the keys"
+license = "Apache-2.0"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "tui"
+
+[dependencies]
+# The API values the server's events arrive as and the client's calls leave
+# as.
+nvim-apivalue = { path = "../apivalue" }
+# The glyphs of the cells drawn, their widths and their attributes.
+nvim-cells = { path = "../cells" }
+# The links highlights name, each once.
+nvim-denseset = { path = "../denseset" }
+# The loop the client runs on, and its signal watcher.
+nvim-eventloop = { path = "../eventloop" }
+# The cells the terminal's and the session's state sit in.
+nvim-globalcell = { path = "../globalcell" }
+# `logmsg!`, and the arguments a log line carries text in.
+nvim-logmsg = { path = "../logmsg" }
+# The tokens a `redraw` batch is decoded from.
+nvim-msgpack = { path = "../msgpack" }
+# stdin's read stream.
+nvim-streams = { path = "../streams" }
+# The terminal's capabilities, its quirks, and its keys.
+nvim-terminfo = { path = "../terminfo" }
+nvim-termkey = { path = "../termkey" }
+# The first character of a cell.
+nvim-unicode = { path = "../unicode" }
+# The terminal's handles.
+nvim-uv = { path = "../uv" }
+# The line discipline's erase character, and stopping the process group.
+libc = "0.2"
+
+# See crates/nvim/Cargo.toml for each of these. Unsafe code is denied and
+# each file that hands libuv or the kernel an address allows it back;
+# `scripts/ratchet.py` holds that placement (`UNSAFE_PLACED_SRCS`).
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

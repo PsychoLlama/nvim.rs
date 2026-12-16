@@ -1006,6 +1006,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/eventloop/src/",
     "crates/treesitter/src/",
     "crates/streams/src/",
+    "crates/tui/src/",
 )
 
 
@@ -1174,16 +1175,9 @@ PERIMETER = {
     "objects reached by address",
     "crates/nvim/src/os/": "the operating system: syscalls through libc and "
     "libuv, the PTY, spawning a child, the environment",
-    "crates/nvim/src/tui/tui.rs": "the terminal's lifecycle: the output "
-    "tty/pipe handle on a private write loop, the startup timer, the SIGWINCH "
-    "watcher, and stopping the process group on suspend",
-    "crates/nvim/src/tui/input.rs": "reading the terminal: stdin's read "
-    "stream, the escape and background-query timers, and the line "
-    "discipline's erase character (`tcgetattr`)",
-    "crates/nvim/src/tui/output.rs": "the flush: one `uv_write` to the "
-    "output handle, run to completion on the write loop",
-    "crates/nvim/src/tui/events.rs": "the UI events that reach libuv: tty "
-    "mode, the visual bell's sleep, `ui_send`'s direct write, `uv_chdir`",
+    "crates/tui/src/": "the terminal's libuv handles: the output tty/pipe "
+    "on a private write loop, stdin's read stream, the timers and the "
+    "SIGWINCH watcher, plus `tcgetattr`, `uv_chdir` and the suspend `kill`",
     "crates/nvim/src/harness.rs": "the C symbols the in-repo test harnesses "
     "resolve by name (docs/abi-ledger.md's editor rows): fronts over the "
     "modules' slice forms that read the C side's pointers, and the data "
@@ -2300,7 +2294,7 @@ COPY_KEEPERS = {
     "crates/termkey/src/key.rs::Utf8": "value",
     "crates/termkey/src/key.rs::UnknownCsi": "value",
     "crates/termkey/src/keyinfo.rs::KeyInfo": "value",
-    "crates/nvim/src/tui/ugrid.rs::UCell": "value",
+    "crates/tui/src/ugrid.rs::UCell": "value",
     "crates/nvim/src/types/buffer.rs::BufferRef": "value",
     "crates/nvim/src/types/buffer.rs::DiffLineChange": "value",
     "crates/nvim/src/types/buffer.rs::SynTime": "value",
@@ -2346,7 +2340,6 @@ COPY_KEEPERS = {
     "crates/marktree/src/splice.rs::MTDamagePair": "value",
     "crates/nvim/src/msgpack_rpc/handler.rs::MsgpackRpcRequestHandler": "value",
     "crates/nvim/src/types/typval.rs::ScriptCtx": "value",
-    "crates/nvim/src/ui/state.rs::UIClientHandler": "handle: a static name and a fn pointer",
     "crates/nvim/src/undo/node.rs::UndoLink": "value",
     "crates/nvim/src/undo/node.rs::VisualInfo": "value",
     "crates/nvim/src/undo/apply/time.rs::Aim": "value",

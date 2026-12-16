@@ -6,19 +6,6 @@ use crate::os::libc::size_t;
 use crate::types::{ColNr, Handle, ScreenAttr, ScreenChar};
 use crate::winlayer::GridRef;
 
-/// The `grid_line` message being decoded, mid-flight.
-///
-/// `Copy`: counters and offsets.
-#[derive(Clone, Default, Debug)]
-pub struct GridLineEvent {
-    pub args: [::core::ffi::c_int; 3],
-    pub icell: ::core::ffi::c_int,
-    pub ncells: ::core::ffi::c_int,
-    pub coloff: ::core::ffi::c_int,
-    pub cur_attr: ::core::ffi::c_int,
-    pub clear_width: ::core::ffi::c_int,
-    pub wrap: bool,
-}
 #[derive(Copy, Clone, Debug)]
 pub struct GridView {
     pub target: Option<GridRef>,
@@ -460,54 +447,5 @@ impl LineBuf {
             self.attrs[mirror - col] = self.mirror_attrs[col];
             self.vcols[mirror - col] = self.mirror_vcols[col];
         }
-    }
-}
-
-/// The cells of one `grid_line` event, on the UI-client side.
-///
-/// The msgpack decoder writes cells straight in as it reads them rather than
-/// building an array per event, and `ui_client_event_raw_line` hands the
-/// whole run to the TUI. Kept as wide as the widest grid the server has
-/// announced -- see `Unpacker::widen_grid_line_buf`.
-#[derive(Debug)]
-pub(crate) struct RawLine {
-    chars: Vec<ScreenChar>,
-    attrs: Vec<ScreenAttr>,
-}
-
-impl RawLine {
-    /// No buffer at all, which is what the cell holds until the first
-    /// `grid_resize`.
-    pub(crate) const fn empty() -> RawLine {
-        RawLine {
-            chars: Vec::new(),
-            attrs: Vec::new(),
-        }
-    }
-
-    /// How many cells the buffer holds. A column at or past it is a protocol
-    /// error: the server may not send more cells than the grid it announced.
-    pub(crate) fn width(&self) -> size_t {
-        self.chars.len()
-    }
-
-    /// Widen the buffer to `width` cells, if it is narrower. The contents are
-    /// not preserved; each event fills what it reports.
-    pub(crate) fn widen(&mut self, width: size_t) {
-        if self.width() < width {
-            self.chars.resize(width, ScreenChar::EMPTY);
-            self.attrs.resize(width, 0);
-        }
-    }
-
-    /// Write one decoded cell.
-    pub(crate) fn put(&mut self, col: size_t, ch: ScreenChar, attr: ScreenAttr) {
-        self.chars[col] = ch;
-        self.attrs[col] = attr;
-    }
-
-    /// The two arrays, for the `tui_raw_line` call.
-    pub(crate) fn cells(&self) -> (&[ScreenChar], &[ScreenAttr]) {
-        (&self.chars, &self.attrs)
     }
 }

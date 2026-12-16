@@ -22,52 +22,48 @@
 //! Everything here takes `&mut TUIData` or `&mut TermInput`, borrowed from
 //! the TUI's state cell for one step: the read and timer callbacks look the
 //! state up themselves, and the device-attributes reply that
-//! [`Tui::stop`](super::tui::Tui::stop) and [`tui_suspend`] wait for reaches
+//! [`stop`](super::lifecycle::stop) and [`tui_suspend`] wait for reaches
 //! their callbacks as the same borrow, handed down.
 //!
-//! [`tui_suspend`]: super::tui::tui_suspend
+//! [`tui_suspend`]: super::lifecycle::tui_suspend
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `tui/{tui,input,output,events}.rs` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/tui/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::ascii::ESC;
-use crate::event::rstream::Arrived;
-use crate::log::{LOGLVL_DBG, logmsg};
-use crate::message_fmt::msg_bytes;
-use crate::msgpack_rpc::channel::rpc_send_event;
-use crate::option::vars::{p_ttimeout, p_ttm};
-use crate::os::libc::{STDIN_FILENO, termios};
-use crate::startup::{EXITING, UI_CLIENT_CHANNEL_ID, os_exit};
-use crate::tui::keys::{KEYMOD_RECOGNIZED, KeyText, modified_utf8, mouse_event, simple_utf8};
-use crate::tui::negotiate::{
+use crate::client;
+use crate::host::host;
+use crate::keys::{KEYMOD_RECOGNIZED, KeyText, modified_utf8, mouse_event, simple_utf8};
+use crate::lifecycle::{Handles, tui_set_size, with_tui};
+use crate::negotiate::{
     tui_enable_extended_underline, tui_handle_term_mode, tui_query_bg_color, tui_tk_ti_getstr,
 };
-use crate::tui::state::{KEY_BUFFER_SIZE, TermInput, TermInputCallbacks, TermMode, TermModeState};
-use crate::tui::state::{KEY_ENCODING_KITTY, TUIData};
-use crate::tui::tui::{Handles, tui_set_size, with_started_tui};
-use crate::types::builders::ArrayBuf;
-use crate::types::{ApiString, Array, Integer, Object};
-use crate::ui_client::ui_client_stop;
-use ::libc::tcgetattr;
-use ::terminfo::Entry;
-use ::termkey::{Canon, EventKind, Flags, Key, Read, Reader, UnknownCsi};
+use crate::state::{KEY_BUFFER_SIZE, TermInput, TermInputCallbacks, TermMode, TermModeState};
+use crate::state::{KEY_ENCODING_KITTY, TUIData};
+use apivalue::{ApiString, Array, ArrayBuf, Integer, Object};
 use core::ffi::{CStr, c_int};
 use core::fmt::Write;
 use eventloop::schedule_fast_job;
+use libc::{STDIN_FILENO, tcgetattr, termios};
+use logmsg::arg::msg_bytes;
+use logmsg::{LOGLVL_DBG, logmsg};
+use streams::rstream::Arrived;
+use terminfo::Entry;
+use termkey::{Canon, EventKind, Flags, Key, Read, Reader, UnknownCsi};
 use uv::{uv_close, uv_timer_get_due_in, uv_timer_init, uv_timer_start, uv_timer_stop};
 use uv::{uv_handle_t, uv_timer_t};
 
-// ------------------------------------------------------------------ the state
-
 // -------------------------------------------------------------- the constants
+
+/// What begins every sequence a terminal sends.
+const ESC: u8 = 0x1b;
 
 /// termkey's buffer, holding the sequence being parsed. It is grown for a
 /// paste-sized burst and shrunk back to this afterwards.
 const INPUT_BUFFER_SIZE: usize = 256;
 
 /// Not inside a paste.
-pub const PASTE_NONE: i8 = 0;
+pub(crate) const PASTE_NONE: i8 = 0;
 /// The phases of a paste, as `nvim_paste` numbers them.
 const PASTE_FIRST: i8 = 1;
 const PASTE_MIDDLE: i8 = 2;
@@ -128,12 +124,12 @@ impl TermInput {
 /// `handles` are the started TUI's own, pinned: the timers and the read
 /// stream registered here keep their addresses, and their callbacks look
 /// the TUI up again rather than carrying one.
-pub fn tinput_init(input: &mut TermInput, handles: &Handles, ti: &Entry) {
+pub(crate) fn tinput_init(input: &mut TermInput, handles: &Handles, ti: &Entry) {
     assert!(input.tk.is_none(), "input layer initialised twice");
     input.paste = PASTE_NONE;
     input.in_fd = STDIN_FILENO;
-    input.ttimeout = p_ttimeout();
-    input.ttimeoutlen = p_ttm();
+    input.ttimeout = host().ttimeout;
+    input.ttimeoutlen = host().ttimeoutlen;
     // SAFETY: stdin is open, and the TUI's read stream stays put in its
     // pinned `Handles` until the TUI is dropped, after its loop has closed
     // every handle.
@@ -164,7 +160,7 @@ pub fn tinput_init(input: &mut TermInput, handles: &Handles, ti: &Entry) {
 }
 
 /// Let go of the terminal and everything read from it.
-pub fn tinput_destroy(input: &mut TermInput, handles: &Handles) {
+pub(crate) fn tinput_destroy(input: &mut TermInput, handles: &Handles) {
     // SAFETY: the input layer's own handles, open since `tinput_init`.
     unsafe {
         uv_close(handles.input_timer().cast::<uv_handle_t>(), None);
@@ -197,7 +193,7 @@ fn stty_erase(fd: c_int) -> u8 {
 }
 
 /// Start reading.
-pub fn tinput_start(handles: &Handles) {
+pub(crate) fn tinput_start(handles: &Handles) {
     // The callback looks the TUI up again.
     handles
         .read_stream()
@@ -205,7 +201,7 @@ pub fn tinput_start(handles: &Handles) {
 }
 
 /// Stop reading, and stop waiting for anything half-read.
-pub fn tinput_stop(handles: &Handles) {
+pub(crate) fn tinput_stop(handles: &Handles) {
     handles.read_stream().stop();
     // SAFETY: the input layer's own timers.
     unsafe {
@@ -258,8 +254,8 @@ fn tinput_enqueue(input: &mut TermInput, keys: &[u8]) {
 }
 
 /// Send an event to the editor over the UI client's channel.
-fn send(name: &CStr, args: Array) {
-    rpc_send_event(UI_CLIENT_CHANNEL_ID.get(), name, args);
+fn send(name: &'static CStr, args: Array) {
+    client::notify(name, args);
 }
 
 /// Tell the editor what the terminal said, verbatim.
@@ -275,7 +271,7 @@ fn send_term_event(response: &mut [u8]) {
 /// The read callback: take what arrived, and ask for the rest. The bytes
 /// are the stream's own block, which is not part of the TUI's state.
 fn tinput_read_cb(arrived: &Arrived<'_>) -> usize {
-    with_started_tui(|tui| take_arrived(tui, arrived.bytes, arrived.eof))
+    with_tui(|tui| take_arrived(tui, arrived.bytes, arrived.eof))
 }
 
 /// [`tinput_read_cb`] on the TUI's state: hand on what `arrived` holds, and
@@ -289,8 +285,8 @@ fn take_arrived(tui: &mut TUIData, arrived: &[u8], eof: bool) -> usize {
         // first.
         schedule_fast_job(Box::new(|| {
             // Leave the alternate screen.
-            ui_client_stop(0);
-            os_exit(1);
+            client::stop(0);
+            (host().exit)(1);
         }));
         return consumed;
     }
@@ -334,7 +330,7 @@ fn restart_timer(handles: &Handles, ms: u64) {
 /// # Safety
 /// libuv's timer callback, on the input layer's timer.
 unsafe extern "C" fn tinput_timer_cb(_handle: *mut uv_timer_t) {
-    with_started_tui(|tui| {
+    with_tui(|tui| {
         let unread = tui.handles.read_stream().unread();
         if !unread.is_empty() {
             let consumed = handle_raw_buffer(tui, true, &unread);
@@ -350,7 +346,7 @@ unsafe extern "C" fn tinput_timer_cb(_handle: *mut uv_timer_t) {
 /// # Safety
 /// libuv's timer callback, on the input layer's background-query timer.
 unsafe extern "C" fn bg_query_timer_cb(_handle: *mut uv_timer_t) {
-    with_started_tui(tui_query_bg_color);
+    with_tui(tui_query_bg_color);
 }
 
 /// Take what can be taken out of `data`, and say how much that was.
@@ -678,9 +674,9 @@ fn handle_primary_device_attr(tui: &mut TUIData, params: &[c_int]) {
     if let Some(callback) = tui.input.callbacks.primary_device_attr.take() {
         callback(tui);
     }
-    // The reply to the DA1 `tui_stop()` sends arrives while the RPC
+    // The reply to the DA1 `stop` sends arrives while the RPC
     // channel is already closing: the server has no use for it then.
-    if params.is_empty() || EXITING.get() {
+    if params.is_empty() || (host().exiting)() {
         return;
     }
     let mut response = Vec::new();

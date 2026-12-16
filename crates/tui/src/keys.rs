@@ -12,10 +12,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::global_cell::GlobalCell;
-use ::termkey::{Format, Key, Modifiers, MouseEvent, Sym};
 use core::ffi::c_int;
 use core::fmt::Write;
+use globalcell::GlobalCell;
+use termkey::{Format, Key, Modifiers, MouseEvent, Sym};
 
 /// The modifiers termkey names.
 const MOD_SHIFT: Modifiers = Modifiers::SHIFT;
@@ -29,7 +29,7 @@ const MOD_META: Modifiers = Modifiers::from_bits(32);
 
 /// Every modifier this layer can name. A key carrying none of them is
 /// ordinary text and needs no `<>` around it.
-pub(super) const KEYMOD_RECOGNIZED: Modifiers = Modifiers::from_bits(
+pub(crate) const KEYMOD_RECOGNIZED: Modifiers = Modifiers::from_bits(
     MOD_SHIFT.bits() | MOD_ALT.bits() | MOD_CTRL.bits() | MOD_SUPER.bits() | MOD_META.bits(),
 );
 
@@ -53,20 +53,20 @@ const KEY_TEXT_MAX: usize = 64;
 /// can provoke — no sequence names a key longer than [`KEY_TEXT_MAX`] — so
 /// it panics rather than truncating, as the C asserted.
 #[derive(Debug)]
-pub(super) struct KeyText {
+pub(crate) struct KeyText {
     buf: [u8; KEY_TEXT_MAX],
     len: usize,
 }
 
 impl KeyText {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             buf: [0; KEY_TEXT_MAX],
             len: 0,
         }
     }
 
-    pub(super) fn as_bytes(&self) -> &[u8] {
+    pub(crate) fn as_bytes(&self) -> &[u8] {
         &self.buf[..self.len]
     }
 
@@ -241,7 +241,7 @@ fn kitty_protocol(codepoint: c_int, modifiers: Modifiers) -> Option<KeyText> {
 /// the editor cannot read literally spelled out.
 ///
 /// Only a character key has any; another kind is named as nothing.
-pub(super) fn simple_utf8(key: &Key<'_>) -> KeyText {
+pub(crate) fn simple_utf8(key: &Key<'_>) -> KeyText {
     let mut text = KeyText::new();
     let Key::Char {
         codepoint,
@@ -265,7 +265,7 @@ pub(super) fn simple_utf8(key: &Key<'_>) -> KeyText {
 }
 
 /// Name a key carrying modifiers, or one termkey has a name for.
-pub(super) fn modified_utf8(key: &Key<'_>) -> KeyText {
+pub(crate) fn modified_utf8(key: &Key<'_>) -> KeyText {
     let mut text = match *key {
         Key::Sym {
             sym: Sym::Suspend, ..
@@ -321,7 +321,7 @@ static LAST_PRESSED_BUTTON: GlobalCell<c_int> = GlobalCell::new(0);
 ///
 /// Returns `None` for the events the editor has no notation for — anything
 /// that is not a press, a drag or a release.
-pub(super) fn mouse_event(key: &Key<'_>) -> Option<KeyText> {
+pub(crate) fn mouse_event(key: &Key<'_>) -> Option<KeyText> {
     let Key::Mouse {
         event,
         button,

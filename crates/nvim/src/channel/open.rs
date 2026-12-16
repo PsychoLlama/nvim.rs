@@ -13,6 +13,7 @@ use crate::channel::CHAN_STDIO;
 use core::ffi::{CStr, c_int};
 use luajit::ffi::LUA_NOREF;
 use std::ffi::CString;
+use tui::client;
 
 use crate::channel::defs::CHANNEL_STDIN_PIPE;
 use crate::channel::defs::{
@@ -40,10 +41,9 @@ use crate::os::proc::{os_dup_above, os_dup2};
 use crate::os::pty_proc_unix::pty_proc_init;
 use crate::semsg;
 use crate::shell::Argv;
-use crate::startup::{EMBEDDED_MODE, EXITING, HEADLESS_MODE, UI_CLIENT_CHANNEL_ID};
+use crate::startup::{EMBEDDED_MODE, EXITING, HEADLESS_MODE};
 use crate::terminal::{terminal_close, terminal_set_state};
 use crate::types::{Callback, LuaRef, VarNumber};
-use crate::ui_client::ui_client_attach_to_restarted_server;
 
 use super::reader::{callback_reader_start, schedule_channel_event};
 use super::{
@@ -352,9 +352,9 @@ pub(crate) fn job_exited(id: uint64_t, status: c_int) {
         terminal_close(term, status);
     }
     // A UI client whose server died: try to reconnect before following it.
-    if !EXITING.get() && UI_CLIENT_CHANNEL_ID.get() == id {
-        ui_client_attach_to_restarted_server(status != 0);
-        if UI_CLIENT_CHANNEL_ID.get() == id {
+    if !EXITING.get() && client::channel() == id {
+        client::reattach_to_restarted_server(status != 0);
+        if client::channel() == id {
             exit_on_closed_chan(status);
         }
     }

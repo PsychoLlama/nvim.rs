@@ -43,3 +43,9 @@ pub use attrs::{HlAttrFlags, HlAttrs, RgbValue};
 pub use glyph::{Glyph, Glyphs, MAX_GLYPH_SIZE};
 pub use overrides::{Overlap, Override, Overrides};
 pub use width::{DefaultRules, WidthRules, byte_cells, is_printable, width_may_vary_in};
+
+/// The most rows a screen has. With [`MAX_COLUMNS`], small enough that the
+/// number of its cells cannot overflow.
+pub const MAX_ROWS: core::ffi::c_int = 1000;
+/// The most columns a screen has.
+pub const MAX_COLUMNS: core::ffi::c_int = 10000;

@@ -12,15 +12,17 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ascii::CTRL_H;
-use crate::ascii::DEL;
-use crate::log::{LOGLVL_DBG, LOGLVL_WRN, logmsg};
-use crate::message_fmt::msg_bytes_opt;
-use crate::startup::NVIM_TESTING;
-use crate::tui::output::{flush, out, out_fmt};
-use crate::tui::state::{KEY_ENCODING_KITTY, KEY_ENCODING_XTERM};
-use crate::tui::state::{TUIData, TermMode, TermModeState};
-use ::terminfo::Cap;
+use crate::host::host;
+use crate::output::{flush, out, out_fmt};
+use crate::state::{KEY_ENCODING_KITTY, KEY_ENCODING_XTERM};
+use crate::state::{TUIData, TermMode, TermModeState};
+use logmsg::arg::msg_bytes_opt;
+use logmsg::{LOGLVL_DBG, LOGLVL_WRN, logmsg};
+use terminfo::Cap;
+
+/// The control characters a terminal sends for its backspace key.
+const CTRL_H: u8 = 0x08;
+const DEL: u8 = 0x7f;
 
 /// DEC private modes the TUI asks about or sets. The numbers are the
 /// terminal's own.
@@ -56,7 +58,7 @@ pub(crate) fn tui_set_term_mode(tui: &mut TUIData, mode: TermMode, set: bool) {
 ///
 /// A mode the terminal has but has not turned on is turned on here; one it
 /// does not recognise leaves the corresponding feature switched off.
-pub fn tui_handle_term_mode(tui: &mut TUIData, mode: TermMode, state: TermModeState) {
+pub(crate) fn tui_handle_term_mode(tui: &mut TUIData, mode: TermMode, state: TermModeState) {
     let is_set = match state {
         MODE_NOT_RECOGNIZED | MODE_PERMANENTLY_RESET => {
             log_mode("unavailable", mode, state);
@@ -71,16 +73,16 @@ pub fn tui_handle_term_mode(tui: &mut TUIData, mode: TermMode, state: TermModeSt
         SYNCHRONIZED_OUTPUT => tui.has_sync_mode = true,
         GRAPHEME_CLUSTERS if !is_set => {
             tui_set_term_mode(tui, mode, true);
-            tui.modes.set_grapheme_clusters(true);
+            tui.modes.grapheme_clusters = true;
         }
         THEME_UPDATES if !is_set => {
             tui_set_term_mode(tui, mode, true);
-            tui.modes.set_theme_updates(true);
+            tui.modes.theme_updates = true;
         }
         RESIZE_EVENTS => {
             if !is_set {
                 tui_set_term_mode(tui, mode, true);
-                tui.modes.set_resize_events(true);
+                tui.modes.resize_events = true;
             }
             tui.resize_events_enabled = true;
         }
@@ -91,7 +93,7 @@ pub fn tui_handle_term_mode(tui: &mut TUIData, mode: TermMode, state: TermModeSt
 
 /// Log a mode query's outcome, unless a test is watching the messages.
 fn log_mode(what: &str, mode: TermMode, state: TermModeState) {
-    if NVIM_TESTING.get() {
+    if host().testing {
         return;
     }
     logmsg!(
@@ -113,7 +115,7 @@ pub(crate) fn tui_query_extended_underline(tui: &mut TUIData) {
 }
 
 /// Record that this terminal can style and colour underlines.
-pub fn tui_enable_extended_underline(tui: &mut TUIData) {
+pub(crate) fn tui_enable_extended_underline(tui: &mut TUIData) {
     if !tui.ti.has(Cap::SetUnderlineStyle) {
         tui.ti.set(Cap::SetUnderlineStyle, &b"\x1b[4:%p1%dm"[..]);
     }
@@ -128,7 +130,7 @@ pub(crate) fn tui_query_kitty_keyboard(tui: &mut TUIData) {
 }
 
 /// Ask the terminal to send keys in the encoding the input layer chose.
-pub fn tui_set_key_encoding(tui: &mut TUIData) {
+pub(crate) fn tui_set_key_encoding(tui: &mut TUIData) {
     match tui.input.key_encoding {
         KEY_ENCODING_KITTY => out(tui, b"\x1b[>3u"),
         KEY_ENCODING_XTERM => out(tui, b"\x1b[>4;2m"),
@@ -152,7 +154,7 @@ pub(crate) fn tui_query_bg_color_noflush(tui: &mut TUIData) {
 }
 
 /// [`tui_query_bg_color_noflush`], sent right away.
-pub fn tui_query_bg_color(tui: &mut TUIData) {
+pub(crate) fn tui_query_bg_color(tui: &mut TUIData) {
     tui_query_bg_color_noflush(tui);
     flush(tui);
 }

@@ -12,8 +12,9 @@
 //!   there is an editor yet, or still.
 //! - **What it was started as**: the three `*_isatty` answers, `STDIN_FD`,
 //!   `SILENT_MODE`, `READONLYMODE`, `RECOVERYMODE`,
-//!   `EMBEDDED_MODE`, `HEADLESS_MODE` and the `ui_client_*` set, which say
-//!   this process is a UI attached to another one rather than an editor.
+//!   `EMBEDDED_MODE` and `HEADLESS_MODE`. Whether this process is a UI
+//!   attached to another one rather than an editor is
+//!   [`tui::client::is_client`].
 //! - **[`MainParams`]**, the parsed command line, and the `EDIT_*`/`WIN_*`
 //!   answers it records.
 //!
@@ -34,7 +35,6 @@ use crate::options::{
     OPT_ARABIC, OPT_CB_FLAG_UNNAMED, OPT_CB_FLAG_UNNAMEDPLUS, OPT_ERRORFILE, OPT_KEYMAP,
     OPT_RIGHTLEFT, OPT_SHADAFILE, OPT_SHORTMESS, OPT_VERBOSEFILE, OPT_WINDOW,
 };
-use crate::os::libc::uint64_t;
 use core::ffi::{CStr, c_int, c_uint};
 use std::ffi::CString;
 
@@ -191,9 +191,5 @@ const ERR_EXTRA_CMD: &CStr =
     c"Too many \"+command\", \"-c command\" or \"--cmd command\" arguments";
 pub(crate) const MAX_ARG_CMDS: usize = 10;
 pub static NVIM_TESTING: GlobalCell<bool> = GlobalCell::new(false);
-pub static UI_CLIENT_CHANNEL_ID: GlobalCell<uint64_t> = GlobalCell::new(0 as uint64_t);
-pub static UI_CLIENT_ERROR_EXIT: GlobalCell<c_int> = GlobalCell::new(-1 as c_int);
-pub static UI_CLIENT_ATTACHED: GlobalCell<bool> = GlobalCell::new(false);
-pub static UI_CLIENT_FORWARD_STDIN: GlobalCell<bool> = GlobalCell::new(false);
 pub(crate) const WRITEBIN: &CStr = c"wb";
 pub(crate) const APPENDBIN: &CStr = c"ab";

@@ -13,7 +13,7 @@
 use crate::global_cell::GlobalCell;
 use crate::msgpack_rpc::packer::PackerBuffer;
 use crate::os::libc::{size_t, uint32_t, uint64_t};
-use crate::types::{ApiString, Array, Integer};
+use crate::types::{ApiString, Integer};
 use core::ffi::{CStr, c_int};
 use eventloop::queue::ChildQueue;
 
@@ -87,14 +87,6 @@ pub struct RemoteUI {
     pub client_row: Integer,
     pub client_col: Integer,
     pub wildmenu_active: bool,
-}
-/// One row of the UI-client redraw dispatch table.
-///
-/// `Copy`: a static name and a function pointer.
-#[derive(Copy, Clone, Debug)]
-pub struct UIClientHandler {
-    pub name: *const ::core::ffi::c_char,
-    pub fn_0: Option<fn(Array)>,
 }
 pub(crate) type UIExtension = ::core::ffi::c_uint;
 /// The `ext_*` UI capabilities, indexing `UI_EXT` and the `ui_options`

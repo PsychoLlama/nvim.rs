@@ -11,6 +11,7 @@
 use crate::lua::executor::LuaRetMode;
 use crate::narrow::number_as_int;
 use core::ffi::{CStr, c_int};
+use tui::client;
 
 use crate::channel::channel_connect;
 use crate::channel::defs::CallbackReader;
@@ -21,7 +22,7 @@ use crate::os::cshim::{write_c_stderr, write_c_stdout};
 use crate::os::env::{ENV_NVIM, env_get_bounded};
 use crate::os::libc::{size_t, uint64_t};
 use crate::startup::exit::os_exit;
-use crate::startup::{MainParams, UI_CLIENT_CHANNEL_ID, WIN_TABS};
+use crate::startup::{MainParams, WIN_TABS};
 use crate::types::{ApiDict, ApiString, Array, Integer, Object};
 
 /// How long to wait for the server to answer the connection, in ms.
@@ -102,7 +103,7 @@ pub(crate) fn remote_request(parm: &mut MainParams, remote_args: usize, ui_only:
                     let why = b"Cannot attach UI of :terminal child to its parent. ";
                     fail(&[why, b"(Unset $NVIM to skip this check)\n"], 1);
                 }
-                UI_CLIENT_CHANNEL_ID.set(chan);
+                client::set_channel(chan);
                 return;
             }
         }

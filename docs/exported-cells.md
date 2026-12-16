@@ -86,8 +86,6 @@ binary as well as the default one.
 
 ## `tui`
 
-- `neovim::tui::cursor::CURSOR_STYLE_ENABLED`
-
 ## `ui`
 
 - `neovim::ui::callbacks::UI_CB_EXT`

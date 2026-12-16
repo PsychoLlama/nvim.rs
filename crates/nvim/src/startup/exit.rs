@@ -20,6 +20,7 @@ use crate::startup::HEADLESS_MODE;
 use crate::types::ApiString;
 use core::ffi::CStr;
 use core::ffi::c_int;
+use tui::client;
 
 use crate::autocmd::{block_autocmds, is_autocmd_blocked, unblock_autocmds};
 use crate::buffer::{BufRef, buf_get_changedtick, buf_set_changedtick};
@@ -40,13 +41,10 @@ use crate::os::signal::signal_reject_deadly;
 use crate::profile::{profile_dump, time_finish};
 use crate::shada::shada_write_file;
 use crate::startup::entry::event_teardown;
-use crate::startup::{
-    EX_EXITVAL, EXITING, STDERR_ISATTY, STDOUT_ISATTY, UI_CLIENT_CHANNEL_ID, V_DYING,
-};
+use crate::startup::{EX_EXITVAL, EXITING, STDERR_ISATTY, STDOUT_ISATTY, V_DYING};
 use crate::state::mode::EXMODE_ACTIVE;
 use crate::types::{VAR_NUMBER, VarNumber, Vv};
 use crate::ui::{ui_active, ui_call_set_title, ui_flush};
-use crate::ui_client::ui_client_stop;
 
 use crate::winlayer::{Buf, WinId, buffers, first_tab, first_window};
 /// Shut the process down. Every exit path ends here, including the ones that
@@ -59,8 +57,8 @@ pub fn os_exit(mut r: c_int) -> ! {
     // No nesting when SIGTERM arrives during the teardown below.
     signal_reject_deadly();
 
-    if UI_CLIENT_CHANNEL_ID.get() != 0 {
-        r = ui_client_stop(r);
+    if client::is_client() {
+        r = client::stop(r);
     } else {
         ui_flush();
     }
@@ -70,7 +68,7 @@ pub fn os_exit(mut r: c_int) -> ! {
         r = 1;
     }
 
-    if UI_CLIENT_CHANNEL_ID.get() != 0 {
+    if client::is_client() {
         // The last output to a TTY is sometimes lost (at least on
         // FreeBSD). Drain it, after `event_teardown`, since libuv events
         // may still have written to stderr.
@@ -104,7 +102,7 @@ pub(crate) fn input_unanswerable() -> bool {
 
 pub fn getout(mut exitval: c_int) -> ! {
     debug_assert!(
-        UI_CLIENT_CHANNEL_ID.get() == 0,
+        !client::is_client(),
         "getout() in a UI client, which has no editor state to shut down"
     );
     EXITING.set(true);
@@ -261,9 +259,9 @@ pub fn preserve_exit(errmsg: Option<&CStr>) -> ! {
     // and the cleanup below must not trip over what it held.
     crate::global_cell::emergency(|emergency| {
         abandon_loans(emergency);
-        if UI_CLIENT_CHANNEL_ID.get() != 0 {
+        if client::is_client() {
             // Leave the alternate screen so the message below can be read.
-            ui_client_stop(0);
+            client::stop(0);
         }
 
         if let Some(text) = errmsg.map(CStr::to_bytes).filter(|text| !text.is_empty()) {
@@ -273,7 +271,7 @@ pub fn preserve_exit(errmsg: Option<&CStr>) -> ! {
             }
         }
 
-        if UI_CLIENT_CHANNEL_ID.get() != 0 {
+        if client::is_client() {
             // A UI client has no buffers to preserve.
             os_exit(1);
         }

@@ -13,7 +13,7 @@
 //! the walk holds the object it is building, and hands it to its parent when
 //! it is complete. `redraw` notifications from a UI server bypass that — a
 //! `grid_line` event would otherwise allocate an object per screen cell —
-//! and are decoded a token at a time straight into the shared line buffers.
+//! and are the UI client's [`redraw::Decoder`]'s to read.
 
 use crate::types::api::{
     MESSAGE_TYPE_NOTIFICATION, MESSAGE_TYPE_REDRAW_EVENT, MESSAGE_TYPE_RESPONSE,
@@ -21,18 +21,15 @@ use crate::types::api::{
 use core::ffi::c_int;
 
 use crate::api::private::dispatch::{NO_HANDLER, msgpack_rpc_get_handler_for};
-use crate::grid::defs::GridLineEvent;
 use crate::msgpack_rpc::handler::{ApiDispatchFn, MsgpackRpcRequestHandler};
 use crate::narrow::msgpack_uint_as_u32;
 use crate::types::{Error, MessageType, Object};
-use crate::ui::state::UIClientHandler;
 use crate::ui_client::handle_ui_client_redraw;
-pub(crate) use apivalue::unpack::unpack_integer_token;
 use apivalue::unpack::{BodyWalk, Building};
 use msgpack::{Event, Parser, Reader, Stop, Token};
+use tui::redraw::{self, Progress};
 
 pub mod protocol;
-pub mod redraw;
 
 pub const UNPACK_TYPE_STRING_ARRAY: c_int = -1;
 
@@ -52,11 +49,10 @@ pub struct Unpacker {
     pub error: Object,
     pub result: Object,
     pub unpack_error: Error,
-    pub nevents: c_int,
-    pub ncalls: c_int,
-    pub ui_handler: UIClientHandler,
-    pub grid_line_event: GridLineEvent,
-    pub has_grid_line_event: bool,
+    /// The `redraw` batch being read.
+    redraw: redraw::Decoder,
+    /// The event of it that is now whole.
+    pub redraw_event: Option<redraw::Event>,
 }
 
 impl Default for Unpacker {
@@ -79,14 +75,8 @@ impl Unpacker {
             error: Object::Nil,
             result: Object::Nil,
             unpack_error: Error::none(),
-            nevents: 0,
-            ncalls: 0,
-            ui_handler: UIClientHandler {
-                name: core::ptr::null(),
-                fn_0: None,
-            },
-            grid_line_event: GridLineEvent::default(),
-            has_grid_line_event: false,
+            redraw: redraw::Decoder::new(),
+            redraw_event: None,
         }
     }
 
@@ -103,7 +93,7 @@ impl Unpacker {
         if self.state < 0 {
             return false;
         }
-        self.has_grid_line_event = false;
+        self.redraw_event = None;
 
         if self.state == protocol::HEADER {
             if !self.parse_header(input) {
@@ -116,7 +106,8 @@ impl Unpacker {
             });
             if self.type_0 == MESSAGE_TYPE_NOTIFICATION && is_redraw {
                 self.type_0 = MESSAGE_TYPE_REDRAW_EVENT;
-                self.state = protocol::REDRAW_EVENTS;
+                self.state = protocol::REDRAW;
+                self.redraw.begin();
             } else {
                 self.state = if self.type_0 == MESSAGE_TYPE_RESPONSE {
                     protocol::RESPONSE_ERROR
@@ -128,34 +119,35 @@ impl Unpacker {
 
         // A grid_line event decodes itself; every other body goes through
         // the tree walk below.
-        let mut body_is_unpacked = false;
-        if self.state >= protocol::REDRAW_EVENTS && self.state != protocol::REDRAW_ARGS_DONE {
-            if !redraw::unpacker_parse_redraw(self, input) {
-                return false;
-            }
-            if self.state == protocol::GRID_LINE_WRAP {
-                self.has_grid_line_event = true;
-                body_is_unpacked = true;
-            } else {
-                debug_assert!(self.state == protocol::REDRAW_ARGS);
-                self.state = protocol::REDRAW_ARGS_DONE;
-            }
-        }
-
-        loop {
-            if !body_is_unpacked {
-                let Unpacker { parser, result, .. } = self;
-                let status = parser.parse(input, &mut BodyWalk::new(result));
-                if status == Err(Stop::Pending) {
-                    return false;
+        if self.state == protocol::REDRAW {
+            match self.redraw.advance(input) {
+                Ok(Progress::Pending) => return false,
+                Ok(Progress::Line) => {
+                    self.redraw_event = Some(self.redraw.line());
+                    self.finish_redraw_call();
+                    return true;
                 }
-                if status.is_err() {
-                    self.unpack_error = Error::validation(c"failed to parse msgpack");
+                Ok(Progress::Args) => self.state = protocol::REDRAW_ARGS,
+                Err(redraw::Malformed) => {
+                    // Said, so the channel closes with a reason (#42220).
+                    self.unpack_error = Error::validation(c"failed to parse redraw event");
                     self.state = protocol::INVALID;
                     return false;
                 }
             }
-            body_is_unpacked = false;
+        }
+
+        loop {
+            let Unpacker { parser, result, .. } = self;
+            let status = parser.parse(input, &mut BodyWalk::new(result));
+            if status == Err(Stop::Pending) {
+                return false;
+            }
+            if status.is_err() {
+                self.unpack_error = Error::validation(c"failed to parse msgpack");
+                self.state = protocol::INVALID;
+                return false;
+            }
 
             match self.state {
                 protocol::RESPONSE_ERROR => {
@@ -166,15 +158,24 @@ impl Unpacker {
                     self.state = protocol::HEADER;
                     return true;
                 }
-                protocol::REDRAW_ARGS_DONE | protocol::GRID_LINE_WRAP => {
-                    self.ncalls -= 1;
-                    self.state =
-                        protocol::stage_after_redraw_call(self.state, self.ncalls, self.nevents);
+                protocol::REDRAW_ARGS => {
+                    self.redraw_event = Some(self.redraw.event(self.result.take()));
+                    self.finish_redraw_call();
                     return true;
                 }
                 _ => unreachable!("the unpacker lost track of its stage"),
             }
         }
+    }
+
+    /// One call of a `redraw` batch is whole: on to the next, or to the next
+    /// message.
+    fn finish_redraw_call(&mut self) {
+        self.state = if self.redraw.finish_call() {
+            protocol::HEADER
+        } else {
+            protocol::REDRAW
+        };
     }
 
     /// Reads `[type, id?, method?, ...]` and leaves `input` on the body.

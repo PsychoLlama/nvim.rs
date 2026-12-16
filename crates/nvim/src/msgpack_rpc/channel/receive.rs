@@ -15,6 +15,7 @@
 use crate::types::api::{ERROR_TYPE_EXCEPTION, MESSAGE_TYPE_NOTIFICATION};
 use crate::types::api::{MESSAGE_TYPE_REDRAW_EVENT, MESSAGE_TYPE_REQUEST, MESSAGE_TYPE_RESPONSE};
 use core::ffi::{CStr, c_int, c_void};
+use tui::{client, redraw};
 
 use crate::api::private::dispatch_wrappers::{
     handle_nvim_error_event, handle_nvim_get_mode, handle_nvim_ui_try_resize,
@@ -22,7 +23,6 @@ use crate::api::private::dispatch_wrappers::{
 use crate::api_error;
 use crate::channel::defs::{Channel, RpcState};
 use crate::channel::{channel_decref, with_channel};
-use crate::grid::defs::GridLineEvent;
 use crate::log::{LOGLVL_DBG, LOGLVL_ERR, LOGLVL_INF, logmsg};
 use crate::message_fmt::msg_cstr_opt;
 use crate::message_fmt::{msg_addr, msg_bytes};
@@ -30,11 +30,8 @@ use crate::msgpack_rpc::channel::CH_BEFORE_BLOCKING_EVENTS;
 use crate::msgpack_rpc::handler::{ApiDispatchFn, MsgpackRpcRequestHandler};
 use crate::os::input::input_blocking;
 use crate::os::libc::{uint32_t, uint64_t};
-use crate::startup::UI_CLIENT_ATTACHED;
-use crate::startup::UI_CLIENT_CHANNEL_ID;
 use crate::types::{Array, Error, MessageType, Object};
 use crate::ui::state::RESIZE_EVENTS;
-use crate::ui_client::{ui_client_event_raw_line, ui_client_set_error_exit};
 use eventloop::queue::{put_job, put_job_in, put_job_on_either};
 
 use super::envelope::serialize_response;
@@ -112,7 +109,7 @@ fn parse_msgpack_reporting(id: uint64_t, bytes: &[u8]) -> (usize, bool) {
             Step::Routed => unreachable!("drained above"),
             Step::Run(request) => request_event(request),
             Step::Refuse(request, error) => send_error(&request, &error),
-            Step::Redraw(redraw) => dispatch_redraw(redraw),
+            Step::Redraw(event) => client::apply(event),
         }
     }
 }
@@ -134,16 +131,7 @@ enum Step {
     /// A request whose method did not resolve, and why.
     Refuse(Request, Error),
     /// A `redraw` event for this UI client.
-    Redraw(Redraw),
-}
-
-/// One `redraw` event, decoded.
-#[derive(Debug)]
-enum Redraw {
-    /// A `grid_line`, decoded straight into the shared line buffers.
-    Line(GridLineEvent),
-    /// Any other event, with its arguments.
-    Event(Option<fn(Array)>, Object),
+    Redraw(redraw::Event),
 }
 
 /// A request or notification on its way to its handler. It holds a
@@ -179,12 +167,9 @@ fn next_message(chan: &mut Channel, input: &mut &[u8]) -> Step {
         return Step::Wait;
     }
     match p.type_0 {
-        MESSAGE_TYPE_REDRAW_EVENT => Step::Redraw(if p.has_grid_line_event {
-            p.has_grid_line_event = false;
-            Redraw::Line(core::mem::take(&mut p.grid_line_event))
-        } else {
-            Redraw::Event(p.ui_handler.fn_0, p.result.take())
-        }),
+        MESSAGE_TYPE_REDRAW_EVENT => {
+            Step::Redraw(p.redraw_event.take().expect("a redraw message is an event"))
+        }
         MESSAGE_TYPE_RESPONSE => {
             // Hand the response to the call that is waiting for it.
             let found = call_stack.find(p.request_id);
@@ -305,22 +290,6 @@ fn job(request: Request) -> impl FnOnce() + 'static {
     move || request_event(request)
 }
 
-/// Applies a `redraw` event from the server this UI client is attached to.
-fn dispatch_redraw(redraw: Redraw) {
-    if !UI_CLIENT_ATTACHED.get() {
-        return;
-    }
-    match redraw {
-        Redraw::Line(event) => ui_client_event_raw_line(&event),
-        Redraw::Event(Some(handler), args) => {
-            if let Some(args) = args.into_array() {
-                handler(args);
-            }
-        }
-        Redraw::Event(None, _) => {}
-    }
-}
-
 /// Runs one dispatched request and answers it, then drops the reference to
 /// the channel the request held.
 fn request_event(request: Request) {
@@ -372,8 +341,8 @@ fn send_error(request: &Request, why: &Error) {
 /// The peer on `id` sent invalid (malicious?) data, `why`: when that peer
 /// is this UI client's server, the client exits with 1 and says so.
 fn server_sent_invalid(id: uint64_t, why: &[u8]) {
-    if id == UI_CLIENT_CHANNEL_ID.get() {
-        ui_client_set_error_exit(
+    if id == client::channel() {
+        client::stop_with_error(
             1,
             &[&b"Server sent invalid msgpack-rpc: "[..], why].concat(),
         );

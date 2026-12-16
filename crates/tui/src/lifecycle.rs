@@ -21,47 +21,46 @@
 //! layer's reads and timers, the resize watcher -- look it up themselves.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `tui/{tui,input,output,events}.rs` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/tui/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
-use crate::event::rstream::ReadStream;
-use crate::event::stream::stream_set_blocking;
-use crate::global_cell::GlobalCell;
-use crate::highlight::{HlAttrFlags, HlAttrs};
-use crate::log::{LOGLVL_ERR, LOGLVL_WRN, logmsg};
-use crate::memory::XString;
-use crate::message_fmt::msg_cstr;
-use crate::option::{DFLT_COLS, DFLT_ROWS};
-use crate::os::env::{env_get_within, getenv_owned};
-use crate::os::fs::os_strerror;
-use crate::os::input::os_isatty;
-use crate::os::libc::STDOUT_FILENO;
-use crate::tui::events::{tui_mode_change, tui_mouse_off, tui_mouse_on, tui_set_title};
-use crate::tui::input::{tinput_destroy, tinput_init, tinput_start, tinput_stop};
-use crate::tui::negotiate::{
+use crate::client;
+use crate::cursor;
+use crate::describe::{apply_termdefs, has_termdefs};
+use crate::events::{tui_mode_change, tui_mouse_off, tui_mouse_on, tui_set_title};
+use crate::input::{tinput_destroy, tinput_init, tinput_start, tinput_stop};
+use crate::negotiate::{
     BRACKETED_PASTE, GRAPHEME_CLUSTERS, LEFT_AND_RIGHT_MARGINS, RESIZE_EVENTS, SYNCHRONIZED_OUTPUT,
     THEME_UPDATES, tui_enable_extended_underline, tui_query_bg_color_noflush,
     tui_query_extended_underline, tui_query_kitty_keyboard, tui_request_term_mode,
     tui_reset_key_encoding, tui_set_term_mode,
 };
-use crate::tui::output::{flush, out, out_cstr, terminfo_out};
-use crate::tui::paint::cursor_goto;
-use crate::tui::state::{KEY_ENCODING_XTERM, Staging, TUIData, TermInput, TerminfoExt};
-use crate::tui::terminfo::{apply_termdefs, has_termdefs};
-use crate::types::ApiString;
-use crate::ui::state::T_COLORS;
-use crate::ui_client::{ui_client_attach, ui_client_detach, ui_client_set_size};
-use ::libc::{abort, kill};
-use ::terminfo::quirks::{self, Terminal};
-use ::terminfo::{Builtin, Cap, Entry};
+use crate::output::{flush, out, out_cstr, terminfo_out};
+use crate::paint::cursor_goto;
+use crate::state::{KEY_ENCODING_XTERM, Staging, TUIData, TermInput, TermModes, TerminfoExt};
+use crate::ugrid::UGrid;
+use apivalue::ApiString;
+use cells::HlAttrs;
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_int};
 use core::marker::PhantomPinned;
 use eventloop::Drain;
 use eventloop::signal::SignalWatcher;
+use eventloop::strerror;
+use globalcell::GlobalCell;
+use libc::{STDOUT_FILENO, kill};
+use logmsg::arg::msg_cstr;
+use logmsg::{LOGLVL_ERR, LOGLVL_WRN, logmsg};
 use std::borrow::Cow;
+use std::ffi::CString;
+use std::os::unix::ffi::OsStringExt;
 use std::pin::Pin;
-use uv::UV_EINTR;
+use std::process::abort;
+use streams::rstream::ReadStream;
+use streams::stream::stream_set_blocking;
+use terminfo::quirks::{self, Terminal};
+use terminfo::{Builtin, Cap, Entry};
+use uv::{UV_EINTR, UV_TTY, uv_guess_handle};
 use uv::{UV_RUN_DEFAULT, UV_TTY_MODE_IO};
 use uv::{
     uv_close, uv_loop_close, uv_loop_init, uv_pipe_init, uv_pipe_open, uv_run, uv_timer_init,
@@ -69,27 +68,9 @@ use uv::{
 };
 use uv::{uv_file, uv_handle_t, uv_loop_t, uv_pipe_t, uv_stream_t, uv_timer_t, uv_tty_t};
 
-// --------------------------------------------------------------- the state
-
-// ----------------------------------------------------------- the constants
-
-/// The first entry in the highlight table: the editor's default highlight.
-pub(crate) const DEFAULT_ATTRS: HlAttrs = HlAttrs {
-    rgb_ae_attr: HlAttrFlags::NONE,
-    cterm_ae_attr: HlAttrFlags::NONE,
-    rgb_fg_color: -1,
-    rgb_bg_color: -1,
-    rgb_sp_color: -1,
-    cterm_fg_color: 0,
-    cterm_bg_color: 0,
-    hl_blend: -1,
-    url: -1,
-    font: -1,
-};
-
 // ------------------------------------------------------------- the lifecycle
 
-/// The TUI's state, from [`Tui::start`] for the life of the process.
+/// The TUI's state, from [`start`] for the life of the process.
 ///
 /// Boxed, because libuv keeps the addresses of the handles inside it; the
 /// handles' callbacks carry no address back, they look the state up here.
@@ -99,7 +80,7 @@ pub(crate) const DEFAULT_ATTRS: HlAttrs = HlAttrs {
 static STATE: GlobalCell<Option<Box<TUIData>>> = GlobalCell::new(None);
 
 /// Run `f` on the started TUI's state. `f` must not run the event loop.
-fn with_tui<R>(f: impl FnOnce(&mut TUIData) -> R) -> R {
+pub(crate) fn with_tui<R>(f: impl FnOnce(&mut TUIData) -> R) -> R {
     let mut f = Some(f);
     let mut answer = None;
     lend_state(&mut |tui| answer = f.take().map(|f| f(tui)));
@@ -113,17 +94,6 @@ fn lend_state(f: &mut dyn FnMut(&mut TUIData)) {
     STATE.with_mut(|state| f(state.as_mut().expect("the TUI is started")));
 }
 
-/// Read the started TUI's state.
-fn read_tui<R>(f: impl FnOnce(&TUIData) -> R) -> R {
-    with_tui(|tui| f(tui))
-}
-
-/// [`with_tui`], for the input layer's callbacks, which are reached from
-/// libuv with nothing of the TUI borrowed.
-pub(crate) fn with_started_tui<R>(f: impl FnOnce(&mut TUIData) -> R) -> R {
-    with_tui(f)
-}
-
 /// The handles libuv keeps by address, apart from the state the TUI's
 /// modules borrow.
 ///
@@ -135,7 +105,7 @@ pub(crate) fn with_started_tui<R>(f: impl FnOnce(&mut TUIData) -> R) -> R {
 /// an [`UnsafeCell`] because libuv writes it while the state is borrowed.
 /// The read stream is lent as the [`ReadStream`] it is, whose operations
 /// take `&self` for the same reason.
-pub struct Handles {
+pub(crate) struct Handles {
     /// The loop writes run on, private to the TUI so a flush can be
     /// synchronous without pumping the editor's loop.
     write_loop: UnsafeCell<uv_loop_t>,
@@ -171,8 +141,8 @@ enum Output {
     Closed,
 }
 
-impl ::core::fmt::Debug for Handles {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+impl core::fmt::Debug for Handles {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Handles")
             .field("output", &self.output.get())
             .finish_non_exhaustive()
@@ -248,84 +218,73 @@ impl Handles {
     }
 }
 
-/// The running TUI, as its client holds it: a token for the state in
-/// [`STATE`], which the process exits with.
-#[derive(Debug)]
-pub struct Tui {
-    _started: (),
+/// Take over the terminal.
+///
+/// The queries whose answers the client needs — size, name, colour depth —
+/// have been sent but not answered when this returns; [`wait_ready`]
+/// collects them.
+///
+/// # Panics
+/// If the TUI was started before: there is one terminal.
+pub(crate) fn start() {
+    let fresh = STATE.with_mut(|state| state.replace(TUIData::new()).is_none());
+    assert!(fresh, "the TUI is started once");
+    with_tui(|tui| {
+        // SAFETY: the watcher inside the boxed state, which never moves; its
+        // callback looks the state up again.
+        unsafe { tui.handles.winch.open() };
+        tui.handles.winch.start(sigwinch_cb, libc::SIGWINCH);
+        tui_terminal_start(tui);
+        let timer = tui.handles.startup_delay_timer();
+        // SAFETY: as above, for the startup timer.
+        unsafe {
+            uv_timer_init(eventloop::uv_loop(), timer);
+            uv_timer_start(timer, Some(after_startup_cb), STARTUP_DELAY_MS, 0);
+        }
+    });
 }
 
-impl Tui {
-    /// Take over the terminal. Panics if a TUI was started before: there is
-    /// one terminal.
-    ///
-    /// The queries whose answers the client needs — size, name, colour
-    /// depth — have been sent but not answered when this returns;
-    /// [`Tui::wait_ready`] collects them.
-    pub fn start() -> Self {
-        let fresh = STATE.with_mut(|state| state.replace(TUIData::new()).is_none());
-        assert!(fresh, "the TUI is started once");
-        with_tui(|tui| {
-            // SAFETY: the watcher inside the boxed state, which never
-            // moves; its callback looks the state up again.
-            unsafe { tui.handles.winch.open() };
-            tui.handles.winch.start(sigwinch_cb, libc::SIGWINCH);
-            tui_terminal_start(tui);
-            let timer = tui.handles.startup_delay_timer();
-            // SAFETY: as above, for the startup timer.
-            unsafe {
-                uv_timer_init(eventloop::uv_loop(), timer);
-                uv_timer_start(timer, Some(after_startup_cb), STARTUP_DELAY_MS, 0);
-            }
-        });
-        Self { _started: () }
-    }
+/// Wait for the terminal to answer what [`start`] asked it.
+///
+/// One turn of the event loop, so that what the client is told is the
+/// terminal's answer rather than the guess. That turn can run any callback
+/// the loop has pending, including the one that stops this TUI when its
+/// channel is already at EOF.
+pub(crate) fn wait_ready() -> Found {
+    eventloop::poll(1);
+    with_tui(|tui| Found::of(tui))
+}
 
-    /// Wait for the terminal to answer what [`Tui::start`] asked it.
-    ///
-    /// One turn of the event loop, so that what the client is told is the
-    /// terminal's answer rather than the guess. It is separate from
-    /// starting because that turn can run any callback the loop has pending
-    /// — including the one that stops this TUI when its channel is already
-    /// at EOF — so the caller has to have published the TUI first.
-    pub fn wait_ready(&self) -> TuiStart {
-        eventloop::poll(1);
-        read_tui(|tui| TuiStart {
+/// Whether the TUI has the terminal: started, and not stopped.
+pub(crate) fn is_running() -> bool {
+    STATE.with(|state| state.as_ref().is_some_and(|tui| !tui.stopped))
+}
+
+/// The terminal a started TUI found, as its client describes it to a
+/// server.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Found {
+    pub(crate) width: c_int,
+    pub(crate) height: c_int,
+    /// A copy of the `TERM` the TUI resolved: the [`TUIData`]'s own is freed
+    /// when the terminal stops.
+    pub(crate) term: Option<CString>,
+    /// How many colours its description gives it.
+    pub(crate) colors: c_int,
+    /// Whether it was found to do 24-bit colour.
+    pub(crate) rgb: bool,
+}
+
+impl Found {
+    fn of(tui: &TUIData) -> Self {
+        Self {
             width: tui.width,
             height: tui.height,
             term: tui.term.as_deref().map(CStr::to_owned),
+            colors: tui.colors,
             rgb: tui.rgb,
-        })
+        }
     }
-
-    /// Has the TUI been stopped?
-    pub fn is_stopped(&self) -> bool {
-        read_tui(|tui| tui.stopped)
-    }
-
-    /// Stop the TUI: reset the terminal, wait for it to say so, and let go
-    /// of everything. `keep_altscreen` stays on the alternate screen, so
-    /// that what a crashed server printed there stays visible.
-    pub fn stop(&self, keep_altscreen: bool) {
-        tui_stop(keep_altscreen);
-    }
-
-    /// Run `f`, one of the drawing sinks, on the TUI's state.
-    pub fn with_state<R>(&self, f: impl FnOnce(&mut TUIData) -> R) -> R {
-        with_tui(f)
-    }
-}
-
-/// What a started TUI tells its client about the terminal it found.
-#[derive(Debug)]
-pub struct TuiStart {
-    pub width: c_int,
-    pub height: c_int,
-    /// A copy of the `TERM` the TUI resolved: the [`TUIData`]'s own is freed
-    /// when the terminal stops.
-    pub term: Option<std::ffi::CString>,
-    /// Whether the terminal was found to do 24-bit colour.
-    pub rgb: bool,
 }
 
 /// How long to wait before sending the sequences that must not race the
@@ -336,14 +295,10 @@ impl TUIData {
     /// A TUI that has not been started yet: no terminal, no handles, and
     /// nothing on the screen.
     ///
-    /// What is not zero here is what a zeroed C struct got wrong: the
-    /// editor's own highlight has to exist before anything can be painted
-    /// under it, and no hyperlink is -1 rather than 0.
+    /// The editor's own highlight exists from the start, because anything
+    /// can be painted under it.
     fn new() -> Box<Self> {
-        // SAFETY: the fields left zeroed are C layouts whose owners --
-        // libuv and the grid -- fill them in before
-        // reading them, exactly as they did when this struct was xcalloc'ed.
-        unsafe {
+        {
             Box::new(Self {
                 staging: Staging::new(),
                 input: TermInput::new(),
@@ -351,7 +306,7 @@ impl TUIData {
                 ti: Entry::default(),
                 term: None,
                 out_isatty: false,
-                grid: core::mem::zeroed(),
+                grid: UGrid::default(),
                 invalid_regions: Vec::new(),
                 row: 0,
                 col: 0,
@@ -379,11 +334,19 @@ impl TUIData {
                 cursor_has_color: false,
                 is_starting: true,
                 resize_events_enabled: false,
-                modes: core::mem::zeroed(),
+                modes: TermModes::default(),
                 screenshot: None,
-                cursor_shapes: crate::cursor_shape::CursorEntry::BLANK_TABLE,
-                clear_attrs: core::mem::zeroed(),
-                attrs: vec![DEFAULT_ATTRS],
+                cursor_shapes: [cursor::Cursor::PLAIN; cursor::MODES],
+                clear_attrs: HlAttrs {
+                    rgb_fg_color: 0,
+                    rgb_bg_color: 0,
+                    rgb_sp_color: 0,
+                    hl_blend: 0,
+                    url: 0,
+                    font: 0,
+                    ..HlAttrs::NONE
+                },
+                attrs: vec![HlAttrs::NONE],
                 print_attr_id: 0,
                 default_attr: false,
                 set_default_colors: false,
@@ -397,6 +360,7 @@ impl TUIData {
                 stopped: false,
                 width: 0,
                 height: 0,
+                colors: 256,
                 rgb: false,
                 screen_or_tmux: false,
                 url: -1,
@@ -417,17 +381,17 @@ fn terminfo_start(tui: &mut TUIData) {
     tui.set_cursor_color_as_str = false;
     tui.cursor_has_color = false;
     tui.resize_events_enabled = false;
-    tui.modes.set_grapheme_clusters(false);
-    tui.modes.set_resize_events(false);
-    tui.modes.set_theme_updates(false);
+    tui.modes.grapheme_clusters = false;
+    tui.modes.resize_events = false;
+    tui.modes.theme_updates = false;
     tui.showing_mode = 0;
     tui.terminfo_ext = TerminfoExt::default();
     tui.out_fd = STDOUT_FILENO;
-    tui.out_isatty = os_isatty(tui.out_fd);
+    tui.out_isatty = uv_guess_handle(tui.out_fd) == UV_TTY;
     assert!(tui.term.is_none(), "terminfo already resolved");
 
-    let term = getenv_owned(c"TERM");
-    let term_name = term.as_ref().map(XString::as_cstr);
+    let term = env_text("TERM").and_then(|name| CString::new(name).ok());
+    let term_name = term.as_deref();
     tui.terminfo_found_in_db = false;
     // `$NVIM_TERMDEFS` overrides the built-in description, never the
     // database's.
@@ -445,13 +409,12 @@ fn terminfo_start(tui: &mut TUIData) {
         // the terminal under the built-in description's name.
         let builtin = Builtin::for_term(term_name.map_or(&b""[..], CStr::to_bytes));
         tui.ti = builtin.entry();
-        tui.term = Some(Cow::Owned(crate::cstr::owned(builtin.name().as_bytes())));
+        tui.term = Some(Cow::Owned(
+            CString::new(builtin.name()).expect("a built-in name has no NUL"),
+        ));
     }
 
-    let quirks = Terminal::identify(term_name.map_or(&b""[..], CStr::to_bytes), |name| {
-        let name = std::ffi::CString::new(name).expect("a variable's name has no NUL");
-        getenv_owned(&name).map(|value| value.to_vec())
-    });
+    let quirks = Terminal::identify(term_name.map_or(&b""[..], CStr::to_bytes), env_text);
     tui.screen_or_tmux = quirks.screen || quirks.tmux;
     tui.rgb = quirks.has_truecolor(&tui.ti);
     quirks::patch(&mut tui.ti, &quirks);
@@ -479,7 +442,7 @@ fn terminfo_start(tui: &mut TUIData) {
     tui.can_erase_chars = defined(tui, Cap::EraseChars);
     tui.immediate_wrap_after_last_column = quirks.wraps_after_last_column;
     tui.bce = tui.ti.back_color_erase();
-    T_COLORS.set(tui.ti.max_colors());
+    tui.colors = tui.ti.max_colors();
 
     terminfo_out(tui, Cap::EnterCaMode);
     terminfo_out(tui, Cap::KeypadXmit);
@@ -556,7 +519,7 @@ fn log_uv_error(ret: c_int, call: &str) {
     if ret == 0 {
         return;
     }
-    let why = msg_cstr(os_strerror(ret));
+    let why = msg_cstr(strerror(ret));
     logmsg!(LOGLVL_ERR, c"tui", 0, "{call} failed: {why}");
 }
 
@@ -566,7 +529,7 @@ fn log_uv_error(ret: c_int, call: &str) {
 /// it was turned on, and the terminal is asked for its device attributes —
 /// the reply is what tells the caller the resets have been processed.
 fn terminfo_disable(tui: &mut TUIData) {
-    if tui.modes.theme_updates() {
+    if tui.modes.theme_updates {
         tui_set_term_mode(tui, THEME_UPDATES, false);
     }
     tui_mode_change(tui, ApiString::NULL, 0);
@@ -576,10 +539,10 @@ fn terminfo_disable(tui: &mut TUIData) {
     terminfo_out(tui, Cap::ResetCursorStyle);
     terminfo_out(tui, Cap::KeypadLocal);
     tui_reset_key_encoding(tui);
-    if tui.modes.resize_events() {
+    if tui.modes.resize_events {
         tui_set_term_mode(tui, RESIZE_EVENTS, false);
     }
-    if tui.modes.grapheme_clusters() {
+    if tui.modes.grapheme_clusters {
         tui_set_term_mode(tui, GRAPHEME_CLUSTERS, false);
     }
     tui_set_title(tui, ApiString::NULL);
@@ -656,7 +619,9 @@ fn tui_terminal_after_startup(tui: &mut TUIData) {
 ///
 /// The wait turns the event loop, whose read callback reaches the state, so
 /// it holds nothing of it: the state is borrowed before and after.
-fn tui_stop(keep_altscreen: bool) {
+/// `keep_altscreen` stays on the alternate screen, so that what a crashed
+/// server printed there stays visible.
+pub(crate) fn stop(keep_altscreen: bool) {
     let stopping = with_tui(|tui| {
         if tui.handles.output_stream().is_none() {
             logmsg!(LOGLVL_ERR, c"tui_stop", 0, "TUI already stopped (race?)");
@@ -665,14 +630,14 @@ fn tui_stop(keep_altscreen: bool) {
         }
         // The terminal's answer to the device-attributes query terminfo
         // disable ends with is what says the resets have been processed.
-        tui.input.callbacks.primary_device_attr = Some(tui_stop_cb);
+        tui.input.callbacks.primary_device_attr = Some(stopped_cb);
         terminfo_disable(tui);
         true
     });
     if !stopping {
         return;
     }
-    let answered = || read_tui(|tui| tui.stopped || tui.handles.input_at_eof());
+    let answered = || with_tui(|tui| tui.stopped || tui.handles.input_at_eof());
     eventloop::wait(Drain::Events, DA1_TIMEOUT_MS, answered);
     with_tui(|tui| {
         if !tui.stopped && !tui.handles.input_at_eof() {
@@ -695,11 +660,14 @@ fn tui_stop(keep_altscreen: bool) {
     });
 }
 
+/// The size of a terminal nothing says the size of.
+const FALLBACK_SIZE: (c_int, c_int) = (80, 24);
+
 /// How long to wait for the terminal to answer the shutdown query.
 const DA1_TIMEOUT_MS: i64 = 1000;
 
-/// The device-attributes reply that ends [`tui_stop`]'s wait.
-fn tui_stop_cb(tui: &mut TUIData) {
+/// The device-attributes reply that ends [`stop`]'s wait.
+fn stopped_cb(tui: &mut TUIData) {
     tui.stopped = true;
 }
 
@@ -709,18 +677,13 @@ fn tui_terminal_stop(tui: &mut TUIData, keep_altscreen: bool) {
     terminfo_stop(tui, keep_altscreen);
 }
 
-/// Has the TUI been stopped?
-pub fn tui_is_stopped(tui: &TUIData) -> bool {
-    tui.stopped
-}
-
 /// Suspend the editor, giving the terminal back to the shell.
 ///
-/// The terminal is reset first, and — as in [`tui_stop`] — the actual stop
+/// The terminal is reset first, and — as in [`stop`] — the actual stop
 /// waits for the terminal to answer, so the shell does not get the terminal
 /// mid-reset.
-pub fn tui_suspend(tui: &mut TUIData) {
-    ui_client_detach();
+pub(crate) fn tui_suspend(tui: &mut TUIData) {
+    client::detach();
     tui.mouse_enabled_save = tui.mouse_enabled;
     tui.input.callbacks.primary_device_attr = Some(tui_suspend_cb);
     terminfo_disable(tui);
@@ -730,7 +693,7 @@ pub fn tui_suspend(tui: &mut TUIData) {
 fn tui_suspend_cb(tui: &mut TUIData) {
     tui_terminal_stop(tui, false);
     stream_set_blocking(tui.input.in_fd, true);
-    crate::os::proc::stop_parent_in_own_group();
+    stop_parent_in_own_group();
     // Stop the whole process group, which is what returns to the shell.
     // SAFETY: signals this process's own group.
     unsafe { kill(0, libc::SIGSTOP) };
@@ -742,8 +705,37 @@ fn tui_suspend_cb(tui: &mut TUIData) {
         tui_mouse_on(tui);
     }
     stream_set_blocking(tui.input.in_fd, false);
-    let term = tui.term.clone();
-    ui_client_attach(tui.width, tui.height, term.as_deref(), tui.rgb);
+    client::attach(Found::of(tui));
+}
+
+/// Stops the parent process if it shares this process's group, as a shell
+/// running `fish -c nvim` does. Done before stopping the group itself, so
+/// such a parent cannot see this process stop while it still runs, and
+/// then exit instead of waiting when the group resumes.
+fn stop_parent_in_own_group() {
+    let parent = std::os::unix::process::parent_id();
+    let ours = process_group(std::process::id());
+    if ours.is_some()
+        && process_group(parent) == ours
+        && let Ok(parent) = c_int::try_from(parent)
+    {
+        // SAFETY: `kill` takes no pointers.
+        unsafe { kill(parent, libc::SIGSTOP) };
+    }
+}
+
+/// The process group of process `pid`, from `/proc/<pid>/stat`.
+fn process_group(pid: u32) -> Option<i64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parse_stat_pgrp(&stat)
+}
+
+/// The `pgrp` field of a `/proc/<pid>/stat` line: the fifth, counting past
+/// the command name, which may itself hold spaces and parentheses.
+fn parse_stat_pgrp(stat: &str) -> Option<i64> {
+    let after_comm = &stat[stat.rfind(')')? + 1..];
+    // state, ppid, pgrp
+    after_comm.split_ascii_whitespace().nth(2)?.parse().ok()
 }
 
 // ------------------------------------------------------------------- sizing
@@ -752,7 +744,7 @@ fn tui_suspend_cb(tui: &mut TUIData) {
 fn sigwinch_cb(_signum: c_int) {
     with_tui(|tui| {
         // Terminals that report resizes themselves have already told us.
-        if tui_is_stopped(tui) || tui.resize_events_enabled {
+        if tui.stopped || tui.resize_events_enabled {
             return;
         }
         tui_guess_size(tui);
@@ -760,11 +752,11 @@ fn sigwinch_cb(_signum: c_int) {
 }
 
 /// Tell the editor the terminal is `width` by `height`.
-pub fn tui_set_size(tui: &mut TUIData, width: c_int, height: c_int) {
+pub(crate) fn tui_set_size(tui: &mut TUIData, width: c_int, height: c_int) {
     tui.pending_resize_events += 1;
     tui.width = width;
     tui.height = height;
-    ui_client_set_size(width, height);
+    client::set_size(width, height);
 }
 
 /// Work out how big the terminal is, from the best source that answers.
@@ -780,25 +772,29 @@ fn tui_guess_size(tui: &mut TUIData) {
         uv_tty_get_winsize(tty, &raw mut width, &raw mut height) == 0
     });
     if !from_tty {
-        match (env_size(c"LINES"), env_size(c"COLUMNS")) {
+        match (env_size("LINES"), env_size("COLUMNS")) {
             (Some(lines), Some(columns)) => (height, width) = (lines, columns),
             _ => (height, width) = (tui.ti.lines(), tui.ti.columns()),
         }
     }
     if width <= 0 || height <= 0 {
-        width = DFLT_COLS;
-        height = DFLT_ROWS;
+        (width, height) = FALLBACK_SIZE;
     }
     tui_set_size(tui, width, height);
+}
+
+/// The environment variable `name`; an empty one is as good as none.
+fn env_text(name: &str) -> Option<Vec<u8>> {
+    let value = std::env::var_os(name)?.into_vec();
+    (!value.is_empty()).then_some(value)
 }
 
 /// Read a size out of the environment variable `name`: what `sscanf`'s
 /// `%d` reads -- leading whitespace, a sign, at least one digit -- or `None`.
 /// A number past `c_int`'s range is `None` too, where `sscanf` was undefined.
-fn env_size(name: &CStr) -> Option<c_int> {
-    let value = env_get_within(name, crate::path::MAXPATHL as usize)?;
-    let text = value.to_vec();
-    let text = text.trim_ascii_start();
+fn env_size(name: &str) -> Option<c_int> {
+    let value = env_text(name)?;
+    let text = value.trim_ascii_start();
     let sign = usize::from(matches!(text.first(), Some(b'+' | b'-')));
     let digits = text[sign..]
         .iter()
@@ -811,4 +807,20 @@ fn env_size(name: &CStr) -> Option<c_int> {
         .ok()?
         .parse()
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_process_group_is_read_past_the_command_name() {
+        assert_eq!(parse_stat_pgrp("42 (nvim) S 1 42 42 0"), Some(42));
+        assert_eq!(parse_stat_pgrp("42 (a) b (c) S 7 99 42 0"), Some(99));
+        assert_eq!(parse_stat_pgrp("42 (nvim) S 1"), None);
+        assert_eq!(parse_stat_pgrp(""), None);
+
+        assert!(process_group(std::process::id()).is_some());
+        assert!(process_group(std::os::unix::process::parent_id()).is_some());
+    }
 }

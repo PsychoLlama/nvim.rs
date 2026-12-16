@@ -1,29 +1,23 @@
-//! The editor's side of terminal descriptions.
+//! What the client says about a terminal description, and what the user
+//! says over it.
 //!
 //! The descriptions themselves -- the system's terminfo database, the
 //! built-in fallbacks, the capability names and the parameter interpreter --
-//! are the `nvim-terminfo` crate. What is left here is what only an editor
-//! says about one: the human-readable dump `:verbose` prints, the BSD
-//! console test the TUI's workaround code asks, and the user's overrides
+//! are the `nvim-terminfo` crate. What is left here is the human-readable dump `:verbose` prints and the user's overrides
 //! from `$NVIM_TERMDEFS`.
 
 #![forbid(unsafe_code)]
 
-use crate::charset::transstr_owned;
-use crate::lua::executor::{LuaRetMode, nlua_exec};
-use crate::msgpack_rpc::channel::rpc_send_event;
-use crate::os::env::env_exists;
-use crate::startup::UI_CLIENT_CHANNEL_ID;
-use crate::types::{ApiString, ArrayBuf, DictBuf, Object};
-use ::terminfo::{Cap, Entry, FieldValue, KeyCap, MAX_FUNCTION_KEY};
+use crate::client;
+use crate::host::host;
+use apivalue::{ApiString, ArrayBuf, DictBuf, Object};
 use core::ffi::CStr;
+use terminfo::{Cap, Entry, FieldValue, KeyCap, MAX_FUNCTION_KEY};
 
 /// The terminal description as `:verbose` dumps it, for the "what does nvim
 /// think this terminal can do" question. Serves the purpose Vim's `:set
 /// termcap` did.
-///
-/// The returned string is allocated for the caller to free.
-pub(crate) fn terminfo_info_msg(entry: &Entry, termname: &CStr, from_db: bool) -> ApiString {
+pub(crate) fn terminal_info(entry: &Entry, termname: &CStr, from_db: bool) -> ApiString {
     let mut msg = Vec::new();
     msg.extend_from_slice(b"&term: ");
     msg.extend_from_slice(termname.to_bytes());
@@ -58,7 +52,7 @@ pub(crate) fn terminfo_info_msg(entry: &Entry, termname: &CStr, from_db: bool) -
     // Most of these are escape sequences, so they are shown the way an
     // unprintable option value is shown.
     let escaped = |msg: &mut Vec<u8>, seq: &[u8]| {
-        msg.extend_from_slice(transstr_owned(seq, false).as_cstr().to_bytes());
+        msg.extend_from_slice(&(host().printable)(seq));
     };
 
     for &cap in Cap::ALL {
@@ -98,7 +92,7 @@ pub(crate) fn terminfo_info_msg(entry: &Entry, termname: &CStr, from_db: bool) -
 /// Is `$NVIM_TERMDEFS` set at all? Even empty: then the user is told it is
 /// not a table, and the terminfo database is still skipped.
 pub(crate) fn has_termdefs() -> bool {
-    env_exists(c"NVIM_TERMDEFS", false)
+    std::env::var_os("NVIM_TERMDEFS").is_some()
 }
 
 /// Apply the user's overrides from `$NVIM_TERMDEFS` (JSON, decoded by
@@ -111,10 +105,9 @@ pub(crate) fn apply_termdefs(entry: &mut Entry) {
     if !has_termdefs() {
         return;
     }
-    let code = b"return require('vim.tty')._get_termdefs()";
-    // A decode error is the Lua side's to report; anything but a table
+    // A decode error is the program's to report; anything but a table
     // changes nothing.
-    let Ok(answer) = nlua_exec(code, None, Default::default(), LuaRetMode::Object) else {
+    let Some(answer) = (host().termdefs)() else {
         return;
     };
     let Some(defs) = answer.as_dict() else {
@@ -157,5 +150,5 @@ pub(crate) fn apply_termdefs(entry: &mut Entry) {
     args.push(Object::array(chunks));
     args.push(Object::boolean(true));
     args.push(opts.object());
-    rpc_send_event(UI_CLIENT_CHANNEL_ID.get(), c"nvim_echo", args.array());
+    client::notify(c"nvim_echo", args.array());
 }

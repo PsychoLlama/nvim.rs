@@ -11,28 +11,28 @@
 //! only function here that talks to libuv.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `tui/{tui,input,output,events}.rs` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/tui/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 //
 // Everything here takes `&mut TUIData` and is safe on the strength of that
 // type's invariant (see `TUIData`): the handles, staging buffer and terminfo
-// entry it holds are the ones `tui_start` set up. What stays `unsafe` is the
+// entry it holds are the ones `lifecycle::start` set up. What stays `unsafe` is the
 // one `uv_write` a flush makes.
 
-use crate::log::{LOGLVL_ERR, logmsg};
-use crate::message_fmt::msg_cstr;
-use crate::os::fs::os_strerror;
-use crate::tui::state::{BUF_SIZE, TUIData};
-use ::terminfo::{Cap, Param, expand_into};
+use crate::state::{BUF_SIZE, TUIData};
 use core::ffi::{CStr, c_int};
+use eventloop::strerror;
+use logmsg::arg::msg_cstr;
+use logmsg::{LOGLVL_ERR, logmsg};
 use std::io::Write;
+use terminfo::{Cap, Param, expand_into};
 use uv::UV_RUN_DEFAULT;
 use uv::{uv_buf_t, uv_write_t};
 use uv::{uv_run, uv_write};
 
 /// How much room a parameterised capability is assumed to need. If less than
 /// this is left in the buffer, flush first rather than risk a short write.
-pub const TERMINFO_SEQ_LIMIT: usize = 128;
+pub(crate) const TERMINFO_SEQ_LIMIT: usize = 128;
 
 /// The prologue/epilogue scratch buffers. Large enough for a
 /// synchronised-output bracket plus a cursor visibility change.
@@ -56,7 +56,7 @@ fn should_invisible(tui: &TUIData) -> bool {
 /// A write that does not fit flushes first; one larger than the whole buffer
 /// is written directly rather than copied in, since staging it could never
 /// work however much room were made.
-pub fn out(tui: &mut TUIData, bytes: &[u8]) {
+pub(crate) fn out(tui: &mut TUIData, bytes: &[u8]) {
     if bytes.len() > tui.staging.room() {
         flush_part(tui);
         if bytes.len() > BUF_SIZE {
@@ -68,7 +68,7 @@ pub fn out(tui: &mut TUIData, bytes: &[u8]) {
 }
 
 /// Stage a NUL-terminated string, doing nothing when there is none.
-pub fn out_cstr(tui: &mut TUIData, s: Option<&CStr>) {
+pub(crate) fn out_cstr(tui: &mut TUIData, s: Option<&CStr>) {
     if let Some(s) = s {
         out(tui, s.to_bytes());
     }
@@ -79,7 +79,7 @@ pub fn out_cstr(tui: &mut TUIData, s: Option<&CStr>) {
 /// This replaces a `printf` variadic whose callers pass small integers;
 /// `fmt` is applied by [`core::fmt`], so the format string is checked at
 /// compile time rather than trusted at runtime.
-pub fn out_fmt(tui: &mut TUIData, args: core::fmt::Arguments<'_>) {
+pub(crate) fn out_fmt(tui: &mut TUIData, args: core::fmt::Arguments<'_>) {
     use core::fmt::Write;
 
     /// Enough for any escape sequence these callers build: the longest is a
@@ -115,7 +115,7 @@ pub fn out_fmt(tui: &mut TUIData, args: core::fmt::Arguments<'_>) {
 // -------------------------------------------------------------- capabilities
 
 /// Stage capability `what`, which takes no parameters.
-pub fn terminfo_out(tui: &mut TUIData, what: Cap) {
+pub(crate) fn terminfo_out(tui: &mut TUIData, what: Cap) {
     terminfo_print(tui, what, &[]);
 }
 
@@ -123,7 +123,7 @@ pub fn terminfo_out(tui: &mut TUIData, what: Cap) {
 ///
 /// Flushing as often as it takes, so a run longer than the staging buffer is
 /// written in whole buffers rather than refused.
-pub fn out_repeat(tui: &mut TUIData, byte: u8, count: usize) {
+pub(crate) fn out_repeat(tui: &mut TUIData, byte: u8, count: usize) {
     let mut left = count;
     loop {
         left -= tui.staging.fill(byte, left);
@@ -140,7 +140,7 @@ pub fn out_repeat(tui: &mut TUIData, byte: u8, count: usize) {
 /// is zero, which is what a capability that ignores a parameter expects to
 /// find.
 ///
-pub fn terminfo_print_nums(tui: &mut TUIData, what: Cap, nums: &[c_int]) {
+pub(crate) fn terminfo_print_nums(tui: &mut TUIData, what: Cap, nums: &[c_int]) {
     let mut params = [Param::Num(0); 9];
     for (slot, &n) in params.iter_mut().zip(nums) {
         *slot = Param::from(n);
@@ -152,8 +152,8 @@ pub fn terminfo_print_nums(tui: &mut TUIData, what: Cap, nums: &[c_int]) {
 ///
 /// The parameter is read during the expansion and not kept, which is why a
 /// borrow is enough.
-pub fn terminfo_print_str(tui: &mut TUIData, what: Cap, s: &CStr) {
-    terminfo_print(tui, what, &[Param::Str(s.to_bytes())]);
+pub(crate) fn terminfo_print_str(tui: &mut TUIData, what: Cap, s: &[u8]) {
+    terminfo_print(tui, what, &[Param::Str(s)]);
 }
 
 /// Expand capability `what` against `params` and stage the result.
@@ -181,7 +181,7 @@ fn terminfo_print(tui: &mut TUIData, what: Cap, params: &[Param<'_>]) {
 }
 
 /// Expand capability `what` into the staging buffer's spare room, answering
-/// how much it wrote; [`Staging::commit`](crate::tui::state::Staging::commit)
+/// how much it wrote; [`Staging::commit`](crate::state::Staging::commit)
 /// stages it.
 fn expand_staged(tui: &mut TUIData, what: Cap, params: &[Param<'_>]) -> usize {
     let TUIData { ti, staging, .. } = tui;
@@ -276,7 +276,7 @@ fn flush_part(tui: &mut TUIData) {
 /// with an empty buffer is still how a visibility change reaches the
 /// terminal.
 ///
-pub fn flush(tui: &mut TUIData) {
+pub(crate) fn flush(tui: &mut TUIData) {
     write_out(tui, None, Finish::Final);
 }
 
@@ -340,7 +340,7 @@ fn write_out(tui: &mut TUIData, oversized: Option<&[u8]>, finish: Finish) {
             .map_or(0, |last| last + 1);
         if nbufs > 0 {
             // SAFETY: the output handle is this TUI's own, open since
-            // `tui_start`; the three buffers are this frame's scratch, the
+            // `lifecycle::start`; the three buffers are this frame's scratch, the
             // staging buffer and the caller's slice, all of which outlive the
             // write, which the loop below runs to completion. The request is
             // zeroed rather than filled field by field: `uv_write` fills it in,
@@ -360,7 +360,7 @@ fn write_out(tui: &mut TUIData, oversized: Option<&[u8]>, finish: Finish) {
                         c"flush_buf",
                         0,
                         "uv_write failed: {}",
-                        msg_cstr(os_strerror(ret))
+                        msg_cstr(strerror(ret))
                     );
                 }
                 // The write loop is private to the TUI and runs to completion

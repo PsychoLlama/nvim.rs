@@ -7,22 +7,22 @@
 
 #![forbid(unsafe_code)]
 
-use crate::narrow::as_index;
-use crate::types::{ScreenAttr, ScreenChar};
+use crate::num::as_index;
+use cells::Glyph;
 use core::ffi::c_int;
 
 /// One terminal cell: a grapheme handle and the highlight attributes it was
 /// last drawn with.
 #[derive(Copy, Clone, Default, PartialEq, Eq, Debug)]
-pub struct UCell {
-    pub data: ScreenChar,
-    pub attr: ScreenAttr,
+pub(crate) struct UCell {
+    pub(crate) data: Glyph,
+    pub(crate) attr: c_int,
 }
 
 /// A [`UGrid`]'s cells, row-major. Carries its own width so a row slice stays
 /// correct no matter what the grid's public dimensions say.
 #[derive(Debug)]
-pub struct UGridCells {
+pub(crate) struct UGridCells {
     pub(crate) width: usize,
     pub(crate) cells: Vec<UCell>,
 }
@@ -35,18 +35,18 @@ pub struct UGridCells {
 /// `Option<Box<_>>` spells `None` as a null pointer — so there is nothing to
 /// initialise before the first resize.
 #[derive(Debug, Default)]
-pub struct UGrid {
-    pub row: ::core::ffi::c_int,
-    pub col: ::core::ffi::c_int,
-    pub width: ::core::ffi::c_int,
-    pub height: ::core::ffi::c_int,
-    pub cells: Option<Box<UGridCells>>,
+pub(crate) struct UGrid {
+    pub(crate) row: c_int,
+    pub(crate) col: c_int,
+    pub(crate) width: c_int,
+    pub(crate) height: c_int,
+    pub(crate) cells: Option<Box<UGridCells>>,
 }
 
 /// A cleared cell: an ASCII space carrying `attr`.
-fn blank(attr: ScreenAttr) -> UCell {
+fn blank(attr: c_int) -> UCell {
     UCell {
-        data: ScreenChar::ascii(b' '),
+        data: Glyph::ascii(b' '),
         attr,
     }
 }
@@ -68,7 +68,7 @@ impl UGrid {
     ///
     /// Cells start zeroed rather than blank — a zero grapheme handle is the
     /// "nothing drawn here yet" marker the printing path tests for.
-    pub fn resize(&mut self, width: c_int, height: c_int) {
+    pub(crate) fn resize(&mut self, width: c_int, height: c_int) {
         self.cells = Some(Box::new(UGridCells {
             width: as_index(width),
             cells: vec![UCell::default(); as_index(width) * as_index(height)],
@@ -78,24 +78,17 @@ impl UGrid {
     }
 
     /// Blank the whole grid with the default attributes.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.clear_region(0, self.height - 1, 0, self.width - 1, 0);
     }
 
     /// Blank `[col, endcol)` of one row.
-    pub fn clear_chunk(&mut self, row: c_int, col: c_int, endcol: c_int, attr: ScreenAttr) {
+    pub(crate) fn clear_chunk(&mut self, row: c_int, col: c_int, endcol: c_int, attr: c_int) {
         self.clear_region(row, row, col, endcol - 1, attr);
     }
 
     /// Blank the inclusive rectangle `[top, bot] x [left, right]`.
-    fn clear_region(
-        &mut self,
-        top: c_int,
-        bot: c_int,
-        left: c_int,
-        right: c_int,
-        attr: ScreenAttr,
-    ) {
+    fn clear_region(&mut self, top: c_int, bot: c_int, left: c_int, right: c_int, attr: c_int) {
         let cells = self.cells();
         for row in top..=bot {
             cells.row_mut(row)[as_index(left)..=as_index(right)].fill(blank(attr));
@@ -103,7 +96,7 @@ impl UGrid {
     }
 
     /// Record where the TUI has left the terminal's cursor.
-    pub fn goto(&mut self, row: c_int, col: c_int) {
+    pub(crate) fn goto(&mut self, row: c_int, col: c_int) {
         self.row = row;
         self.col = col;
     }
@@ -114,7 +107,14 @@ impl UGrid {
     ///
     /// Rows scrolled out of the region keep their old contents; the caller
     /// repaints them.
-    pub fn scroll(&mut self, top: c_int, bot: c_int, left: c_int, right: c_int, count: c_int) {
+    pub(crate) fn scroll(
+        &mut self,
+        top: c_int,
+        bot: c_int,
+        left: c_int,
+        right: c_int,
+        count: c_int,
+    ) {
         debug_assert!(right >= left && left >= 0);
         // Walk in the direction that copies a row only after its old contents
         // are no longer needed.
@@ -136,7 +136,7 @@ impl UGrid {
     }
 
     /// One row of cells. Panics if the grid has not been sized yet.
-    pub fn row(&self, row: c_int) -> &[UCell] {
+    pub(crate) fn row(&self, row: c_int) -> &[UCell] {
         self.cells
             .as_deref()
             .expect("grid used before its first resize")
@@ -145,12 +145,12 @@ impl UGrid {
 
     /// One cell, copied out. Cells are two words; callers that want to keep
     /// looking at the grid while they print take a copy rather than a borrow.
-    pub fn cell(&self, row: c_int, col: c_int) -> UCell {
+    pub(crate) fn cell(&self, row: c_int, col: c_int) -> UCell {
         self.row(row)[as_index(col)]
     }
 
     /// Overwrite one cell.
-    pub fn set_cell(&mut self, row: c_int, col: c_int, cell: UCell) {
+    pub(crate) fn set_cell(&mut self, row: c_int, col: c_int, cell: UCell) {
         self.cells().row_mut(row)[as_index(col)] = cell;
     }
 
@@ -174,8 +174,8 @@ mod tests {
                     row,
                     col,
                     UCell {
-                        data: ScreenChar::from_bits((row * width + col).cast_unsigned()),
-                        attr: row as ScreenAttr,
+                        data: Glyph::from_bits((row * width + col).cast_unsigned()),
+                        attr: row,
                     },
                 );
             }

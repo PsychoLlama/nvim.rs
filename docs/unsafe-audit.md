@@ -12,8 +12,8 @@ code, where the programmer promises what the compiler cannot verify. In this
 tree that code is confined to **65 files**, holding **1,367 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,212 of the editor's 1,277 source files (`crates/nvim/src`, the libuv
-declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, and the
+other 1,217 of the editor's 1,282 source files (`crates/nvim/src`, the libuv
+declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 11 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 10 are module roots that cannot carry the attribute
@@ -82,25 +82,25 @@ in the sections below are the same measurement, by hand.
 
 ## The rows
 
-| row                                | class    | files | statements | `unsafe fn`s | what it holds                               |
-| ---------------------------------- | -------- | ----: | ---------: | -----------: | ------------------------------------------- |
-| `crates/luajit/src/ffi.rs`         | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations     |
-| `lua/executor/{luv,state}.rs`      | foreign  |     2 |         33 |            8 | luv's hooks, state making                   |
-| `crates/luajit/src/stack/`         | foreign  |     5 |        111 |            7 | the typed Lua stack                         |
-| `crates/treesitter/src/`           | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
-| `crates/uv/src/ffi.rs`             | foreign  |     1 |         97 |            0 | libuv's declarations                        |
-| `crates/eventloop/src/`            | foreign  |     3 |         61 |           13 | libuv: the loop, timers, signal watchers    |
-| `crates/streams/src/`              | foreign  |     7 |        275 |           53 | libuv: streams, sockets, children, the PTY  |
-| `event/`                           | foreign  |     2 |         40 |            1 | libuv: a channel's transport                |
-| `tui/{tui,input,output,events}.rs` | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
-| `os/`                              | OS       |    13 |        179 |           12 | system calls                                |
-| `allocator.rs`                     | memory   |     1 |         16 |            4 | the global allocator                        |
-| `memory/`                          | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                  |
-| `crates/globalcell/src/lib.rs`     | memory   |     1 |         13 |            1 | the cell under every global                 |
-| `crates/slot/src/`                 | memory   |     2 |         42 |           10 | type-stable slots and their checked handles |
-| `winlayer.rs`, `winlayer/`         | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles   |
-| `eval/typval/{handle,store}.rs`    | memory   |     2 |         36 |            5 | Vimscript value handles                     |
-| `harness.rs`                       | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve        |
+| row                             | class    | files | statements | `unsafe fn`s | what it holds                               |
+| ------------------------------- | -------- | ----: | ---------: | -----------: | ------------------------------------------- |
+| `crates/luajit/src/ffi.rs`      | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations     |
+| `lua/executor/{luv,state}.rs`   | foreign  |     2 |         33 |            8 | luv's hooks, state making                   |
+| `crates/luajit/src/stack/`      | foreign  |     5 |        111 |            7 | the typed Lua stack                         |
+| `crates/treesitter/src/`        | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
+| `crates/uv/src/ffi.rs`          | foreign  |     1 |         97 |            0 | libuv's declarations                        |
+| `crates/eventloop/src/`         | foreign  |     3 |         61 |           13 | libuv: the loop, timers, signal watchers    |
+| `crates/streams/src/`           | foreign  |     7 |        275 |           53 | libuv: streams, sockets, children, the PTY  |
+| `event/`                        | foreign  |     2 |         40 |            1 | libuv: a channel's transport                |
+| `crates/tui/src/`               | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
+| `os/`                           | OS       |    13 |        179 |           12 | system calls                                |
+| `allocator.rs`                  | memory   |     1 |         16 |            4 | the global allocator                        |
+| `memory/`                       | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                  |
+| `crates/globalcell/src/lib.rs`  | memory   |     1 |         13 |            1 | the cell under every global                 |
+| `crates/slot/src/`              | memory   |     2 |         42 |           10 | type-stable slots and their checked handles |
+| `winlayer.rs`, `winlayer/`      | memory   |     7 |         73 |            9 | window, buffer, grid and terminal handles   |
+| `eval/typval/{handle,store}.rs` | memory   |     2 |         36 |            5 | Vimscript value handles                     |
+| `harness.rs`                    | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve        |
 
 Paths are relative to `crates/nvim/src/`. "files" counts the files that
 carry `#![allow(unsafe_code)]`; `winlayer/`'s two field-getter files hold no
@@ -216,10 +216,10 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   an address wherever libuv allows it.
 - **Retires:** with a typed child owner (below), and with libuv.
 
-### `tui/{tui,input,output,events}.rs` — the terminal's libuv handles
+### `crates/tui/src/` — the terminal's libuv handles
 
 - **What:** the output tty/pipe handle on a private write loop, the startup
-  timer, the window-size signal and the suspend `kill` (`tui.rs` 18); stdin's
+  timer, the window-size signal and the suspend `kill` (`lifecycle.rs` 18); stdin's
   read stream's opening, the escape and query timers and `tcgetattr` (`input.rs` 14);
   the UI events that reach libuv (`events.rs` 10); the flush's one
   `uv_write` (`output.rs` 4).
@@ -477,7 +477,7 @@ each is its section in [safe-surface.md](safe-surface.md).
 | S11     | container header words            | type                               | `Counted<T, H>` (`handle.rs`)                                                                     |
 | S12     | dictionary item store slots       | type                               | `DictTab` (`store.rs`)                                                                            |
 | S13     | line cache slices                 | always-on check                    | `LineText` + `MemFile::lend_text` (`winlayer/deref.rs`, `nvim-memfile`); `MemPin` for `HeldLines` |
-| S14     | TUI libuv handles under `&mut`    | type                               | `tui::tui::Handles`                                                                               |
+| S14     | TUI libuv handles under `&mut`    | type                               | `lifecycle::Handles`                                                                              |
 | S15     | emergency abandons                | type                               | `global_cell::Emergency`                                                                          |
 | keepers | emulator offset keepers           | deleted with the C interface       | —                                                                                                 |
 

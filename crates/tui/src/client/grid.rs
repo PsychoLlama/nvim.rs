@@ -10,17 +10,17 @@
 
 #![forbid(unsafe_code)]
 
-use super::{bad_event, invalid_event, out_of_range, take_arg, tui_state};
-use crate::drawscreen::{MAX_COLUMNS, MAX_ROWS};
-use crate::grid::defs::GridLineEvent;
-use crate::msgpack_rpc::unpacker::Unpacker;
-use crate::narrow::number_as_int;
-use crate::tui::paint::{
+use super::events::{bad_event, invalid_event, out_of_range, take_arg};
+use crate::lifecycle::with_tui;
+use crate::num::low_int;
+use crate::paint::{
     tui_grid_clear, tui_grid_cursor_goto, tui_grid_resize, tui_grid_scroll, tui_raw_line,
 };
-use crate::tui::state::TUIData;
-use crate::types::{Array, Integer, OBJECT_TYPE_INTEGER};
-use crate::ui::state::LINE_FLAG_WRAP;
+use crate::redraw::{self, Line};
+use crate::state::TUIData;
+use apivalue::OBJECT_TYPE_INTEGER;
+use apivalue::{Array, Integer, Object};
+use cells::{MAX_COLUMNS, MAX_ROWS};
 use core::ffi::c_int;
 
 /// The narrowest grid the client accepts: a wrapped row's last cell may be
@@ -28,8 +28,8 @@ use core::ffi::c_int;
 /// cell before it.
 const MIN_GRID_WIDTH: Integer = 2;
 
-/// The extent of the TUI's shadow grid, as the
-/// `Integer`s the events carry, so every check is plain arithmetic.
+/// The extent of the TUI's shadow grid, as the `Integer`s the events
+/// carry, so every check is plain arithmetic.
 #[derive(Debug)]
 struct GridBounds {
     /// Zero, both, until the first `grid_resize`.
@@ -54,7 +54,7 @@ impl GridBounds {
         let row = row.clamp(0, (self.height - 1).max(0));
         let col = col.clamp(0, (self.width - 1).max(0));
         // Both are within a grid of at most `MAX_ROWS` x `MAX_COLUMNS`.
-        (number_as_int(row), number_as_int(col))
+        (low_int(row), low_int(col))
     }
 
     /// Does scrolling `rows` rows of `[top, bot) x [left, right)` stay
@@ -93,28 +93,29 @@ impl GridBounds {
     }
 }
 
+/// An argument [`take_arg`] has checked is an integer.
+fn integer(value: &Object) -> Integer {
+    value.as_integer().expect("`take_arg` checked the tag")
+}
+
 /// Resizes a grid, and the buffers a `grid_line` is decoded into. A size
 /// past the largest screen a server keeps, or too narrow for the TUI to
 /// paint, is refused.
-pub(crate) fn ui_client_event_grid_resize(mut args: Array) {
+pub(crate) fn grid_resize(mut args: Array) {
     let (Some(grid), Some(width), Some(height)) = (
-        take_arg(&mut args, 0, tag!(Integer)),
-        take_arg(&mut args, 1, tag!(Integer)),
-        take_arg(&mut args, 2, tag!(Integer)),
+        take_arg(&mut args, 0, Some(OBJECT_TYPE_INTEGER)),
+        take_arg(&mut args, 1, Some(OBJECT_TYPE_INTEGER)),
+        take_arg(&mut args, 2, Some(OBJECT_TYPE_INTEGER)),
     ) else {
-        return invalid_event(c"grid_resize", c"ui_client_event_grid_resize", "wrong type");
+        return invalid_event(c"grid_resize", c"grid_resize", "wrong type");
     };
-    let (grid, width, height) = (
-        payload!(Integer, grid),
-        payload!(Integer, width),
-        payload!(Integer, height),
-    );
+    let (grid, width, height) = (integer(&grid), integer(&width), integer(&height));
     let fits = (MIN_GRID_WIDTH..=Integer::from(MAX_COLUMNS)).contains(&width)
         && (1..=Integer::from(MAX_ROWS)).contains(&height);
     if !fits {
-        return out_of_range(c"grid_resize", c"ui_client_event_grid_resize");
+        return out_of_range(c"grid_resize", c"grid_resize");
     }
-    tui_state(|t| {
+    with_tui(|t| {
         tui_grid_resize(t, grid, width, height);
         // A cursor the server placed before the resize may now be outside;
         // the next flush moves to it.
@@ -124,16 +125,16 @@ pub(crate) fn ui_client_event_grid_resize(mut args: Array) {
 
     // The decoder writes cells straight into these rather than
     // building an array, so they have to hold the widest grid.
-    Unpacker::widen_grid_line_buf(usize::try_from(width).unwrap_or(0));
+    redraw::widen(usize::try_from(width).unwrap_or(0));
 }
 
 /// Blanks the grid; there must be one.
-pub(crate) fn ui_client_event_grid_clear(mut args: Array) {
-    let Some(grid) = take_arg(&mut args, 0, tag!(Integer)) else {
-        return bad_event(c"grid_clear", c"ui_client_event_grid_clear");
+pub(crate) fn grid_clear(mut args: Array) {
+    let Some(grid) = take_arg(&mut args, 0, Some(OBJECT_TYPE_INTEGER)) else {
+        return bad_event(c"grid_clear", c"grid_clear");
     };
-    let grid = payload!(Integer, grid);
-    let cleared = tui_state(|t| {
+    let grid = integer(&grid);
+    let cleared = with_tui(|t| {
         let sized = t.grid.cells.is_some();
         if sized {
             tui_grid_clear(t, grid);
@@ -141,25 +142,21 @@ pub(crate) fn ui_client_event_grid_clear(mut args: Array) {
         sized
     });
     if !cleared {
-        bad_event(c"grid_clear", c"ui_client_event_grid_clear");
+        bad_event(c"grid_clear", c"grid_clear");
     }
 }
 
 /// Where the cursor goes at the next flush, clamped into the grid.
-pub(crate) fn ui_client_event_grid_cursor_goto(mut args: Array) {
+pub(crate) fn grid_cursor_goto(mut args: Array) {
     let (Some(grid), Some(row), Some(col)) = (
-        take_arg(&mut args, 0, tag!(Integer)),
-        take_arg(&mut args, 1, tag!(Integer)),
-        take_arg(&mut args, 2, tag!(Integer)),
+        take_arg(&mut args, 0, Some(OBJECT_TYPE_INTEGER)),
+        take_arg(&mut args, 1, Some(OBJECT_TYPE_INTEGER)),
+        take_arg(&mut args, 2, Some(OBJECT_TYPE_INTEGER)),
     ) else {
-        return bad_event(c"grid_cursor_goto", c"ui_client_event_grid_cursor_goto");
+        return bad_event(c"grid_cursor_goto", c"grid_cursor_goto");
     };
-    let (grid, row, col) = (
-        payload!(Integer, grid),
-        payload!(Integer, row),
-        payload!(Integer, col),
-    );
-    tui_state(|t| {
+    let (grid, row, col) = (integer(&grid), integer(&row), integer(&col));
+    with_tui(|t| {
         let (row, col) = GridBounds::of(t).clamp_cursor(row, col);
         tui_grid_cursor_goto(t, grid, row.into(), col.into());
     });
@@ -167,16 +164,16 @@ pub(crate) fn ui_client_event_grid_cursor_goto(mut args: Array) {
 
 /// Scrolls a region of the grid; a region or distance outside it is
 /// refused.
-pub(crate) fn ui_client_event_grid_scroll(mut args: Array) {
+pub(crate) fn grid_scroll(mut args: Array) {
     let mut numbers = [0; 7];
     for (index, number) in numbers.iter_mut().enumerate() {
-        let Some(arg) = take_arg(&mut args, index, tag!(Integer)) else {
-            return bad_event(c"grid_scroll", c"ui_client_event_grid_scroll");
+        let Some(arg) = take_arg(&mut args, index, Some(OBJECT_TYPE_INTEGER)) else {
+            return bad_event(c"grid_scroll", c"grid_scroll");
         };
-        *number = payload!(Integer, arg);
+        *number = integer(&arg);
     }
     let [grid, top, bot, left, right, rows, cols] = numbers;
-    let scrolled = tui_state(|t| {
+    let scrolled = with_tui(|t| {
         let fits = GridBounds::of(t).holds_scroll(top, bot, left, right, rows);
         if fits {
             tui_grid_scroll(t, grid, top, bot, left, right, rows, cols);
@@ -184,61 +181,50 @@ pub(crate) fn ui_client_event_grid_scroll(mut args: Array) {
         fits
     });
     if !scrolled {
-        out_of_range(c"grid_scroll", c"ui_client_event_grid_scroll");
+        out_of_range(c"grid_scroll", c"grid_scroll");
     }
-}
-
-/// Never called: the decoder recognises `grid_line` by this function's
-/// address and decodes the cells itself, ending at
-/// [`ui_client_event_raw_line`].
-pub(crate) fn ui_client_event_grid_line(_args: Array) {
-    unreachable!("grid_line is decoded by the unpacker, not dispatched");
 }
 
 /// Paints the cells the decoder wrote into the shared buffers. A row, a
 /// column run or an attribute id outside what the TUI holds is a bad event.
-pub(crate) fn ui_client_event_raw_line(g: &GridLineEvent) {
+pub(crate) fn raw_line(g: &Line) {
     let [grid, row, startcol] = g.args.map(Integer::from);
     // In `Integer`: the decoder's numbers are a server's, and a start
     // column near `INT_MAX` plus the run would overflow an `int`.
     let endcol = startcol + Integer::from(g.coloff);
     let clearcol = endcol + Integer::from(g.clear_width);
-    let flags = if g.wrap { LINE_FLAG_WRAP } else { 0 };
     let attr = Integer::from(g.cur_attr);
-    let painted = Unpacker::with_grid_line_cells(|chars, attrs, width| {
+    let painted = redraw::with_cells(|chars, attrs| {
         // The decoder only counts a cell it wrote, which bounds the run the
         // TUI reads; an event that claims more is not drawn.
-        let Some(cells) = usize::try_from(g.coloff).ok().filter(|&n| n <= width) else {
+        let Some(cells) = usize::try_from(g.coloff).ok().filter(|&n| n <= chars.len()) else {
             return false;
         };
         let (chars, attrs) = (&chars[..cells], &attrs[..cells]);
-        tui_state(|t| {
+        with_tui(|t| {
             if !GridBounds::of(t).holds_line(row, startcol, cells, clearcol) {
                 return false;
             }
             tui_raw_line(
-                t, grid, row, startcol, endcol, clearcol, attr, flags, chars, attrs,
+                t, grid, row, startcol, endcol, clearcol, attr, g.wrap, chars, attrs,
             );
             true
         })
     });
     if !painted {
-        out_of_range(c"grid_line", c"ui_client_event_raw_line");
+        out_of_range(c"grid_line", c"raw_line");
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::global_cell::editor_state_lock;
-    use crate::types::Object;
 
     /// A grid size past the largest screen a server keeps, or too narrow
     /// for the TUI to paint, is refused before it reaches the TUI (none is
-    /// started here, so one that got through would panic in `tui_state`).
+    /// started here, so one that got through would panic in `with_tui`).
     #[test]
     fn a_grid_size_out_of_range_is_a_bad_event() {
-        let _held = editor_state_lock();
         let (cols, rows) = (Integer::from(MAX_COLUMNS), Integer::from(MAX_ROWS));
         let sizes = [
             (-1, 10),
@@ -252,7 +238,7 @@ mod tests {
             (80, Integer::MIN),
         ];
         for (width, height) in sizes {
-            ui_client_event_grid_resize(Array::from(vec![
+            grid_resize(Array::from(vec![
                 Object::Integer(1),
                 Object::Integer(width),
                 Object::Integer(height),

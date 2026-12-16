@@ -178,7 +178,7 @@ for a closure; `get`/`set`/`get_field`/`set_field`/`replace_field` and the
 
 - **Broke:** a `with_mut` re-entered from inside a `with`/`with_mut` on the
   same cell → two `&mut` in release. Real shapes: an autocommand, Lua or
-  Vimscript run inside the closure (`tui::with_tui`, the options record); a
+  Vimscript run inside the closure (`lifecycle::with_tui`, the options record); a
   `get`/`set` of the cell inside its own `with_mut`; a `with_field` loan's
   field written from inside it; `LOADED_LANGS.with` around `os_breakcheck()`.
 - **Closed:** every build tracks every loan in the word beside the value
@@ -990,7 +990,7 @@ caller).
 
 ### ~~S14 — the TUI's libuv handles under `&mut TUIData`~~ (closed: type holds it)
 
-Found by the swap audit. `TUIData` (`tui/state.rs`) held handles libuv
+Found by the swap audit. `TUIData` (`crates/tui/src/state.rs`) held handles libuv
 keeps by address — `write_loop`, `output_handle`, `winch_handle`,
 `startup_delay_timer`, and the input's `timer_handle`, `bg_query_timer` and
 `read_stream` — as `pub` fields, and every painting module takes
@@ -1000,7 +1000,7 @@ keeps by address — `write_loop`, `output_handle`, `winch_handle`,
   `mem::swap(&mut t.input.timer_handle, &mut t.input.bg_query_timer)` in
   any function handed `&mut TUIData` rewrote memory libuv's loop links
   through. A `forbid(unsafe_code)` probe compiled.
-- **Closed:** the handles left the lent region for `tui::tui::Handles`,
+- **Closed:** the handles left the lent region for `lifecycle::Handles`,
   which `TUIData` holds as `Pin<Box<Handles>>`: private fields (each an
   `UnsafeCell`, as libuv writes them while the state is borrowed),
   `!Unpin`, built only by `TUIData::new`, no `Default`/`Clone` — so safe
@@ -1067,7 +1067,7 @@ into a type. Every row is closed: the table is in
 
 ## Sound
 
-Every other export, by row: the `os/` and `tui/` system-call fronts (owned
+Every other export, by row: the `os/` and TUI system-call fronts (owned
 or borrowed slices in, owned values out; `os_strerror`/`os_err_name` answer
 libuv's static or leaked strings); `memory/`'s owned strings (`XString`,
 `ThinCString`: `as_cstr` scans for the NUL, `filled` hands a raw pointer

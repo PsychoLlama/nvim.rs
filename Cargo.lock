@@ -40,6 +40,7 @@ dependencies = [
  "nvim-terminfo",
  "nvim-termkey",
  "nvim-treesitter",
+ "nvim-tui",
  "nvim-unicode",
  "nvim-uv",
  "nvim-vimlexpr",
@@ -231,6 +232,25 @@ version = "0.0.0"
 dependencies = [
  "nvim-globalcell",
  "nvim-luajit",
+ "nvim-uv",
+]
+
+[[package]]
+name = "nvim-tui"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "nvim-apivalue",
+ "nvim-cells",
+ "nvim-denseset",
+ "nvim-eventloop",
+ "nvim-globalcell",
+ "nvim-logmsg",
+ "nvim-msgpack",
+ "nvim-streams",
+ "nvim-terminfo",
+ "nvim-termkey",
+ "nvim-unicode",
  "nvim-uv",
 ]
 

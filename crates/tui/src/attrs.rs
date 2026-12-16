@@ -13,21 +13,16 @@
 
 #![forbid(unsafe_code)]
 
-use crate::global_cell::GlobalCell;
-use crate::highlight::HlAttrFlags;
-use crate::highlight::HlAttrs;
-use crate::narrow::as_index;
-use crate::narrow::number_as_int;
-use crate::narrow::number_as_u16;
-use crate::os::libc::int32_t;
-use crate::tui::output::{out, out_cstr, out_fmt, terminfo_out, terminfo_print_nums};
-use crate::tui::paint::invalidate;
-use crate::tui::state::TUIData;
-use crate::tui::tui::DEFAULT_ATTRS;
-use crate::types::{Array, Integer};
-use ::terminfo::Cap;
+use crate::num::{as_index, low_int, low_short};
+use crate::output::{out, out_cstr, out_fmt, terminfo_out, terminfo_print_nums};
+use crate::paint::invalidate;
+use crate::state::TUIData;
+use apivalue::{Array, Integer};
+use cells::{HlAttrFlags, HlAttrs};
 use core::ffi::{CStr, c_int};
 use denseset::DenseSet;
+use globalcell::GlobalCell;
+use terminfo::Cap;
 
 /// The underline style parameter each `UNDER*` bit asks the terminal for,
 /// in the order the sequences are emitted.
@@ -51,7 +46,7 @@ const OSC8_TERMINATOR: &[u8] = b"\x1b\\";
 static URLS: GlobalCell<DenseSet<Vec<u8>>> = GlobalCell::new(DenseSet::new());
 
 /// Intern `url` and return the index highlights name it by, or -1 for none.
-pub fn tui_add_url(_tui: &mut TUIData, url: Option<&CStr>) -> int32_t {
+pub(crate) fn tui_add_url(_tui: &mut TUIData, url: Option<&CStr>) -> i32 {
     let Some(url) = url else {
         return -1;
     };
@@ -65,7 +60,7 @@ pub fn tui_add_url(_tui: &mut TUIData, url: Option<&CStr>) -> int32_t {
 /// structures; the TUI keeps a single merged entry and picks a half at paint
 /// time depending on `'termguicolors'`.
 ///
-pub fn tui_hl_attr_define(
+pub(crate) fn tui_hl_attr_define(
     tui: &mut TUIData,
     id: Integer,
     mut attrs: HlAttrs,
@@ -88,7 +83,7 @@ pub fn tui_hl_attr_define(
 /// for.
 pub(crate) fn reserve_attr(tui: &mut TUIData, id: usize) {
     if tui.attrs.len() <= id {
-        tui.attrs.resize(id + 1, DEFAULT_ATTRS);
+        tui.attrs.resize(id + 1, HlAttrs::NONE);
     }
 }
 
@@ -98,7 +93,7 @@ pub(crate) fn attr(tui: &TUIData, id: c_int) -> &HlAttrs {
     usize::try_from(id)
         .ok()
         .and_then(|id| tui.attrs.get(id))
-        .unwrap_or(&DEFAULT_ATTRS)
+        .unwrap_or(&HlAttrs::NONE)
 }
 
 /// Would painting under `id1` look any different from painting under `id2`?
@@ -341,7 +336,7 @@ fn set_color(tui: &mut TUIData, role: ColorRole, attrs: &HlAttrs, attr: HlAttrFl
 
 /// Open, close or leave alone the OSC 8 hyperlink the cells are being
 /// painted inside.
-fn set_url(tui: &mut TUIData, url: int32_t) {
+fn set_url(tui: &mut TUIData, url: i32) {
     if tui.url == url {
         return;
     }
@@ -370,7 +365,7 @@ fn set_url(tui: &mut TUIData, url: int32_t) {
 /// Every cell on screen may have been painted against the old defaults, so
 /// the whole grid is repainted.
 ///
-pub fn tui_default_colors_set(
+pub(crate) fn tui_default_colors_set(
     tui: &mut TUIData,
     rgb_fg: Integer,
     rgb_bg: Integer,
@@ -378,11 +373,11 @@ pub fn tui_default_colors_set(
     cterm_fg: Integer,
     cterm_bg: Integer,
 ) {
-    tui.clear_attrs.rgb_fg_color = number_as_int(rgb_fg);
-    tui.clear_attrs.rgb_bg_color = number_as_int(rgb_bg);
-    tui.clear_attrs.rgb_sp_color = number_as_int(rgb_sp);
-    tui.clear_attrs.cterm_fg_color = number_as_u16(cterm_fg).cast_signed();
-    tui.clear_attrs.cterm_bg_color = number_as_u16(cterm_bg).cast_signed();
+    tui.clear_attrs.rgb_fg_color = low_int(rgb_fg);
+    tui.clear_attrs.rgb_bg_color = low_int(rgb_bg);
+    tui.clear_attrs.rgb_sp_color = low_int(rgb_sp);
+    tui.clear_attrs.cterm_fg_color = low_short(cterm_fg);
+    tui.clear_attrs.cterm_bg_color = low_short(cterm_bg);
     tui.print_attr_id = -1;
     // Until this arrives, nothing can be said about what the terminal would
     // paint an erased cell with, so clearing does not go through attributes.

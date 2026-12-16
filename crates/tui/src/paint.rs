@@ -1,7 +1,7 @@
 //! Getting the editor's screen onto the terminal.
 //!
 //! The editor describes what the screen should look like; the TUI keeps a
-//! shadow copy of what it believes is already there ([`crate::tui::ugrid::UGrid`])
+//! shadow copy of what it believes is already there ([`crate::ugrid::UGrid`])
 //! and writes
 //! only the difference. Two costs shape everything here: bytes on the wire,
 //! and the terminal's own work. So the cursor is moved with whatever
@@ -15,33 +15,27 @@
 
 #![forbid(unsafe_code)]
 
-use crate::grid::{SCHAR_BUF_SIZE, SCharBuf, schar_cache_clear_if_full, schar_text};
-use crate::log::{LOGLVL_WRN, logmsg};
-use crate::mbyte::{ambiguous_width_at, char_at, utf_char2cells};
-use crate::narrow::as_index;
-use crate::narrow::count_as_int;
-use crate::narrow::number_as_int;
-use crate::tui::attrs::{attrs_differ, update_attrs};
-use crate::tui::events::tui_busy_stop;
-use crate::tui::negotiate::{LEFT_AND_RIGHT_MARGINS, tui_set_term_mode};
-use crate::tui::output::{
-    flush, out, out_cstr, out_fmt, out_repeat, terminfo_out, terminfo_print_nums,
-};
-use crate::tui::state::{Rect, TUIData};
-use crate::tui::ugrid::UCell;
-use crate::types::{ApiString, Integer, ScreenAttr, ScreenChar};
-use crate::ui::state::LineFlags;
-use ::terminfo::Cap;
+use crate::attrs::{attrs_differ, update_attrs};
+use crate::events::tui_busy_stop;
+use crate::glyphs::{self, Text};
+use crate::negotiate::{LEFT_AND_RIGHT_MARGINS, tui_set_term_mode};
+use crate::num::{as_index, low_int};
+use crate::output::{flush, out, out_cstr, out_fmt, out_repeat, terminfo_out, terminfo_print_nums};
+use crate::state::{Rect, TUIData};
+use crate::ugrid::UCell;
+use apivalue::{ApiString, Integer};
+use cells::Glyph;
+use cells::{DefaultRules, WidthRules, width_may_vary_in};
 use core::ffi::c_int;
+use logmsg::{LOGLVL_WRN, logmsg};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
+use terminfo::Cap;
+use unicode::char_at;
 
-/// The `ScreenChar` value of a cell nothing has been drawn into, and of the
+/// The glyph of a cell nothing has been drawn into, and of the
 /// second half of a double-width character.
-const NOTHING: ScreenChar = ScreenChar::EMPTY;
-
-/// The line flag saying this row is the continuation of the one above.
-const WRAPPED: c_int = 1;
+const NOTHING: Glyph = Glyph::EMPTY;
 
 /// How many `cursor_left`/`cursor_up` sequences are worth emitting before a
 /// parameterised move is shorter. Left and up are cheaper to repeat than
@@ -79,10 +73,9 @@ pub(crate) fn final_column_wrap(tui: &mut TUIData) {
 fn cheap_to_print(tui: &TUIData, row: c_int, col: c_int, next: c_int) -> bool {
     for i in 0..next {
         let cell = tui.grid.cell(row, col + i);
-        if attrs_differ(tui, cell.attr as c_int, tui.print_attr_id, tui.rgb) && tui.default_attr {
+        if attrs_differ(tui, cell.attr, tui.print_attr_id, tui.rgb) && tui.default_attr {
             return false;
         }
-        // SAFETY: a grapheme handle is always readable.
         if cell.data.as_ascii().is_none_or(|c| c == 0) {
             return false;
         }
@@ -212,11 +205,11 @@ fn emit(tui: &mut TUIData, what: Cap, params: &[c_int]) {
 // ------------------------------------------------------------------- cells
 
 /// Print one cell's bytes in `attr`, advancing the shadow cursor.
-fn print_cell(tui: &mut TUIData, text: &[u8], attr: ScreenAttr) {
+fn print_cell(tui: &mut TUIData, text: &[u8], attr: c_int) {
     if !tui.immediate_wrap_after_last_column {
         final_column_wrap(tui);
     }
-    update_attrs(tui, attr as c_int);
+    update_attrs(tui, attr);
     out(tui, text);
     tui.grid.col += 1;
     if tui.immediate_wrap_after_last_column {
@@ -244,13 +237,12 @@ fn print_cell_at_pos(tui: &mut TUIData, row: c_int, col: c_int, cell: UCell, is_
         return;
     }
     cursor_goto(tui, row, col);
-    let mut buf: SCharBuf = [0; SCHAR_BUF_SIZE];
-    let text = schar_text(cell.data, &mut buf);
-    let c = char_at(text);
-    let mut is_ambiwidth = ambiguous_width_at(text);
-    if is_doublewidth && (is_ambiwidth || utf_char2cells(c) == 1) {
+    let text = Text::of(cell.data);
+    let text = text.as_bytes();
+    let mut is_ambiwidth = width_may_vary_in(text, 0);
+    if is_doublewidth && (is_ambiwidth || DefaultRules.char_cells(char_at(text)) == 1) {
         is_ambiwidth = true;
-        update_attrs(tui, cell.attr as c_int);
+        update_attrs(tui, cell.attr);
         print_spaces(tui, 2);
         cursor_goto(tui, row, col);
     }
@@ -367,8 +359,8 @@ pub(crate) fn invalidate(tui: &mut TUIData, top: c_int, bot: c_int, left: c_int,
 
 /// The editor's screen changed size.
 ///
-pub fn tui_grid_resize(tui: &mut TUIData, _grid: Integer, width: Integer, height: Integer) {
-    tui.grid.resize(number_as_int(width), number_as_int(height));
+pub(crate) fn tui_grid_resize(tui: &mut TUIData, _grid: Integer, width: Integer, height: Integer) {
+    tui.grid.resize(low_int(width), low_int(height));
     let (grid_width, grid_height) = (tui.grid.width, tui.grid.height);
     for r in &mut tui.invalid_regions {
         r.bot = r.bot.min(grid_height);
@@ -386,9 +378,9 @@ pub fn tui_grid_resize(tui: &mut TUIData, _grid: Integer, width: Integer, height
 
 /// Blank the whole screen.
 ///
-pub fn tui_grid_clear(tui: &mut TUIData, _grid: Integer) {
+pub(crate) fn tui_grid_clear(tui: &mut TUIData, _grid: Integer) {
     tui.grid.clear();
-    schar_cache_clear_if_full();
+    glyphs::clear_if_full();
     // Nothing that was damaged matters once everything is repainted.
     tui.invalid_regions.clear();
     clear_region(tui, 0, tui.height, 0, tui.width, 0);
@@ -396,9 +388,9 @@ pub fn tui_grid_clear(tui: &mut TUIData, _grid: Integer) {
 
 /// Where the cursor should be left after the next flush.
 ///
-pub fn tui_grid_cursor_goto(tui: &mut TUIData, _grid: Integer, row: Integer, col: Integer) {
-    tui.row = number_as_int(row);
-    tui.col = number_as_int(col);
+pub(crate) fn tui_grid_cursor_goto(tui: &mut TUIData, _grid: Integer, row: Integer, col: Integer) {
+    tui.row = low_int(row);
+    tui.col = low_int(col);
 }
 
 /// Scroll `rows` rows out of the region `[startrow, endrow) x [startcol,
@@ -410,7 +402,7 @@ pub fn tui_grid_cursor_goto(tui: &mut TUIData, _grid: Integer, row: Integer, col
 /// Failing that the region is simply repainted.
 ///
 #[expect(clippy::too_many_arguments, reason = "the UI event's own shape")]
-pub fn tui_grid_scroll(
+pub(crate) fn tui_grid_scroll(
     tui: &mut TUIData,
     _grid: Integer,
     startrow: Integer,
@@ -420,9 +412,9 @@ pub fn tui_grid_scroll(
     rows: Integer,
     _cols: Integer,
 ) {
-    let (startrow, endrow) = (number_as_int(startrow), number_as_int(endrow));
-    let (startcol, endcol) = (number_as_int(startcol), number_as_int(endcol));
-    let rows = number_as_int(rows);
+    let (startrow, endrow) = (low_int(startrow), low_int(endrow));
+    let (startcol, endcol) = (low_int(startcol), low_int(endcol));
+    let rows = low_int(rows);
     let (top, bot) = (startrow, endrow - 1);
     let (left, right) = (startcol, endcol - 1);
     let fullwidth = left == 0 && right == tui.width - 1;
@@ -467,7 +459,7 @@ pub fn tui_grid_scroll(
 /// `chunk`/`attrs` describe `[startcol, endcol)`, at least that many cells
 /// each; everything from there to `clearcol` is blank in `clearattr`.
 #[expect(clippy::too_many_arguments, reason = "the UI event's own shape")]
-pub fn tui_raw_line(
+pub(crate) fn tui_raw_line(
     tui: &mut TUIData,
     _grid: Integer,
     linerow: Integer,
@@ -475,17 +467,17 @@ pub fn tui_raw_line(
     endcol: Integer,
     clearcol: Integer,
     clearattr: Integer,
-    flags: LineFlags,
-    chunk: &[ScreenChar],
-    attrs: &[ScreenAttr],
+    wrap: bool,
+    chunk: &[Glyph],
+    attrs: &[c_int],
 ) {
     let len = usize::try_from(endcol - startcol).unwrap_or(0);
     let (chunk, attrs) = (&chunk[..len], &attrs[..len]);
-    let row = number_as_int(linerow);
-    let (startcol, endcol) = (number_as_int(startcol), number_as_int(endcol));
-    let clearcol = number_as_int(clearcol);
+    let row = low_int(linerow);
+    let (startcol, endcol) = (low_int(startcol), low_int(endcol));
+    let clearcol = low_int(clearcol);
     for (i, (&data, &attr)) in chunk.iter().zip(attrs).enumerate() {
-        let col = startcol + count_as_int(i);
+        let col = startcol + c_int::try_from(i).expect("a row's column fits an int");
         tui.grid.set_cell(row, col, UCell { data, attr });
     }
     for col in startcol..endcol {
@@ -494,17 +486,14 @@ pub fn tui_raw_line(
         print_cell_at_pos(tui, row, col, cell, doublewidth);
     }
     if clearcol > endcol {
-        let clearattr = number_as_int(clearattr);
+        let clearattr = low_int(clearattr);
         tui.grid.clear_chunk(row, endcol, clearcol, clearattr);
         clear_region(tui, row, row + 1, endcol, clearcol, clearattr);
     }
     // A wrapped row's last cell must actually be printed for the terminal to
     // wrap by itself, which is how a long line stays one line for whoever
     // copies it out of the terminal.
-    if flags as c_int & WRAPPED != 0
-        && tui.width == tui.grid.width
-        && linerow + 1 < Integer::from(tui.grid.height)
-    {
+    if wrap && tui.width == tui.grid.width && linerow + 1 < Integer::from(tui.grid.height) {
         if endcol != tui.grid.width {
             let width = tui.grid.width;
             let size = if tui.grid.cell(row, width - 1).data == NOTHING {
@@ -522,8 +511,8 @@ pub fn tui_raw_line(
 /// Repaint everything that was invalidated and put the cursor where the
 /// editor last asked for it.
 ///
-pub fn tui_flush(tui: &mut TUIData) {
-    // The TUI runs on the editor's own loop (`TUIData::loop_0`).
+pub(crate) fn tui_flush(tui: &mut TUIData) {
+    // The TUI runs on the editor's own loop .
     let queued = eventloop::inbox_len();
     if queued > TOO_MANY_EVENTS {
         // The editor is producing updates faster than they can be drawn;
@@ -566,7 +555,7 @@ fn repaint_row(tui: &mut TUIData, row: c_int, left: c_int, right: c_int) {
     let mut clear_col = right;
     while clear_col > 0 {
         let cell = tui.grid.cell(row, clear_col - 1);
-        if cell.data != ScreenChar::ascii(b' ') || cell.attr != clear_attr {
+        if cell.data != Glyph::ascii(b' ') || cell.attr != clear_attr {
             break;
         }
         clear_col -= 1;
@@ -577,7 +566,7 @@ fn repaint_row(tui: &mut TUIData, row: c_int, left: c_int, right: c_int) {
         print_cell_at_pos(tui, row, col, cell, doublewidth);
     }
     if clear_col < right {
-        clear_region(tui, row, row + 1, clear_col, right, clear_attr as c_int);
+        clear_region(tui, row, row + 1, clear_col, right, clear_attr);
     }
 }
 
@@ -587,7 +576,7 @@ fn repaint_row(tui: &mut TUIData, row: c_int, left: c_int, right: c_int) {
 /// The whole grid is printed unconditionally with the write path pointed at
 /// the file, so the result is the sequences a terminal would have received,
 /// not a rendering of them.
-pub fn tui_screenshot(tui: &mut TUIData, path: ApiString) {
+pub(crate) fn tui_screenshot(tui: &mut TUIData, path: ApiString) {
     let path = std::ffi::OsStr::from_bytes(path.as_cstr().to_bytes());
     let Ok(mut file) = std::fs::File::create(path) else {
         return;
@@ -603,8 +592,7 @@ pub fn tui_screenshot(tui: &mut TUIData, path: ApiString) {
         cursor_goto(tui, row, 0);
         for col in 0..tui.grid.width {
             let cell = tui.grid.cell(row, col);
-            let mut buf: SCharBuf = [0; SCHAR_BUF_SIZE];
-            print_cell(tui, schar_text(cell.data, &mut buf), cell.attr);
+            print_cell(tui, Text::of(cell.data).as_bytes(), cell.attr);
         }
     }
     flush(tui);

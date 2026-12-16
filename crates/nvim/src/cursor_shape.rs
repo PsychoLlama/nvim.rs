@@ -44,7 +44,7 @@ use crate::ui::ui_mode_info_set;
 
 pub(crate) type CursorShape = ::core::ffi::c_uint;
 #[derive(Clone, Debug)]
-pub struct CursorEntry {
+pub(crate) struct CursorEntry {
     pub full_name: &'static ::core::ffi::CStr,
     pub shape: CursorShape,
     pub mshape: ::core::ffi::c_int,
@@ -59,9 +59,8 @@ pub struct CursorEntry {
 }
 
 impl CursorEntry {
-    /// An entry with every number zero and both names empty: what a
-    /// terminal UI holds for a mode until the server describes it.
-    pub const BLANK: Self = Self {
+    /// An entry with every number zero and both names empty.
+    const BLANK: Self = Self {
         full_name: c"",
         shape: 0,
         mshape: 0,
@@ -74,9 +73,6 @@ impl CursorEntry {
         name: c"",
         used_for: 0,
     };
-
-    /// A terminal UI's table before the server has described any mode.
-    pub const BLANK_TABLE: [Self; 18] = [Self::BLANK; 18];
 }
 
 /// Where a mode's cursor shape sits in the shape table.
