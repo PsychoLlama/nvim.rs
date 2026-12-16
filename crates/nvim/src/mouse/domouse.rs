@@ -60,9 +60,7 @@ use crate::register::{RegName, do_put, insert_reg, register_key, yank_register_m
 use crate::search::{FORWARD, findmatch};
 use crate::state::mode::{RESTART_EDIT, STATE, WHERE_PASTE_STARTED};
 use crate::state::{MODE_INSERT, MODE_NORMAL, REPLACE_FLAG};
-use crate::statusline::{
-    STL_CLICK_DISABLED, STL_CLICK_FUNC_RUN, STL_CLICK_TAB_CLOSE, STL_CLICK_TAB_SWITCH,
-};
+use crate::statusline::defs::CellClick;
 use crate::types::Vv;
 use crate::types::{Direction, Key};
 use crate::ui::state::COLUMNS;
@@ -548,35 +546,30 @@ fn tab_line_click(
         let def = defs.at(MOUSE_COL.get());
         IN_TAB_LINE.set(true);
 
-        // The C's `STL_CLICK_TAB_SWITCH` arm falls through to
-        // `STL_CLICK_TAB_CLOSE` for the middle button, which is what this flag
-        // spells out.
-        let mut close = def.type_0 == STL_CLICK_TAB_CLOSE;
-        if def.type_0 == STL_CLICK_TAB_SWITCH {
-            if which_button == MOUSE_MIDDLE {
-                close = true;
-            } else if MOD_MASK.get().masked(ModMask::MULTI_CLICK) == ModMask::TWO_CLICK {
+        match def {
+            CellClick::SwitchTab(number) if which_button == MOUSE_MIDDLE => mouse_tab_close(number),
+            CellClick::SwitchTab(number)
+                if MOD_MASK.get().masked(ModMask::MULTI_CLICK) == ModMask::TWO_CLICK =>
+            {
                 // Double click opens a new page.
                 end_visual_mode();
                 tabpage_new();
-                tabpage_move(if def.tabnr == 0 { 9999 } else { def.tabnr - 1 });
-            } else {
+                tabpage_move(if number == 0 { 9999 } else { number - 1 });
+            }
+            CellClick::SwitchTab(number) => {
                 // Go to specified tab page, or next one if not clicking on a
                 // label.
-                goto_tabpage(def.tabnr);
+                goto_tabpage(number);
                 // It's like clicking on the status line of a window.
                 if !old_curwin.is_current() {
                     end_visual_mode();
                 }
             }
-        } else if def.type_0 == STL_CLICK_FUNC_RUN {
-            call_click_def_func(defs, MOUSE_COL.get(), which_button);
-            // kStlClickDisabled does nothing, and an unknown kind is not
-            // reachable: the statusline builder writes only these four.
-        }
-
-        if close {
-            mouse_tab_close(def.tabnr);
+            CellClick::CloseTab(number) => mouse_tab_close(number),
+            CellClick::Call { .. } => {
+                call_click_def_func(defs, MOUSE_COL.get(), which_button);
+            }
+            CellClick::Nothing => {}
         }
     }
     Some(true)
@@ -628,8 +621,8 @@ fn click_definition(landed: Landed, which_button: c_int, m_pos_flag: c_int, m_po
     if !click_defs.covers(click_col) {
         return;
     }
-    match click_defs.at(click_col).type_0 {
-        STL_CLICK_DISABLED => {
+    match click_defs.at(click_col) {
+        CellClick::Nothing => {
             // If there is no click definition, still open the popupmenu for
             // a statuscolumn click like a click in the sign/number column
             // does.
@@ -641,8 +634,8 @@ fn click_definition(landed: Landed, which_button: c_int, m_pos_flag: c_int, m_po
                 do_popup(which_button, m_pos_flag, m_pos);
             }
         }
-        STL_CLICK_FUNC_RUN => call_click_def_func(click_defs, click_col, which_button),
-        _ => debug_assert!(
+        CellClick::Call { .. } => call_click_def_func(click_defs, click_col, which_button),
+        CellClick::SwitchTab(_) | CellClick::CloseTab(_) => debug_assert!(
             false,
             "winbar, statusline and statuscolumn only support %@ for clicks"
         ),

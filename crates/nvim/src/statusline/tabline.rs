@@ -30,7 +30,7 @@ use crate::highlight_group::{HLF_T, HLF_TP, HLF_TPF, HLF_TPS};
 use crate::mbyte::c_cluster_len;
 use crate::normal::{SHOWCMD_BUF, showcmd_update_clear_state};
 use crate::path::shortened;
-use crate::statusline::defs::StlClickDefinition_type_0;
+use crate::statusline::defs::CellClick;
 use crate::statusline::state::TAB_PAGE_CLICK_DEFS;
 use crate::types::{ApiString, BufferHandle, Object, TabpageHandle};
 use crate::ui::state::UI_TABLINE;
@@ -211,12 +211,12 @@ fn draw_default_tabline() {
         // Record the tab page number for every cell of the label, so that
         // `jump_to_mouse()` knows where each one is.
         tabcount += 1;
-        set_tab_clicks(scol..col, STL_CLICK_TAB_SWITCH, tabcount);
+        set_tab_clicks(scol..col, CellClick::SwitchTab(tabcount));
     }
 
     // Past the last label, tab page zero: a double click there opens a new
     // tab after the last one and a single click goes to the next.
-    set_tab_clicks(col..COLUMNS.get(), STL_CLICK_TAB_SWITCH, 0);
+    set_tab_clicks(col..COLUMNS.get(), CellClick::SwitchTab(0));
 
     let fill = if use_sep_chars { b'_' } else { b' ' };
     paint_fill(col, COLUMNS.get(), ScreenChar::ascii(fill), attr_fill);
@@ -229,7 +229,7 @@ fn draw_default_tabline() {
     // An "X" to close the current tab, if there are several.
     if tabcount > 1 {
         paint_schar(COLUMNS.get() - 1, ScreenChar::ascii(b'X'), attr_nosel);
-        set_tab_clicks(COLUMNS.get() - 1..COLUMNS.get(), STL_CLICK_TAB_CLOSE, 999);
+        set_tab_clicks(COLUMNS.get() - 1..COLUMNS.get(), CellClick::CloseTab(999));
     }
     paint_flush();
 }
@@ -251,7 +251,7 @@ fn paint_wincount(col: c_int, wincount: c_int, attr: c_int, cwp: Win) -> Option<
 ///
 /// The name is cut from the *front*: what matters about a path is its tail.
 fn paint_bufname(col: c_int, room: c_int, attr: c_int, name: &[u8]) -> c_int {
-    let name = &shortened(crate::cstr::until_nul(name), 1)[..];
+    let name = &shortened(cstr::until_nul(name), 1)[..];
     let mut len = strsize(name);
     let mut at = 0;
     // The walk cannot pass the end: what is left there is zero cells wide.
@@ -279,7 +279,7 @@ fn paint_showcmd(col: c_int, tabcount: c_int, attr: c_int) {
     );
 }
 
-/// Claim `cols` of the tab page line for tab page `tabnr`.
-fn set_tab_clicks(cols: core::ops::Range<c_int>, kind: StlClickDefinition_type_0, tabnr: c_int) {
-    with_tab_click_defs(|defs| set_click_defs(defs, cols, kind, tabnr));
+/// Claim `cols` of the tab page line for `click`.
+fn set_tab_clicks(cols: core::ops::Range<c_int>, click: CellClick) {
+    with_tab_click_defs(|defs| set_click_defs(defs, cols, click));
 }

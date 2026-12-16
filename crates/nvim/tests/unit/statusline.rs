@@ -23,7 +23,7 @@ use neovim::winlayer::Win;
 use std::ffi::c_int;
 
 use neovim::grid::schar_from_str;
-use neovim::statusline::{FmtSource, StlWants};
+use neovim::statusline::FmtSource;
 use neovim::types::ScreenChar;
 use neovim::winlayer::Buf;
 
@@ -122,7 +122,7 @@ impl Statusline {
             FmtSource::NONE,
             fillchar,
             case.cells,
-            StlWants::NONE,
+            None,
         );
         let cells = out.width;
         // The whole rendering, not a prefix of it: the spec compared only
@@ -850,7 +850,7 @@ fn a_huge_group_minimum_width_does_not_overflow() {
             FmtSource::NONE,
             schar_from_str(&cstr(fill)),
             10,
-            StlWants::NONE,
+            None,
         );
     }
 }

@@ -4728,6 +4728,25 @@ describe('API', function()
       eq({ str = '0', width = 1 }, api.nvim_eval_statusline('%{F_getchar()}', {}))
     end)
 
+    it('can be called by an expression in another format', function()
+      exec([[
+        function! Inner()
+          return nvim_eval_statusline('%(%(%(i%n%)%)%)%#Error#x', {}).str
+        endfunction
+      ]])
+      eq({
+        str = 'x1i1xy',
+        width = 6,
+        highlights = {
+          { start = 0, group = 'StatusLine', groups = { 'StatusLine' } },
+          { start = 5, group = 'WarningMsg', groups = { 'StatusLine', 'WarningMsg' } },
+        },
+      }, api.nvim_eval_statusline(
+        '%(%(x%n%{Inner()}%)%#WarningMsg#y%)',
+        { highlights = true }
+      ))
+    end)
+
     it('rejects invalid format characters', function()
       eq('E539: Illegal character <^>', pcall_err(api.nvim_eval_statusline, '%^', {}))
       eq('E539: Illegal character <}>', pcall_err(api.nvim_eval_statusline, '%{%}', {}))

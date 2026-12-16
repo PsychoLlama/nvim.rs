@@ -14,7 +14,8 @@ use super::*;
 use crate::autocmd::fire_autocmds;
 use crate::grid::{DEFAULT_GRID_HANDLE, default_grid_ref};
 use crate::guard::Suppress;
-use crate::statusline::{NO_CLICK, clear_click_defs};
+use crate::statusline::clear_click_defs;
+use crate::statusline::defs::CellClick;
 use crate::winlayer::{self, Win};
 use crate::winlayer::{Buf, TabPage};
 use cells::{MAX_COLUMNS, MAX_ROWS};
@@ -52,7 +53,7 @@ pub fn default_grid_alloc() -> bool {
     TAB_PAGE_CLICK_DEFS.with_mut(|line| {
         clear_click_defs(line);
         if line.cells.len() < columns {
-            line.cells.resize(columns, NO_CLICK);
+            line.cells.resize(columns, CellClick::Nothing);
         }
     });
 

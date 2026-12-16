@@ -120,5 +120,5 @@ pub(crate) fn trans_bufname(buffer: Buf) -> Vec<u8> {
     name.truncate(room - 1);
     name.resize(room, 0);
     crate::charset::trans_characters_in(&mut name);
-    crate::cstr::until_nul(&name).to_vec()
+    cstr::until_nul(&name).to_vec()
 }

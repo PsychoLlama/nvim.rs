@@ -28,8 +28,9 @@ use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::optionstr::OptString;
 use crate::path::MAXPATHL;
-use crate::statusline::defs::{StcVirtnum, StlOpt};
+use crate::statusline::defs::StcVirtnum;
 use crate::winlayer::Win;
+use ::statusline::{Highlight, Layer};
 use std::io::Write as _;
 
 /// The widest a `'statuscolumn'` may grow the number column to.
@@ -668,20 +669,17 @@ impl WinLineVars {
             // number segments the number column's; the fold segment takes
             // none, because `fill_foldcolumn` gave it its own through the
             // user highlight below.
-            let base = if run.item == Some(StlOpt::SignCol) {
-                scl_attr
-            } else if run.item == Some(StlOpt::FoldCol) {
-                0
-            } else {
-                num_attr
+            let base = match run.layer {
+                Layer::SignColumn => scl_attr,
+                Layer::FoldColumn => 0,
+                Layer::Line | Layer::Combined => num_attr,
             };
-            let user = if run.userhl < 0 {
-                syn_id2attr(-run.userhl)
-            } else {
-                0
+            let user = match run.highlight {
+                Highlight::Group(group) => syn_id2attr(group),
+                Highlight::Default | Highlight::User(_) => 0,
             };
             cur_attr = hl_combine_attr(base, user);
-            fold_vcol = (run.item == Some(StlOpt::FoldCol)).then_some(&stc.fold_vcol[..]);
+            fold_vcol = (run.layer == Layer::FoldColumn).then_some(&stc.fold_vcol[..]);
             p = run.start;
         }
         self.draw_col_fill(ScreenChar::ascii(b' '), stc.width - width, cur_attr);

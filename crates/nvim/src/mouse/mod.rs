@@ -50,7 +50,7 @@ use crate::optionstr::OptString;
 use crate::plines::{VcolEnd, disp_vcol2vcol, getvcols, win_chartabsize};
 use crate::search::BACKWARD;
 use crate::state::virtual_active;
-use crate::statusline::defs::{ClickLine, StlClickDefinition};
+use crate::statusline::defs::{CellClick, ClickLine};
 use crate::statusline::state::TAB_PAGE_CLICK_DEFS;
 use crate::statusline::stl_connected;
 use crate::types::{ColNr, LineNr, Pos, TypVal, VarNumber};
@@ -272,9 +272,9 @@ impl ClickDefs {
 
     /// The definition recorded for screen column `col`. A column past the
     /// line's end has none: upstream reads past the array there.
-    fn at(self, col: c_int) -> StlClickDefinition {
+    fn at(self, col: c_int) -> CellClick {
         let Ok(col) = usize::try_from(col) else {
-            return StlClickDefinition::default();
+            return CellClick::Nothing;
         };
         self.with_line(|line| line.cells.get(col).copied())
             .unwrap_or_default()
@@ -283,8 +283,10 @@ impl ClickDefs {
     /// A copy of the handler name the definition at `col` names: the
     /// handler may redraw the line and replace the definitions.
     fn func_at(self, col: c_int) -> Option<CString> {
-        let def = self.at(col);
-        self.with_line(|line| line.func_of(def).map(CStr::to_owned))
+        let CellClick::Call { function, .. } = self.at(col) else {
+            return None;
+        };
+        self.with_line(|line| line.func(function).map(CStr::to_owned))
     }
 }
 
@@ -386,7 +388,13 @@ fn end_of_word(pos: &mut Pos, line: &[u8]) {
 fn move_tab_to_mouse(defs: ClickDefs) {
     // A drag may leave the screen.
     let col = MOUSE_COL.get().min(COLUMNS.get() - 1).max(0);
-    let tabnr = defs.at(col).tabnr;
+    // A function's argument counts too: a tab line that calls a function for
+    // a label gives it the label's number.
+    let tabnr = match defs.at(col) {
+        CellClick::Nothing => 0,
+        CellClick::SwitchTab(number) | CellClick::CloseTab(number) => number,
+        CellClick::Call { argument, .. } => argument,
+    };
     // The index is read even where the C would not ask for it, which is a
     // pure walk of the tab page list.
     let current = tab_index(TabPage::current());

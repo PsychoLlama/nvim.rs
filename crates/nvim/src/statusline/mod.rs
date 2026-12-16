@@ -8,18 +8,18 @@
 //! | [`status`] | the default status line and `stl_connected()` |
 //! | [`custom`] | `'statusline'`/`'winbar'`/`'rulerformat'` rendering |
 //! | [`tabline`] | `draw_tabline()` and its `ext_tabline` form |
-//! | [`stl`] | `build_stl_str_hl()`, the `%` format language itself |
+//! | [`expand`] | `build_stl_str_hl()`, which expands a `%` format |
+//! | [`values`] | what the items of a format say |
 //!
-//! What stays here is what the four share: the `StlItem` kinds, because
-//! the expander and its callers both name them (the format language's own
-//! alphabet is [`crate::statusline::defs::StlOpt`]); [`build_statuscol_str`]
-//! (`'statuscolumn'`, which is the same language with a different item set)
-//! and [`fillchar_status_of`], which the drawing layer calls in; and the
-//! pieces the three children share:
+//! The format language itself is the `statusline` crate's.
+//!
+//! What stays here is [`build_statuscol_str`] (`'statuscolumn'`, which is the
+//! same language with a different item set) and [`fillchar_status_of`], which
+//! the drawing layer calls in, and the pieces the children share:
 //!
 //! * [`StlJob`] gathers everything one call into [`Win::build_stl_str_hl`] is
 //!   parameterised by, so the callers each spell one `run()`, which answers
-//!   the text and the records the caller asked for, owned.
+//!   the text and the records about it, owned.
 //! * The click-definition functions keep a window's (or the tab line's)
 //!   `%@Func@` click definitions: one entry per screen cell, sized to the
 //!   line's width.
@@ -33,14 +33,12 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 pub(crate) mod state;
-use crate::ascii::{CAR, NL};
-use crate::fileio::EOL_MAC;
+use crate::cstr;
 use crate::narrow::{as_index, len_as_int};
-use crate::runtime::SID_ERROR;
 use crate::statusline::state::TAB_PAGE_CLICK_DEFS;
 use crate::types::DictBuilder;
+use ::statusline::Click;
 use core::ffi::{CStr, c_int};
-use std::ffi::CString;
 
 use crate::charset::strnsize;
 use crate::drawscreen::redrawing;
@@ -59,9 +57,7 @@ use crate::options::OPT_STATUSCOLUMN;
 use crate::optionstr::OptStringRef;
 use crate::path::MAXPATHL;
 use crate::sign::SignTextAttrs;
-use crate::statusline::defs::{
-    ClickLine, StatusCol, StlClickDefinition, StlClickDefinition_type_0, StlClickRecord,
-};
+use crate::statusline::defs::{CellClick, ClickLine, StatusCol};
 use crate::types::{LineNr, Object, ScreenChar, Vv};
 use crate::window::global_stl_height;
 use crate::winlayer::Win;
@@ -69,25 +65,19 @@ use crate::winlayer::Win;
 // The carve of the transpiled module; see each child's docs.
 mod custom;
 pub mod defs;
+mod expand;
 mod status;
-mod stl;
 mod tabline;
+mod values;
 
 pub use self::custom::*;
+pub use self::expand::{FmtSource, StlOutput};
 pub use self::status::*;
-pub use self::stl::*;
 pub use self::tabline::*;
+pub use self::values::StcLine;
 
-pub const STL_CLICK_FUNC_RUN: StlClickDefinition_type_0 = 3;
-pub const STL_CLICK_TAB_CLOSE: StlClickDefinition_type_0 = 2;
-pub const STL_CLICK_TAB_SWITCH: StlClickDefinition_type_0 = 1;
-pub const STL_CLICK_DISABLED: StlClickDefinition_type_0 = 0;
 /// Most sign columns `'signcolumn'` will ever ask for.
 pub const SIGN_SHOW_MAX: ::core::ffi::c_int = 9;
-pub type NumberBase = ::core::ffi::c_uint;
-pub const NUM_BASE_HEXADECIMAL: NumberBase = 16;
-pub const NUM_BASE_DECIMAL: NumberBase = 10;
-pub const MAX_STL_EVAL_DEPTH: ::core::ffi::c_int = 100 as ::core::ffi::c_int;
 pub const TMPLEN: ::core::ffi::c_int = 70 as ::core::ffi::c_int;
 
 // ---------------------------------------------------------------------------
@@ -112,9 +102,6 @@ pub(crate) struct StlJob<'a> {
     /// The size of the buffer the expansion works in, which is where the
     /// text is cut: `MAXPATHL` for everything drawn.
     pub room: usize,
-    /// Whether to record the highlight runs and the click records.
-    pub want_hl: bool,
-    pub want_clicks: bool,
     /// The `'statuscolumn'` line, when that is what is being built.
     pub stc: Option<StcLine<'a>>,
 }
@@ -124,11 +111,6 @@ impl StlJob<'_> {
     /// evaluates arbitrary Vim script -- so nothing may be held across it.
     pub(crate) fn run(self) -> StlOutput {
         let (opt_idx, opt_scope) = self.opt;
-        let wants = StlWants {
-            hl: self.want_hl,
-            clicks: self.want_clicks,
-            stc: self.stc,
-        };
         let from = FmtSource { opt_idx, opt_scope };
         self.win.build_stl_str_hl(
             self.room,
@@ -136,7 +118,7 @@ impl StlJob<'_> {
             from,
             self.fillchar,
             self.maxwidth,
-            wants,
+            self.stc,
         )
     }
 }
@@ -145,16 +127,9 @@ impl StlJob<'_> {
 // The click definitions
 // ---------------------------------------------------------------------------
 
-/// A cell nobody claimed.
-pub(crate) const NO_CLICK: StlClickDefinition = StlClickDefinition {
-    type_0: STL_CLICK_DISABLED,
-    tabnr: 0,
-    func: 0,
-};
-
 /// Blank every definition, and forget the handler names they referred to.
 pub(crate) fn clear_click_defs(line: &mut ClickLine) {
-    line.cells.fill(NO_CLICK);
+    line.cells.fill(CellClick::Nothing);
     line.funcs.clear();
 }
 
@@ -163,11 +138,11 @@ pub(crate) fn clear_click_defs(line: &mut ClickLine) {
 pub(crate) fn reserve_click_defs(line: &mut ClickLine, width: c_int) {
     let width = usize::try_from(width).unwrap_or(0);
     if line.cells.len() < width {
-        line.cells = vec![NO_CLICK; width];
+        line.cells = vec![CellClick::Nothing; width];
     }
 }
 
-/// Claim `cols` for tab page `tabnr`, the tab line's own way of filling its
+/// Claim `cols` for `click`, the tab line's own way of filling its
 /// definitions.
 ///
 /// An empty or backwards range claims nothing, which is what upstream's
@@ -175,31 +150,25 @@ pub(crate) fn reserve_click_defs(line: &mut ClickLine, width: c_int) {
 pub(crate) fn set_click_defs(
     line: &mut ClickLine,
     cols: core::ops::Range<c_int>,
-    kind: StlClickDefinition_type_0,
-    tabnr: c_int,
+    click: CellClick,
 ) {
     if line.cells.is_empty() || cols.start >= cols.end {
         return;
     }
-    line.cells[as_index(cols.start)..as_index(cols.end)].fill(StlClickDefinition {
-        type_0: kind,
-        tabnr,
-        func: 0,
-    });
+    line.cells[as_index(cols.start)..as_index(cols.end)].fill(click);
 }
 
-/// Spread `recs` over the first `width` cells.
+/// Spread `clicks` over the first `width` cells.
 ///
-/// `text` is the expanded line the records name bytes of; each record claims
-/// everything from where the previous one started up to its own start,
-/// measured in screen cells rather than bytes. A handler name is kept only
+/// `text` is the expanded line the regions name bytes of; each region goes
+/// up to the start of the next one, measured in screen cells rather than bytes. A handler name is kept only
 /// when its region claims at least one cell.
 ///
 /// `tabline` keeps the tab-page kinds; everywhere else only a click
 /// *function* is honoured, because nothing else has a tab to name.
 pub(crate) fn fill_click_defs(
     line: &mut ClickLine,
-    recs: Vec<StlClickRecord>,
+    clicks: Vec<(usize, Click)>,
     text: &[u8],
     width: c_int,
     tabline: bool,
@@ -210,46 +179,44 @@ pub(crate) fn fill_click_defs(
     let mut col = 0;
     let mut len = 0;
     let mut from = 0;
-    let mut cur = NO_CLICK;
-    let mut cur_name = None;
+    let mut cur = Click::Nothing;
     // The slice bounds below are C's `assert(len <= width)` made real:
-    // upstream writes past the array when a record claims more cells than
+    // upstream writes past the array when a region claims more cells than
     // the line has, and the reserve before the expansion guarantees `width`
     // of them.
-    for rec in recs {
-        // A record before `from` measures nothing, as a negative length did.
-        let bytes = len_as_int(rec.start.saturating_sub(from));
+    for (start, click) in clicks {
+        // A region before `from` measures nothing, as a negative length did.
+        let bytes = len_as_int(start.saturating_sub(from));
         len += strnsize(text.get(from..).unwrap_or_default(), bytes);
         debug_assert!(len <= width, "len <= width");
+        let claimed = core::mem::replace(&mut cur, click);
         if col < len {
-            claim(line, col..len, cur, cur_name.take());
+            claim(line, col..len, claimed, tabline);
             col = len;
         }
-        // Otherwise this run is zero cells wide, and the name it carries is
-        // dropped with it.
-        from = rec.start;
-        (cur, cur_name) = (rec.def, rec.func);
-        if !tabline && !(cur.type_0 == STL_CLICK_DISABLED || cur.type_0 == STL_CLICK_FUNC_RUN) {
-            cur.type_0 = STL_CLICK_DISABLED;
-        }
+        from = start;
     }
     if col < width {
-        claim(line, col..width, cur, cur_name);
+        claim(line, col..width, cur, tabline);
     }
 }
 
-/// Fill `cols` with `def`, naming `name` as its handler when there is one.
-fn claim(
-    line: &mut ClickLine,
-    cols: core::ops::Range<c_int>,
-    mut def: StlClickDefinition,
-    name: Option<CString>,
-) {
-    if let Some(name) = name {
-        line.funcs.push(name);
-        def.func = u32::try_from(line.funcs.len()).unwrap_or(0);
-    }
-    line.cells[as_index(cols.start)..as_index(cols.end)].fill(def);
+/// Fill `cols` with what `click` does. Only in the `tabline` there are tab
+/// pages to click on.
+fn claim(line: &mut ClickLine, cols: core::ops::Range<c_int>, click: Click, tabline: bool) {
+    let cell = match click {
+        Click::SwitchTab(number) if tabline => CellClick::SwitchTab(number),
+        Click::CloseTab(number) if tabline => CellClick::CloseTab(number),
+        Click::Nothing | Click::SwitchTab(_) | Click::CloseTab(_) => CellClick::Nothing,
+        Click::Call { function, argument } => {
+            line.funcs.push(cstr::owned(&function));
+            CellClick::Call {
+                function: line.funcs.len() - 1,
+                argument,
+            }
+        }
+    };
+    line.cells[as_index(cols.start)..as_index(cols.end)].fill(cell);
 }
 
 /// Run `f` over the tab page line's definitions, which the screen resize
@@ -372,8 +339,6 @@ pub(crate) fn build_statuscol_str(
         fillchar: ScreenChar::EMPTY,
         maxwidth: stcp.width,
         room: MAXPATHL as usize,
-        want_hl: true,
-        want_clicks: true,
         stc: Some(StcLine {
             foldinfo: stcp.foldinfo,
             lnum: stcp.lnum,
@@ -397,8 +362,8 @@ pub(crate) fn build_statuscol_str(
             .or_default();
         clear_click_defs(defs);
         reserve_click_defs(defs, built.width);
-        let recs = core::mem::take(&mut built.clicks);
-        fill_click_defs(defs, recs, &built.text, built.width, false);
+        let clicks = core::mem::take(&mut built.clicks);
+        fill_click_defs(defs, clicks, &built.text, built.width, false);
         drop(edit);
     }
     built

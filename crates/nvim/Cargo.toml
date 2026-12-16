@@ -106,6 +106,8 @@ nvim-shada = { path = "../shada" }
 nvim-filename = { path = "../filename" }
 # Looking for a file along 'path', 'cdpath' and 'tags'.
 nvim-filesearch = { path = "../filesearch" }
+# The format language of 'statusline' and the options like it.
+nvim-statusline = { path = "../statusline" }
 # Digraphs: the default table, the user's own, and typing one.
 nvim-digraph = { path = "../digraph" }
 # C indenting: 'cindent', 'cinoptions' and 'cinkeys'.

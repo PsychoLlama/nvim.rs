@@ -44,6 +44,7 @@ dependencies = [
  "nvim-shada",
  "nvim-slot",
  "nvim-spell",
+ "nvim-statusline",
  "nvim-streams",
  "nvim-terminfo",
  "nvim-termkey",
@@ -280,6 +281,10 @@ dependencies = [
  "nvim-unicode",
  "thiserror",
 ]
+
+[[package]]
+name = "nvim-statusline"
+version = "0.0.0"
 
 [[package]]
 name = "nvim-streams"

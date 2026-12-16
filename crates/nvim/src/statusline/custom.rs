@@ -20,9 +20,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::narrow::as_index;
 use crate::narrow::number_as_int;
 use crate::optionstr::{OptString, local_or_global};
+use ::statusline::{Click, Highlight, Layer, Run};
 use core::ffi::c_int;
 
 use super::*;
@@ -45,7 +45,6 @@ use crate::options::{OPT_RULERFORMAT, OPT_STATUSLINE, OPT_TABLINE, OPT_WINBAR};
 use crate::optionstr::OptStringRef;
 use crate::path::MAXPATHL;
 use crate::state::mode::EDIT_SUBMODE;
-use crate::statusline::defs::{StlHlRun, StlOpt};
 use crate::types::{ApiString, Array, Integer, Object, OptInt, ScreenChar};
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::state::{COLUMNS, ROWS};
@@ -294,12 +293,12 @@ fn reset_click_defs(win: Win, kind: ClickKind, width: c_int) {
 fn record_clicks(
     win: Option<Win>,
     draw_winbar: bool,
-    recs: Vec<StlClickRecord>,
+    clicks: Vec<(usize, Click)>,
     text: &[u8],
     width: c_int,
 ) {
     match win {
-        None => with_tab_click_defs(|defs| fill_click_defs(defs, recs, text, width, true)),
+        None => with_tab_click_defs(|defs| fill_click_defs(defs, clicks, text, width, true)),
         // `Target::of` sized the window's definitions a moment ago.
         Some(w) => {
             let defs = if draw_winbar {
@@ -307,7 +306,7 @@ fn record_clicks(
             } else {
                 &mut w.edit().w_click_defs.status
             };
-            fill_click_defs(defs, recs, text, width, false);
+            fill_click_defs(defs, clicks, text, width, false);
         }
     }
 }
@@ -323,7 +322,7 @@ fn record_clicks(
 fn paint_chunks(
     target: &Target,
     line: &[u8],
-    runs: &[StlHlRun],
+    runs: &[Run],
     win: Option<Win>,
     mut content: Option<&mut Vec<Object>>,
 ) -> (c_int, c_int) {
@@ -352,7 +351,7 @@ fn paint_chunks(
 
         let Some(run) = run else { break };
         p = run.start;
-        (curattr, curgroup) = run_highlight(*run, target, curattr, win);
+        (curattr, curgroup) = run_highlight(run, target, curattr, win);
         if curattr != target.attr {
             curattr = combine_attr(target.attr, curattr);
         }
@@ -361,37 +360,32 @@ fn paint_chunks(
 }
 
 /// The attribute and highlight group one run switches to.
-fn run_highlight(
-    run: StlHlRun,
-    target: &Target,
-    curattr: c_int,
-    win: Option<Win>,
-) -> (c_int, c_int) {
-    if run.userhl == 0 {
-        return (target.attr, target.group as c_int);
-    }
-    if run.userhl < 0 {
-        // A named group -- `%#Group#`, or the sign and fold columns' own.
-        let new_attr = syn_id2attr(-run.userhl);
-        let attr = if run.item == Some(StlOpt::HighlightComb) {
-            combine_attr(curattr, new_attr)
-        } else {
-            new_attr
-        };
-        return (attr, -run.userhl);
-    }
+fn run_highlight(run: &Run, target: &Target, curattr: c_int, win: Option<Win>) -> (c_int, c_int) {
+    let number = match run.highlight {
+        Highlight::Default => return (target.attr, target.group as c_int),
+        Highlight::Group(group) => {
+            // `%#Group#` and `%$Group$`.
+            let new_attr = syn_id2attr(group);
+            let attr = if run.layer == Layer::Combined {
+                combine_attr(curattr, new_attr)
+            } else {
+                new_attr
+            };
+            return (attr, group);
+        }
+        Highlight::User(number) => number,
+    };
     // `%N*`: one of the nine User highlights -- or their "status line of a
     // window that is not the current one" counterparts, which only exist
     // for a window that has a status line of its own.
     let stlnc = win.is_some_and(|w| !w.is_current() && w.w_status_height() != 0);
-    let idx = as_index(run.userhl - 1);
+    let idx = usize::from(number - 1);
     let attr = if stlnc {
         HIGHLIGHT_STLNC.with(|hl| hl[idx])
     } else {
         HIGHLIGHT_USER.with(|hl| hl[idx])
     };
-    let name = [b'U', b's', b'e', b'r', b"0123456789"[as_index(run.userhl)]];
-    let group = syn_name2id_bytes(&name);
+    let group = syn_name2id_bytes(format!("User{number}").as_bytes());
     (attr, group)
 }
 
@@ -457,13 +451,11 @@ fn draw_custom(window: Option<Win>, draw_winbar: bool, draw_ruler: bool, ui_even
         fillchar: target.fillchar,
         maxwidth: target.maxwidth,
         room: MAXPATHL as usize,
-        want_hl: true,
-        // The ruler has no click definitions to fill.
-        want_clicks: !draw_ruler,
         stc: None,
     };
     // The expander re-enters the editor; nothing is held across it.
     let built = job.run();
+    // The ruler has no click definitions to fill.
     if !draw_ruler {
         // Record where each click in the tab page line, status line or
         // window bar lands.

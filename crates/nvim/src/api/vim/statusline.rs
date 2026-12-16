@@ -25,11 +25,11 @@ use crate::api::private::validate::{Bad, err_expected, err_invalid};
 use crate::api_error;
 use crate::option::defs::OptionSetFlags;
 use crate::path::MAXPATHL;
-use crate::statusline::defs::{StlHlRun, StlOpt};
 use crate::statusline::{
     SIGN_SHOW_MAX, StcLine, StlJob, fillchar_status_of, push, put, stl_is_global,
 };
 use crate::winlayer::Win;
+use ::statusline::{Highlight, Layer, Run};
 
 /// Everything `nvim_eval_statusline()` needs to have settled before it can
 /// expand anything, and the two highlight ids the `'statuscolumn'` arm
@@ -86,10 +86,6 @@ pub fn nvim_eval_statusline(
         fillchar: ctx.fillchar,
         maxwidth: ctx.maxwidth,
         room: MAXPATHL as usize,
-        // The `'statuscolumn'` arm records its runs whether or not they are
-        // reported, as upstream's shared `hlrec` did.
-        want_hl,
-        want_clicks: false,
         stc: (ctx.statuscol_lnum != 0).then(|| StcLine {
             foldinfo: statuscol.foldinfo,
             lnum: statuscol.lnum,
@@ -108,7 +104,7 @@ pub fn nvim_eval_statusline(
     win.set_wo_crb(crb_save);
 
     if want_hl {
-        let hl = highlight_dicts(&ctx, opts, &built.hl, built.item_count);
+        let hl = highlight_dicts(&ctx, opts, &built.hl);
         put(&mut result, c"highlights", Object::array(hl));
     }
     put(
@@ -261,13 +257,8 @@ fn statuscol_state(
 
 /// The `highlights` answer: one dictionary per group boundary the expander
 /// recorded, plus a leading one when the first character carries none.
-fn highlight_dicts(
-    ctx: &Context,
-    opts: &KeyDict_eval_statusline,
-    runs: &[StlHlRun],
-    runs_len: size_t,
-) -> Array {
-    let mut values = Vec::with_capacity(runs_len + 1);
+fn highlight_dicts(ctx: &Context, opts: &KeyDict_eval_statusline, runs: &[Run]) -> Array {
+    let mut values = Vec::with_capacity(runs.len() + 1);
     // For the tab line the default group belongs to no window.
     let ctxwin = (!opts.use_tabline.unwrap_or(false)).then_some(ctx.win);
     let dfltname = get_default_stl_hl(ctxwin, opts.use_winbar.unwrap_or(false), ctx.stc_hl_id);
@@ -292,24 +283,24 @@ fn highlight_dicts(
         // A `User%d` name is its own allocation: a group is compared by
         // address below, so it must not be mistaken for another one.
         let user_name: CString;
-        let grpname: &CStr = if run.userhl == 0 {
-            get_default_stl_hl(ctxwin, opts.use_winbar.unwrap_or(false), ctx.stc_hl_id)
-        } else if run.userhl < 0 {
-            syn_id2name(-run.userhl)
-        } else {
-            user_name = CString::new(format!("User{}", run.userhl)).expect("digits hold no NUL");
-            &user_name
+        let grpname: &CStr = match run.highlight {
+            Highlight::Default => {
+                get_default_stl_hl(ctxwin, opts.use_winbar.unwrap_or(false), ctx.stc_hl_id)
+            }
+            Highlight::Group(group) => syn_id2name(group),
+            Highlight::User(number) => {
+                user_name = CString::new(format!("User{number}")).expect("digits hold no NUL");
+                &user_name
+            }
         };
         // The sign column's own group combines with the sign's highlight,
         // the fold column's with nothing, everything else with the default.
         // These are POINTER comparisons upstream, and the group names are
         // interned, so a name equal by value is still a second entry.
-        let combine: &CStr = if run.item == Some(StlOpt::SignCol) {
-            syn_id2name(ctx.scl_hl_id)
-        } else if run.item == Some(StlOpt::FoldCol) {
-            grpname
-        } else {
-            dfltname
+        let combine: &CStr = match run.layer {
+            Layer::SignColumn => syn_id2name(ctx.scl_hl_id),
+            Layer::FoldColumn => grpname,
+            Layer::Line | Layer::Combined => dfltname,
         };
 
         let mut info = DictBuilder::with_capacity(3);
