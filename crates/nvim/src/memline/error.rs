@@ -13,8 +13,8 @@ use crate::highlight_group::HLF_E;
 use crate::memory::ThinCString;
 use crate::message::{msg_display, msg_end, msg_start, msg_str_hl};
 use crate::message_fmt::{emsg_text, msg_cstr};
-use crate::tr;
 use crate::types::Failed;
+use i18n::tr;
 
 use super::note;
 

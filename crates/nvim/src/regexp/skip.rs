@@ -14,7 +14,7 @@ use crate::memory::ThinCString;
 use crate::message_fmt::msg_bytes;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
-use crate::tr;
+use i18n::tr;
 
 /// Is a backslash in a `[]` collection literal?
 fn cpo_lit() -> bool {

@@ -36,7 +36,6 @@ use crate::message::{IOSIZE, emsg};
 use crate::message_fmt::msg_cstr;
 use crate::narrow::{number_as_int, number_as_u16};
 use crate::option::vars::p_tgc;
-use crate::os::cshim::gettext;
 use crate::os::env::{ENV_NVIM, getenv_owned};
 use crate::os::fs::dir_exists;
 use crate::os::libc::uint64_t;
@@ -54,6 +53,7 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
 use core::pin::Pin;
 use eventloop::queue::ParkingQueue;
+use i18n::gettext;
 use std::ffi::CString;
 
 /// The job id a `job*()` builtin was handed, or `None` when the argument

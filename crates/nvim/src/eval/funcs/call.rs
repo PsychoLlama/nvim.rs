@@ -35,7 +35,6 @@ use crate::message::state::{EMSG_NOREDIR, EMSG_SILENT, MSG_COL, NEED_CLR_EOS, RE
 use crate::message::{E_TOOMANYARG, E_UNKNOWN_FUNCTION_STR, capture_finish, capture_start};
 use crate::message_fmt::{msg_bytes, msg_cstr, msg_cstr_opt};
 use crate::narrow::{as_index, number_as_int};
-use crate::os::cshim::gettext;
 use crate::os::dl::{LibcallArg, LibcallResult, LibcallReturn, os_libcall};
 use crate::os::env::env_exists;
 use crate::semsg;
@@ -45,6 +44,7 @@ use crate::types::{
     VarNumber, VarType,
 };
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// `call({func}, {arglist} [, {dict}])`
 pub fn f_call(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {

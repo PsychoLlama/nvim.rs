@@ -47,7 +47,6 @@ use crate::global_cell::GlobalCell;
 use crate::lua::executor::release_luaref;
 use crate::message::{E_INVCHAN, E_INVSTREAM, E_INVSTREAMRPC};
 use crate::msgpack_rpc::channel::{rpc_close, rpc_free};
-use crate::os::cshim::gettext;
 use crate::os::fs::write_bytes;
 use crate::os::libc::uint64_t;
 use crate::os::proc::os_stderr_to_null;
@@ -56,6 +55,7 @@ use crate::startup::EXITING;
 use crate::terminal::{terminal_close, terminal_receive};
 use crate::types::{Failed, LuaRef};
 use eventloop::queue::{ChildQueue, put_job_on_main_loop};
+use i18n::gettext;
 use std::os::fd::AsFd as _;
 
 /// The id of the channel over this process's own stdin/stdout.

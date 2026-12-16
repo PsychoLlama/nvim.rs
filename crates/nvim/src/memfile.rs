@@ -17,7 +17,6 @@ use crate::memline::ml_open_file;
 use crate::message::E_SWAPCLOSE;
 use crate::message::{emsg, iemsg};
 use crate::message_fmt::msg_cstr;
-use crate::os::cshim::gettext;
 use crate::os::fs::{close_file, fsync_file, last_errno_text, os_remove};
 use crate::os::input::{os_breakcheck, os_char_avail};
 use crate::path::full_name_save;
@@ -25,6 +24,7 @@ use crate::semsg;
 use crate::types::LineNr;
 use crate::winlayer::{Buf, buffers};
 use core::ffi::CStr;
+use i18n::gettext;
 use std::ffi::CString;
 use uv::uv_gid_t;
 

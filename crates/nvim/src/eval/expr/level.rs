@@ -40,7 +40,6 @@ use crate::guard::Depth;
 use crate::message::emsg;
 use crate::message::state::{CALLED_EMSG, DID_EMSG};
 use crate::option::vars::p_ic;
-use crate::os::cshim::gettext;
 use crate::register::RegName;
 use crate::register::get_reg_contents_owned;
 use crate::strings::find_bytes;
@@ -48,6 +47,7 @@ use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, ExArg, Failed, Float, TypVal, VAR_BLOB, VAR_BOOL, VAR_FLOAT,
     VAR_LIST, VAR_STRING, VAR_UNKNOWN, VarNumber,
 };
+use i18n::gettext;
 
 /// Evaluate a whole expression, which must be all that is left of `text`.
 ///

@@ -41,10 +41,10 @@ use crate::memline::{LineText, Lines};
 use crate::memory::XString;
 use crate::message::{E_NULL, E_RE_CORR, E_RE_DAMG, E_RESULTING_TEXT_TOO_LONG};
 use crate::message::{emsg, iemsg};
-use crate::os::cshim::gettext;
 use crate::regexp::{RegMMatch, RegMatch};
 use crate::strings::escaped_bytes;
 use crate::types::{ColNr, LineNr, TypVal};
+use i18n::gettext;
 
 /// How deep a `\=` expression may nest substitutions before it is more
 /// likely to be a mistake than an intention.

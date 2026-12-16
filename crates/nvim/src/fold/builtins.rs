@@ -18,12 +18,12 @@ use crate::eval::vars::{get_vim_var_nr, vim_var_string};
 use crate::global_cell::GlobalCell;
 use crate::memline::Lines;
 use crate::memory::{ThinCString, XString};
-use crate::os::cshim::ngettext;
 use crate::search::linewhite;
 use crate::strings::{FmtArg, formatted};
 use crate::types::{LineNr, TypVal, VarNumber};
 use crate::winlayer::Buf;
 use core::ffi::c_ulong;
+use i18n::ngettext;
 
 use super::text::*;
 use super::*;

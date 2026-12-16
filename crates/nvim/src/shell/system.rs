@@ -23,7 +23,6 @@ use crate::message::state::{LINES_LEFT, MSG_NO_MORE};
 use crate::message::{msg_display, msg_end, msg_sb_eol, msg_start};
 use crate::message_fmt::msg_cstr;
 use crate::msg_schedule_semsg;
-use crate::os::cshim::gettext;
 use crate::os::fs::{os_err_name, os_strerror};
 use crate::path::MAXPATHL;
 use crate::shell::Argv;
@@ -31,6 +30,7 @@ use crate::shell::throttle::{Ring, out_data, out_data_decide_throttle, out_data_
 use crate::ui::ui_flush;
 use crate::ui::{ui_busy_start, ui_busy_stop};
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// Synchronously run `argv` (in the shell only if it says so) with `input`
 /// on standard input, answering the exit code (-1 if the child could not be

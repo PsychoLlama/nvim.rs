@@ -21,9 +21,9 @@ use std::ffi::CString;
 use super::*;
 use crate::normal::{visual_active, visual_mode, visual_select};
 use crate::option::defs::ShmFlag;
-use crate::os::cshim::gettext;
 use crate::path::MAXPATHL;
 use crate::types::Vv;
+use i18n::gettext;
 
 /// Whether to postpone the mode message: not redrawing, or inside a mapping.
 ///

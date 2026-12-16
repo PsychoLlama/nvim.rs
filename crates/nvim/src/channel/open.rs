@@ -33,7 +33,6 @@ use crate::log::{LOGLVL_ERR, logmsg};
 use crate::message_fmt::msg_cstr;
 use crate::msgpack_rpc::channel::rpc_start;
 use crate::msgpack_rpc::server::server_owns_pipe_address;
-use crate::os::cshim::gettext;
 use crate::os::fs::os_strerror;
 use crate::os::libc::{STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO};
 use crate::os::libc::{uint16_t, uint64_t};
@@ -44,6 +43,7 @@ use crate::shell::Argv;
 use crate::startup::{EMBEDDED_MODE, EXITING, HEADLESS_MODE};
 use crate::terminal::{terminal_close, terminal_set_state};
 use crate::types::{Callback, LuaRef, VarNumber};
+use i18n::gettext;
 
 use super::reader::{callback_reader_start, schedule_channel_event};
 use super::{

@@ -25,7 +25,6 @@ use crate::memline::{ml_setname, ml_timestamp};
 use crate::memory::XString;
 use crate::message::E_NOALT;
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::os::fs::FileID;
 use crate::os::fs::{dir_exists, file_id};
 use crate::path::{
@@ -33,6 +32,7 @@ use crate::path::{
 };
 use crate::types::{CmdModFlags, Failed, LineNr};
 use crate::winlayer::{Buf, Win, tab_windows};
+use i18n::gettext;
 
 fn current_win() -> Win {
     Win::current()

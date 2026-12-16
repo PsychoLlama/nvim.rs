@@ -68,7 +68,6 @@ use crate::option::defs::{OptSet, OptVal};
 use crate::option::vars::{p_enc, p_ic, p_lpl, p_verbose};
 use crate::option::{set_option_value_give_err, vimrc_found};
 use crate::options::OPT_RUNTIMEPATH;
-use crate::os::cshim::gettext;
 use crate::os::env::ENV_SEPCHAR;
 use crate::os::fs::os_file_is_readable;
 use crate::os::input::line_breakcheck;
@@ -95,6 +94,7 @@ use crate::types::{
     ScriptId, TypVal, UserFunc, VAR_DICT, VarLock, VarNumber,
 };
 use core::cell::Cell;
+use i18n::gettext;
 use std::rc::Rc;
 use std::sync::Mutex;
 

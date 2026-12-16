@@ -62,7 +62,6 @@ use crate::message::{
 };
 use crate::option::vars::SWB_FLAGS;
 use crate::options::{OPT_SWB_FLAG_USEOPEN, OPT_SWB_FLAG_USETAB};
-use crate::os::cshim::gettext;
 use crate::terminal::buf_terminal_check_size;
 use crate::types::{Error, Handle, OptInt, Window};
 use crate::ui_compositor::ui_comp_remove_grid;
@@ -70,6 +69,7 @@ use crate::winlayer::graph::{FIRST_TABPAGE, FIRSTWIN, LASTWIN};
 use crate::winlayer::{
     Buf, FrameRef, TabPage, Win, current_topframe, new_frame, tab_windows, windows, windows_in_tab,
 };
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod alloc;

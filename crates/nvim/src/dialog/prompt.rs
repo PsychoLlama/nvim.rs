@@ -24,13 +24,13 @@ use crate::message::msg_put_ascii;
 use crate::message::set_keep_msg;
 use crate::message::state::{KEEP_MSG, KEEP_MSG_HL_ID, MSG_ROW, MSG_SCROLLED, NEED_WAIT_RETURN};
 use crate::mouse::setmouse;
-use crate::os::cshim::gettext;
 use crate::state::mode::STATE;
 use crate::types::{Callback, Key};
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_flush, ui_has};
 use crate::{cstr, formatted};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// The unset callback, as `CALLBACK_NONE`.
 const CALLBACK_NONE: Callback = Callback::None;

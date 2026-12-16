@@ -26,7 +26,6 @@ use crate::message::state::{LINES_LEFT, MSG_SCROLL, NEED_WAIT_RETURN};
 use crate::narrow::{len_as_int, number_as_int};
 use crate::option::B_IMODE_LMAP;
 use crate::option::vars::P_WINDOW;
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
 use crate::state::mode::STATE;
 use crate::state::{MODE_CMDLINE, MODE_INSERT, MODE_LANGMAP};
@@ -38,6 +37,7 @@ use crate::undo::u_save;
 use crate::winlayer::graph::{FIRSTWIN, LASTWIN};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// The indent `:append`/`:insert`/`:change` gives the first line it reads,
 /// taken from the line the command started on.  `-1` once it has been used.

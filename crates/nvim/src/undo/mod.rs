@@ -50,7 +50,6 @@ use crate::message::{
 };
 use crate::option::vars::{FDO_FLAGS, p_fs, p_ul, p_verbose};
 use crate::options::OPT_FDO_FLAG_UNDO;
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::fs::{os_free_acl, os_get_acl, os_remove, os_set_acl};
 use crate::os::input::fast_breakcheck;
 use crate::os::libc::tm;
@@ -67,6 +66,7 @@ use crate::undo::node::{UndoEntry, UndoHeader, UndoLink};
 use crate::winlayer::Win;
 use core::ffi::{c_int, c_uint, c_ulong};
 use core::ptr;
+use i18n::{gettext, ngettext};
 
 /// Constants the transpiler copied in from the headers this module includes.
 mod header {

@@ -26,9 +26,9 @@ use crate::normal::defs::MotionType;
 use crate::ops::{block_def_of, charwise_block_def};
 use crate::option::vars::P_SEL;
 use crate::register::defs::RegLines;
-use crate::tr_plural;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{c_int, c_ulong};
+use i18n::tr_plural;
 
 use super::*;
 use crate::option::cpo_has;

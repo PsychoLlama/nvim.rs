@@ -20,11 +20,11 @@ use crate::memline::{Lines, ml_replace_buf_text};
 use crate::message::E_MODIFIABLE;
 use crate::message::emsg;
 use crate::ops::skip_comment;
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
 use crate::types::{ColNr, LineNr, Pos};
 use crate::undo::u_save;
 use core::ffi::c_int;
+use i18n::gettext;
 
 use super::*;
 

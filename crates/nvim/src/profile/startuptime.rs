@@ -14,9 +14,9 @@ use crate::global_cell::GlobalCell;
 use crate::message_fmt::{msg_cstr, to_bytes};
 use crate::os::fs::{CFile, os_err_name};
 use crate::profile::{TIME_FD, startup_timing};
-use crate::tr;
 use crate::types::ProfTime;
 use core::ffi::CStr;
+use i18n::tr;
 use std::io::Write;
 
 // ---------------------------------------------------------------------------

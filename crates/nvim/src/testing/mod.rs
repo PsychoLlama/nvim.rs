@@ -35,11 +35,11 @@ use crate::ex_docmd::do_cmdline_cmd;
 use crate::ex_eval::state::SUPPRESS_ERRTHROW;
 use crate::message::state::{EMSG_ON_DISPLAY, EMSG_SILENT};
 use crate::message::{E_CANT_READ_FILE_STR, emsg};
-use crate::os::cshim::gettext;
 use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, BoolVarValue, TypVal, VAR_FLOAT, VAR_NUMBER, VarNumber, Vv,
 };
 use crate::ui::state::DID_BEEP;
+use i18n::gettext;
 
 /// Which `assert_*()` is reporting. Decides the wording of the message.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

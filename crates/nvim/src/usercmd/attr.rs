@@ -24,9 +24,9 @@ use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
 use crate::memory::ThinCString;
 use crate::message_fmt::{emsg_text, msg_bytes};
-use crate::tr;
 use crate::types::{CmdAddr, ExArgt};
 use core::ffi::{CStr, c_int};
+use i18n::tr;
 use std::ffi::CString;
 
 /// Why a `:command` attribute, or the API's spelling of one, was refused,

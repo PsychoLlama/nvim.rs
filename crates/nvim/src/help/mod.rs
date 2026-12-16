@@ -48,7 +48,6 @@ use crate::option::set_option_direct;
 use crate::option::vars::{p_hf, p_hh, p_hlg, p_sb};
 use crate::options::{OPT_BUFTYPE, OPT_FOLDMETHOD, OPT_ISKEYWORD};
 use crate::optionstr::{OptStringRef, check_buf_options};
-use crate::os::cshim::gettext;
 use crate::semsg;
 use crate::smsg;
 use crate::state::mode::RESTART_EDIT;
@@ -60,6 +59,7 @@ use crate::window::{WSP_BOT, WSP_HELP, WSP_TOP, win_close, win_enter, win_sethei
 use crate::winlayer::{Buf, Win, windows};
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;

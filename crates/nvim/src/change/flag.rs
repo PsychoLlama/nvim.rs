@@ -18,8 +18,8 @@ use crate::buffer::{BufFlags, BufRef};
 use crate::memory::ThinCString;
 use crate::message::PromptRedraw;
 use crate::optionstr::{OptString, OptStringRef};
-use crate::os::cshim::gettext;
 use crate::winlayer::Buf;
+use i18n::gettext;
 
 /// The message [`change_warning`] gives, once per buffer.
 const W_READONLY: &CStr = c"W10: Warning: Changing a readonly file";

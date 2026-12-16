@@ -38,7 +38,7 @@ use crate::spell::{compile_cap_prog_value, valid_spellfile, valid_spelllang};
 use crate::spellfile::spell_check_msm;
 use crate::spellsuggest::spell_check_sps;
 use crate::tag::LSIZE;
-use crate::tr;
+use i18n::tr;
 
 use super::frame::{invalid, new_bytes, new_value};
 use super::schema::OptKeys;

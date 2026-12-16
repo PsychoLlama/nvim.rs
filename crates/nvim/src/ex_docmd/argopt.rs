@@ -13,8 +13,8 @@ use crate::window::tab_index;
 use crate::winlayer::{TabPage, last_used_tab};
 
 use crate::semsg;
-use crate::tr_plural;
 use crate::winlayer::{Buf, Win};
+use i18n::tr_plural;
 
 /// The completion context, whose caller has promised it outlives the value.
 use core::ffi::{CStr, c_int, c_ulong};
@@ -33,7 +33,7 @@ use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::narrow::number_as_int;
 use crate::option::vars::p_confirm;
 use crate::optionstr::{get_fileformat_name, is_ff_value};
-use crate::os::cshim::ngettext;
+use i18n::ngettext;
 
 use crate::os::fs::{CFile, dir_exists, os_mkdir, os_strerror, path_exists};
 
@@ -498,7 +498,7 @@ pub(crate) fn create_exfile(fname: &CStr, forceit: bool) -> Result<std::fs::File
 /// is about, or `Untitled`, cut where upstream's `DIALOG_MSG_SIZE` buffer
 /// cut it.
 pub(crate) fn dialog_msg(format: &CStr, fname: Option<&CStr>) -> XString {
-    let fname = fname.unwrap_or_else(|| crate::os::cshim::gettext(c"Untitled"));
+    let fname = fname.unwrap_or_else(|| i18n::gettext(c"Untitled"));
     let room = DIALOG_MSG_SIZE as usize;
     XString::from_bytes(&crate::formatted!(room, format.to_bytes(), fname))
 }

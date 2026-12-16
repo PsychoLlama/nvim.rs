@@ -65,7 +65,6 @@ use crate::option::vars::{
 };
 use crate::option::{set_option_value, ui_refresh_options};
 use crate::options::{OPT_BO_FLAG_ALL, OPT_CMDHEIGHT, OPT_RDB_FLAG_FLUSH, OPT_RDB_FLAG_LINE};
-use crate::os::cshim::gettext;
 use crate::os::fs::current_dir;
 use crate::os::time::{os_hrtime, os_sleep};
 use crate::startup::{EXITING, starting};
@@ -88,6 +87,7 @@ use crate::window::{win_set_inner_size, win_ui_flush};
 use crate::winfloat::win_config_float;
 use core::ffi::c_int;
 use eventloop::queue::put_job_in;
+use i18n::gettext;
 use tui::client;
 
 use crate::api::private::validate::err_bad_number;

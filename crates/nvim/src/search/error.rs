@@ -11,9 +11,10 @@ use core::ffi::c_int;
 use super::{SEARCH_MSG, get_search_pat};
 use crate::message::{E_INTERR, emsg};
 use crate::message_fmt::{emsg_text, msg_bytes};
-use crate::os::cshim::gettext;
 use crate::regexp::Refused;
-use crate::{semsg, tr};
+use crate::semsg;
+use i18n::gettext;
+use i18n::tr;
 
 /// Where a search that found nothing gave up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

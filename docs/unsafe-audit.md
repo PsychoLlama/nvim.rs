@@ -9,14 +9,14 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **65 files**, holding **1,365 unchecked
+tree that code is confined to **66 files**, holding **1,365 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,219 of the editor's 1,284 source files (`crates/nvim/src`, the libuv
-declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, and the
+other 1,220 of the editor's 1,286 source files (`crates/nvim/src`, the libuv
+declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, gettext's `crates/i18n/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
-unsafe code, and all but 11 say so with `#![forbid(unsafe_code)]`, which the
-compiler enforces; the 10 are module roots that cannot carry the attribute
+unsafe code, and all but 12 say so with `#![forbid(unsafe_code)]`, which the
+compiler enforces; the 12 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
@@ -24,7 +24,7 @@ four classes:
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
-- **The operating system — 13 files, 179 statements.** System calls the
+- **The operating system — 14 files, 179 statements.** System calls the
   standard library does not offer, or offers with different error text:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, signals, `dlopen` and `iconv`. (The PTY's libc calls sit with
@@ -93,7 +93,8 @@ in the sections below are the same measurement, by hand.
 | `crates/streams/src/`           | foreign  |     7 |        275 |           53 | libuv: streams, sockets, children, the PTY  |
 | `event/`                        | foreign  |     2 |         40 |            1 | libuv: a channel's transport                |
 | `crates/tui/src/`               | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
-| `os/`                           | OS       |    13 |        179 |           12 | system calls                                |
+| `os/`                           | OS       |    13 |        160 |           10 | system calls                                |
+| `crates/i18n/src/catalogue.rs`  | OS       |     1 |         19 |            2 | gettext                                     |
 | `allocator.rs`                  | memory   |     1 |         16 |            4 | the global allocator                        |
 | `memory/`                       | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                  |
 | `crates/globalcell/src/lib.rs`  | memory   |     1 |         13 |            1 | the cell under every global                 |
@@ -236,15 +237,14 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 - **What:** in each file only the foreign call, its declaration and the
   buffer it fills: libuv's `uv_fs_*` and libc's `xattr`/`FILE`/`fcntl`/`write`
   (`fs/` 43), the environment, `uv_random`, `uname` and the `environ` walk
-  (`env/mod.rs` 13), `setlocale`/`nl_langinfo`/gettext's binds (`lang.rs` 5),
+  (`env/mod.rs` 13), `setlocale`/`nl_langinfo` (`lang.rs` 3),
   the `getpw*` family (`users.rs` 8), the clocks and `strftime`/`strptime`
   (`time.rs` 8), `tcdrain` and the loop polls (`input.rs` 3), the
   signals (`signal.rs` 5),
   `dlopen` for `libcall()` (`dl.rs` 13), `iconv` (`iconv.rs` 7), process
   inspection (`proc.rs` 7), and the C library surface the `libc` crate
-  lacks (`cshim.rs` 72: declarations — among them the four C globals
-  `environ`, `stdout`, `stderr` and gettext's catalogue counter, `static mut`
-  because C writes them — and the stand-ins the Miri lane runs instead of
+  lacks (`cshim.rs` 55: declarations — among them the three C globals
+  `environ`, `stdout` and `stderr`, `static mut` because C writes them — and the stand-ins the Miri lane runs instead of
   libc, one of them the C-variadic `snprintf`).
 - **Contract:** each region's `// SAFETY:` comment names the buffer and
   length handed to the call; descriptors the editor owns are
@@ -252,6 +252,17 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   expressible. Reading one variable, the working directory, `realpath`,
   the executable path and opening files are `std`, not here.
 - **Retires:** never; this is the operating system.
+
+### `crates/i18n/src/catalogue.rs` — gettext
+
+- **What:** the two lookups (`gettext`, `ngettext`), the three calls that say
+  which catalogues and codeset, and `_nl_msg_cat_cntr`, the counter gettext
+  bumps when the locale changes (19), with the Miri lane's stand-ins.
+- **Contract:** every argument is a `&CStr`. An answer that is not the msgid
+  itself is copied at once, as gettext promises it only until the next change
+  of catalogue; the counter is read and bumped on the thread messages are
+  looked up on.
+- **Retires:** with a `.mo` reader in Rust. Not planned.
 
 ### `allocator.rs` — the global allocator
 

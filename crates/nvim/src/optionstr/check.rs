@@ -19,9 +19,9 @@ use crate::formatted;
 use crate::mbyte::Codepoint;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_cstr;
-use crate::tr;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
+use i18n::tr;
 
 use crate::ascii::ascii_isdigit;
 use crate::charset::transchar;
@@ -37,10 +37,10 @@ use crate::options::{
     OPT_SWITCHBUF, OPT_TABCLOSE, OPT_TAGCASE, OPT_TERMPASTEFILTER, OPT_VIEWOPTIONS,
     OPT_VIRTUALEDIT, OPT_WILDOPTIONS,
 };
-use crate::os::cshim::gettext;
 use crate::os::libc::uint32_t;
 use crate::statusline::defs::StlOpt;
 use crate::types::Buffer;
+use i18n::gettext;
 
 use super::OptStringRef;
 

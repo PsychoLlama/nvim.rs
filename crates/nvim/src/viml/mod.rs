@@ -22,7 +22,7 @@ pub use ::vimlexpr::{
 };
 
 use crate::message::{E_INVARG, emsg};
-use crate::os::cshim::{gettext, gettext_template};
+use i18n::{gettext, translated_template};
 
 /// Parse one expression out of `input`: [`Input::parse`], with the `E474`
 /// upstream's parser says for each `<Char->` escape it cannot read.
@@ -40,7 +40,7 @@ pub(crate) fn parse<'a>(input: &mut Input<'a>, flags: ParseFlags) -> Ast<'a> {
 /// A parse error's message in the current language, its `%.*s` (where the
 /// rest of the line goes) left in place.
 pub(crate) fn error_message(error: &ParseError<'_>) -> &'static str {
-    gettext_template(error.message).unwrap_or(error.message)
+    translated_template(error.message).unwrap_or(error.message)
 }
 
 #[cfg(test)]

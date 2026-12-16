@@ -29,7 +29,6 @@ use crate::message::E_AUTOCMD_CLOSE;
 use crate::message::emsg;
 use crate::r#move::{update_topline, validate_cursor};
 use crate::narrow::number_as_int;
-use crate::os::cshim::gettext;
 use crate::os::libc::{int64_t, size_t};
 use crate::plines::win_get_fill;
 use crate::pos::MAXCOL;
@@ -42,6 +41,7 @@ use crate::window::{
     win_find_tabpage, win_get_tabwin, win_set_buf,
 };
 use crate::winlayer::Win;
+use i18n::gettext;
 use std::ffi::CString;
 
 /// The buffer `win` is showing.

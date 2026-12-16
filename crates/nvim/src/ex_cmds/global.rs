@@ -27,17 +27,17 @@ use crate::message::{emsg, msg};
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::r#move::changed_line_abv_curs;
 use crate::option::vars::p_magic;
-use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::regexp::RegMMatch;
 use crate::regexp::{RE_BOTH, RE_LAST, RE_SEARCH, RE_SUBST, char_delim, skip_regexp_in_place};
 use crate::search::{SEARCH_HIS, search_regcomp_owned};
 use crate::smsg;
-use crate::tr;
 use crate::types::Failed;
 use crate::types::{ColNr, ExArg, LineNr};
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
+use i18n::gettext;
+use i18n::tr;
 use std::ffi::CString;
 
 /// Run `cmd` on line `lnum`, with the cursor at its start.

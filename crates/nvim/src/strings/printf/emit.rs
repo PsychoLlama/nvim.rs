@@ -35,8 +35,8 @@ use crate::ascii::ascii_isdigit;
 use crate::eval::typval::NumBuf;
 use crate::mbyte::{cells_at, cluster_len};
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::types::TypVal;
+use i18n::gettext;
 
 const E_TOO_MANY_ARGS: &CStr = c"E767: Too many arguments to printf()";
 

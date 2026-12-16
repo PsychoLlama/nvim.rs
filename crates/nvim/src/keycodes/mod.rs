@@ -26,9 +26,9 @@ use crate::mbyte::Codepoint;
 use crate::message::emsg;
 use crate::message::{E_INVARG, E_USINGSID};
 use crate::option::defs::CpoFlag;
-use crate::os::cshim::gettext;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::types::{Failed, Key, ScriptId};
+use i18n::gettext;
 
 pub use ::keys::extra::*;
 pub use ::keys::{

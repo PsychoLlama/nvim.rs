@@ -33,7 +33,6 @@ use crate::ops::OpType;
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::{get_sidescrolloff_value, set_option_value};
 use crate::options::{OPT_FOLDENABLE, OPT_FOLDLEVEL};
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
 use crate::spellfile::spell_add_word;
 use crate::spellsuggest::spell_suggest;
@@ -41,6 +40,7 @@ use crate::state::mode::FINISH_OP;
 use crate::types::{ColNr, Failed, LineNr, OptInt};
 use crate::window::{set_fraction, win_setheight};
 use core::ffi::c_int;
+use i18n::gettext;
 
 use crate::r#move::{
     changed_window_setting, scroll_cursor_bot, scroll_cursor_top, validate_botline_win,

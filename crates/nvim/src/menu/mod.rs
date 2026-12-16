@@ -46,7 +46,6 @@ use crate::message::E_CANNOT_CHANGE_MENUS_WHILE_LISTING;
 use crate::message::{ReplaceOthers, emsg, special_keys_text};
 use crate::message_fmt::msg_bytes;
 use crate::normal::{visual_active, visual_select};
-use crate::os::cshim::gettext;
 use crate::os::libc::ptrdiff_t;
 use crate::popupmenu::pum_show_popupmenu;
 use crate::state::mode::{FINISH_OP, STATE};
@@ -54,8 +53,9 @@ use crate::state::{
     MODE_ASKMORE, MODE_CMDLINE, MODE_HITRETURN, MODE_INSERT, MODE_LANGMAP, MODE_NORMAL,
     MODE_TERMINAL,
 };
-use crate::tr;
 use crate::types::LIST_LEN_MAY_KNOW;
+use i18n::gettext;
+use i18n::tr;
 
 // The carve of the transpiled module; see each child's docs.
 mod complete;

@@ -48,11 +48,11 @@ use crate::memline::LineError;
 use crate::memory::XString;
 use crate::message::{E_WRITE, emsg};
 use crate::message_fmt::msg_cstr;
-use crate::os::cshim::gettext;
 use crate::os::input::fast_breakcheck;
 use crate::spell::{SpellIdx, SpellLang};
 use crate::spell::{languages, put_lang, spell_soundfold, take_lang, with_lang};
 use crate::types::Failed;
+use i18n::gettext;
 
 use super::wordtree::{NodeId, tree_add_word, wordtree_alloc, wordtree_compress};
 use super::write::{SplWriter, clear_node, put_node};

@@ -33,12 +33,12 @@ use crate::ex_docmd::cmdmod_has;
 use crate::message::emsg;
 use crate::option::vars::p_hid;
 use crate::optionstr::{OptString, OptStringRef};
-use crate::os::cshim::gettext;
 use crate::quickfix::qf_stack_get_bufnr;
 use crate::quickfix::{MSG_LOCLIST, MSG_QFLIST};
 use crate::types::{CmdModFlags, LineNr, TypVal, VAR_NUMBER, VarLock, VarNumber};
 use crate::winlayer::Buf;
 use crate::winlayer::graph::CMDWIN_BUF;
+use i18n::gettext;
 
 // ---------------------------------------------------------------------------
 // The neighbours, wrapped

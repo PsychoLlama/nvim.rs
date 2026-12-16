@@ -19,11 +19,11 @@ use crate::message::IOSIZE;
 use crate::message::msg;
 use crate::narrow::len_as_int;
 use crate::option::defs::ShmFlag;
-use crate::tr;
 use crate::ui::state::{COLUMNS, UI_MESSAGES};
 use crate::ui::ui_has;
 use crate::winlayer::Buf;
 use crate::winlayer::Win;
+use i18n::tr;
 
 /// The popup menu's view of the match list.
 ///

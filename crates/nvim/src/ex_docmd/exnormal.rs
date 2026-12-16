@@ -9,9 +9,9 @@ use crate::input::{Remap, ins_typebuf};
 use crate::keycodes::KS_SPECIAL;
 use crate::mbyte::cluster_len;
 use crate::message::{E_MODIFIABLE, E_SECURE, emsg};
-use crate::os::cshim::gettext;
 use crate::types::{CmdIdx, Key, LineNr};
 use core::ffi::CStr;
+use i18n::gettext;
 use std::ffi::CString;
 
 use crate::drawscreen::{clearmode, showmode};

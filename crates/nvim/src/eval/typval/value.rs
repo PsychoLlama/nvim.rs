@@ -16,8 +16,8 @@ use crate::guard::Depth;
 use crate::mbyte::strnicmp_in;
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::semsg;
-use crate::tr_plural;
 use ::core::ffi::CStr;
+use i18n::tr_plural;
 
 /// Release whatever `tv` holds, leaving the **empty value of its own kind**.
 ///

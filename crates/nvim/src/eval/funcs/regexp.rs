@@ -26,7 +26,6 @@ use crate::message_fmt::msg_cstr;
 use crate::narrow::{as_index, len_as_integer, number_as_int};
 use crate::option::SavedCpo;
 use crate::option::vars::p_ic;
-use crate::os::cshim::gettext;
 use crate::regexp::{NSUBEXP, RegMatch};
 use crate::regexp::{OwnedProg, RE_MAGIC, RE_STRING};
 use crate::semsg;
@@ -35,6 +34,7 @@ use crate::types::{
     VAR_DICT, VAR_LIST, VAR_NUMBER, VAR_STRING, VarLock, VarNumber,
 };
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// A pattern compiled the way the whole family compiles one, with the
 /// 'ignorecase' it was compiled under. `None` when it did not compile --

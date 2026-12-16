@@ -31,7 +31,7 @@ use crate::search::state::NO_HLSEARCH;
 use crate::state::mode::STATE;
 
 use crate::message::{msg, msg_ext_set_kind};
-use crate::os::cshim::gettext;
+use i18n::gettext;
 
 use crate::r#move::{update_topline, validate_cursor};
 use crate::normal::visual_active;

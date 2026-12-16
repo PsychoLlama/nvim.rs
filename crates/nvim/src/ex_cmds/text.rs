@@ -31,13 +31,13 @@ use crate::message_fmt::msg_bytes;
 use crate::narrow::number_as_int;
 use crate::option::TABSTOP_MAX;
 use crate::option::get_fileformat;
-use crate::os::cshim::gettext;
 use crate::plines::linetabsize_text;
 use crate::semsg;
 use crate::types::{CmdIdx, ColNr, ExArg};
 use crate::undo::u_save;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// `:ascii`.
 pub fn do_ascii(_excmd: &mut ExArg) {

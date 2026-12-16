@@ -72,7 +72,6 @@ use crate::ops::{adjust_cursor_eol, get_op_char};
 use crate::option::get_ve_flags;
 use crate::option::vars::{p_ch, p_report};
 use crate::options::{OPT_VE_FLAG_ALL, OPT_VE_FLAG_ONEMORE};
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::input::os_breakcheck;
 use crate::os::libc::{int64_t, ptrdiff_t, size_t};
 use crate::plines::CharsizeArg;
@@ -97,6 +96,7 @@ use crate::types::{
 use crate::ui::state::{COLUMNS, UI_MESSAGES};
 use crate::ui::ui_has;
 use crate::undo::{u_save, u_save_cursor};
+use i18n::{gettext, ngettext};
 
 // The carve of the transpiled module; see each child's docs.
 mod contents;

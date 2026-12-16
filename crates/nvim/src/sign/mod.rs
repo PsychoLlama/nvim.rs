@@ -56,14 +56,14 @@ use crate::insert::{BeginlineOpts, beginline};
 use crate::memory::ThinCString;
 use crate::message::{msg_str, msg_title};
 use crate::message_fmt::{emsg_text, msg_bytes};
-use crate::os::cshim::gettext;
 use crate::os::libc::{int32_t, int64_t, ptrdiff_t};
-use crate::tr;
 use crate::types::{
     ApiString, Dict, ExArg, Failed, Integer, LineNr, List, ScreenChar, TypVal, VarNumber,
 };
 use crate::window::buf_jump_open_win;
 use crate::winlayer::{Buf, Win, buffers, first_buffer, windows};
+use i18n::gettext;
+use i18n::tr;
 
 mod command;
 pub(crate) use self::command::*;

@@ -25,8 +25,8 @@ use crate::eval::{
 };
 use crate::ex_eval::aborting;
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::types::{Failed, TypVal, VAR_FUNC, VAR_PARTIAL, VAR_STRING, VAR_UNKNOWN};
+use i18n::gettext;
 
 /// Call a function by name, having parsed the name but not the arguments,
 /// which the cursor is on.

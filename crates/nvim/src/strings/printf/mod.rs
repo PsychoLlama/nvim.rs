@@ -36,8 +36,8 @@ use std::borrow::Cow;
 use crate::eval::encode::tv2echo_bytes;
 use crate::eval::typval::{NUMBUFLEN, NumBuf, tv_get_number_chk};
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::types::{Float, TypVal, VAR_FLOAT, VAR_NUMBER, VAR_STRING, VarNumber};
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod emit;

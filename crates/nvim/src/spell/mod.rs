@@ -50,10 +50,10 @@ use crate::global_cell::GlobalCell;
 use crate::input::state::GOT_INT;
 use crate::message::emsg;
 use crate::option::vars::{P_WS, p_ws};
-use crate::os::cshim::gettext;
 use crate::search::{SEARCH_KEEP, do_search};
 use crate::types::{ExArg, LineNr, Pos};
 use crate::undo::u_save_cursor;
+use i18n::gettext;
 
 mod chartab;
 mod check;

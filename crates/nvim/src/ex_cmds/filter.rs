@@ -53,7 +53,6 @@ use crate::r#move::{changed_line_abv_curs, invalidate_botline_win};
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_SHQ, p_report, p_sh, p_srr, p_stmp, p_warn};
-use crate::os::cshim::gettext;
 use crate::os::fs::os_remove;
 use crate::os::input::os_breakcheck;
 use crate::path::invocation_path_tail;
@@ -62,7 +61,6 @@ use crate::semsg;
 use crate::shell::{ShellOpts, call_shell_text};
 use crate::startup::SILENT_MODE;
 use crate::strings::escaped_bytes;
-use crate::tr;
 use crate::types::{CmdModFlags, ExArg, Failed, LineNr, OptInt};
 use crate::ui::state::ROWS;
 use crate::ui::state::UI_MESSAGES;
@@ -70,6 +68,8 @@ use crate::ui::{ui_cursor_goto, ui_has};
 use crate::undo::{buf_is_changed, u_save};
 use crate::winlayer::buffers;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
+use i18n::tr;
 use std::ffi::CString;
 
 /// The last `:!` command, so that a later `!` in the argument can stand for

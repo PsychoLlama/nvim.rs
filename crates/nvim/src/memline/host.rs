@@ -23,12 +23,12 @@ use crate::memfile::BlockId;
 use crate::message::state::NO_LINES_MSG;
 use crate::message::{iemsg, set_keep_msg};
 use crate::message_fmt::msg_cstr;
-use crate::os::cshim::gettext;
 use crate::path::shorten_dir;
 use crate::siemsg;
 use crate::statusline::trans_bufname;
 use crate::types::LineNr;
 use crate::winlayer::{Buf, MlRef};
+use i18n::gettext;
 
 /// Suppresses a second complaint about a line that cannot be read from the
 /// redraw the first one triggers, which reads the same line.

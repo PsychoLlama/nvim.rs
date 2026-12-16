@@ -7,9 +7,9 @@ use tui::client;
 
 use crate::input::state::GOT_INT;
 use crate::memory::{BLOCK_SIZE, block_vec, recycle_block};
-use crate::os::cshim::gettext;
 use crate::os::proc::os_proc_tree_kill;
 use crate::startup::{EXITING, os_exit, preserve_exit};
+use i18n::gettext;
 
 // A stream reads into one of the editor's pool blocks.
 const _: () = assert!(streams::ARENA_BLOCK_SIZE == BLOCK_SIZE);

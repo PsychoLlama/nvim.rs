@@ -27,13 +27,13 @@ use crate::message::{emsg, msg_clr_eos, msg_ext_set_kind, msg_start, msg_str, ve
 use crate::mouse::state::MOUSE_ROW;
 use crate::narrow::{as_index, number_as_int};
 use crate::option::vars::p_verbose;
-use crate::os::cshim::gettext;
 use crate::os::proc::os_kill;
 use crate::semsg;
 use crate::types::{ApiString, TypVal, VAR_LIST, VarNumber};
 use crate::ui::state::{ROWS, UI_MESSAGES};
 use crate::ui::ui_has;
 use crate::winlayer::Buf;
+use i18n::gettext;
 
 /// `{type}` spellings `confirm()` recognises, by their first letter.
 /// Anything else leaves the default in place.

@@ -9,8 +9,8 @@ use core::ffi::c_int;
 use crate::eval::typval::Unconvertible;
 use crate::memory::ThinCString;
 use crate::message_fmt::{emsg_text, msg_cstr};
-use crate::tr;
 use crate::types::Failed;
+use i18n::tr;
 
 /// Why a match was not added or removed.
 #[derive(Debug, thiserror::Error)]

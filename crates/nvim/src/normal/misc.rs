@@ -33,7 +33,6 @@ use crate::normal::{
 };
 use crate::ops::OpType;
 use crate::options::OPT_BO_FLAG_ESC;
-use crate::os::cshim::gettext;
 use crate::state::mode::{FINISH_OP, RESTART_EDIT};
 use crate::state::{may_trigger_modechanged, state_handle_k_event};
 use crate::syntax::{cur_syn_block, syn_stack_free_all};
@@ -41,6 +40,7 @@ use crate::ui::vim_beep;
 use crate::undo::any_buf_is_changed;
 use crate::window::do_window;
 use core::ffi::c_uint;
+use i18n::gettext;
 
 /// A key the command loop must swallow without doing anything: it marks the
 /// command busy so nothing else acts on it.

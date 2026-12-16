@@ -27,13 +27,13 @@ use crate::narrow::len_as_int;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_LZ, p_lz};
-use crate::os::cshim::gettext;
 use crate::search::state::{SEARCH_HL_MATCH, SEARCH_MATCH_ENDCOL, SEARCH_MATCH_LINES};
 use crate::state::mode::STATE;
 use crate::types::ColNr;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// What the prompt decided for this match.
 #[derive(Debug)]

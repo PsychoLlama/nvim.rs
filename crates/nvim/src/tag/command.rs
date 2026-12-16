@@ -21,10 +21,11 @@ use crate::message::{MSG_IOBUFF_LEN, msg};
 use crate::message_fmt::{msg_cstr, to_message};
 use crate::narrow::const_len_as_int;
 use crate::semsg;
+use crate::smsg;
 use crate::types::{Handle, Vv};
 use crate::winlayer::{Buf, Win, WinId};
-use crate::{smsg, tr};
 use core::ffi::{CStr, c_int, c_uint};
+use i18n::tr;
 
 /// The matches of the tag last looked up, in the order they are numbered.
 static TAG_MATCHES: GlobalCell<Vec<TagMatch>> = GlobalCell::new(Vec::new());

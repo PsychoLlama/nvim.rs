@@ -66,7 +66,7 @@ use crate::msgpack_rpc::server::{server_init, server_teardown};
 use crate::normal::{check_scrollbind, normal_enter};
 use crate::option::vars::{CB_FLAGS, P_LPL, P_SHADA, P_UC, P_UT, p_ch};
 use crate::option::{set_init_1, set_init_2, set_init_3, set_init_tablocal};
-use crate::os::cshim::{gettext, unbuffer_c_stdout, write_c_stderr};
+use crate::os::cshim::{unbuffer_c_stdout, write_c_stderr};
 use crate::os::env::{env_init, init_homedir, os_hint_priority};
 use crate::os::fs::CFile;
 use crate::os::lang::{init_locale, set_lang_var};
@@ -106,6 +106,7 @@ use crate::ui_client;
 use crate::ui_compositor::ui_comp_syn_init;
 use crate::window::{win_alloc_first, win_init_size, win_new_screensize};
 use crate::winlayer::{Win, first_window, windows};
+use i18n::gettext;
 
 /// Bring up the event loop and everything that hangs off it.
 ///

@@ -2,7 +2,7 @@
 //!
 //! An untranslated message never comes here -- `format_args!` has already
 //! rendered it, checked against its arguments at compile time. This is the
-//! other half of [the module's trade-off](super): a catalogue's template is
+//! other half of [the crate's trade-off](super): a catalogue's template is
 //! text that arrives at runtime, so something has to read it.
 //!
 //! The language is vim's `printf`, because that is what every msgid in this

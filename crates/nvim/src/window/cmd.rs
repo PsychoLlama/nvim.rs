@@ -48,13 +48,13 @@ use crate::os::libc::int64_t;
 use crate::pos::MAXLNUM;
 use crate::quickfix::qf_view_result;
 use crate::tag::state::{G_DO_TAGPREVIEW, POSTPONED_SPLIT};
-use crate::tr_c;
 use crate::types::{Failed, LineNr, WinConfig};
 use crate::ui::state::UI_MULTIGRID;
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::ui_has;
 use crate::winfloat::{WIN_CONFIG_INIT, win_new_float};
 use crate::winlayer::graph::{FIRSTWIN, LASTWIN};
+use i18n::tr_c;
 
 // The letters CTRL-W dispatches on, beside the control characters
 // (`Key::CTRL_*`) and the named keys that do the same.

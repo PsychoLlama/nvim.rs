@@ -10,7 +10,7 @@
 
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_cstr;
-use crate::tr;
+use i18n::tr;
 
 /// A refusal, carrying the rest of the document it names.
 #[derive(Debug, thiserror::Error)]

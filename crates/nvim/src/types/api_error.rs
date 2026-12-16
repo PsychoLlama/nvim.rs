@@ -152,7 +152,7 @@ impl Error {
 #[macro_export]
 macro_rules! api_error {
     ($kind:expr, $lit:literal $(, $arg:expr)* $(,)?) => {{
-        const { $crate::message_fmt::check_template($lit) };
+        const { ::i18n::check_template($lit) };
         $crate::types::Error::new($kind, ::core::format_args!($lit $(, $arg)*))
     }};
 }

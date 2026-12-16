@@ -49,7 +49,6 @@ use crate::option::defs::FoFlag;
 use crate::option::get_ve_flags;
 use crate::option::vars::{CB_FLAGS, P_SEL, p_sta, p_to, p_ww};
 use crate::options::{OPT_CB_FLAG_UNNAMED, OPT_CB_FLAG_UNNAMEDPLUS, OPT_VE_FLAG_ALL};
-use crate::os::cshim::gettext;
 use crate::register::RegName;
 use crate::register::defs::{
     PUT_BLOCK_INNER, PUT_CURSEND, PUT_FIXINDENT, PUT_LINE, PUT_LINE_FORWARD, PUT_LINE_SPLIT,
@@ -63,6 +62,7 @@ use crate::textformat::{auto_format, has_format_option};
 use crate::types::{ColNr, LineNr};
 use crate::undo::{u_clearline, u_save, u_save_cursor, u_savesub};
 use core::ffi::{CStr, c_int, c_uint};
+use i18n::gettext;
 
 /// Refuse a change in a prompt buffer that is not on its own editable line.
 fn prompt_refuses(cmd_arg: &mut CmdArg) -> bool {

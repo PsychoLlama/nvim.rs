@@ -41,7 +41,6 @@ use crate::ex_docmd::{
 use crate::file_search::{FileNameOpts, file_name_at_cursor};
 use crate::message::{E_USINGSID, emsg, msg_make};
 use crate::option::vars::{P_GP, P_MP, p_wic};
-use crate::os::cshim::gettext;
 use crate::path::{MAXPATHL, PATH_ESC_WILDCARDS};
 use crate::path::{full_name_save, has_wildcard, path_try_shorten_fname, tail_index};
 use crate::quickfix::grep_internal;
@@ -50,6 +49,7 @@ use crate::runtime::state::CURRENT_SCTX;
 use crate::strings::{escaped_bytes, replaced_all};
 use crate::types::{CmdLine, ExArg, ExArgt, Failed, LineNr, Vv};
 use crate::winlayer::Buf;
+use i18n::gettext;
 
 /// `:make` and `:grep` are 'makeprg'/'grepprg' with `$*` replaced by the
 /// argument — spliced in here, before `%` and `#` are expanded, so that

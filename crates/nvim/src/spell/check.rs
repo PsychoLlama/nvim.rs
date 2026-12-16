@@ -39,12 +39,12 @@ use crate::highlight::Hlf;
 use crate::mbyte::{c_cluster_len, char_at, head_off};
 use crate::message::E_NO_SPELL;
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::regexp::RegMatch;
 use crate::regexp::vim_regexec;
 use crate::spell::LangId;
 use crate::spellsuggest::spell_suggest_list;
 use crate::types::{ColNr, LineNr};
+use i18n::gettext;
 
 use super::chartab::{casefold_len, spell_iswordp, spell_iswordp_nmw, step, tail};
 use super::lookup::{find_prefix, find_word};

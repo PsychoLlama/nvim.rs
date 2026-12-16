@@ -5,7 +5,7 @@ use crate::channel::CHAN_STDERR;
 use crate::eval::DICT_MAXNEST;
 use crate::ex_docmd::ends_excmd;
 use crate::fileio::{BAD_DROP, BAD_KEEP};
-use crate::os::cshim::gettext;
+use i18n::gettext;
 
 use crate::eval::typval::DO_NOT_FREE_CNT;
 use crate::option::defs::{OPT_VAL_TYPE_BOOLEAN, OPT_VAL_TYPE_NUMBER, OPT_VAL_TYPE_STRING};

@@ -36,7 +36,6 @@ use crate::normal::{
 };
 use crate::option::vars::p_magic;
 use crate::optionstr::{OptString, OptStringRef, local_or_global};
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
 use crate::search::state::NO_SMARTCASE;
 use crate::state::MODE_TERMINAL;
@@ -47,6 +46,7 @@ use crate::types::{ColNr, Failed, LineNr};
 use crate::undo::curbuf_is_changed;
 use crate::window::check_can_set_curbuf_disabled;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// Run one of the identifier commands from outside the command loop, with a
 /// command argument built for it. `CTRL-W ]` and friends use this.

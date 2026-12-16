@@ -23,7 +23,6 @@ use crate::message::{E_NOTMP, E_WILDEXPAND};
 use crate::message::{emsg, msg, msg_start};
 use crate::message_fmt::msg_cstr;
 use crate::option::vars::p_sh;
-use crate::os::cshim::gettext;
 use crate::os::fs::{can_execute, dir_exists, os_remove, path_exists};
 use crate::os::time::os_delay;
 use crate::path::{ExpandFlags, add_pathsep, has_wildcard, invocation_path_tail, path_tail};
@@ -32,6 +31,7 @@ use crate::types::Failed;
 use crate::ui::state::ROWS;
 use core::ffi::{CStr, c_int};
 use core::ops::Range;
+use i18n::gettext;
 use std::ffi::{CString, OsStr};
 use std::os::unix::ffi::OsStrExt;
 

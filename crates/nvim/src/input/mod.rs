@@ -59,7 +59,6 @@ use crate::option::vars::{
     p_fs, p_lrm, p_lz, p_mmd, p_paste, p_sc, p_smd, p_timeout, p_tm, p_ttimeout, p_ttm, p_uc,
 };
 use crate::options::OPT_BO_FLAG_ERROR;
-use crate::os::cshim::gettext;
 use crate::os::input::{input_get, line_breakcheck, os_char_avail};
 use crate::os::libc::{ptrdiff_t, size_t, uint8_t, uint64_t};
 use crate::state::mode::{FINISH_OP, RESTART_EDIT, STATE};
@@ -71,6 +70,7 @@ use crate::types::{ApiString, Array, ColNr, Error, Integer, OptInt, TypVal, VarN
 use crate::ui::{ui_busy_start, ui_busy_stop, ui_cursor_goto, ui_flush, vim_beep};
 use crate::undo::u_sync;
 use crate::winlayer::graph::CMDWIN_TYPE;
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod buffers;

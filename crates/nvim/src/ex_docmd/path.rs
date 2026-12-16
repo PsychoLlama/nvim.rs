@@ -15,7 +15,6 @@ use crate::file_search::{do_autocmd_dirchanged, vim_chdir};
 use crate::guard::Lock;
 use crate::memory::{ThinCString, XString};
 use crate::message::{emsg, msg};
-use crate::os::cshim::gettext;
 use crate::os::fs::current_dir;
 use crate::os::fs::os_chdir;
 use crate::path::path_fnamecmp;
@@ -29,6 +28,7 @@ use crate::window::{
 use crate::winlayer::{Buf, TabPage, Win};
 use core::ffi::CStr;
 use core::ffi::{c_int, c_uint};
+use i18n::gettext;
 
 use crate::cmdexpand::{UserList, expand_process_user_list};
 use crate::eval::typval::{

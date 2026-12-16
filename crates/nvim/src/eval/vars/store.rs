@@ -15,9 +15,9 @@ use crate::eval::typval::DI_FLAGS_RO;
 use crate::eval::typval::DI_FLAGS_RO_SBX;
 use crate::eval::typval::DictRef;
 use crate::semsg;
-use crate::tr_plural;
 use crate::types::Failed;
 use core::ffi::c_int;
+use i18n::tr_plural;
 
 use super::*;
 use crate::message::emsg;

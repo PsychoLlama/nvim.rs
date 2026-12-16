@@ -1007,6 +1007,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/treesitter/src/",
     "crates/streams/src/",
     "crates/tui/src/",
+    "crates/i18n/src/",
 )
 
 
@@ -1175,6 +1176,8 @@ PERIMETER = {
     "objects reached by address",
     "crates/nvim/src/os/": "the operating system: syscalls through libc and "
     "libuv, the PTY, spawning a child, the environment",
+    "crates/i18n/src/catalogue.rs": "GNU gettext: the lookups, the calls "
+    "that say which catalogues, and its counter of locale changes",
     "crates/tui/src/": "the terminal's libuv handles: the output tty/pipe "
     "on a private write loop, stdin's read stream, the timers and the "
     "SIGWINCH watcher, plus `tcgetattr`, `uv_chdir` and the suspend `kill`",

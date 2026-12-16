@@ -12,9 +12,9 @@
 #![forbid(unsafe_code)]
 
 use crate::message_fmt::{emsg_text, msg_cstr};
-use crate::os::cshim::gettext;
-use crate::tr;
 use crate::types::Failed;
+use i18n::gettext;
+use i18n::tr;
 
 /// Why `readfile` did not read the file.
 #[derive(Debug, thiserror::Error)]

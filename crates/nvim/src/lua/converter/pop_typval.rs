@@ -32,12 +32,12 @@ use crate::global_cell::GlobalCell;
 use crate::lua::refs::StackRefs;
 use crate::message::emsg;
 use crate::narrow::{float_as_i64, len_as_int};
-use crate::os::cshim::gettext;
 use crate::os::libc::size_t;
 use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, Failed, ListItem, LuaRef, OBJECT_TYPE_ARRAY, OBJECT_TYPE_DICT,
     OBJECT_TYPE_FLOAT, OBJECT_TYPE_NIL, SPECIAL_VAR_NULL, TypVal,
 };
+use i18n::gettext;
 use luajit::abi::lua_Number;
 use luajit::ffi::LUA_NOREF;
 use luajit::stack::{At, Kind, Stack};

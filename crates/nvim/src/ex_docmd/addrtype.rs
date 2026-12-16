@@ -22,7 +22,7 @@ use crate::ex_docmd::CMDNAMES;
 use crate::ex_docmd::window::{current_tab_nr, current_win_nr};
 
 use crate::message::iemsg;
-use crate::os::cshim::gettext;
+use i18n::gettext;
 
 use crate::types::{CmdAddr, ExArg, LineNr};
 use crate::winlayer::{Buf, Win};

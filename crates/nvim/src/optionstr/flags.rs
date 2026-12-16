@@ -24,7 +24,7 @@ use crate::memory::ThinCString;
 use crate::option::defs::{OptError, OptIndex, OptSet};
 use crate::option::{OPT_FLAG_COMMA, OPT_FLAG_ONE_COMMA, get_option, option_var};
 use crate::options::{OPT_FILEFORMAT, OPT_FILEFORMATS, OPT_SESSIONOPTIONS, OPT_VIEWOPTIONS};
-use crate::os::cshim::gettext;
+use i18n::gettext;
 
 use super::frame::new_bytes;
 use super::illegal_char;

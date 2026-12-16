@@ -15,18 +15,18 @@
 
 use crate::message_fmt::msg_cstr;
 use crate::option::B_IMODE_LAST;
-use crate::tr;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
+use i18n::tr;
 
 use crate::message::{E_INVARG, E_POSITIVE, E_SCROLL, E_WINHEIGHT, E_WINWIDTH};
 use crate::option::defs::{MAX_MCO, OptError, OptIndex, OptVal, OptionSetFlags};
 use crate::option::vars::{p_wh, p_wiw, p_wmh, p_wmw};
 use crate::options::*;
-use crate::os::cshim::gettext;
 use crate::types::OptInt;
 use crate::ui::state::ROWS;
 use crate::window::{min_rows_for_all_tabpages, win_default_scroll};
+use i18n::gettext;
 
 use super::{
     MAX_NUMBERWIDTH, MIN_COLUMNS, SB_MAX, TABSTOP_MAX, get_option, get_option_unset_value,

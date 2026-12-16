@@ -18,10 +18,10 @@ use crate::mbyte::canonize;
 use crate::memline::MlFlags;
 use crate::narrow::len_as_int;
 use crate::os::fs::NODE_WRITABLE;
-use crate::tr_plural;
 use crate::types::ColNr;
 use crate::ui::{ui_busy_start, ui_busy_stop};
 use core::ffi::{CStr, c_int, c_uint};
+use i18n::tr_plural;
 use std::ffi::CString;
 
 use crate::autocmd::apply_autocmds_exarg;
@@ -54,7 +54,6 @@ use crate::option::{cpo_has, get_bkc_flags, shortmess};
 use crate::options::{
     OPT_BKC_FLAG_AUTO, OPT_BKC_FLAG_BREAKHARDLINK, OPT_BKC_FLAG_BREAKSYMLINK, OPT_BKC_FLAG_YES,
 };
-use crate::os::cshim::gettext;
 use crate::os::fs::meta::VimAcl;
 use crate::os::fs::{FileInfo, os_strerror};
 use crate::os::fs::{
@@ -72,6 +71,7 @@ use crate::types::{CmdModFlags, ExArg, Failed, LineNr, Pos};
 use crate::ui::ui_flush;
 use crate::undo::{curbuf_is_changed, u_unchanged, u_update_save_nr, u_write_undo};
 use crate::winlayer::Buf;
+use i18n::gettext;
 use uv::{uv_gid_t, uv_uid_t};
 
 // The carve of the transpiled module; see each child's docs.

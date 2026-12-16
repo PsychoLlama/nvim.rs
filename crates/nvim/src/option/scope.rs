@@ -24,7 +24,7 @@ use crate::undo::NO_LOCAL_UNDOLEVEL;
 use core::ffi::c_int;
 
 use crate::message::iemsg;
-use crate::os::cshim::gettext;
+use i18n::gettext;
 // The generated index enum and `local_var`, the ladder naming each local
 // option's field.
 use crate::option::defs::{OptIndex, OptScope, OptValType, OptVar, OptionSetFlags};

@@ -52,7 +52,6 @@ use crate::option::{OptionTarget, parse_winhl_opt, set_option_direct_for};
 use crate::options::OPT_BUFHIDDEN;
 use crate::optionstr::OptKeys;
 use crate::optionstr::OptStringRef;
-use crate::os::cshim::gettext;
 use crate::os::fs::dirname_within;
 use crate::path::MAXPATHL;
 use crate::plines::{linetabsize, plines_m_win};
@@ -75,6 +74,7 @@ use crate::window::{
 use crate::winlayer::{
     Buf, TabPage, Win, WinId, first_window, last_window, windows, windows_back, windows_in_tab,
 };
+use i18n::gettext;
 
 pub(crate) const ALIGN_LEFT: AlignTextPos = 0;
 pub(crate) const WIN_STYLE_UNUSED: WinStyle = 0;

@@ -16,13 +16,13 @@ use crate::memory::ThinCString;
 use crate::message::IOSIZE;
 use crate::message::msg_put_ascii;
 use crate::narrow::number_as_int;
-use crate::os::cshim::gettext;
 use crate::pos::MAXCOL;
 use crate::tag::TAGSTACKSIZE;
 use crate::types::{Failed, VAR_LIST};
 use crate::types::{Handle, Window};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 use slot::EditPart;
 
 /// `emsg(_(msg))`: report one of this family's messages.

@@ -40,7 +40,6 @@ use crate::option::vars::{JOP_FLAGS, SWB_FLAGS, p_sol};
 use crate::options::{
     OPT_JOP_FLAG_VIEW, OPT_SWB_FLAG_NEWTAB, OPT_SWB_FLAG_SPLIT, OPT_SWB_FLAG_VSPLIT,
 };
-use crate::os::cshim::gettext;
 use crate::os::fs::FileID;
 use crate::os::fs::file_id;
 use crate::os::libc::uint64_t;
@@ -57,6 +56,7 @@ use crate::window::{WSP_VERT, swbuf_goto_win_with_buf, win_split};
 pub(crate) use crate::winlayer::graph::alloc_unregistered_buffer;
 use crate::winlayer::graph::{FIRSTBUF, LASTBUF};
 use crate::winlayer::{Buf, Win, buffers_back, register_buffer, windows};
+use i18n::gettext;
 use slot::SlotBox;
 
 use super::expand::buflist_match;

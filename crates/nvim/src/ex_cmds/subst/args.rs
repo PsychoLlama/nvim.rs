@@ -27,10 +27,10 @@ use crate::option::vars::p_magic;
 use crate::regexp::RegMMatch;
 use crate::regexp::{RE_LAST, RE_SEARCH, RE_SUBST, regtilde_owned, skip_regexp_in_place};
 use crate::search::{SEARCH_HIS, search_regcomp_owned};
-use crate::tr;
 use crate::types::{CmdIdx, ColNr, ExArg, Failed};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
+use i18n::tr;
 use std::ffi::CString;
 
 /// Why `:substitute` refused its arguments, and the message that says so

@@ -319,7 +319,7 @@ pub type OptValType = ::core::ffi::c_int;
 #[derive(Debug, thiserror::Error)]
 pub enum OptError {
     /// One of the message statics, translated when it is said.
-    #[error("{}", crate::message_fmt::msg_cstr(crate::os::cshim::gettext(.0)))]
+    #[error("{}", crate::message_fmt::msg_cstr(i18n::gettext(.0)))]
     Static(&'static ::core::ffi::CStr),
     /// A message the callback formatted, naming the value it disliked:
     /// already translated.
@@ -347,7 +347,7 @@ impl OptError {
     /// told `vim_snprintf` its `errbuf` was.
     pub const ROOM: usize = IOSIZE as usize;
 
-    /// A rejection a callback formatted (with [`tr!`](crate::tr)), cut to
+    /// A rejection a callback formatted (with [`tr!`](i18n::tr)), cut to
     /// the [`ROOM`](Self::ROOM) upstream's buffer had.
     pub fn formatted(text: String) -> Self {
         let message = crate::message_fmt::to_message(text, Self::ROOM);

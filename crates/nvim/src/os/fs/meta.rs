@@ -33,10 +33,10 @@ use std::os::fd::IntoRawFd as _;
 use super::{LIBUV_SUCCESS, NO_LOOP, R_OK, W_OK, dir_exists, fs_ok, fs_request, fs_result};
 use crate::log::G_STATS;
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::os::fs::{FileID, FileInfo};
 use crate::os::libc::{size_t, ssize_t};
 use ::libc::{E2BIG, getxattr, listxattr, setxattr};
+use i18n::gettext;
 use uv::uv_code;
 use uv::{
     uv_fs_access, uv_fs_chmod, uv_fs_chown, uv_fs_close, uv_fs_lstat, uv_fs_stat, uv_fs_utime,

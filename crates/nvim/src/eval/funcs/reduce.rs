@@ -17,12 +17,12 @@ use crate::mbyte::cluster_len;
 use crate::memory::ThinCString;
 use crate::message::emsg;
 use crate::message::state::CALLED_EMSG;
-use crate::os::cshim::gettext;
 use crate::semsg;
 use crate::types::{
     TypVal, VAR_BLOB, VAR_DICT, VAR_FUNC, VAR_LIST, VAR_PARTIAL, VAR_STRING, VarLock, VarNumber,
 };
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// A Number typval.
 const fn number_tv(n: VarNumber) -> TypVal {

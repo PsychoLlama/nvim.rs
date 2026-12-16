@@ -74,7 +74,6 @@ use crate::options::{
     OPT_COT_FLAG_MENUONE, OPT_COT_FLAG_NEAREST, OPT_COT_FLAG_NOINSERT, OPT_COT_FLAG_NOSELECT,
     OPT_COT_FLAG_NOSORT, OPT_COT_FLAG_PATHOPT, OPT_COT_FLAG_PREINSERT, OPT_COT_FLAG_PRESELECT,
 };
-use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, os_breakcheck};
 use crate::os::libc::{ptrdiff_t, size_t, uint64_t};
 use crate::os::time::os_hrtime;
@@ -109,6 +108,7 @@ use crate::undo::undo_allowed;
 use crate::window::win_valid;
 use crate::winfloat::win_float_find;
 use crate::winlayer::{BufId, WinId};
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod mode;

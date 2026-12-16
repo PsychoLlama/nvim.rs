@@ -66,7 +66,6 @@ use crate::option::{
 };
 use crate::options::OPT_FILEENCODING;
 use crate::optionstr::OptString;
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::fs::S_IFMT;
 use crate::os::fs::{Directory, FileInfo};
 use crate::os::fs::{
@@ -97,6 +96,7 @@ use crate::undo::{
 };
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
+use i18n::{gettext, ngettext};
 use std::fs::File;
 use std::io::{ErrorKind, Seek, SeekFrom};
 use uv::uv_gid_t;

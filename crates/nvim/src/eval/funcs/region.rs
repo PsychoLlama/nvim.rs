@@ -21,10 +21,10 @@ use crate::option::vars::P_SEL;
 use crate::register::defs::BlockDef;
 use crate::state::mode::VIRTUAL_OP;
 use crate::state::virtual_active;
-use crate::tr;
 use crate::types::Handle;
 use crate::types::{ColNr, LIST_LEN_MAY_KNOW, LineNr, Pos, TypVal, VAR_DICT, VarNumber};
 use core::ffi::{CStr, c_int};
+use i18n::tr;
 
 use crate::ascii::CTRL_V;
 use crate::winlayer::{Buf, Win};

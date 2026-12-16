@@ -32,7 +32,6 @@ use crate::option::defs::ShmFlag;
 use crate::option::shortmess;
 use crate::option::vars::{FDO_FLAGS, P_SCS, P_WS, p_scs, p_ws};
 use crate::options::OPT_FDO_FLAG_SEARCH;
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
 use crate::pos::clearpos;
 use crate::regexp::RE_LAST;
@@ -40,6 +39,7 @@ use crate::search::{BACKWARD, FORWARD, SEARCH_START, findmatchlimit, reset_searc
 use crate::textobject::findpar;
 use crate::types::{ColNr, LineNr, Pos};
 use core::ffi::{CStr, c_int, c_uint};
+use i18n::gettext;
 
 /// Whether the character at `col` of `line` continues a `FIND_EVAL`
 /// expression rather than ending it -- `.`, `->` and a balanced `[...]`

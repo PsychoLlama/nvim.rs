@@ -47,8 +47,8 @@
 
 pub(crate) mod state;
 use crate::fuzzy::FUZZY_SCORE_NONE;
-use crate::os::cshim::gettext;
 use crate::undo::{NO_LOCAL_UNDOLEVEL, buf_is_changed};
+use i18n::gettext;
 
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::fire_autocmds;

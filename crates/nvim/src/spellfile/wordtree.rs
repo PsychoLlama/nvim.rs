@@ -99,11 +99,11 @@ use crate::mbyte::valid_utf8;
 use crate::message::state::{MSG_COL, MSG_DIDOUT};
 use crate::message::{msg_clr_eos, msg_start, msg_str};
 use crate::option::vars::p_verbose;
-use crate::os::cshim::gettext;
 use crate::os::input::fast_breakcheck;
 use crate::spell::{captype, casefold_len};
 use crate::types::Failed;
 use crate::ui::ui_flush;
+use i18n::gettext;
 
 use super::{MAXWLEN, SpellInfo, spell_message_fmt};
 

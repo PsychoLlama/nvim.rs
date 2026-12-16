@@ -36,9 +36,9 @@ use std::collections::hash_map::Entry;
 
 use crate::mbyte::{c_cluster_len, char_at, char_len, encode_char, utf_char2len};
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::spell::{RepItem, SalFirst, SalItem, SpellLang};
 use crate::spell::{ascii_spell_chartab, count_common_word};
+use i18n::gettext;
 
 use super::spl::{SpellReadError, Spl, SplResult, trim_nul};
 use super::{

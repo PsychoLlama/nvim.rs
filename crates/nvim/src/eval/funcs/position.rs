@@ -19,7 +19,6 @@ use crate::message_fmt::msg_cstr;
 use crate::r#move::{WinValid, update_curswant};
 use crate::narrow::{number_as_col, number_as_int};
 use crate::option::vars::P_SPK;
-use crate::os::cshim::gettext;
 use crate::pos::MAXCOL;
 use crate::search::{
     BACKWARD, FORWARD, last_csearch, last_csearch_forward, last_csearch_until,
@@ -33,6 +32,7 @@ use crate::types::{Handle, LineNr};
 use crate::window::state::SKIP_UPDATE_TOPLINE;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// "End of line", the column sentinel. `MAXCOL` is spelled as an unsigned
 /// constant but every column it is compared against is a `ColNr`.

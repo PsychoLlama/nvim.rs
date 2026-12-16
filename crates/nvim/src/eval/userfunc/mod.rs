@@ -52,7 +52,6 @@ use crate::message::{
 };
 use crate::message_fmt::msg_bytes;
 use crate::option::vars::{p_ic, p_mfd, p_verbose};
-use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::path::path_fnamecmp;
 use crate::profile::{
@@ -71,6 +70,7 @@ use crate::types::{
 };
 use crate::ui::state::{ROWS, UI_CMDLINE};
 use crate::ui::ui_has;
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod args;

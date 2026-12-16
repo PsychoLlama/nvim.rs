@@ -53,7 +53,6 @@ use crate::message::{emsg, msg_display, msg_ext_set_kind, msg_putchar, msg_start
 use crate::normal::do_check_scrollbind;
 use crate::option::findfunc_is_set;
 use crate::option::vars::{P_PVP, p_pvh};
-use crate::os::cshim::gettext;
 use crate::os::input::os_breakcheck;
 use crate::popupmenu::pum_make_popup;
 use crate::tag::state::{G_DO_TAGPREVIEW, POSTPONED_SPLIT_FLAGS, POSTPONED_SPLIT_TAB};
@@ -65,6 +64,7 @@ use crate::window::{
     tabpage_move, valid_win,
 };
 use crate::winlayer::{Buf, TabPage, Win, tabs, windows, windows_in_tab};
+use i18n::gettext;
 
 // ---------------------------------------------------------------------------
 // The command's own arguments.

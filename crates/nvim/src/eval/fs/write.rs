@@ -29,15 +29,16 @@ use crate::memory::ThinCString;
 use crate::message::emsg;
 use crate::message_fmt::msg_cstr;
 use crate::option::vars::p_fs;
-use crate::os::cshim::gettext;
 use crate::os::fs::os_strerror;
 use crate::path::full_name_save;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::runtime::{SID_API_CLIENT, script_is_lua};
+use crate::semsg;
 use crate::types::Failed;
 use crate::types::{Blob, List, ListItem, TypVal, VAR_BLOB, VAR_LIST, VAR_STRING, VarNumber};
-use crate::{semsg, tr};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
+use i18n::tr;
 
 // ---------------------------------------------------------------------
 // The messages

@@ -1,35 +1,11 @@
-//! Compile-checked message formatting: the Rust-side face of the message.rs
-//! entry points.
+//! Showing formatted messages: the Rust-side face of the message.rs entry
+//! points.
 //!
-//! The transpiled tree reported messages through `printf`-style calls whose
-//! format strings the compiler could not check against their arguments. What
-//! lives here is the replacement, and it is one mechanism:
-//!
-//! - a call site writes [`semsg!`]/[`smsg!`]/[`tr!`] with a *Rust* format
-//!   string, which `format_args!` checks against the arguments at compile
-//!   time, and
-//! - the literal doubles as the msgid, so the message is still translatable:
-//!   [`render`] asks the catalogue for the literal and, when a catalogue
-//!   answers, renders the *translated* template through [`render_template`]
-//!   instead.
-//!
-//! # The gettext trade-off, resolved
-//!
-//! `format_args!` needs a literal; `gettext` needs a runtime lookup. The two
-//! meet by doing both: the literal is compiled *and* looked up. The
-//! untranslated answer -- the only one in a tree that ships no catalogues --
-//! costs one cached lookup and takes the compiled path, so translation is
-//! free where it is unused. A translated answer takes the interpreter, which
-//! reads the same conversions vim's own `printf` does (`%s`, `%d`, `%ld`,
-//! `%c`, `%.*s`, `%5ld`, `%1$s`, `%%`) as well as Rust's `{}` and `{0}`, so a
-//! catalogue written against either spelling of a message renders correctly.
-//! The interpreter is unit-tested directly, against hand-built templates,
-//! because no catalogue in the tree exercises it.
-//!
-//! The arguments reach the interpreter as [`TrArg`] -- a `&dyn Display` and
-//! nothing else. That is what closes the hole the variadic macros left open:
-//! there is no argument *width* for a template to get wrong, so a translator
-//! cannot crash the editor by writing `%d` where the message had `%s`.
+//! A call site writes [`semsg!`] or [`smsg!`] with a *Rust* format string,
+//! which is checked against its arguments at compile time and doubles as the
+//! msgid: `nvim-i18n` has the text in the user's language, and what is here
+//! is each way of showing it. A message that is suppressed is never
+//! formatted, which is why it arrives as a closure.
 //!
 //! # What is left of the C dialect
 //!
@@ -43,116 +19,11 @@ use crate::message::{
     MSG_IOBUFF_LEN, SEMSG_ERRBUF_LEN, SEMSG_MULTILINE_ERRBUF_LEN, emsg, emsg_multiline_text,
     emsg_not_now, msg, msg_keep_text, msg_schedule_semsg_text, swmsg_text,
 };
-use crate::os::cshim::{gettext, gettext_template};
 use core::ffi::{CStr, c_int};
-use core::fmt;
 pub(crate) use logmsg::arg::{
     BytesDisplay, CDisplay, msg_addr, msg_bytes, msg_bytes_opt, msg_cstr, msg_cstr_opt, to_bytes,
 };
 use std::ffi::CString;
-
-mod template;
-
-// ---------------------------------------------------------------------------
-// Arguments
-
-/// One message argument, as the template interpreter sees it.
-///
-/// Deliberately just a `Display`: the interpreter picks padding and width off
-/// the *template*, and the value renders itself. A template asking for a
-/// conversion the value is not -- `%d` against a string, say -- gets the
-/// value's own rendering rather than a misread machine word, which is the
-/// whole reason the variadic macros are gone.
-#[derive(Clone, Copy)]
-pub(crate) struct TrArg<'a>(&'a dyn fmt::Display);
-
-/// The argument as it renders: a `dyn Display` is all there is to show.
-impl fmt::Debug for TrArg<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("TrArg")
-            .field(&format_args!("{}", self.0))
-            .finish()
-    }
-}
-
-impl<'a> TrArg<'a> {
-    /// `value` as a message argument. Spelled by the macros, not by hand.
-    #[doc(hidden)]
-    pub(crate) fn of<T: fmt::Display>(value: &'a T) -> Self {
-        Self(value)
-    }
-}
-
-impl fmt::Display for TrArg<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Rendering
-
-/// The message `msgid` describes: the catalogue's template when it has one,
-/// and `rendered` -- what `format_args!` already produced -- when it does not.
-///
-/// Spelled by the macros, not by hand.
-#[doc(hidden)]
-pub(crate) fn render(
-    msgid: &'static str,
-    rendered: fmt::Arguments<'_>,
-    args: &[TrArg<'_>],
-) -> String {
-    match gettext_template(msgid) {
-        Some(template) => template::render_template(template, args),
-        None => rendered.to_string(),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The compile-time check
-
-/// Reject a message literal that still holds a C `printf` conversion.
-///
-/// `format_args!` already checks the Rust placeholders against the arguments;
-/// what it cannot see is a `%s` left behind by a half-finished conversion,
-/// which would print itself and silently drop an argument. Spelled inside a
-/// `const` block by the macros, so a stale conversion fails the build.
-///
-/// # Panics
-/// At compile time, when `template` holds a conversion.
-#[doc(hidden)]
-pub(crate) const fn check_template(template: &str) {
-    let b = template.as_bytes();
-    let mut i = 0;
-    while i + 1 < b.len() {
-        if b[i] != b'%' {
-            i += 1;
-            continue;
-        }
-        if b[i + 1] == b'%' {
-            i += 2;
-            continue;
-        }
-        let mut j = i + 1;
-        while j < b.len()
-            && matches!(
-                b[j],
-                b'0'..=b'9' | b'-' | b'+' | b'.' | b'*' | b'#' | b'\'' | b' '
-            )
-        {
-            j += 1;
-        }
-        while j < b.len() && matches!(b[j], b'h' | b'l' | b'L' | b'z' | b'j' | b't') {
-            j += 1;
-        }
-        assert!(
-            !(j < b.len() && matches!(b[j], b's' | b'd' | b'i' | b'u' | b'x' | b'X' | b'o')),
-            "this message still holds a C printf conversion: write it as a Rust \
-             placeholder and pass the argument, or spell the percent as `%%`"
-        );
-        i += 1;
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Reporting
@@ -179,29 +50,6 @@ pub(crate) fn report_emsg(message: impl FnOnce() -> String) -> bool {
         return true;
     }
     emsg(&to_message(message(), SEMSG_ERRBUF_LEN))
-}
-
-/// Render a message whose *template* is data rather than a literal, through
-/// the same interpreter a translated message takes.
-///
-/// The compile-checked macros cannot serve a caller whose format is chosen at
-/// runtime: `ngettext`'s plural form, which only the catalogue knows, or a
-/// shared `e_*` constant behind a helper two dozen call sites reach. Those
-/// render here. The *template* is unchecked, as it must be -- but the
-/// arguments are [`TrArg`]s, so the class of bug the variadic macros carried
-/// is gone either way: nothing here can read a machine word at the wrong
-/// width, and a template asking for a conversion its argument is not gets the
-/// argument's own rendering.
-///
-/// `template` is translated first, so a call site passes the msgid.
-pub(crate) fn tr_template(template: &'static CStr, args: &[TrArg<'_>]) -> String {
-    render_template_c(gettext(template), args)
-}
-
-/// [`tr_template`] for a template that is *already* translated -- what
-/// `ngettext` answers, whose plural form the caller must not look up twice.
-pub(crate) fn render_template_c(template: &CStr, args: &[TrArg<'_>]) -> String {
-    template::render_template(&template.to_string_lossy(), args)
 }
 
 /// Report an already-formatted message as an error: [`semsg!`] for a caller
@@ -253,128 +101,15 @@ pub(crate) fn report_warning(hl: bool, message: impl FnOnce() -> String) {
     swmsg_text(&to_message(message(), MSG_IOBUFF_LEN), hl);
 }
 
-/// Format and hand back the message, for the callers that do something else
-/// with it. [`tr!`]'s tail.
-#[doc(hidden)]
-pub(crate) fn report_text(message: impl FnOnce() -> String) -> String {
-    message()
-}
-
 // ---------------------------------------------------------------------------
 // The macros
-
-/// Bind the arguments once, check the literal, and hand `$report` a closure
-/// that formats. Every message macro is one line of this.
-///
-/// The arms are per arity because each argument has to be *named* to reach
-/// both `format_args!` and the [`TrArg`] slice while being evaluated once.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __message {
-    ($report:expr, $lit:literal $(,)?) => {{
-        const { $crate::message_fmt::check_template($lit) };
-        $report(|| $crate::message_fmt::render($lit, ::core::format_args!($lit), &[]))
-    }};
-    ($report:expr, $lit:literal, $a0:expr $(,)?) => {{
-        const { $crate::message_fmt::check_template($lit) };
-        let a0 = $a0;
-        $report(|| {
-            $crate::message_fmt::render(
-                $lit,
-                ::core::format_args!($lit, a0),
-                &[$crate::message_fmt::TrArg::of(&a0)],
-            )
-        })
-    }};
-    ($report:expr, $lit:literal, $a0:expr, $a1:expr $(,)?) => {{
-        const { $crate::message_fmt::check_template($lit) };
-        let a0 = $a0;
-        let a1 = $a1;
-        $report(|| {
-            $crate::message_fmt::render(
-                $lit,
-                ::core::format_args!($lit, a0, a1),
-                &[
-                    $crate::message_fmt::TrArg::of(&a0),
-                    $crate::message_fmt::TrArg::of(&a1),
-                ],
-            )
-        })
-    }};
-    ($report:expr, $lit:literal, $a0:expr, $a1:expr, $a2:expr $(,)?) => {{
-        const { $crate::message_fmt::check_template($lit) };
-        let a0 = $a0;
-        let a1 = $a1;
-        let a2 = $a2;
-        $report(|| {
-            $crate::message_fmt::render(
-                $lit,
-                ::core::format_args!($lit, a0, a1, a2),
-                &[
-                    $crate::message_fmt::TrArg::of(&a0),
-                    $crate::message_fmt::TrArg::of(&a1),
-                    $crate::message_fmt::TrArg::of(&a2),
-                ],
-            )
-        })
-    }};
-    ($report:expr, $lit:literal, $a0:expr, $a1:expr, $a2:expr, $a3:expr $(,)?) => {{
-        const { $crate::message_fmt::check_template($lit) };
-        let a0 = $a0;
-        let a1 = $a1;
-        let a2 = $a2;
-        let a3 = $a3;
-        $report(|| {
-            $crate::message_fmt::render(
-                $lit,
-                ::core::format_args!($lit, a0, a1, a2, a3),
-                &[
-                    $crate::message_fmt::TrArg::of(&a0),
-                    $crate::message_fmt::TrArg::of(&a1),
-                    $crate::message_fmt::TrArg::of(&a2),
-                    $crate::message_fmt::TrArg::of(&a3),
-                ],
-            )
-        })
-    }};
-    ($report:expr, $lit:literal, $a0:expr, $a1:expr, $a2:expr, $a3:expr, $a4:expr $(,)?) => {{
-        const { $crate::message_fmt::check_template($lit) };
-        let a0 = $a0;
-        let a1 = $a1;
-        let a2 = $a2;
-        let a3 = $a3;
-        let a4 = $a4;
-        $report(|| {
-            $crate::message_fmt::render(
-                $lit,
-                ::core::format_args!($lit, a0, a1, a2, a3, a4),
-                &[
-                    $crate::message_fmt::TrArg::of(&a0),
-                    $crate::message_fmt::TrArg::of(&a1),
-                    $crate::message_fmt::TrArg::of(&a2),
-                    $crate::message_fmt::TrArg::of(&a3),
-                    $crate::message_fmt::TrArg::of(&a4),
-                ],
-            )
-        })
-    }};
-}
-
-/// The formatted, translated message as a `String`. The other macros here are
-/// this one plus a way of showing it.
-#[macro_export]
-macro_rules! tr {
-    ($($arg:tt)*) => {
-        $crate::__message!($crate::message_fmt::report_text, $($arg)*)
-    };
-}
 
 /// `semsg()`: report a formatted error. Evaluates to `bool`, `true` when the
 /// message was output or errors are suppressed.
 #[macro_export]
 macro_rules! semsg {
     ($($arg:tt)*) => {
-        $crate::__message!($crate::message_fmt::report_emsg, $($arg)*)
+        ::i18n::__message!($crate::message_fmt::report_emsg, $($arg)*)
     };
 }
 
@@ -393,7 +128,7 @@ macro_rules! siemsg {
 macro_rules! semsg_multiline {
     ($kind:expr, $($arg:tt)*) => {{
         let kind = $kind;
-        $crate::__message!(
+        ::i18n::__message!(
             |message| $crate::message_fmt::report_emsg_multiline(kind, message),
             $($arg)*
         )
@@ -405,7 +140,7 @@ macro_rules! semsg_multiline {
 #[macro_export]
 macro_rules! msg_schedule_semsg {
     ($($arg:tt)*) => {
-        $crate::__message!($crate::message_fmt::report_schedule_emsg, $($arg)*)
+        ::i18n::__message!($crate::message_fmt::report_schedule_emsg, $($arg)*)
     };
 }
 
@@ -413,7 +148,7 @@ macro_rules! msg_schedule_semsg {
 #[macro_export]
 macro_rules! msg_schedule_semsg_multiline {
     ($($arg:tt)*) => {
-        $crate::__message!($crate::message_fmt::report_schedule_emsg_multiline, $($arg)*)
+        ::i18n::__message!($crate::message_fmt::report_schedule_emsg_multiline, $($arg)*)
     };
 }
 
@@ -423,7 +158,7 @@ macro_rules! msg_schedule_semsg_multiline {
 macro_rules! swmsg {
     ($hl:expr, $($arg:tt)*) => {{
         let hl = $hl;
-        $crate::__message!(|message| $crate::message_fmt::report_warning(hl, message), $($arg)*)
+        ::i18n::__message!(|message| $crate::message_fmt::report_warning(hl, message), $($arg)*)
     }};
 }
 
@@ -432,7 +167,7 @@ macro_rules! swmsg {
 macro_rules! smsg {
     ($hl_id:expr, $($arg:tt)*) => {{
         let hl_id = $hl_id;
-        $crate::__message!(|message| $crate::message_fmt::report_msg(hl_id, message), $($arg)*)
+        ::i18n::__message!(|message| $crate::message_fmt::report_msg(hl_id, message), $($arg)*)
     }};
 }
 
@@ -441,34 +176,8 @@ macro_rules! smsg {
 macro_rules! smsg_keep {
     ($hl_id:expr, $($arg:tt)*) => {{
         let hl_id = $hl_id;
-        $crate::__message!(|message| $crate::message_fmt::report_msg_keep(hl_id, message), $($arg)*)
+        ::i18n::__message!(|message| $crate::message_fmt::report_msg_keep(hl_id, message), $($arg)*)
     }};
-}
-
-/// [`tr_template`] with its arguments spelled inline.
-///
-/// The escape hatch from the checked family, for a format that is data. Every
-/// use is a place where the message text lives somewhere the compiler cannot
-/// see it, and each one carries a note saying where.
-#[macro_export]
-macro_rules! tr_c {
-    ($fmt:expr $(, $arg:expr)* $(,)?) => {
-        $crate::message_fmt::tr_template(
-            $fmt,
-            &[$($crate::message_fmt::TrArg::of(&$arg)),*],
-        )
-    };
-}
-
-/// [`tr_c!`] for a template `ngettext` already translated.
-#[macro_export]
-macro_rules! tr_plural {
-    ($fmt:expr $(, $arg:expr)* $(,)?) => {
-        $crate::message_fmt::render_template_c(
-            $fmt,
-            &[$($crate::message_fmt::TrArg::of(&$arg)),*],
-        )
-    };
 }
 
 #[cfg(test)]
@@ -476,25 +185,12 @@ mod tests {
     use super::to_message;
 
     #[test]
-    fn tr_formats_the_literal_when_nothing_translates_it() {
-        // No catalogue ships with this tree, so `tr!` is `format_args!` plus
-        // a lookup that misses.
-        assert_eq!(crate::tr!("E32: No file name"), "E32: No file name");
-        assert_eq!(
-            crate::tr!("E1510: Value too large: {}", 7),
-            "E1510: Value too large: 7"
-        );
-        let name = "x";
-        assert_eq!(crate::tr!("E480: No match: {name}"), "E480: No match: x");
-    }
-
-    #[test]
     fn bytes_that_are_not_utf8_survive_the_round_trip() {
         // A file name vim would quote verbatim. `format_args!` can only carry
         // a `&str`, so the byte goes through as a private-use character and
         // comes back out of `to_message` as itself.
         let name = super::msg_bytes(b"caf\xe9.txt");
-        let text = crate::tr!("E484: Can't open file {name}");
+        let text = i18n::tr!("E484: Can't open file {name}");
         assert_eq!(
             to_message(text, 1025).to_bytes(),
             b"E484: Can't open file caf\xe9.txt"
@@ -502,7 +198,7 @@ mod tests {
         // A byte that is not UTF-8 in the middle of text that is.
         let mixed = super::msg_bytes("\u{2026}\u{c2}".as_bytes());
         assert_eq!(
-            to_message(crate::tr!("{mixed}"), 1025).to_bytes(),
+            to_message(i18n::tr!("{mixed}"), 1025).to_bytes(),
             "\u{2026}\u{c2}".as_bytes()
         );
     }

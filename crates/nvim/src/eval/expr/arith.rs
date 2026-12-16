@@ -14,8 +14,8 @@ use crate::eval::typval::{
 };
 use crate::eval::{VARNUMBER_MAX, VARNUMBER_MIN};
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::types::{Failed, Float, TypVal, VAR_FLOAT, VarNumber};
+use i18n::gettext;
 
 /// `n1 / n2`, with the two cases a machine divide cannot answer.
 ///

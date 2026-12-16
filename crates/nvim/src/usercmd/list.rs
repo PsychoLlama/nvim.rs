@@ -35,7 +35,6 @@ use crate::message::{
 };
 use crate::narrow::len_as_integer;
 use crate::option::vars::p_verbose;
-use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::int64_t;
 use crate::types::{ApiDict, CmdAddr, ExArgt, LuaRef, Object, ScriptCtx};
@@ -45,6 +44,7 @@ use crate::usercmd::UserCmd;
 use crate::winlayer::Buf;
 use core::ffi::CStr;
 use core::fmt::Write as _;
+use i18n::gettext;
 use luajit::ffi::LUA_NOREF;
 use std::rc::Rc;
 

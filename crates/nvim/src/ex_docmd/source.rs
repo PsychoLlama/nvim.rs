@@ -5,8 +5,8 @@
 #![forbid(unsafe_code)]
 use crate::eval::vars::{set_vim_var_owned, vim_var_string};
 use crate::message::{IOSIZE, MSG_BUF_LEN, emsg};
-use crate::os::cshim::gettext;
 use crate::runtime::defs::ETYPE_EXCEPT;
+use i18n::gettext;
 
 use crate::guard::Suppress;
 use crate::input::read_cmd_key_line;

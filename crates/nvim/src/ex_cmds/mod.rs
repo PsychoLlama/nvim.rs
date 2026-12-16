@@ -32,7 +32,7 @@ use crate::lua::executor::nlua_call_excmd;
 
 use crate::mbyte::Codepoint;
 use crate::option::set_option_direct;
-use crate::os::cshim::gettext;
+use i18n::gettext;
 
 use crate::ascii::{CAR, NL};
 use crate::autocmd::defs::AutoEvent;

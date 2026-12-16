@@ -36,13 +36,12 @@ use crate::message::emsg;
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::narrow::len_as_int;
 use crate::option::vars::p_ic;
-use crate::os::cshim::{cstr_ncasecmp, gettext, strcoll, strtod_prefix};
+use crate::os::cshim::{cstr_ncasecmp, strcoll, strtod_prefix};
 use crate::os::input::fast_breakcheck;
 use crate::os::libc::size_t;
 use crate::regexp::RegMatch;
 use crate::regexp::{char_delim, skip_regexp_at, vim_regexec};
 use crate::search::last_search_pat;
-use crate::tr;
 use crate::types::Failed;
 use crate::types::{ColNr, ExArg, Float, LineNr, VarNumber};
 use crate::undo::u_save;
@@ -50,6 +49,8 @@ use crate::winlayer::Buf;
 use crate::winlayer::Win;
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
+use i18n::tr;
 
 /// How two keys are compared as *text*: `l` asks the locale, `i` folds case,
 /// and `l` wins when both are given because upstream tests it first.  It is a

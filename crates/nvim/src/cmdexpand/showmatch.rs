@@ -25,7 +25,6 @@ use crate::message::{
     msg_str, msg_str_hl,
 };
 use crate::options::{OPT_WIM_FLAG_NOINSERT, OPT_WIM_FLAG_NOSELECT, OptWimFlags};
-use crate::os::cshim::gettext;
 use crate::os::fs::dir_exists;
 use crate::path::MAXPATHL;
 use crate::path::{tail_index, vim_ispathsep};
@@ -34,6 +33,7 @@ use crate::ui::state::COLUMNS;
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_flush, ui_has};
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// Whether the match is a name the listing highlights when it is a
 /// directory, and shows `~` in.

@@ -21,7 +21,6 @@ use crate::memory::XString;
 use crate::message::state::{CONFIRM_BUTTONS, CONFIRM_MSG, MSG_DIDANY, MSG_DIDOUT};
 use crate::message::{DLG_BUTTON_SEP, DLG_HOTKEY_CHAR, display_confirm_msg, msg_end_prompt};
 use crate::mouse::setmouse;
-use crate::os::cshim::gettext;
 use crate::os::input::input_available;
 use crate::startup::SILENT_MODE;
 use crate::startup::input_unanswerable;
@@ -31,6 +30,7 @@ use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_active, ui_has};
 use core::ffi::CStr;
 use core::num::NonZeroUsize;
+use i18n::gettext;
 
 /// How many buttons can carry a hotkey. Buttons past this share the default.
 const HAS_HOTKEY_LEN: usize = 30;

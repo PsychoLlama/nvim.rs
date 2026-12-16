@@ -11,7 +11,7 @@
 use crate::global_cell::GlobalCell;
 use crate::input::state::GOT_INT;
 use crate::log::{LOGLVL_DBG, logmsg};
-use crate::os::cshim::{gettext, tzset};
+use crate::os::cshim::tzset;
 use crate::os::env::env_get_bounded;
 use crate::os::input::{InputEvents, input_ready};
 use crate::os::libc::time_t;
@@ -21,6 +21,7 @@ use ::libc::{localtime_r, strftime, strptime};
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use eventloop::Drain;
+use i18n::gettext;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(not(miri))]
 use uv::uv_hrtime;

@@ -25,7 +25,7 @@ use crate::ex_docmd::do_cmdline_cmd;
 use crate::lua::executor::nlua_require_module;
 use crate::message::state::MSG_SCROLL;
 use crate::option::vars::p_exrc;
-use crate::os::cshim::{gettext, write_c_stderr};
+use crate::os::cshim::write_c_stderr;
 use crate::os::fs::path_exists;
 use crate::profile::time_msg_at;
 use crate::quickfix::qf_jump_to_current;
@@ -33,6 +33,7 @@ use crate::runtime::state::CURRENT_SCTX;
 use crate::runtime::{do_source, estack_pop, estack_push, source_init_file};
 use crate::startup::args::execute_env;
 use crate::startup::{EDIT_QF, MainParams, SILENT_MODE, SYS_VIMRC_FILE, VIMRC_FILE};
+use i18n::gettext;
 
 /// Run the `--cmd` commands, which come before any config.
 pub(crate) fn exe_pre_commands(parm: &MainParams) {

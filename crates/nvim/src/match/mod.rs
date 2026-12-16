@@ -42,7 +42,6 @@ use crate::message::state::CALLED_EMSG;
 use crate::message::{E_DICTREQ, E_INVALWINDOW, E_INVCMD, E_LISTREQ, E_TRAILING_ARG};
 use crate::message_fmt::msg_bytes;
 use crate::option::vars::p_rdt;
-use crate::os::cshim::gettext;
 use crate::os::libc::ptrdiff_t;
 use crate::profile::{profile_passed_limit, profile_setlimit};
 use crate::regexp::RegMMatch;
@@ -53,6 +52,7 @@ use crate::types::{
     VarNumber, Window,
 };
 use crate::winlayer::Win;
+use i18n::gettext;
 
 mod error;
 use self::error::MatchError;

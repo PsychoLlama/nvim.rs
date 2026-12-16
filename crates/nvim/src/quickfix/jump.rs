@@ -24,10 +24,10 @@ use crate::memline::Lines;
 use crate::message::msg_keep_text;
 use crate::option::defs::ShmFlag;
 use crate::search::search_forward_keep;
-use crate::tr;
 use crate::types::Handle;
 use crate::winlayer::prev_window;
 use core::ffi::{CStr, c_char, c_int, c_uint};
+use i18n::tr;
 
 /// What became of one jump.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -103,7 +103,6 @@ use crate::options::{
     OPT_WIM_FLAG_LASTUSED, OPT_WIM_FLAG_LIST, OPT_WIM_FLAG_LONGEST, OPT_WIM_FLAG_NOINSERT,
     OPT_WIM_FLAG_NOSELECT, OptWimFlags,
 };
-use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{size_t, time_t, uint8_t};
 use crate::path::vim_ispathsep;
@@ -154,6 +153,7 @@ use crate::ui::{
 use crate::undo::node::UndoLink;
 use crate::undo::{u_blockfree, u_clearall, u_sync, u_undo_and_forget};
 use crate::usercmd::{cmdcomplete_type_to_str, parse_compl_arg};
+use i18n::gettext;
 
 use crate::window::{
     WSP_BOT, close_windows, global_stl_height, lastwin_nofloating, win_enter, win_size_restore,

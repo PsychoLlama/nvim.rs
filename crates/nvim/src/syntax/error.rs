@@ -11,8 +11,8 @@ use core::fmt;
 
 use crate::memory::ThinCString;
 use crate::message_fmt::{BytesDisplay, emsg_text, msg_bytes};
-use crate::tr;
 use crate::types::Failed;
+use i18n::tr;
 
 /// Why a `:syntax` argument was refused.
 #[derive(Debug)]

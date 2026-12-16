@@ -11,7 +11,6 @@ use crate::memfile::buf_swap_name;
 use crate::memory::{ThinCString, XString};
 use crate::message::{E_TRAILING_ARG, emsg, msg};
 use crate::message_fmt::msg_bytes;
-use crate::os::cshim::gettext;
 use crate::search::{ACTION_SHOW, ACTION_SHOW_ALL, CHECK_PATH};
 use crate::semsg;
 use crate::types::CmdIdx;
@@ -19,6 +18,7 @@ use crate::undo::{UNDO_HASH_SIZE, u_compute_hash};
 use crate::window::valid_win;
 use crate::winlayer::WinId;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 use crate::arglist::check_arg_idx;
 use crate::buffer::{buf_is_prompt, current_buf, maketitle, otherfile, setaltfname};

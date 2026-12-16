@@ -48,7 +48,6 @@ use crate::options::{
     OPT_FOLDLEVEL, OPT_FOLDMARKER, OPT_FOLDMETHOD, OPT_FOLDMINLINES, OPT_FOLDNESTMAX, OPT_PACKPATH,
     OPT_RUNTIMEPATH, OPT_SYNTAX, OPT_WILDCHAR, OPT_WILDCHARM,
 };
-use crate::os::cshim::gettext;
 use crate::os::input::os_breakcheck;
 use crate::os::libc::uint32_t;
 use crate::path::MAXPATHL;
@@ -57,6 +56,7 @@ use crate::types::{ApiString, OptInt, WinOpt};
 use crate::ui::state::COLUMNS;
 use crate::ui::ui_call_option_set;
 use crate::undo::curbuf_is_changed;
+use i18n::gettext;
 
 use super::{
     Local, OPT_FLAG_COMMA, OPT_FLAG_EXPAND, OPT_FLAG_NO_GLOB, OPT_FLAG_NO_MKRC, OPT_FLAG_PRI_MKRC,

@@ -11,7 +11,7 @@
 use ::regexp::{CompileError, Engine};
 
 use crate::message_fmt::emsg_text;
-use crate::tr;
+use i18n::tr;
 
 /// What a pattern a compile refused was told; whatever there was to say has
 /// been said.

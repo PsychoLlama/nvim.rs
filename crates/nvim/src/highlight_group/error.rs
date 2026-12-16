@@ -15,8 +15,8 @@ use crate::message::{
     E_HIGHLIGHT_GROUP_NAME_INVALID_CHAR, E_HIGHLIGHT_GROUP_NAME_TOO_LONG, msg_source,
 };
 use crate::message_fmt::{CDisplay, emsg_text, msg_bytes, msg_cstr};
-use crate::os::cshim::gettext;
-use crate::tr;
+use i18n::gettext;
+use i18n::tr;
 
 use super::HLF_W;
 

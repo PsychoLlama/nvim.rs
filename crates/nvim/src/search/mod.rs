@@ -62,7 +62,6 @@ use crate::option::vars::{
     FDO_FLAGS, P_WS, p_hls, p_ic, p_js, p_mat, p_msc, p_ri, p_scs, p_verbose, p_ws,
 };
 use crate::options::{OPT_BO_FLAG_SHOWMATCH, OPT_FDO_FLAG_SEARCH};
-use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::os::libc::{int64_t, size_t};
 use crate::os::time::{os_delay, os_time};
@@ -87,6 +86,7 @@ use crate::ui::state::UI_MESSAGES;
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::{ui_busy_start, ui_busy_stop, ui_cursor_shape, ui_flush, ui_has, vim_beep};
 use crate::window::{win_enter, win_split};
+use i18n::gettext;
 /// `searchit`/`do_search` flags plus the search-stat sizing constants.
 pub const SEARCH_HL_PRIORITY: ::core::ffi::c_int = 0;
 pub const SEARCH_NFMSG: ::core::ffi::c_int = 8;

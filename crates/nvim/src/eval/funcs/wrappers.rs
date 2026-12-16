@@ -31,7 +31,6 @@ use crate::message_fmt::{msg_cstr, msg_cstr_opt};
 use crate::narrow::{as_index, number_as_int};
 use crate::option::SavedCpo;
 use crate::option::vars::{P_MAGIC, p_magic};
-use crate::os::cshim::gettext;
 use crate::semsg;
 use crate::semsg_multiline;
 use crate::types::Handle;
@@ -41,6 +40,7 @@ use crate::types::{
 };
 use crate::winlayer::{Buf, Win, last_buffer};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 use std::ffi::CString;
 
 // -- Reading an argument, writing a return value ----------------------------

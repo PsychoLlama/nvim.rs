@@ -32,10 +32,10 @@ use crate::mbyte::{char_at, char_len, utf_char2len, utf_printable};
 use crate::message::IOSIZE;
 use crate::message::emsg;
 use crate::message_fmt::{emsg_text, msg_bytes, to_message};
-use crate::os::cshim::gettext;
 use crate::types::{
     Failed, List, MessagePackType, TypVal, VAR_DICT, VAR_FUNC, VAR_LIST, VAR_STRING,
 };
+use i18n::gettext;
 
 mod error;
 pub(crate) use self::error::{Dump, EncodeError};
@@ -212,7 +212,7 @@ pub(crate) fn conv_error(refusal: Dump, path: &ConvPath<'_, '_>) -> Flow {
                     .item_at(slot.saturating_sub(1))
                     .map_or(&[][..], |di| di.key());
                 let key = tv2string_bytes(&TypVal::string_from(key));
-                append(crate::tr!("key {}", msg_bytes(&key)));
+                append(i18n::tr!("key {}", msg_bytes(&key)));
             }
             Frame::List { list, at } | Frame::Pairs { list, at } => {
                 let items = list.items();
@@ -237,9 +237,9 @@ pub(crate) fn conv_error(refusal: Dump, path: &ConvPath<'_, '_>) -> Flow {
                     out
                 });
                 append(match pair_key {
-                    None => crate::tr!("index {}", idx),
+                    None => i18n::tr!("index {}", idx),
                     Some(key) => {
-                        crate::tr!("key {} at index {} from special map", msg_bytes(&key), idx)
+                        i18n::tr!("key {} at index {} from special map", msg_bytes(&key), idx)
                     }
                 });
             }
@@ -247,19 +247,19 @@ pub(crate) fn conv_error(refusal: Dump, path: &ConvPath<'_, '_>) -> Flow {
                 append(match stage {
                     // The walk pushes a partial already past its arguments.
                     PartialStage::Args => unreachable!("a partial frame past its arguments"),
-                    PartialStage::Self_ => crate::tr!("partial"),
-                    PartialStage::End => crate::tr!("partial self dictionary"),
+                    PartialStage::Self_ => i18n::tr!("partial"),
+                    PartialStage::End => i18n::tr!("partial self dictionary"),
                 });
             }
             Frame::PartialArgs { at, .. } => {
                 let idx = c_int::try_from(at).unwrap_or(c_int::MAX) - 1;
-                append(crate::tr!("argument {}", idx));
+                append(i18n::tr!("argument {}", idx));
             }
         }
     }
 
     let place = if path.stack.is_empty() {
-        crate::tr!("itself").into_bytes()
+        i18n::tr!("itself").into_bytes()
     } else {
         msg_ga
     };

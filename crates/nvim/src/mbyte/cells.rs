@@ -14,10 +14,10 @@ use crate::charset::unprintable_width;
 use crate::eval::typval::{index_of, list_iter};
 use crate::message_fmt::emsg_text;
 use crate::option::vars::P_AMBW;
-use crate::tr;
 use crate::types::VAR_NUMBER;
 use ::cells::{Overlap, Override, Overrides, WidthRules};
 use core::ffi::{c_int, c_uint};
+use i18n::tr;
 use unicode::text::Joins;
 
 /// The `setcellwidths()` overrides.

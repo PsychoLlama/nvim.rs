@@ -21,13 +21,13 @@ use crate::guard::Suppress;
 use crate::mbyte::{c_cluster_len, char_at};
 use crate::memory::XString;
 use crate::message::state::DID_EMSG;
-use crate::os::cshim::ngettext;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::strings::{FmtArg, format_into};
 use crate::types::Vv;
 use crate::winlayer::graph::switch_to;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{c_int, c_ulong};
+use i18n::ngettext;
 
 use super::marker::*;
 use super::*;

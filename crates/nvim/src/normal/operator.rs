@@ -33,13 +33,13 @@ use crate::normal::{
 };
 use crate::ops::OpType;
 use crate::ops::{get_extra_op_char, get_op_char, get_op_type, op_is_change};
-use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::register::{RegName, do_execreg, do_record, get_expr_register, register_name};
 use crate::state::mode::RESTART_EDIT;
 use crate::types::TypVal;
 use crate::ui::vim_beep;
 use crate::undo::{u_redo, u_undo, u_undoline};
+use i18n::gettext;
 
 /// Re-run this command as the two-character `g<nchar>` operator instead.
 fn as_g_operator(cmd_arg: &mut CmdArg, nchar: u8) {

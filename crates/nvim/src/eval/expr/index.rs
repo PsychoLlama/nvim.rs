@@ -29,11 +29,11 @@ use crate::eval::{
 use crate::ex_eval::aborting;
 use crate::mbyte::head_off;
 use crate::message::{E_USING_FLOAT_AS_STRING, emsg};
-use crate::os::cshim::gettext;
 use crate::types::{
     Failed, TypVal, VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NUMBER,
     VAR_PARTIAL, VAR_SPECIAL, VAR_STRING, VAR_UNKNOWN, VarNumber,
 };
+use i18n::gettext;
 
 /// `expr[idx]`, `expr[first : last]` or `dict.key`, with the cursor on the
 /// `[` or the `.`. Leaves the cursor after the `]` or the key.

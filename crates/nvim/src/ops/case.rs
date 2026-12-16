@@ -20,9 +20,9 @@ use crate::mbyte::CaseMap;
 use crate::mbyte::Codepoint;
 use crate::message_fmt::report_msg;
 use crate::normal::defs::MotionType;
-use crate::tr_plural;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
+use i18n::tr_plural;
 
 use super::*;
 use crate::mbyte::char_len;

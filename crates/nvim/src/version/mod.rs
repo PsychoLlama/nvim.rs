@@ -33,13 +33,13 @@ use crate::message::state::MSG_COL;
 use crate::message::{msg_ext_set_kind, msg_str};
 use crate::option::defs::ShmFlag;
 use crate::option::vars::{P_SHM, p_ls, p_verbose};
-use crate::os::cshim::gettext;
 use crate::types::{Array, ExArg, Object, OptInt};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{UI_MESSAGES, UI_MULTIGRID};
 use crate::ui::ui_has;
 use crate::window::{LOWEST_WIN_ID, one_window};
 use crate::winlayer::{current_topframe, first_window};
+use i18n::gettext;
 
 pub(crate) const NVIM_VERSION_MAJOR: c_int = 0;
 pub(crate) const NVIM_VERSION_MINOR: c_int = 13;

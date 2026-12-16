@@ -1,5 +1,5 @@
 count	callee	no_raw	defs	def
-19	CStr::from_ptr	0	0	
+23	CStr::from_ptr	0	0	
 15	.as_ref	0	0	
 12	Reader::new	0	1	crates/streams/src/rstream.rs
 11	Box::from_raw	0	6	
@@ -68,7 +68,7 @@ count	callee	no_raw	defs	def
 2	copy_nonoverlapping	0	0	
 2	decref	0	1	crates/streams/src/proc.rs
 2	free	0	0	
-2	gettext_raw	0	1	crates/nvim/src/os/cshim.rs
+2	gettext_raw	0	1	crates/i18n/src/catalogue.rs
 2	iconv	0	0	
 2	install_luv	0	1	crates/nvim/src/lua/executor/luv.rs
 2	kill	0	0	
@@ -189,7 +189,7 @@ count	callee	no_raw	defs	def
 1	luaopen_lpeg	0	0	
 1	luv_set_thread_cb	0	0	
 1	malloc	0	0	
-1	ngettext_raw	0	1	crates/nvim/src/os/cshim.rs
+1	ngettext_raw	0	1	crates/i18n/src/catalogue.rs
 1	nlua_luv_thread_cfpcall	0	1	crates/nvim/src/lua/executor/luv.rs
 1	notify_internal	0	0	
 1	open_duplicate	0	1	crates/streams/src/pty/mod.rs

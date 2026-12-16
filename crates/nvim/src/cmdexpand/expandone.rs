@@ -23,7 +23,6 @@ use crate::message::{E_TOOMANY, emsg, msg_str};
 use crate::message_fmt::msg_cstr;
 use crate::option::vars::{p_fic, p_wic, p_wmnu};
 use crate::options::OPT_BO_FLAG_WILDMODE;
-use crate::os::cshim::gettext;
 use crate::path::match_suffix;
 use crate::popupmenu::state::PUM_WANT;
 use crate::popupmenu::{pum_clear, pum_get_height};
@@ -31,6 +30,7 @@ use crate::semsg;
 use crate::ui::state::{UI_CMDLINE, UI_WILDMENU};
 use crate::ui::{ui_flush, ui_has, vim_beep};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// The index [`expand_one`] starts the selection at: the first match, or -1
 /// for "the original text" when the caller asked for nothing selected.

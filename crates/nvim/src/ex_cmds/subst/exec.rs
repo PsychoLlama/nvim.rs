@@ -49,7 +49,6 @@ use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::set_option_direct;
 use crate::option::vars::{p_ch, p_cwh, p_icm};
 use crate::options::OPT_INCCOMMAND;
-use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::os::libc::{int64_t, size_t};
 use crate::profile::profile_passed_limit;
@@ -64,6 +63,7 @@ use crate::undo::u_save_cursor;
 use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// The highlight group the preview marks matches with, looked up once.
 static PRE_HL_ID: GlobalCell<c_int> = GlobalCell::new(0);

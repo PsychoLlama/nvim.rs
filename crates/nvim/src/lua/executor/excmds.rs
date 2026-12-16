@@ -20,11 +20,11 @@ use crate::memline::ml_replace_owned;
 use crate::memory::XString;
 use crate::message::{E_ARGREQ, emsg};
 use crate::narrow::len_as_int;
-use crate::os::cshim::gettext;
 use crate::runtime::cmd_source_buffer;
 use crate::types::{CmdIdx, ColNr, ExArg, Failed, LineNr};
 use crate::undo::u_save;
 use crate::winlayer::{Buf, Win};
+use i18n::gettext;
 use luajit::abi::lua_Number;
 use luajit::stack::{At, Kind};
 

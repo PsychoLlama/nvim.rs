@@ -45,10 +45,10 @@
 use crate::cstr;
 use crate::cstr::byte_at;
 use crate::mbyte::Codepoint;
-use crate::os::cshim::gettext;
 use crate::spell::WordFlags;
 use core::ffi::c_int;
 use core::ops::ControlFlow;
+use i18n::gettext;
 
 use crate::mbyte::{c_cluster_len, char_count, encode_char, head_off};
 use crate::message::emsg;

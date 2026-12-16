@@ -50,7 +50,6 @@ use crate::narrow::len_as_int;
 use crate::normal::{end_visual_mode, visual_active, visual_anchor};
 use crate::options::OPT_BO_FLAG_SPELL;
 use crate::optionstr::OptString;
-use crate::os::cshim::gettext;
 use crate::os::libc::int64_t;
 use crate::os::libc::ptrdiff_t;
 use crate::search::FORWARD;
@@ -70,6 +69,7 @@ use crate::ui::vim_beep;
 use crate::undo::u_save_cursor;
 use crate::winlayer::Win;
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// `z=`: suggest replacements for the badly spelled word under or after
 /// the cursor.

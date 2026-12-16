@@ -16,8 +16,8 @@ use crate::guard::Depth;
 use crate::input::Remap;
 use crate::message_fmt::msg_bytes;
 use crate::option::vars::P_SEL;
-use crate::tr;
 use core::ffi::{CStr, c_int};
+use i18n::tr;
 use std::rc::Rc;
 
 use super::*;

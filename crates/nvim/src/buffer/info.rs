@@ -44,7 +44,6 @@ use crate::option::defs::{OptIndex, OptionSetFlags, ShmFlag, StlSyntax};
 use crate::option::shortmess;
 use crate::option::vars::{P_ICONSTRING, P_TITLESTRING, p_icon, p_ru, p_title, p_titlelen};
 use crate::options::{OPT_ICONSTRING, OPT_TITLESTRING};
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::input::line_breakcheck;
 use crate::path::MAXPATHL;
 use crate::path::path_tail;
@@ -60,6 +59,7 @@ use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_call_set_icon, ui_call_set_title, ui_has};
 use crate::undo::{buf_is_changed, curbuf_is_changed, undo_time_text};
 use crate::winlayer::{Buf, Win, buffers, first_buffer};
+use i18n::{gettext, ngettext};
 
 use super::list::sort_by_last_used;
 use crate::message::msg_put_ascii;

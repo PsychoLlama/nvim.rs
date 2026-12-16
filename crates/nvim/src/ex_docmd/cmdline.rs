@@ -17,9 +17,9 @@
 use crate::ex_eval::flag::{CSTP_ERROR, CSTP_INTERRUPT, CSTP_THROW};
 use crate::ex_getln::{ui_ext_cmdline_block_append, ui_ext_cmdline_block_leave};
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::profile::PROF_YES;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 use crate::debugger::{dbg_breakpoint, dbg_find_breakpoint_named, do_debug};
 

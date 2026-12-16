@@ -68,7 +68,6 @@ use crate::message::{
 };
 use crate::option::defs::OptSet;
 use crate::option::vars::{p_cpo, p_verbose};
-use crate::os::cshim::gettext;
 use crate::os::libc::{ptrdiff_t, size_t, uint64_t};
 use crate::regexp::{RegMatch, vim_regexec};
 use crate::runtime::state::CURRENT_SCTX;
@@ -81,6 +80,7 @@ use crate::types::{
     ApiDict, ApiString, Array, BufferHandle, Dict, Error, ExArg, Integer, LineNr, LuaRef, Object,
     ScriptId, TypVal, VarNumber,
 };
+use i18n::gettext;
 use std::rc::Rc;
 
 // The carve of the transpiled module; see each child's docs.

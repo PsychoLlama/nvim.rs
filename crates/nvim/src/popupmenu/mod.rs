@@ -51,7 +51,6 @@ use crate::options::{
     OPT_BUFHIDDEN, OPT_BUFLISTED, OPT_BUFTYPE, OPT_COT_FLAG_FUZZY, OPT_COT_FLAG_POPUP,
     OPT_COT_FLAG_PREVIEW, OPT_DIFF, OPT_SWAPFILE,
 };
-use crate::os::cshim::gettext;
 use crate::os::libc::uint32_t;
 use crate::plines::{plines_m_win, win_linetabsize};
 use crate::popupmenu::state::PumItem;
@@ -78,6 +77,7 @@ use crate::window::{goto_tabpage_tp, valid_tab, valid_win, win_enter, win_sethei
 use crate::winfloat::{win_config_float, win_float_close, win_float_find, win_float_special};
 use crate::winlayer::graph::CMDWIN_BUF;
 use crate::winlayer::{Win, windows};
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod layout;

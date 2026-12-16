@@ -62,7 +62,6 @@ use crate::mbyte::{CONV_NONE, VimConv};
 use crate::message::{internal_error, verb_msg};
 use crate::ops::set_ref_in_opfunc;
 use crate::option::vars::p_verbose;
-use crate::os::cshim::gettext;
 use crate::quickfix::set_ref_in_quickfix;
 use crate::runtime::EXESTACK;
 use crate::tag::set_ref_in_tagfunc;
@@ -71,6 +70,7 @@ use crate::types::{
     VAR_LIST, VAR_NUMBER, VAR_PARTIAL, VAR_SPECIAL, VAR_STRING, VAR_UNKNOWN,
 };
 use crate::winlayer::{buffers, tab_windows, tabs};
+use i18n::gettext;
 
 /// How much slack the execution stack may keep before a collection trims
 /// it back.

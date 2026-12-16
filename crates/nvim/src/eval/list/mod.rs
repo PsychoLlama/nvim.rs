@@ -59,13 +59,13 @@ use crate::mbyte::{cluster_len, strnicmp_in};
 use crate::memory::ThinCString;
 use crate::message::emsg;
 use crate::message_fmt::msg_cstr;
-use crate::os::cshim::gettext;
 use crate::os::libc::{ptrdiff_t, uint8_t};
 use crate::semsg;
 use crate::types::{
     Blob, Dict, List, ListItem, ListWatch, TypVal, VAR_BLOB, VAR_DICT, VAR_LIST, VAR_STRING,
     VarLock, VarNumber, VarType, Vv,
 };
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod count;

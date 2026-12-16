@@ -15,8 +15,8 @@
 use crate::charset::skip;
 use crate::input::Remap;
 use crate::message_fmt::msg_bytes;
-use crate::tr;
 use core::ffi::c_int;
+use i18n::tr;
 use std::ffi::CString;
 use std::rc::Rc;
 

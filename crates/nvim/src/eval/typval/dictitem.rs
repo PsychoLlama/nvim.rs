@@ -286,7 +286,7 @@ pub fn dict_get_string_buf_chk<'a>(
 #[derive(Debug, thiserror::Error)]
 pub enum CallbackRefused {
     /// The value is neither a function nor a function name.
-    #[error("{}", crate::tr!("E6000: Argument is not a function or function name"))]
+    #[error("{}", i18n::tr!("E6000: Argument is not a function or function name"))]
     NotAFunction,
     /// A function name `callback_from_typval` would not take (one that
     /// starts with a digit, a Lua table it could not register): upstream

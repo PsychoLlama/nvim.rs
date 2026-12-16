@@ -47,11 +47,11 @@ use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::vars::p_ic;
 use crate::option::{get_option_value, set_option_value_give_err};
 use crate::options::{OPT_SPELL, OPT_SPELLLANG};
-use crate::os::cshim::gettext;
 use crate::os::input::fast_breakcheck;
 use crate::search::FORWARD;
 use crate::spell::SpellLang;
 use crate::types::{Direction, ExArg, LineNr};
+use i18n::gettext;
 
 use super::chartab::{captype, make_case_word, onecap_copy, spell_toupper};
 use super::check::no_spell_checking;

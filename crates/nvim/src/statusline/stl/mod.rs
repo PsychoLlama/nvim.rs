@@ -69,7 +69,7 @@ use crate::option::{
     find_option, get_fileformat, get_option_default, set_option_direct, was_set_insecurely,
 };
 use crate::options::OPT_INVALID;
-use crate::os::cshim::{byte_toupper, gettext};
+use crate::os::cshim::byte_toupper;
 use crate::path::{MAXPATHL, tail_index};
 use crate::quickfix::{MSG_LOCLIST, MSG_QFLIST};
 use crate::sign::{SignTextAttrs, push_sign_text};
@@ -81,6 +81,7 @@ use crate::types::{ColNr, LineNr, ScreenChar, TypVal, VarNumber, Vv};
 use crate::undo::buf_is_changed;
 use crate::winlayer::graph::{switch_buffer, switch_window};
 use crate::winlayer::{Buf, Win};
+use i18n::gettext;
 
 // The stages of one expansion; see the module docs.
 mod arena;

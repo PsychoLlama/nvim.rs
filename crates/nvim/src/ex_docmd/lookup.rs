@@ -16,8 +16,8 @@ use crate::ex_docmd::modifier::{CMDMODS, shared_prefix};
 use crate::ex_docmd::{CMDIDXS1, CMDIDXS2, CMDNAMES, COMMAND_COUNT, EXFLAG_LIST, EXFLAG_PRINT};
 use crate::memory::ThinCString;
 use crate::message::iemsg;
-use crate::os::cshim::gettext;
 use crate::startup::getout;
+use i18n::gettext;
 
 use crate::cmdexpand::defs::{Candidate, Expand};
 use crate::eval::funcs::builtin::EvalFuncData;

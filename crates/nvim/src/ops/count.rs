@@ -26,7 +26,7 @@ use super::*;
 use crate::message::MSG_IOBUFF_LEN;
 use crate::message_fmt::to_message;
 use crate::normal::{VisualMode, VisualSelection, sel_exclusive, visual_selection};
-use crate::tr;
+use i18n::tr;
 
 /// Bytes, words and characters in one line, up to `limit` bytes.
 ///

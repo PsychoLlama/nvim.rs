@@ -14,13 +14,13 @@ use crate::memory::XString;
 use crate::message::emsg;
 use crate::message::{E_ARGREQ, E_INVARG};
 use crate::message_fmt::msg_bytes;
-use crate::os::cshim::gettext;
 use crate::os::time::os_time;
 use crate::semsg;
 use crate::types::{ExArg, Timestamp};
 use crate::ui::state::COLUMNS;
 use crate::winlayer::Buf;
 use core::ffi::{c_char, c_int};
+use i18n::gettext;
 
 use super::store::{UNSET_POS, mark_name, nth_name, slot};
 use super::*;

@@ -15,8 +15,8 @@ use core::ffi::{CStr, c_int};
 use crate::memory::ThinCString;
 use crate::message::{E_MODIFIABLE, E_SANDBOX, E_TEXTLOCK, give_warning, msg};
 use crate::message_fmt::{emsg_text, msg_cstr, msg_cstr_opt};
-use crate::os::cshim::gettext;
-use crate::tr;
+use i18n::gettext;
+use i18n::tr;
 
 use super::verbosely;
 

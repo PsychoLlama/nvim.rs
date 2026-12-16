@@ -22,10 +22,10 @@ use crate::ex_cmds::EcmdFlags;
 use crate::ex_cmds::newlnum;
 use crate::narrow::as_index;
 use crate::semsg;
-use crate::tr_plural;
 use crate::types::CmdIdx;
 use crate::types::Handle;
 use core::ffi::{CStr, c_int, c_ulong};
+use i18n::tr_plural;
 use std::ffi::CString;
 
 use super::*;
@@ -48,7 +48,6 @@ use crate::option::defs::OptionSetFlags;
 use crate::option::defs::ShmFlag;
 use crate::option::vars::{JOP_FLAGS, p_confirm, p_report, p_write};
 use crate::options::OPT_JOP_FLAG_CLEAN;
-use crate::os::cshim::ngettext;
 use crate::os::input::os_breakcheck;
 use crate::os::libc::int64_t;
 use crate::search::FORWARD;
@@ -59,6 +58,7 @@ use crate::window::{
     win_close, win_locked, win_split,
 };
 use crate::winlayer::{TabPage, buffers, first_window, last_window as last_listed_window, windows};
+use i18n::ngettext;
 
 use super::expand::find_buf;
 use crate::normal::visual_active;

@@ -145,7 +145,7 @@ use crate::options::{
     OPT_BO_FLAG_REGISTER, OPT_FDO_FLAG_ALL, OPT_FDO_FLAG_HOR, OPT_FDO_FLAG_INSERT, OPT_VE_FLAG_ALL,
     OPT_VE_FLAG_ONEMORE,
 };
-use crate::os::cshim::{IS_ALNUM, gettext};
+use crate::os::cshim::IS_ALNUM;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{int32_t, int64_t, size_t};
 use crate::plines::CharsizeArg;
@@ -187,6 +187,7 @@ use crate::ui::{ui_cursor_shape, ui_flush, ui_has, vim_beep};
 use crate::undo::U_SYNC_ONCE;
 use crate::undo::{u_clearallandblockfree, u_save, u_save_cursor, u_sync};
 use crate::window::{goto_tabpage, may_trigger_win_scrolled_resized};
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod bs;

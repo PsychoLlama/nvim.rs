@@ -20,9 +20,9 @@ use crate::mbyte::strnicmp_in;
 use crate::memory::XString;
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::semsg;
-use crate::tr_plural;
 use crate::types::Failed;
 use core::ffi::{CStr, c_int};
+use i18n::tr_plural;
 use std::borrow::Cow;
 
 use super::*;

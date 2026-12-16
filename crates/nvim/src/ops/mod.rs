@@ -69,7 +69,6 @@ use crate::option::vars::{P_RI, P_SBR, P_SHM, p_ch, p_fp, p_js, p_report, p_ri, 
 use crate::option::{get_equalprg, get_fileformat, get_ve_flags};
 use crate::options::{OPT_BO_FLAG_OPERATOR, OPT_VE_FLAG_ALL, OPT_VE_FLAG_ONEMORE};
 use crate::os::cshim::{IS_ALPHA, IS_UPPER};
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::input::{line_breakcheck, os_breakcheck};
 use crate::os::libc::{int32_t, int64_t, size_t, ssize_t};
 use crate::plines::CharsizeArg;
@@ -87,6 +86,7 @@ use crate::textformat::{auto_format, has_format_option, op_format, op_formatexpr
 use crate::types::{CmdModFlags, ColNr, Dict, LineNr, OptInt, Pos, TypVal, UVarNumber, VarNumber};
 use crate::ui::vim_beep;
 use crate::undo::{u_clearline, u_save, u_save_cursor};
+use i18n::{gettext, ngettext};
 
 // The carve of the transpiled module; see each child's docs.
 mod addsub;

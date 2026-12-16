@@ -51,12 +51,12 @@ use crate::message_fmt::msg_bytes;
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::{set_option_value_give_err, split_option_part};
 use crate::options::OPT_SPELLFILE;
-use crate::os::cshim::gettext;
 use crate::os::fs::{mkdir_recurse, os_mkdir};
 use crate::path::MAXPATHL;
 use crate::path::{dir_of_file_exists, path_tail, tail_with_sep_index, vim_ispathsep};
 use crate::spell::{INT_WORDLIST, spell_enc, with_lang};
 use crate::undo::buf_is_changed;
+use i18n::gettext;
 
 use super::wordtree::valid_spell_word;
 use super::{E_ILLEGAL_CHARACTER_IN_WORD, MAXWLEN, SPELL_ADD_RARE, mkspell};

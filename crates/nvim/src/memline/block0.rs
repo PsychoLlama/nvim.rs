@@ -23,12 +23,12 @@ use std::io::Read;
 
 use super::*;
 use crate::optionstr::OptStringRef;
-use crate::os::cshim::gettext;
 use crate::os::env::hostname_into;
 use crate::os::fs::file_info;
 use crate::os::time::{ctime_text, uptime};
 use crate::os::users::{uname_within, username_named_within};
 use crate::path::MAXPATHL;
+use i18n::gettext;
 
 /// Why a swap file yielded no block zero.
 #[derive(Debug)]

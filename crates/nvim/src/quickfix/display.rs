@@ -21,9 +21,9 @@ use crate::message::msg_put_ascii;
 use crate::message_fmt::msg_bytes;
 use crate::path::tail_index;
 use crate::semsg;
-use crate::tr;
 use crate::types::CmdIdx;
 use core::ffi::c_int;
+use i18n::tr;
 use std::ffi::CString;
 
 /// Append an error message with its newlines, and the whitespace following

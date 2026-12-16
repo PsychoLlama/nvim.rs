@@ -15,9 +15,9 @@ use crate::lua::executor::nlua_set_sctx;
 use crate::mapping::{MapTables, MapTwin};
 use crate::message::msg_put_ascii;
 use crate::message_fmt::{emsg_text, msg_bytes};
-use crate::tr_c;
 use crate::winlayer::Buf;
 use core::ffi::c_int;
+use i18n::tr_c;
 
 /// Whether an abbreviation's LHS is one vi can find the start of.
 ///

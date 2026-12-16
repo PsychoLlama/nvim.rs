@@ -41,7 +41,7 @@ use crate::options::OPT_DY_FLAG_UHEX;
 use crate::plines::getvcol;
 use crate::state::mode::{SAVED_CURSOR, STATE};
 use crate::textformat::has_format_option;
-use crate::tr;
+use i18n::tr;
 
 // `regexp.rs` keeps its own copy of `RegProg`, so these stay declarations
 // rather than imports. `breakindent.rs` reaches them through `use super::*`.

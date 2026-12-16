@@ -28,9 +28,9 @@ use crate::message::state::{
     EMSG_ASSERT_FAILS_MSG, EMSG_ON_DISPLAY, IN_ASSERT_FAILS, LINES_LEFT, MSG_COL, NEED_WAIT_RETURN,
 };
 use crate::message::{emsg, msg_reset_scroll};
-use crate::os::cshim::gettext;
 use crate::types::{TypVal, VAR_LIST, VAR_NUMBER, VAR_STRING, VAR_UNKNOWN, VarNumber, Vv};
 use crate::ui::state::ROWS;
+use i18n::gettext;
 
 use super::report::{
     Expected, fill_assert_error, prepare_assert_error, push_lit, report_assert_error,

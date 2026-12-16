@@ -27,15 +27,15 @@ use crate::message::emsg;
 use crate::message_fmt::report_msg;
 use crate::normal::{visual_active, with_visual_anchor};
 use crate::option::vars::p_report;
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::libc::int64_t;
-use crate::tr_plural;
 use crate::types::ColNr;
 use crate::types::{Failed, LineNr, OptInt};
 use crate::undo::u_save;
 use crate::winlayer::Buf;
 use crate::winlayer::{Win, tab_windows};
 use core::ffi::c_ulong;
+use i18n::tr_plural;
+use i18n::{gettext, ngettext};
 
 /// `:move` -- move lines `line1`..`line2` to sit after line `dest`.
 ///

@@ -36,7 +36,6 @@ use crate::message::{E_NOTMP, E_SHELLEMPTY};
 use crate::message::{msg_ext_set_kind, msg_outnum, msg_str, verbose_enter, verbose_leave};
 use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::option::vars::{P_SH, P_SHCF, P_SXE, P_SXQ, p_sh, p_verbose};
-use crate::os::cshim::gettext;
 use crate::os::fs::os_remove;
 use crate::os::signal::{signal_accept_deadly, signal_reject_deadly};
 use crate::profile::{DO_PROFILING, PROF_YES};
@@ -47,13 +46,14 @@ use crate::state::MODE_EXTERNCMD;
 use crate::state::mode::STATE;
 use crate::strings::{escaped_with, unquoted};
 use crate::tag::tag_freematch;
-use crate::tr;
 use crate::types::{Failed, LineNr, ProfTime, VarNumber, Vv};
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_flush, ui_has};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
 pub(crate) use expand::shell_expand_wildcards;
+use i18n::gettext;
+use i18n::tr;
 use std::os::unix::ffi::OsStrExt;
 
 crate::flag_set! {

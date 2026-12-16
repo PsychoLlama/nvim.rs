@@ -26,13 +26,13 @@ use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::set_option_direct;
 use crate::option::vars::{P_ICM, p_rdt, p_report, p_shm};
 use crate::options::OPT_SHORTMESS;
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::libc::int64_t;
 use crate::profile::{profile_setlimit, profile_zero};
 use crate::runtime::SID_NONE;
 use crate::types::{ColNr, ExArg, Handle, LPos, LineNr, OptInt, Pos};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int, c_ulong};
+use i18n::{gettext, ngettext};
 use std::ffi::CString;
 
 /// The singular and plural forms of the report, for one line and for several.

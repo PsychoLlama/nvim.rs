@@ -132,7 +132,6 @@ use crate::option::vars::{
 };
 use crate::options::{OPT_BO_FLAG_MESS, OPT_BO_FLAG_SHELL, OPT_RDB_FLAG_NOTHROTTLE};
 use crate::os::cshim::write_c_stdout;
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::input::os_breakcheck;
 use crate::os::libc::{int64_t, size_t, uint64_t};
 use crate::os::time::os_delay;
@@ -157,6 +156,7 @@ use crate::ui::{
 };
 use crate::ui_compositor::{ui_comp_put_grid, ui_comp_remove_grid};
 use core::ffi::{CStr, c_int, c_uint};
+use i18n::{gettext, ngettext};
 use std::borrow::Cow;
 
 // The carve of the transpiled module; see each child's docs.

@@ -9,13 +9,13 @@ use crate::message_fmt::msg_bytes;
 use crate::narrow::number_as_lnum;
 use crate::normal::defs::{MotionType, OpArg};
 use crate::ops::{OpType, do_join, run_ex_operator};
-use crate::os::cshim::gettext;
 use crate::os::time::sleep_serving_events;
 use crate::register::{do_execreg, put_at_cursor};
 use crate::semsg;
 use crate::smsg;
 use crate::types::CmdIdx;
 use core::ffi::c_int;
+use i18n::gettext;
 
 use crate::charset::getdigits_int_at;
 use crate::cursor::{check_cursor, check_cursor_col};

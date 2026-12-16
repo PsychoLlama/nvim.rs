@@ -10,8 +10,8 @@
 use super::*;
 use crate::message_fmt::emsg_text;
 use crate::semsg;
-use crate::tr_plural;
 use crate::types::Failed;
+use i18n::tr_plural;
 
 /// The tail every `tv_check_for_*_arg` shares: answer `Ok`, or raise `errmsg`
 /// naming the argument's one-based position and answer `Err`.

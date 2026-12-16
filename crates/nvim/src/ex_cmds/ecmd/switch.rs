@@ -41,12 +41,12 @@ use crate::fileio::{buf_check_timestamp, set_file_options, set_forced_fenc};
 use crate::message::E_CANNOT_SWITCH_TO_A_CLOSING_BUFFER;
 use crate::message::emsg;
 use crate::option::buf_copy_options;
-use crate::os::cshim::gettext;
 use crate::semsg;
 use crate::terminal::buf_terminal_running;
 use crate::types::{CmdModFlags, LineNr};
 use crate::undo::u_sync;
 use crate::winlayer::{Buf, Win};
+use i18n::gettext;
 
 /// What the "edit another file" stage decided.
 #[derive(Debug)]

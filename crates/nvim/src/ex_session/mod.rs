@@ -63,14 +63,12 @@ use crate::options::{
     OPT_SSOP_FLAG_BLANK, OPT_SSOP_FLAG_CURDIR, OPT_SSOP_FLAG_HELP, OPT_SSOP_FLAG_OPTIONS,
     OPT_SSOP_FLAG_SESDIR, OPT_SSOP_FLAG_SKIPRTP, OPT_SSOP_FLAG_TERMINAL, OptSsopFlags,
 };
-use crate::os::cshim::gettext;
 use crate::os::fs::{dir_exists, dirname_within, os_chdir};
 use crate::path::MAXPATHL;
 use crate::path::{after_pathsep, vim_full_name, vim_ispathsep};
 use crate::runtime::do_source;
 use crate::search::state::NO_HLSEARCH;
 use crate::startup::{SESSION_FILE, VIMRC_FILE};
-use crate::tr;
 use crate::types::CmdIdx;
 use crate::types::{ExArg, Vv};
 use crate::window::{DirOwner, own_dir};
@@ -78,6 +76,8 @@ use crate::winlayer::Win;
 use crate::winlayer::{Buf, TabPage};
 use core::ffi::{CStr, c_int};
 use core::fmt;
+use i18n::gettext;
+use i18n::tr;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 

@@ -15,9 +15,9 @@ use ::shada::{EntryFault, Keyed};
 
 use crate::memory::ThinCString;
 use crate::message_fmt::{emsg_text, msg_cstr, msg_cstr_opt};
-use crate::os::cshim::gettext;
 use crate::os::fs::os_strerror;
-use crate::tr;
+use i18n::gettext;
+use i18n::tr;
 
 /// Why a ShaDa file, or one entry in it, could not be read or written.
 #[derive(Debug, thiserror::Error)]

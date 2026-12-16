@@ -20,13 +20,13 @@ use crate::ex_cmds2::CCGD_AW;
 use crate::ex_cmds2::CCGD_EXCMD;
 use crate::ex_cmds2::CCGD_FORCEIT;
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::types::CmdIdx;
 use crate::types::WinKind;
 use crate::winfloat::win_float_close;
 use crate::winlayer::TabPage;
 use core::ffi::CStr;
 use core::ffi::c_int;
+use i18n::gettext;
 
 use crate::autocmd::may_trigger_vim_suspend_resume;
 use crate::context::is_ctx_win;

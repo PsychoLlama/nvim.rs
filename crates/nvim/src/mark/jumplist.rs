@@ -23,12 +23,12 @@ use crate::message::{
     message_filtered, msg_display, msg_display_bytes, msg_ext_set_kind, msg_str, msg_title,
 };
 use crate::option::vars::JOP_FLAGS;
-use crate::os::cshim::gettext;
 use crate::os::input::os_breakcheck;
 use crate::pos::equalpos;
 use crate::types::{ExArg, Handle, Window};
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
+use i18n::gettext;
 
 use super::show::*;
 use super::store::slot;

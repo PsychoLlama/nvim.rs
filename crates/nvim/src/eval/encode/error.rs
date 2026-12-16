@@ -13,7 +13,7 @@
 use crate::eval::typval_encode::Flow;
 use crate::memory::ThinCString;
 use crate::message_fmt::{emsg_text, msg_bytes, msg_cstr};
-use crate::tr;
+use i18n::tr;
 
 /// A value JSON cannot spell, or a string that cannot be JSON.
 #[derive(Debug, thiserror::Error)]

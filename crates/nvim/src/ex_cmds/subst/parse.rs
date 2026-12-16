@@ -25,7 +25,7 @@ use crate::ops::do_join;
 use crate::option::vars::p_gd;
 use crate::option::vars::p_magic;
 use crate::os::cshim::IS_ALPHA;
-use crate::os::cshim::{ctype_bits, gettext};
+use crate::os::cshim::ctype_bits;
 use crate::os::time::os_time;
 use crate::regexp::{RE_LAST, RE_SUBST, regtilde_owned};
 use crate::search::save_re_pat;
@@ -33,6 +33,7 @@ use crate::shada::ShadaExtra;
 use crate::types::{CmdLine, ExArg, Failed, Timestamp};
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// The previous `:s` replacement: what a bare `:s` repeats and what `~`
 /// stands for, and the one ShaDa saves and restores with whatever extra

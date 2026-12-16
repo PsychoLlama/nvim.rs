@@ -51,7 +51,7 @@ use crate::fileio::{buf_check_timestamp, shorten_fnames, temp_name, vim_gettempd
 use crate::fold::{
     fold_update, fold_update_all, foldmethod_is_diff, foldmethod_is_manual, new_fold_level,
 };
-use crate::os::cshim::gettext;
+use i18n::gettext;
 
 use crate::autocmd::defs::AutoEvent;
 use crate::diff::state::{DIFF_CONTEXT, DIFF_FOLDCOLUMN, DIFF_NEED_SCROLLBIND, NEED_DIFF_REDRAW};

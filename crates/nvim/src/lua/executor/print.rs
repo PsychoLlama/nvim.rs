@@ -22,7 +22,6 @@ use crate::message::msg_multihl;
 use crate::message::msg_put_ascii;
 use crate::message::{msg_use_printf, redirecting, with_on_print};
 use crate::narrow::number_as_int;
-use crate::os::cshim::gettext;
 use crate::profile::startup_timing;
 use crate::profile::{time_msg, time_pop, time_push};
 use crate::startup::getout;
@@ -31,6 +30,7 @@ use crate::ui::state::UI_CMDLINE;
 use crate::ui::ui_has;
 use eventloop::queue::put_job_on_main_loop;
 use eventloop::schedule_deferred_job;
+use i18n::gettext;
 use luajit::lua_functions;
 use luajit::stack::{At, CFunction, Function, Kind, Raise, Stack};
 

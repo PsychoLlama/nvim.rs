@@ -56,7 +56,6 @@ use crate::option::vars::{
 };
 use crate::options::{OPT_CHISTORY, OPT_KEYMAP, OPT_UNDOLEVELS, OPT_WINDOW};
 use crate::optionstr::{OptString, OptStringRef, check_window_signcolumn};
-use crate::os::cshim::gettext;
 use crate::os::libc::uint8_t;
 use crate::popupmenu::{pum_drawn, pum_redraw};
 use crate::quickfix::qf_resize_stack;
@@ -74,6 +73,7 @@ use crate::window::{
 };
 use crate::winfloat::win_float_update_statusline;
 use crate::winlayer::graph::{FIRSTWIN, LASTWIN};
+use i18n::gettext;
 
 use super::{
     B_IMODE_NONE, B_IMODE_USE_INSERT, OptSlot, check_blending, did_set_title, option_key,

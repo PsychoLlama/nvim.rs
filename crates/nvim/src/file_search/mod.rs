@@ -31,7 +31,6 @@ use crate::option::{option_parts, was_set_insecurely};
 use crate::options::BUF_OPT_INCLUDEEXPR;
 use crate::options::OPT_INCLUDEEXPR;
 use crate::optionstr::OptStringRef;
-use crate::os::cshim::gettext;
 use crate::os::fs::FileID;
 use crate::os::fs::{dir_exists, dirname_within, os_chdir, path_exists};
 use crate::os::input::os_breakcheck;
@@ -44,6 +43,7 @@ use crate::path::{
 use crate::types::{BoolVarValue, CdCause, CdScope, LineNr, SaveVEvent};
 use crate::winlayer::Buf;
 use core::ffi::c_int;
+use i18n::gettext;
 use std::ffi::CStr;
 
 mod chdir;

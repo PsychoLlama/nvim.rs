@@ -44,7 +44,6 @@ use crate::r#move::changed_cline_bef_curs;
 use crate::ops::shift_line;
 use crate::option::set_option_value;
 use crate::option::vars::{p_paste, p_report};
-use crate::os::cshim::{gettext, ngettext};
 use crate::os::input::line_breakcheck;
 use crate::plines::{CHAR_CELLS_SPAN, getvcol_nolist, win_charsize, win_chartabsize};
 use crate::pos::MAXCOL;
@@ -55,6 +54,7 @@ use crate::types::CmdModFlags;
 use crate::types::Key;
 use crate::undo::{u_clearline, u_save, u_savecommon};
 use crate::winlayer::{Buf, Win};
+use i18n::{gettext, ngettext};
 
 /// Whether the cursor is before (or, with `extra` zero, on) the first
 /// non-blank of the line.

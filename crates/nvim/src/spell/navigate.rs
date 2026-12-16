@@ -49,7 +49,6 @@ use crate::option::defs::ShmFlag;
 use crate::option::shortmess;
 use crate::option::vars::p_ws;
 use crate::options::OPT_SPO_FLAG_NOPLAINBUFFER;
-use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::size_t;
 use crate::pos::MAXCOL;
@@ -57,6 +56,7 @@ use crate::search::{BACKWARD, FORWARD};
 use crate::spell::SpellMoveType;
 use crate::syntax::syntax_present;
 use crate::types::{ColNr, LineNr, Pos};
+use i18n::gettext;
 
 use super::chartab::tail;
 use super::check::{check_need_cap, no_spell_checking};

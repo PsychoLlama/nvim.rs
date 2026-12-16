@@ -37,13 +37,14 @@ use crate::memory::{ThinCString, XString};
 use crate::narrow::len_as_int;
 use crate::path::EQUAL_FILES;
 use crate::runtime::defs::ETYPE_SPELL;
+use crate::semsg;
 use crate::smsg;
 use crate::spell::WordNumbers;
 use crate::spell::{WordFlags, WordTree};
 use crate::strings::has_bytes;
 use crate::winlayer::Win;
-use crate::{semsg, tr};
 use core::ffi::{CStr, c_int, c_uint};
+use i18n::tr;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -53,7 +54,6 @@ use crate::input::state::GOT_INT;
 use crate::message::{verbose_enter, verbose_leave};
 use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::option::vars::p_verbose;
-use crate::os::cshim::gettext;
 use crate::os::input::fast_breakcheck;
 use crate::os::libc::{time_t, uint8_t};
 use crate::path::{path_fnamecmp, path_full_compare, path_tail};
@@ -64,6 +64,7 @@ use crate::spell::{
 };
 use crate::spell::{LangId, SpellIdx, SpellLang};
 use crate::types::{LineNr, OptInt};
+use i18n::gettext;
 
 use super::sections::{
     read_charflags_section, read_compound, read_prefcond_section, read_region_section,

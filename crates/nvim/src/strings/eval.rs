@@ -29,10 +29,10 @@ use crate::memory::ThinCString;
 use crate::message::E_INVARG;
 use crate::message::emsg;
 use crate::message_fmt::msg_cstr;
-use crate::os::cshim::gettext;
 use crate::os::libc::ptrdiff_t;
 use crate::plines::linetabsize_text;
 use crate::types::{LIST_LEN_UNKNOWN, TypVal, VarNumber};
+use i18n::gettext;
 
 /// "str2list()" function: the string as a list of code points.
 pub fn f_str2list(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {

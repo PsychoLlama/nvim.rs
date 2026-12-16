@@ -85,7 +85,6 @@ use crate::options::{
     OPT_BUFHIDDEN, OPT_BUFTYPE, OPT_ERRORFILE, OPT_FDO_FLAG_QUICKFIX, OPT_FILETYPE, OPT_FOLDMETHOD,
     OPT_SWAPFILE, OPT_SWB_FLAG_USELAST, OPT_SWB_FLAG_USETAB,
 };
-use crate::os::cshim::gettext;
 use crate::os::env::process_id;
 use crate::os::fs::os_remove;
 use crate::os::input::{fast_breakcheck, line_breakcheck, os_breakcheck};
@@ -98,7 +97,6 @@ use crate::quickfix::model::{
 use crate::regexp::RegMMatch;
 use crate::search::{BACKWARD, BACKWARD_FILE, FORWARD, FORWARD_FILE};
 use crate::state::mode::RESTART_EDIT;
-use crate::tr;
 use crate::types::Failed;
 use crate::types::{
     Callback, ColNr, Dict, Direction, ExArg, LineNr, List, OptInt, Pos, ScriptId, TypVal,
@@ -113,6 +111,8 @@ use crate::window::{
 };
 use crate::winlayer::graph::{FIRSTWIN, LASTWIN, PREVWIN};
 use core::ffi::{CStr, c_int, c_uint};
+use i18n::gettext;
+use i18n::tr;
 
 // The carve of the transpiled module; see each child's docs.
 mod efm;

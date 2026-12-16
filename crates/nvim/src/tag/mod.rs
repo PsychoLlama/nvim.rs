@@ -49,7 +49,6 @@ use crate::options::{
     OPT_FDO_FLAG_TAG, OPT_JOP_FLAG_VIEW, OPT_SWB_FLAG_NEWTAB, OPT_SWB_FLAG_USEOPEN,
     OPT_SWB_FLAG_USETAB, OPT_SWB_FLAG_VSPLIT,
 };
-use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, line_breakcheck, os_breakcheck};
 use crate::path::{full_name_save, has_wildcard, path_full_compare, vim_is_abs_name};
 use crate::pos::MAXLNUM;
@@ -61,13 +60,14 @@ use crate::state::mode::STATE;
 use crate::tag::state::{
     G_DO_TAGPREVIEW, G_TAG_AT_CURSOR, KEEP_HELP_FLAG, POSTPONED_SPLIT, POSTPONED_SPLIT_FLAGS,
 };
-use crate::tr;
 use crate::types::Handle;
 use crate::types::{ColNr, Dict, ExArg, LineNr, List, Pos, Taggy, Timestamp, VarNumber};
 use crate::window::{
     check_can_set_curbuf_forceit, swbuf_goto_win_with_buf, win_close, win_enter, win_split,
     win_valid,
 };
+use i18n::gettext;
+use i18n::tr;
 
 // The carve of the transpiled module; see each child's docs.
 mod scan;

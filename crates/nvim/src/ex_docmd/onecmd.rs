@@ -65,11 +65,11 @@ use crate::startup::{EXITING, SILENT_MODE};
 
 use crate::ex_eval::defs::CondId;
 use crate::message::{IOSIZE, emsg};
-use crate::os::cshim::gettext;
 use crate::profile::{func_line_exec, script_line_exec};
 use crate::runtime::do_finish;
 use crate::types::{CmdAddr, CmdLine, ExArg, ExArgt};
 use crate::winlayer::{Buf, Win};
+use i18n::gettext;
 
 /// A zeroed `ExArg` with the empty range the parsers start from.
 ///

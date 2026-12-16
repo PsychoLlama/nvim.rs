@@ -17,10 +17,10 @@ use crate::highlight_group::syn_name2id_bytes;
 use crate::message::msg_put_ascii;
 use crate::message_fmt::msg_cstr;
 use crate::narrow::{len_as_int, number_as_int};
-use crate::tr_plural;
 use crate::types::VAR_LIST;
 use crate::viml::{self, Input, ParseFlags};
 use core::ffi::CStr;
+use i18n::tr_plural;
 
 /// Colour a `=` expression command line with the Vimscript expression parser,
 /// filling the gaps the parser leaves uncoloured with `hl_id` 0, into the

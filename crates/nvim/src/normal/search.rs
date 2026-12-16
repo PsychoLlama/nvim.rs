@@ -35,13 +35,13 @@ use crate::normal::{
 use crate::ops::OpType;
 use crate::option::vars::{FDO_FLAGS, JOP_FLAGS, p_hls};
 use crate::options::{OPT_FDO_FLAG_MARK, OPT_FDO_FLAG_SEARCH, OPT_JOP_FLAG_VIEW};
-use crate::os::cshim::gettext;
 use crate::pos::equalpos;
 use crate::search::state::{NO_HLSEARCH, SearchItArg};
 use crate::search::{Hit, SEARCH_ECHO, SEARCH_MARK, SEARCH_MSG, SEARCH_OPT, do_search};
 use crate::state::virtual_active;
 use crate::window::goto_tabpage_lastused;
 use core::ffi::c_int;
+use i18n::gettext;
 
 /// Whether the highlight of the previous match has to be redrawn.
 ///

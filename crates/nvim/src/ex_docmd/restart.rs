@@ -35,7 +35,6 @@ use crate::ex_docmd::cmdmod_has;
 use crate::log::{LOGLVL_INF, logmsg};
 use crate::lua::executor::nlua_call_typval;
 use crate::message::{E_INVRANGE, E_NOBANG, E_NOUI, msg};
-use crate::os::cshim::gettext;
 use crate::path::full_name_save;
 use crate::path::path_is_absolute;
 use crate::smsg;
@@ -44,6 +43,7 @@ use crate::types::{BOOL_VAR_TRUE, LineNr};
 use crate::ui::state::CURRENT_UI;
 use crate::ui::ui_is_attached;
 use crate::winlayer::Buf;
+use i18n::gettext;
 use std::ffi::CString;
 
 use crate::msgpack_rpc::server::{server_start, server_stop};

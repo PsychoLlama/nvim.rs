@@ -26,7 +26,6 @@ use crate::memory::ThinCString;
 use crate::cmdexpand::defs::{Candidate, Expand};
 use crate::message_fmt::msg_cstr;
 use crate::option::{PROJECT_NAME, set_helplang_default};
-use crate::os::cshim::{bindtextdomain, bump_catalogue_epoch, textdomain};
 use crate::os::env::env_set;
 use crate::path::MAXPATHL;
 use crate::path::{tail_index, tail_with_sep_index};
@@ -38,6 +37,7 @@ use crate::types::{ExArg, Vv};
 use ::libc::setlocale;
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use i18n::{locale_changed, set_catalogues};
 use std::ffi::CString;
 
 // The `<locale.h>` categories, glibc's numbering. `LC_MESSAGES` is the one
@@ -152,11 +152,7 @@ pub fn init_locale() {
     path.extend_from_slice(b"share/locale");
     path.truncate(MAXPATHL as usize - 1);
     let localepath = cstr::owned(&path);
-    // SAFETY: two NUL-terminated strings; gettext copies the directory.
-    unsafe {
-        bindtextdomain(PROJECT_NAME.as_ptr(), localepath.as_ptr());
-        textdomain(PROJECT_NAME.as_ptr());
-    }
+    set_catalogues(PROJECT_NAME, &localepath);
 
     time_msg_at(c"locale set");
 }
@@ -232,7 +228,7 @@ fn set_or_report_language(excmd: &mut ExArg) {
     }
     // Stop cached translations from being reused: the catalogue selection
     // has just changed.
-    bump_catalogue_epoch();
+    locale_changed();
     // $LC_ALL would overrule everything set below.
     env_set(c"LC_ALL", c"");
     if what != LC_TIME && what != LC_COLLATE {

@@ -65,7 +65,6 @@ pub(crate) use crate::winlayer::{SynEdit, SynRead};
 use crate::autocmd::defs::AutoEvent;
 use crate::cmdexpand::defs::Expand;
 use crate::hashtab::HashTab;
-use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{int16_t, uint64_t};
 use crate::path::path_is_absolute;
@@ -84,6 +83,7 @@ use crate::types::{ColNr, ExArg, LPos, LineNr, OptInt, ProfTime, SynBlock, SynTi
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::winlayer::Win;
 use ::std::rc::Rc;
+use i18n::gettext;
 
 mod error;
 pub(crate) use self::error::SyntaxError;

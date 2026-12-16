@@ -100,9 +100,9 @@ use crate::r#move::changed_window_setting_all;
 use crate::option::vars::{CMP_FLAGS, FENC_DEFAULT, p_emoji, p_enc};
 use crate::options::{OPT_CMP_FLAG_INTERNAL, OPT_CMP_FLAG_KEEPASCII};
 use crate::optionstr::{OptStringRef, check_chars_options};
-use crate::os::cshim::gettext;
 use crate::os::libc::uint64_t;
 use crate::types::{ColNr, List, ScreenChar, TypVal, VarNumber};
+use i18n::gettext;
 use unicode::utf8proc::{utf8proc_tolower, utf8proc_toupper};
 
 // The carve of the transpiled module; see each child's docs.

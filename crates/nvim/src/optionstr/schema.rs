@@ -15,7 +15,7 @@ use core::ffi::c_int;
 
 use crate::charset::getdigits_int_at;
 use crate::option::defs::{OptError, OptSchemaItem, OptSchemaKind};
-use crate::tr;
+use i18n::tr;
 
 use super::opt_values_err;
 

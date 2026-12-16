@@ -66,7 +66,6 @@ use crate::message::state::{MSG_COL, MSG_DIDANY, MSG_DIDOUT, MSG_ROW};
 use crate::message::{PromptRedraw, emsg, msg, msg_source, wait_return};
 use crate::message_fmt::{msg_bytes, msg_cstr_opt};
 use crate::option::vars::{p_aw, p_awa, p_confirm, p_write};
-use crate::os::cshim::gettext;
 use crate::os::libc::ptrdiff_t;
 use crate::path::{MAXPATHL, vim_full_name};
 use crate::runtime::{RuntimeOpts, source_runtime_vim_lua};
@@ -81,6 +80,7 @@ use crate::window::goto_tabpage_win;
 use crate::winlayer::TabPage;
 use crate::winlayer::{Buf, Win, buffers, first_buffer, tabs, windows, windows_in_tab};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 use crate::buffer::{DOBUF_GOTO, DOBUF_UNLOAD};
 pub(crate) use flag::{CCGD_ALLBUF, CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT, CCGD_MULTWIN};

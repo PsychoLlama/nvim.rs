@@ -24,18 +24,18 @@ use crate::message_fmt::{msg_bytes, msg_cstr, msg_cstr_opt, report_msg, to_bytes
 use crate::os::env::env_set;
 use crate::semsg;
 use crate::smsg;
-use crate::tr_c;
 use crate::usercmd::win_cmd_modifiers;
 use crate::winlayer::Buf;
+use i18n::tr_c;
 
 use crate::ex_docmd::{DoCmdOpts, LineSource};
 use crate::guard::Script;
 use crate::memline::Lines;
 use crate::message::IOSIZE;
 use crate::optionstr::OptStringRef;
-use crate::os::cshim::gettext;
 use crate::os::fs::dir_exists;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 use std::ffi::{CString, OsStr};
 use std::fs::File;
 use std::io::BufReader;

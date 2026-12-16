@@ -27,11 +27,11 @@ use crate::message_fmt::emsg_text;
 use crate::narrow::as_index;
 use crate::option::defs::OPT_VAL_TYPE_STRING;
 use crate::runtime::SID_NONE;
-use crate::tr;
 use crate::types::{ColNr, LineNr};
 use crate::undo::NO_LOCAL_UNDOLEVEL;
 use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
+use i18n::tr;
 
 use crate::autocmd::{aucmd_defer_modified, do_filetype_autocmd, fire_autocmds_for};
 use crate::drawscreen::{UPD_NOT_VALID, comp_col, redraw_all_later};

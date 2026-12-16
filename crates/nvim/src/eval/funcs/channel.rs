@@ -22,7 +22,6 @@ use crate::msgpack_rpc::server::{
     server_address_generated, server_addresses, server_start, server_stop,
 };
 use crate::narrow::len_as_integer;
-use crate::os::cshim::gettext;
 use crate::os::fs::os_strerror;
 use crate::runtime::EXESTACK;
 use crate::runtime::state::CURRENT_SCTX;
@@ -33,6 +32,7 @@ use crate::types::{
     VAR_UNKNOWN, VarNumber,
 };
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// A cleared `Object`.
 /// The `{stream}` names `chanclose()` accepts.

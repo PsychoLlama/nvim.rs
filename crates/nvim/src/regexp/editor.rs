@@ -17,7 +17,6 @@ use crate::normal::{VisualMode, visual_ever_started, visual_selection};
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_SEL, p_mmp};
-use crate::os::cshim::gettext;
 use crate::os::input::fast_breakcheck;
 use crate::plines::win_linetabsize;
 use crate::pos::lt;
@@ -25,6 +24,7 @@ use crate::profile::profile_passed_limit;
 use crate::siemsg;
 use crate::types::{ColNr, LPos, LineNr, ProfTime};
 use crate::winlayer::{Buf, Win};
+use i18n::gettext;
 use unicode::WordSet;
 
 /// The character policy of `buf`: its 'iskeyword', and the global options.

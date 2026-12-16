@@ -18,7 +18,6 @@ use crate::message::{
     E_CANNOT_CHANGE_VALUE, E_CANNOT_CHANGE_VALUE_OF_STR, E_INVARG, E_INVRANGE, E_LISTREQ,
     E_VALUE_IS_LOCKED, E_VALUE_IS_LOCKED_STR,
 };
-use crate::os::cshim::gettext;
 use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::os::libc::{int64_t, ptrdiff_t};
 use crate::types::{
@@ -27,6 +26,7 @@ use crate::types::{
     VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NO_SCOPE, VAR_NUMBER,
     VAR_PARTIAL, VAR_SPECIAL, VAR_STRING, VAR_UNKNOWN, VarLock, VarNumber,
 };
+use i18n::gettext;
 use luajit::ffi::LUA_NOREF;
 
 // The carve of the transpiled module; see each child's docs.

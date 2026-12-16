@@ -36,7 +36,7 @@ use crate::message_fmt::msg_cstr;
 use crate::option::defs::{OptIndex, OptVal, OptionSetFlags};
 use crate::option::vars::{P_LPL, P_UC, P_VERBOSE, P_WRITE, p_shadafile};
 use crate::option::{reset_modifiable, set_option_value_give_err, set_options_bin};
-use crate::os::cshim::{gettext, write_c_stderr};
+use crate::os::cshim::write_c_stderr;
 use crate::os::env::getenv_owned;
 use crate::os::fs::{dir_exists, os_exepath, os_strerror, write_bytes};
 use crate::os::input::os_isatty;
@@ -58,6 +58,7 @@ use crate::startup::{
 };
 use crate::state::mode::EXMODE_ACTIVE;
 use crate::types::{Failed, LineNr, OptInt, ScriptId, Vv};
+use i18n::gettext;
 use std::os::fd::AsFd as _;
 
 /// A bare `-V` is "a little bit verbose".

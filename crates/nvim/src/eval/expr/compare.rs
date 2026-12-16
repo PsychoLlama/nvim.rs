@@ -21,11 +21,12 @@ use crate::eval::{
 };
 use crate::mbyte::strnicmp_in;
 use crate::message::emsg;
-use crate::os::cshim::{ctype_bits, gettext};
+use crate::os::cshim::ctype_bits;
 use crate::types::{
     ExprType, Failed, Float, TypVal, VAR_BLOB, VAR_DICT, VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NUMBER,
     VAR_PARTIAL, VarNumber,
 };
+use i18n::gettext;
 
 /// `isalnum` in the process locale, which is what decides whether `is` and
 /// `isnot` stand as whole words. nvim calls `setlocale(LC_ALL, "")` at

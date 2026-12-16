@@ -16,13 +16,13 @@ use crate::message::state::MSG_SCROLL;
 use crate::message::{E_SHELLEMPTY, emsg};
 use crate::message_fmt::msg_cstr;
 use crate::option::vars::{p_rtp, p_sh};
-use crate::os::cshim::gettext;
 use crate::os::env::getenv_owned;
 use crate::semsg;
 use crate::shell::Argv;
 use crate::strings::has_bytes;
 use crate::types::{ExArg, TypVal};
 use core::ffi::CStr;
+use i18n::gettext;
 
 /// The module most Lua-implemented commands live in.
 const EX_CMD: &CStr = c"vim._core.ex_cmd";

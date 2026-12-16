@@ -17,7 +17,7 @@ use core::ffi::{CStr, c_int, c_uint};
 
 use crate::ascii::ascii_isdigit;
 use crate::message_fmt::{msg_bytes, msg_cstr};
-use crate::os::cshim::gettext;
+use i18n::gettext;
 
 /// The format string cannot be used, and the `E15xx` saying why has already
 /// been reported.

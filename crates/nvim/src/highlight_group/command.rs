@@ -29,12 +29,12 @@ use crate::message_fmt::{msg_bytes, msg_cstr};
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::{option_was_set, reset_option_was_set, set_option_value_give_err};
 use crate::options::OPT_BACKGROUND;
-use crate::os::cshim::gettext;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::startup::starting;
 use crate::ui::state::T_COLORS;
 use crate::ui::state::UI_LINEGRID;
 use crate::ui::{ui_default_colors_set, ui_has, ui_refresh, ui_rgb_attached};
+use i18n::gettext;
 
 use crate::memory::ThinCString;
 

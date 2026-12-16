@@ -35,7 +35,6 @@ use crate::memory::ThinCString;
 use crate::message::{E_INVARG, emsg};
 use crate::message_fmt::{msg_cstr, msg_cstr_opt};
 use crate::narrow::number_as_int;
-use crate::os::cshim::gettext;
 use crate::os::fs::{S_IFLNK, S_IFMT, S_IFREG};
 use crate::os::fs::{current_dir, link_info, mkdir_recurse, os_remove, os_rmdir};
 use crate::path::MAXPATHL;
@@ -46,6 +45,7 @@ use crate::window::find_tabpage;
 use crate::window::{DirOwner, has_own_dir, own_dir};
 use crate::winlayer::{Buf, TabPage, Win, buffer};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 use std::ffi::CString;
 
 // ---------------------------------------------------------------------

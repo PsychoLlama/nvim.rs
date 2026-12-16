@@ -37,9 +37,9 @@ use crate::cstr;
 use crate::semsg;
 use crate::smsg;
 use crate::spell::{WordFlags, WordHasher};
-use crate::tr;
 use core::ffi::{CStr, c_int};
 use core::hash::BuildHasherDefault;
+use i18n::tr;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -69,7 +69,7 @@ use super::{
 };
 use crate::memory::ThinCString;
 use crate::message::emsg;
-use crate::os::cshim::gettext;
+use i18n::gettext;
 
 /// The size of upstream's buffer for the progress line.
 const PROGRESS_ROOM: usize = 754;

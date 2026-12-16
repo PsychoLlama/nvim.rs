@@ -30,7 +30,6 @@ use crate::grid::{default_grid_ref, grid_adjust, win_grid_alloc};
 use crate::guard::Suppress;
 use crate::r#move::textpos2screenpos;
 use crate::option::vars::{P_ACD, p_acd, p_ch};
-use crate::os::cshim::gettext_owned;
 use crate::os::libc::{int64_t, size_t};
 use crate::pos::MAXCOL;
 use crate::search::FORWARD;
@@ -52,6 +51,7 @@ use crate::window::state::FLOAT_ANCHOR_STR;
 use crate::winfloat::WIN_CONFIG_INIT;
 use crate::winfloat::win_float_above_ch;
 use crate::winlayer::{Buf, Win};
+use i18n::gettext_owned;
 
 /// The zeroed `TryState` `try_enter()` fills in.
 const TRY_STATE: TryState = TryState::INIT;

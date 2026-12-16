@@ -53,7 +53,6 @@ use crate::option::defs::OptVal;
 use crate::option::vars::{P_DIR, P_SHM, p_uc, p_verbose};
 use crate::option::{get_fileformat, set_fileformat, set_option_value_give_err};
 use crate::options::OPT_FILEENCODING;
-use crate::os::cshim::gettext;
 use crate::os::env::process_id;
 use crate::os::fs::{os_remove, path_exists};
 use crate::os::input::{line_breakcheck, os_char_avail};
@@ -77,6 +76,7 @@ use crate::undo::buf_is_changed;
 use crate::version::min_vim_version_name;
 use crate::winlayer::{Buf, buffers};
 use core::ffi::c_int;
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod error;

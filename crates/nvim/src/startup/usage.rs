@@ -9,12 +9,13 @@ use crate::lua::executor::nlua_init;
 use crate::message::IOSIZE;
 use crate::message::msg_put_ascii;
 use crate::message::state::{INFO_MESSAGE, MSG_DIDOUT};
-use crate::os::cshim::{gettext, gettext_owned, write_c_stderr, write_c_stdout};
+use crate::os::cshim::{write_c_stderr, write_c_stdout};
 use crate::os::signal::signal_stop;
 use crate::path::path_tail;
 use crate::startup::ARGV0;
 use crate::startup::exit::os_exit;
 use crate::version::list_version;
+use i18n::{gettext, gettext_owned};
 
 /// The `--help` text, one line per entry.
 ///

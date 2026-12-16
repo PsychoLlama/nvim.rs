@@ -36,7 +36,6 @@ use crate::eval::typval::{
 };
 use crate::memory::ThinCString;
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::os::fs::{FileInfo, S_IFMT};
 use crate::os::fs::{
     can_execute, dir_exists, executable_path, file_info, link_info, os_file_is_readable,
@@ -46,6 +45,7 @@ use crate::os::libc::uint64_t;
 use crate::path::{after_pathsep, tail_index, vim_ispathsep};
 use crate::types::{TypVal, VAR_STRING, VarNumber};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod dir;

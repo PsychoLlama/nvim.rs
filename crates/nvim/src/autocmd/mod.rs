@@ -48,7 +48,6 @@ use crate::option::defs::OptVal;
 use crate::option::set_option_direct;
 use crate::option::vars::{p_ei, p_verbose};
 use crate::options::OPT_EVENTIGNORE;
-use crate::os::cshim::gettext;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{int64_t, uint64_t};
 use crate::os::time::os_now;
@@ -71,6 +70,7 @@ use crate::window::{
     use_tabpage,
 };
 use crate::winlayer::free_deferred;
+use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
 mod block;

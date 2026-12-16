@@ -41,15 +41,15 @@ use crate::message::{
 use crate::message_fmt::emsg_text;
 use crate::narrow::number_as_int;
 use crate::option::vars::p_hi;
-use crate::os::cshim::gettext;
 use crate::os::time::os_time;
 use crate::regexp::RegMatch;
 use crate::regexp::{RE_MAGIC, RE_STRING, vim_regexec};
 use crate::shada::ShadaExtra;
-use crate::tr;
 use crate::types::{CmdModFlags, ExArg, Timestamp, TypVal, VAR_NUMBER, VarNumber};
 use crate::ui::state::COLUMNS;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
+use i18n::tr;
 
 pub const HIST_DEFAULT: HistoryType = -2;
 pub const HIST_INVALID: HistoryType = -1;

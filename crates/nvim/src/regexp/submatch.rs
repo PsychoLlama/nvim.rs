@@ -20,10 +20,10 @@ use crate::eval::userfunc::{CallWith, call_func_with};
 use crate::eval::{E_EMPTY_FUNCTION_NAME, partial_name};
 use crate::memory::{ThinCString, XString};
 use crate::message::emsg;
-use crate::os::cshim::gettext;
 use crate::os::libc::ptrdiff_t;
 use crate::types::{VAR_FUNC, VAR_PARTIAL, VAR_UNKNOWN};
 use core::ffi::c_int;
+use i18n::gettext;
 
 use super::{CAN_F_SUBMATCH, RSM, RegSubMatch};
 use crate::eval::typval::{ListRef, SL_SIZE, tv_list_alloc};

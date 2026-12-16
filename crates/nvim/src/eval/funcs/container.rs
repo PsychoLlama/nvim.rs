@@ -24,7 +24,6 @@ use crate::message::state::{CALLED_EMSG, DID_EMSG};
 use crate::message::{emsg, internal_error};
 use crate::message_fmt::msg_bytes;
 use crate::narrow::{len_as_integer, number_as_int};
-use crate::os::cshim::gettext;
 use crate::semsg;
 use crate::types::{
     BOOL_VAR_TRUE, BoolVarValue, SPECIAL_VAR_NULL, TypVal, VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT,
@@ -33,6 +32,7 @@ use crate::types::{
     VAR_TYPE_SPECIAL, VAR_TYPE_STRING, VAR_UNKNOWN, VarLock, VarNumber, Vv,
 };
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 
 /// `copy({expr})` — one level deep.
 pub fn f_copy(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {

@@ -58,13 +58,13 @@ use crate::message::{E_INTERR, IOSIZE};
 use crate::message::{emsg, internal_error, msg_str, verbose_enter, verbose_leave};
 use crate::message_fmt::{msg_bytes, msg_cstr, report_msg};
 use crate::option::vars::{p_verbose, p_vfile};
-use crate::os::cshim::gettext;
 use crate::runtime::defs::ESTACK_NONE;
 use crate::runtime::{estack_sfile, sourcing_lnum, stacktrace_create};
-use crate::tr;
 use crate::types::LineNr;
 use crate::types::{Failed, TypVal, Vv};
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
+use i18n::tr;
 
 /// Turn an error message into a pending error exception if one is wanted
 /// here, and report whether `emsg` should therefore keep quiet about it.

@@ -19,9 +19,9 @@ use crate::optionstr::OptString;
 use crate::os::fs::path_exists;
 use crate::path::MAXPATHL;
 use crate::path::{buffer_path, simplify_filename};
-use crate::tr;
 use crate::winlayer::Buf;
 use core::ffi::c_int;
+use i18n::tr;
 
 /// The `nth` match (from 1) for `name` along `'path'`, relative to the
 /// current buffer's file; reported when there is none and `options` asks

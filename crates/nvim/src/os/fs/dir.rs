@@ -19,13 +19,13 @@ use super::{LIBUV_SUCCESS, NO_LOOP, dir_exists, fs_ok, fs_request, fs_result};
 use crate::cstr;
 use crate::message::{E_NONAME, emsg};
 use crate::message_fmt::msg_cstr;
-use crate::os::cshim::gettext;
 use crate::os::fs::Directory;
 use crate::os::libc::int32_t;
 use crate::path::{
     dir_of_file_exists, full_name_save, past_head_index, tail_with_sep_index, vim_ispathsep,
 };
 use crate::semsg;
+use i18n::gettext;
 use uv::{
     uv_fs_mkdir, uv_fs_mkdtemp, uv_fs_rename, uv_fs_req_cleanup, uv_fs_rmdir, uv_fs_scandir,
     uv_fs_scandir_next, uv_fs_unlink,

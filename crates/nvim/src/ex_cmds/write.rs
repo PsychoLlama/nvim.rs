@@ -50,7 +50,6 @@ use crate::option::defs::{CpoFlag, OptionSetFlags, ShmFlag};
 use crate::option::vars::{P_DIR, p_confirm, p_dir, p_wa, p_write};
 use crate::option::{cpo_has, option_part, shortmess};
 use crate::optionstr::OptString;
-use crate::os::cshim::gettext;
 use crate::os::fs::NODE_OTHER;
 use crate::os::fs::{dir_exists, file_mkdir, os_file_is_writable, os_nodetype, path_exists};
 use crate::os::libc::int32_t;
@@ -65,6 +64,7 @@ use crate::winlayer::Win;
 use crate::winlayer::{Buf, first_buffer};
 use core::ffi::CStr;
 use core::ffi::c_int;
+use i18n::gettext;
 use std::ffi::CString;
 
 /// Is a `:confirm` dialog wanted here -- either from 'confirm' or from the
