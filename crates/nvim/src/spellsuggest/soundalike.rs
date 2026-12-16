@@ -34,9 +34,9 @@
 
 use crate::cstr::until_nul;
 use crate::mbyte::{char_at, char_len};
-use crate::message::internal_error;
 use crate::narrow::as_index;
 use crate::os::libc::int16_t;
+use crate::spell::host::Host;
 use crate::spell::{CharTable, Dictionaries, WordFlags, WordHasher, spell_soundfold};
 use crate::spell::{LangId, LangP, SpellLang};
 use crate::spellsuggest::collect::{List, add_suggestion};
@@ -49,6 +49,7 @@ use crate::spellsuggest::{
 };
 use core::ffi::c_int;
 use core::hash::BuildHasherDefault;
+use i18n::tr;
 use std::collections::HashMap;
 
 /// The best score seen so far for each sound-folded word one language's
@@ -64,7 +65,7 @@ fn has_sound_tree(slang: &SpellLang) -> bool {
 /// Find suggestions by comparing the bad word in sound-a-like form.
 ///
 /// Postponed prefixes are not supported here.
-pub(super) fn suggest_try_soundalike(su: &mut SugInfo, dicts: &Dictionaries) {
+pub(super) fn suggest_try_soundalike(su: &mut SugInfo, dicts: &Dictionaries, host: &dyn Host) {
     for langp in su.su_context.langs.clone() {
         let Some(slang) = dicts.get(langp.slang).filter(|slang| has_sound_tree(slang)) else {
             continue;
@@ -73,7 +74,7 @@ pub(super) fn suggest_try_soundalike(su: &mut SugInfo, dicts: &Dictionaries) {
         spell_soundfold(slang, su.chars(dicts), &su.su_fbadword, true, &mut salword);
         // The same walker as the edit-distance search, told to treat the
         // tree it walks as sounds rather than letters.
-        suggest_trie_walk(su, langp, dicts, &mut salword, true);
+        suggest_trie_walk(su, langp, dicts, host, &mut salword, true);
     }
 }
 
@@ -118,6 +119,7 @@ pub(super) fn bytes2offset(bytes: &[u8], pos: &mut usize) -> c_int {
 pub(super) fn add_sound_suggest(
     su: &mut SugInfo,
     dicts: &Dictionaries,
+    host: &dyn Host,
     slang: &SpellLang,
     langp: LangP,
     goodword: &[u8],
@@ -141,7 +143,7 @@ pub(super) fn add_sound_suggest(
     }
 
     let Some(sfwordnr) = soundfold_find(slang, goodword) else {
-        internal_error(c"add_sound_suggest()");
+        host.error(&tr!("E685: Internal error: {}", "add_sound_suggest()"));
         return;
     };
 

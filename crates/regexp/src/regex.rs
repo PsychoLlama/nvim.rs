@@ -17,7 +17,8 @@ use std::ffi::CString;
 use crate::{
     BtRegProg, ColNr, CompileError, Engine, GroupSlots, LineNr, MAGIC_ALL, MAGIC_NONE, MAGIC_ON,
     Magic, MatchSetup, NFA_TOO_EXPENSIVE, NSUBEXP, NfaRegProg, PlainHost, Problem, RE_AUTO,
-    RE_MAGIC, RE_STRING, RegCompiler, RegExec, bt_regcomp, bt_regexec, nfa_regcomp, nfa_regexec,
+    RE_MAGIC, RE_STRICT, RE_STRING, RegCompiler, RegExec, bt_regcomp, bt_regexec, nfa_regcomp,
+    nfa_regexec,
 };
 
 /// How many groups a match has: the whole match and `\1`..`\9`.
@@ -98,6 +99,7 @@ pub struct RegexBuilder {
     ignore_case: bool,
     engine: Option<Engine>,
     magic: Magic,
+    strict: bool,
     max_pattern_kb: i64,
 }
 
@@ -107,6 +109,7 @@ impl Default for RegexBuilder {
             ignore_case: false,
             engine: None,
             magic: MAGIC_ON,
+            strict: false,
             max_pattern_kb: PlainHost::DEFAULT_MAX_PATTERN_KB,
         }
     }
@@ -132,6 +135,12 @@ impl RegexBuilder {
     /// (`\M`) or [`MAGIC_NONE`] (`\V`). The pattern can still switch.
     pub fn magic(&mut self, level: Magic) -> &mut RegexBuilder {
         self.magic = level.clamp(MAGIC_NONE, MAGIC_ALL);
+        self
+    }
+
+    /// Refuse a `[` without its `]`, which is otherwise an ordinary `[`.
+    pub fn strict(&mut self, yes: bool) -> &mut RegexBuilder {
+        self.strict = yes;
         self
     }
 
@@ -169,7 +178,9 @@ impl RegexBuilder {
             _ => b"",
         };
         let pattern = CString::new([prefix, text].concat()).expect("cut at the first NUL");
-        let flags = RE_STRING | if self.magic >= MAGIC_ON { RE_MAGIC } else { 0 };
+        let flags = RE_STRING
+            | if self.magic >= MAGIC_ON { RE_MAGIC } else { 0 }
+            | if self.strict { RE_STRICT } else { 0 };
 
         let env = PlainHost::new();
         let bt_compile = || bt_regcomp(&mut RegCompiler::new(&pattern, flags, &env, 0));
@@ -259,6 +270,12 @@ impl Regex {
     pub fn is_match<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> Result<bool, MatchError> {
         let line = Line::new(text.as_ref());
         Ok(self.exec(&line.terminated, 0)?.is_some())
+    }
+
+    /// [`Regex::is_match`] of a C string, which is matched where it is
+    /// instead of in a terminated copy.
+    pub fn is_match_cstr(&self, text: &CStr) -> Result<bool, MatchError> {
+        Ok(self.exec(text.to_bytes_with_nul(), 0)?.is_some())
     }
 
     /// The first match in `text`.

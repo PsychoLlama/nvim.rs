@@ -587,3 +587,17 @@ fn a_host_may_match_while_it_is_being_asked() {
     assert_eq!(exec.end(1).col, ColNr::new(7));
     assert!(host.asked.get() > 0, "the host was never asked");
 }
+
+#[test]
+fn strict_refuses_an_unclosed_collection() {
+    assert!(Regex::new("a[b").is_ok());
+    assert!(Regex::builder().strict(true).build("a[b").is_err());
+    assert!(Regex::builder().strict(true).build("a[b]").is_ok());
+}
+
+#[test]
+fn a_c_string_is_matched_in_place() {
+    let re = Regex::new("b$").expect("a good pattern");
+    assert_eq!(re.is_match_cstr(c"ab"), Ok(true));
+    assert_eq!(re.is_match_cstr(c"ba"), Ok(false));
+}

@@ -6,7 +6,7 @@
 //! `Result` carrying one of the three [`SpellReadError`]s — the old `SP_*`
 //! codes, under their own type.
 //!
-//! [`spell_load_file`] walks the section list, hands each section to
+//! [`Spl::read_language`] walks the section list, hands each section to
 //! [`sections`](super::sections), and finishes with the three word trees.
 //! An unknown section is skipped by its length — unless its flags say
 //! [`SNF_REQUIRED`], in which case the file is refused, which is how the
@@ -32,40 +32,19 @@
 
 #![forbid(unsafe_code)]
 
-use super::low_byte;
-use crate::memory::{ThinCString, XString};
-use crate::narrow::len_as_int;
-use crate::path::EQUAL_FILES;
-use crate::runtime::defs::ETYPE_SPELL;
-use crate::semsg;
-use crate::smsg;
-use crate::spell::WordNumbers;
-use crate::spell::{CharTable, DICTIONARIES};
-use crate::spell::{WordFlags, WordTree};
-use crate::strings::has_bytes;
-use crate::winlayer::Win;
-use core::ffi::{CStr, c_int, c_uint};
-use i18n::tr;
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use core::ffi::c_int;
+use std::path::PathBuf;
 
-use crate::drawscreen::{UPD_SOME_VALID, redraw_all_later};
-use crate::input::state::GOT_INT;
-use crate::message::{verbose_enter, verbose_leave};
-use crate::message_fmt::{emsg_text, msg_cstr};
-use crate::option::vars::p_verbose;
-use crate::os::input::fast_breakcheck;
-use crate::os::libc::{time_t, uint8_t};
-use crate::path::{path_fnamecmp, path_full_compare, path_tail};
-use crate::runtime::{estack_pop, estack_push};
+use super::{low_byte, msg_path};
+use crate::message_fmt::msg_cstr;
+use crate::narrow::len_as_int;
+use crate::os::libc::uint8_t;
+use crate::spell::host::{Host, Pace};
 use crate::spell::{
-    E_FORMAT, init_syl_tab, languages, parse_spelllang, put_lang, slang_clear, slang_clear_sug,
-    take_lang, with_lang,
+    CharTable, E_FORMAT, SpellIdx, SpellLang, WordFlags, WordNumbers, WordTree, init_syl_tab,
+    slang_clear_sug,
 };
-use crate::spell::{LangId, SpellIdx, SpellLang};
-use crate::types::{LineNr, OptInt};
-use i18n::gettext;
+use i18n::{gettext, tr};
 
 use super::sections::{
     read_charflags_section, read_compound, read_prefcond_section, read_region_section,
@@ -73,32 +52,26 @@ use super::sections::{
 };
 use super::spl::{SpellReadError, Spl, SplResult, trim_nul};
 use super::{
-    BY_FLAGS, BY_FLAGS2, BY_INDEX, BY_NOFLAGS, BY_SPECIAL, E_SPELL_TRUNC, MAXWLEN, SN_CHARFLAGS,
-    SN_COMPOUND, SN_END, SN_INFO, SN_MAP, SN_MIDWORD, SN_NOBREAK, SN_NOCOMPOUNDSUGS,
-    SN_NOSPLITSUGS, SN_PREFCOND, SN_REGION, SN_REP, SN_REPSAL, SN_SAL, SN_SOFO, SN_SUGFILE,
-    SN_SYLLABLE, SN_WORDS, SNF_REQUIRED, SPL_FNAME_ADD, VIMSPELLMAGIC, VIMSPELLMAGICL,
-    VIMSPELLVERSION, VIMSUGMAGIC, VIMSUGMAGICL, VIMSUGVERSION,
+    BY_FLAGS, BY_FLAGS2, BY_INDEX, BY_NOFLAGS, BY_SPECIAL, MAXWLEN, SN_CHARFLAGS, SN_COMPOUND,
+    SN_END, SN_INFO, SN_MAP, SN_MIDWORD, SN_NOBREAK, SN_NOCOMPOUNDSUGS, SN_NOSPLITSUGS,
+    SN_PREFCOND, SN_REGION, SN_REP, SN_REPSAL, SN_SAL, SN_SOFO, SN_SUGFILE, SN_SYLLABLE, SN_WORDS,
+    SNF_REQUIRED, VIMSPELLMAGIC, VIMSPELLMAGICL, VIMSPELLVERSION, VIMSUGMAGIC, VIMSUGMAGICL,
+    VIMSUGVERSION,
 };
 
 /// Marks a tree index that already points at a shared sub-tree, so the
 /// second pass over a node's bytes knows not to descend into it again.
 pub(super) const SHARED_MASK: c_int = 0x8000000;
 
-/// Why a `.spl` file did not load, said once by [`spell_load_file`] or
-/// [`spell_reload_file`] while the file is still on the execution stack,
-/// so the message is preceded by "Error in <file>:".
+/// Why a `.spl` file did not load.
 #[derive(Debug, thiserror::Error)]
-enum SpellLoadError {
-    /// The file would not open. Said only when the load is not silent, and
-    /// under 'verbose' when it is.
-    #[error("{}", tr!("E484: Can't open file {}", msg_cstr(.0.as_cstr())))]
-    CannotOpen(ThinCString),
+pub(crate) enum SpellLoadError {
     /// The magic is not there.
     #[error("{}", msg_cstr(gettext(c"E757: This does not look like a spell file")))]
     NotSpellFile,
     /// A read failed: the file, and what the failure said.
-    #[error("{}", tr!("E5042: Failed to read spell file {}: {}", msg_cstr(.0.0.as_cstr()), &.0.1))]
-    ReadFailed(Box<(ThinCString, String)>),
+    #[error("{}", tr!("E5042: Failed to read spell file {}: {}", msg_path(.0), .1))]
+    ReadFailed(PathBuf, String),
     /// Written by an older version of the format.
     #[error("{}", msg_cstr(gettext(c"E771: Old spell file, needs to be updated")))]
     TooOld,
@@ -112,7 +85,7 @@ enum SpellLoadError {
     #[error("{}", msg_cstr(gettext(E_FORMAT)))]
     Format,
     /// The file ended early.
-    #[error("{}", msg_cstr(gettext(E_SPELL_TRUNC)))]
+    #[error("{}", msg_cstr(gettext(c"E758: Truncated spell file")))]
     Truncated,
     /// A section the file says is required, which this build cannot read.
     #[error("{}", msg_cstr(gettext(c"E770: Unsupported section in spell file")))]
@@ -123,27 +96,10 @@ enum SpellLoadError {
     Quiet,
 }
 
-#[cfg(not(randomized_layout))]
-const _: () = assert!(size_of::<SpellLoadError>() <= 16);
-
 impl SpellLoadError {
-    /// Puts the message out, unless there is none. `silent` is a load that
-    /// says it cannot open the file only under 'verbose'.
-    fn report(&self, silent: bool) {
-        match self {
-            Self::Quiet => {}
-            Self::CannotOpen(fname) if silent => {
-                if p_verbose() > 2 as OptInt {
-                    verbose_enter();
-                    let fname = msg_cstr(fname.as_cstr());
-                    smsg!(0, "E484: Can't open file {fname}");
-                    verbose_leave();
-                }
-            }
-            _ => {
-                emsg_text(self.to_string());
-            }
-        }
+    /// The message, unless there is none.
+    pub(crate) fn message(&self) -> Option<String> {
+        (!matches!(self, Self::Quiet)).then(|| self.to_string())
     }
 }
 
@@ -177,96 +133,17 @@ fn spell_check_magic_string(spl: &mut Spl) -> SplResult<()> {
     Ok(())
 }
 
-/// Load a spell file, returning the language it describes.
-///
-/// The language is named `lang` (none for a file read only to be looked
-/// at); the caller lists it. A `.add` file is recognised by its name and
-/// adds to the language it is loaded with rather than defining one.
-pub fn spell_load_file(fname: &CStr, lang: Option<&[u8]>, silent: bool) -> Option<Box<SpellLang>> {
-    let path = Path::new(OsStr::from_bytes(fname.to_bytes()));
-    let opened = Spl::open(path);
-    let mut slang = None;
-    let mut did_estack_push = false;
-    let loaded = load_spl(opened, fname, None, &mut slang, &mut did_estack_push, lang);
-    // Said before the file leaves the execution stack.
-    if let Err(err) = &loaded {
-        err.report(silent);
+impl Spl {
+    /// Read the file into `slang`, which is empty, and what it says of the
+    /// characters into `table` -- that holds even when the rest is no good.
+    pub(crate) fn read_language(
+        &mut self,
+        slang: &mut SpellLang,
+        table: &mut CharTable,
+        host: &dyn Host,
+    ) -> Result<(), SpellLoadError> {
+        read_spl(self, slang, table, host)
     }
-    if did_estack_push {
-        estack_pop();
-    }
-    loaded.ok().and(slang)
-}
-
-/// Read `fname` again into `slang`, which [`slang_clear`] has emptied: the
-/// reload that keeps a language where windows find it.
-pub(crate) fn spell_reload_file(fname: &CStr, slang: &mut SpellLang) -> bool {
-    let path = Path::new(OsStr::from_bytes(fname.to_bytes()));
-    let opened = Spl::open(path);
-    let mut did_estack_push = false;
-    let mut fresh = None;
-    let loaded = load_spl(
-        opened,
-        fname,
-        Some(slang),
-        &mut fresh,
-        &mut did_estack_push,
-        None,
-    );
-    // Said before the file leaves the execution stack.
-    if let Err(err) = &loaded {
-        err.report(false);
-    }
-    if did_estack_push {
-        estack_pop();
-    }
-    loaded.is_ok()
-}
-
-/// The body of [`spell_load_file`]: `Ok` when the language is usable.
-/// Reads into `old` when given, else into a new language left in `fresh`.
-fn load_spl(
-    opened: std::io::Result<Spl>,
-    fname: &CStr,
-    old: Option<&mut SpellLang>,
-    fresh: &mut Option<Box<SpellLang>>,
-    did_estack_push: &mut bool,
-    lang: Option<&[u8]>,
-) -> Result<(), SpellLoadError> {
-    let Ok(mut spl) = opened else {
-        return Err(SpellLoadError::CannotOpen(ThinCString::from_cstr(fname)));
-    };
-    if p_verbose() > 2 as OptInt {
-        verbose_enter();
-        let fname = msg_cstr(fname);
-        smsg!(0, "Reading spell file \"{fname}\"");
-        verbose_leave();
-    }
-
-    let slang = match old {
-        Some(slang) => slang,
-        None => {
-            let mut slang = SpellLang::new(lang.unwrap_or_default(), XString::from_cstr(fname));
-            // ".add.spl" files add to an existing language rather than
-            // defining one.
-            slang.sl_add = has_bytes(path_tail(fname), SPL_FNAME_ADD.to_bytes());
-            &mut **fresh.insert(slang)
-        }
-    };
-
-    estack_push(
-        ETYPE_SPELL,
-        crate::runtime::defs::FrameName::owned(fname),
-        LineNr::ZERO,
-    );
-    *did_estack_push = true;
-
-    // Read into a copy, because the reader gives messages; what the file says
-    // of the characters holds even when the rest of it is no good.
-    let mut table = DICTIONARIES.with(|dicts| dicts.table.clone());
-    let read = read_spl(&mut spl, slang, &mut table, fname);
-    DICTIONARIES.with_mut(|dicts| dicts.table = table);
-    read
 }
 
 /// Read the header, every section and the three trees.
@@ -274,7 +151,7 @@ fn read_spl(
     spl: &mut Spl,
     slang: &mut SpellLang,
     table: &mut CharTable,
-    fname: &CStr,
+    host: &dyn Host,
 ) -> Result<(), SpellLoadError> {
     match spell_check_magic_string(spl) {
         Err(SpellReadError::Format | SpellReadError::Trunc) => {
@@ -282,10 +159,7 @@ fn read_spl(
         }
         Err(SpellReadError::Other) => {
             let why = spl.last_error();
-            return Err(SpellLoadError::ReadFailed(Box::new((
-                ThinCString::from_cstr(fname),
-                why,
-            ))));
+            return Err(SpellLoadError::ReadFailed(spl.path().to_owned(), why));
         }
         Ok(()) => {}
     }
@@ -319,7 +193,7 @@ fn read_spl(
                 Err(Stop::Read(SpellReadError::Format))
             } else {
                 had_soundfold |= is_soundfold;
-                read_section(spl, slang, table, id, flags, len)
+                read_section(spl, slang, table, host, id, flags, len)
             }
         };
 
@@ -341,6 +215,7 @@ fn read_section(
     spl: &mut Spl,
     slang: &mut SpellLang,
     table: &mut CharTable,
+    host: &dyn Host,
     id: c_int,
     flags: c_int,
     mut len: c_int,
@@ -350,17 +225,17 @@ fn read_section(
             let text = spl
                 .read_string(len.cast_unsigned() as usize)
                 .map_err(|_| Stop::Silent)?;
-            slang.sl_info = Some(XString::from_bytes(trim_nul(&text)));
+            slang.sl_info = Some(trim_nul(&text).to_vec());
         }
         SN_REGION => read_region_section(spl, slang, len)?,
-        SN_CHARFLAGS => read_charflags_section(spl, table)?,
+        SN_CHARFLAGS => read_charflags_section(spl, table, host)?,
         SN_MIDWORD => {
             let text = spl
                 .read_string(len.cast_unsigned() as usize)
                 .map_err(|_| Stop::Silent)?;
             slang.sl_midword = trim_nul(&text).to_vec();
         }
-        SN_PREFCOND => read_prefcond_section(spl, slang)?,
+        SN_PREFCOND => read_prefcond_section(spl, slang, host)?,
         SN_REP => read_rep_section(spl, &mut slang.sl_rep, &mut slang.sl_rep_first)?,
         SN_REPSAL => read_rep_section(spl, &mut slang.sl_repsal, &mut slang.sl_repsal_first)?,
         SN_SAL => read_sal_section(spl, slang)?,
@@ -369,13 +244,13 @@ fn read_section(
             let text = spl
                 .read_string(len.cast_unsigned() as usize)
                 .map_err(|_| Stop::Silent)?;
-            set_map_str(slang, trim_nul(&text));
+            set_map_str(slang, trim_nul(&text), host);
         }
         SN_WORDS => read_words_section(spl, slang, len)?,
         SN_SUGFILE => slang.sl_sugtime = spl.get8ctime().unwrap_or(-1),
         SN_NOSPLITSUGS => slang.sl_nosplitsugs = true,
         SN_NOCOMPOUNDSUGS => slang.sl_nocompoundsugs = true,
-        SN_COMPOUND => read_compound(spl, slang, len)?,
+        SN_COMPOUND => read_compound(spl, slang, len, host)?,
         SN_NOBREAK => slang.sl_nobreak = true,
         SN_SYLLABLE => {
             let text = spl
@@ -414,89 +289,64 @@ fn read_trees(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
     spell_read_tree(spl, &mut slang.sl_prefix_tree, true, conds)
 }
 
-/// Load the `.sug` file for every language of the current window that has
-/// one and has not tried yet.
-///
-/// A `.sug` is optional and best-effort: anything wrong with it is
-/// reported and the language carries on without sound-a-like suggestions.
-pub fn suggest_load_files() {
-    let ids: Vec<LangId> = Win::current()
-        .syntax()
-        .read()
-        .b_spell
-        .langs
-        .iter()
-        .map(|lp| lp.slang)
-        .collect();
-    for id in ids {
-        // Out of its slot while the file is read: reading gives messages.
-        let Some(mut slang) = take_lang(id) else {
-            continue;
-        };
-        if slang.sl_sugtime != 0 as time_t && !slang.sl_sugloaded {
-            // One attempt per language, successful or not.
-            slang.sl_sugloaded = true;
-
-            // The `.sug` sits beside the `.spl` under the same stem.
-            let fname = &slang.sl_fname[..];
-            if let Some(dot) = fname.iter().rposition(|&b| b == b'.')
-                && path_fnamecmp(&fname[dot..], b".spl") == 0
-            {
-                let mut sug = fname[..dot].to_vec();
-                sug.extend_from_slice(b".sug");
-                // Upstream renames the language's file to the `.sug` for the
-                // read, so that is the name the messages give.
-                let spl_name = core::mem::replace(&mut slang.sl_fname, XString::from_vec(sug));
-                let path = Path::new(OsStr::from_bytes(&slang.sl_fname));
-                if let Ok(mut spl) = Spl::open(path) {
-                    load_sug(&mut spl, &mut slang);
-                }
-                slang.sl_fname = spl_name;
-            }
-        }
-        put_lang(id, slang);
-    }
+/// Why a `.sug` file did not load: the file, and what is wrong with it.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum SugError {
+    #[error("{}", tr!("E778: This does not look like a .sug file: {}", msg_path(.0)))]
+    NotSugFile(PathBuf),
+    #[error("{}", tr!("E779: Old .sug file, needs to be updated: {}", msg_path(.0)))]
+    TooOld(PathBuf),
+    #[error("{}", tr!("E780: .sug file is for newer version of Vim: {}", msg_path(.0)))]
+    TooNew(PathBuf),
+    /// The `.spl` stamped both files; a mismatch means the pair is stale and
+    /// the word numbers would point at the wrong words.
+    #[error("{}", tr!("E781: .sug file doesn't match .spl file: {}", msg_path(.0)))]
+    Stale(PathBuf),
+    #[error("{}", tr!("E782: Error while reading .sug file: {}", msg_path(.0)))]
+    Damaged(PathBuf),
 }
 
-/// Read one `.sug` file into `slang`.
-fn load_sug(spl: &mut Spl, slang: &mut SpellLang) {
-    let mut buf = [0u8; VIMSUGMAGICL as usize];
-    let _ = spl.read_exact(&mut buf);
-    if buf != VIMSUGMAGIC.to_bytes() {
-        let sl_fname = msg_cstr(slang.sl_fname.as_cstr());
-        semsg!("E778: This does not look like a .sug file: {sl_fname}");
-        return;
-    }
-    let version = spl.getc().map_or(-1, c_int::from);
-    if version < VIMSUGVERSION {
-        let sl_fname = msg_cstr(slang.sl_fname.as_cstr());
-        semsg!("E779: Old .sug file, needs to be updated: {sl_fname}");
-        return;
-    }
-    if version > VIMSUGVERSION {
-        let sl_fname = msg_cstr(slang.sl_fname.as_cstr());
-        semsg!("E780: .sug file is for newer version of Vim: {sl_fname}");
-        return;
-    }
-    // The `.spl` stamped both files; a mismatch means the pair is
-    // stale and the word numbers would point at the wrong words.
-    if spl.get8ctime().unwrap_or(-1) != slang.sl_sugtime {
-        let sl_fname = msg_cstr(slang.sl_fname.as_cstr());
-        semsg!("E781: .sug file doesn't match .spl file: {sl_fname}");
-        return;
-    }
+impl SpellLang {
+    /// Read the `.sug` file beside the `.spl`, if there is one and it has not
+    /// been tried. Without it the language has no sound-a-like suggestions.
+    pub(crate) fn load_sug(&mut self, host: &dyn Host) -> Result<(), SugError> {
+        if self.sl_sugtime == 0 || self.sl_sugloaded {
+            return Ok(());
+        }
+        // One attempt per language, successful or not.
+        self.sl_sugloaded = true;
+        if self.sl_fname.extension() != Some("spl".as_ref()) {
+            return Ok(());
+        }
+        let path = self.sl_fname.with_extension("sug");
+        let Ok(mut spl) = Spl::open(&path) else {
+            return Ok(());
+        };
 
-    // SAFETY: the language is live.
-    if read_sug_body(spl, slang).is_ok() {
-        return;
+        let mut magic = [0u8; VIMSUGMAGICL as usize];
+        let _ = spl.read_exact(&mut magic);
+        if magic != VIMSUGMAGIC.to_bytes() {
+            return Err(SugError::NotSugFile(path));
+        }
+        let version = spl.getc().map_or(-1, c_int::from);
+        if version < VIMSUGVERSION {
+            return Err(SugError::TooOld(path));
+        }
+        if version > VIMSUGVERSION {
+            return Err(SugError::TooNew(path));
+        }
+        if spl.get8ctime().unwrap_or(-1) != self.sl_sugtime {
+            return Err(SugError::Stale(path));
+        }
+        read_sug_body(&mut spl, self, host).map_err(|_| {
+            slang_clear_sug(self);
+            SugError::Damaged(path)
+        })
     }
-    let fname = msg_cstr(slang.sl_fname.as_cstr());
-    semsg!("E782: Error while reading .sug file: {fname}");
-    slang_clear_sug(slang);
 }
 
 /// The sound-fold tree and the word-number lines behind it.
-fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
+fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang, host: &dyn Host) -> SplResult<()> {
     spell_read_tree(spl, &mut slang.sl_sound_tree, false, 0)?;
 
     let word_numbers = slang.word_numbers.insert(WordNumbers::default());
@@ -522,8 +372,8 @@ fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
 
     // Both trees get their word counts filled in, which is what turns
     // a position in a tree into a word number.
-    tree_count_words(&mut slang.sl_fold_tree);
-    tree_count_words(&mut slang.sl_sound_tree);
+    tree_count_words(&mut slang.sl_fold_tree, host);
+    tree_count_words(&mut slang.sl_sound_tree, host);
     Ok(())
 }
 
@@ -537,7 +387,7 @@ fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
 /// A shared sub-tree can hang anywhere, itself included, so the walk goes
 /// no deeper than `MAXWLEN - 1` levels, as upstream's: its stacks are
 /// `MAXWLEN` long.
-fn tree_count_words(tree: &mut WordTree) {
+fn tree_count_words(tree: &mut WordTree, host: &dyn Host) {
     if tree.is_empty() {
         return;
     }
@@ -548,7 +398,7 @@ fn tree_count_words(tree: &mut WordTree) {
     let mut depth: usize = 0;
     curi[0] = 1;
     loop {
-        if GOT_INT.get() {
+        if host.interrupted() {
             break;
         }
         if curi[depth] > tree.node_len(arridx[depth]) {
@@ -562,7 +412,7 @@ fn tree_count_words(tree: &mut WordTree) {
                 wordcount[depth - 1] += total;
                 depth -= 1;
             }
-            fast_breakcheck();
+            host.poll(Pace::Node);
             if at_root {
                 break;
             }
@@ -771,39 +621,5 @@ impl TreeReader<'_> {
             idx = self.node(idx, depth + 1)?;
         }
         Ok(idx)
-    }
-}
-
-/// Re-read every loaded language that came from `fname`, and redraw the
-/// windows that were spell-checking with it.
-pub(super) fn spell_reload_one(fname: &CStr, added_word: bool) {
-    let mut didit = false;
-    for id in languages() {
-        let same = with_lang(id, |slang| {
-            path_full_compare(fname, slang.sl_fname.as_cstr(), false, true) as c_uint
-                == EQUAL_FILES as c_uint
-        });
-        if same != Some(true) {
-            continue;
-        }
-        // Reload in its slot, so every window naming this language keeps
-        // naming it; out of the slot while the file is read.
-        let Some(mut slang) = take_lang(id) else {
-            continue;
-        };
-        slang_clear(&mut slang);
-        if !spell_reload_file(fname, &mut slang) {
-            // Leave it empty rather than half-read.
-            slang_clear(&mut slang);
-        }
-        put_lang(id, slang);
-        redraw_all_later(UPD_SOME_VALID);
-        didit = true;
-    }
-
-    // A word was added to a file no window had loaded; re-resolving
-    // 'spelllang' is what picks it up.
-    if added_word && !didit {
-        let _ = parse_spelllang(Win::current());
     }
 }

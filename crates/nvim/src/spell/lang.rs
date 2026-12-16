@@ -34,7 +34,7 @@ use crate::mbyte::Codepoint;
 use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::len_as_int;
-use crate::path::{EQUAL_FILES, MAXPATHL};
+use crate::path::MAXPATHL;
 use crate::smsg;
 use crate::spell::WordChars;
 use crate::winlayer::Win;
@@ -51,11 +51,11 @@ use crate::option::defs::OptError;
 use crate::option::vars::{P_ENC, p_enc};
 use crate::option::{split_option_part, valid_name};
 use crate::os::fs::os_remove;
-use crate::path::{path_fnamecmp, path_full_compare, tail_index};
+use crate::path::{path_fnamecmp, tail_index};
 use crate::regexp::OwnedProg;
 use crate::regexp::{RE_MAGIC, vim_regcomp};
 use crate::spell::{LangId, LangP, SpellLang};
-use crate::spellfile::spell_load_file;
+use crate::spellfile::{is_read_from, spell_load_file};
 use crate::startup::starting;
 use crate::strings::concat;
 use crate::syntax::SynBlockRef;
@@ -261,7 +261,7 @@ fn put_name(buf: &mut [u8], text: &[u8]) {
 /// else by language name, ignoring ASCII case.
 fn names_language(slang: &SpellLang, name: &[u8], filename: bool) -> bool {
     if filename {
-        path_full_compare(&cstr::owned(name), slang.sl_fname.as_cstr(), false, true) == EQUAL_FILES
+        is_read_from(slang, &cstr::owned(name))
     } else {
         name.eq_ignore_ascii_case(&slang.sl_name)
     }
@@ -537,9 +537,9 @@ impl LangParse {
         let name = cstr::owned(spf_name);
         self.ga.iter().any(|lp| {
             DICTIONARIES.with(|langs| {
-                langs.get(lp.slang).is_some_and(|slang| {
-                    path_full_compare(&name, slang.sl_fname.as_cstr(), false, true) == EQUAL_FILES
-                })
+                langs
+                    .get(lp.slang)
+                    .is_some_and(|slang| is_read_from(slang, &name))
             })
         })
     }
@@ -551,9 +551,7 @@ impl LangParse {
         let mut slang = DICTIONARIES.with(|langs| {
             langs
                 .iter()
-                .find(|(_, slang)| {
-                    path_full_compare(&name, slang.sl_fname.as_cstr(), false, true) == EQUAL_FILES
-                })
+                .find(|(_, slang)| is_read_from(slang, &name))
                 .map(|(id, _)| id)
         });
 

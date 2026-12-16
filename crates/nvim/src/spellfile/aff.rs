@@ -47,35 +47,33 @@
 
 #![forbid(unsafe_code)]
 
-use crate::smsg;
+use super::msg_path;
+use crate::ascii::TAB;
+use crate::spell::host::BuildHost;
+use crate::spell::host::Pace;
+use crate::spell::host::UnknownEncoding;
+use crate::spell::host::say_warning;
 use core::ffi::{CStr, c_int, c_uint};
-use std::ffi::OsStr;
+use i18n::tr;
 use std::fs::File;
-use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 use crate::charset::atoi;
 use crate::cstr;
 use crate::fileio::Fgets;
-use crate::input::state::GOT_INT;
-use crate::mbyte::{CONV_NONE, canonize};
-use crate::message::msg;
 use crate::message_fmt::{msg_bytes, msg_cstr};
-use crate::option::vars::p_enc;
-use crate::os::input::line_breakcheck;
 use crate::os::libc::uint8_t;
 use crate::spell::CharTable;
-use i18n::gettext;
 
-use super::MkspellError;
+use super::BuildError;
 use super::affix::{handle_affix_entry, handle_affix_header};
 use super::flags::{affitem2flag, process_compflags};
 use super::tables::{add_comppat, add_rep_entry, append_info, handle_map, handle_sal};
 use super::wordtree::AFF_FILE_BYTES;
 use super::{
     AFT_CAPLONG, AFT_CHAR, AFT_LONG, AFT_NUM, AffFile, AffixKind, COMP_CHECKCASE, COMP_CHECKDUP,
-    COMP_CHECKREP, COMP_CHECKTRIPLE, MAXLINELEN, SpellInfo, TAB, spell_message_fmt,
+    COMP_CHECKREP, COMP_CHECKTRIPLE, MAXLINELEN, SpellBuilder,
 };
-use crate::memory::ThinCString;
 
 /// The most items one `.aff` line is split into; the rest are ignored.
 pub(super) const MAXITEMCNT: usize = 30;
@@ -158,23 +156,23 @@ impl FlagField {
     /// The two compounding flags change how already-read `PFX` entries
     /// would have been processed, so declaring one late is worth a warning:
     /// given here, for `fname` line `lnum`.
-    fn warn_after_pfx(self, fname: &CStr, lnum: c_int) {
-        let fname = msg_cstr(fname);
-        let _: bool = match self {
-            Self::CompForbid => smsg!(
-                0,
+    fn warn_after_pfx(self, host: &dyn BuildHost, fname: &Path, lnum: c_int) {
+        let fname = msg_path(fname);
+        match self {
+            Self::CompForbid => say_warning!(
+                host,
                 "Defining COMPOUNDFORBIDFLAG after PFX item may give wrong results in {} line {}",
                 fname,
                 lnum
             ),
-            Self::CompPermit => smsg!(
-                0,
+            Self::CompPermit => say_warning!(
+                host,
                 "Defining COMPOUNDPERMITFLAG after PFX item may give wrong results in {} line {}",
                 fname,
                 lnum
             ),
-            _ => false,
-        };
+            _ => {}
+        }
     }
 }
 
@@ -205,28 +203,28 @@ enum NumField {
 impl NumField {
     /// The complaint for a value that is not a number, in `fname` line
     /// `lnum`.
-    fn complain(self, fname: &CStr, lnum: c_int, item: &CStr) {
-        let (fname, item) = (msg_cstr(fname), msg_cstr(item));
-        let _: bool = match self {
+    fn complain(self, host: &dyn BuildHost, fname: &Path, lnum: c_int, item: &CStr) {
+        let (fname, item) = (msg_path(fname), msg_cstr(item));
+        match self {
             Self::WordMax => {
-                smsg!(
-                    0,
+                say_warning!(
+                    host,
                     "Wrong COMPOUNDWORDMAX value in {} line {}: {}",
                     fname,
                     lnum,
                     item
                 )
             }
-            Self::Min => smsg!(
-                0,
+            Self::Min => say_warning!(
+                host,
                 "Wrong COMPOUNDMIN value in {} line {}: {}",
                 fname,
                 lnum,
                 item
             ),
             Self::SylMax => {
-                smsg!(
-                    0,
+                say_warning!(
+                    host,
                     "Wrong COMPOUNDSYLMAX value in {} line {}: {}",
                     fname,
                     lnum,
@@ -314,13 +312,16 @@ fn is_info_keyword(name: &[uint8_t]) -> bool {
 
 /// Read a `.aff` file and return what it describes, or that it could not
 /// be opened.
-pub(super) fn spell_read_aff(spin: &mut SpellInfo, fname: &CStr) -> Result<AffFile, MkspellError> {
-    let Ok(file) = File::open(OsStr::from_bytes(fname.to_bytes())) else {
-        return Err(MkspellError::CannotOpen(ThinCString::from_cstr(fname)));
+pub(super) fn spell_read_aff(
+    spin: &mut SpellBuilder<'_>,
+    fname: &Path,
+) -> Result<AffFile, BuildError> {
+    let Ok(file) = File::open(fname) else {
+        return Err(BuildError::CannotOpen(fname.to_owned()));
     };
     let mut fd = Fgets::new(file);
-    let name = fname.to_string_lossy();
-    spell_message_fmt(&*spin, format_args!("Reading affix file {name}..."));
+    let name = msg_path(fname);
+    spin.host.note(&format!("Reading affix file {name}..."));
 
     let mut st = AffState {
         aff_todo: 0,
@@ -355,8 +356,8 @@ pub(super) fn spell_read_aff(spin: &mut SpellInfo, fname: &CStr) -> Result<AffFi
     let mut line: Vec<uint8_t> = Vec::new();
     let mut lnum: c_int = 0;
 
-    while fd.line_capped(&mut rline, MAXLINELEN as usize) && !GOT_INT.get() {
-        line_breakcheck();
+    while fd.line_capped(&mut rline, MAXLINELEN as usize) && !spin.host.interrupted() {
+        spin.host.poll(Pace::Line);
         lnum += 1;
         let read = cstr::until_nul(&rline);
         if read.first() == Some(&b'#') {
@@ -364,21 +365,16 @@ pub(super) fn spell_read_aff(spin: &mut SpellInfo, fname: &CStr) -> Result<AffFi
         }
 
         line.clear();
-        if spin.si_conv.vc_type != CONV_NONE {
-            let Some(converted) = spin.si_conv.convert(read) else {
-                let fname = msg_cstr(fname);
-                let rline = msg_bytes(read);
-                smsg!(
-                    0,
-                    "Conversion failure for word in {fname} line {}: {rline}",
-                    lnum
-                );
-                continue;
-            };
-            line.extend(converted.iter().take_while(|&&b| b != 0));
-        } else {
-            line.extend_from_slice(read);
-        }
+        let Ok(text) = spin.decoded(read) else {
+            let (fname, rline) = (msg_path(fname), msg_bytes(read));
+            say_warning!(
+                spin.host,
+                "Conversion failure for word in {fname} line {}: {rline}",
+                lnum
+            );
+            continue;
+        };
+        line.extend_from_slice(cstr::until_nul(&text));
         line.push(0);
 
         let items = split_items(&mut line);
@@ -452,21 +448,21 @@ fn split_items(line: &mut [uint8_t]) -> Vec<&CStr> {
 /// line wins; a keyword declared a second time falls through every family
 /// and is reported as a duplicate at the end.
 fn handle_line(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     aff: &mut AffFile,
     st: &mut AffState,
     items: &[&CStr],
-    fname: &CStr,
+    fname: &Path,
     lnum: c_int,
 ) -> bool {
     // SET must come before anything that could need converting.
-    if is_aff_rule(items, c"SET", 2) && aff.af_enc.is_none() {
+    if is_aff_rule(items, c"SET", 2) && !aff.has_encoding {
         set_encoding(spin, aff, items[1], fname);
         return true;
     }
 
     if is_aff_rule(items, c"FLAG", 2) && aff.af_flagtype == AFT_CHAR {
-        handle_flag_type(aff, items, fname, lnum);
+        handle_flag_type(spin.host, aff, items, fname, lnum);
         return true;
     }
 
@@ -485,7 +481,9 @@ fn handle_line(
         return true;
     }
 
-    if declare_flag(aff, items, fname, lnum) || compound_rule(spin, st, items, fname, lnum) {
+    if declare_flag(spin.host, aff, items, fname, lnum)
+        || compound_rule(spin, st, items, fname, lnum)
+    {
         return true;
     }
 
@@ -530,9 +528,9 @@ fn handle_line(
         return true;
     }
 
-    let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[0]));
-    smsg!(
-        0,
+    let (fname, arg2) = (msg_path(fname), msg_cstr(items[0]));
+    say_warning!(
+        spin.host,
         "Unrecognized or duplicate item in {fname} line {}: {arg2}",
         lnum
     );
@@ -540,24 +538,28 @@ fn handle_line(
 }
 
 /// `SET`: the file's encoding, and the conversion from it to 'encoding'.
-fn set_encoding(spin: &mut SpellInfo, aff: &mut AffFile, name: &CStr, fname: &CStr) {
-    let enc = aff.af_enc.insert(canonize(name.to_bytes()));
+fn set_encoding(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, name: &CStr, fname: &Path) {
+    aff.has_encoding = true;
     if spin.si_ascii == 0
-        && p_enc(|value| spin.si_conv.setup(Some(enc.as_cstr()), Some(value))).is_err()
+        && let Err(UnknownEncoding(from)) = spin.decode_from(name.to_bytes())
     {
-        let to = p_enc(|value| value.to_bytes().to_vec());
-        let (fname, af_enc, arg2) = (msg_cstr(fname), msg_bytes(enc), msg_bytes(&to));
-        smsg!(
-            0,
-            "Conversion in {fname} not supported: from {af_enc} to {arg2}"
+        let (fname, from) = (msg_path(fname), msg_bytes(&from));
+        say_warning!(
+            spin.host,
+            "Conversion in {fname} not supported: from {from} to utf-8"
         );
     }
-    spin.si_conv.vc_fail = true;
 }
 
 /// The keywords that declare one flag (`RARE`, `KEEPCASE`, …). Answers
 /// whether the line was one, declared for the first time.
-fn declare_flag(aff: &mut AffFile, items: &[&CStr], fname: &CStr, lnum: c_int) -> bool {
+fn declare_flag(
+    host: &dyn BuildHost,
+    aff: &mut AffFile,
+    items: &[&CStr],
+    fname: &Path,
+    lnum: c_int,
+) -> bool {
     for (names, field) in FLAG_RULES {
         if !names.iter().any(|n| is_aff_rule(items, n, 2)) {
             continue;
@@ -570,12 +572,12 @@ fn declare_flag(aff: &mut AffFile, items: &[&CStr], fname: &CStr, lnum: c_int) -
         let item = items[1].to_bytes();
         // A bad item is warned about and declares no flag.
         let flag = affitem2flag(aff.af_flagtype, item).unwrap_or_else(|err| {
-            err.report(aff.af_flagtype, item, fname, lnum);
+            err.report(host, aff.af_flagtype, item, fname, lnum);
             0
         });
         *field.slot(aff) = flag;
         if aff.af_pref.len() > 0 {
-            field.warn_after_pfx(fname, lnum);
+            field.warn_after_pfx(host, fname, lnum);
         }
         return true;
     }
@@ -585,10 +587,10 @@ fn declare_flag(aff: &mut AffFile, items: &[&CStr], fname: &CStr, lnum: c_int) -
 /// The compounding keywords: `COMPOUNDFLAG`, `COMPOUNDRULE(S)`, the numbers,
 /// the options and `CHECKCOMPOUNDPATTERN`. Answers whether the line was one.
 fn compound_rule(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     st: &mut AffState,
     items: &[&CStr],
-    fname: &CStr,
+    fname: &Path,
     lnum: c_int,
 ) -> bool {
     if is_aff_rule(items, c"COMPOUNDFLAG", 2) && st.compflags.is_none() {
@@ -602,9 +604,9 @@ fn compound_rule(
 
     if is_aff_rule(items, c"COMPOUNDRULES", 2) {
         if item_number(items[1]) == 0 {
-            let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[1]));
-            smsg!(
-                0,
+            let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
+            say_warning!(
+                spin.host,
                 "Wrong COMPOUNDRULES value in {fname} line {}: {arg2}",
                 lnum
             );
@@ -629,7 +631,7 @@ fn compound_rule(
         return true;
     }
 
-    if compound_number(st, items, fname, lnum) {
+    if compound_number(spin.host, st, items, fname, lnum) {
         return true;
     }
 
@@ -644,9 +646,9 @@ fn compound_rule(
     // pattern pair.
     if is_aff_rule(items, c"CHECKCOMPOUNDPATTERN", 2) {
         if item_number(items[1]) == 0 {
-            let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[1]));
-            smsg!(
-                0,
+            let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
+            say_warning!(
+                spin.host,
                 "Wrong CHECKCOMPOUNDPATTERN value in {fname} line {}: {arg2}",
                 lnum
             );
@@ -662,7 +664,13 @@ fn compound_rule(
 
 /// `COMPOUNDWORDMAX`, `COMPOUNDMIN`, `COMPOUNDSYLMAX`, the first time each
 /// is seen. Answers whether the line was one.
-fn compound_number(st: &mut AffState, items: &[&CStr], fname: &CStr, lnum: c_int) -> bool {
+fn compound_number(
+    host: &dyn BuildHost,
+    st: &mut AffState,
+    items: &[&CStr],
+    fname: &Path,
+    lnum: c_int,
+) -> bool {
     for (name, field) in NUMBER_RULES {
         if !is_aff_rule(items, name, 2) {
             continue;
@@ -677,7 +685,7 @@ fn compound_number(st: &mut AffState, items: &[&CStr], fname: &CStr, lnum: c_int
         }
         *slot = item_number(items[1]);
         if *slot == 0 {
-            field.complain(fname, lnum, items[1]);
+            field.complain(host, fname, lnum, items[1]);
         }
         return true;
     }
@@ -686,7 +694,7 @@ fn compound_number(st: &mut AffState, items: &[&CStr], fname: &CStr, lnum: c_int
 
 /// The keywords that only switch something on (`NOBREAK`, `PFXPOSTPONE`,
 /// …). Answers whether the line was one.
-fn toggle_rule(spin: &mut SpellInfo, aff: &mut AffFile, items: &[&CStr]) -> bool {
+fn toggle_rule(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, items: &[&CStr]) -> bool {
     let Some((_, toggle)) = TOGGLE_RULES
         .iter()
         .find(|(name, _)| is_aff_rule(items, name, 1))
@@ -728,17 +736,21 @@ fn case_table(st: &mut AffState, items: &[&CStr]) -> bool {
 /// `REP` and `REPSAL`: the count line, or one replacement. Answers whether
 /// the line was one.
 fn rep_rule(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     st: &mut AffState,
     items: &[&CStr],
-    fname: &CStr,
+    fname: &Path,
     lnum: c_int,
 ) -> bool {
     // The two-item form of REP/REPSAL is the count line.
     if is_aff_rule(items, c"REP", 2) || is_aff_rule(items, c"REPSAL", 2) {
         if !first_byte(items[1]).is_ascii_digit() {
-            let fname = msg_cstr(fname);
-            smsg!(0, "Expected REP(SAL) count in {fname} line {}", lnum);
+            let fname = msg_path(fname);
+            say_warning!(
+                spin.host,
+                "Expected REP(SAL) count in {fname} line {}",
+                lnum
+            );
         }
         return true;
     }
@@ -753,10 +765,10 @@ fn rep_rule(
 /// The sound-alike keywords: `MAP`, `SAL`, `SOFOFROM`, `SOFOTO`. Answers
 /// whether the line was one.
 fn sound_rule(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     st: &mut AffState,
     items: &[&CStr],
-    fname: &CStr,
+    fname: &Path,
     lnum: c_int,
 ) -> bool {
     if is_aff_rule(items, c"MAP", 2) {
@@ -781,7 +793,7 @@ fn sound_rule(
 }
 
 /// A copy of `item`, charged to the arena as upstream's `getroom_save`.
-fn saved(spin: &mut SpellInfo, item: &CStr) -> Vec<u8> {
+fn saved(spin: &mut SpellBuilder<'_>, item: &CStr) -> Vec<u8> {
     let bytes = item.to_bytes();
     spin.si_arena.charge_str(bytes);
     bytes.to_vec()
@@ -794,7 +806,13 @@ pub(super) fn item_number(item: &CStr) -> c_int {
 }
 
 /// `FLAG`: how flags are spelled in the rest of the file.
-fn handle_flag_type(aff: &mut AffFile, items: &[&CStr], fname: &CStr, lnum: c_int) {
+fn handle_flag_type(
+    host: &dyn BuildHost,
+    aff: &mut AffFile,
+    items: &[&CStr],
+    fname: &Path,
+    lnum: c_int,
+) {
     if items[1] == c"long" {
         aff.af_flagtype = AFT_LONG;
     } else if items[1] == c"num" {
@@ -802,8 +820,12 @@ fn handle_flag_type(aff: &mut AffFile, items: &[&CStr], fname: &CStr, lnum: c_in
     } else if items[1] == c"caplong" {
         aff.af_flagtype = AFT_CAPLONG;
     } else {
-        let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[1]));
-        smsg!(0, "Invalid value for FLAG in {fname} line {}: {arg2}", lnum);
+        let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
+        say_warning!(
+            host,
+            "Invalid value for FLAG in {fname} line {}: {arg2}",
+            lnum
+        );
     }
     // Anything already read used the old spelling, so it would be
     // interpreted wrongly.
@@ -818,14 +840,18 @@ fn handle_flag_type(aff: &mut AffFile, items: &[&CStr], fname: &CStr, lnum: c_in
         || aff.af_suff.len() > 0
         || aff.af_pref.len() > 0;
     if used {
-        let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[1]));
-        smsg!(0, "FLAG after using flags in {fname} line {}: {arg2}", lnum);
+        let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
+        say_warning!(
+            host,
+            "FLAG after using flags in {fname} line {}: {arg2}",
+            lnum
+        );
     }
 }
 
 /// Apply what the file collected, checking it against what earlier `.aff`
 /// files of the same run already set.
-fn finish_aff(spin: &mut SpellInfo, aff: &mut AffFile, st: &mut AffState, fname: &CStr) {
+fn finish_aff(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, st: &mut AffState, fname: &Path) {
     // The case tables are only used to decide whether the word characters
     // need rebuilding; their contents are not kept.
     if (st.fol || st.low || st.upp) && spin.si_clear_chartab != 0 {
@@ -834,24 +860,32 @@ fn finish_aff(spin: &mut SpellInfo, aff: &mut AffFile, st: &mut AffState, fname:
     }
 
     if st.compmax != 0 {
-        aff_check_number(spin.si_compmax, st.compmax, c"COMPOUNDWORDMAX");
+        aff_check_number(spin.host, spin.si_compmax, st.compmax, c"COMPOUNDWORDMAX");
         spin.si_compmax = st.compmax;
     }
     if st.compminlen != 0 {
-        aff_check_number(spin.si_compminlen, st.compminlen, c"COMPOUNDMIN");
+        aff_check_number(spin.host, spin.si_compminlen, st.compminlen, c"COMPOUNDMIN");
         spin.si_compminlen = st.compminlen;
     }
     if st.compsylmax != 0 {
         if st.syllable.is_none() {
-            let fmt = gettext(c"COMPOUNDSYLMAX used without SYLLABLE");
-            let arg0 = msg_cstr(fmt);
-            smsg!(0, "{arg0}");
+            say_warning!(spin.host, "COMPOUNDSYLMAX used without SYLLABLE");
         }
-        aff_check_number(spin.si_compsylmax, st.compsylmax, c"COMPOUNDSYLMAX");
+        aff_check_number(
+            spin.host,
+            spin.si_compsylmax,
+            st.compsylmax,
+            c"COMPOUNDSYLMAX",
+        );
         spin.si_compsylmax = st.compsylmax;
     }
     if st.compoptions != 0 {
-        aff_check_number(spin.si_compoptions, st.compoptions, c"COMPOUND options");
+        aff_check_number(
+            spin.host,
+            spin.si_compoptions,
+            st.compoptions,
+            c"COMPOUND options",
+        );
         spin.si_compoptions |= st.compoptions;
     }
     if let Some(compflags) = &st.compflags {
@@ -862,61 +896,66 @@ fn finish_aff(spin: &mut SpellInfo, aff: &mut AffFile, st: &mut AffState, fname:
     // ran out of room.
     if spin.si_newcomp_id < spin.si_newpref_id {
         let complaint = if spin.si_newcomp_id == 127 || spin.si_newcomp_id == 255 {
-            c"Too many postponed prefixes"
+            &tr!("Too many postponed prefixes")
         } else if spin.si_newpref_id == 0 || spin.si_newpref_id == 127 {
-            c"Too many compound flags"
+            &tr!("Too many compound flags")
         } else {
-            c"Too many postponed prefixes and/or compound flags"
+            &tr!("Too many postponed prefixes and/or compound flags")
         };
-        msg(gettext(complaint), 0);
+        spin.host.warn(complaint);
     }
 
     if let Some(syllable) = st.syllable.take() {
-        aff_check_string(spin.si_syllable.as_deref(), &syllable, c"SYLLABLE");
+        aff_check_string(
+            spin.host,
+            spin.si_syllable.as_deref(),
+            &syllable,
+            c"SYLLABLE",
+        );
         spin.si_syllable = Some(syllable);
     }
 
     if st.sofofrom.is_some() || st.sofoto.is_some() {
         if st.sofofrom.is_none() || st.sofoto.is_none() {
             let which = if st.sofofrom.is_none() { "FROM" } else { "TO" };
-            let fname = msg_cstr(fname);
-            smsg!(0, "Missing SOFO{which} line in {fname}");
+            let fname = msg_path(fname);
+            say_warning!(spin.host, "Missing SOFO{which} line in {fname}");
         } else if !spin.si_sal.is_empty() {
             // SAL rules and a SOFO pair are two ways to do the same
             // thing; taking both would be ambiguous.
-            let fname = msg_cstr(fname);
-            smsg!(0, "Both SAL and SOFO lines in {fname}");
+            let fname = msg_path(fname);
+            say_warning!(spin.host, "Both SAL and SOFO lines in {fname}");
         } else if let (Some(from), Some(to)) = (st.sofofrom.take(), st.sofoto.take()) {
-            aff_check_string(spin.si_sofofr.as_deref(), &from, c"SOFOFROM");
-            aff_check_string(spin.si_sofoto.as_deref(), &to, c"SOFOTO");
+            aff_check_string(spin.host, spin.si_sofofr.as_deref(), &from, c"SOFOFROM");
+            aff_check_string(spin.host, spin.si_sofoto.as_deref(), &to, c"SOFOTO");
             spin.si_sofofr = Some(from);
             spin.si_sofoto = Some(to);
         }
     }
 
     if let Some(midword) = st.midword.take() {
-        aff_check_string(spin.si_midword.as_deref(), &midword, c"MIDWORD");
+        aff_check_string(spin.host, spin.si_midword.as_deref(), &midword, c"MIDWORD");
         spin.si_midword = Some(midword);
     }
 }
 
 /// Warn when two `.aff` files of one run disagree about a number.
-fn aff_check_number(spinval: c_int, affval: c_int, name: &CStr) {
+fn aff_check_number(host: &dyn BuildHost, spinval: c_int, affval: c_int, name: &CStr) {
     if spinval != 0 && spinval != affval {
         let name = msg_cstr(name);
-        smsg!(
-            0,
+        say_warning!(
+            host,
             "{name} value differs from what is used in another .aff file"
         );
     }
 }
 
 /// Warn when two `.aff` files of one run disagree about a string.
-fn aff_check_string(spinval: Option<&[u8]>, affval: &[u8], name: &CStr) {
+fn aff_check_string(host: &dyn BuildHost, spinval: Option<&[u8]>, affval: &[u8], name: &CStr) {
     if spinval.is_some_and(|spinval| spinval != affval) {
         let name = msg_cstr(name);
-        smsg!(
-            0,
+        say_warning!(
+            host,
             "{name} value differs from what is used in another .aff file"
         );
     }

@@ -54,6 +54,8 @@ use crate::memory::XString;
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
 use crate::spell::MAXWLEN_INT;
+use crate::spell::editor::Editor;
+use crate::spell::host::Host;
 use crate::spell::{WordFlags, WordHasher};
 use crate::winlayer::{Buf, Win};
 pub(crate) use prompt::spell_suggest;
@@ -551,7 +553,7 @@ fn spell_find_suggest(
             suggest_load_files();
             su.su_method = SPS_FLAGS.get();
             su.su_timeout = SPELL_SUGGEST_TIMEOUT.get();
-            DICTIONARIES.with(|dicts| spell_suggest_intern(su, dicts));
+            DICTIONARIES.with(|dicts| spell_suggest_intern(su, dicts, &Editor));
             // Interrupted searches still show what they found. `GOT_INT` is
             // only cleared for a command, not for `spellsuggest()`.
             os_breakcheck();
@@ -571,13 +573,13 @@ fn spell_find_suggest(
 }
 
 /// Run the internal search, in whichever form `su_method` asks for.
-fn spell_suggest_intern(su: &mut SugInfo, dicts: &Dictionaries) {
+fn spell_suggest_intern(su: &mut SugInfo, dicts: &Dictionaries, host: &dyn Host) {
     // 1. Special cases, such as a repeated word: "the the" -> "the".
     suggest_try_special(su, dicts);
 
     // 2. Inserting, deleting, swapping and changing letters, `REP`
     //    items from the `.aff` file, and splitting the word in two.
-    suggest_try_change(su, dicts);
+    suggest_try_change(su, dicts, host);
 
     // Give the top scorers a sound-a-like score to interleave on.
     if su.su_method & SPS_DOUBLE != 0 {
@@ -599,13 +601,13 @@ fn spell_suggest_intern(su: &mut SugInfo, dicts: &Dictionaries) {
         su.su_sounddone.clear();
         su.su_maxscore = SCORE_SFMAX1;
         su.su_sfmaxscore = SCORE_MAXINIT * 3;
-        suggest_try_soundalike(su, dicts);
+        suggest_try_soundalike(su, dicts, host);
         for ceiling in [SCORE_SFMAX2, SCORE_SFMAX3] {
             if len_as_int(su.su_ga.len()) >= clean_count(su) {
                 break;
             }
             su.su_maxscore = ceiling;
-            suggest_try_soundalike(su, dicts);
+            suggest_try_soundalike(su, dicts, host);
         }
         su.su_maxscore = su.su_sfmaxscore;
         su.su_sounddone = Vec::new();
@@ -669,7 +671,7 @@ fn suggest_try_special(su: &mut SugInfo, dicts: &Dictionaries) {
 
 /// Find suggestions by adding, removing and swapping letters, in every
 /// language the window has loaded.
-fn suggest_try_change(su: &mut SugInfo, dicts: &Dictionaries) {
+fn suggest_try_change(su: &mut SugInfo, dicts: &Dictionaries, host: &dyn Host) {
     // The walk rewrites the case-folded bad word in place (for `REP`
     // items especially), so it gets a copy. What follows the bad word
     // is appended: changing characters after it may help.
@@ -693,7 +695,7 @@ fn suggest_try_change(su: &mut SugInfo, dicts: &Dictionaries) {
             .get(lp.slang)
             .is_some_and(|lang| !lang.sl_fold_tree.is_empty())
         {
-            suggest_trie_walk(su, lp, dicts, &mut fword, false);
+            suggest_trie_walk(su, lp, dicts, host, &mut fword, false);
         }
     }
 }

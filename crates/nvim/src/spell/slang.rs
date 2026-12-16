@@ -19,11 +19,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::memory::XString;
 use crate::strings::find_char;
-use core::cell::RefCell;
 use core::ffi::c_int;
 use std::collections::HashMap;
+use std::path::Path;
 
 use crate::mbyte::{c_cluster_len, char_at};
 use crate::os::libc::{uint8_t, uint16_t};
@@ -64,10 +63,10 @@ impl SpellLang {
     /// An empty language named `name` (which may be empty), read from
     /// `fname`. The caller fills it from the file and lists it with
     /// [`register_lang`].
-    pub(crate) fn new(name: &[u8], fname: XString) -> Box<SpellLang> {
+    pub(crate) fn new(name: &[u8], fname: &Path) -> Box<SpellLang> {
         Box::new(SpellLang {
             sl_name: name.to_vec(),
-            sl_fname: fname,
+            sl_fname: fname.to_owned(),
             sl_add: false,
             sl_fold_tree: WordTree::default(),
             sl_keep_tree: WordTree::default(),
@@ -81,7 +80,7 @@ impl SpellLang {
             sl_compsylmax: MAXWLEN_INT,
             sl_compoptions: 0,
             sl_comppat: Vec::new(),
-            sl_compprog: RefCell::new(None),
+            sl_compprog: None,
             sl_comprules: None,
             sl_compstartflags: Vec::new(),
             sl_compallflags: Vec::new(),
@@ -132,7 +131,7 @@ pub fn slang_clear(slang: &mut SpellLang) {
     slang.sl_info = None;
     slang.sl_midword = Vec::new();
 
-    *slang.sl_compprog.get_mut() = None;
+    slang.sl_compprog = None;
     slang.sl_comprules = None;
     slang.sl_compstartflags = Vec::new();
     slang.sl_compallflags = Vec::new();

@@ -31,11 +31,14 @@
 #![forbid(unsafe_code)]
 
 use super::low_byte;
+use super::msg_path;
 use crate::mbyte::Codepoint;
-use crate::message_fmt::{msg_bytes, msg_cstr};
-use crate::smsg;
+use crate::message_fmt::msg_bytes;
+use crate::spell::host::BuildHost;
+use crate::spell::host::say_warning;
 use crate::strings::{find_char, has_char};
-use core::ffi::{CStr, c_int, c_uint};
+use core::ffi::{c_int, c_uint};
+use std::path::Path;
 
 use crate::charset::getdigits_int_at;
 use crate::cstr::byte_at;
@@ -43,7 +46,7 @@ use crate::mbyte::{c_cluster_len, char_at};
 
 use super::wordtree::COMP_ITEM_BYTES;
 use super::{
-    AFT_CAPLONG, AFT_CHAR, AFT_LONG, AFT_NUM, AffEntry, AffFile, CompItem, SpellInfo, ZERO_FLAG,
+    AFT_CAPLONG, AFT_CHAR, AFT_LONG, AFT_NUM, AffEntry, AffFile, CompItem, SpellBuilder, ZERO_FLAG,
 };
 
 /// `text` from `at` on, empty past its end: what a C walk saw there.
@@ -100,17 +103,24 @@ pub(super) enum FlagError {
 
 impl FlagError {
     /// Warn about `item`, in `fname` line `lnum`.
-    pub(super) fn report(self, flagtype: c_int, item: &[u8], fname: &CStr, lnum: c_int) {
-        let (file, shown) = (msg_cstr(fname), msg_bytes(item));
+    pub(super) fn report(
+        self,
+        host: &dyn BuildHost,
+        flagtype: c_int,
+        item: &[u8],
+        fname: &Path,
+        lnum: c_int,
+    ) {
+        let (file, shown) = (msg_path(fname), msg_bytes(item));
         if matches!(self, Self::Unreadable | Self::TooLong { unreadable: true }) {
             if flagtype == AFT_NUM {
-                smsg!(0, "Flag is not a number in {file} line {lnum}: {shown}");
+                say_warning!(host, "Flag is not a number in {file} line {lnum}: {shown}");
             } else {
-                smsg!(0, "Illegal flag in {file} line {lnum}: {shown}");
+                say_warning!(host, "Illegal flag in {file} line {lnum}: {shown}");
             }
         }
         if matches!(self, Self::TooLong { .. }) {
-            smsg!(0, "Affix name too long in {file} line {lnum}: {shown}");
+            say_warning!(host, "Affix name too long in {file} line {lnum}: {shown}");
         }
     }
 }
@@ -215,7 +225,7 @@ pub(super) fn aff_process_flags(affile: &AffFile, entry: &mut AffEntry) {
 
 /// Rewrite the compound pattern in terms of one-byte ids, appending it to
 /// whatever a previous `.aff` file already contributed.
-pub(super) fn process_compflags(spin: &mut SpellInfo, aff: &mut AffFile, compflags: &[u8]) {
+pub(super) fn process_compflags(spin: &mut SpellBuilder<'_>, aff: &mut AffFile, compflags: &[u8]) {
     // What upstream allocated: the old pattern, a separator and the new one,
     // where each flag turns into at most one byte.
     let mut len = compflags.len() + 1;
@@ -277,7 +287,7 @@ pub(super) fn process_compflags(spin: &mut SpellInfo, aff: &mut AffFile, compfla
 /// Prefix ids count up from zero and compound ids down from 255. When both
 /// reach the same value in the lower half, the split is redrawn at 127/255
 /// so each kind keeps a range to itself.
-pub(super) fn check_renumber(spin: &mut SpellInfo) {
+pub(super) fn check_renumber(spin: &mut SpellBuilder<'_>) {
     if spin.si_newpref_id == spin.si_newcomp_id && spin.si_newcomp_id < 128 {
         spin.si_newpref_id = 127;
         spin.si_newcomp_id = 255;

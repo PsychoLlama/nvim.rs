@@ -35,7 +35,7 @@ use crate::options::{
     OPT_SSOP_FLAG_CURDIR, OPT_SSOP_FLAG_SESDIR, OPT_SSOP_VALUES,
 };
 use crate::spell::{compile_cap_prog_value, valid_spellfile, valid_spelllang};
-use crate::spellfile::spell_check_msm;
+use crate::spellfile::CompressionLimits;
 use crate::spellsuggest::spell_check_sps;
 use crate::tag::LSIZE;
 use i18n::tr;
@@ -465,7 +465,7 @@ pub fn validate_messagesopt(args: &OptSet) -> Result<(), OptError> {
 }
 
 pub fn validate_mkspellmem(args: &OptSet) -> Result<(), OptError> {
-    if spell_check_msm(new_bytes(args), false).is_err() {
+    if CompressionLimits::parse(new_bytes(args)).is_none() {
         return invalid();
     }
     Ok(())

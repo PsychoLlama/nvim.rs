@@ -20,12 +20,12 @@
 
 #![forbid(unsafe_code)]
 
+use super::msg_path;
 use crate::mbyte::Codepoint;
 use crate::message_fmt::msg_cstr;
 use crate::narrow::len_as_int;
-use crate::smsg;
-use core::cell::RefCell;
 use core::ffi::{CStr, c_int};
+use std::path::Path;
 
 use crate::mbyte::{c_cluster_len, char_at, head_off};
 use crate::strings::{any_non_ascii, find_char};
@@ -34,29 +34,28 @@ use super::aff::{AffState, item_number};
 use super::flags::{aff_process_flags, affitem2flag, check_renumber};
 use super::wordtree::{AFF_ENTRY_BYTES, AFF_HEADER_BYTES, tree_add_word};
 use super::{
-    AH_KEY_LEN, AffEntry, AffFile, AffHeader, AffixKind, MAXLINELEN, PFX_FLAGS, SpellInfo,
-    WFP_COMPFORBID, WFP_COMPPERMIT, WFP_NC, WFP_UP, vim_regcomp,
+    AH_KEY_LEN, AffEntry, AffFile, AffHeader, AffixKind, MAXLINELEN, PFX_FLAGS, SpellBuilder,
+    WFP_COMPFORBID, WFP_COMPPERMIT, WFP_NC, WFP_UP,
 };
-use crate::regexp::{OwnedProg, RE_MAGIC, RE_STRICT, RE_STRING};
+use crate::spell::host::say_warning;
+use crate::spell::pattern::compiled;
+use regexp::Regex;
 
-/// Compile an affix condition: `pattern` is `^%s` or `%s$` around it,
-/// cut where upstream's `MAXLINELEN` buffer cut it.
-fn compile_condition(before: &[u8], cond: &[u8], after: &[u8], flags: c_int) -> Option<OwnedProg> {
-    let mut pattern = Vec::with_capacity(before.len() + cond.len() + after.len());
-    pattern.extend_from_slice(before);
-    pattern.extend_from_slice(cond);
-    pattern.extend_from_slice(after);
+/// An affix condition as a pattern: `before` and `after` anchor it. Cut
+/// where upstream's `MAXLINELEN` buffer cut it.
+fn condition(before: &[u8], cond: &[u8], after: &[u8]) -> Vec<u8> {
+    let mut pattern = [before, cond, after].concat();
     pattern.truncate(MAXLINELEN as usize - 1);
-    crate::cstr::with_terminated(&pattern, |pattern| vim_regcomp(pattern, flags))
+    pattern
 }
 
 /// The header line of a `PFX`/`SFX` block. Returns false to stop reading.
 pub(super) fn handle_affix_header(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     aff: &mut AffFile,
     st: &mut AffState,
     items: &[&CStr],
-    fname: &CStr,
+    fname: &Path,
     lnum: c_int,
 ) -> bool {
     let kind = if items[0].to_bytes().starts_with(b"P") {
@@ -74,15 +73,19 @@ pub(super) fn handle_affix_header(
             // A continued block for an affix already defined.
             let ah = aff.affixes(kind).get(at);
             if (ah.ah_combine != 0) != combines {
-                let (file, item) = (msg_cstr(fname), msg_cstr(items[1]));
-                smsg!(
-                    0,
+                let (file, item) = (msg_path(fname), msg_cstr(items[1]));
+                say_warning!(
+                    spin.host,
                     "Different combining flag in continued affix block in {file} line {lnum}: {item}"
                 );
             }
             if ah.ah_follows == 0 {
-                let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[1]));
-                smsg!(0, "Duplicate affix in {fname} line {}: {arg2}", lnum);
+                let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
+                say_warning!(
+                    spin.host,
+                    "Duplicate affix in {fname} line {}: {arg2}",
+                    lnum
+                );
             }
             at
         }
@@ -97,7 +100,7 @@ pub(super) fn handle_affix_header(
                     return false;
                 }
                 Err(err) => {
-                    err.report(aff.af_flagtype, name, fname, lnum);
+                    err.report(spin.host, aff.af_flagtype, name, fname, lnum);
                     st.cur_aff = None;
                     return false;
                 }
@@ -113,9 +116,9 @@ pub(super) fn handle_affix_header(
                 aff.af_comproot,
             ];
             if clashes.contains(&flag) {
-                let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[1]));
-                smsg!(
-                    0,
+                let (fname, arg2) = (msg_path(fname), msg_cstr(items[1]));
+                say_warning!(
+                    spin.host,
                     "Affix also used for BAD/RARE/KEEPCASE/NEEDAFFIX/NEEDCOMPOUND/NOSUGGEST in {fname} line {}: {arg2}",
                     lnum
                 );
@@ -140,12 +143,16 @@ pub(super) fn handle_affix_header(
     }
     aff.affixes_mut(kind).get_mut(at).ah_follows = c_int::from(follows);
     if items.len() > lasti && !aff.af_ignoreextra && !items[lasti].to_bytes().starts_with(b"#") {
-        let (file, item) = (msg_cstr(fname), msg_cstr(items[lasti]));
-        smsg!(0, "Trailing text in {file} line {lnum}: {item}");
+        let (file, item) = (msg_path(fname), msg_cstr(items[lasti]));
+        say_warning!(spin.host, "Trailing text in {file} line {lnum}: {item}");
     }
     if items[2] != c"Y" && items[2] != c"N" {
-        let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[2]));
-        smsg!(0, "Expected Y or N in {fname} line {}: {arg2}", lnum);
+        let (fname, arg2) = (msg_path(fname), msg_cstr(items[2]));
+        say_warning!(
+            spin.host,
+            "Expected Y or N in {fname} line {}: {arg2}",
+            lnum
+        );
     }
 
     if kind == AffixKind::Prefix && aff.af_pfxpostpone != 0 {
@@ -166,11 +173,11 @@ pub(super) fn handle_affix_header(
 
 /// One entry of a `PFX`/`SFX` block.
 pub(super) fn handle_affix_entry(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     aff: &mut AffFile,
     st: &mut AffState,
     items: &[&CStr],
-    fname: &CStr,
+    fname: &Path,
     lnum: c_int,
 ) {
     let lasti = 5;
@@ -179,8 +186,8 @@ pub(super) fn handle_affix_entry(
         && !items[lasti].to_bytes().starts_with(b"#")
         && (items[lasti] != c"-" || items.len() != lasti + 1)
     {
-        let (file, item) = (msg_cstr(fname), msg_cstr(items[lasti]));
-        smsg!(0, "Trailing text in {file} line {lnum}: {item}");
+        let (file, item) = (msg_path(fname), msg_cstr(items[lasti]));
+        say_warning!(spin.host, "Trailing text in {file} line {lnum}: {item}");
     }
     st.aff_todo -= 1;
     let (kind, at) = st.cur_aff.expect("an entry follows its block's header");
@@ -191,7 +198,7 @@ pub(super) fn handle_affix_entry(
         ae_add: None,
         ae_flags: None,
         ae_cond: None,
-        ae_prog: RefCell::new(None),
+        ae_prog: None,
         ae_compforbid: false,
         ae_comppermit: false,
     };
@@ -229,12 +236,17 @@ pub(super) fn handle_affix_entry(
         entry.ae_cond = Some(cond.to_vec());
         // A prefix condition anchors at the start, a suffix at the end.
         let (before, after): (&[u8], &[u8]) = if is_prefix { (b"^", b"") } else { (b"", b"$") };
-        let prog = compile_condition(before, cond, after, RE_MAGIC + RE_STRING + RE_STRICT);
+        let pattern = condition(before, cond, after);
+        let prog = compiled(Regex::builder().strict(true).build(&pattern), spin.host);
         if prog.is_none() {
-            let (fname, arg2) = (msg_cstr(fname), msg_cstr(items[4]));
-            smsg!(0, "Broken condition in {fname} line {}: {arg2}", lnum);
+            let (fname, arg2) = (msg_path(fname), msg_cstr(items[4]));
+            say_warning!(
+                spin.host,
+                "Broken condition in {fname} line {}: {arg2}",
+                lnum
+            );
         }
-        entry.ae_prog = RefCell::new(prog);
+        entry.ae_prog = prog;
     }
 
     if is_prefix && aff.af_pfxpostpone != 0 && entry.ae_flags.is_none() {
@@ -245,7 +257,7 @@ pub(super) fn handle_affix_entry(
 
 /// File a prefix in the prefix tree instead of expanding it into words.
 pub(super) fn postpone_prefix(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     aff: &mut AffFile,
     st: &mut AffState,
     entry: &mut AffEntry,
@@ -281,8 +293,8 @@ pub(super) fn postpone_prefix(
                     spin.table.onecap_copy(items[4].to_bytes(), &mut buf, true);
                     let cond = crate::cstr::until_nul(&buf).to_vec();
                     spin.si_arena.charge_str(&cond);
-                    *entry.ae_prog.get_mut() =
-                        compile_condition(b"^", &cond, b"", RE_MAGIC + RE_STRING);
+                    let pattern = condition(b"^", &cond, b"");
+                    entry.ae_prog = compiled(Regex::new(&pattern), spin.host);
                     entry.ae_cond = Some(cond);
                 }
             }
@@ -304,7 +316,7 @@ pub(super) fn postpone_prefix(
 
 /// Put one postponed prefix into the prefix tree.
 pub(super) fn file_postponed_prefix(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     aff: &AffFile,
     st: &mut AffState,
     entry: &AffEntry,

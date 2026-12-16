@@ -33,63 +33,54 @@
 #![forbid(unsafe_code)]
 
 use super::low_byte;
+use super::msg_path;
 use crate::cstr;
-use crate::semsg;
-use crate::smsg;
+use crate::spell::host::BuildHost;
+use crate::spell::host::Pace;
+use crate::spell::host::say_warning;
+use crate::spell::pattern::matches;
 use crate::spell::{WordFlags, WordHasher};
 use core::ffi::{CStr, c_int};
 use core::hash::BuildHasherDefault;
 use i18n::tr;
 use std::collections::HashSet;
-use std::ffi::OsStr;
 use std::fs::File;
-use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::time::Duration;
+use std::time::Instant;
 
 use crate::cstr::byte_at;
 use crate::fileio::Fgets;
-use crate::input::state::GOT_INT;
-use crate::mbyte::CONV_NONE;
 use crate::mbyte::{c_cluster_len, char_count, head_off};
-use crate::message::state::{MSG_COL, MSG_DIDOUT};
-use crate::message::{msg_clr_eos, msg_display_elided, msg_start};
-use crate::message_fmt::{msg_bytes, msg_cstr};
-use crate::option::vars::p_verbose;
-use crate::os::input::line_breakcheck;
-use crate::os::time::os_time;
+use crate::message_fmt::msg_bytes;
 use crate::strings::any_non_ascii;
-use crate::types::{Failed, Timestamp};
-use crate::ui::ui_flush;
+use crate::types::Failed;
 
-use super::MkspellError;
+use super::BuildError;
 use super::flags::{flag_in_afflist, get_affitem};
 use super::wordtree::store_word;
 use super::{
     AFT_NUM, AffEntry, AffFile, AffixKind, CONDIT_AFF, CONDIT_CFIX, CONDIT_COMB, CONDIT_SUF,
-    MAXLINELEN, MAXWLEN, SpellInfo, spell_message_fmt, vim_regexec_prog,
+    MAXLINELEN, MAXWLEN, SpellBuilder,
 };
-use crate::memory::ThinCString;
-use crate::message::emsg;
-use i18n::gettext;
-
-/// The size of upstream's buffer for the progress line.
-const PROGRESS_ROOM: usize = 754;
 
 /// Read a `.dic` file: a count line, then one stem per line with the affix
 /// flags it takes after a `/`.
 pub(super) fn spell_read_dic(
-    spin: &mut SpellInfo,
-    fname: &CStr,
+    spin: &mut SpellBuilder<'_>,
+    fname: &Path,
     affile: &AffFile,
-) -> Result<(), MkspellError> {
-    let Ok(file) = File::open(OsStr::from_bytes(fname.to_bytes())) else {
-        return Err(MkspellError::CannotOpen(ThinCString::from_cstr(fname)));
+) -> Result<(), BuildError> {
+    let Ok(file) = File::open(fname) else {
+        return Err(BuildError::CannotOpen(fname.to_owned()));
     };
     let mut fd = Fgets::new(file);
 
     // The words seen so far, to report duplicates.
     let mut seen: HashSet<Box<[u8]>, BuildHasherDefault<WordHasher>> = HashSet::default();
-    let name = fname.to_string_lossy();
-    spell_message_fmt(&*spin, format_args!("Reading dictionary file {name}..."));
+    let name = msg_path(fname);
+    spin.host
+        .note(&format!("Reading dictionary file {name}..."));
 
     // Force the first progress message.
     spin.si_msg_count = 999999;
@@ -101,8 +92,8 @@ pub(super) fn spell_read_dic(
         byte_at(line, crate::charset::skip::white(line)).is_ascii_digit()
     };
     if !counted {
-        let fname = msg_cstr(fname);
-        semsg!("E760: No word count in {fname}");
+        spin.host
+            .error(&tr!("E760: No word count in {}", msg_path(fname)));
     }
 
     // Kept across lines, as upstream's was: past the terminator it holds
@@ -112,10 +103,10 @@ pub(super) fn spell_read_dic(
     let mut non_ascii = 0;
     let mut duplicate = 0;
     let mut retval = Ok(());
-    let mut last_msg_time: Timestamp = 0;
+    let mut last_status: Option<Instant> = None;
 
-    while fd.line_capped(&mut raw, MAXLINELEN as usize) && !GOT_INT.get() {
-        line_breakcheck();
+    while fd.line_capped(&mut raw, MAXLINELEN as usize) && !spin.host.interrupted() {
+        spin.host.poll(Pace::Line);
         lnum += 1;
         // As C reads the line: up to its first NUL.
         let read = cstr::find_byte(&raw, 0).map_or(&raw[..], |at| &raw[..at]);
@@ -130,19 +121,17 @@ pub(super) fn spell_read_dic(
         }
         let line = &read[..l];
 
-        let mut w: Vec<u8> = if spin.si_conv.vc_type != CONV_NONE {
-            let Some(converted) = spin.si_conv.convert(line) else {
-                let (fname, line) = (msg_cstr(fname), msg_bytes(line));
-                smsg!(
-                    0,
+        let mut w: Vec<u8> = match spin.decoded(line) {
+            Ok(text) => cstr::until_nul(&text).to_vec(),
+            Err(_) => {
+                let (fname, line) = (msg_path(fname), msg_bytes(line));
+                say_warning!(
+                    spin.host,
                     "Conversion failure for word in {fname} line {}: {line}",
                     lnum
                 );
                 continue;
-            };
-            cstr::until_nul(&converted).to_vec()
-        } else {
-            line.to_vec()
+            }
         };
 
         // Split the stem from its affix flags. An escaped "\\" or "\/"
@@ -166,20 +155,14 @@ pub(super) fn spell_read_dic(
         }
 
         // Progress, at most once a second.
-        if spin.si_verbose != 0 && spin.si_msg_count > 10000 {
+        if spin.si_msg_count > 10000 {
             spin.si_msg_count = 0;
-            if os_time() > last_msg_time {
-                last_msg_time = os_time();
+            if last_status.is_none_or(|last| last.elapsed() >= Duration::from_secs(1)) {
+                last_status = Some(Instant::now());
                 let count = spin.si_foldwcount + spin.si_keepwcount;
                 let shown = msg_bytes(&w);
-                let mut message = tr!("line {:6}, word {:6} - {}", lnum, count, shown).into_bytes();
-                message.truncate(PROGRESS_ROOM - 1);
-                msg_start();
-                msg_display_elided(&cstr::owned(cstr::until_nul(&message)), 0);
-                msg_clr_eos();
-                MSG_DIDOUT.set(false);
-                MSG_COL.set(0);
-                ui_flush();
+                let status = tr!("line {:6}, word {:6} - {}", lnum, count, shown);
+                spin.host.status(&status);
             }
         }
 
@@ -189,12 +172,16 @@ pub(super) fn spell_read_dic(
         if !seen.insert(w.as_slice().into()) {
             // Report every duplicate when 'verbose' is on, otherwise
             // just the first, plus a count at the end.
-            if p_verbose() > 0 {
-                let (fname, dw) = (msg_cstr(fname), msg_bytes(&w));
-                smsg!(0, "Duplicate word in {fname} line {}: {dw}", lnum);
+            if spin.host.verbose() {
+                let (fname, dw) = (msg_path(fname), msg_bytes(&w));
+                say_warning!(spin.host, "Duplicate word in {fname} line {}: {dw}", lnum);
             } else if duplicate == 0 {
-                let (fname, dw) = (msg_cstr(fname), msg_bytes(&w));
-                smsg!(0, "First duplicate word in {fname} line {}: {dw}", lnum);
+                let (fname, dw) = (msg_path(fname), msg_bytes(&w));
+                say_warning!(
+                    spin.host,
+                    "First duplicate word in {fname} line {}: {dw}",
+                    lnum
+                );
             }
             duplicate += 1;
         }
@@ -213,7 +200,8 @@ pub(super) fn spell_read_dic(
             let mut totlen = 0;
             if affile.af_pfxpostpone != 0 {
                 // The prefix ids are stored with the word.
-                if get_pfxlist(affile, afflist, &mut store_afflist, &mut totlen).is_err() {
+                if get_pfxlist(spin.host, affile, afflist, &mut store_afflist, &mut totlen).is_err()
+                {
                     retval = Err(Failed);
                     break;
                 }
@@ -221,7 +209,8 @@ pub(super) fn spell_read_dic(
             }
             // The compound ids follow them.
             if spin.si_compflags.is_some()
-                && get_compflags(affile, afflist, &mut store_afflist, &mut totlen).is_err()
+                && get_compflags(spin.host, affile, afflist, &mut store_afflist, &mut totlen)
+                    .is_err()
             {
                 retval = Err(Failed);
                 break;
@@ -260,13 +249,13 @@ pub(super) fn spell_read_dic(
     }
 
     if duplicate > 0 {
-        let fname = msg_cstr(fname);
-        smsg!(0, "{} duplicate word(s) in {fname}", duplicate);
+        let fname = msg_path(fname);
+        say_warning!(spin.host, "{} duplicate word(s) in {fname}", duplicate);
     }
     if spin.si_ascii != 0 && non_ascii > 0 {
-        let fname = msg_cstr(fname);
-        smsg!(
-            0,
+        let fname = msg_path(fname);
+        say_warning!(
+            spin.host,
             "Ignored {} word(s) with non-ASCII characters in {fname}",
             non_ascii
         );
@@ -303,10 +292,15 @@ fn put(list: &mut [u8], at: usize, byte: u8) {
 
 /// Append one affix or compound id to the id list `list`, which holds
 /// `*cnt` of them, and terminate it. E1578 when the list is full.
-fn store_afflist_add(list: &mut [u8; MAXWLEN], cnt: &mut usize, id: u8) -> Result<(), Failed> {
+fn store_afflist_add(
+    host: &dyn BuildHost,
+    list: &mut [u8; MAXWLEN],
+    cnt: &mut usize,
+    id: u8,
+) -> Result<(), Failed> {
     if *cnt >= MAXWLEN - 1 {
-        emsg(gettext(
-            c"E1578: Too many postponed prefixes and/or compound flags",
+        host.error(&tr!(
+            "E1578: Too many postponed prefixes and/or compound flags"
         ));
         return Err(Failed);
     }
@@ -319,6 +313,7 @@ fn store_afflist_add(list: &mut [u8; MAXWLEN], cnt: &mut usize, id: u8) -> Resul
 /// Collect the ids of the postponed prefixes a word accepts into `out`,
 /// after the `*cnt` it holds, terminated. E1578 when they don't fit.
 fn get_pfxlist(
+    host: &dyn BuildHost,
     affile: &AffFile,
     afflist: &[u8],
     out: &mut [u8; MAXWLEN],
@@ -334,7 +329,7 @@ fn get_pfxlist(
             // the rest were expanded into the word list.
             let id = affile.af_pref.get(at).ah_new_id;
             if id != 0 {
-                store_afflist_add(out, cnt, low_byte(id))?;
+                store_afflist_add(host, out, cnt, low_byte(id))?;
             }
         }
         if affile.af_flagtype == AFT_NUM && byte_at(afflist, p) == b',' {
@@ -347,6 +342,7 @@ fn get_pfxlist(
 /// Collect the compound ids a word accepts into `out`, after the `*cnt` it
 /// holds, terminated. E1578 when they don't fit.
 fn get_compflags(
+    host: &dyn BuildHost,
     affile: &AffFile,
     afflist: &[u8],
     out: &mut [u8; MAXWLEN],
@@ -358,7 +354,7 @@ fn get_compflags(
         if get_affitem(affile.af_flagtype, afflist, &mut p) != 0
             && let Some(at) = affile.af_comp.find(&afflist[prevp..p.min(afflist.len())])
         {
-            store_afflist_add(out, cnt, low_byte(affile.af_comp.get(at).ci_new_id))?;
+            store_afflist_add(host, out, cnt, low_byte(affile.af_comp.get(at).ci_new_id))?;
         }
         if affile.af_flagtype == AFT_NUM && byte_at(afflist, p) == b',' {
             p += 1;
@@ -371,6 +367,7 @@ fn get_compflags(
 /// word's that the affix does not repeat, then the compound ids likewise.
 /// Answers how many of them are prefix ids; E1578 when they don't fit.
 fn merge_id_lists(
+    host: &dyn BuildHost,
     affile: &AffFile,
     ae_flags: &[u8],
     has_compflags: bool,
@@ -382,7 +379,7 @@ fn merge_id_lists(
     let mut use_pfxlen = 0;
     if affile.af_pfxpostpone != 0 {
         // The prefix ids from the affix list.
-        get_pfxlist(affile, ae_flags, list, &mut listlen)?;
+        get_pfxlist(host, affile, ae_flags, list, &mut listlen)?;
         use_pfxlen = listlen;
     }
 
@@ -391,14 +388,14 @@ fn merge_id_lists(
     for i in 0..pfxlen {
         let want = byte_at(pfxlist, i);
         if !list[..use_pfxlen].contains(&want) {
-            store_afflist_add(list, &mut listlen, want)?;
+            store_afflist_add(host, list, &mut listlen, want)?;
         }
         use_pfxlen = listlen;
     }
 
     // The compound ids follow the prefix ids.
     if has_compflags {
-        get_compflags(affile, ae_flags, list, &mut listlen)?;
+        get_compflags(host, affile, ae_flags, list, &mut listlen)?;
     } else {
         list[use_pfxlen] = 0;
     }
@@ -414,7 +411,7 @@ fn merge_id_lists(
             j += 1;
         }
         if list[j] == 0 {
-            store_afflist_add(list, &mut listlen, want)?;
+            store_afflist_add(host, list, &mut listlen, want)?;
         }
         i += 1;
     }
@@ -473,7 +470,11 @@ impl IdList {
 
 /// Apply every affix in `ht` that `word` accepts, store each result, and
 /// recurse for the affixes that may sit on top.
-fn store_aff_word(spin: &mut SpellInfo, affile: &AffFile, req: &AffWord<'_>) -> Result<(), Failed> {
+fn store_aff_word(
+    spin: &mut SpellBuilder<'_>,
+    affile: &AffFile,
+    req: &AffWord<'_>,
+) -> Result<(), Failed> {
     let &AffWord {
         word,
         afflist,
@@ -531,6 +532,7 @@ fn store_aff_word(spin: &mut SpellInfo, affile: &AffFile, req: &AffWord<'_>) -> 
                 if affile.af_pfxpostpone != 0 || spin.si_compflags.is_some() {
                     let has_compflags = spin.si_compflags.is_some();
                     match merge_id_lists(
+                        spin.host,
                         affile,
                         ae_flags,
                         has_compflags,
@@ -670,11 +672,8 @@ fn affix_applies(
         return false;
     }
     // The affix's condition must match the word.
-    {
-        let mut prog = ae.ae_prog.borrow_mut();
-        if prog.is_some() && !vim_regexec_prog(&mut prog, false, word, 0) {
-            return false;
-        }
+    if ae.ae_prog.as_ref().is_some_and(|prog| !matches(prog, word)) {
+        return false;
     }
     // A circumfix affix only counts once its partner is present, and
     // a non-circumfix one only while no partner is expected.

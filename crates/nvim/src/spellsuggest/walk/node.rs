@@ -245,7 +245,7 @@ impl Walk<'_> {
             let this_word_banned = self.stack[level].comp_len == self.stack[level].comp_split
                 && was_banned(self.su, &self.preword[preword_len..]);
             if this_word_banned || was_banned(self.su, &self.preword) {
-                if self.slang.sl_compprog.borrow().is_none() {
+                if self.slang.sl_compprog.is_none() {
                     return;
                 }
                 // Banned so far, but compounding may still save it.
@@ -529,6 +529,7 @@ impl Walk<'_> {
             add_sound_suggest(
                 self.su,
                 self.dicts,
+                self.host,
                 self.slang,
                 self.langp,
                 &self.preword,

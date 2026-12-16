@@ -1,41 +1,39 @@
+//! The spell file formats: reading a `.spl` and its `.sug`, and making them
+//! from word lists and Hunspell's `.aff`/`.dic` pairs.
+//!
+//! * [`spl`], [`read`], [`sections`] -- reading what [`write`] writes.
+//! * [`aff`], [`affix`], [`flags`], [`tables`], [`dic`], [`wordfile`] --
+//!   reading the sources.
+//! * [`wordtree`] -- the words of a file being made.
+//! * [`write`], [`sugfile`] -- writing the two files.
+//!
+//! [`SpellBuilder`] is the way in to making one. [`load`], [`command`] and
+//! [`add`] are the editor's side of it.
+
 #![forbid(unsafe_code)]
 // The constants here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::arglist::expand_arglist;
-use crate::charset::getdigits_int_at;
-use crate::cstr;
-use crate::input::state::GOT_INT;
-use crate::mbyte::Codepoint;
-use crate::spell::WordChars;
-use crate::spell::{SPELL_ADD_BAD, SPELL_ADD_GOOD, WordNumbers};
-use crate::winlayer::Win;
-use core::cell::RefCell;
-
-use crate::ascii::TAB;
-use crate::mbyte::{CONV_NONE, VimConv};
-use crate::memory::{ThinCString, XString};
-use crate::message::{E_EXISTS, E_INVARG};
-use crate::message::{msg, verbose_enter, verbose_leave};
-use crate::message_fmt::{emsg_text, msg_bytes, msg_cstr};
-use crate::option::vars::{p_msm, p_verbose};
-use crate::os::fs::{dir_exists, path_exists};
+use crate::message_fmt::{msg_bytes, msg_cstr};
+use crate::narrow::len_as_int;
 use crate::os::libc::time_t;
-use crate::path::MAXPATHL;
-use crate::path::{path_tail, tail_index};
-use crate::spell::{CharTable, Chars, DICTIONARIES, RepItem, SpellAddType, spell_enc};
-use crate::strings::{has_bytes, has_char};
-use crate::types::CmdIdx;
-use crate::types::{ExArg, Failed, OptInt};
-use crate::ui::ui_flush;
-use core::ffi::CStr;
-use i18n::gettext;
-use i18n::tr;
+use crate::spell::host::{BuildHost, Decoder, UnknownEncoding, say_warning};
+use crate::spell::{CharTable, Chars, MAXWLEN, RepItem, WordChars, WordNumbers};
+use crate::types::Failed;
+use i18n::{gettext, tr};
+use logmsg::arg::BytesDisplay;
+use regexp::Regex;
+use std::borrow::Cow;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+
 mod add;
 mod aff;
 mod affix;
+mod command;
 mod dic;
 mod flags;
 mod keyed;
+mod load;
 mod read;
 mod sections;
 mod spl;
@@ -44,21 +42,15 @@ mod tables;
 mod wordfile;
 mod wordtree;
 mod write;
-use crate::regexp::{OwnedProg, vim_regcomp, vim_regexec_prog};
-pub use crate::spell::MAXWLEN;
-pub use add::spell_add_word;
-use aff::spell_read_aff;
-use dic::spell_read_dic;
+
+pub use add::{ex_spell, spell_add_word};
+pub use command::{ex_mkspell, mkspell};
 use keyed::{Keyed, KeyedTable};
-use read::spell_reload_one;
-pub use read::{spell_load_file, suggest_load_files};
-use sugfile::spell_make_sugfile;
-use wordfile::spell_read_wordfile;
-use wordtree::{
-    MSG_COMPRESSING, NodeId, SpellArena, WordNode, set_compression_limits, wordtree_alloc,
-    wordtree_compress,
-};
-use write::write_vim_spell;
+pub(crate) use load::is_read_from;
+pub use load::{spell_load_file, suggest_load_files};
+pub(crate) use wordtree::CompressionLimits;
+use wordtree::{NodeId, SpellArena, WordNode, wordtree_alloc, wordtree_compress};
+
 pub const MAXREGIONS: ::core::ffi::c_uint = 8;
 pub const WFP_COMPFORBID: ::core::ffi::c_uint = 16;
 pub const WFP_COMPPERMIT: ::core::ffi::c_uint = 8;
@@ -70,7 +62,6 @@ pub const COMP_CHECKREP: ::core::ffi::c_uint = 2;
 pub const COMP_CHECKDUP: ::core::ffi::c_uint = 1;
 pub const SP_OTHERERROR: ::core::ffi::c_int = -3;
 pub const SP_TRUNCERROR: ::core::ffi::c_int = -1;
-pub const SPELL_ADD_RARE: SpellAddType = 2;
 pub const BY_FLAGS2: ::core::ffi::c_uint = 3;
 pub const BY_FLAGS: ::core::ffi::c_uint = 2;
 pub const BY_INDEX: ::core::ffi::c_uint = 1;
@@ -124,7 +115,11 @@ pub const SN_END: ::core::ffi::c_uint = 255;
 /// Parse-time only. The trees live in [`si_nodes`](Self::si_nodes) and are
 /// reached through the three roots; every string is owned.
 #[derive(Debug)]
-pub(crate) struct SpellInfo {
+pub(crate) struct SpellBuilder<'h> {
+    /// Who is told how it goes.
+    host: &'h dyn BuildHost,
+    /// When to compress the trees while they grow.
+    limits: CompressionLimits,
     si_foldroot: Option<NodeId>,
     si_foldwcount: ::core::ffi::c_int,
     si_keeproot: Option<NodeId>,
@@ -153,9 +148,9 @@ pub(crate) struct SpellInfo {
     si_add: ::core::ffi::c_int,
     si_clear_chartab: ::core::ffi::c_int,
     si_region: ::core::ffi::c_int,
-    si_conv: VimConv,
+    /// What turns the file being read into UTF-8; `None` when it is.
+    decoder: Option<Box<dyn Decoder>>,
     si_memtot: ::core::ffi::c_int,
-    si_verbose: ::core::ffi::c_int,
     si_msg_count: ::core::ffi::c_int,
     /// The `NAME`/`VERSION`/... lines `:spellinfo` shows.
     si_info: Option<Vec<u8>>,
@@ -204,8 +199,8 @@ pub(crate) struct SpellInfo {
 /// `.spl` a field at a time.
 #[derive(Debug)]
 pub(crate) struct AffFile {
-    /// The `SET` encoding, canonized.
-    af_enc: Option<XString>,
+    /// There was a `SET` line.
+    has_encoding: bool,
     af_flagtype: ::core::ffi::c_int,
     af_rare: ::core::ffi::c_uint,
     af_keepcase: ::core::ffi::c_uint,
@@ -227,7 +222,7 @@ pub(crate) struct AffFile {
 impl AffFile {
     fn new() -> Self {
         AffFile {
-            af_enc: None,
+            has_encoding: false,
             af_flagtype: AFT_CHAR,
             af_rare: 0,
             af_keepcase: 0,
@@ -279,9 +274,8 @@ pub(crate) struct AffEntry {
     /// The flags the added form carries, after its `/`.
     ae_flags: Option<Vec<u8>>,
     ae_cond: Option<Vec<u8>>,
-    /// `ae_cond` compiled. In a cell because matching may recompile it
-    /// while the affix tables are borrowed for the walk.
-    ae_prog: RefCell<Option<OwnedProg>>,
+    /// `ae_cond` compiled.
+    ae_prog: Option<Regex>,
     ae_compforbid: bool,
     ae_comppermit: bool,
 }
@@ -329,9 +323,6 @@ pub const VIMSPELLMAGICL: usize =
 pub const VIMSPELLVERSION: ::core::ffi::c_int = 50 as ::core::ffi::c_int;
 pub const SNF_REQUIRED: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
 pub const COMPOUND_MAX_LEN: ::core::ffi::c_int = 100000 as ::core::ffi::c_int;
-static E_SPELL_TRUNC: &::core::ffi::CStr = c"E758: Truncated spell file";
-static E_DUPLICATE_CHAR_IN_MAP_ENTRY: &::core::ffi::CStr = c"E783: Duplicate char in MAP entry";
-static E_ILLEGAL_CHARACTER_IN_WORD: &::core::ffi::CStr = c"E1280: Illegal character in word";
 pub const MAXLINELEN: ::core::ffi::c_int = 500 as ::core::ffi::c_int;
 pub const AFT_CHAR: ::core::ffi::c_int = 0;
 pub const AFT_LONG: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
@@ -343,7 +334,7 @@ pub const CONDIT_COMB: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
 pub const CONDIT_CFIX: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
 pub const CONDIT_SUF: ::core::ffi::c_int = 4 as ::core::ffi::c_int;
 pub const CONDIT_AFF: ::core::ffi::c_int = 8 as ::core::ffi::c_int;
-impl SpellInfo {
+impl SpellBuilder<'_> {
     /// The word numbers `sug_maketable` collects.
     ///
     /// # Panics
@@ -362,14 +353,29 @@ impl SpellInfo {
             words: &self.si_chars,
         }
     }
+}
 
+/// What a spell file is made with, beside its inputs.
+#[derive(Debug)]
+pub(crate) struct BuildOptions {
+    /// Leave out every word that is not ASCII.
+    pub ascii: bool,
+    /// The file adds words to a language; another has its character table.
+    pub add: bool,
+    /// The characters words are made of, beyond the table's.
+    pub words: WordChars,
+    /// The character table to start from.
+    pub table: CharTable,
+    /// When to compress the trees while they grow.
+    pub limits: CompressionLimits,
+}
+
+impl<'h> SpellBuilder<'h> {
     /// A spell file under construction, with nothing read yet.
-    ///
-    /// The C listed an initialiser and then `memset` the whole struct to
-    /// zero over the top of it, so every field really does start at zero;
-    /// only the four values [`mkspell`] assigns straight afterwards differ.
-    fn new() -> Self {
-        Self {
+    pub(crate) fn new(options: BuildOptions, host: &'h dyn BuildHost) -> Self {
+        let mut spin = Self {
+            host,
+            limits: options.limits,
             si_foldroot: None,
             si_foldwcount: 0,
             si_keeproot: None,
@@ -383,16 +389,16 @@ impl SpellInfo {
             si_free_count: 0,
             si_end_hint: wordtree::EndHints::default(),
             si_path_hint: [None; MAXWLEN],
-            si_chars: WordChars::NONE,
-            table: DICTIONARIES.with(|dicts| dicts.table.clone()),
+            si_chars: options.words,
+            table: options.table,
             si_word_numbers: None,
-            si_ascii: 0,
-            si_add: 0,
-            si_clear_chartab: 0,
+            si_ascii: options.ascii.into(),
+            si_add: options.add.into(),
+            // An affix file with case tables replaces the table, once.
+            si_clear_chartab: (!options.add).into(),
             si_region: 0,
-            si_conv: VimConv::default(),
+            decoder: None,
             si_memtot: 0,
-            si_verbose: 0,
             si_msg_count: 0,
             si_info: None,
             si_region_count: 0,
@@ -405,11 +411,11 @@ impl SpellInfo {
             si_nosugfile: 0,
             si_nosplitsugs: 0,
             si_nocompoundsugs: 0,
-            si_followup: 0,
+            si_followup: 1,
             si_collapse: 0,
             si_commonwords: KeyedTable::new(),
             si_sugtime: 0,
-            si_rem_accents: 0,
+            si_rem_accents: 1,
             si_map: Vec::new(),
             si_midword: None,
             si_compmax: 0,
@@ -422,407 +428,171 @@ impl SpellInfo {
             si_syllable: None,
             si_prefcond: Vec::new(),
             si_newpref_id: 0,
-            si_newcomp_id: 0,
+            // Compound ids count down from here, postponed prefixes up.
+            si_newcomp_id: 127,
+        };
+        spin.si_foldroot = Some(wordtree_alloc(&mut spin));
+        spin.si_keeproot = Some(wordtree_alloc(&mut spin));
+        spin.si_prefroot = Some(wordtree_alloc(&mut spin));
+        spin
+    }
+
+    /// The character table as the inputs left it: an affix file with its own
+    /// letters puts it back to what Unicode says.
+    pub(crate) fn table(&self) -> &CharTable {
+        &self.table
+    }
+
+    /// Read every input, a region each: an `.aff`/`.dic` pair where there is
+    /// an `.aff`, a plain word list otherwise. One that fails stops the rest.
+    pub(crate) fn read(&mut self, inputs: &[&Path]) -> Result<(), BuildError> {
+        if inputs.len() > MAXREGIONS as usize {
+            return Err(BuildError::TooManyRegions);
+        }
+        self.read_region_names(inputs)?;
+        self.si_region_count = len_as_int(inputs.len());
+        for (i, &stem) in inputs.iter().enumerate() {
+            self.si_region = 1 << i;
+            let read = self.read_input(stem);
+            self.decoder = None;
+            read?;
+        }
+        if self.si_compflags.is_some() && self.si_nobreak != 0 {
+            say_warning!(self.host, "Warning: both compounding and NOBREAK specified");
+        }
+        Ok(())
+    }
+
+    /// Fill in `si_region_name` from the `_xy` each input name ends with.
+    ///
+    /// A single input covers every region and carries no suffix. Refused,
+    /// naming the input, when one of several does not carry one.
+    fn read_region_names(&mut self, inputs: &[&Path]) -> Result<(), BuildError> {
+        if inputs.len() <= 1 {
+            return Ok(());
+        }
+        for (i, path) in inputs.iter().enumerate() {
+            let name = path.as_os_str().as_bytes();
+            let tail = name.rsplit(|&b| b == b'/').next().unwrap_or_default();
+            let Some((_, [b'_', region @ ..])) =
+                tail.split_last_chunk::<3>().filter(|_| tail.len() >= 5)
+            else {
+                return Err(BuildError::InvalidRegion(path.to_path_buf()));
+            };
+            self.si_region_name[i * 2..][..2].copy_from_slice(&region.to_ascii_lowercase());
+        }
+        Ok(())
+    }
+
+    fn read_input(&mut self, stem: &Path) -> Result<(), BuildError> {
+        let aff_name = with_ending(stem, ".aff");
+        if aff_name.exists() {
+            let aff = aff::spell_read_aff(self, &aff_name)?;
+            dic::spell_read_dic(self, &with_ending(stem, ".dic"), &aff)
+        } else {
+            wordfile::spell_read_wordfile(self, stem)
         }
     }
-}
 
-/// Check a `'mkspellmem'` value, and with `apply` install the compression
-/// limits it names.
-///
-/// The option is three comma-separated numbers: the arena size at which the
-/// first compression run happens, how much more has to be taken before the
-/// next one, and how many words may be added in between. The first two are
-/// given in megabytes and scaled to arena blocks here; the third is in
-/// thousands of words.
-pub(crate) fn spell_check_msm(value: &[u8], apply: bool) -> Result<(), Failed> {
-    let Some((start, incr, added)) = parse_mkspellmem(value) else {
-        return Err(Failed);
-    };
-
-    let block = wordtree::block_size();
-    // Upstream's `int` products overflow for a start past 214748364 (and
-    // the like), which is undefined there; a value that large is refused.
-    let scaled = || {
-        Some((
-            start.checked_mul(10)? / (block / 102),
-            incr.checked_mul(102)? / (block / 10),
-            added.checked_mul(1024)?,
-        ))
-    };
-    let Some((start, incr, added)) = scaled() else {
-        return Err(Failed);
-    };
-    if start == 0 || incr == 0 || added == 0 || incr > start {
-        return Err(Failed);
-    }
-    if apply {
-        set_compression_limits(start, incr, added);
-    }
-    Ok(())
-}
-
-/// The three unscaled numbers of a `'mkspellmem'` value, or `None` when the
-/// string is not exactly `<digits>,<digits>,<digits>`.
-fn parse_mkspellmem(
-    value: &[u8],
-) -> Option<(::core::ffi::c_int, ::core::ffi::c_int, ::core::ffi::c_int)> {
-    let mut at = 0;
-    let start = digits_then(value, &mut at, b',')?;
-    let incr = digits_then(value, &mut at, b',')?;
-    let added = digits_then(value, &mut at, 0)?;
-    Some((start, incr, added))
-}
-
-/// Read a decimal number that `sep` must follow, stepping `at` past both.
-/// A `sep` of [`NUL`] means "and that must be the end of the string", where
-/// there is nothing to step over.
-fn digits_then(text: &[u8], at: &mut usize, sep: u8) -> Option<::core::ffi::c_int> {
-    if !cstr::byte_at(text, *at).is_ascii_digit() {
-        return None;
-    }
-    let (n, past) = getdigits_int_at(text, *at, true, 0);
-    *at = past;
-    if cstr::byte_at(text, *at) != sep {
-        return None;
-    }
-    if sep != 0 {
-        *at += 1;
-    }
-    Some(n)
-}
-
-/// `:mkspell[!] [-ascii] {outfile} {infile} ...`
-pub fn ex_mkspell(excmd: &mut ExArg) {
-    let mut arg = excmd.line.arg();
-    let mut ascii = false;
-    if arg.starts_with(b"-ascii") {
-        ascii = true;
-        arg = &arg[6..];
-        arg = &arg[crate::charset::skip::white(arg)..];
-    }
-
-    let Ok(names) = expand_arglist(arg, false) else {
-        return;
-    };
-    let fnames: Vec<&[u8]> = names.iter().map(|name| &name[..]).collect();
-    mkspell(&fnames, ascii, excmd.forceit, false);
-}
-
-/// Read `.aff`/`.dic` pairs or word lists and write the `.spl` they make.
-///
-/// `fnames[0]` names the output; the rest are inputs, one per region. A
-/// single name is both the input stem and, with a suffix, the output.
-///
-/// `pub` for `crates/nvim/tests/unit/spellfile.rs`: the `.spl` byte golden
-/// drives the writer directly rather than through `:mkspell`, so that a
-/// change to the format fails a test that names the format rather than one
-/// that happens to spell-check a word.
-pub fn mkspell(fnames: &[&[u8]], ascii: bool, over_write: bool, added_word: bool) {
-    // Only spell-file generation needs the derived 'mkspellmem' limits.
-    let _ = p_msm(|value| spell_check_msm(value.to_bytes(), true));
-    let fcount = ::core::ffi::c_int::try_from(fnames.len()).unwrap_or(::core::ffi::c_int::MAX);
-    let mut afile: Vec<Option<AffFile>> = Vec::new();
-    let mut spin = SpellInfo::new();
-    spin.si_chars = Win::current().syntax().read().b_spell.words.clone();
-    spin.si_verbose = ::core::ffi::c_int::from(!added_word);
-    spin.si_ascii = ::core::ffi::c_int::from(ascii);
-    spin.si_followup = 1;
-    spin.si_rem_accents = 1;
-    spin.si_newcomp_id = 127;
-
-    // With one name it is both the input stem and the output; with
-    // more, the first is the output and the rest are the inputs.
-    let innames = fnames.get(usize::from(fcount != 1)..).unwrap_or_default();
-    let mut incount = fcount - 1;
-    let mut wfname = XString::new();
-    if let Some(&first) = fnames.first() {
-        (wfname, incount) = output_name(first, fcount, spin.si_ascii != 0, incount);
-        let tail = path_tail(wfname.as_cstr());
-        if has_bytes(tail, SPL_FNAME_ASCII.to_bytes()) {
-            spin.si_ascii = 1;
-        }
-        if has_bytes(tail, SPL_FNAME_ADD.to_bytes()) {
-            spin.si_add = 1;
-        }
-    }
-    let wfname = wfname.as_cstr();
-
-    let innames = &innames[..usize::try_from(incount).unwrap_or(0).min(innames.len())];
-    let checked = output_is_writable(wfname, incount, over_write)
-        .and_then(|()| read_region_names(&mut spin, innames));
-    if let Err(err) = checked {
-        err.report();
-        return;
-    }
-    spin.si_region_count = incount;
-    spin.si_foldroot = Some(wordtree_alloc(&mut spin));
-    spin.si_keeproot = Some(wordtree_alloc(&mut spin));
-    spin.si_prefroot = Some(wordtree_alloc(&mut spin));
-    if spin.si_add == 0 {
-        spin.si_clear_chartab = 1;
-    }
-
-    // The reader stops at the first input that fails; why is said
-    // before anything else is.
-    let mut error = read_inputs(&mut spin, innames, &mut afile)
-        .inspect_err(MkspellError::report)
-        .is_err();
-    // An affix file with its own letters put the table back to what Unicode
-    // says; the new `.spl` is read with that.
-    DICTIONARIES.with_mut(|dicts| dicts.table.clone_from(&spin.table));
-    if spin.si_compflags.is_some() && spin.si_nobreak != 0 {
-        let text = c"Warning: both compounding and NOBREAK specified";
-        msg(gettext(text), 0);
-    }
-    if !error && !GOT_INT.get() {
-        spell_message(&spin, MSG_COMPRESSING);
+    /// Write what was read to `path`, a `.spl` file. Once: what is only
+    /// written is gone afterwards.
+    pub(crate) fn write(&mut self, path: &Path) -> Result<(), BuildError> {
+        self.host.note(wordtree::COMPRESSING);
         for (root, name) in [
-            (spin.si_foldroot, c"case-folded"),
-            (spin.si_keeproot, c"keep-case"),
-            (spin.si_prefroot, c"prefixes"),
+            (self.si_foldroot, "case-folded"),
+            (self.si_keeproot, "keep-case"),
+            (self.si_prefroot, "prefixes"),
         ] {
-            wordtree_compress(&mut spin, root, name);
+            wordtree_compress(self, root, name);
         }
+        if self.host.interrupted() {
+            return Err(BuildError::Interrupted);
+        }
+
+        let name = msg_path(path);
+        self.host.note(&format!("Writing spell file {name}..."));
+        write::write_vim_spell(self, path)?;
+        self.host.note("Done!");
+        let used = self.si_memtot;
+        self.host
+            .note(&format!("Estimated runtime memory use: {used} bytes"));
+
+        self.si_rep = Vec::new();
+        self.si_repsal = Vec::new();
+        self.si_sal = Vec::new();
+        self.si_map = Vec::new();
+        self.si_comppat = Vec::new();
+        self.si_prefcond = Vec::new();
+        self.si_commonwords = KeyedTable::new();
+        self.clear_trees();
+        Ok(())
     }
-    if !error && !GOT_INT.get() {
-        let name = wfname.to_string_lossy();
-        spell_message_fmt(&spin, format_args!("Writing spell file {name}..."));
-        error = write_vim_spell(&mut spin, wfname).is_err();
-        spell_message(&spin, c"Done!");
-        let used = spin.si_memtot;
-        spell_message_fmt(
-            &spin,
-            format_args!("Estimated runtime memory use: {used} bytes"),
-        );
-        if !error {
-            spell_reload_one(wfname, added_word);
+
+    /// Read text in `encoding` from here on.
+    fn decode_from(&mut self, encoding: &[u8]) -> Result<(), UnknownEncoding> {
+        self.decoder = self.host.decoder(encoding)?;
+        Ok(())
+    }
+
+    /// `text` of the file being read, in UTF-8.
+    fn decoded<'t>(&self, text: &'t [u8]) -> Result<Cow<'t, [u8]>, Undecodable> {
+        match &self.decoder {
+            None => Ok(Cow::Borrowed(text)),
+            Some(decoder) => decoder.decode(text).map(Cow::Owned).ok_or(Undecodable),
         }
     }
 
-    spin.si_rep = Vec::new();
-    spin.si_repsal = Vec::new();
-    spin.si_sal = Vec::new();
-    spin.si_map = Vec::new();
-    spin.si_comppat = Vec::new();
-    spin.si_prefcond = Vec::new();
-    spin.si_commonwords = KeyedTable::new();
-    afile = Vec::new();
-    // The `.sug` pass reads the file back and builds its own tree,
-    // so the trees go first.
-    spin.clear_trees();
-    if spin.si_sugtime != 0 && !error && !GOT_INT.get() {
-        spell_make_sugfile(&mut spin, wfname);
+    /// Whether the `.spl` written says there is a `.sug` beside it.
+    pub(crate) fn wants_sug(&self) -> bool {
+        self.si_sugtime != 0
     }
-    drop(afile);
 }
 
-/// The output path, and how many inputs there are.
-///
-/// A lone `foo.add` writes `foo.add.spl`; any other lone name is a stem the
-/// encoding is appended to; a first name already ending in `.spl` is taken
-/// as it stands. `default_incount` is what to report when the first name
-/// was only the output.
-///
-/// The cap stays: upstream truncated at `MAXPATHL`, and a path longer than
-/// that only fails to open, so truncating here keeps the same answer.
-fn output_name(
-    first: &[u8],
-    fcount: ::core::ffi::c_int,
-    ascii: bool,
-    default_incount: ::core::ffi::c_int,
-) -> (XString, ::core::ffi::c_int) {
-    let ends_with = |ext: &CStr| {
-        let ext = ext.to_bytes();
-        first.len() > ext.len() && first.ends_with(ext)
-    };
-    let encoding = spell_enc();
-    let enc: &[u8] = if ascii { b"ascii" } else { &encoding };
+/// Text that is not valid in the encoding its file says it has.
+#[derive(Clone, Copy, Debug)]
+struct Undecodable;
 
-    let mut name = XString::new();
-    if ends_with(c".spl") && fcount != 1 {
-        name.push_bytes(first);
-    } else {
-        name.push_bytes(first);
-        if !(fcount == 1 && ends_with(c".add")) {
-            name.push_byte(b'.');
-            name.push_bytes(enc);
-        }
-        name.push_bytes(b".spl");
-    }
-    name.truncate(name.len().min(MAXPATHL as usize - 1));
-    (name, if fcount == 1 { 1 } else { default_incount })
+/// `stem` with `ending` after it.
+fn with_ending(stem: &Path, ending: &str) -> PathBuf {
+    let mut name = stem.as_os_str().to_owned();
+    name.push(ending);
+    name.into()
 }
 
-/// Why `:mkspell` stopped: said once, by [`mkspell`].
+/// A file name as a message shows it.
+pub(crate) fn msg_path(path: &Path) -> BytesDisplay<'_> {
+    msg_bytes(path.as_os_str().as_bytes())
+}
+
+/// Why a spell file was not made.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum MkspellError {
-    /// No input names.
-    #[error("{}", msg_cstr(gettext(E_INVARG)))]
-    NoInput,
-    /// The output name carries a region.
-    #[error(
-        "{}",
-        msg_cstr(gettext(c"E751: Output file name must not have region name"))
-    )]
-    RegionInOutput,
+pub(crate) enum BuildError {
     /// More inputs than a file has regions.
     #[error("{}", tr!("E754: Only up to {} regions supported", MAXREGIONS.cast_signed()))]
     TooManyRegions,
-    /// The output exists and `!` was not given.
-    #[error("{}", msg_cstr(gettext(E_EXISTS)))]
-    OutputExists,
-    /// The output is a directory.
-    #[error("{}", tr!("E17: \"{}\" is a directory", msg_cstr(.0.as_cstr())))]
-    OutputIsDirectory(ThinCString),
     /// One of several inputs does not end in a region.
-    #[error("{}", tr!("E755: Invalid region in {}", msg_bytes(.0.as_bytes())))]
-    InvalidRegion(ThinCString),
-    /// An input file would not open.
-    #[error("{}", tr!("E484: Can't open file {}", msg_cstr(.0.as_cstr())))]
-    CannotOpen(ThinCString),
-    /// What a reader said about its input as it went.
-    #[error(transparent)]
-    Reported(#[from] Failed),
+    #[error("{}", tr!("E755: Invalid region in {}", msg_path(.0)))]
+    InvalidRegion(PathBuf),
+    /// A file would not open, or could not be created.
+    #[error("{}", tr!("E484: Can't open file {}", msg_path(.0)))]
+    CannotOpen(PathBuf),
+    /// A write failed.
+    #[error("{}", msg_cstr(gettext(c"E80: Error while writing")))]
+    Write,
+    /// An input was refused, for a reason the host was told as it came up.
+    #[error("the operation failed")]
+    Refused(#[from] Failed),
+    /// The user interrupted.
+    #[error("interrupted")]
+    Interrupted,
 }
 
-#[cfg(not(randomized_layout))]
-const _: () = assert!(size_of::<MkspellError>() <= 16);
-
-impl MkspellError {
-    /// Puts the message out, unless it is already out.
-    pub(crate) fn report(&self) {
-        if !matches!(self, Self::Reported(_)) {
-            emsg_text(self.to_string());
+impl BuildError {
+    /// The message, unless there is nothing to say any more.
+    pub(crate) fn message(&self) -> Option<String> {
+        match self {
+            Self::Refused(_) | Self::Interrupted => None,
+            _ => Some(self.to_string()),
         }
     }
-}
-
-/// Can `:mkspell` write here? Why not, if not.
-fn output_is_writable(
-    wfname: &CStr,
-    incount: ::core::ffi::c_int,
-    over_write: bool,
-) -> Result<(), MkspellError> {
-    if incount <= 0 {
-        Err(MkspellError::NoInput)
-    } else if has_char(path_tail(wfname), Codepoint::byte(b'_')) {
-        Err(MkspellError::RegionInOutput)
-    } else if incount > MAXREGIONS.cast_signed() {
-        Err(MkspellError::TooManyRegions)
-    } else if !over_write && path_exists(wfname) {
-        Err(MkspellError::OutputExists)
-    } else if dir_exists(wfname) {
-        Err(MkspellError::OutputIsDirectory(ThinCString::from_cstr(
-            wfname,
-        )))
-    } else {
-        Ok(())
-    }
-}
-
-/// Fill in `si_region_name` from the `_xy` each input name ends with.
-///
-/// A single input covers every region and carries no suffix. Refused,
-/// naming the input, when one of several does not carry one.
-fn read_region_names(spin: &mut SpellInfo, innames: &[&[u8]]) -> Result<(), MkspellError> {
-    if innames.len() <= 1 {
-        return Ok(());
-    }
-    for (i, name) in innames.iter().enumerate() {
-        let len = name.len();
-        if len - tail_index(name) < 5 || name[len - 3] != b'_' {
-            return Err(MkspellError::InvalidRegion(ThinCString::from_bytes(name)));
-        }
-        spin.si_region_name[i * 2] = name[len - 2].to_ascii_lowercase();
-        spin.si_region_name[i * 2 + 1] = name[len - 1].to_ascii_lowercase();
-    }
-    Ok(())
-}
-
-/// Read every input into `spin`: an `.aff`/`.dic` pair where an `.aff`
-/// exists, a plain word list otherwise. One that fails stops the rest. The
-/// affix files read go to `afile`, which owns them until the run is over.
-fn read_inputs(
-    spin: &mut SpellInfo,
-    innames: &[&[u8]],
-    afile: &mut Vec<Option<AffFile>>,
-) -> Result<(), MkspellError> {
-    for (i, &stem) in innames.iter().enumerate() {
-        spin.si_conv.vc_type = CONV_NONE;
-        spin.si_region = 1 << i;
-        let with_ext = |ext: &[u8]| {
-            let mut name = XString::from_bytes(stem);
-            name.push_bytes(ext);
-            name
-        };
-
-        let aff_name = with_ext(b".aff");
-        let read = if path_exists(aff_name.as_cstr()) {
-            match spell_read_aff(spin, aff_name.as_cstr()) {
-                Err(err) => Err(err),
-                Ok(aff) => {
-                    let dic_name = with_ext(b".dic");
-                    let read = spell_read_dic(spin, dic_name.as_cstr(), &aff);
-                    afile.push(Some(aff));
-                    read
-                }
-            }
-        } else {
-            spell_read_wordfile(spin, XString::from_bytes(stem).as_cstr())
-        };
-        spin.si_conv = crate::mbyte::CONV_NONE_INIT;
-        read?;
-    }
-    Ok(())
-}
-
-/// Show `text` while `:mkspell` runs, quietly unless it was asked to be
-/// verbose or `'verbose'` is high enough to want it anyway.
-fn spell_message(spin: &SpellInfo, text: &CStr) {
-    if spin.si_verbose == 0 && p_verbose() <= 2 as OptInt {
-        return;
-    }
-    let quiet = spin.si_verbose == 0;
-    if quiet {
-        verbose_enter();
-    }
-    msg(text, 0);
-    ui_flush();
-    if quiet {
-        verbose_leave();
-    }
-}
-
-/// [`spell_message`] with a compile-checked format string.
-///
-/// Every progress line upstream formats goes through the shared `IObuff`,
-/// which `msg` -- and the autocommands it can run -- may write in the middle
-/// of the report. The message is built here and owned until it is shown.
-pub(super) fn spell_message_fmt(spin: &SpellInfo, args: core::fmt::Arguments<'_>) {
-    if spin.si_verbose == 0 && p_verbose() <= 2 as OptInt {
-        return;
-    }
-    spell_message(spin, &cstr::owned(args.to_string().as_bytes()));
-}
-
-/// `:spellgood`, `:spellwrong`, `:spellrare` and their `:spell*undo` forms.
-pub fn ex_spell(excmd: &mut ExArg) {
-    let (cmdidx, forceit, number) = (excmd.cmdidx, excmd.forceit, excmd.number2);
-    // A copy of the word: adding it writes files and may run autocommands.
-    let word = excmd.line.arg().to_vec();
-
-    let kind = if cmdidx == CmdIdx::spellwrong {
-        SPELL_ADD_BAD
-    } else if cmdidx == CmdIdx::spellrare {
-        SPELL_ADD_RARE
-    } else {
-        SPELL_ADD_GOOD
-    };
-    // `:N spellgood` files the word in the Nth 'spellfile'; `!` means the
-    // internal word list instead.
-    let which = if forceit { 0 } else { number };
-
-    let undo = cmdidx == CmdIdx::spellundo;
-    spell_add_word(&word, kind as SpellAddType, which, undo);
 }

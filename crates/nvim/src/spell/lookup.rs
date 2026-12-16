@@ -50,8 +50,8 @@ use core::ffi::c_int;
 use core::ops::ControlFlow;
 
 use crate::mbyte::{c_cluster_len, char_count, encode_char, head_off};
-use crate::regexp::vim_regexec_prog;
 use crate::spell::SpellLang;
+use crate::spell::pattern::matches;
 
 use super::Tree;
 use super::chartab::{byte_in_str, nofold_len, step, tail};
@@ -160,7 +160,7 @@ pub(super) fn find_word(mip: &mut MatchInf<'_>, mode: c_int) {
         // end of a word — unless the language compounds or does not
         // break, in which case what follows may continue it.
         let word_ends = if chars.is_word(tail(text!(mip, keep), wlen)) {
-            if slang.sl_compprog.borrow().is_none() && !slang.sl_nobreak {
+            if slang.sl_compprog.is_none() && !slang.sl_nobreak {
                 continue;
             }
             false
@@ -689,10 +689,9 @@ fn starts_with_c(text: &[u8], prefix: &[u8]) -> bool {
 /// COMPOUNDSYLMAX is still accepted while it has fewer parts than
 /// COMPOUNDWORDMAX. `word` and `flags` end at a NUL or at their end.
 pub fn can_compound(slang: &SpellLang, word: &[u8], flags: &[u8]) -> bool {
-    let mut compprog = slang.sl_compprog.borrow_mut();
-    if compprog.is_none() {
+    let Some(compprog) = &slang.sl_compprog else {
         return false;
-    }
+    };
 
     let flags = cstr::until_nul(flags);
     let mut uflags = [0u8; MAXWLEN * 2];
@@ -702,10 +701,9 @@ pub fn can_compound(slang: &SpellLang, word: &[u8], flags: &[u8]) -> bool {
     }
     uflags[p] = 0;
 
-    if !vim_regexec_prog(&mut compprog, false, cstr::in_bytes(&uflags), 0) {
+    if !matches(compprog, cstr::in_bytes(&uflags)) {
         return false;
     }
-    drop(compprog);
 
     if counts_syllables(slang) && count_syllables(slang, word) > slang.sl_compsylmax {
         return usize::try_from(slang.sl_compmax).is_ok_and(|max| flags.len() < max);
@@ -807,9 +805,8 @@ pub fn valid_word_prefix(
         let prefprog_idx = ((pidx.cast_unsigned() >> 8) & 0xffff) as usize;
         // An index past the language's conditions (a damaged file) reads as
         // no condition.
-        let condition = slang.sl_prefprog.get(prefprog_idx);
-        if let Some(rp) = condition.filter(|rp| rp.borrow().is_some()) {
-            if !vim_regexec_prog(&mut rp.borrow_mut(), false, &c_text(word), 0) {
+        if let Some(Some(condition)) = slang.sl_prefprog.get(prefprog_idx) {
+            if !matches(condition, &c_text(word)) {
                 continue;
             }
         } else if cond_req {
@@ -926,10 +923,9 @@ fn fold_more(mip: &mut MatchInf<'_>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::XString;
 
     fn rules(text: &[u8]) -> Box<SpellLang> {
-        let mut slang = SpellLang::new(b"", XString::new());
+        let mut slang = SpellLang::new(b"", "".as_ref());
         slang.sl_comprules = Some(text.to_vec());
         slang
     }

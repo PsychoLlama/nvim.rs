@@ -12,7 +12,6 @@ use super::score::{
 use super::soundalike::{bytes2offset, find_keepcap_word, soundfold_find, word_number_to_letters};
 use super::{MAXWLEN, SCORE_DEL, SCORE_MAXMAX, SCORE_SUBST, SCORE_SWAP, SugInfo, Suggest};
 use crate::cstr::until_nul;
-use crate::memory::XString;
 use crate::spell::WordTree;
 use crate::spell::{CharTable, Dictionaries, SpellIdx, SpellLang};
 
@@ -28,7 +27,7 @@ fn ab_ac_b() -> WordTree {
 /// [`ab_ac_b`], and whose keep-case tree holds "éb": a multi-byte word,
 /// matched a byte per node.
 fn lang() -> Box<SpellLang> {
-    let mut lang = SpellLang::new(b"test", XString::from_bytes(b"test.spl"));
+    let mut lang = SpellLang::new(b"test", "test.spl".as_ref());
     lang.sl_fold_tree = ab_ac_b();
     lang.sl_sound_tree = ab_ac_b();
     let keep = [1, 0xc3, 1, 0xa9, 1, b'b', 1, 0];

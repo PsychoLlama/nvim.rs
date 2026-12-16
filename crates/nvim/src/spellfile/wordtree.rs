@@ -29,7 +29,7 @@
 //!
 //! # The slab
 //!
-//! The nodes are a `Vec<WordNode>` in [`SpellInfo::si_nodes`], linked by
+//! The nodes are a `Vec<WordNode>` in [`SpellBuilder::si_nodes`], linked by
 //! [`NodeId`] — an index, which is a node's identity: [`node_equal`]
 //! compares children by id, so two child chains are only equal once
 //! compression has made them the same node. After the first compression a
@@ -87,24 +87,18 @@ use super::low16;
 use crate::cstr;
 use crate::narrow::len_as_int;
 use crate::spell::WordFlags;
-use core::ffi::{CStr, c_int, c_uint};
+use crate::spell::host::Pace;
+use core::ffi::{c_int, c_uint};
 use core::hash::{BuildHasherDefault, Hasher};
 use core::num::NonZeroU32;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use crate::global_cell::GlobalCell;
-use crate::input::state::GOT_INT;
 use crate::mbyte::valid_utf8;
-use crate::message::state::{MSG_COL, MSG_DIDOUT};
-use crate::message::{msg_clr_eos, msg_start, msg_str};
-use crate::option::vars::p_verbose;
-use crate::os::input::fast_breakcheck;
 use crate::types::Failed;
-use crate::ui::ui_flush;
-use i18n::gettext;
+use i18n::tr;
 
-use super::{MAXWLEN, SpellInfo, spell_message_fmt};
+use super::{MAXWLEN, SpellBuilder};
 
 /// Bytes per accounting block.
 const SBLOCKSIZE: usize = 16000;
@@ -126,7 +120,7 @@ const RECORD_ALIGN: usize = 8;
 /// passes extra bits above it that only steer where the word is filed.
 pub(super) const WN_MASK: c_int = 0xffff;
 
-pub(super) const MSG_COMPRESSING: &CStr = c"Compressing word tree...";
+pub(super) const COMPRESSING: &str = "Compressing word tree...";
 
 /// The byte count of everything a spell file under construction would
 /// have allocated from upstream's arena; see the module doc.
@@ -233,7 +227,7 @@ pub(crate) struct WordNode {
     pub(crate) wn_region: i16,
 }
 
-impl SpellInfo {
+impl SpellBuilder<'_> {
     pub(super) fn node(&self, id: NodeId) -> &WordNode {
         &self.si_nodes[id.index()]
     }
@@ -258,23 +252,58 @@ pub(super) fn empty_slab() -> Vec<WordNode> {
     vec![WordNode::default()]
 }
 
-/// Arena blocks in use before the first compression run.
-static COMPRESS_START: GlobalCell<c_int> = GlobalCell::new(30_000);
-/// Blocks that have to be taken again before compressing again.
-static COMPRESS_INC: GlobalCell<c_int> = GlobalCell::new(100);
-/// Words to add after a compression run before considering another.
-static COMPRESS_ADDED: GlobalCell<c_int> = GlobalCell::new(500_000);
-
-/// Install the `'mkspellmem'` values, already scaled to blocks.
-pub(super) fn set_compression_limits(start: c_int, incr: c_int, added: c_int) {
-    COMPRESS_START.set(start);
-    COMPRESS_INC.set(incr);
-    COMPRESS_ADDED.set(added);
+/// When the trees are compressed while they grow.
+#[derive(Debug)]
+pub(crate) struct CompressionLimits {
+    /// Arena blocks in use before the first compression run.
+    start: c_int,
+    /// Blocks that have to be taken again before compressing again.
+    incr: c_int,
+    /// Words to add after a compression run before considering another.
+    added: c_int,
 }
 
-/// The size of an accounting block, for scaling `'mkspellmem'`.
-pub(super) const fn block_size() -> c_int {
-    SBLOCKSIZE_INT
+impl Default for CompressionLimits {
+    /// What `'mkspellmem'` says unless it is set.
+    fn default() -> Self {
+        Self::parse(b"460000,2000,500").expect("the option's default is valid")
+    }
+}
+
+impl CompressionLimits {
+    /// The limits a `'mkspellmem'` value names, if it is valid.
+    ///
+    /// The option is three comma-separated numbers: the arena size at which
+    /// the first compression run happens, how much more has to be taken
+    /// before the next one, and how many words may be added in between. The
+    /// first two are given in megabytes and scaled to arena blocks here; the
+    /// third is in thousands of words.
+    pub(crate) fn parse(value: &[u8]) -> Option<Self> {
+        let mut numbers = value.split(|&b| b == b',');
+        let mut number = || {
+            let digits = numbers.next()?;
+            let digits = digits.iter().all(u8::is_ascii_digit).then_some(digits)?;
+            // Too large a number is refused below, with the products.
+            core::str::from_utf8(digits).ok()?.parse::<c_int>().ok()
+        };
+        let (start, incr, added) = (number()?, number()?, number()?);
+        if numbers.next().is_some() {
+            return None;
+        }
+
+        // Upstream's `int` products overflow for a start past 214748364 (and
+        // the like), which is undefined there; a value that large is refused.
+        let limits = Self {
+            start: start.checked_mul(10)? / (SBLOCKSIZE_INT / 102),
+            incr: incr.checked_mul(102)? / (SBLOCKSIZE_INT / 10),
+            added: added.checked_mul(1024)?,
+        };
+        let valid = limits.start != 0
+            && limits.incr != 0
+            && limits.added != 0
+            && limits.incr <= limits.start;
+        valid.then_some(limits)
+    }
 }
 
 /// [`SBLOCKSIZE`] as the `int` the memory accounting counts in.
@@ -284,7 +313,7 @@ const SBLOCKSIZE_INT: c_int = {
 };
 
 /// Allocate a tree's root node. Always a fresh one, never the free list's.
-pub(super) fn wordtree_alloc(spin: &mut SpellInfo) -> NodeId {
+pub(super) fn wordtree_alloc(spin: &mut SpellBuilder<'_>) -> NodeId {
     fresh_node(spin)
 }
 
@@ -312,7 +341,7 @@ pub(super) fn valid_spell_word(word: &[u8]) -> bool {
 /// for the bare word. `word` holds no NUL; `pfxlist` is read as the C
 /// string it was.
 pub(super) fn store_word(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     word: &[u8],
     flags: WordFlags,
     region: c_int,
@@ -351,7 +380,7 @@ pub(super) fn store_word(
 /// An id is a `char` the way upstream read it, so one above 127 is
 /// negative.
 fn add_per_affix(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     word: &[u8],
     root: NodeId,
     flags: WordFlags,
@@ -379,7 +408,7 @@ enum Link {
     Sibling(NodeId),
 }
 
-fn set_link(spin: &mut SpellInfo, link: Link, to: NodeId) {
+fn set_link(spin: &mut SpellBuilder<'_>, link: Link, to: NodeId) {
     match link {
         Link::Root => {}
         Link::Child(n) => spin.node_mut(n).wn_child = Some(to),
@@ -394,7 +423,7 @@ fn set_link(spin: &mut SpellInfo, link: Link, to: NodeId) {
 /// the flags decides sibling order and no two entries are ever merged.
 /// `word` holds no NUL; its end is the word's.
 pub(super) fn tree_add_word(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     word: &[u8],
     root: NodeId,
     flags: c_int,
@@ -540,28 +569,21 @@ pub(super) fn tree_add_word(
     if spin.si_compress_cnt > 1 {
         spin.si_compress_cnt -= 1;
         if spin.si_compress_cnt == 1 {
-            spin.si_arena.block_count += COMPRESS_INC.get();
+            spin.si_arena.block_count += spin.limits.incr;
         }
     }
     let due = if spin.si_compress_cnt == 1 {
         spin.si_free_count < len_as_int(MAXWLEN)
     } else {
-        spin.si_arena.block_count >= COMPRESS_START.get()
+        spin.si_arena.block_count >= spin.limits.start
     };
     if due {
-        spin.si_arena.block_count -= COMPRESS_INC.get();
-        spin.si_compress_cnt = COMPRESS_ADDED.get();
-        if spin.si_verbose != 0 {
-            msg_start();
-            msg_str(gettext(MSG_COMPRESSING));
-            msg_clr_eos();
-            MSG_DIDOUT.set(false);
-            MSG_COL.set(0);
-            ui_flush();
-        }
-        wordtree_compress(spin, spin.si_foldroot, c"case-folded");
+        spin.si_arena.block_count -= spin.limits.incr;
+        spin.si_compress_cnt = spin.limits.added;
+        spin.host.status(&tr!("Compressing word tree..."));
+        wordtree_compress(spin, spin.si_foldroot, "case-folded");
         if affix_id >= 0 {
-            wordtree_compress(spin, spin.si_keeproot, c"keep-case");
+            wordtree_compress(spin, spin.si_keeproot, "keep-case");
         }
     }
 }
@@ -639,7 +661,12 @@ fn skip_while(
 /// Splice a fresh node carrying `byte` in ahead of `node`, writing it to
 /// the link `node` was reached through, and answer it.
 #[inline]
-fn insert_before(spin: &mut SpellInfo, node: Option<NodeId>, prev: Link, byte: u8) -> NodeId {
+fn insert_before(
+    spin: &mut SpellBuilder<'_>,
+    node: Option<NodeId>,
+    prev: Link,
+    byte: u8,
+) -> NodeId {
     let np = get_wordnode(spin);
     // The new node inherits the chain's reference count; the old head is
     // now reached only through it.
@@ -656,14 +683,14 @@ fn insert_before(spin: &mut SpellInfo, node: Option<NodeId>, prev: Link, byte: u
 }
 
 /// A node the slab grows by, charged as the arena would have.
-fn fresh_node(spin: &mut SpellInfo) -> NodeId {
+fn fresh_node(spin: &mut SpellBuilder<'_>) -> NodeId {
     spin.si_arena.charge(WORD_NODE_BYTES, true);
     spin.si_nodes.push(WordNode::default());
     NodeId::of_index(spin.si_nodes.len() - 1)
 }
 
 /// Take a node from the free list, or a fresh one.
-fn get_wordnode(spin: &mut SpellInfo) -> NodeId {
+fn get_wordnode(spin: &mut SpellBuilder<'_>) -> NodeId {
     let Some(n) = spin.si_first_free else {
         return fresh_node(spin);
     };
@@ -677,7 +704,7 @@ fn get_wordnode(spin: &mut SpellInfo) -> NodeId {
 /// sibling chain and their sub-trees to the free list.
 ///
 /// Returns how many nodes were freed, for the compression report.
-fn deref_wordnode(spin: &mut SpellInfo, node: NodeId) -> c_int {
+fn deref_wordnode(spin: &mut SpellBuilder<'_>, node: NodeId) -> c_int {
     let mut cnt = 0;
     spin.node_mut(node).wn_refs -= 1;
     if spin.node(node).wn_refs == 0 {
@@ -701,7 +728,7 @@ fn deref_wordnode(spin: &mut SpellInfo, node: NodeId) -> c_int {
 
 /// Put one node on the free list, chained through its child link. Its
 /// other fields stay as they were, as upstream left them.
-fn free_wordnode(spin: &mut SpellInfo, n: NodeId) {
+fn free_wordnode(spin: &mut SpellBuilder<'_>, n: NodeId) {
     spin.node_mut(n).wn_child = spin.si_first_free;
     spin.si_first_free = Some(n);
     spin.si_free_count += 1;
@@ -709,7 +736,7 @@ fn free_wordnode(spin: &mut SpellInfo, n: NodeId) {
 
 /// Compress a whole tree and report how much it shrank. A tree that is not
 /// there (the `.sug` pass has no keep-case tree) is left alone.
-pub(super) fn wordtree_compress(spin: &mut SpellInfo, root: Option<NodeId>, name: &CStr) {
+pub(super) fn wordtree_compress(spin: &mut SpellBuilder<'_>, root: Option<NodeId>, name: &str) {
     // The root's own chain is what holds the tree; an empty one has
     // nothing to share.
     let Some(tree) = root.and_then(|root| spin.node(root).wn_sibling) else {
@@ -724,14 +751,11 @@ pub(super) fn wordtree_compress(spin: &mut SpellInfo, root: Option<NodeId>, name
     let mut tot: c_int = 0;
     let n = node_compress(spin, tree, &mut ht, &mut tot);
 
-    if spin.si_verbose != 0 || p_verbose() > 2 {
-        let perc = remaining_percentage(n, tot);
-        let (name, left) = (name.to_string_lossy(), tot - n);
-        spell_message_fmt(
-            spin,
-            format_args!("Compressed {name}: {n} of {tot} nodes; {left} ({perc}%) remaining"),
-        );
-    }
+    let perc = remaining_percentage(n, tot);
+    let left = tot - n;
+    spin.host.note(&format!(
+        "Compressed {name}: {n} of {tot} nodes; {left} ({perc}%) remaining"
+    ));
 }
 
 /// What share of `total` nodes survived compression, as a percentage, given
@@ -757,7 +781,7 @@ fn remaining_percentage(compressed: c_int, total: c_int) -> core::ffi::c_long {
 /// `ht` maps a digest to the first chain seen with it; the rest with the
 /// same digest hang off that one's [`WordNode::wn_link`].
 fn node_compress(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     node: NodeId,
     ht: &mut DigestTable,
     tot: &mut c_int,
@@ -768,7 +792,7 @@ fn node_compress(
     let mut next = Some(node);
     while let Some(np) = next {
         next = spin.node(np).wn_sibling;
-        if GOT_INT.get() {
+        if spin.host.interrupted() {
             break;
         }
         len += 1;
@@ -808,7 +832,7 @@ fn node_compress(
     *tot += len + 1;
     write_digest(spin, node, len);
 
-    fast_breakcheck();
+    spin.host.poll(Pace::Node);
     compressed
 }
 
@@ -820,7 +844,7 @@ fn node_compress(
 /// a string key. `len` is the chain's length as [`node_compress`] counted
 /// it, truncated — a longer chain only collides more often, and
 /// [`node_equal`] is what decides equality.
-fn write_digest(spin: &mut SpellInfo, node: NodeId, len: c_int) {
+fn write_digest(spin: &mut SpellBuilder<'_>, node: NodeId, len: c_int) {
     let mut nr: c_uint = 0;
     let mut next = Some(node);
     while let Some(np) = next {
@@ -892,7 +916,7 @@ fn digest_key(digest: [u8; 5]) -> u64 {
 /// Children are compared by id, not by content: by the time a chain is
 /// looked at, everything below it has already been compressed, so equal
 /// sub-trees are the same node.
-fn node_equal(spin: &SpellInfo, n1: NodeId, n2: NodeId) -> bool {
+fn node_equal(spin: &SpellBuilder<'_>, n1: NodeId, n2: NodeId) -> bool {
     let mut p1 = Some(n1);
     let mut p2 = Some(n2);
     while let (Some(a), Some(b)) = (p1, p2) {
@@ -917,16 +941,48 @@ fn node_equal(spin: &SpellInfo, n1: NodeId, n2: NodeId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spell::host::Unattended;
+    use crate::spell::{CharTable, WordChars};
+    use crate::spellfile::BuildOptions;
 
-    fn spin() -> SpellInfo {
-        let mut spin = SpellInfo::new();
-        spin.si_foldroot = Some(wordtree_alloc(&mut spin));
-        spin
+    fn spin() -> SpellBuilder<'static> {
+        let options = BuildOptions {
+            ascii: false,
+            add: false,
+            words: WordChars::NONE,
+            table: CharTable::unicode(),
+            limits: CompressionLimits::default(),
+        };
+        SpellBuilder::new(options, &Unattended)
+    }
+
+    #[test]
+    fn the_limits_are_three_numbers_that_make_sense() {
+        assert!(CompressionLimits::parse(b"460000,2000,500").is_some());
+        for bad in [
+            &b""[..],
+            b"1,2",
+            b"460000,2000,",
+            b"460000,2000,500,1",
+            b"460000,2000,0",
+        ] {
+            assert!(CompressionLimits::parse(bad).is_none());
+        }
+        // More between two runs than before the first, and a product past
+        // an `int`.
+        assert!(CompressionLimits::parse(b"2000,460000,500").is_none());
+        assert!(CompressionLimits::parse(b"214748365,2000,500").is_none());
+        assert!(CompressionLimits::parse(b"99999999999,2000,500").is_none());
     }
 
     /// The words of a tree, in tree order, as `byte...` strings with the
     /// word end's affix id.
-    fn words(spin: &SpellInfo, node: Option<NodeId>, prefix: &mut Vec<u8>, out: &mut Vec<String>) {
+    fn words(
+        spin: &SpellBuilder<'_>,
+        node: Option<NodeId>,
+        prefix: &mut Vec<u8>,
+        out: &mut Vec<String>,
+    ) {
         let mut next = node;
         while let Some(n) = next {
             let node = spin.node(n);
@@ -945,7 +1001,7 @@ mod tests {
         }
     }
 
-    fn tree_of(spin: &SpellInfo) -> Vec<String> {
+    fn tree_of(spin: &SpellBuilder<'_>) -> Vec<String> {
         let root = spin.si_foldroot.expect("allocated");
         let mut out = Vec::new();
         words(spin, spin.node(root).wn_sibling, &mut Vec::new(), &mut out);
@@ -976,11 +1032,11 @@ mod tests {
             tree_add_word(&mut spin, w, root, 0, 1, 0);
         }
         assert_eq!(tree_of(&spin), ["ab/0", "abc/0", "b/0", "cab/0"]);
-        // One node per byte and word end, plus the root: "cab" takes four,
+        // One node per byte and word end, plus the three roots: "cab" takes four,
         // "ab" three, "abc" and "b" two each. Slot 0 is the placeholder,
         // which the arena never paid for.
         let nodes = spin.si_nodes.len() - 1;
-        assert_eq!(nodes, 1 + 4 + 3 + 2 + 2);
+        assert_eq!(nodes, 3 + 4 + 3 + 2 + 2);
         assert_eq!(spin.si_arena.used, nodes * WORD_NODE_BYTES);
     }
 
@@ -994,7 +1050,7 @@ mod tests {
         tree_add_word(&mut spin, b"xa", root, 0, 1, 0);
         tree_add_word(&mut spin, b"ya", root, 0, 1, 0);
         let before = spin.si_nodes.len();
-        wordtree_compress(&mut spin, Some(root), c"t");
+        wordtree_compress(&mut spin, Some(root), "t");
         // "a" + end under "y" went to the free list.
         assert_eq!(spin.si_free_count, 2);
         let x = spin.node(root).wn_sibling.unwrap();

@@ -178,7 +178,7 @@ impl Walk<'_> {
         let slang = self.slang;
         !self.soundfold
             && !slang.sl_nocompoundsugs
-            && slang.sl_compprog.borrow().is_some()
+            && slang.sl_compprog.is_some()
             && compound_flag(flags) != 0
             && this_word_len >= slang.sl_compminlen
             && (slang.sl_compminlen == 0

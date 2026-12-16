@@ -62,10 +62,13 @@ mod check;
 mod context;
 mod dictionaries;
 mod dump;
+pub(crate) mod editor;
+pub mod host;
 mod lang;
 mod loaded;
 mod lookup;
 mod navigate;
+pub(crate) mod pattern;
 mod slang;
 mod soundfold;
 mod verdict;
@@ -512,7 +515,7 @@ pub struct SpellLang {
     /// loaded without one.
     pub sl_name: Vec<u8>,
     /// The `.spl` file it was read from.
-    pub sl_fname: XString,
+    pub sl_fname: std::path::PathBuf,
     pub sl_add: bool,
     /// Case-folded words.
     pub sl_fold_tree: WordTree,
@@ -521,7 +524,7 @@ pub struct SpellLang {
     /// Postponed prefixes.
     pub sl_prefix_tree: WordTree,
     /// `SN_INFO`'s text, when the file has one.
-    pub sl_info: Option<XString>,
+    pub sl_info: Option<Vec<u8>>,
     /// Two letters per region, NUL terminated.
     pub sl_regions: [u8; 17],
     /// `MIDWORD`'s characters.
@@ -534,9 +537,8 @@ pub struct SpellLang {
     pub sl_compoptions: ::core::ffi::c_int,
     /// `CHECKCOMPOUNDPATTERN`'s pairs, in order.
     pub sl_comppat: Vec<Box<[u8]>>,
-    /// COMPOUNDRULE compiled. A cell, because a match may recompile the
-    /// program while the language is only borrowed for a lookup.
-    pub sl_compprog: core::cell::RefCell<Option<crate::regexp::OwnedProg>>,
+    /// COMPOUNDRULE compiled.
+    pub sl_compprog: Option<regexp::Regex>,
     /// The COMPOUNDRULE flags in order, while they form a plain sequence
     /// (no `?`, `+` or `*`).
     pub sl_comprules: Option<Vec<u8>>,
@@ -549,9 +551,8 @@ pub struct SpellLang {
     pub sl_syllable: Option<Vec<u8>>,
     pub sl_syl_items: Vec<SylItem>,
     pub sl_prefixcnt: ::core::ffi::c_int,
-    /// The prefix conditions compiled, `sl_prefixcnt` of them; cells for
-    /// the reason [`SpellLang::sl_compprog`] is one.
-    pub sl_prefprog: Vec<core::cell::RefCell<Option<crate::regexp::OwnedProg>>>,
+    /// The prefix conditions compiled, `sl_prefixcnt` of them.
+    pub sl_prefprog: Vec<Option<regexp::Regex>>,
     pub sl_rep: Vec<RepItem>,
     pub sl_rep_first: [::core::ffi::c_int; 256],
     /// The `SAL` rules, grouped by the low byte of their first character.

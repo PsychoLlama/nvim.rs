@@ -12,23 +12,25 @@
 
 #![forbid(unsafe_code)]
 
+use super::msg_path;
 use crate::cstr;
 use crate::mbyte::Codepoint;
 use crate::message_fmt::msg_cstr;
-use crate::smsg;
+use crate::spell::host::say_warning;
 use crate::strings::find_char;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
+use std::path::Path;
 
 use crate::mbyte::{char_at, char_len, cluster_len};
 use crate::spell::Chars;
 use crate::spell::RepItem;
 
 use super::aff::{AffState, first_byte};
-use super::{MAXWLEN, SpellInfo};
+use super::{MAXWLEN, SpellBuilder};
 
 /// Append `KEYWORD value` to the text `:spellinfo` shows.
-pub(super) fn append_info(spin: &mut SpellInfo, items: &[&CStr]) {
+pub(super) fn append_info(spin: &mut SpellBuilder<'_>, items: &[&CStr]) {
     let old = spin.si_info.as_ref().map_or(0, Vec::len);
     // Upstream's room: the old text, a newline, both items and a space,
     // plus the terminator.
@@ -47,7 +49,7 @@ pub(super) fn append_info(spin: &mut SpellInfo, items: &[&CStr]) {
 
 /// `CHECKCOMPOUNDPATTERN`: a pair of strings that may not meet at a
 /// compound join, recorded once.
-pub(super) fn add_comppat(spin: &mut SpellInfo, items: &[&CStr]) {
+pub(super) fn add_comppat(spin: &mut SpellBuilder<'_>, items: &[&CStr]) {
     let (a, b) = (items[1].to_bytes(), items[2].to_bytes());
     let pats = &mut spin.si_comppat;
     let known = pats
@@ -63,15 +65,15 @@ pub(super) fn add_comppat(spin: &mut SpellInfo, items: &[&CStr]) {
 
 /// A `REP`/`REPSAL` pair. `_` stands for a space in both halves.
 pub(super) fn add_rep_entry(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     st: &AffState,
     items: &[&CStr],
-    fname: &CStr,
+    fname: &Path,
     lnum: c_int,
 ) {
     if items.len() > 3 && !items[3].to_bytes().starts_with(b"#") {
-        let (file, item) = (msg_cstr(fname), msg_cstr(items[3]));
-        smsg!(0, "Trailing text in {file} line {lnum}: {item}");
+        let (file, item) = (msg_path(fname), msg_cstr(items[3]));
+        say_warning!(spin.host, "Trailing text in {file} line {lnum}: {item}");
     }
     // "REPSAL" has an S where "REP" has its terminator.
     let is_sal = items[0].to_bytes().get(3) == Some(&b'S');
@@ -107,18 +109,18 @@ pub(super) fn add_rep_entry(
 
 /// `MAP`: a group of characters that count as near-equivalent.
 pub(super) fn handle_map(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     st: &mut AffState,
     items: &[&CStr],
-    fname: &CStr,
+    fname: &Path,
     lnum: c_int,
 ) {
     if !st.found_map {
         // The first MAP line is the number of groups.
         st.found_map = true;
         if !first_byte(items[1]).is_ascii_digit() {
-            let fname = msg_cstr(fname);
-            smsg!(0, "Expected MAP count in {fname} line {}", lnum);
+            let fname = msg_path(fname);
+            say_warning!(spin.host, "Expected MAP count in {fname} line {}", lnum);
         }
         return;
     }
@@ -133,8 +135,12 @@ pub(super) fn handle_map(
         let c = char_at(&group[at..]);
         at += cluster_len(&group[at..]);
         if chars_of(&spin.si_map).any(|seen| seen == c) || find_char(&group[at..], c).is_some() {
-            let fname = msg_cstr(fname);
-            smsg!(0, "Duplicate character in MAP in {fname} line {}", lnum);
+            let fname = msg_path(fname);
+            say_warning!(
+                spin.host,
+                "Duplicate character in MAP in {fname} line {}",
+                lnum
+            );
         }
     }
     spin.si_map.extend_from_slice(group);
@@ -152,7 +158,7 @@ fn chars_of(bytes: &[u8]) -> impl Iterator<Item = Codepoint> + '_ {
 }
 
 /// `SAL`: either a sound-folding setting or one folding rule.
-pub(super) fn handle_sal(spin: &mut SpellInfo, items: &[&CStr]) {
+pub(super) fn handle_sal(spin: &mut SpellBuilder<'_>, items: &[&CStr]) {
     let slot = match items[1].to_bytes() {
         b"followup" => Some(&mut spin.si_followup),
         b"collapse_result" => Some(&mut spin.si_collapse),

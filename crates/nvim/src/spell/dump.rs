@@ -40,7 +40,6 @@ use crate::insexpand::{
 };
 use crate::mbyte::{c_cluster_len, char_at, strnicmp_in};
 use crate::memline::{ml_append_text, ml_delete};
-use crate::memory::XString;
 use crate::message::IOSIZE;
 use crate::message::{emsg, msg_end, msg_ext_set_kind, msg_start, msg_str};
 use crate::option::defs::{OptVal, OptionSetFlags};
@@ -52,6 +51,8 @@ use crate::search::FORWARD;
 use crate::spell::SpellLang;
 use crate::types::{Direction, ExArg, LineNr};
 use i18n::gettext;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 
 use super::check::no_spell_checking;
 use super::lookup::valid_word_prefix;
@@ -90,7 +91,7 @@ pub fn ex_spellinfo(_excmd: &mut ExArg) {
     }
 
     // Copied out first: the messages may scroll and redraw.
-    let entries: Vec<(XString, Option<XString>)> = DICTIONARIES.with(|langs| {
+    let entries: Vec<(PathBuf, Option<Vec<u8>>)> = DICTIONARIES.with(|langs| {
         Win::current()
             .syntax()
             .read()
@@ -112,11 +113,11 @@ pub fn ex_spellinfo(_excmd: &mut ExArg) {
             break;
         }
         msg_str(c"file: ");
-        msg_str(fname.as_cstr());
+        crate::message::msg_bytes(fname.as_os_str().as_bytes(), 0, false);
         // Always true, as upstream's test is.
         msg_put_ascii(b'\n');
         if let Some(info) = info {
-            msg_str(info.as_cstr());
+            crate::message::msg_bytes(info, 0, false);
             if lpi + 1 < count {
                 msg_put_ascii(b'\n');
             }
@@ -284,7 +285,7 @@ fn dump_language(
     let mut word = [0u8; MAXWLEN];
 
     if sink.pat.is_none() {
-        let header = io_line([b"# file: ", &slang.sl_fname[..]].concat());
+        let header = io_line([b"# file: ", slang.sl_fname.as_os_str().as_bytes()].concat());
         let _ = ml_append_text(*lnum, &header);
         *lnum += 1;
     }

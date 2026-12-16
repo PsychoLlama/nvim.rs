@@ -8,40 +8,38 @@
 
 #![forbid(unsafe_code)]
 
+use super::msg_path;
 use crate::mbyte::Codepoint;
-use crate::message_fmt::{msg_bytes, msg_cstr};
+use crate::message_fmt::msg_bytes;
 use crate::narrow::len_as_int;
-use crate::smsg;
 use crate::spell::WordFlags;
-use core::ffi::{CStr, c_int};
-use std::ffi::OsStr;
+use crate::spell::host::Pace;
+use crate::spell::host::say_warning;
+use core::ffi::c_int;
 use std::fs::File;
-use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 use crate::cstr;
 use crate::fileio::Fgets;
-use crate::input::state::GOT_INT;
-use crate::mbyte::CONV_NONE;
-use crate::mbyte::canonize;
-use crate::option::vars::p_enc;
-use crate::os::input::line_breakcheck;
 use crate::strings::{any_non_ascii, find_char};
 use crate::types::{Failed, LineNr};
 
-use super::MkspellError;
+use super::BuildError;
 use super::wordtree::store_word;
-use super::{MAXLINELEN, MAXREGIONS, SpellInfo, spell_message_fmt};
-use crate::memory::ThinCString;
+use super::{MAXLINELEN, MAXREGIONS, SpellBuilder};
 
 /// Read a plain word list: one word per line, with optional `/` flags, and
 /// `/encoding=` and `/regions=` header lines.
-pub(super) fn spell_read_wordfile(spin: &mut SpellInfo, fname: &CStr) -> Result<(), MkspellError> {
-    let Ok(file) = File::open(OsStr::from_bytes(fname.to_bytes())) else {
-        return Err(MkspellError::CannotOpen(ThinCString::from_cstr(fname)));
+pub(super) fn spell_read_wordfile(
+    spin: &mut SpellBuilder<'_>,
+    fname: &Path,
+) -> Result<(), BuildError> {
+    let Ok(file) = File::open(fname) else {
+        return Err(BuildError::CannotOpen(fname.to_owned()));
     };
     let mut fd = Fgets::new(file);
-    let name = fname.to_string_lossy();
-    spell_message_fmt(&*spin, format_args!("Reading word file {name}..."));
+    let name = msg_path(fname);
+    spin.host.note(&format!("Reading word file {name}..."));
 
     let mut rline: Vec<u8> = Vec::new();
     let mut lnum: LineNr = LineNr::ZERO;
@@ -49,8 +47,8 @@ pub(super) fn spell_read_wordfile(spin: &mut SpellInfo, fname: &CStr) -> Result<
     let mut did_word = false;
     let mut non_ascii = 0;
 
-    while fd.line_capped(&mut rline, MAXLINELEN as usize) && !GOT_INT.get() {
-        line_breakcheck();
+    while fd.line_capped(&mut rline, MAXLINELEN as usize) && !spin.host.interrupted() {
+        spin.host.poll(Pace::Line);
         lnum += 1;
         let read = cstr::until_nul(&rline);
         if read.first() == Some(&b'#') {
@@ -63,22 +61,17 @@ pub(super) fn spell_read_wordfile(spin: &mut SpellInfo, fname: &CStr) -> Result<
         }
         let read = &read[..l];
 
-        let converted;
-        let mut line: &[u8] = if spin.si_conv.vc_type != CONV_NONE {
-            let Some(text) = spin.si_conv.convert(read) else {
-                let (fname, rline) = (msg_cstr(fname), msg_bytes(read));
-                smsg!(
-                    0,
-                    "Conversion failure for word in {fname} line {}: {rline}",
-                    lnum
-                );
-                continue;
-            };
-            converted = text;
-            cstr::until_nul(&converted)
-        } else {
-            read
+        let Ok(decoded) = spin.decoded(read) else {
+            let (fname, rline) = (msg_path(fname), msg_bytes(read));
+            say_warning!(
+                spin.host,
+                "Conversion failure for word in {fname} line {}: {rline}",
+                lnum
+            );
+            continue;
         };
+        let decoded = decoded.into_owned();
+        let mut line = cstr::until_nul(&decoded);
 
         if let Some(header) = line.strip_prefix(b"/") {
             read_wordfile_header(spin, header, fname, lnum, did_word);
@@ -105,15 +98,23 @@ pub(super) fn spell_read_wordfile(spin: &mut SpellInfo, fname: &CStr) -> Result<
                         flags |= WordFlags::REGION;
                         let n = c_int::from(d - b'0');
                         if n == 0 || n > spin.si_region_count {
-                            let (fname, p) = (msg_cstr(fname), msg_bytes(&flag_text[i..]));
-                            smsg!(0, "Invalid region nr in {fname} line {}: {p}", lnum);
+                            let (fname, p) = (msg_path(fname), msg_bytes(&flag_text[i..]));
+                            say_warning!(
+                                spin.host,
+                                "Invalid region nr in {fname} line {}: {p}",
+                                lnum
+                            );
                             break;
                         }
                         regionmask |= 1 << (n - 1);
                     }
                     _ => {
-                        let (fname, p) = (msg_cstr(fname), msg_bytes(&flag_text[i..]));
-                        smsg!(0, "Unrecognized flags in {fname} line {}: {p}", lnum);
+                        let (fname, p) = (msg_path(fname), msg_bytes(&flag_text[i..]));
+                        say_warning!(
+                            spin.host,
+                            "Unrecognized flags in {fname} line {}: {p}",
+                            lnum
+                        );
                         break;
                     }
                 }
@@ -131,10 +132,9 @@ pub(super) fn spell_read_wordfile(spin: &mut SpellInfo, fname: &CStr) -> Result<
     }
 
     if spin.si_ascii != 0 && non_ascii > 0 {
-        spell_message_fmt(
-            &*spin,
-            format_args!("Ignored {non_ascii} words with non-ASCII characters"),
-        );
+        spin.host.note(&format!(
+            "Ignored {non_ascii} words with non-ASCII characters"
+        ));
     }
     Ok(retval?)
 }
@@ -143,9 +143,9 @@ pub(super) fn spell_read_wordfile(spin: &mut SpellInfo, fname: &CStr) -> Result<
 ///
 /// `line` is what follows the `/`.
 fn read_wordfile_header(
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     line: &[u8],
-    fname: &CStr,
+    fname: &Path,
     lnum: LineNr,
     did_word: bool,
 ) {
@@ -156,47 +156,46 @@ fn read_wordfile_header(
         text
     };
     if let Some(enc) = line.strip_prefix(b"encoding=") {
-        if spin.si_conv.vc_type != CONV_NONE {
+        if spin.decoder.is_some() {
             let whole = whole();
-            let (fname, arg2) = (msg_cstr(fname), msg_bytes(&whole));
-            smsg!(
-                0,
+            let (fname, arg2) = (msg_path(fname), msg_bytes(&whole));
+            say_warning!(
+                spin.host,
                 "Duplicate /encoding= line ignored in {fname} line {}: {arg2}",
                 lnum
             );
         } else if did_word {
             let whole = whole();
-            let (fname, arg2) = (msg_cstr(fname), msg_bytes(&whole));
-            smsg!(
-                0,
+            let (fname, arg2) = (msg_path(fname), msg_bytes(&whole));
+            say_warning!(
+                spin.host,
                 "/encoding= line after word ignored in {fname} line {}: {arg2}",
                 lnum
             );
         } else {
-            let canon = canonize(enc);
-            if spin.si_ascii == 0
-                && p_enc(|value| spin.si_conv.setup(Some(canon.as_cstr()), Some(value))).is_err()
-            {
-                let to = p_enc(|value| value.to_bytes().to_vec());
-                let (fname, line, arg2) = (msg_cstr(fname), msg_bytes(enc), msg_bytes(&to));
-                smsg!(
-                    0,
-                    "Conversion in {fname} not supported: from {line} to {arg2}"
+            if spin.si_ascii == 0 && spin.decode_from(enc).is_err() {
+                let (fname, from) = (msg_path(fname), msg_bytes(enc));
+                say_warning!(
+                    spin.host,
+                    "Conversion in {fname} not supported: from {from} to utf-8"
                 );
             }
-            spin.si_conv.vc_fail = true;
         }
     } else if let Some(regions) = line.strip_prefix(b"regions=") {
         if spin.si_region_count > 1 {
-            let (fname, line) = (msg_cstr(fname), msg_bytes(line));
-            smsg!(
-                0,
+            let (fname, line) = (msg_path(fname), msg_bytes(line));
+            say_warning!(
+                spin.host,
                 "Duplicate /regions= line ignored in {fname} line {}: {line}",
                 lnum
             );
         } else if regions.len() > MAXREGIONS as usize * 2 {
-            let (fname, line) = (msg_cstr(fname), msg_bytes(regions));
-            smsg!(0, "Too many regions in {fname} line {}: {line}", lnum);
+            let (fname, line) = (msg_path(fname), msg_bytes(regions));
+            say_warning!(
+                spin.host,
+                "Too many regions in {fname} line {}: {line}",
+                lnum
+            );
         } else {
             spin.si_region_count = len_as_int(regions.len()) / 2;
             spin.si_region_name[..regions.len()].copy_from_slice(regions);
@@ -205,7 +204,7 @@ fn read_wordfile_header(
         }
     } else {
         let whole = whole();
-        let (fname, arg2) = (msg_cstr(fname), msg_bytes(&whole));
-        smsg!(0, "/ line ignored in {fname} line {}: {arg2}", lnum);
+        let (fname, arg2) = (msg_path(fname), msg_bytes(&whole));
+        say_warning!(spin.host, "/ line ignored in {fname} line {}: {arg2}", lnum);
     }
 }

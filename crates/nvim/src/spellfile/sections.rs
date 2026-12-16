@@ -30,22 +30,19 @@ use crate::cstr;
 use crate::mbyte::Codepoint;
 use crate::narrow::len_as_int;
 use crate::strings::has_char;
-use core::cell::RefCell;
 use core::ffi::c_int;
 use std::collections::hash_map::Entry;
 
 use crate::mbyte::{c_cluster_len, char_at, char_len, encode_char, utf_char2len};
-use crate::message::emsg;
 use crate::spell::{CharTable, count_common_word};
 use crate::spell::{RepItem, SalFirst, SalItem, SpellLang};
-use i18n::gettext;
+use i18n::tr;
+use regexp::Regex;
 
 use super::spl::{SpellReadError, Spl, SplResult, trim_nul};
-use super::{
-    COMPOUND_MAX_LEN, E_DUPLICATE_CHAR_IN_MAP_ENTRY, MAXREGIONS, MAXWLEN, SAL_COLLAPSE,
-    SAL_F0LLOWUP, SAL_REM_ACCENTS, vim_regcomp,
-};
-use crate::regexp::{OwnedProg, RE_MAGIC, RE_STRICT, RE_STRING};
+use super::{COMPOUND_MAX_LEN, MAXREGIONS, MAXWLEN, SAL_COLLAPSE, SAL_F0LLOWUP, SAL_REM_ACCENTS};
+use crate::spell::host::Host;
+use crate::spell::pattern::compiled;
 
 /// `SN_REGION`: two letters per region, at most [`MAXREGIONS`] of them.
 pub(super) fn read_region_section(
@@ -66,11 +63,15 @@ pub(super) fn read_region_section(
 
 /// `SN_CHARFLAGS`: a flags byte per high character, then their folded
 /// forms. Either both parts are present or the section is malformed.
-pub(super) fn read_charflags_section(spl: &mut Spl, table: &mut CharTable) -> SplResult<()> {
+pub(super) fn read_charflags_section(
+    spl: &mut Spl,
+    table: &mut CharTable,
+    host: &dyn Host,
+) -> SplResult<()> {
     let flags = spl.read_cnt_string(1)?;
     let fol = spl.read_cnt_string(2)?;
     if !flags.is_empty() && !fol.is_empty() {
-        set_spell_charflags(table, &flags, &fol);
+        set_spell_charflags(table, &flags, &fol, host);
     }
     if flags.is_empty() != fol.is_empty() {
         return Err(SpellReadError::Format);
@@ -80,7 +81,11 @@ pub(super) fn read_charflags_section(spl: &mut Spl, table: &mut CharTable) -> Sp
 
 /// `SN_PREFCOND`: one condition per prefix id, compiled to a regexp
 /// anchored at the start of what precedes the prefix.
-pub(super) fn read_prefcond_section(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
+pub(super) fn read_prefcond_section(
+    spl: &mut Spl,
+    slang: &mut SpellLang,
+    host: &dyn Host,
+) -> SplResult<()> {
     // Both counts below take the end of the file as `-1` and let the range
     // test reject it: a truncated `SN_PREFCOND` is a *format* error, which
     // `test_spellfile.vim` pins.
@@ -89,14 +94,14 @@ pub(super) fn read_prefcond_section(spl: &mut Spl, slang: &mut SpellLang) -> Spl
         return Err(SpellReadError::Format);
     }
     let cnt = cnt.cast_unsigned() as usize;
-    let mut progs: Vec<RefCell<Option<OwnedProg>>> = (0..cnt).map(|_| RefCell::new(None)).collect();
-
-    for slot in &mut progs {
+    let mut progs = Vec::new();
+    for _ in 0..cnt {
         let n = spl.getc().map_or(-1, c_int::from);
         if n < 0 || n.cast_unsigned() as usize >= MAXWLEN {
             return Err(SpellReadError::Format);
         }
         if n == 0 {
+            progs.push(None);
             continue;
         }
         let n = n.cast_unsigned() as usize;
@@ -104,8 +109,7 @@ pub(super) fn read_prefcond_section(spl: &mut Spl, slang: &mut SpellLang) -> Spl
         let mut pat = Vec::with_capacity(n + 2);
         pat.push(b'^');
         pat.extend_from_slice(&spl.read_nonnul_bytes(n)?);
-        pat.push(0);
-        *slot.get_mut() = vim_regcomp(cstr::in_bytes(&pat), RE_MAGIC | RE_STRING);
+        progs.push(compiled(Regex::new(&pat), host));
     }
 
     slang.sl_prefixcnt = len_as_int(cnt);
@@ -320,7 +324,12 @@ fn byte_in_flags(flags: &[u8], c: u8) -> bool {
 ///
 /// The flag string is turned into a regexp as it is read: each flag becomes
 /// a branch, `/` separates the parts a compound may be built from.
-pub(super) fn read_compound(spl: &mut Spl, slang: &mut SpellLang, len: c_int) -> SplResult<()> {
+pub(super) fn read_compound(
+    spl: &mut Spl,
+    slang: &mut SpellLang,
+    len: c_int,
+    host: &dyn Host,
+) -> SplResult<()> {
     let mut todo = len;
     if todo < 2 {
         return Err(SpellReadError::Format);
@@ -433,19 +442,16 @@ pub(super) fn read_compound(spl: &mut Spl, slang: &mut SpellLang, len: c_int) ->
     }
 
     pat.extend_from_slice(b"\\)$");
-    pat.push(0);
 
     slang.sl_compallflags = all;
     slang.sl_compstartflags = start;
     slang.sl_comprules = rules;
 
-    let prog = vim_regcomp(cstr::in_bytes(&pat), RE_MAGIC + RE_STRING + RE_STRICT);
-    let failed = prog.is_none();
-    *slang.sl_compprog.get_mut() = prog;
-    if failed {
-        return Err(SpellReadError::Format);
+    slang.sl_compprog = compiled(Regex::builder().strict(true).build(&pat), host);
+    match slang.sl_compprog {
+        Some(_) => Ok(()),
+        None => Err(SpellReadError::Format),
     }
-    Ok(())
 }
 
 /// Turn a `SOFOFROM`/`SOFOTO` pair into the lookup the sound folder uses.
@@ -549,7 +555,7 @@ fn bytes2wide(bytes: &[u8]) -> Box<[c_int]> {
 ///
 /// Members below 256 go in a direct table; above that, a map answers which
 /// group a character is in.
-pub(super) fn set_map_str(slang: &mut SpellLang, map: &[u8]) {
+pub(super) fn set_map_str(slang: &mut SpellLang, map: &[u8], host: &dyn Host) {
     if map.is_empty() {
         slang.sl_has_map = false;
         return;
@@ -579,7 +585,7 @@ pub(super) fn set_map_str(slang: &mut SpellLang, map: &[u8]) {
 
         match slang.sl_map_hash.entry(c.get()) {
             Entry::Occupied(_) => {
-                emsg(gettext(E_DUPLICATE_CHAR_IN_MAP_ENTRY));
+                host.error(&tr!("E783: Duplicate char in MAP entry"));
             }
             Entry::Vacant(slot) => {
                 slot.insert(headc.get());
@@ -590,7 +596,7 @@ pub(super) fn set_map_str(slang: &mut SpellLang, map: &[u8]) {
 
 /// Build the word-character table from a `CHARFLAGS` section and install
 /// it, if it agrees with what is already there.
-fn set_spell_charflags(table: &mut CharTable, flags: &[u8], fol: &[u8]) {
+fn set_spell_charflags(table: &mut CharTable, flags: &[u8], fol: &[u8], host: &dyn Host) {
     let mut new_st = CharTable::ascii();
 
     // `fol` is read as the C string upstream terminated: up to a NUL.
@@ -614,6 +620,6 @@ fn set_spell_charflags(table: &mut CharTable, flags: &[u8], fol: &[u8]) {
         }
     }
     if table.adopt(new_st).is_err() {
-        emsg(gettext(c"E763: Word characters differ between spell files"));
+        host.error(&tr!("E763: Word characters differ between spell files"));
     }
 }

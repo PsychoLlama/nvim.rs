@@ -84,17 +84,15 @@ mod split;
 mod transpose;
 
 use crate::cstr::until_nul;
-use crate::input::state::GOT_INT;
 use crate::mbyte::head_off;
 use crate::narrow::as_index;
-use crate::os::input::os_breakcheck;
-use crate::os::libc::int64_t;
-use crate::profile::{profile_passed_limit, profile_setlimit};
+use crate::spell::host::Host;
+use crate::spell::host::Pace;
 use crate::spell::{Dictionaries, Tree, WordFlags};
 use crate::spell::{LangP, SpellIdx, SpellLang};
 use crate::spellsuggest::{MAXWLEN, SugInfo};
-use crate::types::ProfTime;
 use core::ffi::c_int;
+use std::time::{Duration, Instant};
 
 /// One level per byte of the bad word is all the walk can ever need.
 const STACK_SIZE: usize = MAXWLEN;
@@ -269,6 +267,7 @@ const _: () = assert!(size_of::<Frame>() == 32);
 pub(crate) struct Walk<'a> {
     /// The suggestion state being filled, and the language being searched.
     pub su: &'a mut SugInfo,
+    pub host: &'a dyn Host,
     pub dicts: &'a Dictionaries,
     pub langp: LangP,
     pub slang: &'a SpellLang,
@@ -283,8 +282,8 @@ pub(crate) struct Walk<'a> {
     pub word_tree: Tree<'a>,
     /// The tree of postponed prefixes, empty when the language has none.
     pub prefix_tree: Tree<'a>,
-    /// When to give up. The walk can otherwise run for an unbounded time.
-    pub time_limit: ProfTime,
+    /// When to give up, if ever.
+    pub deadline: Option<Instant>,
 
     /// The tree currently being walked: the prefix tree while inside a
     /// postponed prefix, `word_tree` otherwise.
@@ -318,9 +317,8 @@ pub(crate) struct Walk<'a> {
     /// Counts down to the next check for CTRL-C, which is too slow to do
     /// every round.
     breakcheckcount: c_int,
-    /// `GOT_INT` as of the last check for CTRL-C: nothing else in a step
-    /// sets it, so reading the global once per check rather than once per
-    /// step answers the same.
+    /// What the host said at the last check for CTRL-C: nothing else in a
+    /// step sets it.
     interrupted: bool,
 }
 
@@ -343,10 +341,11 @@ pub(super) fn suggest_trie_walk(
     su: &mut SugInfo,
     langp: LangP,
     dicts: &Dictionaries,
+    host: &dyn Host,
     fword: &mut [u8],
     soundfold: bool,
 ) {
-    if let Some(mut walk) = Walk::new(su, langp, dicts, fword, soundfold) {
+    if let Some(mut walk) = Walk::new(su, langp, dicts, host, fword, soundfold) {
         walk.run();
     }
 }
@@ -357,6 +356,7 @@ impl<'a> Walk<'a> {
         su: &'a mut SugInfo,
         langp: LangP,
         dicts: &'a Dictionaries,
+        host: &'a dyn Host,
         fword: &'a mut [u8],
         soundfold: bool,
     ) -> Option<Walk<'a>> {
@@ -371,8 +371,13 @@ impl<'a> Walk<'a> {
             &slang.sl_fold_tree
         };
         let (word_tree, prefix_tree) = (words.view(), slang.sl_prefix_tree.view());
+        let deadline = u64::try_from(su.su_timeout)
+            .ok()
+            .filter(|&timeout| timeout > 0)
+            .map(|timeout| Instant::now() + Duration::from_millis(timeout));
         let mut walk = Walk {
             su,
+            host,
             dicts,
             langp,
             slang,
@@ -380,7 +385,7 @@ impl<'a> Walk<'a> {
             soundfold,
             word_tree,
             prefix_tree,
-            time_limit: 0,
+            deadline,
             tree: word_tree,
             fword,
             repextra: 0,
@@ -406,10 +411,6 @@ impl<'a> Walk<'a> {
             walk.stack[0].state = State::NoPrefix; // without a prefix first
         }
 
-        let timeout = walk.su.su_timeout;
-        if timeout > 0 {
-            walk.time_limit = profile_setlimit(int64_t::from(timeout));
-        }
         Some(walk)
     }
 
@@ -417,7 +418,7 @@ impl<'a> Walk<'a> {
     /// gives up, or the user interrupts.
     #[inline(always)]
     fn run(&mut self) {
-        self.interrupted = GOT_INT.get();
+        self.interrupted = self.host.interrupted();
         while !self.finished && !self.su.su_gave_up && !self.interrupted {
             self.step();
         }
@@ -463,10 +464,13 @@ impl<'a> Walk<'a> {
         // Checking for CTRL-C takes time, so only do it now and then.
         self.breakcheckcount -= 1;
         if self.breakcheckcount == 0 {
-            os_breakcheck();
-            self.interrupted = GOT_INT.get();
+            self.host.poll(Pace::Now);
+            self.interrupted = self.host.interrupted();
             self.breakcheckcount = 1000;
-            if self.su.su_timeout > 0 && profile_passed_limit(self.time_limit) {
+            if self
+                .deadline
+                .is_some_and(|deadline| Instant::now() > deadline)
+            {
                 self.su.su_gave_up = true;
             }
         }

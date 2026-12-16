@@ -38,29 +38,21 @@ use super::low_byte;
 use super::low16;
 use crate::mbyte::Codepoint;
 use crate::narrow::len_as_int;
-use crate::semsg;
 use crate::spell::WordFlags;
-use core::ffi::{CStr, c_int};
-use std::ffi::OsStr;
+use core::ffi::c_int;
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use crate::mbyte::encode_char;
-use crate::message::E_WRITE;
-use crate::message::emsg;
-use crate::message_fmt::msg_cstr;
 use crate::os::libc::time_t;
-use crate::types::Failed;
-use i18n::gettext;
 
 use super::wordtree::{NodeId, WordNode};
 use super::{
-    BY_FLAGS, BY_FLAGS2, BY_INDEX, BY_NOFLAGS, PFX_FLAGS, SAL_COLLAPSE, SAL_F0LLOWUP,
+    BY_FLAGS, BY_FLAGS2, BY_INDEX, BY_NOFLAGS, BuildError, PFX_FLAGS, SAL_COLLAPSE, SAL_F0LLOWUP,
     SAL_REM_ACCENTS, SN_CHARFLAGS, SN_COMPOUND, SN_END, SN_INFO, SN_MAP, SN_MIDWORD, SN_NOBREAK,
     SN_NOCOMPOUNDSUGS, SN_NOSPLITSUGS, SN_PREFCOND, SN_REGION, SN_REP, SN_REPSAL, SN_SAL, SN_SOFO,
-    SN_SUGFILE, SN_SYLLABLE, SN_WORDS, SNF_REQUIRED, SpellInfo, VIMSPELLMAGIC, VIMSPELLVERSION,
+    SN_SUGFILE, SN_SYLLABLE, SN_WORDS, SNF_REQUIRED, SpellBuilder, VIMSPELLMAGIC, VIMSPELLVERSION,
 };
 
 /// A `.spl` or `.sug` file being written.
@@ -127,15 +119,11 @@ impl SplWriter {
 }
 
 /// Write the whole `.spl` file.
-pub(super) fn write_vim_spell(spin: &mut SpellInfo, fname: &CStr) -> Result<(), Failed> {
-    let path = Path::new(OsStr::from_bytes(fname.to_bytes()));
-    let Ok(file) = File::create(path) else {
-        let fname = msg_cstr(fname);
-        semsg!("E484: Can't open file {fname}");
-        return Err(Failed);
+pub(super) fn write_vim_spell(spin: &mut SpellBuilder<'_>, fname: &Path) -> Result<(), BuildError> {
+    let Ok(file) = File::create(fname) else {
+        return Err(BuildError::CannotOpen(fname.to_owned()));
     };
     let mut w = SplWriter::new(file);
-    let mut retval = Ok(());
 
     w.bytes(VIMSPELLMAGIC.to_bytes());
     // A failed magic write means the file is unusable; the C skipped
@@ -165,20 +153,19 @@ pub(super) fn write_vim_spell(spin: &mut SpellInfo, fname: &CStr) -> Result<(), 
         w.byte(0);
     }
 
-    if !w.finish() {
-        retval = Err(Failed);
-    }
+    let landed = w.finish();
     for _ in 0..w.abandoned {
-        emsg(gettext(E_WRITE));
+        spin.host.error(&BuildError::Write.to_string());
     }
-    if retval.is_err() {
-        emsg(gettext(E_WRITE));
+    if landed {
+        Ok(())
+    } else {
+        Err(BuildError::Write)
     }
-    retval
 }
 
 /// `SN_INFO`: the free-form text `:spellinfo` shows.
-fn put_info(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_info(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     let Some(text) = &spin.si_info else {
         return;
     };
@@ -188,7 +175,7 @@ fn put_info(w: &mut SplWriter, spin: &SpellInfo) {
 
 /// `SN_REGION`: the two-letter region names. Returns the mask of all
 /// regions, which the tree writer uses to spot words that are in every one.
-fn put_region(w: &mut SplWriter, spin: &SpellInfo) -> c_int {
+fn put_region(w: &mut SplWriter, spin: &SpellBuilder<'_>) -> c_int {
     if spin.si_region_count <= 1 {
         return 0;
     }
@@ -204,7 +191,7 @@ fn put_region(w: &mut SplWriter, spin: &SpellInfo) -> c_int {
 ///
 /// Only meaningful for a non-ASCII base dictionary; an `.add` file inherits
 /// the table from the file it extends.
-fn put_charflags(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_charflags(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     if spin.si_ascii != 0 || spin.si_add != 0 {
         return;
     }
@@ -240,7 +227,7 @@ fn put_charflags(w: &mut SplWriter, spin: &SpellInfo) {
 
 /// `SN_MIDWORD`: characters that may appear inside a word without ending
 /// it, such as an apostrophe.
-fn put_midword(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_midword(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     let Some(text) = &spin.si_midword else {
         return;
     };
@@ -251,7 +238,7 @@ fn put_midword(w: &mut SplWriter, spin: &SpellInfo) {
 /// `SN_PREFCOND`: the regexps a prefix's condition compiles from, one per
 /// prefix id. Measured with a null file first, since the length has to
 /// precede the payload.
-fn put_prefcond(w: &mut SplWriter, spin: &mut SpellInfo) {
+fn put_prefcond(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
     if spin.si_prefcond.is_empty() {
         return;
     }
@@ -266,7 +253,7 @@ fn put_prefcond(w: &mut SplWriter, spin: &mut SpellInfo) {
 /// byte; `SAL` must keep the order the affix file gave, because sound
 /// folding applies its rules in sequence. `SAL` is skipped entirely when
 /// the language uses a `SOFOFROM`/`SOFOTO` pair instead.
-fn put_rep_and_sal(w: &mut SplWriter, spin: &mut SpellInfo) {
+fn put_rep_and_sal(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
     let sofo = spin.si_sofofr.is_some() && spin.si_sofoto.is_some();
     for round in 1..=3 {
         let (table, sect_id) = match round {
@@ -330,7 +317,7 @@ fn put_rep_and_sal(w: &mut SplWriter, spin: &mut SpellInfo) {
 }
 
 /// `SN_SOFO`: the simple character-mapping alternative to `SAL`.
-fn put_sofo(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_sofo(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     let (Some(from), Some(to)) = (&spin.si_sofofr, &spin.si_sofoto) else {
         return;
     };
@@ -344,7 +331,7 @@ fn put_sofo(w: &mut SplWriter, spin: &SpellInfo) {
 
 /// `SN_WORDS`: the `COMMON` word list, which makes suggestions of everyday
 /// words score better. Counted on the first pass, written on the second.
-fn put_words(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_words(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     if spin.si_commonwords.len() == 0 {
         return;
     }
@@ -363,7 +350,7 @@ fn put_words(w: &mut SplWriter, spin: &SpellInfo) {
 
 /// `SN_MAP`: groups of characters that count as near-equivalent when
 /// scoring a suggestion.
-fn put_map(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_map(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     if spin.si_map.is_empty() {
         return;
     }
@@ -373,7 +360,7 @@ fn put_map(w: &mut SplWriter, spin: &SpellInfo) {
 
 /// `SN_SUGFILE`: a timestamp stamped into both this file and the `.sug`
 /// beside it, so a stale `.sug` can be spotted and ignored.
-fn put_sugfile(w: &mut SplWriter, spin: &mut SpellInfo) {
+fn put_sugfile(w: &mut SplWriter, spin: &mut SpellBuilder<'_>) {
     let wanted = !spin.si_sal.is_empty() || (spin.si_sofofr.is_some() && spin.si_sofoto.is_some());
     if spin.si_nosugfile != 0 || !wanted {
         return;
@@ -389,7 +376,7 @@ fn put_sugfile(w: &mut SplWriter, spin: &mut SpellInfo) {
 }
 
 /// The sections that are pure on/off flags, carrying no payload.
-fn put_flag_sections(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_flag_sections(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     for (set, id) in [
         (spin.si_nosplitsugs != 0, SN_NOSPLITSUGS),
         (spin.si_nocompoundsugs != 0, SN_NOCOMPOUNDSUGS),
@@ -402,7 +389,7 @@ fn put_flag_sections(w: &mut SplWriter, spin: &SpellInfo) {
 
 /// `SN_COMPOUND`: the compounding limits, the `CHECKCOMPOUNDPATTERN` pairs
 /// and the flags that say which words may join.
-fn put_compound(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_compound(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     let Some(compflags) = &spin.si_compflags else {
         return;
     };
@@ -431,7 +418,7 @@ fn put_compound(w: &mut SplWriter, spin: &SpellInfo) {
 
 /// `SN_SYLLABLE`: the character groups that count as one syllable, for
 /// `COMPOUNDSYLMAX`. Emitted after `SN_NOBREAK`, which shares this test.
-fn put_syllable(w: &mut SplWriter, spin: &SpellInfo) {
+fn put_syllable(w: &mut SplWriter, spin: &SpellBuilder<'_>) {
     if spin.si_nobreak != 0 {
         w.section(SN_NOBREAK.cast_signed(), 0, 0);
     }
@@ -447,7 +434,7 @@ fn put_syllable(w: &mut SplWriter, spin: &SpellInfo) {
 /// The count is what [`put_node`] returns from a counting pass, and it
 /// also feeds the "estimated runtime memory use" figure `:mkspell` prints:
 /// one byte plus one `int` per node is what the reader will allocate.
-fn put_trees(w: &mut SplWriter, spin: &mut SpellInfo, regionmask: c_int) {
+fn put_trees(w: &mut SplWriter, spin: &mut SpellBuilder<'_>, regionmask: c_int) {
     spin.si_memtot = 0;
     for (round, root) in [spin.si_foldroot, spin.si_keeproot, spin.si_prefroot]
         .into_iter()
@@ -470,7 +457,7 @@ fn put_trees(w: &mut SplWriter, spin: &mut SpellInfo, regionmask: c_int) {
 
 /// Forget the indices and back-pointers a previous [`put_node`] pass left,
 /// so the counting and writing passes agree.
-pub(super) fn clear_node(spin: &mut SpellInfo, node: Option<NodeId>) {
+pub(super) fn clear_node(spin: &mut SpellBuilder<'_>, node: Option<NodeId>) {
     let mut next = node;
     while let Some(np) = next {
         let n = spin.node_mut(np);
@@ -497,7 +484,7 @@ pub(super) fn clear_node(spin: &mut SpellInfo, node: Option<NodeId>) {
 /// chain [`clear_node`] has just been run over.
 pub(super) fn put_node(
     mut w: Option<&mut SplWriter>,
-    spin: &mut SpellInfo,
+    spin: &mut SpellBuilder<'_>,
     node: Option<NodeId>,
     idx: c_int,
     regionmask: c_int,

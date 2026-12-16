@@ -37,7 +37,7 @@
 use core::ffi::c_int;
 use std::fs::File;
 use std::io::{BufReader, ErrorKind, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::memory::claimed::read_claimed;
 use crate::os::libc::time_t;
@@ -65,7 +65,8 @@ pub(super) type SplResult<T> = Result<T, SpellReadError>;
 /// the byte after the syllable maximum to tell the old section layout from
 /// the new one and put it back when it turns out to be a flag.
 #[derive(Debug)]
-pub(super) struct Spl {
+pub(crate) struct Spl {
+    path: PathBuf,
     file: BufReader<File>,
     /// A byte handed back by [`Spl::unget`], read before the file again.
     pending: Option<u8>,
@@ -76,12 +77,18 @@ pub(super) struct Spl {
 
 impl Spl {
     /// Open `path` for reading.
-    pub(super) fn open(path: &Path) -> std::io::Result<Self> {
+    pub(crate) fn open(path: &Path) -> std::io::Result<Self> {
         Ok(Self {
             file: BufReader::new(File::open(path)?),
+            path: path.to_owned(),
             pending: None,
             why: None,
         })
+    }
+
+    /// The file's name.
+    pub(super) fn path(&self) -> &Path {
+        &self.path
     }
 
     /// What the last failed read said, for `E5042`.

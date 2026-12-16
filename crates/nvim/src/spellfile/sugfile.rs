@@ -31,98 +31,58 @@
 
 #![forbid(unsafe_code)]
 
-use super::low_byte;
-use crate::narrow::len_as_int;
-use crate::path::{EQUAL_FILES, path_full_compare};
-use crate::semsg;
-use crate::smsg;
-use crate::spell::WordNumbers;
-use core::ffi::{CStr, c_int, c_uint};
-use std::ffi::OsStr;
+use core::ffi::{c_int, c_uint};
 use std::fs::File;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use crate::input::state::GOT_INT;
-use crate::memory::XString;
-use crate::message::{E_WRITE, emsg};
-use crate::message_fmt::msg_cstr;
-use crate::os::input::fast_breakcheck;
-use crate::spell::{DICTIONARIES, languages, put_lang, spell_soundfold, take_lang, with_lang};
-use crate::spell::{SpellIdx, SpellLang};
-use crate::types::Failed;
-use i18n::gettext;
+use super::low_byte;
+use crate::narrow::len_as_int;
+use crate::spell::host::{Pace, say_warning};
+use crate::spell::{CharTable, SpellIdx, SpellLang, WordNumbers, spell_soundfold};
 
 use super::wordtree::{NodeId, tree_add_word, wordtree_alloc, wordtree_compress};
 use super::write::{SplWriter, clear_node, put_node};
-use super::{
-    MAXWLEN, SpellInfo, VIMSUGMAGIC, VIMSUGVERSION, spell_load_file, spell_message,
-    spell_message_fmt,
-};
+use super::{BuildError, MAXWLEN, SpellBuilder, VIMSUGMAGIC, VIMSUGVERSION, msg_path};
 
-/// Read the just-written `.spl` back and turn it into a `.sug`.
-///
-/// The `.spl` is re-read rather than reusing what is still in memory: the
-/// word numbers have to match the order the *reader* will see, and the
-/// tree in memory has been compressed since.
-pub(super) fn spell_make_sugfile(spin: &mut SpellInfo, wfname: &CStr) {
-    // Prefer an already-loaded copy of this file, taken out of its slot
-    // while the walk below rewrites its word counts.
-    let loaded = languages().into_iter().find(|&id| {
-        with_lang(id, |slang| {
-            path_full_compare(wfname, slang.sl_fname.as_cstr(), false, true) as c_uint
-                == EQUAL_FILES as c_uint
-        }) == Some(true)
-    });
-    let (mut slang, slot) = match loaded.and_then(|id| take_lang(id).map(|slang| (slang, id))) {
-        Some((slang, id)) => (slang, Some(id)),
-        None => {
-            spell_message(spin, c"Reading back spell file...");
-            let Some(slang) = spell_load_file(wfname, None, false) else {
-                return;
-            };
-            (slang, None)
+impl SpellBuilder<'_> {
+    /// Write the `.sug` file beside `spl`, the `.spl` just written. `slang`
+    /// is that file read back, and `table` the character table after that;
+    /// its word counts are worked out on the way.
+    pub(crate) fn write_sug(
+        &mut self,
+        slang: &mut SpellLang,
+        table: CharTable,
+        spl: &Path,
+    ) -> Result<(), BuildError> {
+        self.table = table;
+        // Start a fresh tree. Upstream kept the released ones' dangling
+        // roots, and a compression run the `.sug` walk set off then
+        // compressed the freed keep-case tree; here only the new tree is
+        // left to compress.
+        self.clear_trees();
+        self.si_keeproot = None;
+        self.si_prefroot = None;
+        self.si_compress_cnt = 0;
+        self.si_foldwcount = 0;
+
+        self.host.note("Performing soundfolding...");
+        if slang.sl_fold_tree.is_empty() {
+            return Ok(());
         }
-    };
-
-    // Reading a `.spl` may have changed the table.
-    spin.table = DICTIONARIES.with(|dicts| dicts.table.clone());
-
-    // Start a fresh tree: the ones the `.spl` was built from have already
-    // been released. Upstream kept their dangling roots, and a compression
-    // run the `.sug` walk set off then compressed the freed keep-case tree;
-    // here only the new tree is left to compress.
-    spin.clear_trees();
-    spin.si_keeproot = None;
-    spin.si_prefroot = None;
-    spin.si_compress_cnt = 0;
-    spin.si_foldwcount = 0;
-
-    spell_message(spin, c"Performing soundfolding...");
-    if sug_filltree(spin, &mut slang).is_ok() {
-        sug_maketable(spin);
+        sug_filltree(self, slang);
+        sug_maketable(self);
         // Counted as the file counts them, with the empty list at the end.
-        let done = spin.word_numbers().len() + 1;
-        smsg!(0, "Number of words after soundfolding: {}", done);
-        spell_message(spin, super::wordtree::MSG_COMPRESSING);
-        let foldroot = spin.si_foldroot;
-        wordtree_compress(spin, foldroot, c"case-folded");
+        let done = self.word_numbers().len() + 1;
+        say_warning!(self.host, "Number of words after soundfolding: {}", done);
+        self.host.note(super::wordtree::COMPRESSING);
+        let foldroot = self.si_foldroot;
+        wordtree_compress(self, foldroot, "case-folded");
 
-        // Same path as the `.spl`, with the extension's last two
-        // letters swapped: "spl" becomes "sug".
-        let mut bytes = wfname.to_bytes().to_vec();
-        let len = bytes.len();
-        bytes[len - 2] = b'u';
-        bytes[len - 1] = b'g';
-        let fname = XString::from_bytes(&bytes);
-        sug_write(spin, fname.as_cstr());
+        let written = sug_write(self, &spl.with_extension("sug"));
+        self.clear_trees();
+        self.si_word_numbers = None;
+        written
     }
-
-    if let Some(id) = slot {
-        put_lang(id, slang);
-    }
-    spin.clear_trees();
-    spin.si_word_numbers = None;
 }
 
 /// Walk the loaded `.spl`'s case-folded tree and add every word's
@@ -132,7 +92,7 @@ pub(super) fn spell_make_sugfile(spin: &mut SpellInfo, wfname: &CStr) {
 /// end is overwritten with the number of words in that sub-tree, which is
 /// what the suggestion search will later use to turn a position in the tree
 /// into a word number.
-fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Failed> {
+fn sug_filltree(spin: &mut SpellBuilder<'_>, slang: &mut SpellLang) {
     // The walk is bounded by the byte counts the tree itself carries, and
     // depth by MAXWLEN, which is the longest word the tree can hold.
     let mut arridx = [0usize; MAXWLEN];
@@ -146,14 +106,10 @@ fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Faile
     spin.si_foldroot = Some(foldroot);
     spin.si_sugtree = 1;
 
-    if slang.sl_fold_tree.is_empty() {
-        return Err(Failed);
-    }
-
     curi[0] = 1;
     let mut depth: usize = 0;
     loop {
-        if GOT_INT.get() {
+        if spin.host.interrupted() {
             break;
         }
         if curi[depth] > slang.sl_fold_tree.node_len(arridx[depth]) {
@@ -167,7 +123,7 @@ fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Faile
                 wordcount[depth - 1] += total;
                 depth -= 1;
             }
-            fast_breakcheck();
+            spin.host.poll(Pace::Node);
             if at_root {
                 break;
             }
@@ -210,12 +166,11 @@ fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Faile
         }
     }
 
-    smsg!(0, "Total number of words: {}", words_done);
-    Ok(())
+    say_warning!(spin.host, "Total number of words: {}", words_done);
 }
 
 /// Collect each word end's word numbers into a list.
-fn sug_maketable(spin: &mut SpellInfo) {
+fn sug_maketable(spin: &mut SpellBuilder<'_>) {
     spin.si_word_numbers = Some(WordNumbers::default());
 
     let mut line: Vec<u8> = Vec::with_capacity(100);
@@ -230,7 +185,7 @@ fn sug_maketable(spin: &mut SpellInfo) {
 /// that gets written only needs one, since the numbers now live in the
 /// lists rather than in the nodes. `line` is scratch the caller lends for
 /// each list built.
-fn sug_filltable(spin: &mut SpellInfo, node: Option<NodeId>, line: &mut Vec<u8>) {
+fn sug_filltable(spin: &mut SpellBuilder<'_>, node: Option<NodeId>, line: &mut Vec<u8>) {
     let mut next = node;
     while let Some(p) = next {
         if spin.node(p).wn_byte != 0 {
@@ -308,21 +263,18 @@ fn offset2bytes(nr: c_int, buf: &mut [u8; 4]) -> usize {
 
 /// Write the `.sug` file: the sound-fold trie, then one line of word
 /// numbers per word end.
-fn sug_write(spin: &mut SpellInfo, fname: &CStr) {
-    let path = Path::new(OsStr::from_bytes(fname.to_bytes()));
-    let Ok(file) = File::create(path) else {
-        let fname = msg_cstr(fname);
-        semsg!("E484: Can't open file {fname}");
-        return;
+fn sug_write(spin: &mut SpellBuilder<'_>, fname: &Path) -> Result<(), BuildError> {
+    let Ok(file) = File::create(fname) else {
+        return Err(BuildError::CannotOpen(fname.to_owned()));
     };
-    let name = fname.to_string_lossy();
-    spell_message_fmt(spin, format_args!("Writing suggestion file {name}..."));
+    let name = msg_path(fname);
+    spin.host
+        .note(&format!("Writing suggestion file {name}..."));
 
     let mut w = SplWriter::new(file);
     w.bytes(VIMSUGMAGIC.to_bytes());
     if !w.landed() {
-        emsg(gettext(E_WRITE));
-        return;
+        return Err(BuildError::Write);
     }
     w.byte(VIMSUGVERSION);
     // The same timestamp the `.spl` carries, so a stale pair is
@@ -350,19 +302,17 @@ fn sug_write(spin: &mut SpellInfo, fname: &CStr) {
         w.byte(0);
         let len = list.len() + 1;
         if !w.landed() {
-            emsg(gettext(E_WRITE));
-            return;
+            return Err(BuildError::Write);
         }
         spin.si_memtot += len_as_int(len);
     }
 
     w.byte(0);
     if !w.finish() {
-        emsg(gettext(E_WRITE));
+        return Err(BuildError::Write);
     }
     let used = spin.si_memtot;
-    spell_message_fmt(
-        spin,
-        format_args!("Estimated runtime memory use: {used} bytes"),
-    );
+    spin.host
+        .note(&format!("Estimated runtime memory use: {used} bytes"));
+    Ok(())
 }

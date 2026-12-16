@@ -33,8 +33,12 @@ use crate::env::{home_to_tilde, xdg_home};
 use crate::mbyte::Codepoint;
 use crate::semsg;
 use crate::smsg;
+use crate::spell::MAXWLEN;
+use crate::spell::SPELL_ADD_GOOD;
 use crate::spell::{SPELL_ADD_BAD, SpellAddType};
 use crate::strings::{has_bytes, has_char};
+use crate::types::CmdIdx;
+use crate::types::ExArg;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 use std::ffi::OsStr;
@@ -53,13 +57,15 @@ use crate::option::{set_option_value_give_err, split_option_part};
 use crate::options::OPT_SPELLFILE;
 use crate::os::fs::{mkdir_recurse, os_mkdir};
 use crate::path::MAXPATHL;
-use crate::path::{dir_of_file_exists, path_tail, tail_with_sep_index, vim_ispathsep};
+use crate::path::{dir_of_file_exists, tail_with_sep_index, vim_ispathsep};
 use crate::spell::{INT_WORDLIST, spell_enc, with_lang};
 use crate::undo::buf_is_changed;
 use i18n::gettext;
 
+use super::mkspell;
 use super::wordtree::valid_spell_word;
-use super::{E_ILLEGAL_CHARACTER_IN_WORD, MAXWLEN, SPELL_ADD_RARE, mkspell};
+
+const SPELL_ADD_RARE: SpellAddType = 2;
 use crate::optionstr::OptString;
 
 /// Add `word` to a spell file, or take it back out again.
@@ -70,7 +76,7 @@ use crate::optionstr::OptString;
 /// n-th entry of `'spellfile'`.
 pub fn spell_add_word(word: &[u8], what: SpellAddType, idx: c_int, undo: bool) {
     if !valid_spell_word(word) {
-        emsg(gettext(E_ILLEGAL_CHARACTER_IN_WORD));
+        emsg(gettext(c"E1280: Illegal character in word"));
         return;
     }
 
@@ -296,7 +302,8 @@ fn init_spellfile() {
     // the ASCII build of the language rather than the current encoding.
     let first = Win::current().syntax().read().b_spell.langs[0].slang;
     let ascii = with_lang(first, |slang| {
-        has_bytes(path_tail(slang.sl_fname.as_cstr()), b".ascii.")
+        let file = slang.sl_fname.file_name().unwrap_or_default();
+        has_bytes(&cstr::owned(file.as_bytes()), b".ascii.")
     });
     let encoding = spell_enc();
     let enc_suffix: &[u8] = if ascii == Some(true) {
@@ -314,4 +321,25 @@ fn init_spellfile() {
         OptVal::from_cstr(&cstr::owned(&buf)),
         OptionSetFlags::LOCAL,
     );
+}
+
+/// `:spellgood`, `:spellwrong`, `:spellrare` and their `:spell*undo` forms.
+pub fn ex_spell(excmd: &mut ExArg) {
+    let (cmdidx, forceit, number) = (excmd.cmdidx, excmd.forceit, excmd.number2);
+    // A copy of the word: adding it writes files and may run autocommands.
+    let word = excmd.line.arg().to_vec();
+
+    let kind = if cmdidx == CmdIdx::spellwrong {
+        SPELL_ADD_BAD
+    } else if cmdidx == CmdIdx::spellrare {
+        SPELL_ADD_RARE
+    } else {
+        SPELL_ADD_GOOD
+    };
+    // `:N spellgood` files the word in the Nth 'spellfile'; `!` means the
+    // internal word list instead.
+    let which = if forceit { 0 } else { number };
+
+    let undo = cmdidx == CmdIdx::spellundo;
+    spell_add_word(&word, kind as SpellAddType, which, undo);
 }
