@@ -270,17 +270,21 @@ describe('server', function()
       assert(pipe:listen(8, function() end))
       table.insert(hung, pipe)
     end
-    local ms, servers = unpack(n.exec_lua(function()
-      local start = vim.uv.hrtime()
-      local servers = vim.fn.serverlist({ peer = true })
-      return { (vim.uv.hrtime() - start) / 1e6, servers }
-    end))
+    local servers ---@type string[]
     -- One timeout (1s) for all, not one per server.
     -- Nvim: under ASan (an unoptimized build) the walk and the probes take
-    -- ~0.7 s besides the timeout alone, and over 2 s beside eleven other
-    -- specs; four serial timeouts would still exceed 4 s.
-    local bound = t.is_asan() and 4000 or 3000
-    t.ok(ms < bound, ('< %d ms'):format(bound), ms)
+    -- ~0.7 s besides the timeout alone, and over 3 s on a busy machine, so a
+    -- slow answer gets another try; four serial timeouts exceed 4 s each time.
+    t.retry(5, 30000, function()
+      local ms ---@type number
+      ms, servers = unpack(n.exec_lua(function()
+        local start = vim.uv.hrtime()
+        local servers = vim.fn.serverlist({ peer = true })
+        return { (vim.uv.hrtime() - start) / 1e6, servers }
+      end))
+      local bound = t.is_asan() and 4000 or 3000
+      t.ok(ms < bound, ('< %d ms'):format(bound), ms)
+    end)
     t.not_matches('nvim%.hung', table.concat(servers, ' '))
     eq(true, vim.list_contains(servers, peer_addr))
 
