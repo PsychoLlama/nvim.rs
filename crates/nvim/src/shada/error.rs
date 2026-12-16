@@ -1,25 +1,23 @@
-//! What reading and writing a ShaDa file refuse.
+//! What opening and replacing a ShaDa file refuse.
 //!
-//! The file layer, the entry reader and the entry parsers answer a
-//! [`ShadaError`]; the read loop, the merge loop and the two entry points
-//! (`shada_read_file`, `shada_write_file`) report it, once, where they decide
-//! what happens next — skip the entry, stop reading, or carry on writing.
+//! The file layer answers a [`ShadaError`], and the entry reader a
+//! [`ReadStatus`] whose text is the format's own; the read loop, the merge
+//! loop and the two entry points (`shada_read_file`, `shada_write_file`)
+//! report them, once, where they decide what happens next — skip the entry,
+//! stop reading, or carry on writing.
 //! The texts are upstream's, byte for byte.
 
 #![forbid(unsafe_code)]
 
 use core::ffi::{CStr, c_int};
-use std::ffi::CString;
 
-use ::shada::{EntryFault, Keyed};
-
+use super::ReadStatus;
 use crate::memory::ThinCString;
-use crate::message_fmt::{emsg_text, msg_cstr, msg_cstr_opt};
+use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::os::fs::os_strerror;
-use i18n::gettext;
 use i18n::tr;
 
-/// Why a ShaDa file, or one entry in it, could not be read or written.
+/// Why a ShaDa file could not be read or written.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ShadaError {
     /// ShaDa is off (`-i NONE`, `--clean`): nothing to read or write, and
@@ -125,113 +123,6 @@ pub(crate) enum ShadaError {
         )
     )]
     Rename(Box<[ThinCString; 2]>),
-    /// A read failed, with libuv's code.
-    #[error(
-        "{}",
-        tr!("E886: System error while reading ShaDa file: {}", msg_cstr(os_strerror(*.0)))
-    )]
-    Read(c_int),
-    /// The file ended inside an entry that said it was this long.
-    #[error(
-        "{}",
-        tr!(
-            "E576: Error while reading ShaDa file: last entry specified that it occupies {} bytes, but file ended earlier",
-            .0
-        )
-    )]
-    ReadShort(u64),
-    /// Skipping an entry failed, with libuv's code.
-    #[error(
-        "{}",
-        tr!("E886: System error while skipping in ShaDa file: {}", msg_cstr(os_strerror(*.0)))
-    )]
-    Skip(c_int),
-    /// Skipping an entry read fewer bytes than asked, with no error.
-    #[error(
-        "{}",
-        tr!(
-            "E886: System error while skipping in ShaDa file: {}",
-            msg_cstr(gettext(c"too few bytes read"))
-        )
-    )]
-    SkipShort,
-    /// The file ended inside an entry that was being skipped.
-    #[error(
-        "{}",
-        tr!(
-            "E576: Reading ShaDa file: last entry specified that it occupies {} bytes, but file ended earlier",
-            .0
-        )
-    )]
-    SkipEnded(u64),
-    /// Reading one of an entry's header integers failed, with libuv's
-    /// code.
-    #[error(
-        "{}",
-        tr!(
-            "E886: System error while reading integer from ShaDa file: {}",
-            msg_cstr(os_strerror(*.0))
-        )
-    )]
-    ReadInteger(c_int),
-    /// The file ended where an entry's header integer belonged.
-    #[error(
-        "{}",
-        tr!(
-            "E576: Error while reading ShaDa file: expected positive integer at position {}, but got nothing",
-            .0
-        )
-    )]
-    NoInteger(u64),
-    /// An entry's header integer is not a positive integer.
-    #[error(
-        "{}",
-        tr!("E576: Error while reading ShaDa file: expected positive integer at position {}", .0)
-    )]
-    NotInteger(u64),
-    /// An entry says it is longer than anything can be.
-    #[error(
-        "{}",
-        tr!(
-            "E576: Error while reading ShaDa file: there is an item at position {} that is stated to be too long",
-            .0
-        )
-    )]
-    TooLong(u64),
-    /// An entry of the internal "missing" kind.
-    #[error(
-        "{}",
-        tr!(
-            "E576: Error while reading ShaDa file: there is an item at position {} that must not be there: Missing items are for internal uses only",
-            .0
-        )
-    )]
-    MissingKind(u64),
-    /// A payload msgpack read whole with bytes left over.
-    #[error(
-        "{}",
-        tr!("E576: Failed to parse ShaDa file: extra bytes in msgpack string at position {}", .0)
-    )]
-    ExtraBytes(u64),
-    /// A payload msgpack ran out in.
-    #[error(
-        "{}",
-        tr!("E576: Failed to parse ShaDa file: incomplete msgpack string at position {}", .0)
-    )]
-    Incomplete(u64),
-    /// A payload that is not msgpack.
-    #[error(
-        "{}",
-        tr!("E576: Failed to parse ShaDa file due to a msgpack parser error at position {}", .0)
-    )]
-    NotMsgpack(u64),
-    /// One entry, at this position, says something it cannot.
-    #[error("{}", render_fault(*.0, *.1))]
-    Entry(EntryFault, u64),
-    /// One entry's map, at this position, did not read as its keyset: the
-    /// entry, the position, and the keyset reader's reason.
-    #[error("{}", render_keyed(&.0))]
-    Keyed(Box<(Keyed, u64, Option<CString>)>),
 }
 
 // Two words, so a `Result` carrying one is no wider than it has to be.
@@ -255,152 +146,9 @@ impl ShadaError {
     }
 }
 
-/// The `E575` for an entry at `pos` that says something it cannot.
-fn render_fault(fault: EntryFault, pos: u64) -> String {
-    match fault {
-        EntryFault::ItemExtraBytes => tr!(
-            "E575: Error while reading ShaDa file: item entry at position {} additional bytes",
-            pos
-        ),
-        EntryFault::PatternWithoutPattern => tr!(
-            "E575: Error while reading ShaDa file: search pattern entry at position {} has no pattern",
-            pos
-        ),
-        EntryFault::MarkWithN => tr!(
-            "E575: Error while reading ShaDa file: mark entry at position {} has n key which is only valid for local and global mark entries",
-            pos
-        ),
-        EntryFault::MarkWithoutFile => tr!(
-            "E575: Error while reading ShaDa file: mark entry at position {} is missing file name",
-            pos
-        ),
-        EntryFault::MarkLine => tr!(
-            "E575: Error while reading ShaDa file: mark entry at position {} has invalid line number",
-            pos
-        ),
-        EntryFault::MarkColumn => tr!(
-            "E575: Error while reading ShaDa file: mark entry at position {} has invalid column number",
-            pos
-        ),
-        EntryFault::RegisterWithoutContents => tr!(
-            "E575: Error while reading ShaDa file: register entry at position {} has rc key with missing or empty array",
-            pos
-        ),
-        EntryFault::HistoryNotArray => tr!(
-            "E575: Error while reading ShaDa file: history entry at position {} is not an array with enough elements",
-            pos
-        ),
-        EntryFault::HistoryType => tr!(
-            "E575: Error while reading ShaDa file: history entry at position {} has wrong history type type",
-            pos
-        ),
-        EntryFault::HistoryString => tr!(
-            "E575: Error while reading ShaDa file: history entry at position {} has wrong history string type",
-            pos
-        ),
-        EntryFault::HistoryNul => tr!(
-            "E575: Error while reading ShaDa file: history entry at position {} contains string with zero byte inside",
-            pos
-        ),
-        EntryFault::SearchHistoryWithoutSeparator => tr!(
-            "E575: Error while reading ShaDa file: search history entry at position {} does not have separator character",
-            pos
-        ),
-        EntryFault::SearchHistorySeparatorType => tr!(
-            "E575: Error while reading ShaDa file: search history entry at position {} has wrong history separator type",
-            pos
-        ),
-        EntryFault::VariableNotArray => tr!(
-            "E575: Error while reading ShaDa file: variable entry at position {} is not an array with enough elements",
-            pos
-        ),
-        EntryFault::VariableNameType => tr!(
-            "E575: Error while reading ShaDa file: variable entry at position {} has wrong variable name type",
-            pos
-        ),
-        EntryFault::VariableType => tr!(
-            "E575: Error while reading ShaDa file: variable entry at position {} has wrong variable type",
-            pos
-        ),
-        EntryFault::VariableValue => tr!(
-            "E575: Error while reading ShaDa file: variable entry at position {} has value that cannot be converted to the Vimscript value",
-            pos
-        ),
-        EntryFault::SubNotArray => tr!(
-            "E575: Error while reading ShaDa file: sub string entry at position {} is not an array with enough elements",
-            pos
-        ),
-        EntryFault::SubType => tr!(
-            "E575: Error while reading ShaDa file: sub string entry at position {} has wrong sub string type",
-            pos
-        ),
-        EntryFault::BufferListNotArray => tr!(
-            "E575: Error while reading ShaDa file: buffer list entry at position {} is not an array",
-            pos
-        ),
-        EntryFault::BufferListLine => tr!(
-            "E575: Error while reading ShaDa file: buffer list at position {} contains entry with invalid line number",
-            pos
-        ),
-        EntryFault::BufferListColumn => tr!(
-            "E575: Error while reading ShaDa file: buffer list at position {} contains entry with invalid column number",
-            pos
-        ),
-        EntryFault::BufferListWithoutFile => tr!(
-            "E575: Error while reading ShaDa file: buffer list at position {} contains entry that does not have a file name",
-            pos
-        ),
-    }
-}
-
-/// The `E575` for a keyset that did not read: `[NULL]` when the reader gave
-/// no reason.
-fn render_keyed(failure: &(Keyed, u64, Option<CString>)) -> String {
-    let (keyed, pos, why) = failure;
-    let why = msg_cstr_opt(why.as_deref());
-    match keyed {
-        Keyed::SearchPattern => tr!(
-            "E575: Error while reading ShaDa file: search pattern entry at position {} {}",
-            pos,
-            why
-        ),
-        Keyed::Mark => tr!(
-            "E575: Error while reading ShaDa file: mark entry at position {} {}",
-            pos,
-            why
-        ),
-        Keyed::Register => tr!(
-            "E575: Error while reading ShaDa file: register entry at position {} {}",
-            pos,
-            why
-        ),
-        Keyed::BufferList => tr!(
-            "E575: Error while reading ShaDa file: buffer list at position {} contains entry that {}",
-            pos,
-            why
-        ),
-    }
-}
-
-impl From<::shada::Error> for ShadaError {
-    fn from(why: ::shada::Error) -> Self {
-        use ::shada::Error as Format;
-        match why {
-            Format::Read(code) => Self::Read(code),
-            Format::ReadShort(len) => Self::ReadShort(len),
-            Format::Skip(code) => Self::Skip(code),
-            Format::SkipShort => Self::SkipShort,
-            Format::SkipEnded(len) => Self::SkipEnded(len),
-            Format::ReadInteger(code) => Self::ReadInteger(code),
-            Format::NoInteger(at) => Self::NoInteger(at),
-            Format::NotInteger(at) => Self::NotInteger(at),
-            Format::TooLong(at) => Self::TooLong(at),
-            Format::MissingKind(at) => Self::MissingKind(at),
-            Format::ExtraBytes(at) => Self::ExtraBytes(at),
-            Format::Incomplete(at) => Self::Incomplete(at),
-            Format::NotMsgpack(at) => Self::NotMsgpack(at),
-            Format::Entry(fault, at) => Self::Entry(fault, at),
-            Format::Keyed(failure) => Self::Keyed(failure),
-        }
+/// Puts out what there is to say about an entry that did not read.
+pub(crate) fn report_status(status: &ReadStatus) {
+    if let Some(why) = status.reason() {
+        emsg_text(why.to_string());
     }
 }

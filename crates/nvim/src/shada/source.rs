@@ -3,18 +3,19 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::CStr;
+use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
 use ::shada::{Input, Unwritable, Value};
 use msgpack::Stop;
 
-use super::{ReadKinds, ReadStatus, ShadaEntry, ShadaError};
+use super::ShadaError;
 use crate::eval::decode::{decode_string, unpack_typval};
 use crate::eval::encode::encode_vim_to_msgpack;
 use crate::fileio::buffered::ReadFile;
 use crate::message_fmt::msg_cstr;
 use crate::msgpack_rpc::packer::pack_to_bytes;
+use crate::os::fs::os_strerror;
 use crate::semsg;
 use crate::types::{TypVal, VAR_BLOB};
 
@@ -29,11 +30,11 @@ impl Input for ReadFile {
     fn bytes_read(&self) -> u64 {
         ReadFile::bytes_read(self)
     }
-    fn read(&mut self, buf: &mut [u8]) -> isize {
-        ReadFile::read(self, buf)
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, &'static CStr> {
+        counted(ReadFile::read(self, buf))
     }
-    fn skip(&mut self, size: usize) -> isize {
-        ReadFile::skip(self, size)
+    fn skip(&mut self, size: usize) -> Result<usize, &'static CStr> {
+        counted(ReadFile::skip(self, size))
     }
     fn buffered(&self) -> usize {
         ReadFile::buffered(self)
@@ -43,15 +44,10 @@ impl Input for ReadFile {
     }
 }
 
-/// The next entry of `source`; see [`::shada::Source::next_entry`].
-pub(crate) fn next_entry(
-    source: &mut Source<'_>,
-    kinds: ReadKinds,
-    max_kbyte: usize,
-) -> Result<ShadaEntry, ReadStatus> {
-    source
-        .next_entry(kinds, max_kbyte)
-        .map_err(ReadStatus::from)
+/// A count of bytes, or what libuv calls the negative code in its place.
+fn counted(count: isize) -> Result<usize, &'static CStr> {
+    usize::try_from(count)
+        .map_err(|_| os_strerror(c_int::try_from(count).expect("a libuv error code")))
 }
 
 /// Close a file source, saying so if that fails: the file was read, so

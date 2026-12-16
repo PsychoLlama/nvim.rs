@@ -307,3 +307,21 @@ fn a_variable_is_the_callers_value() {
         ))))
     );
 }
+
+/// An error says what upstream says, the input's own reason inside it.
+#[test]
+fn an_error_is_its_message() {
+    assert_eq!(
+        Error::Read(c"i/o error").to_string(),
+        "E886: System error while reading ShaDa file: i/o error"
+    );
+    assert_eq!(
+        Error::Entry(EntryFault::MarkLine, 12).to_string(),
+        "E575: Error while reading ShaDa file: mark entry at position 12 has invalid line number"
+    );
+    let keyed = |why: Option<CString>| Error::Keyed(Box::new((Keyed::Register, 3, why)));
+    assert_eq!(
+        keyed(None).to_string(),
+        "E575: Error while reading ShaDa file: register entry at position 3 [NULL]"
+    );
+}

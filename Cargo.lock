@@ -201,8 +201,11 @@ name = "nvim-shada"
 version = "0.0.0"
 dependencies = [
  "nvim-apivalue",
+ "nvim-i18n",
+ "nvim-logmsg",
  "nvim-msgpack",
  "nvim-pos",
+ "thiserror",
 ]
 
 [[package]]

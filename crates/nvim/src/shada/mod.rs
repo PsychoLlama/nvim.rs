@@ -26,7 +26,7 @@ use core::ffi::c_char;
 use std::collections::VecDeque;
 
 mod error;
-pub(crate) use self::error::ShadaError;
+pub(crate) use self::error::{ShadaError, report_status};
 mod file;
 pub use self::file::*;
 mod merge;
@@ -47,8 +47,8 @@ pub use ::shada::{
     HistoryItem as ShadaHistoryItem, Register as ShadaRegister, UnknownItem as ShadaUnknownItem,
 };
 pub(crate) use ::shada::{
-    DEFAULT_SEARCH_PATTERN, Extra as ShadaExtra, Packer, ReadKinds, WANT_ALWAYS, WANT_UNKNOWN,
-    WriteStatus, kind, low_byte, pack_entry, want,
+    DEFAULT_SEARCH_PATTERN, Extra as ShadaExtra, Packer, ReadKinds, ReadStatus, WANT_ALWAYS,
+    WANT_UNKNOWN, WriteStatus, kind, low_byte, pack_entry, want,
 };
 
 /// One ShaDa entry, a variable's value being the editor's.
@@ -57,42 +57,6 @@ pub type ShadaEntry = ::shada::Entry<TypVal>;
 pub type ShadaEntryData = ::shada::EntryData<TypVal>;
 /// One global variable.
 pub type ShadaGlobalVar = ::shada::GlobalVar<TypVal>;
-
-/// How reading one entry went, when it did not give an entry: with what to
-/// say about it, which the loop reading entries reports.
-#[derive(Debug)]
-pub(crate) enum ReadStatus {
-    /// The end of the file.
-    Finished,
-    /// The file could not be read.
-    ReadError(ShadaError),
-    /// The file is not ShaDa at all.
-    NotShada(ShadaError),
-    /// One entry was malformed; the rest may still be good. `None` for a
-    /// value msgpack could not step over, which upstream drops silently.
-    Malformed(Option<ShadaError>),
-}
-
-impl ReadStatus {
-    /// Puts out what there is to say about it.
-    pub(crate) fn report(&self) {
-        match self {
-            Self::Finished | Self::Malformed(None) => {}
-            Self::ReadError(err) | Self::NotShada(err) | Self::Malformed(Some(err)) => err.report(),
-        }
-    }
-}
-
-impl From<::shada::ReadStatus> for ReadStatus {
-    fn from(status: ::shada::ReadStatus) -> Self {
-        match status {
-            ::shada::ReadStatus::Finished => Self::Finished,
-            ::shada::ReadStatus::ReadError(why) => Self::ReadError(why.into()),
-            ::shada::ReadStatus::NotShada(why) => Self::NotShada(why.into()),
-            ::shada::ReadStatus::Malformed(why) => Self::Malformed(why.map(ShadaError::from)),
-        }
-    }
-}
 
 /// What a read asked for, in the `flags` [`shada_read_everything`] builds.
 pub(crate) mod read_flags {

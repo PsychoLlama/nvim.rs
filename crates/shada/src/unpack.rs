@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 use apivalue::{ApiString, Integer};
-use core::ffi::c_int;
+use core::ffi::CStr;
 use msgpack::claim::read_claimed;
 use msgpack::{Stop, Token};
 use std::borrow::Cow;
@@ -32,11 +32,12 @@ pub trait Input {
     fn at_eof(&self) -> bool;
     /// How many bytes reading and skipping have consumed so far.
     fn bytes_read(&self) -> u64;
-    /// Read into `buf`: how many bytes came (fewer only at the end), or a
-    /// negative error code.
-    fn read(&mut self, buf: &mut [u8]) -> isize;
-    /// Step over `size` bytes: how many went, or a negative error code.
-    fn skip(&mut self, size: usize) -> isize;
+    /// Read into `buf`: how many bytes came (fewer only at the end), or
+    /// what the system calls the failure.
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, &'static CStr>;
+    /// Step over `size` bytes: how many went, or what the system calls the
+    /// failure.
+    fn skip(&mut self, size: usize) -> Result<usize, &'static CStr>;
     /// How many bytes the file holds without reading.
     fn buffered(&self) -> usize;
     /// The next `len` bytes, consumed, when the file already holds them.
@@ -54,10 +55,10 @@ impl Input for NoFile {
     fn bytes_read(&self) -> u64 {
         match *self {}
     }
-    fn read(&mut self, _: &mut [u8]) -> isize {
+    fn read(&mut self, _: &mut [u8]) -> Result<usize, &'static CStr> {
         match *self {}
     }
-    fn skip(&mut self, _: usize) -> isize {
+    fn skip(&mut self, _: usize) -> Result<usize, &'static CStr> {
         match *self {}
     }
     fn buffered(&self) -> usize {
@@ -66,11 +67,6 @@ impl Input for NoFile {
     fn try_read_buffered(&mut self, _: usize) -> Option<&[u8]> {
         match *self {}
     }
-}
-
-/// A negative read or skip count, which is libuv's error code.
-fn uv_code(count: isize) -> c_int {
-    c_int::try_from(count).expect("a libuv error code")
 }
 
 /// What `mpack_parse` made of a value it was asked to step over.
@@ -301,28 +297,29 @@ impl<'a, F: Input> Source<'a, F> {
         }
     }
 
-    /// Read into `buf`: how many bytes came (fewer only at the end), or a
-    /// negative libuv error code.
-    fn read(&mut self, buf: &mut [u8]) -> isize {
+    /// Read into `buf`: how many bytes came (fewer only at the end), or
+    /// what the system calls the failure.
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, &'static CStr> {
         match self {
             Source::File(file) => file.read(buf),
             Source::Bytes { data, read } => {
                 let n = buf.len().min(data.len() - *read);
                 buf[..n].copy_from_slice(&data[*read..*read + n]);
                 *read += n;
-                n.cast_signed()
+                Ok(n)
             }
         }
     }
 
-    /// Step over `size` bytes: how many went, or a negative libuv error.
-    fn skip(&mut self, size: usize) -> isize {
+    /// Step over `size` bytes: how many went, or what the system calls the
+    /// failure.
+    fn skip(&mut self, size: usize) -> Result<usize, &'static CStr> {
         match self {
             Source::File(file) => file.skip(size),
             Source::Bytes { data, read } => {
                 let n = size.min(data.len() - *read);
                 *read += n;
-                n.cast_signed()
+                Ok(n)
             }
         }
     }
@@ -367,11 +364,10 @@ impl<'a, F: Input> Source<'a, F> {
 
     /// Fill `buf`, complaining if the file is shorter.
     fn read_exact(&mut self, buf: &mut [u8]) -> Result<(), ReadStatus> {
-        let read_bytes = self.read(buf);
-        if read_bytes < 0 {
-            return Err(ReadStatus::ReadError(Error::Read(uv_code(read_bytes))));
-        }
-        if read_bytes.cast_unsigned() != buf.len() {
+        let read_bytes = self
+            .read(buf)
+            .map_err(|why| ReadStatus::ReadError(Error::Read(why)))?;
+        if read_bytes != buf.len() {
             return Err(ReadStatus::NotShada(Error::ReadShort(buf.len() as u64)));
         }
         Ok(())
@@ -379,15 +375,11 @@ impl<'a, F: Input> Source<'a, F> {
 
     /// Step over `size` bytes, complaining if the file is shorter.
     fn skip_exact(&mut self, size: usize) -> Result<(), ReadStatus> {
-        let skip_bytes = self.skip(size);
-        if skip_bytes < 0 {
-            return Err(ReadStatus::ReadError(Error::Skip(uv_code(skip_bytes))));
-        }
-        if skip_bytes.cast_unsigned() != size {
-            assert!(
-                skip_bytes.cast_unsigned() < size,
-                "skipped past end of file"
-            );
+        let skip_bytes = self
+            .skip(size)
+            .map_err(|why| ReadStatus::ReadError(Error::Skip(why)))?;
+        if skip_bytes != size {
+            assert!(skip_bytes < size, "skipped past end of file");
             return Err(ReadStatus::NotShada(if self.at_eof() {
                 Error::SkipEnded(size as u64)
             } else {
@@ -409,12 +401,9 @@ impl<'a, F: Input> Source<'a, F> {
     fn read_uint64(&mut self, allow_eof: bool) -> Result<u64, ReadStatus> {
         let fpos = self.bytes_read();
         let mut first = [0u8; 1];
-        let read_bytes = self.read(&mut first);
-        if read_bytes < 0 {
-            return Err(ReadStatus::ReadError(Error::ReadInteger(uv_code(
-                read_bytes,
-            ))));
-        }
+        let read_bytes = self
+            .read(&mut first)
+            .map_err(|why| ReadStatus::ReadError(Error::ReadInteger(why)))?;
         if read_bytes == 0 {
             if allow_eof && self.at_eof() {
                 return Err(ReadStatus::Finished);

@@ -40,10 +40,11 @@ use std::rc::Rc;
 
 use super::collect::replace_numbered_mark;
 use super::file::shada_removable;
-use super::source::{self, Source};
+use super::source::Source;
 use super::{
     FileMarks, HistoryMergerState, ReadKinds, ReadStatus, ShadaEntry, ShadaEntryData,
     ShadaHistoryItem, WriteMergerState, WriteStatus, mark_global_index, mark_local_index,
+    report_status,
 };
 use super::{Packer, pack_entry};
 use crate::register::RegName;
@@ -422,11 +423,11 @@ pub(crate) fn read_when_writing(
     // A good header says the file is ShaDa, damaged or not.
     let mut has_header = false;
     loop {
-        let entry = match source::next_entry(source, kinds, max_kbyte) {
+        let entry = match source.next_entry(kinds, max_kbyte) {
             Ok(entry) => entry,
             Err(ReadStatus::Finished) => return ret,
             Err(status) => {
-                status.report();
+                report_status(&status);
                 match status {
                     ReadStatus::Malformed(_) => continue,
                     // Damage after a valid header (truncated by a crash,

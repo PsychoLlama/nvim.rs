@@ -45,7 +45,8 @@ use super::file::{find_shada_parameter, get_shada_parameter};
 use super::source::{self, Source};
 use super::{
     DEFAULT_SEARCH_PATTERN, HistoryMergerState, ReadKinds, ReadStatus, ShadaBufferListItem,
-    ShadaEntry, ShadaEntryData, ShadaExtra, ShadaFileMark, WANT_ALWAYS, kind, read_flags, want,
+    ShadaEntry, ShadaEntryData, ShadaExtra, ShadaFileMark, WANT_ALWAYS, kind, read_flags,
+    report_status, want,
 };
 
 /// The kinds of entry a read with these flags is looking for.
@@ -160,15 +161,15 @@ pub(crate) fn shada_read(source: &mut Source, flags: u32) {
     };
 
     loop {
-        match source::next_entry(source, kinds, 0) {
+        match source.next_entry(kinds, 0) {
             Ok(entry) => state.apply(entry),
             Err(ReadStatus::Finished) => break,
             // One bad entry is said and skipped; a file that turned out not
             // to be ShaDa, or that stopped reading, is said and ends the
             // pass with what has been applied so far left in place.
-            Err(status @ ReadStatus::Malformed(_)) => status.report(),
+            Err(status @ ReadStatus::Malformed(_)) => report_status(&status),
             Err(status) => {
-                status.report();
+                report_status(&status);
                 break;
             }
         }

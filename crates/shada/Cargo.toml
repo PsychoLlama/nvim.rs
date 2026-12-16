@@ -16,10 +16,15 @@ name = "shada"
 # The API's strings, dictionaries and integers an entry holds, and the
 # packer's encodings every ShaDa file is written in.
 nvim-apivalue = { path = "../apivalue" }
+# The messages for what reading refuses, in the user's language, and the
+# file's own bytes inside them.
+nvim-i18n = { path = "../i18n" }
+nvim-logmsg = { path = "../logmsg" }
 # The msgpack tokens a payload is walked by, and the length-claim guards.
 nvim-msgpack = { path = "../msgpack" }
 # A mark's position.
 nvim-pos = { path = "../pos" }
+thiserror = "2"
 
 # See crates/nvim/Cargo.toml for each of these.
 [lints.rust]
