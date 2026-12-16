@@ -23,19 +23,13 @@ use crate::global_cell::GlobalCell;
 use crate::memory::XString;
 use crate::spell::LangId;
 use crate::strings::find_char;
-use crate::types::Buffer;
-use crate::winlayer::Buf;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_int;
 use std::collections::HashMap;
 
-use crate::buffer::alloc_unregistered_buffer;
-use crate::log::{LOGLVL_ERR, logmsg};
 use crate::mbyte::{c_cluster_len, char_at};
-use crate::memline::{ml_close, ml_open, ml_open_file};
 use crate::os::libc::{uint8_t, uint16_t};
 use crate::spell::SpellLang;
-use slot::SlotBox;
 
 use super::{MAXWLEN, MAXWLEN_INT, MAXWORDCOUNT, SY_MAXLEN, SylItem, WordEnd, WordTree};
 
@@ -113,7 +107,7 @@ impl SpellLang {
             sl_nocompoundsugs: false,
             sl_sugtime: 0,
             sl_sound_tree: WordTree::default(),
-            sl_sugbuf: None,
+            word_numbers: None,
             sl_sugloaded: false,
             sl_has_map: false,
             sl_map_hash: HashMap::new(),
@@ -164,7 +158,7 @@ pub fn slang_clear(slang: &mut SpellLang) {
 /// Drop what the `.sug` file contributed, so it can be read again.
 pub fn slang_clear_sug(slang: &mut SpellLang) {
     slang.sl_sound_tree = WordTree::default();
-    slang.sl_sugbuf = None;
+    slang.word_numbers = None;
     slang.sl_sugloaded = false;
     slang.sl_sugtime = 0;
 }
@@ -378,54 +372,6 @@ pub(crate) fn free_langs() {
         langs.order.clear();
         langs.slots.iter_mut().map(Option::take).collect::<Vec<_>>()
     });
-    // Dropped outside the borrow: a `.sug` buffer's drop closes a memline.
+    // Dropped outside the borrow: the word numbers of a `.sug` file are a memline to close.
     drop(dropped);
-}
-
-/// A nameless, unlisted buffer holding nothing but text lines, backed by a
-/// swap file so that a big `.sug` word list need not stay in memory. Made by
-/// [`open_spellbuf`].
-///
-/// Never registered and never on the buffer list -- see
-/// `alloc_unregistered_buffer` -- so it has no number and nothing can find
-/// it: this value is its only owner. Dropping it closes the memline
-/// (deleting the swap file) and frees the buffer.
-#[derive(Debug)]
-pub struct SpellBuf(SlotBox<Buffer>);
-
-impl SpellBuf {
-    /// The buffer, to read and append lines through. Live while `self` is.
-    pub(crate) fn buf(&self) -> Buf {
-        Buf::owned_by(&self.0)
-    }
-}
-
-impl Drop for SpellBuf {
-    fn drop(&mut self) {
-        ml_close(self.buf(), 1);
-        // The `SlotBox` frees the buffer once this returns.
-    }
-}
-
-/// Open a [`SpellBuf`].
-///
-/// Most of its fields are invalid: string options are null and there is no
-/// undo information.
-pub fn open_spellbuf() -> SpellBuf {
-    let owner = SpellBuf(alloc_unregistered_buffer());
-    let buf = owner.buf();
-
-    buf.set_b_spell(true);
-    buf.set_b_p_swf(1);
-    if ml_open(buf).is_err() {
-        logmsg!(
-            LOGLVL_ERR,
-            c"open_spellbuf",
-            line!(),
-            "Error opening a new memline"
-        );
-    }
-    ml_open_file(buf); // create the swap file now
-
-    owner
 }

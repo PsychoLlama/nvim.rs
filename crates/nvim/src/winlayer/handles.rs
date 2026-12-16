@@ -419,8 +419,8 @@ impl BufId {
 
     /// Whether the buffer is still registered — [`WinId::get`]'s question,
     /// as a `bool`, with the same warning: this is not `buf_valid`'s walk of
-    /// the buffer list, and the two off-list buffers (`ml_recover`'s scratch,
-    /// `open_spellbuf`'s dummy) are registered by nobody and answer `false`.
+    /// the buffer list, and `ml_recover`'s off-list scratch buffer is
+    /// registered by nobody and answers `false`.
     #[inline(always)]
     pub(crate) fn valid(self) -> bool {
         self.get().is_some()

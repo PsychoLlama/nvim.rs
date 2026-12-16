@@ -64,6 +64,7 @@ mod lookup;
 mod navigate;
 mod slang;
 mod soundfold;
+mod word_numbers;
 mod wordtree;
 
 pub use chartab::{
@@ -91,10 +92,11 @@ pub use navigate::spell_cat_line;
 use slang::count_syllables;
 pub(crate) use slang::{LOADED_LANGS, LoadedLangs, init_syl_tab, languages, put_lang, with_lang};
 pub use slang::{
-    SpellBuf, WordCounts, WordHasher, count_common_word, open_spellbuf, register_lang, slang_clear,
-    slang_clear_sug, take_lang,
+    WordCounts, WordHasher, count_common_word, register_lang, slang_clear, slang_clear_sug,
+    take_lang,
 };
 pub use soundfold::{eval_soundfold, spell_soundfold};
+pub use word_numbers::WordNumbers;
 pub(crate) use wordtree::Tree;
 pub use wordtree::WordTree;
 
@@ -578,8 +580,8 @@ pub struct SpellLang {
     pub sl_sugtime: time_t,
     /// Sound-folded forms, from the `.sug` file.
     pub sl_sound_tree: WordTree,
-    /// The `.sug` file's word-number lines, one per sound-folded word end.
-    pub sl_sugbuf: Option<SpellBuf>,
+    /// The `.sug` file's word numbers, a list per sound-folded word end.
+    pub word_numbers: Option<WordNumbers>,
     pub sl_sugloaded: bool,
     pub sl_has_map: bool,
     /// `MAP` groups above 255: each character to its group's head.

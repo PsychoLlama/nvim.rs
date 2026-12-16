@@ -123,7 +123,7 @@ fn create_buf(listed: Boolean, scratch: Boolean) -> BufferHandle {
         set_option_direct_for(OPT_BUFHIDDEN, hide, local, 0, OptionTarget::Buf(b));
         let nofile = OptVal::static_string(c"nofile");
         set_option_direct_for(OPT_BUFTYPE, nofile, local, 0, OptionTarget::Buf(b));
-        debug_assert!(b.swap_file_closed(), "buf->b_ml.ml_mfp->mf_fd < 0");
+        debug_assert!(b.swap_file_closed(), "the swap file is closed");
         b.set_b_p_swf(0);
         b.set_b_p_ml(0);
     }

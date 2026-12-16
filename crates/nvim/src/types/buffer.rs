@@ -683,7 +683,6 @@ pub struct Buffer {
     pub b_may_swap: bool,
     pub b_did_warn: bool,
     pub b_help: bool,
-    pub b_spell: bool,
     /// `prompt_setprompt()`'s text; `None` is the default `"% "`.
     pub b_prompt_text: Option<ThinCString>,
     pub b_prompt_callback: Callback,

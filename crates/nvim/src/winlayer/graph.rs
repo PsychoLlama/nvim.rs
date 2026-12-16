@@ -439,13 +439,12 @@ impl Win {
 /// A `Buffer` that lives **outside** the handle registry and off the buffer
 /// list: scratch storage whose only real content is a memline.
 ///
-/// Two exist, and both are the editor's own business rather than the user's:
-/// `ml_recover`'s, which holds the memline of the swap file being read, and
-/// `open_spellbuf`'s, which backs a `.sug` word list with a swap file so it
-/// need not stay in memory. Neither is given a handle, neither is registered
+/// One exists, and is the editor's own business rather than the user's:
+/// `ml_recover`'s, which holds the memline of the swap file being read. It
+/// is not given a handle, not registered
 /// (so `find_buf`, `nvim_list_bufs` and every `FOR_ALL_BUFFERS` walk
-/// are blind to them, which is the point), and neither goes through
-/// `close_buffer`/`free_buffer` — each is freed by the code that made it.
+/// are blind to it, which is the point), and does not go through
+/// `close_buffer`/`free_buffer`: it is freed by the code that made it.
 ///
 /// The constructor is named so that "the registry owns every buffer" has a
 /// stated exception rather than a silent one; `buffer::list::new_buffer` is

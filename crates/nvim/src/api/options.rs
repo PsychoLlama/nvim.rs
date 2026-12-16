@@ -269,7 +269,7 @@ fn do_ft_buf(
         OptionSetFlags::LOCAL,
         SID_NONE,
     );
-    debug_assert!(ftbuf.swap_file_closed(), "ftbuf->b_ml.ml_mfp->mf_fd < 0");
+    debug_assert!(ftbuf.swap_file_closed(), "the swap file is closed");
     ftbuf.set_b_p_swf(0);
     ftbuf.set_b_p_ml(0);
     ftbuf.edit().b_p_ft = Some(XString::from_cstr(filetype));

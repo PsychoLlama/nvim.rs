@@ -38,6 +38,7 @@ use crate::narrow::len_as_int;
 use crate::path::EQUAL_FILES;
 use crate::runtime::defs::ETYPE_SPELL;
 use crate::smsg;
+use crate::spell::WordNumbers;
 use crate::spell::{WordFlags, WordTree};
 use crate::strings::has_bytes;
 use crate::winlayer::Win;
@@ -49,7 +50,6 @@ use std::path::Path;
 
 use crate::drawscreen::{UPD_SOME_VALID, redraw_all_later};
 use crate::input::state::GOT_INT;
-use crate::memline::ml_append_buf_terminated;
 use crate::message::{verbose_enter, verbose_leave};
 use crate::message_fmt::{emsg_text, msg_cstr};
 use crate::option::vars::p_verbose;
@@ -59,8 +59,8 @@ use crate::os::libc::{time_t, uint8_t};
 use crate::path::{path_fnamecmp, path_full_compare, path_tail};
 use crate::runtime::{estack_pop, estack_push};
 use crate::spell::{
-    E_FORMAT, init_syl_tab, languages, open_spellbuf, parse_spelllang, put_lang, slang_clear,
-    slang_clear_sug, take_lang, with_lang,
+    E_FORMAT, init_syl_tab, languages, parse_spelllang, put_lang, slang_clear, slang_clear_sug,
+    take_lang, with_lang,
 };
 use crate::spell::{LangId, SpellIdx, SpellLang};
 use crate::types::{LineNr, OptInt};
@@ -486,15 +486,14 @@ fn load_sug(spl: &mut Spl, slang: &mut SpellLang) {
 fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
     spell_read_tree(spl, &mut slang.sl_sound_tree, false, 0)?;
 
-    let sugbuf = slang.sl_sugbuf.insert(open_spellbuf()).buf();
+    let word_numbers = slang.word_numbers.insert(WordNumbers::new());
     let wcount = spl.get4c()?;
     if wcount < 0 {
         return Err(SpellReadError::Format);
     }
 
-    // One line per word end, each a NUL-terminated run of encoded word
-    // numbers. They go into a scratch buffer so the suggestion search
-    // can index them by line.
+    // One list per word end, each a NUL-terminated run of encoded word
+    // numbers.
     let mut line: Vec<u8> = Vec::with_capacity(100);
     for wordnr in 0..wcount {
         line.clear();
@@ -505,11 +504,9 @@ fn read_sug_body(spl: &mut Spl, slang: &mut SpellLang) -> SplResult<()> {
                 break;
             }
         }
-        let at = LineNr::new(wordnr);
-        let appended = ml_append_buf_terminated(sugbuf, at, &line, true);
-        if appended.is_err() {
-            return Err(SpellReadError::Other);
-        }
+        word_numbers
+            .append(wordnr, &line)
+            .map_err(|_| SpellReadError::Other)?;
     }
 
     // Both trees get their word counts filled in, which is what turns

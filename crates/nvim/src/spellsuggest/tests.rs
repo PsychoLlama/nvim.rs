@@ -1,8 +1,7 @@
 //! The suggestion search's pure parts, over trees built by hand: the `.sug`
 //! word-number decoding, the two edit distances and the sound-a-like score,
 //! the keep-case search, and the suggestion list's bookkeeping. The walk
-//! itself asks the current window which bytes are word characters, so it
-//! is covered by the unit suite's editor cases instead.
+//! itself is covered by the unit suite's editor cases instead.
 
 #![forbid(unsafe_code)]
 

@@ -7,7 +7,7 @@ use crate::cstr;
 use crate::input::state::GOT_INT;
 use crate::mbyte::Codepoint;
 use crate::spell::WordChars;
-use crate::spell::{SPELL_ADD_BAD, SPELL_ADD_GOOD, SpellBuf};
+use crate::spell::{SPELL_ADD_BAD, SPELL_ADD_GOOD, WordNumbers};
 use crate::winlayer::Win;
 use core::cell::RefCell;
 
@@ -30,7 +30,6 @@ use crate::tr;
 use crate::types::CmdIdx;
 use crate::types::{ExArg, Failed, OptInt};
 use crate::ui::ui_flush;
-use crate::winlayer::Buf;
 use core::ffi::CStr;
 mod add;
 mod aff;
@@ -148,7 +147,7 @@ pub(crate) struct SpellInfo {
     /// The word characters of the window `:mkspell` was given in, which is
     /// what cases and sounds are worked out with.
     si_chars: WordChars,
-    si_spellbuf: Option<SpellBuf>,
+    si_word_numbers: Option<WordNumbers>,
     si_ascii: ::core::ffi::c_int,
     si_add: ::core::ffi::c_int,
     si_clear_chartab: ::core::ffi::c_int,
@@ -344,16 +343,15 @@ pub const CONDIT_CFIX: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
 pub const CONDIT_SUF: ::core::ffi::c_int = 4 as ::core::ffi::c_int;
 pub const CONDIT_AFF: ::core::ffi::c_int = 8 as ::core::ffi::c_int;
 impl SpellInfo {
-    /// The `.sug` scratch buffer `sug_maketable` opened.
+    /// The word numbers `sug_maketable` collects.
     ///
     /// # Panics
     ///
     /// Before `sug_maketable` has run.
-    pub(super) fn spellbuf(&self) -> Buf {
-        self.si_spellbuf
-            .as_ref()
-            .expect("sug_maketable opens the scratch buffer first")
-            .buf()
+    pub(super) fn word_numbers(&mut self) -> &mut WordNumbers {
+        self.si_word_numbers
+            .as_mut()
+            .expect("sug_maketable makes the list first")
     }
 
     /// A spell file under construction, with nothing read yet.
@@ -377,7 +375,7 @@ impl SpellInfo {
             si_end_hint: wordtree::EndHints::default(),
             si_path_hint: [None; MAXWLEN],
             si_chars: WordChars::NONE,
-            si_spellbuf: None,
+            si_word_numbers: None,
             si_ascii: 0,
             si_add: 0,
             si_clear_chartab: 0,

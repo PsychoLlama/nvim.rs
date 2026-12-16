@@ -182,7 +182,7 @@ pub(crate) fn draw_window_lines(
         } else {
             if w.eof {
                 // Filler text below the last line. `win_line` recognises
-                // `ml_line_count + 1` and draws only the filler.
+                // `line_count() + 1` and draws only the filler.
                 window.set_w_botline(buffer.line_count() + 1);
                 let fill = win_get_fill(window, window.w_botline());
                 if fill > 0 && !window.w_botfill() && w.row < window.w_view_height() {

@@ -34,7 +34,6 @@
 
 use crate::cstr::until_nul;
 use crate::mbyte::{char_at, char_len};
-use crate::memline::Lines;
 use crate::message::internal_error;
 use crate::os::libc::int16_t;
 use crate::spell::{
@@ -50,7 +49,6 @@ use crate::spellsuggest::{
     MAXWLEN, SCORE_ICASE, SCORE_LIMITMAX, SCORE_MAXMAX, SCORE_REGION, SPS_DOUBLE, SPS_FLAGS,
     SugInfo,
 };
-use crate::types::LineNr;
 use core::ffi::c_int;
 use core::hash::BuildHasherDefault;
 use std::collections::HashMap;
@@ -157,12 +155,11 @@ pub(super) fn add_sound_suggest(
     };
 
     // Walk the list of word numbers that produce this soundfold.
-    let sugbuf = slang
-        .sl_sugbuf
+    let word_numbers = slang
+        .word_numbers
         .as_ref()
-        .expect("a loaded `.sug` has its buffer");
-    let mut lines = Lines::in_buffer(sugbuf.buf());
-    let deltas = lines.line(LineNr::new(sfwordnr) + 1);
+        .expect("a loaded `.sug` has its word numbers");
+    let deltas = word_numbers.list(sfwordnr);
     let mut pos = 0;
     let mut orgnr = 0;
 

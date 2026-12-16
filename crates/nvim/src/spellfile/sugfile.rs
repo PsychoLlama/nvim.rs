@@ -36,6 +36,7 @@ use crate::narrow::len_as_int;
 use crate::path::{EQUAL_FILES, path_full_compare};
 use crate::semsg;
 use crate::smsg;
+use crate::spell::WordNumbers;
 use core::ffi::{CStr, c_int, c_uint};
 use std::ffi::OsStr;
 use std::fs::File;
@@ -43,15 +44,15 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use crate::input::state::GOT_INT;
-use crate::memline::{LineError, ml_append_buf_terminated};
+use crate::memline::LineError;
 use crate::memory::XString;
 use crate::message::{E_WRITE, emsg};
 use crate::message_fmt::msg_cstr;
 use crate::os::cshim::gettext;
 use crate::os::input::fast_breakcheck;
 use crate::spell::{SpellIdx, SpellLang};
-use crate::spell::{languages, open_spellbuf, put_lang, spell_soundfold, take_lang, with_lang};
-use crate::types::{Failed, LineNr};
+use crate::spell::{languages, put_lang, spell_soundfold, take_lang, with_lang};
+use crate::types::Failed;
 
 use super::wordtree::{NodeId, tree_add_word, wordtree_alloc, wordtree_compress};
 use super::write::{SplWriter, clear_node, put_node};
@@ -97,7 +98,7 @@ pub(super) fn spell_make_sugfile(spin: &mut SpellInfo, wfname: &CStr) {
 
     spell_message(spin, c"Performing soundfolding...");
     if sug_filltree(spin, &mut slang).is_ok() && sug_maketable(spin).is_ok() {
-        let done = i64::from(spin.spellbuf().line_count());
+        let done = spin.word_numbers().line_count();
         smsg!(0, "Number of words after soundfolding: {}", done);
         spell_message(spin, super::wordtree::MSG_COMPRESSING);
         let foldroot = spin.si_foldroot;
@@ -117,7 +118,7 @@ pub(super) fn spell_make_sugfile(spin: &mut SpellInfo, wfname: &CStr) {
         put_lang(id, slang);
     }
     spin.clear_trees();
-    spin.si_spellbuf = None;
+    spin.si_word_numbers = None;
 }
 
 /// Walk the loaded `.spl`'s case-folded tree and add every word's
@@ -209,10 +210,10 @@ fn sug_filltree(spin: &mut SpellInfo, slang: &mut SpellLang) -> Result<(), Faile
     Ok(())
 }
 
-/// Collect each word end's word numbers into one line of a scratch buffer.
-/// `Err` when a line could not be added.
+/// Collect each word end's word numbers into a list. `Err` when one could
+/// not be added.
 fn sug_maketable(spin: &mut SpellInfo) -> Result<(), LineError> {
-    spin.si_spellbuf = Some(open_spellbuf());
+    spin.si_word_numbers = Some(WordNumbers::new());
 
     let mut line: Vec<u8> = Vec::with_capacity(100);
     let root = spin.si_foldroot.and_then(|root| spin.node(root).wn_sibling);
@@ -236,7 +237,6 @@ fn sug_filltable(
 ) -> Result<c_int, LineError> {
     let mut wordnr = startwordnr;
     let mut next = node;
-    let spellbuf = spin.spellbuf();
     while let Some(p) = next {
         if spin.node(p).wn_byte != 0 {
             let child = spin.node(p).wn_child;
@@ -261,8 +261,7 @@ fn sug_filltable(
         }
         line.push(0);
 
-        let at = LineNr::new(wordnr);
-        ml_append_buf_terminated(spellbuf, at, line, true)?;
+        spin.word_numbers().append(wordnr, line)?;
         wordnr += 1;
 
         // Drop the rest of the run and blank what is left, so the node
@@ -348,19 +347,17 @@ fn sug_write(spin: &mut SpellInfo, fname: &CStr) {
     spin.si_memtot += len_as_int(nodecount + nodecount * size_of::<c_int>());
     put_node(Some(&mut w), spin, tree, 0, 0, false);
 
-    let spellbuf = spin.spellbuf();
-    // The scratch buffer holds one line per word end.
-    let wcount = spellbuf.line_count();
-    debug_assert!(wcount >= LineNr::ZERO);
-    w.u32(usize::try_from(wcount).expect("a count"));
+    // One line per word end, and the empty one after them.
+    let count = spin.word_numbers().line_count();
+    w.u32(count);
 
-    for lnum in 1..=wcount.get() {
-        // The stored terminator goes out with the line.
-        let mut lines = spellbuf.lines();
-        let line = lines.line_cstr(LineNr::new(lnum), 0);
-        w.bytes(line.to_bytes_with_nul());
-        let len = line.to_bytes_with_nul().len();
-        drop(line);
+    for nr in 0..len_as_int(count) {
+        let list = spin.word_numbers().list(nr);
+        w.bytes(&list);
+        // The terminator goes out with the list.
+        w.byte(0);
+        let len = list.len() + 1;
+        drop(list);
         if !w.landed() {
             emsg(gettext(E_WRITE));
             return;

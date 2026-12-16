@@ -163,7 +163,6 @@ slot_fields! {
         b_may_swap, set_b_may_swap: bool;
         b_did_warn, set_b_did_warn: bool;
         b_help, set_b_help: bool;
-        b_spell, set_b_spell: bool;
         b_prompt_append_new_line, set_b_prompt_append_new_line: bool;
         b_prompt_insert, set_b_prompt_insert: Key;
         terminal, set_terminal: Option<Term>;

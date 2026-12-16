@@ -33,9 +33,7 @@ use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later};
 use crate::eval::vars::{set_vim_var_string, with_vim_var_str};
 use crate::ex_docmd::cmdmod_has;
 use crate::fileio::state::{DID_CHECK_TIMESTAMPS, NEED_CHECK_TIMESTAMPS};
-use crate::fileio::{
-    buf_store_file_info, modname, readfile_named, rename_file, temp_name, vim_deltempdir,
-};
+use crate::fileio::{buf_store_file_info, modname, readfile_named, rename_file, vim_deltempdir};
 use crate::global_cell::GlobalCell;
 use crate::guard::{Allow, Suppress};
 use crate::input::state::GOT_INT;
@@ -269,39 +267,37 @@ fn fill_block_zero(buffer: Buf) {
     b0.set_page_size(page_size);
     drop(held);
 
-    if !buffer.b_spell() {
-        let changed = buffer.b_changed() != 0;
-        let fileformat = get_fileformat(buffer) + 1;
-        let mut held = buffer.ml();
-        let mut b0 = ZeroBlock(held.page_mut(id));
-        b0.set_dirty(changed);
-        b0.set_flags(fileformat);
-        drop(held);
-        set_b0_fname(buffer, id);
-        let user = crate::os::users::username_within(B0_UNAME_SIZE as usize);
-        let mut host = [0u8; B0_HNAME_SIZE as usize];
-        crate::os::env::hostname_into(&mut host);
-        let mut held = buffer.ml();
-        let mut b0 = ZeroBlock(held.page_mut(id));
-        let uname = b0.uname_mut();
-        uname[..user.len()].copy_from_slice(&user);
-        uname[user.len()] = 0;
-        uname[B0_UNAME_SIZE as usize - 1] = 0;
-        let hname = b0.hname_mut();
-        let host = cstr::until_nul(&host);
-        hname[..host.len()].copy_from_slice(host);
-        hname[host.len()] = 0;
-        hname[B0_HNAME_SIZE as usize - 1] = 0;
-        b0.set_pid(process_id());
-        drop(held);
-    }
+    let changed = buffer.b_changed() != 0;
+    let fileformat = get_fileformat(buffer) + 1;
+    let mut held = buffer.ml();
+    let mut b0 = ZeroBlock(held.page_mut(id));
+    b0.set_dirty(changed);
+    b0.set_flags(fileformat);
+    drop(held);
+    set_b0_fname(buffer, id);
+    let user = crate::os::users::username_within(B0_UNAME_SIZE as usize);
+    let mut host = [0u8; B0_HNAME_SIZE as usize];
+    crate::os::env::hostname_into(&mut host);
+    let mut held = buffer.ml();
+    let mut b0 = ZeroBlock(held.page_mut(id));
+    let uname = b0.uname_mut();
+    uname[..user.len()].copy_from_slice(&user);
+    uname[user.len()] = 0;
+    uname[B0_UNAME_SIZE as usize - 1] = 0;
+    let hname = b0.hname_mut();
+    let host = cstr::until_nul(&host);
+    hname[..host.len()].copy_from_slice(host);
+    hname[host.len()] = 0;
+    hname[B0_HNAME_SIZE as usize - 1] = 0;
+    b0.set_pid(process_id());
+    drop(held);
 
     // Always sync block zero, so that findswapname can read the file name
-    // out of the swap file. Not for a help or spell buffer. This only
-    // does anything once there is a swap file; otherwise it happens when
-    // one is created.
+    // out of the swap file. Not for a help buffer. This only does
+    // anything once there is a swap file; otherwise it happens when one is
+    // created.
     buffer.ml().put(id, true);
-    if !buffer.b_help() && !buffer.b_spell() {
+    if !buffer.b_help() {
         // Best effort; there may not be a swap file yet.
         let _ = sync_swap(buffer.ml().memfile(), Scope::Filed, false, false);
     }
@@ -330,16 +326,6 @@ pub fn ml_open_file(buffer: Buf) {
         || buffer.terminal().is_some()
     {
         return; // nothing to do
-    }
-
-    // A spell buffer gets a temp file name.
-    if buffer.b_spell() {
-        if let Some(fname) = temp_name() {
-            // A spell buffer keeps working without a swap file.
-            let _ = open_swap_file(buffer.ml().memfile(), fname.as_cstr().to_owned());
-        }
-        buffer.set_b_may_swap(false);
-        return;
     }
 
     // Try every directory in 'directory'.
