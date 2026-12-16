@@ -6,9 +6,9 @@
 use crate::eval::fs::modify_fname;
 use crate::memory::XString;
 use crate::os::env::{getenv_owned, with_home_dir};
-use crate::path::{path_fnamencmp, path_tail, vim_ispathsep};
+use crate::path::{is_path_separator, path_fnamencmp, path_tail};
 use crate::winlayer::Buf;
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 
 /// `$HOME` as a directory name: its value, or -- when that is itself
 /// written with a `~` -- the full path it stands for, without the trailing
@@ -22,7 +22,7 @@ fn home_env() -> Option<Vec<u8>> {
     let mut full = modify_fname(c":p", &mut 0, false, home, home.count_bytes()).1;
     // The name up to its first NUL, as the C measured it.
     full.truncate(full.iter().position(|&b| b == 0).unwrap_or(full.len()));
-    if full.last().is_some_and(|&b| vim_ispathsep(c_int::from(b))) {
+    if full.last().is_some_and(|&b| is_path_separator(b)) {
         // Drop the '/' that gets added to a directory.
         full.pop();
     }
@@ -71,7 +71,7 @@ fn tilde_into(src: &[u8], homes: [Option<&[u8]>; 2], room: usize, one: bool) -> 
             let next = at(i + len);
             if len != 0
                 && path_fnamencmp(&src[i..], home, len) == 0
-                && (vim_ispathsep(c_int::from(next)) || (!one && is_separator(next)) || next == 0)
+                && (is_path_separator(next) || (!one && is_separator(next)) || next == 0)
             {
                 i += len;
                 room -= 1;

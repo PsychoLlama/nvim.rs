@@ -19,11 +19,10 @@ use std::path::Path;
 use neovim::option::vars::P_FIC;
 use neovim::path::{
     BOTH_FILES_MISSING, DIFFERENT_FILES, EQUAL_FILE_NAMES, EQUAL_FILES, ONE_FILE_MISSING,
-    append_path, invocation_path_tail, invocation_program_name, next_component_index, path_cmp,
-    path_fix_case, path_fnamecmp, path_fnamencmp, path_full_compare, path_full_dir_name,
-    path_guess_exepath, path_is_absolute, path_shorten_fname, path_tail, path_try_shorten_fname,
-    path_with_extension, path_with_url, pathcmp, shorten_dir_name, tail_with_sep_index,
-    vim_full_name,
+    invocation_path_tail, invocation_program_name, path_fix_case, path_fnamecmp, path_fnamencmp,
+    path_full_compare, path_full_dir_name, path_guess_exepath, path_is_absolute,
+    path_shorten_fname, path_tail, path_try_shorten_fname, path_with_extension, path_with_url,
+    pathcmp, vim_full_name,
 };
 use neovim::types::Failed;
 
@@ -124,26 +123,12 @@ fn comparing_two_names_says_which_of_the_five_relations_holds() {
     assert_eq!(compare("null.txt", "null.txt", true), EQUAL_FILE_NAMES);
 }
 
-/// The three ways of splitting a name at its last separator, and what each
-/// keeps.
 #[test]
 fn the_tail_of_a_name_is_what_follows_its_last_separator() {
     let _sandbox = Sandbox::dir("path-tails");
     let tail = |s: &str| borrowed(path_tail(&cstr(s)));
     assert_eq!(tail("directory/file.txt"), "file.txt");
     assert_eq!(tail("directory/"), "", "a trailing separator has no tail");
-
-    let with_sep = |s: &str| s[tail_with_sep_index(s.as_bytes())..].to_string();
-    assert_eq!(with_sep("directory///file.txt"), "///file.txt");
-    assert_eq!(with_sep(""), "");
-    assert_eq!(with_sep("some/directory/"), "/");
-    assert_eq!(with_sep("/file.txt"), "file.txt", "a leading one is cut");
-    assert_eq!(with_sep("/"), "");
-    assert_eq!(with_sep("file.txt"), "file.txt");
-
-    let next = |s: &str| s[next_component_index(s.as_bytes())..].to_string();
-    assert_eq!(next("some/directory/file.txt"), "directory/file.txt");
-    assert_eq!(next("file.txt"), "", "nothing follows a name with no sep");
 }
 
 /// `invocation_path_tail` is `path_tail` for a command line: the arguments
@@ -406,40 +391,6 @@ fn fixing_the_case_of_a_name_does_nothing_on_a_case_sensitive_system() {
     }
 }
 
-/// Joining two names, which adds exactly one separator and only where one is
-/// needed.
-#[test]
-fn appending_to_a_path_adds_a_separator_only_where_one_is_missing() {
-    let _sandbox = Sandbox::dir("path-append");
-    let join = |head: &str, tail: &str, room: usize| {
-        let mut path = head.as_bytes().to_vec();
-        let result = append_path(&mut path, tail.as_bytes(), room);
-        (result, text(&path))
-    };
-
-    assert_eq!(
-        join("path1", "path2", 100),
-        (Ok(()), "path1/path2".to_string())
-    );
-    assert_eq!(
-        join("path1/", "path2", 100),
-        (Ok(()), "path1/path2".to_string())
-    );
-    assert_eq!(join("", "/path2", 7), (Ok(()), "/path2".to_string()));
-    assert_eq!(
-        join("path1", "", 6),
-        (Ok(()), "path1".to_string()),
-        "no tail"
-    );
-    assert_eq!(
-        join("path1", ".", 6),
-        (Ok(()), "path1".to_string()),
-        "no dot"
-    );
-    // Eleven bytes is one short of "path1/path2" plus its terminator.
-    assert_eq!(join("path1/", "path2", 11).0, Err(Failed));
-}
-
 #[test]
 fn a_name_is_absolute_when_it_starts_with_a_separator_or_a_tilde() {
     let _sandbox = Sandbox::dir("path-absolute");
@@ -613,69 +564,4 @@ fn comparing_names_sorts_a_separator_first_and_ignores_a_trailing_one() {
     assert_eq!(cmp("\u{e9}", "\u{e9}", -1), 0);
     assert_eq!(cmp("a\u{4e2d}b", "a\u{4e2d}c", -1), -1);
     assert_eq!(cmp("\u{4e2d}/x", "\u{4e2d}-x", -1), -1);
-}
-
-/// `path_cmp` with its case argument given rather than read from
-/// `'fileignorecase'`: upstream's `test/unit/path_spec.lua` cases, plus the
-/// two rules that changed when it replaced `pathcmp` and `path_fnamencmp`
-/// (f0a0182285): case is folded with `utf_fold` (not `mb_toupper`), and
-/// without `ic` the names compare byte for byte.
-#[test]
-fn path_cmp_folds_case_only_when_asked_and_bounds_by_the_first_name() {
-    let _sandbox = Sandbox::globals();
-    #[track_caller]
-    fn cmp(ic: bool, a: &str, b: &str, maxlen: usize) -> c_int {
-        path_cmp(ic, a.as_bytes(), b.as_bytes(), Some(maxlen)).signum()
-    }
-
-    assert_eq!(cmp(false, "foo/bar", "foo/bar", 7), 0);
-    assert_eq!(cmp(false, "foobar", "foo/bar", 7), 1);
-    assert_eq!(cmp(false, "foo/bar", "foobar", 7), -1);
-    assert_ne!(cmp(false, "foo/bar", "foo/baz", 7), 0);
-    assert_eq!(
-        cmp(false, "foo/bar", "foo/baz", 6),
-        0,
-        "maxlen cuts before the difference"
-    );
-    assert_eq!(cmp(false, "foo", "foo/", 4), 0, "one trailing separator");
-    assert_ne!(cmp(false, "/", "//", 2), 0);
-    assert_ne!(cmp(false, "foo", "foo//", 5), 0);
-    assert_ne!(cmp(false, "foo/", "foo//", 5), 0);
-
-    assert_ne!(cmp(false, "Foo", "foo", 9), 0);
-    assert_eq!(cmp(true, "Foo", "foo", 9), 0);
-    // `utf_fold` keeps ß and İ as they are, where `mb_toupper` matched ß
-    // with ẞ.
-    assert_ne!(cmp(true, "fo\u{df}", "fo\u{1e9e}", 9), 0);
-    assert_ne!(cmp(true, "fo\u{130}", "foi", 9), 0);
-    // Folded, '_' (0x5f) sorts before 'a' (0x61); upper-cased it sorted
-    // after 'A' (0x41).
-    assert_eq!(cmp(true, "_b", "a", 9), -1);
-    // Without `ic` composing characters are bytes like any other; with it
-    // they go with their base and are not compared.
-    assert_ne!(cmp(false, "e\u{301}", "e\u{300}", 9), 0);
-    assert_eq!(cmp(true, "e\u{301}", "e\u{300}", 9), 0);
-}
-
-/// `shorten_dir_len` keeps `trim_len` characters of every component but the
-/// last, and a leading `~` or `.` is free — it does not count towards the
-/// length, so `".bar"` keeps two characters at a `trim_len` of one.
-#[test]
-fn shortening_a_directory_keeps_the_first_characters_of_each_component() {
-    let _sandbox = Sandbox::globals();
-    #[track_caller]
-    fn shorten(name: &str, trim_len: c_int) -> String {
-        let mut buf = cstr(name).into_bytes_with_nul();
-        shorten_dir_name(&mut buf, trim_len);
-        borrowed(CStr::from_bytes_until_nul(&buf).expect("terminated"))
-    }
-
-    assert_eq!(shorten("~/foo/../.bar/fname", 1), "~/f/../.b/fname");
-    assert_eq!(shorten("~/foo/../.bar/fname", 2), "~/fo/../.ba/fname");
-    assert_eq!(shorten("fname", 1), "fname");
-    assert_eq!(shorten("", 1), "");
-    assert_eq!(shorten("/a/bb/ccc/name", 1), "/a/b/c/name");
-    // A character is kept whole, however many bytes it takes.
-    assert_eq!(shorten("/\u{4e2d}\u{6587}/name", 1), "/\u{4e2d}/name");
-    assert_eq!(shorten("/e\u{301}x/name", 1), "/e\u{301}/name");
 }

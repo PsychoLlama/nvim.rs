@@ -29,7 +29,7 @@ use crate::grid::{default_grid_ref, default_gridview};
 use crate::highlight_group::{HLF_T, HLF_TP, HLF_TPF, HLF_TPS};
 use crate::mbyte::c_cluster_len;
 use crate::normal::{SHOWCMD_BUF, showcmd_update_clear_state};
-use crate::path::shorten_dir;
+use crate::path::shortened;
 use crate::statusline::defs::StlClickDefinition_type_0;
 use crate::statusline::state::TAB_PAGE_CLICK_DEFS;
 use crate::types::{ApiString, BufferHandle, Object, TabpageHandle};
@@ -203,7 +203,7 @@ fn draw_default_tabline() {
 
         let room = scol - col + tabwidth - 1;
         if room > 0 {
-            col += paint_bufname(col, room, attr, trans_bufname(cwp.buffer()));
+            col += paint_bufname(col, room, attr, &trans_bufname(cwp.buffer()));
         }
         paint_schar(col, ScreenChar::ascii(b' '), attr);
         col += 1;
@@ -250,10 +250,8 @@ fn paint_wincount(col: c_int, wincount: c_int, attr: c_int, cwp: Win) -> Option<
 /// `room` cells, answering how many cells it took.
 ///
 /// The name is cut from the *front*: what matters about a path is its tail.
-fn paint_bufname(col: c_int, room: c_int, attr: c_int, mut name: Vec<u8>) -> c_int {
-    name.push(0);
-    shorten_dir(&mut name);
-    let name = crate::cstr::until_nul(&name);
+fn paint_bufname(col: c_int, room: c_int, attr: c_int, name: &[u8]) -> c_int {
+    let name = &shortened(crate::cstr::until_nul(name), 1)[..];
     let mut len = strsize(name);
     let mut at = 0;
     // The walk cannot pass the end: what is left there is zero cells wide.

@@ -76,7 +76,7 @@ use crate::os::fs::{
 use crate::os::input::os_breakcheck;
 use crate::os::libc::{int64_t, off_t};
 use crate::path::{
-    add_pathsep, after_pathsep, dir_of_file_exists, path_fnamecmp, path_is_absolute,
+    add_pathsep, dir_of_file_exists, follows_separator, path_fnamecmp, path_is_absolute,
     path_shorten_fname, path_tail, path_with_url, vim_full_name,
 };
 use crate::pos::MAXLNUM;

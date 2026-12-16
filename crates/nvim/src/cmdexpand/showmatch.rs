@@ -27,7 +27,7 @@ use crate::message::{
 use crate::options::{OPT_WIM_FLAG_NOINSERT, OPT_WIM_FLAG_NOSELECT, OptWimFlags};
 use crate::os::fs::dir_exists;
 use crate::path::MAXPATHL;
-use crate::path::{tail_index, vim_ispathsep};
+use crate::path::{is_path_separator, tail_start};
 use crate::popupmenu::pum_clear;
 use crate::ui::state::COLUMNS;
 use crate::ui::state::UI_MESSAGES;
@@ -287,7 +287,7 @@ pub(crate) fn showmatches_gettail(s: &[u8], eager: bool) -> usize {
 
     let mut p = 0;
     while p < s.len() && s[p] != 0 {
-        if vim_ispathsep(c_int::from(s[p])) {
+        if is_path_separator(s[p]) {
             if eager {
                 t = p + 1;
             } else {
@@ -316,7 +316,7 @@ pub(crate) fn expand_showtail(expand: &Expand) -> bool {
     }
 
     let pattern = expand.pattern_text();
-    let end = tail_index(pattern);
+    let end = tail_start(pattern);
     if end == 0 {
         // There is no path separator.
         return false;
@@ -430,7 +430,7 @@ pub fn addstar(fname: &[u8], context: ExpandContext) -> XString {
     // $ could be anywhere in the tail.
     // ` could be anywhere in the file name.
     // When the name ends in '$' don't add a star, remove the '$'.
-    let tail = tail_index(&out);
+    let tail = tail_start(&out);
     let mut ends_in_star = out.last() == Some(&b'*');
     // An odd number of backslashes before it escapes the star.
     for &c in out[..len.saturating_sub(1)].iter().rev() {

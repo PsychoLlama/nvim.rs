@@ -27,7 +27,7 @@ use crate::path::{ExpandFlags, add_pathsep};
 
 use crate::option::defs::OptionSetFlags;
 use crate::types::Failed;
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 use std::rc::Rc;
 
 /// Which half of a package's work [`add_pack_plugins`] should do.
@@ -65,11 +65,11 @@ impl PackWork {
 /// is the form the entries of 'runtimepath' are compared against.
 fn package_root(fname: &CStr) -> XString {
     let name = fname.to_bytes();
-    let mut p1 = past_head_index(name);
+    let mut p1 = head_len(name);
     let (mut p2, mut p3, mut p4) = (p1, p1, p1);
     let mut p = p1;
     while p < name.len() {
-        if vim_ispathsep_nocolon(c_int::from(name[p])) {
+        if is_path_separator(name[p]) {
             p4 = p3;
             p3 = p2;
             p2 = p1;
@@ -102,8 +102,8 @@ fn names_an_after_dir(entry: &[u8]) -> bool {
     };
     let next = entry.get(p + 5).copied().unwrap_or(0);
     p > 0
-        && vim_ispathsep(c_int::from(entry[p - 1]))
-        && (vim_ispathsep(c_int::from(next)) || next == 0 || next == b',')
+        && is_path_separator(entry[p - 1])
+        && (is_path_separator(next) || next == 0 || next == b',')
 }
 
 /// Find `ffname` in 'runtimepath', ignoring `/` versus `\`, and stop at the

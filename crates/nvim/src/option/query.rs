@@ -33,7 +33,7 @@ use crate::options::*;
 use crate::optionstr::OptStringRef;
 use crate::os::env::env_set;
 use crate::os::libc::{int64_t, uint8_t};
-use crate::path::{full_name_save, tail_index};
+use crate::path::{full_name_save, tail_start};
 use crate::state::mode::STATE;
 use crate::types::{Buffer, Callback, ExArg, Failed, OptInt, ScriptId, TypVal};
 use slot::EditPart;
@@ -479,7 +479,7 @@ pub(crate) fn next_option_part<'a>(option: &'a [u8], part: &mut Vec<u8>) -> &'a 
 pub(crate) fn csh_like_shell() -> bool {
     p_sh(|sh| {
         let sh = sh.to_bytes();
-        find_bytes(&sh[tail_index(sh)..], b"csh").is_some()
+        find_bytes(&sh[tail_start(sh)..], b"csh").is_some()
     })
 }
 
@@ -487,7 +487,7 @@ pub(crate) fn csh_like_shell() -> bool {
 pub(crate) fn fish_like_shell() -> bool {
     p_sh(|sh| {
         let sh = sh.to_bytes();
-        find_bytes(&sh[tail_index(sh)..], b"fish").is_some()
+        find_bytes(&sh[tail_start(sh)..], b"fish").is_some()
     })
 }
 

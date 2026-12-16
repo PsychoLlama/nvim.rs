@@ -22,7 +22,7 @@ use crate::fuzzy::{FUZZY_SCORE_NONE, fuzzy_match_str};
 use crate::lua::executor::nlua_call_user_expand_func;
 use crate::option::next_option_part;
 use crate::path::MAXPATHL;
-use crate::path::{ExpandFlags, expand_wildcards, path_is_absolute, vim_ispathsep};
+use crate::path::{ExpandFlags, expand_wildcards, is_path_separator, path_is_absolute};
 use crate::regexp::RegMatch;
 use crate::regexp::vim_regexec;
 use crate::runtime::state::CURRENT_SCTX;
@@ -87,8 +87,7 @@ pub(crate) fn expand_shellcmd(filepat: &CStr, flagsarg: ExpandFlags) -> Vec<XStr
 
     let at = |i: usize| pat.get(i).copied().unwrap_or(0);
     let path: Vec<u8> = if at(0) == b'.'
-        && (vim_ispathsep(c_int::from(at(1)))
-            || (at(1) == b'.' && vim_ispathsep(c_int::from(at(2)))))
+        && (is_path_separator(at(1)) || (at(1) == b'.' && is_path_separator(at(2))))
     {
         b".".to_vec()
     } else if path_is_absolute(&c_string(&pat)) {
@@ -140,7 +139,7 @@ pub(crate) fn expand_shellcmd(filepat: &CStr, flagsarg: ExpandFlags) -> Vec<XStr
                 flags -= ExpandFlags::DIR;
             }
 
-            // Upstream's `after_pathsep`: does the entry already end in one?
+            // Upstream's `follows_separator`: does the entry already end in one?
             seplen = usize::from(pathlen == 0 || path[e - 1] != b'/');
         }
 

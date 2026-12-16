@@ -111,7 +111,7 @@ impl RtpParts<'_> {
     /// Append `/<appname>` and then each of `sufs`, separated by [`PATHSEP`].
     ///
     /// The leading separator is only written when the directory did not
-    /// already end in one (C's `after_pathsep`, which on this platform is
+    /// already end in one (C's `follows_separator`, which on this platform is
     /// exactly "the previous byte is a [`PATHSEP`]").
     fn push_components(&self, out: &mut Vec<u8>, sufs: &[&[u8]]) {
         let sep = PATHSEP;

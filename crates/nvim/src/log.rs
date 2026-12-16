@@ -54,7 +54,7 @@ use crate::os::fs::{MkdirFailure, dir_exists, mkdir_recurse};
 use crate::os::libc::int32_t;
 use crate::os::libc::{int16_t, int64_t};
 use crate::os::time::{os_localtime, tm_zeroed};
-use crate::path::{concat_fnames, tail_index};
+use crate::path::{concat_fnames, tail_start};
 use crate::types::Vv;
 use core::ffi::{CStr, c_int};
 pub use logmsg::{LOG_DEBUG, LOGLVL_DBG, LOGLVL_ERR, LOGLVL_INF, LOGLVL_WRN, Line, logmsg_line};
@@ -414,7 +414,7 @@ fn name_is_stale(ui: bool) -> bool {
 /// Rebuild [`NAME`] from the parent server (`$NVIM`), `v:servername`, or the
 /// pid, in that order.
 fn regen_name(ui: bool) {
-    let tail = |s: &[u8]| s[tail_index(s)..].to_vec();
+    let tail = |s: &[u8]| s[tail_start(s)..].to_vec();
     let parent = tail(&env_get_bounded(ENV_NVIM));
     let servername = tail(&vim_var_bytes(Vv::Servername));
     let mut name = if !parent.is_empty() {

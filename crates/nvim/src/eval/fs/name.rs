@@ -40,8 +40,8 @@ use crate::mbyte::Codepoint;
 use crate::mbyte::{cluster_len, head_off};
 use crate::memory::XString;
 use crate::os::fs::{dir_exists, dirname_text};
-use crate::path::{MAXPATHL, add_pathsep, after_pathsep};
-use crate::path::{full_name_save, path_fnamencmp, path_with_url, tail_index, vim_is_abs_name};
+use crate::path::{MAXPATHL, add_pathsep, follows_separator};
+use crate::path::{full_name_save, path_fnamencmp, path_with_url, tail_start, vim_is_abs_name};
 use crate::strings::{find_char, shellescape};
 use crate::types::TypVal;
 use core::ffi::{CStr, c_int};
@@ -261,7 +261,7 @@ fn trim_stages(mods: &mut Mods<'_>, f: &mut Fname<'_>, valid: &mut c_int) {
     // `base` is where in the string the group started; every offset below
     // is from there.
     let mut base = f.start;
-    let mut tail = tail_index(f.cstr().to_bytes());
+    let mut tail = tail_start(f.cstr().to_bytes());
     let mut start = 0usize;
     let mut len = f.cstr().to_bytes().len();
 
@@ -281,7 +281,7 @@ fn trim_stages(mods: &mut Mods<'_>, f: &mut Fname<'_>, valid: &mut c_int) {
         *valid |= VALID_HEAD.cast_signed();
         mods.advance(2);
         let s = until_nul(&f.with_nul()[base..]);
-        while tail > head && after_pathsep(s, tail) {
+        while tail > head && follows_separator(s, tail) {
             tail -= head_off(s, tail - 1) + 1;
         }
         len = tail.max(head) - start;
@@ -291,7 +291,7 @@ fn trim_stages(mods: &mut Mods<'_>, f: &mut Fname<'_>, valid: &mut c_int) {
             base = 0;
             (tail, start, len, head) = (0, 0, 1, 0);
         } else {
-            while tail > head && !after_pathsep(s, tail) {
+            while tail > head && !follows_separator(s, tail) {
                 tail -= head_off(s, tail - 1) + 1;
             }
         }

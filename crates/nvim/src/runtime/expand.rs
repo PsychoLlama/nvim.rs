@@ -21,7 +21,7 @@ use crate::mbyte::head_off;
 use crate::option::vars::{P_PP, P_RTP};
 use crate::path::remove_duplicate_names;
 
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 use std::ffi::CString;
 
 /// What a completion round looks for: script files, or — on the second round,
@@ -95,7 +95,7 @@ fn trim_match(matched: &XString, keep_ext: bool, pat_pathsep_cnt: usize) -> XStr
     // the byte at the walk's position, which starts at the terminator.
     let mut s = e;
     while s > 0 {
-        if vim_ispathsep(c_int::from(cstr::byte_at(text, s))) {
+        if is_path_separator(cstr::byte_at(text, s)) {
             match_pathsep_cnt += 1;
             if match_pathsep_cnt > pat_pathsep_cnt {
                 break;
@@ -123,10 +123,7 @@ fn collect_runtime_matches(
         glob_rounds(pat, dir.to_bytes(), flags, &mut found);
     }
 
-    let pat_pathsep_cnt = pat
-        .iter()
-        .filter(|&&b| vim_ispathsep(c_int::from(b)))
-        .count();
+    let pat_pathsep_cnt = pat.iter().filter(|&&b| is_path_separator(b)).count();
     let mut found: Vec<XString> = found
         .iter()
         .map(|matched| trim_match(matched, keep_ext, pat_pathsep_cnt))
@@ -194,7 +191,7 @@ pub(crate) fn packadd_dir_matches(pat: &CStr) -> Option<Vec<XString>> {
     // Offer the package name, not the path it was found at.
     let mut found: Vec<XString> = found
         .iter()
-        .map(|matched| XString::from_bytes(&matched[tail_index(matched)..]))
+        .map(|matched| XString::from_bytes(&matched[tail_start(matched)..]))
         .collect();
 
     if found.is_empty() {

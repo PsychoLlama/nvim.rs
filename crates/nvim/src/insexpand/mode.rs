@@ -279,7 +279,7 @@ pub fn ins_compl_accept_char(c: Codepoint) -> bool {
         // expands files in "proto", not "proto/" as a whole.
         CtrlXMode::Files => {
             let isfilec = vim_isfilec(c);
-            isfilec && !vim_ispathsep(c.get())
+            isfilec && c != ::filename::SEPARATOR
         }
         // Command line and omni completion take just about any printable
         // character, but do stop at white space.

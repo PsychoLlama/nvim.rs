@@ -258,7 +258,7 @@ pub(crate) fn wildcards_equal(s1: &[u8], s2: &[u8]) -> bool {
 pub(crate) fn ff_path_in_stoplist(path: &Name, path_len: usize, stopdirs: &[Name]) -> bool {
     // Eat up trailing path separators, except the first.
     let mut path_len = path_len;
-    while path_len > 1 && vim_ispathsep(c_int::from(path.at(path_len - 1))) {
+    while path_len > 1 && is_path_separator(path.at(path_len - 1)) {
         path_len -= 1;
     }
     // If no path consider it as match.
@@ -268,6 +268,6 @@ pub(crate) fn ff_path_in_stoplist(path: &Name, path_len: usize, stopdirs: &[Name
 
     stopdirs.iter().any(|stop| {
         path_fnamencmp(stop.bytes(), path.bytes(), path_len) == 0
-            && (stop.len() <= path_len || vim_ispathsep(c_int::from(stop.at(path_len))))
+            && (stop.len() <= path_len || is_path_separator(stop.at(path_len)))
     })
 }

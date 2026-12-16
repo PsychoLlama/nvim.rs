@@ -17,7 +17,7 @@
 use crate::cstr;
 use crate::env::{expand_env_within, home_to_tilde};
 use crate::memfile::BlockId;
-use crate::path::tail_index;
+use crate::path::tail_start;
 use core::ffi::{CStr, c_int, c_long};
 use std::io::Read;
 
@@ -404,7 +404,7 @@ pub(crate) fn swapfile_is_for_other_file(buffer: Buf, fname: &CStr) -> bool {
     // directory names need not agree — they can be reached through
     // different mount points — so only the tails are compared.
     let stored = cstr::until_nul(b0.fname());
-    let stored_tail = &stored[tail_index(stored)..];
+    let stored_tail = &stored[tail_start(stored)..];
     let held = buffer.read();
     let full = held.name.full();
     if b0.flags() & B0_SAME_DIR != 0

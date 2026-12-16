@@ -27,7 +27,7 @@ fn full_name_of(name: &CStr, force: bool) -> Name {
 /// Does `name` need a path separator adding before something else goes
 /// after it?
 fn needs_separator(name: &Name) -> bool {
-    !after_pathsep(name.bytes(), name.len())
+    !follows_separator(name.bytes(), name.len())
 }
 
 /// Where the search should start when the given path is relative.
@@ -46,13 +46,12 @@ fn starting_dir(
 ) -> Result<usize, ()> {
     let bytes = path.to_bytes();
     let second = cstr::byte_at(bytes, 1);
-    let dot_slash =
-        bytes.first() == Some(&b'.') && (vim_ispathsep(c_int::from(second)) || second == 0);
+    let dot_slash = bytes.first() == Some(&b'.') && (is_path_separator(second) || second == 0);
     if dot_slash
         && (!tagfile || !cpo_has(CpoFlag::DOTTAG))
         && let Some(rel_fname) = rel_fname
     {
-        let len = tail_index(rel_fname.to_bytes());
+        let len = tail_start(rel_fname.to_bytes());
         let dir = Name::from_bytes(&rel_fname.to_bytes()[..len]);
         ctx.start_dir = Some(
             if !vim_is_abs_name(rel_fname) && len + 1 < MAXPATHL as usize {
@@ -150,7 +149,7 @@ fn wildcard_tail(wc_part: &[u8]) -> Result<Name, ()> {
         }
 
         at += used;
-        if at < wc_part.len() && !vim_ispathsep(c_int::from(wc_part[at])) {
+        if at < wc_part.len() && !is_path_separator(wc_part[at]) {
             let arg0 = "/";
             semsg!(
                 "E343: Invalid path: '**[number]' must be at the end of the path or be followed by '{arg0}'."
@@ -193,7 +192,7 @@ fn first_frame(ctx: &mut FindContext) -> Result<Name, ()> {
     }
 
     // The fixed part's last component is a name, not a directory.
-    let tail = tail_index(ctx.fix_path.bytes());
+    let tail = tail_start(ctx.fix_path.bytes());
     let mut kept = ctx.fix_path.len();
     if tail > 0 {
         // Do not add '..' to the path and start upwards searching.

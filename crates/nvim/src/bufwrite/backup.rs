@@ -196,7 +196,7 @@ pub(crate) fn backup_name(
     }
 
     let len = dir.len();
-    if len > 1 && after_pathsep(dir, len) && dir[len - 1] == dir[len - 2] {
+    if len > 1 && follows_separator(dir, len) && dir[len - 1] == dir[len - 2] {
         // The entry ends with '//': encode the file's full path into the
         // backup's name so two files never collide.
         let mangled = percent_swname(&dir[..len - 1], Some(fname));
@@ -254,7 +254,7 @@ fn want_backup_copy(
     // and mode? Find a name that does not exist yet and try it out. The
     // name is a hidden swap file's, so that file watchers' usual ignore
     // patterns cover this short-lived probe.
-    let dir = &fname.to_bytes()[..tail_index(fname.to_bytes())];
+    let dir = &fname.to_bytes()[..tail_start(fname.to_bytes())];
     let mut i: c_int = 4913;
     let tmp_fname = loop {
         let mut name = dir.to_vec();

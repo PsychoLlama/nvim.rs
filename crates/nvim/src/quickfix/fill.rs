@@ -30,7 +30,7 @@ use crate::memory::XString;
 use crate::option::defs::OptionSetFlags;
 use crate::option::vars::P_QFTF;
 use crate::os::fs::current_dir;
-use crate::path::tail_index;
+use crate::path::tail_start;
 use crate::types::Handle;
 use crate::types::VarLock;
 use crate::winlayer::Buf;
@@ -175,7 +175,7 @@ fn qf_buf_line(
                 // :helpgrep entries name the help file only.
                 let held = errbuf.read();
                 let shown = held.name.shown().map_or(&b""[..], CStr::to_bytes);
-                out.extend_from_slice(&shown[tail_index(shown)..]);
+                out.extend_from_slice(&shown[tail_start(shown)..]);
                 drop(held);
             } else {
                 // Shorten the file name if not done already. For speed,

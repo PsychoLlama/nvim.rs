@@ -115,7 +115,7 @@ fn prepare_name(name: &[u8], options: FileNameOpts) -> XString {
 /// meant relative to the current directory and never looked for in `'path'`.
 fn rel_to_curdir(name: &[u8]) -> bool {
     let at = |i: usize| cstr::byte_at(name, i);
-    let ends_component = |i: usize| at(i) == 0 || vim_ispathsep(c_int::from(at(i)));
+    let ends_component = |i: usize| at(i) == 0 || is_path_separator(at(i));
     at(0) == b'.' && (ends_component(1) || (at(1) == b'.' && ends_component(2)))
 }
 
@@ -136,12 +136,7 @@ fn try_suffixes(stem: &[u8], find_what: c_int, suffixes: &[u8]) -> Option<XStrin
             && (find_what == FINDFILE_BOTH
                 || (find_what == FINDFILE_DIR) == dir_exists(candidate.as_cstr()))
         {
-            let mut name = candidate.bytes().to_vec();
-            name.push(0);
-            simplify_filename(&mut name);
-            let len = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-            name.truncate(len);
-            return Some(XString::from_bytes(&name));
+            return Some(XString::from_vec(simplify_filename(candidate.bytes())));
         }
         let suffix = suffixes.next()?;
         // Cut where upstream's `copy_option_part` into the rest of a
@@ -177,7 +172,7 @@ fn find_without_path(
         && rel_fname.count_bytes() + name.len() < MAXPATHL as usize
     {
         let rel_fname = rel_fname.to_bytes();
-        let stem = [&rel_fname[..tail_index(rel_fname)], &name[..]].concat();
+        let stem = [&rel_fname[..tail_start(rel_fname)], &name[..]].concat();
         if let Some(found) = try_suffixes(&stem, find_what, suffixes) {
             return Some(found);
         }

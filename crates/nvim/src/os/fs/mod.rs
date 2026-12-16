@@ -46,7 +46,7 @@ use crate::message_fmt::msg_cstr;
 use crate::option::vars::p_verbose;
 use crate::os::env::{ENV_SEPCHAR, getenv_owned};
 use crate::os::libc::{ptrdiff_t, size_t};
-use crate::path::{append_path, gettail_dir, save_abs_path};
+use crate::path::{append_path, directory_end, save_abs_path};
 use crate::smsg;
 use crate::startup::STDIN_FD;
 use crate::types::OptInt;
@@ -344,7 +344,7 @@ pub fn os_can_exe(
     abspath: Option<&mut Option<crate::memory::XString>>,
     use_path: bool,
 ) -> bool {
-    let has_dir = gettail_dir(name.to_bytes()) != 0;
+    let has_dir = directory_end(name.to_bytes()) != 0;
     if !use_path || has_dir {
         // A bare name has to come from `$PATH`: files in the current
         // directory are not executable by name.

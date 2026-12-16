@@ -55,7 +55,7 @@ use crate::os::input::fast_breakcheck;
 use crate::os::libc::tm;
 use crate::os::libc::{int64_t, time_t};
 use crate::os::time::{os_localtime_r, os_strftime, os_time, os_time_raw, tm_zeroed};
-use crate::path::{concat_fnames, full_name_save, tail_index, vim_ispathsep};
+use crate::path::{concat_fnames, full_name_save, tail_start};
 use crate::pos::clearpos;
 use crate::sha256::Sha256;
 use crate::spell::spell_check_window;

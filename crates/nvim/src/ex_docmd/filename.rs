@@ -42,7 +42,7 @@ use crate::file_search::{FileNameOpts, file_name_at_cursor};
 use crate::message::{E_USINGSID, emsg, msg_make};
 use crate::option::vars::{P_GP, P_MP, p_wic};
 use crate::path::{MAXPATHL, PATH_ESC_WILDCARDS};
-use crate::path::{full_name_save, has_wildcard, path_try_shorten_fname, tail_index};
+use crate::path::{full_name_save, has_wildcard, path_try_shorten_fname, tail_start};
 use crate::quickfix::grep_internal;
 use crate::runtime::estack_sfile;
 use crate::runtime::state::CURRENT_SCTX;
@@ -442,7 +442,7 @@ impl Named {
         if text.get(used) == Some(&b'<') {
             used += 1;
             if let Some(dot) = result.iter().rposition(|&b| b == b'.')
-                && dot >= tail_index(&result)
+                && dot >= tail_start(&result)
             {
                 result.truncate(dot);
             }

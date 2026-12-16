@@ -77,7 +77,7 @@ pub(crate) fn do_autocmd_dirchanged(new_dir: &CStr, scope: CdScope, cause: CdCau
 pub(crate) fn vim_chdirfile(fname: &CStr, cause: CdCause) -> Result<(), IoFailed> {
     let name = fname.to_bytes();
     let mut dir = name[..name.len().min(MAXPATHL as usize - 1)].to_vec();
-    dir.truncate(tail_with_sep_index(&dir));
+    dir.truncate(tail_start_with_separators(&dir));
     let dir = cstr::owned(&dir);
 
     let cwd = dirname_within(MAXPATHL as usize).unwrap_or_default();

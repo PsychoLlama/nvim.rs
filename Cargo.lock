@@ -22,6 +22,7 @@ dependencies = [
  "nvim-digraph",
  "nvim-errorformat",
  "nvim-eventloop",
+ "nvim-filename",
  "nvim-flags",
  "nvim-fuzzy",
  "nvim-globalcell",
@@ -123,6 +124,13 @@ dependencies = [
  "nvim-globalcell",
  "nvim-multiqueue",
  "nvim-uv",
+]
+
+[[package]]
+name = "nvim-filename"
+version = "0.0.0"
+dependencies = [
+ "nvim-unicode",
 ]
 
 [[package]]

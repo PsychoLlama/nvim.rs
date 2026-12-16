@@ -105,7 +105,7 @@ use crate::options::{
 };
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{size_t, time_t, uint8_t};
-use crate::path::vim_ispathsep;
+use crate::path::is_path_separator;
 use crate::popupmenu::state::PUM_WANT;
 use crate::popupmenu::{pum_check_clear, pum_ext_want_done};
 use crate::pos::{MAXCOL, MAXLNUM, clearpos, equalpos, lt};

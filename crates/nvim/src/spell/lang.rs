@@ -49,7 +49,7 @@ use crate::option::defs::OptError;
 use crate::option::vars::{P_ENC, p_enc};
 use crate::option::{split_option_part, valid_name};
 use crate::os::fs::os_remove;
-use crate::path::{path_fnamecmp, tail_index};
+use crate::path::{path_fnamecmp, tail_start};
 use crate::regexp::OwnedProg;
 use crate::regexp::{RE_MAGIC, vim_regcomp};
 use crate::spellfile::{is_read_from, spell_load_file};
@@ -404,7 +404,7 @@ impl LangParse {
         let lang = &mut self.lang;
         if filename {
             // The name is a file name; a region in it is pulled out.
-            let tail = tail_index(cstr::until_nul(lang));
+            let tail = tail_start(cstr::until_nul(lang));
             let at = lang[tail..len].iter().position(|&b| b == b'_');
             match at.map(|at| tail + at) {
                 Some(p)
@@ -539,7 +539,7 @@ impl LangParse {
             if internal {
                 put_name(&mut self.lang, b"internal wordlist");
             } else {
-                let tail = &spf_name[tail_index(spf_name)..];
+                let tail = &spf_name[tail_start(spf_name)..];
                 put_name(&mut self.lang, tail);
                 // Truncate at ".encoding.add".
                 if let Some(dot) = cstr::until_nul(&self.lang).iter().position(|&b| b == b'.') {

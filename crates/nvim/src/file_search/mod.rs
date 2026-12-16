@@ -36,9 +36,9 @@ use crate::os::fs::{dir_exists, dirname_within, os_chdir, path_exists};
 use crate::os::input::os_breakcheck;
 use crate::path::MAXPATHL;
 use crate::path::{
-    ExpandFlags, after_pathsep, expand_wildcards, full_name_save, path_fnamecmp, path_fnamencmp,
-    path_has_drive_letter, path_with_url, shorten_index, simplify_filename, tail_index,
-    tail_with_sep_index, vim_is_abs_name, vim_ispathsep,
+    ExpandFlags, expand_wildcards, follows_separator, full_name_save, has_drive_letter,
+    is_path_separator, path_fnamecmp, path_fnamencmp, path_with_url, shorten_index,
+    simplify_filename, tail_start, tail_start_with_separators, vim_is_abs_name,
 };
 use crate::types::{BoolVarValue, CdCause, CdScope, LineNr, SaveVEvent};
 use crate::winlayer::Buf;
@@ -159,11 +159,9 @@ impl Name {
         self.truncate(0);
     }
 
-    /// [`simplify_filename`] in place: the name it simplifies to, at the
-    /// length upstream's answer gives it.
+    /// [`simplify_filename`] in place.
     pub(crate) fn simplify(&mut self) {
-        let len = simplify_filename(&mut self.0);
-        self.truncate(len);
+        *self = Name::from_bytes(&simplify_filename(self.bytes()));
     }
 
     /// Forget the first `n` bytes, keeping the terminator.
@@ -295,7 +293,7 @@ impl Candidate {
 
     /// A path separator, unless `part` already ends in one.
     fn separator(part: &[u8]) -> &'static [u8] {
-        if after_pathsep(part, part.len()) {
+        if follows_separator(part, part.len()) {
             b""
         } else {
             b"/"
@@ -408,8 +406,7 @@ impl FindContext {
             // Stopping at a separator means there is still something
             // left, which is handled below by pushing every directory
             // expand_wildcards() returned back onto the stack.
-            while rest < frame.wc_path.len() && !vim_ispathsep(c_int::from(frame.wc_path.at(rest)))
-            {
+            while rest < frame.wc_path.len() && !is_path_separator(frame.wc_path.at(rest)) {
                 file_path.push(frame.wc_path.at(rest))?;
                 rest += 1;
             }
@@ -483,7 +480,8 @@ impl FindContext {
                 // If the file exists and we didn't already find it.
                 if exists && self.visited.current().add(file_path.bytes(), b"") {
                     if !path_with_url(file_path.as_cstr()) {
-                        file_path.len = simplify_filename(&mut file_path.buf);
+                        let simplified = simplify_filename(file_path.bytes());
+                        file_path.len = file_path.write_at(0, [&simplified, b"", b""]);
                     }
                     self.shorten(file_path);
                     return Ok(Some(i));
@@ -670,10 +668,10 @@ impl FindContext {
         }
 
         // Cut off the last directory.
-        while *path_end > 0 && vim_ispathsep(c_int::from(start_dir.at(*path_end))) {
+        while *path_end > 0 && is_path_separator(start_dir.at(*path_end)) {
             *path_end -= 1;
         }
-        while *path_end > 0 && !vim_ispathsep(c_int::from(start_dir.at(*path_end - 1))) {
+        while *path_end > 0 && !is_path_separator(start_dir.at(*path_end - 1)) {
             *path_end -= 1;
         }
         start_dir.truncate(*path_end);

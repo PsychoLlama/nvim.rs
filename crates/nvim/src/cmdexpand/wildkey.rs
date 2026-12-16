@@ -21,7 +21,7 @@ use crate::keycodes::SpecialKey;
 use crate::mbyte::head_off;
 use crate::option::vars::{P_LS, P_WMH, p_wmnu};
 use crate::option::wildchar;
-use crate::path::{PATHSEP_BYTE, vim_ispathsep};
+use crate::path::{SEPARATOR, is_path_separator};
 use crate::types::Key;
 use crate::window::last_status;
 use crate::winlayer::current_topframe;
@@ -34,7 +34,7 @@ use core::ffi::c_int;
 const UPSEG: &[u8] = b"/../";
 /// [`UPSEG`] without its leading separator.
 const UPSEG_TAIL: &[u8] = b"../";
-const _: () = assert!(PATHSEP_BYTE == b'/', "UPSEG hard-codes the path separator");
+const _: () = assert!(SEPARATOR == b'/', "UPSEG hard-codes the path separator");
 
 /// The byte at `i` of the command line, or NUL outside it.
 fn line_byte(cclp: Cc, i: c_int) -> u8 {
@@ -160,7 +160,7 @@ fn wildmenu_process_key_filenames(cclp: Cc, key: Key, expand: &Expand) -> Key {
 
     if key == SpecialKey::Down
         && cclp.cmdpos() > 0
-        && at(cclp.cmdpos() - 1) == PATHSEP_BYTE
+        && at(cclp.cmdpos() - 1) == SEPARATOR
         && (cclp.cmdpos() < 3 || at(cclp.cmdpos() - 2) != b'.' || at(cclp.cmdpos() - 3) != b'.')
     {
         // Go down a directory.
@@ -181,7 +181,7 @@ fn wildmenu_process_key_filenames(cclp: Cc, key: Key, expand: &Expand) -> Key {
                 break;
             }
             j -= back_to_head(j);
-            if vim_ispathsep(c_int::from(at(j))) {
+            if is_path_separator(at(j)) {
                 found = true;
                 break;
             }
@@ -189,7 +189,7 @@ fn wildmenu_process_key_filenames(cclp: Cc, key: Key, expand: &Expand) -> Key {
         if found
             && at(j - 1) == b'.'
             && at(j - 2) == b'.'
-            && (vim_ispathsep(c_int::from(at(j - 3))) || j == start + 2)
+            && (is_path_separator(at(j - 3)) || j == start + 2)
         {
             cmdline_del(cclp, j - 2);
             return recomplete();
@@ -212,7 +212,7 @@ fn wildmenu_process_key_filenames(cclp: Cc, key: Key, expand: &Expand) -> Key {
             break;
         }
         j -= back_to_head(j);
-        if vim_ispathsep(c_int::from(at(j))) {
+        if is_path_separator(at(j)) {
             if found {
                 i = j + 1;
                 break;

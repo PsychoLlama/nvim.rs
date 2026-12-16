@@ -23,7 +23,7 @@ use crate::memfile::BlockId;
 use crate::message::state::NO_LINES_MSG;
 use crate::message::{iemsg, set_keep_msg};
 use crate::message_fmt::msg_cstr;
-use crate::path::shorten_dir;
+use crate::path::shortened;
 use crate::siemsg;
 use crate::statusline::trans_bufname;
 use crate::types::LineNr;
@@ -145,10 +145,9 @@ fn report(buffer: Buf, fault: Fault) -> bool {
                 return false;
             }
             ML_GET_RECURSIVE.set(true);
-            let mut name = trans_bufname(buffer);
-            shorten_dir(&mut name);
+            let name = trans_bufname(buffer);
             // The missing space before "in buffer" is upstream's.
-            let name = cstr::owned(&name);
+            let name = cstr::owned(&shortened(cstr::until_nul(&name), 1));
             let name = msg_cstr(&name);
             siemsg!(
                 "E316: ml_get: Cannot find line {}in buffer {} {name}",

@@ -151,7 +151,7 @@ fn split_wild_component(
             // character it escapes is copied with the step below.
             buf[at] = pattern[at];
             at += 1;
-        } else if vim_ispathsep_nocolon(c_int::from(pattern[at])) {
+        } else if is_path_separator(pattern[at]) {
             if seen_wild {
                 break;
             }
@@ -467,7 +467,7 @@ pub fn match_suffix(fname: &[u8]) -> bool {
         setsuf = rest;
         if suffix.is_empty() {
             // An empty entry matches a name without a '.' in it.
-            if !fname[tail_index(fname)..].contains(&b'.') {
+            if !fname[tail_start(fname)..].contains(&b'.') {
                 return true;
             }
         } else if fname.len() >= suffix.len()

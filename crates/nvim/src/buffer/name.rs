@@ -28,7 +28,8 @@ use crate::message::emsg;
 use crate::os::fs::FileID;
 use crate::os::fs::{dir_exists, file_id};
 use crate::path::{
-    after_pathsep, concat_fnames, fix_fname, past_head_index, path_fnamecmp, tail_with_sep_index,
+    concat_fnames, fix_fname, follows_separator, head_len, path_fnamecmp,
+    tail_start_with_separators,
 };
 use crate::types::{CmdModFlags, Failed, LineNr};
 use crate::winlayer::{Buf, Win, tab_windows};
@@ -263,8 +264,8 @@ pub fn fname_expand(ffname: Option<&CStr>, sfname: Option<&CStr>) -> Option<(XSt
         // symbolic link to the directory `target`, `:edit link/` gives
         // `.../link/`, not `.../target/`.
         let name = sfname.as_cstr().to_bytes();
-        let end = if after_pathsep(name, name.len()) && name.len() > past_head_index(name) {
-            tail_with_sep_index(name)
+        let end = if follows_separator(name, name.len()) && name.len() > head_len(name) {
+            tail_start_with_separators(name)
         } else {
             name.len()
         };

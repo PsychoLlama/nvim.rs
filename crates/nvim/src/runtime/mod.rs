@@ -73,8 +73,8 @@ use crate::os::fs::os_file_is_readable;
 use crate::os::input::line_breakcheck;
 use crate::os::libc::{int64_t, ptrdiff_t};
 use crate::path::{
-    append_path, concat_fnames, fix_fname, gen_expand_wildcards, past_head_index, path_fnamecmp,
-    path_fnamencmp, path_with_extension, tail_index, vim_ispathsep, vim_ispathsep_nocolon,
+    append_path, concat_fnames, fix_fname, gen_expand_wildcards, head_len, is_path_separator,
+    path_fnamecmp, path_fnamencmp, path_with_extension, tail_start,
 };
 use crate::profile::PROF_YES;
 use crate::profile::{DO_PROFILING, startup_timing};

@@ -102,6 +102,8 @@ nvim-memline = { path = "../memline" }
 # editor's state. A variable's value is the editor's (`shada::Value` for
 # `TypVal`), and so is the text of every error.
 nvim-shada = { path = "../shada" }
+# File names as text: their parts, comparing, joining and simplifying them.
+nvim-filename = { path = "../filename" }
 # Digraphs: the default table, the user's own, and typing one.
 nvim-digraph = { path = "../digraph" }
 # C indenting: 'cindent', 'cinoptions' and 'cinkeys'.

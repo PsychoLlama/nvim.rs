@@ -104,7 +104,7 @@ pub(crate) fn file_name_at_cursor(
 }
 
 /// Is the `":/"` that separates a URL's scheme from its path at
-/// `line[at]`? [`path_is_url`] over a line.
+/// `line[at]`? The scheme before it is not looked at.
 fn url_at(line: &[u8], at: usize) -> bool {
     line.get(at..).unwrap_or_default().starts_with(b":/")
 }
@@ -150,7 +150,7 @@ fn name_length(name: &[u8], options: FileNameOpts) -> usize {
     let at = |i: usize| cstr::byte_at(name, i);
     // TODO(justinmk): Check for driveletter "x:/" at start, regardless of
     // 'isfname'.
-    let mut len = if path_has_drive_letter(name) { 2 } else { 0 };
+    let mut len = if has_drive_letter(name) { 2 } else { 0 };
     let mut in_type = true;
     let mut is_url = false;
     loop {
@@ -299,13 +299,9 @@ pub(crate) fn find_file_name_in_path(
     if options.has(FileNameOpts::HYP)
         && name.len() > 6
         && name.starts_with(b"file:/")
-        && !vim_ispathsep(c_int::from(name[6]))
+        && !is_path_separator(name[6])
     {
-        let off = if path_has_drive_letter(&name[6..]) {
-            6
-        } else {
-            5
-        };
+        let off = if has_drive_letter(&name[6..]) { 6 } else { 5 };
         name = &name[off..];
     }
 

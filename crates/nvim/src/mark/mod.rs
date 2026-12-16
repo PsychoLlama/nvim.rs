@@ -35,7 +35,7 @@ use crate::r#move::set_topline;
 use crate::options::OPT_JOP_FLAG_STACK;
 use crate::os::fs::dirname_within;
 use crate::path::MAXPATHL;
-use crate::path::{path_fnamecmp, path_shorten_fname, vim_ispathsep_nocolon};
+use crate::path::{is_path_separator, path_fnamecmp, path_shorten_fname};
 use crate::plines::linetabsize_disp_eol;
 use crate::tag::tagstack_clear_entry;
 use crate::types::Failed;
@@ -350,19 +350,18 @@ pub(super) fn fname2fnum(fname: &CStr) {
     // `~/` is expanded here rather than by `buflist_new`, because the
     // shada file stores the tilde form and two spellings of one path
     // would open two buffers.
-    let mut name = if bytes.first() == Some(&b'~')
-        && vim_ispathsep_nocolon(c_int::from(bytes.get(1).copied().unwrap_or(0)))
-    {
-        let mut home = expand_env_escaped(c"~/", None, false, None)
-            .as_cstr()
-            .to_bytes()
-            .to_vec();
-        home.truncate(room);
-        home.extend_from_slice(&bytes[2..]);
-        home
-    } else {
-        bytes.to_vec()
-    };
+    let mut name =
+        if bytes.first() == Some(&b'~') && is_path_separator(bytes.get(1).copied().unwrap_or(0)) {
+            let mut home = expand_env_escaped(c"~/", None, false, None)
+                .as_cstr()
+                .to_bytes()
+                .to_vec();
+            home.truncate(room);
+            home.extend_from_slice(&bytes[2..]);
+            home
+        } else {
+            bytes.to_vec()
+        };
     // `MAXPATHL` bytes with the NUL, as upstream's `NameBuff` copy.
     name.truncate(room);
     let name = XString::from_vec(name);

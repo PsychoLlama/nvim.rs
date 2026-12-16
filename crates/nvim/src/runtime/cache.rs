@@ -207,7 +207,7 @@ fn expand_pack_entry(
 /// the strict reading.
 pub(crate) fn path_is_after(dir: &[u8]) -> bool {
     let len = dir.len();
-    len >= 5 && (len < 6 || vim_ispathsep(c_int::from(dir[len - 6]))) && dir.ends_with(b"after")
+    len >= 5 && (len < 6 || is_path_separator(dir[len - 6])) && dir.ends_with(b"after")
 }
 
 /// Build the ordered search path from 'runtimepath' and 'packpath'.

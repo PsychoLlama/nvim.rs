@@ -17,9 +17,9 @@ use crate::memory::XString;
 use crate::os::env::with_home_dir;
 use crate::os::users::user_home_dir;
 use crate::path::MAXPATHL;
-use crate::path::{after_pathsep, vim_ispathsep};
+use crate::path::{follows_separator, is_path_separator};
 use crate::strings::escaped_bytes;
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 
 /// `$VAR` and `~` expanded in `src`, into a `MAXPATHL` result (cut where
 /// that buffer cuts it). `one` treats `src` as a single file name, so only
@@ -110,7 +110,7 @@ fn resolve_user_dir(src: &[u8], at: usize, room: usize) -> Expansion {
     while left > 0
         && byte_at(src, tail) != 0
         && vim_isfilec(Codepoint::from(src[tail]))
-        && !vim_ispathsep(c_int::from(src[tail]))
+        && !is_path_separator(src[tail])
     {
         left -= 1;
         tail += 1;
@@ -179,7 +179,7 @@ pub fn expand_env_bounded(
                 mut tail,
             } = if src[i] != b'~' {
                 resolve_env_var(src, i, room)
-            } else if next == 0 || vim_ispathsep(c_int::from(next)) || b" ,\t\n".contains(&next) {
+            } else if next == 0 || is_path_separator(next) || b" ,\t\n".contains(&next) {
                 // The home directory itself.
                 Expansion {
                     value: with_home_dir(|home| home.map(<[u8]>::to_vec)),
@@ -206,7 +206,7 @@ pub fn expand_env_bounded(
                     room -= c;
                     // If the value ends in a path separator and the tail
                     // starts with one, drop one of them.
-                    if after_pathsep(&text, c) && vim_ispathsep(c_int::from(byte_at(src, tail))) {
+                    if follows_separator(&text, c) && is_path_separator(byte_at(src, tail)) {
                         tail += 1;
                     }
                     i = tail;

@@ -24,7 +24,7 @@ use crate::memline::{MlFlags, ml_open};
 use crate::narrow::number_as_int;
 use crate::optionstr::OptString;
 use crate::os::fs::{S_IFMT, getperm};
-use crate::path::after_pathsep;
+use crate::path::follows_separator;
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
@@ -487,7 +487,7 @@ fn detect_directory_filetype(old_curbuf: BufRef) -> Result<(), Failed> {
         .read()
         .name
         .full()
-        .is_some_and(|full| after_pathsep(full.to_bytes(), full.to_bytes().len()));
+        .is_some_and(|full| follows_separator(full.to_bytes(), full.to_bytes().len()));
     if !directory_name
         || Buf::current().read().b_p_ft.first_byte() != 0
         || !augroup_exists_of(c"filetypedetect")

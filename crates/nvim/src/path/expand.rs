@@ -22,7 +22,6 @@ use crate::option::vars::{P_CDPATH, P_PATH, P_WIG};
 use crate::optionstr::{OptString, local_or_global};
 use crate::os::fs::dirname_text;
 use crate::winlayer::Buf;
-use core::ffi::c_int;
 use std::ffi::CStr;
 
 use super::*;
@@ -58,7 +57,7 @@ pub(crate) fn expand_path_option(curdir: &[u8], path_option: &[u8]) -> Vec<XStri
             continue;
         }
 
-        if buf.first() == Some(&b'.') && buf.get(1).is_none_or(|&b| vim_ispathsep(c_int::from(b))) {
+        if buf.first() == Some(&b'.') && buf.get(1).is_none_or(|&b| is_path_separator(b)) {
             // Relative to the current buffer:
             //     "/path/file" + "."        -> "/path/"
             //     "/path/file" + "./subdir" -> "/path/subdir"
@@ -70,23 +69,20 @@ pub(crate) fn expand_path_option(curdir: &[u8], path_option: &[u8]) -> Vec<XStri
             else {
                 continue;
             };
-            let plen = tail_index(&ffname);
+            let plen = tail_start(&ffname);
             if plen + buf.len() >= MAXPATHL as usize {
                 continue;
             }
             let entry_rest = if buf.len() == 1 { &[][..] } else { &buf[2..] };
             let mut joined = ffname[..plen].to_vec();
             joined.extend_from_slice(entry_rest);
-            joined.push(0);
-            let len = simplify_filename(&mut joined);
-            joined.truncate(len);
-            buf = joined;
+            buf = simplify_filename(&joined);
         } else if buf.is_empty() {
             // Relative to the current directory.
             buf = cstr::until_nul(curdir).to_vec();
-        } else if path_with_url(&cstr::owned(&buf)) {
+        } else if ::filename::is_url(&buf) {
             continue; // a URL can't be used here
-        } else if !path_is_absolute(&cstr::owned(&buf)) {
+        } else if !::filename::is_absolute(&buf) {
             // Expand a relative path to its full equivalent.
             let curdir = cstr::until_nul(curdir);
             // The directory, the separator, the entry, and the NUL.
@@ -94,12 +90,9 @@ pub(crate) fn expand_path_option(curdir: &[u8], path_option: &[u8]) -> Vec<XStri
                 continue;
             }
             let mut joined = curdir.to_vec();
-            joined.push(PATHSEP_BYTE);
+            joined.push(SEPARATOR);
             joined.extend_from_slice(&buf);
-            joined.push(0);
-            let len = simplify_filename(&mut joined);
-            joined.truncate(len);
-            buf = joined;
+            buf = simplify_filename(&joined);
         }
         dirs.push(XString::from_bytes(cstr::until_nul(&buf)));
     }
@@ -187,9 +180,8 @@ fn wants_path_search(p: &CStr, flags: ExpandFlags) -> bool {
     }
     let p = p.to_bytes();
     let at = |i: usize| cstr::byte_at(p, i);
-    let here = at(0) == b'.'
-        && (vim_ispathsep(c_int::from(at(1)))
-            || at(1) == b'.' && vim_ispathsep(c_int::from(at(2))));
+    let here =
+        at(0) == b'.' && (is_path_separator(at(1)) || at(1) == b'.' && is_path_separator(at(2)));
     !here
 }
 

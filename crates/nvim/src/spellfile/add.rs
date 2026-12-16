@@ -57,7 +57,7 @@ use crate::option::{set_option_value_give_err, split_option_part};
 use crate::options::OPT_SPELLFILE;
 use crate::os::fs::{mkdir_recurse, os_mkdir};
 use crate::path::MAXPATHL;
-use crate::path::{dir_of_file_exists, tail_with_sep_index, vim_ispathsep};
+use crate::path::{dir_of_file_exists, is_path_separator, tail_start_with_separators};
 use crate::spell::{INT_WORDLIST, spell_enc, with_lang};
 use crate::undo::buf_is_changed;
 use i18n::gettext;
@@ -155,7 +155,7 @@ pub fn spell_add_word(word: &[u8], what: SpellAddType, idx: c_int, undo: bool) {
             // 'spellfile' was just given its default and the file will
             // not open: the "spell" directory may not exist yet.
             // init_spellfile() already checked the parent is writable.
-            let p = tail_with_sep_index(&fname);
+            let p = tail_start_with_separators(&fname);
             if !dir_of_file_exists(&fname) && p != 0 {
                 os_mkdir(&cstr::owned(&fname[..p]), 0o755);
                 fd = open_append();
@@ -265,7 +265,7 @@ fn init_spellfile() {
     let mut lend = 0;
     let mut aspath = false;
     while lend < spl.len() && !has_char(c",._", Codepoint::from(spl[lend])) {
-        if vim_ispathsep(c_int::from(spl[lend])) {
+        if is_path_separator(spl[lend]) {
             aspath = true;
             lstart = lend + 1;
         }

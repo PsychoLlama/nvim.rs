@@ -12,7 +12,6 @@
 
 use crate::cstr;
 use crate::memory::XString;
-use core::ffi::c_int;
 
 use std::ffi::CStr;
 
@@ -23,73 +22,15 @@ use crate::os::fs::{current_dir, dirname_text};
 use crate::regexp::RegMatch;
 use crate::regexp::{RE_MAGIC, RE_STRING};
 
-/// Shorten the directory part of a name in place, keeping `trim_len`
-/// characters of each component: `"~/foo/../.bar/fname"` with a `trim_len`
-/// of 1 becomes `"~/f/../.b/fname"`. The last component is left alone, and a
-/// leading `~` or `.` does not count towards the length.
-///
-/// `bytes` is the string with its NUL, and the shortened name ends at the
-/// first NUL after. `trim_len` must be at least 1.
-pub fn shorten_dir_name(bytes: &mut [u8], trim_len: c_int) {
-    let len = bytes
-        .iter()
-        .position(|&b| b == 0)
-        .expect("a NUL-terminated name");
-    let tail_at = tail_index(&bytes[..len]);
-
-    // Where the next kept byte goes. Never past `read`, so the copy is
-    // always backwards over ground already read.
-    let mut write = 0;
-    let mut read = 0;
-    let mut skip = false;
-    let mut chunk_len = 0;
-    loop {
-        if read >= tail_at {
-            // The tail is copied whole.
-            bytes[write] = bytes[read];
-            write += 1;
-            if bytes[read] == 0 {
-                break;
-            }
-        } else if vim_ispathsep(c_int::from(bytes[read])) {
-            // A separator starts a new component.
-            bytes[write] = bytes[read];
-            write += 1;
-            skip = false;
-            chunk_len = 0;
-        } else if !skip {
-            bytes[write] = bytes[read];
-            write += 1;
-            if bytes[read] != b'~' && bytes[read] != b'.' {
-                // Only word characters count towards the length.
-                chunk_len += 1;
-                skip = chunk_len >= trim_len;
-            }
-            // A character is kept whole, however many bytes it takes.
-            for _ in 1..cluster_len(&bytes[read..len]) {
-                read += 1;
-                bytes[write] = bytes[read];
-                write += 1;
-            }
-        }
-        read += 1;
-    }
-}
-
-/// [`shorten_dir_name`] with one character per directory component.
-pub fn shorten_dir(bytes: &mut [u8]) {
-    shorten_dir_name(bytes, 1);
-}
-
 /// Move `sep` back to the previous path separator in `path`, answering
 /// false when it ends up at the start of `path` instead.
 fn find_previous_pathsep(path: &[u8], sep: &mut usize) -> bool {
     // Step off the separator this started on.
-    if *sep > 0 && vim_ispathsep(c_int::from(path[*sep])) {
+    if *sep > 0 && is_path_separator(path[*sep]) {
         *sep -= 1;
     }
     while *sep > 0 {
-        if vim_ispathsep(c_int::from(path[*sep])) {
+        if is_path_separator(path[*sep]) {
             return true;
         }
         // MB_PTR_BACK: to the head of the character before this one.
@@ -111,7 +52,7 @@ fn is_unique(maybe_unique: &[u8], names: &[XString], i: usize) -> bool {
         }
         let rival_at = other.len() - maybe_unique.len();
         let matched = path_fnamecmp(maybe_unique, &other[rival_at..]) == 0
-            && (rival_at == 0 || vim_ispathsep(c_int::from(other[rival_at - 1])));
+            && (rival_at == 0 || is_path_separator(other[rival_at - 1]));
         !matched
     })
 }
@@ -137,7 +78,7 @@ fn get_path_cutoff(fname: &[u8], paths: &[XString]) -> Option<usize> {
     }
     // On to the file or directory name itself.
     cutoff.map(|mut at| {
-        while vim_ispathsep(c_int::from(cstr::byte_at(fname, at))) {
+        while is_path_separator(cstr::byte_at(fname, at)) {
             at += cluster_len(&fname[at..]);
         }
         at
@@ -177,8 +118,7 @@ pub(crate) fn uniquefy_paths(names: &mut Vec<XString>, pattern: &CStr, path_opti
     // A "**/" pattern can reach files that their own name alone cannot,
     // so those only lose the prefix they share with the `'path'`.
     let pattern = pattern.to_bytes();
-    let starstar =
-        pattern.starts_with(b"**") && vim_ispathsep_nocolon(c_int::from(cstr::byte_at(pattern, 2)));
+    let starstar = pattern.starts_with(b"**") && is_path_separator(cstr::byte_at(pattern, 2));
 
     // The names that turn out to be under the current directory, kept
     // unshortened for the second pass.
@@ -191,7 +131,7 @@ pub(crate) fn uniquefy_paths(names: &mut Vec<XString>, pattern: &CStr, path_opti
         }
         let path = &names[i];
         let len = path.len();
-        let dir_end = gettail_dir(path);
+        let dir_end = directory_end(path);
         if path_fnamencmp(curdir, path, dir_end) == 0 && cstr::byte_at(curdir, dir_end) == 0 {
             in_curdir[i] = Some(path.clone());
         }
@@ -284,32 +224,6 @@ pub(crate) fn remove_duplicate_names(names: &mut Vec<XString>) {
     }
 }
 
-/// Where the last directory component of `fname` starts: `"a/b/c/"` answers
-/// at `"c/"`, and `"a/b/c"` at `"b/c"` — the trailing name is not a
-/// directory unless a separator says it is.
-pub fn gettail_dir(fname: &[u8]) -> usize {
-    let mut dir_end = 0;
-    let mut next_dir_end = 0;
-    let mut look_for_sep = true;
-    for (at, &b) in fname.iter().enumerate() {
-        if b == b'/' {
-            // The first separator of a run ends the component before it.
-            if look_for_sep {
-                next_dir_end = at;
-                look_for_sep = false;
-            }
-        } else {
-            // A component after a separator: what came before it was a
-            // directory after all.
-            if !look_for_sep {
-                dir_end = next_dir_end;
-            }
-            look_for_sep = true;
-        }
-    }
-    dir_end
-}
-
 /// [`path_shorten_fname`] against the current directory, answering
 /// `full_path` itself when it cannot be shortened.
 pub fn path_try_shorten_fname(full_path: &CStr) -> &CStr {
@@ -330,31 +244,5 @@ pub fn path_shorten_fname<'a>(full_path: &'a CStr, dir_name: &[u8]) -> Option<&'
 
 /// [`path_shorten_fname`] as an index into `full_path`.
 pub(crate) fn shorten_index(full_path: &[u8], dir_name: &[u8]) -> Option<usize> {
-    let dir_name = cstr::until_nul(dir_name);
-    let len = dir_name.len();
-
-    // Names that do not start alike cannot be made relative at all. A byte
-    // compare first: the common case, and `path_fnamencmp` folds case a
-    // character at a time.
-    if full_path.get(..len) != Some(dir_name) && path_fnamencmp(dir_name, full_path, len) != 0 {
-        return None;
-    }
-    // Everything is under the head of a path.
-    if len == path_head_length() && is_path_head(dir_name) {
-        return Some(len);
-    }
-
-    // Without a separator here, `full_path`'s last directory is merely
-    // longer than `dir_name`'s — they are different directories.
-    let mut p = len;
-    if !vim_ispathsep(c_int::from(cstr::byte_at(full_path, p))) {
-        return None;
-    }
-    loop {
-        p += 1;
-        if !vim_ispathsep_nocolon(c_int::from(cstr::byte_at(full_path, p))) {
-            break;
-        }
-    }
-    Some(p)
+    relative_start(p_fic(), full_path, cstr::until_nul(dir_name))
 }

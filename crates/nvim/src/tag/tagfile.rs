@@ -17,7 +17,7 @@ use crate::option::split_option_part;
 use crate::option::vars::{P_HF, P_TAGS};
 use crate::optionstr::{OptString, local_or_global};
 use crate::path::MAXPATHL;
-use crate::path::tail_index;
+use crate::path::tail_start;
 use crate::runtime::{RuntimeOpts, do_in_runtimepath_visit};
 use crate::winlayer::Buf;
 use core::ffi::CStr;
@@ -159,7 +159,7 @@ impl Entry {
 
         // What is left is the directory to search and, as its last
         // component, the name to look for.
-        let tail = tail_index(&entry);
+        let tail = tail_start(&entry);
         Entry {
             dir: Name::from_bytes(&entry[..tail]),
             file: Name::from_bytes(&entry[tail..]),
@@ -210,7 +210,7 @@ impl HelpTags {
         // Upstream copies it into a `MAXPATHL` buffer with four bytes
         // held back for "tags"; the truncation is kept.
         let hf = &hf[..hf.len().min(MAXPATHL as usize - c"tags".count_bytes() - 1)];
-        let mut name = Name::from_bytes(&[&hf[..tail_index(hf)], b"tags".as_slice()].concat());
+        let mut name = Name::from_bytes(&[&hf[..tail_start(hf)], b"tags".as_slice()].concat());
         name.simplify();
         // Avoid answering a name 'runtimepath' already gave us.
         (!self.found.iter().any(|f| f.bytes() == name.bytes())).then_some(name)
@@ -247,7 +247,7 @@ pub(crate) fn expand_tag_fname(fname: &[u8], tag_fname: &[u8], expand: bool) -> 
     let fname = expanded.as_deref().unwrap_or(fname);
 
     // The tags file's own directory, empty when it has none.
-    let dir = &tag_fname[..tail_index(tag_fname)];
+    let dir = &tag_fname[..tail_start(tag_fname)];
 
     if (p_tr() || Buf::current().b_help())
         && !cstr::with_terminated(fname, vim_is_abs_name)

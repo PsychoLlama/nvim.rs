@@ -31,7 +31,7 @@ use crate::os::fs::{dirname_within, os_err_name, os_strerror, realpath};
 use crate::os::libc::{int64_t, size_t};
 use crate::os::state::{DIDSET_VIM, DIDSET_VIMRUNTIME};
 use crate::path::MAXPATHL;
-use crate::path::{path_is_absolute, tail_with_sep_index};
+use crate::path::{path_is_absolute, tail_start_with_separators};
 use crate::startup::NVIM_TESTING;
 use crate::types::Failed;
 use ::libc::{uname, utsname};
@@ -333,7 +333,7 @@ pub fn setenv_append_path(fname: &CStr) -> Result<(), PathNotAppended> {
         internal_error(c"os_setenv_append_path()");
         return Err(PathNotAppended::NotAbsolute(Failed));
     }
-    let dir = &fname.to_bytes()[..tail_with_sep_index(fname.to_bytes())];
+    let dir = &fname.to_bytes()[..tail_start_with_separators(fname.to_bytes())];
     debug_assert!(dir.len() + 1 < MAXPATHL as usize);
     let path = getenv_owned(c"PATH")
         .map(|path| path.to_vec())
@@ -354,7 +354,7 @@ pub fn setenv_append_path(fname: &CStr) -> Result<(), PathNotAppended> {
 /// `cmd.exe` in any case, or a path ending in `cmd.exe`, or `$COMSPEC`
 /// naming one.
 pub fn shell_is_cmdexe(sh: &[u8]) -> bool {
-    let tail_is_cmdexe = |path: &[u8]| path[tail_index(path)..].eq_ignore_ascii_case(b"cmd.exe");
+    let tail_is_cmdexe = |path: &[u8]| path[tail_start(path)..].eq_ignore_ascii_case(b"cmd.exe");
     if sh.is_empty() {
         return false;
     }
@@ -365,7 +365,7 @@ pub fn shell_is_cmdexe(sh: &[u8]) -> bool {
 }
 
 /// Where `path_tail` would say the last component of `path` starts.
-fn tail_index(path: &[u8]) -> usize {
+fn tail_start(path: &[u8]) -> usize {
     let tail = crate::path::path_tail(&cstr::owned(path)).to_bytes().len();
     path.len() - tail
 }

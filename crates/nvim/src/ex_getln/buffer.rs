@@ -452,10 +452,7 @@ pub(crate) fn fnameescape(fname: &CStr, what: ::core::ffi::c_int) -> XString {
 /// If `orig_pat` starts with `~/`, put the home directory back as `~` in
 /// each of `files`.
 pub(crate) fn tilde_replace_matches(orig_pat: &[u8], files: &mut [XString]) {
-    if orig_pat.first() != Some(&b'~')
-        || !vim_ispathsep(::core::ffi::c_int::from(
-            orig_pat.get(1).copied().unwrap_or(0),
-        ))
+    if orig_pat.first() != Some(&b'~') || !is_path_separator(orig_pat.get(1).copied().unwrap_or(0))
     {
         return;
     }

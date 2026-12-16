@@ -63,7 +63,7 @@ use crate::os::fs::{
 use crate::os::input::os_breakcheck;
 use crate::os::libc::uint64_t;
 use crate::path::MAXPATHL;
-use crate::path::{after_pathsep, path_fnamecmp, tail_index};
+use crate::path::{follows_separator, path_fnamecmp, tail_start};
 use crate::sha256::Sha256;
 use crate::startup::EXITING;
 use crate::strings::{FmtArg, format_into};

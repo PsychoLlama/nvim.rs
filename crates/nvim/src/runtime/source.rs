@@ -329,7 +329,7 @@ fn open_script(cookie: &mut SourceCookie, fname_exp: &mut XString, check_other: 
     if !check_other {
         return;
     }
-    let tail = tail_index(fname_exp);
+    let tail = tail_start(fname_exp);
     let leader = fname_exp.get(tail).copied().unwrap_or(0);
     let rest = fname_exp.get(tail + 1..).unwrap_or_default();
     if (leader == b'.' || leader == b'_')

@@ -14,7 +14,7 @@ use crate::message_fmt::msg_bytes;
 use crate::option::vars::P_RTP;
 use crate::option::{SavedCpo, next_option_part};
 use crate::path::MAXPATHL;
-use crate::path::{ExpandFlags, gen_expand_wildcards, vim_ispathsep};
+use crate::path::{ExpandFlags, gen_expand_wildcards, is_path_separator};
 use crate::regexp::{OwnedProg, RE_MAGIC, RE_STRING};
 use crate::semsg;
 use crate::types::CmdIdx;
@@ -93,7 +93,7 @@ fn hgr_search_files_in_dir(qfl: Qfl, dir: &[u8], prog: &mut OwnedProg, lang: Opt
     // which a 'runtimepath' entry close to MAXPATHL overruns; the pattern is
     // owned here instead.
     let mut pattern: Vec<u8> = dir.to_vec();
-    if dir.last().is_some_and(|&c| !vim_ispathsep(c_int::from(c))) {
+    if dir.last().is_some_and(|&c| !is_path_separator(c)) {
         pattern.push(PATHSEP);
     }
     pattern.extend_from_slice(HELP_FILES);

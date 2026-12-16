@@ -65,7 +65,7 @@ use crate::options::{
 };
 use crate::os::fs::{dir_exists, dirname_within, os_chdir};
 use crate::path::MAXPATHL;
-use crate::path::{after_pathsep, vim_full_name, vim_ispathsep};
+use crate::path::{follows_separator, is_path_separator, vim_full_name};
 use crate::runtime::do_source;
 use crate::search::state::NO_HLSEARCH;
 use crate::startup::{SESSION_FILE, VIMRC_FILE};
@@ -74,7 +74,7 @@ use crate::types::{ExArg, Vv};
 use crate::window::{DirOwner, own_dir};
 use crate::winlayer::Win;
 use crate::winlayer::{Buf, TabPage};
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 use core::fmt;
 use i18n::gettext;
 use i18n::tr;
@@ -353,7 +353,7 @@ fn get_view_file(c: u8) -> Result<XString, ViewError> {
 
     let mut view = XString::from_bytes(&P_VDIR.get());
     // `add_pathsep`, over the buffer just built.
-    let terminated = after_pathsep(&view, view.len());
+    let terminated = follows_separator(&view, view.len());
     if !view.is_empty() && !terminated {
         view.push_cstr(PATHSEPSTR);
     }
@@ -363,7 +363,7 @@ fn get_view_file(c: u8) -> Result<XString, ViewError> {
     for &byte in sname.iter() {
         if byte == b'=' {
             view.push_str("==");
-        } else if vim_ispathsep(c_int::from(byte)) {
+        } else if is_path_separator(byte) {
             view.push_str("=+");
         } else {
             view.push_byte(byte);

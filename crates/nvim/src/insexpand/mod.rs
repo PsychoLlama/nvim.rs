@@ -77,7 +77,7 @@ use crate::options::{
 use crate::os::input::{fast_breakcheck, os_breakcheck};
 use crate::os::libc::{ptrdiff_t, size_t, uint64_t};
 use crate::os::time::os_hrtime;
-use crate::path::{expand_wildcards, path_tail, vim_ispathsep};
+use crate::path::{expand_wildcards, path_tail};
 use crate::popupmenu::state::{PUM_WANT, PumItem};
 use crate::popupmenu::{
     pum_clear, pum_display, pum_get_height, pum_set_event_info, pum_undisplay, pum_visible,

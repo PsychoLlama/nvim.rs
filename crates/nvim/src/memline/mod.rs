@@ -60,8 +60,8 @@ use crate::os::libc::{size_t, time_t, uint64_t};
 use crate::os::proc::os_proc_running;
 use crate::os::time::{ctime_text, os_time};
 use crate::path::{
-    after_pathsep, concat_fnames, expand_wildcards, fix_fname, path_fnamecmp, path_full_compare,
-    path_is_absolute, path_tail, same_directory, tail_index, vim_full_name, vim_ispathsep,
+    concat_fnames, expand_wildcards, fix_fname, follows_separator, is_path_separator,
+    path_fnamecmp, path_full_compare, path_tail, same_directory, tail_start, vim_full_name,
 };
 use crate::pos::MAXLNUM;
 use crate::semsg;

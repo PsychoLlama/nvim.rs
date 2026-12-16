@@ -30,7 +30,7 @@ use crate::path::ExpandFlags;
 use crate::semsg;
 use crate::types::TypVal;
 use ::libc::{EINVAL, ENOENT};
-use core::ffi::{CStr, c_int, c_uint};
+use core::ffi::{CStr, c_uint};
 
 use super::*;
 use crate::message::IOSIZE;
@@ -130,7 +130,7 @@ pub(crate) fn percent_swname(dir: &[u8], name: Option<&CStr>) -> XString {
     let mut mangled: Vec<u8> = f.to_vec();
     let mut i = 0;
     while i < mangled.len() {
-        if vim_ispathsep(c_int::from(mangled[i])) {
+        if is_path_separator(mangled[i]) {
             mangled[i] = b'%';
         }
         i += cluster_len(&mangled[i..]);
@@ -193,10 +193,10 @@ pub(crate) fn resolve_symlink(fname: &CStr) -> Result<Option<Vec<u8>>, MemlineEr
 
         // A relative link is relative to the directory of the name it
         // was found in, so it replaces only the tail of `tmp`.
-        if path_is_absolute(&cstr::owned(target)) {
+        if ::filename::is_absolute(target) {
             tmp = target.to_vec();
         } else {
-            let tail = tail_index(&tmp);
+            let tail = tail_start(&tmp);
             if tmp.len() - tail + target.len() >= room {
                 return Ok(None);
             }
@@ -222,7 +222,7 @@ fn resolved_or_reported(fname: &CStr) -> Option<Vec<u8>> {
 /// Whether a `'directory'` entry ends in *two* path separators, which is
 /// what asks for the swap file's name to encode the file's full path.
 ///
-/// The caller has already established with `after_pathsep` that the last
+/// The caller has already established with `follows_separator` that the last
 /// byte is a separator and not a character's trailing byte.
 fn ends_with_double_sep(dir: &[u8]) -> bool {
     dir.len() > 1 && dir[dir.len() - 1] == dir[dir.len() - 2]
@@ -239,7 +239,7 @@ pub(crate) fn makeswapname(fname: Option<&CStr>, dir_name: &[u8]) -> Option<XStr
         .map(|name| cstr::owned(&name));
     let fname_res = resolved.as_deref().or(fname);
 
-    if after_pathsep(dir_name, dir_name.len()) && ends_with_double_sep(dir_name) {
+    if follows_separator(dir_name, dir_name.len()) && ends_with_double_sep(dir_name) {
         // Ends with "//": the swap file's name encodes the full path.
         let dir = &dir_name[..dir_name.len() - 1];
         let s = percent_swname(dir, fname_res);
@@ -258,10 +258,10 @@ pub(crate) fn makeswapname(fname: Option<&CStr>, dir_name: &[u8]) -> Option<XStr
 ///   the rest of `dir` spliced in before the tail.
 /// - otherwise: in `dir`, under `fname`'s tail.
 pub(crate) fn file_in_dir(fname: &[u8], dir: &[u8]) -> XString {
-    let tail_at = tail_index(fname);
+    let tail_at = tail_start(fname);
     let tail = &fname[tail_at..];
     let relative =
-        dir.first() == Some(&b'.') && dir.get(1).is_some_and(|&c| vim_ispathsep(c.into()));
+        dir.first() == Some(&b'.') && dir.get(1).is_some_and(|&c| is_path_separator(c.into()));
     if dir == b"." {
         XString::from_bytes(fname)
     } else if relative {
@@ -638,7 +638,7 @@ pub fn recover_names(fname: Option<&CStr>, skip_curbuf: bool, ret_list: &mut Lis
             }
             Some(fname_res) if current_dir => recov_file_names(fname_res.to_bytes(), true),
             Some(fname_res) => {
-                let tail = if after_pathsep(&dir, dir.len()) && ends_with_double_sep(&dir) {
+                let tail = if follows_separator(&dir, dir.len()) && ends_with_double_sep(&dir) {
                     // Ends with "//": the swap file's name holds the full
                     // path.
                     percent_swname(&dir[..dir.len() - 1], Some(fname_res))

@@ -38,7 +38,7 @@ use crate::narrow::number_as_int;
 use crate::os::fs::{S_IFLNK, S_IFMT, S_IFREG};
 use crate::os::fs::{current_dir, link_info, mkdir_recurse, os_remove, os_rmdir};
 use crate::path::MAXPATHL;
-use crate::path::{full_name_save, tail_index};
+use crate::path::{full_name_save, tail_start};
 use crate::semsg;
 use crate::types::{CdScope, Failed, Handle, TypVal, VAR_NUMBER, VAR_STRING, VarNumber};
 use crate::window::find_tabpage;
@@ -451,7 +451,7 @@ pub fn f_mkdir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// `dir` with the trailing separators cut off when its last component is
 /// empty.
 fn strip_trailing_seps(dir: &[u8]) -> CString {
-    let end = if tail_index(dir) == dir.len() {
+    let end = if tail_start(dir) == dir.len() {
         tail_with_sep(dir)
     } else {
         dir.len()

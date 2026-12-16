@@ -22,7 +22,7 @@ use crate::option::next_option_part;
 use crate::option::vars::{P_DICT, P_TSR, P_TSRFU};
 use crate::optionstr::{OptString, OptStringRef, local_or_global};
 use crate::path::ExpandFlags;
-use crate::path::PATHSEP_BYTE;
+use crate::path::SEPARATOR;
 use crate::search::ACTION_EXPAND;
 use crate::search::FIND_ANY;
 use crate::search::FIND_DEFINE;
@@ -423,7 +423,7 @@ pub(crate) fn get_next_filename_completion() {
     // Fuzzy matching is done over the whole directory, so the pattern is
     // widened to a wildcard and the leader keeps only the last component.
     if in_fuzzy_collect {
-        let last_sep = leader.iter().rposition(|&b| b == PATHSEP_BYTE);
+        let last_sep = leader.iter().rposition(|&b| b == SEPARATOR);
         match last_sep {
             // No path separator: match everything in the current dir.
             None => compl_pattern().replace(ApiString::from_bytes(b"*")),

@@ -16,7 +16,7 @@
 use crate::extmark::{ExtmarkUndoObject, UndoObjectType};
 use crate::os::libc::{size_t, uintmax_t};
 use crate::path::MAXPATHL;
-use crate::path::vim_ispathsep_nocolon;
+use crate::path::is_path_separator;
 use crate::types::{ColNr, Handle, LineNr, Pos, Timestamp};
 use crate::undo::node::{UndoEntry, UndoHeader, UndoLink, VisualInfo};
 use core::ffi::CStr;
@@ -100,7 +100,7 @@ pub fn u_get_undo_file_name(buf_ffname: Option<&CStr>, reading: bool) -> Option<
 
 /// `/a/b/name` as `/a/b/.name.un~`.
 fn hidden_sibling(ffname: &[u8]) -> XString {
-    let tail_at = tail_index(ffname);
+    let tail_at = tail_start(ffname);
     let mut name = XString::with_capacity(ffname.len() + 5);
     name.push_bytes(&ffname[..tail_at]);
     name.push_byte(b'.');
@@ -117,7 +117,7 @@ fn munge_separators(ffname: &[u8]) -> Vec<u8> {
     let mut munged = ffname.to_vec();
     let mut at = 0;
     while at < munged.len() {
-        if vim_ispathsep(c_int::from(munged[at])) {
+        if is_path_separator(munged[at]) {
             munged[at] = b'%';
         }
         at += c_cluster_len(&munged[at..]).max(1);
@@ -128,11 +128,7 @@ fn munge_separators(ffname: &[u8]) -> Vec<u8> {
 /// Cuts the trailing path separators off a directory name, keeping its first
 /// byte, so `/` and `//` stay the root.
 fn trim_path_separators(dir_name: &mut Vec<u8>) {
-    while dir_name.len() > 1
-        && dir_name
-            .last()
-            .is_some_and(|&c| vim_ispathsep_nocolon(c_int::from(c)))
-    {
+    while dir_name.len() > 1 && dir_name.last().is_some_and(|&c| is_path_separator(c)) {
         dir_name.pop();
     }
 }

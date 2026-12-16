@@ -19,7 +19,7 @@ use crate::message::IOSIZE;
 use crate::message::cut_middle;
 use crate::message::msg_put_ascii;
 use crate::message_fmt::msg_bytes;
-use crate::path::tail_index;
+use crate::path::tail_start;
 use crate::semsg;
 use crate::types::CmdIdx;
 use core::ffi::c_int;
@@ -91,7 +91,7 @@ impl Listed {
             // :helpgrep entries name the help file only.
             fname = name.map(|name| {
                 if entry.kind == 1 {
-                    name[tail_index(&name)..].to_vec()
+                    name[tail_start(&name)..].to_vec()
                 } else {
                     name
                 }

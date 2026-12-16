@@ -29,8 +29,8 @@ use crate::eval::typval::tv_get_number;
 use crate::fileio::file_pat_to_regpat;
 use crate::memory::ThinCString;
 use crate::narrow::number_as_int;
-use crate::path::{MAXPATHL, add_pathsep, after_pathsep};
-use crate::path::{path_is_absolute, shorten_dir_name, simplify_filename, tail_index};
+use crate::path::{MAXPATHL, add_pathsep, follows_separator};
+use crate::path::{path_is_absolute, shortened, simplify_filename, tail_start};
 use crate::types::{Failed, TypVal, VAR_STRING, VarNumber};
 use core::ffi::CStr;
 use std::ffi::OsStr;
@@ -54,20 +54,12 @@ fn read_link(p: &[u8]) -> Option<Vec<u8>> {
 /// Whether `p` starts at the root: [`path_is_absolute`], which reads only
 /// the first byte, of bytes without their terminator.
 fn is_absolute(p: &[u8]) -> bool {
-    let probe = [p.first().copied().unwrap_or(0), 0];
-    path_is_absolute(CStr::from_bytes_until_nul(&probe).unwrap_or(c""))
+    ::filename::is_absolute(p)
 }
 
 /// `name` with `.`, `..` and duplicate separators collapsed.
 fn simplify(name: &[u8]) -> ThinCString {
-    let mut text = Vec::with_capacity(name.len() + 1);
-    text.extend_from_slice(name);
-    text.push(0);
-    let len = simplify_filename(&mut text);
-    // Up to the NUL, which a name that became "." has before `len`.
-    let end = text[..len].iter().position(|&b| b == 0).unwrap_or(len);
-    text.truncate(end);
-    ThinCString::from_vec(text)
+    ThinCString::from_vec(simplify_filename(name))
 }
 
 // ---------------------------------------------------------------------
@@ -109,14 +101,8 @@ pub fn f_pathshorten(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
         result.write_string(None);
         return;
     };
-    let mut shortened = p.to_bytes_with_nul().to_vec();
-    shorten_dir_name(&mut shortened, trim_len);
-    let end = shortened
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(shortened.len());
-    shortened.truncate(end);
-    result.write_string(Some(ThinCString::from_vec(shortened)));
+    let keep = usize::try_from(trim_len).expect("at least one");
+    result.write_string(Some(ThinCString::from_vec(shortened(p.to_bytes(), keep))));
 }
 
 /// `simplify({path})`: `.`, `..` and duplicate separators collapsed, without
@@ -148,7 +134,7 @@ fn resolve(fname: &CStr) -> Result<Vec<u8>, Failed> {
     }
 
     let len = p.len();
-    if len > 1 && after_pathsep(&p, len) {
+    if len > 1 && follows_separator(&p, len) {
         has_trailing_pathsep = true;
         // The trailing separator breaks `readlink`.
         p.truncate(len - 1);
@@ -190,11 +176,11 @@ fn resolve(fname: &CStr) -> Result<Vec<u8>, Failed> {
                 link.truncate(split - 1);
             }
 
-            let mut t = tail_index(&p);
+            let mut t = tail_start(&p);
             if t > 0 && at(&p, t) == 0 {
                 // Ignore a trailing path separator.
                 p.truncate(t - 1);
-                t = tail_index(&p);
+                t = tail_start(&p);
             }
             if t > 0 && !is_absolute(&link) {
                 // The link is relative to the directory of the name it was
@@ -237,7 +223,7 @@ fn resolve(fname: &CStr) -> Result<Vec<u8>, Failed> {
 
     // And carries no trailing separator unless the argument did -- but "/"
     // and "//" are kept whole, which `tail_with_sep` never cuts into.
-    if !has_trailing_pathsep && after_pathsep(&p, p.len()) {
+    if !has_trailing_pathsep && follows_separator(&p, p.len()) {
         p.truncate(tail_with_sep(&p));
     }
     Ok(p)

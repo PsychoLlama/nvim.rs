@@ -366,7 +366,7 @@ fn check_readable(
         // A name ending in a path separator can't be opened. Check it
         // here, because reading may actually work but then creating
         // the swap file would destroy it.
-        if after_pathsep(name.to_bytes(), fnamelen) {
+        if follows_separator(name.to_bytes(), fnamelen) {
             if !silent {
                 filemess_note(fname, msg_is_a_directory);
             }

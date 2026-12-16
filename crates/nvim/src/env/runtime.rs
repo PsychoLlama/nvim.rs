@@ -15,7 +15,8 @@ use crate::os::fs::dir_exists;
 use crate::os::state::{DIDSET_VIM, DIDSET_VIMRUNTIME};
 use crate::path::MAXPATHL;
 use crate::path::{
-    after_pathsep, append_path, concat_fnames, path_fnamencmp, tail_index, tail_with_sep_index,
+    append_path, concat_fnames, follows_separator, path_fnamencmp, tail_start,
+    tail_start_with_separators,
 };
 use crate::types::Vv;
 use core::ffi::CStr;
@@ -60,7 +61,7 @@ fn remove_tail(path: &[u8], end: usize, dirname: &[u8]) -> usize {
         return end;
     };
     if path_fnamencmp(&path[start..], dirname, len) == 0
-        && (start == 0 || after_pathsep(path, start))
+        && (start == 0 || follows_separator(path, start))
     {
         return start;
     }
@@ -74,8 +75,8 @@ pub(crate) fn install_prefix() -> Vec<u8> {
     let progpath = progpath.as_cstr().to_bytes();
     let mut prefix = progpath[..progpath.len().min(MAXPATHL as usize - 1)].to_vec();
     // Remove the trailing "nvim", then the trailing "bin/".
-    prefix.truncate(tail_with_sep_index(&prefix));
-    prefix.truncate(tail_index(&prefix));
+    prefix.truncate(tail_start_with_separators(&prefix));
+    prefix.truncate(tail_start(&prefix));
     prefix
 }
 
@@ -124,7 +125,7 @@ pub(crate) fn getenv_resolved(name: &CStr) -> Option<XString> {
         if let Some(path) = path {
             // Drop the file name, then the directory that names what this
             // is: "doc/" for 'helpfile', "runtime/" when $VIM is wanted.
-            let mut end = tail_index(&path);
+            let mut end = tail_start(&path);
             if from_helpfile {
                 end = remove_tail(&path, end, b"doc");
             }
@@ -132,7 +133,7 @@ pub(crate) fn getenv_resolved(name: &CStr) -> Option<XString> {
                 end = remove_tail(&path, end, RUNTIME_DIRNAME);
             }
             // And the trailing path separator.
-            if end > 0 && after_pathsep(&path, end) {
+            if end > 0 && follows_separator(&path, end) {
                 end -= 1;
             }
             let dir = &path[..end];
@@ -173,7 +174,7 @@ mod tests {
     #[test]
     fn remove_tail_steps_back_over_a_named_directory_only() {
         let path = b"/usr/local/share/nvim/runtime/doc/help.txt";
-        let tail = tail_index(path);
+        let tail = tail_start(path);
         let doc = remove_tail(path, tail, b"doc");
         assert_eq!(&path[doc..], b"doc/help.txt");
         let runtime = remove_tail(path, doc, b"runtime");

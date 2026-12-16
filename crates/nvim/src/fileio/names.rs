@@ -21,7 +21,7 @@ use std::os::unix::ffi::OsStrExt;
 
 use crate::option::split_option_part;
 use crate::os::fs::{dirname_within, file_info, link_info, path_exists};
-use crate::path::{MAXPATHL, tail_index};
+use crate::path::{MAXPATHL, tail_start};
 
 use super::*;
 use crate::regexp::{OwnedProg, RE_MAGIC};
@@ -142,7 +142,7 @@ pub fn modname(fname: Option<&CStr>, ext: &[u8], prepend_dot: bool) -> Option<XS
     out.extend_from_slice(ext);
 
     if prepend_dot {
-        let e = tail_index(&out);
+        let e = tail_start(&out);
         if out.get(e) != Some(&b'.') {
             out.insert(e, b'.');
         }
@@ -190,7 +190,7 @@ fn rename_with_tmp(from: &CStr, to: &CStr) -> Result<(), IoFailed> {
 
     // Everything up to the tail stays put; only the last component is
     // replaced with a number.
-    let tail = tail_index(from_bytes);
+    let tail = tail_start(from_bytes);
     let mut tempname = from_bytes[..tail].to_vec();
 
     for n in 123..99999 {

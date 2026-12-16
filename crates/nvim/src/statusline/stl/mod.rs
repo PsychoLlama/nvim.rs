@@ -70,7 +70,7 @@ use crate::option::{
 };
 use crate::options::OPT_INVALID;
 use crate::os::cshim::byte_toupper;
-use crate::path::{MAXPATHL, tail_index};
+use crate::path::{MAXPATHL, tail_start};
 use crate::quickfix::{MSG_LOCLIST, MSG_QFLIST};
 use crate::sign::{SignTextAttrs, push_sign_text};
 use crate::state::MODE_INSERT;
@@ -213,7 +213,7 @@ impl Env<'_> {
         buf[..len].copy_from_slice(&name[..len]);
         trans_characters_in(&mut buf);
         let bytes = &buf[..buf.iter().position(|&b| b == 0).unwrap_or(room)];
-        let from = if tail { tail_index(bytes) } else { 0 };
+        let from = if tail { tail_start(bytes) } else { 0 };
         text.extend_from_slice(&bytes[from.min(bytes.len())..]);
     }
 

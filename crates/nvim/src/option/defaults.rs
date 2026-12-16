@@ -49,7 +49,7 @@ use crate::os::env::{env_exists, getenv_owned};
 use crate::os::lang::{lang_init, mess_lang_of};
 use crate::os::libc::uint32_t;
 use crate::os::users::os_getuid;
-use crate::path::{invocation_program_name, vim_ispathlistsep};
+use crate::path::{invocation_program_name, is_list_separator};
 use crate::runtime::state::CURRENT_SCTX;
 use crate::spell::init_spell_chartab;
 use crate::types::OptInt;
@@ -155,7 +155,7 @@ fn set_init_default_cdpath() {
     let mut value = Vec::with_capacity(2 * cdpath.len() + 1);
     value.push(b',');
     for &byte in cdpath.iter() {
-        if vim_ispathlistsep(byte.into()) {
+        if is_list_separator(byte.into()) {
             value.push(b',');
         } else {
             if byte == b' ' || byte == b',' {

@@ -42,9 +42,9 @@ use crate::os::fs::{
     os_file_is_writable,
 };
 use crate::os::libc::uint64_t;
-use crate::path::{after_pathsep, tail_index, vim_ispathsep};
+use crate::path::{follows_separator, is_path_separator, tail_start};
 use crate::types::{TypVal, VAR_STRING, VarNumber};
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.
@@ -114,7 +114,7 @@ pub(crate) fn at(b: &[u8], i: usize) -> u8 {
 
 /// Whether byte `i` of `b` is a path separator.
 pub(crate) fn is_sep(b: &[u8], i: usize) -> bool {
-    vim_ispathsep(c_int::from(at(b, i)))
+    is_path_separator(at(b, i))
 }
 
 /// Where the separators before the last component of `b` start, never
@@ -122,8 +122,8 @@ pub(crate) fn is_sep(b: &[u8], i: usize) -> bool {
 /// index.
 pub(crate) fn tail_with_sep(b: &[u8]) -> usize {
     let past_head = b.iter().position(|&c| c != b'/').unwrap_or(b.len());
-    let mut tail = tail_index(b);
-    while tail > past_head && after_pathsep(b, tail) {
+    let mut tail = tail_start(b);
+    while tail > past_head && follows_separator(b, tail) {
         tail -= 1;
     }
     tail

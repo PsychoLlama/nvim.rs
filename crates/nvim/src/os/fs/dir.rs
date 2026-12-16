@@ -22,7 +22,7 @@ use crate::message_fmt::msg_cstr;
 use crate::os::fs::Directory;
 use crate::os::libc::int32_t;
 use crate::path::{
-    dir_of_file_exists, full_name_save, past_head_index, tail_with_sep_index, vim_ispathsep,
+    dir_of_file_exists, full_name_save, head_len, is_path_separator, tail_start_with_separators,
 };
 use crate::semsg;
 use i18n::gettext;
@@ -70,13 +70,13 @@ pub fn mkdir_recurse(dir: &CStr, mode: int32_t) -> Result<Option<CString>, Mkdir
     let mut curdir: Vec<u8> = dir.to_bytes_with_nul().to_vec();
     let real_end = curdir.len() - 1;
     // Where the walk back has to stop: "/" on Unix, "c:/" on Windows.
-    let past_head = past_head_index(cstr::until_nul(&curdir));
+    let past_head = head_len(cstr::until_nul(&curdir));
     let past_head_save = curdir[past_head];
 
     let mut e = real_end;
     // `curdir` is NUL-terminated throughout.
     while !dir_exists(cstr::in_bytes(&curdir)) {
-        e = tail_with_sep_index(cstr::until_nul(&curdir));
+        e = tail_start_with_separators(cstr::until_nul(&curdir));
         if e <= past_head {
             curdir[past_head] = 0;
             break;
@@ -132,12 +132,12 @@ pub(crate) fn file_mkdir(fname: &CStr, mode: int32_t) -> Result<(), c_int> {
     if dir_of_file_exists(name) {
         return Ok(());
     }
-    let tail = tail_with_sep_index(name);
+    let tail = tail_start_with_separators(name);
     // `tail` is past the start here (`dir_of_file_exists` answers true when
     // it is not), so the byte before the end exists even when the tail
     // itself is empty -- the case upstream's `tail + strlen(tail) - 1` is
     // written for.
-    if vim_ispathsep(c_int::from(name[name.len() - 1])) {
+    if is_path_separator(name[name.len() - 1]) {
         emsg(gettext(E_NONAME));
         return Err(-1);
     }
