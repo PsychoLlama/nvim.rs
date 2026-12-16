@@ -336,8 +336,8 @@ impl<T: Text + ?Sized> bracket::Text for Patched<'_, T> {
         self.text.interrupted()
     }
 
-    fn poll(&self) {
-        self.text.poll();
+    fn poll(&self) -> bool {
+        self.text.poll()
     }
 }
 

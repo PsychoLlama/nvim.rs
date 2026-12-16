@@ -32,14 +32,17 @@ pub trait Text {
     /// The number of the last line.
     fn line_count(&self) -> LineNr;
 
-    /// Has whoever waits for the answer given up? Asked at every step, so it
-    /// should be cheap.
+    /// Has whoever waits for the answer already given up? Asked once, before
+    /// a search.
     fn interrupted(&self) -> bool {
         false
     }
 
-    /// Look whether they did. Called at every line.
-    fn poll(&self) {}
+    /// Look whether they have by now. Called at every line; the search ends
+    /// when the answer is true.
+    fn poll(&self) -> bool {
+        false
+    }
 }
 
 /// The lines of a file, say.

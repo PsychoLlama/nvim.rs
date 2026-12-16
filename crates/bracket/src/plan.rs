@@ -235,10 +235,13 @@ pub(crate) fn find_directive<T: Text + ?Sized>(
     direction: Direction,
     may_be_else: bool,
 ) -> Option<Pos> {
+    if text.interrupted() {
+        return None;
+    }
     let forward = direction == Direction::Forward;
     let mut count = 0;
     pos.col = ColNr::ZERO;
-    while !text.interrupted() {
+    loop {
         if forward {
             if pos.lnum == text.line_count() {
                 break;
@@ -247,7 +250,9 @@ pub(crate) fn find_directive<T: Text + ?Sized>(
             break;
         }
         pos.lnum += if forward { 1 } else { -1 };
-        text.poll();
+        if text.poll() {
+            break;
+        }
         let line = text.line(pos.lnum);
         let white = white(&line);
         if byte_at(&line, white) != b'#' {

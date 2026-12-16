@@ -23,13 +23,16 @@ impl ::bracket::Text for Buf {
         (*self).line_count()
     }
 
-    #[inline(always)]
+    // Out of line: another crate could inline the body otherwise, and the cell
+    // it reads would be exported.
+    #[inline(never)]
     fn interrupted(&self) -> bool {
         GOT_INT.get()
     }
 
-    fn poll(&self) {
+    fn poll(&self) -> bool {
         line_breakcheck();
+        GOT_INT.get()
     }
 }
 

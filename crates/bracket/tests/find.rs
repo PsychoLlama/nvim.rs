@@ -1,6 +1,6 @@
 //! Matches in small texts.
 
-use bracket::{Direction, Limits, Rules, Target, find_match};
+use bracket::{Direction, Limits, Rules, Target, Text, find_match};
 use pos::{ColNr, LineNr, Pos};
 use unicode::Codepoint;
 
@@ -159,4 +159,38 @@ fn lisp_has_comments_of_its_own() {
     let text = ["(a ; )", r"#\) )"];
     let found = find(&text, (1, 0), Target::Here, Limits::default(), &rules);
     assert_eq!(found, Some((2, 4)));
+}
+
+/// A text whose reader gives up at the first line the search moves to.
+struct Impatient(&'static [&'static str]);
+
+impl Text for Impatient {
+    fn line(&self, lnum: LineNr) -> impl core::ops::Deref<Target = [u8]> {
+        self.0.line(lnum)
+    }
+
+    fn line_count(&self) -> LineNr {
+        self.0.line_count()
+    }
+
+    fn poll(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn an_interrupt_ends_the_search_at_the_next_line() {
+    let find = |lines, target| {
+        find_match(
+            &Impatient(lines),
+            pos(1, 0),
+            target,
+            &Limits::default(),
+            &RULES,
+        )
+        .at
+    };
+    assert!(find(&["(a)"], Target::Here).is_some());
+    assert!(find(&["(a", ")"], Target::Here).is_none());
+    assert!(find(&["#if A", "#endif"], Target::Here).is_none());
 }

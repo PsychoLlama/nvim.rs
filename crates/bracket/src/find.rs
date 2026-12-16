@@ -221,7 +221,7 @@ impl<'a, T: Text + ?Sized> Walk<'a, T> {
     }
 
     /// Step one character backwards, answering false at the start of the
-    /// buffer or when the travel limit is reached.
+    /// buffer, when the travel limit is reached, or on an interrupt.
     fn step_back(&mut self, in_comment: bool) -> bool {
         // The character to match is inside a comment; don't look
         // outside it.
@@ -245,7 +245,9 @@ impl<'a, T: Text + ?Sized> Walk<'a, T> {
         let len = self.line().len();
         self.col = len; // on the trailing NUL
         self.do_quotes = -1;
-        self.text.poll();
+        if self.text.poll() {
+            return false;
+        }
         // Does this line hold a single-line comment?
         if in_comment || self.lisp || self.skip_comments {
             self.find_comment();
@@ -259,7 +261,7 @@ impl<'a, T: Text + ?Sized> Walk<'a, T> {
     }
 
     /// Step one character forwards, answering false at the end of the
-    /// buffer or when the travel limit is reached.
+    /// buffer, when the travel limit is reached, or on an interrupt.
     fn step_forward(&mut self) -> bool {
         let col = self.col;
         let line = self.text.line(self.lnum);
@@ -286,7 +288,9 @@ impl<'a, T: Text + ?Sized> Walk<'a, T> {
         }
         self.col = 0;
         self.do_quotes = -1;
-        self.text.poll();
+        if self.text.poll() {
+            return false;
+        }
         if self.lisp || self.skip_comments {
             // In the new line.
             self.find_comment();
@@ -650,6 +654,9 @@ fn walk<T: Text + ?Sized>(
     limits: &Limits,
     rules: &Rules<'_>,
 ) -> Option<Pos> {
+    if text.interrupted() {
+        return None;
+    }
     let lisp = rules.lisp; // engage Lisp-specific hacks ;)
 
     // This is just guessing: with 'rightleft' set, look for the
@@ -693,7 +700,7 @@ fn walk<T: Text + ?Sized>(
         walk.col = comment;
     }
 
-    while !text.interrupted() {
+    loop {
         // Go to the next position. inc() and dec() would do, but they
         // are much slower.
         let moved = if walk.backwards {

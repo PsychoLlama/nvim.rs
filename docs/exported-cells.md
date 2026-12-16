@@ -75,10 +75,6 @@ binary as well as the default one.
 - `neovim::startup::STDIN_FD`
 - `neovim::startup::STDIN_ISATTY`
 - `neovim::startup::STDOUT_ISATTY`
-- `neovim::startup::UI_CLIENT_ATTACHED`
-- `neovim::startup::UI_CLIENT_CHANNEL_ID`
-- `neovim::startup::UI_CLIENT_ERROR_EXIT`
-- `neovim::startup::UI_CLIENT_FORWARD_STDIN`
 - `neovim::startup::V_DYING`
 - `neovim::startup::VIM_IGNORED`
 
