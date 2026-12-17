@@ -397,6 +397,16 @@ pub fn ui_comp_get_grid_at_coord(row: c_int, col: c_int) -> GridRef {
     default_layer()
 }
 
+/// Whether the screen has the rows from `top` to before `bot`.
+fn on_screen_rows(top: Integer, bot: Integer) -> bool {
+    0 <= top && bot <= default_layer().rows().into()
+}
+
+/// Whether the screen has the columns from `left` to before `right`.
+fn on_screen_cols(left: Integer, right: Integer) -> bool {
+    0 <= left && right <= default_layer().cols().into()
+}
+
 /// Rebuilds `[startcol, endcol)` of `row` from every layer overlapping it,
 /// and sends the result on.
 ///
@@ -405,10 +415,13 @@ pub fn ui_comp_get_grid_at_coord(row: c_int, col: c_int) -> GridRef {
 /// untouched when nothing covers it.
 fn compose_line(row: Integer, startcol: Integer, endcol: Integer, mut flags: LineFlags) {
     let default = default_layer();
-    // With 'rightleft' `startcol` can be -1: no layer overlaps that, and the
-    // assertions below would fail on it.
+    // A grid can hang over any edge of the screen, and no layer has what is
+    // out there.
     let mut startcol = startcol.max(0);
-    let mut endcol = endcol;
+    let mut endcol = endcol.min(default.cols().into());
+    if !on_screen_rows(row, row + 1) || startcol >= endcol {
+        return;
+    }
     // We may be starting on the right half of a double-width character, so
     // take in the left half too — and skip it in the output if it was not.
     // Every line, not only an invalid one: a valid line's redraw can start
@@ -504,13 +517,15 @@ fn compose_into(
 /// Paints an area in one of the `'redrawdebug'` colours, so the work the
 /// compositor did is visible on screen.
 fn compose_debug(rows: (Integer, Integer), cols: (Integer, Integer), syn_id: c_int, delay: bool) {
-    let ((startrow, mut endrow), (startcol, mut endcol)) = (rows, cols);
-    if RDB_FLAGS.get() & OPT_RDB_FLAG_COMPOSITOR == 0 || startcol >= endcol {
+    if RDB_FLAGS.get() & OPT_RDB_FLAG_COMPOSITOR == 0 {
         return;
     }
     let default = default_layer();
-    endrow = endrow.min(default.rows().into());
-    endcol = endcol.min(default.cols().into());
+    let (startrow, endrow) = (rows.0.max(0), rows.1.min(default.rows().into()));
+    let (startcol, endcol) = (cols.0.max(0), cols.1.min(default.cols().into()));
+    if startcol >= endcol {
+        return;
+    }
     let attr = Integer::from(syn_id2attr(syn_id));
 
     if delay {
@@ -608,7 +623,7 @@ pub fn ui_comp_raw_line(
     // Upstream's TODO: this should not be necessary, but on some resize paths
     // a window is drawn against the older, larger screen size.
     let default = default_layer();
-    if row >= Integer::from(default.rows()) {
+    if !on_screen_rows(row, row + 1) {
         dlog(580, "row", row, grid);
         return;
     }
@@ -629,7 +644,7 @@ pub fn ui_comp_raw_line(
     );
     // Upstream's TODO: `compose_line` should learn to respect clearing, and
     // be optimized for uncovered lines.
-    if flags & LINE_FLAG_INVALID != 0 || covered || cur.blending() {
+    if flags & LINE_FLAG_INVALID != 0 || covered || cur.blending() || startcol < 0 {
         let composed = DBGHL_COMPOSED.get();
         compose_debug((row, row + 1), (startcol, clearcol), composed, true);
         compose_line(row, startcol, clearcol, flags);
@@ -749,7 +764,9 @@ pub fn ui_comp_grid_scroll(
         number_as_int(right),
     );
 
-    if covered || cur.blending() {
+    // A UI has nothing to scroll in from beyond the edge of the screen.
+    let on_screen = on_screen_rows(top, bot) && on_screen_cols(left, right);
+    if covered || cur.blending() || !on_screen {
         // Upstream's TODO: check whether the rectangles overlap at all, and
         // work out the subareas that could still scroll.
         let recompose = DBGHL_RECOMPOSE.get();

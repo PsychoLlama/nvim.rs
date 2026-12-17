@@ -12175,6 +12175,33 @@ describe('float window', function()
       end
     end)
 
+    it('can be redrawn and scrolled beyond the edges of the screen', function()
+      local function redraw_at(col)
+        exec_lua(function()
+          local buf = vim.api.nvim_create_buf(false, true)
+          vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'a', 'b', 'c' })
+          local win = vim.api.nvim_open_win(
+            buf,
+            false,
+            { relative = 'editor', row = 4, col = col, width = 4, height = 4, fixed = true }
+          )
+          vim.wo[win].winblend = 30
+          vim.cmd.redraw()
+          -- One more screen line, which scrolls the rest.
+          vim.api.nvim_buf_set_lines(buf, 0, 1, false, { 'aaaaaa' })
+          vim.cmd.redraw()
+        end)
+      end
+      redraw_at(-9)
+      redraw_at(-2)
+      redraw_at(38)
+      redraw_at(43)
+      n.assert_alive()
+      if not multigrid then
+        screen:expect({ any = 'aa' })
+      end
+    end)
+
     it('redrawn after moving tabpages via nvim_win_set_config()', function()
       local tab1_win = api.nvim_get_current_win()
       fn.setline(1, 'hello')
