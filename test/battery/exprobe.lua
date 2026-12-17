@@ -43,6 +43,8 @@ local function scrub(s)
   -- `:checkhealth` reports the log file's size, which grows as the probe
   -- itself runs and differs between two worktrees.
   s = s:gsub('Log size: %d+ KB', 'Log size: N KB')
+  -- How long ago a change was, which a busy machine moves by a second.
+  s = s:gsub('%d+ seconds? ago', 'N seconds ago')
   -- The three paths any message can name.  Longest first: $VIMRUNTIME and
   -- $HOME are usually prefixes of nothing, but the work directory is a
   -- temporary whose NAME LENGTH would otherwise reach the artifact through
