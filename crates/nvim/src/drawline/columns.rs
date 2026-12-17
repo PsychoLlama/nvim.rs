@@ -76,7 +76,7 @@ impl WinLineVars {
                 line_putchar(
                     window.buffer(),
                     text.get(at..).unwrap_or_default(),
-                    &mut line.chars_mut()[as_index(self.off)..],
+                    &mut line.glyphs_mut()[as_index(self.off)..],
                     window.w_view_width() - self.off,
                     self.off,
                 )
@@ -122,7 +122,7 @@ impl WinLineVars {
         with_linebuf(|line| {
             for _ in 0..width {
                 let at = as_index(self.off);
-                line.chars_mut()[at] = fillchar;
+                line.glyphs_mut()[at] = fillchar;
                 line.attrs_mut()[at] = attr as ScreenAttr;
                 self.off += 1;
             }
@@ -328,7 +328,7 @@ impl WinLineVars {
             self.off - SIGN_WIDTH as ::core::ffi::c_int - ::core::ffi::c_int::from(nrcol);
         debug_assert!(sign_pos >= 0);
         with_linebuf(|line| {
-            let chars = &mut line.chars_mut()[as_index(sign_pos)..];
+            let chars = &mut line.glyphs_mut()[as_index(sign_pos)..];
             chars[0] = sattr.text[0];
             chars[1] = sattr.text[1];
         });

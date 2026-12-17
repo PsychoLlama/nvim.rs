@@ -81,8 +81,7 @@ impl Cell {
 pub fn f_screenattr(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let cell = Cell::at(args);
     result.write_number(VarNumber::from(if cell.on_grid() {
-        let offset = cell.grid.cell_offset(cell.row, cell.col);
-        cell.grid.attr_at(offset) as c_int
+        cell.grid.attr(cell.row, cell.col)
     } else {
         -1
     }));

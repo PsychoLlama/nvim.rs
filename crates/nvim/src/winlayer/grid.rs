@@ -27,12 +27,14 @@
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
 use core::mem::offset_of;
+use core::ops::Range;
 use core::ptr::NonNull;
+
+use screengrid::{Area, Cells, Line, Put, Run, Span};
 
 use super::Win;
 use crate::global_cell::GlobalCell;
-use crate::grid::defs::{GridView, LineBuf, ScreenGrid};
-use crate::grid::line::{LinePut, LinePutResult};
+use crate::grid::defs::{GridView, ScreenGrid};
 use crate::os::libc::size_t;
 use crate::types::{ColNr, Handle, ScreenAttr, ScreenChar, Window};
 
@@ -166,16 +168,16 @@ impl GridRef {
         f(unsafe { &mut *self.grid.as_ptr() })
     }
 
-    /// `n` cells from `off`, lent to `f`: what the compositor and the UI
-    /// layer read across a call. Counted: a write through any copy of the
+    /// The cells at `cols` of `row`, lent to `f`: what the compositor and the
+    /// UI layer read across a call. Counted: a write through any copy of the
     /// handle panics while `f` runs, and so does an `edit()` of the owning
     /// window.
     #[track_caller]
     pub(crate) fn with_cells<R>(
         self,
-        off: size_t,
-        n: size_t,
-        f: impl FnOnce(&[ScreenChar], &[ScreenAttr]) -> R,
+        row: c_int,
+        cols: Range<c_int>,
+        f: impl FnOnce(Cells<'_>) -> R,
     ) -> R {
         // A counted read of the owner keeps an edit of the window out.
         let _owner = (self.owner != STATIC_OWNER).then(|| {
@@ -186,7 +188,7 @@ impl GridRef {
         // static's grid), and every write refuses while the count is up.
         let grid = unsafe { self.grid.as_ref() };
         grid.lent.set(grid.lent.get() + 1);
-        let result = grid.with_cells(off, n, f);
+        let result = grid.with_cells(row, cols, f);
         grid.lent.set(grid.lent.get() - 1);
         result
     }
@@ -293,20 +295,20 @@ macro_rules! grid_field_writes {
 
 grid_reads! {
     is_allocated() -> bool;
-    row_start(row: c_int) -> size_t;
-    cell_offset(row: c_int, col: c_int) -> size_t;
-    char_at(off: size_t) -> ScreenChar;
-    attr_at(off: size_t) -> ScreenAttr;
-    vcol_at(off: size_t) -> ColNr;
+    rows() -> c_int;
+    cols() -> c_int;
+    glyph(row: c_int, col: c_int) -> ScreenChar;
+    attr(row: c_int, col: c_int) -> ScreenAttr;
+    vcol(row: c_int, col: c_int) -> ColNr;
     covers(row: c_int, col: c_int) -> bool;
+    composed_area() -> Area;
     invalid_row(row: c_int) -> bool;
-    tracks_dirty_cols() -> bool;
+    fit_line(row: c_int, left: c_int, span: Span, line: &mut Line) -> Span;
+    tracks_unsent() -> bool;
 }
 
 grid_field_reads! {
     handle: Handle;
-    rows: c_int;
-    cols: c_int;
     valid: bool;
     throttled: bool;
     blending: bool;
@@ -322,22 +324,21 @@ grid_field_reads! {
 }
 
 grid_writes! {
-    set_row_start(row: c_int, off: size_t);
     set_comp_index(index: size_t);
-    set_attr(off: size_t, attr: ScreenAttr);
-    clear_line(off: size_t, width: c_int, valid: bool);
-    copy_cells(to: size_t, from: size_t, width: c_int);
+    clear_row(row: c_int, valid: bool);
     invalidate();
+    invalidate_row_start(row: c_int);
     revalidate();
     alloc(rows: c_int, cols: c_int, copy: bool, valid: bool);
     free();
     reset();
-    track_dirty_cols(rows: c_int);
-    forget_dirty_cols();
-    raise_dirty_col(row: c_int, col: c_int);
-    take_dirty_col(row: c_int) -> c_int;
-    scroll_dirty_cols();
-    put_line_cells(line: &LineBuf, put: &LinePut) -> LinePutResult;
+    scroll(rows: Range<c_int>, cols: Range<c_int>, count: c_int);
+    put_line(line: &Line, put: &Put) -> [Option<Run>; 2];
+    track_unsent();
+    forget_unsent();
+    note_unsent(row: c_int, end: c_int);
+    take_unsent(row: c_int) -> c_int;
+    scroll_unsent();
 }
 
 grid_field_writes! {
@@ -416,29 +417,28 @@ mod tests {
 
         drawer.alloc(2, 3, false, false);
         assert_eq!((compositor.rows(), compositor.cols()), (2, 3));
-        let off = compositor.cell_offset(1, 2);
-        assert_eq!(compositor.attr_at(off), -1);
-        drawer.clear_line(off, 1, true);
-        assert_eq!(compositor.attr_at(off), 0);
-        compositor.set_attr(off, 7);
-        assert_eq!(drawer.attr_at(off), 7);
+        assert_eq!(compositor.attr(1, 2), -1);
+        drawer.clear_row(1, true);
+        assert_eq!(compositor.attr(1, 2), 0);
+        compositor.invalidate_row_start(1);
+        assert!(drawer.invalid_row(1));
 
         // A resize that keeps the contents moves them to new buffers, which
         // the other handle reads at once.
-        compositor.alloc(3, 4, true, true);
-        let moved = drawer.cell_offset(1, 2);
-        assert_eq!(drawer.char_at(moved), crate::grid::defs::BLANK);
-        assert_eq!(compositor.attr_at(moved), 7);
+        compositor.alloc(3, 4, true, false);
+        assert_eq!(drawer.glyph(1, 2), screengrid::SPACE);
+        assert_eq!((drawer.attr(1, 2), drawer.attr(1, 3)), (0, -1));
 
         // Cells lent across a call: reads through the other copy welcome,
         // a write refused until the loan ends.
-        drawer.with_cells(moved, 1, |_, attrs| {
-            assert_eq!(attrs, [7]);
-            assert_eq!(compositor.attr_at(moved), 7);
-            let write = catch_unwind(AssertUnwindSafe(|| compositor.set_attr(moved, 8)));
+        drawer.with_cells(1, 0..2, |cells| {
+            assert_eq!(cells.attrs, [-1, 0]);
+            assert_eq!(compositor.attr(1, 1), 0);
+            let write = catch_unwind(AssertUnwindSafe(|| compositor.clear_row(1, true)));
             assert!(write.is_err(), "a write under a loan of the cells");
         });
-        compositor.set_attr(moved, 8);
+        compositor.clear_row(1, true);
+        assert!(!drawer.invalid_row(1));
         drawer.free();
         assert!(!compositor.is_allocated());
         assert_eq!(GRID.grid().rows(), 3);
@@ -465,7 +465,7 @@ mod tests {
         assert!(!cell.is_allocated(), "no popup menu in a lib test");
         cell.alloc(1, 2, false, false);
         assert!(PUM_GRID.grid().same(cell));
-        assert_eq!(PUM_GRID.grid().attr_at(1), -1);
+        assert_eq!(PUM_GRID.grid().attr(0, 1), -1);
         cell.free();
 
         let win = bare_window();
@@ -501,8 +501,8 @@ mod tests {
             let _read = win.read();
             own.set_zindex(2);
         }
-        own.with_cells(0, 2, |chars, _| {
-            assert_eq!(chars.len(), 2);
+        own.with_cells(0, 0..2, |cells| {
+            assert_eq!(cells.glyphs.len(), 2);
             assert!(catch_unwind(AssertUnwindSafe(|| drop(win.edit()))).is_err());
         });
         drop(win.edit());

@@ -75,8 +75,7 @@ pub fn screenclear() {
 
     let grid = default_grid_ref();
     for row in 0..grid.rows() {
-        let (off, cols) = (grid.row_start(row), grid.cols());
-        grid.clear_line(off, cols, true);
+        grid.clear_row(row, true);
     }
     ui_call_grid_clear(1);
     ui_comp_set_screen_valid(true);

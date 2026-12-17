@@ -102,7 +102,7 @@ pub fn msg_grid_validate() {
         // Force a valid screen size.
         grid_alloc(grid, ROWS.get(), COLUMNS.get(), false, true);
         grid.set_zindex(Z_INDEX_MESSAGES);
-        grid.track_dirty_cols(ROWS.get());
+        grid.track_unsent();
 
         // Tell the compositor to put the grid at the bottom, or at the top
         // while the pager owns the screen.
@@ -124,7 +124,7 @@ pub fn msg_grid_validate() {
         // resizing the screen while ext_messages is active.
         ui_comp_remove_grid(grid);
         grid.free();
-        grid.forget_dirty_cols();
+        grid.forget_unsent();
         ui_call_grid_destroy(grid.handle().into());
         grid.set_throttled(false);
         REDRAW_CMDLINE.set(true);
@@ -184,14 +184,13 @@ pub fn msg_scroll_up(may_throttle: bool, zerocmd: bool) {
         if zerocmd && grid.is_allocated() {
             // When zerocmd is true, we're scrolling the first line of
             // msg_grid onto the screen; it must be cleared first.
-            let (off, cols) = (grid.row_start(0), grid.cols());
-            grid.clear_line(off, cols, false);
+            grid.clear_row(0, false);
         }
     } else {
         let (rows, cols) = (grid.rows(), grid.cols());
         grid_del_lines(grid, 0, 1, rows, 0, cols);
-        // The dirty columns move up with the lines they describe.
-        grid.scroll_dirty_cols();
+        // What is unsent moves up with the lines it is in.
+        grid.scroll_unsent();
     }
     // Ensure the message area is cleared to the default background.
     clear_msg_area(ROWS.get() - 1, ROWS.get(), 0, COLUMNS.get());
@@ -236,7 +235,7 @@ pub fn msg_scroll_flush() {
         while i < ROWS.get() {
             let row = i - MSG_GRID_POS.get();
             debug_assert!(row >= 0);
-            let (dirty, cols) = (grid.take_dirty_col(row), grid.cols());
+            let (dirty, cols) = (grid.take_unsent(row), grid.cols());
             let attr = hl_attr(HLF_MSG as c_int);
             ui_line(grid, row, false, 0, dirty, cols, attr, false);
             i += 1;
@@ -264,8 +263,7 @@ pub fn msg_reset_scroll() {
         // The bound is re-evaluated each time round, as upstream does.
         let mut i = 0;
         while i < msg_scrollsize().min(grid.rows()) {
-            let (off, cols) = (grid.row_start(i), grid.cols());
-            grid.clear_line(off, cols, false);
+            grid.clear_row(i, false);
             i += 1;
         }
     }

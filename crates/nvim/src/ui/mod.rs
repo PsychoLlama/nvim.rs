@@ -48,6 +48,8 @@ use crate::drawscreen::{conceal_check_cursor_line, screen_resize};
 use crate::ex_getln::cmdline_ui_flush;
 use crate::global_cell::GlobalCell;
 use crate::grid::DEFAULT_GRID_HANDLE;
+use screengrid::Cells;
+
 use crate::grid::{GridRef, default_grid_ref, get_win_by_grid_handle};
 use crate::guard::TEXTLOCK;
 use crate::highlight::state::{
@@ -58,7 +60,6 @@ use crate::highlight_group::HLF_W;
 use crate::input::state::EXPR_MAP_LOCK;
 use crate::message::state::{EMSG_SILENT, IN_ASSERT_FAILS};
 use crate::message::{msg, msg_ext_ui_flush, msg_scroll_flush, msg_source, msg_ui_refresh};
-use crate::narrow::as_index;
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::vars::{
     BO_FLAGS, P_GUICURSOR, P_LZ, RDB_FLAGS, p_debug, p_lz, p_tgc, p_vb, p_wd,
@@ -577,16 +578,15 @@ pub fn ui_line(
     }
     ui_may_set_default_colors();
 
-    let off = grid.cell_offset(row, startcol);
     let handle = Integer::from(grid.handle());
     let (at_row, from) = (Integer::from(row), Integer::from(startcol));
     let (to, clear_from) = (Integer::from(endcol), Integer::from(clearcol));
     let clear_attr = Integer::from(clearattr);
     // The cells stay lent across the call: the compositor reads grids back
     // (this one among them) but writes none of them.
-    grid.with_cells(off, as_index(grid.cols() - startcol), |chars, attrs| {
+    grid.with_cells(row, startcol..grid.cols(), |Cells { glyphs, attrs }| {
         ui_call_raw_line(
-            handle, at_row, from, to, clear_from, clear_attr, flags, chars, attrs,
+            handle, at_row, from, to, clear_from, clear_attr, flags, glyphs, attrs,
         );
     });
 

@@ -1,7 +1,15 @@
 #![forbid(unsafe_code)]
 
-use core::cell::Cell;
+//! A grid as the editor has it: the cells ([`screengrid::Grid`]), and where
+//! the compositor puts them.
 
+use core::cell::Cell;
+use core::ffi::c_int;
+use core::ops::Range;
+
+use screengrid::{Area, Blank, Cells, Grid, Line, Put, Run, Span, Unsent};
+
+use crate::narrow::{as_index, count_as_int};
 use crate::os::libc::size_t;
 use crate::types::{ColNr, Handle, ScreenAttr, ScreenChar};
 use crate::winlayer::GridRef;
@@ -9,40 +17,30 @@ use crate::winlayer::GridRef;
 #[derive(Copy, Clone, Debug)]
 pub struct GridView {
     pub target: Option<GridRef>,
-    pub row_offset: ::core::ffi::c_int,
-    pub col_offset: ::core::ffi::c_int,
+    pub row_offset: c_int,
+    pub col_offset: c_int,
 }
+
 /// Not `Copy` and not `Clone`: a grid owns its cells outright. Resizing one
-/// is [`ScreenGrid::alloc`], which replaces the buffers in place.
+/// is [`ScreenGrid::alloc`], which replaces them in place.
+///
+/// Rows and columns are the editor's `int`s here. One outside the grid
+/// panics.
 #[derive(Debug)]
 pub struct ScreenGrid {
     pub handle: Handle,
-    /// One glyph per cell, `rows * cols` of them. Empty until
-    /// [`alloc`](ScreenGrid::alloc).
-    chars: Vec<ScreenChar>,
-    /// The highlight-attribute id of each cell, parallel to `chars`. A
-    /// negative one means the UI has not been told what is there.
-    attrs: Vec<ScreenAttr>,
-    /// Which virtual column of the buffer line each cell came from, for the
-    /// mouse. Parallel to `chars`.
-    vcols: Vec<ColNr>,
-    /// Where each row starts in the three buffers above -- indirection on
-    /// purpose, so that scrolling permutes offsets instead of moving cells.
-    line_offset: Vec<size_t>,
-    /// Per row, one past the last column changed since the last flush. Only
-    /// a throttled grid keeps these; empty means "not tracked".
-    dirty_col: Vec<::core::ffi::c_int>,
-    pub rows: ::core::ffi::c_int,
-    pub cols: ::core::ffi::c_int,
+    cells: Grid,
+    /// What a throttled grid has not sent. Only the message grid keeps it.
+    unsent: Unsent,
     pub valid: bool,
     pub throttled: bool,
     pub blending: bool,
     pub mouse_enabled: bool,
-    pub zindex: ::core::ffi::c_int,
-    pub comp_row: ::core::ffi::c_int,
-    pub comp_col: ::core::ffi::c_int,
-    pub comp_width: ::core::ffi::c_int,
-    pub comp_height: ::core::ffi::c_int,
+    pub zindex: c_int,
+    pub comp_row: c_int,
+    pub comp_col: c_int,
+    pub comp_width: c_int,
+    pub comp_height: c_int,
     pub comp_index: size_t,
     pub comp_disabled: bool,
     pub pending_comp_index_update: bool,
@@ -52,38 +50,19 @@ pub struct ScreenGrid {
     pub(crate) lent: Cell<u32>,
 }
 
-/// A run of cells, as the three parallel slices that make one up. Handed out
-/// by [`ScreenGrid::cells_mut`] so that a per-cell loop indexes slices
-/// instead of walking three raw pointers.
-#[derive(Debug)]
-pub(crate) struct GridCells<'a> {
-    pub chars: &'a mut [ScreenChar],
-    pub attrs: &'a mut [ScreenAttr],
-    pub vcols: &'a mut [ColNr],
-}
-
-/// The blank a cleared cell holds.
-pub(crate) const BLANK: ScreenChar = ScreenChar::ascii(b' ');
-
-/// A row number as an index. Panics rather than wrapping: every caller has
-/// already bounded the row against `rows`.
-fn at(row: ::core::ffi::c_int) -> size_t {
-    size_t::try_from(row).expect("a grid row is never negative")
+/// Whether blanks are what the UI has there already.
+fn blank(valid: bool) -> Blank {
+    if valid { Blank::Shown } else { Blank::Unshown }
 }
 
 impl ScreenGrid {
     /// A grid with no cells: what one is before its first
-    /// [`alloc`](ScreenGrid::alloc), and what it falls back to when freed.
+    /// [`alloc`](ScreenGrid::alloc).
     pub(crate) const fn empty() -> ScreenGrid {
         ScreenGrid {
             handle: Handle::NONE,
-            chars: Vec::new(),
-            attrs: Vec::new(),
-            vcols: Vec::new(),
-            line_offset: Vec::new(),
-            dirty_col: Vec::new(),
-            rows: 0,
-            cols: 0,
+            cells: Grid::empty(),
+            unsent: Unsent::untracked(),
             valid: false,
             throttled: false,
             blending: false,
@@ -105,50 +84,74 @@ impl ScreenGrid {
         *self = ScreenGrid::empty();
     }
 
+    /// How many rows it has, or had when it was freed.
+    pub(crate) fn rows(&self) -> c_int {
+        count_as_int(self.cells.rows())
+    }
+
+    /// How many columns it has, or had when it was freed.
+    pub(crate) fn cols(&self) -> c_int {
+        count_as_int(self.cells.cols())
+    }
+
     /// Whether the grid has cells. The C spelling was `!grid->chars`, and it
     /// means "nothing may be drawn here yet".
     pub(crate) fn is_allocated(&self) -> bool {
-        !self.chars.is_empty()
+        self.cells.is_allocated()
     }
 
-    /// Where `row` starts in the cell buffers.
-    pub(crate) fn row_start(&self, row: ::core::ffi::c_int) -> size_t {
-        self.line_offset[at(row)]
+    /// The glyph in a cell.
+    pub(crate) fn glyph(&self, row: c_int, col: c_int) -> ScreenChar {
+        self.cells.glyph(as_index(row), as_index(col))
     }
 
-    /// Point `row` at `off`. Only scrolling moves a row.
-    pub(crate) fn set_row_start(&mut self, row: ::core::ffi::c_int, off: size_t) {
-        self.line_offset[at(row)] = off;
+    /// The highlight attribute of a cell.
+    pub(crate) fn attr(&self, row: c_int, col: c_int) -> ScreenAttr {
+        self.cells.attr(as_index(row), as_index(col))
     }
 
-    /// Where the cell at `row`/`col` sits in the cell buffers.
-    pub(crate) fn cell_offset(&self, row: ::core::ffi::c_int, col: ::core::ffi::c_int) -> size_t {
-        self.row_start(row) + at(col)
+    /// Which virtual column of the buffer line a cell came from, for the
+    /// mouse.
+    pub(crate) fn vcol(&self, row: c_int, col: c_int) -> ColNr {
+        self.cells.vcol(as_index(row), as_index(col))
     }
 
-    /// The glyph at `off`, which is a [`row_start`](ScreenGrid::row_start)
-    /// plus a column.
-    pub(crate) fn char_at(&self, off: size_t) -> ScreenChar {
-        self.chars[off]
-    }
-
-    /// The highlight attribute at `off`.
-    pub(crate) fn attr_at(&self, off: size_t) -> ScreenAttr {
-        self.attrs[off]
-    }
-
-    /// The buffer column the cell at `off` came from.
-    pub(crate) fn vcol_at(&self, off: size_t) -> ColNr {
-        self.vcols[off]
+    /// Some cells of a row, lent to `f`: what the compositor and the UI layer
+    /// read (through `GridRef::with_cells`, which counts the loan).
+    pub(crate) fn with_cells<R>(
+        &self,
+        row: c_int,
+        cols: Range<c_int>,
+        f: impl FnOnce(Cells<'_>) -> R,
+    ) -> R {
+        let cols = as_index(cols.start)..as_index(cols.end);
+        f(self.cells.cells(as_index(row), cols))
     }
 
     /// Whether screen cell (`row`, `col`) falls inside this grid where the
     /// compositor has placed it.
-    pub(crate) fn covers(&self, row: ::core::ffi::c_int, col: ::core::ffi::c_int) -> bool {
-        row >= self.comp_row
-            && row < self.comp_row + self.rows
-            && col >= self.comp_col
-            && col < self.comp_col + self.cols
+    pub(crate) fn covers(&self, row: c_int, col: c_int) -> bool {
+        let area = Area {
+            row: self.comp_row,
+            col: self.comp_col,
+            rows: self.rows(),
+            cols: self.cols(),
+        };
+        area.contains(row, col)
+    }
+
+    /// Where the compositor shows it.
+    ///
+    /// Composing can run after a shrink was requested but before the resize
+    /// landed, so this is the smaller of the allocated and the composed size:
+    /// cells the resize invalidated must not be shown.
+    pub(crate) fn composed_area(&self) -> Area {
+        Area {
+            row: self.comp_row,
+            col: self.comp_col,
+            rows: self.rows().min(self.comp_height),
+            cols: self.cols().min(self.comp_width),
+        }
     }
 
     /// Record the grid's new position in the compositor's layer stack. The
@@ -159,53 +162,19 @@ impl ScreenGrid {
         self.pending_comp_index_update = true;
     }
 
-    /// Overwrite the highlight attribute at `off`.
-    pub(crate) fn set_attr(&mut self, off: size_t, attr: ScreenAttr) {
-        self.attrs[off] = attr;
-    }
-
-    /// `n` cells from `off`, lent to `f`: what the compositor and the UI
-    /// layer read (through `GridRef::with_cells`, which counts the loan).
-    pub(crate) fn with_cells<R>(
-        &self,
-        off: size_t,
-        n: size_t,
-        f: impl FnOnce(&[ScreenChar], &[ScreenAttr]) -> R,
-    ) -> R {
-        f(&self.chars[off..off + n], &self.attrs[off..off + n])
-    }
-
-    /// `n` cells from `off`, writable. See [`GridCells`].
-    pub(crate) fn cells_mut(&mut self, off: size_t, n: size_t) -> GridCells<'_> {
-        GridCells {
-            chars: &mut self.chars[off..off + n],
-            attrs: &mut self.attrs[off..off + n],
-            vcols: &mut self.vcols[off..off + n],
-        }
-    }
-
-    /// Blank `width` cells from `off`.
-    ///
-    /// `valid` false marks the attributes as invalid (-1), which is how a
-    /// resized grid says "nothing here matches what the UI has".
-    pub(crate) fn clear_line(&mut self, off: size_t, width: ::core::ffi::c_int, valid: bool) {
-        let end = off + at(width);
-        self.chars[off..end].fill(BLANK);
-        self.attrs[off..end].fill(if valid { 0 } else { -1 });
-        self.vcols[off..end].fill(ColNr::NONE);
-    }
-
-    /// Copy `width` cells from `from` to `to`. The runs may overlap.
-    pub(crate) fn copy_cells(&mut self, to: size_t, from: size_t, width: ::core::ffi::c_int) {
-        let n = at(width);
-        self.chars.copy_within(from..from + n, to);
-        self.attrs.copy_within(from..from + n, to);
-        self.vcols.copy_within(from..from + n, to);
+    /// Blank `row`. `valid` is whether the UI has it blank already.
+    pub(crate) fn clear_row(&mut self, row: c_int, valid: bool) {
+        self.cells.clear_row(as_index(row), blank(valid));
     }
 
     /// Mark every cell as not matching what the UI has.
     pub(crate) fn invalidate(&mut self) {
-        self.attrs.fill(-1);
+        self.cells.forget_shown();
+    }
+
+    /// Mark the first cell of `row` as not matching what the UI has.
+    pub(crate) fn invalidate_row_start(&mut self, row: c_int) {
+        self.cells.forget_shown_at(as_index(row), 0);
     }
 
     /// Put the grid back in use with nothing on it the UI is known to have.
@@ -218,234 +187,76 @@ impl ScreenGrid {
     }
 
     /// Whether `row` was invalidated and never redrawn.
-    pub(crate) fn invalid_row(&self, row: ::core::ffi::c_int) -> bool {
-        self.attrs[self.row_start(row)] < 0
+    pub(crate) fn invalid_row(&self, row: c_int) -> bool {
+        self.cells.is_unshown(as_index(row))
     }
 
     /// (Re)size the grid to `rows` x `cols`, replacing its cells.
     ///
     /// With `copy`, as much of the old contents as still fits is carried
     /// over and the rest cleared -- what a resize at the "--more--" prompt or
-    /// around an external command wants. `valid` is passed through to
-    /// [`clear_line`](ScreenGrid::clear_line).
-    pub(crate) fn alloc(
-        &mut self,
-        rows: ::core::ffi::c_int,
-        cols: ::core::ffi::c_int,
-        copy: bool,
-        valid: bool,
-    ) {
-        let (nrows, ncols) = (at(rows), at(cols));
-        let cells = nrows * ncols;
-        let mut chars = vec![BLANK; cells];
-        let mut attrs = vec![if valid { 0 } else { -1 }; cells];
-        let mut vcols = vec![ColNr::NONE; cells];
-
-        if copy && self.is_allocated() {
-            let width = ncols.min(at(self.cols));
-            for row in 0..nrows.min(at(self.rows)) {
-                let (noff, ooff) = (row * ncols, self.line_offset[row]);
-                chars[noff..noff + width].copy_from_slice(&self.chars[ooff..ooff + width]);
-                attrs[noff..noff + width].copy_from_slice(&self.attrs[ooff..ooff + width]);
-                vcols[noff..noff + width].copy_from_slice(&self.vcols[ooff..ooff + width]);
-            }
-        }
-
-        self.chars = chars;
-        self.attrs = attrs;
-        self.vcols = vcols;
-        self.line_offset = (0..nrows).map(|row| row * ncols).collect();
-        self.rows = rows;
-        self.cols = cols;
+    /// around an external command wants. `valid` is whether the UI has the
+    /// cleared cells blank already.
+    pub(crate) fn alloc(&mut self, rows: c_int, cols: c_int, copy: bool, valid: bool) {
+        self.cells
+            .resize(as_index(rows), as_index(cols), copy, blank(valid));
     }
 
     /// Release the grid's cells. Everything else about it is kept.
     pub(crate) fn free(&mut self) {
-        self.chars = Vec::new();
-        self.attrs = Vec::new();
-        self.vcols = Vec::new();
-        self.line_offset = Vec::new();
+        self.cells.free();
     }
 
-    /// Whether this grid accumulates dirty columns. Only the message grid
-    /// does; see [`track_dirty_cols`](ScreenGrid::track_dirty_cols).
-    pub(crate) fn tracks_dirty_cols(&self) -> bool {
-        !self.dirty_col.is_empty()
-    }
-
-    /// Start accumulating dirty columns, one per row, all clear.
-    pub(crate) fn track_dirty_cols(&mut self, rows: ::core::ffi::c_int) {
-        self.dirty_col = vec![0; at(rows)];
-    }
-
-    /// Stop accumulating dirty columns.
-    pub(crate) fn forget_dirty_cols(&mut self) {
-        self.dirty_col = Vec::new();
-    }
-
-    /// Widen `row`'s dirty run to reach `col`.
-    pub(crate) fn raise_dirty_col(&mut self, row: ::core::ffi::c_int, col: ::core::ffi::c_int) {
-        let slot = &mut self.dirty_col[at(row)];
-        *slot = (*slot).max(col);
-    }
-
-    /// Read `row`'s dirty run and clear it: what flushing one row does.
-    pub(crate) fn take_dirty_col(&mut self, row: ::core::ffi::c_int) -> ::core::ffi::c_int {
-        ::core::mem::take(&mut self.dirty_col[at(row)])
-    }
-
-    /// Move the dirty columns up one row, with the lines they describe.
-    pub(crate) fn scroll_dirty_cols(&mut self) {
-        self.dirty_col.rotate_left(1);
-        if let Some(last) = self.dirty_col.last_mut() {
-            *last = 0;
-        }
-    }
-}
-
-/// The shared scratch line buffers: the one screen line under construction.
-///
-/// Three parallel arrays indexed by screen column -- the glyph, its highlight
-/// attribute, and the buffer virtual column the cell came from (`-1` for a
-/// cell that is not buffer text). `drawline` fills them, `grid_put_linebuf`
-/// diffs them onto a [`ScreenGrid`], and there is exactly one of them for the
-/// whole process: only one line is ever under construction at a time.
-///
-/// The three `mirror_*` arrays are the scratch a `'rightleft'` line is
-/// reversed through. C kept one untyped buffer and reinterpreted it three
-/// times; three typed ones cost twelve bytes a column and no `unsafe`.
-///
-/// All six stay as wide as the widest grid: see `grid_alloc`.
-#[derive(Debug)]
-pub(crate) struct LineBuf {
-    chars: Vec<ScreenChar>,
-    attrs: Vec<ScreenAttr>,
-    vcols: Vec<ColNr>,
-    mirror_chars: Vec<ScreenChar>,
-    mirror_attrs: Vec<ScreenAttr>,
-    mirror_vcols: Vec<ColNr>,
-}
-
-impl LineBuf {
-    /// No buffers at all, which is what the cell holds before the first
-    /// `grid_alloc`.
-    pub(crate) const fn empty() -> LineBuf {
-        LineBuf {
-            chars: Vec::new(),
-            attrs: Vec::new(),
-            vcols: Vec::new(),
-            mirror_chars: Vec::new(),
-            mirror_attrs: Vec::new(),
-            mirror_vcols: Vec::new(),
+    /// Move the cells at `rows` and `cols` by `count` rows, up for a positive
+    /// one and down for a negative one, and blank the ones left behind.
+    pub(crate) fn scroll(&mut self, rows: Range<c_int>, cols: Range<c_int>, count: c_int) {
+        let rows = as_index(rows.start)..as_index(rows.end);
+        let cols = as_index(cols.start)..as_index(cols.end);
+        let distance = as_index(count.abs());
+        if count > 0 {
+            self.cells.scroll_up(rows, cols, distance);
+        } else {
+            self.cells.scroll_down(rows, cols, distance);
         }
     }
 
-    /// How many columns the buffers hold.
-    pub(crate) fn width(&self) -> size_t {
-        self.chars.len()
+    /// [`Grid::fit`] for a line at `left` of `row`.
+    pub(crate) fn fit_line(&self, row: c_int, left: c_int, span: Span, line: &mut Line) -> Span {
+        self.cells.fit(as_index(row), as_index(left), span, line)
     }
 
-    /// Widen the buffers to `width` columns, if they are narrower.
-    ///
-    /// The contents are not preserved: every caller is about to start a line
-    /// from scratch.
-    pub(crate) fn widen(&mut self, width: size_t) {
-        if self.width() >= width {
-            return;
-        }
-        self.chars.resize(width, ScreenChar::EMPTY);
-        self.attrs.resize(width, 0);
-        self.vcols.resize(width, ColNr::ZERO);
-        self.mirror_chars.resize(width, ScreenChar::EMPTY);
-        self.mirror_attrs.resize(width, 0);
-        self.mirror_vcols.resize(width, ColNr::ZERO);
+    /// [`Grid::put`].
+    pub(crate) fn put_line(&mut self, line: &Line, put: &Put) -> [Option<Run>; 2] {
+        self.cells.put(line, put)
     }
 
-    /// The glyphs, for the readers that only look.
-    pub(crate) fn chars(&self) -> &[ScreenChar] {
-        &self.chars
+    /// Whether this grid keeps what it has not sent.
+    pub(crate) fn tracks_unsent(&self) -> bool {
+        self.unsent.is_tracked()
     }
 
-    /// The glyphs, writable.
-    pub(crate) fn chars_mut(&mut self) -> &mut [ScreenChar] {
-        &mut self.chars
+    /// Start keeping what is not sent of every row; nothing is yet.
+    pub(crate) fn track_unsent(&mut self) {
+        self.unsent = Unsent::tracked(self.cells.rows());
     }
 
-    /// The attributes, for the readers that only look.
-    pub(crate) fn attrs(&self) -> &[ScreenAttr] {
-        &self.attrs
+    /// Stop keeping it.
+    pub(crate) fn forget_unsent(&mut self) {
+        self.unsent = Unsent::untracked();
     }
 
-    /// The virtual columns, for the readers that only look.
-    pub(crate) fn vcols(&self) -> &[ColNr] {
-        &self.vcols
+    /// `row` has unsent changes before column `end`.
+    pub(crate) fn note_unsent(&mut self, row: c_int, end: c_int) {
+        self.unsent.note(as_index(row), as_index(end));
     }
 
-    /// The attributes, writable.
-    pub(crate) fn attrs_mut(&mut self) -> &mut [ScreenAttr] {
-        &mut self.attrs
+    /// How far into `row` there are unsent changes, which are sent now.
+    pub(crate) fn take_unsent(&mut self, row: c_int) -> c_int {
+        count_as_int(self.unsent.take(as_index(row)))
     }
 
-    /// The virtual columns, writable.
-    pub(crate) fn vcols_mut(&mut self) -> &mut [ColNr] {
-        &mut self.vcols
-    }
-
-    /// All three at once, which is what a loop over columns wants: one
-    /// bounds-checked slicing, then plain indexing inside the loop.
-    pub(crate) fn parts_mut(&mut self) -> (&mut [ScreenChar], &mut [ScreenAttr], &mut [ColNr]) {
-        (&mut self.chars, &mut self.attrs, &mut self.vcols)
-    }
-
-    /// Write one whole cell.
-    pub(crate) fn put(&mut self, col: size_t, ch: ScreenChar, attr: ScreenAttr, vcol: ColNr) {
-        self.chars[col] = ch;
-        self.attrs[col] = attr;
-        self.vcols[col] = vcol;
-    }
-
-    /// Fill the glyphs and attributes with a value no line can produce, so
-    /// that a batch depending on the previous line's contents trips an
-    /// assertion rather than drawing something plausible. `'redrawdebug'`
-    /// asks for this.
-    pub(crate) fn poison(&mut self) {
-        self.chars.fill(ScreenChar::INVALID);
-        self.attrs.fill(-1);
-    }
-
-    /// Reverse `first..last` about a line of `width` columns, in place.
-    ///
-    /// Double-width characters keep their halves in order: the left half
-    /// lands one column before the right, not after it.
-    pub(crate) fn mirror(
-        &mut self,
-        first: ::core::ffi::c_int,
-        last: ::core::ffi::c_int,
-        width: ::core::ffi::c_int,
-    ) {
-        let (first, last) = (at(first), at(last));
-        let mirror = at(width - 1);
-
-        self.mirror_chars[first..last].copy_from_slice(&self.chars[first..last]);
-        let mut col = first;
-        while col < last {
-            let rev = mirror - col;
-            if col + 1 < last && self.mirror_chars[col + 1] == ScreenChar::EMPTY {
-                self.chars[rev - 1] = self.mirror_chars[col];
-                self.chars[rev] = ScreenChar::EMPTY;
-                col += 1;
-            } else {
-                self.chars[rev] = self.mirror_chars[col];
-            }
-            col += 1;
-        }
-
-        // For attrs and vcols: assumes double-width chars are self-consistent.
-        self.mirror_attrs[first..last].copy_from_slice(&self.attrs[first..last]);
-        self.mirror_vcols[first..last].copy_from_slice(&self.vcols[first..last]);
-        for col in first..last {
-            self.attrs[mirror - col] = self.mirror_attrs[col];
-            self.vcols[mirror - col] = self.mirror_vcols[col];
-        }
+    /// The whole grid scrolled up by one row, and what is unsent with it.
+    pub(crate) fn scroll_unsent(&mut self) {
+        self.unsent.scroll_up();
     }
 }

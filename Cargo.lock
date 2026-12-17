@@ -44,6 +44,7 @@ dependencies = [
  "nvim-msgpack",
  "nvim-pos",
  "nvim-regexp",
+ "nvim-screengrid",
  "nvim-shada",
  "nvim-slot",
  "nvim-spell",
@@ -276,6 +277,14 @@ dependencies = [
  "nvim-flags",
  "nvim-pos",
  "nvim-unicode",
+]
+
+[[package]]
+name = "nvim-screengrid"
+version = "0.0.0"
+dependencies = [
+ "nvim-cells",
+ "nvim-pos",
 ]
 
 [[package]]

@@ -111,6 +111,7 @@ mod typval_dict;
 mod typval_list;
 mod typval_value;
 mod ui;
+mod ui_compositor;
 mod undo;
 mod usercmd;
 mod usercmd_oracle;

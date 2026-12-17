@@ -39,6 +39,7 @@ use super::*;
 use crate::r#move::WinValid;
 use crate::pos::MAXCOL;
 use crate::winlayer::Buf;
+use screengrid::Vcols;
 
 /// The filler that stands in for the half of a double-width character that
 /// did not fit, at either edge of the text.
@@ -539,7 +540,8 @@ impl Cells {
         if DOLLAR_VCOL.get() >= ColNr::ZERO && self.in_curline && wlv.vcol >= self.lc.cursor_vcol {
             wlv.col = draw_virt_text(window, buffer, self.text_start_col, wlv.col, wlv);
             // Nothing after `col` is ours to clear.
-            wlv_put_linebuf(window, wlv, wlv.col, false, self.bg_attr, 0);
+            let vcols = Vcols::All(wlv.vcol - 1);
+            wlv_put_linebuf(window, wlv, wlv.col, false, self.bg_attr, vcols, false);
             // Pretend the window is finished, except that
             // 'cursorcolumn' still wants the rest of it.
             wlv.row = if window.wo_cuc() != 0 {

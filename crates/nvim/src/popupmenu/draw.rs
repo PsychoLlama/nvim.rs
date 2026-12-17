@@ -576,7 +576,7 @@ fn pum_draw_row(style: &RowStyle, items: &[PumItem], i: c_int, grid_row: c_int) 
         );
         if row.need_trunc {
             with_linebuf(|line| {
-                line.chars_mut()[cell_index(lcol)] = if style.fcs_trunc != ScreenChar::EMPTY {
+                line.glyphs_mut()[cell_index(lcol)] = if style.fcs_trunc != ScreenChar::EMPTY {
                     style.fcs_trunc
                 } else {
                     ScreenChar::ascii(b'<')
@@ -584,8 +584,8 @@ fn pum_draw_row(style: &RowStyle, items: &[PumItem], i: c_int, grid_row: c_int) 
                 line.attrs_mut()[cell_index(lcol)] = trunc_attr as ScreenAttr;
                 // The marker may have replaced the left half of a wide
                 // character; give the orphaned right half a space.
-                if PUM_WIDTH.get() > 1 && line.chars()[cell_index(lcol) + 1] == ScreenChar::EMPTY {
-                    line.chars_mut()[cell_index(lcol) + 1] = ScreenChar::ascii(b' ');
+                if PUM_WIDTH.get() > 1 && line.glyphs()[cell_index(lcol) + 1] == ScreenChar::EMPTY {
+                    line.glyphs_mut()[cell_index(lcol) + 1] = ScreenChar::ascii(b' ');
                 }
             });
         }
@@ -594,10 +594,10 @@ fn pum_draw_row(style: &RowStyle, items: &[PumItem], i: c_int, grid_row: c_int) 
         grid_line_fill(row.grid_col, rcol, ScreenChar::ascii(b' '), row.orig_attr);
         if row.need_trunc {
             with_linebuf(|line| {
-                if PUM_WIDTH.get() > 1 && line.chars()[cell_index(rcol - 1)] == ScreenChar::EMPTY {
-                    line.chars_mut()[cell_index(rcol - 2)] = ScreenChar::ascii(b' ');
+                if PUM_WIDTH.get() > 1 && line.glyphs()[cell_index(rcol - 1)] == ScreenChar::EMPTY {
+                    line.glyphs_mut()[cell_index(rcol - 2)] = ScreenChar::ascii(b' ');
                 }
-                line.chars_mut()[cell_index(rcol - 1)] = if style.fcs_trunc != ScreenChar::EMPTY {
+                line.glyphs_mut()[cell_index(rcol - 1)] = if style.fcs_trunc != ScreenChar::EMPTY {
                     style.fcs_trunc
                 } else {
                     ScreenChar::ascii(b'>')

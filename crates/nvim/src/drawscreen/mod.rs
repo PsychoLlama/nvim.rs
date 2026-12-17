@@ -218,8 +218,7 @@ fn restore_scrolled_messages(redr_type: c_int, is_stl_global: bool) {
     let mg = msg_grid_ref();
     if mg.is_allocated() {
         for i in 0..scrollsize.min(mg.rows()) {
-            let (off, cols) = (mg.row_start(i), mg.cols());
-            mg.clear_line(off, cols, OptInt::from(i) < p_ch());
+            mg.clear_row(i, OptInt::from(i) < p_ch());
         }
     }
     mg.set_throttled(false);
@@ -231,8 +230,7 @@ fn restore_scrolled_messages(redr_type: c_int, is_stl_global: bool) {
         let dg = default_grid_ref();
         let mut row = valid;
         while OptInt::from(row) < OptInt::from(ROWS.get()) - p_ch() {
-            let off = dg.row_start(row);
-            dg.clear_line(off, COLUMNS.get(), false);
+            dg.clear_row(row, false);
             row += 1;
         }
         for wp in winlayer::windows() {

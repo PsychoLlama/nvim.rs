@@ -495,7 +495,7 @@ pub(crate) fn put_cell(
     vcol: ColNr,
 ) {
     let off = usize::try_from(off).expect("a screen column is never negative");
-    with_linebuf(|line| line.put(off, ch, attr as ScreenAttr, vcol));
+    with_linebuf(|line| line.set(off, ch, attr as ScreenAttr, vcol));
 }
 
 // ---------------------------------------------------------------------------

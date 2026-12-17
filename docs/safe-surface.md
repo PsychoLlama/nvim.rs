@@ -281,7 +281,7 @@ line's bytes for the life of a `&Buf`, i.e. a local)~~.
   field, through a `&mut` made by a private `write` and dropped before it
   returns, and a forwarded method touches only its grid (no handle, global
   or user code). The one write that was a borrow of the cells across code
-  (`grid_put_linebuf`'s copy) is `ScreenGrid::put_line_cells`, forwarded
+  (`grid_put_linebuf`'s copy) is `ScreenGrid::put_line`, forwarded
   the same way. ~~`of_cell`~~: the three screen grids live in a `GridCell`,
   which has no `with`/`with_mut` — the only way to the grid is a handle, so
   there is no tracker loan to go around. ~~The null form~~: the handle is a

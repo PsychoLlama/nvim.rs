@@ -3,11 +3,10 @@
 
 //! The screen grid: allocating it, scrolling it, reading cells out of it.
 //!
-//! A `ScreenGrid` is three parallel flat arrays -- `chars` (one [`ScreenChar`]
-//! per cell), `attrs` (a highlight-attribute id) and `vcols` (which virtual
-//! column of the buffer line the cell came from, for the mouse) -- plus a
-//! `line_offset` table giving each row's start. The offsets are indirection
-//! on purpose: scrolling permutes them instead of moving cells.
+//! The cells themselves, what drawing a line changes in them and how they
+//! scroll are the `screengrid` crate's. Here is what ties them to the editor:
+//! whose grid it is, what is told to the UI, and the options and highlights
+//! that a line takes on the way.
 //!
 //! Everything is performed on the internal image first; the UI is told about
 //! the difference. That is what lets the editor anticipate the effect of an
@@ -45,7 +44,7 @@ use crate::mbyte::cluster_len;
 use crate::types::buffer::{ALIGN_CENTER, ALIGN_RIGHT};
 
 use crate::decoration::defs::VirtText;
-use crate::grid::defs::{GridCells, GridView, ScreenGrid};
+use crate::grid::defs::GridView;
 use crate::option::vars::{RDB_FLAGS, p_arshape, p_tbidi};
 use crate::options::{OPT_RDB_FLAG_INVALID, OPT_RDB_FLAG_NODELTA};
 use crate::optionstr::check_chars_options;
@@ -61,6 +60,7 @@ pub(crate) use crate::winlayer::{GridCell, grid_of_view};
 use crate::winlayer::{Win, windows};
 
 use core::ffi::c_int;
+use core::ops::Range;
 
 // Split out for size; the rest of the tree calls all of it as `grid::*`.
 pub mod border;
@@ -71,10 +71,9 @@ pub mod schar;
 pub use border::grid_draw_border;
 pub(crate) use line::with_linebuf;
 pub use line::{
-    LineAttrs, LineSpan, grid_clear, grid_line_clear_end, grid_line_cursor_goto, grid_line_fill,
+    LineAttrs, grid_clear, grid_line_clear_end, grid_line_cursor_goto, grid_line_fill,
     grid_line_flush, grid_line_flush_if_valid_row, grid_line_getchar, grid_line_mirror,
-    grid_line_put_schar, grid_line_puts, grid_line_start, grid_put_linebuf, linebuf_mirror,
-    screengrid_line_start,
+    grid_line_put_schar, grid_line_puts, grid_line_start, grid_put_linebuf, screengrid_line_start,
 };
 pub use schar::{
     MAX_SCHAR_SIZE, line_do_arabic_shape, schar_cache_clear, schar_cache_clear_if_full,
@@ -88,12 +87,6 @@ pub(crate) use schar::{
 
 pub(crate) static DEFAULT_GRID: GridCell = GridCell::new();
 
-/// `grid_put_linebuf` flag: 'rightleft' text.
-pub const SLF_RIGHTLEFT: c_int = 1;
-/// `grid_put_linebuf` flag: this row is a line wrapped into the next.
-pub const SLF_WRAP: c_int = 2;
-/// `grid_put_linebuf` flag: number the cleared columns' vcols upwards.
-pub const SLF_INC_VCOL: c_int = 4;
 /// Handle of `DEFAULT_GRID`; window grids are numbered above it.
 pub(crate) const DEFAULT_GRID_HANDLE: Handle = Handle::new(1);
 
@@ -148,17 +141,16 @@ pub fn grid_getchar(
         return ScreenChar::EMPTY;
     }
 
-    let off = grid.cell_offset(row, col);
     if let Some(attrp) = attrp {
-        *attrp = grid.attr_at(off);
+        *attrp = grid.attr(row, col);
     }
-    grid.char_at(off)
+    grid.glyph(row, col)
 }
 
 /// (Re)allocate `grid` at `rows` x `columns`, and keep the shared scratch
 /// line buffers as wide as the widest grid.
 ///
-/// See [`ScreenGrid::alloc`] for `copy` and `valid`.
+/// See [`ScreenGrid::alloc`](defs::ScreenGrid::alloc) for `copy` and `valid`.
 pub fn grid_alloc(grid: GridRef, rows: c_int, columns: c_int, copy: bool, valid: bool) {
     debug_assert!(rows >= 0 && columns >= 0, "rows >= 0 && columns >= 0");
     grid.alloc(rows, columns, copy, valid);
@@ -245,11 +237,7 @@ pub fn grid_assign_handle(grid: GridRef) {
 /// Insert `line_count` blank lines at `row`, pushing the existing ones down.
 ///
 /// `end` is the line after the scrolled region; `col` and `width` bound it
-/// horizontally. All of them are relative to the start of the region.
-///
-/// A full-width region only permutes the row offsets, which is why the grid
-/// keeps that indirection; a partial-width one has to copy cells.
-///
+/// horizontally.
 pub fn grid_ins_lines(
     grid: GridRef,
     row: c_int,
@@ -258,59 +246,13 @@ pub fn grid_ins_lines(
     col: c_int,
     width: c_int,
 ) {
-    if line_count <= 0 {
-        return;
-    }
-    let col_off = usize::try_from(col).expect("a column of the grid");
-
-    // Shift the row offsets down by line_count and clear the new lines.
-    for i in 0..line_count {
-        let mut j = end - 1 - i;
-        if width != grid.cols() {
-            // Only part of each line moves.
-            loop {
-                j -= line_count;
-                if j < row {
-                    break;
-                }
-                let (to, from) = (grid.row_start(j + line_count), grid.row_start(j));
-                grid.copy_cells(to + col_off, from + col_off, width);
-            }
-            j += line_count;
-            let off = grid.row_start(j) + col_off;
-            grid.clear_line(off, width, false);
-        } else {
-            let temp = grid.row_start(j);
-            loop {
-                j -= line_count;
-                if j < row {
-                    break;
-                }
-                let off = grid.row_start(j);
-                grid.set_row_start(j + line_count, off);
-            }
-            grid.set_row_start(j + line_count, temp);
-            let cols = grid.cols();
-            grid.clear_line(temp, cols, false);
-        }
-    }
-
-    if !grid.throttled() {
-        ui_call_grid_scroll(
-            Integer::from(grid.handle()),
-            Integer::from(row),
-            Integer::from(end),
-            Integer::from(col),
-            Integer::from(col + width),
-            Integer::from(-line_count),
-            0,
-        );
+    if line_count > 0 {
+        scroll_lines(grid, row..end, col..col + width, -line_count);
     }
 }
 
 /// Delete `line_count` lines at `row`, pulling the ones below it up. The
 /// mirror of [`grid_ins_lines`].
-///
 pub fn grid_del_lines(
     grid: GridRef,
     row: c_int,
@@ -319,51 +261,23 @@ pub fn grid_del_lines(
     col: c_int,
     width: c_int,
 ) {
-    if line_count <= 0 {
-        return;
+    if line_count > 0 {
+        scroll_lines(grid, row..end, col..col + width, line_count);
     }
-    let col_off = usize::try_from(col).expect("a column of the grid");
+}
 
-    // Shift the row offsets up by line_count and clear the vacated lines.
-    for i in 0..line_count {
-        let mut j = row + i;
-        if width != grid.cols() {
-            // Only part of each line moves.
-            loop {
-                j += line_count;
-                if j > end - 1 {
-                    break;
-                }
-                let (to, from) = (grid.row_start(j - line_count), grid.row_start(j));
-                grid.copy_cells(to + col_off, from + col_off, width);
-            }
-            j -= line_count;
-            let off = grid.row_start(j) + col_off;
-            grid.clear_line(off, width, false);
-        } else {
-            let temp = grid.row_start(j);
-            loop {
-                j += line_count;
-                if j > end - 1 {
-                    break;
-                }
-                let off = grid.row_start(j);
-                grid.set_row_start(j - line_count, off);
-            }
-            grid.set_row_start(j - line_count, temp);
-            let cols = grid.cols();
-            grid.clear_line(temp, cols, false);
-        }
-    }
-
+/// Scroll a region of `grid` by `count` lines, up for a positive one, and
+/// have the UI do the same.
+fn scroll_lines(grid: GridRef, rows: Range<c_int>, cols: Range<c_int>, count: c_int) {
+    grid.scroll(rows.clone(), cols.clone(), count);
     if !grid.throttled() {
         ui_call_grid_scroll(
             Integer::from(grid.handle()),
-            Integer::from(row),
-            Integer::from(end),
-            Integer::from(col),
-            Integer::from(col + width),
-            Integer::from(line_count),
+            Integer::from(rows.start),
+            Integer::from(rows.end),
+            Integer::from(cols.start),
+            Integer::from(cols.end),
+            Integer::from(count),
             0,
         );
     }

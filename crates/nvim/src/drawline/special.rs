@@ -178,7 +178,7 @@ impl Cells {
             wlv.col -= 1;
         } else {
             // Add a blank character to highlight.
-            with_linebuf(|line| line.chars_mut()[as_index(wlv.off)] = ScreenChar::ascii(b' '));
+            with_linebuf(|line| line.glyphs_mut()[as_index(wlv.off)] = ScreenChar::ascii(b' '));
         }
         if self.area_attr == 0 && !self.has_fold {
             // Use the attributes of the highest-priority match.

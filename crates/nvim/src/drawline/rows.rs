@@ -13,13 +13,14 @@
 use super::*;
 use crate::decoration::defs::VirtLineOverflow;
 use crate::decoration::{HL_MODE_COMBINE, HL_MODE_REPLACE, VL_LEFTCOL, decor_virt_line_rows};
-use crate::grid::{SLF_INC_VCOL, SLF_WRAP, grid_of_view, with_linebuf};
+use crate::grid::{grid_of_view, with_linebuf};
 use crate::r#move::WinValid;
 use crate::narrow::as_index;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::winlayer::Buf;
 use crate::winlayer::Win;
+use screengrid::Vcols;
 
 impl Cells {
     /// Draw everything left of the text on this screen row: the fold, sign and
@@ -157,7 +158,8 @@ impl Cells {
             wlv.off.min(self.view_width),
             false,
             self.bg_attr,
-            0,
+            Vcols::All(wlv.vcol - 1),
+            false,
         );
         // More rows are needed when 'statuscolumn' is drawn, when
         // LineNrAbove or LineNrBelow differ from LineNr, or while there is
@@ -228,7 +230,7 @@ impl Cells {
             with_linebuf(|line| {
                 while draw_col < self.view_width {
                     let at = as_index(wlv.off);
-                    line.chars_mut()[at] = ScreenChar::ascii(b' ');
+                    line.glyphs_mut()[at] = ScreenChar::ascii(b' ');
                     line.attrs_mut()[at] = attr as ScreenAttr;
                     // The vcols were filled by the loop above.
                     wlv.off += 1;
@@ -269,19 +271,15 @@ impl Cells {
             draw_col,
             true,
             self.bg_attr,
-            if wrap {
-                SLF_WRAP as ::core::ffi::c_int
-            } else {
-                0
-            },
+            Vcols::All(wlv.vcol - 1),
+            wrap,
         );
         if wrap {
             let mut current_row = wlv.row;
             let mut dummy_col = 0;
             let current_grid = grid_adjust(grid, &mut current_row, &mut dummy_col);
             // Force a redraw of the first column of the next line.
-            let off = current_grid.row_start(current_row + 1);
-            current_grid.set_attr(off, -1 as ScreenAttr);
+            current_grid.invalidate_row_start(current_row + 1);
         }
 
         wlv.boguscols = 0;
@@ -402,8 +400,8 @@ impl Cells {
             );
         }
         wlv.col = draw_virt_text(window, buffer, self.text_start_col, wlv.col, wlv);
-        // SLF_INC_VCOL fills grid->vcols[] with increasing columns, so
-        // that "curswant" (or "coladd" under 'virtualedit') is right when
+        // The columns past the end are recorded as increasing ones, so that
+        // "curswant" (or "coladd" under 'virtualedit') is right when
         // the user clicks past the end of the line.
         wlv_put_linebuf(
             window,
@@ -411,7 +409,8 @@ impl Cells {
             wlv.col,
             true,
             self.bg_attr,
-            SLF_INC_VCOL as ::core::ffi::c_int,
+            Vcols::After(wlv.vcol - 1),
+            false,
         );
         wlv.row += 1;
 
@@ -454,7 +453,7 @@ impl Cells {
         }
 
         while wlv.col < self.view_width {
-            with_linebuf(|line| line.chars_mut()[as_index(wlv.off)] = ScreenChar::ascii(b' '));
+            with_linebuf(|line| line.glyphs_mut()[as_index(wlv.off)] = ScreenChar::ascii(b' '));
             wlv.advance_color_col(window, wlv.hl_vcol());
 
             let mut col_attr = base_attr;

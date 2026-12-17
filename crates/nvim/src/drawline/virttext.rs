@@ -350,17 +350,17 @@ impl Buf {
                 // Landing on the right half of a double-width character: clear
                 // its left half too, and the right half itself so `line_putchar`
                 // has a non-zero cell to start from.
-                if !through && line.chars()[as_index(col)] == ScreenChar::EMPTY {
+                if !through && line.glyphs()[as_index(col)] == ScreenChar::EMPTY {
                     debug_assert!(col > 0);
-                    line.chars_mut()[as_index(col) - 1] = ScreenChar::ascii(b' ');
-                    line.chars_mut()[as_index(col)] = ScreenChar::ascii(b' ');
+                    line.glyphs_mut()[as_index(col) - 1] = ScreenChar::ascii(b' ');
+                    line.glyphs_mut()[as_index(col)] = ScreenChar::ascii(b' ');
                 }
 
                 let mut dummy: [ScreenChar; 2] = [ScreenChar::ascii(b' '); 2];
                 let dest: &mut [ScreenChar] = if through {
                     &mut dummy
                 } else {
-                    &mut line.chars_mut()[as_index(col)..]
+                    &mut line.glyphs_mut()[as_index(col)..]
                 };
                 let (cells, taken) = line_putchar(self, draw_text, dest, max_col - col, vcol);
                 let attrs = line.attrs_mut();

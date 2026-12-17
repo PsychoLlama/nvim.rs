@@ -519,7 +519,7 @@ fn mouse_check_grid(win: Win) -> (Option<ColNr>, c_int) {
     {
         return (None, 0);
     }
-    let vcol = gp.vcol_at(gp.cell_offset(row, col));
+    let vcol = gp.vcol(row, col);
     // Use the virtual column from vcols[], it is accurate also after
     // concealed characters.  -2 and -3 are the fold column's markers.
     const FOLD_OPEN: ColNr = ColNr::new(-2);

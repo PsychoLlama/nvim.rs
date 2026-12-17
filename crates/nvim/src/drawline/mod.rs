@@ -28,8 +28,8 @@ use crate::fold::{FOLD_TEXT_LEN, FoldText, VIRTTEXT_EMPTY, get_foldtext};
 use crate::global_cell::GlobalCell;
 use crate::grid::defs::GridView;
 use crate::grid::{
-    LineAttrs, LineSpan, SLF_RIGHTLEFT, grid_adjust, grid_put_linebuf, linebuf_mirror, schar_cells,
-    schar_get_adv, schar_get_first_codepoint, schar_len, with_linebuf,
+    LineAttrs, grid_adjust, grid_put_linebuf, schar_cells, schar_get_adv,
+    schar_get_first_codepoint, schar_len, with_linebuf,
 };
 use crate::highlight::default_hl_attr;
 use crate::highlight::namespace::hl_attr;
@@ -83,6 +83,7 @@ use crate::types::{ColNr, LineNr, Pos, ScreenAttr, ScreenChar};
 use crate::ui::ui_rgb_attached;
 use crate::winlayer::Win;
 use core::mem::ManuallyDrop;
+use screengrid::{Span, Vcols};
 
 // The carve of the transpiled module; see each child's docs.
 mod state;
@@ -216,36 +217,31 @@ pub const SPWORDLEN: ::core::ffi::c_int = 150;
 /// Hand the line buffer to the grid.
 ///
 /// `endcol` is one past the last column drawn; `clear_end` clears from there
-/// to the right edge of the window. `flags` are `grid_put_linebuf`'s and may
-/// not already carry `SLF_RIGHTLEFT` — this is where that is decided.
+/// to the right edge of the window. `vcols` and
+/// `wrap` are `grid_put_linebuf`'s.
 ///
 /// It is also where the `<<<` marker goes on the first row when
 /// `'smoothscroll'` has taken part of the line off the top.
 fn wlv_put_linebuf(
     window: Win,
     wlv: &WinLineVars,
-    mut endcol: ::core::ffi::c_int,
+    endcol: ::core::ffi::c_int,
     clear_end: bool,
     bg_attr: ::core::ffi::c_int,
-    mut flags: ::core::ffi::c_int,
+    vcols: Vcols,
+    wrap: bool,
 ) {
     let grid: GridView = window.w_grid();
-    let mut startcol = 0;
-    let mut clear_width = if clear_end {
+    let clear_to = if clear_end {
         window.w_view_width()
     } else {
         endcol
     };
-
-    debug_assert!(flags & SLF_RIGHTLEFT as ::core::ffi::c_int == 0);
+    let mut span = Span::new(0..as_index(endcol), as_index(clear_to));
     if window.wo_rl() != 0 {
-        linebuf_mirror(
-            &mut startcol,
-            &mut endcol,
-            &mut clear_width,
-            window.w_view_width(),
-        );
-        flags |= SLF_RIGHTLEFT as ::core::ffi::c_int;
+        let width = as_index(window.w_view_width());
+        with_linebuf(|line| line.mirror(span.text(), width));
+        span = span.mirrored(width);
     }
 
     if wlv.row == 0
@@ -262,7 +258,7 @@ fn wlv_put_linebuf(
                 // Do not overwrite the line number either: "123 text"
                 // becomes "123<<<xt".
                 while off < window.w_view_width()
-                    && line.chars()[as_index(off)]
+                    && line.glyphs()[as_index(off)]
                         .as_ascii()
                         .is_some_and(|c| c.is_ascii_digit())
                 {
@@ -274,13 +270,13 @@ fn wlv_put_linebuf(
                     break;
                 }
                 if off + 1 < window.w_view_width()
-                    && line.chars()[as_index(off) + 1] == ScreenChar::EMPTY
+                    && line.glyphs()[as_index(off) + 1] == ScreenChar::EMPTY
                 {
                     // The first half of a double-width character is being
                     // overwritten; blank its second half.
-                    line.chars_mut()[as_index(off) + 1] = ScreenChar::ascii(b' ');
+                    line.glyphs_mut()[as_index(off) + 1] = ScreenChar::ascii(b' ');
                 }
-                line.chars_mut()[as_index(off)] = ScreenChar::ascii(b'<');
+                line.glyphs_mut()[as_index(off)] = ScreenChar::ascii(b'<');
                 line.attrs_mut()[as_index(off)] = at_attr;
                 off += 1;
             }
@@ -294,17 +290,13 @@ fn wlv_put_linebuf(
         g,
         row,
         coloff,
-        LineSpan {
-            col: startcol,
-            endcol,
-            clear_width,
-        },
+        span,
         LineAttrs {
             bg: bg_attr,
             clear: 0,
         },
-        wlv.vcol - 1,
-        flags,
+        vcols,
+        wrap,
     );
 }
 

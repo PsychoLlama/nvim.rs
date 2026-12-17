@@ -46,6 +46,7 @@ members = [
   "crates/treesitter",
   "crates/tui",
   "crates/attrtable",
+  "crates/screengrid",
   "crates/undotree",
   "crates/unicode",
   "crates/uv",

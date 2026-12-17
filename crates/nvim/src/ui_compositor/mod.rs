@@ -25,8 +25,6 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-mod scratch;
-
 use crate::narrow::as_index;
 use crate::narrow::len_as_integer;
 use crate::narrow::number_as_int;
@@ -52,7 +50,8 @@ use crate::ui::{
     ui_composed_call_grid_scroll, ui_composed_call_raw_line, ui_has,
 };
 use crate::winlayer::windows as windows_in_curtab;
-use scratch::{Bufs, blend, clear_invalid_attrs};
+use core::ops::Range;
+use screengrid::{Edges, Flat, topmost};
 
 /// The screen every other layer is composed onto.
 fn default_layer() -> GridRef {
@@ -70,7 +69,8 @@ static COMPOSED_UIS: GlobalCell<c_int> = GlobalCell::new(0);
 /// The layer stack, bottom first.
 static LAYERS: GlobalCell<Vec<GridRef>> = GlobalCell::new(Vec::new());
 
-static BUFS: GlobalCell<Bufs> = GlobalCell::new(Bufs::EMPTY);
+/// The line being composed, as wide as the default grid.
+static FLAT: GlobalCell<Flat> = GlobalCell::new(Flat::empty());
 
 /// The grid the last [`ui_comp_set_grid`] selected: every coordinate the
 /// entry points take is relative to it. `None` until [`ui_comp_init`], and
@@ -156,7 +156,7 @@ pub fn ui_comp_attach(ui: &mut RemoteUI) {
 pub fn ui_comp_detach(ui: &mut RemoteUI) {
     COMPOSED_UIS.set(COMPOSED_UIS.get() - 1);
     if COMPOSED_UIS.get() == 0 {
-        BUFS.with_mut(|bufs| *bufs = Bufs::EMPTY);
+        FLAT.set(Flat::empty());
     }
     ui.composed = false;
 }
@@ -413,162 +413,92 @@ fn compose_line(row: Integer, startcol: Integer, endcol: Integer, mut flags: Lin
     // take in the left half too — and skip it in the output if it was not.
     // Every line, not only an invalid one: a valid line's redraw can start
     // in a float's double-width character too (d3be7d5db4).
-    let (mut skipstart, mut skipend) = (0, 0);
-    if startcol > 0 {
-        startcol -= 1;
-        skipstart = 1;
-    }
-    if endcol < Integer::from(default.cols()) {
-        endcol += 1;
-        skipend = 1;
-    }
+    let edges = Edges {
+        left: startcol > 0,
+        right: endcol < Integer::from(default.cols()),
+    };
+    startcol -= Integer::from(edges.left);
+    endcol += Integer::from(edges.right);
 
-    let skips = (skipstart, skipend);
-    let (top, skipstart, skipend) =
-        BUFS.with_mut(|bufs| compose_into(bufs, row, startcol, endcol, skips));
+    // Screen columns: a C `int` on both sides of the wire.
+    let cols = number_as_int(startcol)..number_as_int(endcol);
+    let (top, wanted) = FLAT.with_mut(|flat| compose_into(flat, number_as_int(row), cols, edges));
 
     debug_assert!(endcol <= CHK_WIDTH.get().into(), "endcol <= chk_width");
     debug_assert!(row < CHK_HEIGHT.get().into(), "row < chk_height");
 
     // A line keeps its wrap flag only if it came from a full-width layer.
-    if !top.is_some_and(|top| {
-        top.same(default) || (top.comp_col() == 0 && top.cols() == COLUMNS.get())
-    }) {
+    if !top.same(default) && (top.comp_col() != 0 || top.cols() != COLUMNS.get()) {
         flags &= !LINE_FLAG_WRAP;
     }
 
-    let start = startcol + len_as_integer(skipstart);
-    let end = endcol - len_as_integer(skipend);
-    // `compose_into` filled `endcol - startcol` cells of both buffers, and
-    // both skips are inside that range. Sending reaches no compositor state.
-    BUFS.with(|bufs| {
-        let (chars, attrs) = (&bufs.chars[skipstart..], &bufs.attrs[skipstart..]);
-        ui_composed_call_raw_line(1, row, start, end, end, 0, flags, chars, attrs);
+    let start = startcol + len_as_integer(wanted.start);
+    let end = startcol + len_as_integer(wanted.end);
+    // Sending reaches no compositor state.
+    FLAT.with(|flat| {
+        let cells = flat.cells(wanted.start);
+        let (glyphs, attrs) = (cells.glyphs, cells.attrs);
+        ui_composed_call_raw_line(1, row, start, end, end, 0, flags, glyphs, attrs);
     });
 }
 
-/// Flattens `[startcol, endcol)` of `row` into `bufs`, answering the topmost
-/// grid that contributed and the two skip counts as they ended up.
+/// Flattens the columns `cols` of `row` into `flat`, answering the grid that
+/// was on top at the end and the part of the line that is to be sent.
 fn compose_into(
-    bufs: &mut Bufs,
-    row: Integer,
-    startcol: Integer,
-    endcol: Integer,
-    skips: (usize, usize),
-) -> (Option<GridRef>, usize, usize) {
+    flat: &mut Flat,
+    row: c_int,
+    cols: Range<c_int>,
+    edges: Edges,
+) -> (GridRef, Range<usize>) {
     let default = default_layer();
-    let (mut skipstart, mut skipend) = skips;
-    let mut top = None;
-    // Screen columns: a C `int` on both sides of the wire.
-    let (start, end) = (number_as_int(startcol), number_as_int(endcol));
-    let width = as_index(end - start);
-    let line = &mut bufs.chars[..width];
-    let attrbuf = &mut bufs.attrs[..width];
-    // The backdrop 'winblend' and 'pumblend' blend against.
-    let bg_off = default.row_start(number_as_int(row)) + as_index(start);
-
-    let mut col = start;
-    while col < end {
-        // How far the topmost layer covering `col` owns.
-        let mut until = 0;
-        LAYERS.with(|stack| {
-            for &g in stack {
-                // Composing can run after a shrink was requested but before
-                // the resize landed, so trust the smaller of the allocated
-                // and the composed size — cells the resize invalidated must
-                // not reach the scratch line.
-                let grid_width = g.cols().min(g.comp_width());
-                let grid_height = g.rows().min(g.comp_height());
-                if Integer::from(g.comp_row()) > row
-                    || row >= Integer::from(g.comp_row() + grid_height)
-                    || g.comp_disabled()
-                {
-                    continue;
-                }
-                if g.comp_col() <= col && col < g.comp_col() + grid_width {
-                    top = Some(g);
-                    until = g.comp_col() + grid_width;
-                } else if g.comp_col() > col {
-                    until = until.min(g.comp_col());
-                }
-            }
+    let mut line = flat.begin(as_index(cols.end - cols.start), edges);
+    let mut top = default;
+    let mut col = cols.start;
+    while col < cols.end {
+        let found = LAYERS.with(|stack| {
+            let shown = stack.iter().filter(|layer| !layer.comp_disabled());
+            topmost(shown.map(|&layer| (layer, layer.composed_area())), row, col)
         });
-        until = until.min(end);
-
+        // The default grid covers every column of every row it has, and is
+        // the bottom layer.
+        let (mut grid, until) = found.expect("a layer covers the column");
+        top = grid;
+        let until = until.min(cols.end);
         debug_assert!(until > col, "until > col");
         debug_assert!(until <= default.cols(), "until <= default_grid.cols");
-        let at = as_index(col - start);
-        let n = as_index(until - col);
+        let at = as_index(col - cols.start)..as_index(until - cols.start);
 
-        // The default grid covers every column of every row it has, and is
-        // the bottom layer, so some layer always won the column above.
-        let mut grid = top.expect("a layer covers the column");
-        if Integer::from(MSG_SEP_ROW.get()) == row && grid.comp_index() <= msg_layer().comp_index()
-        {
+        if MSG_SEP_ROW.get() == row && grid.comp_index() <= msg_layer().comp_index() {
             // Upstream's TODO: once floats have borders, the separator can
             // just be one around the message grid.
             grid = msg_layer();
-            // SAFETY: the highlight table is built before anything draws.
-            let sep_attr = hl_attr(HLF_MSGSEP);
-            line[at..at + n].fill(MSG_SEP_CHAR.get());
-            attrbuf[at..at + n].fill(sep_attr);
+            line.fill(at.clone(), MSG_SEP_CHAR.get(), hl_attr(HLF_MSGSEP));
         } else {
-            let grid_row = row - Integer::from(grid.comp_row());
-            let off = grid.row_start(number_as_int(grid_row)) + as_index(col - grid.comp_col());
-            grid.with_cells(off, n, |chars, attrs| {
-                line[at..at + n].copy_from_slice(chars);
-                attrbuf[at..at + n].copy_from_slice(attrs);
+            let (grid_row, left) = (row - grid.comp_row(), grid.comp_col());
+            let end = until - left;
+            let is_cut = end < grid.cols() && grid.glyph(grid_row, end) == ScreenChar::EMPTY;
+            grid.with_cells(grid_row, col - left..end, |cells| {
+                line.copy(at.clone(), &cells, is_cut);
             });
-            if grid.comp_col() + grid.cols() > until && grid.char_at(off + n) == ScreenChar::EMPTY {
-                // The run ends on the left half of a double-width character;
-                // show a space instead.
-                line[at + n - 1] = ScreenChar::ascii(b' ');
-                if at == 0 && n == 1 {
-                    skipstart = 0;
-                }
-            }
         }
 
         if grid.blending() {
-            default.with_cells(bg_off, width, |chars, attrs| {
-                blend(
-                    line,
-                    attrbuf,
-                    (chars, attrs),
-                    at..at + n,
-                    width,
-                    blend_attrs,
-                );
+            // The backdrop 'winblend' and 'pumblend' blend against.
+            default.with_cells(row, cols.clone(), |below| {
+                line.blend(at.clone(), &below, hl_blend_attrs);
             });
         }
-
-        // Tricky: an overlap that cut a double-width character in half must
-        // show a space for the visible half.
-        if line[at] == ScreenChar::EMPTY {
-            line[at] = ScreenChar::ascii(b' ');
-            if Integer::from(col) == endcol - 1 {
-                skipend = 0;
-            }
-        } else if at == 0 && n > 1 && line[1] == ScreenChar::EMPTY {
-            skipstart = 0;
-        }
-
+        line.mend(at);
         col = until;
     }
-    // A zero-width range leaves both skips at 0 either way, so nothing the
-    // upstream read one cell before the buffer could have changed.
-    if width > 0 && line[width - 1] == ScreenChar::EMPTY {
-        skipend = 0;
+
+    let wanted = line.finish();
+    // Cells never drawn: their attribute is negative, which the downstream
+    // UIs cannot express.
+    if flat.hide_unshown(wanted.clone()) && RDB_FLAGS.get() & OPT_RDB_FLAG_INVALID != 0 {
+        std::process::abort();
     }
-
-    let fatal = RDB_FLAGS.get() & OPT_RDB_FLAG_INVALID != 0;
-    clear_invalid_attrs(attrbuf, skipstart..width - skipend, fatal);
-    (top, skipstart, skipend)
-}
-
-/// C's `hl_blend_attrs`, as [`blend`] wants it.
-fn blend_attrs(back: ScreenAttr, front: ScreenAttr, thru: &mut bool) -> ScreenAttr {
-    hl_blend_attrs(back, front, thru) as ScreenAttr
+    (top, wanted)
 }
 
 /// Paints an area in one of the `'redrawdebug'` colours, so the work the
@@ -827,9 +757,7 @@ pub fn ui_comp_grid_scroll(
         for r in number_as_int(top + (-rows).max(0))..number_as_int(bot - rows.max(0)) {
             // Upstream's TODO: a workaround for `win_update` scrolling twice
             // in a row, the second over space the first invalidated.
-            let row_off = cur.row_start(r - cur.comp_row());
-            let off = row_off + as_index(number_as_int(left)) - as_index(cur.comp_col());
-            if cur.attr_at(off) >= 0 {
+            if cur.attr(r - cur.comp_row(), number_as_int(left) - cur.comp_col()) >= 0 {
                 compose_line(r.into(), left, right, 0);
             }
         }
@@ -848,11 +776,6 @@ pub fn ui_comp_grid_resize(grid: Integer, width: Integer, height: Integer) {
         CHK_WIDTH.set(number_as_int(width));
         CHK_HEIGHT.set(number_as_int(height));
         let new_bufsize = as_index(number_as_int(width));
-        BUFS.with_mut(|bufs| {
-            if bufs.chars.len() != new_bufsize {
-                bufs.chars = vec![ScreenChar::EMPTY; new_bufsize];
-                bufs.attrs = vec![0; new_bufsize];
-            }
-        });
+        FLAT.with_mut(|flat| flat.resize(new_bufsize));
     }
 }

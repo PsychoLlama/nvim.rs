@@ -159,13 +159,13 @@ pub fn nvim__inspect_cell(grid: Integer, row: Integer, col: Integer) -> Result<A
         return Ok(ret.into());
     }
     ret = Vec::with_capacity(3 as size_t);
-    let off: size_t = g.cell_offset(number_as_int(row), number_as_int(col));
+    let (row, col) = (number_as_int(row), number_as_int(col));
     let mut sc_buf: SCharBuf = [0; SCHAR_BUF_SIZE];
     ret.push(Object::string(ApiString::from_bytes(schar_text(
-        g.char_at(off),
+        g.glyph(row, col),
         &mut sc_buf,
     ))));
-    let attr: ::core::ffi::c_int = g.attr_at(off) as ::core::ffi::c_int;
+    let attr: ::core::ffi::c_int = g.attr(row, col);
     let hl = Object::dict(hl_get_attr_by_id(Integer::from(attr), true)?);
     ret.push(hl);
     if !highlight_use_hlstate() {

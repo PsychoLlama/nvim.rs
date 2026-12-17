@@ -867,7 +867,7 @@ mod tests {
         let _held = editor_state_lock();
         let window = bare_window();
         assert!(!window.grid_alloc().is_allocated());
-        assert!(!window.grid_alloc().tracks_dirty_cols());
+        assert!(!window.grid_alloc().tracks_unsent());
         {
             let held = window.read();
             let w: &crate::types::Window = &held;
