@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+More of the editor moved into standalone crates, with no intended change in behaviour beyond the fixes below.
+
+### Changed
+
+- Reimplemented behind crate boundaries: the spell engine, the TUI, undo, folds, tags files, the blocks of diff mode, C indenting, bracket matching, digraphs, the status line's format language, file name handling and the search in `'path'`, highlight attributes, the screen grid, the memline and its swap file, ShaDa, the tree-sitter binding, streams and child processes, `vim.mpack`, and the API's values.
+
+### Fixed
+
+- A float hanging over the edge of the screen could crash the editor when it was redrawn or scrolled.
+- `taglist()` never returned for a tag with an empty `kind:` field, and could not be interrupted.
+- `'diffexpr'` output with hunks out of order or with absurd line numbers could crash the editor.
+- `:diffupdate` and folding were slow with thousands of differences.
+- `zd` over nested folds, repeated, deleted the outer fold instead of the innermost.
+- `spellsuggest()` kept the time limit of an earlier `'spellsuggest'` after the option no longer had one.
+- `%#)` in a status line could go back to the wrong highlight after a group was cut.
+
 ## [2026.12.14-23f2fd360d]
 
 ### Changed
