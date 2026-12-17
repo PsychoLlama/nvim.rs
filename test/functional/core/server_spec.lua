@@ -30,6 +30,13 @@ before_each(function()
   os.remove(testlog)
 end)
 
+--- A directory for the runtime directories of some servers. The search for peers goes through
+--- everything beside a server's own one, which in "/tmp" can take longer than these tests wait.
+--- @return string
+local function private_dir()
+  return assert(vim.uv.fs_mkdtemp(vim.fs.dirname(t.tmpname(false)) .. '/XXXXXX'))
+end
+
 describe('server', function()
   it('serverstart() stores sockets in $XDG_RUNTIME_DIR', function()
     local dir = 'Xtest_xdg_run'
@@ -194,14 +201,18 @@ describe('server', function()
   it('serverlist({peer=true}) gets peer sessions (concurrently)', function()
     t.skip(is_os('win'), 'peer discovery is not supported on Windows')
     -- Set XDG_RUNTIME_DIR to a temp dir to properly test serverlist({peer=true}). #35492
-    local tmp_dir = assert(vim.uv.fs_mkdtemp(vim.fs.dirname(t.tmpname(false)) .. '/XXXXXX'))
+    local base = private_dir()
+    finally(function()
+      n.rmdir(base)
+    end)
+    local tmp_dir = assert(vim.uv.fs_mkdtemp(base .. '/XXXXXX'))
     local current_server = clear({ env = { XDG_RUNTIME_DIR = tmp_dir } })
 
     local old_servs_num = #fn.serverlist({ peer = true })
     local peer_temp = n.new_pipename()
     local peer_name = peer_temp:match('[^/]*$')
 
-    local tmp_dir2 = assert(vim.uv.fs_mkdtemp(vim.fs.dirname(t.tmpname(false)) .. '/XXXXXX'))
+    local tmp_dir2 = assert(vim.uv.fs_mkdtemp(base .. '/XXXXXX'))
     local peer_addr = ('%s/%s'):format(tmp_dir2, peer_name)
     -- Set XDG_RUNTIME_DIR to a temp dir in this session to properly test serverlist({peer = true}). See #35492
     local client = n.new_session(true, {
@@ -256,7 +267,7 @@ describe('server', function()
     eq(peer_active, peer_entry.active)
 
     -- Queries peers concurrently, omits unresponsive ones (connection accepted, but no answer).
-    local hung_dir = assert(vim.uv.fs_mkdtemp(vim.fs.dirname(t.tmpname(false)) .. '/XXXXXX'))
+    local hung_dir = assert(vim.uv.fs_mkdtemp(base .. '/XXXXXX'))
     local hung = {} ---@type uv.uv_pipe_t[]
     finally(function()
       for _, pipe in ipairs(hung) do
@@ -293,14 +304,12 @@ describe('server', function()
 
   it(':connect (no args) shows peers + ssh hosts', function()
     t.skip(is_os('win'), 'peer discovery is not supported on Windows')
-    local base = vim.fs.dirname(t.tmpname(false))
+    local base = private_dir()
     local run_dir = assert(vim.uv.fs_mkdtemp(base .. '/XXXXXX'))
     local peer_dir = assert(vim.uv.fs_mkdtemp(base .. '/XXXXXX'))
     local home = assert(vim.uv.fs_mkdtemp(base .. '/XXXXXX'))
     finally(function()
-      n.rmdir(peer_dir)
-      n.rmdir(run_dir)
-      n.rmdir(home)
+      n.rmdir(base)
     end)
     t.mkdir(home .. '/.ssh')
     t.write_file(home .. '/.ssh/config', 'Host *\n  User me\nHost host1 host2\n  Port 22\n')

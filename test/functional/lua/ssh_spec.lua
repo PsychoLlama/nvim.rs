@@ -3,7 +3,7 @@ local n = require('test.functional.testnvim')()
 local Screen = require('test.functional.ui.screen')
 local parser = require('vim.net._ssh')
 local describe, it = t.describe, t.it
-local before_each = t.before_each
+local before_each, after_each = t.before_each, t.after_each
 local clear = n.clear
 local eq = t.eq
 local is_os = t.is_os
@@ -242,8 +242,18 @@ describe('remote-ssh', function()
     return vim.uv.kill(pid, 0) ~= 0
   end
 
+  local private_dir ---@type string
+
   before_each(function()
-    clear()
+    -- Nvim.rs: the search for peers goes through everything beside the runtime directory, which
+    -- for the runner's own is all of "/tmp".
+    private_dir = assert(vim.uv.fs_mkdtemp('/tmp/XXXXXX'))
+    vim.fn.mkdir(private_dir .. '/r')
+    clear({ env = { XDG_RUNTIME_DIR = private_dir .. '/r' } })
+  end)
+
+  after_each(function()
+    n.rmdir(private_dir)
   end)
 
   it('get_system_info() detects OS and arch', function()
