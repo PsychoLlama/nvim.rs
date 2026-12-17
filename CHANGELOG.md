@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2026.12.17-7306372cb7]
+
 More of the editor moved into standalone crates, with no intended change in behaviour beyond the fixes below.
 
 ### Changed
@@ -577,7 +579,8 @@ Safety foundation: make undefined behavior observable, then structurally shrink 
 
 First tagged release (unstable). The c2rust transpile of Neovim from C to Rust, made to build and pass the functional, old, and unit suites, with the CalVer release pipeline in place. The starting point: ~1.21M lines of mostly `unsafe` Rust with no user-visible change from upstream.
 
-[Unreleased]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.14-23f2fd360d...HEAD
+[Unreleased]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.17-7306372cb7...HEAD
+[2026.12.17-7306372cb7]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.14-23f2fd360d...2026.12.17-7306372cb7
 [2026.12.14-23f2fd360d]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.10-f22a2446cb...2026.12.14-23f2fd360d
 [2026.12.10-f22a2446cb]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.06-317b38e729...2026.12.10-f22a2446cb
 [2026.12.06-317b38e729]: https://github.com/PsychoLlama/nvim.rs/compare/2026.11.24-95d83729e6...2026.12.06-317b38e729
