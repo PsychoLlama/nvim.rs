@@ -69,8 +69,9 @@ printf 'alpha beta gamma\nsecond line here\nthird line\n' >"$WORK/one.txt"
 # file makes that EOF, deterministically, on every machine.
 : >"$WORK/empty"
 
-# `env -i` so the report cannot pick up the caller's locale, editor
-# configuration or XDG directories.  SHELL is /bin/sh: this is NixOS and
+# `env -i` so the report cannot pick up the caller's locale, time zone,
+# editor configuration or XDG directories.  `env -i` drops TZ, and libc then
+# reads the machine's zone, which `strftime()`/`strptime()` print.  SHELL is /bin/sh: this is NixOS and
 # /bin/bash does not exist, so anything shelling out silently fails
 # without it.
 set +e
@@ -81,6 +82,7 @@ timeout -k 5 "$LIMIT" \
   TERM=dumb \
   SHELL=/bin/sh \
   LANG=C.UTF-8 \
+  TZ=UTC \
   VIMRUNTIME="$RUNTIME" \
   XDG_CONFIG_HOME="$WORK/home/.config" \
   XDG_DATA_HOME="$WORK/home/.local/share" \
