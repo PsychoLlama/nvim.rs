@@ -277,15 +277,14 @@ line's bytes for the life of a `&Buf`, i.e. a local)~~.
 
 - **Closed — `GridRef`'s write half (type holds it):** ~~`DerefMut`~~ is
   gone. A write is one of the handle's in-place writers (`grid_writes!` in
-  `winlayer/grid.rs`): each runs one `ScreenGrid` method, or stores one
+  `grid/handle.rs`): each runs one `ScreenGrid` method, or stores one
   field, through a `&mut` made by a private `write` and dropped before it
   returns, and a forwarded method touches only its grid (no handle, global
   or user code). The one write that was a borrow of the cells across code
   (`grid_put_linebuf`'s copy) is `ScreenGrid::put_line`, forwarded
-  the same way. ~~`of_cell`~~: the three screen grids live in a `GridCell`,
-  which has no `with`/`with_mut` — the only way to the grid is a handle, so
-  there is no tracker loan to go around. ~~The null form~~: the handle is a
-  `NonNull`, and the one place a null could enter (a window's `w_grid`
+  the same way. ~~`of_cell`~~: every grid lives in a slot of one pool
+  (`GRIDS`), reached only through a handle. ~~The null form~~: the handle is
+  a slot handle, and the one place a null could enter (a window's `w_grid`
   before `win_grid_alloc`) is `try_grid_of_view`'s `None`; `grid_of_view`
   panics on it (always on: one compare per view resolved). Two callers had
   built a null handle they never dereferenced (a float's anchor offsets, a
@@ -543,23 +542,21 @@ w_lines[b].clone()` (the right side's read temporary lives to the end of
   in `spell_iswordp`), scrbench +0.65 % (most of it `win_line` register
   allocation again, the rest the counted reads in the syntax engine),
   edbench +0.44 %, every other bench within ±0.35 %.
-- **Closed — `GridRef` (both halves, checked):** a window's own grid
-  carries the window's slot generation and every access compares it with
-  the slot's word, as a `Win` does, so a grid handle kept past its window,
-  or used while an `edit()` of the window is out, panics; the three static
-  grids (`GridCell`) have no owner. ~~`Deref`~~ is gone: a read is a
-  by-value accessor (`grid_reads!`, a getter per field), a borrow that
-  never leaves `winlayer/grid.rs`. The one borrow held across a call --
-  the cells the UI layer and the compositor read -- is
-  `GridRef::with_cells`, counted in the grid (`ScreenGrid::lent`): every
-  write through any copy refuses while it is out, and so does an `edit()`
-  of the owning window (the loan holds a counted read of it). The window's
-  grid is an `OwnedGrid` (an `UnsafeCell` with no accessors), reachable
-  only as `Win::grid_alloc()`, so a `read()` of the window and a grid write
-  coexist. A view stores the checked handle itself (`GridView::target:
-Option<GridRef>`). Never fired across functional and oldtest. Cost
-  (release, codegen-units = 1, cachegrind Ir): scrbench +0.17 %, edbench
-  and mlbench flat.
+- **Closed — `GridRef` (both halves, checked):** every grid lives in a
+  slot of one pool (`GRIDS`, `grid/handle.rs`) and `GridRef` is a slot
+  handle, so a grid handle kept past its grid -- a window's, which the
+  window gives up in `win_free` (`OwnedGrid`) -- panics; the three static
+  grids (`GridCell`) take a slot on first use and keep it. ~~`Deref`~~ is
+  gone: a read is a by-value accessor (`grid_reads!`, a getter per field),
+  a borrow that never leaves `grid/handle.rs`. The one borrow held across a
+  call -- the cells the UI layer and the compositor read -- is
+  `GridRef::with_cells`, a counted read of the slot: every write through
+  any copy refuses while it is out. A window's grid is not part of the
+  window's block, so an `edit()` of the window and a grid write coexist.
+  A view stores the checked handle itself (`GridView::target:
+Option<GridRef>`). Until the pool, a window's grid sat inside its window
+  and its handle was an address checked against the window's generation:
+  the one unsafe step of the grid family, gone with it.
 - **Closed — `Term` (liveness, checked):** terminals live in a slot pool
   (`TERMINAL_SLOTS`); `Term` is a slot handle carrying the generation, so
   a copy used after `Term::free` -- a read or a second free -- panics.

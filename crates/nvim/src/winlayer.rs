@@ -145,15 +145,11 @@ pub use deref::{LineText, LineTextMut};
 pub(crate) use deref::{MlRef, SynEdit, SynRead};
 mod frame;
 pub mod graph;
-mod grid;
 mod handles;
 mod terminal;
 mod walk;
 
 pub(crate) use frame::{current_topframe, new_frame};
-
-pub use grid::GridRef;
-pub(crate) use grid::{GridCell, OwnedGrid, grid_of_view};
 
 pub use handles::BufId;
 pub(crate) use handles::Stamp;

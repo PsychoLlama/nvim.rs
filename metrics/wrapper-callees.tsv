@@ -1,6 +1,6 @@
 count	callee	no_raw	defs	def
 23	CStr::from_ptr	0	0	
-15	.as_ref	0	0	
+12	.as_ref	0	0	
 12	Reader::new	0	1	crates/streams/src/rstream.rs
 11	Box::from_raw	0	6	
 11	zeroed	0	0	
@@ -19,13 +19,13 @@ count	callee	no_raw	defs	def
 5	.next_arg::<::core::ffi::c_ulong>	0	0	
 5	Handle::new	0	1	crates/eventloop/src/timer.rs
 5	NonNull::new_unchecked	0	0	
-5	read_at	0	1	crates/slot/src/guards.rs
 4	.ml_unlent	1	1	crates/nvim/src/winlayer/deref.rs
 4	.pty	1	1	crates/streams/src/proc.rs
 4	Uv::new	0	1	crates/streams/src/libuv_proc.rs
 4	fcntl	0	0	
 4	generation_at	0	1	crates/slot/src/lib.rs
 4	proc_stop	0	1	crates/streams/src/proc.rs
+4	read_at	0	1	crates/slot/src/guards.rs
 4	stream_may_close	0	1	crates/streams/src/stream.rs
 4	try_to_free_memory	1	1	crates/nvim/src/memory/mod.rs
 4	ts_node_child	0	0	
@@ -101,7 +101,6 @@ count	callee	no_raw	defs	def
 2	uv_signal_stop	0	0	
 2	uv_tty_set_mode	0	0	
 2	watcher_of	0	1	crates/eventloop/src/signal.rs
-2	word_at	0	1	crates/slot/src/lib.rs
 2	write	0	0	
 2	wstream_write	0	1	crates/streams/src/wstream.rs
 2	xmemdupz	0	1	crates/nvim/src/memory/mod.rs
@@ -294,6 +293,7 @@ count	callee	no_raw	defs	def
 1	uv_unref	0	0	
 1	uv_uptime	0	0	
 1	waitpid	0	0	
+1	word_at	0	1	crates/slot/src/lib.rs
 1	wstream_init	0	1	crates/streams/src/wstream.rs
 1	wstream_set_write_cb	0	1	crates/streams/src/wstream.rs
 1	xcalloc_retry	0	1	crates/nvim/src/memory/mod.rs

@@ -3,16 +3,15 @@
 //! A grid as the editor has it: the cells ([`screengrid::Grid`]), and where
 //! the compositor puts them.
 
-use core::cell::Cell;
 use core::ffi::c_int;
 use core::ops::Range;
 
 use screengrid::{Area, Blank, Cells, Grid, Line, Put, Run, Span, Unsent};
 
+use crate::grid::GridRef;
 use crate::narrow::{as_index, count_as_int};
 use crate::os::libc::size_t;
 use crate::types::{ColNr, Handle, ScreenAttr, ScreenChar};
-use crate::winlayer::GridRef;
 
 #[derive(Copy, Clone, Debug)]
 pub struct GridView {
@@ -44,10 +43,6 @@ pub struct ScreenGrid {
     pub comp_index: size_t,
     pub comp_disabled: bool,
     pub pending_comp_index_update: bool,
-    /// How many `GridRef::with_cells` loans of the cells are out: every
-    /// write through a handle refuses while it is not zero. Only the handle
-    /// touches it.
-    pub(crate) lent: Cell<u32>,
 }
 
 /// Whether blanks are what the UI has there already.
@@ -75,7 +70,6 @@ impl ScreenGrid {
             comp_index: 0,
             comp_disabled: false,
             pending_comp_index_update: true,
-            lent: Cell::new(0),
         }
     }
 

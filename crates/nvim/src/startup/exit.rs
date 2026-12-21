@@ -306,6 +306,7 @@ pub(super) fn begin_emergency_exit() -> bool {
 pub(super) fn abandon_loans(emergency: &Emergency) {
     crate::winlayer::abandon_loans(emergency);
     crate::winlayer::abandon_terminal_loans(emergency);
+    crate::grid::abandon_grid_loans(emergency);
     for buf in buffers() {
         if let Some(memfile) = buf.ml_abandoning(emergency).try_memfile_mut() {
             memfile.abandon_pins(emergency);

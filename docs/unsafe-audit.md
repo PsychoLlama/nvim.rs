@@ -9,10 +9,10 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **66 files**, holding **1,365 unchecked
+tree that code is confined to **65 files**, holding **1,359 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,161 of the editor's 1,227 source files (`crates/nvim/src`, the libuv
+other 1,162 of the editor's 1,227 source files (`crates/nvim/src`, the libuv
 declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, gettext's `crates/i18n/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 12 say so with `#![forbid(unsafe_code)]`, which the
@@ -29,7 +29,7 @@ four classes:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, signals, `dlopen` and `iconv`. (The PTY's libc calls sit with
   the streams and children they serve, in the foreign class.)
-- **Raw memory — 16 files, 242 statements.** The few primitives every safe
+- **Raw memory — 15 files, 236 statements.** The few primitives every safe
   type above them is built on: the allocator, the `xmalloc` family and the
   owned C strings, the checked cell that replaces C's global variables, the
   type-stable slots handles check their target's liveness against, and
@@ -99,7 +99,7 @@ in the sections below are the same measurement, by hand.
 | `memory/`                       | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                  |
 | `crates/globalcell/src/lib.rs`  | memory   |     1 |         13 |            1 | the cell under every global                 |
 | `crates/slot/src/`              | memory   |     2 |         42 |           10 | type-stable slots and their checked handles |
-| `winlayer.rs`, `winlayer/`      | memory   |     7 |         71 |            9 | window, buffer, grid and terminal handles   |
+| `winlayer.rs`, `winlayer/`      | memory   |     6 |         65 |            9 | window, buffer and terminal handles         |
 | `eval/typval/{handle,store}.rs` | memory   |     2 |         36 |            5 | Vimscript value handles                     |
 | `harness.rs`                    | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve        |
 
@@ -368,16 +368,15 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
 - **Retires:** never; it is the floor the window, buffer and tab page
   handles stand on.
 
-### `winlayer.rs`, `winlayer/` — the window, buffer, grid and terminal handles
+### `winlayer.rs`, `winlayer/` — the window, buffer and terminal handles
 
-- **What:** `Win`, `Buf`, `TabPage`, `FrameRef`, `PosRef`, the
-  screen grid handle `GridRef` and the terminal handle `Term` — each a
+- **What:** `Win`, `Buf`, `TabPage`, `FrameRef`, `PosRef` and the
+  terminal handle `Term` — each a
   `Copy` value over one pointer (`winlayer.rs` 9, `graph.rs` 17,
   `deref.rs` 40 — the checked handles, `edit()`/`read()` and the
   `slot_fields!` place getters and setters that `deref/buf_fields.rs` and
-  `deref/win_fields.rs` expand —, `grid.rs` 6, `terminal.rs` 1). Building one from an address is the
-  unsafe step; dereferencing it is not. A window's grid handle carries the
-  window's generation and is checked against it; a terminal handle is a
+  `deref/win_fields.rs` expand —, `terminal.rs` 1). Building one from an address is the
+  unsafe step; dereferencing it is not. A terminal handle is a
   slot handle of its own pool. `curwin`/`CURBUF`/`CURTAB` are cells
   holding a raw pointer (`curwin` is a C symbol a functional spec reads).
 - **Contract:** the constructor's caller promises the object is live when

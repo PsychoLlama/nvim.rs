@@ -33,6 +33,7 @@ use crate::buffer::buflist_new;
 use crate::context::set_ctx_window;
 use crate::eval::vars::{new_var_scope, release_var_scope, vars_clear};
 use crate::fold::clear_folding;
+use crate::grid::OwnedGrid;
 use crate::grid::grid_assign_handle;
 use crate::mark::free_jumplist;
 use crate::r#match::clear_matches;
@@ -47,7 +48,6 @@ use crate::ui::state::UI_MULTIGRID;
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::{ui_call_grid_destroy, ui_has};
 use crate::winfloat::{WIN_CONFIG_INIT, win_new_float};
-use crate::winlayer::OwnedGrid;
 use crate::winlayer::graph::{FIRSTWIN, LASTWIN, PREVWIN, TOPFRAME, leave_curbuf};
 use crate::winlayer::{
     Buf, FrameRef, TabPage, Win, WinId, buffers, defer_free_window, forget_window, register_window,
@@ -254,7 +254,7 @@ fn zeroed_window() -> Win {
                 row_offset: 0,
                 col_offset: 0,
             },
-            w_grid_alloc: OwnedGrid::empty(),
+            w_grid_alloc: OwnedGrid::new(),
             w_pos_changed: false,
             w_floating: false,
             w_kind: WinKind::Normal,
@@ -279,8 +279,8 @@ fn zeroed_window() -> Win {
 /// For `arith`'s tests, which build layout trees of their own. A window that
 /// is registered is one a [`FrameRef`] can name, and `fr_win` is a handle —
 /// so a frame tree over unregistered windows would read as a tree of empty
-/// leaves. Nothing here allocates a dictionary, a fold array or a grid
-/// handle, so [`free_bare_window`] is a `forget` and an `xfree`.
+/// leaves. Nothing here allocates a dictionary or a fold array, so
+/// [`free_bare_window`] gives up the grid and is a `forget` and an `xfree`.
 #[cfg(test)]
 pub(crate) fn bare_window() -> Win {
     let mut win = zeroed_window();
@@ -296,6 +296,7 @@ pub(crate) fn bare_window() -> Win {
 pub(crate) fn free_bare_window(win: Win) {
     clear_winopt(&mut win.edit().w_onebuf_opt);
     clear_winopt(&mut win.edit().w_allbuf_opt);
+    win.release_grid();
     drop(forget_window(win).expect("a bare window is registered"));
 }
 
@@ -512,6 +513,7 @@ pub(crate) fn win_free(window: Win, tabpage: Option<TabPage>) {
     window.free_location_lists();
     window.edit().w_p_cc_cols = Vec::new();
     free_grid(window, false);
+    window.release_grid();
     if win_valid_any_tab(window.id()) {
         win_remove(window, tabpage);
     }

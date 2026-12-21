@@ -5,6 +5,7 @@
 use super::*;
 use crate::arglist::ArgListId;
 use crate::eval::typval::ScopeDictItem;
+use crate::grid::OwnedGrid;
 use crate::grid::defs::GridView;
 use crate::mark::defs::{FileMark, FileMarkView, XFileMark};
 use crate::memory::XString;
@@ -13,7 +14,7 @@ use crate::os::libc::{int64_t, uint8_t, uint16_t, uint32_t};
 use crate::quickfix::model::QfId;
 use crate::registry::IdSet;
 use crate::statusline::defs::WinClickDefs;
-use crate::winlayer::{Buf, BufId, FrameId, OwnedGrid, TabId, WinId};
+use crate::winlayer::{Buf, BufId, FrameId, TabId, WinId};
 
 /// Neither `Copy` nor `Clone`: a frame is a *node* of the window layout
 /// tree, and duplicating one would put a second node into a structure the
@@ -282,7 +283,7 @@ pub struct Window {
     pub w_tagstackidx: ::core::ffi::c_int,
     pub w_tagstacklen: ::core::ffi::c_int,
     pub w_grid: GridView,
-    pub w_grid_alloc: OwnedGrid,
+    pub(crate) w_grid_alloc: OwnedGrid,
     pub w_pos_changed: bool,
     pub w_floating: bool,
     /// The window's special role, if any: the completion info popup or

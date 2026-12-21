@@ -28,9 +28,8 @@
 //! thread down the draw path at all.
 //!
 //! So the whole draw path carries [`GridRef`]: a `Copy` handle that names a
-//! grid by address, checked once at its `unsafe` constructor in `winlayer`
-//! (the handle family's home), after which
-//! every borrow of the cells lasts exactly one accessor call. It is the one
+//! grid by its slot in the grids' pool (`handle`), checked at every access,
+//! and every borrow of the cells lasts exactly one accessor call. It is the one
 //! handle -- the compositor's layer, the statusline's canvas and the line
 //! batch's target are all `GridRef`, not wrappers around it. `Rex` is the
 //! same shape for the same reason.
@@ -55,9 +54,9 @@ use crate::ui::{
     ui_call_grid_resize, ui_call_grid_scroll, ui_check_cursor_grid, ui_grid_cursor_goto, ui_has,
     ui_line,
 };
-pub use crate::winlayer::GridRef;
-pub(crate) use crate::winlayer::{GridCell, grid_of_view};
 use crate::winlayer::{Win, windows};
+pub use handle::GridRef;
+pub(crate) use handle::{GridCell, OwnedGrid, abandon_grid_loans, grid_of_view};
 
 use core::ffi::c_int;
 use core::ops::Range;
@@ -65,6 +64,7 @@ use core::ops::Range;
 // Split out for size; the rest of the tree calls all of it as `grid::*`.
 pub mod border;
 pub mod defs;
+mod handle;
 pub mod line;
 pub mod schar;
 

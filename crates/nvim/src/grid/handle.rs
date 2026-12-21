@@ -1,142 +1,69 @@
-//! The grid handle: [`GridRef`], a screen grid named by address.
+//! The grid handle: [`GridRef`], a screen grid named rather than borrowed.
 //!
-//! Every grid on screen is owned by something else -- a window, the message
-//! area, the popup menu, or the `DEFAULT_GRID` static -- and drawing on any
-//! of them emits UI events, which the compositor answers by reading *the
-//! very grid being drawn on* out of its own layer list. A `&mut ScreenGrid`
-//! held across such a call would therefore be aliased, and no `&mut` will
-//! thread down the draw path at all (`crate::grid`'s module docs).
+//! Every grid lives in one place, a type-stable slot of [`GRIDS`], and has
+//! one owner that decides when it ends: a window ([`OwnedGrid`], given up in
+//! `win_free`) or a static that keeps it for the whole run ([`GridCell`]:
+//! the screen's own, the message area's and the popup menu's).
 //!
-//! So the draw path carries a `Copy` handle that names a grid by address and
-//! by owner -- a window's own grid carries the window's slot generation and
-//! is checked against it at every access, as a [`Win`] is -- and lends no
-//! borrow that leaves this module: a read is a by-value accessor
-//! (`grid_reads!`), a write one of its in-place writers (`grid_writes!`),
-//! and the one borrow held across a call, the cells the UI layer and the
-//! compositor read, is counted ([`GridRef::with_cells`]): a write through
-//! any copy panics while it is out. The safe constructors are here too: a
-//! grid in a static ([`GridCell::grid`]) and a window's own
-//! ([`Win::grid_alloc`]); a view stores one of those ([`grid_of_view`]).
-//!
-//! [`Buf`]: super::Buf
+//! Drawing on a grid emits UI events, which the compositor answers by
+//! reading *the very grid being drawn on* out of its own layer list. A
+//! `&mut ScreenGrid` held across such a call would be aliased, so no `&mut`
+//! threads down the draw path (`crate::grid`'s module docs). The draw path
+//! carries a `Copy` handle instead -- the grid's slot and the generation it
+//! was given, checked at every access as a [`Win`] is -- and lends no borrow
+//! that leaves this module: a read is a by-value accessor (`grid_reads!`), a
+//! write one of its in-place writers (`grid_writes!`), and the one borrow
+//! held across a call, the cells the UI layer and the compositor read, is a
+//! counted read of the slot ([`GridRef::with_cells`]): a write through any
+//! copy panics while it is out.
 
-#![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `winlayer/` row in docs/perimeter.md.
-#![allow(unsafe_code)]
+#![forbid(unsafe_code)]
 
-use core::cell::UnsafeCell;
 use core::ffi::c_int;
-use core::mem::offset_of;
 use core::ops::Range;
-use core::ptr::NonNull;
 
 use screengrid::{Area, Cells, Line, Put, Run, Span};
+use slot::{Pooled, SlotBox, SlotPool, SlotRef};
 
-use super::Win;
 use crate::global_cell::GlobalCell;
 use crate::grid::defs::{GridView, ScreenGrid};
 use crate::os::libc::size_t;
-use crate::types::{ColNr, Handle, ScreenAttr, ScreenChar, Window};
+use crate::types::{ColNr, Handle, ScreenAttr, ScreenChar};
+use crate::winlayer::Win;
 
-/// A live grid, named by address and by its owner rather than borrowed. See
-/// the module docs for why nothing in the draw path may hold a
-/// `&mut ScreenGrid`.
-///
-/// A window's own grid ([`Win::grid_alloc`]) carries the window's slot
-/// generation, and every access compares it with the slot's word, as a
-/// [`Win`] does: a handle kept past its window, or used while an `edit()` of
-/// the window is out, panics instead of reaching the grid. A grid in a
-/// static ([`GridCell`]) has no owner to outlive (`owner` 0, which no
-/// generation is).
-///
-/// Never null: an absent grid is `Option<GridRef>` (a window's view before
-/// `win_grid_alloc` resolves it is `None`).
-#[derive(Clone, Copy, Debug)]
-pub struct GridRef {
-    grid: NonNull<ScreenGrid>,
-    /// The owning window's slot generation, or 0 for a static grid.
-    owner: u32,
-}
+/// The slots every grid lives in.
+static GRIDS: GlobalCell<SlotPool<ScreenGrid>> = GlobalCell::new(SlotPool::new());
 
-/// The `owner` of a grid in a static: even, so no slot generation.
-const STATIC_OWNER: u32 = 0;
-
-/// A window's own grid, inside its [`Window`]: reachable only as a
-/// [`GridRef`] ([`Win::grid_alloc`]), never through a borrow of the window.
-///
-/// The `UnsafeCell` is what lets a `read()` guard of the window (a
-/// `&Window`) and a write through the grid's handle coexist; an `edit()` of
-/// the window lends the whole of it, grid included, and the grid's handle
-/// refuses while one is out.
-#[repr(transparent)]
-pub struct OwnedGrid(UnsafeCell<ScreenGrid>);
-
-impl OwnedGrid {
-    /// A grid with no cells yet.
-    pub(crate) const fn empty() -> OwnedGrid {
-        OwnedGrid(UnsafeCell::new(ScreenGrid::empty()))
+// `inline(never)`: a small leaf method of a trait impl for a `pub` type is
+// shippable cross-crate, and a shippable body that names a static exports it
+// (`just state-exports`). The pool is reached on allocation and free only.
+impl Pooled for ScreenGrid {
+    #[inline(never)]
+    fn pool() -> &'static GlobalCell<SlotPool<Self>> {
+        &GRIDS
     }
 }
 
-impl ::core::fmt::Debug for OwnedGrid {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.write_str("OwnedGrid { .. }")
-    }
+/// Forget every loan out on a grid ([`SlotPool::abandon_loans`]). Only for
+/// the emergency exits, whose frames holding those loans never resume.
+pub(crate) fn abandon_grid_loans(emergency: &crate::global_cell::Emergency) {
+    GRIDS.with(|pool| pool.abandon_loans(emergency));
 }
 
-/// Why a grid handle refused, out of line.
-#[cold]
-#[inline(never)]
-#[track_caller]
-fn refused_grid(lent: bool) -> ! {
-    if lent {
-        panic!(
-            "a grid was written while its cells were lent out (`GridRef::with_cells`) through \
-             another copy of its handle"
-        )
-    }
-    panic!(
-        "a window's grid was reached after its window was freed, or while an edit() of the \
-         window was held: re-derive the grid from the window (the re-entry rule)"
-    )
-}
+/// A live grid, named by its slot rather than borrowed. See the module docs
+/// for why nothing in the draw path may hold a `&mut ScreenGrid`.
+///
+/// A handle kept past its grid's owner -- a window's, once the window is
+/// freed -- panics at its next use instead of reaching the slot's next
+/// tenant. Never null: an absent grid is `Option<GridRef>` (a window's view
+/// before `win_grid_alloc` resolves it is `None`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridRef(SlotRef<ScreenGrid>);
 
-/// The field is private, so a handle is made only in this module, by the
-/// three constructors below ([`GridCell::grid`], [`Win::grid_alloc`] and the
-/// views that store one); each names a grid in a static or in a window's
-/// slot, whose memory is never given back, and the owner check stands for
-/// the rest.
 impl GridRef {
-    /// Whether both name the same grid of the same owner.
+    /// Whether both name the same grid.
     pub fn same(self, other: GridRef) -> bool {
-        self.grid == other.grid && self.owner == other.owner
-    }
-
-    /// The owning window's address: the grid's, less the field's offset,
-    /// with the window's provenance (`grid_alloc` derived it so).
-    #[inline(always)]
-    fn owner_window(self) -> *mut Window {
-        self.grid
-            .as_ptr()
-            .wrapping_byte_sub(offset_of!(Window, w_grid_alloc))
-            .cast::<Window>()
-    }
-
-    /// Panic unless the grid's owner is still the window this handle was
-    /// made for and no `edit()` of it is out: one load and one compare, as a
-    /// [`Win`]'s dereference.
-    #[inline(always)]
-    #[track_caller]
-    fn check_owner(self) {
-        if self.owner != STATIC_OWNER {
-            // SAFETY: a non-static handle's grid is a window's
-            // `w_grid_alloc`, so `owner_window` is a slot's value address
-            // with its provenance (`Win::grid_alloc`).
-            let word = unsafe { slot::word_at(self.owner_window()) };
-            if word != self.owner {
-                refused_grid(false);
-            }
-        }
+        self == other
     }
 
     /// A shared borrow of the grid for one forwarded read, which never
@@ -144,34 +71,21 @@ impl GridRef {
     #[inline(always)]
     #[track_caller]
     fn read<R>(self, f: impl FnOnce(&ScreenGrid) -> R) -> R {
-        self.check_owner();
-        // SAFETY: the owner check says the grid is still its window's (or a
-        // static's); the borrow lasts one forwarded call that writes nothing
-        // (`grid_reads!`), and a write through another copy cannot start
-        // inside it.
-        f(unsafe { self.grid.as_ref() })
+        f(&self.0.read())
     }
 
     /// The one `&mut` this handle makes, for the writers below. Private: a
     /// closure from outside this module could reach another copy of the
-    /// handle while the borrow is live.
+    /// handle while the borrow is live, and the slot would refuse it.
     #[inline(always)]
     #[track_caller]
     fn write<R>(self, f: impl FnOnce(&mut ScreenGrid) -> R) -> R {
-        self.check_owner();
-        // SAFETY: as `read`, for the place of the count alone (a `Cell`).
-        if unsafe { self.grid.as_ref() }.lent.get() != 0 {
-            refused_grid(true);
-        }
-        // SAFETY: as `read`; no cells are lent (above), and the borrow lasts
-        // one forwarded call that reaches no other handle (`grid_writes!`).
-        f(unsafe { &mut *self.grid.as_ptr() })
+        f(&mut self.0.edit())
     }
 
     /// The cells at `cols` of `row`, lent to `f`: what the compositor and the
     /// UI layer read across a call. Counted: a write through any copy of the
-    /// handle panics while `f` runs, and so does an `edit()` of the owning
-    /// window.
+    /// handle panics while `f` runs.
     #[track_caller]
     pub(crate) fn with_cells<R>(
         self,
@@ -179,43 +93,76 @@ impl GridRef {
         cols: Range<c_int>,
         f: impl FnOnce(Cells<'_>) -> R,
     ) -> R {
-        // A counted read of the owner keeps an edit of the window out.
-        let _owner = (self.owner != STATIC_OWNER).then(|| {
-            // SAFETY: as `check_owner`.
-            unsafe { slot::read_at(self.owner_window(), self.owner) }
-        });
-        // SAFETY: as `read`: the owner is live (the read above, or a
-        // static's grid), and every write refuses while the count is up.
-        let grid = unsafe { self.grid.as_ref() };
-        grid.lent.set(grid.lent.get() + 1);
+        let grid = self.0.read();
         let result = grid.with_cells(row, cols, f);
-        grid.lent.set(grid.lent.get() - 1);
+        drop(grid);
         result
     }
 }
 
-/// A screen grid that lives in a static: the screen's own, the message
-/// area's and the popup menu's.
-///
-/// Reachable only as a [`GridRef`]: there is no `with`/`with_mut` here, so
-/// the cell's borrow tracker has no loan for a handle to go around -- every
-/// access to the grid is through a handle, under the handle's rules.
+/// A screen grid a static owns for the whole run: the screen's own, the
+/// message area's and the popup menu's. Its slot is taken on first use and
+/// never given back.
 #[derive(Debug)]
-pub(crate) struct GridCell(GlobalCell<ScreenGrid>);
+pub(crate) struct GridCell(GlobalCell<Option<GridRef>>);
 
 impl GridCell {
-    /// A cell holding a grid with no cells yet.
+    /// A cell whose grid is made, with no cells yet, on first use.
     pub(crate) const fn new() -> GridCell {
-        GridCell(GlobalCell::new(ScreenGrid::empty()))
+        GridCell(GlobalCell::new(None))
     }
 
-    /// The grid, as a handle. Safe: a `'static` grid outlives every handle.
+    /// The grid, as a handle.
     #[inline]
     pub(crate) fn grid(&'static self) -> GridRef {
-        GridRef {
-            grid: NonNull::new(self.0.ptr()).expect("a static's address is never null"),
-            owner: STATIC_OWNER,
+        match self.0.get() {
+            Some(grid) => grid,
+            None => self.first_use(),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn first_use(&'static self) -> GridRef {
+        let grid = GridRef(GRIDS.with_mut(|pool| pool.insert(ScreenGrid::empty())));
+        self.0.set(Some(grid));
+        grid
+    }
+}
+
+/// A window's own grid: the window owns it, and gives it up in `win_free`
+/// ([`OwnedGrid::release`]) -- a window's block is freed without its
+/// destructors, so nothing else would.
+pub(crate) struct OwnedGrid(Option<SlotBox<ScreenGrid>>);
+
+impl OwnedGrid {
+    /// A grid with no cells yet.
+    pub(crate) fn new() -> OwnedGrid {
+        OwnedGrid(Some(SlotBox::new(ScreenGrid::empty())))
+    }
+
+    /// The grid, as a handle.
+    ///
+    /// # Panics
+    /// When the grid was released.
+    #[track_caller]
+    fn handle(&self) -> GridRef {
+        let owned = self
+            .0
+            .as_ref()
+            .expect("a window's grid is used before the window is freed");
+        GridRef(owned.handle())
+    }
+
+    /// End the grid: every handle to it goes stale.
+    pub(crate) fn release(&mut self) {
+        drop(self.0.take());
+    }
+}
+
+impl ::core::fmt::Debug for OwnedGrid {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.write_str("OwnedGrid { .. }")
     }
 }
 
@@ -370,24 +317,15 @@ pub(crate) fn grid_of_view(view: GridView) -> GridRef {
 
 impl Win {
     /// The window's own grid, as a handle.
-    ///
-    /// The address is computed from the window's, as [`Win::cursor`] is:
-    /// `&raw mut self.edit().w_grid_alloc` would carry the provenance of
-    /// that one `&mut Window` -- which the next write to any field of the
-    /// window ends, leaving the handle dangling under the aliasing model
-    /// (Miri caught it).
+    #[track_caller]
     pub(crate) fn grid_alloc(self) -> GridRef {
-        let grid = self
-            .raw()
-            .wrapping_byte_add(offset_of!(Window, w_grid_alloc))
-            .cast::<ScreenGrid>();
-        // A live window owns its `w_grid_alloc` outright, for as long as the
-        // window is (the owner check), and the address keeps the window's
-        // provenance.
-        GridRef {
-            grid: NonNull::new(grid).expect("a window's address is never null"),
-            owner: self.generation(),
-        }
+        self.read().w_grid_alloc.handle()
+    }
+
+    /// Give up the window's own grid, for `win_free`: every handle to it goes
+    /// stale.
+    pub(crate) fn release_grid(self) {
+        self.edit().w_grid_alloc.release();
     }
 }
 
@@ -482,31 +420,24 @@ mod tests {
         free_bare_window(win);
     }
 
-    /// A window's grid is checked against its window: refused while an
-    /// edit of the window is out, an edit refused while its cells are lent,
-    /// and the handle refused once the window is gone.
+    /// A window's grid ends with its window, and is no part of it: an edit
+    /// of the window leaves the grid alone, and the handle is refused once
+    /// the window gave the grid up.
     #[test]
-    fn a_window_grid_answers_to_its_window() {
+    fn a_window_grid_ends_with_its_window() {
         let _held = editor_state_lock();
         let win = bare_window();
         let own = win.grid_alloc();
         own.alloc(1, 2, false, true);
         {
             let _edit = win.edit();
-            assert!(catch_unwind(AssertUnwindSafe(|| own.rows())).is_err());
-            assert!(catch_unwind(AssertUnwindSafe(|| own.set_zindex(1))).is_err());
-        }
-        // A read guard of the window does not reach the grid: writes go on.
-        {
-            let _read = win.read();
-            own.set_zindex(2);
+            own.set_zindex(1);
+            assert_eq!(own.rows(), 1);
         }
         own.with_cells(0, 0..2, |cells| {
             assert_eq!(cells.glyphs.len(), 2);
-            assert!(catch_unwind(AssertUnwindSafe(|| drop(win.edit()))).is_err());
+            assert!(catch_unwind(AssertUnwindSafe(|| own.set_zindex(2))).is_err());
         });
-        drop(win.edit());
-        own.free();
         free_bare_window(win);
         assert!(catch_unwind(AssertUnwindSafe(|| own.rows())).is_err());
         assert!(catch_unwind(AssertUnwindSafe(|| own.alloc(1, 1, false, true))).is_err());
