@@ -3,7 +3,7 @@ name = "nvim-screengrid"
 version = "0.0.0"
 publish = false
 edition = "2024"
-description = "The cells of a screen: drawing lines into them, what changed, scrolling and layering"
+description = "The cells of a screen: drawing lines into them, what changed, and scrolling"
 # Parts of it are from Vim's screen.c, under the Vim license. See LICENSE.txt.
 license = "Apache-2.0 AND Vim"
 # See crates/nvim/Cargo.toml: list the package files by walking the

@@ -22,7 +22,7 @@
 use core::ffi::c_int;
 use core::ops::Range;
 
-use screengrid::{Area, Cells, Line, Put, Run, Span};
+use screengrid::{Cells, Line, Put, Run, Span};
 use slot::{Pooled, SlotBox, SlotPool, SlotRef};
 
 use crate::global_cell::GlobalCell;
@@ -248,7 +248,6 @@ grid_reads! {
     attr(row: c_int, col: c_int) -> ScreenAttr;
     vcol(row: c_int, col: c_int) -> ColNr;
     covers(row: c_int, col: c_int) -> bool;
-    composed_area() -> Area;
     invalid_row(row: c_int) -> bool;
     fit_line(row: c_int, left: c_int, span: Span, line: &mut Line) -> Span;
     tracks_unsent() -> bool;
@@ -266,7 +265,6 @@ grid_field_reads! {
     comp_width: c_int;
     comp_height: c_int;
     comp_index: size_t;
-    comp_disabled: bool;
     pending_comp_index_update: bool;
 }
 
@@ -299,7 +297,6 @@ grid_field_writes! {
     set_comp_col => comp_col: c_int;
     set_comp_width => comp_width: c_int;
     set_comp_height => comp_height: c_int;
-    set_comp_disabled => comp_disabled: bool;
     set_pending_comp_index_update => pending_comp_index_update: bool;
 }
 

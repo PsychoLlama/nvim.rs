@@ -117,6 +117,8 @@ nvim-tagsfile = { path = "../tagsfile" }
 nvim-attrtable = { path = "../attrtable" }
 # The cells of the screen, and what changed in them.
 nvim-screengrid = { path = "../screengrid" }
+# The stack of grids flattened into one screen.
+nvim-compositor = { path = "../compositor" }
 # The tree of changes that undo and redo walk.
 nvim-undotree = { path = "../undotree" }
 # The tree of folds.

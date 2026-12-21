@@ -1,0 +1,35 @@
+[package]
+name = "nvim-compositor"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "One screen made of a stack of grids, for a UI that can draw only one"
+license = "Apache-2.0"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "compositor"
+
+[dependencies]
+# What a cell holds.
+nvim-cells = { path = "../cells" }
+# The cells of each grid.
+nvim-screengrid = { path = "../screengrid" }
+# The debug line about a line drawn off the screen.
+nvim-logmsg = { path = "../logmsg" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+missing_docs = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

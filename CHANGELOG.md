@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Reimplemented behind a crate boundary: the compositor, which flattens floats, the message area and the popup menu onto one screen for UIs without `ext_multigrid`.
+
 ## [2026.12.17-7306372cb7]
 
 More of the editor moved into standalone crates, with no intended change in behaviour beyond the fixes below.

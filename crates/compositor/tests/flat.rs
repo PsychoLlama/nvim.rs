@@ -1,7 +1,8 @@
 //! Lines made out of several layers.
 
 use cells::Glyph;
-use screengrid::{Area, Attr, Cells, Edges, Flat, SPACE, topmost};
+use compositor::{Area, Edges, Flat, topmost};
+use screengrid::{Attr, Cells, SPACE};
 
 const WIDE: &str = "漢";
 

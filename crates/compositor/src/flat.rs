@@ -8,10 +8,10 @@ use core::ops::Range;
 
 use cells::Glyph;
 
-use crate::{Attr, Cells, SPACE};
+use screengrid::{Attr, Cells, SPACE};
 
 /// Where on the screen a grid is.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {
     /// The screen's row that its first row is at.
     pub row: i32,

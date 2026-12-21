@@ -34,24 +34,20 @@
 //! assert_eq!(draw("help!"), [None, None]);
 //! ```
 //!
-//! A screen can be made of several grids, one above another. [`topmost`]
-//! finds the one to show at a column and a [`Flat`] line takes the cells of
-//! each in turn, cutting double-width characters where one grid covers half
-//! of them and blending the see-through ones with what is below.
+//! A screen made of several grids, one above another, is the
+//! `nvim-compositor` crate's.
 //!
 //! What a glyph's text is, how wide it is and what an attribute number
 //! stands for are the program's.
 
 #![forbid(unsafe_code)]
 
-mod flat;
 mod grid;
 mod line;
 mod put;
 mod span;
 mod unsent;
 
-pub use flat::{Area, Edges, Flat, Flattening, topmost};
 pub use grid::{Blank, Cells, Grid};
 pub use line::{Cluster, Line};
 pub use put::{Put, Run, Vcols};

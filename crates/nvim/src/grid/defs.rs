@@ -6,7 +6,8 @@
 use core::ffi::c_int;
 use core::ops::Range;
 
-use screengrid::{Area, Blank, Cells, Grid, Line, Put, Run, Span, Unsent};
+use compositor::Area;
+use screengrid::{Blank, Cells, Grid, Line, Put, Run, Span, Unsent};
 
 use crate::grid::GridRef;
 use crate::narrow::{as_index, count_as_int};
@@ -41,7 +42,6 @@ pub struct ScreenGrid {
     pub comp_width: c_int,
     pub comp_height: c_int,
     pub comp_index: size_t,
-    pub comp_disabled: bool,
     pub pending_comp_index_update: bool,
 }
 
@@ -68,7 +68,6 @@ impl ScreenGrid {
             comp_width: 0,
             comp_height: 0,
             comp_index: 0,
-            comp_disabled: false,
             pending_comp_index_update: true,
         }
     }
@@ -132,20 +131,6 @@ impl ScreenGrid {
             cols: self.cols(),
         };
         area.contains(row, col)
-    }
-
-    /// Where the compositor shows it.
-    ///
-    /// Composing can run after a shrink was requested but before the resize
-    /// landed, so this is the smaller of the allocated and the composed size:
-    /// cells the resize invalidated must not be shown.
-    pub(crate) fn composed_area(&self) -> Area {
-        Area {
-            row: self.comp_row,
-            col: self.comp_col,
-            rows: self.rows().min(self.comp_height),
-            cols: self.cols().min(self.comp_width),
-        }
     }
 
     /// Record the grid's new position in the compositor's layer stack. The

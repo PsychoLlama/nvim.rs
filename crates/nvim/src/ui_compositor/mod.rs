@@ -1,47 +1,38 @@
-//! The compositor: flattens the editor's stack of grids into the single
-//! screen a UI without `ext_multigrid` can draw.
+//! The compositor's place in the editor: the stack of grids a UI without
+//! `ext_multigrid` sees as one screen.
 //!
-//! [`LAYERS`] holds every grid the editor has put on screen — `DEFAULT_GRID`
-//! at the bottom, then the floats, the message grid and the popup menu —
-//! sorted by `zindex`, and each grid's `comp_index` is its position in that
-//! stack. Whenever the editor draws a line into any of them,
-//! [`ui_comp_raw_line`] decides whether it can be forwarded untouched or has
-//! to be rebuilt from every layer overlapping it ([`compose_line`]). Both
-//! paths end in `ui_composed_call_*`, which reaches only the UIs this module
-//! draws for.
-//!
-//! Every grid in the stack is owned by something else — a window, the
-//! message area, the popup menu, or the `DEFAULT_GRID` static — so a layer
-//! is a bare pointer in C and a [`GridRef`] here: one unsafe constructor
-//! carrying the invariant, safe field access afterwards, which is what lets
-//! the composing itself be safe code. The scratch line and the stack are
-//! reached only through momentary [`GlobalCell`] borrows: composing
-//! re-enters this module, so no borrow may span one.
+//! Stacking the grids and making lines from them is the `nvim-compositor`
+//! crate's. Here is what it is given: the editor's grids ([`GridRef`]),
+//! where they are (each grid keeps its `comp_*` placement, which the UIs
+//! with grids of their own are told too), the highlights it blends and
+//! overlays with, and the composed UIs its lines go to. The stack lives in
+//! [`COMPOSITOR`]; every entry point borrows it for the one call, and what
+//! the call reaches through the host -- the grids, the highlights, the
+//! remote UIs -- never comes back to it.
 //!
 //! Derived from Neovim's `src/nvim/ui_compositor.c`. Copyright Neovim
 //! contributors; licensed under the Apache License, Version 2.0, as recorded
 //! in `LICENSE.txt`.
 
 #![forbid(unsafe_code)]
-// The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::narrow::as_index;
-use crate::narrow::len_as_integer;
-use crate::narrow::number_as_int;
-use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
+use core::ops::Range;
+
+use compositor::{Area, Compositor, Host, LineFlags as Flags, Overlay, ScreenLine};
+use screengrid::Cells;
 
 use crate::global_cell::GlobalCell;
 use crate::grid::{GridRef, default_grid_ref, schar_from_buf};
 use crate::highlight::hl_blend_attrs;
 use crate::highlight::namespace::hl_attr;
 use crate::highlight_group::{HLF_MSGSEP, syn_check_group, syn_id2attr};
-use crate::log::{LOGLVL_DBG, logmsg};
 use crate::message::msg_grid_ref;
+use crate::narrow::number_as_int;
 use crate::option::vars::{RDB_FLAGS, p_wd};
 use crate::options::{OPT_RDB_FLAG_COMPOSITOR, OPT_RDB_FLAG_INVALID};
 use crate::os::time::os_sleep;
-use crate::types::{ApiString, Boolean, Handle, Integer, ScreenAttr, ScreenChar};
+use crate::types::{ApiString, Boolean, Integer, ScreenAttr, ScreenChar};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{LINE_FLAG_INVALID, LINE_FLAG_WRAP, UI_MULTIGRID};
 use crate::ui::state::{LineFlags, RemoteUI};
@@ -49,148 +40,224 @@ use crate::ui::{
     ui_call_flush, ui_composed_call_grid_cursor_goto, ui_composed_call_grid_resize,
     ui_composed_call_grid_scroll, ui_composed_call_raw_line, ui_has,
 };
+use crate::winlayer::Win;
 use crate::winlayer::windows as windows_in_curtab;
-use core::ops::Range;
-use screengrid::{Edges, Flat, topmost};
 
-/// The screen every other layer is composed onto.
-fn default_layer() -> GridRef {
-    default_grid_ref()
+/// The stack of grids, and the line it is making.
+static COMPOSITOR: GlobalCell<Compositor<GridRef>> = GlobalCell::new(Compositor::new());
+
+/// Highlight ids for the `'redrawdebug'` overlays, in [`overlay_slot`]'s
+/// order.
+static OVERLAY_GROUPS: GlobalCell<[c_int; 4]> = GlobalCell::new([0; 4]);
+
+/// Where an overlay's highlight id is kept.
+fn overlay_slot(overlay: Overlay) -> usize {
+    match overlay {
+        Overlay::Forwarded => 0,
+        Overlay::Cleared => 1,
+        Overlay::Composed => 2,
+        Overlay::Recomposed => 3,
+    }
 }
 
-/// The message grid, which the `'msgsep'` row is also attributed to.
-fn msg_layer() -> GridRef {
-    msg_grid_ref()
+/// The editor, as the compositor sees it.
+struct Editor;
+
+/// A wire flag word as the compositor's flags.
+fn flags_from_wire(flags: LineFlags) -> Flags {
+    Flags {
+        wrap: flags & LINE_FLAG_WRAP != 0,
+        invalid: flags & LINE_FLAG_INVALID != 0,
+    }
 }
 
-/// How many UIs this module draws for. Zero means nothing is composed.
-static COMPOSED_UIS: GlobalCell<c_int> = GlobalCell::new(0);
-
-/// The layer stack, bottom first.
-static LAYERS: GlobalCell<Vec<GridRef>> = GlobalCell::new(Vec::new());
-
-/// The line being composed, as wide as the default grid.
-static FLAT: GlobalCell<Flat> = GlobalCell::new(Flat::empty());
-
-/// The grid the last [`ui_comp_set_grid`] selected: every coordinate the
-/// entry points take is relative to it. `None` until [`ui_comp_init`], and
-/// only then: nothing clears it once it is set.
-static CURGRID: GlobalCell<Option<GridRef>> = GlobalCell::new(None);
-
-/// [`CURGRID`], for the callers that have already established there is one.
-///
-/// Every one of them reached here through an [`ui_comp_set_grid`] that
-/// answered `true`, which is what selects a layer.
-fn cur_layer() -> GridRef {
-    CURGRID.get().expect("a layer is selected")
+/// The compositor's flags as a wire flag word.
+fn flags_to_wire(flags: Flags) -> LineFlags {
+    let wrap = if flags.wrap { LINE_FLAG_WRAP } else { 0 };
+    let invalid = if flags.invalid { LINE_FLAG_INVALID } else { 0 };
+    wrap | invalid
 }
 
-/// The size the default grid was last resized to, for the assertions that
-/// composing stays inside the scratch line. C keeps both under `NDEBUG`.
-static CHK_WIDTH: GlobalCell<c_int> = GlobalCell::new(0);
-static CHK_HEIGHT: GlobalCell<c_int> = GlobalCell::new(0);
+impl Host for Editor {
+    type Grid = GridRef;
 
-/// False between "the screen is about to be cleared" and the clear, which is
-/// when floats must not be redrawn.
-static VALID_SCREEN: GlobalCell<bool> = GlobalCell::new(true);
+    fn number(&self, grid: GridRef) -> i32 {
+        grid.handle().get()
+    }
 
-/// Where the message grid sits and whether it was scrolled into place —
-/// `INT_MAX` until the first `msg_set_pos`.
-static MSG_CURRENT_ROW: GlobalCell<c_int> = GlobalCell::new(c_int::MAX);
-static MSG_WAS_SCROLLED: GlobalCell<bool> = GlobalCell::new(false);
+    fn size(&self, grid: GridRef) -> (i32, i32) {
+        (grid.rows(), grid.cols())
+    }
 
-/// The `'msgsep'` row drawn just above the message grid, and its fill
-/// character. `-1` means there is none.
-static MSG_SEP_ROW: GlobalCell<c_int> = GlobalCell::new(-1);
-static MSG_SEP_CHAR: GlobalCell<ScreenChar> = GlobalCell::new(ScreenChar::ascii(b' '));
+    fn placement(&self, grid: GridRef) -> Area {
+        Area {
+            row: grid.comp_row(),
+            col: grid.comp_col(),
+            rows: grid.comp_height(),
+            cols: grid.comp_width(),
+        }
+    }
 
-/// Highlight ids for the `'redrawdebug'` overlays: a forwarded line, the
-/// cleared tail, a composed line, and a recomposed area.
-static DBGHL_NORMAL: GlobalCell<c_int> = GlobalCell::new(0);
-static DBGHL_CLEAR: GlobalCell<c_int> = GlobalCell::new(0);
-static DBGHL_COMPOSED: GlobalCell<c_int> = GlobalCell::new(0);
-static DBGHL_RECOMPOSE: GlobalCell<c_int> = GlobalCell::new(0);
+    fn place(&self, grid: GridRef, area: Area) {
+        grid.set_comp_row(area.row);
+        grid.set_comp_col(area.col);
+        grid.set_comp_height(area.rows);
+        grid.set_comp_width(area.cols);
+    }
 
-fn layer_count() -> usize {
-    LAYERS.with(Vec::len)
+    fn zindex(&self, grid: GridRef) -> i32 {
+        grid.zindex()
+    }
+
+    fn blending(&self, grid: GridRef) -> bool {
+        grid.blending()
+    }
+
+    fn restacked(&self, grid: GridRef, index: usize) {
+        grid.set_comp_index(index);
+    }
+
+    fn glyph(&self, grid: GridRef, row: i32, col: i32) -> ScreenChar {
+        grid.glyph(row, col)
+    }
+
+    fn attr(&self, grid: GridRef, row: i32, col: i32) -> ScreenAttr {
+        grid.attr(row, col)
+    }
+
+    fn with_cells<R>(
+        &self,
+        grid: GridRef,
+        row: i32,
+        cols: Range<i32>,
+        f: impl FnOnce(Cells<'_>) -> R,
+    ) -> R {
+        grid.with_cells(row, cols, f)
+    }
+
+    fn screen_size(&self) -> (i32, i32) {
+        (ROWS.get(), COLUMNS.get())
+    }
+
+    fn blend(&self, below: ScreenAttr, above: ScreenAttr, through: &mut bool) -> ScreenAttr {
+        hl_blend_attrs(below, above, through)
+    }
+
+    fn separator_attr(&self) -> ScreenAttr {
+        hl_attr(HLF_MSGSEP)
+    }
+
+    fn line(&self, line: ScreenLine<'_>) {
+        ui_composed_call_raw_line(
+            1,
+            line.row.into(),
+            line.start.into(),
+            line.end.into(),
+            line.clear.into(),
+            line.clear_attr.into(),
+            flags_to_wire(line.flags),
+            line.cells.glyphs,
+            line.cells.attrs,
+        );
+    }
+
+    fn scroll(&self, rows: Range<i32>, cols: Range<i32>, by_rows: i32, by_cols: i32) {
+        ui_composed_call_grid_scroll(
+            1,
+            rows.start.into(),
+            rows.end.into(),
+            cols.start.into(),
+            cols.end.into(),
+            by_rows.into(),
+            by_cols.into(),
+        );
+    }
+
+    fn cursor_goto(&self, row: i32, col: i32) {
+        ui_composed_call_grid_cursor_goto(1, row.into(), col.into());
+    }
+
+    fn resize(&self, width: i32, height: i32) {
+        ui_composed_call_grid_resize(1, width.into(), height.into());
+    }
+
+    fn overlays(&self) -> bool {
+        RDB_FLAGS.get() & OPT_RDB_FLAG_COMPOSITOR != 0
+    }
+
+    fn overlay_attr(&self, overlay: Overlay) -> ScreenAttr {
+        syn_id2attr(OVERLAY_GROUPS.get()[overlay_slot(overlay)])
+    }
+
+    /// Flush, and sleep for `'writedelay'` once per row, up to five.
+    fn pause(&self, rows: i32) {
+        ui_call_flush();
+        let factor = u64::from(rows.clamp(1, 5).unsigned_abs());
+        os_sleep(factor * p_wd().unsigned_abs());
+    }
+
+    /// With `'redrawdebug'`'s `invalid`, a cell sent before it was drawn
+    /// ends the editor, so the bug that did it can be caught in the act.
+    fn unshown(&self) {
+        if RDB_FLAGS.get() & OPT_RDB_FLAG_INVALID != 0 {
+            std::process::abort();
+        }
+    }
 }
 
-fn layer_at(index: usize) -> GridRef {
-    LAYERS.with(|stack| stack[index])
-}
-
-/// The topmost layer above the default grid covering (`row`, `col`) that
-/// `accept` takes.
-fn topmost_at(row: c_int, col: c_int, accept: impl Fn(GridRef) -> bool) -> Option<GridRef> {
-    (1..layer_count())
-        .rev()
-        .map(layer_at)
-        .find(|&layer| accept(layer) && layer.covers(row, col))
+/// Run `f` on the compositor and the editor around it.
+fn with_compositor<R>(f: impl FnOnce(&mut Compositor<GridRef>, &Editor) -> R) -> R {
+    COMPOSITOR.with_mut(|compositor| f(compositor, &Editor))
 }
 
 pub fn ui_comp_init() {
-    LAYERS.with_mut(|stack| stack.push(default_layer()));
-    CURGRID.set(Some(default_layer()));
+    with_compositor(|compositor, _| compositor.init(default_grid_ref()));
 }
 
 pub fn ui_comp_syn_init() {
-    DBGHL_NORMAL.set(syn_group(c"RedrawDebugNormal"));
-    DBGHL_CLEAR.set(syn_group(c"RedrawDebugClear"));
-    DBGHL_COMPOSED.set(syn_group(c"RedrawDebugComposed"));
-    DBGHL_RECOMPOSE.set(syn_group(c"RedrawDebugRecompose"));
+    let names = [
+        c"RedrawDebugNormal",
+        c"RedrawDebugClear",
+        c"RedrawDebugComposed",
+        c"RedrawDebugRecompose",
+    ];
+    OVERLAY_GROUPS.set(names.map(syn_group));
 }
 
 /// The id of a highlight group, defining it if it is new.
 fn syn_group(name: &'static CStr) -> c_int {
-    // SAFETY: a literal name with its own length, C's `S_LEN`.
     syn_check_group(name.to_bytes())
 }
 
 /// Starts drawing for `ui` from the flattened grid.
 pub fn ui_comp_attach(ui: &mut RemoteUI) {
-    COMPOSED_UIS.set(COMPOSED_UIS.get() + 1);
+    with_compositor(|compositor, _| compositor.attach());
     ui.composed = true;
 }
 
-/// Stops drawing for `ui`.
+/// Stops drawing for `ui`, if it was drawn for.
 pub fn ui_comp_detach(ui: &mut RemoteUI) {
-    COMPOSED_UIS.set(COMPOSED_UIS.get() - 1);
-    if COMPOSED_UIS.get() == 0 {
-        FLAT.set(Flat::empty());
+    if ui.composed {
+        with_compositor(|compositor, _| compositor.detach());
+        ui.composed = false;
     }
-    ui.composed = false;
 }
 
 pub fn ui_comp_should_draw() -> bool {
-    COMPOSED_UIS.get() != 0 && VALID_SCREEN.get()
+    COMPOSITOR.with(Compositor::should_draw)
 }
 
-/// Raises or lowers the layer at `layer_idx`, bringing `comp_index` back in
-/// line with `zindex`.
-pub fn ui_comp_layers_adjust(mut layer_idx: usize, raise: bool) {
-    let size = layer_count();
-    let layer = layer_at(layer_idx);
-    if raise {
-        while layer_idx < size - 1 && layer.zindex() > layer_at(layer_idx + 1).zindex() {
-            let above = layer_at(layer_idx + 1);
-            LAYERS.with_mut(|stack| stack[layer_idx] = above);
-            above.set_comp_index(layer_idx);
-            layer_idx += 1;
-        }
-    } else {
-        while layer_idx > 0 && layer.zindex() < layer_at(layer_idx - 1).zindex() {
-            let below = layer_at(layer_idx - 1);
-            LAYERS.with_mut(|stack| stack[layer_idx] = below);
-            below.set_comp_index(layer_idx);
-            layer_idx -= 1;
-        }
-    }
-    LAYERS.with_mut(|stack| stack[layer_idx] = layer);
-    layer.set_comp_index(layer_idx);
+/// Moves `grid`, a layer whose `zindex` changed, up (`raise`) or down the
+/// stack until it is in order again.
+pub fn ui_comp_layers_adjust(grid: GridRef, raise: bool) {
+    with_compositor(|compositor, editor| compositor.restack(editor, grid, raise));
 }
 
 /// Places `grid` at (`col`, `row`) with a `width` × `height` size, adding it
 /// as a new layer if it is not one already. Answers whether it moved.
+///
+/// A new grid with the current window's `zindex` goes under that window,
+/// unless it is to be `on_top`.
 pub fn ui_comp_put_grid(
     grid: GridRef,
     row: c_int,
@@ -200,167 +267,35 @@ pub fn ui_comp_put_grid(
     valid: bool,
     on_top: bool,
 ) -> bool {
-    let moved;
-    grid.set_pending_comp_index_update(true);
-
-    if grid.comp_index() != 0 {
-        moved = row != grid.comp_row() || col != grid.comp_col();
-        if ui_comp_should_draw() {
-            // Redraw what the old position covered and the new one does not.
-            // Disabling the grid keeps `compose_area` off it.
-            let (old_row, old_col) = (grid.comp_row(), grid.comp_col());
-            let (old_bot, old_right) = (old_row + grid.comp_height(), old_col + grid.comp_width());
-            let (top, bot) = (row.max(old_row), (row + height).min(old_bot));
-            grid.set_comp_disabled(true);
-            compose_area(old_row, row, old_col, old_right);
-            if old_col < col {
-                compose_area(top, bot, old_col, col);
-            }
-            if col + width < old_right {
-                compose_area(top, bot, col + width, old_right);
-            }
-            compose_area(row + height, old_bot, old_col, old_right);
-            grid.set_comp_disabled(false);
-        }
-        grid.set_comp_row(row);
-        grid.set_comp_col(col);
+    let beneath = if on_top {
+        None
     } else {
-        moved = true;
-        // C guards this scan with `#ifndef NDEBUG`, and so does the port: a
-        // grid pushed twice would corrupt the stack silently.
-        debug_assert!(
-            !LAYERS.with(|stack| stack.iter().any(|layer| layer.same(grid))),
-            "grid is not already a layer",
-        );
-
-        let mut insert_at = layer_count();
-        while insert_at > 0 && layer_at(insert_at - 1).zindex() > grid.zindex() {
-            insert_at -= 1;
-        }
-
-        // A new grid of the current window's own zindex goes *under* that
-        // window unless it asked to be on top. Upstream reads
-        // `layers[insert_at - 1]` without checking `insert_at` first; that
-        // read needs a grid below `DEFAULT_GRID`'s zindex of 0, which
-        // nothing produces.
-        if insert_at > 0
-            && let Some(win) = Win::current_or_none()
-            && !on_top
-        {
-            let below = layer_at(insert_at - 1);
-            let curwin_grid = win.grid_alloc();
-            if below.same(curwin_grid) && below.zindex() == grid.zindex() {
-                insert_at -= 1;
-            }
-        }
-
-        LAYERS.with_mut(|stack| stack.insert(insert_at, grid));
-        for i in insert_at + 1..layer_count() {
-            layer_at(i).set_comp_index(i);
-        }
-
-        grid.set_comp_row(row);
-        grid.set_comp_col(col);
-        grid.set_comp_index(insert_at);
-        grid.set_pending_comp_index_update(true);
-    }
-
-    grid.set_comp_height(height);
-    grid.set_comp_width(width);
-    if moved && valid && ui_comp_should_draw() {
-        compose_under(grid);
-    }
-    moved
+        Win::current_or_none().map(Win::grid_alloc)
+    };
+    let area = Area {
+        row,
+        col,
+        rows: height,
+        cols: width,
+    };
+    with_compositor(|compositor, editor| compositor.put(editor, grid, area, valid, beneath))
 }
 
 /// Take `grid` off the layer stack, if it is on it.
 pub fn ui_comp_remove_grid(grid: GridRef) {
-    debug_assert!(!grid.same(default_layer()), "grid != &default_grid");
-    if grid.comp_index() == 0 {
-        return; // The grid was not a layer.
-    }
-    if CURGRID.get().is_some_and(|cur| cur.same(grid)) {
-        CURGRID.set(Some(default_layer()));
-    }
-
-    let removed_at = grid.comp_index();
-    LAYERS.with_mut(|stack| {
-        stack.remove(removed_at);
-    });
-    for i in removed_at..layer_count() {
-        layer_at(i).set_comp_index(i);
-    }
-    grid.set_comp_index(0);
-    grid.set_pending_comp_index_update(true);
-
-    // Recompose the area the grid was covering. Inefficient when it was
-    // itself overlapped: only the layers up to `comp_index` needed it.
-    if ui_comp_should_draw() {
-        compose_under(grid);
-    }
+    with_compositor(|compositor, editor| compositor.remove(editor, grid));
 }
 
-/// Selects the layer `handle` names as the one coordinates are relative to.
-pub fn ui_comp_set_grid(handle: Handle) -> bool {
-    if CURGRID.get().is_some_and(|cur| cur.handle() == handle) {
-        return true;
-    }
-    let found = LAYERS.with(|stack| stack.iter().find(|layer| layer.handle() == handle).copied());
-    found.inspect(|&grid| CURGRID.set(Some(grid))).is_some()
-}
-
-/// Moves `grid` up to `new_index`, sliding everything it passes down one,
-/// then recomposes each overlap it uncovered.
-fn raise_grid(grid: GridRef, new_index: usize) {
-    let old_index = grid.comp_index();
-    for i in old_index..new_index {
-        let above = layer_at(i + 1);
-        LAYERS.with_mut(|stack| stack[i] = above);
-        above.set_comp_index(i);
-    }
-    LAYERS.with_mut(|stack| stack[new_index] = grid);
-    grid.set_comp_index(new_index);
-
-    for i in old_index..new_index {
-        let other = layer_at(i);
-        let top = grid.comp_row().max(other.comp_row());
-        let bot = (grid.comp_row() + grid.rows()).min(other.comp_row() + other.rows());
-        let left = grid.comp_col().max(other.comp_col());
-        let right = (grid.comp_col() + grid.cols()).min(other.comp_col() + other.cols());
-        compose_area(top, bot, left, right);
-    }
-}
-
-pub fn ui_comp_grid_cursor_goto(grid_handle: Integer, r: Integer, c: Integer) {
-    if !ui_comp_set_grid(Handle::new(number_as_int(grid_handle))) {
-        return;
-    }
-    let cursor_row = cur_layer().comp_row() + number_as_int(r);
-    let cursor_col = cur_layer().comp_col() + number_as_int(c);
-
-    // Upstream's TODO: for efficiency all grids should be configured before
-    // `win_update` runs, rather than here.
-    if !cur_layer().same(default_layer()) {
-        let mut new_index = layer_count() - 1;
-        while new_index > 1 && layer_at(new_index).zindex() > cur_layer().zindex() {
-            new_index -= 1;
-        }
-        if cur_layer().comp_index() < new_index {
-            raise_grid(cur_layer(), new_index);
-        }
-    }
-
-    let default = default_layer();
-    if cursor_col >= default.cols() || cursor_row >= default.rows() {
-        return; // Upstream's TODO: this happens with 'writedelay'.
-    }
-    ui_composed_call_grid_cursor_goto(1, cursor_row.into(), cursor_col.into());
+pub fn ui_comp_grid_cursor_goto(grid: Integer, row: Integer, col: Integer) {
+    let (grid, row, col) = (number_as_int(grid), number_as_int(row), number_as_int(col));
+    with_compositor(|compositor, editor| compositor.cursor_goto(editor, grid, row, col));
 }
 
 /// The grid that owns screen cell (`row`, `col`) for mouse purposes, if any
 /// does.
 pub(crate) fn ui_comp_mouse_focus(row: c_int, col: c_int) -> Option<GridRef> {
-    if let Some(grid) = topmost_at(row, col, |grid| grid.mouse_enabled()) {
+    let enabled = |grid: GridRef| grid.mouse_enabled();
+    if let Some(grid) = COMPOSITOR.with(|stack| stack.topmost_at(&Editor, row, col, enabled)) {
         return Some(grid);
     }
     if ui_has(UI_MULTIGRID) {
@@ -384,7 +319,7 @@ pub(crate) fn ui_comp_mouse_focus(row: c_int, col: c_int) -> Option<GridRef> {
 
 /// The topmost grid at screen coordinates (`row`, `col`).
 pub fn ui_comp_get_grid_at_coord(row: c_int, col: c_int) -> GridRef {
-    if let Some(grid) = topmost_at(row, col, |_| true) {
+    if let Some(grid) = COMPOSITOR.with(|stack| stack.topmost_at(&Editor, row, col, |_| true)) {
         return grid;
     }
     for wp in windows_in_curtab() {
@@ -394,202 +329,12 @@ pub fn ui_comp_get_grid_at_coord(row: c_int, col: c_int) -> GridRef {
             return grid;
         }
     }
-    default_layer()
-}
-
-/// Whether the screen has the rows from `top` to before `bot`.
-fn on_screen_rows(top: Integer, bot: Integer) -> bool {
-    0 <= top && bot <= default_layer().rows().into()
-}
-
-/// Whether the screen has the columns from `left` to before `right`.
-fn on_screen_cols(left: Integer, right: Integer) -> bool {
-    0 <= left && right <= default_layer().cols().into()
-}
-
-/// Rebuilds `[startcol, endcol)` of `row` from every layer overlapping it,
-/// and sends the result on.
-///
-/// The baseline implementation: always correct, but sometimes more work than
-/// the downstream UI needed — see [`ui_comp_raw_line`], which forwards a line
-/// untouched when nothing covers it.
-fn compose_line(row: Integer, startcol: Integer, endcol: Integer, mut flags: LineFlags) {
-    let default = default_layer();
-    // A grid can hang over any edge of the screen, and no layer has what is
-    // out there.
-    let mut startcol = startcol.max(0);
-    let mut endcol = endcol.min(default.cols().into());
-    if !on_screen_rows(row, row + 1) || startcol >= endcol {
-        return;
-    }
-    // We may be starting on the right half of a double-width character, so
-    // take in the left half too — and skip it in the output if it was not.
-    // Every line, not only an invalid one: a valid line's redraw can start
-    // in a float's double-width character too (d3be7d5db4).
-    let edges = Edges {
-        left: startcol > 0,
-        right: endcol < Integer::from(default.cols()),
-    };
-    startcol -= Integer::from(edges.left);
-    endcol += Integer::from(edges.right);
-
-    // Screen columns: a C `int` on both sides of the wire.
-    let cols = number_as_int(startcol)..number_as_int(endcol);
-    let (top, wanted) = FLAT.with_mut(|flat| compose_into(flat, number_as_int(row), cols, edges));
-
-    debug_assert!(endcol <= CHK_WIDTH.get().into(), "endcol <= chk_width");
-    debug_assert!(row < CHK_HEIGHT.get().into(), "row < chk_height");
-
-    // A line keeps its wrap flag only if it came from a full-width layer.
-    if !top.same(default) && (top.comp_col() != 0 || top.cols() != COLUMNS.get()) {
-        flags &= !LINE_FLAG_WRAP;
-    }
-
-    let start = startcol + len_as_integer(wanted.start);
-    let end = startcol + len_as_integer(wanted.end);
-    // Sending reaches no compositor state.
-    FLAT.with(|flat| {
-        let cells = flat.cells(wanted.start);
-        let (glyphs, attrs) = (cells.glyphs, cells.attrs);
-        ui_composed_call_raw_line(1, row, start, end, end, 0, flags, glyphs, attrs);
-    });
-}
-
-/// Flattens the columns `cols` of `row` into `flat`, answering the grid that
-/// was on top at the end and the part of the line that is to be sent.
-fn compose_into(
-    flat: &mut Flat,
-    row: c_int,
-    cols: Range<c_int>,
-    edges: Edges,
-) -> (GridRef, Range<usize>) {
-    let default = default_layer();
-    let mut line = flat.begin(as_index(cols.end - cols.start), edges);
-    let mut top = default;
-    let mut col = cols.start;
-    while col < cols.end {
-        let found = LAYERS.with(|stack| {
-            let shown = stack.iter().filter(|layer| !layer.comp_disabled());
-            topmost(shown.map(|&layer| (layer, layer.composed_area())), row, col)
-        });
-        // The default grid covers every column of every row it has, and is
-        // the bottom layer.
-        let (mut grid, until) = found.expect("a layer covers the column");
-        top = grid;
-        let until = until.min(cols.end);
-        debug_assert!(until > col, "until > col");
-        debug_assert!(until <= default.cols(), "until <= default_grid.cols");
-        let at = as_index(col - cols.start)..as_index(until - cols.start);
-
-        if MSG_SEP_ROW.get() == row && grid.comp_index() <= msg_layer().comp_index() {
-            // Upstream's TODO: once floats have borders, the separator can
-            // just be one around the message grid.
-            grid = msg_layer();
-            line.fill(at.clone(), MSG_SEP_CHAR.get(), hl_attr(HLF_MSGSEP));
-        } else {
-            let (grid_row, left) = (row - grid.comp_row(), grid.comp_col());
-            let end = until - left;
-            let is_cut = end < grid.cols() && grid.glyph(grid_row, end) == ScreenChar::EMPTY;
-            grid.with_cells(grid_row, col - left..end, |cells| {
-                line.copy(at.clone(), &cells, is_cut);
-            });
-        }
-
-        if grid.blending() {
-            // The backdrop 'winblend' and 'pumblend' blend against.
-            default.with_cells(row, cols.clone(), |below| {
-                line.blend(at.clone(), &below, hl_blend_attrs);
-            });
-        }
-        line.mend(at);
-        col = until;
-    }
-
-    let wanted = line.finish();
-    // Cells never drawn: their attribute is negative, which the downstream
-    // UIs cannot express.
-    if flat.hide_unshown(wanted.clone()) && RDB_FLAGS.get() & OPT_RDB_FLAG_INVALID != 0 {
-        std::process::abort();
-    }
-    (top, wanted)
-}
-
-/// Paints an area in one of the `'redrawdebug'` colours, so the work the
-/// compositor did is visible on screen.
-fn compose_debug(rows: (Integer, Integer), cols: (Integer, Integer), syn_id: c_int, delay: bool) {
-    if RDB_FLAGS.get() & OPT_RDB_FLAG_COMPOSITOR == 0 {
-        return;
-    }
-    let default = default_layer();
-    let (startrow, endrow) = (rows.0.max(0), rows.1.min(default.rows().into()));
-    let (startcol, endcol) = (cols.0.max(0), cols.1.min(default.cols().into()));
-    if startcol >= endcol {
-        return;
-    }
-    let attr = Integer::from(syn_id2attr(syn_id));
-
-    if delay {
-        debug_delay(endrow - startrow);
-    }
-    for r in number_as_int(startrow)..number_as_int(endrow) {
-        let row = Integer::from(r);
-        // The chunk is empty on the wire (`startcol` twice), so only the
-        // clear out to `endcol` reaches the UI.
-        ui_composed_call_raw_line(1, row, startcol, startcol, endcol, attr, 0, &[], &[]);
-    }
-    if delay {
-        debug_delay(endrow - startrow);
-    }
-}
-
-/// Flushes and sleeps, so `'redrawdebug'`'s overlay is visible before the
-/// real content replaces it. `'writedelay'` is the unit.
-fn debug_delay(lines: Integer) {
-    ui_call_flush();
-    let wd = p_wd().unsigned_abs();
-    let factor = lines.clamp(1, 5).cast_unsigned();
-    os_sleep(factor * wd);
-}
-
-/// Recomposes every row of an area.
-fn compose_area<T: Into<Integer>>(startrow: T, endrow: T, startcol: T, endcol: T) {
-    let (startrow, startcol) = (startrow.into(), startcol.into());
-    let (endrow, endcol) = (endrow.into(), endcol.into());
-    let recompose = DBGHL_RECOMPOSE.get();
-    compose_debug((startrow, endrow), (startcol, endcol), recompose, true);
-    let default = default_layer();
-    let endrow = endrow.min(default.rows().into());
-    let endcol = endcol.min(default.cols().into());
-    if endcol <= startcol {
-        return;
-    }
-    for r in number_as_int(startrow)..number_as_int(endrow) {
-        compose_line(r.into(), startcol, endcol, LINE_FLAG_INVALID);
-    }
+    default_grid_ref()
 }
 
 /// Recompose the area `grid` covers, after its layer moved in the stack.
 pub(crate) fn ui_comp_compose_grid(grid: GridRef) {
-    if ui_comp_should_draw() {
-        compose_under(grid);
-    }
-}
-
-/// Recomposes the area under `grid`.
-fn compose_under(grid: GridRef) {
-    let bot = grid.comp_row() + grid.rows();
-    let right = grid.comp_col() + grid.cols();
-    compose_area(grid.comp_row(), bot, grid.comp_col(), right);
-}
-
-/// C's `DLOG`, for the two geometry complaints below.
-fn dlog(line: u32, what: &str, value: Integer, grid: Integer) {
-    logmsg!(
-        LOGLVL_DBG,
-        c"ui_comp_raw_line",
-        line,
-        "compositor: invalid {what} {value} on grid {grid}"
-    );
+    with_compositor(|compositor, editor| compositor.compose_grid(editor, grid));
 }
 
 /// One drawn line, straight from the grid the editor drew it into: either
@@ -603,76 +348,30 @@ pub fn ui_comp_raw_line(
     endcol: Integer,
     clearcol: Integer,
     clearattr: Integer,
-    mut flags: LineFlags,
+    flags: LineFlags,
     chunk: &[ScreenChar],
     attrs: &[ScreenAttr],
 ) {
-    if !ui_comp_should_draw() || !ui_comp_set_grid(Handle::new(number_as_int(grid))) {
-        return;
-    }
-    let cur = cur_layer();
-    let row = row + Integer::from(cur.comp_row());
-    let startcol = startcol + Integer::from(cur.comp_col());
-    let mut endcol = endcol + Integer::from(cur.comp_col());
-    let mut clearcol = clearcol + Integer::from(cur.comp_col());
-    if !cur.same(default_layer()) {
-        flags &= !LINE_FLAG_WRAP;
-    }
-    debug_assert!(endcol <= clearcol, "endcol <= clearcol");
-
-    // Upstream's TODO: this should not be necessary, but on some resize paths
-    // a window is drawn against the older, larger screen size.
-    let default = default_layer();
-    if !on_screen_rows(row, row + 1) {
-        dlog(580, "row", row, grid);
-        return;
-    }
-    if clearcol > Integer::from(default.cols()) {
-        dlog(585, "last column", clearcol, grid);
-        if startcol >= Integer::from(default.cols()) {
-            return;
-        }
-        clearcol = default.cols().into();
-        endcol = endcol.min(clearcol);
-    }
-
-    let covered = curgrid_covered_above(
-        number_as_int(row),
-        number_as_int(row),
-        number_as_int(startcol),
-        number_as_int(clearcol),
-    );
-    // Upstream's TODO: `compose_line` should learn to respect clearing, and
-    // be optimized for uncovered lines.
-    if flags & LINE_FLAG_INVALID != 0 || covered || cur.blending() || startcol < 0 {
-        let composed = DBGHL_COMPOSED.get();
-        compose_debug((row, row + 1), (startcol, clearcol), composed, true);
-        compose_line(row, startcol, clearcol, flags);
-    } else {
-        let (normal, clear) = (DBGHL_NORMAL.get(), DBGHL_CLEAR.get());
-        compose_debug(
-            (row, row + 1),
-            (startcol, endcol),
-            normal,
-            endcol >= clearcol,
-        );
-        compose_debug((row, row + 1), (endcol, clearcol), clear, true);
-        let n = as_index(number_as_int(endcol - startcol).max(0));
-        debug_assert!(attrs[..n].iter().all(|&attr| attr >= 0), "attrs[i] >= 0");
-        let (cc, ca) = (clearcol, clearattr);
-        ui_composed_call_raw_line(1, row, startcol, endcol, cc, ca, flags, chunk, attrs);
-    }
+    let line = ScreenLine {
+        row: number_as_int(row),
+        start: number_as_int(startcol),
+        end: number_as_int(endcol),
+        clear: number_as_int(clearcol),
+        clear_attr: number_as_int(clearattr),
+        flags: flags_from_wire(flags),
+        cells: Cells {
+            glyphs: chunk,
+            attrs,
+        },
+    };
+    let grid = number_as_int(grid);
+    with_compositor(|compositor, editor| compositor.line(editor, grid, line));
 }
 
 /// Marks the screen invalid — it is about to be cleared, and floats must not
 /// be redrawn until it has been. Answers the previous state.
 pub fn ui_comp_set_screen_valid(valid: bool) -> bool {
-    let old_val = VALID_SCREEN.get();
-    VALID_SCREEN.set(valid);
-    if !valid {
-        MSG_SEP_ROW.set(-1);
-    }
-    old_val
+    with_compositor(|compositor, _| compositor.set_screen_valid(valid))
 }
 
 /// Moves the message grid to `row`, recomposing what it uncovered.
@@ -684,60 +383,12 @@ pub fn ui_comp_msg_set_pos(
     _zindex: Integer,
     _compindex: Integer,
 ) {
-    let msg = msg_layer();
-    msg.set_pending_comp_index_update(true);
-    msg.set_comp_row(number_as_int(row));
-    if scrolled && row > 0 {
-        MSG_SEP_ROW.set(number_as_int(row) - 1);
-        if !sep_char.data().is_null() {
-            MSG_SEP_CHAR.set(schar_from_buf(sep_char.as_bytes()));
-        }
-    } else {
-        MSG_SEP_ROW.set(-1);
-    }
-
-    let was_at = MSG_CURRENT_ROW.get();
-    if row > Integer::from(was_at) && ui_comp_should_draw() {
-        let first_row = Integer::from((was_at - 1).max(0));
-        compose_area(first_row, row, 0, default_layer().cols().into());
-    } else if row < Integer::from(was_at)
-        && ui_comp_should_draw()
-        && (was_at < ROWS.get() || (scrolled && !MSG_WAS_SCROLLED.get()))
-    {
-        let delta = was_at - number_as_int(row);
-        if msg.blending() {
-            let first_row = (number_as_int(row) - c_int::from(scrolled)).max(0);
-            compose_area(first_row, ROWS.get() - delta, 0, COLUMNS.get());
-        } else {
-            // Scroll the separator together with the message text.
-            let first_row = (number_as_int(row) - c_int::from(MSG_WAS_SCROLLED.get())).max(0);
-            let (bot, right) = (Integer::from(ROWS.get()), Integer::from(COLUMNS.get()));
-            ui_composed_call_grid_scroll(1, first_row.into(), bot, 0, right, delta.into(), 0);
-            if scrolled && !MSG_WAS_SCROLLED.get() && row > 0 {
-                compose_area(row - 1, row, 0, COLUMNS.get().into());
-            }
-        }
-    }
-
-    MSG_CURRENT_ROW.set(number_as_int(row));
-    MSG_WAS_SCROLLED.set(scrolled);
-}
-
-/// Whether a layer above `CURGRID` intersects the screen rectangle `top`..=`bot`
-/// by `left`..=`right` (73cfc3ca03). A layer elsewhere does not force the
-/// covered grid to be recomposed, so ui2's message floats leave scrolling
-/// to `grid_scroll`. The message grid's `'msgsep'` row counts as part of it.
-fn curgrid_covered_above(top: c_int, bot: c_int, left: c_int, right: c_int) -> bool {
-    (cur_layer().comp_index() + 1..layer_count())
-        .map(layer_at)
-        .any(|layer| {
-            let sep_row = layer.same(msg_layer()) && MSG_WAS_SCROLLED.get();
-            let layer_top = layer.comp_row() - c_int::from(sep_row);
-            let layer_bot = layer.comp_row() + layer.comp_height() - 1;
-            let layer_left = layer.comp_col();
-            let layer_right = layer.comp_col() + layer.comp_width() - 1;
-            right >= layer_left && left <= layer_right && bot >= layer_top && top <= layer_bot
-        })
+    let separator = (!sep_char.data().is_null()).then(|| schar_from_buf(sep_char.as_bytes()));
+    let row = number_as_int(row);
+    let grid = msg_grid_ref();
+    with_compositor(|compositor, editor| {
+        compositor.message_at(editor, grid, row, scrolled, separator);
+    });
 }
 
 pub fn ui_comp_grid_scroll(
@@ -749,50 +400,19 @@ pub fn ui_comp_grid_scroll(
     rows: Integer,
     cols: Integer,
 ) {
-    if !ui_comp_should_draw() || !ui_comp_set_grid(Handle::new(number_as_int(grid))) {
-        return;
-    }
-    let cur = cur_layer();
-    let top = top + Integer::from(cur.comp_row());
-    let bot = bot + Integer::from(cur.comp_row());
-    let left = left + Integer::from(cur.comp_col());
-    let right = right + Integer::from(cur.comp_col());
-    let covered = curgrid_covered_above(
-        number_as_int(top),
-        number_as_int(bot),
-        number_as_int(left),
-        number_as_int(right),
-    );
-
-    // A UI has nothing to scroll in from beyond the edge of the screen.
-    let on_screen = on_screen_rows(top, bot) && on_screen_cols(left, right);
-    if covered || cur.blending() || !on_screen {
-        // Upstream's TODO: check whether the rectangles overlap at all, and
-        // work out the subareas that could still scroll.
-        let recompose = DBGHL_RECOMPOSE.get();
-        compose_debug((top, bot), (left, right), recompose, true);
-        for r in number_as_int(top + (-rows).max(0))..number_as_int(bot - rows.max(0)) {
-            // Upstream's TODO: a workaround for `win_update` scrolling twice
-            // in a row, the second over space the first invalidated.
-            if cur.attr(r - cur.comp_row(), number_as_int(left) - cur.comp_col()) >= 0 {
-                compose_line(r.into(), left, right, 0);
-            }
-        }
-    } else {
-        ui_composed_call_grid_scroll(1, top, bot, left, right, rows, cols);
-        if RDB_FLAGS.get() & OPT_RDB_FLAG_COMPOSITOR != 0 {
-            debug_delay(2);
-        }
-    }
+    let grid = number_as_int(grid);
+    let rows_at = number_as_int(top)..number_as_int(bot);
+    let cols_at = number_as_int(left)..number_as_int(right);
+    let (by_rows, by_cols) = (number_as_int(rows), number_as_int(cols));
+    with_compositor(|compositor, editor| {
+        compositor.scroll(editor, grid, rows_at, cols_at, by_rows, by_cols);
+    });
 }
 
 /// Resizes the composed screen, and with it the scratch line.
 pub fn ui_comp_grid_resize(grid: Integer, width: Integer, height: Integer) {
     if grid == 1 {
-        ui_composed_call_grid_resize(1, width, height);
-        CHK_WIDTH.set(number_as_int(width));
-        CHK_HEIGHT.set(number_as_int(height));
-        let new_bufsize = as_index(number_as_int(width));
-        FLAT.with_mut(|flat| flat.resize(new_bufsize));
+        let (width, height) = (number_as_int(width), number_as_int(height));
+        with_compositor(|compositor, editor| compositor.resize(editor, width, height));
     }
 }

@@ -19,6 +19,7 @@ dependencies = [
  "nvim-cells",
  "nvim-cindent",
  "nvim-cjson",
+ "nvim-compositor",
  "nvim-denseset",
  "nvim-diffblocks",
  "nvim-digraph",
@@ -110,6 +111,15 @@ name = "nvim-cjson"
 version = "0.0.0"
 dependencies = [
  "nvim-luajit",
+]
+
+[[package]]
+name = "nvim-compositor"
+version = "0.0.0"
+dependencies = [
+ "nvim-cells",
+ "nvim-logmsg",
+ "nvim-screengrid",
 ]
 
 [[package]]

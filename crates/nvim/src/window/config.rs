@@ -203,7 +203,7 @@ fn ext_win_position(window: Win, validate: bool) {
     let raise = resort && wp.grid_alloc().zindex() < wp.config_zindex();
     wp.grid_alloc().set_zindex(wp.config_zindex());
     if resort {
-        ui_comp_layers_adjust(wp.grid_alloc().comp_index(), raise);
+        ui_comp_layers_adjust(wp.grid_alloc(), raise);
     }
 
     let valid = wp.w_redr_type() == 0 || ui_has(UI_MULTIGRID);

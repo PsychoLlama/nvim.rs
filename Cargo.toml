@@ -8,6 +8,7 @@ members = [
   "crates/cells",
   "crates/cindent",
   "crates/cjson",
+  "crates/compositor",
   "crates/denseset",
   "crates/diffblocks",
   "crates/digraph",
