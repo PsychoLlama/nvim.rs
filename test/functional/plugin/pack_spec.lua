@@ -1657,8 +1657,9 @@ describe('vim.pack', function()
           api.nvim_win_set_cursor(0, pos)
           exec_lua(function()
             vim.lsp.buf.hover()
-            -- Default hover is async shown in floating window
-            vim.wait(1000, function()
+            -- Default hover is async shown in floating window. It runs `git`
+            -- first, which a loaded machine can keep past a second.
+            vim.wait(10000, function()
               return #vim.api.nvim_tabpage_list_wins(0) > 1
             end)
           end)
