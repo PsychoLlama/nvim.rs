@@ -78,7 +78,7 @@ fn tv_op_list(lhs: &mut TypVal, rhs: &TypVal, op: u8) -> Result<(), Failed> {
         Some(l1) => list_extend(l1, Some(l2), None),
         // Appending to an unallocated list makes a copy: the left-hand
         // side must not become the same List as the right-hand one.
-        None => lhs.write_list(list_copy(None, l2, false, None)),
+        None => lhs.write_list(list_copy(l2, false, None)),
     }
     Ok(())
 }

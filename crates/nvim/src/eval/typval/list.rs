@@ -387,7 +387,6 @@ pub fn list_free_contents(list: &ListRef) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::collect::var_item_copy;
     use crate::global_cell::editor_state_lock;
 
     /// The safe layer these cases are written against, so that a case reads
@@ -778,7 +777,7 @@ mod tests {
 
         let mut to = TypVal::Unknown;
         let walk = CopyWalk::new();
-        let copied = var_item_copy(None, &from, &mut to, true, Some(&walk));
+        let copied = var_item_copy(&from, &mut to, true, Some(&walk));
         assert_eq!(copied, Ok(()));
         // The walk held a reference to its copy until it ended.
         drop(walk);
@@ -838,7 +837,7 @@ mod tests {
 
         for (walk, shares) in [(Some(CopyWalk::new()), true), (None, false)] {
             let mut to = TypVal::Unknown;
-            let copied = var_item_copy(None, &from, &mut to, true, walk.as_ref());
+            let copied = var_item_copy(&from, &mut to, true, walk.as_ref());
             assert_eq!(copied, Ok(()));
             let copy = to.list_ref().expect("a list");
             assert_ne!(item(&copy, 0), shared.as_ptr());

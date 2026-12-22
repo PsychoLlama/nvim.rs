@@ -30,7 +30,6 @@ use super::*;
 pub use apivalue::DictKey;
 
 use crate::deref::deref_to_field;
-use crate::eval::vars::var_wrong_func_name_named;
 use crate::memory::ThinCString;
 use crate::os::libc::uint8_t;
 use crate::types::Failed;
@@ -285,9 +284,7 @@ pub fn dict_get_callback(
 /// above it rule the call out before the key is touched at all.
 #[inline]
 pub(crate) fn dict_wrong_func_name(d: &Dict, item: &DictItem) -> bool {
-    item.di_tv.is_func()
-        && (is_globvar_dict(d) || is_funccal_local_dict(d))
-        && var_wrong_func_name_named(item.key(), true)
+    item.di_tv.is_func() && host().function_scope(d) && host().wrong_func_name(item.key())
 }
 
 impl NumBuf {

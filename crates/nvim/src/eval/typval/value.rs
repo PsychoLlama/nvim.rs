@@ -11,11 +11,14 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::*;
+use crate::global_cell::GlobalCell;
 use crate::guard::Depth;
 use crate::mbyte::strnicmp_in;
-use crate::message_fmt::msg_bytes;
+use crate::message_fmt::{msg_bytes, msg_cstr};
+use crate::types::Failed;
 use crate::value_emsg;
 use ::core::ffi::CStr;
+use ::core::ffi::c_int;
 use i18n::tr_plural;
 
 /// Release whatever `tv` holds, leaving the **empty value of its own kind**.
@@ -205,15 +208,13 @@ impl Descent {
 /// The recursion counter of [`tv_item_lock`], one level deeper; `Ok(None)`
 /// when the descent stops here, `Err` once `E743` has been reported past the
 /// limit.
-fn item_lock_depth(
-    deep: ::core::ffi::c_int,
-) -> Result<Option<crate::guard::Bump>, crate::types::Failed> {
+fn item_lock_depth(deep: ::core::ffi::c_int) -> Result<Option<crate::guard::Bump>, Failed> {
     // TODO(ZyX-I): Make this not recursive
     static RECURSE: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
 
     if RECURSE.get() >= DICT_MAXNEST {
         host().emsg(gettext(E_VARIABLE_NESTED_TOO_DEEP_FOR_UNLOCK));
-        return Err(crate::types::Failed);
+        return Err(Failed);
     }
     if deep == 0 {
         return Ok(None);
@@ -491,6 +492,102 @@ pub fn tv_equal(tv1: &TypVal, tv2: &TypVal, ic: bool) -> bool {
         VAR_UNKNOWN => false,
         _ => ::std::process::abort(),
     }
+}
+
+/// Are two Funcrefs — or two partials, or one of each — the same callable?
+///
+/// Equal names, equal bound dictionaries and equal bound arguments. A name
+/// that is present but empty counts as absent, which is how a partial with
+/// no function compares against a null Funcref.
+pub(crate) fn func_equal(tv1: &TypVal, tv2: &TypVal, ic: bool) -> bool {
+    if tv1.callable_name() != tv2.callable_name() {
+        return false;
+    }
+    // A plain Funcref carries neither a bound dictionary nor arguments.
+    let ((d1, args1), (d2, args2)) = (tv1.partial_binding(), tv2.partial_binding());
+    let same_dict = match (d1, d2) {
+        (None, None) => true,
+        (Some(d1), Some(d2)) => dict_equal(Some(&d1), Some(&d2), ic),
+        _ => false,
+    };
+    same_dict
+        && args1.len() == args2.len()
+        && args1.iter().zip(args2).all(|(a1, a2)| tv_equal(a1, a2, ic))
+}
+
+/// What a deep copy says when the value nests deeper than [`DICT_MAXNEST`].
+const E_VARIABLE_NESTED_TOO_DEEP_FOR_MAKING_COPY: &CStr =
+    c"E698: Variable nested too deep for making a copy";
+
+/// Copy a value, optionally deeply.
+///
+/// `walk` is what makes a *deep* copy of a self-referential structure
+/// terminate: a container already copied under it answers with the copy it
+/// made rather than making another. `to` is overwritten without
+/// being released.
+pub(crate) fn var_item_copy(
+    from: &TypVal,
+    to: &mut TypVal,
+    deep: bool,
+    walk: Option<&CopyWalk>,
+) -> Result<(), Failed> {
+    static RECURSE: GlobalCell<c_int> = GlobalCell::new(0);
+
+    if RECURSE.get() >= DICT_MAXNEST {
+        host().emsg(gettext(E_VARIABLE_NESTED_TOO_DEEP_FOR_MAKING_COPY));
+        return Err(Failed);
+    }
+    // The un-bump is the guard's, so that an early exit cannot skip it.
+    let _depth = Depth::of(&RECURSE);
+
+    let src = from;
+    let mut ret = Ok(());
+    match src.v_type() {
+        VAR_LIST => {
+            let orig = src.list_shared();
+            let copied = orig.and_then(|orig| {
+                // The copy it was given under this id, which gains this
+                // reference, or a fresh one.
+                walk.and_then(|walk| orig.copy_under(walk))
+                    .or_else(|| list_copy(orig, deep, walk))
+            });
+            let failed = orig.is_some() && copied.is_none();
+            to.write_list(copied);
+            if failed {
+                ret = Err(Failed);
+            }
+        }
+        VAR_DICT => {
+            let orig = src.dict_shared();
+            let copied = orig.and_then(|orig| {
+                // The copy it was given under this id, which gains this
+                // reference, or a fresh one.
+                walk.and_then(|walk| orig.copy_under(walk))
+                    .or_else(|| dict_copy(orig, deep, walk))
+            });
+            let failed = orig.is_some() && copied.is_none();
+            to.write_dict(copied);
+            if failed {
+                ret = Err(Failed);
+            }
+        }
+        VAR_BLOB => blob_copy(src.blob_ref().as_deref(), to),
+        VAR_UNKNOWN => {
+            value_emsg!(
+                "E685: Internal error: {}",
+                msg_cstr(c"var_item_copy(UNKNOWN)")
+            );
+            ret = Err(Failed);
+        }
+        // String, Number, Float, Funcref, partial, Boolean and Special copy
+        // by value or by reference count.
+        VAR_STRING | VAR_NUMBER | VAR_FLOAT | VAR_FUNC | VAR_PARTIAL | VAR_BOOL | VAR_SPECIAL => {
+            tv_copy(from, to);
+        }
+        _ => {}
+    }
+
+    ret
 }
 
 #[cfg(test)]

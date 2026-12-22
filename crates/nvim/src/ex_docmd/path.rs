@@ -87,7 +87,7 @@ pub(crate) fn call_findfunc(pat: &[u8], cmdcomplete: BoolVarValue) -> Option<Lis
             // No conversion, a walk of its own.
             retlist = rettv
                 .list_shared()
-                .and_then(|list| list_copy(None, list, false, Some(&CopyWalk::new())));
+                .and_then(|list| list_copy(list, false, Some(&CopyWalk::new())));
         } else {
             emsg(gettext(E_INVALID_RETURN_TYPE_FROM_FINDFUNC));
         }

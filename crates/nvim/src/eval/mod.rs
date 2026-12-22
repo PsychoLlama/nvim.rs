@@ -131,8 +131,6 @@ pub(crate) const E_CANNOT_SLICE_DICTIONARY: &CStr = c"E719: Cannot slice a Dicti
 pub(crate) const E_CANNOT_INDEX_SPECIAL_VARIABLE: &CStr = c"E909: Cannot index a special variable";
 pub(crate) const E_NOWHITESPACE: &CStr = c"E274: No white space allowed before parenthesis";
 pub(crate) const E_CANNOT_INDEX_A_FUNCREF: &CStr = c"E695: Cannot index a Funcref";
-pub(crate) const E_VARIABLE_NESTED_TOO_DEEP_FOR_MAKING_COPY: &CStr =
-    c"E698: Variable nested too deep for making a copy";
 pub(crate) const E_STRING_LIST_OR_BLOB_REQUIRED: &CStr = c"E1098: String, List or Blob required";
 pub(crate) const E_EMPTY_FUNCTION_NAME: &CStr = c"E1192: Empty function name";
 pub(crate) const E_CANNOT_USE_PARTIAL_HERE: &CStr = c"E1265: Cannot use a partial here";

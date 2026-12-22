@@ -8,8 +8,8 @@
 #![forbid(unsafe_code)]
 
 use super::handle::{Loan, Share};
+use super::host;
 use crate::deref::deref_to_field;
-use crate::eval::vars::flush_message_rows;
 use ::core::cell::Cell;
 
 /// A writable borrow of a value object, taken through a shared handle: what
@@ -120,7 +120,7 @@ impl Drop for ReadScope {
     fn drop(&mut self) {
         // The shares first: one may be `v:`'s, which the rows wait on.
         self.0.get_mut().clear();
-        flush_message_rows();
+        host().reads_released();
     }
 }
 

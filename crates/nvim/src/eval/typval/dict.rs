@@ -21,16 +21,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::eval::collect::var_item_copy;
-use crate::eval::vars::{valid_varname_named, var_check_fixed_named, var_check_ro_named};
-
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_cstr;
 use ::core::ffi::CStr;
 
 use super::*;
-use crate::eval::vars::var_wrong_func_name_named;
-use crate::mbyte::CONV_NONE;
 use crate::message_fmt::msg_bytes;
 use crate::types::Failed;
 use crate::value_emsg;
@@ -41,9 +36,9 @@ use crate::value_emsg;
 pub(crate) fn dict_add_item(dict: &DictRef, item: Box<DictItem>) -> Result<(), Box<DictItem>> {
     let scope = item.di_tv.is_func() && {
         let d = dict.read();
-        is_globvar_dict(&d) || is_funccal_local_dict(&d)
+        host().function_scope(&d)
     };
-    if scope && var_wrong_func_name_named(item.key(), true) {
+    if scope && host().wrong_func_name(item.key()) {
         return Err(item);
     }
     dict.edit().insert(item)
@@ -59,7 +54,7 @@ impl Dict {
     /// which may run under the exclusive borrow `self` is.
     pub fn add_item(&mut self, item: Box<DictItem>) -> Result<(), Box<DictItem>> {
         assert!(
-            !(item.di_tv.is_func() && (is_globvar_dict(self) || is_funccal_local_dict(self))),
+            !(item.di_tv.is_func() && host().function_scope(self)),
             "a Funcref is added to a scope dictionary through dict_add_item"
         );
         self.insert(item)
@@ -219,7 +214,7 @@ impl Dict {
     pub fn extend_from_self(&self, action: u8) {
         let scoped = self.dv_scope != VAR_NO_SCOPE;
         for di in self.items() {
-            if scoped && valid_varname_named(di.key()).is_err() {
+            if scoped && host().check_varname(di.key()).is_err() {
                 break;
             }
             if action == b'e' {
@@ -257,7 +252,7 @@ pub fn dict_extend(d1: &DictRef, d2: &DictRef, action: u8) {
         };
         let slot1 = d1.read().slot_of(item2.key());
         // Check the key to be valid when adding to any scope.
-        if d1.read().dv_scope != VAR_NO_SCOPE && valid_varname_named(item2.key()).is_err() {
+        if d1.read().dv_scope != VAR_NO_SCOPE && host().check_varname(item2.key()).is_err() {
             break;
         }
         let Some(slot1) = slot1 else {
@@ -308,7 +303,7 @@ pub fn dict_extend(d1: &DictRef, d2: &DictRef, action: u8) {
             continue;
         };
         if value_check_lock_named(item1.di_lock, arg_errmsg)
-            || var_check_ro_named(::core::ffi::c_int::from(item1.di_flags), arg_errmsg)
+            || host().check_read_only(::core::ffi::c_int::from(item1.di_flags), arg_errmsg)
         {
             break;
         }
@@ -385,7 +380,7 @@ pub fn dict_equal(d1: Option<&Dict>, d2: Option<&Dict>, ic: bool) -> bool {
     true
 }
 
-/// Copy `orig`, deeply when `deep`, converting keys through `conv`.
+/// Copy `orig`, deeply when `deep`.
 ///
 /// A `walk` records the copy on the original so a self-referencing
 /// dictionary resolves to the same copy ([`CopyWalk`]).
@@ -393,17 +388,11 @@ pub fn dict_equal(d1: Option<&Dict>, d2: Option<&Dict>, ic: bool) -> bool {
 /// A deep copy re-enters through `var_item_copy`, and a dictionary that
 /// holds itself is read again from in there, so the walk is a slot cursor
 /// over the handle.
-pub fn dict_copy(
-    conv: Option<&VimConv>,
-    orig: &DictRef,
-    deep: bool,
-    walk: Option<&CopyWalk>,
-) -> Option<DictRef> {
+pub fn dict_copy(orig: &DictRef, deep: bool, walk: Option<&CopyWalk>) -> Option<DictRef> {
     let copy = tv_dict_alloc();
     if let Some(walk) = walk {
         orig.remember_copy(walk, &copy);
     }
-    let conv = conv.filter(|conv| conv.vc_type != CONV_NONE);
     let mut cursor = DictCursor::new(&orig.read());
     while let Some(slot) = { cursor.next(&orig.read()) } {
         if interrupted() {
@@ -416,17 +405,9 @@ pub fn dict_copy(
         let Some(item) = read.item_at(slot) else {
             continue;
         };
-        let key = item.key();
-        let mut new_item = match conv {
-            None => DictItem::boxed(key),
-            // A conversion that failed keeps the original key.
-            Some(conv) => match conv.convert(key) {
-                Some(converted) => DictItem::boxed(&converted),
-                None => DictItem::boxed(key),
-            },
-        };
+        let mut new_item = DictItem::boxed(item.key());
         if deep {
-            if var_item_copy(conv, &item.di_tv, &mut new_item.di_tv, deep, walk).is_err() {
+            if var_item_copy(&item.di_tv, &mut new_item.di_tv, deep, walk).is_err() {
                 drop(new_item);
                 break;
             }
@@ -499,7 +480,7 @@ pub fn tv_dict_remove(args: &[TypVal], result: &mut TypVal, arg_errmsg: &'static
         .map_or(0, |item| ::core::ffi::c_int::from(item.di_flags));
     if flags & ::core::ffi::c_int::from(DI_FLAGS_FIX | DI_FLAGS_RO | DI_FLAGS_RO_SBX) != 0 && {
         let name = gettext(arg_errmsg).to_bytes();
-        var_check_fixed_named(flags, name) || var_check_ro_named(flags, name)
+        host().check_fixed(flags, name) || host().check_read_only(flags, name)
     } {
         return;
     }
@@ -766,8 +747,8 @@ mod tests {
             .expect("a key used once");
 
         // No conversion, and a walk of its own.
-        let copy = dict_copy(None, &d, true, Some(&CopyWalk::new()))
-            .expect("the copy was not interrupted");
+        let copy =
+            dict_copy(&d, true, Some(&CopyWalk::new())).expect("the copy was not interrupted");
         assert_eq!(copy.read().len(), 2);
         assert_eq!(number_at(&copy.read(), b"n"), Some(0));
         let held = copy.read();
@@ -906,7 +887,7 @@ mod tests {
         let mut to = TypVal::Unknown;
         // No conversion, a walk of its own.
         let walk = CopyWalk::new();
-        let copied = var_item_copy(None, &from, &mut to, true, Some(&walk));
+        let copied = var_item_copy(&from, &mut to, true, Some(&walk));
         assert_eq!(copied, Ok(()));
         let cl = to.list_handle().expect("the copy is a list");
         let cd = list_items(Some(&cl.read()))[0]

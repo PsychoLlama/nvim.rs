@@ -3,17 +3,23 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::CStr;
+use core::ffi::{CStr, c_int};
 
 use crate::eval::typval::Function;
 use crate::eval::typval::ValueHost;
-use crate::eval::userfunc::{func_ptr_unref, func_ref_name, func_unref_name};
+use crate::eval::userfunc::{
+    func_ptr_unref, func_ref_name, func_unref_name, is_funccal_local_dict,
+};
+use crate::eval::vars::{
+    flush_message_rows, is_globvar_dict, valid_varname_named, var_check_fixed_named,
+    var_check_ro_named, var_wrong_func_name_named,
+};
 use crate::input::state::GOT_INT;
 use crate::lua::executor::release_luaref;
 use crate::message::emsg;
 use crate::message_fmt::report_emsg;
 use crate::os::input::{fast_breakcheck, line_breakcheck};
-use crate::types::{LuaRef, UserFunc};
+use crate::types::{Dict, Failed, LuaRef, UserFunc};
 use std::rc::Rc;
 
 /// The editor, as the value model sees it.
@@ -43,6 +49,30 @@ impl ValueHost for EditorValues {
         } else {
             line_breakcheck();
         }
+    }
+
+    fn function_scope(&self, dict: &Dict) -> bool {
+        is_globvar_dict(dict) || is_funccal_local_dict(dict)
+    }
+
+    fn wrong_func_name(&self, key: &[u8]) -> bool {
+        var_wrong_func_name_named(key, true)
+    }
+
+    fn check_varname(&self, key: &[u8]) -> Result<(), Failed> {
+        valid_varname_named(key)
+    }
+
+    fn check_read_only(&self, flags: c_int, name: &[u8]) -> bool {
+        var_check_ro_named(flags, name)
+    }
+
+    fn check_fixed(&self, flags: c_int, name: &[u8]) -> bool {
+        var_check_fixed_named(flags, name)
+    }
+
+    fn reads_released(&self) {
+        flush_message_rows();
     }
 
     fn emsg(&self, text: &CStr) -> bool {

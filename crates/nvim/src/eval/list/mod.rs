@@ -274,7 +274,7 @@ impl<'a> ListArg<'a> {
     #[inline(always)]
     pub(crate) fn copy(self) -> Option<ListRef> {
         // No conversion, and a walk of its own.
-        list_copy(None, self.0?, false, Some(&CopyWalk::new()))
+        list_copy(self.0?, false, Some(&CopyWalk::new()))
     }
 }
 
@@ -505,7 +505,7 @@ impl<'a> DictArg<'a> {
     #[inline(always)]
     pub(crate) fn copy(self) -> Option<DictRef> {
         // No conversion, and a walk of its own.
-        dict_copy(None, self.0?, false, Some(&CopyWalk::new()))
+        dict_copy(self.0?, false, Some(&CopyWalk::new()))
     }
 
     /// Allocate a fresh dict into `result`, for `mapnew()`.

@@ -6,6 +6,7 @@ use super::wrappers::{arg_copy, arg_number_chk};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::CopyWalk;
 use crate::eval::typval::FuncPtr;
+use crate::eval::typval::var_item_copy;
 use crate::eval::typval::{
     BlobRef, ListRef, LockName, NumBuf, dict_get_number_def, dict_len, index_of, list_copy,
     list_flatten, list_index, list_len, list_uidx, tv_check_for_list_or_blob_arg,
@@ -18,7 +19,7 @@ use crate::eval::vars::{
     clear_vimvar, prepare_vimvar, restore_vimvar, set_vim_var_nr, set_vim_var_type, with_vim_var,
     with_vim_var_mut,
 };
-use crate::eval::{eval_expr_typval, partial_name, var_item_copy};
+use crate::eval::{eval_expr_typval, partial_name};
 use crate::memory::ThinCString;
 use crate::message::E_LISTBLOBREQ;
 use crate::message::state::{CALLED_EMSG, DID_EMSG};
@@ -39,7 +40,7 @@ use i18n::gettext;
 /// `copy({expr})` — one level deep.
 pub fn f_copy(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     // SAFETY: `&args[0]` and `result` are live typvals.
-    let _ = var_item_copy(None, &args[0], result, false, None);
+    let _ = var_item_copy(&args[0], result, false, None);
 }
 
 /// `deepcopy({expr} [, {noref}])`.
@@ -54,7 +55,7 @@ pub fn f_deepcopy(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     }
     let noref = args.len() > 1 && tv_get_bool_chk(&args[1]).unwrap_or(-1) != 0;
     let walk = (!noref).then(CopyWalk::new);
-    let _ = var_item_copy(None, &args[0], result, true, walk.as_ref());
+    let _ = var_item_copy(&args[0], result, true, walk.as_ref());
 }
 
 /// `empty({expr})` — what "empty" means for each type.
@@ -129,7 +130,7 @@ fn flatten_common(args: &[TypVal], result: &mut TypVal, make_copy: bool) {
     let lock = list.read().lock();
     if make_copy {
         // No conversion, a walk of its own.
-        let copy = list_copy(None, list, false, Some(&CopyWalk::new()));
+        let copy = list_copy(list, false, Some(&CopyWalk::new()));
         // The reference taken above goes back: the answer is the copy.
         drop(result.take_list());
         let found = copy.is_some();

@@ -34,6 +34,24 @@ pub trait ValueHost: Debug {
     /// Look for an interrupt now and then during a long walk: every call
     /// when `fast` is false, less often when it is true.
     fn breakcheck(&self, fast: bool);
+    /// Whether `dict` is `g:` or the running function's `l:`, where a
+    /// Funcref must not shadow a function.
+    fn function_scope(&self, dict: &crate::types::Dict) -> bool;
+    /// Whether `key` may not name a Funcref variable (it would shadow a
+    /// function), reporting why when it may not.
+    fn wrong_func_name(&self, key: &[u8]) -> bool;
+    /// Whether `key` is a valid variable name, reporting why when it is not.
+    fn check_varname(&self, key: &[u8]) -> Result<(), crate::types::Failed>;
+    /// Whether a variable with item flags `flags` is read-only here,
+    /// reporting it under `name` when it is.
+    fn check_read_only(&self, flags: core::ffi::c_int, name: &[u8]) -> bool;
+    /// Whether a variable with item flags `flags` is fixed (cannot be
+    /// deleted), reporting it under `name` when it is.
+    fn check_fixed(&self, flags: core::ffi::c_int, name: &[u8]) -> bool;
+    /// A scope of shared borrows ended: a write the editor held back while
+    /// a borrow held its target (`v:errmsg` and the other message rows) may
+    /// go in now.
+    fn reads_released(&self);
     /// Report an error message, already translated.
     fn emsg(&self, text: &CStr) -> bool;
     /// Report an error message formatted on demand: `message` is not called

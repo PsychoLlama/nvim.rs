@@ -73,27 +73,6 @@ pub(crate) fn comparison_at(at: impl Fn(usize) -> u8) -> (ExprType, c_int) {
     }
 }
 
-/// Are two Funcrefs — or two partials, or one of each — the same callable?
-///
-/// Equal names, equal bound dictionaries and equal bound arguments. A name
-/// that is present but empty counts as absent, which is how a partial with
-/// no function compares against a null Funcref.
-pub(crate) fn func_equal(tv1: &TypVal, tv2: &TypVal, ic: bool) -> bool {
-    if tv1.callable_name() != tv2.callable_name() {
-        return false;
-    }
-    // A plain Funcref carries neither a bound dictionary nor arguments.
-    let ((d1, args1), (d2, args2)) = (tv1.partial_binding(), tv2.partial_binding());
-    let same_dict = match (d1, d2) {
-        (None, None) => true,
-        (Some(d1), Some(d2)) => dict_equal(Some(&d1), Some(&d2), ic),
-        _ => false,
-    };
-    same_dict
-        && args1.len() == args2.len()
-        && args1.iter().zip(args2).all(|(a1, a2)| tv_equal(a1, a2, ic))
-}
-
 /// The shared shape of the Blob, List and Dict arms.
 ///
 /// They differ only in which pointer identity `is` means, which equality

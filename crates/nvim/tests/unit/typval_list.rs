@@ -36,8 +36,6 @@ use neovim::eval::typval::{
     list_find_nr, list_find_str, list_first, list_free_contents, list_free_list, list_join,
     list_last, list_len, tv_clear, tv_list_alloc,
 };
-use neovim::mbyte::CONV_NONE_INIT;
-use neovim::mbyte::VimConv;
 use neovim::memory::{XString, xstrdup};
 use neovim::types::{List, TypVal, VAR_LIST, VarLock};
 
@@ -53,19 +51,14 @@ use crate::support::{check_emsg, cstr};
 ///
 /// # Safety
 /// As [`list_copy`].
-unsafe fn copied(
-    conv: Option<&VimConv>,
-    orig: *mut List,
-    deep: bool,
-    copy_id: CopyId,
-) -> *mut List {
+unsafe fn copied(orig: *mut List, deep: bool, copy_id: CopyId) -> *mut List {
     let Some(held) = (unsafe { ListRef::retained(tv::lbox(orig)) }) else {
         // A NULL list copies to a NULL list.
         return ptr::null_mut();
     };
     // A non-zero id asks for the memo: a walk of its own.
     let walk = (copy_id != 0).then(CopyWalk::new);
-    list_copy(conv, &held, deep, walk.as_ref()).map_or(ptr::null_mut(), |l| tv::lval(l.into_raw()))
+    list_copy(&held, deep, walk.as_ref()).map_or(ptr::null_mut(), |l| tv::lval(l.into_raw()))
 }
 
 /// The spec's bare Lua numbers, which `lua2typvalt` made floats.
@@ -988,7 +981,7 @@ fn copying_a_null_list_answers_null() {
         for deep in [true, false] {
             for copy_id in [0, 1] {
                 assert!(
-                    copied(None, ptr::null_mut(), deep, copy_id).is_null(),
+                    copied(ptr::null_mut(), deep, copy_id).is_null(),
                     "deep {deep} copyID {copy_id}"
                 );
             }
@@ -1031,7 +1024,7 @@ fn copying_a_list_shares_or_rebuilds_its_containers() {
 
         assert_eq!(tv::drefs(inner_dict), 1);
         assert_eq!(tv::lrefs(inner_list), 1);
-        let shallow = copied(None, l, false, 0);
+        let shallow = copied(l, false, 0);
         assert_eq!(tv::drefs(inner_dict), 2);
         assert_eq!(tv::lrefs(inner_list), 2);
         let copies = tv::list_items(shallow);
@@ -1046,7 +1039,7 @@ fn copying_a_list_shares_or_rebuilds_its_containers() {
 
         assert_eq!(tv::drefs(inner_dict), 1);
         assert_eq!(tv::lrefs(inner_list), 1);
-        let deep = copied(None, l, true, 0);
+        let deep = copied(l, true, 0);
         assert!(!deep.is_null());
         assert_eq!(tv::drefs(inner_dict), 1, "a deep copy shares nothing");
         assert_eq!(tv::lrefs(inner_list), 1);
@@ -1072,67 +1065,6 @@ fn copying_a_list_shares_or_rebuilds_its_containers() {
     }
 }
 
-/// `itp('copies list correctly and converts items')`, spec line 870: the
-/// same walk through a `VimConv`, which rewrites every string it copies.
-///
-/// The allocation for a converted string is the *source* length plus one,
-/// not the answer's — which is why the sizes here look too big.
-#[test]
-fn a_converting_copy_rewrites_every_string() {
-    let log = AllocLog::start();
-    // SAFETY: the converter and every list are this case's own.
-    unsafe {
-        let mut vc: VimConv = CONV_NONE_INIT;
-        assert_eq!(vc.setup(Some(c"utf-8"), Some(c"latin1")), Ok(()));
-
-        let mut l_tv = copy_corpus().build();
-        let l = l_tv.list();
-        let lis = tv::list_items(l);
-        let inner_dict = (*lis[0]).li_tv.dict();
-        let inner_list = (*lis[1]).li_tv.list();
-        log.clear();
-
-        let deep = copied(Some(&vc), l, true, 0);
-        assert!(!deep.is_null());
-        assert_eq!(tv::drefs(inner_dict), 1);
-        assert_eq!(tv::lrefs(inner_list), 1);
-        let copies = tv::list_items(deep);
-        assert_ne!((*copies[0]).li_tv.dict(), inner_dict);
-        assert_ne!((*copies[1]).li_tv.list(), inner_list);
-        assert_eq!(
-            tv::read_list(deep),
-            Tv::List(vec![
-                Tv::Dict(vec![(vec![0xAB], Tv::Str(vec![0xBB]))]),
-                Tv::List(vec![Tv::Str(vec![0xBF])]),
-                f(1.0),
-                Tv::Str(vec![0xBF]),
-                Tv::NullStr,
-                Tv::NullList,
-                Tv::NullDict,
-            ])
-        );
-
-        let copied_dict = (*copies[0]).li_tv.dict();
-        let di = tv::first_di(copied_dict);
-        let copied_list = (*copies[1]).li_tv.list();
-        log.check_net(
-            false,
-            &[
-                alloc::string((*di).di_tv.string(), "»".len()),
-                alloc::string(
-                    list_first(copied_list.as_mut()).unwrap().li_tv.string(),
-                    "„".len(),
-                ),
-                alloc::string((*copies[3]).li_tv.string(), "“".len()),
-            ],
-        );
-
-        drop(ListRef::owning(tv::lbox(deep)));
-        tv_clear(&mut l_tv);
-        drop(vc);
-    }
-}
-
 /// `itp('returns different/same containers with(out) copyID')`, spec line
 /// 914: a copyID makes a deep copy keep the sharing the original had.
 #[test]
@@ -1154,7 +1086,7 @@ fn a_copy_id_preserves_sharing() {
             list_last(l.as_mut()).unwrap().li_tv.list()
         );
 
-        let without = copied(None, l, true, 0);
+        let without = copied(l, true, 0);
         assert_ne!(
             list_first(without.as_mut()).unwrap().li_tv.list(),
             list_last(without.as_mut()).unwrap().li_tv.list()
@@ -1164,7 +1096,7 @@ fn a_copy_id_preserves_sharing() {
             Tv::List(vec![Tv::List(vec![]), Tv::List(vec![])])
         );
 
-        let with = copied(None, l, true, 2);
+        let with = copied(l, true, 2);
         assert_eq!(
             list_first(with.as_mut()).unwrap().li_tv.list(),
             list_last(with.as_mut()).unwrap().li_tv.list()
@@ -1178,7 +1110,7 @@ fn a_copy_id_preserves_sharing() {
 
         // A copyID past 32 bits (#42231): a walk of its own, not the one
         // under 2 that a truncated id would share.
-        let wide = copied(None, l, true, 2 + 0x1_0000_0000);
+        let wide = copied(l, true, 2 + 0x1_0000_0000);
         assert_ne!(
             list_first(with.as_mut()).unwrap().li_tv.list(),
             list_first(wide.as_mut()).unwrap().li_tv.list()
@@ -1209,7 +1141,7 @@ fn a_self_referencing_list_copies_into_a_self_referencing_copy() {
         (*l).push_list(ListRef::retained(tv::lbox(l)));
         assert_eq!(tv::lrefs(l), 2);
 
-        let copy = copied(None, l, true, 2);
+        let copy = copied(l, true, 2);
         assert_eq!(tv::lrefs(copy), 2, "the copy holds itself");
         assert_eq!(tv::read_list(copy), Tv::List(vec![Tv::Cycle(0)]));
 

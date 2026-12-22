@@ -19,8 +19,6 @@ use neovim::eval::typval::{
     dict_get_string_buf_chk, tv_clear, tv_dict_alloc,
 };
 use neovim::guard::{SANDBOX, Suppress};
-use neovim::mbyte::CONV_NONE_INIT;
-use neovim::mbyte::VimConv;
 use neovim::memory::{ThinCString, xfree, xmalloc, xstrdup};
 use neovim::types::{Callback, CopyId, Dict, Failed, TypVal, VarLock};
 
@@ -34,13 +32,8 @@ use crate::support::tv::{self, Cb, Payload, Pt, Tv};
 /// upstream's `tv_dict_copy` left it holding.
 ///
 /// # Safety
-/// `conv` is null or a live converter, and `orig` null or a live dict.
-unsafe fn dict_copied(
-    conv: *const VimConv,
-    orig: *mut Dict,
-    deep: bool,
-    copy_id: CopyId,
-) -> *mut Dict {
+/// `orig` is null or a live dict.
+unsafe fn dict_copied(orig: *mut Dict, deep: bool, copy_id: CopyId) -> *mut Dict {
     // A view of the case's dict that takes no reference.
     let orig = ManuallyDrop::new(unsafe { DictRef::owning(tv::dbox(orig)) });
     let Some(orig) = orig.as_ref() else {
@@ -48,8 +41,7 @@ unsafe fn dict_copied(
     };
     // A non-zero id asks for the memo: a walk of its own.
     let walk = (copy_id != 0).then(CopyWalk::new);
-    dict_copy(unsafe { conv.as_ref() }, orig, deep, walk.as_ref())
-        .map_or(ptr::null_mut(), |d| tv::dval(d.into_raw()))
+    dict_copy(orig, deep, walk.as_ref()).map_or(ptr::null_mut(), |d| tv::dval(d.into_raw()))
 }
 
 /// A view of the case's dict as a handle, which takes no reference.
@@ -1094,7 +1086,7 @@ fn copying_a_null_dict_answers_null() {
         for deep in [true, false] {
             for copy_id in [0, 1] {
                 assert!(
-                    dict_copied(ptr::null(), ptr::null_mut(), deep, copy_id).is_null(),
+                    dict_copied(ptr::null_mut(), deep, copy_id).is_null(),
                     "deep {deep} copyID {copy_id}"
                 );
             }
@@ -1134,7 +1126,7 @@ fn copying_a_dict_shares_or_rebuilds_its_containers() {
 
         assert_eq!(tv::drefs(inner_dict), 1);
         assert_eq!(tv::lrefs(inner_list), 1);
-        let shallow = dict_copied(ptr::null(), d, false, 0);
+        let shallow = dict_copied(d, false, 0);
         assert_eq!(tv::drefs(inner_dict), 2);
         assert_eq!(tv::lrefs(inner_list), 2);
         assert_eq!((*tv::di_of(shallow, "a")).di_tv.dict(), inner_dict);
@@ -1143,7 +1135,7 @@ fn copying_a_dict_shares_or_rebuilds_its_containers() {
         drop(DictRef::owning(tv::dbox(shallow)));
         assert_eq!(tv::drefs(inner_dict), 1);
         assert_eq!(tv::lrefs(inner_list), 1);
-        let deep = dict_copied(ptr::null(), d, true, 0);
+        let deep = dict_copied(d, true, 0);
         assert!(!deep.is_null());
         assert_eq!(tv::drefs(inner_dict), 1, "a deep copy shares nothing");
         assert_eq!(tv::lrefs(inner_list), 1);
@@ -1152,48 +1144,6 @@ fn copying_a_dict_shares_or_rebuilds_its_containers() {
         assert_eq!(tv::read_dict(deep), expected);
         drop(DictRef::owning(tv::dbox(deep)));
         drop(DictRef::owning(tv::dbox(d)));
-    }
-}
-
-/// `itp('copies dict correctly and converts items')`, spec line 2544 — the
-/// same walk through a `VimConv`, which rewrites the *keys* too.
-#[test]
-fn a_converting_dict_copy_rewrites_the_keys_as_well() {
-    let _log = AllocLog::start();
-    // SAFETY: the converter and both dicts are this case's own.
-    unsafe {
-        let mut vc: VimConv = CONV_NONE_INIT;
-        assert_eq!(vc.setup(Some(c"utf-8"), Some(c"latin1")), Ok(()));
-
-        let d = tv::new_dict(&copy_corpus());
-        let inner_dict = (*tv::di_of(d, "a")).di_tv.dict();
-        let inner_list = (*tv::di_of(d, "b")).di_tv.list();
-
-        let deep = dict_copied(&raw const vc, d, true, 0);
-        assert!(!deep.is_null());
-        assert_eq!(tv::drefs(inner_dict), 1);
-        assert_eq!(tv::lrefs(inner_list), 1);
-        assert_ne!((*tv::di_of(deep, "a")).di_tv.dict(), inner_dict);
-        assert_ne!((*tv::di_of(deep, "b")).di_tv.list(), inner_list);
-        assert_eq!(
-            tv::read_dict(deep),
-            Tv::Dict(vec![
-                (b"1".to_vec(), f(1.0)),
-                (
-                    b"a".to_vec(),
-                    Tv::Dict(vec![(vec![0xAB], Tv::Str(vec![0xBB]))])
-                ),
-                (b"b".to_vec(), Tv::List(vec![Tv::Str(vec![0xBF])])),
-                (b"nd".to_vec(), Tv::NullDict),
-                (b"nl".to_vec(), Tv::NullList),
-                (b"ns".to_vec(), Tv::NullStr),
-                (vec![0xAB, 0xBB], Tv::Str(vec![0xBF])),
-            ])
-        );
-
-        drop(DictRef::owning(tv::dbox(deep)));
-        drop(DictRef::owning(tv::dbox(d)));
-        drop(vc);
     }
 }
 
@@ -1218,7 +1168,7 @@ fn a_dict_copy_id_preserves_sharing() {
             (*tv::di_of(d, "b")).di_tv.dict()
         );
 
-        let without = dict_copied(ptr::null(), d, true, 0);
+        let without = dict_copied(d, true, 0);
         assert_ne!(
             (*tv::di_of(without, "a")).di_tv.dict(),
             (*tv::di_of(without, "b")).di_tv.dict()
@@ -1228,7 +1178,7 @@ fn a_dict_copy_id_preserves_sharing() {
             Tv::dict([("a", Tv::Dict(vec![])), ("b", Tv::Dict(vec![]))])
         );
 
-        let with = dict_copied(ptr::null(), d, true, 2);
+        let with = dict_copied(d, true, 2);
         assert_eq!(
             (*tv::di_of(with, "a")).di_tv.dict(),
             (*tv::di_of(with, "b")).di_tv.dict()
@@ -1258,7 +1208,7 @@ fn a_self_referencing_dict_copies_into_a_self_referencing_copy() {
         let _ = (*d).add_dict(b"test", DictRef::retained(tv::dbox(d)));
         assert_eq!(tv::drefs(d), 2);
 
-        let copy = dict_copied(ptr::null(), d, true, 2);
+        let copy = dict_copied(d, true, 2);
         assert_eq!(tv::drefs(copy), 2, "the copy holds itself");
         assert_eq!(tv::read_dict(copy), Tv::dict([("test", Tv::Cycle(0))]));
 

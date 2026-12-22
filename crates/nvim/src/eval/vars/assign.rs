@@ -220,7 +220,7 @@ pub(crate) fn ex_let_vars(
     let source = tv.list_handle().ok_or(Failed)?;
     // Each target's subscripts run the evaluator, which may edit the very
     // list being unpacked: unpack a shallow copy (vim 9.2.1444).
-    let list = list_copy(None, &source, false, None).ok_or(Failed)?;
+    let list = list_copy(&source, false, None).ok_or(Failed)?;
     drop(source);
 
     let mut at: usize = 0;

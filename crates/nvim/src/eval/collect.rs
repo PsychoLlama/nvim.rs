@@ -28,7 +28,6 @@
 #![forbid(unsafe_code)]
 
 use crate::eval::HeldFunc;
-use crate::guard::Depth;
 use crate::types::CopyId;
 use core::ffi::c_int;
 
@@ -37,39 +36,31 @@ use crate::context::{ctx_win_count, ctx_window};
 use crate::eval::gc::{GARBAGE_COLLECT_AT_EXIT, MAY_GARBAGE_COLLECT, WANT_GARBAGE_COLLECT};
 use crate::eval::gc::{dict_slots, list_slots};
 use crate::eval::typval::{
-    CopyWalk, DictRef, ListRef, TV_IN_FREE_UNREF_ITEMS, blob_copy, dict_copy, free_registered_dict,
-    free_registered_list, list_copy, list_free_contents, registered_dict, registered_list, tv_copy,
-    tv_dict_free_contents,
+    DictRef, ListRef, TV_IN_FREE_UNREF_ITEMS, free_registered_dict, free_registered_list,
+    list_free_contents, registered_dict, registered_list, tv_dict_free_contents,
 };
 use crate::eval::userfunc::{
     free_unref_funccal, set_ref_in_call_stack, set_ref_in_func, set_ref_in_func_args,
     set_ref_in_functions, set_ref_in_previous_funccal,
 };
-use crate::eval::vars::{emsg_static, set_ref_in_saved_v_event};
+use crate::eval::vars::set_ref_in_saved_v_event;
 use crate::eval::vars::{
     garbage_collect_globvars, garbage_collect_scriptvars, garbage_collect_vimvars,
 };
-use crate::eval::{
-    COPYID_INC, COPYID_MASK, DICT_MAXNEST, E_VARIABLE_NESTED_TOO_DEEP_FOR_MAKING_COPY, TIMERS,
-    set_ref_in_callback,
-};
+use crate::eval::{COPYID_INC, COPYID_MASK, TIMERS, set_ref_in_callback};
 use crate::ex_docmd::set_ref_in_findfunc;
 use crate::global_cell::GlobalCell;
 use crate::insexpand::{mark_cpt_callbacks, set_ref_in_insexpand_funcs};
 
 use crate::channel::defs::CallbackReader;
 use crate::eval::typval::PartialRef;
-use crate::mbyte::{CONV_NONE, VimConv};
-use crate::message::{internal_error, verb_msg};
+use crate::message::verb_msg;
 use crate::ops::set_ref_in_opfunc;
 use crate::option::vars::p_verbose;
 use crate::quickfix::set_ref_in_quickfix;
 use crate::runtime::EXESTACK;
 use crate::tag::set_ref_in_tagfunc;
-use crate::types::{
-    Callback, Failed, List, OptInt, TypVal, VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT, VAR_FUNC,
-    VAR_LIST, VAR_NUMBER, VAR_PARTIAL, VAR_SPECIAL, VAR_STRING, VAR_UNKNOWN,
-};
+use crate::types::{Callback, List, OptInt, TypVal, VAR_DICT, VAR_FUNC, VAR_LIST, VAR_PARTIAL};
 use crate::winlayer::{buffers, tab_windows, tabs};
 use i18n::gettext;
 
@@ -545,86 +536,6 @@ pub fn set_ref_in_item(
             .is_some_and(|pt| set_ref_in_item_partial(pt, copy_id, ht, ls)),
         _ => false,
     }
-}
-
-/// Copy a value, optionally deeply and optionally converting its strings.
-///
-/// `walk` is what makes a *deep* copy of a self-referential structure
-/// terminate: a container already copied under it answers with the copy it
-/// made rather than making another. `to` is overwritten without
-/// being released.
-pub(crate) fn var_item_copy(
-    conv: Option<&VimConv>,
-    from: &TypVal,
-    to: &mut TypVal,
-    deep: bool,
-    walk: Option<&CopyWalk>,
-) -> Result<(), Failed> {
-    static RECURSE: GlobalCell<c_int> = GlobalCell::new(0);
-
-    if RECURSE.get() >= DICT_MAXNEST {
-        emsg_static(E_VARIABLE_NESTED_TOO_DEEP_FOR_MAKING_COPY);
-        return Err(Failed);
-    }
-    // The un-bump is the guard's, so that an early exit cannot skip it.
-    let _depth = Depth::of(&RECURSE);
-
-    let src = from;
-    let mut ret = Ok(());
-    match src.v_type() {
-        VAR_STRING => {
-            let converting = conv.filter(|conv| conv.vc_type != CONV_NONE);
-            match (src.string_ref(), converting) {
-                (Some(text), Some(conv)) => {
-                    // A conversion that failed keeps the original bytes.
-                    let converted = conv.convert_cstr(text.as_cstr());
-                    to.write_string(Some(converted.unwrap_or_else(|| text.clone())));
-                }
-                _ => tv_copy(from, to),
-            }
-        }
-        VAR_LIST => {
-            let orig = src.list_shared();
-            let copied = orig.and_then(|orig| {
-                // The copy it was given under this id, which gains this
-                // reference, or a fresh one.
-                walk.and_then(|walk| orig.copy_under(walk))
-                    .or_else(|| list_copy(conv, orig, deep, walk))
-            });
-            let failed = orig.is_some() && copied.is_none();
-            to.write_list(copied);
-            if failed {
-                ret = Err(Failed);
-            }
-        }
-        VAR_DICT => {
-            let orig = src.dict_shared();
-            let copied = orig.and_then(|orig| {
-                // The copy it was given under this id, which gains this
-                // reference, or a fresh one.
-                walk.and_then(|walk| orig.copy_under(walk))
-                    .or_else(|| dict_copy(conv, orig, deep, walk))
-            });
-            let failed = orig.is_some() && copied.is_none();
-            to.write_dict(copied);
-            if failed {
-                ret = Err(Failed);
-            }
-        }
-        VAR_BLOB => blob_copy(src.blob_ref().as_deref(), to),
-        VAR_UNKNOWN => {
-            internal_error(c"var_item_copy(UNKNOWN)");
-            ret = Err(Failed);
-        }
-        // Number, Float, Funcref, partial, Boolean and Special copy by
-        // value or by reference count.
-        VAR_NUMBER | VAR_FLOAT | VAR_FUNC | VAR_PARTIAL | VAR_BOOL | VAR_SPECIAL => {
-            tv_copy(from, to);
-        }
-        _ => {}
-    }
-
-    ret
 }
 
 /// Is anything watching this list? A watched list is never freed, because

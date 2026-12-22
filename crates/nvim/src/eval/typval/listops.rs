@@ -11,7 +11,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::eval::collect::var_item_copy;
 use crate::memory::ThinCString;
 use crate::types::Failed;
 use crate::value_emsg;
@@ -104,7 +103,7 @@ impl List {
     }
 }
 
-/// Copy `orig`, deeply when `deep`, converting strings through `conv`.
+/// Copy `orig`, deeply when `deep`.
 ///
 /// A `walk` records the copy on the original *before* any item is added, so
 /// a list containing itself resolves to the same copy ([`CopyWalk`]).
@@ -113,12 +112,7 @@ impl List {
 /// A deep copy re-enters through `var_item_copy`, and a list that holds
 /// itself is read again from in there, so the walk is by index over the
 /// handle, each item read through a fresh borrow.
-pub fn list_copy(
-    conv: Option<&VimConv>,
-    orig: &ListRef,
-    deep: bool,
-    walk: Option<&CopyWalk>,
-) -> Option<ListRef> {
+pub fn list_copy(orig: &ListRef, deep: bool, walk: Option<&CopyWalk>) -> Option<ListRef> {
     let copy = tv_list_alloc(ptrdiff_t::try_from(orig.read().len()).unwrap_or(-1));
     if let Some(walk) = walk {
         // Do this before adding the items, because one of the items may
@@ -138,7 +132,7 @@ pub fn list_copy(
         let read = orig.read();
         let from = &read.items()[at].li_tv;
         if deep {
-            if var_item_copy(conv, from, &mut value, deep, walk).is_err() {
+            if var_item_copy(from, &mut value, deep, walk).is_err() {
                 // `tv_list_copy_error`: the partial copy goes with the
                 // handle, which is the only reference to it.
                 return None;
@@ -201,9 +195,9 @@ pub fn list_concat(
     tv.write_empty(VAR_LIST);
     let l = match (l1, l2) {
         (None, None) => None,
-        (None, Some(l2)) => list_copy(None, l2, false, None),
+        (None, Some(l2)) => list_copy(l2, false, None),
         (Some(l1), l2) => {
-            let l = list_copy(None, l1, false, None);
+            let l = list_copy(l1, false, None);
             if let Some(l) = &l {
                 // The copy is a list of this call's own, so it is never `l2`.
                 list_extend(l, l2, None);
