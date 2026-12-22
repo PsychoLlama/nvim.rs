@@ -20,8 +20,39 @@ use crate::charset::is_word_at;
 use crate::cstr;
 use crate::mbyte::{c_cluster_len, head_off};
 use crate::memline::Lines;
-
-use super::*;
+use crate::memline::ml_get_buf_len;
+use crate::message::msg;
+use crate::profile::profile_add;
+use crate::profile::profile_cmp;
+use crate::profile::profile_end;
+use crate::profile::profile_start;
+use crate::regexp::ExtMatch;
+use crate::regexp::ExtMatchIo;
+use crate::regexp::ExtMatchRef;
+use crate::regexp::RegMMatch;
+use crate::regexp::vim_regexec_syntax;
+use crate::syntax::IdList;
+use crate::syntax::KeyEntry;
+use crate::syntax::MAXKEYWLEN;
+use crate::syntax::PatOffsets;
+use crate::syntax::SPO_COUNT;
+use crate::syntax::SPO_HE_OFF;
+use crate::syntax::SPO_LC_OFF;
+use crate::syntax::SPO_ME_OFF;
+use crate::syntax::SPO_RE_OFF;
+use crate::syntax::SPTYPE_END;
+use crate::syntax::SPTYPE_SKIP;
+use crate::syntax::SPTYPE_START;
+use crate::syntax::SYN_TIME_ON;
+use crate::syntax::SynFlags;
+use crate::syntax::SynState;
+use crate::types::ColNr;
+use crate::types::LPos;
+use crate::types::LineNr;
+use crate::types::SynTime;
+use crate::winlayer::Win;
+use crate::winlayer::WinId;
+use i18n::gettext;
 
 /// What [`SynState::find_endpos`] found.
 ///

@@ -15,10 +15,44 @@ use crate::semsg;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
 
-use super::*;
+use crate::autocmd::apply_autocmds_exarg;
+use crate::autocmd::defs::AutoEvent;
+use crate::charset::Chartab;
+use crate::charset::check_isopt;
+use crate::charset::parse_isopt;
+use crate::drawscreen::UPD_NOT_VALID;
+use crate::drawscreen::redraw_later;
+use crate::eval::vars::do_unlet;
+use crate::eval::vars::set_internal_string_var;
+use crate::eval::vars::var_string_value;
+use crate::ex_docmd::do_cmdline_cmd;
+use crate::highlight_group::init_highlight;
 use crate::memory::XString;
+use crate::message::emsg;
+use crate::message::msg;
+use crate::message::msg_display;
+use crate::message::msg_str;
 use crate::optionstr::OptString;
+use crate::syntax::DID_SYNTAX_ONOFF;
+use crate::syntax::SYNFLD_MINIMUM;
+use crate::syntax::SYNFLD_START;
+use crate::syntax::SYNSPL_DEFAULT;
+use crate::syntax::SYNSPL_NOTOP;
+use crate::syntax::SYNSPL_TOP;
+use crate::syntax::cur_syn_block;
+use crate::syntax::syn_cmd_clear;
+use crate::syntax::syn_cmd_cluster;
+use crate::syntax::syn_cmd_include;
+use crate::syntax::syn_cmd_keyword;
+use crate::syntax::syn_cmd_list;
+use crate::syntax::syn_cmd_match;
+use crate::syntax::syn_cmd_region;
+use crate::syntax::syn_cmd_sync;
+use crate::syntax::word_at;
 use crate::types::CmdLine;
+use crate::types::ExArg;
+use crate::types::SynBlock;
+use i18n::gettext;
 
 /// Which of `names` the argument word is, ignoring case.
 ///

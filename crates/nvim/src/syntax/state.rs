@@ -10,9 +10,24 @@
 
 #![forbid(unsafe_code)]
 
+use crate::buffer::buf_get_changedtick;
+use crate::drawscreen::state::display_tick;
+use crate::input::state::GOT_INT;
+use crate::os::input::line_breakcheck;
+use crate::syntax::EntryId;
+use crate::syntax::IdList;
+use crate::syntax::SPTYPE_MATCH;
+use crate::syntax::SynBlockRef;
+use crate::syntax::SynFlags;
+use crate::syntax::SynState;
+use crate::syntax::with_parser;
+use crate::types::ColNr;
+use crate::types::LPos;
+use crate::types::LineNr;
+use crate::ui::state::ROWS;
+use crate::winlayer::BufId;
+use crate::winlayer::Win;
 use core::ffi::c_int;
-
-use super::*;
 
 impl Win {
     /// Start syntax recognition for a line.

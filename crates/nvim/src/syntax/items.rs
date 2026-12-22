@@ -11,11 +11,20 @@
 
 #![forbid(unsafe_code)]
 
+use crate::highlight_group::syn_id2attr;
 use crate::narrow::as_index;
 use crate::narrow::count_as_int;
+use crate::syntax::EMPTY_STATE_ITEM;
+use crate::syntax::IdList;
+use crate::syntax::SPTYPE_START;
+use crate::syntax::StateItem;
+use crate::syntax::SynFlags;
+use crate::syntax::SynState;
+use crate::syntax::limit_pos_zero;
+use crate::types::ColNr;
+use crate::types::LPos;
+use crate::types::LineNr;
 use core::ffi::c_int;
-
-use super::*;
 
 impl SynState {
     /// Number of items on the state stack.

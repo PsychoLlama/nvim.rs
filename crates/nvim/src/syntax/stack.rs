@@ -23,8 +23,23 @@ use crate::narrow::len_as_int;
 use crate::winlayer::Buf;
 use core::ffi::c_int;
 
-use super::*;
+use crate::drawscreen::state::display_tick;
+use crate::fold::fold_update_all;
+use crate::fold::foldmethod_is_syntax;
+use crate::mbyte::strcmp_ic_in;
+use crate::regexp::ExtMatchRef;
+use crate::syntax::EMPTY_STATE_ITEM;
+use crate::syntax::IdList;
+use crate::syntax::SST_DIST;
+use crate::syntax::SST_MAX_ENTRIES;
+use crate::syntax::SST_MIN_ENTRIES;
+use crate::syntax::StateItem;
+use crate::syntax::SynBlockRef;
+use crate::syntax::SynFlags;
+use crate::syntax::SynState;
 use crate::types::DispTick;
+use crate::types::LineNr;
+use crate::ui::state::ROWS;
 use crate::winlayer::windows;
 
 /// An entry of a [`StateCache`]: its index in the cache's array. Stable
@@ -625,6 +640,8 @@ mod tests {
     use super::*;
     use crate::buffer::{bare_buffer, free_bare_buffer};
     use crate::global_cell::{editor_state::Held, editor_state_lock};
+    use crate::regexp::ExtMatch;
+    use crate::syntax::{SPTYPE_MATCH, empty_synpat, sp_type_char};
 
     /// A parser over a bare buffer's syntax block with `patterns` plain
     /// match patterns, a cache of `entries` entries and an empty, valid state

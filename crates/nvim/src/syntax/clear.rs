@@ -8,14 +8,35 @@
 
 #![forbid(unsafe_code)]
 
+use crate::drawscreen::UPD_SOME_VALID;
+use crate::drawscreen::redraw_curbuf_later;
+use crate::eval::vars::do_unlet;
+use crate::ex_docmd::ends_excmd;
+use crate::highlight_group::syn_name2id_bytes;
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
+use crate::syntax::IdList;
+use crate::syntax::KeywordTable;
+use crate::syntax::ProgCell;
+use crate::syntax::RUNNING_SYN_INC_TAG;
+use crate::syntax::SYNFLD_START;
+use crate::syntax::SYNID_CLUSTER;
+use crate::syntax::SYNSPL_DEFAULT;
+use crate::syntax::StateCache;
+use crate::syntax::SynBlockRef;
+use crate::syntax::SynFlags;
+use crate::syntax::cur_syn_block;
+use crate::syntax::invalidate_current_state;
+use crate::syntax::syn_scl_namen2id;
+use crate::syntax::syn_stack_free_all;
+use crate::syntax::word_at;
+use crate::types::ExArg;
 use crate::types::SpellSettings;
+use crate::types::SynBlock;
+use crate::types::SynTime;
 use crate::winlayer::Win;
 use core::cell::Cell;
 use core::ffi::c_int;
-
-use super::*;
 
 /// Clear all syntax info for one block.
 pub(crate) fn syntax_clear(block: SynBlockRef) {

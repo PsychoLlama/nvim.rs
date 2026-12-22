@@ -7,16 +7,35 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ascii::ascii_iswhite;
 use crate::cstr;
+use crate::drawscreen::UPD_SOME_VALID;
+use crate::drawscreen::redraw_curbuf_later;
+use crate::ex_docmd::ends_excmd;
+use crate::message::emsg;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
+use crate::os::libc::int16_t;
 use crate::semsg;
+use crate::syntax::CLUSTER_ADD;
+use crate::syntax::CLUSTER_REPLACE;
+use crate::syntax::CLUSTER_SUBTRACT;
+use crate::syntax::IdList;
+use crate::syntax::MAX_CLUSTER_ID;
+use crate::syntax::SYNID_CLUSTER;
+use crate::syntax::SynCluster;
+use crate::syntax::SyntaxError;
+use crate::syntax::cur_syn_block;
+use crate::syntax::name_in;
+use crate::syntax::read_id_list;
+use crate::syntax::split_group_name;
+use crate::syntax::syn_stack_free_all;
+use crate::types::ExArg;
 use crate::types::Failed;
 use core::ffi::{CStr, c_int};
+use i18n::gettext;
 use std::ffi::CString;
-
-use super::*;
 
 /// Combine two cluster lists in place: `*clstr1 <op>= clstr2`.
 ///

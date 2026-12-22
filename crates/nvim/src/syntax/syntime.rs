@@ -7,12 +7,35 @@
 #![forbid(unsafe_code)]
 
 use crate::cmdexpand::defs::Candidate;
+use crate::cmdexpand::defs::Expand;
+use crate::highlight_group::syn_id2name;
+use crate::input::state::GOT_INT;
+use crate::message::msg;
+use crate::message::msg_advance;
+use crate::message::msg_display;
+use crate::message::msg_display_bytes;
+use crate::message::msg_outnum;
+use crate::message::msg_str;
+use crate::message::msg_title;
 use crate::message_fmt::msg_bytes;
+use crate::profile::profile_add;
+use crate::profile::profile_cmp;
+use crate::profile::profile_divide;
+use crate::profile::profile_msg_str;
+use crate::profile::profile_zero;
 use crate::semsg;
+use crate::syntax::MSG_NO_ITEMS;
+use crate::syntax::SYN_TIME_ON;
+use crate::syntax::cur_pattern_count;
+use crate::syntax::cur_syn_block;
+use crate::syntax::syntax_present;
+use crate::types::ExArg;
+use crate::types::ProfTime;
+use crate::types::SynTime;
+use crate::ui::state::COLUMNS;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
-
-use super::*;
+use i18n::gettext;
 
 /// `:syntime {on,off,clear,report}`.
 pub(crate) fn ex_syntime(excmd: &mut ExArg) {

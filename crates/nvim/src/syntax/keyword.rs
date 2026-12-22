@@ -7,16 +7,35 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ascii::ascii_iswhite;
 use crate::charset::display::foldcase;
+use crate::charset::skip;
 use crate::cstr;
+use crate::drawscreen::UPD_SOME_VALID;
+use crate::drawscreen::redraw_curbuf_later;
+use crate::ex_docmd::ends_excmd;
+use crate::highlight_group::syn_check_group;
 use crate::mbyte::c_cluster_len;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
+use crate::syntax::CURRENT_SYN_INC_TAG;
+use crate::syntax::IdList;
+use crate::syntax::MAXKEYWLEN;
+use crate::syntax::SynFlags;
+use crate::syntax::SynGroup;
+use crate::syntax::SynOptArg;
+use crate::syntax::SyntaxError;
+use crate::syntax::cur_syn_block;
+use crate::syntax::id16;
+use crate::syntax::read_item_options;
+use crate::syntax::split_group_name;
+use crate::syntax::syn_incl_toplevel;
+use crate::syntax::syn_stack_free_all;
+use crate::types::ExArg;
 use core::ffi::c_int;
+use hashtab::HashTab;
 use hashtab::{SlotEntry, hash_bytes};
-
-use super::*;
 
 /// One `:syntax keyword` definition of one keyword text.
 ///

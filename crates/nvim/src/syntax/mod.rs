@@ -31,58 +31,18 @@
 
 use core::cell::Cell;
 
-use crate::ascii::ascii_iswhite;
-use crate::autocmd::apply_autocmds_exarg;
-use crate::buffer::buf_get_changedtick;
-use crate::charset::{Chartab, check_isopt, getdigits_int_at, parse_isopt, skip, vim_isprintc};
+use crate::charset::skip;
 use crate::cstr;
-use crate::drawscreen::state::display_tick;
-use crate::drawscreen::{UPD_NOT_VALID, UPD_SOME_VALID, redraw_curbuf_later, redraw_later};
-use crate::eval::vars::{do_unlet, set_internal_string_var, var_string_value};
-use crate::ex_docmd::{do_cmdline_cmd, ends_excmd, separate_nextcmd};
-use crate::fold::{fold_update_all, foldmethod_is_syntax};
 use crate::global_cell::GlobalCell;
-use crate::highlight::state::{INCLUDE_DEFAULT, INCLUDE_LINK, INCLUDE_NONE};
-use crate::highlight_group::{
-    HLF_D, highlight_link_id, highlight_num_groups, init_highlight, syn_check_group, syn_id2attr,
-    syn_id2name, syn_list_header, syn_name2id, syn_name2id_bytes,
-};
-use crate::indent_c::find_start_comment;
-use crate::input::state::GOT_INT;
-use crate::mbyte::strcmp_ic_in;
-use crate::memline::{Lines, ml_get_buf_len};
-use crate::message::state::MSG_COL;
-use crate::message::{
-    emsg, msg, msg_advance, msg_display, msg_display_bytes, msg_ext_set_kind, msg_outnum,
-    msg_putchar, msg_str, msg_str_hl, msg_title,
-};
 use crate::narrow::{as_index, count_as_int};
-use crate::regexp::{REX_SET, REX_USE};
-use crate::winlayer::{Buf, BufId, WinId};
+use crate::winlayer::Buf;
 pub(crate) use crate::winlayer::{SynEdit, SynRead};
 
-use crate::autocmd::defs::AutoEvent;
-use crate::cmdexpand::defs::Expand;
-use crate::os::input::line_breakcheck;
-use crate::os::libc::{int16_t, uint64_t};
-use crate::path::path_is_absolute;
-use crate::pos::MAXLNUM;
-use crate::profile::{
-    profile_add, profile_cmp, profile_divide, profile_end, profile_msg_str, profile_start,
-    profile_zero,
-};
-use crate::regexp::{
-    ExtMatch, ExtMatchIo, ExtMatchRef, OwnedProg, vim_regcomp, vim_regcomp_ext, vim_regexec,
-    vim_regexec_syntax,
-};
-use crate::regexp::{RegMMatch, RegMatch};
-use crate::runtime::{do_source, source_runtime};
-use crate::types::{ColNr, ExArg, LPos, LineNr, OptInt, ProfTime, SynBlock, SynTime};
-use crate::ui::state::{COLUMNS, ROWS};
+use crate::os::libc::int16_t;
+use crate::regexp::{ExtMatchRef, OwnedProg};
+use crate::types::{ColNr, LPos, LineNr, SynBlock, SynTime};
 use crate::winlayer::Win;
 use ::std::rc::Rc;
-use hashtab::HashTab;
-use i18n::gettext;
 
 mod error;
 pub(crate) use self::error::SyntaxError;

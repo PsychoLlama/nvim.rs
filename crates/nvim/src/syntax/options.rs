@@ -19,9 +19,37 @@ use crate::narrow::len_as_int;
 use crate::types::Failed;
 use core::ffi::{CStr, c_int};
 
-use super::*;
+use crate::ascii::ascii_iswhite;
+use crate::charset::vim_isprintc;
 use crate::ex_docmd::ends_excmd;
+use crate::fold::fold_update_all;
+use crate::fold::foldmethod_is_syntax;
+use crate::highlight_group::highlight_num_groups;
+use crate::highlight_group::syn_check_group;
+use crate::highlight_group::syn_id2name;
+use crate::highlight_group::syn_name2id;
+use crate::os::libc::int16_t;
 use crate::regexp::RE_MAGIC;
+use crate::regexp::RegMatch;
+use crate::regexp::vim_regcomp;
+use crate::regexp::vim_regexec;
+use crate::syntax::CURRENT_SYN_INC_TAG;
+use crate::syntax::IdList;
+use crate::syntax::NONE_IDX;
+use crate::syntax::SPTYPE_START;
+use crate::syntax::SYNID_ALLBUT;
+use crate::syntax::SYNID_CLUSTER;
+use crate::syntax::SYNID_CONTAINED;
+use crate::syntax::SYNID_TOP;
+use crate::syntax::SynBlockRef;
+use crate::syntax::SynFlags;
+use crate::syntax::SynGroup;
+use crate::syntax::SynOptArg;
+use crate::syntax::SynState;
+use crate::syntax::SyntaxError;
+use crate::syntax::cur_syn_block;
+use crate::syntax::id16;
+use crate::syntax::syn_check_cluster;
 use crate::winlayer::Win;
 
 /// Where a `:syntax` command's group name ends and its next argument begins.

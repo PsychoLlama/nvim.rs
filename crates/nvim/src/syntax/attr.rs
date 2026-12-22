@@ -17,9 +17,37 @@ use crate::narrow::count_as_int;
 use crate::narrow::number_as_col;
 use core::ffi::c_int;
 
-use super::*;
+use crate::ascii::ascii_iswhite;
 use crate::charset::{is_word_at, vim_iswordc_buf};
+use crate::highlight_group::syn_id2attr;
 use crate::mbyte::head_off;
+use crate::syntax::CurrentAttr;
+use crate::syntax::IdList;
+use crate::syntax::KEYWORD_IDX;
+use crate::syntax::NextMatch;
+use crate::syntax::PatOffsets;
+use crate::syntax::SPO_HE_OFF;
+use crate::syntax::SPO_HS_OFF;
+use crate::syntax::SPO_LC_OFF;
+use crate::syntax::SPO_ME_OFF;
+use crate::syntax::SPO_MS_OFF;
+use crate::syntax::SPO_RS_OFF;
+use crate::syntax::SPTYPE_MATCH;
+use crate::syntax::SPTYPE_START;
+use crate::syntax::SYNSPL_DEFAULT;
+use crate::syntax::SYNSPL_NOTOP;
+use crate::syntax::SYNSPL_TOP;
+use crate::syntax::SynBlockRef;
+use crate::syntax::SynFlags;
+use crate::syntax::SynGroup;
+use crate::syntax::SynState;
+use crate::syntax::id16;
+use crate::syntax::limit_pos_zero;
+use crate::syntax::with_parser;
+use crate::types::ColNr;
+use crate::types::LPos;
+use crate::types::LineNr;
+use crate::winlayer::Buf;
 
 impl Buf {
     /// Highlight attributes for the character at `col`.

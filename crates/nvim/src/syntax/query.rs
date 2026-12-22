@@ -11,9 +11,24 @@ use crate::charset::skip;
 use crate::narrow::len_as_int;
 use core::ffi::{CStr, c_int};
 
-use super::*;
+use crate::cmdexpand::defs::Expand;
 use crate::cmdexpand::defs::{Candidate, ExpandContext};
+use crate::global_cell::GlobalCell;
+use crate::highlight::state::INCLUDE_DEFAULT;
+use crate::highlight::state::INCLUDE_LINK;
+use crate::highlight::state::INCLUDE_NONE;
 use crate::narrow::number_as_int;
+use crate::syntax::SUBCOMMANDS;
+use crate::syntax::SYNFLD_MINIMUM;
+use crate::syntax::SynFlags;
+use crate::syntax::SynState;
+use crate::syntax::cur_cluster_count;
+use crate::syntax::cur_syn_block;
+use crate::syntax::with_parser;
+use crate::types::ColNr;
+use crate::types::LineNr;
+use crate::types::OptInt;
+use crate::winlayer::Win;
 use std::ffi::CString;
 
 /// Does this window's block define any syntax at all?

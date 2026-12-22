@@ -18,10 +18,59 @@ use crate::semsg;
 use crate::types::Failed;
 use core::ffi::{CStr, c_int};
 
-use super::*;
+use crate::ascii::ascii_iswhite;
+use crate::charset::getdigits_int_at;
+use crate::charset::skip;
+use crate::drawscreen::UPD_SOME_VALID;
+use crate::drawscreen::redraw_curbuf_later;
+use crate::ex_docmd::ends_excmd;
+use crate::ex_docmd::separate_nextcmd;
+use crate::highlight_group::syn_check_group;
+use crate::message::emsg;
+use crate::path::path_is_absolute;
+use crate::regexp::OwnedProg;
+use crate::regexp::REX_SET;
+use crate::regexp::REX_USE;
+use crate::regexp::vim_regcomp_ext;
 use crate::regexp::{RE_MAGIC, char_delim, skip_regexp_at};
 use crate::runtime::RuntimeOpts;
+use crate::runtime::do_source;
+use crate::runtime::source_runtime;
+use crate::syntax::CLUSTER_ADD;
+use crate::syntax::CURRENT_SYN_INC_TAG;
+use crate::syntax::ITEM_END;
+use crate::syntax::ITEM_MATCHGROUP;
+use crate::syntax::ITEM_SKIP;
+use crate::syntax::ITEM_START;
+use crate::syntax::IdList;
+use crate::syntax::MAX_SYN_INC_TAG;
+use crate::syntax::RUNNING_SYN_INC_TAG;
+use crate::syntax::SF_MATCH;
+use crate::syntax::SPO_COUNT;
+use crate::syntax::SPO_LC_OFF;
+use crate::syntax::SPO_MS_OFF;
+use crate::syntax::SPTYPE_END;
+use crate::syntax::SPTYPE_MATCH;
+use crate::syntax::SPTYPE_SKIP;
+use crate::syntax::SPTYPE_START;
+use crate::syntax::SYNID_CLUSTER;
+use crate::syntax::SynFlags;
+use crate::syntax::SynOptArg;
+use crate::syntax::SynPat;
+use crate::syntax::SyntaxError;
+use crate::syntax::cur_syn_block;
+use crate::syntax::empty_synpat;
+use crate::syntax::id16;
+use crate::syntax::read_item_options;
+use crate::syntax::sp_type_char;
+use crate::syntax::split_group_name;
+use crate::syntax::syn_check_cluster;
+use crate::syntax::syn_clear_time;
+use crate::syntax::syn_combine_list;
+use crate::syntax::syn_stack_free_all;
+use crate::types::ExArg;
 use crate::types::ExArgt;
+use i18n::gettext;
 
 /// Adjust an item's flags when it is declared in a `:syntax include`d file.
 ///
@@ -565,6 +614,7 @@ fn read_pattern_offsets(ci: &mut SynPat, text: &mut [u8], mut at: usize) -> usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::syntax::{SPO_HE_OFF, SPO_HS_OFF, SPO_ME_OFF, SPO_RE_OFF};
 
     /// The offsets `text` names, read as `read_pattern` would read them.
     fn offsets(text: &str) -> (SynPat, usize) {
