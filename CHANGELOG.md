@@ -8,7 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Reimplemented behind a crate boundary: the compositor, which flattens floats, the message area and the popup menu onto one screen for UIs without `ext_multigrid`; highlight groups, covering the table of groups and the links between them, the builtin groups and their defaults, and the `:highlight` language; the syntax engine, covering a block's items, the parser that runs them over a buffer and its cache of parse states; the mapping tables, covering mappings and abbreviations, the twins of a simplified pair and the walks that define and remove them; the allocation family, covering the global allocator, `xmalloc` and the owned C strings; and Vimscript's value model, covering numbers, strings, lists, dictionaries, blobs and partials with their handles, locks, copies and comparisons.
+- Reimplemented behind crate boundaries: the compositor (floats, the message area and the popup menu), highlight groups and `:highlight`, syntax highlighting, mappings and abbreviations, and Vimscript's values (numbers, strings, lists, dictionaries, blobs and partials).
+
+### Fixed
+
+- Lua handlers that ran while syntax highlighting was being computed could see `:syntax iskeyword` in place of the buffer's `'iskeyword'`.
 
 ## [2026.12.17-7306372cb7]
 
