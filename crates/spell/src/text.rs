@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::io::BufRead;
 
 use unicode::arabic::is_lam_alef;
+pub(crate) use unicode::ascii::{byte_at, is_white, until_nul, white};
 use unicode::text::{CBytes, cluster_len_in, head_off_in};
 use unicode::utf8proc::{utf8proc_tolower, utf8proc_toupper};
 use unicode::{UTF8LEN_TAB_ZERO, is_trail_byte};
@@ -102,18 +103,6 @@ impl CaseMap for Codepoint {
     }
 }
 
-/// The byte at `at`, a NUL past the end.
-#[inline(always)]
-pub(crate) fn byte_at(text: &[u8], at: usize) -> u8 {
-    text.get(at).copied().unwrap_or(0)
-}
-
-/// `bytes` up to their first NUL, or all of them.
-#[inline]
-pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
-    &bytes[..find_byte(bytes, 0).unwrap_or(bytes.len())]
-}
-
 /// Where `needle` first is in `hay`.
 #[inline]
 pub(crate) fn find_byte(hay: &[u8], needle: u8) -> Option<usize> {
@@ -142,15 +131,6 @@ pub(crate) fn c_text(text: &[u8]) -> Cow<'_, CStr> {
             std::ffi::CString::new(text).expect("no NUL was found in the bytes just above"),
         ),
     }
-}
-
-pub(crate) fn is_white(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t')
-}
-
-/// How many leading bytes of `text` are spaces or tabs.
-pub(crate) fn white(text: &[u8]) -> usize {
-    text.iter().take_while(|&&byte| is_white(byte)).count()
 }
 
 /// The number the digits at `at` make, 0 for none of them, kept inside an

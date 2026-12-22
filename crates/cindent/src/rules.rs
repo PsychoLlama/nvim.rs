@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+pub(crate) use unicode::ascii::{byte_at, is_white, white};
 
 /// The user's options, all but 'cinkeys' as they are written.
 #[derive(Clone, Debug)]
@@ -59,21 +60,6 @@ impl Rules<'_> {
     pub(crate) fn line_comment(&self, line: &[u8]) -> Option<usize> {
         bracket::lexical::line_comment(line, self.brackets.lisp)
     }
-}
-
-/// The byte at `at`, a NUL past the end.
-pub(crate) fn byte_at(line: &[u8], at: usize) -> u8 {
-    line.get(at).copied().unwrap_or(0)
-}
-
-/// Whether `byte` is a space or a tab.
-pub(crate) fn is_white(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t')
-}
-
-/// How many leading bytes of `text` are spaces or tabs.
-pub(crate) fn white(text: &[u8]) -> usize {
-    text.iter().take_while(|&&byte| is_white(byte)).count()
 }
 
 /// The offset of the first byte from `at` on that is not white space; `at`

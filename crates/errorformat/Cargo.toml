@@ -17,6 +17,8 @@ name = "errorformat"
 # Vim's regular expressions, which a format is translated into; `Plain`
 # matches with them as they come.
 nvim-regexp = { path = "../regexp" }
+# The ASCII classes and NUL-terminated text.
+nvim-unicode = { path = "../unicode" }
 
 # See crates/nvim/Cargo.toml for each of these.
 [lints.rust]

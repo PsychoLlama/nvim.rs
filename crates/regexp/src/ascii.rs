@@ -4,45 +4,10 @@
 #![forbid(unsafe_code)]
 
 use core::ffi::c_int;
+pub(crate) use unicode::ascii::{ascii_isdigit, ascii_iswhite, ascii_isxdigit, hex2nr};
 
 pub(crate) const NL: u8 = 10;
 pub(crate) const ESC: u8 = 27;
-
-/// `c` as a byte, if it is one: a negative or wide character is no ASCII
-/// character of any class.
-#[inline]
-fn as_byte(c: c_int) -> Option<u8> {
-    u8::try_from(c).ok()
-}
-
-/// A decimal digit.
-#[inline]
-pub(crate) fn ascii_isdigit(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b.is_ascii_digit())
-}
-
-/// A hexadecimal digit.
-#[inline]
-pub(crate) fn ascii_isxdigit(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b.is_ascii_hexdigit())
-}
-
-/// A space or a tab.
-#[inline]
-pub(crate) fn ascii_iswhite(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b == b' ' || b == b'\t')
-}
-
-/// The value of the hexadecimal digit `c`. Anything else answers as a
-/// decimal digit would, as upstream's `hex2nr` does: callers test first.
-#[inline]
-pub(crate) fn hex2nr(c: u8) -> c_int {
-    match c {
-        b'a'..=b'f' => c_int::from(c - b'a') + 10,
-        b'A'..=b'F' => c_int::from(c - b'A') + 10,
-        _ => c_int::from(c) - c_int::from(b'0'),
-    }
-}
 
 /// The number `text[at..]` starts with, read as `strtoimax` reads one --
 /// leading white space, an optional sign, then digits -- and the offset

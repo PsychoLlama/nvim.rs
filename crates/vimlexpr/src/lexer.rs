@@ -11,16 +11,12 @@ use crate::input::{Input, Position};
 use crate::number::{self, Bases, Radix};
 use crate::syntax::{AssignOp, CaseStrategy, CompareOp, OptionScope, VarScope};
 use crate::token::{Intended, LexFlags, NumberValue, Token, TokenKind};
+use unicode::ascii::ascii_isident as is_ident;
 
 /// Whether `byte` is the `#` that separates the parts of an autoload name,
 /// `foo#bar`.
 fn is_autoload_separator(byte: u8) -> bool {
     byte == b'#'
-}
-
-/// A byte a name is made of.
-fn is_ident(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 /// The index of the first byte at or after `from` that `accept` rejects, or

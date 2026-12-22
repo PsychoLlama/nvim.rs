@@ -6,19 +6,7 @@
 
 use std::ffi::CString;
 
-use crate::text::nul_at;
-
-/// The byte at `s[i]`, or NUL past the end: the bytes, then NUL forever.
-#[inline]
-pub(crate) fn byte_at(s: &[u8], i: usize) -> u8 {
-    s.get(i).copied().unwrap_or(0)
-}
-
-/// `bytes` up to their first NUL, or all of them.
-#[inline]
-pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
-    &bytes[..nul_at(bytes)]
-}
+pub(crate) use unicode::ascii::{byte_at, until_nul};
 
 /// `bytes` as an owned C string.
 ///

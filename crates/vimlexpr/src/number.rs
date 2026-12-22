@@ -27,6 +27,8 @@
 
 #![forbid(unsafe_code)]
 
+pub use unicode::ascii::hex2nr;
+
 flags::flag_set! {
     /// The bases a read may recognise, plus two behaviour flags.
     ///
@@ -119,19 +121,6 @@ impl Radix {
             _ => return None,
         };
         (value < self.base()).then_some(value)
-    }
-}
-
-/// The value of the hexadecimal digit `c`. Anything else is nonsense.
-///
-/// ```
-/// assert_eq!(vimlexpr::number::hex2nr(b'f'), 15);
-/// ```
-pub fn hex2nr(c: u8) -> i32 {
-    match c {
-        b'a'..=b'f' => i32::from(c - b'a') + 10,
-        b'A'..=b'F' => i32::from(c - b'A') + 10,
-        _ => i32::from(c) - i32::from(b'0'),
     }
 }
 

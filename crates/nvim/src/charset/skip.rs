@@ -18,13 +18,7 @@
 
 use crate::ascii::CTRL_V;
 use crate::ascii::{ascii_isbdigit, ascii_isdigit, ascii_iswhite, ascii_isxdigit};
-
-/// How many leading bytes of `s` are spaces or tabs.
-///
-/// The slice form of upstream's `skipwhite`.
-pub fn white(s: &[u8]) -> usize {
-    count(s, ascii_iswhite)
-}
+pub use unicode::ascii::white;
 
 /// `s` past its leading spaces and tabs: [`white`] as the slice upstream's
 /// `skipwhite` answered a pointer to.

@@ -9,19 +9,7 @@
 use pos::{ColNr, Pos};
 
 use crate::Text;
-
-/// The byte at `at`, a NUL past the end.
-#[inline]
-pub(crate) fn byte_at(line: &[u8], at: usize) -> u8 {
-    line.get(at).copied().unwrap_or(0)
-}
-
-/// How many leading bytes of `text` are spaces or tabs.
-pub(crate) fn white(text: &[u8]) -> usize {
-    text.iter()
-        .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
-        .count()
-}
+pub(crate) use unicode::ascii::{byte_at, white};
 
 /// Step over the run of `"string"`s and `'c'` constants starting at
 /// `line[at]`, answering the offset upstream's pointer walk ends on.

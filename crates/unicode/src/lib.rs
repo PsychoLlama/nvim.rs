@@ -38,6 +38,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arabic;
+pub mod ascii;
 mod case;
 mod class;
 mod codepoint;

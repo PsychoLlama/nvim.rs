@@ -1,77 +1,13 @@
 #![forbid(unsafe_code)]
 
-//! Character classification for the ASCII range.
-//!
-//! These are the predicates the editor uses instead of `<ctype.h>`: they are
-//! locale-independent and defined for every `int`, including the negative
-//! values a `char` widens to on a signed-char platform and the `K_SPECIAL`
-//! terminal codes above 0x80. The C had them as `static inline`s in a header,
-//! so the transpiler left a copy in every module that called one.
-//!
-//! Each takes anything that widens to an `int` without loss, so a byte of
-//! text and a code point ask the same function: `ascii_isdigit(byte)` and
-//! `ascii_isdigit(c)` are one body, where the C needed a cast or a copy.
+//! The ASCII range: the control bytes by name, and the character classes,
+//! which are `unicode::ascii`'s -- one copy for the editor and every crate
+//! split out of it.
 
-use core::ffi::c_int;
-
-/// The byte `c` is, when it is one: an ASCII class is a question about a
-/// byte, and nothing outside `0..=0xff` answers yes to any of them.
-#[inline(always)]
-fn as_byte(c: c_int) -> Option<u8> {
-    u8::try_from(c).ok()
-}
-
-/// A decimal digit.
-pub(crate) fn ascii_isdigit(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b.is_ascii_digit())
-}
-
-/// `ASCII_ISALPHA`: an unaccented Latin letter.
-pub(crate) fn ascii_isalpha(c: impl Into<c_int>) -> bool {
-    // A negative byte fails, rather than wrapping into a letter -- which is
-    // what the C macro's unsigned cast does.
-    as_byte(c.into()).is_some_and(|b| b.is_ascii_alphabetic())
-}
-
-/// `ASCII_ISUPPER`: an unaccented upper-case Latin letter.
-pub(crate) fn ascii_isupper(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b.is_ascii_uppercase())
-}
-
-/// A binary digit.
-pub(crate) fn ascii_isbdigit(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b == b'0' || b == b'1')
-}
-
-/// A hexadecimal digit, in either case.
-pub(crate) fn ascii_isxdigit(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b.is_ascii_hexdigit())
-}
-
-/// A character that may appear in an identifier: a letter, a digit or `_`.
-pub(crate) fn ascii_isident(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
-
-/// Horizontal whitespace: a space or a tab. Vim's notion of "white".
-pub(crate) fn ascii_iswhite(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| b == b' ' || b == b'\t')
-}
-
-/// Horizontal whitespace, or the end of the string.
-pub(crate) fn ascii_iswhite_or_nul(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| matches!(b, b' ' | b'\t' | 0))
-}
-
-/// Horizontal whitespace, a newline, or the end of the string.
-pub(crate) fn ascii_iswhite_nl_or_nul(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | 0))
-}
-
-/// Whitespace as `isspace()` sees it: `\t\n\v\f\r` or a space.
-pub(crate) fn ascii_isspace(c: impl Into<c_int>) -> bool {
-    as_byte(c.into()).is_some_and(|b| (9..=13).contains(&b) || b == b' ')
-}
+pub(crate) use unicode::ascii::{
+    ascii_isalpha, ascii_isbdigit, ascii_isdigit, ascii_isident, ascii_isspace, ascii_isupper,
+    ascii_iswhite, ascii_iswhite_nl_or_nul, ascii_iswhite_or_nul, ascii_isxdigit,
+};
 
 /// The path separator as a string, for the code that appends one.
 pub(crate) const PATHSEPSTR: &::core::ffi::CStr = c"/";
@@ -125,6 +61,8 @@ pub(crate) const CTRL_RSB: u8 = 0x1d;
 
 #[cfg(test)]
 mod tests {
+    use core::ffi::c_int;
+
     use super::*;
 
     #[test]

@@ -18,6 +18,7 @@ use super::Rex;
 use crate::cstr;
 use crate::host::Host;
 use crate::{byte_count, low_byte};
+pub(crate) use unicode::ascii::{memchr_in, nul_at};
 
 pub(crate) use unicode::{MAX_MCO, MB_MAXBYTES};
 
@@ -32,41 +33,6 @@ pub(crate) fn utf_char2len(c: Codepoint) -> c_int {
         5 => 5,
         _ => 6,
     }
-}
-
-/// Where the first `needle` in `hay` is.
-///
-/// The scan for a pattern's first character runs over what is left of a
-/// line every time a match has nowhere to go on from, and a line is
-/// usually short and sometimes megabytes. A loop that leaves at the first
-/// hit is not vectorised, so the search goes a block at a time: whether a
-/// block holds the needle is asked of all its bytes with no branch between
-/// them, which the compiler turns into vector compares, and only the block
-/// that does is searched byte by byte.
-///
-/// Measured (instructions, release): in line like this, a search over an
-/// ordinary line costs less than the call to the C library's `memchr` did;
-/// over a megabyte it costs about 0.2 instructions a byte more than that
-/// `memchr`'s AVX2. The standard library's own search (`[u8]::contains`,
-/// `BufRead::skip_until`) is a word at a time and costs four times what
-/// the blocks do.
-#[inline]
-pub(crate) fn memchr_in(hay: &[u8], needle: u8) -> Option<usize> {
-    const STRIDE: usize = 32;
-    let mut clear = 0;
-    for block in hay.as_chunks::<STRIDE>().0 {
-        if block
-            .iter()
-            .fold(false, |hit, &byte| hit | (byte == needle))
-        {
-            break;
-        }
-        clear += STRIDE;
-    }
-    hay[clear..]
-        .iter()
-        .position(|&byte| byte == needle)
-        .map(|at| clear + at)
 }
 
 /// Where the first `needle` is in the NUL-terminated string `hay` starts
@@ -417,12 +383,6 @@ pub(crate) fn composes_at(
 #[inline(always)]
 fn head(text: &[u8], n: usize) -> &[u8] {
     &text[..n.min(text.len())]
-}
-
-/// Where the first NUL in `text` is, or its length: `strlen` over a slice.
-#[inline(always)]
-pub(crate) fn nul_at(text: &[u8]) -> usize {
-    memchr_in(text, 0).unwrap_or(text.len())
 }
 
 /// `text[i..]` up to its terminator, at most `n` bytes: what a pointer form

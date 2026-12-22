@@ -19,6 +19,7 @@ use crate::format::{
     Errorformat, FMT_PATTERN_M, FMT_PATTERN_R, FMT_PATTERNS, Format, Groups, Regex,
 };
 use crate::narrow::long_as_int;
+use unicode::ascii::until_nul;
 
 /// How long a file name, module name or search pattern gets. A longer one
 /// is truncated, as Vim's fixed buffers truncate it.
@@ -175,11 +176,6 @@ pub struct Fields {
     pub kind: u8,
     /// The line named a real position, so the entry can be jumped to.
     pub valid: bool,
-}
-
-/// `bytes` up to the first NUL in them, as C's string functions see them.
-fn until_nul(bytes: &[u8]) -> &[u8] {
-    &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())]
 }
 
 /// `text` past its leading spaces and tabs.

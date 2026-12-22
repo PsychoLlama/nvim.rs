@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 use denseset::{MapKey, ProbeTable};
+use unicode::ascii::until_nul;
 use unicode::{Codepoint, MB_MAXCHAR, arabic, char_at, char_len, char_span, encode_char};
 
 /// The most bytes a glyph's text takes, a NUL after it included.
@@ -139,12 +140,6 @@ impl Glyph {
         let [_, a, b, c] = self.0;
         usize::from(a) | usize::from(b) << 8 | usize::from(c) << 16
     }
-}
-
-/// The text before the first NUL of `bytes`.
-fn until_nul(bytes: &[u8]) -> &[u8] {
-    let len = bytes.iter().position(|&b| b == 0);
-    &bytes[..len.unwrap_or(bytes.len())]
 }
 
 /// The clusters too long for a [`Glyph`] to hold, each stored once.

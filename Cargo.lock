@@ -149,6 +149,7 @@ name = "nvim-errorformat"
 version = "0.0.0"
 dependencies = [
  "nvim-regexp",
+ "nvim-unicode",
 ]
 
 [[package]]

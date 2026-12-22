@@ -1,5 +1,6 @@
 //! When two lines count as equal.
 
+pub(crate) use unicode::ascii::{byte_at, is_white, white as white_len};
 use unicode::text::{CBytes, cluster_len_in, head_off_in};
 use unicode::{Codepoint, arabic::is_lam_alef, char_at, encode_char, strnicmp_in};
 
@@ -16,23 +17,6 @@ pub struct Rules {
     pub ignore_white: bool,
     /// White space at the end of a line does not matter.
     pub ignore_white_at_end: bool,
-}
-
-/// The byte at `at`, a NUL past the end.
-#[inline]
-pub(crate) fn byte_at(text: &[u8], at: usize) -> u8 {
-    text.get(at).copied().unwrap_or(0)
-}
-
-/// Is this a space or a tab?
-#[inline]
-pub(crate) fn is_white(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t')
-}
-
-/// How many bytes of white space `text` starts with.
-pub(crate) fn white_len(text: &[u8]) -> usize {
-    text.iter().take_while(|&&byte| is_white(byte)).count()
 }
 
 /// How many bytes the character at the start of `text` takes, with all that

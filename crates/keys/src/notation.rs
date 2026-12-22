@@ -12,6 +12,7 @@ use crate::host::{Host, PlainHost};
 use crate::number::char_number_at;
 use crate::tables::{self, printed_modifier_flags, printed_modifiers};
 use crate::{Key, ModMask, SpecialKey};
+use unicode::ascii::ascii_isident as is_ident;
 
 /// What the notation refuses. Text that merely is not a key name is not an
 /// error: it stays text.
@@ -340,11 +341,6 @@ impl fmt::Display for Key {
             _ => self.notation(ModMask::NONE).fmt(f),
         }
     }
-}
-
-/// A letter, a digit or an underscore: what a key name is made of.
-fn is_ident(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 /// C's `TOUPPER_ASC`: upper-case an ASCII letter and leave everything else —
