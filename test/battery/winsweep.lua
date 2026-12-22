@@ -735,9 +735,20 @@ end
 --- `jobstop` alone is not enough: the child has to be reaped, or it
 --- outlives this process holding $WORK as its cwd while the next run's
 --- `rm -rf` races it (the cmdsweep s18 lesson).
+---
+--- And `jobstop` is not the way to END it: it sends SIGTERM at once, and a
+--- child that was still alive says "Caught deadly signal 'SIGTERM'" on the
+--- stderr s91 records -- whether it was still alive is up to the scheduler,
+--- so the row differed under a loaded battery only.  Closing the channel is
+--- EOF on the child's stdin, which ends an `--embed` editor on its own; the
+--- signal is left for one that does not go.
 function Child:stop()
-  pcall(vim.fn.jobstop, self.chan)
-  pcall(vim.fn.jobwait, { self.chan }, 10000)
+  pcall(vim.fn.chanclose, self.chan)
+  local ok, codes = pcall(vim.fn.jobwait, { self.chan }, 10000)
+  if not ok or codes[1] == -1 then
+    pcall(vim.fn.jobstop, self.chan)
+    pcall(vim.fn.jobwait, { self.chan }, 10000)
+  end
 end
 
 --- A dying child's stderr, reduced to the part that is a FACT about the
