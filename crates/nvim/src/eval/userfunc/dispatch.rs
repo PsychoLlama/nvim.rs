@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::HeldFunc;
 use crate::memory::XString;
 use crate::winlayer::Win;
 use core::ffi::c_int;
@@ -383,7 +384,7 @@ pub(crate) fn call_func_with(
     let measured = len.is_none();
     let len = len.unwrap_or(text.len());
     if let Some(partial) = partial {
-        func = partial.pt_func.clone();
+        func = partial.user_func();
     }
     if func.is_none() {
         // Every reader of the copy stops at its first NUL, as the C's did.

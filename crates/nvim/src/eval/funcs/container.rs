@@ -5,6 +5,7 @@
 use super::wrappers::{arg_copy, arg_number_chk};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::CopyWalk;
+use crate::eval::typval::FuncPtr;
 use crate::eval::typval::{
     BlobRef, ListRef, LockName, NumBuf, dict_get_number_def, dict_len, index_of, list_copy,
     list_flatten, list_index, list_len, list_uidx, tv_check_for_list_or_blob_arg,
@@ -25,6 +26,7 @@ use crate::message::{emsg, internal_error};
 use crate::message_fmt::msg_bytes;
 use crate::narrow::{len_as_integer, number_as_int};
 use crate::semsg;
+use crate::types::UserFunc;
 use crate::types::{
     BOOL_VAR_TRUE, BoolVarValue, SPECIAL_VAR_NULL, TypVal, VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT,
     VAR_FUNC, VAR_LIST, VAR_NUMBER, VAR_PARTIAL, VAR_SPECIAL, VAR_STRING, VAR_TYPE_BLOB,
@@ -241,7 +243,7 @@ fn get_from_func(args: &[TypVal], result: &mut TypVal) -> bool {
             (
                 partial_name(pt),
                 own,
-                pt.pt_func.as_ref(),
+                pt.pt_func.as_ref().and_then(FuncPtr::get::<UserFunc>),
                 pt.pt_dict.as_ref(),
                 &pt.pt_argv,
             )

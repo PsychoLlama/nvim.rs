@@ -98,9 +98,7 @@ pub(crate) fn partial_name(pt: &Partial) -> &CStr {
     if let Some(name) = &pt.pt_name {
         return name.as_cstr();
     }
-    pt.pt_func
-        .as_ref()
-        .map_or(c"", |func| func.name().as_cstr())
+    pt.pt_func.as_ref().map_or(c"", FuncPtr::name)
 }
 
 /// Release what the last reference to a partial bound, in upstream's order:
@@ -119,7 +117,7 @@ pub(super) fn partial_free(partial: Partial) {
         Some(name) => func_unref_name(name.as_cstr()),
         None => {
             if let Some(func) = pt_func {
-                host().func_release(&func);
+                func.unref();
             }
         }
     }
@@ -300,9 +298,11 @@ mod tests {
 
     /// The partial's allocation -- the value and its count -- which every
     /// bound callable pays. 64 until the copy ID went to 64 bits so a
-    /// long session cannot wrap it (0fda20a18b).
+    /// long session cannot wrap it (0fda20a18b); 72 until the function it
+    /// holds by pointer became a `dyn Function` (a wide pointer), so that
+    /// the value model need not know the editor's `UserFunc`.
     #[test]
-    fn a_partial_is_seventy_two_bytes() {
-        assert_eq!(::core::mem::size_of::<Counted<Partial>>(), 72);
+    fn a_partial_is_eighty_bytes() {
+        assert_eq!(::core::mem::size_of::<Counted<Partial>>(), 80);
     }
 }

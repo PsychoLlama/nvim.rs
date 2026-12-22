@@ -155,7 +155,7 @@ impl TypVal {
     /// (`NUM_ERRORS`, `STR_ERRORS`, `type()`'s codes) and the hundreds of
     /// `== VAR_X` tests keep their spelling instead of becoming matches.
     #[inline(always)]
-    pub const fn v_type(&self) -> crate::types::VarType {
+    pub const fn v_type(&self) -> VarType {
         match self {
             TypVal::Unknown => VAR_UNKNOWN,
             TypVal::Number(_) => VAR_NUMBER,
@@ -177,7 +177,7 @@ impl TypVal {
     /// slot holds once its payload has been released. Panics on a `v_type`
     /// that is not one of the eleven, which is unreachable: they are the
     /// discriminants.
-    pub(crate) const fn empty(v_type: crate::types::VarType) -> TypVal {
+    pub(crate) const fn empty(v_type: VarType) -> TypVal {
         match v_type {
             VAR_UNKNOWN => TypVal::Unknown,
             VAR_NUMBER => TypVal::Number(0),
@@ -186,7 +186,7 @@ impl TypVal {
             VAR_LIST => TypVal::list(None),
             VAR_DICT => TypVal::dict(None),
             VAR_FLOAT => TypVal::Float(0.0),
-            VAR_BOOL => TypVal::Bool(crate::types::BOOL_VAR_FALSE),
+            VAR_BOOL => TypVal::Bool(BOOL_VAR_FALSE),
             VAR_SPECIAL => TypVal::Special(SPECIAL_VAR_NULL),
             VAR_PARTIAL => TypVal::partial(None),
             VAR_BLOB => TypVal::blob(None),
@@ -208,7 +208,7 @@ impl TypVal {
             // The exact `+0.0` a clear writes; `-0.0` compares equal to it
             // and is not the same value.
             TypVal::Float(f) => f.to_bits() == 0,
-            TypVal::Bool(b) => b == crate::types::BOOL_VAR_FALSE,
+            TypVal::Bool(b) => b == BOOL_VAR_FALSE,
             TypVal::Special(s) => s == SPECIAL_VAR_NULL,
             TypVal::String(ref text) | TypVal::Func(ref text) => text.is_none(),
             TypVal::List(ref list) => list.is_none(),
@@ -341,7 +341,7 @@ impl TypVal {
     /// that goes in it is known, and the paths that answer nothing leave the
     /// empty one behind.  Releases nothing, as [`union_writers`].
     #[inline(always)]
-    pub(crate) fn write_empty(&mut self, v_type: crate::types::VarType) {
+    pub(crate) fn write_empty(&mut self, v_type: VarType) {
         self.overwrite(TypVal::empty(v_type));
     }
 

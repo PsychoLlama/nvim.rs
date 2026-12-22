@@ -1,0 +1,446 @@
+//! The value types: what a Vimscript value is, and the containers, partials
+//! and callbacks it can hold.
+
+#![forbid(unsafe_code)]
+
+use super::{BlobRef, DictRef, DictTab, FuncPtr, ListRef, PartialRef};
+use crate::memory::ThinCString;
+use crate::os::libc::{int64_t, uint64_t};
+use crate::types::{Float, LuaRef};
+pub type BoolVarValue = ::core::ffi::c_uint;
+/// The two `VAR_BOOL` values: `v:false` and `v:true`.
+pub const BOOL_VAR_FALSE: BoolVarValue = 0;
+pub const BOOL_VAR_TRUE: BoolVarValue = 1;
+/// A Vimscript or Lua callable, held by whatever registered it.
+///
+/// Neither `Copy` nor `Clone`. Whichever variant is live -- a funcref name,
+/// a `Partial` reference, a `LuaRef`, an expression -- is owned: [`Callback::duplicate`]
+/// takes a second reference, and [`Callback::clear`] gives this one back.
+/// The payloads sit in a [`ManuallyDrop`](::core::mem::ManuallyDrop) so
+/// that no structure's drop glue releases them: the release stays the
+/// explicit `clear` it has always been, which also gives back the funcref's
+/// count on its function.
+///
+/// `#[repr(u32)]` with `None` at zero, because several aggregates that
+/// hold one are born from all-zero bytes and never write the field:
+/// `Buffer` from `Box::new_zeroed`, `QfList` and a channel's readers from
+/// `mem::zeroed`, `'complete'`'s per-source array from `xcalloc`. A
+/// primitive representation keeps the discriminant a `u32` of its own at
+/// offset zero, out of any niche, so all-zero bytes are `None`.
+#[repr(u32)]
+#[derive(Debug)]
+pub enum Callback {
+    None = 0,
+    /// A function name, owned, plus a counted use of the function.
+    Funcref(::core::mem::ManuallyDrop<ThinCString>) = 1,
+    /// A partial, holding a reference of its own.
+    Partial(::core::mem::ManuallyDrop<PartialRef>) = 2,
+    /// A Lua value in that state's registry.
+    Lua(LuaRef) = 3,
+    /// A Vimscript expression, owned: the value of an "expr" option
+    /// ('foldexpr', 'indentexpr', …), evaluated rather than called.
+    Expr(::core::mem::ManuallyDrop<ThinCString>) = 4,
+}
+
+impl Callback {
+    /// Whether anything is registered.
+    pub const fn is_set(&self) -> bool {
+        !matches!(self, Callback::None)
+    }
+}
+/// One `dictwatcheradd()` registration, held by its dictionary's
+/// `watchers`.
+///
+/// Shared (`Rc`) so that the walk firing it can keep it alive across its
+/// callback while that callback edits the list; `busy` and `needs_free` are
+/// cells for the same reason.
+#[derive(Debug)]
+pub struct DictWatcher {
+    pub callback: Callback,
+    pub key_pattern: Vec<u8>,
+    pub busy: ::core::cell::Cell<bool>,
+    pub needs_free: ::core::cell::Cell<bool>,
+}
+
+impl Drop for DictWatcher {
+    fn drop(&mut self) {
+        self.callback.clear();
+    }
+}
+pub type ListLenSpecials = ::core::ffi::c_int;
+/// The negative lengths `tv_list_alloc` accepts in place of a real count.
+pub const LIST_LEN_UNKNOWN: ListLenSpecials = -1;
+pub const LIST_LEN_SHOULD_KNOW: ListLenSpecials = -2;
+pub const LIST_LEN_MAY_KNOW: ListLenSpecials = -3;
+pub type ScopeType = ::core::ffi::c_uint;
+/// `dv_scope`: whether a dict is a scope dict, and whether it is the
+/// function-local one `l:` refers to by default.
+pub const VAR_NO_SCOPE: ScopeType = 0;
+pub const VAR_SCOPE: ScopeType = 1;
+pub const VAR_DEF_SCOPE: ScopeType = 2;
+pub type SpecialVarValue = ::core::ffi::c_uint;
+/// The only `VAR_SPECIAL` value: `v:null`.
+pub const SPECIAL_VAR_NULL: SpecialVarValue = 0;
+/// `v_lock`, `dv_lock`, `lv_lock`, `bv_lock`: whether a value may be
+/// changed.
+///
+/// Three states, so an enumeration rather than an `int` -- p22's `flags.rs`
+/// ruling, one level down. A `VarLockStatus` that is neither 0, 1 nor 2 was
+/// always unreachable; saying so in the type means the two `_` arms of
+/// `value_check_lock` really are [`Fixed`](Self::Fixed) and the compiler
+/// knows it.
+///
+/// `#[repr(u32)]` because it *is* the `unsigned int` C declared -- these
+/// fields sit in `#[repr(C)]` structs the FFI edge reads, and the zero
+/// pattern a `calloc`'d one starts life with is [`Unlocked`](Self::Unlocked).
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Hash)]
+#[repr(u32)]
+pub enum VarLock {
+    /// Changeable.
+    #[default]
+    Unlocked = 0,
+    /// `:lockvar` set this, and `:unlockvar` can clear it.
+    Locked = 1,
+    /// A slot that cannot be unlocked at all: `v:` variables, `a:`
+    /// arguments, `a:000` and a `\=` expression's submatch list.
+    Fixed = 2,
+}
+
+impl VarLock {
+    /// Whether a change is forbidden -- either lock state answers yes.
+    pub const fn is_locked(self) -> bool {
+        !matches!(self, VarLock::Unlocked)
+    }
+
+    /// Upstream's `CHANGE_LOCK`: what this status becomes under
+    /// `:lockvar` (`lock`) or `:unlockvar`.
+    ///
+    /// [`Fixed`](Self::Fixed) never changes -- that is a slot that cannot
+    /// be unlocked at all, not merely one that is locked.
+    pub const fn changed(self, lock: bool) -> VarLock {
+        match self {
+            VarLock::Fixed => VarLock::Fixed,
+            _ if lock => VarLock::Locked,
+            _ => VarLock::Unlocked,
+        }
+    }
+}
+pub type VarType = ::core::ffi::c_uint;
+/// `TypVal::v_type` — which arm of `TypVal::vval` is live.
+pub const VAR_UNKNOWN: VarType = 0;
+pub const VAR_NUMBER: VarType = 1;
+pub const VAR_STRING: VarType = 2;
+pub const VAR_FUNC: VarType = 3;
+pub const VAR_LIST: VarType = 4;
+pub const VAR_DICT: VarType = 5;
+pub const VAR_FLOAT: VarType = 6;
+pub const VAR_BOOL: VarType = 7;
+pub const VAR_SPECIAL: VarType = 8;
+pub const VAR_PARTIAL: VarType = 9;
+pub const VAR_BLOB: VarType = 10;
+/// The numbers `type()` answers with.  A separate enum from [`VarType`]:
+/// funcref and partial share one code, and the codes are the documented
+/// `v:t_*` values, so they are not free to follow `v_type`.
+pub type VarTypeCode = ::core::ffi::c_uint;
+pub const VAR_TYPE_NUMBER: VarTypeCode = 0;
+pub const VAR_TYPE_STRING: VarTypeCode = 1;
+pub const VAR_TYPE_FUNC: VarTypeCode = 2;
+pub const VAR_TYPE_LIST: VarTypeCode = 3;
+pub const VAR_TYPE_DICT: VarTypeCode = 4;
+pub const VAR_TYPE_FLOAT: VarTypeCode = 5;
+pub const VAR_TYPE_BOOL: VarTypeCode = 6;
+pub const VAR_TYPE_SPECIAL: VarTypeCode = 7;
+pub const VAR_TYPE_BLOB: VarTypeCode = 10;
+/// Longest variable name `eval_variable` will look up without allocating.
+pub const VAR_SHORT_LEN: ::core::ffi::c_uint = 20;
+/// A reference count.
+///
+/// Every refcounted object in the tree -- lists, dictionaries, blobs,
+/// partials, user functions, funccalls, argument lists, location-list
+/// stacks -- counts its owners in one of these. On the wire it is still
+/// the `int` C declared: `#[repr(transparent)]` over a `Cell<c_int>`, which
+/// is itself transparent, so no struct's layout moves and the FFI edge sees
+/// an integer.
+///
+/// A `Cell`, because taking or giving back a reference is not an edit of
+/// the object: a value handle clones and drops through a *shared* view of
+/// its object, and a holder may be reading the same object at that moment
+/// (a walk over a dictionary that copies one of its values out). Counting
+/// through `&self` is what makes that sound; a `&mut` count lent from a
+/// shared handle was not.
+///
+/// What it does **not** have is arithmetic operators. `+= 1` scattered
+/// across eighty-two call sites is how a port leaks and double-frees;
+/// naming the two directions [`retain`](Self::retain) and
+/// [`release`](Self::release) puts every one of them through four lines
+/// of code, and makes a stray increment a compile error rather than a
+/// bug that shows up as a use-after-free three commands later.
+///
+/// [`release`](Self::release) answers what is left, because *every*
+/// caller of it asks: the point of decrementing is to find out whether
+/// this was the last owner.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[repr(transparent)]
+pub struct Refcount(::core::cell::Cell<::core::ffi::c_int>);
+
+impl Refcount {
+    /// Nobody owns this yet. What `xcalloc` leaves behind, and what a
+    /// dictionary allocated for a scope that is about to adopt it holds
+    /// until the adoption.
+    pub const fn zero() -> Refcount {
+        Refcount::new(0)
+    }
+
+    /// Exactly one owner: what an allocator hands back.
+    pub const fn one() -> Refcount {
+        Refcount::new(1)
+    }
+
+    /// A count of `n` owners, for the handful of places that seed one
+    /// with something other than 0 or 1 (`DO_NOT_FREE_CNT`).
+    pub const fn new(n: ::core::ffi::c_int) -> Self {
+        Refcount(::core::cell::Cell::new(n))
+    }
+
+    /// The count as an integer, for messages and assertions. Not for
+    /// arithmetic -- there is no way to write the result back.
+    pub fn get(&self) -> ::core::ffi::c_int {
+        self.0.get()
+    }
+
+    /// One more owner.
+    pub fn retain(&self) {
+        self.0.set(self.0.get() + 1);
+    }
+
+    /// One fewer owner; answers how many are left. Zero means the caller
+    /// released the last reference and now owes the object its teardown.
+    pub fn release(&self) -> ::core::ffi::c_int {
+        let left = self.0.get() - 1;
+        self.0.set(left);
+        left
+    }
+
+    /// Overwrite the count. Only for an object whose holders are being
+    /// re-established wholesale: a function defined over an old one's
+    /// record takes the table's one reference, whatever it counted before.
+    pub fn reset(&self, n: ::core::ffi::c_int) {
+        self.0.set(n);
+    }
+
+    /// Whether somebody other than the caller holds a reference, so
+    /// dropping the caller's cannot free the object.
+    pub fn is_shared(&self) -> bool {
+        self.0.get() > 1
+    }
+}
+
+/// The garbage collector's mark on a container, from `get_copy_id`. 64
+/// bits wide: a session long-lived enough to collect 2^30 times would
+/// otherwise wrap the counter onto a stale mark, and a container would read
+/// as already visited.
+pub type CopyId = i64;
+
+/// A `Blob`: a byte vector and a lock. Its reference count and borrow word
+/// sit beside it, in the [`Counted`](crate::eval::typval::Counted) a
+/// [`BlobRef`] points at.
+#[derive(Debug)]
+pub struct Blob {
+    pub bv_data: Vec<u8>,
+    pub bv_lock: VarLock,
+}
+/// A `Dict`.
+///
+/// Neither `Copy` nor `Clone`: it owns its hashtab -- and through it the
+/// items every key points into -- its watchers and a Lua table
+/// reference, none of which a second holder may free. What says who holds
+/// it -- the reference count, the borrow word, the collector's registry slot,
+/// the deep copy's memo -- sits beside it, in the
+/// [`DictBox`](crate::eval::typval::DictBox) a [`DictRef`] points at.
+#[derive(Debug)]
+pub struct Dict {
+    pub dv_lock: VarLock,
+    pub dv_scope: ScopeType,
+    /// The garbage collector's mark.
+    pub dv_copy_id: CopyId,
+    pub dv_hashtab: DictTab,
+    pub watchers: Vec<::std::rc::Rc<DictWatcher>>,
+    pub lua_table_ref: LuaRef,
+}
+/// One item of a [`List`].
+///
+/// `li_lock` is the *slot's* lock -- `:lockvar l[0]` locks the place, not the
+/// value that happens to sit in it -- so it lives here rather than in the
+/// value.  See [`TypVal`].
+///
+/// Twenty-four bytes and no links: the list owns its items in an array, so
+/// an item's identity is its index and there is nothing to thread.
+#[derive(Debug)]
+pub struct ListItem {
+    pub li_tv: TypVal,
+    pub li_lock: VarLock,
+}
+
+impl ListItem {
+    /// An unlocked slot holding `tv`.  Every push starts here; the two
+    /// places that want a locked one (`a:000`, the submatch list) set
+    /// `li_lock` afterwards.
+    pub const fn new(li_tv: TypVal) -> ListItem {
+        ListItem {
+            li_tv,
+            li_lock: VarLock::Unlocked,
+        }
+    }
+}
+
+/// A Vimscript List: an array of values and the cursors (`lv_watch`) of
+/// whatever `:for` loops are walking it. What says who holds it sits beside
+/// it, in the [`ListBox`](crate::eval::typval::ListBox) a [`ListRef`] points
+/// at.
+///
+/// The items are owned outright -- dropping the list drops them -- which is
+/// why an item's identity outside the array is an *index* and not an
+/// address.  [`ListWatch`] is the one identity that has to survive an edit,
+/// and `tv_list_watch_*` is what keeps it pointing at the same item.
+#[derive(Debug)]
+pub struct List {
+    pub lv_items: Vec<ListItem>,
+    /// The `:for` cursors on this list, each named by its `id`.
+    pub lv_watch: Vec<ListWatch>,
+    /// The garbage collector's mark.
+    pub lv_copy_id: CopyId,
+    pub lv_lock: VarLock,
+    pub lua_table_ref: LuaRef,
+}
+
+impl List {
+    /// An empty list: what a fresh allocation is written with.
+    ///
+    /// A `const` and not `Default` because a zeroed allocation is *not* a
+    /// valid `List` -- `lv_items` is a `Vec`, whose pointer is never null.
+    pub const fn empty() -> List {
+        List {
+            lv_items: Vec::new(),
+            lv_watch: Vec::new(),
+            lv_copy_id: 0,
+            lv_lock: VarLock::Unlocked,
+            // `LUA_NOREF`: no Lua table mirrors this list.
+            lua_table_ref: -2,
+        }
+    }
+}
+
+/// A `:for` loop's cursor into the list it is walking: the index of the item
+/// it will hand out next, or [`ListWatch::ENDED`] once it has run off the
+/// end.
+///
+/// The list owns its cursors; a loop holds the `id` its cursor was
+/// registered under and asks the list for the index.
+#[derive(Clone, Debug)]
+pub struct ListWatch {
+    /// Unique among the cursors of one list.
+    pub id: u32,
+    pub index: ::core::ffi::c_int,
+}
+
+impl ListWatch {
+    /// The cursor is past the last item.  Upstream spelled this a NULL
+    /// `lw_item`, and it is *sticky*: a loop whose body appends to the list
+    /// it is walking still ends, because the cursor ran off the end before
+    /// the item existed.
+    pub const ENDED: ::core::ffi::c_int = -1;
+}
+/// A partial: a function plus bound arguments and an optional `self` dict.
+///
+/// It owns its name, its arguments and its dictionary reference; the last
+/// [`PartialRef`] going is what releases them (`partial_free`, in upstream's
+/// order). Built in place with [`PartialRef::new`].
+///
+/// **Fixed once built.** A handle lends only shared borrows of it, so any
+/// number of holders may read it across user code; the collector's mark is a
+/// `Cell`, and the free's walk takes the contents out through the last
+/// handle ([`PartialRef::get_mut`]).
+#[derive(Debug)]
+pub struct Partial {
+    pub pt_copy_id: ::core::cell::Cell<CopyId>,
+    /// The function's name, holding a reference to it by name. `None` when
+    /// `pt_func` is the function instead.
+    pub pt_name: Option<ThinCString>,
+    pub pt_func: Option<FuncPtr>,
+    pub pt_auto: bool,
+    pub pt_argv: Vec<TypVal>,
+    pub pt_dict: Option<DictRef>,
+}
+/// A Vimscript value.
+///
+/// Eleven kinds, one payload each, sixteen bytes: the tag and, beside it, the
+/// eight the payload needs.  `#[repr(u32)]` because it lets the
+/// discriminants *be* the [`VarType`] codes, so `type()`, the error tables and
+/// the `tv_check_for_*_arg` family keep reading a number rather than matching
+/// eleven arms.  [`v_type`](Self::v_type) is that number.
+///
+/// **The lock is not here.** `:lockvar l[0]` locks the place, not the value in
+/// it, so the lock lives on the [`ListItem`]/[`DictItem`](crate::eval::typval::DictItem)
+/// -- which is also what keeps this type at sixteen bytes, since an enum has
+/// nowhere to put a second field.
+///
+/// [`VAR_STRING`] and [`VAR_FUNC`] shared `v_string` in the union and are two
+/// variants here: the string a funcref holds is a *name*, and copying one
+/// takes a reference to the function as well.
+///
+/// The value owns every payload: `Drop` is `tv_clear` and `Clone` is
+/// `tv_copy`. A string is a [`ThinCString`] -- one word, so the value stays
+/// sixteen bytes; `Option`'s `None` is the null string.
+///
+/// **Every payload is released by [`TypVal`]'s own `Drop`, never by field
+/// glue.** The strings and the container handles are held in a
+/// [`ManuallyDrop`] to say so:
+/// `tv_clear` walks a value *iteratively* and takes each handle out of its
+/// slot itself, so a field destructor after it would be dead code -- and the
+/// compiler cannot know that, so it emits the switch anyway and every
+/// implicit drop of a value pays for it (0.5 % of a non-eval bench, measured).
+/// The invariant a new payload has to keep is the whole of it: whatever owns
+/// something is released by the clear, and the wrapper keeps the compiler
+/// from doing it a second time.
+///
+/// [`ManuallyDrop`]: ::core::mem::ManuallyDrop
+#[repr(u32)]
+#[derive(Debug)]
+pub enum TypVal {
+    /// No value: what a fresh slot holds, and what one is left as after being
+    /// moved out of.
+    Unknown = VAR_UNKNOWN,
+    /// An integer.
+    Number(VarNumber) = VAR_NUMBER,
+    /// A string, owned; `None` is `v:_null_string`.
+    String(::core::mem::ManuallyDrop<Option<ThinCString>>) = VAR_STRING,
+    /// A funcref: an owned function name, plus a reference to the function.
+    /// `None` is a funcref that names nothing (`v:_null_function`'s shape
+    /// before it is resolved, and what a clear leaves).
+    Func(::core::mem::ManuallyDrop<Option<ThinCString>>) = VAR_FUNC,
+    /// A list, owned as one reference; `None` is `v:_null_list`.
+    List(::core::mem::ManuallyDrop<Option<ListRef>>) = VAR_LIST,
+    /// A dictionary, owned as one reference; `None` is `v:_null_dict`.
+    Dict(::core::mem::ManuallyDrop<Option<DictRef>>) = VAR_DICT,
+    /// A float.
+    Float(Float) = VAR_FLOAT,
+    /// `v:true` or `v:false`.
+    Bool(BoolVarValue) = VAR_BOOL,
+    /// `v:null`.
+    Special(SpecialVarValue) = VAR_SPECIAL,
+    /// A partial, owned as one reference; `None` is a funcref that could
+    /// not be built.
+    Partial(::core::mem::ManuallyDrop<Option<PartialRef>>) = VAR_PARTIAL,
+    /// A blob, owned as one reference; `None` is `v:_null_blob`.
+    Blob(::core::mem::ManuallyDrop<Option<BlobRef>>) = VAR_BLOB,
+}
+pub type UVarNumber = uint64_t;
+pub type VarNumber = int64_t;
+
+/// How `string()` spells a `v:false`/`v:true`, by `BoolVarValue`.
+pub(crate) const BOOL_VAR_NAMES: [&core::ffi::CStr; 2] = [c"v:false", c"v:true"];
+/// How `string()` spells a `v:null`, by `SpecialVarValue`.
+pub(crate) const SPECIAL_VAR_NAMES: [&core::ffi::CStr; 1] = [c"v:null"];
+/// How deep a nested value may go: `:const` locks this deep, and a deep
+/// copy refuses past it.
+pub const DICT_MAXNEST: core::ffi::c_int = 100;

@@ -9,7 +9,9 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
+use crate::eval::HeldFunc;
 use crate::eval::Parsed;
+use crate::eval::typval::FuncPtr;
 use crate::eval::typval::{DictRef, PartialRef};
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_bytes;
@@ -220,7 +222,7 @@ fn make_lambda(body: &[u8], args: Vec<Box<[u8]>>, uses_locals: bool) -> Partial 
     func.script_ctx.set(sctx);
 
     Partial {
-        pt_func: Some(func),
+        pt_func: Some(FuncPtr::new(func)),
         ..Partial::empty()
     }
 }
@@ -246,7 +248,7 @@ pub(crate) fn set_selfdict(result: &mut TypVal, selfdict: &DictRef) {
 /// came out of.
 pub fn make_partial(selfdict: &DictRef, result: &mut TypVal) {
     let held = result.partial_ref();
-    let func = if let Some(func) = held.and_then(|held| held.pt_func.clone()) {
+    let func = if let Some(func) = held.and_then(HeldFunc::user_func) {
         Some(func)
     } else {
         let fname = if result.v_type() == VAR_FUNC || result.v_type() == VAR_STRING {
@@ -292,9 +294,9 @@ pub fn make_partial(selfdict: &DictRef, result: &mut TypVal) {
         if let Some(name) = &ret_pt.pt_name {
             func_ref_name(name);
             part.pt_name = Some(name.clone());
-        } else if let Some(func) = &ret_pt.pt_func {
-            func_ptr_ref(func);
-            part.pt_func = Some(func.clone());
+        } else if let Some(func) = ret_pt.user_func() {
+            func_ptr_ref(&func);
+            part.pt_func = Some(FuncPtr::new(func));
         }
         part.pt_argv = ret_pt.pt_argv.clone();
         drop(ret_pt);

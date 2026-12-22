@@ -160,7 +160,7 @@ impl NumBuf {
             }
             VAR_STRING => Ok(tv.string_cstr().unwrap_or(c"")),
             VAR_BOOL => {
-                let which = tv.as_bool().unwrap_or(crate::types::BOOL_VAR_FALSE);
+                let which = tv.as_bool().unwrap_or(BOOL_VAR_FALSE);
                 Ok(self.copied(BOOL_VAR_NAMES[which as usize]))
             }
             VAR_SPECIAL => {

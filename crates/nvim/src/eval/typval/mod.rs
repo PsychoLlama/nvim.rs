@@ -1,8 +1,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::eval::DICT_MAXNEST;
-use crate::eval::encode::{BOOL_VAR_NAMES, SPECIAL_VAR_NAMES};
 use crate::eval::gc::{RootId, root_dict, root_list, unroot_dict, unroot_list};
 use crate::eval::userfunc::{is_funccal_local_dict, set_selfdict};
 use crate::eval::vars::is_globvar_dict;
@@ -15,18 +13,15 @@ use crate::message::{
     E_VALUE_IS_LOCKED_STR,
 };
 use crate::os::libc::{int64_t, ptrdiff_t};
-use crate::types::{
-    BOOL_VAR_TRUE, Blob, BoolVarValue, Callback, Dict, DictWatcher, Float, LineNr, List, ListItem,
-    ListWatch, LuaRef, Partial, SPECIAL_VAR_NULL, SpecialVarValue, TypVal, VAR_BLOB, VAR_BOOL,
-    VAR_DICT, VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NO_SCOPE, VAR_NUMBER, VAR_PARTIAL, VAR_SPECIAL,
-    VAR_STRING, VAR_UNKNOWN, VarLock, VarNumber,
-};
+use crate::types::{Float, LineNr, LuaRef};
 use i18n::gettext;
 use luajit::ffi::LUA_NOREF;
 
 // The carve of the transpiled module; see each child's docs.
+pub(crate) mod defs;
+pub use self::defs::*;
 mod host;
-pub use self::host::ValueHost;
+pub use self::host::{FuncPtr, Function, ValueHost};
 pub(crate) use self::host::{func_ref_name, func_unref_name, host, interrupted, lua_release};
 mod access;
 pub use self::access::*;

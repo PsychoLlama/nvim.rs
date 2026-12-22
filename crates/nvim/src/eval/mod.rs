@@ -22,6 +22,7 @@ pub mod typval;
 pub(crate) mod typval_encode;
 pub mod userfunc;
 mod value_host;
+pub(crate) use self::value_host::HeldFunc;
 pub mod vars;
 pub mod window;
 
@@ -120,8 +121,7 @@ pub const FNE_INCL_BR: c_int = 1 as c_int;
 pub const FNE_CHECK_START: c_int = 2 as c_int;
 /// The separator of an autoload name's path: `foo#bar#baz()`.
 pub const AUTOLOAD_CHAR: u8 = b'#';
-/// How deep `:const` locks the value it stores.
-pub const DICT_MAXNEST: c_int = 100 as c_int;
+pub use crate::eval::typval::DICT_MAXNEST;
 
 /// The messages this tree reports, as the C spells them. Each is a
 /// format string for `semsg` or a plain one for `emsg`; both want a

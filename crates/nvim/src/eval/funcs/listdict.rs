@@ -11,7 +11,6 @@ use crate::message::{E_INVARG, E_LISTREQ, emsg};
 use crate::narrow::number_as_int;
 use crate::os::libc::ptrdiff_t;
 use crate::semsg;
-use crate::types::*;
 use i18n::gettext;
 
 /// `items()`: index/value pairs of a string, list, blob or dictionary.

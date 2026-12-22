@@ -7,8 +7,10 @@ use crate::ascii::ascii_isdigit;
 use crate::autocmd::{au_exists, autocmd_supported};
 use crate::env::expand_env;
 use crate::eval::AUTOLOAD_CHAR;
+use crate::eval::HeldFunc;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::gc::{GARBAGE_COLLECT_AT_EXIT, WANT_GARBAGE_COLLECT};
+use crate::eval::typval::FuncPtr;
 use crate::eval::typval::{
     ListRef, NumBuf, PartialRef, list_iter, list_len, tv_check_for_dict_arg, tv_check_for_list_arg,
 };
@@ -432,13 +434,14 @@ fn common_function(args: &[TypVal], result: &mut TypVal, is_funcref: bool) {
         pt.pt_auto = bound.pt_auto;
     }
 
-    if let Some(func) = arg_pt.and_then(|bound| bound.pt_func.as_ref()) {
-        func_ptr_ref(func);
-        pt.pt_func = Some(func.clone());
+    if let Some(func) = arg_pt.and_then(HeldFunc::user_func) {
+        func_ptr_ref(&func);
+        pt.pt_func = Some(FuncPtr::new(func));
     } else if is_funcref {
         let trans_name = trans_name.as_deref().unwrap_or_default();
-        pt.pt_func = find_func(trans_name);
-        if let Some(func) = &pt.pt_func {
+        let func = find_func(trans_name);
+        pt.pt_func = func.clone().map(FuncPtr::new);
+        if let Some(func) = &func {
             func_ptr_ref(func);
         }
     } else {

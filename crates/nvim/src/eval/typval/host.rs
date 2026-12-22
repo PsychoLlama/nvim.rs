@@ -13,7 +13,10 @@
 use core::ffi::CStr;
 use core::fmt::Debug;
 
-use crate::types::{LuaRef, UserFunc};
+use std::any::Any;
+use std::rc::Rc;
+
+use crate::types::LuaRef;
 use luajit::ffi::LUA_NOREF;
 
 /// The editor around the value model.
@@ -24,8 +27,6 @@ pub trait ValueHost: Debug {
     /// Give back a use of the function `name` names, clearing it when that
     /// was the last. Only a name [`counted_by_name`] accepts gets here.
     fn func_unref(&self, name: &CStr);
-    /// Give back a use of `func`, held by pointer.
-    fn func_release(&self, func: &UserFunc);
     /// Release a reference in Lua's registry.
     fn lua_release(&self, reference: LuaRef);
     /// Whether the user interrupted (CTRL-C).
@@ -41,6 +42,49 @@ pub trait ValueHost: Debug {
     /// Report an error message formatted elsewhere.
     fn emsg_text(&self, text: String) -> bool {
         self.emsg_with(&|| text.clone())
+    }
+}
+
+/// A function a partial holds by pointer: the editor's user function, which
+/// the value model knows only by name and by the use the partial counts.
+pub trait Function: Any + Debug {
+    /// The name the function table holds it under.
+    fn name(&self) -> &CStr;
+    /// Give back the use a partial held, clearing the function when that was
+    /// the last.
+    fn unref(&self);
+}
+
+/// A partial's function, held by pointer.
+#[derive(Clone, Debug)]
+pub struct FuncPtr(Rc<dyn Function>);
+
+impl FuncPtr {
+    /// Hold `func`. The caller has counted the use this holds.
+    pub fn new<F: Function>(func: Rc<F>) -> FuncPtr {
+        FuncPtr(func)
+    }
+
+    /// The function's name.
+    #[inline]
+    pub fn name(&self) -> &CStr {
+        self.0.name()
+    }
+
+    /// The function, as the editor's type `F`.
+    #[inline]
+    pub fn get<F: Function>(&self) -> Option<&F> {
+        (&*self.0 as &dyn Any).downcast_ref::<F>()
+    }
+
+    /// The function, as a shared `F`.
+    pub fn rc<F: Function>(&self) -> Option<Rc<F>> {
+        (Rc::clone(&self.0) as Rc<dyn Any>).downcast::<F>().ok()
+    }
+
+    /// Give back the use this held.
+    pub(crate) fn unref(&self) {
+        self.0.unref();
     }
 }
 

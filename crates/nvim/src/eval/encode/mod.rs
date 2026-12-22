@@ -22,7 +22,7 @@
 
 use crate::mbyte::Codepoint;
 use crate::memory::ThinCString;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 
 use crate::eval::typval::{dict_find, list_len};
 use crate::eval::typval_encode::{ConvPath, Flow, Frame, PartialStage};
@@ -57,11 +57,6 @@ pub const SURROGATE_HI_END: c_int = 0xdbff;
 pub const SURROGATE_LO_START: c_int = 0xdc00;
 pub const SURROGATE_LO_END: c_int = 0xdfff;
 pub const SURROGATE_FIRST_CHAR: c_int = 0x10000;
-
-/// How `string()` spells a `v:false`/`v:true`, by `BoolVarValue`.
-pub(crate) const BOOL_VAR_NAMES: [&CStr; 2] = [c"v:false", c"v:true"];
-/// How `string()` spells a `v:null`, by `SpecialVarValue`.
-pub(crate) const SPECIAL_VAR_NAMES: [&CStr; 1] = [c"v:null"];
 
 /// Set once a `string()`/`echo` dump has reported a self-reference, so the
 /// user is told once rather than once per cycle.

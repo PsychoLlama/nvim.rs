@@ -27,6 +27,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::HeldFunc;
 use crate::guard::Depth;
 use crate::types::CopyId;
 use core::ffi::c_int;
@@ -490,7 +491,7 @@ pub(crate) fn set_ref_in_item_partial(
     }
 
     let name = pt.pt_name.as_ref().map(|name| name.as_bytes());
-    let mut abort = set_ref_in_func(name, pt.pt_func.as_ref(), copy_id);
+    let mut abort = set_ref_in_func(name, pt.user_func().as_ref(), copy_id);
     if let Some(dict) = &pt.pt_dict {
         abort = abort
             || set_ref_in_item_dict(

@@ -1030,7 +1030,7 @@ mod tests {
         ] {
             // SAFETY: `repr(u32)` puts the discriminant first, and it is a
             // `u32`.
-            let tag = unsafe { *(&raw const tv).cast::<crate::types::VarType>() };
+            let tag = unsafe { *(&raw const tv).cast::<VarType>() };
             assert_eq!(tag, tv.v_type());
         }
     }
