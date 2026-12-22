@@ -64,14 +64,15 @@ impl Win {
         let checked = {
             let syn = self.syntax().read();
             // Loading the language files failed.
-            if syn.b_spell.langs.is_empty() {
+            if syn.spell.b_spell.langs.is_empty() {
                 return (1, HLF_COUNT);
             }
-            let want_capital = syn.b_cap_prog.is_some()
+            let want_capital = syn.spell.b_cap_prog.is_some()
                 && capcol
                     .as_deref()
                     .is_some_and(|&column| column == ColNr::ZERO);
-            let checked = DICTIONARIES.with(|dicts| dicts.check(&syn.b_spell, text, want_capital));
+            let checked =
+                DICTIONARIES.with(|dicts| dicts.check(&syn.spell.b_spell, text, want_capital));
             drop(syn);
             checked
         };
@@ -97,7 +98,7 @@ impl Win {
         // Sitting on a non-word character is not an error; step over it and
         // look for a word after it.
         if let Some(capcol) = capcol
-            && self.syntax().read().b_cap_prog.is_some()
+            && self.syntax().read().spell.b_cap_prog.is_some()
         {
             // Did a sentence end here?
             let mut regmatch = RegMatch::new(self.take_cap_prog(), false);
@@ -127,14 +128,16 @@ fn highlight(verdict: Verdict) -> Hlf {
 /// Whether spell checking is on for `window` and a language is actually loaded.
 pub fn spell_check_window(window: Win) -> bool {
     let syn = window.syntax().read();
-    window.wo_spell() != 0 && syn.b_p_spl.first_byte() != 0 && !syn.b_spell.langs.is_empty()
+    window.wo_spell() != 0
+        && syn.spell.b_p_spl.first_byte() != 0
+        && !syn.spell.b_spell.langs.is_empty()
 }
 
 /// Whether spell checking is *off* for `window`, giving an error if so.
 pub fn no_spell_checking(window: Win) -> bool {
     if window.wo_spell() == 0
-        || window.syntax().read().b_p_spl.first_byte() == 0
-        || window.syntax().read().b_spell.langs.is_empty()
+        || window.syntax().read().spell.b_p_spl.first_byte() == 0
+        || window.syntax().read().spell.b_spell.langs.is_empty()
     {
         emsg(gettext(E_NO_SPELL));
         return true;
@@ -149,7 +152,7 @@ pub fn no_spell_checking(window: Win) -> bool {
 /// a line that means looking at the previous line, with a space standing
 /// in for the line break.
 pub fn check_need_cap(window: Win, lnum: LineNr, col: ColNr) -> bool {
-    if window.syntax().read().b_cap_prog.is_none() {
+    if window.syntax().read().spell.b_cap_prog.is_none() {
         return false;
     }
 
@@ -179,7 +182,7 @@ pub fn check_need_cap(window: Win, lnum: LineNr, col: ColNr) -> bool {
     // Does a sentence end before the word?
     let starts_word = |text: &[u8]| {
         let syn = window.syntax().read();
-        DICTIONARIES.with(|dicts| dicts.chars(&syn.b_spell.words).is_word_not_mid(text))
+        DICTIONARIES.with(|dicts| dicts.chars(&syn.spell.b_spell.words).is_word_not_mid(text))
     };
     let mut need_cap = false;
     let mut regmatch = RegMatch::new(window.take_cap_prog(), false);
@@ -247,7 +250,7 @@ fn sentence_before(prev: &[u8]) -> CapCheck {
 /// an offset into it.
 pub fn spell_to_word_end(text: &[u8], win: Win) -> usize {
     let syn = win.syntax().read();
-    let end = DICTIONARIES.with(|dicts| dicts.chars(&syn.b_spell.words).word_end(text));
+    let end = DICTIONARIES.with(|dicts| dicts.chars(&syn.spell.b_spell.words).word_end(text));
     drop(syn);
     end
 }
@@ -268,7 +271,11 @@ pub fn spell_word_start(startcol: c_int) -> c_int {
 
     let syn = win.syntax().read();
     let from = usize::try_from(startcol).unwrap_or(0).min(line.len());
-    let start = DICTIONARIES.with(|dicts| dicts.chars(&syn.b_spell.words).word_start(&line, from));
+    let start = DICTIONARIES.with(|dicts| {
+        dicts
+            .chars(&syn.spell.b_spell.words)
+            .word_start(&line, from)
+    });
     drop(syn);
     drop(line);
 

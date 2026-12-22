@@ -466,7 +466,7 @@ fn finish_window(command: Option<&CStr>, state: &Ecmd) {
     // language.  Can only be done once the buffer is properly set up.
     if state.did_get_winopts
         && Win::current().wo_spell() != 0
-        && c_int::from(Win::current().syntax().read().b_p_spl.first_byte()) != 0
+        && c_int::from(Win::current().syntax().read().spell.b_p_spl.first_byte()) != 0
     {
         let _ = parse_spelllang(Win::current());
     }

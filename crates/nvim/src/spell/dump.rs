@@ -45,6 +45,7 @@ pub fn ex_spellinfo(_excmd: &mut ExArg) {
         Win::current()
             .syntax()
             .read()
+            .spell
             .b_spell
             .langs
             .iter()
@@ -114,7 +115,7 @@ pub fn ex_spelldump(excmd: &mut ExArg) {
 /// them have the same, then a comment naming each file before its words.
 /// With `counts` a word is followed by its `COMMON` count instead.
 fn append_words(counts: bool) {
-    let context = Win::current().syntax().read().b_spell.clone();
+    let context = Win::current().syntax().read().spell.b_spell.clone();
     let regions = DICTIONARIES.with(|dicts| dicts.common_regions(&context));
 
     let mut lnum = LineNr::ZERO;
@@ -189,7 +190,7 @@ impl Host for Completion {
 /// not, in the direction `dir`, which is `FORWARD` after the first: a
 /// `BACKWARD` request applies only once.
 pub(crate) fn complete_spelling(start: &[u8], ignore_case: bool, dir: &mut Direction) {
-    let context = Win::current().syntax().read().b_spell.clone();
+    let context = Win::current().syntax().read().spell.b_spell.clone();
     let case = if ignore_case {
         MatchCase::Ignore
     } else {

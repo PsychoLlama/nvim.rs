@@ -449,11 +449,11 @@ pub fn free_buf_options(buffer: Buf, free_p_ff: bool) {
     buffer.edit().b_p_nf = None;
     buffer.edit().b_p_syn = None;
     buffer.edit().b_s.b_syn_isk = None;
-    buffer.edit().b_s.b_p_spc = None;
-    buffer.edit().b_s.b_p_spf = None;
-    buffer.edit().b_s.b_cap_prog = None;
-    buffer.edit().b_s.b_p_spl = None;
-    buffer.edit().b_s.b_p_spo = None;
+    buffer.edit().b_s.spell.b_p_spc = None;
+    buffer.edit().b_s.spell.b_p_spf = None;
+    buffer.edit().b_s.spell.b_cap_prog = None;
+    buffer.edit().b_s.spell.b_p_spl = None;
+    buffer.edit().b_s.spell.b_p_spo = None;
     buffer.edit().b_p_sua = None;
     buffer.edit().b_p_ft = None;
     buffer.edit().b_p_cink = None;

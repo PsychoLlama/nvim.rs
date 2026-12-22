@@ -485,16 +485,16 @@ fn copy_text_options(b: Buf) {
 /// The spell checking options, with the capital-check pattern compiled.
 fn copy_spell_options(b: Buf) {
     b.edit().b_s.b_syn_isk = None;
-    b.edit().b_s.b_p_spc = p_spc(dup);
+    b.edit().b_s.spell.b_p_spc = p_spc(dup);
     copy_sctx(b, BUF_OPT_SPELLCAPCHECK);
     let _ = compile_cap_prog(b.syntax());
-    b.edit().b_s.b_p_spf = p_spf(dup);
+    b.edit().b_s.spell.b_p_spf = p_spf(dup);
     copy_sctx(b, BUF_OPT_SPELLFILE);
-    b.edit().b_s.b_p_spl = p_spl(dup);
+    b.edit().b_s.spell.b_p_spl = p_spl(dup);
     copy_sctx(b, BUF_OPT_SPELLLANG);
-    b.edit().b_s.b_p_spo = p_spo(dup);
+    b.edit().b_s.spell.b_p_spo = p_spo(dup);
     copy_sctx(b, BUF_OPT_SPELLOPTIONS);
-    b.edit().b_s.set_spell_options(SPO_FLAGS.get());
+    b.edit().b_s.spell.set_options(SPO_FLAGS.get());
 }
 
 /// The indent and format expressions, suffixes and the keymap with its

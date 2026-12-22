@@ -155,10 +155,10 @@ pub const BUF_STRING_OPTIONS: [Field<Buffer, Option<XString>>; 50] = [
     field!(Buffer, b_p_dia),
     field!(Buffer, b_p_tsr),
     field!(Buffer, b_p_lw),
-    field!(Buffer, b_s.b_p_spc),
-    field!(Buffer, b_s.b_p_spf),
-    field!(Buffer, b_s.b_p_spl),
-    field!(Buffer, b_s.b_p_spo),
+    field!(Buffer, b_s.spell.b_p_spc),
+    field!(Buffer, b_s.spell.b_p_spf),
+    field!(Buffer, b_s.spell.b_p_spl),
+    field!(Buffer, b_s.spell.b_p_spo),
     field!(Buffer, b_s.b_syn_isk),
 ];
 

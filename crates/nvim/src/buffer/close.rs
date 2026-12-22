@@ -819,7 +819,7 @@ pub(crate) fn free_buffer_stuff(buffer: Buf, free_flags: c_int) {
     if free_flags & BFF_CLEAR_WIN_INFO != 0 {
         clear_wininfo(buffer); // including window-local options
         free_buf_options(buffer, true);
-        buffer.edit().b_s.b_spell.langs = Vec::new();
+        buffer.edit().b_s.spell.b_spell.langs = Vec::new();
     }
     clear_buf_vars(buffer); // free all internal variables
     if free_flags & BFF_INIT_CHANGEDTICK != 0 {

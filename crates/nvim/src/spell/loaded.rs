@@ -58,14 +58,14 @@ pub(crate) fn put_lang(id: LangId, slang: Box<SpellLang>) {
 pub fn eval_soundfold(word: &CStr) -> XString {
     let win = Win::current();
     let syn = win.syntax().read();
-    if win.wo_spell() != 0 && syn.b_p_spl.first_byte() != 0 {
+    if win.wo_spell() != 0 && syn.spell.b_p_spl.first_byte() != 0 {
         let folded = DICTIONARIES.with(|langs| {
-            syn.b_spell.langs.iter().find_map(|lp| {
+            syn.spell.b_spell.langs.iter().find_map(|lp| {
                 let slang = langs.get(lp.slang)?;
                 slang.has_soundfold().then(|| {
                     let mut sound = [0u8; MAXWLEN];
                     slang.soundfold(
-                        langs.chars(&syn.b_spell.words),
+                        langs.chars(&syn.spell.b_spell.words),
                         word.to_bytes(),
                         false,
                         &mut sound,

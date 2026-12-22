@@ -96,12 +96,13 @@ fn spell_find_suggest(mut request: Request<'_>, interactive: bool) -> Option<Sea
     request.sallang = Buf::current()
         .syntax()
         .read()
+        .spell
         .b_spell
         .langs
         .iter()
         .find_map(|lp| lp.sallang);
     // A copy: an `expr:` item runs user code.
-    let context = Win::current().syntax().read().b_spell.clone();
+    let context = Win::current().syntax().read().spell.b_spell.clone();
     let mut su = DICTIONARIES.with(|dicts| Search::new(dicts, context, &request))?;
 
     // An expression may change 'spellsuggest' while it runs, so this walks

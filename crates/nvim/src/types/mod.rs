@@ -28,6 +28,7 @@ pub use self::api::{
 };
 pub use self::api_error::Error;
 pub(crate) use self::buffer::KeymapEntry;
+pub(crate) use self::buffer::SpellSettings;
 pub use self::buffer::{
     AlignTextPos, BfaFlags, BlnFlags, BorderTextType, BufName, BufUpdateCallbacks, Buffer,
     BufferRef, DispTick, DoBufAction, DoBufStart, FLOAT_ANCHOR_EAST, FLOAT_ANCHOR_SOUTH,

@@ -276,7 +276,7 @@ pub fn parse_spelllang(window: Win) -> Result<(), OptError> {
     window.edit_word_chars(|chars| *chars = WordChars::NONE);
 
     // The SpellFileMissing autocommands may change 'spelllang' underfoot.
-    let spl_copy = window.syntax().read().b_p_spl.bytes().to_vec();
+    let spl_copy = window.syntax().read().spell.b_p_spl.bytes().to_vec();
 
     let mut splp: &[u8] = &spl_copy;
     let mut result = Ok(());
@@ -490,7 +490,13 @@ impl LangParse {
     fn add_spellfiles(&mut self) {
         // Round 0 is the internal word list; each round after that is one
         // entry of 'spellfile'.
-        let spf_copy = Win::current().syntax().read().b_p_spf.bytes().to_vec();
+        let spf_copy = Win::current()
+            .syntax()
+            .read()
+            .spell
+            .b_p_spf
+            .bytes()
+            .to_vec();
         let mut spf: &[u8] = &spf_copy;
         let mut round = 0;
         while round == 0 || !spf.is_empty() {
@@ -597,7 +603,7 @@ pub fn spell_delete_wordlist() {
 /// Free every loaded language and everything derived from them.
 pub fn spell_free_all() {
     for buf in buffers() {
-        buf.syntax().edit().b_spell.langs = Vec::new();
+        buf.syntax().edit().spell.b_spell.langs = Vec::new();
     }
 
     DICTIONARIES.with_mut(Dictionaries::clear);
@@ -617,7 +623,7 @@ pub fn spell_reload() {
     // the buffer has 'spell' on. The walk is over the current tab, which
     // always starts at `FIRSTWIN`.
     for wp in windows() {
-        if wp.syntax().read().b_p_spl.first_byte() != 0 && wp.wo_spell() != 0 {
+        if wp.syntax().read().spell.b_p_spl.first_byte() != 0 && wp.wo_spell() != 0 {
             let _ = parse_spelllang(wp);
             break;
         }
@@ -683,9 +689,9 @@ pub(crate) fn compile_cap_prog_value(spc: &[u8]) -> Result<Option<OwnedProg>, Op
 /// The pattern is copied out and compiled with the block let go: a pattern
 /// that does not compile gives a message, and a message may redraw.
 pub(crate) fn compile_cap_prog(block: SynBlockRef) -> Result<(), OptError> {
-    let spc = block.read().b_p_spc.bytes().to_vec();
+    let spc = block.read().spell.b_p_spc.bytes().to_vec();
     let prog = compile_cap_prog_value(&spc)?;
-    block.edit().b_cap_prog = prog;
+    block.edit().spell.b_cap_prog = prog;
     Ok(())
 }
 
@@ -708,21 +714,21 @@ impl Win {
     /// Change the window's word characters, through `edit`, which touches
     /// nothing else.
     fn edit_word_chars(self, edit: impl FnOnce(&mut WordChars)) {
-        edit(&mut self.syntax().edit().b_spell.words);
+        edit(&mut self.syntax().edit().spell.b_spell.words);
     }
 
     /// Publish the languages `'spelllang'` resolved to.
     pub(super) fn set_spell_langs(self, langs: Vec<LangEntry>) {
-        self.syntax().edit().b_spell.langs = langs;
+        self.syntax().edit().spell.b_spell.langs = langs;
     }
 
     /// Take the compiled `'spellcapcheck'` out for a match, leaving none.
     pub(super) fn take_cap_prog(self) -> Option<OwnedProg> {
-        self.syntax().edit().b_cap_prog.take()
+        self.syntax().edit().spell.b_cap_prog.take()
     }
 
     /// Put the compiled `'spellcapcheck'` back (or a new one).
     pub(super) fn set_cap_prog(self, prog: Option<OwnedProg>) {
-        self.syntax().edit().b_cap_prog = prog;
+        self.syntax().edit().spell.b_cap_prog = prog;
     }
 }

@@ -105,7 +105,7 @@ pub(crate) fn spell_suggest(count: c_int) {
 /// when the user is to pick one (no count): the cursor is left on the bad
 /// word for the choice to replace.
 fn suggest_and_replace(count: c_int, prev_cursor: Pos) -> Result<Option<Search>, Failed> {
-    if c_int::from(Win::current().syntax().read().b_p_spl.first_byte()) == 0 {
+    if c_int::from(Win::current().syntax().read().spell.b_p_spl.first_byte()) == 0 {
         emsg(gettext(E_NO_SPELL));
         return Err(Failed);
     }
@@ -209,7 +209,7 @@ fn move_to_bad_word(prev_cursor: Pos) -> Option<c_int> {
     let win = Win::current();
     let syn = win.syntax().read();
     let on_word = DICTIONARIES.with(|dicts| {
-        let chars = dicts.chars(&syn.b_spell.words);
+        let chars = dicts.chars(&syn.spell.b_spell.words);
         while p > 0 && chars.is_word_not_mid(&curline[p..]) {
             p -= head_off(&curline, p - 1) + 1;
         }

@@ -1495,13 +1495,14 @@ fn emit_vars(out: &mut String, opts: &[Opt]) -> Vec<String> {
 }
 
 /// Which record holds a local option's own copy: a buffer, one of a window's
-/// `WinOpt`s, or the syntax block a window uses. Each is a macro of
-/// `crate::option::scope`'s that names the field as an `OptSlot`.
+/// `WinOpt`s, or the spell settings beside the syntax block a window uses.
+/// Each is a macro of `crate::option::scope`'s that names the field as an
+/// `OptSlot`.
 #[derive(Clone, Copy, PartialEq)]
 enum Holder {
     Buf,
     Win,
-    Syn,
+    Spell,
 }
 
 impl Holder {
@@ -1509,7 +1510,7 @@ impl Holder {
         match self {
             Holder::Buf => "buf_var!(buffer",
             Holder::Win => "win_var!(win",
-            Holder::Syn => "syn_var!(win",
+            Holder::Spell => "spell_var!(win",
         }
     }
 }
@@ -1523,12 +1524,12 @@ const LOCAL_FIELDS: &[(&str, Holder, &str)] = &[
     ("lispwords", Holder::Buf, "b_p_lw"),
     // The option is the buffer's own changed flag, not a copy of a variable.
     ("modified", Holder::Buf, "b_changed"),
-    // The 'spell*' options belong to the window's syntax block, which a diff
-    // or preview window may share with another window.
-    ("spellcapcheck", Holder::Syn, "b_p_spc"),
-    ("spellfile", Holder::Syn, "b_p_spf"),
-    ("spelllang", Holder::Syn, "b_p_spl"),
-    ("spelloptions", Holder::Syn, "b_p_spo"),
+    // The 'spell*' options live beside the window's syntax block, which a
+    // diff or preview window may share with another window.
+    ("spellcapcheck", Holder::Spell, "b_p_spc"),
+    ("spellfile", Holder::Spell, "b_p_spf"),
+    ("spelllang", Holder::Spell, "b_p_spl"),
+    ("spelloptions", Holder::Spell, "b_p_spo"),
 ];
 
 /// Where `o` keeps its local copy, or `None` for an option with none: global
@@ -1579,7 +1580,7 @@ fn emit_scope(out: &mut String, opts: &[Opt]) -> Result<(), String> {
         }
     }
     out.push_str(
-        "use crate::option::{OptSlot, Unset, buf_var, syn_var, win_var};\n\
+        "use crate::option::{OptSlot, Unset, buf_var, spell_var, win_var};\n\
          use crate::winlayer::{Buf, Win};\n\
          \n\
          /// Which variable the option keeps its local value in, in `buffer` or\n\

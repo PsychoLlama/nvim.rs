@@ -81,7 +81,7 @@ pub fn mkspell(fnames: &[&[u8]], ascii: bool, over_write: bool, added_word: bool
     let options = BuildOptions {
         ascii: ascii || has_bytes(tail, SPL_FNAME_ASCII.to_bytes()),
         add: has_bytes(tail, SPL_FNAME_ADD.to_bytes()),
-        words: Win::current().syntax().read().b_spell.words.clone(),
+        words: Win::current().syntax().read().spell.b_spell.words.clone(),
         table: DICTIONARIES.with(|dicts| dicts.table.clone()),
         limits: p_msm(|value| CompressionLimits::parse(value.to_bytes())).unwrap_or_default(),
     };

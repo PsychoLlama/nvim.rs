@@ -63,17 +63,17 @@ macro_rules! win_var {
 }
 pub(crate) use win_var;
 
-/// [`buf_var`] for the syntax block the four 'spell*' options live in,
-/// which is reached through the window.
-macro_rules! syn_var {
+/// [`buf_var`] for the four 'spell*' options, which live with the syntax
+/// block and are reached through the window.
+macro_rules! spell_var {
     ($win:expr, $field:ident) => {
         $crate::option::OptSlot::from($crate::option::Local::Syn(
             $win,
-            const { $crate::global_cell::field!($crate::types::SynBlock, $field) },
+            const { $crate::global_cell::field!($crate::types::SynBlock, spell.$field) },
         ))
     };
 }
-pub(crate) use syn_var;
+pub(crate) use spell_var;
 
 /// What "not set here" looks like in a global-local option's local copy.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

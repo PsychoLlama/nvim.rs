@@ -9,7 +9,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-use crate::option::{OptSlot, Unset, buf_var, syn_var, win_var};
+use crate::option::{OptSlot, Unset, buf_var, spell_var, win_var};
 use crate::winlayer::{Buf, Win};
 
 /// Which variable the option keeps its local value in, in `buffer` or
@@ -134,10 +134,10 @@ pub(crate) fn local_var(opt_idx: OptIndex, buffer: Buf, win: Win) -> Option<(Opt
         OPT_SMOOTHSCROLL => (win_var!(win, wo_sms), Unset::Never),
         OPT_SOFTTABSTOP => (buf_var!(buffer, b_p_sts), Unset::Never),
         OPT_SPELL => (win_var!(win, wo_spell), Unset::Never),
-        OPT_SPELLCAPCHECK => (syn_var!(win, b_p_spc), Unset::Never),
-        OPT_SPELLFILE => (syn_var!(win, b_p_spf), Unset::Never),
-        OPT_SPELLLANG => (syn_var!(win, b_p_spl), Unset::Never),
-        OPT_SPELLOPTIONS => (syn_var!(win, b_p_spo), Unset::Never),
+        OPT_SPELLCAPCHECK => (spell_var!(win, b_p_spc), Unset::Never),
+        OPT_SPELLFILE => (spell_var!(win, b_p_spf), Unset::Never),
+        OPT_SPELLLANG => (spell_var!(win, b_p_spl), Unset::Never),
+        OPT_SPELLOPTIONS => (spell_var!(win, b_p_spo), Unset::Never),
         OPT_STATUSCOLUMN => (win_var!(win, wo_stc), Unset::Never),
         OPT_STATUSLINE => (win_var!(win, wo_stl), Unset::Sentinel),
         OPT_SUFFIXESADD => (buf_var!(buffer, b_p_sua), Unset::Never),

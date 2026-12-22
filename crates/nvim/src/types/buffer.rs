@@ -738,18 +738,54 @@ pub struct SynBlock {
     /// `display_tick` at the last parse, which the cache's cleanup ages its
     /// entries against.
     pub b_sst_lasttick: DispTick,
-    /// The window's spell options, resolved.
-    pub b_spell: SpellContext,
-    pub b_p_spc: Option<XString>,
-    /// `'spellcapcheck'` compiled.
-    pub b_cap_prog: Option<crate::regexp::OwnedProg>,
-    pub b_p_spf: Option<XString>,
-    pub b_p_spl: Option<XString>,
-    pub b_p_spo: Option<XString>,
-    pub b_p_spo_flags: ::core::ffi::c_uint,
+    /// The spell options, which live wherever the syntax does: in the
+    /// buffer, or in a window after `:ownsyntax`.
+    pub(crate) spell: SpellSettings,
     pub b_syn_chartab: [uint64_t; 4],
     pub b_syn_isk: Option<XString>,
 }
+/// The `'spell*'` options of a buffer, or of a window that has its own
+/// syntax, and what they resolve to. They share the syntax block's owner, as
+/// upstream's `synblock_T` fields did, but nothing of the syntax engine's.
+#[derive(Debug)]
+pub(crate) struct SpellSettings {
+    /// The spell options, resolved.
+    pub b_spell: SpellContext,
+    /// `'spellcapcheck'`.
+    pub b_p_spc: Option<XString>,
+    /// `'spellcapcheck'` compiled.
+    pub b_cap_prog: Option<crate::regexp::OwnedProg>,
+    /// `'spellfile'`.
+    pub b_p_spf: Option<XString>,
+    /// `'spelllang'`.
+    pub b_p_spl: Option<XString>,
+    /// `'spelloptions'`.
+    pub b_p_spo: Option<XString>,
+    /// `'spelloptions'` as a mask of `OPT_SPO_FLAG_*`.
+    pub b_p_spo_flags: ::core::ffi::c_uint,
+}
+
+impl SpellSettings {
+    /// No options set.
+    pub(crate) fn new() -> Self {
+        Self {
+            b_spell: SpellContext::default(),
+            b_p_spc: None,
+            b_cap_prog: None,
+            b_p_spf: None,
+            b_p_spl: None,
+            b_p_spo: None,
+            b_p_spo_flags: 0,
+        }
+    }
+
+    /// Put `'spelloptions'` at `flags`, a mask of `OPT_SPO_FLAG_*`.
+    pub(crate) fn set_options(&mut self, flags: ::core::ffi::c_uint) {
+        self.b_p_spo_flags = flags;
+        self.b_spell.camel_case = flags & crate::options::OPT_SPO_FLAG_CAMEL != 0;
+    }
+}
+
 /// One entry of a window's tag stack. A clone copies both strings.
 ///
 /// The strings are [`ThinCString`]s rather than `XString`s because a window

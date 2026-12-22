@@ -286,7 +286,7 @@ impl Cells {
         mb_c: ::core::ffi::c_int,
     ) {
         let no_plain_buffer =
-            window.syntax().read().b_p_spo_flags & OPT_SPO_FLAG_NOPLAINBUFFER != 0;
+            window.syntax().read().spell.b_p_spo_flags & OPT_SPO_FLAG_NOPLAINBUFFER != 0;
         let mut can_spell = !no_plain_buffer;
 
         // Not at the start of the line only because a double-width

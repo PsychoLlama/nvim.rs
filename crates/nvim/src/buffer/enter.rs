@@ -147,7 +147,7 @@ fn set_spelllang(win: Win) {
 /// Whether the window's `'spelllang'` is set. It lives in the syntax block
 /// the window shares with its buffer.
 fn has_spelllang(win: Win) -> bool {
-    c_int::from(win.syntax().read().b_p_spl.first_byte()) != 0
+    c_int::from(win.syntax().read().spell.b_p_spl.first_byte()) != 0
 }
 
 /// Whether the job behind terminal buffer `buffer` is still running.

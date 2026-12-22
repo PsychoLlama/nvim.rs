@@ -9,10 +9,9 @@
 #![forbid(unsafe_code)]
 
 use crate::message_fmt::msg_bytes;
-use crate::options::OPT_SPO_FLAG_CAMEL;
 use crate::semsg;
+use crate::types::SpellSettings;
 use crate::winlayer::Win;
-use ::spell::SpellContext;
 use core::cell::Cell;
 use core::ffi::c_int;
 
@@ -89,22 +88,10 @@ impl SynBlock {
             b_syn_folditems: 0,
             b_sst: StateCache::new(),
             b_sst_lasttick: 0,
-            b_spell: SpellContext::default(),
-            b_p_spc: None,
-            b_cap_prog: None,
-            b_p_spf: None,
-            b_p_spl: None,
-            b_p_spo: None,
-            b_p_spo_flags: 0,
+            spell: SpellSettings::new(),
             b_syn_chartab: [0; 4],
             b_syn_isk: None,
         }
-    }
-
-    /// Put `'spelloptions'` at `flags`, a mask of `OPT_SPO_FLAG_*`.
-    pub(crate) fn set_spell_options(&mut self, flags: ::core::ffi::c_uint) {
-        self.b_p_spo_flags = flags;
-        self.b_spell.camel_case = flags & OPT_SPO_FLAG_CAMEL != 0;
     }
 }
 

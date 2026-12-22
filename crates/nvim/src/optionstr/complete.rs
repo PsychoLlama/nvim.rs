@@ -80,7 +80,7 @@ pub fn did_set_spellcapcheck(args: &mut OptSet) -> Result<(), OptError> {
         return Ok(());
     }
     let prog = compile_cap_prog_value(new_bytes(args))?;
-    win(args).syntax().edit().b_cap_prog = prog;
+    win(args).syntax().edit().spell.b_cap_prog = prog;
     Ok(())
 }
 
@@ -106,7 +106,7 @@ pub fn did_set_spelloptions(args: &mut OptSet) -> Result<(), OptError> {
             SPO_FLAGS.set(mask);
         }
         if local {
-            wp.syntax().edit().set_spell_options(mask);
+            wp.syntax().edit().spell.set_options(mask);
         }
     }
     Ok(())

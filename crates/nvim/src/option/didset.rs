@@ -745,7 +745,7 @@ pub(crate) fn do_syntax_autocmd(buffer: Buf, value_changed: bool) {
 /// hyphens of it — the rest of the value is regions and file names.
 pub(crate) fn do_spelllang_source(win: Win) {
     // A copy: sourcing runs user code, which may set 'spelllang' again.
-    let value = win.syntax().read().b_p_spl.get();
+    let value = win.syntax().read().spell.b_p_spl.get();
     // "cjk" is a modifier, not a language.
     let rest = value.strip_prefix(b"cjk,".as_slice()).unwrap_or(&value);
     let name_len = rest
