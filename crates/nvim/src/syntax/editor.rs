@@ -177,7 +177,9 @@ impl Host for EditorSyntax {
         syn_id2attr(id)
     }
 
-    #[inline]
+    // Not `#[inline]`: the engine's generics are instantiated in this
+    // crate, so the call inlines anyway, and the attribute would ship the
+    // body cross-crate and export the cell it reads (`just state-exports`).
     fn rows(self) -> i32 {
         ROWS.get()
     }
@@ -192,7 +194,9 @@ impl Host for EditorSyntax {
         GOT_INT.get()
     }
 
-    #[inline]
+    // Not `#[inline]`: the engine's generics are instantiated in this
+    // crate, so the call inlines anyway, and the attribute would ship the
+    // body cross-crate and export the cell it reads (`just state-exports`).
     fn timing(self) -> bool {
         SYN_TIME_ON.get()
     }
