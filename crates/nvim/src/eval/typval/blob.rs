@@ -1,10 +1,9 @@
-//! `Blob`: a reference-counted byte vector, and the builtins over it.
+//! `Blob`: a reference-counted byte vector.
 //!
 //! [`tv_blob_alloc`] answers a [`BlobRef`], whose drop is the release.
 //! [`blob_slice_or_index`] is the subscript, [`set_range`] and
 //! [`Blob::set_or_append`] the two ways an assignment writes into one, and
-//! [`blob_remove`] is `remove()`.  [`f_blob2list`] and [`f_list2blob`]
-//! convert to and from a list of byte numbers.
+//! [`blob_remove`] is `remove()`.
 
 #![forbid(unsafe_code)]
 
@@ -412,41 +411,6 @@ pub fn blob_remove(
         .copy_from_slice(&edit.bytes()[first..=last]);
     tv_blob_set_ret(result, Some(taken_held));
     edit.drain(first, last);
-}
-
-/// `blob2list()`: the blob's bytes as a list of numbers.
-pub fn f_blob2list(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let mut list = tv_list_alloc_ret(result, LIST_LEN_MAY_KNOW as ptrdiff_t);
-    if tv_check_for_blob_arg(args, 0).is_err() {
-        return;
-    }
-    for &byte in args[0].blob_bytes().iter() {
-        list.push_number(VarNumber::from(byte));
-    }
-}
-
-/// `list2blob()`: a list of byte numbers as a blob.
-///
-/// A value outside `0..=255` raises `E1239` and answers the empty blob.
-pub fn f_list2blob(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let mut blob = tv_blob_alloc_ret(result);
-    if tv_check_for_list_arg(args, 0).is_err() {
-        return;
-    }
-    for li in list_iter(args[0].list_ref().as_deref()) {
-        let read = tv_get_number_chk(&li.li_tv);
-        let n = read.unwrap_or(0);
-        if read.is_err() || !(0..=255).contains(&n) {
-            if read.is_ok() {
-                // As in `eval/lval.rs`: upstream's text has no conversion in
-                // it, so `n` has never reached the message.
-                semsg!("E1239: Invalid value for blob: 0xlX");
-            }
-            blob.clear();
-            return;
-        }
-        blob.push(u8::try_from(n).expect("a byte, just checked"));
-    }
 }
 
 /// Allocate an empty blob and store it in `ret_tv` as the return value.

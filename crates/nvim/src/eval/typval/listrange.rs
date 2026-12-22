@@ -4,19 +4,15 @@
 //! are the bounds arithmetic `l[i:j]` shares with `l[i:j] = x`;
 //! [`list_slice_or_index`] is the subscript itself.
 //! [`list_join`] and [`list_join_inner`] are `join()`, which makes two
-//! passes so the result buffer is sized once, and [`f_list2str`] is the
-//! codepoint-list-to-string builtin.
+//! passes so the result buffer is sized once.
 
 #![forbid(unsafe_code)]
 
 use super::*;
 use crate::eval::encode::tv2echo_bytes;
 use crate::eval::executor::eexe_mod_op;
-use crate::mbyte::Codepoint;
-use crate::mbyte::encode_char;
 use crate::memory::XString;
 use crate::message::emsg;
-use crate::narrow::number_as_int;
 use crate::semsg;
 use crate::types::Failed;
 use core::ffi::CStr;
@@ -335,51 +331,4 @@ pub fn list_join(out: &mut XString, l: Option<&List>, sep: &CStr) -> Result<(), 
     }
     out.push_bytes(&text);
     Ok(())
-}
-
-/// `join()` the builtin.
-pub fn f_join(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let mut numbuf = NumBuf::new();
-    if args[0].v_type() != VAR_LIST {
-        emsg(gettext(E_LISTREQ));
-        return;
-    }
-    let sep = if args.len() <= 1 {
-        Some(c" ")
-    } else {
-        numbuf.string_chk(&args[1]).ok()
-    };
-
-    result.write_empty(VAR_STRING);
-    let Some(sep) = sep else {
-        result.write_string(None);
-        return;
-    };
-
-    let mut text = XString::new();
-    let _ = list_join(&mut text, args[0].list_ref().as_deref(), sep);
-    result.write_string(Some(text.into()));
-}
-
-/// `list2str()`: a list of codepoints as a string.
-pub fn f_list2str(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    result.write_string(None);
-    let arg = &args[0];
-    if arg.v_type() != VAR_LIST {
-        emsg(gettext(E_INVARG));
-        return;
-    }
-    let Some(list) = arg.list_ref() else {
-        return;
-    };
-
-    let mut text = XString::new();
-    let mut buf = [0u8; 22];
-    for li in list.items() {
-        let n = tv_get_number(&li.li_tv);
-        let buflen = encode_char(Codepoint::new(number_as_int(n)), &mut buf);
-        // A NUL ends the string there, as it did in the C buffer.
-        text.push_bytes(&buf[..buflen]);
-    }
-    result.write_string(Some(text.into()));
 }

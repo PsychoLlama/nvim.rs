@@ -23,19 +23,25 @@
 
 #![forbid(unsafe_code)]
 
-use super::*;
 use crate::eval::encode::tv2string_bytes;
+use crate::eval::funcs::builtin::EvalFuncData;
+use crate::eval::typval::*;
 use crate::eval::userfunc::{CallWith, call_func_with};
 use crate::memory::ThinCString;
+use crate::message::{E_INVARG, emsg};
 use crate::narrow::number_as_int;
 use crate::os::cshim::strcoll;
 use crate::semsg;
 use crate::types::{Failed, ListWatch};
+use crate::types::{
+    ListItem, TypVal, VAR_FUNC, VAR_LIST, VAR_NUMBER, VAR_PARTIAL, VAR_STRING, VarLock,
+};
 use ::core::cmp::Ordering;
 use ::core::ffi::{CStr, c_int};
 use ::std::borrow::Cow;
 use ::std::ffi::CString;
 use cjson::fpconv::strtod;
+use i18n::gettext;
 
 /// What a comparison answers once the user's function has failed: anything
 /// but zero, so that `uniq()` keeps the item, and big enough to stand out.
@@ -505,9 +511,10 @@ pub fn f_uniq(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::funcs::builtin::EvalFuncData;
     use crate::eval::list::string_tv;
     use crate::global_cell::editor_state_lock;
+    use crate::os::libc::ptrdiff_t;
+    use crate::types::VarNumber;
 
     use V::{F, N, Str};
 

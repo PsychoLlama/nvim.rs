@@ -3,7 +3,6 @@
 
 use crate::eval::DICT_MAXNEST;
 use crate::eval::encode::{BOOL_VAR_NAMES, SPECIAL_VAR_NAMES};
-use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::gc::{RootId, root_dict, root_list, unroot_dict, unroot_list};
 use crate::eval::userfunc::{is_funccal_local_dict, set_selfdict};
 use crate::eval::vars::is_globvar_dict;
@@ -15,16 +14,16 @@ use crate::mbyte::VimConv;
 use crate::message::emsg;
 use crate::message::state::DID_EMSG;
 use crate::message::{
-    E_CANNOT_CHANGE_VALUE, E_CANNOT_CHANGE_VALUE_OF_STR, E_INVARG, E_INVRANGE, E_LISTREQ,
-    E_VALUE_IS_LOCKED, E_VALUE_IS_LOCKED_STR,
+    E_CANNOT_CHANGE_VALUE, E_CANNOT_CHANGE_VALUE_OF_STR, E_INVRANGE, E_VALUE_IS_LOCKED,
+    E_VALUE_IS_LOCKED_STR,
 };
 use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::os::libc::{int64_t, ptrdiff_t};
 use crate::types::{
-    BOOL_VAR_TRUE, Blob, BoolVarValue, Callback, Dict, DictWatcher, Float, LIST_LEN_MAY_KNOW,
-    LineNr, List, ListItem, ListWatch, LuaRef, Partial, SPECIAL_VAR_NULL, SpecialVarValue, TypVal,
-    VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NO_SCOPE, VAR_NUMBER,
-    VAR_PARTIAL, VAR_SPECIAL, VAR_STRING, VAR_UNKNOWN, VarLock, VarNumber,
+    BOOL_VAR_TRUE, Blob, BoolVarValue, Callback, Dict, DictWatcher, Float, LineNr, List, ListItem,
+    ListWatch, LuaRef, Partial, SPECIAL_VAR_NULL, SpecialVarValue, TypVal, VAR_BLOB, VAR_BOOL,
+    VAR_DICT, VAR_FLOAT, VAR_FUNC, VAR_LIST, VAR_NO_SCOPE, VAR_NUMBER, VAR_PARTIAL, VAR_SPECIAL,
+    VAR_STRING, VAR_UNKNOWN, VarLock, VarNumber,
 };
 use i18n::gettext;
 use luajit::ffi::LUA_NOREF;
@@ -45,8 +44,6 @@ mod listops;
 pub use self::listops::*;
 mod listrange;
 pub use self::listrange::*;
-mod sort;
-pub use self::sort::*;
 mod watcher;
 pub use self::watcher::*;
 pub use crate::eval::callback::{callback_copy, callback_free, callback_put, callback_to_string};
