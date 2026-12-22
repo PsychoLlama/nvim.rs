@@ -10,7 +10,7 @@
 //!
 //! A block from `malloc` may be handed to a Rust container that states a
 //! **smaller capacity than `malloc` actually gave**, which is what
-//! [`XString::from_raw`](crate::memory::XString::from_raw) does: it adopts an
+//! [`XString::from_raw`](crate::XString::from_raw) does: it adopts an
 //! `xmalloc` block as a `Vec<u8>` of `strlen + 1` bytes however long the
 //! block really is. That is sound here, and only here, because the `dealloc`
 //! and `realloc` below ignore `layout.size()` on the `malloc` path -- `free`
@@ -26,11 +26,19 @@
 //!
 //! # Failure
 //!
-//! A request `malloc` refuses ends the process the way `xmalloc` does
-//! (`E41`, swap files written: `startup/out_of_memory.rs`), not with the
-//! standard library's bare abort. A `try_reserve` made through
-//! `startup::fallibly` still gets its null, and so does every request in a
-//! process that never ran `main`.
+//! A request `malloc` refuses goes to the host's
+//! [`refused`](crate::Host::refused), which in the editor ends the process
+//! the way `xmalloc` does (`E41`, swap files written:
+//! `startup/out_of_memory.rs`) rather than with the standard library's bare
+//! abort, unless the request asked to fail (`startup::fallibly`). Before a
+//! host is installed the allocator answers null, as `GlobalAlloc` says.
+//!
+//! # Why here
+//!
+//! The owned strings in this crate adopt a `Vec`'s buffer as a `malloc`
+//! block and free it with `free`. That is only sound when this is the
+//! global allocator, so the crate that relies on it is the one that
+//! declares it: every program linking the crate gets it.
 //!
 //! # Boundary
 //!
@@ -43,12 +51,10 @@
 //! contract, which the trait's caller already has to uphold.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `allocator.rs` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/memory/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::alloc::{GlobalAlloc, Layout};
-
-use crate::startup::allocation_failed;
 
 /// Alignment `malloc` already guarantees. Larger requests go through
 /// `posix_memalign`; `free` accepts pointers from either source.
@@ -92,18 +98,19 @@ fn calloc_aligned(size: usize, align: usize) -> *mut u8 {
     }
 }
 
-/// `malloc` refused `size` bytes: end the process the way `xmalloc` does
-/// (`E41`, swap files written), unless the request asked to fail or there is
-/// no editor to preserve. Returns only for those, and the allocator answers
-/// null.
+/// `malloc` refused `size` bytes: tell the host, which may end the process
+/// (see [`Host::refused`](crate::Host::refused)). When it returns, or before
+/// one is installed, the allocator answers null.
 ///
-/// Calling into the editor from inside the allocator is sound here because
+/// Calling into the host from inside the allocator is sound here because
 /// this allocator holds no state of its own: the way out may allocate and
 /// free through it again.
 #[cold]
 #[inline(never)]
 fn refused(size: usize) {
-    allocation_failed(size);
+    if let Some(host) = crate::HOST.get() {
+        (host.refused)(size);
+    }
 }
 
 // SAFETY: blocks satisfy the requested size and alignment, stay valid until
@@ -183,9 +190,9 @@ static GLOBAL: LibcAllocator = LibcAllocator;
 
 #[cfg(test)]
 mod tests {
-    /// A refused request in a process that never ran `main` (this one)
-    /// answers null as `GlobalAlloc` says, so `try_reserve` still reports
-    /// it: the out-of-memory exit is only for the editor.
+    /// A refused request with no host installed (this process) answers null
+    /// as `GlobalAlloc` says, so `try_reserve` still reports it: the
+    /// out-of-memory exit is the host's.
     #[test]
     #[cfg_attr(miri, ignore = "Miri reports a huge malloc instead of failing it")]
     fn a_refused_request_without_main_answers_null() {

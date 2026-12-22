@@ -119,6 +119,8 @@ nvim-attrtable = { path = "../attrtable" }
 nvim-hlgroup = { path = "../hlgroup" }
 # The mapping tables: mappings, abbreviations and the walks that change them.
 nvim-keymap = { path = "../keymap" }
+# The xmalloc family, its allocation log and the owned C strings.
+nvim-memory = { path = "../memory" }
 # The syntax engine: items, the state machine and its cache.
 nvim-syntax = { path = "../syntax" }
 # The cells of the screen, and what changed in them.

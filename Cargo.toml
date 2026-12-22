@@ -22,6 +22,7 @@ members = [
   "crates/globalcell",
   "crates/hashtab",
   "crates/keymap",
+  "crates/memory",
   "crates/i18n",
   "crates/keys",
   "crates/linematch",

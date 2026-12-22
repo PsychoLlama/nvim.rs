@@ -281,10 +281,9 @@ miri-lib *args:
 miri-perimeter *args:
   {{ nightly }} cargo miri test -p nvim-globalcell --lib -- {{ args }}
   {{ nightly }} MIRIFLAGS=-Zmiri-ignore-leaks cargo miri test -p nvim-slot --lib -- {{ args }}
+  {{ nightly }} MIRIFLAGS=-Zmiri-disable-isolation cargo miri test -p nvim-memory --lib -- {{ args }}
   {{ nightly }} MIRIFLAGS=-Zmiri-disable-isolation cargo miri test --lib -- \
-    allocator::tests:: \
-    memory::tests:: memory::alloc_log::tests:: memory::blocks::tests:: \
-    memory::thin_cstring::tests:: memory::xstring::tests:: \
+    memory::tests:: memory::blocks::tests:: \
     winlayer::tests:: winlayer::deref::tests:: winlayer::deref::buf_fields::tests:: winlayer::deref::win_fields::tests:: winlayer::graph::tests:: \
     winlayer::handles::tests:: winlayer::terminal::tests:: \
     eval::typval::handle::tests:: eval::typval::access::tests:: \

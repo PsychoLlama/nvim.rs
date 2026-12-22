@@ -1002,6 +1002,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/uv/src/",
     "crates/globalcell/src/",
     "crates/slot/src/",
+    "crates/memory/src/",
     "crates/luajit/src/",
     "crates/eventloop/src/",
     "crates/treesitter/src/",
@@ -1189,10 +1190,12 @@ PERIMETER = {
     "symbols the modules re-export",
     # -- The primitives everything else stands on. Their whole job is to be
     # the one place a raw operation happens, so that callers need not.
-    "crates/nvim/src/allocator.rs": "the global allocator: malloc/realloc/free",
-    "crates/nvim/src/memory/": "xmalloc and the owned C strings that adopt "
-    "and hand back malloc blocks — the floor under every owned type in the "
-    "tree",
+    "crates/nvim/src/memory/": "the allocation family's editor host (what a "
+    "failed allocation gives back), the block pool, and the C library's "
+    "`memchr`/`qsort_r` over slices",
+    "crates/memory/src/": "the global allocator, xmalloc and the owned C "
+    "strings that adopt and hand back malloc blocks — the floor under every "
+    "owned type in the tree",
     "crates/globalcell/src/lib.rs": "the checked wrapper over c2rust's "
     "mutable statics; the raw static is touched here so it is nowhere else",
     "crates/slot/src/": "type-stable slots: values in memory never "
@@ -4736,8 +4739,8 @@ def check_cast_attributes(tree, report=False):
 # lib test modules its recipe names, so each of these files must hold a
 # `#[test]` of its own in a module the recipe names (`check_miri_perimeter`).
 MIRI_PERIMETER_FILES = (
-    "crates/nvim/src/allocator.rs",
     "crates/nvim/src/memory/",
+    "crates/memory/src/",
     "crates/globalcell/src/lib.rs",
     "crates/slot/src/",
     "crates/nvim/src/winlayer.rs",

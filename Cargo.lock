@@ -44,6 +44,7 @@ dependencies = [
  "nvim-marktree",
  "nvim-memfile",
  "nvim-memline",
+ "nvim-memory",
  "nvim-msgpack",
  "nvim-pos",
  "nvim-regexp",
@@ -282,6 +283,14 @@ version = "0.0.0"
 dependencies = [
  "nvim-memfile",
  "nvim-pos",
+]
+
+[[package]]
+name = "nvim-memory"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "nvim-apivalue",
 ]
 
 [[package]]

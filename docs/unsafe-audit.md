@@ -9,11 +9,11 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **65 files**, holding **1,359 unchecked
+tree that code is confined to **66 files**, holding **1,360 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,160 of the editor's 1,225 source files (`crates/nvim/src`, the libuv
-declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, gettext's `crates/i18n/src`, and the
+other 1,160 of the editor's 1,226 source files (`crates/nvim/src`, the libuv
+declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the allocation family's `crates/memory/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, gettext's `crates/i18n/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 12 say so with `#![forbid(unsafe_code)]`, which the
 compiler enforces; the 12 are module roots that cannot carry the attribute
@@ -29,7 +29,7 @@ four classes:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, signals, `dlopen` and `iconv`. (The PTY's libc calls sit with
   the streams and children they serve, in the foreign class.)
-- **Raw memory — 15 files, 236 statements.** The few primitives every safe
+- **Raw memory — 16 files, 237 statements.** The few primitives every safe
   type above them is built on: the allocator, the `xmalloc` family and the
   owned C strings, the checked cell that replaces C's global variables, the
   type-stable slots handles check their target's liveness against, and
@@ -53,7 +53,7 @@ four classes:
 - Every file's count of unchecked statements is ratcheted: it may shrink and
   never grow without an explicit, justified override. A statement is what the
   code _does_ — splitting a block into smaller ones does not lower it.
-- Every `unsafe fn` (161) carries a `# Safety` section saying what its caller
+- Every `unsafe fn` (162) carries a `# Safety` section saying what its caller
   must guarantee; the ratchet fails on one without. An `unsafe fn` whose
   signature shows no raw pointer needs a row in
   [docs/unsafe-fn-allowlist.md](unsafe-fn-allowlist.md), with the class of
@@ -95,8 +95,8 @@ in the sections below are the same measurement, by hand.
 | `crates/tui/src/`               | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
 | `os/`                           | OS       |    13 |        160 |           10 | system calls                                |
 | `crates/i18n/src/catalogue.rs`  | OS       |     1 |         19 |            2 | gettext                                     |
-| `allocator.rs`                  | memory   |     1 |         16 |            4 | the global allocator                        |
-| `memory/`                       | memory   |     3 |         64 |           20 | `xmalloc`, owned C strings                  |
+| `memory/`                       | memory   |     1 |          4 |            2 | the allocation family's editor host         |
+| `crates/memory/src/`            | memory   |     4 |         77 |           23 | the allocator, `xmalloc`, owned C strings   |
 | `crates/globalcell/src/lib.rs`  | memory   |     1 |         13 |            1 | the cell under every global                 |
 | `crates/slot/src/`              | memory   |     2 |         42 |           10 | type-stable slots and their checked handles |
 | `winlayer.rs`, `winlayer/`      | memory   |     6 |         65 |            9 | window, buffer and terminal handles         |
@@ -264,7 +264,38 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   looked up on.
 - **Retires:** with a `.mo` reader in Rust. Not planned.
 
-### `allocator.rs` — the global allocator
+### `memory/` — the allocation family's editor host
+
+- **What:** the host the `crates/memory/src` family calls when an
+  allocation fails (`try_to_free_memory`: the scrollback, the memfile
+  caches and the block pool's spare blocks), the fallible reservation that
+  reports `E342` instead of ending the process, and the C library's
+  `memchr` and `qsort_r` over a slice. The block pool (`blocks.rs`, a list
+  of spent `Vec<u8>` blocks) is safe Rust beside them.
+- **Contract:** no borrow of what `try_to_free_memory` frees may be live
+  across an allocation (its `# Safety`); `qsort_by` sorts `Copy` items, which
+  `qsort_r` may move as bytes.
+- **Retires:** never.
+
+### `crates/memory/src/` — the allocator, `xmalloc`, owned C strings
+
+- **What:** the `xmalloc` family with its out-of-memory retry and the
+  allocation log the unit suite asserts sequences against, and the C-shaped
+  string helpers (`xstrdup`, `xmemdupz`, …) the perimeter's
+  callers and the unit specs still call (`lib.rs`); `XString` and
+  `ThinCString`, the owned NUL-terminated strings that adopt a `malloc`
+  block from C and hand one back (`thin_cstring.rs`, `xstring.rs`). What a
+  failed allocation gives back, and how the process ends when even that did
+  not help, are the program's (`Host`).
+- **Contract:** a block from the family is freed once, with `xfree`; the
+  retry runs the host's `release`, so no borrow of what it frees may be
+  live across an allocation (`Host::release`'s `# Safety`); a string
+  helper's caller supplies NUL-terminated input and a destination of the
+  stated size.
+- **Retires:** the pointer-form string helpers go with their last perimeter
+  and unit-spec callers; the family stays.
+
+The global allocator (`allocator.rs`) is the same crate's:
 
 - **What:** Rust's global allocator over the same libc `malloc` the
   `xmalloc` family uses (`malloc`, `posix_memalign`, `realloc`, `free`; 16).
@@ -273,27 +304,9 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   block as a smaller-capacity `Vec` is sound because `free` and `realloc`
   ignore the stated size. The `GlobalAlloc` trait's own contract covers the
   rest. A refused request calls out (cold, out of line) to the safe
-  out-of-memory exit (`startup/out_of_memory.rs`); the allocator holds no
+  out-of-memory exit (the host's `refused`, `startup/out_of_memory.rs` in the editor); the allocator holds no
   state, so that exit may allocate through it again.
 - **Retires:** never.
-
-### `memory/` — `xmalloc`, owned C strings
-
-- **What:** the `xmalloc` family with its out-of-memory retry and the
-  allocation log the unit suite asserts sequences against, and the C-shaped
-  string helpers (`xstrdup`, `xmemdupz`, …) the perimeter's
-  callers and the unit specs still call (`mod.rs` 37); `XString` and
-  `ThinCString`, the owned NUL-terminated strings that adopt a `malloc`
-  block from C and hand one back (`thin_cstring.rs` 18, `xstring.rs` 9). The
-  block pool (`blocks.rs`, a list of spent `Vec<u8>` blocks) is safe Rust
-  beside them.
-- **Contract:** a block from the family is freed once, with `xfree`; the
-  retry frees the scrollback and memfile caches, so no borrow of them may be
-  live across an allocation (`try_to_free_memory`'s `# Safety`); a string
-  helper's caller supplies NUL-terminated input and a destination of the
-  stated size.
-- **Retires:** the pointer-form string helpers go with their last perimeter
-  and unit-spec callers; the family and the pool stay.
 
 ### `crates/globalcell/src/lib.rs` — the cell under every global
 

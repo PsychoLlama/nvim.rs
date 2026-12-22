@@ -599,8 +599,9 @@ pub fn main() {
     // Before anything that could panic: a panic ends the process, and the
     // hook is what preserves the swap files on the way out.
     install_panic_hook();
-    // Before the first allocation that could fail: the room the
-    // out-of-memory exit frees to run in.
+    // Before the first allocation that could fail: what a failed one gives
+    // back, how it ends the process, and the room that exit frees to run in.
+    crate::memory::install_host();
     take_reserve();
     let argv: Vec<CString> = std::env::args_os()
         .map(|arg| CString::new(arg.into_vec()).expect("an argument holds no NUL"))

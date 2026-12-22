@@ -1066,9 +1066,9 @@ into a type. Every row is closed: the table is in
 
 Every other export, by row: the `os/` and TUI system-call fronts (owned
 or borrowed slices in, owned values out; `os_strerror`/`os_err_name` answer
-libuv's static or leaked strings); `memory/`'s owned strings (`XString`,
+libuv's static or leaked strings); `crates/memory/src/`'s owned strings (`XString`,
 `ThinCString`: `as_cstr` scans for the NUL, `filled` hands a raw pointer
-whose writes need the caller's own `unsafe`); `allocator.rs`;
+whose writes need the caller's own `unsafe`) and its global allocator;
 the `crates/luajit/src/ffi.rs`, `crates/uv/src/ffi.rs` and `os/cshim.rs` declarations (in
 `unsafe extern` blocks: unsafe to call); the `crates/treesitter/src/` `check_*`
 readers (answer raw pointers); `harness.rs`;

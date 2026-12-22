@@ -174,7 +174,7 @@ A Rust allocation (`Vec`, `String`, `Box` growing) that `malloc` refuses
 takes the same way out as `xmalloc`'s `E41`, not the standard library's
 bare abort ("memory allocation of N bytes failed", no swap files, the
 terminal left raw). Stable Rust has no allocation-error hook
-(`alloc_error_hook` is nightly), so the global allocator (`allocator.rs`)
+(`alloc_error_hook` is nightly), so the global allocator (`crates/memory/src/allocator.rs`, through its host)
 does it: after `malloc` it already answers, one null check, and on null an
 out-of-line call into `startup/out_of_memory.rs`, which:
 

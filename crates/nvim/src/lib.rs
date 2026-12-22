@@ -14,7 +14,6 @@
 // non-test pass, so it stands down where only tests are compiled with it.
 #![cfg_attr(test, allow(clippy::significant_drop_tightening))]
 
-pub(crate) mod allocator;
 pub mod api;
 pub(crate) mod arabic;
 pub mod arglist;

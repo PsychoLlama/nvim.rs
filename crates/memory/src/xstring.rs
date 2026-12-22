@@ -44,7 +44,7 @@
 //! byte-for-byte answer is the one upstream gives.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `memory/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/memory/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::ffi::{CStr, c_char};
@@ -380,7 +380,7 @@ impl From<&str> for XString {
 #[cfg(test)]
 mod tests {
     use super::XString;
-    use crate::memory::{xfree, xstrdup};
+    use crate::{xfree, xstrdup};
     use core::ffi::{CStr, c_void};
 
     #[test]

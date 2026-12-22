@@ -40,7 +40,7 @@
 //! producer or consumer; a string born and dropped in Rust needs neither.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `memory/` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/memory/src/` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use core::ffi::{CStr, c_char, c_void};
@@ -48,7 +48,7 @@ use core::fmt;
 use core::ops::Deref;
 use core::ptr::NonNull;
 
-use super::{XString, xfree, xmalloc, xmemdupz, xrealloc};
+use crate::{XString, xfree, xmalloc, xmemdupz, xrealloc};
 
 /// An owned NUL-terminated string in one `xmalloc` block, one pointer wide.
 ///
@@ -310,7 +310,7 @@ impl From<std::ffi::CString> for ThinCString {
 #[cfg(test)]
 mod tests {
     use super::ThinCString;
-    use crate::memory::{XString, xstrdup};
+    use crate::{XString, xstrdup};
     use core::ffi::CStr;
     use core::mem::size_of;
 

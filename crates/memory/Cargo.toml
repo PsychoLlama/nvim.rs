@@ -1,0 +1,35 @@
+[package]
+name = "nvim-memory"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "The xmalloc allocation family, its allocation log, and the owned C strings built on it"
+# Neovim's memory.c, under Apache-2.0 (Neovim's own code). See LICENSE.txt.
+license = "Apache-2.0"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "memory"
+
+[dependencies]
+libc = "0.2"
+# The API string an `XString` hands its buffer to.
+nvim-apivalue = { path = "../apivalue" }
+
+# See crates/nvim/Cargo.toml for each of these. Unsafe code is denied and
+# each file allows it back: the allocation family is what the unsafe is for.
+# `scripts/ratchet.py` holds that placement (`UNSAFE_PLACED_SRCS`).
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"
