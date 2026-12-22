@@ -252,7 +252,7 @@ fn syn_list_one(id: c_int, syncing: bool, link_only: bool) {
     }
 
     // The link, if there is one.
-    let link = highlight_link_id(id - 1);
+    let link = highlight_link_id(id);
     if link != 0 && (did_header || link_only) && !GOT_INT.get() {
         syn_list_header(did_header, 0, id, true);
         msg_str_hl(c"links to", LIST_HL, false);

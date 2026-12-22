@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Reimplemented behind a crate boundary: the compositor, which flattens floats, the message area and the popup menu onto one screen for UIs without `ext_multigrid`.
+- Reimplemented behind a crate boundary: the compositor, which flattens floats, the message area and the popup menu onto one screen for UIs without `ext_multigrid`; and highlight groups, covering the table of groups and the links between them, the builtin groups and their defaults, and the `:highlight` language.
 
 ## [2026.12.17-7306372cb7]
 

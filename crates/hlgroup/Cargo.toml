@@ -1,0 +1,34 @@
+[package]
+name = "nvim-hlgroup"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Highlight groups: the named table, the links between groups, the builtin groups and the :highlight language"
+# Vim's highlight_group.c (syntax.c before it), under the Vim license. See LICENSE.txt.
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "hlgroup"
+
+[dependencies]
+# Attribute bits, the attribute record a group resolves to, RGB values.
+nvim-cells = { path = "../cells" }
+# How a colour was spelled, and the sixteen terminal colour names.
+nvim-attrtable = { path = "../attrtable" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+missing_docs = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

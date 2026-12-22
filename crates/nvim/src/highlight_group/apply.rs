@@ -18,15 +18,13 @@ use crate::highlight::state::{
     NORMAL_SP,
 };
 use crate::highlight::{HlAttrFlags, color_by_name, hl_get_syn_attr};
-use crate::lua::executor::nlua_set_sctx;
-use crate::runtime::state::CURRENT_SCTX;
 use crate::types::Object;
 use crate::ui::{ui_default_colors_set, ui_mode_info_set};
 
 use ::attrtable::color::Spelling;
 
-use super::command::sourcing_lnum;
-use super::{SG_LINK, group, highlight_attr_set_all, hl_has_settings, with_group};
+use super::command::current_origin;
+use super::{group, highlight_attr_set_all, hl_has_settings, with_group};
 
 /// Applies `attrs` (and `link_id`, if any) to the group with id `id`.
 ///
@@ -44,28 +42,25 @@ pub(crate) fn set_hl_group(id: c_int, attrs: HlAttrs, dict: &KeyDict_highlight, 
 
     // SAFETY: the editor's own tables and UI, on the main thread.
     let old_link = group(id).link;
+    let origin = current_origin();
     with_group(id, |entry| {
         entry.cleared = false;
         if link_id > 0 {
             entry.link = link_id;
-            entry.script_ctx = CURRENT_SCTX.get();
-            entry.script_ctx.sc_lnum += sourcing_lnum();
-            nlua_set_sctx(&mut entry.script_ctx);
-            entry.set |= SG_LINK.cast_signed();
+            entry.origin = origin;
+            entry.given.link = true;
             if is_default {
                 entry.deflink = link_id;
-                entry.deflink_sctx = CURRENT_SCTX.get();
-                entry.deflink_sctx.sc_lnum += sourcing_lnum();
-                nlua_set_sctx(&mut entry.deflink_sctx);
+                entry.deflink_origin = origin;
             }
         } else {
             entry.link = 0;
         }
 
         entry.gui = attrs.rgb_ae_attr.without(HlAttrFlags::DEFAULT);
-        entry.rgb_fg = attrs.rgb_fg_color;
-        entry.rgb_bg = attrs.rgb_bg_color;
-        entry.rgb_sp = attrs.rgb_sp_color;
+        entry.gui_fg.value = attrs.rgb_fg_color;
+        entry.gui_bg.value = attrs.rgb_bg_color;
+        entry.gui_sp.value = attrs.rgb_sp_color;
     });
 
     let update = dict.update.unwrap_or(false);
@@ -76,19 +71,19 @@ pub(crate) fn set_hl_group(id: c_int, attrs: HlAttrs, dict: &KeyDict_highlight, 
     let linked = (old_link > 0).then(|| group(old_link));
     let spellings = [
         (
-            entry.rgb_fg,
+            entry.gui_fg.value,
             pick(&dict.fg, &dict.foreground),
-            linked.as_ref().map(|g| g.rgb_fg_spelling),
+            linked.as_ref().map(|g| g.gui_fg.spelling),
         ),
         (
-            entry.rgb_bg,
+            entry.gui_bg.value,
             pick(&dict.bg, &dict.background),
-            linked.as_ref().map(|g| g.rgb_bg_spelling),
+            linked.as_ref().map(|g| g.gui_bg.spelling),
         ),
         (
-            entry.rgb_sp,
+            entry.gui_sp.value,
             pick(&dict.sp, &dict.special),
-            linked.as_ref().map(|g| g.rgb_sp_spelling),
+            linked.as_ref().map(|g| g.gui_sp.spelling),
         ),
     ];
     let mut given = [None; 3];
@@ -123,9 +118,9 @@ pub(crate) fn set_hl_group(id: c_int, attrs: HlAttrs, dict: &KeyDict_highlight, 
 
     with_group(id, |entry| {
         for (slot, &new) in [
-            &mut entry.rgb_fg_spelling,
-            &mut entry.rgb_bg_spelling,
-            &mut entry.rgb_sp_spelling,
+            &mut entry.gui_fg.spelling,
+            &mut entry.gui_bg.spelling,
+            &mut entry.gui_sp.spelling,
         ]
         .into_iter()
         .zip(&given)
@@ -155,9 +150,7 @@ pub(crate) fn set_hl_group(id: c_int, attrs: HlAttrs, dict: &KeyDict_highlight, 
             entry.font = -1;
         }
 
-        entry.script_ctx = CURRENT_SCTX.get();
-        entry.script_ctx.sc_lnum += sourcing_lnum();
-        nlua_set_sctx(&mut entry.script_ctx);
+        entry.origin = origin;
     });
 
     let attr = hl_get_syn_attr(0, id, attrs);
@@ -165,15 +158,15 @@ pub(crate) fn set_hl_group(id: c_int, attrs: HlAttrs, dict: &KeyDict_highlight, 
 
     // 'Normal' is special.
     let entry = group(id);
-    if entry.name_u == c"NORMAL" {
+    if entry.is_normal() {
         CTERM_NORMAL_FG_COLOR.set(entry.cterm_fg);
         CTERM_NORMAL_BG_COLOR.set(entry.cterm_bg);
-        let changed = NORMAL_BG.get() != entry.rgb_bg
-            || NORMAL_FG.get() != entry.rgb_fg
-            || NORMAL_SP.get() != entry.rgb_sp;
-        NORMAL_FG.set(entry.rgb_fg);
-        NORMAL_BG.set(entry.rgb_bg);
-        NORMAL_SP.set(entry.rgb_sp);
+        let changed = NORMAL_BG.get() != entry.gui_bg.value
+            || NORMAL_FG.get() != entry.gui_fg.value
+            || NORMAL_SP.get() != entry.gui_sp.value;
+        NORMAL_FG.set(entry.gui_fg.value);
+        NORMAL_BG.set(entry.gui_bg.value);
+        NORMAL_SP.set(entry.gui_sp.value);
         if changed {
             highlight_attr_set_all();
         }

@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use core::ffi::CStr;
 use core::fmt;
 
 use crate::memory::ThinCString;
@@ -23,7 +24,7 @@ use super::HLF_W;
 /// Why a group name was not interned, or a `:highlight` argument refused.
 #[derive(Debug)]
 pub(crate) enum HighlightError {
-    /// A group name over `MAX_SYN_NAME` bytes.
+    /// A group name over `hlgroup::MAX_SYN_NAME` bytes.
     NameTooLong,
     /// A group name with a byte that is not printable.
     UnprintableName,
@@ -117,6 +118,40 @@ impl fmt::Display for HighlightError {
 }
 
 impl core::error::Error for HighlightError {}
+
+impl From<hlgroup::NameError> for HighlightError {
+    fn from(why: hlgroup::NameError) -> Self {
+        match why {
+            hlgroup::NameError::TooLong => Self::NameTooLong,
+            hlgroup::NameError::Unprintable => Self::UnprintableName,
+            hlgroup::NameError::InvalidChar => Self::InvalidNameChar,
+            hlgroup::NameError::TooManyGroups => Self::TooManyGroups,
+        }
+    }
+}
+
+impl HighlightError {
+    /// A refused `key=value` pair of the command `line`, whose offsets it
+    /// carries.
+    pub(crate) fn of_key(why: hlgroup::KeyError, line: &CStr) -> Self {
+        use hlgroup::KeyError as K;
+        let rest = |at: usize| ThinCString::from_cstr(&line[at.min(line.count_bytes())..]);
+        match why {
+            K::UnexpectedEqualSign { key } => Self::UnexpectedEqualSign(rest(key)),
+            K::MissingEqualSign { key } => Self::MissingEqualSign(rest(key)),
+            K::InvalidArgument { key } => Self::InvalidArgument(rest(key)),
+            K::MissingArgument { key } => Self::MissingArgument(rest(key)),
+            K::TooLong => Self::TooLong,
+            K::IllegalKey { key } => Self::IllegalKey(rest(key)),
+            K::IllegalValue { value } => {
+                Self::IllegalValue(ThinCString::from_bytes(&line.to_bytes()[value]))
+            }
+            K::FgUnknown => Self::FgUnknown,
+            K::BgUnknown => Self::BgUnknown,
+            K::ColorNotRecognized { key } => Self::ColorNotRecognized(rest(key)),
+        }
+    }
+}
 
 impl HighlightError {
     /// Put the message out.

@@ -1,10 +1,19 @@
+//! Highlight groups on this editor's screen.
+//!
+//! The groups themselves -- the table, links, the builtin groups and their
+//! defaults, and the `:highlight` language -- are the `hlgroup` crate's.
+//! What lives here is what they mean to the editor: the one table every
+//! module looks groups up in ([`table`]), the commands and API calls that
+//! change it, the listings, and [`highlight_changed`], which turns the
+//! builtin groups into the attribute numbers the drawing code paints with.
+
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::cstr;
 use crate::narrow::as_index;
 use crate::types::Handle;
-use core::ffi::{CStr, c_int, c_uint};
+use core::ffi::{CStr, c_int};
 
 use crate::decoration_provider::decor_provider_invalidate_hl;
 use crate::drawscreen::state::CLEAR_CMDLINE;
@@ -17,9 +26,8 @@ use crate::types::{ApiString, Integer};
 use crate::ui::ui_call_hl_group_set;
 mod error;
 pub(crate) use self::error::HighlightError;
-mod hlf;
 
-pub(crate) use self::hlf::*;
+pub(crate) use hlgroup::builtin::*;
 
 // The carve of the transpiled module; see each child's docs.
 mod defaults;
@@ -35,42 +43,9 @@ pub(crate) use self::command::*;
 mod apply;
 pub(crate) use self::apply::*;
 
-/// The highest highlight id, and the longest group name.
-pub(crate) const MAX_HL_ID: c_uint = 20000;
-pub(crate) const MAX_SYN_NAME: c_int = 200;
-
-/// `HlGroup::set`: which parts of a group have been given explicitly, so
-/// that `init` definitions know what not to overwrite.
-pub(crate) const SG_CTERM: c_uint = 2;
-pub(crate) const SG_GUI: c_uint = 4;
-pub(crate) const SG_LINK: c_uint = 8;
-
 pub(crate) const E_GROUP_HAS_SETTINGS_HIGHLIGHT_LINK_IGNORED: &CStr =
     c"E414: Group has settings, highlight link ignored";
 
-/// The names `term=`/`cterm=`/`gui=` accept, and the attribute bit each one
-/// means. `reverse` and `inverse` are the same bit; the `NONE` sentinel ends
-/// the list, and is what makes an unrecognised name an error.
-pub(crate) static ATTR_NAMES: [(&CStr, HlAttrFlags); 18] = [
-    (c"bold", HlAttrFlags::BOLD),
-    (c"standout", HlAttrFlags::STANDOUT),
-    (c"underline", HlAttrFlags::UNDERLINE),
-    (c"undercurl", HlAttrFlags::UNDERCURL),
-    (c"underdouble", HlAttrFlags::UNDERDOUBLE),
-    (c"underdotted", HlAttrFlags::UNDERDOTTED),
-    (c"underdashed", HlAttrFlags::UNDERDASHED),
-    (c"italic", HlAttrFlags::ITALIC),
-    (c"reverse", HlAttrFlags::INVERSE),
-    (c"inverse", HlAttrFlags::INVERSE),
-    (c"strikethrough", HlAttrFlags::STRIKETHROUGH),
-    (c"altfont", HlAttrFlags::ALTFONT),
-    (c"dim", HlAttrFlags::DIM),
-    (c"blink", HlAttrFlags::BLINK),
-    (c"conceal", HlAttrFlags::CONCEALED),
-    (c"overline", HlAttrFlags::OVERLINE),
-    (c"nocombine", HlAttrFlags::NOCOMBINE),
-    (c"NONE", HlAttrFlags::NONE),
-];
 /// Applies the difference between `User{i+1}` and `StatusLine` to
 /// `StatusLineNC`, in scratch entry `hlcnt + i`, and answers the attribute
 /// id that combination resolves to.
@@ -88,7 +63,7 @@ fn combine_stl_hlt(
 ) -> c_int {
     // SAFETY (whole body): the editor's own tables, on the main thread.
     let scratch = hlcnt + i + 1;
-    let mut combined = if id_alt == 0 {
+    let base = if id_alt == 0 {
         // No `StatusLineNC` of its own: start from the resolved attribute.
         // Upstream puts the resolved attribute *id* into the two
         // attribute-*bit* fields here (`sg_cterm`/`sg_gui`), which is not
@@ -104,31 +79,7 @@ fn combine_stl_hlt(
     } else {
         group(id_alt)
     };
-    let user = group(id);
-    let stl = group(id_s);
-
-    combined.link = 0;
-    // "the difference between User{i} and StatusLine, applied to
-    // StatusLineNC" -- an exclusive-or over the whole word, which is not
-    // a set operation, so it goes through the bits.
-    combined.cterm =
-        HlAttrFlags::from_bits(combined.cterm.bits() ^ user.cterm.bits() ^ stl.cterm.bits());
-    if user.cterm_fg != stl.cterm_fg {
-        combined.cterm_fg = user.cterm_fg;
-    }
-    if user.cterm_bg != stl.cterm_bg {
-        combined.cterm_bg = user.cterm_bg;
-    }
-    combined.gui = HlAttrFlags::from_bits(combined.gui.bits() ^ user.gui.bits() ^ stl.gui.bits());
-    if user.rgb_fg != stl.rgb_fg {
-        combined.rgb_fg = user.rgb_fg;
-    }
-    if user.rgb_bg != stl.rgb_bg {
-        combined.rgb_bg = user.rgb_bg;
-    }
-    if user.rgb_sp != stl.rgb_sp {
-        combined.rgb_sp = user.rgb_sp;
-    }
+    let combined = base.with_difference(&group(id), &group(id_s));
 
     with_group(scratch, |entry| *entry = combined);
     set_hl_attr(scratch);

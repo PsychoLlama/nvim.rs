@@ -28,7 +28,9 @@ use crate::ui::state::COLUMNS;
 use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_flush, ui_has};
 
-use super::{ATTR_NAMES, HLF_D, group, highlight_num_groups};
+use hlgroup::command::ATTR_NAMES;
+
+use super::{HLF_D, group, highlight_num_groups};
 use crate::message::msg_put_ascii;
 
 /// One value in `:highlight`'s `key=value` output for a group.
@@ -169,9 +171,9 @@ pub(crate) fn highlight_list_one(id: c_int) {
     }
 
     // Each colour the way the group was given it.
-    let fg = entry.rgb_fg_spelling.text(entry.rgb_fg);
-    let bg = entry.rgb_bg_spelling.text(entry.rgb_bg);
-    let sp = entry.rgb_sp_spelling.text(entry.rgb_sp);
+    let fg = entry.gui_fg.spelling.text(entry.gui_fg.value);
+    let bg = entry.gui_bg.spelling.text(entry.gui_bg.value);
+    let sp = entry.gui_sp.spelling.text(entry.gui_sp.value);
     let font = hl_get_font(entry.font);
     let pairs: [(ListValue, &CStr); 9] = [
         (ListValue::Attrs(entry.cterm), c"cterm"),
@@ -202,7 +204,7 @@ pub(crate) fn highlight_list_one(id: c_int) {
         list_arg(id, didh, ListValue::Text(Some(c"cleared")), c"");
     }
     if p_verbose() > 0 {
-        last_set_msg(entry.script_ctx);
+        last_set_msg(entry.origin);
     }
 }
 

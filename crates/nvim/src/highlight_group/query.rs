@@ -32,12 +32,12 @@ fn hlgroup2dict(hl: &mut DictBuilder, ns_id: NS, hl_id: c_int) -> bool {
     let link = if ns_id == Handle::NONE {
         entry.link
     } else {
-        match ns_get_link(&mut ns, hl_id, entry.set != 0) {
+        match ns_get_link(&mut ns, hl_id, entry.given.any()) {
             Some(link) => link,
             None => return false,
         }
     };
-    if ns_id == Handle::NONE && entry.cleared && entry.set == 0 {
+    if ns_id == Handle::NONE && entry.cleared && !entry.given.any() {
         // The table entry was created but never set.
         return false;
     }
@@ -46,7 +46,7 @@ fn hlgroup2dict(hl: &mut DictBuilder, ns_id: NS, hl_id: c_int) -> bool {
     let attr = if ns_id == Handle::NONE {
         syn_attr2entry(entry.attr)
     } else {
-        ns_get_attr(&mut ns, hl_id, entry.set != 0).map_or(HlAttrs::NONE, syn_attr2entry)
+        ns_get_attr(&mut ns, hl_id, entry.given.any()).map_or(HlAttrs::NONE, syn_attr2entry)
     };
 
     // `default` and `link`, then the rgb pass, then the `cterm` sub-dict
@@ -188,11 +188,11 @@ pub(crate) fn highlight_color<'a>(
     if modec == c_int::from(b'g') {
         if what.get(2) == Some(&b'#') && ui_rgb_attached() {
             let n = if fg {
-                entry.rgb_fg
+                entry.gui_fg.value
             } else if sp {
-                entry.rgb_sp
+                entry.gui_sp.value
             } else {
-                entry.rgb_bg
+                entry.gui_bg.value
             };
             if !(0..=0xffffff).contains(&n) {
                 return None;
@@ -200,11 +200,11 @@ pub(crate) fn highlight_color<'a>(
             return answer(format_args!("#{n:06x}"), into);
         }
         let (spelling, color) = if fg {
-            (entry.rgb_fg_spelling, entry.rgb_fg)
+            (entry.gui_fg.spelling, entry.gui_fg.value)
         } else if sp {
-            (entry.rgb_sp_spelling, entry.rgb_sp)
+            (entry.gui_sp.spelling, entry.gui_sp.value)
         } else {
-            (entry.rgb_bg_spelling, entry.rgb_bg)
+            (entry.gui_bg.spelling, entry.gui_bg.value)
         };
         // The name goes in the same buffer as the formatted answers, so that
         // every answer this function gives has the same lifetime.

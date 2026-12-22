@@ -115,6 +115,8 @@ nvim-statusline = { path = "../statusline" }
 nvim-tagsfile = { path = "../tagsfile" }
 # Highlight attributes by number, and colours by name.
 nvim-attrtable = { path = "../attrtable" }
+# Highlight groups: the named table, the builtin groups and `:highlight`.
+nvim-hlgroup = { path = "../hlgroup" }
 # The cells of the screen, and what changed in them.
 nvim-screengrid = { path = "../screengrid" }
 # The stack of grids flattened into one screen.

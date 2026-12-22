@@ -43,7 +43,6 @@ use crate::ex_docmd::{do_cmdline_cmd, ends_excmd, separate_nextcmd};
 use crate::fold::{fold_update_all, foldmethod_is_syntax};
 use crate::global_cell::GlobalCell;
 use crate::highlight::state::{INCLUDE_DEFAULT, INCLUDE_LINK, INCLUDE_NONE};
-use crate::highlight_group::MAX_HL_ID;
 use crate::highlight_group::{
     HLF_D, highlight_link_id, highlight_num_groups, init_highlight, syn_check_group, syn_id2attr,
     syn_id2name, syn_list_header, syn_name2id, syn_name2id_bytes,
@@ -214,7 +213,7 @@ impl IdList {
 /// The `contains=ALL`/`ALLBUT` marker, which shares its value with the highest
 /// possible highlight id and is offset by the `:syntax include` tag.
 pub(crate) const SYNID_ALLBUT: ::core::ffi::c_int = 20000;
-const _: () = assert!(SYNID_ALLBUT.cast_unsigned() == MAX_HL_ID);
+const _: () = assert!(SYNID_ALLBUT == hlgroup::MAX_HL_ID);
 /// `do_source` flag: this is not a plugin or a package.
 #[derive(Clone, Debug)]
 pub(crate) struct StateItem {
