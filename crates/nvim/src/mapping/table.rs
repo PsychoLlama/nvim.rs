@@ -73,126 +73,11 @@ fn next_map_id() -> MapId {
     })
 }
 
-/// The modes whose mappings hash on the LHS byte itself.
-const NORMAL_SIDE: c_int =
-    MODE_NORMAL | MODE_VISUAL | MODE_SELECT | MODE_OP_PENDING | MODE_TERMINAL;
-
-/// C's `MAP_HASH`: which bucket a mapping in `mode` whose LHS starts with
-/// byte `c1` belongs in.
-///
-/// Insert- and Cmdline-side mappings hash on the byte with its top bit
-/// flipped, which keeps them mostly out of the Normal-side buckets.  `c1` is
-/// always a single byte at every call site, so both answers are in range.
+/// Which bucket a mapping in `mode` whose LHS starts with byte `c1`
+/// belongs in: see [`keymap::map_hash`].
+#[inline]
 pub(crate) fn map_hash(mode: c_int, c1: u8) -> usize {
-    usize::from(if mode & NORMAL_SIDE != 0 {
-        c1
-    } else {
-        c1 ^ 0x80
-    })
-}
-
-impl MapTables {
-    /// One list in storage order -- oldest first.  `hash` is ignored for the
-    /// abbreviation list.
-    pub(crate) fn list(&self, hash: usize, abbr: bool) -> &[Box<MapBlock>] {
-        if abbr {
-            &self.abbr
-        } else {
-            self.hash.get(hash).map_or(&[], Vec::as_slice)
-        }
-    }
-
-    /// [`MapTables::list`] for writing, allocating the buckets on the first
-    /// mapping.
-    #[expect(clippy::vec_box, reason = "the lists' own type, see `MapTables`")]
-    pub(crate) fn list_mut(&mut self, hash: usize, abbr: bool) -> &mut Vec<Box<MapBlock>> {
-        if abbr {
-            return &mut self.abbr;
-        }
-        if self.hash.is_empty() {
-            self.hash.resize_with(MAX_MAPHASH, Vec::new);
-        }
-        &mut self.hash[hash]
-    }
-
-    /// Every entry of the mappings or the abbreviations in upstream's
-    /// order: the buckets in turn, each newest first.
-    pub(crate) fn walk(&self, abbr: bool) -> impl Iterator<Item = &MapBlock> {
-        let lists = if abbr { 1 } else { MAX_MAPHASH };
-        (0..lists).flat_map(move |hash| self.list(hash, abbr).iter().rev().map(|mp| &**mp))
-    }
-
-    /// Where `twin` is: its list and index.  The twin of a pair lives in the
-    /// same table and the same kind of list, in one of the two buckets its
-    /// first byte can hash to.
-    fn locate(&self, abbr: bool, twin: MapTwin) -> Option<(usize, usize)> {
-        let first = usize::from(twin.first);
-        let buckets = [first, first ^ 0x80];
-        let buckets = if abbr { &buckets[..1] } else { &buckets[..] };
-        buckets.iter().copied().find_map(|hash| {
-            let at = self
-                .list(hash, abbr)
-                .iter()
-                .position(|mp| mp.m_id == twin.id)?;
-            Some((hash, at))
-        })
-    }
-
-    /// The entry `twin` names, if it is still there.
-    pub(crate) fn find(&self, abbr: bool, twin: MapTwin) -> Option<&MapBlock> {
-        let (hash, at) = self.locate(abbr, twin)?;
-        self.list(hash, abbr).get(at).map(|mp| &**mp)
-    }
-
-    /// The LHS of `mp`'s twin, if it has one.
-    pub(crate) fn twin_keys(&self, abbr: bool, mp: &MapBlock) -> Option<&MapStr> {
-        Some(&self.find(abbr, mp.m_alt?)?.m_keys)
-    }
-
-    /// Clear the back-link of the twin `twin` names, which is losing its
-    /// other half.
-    fn unlink_twin(&mut self, abbr: bool, twin: MapTwin) {
-        if let Some((hash, at)) = self.locate(abbr, twin) {
-            self.list_mut(hash, abbr)[at].m_alt = None;
-        }
-    }
-
-    /// Delete one entry, cutting its twin's link to it.
-    ///
-    /// The entry's strings go with it: the LHS is its own, and the Lua
-    /// callback is released only when its twin has let go too.
-    pub(crate) fn remove_at(&mut self, hash: usize, abbr: bool, at: usize) {
-        let mp = self.list_mut(hash, abbr).remove(at);
-        if let Some(twin) = mp.m_alt {
-            self.unlink_twin(abbr, twin);
-        }
-    }
-
-    /// Move one entry to the front of bucket `to` (the back of its list).
-    ///
-    /// This is the re-hash a `:unmap` of some of an entry's modes forces, and
-    /// pushing to the front is what upstream does -- `:map`'s listing order
-    /// is Vim-visible, so it is reproduced exactly.
-    pub(crate) fn relink(&mut self, from: usize, at: usize, to: usize) {
-        let mp = self.list_mut(from, false).remove(at);
-        self.list_mut(to, false).push(mp);
-    }
-
-    /// Cut the pair `mp`'s entry is half of, on both halves.
-    pub(crate) fn cut_pair(&mut self, hash: usize, abbr: bool, at: usize) {
-        if let Some(twin) = self.list_mut(hash, abbr)[at].m_alt.take() {
-            self.unlink_twin(abbr, twin);
-        }
-    }
-
-    /// Make the two entries `a` and `b` name each other as twins.
-    pub(crate) fn pair(&mut self, abbr: bool, a: MapTwin, b: MapTwin) {
-        for (this, other) in [(a, b), (b, a)] {
-            if let Some((hash, at)) = self.locate(abbr, this) {
-                self.list_mut(hash, abbr)[at].m_alt = Some(other);
-            }
-        }
-    }
+    ::keymap::map_hash::<EditorMaps>(mode, c1)
 }
 
 /// Which pair of tables a walk reads: the global one, or a buffer's.
@@ -355,27 +240,9 @@ pub(crate) fn map_add(
         nlua_set_sctx(&mut ctx);
         ctx
     };
-    let mp = MapBlock {
-        m_id: next_map_id(),
-        m_alt: None,
-        m_keys: MapStr::new(keys),
-        m_rhs: args.rhs().dup(),
-        m_mode: mode,
-        m_simplified: simplified,
-        m_noremap: noremap,
-        m_silent: args.silent,
-        m_nowait: args.nowait,
-        m_expr: args.expr,
-        m_script_ctx: script_ctx,
-        m_replace_keycodes: args.replace_keycodes,
-    };
-    let twin = mp.as_twin();
-
-    // Add the new entry in front of the abbrlist or of its maphash bucket.
-    let first = keys.first().copied().unwrap_or(0);
-    let hash = map_hash(mode, first);
-    table.with_mut(|tables| tables.list_mut(hash, is_abbr).push(Box::new(mp)));
-    twin
+    let def = args.definition(noremap, script_ctx);
+    let mp = MapBlock::new(next_map_id(), keys, &def, mode, simplified);
+    table.with_mut(|tables| tables.insert(mp, is_abbr))
 }
 
 /// Clear all mappings (or abbreviations) in `mode`.
@@ -387,32 +254,7 @@ pub fn map_clear_mode(buffer: Buf, mode: c_int, local: bool, abbr: bool) {
     if local && buffer.read().b_maps.is_none() {
         return; // never had a local mapping
     }
-    MapTable::of(local, buffer).with_mut(|tables| {
-        for hash in 0..if abbr { 1 } else { MAX_MAPHASH } {
-            // Newest first, as upstream walks; an index below the one being
-            // looked at is unmoved by a removal or a re-hash at it.
-            let mut at = tables.list(hash, abbr).len();
-            while at > 0 {
-                at -= 1;
-                let mp = &mut tables.list_mut(hash, abbr)[at];
-                if mp.m_mode & mode == 0 {
-                    continue;
-                }
-                let left = mp.m_mode & !mode;
-                mp.m_mode = left;
-                if left == 0 {
-                    tables.remove_at(hash, abbr, at);
-                    continue;
-                }
-                // May need to put this entry into another hash list.
-                let first = mp.keys().first().copied().unwrap_or(0);
-                let new_hash = map_hash(left, first);
-                if !abbr && new_hash != hash {
-                    tables.relink(hash, at, new_hash);
-                }
-            }
-        }
-    });
+    MapTable::of(local, buffer).with_mut(|tables| tables.clear_mode(mode, abbr));
 }
 
 /// Which mode each `hasmapto()`-style mode character stands for.

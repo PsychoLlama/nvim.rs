@@ -2344,7 +2344,7 @@ COPY_KEEPERS = {
     "crates/hashtab/src/lib.rs::HashItem": "value",
     "crates/nvim/src/api/private/helpers/mod.rs::TryState": "value",
     "crates/nvim/src/highlight/mod.rs::ColorItem": "value",
-    "crates/nvim/src/mapping/mod.rs::MapTwin": "value",
+    "crates/keymap/src/entry.rs::MapTwin": "value",
     "crates/nvim/src/mark/defs.rs::FileMarkView": "value",
     "crates/nvim/src/mark/defs.rs::SavedMark": "value",
     "crates/marktree/src/key.rs::Key": "value",

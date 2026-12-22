@@ -12,10 +12,11 @@ use crate::charset::is_word_at;
 use crate::ex_docmd::sourcing_lnum;
 use crate::input::Remap;
 use crate::lua::executor::nlua_set_sctx;
-use crate::mapping::{MapTables, MapTwin};
+use crate::mapping::MapTwin;
 use crate::message::msg_put_ascii;
 use crate::message_fmt::{emsg_text, msg_bytes};
 use crate::winlayer::Buf;
+use ::keymap::{Request, Walked, agrees};
 use core::ffi::c_int;
 use i18n::tr_c;
 
@@ -103,53 +104,6 @@ fn show_buffer_local(buffer: Buf, mode: c_int, lhs: &[u8], has_lhs: bool, is_abb
     });
     show_all(&entries, true);
     !entries.is_empty()
-}
-
-/// Whether two keys agree as far as the shorter of the two, which is the
-/// `strncmp(a, b, MIN(alen, blen))` every listing and `:unmap` match uses.
-fn agrees(a: &[u8], b: &[u8]) -> bool {
-    let minlen = a.len().min(b.len());
-    a[..minlen] == b[..minlen]
-}
-
-/// Give the entry at `at` of list `hash` the right-hand side and flags in
-/// `args`, reusing the block a `:map` of an existing LHS would otherwise have
-/// to allocate.
-///
-/// The old RHS bundle is released here — by the assignment, not by hand — and
-/// the twin link is cut, because the pair is no longer two spellings of one
-/// mapping.
-#[allow(clippy::too_many_arguments)] // the walk's state, spelled out
-fn reuse_mapblock(
-    tables: &mut MapTables,
-    (hash, abbr, at): (usize, bool, usize),
-    args: &MapArguments,
-    noremap: Remap,
-    mode: c_int,
-    simplified: bool,
-    sctx: ScriptCtx,
-) -> MapTwin {
-    tables.cut_pair(hash, abbr, at);
-    let mp = &mut tables.list_mut(hash, abbr)[at];
-    mp.m_rhs = args.rhs().dup();
-    mp.m_noremap = noremap;
-    mp.m_nowait = args.nowait;
-    mp.m_silent = args.silent;
-    mp.m_mode = mode;
-    mp.m_simplified = simplified;
-    mp.m_expr = args.expr;
-    mp.m_replace_keycodes = args.replace_keycodes;
-    mp.m_script_ctx = sctx;
-    mp.as_twin()
-}
-
-/// What a walk of one bucket for a definition or an `:unmap` ended with.
-#[derive(Debug)]
-enum Walked {
-    /// Every entry was looked at.
-    Done,
-    /// A `<unique>` definition found its LHS taken.
-    Clash,
 }
 
 /// Set or remove a mapping or abbreviation in `buffer`, or display matching
@@ -426,6 +380,11 @@ impl<'a> MapRequest<'a> {
         } else {
             1
         };
+        // A definition gives an entry it reuses this; a removal has none.
+        let def = (!self.is_unmap).then(|| {
+            let origin = self.sctx.expect("a definition has a script context");
+            self.args.definition(self.noremap, origin)
+        });
         let mut round = 0;
         while round < num_rounds && !did_it && !GOT_INT.get() {
             let (hash_start, hash_end) = if round == 0 || self.is_abbrev {
@@ -439,23 +398,21 @@ impl<'a> MapRequest<'a> {
             } else {
                 (0, MAX_MAPHASH)
             };
-            let step = Step {
+            let step = Request {
                 lhs,
-                args: self.args,
                 mode: self.mode,
-                noremap: self.noremap,
-                is_abbrev: self.is_abbrev,
-                is_unmap: self.is_unmap,
-                keyround1_simplified: simplified_round,
+                abbr: self.is_abbrev,
+                def: def.as_ref(),
+                unique: self.args.unique,
+                simplified_round,
                 round,
-                sctx: self.sctx,
             };
             let walked = self.table.with_mut(|tables| {
                 for hash in hash_start..hash_end {
                     if GOT_INT.get() {
                         break;
                     }
-                    let found = step.bucket(tables, hash, &mut did_it);
+                    let found = step.bucket(tables, hash, &mut did_it, &|| GOT_INT.get());
                     if let Some(twin) = found.1 {
                         reused = Some(twin);
                     }
@@ -471,143 +428,6 @@ impl<'a> MapRequest<'a> {
             round += 1;
         }
         Ok((did_it, reused))
-    }
-}
-
-/// What one bucket walk of [`MapRequest::walk`] needs to know: the LHS, how to
-/// match it, and what to do with a match.
-#[derive(Debug)]
-struct Step<'a> {
-    lhs: &'a [u8],
-    args: &'a MapArguments,
-    mode: c_int,
-    noremap: Remap,
-    is_abbrev: bool,
-    is_unmap: bool,
-    keyround1_simplified: bool,
-    round: c_int,
-    sctx: Option<ScriptCtx>,
-}
-
-impl Step<'_> {
-    /// Walk one bucket newest first, unmapping or redefining whatever
-    /// matches; answer how it ended and the entry a definition reused.
-    ///
-    /// Upstream's two `break`s leave *this* walk and resume at the next
-    /// bucket, not at the next round.
-    // Out of line, measured: inlined into `MapRequest::run` the scan loop
-    // lost its registers and a `:map` into a 5,000-entry bucket cost ~2,100
-    // more instructions (inbench's per-phase setup +1.1 % Ir).
-    #[inline(never)]
-    fn bucket(
-        &self,
-        tables: &mut MapTables,
-        hash: usize,
-        did_it: &mut bool,
-    ) -> (Walked, Option<MapTwin>) {
-        let abbr = self.is_abbrev;
-        let lhs = self.lhs;
-        let mut reused = None;
-        // An index below the one being looked at is unmoved by a removal or
-        // a re-hash at it, so the walk can go on from there.
-        let mut at = tables.list(hash, abbr).len();
-        while at > 0 {
-            // Find the next entry, newest first, in the mode whose keys
-            // agree: the scan reads the list once, so a long bucket that
-            // holds no match costs one pass.
-            let list = tables.list(hash, abbr);
-            let found = list[..at].iter().rposition(|entry| {
-                // 'q' typed at a `--More--` prompt stops the walk where it
-                // is, as upstream tests it per entry.
-                GOT_INT.get()
-                    || (entry.m_mode & self.mode != 0
-                        && agrees(
-                            if self.round != 0 {
-                                entry.rhs()
-                            } else {
-                                entry.keys()
-                            },
-                            lhs,
-                        ))
-            });
-            let Some(found) = found else {
-                break;
-            };
-            at = found;
-            if GOT_INT.get() {
-                break;
-            }
-            let entry = &mut tables.list_mut(hash, abbr)[at];
-            // Do we have a match? On the second round, try to unmap the
-            // "rhs" string.
-            let keys = if self.round != 0 {
-                entry.rhs()
-            } else {
-                entry.keys()
-            };
-            let n = keys.len();
-
-            if self.is_unmap {
-                // Delete the entry, but only on a full match. For
-                // abbreviations we ignore trailing space when matching the
-                // "lhs", since an abbreviation cannot have any.
-                let trailing =
-                    n <= lhs.len() && lhs[n..].iter().all(|&b| ascii_iswhite(c_int::from(b)));
-                if n != lhs.len() && !(abbr && self.round == 0 && trailing) {
-                    continue;
-                }
-                // In the keyround for simplified keys, don't unmap a
-                // mapping without the m_simplified flag.
-                if self.keyround1_simplified && !entry.m_simplified {
-                    break;
-                }
-                // Reset the indicated mode bits; if nothing is left the
-                // entry is deleted below.
-                entry.m_mode &= !self.mode;
-                *did_it = true;
-            } else if n != lhs.len() {
-                continue; // the new entry is ambiguous
-            } else if self.keyround1_simplified && !entry.m_simplified {
-                // In the keyround for simplified keys, don't replace a
-                // mapping without the m_simplified flag.
-                *did_it = true;
-                break;
-            } else if self.args.unique {
-                return (Walked::Clash, reused);
-            } else {
-                // A new rhs for an existing entry.
-                entry.m_mode &= !self.mode; // remove mode bits
-                if entry.m_mode == 0 && !*did_it {
-                    let sctx = self.sctx.expect("a definition has a script context");
-                    let place = (hash, abbr, at);
-                    let twin = reuse_mapblock(
-                        tables,
-                        place,
-                        self.args,
-                        self.noremap,
-                        self.mode,
-                        self.keyround1_simplified,
-                        sctx,
-                    );
-                    reused = Some(twin);
-                    *did_it = true;
-                }
-            }
-
-            let entry = &tables.list(hash, abbr)[at];
-            if entry.m_mode == 0 {
-                tables.remove_at(hash, abbr, at); // the entry can go
-                continue;
-            }
-
-            // May need to put this entry into another hash list.
-            let first = entry.keys().first().copied().unwrap_or(0);
-            let new_hash = map_hash(entry.m_mode, first);
-            if !abbr && new_hash != hash {
-                tables.relink(hash, at, new_hash);
-            }
-        }
-        (Walked::Done, reused)
     }
 }
 

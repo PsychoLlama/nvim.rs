@@ -21,6 +21,7 @@ members = [
   "crates/fuzzy",
   "crates/globalcell",
   "crates/hashtab",
+  "crates/keymap",
   "crates/i18n",
   "crates/keys",
   "crates/linematch",
