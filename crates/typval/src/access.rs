@@ -37,7 +37,7 @@ macro_rules! union_readers {
             $(
                 #[doc = concat!("The payload, or `None` unless this is a `", stringify!($variant), "`.")]
                 #[inline(always)]
-                pub(crate) fn $as_fn(&self) -> Option<$ty> {
+                pub fn $as_fn(&self) -> Option<$ty> {
                     match self {
                         TypVal::$variant(value) => Some(*value),
                         _ => None,
@@ -47,7 +47,7 @@ macro_rules! union_readers {
                 $(
                     #[doc = concat!("The payload, or the empty value unless this is a `", stringify!($variant), "`.")]
                     #[inline(always)]
-                    pub(crate) fn $or_fn(&self) -> $ty {
+                    pub fn $or_fn(&self) -> $ty {
                         self.$as_fn().unwrap_or($empty)
                     }
                 )?
@@ -65,9 +65,9 @@ union_readers! {
 
 impl TypVal {
     /// The dictionary this value holds, or NULL unless it is a dictionary
-    /// holding one.  A **borrow**; see [`TypVal::list_or_null`].
+    /// holding one.  A **borrow**; see `TypVal::list_or_null`.
     #[inline(always)]
-    pub(crate) fn dict_or_null(&self) -> *mut DictBox {
+    pub fn dict_or_null(&self) -> *mut DictBox {
         match self {
             TypVal::Dict(dict) => dict
                 .as_ref()
@@ -82,14 +82,14 @@ impl TypVal {
     /// The safe spelling of [`TypVal::dict_or_null`], and the one the
     /// `dict_*` family reads its argument in; see [`TypVal::list_ref`].
     #[inline(always)]
-    pub(crate) fn dict_ref(&self) -> Option<Read<'_, Dict>> {
+    pub fn dict_ref(&self) -> Option<Read<'_, Dict>> {
         self.dict_shared().map(DictRef::read)
     }
 
     /// The dictionary this value holds, shared for the life of `scope`: see
     /// [`ReadScope`].
     #[inline]
-    pub(crate) fn dict_in<'s>(&'s self, scope: &'s ReadScope) -> Option<&'s Dict> {
+    pub fn dict_in<'s>(&'s self, scope: &'s ReadScope) -> Option<&'s Dict> {
         self.dict_ref().map(|dict| scope.hold(dict))
     }
 
@@ -97,7 +97,7 @@ impl TypVal {
     ///
     /// See [`TypVal::list_mut`]: the exclusive borrow is the point.
     #[inline(always)]
-    pub(crate) fn dict_mut(&mut self) -> Option<Edit<'_, Dict>> {
+    pub fn dict_mut(&mut self) -> Option<Edit<'_, Dict>> {
         self.dict_shared().map(DictRef::edit)
     }
 
@@ -107,20 +107,20 @@ impl TypVal {
     /// [`ManuallyDrop`](::core::mem::ManuallyDrop) the variant carries is
     /// spelled.
     #[inline(always)]
-    pub(crate) const fn dict(dict: Option<DictRef>) -> TypVal {
+    pub const fn dict(dict: Option<DictRef>) -> TypVal {
         TypVal::Dict(::core::mem::ManuallyDrop::new(dict))
     }
 
     /// Overwrite this slot with `dict`, **releasing nothing**: see
-    /// [`union_writers`].  The slot takes over whatever the handle owns.
+    /// [`union_writers`](self).  The slot takes over whatever the handle owns.
     #[inline(always)]
-    pub(crate) fn write_dict(&mut self, dict: Option<DictRef>) {
+    pub fn write_dict(&mut self, dict: Option<DictRef>) {
         self.overwrite(TypVal::dict(dict));
     }
 
     /// The handle this value holds, borrowed; see [`TypVal::list_shared`].
     #[inline(always)]
-    pub(crate) fn dict_shared(&self) -> Option<&DictRef> {
+    pub fn dict_shared(&self) -> Option<&DictRef> {
         match self {
             TypVal::Dict(dict) => dict.as_ref(),
             _ => None,
@@ -130,7 +130,7 @@ impl TypVal {
     /// Another reference to the dictionary this value holds; see
     /// [`TypVal::list_handle`].
     #[inline(always)]
-    pub(crate) fn dict_handle(&self) -> Option<DictRef> {
+    pub fn dict_handle(&self) -> Option<DictRef> {
         match self {
             TypVal::Dict(dict) => (**dict).clone(),
             _ => None,
@@ -140,7 +140,7 @@ impl TypVal {
     /// Move the dictionary out of this slot, leaving `v:_null_dict` behind.
     /// See [`TypVal::take_list`].
     #[inline(always)]
-    pub(crate) fn take_dict(&mut self) -> Option<DictRef> {
+    pub fn take_dict(&mut self) -> Option<DictRef> {
         match self {
             TypVal::Dict(dict) => dict.take(),
             _ => None,
@@ -177,7 +177,8 @@ impl TypVal {
     /// slot holds once its payload has been released. Panics on a `v_type`
     /// that is not one of the eleven, which is unreachable: they are the
     /// discriminants.
-    pub(crate) const fn empty(v_type: VarType) -> TypVal {
+    #[inline]
+    pub const fn empty(v_type: VarType) -> TypVal {
         match v_type {
             VAR_UNKNOWN => TypVal::Unknown,
             VAR_NUMBER => TypVal::Number(0),
@@ -197,7 +198,7 @@ impl TypVal {
     /// Whether this value holds nothing to release, and clearing it would
     /// write back exactly what is already there.
     ///
-    /// [`tv_clear`](crate::eval::typval::tv_clear)'s fast path, and the
+    /// [`tv_clear`](crate::tv_clear)'s fast path, and the
     /// reason `Drop` after an explicit clear costs a compare rather than a
     /// second walk of the value.
     #[inline(always)]
@@ -223,7 +224,7 @@ impl TypVal {
     /// Upstream's `tv_is_func`, which took the whole typval by value for
     /// two tag comparisons.
     #[inline(always)]
-    pub(crate) fn is_func(&self) -> bool {
+    pub fn is_func(&self) -> bool {
         matches!(self, TypVal::Func(_) | TypVal::Partial(_))
     }
 
@@ -241,7 +242,7 @@ impl TypVal {
     /// an identity, which is why `id()` of two distinct empty lists must
     /// differ and `id(v:_null_list)` must not.
     #[inline(always)]
-    pub(crate) fn payload_address(&self) -> *const ::core::ffi::c_void {
+    pub fn payload_address(&self) -> *const ::core::ffi::c_void {
         // The editor is 64-bit by construction, so a payload always fits an
         // address; upstream's read is the same eight bytes either way.
         let bits =
@@ -293,9 +294,9 @@ macro_rules! union_writers {
             $(
                 #[doc = concat!("Overwrite this slot with ", $what, ".")]
                 #[doc = ""]
-                #[doc = "Releases nothing: see [`union_writers`]."]
+                #[doc = "Releases nothing: see [`union_writers`](self)."]
                 #[inline(always)]
-                pub(crate) fn $write_fn(&mut self, $payload: $ty) {
+                pub fn $write_fn(&mut self, $payload: $ty) {
                     self.overwrite(TypVal::$variant($payload));
                 }
             )*
@@ -313,10 +314,10 @@ union_writers! {
 impl TypVal {
     /// Put `value` in this slot and **abandon** what was there.
     ///
-    /// The engine under [`union_writers`]; see its note for why the release
+    /// The engine under [`union_writers`](self); see its note for why the release
     /// is the caller's and not this call's.
     #[inline(always)]
-    pub(crate) fn overwrite(&mut self, value: TypVal) {
+    pub fn overwrite(&mut self, value: TypVal) {
         // Forgotten, not dropped: these callers own the old value's release.
         ::core::mem::forget(::core::mem::replace(self, value));
     }
@@ -339,9 +340,9 @@ impl TypVal {
     /// c2rust's lone `x.v_type = VAR_X;`, which is what every one of these
     /// sites was: a return slot is declared to be of a kind before the value
     /// that goes in it is known, and the paths that answer nothing leave the
-    /// empty one behind.  Releases nothing, as [`union_writers`].
+    /// empty one behind.  Releases nothing, as [`union_writers`](self).
     #[inline(always)]
-    pub(crate) fn write_empty(&mut self, v_type: VarType) {
+    pub fn write_empty(&mut self, v_type: VarType) {
         self.overwrite(TypVal::empty(v_type));
     }
 
@@ -357,7 +358,7 @@ impl TypVal {
     /// The slot's lock stays where it is: it belongs to the place, not to
     /// the value that was sitting in it.
     #[inline(always)]
-    pub(crate) fn take_value(&mut self) -> TypVal {
+    pub fn take_value(&mut self) -> TypVal {
         let empty = TypVal::empty(self.v_type());
         ::core::mem::replace(self, empty)
     }
@@ -371,7 +372,7 @@ impl TypVal {
     /// Where the slot has to keep saying what type it held, the take is
     /// [`TypVal::take_value`] instead.
     #[inline(always)]
-    pub(crate) fn take(&mut self) -> TypVal {
+    pub fn take(&mut self) -> TypVal {
         ::core::mem::replace(self, TypVal::Unknown)
     }
 }
@@ -418,7 +419,7 @@ pub fn list_uidx(l: Option<&List>, n: ::core::ffi::c_int) -> ::core::ffi::c_int 
 /// that edits the list is a borrow error rather than a wrong answer.  Where
 /// the body does edit the list, walk it by index instead.
 #[inline]
-pub(crate) fn list_iter(l: Option<&List>) -> ::core::slice::Iter<'_, ListItem> {
+pub fn list_iter(l: Option<&List>) -> ::core::slice::Iter<'_, ListItem> {
     list_items(l).iter()
 }
 
@@ -441,7 +442,7 @@ pub fn dict_is_watched(d: Option<&Dict>) -> bool {
 /// Store `b` in `tv` as the return value: the slot takes the handle over.
 ///
 /// The old contents are overwritten, not cleared, as every
-/// [`union_writers`] row is.
+/// [`union_writers`](self) row is.
 #[inline(always)]
 pub fn tv_blob_set_ret(tv: &mut TypVal, b: Option<BlobRef>) {
     tv.write_blob(b);
@@ -450,7 +451,7 @@ pub fn tv_blob_set_ret(tv: &mut TypVal, b: Option<BlobRef>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::global_cell::editor_state_lock;
+    use crate::test_lock;
 
     /// The payload `0xdead_beef` is what a hoisted read would follow as a
     /// pointer: the point of these cases is that the *kind* gates the read.
@@ -481,7 +482,7 @@ mod tests {
 
     #[test]
     fn a_list_reads_back_as_the_pointer_it_was_given() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let l = tv_list_alloc(0);
         let tv = TypVal::list(Some(l.clone()));
         assert!(tv.list_shared().is_some_and(|held| held.ptr_eq(&l)));
@@ -504,7 +505,7 @@ mod tests {
     /// union read did.
     #[test]
     fn the_printed_address_is_the_payload_whatever_the_kind_is() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let l = tv_list_alloc(0);
         let tv = TypVal::list(Some(l.clone()));
         assert_eq!(tv.payload_address().addr(), l.as_ptr().addr());

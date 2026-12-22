@@ -1,6 +1,7 @@
 //! The value model's helpers that need the editor: a value read as a line
 //! number (`"$"`, `"."`), `join()`'s string form of each item, and a
-//! callback read out of a dictionary.
+//! callback read out of a dictionary, and a dictionary as a child's
+//! environment.
 //!
 //! They sit beside the model, not in it, because what they reach (the
 //! cursor, the echo encoder, the callback builder) is the editor's.
@@ -18,6 +19,7 @@ use crate::narrow::number_as_lnum;
 use crate::types::{Failed, LineNr};
 use crate::winlayer::{Buf, Win};
 use core::ffi::CStr;
+use streams::argv::CStrVec;
 
 /// `tv` as a line number, resolving a non-Number such as `"$"` or `"."`
 /// through `var2fpos`.
@@ -55,7 +57,7 @@ pub fn list_join(out: &mut XString, l: Option<&List>, sep: &CStr) -> Result<(), 
     }
     let mut joined: Vec<Vec<u8>> = Vec::with_capacity(list_len(l).cast_unsigned() as usize);
     for item in list_iter(l) {
-        if interrupted() {
+        if host().interrupted() {
             break;
         }
         joined.push(tv2echo_bytes(&item.li_tv));
@@ -67,7 +69,7 @@ pub fn list_join(out: &mut XString, l: Option<&List>, sep: &CStr) -> Result<(), 
         joined.iter().map(Vec::len).sum::<usize>() + sep.len() * joined.len().saturating_sub(1);
     let mut text = Vec::with_capacity(total);
     for (i, s) in joined.iter().enumerate() {
-        if interrupted() {
+        if host().interrupted() {
             break;
         }
         if i > 0 {
@@ -135,4 +137,19 @@ pub fn dict_get_callback(
     } else {
         Err(CallbackRefused::Unusable)
     }
+}
+
+/// `denv` as an `environ`: one `KEY=VALUE` string per item. Every value of
+/// `denv` must have a string form.
+pub(crate) fn dict_to_env(denv: &Dict) -> CStrVec {
+    let mut numbuf = NumBuf::new();
+    let vars = denv
+        .items()
+        .map(|var| {
+            let value = numbuf.string(&var.di_tv);
+            std::ffi::CString::new([var.key(), b"=", value.to_bytes()].concat())
+                .expect("a key and a string value hold no NUL")
+        })
+        .collect();
+    CStrVec::new(vars)
 }

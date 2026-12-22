@@ -4,9 +4,8 @@
 #![forbid(unsafe_code)]
 
 use super::{BlobRef, DictRef, DictTab, FuncPtr, ListRef, PartialRef};
-use crate::memory::ThinCString;
-use crate::os::libc::{int64_t, uint64_t};
-use crate::types::{Float, LuaRef};
+use crate::{Float, LuaRef};
+use ::memory::ThinCString;
 pub type BoolVarValue = ::core::ffi::c_uint;
 /// The two `VAR_BOOL` values: `v:false` and `v:true`.
 pub const BOOL_VAR_FALSE: BoolVarValue = 0;
@@ -242,7 +241,7 @@ impl Refcount {
 pub type CopyId = i64;
 
 /// A `Blob`: a byte vector and a lock. Its reference count and borrow word
-/// sit beside it, in the [`Counted`](crate::eval::typval::Counted) a
+/// sit beside it, in the [`Counted`](crate::Counted) a
 /// [`BlobRef`] points at.
 #[derive(Debug)]
 pub struct Blob {
@@ -256,7 +255,7 @@ pub struct Blob {
 /// reference, none of which a second holder may free. What says who holds
 /// it -- the reference count, the borrow word, the collector's registry slot,
 /// the deep copy's memo -- sits beside it, in the
-/// [`DictBox`](crate::eval::typval::DictBox) a [`DictRef`] points at.
+/// [`DictBox`](crate::DictBox) a [`DictRef`] points at.
 #[derive(Debug)]
 pub struct Dict {
     pub dv_lock: VarLock,
@@ -295,7 +294,7 @@ impl ListItem {
 
 /// A Vimscript List: an array of values and the cursors (`lv_watch`) of
 /// whatever `:for` loops are walking it. What says who holds it sits beside
-/// it, in the [`ListBox`](crate::eval::typval::ListBox) a [`ListRef`] points
+/// it, in the [`ListBox`](crate::ListBox) a [`ListRef`] points
 /// at.
 ///
 /// The items are owned outright -- dropping the list drops them -- which is
@@ -380,7 +379,7 @@ pub struct Partial {
 /// eleven arms.  [`v_type`](Self::v_type) is that number.
 ///
 /// **The lock is not here.** `:lockvar l[0]` locks the place, not the value in
-/// it, so the lock lives on the [`ListItem`]/[`DictItem`](crate::eval::typval::DictItem)
+/// it, so the lock lives on the [`ListItem`]/[`DictItem`](crate::DictItem)
 /// -- which is also what keeps this type at sixteen bytes, since an enum has
 /// nowhere to put a second field.
 ///
@@ -434,8 +433,8 @@ pub enum TypVal {
     /// A blob, owned as one reference; `None` is `v:_null_blob`.
     Blob(::core::mem::ManuallyDrop<Option<BlobRef>>) = VAR_BLOB,
 }
-pub type UVarNumber = uint64_t;
-pub type VarNumber = int64_t;
+pub type UVarNumber = u64;
+pub type VarNumber = i64;
 
 /// How `string()` spells a `v:false`/`v:true`, by `BoolVarValue`.
 pub(crate) const BOOL_VAR_NAMES: [&core::ffi::CStr; 2] = [c"v:false", c"v:true"];

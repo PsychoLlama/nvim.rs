@@ -19,20 +19,20 @@ use ::core::ffi::CStr;
 impl TypVal {
     /// A partial value over `pt`, which the value takes over.
     #[inline(always)]
-    pub(crate) const fn partial(pt: Option<PartialRef>) -> TypVal {
+    pub const fn partial(pt: Option<PartialRef>) -> TypVal {
         TypVal::Partial(::core::mem::ManuallyDrop::new(pt))
     }
 
     /// Overwrite this slot with `pt`, **releasing nothing**: see
     /// [`union_writers`](super::access).
     #[inline(always)]
-    pub(crate) fn write_partial(&mut self, pt: Option<PartialRef>) {
+    pub fn write_partial(&mut self, pt: Option<PartialRef>) {
         self.overwrite(TypVal::partial(pt));
     }
 
     /// Move the partial out of this slot, leaving a NULL one behind.
     #[inline(always)]
-    pub(crate) fn take_partial(&mut self) -> Option<PartialRef> {
+    pub fn take_partial(&mut self) -> Option<PartialRef> {
         match self {
             TypVal::Partial(pt) => pt.take(),
             _ => None,
@@ -42,14 +42,14 @@ impl TypVal {
     /// The partial this value holds, borrowed -- `None` for every other
     /// kind and for a NULL partial. See [`TypVal::list_ref`].
     #[inline(always)]
-    pub(crate) fn partial_ref(&self) -> Option<&Partial> {
+    pub fn partial_ref(&self) -> Option<&Partial> {
         self.partial_shared().map(|pt| &**pt)
     }
 
     /// The handle this value holds, borrowed: what to keep across a call
     /// that can run user code. See [`TypVal::list_shared`].
     #[inline(always)]
-    pub(crate) fn partial_shared(&self) -> Option<&PartialRef> {
+    pub fn partial_shared(&self) -> Option<&PartialRef> {
         match self {
             TypVal::Partial(pt) => pt.as_ref(),
             _ => None,
@@ -59,7 +59,8 @@ impl TypVal {
     /// The name of the function a Funcref or partial calls; `None` for any
     /// other value, and for a name that is empty, which is how "no
     /// function" reads.
-    pub(crate) fn callable_name(&self) -> Option<&CStr> {
+    #[inline]
+    pub fn callable_name(&self) -> Option<&CStr> {
         let name = match self {
             TypVal::Func(name) => name.as_ref()?.as_cstr(),
             TypVal::Partial(pt) => pt.as_deref().map_or(c"", partial_name),
@@ -70,7 +71,7 @@ impl TypVal {
 
     /// What a partial binds: its dictionary and its arguments. Neither for a
     /// Funcref, a NULL partial or anything else.
-    pub(crate) fn partial_binding(&self) -> (Option<Read<'_, Dict>>, &[TypVal]) {
+    pub fn partial_binding(&self) -> (Option<Read<'_, Dict>>, &[TypVal]) {
         self.partial_ref().map_or((None, &[]), |pt| {
             (pt.pt_dict.as_ref().map(DictRef::read), &pt.pt_argv)
         })
@@ -80,7 +81,7 @@ impl TypVal {
 impl Partial {
     /// A partial binding nothing and calling nothing yet, for
     /// [`PartialRef::new`] to build on.
-    pub(crate) const fn empty() -> Partial {
+    pub const fn empty() -> Partial {
         Partial {
             pt_copy_id: ::core::cell::Cell::new(0),
             pt_name: None,
@@ -94,7 +95,7 @@ impl Partial {
 
 /// The function name a partial stands for: its own, its `UserFunc`'s, or the
 /// empty string.
-pub(crate) fn partial_name(pt: &Partial) -> &CStr {
+pub fn partial_name(pt: &Partial) -> &CStr {
     if let Some(name) = &pt.pt_name {
         return name.as_cstr();
     }
@@ -126,28 +127,25 @@ pub(super) fn partial_free(partial: Partial) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::funcs::builtin::EvalFuncData;
-    use crate::eval::funcs::f_function;
-    use crate::eval::list::string_tv;
-    use crate::global_cell::editor_state_lock;
+    use crate::test_lock;
+    use ::memory::ThinCString;
 
-    /// `function(name, args, dict)`, as the builtin answers it.  `len` is a
-    /// builtin, so the name resolves without defining anything, and is not
-    /// one whose name is reference-counted.
+    /// A partial naming `len` (whose name is not reference-counted), with
+    /// `args`' items bound and `dict` as its `self`, as `function(name,
+    /// args, dict)` builds one.
     fn function(args: Option<ListRef>, dict: Option<DictRef>) -> TypVal {
-        let mut argv = vec![string_tv(b"len")];
-        if args.is_some() {
-            argv.push(TypVal::list(args));
+        let mut pt = Partial::empty();
+        pt.pt_name = Some(ThinCString::from_cstr(c"len"));
+        if let Some(args) = args {
+            pt.pt_argv = args
+                .read()
+                .items()
+                .iter()
+                .map(|item| item.li_tv.clone())
+                .collect();
         }
-        if dict.is_some() {
-            argv.push(TypVal::dict(dict));
-        }
-        let mut result = TypVal::Number(0);
-        f_function(&argv, &mut result, EvalFuncData::None);
-        for tv in &mut argv {
-            tv_clear(tv);
-        }
-        result
+        pt.pt_dict = dict;
+        TypVal::partial(Some(PartialRef::new(pt)))
     }
 
     /// A partial binding a dictionary and an argument that is itself a
@@ -155,7 +153,7 @@ mod tests {
     /// every reference back.
     #[test]
     fn a_copied_partial_gives_its_bindings_back_when_both_are_cleared() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let d = tv_dict_alloc();
         let inner = tv_list_alloc(1);
         let (d_before, i_before) = (d.refcount(), inner.refcount());
@@ -207,7 +205,7 @@ mod tests {
     /// a value holding it) takes the answer away.
     #[test]
     fn only_the_last_holder_gets_a_partial_writable() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let mut pt = function(None, Some(tv_dict_alloc()));
         let mut held = pt.partial_shared().expect("a partial").clone();
         assert!(held.get_mut().is_none(), "the value still holds it");
@@ -217,47 +215,11 @@ mod tests {
         assert_eq!(held.pt_argv.len(), 1);
     }
 
-    /// `function(P, [x])` builds a second partial: the bound arguments are
-    /// copied in front of the new ones, the dictionary stays bound, and the
-    /// first partial is untouched.
-    #[test]
-    fn rebinding_a_partial_appends_its_arguments() {
-        let _serial = editor_state_lock();
-        let d = tv_dict_alloc();
-        let first_args = tv_list_alloc(1);
-        first_args.edit().push_number(1);
-        let mut first = function(Some(first_args), Some(d.clone()));
-
-        let more = tv_list_alloc(1);
-        more.edit().push_number(2);
-        let mut argv = [TypVal::Unknown, TypVal::list(Some(more))];
-        tv_copy(&first, &mut argv[0]);
-        let mut second = TypVal::Number(0);
-        f_function(&argv, &mut second, EvalFuncData::None);
-        for tv in &mut argv {
-            tv_clear(tv);
-        }
-
-        let (a, b) = (first.partial_shared(), second.partial_shared());
-        assert!(!a.zip(b).is_some_and(|(a, b)| a.ptr_eq(b)));
-        let (dict, args) = second.partial_binding();
-        assert!(dict.is_some_and(|bound| ::core::ptr::eq(&*bound, &*d.read())));
-        let numbers: Vec<_> = args.iter().map(TypVal::number_or_zero).collect();
-        assert_eq!(numbers, [1, 2]);
-        assert_eq!(first.partial_binding().1.len(), 1);
-        // The handle, and one per partial.
-        assert_eq!(d.refcount(), 3);
-
-        tv_clear(&mut first);
-        tv_clear(&mut second);
-        assert_eq!(d.refcount(), 1);
-    }
-
     /// A partial whose bound dictionary holds the partial: neither count
     /// reaches zero by itself, and the collector's two passes free both.
     #[test]
     fn a_partial_bound_to_the_dict_holding_it_is_freed_by_the_collector() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let d = tv_dict_alloc();
         let mut pt = function(None, Some(d.clone()));
         let held = pt.partial_shared().expect("a partial").clone();
@@ -286,7 +248,7 @@ mod tests {
     /// A NULL partial has no name and no binding.
     #[test]
     fn a_null_partial_names_nothing() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let pt = TypVal::partial(None);
         assert!(pt.partial_ref().is_none());
         assert_eq!(pt.callable_name(), None);

@@ -30,7 +30,7 @@ use core::mem::ManuallyDrop;
 /// twenty-one tag tests on every call the interpreter makes, whatever the
 /// arity.
 #[derive(Debug)]
-pub(crate) struct CallFrame<'a, const N: usize> {
+pub struct CallFrame<'a, const N: usize> {
     slots: ManuallyDrop<[TypVal; N]>,
     len: usize,
     /// Bit `i` set: slot `i` is this frame's to release.
@@ -39,9 +39,15 @@ pub(crate) struct CallFrame<'a, const N: usize> {
     named: PhantomData<&'a TypVal>,
 }
 
+impl<const N: usize> Default for CallFrame<'_, N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const N: usize> CallFrame<'_, N> {
     /// An empty frame.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         const { assert!(N <= 32, "the ownership mask is a u32") };
         Self {
             slots: ManuallyDrop::new([TV_INITIAL_VALUE; N]),
@@ -53,13 +59,19 @@ impl<const N: usize> CallFrame<'_, N> {
 
     /// How many arguments the frame holds.
     #[inline]
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.len
+    }
+
+    /// Whether the frame holds no argument.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
     }
 
     /// Whether another slot would overflow the frame.
     #[inline]
-    pub(crate) fn is_full(&self) -> bool {
+    pub fn is_full(&self) -> bool {
         self.len == N
     }
 
@@ -72,7 +84,7 @@ impl<const N: usize> CallFrame<'_, N> {
     }
 
     /// Append a value the frame takes over and releases.
-    pub(crate) fn push_owned(&mut self, tv: TypVal) {
+    pub fn push_owned(&mut self, tv: TypVal) {
         self.owned |= 1 << self.len;
         self.push_naming(tv);
     }
@@ -92,7 +104,7 @@ impl<const N: usize> CallFrame<'_, N> {
 
     /// Drop the arguments past `n`: the ones the frame owns are released,
     /// the rest are only disowned.
-    pub(crate) fn truncate(&mut self, n: usize) {
+    pub fn truncate(&mut self, n: usize) {
         while self.len > n {
             self.len -= 1;
             if self.owned & (1 << self.len) == 0 {
@@ -109,7 +121,7 @@ impl<const N: usize> CallFrame<'_, N> {
     /// Take the next slot, which the frame owns and releases, for a caller
     /// that fills one value at a time.  It arrives `VAR_UNKNOWN`, so a
     /// caller that fails to fill it releases nothing.
-    pub(crate) fn claim(&mut self) -> &mut TypVal {
+    pub fn claim(&mut self) -> &mut TypVal {
         assert!(self.len < N, "no room for another argument");
         self.owned |= 1 << self.len;
         self.len += 1;
@@ -121,13 +133,13 @@ impl<const N: usize> CallFrame<'_, N> {
     /// to the call.  Every slot it fills is the frame's, which
     /// [`fill`](Self::fill) records.
     #[inline]
-    pub(crate) fn room(&mut self) -> &mut [TypVal] {
+    pub fn room(&mut self) -> &mut [TypVal] {
         &mut self.slots[self.len..]
     }
 
     /// Take over the first `n` slots of the last [`room`](Self::room): the
     /// frame owns them and releases them.
-    pub(crate) fn fill(&mut self, n: usize) {
+    pub fn fill(&mut self, n: usize) {
         assert!(self.len + n <= N, "no room for that many arguments");
         for _ in 0..n {
             self.owned |= 1 << self.len;
@@ -140,7 +152,7 @@ impl<const N: usize> CallFrame<'_, N> {
     /// The borrow is the point: a callee reads its arguments and releases
     /// none, which is exactly what a shared slice says.
     #[inline]
-    pub(crate) fn args(&self) -> &[TypVal] {
+    pub fn args(&self) -> &[TypVal] {
         &self.slots[..self.len]
     }
 }
@@ -153,7 +165,7 @@ impl<const N: usize> Drop for CallFrame<'_, N> {
 
 impl<'a, const N: usize> CallFrame<'a, N> {
     /// Append a bit copy of each of the caller's values.
-    pub(crate) fn extend_borrowed(&mut self, tvs: &'a [TypVal]) {
+    pub fn extend_borrowed(&mut self, tvs: &'a [TypVal]) {
         for tv in tvs {
             self.push_borrowed(tv);
         }
@@ -161,7 +173,7 @@ impl<'a, const N: usize> CallFrame<'a, N> {
 
     /// Put a bit copy of `tv` in front of everything already in the frame,
     /// which is what makes `base->Method(a)` a call of `Method(base, a)`.
-    pub(crate) fn insert_borrowed_front(&mut self, tv: &'a TypVal) {
+    pub fn insert_borrowed_front(&mut self, tv: &'a TypVal) {
         self.push_borrowed(tv);
         self.rotate_last_to_front();
     }

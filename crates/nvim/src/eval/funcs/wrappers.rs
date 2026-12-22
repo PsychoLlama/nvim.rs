@@ -8,6 +8,7 @@
 
 use super::table::{BUILTINS, builtin_index};
 use crate::api::private::converter::call_handler_for_vimscript;
+use crate::api::private::converter::vim_to_object;
 use crate::buffer::{buflist_findpat_prefix, find_buf};
 use crate::cmdexpand::defs::{Candidate, Expand};
 use crate::eval::buffer::find_buffer;
@@ -35,8 +36,8 @@ use crate::semsg;
 use crate::semsg_multiline;
 use crate::types::Handle;
 use crate::types::{
-    Array, BOOL_VAR_TRUE, Blob, Failed, Float, LineNr, Object, TypVal, VAR_BOOL, VAR_FLOAT,
-    VAR_NUMBER, VAR_STRING, VarNumber,
+    Array, BOOL_VAR_TRUE, Blob, Failed, Float, LineNr, TypVal, VAR_BOOL, VAR_FLOAT, VAR_NUMBER,
+    VAR_STRING, VarNumber,
 };
 use crate::winlayer::{Buf, Win, last_buffer};
 use core::ffi::{CStr, c_int};
@@ -304,7 +305,7 @@ pub fn api_wrapper(args: &[TypVal], result: &mut TypVal, fptr: EvalFuncData) {
     let EvalFuncData::Api(row) = fptr else {
         unreachable!("an API builtin's row carries its handler")
     };
-    let array: Array = args.iter().map(Object::from).collect();
+    let array: Array = args.iter().map(vim_to_object).collect();
 
     match call_handler_for_vimscript(row, array) {
         Ok(rv) => {

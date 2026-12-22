@@ -29,6 +29,12 @@ use std::rc::Rc;
 #[derive(Debug)]
 pub(crate) struct EditorValues;
 
+/// Make the editor the host every value lives in: before the first value
+/// (`eval_init`), and in a lib test's editor lock.
+pub(crate) fn install() {
+    ::typval::install(&EditorValues);
+}
+
 impl ValueHost for EditorValues {
     fn func_ref(&self, name: &CStr) {
         func_ref_name(name);

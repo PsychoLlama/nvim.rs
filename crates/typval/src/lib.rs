@@ -1,32 +1,70 @@
+//! Vimscript's value model: the [`TypVal`] and the containers it holds
+//! (lists, dictionaries, blobs, partials), their counted handles, locks,
+//! copies and comparisons.
+//!
+//! What a value needs from the program it lives in -- messages, the user's
+//! interrupt, function and Lua reference counts, variable-name rules -- it
+//! asks a [`ValueHost`], which the program [`install`]s before it makes its
+//! first value. Until then a quiet stand-in answers (nothing is reported,
+//! nothing is interrupted): a crate's own tests run under it.
+
 #![deny(unsafe_op_in_unsafe_fn)]
-// The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
+// A test holds a guard across the asserts that read it. The lint that ties
+// a guard to its last use (`significant_drop_tightening`, Cargo.toml) checks
+// the library code in the non-test pass, so it stands down where only tests
+// are compiled with it.
+#![cfg_attr(test, allow(clippy::significant_drop_tightening))]
 
 use self::roots::{RootId, root_dict, root_list, unroot_dict, unroot_list};
-use crate::global_cell::GlobalCell;
-use crate::message::{
-    E_CANNOT_CHANGE_VALUE, E_CANNOT_CHANGE_VALUE_OF_STR, E_INVRANGE, E_VALUE_IS_LOCKED,
-    E_VALUE_IS_LOCKED_STR,
-};
-use crate::os::libc::{int64_t, ptrdiff_t};
-use crate::types::{Float, LuaRef};
+use apivalue::luaref::NOREF as LUA_NOREF;
+pub use apivalue::object::LuaRef;
+use globalcell::GlobalCell;
 use i18n::gettext;
-use luajit::ffi::LUA_NOREF;
+pub use logmsg::Failed;
+
+/// A Vimscript Float.
+pub type Float = f64;
+
+/// E16, which a range an index cannot satisfy reports.
+pub static E_INVRANGE: &::core::ffi::CStr = c"E16: Invalid range";
+/// E741, a locked value refusing a change.
+pub static E_VALUE_IS_LOCKED: &::core::ffi::CStr = c"E741: Value is locked";
+/// E741 naming the value.
+pub static E_VALUE_IS_LOCKED_STR: &::core::ffi::CStr = c"E741: Value is locked: %.*s";
+/// E742, a fixed value refusing a change.
+pub static E_CANNOT_CHANGE_VALUE: &::core::ffi::CStr = c"E742: Cannot change value";
+/// E742 naming the value.
+pub static E_CANNOT_CHANGE_VALUE_OF_STR: &::core::ffi::CStr = c"E742: Cannot change value of %.*s";
+
+// The crate's own tests run on the allocator its strings require
+// (`memory::Malloc`): a `Vec` they adopt is freed with `free`.
+#[cfg(test)]
+#[global_allocator]
+static TEST_GLOBAL: ::memory::Malloc = ::memory::Malloc;
+
+mod depth;
+mod narrow;
+#[cfg(test)]
+mod test_lock;
+#[cfg(test)]
+pub(crate) use self::test_lock::test_lock;
 
 // The carve of the transpiled module; see each child's docs.
-pub(crate) mod defs;
+pub mod defs;
 pub use self::defs::*;
 mod host;
-pub use self::host::{FuncPtr, Function, ValueHost};
-pub(crate) use self::host::{func_ref_name, func_unref_name, host, interrupted, lua_release};
+pub use self::host::host;
+pub use self::host::{FuncPtr, Function, ValueHost, install, want_reads_released};
+pub(crate) use self::host::{func_ref_name, func_unref_name, interrupted, lua_release};
 mod access;
 pub use self::access::*;
 mod handle;
 pub use self::handle::*;
 mod edit;
-pub(crate) use self::edit::ReadScope;
+pub use self::edit::ReadScope;
 pub use self::edit::{Edit, Lent, Read};
 mod frame;
-pub(crate) use self::frame::CallFrame;
+pub use self::frame::CallFrame;
 mod list;
 pub use self::list::*;
 mod listops;
@@ -36,10 +74,8 @@ pub use self::listrange::*;
 mod watcher;
 pub use self::watcher::*;
 pub(crate) mod callback;
-mod editor;
 pub mod roots;
 pub use self::callback::{callback_copy, callback_free, callback_put};
-pub use self::editor::*;
 mod dict;
 pub use self::dict::*;
 mod dictitem;
@@ -47,7 +83,7 @@ pub use self::dictitem::*;
 mod blob;
 pub use self::blob::*;
 mod partial;
-pub(crate) use self::partial::*;
+pub use self::partial::*;
 mod value;
 pub use self::value::*;
 mod check;
@@ -118,7 +154,7 @@ static E_NON_NULL_DICT_REQUIRED_FOR_ARGUMENT_NR: &::core::ffi::CStr =
 /// needs a constant on its left, the element type not being `Copy`.
 pub const TV_INITIAL_VALUE: TypVal = TypVal::Unknown;
 
-pub(crate) static TV_IN_FREE_UNREF_ITEMS: GlobalCell<bool> = GlobalCell::new(false);
+pub static TV_IN_FREE_UNREF_ITEMS: GlobalCell<bool> = GlobalCell::new(false);
 /// How many submatches a `\=` replacement expression is handed: `\0`
 /// through `\9`.
 pub const SL_SIZE: usize = 10;

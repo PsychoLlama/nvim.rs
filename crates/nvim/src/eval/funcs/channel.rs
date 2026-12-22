@@ -2,6 +2,7 @@
 //! the rest of the RPC and socket surface.
 #![forbid(unsafe_code)]
 
+use crate::api::private::converter::{object_into_vim, vim_to_object};
 use crate::autocmd::state::{AUTOCMD_BUFNR, AUTOCMD_FNAME, AUTOCMD_FNAME_FULL, AUTOCMD_MATCH};
 use crate::channel::defs::{CallbackReader, ChannelPart};
 use crate::channel::{channel_close, channel_connect, channel_from_stdio, channel_send};
@@ -28,7 +29,7 @@ use crate::runtime::state::CURRENT_SCTX;
 use crate::semsg;
 use crate::semsg_multiline;
 use crate::types::{
-    Array, Object, SPECIAL_VAR_NULL, ScriptCtx, TypVal, VAR_BLOB, VAR_DICT, VAR_NUMBER, VAR_STRING,
+    Array, SPECIAL_VAR_NULL, ScriptCtx, TypVal, VAR_BLOB, VAR_DICT, VAR_NUMBER, VAR_STRING,
     VAR_UNKNOWN, VarNumber,
 };
 use core::ffi::{CStr, c_int};
@@ -48,7 +49,7 @@ const CHANNEL_PARTS: [(&CStr, ChannelPart); 4] = [
 fn trailing_args(args: &[TypVal], first: usize) -> Array {
     args[first.min(args.len())..]
         .iter()
-        .map(Object::from)
+        .map(vim_to_object)
         .collect()
 }
 
@@ -243,7 +244,7 @@ pub fn f_rpcrequest(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let method = numbuf.string(&args[1]);
     // The response is this frame's, so its Lua references move into the
     // value rather than being copied.
-    let called = rpc_call_with(chan_id, method, call_args, None, TypVal::from);
+    let called = rpc_call_with(chan_id, method, call_args, None, object_into_vim);
 
     if let Some(scope) = scope {
         scope.leave();

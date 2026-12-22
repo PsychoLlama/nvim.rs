@@ -17,7 +17,7 @@ use ::core::cell::Cell;
 use ::core::ffi::CStr;
 use ::std::rc::Rc;
 
-use crate::memory::ThinCString;
+use ::memory::ThinCString;
 
 use super::*;
 
@@ -155,7 +155,7 @@ pub fn dict_watcher_notify(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::global_cell::editor_state_lock;
+    use crate::test_lock;
 
     /// A callback naming a function nothing defines. No case here fires
     /// one: only the bookkeeping is under test.
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn removing_a_watcher_takes_only_the_exact_registration() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let d = tv_dict_alloc();
         d.edit().watcher_add(b"a*", never_called(c"NeverCalledA"));
         d.edit().watcher_add(b"abc", never_called(c"NeverCalledB"));
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_pattern_matches_exactly_or_by_its_prefix() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let d = tv_dict_alloc();
         for pattern in [&b"*"[..], b"a*", b"abc", b""] {
             d.edit().watcher_add(pattern, Callback::None);
@@ -249,7 +249,7 @@ mod tests {
     /// under Miri, a watcher left behind is a leak.
     #[test]
     fn freeing_a_watched_dict_frees_its_watchers() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let d = tv_dict_alloc();
         d.edit().watcher_add(b"*", never_called(c"NeverCalledA"));
         d.edit().watcher_add(b"k", never_called(c"NeverCalledB"));
@@ -262,7 +262,7 @@ mod tests {
     /// callback here, so the walk is simulated by setting `busy`.
     #[test]
     fn removing_a_watcher_while_one_is_busy_defers_the_free() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let d = tv_dict_alloc();
         d.edit().watcher_add(b"x", never_called(c"NeverCalledA"));
         d.edit().watcher_add(b"y", never_called(c"NeverCalledB"));
@@ -295,7 +295,7 @@ mod tests {
     /// knows to remove it.
     #[test]
     fn a_notification_nothing_matches_leaves_the_queue_alone() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let d = tv_dict_alloc();
         d.edit().watcher_add(b"x", never_called(c"NeverCalledA"));
         watcher_of(&d, b"x").needs_free.set(true);
@@ -310,7 +310,7 @@ mod tests {
     /// callback are equal.
     #[test]
     fn a_duplicated_callback_equals_its_source() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let mut a = never_called(c"NeverCalledA");
         let mut b = a.duplicate();
         assert!(a.same_as(&b));

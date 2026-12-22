@@ -1003,6 +1003,7 @@ UNSAFE_PLACED_SRCS = (
     "crates/globalcell/src/",
     "crates/slot/src/",
     "crates/memory/src/",
+    "crates/typval/src/",
     "crates/luajit/src/",
     "crates/eventloop/src/",
     "crates/treesitter/src/",
@@ -1205,10 +1206,10 @@ PERIMETER = {
     "screen grid handle and the terminal handle: constructing one is the "
     "unsafe step, dereferencing it is not",
     "crates/nvim/src/winlayer/": "the same, split out by family",
-    "crates/nvim/src/eval/typval/handle.rs": "the value handle `ObjRef` "
+    "crates/typval/src/handle.rs": "the value handle `ObjRef` "
     "(`ListRef`, `DictRef`, `BlobRef`, `PartialRef`): constructing a handle "
     "is the unsafe step, dereferencing it is not",
-    "crates/nvim/src/eval/typval/store.rs": "a dictionary's item store: a hash "
+    "crates/typval/src/store.rs": "a dictionary's item store: a hash "
     "table whose slots own boxed items by address",
 }
 
@@ -4745,8 +4746,8 @@ MIRI_PERIMETER_FILES = (
     "crates/slot/src/",
     "crates/nvim/src/winlayer.rs",
     "crates/nvim/src/winlayer/",
-    "crates/nvim/src/eval/typval/handle.rs",
-    "crates/nvim/src/eval/typval/store.rs",
+    "crates/typval/src/handle.rs",
+    "crates/typval/src/store.rs",
 )
 JUSTFILE = ROOT / "justfile"
 # The `miri-perimeter` recipe's body: its indented lines up to the next blank

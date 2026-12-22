@@ -282,16 +282,12 @@ miri-perimeter *args:
   {{ nightly }} cargo miri test -p nvim-globalcell --lib -- {{ args }}
   {{ nightly }} MIRIFLAGS=-Zmiri-ignore-leaks cargo miri test -p nvim-slot --lib -- {{ args }}
   {{ nightly }} MIRIFLAGS=-Zmiri-disable-isolation cargo miri test -p nvim-memory --lib -- {{ args }}
+  {{ nightly }} MIRIFLAGS=-Zmiri-disable-isolation cargo miri test -p nvim-typval --lib -- {{ args }}
   {{ nightly }} MIRIFLAGS=-Zmiri-disable-isolation cargo miri test --lib -- \
     memory::tests:: memory::blocks::tests:: \
     winlayer::tests:: winlayer::deref::tests:: winlayer::deref::buf_fields::tests:: winlayer::deref::win_fields::tests:: winlayer::graph::tests:: \
     winlayer::handles::tests:: winlayer::terminal::tests:: \
-    eval::typval::handle::tests:: eval::typval::access::tests:: \
-    eval::typval::blob::tests:: eval::typval::dict::tests:: \
-    eval::typval::dictitem::tests:: eval::typval::edit::tests:: \
-    eval::typval::list::tests:: eval::typval::partial::tests:: \
-    eval::funcs::sort::tests:: eval::typval::store::tests:: eval::typval::string::tests:: \
-    eval::typval::value::tests:: eval::typval::watcher::tests:: \
+    eval::funcs::sort::tests:: \
     {{ args }}
 
 # Run the cargo-test lane with the struct layouts shuffled, to catch code

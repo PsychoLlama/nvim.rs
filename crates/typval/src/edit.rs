@@ -8,8 +8,6 @@
 #![forbid(unsafe_code)]
 
 use super::handle::{Loan, Share};
-use super::host;
-use crate::deref::deref_to_field;
 use ::core::cell::Cell;
 
 /// A writable borrow of a value object, taken through a shared handle: what
@@ -82,7 +80,14 @@ impl<T: ?Sized> Drop for Read<'_, T> {
     fn drop(&mut self) {}
 }
 
-deref_to_field!(impl['a, T: ?Sized] Read<'a, T> => T, target);
+impl<'a, T: ?Sized> ::core::ops::Deref for Read<'a, T> {
+    type Target = T;
+
+    #[inline(always)]
+    fn deref(&self) -> &T {
+        self.target
+    }
+}
 
 /// Shares kept for as long as the scope lives, so that a borrow taken under
 /// one can be a plain reference of the scope's lifetime: what a walk over a
@@ -96,18 +101,19 @@ deref_to_field!(impl['a, T: ?Sized] Read<'a, T> => T, target);
 ///
 /// A message put out while a scope holds `v:` writes its row (`v:errmsg`)
 /// once the scope ends, as under any other read of `v:`
-/// ([`set_message_row`](crate::eval::vars::set_message_row)).
-#[derive(Debug)]
-pub(crate) struct ReadScope(::core::cell::RefCell<Vec<Share>>);
+/// (the host's [`reads_released`](crate::ValueHost::reads_released)).
+#[derive(Debug, Default)]
+pub struct ReadScope(::core::cell::RefCell<Vec<Share>>);
 
 impl ReadScope {
-    pub(crate) fn new() -> ReadScope {
+    /// A scope holding nothing yet.
+    pub fn new() -> ReadScope {
         ReadScope(::core::cell::RefCell::new(Vec::new()))
     }
 
     /// The object `read` borrows, for the life of the scope.
     #[inline]
-    pub(crate) fn hold<'s, T: ?Sized>(&'s self, read: Read<'s, T>) -> &'s T {
+    pub fn hold<'s, T: ?Sized>(&'s self, read: Read<'s, T>) -> &'s T {
         let mut read = read;
         if let Some(share) = read.share.take() {
             self.0.borrow_mut().push(share);
@@ -117,10 +123,11 @@ impl ReadScope {
 }
 
 impl Drop for ReadScope {
+    #[inline]
     fn drop(&mut self) {
         // The shares first: one may be `v:`'s, which the rows wait on.
         self.0.get_mut().clear();
-        host().reads_released();
+        super::host::reads_released();
     }
 }
 
@@ -207,14 +214,14 @@ fn refused<T>(what: &str, state: u32, at: &Lent) -> ! {
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use crate::global_cell::editor_state_lock;
+    use crate::test_lock;
 
     /// Two live edits of one object, through two handles, are the aliasing
     /// the `Live` promise forbids: every build stops at the second.
     #[test]
     #[should_panic(expected = "edited while edit() lends it")]
     fn a_second_edit_of_one_object_panics() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let list = tv_list_alloc(0);
         let other = list.clone();
         let _first = list.edit();
@@ -226,7 +233,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "edited while 1 read() borrows hold it")]
     fn an_edit_under_a_read_panics() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let blob = tv_blob_alloc();
         let other = blob.clone();
         let _read = blob.read();
@@ -237,7 +244,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "read while edit() lends it")]
     fn a_read_under_an_edit_panics() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let blob = tv_blob_alloc();
         let other = blob.clone();
         let _edit = blob.edit();
@@ -248,7 +255,7 @@ mod tests {
     /// share, and once the last goes the object is free to edit.
     #[test]
     fn reads_nest_and_end_with_their_last_guard() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let blob = tv_blob_alloc();
         blob.edit().extend(b"ab");
         let other = blob.clone();
@@ -269,7 +276,7 @@ mod tests {
     /// mapped out of one, are fine.
     #[test]
     fn edits_in_sequence_do_not_overlap() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let list = tv_list_alloc(0);
         list.edit().push_number(1);
         let other = list.clone();
@@ -287,7 +294,7 @@ mod tests {
     /// protected for the call would forbid (Miri).
     #[test]
     fn an_edit_moved_into_a_call_gives_its_loan_back() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let list = tv_list_alloc(0);
         let mut edit = list.edit();
         edit.push_number(1);

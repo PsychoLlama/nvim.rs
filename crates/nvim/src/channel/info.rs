@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::api::private::converter::object_into_vim;
 use crate::types::DictBuilder;
 use core::ffi::CStr;
 use std::ffi::CString;
@@ -35,7 +36,7 @@ fn literal_obj(text: &'static CStr) -> Object {
 
 /// Channel `id`'s info dict, as the `TypVal` the Vimscript layer wants.
 fn info_tv(id: uint64_t) -> TypVal {
-    let tv = TypVal::from(Object::dict(channel_info(id)));
+    let tv = object_into_vim(Object::dict(channel_info(id)));
     debug_assert!(tv.v_type() == VAR_DICT);
     tv
 }

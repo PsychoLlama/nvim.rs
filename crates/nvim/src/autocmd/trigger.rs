@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::api::private::converter::object_ref_to_vim;
 use crate::buffer::BufRef;
 use crate::buffer::buf_is_nofile;
 use crate::charset::skip;
@@ -26,7 +27,6 @@ use crate::options::OPT_MODIFIED;
 use crate::optionstr::OptString;
 use crate::smsg;
 use crate::types::Failed;
-use crate::types::TypVal;
 use crate::types::Vv;
 use crate::winlayer::Win;
 use crate::winlayer::{Buf, buffers};
@@ -199,7 +199,7 @@ fn deferred_event(
     let v_event = get_v_event(&mut save_v_event);
     if let Some(items) = data.as_ref().and_then(Object::as_dict) {
         for item in items {
-            let mut tv = TypVal::from(&item.value);
+            let mut tv = object_ref_to_vim(&item.value);
             // A value `v:event` cannot hold is dropped, not fatal.
             if !err.is_set() {
                 let _ = v_event.edit().add_tv(item.key.bytes(), &tv);

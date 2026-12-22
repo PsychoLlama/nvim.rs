@@ -23,6 +23,7 @@ members = [
   "crates/hashtab",
   "crates/keymap",
   "crates/memory",
+  "crates/typval",
   "crates/i18n",
   "crates/keys",
   "crates/linematch",

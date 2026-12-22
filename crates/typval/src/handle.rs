@@ -37,7 +37,7 @@
 //! `winlayer`'s are to the window graph.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `eval/typval/{handle,store}.rs` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/typval/src/{handle,store}.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use ::core::cell::{Cell, RefCell};
@@ -47,7 +47,7 @@ use ::core::sync::atomic::{AtomicU64, Ordering};
 
 use super::edit::{Lent, Read};
 use super::*;
-use crate::types::Refcount;
+use crate::Refcount;
 
 /// What a value handle points at: the words the handle model keeps, beside
 /// the value it lends (`Rc`'s shape).
@@ -203,7 +203,7 @@ pub type PartialRef = ObjRef<Partial>;
 /// a handle's release is this file's business alone.
 mod object {
     use super::{Node, ObjRef, RootId};
-    use crate::eval::typval::CopyWalk;
+    use crate::CopyWalk;
     use ::core::cell::RefCell;
 
     /// A value an [`ObjRef`] can name.
@@ -336,14 +336,14 @@ impl<T: Container> ObjRef<T> {
     }
 
     /// Hold `n` references as one ([`Seed`]).
-    pub(crate) fn seed(&self, n: ::core::ffi::c_int) -> Seed<T> {
+    pub fn seed(&self, n: ::core::ffi::c_int) -> Seed<T> {
         Seed(self.clone(), seed_extra(count(&self.0), n))
     }
 
     /// Take the object out of the collector's registry: the holder marks it
     /// itself (`g:`, `v:`, `s:`, a funccall's scopes and `a:000`, a
     /// submatch list).
-    pub(crate) fn unroot(&self) {
+    pub fn unroot(&self) {
         let root = &node(&self.0).root;
         T::unroot(root.replace(RootId::NONE));
     }
@@ -404,7 +404,7 @@ const LIST_RESERVE_MAX: usize = 1 << 16;
 /// one, where upstream answered zero). `len` is a capacity hint, capped at
 /// [`LIST_RESERVE_MAX`]; a negative one (`LIST_LEN_UNKNOWN`) reserves
 /// nothing.
-pub fn tv_list_alloc(len: ptrdiff_t) -> ListRef {
+pub fn tv_list_alloc(len: isize) -> ListRef {
     let reserve = usize::try_from(len).map_or(0, |len| len.min(LIST_RESERVE_MAX));
     let list = List {
         lv_items: Vec::with_capacity(reserve),
@@ -439,7 +439,7 @@ pub unsafe fn list_free_list(l: *mut ListBox) {
 /// A dictionary's own: whether a borrow holds it.
 impl DictRef {
     /// Whether no borrow holds it: an `edit()` now would not be refused.
-    pub(crate) fn is_free(&self) -> bool {
+    pub fn is_free(&self) -> bool {
         let offset = ::core::mem::offset_of!(DictBox, lent);
         Claim::new(self.0, offset).word().is_free()
     }
@@ -512,13 +512,13 @@ pub unsafe fn tv_dict_free_dict(d: *mut DictBox) {
 /// the release; nothing but a seed and a handle writes the count. (Zeroed,
 /// an `Option<DictSeed>` is `None`: a zeroed buffer's scope entry.)
 #[derive(Debug)]
-pub(crate) struct Seed<T: Container>(ObjRef<T>, ::core::ffi::c_int);
+pub struct Seed<T: Container>(ObjRef<T>, ::core::ffi::c_int);
 
 /// A scope's [`Seed`] on its dictionary.
-pub(crate) type DictSeed = Seed<Dict>;
+pub type DictSeed = Seed<Dict>;
 
 /// A [`Seed`] on a list: a funccall's `a:000`.
-pub(crate) type ListSeed = Seed<List>;
+pub type ListSeed = Seed<List>;
 
 /// Take the `n - 1` references a seed of `n` holds beside its handle.
 fn seed_extra(count: &Refcount, n: ::core::ffi::c_int) -> ::core::ffi::c_int {
@@ -579,7 +579,7 @@ impl CopyWalk {
 
 /// The dictionary in the collector's registry slot `idx`, with a reference
 /// of its own: `None` for a hole or a slot past the end.
-pub(crate) fn registered_dict(idx: usize) -> Option<DictRef> {
+pub fn registered_dict(idx: usize) -> Option<DictRef> {
     let at = roots::dict_at(idx)?;
     // SAFETY: a registered dictionary is live until it leaves the registry,
     // which only its free does (`RootKey`).
@@ -587,7 +587,7 @@ pub(crate) fn registered_dict(idx: usize) -> Option<DictRef> {
 }
 
 /// [`registered_dict`] for the list registry.
-pub(crate) fn registered_list(idx: usize) -> Option<ListRef> {
+pub fn registered_list(idx: usize) -> Option<ListRef> {
     let at = roots::list_at(idx)?;
     // SAFETY: as above.
     unsafe { ListRef::retained(at.as_ptr()) }
@@ -601,7 +601,7 @@ pub(crate) fn registered_list(idx: usize) -> Option<ListRef> {
 /// what is left of a reference is a holder the marking never saw. Freeing
 /// under it would leave that holder dangling; the dictionary stays (empty)
 /// instead, and its last release frees it the ordinary way.
-pub(crate) fn free_registered_dict(idx: usize) -> bool {
+pub fn free_registered_dict(idx: usize) -> bool {
     let Some(dict) = registered_dict(idx) else {
         return false;
     };
@@ -617,7 +617,7 @@ pub(crate) fn free_registered_dict(idx: usize) -> bool {
 }
 
 /// [`free_registered_dict`] for a list.
-pub(crate) fn free_registered_list(idx: usize) -> bool {
+pub fn free_registered_list(idx: usize) -> bool {
     let Some(list) = registered_list(idx) else {
         return false;
     };
@@ -886,7 +886,7 @@ impl TypVal {
 /// module's, and a frame that never takes one is safe code end to end.
 impl<'a, const N: usize> CallFrame<'a, N> {
     /// Append a bit copy of a value the caller keeps for the frame's life.
-    pub(crate) fn push_borrowed(&mut self, tv: &'a TypVal) {
+    pub fn push_borrowed(&mut self, tv: &'a TypVal) {
         // SAFETY: the duplicate is never released -- the slot's bit is
         // clear, nothing sets it again (the frame has no way to claim a
         // slot after the push), so `truncate` disowns it rather than
@@ -900,7 +900,7 @@ impl<'a, const N: usize> CallFrame<'a, N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::global_cell::editor_state_lock;
+    use crate::test_lock;
 
     /// A dictionary released to zero under the flag is left for the
     /// collector, which frees it explicitly afterwards. Here rather than
@@ -908,7 +908,7 @@ mod tests {
     /// holds is a raw read.
     #[test]
     fn a_dict_released_mid_collection_waits_for_the_collector() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = tv_dict_alloc();
         d.edit().add_number(b"a", 0).expect("a key used once");
         d.edit().add_number(b"b", 1).expect("a key used once");
@@ -951,7 +951,7 @@ mod tests {
     /// free from inside it would free something twice.
     #[test]
     fn a_list_released_mid_collection_waits_for_the_collector() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let (list, held) = list_and_view(3);
         assert_eq!(held.refcount(), 1);
         TV_IN_FREE_UNREF_ITEMS.set(true);
@@ -971,7 +971,7 @@ mod tests {
     /// `list_free_contents`, exactly as `free_unref_items` calls it.
     #[test]
     fn a_self_cycle_is_freed_by_the_collectors_two_passes() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let (list, held) = list_and_view(1);
         list.edit().push_list(Some(list.clone()));
         assert_eq!(list.refcount(), 2);
@@ -992,7 +992,7 @@ mod tests {
     /// under any other walk nothing; a seed's references go back as one.
     #[test]
     fn a_copy_walk_memo_and_a_seed_count_their_references() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let (orig, copy) = (tv_dict_alloc(), tv_dict_alloc());
         let walk = CopyWalk::new();
         orig.remember_copy(&walk, &copy);

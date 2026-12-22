@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::api::private::converter::object_into_vim;
 use crate::eval::typval::NumBuf;
 use crate::input::Remap;
 use crate::lua::executor::funcref_description;
@@ -230,7 +231,7 @@ fn get_maparg(args: &[TypVal], result: &mut TypVal, exact: bool) {
             // Return a dictionary.
             let alt = did_simplify.then(|| MapStr::new(&keys_simplified));
             let dict = mapblock_fill_dict(mp, alt.as_ref(), c_int::from(local), abbr, true);
-            TypVal::from(Object::dict(dict))
+            object_into_vim(Object::dict(dict))
         }
     });
     match found {
@@ -265,7 +266,7 @@ pub fn f_maplist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
                 .map(|(keys, _)| MapStr::new(keys.split(|&b| b == 0).next().unwrap_or_default()));
 
             let dict = mapblock_fill_dict(mp, alt.as_ref(), buffer_local, abbr, true);
-            let mut d = TypVal::from(Object::dict(dict));
+            let mut d = object_into_vim(Object::dict(dict));
             debug_assert_eq!(d.v_type(), VAR_DICT);
             list.push_dict(d.take_dict());
             None::<()>

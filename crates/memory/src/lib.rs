@@ -17,9 +17,10 @@
 //!
 //! # Out of memory
 //!
-//! The crate declares the process's global allocator (`allocator.rs`): libc
+//! The crate holds the process's global allocator ([`Malloc`]): libc
 //! `malloc`, the same the family bottoms out in, so a `Vec`'s buffer and an
-//! `xmalloc` block are interchangeable.
+//! `xmalloc` block are interchangeable. A program linking the crate
+//! declares it `#[global_allocator]`.
 //!
 //! What to give back when an allocation fails, and how to end the process
 //! when even that did not help, are the program's: it [`install`]s a
@@ -39,6 +40,12 @@ use ::libc::{calloc, free, malloc, realloc};
 
 pub mod alloc_log;
 mod allocator;
+pub use allocator::Malloc;
+
+// The crate's own tests run on the allocator the owned strings require.
+#[cfg(test)]
+#[global_allocator]
+static TEST_GLOBAL: Malloc = Malloc;
 pub mod thin_cstring;
 pub mod xstring;
 
@@ -103,6 +110,7 @@ fn out_of_memory() -> ! {
 /// # Safety
 ///
 /// As [`try_malloc`].
+#[inline]
 unsafe fn seam_malloc(size: usize) -> *mut c_void {
     // SAFETY: the platform allocator.
     let ret = unsafe { malloc(size) };
@@ -115,6 +123,7 @@ unsafe fn seam_malloc(size: usize) -> *mut c_void {
 /// # Safety
 ///
 /// As [`try_malloc`].
+#[inline]
 unsafe fn seam_calloc(count: usize, size: usize) -> *mut c_void {
     // SAFETY: the platform allocator.
     let ret = unsafe { calloc(count, size) };
@@ -128,6 +137,7 @@ unsafe fn seam_calloc(count: usize, size: usize) -> *mut c_void {
 ///
 /// `ptr` is null or an allocation from this crate's family; otherwise as
 /// [`try_malloc`].
+#[inline]
 unsafe fn seam_realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
     // SAFETY: the caller's allocation, handed back to the allocator that
     // made it.
@@ -141,6 +151,7 @@ unsafe fn seam_realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
 /// # Safety
 ///
 /// `ptr` is null or an allocation from this crate's family, not yet freed.
+#[inline]
 unsafe fn seam_free(ptr: *mut c_void) {
     // SAFETY: the caller's allocation, handed back to the allocator that
     // made it.
@@ -158,6 +169,7 @@ unsafe fn seam_free(ptr: *mut c_void) {
 /// live across the call. A non-null answer is an
 /// allocation of at least `size` bytes the caller owns and frees with
 /// [`xfree`].
+#[inline]
 pub unsafe fn try_malloc(size: usize) -> *mut c_void {
     // A zero-byte malloc may answer NULL, which every caller here reads as
     // failure; upstream rounds up for the same reason.
@@ -181,6 +193,7 @@ pub unsafe fn try_malloc(size: usize) -> *mut c_void {
 /// # Safety
 ///
 /// As [`try_malloc`].
+#[inline]
 pub unsafe extern "C" fn xmalloc(size: usize) -> *mut c_void {
     // SAFETY: the caller's promise.
     unsafe {
@@ -199,6 +212,7 @@ pub unsafe extern "C" fn xmalloc(size: usize) -> *mut c_void {
 /// # Safety
 ///
 /// `ptr` is null or an allocation from this crate's family, not yet freed.
+#[inline]
 pub unsafe extern "C" fn xfree(ptr: *mut c_void) {
     // SAFETY: the caller's allocation, handed back to the seam that made it.
     unsafe { seam_free(ptr) };
@@ -291,6 +305,7 @@ unsafe fn cbytes<'a>(s: *const c_char) -> &'a [u8] {
 ///
 /// `src` is readable and `dst` writable for `len` bytes, and they do not
 /// overlap.
+#[inline]
 unsafe fn copy_bytes(dst: *mut c_void, src: *const c_void, len: usize) {
     // The guard is not hygiene: a zero-length `copy_nonoverlapping` still
     // demands non-null pointers, and several callers here pass a null
@@ -306,6 +321,7 @@ unsafe fn copy_bytes(dst: *mut c_void, src: *const c_void, len: usize) {
 /// # Safety
 ///
 /// `data` is readable for `len` bytes; otherwise as [`try_malloc`].
+#[inline]
 pub unsafe fn xmemdupz(data: *const c_void, len: usize) -> *mut c_void {
     // `len` readable bytes put it at most `isize::MAX`, so the terminator's
     // byte cannot overflow the size.
@@ -357,6 +373,7 @@ pub unsafe fn xstrlcat(dst: *mut c_char, src: *const c_char, dsize: usize) -> us
 /// # Safety
 ///
 /// `str` is NUL-terminated; otherwise as [`try_malloc`].
+#[inline]
 pub unsafe fn xstrdup(str: *const c_char) -> *mut c_char {
     // SAFETY: the caller's NUL-terminated string.
     let len = unsafe { cbytes(str) }.len();

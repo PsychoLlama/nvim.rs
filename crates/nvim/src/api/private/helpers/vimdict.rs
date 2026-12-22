@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::api::private::converter::{object_into_vim, vim_to_object};
 use crate::api_error;
 use crate::eval::typval::{DI_FLAGS_FIX, DI_FLAGS_LOCK, DI_FLAGS_RO};
 use crate::eval::typval::{DictItem, DictRef, ScopeDictItem, TV_INITIAL_VALUE};
@@ -14,7 +15,6 @@ use crate::eval::typval::{
 };
 use crate::eval::vars::{VvarStore, before_set_vvar, vimvar_dict};
 use crate::os::libc::size_t;
-use crate::types::TypVal;
 use crate::types::api::ERROR_TYPE_EXCEPTION;
 use crate::types::{ApiString, ERROR_TYPE_VALIDATION, Error, Object};
 use core::ffi::c_int;
@@ -37,7 +37,7 @@ pub(crate) fn dict_get_value(dict: &DictRef, key: &ApiString) -> Result<Object, 
         let key = key.as_cstr().to_string_lossy();
         return Err(api_error!(ERROR_TYPE_VALIDATION, "Key not found: {key}"));
     };
-    Ok(Object::from(&di.di_tv))
+    Ok(vim_to_object(&di.di_tv))
 }
 
 /// Whether `key` is in `dict`, or why it could not be assigned to (or,
@@ -117,7 +117,7 @@ pub(crate) fn dict_set_var(
     let current = |dict: &DictRef| {
         dict.read()
             .find(key.as_bytes())
-            .map(|item| Object::from(&item.di_tv))
+            .map(|item| vim_to_object(&item.di_tv))
     };
 
     if del {
@@ -143,7 +143,7 @@ pub(crate) fn dict_set_var(
         return Ok(rv);
     }
 
-    let mut tv = TypVal::from(value);
+    let mut tv = object_into_vim(value);
     // Only filled in for a key that already existed; the watchers see an
     // unset value for a key that did not.
     let mut oldtv = TV_INITIAL_VALUE;
@@ -202,7 +202,7 @@ fn dict_assign(
     retval: bool,
 ) -> Result<Object, Error> {
     let watched = dict_is_watched(Some(&dict.read()));
-    let mut tv = TypVal::from(value);
+    let mut tv = object_into_vim(value);
     // Only filled in for a key that already existed; the watchers see an
     // unset value for a key that did not.
     let mut oldtv = TV_INITIAL_VALUE;
@@ -213,7 +213,7 @@ fn dict_assign(
             return Err(err);
         }
         if retval {
-            rv = Object::from(&item.di_tv);
+            rv = vim_to_object(&item.di_tv);
         }
         if watched {
             tv_copy(&item.di_tv, &mut oldtv);

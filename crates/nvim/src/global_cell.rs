@@ -375,6 +375,8 @@ pub(crate) mod editor_state {
 /// see [`editor_state`].
 #[cfg(test)]
 pub(crate) fn editor_state_lock() -> editor_state::Held {
+    // The values a case makes report through the editor, as in `main`.
+    crate::eval::install_value_host();
     editor_state::lock()
 }
 

@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use super::host::{func_ref_name, func_unref_name, host, lua_release};
-use crate::types::{Callback, SPECIAL_VAR_NULL, TypVal};
+use crate::{Callback, SPECIAL_VAR_NULL, TypVal};
 use core::mem::ManuallyDrop;
 
 impl Callback {

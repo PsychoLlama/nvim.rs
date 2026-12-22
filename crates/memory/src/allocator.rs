@@ -33,12 +33,17 @@
 //! abort, unless the request asked to fail (`startup::fallibly`). Before a
 //! host is installed the allocator answers null, as `GlobalAlloc` says.
 //!
-//! # Why here
+//! # The requirement
 //!
 //! The owned strings in this crate adopt a `Vec`'s buffer as a `malloc`
-//! block and free it with `free`. That is only sound when this is the
-//! global allocator, so the crate that relies on it is the one that
-//! declares it: every program linking the crate gets it.
+//! block and free it with `free`. That is only sound when [`Malloc`] is the
+//! global allocator, so a program linking the crate declares it
+//! (`#[global_allocator] static GLOBAL: memory::Malloc = memory::Malloc;`),
+//! and so do the crate's own tests. The declaration is the program's
+//! rather than this crate's because the allocator shim inlines the
+//! allocator only into the crate that declares it: declared here, every
+//! allocation in the editor took an extra call (half a percent of
+//! `evalbench`).
 //!
 //! # Boundary
 //!
@@ -60,11 +65,14 @@ use core::alloc::{GlobalAlloc, Layout};
 /// `posix_memalign`; `free` accepts pointers from either source.
 const MALLOC_ALIGN: usize = align_of::<libc::max_align_t>();
 
+/// The global allocator over libc `malloc`; see the module docs for why a
+/// program linking this crate must declare it.
 #[derive(Debug)]
-struct LibcAllocator;
+pub struct Malloc;
 
 /// Uninitialized block of `size` bytes at `align`, null on failure.
 /// `align` must be a nonzero power of two, as every `Layout`'s is.
+#[inline]
 fn malloc_aligned(size: usize, align: usize) -> *mut u8 {
     let mut memalign_ptr: *mut libc::c_void = core::ptr::null_mut();
     // SAFETY: neither call has a precondition the `Layout` doesn't already
@@ -81,6 +89,7 @@ fn malloc_aligned(size: usize, align: usize) -> *mut u8 {
 }
 
 /// Zeroed block of `size` bytes at `align`, null on failure.
+#[inline]
 fn calloc_aligned(size: usize, align: usize) -> *mut u8 {
     // SAFETY: `calloc` is as unconditional as `malloc`. On the over-aligned
     // path `posix_memalign` has no zeroing variant, so clear by hand: the
@@ -115,7 +124,8 @@ fn refused(size: usize) {
 
 // SAFETY: blocks satisfy the requested size and alignment, stay valid until
 // released through this same impl, and null reports failure.
-unsafe impl GlobalAlloc for LibcAllocator {
+unsafe impl GlobalAlloc for Malloc {
+    #[inline]
     /// # Safety
     ///
     /// As [`GlobalAlloc::alloc`]: `layout` must have a non-zero size.
@@ -128,6 +138,7 @@ unsafe impl GlobalAlloc for LibcAllocator {
         block
     }
 
+    #[inline]
     /// # Safety
     ///
     /// As [`GlobalAlloc::alloc_zeroed`]: `layout` must have a non-zero size.
@@ -139,6 +150,7 @@ unsafe impl GlobalAlloc for LibcAllocator {
         block
     }
 
+    #[inline]
     /// # Safety
     ///
     /// As [`GlobalAlloc::realloc`]: `ptr` must be a block this allocator answered
@@ -174,6 +186,7 @@ unsafe impl GlobalAlloc for LibcAllocator {
         new_ptr
     }
 
+    #[inline]
     /// # Safety
     ///
     /// As [`GlobalAlloc::dealloc`]: `ptr` must be a block this allocator answered
@@ -184,9 +197,6 @@ unsafe impl GlobalAlloc for LibcAllocator {
         unsafe { libc::free(ptr.cast()) };
     }
 }
-
-#[global_allocator]
-static GLOBAL: LibcAllocator = LibcAllocator;
 
 #[cfg(test)]
 mod tests {

@@ -580,8 +580,8 @@ mod tests {
             f_uniq(&argv, &mut result, EvalFuncData::None);
         }
         assert_eq!(
-            result.list_or_null(),
-            l.as_ptr(),
+            result.list_shared().map(ListRef::as_ptr),
+            Some(l.as_ptr()),
             "the answer is the list itself"
         );
         tv_clear(&mut result);

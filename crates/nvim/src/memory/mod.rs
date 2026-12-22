@@ -22,6 +22,11 @@ use crate::startup::{allocation_failed, fallibly, preserve_exit};
 
 pub use ::memory::*;
 
+/// The allocator the owned strings require (see [`Malloc`]), declared here
+/// so the allocator shim inlines it into the editor's allocations.
+#[global_allocator]
+static GLOBAL: Malloc = Malloc;
+
 /// What the allocation family asks of the editor.
 static HOST: Host = Host {
     release: try_to_free_memory,

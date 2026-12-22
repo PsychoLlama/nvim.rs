@@ -21,19 +21,19 @@
 
 #![forbid(unsafe_code)]
 
-use crate::memory::ThinCString;
-use crate::message_fmt::msg_cstr;
 use ::core::ffi::CStr;
+use ::memory::ThinCString;
+use logmsg::arg::msg_cstr;
 
 use super::*;
-use crate::message_fmt::msg_bytes;
-use crate::types::Failed;
+use crate::Failed;
 use crate::value_emsg;
+use logmsg::arg::msg_bytes;
 
 /// [`Dict::add_item`] through the handle: the check for a Funcref that
 /// would shadow a function looks variables up -- in this very dictionary
 /// when it is `g:` or `l:` -- so it runs before the edit is taken.
-pub(crate) fn dict_add_item(dict: &DictRef, item: Box<DictItem>) -> Result<(), Box<DictItem>> {
+pub fn dict_add_item(dict: &DictRef, item: Box<DictItem>) -> Result<(), Box<DictItem>> {
     let scope = item.di_tv.is_func() && {
         let d = dict.read();
         host().function_scope(&d)
@@ -527,14 +527,14 @@ impl Dict {
 impl Dict {
     /// The slot holding `key`, if any.
     #[inline]
-    pub(crate) fn slot_of(&self, key: &[u8]) -> Option<usize> {
+    pub fn slot_of(&self, key: &[u8]) -> Option<usize> {
         self.dv_hashtab.find(key, hashtab::hash_bytes_len(key))
     }
 
     /// Put `item` in the table, which takes it over. When its key is
     /// already there the item comes back, untouched: an internal error
     /// (E685), said here.
-    pub(crate) fn insert(&mut self, item: Box<DictItem>) -> Result<(), Box<DictItem>> {
+    pub fn insert(&mut self, item: Box<DictItem>) -> Result<(), Box<DictItem>> {
         self.dv_hashtab
             .insert(item)
             .inspect_err(|item| duplicate_key(item.key()))
@@ -542,13 +542,13 @@ impl Dict {
 
     /// Stop the table resizing while a walk removes as it goes.
     #[inline]
-    pub(crate) fn lock_table(&mut self) {
+    pub fn lock_table(&mut self) {
         self.dv_hashtab.lock();
     }
 
     /// Undo one [`Dict::lock_table`], resizing now if the table wanted to.
     #[inline]
-    pub(crate) fn unlock_table(&mut self) {
+    pub fn unlock_table(&mut self) {
         self.dv_hashtab.unlock();
     }
 }
@@ -563,7 +563,7 @@ fn duplicate_key(key: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::global_cell::editor_state_lock;
+    use crate::test_lock;
 
     /// A dictionary holding `keys`, each under its own position as a number.
     fn dict_of(keys: &[&str]) -> DictRef {
@@ -598,7 +598,7 @@ mod tests {
     /// insertion order -- the answer is neither that nor sorted.
     #[test]
     fn the_slot_order_survives_growth() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         const KEYS: [&str; 14] = [
             "a",
             "bb",
@@ -647,7 +647,7 @@ mod tests {
     /// -- that frees it -- which is why it is a borrow of the dictionary.
     #[test]
     fn an_item_outlives_the_rehash_that_moves_its_slot() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["first"]);
         let at = |d: &Dict| d.find(b"first").map(::core::ptr::from_ref);
         let before = at(&d.read());
@@ -675,7 +675,7 @@ mod tests {
     /// NUL-terminated and so carries no NUL of its own.
     #[test]
     fn the_empty_key_is_a_key() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["", "a"]);
         assert_eq!(d.read().len(), 2);
         assert_eq!(number_at(&d.read(), b""), Some(0));
@@ -688,7 +688,7 @@ mod tests {
     /// finds is already there, so nothing is added and nothing overwritten.
     #[test]
     fn extending_a_dictionary_with_itself_is_the_identity() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["a", "b", "c"]);
         let order = slot_order(&d.read());
         d.read().extend_from_self(b'f');
@@ -701,7 +701,7 @@ mod tests {
     /// dictionary.
     #[test]
     fn the_branching_extend_reaches_both_cases() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let into = dict_of(&["a"]);
         let from = dict_of(&["b", "c"]);
         dict_extend(&into, &from, b'f');
@@ -717,7 +717,7 @@ mod tests {
     /// order they were built in.
     #[test]
     fn equality_is_by_key_not_by_slot() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d1 = dict_of(&["a", "b"]);
         assert!(dict_equal(Some(&d1.read()), Some(&d1.read()), false));
         let d2 = tv_dict_alloc();
@@ -738,7 +738,7 @@ mod tests {
     /// down, and the cycle is what would otherwise recurse forever.
     #[test]
     fn a_deep_copy_of_a_cycle_points_at_the_copy() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["n"]);
         // The value is a second reference to the dictionary itself.
         let held = d.clone();
@@ -773,7 +773,7 @@ mod tests {
     /// the walk is reading its slots, which a small table keeps inline.
     #[test]
     fn a_walk_may_copy_out_the_dict_it_walks() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["n"]);
         let held = d.clone();
         d.edit()
@@ -796,7 +796,7 @@ mod tests {
     /// the cursor is counting through.
     #[test]
     fn a_locked_walk_may_remove_as_it_goes() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["a", "b", "c", "d"]);
         d.edit().lock_table();
         let mut cursor = DictCursor::new(&d.read());
@@ -820,7 +820,7 @@ mod tests {
     /// table it leaves behind takes new keys in the order a fresh one does.
     #[test]
     fn clearing_leaves_a_usable_table() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["a", "b", "c"]);
         dict_clear(&d);
         assert_eq!(d.read().len(), 0);
@@ -838,7 +838,7 @@ mod tests {
     /// tables and leaves each object's count and borrow word with it.
     #[test]
     fn swapping_two_edited_bodies_moves_values_not_counts() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let a = dict_of(&["x"]);
         let b = tv_dict_alloc();
         let b2 = b.clone();
@@ -874,7 +874,7 @@ mod tests {
     /// counts are untouched.
     #[test]
     fn a_deep_copy_of_a_list_dict_cycle_stays_inside_the_copy() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["n"]);
         let l = tv_list_alloc(1);
         l.edit().push_dict(Some(d.clone()));
@@ -923,7 +923,7 @@ mod tests {
     /// second pass does that.
     #[test]
     fn a_dict_cycle_is_emptied_without_being_freed_by_the_collectors_first_pass() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let d = dict_of(&["n"]);
         let held = d.clone();
         d.edit()

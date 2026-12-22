@@ -380,7 +380,8 @@ pub(crate) static E_INTERR: &CStr = c"Interrupted";
 pub(crate) static E_INVARG: &CStr = c"E474: Invalid argument";
 pub(crate) static E_INVARG2: &CStr = c"E475: Invalid argument: %s";
 pub(crate) static E_INVARGVAL: &CStr = c"E475: Invalid value for argument %s";
-pub(crate) static E_INVRANGE: &CStr = c"E16: Invalid range";
+/// The value model's, which reports it for a range an index cannot satisfy.
+pub(crate) use typval::E_INVRANGE;
 pub(crate) static E_INVCMD: &CStr = c"E476: Invalid command";
 pub(crate) static E_NO_SPELL: &CStr = c"E756: Spell checking is not possible";
 pub(crate) static E_INVCHAN: &CStr = c"E900: Invalid channel id";
@@ -472,10 +473,6 @@ pub(crate) static E_FAST_API_DISABLED: &CStr =
 pub(crate) static E_FLOATONLY: &CStr =
     c"E5601: Cannot close window, only floating window would remain";
 pub(crate) static E_FLOATEXCHANGE: &CStr = c"E5602: Cannot exchange or rotate float";
-pub(crate) static E_VALUE_IS_LOCKED: &CStr = c"E741: Value is locked";
-pub(crate) static E_VALUE_IS_LOCKED_STR: &CStr = c"E741: Value is locked: %.*s";
-pub(crate) static E_CANNOT_CHANGE_VALUE: &CStr = c"E742: Cannot change value";
-pub(crate) static E_CANNOT_CHANGE_VALUE_OF_STR: &CStr = c"E742: Cannot change value of %.*s";
 pub(crate) static E_CANNOT_SET_VARIABLE_IN_SANDBOX_STR: &CStr =
     c"E794: Cannot set variable in the sandbox: \"%.*s\"";
 pub(crate) static E_INVALWINDOW: &CStr = c"E957: Invalid window number";

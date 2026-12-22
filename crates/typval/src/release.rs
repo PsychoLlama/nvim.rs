@@ -26,7 +26,7 @@
 #![forbid(unsafe_code)]
 
 use super::{DictRef, ListRef, PartialRef, func_unref_name};
-use crate::types::{
+use crate::{
     BOOL_VAR_FALSE, SPECIAL_VAR_NULL, TypVal, VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT, VAR_FUNC,
     VAR_LIST, VAR_NUMBER, VAR_PARTIAL, VAR_SPECIAL, VAR_STRING,
 };

@@ -60,17 +60,22 @@ pub(crate) fn close(source: Source<'_>) {
     }
 }
 
-impl Value for TypVal {
+/// A Vimscript value as a ShaDa entry holds it: the value model is a crate
+/// of its own, so the ShaDa crate's [`Value`] is implemented on this.
+#[derive(Debug)]
+pub struct ShadaValue(pub TypVal);
+
+impl Value for ShadaValue {
     fn unpack(bytes: &mut &[u8]) -> Result<Self, Stop> {
-        unpack_typval(bytes)
+        unpack_typval(bytes).map(ShadaValue)
     }
 
     fn from_string(bytes: &[u8], is_blob: bool) -> Self {
-        decode_string(bytes, is_blob)
+        ShadaValue(decode_string(bytes, is_blob))
     }
 
     fn is_blob(&self) -> bool {
-        self.v_type() == VAR_BLOB
+        self.0.v_type() == VAR_BLOB
     }
 
     fn pack(&self, name: &CStr) -> Result<Vec<u8>, Unwritable> {
@@ -80,7 +85,7 @@ impl Value for TypVal {
         let vardesc = CString::new(vardesc).expect("a name up to its first NUL");
         let mut encoded = true;
         let value = pack_to_bytes(|packer| {
-            encoded = encode_vim_to_msgpack(packer, self, &vardesc);
+            encoded = encode_vim_to_msgpack(packer, &self.0, &vardesc);
         });
         if !encoded {
             let name = msg_cstr(name);

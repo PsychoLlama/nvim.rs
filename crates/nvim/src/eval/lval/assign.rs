@@ -18,8 +18,8 @@
 #![forbid(unsafe_code)]
 
 use crate::cstr;
-use crate::eval::typval::TV_INITIAL_VALUE;
 use crate::eval::typval::{DictItem, dict_add_item};
+use crate::eval::typval::{RangeOp, TV_INITIAL_VALUE};
 use crate::message_fmt::msg_bytes;
 use crate::narrow::len_as_integer;
 use crate::semsg;
@@ -35,7 +35,7 @@ use crate::eval::vars::{
     with_var,
 };
 use crate::message::{E_CANNOT_MOD, E_LISTREQ};
-use crate::types::{Failed, TypVal, VAR_BLOB, VAR_LIST, VAR_UNKNOWN, VarLock, VarNumber};
+use crate::types::{TypVal, VAR_BLOB, VAR_LIST, VAR_UNKNOWN, VarLock, VarNumber};
 
 /// Whether `op` is one of the compound operators rather than `=` or none.
 fn is_compound(op: Option<u8>) -> bool {
@@ -111,9 +111,7 @@ pub(crate) fn set_var_lval(
         let apply = op
             .filter(|&op| op != b'=')
             .map(|op| move |target: &mut TypVal, from: &TypVal| eexe_mod_op(target, from, op));
-        let apply = apply
-            .as_ref()
-            .map(|f| f as &dyn Fn(&mut TypVal, &TypVal) -> Result<(), Failed>);
+        let apply = apply.as_ref().map(|f| f as RangeOp<'_>);
         let _ = assign_range(
             list,
             src.as_ref(),

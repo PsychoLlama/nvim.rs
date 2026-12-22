@@ -23,6 +23,7 @@ use crate::eval::typval::DI_FLAGS_RO_SBX;
 use crate::eval::typval::DictRef;
 use crate::eval::typval::ListRef;
 use crate::eval::typval::PartialRef;
+use crate::eval::typval::want_reads_released;
 use crate::memory::ThinCString;
 use crate::types::CopyId;
 use core::ffi::{CStr, c_int};
@@ -432,6 +433,8 @@ fn flush_message_rows_now() {
         return;
     }
     // Taken first: a write reaches `v:`'s handle, which flushes again.
+    // Every row is written below, so the value model can stop telling.
+    want_reads_released(false);
     for (idx, text) in PENDING_MESSAGE_ROWS.take() {
         replace_vimvar(idx, TypVal::string(text));
     }
@@ -444,6 +447,8 @@ pub(crate) fn set_message_row(idx: Vv, text: &[u8]) {
     debug_assert!(is_message_row(idx), "{idx:?} is not a message row");
     let text = ThinCString::from_bytes(text);
     PENDING_MESSAGE_ROWS.with_mut(|rows| rows.push((idx, Some(text))));
+    // The end of the read that holds `v:` is when it can go in.
+    want_reads_released(true);
     flush_message_rows();
 }
 

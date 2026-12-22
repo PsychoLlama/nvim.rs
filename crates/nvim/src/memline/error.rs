@@ -143,10 +143,3 @@ impl MemlineError {
         }
     }
 }
-
-/// The memfile that would not open has said why.
-impl From<Failed> for ::memline::LineError {
-    fn from(_: Failed) -> Self {
-        Self::Broken
-    }
-}

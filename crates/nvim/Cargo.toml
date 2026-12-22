@@ -121,6 +121,8 @@ nvim-hlgroup = { path = "../hlgroup" }
 nvim-keymap = { path = "../keymap" }
 # The xmalloc family, its allocation log and the owned C strings.
 nvim-memory = { path = "../memory" }
+# Vimscript's value model.
+nvim-typval = { path = "../typval" }
 # The syntax engine: items, the state machine and its cache.
 nvim-syntax = { path = "../syntax" }
 # The cells of the screen, and what changed in them.

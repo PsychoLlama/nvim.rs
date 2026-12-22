@@ -29,14 +29,11 @@
 use super::*;
 pub use apivalue::DictKey;
 
-use crate::deref::deref_to_field;
-use crate::memory::ThinCString;
-use crate::os::libc::uint8_t;
-use crate::types::Failed;
+use crate::Failed;
 use crate::value_emsg;
+use ::memory::ThinCString;
 use core::ffi::CStr;
 use core::mem::ManuallyDrop;
-use streams::argv::CStrVec;
 
 /// The dictionary already has an entry under that key — or, in a scope
 /// dictionary, the key would shadow a builtin function — so nothing was
@@ -101,7 +98,7 @@ impl Dict {
     /// Take the item under `key` out of the table, answering what the table
     /// held -- `None` when there is no such key. Dropping the answer is the
     /// release; do it once the borrow of the dictionary has ended.
-    pub(crate) fn remove_key(&mut self, key: &[u8]) -> Option<Box<DictItem>> {
+    pub fn remove_key(&mut self, key: &[u8]) -> Option<Box<DictItem>> {
         let slot = self.slot_of(key)?;
         Some(self.remove_at(slot))
     }
@@ -160,21 +157,6 @@ pub fn dict_get_bool(d: Option<&Dict>, key: &[u8], def: ::core::ffi::c_int) -> V
         Some(di) => tv_get_bool(&di.di_tv),
         None => VarNumber::from(def),
     }
-}
-
-/// `denv` as an `environ`: one `KEY=VALUE` string per item. Every value of
-/// `denv` must have a string form.
-pub(crate) fn dict_to_env(denv: &Dict) -> CStrVec {
-    let mut numbuf = NumBuf::new();
-    let vars = denv
-        .items()
-        .map(|var| {
-            let value = numbuf.string(&var.di_tv);
-            std::ffi::CString::new([var.key(), b"=", value.to_bytes()].concat())
-                .expect("a key and a string value hold no NUL")
-        })
-        .collect();
-    CStrVec::new(vars)
 }
 
 /// `d[key]` as a fresh allocation **the caller owns**, NULL for a missing
@@ -267,14 +249,14 @@ impl Dict {
 /// ([`Dict::lock_table`]), since an unlocked removal may rehash and renumber
 /// the slots under the walk.
 #[derive(Debug)]
-pub(crate) struct DictCursor {
+pub struct DictCursor {
     slot: usize,
     todo: usize,
 }
 
 impl DictCursor {
     /// A walk from the first slot of `dict`.
-    pub(crate) fn new(dict: &Dict) -> DictCursor {
+    pub fn new(dict: &Dict) -> DictCursor {
         DictCursor {
             slot: 0,
             todo: dict.len(),
@@ -285,7 +267,7 @@ impl DictCursor {
     ///
     /// The walk also ends at the last slot: a body that ran user code may
     /// have removed entries from an unlocked table, which can shrink it.
-    pub(crate) fn next(&mut self, dict: &Dict) -> Option<usize> {
+    pub fn next(&mut self, dict: &Dict) -> Option<usize> {
         let table = &dict.dv_hashtab;
         while self.todo != 0 && self.slot < table.slot_count() {
             let slot = self.slot;
@@ -327,17 +309,31 @@ impl ScopeDictItem {
     );
 
     /// The entry `item`, holding `seed` on its dictionary when it has one.
-    pub(crate) fn new(item: DictItem, seed: Option<DictSeed>) -> ScopeDictItem {
+    pub fn new(item: DictItem, seed: Option<DictSeed>) -> ScopeDictItem {
         ScopeDictItem(ManuallyDrop::new(item), seed)
     }
 
     /// Give the seed back, if the entry holds one.
-    pub(crate) fn release_seed(&mut self) {
+    pub fn release_seed(&mut self) {
         drop(self.1.take());
     }
 }
 
-deref_to_field!(ScopeDictItem => mut DictItem, 0);
+impl ::core::ops::Deref for ScopeDictItem {
+    type Target = DictItem;
+
+    #[inline(always)]
+    fn deref(&self) -> &DictItem {
+        &self.0
+    }
+}
+
+impl ::core::ops::DerefMut for ScopeDictItem {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut DictItem {
+        &mut self.0
+    }
+}
 
 #[cfg(not(randomized_layout))]
 const _: () = {
@@ -351,7 +347,8 @@ impl DictItem {
     /// The cheap spelling, and the one that shares its name with
     /// `DictItemRef::key`: both answer bytes in constant time, so a caller
     /// reaching for "the key" gets the same thing on either type.
-    pub fn key(&self) -> &[uint8_t] {
+    #[inline]
+    pub fn key(&self) -> &[u8] {
         self.di_key.bytes()
     }
 
@@ -365,7 +362,7 @@ impl DictItem {
     }
 }
 
-/// One entry of a [`Dict`](crate::types::Dict), owning its key.
+/// One entry of a [`Dict`](crate::Dict), owning its key.
 ///
 /// `di_lock` is the *slot's* lock: `:lockvar` on a variable locks the item it
 /// lives in, not the value it currently holds.
@@ -379,7 +376,7 @@ impl DictItem {
 pub struct DictItem {
     pub di_tv: TypVal,
     pub di_lock: VarLock,
-    pub di_flags: uint8_t,
+    pub di_flags: u8,
     pub di_key: DictKey,
 }
 

@@ -8,8 +8,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::Failed;
 use crate::narrow::len_as_integer;
-use crate::types::Failed;
 use crate::value_emsg;
 
 /// The byte vector a [`Blob`] is.
@@ -22,38 +22,38 @@ impl Blob {
 
     /// The blob's bytes, writable.
     #[inline]
-    pub(crate) fn bytes_mut(&mut self) -> &mut [u8] {
+    pub fn bytes_mut(&mut self) -> &mut [u8] {
         &mut self.bv_data
     }
 
     /// How many bytes the blob holds.
     #[inline]
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.bv_data.len()
     }
 
     /// Whether the blob holds no bytes at all.
     #[inline]
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.bv_data.is_empty()
     }
 
     /// The byte at `idx`, which must name one.
     #[inline]
-    pub(crate) fn byte(&self, idx: usize) -> u8 {
+    pub fn byte(&self, idx: usize) -> u8 {
         self.bytes()[idx]
     }
 
     /// Store `byte` at `idx`, which must name a byte of the blob.
     #[inline]
-    pub(crate) fn set_byte(&mut self, idx: usize, byte: u8) {
+    pub fn set_byte(&mut self, idx: usize, byte: u8) {
         self.bytes_mut()[idx] = byte;
     }
 
     /// `blob[idx] = byte`, growing the blob by one when `idx` is the slot
     /// just past the end.  Anything further out is silently ignored, which
     /// is upstream's `tv_blob_set_append`.
-    pub(crate) fn set_or_append(&mut self, idx: usize, byte: u8) {
+    pub fn set_or_append(&mut self, idx: usize, byte: u8) {
         let len = self.len();
         if idx > len {
             return;
@@ -72,33 +72,33 @@ impl Blob {
 
     /// Append `bytes` to the blob.
     #[inline]
-    pub(crate) fn extend(&mut self, bytes: &[u8]) {
+    pub fn extend(&mut self, bytes: &[u8]) {
         self.bv_data.extend_from_slice(bytes);
     }
 
     /// Make room for `n` more bytes, declare them live and answer the run
     /// just claimed. The run is zeroed; every caller overwrites it.
-    pub(crate) fn claim(&mut self, n: usize) -> &mut [u8] {
+    pub fn claim(&mut self, n: usize) -> &mut [u8] {
         let was = self.len();
         self.bv_data.resize(was + n, 0);
         &mut self.bytes_mut()[was..]
     }
 
     /// Take the bytes `first..=last` out, closing the gap.
-    pub(crate) fn drain(&mut self, first: usize, last: usize) {
+    pub fn drain(&mut self, first: usize, last: usize) {
         self.bv_data.drain(first..=last);
     }
 
     /// Drop every byte, leaving the blob empty and its storage released.
     #[inline]
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.bv_data = Vec::new();
     }
 }
 
 /// The bytes of `b`; a NULL blob is empty.
 #[inline]
-pub(crate) fn blob_bytes(b: Option<&Blob>) -> &[u8] {
+pub fn blob_bytes(b: Option<&Blob>) -> &[u8] {
     b.map_or(&[], Blob::bytes)
 }
 
@@ -116,47 +116,47 @@ impl TypVal {
     /// so a body that runs user code holds [`TypVal::blob_shared`] and
     /// reads per step.
     #[inline(always)]
-    pub(crate) fn blob_ref(&self) -> Option<Read<'_, Blob>> {
+    pub fn blob_ref(&self) -> Option<Read<'_, Blob>> {
         self.blob_shared().map(BlobRef::read)
     }
 
     /// The bytes of the blob this value holds; a NULL blob (or another
     /// kind) is empty. A [`Read`], as [`TypVal::blob_ref`].
     #[inline(always)]
-    pub(crate) fn blob_bytes(&self) -> Read<'_, [u8]> {
+    pub fn blob_bytes(&self) -> Read<'_, [u8]> {
         self.blob_ref()
             .map_or(Read::unshared(&[]), |b| b.map(Blob::bytes))
     }
 
     /// The length of the blob this value holds; a NULL blob is empty.
     #[inline(always)]
-    pub(crate) fn blob_len(&self) -> usize {
+    pub fn blob_len(&self) -> usize {
         self.blob_ref().map_or(0, |b| b.len())
     }
 
     /// The blob this value holds, borrowed for writing: an [`Edit`].
     #[inline(always)]
-    pub(crate) fn blob_mut(&mut self) -> Option<Edit<'_, Blob>> {
+    pub fn blob_mut(&mut self) -> Option<Edit<'_, Blob>> {
         self.blob_shared().map(BlobRef::edit)
     }
 
     /// A blob value over `blob`, which the value takes over.
     #[inline(always)]
-    pub(crate) const fn blob(blob: Option<BlobRef>) -> TypVal {
+    pub const fn blob(blob: Option<BlobRef>) -> TypVal {
         TypVal::Blob(::core::mem::ManuallyDrop::new(blob))
     }
 
     /// Overwrite this slot with `blob`, **releasing nothing**: see
     /// [`union_writers`](super::access).
     #[inline(always)]
-    pub(crate) fn write_blob(&mut self, blob: Option<BlobRef>) {
+    pub fn write_blob(&mut self, blob: Option<BlobRef>) {
         self.overwrite(TypVal::blob(blob));
     }
 
     /// Another reference to the blob this value holds; see
     /// [`TypVal::list_handle`].
     #[inline(always)]
-    pub(crate) fn blob_handle(&self) -> Option<BlobRef> {
+    pub fn blob_handle(&self) -> Option<BlobRef> {
         match self {
             TypVal::Blob(blob) => (**blob).clone(),
             _ => None,
@@ -165,7 +165,7 @@ impl TypVal {
 
     /// The handle this value holds, borrowed; see [`TypVal::list_shared`].
     #[inline(always)]
-    pub(crate) fn blob_shared(&self) -> Option<&BlobRef> {
+    pub fn blob_shared(&self) -> Option<&BlobRef> {
         match self {
             TypVal::Blob(blob) => blob.as_ref(),
             _ => None,
@@ -174,7 +174,7 @@ impl TypVal {
 
     /// Move the blob out of this slot, leaving `v:_null_blob` behind.
     #[inline(always)]
-    pub(crate) fn take_blob(&mut self) -> Option<BlobRef> {
+    pub fn take_blob(&mut self) -> Option<BlobRef> {
         match self {
             TypVal::Blob(blob) => blob.take(),
             _ => None,
@@ -283,21 +283,18 @@ pub fn blob_slice_or_index(
 /// An index a blob does not have: the index E979 names. Nothing has been
 /// said; the caller says it unless it is quiet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BlobIndexOutOfRange(pub(crate) VarNumber);
+pub struct BlobIndexOutOfRange(pub VarNumber);
 
 impl BlobIndexOutOfRange {
     /// Says E979.
-    pub(crate) fn report(self) {
+    pub fn report(self) {
         value_emsg!("E979: Blob index out of range: {}", self.0);
     }
 }
 
 /// Whether `n1` names a byte of a `bloblen`-byte blob, or the slot just past
 /// the end (which an assignment may append to).
-pub(crate) fn blob_check_index(
-    bloblen: VarNumber,
-    n1: VarNumber,
-) -> Result<(), BlobIndexOutOfRange> {
+pub fn blob_check_index(bloblen: VarNumber, n1: VarNumber) -> Result<(), BlobIndexOutOfRange> {
     if n1 < 0 || n1 > bloblen {
         return Err(BlobIndexOutOfRange(n1));
     }
@@ -305,7 +302,7 @@ pub(crate) fn blob_check_index(
 }
 
 /// Whether `n1..=n2` is a range of a `bloblen`-byte blob.
-pub(crate) fn blob_check_range(
+pub fn blob_check_range(
     bloblen: VarNumber,
     n1: VarNumber,
     n2: VarNumber,
@@ -322,12 +319,7 @@ pub(crate) fn blob_check_range(
 /// here with one blob as both operands. The length check forces such a range
 /// to span the whole blob, so the copy is the identity and this answers
 /// before it borrows `dest` at all.
-pub(crate) fn set_range(
-    dest: &BlobRef,
-    n1: VarNumber,
-    n2: VarNumber,
-    src: &TypVal,
-) -> Result<(), Failed> {
+pub fn set_range(dest: &BlobRef, n1: VarNumber, n2: VarNumber, src: &TypVal) -> Result<(), Failed> {
     if n2 - n1 + 1 != len_as_integer(src.blob_len()) {
         let msg = gettext(c"E972: Blob value does not have the right number of bytes");
         host().emsg(msg);
@@ -437,7 +429,7 @@ pub fn blob_copy(from: Option<&Blob>, to: &mut TypVal) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::global_cell::editor_state_lock;
+    use crate::test_lock;
 
     /// A blob holding `bytes`, owned by the handle it answers.
     fn blob_of(bytes: &[u8]) -> BlobRef {
@@ -451,7 +443,7 @@ mod tests {
     /// is why [`Blob::bytes`] tests it rather than trusting the length.
     #[test]
     fn an_untouched_blob_is_the_empty_slice() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let b = tv_blob_alloc();
         assert_eq!(b.read().bv_data.capacity(), 0);
         assert_eq!(b.read().bytes(), b"");
@@ -464,7 +456,7 @@ mod tests {
     /// `claim` hands back exactly the run it added, leaving what was there.
     #[test]
     fn claiming_room_answers_only_the_new_bytes() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let b = blob_of(b"ab");
         let mut edit = b.edit();
         let room = edit.claim(3);
@@ -480,7 +472,7 @@ mod tests {
     /// whole of it, which is `remove(b, 0, len(b) - 1)`.
     #[test]
     fn draining_a_run_closes_the_gap() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let b = blob_of(b"abcdef");
         b.edit().drain(1, 2);
         assert_eq!(b.read().bytes(), b"adef");
@@ -495,7 +487,7 @@ mod tests {
     /// end and ignores anything further out -- upstream's silence, kept.
     #[test]
     fn setting_the_slot_past_the_end_appends_and_no_further() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let b = blob_of(b"ab");
         b.edit().set_or_append(0, b'z');
         assert_eq!(b.read().bytes(), b"zb");
@@ -510,7 +502,7 @@ mod tests {
     /// identity -- and the borrow is never taken twice.
     #[test]
     fn assigning_a_blob_over_the_whole_of_itself_changes_nothing() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let held = blob_of(b"abcd");
         let src = TypVal::blob(Some(held.clone()));
         let mut dest = TypVal::Unknown;
@@ -537,7 +529,7 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore = "a 2 GiB allocation")]
     fn a_blob_past_two_gib_is_indexed_whole() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let len = (1_usize << 31) + 2;
         let held = tv_blob_alloc();
         held.edit().bv_data = vec![0; len];
@@ -575,7 +567,7 @@ mod tests {
     /// A copy is a blob of its own, holding the same bytes.
     #[test]
     fn copying_a_blob_answers_a_blob_of_its_own() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let from = blob_of(b"xyz");
         let mut to = TypVal::Unknown;
         blob_copy(Some(&from.read()), &mut to);
@@ -597,7 +589,7 @@ mod tests {
     /// and a write through either value is seen through the other.
     #[test]
     fn a_copied_blob_value_shares_the_blob() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let b = blob_of(b"ab");
         let mut one = TypVal::blob(Some(b.clone()));
         let mut two = TypVal::Unknown;
@@ -617,7 +609,7 @@ mod tests {
     /// last drop frees (under Miri, a missed one is a leak).
     #[test]
     fn a_blob_handle_counts_its_references() {
-        let _held = editor_state_lock();
+        let _held = test_lock();
         let b = tv_blob_alloc();
         assert_eq!(b.refcount(), 1);
         let c = b.clone();

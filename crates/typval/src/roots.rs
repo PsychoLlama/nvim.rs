@@ -24,7 +24,7 @@
 //!   view.
 //! - **The walk is in registration order, oldest first**, where the chain
 //!   was newest first, and a freed slot is reused by the next allocation.
-//!   Nothing depends on it: [`crate::eval::collect::free_unref_items`]
+//!   Nothing depends on it: the editor's `free_unref_items`
 //!   empties every unreachable container before it frees any of them, and
 //!   the marking pass reaches a container through its holders, not through
 //!   this table.
@@ -34,7 +34,7 @@
 use core::ptr::NonNull;
 
 use super::{DictBox, ListBox, RootKey};
-use crate::global_cell::GlobalCell;
+use globalcell::GlobalCell;
 
 /// Where a container sits in the registry.
 ///
@@ -79,7 +79,7 @@ impl<T> Registry<T> {
 
     fn insert(&mut self, at: NonNull<T>) -> RootId {
         #[cfg(test)]
-        crate::global_cell::editor_state::assert_held();
+        crate::test_lock::assert_held();
         let idx = match self.holes.pop() {
             Some(idx) => {
                 self.slots[idx as usize] = Some(at);
@@ -97,7 +97,7 @@ impl<T> Registry<T> {
     fn remove(&mut self, id: RootId) {
         let Some(idx) = id.index() else { return };
         #[cfg(test)]
-        crate::global_cell::editor_state::assert_held();
+        crate::test_lock::assert_held();
         debug_assert!(self.slots[idx].is_some(), "a root removed twice");
         self.slots[idx] = None;
         self.holes.push(
@@ -134,12 +134,12 @@ pub(crate) fn unroot_dict(_: &RootKey, id: RootId) {
 }
 
 /// How many slots the list registry has: the bound of a walk's index.
-pub(crate) fn list_slots() -> usize {
+pub fn list_slots() -> usize {
     LIVE_LISTS.with(|reg| reg.slots.len())
 }
 
 /// How many slots the dictionary registry has.
-pub(crate) fn dict_slots() -> usize {
+pub fn dict_slots() -> usize {
     LIVE_DICTS.with(|reg| reg.slots.len())
 }
 
@@ -148,12 +148,12 @@ pub(crate) fn dict_slots() -> usize {
 /// A walk reads one slot at a time rather than borrowing the table, because
 /// what it does with each container re-enters: emptying a dictionary runs
 /// its watchers' teardown, and freeing one can allocate.
-pub(crate) fn list_at(idx: usize) -> Option<NonNull<ListBox>> {
+pub fn list_at(idx: usize) -> Option<NonNull<ListBox>> {
     LIVE_LISTS.with(|reg| reg.slots.get(idx).copied().flatten())
 }
 
 /// The dictionary in slot `idx`, or `None` for a hole or a slot past the end.
-pub(crate) fn dict_at(idx: usize) -> Option<NonNull<DictBox>> {
+pub fn dict_at(idx: usize) -> Option<NonNull<DictBox>> {
     LIVE_DICTS.with(|reg| reg.slots.get(idx).copied().flatten())
 }
 

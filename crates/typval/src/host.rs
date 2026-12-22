@@ -16,11 +16,11 @@ use core::fmt::Debug;
 use std::any::Any;
 use std::rc::Rc;
 
-use crate::types::LuaRef;
-use luajit::ffi::LUA_NOREF;
+use crate::LuaRef;
+use apivalue::luaref::NOREF as LUA_NOREF;
 
 /// The editor around the value model.
-pub trait ValueHost: Debug {
+pub trait ValueHost: Debug + Sync {
     /// Count a use of the function `name` names. Only a name
     /// [`counted_by_name`] accepts gets here.
     fn func_ref(&self, name: &CStr);
@@ -39,12 +39,12 @@ pub trait ValueHost: Debug {
     fn breakcheck(&self, fast: bool);
     /// Whether `dict` is `g:` or the running function's `l:`, where a
     /// Funcref must not shadow a function.
-    fn function_scope(&self, dict: &crate::types::Dict) -> bool;
+    fn function_scope(&self, dict: &crate::Dict) -> bool;
     /// Whether `key` may not name a Funcref variable (it would shadow a
     /// function), reporting why when it may not.
     fn wrong_func_name(&self, key: &[u8]) -> bool;
     /// Whether `key` is a valid variable name, reporting why when it is not.
-    fn check_varname(&self, key: &[u8]) -> Result<(), crate::types::Failed>;
+    fn check_varname(&self, key: &[u8]) -> Result<(), crate::Failed>;
     /// Whether a variable with item flags `flags` is read-only here,
     /// reporting it under `name` when it is.
     fn check_read_only(&self, flags: core::ffi::c_int, name: &[u8]) -> bool;
@@ -55,17 +55,13 @@ pub trait ValueHost: Debug {
     /// answers goes into `result`, which the caller releases.
     fn call_callback(
         &self,
-        callback: &crate::types::Callback,
-        args: &[crate::types::TypVal],
-        result: &mut crate::types::TypVal,
+        callback: &crate::Callback,
+        args: &[crate::TypVal],
+        result: &mut crate::TypVal,
     );
     /// `value` as C's `%g` formats it, written into `buffer`; answers the
     /// length, the terminator excluded.
-    fn format_float(
-        &self,
-        value: crate::types::Float,
-        buffer: &mut [u8; super::NUMBUFLEN],
-    ) -> usize;
+    fn format_float(&self, value: crate::Float, buffer: &mut [u8; super::NUMBUFLEN]) -> usize;
     /// A scope of shared borrows ended: a write the editor held back while
     /// a borrow held its target (`v:errmsg` and the other message rows) may
     /// go in now.
@@ -114,6 +110,7 @@ impl FuncPtr {
     }
 
     /// The function, as a shared `F`.
+    #[inline]
     pub fn rc<F: Function>(&self) -> Option<Rc<F>> {
         (Rc::clone(&self.0) as Rc<dyn Any>).downcast::<F>().ok()
     }
@@ -130,16 +127,94 @@ impl FuncPtr {
 macro_rules! value_emsg {
     ($($arg:tt)*) => {
         ::i18n::__message!(
-            |message| $crate::eval::typval::host().emsg_with(&message),
+            |message| $crate::host().emsg_with(&message),
             $($arg)*
         )
     };
 }
 
-/// The host this editor runs the value model under.
+/// Whether the host has something to do when a scope of reads ends
+/// ([`ValueHost::reads_released`]): the scope asks it only then, so the
+/// common drop costs a load rather than an indirect call.
+static WANTS_READS_RELEASED: globalcell::GlobalCell<bool> = globalcell::GlobalCell::new(false);
+
+/// Ask for [`ValueHost::reads_released`] at the end of every scope of reads
+/// (`true`), or stop asking (`false`).
+pub fn want_reads_released(wanted: bool) {
+    WANTS_READS_RELEASED.set(wanted);
+}
+
+/// A scope of reads ended: tell the host, if it asked.
+#[inline]
+pub(crate) fn reads_released() {
+    if WANTS_READS_RELEASED.get() {
+        host().reads_released();
+    }
+}
+
+static HOST: std::sync::OnceLock<&'static dyn ValueHost> = std::sync::OnceLock::new();
+
+/// Make `host` the program every value lives in. The first call decides; a
+/// later one changes nothing.
+pub fn install(host: &'static dyn ValueHost) {
+    HOST.get_or_init(|| host);
+}
+
+/// The host, or the quiet stand-in before one is installed.
+#[doc(hidden)]
 #[inline(always)]
-pub(crate) fn host() -> &'static dyn ValueHost {
-    &crate::eval::value_host::EditorValues
+pub fn host() -> &'static dyn ValueHost {
+    match HOST.get() {
+        Some(host) => *host,
+        None => &Quiet,
+    }
+}
+
+/// The host before one is installed: nothing is reported or interrupted,
+/// every name is a valid variable, and no function or Lua value is counted.
+#[derive(Debug)]
+struct Quiet;
+
+impl ValueHost for Quiet {
+    fn func_ref(&self, _: &CStr) {}
+    fn func_unref(&self, _: &CStr) {}
+    fn lua_release(&self, _: LuaRef) {}
+    fn lua_duplicate(&self, reference: LuaRef) -> LuaRef {
+        reference
+    }
+    fn interrupted(&self) -> bool {
+        false
+    }
+    fn breakcheck(&self, _: bool) {}
+    fn function_scope(&self, _: &crate::Dict) -> bool {
+        false
+    }
+    fn wrong_func_name(&self, _: &[u8]) -> bool {
+        false
+    }
+    fn check_varname(&self, _: &[u8]) -> Result<(), crate::Failed> {
+        Ok(())
+    }
+    fn check_read_only(&self, _: core::ffi::c_int, _: &[u8]) -> bool {
+        false
+    }
+    fn check_fixed(&self, _: core::ffi::c_int, _: &[u8]) -> bool {
+        false
+    }
+    fn call_callback(&self, _: &crate::Callback, _: &[crate::TypVal], _: &mut crate::TypVal) {}
+    fn format_float(&self, value: crate::Float, buffer: &mut [u8; crate::NUMBUFLEN]) -> usize {
+        let text = format!("{value}");
+        let len = text.len().min(buffer.len() - 1);
+        buffer[..len].copy_from_slice(&text.as_bytes()[..len]);
+        len
+    }
+    fn reads_released(&self) {}
+    fn emsg(&self, _: &CStr) -> bool {
+        true
+    }
+    fn emsg_with(&self, _: &dyn Fn() -> String) -> bool {
+        true
+    }
 }
 
 /// Whether a funcref to `name` counts a use of the function: only numbered

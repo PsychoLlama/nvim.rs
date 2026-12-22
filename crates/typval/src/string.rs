@@ -8,27 +8,27 @@
 
 #![forbid(unsafe_code)]
 
-use crate::memory::ThinCString;
-use crate::types::TypVal;
+use crate::TypVal;
+use ::memory::ThinCString;
 
 impl TypVal {
     /// A String value over `text`, which the value takes over; `None` is
     /// `v:_null_string`.
     #[inline(always)]
-    pub(crate) const fn string(text: Option<ThinCString>) -> TypVal {
+    pub const fn string(text: Option<ThinCString>) -> TypVal {
         TypVal::String(::core::mem::ManuallyDrop::new(text))
     }
 
     /// A funcref naming `name`, which the value takes over. The reference
     /// to the function is the caller's to have taken.
     #[inline(always)]
-    pub(crate) const fn func(name: Option<ThinCString>) -> TypVal {
+    pub const fn func(name: Option<ThinCString>) -> TypVal {
         TypVal::Func(::core::mem::ManuallyDrop::new(name))
     }
 
     /// A String value holding a copy of `bytes`.
     #[inline]
-    pub(crate) fn string_from(bytes: &[u8]) -> TypVal {
+    pub fn string_from(bytes: &[u8]) -> TypVal {
         TypVal::string(Some(ThinCString::from_bytes(bytes)))
     }
 
@@ -36,7 +36,7 @@ impl TypVal {
     /// and for `v:_null_string`, which most readers take for the empty
     /// string.
     #[inline(always)]
-    pub(crate) fn string_ref(&self) -> Option<&ThinCString> {
+    pub fn string_ref(&self) -> Option<&ThinCString> {
         match self {
             TypVal::String(text) => text.as_ref(),
             _ => None,
@@ -46,20 +46,20 @@ impl TypVal {
     /// The text this String holds, as bytes: empty for the null string and
     /// for every other kind.
     #[inline]
-    pub(crate) fn string_bytes(&self) -> &[u8] {
+    pub fn string_bytes(&self) -> &[u8] {
         self.string_ref().map_or(b"", |text| text.as_bytes())
     }
 
     /// The text this String holds, as a C string: `None` for every other
     /// kind and for the null string.
     #[inline]
-    pub(crate) fn string_cstr(&self) -> Option<&::core::ffi::CStr> {
+    pub fn string_cstr(&self) -> Option<&::core::ffi::CStr> {
         self.string_ref().map(ThinCString::as_cstr)
     }
 
     /// The text this String holds, writable in place.
     #[inline(always)]
-    pub(crate) fn string_mut(&mut self) -> Option<&mut ThinCString> {
+    pub fn string_mut(&mut self) -> Option<&mut ThinCString> {
         match self {
             TypVal::String(text) => text.as_mut(),
             _ => None,
@@ -68,14 +68,14 @@ impl TypVal {
 
     /// Whether this is a String -- the null one included.
     #[inline(always)]
-    pub(crate) fn is_string(&self) -> bool {
+    pub fn is_string(&self) -> bool {
         matches!(self, TypVal::String(_))
     }
 
     /// Move the text out of this String, leaving `v:_null_string` behind.
     /// `None` for every other kind, which is left alone.
     #[inline(always)]
-    pub(crate) fn take_string(&mut self) -> Option<ThinCString> {
+    pub fn take_string(&mut self) -> Option<ThinCString> {
         match self {
             TypVal::String(text) => text.take(),
             _ => None,
@@ -85,7 +85,7 @@ impl TypVal {
     /// The function name this funcref holds, borrowed; `None` for every
     /// other kind and for a funcref that names nothing.
     #[inline(always)]
-    pub(crate) fn func_name(&self) -> Option<&ThinCString> {
+    pub fn func_name(&self) -> Option<&ThinCString> {
         match self {
             TypVal::Func(name) => name.as_ref(),
             _ => None,
@@ -95,7 +95,7 @@ impl TypVal {
     /// Move the name out of this funcref, leaving one that names nothing.
     /// The reference to the function goes with it.
     #[inline(always)]
-    pub(crate) fn take_func_name(&mut self) -> Option<ThinCString> {
+    pub fn take_func_name(&mut self) -> Option<ThinCString> {
         match self {
             TypVal::Func(name) => name.take(),
             _ => None,
@@ -109,7 +109,7 @@ impl TypVal {
     /// encoders) are the reason this exists; a site that means only one of
     /// them wants [`TypVal::string_ref`] or [`TypVal::func_name`].
     #[inline(always)]
-    pub(crate) fn text_or_name(&self) -> Option<&ThinCString> {
+    pub fn text_or_name(&self) -> Option<&ThinCString> {
         match self {
             TypVal::String(text) | TypVal::Func(text) => text.as_ref(),
             _ => None,
@@ -119,21 +119,21 @@ impl TypVal {
     /// Overwrite this slot with a String, **releasing nothing**: see
     /// [`TypVal::overwrite`].
     #[inline(always)]
-    pub(crate) fn write_string(&mut self, text: Option<ThinCString>) {
+    pub fn write_string(&mut self, text: Option<ThinCString>) {
         self.overwrite(TypVal::string(text));
     }
 
     /// Overwrite this slot with a funcref naming `name`, **releasing
     /// nothing**: see [`TypVal::overwrite`].
     #[inline(always)]
-    pub(crate) fn write_func_name(&mut self, name: Option<ThinCString>) {
+    pub fn write_func_name(&mut self, name: Option<ThinCString>) {
         self.overwrite(TypVal::func(name));
     }
 
     /// Append `tail` to this String in place, growing its allocation. False,
     /// leaving the value alone, for anything that is not a String with an
     /// allocation to grow.
-    pub(crate) fn append_to_string(&mut self, tail: &[u8]) -> bool {
+    pub fn append_to_string(&mut self, tail: &[u8]) -> bool {
         match self.string_mut() {
             Some(text) => {
                 text.push_bytes(tail);

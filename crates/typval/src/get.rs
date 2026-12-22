@@ -9,10 +9,10 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::charset::{Str2NrBases, str2nr_in};
-use crate::types::Failed;
+use crate::Failed;
 use crate::value_emsg;
 use ::core::ffi::CStr;
+use vimlexpr::number::{Bases as Str2NrBases, read as str2nr_in};
 
 /// A coercion that failed with its error already on screen.
 ///

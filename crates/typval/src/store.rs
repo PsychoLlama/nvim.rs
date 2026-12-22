@@ -17,7 +17,7 @@
 //! that item is an ordinary owned one now, and the flag is gone.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-// Unsafe perimeter: the `eval/typval/{handle,store}.rs` row in docs/perimeter.md.
+// Unsafe perimeter: the `crates/typval/src/{handle,store}.rs` row in docs/perimeter.md.
 #![allow(unsafe_code)]
 
 use ::core::ptr::NonNull;
@@ -78,13 +78,13 @@ impl DictTab {
 
     /// How many slots the table has: the bound of a walk by slot index.
     #[inline]
-    pub(crate) fn slot_count(&self) -> usize {
+    pub fn slot_count(&self) -> usize {
         self.0.size()
     }
 
     /// Whether slot `slot` holds an item.
     #[inline]
-    pub(crate) fn is_kept(&self, slot: usize) -> bool {
+    pub fn is_kept(&self, slot: usize) -> bool {
         self.0.slots().get(slot).is_some_and(HashItem::is_kept)
     }
 
@@ -175,7 +175,7 @@ impl DictTab {
     /// A table emptied by removals made fresh again: in place when it is at
     /// its initial size (upstream's `hash_clear` + `hash_init` without a new
     /// table), else replaced. Anything still in it is released.
-    pub(crate) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         if !self.is_empty() || self.0.size() != HT_INIT_SIZE {
             *self = DictTab::init();
             return;
@@ -223,13 +223,13 @@ impl Dict {
 
     /// The item in slot `slot`, or `None` when the slot holds none.
     #[inline]
-    pub(crate) fn item_at(&self, slot: usize) -> Option<&DictItem> {
+    pub fn item_at(&self, slot: usize) -> Option<&DictItem> {
         self.dv_hashtab.get(slot)
     }
 
     /// [`Dict::item_at`] with the item writable.
     #[inline]
-    pub(crate) fn item_at_mut(&mut self, slot: usize) -> Option<&mut DictItem> {
+    pub fn item_at_mut(&mut self, slot: usize) -> Option<&mut DictItem> {
         self.dv_hashtab.get_mut(slot)
     }
 
@@ -239,7 +239,7 @@ impl Dict {
     /// dropping it after the borrow of the dictionary has ended is the
     /// release -- which matters, because a value can name the dictionary it
     /// was in, and releasing it reads that dictionary again.
-    pub(crate) fn remove_at(&mut self, slot: usize) -> Box<DictItem> {
+    pub fn remove_at(&mut self, slot: usize) -> Box<DictItem> {
         self.dv_hashtab
             .remove(slot)
             .expect("a removal names a kept slot")

@@ -11,9 +11,9 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::memory::ThinCString;
-use crate::types::Failed;
+use crate::Failed;
 use crate::value_emsg;
+use ::memory::ThinCString;
 use core::ffi::CStr;
 
 /// Where an insertion goes: in front of the item at this index, or at the
@@ -26,6 +26,7 @@ pub type InsertAt = Option<usize>;
 /// Filling a [`List`]: the `append` overload set, as methods.
 impl List {
     /// Insert `item` at `at`, which must be `None` or an index of the list.
+    #[inline]
     fn insert_item(&mut self, item: ListItem, at: InsertAt) {
         let at = match at {
             Some(at) => {
@@ -54,7 +55,7 @@ impl List {
 
     /// Insert `tv` before `at` (or append it), taking over whatever it
     /// owns.
-    pub(crate) fn insert(&mut self, tv: TypVal, at: InsertAt) {
+    pub fn insert(&mut self, tv: TypVal, at: InsertAt) {
         self.insert_item(ListItem::new(tv), at);
     }
 
@@ -67,6 +68,7 @@ impl List {
     ///
     /// Answers the appended item's value, so the caller can keep filling it
     /// in.
+    #[inline]
     pub fn push(&mut self, tv: TypVal) -> &mut TypVal {
         self.insert_item(ListItem::new(tv), None);
         &mut self
@@ -113,7 +115,7 @@ impl List {
 /// itself is read again from in there, so the walk is by index over the
 /// handle, each item read through a fresh borrow.
 pub fn list_copy(orig: &ListRef, deep: bool, walk: Option<&CopyWalk>) -> Option<ListRef> {
-    let copy = tv_list_alloc(ptrdiff_t::try_from(orig.read().len()).unwrap_or(-1));
+    let copy = tv_list_alloc(isize::try_from(orig.read().len()).unwrap_or(-1));
     if let Some(walk) = walk {
         // Do this before adding the items, because one of the items may
         // refer back to this list.
@@ -213,11 +215,7 @@ pub fn list_concat(
 }
 
 /// [`list_concat`] of two List values: `tv1 + tv2` into `tv`.
-pub(crate) fn list_concat_values(
-    tv1: &TypVal,
-    tv2: &TypVal,
-    tv: &mut TypVal,
-) -> Result<(), Failed> {
+pub fn list_concat_values(tv1: &TypVal, tv2: &TypVal, tv: &mut TypVal) -> Result<(), Failed> {
     list_concat(tv1.list_shared(), tv2.list_shared(), tv)
 }
 
@@ -275,7 +273,7 @@ pub fn list_remove(
         return;
     }
     let cnt = last - first + 1;
-    let mut tgt = tv_list_alloc_ret(result, ptrdiff_t::try_from(cnt).unwrap_or(-1));
+    let mut tgt = tv_list_alloc_ret(result, isize::try_from(cnt).unwrap_or(-1));
     // The target is a list of this call's own, so it is never `list`.
     list.edit().move_range_to(first, last, &mut tgt);
 }
@@ -352,7 +350,7 @@ pub fn list_last(l: Option<&mut List>) -> Option<&mut ListItem> {
 /// [`list_find`] as an index: `n` normalised against `l`'s length, or `None`
 /// when it names no item.
 #[inline]
-pub(crate) fn list_index(l: Option<&List>, n: ::core::ffi::c_int) -> Option<usize> {
+pub fn list_index(l: Option<&List>, n: ::core::ffi::c_int) -> Option<usize> {
     usize::try_from(list_uidx(l, n)).ok()
 }
 
@@ -391,7 +389,7 @@ pub fn list_find_str<'a>(
     numbuf: &'a mut NumBuf,
 ) -> Result<&'a CStr, Failed> {
     let Some(at) = list_index(l, n) else {
-        value_emsg!("E684: List index out of range: {}", int64_t::from(n));
+        value_emsg!("E684: List index out of range: {}", i64::from(n));
         return Err(Failed);
     };
     Ok(numbuf.string(&list_items(l)[at].li_tv))

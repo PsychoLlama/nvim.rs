@@ -28,6 +28,7 @@ use crate::normal::defs::MotionType;
 use crate::os::time::os_time;
 use crate::register::{op_reg_index, shada_registers};
 use crate::search::shada_pattern;
+use crate::shada::ShadaValue;
 use crate::siemsg;
 use crate::types::LineNr;
 use crate::types::Timestamp;
@@ -395,7 +396,10 @@ pub fn shada_encode_gvars() -> ApiString {
         }
         let entry = ShadaEntry::new(
             cur_timestamp,
-            ShadaEntryData::Variable(ShadaGlobalVar { name, value }),
+            ShadaEntryData::Variable(ShadaGlobalVar {
+                name,
+                value: ShadaValue(value),
+            }),
         );
         let written = pack_entry(&mut out, &entry, 0);
         assert!(

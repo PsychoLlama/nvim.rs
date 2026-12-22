@@ -241,7 +241,7 @@ impl Reading {
                 };
                 shada_set_register(reg.name, yank, reg.is_unnamed);
             }
-            ShadaEntryData::Variable(var) => var_set_global(var.name.as_c_str(), var.value),
+            ShadaEntryData::Variable(var) => var_set_global(var.name.as_c_str(), var.value.0),
             ShadaEntryData::GlobalMark(mark) => {
                 let (name, fm) = self.file_mark(mark, timestamp, extra);
                 shada_set_global_mark(name, fm, !self.force);

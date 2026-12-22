@@ -18,6 +18,34 @@ use core::ffi::CStr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU16, Ordering};
 
+/// A failure whose message is already out: the call that failed reported it
+/// through Vim's `emsg` channel, and the caller's only decision is whether to
+/// keep going.
+///
+/// `emsg` is the editor's reporting boundary, not a stage on the way to one.
+/// It sets `v:errmsg`, raises the exception `:try` catches, and honours
+/// `EMSG_SILENT` and `'debug'` *where the failure happened*, so carrying the
+/// message up to a caller and reporting it there would change when that
+/// state is set. `Err(Failed)` is therefore the honest answer after an
+/// `emsg`, where a `false`, `-1` or `None` would be indistinguishable from a
+/// real result (the ratchet's `emit_sentinel` counts those).
+///
+/// It is not a place to put a message that has *not* been shown. A family
+/// whose callers need to tell failures apart, or that has one reporting
+/// boundary of its own -- `quickfix::QfError`, `indent::ParseError`,
+/// `channel::CloseError` -- gets its own error enum with a `From<Failed>`
+/// where the two meet, rather than another unit type.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Failed;
+
+impl core::fmt::Display for Failed {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("the operation failed")
+    }
+}
+
+impl core::error::Error for Failed {}
+
 /// The levels a line is written at, lowest first.
 pub const LOGLVL_DBG: i32 = 1;
 pub const LOGLVL_INF: i32 = 2;

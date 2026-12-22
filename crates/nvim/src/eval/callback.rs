@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::api::private::converter::{object_into_vim, vim_to_object};
 use crate::eval::typval::{PartialRef, partial_name};
 use crate::guard::Depth;
 use crate::lua::executor::LuaRetMode;
@@ -195,14 +196,14 @@ pub fn callback_call(
         }
         Callback::Partial(held) => (partial_name(held), Some(&**held)),
         Callback::Lua(luaref) => {
-            let luaargs: Vec<Object> = args.iter().map(Object::from).collect();
+            let luaargs: Vec<Object> = args.iter().map(vim_to_object).collect();
             let depth = Depth::of(&CALLBACK_DEPTH);
             let called =
                 nlua_call_ref_reporting(*luaref, None, Array::from(luaargs), LuaRetMode::Object);
             drop(depth);
             return match called {
                 Ok(answer) => {
-                    *result = TypVal::from(answer);
+                    *result = object_into_vim(answer);
                     Ok(true)
                 }
                 Err(mut err) => {

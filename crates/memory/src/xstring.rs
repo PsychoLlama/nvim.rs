@@ -78,6 +78,7 @@ impl XString {
     /// [`from_cstr`](Self::from_cstr), and one holding a slice that already
     /// ends in a NUL must leave that byte out or the string gains an
     /// interior one.
+    #[inline]
     pub fn from_bytes(bytes: &[u8]) -> Self {
         debug_assert!(
             !bytes.contains(&0),
@@ -174,6 +175,7 @@ impl XString {
     /// of the heaviest caller's bench (`inbench`'s `rtpsearch`, which takes
     /// one pattern's view three times) for 8 more bytes on every `XString`
     /// and an unchecked statement in this module. It is not worth having.
+    #[inline]
     pub fn as_cstr(&self) -> &CStr {
         CStr::from_bytes_until_nul(&self.0).expect("an XString always ends with a NUL")
     }

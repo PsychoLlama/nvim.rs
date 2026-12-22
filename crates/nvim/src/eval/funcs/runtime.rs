@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::wrappers::{arg_lnum, arg_number, arg_number_chk, non_zero_arg};
+use crate::api::private::converter::object_into_vim;
 use crate::api::private::helpers::api_metadata;
 use crate::ascii::ascii_iswhite;
 use crate::autocmd::state::AUTOCMD_BUSY;
@@ -286,7 +287,7 @@ pub fn f_has(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// `api_info()` — the whole API metadata dict.
 pub fn f_api_info(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     // `api_metadata` answers a copy, so the conversion may take it.
-    *result = TypVal::from(api_metadata());
+    *result = object_into_vim(api_metadata());
 }
 
 /// `did_filetype()` — whether a FileType autocommand has fired for this

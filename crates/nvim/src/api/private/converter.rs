@@ -248,28 +248,14 @@ impl TypvalSink for ObjectSink {
     }
 }
 
-impl From<&TypVal> for Object {
-    /// A Vimscript value as an API object, copied: the answer owns its own
-    /// strings, arrays and dictionaries, and a funcref that is a Lua
-    /// function comes back as a second registry reference.
-    fn from(value: &TypVal) -> Self {
-        vim_to_object(value)
-    }
-}
-
-impl From<TypVal> for Object {
-    /// [`From<&TypVal>`](Object::from), releasing the value afterwards.
-    ///
-    /// There is nothing an owned Vimscript value can hand over rather than
-    /// copy: a `List` and a `Dict` are refcounted containers the API has no
-    /// image of, and a `String`'s bytes would have to be re-terminated.
-    fn from(value: TypVal) -> Self {
-        vim_to_object(&value)
-    }
-}
-
-/// Convert a Vimscript value to an API `Object`, recursively.
-fn vim_to_object(value: &TypVal) -> Object {
+/// A Vimscript value as an API object, copied: the answer owns its own
+/// strings, arrays and dictionaries, and a funcref that is a Lua function
+/// comes back as a second registry reference.
+///
+/// An owned value has nothing it could hand over rather than copy: a `List`
+/// and a `Dict` are refcounted containers the API has no image of, and a
+/// `String`'s bytes would have to be re-terminated.
+pub fn vim_to_object(value: &TypVal) -> Object {
     let mut sink = ObjectSink::new();
     // SAFETY: the caller's typval, walked by a sink that cannot fail on any
     // value a live one can hold.
@@ -283,21 +269,17 @@ fn vim_to_object(value: &TypVal) -> Object {
     sink.root
 }
 
-impl From<Object> for TypVal {
-    /// An API object as a Vimscript value, **taking** what the object owns:
-    /// every Lua reference below it moves into the funcref that names it,
-    /// rather than a second reference being made.
-    fn from(value: Object) -> Self {
-        object_to_vim(value, true)
-    }
+/// An API object as a Vimscript value, **taking** what the object owns:
+/// every Lua reference below it moves into the funcref that names it,
+/// rather than a second reference being made.
+pub fn object_into_vim(value: Object) -> TypVal {
+    object_to_vim(value, true)
 }
 
-impl From<&Object> for TypVal {
-    /// [`From<Object>`](TypVal::from) over a borrow: the object keeps its
-    /// Lua references and the answer gets its own.
-    fn from(value: &Object) -> Self {
-        object_to_vim(value.clone(), false)
-    }
+/// [`object_into_vim`] over a borrow: the object keeps its Lua references
+/// and the answer gets its own.
+pub fn object_ref_to_vim(value: &Object) -> TypVal {
+    object_to_vim(value.clone(), false)
 }
 
 /// The shared body of the two conversions above.
@@ -373,5 +355,5 @@ pub(crate) fn call_handler_for_vimscript(row: usize, args: Array) -> Result<TypV
     let call = handler
         .fn_0
         .expect("every API method row names its handler");
-    call(crate::api::private::helpers::VIML_INTERNAL_CALL, args).map(TypVal::from)
+    call(crate::api::private::helpers::VIML_INTERNAL_CALL, args).map(object_into_vim)
 }

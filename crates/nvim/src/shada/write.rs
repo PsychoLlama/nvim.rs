@@ -27,6 +27,7 @@ use crate::option::vars::{p_enc, p_hi};
 use crate::os::env::process_id;
 use crate::os::time::os_time;
 use crate::search::{search_was_last_used, state::NO_HLSEARCH};
+use crate::shada::ShadaValue;
 use crate::types::builders::DictBuf;
 use crate::types::{
     ApiString, Object, TypVal, VAR_DICT, VAR_FLAVOUR_SHADA, VAR_FUNC, VAR_LIST, VAR_PARTIAL,
@@ -310,7 +311,10 @@ impl Writing<'_> {
             }
             let entry = ShadaEntry::new(
                 timestamp,
-                ShadaEntryData::Variable(ShadaGlobalVar { name, value }),
+                ShadaEntryData::Variable(ShadaGlobalVar {
+                    name,
+                    value: ShadaValue(value),
+                }),
             );
             let ret = self.pack(&entry, self.limits.max_kbyte);
             if ret == WriteStatus::Error {

@@ -15,8 +15,8 @@
 
 #![cfg(not(miri))]
 
+use neovim::api::private::converter::vim_to_object;
 use neovim::eval::typval::tv_clear;
-use neovim::types::Object;
 
 use crate::support::alloc::AllocLog;
 use crate::support::tv::{Obj, Pt, Tv};
@@ -29,7 +29,7 @@ unsafe fn convert(value: Tv) -> Obj {
     // SAFETY: the value and the object are this call's own.
     unsafe {
         let mut tv = value.build();
-        let object = Object::from(&tv);
+        let object = vim_to_object(&tv);
         let read = crate::support::tv::read_object(&raw const object);
         drop(object);
         tv_clear(&mut tv);
@@ -231,7 +231,6 @@ mod lua {
         pop_dict, pop_integer, pop_object, pop_string, pop_typval, push_object, push_typval,
     };
     use neovim::lua::executor::with_main_stack;
-    use neovim::types::Object;
 
     use crate::support::tv::{Obj, Tv, read, read_object};
     use crate::support::{Editor, check_emsg, editor_lock};
@@ -325,7 +324,10 @@ mod lua {
             assert_eq!(stack.kind(At::TOP), Kind::Table);
             let mut back = pop_typval(&mut stack).expect("the push converts back");
             // Compared as api objects, whose dictionaries read back sorted.
-            let (sent, got) = (Object::from(&tv), Object::from(&back));
+            let (sent, got) = (
+                neovim::api::private::converter::vim_to_object(&tv),
+                neovim::api::private::converter::vim_to_object(&back),
+            );
             assert_eq!(read_object(&raw const got), read_object(&raw const sent));
             assert_eq!(stack.top(), top);
             tv_clear(&mut tv);

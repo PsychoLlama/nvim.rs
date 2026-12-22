@@ -4,10 +4,10 @@
 // Canonical type definitions, hoisted out of the per-module copies c2rust
 // emitted. One definition per logical type; every module re-exports here.
 use super::*;
-pub use crate::eval::typval::defs::*;
 use crate::eval::userfunc::FcId;
 use crate::memory::ThinCString;
 use crate::os::libc::{size_t, uint64_t};
+pub use ::typval::defs::*;
 
 /// [`Refcount`] for the objects the event loop counts in a `size_t`:
 /// processes, channels, terminals, write buffers and autocommand

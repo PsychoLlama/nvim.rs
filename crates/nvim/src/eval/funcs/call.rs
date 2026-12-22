@@ -557,3 +557,63 @@ pub fn f_perleval(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 pub fn f_rubyeval(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     script_host_eval(c"ruby", args, result);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eval::list::string_tv;
+    use crate::eval::typval::{tv_clear, tv_copy, tv_dict_alloc, tv_list_alloc};
+    use crate::global_cell::editor_state_lock;
+
+    /// `function("len", rest...)`, as the builtin answers it. `len` is a
+    /// builtin, so the name resolves without defining anything.
+    fn function(rest: Vec<TypVal>) -> TypVal {
+        let mut argv = vec![string_tv(b"len")];
+        argv.extend(rest);
+        let mut result = TypVal::Number(0);
+        f_function(&argv, &mut result, EvalFuncData::None);
+        for tv in &mut argv {
+            tv_clear(tv);
+        }
+        result
+    }
+
+    /// `function(P, [x])` builds a second partial: the bound arguments are
+    /// copied in front of the new ones, the dictionary stays bound, and the
+    /// first partial is untouched.
+    #[test]
+    fn rebinding_a_partial_appends_its_arguments() {
+        let _serial = editor_state_lock();
+        let d = tv_dict_alloc();
+        let first_args = tv_list_alloc(1);
+        first_args.edit().push_number(1);
+        let mut first = function(vec![
+            TypVal::list(Some(first_args)),
+            TypVal::dict(Some(d.clone())),
+        ]);
+
+        let more = tv_list_alloc(1);
+        more.edit().push_number(2);
+        let mut argv = [TypVal::Unknown, TypVal::list(Some(more))];
+        tv_copy(&first, &mut argv[0]);
+        let mut second = TypVal::Number(0);
+        f_function(&argv, &mut second, EvalFuncData::None);
+        for tv in &mut argv {
+            tv_clear(tv);
+        }
+
+        let (a, b) = (first.partial_shared(), second.partial_shared());
+        assert!(!a.zip(b).is_some_and(|(a, b)| a.ptr_eq(b)));
+        let (dict, args) = second.partial_binding();
+        assert!(dict.is_some_and(|bound| ::core::ptr::eq(&*bound, &*d.read())));
+        let numbers: Vec<_> = args.iter().map(TypVal::number_or_zero).collect();
+        assert_eq!(numbers, [1, 2]);
+        assert_eq!(first.partial_binding().1.len(), 1);
+        // The handle, and one per partial.
+        assert_eq!(d.refcount(), 3);
+
+        tv_clear(&mut first);
+        tv_clear(&mut second);
+        assert_eq!(d.refcount(), 1);
+    }
+}

@@ -16,12 +16,13 @@
 
 #![forbid(unsafe_code)]
 
+pub(crate) use self::source::ShadaValue;
 use crate::cmdhist::HIST_COUNT;
 use crate::mark::{JUMPLISTSIZE, NMARKS};
 use crate::narrow::as_index;
 use crate::registry::{IdMap, IdSet, id_map, id_set};
 use crate::types::Buffer;
-use crate::types::{Timestamp, TypVal};
+use crate::types::Timestamp;
 use core::ffi::c_char;
 use std::collections::VecDeque;
 
@@ -52,11 +53,11 @@ pub(crate) use ::shada::{
 };
 
 /// One ShaDa entry, a variable's value being the editor's.
-pub type ShadaEntry = ::shada::Entry<TypVal>;
+pub type ShadaEntry = ::shada::Entry<ShadaValue>;
 /// One entry's payload.
-pub type ShadaEntryData = ::shada::EntryData<TypVal>;
+pub type ShadaEntryData = ::shada::EntryData<ShadaValue>;
 /// One global variable.
-pub type ShadaGlobalVar = ::shada::GlobalVar<TypVal>;
+pub type ShadaGlobalVar = ::shada::GlobalVar<ShadaValue>;
 
 /// What a read asked for, in the `flags` [`shada_read_everything`] builds.
 pub(crate) mod read_flags {

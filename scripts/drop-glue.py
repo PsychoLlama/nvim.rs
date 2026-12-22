@@ -30,15 +30,11 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_BINARY = REPO / "target/release/nvim"
 
 # Each row is (label, the type's path as `nm -C` spells it, the symbol that
-# shows the type still has a destructor). `Object`'s `Drop::drop` is
-# `#[inline]` -- it is another crate's, and has to be for the tag test to
-# stay in the caller -- so it leaves no symbol; the walk it calls does.
+# shows the type still has a destructor). Both `Drop::drop`s are
+# `#[inline]` -- each is another crate's, and has to be for the tag test to
+# stay in the caller -- so they leave no symbol; the walk each calls does.
 WATCHED = [
-    (
-        "TypVal",
-        "neovim::types::typval::TypVal",
-        "<neovim::types::typval::TypVal as core::ops::drop::Drop>::drop",
-    ),
+    ("TypVal", "typval::defs::TypVal", "typval::value::tv_clear"),
     ("Object", "apivalue::object::Object", "apivalue::object::release"),
 ]
 

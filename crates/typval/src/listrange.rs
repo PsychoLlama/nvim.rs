@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::types::Failed;
+use crate::Failed;
 use crate::value_emsg;
 
 /// Resolve the first index of `l[n1:n2]`, clamping a negative one that fell
@@ -22,7 +22,7 @@ pub fn list_check_range_index_one(
 ) -> Option<usize> {
     let at = list_find_index(l, n1);
     if at.is_none() && !quiet {
-        let index = int64_t::from(*n1);
+        let index = i64::from(*n1);
         value_emsg!("E684: List index out of range: {index}");
     }
     at
@@ -33,7 +33,7 @@ pub fn list_check_range_index_one(
 ///
 /// `idx1` must be an index of `l`. `Err` carries the index E684 names;
 /// nothing has been said, and the caller says it unless it is quiet.
-pub(crate) fn list_check_range_index_two(
+pub fn list_check_range_index_two(
     l: Option<&List>,
     n1: &mut ::core::ffi::c_int,
     idx1: usize,
@@ -54,15 +54,19 @@ pub(crate) fn list_check_range_index_two(
 
 /// An index a list does not have: the index E684 names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ListIndexOutOfRange(pub(crate) ::core::ffi::c_int);
+pub struct ListIndexOutOfRange(pub(crate) ::core::ffi::c_int);
 
 impl ListIndexOutOfRange {
     /// Says E684.
-    pub(crate) fn report(self) {
-        let index = int64_t::from(self.0);
+    pub fn report(self) {
+        let index = i64::from(self.0);
         value_emsg!("E684: List index out of range: {index}");
     }
 }
+
+/// The operator of `:let l[i:j] op= x`, applied to a copy of each target
+/// value with the source value beside it.
+pub type RangeOp<'a> = &'a dyn Fn(&mut TypVal, &TypVal) -> Result<(), Failed>;
 
 /// `dest[idx1:idx2] = src`, or `dest[idx1:idx2] op= src` when `op` is given
 /// (the operator, applied to a copy of the target's value), naming the
@@ -72,13 +76,13 @@ impl ListIndexOutOfRange {
 /// and `src` may be the same list -- `:let l[0:1] += l[0:1]` -- so each
 /// step copies the source value out before the target is touched, and
 /// borrows either list for one statement at a time.
-pub(crate) fn assign_range(
+pub fn assign_range(
     dest: &ListRef,
     src: Option<&ListRef>,
     idx1_arg: ::core::ffi::c_int,
     idx2: ::core::ffi::c_int,
     empty_idx2: bool,
-    op: Option<&dyn Fn(&mut TypVal, &TypVal) -> Result<(), Failed>>,
+    op: Option<RangeOp<'_>>,
     varname: &[u8],
 ) -> Result<(), Failed> {
     let mut idx1 = idx1_arg;
@@ -173,7 +177,7 @@ pub(crate) fn assign_range(
 /// The nested list an item names may be **the list being flattened** -- a
 /// list can hold itself -- which is why the splice goes through
 /// [`list_extend`] over two handles rather than a second borrow.
-pub fn list_flatten(list: &ListRef, first: usize, maxitems: int64_t, maxdepth: int64_t) {
+pub fn list_flatten(list: &ListRef, first: usize, maxitems: i64, maxdepth: i64) {
     if maxdepth == 0 {
         return;
     }
@@ -198,7 +202,7 @@ pub fn list_flatten(list: &ListRef, first: usize, maxitems: int64_t, maxdepth: i
             list_extend(list, inner, Some(at));
 
             if maxdepth > 0 {
-                let inner_len = int64_t::from(list_len(inner.map(ListRef::read).as_deref()));
+                let inner_len = i64::from(list_len(inner.map(ListRef::read).as_deref()));
                 list_flatten(list, at, inner_len, maxdepth - 1);
             }
             drop(held);
@@ -217,7 +221,7 @@ pub fn list_flatten(list: &ListRef, first: usize, maxitems: int64_t, maxdepth: i
 /// A fresh list holding copies of `ol[n1..=n2]`, which the caller has
 /// already clamped to the list.
 pub(crate) fn list_slice(ol: Option<&List>, n1: VarNumber, n2: VarNumber) -> ListRef {
-    let l = tv_list_alloc(ptrdiff_t::try_from(n2 - n1 + 1).unwrap_or(0));
+    let l = tv_list_alloc(isize::try_from(n2 - n1 + 1).unwrap_or(0));
     let items = list_items(ol);
     for at in n1..=n2 {
         let at = usize::try_from(at).expect("clamped to the list");

@@ -17,6 +17,9 @@ name = "memline"
 nvim-memfile = { path = "../memfile" }
 # Line and column numbers.
 nvim-pos = { path = "../pos" }
+# A failure whose message is already out, which a memfile that would not
+# open answers.
+nvim-logmsg = { path = "../logmsg" }
 
 # See crates/nvim/Cargo.toml for each of these.
 [lints.rust]

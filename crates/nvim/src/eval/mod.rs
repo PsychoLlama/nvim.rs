@@ -4,7 +4,7 @@
 //! The deny below reaches the whole subtree — a lint attribute at a `mod.rs`
 //! propagates into every `mod foo;` under it — which is why it could only
 //! land once every module in `eval/` had been converted.
-#![deny(unsafe_op_in_unsafe_fn)]
+#![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 pub mod buffer;
@@ -22,7 +22,7 @@ pub mod typval;
 pub(crate) mod typval_encode;
 pub mod userfunc;
 mod value_host;
-pub(crate) use self::value_host::HeldFunc;
+pub(crate) use self::value_host::{HeldFunc, install as install_value_host};
 pub mod vars;
 pub mod window;
 

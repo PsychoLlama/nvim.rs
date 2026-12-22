@@ -12,11 +12,11 @@ code, where the programmer promises what the compiler cannot verify. In this
 tree that code is confined to **66 files**, holding **1,360 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,163 of the editor's 1,229 source files (`crates/nvim/src`, the libuv
-declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the allocation family's `crates/memory/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, gettext's `crates/i18n/src`, and the
+other 1,167 of the editor's 1,233 source files (`crates/nvim/src`, the libuv
+declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the allocation family's `crates/memory/src`, the value model's `crates/typval/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, gettext's `crates/i18n/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
-unsafe code, and all but 12 say so with `#![forbid(unsafe_code)]`, which the
-compiler enforces; the 12 are module roots that cannot carry the attribute
+unsafe code, and all but 11 say so with `#![forbid(unsafe_code)]`, which the
+compiler enforces; the 11 are module roots that cannot carry the attribute
 because a file beneath them is on the perimeter. The unsafe code falls into
 four classes:
 
@@ -82,26 +82,26 @@ in the sections below are the same measurement, by hand.
 
 ## The rows
 
-| row                             | class    | files | statements | `unsafe fn`s | what it holds                               |
-| ------------------------------- | -------- | ----: | ---------: | -----------: | ------------------------------------------- |
-| `crates/luajit/src/ffi.rs`      | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations     |
-| `lua/executor/{luv,state}.rs`   | foreign  |     2 |         33 |            8 | luv's hooks, state making                   |
-| `crates/luajit/src/stack/`      | foreign  |     5 |        111 |            7 | the typed Lua stack                         |
-| `crates/treesitter/src/`        | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
-| `crates/uv/src/ffi.rs`          | foreign  |     1 |         97 |            0 | libuv's declarations                        |
-| `crates/eventloop/src/`         | foreign  |     3 |         61 |           13 | libuv: the loop, timers, signal watchers    |
-| `crates/streams/src/`           | foreign  |     7 |        275 |           53 | libuv: streams, sockets, children, the PTY  |
-| `event/`                        | foreign  |     2 |         40 |            1 | libuv: a channel's transport                |
-| `crates/tui/src/`               | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
-| `os/`                           | OS       |    13 |        160 |           10 | system calls                                |
-| `crates/i18n/src/catalogue.rs`  | OS       |     1 |         19 |            2 | gettext                                     |
-| `memory/`                       | memory   |     1 |          4 |            2 | the allocation family's editor host         |
-| `crates/memory/src/`            | memory   |     4 |         77 |           23 | the allocator, `xmalloc`, owned C strings   |
-| `crates/globalcell/src/lib.rs`  | memory   |     1 |         13 |            1 | the cell under every global                 |
-| `crates/slot/src/`              | memory   |     2 |         42 |           10 | type-stable slots and their checked handles |
-| `winlayer.rs`, `winlayer/`      | memory   |     6 |         65 |            9 | window, buffer and terminal handles         |
-| `eval/typval/{handle,store}.rs` | memory   |     2 |         36 |            5 | Vimscript value handles                     |
-| `harness.rs`                    | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve        |
+| row                                   | class    | files | statements | `unsafe fn`s | what it holds                               |
+| ------------------------------------- | -------- | ----: | ---------: | -----------: | ------------------------------------------- |
+| `crates/luajit/src/ffi.rs`            | foreign  |     1 |         67 |            0 | LuaJIT's, luv's and lpeg's declarations     |
+| `lua/executor/{luv,state}.rs`         | foreign  |     2 |         33 |            8 | luv's hooks, state making                   |
+| `crates/luajit/src/stack/`            | foreign  |     5 |        111 |            7 | the typed Lua stack                         |
+| `crates/treesitter/src/`              | foreign  |    10 |        205 |           10 | the tree-sitter library                     |
+| `crates/uv/src/ffi.rs`                | foreign  |     1 |         97 |            0 | libuv's declarations                        |
+| `crates/eventloop/src/`               | foreign  |     3 |         61 |           13 | libuv: the loop, timers, signal watchers    |
+| `crates/streams/src/`                 | foreign  |     7 |        275 |           53 | libuv: streams, sockets, children, the PTY  |
+| `event/`                              | foreign  |     2 |         40 |            1 | libuv: a channel's transport                |
+| `crates/tui/src/`                     | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
+| `os/`                                 | OS       |    13 |        160 |           10 | system calls                                |
+| `crates/i18n/src/catalogue.rs`        | OS       |     1 |         19 |            2 | gettext                                     |
+| `memory/`                             | memory   |     1 |          4 |            2 | the allocation family's editor host         |
+| `crates/memory/src/`                  | memory   |     4 |         77 |           23 | the allocator, `xmalloc`, owned C strings   |
+| `crates/globalcell/src/lib.rs`        | memory   |     1 |         13 |            1 | the cell under every global                 |
+| `crates/slot/src/`                    | memory   |     2 |         42 |           10 | type-stable slots and their checked handles |
+| `winlayer.rs`, `winlayer/`            | memory   |     6 |         65 |            9 | window, buffer and terminal handles         |
+| `crates/typval/src/{handle,store}.rs` | memory   |     2 |         36 |            5 | Vimscript value handles                     |
+| `harness.rs`                          | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve        |
 
 Paths are relative to `crates/nvim/src/`. "files" counts the files that
 carry `#![allow(unsafe_code)]`; `winlayer/`'s two field-getter files hold no
@@ -411,7 +411,7 @@ The global allocator (`allocator.rs`) is the same crate's:
   ids end to end). Not planned; the settled verdict is that re-entry handles
   stay handles.
 
-### `eval/typval/{handle,store}.rs` — Vimscript value handles
+### `crates/typval/src/{handle,store}.rs` — Vimscript value handles
 
 - **What:** `ObjRef`, the one handle type behind `ListRef`, `DictRef`,
   `BlobRef` and `PartialRef` (`handle.rs`, 28, four of them test cases):
@@ -492,7 +492,7 @@ each is its section in [safe-surface.md](safe-surface.md).
 | S3      | `SharedCell<T>`                   | type                               | `global_cell.rs`                                                                                  |
 | S4      | `ConstTable<T>`                   | type                               | `global_cell.rs`                                                                                  |
 | S5      | `Copy` handles lending `&`/`&mut` | type (checked guards)              | `crates/slot/src/`, `winlayer/`                                                                   |
-| S6      | value-handle edits                | always-on check, type for partials | `eval/typval/handle.rs`                                                                           |
+| S6      | value-handle edits                | always-on check, type for partials | `crates/typval/src/handle.rs`                                                                     |
 | S7      | Lua stack consuming operations    | always-on check                    | `crates/luajit/src/stack/`                                                                        |
 | S8      | event handles' `DerefMut`         | type                               | `crates/streams/src/stream.rs` field writers, `Incoming`                                          |
 | S9      | a safe fn adopting a raw pointer  | `unsafe fn` contract               | `treesitter::push_tree`                                                                           |

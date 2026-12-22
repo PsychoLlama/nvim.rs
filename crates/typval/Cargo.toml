@@ -1,0 +1,55 @@
+[package]
+name = "nvim-typval"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vimscript's value model: numbers, strings, lists, dictionaries, blobs and partials, their handles, locks, copies and comparisons"
+# Vim's typval.c (Neovim's eval/typval.c), under the Vim license. See
+# LICENSE.txt.
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "typval"
+
+[dependencies]
+# The owned C strings a String value holds.
+nvim-memory = { path = "../memory" }
+# The checked cell the model's few process-wide counters sit in.
+nvim-globalcell = { path = "../globalcell" }
+# A dictionary's key table.
+nvim-hashtab = { path = "../hashtab" }
+# Translated messages, and the argument shapes they format.
+nvim-i18n = { path = "../i18n" }
+nvim-logmsg = { path = "../logmsg" }
+# Case-folded comparison (`==?`).
+nvim-unicode = { path = "../unicode" }
+# Reading a String as a Number.
+nvim-vimlexpr = { path = "../vimlexpr" }
+# The API string a value converts into.
+nvim-apivalue = { path = "../apivalue" }
+thiserror = { version = "2", default-features = false, features = ["std"] }
+
+# See crates/nvim/Cargo.toml for each of these. Unsafe code is denied and
+# each file allows it back: the handles are what the unsafe is for.
+# `scripts/ratchet.py` holds that placement (`UNSAFE_PLACED_SRCS`).
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"
+significant_drop_tightening = "deny"
+
+# See crates/nvim/Cargo.toml: the layout-shuffling lane's cfg.
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ['cfg(randomized_layout)']

@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::api::private::converter::vim_to_object;
 use crate::api_error;
 use crate::message_fmt::msg_cstr;
 use crate::winlayer::{Buf, Win};
@@ -60,7 +61,7 @@ fn globvar_object(name: &ApiString) -> Option<Object> {
     globvar_dict()
         .read()
         .find(name.as_bytes())
-        .map(|item| Object::from(&item.di_tv))
+        .map(|item| vim_to_object(&item.di_tv))
 }
 
 /// "Key not found: `name`".

@@ -57,6 +57,13 @@ pub enum LineError {
     Broken,
 }
 
+/// The memfile that would not open has said why.
+impl From<logmsg::Failed> for LineError {
+    fn from(_: logmsg::Failed) -> Self {
+        Self::Broken
+    }
+}
+
 /// Damage the tree found in itself: the internal errors of upstream's
 /// memline, as values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

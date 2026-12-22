@@ -60,6 +60,7 @@ dependencies = [
  "nvim-termkey",
  "nvim-treesitter",
  "nvim-tui",
+ "nvim-typval",
  "nvim-undotree",
  "nvim-unicode",
  "nvim-uv",
@@ -281,6 +282,7 @@ dependencies = [
 name = "nvim-memline"
 version = "0.0.0"
 dependencies = [
+ "nvim-logmsg",
  "nvim-memfile",
  "nvim-pos",
 ]
@@ -426,6 +428,21 @@ dependencies = [
  "nvim-termkey",
  "nvim-unicode",
  "nvim-uv",
+]
+
+[[package]]
+name = "nvim-typval"
+version = "0.0.0"
+dependencies = [
+ "nvim-apivalue",
+ "nvim-globalcell",
+ "nvim-hashtab",
+ "nvim-i18n",
+ "nvim-logmsg",
+ "nvim-memory",
+ "nvim-unicode",
+ "nvim-vimlexpr",
+ "thiserror",
 ]
 
 [[package]]

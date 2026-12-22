@@ -99,6 +99,7 @@ impl ThinCString {
 
     /// `bytes` as a string, keeping its allocation: the terminator is
     /// appended (which may grow the vector) and the block changes hands.
+    #[inline]
     pub fn from_vec(mut bytes: Vec<u8>) -> Self {
         bytes.push(0);
         // A vector's block is an `xmalloc` block, because the global

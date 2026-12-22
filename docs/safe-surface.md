@@ -752,7 +752,7 @@ from `ts_tree_copy` or a parse.
 
 ### ~~S10 — value bit copies~~ (closed: type holds it)
 
-Found by the closing audit. Safe exports of `eval/typval/` let a caller
+Found by the closing audit. Safe exports of `crates/typval/src/` let a caller
 hold a bit copy of a value it does not own, or a handle with no reference:
 
 - `TypVal::named_for_call(&self) -> TypVal`: the `a:` and `a:000` items
@@ -812,7 +812,7 @@ header included:
   (`lv_root`) and the deep copy's memo (`lv_copylist`) sat in the same lent
   region — a swapped root unregisters the wrong container and leaves the
   registry naming a freed one.
-- **Closed:** a handle points at a `Counted<T, H>` (`eval/typval/handle.rs`,
+- **Closed:** a handle points at a `Counted<T, H>` (`crates/typval/src/handle.rs`,
   `Rc`'s shape): the count, the `Lent` word and a per-kind head (`Node`:
   the registry slot and the memo, for lists and dictionaries) beside the
   value. `read()`/`edit()` lend the value only and every header field is
@@ -849,7 +849,7 @@ over a `pub` `dv_hashtab`, and which slots owned their item was
 - **Closed:** `b:changedtick` is an ordinary item `b:` owns (the counter is
   the buffer's `b_changedtick`, written into the item by
   `buf_set_changedtick`), so no table names an item it does not own. The
-  store is `eval/typval/store.rs`: `DictTab` wraps the hash table, its
+  store is `crates/typval/src/store.rs`: `DictTab` wraps the hash table, its
   entry type is private, and every kept slot owns a box — items go in as
   boxes (`insert`), come out as boxes (`remove`) or with the table (`Drop`).
   No slot is reachable outside the file, so a table moved, swapped or

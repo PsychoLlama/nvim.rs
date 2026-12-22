@@ -11,15 +11,15 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::*;
-use crate::global_cell::GlobalCell;
-use crate::guard::Depth;
-use crate::mbyte::strnicmp_in;
-use crate::message_fmt::{msg_bytes, msg_cstr};
-use crate::types::Failed;
+use crate::Failed;
+use crate::depth::Depth;
 use crate::value_emsg;
 use ::core::ffi::CStr;
 use ::core::ffi::c_int;
+use globalcell::GlobalCell;
 use i18n::tr_plural;
+use logmsg::arg::{msg_bytes, msg_cstr};
+use unicode::strnicmp_in;
 
 /// Release whatever `tv` holds, leaving the **empty value of its own kind**.
 ///
@@ -97,7 +97,8 @@ impl TypVal {
     /// [`Clone`], save that an unset value copies to an unset one without
     /// the internal error: for a caller that hands a call a copy of what
     /// the caller has, which may be a slot a parse left unset.
-    pub(crate) fn copy_for_call(&self) -> TypVal {
+    #[inline]
+    pub fn copy_for_call(&self) -> TypVal {
         if self.v_type() == VAR_UNKNOWN {
             TypVal::Unknown
         } else {
@@ -112,6 +113,7 @@ impl Drop for TypVal {
     /// The refcount is the ownership now: dropping a `TypVal::List` gives up
     /// one reference to the list, and the last one frees it. What it is not
     /// is a *deep* free by recursion -- see [`tv_clear`].
+    #[inline]
     fn drop(&mut self) {
         // The fast path is *here* rather than only inside `tv_clear`: an
         // implicit drop is the commonest operation the interpreter has, and
@@ -134,6 +136,7 @@ impl Drop for TypVal {
 /// The raw-pointer spelling of [`Clone`]: the destination is **overwritten**,
 /// not assigned, because half the callers hand this a fresh `xmalloc`'d list
 /// item and the other half have just cleared the slot.
+#[inline]
 pub fn tv_copy(from: &TypVal, to: &mut TypVal) {
     // The old value is the caller's: overwritten, not released.
     to.overwrite(from.clone());
@@ -167,7 +170,7 @@ pub fn tv_item_lock(
 /// lends: this locks the slot, and the answer descends into the value --
 /// once the caller has ended that edit, because the descent can reach the
 /// same container again (a list that holds itself).
-pub(crate) fn tv_item_lock_slot(
+pub fn tv_item_lock_slot(
     slot_lock: &mut VarLock,
     tv: &TypVal,
     deep: ::core::ffi::c_int,
@@ -190,8 +193,8 @@ pub(crate) fn tv_item_lock_slot(
 /// The rest of a [`tv_item_lock`]: the container a slot held, still to be
 /// locked (and its items below it), at one level of the recursion counter.
 #[derive(Debug)]
-pub(crate) struct Descent {
-    _depth: crate::guard::Bump,
+pub struct Descent {
+    _depth: depth::Bump,
     held: Held,
     deep: ::core::ffi::c_int,
     lock: bool,
@@ -200,7 +203,7 @@ pub(crate) struct Descent {
 
 impl Descent {
     /// Lock the container, and its items below `deep`.
-    pub(crate) fn run(self) {
+    pub fn run(self) {
         self.held.lock(self.deep, self.lock, self.check_refcount);
     }
 }
@@ -208,7 +211,7 @@ impl Descent {
 /// The recursion counter of [`tv_item_lock`], one level deeper; `Ok(None)`
 /// when the descent stops here, `Err` once `E743` has been reported past the
 /// limit.
-fn item_lock_depth(deep: ::core::ffi::c_int) -> Result<Option<crate::guard::Bump>, Failed> {
+fn item_lock_depth(deep: ::core::ffi::c_int) -> Result<Option<depth::Bump>, Failed> {
     // TODO(ZyX-I): Make this not recursive
     static RECURSE: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
 
@@ -225,7 +228,7 @@ fn item_lock_depth(deep: ::core::ffi::c_int) -> Result<Option<crate::guard::Bump
 /// [`tv_item_lock`] over the item `at` of `list`, with the list edited for
 /// the slot's own lock only: the descent runs once that edit has ended,
 /// since it can reach the same list again.
-pub(crate) fn tv_list_item_lock(
+pub fn tv_list_item_lock(
     list: &ListRef,
     at: usize,
     deep: ::core::ffi::c_int,
@@ -384,6 +387,7 @@ pub fn tv_check_lock(slot_lock: VarLock, tv: &TypVal, name: LockName<'_>) -> boo
 }
 
 /// Whether `lock` forbids a change, raising the matching error if so.
+#[inline]
 pub fn value_check_lock(lock: VarLock, name: LockName<'_>) -> bool {
     // Upstream asserts the message was set; with `VarLock` an enum the
     // match is exhaustive over three named states and the assertion is
@@ -407,19 +411,19 @@ pub fn value_check_lock(lock: VarLock, name: LockName<'_>) -> bool {
     };
     host().emsg_text(tr_plural!(
         error_message,
-        crate::narrow::len_as_int(name.len()),
+        narrow::len_as_int(name.len()),
         msg_bytes(name)
     ));
     true
 }
 
 /// [`value_check_lock`] naming the value with `name`, measured.
-pub(crate) fn value_check_lock_named(lock: VarLock, name: &[u8]) -> bool {
+pub fn value_check_lock_named(lock: VarLock, name: &[u8]) -> bool {
     value_check_lock(lock, LockName::Bytes(name))
 }
 
 /// [`tv_check_lock`] naming the value with `name`, measured.
-pub(crate) fn tv_check_lock_named(slot_lock: VarLock, tv: &TypVal, name: &[u8]) -> bool {
+pub fn tv_check_lock_named(slot_lock: VarLock, tv: &TypVal, name: &[u8]) -> bool {
     tv_check_lock(slot_lock, tv, LockName::Bytes(name))
 }
 
@@ -525,7 +529,7 @@ const E_VARIABLE_NESTED_TOO_DEEP_FOR_MAKING_COPY: &CStr =
 /// terminate: a container already copied under it answers with the copy it
 /// made rather than making another. `to` is overwritten without
 /// being released.
-pub(crate) fn var_item_copy(
+pub fn var_item_copy(
     from: &TypVal,
     to: &mut TypVal,
     deep: bool,
@@ -597,10 +601,13 @@ mod tests {
     //! recurses.
 
     use super::*;
-    use crate::eval::list::string_tv;
-    use crate::global_cell::editor_state_lock;
-    use crate::memory::ThinCString;
-    use crate::types::Partial;
+    use crate::Partial;
+    use crate::test_lock;
+    use ::memory::ThinCString;
+
+    fn string_tv(text: &[u8]) -> TypVal {
+        TypVal::string(Some(ThinCString::from_bytes(text)))
+    }
 
     fn list(items: Vec<TypVal>) -> ListRef {
         let l = tv_list_alloc(-1);
@@ -613,7 +620,7 @@ mod tests {
     /// Each kind is left as the empty value of its own kind.
     #[test]
     fn a_cleared_value_keeps_its_kind() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let blob = tv_blob_alloc();
         blob.edit().extend(&[1]);
         let mut values = [
@@ -639,7 +646,7 @@ mod tests {
     /// else; one without is freed with what it alone holds.
     #[test]
     fn a_shared_container_loses_one_reference_and_keeps_its_items() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let inner = list(vec![string_tv(b"kept")]);
         let d = tv_dict_alloc();
         d.edit()
@@ -672,7 +679,7 @@ mod tests {
     #[test]
     fn a_deep_nest_is_freed_without_recursing() {
         const DEPTH: usize = if cfg!(miri) { 200 } else { 10_000 };
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let bottom = list(vec![TypVal::Number(0)]);
         let mut tv = TypVal::list(Some(bottom.clone()));
         for depth in 0..DEPTH {
@@ -693,7 +700,7 @@ mod tests {
     /// the variable's reference and leaves the rest for the collector.
     #[test]
     fn a_self_referencing_list_is_left_for_the_collector() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let l = list(vec![TypVal::Number(1)]);
         let again = l.clone();
         l.edit().push(TypVal::list(Some(again)));
@@ -711,7 +718,7 @@ mod tests {
     /// reference -- and a dictionary that holds the partial is a cycle.
     #[test]
     fn a_partial_releases_its_arguments_and_dictionary() {
-        let _serial = editor_state_lock();
+        let _serial = test_lock();
         let arg = list(vec![]);
         let d = tv_dict_alloc();
         d.edit().add_number(b"n", 1).expect("fresh key");

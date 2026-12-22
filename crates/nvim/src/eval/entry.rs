@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::api::private::converter::vim_to_object;
 use crate::cstr;
 use crate::eval::Parsed;
 use crate::eval::callback_call;
@@ -51,6 +52,7 @@ use crate::types::{
 
 /// Bring up the evaluator: the `v:` variables and the function table.
 pub fn eval_init() {
+    crate::eval::install_value_host();
     evalvars_init();
     func_init();
 }
@@ -495,7 +497,7 @@ pub fn eval_foldtext(window: Win) -> Object {
         return Object::string(ApiString::NULL);
     }
     let obj = if tv.v_type() == VAR_LIST {
-        Object::from(&tv)
+        vim_to_object(&tv)
     } else {
         Object::string(ApiString::from_bytes(numbuf.string(&tv).to_bytes()))
     };

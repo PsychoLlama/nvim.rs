@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::types::Failed;
+use crate::Failed;
 use crate::value_emsg;
 use i18n::tr_plural;
 

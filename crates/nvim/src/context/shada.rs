@@ -15,6 +15,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::api::keysets::KeyDict_exec_opts;
+use crate::api::private::converter::object_into_vim;
 use crate::api::private::helpers::{VIML_INTERNAL_CALL, string_to_array};
 use crate::api::vimscript::exec_impl;
 use crate::eval::encode::encode_vim_list_to_buf;
@@ -28,9 +29,9 @@ use crate::shada::{
     shada_encode_buflist, shada_encode_gvars, shada_encode_jumps, shada_encode_regs,
     shada_read_string,
 };
+use crate::types::DictBuilder;
 use crate::types::{ApiDict, ApiString, Array, Error, KeyValuePair, Object, VAR_LIST};
 use crate::types::{ColNr, Pos, VarNumber};
-use crate::types::{DictBuilder, TypVal};
 use crate::undo::node::VisualInfo;
 use crate::winlayer::BufId;
 use core::ffi::{CStr, c_int};
@@ -182,7 +183,7 @@ fn ctx_restore_funcs(ctx: &Context) {
 
 /// Convert a `readfile()`-style array back to the msgpack blob it encodes.
 fn array_to_string(array: Array) -> Result<ApiString, Error> {
-    let list_tv = TypVal::from(Object::array(array));
+    let list_tv = object_into_vim(Object::array(array));
     debug_assert!(
         list_tv.v_type() as ::core::ffi::c_uint == VAR_LIST as ::core::ffi::c_uint,
         "list_tv.v_type() == VAR_LIST"

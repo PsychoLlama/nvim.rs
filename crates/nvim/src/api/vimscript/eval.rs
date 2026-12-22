@@ -14,6 +14,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::*;
+use crate::api::private::converter::{object_into_vim, object_ref_to_vim, vim_to_object};
 use crate::api::private::helpers::api_try;
 use crate::api::private::validate::err_expected;
 use crate::api_error;
@@ -71,7 +72,7 @@ pub fn nvim_eval(expr: ApiString) -> Result<Object, Error> {
                 "Failed to evaluate expression: '{text}'"
             ))
         }
-        Ok(Ok(())) => Ok(Object::from(&rettv)),
+        Ok(Ok(())) => Ok(vim_to_object(&rettv)),
     };
     tv_clear(&mut rettv);
     answer
@@ -92,7 +93,7 @@ fn call_function_with(
     }
     let mut vim_args = [TV_INITIAL_VALUE; MAX_FUNC_ARGS as usize];
     for (i, slot) in vim_args[..args.len()].iter_mut().enumerate() {
-        *slot = TypVal::from(&args[i]);
+        *slot = object_ref_to_vim(&args[i]);
     }
 
     let _nesting = enter_recursive(&RECURSIVE);
@@ -113,7 +114,7 @@ fn call_function_with(
         drop(sctx);
         called
     });
-    let rv = called.map(|_| Object::from(&rettv));
+    let rv = called.map(|_| vim_to_object(&rettv));
     tv_clear(&mut rettv);
     rv
 }
@@ -147,7 +148,7 @@ pub fn nvim_call_dict_function(
         mustfree = true;
     } else if matches!(dict, Object::Dict(_)) {
         dict_given = true;
-        rettv = TypVal::from(dict);
+        rettv = object_into_vim(dict);
     } else {
         let want = c"String or Dict";
         return Err(err_expected(c"dict argument", want, None));
