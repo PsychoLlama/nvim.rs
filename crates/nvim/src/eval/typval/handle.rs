@@ -432,9 +432,7 @@ pub unsafe fn list_free_list(l: *mut ListBox) {
     // carries `RootId::NONE`; the removal is a no-op for it.
     unroot_list(&RootKey(()), list.head.root.get());
     // NLUA_CLEAR_REF
-    if list.value.lua_table_ref != LUA_NOREF {
-        release_luaref(list.value.lua_table_ref);
-    }
+    lua_release(list.value.lua_table_ref);
     drop(list);
 }
 
@@ -503,9 +501,7 @@ pub unsafe fn tv_dict_free_dict(d: *mut DictBox) {
     // Out of the collector's registry.
     unroot_dict(&RootKey(()), dict.head.root.get());
     // NLUA_CLEAR_REF
-    if dict.value.lua_table_ref != LUA_NOREF {
-        release_luaref(dict.value.lua_table_ref);
-    }
+    lua_release(dict.value.lua_table_ref);
     drop(dict);
 }
 

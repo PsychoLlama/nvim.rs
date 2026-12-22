@@ -22,7 +22,6 @@
 #![forbid(unsafe_code)]
 
 use crate::eval::collect::var_item_copy;
-use crate::eval::userfunc::func_ref_name;
 use crate::eval::vars::{valid_varname_named, var_check_fixed_named, var_check_ro_named};
 
 use crate::memory::ThinCString;
@@ -33,8 +32,8 @@ use super::*;
 use crate::eval::vars::var_wrong_func_name_named;
 use crate::mbyte::CONV_NONE;
 use crate::message_fmt::msg_bytes;
-use crate::semsg;
 use crate::types::Failed;
+use crate::value_emsg;
 
 /// [`Dict::add_item`] through the handle: the check for a Funcref that
 /// would shadow a function looks variables up -- in this very dictionary
@@ -225,7 +224,7 @@ impl Dict {
             }
             if action == b'e' {
                 let key = msg_bytes(di.key());
-                semsg!("E737: Key already exists: {key}");
+                value_emsg!("E737: Key already exists: {key}");
                 break;
             }
         }
@@ -298,7 +297,7 @@ pub fn dict_extend(d1: &DictRef, d2: &DictRef, action: u8) {
         };
         if action == b'e' {
             let key = msg_bytes(item2.key());
-            semsg!("E737: Key already exists: {key}");
+            value_emsg!("E737: Key already exists: {key}");
             break;
         }
         if action != b'f' || d1.ptr_eq(d2) {
@@ -407,7 +406,7 @@ pub fn dict_copy(
     let conv = conv.filter(|conv| conv.vc_type != CONV_NONE);
     let mut cursor = DictCursor::new(&orig.read());
     while let Some(slot) = { cursor.next(&orig.read()) } {
-        if GOT_INT.get() {
+        if interrupted() {
             break;
         }
         // Held across the deep copy below, which edits none of the
@@ -441,7 +440,7 @@ pub fn dict_copy(
         }
     }
 
-    if GOT_INT.get() {
+    if interrupted() {
         // The partial copy goes with the handle, which is its only
         // reference.
         return None;
@@ -472,7 +471,7 @@ pub fn tv_dict_remove(args: &[TypVal], result: &mut TypVal, arg_errmsg: &'static
     let mut numbuf = NumBuf::new();
     if args.len() > 2 {
         let arg0 = "remove()";
-        semsg!("E118: Too many arguments for function: {arg0}");
+        value_emsg!("E118: Too many arguments for function: {arg0}");
         return;
     }
 
@@ -491,7 +490,7 @@ pub fn tv_dict_remove(args: &[TypVal], result: &mut TypVal, arg_errmsg: &'static
     };
     let Some(slot) = dict.read().slot_of(key.to_bytes()) else {
         let key = msg_cstr(key);
-        semsg!("E716: Key not present in Dictionary: \"{key}\"");
+        value_emsg!("E716: Key not present in Dictionary: \"{key}\"");
         return;
     };
     let flags = dict
@@ -577,7 +576,7 @@ impl Dict {
 #[cold]
 fn duplicate_key(key: &[u8]) {
     let key = msg_bytes(key);
-    crate::siemsg!("E685: Internal error: hash_add(): duplicate key \"{key}\"");
+    value_emsg!("E685: Internal error: hash_add(): duplicate key \"{key}\"");
 }
 
 #[cfg(test)]

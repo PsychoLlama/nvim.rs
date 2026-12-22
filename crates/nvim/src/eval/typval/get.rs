@@ -11,9 +11,9 @@
 use super::*;
 use crate::charset::{Str2NrBases, str2nr_in};
 use crate::narrow::number_as_lnum;
-use crate::semsg;
 use crate::strings::format_float_g;
 use crate::types::Failed;
+use crate::value_emsg;
 use crate::winlayer::Buf;
 use crate::winlayer::Win;
 use ::core::ffi::CStr;
@@ -50,11 +50,11 @@ pub fn tv_get_number_chk(tv: &TypVal) -> Result<VarNumber, Unconvertible> {
         VAR_BOOL => return Ok(VarNumber::from(val.as_bool() == Some(BOOL_VAR_TRUE))),
         VAR_SPECIAL => return Ok(0),
         VAR_FUNC | VAR_PARTIAL | VAR_LIST | VAR_DICT | VAR_BLOB | VAR_FLOAT => {
-            emsg(gettext(NUM_ERRORS[val.v_type() as usize]));
+            host().emsg(gettext(NUM_ERRORS[val.v_type() as usize]));
         }
         VAR_UNKNOWN => {
             let arg0 = "tv_get_number(UNKNOWN)";
-            semsg!("E685: Internal error: {arg0}");
+            value_emsg!("E685: Internal error: {arg0}");
         }
         _ => {}
     }
@@ -116,12 +116,12 @@ pub fn tv_get_float(tv: &TypVal) -> Float {
         VAR_BLOB => c"E975: Using a Blob as a Float",
         VAR_UNKNOWN => {
             let arg0 = "tv_get_float(UNKNOWN)";
-            semsg!("E685: Internal error: {arg0}");
+            value_emsg!("E685: Internal error: {arg0}");
             return 0.0;
         }
         _ => return 0.0,
     };
-    emsg(gettext(message));
+    host().emsg(gettext(message));
     0.0
 }
 
@@ -168,7 +168,7 @@ impl NumBuf {
                 Ok(self.copied(SPECIAL_VAR_NAMES[which as usize]))
             }
             VAR_PARTIAL | VAR_FUNC | VAR_LIST | VAR_DICT | VAR_BLOB | VAR_UNKNOWN => {
-                emsg(gettext(STR_ERRORS[tv.v_type() as usize]));
+                host().emsg(gettext(STR_ERRORS[tv.v_type() as usize]));
                 Err(Failed)
             }
             _ => unreachable!("the eight arms above are every kind there is"),

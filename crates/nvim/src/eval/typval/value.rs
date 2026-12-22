@@ -11,11 +11,10 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use super::*;
-use crate::eval::userfunc::func_ref_name;
 use crate::guard::Depth;
 use crate::mbyte::strnicmp_in;
-use crate::message_fmt::{emsg_text, msg_bytes};
-use crate::semsg;
+use crate::message_fmt::msg_bytes;
+use crate::value_emsg;
 use ::core::ffi::CStr;
 use i18n::tr_plural;
 
@@ -77,7 +76,7 @@ impl Clone for TypVal {
             TypVal::Dict(ref dict) => TypVal::dict((**dict).clone()),
             TypVal::Unknown => {
                 let arg0 = "tv_copy(UNKNOWN)";
-                semsg!("E685: Internal error: {arg0}");
+                value_emsg!("E685: Internal error: {arg0}");
                 TypVal::Unknown
             }
             // A scalar, and a Funcref over NULL: nothing to duplicate and
@@ -213,7 +212,7 @@ fn item_lock_depth(
     static RECURSE: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
 
     if RECURSE.get() >= DICT_MAXNEST {
-        emsg(gettext(E_VARIABLE_NESTED_TOO_DEEP_FOR_UNLOCK));
+        host().emsg(gettext(E_VARIABLE_NESTED_TOO_DEEP_FOR_UNLOCK));
         return Err(crate::types::Failed);
     }
     if deep == 0 {
@@ -399,13 +398,13 @@ pub fn value_check_lock(lock: VarLock, name: LockName<'_>) -> bool {
     let error_message = gettext(error_message);
     let name = match name {
         LockName::None => {
-            emsg(error_message);
+            host().emsg(error_message);
             return true;
         }
         LockName::Translate(literal) => gettext(literal).to_bytes(),
         LockName::Bytes(bytes) => bytes,
     };
-    emsg_text(tr_plural!(
+    host().emsg_text(tr_plural!(
         error_message,
         crate::narrow::len_as_int(name.len()),
         msg_bytes(name)

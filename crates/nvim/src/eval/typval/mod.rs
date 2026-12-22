@@ -8,16 +8,12 @@ use crate::eval::userfunc::{is_funccal_local_dict, set_selfdict};
 use crate::eval::vars::is_globvar_dict;
 use crate::eval::{callback_call, callback_from_typval, func_equal, var2fpos};
 use crate::global_cell::GlobalCell;
-use crate::input::state::GOT_INT;
-use crate::lua::executor::release_luaref;
 use crate::mbyte::VimConv;
-use crate::message::emsg;
 use crate::message::state::DID_EMSG;
 use crate::message::{
     E_CANNOT_CHANGE_VALUE, E_CANNOT_CHANGE_VALUE_OF_STR, E_INVRANGE, E_VALUE_IS_LOCKED,
     E_VALUE_IS_LOCKED_STR,
 };
-use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::os::libc::{int64_t, ptrdiff_t};
 use crate::types::{
     BOOL_VAR_TRUE, Blob, BoolVarValue, Callback, Dict, DictWatcher, Float, LineNr, List, ListItem,
@@ -29,6 +25,9 @@ use i18n::gettext;
 use luajit::ffi::LUA_NOREF;
 
 // The carve of the transpiled module; see each child's docs.
+mod host;
+pub use self::host::ValueHost;
+pub(crate) use self::host::{func_ref_name, func_unref_name, host, interrupted, lua_release};
 mod access;
 pub use self::access::*;
 mod handle;

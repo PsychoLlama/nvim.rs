@@ -25,8 +25,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::{DictRef, ListRef, PartialRef};
-use crate::eval::userfunc::func_unref_name;
+use super::{DictRef, ListRef, PartialRef, func_unref_name};
 use crate::types::{
     BOOL_VAR_FALSE, SPECIAL_VAR_NULL, TypVal, VAR_BLOB, VAR_BOOL, VAR_DICT, VAR_FLOAT, VAR_FUNC,
     VAR_LIST, VAR_NUMBER, VAR_PARTIAL, VAR_SPECIAL, VAR_STRING,

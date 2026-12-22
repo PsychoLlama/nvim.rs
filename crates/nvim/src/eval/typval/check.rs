@@ -8,9 +8,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::message_fmt::emsg_text;
-use crate::semsg;
 use crate::types::Failed;
+use crate::value_emsg;
 use i18n::tr_plural;
 
 /// The tail every `tv_check_for_*_arg` shares: answer `Ok`, or raise `errmsg`
@@ -38,7 +37,7 @@ fn arg_check(ok: bool, errmsg: &'static ::core::ffi::CStr, idx: usize) -> Result
     }
     let errmsg = gettext(errmsg);
     let position = ::core::ffi::c_int::try_from(idx + 1).expect("an argument position");
-    emsg_text(tr_plural!(errmsg, position));
+    host().emsg_text(tr_plural!(errmsg, position));
     Err(Failed)
 }
 
@@ -56,12 +55,12 @@ pub fn tv_check_str_or_nr(tv: &TypVal) -> Result<(), Failed> {
         VAR_SPECIAL => c"E5300: Expected a Number or a String",
         VAR_UNKNOWN => {
             let arg0 = "tv_check_str_or_nr(UNKNOWN)";
-            semsg!("E685: Internal error: {arg0}");
+            value_emsg!("E685: Internal error: {arg0}");
             return Err(Failed);
         }
         _ => unreachable!("a VarType outside the eleven the enum names"),
     };
-    emsg(gettext(message));
+    host().emsg(gettext(message));
     Err(Failed)
 }
 
@@ -70,7 +69,7 @@ pub fn tv_check_num(tv: &TypVal) -> Result<(), Failed> {
     match tv.v_type() {
         VAR_NUMBER | VAR_BOOL | VAR_SPECIAL | VAR_STRING => Ok(()),
         VAR_FUNC | VAR_PARTIAL | VAR_LIST | VAR_DICT | VAR_FLOAT | VAR_BLOB | VAR_UNKNOWN => {
-            emsg(gettext(NUM_ERRORS[tv.v_type() as usize]));
+            host().emsg(gettext(NUM_ERRORS[tv.v_type() as usize]));
             Err(Failed)
         }
         _ => unreachable!("a VarType outside the eleven the enum names"),
@@ -82,7 +81,7 @@ pub fn tv_check_str(tv: &TypVal) -> Result<(), Failed> {
     match tv.v_type() {
         VAR_NUMBER | VAR_BOOL | VAR_SPECIAL | VAR_STRING | VAR_FLOAT => Ok(()),
         VAR_PARTIAL | VAR_FUNC | VAR_LIST | VAR_DICT | VAR_BLOB | VAR_UNKNOWN => {
-            emsg(gettext(STR_ERRORS[tv.v_type() as usize]));
+            host().emsg(gettext(STR_ERRORS[tv.v_type() as usize]));
             Err(Failed)
         }
         _ => unreachable!("a VarType outside the eleven the enum names"),

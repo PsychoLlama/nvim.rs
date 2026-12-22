@@ -8,10 +8,9 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::message::emsg;
 use crate::narrow::len_as_integer;
-use crate::semsg;
 use crate::types::Failed;
+use crate::value_emsg;
 
 /// The byte vector a [`Blob`] is.
 impl Blob {
@@ -250,7 +249,7 @@ pub(crate) fn blob_index(
         idx += len;
     }
     if idx >= len || idx < 0 {
-        semsg!("E979: Blob index out of range: {}", idx);
+        value_emsg!("E979: Blob index out of range: {}", idx);
         return Err(Failed);
     }
 
@@ -289,7 +288,7 @@ pub(crate) struct BlobIndexOutOfRange(pub(crate) VarNumber);
 impl BlobIndexOutOfRange {
     /// Says E979.
     pub(crate) fn report(self) {
-        semsg!("E979: Blob index out of range: {}", self.0);
+        value_emsg!("E979: Blob index out of range: {}", self.0);
     }
 }
 
@@ -331,7 +330,7 @@ pub(crate) fn set_range(
 ) -> Result<(), Failed> {
     if n2 - n1 + 1 != len_as_integer(src.blob_len()) {
         let msg = gettext(c"E972: Blob value does not have the right number of bytes");
-        emsg(msg);
+        host().emsg(msg);
         return Err(Failed);
     }
     if src.blob_shared().is_some_and(|from| from.ptr_eq(dest)) {
@@ -372,7 +371,7 @@ pub fn blob_remove(
         idx += len;
     }
     if idx < 0 || idx >= len {
-        semsg!("E979: Blob index out of range: {}", idx);
+        value_emsg!("E979: Blob index out of range: {}", idx);
         return;
     }
     // Past the range check the length is at least one, which a NULL blob
@@ -398,7 +397,7 @@ pub fn blob_remove(
         end += len;
     }
     if end >= len || idx > end {
-        semsg!("E979: Blob index out of range: {}", end);
+        value_emsg!("E979: Blob index out of range: {}", end);
         return;
     }
     let last = usize::try_from(end).expect("a byte of the blob");

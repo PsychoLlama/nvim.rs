@@ -1968,7 +1968,7 @@ CHAR_AS_C_INT = re.compile(
 # sentinels are spelled `LineNr::ZERO`/`LineNr::new(-1)` since it became a
 # newtype; they are the same `0`/`-1`.
 EMIT_CALL = re.compile(
-    r"\b(?:emsg|semsg!|iemsg|siemsg!|emsg_multiline|emsg_invreg|internal_error"
+    r"\b(?:emsg|semsg!|value_emsg!|iemsg|siemsg!|emsg_multiline|emsg_invreg|internal_error"
     r"|give_warning|smsg!|swmsg!|msg_warn\w*|api_error!|nlua_error"
     r"|report_emsg_multiline|msg_puts\w*|msg_outtrans\w*|msg_\w*hl|msg_bytes"
     r"|msg_cstr)\s*\("

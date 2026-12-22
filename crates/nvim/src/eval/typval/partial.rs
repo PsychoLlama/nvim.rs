@@ -9,7 +9,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::eval::userfunc::{func_ptr_unref, func_unref_name};
 use ::core::ffi::CStr;
 
 /// The `TypVal` readers and writers for the partial arm.
@@ -120,7 +119,7 @@ pub(super) fn partial_free(partial: Partial) {
         Some(name) => func_unref_name(name.as_cstr()),
         None => {
             if let Some(func) = pt_func {
-                func_ptr_unref(&func);
+                host().func_release(&func);
             }
         }
     }

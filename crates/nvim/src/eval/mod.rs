@@ -21,6 +21,7 @@ pub(crate) mod test_fixture;
 pub mod typval;
 pub(crate) mod typval_encode;
 pub mod userfunc;
+mod value_host;
 pub mod vars;
 pub mod window;
 

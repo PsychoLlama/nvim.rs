@@ -13,8 +13,8 @@
 use super::*;
 use crate::eval::collect::var_item_copy;
 use crate::memory::ThinCString;
-use crate::semsg;
 use crate::types::Failed;
+use crate::value_emsg;
 use core::ffi::CStr;
 
 /// Where an insertion goes: in front of the item at this index, or at the
@@ -129,7 +129,7 @@ pub fn list_copy(
     // effectively did.
     let len = orig.read().len();
     for at in 0..len {
-        if GOT_INT.get() {
+        if interrupted() {
             break;
         }
         let mut value = TV_INITIAL_VALUE;
@@ -254,7 +254,7 @@ pub fn list_remove(
     let at = ::core::ffi::c_int::try_from(idx).ok();
     let first = at.and_then(|n| list_index(Some(&list.read()), n));
     let Some(first) = first else {
-        semsg!("E684: List index out of range: {}", idx);
+        value_emsg!("E684: List index out of range: {}", idx);
         return;
     };
 
@@ -272,12 +272,12 @@ pub fn list_remove(
     let at = ::core::ffi::c_int::try_from(end).ok();
     let last = at.and_then(|n| list_index(Some(&list.read()), n));
     let Some(last) = last else {
-        semsg!("E684: List index out of range: {}", end);
+        value_emsg!("E684: List index out of range: {}", end);
         return;
     };
     if last < first {
         // Didn't find "item2" after "item".
-        emsg(gettext(E_INVRANGE));
+        host().emsg(gettext(E_INVRANGE));
         return;
     }
     let cnt = last - first + 1;
@@ -397,7 +397,7 @@ pub fn list_find_str<'a>(
     numbuf: &'a mut NumBuf,
 ) -> Result<&'a CStr, Failed> {
     let Some(at) = list_index(l, n) else {
-        semsg!("E684: List index out of range: {}", int64_t::from(n));
+        value_emsg!("E684: List index out of range: {}", int64_t::from(n));
         return Err(Failed);
     };
     Ok(numbuf.string(&list_items(l)[at].li_tv))

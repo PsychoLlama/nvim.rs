@@ -33,8 +33,8 @@ use crate::deref::deref_to_field;
 use crate::eval::vars::var_wrong_func_name_named;
 use crate::memory::ThinCString;
 use crate::os::libc::uint8_t;
-use crate::semsg;
 use crate::types::Failed;
+use crate::value_emsg;
 use core::ffi::CStr;
 use core::mem::ManuallyDrop;
 use streams::argv::CStrVec;
@@ -93,7 +93,7 @@ pub fn tv_dict_item_remove(dict: &DictRef, key: &[u8]) {
     let removed = dict.edit().remove_key(key);
     if removed.is_none() {
         let arg0 = "tv_dict_item_remove()";
-        semsg!("E685: Internal error: {arg0}");
+        value_emsg!("E685: Internal error: {arg0}");
     }
     drop(removed);
 }
@@ -232,7 +232,7 @@ impl CallbackRefused {
     /// Say the refusal, where there is one to say.
     pub fn report(self) {
         if let CallbackRefused::NotAFunction = self {
-            crate::message_fmt::emsg_text(self.to_string());
+            host().emsg_text(self.to_string());
         }
     }
 }

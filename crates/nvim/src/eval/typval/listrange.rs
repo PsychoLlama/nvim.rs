@@ -12,9 +12,8 @@ use super::*;
 use crate::eval::encode::tv2echo_bytes;
 use crate::eval::executor::eexe_mod_op;
 use crate::memory::XString;
-use crate::message::emsg;
-use crate::semsg;
 use crate::types::Failed;
+use crate::value_emsg;
 use core::ffi::CStr;
 
 /// Resolve the first index of `l[n1:n2]`, clamping a negative one that fell
@@ -30,7 +29,7 @@ pub fn list_check_range_index_one(
     let at = list_find_index(l, n1);
     if at.is_none() && !quiet {
         let index = int64_t::from(*n1);
-        semsg!("E684: List index out of range: {index}");
+        value_emsg!("E684: List index out of range: {index}");
     }
     at
 }
@@ -67,7 +66,7 @@ impl ListIndexOutOfRange {
     /// Says E684.
     pub(crate) fn report(self) {
         let index = int64_t::from(self.0);
-        semsg!("E684: List index out of range: {index}");
+        value_emsg!("E684: List index out of range: {index}");
     }
 }
 
@@ -157,7 +156,7 @@ pub(crate) fn assign_range(
 
     if i < srclen {
         let msg = gettext(c"E710: List value has more items than target");
-        emsg(msg);
+        host().emsg(msg);
         return Err(Failed);
     }
     let short = if empty_idx2 {
@@ -166,7 +165,7 @@ pub(crate) fn assign_range(
         idx != idx2
     };
     if short {
-        emsg(gettext(c"E711: List value has not enough items"));
+        host().emsg(gettext(c"E711: List value has not enough items"));
         return Err(Failed);
     }
     Ok(())
@@ -188,8 +187,8 @@ pub fn list_flatten(list: &ListRef, first: usize, maxitems: int64_t, maxdepth: i
     let mut at = first;
     let mut done = 0;
     while at < list.read().len() && done < maxitems {
-        fast_breakcheck();
-        if GOT_INT.get() {
+        host().breakcheck(true);
+        if interrupted() {
             return;
         }
         let step = if list.read().items()[at].li_tv.v_type() == VAR_LIST {
@@ -261,7 +260,7 @@ pub fn list_slice_or_index(
         // A list index out of range is an error.
         if !range {
             if verbose {
-                semsg!("E684: List index out of range: {}", n1_arg);
+                value_emsg!("E684: List index out of range: {}", n1_arg);
             }
             return Err(Failed);
         }
@@ -308,11 +307,11 @@ pub fn list_join(out: &mut XString, l: Option<&List>, sep: &CStr) -> Result<(), 
     }
     let mut joined: Vec<Vec<u8>> = Vec::with_capacity(list_len(l).cast_unsigned() as usize);
     for item in list_iter(l) {
-        if GOT_INT.get() {
+        if interrupted() {
             break;
         }
         joined.push(tv2echo_bytes(&item.li_tv));
-        line_breakcheck();
+        host().breakcheck(false);
     }
 
     let sep = sep.to_bytes();
@@ -320,14 +319,14 @@ pub fn list_join(out: &mut XString, l: Option<&List>, sep: &CStr) -> Result<(), 
         joined.iter().map(Vec::len).sum::<usize>() + sep.len() * joined.len().saturating_sub(1);
     let mut text = Vec::with_capacity(total);
     for (i, s) in joined.iter().enumerate() {
-        if GOT_INT.get() {
+        if interrupted() {
             break;
         }
         if i > 0 {
             text.extend_from_slice(sep);
         }
         text.extend_from_slice(s);
-        fast_breakcheck();
+        host().breakcheck(true);
     }
     out.push_bytes(&text);
     Ok(())
