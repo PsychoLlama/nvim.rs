@@ -103,6 +103,9 @@ pub(crate) struct EditorHost {
     /// was handed stays where it is until the match is over.
     lines: HeldLines,
     deadline: Option<ProfTime>,
+    /// The keyword characters, when they are not the buffer's own:
+    /// `:syntax iskeyword` while a syntax pattern matches.
+    words: Option<WordSet>,
 }
 
 impl EditorHost {
@@ -113,7 +116,14 @@ impl EditorHost {
             win,
             lines: HeldLines::new(buffer),
             deadline,
+            words: None,
         }
+    }
+
+    /// The host matching with `words` for its keyword characters.
+    #[inline(always)]
+    pub(crate) fn with_words(self, words: Option<WordSet>) -> EditorHost {
+        EditorHost { words, ..self }
     }
 
     /// The window the match runs in, or the current one for a match that
@@ -126,7 +136,7 @@ impl EditorHost {
 impl Env for EditorHost {
     #[inline(always)]
     fn words(&self) -> WordSet {
-        WordSet(self.buf.b_chartab())
+        self.words.unwrap_or_else(|| WordSet(self.buf.b_chartab()))
     }
     editor_policy!();
 }

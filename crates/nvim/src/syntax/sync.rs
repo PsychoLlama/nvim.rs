@@ -16,6 +16,7 @@ use crate::regexp::{char_delim, skip_regexp_at};
 use crate::semsg;
 use crate::types::Failed;
 use core::ffi::{CStr, c_int};
+use unicode::WordSet;
 
 use crate::charset::getdigits_int_at;
 use crate::drawscreen::UPD_SOME_VALID;
@@ -28,7 +29,6 @@ use crate::input::state::GOT_INT;
 use crate::memline::Lines;
 use crate::optionstr::OptString;
 use crate::os::input::line_breakcheck;
-use crate::os::libc::uint64_t;
 use crate::pos::MAXLNUM;
 use crate::regexp::ExtMatchIo;
 use crate::regexp::RE_MAGIC;
@@ -336,31 +336,33 @@ impl SynState {
         found.filter(|f| f.flags != SynFlags::NONE)
     }
 
-    /// Save the parsed buffer's character table and install the one `syntax
-    /// iskeyword` set.
+    /// Match with the keyword characters `:syntax iskeyword` set, until
+    /// [`SynState::restore_chartab`] is given what this answers.
     ///
-    /// A no-op when the syntax has no `iskeyword` of its own, in which case
-    /// [`SynState::restore_chartab`] is a no-op too and the saved table is
-    /// never read.
-    pub(crate) fn install_syntax_chartab(&self, chartab: &mut [uint64_t; 4]) {
-        let (buffer, block) = (self.buffer, self.block());
-        let installed: [uint64_t; 4] = {
-            let held = block.read();
-            if held.b_syn_isk.is_unset() {
-                return;
-            }
-            held.b_syn_chartab
-        };
-        *chartab = buffer.b_chartab();
-        buffer.set_b_chartab(installed);
+    /// Nothing changes when the syntax has no `iskeyword` of its own. The
+    /// buffer's 'iskeyword' is never touched: a match reads the syntax one
+    /// through [`SynState::word_set`] and the regexp's host.
+    pub(crate) fn install_syntax_chartab(&mut self) -> Option<WordSet> {
+        let saved = self.words;
+        let held = self.block().read();
+        if !held.b_syn_isk.is_unset() {
+            let installed = WordSet(held.b_syn_chartab);
+            drop(held);
+            self.words = Some(installed);
+        }
+        saved
     }
 
     /// Put back what [`SynState::install_syntax_chartab`] saved.
-    pub(crate) fn restore_chartab(&self, chartab: &[uint64_t; 4]) {
-        if !self.block().read().b_syn_isk.is_unset() {
-            let buffer = self.buffer;
-            buffer.set_b_chartab(*chartab);
-        }
+    pub(crate) fn restore_chartab(&mut self, saved: Option<WordSet>) {
+        self.words = saved;
+    }
+
+    /// The keyword characters in force: see [`SynState::words`].
+    #[inline]
+    pub(crate) fn word_set(&self) -> WordSet {
+        self.words
+            .unwrap_or_else(|| WordSet(self.buffer.b_chartab()))
     }
 
     /// Does line `lnum` match the `:syntax sync linecont` pattern, i.e. does the
@@ -369,8 +371,7 @@ impl SynState {
         if self.block().read().b_syn_linecont_prog.is_none() {
             return false;
         }
-        let mut buf_chartab = [0u64; 4];
-        self.install_syntax_chartab(&mut buf_chartab);
+        let saved = self.install_syntax_chartab();
 
         let mut regmatch = RegMMatch {
             regprog: self.block().read().b_syn_linecont_prog.take(),
@@ -400,7 +401,7 @@ impl SynState {
         held.b_syn_linecont_time.set(time);
         drop(held);
 
-        self.restore_chartab(&buf_chartab);
+        self.restore_chartab(saved);
         r
     }
 }

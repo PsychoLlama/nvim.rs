@@ -15,12 +15,13 @@
 //!
 //! The parser runs no user code of its own: `'syntax'` autocommands come
 //! from `:syntax` commands, and `synID()` and friends call *into* it and run
-//! it to completion. But it emits messages -- a pattern error from the
-//! matcher, `'redrawtime'` running out -- and a message can flush pending
-//! output to a Lua `ui_attach` handler, which can call `synID()`. So no
-//! borrow of the cell is held across a parse: [`with_parser`] moves the
-//! state out for the call and back after, and a nested call finds the cell
-//! empty and parses with a fresh state of its own. See there.
+//! it to completion. But a message can flush pending output to a Lua
+//! `ui_attach` handler, which can call `synID()`, and the matcher can still
+//! say a pattern error, and polls for an interrupt. So no borrow of the cell
+//! is held across a parse: [`with_parser`] moves the state out for the call
+//! and back after, and a nested call finds the cell empty and parses with a
+//! fresh state of its own. See there. `'redrawtime'` running out is said by
+//! [`with_parser`] itself, after the state is back.
 
 #![forbid(unsafe_code)]
 
@@ -31,8 +32,11 @@ use super::{ExtMatchRef, StateItem, SynBlockRef, SynFlags};
 use crate::buffer::buf_get_changedtick;
 use crate::global_cell::GlobalCell;
 use crate::memline::Lines;
+use crate::message::msg;
 use crate::types::{ColNr, Handle, LPos, LineNr, ProfTime, VarNumber};
 use crate::winlayer::{Buf, BufId, WinId};
+use i18n::gettext;
+use unicode::WordSet;
 
 /// The match [`SynState::current_attr`] found ahead of the current column and
 /// has not pushed yet.
@@ -136,6 +140,14 @@ pub(crate) struct SynState {
     pub(crate) changedtick: VarNumber,
     /// When parsing must give up ('redrawtime'), or `None` for no limit.
     pub(crate) deadline: Option<ProfTime>,
+    /// The keyword characters while matching: `:syntax iskeyword`'s, set
+    /// for the duration of a match by [`SynState::install_syntax_chartab`].
+    /// `None` reads the buffer's own 'iskeyword'. The buffer's table is never
+    /// touched, so nothing that runs meanwhile sees the syntax one.
+    pub(crate) words: Option<WordSet>,
+    /// A match ran out of 'redrawtime' and turned the highlighting off,
+    /// which [`with_parser`] says when the call is over.
+    pub(crate) too_slow: bool,
 
     // ------------------------------------------------------ where it is
     /// The line being parsed.
@@ -257,6 +269,8 @@ impl SynState {
             parsed: None,
             changedtick: 0,
             deadline: None,
+            words: None,
+            too_slow: false,
             lnum: LineNr::ZERO,
             col: ColNr::ZERO,
             state_stored: false,
@@ -316,11 +330,27 @@ static PARSER: GlobalCell<Option<Box<SynState>>> = GlobalCell::new(None);
 pub(crate) fn with_parser<R>(f: impl FnOnce(&mut SynState) -> R) -> R {
     let mut parser = PARSER.take().unwrap_or_else(fresh_parser);
     let answer = f(&mut parser);
+    let too_slow = core::mem::take(&mut parser.too_slow);
     let nested = PARSER.with_mut(|slot| slot.replace(parser));
     if nested.is_some() {
         drop_nested(nested);
     }
+    if too_slow {
+        say_too_slow();
+    }
     answer
+}
+
+/// Turning the highlighting off for 'redrawtime' is said after the parse
+/// step, with the parser back in its cell: a message can reach a Lua
+/// handler that parses again.
+#[cold]
+#[inline(never)]
+fn say_too_slow() {
+    msg(
+        gettext(c"'redrawtime' exceeded, syntax highlighting disabled"),
+        0,
+    );
 }
 
 /// A parser for the first call, or for one nested inside another.

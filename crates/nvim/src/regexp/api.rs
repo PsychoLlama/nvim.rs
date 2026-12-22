@@ -37,6 +37,7 @@ use crate::types::{ColNr, LPos, LineNr, OptInt, ProfTime};
 use crate::winlayer::Buf;
 use crate::winlayer::Win;
 use i18n::gettext;
+use unicode::WordSet;
 
 /// The first line of the last buffer match, which upstream's `rex` kept
 /// after the match was over: a string match never set it, so `\%'m` in one
@@ -197,9 +198,17 @@ impl OwnedProg {
             input: None,
             output: None,
         };
-        walk_with(self, out, win, &buffer, None, io, Some(lnum), |lines| {
-            lines.exec_seated(lnum, col, &mut false)
-        })
+        walk_with(
+            self,
+            out,
+            win,
+            &buffer,
+            None,
+            io,
+            None,
+            Some(lnum),
+            |lines| lines.exec_seated(lnum, col, &mut false),
+        )
     }
 }
 
@@ -518,7 +527,7 @@ pub fn vim_regexec_multi(
         input: None,
         output: None,
     };
-    regexec_multi_io(rmp, win, buffer, lnum, col, tm, timed_out, io)
+    regexec_multi_io(rmp, win, buffer, lnum, col, tm, timed_out, io, None)
 }
 
 #[allow(
@@ -535,6 +544,7 @@ fn regexec_multi_io(
     tm: Option<&ProfTime>,
     timed_out: Option<&mut bool>,
     io: ExtMatchIo<'_>,
+    words: Option<WordSet>,
 ) -> LineNr {
     // The program is borrowed where it lives, beside the slots the match
     // writes: a recompile for the backtracking engine replaces it in place.
@@ -542,9 +552,17 @@ fn regexec_multi_io(
         return LineNr::ZERO;
     };
     let mut flag = false;
-    let result = walk_with(prog, out, win, &buffer, tm, io, Some(lnum), |lines| {
-        lines.exec_seated(lnum, col, &mut flag)
-    });
+    let result = walk_with(
+        prog,
+        out,
+        win,
+        &buffer,
+        tm,
+        io,
+        words,
+        Some(lnum),
+        |lines| lines.exec_seated(lnum, col, &mut flag),
+    );
     if flag && let Some(timed_out) = timed_out {
         *timed_out = true;
     }
@@ -572,7 +590,7 @@ pub(crate) fn walk_lines<R>(
         input: None,
         output: None,
     };
-    Some(walk_with(prog, out, win, buffer, tm, io, None, f))
+    Some(walk_with(prog, out, win, buffer, tm, io, None, None, f))
 }
 
 /// [`walk_lines`] of `prog` with `out`'s settings and slots, and a syntax
@@ -590,6 +608,7 @@ fn walk_with<R>(
     buffer: &Buf,
     tm: Option<&ProfTime>,
     io: ExtMatchIo<'_>,
+    words: Option<WordSet>,
     seat_on: Option<LineNr>,
     f: impl FnOnce(&mut LineMatcher<'_>) -> R,
 ) -> R {
@@ -603,7 +622,7 @@ fn walk_with<R>(
     // A recompile keeps the pattern, and with it its `\z(` groups and its
     // `RE_NOBREAK`: what is set up for the first program serves the next.
     let zslots;
-    let host = EditorHost::new(*buffer, win, tm.copied());
+    let host = EditorHost::new(*buffer, win, tm.copied()).with_words(words);
     let setup = MatchSetup {
         host: &host,
         ic,
@@ -766,8 +785,9 @@ pub(crate) fn vim_regexec_syntax(
     tm: Option<&ProfTime>,
     timed_out: Option<&mut bool>,
     io: ExtMatchIo<'_>,
+    words: WordSet,
 ) -> LineNr {
-    regexec_multi_io(rmp, win, buffer, lnum, col, tm, timed_out, io)
+    regexec_multi_io(rmp, win, buffer, lnum, col, tm, timed_out, io, Some(words))
 }
 
 impl RegMatch {

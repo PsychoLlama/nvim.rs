@@ -16,12 +16,11 @@ use crate::narrow::{count_as_int, len_as_int};
 use core::ffi::c_int;
 
 use crate::charset::display::foldcase;
-use crate::charset::is_word_at;
+use crate::charset::is_word_in;
 use crate::cstr;
 use crate::mbyte::{c_cluster_len, head_off};
 use crate::memline::Lines;
 use crate::memline::ml_get_buf_len;
-use crate::message::msg;
 use crate::profile::profile_add;
 use crate::profile::profile_cmp;
 use crate::profile::profile_end;
@@ -52,7 +51,6 @@ use crate::types::LineNr;
 use crate::types::SynTime;
 use crate::winlayer::Win;
 use crate::winlayer::WinId;
-use i18n::gettext;
 
 /// What [`SynState::find_endpos`] found.
 ///
@@ -185,14 +183,13 @@ impl SynState {
             None
         };
 
-        let mut buf_chartab = [0u64; 4];
-        self.install_syntax_chartab(&mut buf_chartab);
+        let saved = self.install_syntax_chartab();
 
         let start_idx = idx;
         let mut matchcol = startpos.col;
         let answer = self.find_endpos_scan(start_idx, skip_idx, startpos, &mut matchcol, start_ext);
 
-        self.restore_chartab(&buf_chartab);
+        self.restore_chartab(saved);
         answer
     }
 
@@ -557,7 +554,18 @@ impl SynState {
         regmatch.rmm_maxcol = number_as_col(buf.b_p_smc());
         let mut timed_out = false;
         let tm = self.deadline.as_ref();
-        let r = vim_regexec_syntax(regmatch, win, buf, lnum, col, tm, Some(&mut timed_out), io);
+        let words = self.word_set();
+        let r = vim_regexec_syntax(
+            regmatch,
+            win,
+            buf,
+            lnum,
+            col,
+            tm,
+            Some(&mut timed_out),
+            io,
+            words,
+        );
 
         if timing {
             let took = profile_end(start);
@@ -577,10 +585,8 @@ impl SynState {
             && !block.read().b_syn_slow
         {
             block.edit().b_syn_slow = true;
-            msg(
-                gettext(c"'redrawtime' exceeded, syntax highlighting disabled"),
-                0,
-            );
+            // Said once the parser is put back: see `with_parser`.
+            self.too_slow = true;
         }
 
         if r > LineNr::ZERO {
@@ -624,10 +630,11 @@ impl SynState {
         // already checked by the caller. The walk stops at the end of the
         // line at the latest: past it there is no word character.
         let text = &line[as_index(startcol)..];
+        let words = self.word_set();
         let mut kwlen = 0;
         loop {
             kwlen += c_cluster_len(&text[kwlen..]);
-            if !is_word_at(&text[kwlen..], self.buffer) {
+            if !is_word_in(&text[kwlen..], &words) {
                 break;
             }
         }

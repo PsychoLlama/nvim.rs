@@ -18,7 +18,7 @@ use crate::narrow::number_as_col;
 use core::ffi::c_int;
 
 use crate::ascii::ascii_iswhite;
-use crate::charset::{is_word_at, vim_iswordc_buf};
+use crate::charset::is_word_in;
 use crate::highlight_group::syn_id2attr;
 use crate::mbyte::head_off;
 use crate::syntax::CurrentAttr;
@@ -48,6 +48,7 @@ use crate::types::ColNr;
 use crate::types::LPos;
 use crate::types::LineNr;
 use crate::winlayer::Buf;
+use unicode::WordSet;
 
 impl Buf {
     /// Highlight attributes for the character at `col`.
@@ -207,8 +208,7 @@ impl SynState {
         let mut zero_width: Vec<c_int> = Vec::new();
 
         // Use the `syntax iskeyword` option while matching.
-        let mut buf_chartab = [0u64; 4];
-        self.install_syntax_chartab(&mut buf_chartab);
+        let saved = self.install_syntax_chartab();
 
         let mut zero_width_next_list = false;
         let mut cur_si: Option<c_int>;
@@ -300,7 +300,7 @@ impl SynState {
             }
         }
 
-        self.restore_chartab(&buf_chartab);
+        self.restore_chartab(saved);
 
         let sip = self.pick_current_attr(cur_si);
         if let Some(can_spell) = can_spell {
@@ -342,10 +342,10 @@ impl SynState {
     fn try_keyword(&mut self, cur_si: Option<c_int>) -> Option<c_int> {
         // Only on a keyword character that follows a non-keyword one.
         self.curline();
-        let buffer = self.buffer;
+        let words = self.word_set();
         let line = self.line_bytes();
         let col = self.col.as_usize();
-        if !word_char_at(line, col, buffer) {
+        if !word_char_at(line, col, &words) {
             return None;
         }
         if col != 0 {
@@ -356,7 +356,7 @@ impl SynState {
             } else {
                 prev - head_off(line, prev)
             };
-            if word_char_at(line, head, buffer) {
+            if word_char_at(line, head, &words) {
                 return None;
             }
         }
@@ -670,14 +670,13 @@ impl SynState {
     }
 }
 
-/// Whether the character at byte `at` of `line` belongs to a word in
-/// `buffer`: [`is_word_at`] with its ASCII case in line, because
-/// [`SynState::try_keyword`] asks twice per cell.
+/// Whether the character at byte `at` of `line` is one of `words`: with its
+/// ASCII case in line, because [`SynState::try_keyword`] asks twice per cell.
 #[inline(always)]
-fn word_char_at(line: &[u8], at: usize, buffer: Buf) -> bool {
+fn word_char_at(line: &[u8], at: usize, words: &WordSet) -> bool {
     match line.get(at) {
-        Some(&lead) if lead < 0x80 => vim_iswordc_buf(Codepoint::from(lead), buffer),
-        Some(_) => is_word_at(&line[at..], buffer),
+        Some(&lead) if lead < 0x80 => words.contains(Codepoint::from(lead)),
+        Some(_) => is_word_in(&line[at..], words),
         None => false,
     }
 }
