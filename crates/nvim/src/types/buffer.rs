@@ -18,7 +18,6 @@ use crate::os::fs::FileID;
 use crate::os::libc::{int16_t, int64_t, size_t, time_t, uint32_t, uint64_t};
 use crate::regexp::RegMMatch;
 use crate::registry::IdMap;
-use crate::syntax::{SynCluster, SynPat};
 use crate::undo::node::{UndoTree, VisualInfo};
 use crate::usercmd::UserCmd;
 use crate::winlayer::Term;
@@ -690,57 +689,17 @@ pub struct PosSave {
     pub w_cursor_save: Pos,
     pub w_cursor_corr: Pos,
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SynTime {
-    pub total: ProfTime,
-    pub slowest: ProfTime,
-    pub count: ::core::ffi::c_int,
-    pub match_0: ::core::ffi::c_int,
-}
+/// A syntax configuration: the items the engine parses with, and the
+/// editor's settings that share their owner (a buffer, or a window after
+/// `:ownsyntax`).
 #[derive(Debug)]
 pub struct SynBlock {
-    /// `:syntax keyword`s defined under `:syntax case match`.
-    pub(crate) b_keywtab: crate::syntax::KeywordTable,
-    /// `:syntax keyword`s defined under `:syntax case ignore`, keyed on
-    /// their folded text.
-    pub(crate) b_keywtab_ic: crate::syntax::KeywordTable,
-    pub b_syn_error: bool,
-    pub b_syn_slow: bool,
-    pub b_syn_ic: ::core::ffi::c_int,
-    pub b_syn_foldlevel: ::core::ffi::c_int,
-    pub b_syn_spell: ::core::ffi::c_int,
-    /// The block's `:syntax match`/`region` patterns, in definition order.
-    /// A region is a run of consecutive entries: its START(s), an optional
-    /// SKIP, then its END(s).
-    pub(crate) b_syn_patterns: Vec<SynPat>,
-    /// The block's `:syntax cluster`s. The index *is* the id, less
-    /// `SYNID_CLUSTER`, so a cluster is emptied rather than removed.
-    pub(crate) b_syn_clusters: Vec<SynCluster>,
-    pub b_spell_cluster_id: ::core::ffi::c_int,
-    pub b_nospell_cluster_id: ::core::ffi::c_int,
-    pub b_syn_containedin: ::core::ffi::c_int,
-    pub b_syn_sync_flags: ::core::ffi::c_int,
-    pub b_syn_sync_id: int16_t,
-    pub b_syn_sync_minlines: i32,
-    pub b_syn_sync_maxlines: i32,
-    pub b_syn_sync_linebreaks: i32,
-    /// `:syntax sync linecont`'s pattern, owned; `b_syn_linecont_prog`
-    /// is what it compiled to.
-    pub(crate) b_syn_linecont_pat: Option<::std::ffi::CString>,
-    pub(crate) b_syn_linecont_prog: crate::syntax::ProgCell,
-    pub b_syn_linecont_time: ::core::cell::Cell<SynTime>,
-    pub b_syn_linecont_ic: ::core::ffi::c_int,
-    pub b_syn_topgrp: ::core::ffi::c_int,
-    pub b_syn_conceal: ::core::ffi::c_int,
-    pub b_syn_folditems: ::core::ffi::c_int,
-    /// The parser's state cache.
-    pub(crate) b_sst: crate::syntax::StateCache,
-    /// `display_tick` at the last parse, which the cache's cleanup ages its
-    /// entries against.
-    pub b_sst_lasttick: DispTick,
-    /// The spell options, which live wherever the syntax does: in the
-    /// buffer, or in a window after `:ownsyntax`.
+    /// The items, the sync settings and the parse cache.
+    pub(crate) syntax: ::syntax::Block<crate::regexp::OwnedProg>,
+    /// The spell options, which live wherever the syntax does.
     pub(crate) spell: SpellSettings,
+    /// `:syntax iskeyword`: the option's value, and the keyword characters
+    /// it gives.
     pub b_syn_chartab: [uint64_t; 4],
     pub b_syn_isk: Option<XString>,
 }

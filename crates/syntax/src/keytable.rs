@@ -6,9 +6,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::syntax::IdList;
-use crate::syntax::SynFlags;
-use crate::syntax::SynGroup;
+use crate::IdList;
+use crate::SynFlags;
+use crate::SynGroup;
 use core::ffi::c_int;
 use hashtab::HashTab;
 use hashtab::{SlotEntry, hash_bytes};
@@ -18,16 +18,16 @@ use hashtab::{SlotEntry, hash_bytes};
 /// A text can have several, with different groups or options; they hang off
 /// one [`KeyChain`] in the table, newest first.
 #[derive(Debug)]
-pub(crate) struct KeyEntry {
+pub struct KeyEntry {
     /// The group, and the `:syntax include` level it was defined at.
-    pub(crate) syn: SynGroup,
+    pub syn: SynGroup,
     /// `containedin=`: this entry's own copy.
-    pub(crate) cont_in_list: IdList,
+    pub cont_in_list: IdList,
     /// `nextgroup=`: this entry's own copy.
-    pub(crate) next_list: IdList,
-    pub(crate) flags: SynFlags,
+    pub next_list: IdList,
+    pub flags: SynFlags,
     /// `cchar=`, or NUL.
-    pub(crate) conceal_char: c_int,
+    pub conceal_char: c_int,
 }
 
 /// Every entry for one keyword text.
@@ -70,7 +70,7 @@ impl SlotEntry for ChainId {
 /// goes on the free list and its slot becomes a tombstone, as upstream's
 /// `hash_remove` left one.
 #[derive(Debug)]
-pub(crate) struct KeywordTable {
+pub struct KeywordTable {
     slots: HashTab<ChainId>,
     chains: Vec<KeyChain>,
     /// Indexes into `chains` whose chain was removed, for reuse.
@@ -79,7 +79,7 @@ pub(crate) struct KeywordTable {
 
 impl KeywordTable {
     /// An empty table, which allocates nothing until the first keyword.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         KeywordTable {
             slots: HashTab::new(),
             chains: Vec::new(),
@@ -89,12 +89,12 @@ impl KeywordTable {
 
     /// Whether the table holds no keyword at all.
     #[inline]
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.slots.ht_used == 0
     }
 
     /// Drop every keyword, releasing the storage.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         *self = KeywordTable::new();
     }
 
@@ -107,7 +107,7 @@ impl KeywordTable {
     /// The entries for `keyword`, newest first; none when it is not in the
     /// table.
     #[inline]
-    pub(crate) fn lookup(&self, keyword: &[u8]) -> impl Iterator<Item = &KeyEntry> {
+    pub fn lookup(&self, keyword: &[u8]) -> impl Iterator<Item = &KeyEntry> {
         let entries: &[KeyEntry] = if self.is_empty() {
             &[]
         } else {
@@ -122,7 +122,7 @@ impl KeywordTable {
     }
 
     /// Add `entry` for `keyword`, ahead of any it already has.
-    pub(crate) fn add(&mut self, keyword: &[u8], entry: KeyEntry) {
+    pub fn add(&mut self, keyword: &[u8], entry: KeyEntry) {
         if self.slots.size() == 0 {
             self.slots = HashTab::init();
         }
@@ -154,7 +154,7 @@ impl KeywordTable {
     /// The table is locked for the walk, as upstream's was: a removal may
     /// not resize it under the slot index, and the resize the removals call
     /// for happens once, at the unlock.
-    pub(crate) fn remove_group(&mut self, id: c_int) {
+    pub fn remove_group(&mut self, id: c_int) {
         self.slots.lock();
         for idx in 0..self.slots.size() {
             let hi = self.slots.slot(idx);
@@ -180,7 +180,7 @@ impl KeywordTable {
 
     /// Every keyword and entry, in slot order and newest first within a
     /// keyword: the order `:syntax list` prints them in.
-    pub(crate) fn entries(&self) -> impl Iterator<Item = (&[u8], &KeyEntry)> {
+    pub fn entries(&self) -> impl Iterator<Item = (&[u8], &KeyEntry)> {
         self.slots.items().flat_map(|hi| {
             let chain = &self.chains[hi.hi_key.0 as usize];
             chain

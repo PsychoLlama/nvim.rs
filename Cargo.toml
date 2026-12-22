@@ -40,6 +40,7 @@ members = [
   "crates/slot",
   "crates/spell",
   "crates/statusline",
+  "crates/syntax",
   "crates/streams",
   "crates/tagsfile",
   "crates/folds",

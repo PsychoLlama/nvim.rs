@@ -1,55 +1,56 @@
 //! The per-cell attribute lookup — [`SynState::current_attr`].
 //!
-//! [`Buf::syntax_attr`] moves the state machine to a column and answers the
-//! highlight attribute for it; [`SynState::current_attr`] is the step that
+//! [`SynState::attr_at`] moves the state machine to a column and answers
+//! the highlight attribute for it; [`SynState::current_attr`] is the step that
 //! does the work. It repeatedly looks for a keyword and then for a pattern
 //! that can match at the current column and is admitted by the containment
 //! rules, pushes what it finds onto the state stack, and finally walks the
 //! stack down to the innermost item whose highlight range covers the column.
 //!
-//! This is the hottest path in the module: it runs once per cell of every
+//! This is the hottest path in the engine: it runs once per cell of every
 //! highlighted line.
 
 #![forbid(unsafe_code)]
 
-use crate::mbyte::Codepoint;
+use crate::host::Host;
 use crate::narrow::count_as_int;
 use crate::narrow::number_as_col;
-use crate::syntax::host::Host;
 use core::ffi::c_int;
+use unicode::Codepoint;
 
-use crate::ascii::ascii_iswhite;
-use crate::syntax::CurrentAttr;
-use crate::syntax::IdList;
-use crate::syntax::KEYWORD_IDX;
-use crate::syntax::NextMatch;
-use crate::syntax::PatOffsets;
-use crate::syntax::SPO_HE_OFF;
-use crate::syntax::SPO_HS_OFF;
-use crate::syntax::SPO_LC_OFF;
-use crate::syntax::SPO_ME_OFF;
-use crate::syntax::SPO_MS_OFF;
-use crate::syntax::SPO_RS_OFF;
-use crate::syntax::SPTYPE_MATCH;
-use crate::syntax::SPTYPE_START;
-use crate::syntax::SYNSPL_DEFAULT;
-use crate::syntax::SYNSPL_NOTOP;
-use crate::syntax::SYNSPL_TOP;
-use crate::syntax::SynFlags;
-use crate::syntax::SynGroup;
-use crate::syntax::SynState;
-use crate::syntax::id16;
-use crate::syntax::limit_pos_zero;
-use crate::types::ColNr;
-use crate::types::LPos;
-use crate::types::LineNr;
+use crate::CurrentAttr;
+use crate::IdList;
+use crate::KEYWORD_IDX;
+use crate::NextMatch;
+use crate::PatOffsets;
+use crate::SPO_HE_OFF;
+use crate::SPO_HS_OFF;
+use crate::SPO_LC_OFF;
+use crate::SPO_ME_OFF;
+use crate::SPO_MS_OFF;
+use crate::SPO_RS_OFF;
+use crate::SPTYPE_MATCH;
+use crate::SPTYPE_START;
+use crate::SYNSPL_DEFAULT;
+use crate::SYNSPL_NOTOP;
+use crate::SYNSPL_TOP;
+use crate::SynFlags;
+use crate::SynGroup;
+use crate::SynState;
+use crate::id16;
+use crate::limit_pos_zero;
+use pos::ColNr;
+use pos::LPos;
+use pos::LineNr;
 use unicode::WordSet;
+use unicode::ascii::ascii_iswhite;
 
 impl<H: Host> SynState<H> {
-    /// [`Buf::syntax_attr`]'s body. Inlined into it, so the per-column call
-    /// pays one prologue rather than two.
+    /// The highlight attribute of the character at `col` of the line
+    /// [`SynState::start`] started. Inlined into the host's per-column
+    /// entry, so the call pays one prologue rather than two.
     #[inline(always)]
-    pub(crate) fn attr_at(
+    pub fn attr_at(
         &mut self,
         col: ColNr,
         mut can_spell: Option<&mut bool>,
@@ -96,7 +97,7 @@ impl<H: Host> SynState<H> {
     /// `syncing` restricts matching to `:syntax sync` items; `displaying`
     /// says the answer will be drawn, which admits `display` items;
     /// `keep_state` leaves the items that end here on the stack.
-    pub(crate) fn current_attr(
+    pub fn current_attr(
         &mut self,
         syncing: bool,
         displaying: bool,

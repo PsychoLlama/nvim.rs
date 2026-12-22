@@ -131,15 +131,15 @@ pub(crate) fn syn_cmd_list(args: &mut ExArg, syncing: c_int) {
 /// The `:syntax sync` half of the listing: how this buffer synchronises.
 fn list_sync_items() {
     let block = cur_syn_block();
-    if block.read().b_syn_sync_flags & SF_CCOMMENT != 0 {
+    if block.read().syntax.b_syn_sync_flags & SF_CCOMMENT != 0 {
         msg_str(gettext(c"syncing on C-style comments"));
         syn_lines_msg();
         syn_match_msg();
-    } else if block.read().b_syn_sync_flags & SF_MATCH != 0 {
+    } else if block.read().syntax.b_syn_sync_flags & SF_MATCH != 0 {
         msg_title(gettext(c"\n--- Syntax sync items ---"));
-        if block.read().b_syn_sync_minlines > 0
-            || block.read().b_syn_sync_maxlines > 0
-            || block.read().b_syn_sync_linebreaks > 0
+        if block.read().syntax.b_syn_sync_minlines > 0
+            || block.read().syntax.b_syn_sync_maxlines > 0
+            || block.read().syntax.b_syn_sync_linebreaks > 0
         {
             msg_str(gettext(c"\nsyncing on items"));
             syn_lines_msg();
@@ -150,14 +150,14 @@ fn list_sync_items() {
             syn_list_one(id, true, false);
             id += 1;
         }
-    } else if block.read().b_syn_sync_minlines == 0 {
+    } else if block.read().syntax.b_syn_sync_minlines == 0 {
         msg_str(gettext(c"no syncing"));
     } else {
-        if block.read().b_syn_sync_minlines == MAXLNUM.get() {
+        if block.read().syntax.b_syn_sync_minlines == MAXLNUM.get() {
             msg_str(gettext(c"syncing starts at the first line"));
         } else {
             msg_str(gettext(c"syncing starts "));
-            let arg = block.read().b_syn_sync_minlines;
+            let arg = block.read().syntax.b_syn_sync_minlines;
             msg_outnum(arg);
             msg_str(gettext(c" lines before top line"));
         }
@@ -168,25 +168,26 @@ fn list_sync_items() {
 /// "; minimal 5, maximal 10 lines before top line".
 fn syn_lines_msg() {
     let block = cur_syn_block();
-    if block.read().b_syn_sync_maxlines <= 0 && block.read().b_syn_sync_minlines <= 0 {
+    if block.read().syntax.b_syn_sync_maxlines <= 0 && block.read().syntax.b_syn_sync_minlines <= 0
+    {
         return;
     }
     msg_str(c"; ");
-    if block.read().b_syn_sync_minlines == MAXLNUM.get() {
+    if block.read().syntax.b_syn_sync_minlines == MAXLNUM.get() {
         msg_str(gettext(c"from the first line"));
         return;
     }
-    if block.read().b_syn_sync_minlines > 0 {
+    if block.read().syntax.b_syn_sync_minlines > 0 {
         msg_str(gettext(c"minimal "));
-        let arg = block.read().b_syn_sync_minlines;
+        let arg = block.read().syntax.b_syn_sync_minlines;
         msg_outnum(arg);
-        if block.read().b_syn_sync_maxlines != 0 {
+        if block.read().syntax.b_syn_sync_maxlines != 0 {
             msg_str(c", ");
         }
     }
-    if block.read().b_syn_sync_maxlines > 0 {
+    if block.read().syntax.b_syn_sync_maxlines > 0 {
         msg_str(gettext(c"maximal "));
-        let arg = block.read().b_syn_sync_maxlines;
+        let arg = block.read().syntax.b_syn_sync_maxlines;
         msg_outnum(arg);
     }
     msg_str(gettext(c" lines before top line"));
@@ -194,7 +195,7 @@ fn syn_lines_msg() {
 
 /// "; match 3 line breaks".
 fn syn_match_msg() {
-    let linebreaks = cur_syn_block().read().b_syn_sync_linebreaks;
+    let linebreaks = cur_syn_block().read().syntax.b_syn_sync_linebreaks;
     if linebreaks > 0 {
         msg_str(gettext(c"; match "));
         msg_outnum(linebreaks);
@@ -251,10 +252,10 @@ fn syn_list_one(id: c_int, syncing: bool, link_only: bool) {
     // lists; `put_item_patterns` leaves `idx` on its last.
     let block = cur_syn_block();
     let mut idx = 0;
-    while idx < block.read().patterns().len() && !GOT_INT.get() {
+    while idx < block.read().syntax.patterns().len() && !GOT_INT.get() {
         let first = idx;
         let held = block.read();
-        let spp = &held.patterns()[first];
+        let spp = &held.syntax.patterns()[first];
         if c_int::from(spp.sp_syn.id) != id || spp.sp_syncing != syncing {
             idx += 1;
             continue;
@@ -269,7 +270,7 @@ fn syn_list_one(id: c_int, syncing: bool, link_only: bool) {
         // across it.
         let (flags, sync_idx, contains, contained_in, next) = {
             let held = block.read();
-            let spp = &held.patterns()[first];
+            let spp = &held.syntax.patterns()[first];
             let out = (
                 spp.sp_flags,
                 spp.sp_sync_idx,
@@ -319,7 +320,7 @@ fn put_item_patterns(mut idx: usize) -> usize {
     {
         let block = cur_syn_block();
         let held = block.read();
-        let pats = held.patterns();
+        let pats = held.syntax.patterns();
         let sp_type = |i: usize| c_int::from(pats[i].sp_type);
         if sp_type(idx) == SPTYPE_MATCH {
             parts.push((c"match", b' ', PatView::of(&pats[idx])));
@@ -382,7 +383,7 @@ fn put_sync_group(flags: SynFlags, sync_idx: c_int) {
     msg_put_ascii(b' ');
     if sync_idx >= 0 {
         let block = cur_syn_block();
-        let target_id = c_int::from(block.read().patterns()[as_index(sync_idx)].sp_syn.id);
+        let target_id = c_int::from(block.read().syntax.patterns()[as_index(sync_idx)].sp_syn.id);
         msg_display(syn_id2name(target_id), 0, false);
     } else {
         msg_str(c"NONE");
@@ -398,7 +399,7 @@ fn syn_list_cluster(id: c_int) {
     let (name, list) = {
         let block = cur_syn_block();
         let held = block.read();
-        let cluster = &held.clusters()[as_index(id)];
+        let cluster = &held.syntax.clusters()[as_index(id)];
         let out = (
             cluster.scl_name.clone(),
             (!cluster.scl_list.is_none()).then(|| cluster.scl_list.ids().to_vec()),
@@ -443,7 +444,7 @@ fn put_id_list(name: &CStr, ids: &[int16_t], hl_id: c_int) {
         } else if (SYNID_CONTAINED..SYNID_CLUSTER).contains(&item) {
             msg_str(c"CONTAINED");
         } else if item >= SYNID_CLUSTER {
-            let name = cur_syn_block().read().clusters()[as_index(item - SYNID_CLUSTER)]
+            let name = cur_syn_block().read().syntax.clusters()[as_index(item - SYNID_CLUSTER)]
                 .scl_name
                 .clone();
             msg_put_ascii(b'@');
@@ -601,9 +602,9 @@ fn syn_list_keywords(id: c_int, ignore_case: bool, mut did_header: bool) -> bool
         let block = cur_syn_block();
         let held = block.read();
         let table = if ignore_case {
-            &held.b_keywtab_ic
+            &held.syntax.b_keywtab_ic
         } else {
-            &held.b_keywtab
+            &held.syntax.b_keywtab
         };
         table
             .entries()

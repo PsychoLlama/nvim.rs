@@ -26,12 +26,12 @@ use crate::profile::profile_zero;
 use crate::semsg;
 use crate::syntax::MSG_NO_ITEMS;
 use crate::syntax::SYN_TIME_ON;
+use crate::syntax::SynTime;
 use crate::syntax::cur_pattern_count;
 use crate::syntax::cur_syn_block;
 use crate::syntax::syntax_present;
 use crate::types::ExArg;
 use crate::types::ProfTime;
-use crate::types::SynTime;
 use crate::ui::state::COLUMNS;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
@@ -66,7 +66,14 @@ fn syntime_clear() {
         return;
     }
     for idx in 0..cur_pattern_count() {
-        syn_clear_time(cur_syn_block().edit().pattern_mut(idx).sp_time.get_mut());
+        syn_clear_time(
+            cur_syn_block()
+                .edit()
+                .syntax
+                .pattern_mut(idx)
+                .sp_time
+                .get_mut(),
+        );
     }
 }
 
@@ -104,7 +111,7 @@ fn syntime_report() {
     for idx in 0..cur_pattern_count() {
         let block = cur_syn_block();
         let held = block.read();
-        let spp = held.pattern(idx);
+        let spp = held.syntax.pattern(idx);
         let time = spp.sp_time.get();
         if time.count <= 0 {
             continue;

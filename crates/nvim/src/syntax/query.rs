@@ -21,10 +21,10 @@ use crate::winlayer::Win;
 /// Does this window's block define any syntax at all?
 pub(crate) fn syntax_present(win: Win) -> bool {
     let block = win.syntax();
-    !block.read().b_syn_patterns.is_empty()
-        || !block.read().b_syn_clusters.is_empty()
-        || !block.read().b_keywtab.is_empty()
-        || !block.read().b_keywtab_ic.is_empty()
+    !block.read().syntax.b_syn_patterns.is_empty()
+        || !block.read().syntax.b_syn_clusters.is_empty()
+        || !block.read().syntax.b_keywtab.is_empty()
+        || !block.read().syntax.b_keywtab_ic.is_empty()
 }
 
 impl Win {
@@ -105,7 +105,10 @@ pub(crate) fn syn_get_foldlevel(window: Win, lnum: LineNr) -> c_int {
 
     // Answer quickly when there are no fold items at all.
     let block = window.syntax();
-    if block.read().b_syn_folditems != 0 && !block.read().b_syn_error && !block.read().b_syn_slow {
+    if block.read().syntax.b_syn_folditems != 0
+        && !block.read().syntax.b_syn_error
+        && !block.read().syntax.b_syn_slow
+    {
         level = with_parser(|parser| parser.fold_level(EditorSyntax::of_window(window), lnum));
     }
 

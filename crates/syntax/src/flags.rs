@@ -18,9 +18,9 @@
 
 #![forbid(unsafe_code)]
 
-crate::flag_set! {
+::flags::flag_set! {
     /// One bitmask, shared by three carriers -- see the module docs.
-    pub(crate) struct SynFlags;
+    pub struct SynFlags;
 
     /// Not matched at the top level: only inside an item that `contains=` it.
     const CONTAINED = 0x01;

@@ -109,17 +109,17 @@ pub(crate) fn syn_cmd_sync(args: &mut ExArg, _syncing: c_int) {
 
         if word == b"CCOMMENT" {
             if !args.skip {
-                cur_syn_block().edit().b_syn_sync_flags |= SF_CCOMMENT;
+                cur_syn_block().edit().syntax.b_syn_sync_flags |= SF_CCOMMENT;
             }
             if !ends_excmd(args.line.byte_at(next_arg)) {
                 arg_end = args.line.skip_to_white(next_arg);
                 if !args.skip {
                     let name = args.line.slice_at(next_arg, arg_end - next_arg);
-                    cur_syn_block().edit().b_syn_sync_id = id16(syn_check_group(name));
+                    cur_syn_block().edit().syntax.b_syn_sync_id = id16(syn_check_group(name));
                 }
                 next_arg = args.line.skip_white(arg_end);
             } else if !args.skip {
-                cur_syn_block().edit().b_syn_sync_id = id16(syn_name2id(c"Comment"));
+                cur_syn_block().edit().syntax.b_syn_sync_id = id16(syn_name2id(c"Comment"));
             }
         } else if let Some(count) = sync_count_key(word) {
             if word.get(count.digits_at - 1) != Some(&b'=')
@@ -132,15 +132,15 @@ pub(crate) fn syn_cmd_sync(args: &mut ExArg, _syncing: c_int) {
             if !args.skip {
                 let block = cur_syn_block();
                 match count.field {
-                    SyncField::MinLines => block.edit().b_syn_sync_minlines = n,
-                    SyncField::MaxLines => block.edit().b_syn_sync_maxlines = n,
-                    SyncField::LineBreaks => block.edit().b_syn_sync_linebreaks = n,
+                    SyncField::MinLines => block.edit().syntax.b_syn_sync_minlines = n,
+                    SyncField::MaxLines => block.edit().syntax.b_syn_sync_maxlines = n,
+                    SyncField::LineBreaks => block.edit().syntax.b_syn_sync_linebreaks = n,
                 }
             }
         } else if word == b"FROMSTART" {
             if !args.skip {
-                cur_syn_block().edit().b_syn_sync_minlines = MAXLNUM.get();
-                cur_syn_block().edit().b_syn_sync_maxlines = 0;
+                cur_syn_block().edit().syntax.b_syn_sync_minlines = MAXLNUM.get();
+                cur_syn_block().edit().syntax.b_syn_sync_maxlines = 0;
             }
         } else if word == b"LINECONT" {
             match sync_linecont(args, next_arg) {
@@ -204,7 +204,7 @@ fn sync_linecont(args: &ExArg, next_arg: usize) -> Result<usize, SyntaxError> {
     if delim == 0 {
         return Err(SyntaxError::Unexplained); // missing pattern
     }
-    if cur_syn_block().read().b_syn_linecont_pat.is_some() {
+    if cur_syn_block().read().syntax.b_syn_linecont_pat.is_some() {
         return Err(SyntaxError::LineContTwice);
     }
     let arg_end = next_arg + 1 + skip_regexp_at(args.line.tail(next_arg + 1), char_delim(delim), 1);
@@ -217,20 +217,21 @@ fn sync_linecont(args: &ExArg, next_arg: usize) -> Result<usize, SyntaxError> {
         // Store the pattern and its compiled program. 'cpoptions' is
         // emptied first, to avoid the 'l' flag.
         let pat = name_in(args.line.slice_at(next_arg + 1, arg_end - next_arg - 1));
-        let value = block.read().b_syn_ic;
-        block.edit().b_syn_linecont_ic = value;
+        let value = block.read().syntax.b_syn_ic;
+        block.edit().syntax.b_syn_linecont_ic = value;
         let _cpo = SavedCpo::empty();
         block
             .edit()
+            .syntax
             .b_syn_linecont_prog
             .put(vim_regcomp(&pat, RE_MAGIC));
-        syn_clear_time(block.edit().b_syn_linecont_time.get_mut());
+        syn_clear_time(block.edit().syntax.b_syn_linecont_time.get_mut());
 
-        if block.read().b_syn_linecont_prog.is_none() {
+        if block.read().syntax.b_syn_linecont_prog.is_none() {
             // The compiler has said why.
             return Err(SyntaxError::Reported(Failed));
         }
-        block.edit().b_syn_linecont_pat = Some(pat);
+        block.edit().syntax.b_syn_linecont_pat = Some(pat);
     }
     Ok(args.line.skip_white(arg_end + 1))
 }

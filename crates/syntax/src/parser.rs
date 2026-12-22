@@ -27,56 +27,57 @@
 
 use core::ffi::c_int;
 
-use super::IdList;
-use super::host::Host;
-use super::{ExtMatchRef, StateItem, SynFlags};
-use crate::types::{ColNr, LPos, LineNr};
+use crate::IdList;
+use crate::host::Host;
+use crate::{StateItem, SynFlags};
+use pos::{ColNr, LPos, LineNr};
+use regexp::ExtMatchRef;
 use unicode::WordSet;
 
 /// The match [`SynState::current_attr`] found ahead of the current column and
 /// has not pushed yet.
 #[derive(Clone, Debug)]
-pub(crate) struct NextMatch {
+pub struct NextMatch {
     /// Its pattern; -1 for "not looked yet".
-    pub(crate) idx: c_int,
+    pub idx: c_int,
     /// The column it starts at; `MAXCOL` for "nothing found in this line".
-    pub(crate) col: ColNr,
+    pub col: ColNr,
     /// Where the match ends, and where its highlighting starts and ends.
-    pub(crate) m_endpos: LPos,
-    pub(crate) h_startpos: LPos,
-    pub(crate) h_endpos: LPos,
+    pub m_endpos: LPos,
+    pub h_startpos: LPos,
+    pub h_endpos: LPos,
     /// For a region: where its start match ends, and where the end match's
     /// own highlighting ends.
-    pub(crate) eos_pos: LPos,
-    pub(crate) eoe_pos: LPos,
+    pub eos_pos: LPos,
+    pub eoe_pos: LPos,
     /// The end pattern's index when it has a `matchgroup=`, else 0.
-    pub(crate) end_idx: c_int,
-    pub(crate) flags: SynFlags,
+    pub end_idx: c_int,
+    pub flags: SynFlags,
     /// The start match's `\z(` captures.
-    pub(crate) extmatch: Option<ExtMatchRef>,
+    pub extmatch: Option<ExtMatchRef>,
 }
 
 /// What the last attribute walk decided about the current position. The
 /// query API reads these back, so they outlive the call that set them.
 #[derive(Debug)]
-pub(crate) struct CurrentAttr {
+pub struct CurrentAttr {
     /// Attribute number of the current character.
-    pub(crate) attr: c_int,
+    pub attr: c_int,
     /// Syntax id of the current character, before and after transparency.
-    pub(crate) id: c_int,
-    pub(crate) trans_id: c_int,
+    pub id: c_int,
+    pub trans_id: c_int,
     /// `HL_*` flags of the current character.
-    pub(crate) flags: SynFlags,
+    pub flags: SynFlags,
     /// Sequence number of the item the current character belongs to, which
     /// is what tells two runs of the same group apart.
-    pub(crate) seqnr: c_int,
+    pub seqnr: c_int,
     /// The `cchar=` of the current character, for `conceal`.
-    pub(crate) sub_char: c_int,
+    pub sub_char: c_int,
 }
 
 impl CurrentAttr {
     /// Nothing: outside every item.
-    pub(crate) const NONE: CurrentAttr = CurrentAttr {
+    pub const NONE: CurrentAttr = CurrentAttr {
         attr: 0,
         id: 0,
         trans_id: 0,
@@ -90,7 +91,7 @@ impl CurrentAttr {
 /// The line being parsed, copied out of the memline: see
 /// [`SynState::curline`].
 #[derive(Debug)]
-pub(crate) struct ParsedLine {
+pub struct ParsedLine {
     /// Which line of which buffer at which change the copy is of; line 0
     /// is no line. The buffer by its number, not its address: a buffer
     /// freed and another allocated in its place would compare equal.
@@ -113,66 +114,66 @@ impl ParsedLine {
 }
 
 #[derive(Debug)]
-pub(crate) struct SynState<H> {
+pub struct SynState<H> {
     // --------------------------------------------------- what is parsed
     /// The buffer and block being parsed, and the editor around them.
     /// `None` until the first start. Kept between calls: the next start
     /// compares it to decide whether the state still applies.
-    pub(crate) host: Option<H>,
+    pub host: Option<H>,
     /// The buffer's change tick at the last start: a change may have
     /// invalidated the state, so it counts as part of the buffer's identity.
-    pub(crate) changedtick: i64,
+    pub changedtick: i64,
     /// When parsing must give up ('redrawtime'), or `None` for no limit.
-    pub(crate) deadline: Option<u64>,
+    pub deadline: Option<u64>,
     /// The keyword characters while matching: `:syntax iskeyword`'s, set
     /// for the duration of a match by [`SynState::install_syntax_chartab`].
     /// `None` reads the buffer's own 'iskeyword'. The buffer's table is never
     /// touched, so nothing that runs meanwhile sees the syntax one.
-    pub(crate) words: Option<WordSet>,
+    pub words: Option<WordSet>,
     /// A match ran out of 'redrawtime' and turned the highlighting off,
     /// which the host says when the call is over.
-    pub(crate) too_slow: bool,
+    pub too_slow: bool,
 
     // ------------------------------------------------------ where it is
     /// The line being parsed.
-    pub(crate) lnum: LineNr,
+    pub lnum: LineNr,
     /// The column being parsed.
-    pub(crate) col: ColNr,
+    pub col: ColNr,
     /// Whether the state at [`Self::lnum`] has been put in the cache.
-    pub(crate) state_stored: bool,
+    pub state_stored: bool,
     /// Whether the line has been parsed to its end.
-    pub(crate) finished: bool,
+    pub finished: bool,
     /// Counts the lines parsed, so a pattern can tell that what it
     /// remembered of a line (`sp_line_id`) is about this one.
-    pub(crate) line_id: c_int,
+    pub line_id: c_int,
 
     // ---------------------------------------------- what it is inside
     /// The state stack, outermost item first: what the parser is inside at
     /// [`Self::col`]. Empty while invalid.
-    pub(crate) stack: Vec<StateItem>,
+    pub stack: Vec<StateItem>,
     /// Whether the stack describes a real position: upstream's
     /// `VALID_STATE`, which it keeps in the growarray's `ga_itemsize`.
-    pub(crate) stack_valid: bool,
+    pub stack_valid: bool,
     /// Stack index of the outermost `keepend` item in effect, or -1.
-    pub(crate) keepend_level: c_int,
+    pub keepend_level: c_int,
     /// The sequence number the next pushed item gets.
-    pub(crate) next_seqnr: c_int,
+    pub next_seqnr: c_int,
     /// The `nextgroup=` list in effect, or none: the list of the pattern,
     /// keyword or item that set it.
-    pub(crate) next_list: IdList,
+    pub next_list: IdList,
     /// The `skipwhite`/`skipnl`/`skipempty` flags that came with it.
-    pub(crate) next_flags: SynFlags,
+    pub next_flags: SynFlags,
     /// A copy of line `lnum`, which the per-column step reads.
-    pub(crate) line: ParsedLine,
+    pub line: ParsedLine,
 
     // --------------------------------------------------- what it found
     /// The match found ahead of the current column.
-    pub(crate) next_match: NextMatch,
+    pub next_match: NextMatch,
     /// The previous column found a match it could not use (an empty one,
     /// or one already matched there), so the next must look again.
-    pub(crate) try_next_column: bool,
+    pub try_next_column: bool,
     /// What the last attribute walk decided.
-    pub(crate) current: CurrentAttr,
+    pub current: CurrentAttr,
 }
 
 impl<H: Host> SynState<H> {
@@ -187,7 +188,7 @@ impl<H: Host> SynState<H> {
     /// ([`SynState::current_attr`]) and of every line ([`SynState::start`])
     /// runs.
     #[inline]
-    pub(crate) fn curline(&mut self) -> &[u8] {
+    pub fn curline(&mut self) -> &[u8] {
         if self.line.lnum != self.lnum || self.line.buffer != self.host().buffer_key() {
             self.reload_line(self.host().changedtick());
         }
@@ -197,7 +198,7 @@ impl<H: Host> SynState<H> {
     /// [`SynState::curline`]'s check, and also whether the buffer changed
     /// since the copy was made.
     #[inline]
-    pub(crate) fn sync_line(&mut self) {
+    pub fn sync_line(&mut self) {
         let host = self.host();
         let changedtick = host.changedtick();
         let line = &self.line;
@@ -210,12 +211,12 @@ impl<H: Host> SynState<H> {
     }
 
     /// Forget the line copy, so the next read fetches the line.
-    pub(crate) fn forget_line(&mut self) {
+    pub fn forget_line(&mut self) {
         self.line.lnum = LineNr::ZERO;
     }
 
     /// Forget the line copy if it was made before change `changedtick`.
-    pub(crate) fn line_changed_since(&mut self, changedtick: i64) {
+    pub fn line_changed_since(&mut self, changedtick: i64) {
         if self.line.changedtick != changedtick {
             self.line.lnum = LineNr::ZERO;
         }
@@ -234,14 +235,14 @@ impl<H: Host> SynState<H> {
 
     /// The copy [`SynState::curline`] last made, without checking it.
     #[inline]
-    pub(crate) fn line_bytes(&self) -> &[u8] {
+    pub fn line_bytes(&self) -> &[u8] {
         &self.line.bytes
     }
 }
 
 impl<H: Host> SynState<H> {
     /// A parser that has never started.
-    pub(crate) fn new() -> SynState<H> {
+    pub fn new() -> SynState<H> {
         let zero = LPos {
             lnum: LineNr::ZERO,
             col: ColNr::ZERO,
@@ -287,8 +288,14 @@ impl<H: Host> SynState<H> {
     /// # Panics
     ///
     /// Before the first start -- a parse step with no parse under way.
-    #[inline]
-    pub(crate) fn host(&self) -> H {
+    #[inline(always)]
+    pub fn host(&self) -> H {
         self.host.expect("syntax_start named a block")
+    }
+}
+
+impl<H: Host> Default for SynState<H> {
+    fn default() -> Self {
+        SynState::new()
     }
 }

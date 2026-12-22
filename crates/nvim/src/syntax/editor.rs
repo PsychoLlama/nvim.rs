@@ -12,6 +12,7 @@
 use core::ffi::c_int;
 
 use crate::buffer::buf_get_changedtick;
+use crate::charset::display::foldcase;
 use crate::drawscreen::state::display_tick;
 use crate::fold::fold_update_all;
 use crate::fold::foldmethod_is_syntax;
@@ -22,15 +23,17 @@ use crate::input::state::GOT_INT;
 use crate::memline::Lines;
 use crate::memline::ml_get_buf_len;
 use crate::message::msg;
+use crate::optionstr::OptString;
 use crate::os::input::line_breakcheck;
 use crate::profile::profile_start;
 use crate::regexp::{OwnedProg, RegMMatch, vim_regexec_syntax};
-use crate::syntax::host::{Exec, Found, Host, Search};
 use crate::syntax::{SYN_TIME_ON, SynBlockRef, SynEdit, SynFlags, SynRead, SynState};
 use crate::types::{ColNr, LPos, LineNr, ProfTime};
 use crate::ui::state::ROWS;
 use crate::winlayer::graph::{switch_buffer, switch_window};
 use crate::winlayer::{Buf, BufId, Win, WinId, windows};
+use ::syntax::{Block, Exec, Found, Host, Search};
+use core::ops::{Deref, DerefMut};
 use i18n::gettext;
 use unicode::{Codepoint, WordSet};
 
@@ -62,18 +65,52 @@ impl EditorSyntax {
     }
 }
 
-impl Host for EditorSyntax {
-    type Read = SynRead<'static>;
-    type Edit = SynEdit<'static>;
+/// The engine's part of a block, borrowed through its owner.
+#[clippy::has_significant_drop]
+pub(crate) struct EngineRead(SynRead<'static>);
+
+/// The engine's part of a block, lent mutably through its owner.
+#[clippy::has_significant_drop]
+pub(crate) struct EngineEdit(SynEdit<'static>);
+
+impl Deref for EngineRead {
+    type Target = Block<OwnedProg>;
 
     #[inline(always)]
-    fn read(self) -> SynRead<'static> {
-        self.block.read()
+    fn deref(&self) -> &Block<OwnedProg> {
+        &self.0.syntax
+    }
+}
+
+impl Deref for EngineEdit {
+    type Target = Block<OwnedProg>;
+
+    #[inline(always)]
+    fn deref(&self) -> &Block<OwnedProg> {
+        &self.0.syntax
+    }
+}
+
+impl DerefMut for EngineEdit {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut Block<OwnedProg> {
+        &mut self.0.syntax
+    }
+}
+
+impl Host for EditorSyntax {
+    type Prog = OwnedProg;
+    type Read = EngineRead;
+    type Edit = EngineEdit;
+
+    #[inline(always)]
+    fn read(self) -> EngineRead {
+        EngineRead(self.block.read())
     }
 
     #[inline(always)]
-    fn edit(self) -> SynEdit<'static> {
-        self.block.edit()
+    fn edit(self) -> EngineEdit {
+        EngineEdit(self.block.edit())
     }
 
     fn same_target(self, other: EditorSyntax) -> bool {
@@ -117,6 +154,17 @@ impl Host for EditorSyntax {
     #[inline]
     fn words(self) -> WordSet {
         WordSet(self.buffer.b_chartab())
+    }
+
+    fn syntax_words(self) -> Option<WordSet> {
+        let held = self.block.read();
+        let words = (!held.b_syn_isk.is_unset()).then(|| WordSet(held.b_syn_chartab));
+        drop(held);
+        words
+    }
+
+    fn fold_keyword(self, keyword: &[u8], room: usize) -> Vec<u8> {
+        foldcase(keyword, Some(room))
     }
 
     #[inline]
@@ -397,7 +445,7 @@ pub(crate) fn syntax_check_changed(lnum: LineNr) -> bool {
 
 /// Free a synblock's whole cache.
 pub(crate) fn syn_stack_free_block(block: SynBlockRef) {
-    block.edit().b_sst.clear();
+    block.edit().syntax.b_sst.clear();
 }
 
 /// Free a synblock's cache and force a resync everywhere.
@@ -433,7 +481,7 @@ pub(crate) fn syn_stack_apply_changes(buffer: Buf) {
 /// [`StateCache::apply_changes`](super::StateCache::apply_changes) for one
 /// block, with `buffer`'s change.
 fn syn_stack_apply_changes_block(block: SynBlockRef, buffer: Buf) {
-    let linebreaks = block.read().b_syn_sync_linebreaks;
+    let linebreaks = block.read().syntax.b_syn_sync_linebreaks;
     let (top, bot, xlines) = (
         buffer.b_mod_top(),
         buffer.b_mod_bot(),
@@ -441,6 +489,7 @@ fn syn_stack_apply_changes_block(block: SynBlockRef, buffer: Buf) {
     );
     block
         .edit()
+        .syntax
         .b_sst
         .apply_changes(linebreaks, top, bot, xlines);
 }

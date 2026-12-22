@@ -35,7 +35,7 @@ pub use self::buffer::{
     FLOAT_RELATIVE_CURSOR, FLOAT_RELATIVE_EDITOR, FLOAT_RELATIVE_LASTSTATUS, FLOAT_RELATIVE_MOUSE,
     FLOAT_RELATIVE_TABLINE, FLOAT_RELATIVE_WINDOW, FcsChars, FloatAnchor, FloatRelative,
     GetFileFlags, GetFileRet, LLPos, LcsChars, MatchItem, MatchState, PosSave, Shown, SynBlock,
-    SynTime, Taggy, WinConfig, WinSplit, WinStyle, file_buffer_b_signcols,
+    Taggy, WinConfig, WinSplit, WinStyle, file_buffer_b_signcols,
 };
 pub use self::cmdidx::CmdIdx;
 pub use self::eval::{

@@ -52,6 +52,7 @@ dependencies = [
  "nvim-spell",
  "nvim-statusline",
  "nvim-streams",
+ "nvim-syntax",
  "nvim-tagsfile",
  "nvim-terminfo",
  "nvim-termkey",
@@ -353,6 +354,17 @@ dependencies = [
  "nvim-globalcell",
  "nvim-logmsg",
  "nvim-uv",
+]
+
+[[package]]
+name = "nvim-syntax"
+version = "0.0.0"
+dependencies = [
+ "nvim-flags",
+ "nvim-hashtab",
+ "nvim-pos",
+ "nvim-regexp",
+ "nvim-unicode",
 ]
 
 [[package]]

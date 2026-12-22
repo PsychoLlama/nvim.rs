@@ -201,7 +201,7 @@ pub(crate) fn read_item_options(
     conceal_char: &mut c_int,
     skip: bool,
 ) -> Result<usize, SyntaxError> {
-    if cur_syn_block().read().b_syn_conceal != 0 {
+    if cur_syn_block().read().syntax.b_syn_conceal != 0 {
         opt.flags |= SynFlags::CONCEAL;
     }
 
@@ -279,7 +279,7 @@ fn read_sync_group(line: &[u8], at: usize, opt: &mut SynOptArg) -> Result<usize,
         // SAFETY: an owned NUL-terminated copy of the name.
         let syn_id = syn_name2id(&owned);
         let block = cur_syn_block();
-        let found = block.read().patterns().iter().rposition(|spp| {
+        let found = block.read().syntax.patterns().iter().rposition(|spp| {
             c_int::from(spp.sp_syn.id) == syn_id && c_int::from(spp.sp_type) == SPTYPE_START
         });
         match found {

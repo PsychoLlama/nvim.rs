@@ -355,7 +355,7 @@ fn find_changed_lines(win: Win, buffer: Buf, rg: &mut Regions) {
             rg.mod_top = buffer.b_mod_top();
             // Lines above the change may be included in a pattern match.
             if syntax_present(win) {
-                rg.mod_top -= buffer.read().b_s.b_syn_sync_linebreaks;
+                rg.mod_top -= buffer.read().b_s.syntax.b_syn_sync_linebreaks;
                 rg.mod_top = rg.mod_top.max(LineNr::ONE);
             }
         }

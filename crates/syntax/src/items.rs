@@ -11,44 +11,44 @@
 
 #![forbid(unsafe_code)]
 
+use crate::EMPTY_STATE_ITEM;
+use crate::IdList;
+use crate::SPTYPE_START;
+use crate::StateItem;
+use crate::SynFlags;
+use crate::SynState;
+use crate::host::Host;
+use crate::limit_pos_zero;
 use crate::narrow::as_index;
 use crate::narrow::count_as_int;
-use crate::syntax::EMPTY_STATE_ITEM;
-use crate::syntax::IdList;
-use crate::syntax::SPTYPE_START;
-use crate::syntax::StateItem;
-use crate::syntax::SynFlags;
-use crate::syntax::SynState;
-use crate::syntax::host::Host;
-use crate::syntax::limit_pos_zero;
-use crate::types::ColNr;
-use crate::types::LPos;
-use crate::types::LineNr;
 use core::ffi::c_int;
+use pos::ColNr;
+use pos::LPos;
+use pos::LineNr;
 
 impl<H: Host> SynState<H> {
     /// Number of items on the state stack.
     #[inline(always)]
-    pub(crate) fn state_len(&self) -> c_int {
+    pub fn state_len(&self) -> c_int {
         count_as_int(self.stack.len())
     }
 
     /// The item at `i` on the state stack (0 is the outermost).
     #[inline(always)]
-    pub(crate) fn item(&self, i: c_int) -> &StateItem {
+    pub fn item(&self, i: c_int) -> &StateItem {
         &self.stack[as_index(i)]
     }
 
     /// The item at `i`, to change.
     #[inline(always)]
-    pub(crate) fn item_mut(&mut self, i: c_int) -> &mut StateItem {
+    pub fn item_mut(&mut self, i: c_int) -> &mut StateItem {
         &mut self.stack[as_index(i)]
     }
 
     /// The index of the innermost item. Only meaningful when the stack is not
     /// empty.
     #[inline(always)]
-    pub(crate) fn top(&self) -> c_int {
+    pub fn top(&self) -> c_int {
         self.state_len() - 1
     }
 
@@ -57,7 +57,7 @@ impl<H: Host> SynState<H> {
     /// Answers the index of the item now on top, which is the `matchgroup=`
     /// item for a region's start pattern when there is one and the region
     /// itself otherwise.
-    pub(crate) fn push_next_match(&mut self) -> c_int {
+    pub fn push_next_match(&mut self) -> c_int {
         let idx = self.next_match.idx;
         // What the pattern says, copied out: the end search below matches
         // and installs the syntax's character table in the buffer, neither
@@ -166,14 +166,14 @@ impl<H: Host> SynState<H> {
     /// `si_seqnr` orders items that begin at the same column; `synstack()`
     /// reports it and the state-stack equality test compares it.
     #[inline]
-    pub(crate) fn take_seqnr(&mut self) -> c_int {
+    pub fn take_seqnr(&mut self) -> c_int {
         let n = self.next_seqnr;
         self.next_seqnr = n + 1;
         n
     }
 
     /// Pop every item on the stack whose end the driver has now reached.
-    pub(crate) fn check_state_ends(&mut self) {
+    pub fn check_state_ends(&mut self) {
         let mut cur = self.top();
         loop {
             let (lnum, col) = (self.lnum, self.col);
@@ -266,7 +266,7 @@ impl<H: Host> SynState<H> {
 
     /// Fill in `si_id`, `si_attr`, `si_trans_id` and `si_cont_list` for the
     /// item at `idx`, from the pattern it came from.
-    pub(crate) fn update_si_attr(&mut self, idx: c_int) {
+    pub fn update_si_attr(&mut self, idx: c_int) {
         let si_idx = self.item(idx).si_idx;
         if si_idx < 0 {
             return; // a keyword; should not happen
@@ -323,7 +323,7 @@ impl<H: Host> SynState<H> {
 
     /// Propagate the end of every "keepend" item on the stack to the items
     /// it contains, so none of them can reach past it.
-    pub(crate) fn check_keepend(&mut self) {
+    pub fn check_keepend(&mut self) {
         // This check can consume a lot of time; only do it from the level
         // where there really is a keepend.
         if self.keepend_level < 0 {
@@ -374,7 +374,7 @@ impl<H: Host> SynState<H> {
     ///
     /// `startcol` is where to start looking; `force` overrules an end the
     /// item already has.
-    pub(crate) fn update_si_end(&mut self, at: c_int, startcol: c_int, force: bool) {
+    pub fn update_si_end(&mut self, at: c_int, startcol: c_int, force: bool) {
         let sip = self.item(at);
         if sip.si_idx < 0 {
             return; // a keyword has no end pattern
@@ -432,7 +432,7 @@ impl<H: Host> SynState<H> {
     ///
     /// A push on an invalid stack is dropped; upstream would grow the garray
     /// it had just declared dead.
-    pub(crate) fn push_current_state(&mut self, idx: c_int) {
+    pub fn push_current_state(&mut self, idx: c_int) {
         if self.stack_valid {
             self.stack.push(StateItem {
                 si_idx: idx,
@@ -442,7 +442,7 @@ impl<H: Host> SynState<H> {
     }
 
     /// Pop the innermost item off the state stack.
-    pub(crate) fn pop_current_state(&mut self) {
+    pub fn pop_current_state(&mut self) {
         self.stack.pop();
         // After the end of a pattern, try matching a keyword or pattern
         // again.

@@ -52,7 +52,6 @@ pub use ::regexp::{
     NfaRegProg, RE_AUTO, RE_MAGIC, RE_NOBREAK, RE_STRICT, RE_STRING, REX_ALL, REX_SET, REX_USE,
     RegCompiler, bt_regcomp, char_delim, nfa_regcomp,
 };
-pub(crate) use ::regexp::{ExtMatch, ExtMatchIo, ExtMatchRef};
 
 pub const REGSUB_BACKSLASH: c_uint = 4;
 pub const REGSUB_MAGIC: c_uint = 2;

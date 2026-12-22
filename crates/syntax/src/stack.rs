@@ -18,28 +18,27 @@
 
 #![forbid(unsafe_code)]
 
+use crate::host::Host;
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
-use crate::syntax::host::Host;
 use core::ffi::c_int;
 
-use crate::regexp::ExtMatchRef;
-use crate::syntax::EMPTY_STATE_ITEM;
-use crate::syntax::IdList;
-use crate::syntax::SST_DIST;
-use crate::syntax::SST_MAX_ENTRIES;
-use crate::syntax::SST_MIN_ENTRIES;
-use crate::syntax::StateItem;
-use crate::syntax::SynFlags;
-use crate::syntax::SynState;
-use crate::types::DispTick;
-use crate::types::LineNr;
+use crate::EMPTY_STATE_ITEM;
+use crate::IdList;
+use crate::SST_DIST;
+use crate::SST_MAX_ENTRIES;
+use crate::SST_MIN_ENTRIES;
+use crate::StateItem;
+use crate::SynFlags;
+use crate::SynState;
+use pos::LineNr;
+use regexp::ExtMatchRef;
 use unicode::strcmp_ic_in;
 
 /// An entry of a [`StateCache`]: its index in the cache's array. Stable
-/// until the cache is resized, which only [`syn_stack_alloc`] does, before
+/// until the cache is resized, which only [`SynState::stack_alloc`] does, before
 /// any is handed out.
-pub(crate) type EntryId = usize;
+pub type EntryId = usize;
 
 /// One item of a cached state stack: what [`load_current_state`] needs to
 /// rebuild a [`StateItem`]. The rest of the item it works out again.
@@ -54,11 +53,11 @@ struct CachedItem {
 
 /// The parser's state at the start of one line, as the cache keeps it.
 #[derive(Debug)]
-pub(crate) struct CachedState {
+pub struct CachedState {
     /// The next entry on whichever list this one is on.
     next: Option<EntryId>,
     /// The line this is the state at the start of.
-    pub(crate) lnum: LineNr,
+    pub lnum: LineNr,
     /// The state stack, outermost item first.
     items: Vec<CachedItem>,
     /// The pending `nextgroup=` list and its flags.
@@ -66,10 +65,10 @@ pub(crate) struct CachedState {
     next_flags: SynFlags,
     /// `display_tick` when the entry was stored, which the cleanup ages
     /// entries by.
-    tick: DispTick,
+    tick: u64,
     /// The line that has to be parsed again before the entry can be trusted,
     /// or 0 when it can be now.
-    pub(crate) change_lnum: LineNr,
+    pub change_lnum: LineNr,
 }
 
 impl CachedState {
@@ -86,12 +85,12 @@ impl CachedState {
 
 /// A syntax block's cache of parser states.
 ///
-/// A fixed number of entries -- [`syn_stack_alloc`] sizes it to the buffer
+/// A fixed number of entries -- [`SynState::stack_alloc`] sizes it to the buffer
 /// -- each on one of two lists: the used entries, lowest line first, and the
 /// free ones. A freed entry keeps its item `Vec`'s capacity, so recycling
 /// it does not allocate.
 #[derive(Debug)]
-pub(crate) struct StateCache {
+pub struct StateCache {
     entries: Vec<CachedState>,
     first: Option<EntryId>,
     free: Option<EntryId>,
@@ -100,7 +99,7 @@ pub(crate) struct StateCache {
 
 impl StateCache {
     /// No entries at all: not allocated yet.
-    pub(crate) const fn new() -> StateCache {
+    pub const fn new() -> StateCache {
         StateCache {
             entries: Vec::new(),
             first: None,
@@ -111,40 +110,53 @@ impl StateCache {
 
     /// Whether the cache has been allocated -- upstream's non-null
     /// `b_sst_array`, which every parse checks before it starts.
-    pub(crate) fn is_allocated(&self) -> bool {
+    #[inline]
+    pub fn is_allocated(&self) -> bool {
         !self.entries.is_empty()
     }
 
+    /// Whether the cache has no entries at all: never allocated, or freed.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// How many entries the cache has, used or free.
-    pub(crate) fn len(&self) -> usize {
+    #[inline]
+    pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// How many of them are free.
-    pub(crate) fn free_count(&self) -> usize {
+    #[inline]
+    pub fn free_count(&self) -> usize {
         self.free_count
     }
 
     /// The used entry for the lowest line, if any.
-    pub(crate) fn first(&self) -> Option<EntryId> {
+    #[inline]
+    pub fn first(&self) -> Option<EntryId> {
         self.first
     }
 
     /// The used entry after `id`.
-    pub(crate) fn next(&self, id: EntryId) -> Option<EntryId> {
+    #[inline]
+    pub fn next(&self, id: EntryId) -> Option<EntryId> {
         self.entries[id].next
     }
 
-    pub(crate) fn entry(&self, id: EntryId) -> &CachedState {
+    #[inline]
+    pub fn entry(&self, id: EntryId) -> &CachedState {
         &self.entries[id]
     }
 
-    pub(crate) fn entry_mut(&mut self, id: EntryId) -> &mut CachedState {
+    #[inline]
+    pub fn entry_mut(&mut self, id: EntryId) -> &mut CachedState {
         &mut self.entries[id]
     }
 
     /// The used entries, lowest line first.
-    pub(crate) fn used(&self) -> impl Iterator<Item = EntryId> + '_ {
+    pub fn used(&self) -> impl Iterator<Item = EntryId> + '_ {
         ::core::iter::successors(self.first, |&id| self.next(id))
     }
 
@@ -153,7 +165,8 @@ impl StateCache {
     /// `None` when the list is empty or starts after `lnum` -- which is not
     /// the same as "no entry for this line", so a caller that needs an exact
     /// hit compares the entry's `lnum` itself.
-    pub(crate) fn find(&self, lnum: LineNr) -> Option<EntryId> {
+    #[inline]
+    pub fn find(&self, lnum: LineNr) -> Option<EntryId> {
         let mut prev = None;
         for id in self.used() {
             let at = self.entries[id].lnum;
@@ -169,7 +182,7 @@ impl StateCache {
     }
 
     /// Drop every entry: the cache is unallocated again.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         *self = StateCache::new();
     }
 
@@ -253,7 +266,7 @@ impl StateCache {
     /// `change_lnum`, the line that has to be re-parsed before the entry can
     /// be trusted again. `linebreaks` widens the change upwards (`:syntax
     /// sync linebreaks`).
-    pub(crate) fn apply_changes(&mut self, linebreaks: i32, top: LineNr, bot: LineNr, xlines: i32) {
+    pub fn apply_changes(&mut self, linebreaks: i32, top: LineNr, bot: LineNr, xlines: i32) {
         let mut prev: Option<EntryId> = None;
         let mut at = self.first;
         while let Some(id) = at {
@@ -297,7 +310,7 @@ impl StateCache {
     /// user is actually looking at cached. `lasttick` is the tick of the
     /// last parse; the tick wraps around, so an entry *above* it is older
     /// than any below it. The first entry is never a candidate.
-    fn cleanup(&mut self, dist: i32, lasttick: DispTick) -> bool {
+    fn cleanup(&mut self, dist: i32, lasttick: u64) -> bool {
         let Some(first) = self.first else {
             return false;
         };
@@ -353,7 +366,7 @@ impl Default for StateCache {
 impl<H: Host> SynState<H> {
     /// Allocate the parsed block's cache, or resize it when the buffer's
     /// length has moved far enough that the current size is a poor fit.
-    pub(crate) fn stack_alloc(&mut self) {
+    pub fn stack_alloc(&mut self) {
         let block = self.host();
         let lines = self.line_count().get();
         let want = clamp_entries(lines / SST_DIST + self.host().rows() * 2);
@@ -389,7 +402,7 @@ impl<H: Host> SynState<H> {
     ///
     /// Entries closer together than the normal distance are candidates; of
     /// those, the ones carrying the oldest display tick go.
-    pub(crate) fn stack_cleanup(&mut self) -> bool {
+    pub fn stack_cleanup(&mut self) -> bool {
         let block = self.host();
         if block.read().b_sst.first().is_none() {
             return false;
@@ -405,7 +418,7 @@ impl<H: Host> SynState<H> {
     /// The state must be valid for the *start* of that line. Answers the
     /// entry it went into, or `None` when there was nothing to store or no
     /// room.
-    pub(crate) fn store_current_state(&mut self) -> Option<EntryId> {
+    pub fn store_current_state(&mut self) -> Option<EntryId> {
         let block = self.host();
         let lnum = self.lnum;
         let mut sp = block.read().b_sst.find(lnum);
@@ -478,7 +491,7 @@ impl<H: Host> SynState<H> {
     }
 
     /// Copy cached entry `id` into the state.
-    pub(crate) fn load_current_state(&mut self, id: EntryId) {
+    pub fn load_current_state(&mut self, id: EntryId) {
         self.clear_current_state();
         self.validate_current_state();
         self.keepend_level = -1;
@@ -516,7 +529,7 @@ impl<H: Host> SynState<H> {
     ///
     /// Equality means the re-parse that produced the state has arrived back
     /// at what was cached, so everything below can be trusted again.
-    pub(crate) fn syn_stack_equal(&self, id: EntryId) -> bool {
+    pub fn syn_stack_equal(&self, id: EntryId) -> bool {
         let block = self.host();
         let held = block.read();
         let entry = held.b_sst.entry(id);
@@ -577,66 +590,41 @@ fn extmatch_equal(
 #[cfg(test)]
 mod tests {
     //! The state cache and the state stack, driven through the parser's own
-    //! steps over a bare buffer's block: what a stored
+    //! steps over a block of their own: what a stored
     //! entry holds, what loading it gives back, when two states are equal,
     //! and that every extmatch reference taken is given back.
 
     use super::*;
-    use crate::buffer::{bare_buffer, free_bare_buffer};
-    use crate::drawscreen::state::display_tick;
-    use crate::global_cell::{editor_state::Held, editor_state_lock};
-    use crate::regexp::ExtMatch;
-    use crate::syntax::{EditorSyntax, SPTYPE_MATCH, empty_synpat, sp_type_char};
-    use crate::ui::state::ROWS;
-    use crate::winlayer::Buf;
+    use crate::testing::{TestHost, World};
+    use crate::{SPTYPE_MATCH, empty_synpat, sp_type_char};
+    use regexp::ExtMatch;
 
-    /// A parser over a bare buffer's syntax block with `patterns` plain
-    /// match patterns, a cache of `entries` entries and an empty, valid state
-    /// stack. Dropping it puts the globals it touched back.
+    /// A parser over a block of its own with `patterns` plain match
+    /// patterns, a cache of `entries` entries and an empty, valid state
+    /// stack.
     #[derive(Debug)]
     struct Fixture {
-        parser: SynState<EditorSyntax>,
-        /// The buffer whose block the parser reaches through its handle.
-        buffer: Buf,
-        rows: c_int,
-        _held: Held,
+        parser: SynState<TestHost>,
+        host: TestHost,
     }
 
     impl Fixture {
         fn new(patterns: usize, entries: c_int) -> Fixture {
-            let held = editor_state_lock();
-            let buffer = bare_buffer();
-            let block = buffer.syntax();
+            let host = TestHost::new(World::default());
             for _ in 0..patterns {
                 let mut pattern = empty_synpat();
                 pattern.sp_type = sp_type_char(SPTYPE_MATCH);
-                block.edit().b_syn_patterns.push(pattern);
+                host.edit().b_syn_patterns.push(pattern);
             }
             let mut parser = SynState::new();
-            parser.host = Some(EditorSyntax {
-                win: None,
-                buf: buffer.try_id(),
-                buffer,
-                block,
-            });
+            parser.host = Some(host);
             parser.validate_current_state();
-            // More rows than entries keeps the cleanup from asking the
-            // (empty) buffer how long it is.
-            let rows = ROWS.replace(10_000);
             parser.resize_cache(entries);
-            Fixture {
-                parser,
-                buffer,
-                rows,
-                _held: held,
-            }
+            Fixture { parser, host }
         }
 
-        fn cache(&self) -> slot::ReadPart<'static, crate::types::Buffer, StateCache> {
-            self.buffer
-                .read()
-                .try_map(|b| Some(&b.b_s.b_sst))
-                .expect("a buffer has a state cache")
+        fn cache(&self) -> core::cell::Ref<'static, StateCache> {
+            core::cell::Ref::map(self.host.read(), |block| &block.b_sst)
         }
 
         /// The line numbers of the used entries, in list order.
@@ -674,15 +662,6 @@ mod tests {
         fn store(&mut self, lnum: LineNr) -> Option<EntryId> {
             self.parser.lnum = lnum;
             self.parser.store_current_state()
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            self.parser.invalidate_current_state();
-            self.parser.host = None;
-            ROWS.set(self.rows);
-            free_bare_buffer(self.buffer);
         }
     }
 
@@ -776,7 +755,7 @@ mod tests {
         let mut f = Fixture::new(1, 20);
         f.push(0, None);
         for (lnum, tick) in [(30, 3), (10, 1), (20, 2)] {
-            display_tick.set(tick);
+            f.host.0.tick.set(tick);
             f.store(LineNr::new(lnum));
         }
         assert_eq!(f.used_lines(), [10, 20, 30]);

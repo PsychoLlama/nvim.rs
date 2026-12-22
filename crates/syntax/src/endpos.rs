@@ -10,36 +10,33 @@
 
 #![forbid(unsafe_code)]
 
+use crate::host::{Found, Host, Search};
 use crate::narrow::as_index;
 use crate::narrow::number_as_col;
 use crate::narrow::{count_as_int, len_as_int};
-use crate::regexp::OwnedProg;
-use crate::syntax::host::{Found, Host, Search};
 use core::ffi::c_int;
 
-use crate::charset::display::foldcase;
-use crate::cstr;
-use crate::regexp::ExtMatch;
-use crate::regexp::ExtMatchIo;
-use crate::regexp::ExtMatchRef;
-use crate::syntax::IdList;
-use crate::syntax::KeyEntry;
-use crate::syntax::MAXKEYWLEN;
-use crate::syntax::PatOffsets;
-use crate::syntax::SPO_COUNT;
-use crate::syntax::SPO_HE_OFF;
-use crate::syntax::SPO_LC_OFF;
-use crate::syntax::SPO_ME_OFF;
-use crate::syntax::SPO_RE_OFF;
-use crate::syntax::SPTYPE_END;
-use crate::syntax::SPTYPE_SKIP;
-use crate::syntax::SPTYPE_START;
-use crate::syntax::SynFlags;
-use crate::syntax::SynState;
-use crate::types::ColNr;
-use crate::types::LPos;
-use crate::types::LineNr;
-use crate::types::SynTime;
+use crate::IdList;
+use crate::KeyEntry;
+use crate::MAXKEYWLEN;
+use crate::PatOffsets;
+use crate::SPO_COUNT;
+use crate::SPO_HE_OFF;
+use crate::SPO_LC_OFF;
+use crate::SPO_ME_OFF;
+use crate::SPO_RE_OFF;
+use crate::SPTYPE_END;
+use crate::SPTYPE_SKIP;
+use crate::SPTYPE_START;
+use crate::SynFlags;
+use crate::SynState;
+use crate::SynTime;
+use pos::ColNr;
+use pos::LPos;
+use pos::LineNr;
+use regexp::ExtMatch;
+use regexp::ExtMatchIo;
+use regexp::ExtMatchRef;
 
 /// What [`SynState::find_endpos`] found.
 ///
@@ -47,21 +44,21 @@ use crate::types::SynTime;
 /// and then every other field is meaningless -- the region continues into the
 /// next line. That spelling is upstream's, and callers test it directly.
 #[derive(Debug)]
-pub(crate) struct RegionEnd {
+pub struct RegionEnd {
     /// End of the match: where the region stops.
-    pub(crate) m_endpos: LPos,
+    pub m_endpos: LPos,
     /// End of the highlighting, which a `me=`/`he=` offset can pull in front
     /// of the match end.
-    pub(crate) hl_endpos: LPos,
+    pub hl_endpos: LPos,
     /// End of the END pattern's own match, for the `matchgroup=` item that
     /// highlights it.
-    pub(crate) eoe_pos: LPos,
+    pub eoe_pos: LPos,
     /// Index of the END pattern when it has a `matchgroup=` of its own, else
     /// 0.
-    pub(crate) end_idx: c_int,
+    pub end_idx: c_int,
     /// The flags of the END pattern that matched. `None` when none did; the
     /// caller keeps whatever flags it already had.
-    pub(crate) flags: Option<SynFlags>,
+    pub flags: Option<SynFlags>,
 }
 
 impl RegionEnd {
@@ -92,7 +89,7 @@ impl<H: Host> SynState<H> {
     /// The engine may hand back a *different* program (`vim_regexec_multi` can
     /// recompile), so the answer is written back into the pattern, and each
     /// pattern is timed into its own `sp_time`.
-    pub(crate) fn run_pattern(
+    pub fn run_pattern(
         &mut self,
         idx: c_int,
         lnum: LineNr,
@@ -137,7 +134,7 @@ impl<H: Host> SynState<H> {
     ///
     /// `start_ext` are the `\z(` submatches of the START pattern, which the END
     /// and SKIP patterns may refer to with `\z1`..`\z9`.
-    pub(crate) fn find_endpos(
+    pub fn find_endpos(
         &mut self,
         mut idx: c_int,
         startpos: LPos,
@@ -358,7 +355,7 @@ impl<H: Host> SynState<H> {
 }
 
 /// Limit `pos` not to be after `limit`.
-pub(crate) fn limit_pos(pos: &mut LPos, limit: LPos) {
+pub fn limit_pos(pos: &mut LPos, limit: LPos) {
     if pos.lnum > limit.lnum {
         *pos = limit;
     } else if pos.lnum == limit.lnum && pos.col > limit.col {
@@ -367,7 +364,7 @@ pub(crate) fn limit_pos(pos: &mut LPos, limit: LPos) {
 }
 
 /// [`limit_pos`], but a `pos` of line 0 -- "not set" -- takes the limit.
-pub(crate) fn limit_pos_zero(pos: &mut LPos, limit: LPos) {
+pub fn limit_pos_zero(pos: &mut LPos, limit: LPos) {
     if pos.lnum == LineNr::ZERO {
         *pos = limit;
     } else {
@@ -380,7 +377,7 @@ impl<H: Host> SynState<H> {
     ///
     /// `extra` is added when the offset is measured from the *start* of the match
     /// (`me=s+1`), which is how "one past" is spelled for a region's end.
-    pub(crate) fn syn_add_end_off(
+    pub fn syn_add_end_off(
         &self,
         spp: PatOffsets,
         regmatch: &Found,
@@ -410,12 +407,12 @@ impl<H: Host> SynState<H> {
 
     /// Apply the `ms=`/`hs=`/`rs=` start offset `idx` of `spp` to `regmatch`.
     ///
-    /// Differs from [`syn_add_end_off`] in three ways, all upstream's: the offset
+    /// Differs from [`SynState::syn_add_end_off`] in three ways, all upstream's: the offset
     /// flag lives in the *upper* half of `sp_off_flags`, a set flag means the
     /// offset is measured from the match *end* rather than its start, and a
     /// position past the last line is clamped to the end of the last line instead
     /// of to column 0.
-    pub(crate) fn syn_add_start_off(
+    pub fn syn_add_start_off(
         &self,
         spp: PatOffsets,
         regmatch: &Found,
@@ -471,26 +468,26 @@ impl<H: Host> SynState<H> {
 
     /// Length of the line being parsed.
     #[inline]
-    pub(crate) fn curline_len(&mut self) -> ColNr {
+    pub fn curline_len(&mut self) -> ColNr {
         ColNr::try_from(self.curline().len()).unwrap_or(ColNr::MAX)
     }
 
     /// The byte at `col` of the line being parsed, NUL at and past its end.
-    pub(crate) fn curline_byte(&mut self, col: ColNr) -> u8 {
-        cstr::byte_at(self.curline(), col.as_usize())
+    pub fn curline_byte(&mut self, col: ColNr) -> u8 {
+        unicode::ascii::byte_at(self.curline(), col.as_usize())
     }
 
     /// Whether `col`, and `col + 1`, are at or past the end of the line
     /// being parsed: upstream's tests for the NUL there, which a line holds
     /// only at its end (the memline stores a NUL byte as an `NL`).
     #[inline]
-    pub(crate) fn line_ends_at(&mut self, col: ColNr) -> (bool, bool) {
+    pub fn line_ends_at(&mut self, col: ColNr) -> (bool, bool) {
         let len = self.curline_len();
         (col >= len, col + 1 >= len)
     }
 
     /// Number of lines in the buffer being parsed.
-    pub(crate) fn line_count(&self) -> LineNr {
+    pub fn line_count(&self) -> LineNr {
         self.host().line_count()
     }
 
@@ -499,9 +496,9 @@ impl<H: Host> SynState<H> {
     ///
     /// Answers the match, in buffer lines. A match that runs out of
     /// 'redrawtime' turns the highlighting of the block off.
-    pub(crate) fn syn_regexec(
+    pub fn syn_regexec(
         &mut self,
-        prog: &mut Option<OwnedProg>,
+        prog: &mut Option<H::Prog>,
         ignore_case: bool,
         lnum: LineNr,
         col: ColNr,
@@ -561,17 +558,17 @@ impl<H: Host> SynState<H> {
 
 /// A keyword the hash tables claimed.
 #[derive(Debug)]
-pub(crate) struct KeywordMatch {
+pub struct KeywordMatch {
     /// Highlight group id of the keyword.
-    pub(crate) id: c_int,
+    pub id: c_int,
     /// Column of the character after the keyword.
-    pub(crate) endcol: c_int,
+    pub endcol: c_int,
     /// The keyword's `HL_*` flags.
-    pub(crate) flags: SynFlags,
+    pub flags: SynFlags,
     /// Its `nextgroup=` list.
-    pub(crate) next_list: IdList,
+    pub next_list: IdList,
     /// Its `cchar=` conceal substitution character.
-    pub(crate) cchar: c_int,
+    pub cchar: c_int,
 }
 
 impl<H: Host> SynState<H> {
@@ -581,7 +578,7 @@ impl<H: Host> SynState<H> {
     /// character starts at `startcol` -- the caller has
     /// established that a keyword can start there. `cur_si`, when it is
     /// `Some`, is the current item of the state stack.
-    pub(crate) fn check_keyword_id(
+    pub fn check_keyword_id(
         &self,
         line: &[u8],
         startcol: c_int,
@@ -610,7 +607,7 @@ impl<H: Host> SynState<H> {
             found = self.match_keyword(held.b_keywtab.lookup(keyword), cur_si);
         }
         if found.is_none() && !held.b_keywtab_ic.is_empty() {
-            let folded = foldcase(keyword, Some(MAXKEYWLEN as usize + 1));
+            let folded = self.host().fold_keyword(keyword, MAXKEYWLEN as usize + 1);
             found = self.match_keyword(held.b_keywtab_ic.lookup(&folded), cur_si);
         }
         let entry = found?;

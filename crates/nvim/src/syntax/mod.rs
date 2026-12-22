@@ -29,42 +29,28 @@
 #![forbid(unsafe_code)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use core::cell::Cell;
-
 use crate::charset::skip;
 use crate::cstr;
 use crate::global_cell::GlobalCell;
-use crate::narrow::{as_index, count_as_int};
+use crate::narrow::count_as_int;
 use crate::winlayer::Buf;
 pub(crate) use crate::winlayer::{SynEdit, SynRead};
 
-use crate::os::libc::int16_t;
-use crate::regexp::{ExtMatchRef, OwnedProg};
-use crate::types::{ColNr, LPos, LineNr, SynBlock, SynTime};
+use crate::regexp::OwnedProg;
+use crate::types::SynBlock;
 use crate::winlayer::Win;
-use ::std::rc::Rc;
 
 mod error;
 pub(crate) use self::error::SyntaxError;
-mod flags;
-pub(crate) use self::flags::*;
 mod editor;
-mod host;
+pub(crate) use ::syntax::*;
+/// A pattern of the editor's: compiled by its regexp.
+pub(crate) type SynPat = ::syntax::SynPat<OwnedProg>;
 pub(crate) use self::editor::*;
-mod parser;
-pub(crate) use self::parser::*;
 
 // The carve of the transpiled module; see each child's docs.
-mod stack;
-mod state;
-pub(crate) use self::stack::*;
-mod sync;
 mod sync_cmd;
 pub(crate) use self::sync_cmd::*;
-mod attr;
-mod endpos;
-mod items;
-pub(crate) use self::endpos::*;
 mod command;
 pub(crate) use self::command::*;
 mod clear;
@@ -73,15 +59,12 @@ mod list;
 pub(crate) use self::list::*;
 mod keyword;
 pub(crate) use self::keyword::*;
-mod keytable;
-pub(crate) use self::keytable::*;
 mod define;
 pub(crate) use self::define::*;
 mod cluster;
 pub(crate) use self::cluster::*;
 mod options;
 pub(crate) use self::options::*;
-mod containment;
 mod query;
 pub(crate) use self::query::*;
 mod complete;
@@ -95,260 +78,7 @@ pub(crate) use self::syntime::*;
 /// those, which the completion machinery writes again.
 pub(crate) const EXPAND_BUF_LEN: ::core::ffi::c_uint = 1025;
 // The `Expand::xp_context` values this module sets.
-/// Which syntax group an item belongs to, and at what `:syntax include`
-/// nesting it was declared. Both a pattern and a keyword carry one, and
-/// [`in_id_list`] tests against it.
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct SynGroup {
-    pub inc_tag: ::core::ffi::c_int,
-    pub id: int16_t,
-}
-/// A `contains=` / `containedin=` / `nextgroup=` list, or the absence of
-/// one.
-///
-/// The ids are shared: an item on the state stack, a cached state and the
-/// pending `nextgroup=` of the parser each hold the list of the pattern or
-/// keyword they came from, where upstream held a bare `int16_t *` into it.
-/// Sharing is safe because a list never changes once made. What upstream
-/// told apart by pointer -- a cached state's `nextgroup=` against the
-/// parser's, and two keywords' lists in `:syntax list` -- is told apart by
-/// [`IdList::same`], which compares identity, not contents.
-#[derive(Clone, Default, Debug)]
-pub(crate) enum IdList {
-    /// No list at all, which upstream spells as a NULL pointer. Not the same
-    /// as an *empty* list: `contains=` naming nothing admits nothing, while
-    /// no `contains=` at all leaves the item's default containment.
-    #[default]
-    Absent,
-    /// The `contains=` of a transparent item that is not inside anything:
-    /// every not-`contained` group. Upstream's `ID_LIST_ALL`, which only a
-    /// state-stack item ever holds.
-    TopLevel,
-    /// The ids, in the order they were given.
-    Ids(Rc<[int16_t]>),
-}
-
-impl IdList {
-    /// [`IdList::Absent`], spelled as the constant upstream's NULL was.
-    pub(crate) const NONE: IdList = IdList::Absent;
-
-    /// A fresh list of `ids`. Always a list, even for no ids.
-    pub(crate) fn from_ids(ids: &[int16_t]) -> IdList {
-        IdList::Ids(ids.into())
-    }
-
-    /// [`IdList::from_ids`], except that no ids means no list -- which is
-    /// what `:syntax cluster` stores for an emptied cluster.
-    pub(crate) fn from_ids_or_none(ids: &[int16_t]) -> IdList {
-        if ids.is_empty() {
-            IdList::NONE
-        } else {
-            IdList::from_ids(ids)
-        }
-    }
-
-    /// A list of its own with the same ids: what upstream's `copy_id_list`
-    /// made for each keyword, which `:syntax list` tells apart by identity.
-    pub(crate) fn copy(&self) -> IdList {
-        match self {
-            IdList::Ids(ids) => IdList::from_ids(ids),
-            other => other.clone(),
-        }
-    }
-
-    /// Whether there is no list.
-    pub(crate) fn is_none(&self) -> bool {
-        matches!(self, IdList::Absent)
-    }
-
-    /// The ids; none for [`IdList::Absent`] and [`IdList::TopLevel`].
-    pub(crate) fn ids(&self) -> &[int16_t] {
-        match self {
-            IdList::Ids(ids) => ids,
-            _ => &[],
-        }
-    }
-
-    /// Whether the two are the *same* list -- upstream's pointer equality.
-    pub(crate) fn same(&self, other: &IdList) -> bool {
-        match (self, other) {
-            (IdList::Absent, IdList::Absent) | (IdList::TopLevel, IdList::TopLevel) => true,
-            (IdList::Ids(a), IdList::Ids(b)) => Rc::ptr_eq(a, b),
-            _ => false,
-        }
-    }
-}
-/// The `contains=ALL`/`ALLBUT` marker, which shares its value with the highest
-/// possible highlight id and is offset by the `:syntax include` tag.
-pub(crate) const SYNID_ALLBUT: ::core::ffi::c_int = 20000;
 const _: () = assert!(SYNID_ALLBUT == hlgroup::MAX_HL_ID);
-/// `do_source` flag: this is not a plugin or a package.
-#[derive(Clone, Debug)]
-pub(crate) struct StateItem {
-    pub si_idx: ::core::ffi::c_int,
-    pub si_id: ::core::ffi::c_int,
-    pub si_trans_id: ::core::ffi::c_int,
-    pub si_m_lnum: ::core::ffi::c_int,
-    pub si_m_startcol: ::core::ffi::c_int,
-    pub si_m_endpos: LPos,
-    pub si_h_startpos: LPos,
-    pub si_h_endpos: LPos,
-    pub si_eoe_pos: LPos,
-    pub si_end_idx: ::core::ffi::c_int,
-    pub si_ends: ::core::ffi::c_int,
-    pub si_attr: ::core::ffi::c_int,
-    pub si_flags: SynFlags,
-    pub si_seqnr: ::core::ffi::c_int,
-    pub si_cchar: ::core::ffi::c_int,
-    /// `contains=`, from the item's pattern or the item around it.
-    pub si_cont_list: IdList,
-    /// `nextgroup=`, from the item's pattern or keyword.
-    pub si_next_list: IdList,
-    /// The `\z(` captures of the start match, which the end and skip
-    /// patterns match `\z1`..`\z9` against.
-    pub si_extmatch: Option<ExtMatchRef>,
-}
-/// One `:syntax match` pattern, or one start/skip/end pattern of a
-/// `:syntax region`. Lives in its block's `b_syn_patterns`.
-#[derive(Debug)]
-pub(crate) struct SynPat {
-    pub sp_type: ::core::ffi::c_char,
-    pub sp_syncing: bool,
-    pub sp_syn_match_id: int16_t,
-    pub sp_off_flags: int16_t,
-    pub sp_offsets: [::core::ffi::c_int; 7],
-    pub sp_flags: SynFlags,
-    pub sp_cchar: ::core::ffi::c_int,
-    pub sp_ic: ::core::ffi::c_int,
-    pub sp_sync_idx: ::core::ffi::c_int,
-    pub sp_line_id: ::core::ffi::c_int,
-    pub sp_startcol: ColNr,
-    pub sp_cont_list: IdList,
-    pub sp_next_list: IdList,
-    /// `containedin=`. Upstream kept this inside `sp_syn` so that
-    /// [`in_id_list`] could take one pointer; it is an owned list here and
-    /// a keyword's is not, so the two travel separately.
-    pub sp_cont_in_list: IdList,
-    pub sp_syn: SynGroup,
-    /// The pattern text, as `:syntax list` prints it. `None` only in a
-    /// half-built pattern that never got one.
-    pub sp_pattern: Option<::std::ffi::CString>,
-    /// The compiled program; `None` only in a half-built pattern. Taken out
-    /// for a match and put back after, under a read of the block.
-    pub sp_prog: ProgCell,
-    /// The pattern's `:syntime` totals, updated after each match under a
-    /// read of the block.
-    pub sp_time: Cell<SynTime>,
-}
-
-/// A compiled program kept where the matcher takes it out for a match and
-/// puts it back after (the engine may hand back a different one): a take/put
-/// cell, so a match needs only a read of the block that holds it.
-#[derive(Default)]
-pub(crate) struct ProgCell(Cell<Option<OwnedProg>>);
-
-impl ProgCell {
-    /// An empty cell.
-    pub(crate) const fn new(prog: Option<OwnedProg>) -> Self {
-        ProgCell(Cell::new(prog))
-    }
-
-    /// The program, taken out; `None` while a match has it, or if there is
-    /// none.
-    #[inline]
-    pub(crate) fn take(&self) -> Option<OwnedProg> {
-        self.0.take()
-    }
-
-    /// Put the program (back).
-    #[inline]
-    pub(crate) fn put(&self, prog: Option<OwnedProg>) {
-        self.0.set(prog);
-    }
-
-    /// Whether there is no program (none compiled, or a match has it out).
-    pub(crate) fn is_none(&self) -> bool {
-        self.with(|prog| prog.is_none())
-    }
-
-    /// Run `f` on the program while it stays in the cell.
-    pub(crate) fn with<R>(&self, f: impl FnOnce(Option<&OwnedProg>) -> R) -> R {
-        let prog = self.0.take();
-        let r = f(prog.as_ref());
-        self.0.set(prog);
-        r
-    }
-}
-
-impl core::fmt::Debug for ProgCell {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        self.with(|prog| f.debug_tuple("ProgCell").field(&prog.is_some()).finish())
-    }
-}
-
-impl SynPat {
-    /// The pattern's `ms=`/`me=`/`hs=`/... offsets, copied out.
-    ///
-    /// [`syn_add_start_off`] and [`syn_add_end_off`] want only these, and
-    /// taking them by value rather than borrowing the pattern is what lets
-    /// their callers go on using the pattern array.
-    #[inline]
-    pub(crate) fn offsets(&self) -> PatOffsets {
-        PatOffsets {
-            flags: self.sp_off_flags,
-            offsets: self.sp_offsets,
-        }
-    }
-}
-
-/// One pattern's offset suffixes: the `SPO_*` flag word and the seven values
-/// it selects. See [`SynPat::offsets`].
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct PatOffsets {
-    pub flags: int16_t,
-    pub offsets: [::core::ffi::c_int; SPO_COUNT as usize],
-}
-
-/// A half-built pattern: what upstream's `CLEAR_FIELD` left. A function, not
-/// a `const`: the pattern holds cells.
-pub(crate) const fn empty_synpat() -> SynPat {
-    SynPat {
-        sp_type: 0,
-        sp_syncing: false,
-        sp_syn_match_id: 0,
-        sp_off_flags: 0,
-        sp_offsets: [0; SPO_COUNT as usize],
-        sp_flags: SynFlags::NONE,
-        sp_cchar: 0,
-        sp_ic: 0,
-        sp_sync_idx: 0,
-        sp_line_id: 0,
-        sp_startcol: ColNr::ZERO,
-        sp_cont_list: IdList::NONE,
-        sp_next_list: IdList::NONE,
-        sp_cont_in_list: IdList::NONE,
-        sp_syn: SynGroup { inc_tag: 0, id: 0 },
-        sp_pattern: None,
-        sp_prog: ProgCell::new(None),
-        sp_time: Cell::new(SynTime {
-            total: 0,
-            slowest: 0,
-            count: 0,
-            match_0: 0,
-        }),
-    }
-}
-
-/// One `:syntax cluster`: a name and the ids it stands for.
-#[derive(Debug)]
-pub(crate) struct SynCluster {
-    pub scl_name: ::std::ffi::CString,
-    /// The name upper-cased, because a lookup compares that rather than
-    /// paying `stricmp` per cluster.
-    pub scl_name_u: ::std::ffi::CString,
-    pub scl_list: IdList,
-}
-
 /// The options a `:syntax` item definition accepts, as they are parsed.
 ///
 /// The owner of the three lists until an item takes them.
@@ -366,42 +96,15 @@ pub(crate) struct SynOptArg {
     pub cont_in_list: IdList,
     pub next_list: IdList,
 }
-pub(crate) const SYNSPL_DEFAULT: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
-pub(crate) const SYNSPL_TOP: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
-pub(crate) const SYNSPL_NOTOP: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
-pub(crate) const SYNFLD_START: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
-pub(crate) const SYNFLD_MINIMUM: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
-pub(crate) const SST_MIN_ENTRIES: ::core::ffi::c_int = 150 as ::core::ffi::c_int;
-pub(crate) const SST_MAX_ENTRIES: ::core::ffi::c_int = 1000 as ::core::ffi::c_int;
-pub(crate) const SST_DIST: ::core::ffi::c_int = 16 as ::core::ffi::c_int;
 /// Whether `:syntax on|off|enable|manual` has been used, which is what stops
 /// [`syn_maybe_enable`] from overriding a deliberate choice.
 static DID_SYNTAX_ONOFF: GlobalCell<bool> = GlobalCell::new(false);
 /// Whether `:syntime on` is in effect. A setting rather than parser state:
 /// a parse that re-enters must not lose it.
 pub(crate) static SYN_TIME_ON: GlobalCell<bool> = GlobalCell::new(false);
-pub(crate) const SPO_MS_OFF: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
-pub(crate) const SPO_ME_OFF: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
-pub(crate) const SPO_HS_OFF: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
-pub(crate) const SPO_HE_OFF: ::core::ffi::c_int = 3 as ::core::ffi::c_int;
-pub(crate) const SPO_RS_OFF: ::core::ffi::c_int = 4 as ::core::ffi::c_int;
-pub(crate) const SPO_RE_OFF: ::core::ffi::c_int = 5 as ::core::ffi::c_int;
-pub(crate) const SPO_LC_OFF: ::core::ffi::c_int = 6 as ::core::ffi::c_int;
-pub(crate) const SPO_COUNT: ::core::ffi::c_int = 7 as ::core::ffi::c_int;
-pub(crate) const SPTYPE_MATCH: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
-pub(crate) const SPTYPE_START: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
-pub(crate) const SPTYPE_END: ::core::ffi::c_int = 3 as ::core::ffi::c_int;
-pub(crate) const SPTYPE_SKIP: ::core::ffi::c_int = 4 as ::core::ffi::c_int;
-pub(crate) const NONE_IDX: ::core::ffi::c_int = -2 as ::core::ffi::c_int;
-pub(crate) const SF_CCOMMENT: ::core::ffi::c_int = 0x1 as ::core::ffi::c_int;
-pub(crate) const SF_MATCH: ::core::ffi::c_int = 0x2 as ::core::ffi::c_int;
-pub(crate) const MAXKEYWLEN: ::core::ffi::c_int = 80 as ::core::ffi::c_int;
 pub(crate) const CLUSTER_REPLACE: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
 pub(crate) const CLUSTER_ADD: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
 pub(crate) const CLUSTER_SUBTRACT: ::core::ffi::c_int = 3 as ::core::ffi::c_int;
-pub(crate) const SYNID_TOP: ::core::ffi::c_int = 21000 as ::core::ffi::c_int;
-pub(crate) const SYNID_CONTAINED: ::core::ffi::c_int = 22000 as ::core::ffi::c_int;
-pub(crate) const SYNID_CLUSTER: ::core::ffi::c_int = 23000 as ::core::ffi::c_int;
 pub(crate) const MAX_SYN_INC_TAG: ::core::ffi::c_int = 999 as ::core::ffi::c_int;
 pub(crate) const MAX_CLUSTER_ID: ::core::ffi::c_int = 32767 as ::core::ffi::c_int - SYNID_CLUSTER;
 /// The `:syntax include` nesting tag items are being defined under; 0 outside
@@ -445,47 +148,6 @@ pub(crate) fn cur_syn_block() -> SynBlockRef {
     Win::current().syntax()
 }
 
-impl SynBlock {
-    /// The block's patterns.
-    ///
-    /// Reached through a [`SynBlockRef::read`] guard, which a command that
-    /// grows the array refuses while it is held.
-    #[inline]
-    pub(crate) fn patterns(&self) -> &[SynPat] {
-        &self.b_syn_patterns
-    }
-
-    /// The block's patterns, to add to or remove from.
-    #[inline]
-    pub(crate) fn patterns_mut(&mut self) -> &mut Vec<SynPat> {
-        &mut self.b_syn_patterns
-    }
-
-    /// The pattern at `idx`, which must be one the block has.
-    #[inline]
-    pub(crate) fn pattern(&self, idx: ::core::ffi::c_int) -> &SynPat {
-        &self.b_syn_patterns[as_index(idx)]
-    }
-
-    /// The pattern at `idx`, to write to.
-    #[inline]
-    pub(crate) fn pattern_mut(&mut self, idx: ::core::ffi::c_int) -> &mut SynPat {
-        &mut self.b_syn_patterns[as_index(idx)]
-    }
-
-    /// The block's clusters, on [`SynBlock::patterns`]' terms.
-    #[inline]
-    pub(crate) fn clusters(&self) -> &[SynCluster] {
-        &self.b_syn_clusters
-    }
-
-    /// The block's clusters, to add to or edit.
-    #[inline]
-    pub(crate) fn clusters_mut(&mut self) -> &mut Vec<SynCluster> {
-        &mut self.b_syn_clusters
-    }
-}
-
 impl Win {
     /// Say the window's syntax failed while it drew: `b_syn_error`, which
     /// stops syntax highlighting it until the syntax is cleared.
@@ -493,20 +155,20 @@ impl Win {
     /// A write in place rather than a `&mut` to the block, which may be the
     /// buffer's own `b_s`: the borrow ends before this returns.
     pub(crate) fn set_syn_error(self) {
-        self.syntax().edit().b_syn_error = true;
+        self.syntax().edit().syntax.b_syn_error = true;
     }
 }
 
 /// Number of patterns in [`cur_syn_block`].
 #[inline]
 pub(crate) fn cur_pattern_count() -> ::core::ffi::c_int {
-    count_as_int(cur_syn_block().read().patterns().len())
+    count_as_int(cur_syn_block().read().syntax.patterns().len())
 }
 
 /// Number of clusters in [`cur_syn_block`].
 #[inline]
 pub(crate) fn cur_cluster_count() -> ::core::ffi::c_int {
-    count_as_int(cur_syn_block().read().clusters().len())
+    count_as_int(cur_syn_block().read().syntax.clusters().len())
 }
 /// A syntax block -- a buffer's own `b_s`, or the block `:ownsyntax` gave a
 /// window -- reached through the handle of the object that owns it.
@@ -620,62 +282,10 @@ impl Win {
     }
 }
 
-/// `StateItem::si_idx` for a keyword, which has no pattern.
-pub(crate) const KEYWORD_IDX: ::core::ffi::c_int = -1;
-
-/// A cleared state item: what upstream's `GA_APPEND_VIA_PTR` slot holds
-/// once `ga_grow` has zeroed it.
-const EMPTY_STATE_ITEM: StateItem = StateItem {
-    si_idx: 0,
-    si_id: 0,
-    si_trans_id: 0,
-    si_m_lnum: 0,
-    si_m_startcol: 0,
-    si_m_endpos: LPos {
-        lnum: LineNr::ZERO,
-        col: ColNr::ZERO,
-    },
-    si_h_startpos: LPos {
-        lnum: LineNr::ZERO,
-        col: ColNr::ZERO,
-    },
-    si_h_endpos: LPos {
-        lnum: LineNr::ZERO,
-        col: ColNr::ZERO,
-    },
-    si_eoe_pos: LPos {
-        lnum: LineNr::ZERO,
-        col: ColNr::ZERO,
-    },
-    si_end_idx: 0,
-    si_ends: 0,
-    si_attr: 0,
-    si_flags: SynFlags::NONE,
-    si_seqnr: 0,
-    si_cchar: 0,
-    si_cont_list: IdList::NONE,
-    si_next_list: IdList::NONE,
-    si_extmatch: None,
-};
 pub(crate) const ITEM_START: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
 pub(crate) const ITEM_SKIP: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
 pub(crate) const ITEM_END: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
 pub(crate) const ITEM_MATCHGROUP: ::core::ffi::c_int = 3 as ::core::ffi::c_int;
-
-/// A syntax or group id as the `int16_t` the pattern tables keep it in, as
-/// upstream's `(int16_t)` casts did. Ids are bounded by `MAX_HL_ID` and the
-/// cluster range above `SYNID_CLUSTER`, both well inside it.
-///
-/// # Panics
-/// If `id` does not fit, which no id the tables hand out can do.
-pub(crate) fn id16(id: ::core::ffi::c_int) -> int16_t {
-    int16_t::try_from(id).unwrap_or_else(|_| panic!("syntax id {id} does not fit an int16_t"))
-}
-
-/// An `SPTYPE_*` kind as the `c_char` a pattern keeps it in.
-pub(crate) fn sp_type_char(kind: ::core::ffi::c_int) -> ::core::ffi::c_char {
-    ::core::ffi::c_char::try_from(kind).expect("the SPTYPE_ kinds fit a c_char")
-}
 
 #[cfg(test)]
 mod tests {
@@ -695,11 +305,11 @@ mod tests {
         let through_window = win.syntax();
         let through_buffer = buffer.syntax();
         assert_eq!(through_window, through_buffer);
-        through_window.edit().b_syn_ic = 1;
-        assert_eq!(through_buffer.read().b_syn_ic, 1);
+        through_window.edit().syntax.b_syn_ic = 1;
+        assert_eq!(through_buffer.read().syntax.b_syn_ic, 1);
         win.set_syn_error();
-        assert!(buffer.syntax().read().b_syn_error);
-        assert_eq!(win.syntax().read().b_syn_ic, 1);
+        assert!(buffer.syntax().read().syntax.b_syn_error);
+        assert_eq!(win.syntax().read().syntax.b_syn_ic, 1);
         win.set_w_s(::core::ptr::null_mut());
         free_bare_window(win);
         free_bare_buffer(buffer);
@@ -721,9 +331,9 @@ mod tests {
         let block = win.syntax();
         assert_ne!(block, buffer.syntax());
         assert_eq!(block.raw(), own);
-        block.edit().b_syn_ic = 1;
-        assert_eq!(buffer.syntax().read().b_syn_ic, 0);
-        assert_eq!(win.syntax().read().b_syn_ic, 1);
+        block.edit().syntax.b_syn_ic = 1;
+        assert_eq!(buffer.syntax().read().syntax.b_syn_ic, 0);
+        assert_eq!(win.syntax().read().syntax.b_syn_ic, 1);
         win.set_w_s(::core::ptr::null_mut());
         win.edit().w_own_syntax = None;
         free_bare_window(win);

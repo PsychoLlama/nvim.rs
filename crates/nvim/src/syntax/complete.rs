@@ -135,7 +135,7 @@ pub(crate) fn get_syntax_name(_expand: &Expand, idx: usize) -> Option<Candidate>
             }
             let block = cur_syn_block();
             let held = block.read();
-            let name = &held.clusters()[idx].scl_name;
+            let name = &held.syntax.clusters()[idx].scl_name;
             let mut text = Vec::with_capacity(name.count_bytes() + 1);
             text.push(b'@');
             text.extend_from_slice(name.to_bytes());

@@ -10,22 +10,22 @@
 
 #![forbid(unsafe_code)]
 
-use crate::syntax::EntryId;
-use crate::syntax::IdList;
-use crate::syntax::SPTYPE_MATCH;
-use crate::syntax::SYNFLD_MINIMUM;
-use crate::syntax::SynFlags;
-use crate::syntax::SynState;
-use crate::syntax::host::Host;
-use crate::types::ColNr;
-use crate::types::LPos;
-use crate::types::LineNr;
+use crate::EntryId;
+use crate::IdList;
+use crate::SPTYPE_MATCH;
+use crate::SYNFLD_MINIMUM;
+use crate::SynFlags;
+use crate::SynState;
+use crate::host::Host;
 use core::ffi::c_int;
+use pos::ColNr;
+use pos::LPos;
+use pos::LineNr;
 
 impl<H: Host> SynState<H> {
     /// Start parsing line `lnum` of `host`'s buffer: find a state to start
     /// from (the cache, or a sync scan) and parse forward to the line.
-    pub(crate) fn start(&mut self, host: H, lnum: LineNr) {
+    pub fn start(&mut self, host: H, lnum: LineNr) {
         self.current.sub_char = 0;
         let changedtick = host.changedtick();
         if !self.host.is_some_and(|old| old.same_target(host)) || self.changedtick != changedtick {
@@ -119,7 +119,7 @@ impl<H: Host> SynState<H> {
 
     /// How many lines apart to store cache entries for lines that are not
     /// displayed. Displayed lines get one each; the rest share what is left.
-    pub(crate) fn store_distance(&self) -> i32 {
+    pub fn store_distance(&self) -> i32 {
         let entries = c_int::try_from(self.host().read().b_sst.len())
             .expect("the cache is a few thousand entries at most");
         let rows = self.host().rows();
@@ -198,12 +198,12 @@ impl<H: Host> SynState<H> {
 
     /// Empty the state stack. It stays valid, as upstream's `ga_clear`
     /// leaves it.
-    pub(crate) fn clear_current_state(&mut self) {
+    pub fn clear_current_state(&mut self) {
         self.stack.clear();
     }
 
     /// Reset the per-line state before parsing a line.
-    pub(crate) fn start_line(&mut self) {
+    pub fn start_line(&mut self) {
         self.finished = false;
         self.col = ColNr::ZERO;
 
@@ -224,7 +224,7 @@ impl<H: Host> SynState<H> {
     /// `startofline` says we are at the start of a line, in which case the
     /// innermost item is always updated; otherwise the update is forced only
     /// on the items with "keepend", because they influence what they contain.
-    pub(crate) fn update_ends(&mut self, startofline: bool) {
+    pub fn update_ends(&mut self, startofline: bool) {
         let block = self.host();
         if startofline {
             // A match carried over from a previous line with a contained
@@ -291,7 +291,7 @@ impl<H: Host> SynState<H> {
     }
 
     /// Throw the state away and mark it invalid.
-    pub(crate) fn invalidate_current_state(&mut self) {
+    pub fn invalidate_current_state(&mut self) {
         self.clear_current_state();
         self.stack_valid = false;
         self.next_list = IdList::NONE;
@@ -301,7 +301,7 @@ impl<H: Host> SynState<H> {
 
     /// Mark the state valid and ready to be pushed onto. A stack that is
     /// already valid keeps whatever it holds, as upstream's does.
-    pub(crate) fn validate_current_state(&mut self) {
+    pub fn validate_current_state(&mut self) {
         self.stack_valid = true;
     }
 
@@ -310,7 +310,7 @@ impl<H: Host> SynState<H> {
     ///
     /// May start anywhere in the line, as long as the state is valid. While
     /// syncing, answers whether a sync point was found.
-    pub(crate) fn finish_line(&mut self, syncing: bool) -> bool {
+    pub fn finish_line(&mut self, syncing: bool) -> bool {
         while !self.finished {
             self.current_attr(syncing, false, None, false);
 
@@ -350,7 +350,7 @@ impl<H: Host> SynState<H> {
     /// it, it now depends on the line below the last parsed one. The window
     /// looks like: the line which changed, the displayed lines, then `lnum`
     /// -- the line below the window.
-    pub(crate) fn end_parsing(&mut self, lnum: LineNr) {
+    pub fn end_parsing(&mut self, lnum: LineNr) {
         let block = self.host();
         let mut sp = block.read().b_sst.find(lnum);
         if let Some(id) = sp
@@ -369,7 +369,7 @@ impl<H: Host> SynState<H> {
     ///
     /// Only called just after the last column of the previous line, to
     /// decide whether the next line has to be redrawn too.
-    pub(crate) fn check_changed(&mut self, lnum: LineNr) -> bool {
+    pub fn check_changed(&mut self, lnum: LineNr) -> bool {
         // Only worth checking when `lnum` is just below the line we last
         // parsed and there is a saved state for it.
         if !self.stack_valid || lnum != self.lnum + 1 {
@@ -410,7 +410,7 @@ impl<H: Host> SynState<H> {
     /// The fold level of line `lnum`, for `'foldmethod'=syntax`: the `fold`
     /// items open at its start, or with `:syntax foldlevel minimum` the
     /// lowest level in the line that a higher one follows.
-    pub(crate) fn fold_level(&mut self, host: H, lnum: LineNr) -> i32 {
+    pub fn fold_level(&mut self, host: H, lnum: LineNr) -> i32 {
         self.start(host, lnum);
 
         // Start with the fold level at the start of the line.

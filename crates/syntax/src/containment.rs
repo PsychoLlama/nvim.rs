@@ -3,16 +3,16 @@
 
 #![forbid(unsafe_code)]
 
+use crate::IdList;
+use crate::SYNID_ALLBUT;
+use crate::SYNID_CLUSTER;
+use crate::SYNID_CONTAINED;
+use crate::SYNID_TOP;
+use crate::SynFlags;
+use crate::SynGroup;
+use crate::SynState;
+use crate::host::Host;
 use crate::narrow::as_index;
-use crate::syntax::IdList;
-use crate::syntax::SYNID_ALLBUT;
-use crate::syntax::SYNID_CLUSTER;
-use crate::syntax::SYNID_CONTAINED;
-use crate::syntax::SYNID_TOP;
-use crate::syntax::SynFlags;
-use crate::syntax::SynGroup;
-use crate::syntax::SynState;
-use crate::syntax::host::Host;
 use core::ffi::c_int;
 
 impl<H: Host> SynState<H> {
@@ -22,7 +22,7 @@ impl<H: Host> SynState<H> {
     /// `cur_si` is the current item, or `None` when the `containedin` list
     /// is not being checked. This runs once per candidate pattern per column:
     /// keep it fast.
-    pub(crate) fn in_id_list(
+    pub fn in_id_list(
         &self,
         cur_si: Option<c_int>,
         list: &IdList,

@@ -9,23 +9,22 @@
 
 #![forbid(unsafe_code)]
 
+use crate::host::Host;
 use crate::narrow::count_as_int;
-use crate::syntax::host::Host;
 use core::ffi::c_int;
 use unicode::WordSet;
 
-use crate::optionstr::OptString;
-use crate::regexp::ExtMatchIo;
-use crate::syntax::EntryId;
-use crate::syntax::KEYWORD_IDX;
-use crate::syntax::SF_CCOMMENT;
-use crate::syntax::SF_MATCH;
-use crate::syntax::SPTYPE_START;
-use crate::syntax::SynFlags;
-use crate::syntax::SynState;
-use crate::types::ColNr;
-use crate::types::LPos;
-use crate::types::LineNr;
+use crate::EntryId;
+use crate::KEYWORD_IDX;
+use crate::SF_CCOMMENT;
+use crate::SF_MATCH;
+use crate::SPTYPE_START;
+use crate::SynFlags;
+use crate::SynState;
+use pos::ColNr;
+use pos::LPos;
+use pos::LineNr;
+use regexp::ExtMatchIo;
 
 /// Where a `:syntax sync match` matched, and what it said to do there.
 #[derive(Debug)]
@@ -51,7 +50,7 @@ impl<H: Host> SynState<H> {
     ///
     /// `last_valid` is the last cached state before `start_lnum` that is still
     /// trustworthy; running into it during the backward scan ends the search.
-    pub(crate) fn sync(&mut self, start_lnum: LineNr, last_valid: Option<EntryId>) {
+    pub fn sync(&mut self, start_lnum: LineNr, last_valid: Option<EntryId>) {
         // Clear any current state that might be hanging around.
         self.invalidate_current_state();
 
@@ -296,31 +295,28 @@ impl<H: Host> SynState<H> {
     /// Nothing changes when the syntax has no `iskeyword` of its own. The
     /// buffer's 'iskeyword' is never touched: a match reads the syntax one
     /// through [`SynState::word_set`] and the regexp's host.
-    pub(crate) fn install_syntax_chartab(&mut self) -> Option<WordSet> {
+    pub fn install_syntax_chartab(&mut self) -> Option<WordSet> {
         let saved = self.words;
-        let held = self.host().read();
-        if !held.b_syn_isk.is_unset() {
-            let installed = WordSet(held.b_syn_chartab);
-            drop(held);
+        if let Some(installed) = self.host().syntax_words() {
             self.words = Some(installed);
         }
         saved
     }
 
     /// Put back what [`SynState::install_syntax_chartab`] saved.
-    pub(crate) fn restore_chartab(&mut self, saved: Option<WordSet>) {
+    pub fn restore_chartab(&mut self, saved: Option<WordSet>) {
         self.words = saved;
     }
 
     /// The keyword characters in force: see [`SynState::words`].
     #[inline]
-    pub(crate) fn word_set(&self) -> WordSet {
+    pub fn word_set(&self) -> WordSet {
         self.words.unwrap_or_else(|| self.host().words())
     }
 
     /// Does line `lnum` match the `:syntax sync linecont` pattern, i.e. does the
     /// line after it continue it?
-    pub(crate) fn match_linecont(&mut self, lnum: LineNr) -> bool {
+    pub fn match_linecont(&mut self, lnum: LineNr) -> bool {
         if self.host().read().b_syn_linecont_prog.is_none() {
             return false;
         }

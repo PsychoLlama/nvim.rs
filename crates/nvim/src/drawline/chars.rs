@@ -369,7 +369,7 @@ impl Cells {
         } else {
             DID_EMSG.set(save_did_emsg);
         }
-        if window.syntax().read().b_syn_slow {
+        if window.syntax().read().syntax.b_syn_slow {
             self.has_syntax = false;
         }
         // A multi-line regexp may have moved the memline's line, but not

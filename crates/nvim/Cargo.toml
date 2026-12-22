@@ -117,6 +117,8 @@ nvim-tagsfile = { path = "../tagsfile" }
 nvim-attrtable = { path = "../attrtable" }
 # Highlight groups: the named table, the builtin groups and `:highlight`.
 nvim-hlgroup = { path = "../hlgroup" }
+# The syntax engine: items, the state machine and its cache.
+nvim-syntax = { path = "../syntax" }
 # The cells of the screen, and what changed in them.
 nvim-screengrid = { path = "../screengrid" }
 # The stack of grids flattened into one screen.

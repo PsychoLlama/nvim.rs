@@ -154,7 +154,7 @@ pub(crate) fn nv_clear(cmd_arg: &mut CmdArg) {
     // Upstream walks `FIRSTWIN` -- the *current* tab page's windows --
     // even though the loop reads as if it might walk another one's.
     for wp in windows() {
-        wp.syntax().edit().b_syn_slow = false;
+        wp.syntax().edit().syntax.b_syn_slow = false;
     }
     redraw_later(Win::current(), UPD_CLEAR);
 }

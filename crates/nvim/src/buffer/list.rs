@@ -213,8 +213,8 @@ pub fn buflist_new(
         entry.wi_win = Some(current_win().id());
     }
 
-    buf.edit().b_s.b_keywtab.clear();
-    buf.edit().b_s.b_keywtab_ic.clear();
+    buf.edit().b_s.syntax.b_keywtab.clear();
+    buf.edit().b_s.syntax.b_keywtab_ic.clear();
 
     buf.edit().name.show_short();
     buf.set_file_id_valid(file_id.is_some());
@@ -833,12 +833,12 @@ mod tests {
             assert!(b.b_kmap_ga.is_empty());
             assert!(b.b_wininfo.is_empty());
             assert!(b.b_p_cpt_cb.is_empty());
-            assert!(b.b_s.b_syn_patterns.is_empty());
-            assert!(b.b_s.b_syn_clusters.is_empty());
-            assert!(b.b_s.b_syn_linecont_pat.is_none());
-            assert!(!b.b_s.b_sst.is_allocated());
-            assert!(b.b_s.b_keywtab.is_empty());
-            assert!(b.b_s.b_keywtab_ic.is_empty());
+            assert!(b.b_s.syntax.b_syn_patterns.is_empty());
+            assert!(b.b_s.syntax.b_syn_clusters.is_empty());
+            assert!(b.b_s.syntax.b_syn_linecont_pat.is_none());
+            assert!(!b.b_s.syntax.b_sst.is_allocated());
+            assert!(b.b_s.syntax.b_keywtab.is_empty());
+            assert!(b.b_s.syntax.b_keywtab_ic.is_empty());
             assert_eq!(b.memline().stack_len(), 0);
             assert!(!b.memline().has_offsets());
             assert!(!b.memline().is_locked());

@@ -78,14 +78,14 @@ pub(crate) fn syn_cmd_conceal(args: &mut ExArg, _syncing: c_int) {
     }
     let (word, _) = word_at(args.line.arg());
     if word.is_empty() {
-        let state = if cur_syn_block().read().b_syn_conceal != 0 {
+        let state = if cur_syn_block().read().syntax.b_syn_conceal != 0 {
             c"syntax conceal on"
         } else {
             c"syntax conceal off"
         };
         msg(state, 0);
     } else if let Some(i) = word_index(word, &[c"on", c"off"]) {
-        cur_syn_block().edit().b_syn_conceal = if i == 0 { 1 } else { 0 };
+        cur_syn_block().edit().syntax.b_syn_conceal = if i == 0 { 1 } else { 0 };
     } else {
         let arg = msg_bytes(args.line.arg());
         semsg!("E390: Illegal argument: {arg}");
@@ -99,14 +99,14 @@ pub(crate) fn syn_cmd_case(args: &mut ExArg, _syncing: c_int) {
     }
     let (word, _) = word_at(args.line.arg());
     if word.is_empty() {
-        let state = if cur_syn_block().read().b_syn_ic != 0 {
+        let state = if cur_syn_block().read().syntax.b_syn_ic != 0 {
             c"syntax case ignore"
         } else {
             c"syntax case match"
         };
         msg(state, 0);
     } else if let Some(i) = word_index(word, &[c"match", c"ignore"]) {
-        cur_syn_block().edit().b_syn_ic = if i == 0 { 0 } else { 1 };
+        cur_syn_block().edit().syntax.b_syn_ic = if i == 0 { 0 } else { 1 };
     } else {
         let arg = msg_bytes(args.line.arg());
         semsg!("E390: Illegal argument: {arg}");
@@ -121,17 +121,17 @@ pub(crate) fn syn_cmd_foldlevel(args: &mut ExArg, _syncing: c_int) {
     let (word, arg_end) = word_at(args.line.arg());
     if word.is_empty() {
         // A block whose foldlevel is neither of the two reports nothing.
-        if cur_syn_block().read().b_syn_foldlevel == SYNFLD_START {
+        if cur_syn_block().read().syntax.b_syn_foldlevel == SYNFLD_START {
             msg(c"syntax foldlevel start", 0);
-        } else if cur_syn_block().read().b_syn_foldlevel == SYNFLD_MINIMUM {
+        } else if cur_syn_block().read().syntax.b_syn_foldlevel == SYNFLD_MINIMUM {
             msg(c"syntax foldlevel minimum", 0);
         }
         return;
     }
 
     match word_index(word, &[c"start", c"minimum"]) {
-        Some(0) => cur_syn_block().edit().b_syn_foldlevel = SYNFLD_START,
-        Some(_) => cur_syn_block().edit().b_syn_foldlevel = SYNFLD_MINIMUM,
+        Some(0) => cur_syn_block().edit().syntax.b_syn_foldlevel = SYNFLD_START,
+        Some(_) => cur_syn_block().edit().syntax.b_syn_foldlevel = SYNFLD_MINIMUM,
         None => {
             let arg = msg_bytes(args.line.arg());
             semsg!("E390: Illegal argument: {arg}");
@@ -154,14 +154,14 @@ pub(crate) fn syn_cmd_spell(args: &mut ExArg, _syncing: c_int) {
     }
     let (word, _) = word_at(args.line.arg());
     if word.is_empty() {
-        let state = match cur_syn_block().read().b_syn_spell {
+        let state = match cur_syn_block().read().syntax.b_syn_spell {
             SYNSPL_TOP => c"syntax spell toplevel",
             SYNSPL_NOTOP => c"syntax spell notoplevel",
             _ => c"syntax spell default",
         };
         msg(state, 0);
     } else if let Some(i) = word_index(word, &[c"toplevel", c"notoplevel", c"default"]) {
-        cur_syn_block().edit().b_syn_spell = match i {
+        cur_syn_block().edit().syntax.b_syn_spell = match i {
             0 => SYNSPL_TOP,
             1 => SYNSPL_NOTOP,
             _ => SYNSPL_DEFAULT,
