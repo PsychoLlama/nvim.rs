@@ -29,6 +29,9 @@ pub trait ValueHost: Debug {
     fn func_unref(&self, name: &CStr);
     /// Release a reference in Lua's registry.
     fn lua_release(&self, reference: LuaRef);
+    /// A second registry reference to the Lua value `reference` names
+    /// (`LUA_NOREF` for `LUA_NOREF`).
+    fn lua_duplicate(&self, reference: LuaRef) -> LuaRef;
     /// Whether the user interrupted (CTRL-C).
     fn interrupted(&self) -> bool;
     /// Look for an interrupt now and then during a long walk: every call
@@ -48,6 +51,21 @@ pub trait ValueHost: Debug {
     /// Whether a variable with item flags `flags` is fixed (cannot be
     /// deleted), reporting it under `name` when it is.
     fn check_fixed(&self, flags: core::ffi::c_int, name: &[u8]) -> bool;
+    /// Call `callback` with `args` (a dictionary watcher firing); whatever it
+    /// answers goes into `result`, which the caller releases.
+    fn call_callback(
+        &self,
+        callback: &crate::types::Callback,
+        args: &[crate::types::TypVal],
+        result: &mut crate::types::TypVal,
+    );
+    /// `value` as C's `%g` formats it, written into `buffer`; answers the
+    /// length, the terminator excluded.
+    fn format_float(
+        &self,
+        value: crate::types::Float,
+        buffer: &mut [u8; super::NUMBUFLEN],
+    ) -> usize;
     /// A scope of shared borrows ended: a write the editor held back while
     /// a borrow held its target (`v:errmsg` and the other message rows) may
     /// go in now.

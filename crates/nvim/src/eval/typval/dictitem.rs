@@ -214,63 +214,6 @@ pub fn dict_get_string_buf_chk<'a>(
     }
 }
 
-/// Why [`dict_get_callback`] could not read a callback.
-#[derive(Debug, thiserror::Error)]
-pub enum CallbackRefused {
-    /// The value is neither a function nor a function name.
-    #[error("{}", i18n::tr!("E6000: Argument is not a function or function name"))]
-    NotAFunction,
-    /// A function name `callback_from_typval` would not take (one that
-    /// starts with a digit, a Lua table it could not register): upstream
-    /// refuses it without a word, and so does [`Self::report`].
-    #[error("unusable callback")]
-    Unusable,
-}
-
-impl CallbackRefused {
-    /// Say the refusal, where there is one to say.
-    pub fn report(self) {
-        if let CallbackRefused::NotAFunction = self {
-            host().emsg_text(self.to_string());
-        }
-    }
-}
-
-/// `d[key]` as a callback, bound to `d` as its `self` dictionary.
-///
-/// A missing key — or a NULL dictionary — answers `Ok` with `result` left as
-/// `kCallbackNone`.  `result` must hold no callback yet -- it is overwritten,
-/// not freed -- and on `Ok` the caller owns whatever it now holds.
-pub fn dict_get_callback(
-    d: Option<&DictRef>,
-    key: &[u8],
-    result: &mut Callback,
-) -> Result<(), CallbackRefused> {
-    *result = Callback::None;
-    // A NULL dictionary has no such key, which is the missing-key answer.
-    let Some(d) = d else { return Ok(()) };
-    let mut tv = TV_INITIAL_VALUE;
-    match d.read().find(key) {
-        None => return Ok(()),
-        Some(di) if !di.di_tv.is_func() && di.di_tv.v_type() != VAR_STRING => {
-            return Err(CallbackRefused::NotAFunction);
-        }
-        Some(di) => tv_copy(&di.di_tv, &mut tv),
-    }
-
-    // The borrow of the item is over, so the dictionary can be named again:
-    // the partial the value becomes takes a *reference* to it, and that is
-    // the only thing `set_selfdict` does to it.
-    set_selfdict(&mut tv, d);
-    let res = callback_from_typval(result, &tv);
-    tv_clear(&mut tv);
-    if res.is_ok() {
-        Ok(())
-    } else {
-        Err(CallbackRefused::Unusable)
-    }
-}
-
 /// Whether storing `item` in `d` would shadow a builtin function.
 ///
 /// Only the global scope and a function's local scope are guarded, and both

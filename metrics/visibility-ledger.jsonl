@@ -63,9 +63,9 @@
 {"path":"neovim::eval::funcs::f_empty","kind":"fn","file":"crates/nvim/src/eval/funcs/container.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::funcs::f_substitute","kind":"fn","file":"crates/nvim/src/eval/funcs/strings.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::funcs::builtin::EvalFuncData","kind":"enum","file":"crates/nvim/src/eval/funcs/builtin.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
-{"path":"neovim::eval::gc::rooted_lists","kind":"fn","file":"crates/nvim/src/eval/gc.rs","tests":["crates/nvim/tests/unit/channel_reader.rs"]}
+{"path":"neovim::eval::gc::rooted_lists","kind":"use","file":"crates/nvim/src/eval/gc.rs","tests":["crates/nvim/tests/unit/channel_reader.rs"]}
 {"path":"neovim::eval::typval::BlobRef","kind":"type","file":"crates/nvim/src/eval/typval/handle.rs","tests":["crates/nvim/tests/unit/support/tv.rs"]}
-{"path":"neovim::eval::typval::CallbackRefused","kind":"enum","file":"crates/nvim/src/eval/typval/dictitem.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
+{"path":"neovim::eval::typval::CallbackRefused","kind":"enum","file":"crates/nvim/src/eval/typval/editor.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::CopyWalk","kind":"struct","file":"crates/nvim/src/eval/typval/handle.rs","tests":["crates/nvim/tests/unit/typval_dict.rs","crates/nvim/tests/unit/typval_list.rs"]}
 {"path":"neovim::eval::typval::Counted","kind":"struct","file":"crates/nvim/src/eval/typval/handle.rs","tests":["crates/nvim/tests/unit/support/tv.rs"]}
 {"path":"neovim::eval::typval::DI_FLAGS_FIX","kind":"const","file":"crates/nvim/src/eval/typval/mod.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
@@ -80,13 +80,13 @@
 {"path":"neovim::eval::typval::NumBuf","kind":"struct","file":"crates/nvim/src/eval/typval/get.rs","tests":["crates/nvim/tests/unit/typval_dict.rs","crates/nvim/tests/unit/typval_list.rs","crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::typval::PartialRef","kind":"type","file":"crates/nvim/src/eval/typval/handle.rs","tests":["crates/nvim/tests/unit/support/tv.rs"]}
 {"path":"neovim::eval::typval::Unconvertible","kind":"struct","file":"crates/nvim/src/eval/typval/get.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
-{"path":"neovim::eval::typval::callback_free","kind":"fn","file":"crates/nvim/src/eval/callback.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
+{"path":"neovim::eval::typval::callback_free","kind":"fn","file":"crates/nvim/src/eval/typval/callback.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::dict_clear","kind":"fn","file":"crates/nvim/src/eval/typval/dict.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::dict_copy","kind":"fn","file":"crates/nvim/src/eval/typval/dict.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::dict_equal","kind":"fn","file":"crates/nvim/src/eval/typval/dict.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::dict_extend","kind":"fn","file":"crates/nvim/src/eval/typval/dict.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::dict_find","kind":"fn","file":"crates/nvim/src/eval/typval/dictitem.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
-{"path":"neovim::eval::typval::dict_get_callback","kind":"fn","file":"crates/nvim/src/eval/typval/dictitem.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
+{"path":"neovim::eval::typval::dict_get_callback","kind":"fn","file":"crates/nvim/src/eval/typval/editor.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::dict_get_number","kind":"fn","file":"crates/nvim/src/eval/typval/dictitem.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::dict_get_string_alloc","kind":"fn","file":"crates/nvim/src/eval/typval/dictitem.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
 {"path":"neovim::eval::typval::dict_get_string_buf","kind":"fn","file":"crates/nvim/src/eval/typval/dictitem.rs","tests":["crates/nvim/tests/unit/typval_dict.rs"]}
@@ -102,7 +102,7 @@
 {"path":"neovim::eval::typval::list_first","kind":"fn","file":"crates/nvim/src/eval/typval/listops.rs","tests":["crates/nvim/tests/unit/eval_encode.rs","crates/nvim/tests/unit/typval.rs","crates/nvim/tests/unit/typval_list.rs","crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::typval::list_free_contents","kind":"fn","file":"crates/nvim/src/eval/typval/list.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs","crates/nvim/tests/unit/typval_list.rs"]}
 {"path":"neovim::eval::typval::list_free_list","kind":"fn","file":"crates/nvim/src/eval/typval/handle.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs","crates/nvim/tests/unit/typval_list.rs"]}
-{"path":"neovim::eval::typval::list_join","kind":"fn","file":"crates/nvim/src/eval/typval/listrange.rs","tests":["crates/nvim/tests/unit/typval_list.rs"]}
+{"path":"neovim::eval::typval::list_join","kind":"fn","file":"crates/nvim/src/eval/typval/editor.rs","tests":["crates/nvim/tests/unit/typval_list.rs"]}
 {"path":"neovim::eval::typval::list_last","kind":"fn","file":"crates/nvim/src/eval/typval/listops.rs","tests":["crates/nvim/tests/unit/typval.rs","crates/nvim/tests/unit/typval_list.rs"]}
 {"path":"neovim::eval::typval::list_len","kind":"fn","file":"crates/nvim/src/eval/typval/access.rs","tests":["crates/nvim/tests/unit/support/tv.rs","crates/nvim/tests/unit/typval.rs","crates/nvim/tests/unit/typval_list.rs"]}
 {"path":"neovim::eval::typval::tv_blob_alloc","kind":"fn","file":"crates/nvim/src/eval/typval/handle.rs","tests":["crates/nvim/tests/unit/support/tv.rs"]}
@@ -119,7 +119,7 @@
 {"path":"neovim::eval::typval::tv_get_bool","kind":"fn","file":"crates/nvim/src/eval/typval/get.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::typval::tv_get_bool_chk","kind":"fn","file":"crates/nvim/src/eval/typval/get.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::typval::tv_get_float","kind":"fn","file":"crates/nvim/src/eval/typval/get.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
-{"path":"neovim::eval::typval::tv_get_lnum","kind":"fn","file":"crates/nvim/src/eval/typval/get.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
+{"path":"neovim::eval::typval::tv_get_lnum","kind":"fn","file":"crates/nvim/src/eval/typval/editor.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::typval::tv_get_number","kind":"fn","file":"crates/nvim/src/eval/typval/get.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::typval::tv_get_number_chk","kind":"fn","file":"crates/nvim/src/eval/typval/get.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::typval::tv_islocked","kind":"fn","file":"crates/nvim/src/eval/typval/value.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}

@@ -18,6 +18,7 @@
 use super::*;
 use crate::charset::skip;
 use crate::context::{CtxSwitch, CtxSwitchFlags};
+use crate::eval::EditorCallback;
 use crate::eval::list::cstr_of_chk;
 use crate::eval::typval::ListRef;
 use crate::eval::typval::NumBuf;

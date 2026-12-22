@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::eval::EditorCallback;
 use crate::eval::list::cstr_of_chk;
 use crate::eval::typval::NumBuf;
 use crate::eval::typval::ReadScope;

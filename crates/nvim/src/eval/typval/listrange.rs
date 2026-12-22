@@ -1,20 +1,14 @@
-//! Ranges over a list: slicing, assigning through a slice, flattening, joining.
+//! Ranges over a list: slicing, assigning through a slice, flattening.
 //!
 //! [`list_check_range_index_one`] and [`list_check_range_index_two`]
 //! are the bounds arithmetic `l[i:j]` shares with `l[i:j] = x`;
 //! [`list_slice_or_index`] is the subscript itself.
-//! [`list_join`] and [`list_join_inner`] are `join()`, which makes two
-//! passes so the result buffer is sized once.
 
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::eval::encode::tv2echo_bytes;
-use crate::eval::executor::eexe_mod_op;
-use crate::memory::XString;
 use crate::types::Failed;
 use crate::value_emsg;
-use core::ffi::CStr;
 
 /// Resolve the first index of `l[n1:n2]`, clamping a negative one that fell
 /// off the front and raising `E684` when there is no such item.
@@ -70,8 +64,9 @@ impl ListIndexOutOfRange {
     }
 }
 
-/// `dest[idx1:idx2] = src`, or `dest[idx1:idx2] op= src` when `op` is given,
-/// naming the target `varname` in a lock error.
+/// `dest[idx1:idx2] = src`, or `dest[idx1:idx2] op= src` when `op` is given
+/// (the operator, applied to a copy of the target's value), naming the
+/// target `varname` in a lock error.
 ///
 /// `empty_idx2` means the range had no upper bound (`dest[idx1:]`). `dest`
 /// and `src` may be the same list -- `:let l[0:1] += l[0:1]` -- so each
@@ -83,7 +78,7 @@ pub(crate) fn assign_range(
     idx1_arg: ::core::ffi::c_int,
     idx2: ::core::ffi::c_int,
     empty_idx2: bool,
-    op: Option<u8>,
+    op: Option<&dyn Fn(&mut TypVal, &TypVal) -> Result<(), Failed>>,
     varname: &[u8],
 ) -> Result<(), Failed> {
     let mut idx1 = idx1_arg;
@@ -116,7 +111,6 @@ pub(crate) fn assign_range(
     // zero and the E710 under it reports.
     let mut at = first.unwrap_or(0);
     let mut i = 0;
-    let op = op.filter(|&op| op != b'=');
     while let Some(src) = src.filter(|_| i < srclen && at < dest.read().len()) {
         // Both slots are re-read on every step, and the source value is
         // copied out first: when `dest` *is* `src`, the two slots are one
@@ -128,7 +122,7 @@ pub(crate) fn assign_range(
                 // which shares its List or Blob, so `+=` still extends the
                 // one in the slot -- and the result goes back.
                 let mut current = dest.read().items()[at].li_tv.clone();
-                if eexe_mod_op(&mut current, &from, op).is_ok() {
+                if op(&mut current, &from).is_ok() {
                     Some(current)
                 } else {
                     None
@@ -294,40 +288,5 @@ pub fn list_slice_or_index(
         tv_clear(result);
         *result = var1;
     }
-    Ok(())
-}
-
-/// `join()`: append `l`'s items to `out`, separated by `sep`.
-///
-/// Two passes: stringify every item, then concatenate them, so the output is
-/// grown once. An interrupt stops either pass where it is.
-pub fn list_join(out: &mut XString, l: Option<&List>, sep: &CStr) -> Result<(), Failed> {
-    if list_len(l) == 0 {
-        return Ok(());
-    }
-    let mut joined: Vec<Vec<u8>> = Vec::with_capacity(list_len(l).cast_unsigned() as usize);
-    for item in list_iter(l) {
-        if interrupted() {
-            break;
-        }
-        joined.push(tv2echo_bytes(&item.li_tv));
-        host().breakcheck(false);
-    }
-
-    let sep = sep.to_bytes();
-    let total: usize =
-        joined.iter().map(Vec::len).sum::<usize>() + sep.len() * joined.len().saturating_sub(1);
-    let mut text = Vec::with_capacity(total);
-    for (i, s) in joined.iter().enumerate() {
-        if interrupted() {
-            break;
-        }
-        if i > 0 {
-            text.extend_from_slice(sep);
-        }
-        text.extend_from_slice(s);
-        host().breakcheck(true);
-    }
-    out.push_bytes(&text);
     Ok(())
 }

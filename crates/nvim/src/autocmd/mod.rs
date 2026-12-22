@@ -24,7 +24,8 @@ use crate::autocmd::state::{
 use crate::buffer::{do_modelines, find_buf};
 use crate::cmdexpand::defs::Expand;
 use crate::drawscreen::state::NEED_MAKETITLE;
-use crate::eval::typval::{TV_INITIAL_VALUE, callback_to_string, tv_clear};
+use crate::eval::callback_to_string;
+use crate::eval::typval::{TV_INITIAL_VALUE, tv_clear};
 use crate::eval::userfunc::CallStackAside;
 use crate::eval::vars::{get_vim_var_nr, set_cmdarg, set_vim_var_nr, vim_var_bytes};
 use crate::eval::{callback_call, get_v_event, last_set_msg, restore_v_event};

@@ -35,7 +35,7 @@ use crate::eval::vars::{
     with_var,
 };
 use crate::message::{E_CANNOT_MOD, E_LISTREQ};
-use crate::types::{TypVal, VAR_BLOB, VAR_LIST, VAR_UNKNOWN, VarLock, VarNumber};
+use crate::types::{Failed, TypVal, VAR_BLOB, VAR_LIST, VAR_UNKNOWN, VarLock, VarNumber};
 
 /// Whether `op` is one of the compound operators rather than `=` or none.
 fn is_compound(op: Option<u8>) -> bool {
@@ -108,7 +108,21 @@ pub(crate) fn set_var_lval(
         }
         let src = value.list_handle();
         let name = lval.name_and_rest();
-        let _ = assign_range(list, src.as_ref(), span.n1, span.n2, span.empty2, op, name);
+        let apply = op
+            .filter(|&op| op != b'=')
+            .map(|op| move |target: &mut TypVal, from: &TypVal| eexe_mod_op(target, from, op));
+        let apply = apply
+            .as_ref()
+            .map(|f| f as &dyn Fn(&mut TypVal, &TypVal) -> Result<(), Failed>);
+        let _ = assign_range(
+            list,
+            src.as_ref(),
+            span.n1,
+            span.n2,
+            span.empty2,
+            apply,
+            name,
+        );
         return;
     }
 

@@ -12,28 +12,23 @@ use crate::types::CopyId;
 use crate::types::{Array, Failed, Object};
 use core::ffi::{CStr, c_int};
 use core::mem::ManuallyDrop;
-use luajit::ffi::LUA_NOREF;
 
 use crate::ascii::ascii_isdigit;
 use crate::charset::skip;
 use crate::eval::collect::{DictStack, ListStack, set_ref_in_item_partial};
 use crate::eval::expr::eval0_simple_funccal;
-use crate::eval::userfunc::{
-    CallWith, call_func_with, func_ref_name, func_unref_name, scriptlocal_funcname,
-};
+use crate::eval::userfunc::{CallWith, call_func_with, func_ref_name, scriptlocal_funcname};
 use crate::eval::vars::{emsg_static, lua_partial};
 use crate::eval::{CALLBACK_DEPTH, check_luafunc_name};
 use crate::lua::executor::{
-    api_new_luaref, funcref_description, nlua_call_ref_reporting, nlua_is_table_from_lua,
-    register_table_as_callable, release_luaref,
+    funcref_description, nlua_call_ref_reporting, nlua_is_table_from_lua,
+    register_table_as_callable,
 };
 use crate::message::E_COMMAND_TOO_RECURSIVE;
 use crate::message_fmt::msg_cstr;
 use crate::option::vars::p_mfd;
 use crate::semsg_multiline;
-use crate::types::{
-    Callback, OptInt, SPECIAL_VAR_NULL, TypVal, VAR_FUNC, VAR_NUMBER, VAR_SPECIAL, VAR_STRING,
-};
+use crate::types::{Callback, OptInt, TypVal, VAR_FUNC, VAR_NUMBER, VAR_SPECIAL, VAR_STRING};
 use crate::winlayer::Win;
 
 /// Build a `Callback` out of whatever the user handed a builtin, into
@@ -102,106 +97,33 @@ pub fn callback_from_typval(callback: &mut Callback, arg: &TypVal) -> Result<(),
     Ok(())
 }
 
-impl Callback {
+/// What only the editor can do with a [`Callback`]: build one from what the
+/// user wrote, call it, and mark what it keeps alive.
+pub trait EditorCallback: Sized {
     /// The callback `arg` describes — [`Callback::None`] for `v:null` and
     /// the Number 0 — or E921, said, when it describes none.
-    pub fn from_typval(arg: &TypVal) -> Result<Callback, Failed> {
+    fn from_typval(arg: &TypVal) -> Result<Self, Failed>;
+    /// Call this callback with `args`; see [`callback_call`].
+    fn call(&self, args: &[TypVal], result: &mut TypVal) -> Result<bool, Failed>;
+    /// Mark what this callback keeps alive for the collector, answering
+    /// whether the walk should be given up.
+    fn mark(&self, copy_id: CopyId) -> bool;
+}
+
+impl EditorCallback for Callback {
+    fn from_typval(arg: &TypVal) -> Result<Callback, Failed> {
         let mut cb = Callback::None;
         callback_from_typval(&mut cb, arg).map(|()| cb)
     }
 
-    /// Call this callback with `args`; see [`callback_call`].
-    pub fn call(&self, args: &[TypVal], result: &mut TypVal) -> Result<bool, Failed> {
+    fn call(&self, args: &[TypVal], result: &mut TypVal) -> Result<bool, Failed> {
         callback_call(self, args, result)
     }
 
-    /// Mark what this callback keeps alive for the collector, answering
-    /// whether the walk should be given up.
-    pub fn mark(&self, copy_id: CopyId) -> bool {
+    fn mark(&self, copy_id: CopyId) -> bool {
         // No stacks, as for a root.
         set_ref_in_callback(self, copy_id, None, None)
     }
-
-    /// Release what this holds and leave it [`Callback::None`].
-    pub fn clear(&mut self) {
-        match ::core::mem::replace(self, Callback::None) {
-            Callback::Funcref(name) => {
-                let name = ManuallyDrop::into_inner(name);
-                func_unref_name(name.as_cstr());
-                drop(name);
-            }
-            Callback::Partial(partial) => drop(ManuallyDrop::into_inner(partial)),
-            Callback::Expr(expr) => drop(ManuallyDrop::into_inner(expr)),
-            // NLUA_CLEAR_REF
-            Callback::Lua(reference) => {
-                if reference != LUA_NOREF {
-                    release_luaref(reference);
-                }
-            }
-            Callback::None => {}
-        }
-    }
-
-    /// A second owner of what this holds.
-    pub fn duplicate(&self) -> Callback {
-        match self {
-            Callback::Partial(partial) => Callback::Partial(ManuallyDrop::new((**partial).clone())),
-            Callback::Funcref(name) => {
-                func_ref_name(name.as_cstr());
-                Callback::Funcref(ManuallyDrop::new((**name).clone()))
-            }
-            Callback::Lua(reference) => Callback::Lua(api_new_luaref(*reference)),
-            Callback::Expr(expr) => Callback::Expr(ManuallyDrop::new((**expr).clone())),
-            Callback::None => Callback::None,
-        }
-    }
-
-    /// Whether this and `other` name the same function: upstream's
-    /// `tv_callback_equal`.
-    pub fn same_as(&self, other: &Callback) -> bool {
-        match (self, other) {
-            (Callback::None, Callback::None) => true,
-            (Callback::Funcref(a), Callback::Funcref(b)) => a.as_bytes() == b.as_bytes(),
-            (Callback::Partial(a), Callback::Partial(b)) => a.ptr_eq(b),
-            (Callback::Lua(a), Callback::Lua(b)) => a == b,
-            (Callback::Expr(a), Callback::Expr(b)) => a.as_bytes() == b.as_bytes(),
-            _ => false,
-        }
-    }
-
-    /// Store this callback in `tv` as a Vimscript value, taking a reference
-    /// of the value's own. `tv` is overwritten without being released.
-    ///
-    /// A Lua callback, an expression and no callback at all have no
-    /// Vimscript form and come out as `v:null`.
-    pub fn put(&self, tv: &mut TypVal) {
-        match self {
-            Callback::Partial(partial) => tv.write_partial(Some((**partial).clone())),
-            Callback::Funcref(name) => {
-                tv.write_func_name(Some((**name).clone()));
-                func_ref_name(name.as_cstr());
-            }
-            Callback::Lua(_) | Callback::Expr(_) | Callback::None => {
-                tv.write_special(SPECIAL_VAR_NULL);
-            }
-        }
-    }
-}
-
-/// Drop whatever `callback` holds and leave it `kCallbackNone`.
-pub fn callback_free(callback: &mut Callback) {
-    callback.clear();
-}
-
-/// Store `cb` in `tv` as a Vimscript value; see [`Callback::put`].
-pub fn callback_put(cb: &Callback, tv: &mut TypVal) {
-    cb.put(tv);
-}
-
-/// Copy `src` into `dest`, taking a reference to whatever it holds. `dest`
-/// is overwritten without being released.
-pub fn callback_copy(dest: &mut Callback, src: &Callback) {
-    *dest = src.duplicate();
 }
 
 /// A description of `callback`, as `string()` prints it.

@@ -10,12 +10,8 @@
 
 use super::*;
 use crate::charset::{Str2NrBases, str2nr_in};
-use crate::narrow::number_as_lnum;
-use crate::strings::format_float_g;
 use crate::types::Failed;
 use crate::value_emsg;
-use crate::winlayer::Buf;
-use crate::winlayer::Win;
 use ::core::ffi::CStr;
 
 /// A coercion that failed with its error already on screen.
@@ -74,32 +70,6 @@ pub fn tv_get_bool_chk(tv: &TypVal) -> Result<VarNumber, Unconvertible> {
     tv_get_number_chk(tv)
 }
 
-/// `tv` as a line number, resolving a non-Number such as `"$"` or `"."`
-/// through `var2fpos`.
-pub fn tv_get_lnum(tv: &TypVal) -> LineNr {
-    let did_emsg_before = DID_EMSG.get();
-    let mut lnum = number_as_lnum(tv_get_bool(tv));
-    if lnum <= LineNr::ZERO && did_emsg_before == DID_EMSG.get() && tv.v_type() != VAR_NUMBER {
-        // No valid number, try using same function as line() does.
-        let mut fnum = 0;
-        let fp = var2fpos(tv, true, &mut fnum, false, Win::current());
-        if let Some(fp) = fp.as_ref() {
-            lnum = fp.lnum;
-        }
-    }
-    lnum
-}
-
-/// [`tv_get_lnum`] against a given buffer: `"$"` is that buffer's last line.
-pub fn tv_get_lnum_buf(tv: &TypVal, buffer: Option<Buf>) -> LineNr {
-    if let Some(buffer) = buffer
-        && tv.string_bytes() == b"$"
-    {
-        return buffer.line_count();
-    }
-    number_as_lnum(tv_get_bool(tv))
-}
-
 /// `tv` as a float, raising an error and answering 0.0 for a value that has no
 /// float form.
 pub fn tv_get_float(tv: &TypVal) -> Float {
@@ -155,7 +125,7 @@ impl NumBuf {
         match tv.v_type() {
             VAR_NUMBER => Ok(self.formatted(format_args!("{}", tv.number_or_zero()))),
             VAR_FLOAT => {
-                let len = format_float_g(tv.float_or_zero(), &mut self.0);
+                let len = host().format_float(tv.float_or_zero(), &mut self.0);
                 Ok(self.terminated(len))
             }
             VAR_STRING => Ok(tv.string_cstr().unwrap_or(c"")),

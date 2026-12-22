@@ -580,7 +580,7 @@ impl CopyWalk {
 /// The dictionary in the collector's registry slot `idx`, with a reference
 /// of its own: `None` for a hole or a slot past the end.
 pub(crate) fn registered_dict(idx: usize) -> Option<DictRef> {
-    let at = crate::eval::gc::dict_at(idx)?;
+    let at = roots::dict_at(idx)?;
     // SAFETY: a registered dictionary is live until it leaves the registry,
     // which only its free does (`RootKey`).
     unsafe { DictRef::retained(at.as_ptr()) }
@@ -588,7 +588,7 @@ pub(crate) fn registered_dict(idx: usize) -> Option<DictRef> {
 
 /// [`registered_dict`] for the list registry.
 pub(crate) fn registered_list(idx: usize) -> Option<ListRef> {
-    let at = crate::eval::gc::list_at(idx)?;
+    let at = roots::list_at(idx)?;
     // SAFETY: as above.
     unsafe { ListRef::retained(at.as_ptr()) }
 }

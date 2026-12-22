@@ -20,7 +20,8 @@ use crate::autocmd::{
     autocmd_register, do_autocmd_event, event_name2nr_str, event_nr2name, with_autocmds_for_event,
 };
 use crate::buffer::do_modelines;
-use crate::eval::typval::{callback_free, callback_to_string};
+use crate::eval::callback_to_string;
+use crate::eval::typval::callback_free;
 use crate::global_cell::GlobalCell;
 use crate::lua::executor::{api_new_luaref, nlua_ref_is_function};
 use crate::os::libc::{int64_t, size_t, uint64_t};

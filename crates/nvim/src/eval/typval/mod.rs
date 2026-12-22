@@ -1,17 +1,14 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
-use crate::eval::gc::{RootId, root_dict, root_list, unroot_dict, unroot_list};
-use crate::eval::userfunc::set_selfdict;
-use crate::eval::{callback_call, callback_from_typval, var2fpos};
+use self::roots::{RootId, root_dict, root_list, unroot_dict, unroot_list};
 use crate::global_cell::GlobalCell;
-use crate::message::state::DID_EMSG;
 use crate::message::{
     E_CANNOT_CHANGE_VALUE, E_CANNOT_CHANGE_VALUE_OF_STR, E_INVRANGE, E_VALUE_IS_LOCKED,
     E_VALUE_IS_LOCKED_STR,
 };
 use crate::os::libc::{int64_t, ptrdiff_t};
-use crate::types::{Float, LineNr, LuaRef};
+use crate::types::{Float, LuaRef};
 use i18n::gettext;
 use luajit::ffi::LUA_NOREF;
 
@@ -38,7 +35,11 @@ mod listrange;
 pub use self::listrange::*;
 mod watcher;
 pub use self::watcher::*;
-pub use crate::eval::callback::{callback_copy, callback_free, callback_put, callback_to_string};
+pub(crate) mod callback;
+mod editor;
+pub mod roots;
+pub use self::callback::{callback_copy, callback_free, callback_put};
+pub use self::editor::*;
 mod dict;
 pub use self::dict::*;
 mod dictitem;

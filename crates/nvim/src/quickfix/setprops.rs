@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::eval::EditorCallback;
 use crate::eval::list::{cstr_of, string_bytes};
 use crate::eval::typval::{ListRef, TV_INITIAL_VALUE};
 use crate::eval::typval::{NumBuf, dict_has_key};
