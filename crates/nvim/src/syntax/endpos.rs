@@ -13,23 +13,15 @@
 use crate::narrow::as_index;
 use crate::narrow::number_as_col;
 use crate::narrow::{count_as_int, len_as_int};
+use crate::regexp::OwnedProg;
+use crate::syntax::host::{Found, Host, Search};
 use core::ffi::c_int;
 
 use crate::charset::display::foldcase;
-use crate::charset::is_word_in;
 use crate::cstr;
-use crate::mbyte::{c_cluster_len, head_off};
-use crate::memline::Lines;
-use crate::memline::ml_get_buf_len;
-use crate::profile::profile_add;
-use crate::profile::profile_cmp;
-use crate::profile::profile_end;
-use crate::profile::profile_start;
 use crate::regexp::ExtMatch;
 use crate::regexp::ExtMatchIo;
 use crate::regexp::ExtMatchRef;
-use crate::regexp::RegMMatch;
-use crate::regexp::vim_regexec_syntax;
 use crate::syntax::IdList;
 use crate::syntax::KeyEntry;
 use crate::syntax::MAXKEYWLEN;
@@ -42,15 +34,12 @@ use crate::syntax::SPO_RE_OFF;
 use crate::syntax::SPTYPE_END;
 use crate::syntax::SPTYPE_SKIP;
 use crate::syntax::SPTYPE_START;
-use crate::syntax::SYN_TIME_ON;
 use crate::syntax::SynFlags;
 use crate::syntax::SynState;
 use crate::types::ColNr;
 use crate::types::LPos;
 use crate::types::LineNr;
 use crate::types::SynTime;
-use crate::winlayer::Win;
-use crate::winlayer::WinId;
 
 /// What [`SynState::find_endpos`] found.
 ///
@@ -92,7 +81,7 @@ impl RegionEnd {
     }
 }
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// Run pattern `idx`'s program over `lnum` from `col`, into a fresh match.
     ///
     /// `ext` is what the pattern's `\z1`..`\z9` match: the captures of the
@@ -109,22 +98,21 @@ impl SynState {
         lnum: LineNr,
         col: ColNr,
         ext: Option<&ExtMatch>,
-    ) -> (bool, RegMMatch, Option<ExtMatchRef>) {
-        let mut regmatch = empty_regmmatch();
+    ) -> (bool, Found, Option<ExtMatchRef>) {
         // A negative leading context (`lc=-1`) starts the search after the
         // current column, which can be past the end of the line: nothing
         // matches there. (Upstream reads past the line's NUL.)
-        if col > ml_get_buf_len(self.buffer, lnum) {
-            return (false, regmatch, None);
+        let host = self.host();
+        if col > host.line_len(lnum) {
+            return (false, Found::NONE, None);
         }
-        let block = self.block();
         // The program and the timing are taken out for the match, which
         // reads the buffer (whose block this may be), and put back after:
         // both are cells, so neither side needs more than a read.
-        let held = block.read();
+        let held = host.read();
         let spp = held.pattern(idx);
-        regmatch.rmm_ic = spp.sp_ic;
-        regmatch.regprog = spp.sp_prog.take();
+        let ignore_case = spp.sp_ic != 0;
+        let mut prog = spp.sp_prog.take();
         let mut time = spp.sp_time.get();
         drop(held);
         let mut captures = None;
@@ -132,13 +120,13 @@ impl SynState {
             input: ext,
             output: Some(&mut captures),
         };
-        let matched = self.syn_regexec(&mut regmatch, lnum, col, &mut time, io);
-        let held = block.read();
+        let found = self.syn_regexec(&mut prog, ignore_case, lnum, col, &mut time, io);
+        let held = host.read();
         let spp = held.pattern(idx);
-        spp.sp_prog.put(regmatch.regprog.take());
+        spp.sp_prog.put(prog);
         spp.sp_time.set(time);
         drop(held);
-        (matched, regmatch, captures)
+        (found.is_some(), found.unwrap_or(Found::NONE), captures)
     }
 
     /// Find the end of the start/skip/end region `idx` after `startpos`.
@@ -164,7 +152,7 @@ impl SynState {
         // that continues to the next line because it contained a region.
         // Upstream answers `hl_endpos = startpos` here, which no caller reads:
         // both test `m_endpos.lnum` first, and it is 0.
-        if c_int::from(self.block().read().pattern(idx).sp_type) != SPTYPE_START {
+        if c_int::from(self.host().read().pattern(idx).sp_type) != SPTYPE_START {
             let mut end = RegionEnd::none();
             end.hl_endpos = startpos;
             return end;
@@ -173,10 +161,10 @@ impl SynState {
         // Find the SKIP or first END pattern after the last START pattern. The
         // patterns of one `:syntax region` are stored consecutively, START(s)
         // then an optional SKIP then the ENDs.
-        while c_int::from(self.block().read().pattern(idx).sp_type) == SPTYPE_START {
+        while c_int::from(self.host().read().pattern(idx).sp_type) == SPTYPE_START {
             idx += 1;
         }
-        let skip_idx = if c_int::from(self.block().read().pattern(idx).sp_type) == SPTYPE_SKIP {
+        let skip_idx = if c_int::from(self.host().read().pattern(idx).sp_type) == SPTYPE_SKIP {
             idx += 1;
             Some(idx - 1)
         } else {
@@ -211,7 +199,7 @@ impl SynState {
                 return RegionEnd::none();
             };
             if let Some(skip_idx) = skip_idx {
-                match self.skip_past(skip_idx, startpos, best.startpos[0], *matchcol, ext) {
+                match self.skip_past(skip_idx, startpos, best.start, *matchcol, ext) {
                     Skipped::No => {}
                     // The skip match reaches the end of the line (or the next
                     // one): no end pattern can match in this line after all.
@@ -233,11 +221,11 @@ impl SynState {
         startpos: LPos,
         matchcol: ColNr,
         ext: Option<&ExtMatch>,
-    ) -> Option<(c_int, RegMMatch)> {
-        let mut best: Option<(c_int, RegMMatch)> = None;
+    ) -> Option<(c_int, Found)> {
+        let mut best: Option<(c_int, Found)> = None;
         let mut idx = start_idx;
-        while idx < count_as_int(self.block().read().patterns().len()) {
-            let spp = self.block();
+        while idx < count_as_int(self.host().read().patterns().len()) {
+            let spp = self.host();
             let held = spp.read();
             let spp = held.pattern(idx);
             if c_int::from(spp.sp_type) != SPTYPE_END {
@@ -247,9 +235,9 @@ impl SynState {
 
             let (matched, regmatch, _) =
                 self.run_pattern(idx, startpos.lnum, ColNr::new(lc_col), ext);
-            let col = regmatch.startpos[0].col;
+            let col = regmatch.start.col;
             drop(held);
-            if matched && best.as_ref().is_none_or(|(_, b)| col < b.startpos[0].col) {
+            if matched && best.as_ref().is_none_or(|(_, b)| col < b.start.col) {
                 best = Some((idx, regmatch));
             }
             idx += 1;
@@ -269,7 +257,7 @@ enum Skipped {
     To(ColNr),
 }
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// Does the SKIP pattern match before the best END pattern's match?
     fn skip_past(
         &mut self,
@@ -279,11 +267,11 @@ impl SynState {
         matchcol: ColNr,
         ext: Option<&ExtMatch>,
     ) -> Skipped {
-        let offsets = self.block().read().pattern(skip_idx).offsets();
+        let offsets = self.host().read().pattern(skip_idx).offsets();
         let lc_col = (matchcol.get() - offsets.offsets[SPO_LC_OFF as usize]).max(0);
         let (matched, regmatch, _) =
             self.run_pattern(skip_idx, startpos.lnum, ColNr::new(lc_col), ext);
-        if !matched || regmatch.startpos[0].col > best_start.col {
+        if !matched || regmatch.start.col > best_start.col {
             return Skipped::No;
         }
 
@@ -294,16 +282,16 @@ impl SynState {
             // with an end pattern in this line.
             return Skipped::PastLine;
         }
-        let line_len = ml_get_buf_len(self.buffer, startpos.lnum);
+        let line_len = self.host().line_len(startpos.lnum);
 
         // Take care of an empty match or a negative offset.
         let col = if pos.col <= matchcol {
             matchcol + 1
-        } else if pos.col <= regmatch.endpos[0].col {
+        } else if pos.col <= regmatch.end.col {
             pos.col
         } else {
             // Be careful not to jump over the NUL at the end of the line.
-            let mut col = regmatch.endpos[0].col;
+            let mut col = regmatch.end.col;
             while col < line_len && col < pos.col {
                 col += 1;
             }
@@ -318,8 +306,8 @@ impl SynState {
     }
 
     /// Turn the winning END match into the four positions the caller wants.
-    fn end_positions(&self, best_idx: c_int, best: &RegMMatch, startpos: LPos) -> RegionEnd {
-        let block = self.block();
+    fn end_positions(&self, best_idx: c_int, best: &Found, startpos: LPos) -> RegionEnd {
+        let block = self.host();
         let held = block.read();
         let spp = held.pattern(best_idx);
         let offsets = spp.offsets();
@@ -343,11 +331,7 @@ impl SynState {
                 // stops where the `matchgroup=` item takes over, and the match
                 // is then turned into that item.
                 let flagged = c_int::from(offsets.flags) & (1 << (SPO_RE_OFF + SPO_COUNT)) != 0;
-                let base = if flagged {
-                    best.endpos[0]
-                } else {
-                    best.startpos[0]
-                };
+                let base = if flagged { best.end } else { best.start };
                 let mut hl_endpos = LPos {
                     lnum: base.lnum,
                     col: base.col + offsets.offsets[SPO_RE_OFF as usize],
@@ -373,24 +357,6 @@ impl SynState {
     }
 }
 
-/// An empty `RegMMatch`, which `vim_regexec_multi` fills in.
-pub(crate) const fn empty_regmmatch() -> RegMMatch {
-    RegMMatch {
-        regprog: None,
-        startpos: [LPos {
-            lnum: LineNr::ZERO,
-            col: ColNr::ZERO,
-        }; 10],
-        endpos: [LPos {
-            lnum: LineNr::ZERO,
-            col: ColNr::ZERO,
-        }; 10],
-        rmm_matchcol: ColNr::ZERO,
-        rmm_ic: 0,
-        rmm_maxcol: ColNr::ZERO,
-    }
-}
-
 /// Limit `pos` not to be after `limit`.
 pub(crate) fn limit_pos(pos: &mut LPos, limit: LPos) {
     if pos.lnum > limit.lnum {
@@ -409,7 +375,7 @@ pub(crate) fn limit_pos_zero(pos: &mut LPos, limit: LPos) {
     }
 }
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// Apply the `me=`/`he=`/`re=` end offset `idx` of `spp` to `regmatch`.
     ///
     /// `extra` is added when the offset is measured from the *start* of the match
@@ -417,15 +383,15 @@ impl SynState {
     pub(crate) fn syn_add_end_off(
         &self,
         spp: PatOffsets,
-        regmatch: &RegMMatch,
+        regmatch: &Found,
         idx: c_int,
         extra: c_int,
     ) -> LPos {
         let flagged = c_int::from(spp.flags) & (1 << idx) != 0;
         let base = if flagged {
-            regmatch.startpos[0]
+            regmatch.start
         } else {
-            regmatch.endpos[0]
+            regmatch.end
         };
         let off = spp.offsets[as_index(idx)] + if flagged { extra } else { 0 };
 
@@ -452,22 +418,22 @@ impl SynState {
     pub(crate) fn syn_add_start_off(
         &self,
         spp: PatOffsets,
-        regmatch: &RegMMatch,
+        regmatch: &Found,
         idx: c_int,
         extra: c_int,
     ) -> LPos {
         let flagged = c_int::from(spp.flags) & (1 << (idx + SPO_COUNT)) != 0;
         let base = if flagged {
-            regmatch.endpos[0]
+            regmatch.end
         } else {
-            regmatch.startpos[0]
+            regmatch.start
         };
         let off = spp.offsets[as_index(idx)] + if flagged { extra } else { 0 };
 
         let (lnum, col) = if base.lnum > self.line_count() {
             // A "\n" at the end of the pattern may take us below the last line.
             let lnum = self.line_count();
-            (lnum, ml_get_buf_len(self.buffer, lnum))
+            (lnum, self.host().line_len(lnum))
         } else {
             (base.lnum, base.col)
         };
@@ -483,22 +449,23 @@ impl SynState {
         if off == 0 {
             return col;
         }
-        let mut lines = Lines::in_buffer(self.buffer);
-        let line = lines.line(lnum);
-        let mut at = col.as_usize().min(line.len());
-        let mut left = off;
-        if off > 0 {
-            while left > 0 && at < line.len() {
-                at += c_cluster_len(&line[at..]);
-                left -= 1;
+        let host = self.host();
+        let at = host.with_line(lnum, |line| {
+            let mut at = col.as_usize().min(line.len());
+            let mut left = off;
+            if off > 0 {
+                while left > 0 && at < line.len() {
+                    at += host.cluster_len(&line[at..]);
+                    left -= 1;
+                }
+            } else {
+                while left < 0 && at > 0 {
+                    at -= host.head_off(line, at - 1) + 1;
+                    left += 1;
+                }
             }
-        } else {
-            while left < 0 && at > 0 {
-                at -= head_off(&line, at - 1) + 1;
-                left += 1;
-            }
-        }
-        drop(line);
+            at
+        });
         ColNr::from_index(at)
     }
 
@@ -524,77 +491,71 @@ impl SynState {
 
     /// Number of lines in the buffer being parsed.
     pub(crate) fn line_count(&self) -> LineNr {
-        self.buffer.line_count()
+        self.host().line_count()
     }
 
-    /// `vim_regexec_multi` in the syntax buffer, timed into `time` when
-    /// `:syntime` is on.
+    /// Run `prog` in the syntax buffer from line `lnum`, column `col`,
+    /// timed into `time` when `:syntime` is on.
     ///
-    /// Answers whether there was a match, and on a match shifts `regmatch`'s
-    /// positions from pattern-relative to buffer-absolute line numbers.
+    /// Answers the match, in buffer lines. A match that runs out of
+    /// 'redrawtime' turns the highlighting of the block off.
     pub(crate) fn syn_regexec(
         &mut self,
-        regmatch: &mut RegMMatch,
+        prog: &mut Option<OwnedProg>,
+        ignore_case: bool,
         lnum: LineNr,
         col: ColNr,
         time: &mut SynTime,
         io: ExtMatchIo<'_>,
-    ) -> bool {
-        let timing = SYN_TIME_ON.get();
-        let start = if timing { profile_start() } else { 0 };
+    ) -> Option<Found> {
+        let host = self.host();
+        let timing = host.timing();
+        let start = if timing { host.now() } else { 0 };
 
-        if regmatch.regprog.is_none() {
-            // A previous vim_regexec_multi() tried the NFA engine, got
-            // NFA_TOO_EXPENSIVE, and compiling with the other engine failed.
-            return false;
+        if prog.is_none() {
+            // A previous match tried the NFA engine, got NFA_TOO_EXPENSIVE,
+            // and compiling with the other engine failed.
+            return None;
         }
-        // The window and buffer the parser was started for -- the window may
-        // have gone, the buffer never has once the parse has begun.
-        let (win, buf) = (self.win.and_then(WinId::get), self.buffer);
-        regmatch.rmm_maxcol = number_as_col(buf.b_p_smc());
-        let mut timed_out = false;
-        let tm = self.deadline.as_ref();
-        let words = self.word_set();
-        let r = vim_regexec_syntax(
-            regmatch,
-            win,
-            buf,
+        let search = Search {
             lnum,
             col,
-            tm,
-            Some(&mut timed_out),
+            ignore_case,
+            maxcol: number_as_col(host.synmaxcol()),
+            deadline: self.deadline,
+            words: self.word_set(),
             io,
-            words,
-        );
+        };
+        let exec = host.exec(prog, search);
 
         if timing {
-            let took = profile_end(start);
-            time.total = profile_add(time.total, took);
-            // `profile_cmp(a, b)` is negative when `a` is the *larger* time, so
-            // this really does keep the slowest.
-            if profile_cmp(took, time.slowest) < 0 {
+            let took = host.now().wrapping_sub(start);
+            time.total = time.total.wrapping_add(took);
+            // Compared as the profiler does: the difference, signed.
+            if time.slowest.wrapping_sub(took).cast_signed() < 0 {
                 time.slowest = took;
             }
             time.count += 1;
-            if r > LineNr::ZERO {
+            if exec.found.is_some() {
                 time.match_0 += 1;
             }
         }
-        if timed_out
-            && let Some(block) = win.map(Win::syntax)
-            && !block.read().b_syn_slow
-        {
-            block.edit().b_syn_slow = true;
-            // Said once the parser is put back: see `with_parser`.
+        if exec.timed_out && !host.read().b_syn_slow {
+            host.edit().b_syn_slow = true;
+            // Said by the host once the parser is put back.
             self.too_slow = true;
         }
 
-        if r > LineNr::ZERO {
-            regmatch.startpos[0].lnum += lnum.get();
-            regmatch.endpos[0].lnum += lnum.get();
-            return true;
-        }
-        false
+        exec.found.map(|found| Found {
+            start: LPos {
+                lnum: found.start.lnum + lnum.get(),
+                col: found.start.col,
+            },
+            end: LPos {
+                lnum: found.end.lnum + lnum.get(),
+                col: found.end.col,
+            },
+        })
     }
 }
 
@@ -613,7 +574,7 @@ pub(crate) struct KeywordMatch {
     pub(crate) cchar: c_int,
 }
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// Check one position in a line for a matching keyword.
     ///
     /// `line` is the parser's line of the parser's buffer, and a keyword
@@ -633,8 +594,8 @@ impl SynState {
         let words = self.word_set();
         let mut kwlen = 0;
         loop {
-            kwlen += c_cluster_len(&text[kwlen..]);
-            if !is_word_in(&text[kwlen..], &words) {
+            kwlen += self.host().cluster_len(&text[kwlen..]);
+            if !words.contains_at(&text[kwlen..]) {
                 break;
             }
         }
@@ -643,7 +604,7 @@ impl SynState {
         }
         let keyword = &text[..kwlen];
 
-        let held = self.block().read();
+        let held = self.host().read();
         let mut found = None;
         if !held.b_keywtab.is_empty() {
             found = self.match_keyword(held.b_keywtab.lookup(keyword), cur_si);

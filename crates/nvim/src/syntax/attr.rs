@@ -15,12 +15,10 @@
 use crate::mbyte::Codepoint;
 use crate::narrow::count_as_int;
 use crate::narrow::number_as_col;
+use crate::syntax::host::Host;
 use core::ffi::c_int;
 
 use crate::ascii::ascii_iswhite;
-use crate::charset::is_word_in;
-use crate::highlight_group::syn_id2attr;
-use crate::mbyte::head_off;
 use crate::syntax::CurrentAttr;
 use crate::syntax::IdList;
 use crate::syntax::KEYWORD_IDX;
@@ -37,75 +35,17 @@ use crate::syntax::SPTYPE_START;
 use crate::syntax::SYNSPL_DEFAULT;
 use crate::syntax::SYNSPL_NOTOP;
 use crate::syntax::SYNSPL_TOP;
-use crate::syntax::SynBlockRef;
 use crate::syntax::SynFlags;
 use crate::syntax::SynGroup;
 use crate::syntax::SynState;
 use crate::syntax::id16;
 use crate::syntax::limit_pos_zero;
-use crate::syntax::with_parser;
 use crate::types::ColNr;
 use crate::types::LPos;
 use crate::types::LineNr;
-use crate::winlayer::Buf;
 use unicode::WordSet;
 
-impl Buf {
-    /// Highlight attributes for the character at `col`.
-    ///
-    /// [`Win::syntax_start`] must have been called for the line first. `col` is
-    /// normally 0 for the first use in a line and increments by one each time;
-    /// skipping characters and stopping before the end of the line are both
-    /// allowed, but `col` may never go backwards.
-    ///
-    /// `can_spell`, when given, is set to whether spell checking applies there.
-    /// `keep_state` keeps the state stack as it stands at `col` rather than
-    /// closing the items that end there, which is what `synstack()` needs.
-    ///
-    /// `buffer` is the buffer of the window `syntax_start` was given: the caller
-    /// has it in hand, and passing it spares a registry lookup per column.
-    ///
-    /// Answers [`get_syntax_info`]'s two as well, which the draw path wants for
-    /// the same cell: asking for them separately would cost a second trip to the
-    /// parser per column.
-    // Out of line: inlined, the parser's take and put-back cost the draw loop
-    // its register allocation (scrbench +0.04 % in `win_line` alone).
-    #[inline(never)]
-    pub(crate) fn syntax_attr(
-        self,
-        col: ColNr,
-        can_spell: Option<&mut bool>,
-        keep_state: bool,
-    ) -> SyntaxCell {
-        with_parser(|parser| {
-            debug_assert!(
-                parser.buf == self.try_id(),
-                "`buffer` is the buffer being parsed"
-            );
-            parser.buffer = self;
-            let attr = parser.attr_at(col, can_spell, keep_state);
-            SyntaxCell {
-                attr,
-                flags: parser.current.flags,
-                seqnr: parser.current.seqnr,
-            }
-        })
-    }
-}
-
-/// What [`Buf::syntax_attr`] answers for one cell.
-#[derive(Debug)]
-pub(crate) struct SyntaxCell {
-    /// The highlight attribute.
-    pub(crate) attr: c_int,
-    /// The `HL_*` flags of the item the cell is in.
-    pub(crate) flags: SynFlags,
-    /// That item's sequence number, which tells two runs of the same group
-    /// apart.
-    pub(crate) seqnr: c_int,
-}
-
-impl SynState {
+impl<H: Host> SynState<H> {
     /// [`Buf::syntax_attr`]'s body. Inlined into it, so the per-column call
     /// pays one prologue rather than two.
     #[inline(always)]
@@ -115,7 +55,7 @@ impl SynState {
         mut can_spell: Option<&mut bool>,
         keep_state: bool,
     ) -> c_int {
-        let Some(block) = self.parsed else {
+        let Some(block) = self.host else {
             return 0; // never started
         };
         if let Some(can_spell) = can_spell.as_deref_mut() {
@@ -126,7 +66,7 @@ impl SynState {
         }
 
         // After 'synmaxcol' the attribute is always zero.
-        let synmaxcol = self.buffer.b_p_smc();
+        let synmaxcol = block.synmaxcol();
         if synmaxcol > 0 && col >= number_as_col(synmaxcol) {
             self.clear_current_state();
             self.current.id = 0;
@@ -163,7 +103,7 @@ impl SynState {
         can_spell: Option<&mut bool>,
         keep_state: bool,
     ) -> c_int {
-        let block = self.block();
+        let block = self.host();
 
         // No character, no attributes -- past end of line? Do try matching an
         // empty line, which could be the start of a region.
@@ -354,7 +294,7 @@ impl SynState {
             let head = if line[prev] < 0x80 {
                 prev
             } else {
-                prev - head_off(line, prev)
+                prev - self.host().head_off(line, prev)
             };
             if word_char_at(line, head, &words) {
                 return None;
@@ -370,6 +310,7 @@ impl SynState {
             let outer = self.item(top - 1);
             (outer.si_flags, outer.si_attr, outer.si_trans_id)
         });
+        let host = self.host();
         let si = self.item_mut(top);
         si.si_m_startcol = col.get();
         si.si_h_startpos.lnum = lnum;
@@ -394,7 +335,7 @@ impl SynState {
             si.si_attr = attr;
             si.si_trans_id = trans_id;
         } else {
-            si.si_attr = syn_id2attr(kw.id);
+            si.si_attr = host.attr_of(kw.id);
         }
         si.si_cont_list = IdList::NONE;
         si.si_next_list = kw.next_list;
@@ -416,7 +357,7 @@ impl SynState {
         cur_si: Option<c_int>,
         zero_width: &[c_int],
     ) {
-        let block = self.block();
+        let block = self.host();
         self.next_match.idx = 0; // no match in this line yet
         self.next_match.col = ColNr::MAX;
 
@@ -468,7 +409,7 @@ impl SynState {
                 continue;
             }
 
-            let mut endpos = regmatch.endpos[0];
+            let mut endpos = regmatch.end;
             let mut hl_startpos = self.syn_add_start_off(scan.offsets, &regmatch, SPO_HS_OFF, -1);
             // The region start defaults to the end of the start match.
             let eos_pos = self.syn_add_end_off(scan.offsets, &regmatch, SPO_RS_OFF, 0);
@@ -507,7 +448,7 @@ impl SynState {
                 if endpos.lnum == self.lnum && endpos.col + c_int::from(syncing) < startcol {
                     // An empty match: may need to try again in the next
                     // column.
-                    if regmatch.startpos[0].col == regmatch.endpos[0].col {
+                    if regmatch.start.col == regmatch.end.col {
                         self.try_next_column = true;
                     }
                     continue;
@@ -559,7 +500,7 @@ impl SynState {
         if spp.ty != SPTYPE_MATCH && spp.ty != SPTYPE_START {
             return false;
         }
-        let block = self.block();
+        let block = self.host();
         let held = block.read();
         let cont_in = &held.pattern(idx).sp_cont_in_list;
         let admitted = if !self.next_list.is_none() {
@@ -625,7 +566,7 @@ impl SynState {
     /// Whether spell checking should be done in the item the attribute walk
     /// left at `sip`.
     fn item_can_spell(&self, sip: c_int) -> bool {
-        let block = self.block();
+        let block = self.host();
         let mut sps = SynGroup { inc_tag: 0, id: 0 };
         // The two cluster ids are looked up as bare groups: no `containedin=`.
         let no_cont_in = &IdList::NONE;
@@ -676,14 +617,14 @@ impl SynState {
 fn word_char_at(line: &[u8], at: usize, words: &WordSet) -> bool {
     match line.get(at) {
         Some(&lead) if lead < 0x80 => words.contains(Codepoint::from(lead)),
-        Some(_) => is_word_in(&line[at..], words),
+        Some(_) => words.contains_at(&line[at..]),
         None => false,
     }
 }
 
 /// Whether spell checking is done outside every syntax item: only when there
 /// is no `@Spell` cluster, or when `:syntax spell toplevel` was used.
-fn default_can_spell(block: SynBlockRef) -> bool {
+fn default_can_spell<H: Host>(block: H) -> bool {
     if block.read().b_syn_spell == SYNSPL_DEFAULT {
         block.read().b_spell_cluster_id == 0
     } else {
@@ -707,7 +648,7 @@ struct PatScan {
 }
 
 impl PatScan {
-    fn of(block: SynBlockRef, idx: c_int) -> PatScan {
+    fn of<H: Host>(block: H, idx: c_int) -> PatScan {
         let held = block.read();
         let spp = held.pattern(idx);
         let scan = PatScan {

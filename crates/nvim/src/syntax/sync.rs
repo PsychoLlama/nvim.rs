@@ -10,16 +10,12 @@
 #![forbid(unsafe_code)]
 
 use crate::narrow::count_as_int;
+use crate::syntax::host::Host;
 use core::ffi::c_int;
 use unicode::WordSet;
 
-use crate::indent_c::find_start_comment;
-use crate::input::state::GOT_INT;
-use crate::memline::Lines;
 use crate::optionstr::OptString;
-use crate::os::input::line_breakcheck;
 use crate::regexp::ExtMatchIo;
-use crate::regexp::RegMMatch;
 use crate::syntax::EntryId;
 use crate::syntax::KEYWORD_IDX;
 use crate::syntax::SF_CCOMMENT;
@@ -30,8 +26,6 @@ use crate::syntax::SynState;
 use crate::types::ColNr;
 use crate::types::LPos;
 use crate::types::LineNr;
-use crate::winlayer::Win;
-use crate::winlayer::graph::{switch_buffer, switch_window};
 
 /// Where a `:syntax sync match` matched, and what it said to do there.
 #[derive(Debug)]
@@ -47,7 +41,7 @@ struct SyncPoint {
     m_endpos: LPos,
 }
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// Find a synchronisation point for line `start_lnum`, setting `current_lnum`
     /// and the current state to it.
     ///
@@ -57,16 +51,16 @@ impl SynState {
     ///
     /// `last_valid` is the last cached state before `start_lnum` that is still
     /// trustworthy; running into it during the backward scan ends the search.
-    pub(crate) fn sync(&mut self, window: Win, start_lnum: LineNr, last_valid: Option<EntryId>) {
+    pub(crate) fn sync(&mut self, start_lnum: LineNr, last_valid: Option<EntryId>) {
         // Clear any current state that might be hanging around.
         self.invalidate_current_state();
 
         let start_lnum = self.sync_backoff(start_lnum);
         self.lnum = start_lnum;
 
-        let flags = self.block().read().b_syn_sync_flags;
+        let flags = self.host().read().b_syn_sync_flags;
         if flags & SF_CCOMMENT != 0 {
-            self.sync_by_ccomment(window, start_lnum);
+            self.sync_by_ccomment(start_lnum);
         } else if flags & SF_MATCH != 0 {
             self.sync_by_match(start_lnum, last_valid);
         }
@@ -80,7 +74,7 @@ impl SynState {
     /// times 1.5 -- or times 2 when minlines is small. Watch out for overflow when
     /// minlines is MAXLNUM.
     fn sync_backoff(&self, start_lnum: LineNr) -> LineNr {
-        let minlines = self.block().read().b_syn_sync_minlines;
+        let minlines = self.host().read().b_syn_sync_minlines;
         if minlines > start_lnum.get() {
             return LineNr::ONE;
         }
@@ -91,7 +85,7 @@ impl SynState {
         } else {
             minlines * 3 / 2
         };
-        let maxlines = self.block().read().b_syn_sync_maxlines;
+        let maxlines = self.host().read().b_syn_sync_maxlines;
         if maxlines != 0 && back > maxlines {
             back = maxlines;
         }
@@ -104,37 +98,27 @@ impl SynState {
 
     /// Search backwards for the end of a C-style comment, and if the start line
     /// turns out to be inside one, push the syntax item that defines it.
-    fn sync_by_ccomment(&mut self, window: Win, mut start_lnum: LineNr) {
-        // `find_start_comment` works on the current buffer, so make syn_buf it
-        // for a moment. The window moves without its buffer: the parser's buffer
-        // is `syn_buf`, which need not be the one `window` shows.
-        let saved_win = switch_window(window);
-        let saved_buf = switch_buffer(self.buffer);
-
+    fn sync_by_ccomment(&mut self, mut start_lnum: LineNr) {
+        let host = self.host();
         // Skip lines that end in a backslash.
         while start_lnum > LineNr::ONE {
-            if Lines::current().line(start_lnum - 1).last() != Some(&b'\\') {
+            if host.with_line(start_lnum - 1, |line| line.last() != Some(&b'\\')) {
                 break;
             }
             start_lnum -= 1;
         }
         self.lnum = start_lnum;
 
-        // Set the cursor to the start of the search.
-        let cursor_save = window.w_cursor();
-        window.cursor().set_lnum(start_lnum);
-        window.cursor().set_col(ColNr::ZERO);
-
         // Restrict the search for the end of the comment to "maxlines".
-        let maxlines = self.block().read().b_syn_sync_maxlines as c_int;
-        if find_start_comment(maxlines).is_some() {
-            let mut idx = count_as_int(self.block().read().patterns().len());
+        let maxlines = self.host().read().b_syn_sync_maxlines as c_int;
+        if host.in_c_comment(start_lnum, maxlines) {
+            let mut idx = count_as_int(self.host().read().patterns().len());
             while idx > 0 {
                 idx -= 1;
-                let block = self.block();
+                let block = self.host();
                 let held = block.read();
                 let spp = held.pattern(idx);
-                if c_int::from(spp.sp_syn.id) == c_int::from(self.block().read().b_syn_sync_id)
+                if c_int::from(spp.sp_syn.id) == c_int::from(self.host().read().b_syn_sync_id)
                     && c_int::from(spp.sp_type) == SPTYPE_START
                 {
                     self.validate_current_state();
@@ -145,15 +129,11 @@ impl SynState {
                 drop(held);
             }
         }
-
-        window.set_w_cursor(cursor_save);
-        saved_win.restore();
-        saved_buf.restore();
     }
 
     /// Search backwards, one line at a time, for a `:syntax sync match`.
     fn sync_by_match(&mut self, start_lnum: LineNr, last_valid: Option<EntryId>) {
-        let maxlines = self.block().read().b_syn_sync_maxlines;
+        let maxlines = self.host().read().b_syn_sync_maxlines;
         let break_lnum = if maxlines != 0 && start_lnum > LineNr::new(maxlines) {
             start_lnum - maxlines
         } else {
@@ -169,15 +149,14 @@ impl SynState {
             }
 
             // This can take a long time: stop when CTRL-C is pressed.
-            line_breakcheck();
-            if GOT_INT.get() {
+            if self.host().interrupted() {
                 self.invalidate_current_state();
                 self.lnum = start_lnum;
                 break;
             }
             // Have we run into a saved state stack that is still valid?
             if let Some(id) = last_valid
-                && lnum == self.block().read().b_sst.entry(id).lnum
+                && lnum == self.host().read().b_sst.entry(id).lnum
             {
                 self.load_current_state(id);
                 break;
@@ -265,7 +244,7 @@ impl SynState {
                 let (flags, match_idx) = if cur_si.si_idx < 0 {
                     (SynFlags::NONE, KEYWORD_IDX) // cannot happen?
                 } else {
-                    let block = self.block();
+                    let block = self.host();
                     let held = block.read();
                     let spp = held.pattern(cur_si.si_idx);
                     let out = (spp.sp_flags, spp.sp_sync_idx);
@@ -319,7 +298,7 @@ impl SynState {
     /// through [`SynState::word_set`] and the regexp's host.
     pub(crate) fn install_syntax_chartab(&mut self) -> Option<WordSet> {
         let saved = self.words;
-        let held = self.block().read();
+        let held = self.host().read();
         if !held.b_syn_isk.is_unset() {
             let installed = WordSet(held.b_syn_chartab);
             drop(held);
@@ -336,43 +315,34 @@ impl SynState {
     /// The keyword characters in force: see [`SynState::words`].
     #[inline]
     pub(crate) fn word_set(&self) -> WordSet {
-        self.words
-            .unwrap_or_else(|| WordSet(self.buffer.b_chartab()))
+        self.words.unwrap_or_else(|| self.host().words())
     }
 
     /// Does line `lnum` match the `:syntax sync linecont` pattern, i.e. does the
     /// line after it continue it?
     pub(crate) fn match_linecont(&mut self, lnum: LineNr) -> bool {
-        if self.block().read().b_syn_linecont_prog.is_none() {
+        if self.host().read().b_syn_linecont_prog.is_none() {
             return false;
         }
         let saved = self.install_syntax_chartab();
 
-        let mut regmatch = RegMMatch {
-            regprog: self.block().read().b_syn_linecont_prog.take(),
-            startpos: [LPos {
-                lnum: LineNr::ZERO,
-                col: ColNr::ZERO,
-            }; 10],
-            endpos: [LPos {
-                lnum: LineNr::ZERO,
-                col: ColNr::ZERO,
-            }; 10],
-            rmm_matchcol: ColNr::ZERO,
-            rmm_ic: self.block().read().b_syn_linecont_ic,
-            rmm_maxcol: ColNr::ZERO,
-        };
-        let block = self.block();
-        // A copy for the match, which reads the buffer (whose block this may
-        // be), stored back after.
-        let mut time = block.read().b_syn_linecont_time.get();
+        let block = self.host();
+        // Taken out for the match, which reads the buffer (whose block this
+        // may be), and stored back after.
+        let held = block.read();
+        let mut prog = held.b_syn_linecont_prog.take();
+        let ignore_case = held.b_syn_linecont_ic != 0;
+        let mut time = held.b_syn_linecont_time.get();
+        drop(held);
         let io = ExtMatchIo {
             input: None,
             output: None,
         };
-        let r = self.syn_regexec(&mut regmatch, lnum, ColNr::ZERO, &mut time, io);
+        let r = self
+            .syn_regexec(&mut prog, ignore_case, lnum, ColNr::ZERO, &mut time, io)
+            .is_some();
         let held = block.read();
-        held.b_syn_linecont_prog.put(regmatch.regprog.take());
+        held.b_syn_linecont_prog.put(prog);
         held.b_syn_linecont_time.set(time);
         drop(held);
 

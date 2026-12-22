@@ -20,13 +20,9 @@
 
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
-use crate::winlayer::Buf;
+use crate::syntax::host::Host;
 use core::ffi::c_int;
 
-use crate::drawscreen::state::display_tick;
-use crate::fold::fold_update_all;
-use crate::fold::foldmethod_is_syntax;
-use crate::mbyte::strcmp_ic_in;
 use crate::regexp::ExtMatchRef;
 use crate::syntax::EMPTY_STATE_ITEM;
 use crate::syntax::IdList;
@@ -34,13 +30,11 @@ use crate::syntax::SST_DIST;
 use crate::syntax::SST_MAX_ENTRIES;
 use crate::syntax::SST_MIN_ENTRIES;
 use crate::syntax::StateItem;
-use crate::syntax::SynBlockRef;
 use crate::syntax::SynFlags;
 use crate::syntax::SynState;
 use crate::types::DispTick;
 use crate::types::LineNr;
-use crate::ui::state::ROWS;
-use crate::winlayer::windows;
+use unicode::strcmp_ic_in;
 
 /// An entry of a [`StateCache`]: its index in the cache's array. Stable
 /// until the cache is resized, which only [`syn_stack_alloc`] does, before
@@ -259,7 +253,7 @@ impl StateCache {
     /// `change_lnum`, the line that has to be re-parsed before the entry can
     /// be trusted again. `linebreaks` widens the change upwards (`:syntax
     /// sync linebreaks`).
-    fn apply_changes(&mut self, linebreaks: i32, top: LineNr, bot: LineNr, xlines: i32) {
+    pub(crate) fn apply_changes(&mut self, linebreaks: i32, top: LineNr, bot: LineNr, xlines: i32) {
         let mut prev: Option<EntryId> = None;
         let mut at = self.first;
         while let Some(id) = at {
@@ -356,33 +350,13 @@ impl Default for StateCache {
     }
 }
 
-/// Free a synblock's whole cache.
-pub(crate) fn syn_stack_free_block(block: SynBlockRef) {
-    block.edit().b_sst.clear();
-}
-
-/// Free a synblock's cache and force a resync everywhere.
-///
-/// Used when the syntax items themselves changed, so nothing cached can be
-/// trusted any more.
-pub(crate) fn syn_stack_free_all(block: SynBlockRef) {
-    syn_stack_free_block(block);
-
-    // With 'foldmethod' "syntax", every fold has to be recomputed too.
-    for wp in windows() {
-        if wp.w_s() == block.raw() && foldmethod_is_syntax(wp) {
-            fold_update_all(wp);
-        }
-    }
-}
-
-impl SynState {
+impl<H: Host> SynState<H> {
     /// Allocate the parsed block's cache, or resize it when the buffer's
     /// length has moved far enough that the current size is a poor fit.
     pub(crate) fn stack_alloc(&mut self) {
-        let block = self.block();
+        let block = self.host();
         let lines = self.line_count().get();
-        let want = clamp_entries(lines / SST_DIST + ROWS.get() * 2);
+        let want = clamp_entries(lines / SST_DIST + self.host().rows() * 2);
         let have = c_int::try_from(block.read().b_sst.len()).unwrap_or(c_int::MAX);
         if have <= want * 2 && have >= want {
             return; // neither much too big nor a bit too small
@@ -390,20 +364,19 @@ impl SynState {
 
         // Allocate 50% too much, to avoid reallocating too often.
         self.resize_cache(clamp_entries(
-            (lines + lines / 2) / SST_DIST + ROWS.get() * 2,
+            (lines + lines / 2) / SST_DIST + self.host().rows() * 2,
         ));
     }
 
     /// Give the parsed block's cache room for `len` entries -- more, if that
     /// many are in use -- keeping the used ones in order at the front.
     fn resize_cache(&mut self, mut len: c_int) {
-        let block = self.block();
+        let block = self.host();
         if block.read().b_sst.is_allocated() {
             // When shrinking, clean up the existing stack first and make sure
             // every entry that is still valid fits in the new array.
-            let used = |block: &SynBlockRef| {
-                len_as_int(block.read().b_sst.len() - block.read().b_sst.free_count())
-            };
+            let used =
+                |block: &H| len_as_int(block.read().b_sst.len() - block.read().b_sst.free_count());
             while used(&block) + 2 > len && self.stack_cleanup() {}
             len = len.max(used(&block) + 2);
         }
@@ -417,7 +390,7 @@ impl SynState {
     /// Entries closer together than the normal distance are candidates; of
     /// those, the ones carrying the oldest display tick go.
     pub(crate) fn stack_cleanup(&mut self) -> bool {
-        let block = self.block();
+        let block = self.host();
         if block.read().b_sst.first().is_none() {
             return false;
         }
@@ -433,7 +406,7 @@ impl SynState {
     /// entry it went into, or `None` when there was nothing to store or no
     /// room.
     pub(crate) fn store_current_state(&mut self) -> Option<EntryId> {
-        let block = self.block();
+        let block = self.host();
         let lnum = self.lnum;
         let mut sp = block.read().b_sst.find(lnum);
 
@@ -475,7 +448,7 @@ impl SynState {
     /// `after` (or at the front when that is `None`), cleaning up first when
     /// there is no free one. `None` when there is no room even then.
     fn new_entry(&mut self, mut after: Option<EntryId>) -> Option<EntryId> {
-        let block = self.block();
+        let block = self.host();
         if block.read().b_sst.free_count() == 0 {
             self.stack_cleanup();
             // "after" may have been moved to the free list by the cleanup.
@@ -486,7 +459,7 @@ impl SynState {
 
     /// Copy the state stack into entry `id`, overwriting whatever was there.
     fn fill_entry(&self, id: EntryId) {
-        let block = self.block();
+        let block = self.host();
         let mut held = block.edit();
         let entry = held.b_sst.entry_mut(id);
         entry.items.clear();
@@ -499,7 +472,7 @@ impl SynState {
         }));
         entry.next_flags = self.next_flags;
         entry.next_list = self.next_list.clone();
-        entry.tick = display_tick.get();
+        entry.tick = self.host().display_tick();
         entry.change_lnum = LineNr::ZERO;
         drop(held);
     }
@@ -510,7 +483,7 @@ impl SynState {
         self.validate_current_state();
         self.keepend_level = -1;
 
-        let block = self.block();
+        let block = self.host();
         let held = block.read();
         let entry = held.b_sst.entry(id);
         self.stack
@@ -544,7 +517,7 @@ impl SynState {
     /// Equality means the re-parse that produced the state has arrived back
     /// at what was cached, so everything below can be trusted again.
     pub(crate) fn syn_stack_equal(&self, id: EntryId) -> bool {
-        let block = self.block();
+        let block = self.host();
         let held = block.read();
         let entry = held.b_sst.entry(id);
         // A quick check first: same size and same nextlist.
@@ -573,35 +546,6 @@ impl SynState {
 #[inline]
 fn clamp_entries(len: c_int) -> c_int {
     len.clamp(SST_MIN_ENTRIES, SST_MAX_ENTRIES)
-}
-
-/// Adjust the cached states of every synblock showing `buffer` for the change
-/// recorded in its `b_mod_*` fields.
-///
-/// Called from `update_screen()` before the screen is updated, once for each
-/// displayed buffer.
-pub(crate) fn syn_stack_apply_changes(buffer: Buf) {
-    syn_stack_apply_changes_block(buffer.syntax(), buffer);
-
-    for wp in windows() {
-        if wp.w_buffer() == buffer && wp.w_s() != buffer.syntax_block() {
-            syn_stack_apply_changes_block(wp.syntax(), buffer);
-        }
-    }
-}
-
-/// [`StateCache::apply_changes`] for one block, with `buffer`'s change.
-fn syn_stack_apply_changes_block(block: SynBlockRef, buffer: Buf) {
-    let linebreaks = block.read().b_syn_sync_linebreaks;
-    let (top, bot, xlines) = (
-        buffer.b_mod_top(),
-        buffer.b_mod_bot(),
-        buffer.b_mod_xlines(),
-    );
-    block
-        .edit()
-        .b_sst
-        .apply_changes(linebreaks, top, bot, xlines);
 }
 
 /// Do two extmatch references hold the same submatch strings? The same set
@@ -639,16 +583,19 @@ mod tests {
 
     use super::*;
     use crate::buffer::{bare_buffer, free_bare_buffer};
+    use crate::drawscreen::state::display_tick;
     use crate::global_cell::{editor_state::Held, editor_state_lock};
     use crate::regexp::ExtMatch;
-    use crate::syntax::{SPTYPE_MATCH, empty_synpat, sp_type_char};
+    use crate::syntax::{EditorSyntax, SPTYPE_MATCH, empty_synpat, sp_type_char};
+    use crate::ui::state::ROWS;
+    use crate::winlayer::Buf;
 
     /// A parser over a bare buffer's syntax block with `patterns` plain
     /// match patterns, a cache of `entries` entries and an empty, valid state
     /// stack. Dropping it puts the globals it touched back.
     #[derive(Debug)]
     struct Fixture {
-        parser: SynState,
+        parser: SynState<EditorSyntax>,
         /// The buffer whose block the parser reaches through its handle.
         buffer: Buf,
         rows: c_int,
@@ -666,7 +613,12 @@ mod tests {
                 block.edit().b_syn_patterns.push(pattern);
             }
             let mut parser = SynState::new();
-            parser.parsed = Some(block);
+            parser.host = Some(EditorSyntax {
+                win: None,
+                buf: buffer.try_id(),
+                buffer,
+                block,
+            });
             parser.validate_current_state();
             // More rows than entries keeps the cleanup from asking the
             // (empty) buffer how long it is.
@@ -728,7 +680,7 @@ mod tests {
     impl Drop for Fixture {
         fn drop(&mut self) {
             self.parser.invalidate_current_state();
-            self.parser.parsed = None;
+            self.parser.host = None;
             ROWS.set(self.rows);
             free_bare_buffer(self.buffer);
         }
@@ -832,7 +784,7 @@ mod tests {
 
         // The first entry is never a candidate; of the rest, the one with
         // the oldest tick goes.
-        f.parser.block().edit().b_sst_lasttick = 3;
+        f.parser.host().edit().b_sst_lasttick = 3;
         assert!(f.parser.stack_cleanup());
         assert_eq!(f.used_lines(), [10, 30]);
         assert_eq!(f.cache().free_count(), 18);

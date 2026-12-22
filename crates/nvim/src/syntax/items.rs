@@ -11,7 +11,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::highlight_group::syn_id2attr;
 use crate::narrow::as_index;
 use crate::narrow::count_as_int;
 use crate::syntax::EMPTY_STATE_ITEM;
@@ -20,13 +19,14 @@ use crate::syntax::SPTYPE_START;
 use crate::syntax::StateItem;
 use crate::syntax::SynFlags;
 use crate::syntax::SynState;
+use crate::syntax::host::Host;
 use crate::syntax::limit_pos_zero;
 use crate::types::ColNr;
 use crate::types::LPos;
 use crate::types::LineNr;
 use core::ffi::c_int;
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// Number of items on the state stack.
     #[inline(always)]
     pub(crate) fn state_len(&self) -> c_int {
@@ -63,7 +63,7 @@ impl SynState {
         // and installs the syntax's character table in the buffer, neither
         // of which may run under a read of the block.
         let (sp_flags, sp_cchar, sp_next_list, sp_type, sp_syn_match_id) = {
-            let held = self.block().read();
+            let held = self.host().read();
             let spp = held.pattern(idx);
             let out = (
                 spp.sp_flags,
@@ -249,7 +249,7 @@ impl SynState {
             // (SynFlags::HAS_EOL will not be set).
             let cur_si = self.item(cur);
             if cur_si.si_idx >= 0
-                && c_int::from(self.block().read().pattern(cur_si.si_idx).sp_type) == SPTYPE_START
+                && c_int::from(self.host().read().pattern(cur_si.si_idx).sp_type) == SPTYPE_START
                 && !cur_si.si_flags.has(SynFlags::MATCH | SynFlags::KEEPEND)
             {
                 self.update_si_end(cur, self.col.get(), true);
@@ -271,7 +271,7 @@ impl SynState {
         if si_idx < 0 {
             return; // a keyword; should not happen
         }
-        let block = self.block();
+        let block = self.host();
         let held = block.read();
         let spp = held.pattern(si_idx);
         let is_match = self.item(idx).si_flags.has(SynFlags::MATCH);
@@ -286,9 +286,10 @@ impl SynState {
         } else {
             spp.sp_cont_list.clone()
         };
+        let attr = self.host().attr_of(id);
         let sip = self.item_mut(idx);
         sip.si_id = id;
-        sip.si_attr = syn_id2attr(id);
+        sip.si_attr = attr;
         sip.si_trans_id = id;
         sip.si_cont_list = cont_list;
 
@@ -395,7 +396,7 @@ impl SynState {
         // it ends with this one. Only then is the line's length wanted.
         let oneline_end = (end.m_endpos.lnum == LineNr::ZERO
             && self
-                .block()
+                .host()
                 .read()
                 .pattern(si_idx)
                 .sp_flags

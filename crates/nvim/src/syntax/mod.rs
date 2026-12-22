@@ -48,13 +48,15 @@ mod error;
 pub(crate) use self::error::SyntaxError;
 mod flags;
 pub(crate) use self::flags::*;
+mod editor;
+mod host;
+pub(crate) use self::editor::*;
 mod parser;
 pub(crate) use self::parser::*;
 
 // The carve of the transpiled module; see each child's docs.
-mod state;
-pub(crate) use self::state::*;
 mod stack;
+mod state;
 pub(crate) use self::stack::*;
 mod sync;
 mod sync_cmd;
@@ -377,7 +379,7 @@ pub(crate) const SST_DIST: ::core::ffi::c_int = 16 as ::core::ffi::c_int;
 static DID_SYNTAX_ONOFF: GlobalCell<bool> = GlobalCell::new(false);
 /// Whether `:syntime on` is in effect. A setting rather than parser state:
 /// a parse that re-enters must not lose it.
-static SYN_TIME_ON: GlobalCell<bool> = GlobalCell::new(false);
+pub(crate) static SYN_TIME_ON: GlobalCell<bool> = GlobalCell::new(false);
 pub(crate) const SPO_MS_OFF: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
 pub(crate) const SPO_ME_OFF: ::core::ffi::c_int = 1 as ::core::ffi::c_int;
 pub(crate) const SPO_HS_OFF: ::core::ffi::c_int = 2 as ::core::ffi::c_int;

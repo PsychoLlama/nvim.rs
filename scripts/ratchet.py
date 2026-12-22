@@ -2297,6 +2297,8 @@ COPY_KEEPERS = {
     "crates/hlgroup/src/command.rs::LinkFlags": "value",
     "crates/hlgroup/src/group.rs::Given": "value",
     "crates/hlgroup/src/group.rs::GuiColor": "value",
+    "crates/nvim/src/syntax/editor.rs::EditorSyntax": "handle",
+    "crates/nvim/src/syntax/host.rs::Found": "value",
     "crates/diffblocks/src/block.rs::Span": "value",
     "crates/diffblocks/src/edit.rs::Edit": "value",
     "crates/diffblocks/src/hunk.rs::Hunk": "value",

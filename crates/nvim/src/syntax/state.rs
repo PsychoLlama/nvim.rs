@@ -10,63 +10,38 @@
 
 #![forbid(unsafe_code)]
 
-use crate::buffer::buf_get_changedtick;
-use crate::drawscreen::state::display_tick;
-use crate::input::state::GOT_INT;
-use crate::os::input::line_breakcheck;
 use crate::syntax::EntryId;
 use crate::syntax::IdList;
 use crate::syntax::SPTYPE_MATCH;
-use crate::syntax::SynBlockRef;
+use crate::syntax::SYNFLD_MINIMUM;
 use crate::syntax::SynFlags;
 use crate::syntax::SynState;
-use crate::syntax::with_parser;
+use crate::syntax::host::Host;
 use crate::types::ColNr;
 use crate::types::LPos;
 use crate::types::LineNr;
-use crate::ui::state::ROWS;
-use crate::winlayer::BufId;
-use crate::winlayer::Win;
 use core::ffi::c_int;
 
-impl Win {
-    /// Start syntax recognition for a line.
-    ///
-    /// Normally called from the screen update, once per displayed line. The
-    /// window and buffer are remembered in the parser, because
-    /// [`Buf::syntax_attr`] is not given the window -- and careful: `curwin`
-    /// and `CURBUF` are likely to point somewhere else entirely.
-    pub(crate) fn syntax_start(self, lnum: LineNr) {
-        with_parser(|parser| parser.start(self, lnum));
-    }
-}
-
-impl SynState {
-    /// [`Win::syntax_start`]'s body.
-    pub(crate) fn start(&mut self, window: Win, lnum: LineNr) {
-        let buffer = window.buffer();
-        self.buffer = buffer;
+impl<H: Host> SynState<H> {
+    /// Start parsing line `lnum` of `host`'s buffer: find a state to start
+    /// from (the cache, or a sync scan) and parse forward to the line.
+    pub(crate) fn start(&mut self, host: H, lnum: LineNr) {
         self.current.sub_char = 0;
-        let changedtick = buf_get_changedtick(buffer);
-        if self.parsed.map(SynBlockRef::raw) != Some(window.w_s())
-            || self.buf != buffer.try_id()
-            || self.changedtick != changedtick
-        {
+        let changedtick = host.changedtick();
+        if !self.host.is_some_and(|old| old.same_target(host)) || self.changedtick != changedtick {
             self.invalidate_current_state();
-            self.buf = buffer.try_id();
-            self.parsed = Some(window.syntax());
         }
+        self.host = Some(host);
         self.changedtick = changedtick;
-        self.win = Some(window.id());
         // A change since the last call may have left the line copy behind.
         self.line_changed_since(changedtick);
 
         self.stack_alloc();
-        let block = self.block();
-        block.edit().b_sst_lasttick = display_tick.get();
+        let block = self.host();
+        block.edit().b_sst_lasttick = host.display_tick();
 
         // If the state at the end of the previous line is useful, store it.
-        if self.stack_valid && self.lnum < lnum && self.lnum < buffer.line_count() {
+        if self.stack_valid && self.lnum < lnum && self.lnum < host.line_count() {
             self.finish_line(false);
             if !self.state_stored {
                 self.lnum += 1;
@@ -110,7 +85,7 @@ impl SynState {
         let first_stored = if self.stack_valid {
             self.lnum
         } else {
-            self.sync(window, lnum, last_valid);
+            self.sync(lnum, last_valid);
             LineNr::new(if self.lnum == LineNr::ONE {
                 1 // the first line is always valid, whatever "minlines" says
             } else {
@@ -134,8 +109,7 @@ impl SynState {
 
             // This can take a long time: stop when CTRL-C is pressed. The
             // current state is then wrong.
-            line_breakcheck();
-            if GOT_INT.get() {
+            if host.interrupted() {
                 self.lnum = lnum;
                 break;
             }
@@ -146,12 +120,13 @@ impl SynState {
     /// How many lines apart to store cache entries for lines that are not
     /// displayed. Displayed lines get one each; the rest share what is left.
     pub(crate) fn store_distance(&self) -> i32 {
-        let entries = c_int::try_from(self.block().read().b_sst.len())
+        let entries = c_int::try_from(self.host().read().b_sst.len())
             .expect("the cache is a few thousand entries at most");
-        if entries <= ROWS.get() {
+        let rows = self.host().rows();
+        if entries <= rows {
             999999
         } else {
-            self.line_count().get() / (entries - ROWS.get()) + 1
+            self.line_count().get() / (entries - rows) + 1
         }
     }
 
@@ -170,7 +145,7 @@ impl SynState {
         dist: i32,
     ) -> Option<EntryId> {
         let parsed_lnum = self.lnum;
-        let block = self.block();
+        let block = self.host();
         if prev.is_none() {
             prev = block.read().b_sst.find(parsed_lnum - 1);
         }
@@ -250,7 +225,7 @@ impl SynState {
     /// innermost item is always updated; otherwise the update is forced only
     /// on the items with "keepend", because they influence what they contain.
     pub(crate) fn update_ends(&mut self, startofline: bool) {
-        let block = self.block();
+        let block = self.host();
         if startofline {
             // A match carried over from a previous line with a contained
             // region ends as soon as that region ends, so drop the end it has
@@ -344,7 +319,7 @@ impl SynState {
                 let si_idx = self.item(self.top()).si_idx;
                 if si_idx >= 0
                     && self
-                        .block()
+                        .host()
                         .read()
                         .pattern(si_idx)
                         .sp_flags
@@ -368,20 +343,15 @@ impl SynState {
     }
 }
 
-/// Stop parsing syntax above line `lnum`.
-///
-/// If the stored state at or below this line depended on a change before it,
-/// it now depends on the line below the last parsed one. The window looks
-/// like: the line which changed, the displayed lines, then `lnum` -- the line
-/// below the window.
-pub(crate) fn syntax_end_parsing(window: Win, lnum: LineNr) {
-    with_parser(|parser| {
-        let Some(block) = parser.parsed else {
-            return;
-        };
-        if block.raw() != window.w_s() {
-            return; // not the right window
-        }
+impl<H: Host> SynState<H> {
+    /// Stop parsing syntax above line `lnum`.
+    ///
+    /// If the stored state at or below this line depended on a change before
+    /// it, it now depends on the line below the last parsed one. The window
+    /// looks like: the line which changed, the displayed lines, then `lnum`
+    /// -- the line below the window.
+    pub(crate) fn end_parsing(&mut self, lnum: LineNr) {
+        let block = self.host();
         let mut sp = block.read().b_sst.find(lnum);
         if let Some(id) = sp
             && block.read().b_sst.entry(id).lnum < lnum
@@ -393,31 +363,19 @@ pub(crate) fn syntax_end_parsing(window: Win, lnum: LineNr) {
         {
             block.edit().b_sst.entry_mut(id).change_lnum = lnum;
         }
-    });
-}
+    }
 
-/// Throw the parser's state away and mark it invalid: the items it was
-/// parsing are about to change.
-pub(crate) fn invalidate_current_state() {
-    with_parser(SynState::invalidate_current_state);
-}
-
-/// Has the syntax at the start of `lnum` changed since last time?
-///
-/// Only called just after [`Buf::syntax_attr`] for the previous line, to
-/// decide whether the next line has to be redrawn too.
-pub(crate) fn syntax_check_changed(lnum: LineNr) -> bool {
-    with_parser(|parser| {
+    /// Has the syntax at the start of `lnum` changed since last time?
+    ///
+    /// Only called just after the last column of the previous line, to
+    /// decide whether the next line has to be redrawn too.
+    pub(crate) fn check_changed(&mut self, lnum: LineNr) -> bool {
         // Only worth checking when `lnum` is just below the line we last
         // parsed and there is a saved state for it.
-        if !parser.stack_valid || lnum != parser.lnum + 1 {
+        if !self.stack_valid || lnum != self.lnum + 1 {
             return true;
         }
-        let Some(buffer) = parser.buf.and_then(BufId::get) else {
-            return true;
-        };
-        parser.buffer = buffer;
-        let block = parser.block();
+        let block = self.host();
         let Some(sp) = block
             .read()
             .b_sst
@@ -429,12 +387,49 @@ pub(crate) fn syntax_check_changed(lnum: LineNr) -> bool {
 
         // Finish the previous line, which is needed when not all of it was
         // drawn, and compare with the state saved for this one.
-        parser.finish_line(false);
-        let changed = !parser.syn_stack_equal(sp);
+        self.finish_line(false);
+        let changed = !self.syn_stack_equal(sp);
 
         // Store the current state for later use.
-        parser.lnum += 1;
-        parser.store_current_state();
+        self.lnum += 1;
+        self.store_current_state();
         changed
-    })
+    }
+
+    /// How many `fold` items are open at the current position.
+    fn cur_foldlevel(&self) -> i32 {
+        c_int::try_from(
+            self.stack
+                .iter()
+                .filter(|si| si.si_flags.has(SynFlags::FOLD))
+                .count(),
+        )
+        .unwrap_or(c_int::MAX)
+    }
+
+    /// The fold level of line `lnum`, for `'foldmethod'=syntax`: the `fold`
+    /// items open at its start, or with `:syntax foldlevel minimum` the
+    /// lowest level in the line that a higher one follows.
+    pub(crate) fn fold_level(&mut self, host: H, lnum: LineNr) -> i32 {
+        self.start(host, lnum);
+
+        // Start with the fold level at the start of the line.
+        let mut level = self.cur_foldlevel();
+
+        if host.read().b_syn_foldlevel == SYNFLD_MINIMUM {
+            // Find the lowest fold level that is followed by a higher one.
+            let mut low_level = level;
+            while !self.finished {
+                self.current_attr(false, false, None, false);
+                let cur_level = self.cur_foldlevel();
+                if cur_level < low_level {
+                    low_level = cur_level;
+                } else if cur_level > low_level {
+                    level = low_level;
+                }
+                self.col += 1;
+            }
+        }
+        level
+    }
 }

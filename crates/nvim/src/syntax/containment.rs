@@ -9,13 +9,13 @@ use crate::syntax::SYNID_ALLBUT;
 use crate::syntax::SYNID_CLUSTER;
 use crate::syntax::SYNID_CONTAINED;
 use crate::syntax::SYNID_TOP;
-use crate::syntax::SynBlockRef;
 use crate::syntax::SynFlags;
 use crate::syntax::SynGroup;
 use crate::syntax::SynState;
+use crate::syntax::host::Host;
 use core::ffi::c_int;
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// Is the syntax group `ssp` in the id list `list` of the item at
     /// `cur_si`?
     ///
@@ -30,7 +30,7 @@ impl SynState {
         cont_in_list: &IdList,
         flags: SynFlags,
     ) -> bool {
-        let block = self.block();
+        let block = self.host();
         // If the group has a `containedin` list and `cur_si` is in it, it is
         // admitted whatever `list` says.
         if let Some(mut si) = cur_si
@@ -62,8 +62,8 @@ impl SynState {
 ///
 /// A cluster that includes itself indirectly would recurse forever, so the
 /// depth is capped at 30.
-fn id_list_has(
-    block: SynBlockRef,
+fn id_list_has<H: Host>(
+    block: H,
     list: &IdList,
     ssp: SynGroup,
     flags: SynFlags,

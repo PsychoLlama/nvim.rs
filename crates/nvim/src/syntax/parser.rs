@@ -1,4 +1,4 @@
-//! The parser's state, [`SynState`], and the one way to it, [`with_parser`].
+//! The parser's state, [`SynState`].
 //!
 //! Upstream keeps the parser in some thirty file-scope statics -- where it
 //! is (`current_lnum`/`current_col`), what it is inside (`current_state`),
@@ -9,7 +9,7 @@
 //! per-column walk, [`items`](super::items)' stack operations,
 //! [`endpos`](super::endpos)' end search and [`sync`](super::sync)'s
 //! backward scan -- are its methods, so they take it by `&mut` and the
-//! buffer being parsed comes with it.
+//! buffer being parsed comes with it, as its [`Host`].
 //!
 //! # Re-entry
 //!
@@ -17,25 +17,20 @@
 //! from `:syntax` commands, and `synID()` and friends call *into* it and run
 //! it to completion. But a message can flush pending output to a Lua
 //! `ui_attach` handler, which can call `synID()`, and the matcher can still
-//! say a pattern error, and polls for an interrupt. So no borrow of the cell
-//! is held across a parse: [`with_parser`] moves the state out for the call
-//! and back after, and a nested call finds the cell empty and parses with a
-//! fresh state of its own. See there. `'redrawtime'` running out is said by
-//! [`with_parser`] itself, after the state is back.
+//! say a pattern error, and polls for an interrupt. So the state is a value
+//! the host moves out of wherever it keeps it for a call: nothing of it is
+//! borrowed while the host runs. `'redrawtime'` running out is not said
+//! here but recorded in [`SynState::too_slow`], for the host to say once the
+//! state is put back.
 
 #![forbid(unsafe_code)]
 
 use core::ffi::c_int;
 
 use super::IdList;
-use super::{ExtMatchRef, StateItem, SynBlockRef, SynFlags};
-use crate::buffer::buf_get_changedtick;
-use crate::global_cell::GlobalCell;
-use crate::memline::Lines;
-use crate::message::msg;
-use crate::types::{ColNr, Handle, LPos, LineNr, ProfTime, VarNumber};
-use crate::winlayer::{Buf, BufId, WinId};
-use i18n::gettext;
+use super::host::Host;
+use super::{ExtMatchRef, StateItem, SynFlags};
+use crate::types::{ColNr, LPos, LineNr};
 use unicode::WordSet;
 
 /// The match [`SynState::current_attr`] found ahead of the current column and
@@ -99,9 +94,9 @@ pub(crate) struct ParsedLine {
     /// Which line of which buffer at which change the copy is of; line 0
     /// is no line. The buffer by its number, not its address: a buffer
     /// freed and another allocated in its place would compare equal.
-    buffer: Handle,
+    buffer: i32,
     lnum: LineNr,
-    changedtick: VarNumber,
+    changedtick: i64,
     /// The line's bytes, without the NUL.
     bytes: Vec<u8>,
 }
@@ -109,7 +104,7 @@ pub(crate) struct ParsedLine {
 impl ParsedLine {
     const fn none() -> ParsedLine {
         ParsedLine {
-            buffer: Handle::NONE,
+            buffer: 0,
             lnum: LineNr::ZERO,
             changedtick: 0,
             bytes: Vec::new(),
@@ -118,35 +113,24 @@ impl ParsedLine {
 }
 
 #[derive(Debug)]
-pub(crate) struct SynState {
+pub(crate) struct SynState<H> {
     // --------------------------------------------------- what is parsed
-    /// The window being parsed for. An identity, not an address: it outlives
-    /// the call that set it, and the next [`Win::syntax_start`] compares it to
-    /// decide whether the state still applies.
-    ///
-    /// [`Win::syntax_start`]: crate::winlayer::Win::syntax_start
-    pub(crate) win: Option<WinId>,
-    /// The buffer being parsed, on [`Self::win`]'s terms.
-    pub(crate) buf: Option<BufId>,
-    /// That buffer as a handle, resolved by the entry point of the current
-    /// call -- the per-column path must not pay a registry lookup per
-    /// character. Not to be read outside a call.
-    pub(crate) buffer: Buf,
-    /// The syntax block being parsed -- the window's, which for `:ownsyntax`
-    /// is not the buffer's. `None` until the first start.
-    pub(crate) parsed: Option<SynBlockRef>,
+    /// The buffer and block being parsed, and the editor around them.
+    /// `None` until the first start. Kept between calls: the next start
+    /// compares it to decide whether the state still applies.
+    pub(crate) host: Option<H>,
     /// The buffer's change tick at the last start: a change may have
     /// invalidated the state, so it counts as part of the buffer's identity.
-    pub(crate) changedtick: VarNumber,
+    pub(crate) changedtick: i64,
     /// When parsing must give up ('redrawtime'), or `None` for no limit.
-    pub(crate) deadline: Option<ProfTime>,
+    pub(crate) deadline: Option<u64>,
     /// The keyword characters while matching: `:syntax iskeyword`'s, set
     /// for the duration of a match by [`SynState::install_syntax_chartab`].
     /// `None` reads the buffer's own 'iskeyword'. The buffer's table is never
     /// touched, so nothing that runs meanwhile sees the syntax one.
     pub(crate) words: Option<WordSet>,
     /// A match ran out of 'redrawtime' and turned the highlighting off,
-    /// which [`with_parser`] says when the call is over.
+    /// which the host says when the call is over.
     pub(crate) too_slow: bool,
 
     // ------------------------------------------------------ where it is
@@ -191,7 +175,7 @@ pub(crate) struct SynState {
     pub(crate) current: CurrentAttr,
 }
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// The line being parsed, without its NUL.
     ///
     /// A copy, made once per line: the per-column step reads the line
@@ -204,8 +188,8 @@ impl SynState {
     /// runs.
     #[inline]
     pub(crate) fn curline(&mut self) -> &[u8] {
-        if self.line.lnum != self.lnum || self.line.buffer != self.buffer.handle() {
-            self.reload_line(buf_get_changedtick(self.buffer));
+        if self.line.lnum != self.lnum || self.line.buffer != self.host().buffer_key() {
+            self.reload_line(self.host().changedtick());
         }
         &self.line.bytes
     }
@@ -214,10 +198,11 @@ impl SynState {
     /// since the copy was made.
     #[inline]
     pub(crate) fn sync_line(&mut self) {
-        let changedtick = buf_get_changedtick(self.buffer);
+        let host = self.host();
+        let changedtick = host.changedtick();
         let line = &self.line;
         if line.lnum != self.lnum
-            || line.buffer != self.buffer.handle()
+            || line.buffer != host.buffer_key()
             || line.changedtick != changedtick
         {
             self.reload_line(changedtick);
@@ -230,20 +215,19 @@ impl SynState {
     }
 
     /// Forget the line copy if it was made before change `changedtick`.
-    pub(crate) fn line_changed_since(&mut self, changedtick: VarNumber) {
+    pub(crate) fn line_changed_since(&mut self, changedtick: i64) {
         if self.line.changedtick != changedtick {
             self.line.lnum = LineNr::ZERO;
         }
     }
 
     #[inline(never)]
-    fn reload_line(&mut self, changedtick: VarNumber) {
-        let mut lines = Lines::in_buffer(self.buffer);
-        let text = lines.line(self.lnum);
+    fn reload_line(&mut self, changedtick: i64) {
+        let host = self.host();
         let line = &mut self.line;
         line.bytes.clear();
-        line.bytes.extend_from_slice(&text);
-        line.buffer = self.buffer.handle();
+        host.with_line(self.lnum, |text| line.bytes.extend_from_slice(text));
+        line.buffer = host.buffer_key();
         line.lnum = self.lnum;
         line.changedtick = changedtick;
     }
@@ -255,18 +239,15 @@ impl SynState {
     }
 }
 
-impl SynState {
+impl<H: Host> SynState<H> {
     /// A parser that has never started.
-    pub(crate) fn new() -> SynState {
+    pub(crate) fn new() -> SynState<H> {
         let zero = LPos {
             lnum: LineNr::ZERO,
             col: ColNr::ZERO,
         };
         SynState {
-            win: None,
-            buf: None,
-            buffer: Buf::NULL,
-            parsed: None,
+            host: None,
             changedtick: 0,
             deadline: None,
             words: None,
@@ -300,75 +281,14 @@ impl SynState {
         }
     }
 
-    /// The syntax block being parsed, which during a `:syntax` command is
-    /// not necessarily [`cur_syn_block`](super::cur_syn_block), the one
-    /// being configured.
+    /// The buffer and block being parsed, which during a `:syntax` command
+    /// is not necessarily the block being configured.
     ///
     /// # Panics
     ///
     /// Before the first start -- a parse step with no parse under way.
     #[inline]
-    pub(crate) fn block(&self) -> SynBlockRef {
-        self.parsed.expect("syntax_start named a block")
+    pub(crate) fn host(&self) -> H {
+        self.host.expect("syntax_start named a block")
     }
-}
-
-/// The parser, between calls. `None` only while a call holds it.
-static PARSER: GlobalCell<Option<Box<SynState>>> = GlobalCell::new(None);
-
-/// Run `f` on the parser.
-///
-/// The state is moved out of its cell for the call and back after, so `f`
-/// holds it by `&mut` with no borrow of the cell open. A call that re-enters
-/// -- a message the parse emits reaching a Lua handler that asks for
-/// `synID()` -- finds the cell empty and parses with a fresh state of its
-/// own, which the outer call's put-back then replaces: neither sees the
-/// other's half-done state, where upstream's statics would have been
-/// clobbered under the outer parse. Moving a `Box` is a pointer swap, which
-/// is what lets the per-column entry points pay for it.
-#[inline]
-pub(crate) fn with_parser<R>(f: impl FnOnce(&mut SynState) -> R) -> R {
-    let mut parser = PARSER.take().unwrap_or_else(fresh_parser);
-    let answer = f(&mut parser);
-    let too_slow = core::mem::take(&mut parser.too_slow);
-    let nested = PARSER.with_mut(|slot| slot.replace(parser));
-    if nested.is_some() {
-        drop_nested(nested);
-    }
-    if too_slow {
-        say_too_slow();
-    }
-    answer
-}
-
-/// Turning the highlighting off for 'redrawtime' is said after the parse
-/// step, with the parser back in its cell: a message can reach a Lua
-/// handler that parses again.
-#[cold]
-#[inline(never)]
-fn say_too_slow() {
-    msg(
-        gettext(c"'redrawtime' exceeded, syntax highlighting disabled"),
-        0,
-    );
-}
-
-/// A parser for the first call, or for one nested inside another.
-#[cold]
-#[inline(never)]
-fn fresh_parser() -> Box<SynState> {
-    Box::new(SynState::new())
-}
-
-/// Drop what a nested call left in the cell. Out of line, so the usual
-/// empty slot costs the caller a test and no registers.
-#[cold]
-#[inline(never)]
-fn drop_nested(nested: Option<Box<SynState>>) {
-    drop(nested);
-}
-
-/// Set the time limit for parsing ('redrawtime'), or clear it with `None`.
-pub(crate) fn syn_set_timeout(deadline: Option<ProfTime>) {
-    with_parser(|parser| parser.deadline = deadline);
 }

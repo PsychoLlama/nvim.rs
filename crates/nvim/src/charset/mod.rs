@@ -24,7 +24,7 @@ use crate::winlayer::Buf;
 use core::ffi::c_int;
 
 use crate::global_cell::GlobalCell;
-use crate::mbyte::{UTF8LEN_TAB, char_at};
+use crate::mbyte::char_at;
 use crate::option::vars::{BREAKAT_FLAGS, DY_FLAGS, p_isf, p_isi};
 use crate::options::OPT_DY_FLAG_UHEX;
 use crate::optionstr::OptStringRef;
@@ -296,19 +296,7 @@ pub fn vim_iswordc_buf(c: Codepoint, buffer: Buf) -> bool {
 /// `buffer`. A byte that leads no multibyte sequence is judged as itself.
 #[inline]
 pub fn is_word_at(bytes: &[u8], buffer: Buf) -> bool {
-    is_word_in(bytes, &unicode::WordSet(buffer.b_chartab()))
-}
-
-/// [`is_word_at`] against the keyword characters `words`.
-#[inline]
-pub(crate) fn is_word_in(bytes: &[u8], words: &unicode::WordSet) -> bool {
-    let lead = cstr::byte_at(bytes, 0);
-    let c = if UTF8LEN_TAB[usize::from(lead)] > 1 {
-        char_at(bytes)
-    } else {
-        Codepoint::from(lead)
-    };
-    words.contains(c)
+    unicode::WordSet(buffer.b_chartab()).contains_at(bytes)
 }
 
 /// Whether `c` may appear in a file name ('isfname'). Everything past
