@@ -16,7 +16,7 @@ use crate::memline::Lines;
 use crate::r#move::WinValid;
 use crate::narrow::{len_as_int, len_as_integer};
 
-use super::lines::{byte_count, line_below, line_span};
+use super::lines::{byte_count, check_line_room, line_span, write_lines};
 use crate::api::private::helpers::api_object_to_lines;
 use crate::normal::{set_visual_anchor, visual_active, visual_anchor, visual_mode};
 use crate::winlayer::{Buf, Win, tab_windows};
@@ -157,16 +157,18 @@ struct Replacement {
 impl Replacement {
     /// Write the lines in, then tell the marks, the extmarks and every
     /// window's cursor where the text moved.
-    fn apply(mut self) -> Result<(), Error> {
+    fn apply(self) -> Result<(), Error> {
         let b = self.buffer;
         if b.b_p_ma() == 0 {
             return Err(Error::exception(c"Buffer is not 'modifiable'"));
         }
         let (start_row, end_row) = (self.start_row, self.end_row);
+        check_line_room(start_row, self.lines.len())?;
         if u_save_buf(b, start_row - 1, end_row + 1).is_err() {
             return Err(Error::exception(c"Failed to save undo information"));
         }
-        let extra = self.write_lines()?;
+        let old_len = line_span(start_row, end_row) + 1;
+        let extra = write_lines(b, start_row, old_len, &self.lines)?;
         let new_rows = len_as_int(self.lines.len());
 
         let col_extent: i32 = self.end_col
@@ -238,37 +240,6 @@ impl Replacement {
             }
         }
         Ok(())
-    }
-
-    /// Delete, replace and append until the range holds the new lines,
-    /// answering how many lines the buffer grew by.
-    fn write_lines(&mut self) -> Result<i32, Error> {
-        let b = self.buffer;
-        let old_len = line_span(self.start_row, self.end_row) + 1;
-        let new_len = self.lines.len();
-        let to_delete = old_len.saturating_sub(new_len);
-        for _ in 0..to_delete {
-            if ml_delete_buf(b, self.start_row, false).is_err() {
-                return Err(Error::exception(c"Failed to delete line"));
-            }
-        }
-        let mut extra = -len_as_int(to_delete);
-        let to_replace = old_len.min(new_len);
-        for (i, line) in self.lines.iter().enumerate().take(to_replace) {
-            let lnum = line_below(self.start_row, i)?;
-            // The memline writes the line straight into its block.
-            if ml_replace_buf_now(b, lnum, line).is_err() {
-                return Err(Error::exception(c"Failed to replace line"));
-            }
-        }
-        for (i, line) in self.lines.iter().enumerate().skip(to_replace) {
-            let lnum = line_below(self.start_row - 1, i)?;
-            if ml_append_buf_terminated(b, lnum, line, false).is_err() {
-                return Err(Error::exception(c"Failed to insert line"));
-            }
-            extra += 1;
-        }
-        Ok(extra)
     }
 }
 

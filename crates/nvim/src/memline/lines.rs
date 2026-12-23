@@ -647,24 +647,6 @@ pub(crate) fn ml_replace_owned(lnum: LineNr, line: XString) -> Result<(), Failed
     ml_replace_buf_owned(Buf::current(), lnum, line)
 }
 
-/// Replace line `lnum` of `buffer` with `line` and write it into its block
-/// at once, without the copy the line cache would take: replacing lines in
-/// a loop is common, and a scratch allocation per line is a lot of noise.
-///
-/// `line` holds the text and, last, its NUL.
-pub(crate) fn ml_replace_buf_now(buffer: Buf, lnum: LineNr, line: &[u8]) -> Result<(), Failed> {
-    debug_assert_eq!(line.last(), Some(&0), "the line carries its NUL");
-    begin_replace(buffer, lnum)?;
-    let text = line;
-    buffer.ml().cache_pending(
-        lnum,
-        ColNr::try_from(text.len()).expect("a line shorter than INT_MAX"),
-    );
-    ml_flush_text(buffer, lnum, text);
-    buffer.ml().clear_cache();
-    Ok(())
-}
-
 /// Delete line `lnum` of `buffer`.
 ///
 /// The caller should probably also call `changed_lines`.

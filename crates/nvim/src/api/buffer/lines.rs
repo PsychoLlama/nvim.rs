@@ -96,14 +96,33 @@ pub(crate) fn api_text_into(line: &mut Vec<u8>, text: &[u8]) {
     line.extend(text.iter().map(|&b| if b == 0 { b'\n' } else { b }));
 }
 
-/// The line `offset` lines below `start`, if it is before `MAXLNUM`.
-#[inline]
-pub(super) fn line_below(start: LineNr, offset: usize) -> Result<LineNr, Error> {
-    let lnum = i64::from(start) + len_as_integer(offset);
-    LineNr::try_from(lnum)
-        .ok()
-        .filter(|&lnum| lnum < MAXLNUM)
-        .ok_or_else(|| Error::validation(c"Index out of bounds"))
+/// Write `lines`, each NUL-terminated, over the `count` lines of `buffer`
+/// from `first` on, answering how many lines the buffer grew by. Undo, marks
+/// and redraw are the caller's.
+pub(super) fn write_lines(
+    buffer: Buf,
+    first: LineNr,
+    count: usize,
+    lines: &[Vec<u8>],
+) -> Result<i32, Error> {
+    ml_replace_lines(buffer, first, count, lines).map_err(|err| {
+        Error::exception(match err {
+            ReplaceError::Delete(_) => c"Failed to delete line",
+            ReplaceError::NoSuchRange | ReplaceError::Write(_) => c"Failed to replace line",
+            ReplaceError::Insert(_) => c"Failed to insert line",
+        })
+    })?;
+    Ok(len_as_int(lines.len()) - len_as_int(count))
+}
+
+/// Refuse to put `new_len` lines from `start` on when they would be numbered
+/// past the last line a buffer can have.
+pub(super) fn check_line_room(start: LineNr, new_len: usize) -> Result<(), Error> {
+    let past = i64::from(start) + len_as_integer(new_len);
+    if past > i64::from(MAXLNUM) {
+        return Err(Error::validation(c"Index out of bounds"));
+    }
+    Ok(())
 }
 
 /// Replace lines `start..end` of `buf` with `lines`: a list of lines, or a
@@ -132,7 +151,6 @@ pub fn nvim_buf_set_lines(
     let replacement = api_object_to_lines(&mut lines, c"lines", disallow_nl, false)?;
     let new_len = replacement.len();
     let old_len = line_span(start, end);
-    let mut extra: i32 = 0;
     // Every item is a String: `api_object_to_lines` above turned anything
     // else into an error. The memline borrows each line (`noalloc`), so they
     // live in this frame until the edit is done. Each is NUL-terminated, and
@@ -152,38 +170,15 @@ pub fn nvim_buf_set_lines(
         if buffer.b_p_ma() == 0 {
             return Err(Error::exception(c"Buffer is not 'modifiable'"));
         }
+        check_line_room(start, new_len)?;
         if u_save_buf(buffer, start - 1, end).is_err() {
             return Err(Error::exception(c"Failed to save undo information"));
         }
         let deleted_bytes: BCount =
             get_region_bytecount(buffer, start, end, ColNr::ZERO, ColNr::ZERO);
-        let to_delete = old_len.saturating_sub(new_len);
-        for _ in 0..to_delete {
-            if ml_delete_buf(buffer, start, false).is_err() {
-                return Err(Error::exception(c"Failed to delete line"));
-            }
-        }
-        extra -= len_as_int(to_delete);
-        let to_replace = old_len.min(new_len);
-        let mut inserted_bytes: BCount = 0;
-        for (i, line) in lines.iter().enumerate().take(to_replace) {
-            let lnum = line_below(start, i)?;
-            if ml_replace_buf_now(buffer, lnum, line).is_err() {
-                return Err(Error::exception(c"Failed to replace line"));
-            }
-            // The line and its NUL.
-            inserted_bytes += byte_count(line.len());
-        }
-        for (i, line) in lines.iter().enumerate().skip(to_replace) {
-            // Appended below the line before it.
-            let lnum = line_below(start - 1, i)?;
-            if ml_append_buf_terminated(buffer, lnum, line, false).is_err() {
-                return Err(Error::exception(c"Failed to insert line"));
-            }
-            // The line and its NUL.
-            inserted_bytes += byte_count(line.len());
-            extra += 1;
-        }
+        let extra = write_lines(buffer, start, old_len, &lines)?;
+        // Each line and its NUL, which `lines` holds.
+        let inserted_bytes = byte_count(lines.iter().map(Vec::len).sum());
         let adjust: i32 = if end > start { MAXLNUM.get() } else { 0 };
         mark_adjust_buf(
             buffer,

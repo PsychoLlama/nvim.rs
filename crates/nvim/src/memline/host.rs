@@ -13,10 +13,11 @@
 
 use core::ffi::c_int;
 
-use ::memline::{Action, Cached, Fault, Host};
+use ::memline::{Action, Cached, Fault, Host, ReplaceError};
 
 use super::lines::{DeletedCounts, book_deleted, deleted_counts};
 use super::{LOWEST_MARKED, LineError, ML_DEL_MESSAGE, MlFlags, ml_replace_buf_text};
+use crate::buffer_updates::has_callbacks;
 use crate::cstr;
 use crate::global_cell::GlobalCell;
 use crate::memfile::BlockId;
@@ -52,6 +53,17 @@ impl BufHost {
             faults: Vec::new(),
             count_before: None,
             deleted: None,
+        }
+    }
+
+    /// Add `text`, which is going, to what the watchers are owed.
+    fn book(&mut self, text: &[u8]) {
+        let Some(counts) = deleted_counts(self.buffer, text, text.len()) else {
+            return;
+        };
+        match &mut self.deleted {
+            Some(sum) => sum.merge(counts),
+            None => self.deleted = Some(counts),
         }
     }
 
@@ -110,13 +122,14 @@ impl Host for BufHost {
 
     fn deleted(&mut self, text: &[u8], count: LineNr) {
         self.count_before.get_or_insert(count);
-        let Some(counts) = deleted_counts(self.buffer, text, text.len()) else {
+        self.book(text);
+    }
+
+    fn replacing(&mut self, text: &[u8]) {
+        if !has_callbacks(self.buffer) {
             return;
-        };
-        match &mut self.deleted {
-            Some(sum) => sum.merge(counts),
-            None => self.deleted = Some(counts),
         }
+        self.book(text);
     }
 }
 
@@ -277,13 +290,6 @@ pub(crate) fn ml_flush_line(buffer: Buf) {
     with_memline(buffer, |ml, host| ml.flush_line(host));
 }
 
-/// Write `text` (its NUL included) over line `lnum` of `buffer`, as
-/// flushing the line cache does. The cache's line number and length are
-/// what the chunk index reads while it happens.
-pub(crate) fn ml_flush_text(buffer: Buf, lnum: LineNr, text: &[u8]) {
-    with_memline(buffer, |ml, host| ml.flush_text(lnum, text, host));
-}
-
 /// Insert `line` as a new line just after `lnum` (or as line 1, if `lnum` is
 /// 0). `line` holds the text and the NUL standing for its line break.
 ///
@@ -331,4 +337,18 @@ pub(crate) fn ml_delete_int(buffer: Buf, lnum: LineNr, flags: c_int) -> Result<(
         return replaced.map_err(LineError::from);
     }
     with_memline(buffer, |ml, host| ml.delete(lnum, host))
+}
+
+/// Put `lines` in the place of the `count` lines of `buffer` from `first` on
+/// ([`::memline::MemLine::replace_lines`]). The watchers' deleted bytes are
+/// booked; undo, marks and redraw are the caller's.
+pub(crate) fn ml_replace_lines(
+    buffer: Buf,
+    first: LineNr,
+    count: usize,
+    lines: &[Vec<u8>],
+) -> Result<(), ReplaceError> {
+    with_memline(buffer, |ml, host| {
+        ml.replace_lines(first, count, lines, host)
+    })
 }

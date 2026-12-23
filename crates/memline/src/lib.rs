@@ -16,6 +16,7 @@
 mod blocks;
 mod edit;
 mod offsets;
+mod range;
 mod state;
 mod tree;
 
@@ -26,6 +27,7 @@ use pos::LineNr;
 
 pub use self::blocks::*;
 pub use self::offsets::Breaks;
+pub use self::range::ReplaceError;
 pub use self::state::*;
 pub use self::tree::{Action, Cached, WrongBlock, new_data_block, new_pointer_block};
 
@@ -108,6 +110,10 @@ pub trait Host {
     /// `text` is what it held (without the NUL that ends it), and `count`
     /// how many lines the memline held with it.
     fn deleted(&mut self, _text: &[u8], _count: LineNr) {}
+
+    /// [`MemLine::replace_lines`] is about to write over a line that holds
+    /// `text` (without the NUL that ends it).
+    fn replacing(&mut self, _text: &[u8]) {}
 }
 
 impl Host for () {}
@@ -125,6 +131,7 @@ mod tests {
         faults: Vec<Fault>,
         appended: usize,
         deleted: Vec<Vec<u8>>,
+        replaced: Vec<Vec<u8>>,
     }
 
     impl Host for Notes {
@@ -136,6 +143,9 @@ mod tests {
         }
         fn deleted(&mut self, text: &[u8], _count: LineNr) {
             self.deleted.push(text.to_vec());
+        }
+        fn replacing(&mut self, text: &[u8]) {
+            self.replaced.push(text.to_vec());
         }
     }
 
@@ -254,6 +264,69 @@ mod tests {
         }
         assert_matches(&mut ml, &model, &mut host);
         assert!(host.faults.is_empty(), "{:?}", host.faults);
+    }
+
+    #[test]
+    fn replaced_ranges_keep_to_a_model() {
+        let mut ml = fresh();
+        let mut host = Notes::default();
+        let mut model = vec![Vec::new()];
+        let mut state = 11;
+        for _ in 0..3000 {
+            let first = next(&mut state) % (model.len() + 1);
+            let count = (next(&mut state) % 6).min(model.len() - first);
+            let new: Vec<Vec<u8>> = (0..next(&mut state) % 8)
+                .map(|_| text(&mut state))
+                .collect();
+            let stored: Vec<Vec<u8>> = new
+                .iter()
+                .map(|line| [line.as_slice(), b"\0"].concat())
+                .collect();
+            ml.replace_lines(lnum(first + 1), count, &stored, &mut host)
+                .expect("a range in the memline");
+            model.splice(first..first + count, new);
+            let is_empty = model.is_empty();
+            if is_empty {
+                model.push(Vec::new());
+            }
+            assert_eq!(ml.is_empty(), is_empty);
+        }
+        assert!(model.len() > 1000);
+        assert_matches(&mut ml, &model, &mut host);
+        assert!(host.faults.is_empty(), "{:?}", host.faults);
+    }
+
+    #[test]
+    fn a_replaced_range_tells_what_went_and_can_be_all_there_is() {
+        let mut ml = fresh();
+        let mut host = Notes::default();
+        ml.replace_lines(LineNr::ONE, 1, &[b"one\0".as_slice(), b"two\0"], &mut host)
+            .expect("the only line");
+        assert!(!ml.is_empty());
+        assert_eq!(host.replaced, [b""]);
+
+        host = Notes::default();
+        ml.replace_lines(LineNr::ONE, 2, &[] as &[&[u8]], &mut host)
+            .expect("both lines");
+        assert!(ml.is_empty());
+        assert_eq!(host.deleted, [b"one"]);
+        assert_eq!(host.replaced, [b"two"]);
+        assert_matches(&mut ml, &[Vec::new()], &mut host);
+    }
+
+    #[test]
+    fn a_range_that_is_not_there_changes_nothing() {
+        let mut ml = fresh();
+        let mut host = Notes::default();
+        let new = [b"x\0"];
+        for (first, count) in [(0, 1), (1, 2), (3, 0), (1, usize::MAX)] {
+            assert_eq!(
+                ml.replace_lines(LineNr::new(first), count, &new, &mut host),
+                Err(ReplaceError::NoSuchRange)
+            );
+        }
+        assert_matches(&mut ml, &[Vec::new()], &mut host);
+        assert!(ml.is_empty() && host.replaced.is_empty());
     }
 
     #[test]

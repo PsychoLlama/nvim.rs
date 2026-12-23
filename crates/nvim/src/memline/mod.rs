@@ -81,13 +81,13 @@ use i18n::gettext;
 // The carve of the transpiled module; see each child's docs.
 mod error;
 pub(crate) use self::error::MemlineError;
-pub use ::memline::LineError;
 pub(crate) use ::memline::{
     APPEND_NEW as ML_APPEND_NEW, Action, B0_FF_MASK, B0_FNAME_SIZE_CRYPT, B0_FNAME_SIZE_NOCRYPT,
     B0_HAS_FENC, B0_HNAME_SIZE, B0_MAGIC_CHAR, B0_MAGIC_INT, B0_MAGIC_LONG, B0_MAGIC_SHORT,
     B0_SAME_DIR, B0_SIZE, B0_UNAME_SIZE, BLOCK0_ID0, BLOCK0_ID1, DataBlock, HEADER_SIZE,
     PointerBlock, PointerEntry, WrongBlock, ZeroBlock, low32,
 };
+pub use ::memline::{LineError, ReplaceError};
 mod block0;
 pub use self::block0::*;
 mod swapname;
