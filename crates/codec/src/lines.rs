@@ -112,7 +112,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Read bytes into `out`, the stored newlines turning back into NULs on
-    /// the way -- which is what [`write`] wrote them for.
+    /// the way -- which is what [`write()`] wrote them for.
     ///
     /// Answers which of the two ran out and how many bytes were written, or
     /// [`Failed`] (with the count so far) on an item that is not a string.

@@ -11,7 +11,7 @@
 //! assert_eq!(printf::formatted!(4, b"%s", c"abcdef"), b"abc");
 //! ```
 //!
-//! [`format`] is the formatter under them, generic over what holds the
+//! [`format()`] is the formatter under them, generic over what holds the
 //! arguments. A program with values of its own (Vimscript's, say) implements
 //! [`Arguments`] for them, and with [`Arguments::CHECKED`] hears about every
 //! way the user's format can be wrong as a [`FormatError`].
