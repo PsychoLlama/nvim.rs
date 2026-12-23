@@ -1,38 +1,29 @@
-//! `json_decode()`: JSON text into a `TypVal`.
+//! `json_decode()`: JSON text into a value.
 //!
 //! One pass over the document, dispatching on the byte under the cursor.  The
-//! two values with a syntax of their own go to [`scan`]; everything else is
+//! two values with a syntax of their own go to [`super::scan`]; everything else is
 //! punctuation, a keyword, or the open bracket of a container.  Values are
 //! never returned upward — each one is handed straight to
-//! [`stack::Decoder::finish_value`], which knows where it belongs.
+//! [`Decoder::finish_value`], which knows where it belongs.
 //!
 //! The one thing that is not a single pass is a **dictionary that turns out
-//! to need a special map**: a key that is not a plain non-empty string, or a
-//! duplicate one, sends the scanner back to the `{` with
-//! `Decoder::next_map_special` set, and everything decoded inside it so far is
-//! thrown away.  That is why every arm that stores a value has to check the
+//! to need a special map**: a key holding a NUL, or a duplicate one, sends
+//! the scanner back to the `{` with `Decoder::next_map_special` set, and
+//! everything decoded inside it so far is thrown away.  That is why every arm that stores a value has to check the
 //! flag and resume *without* advancing.
 
 #![forbid(unsafe_code)]
 
-use super::decode_create_map_special_dict;
-use crate::ascii::{BS, CAR, FF, NL, TAB};
-use crate::eval::typval::{ListRef, tv_clear, tv_dict_alloc, tv_list_alloc};
-use crate::memory::ThinCString;
-use crate::message_fmt::emsg_text;
-use crate::os::libc::ptrdiff_t;
-use crate::types::{
-    BOOL_VAR_FALSE, BOOL_VAR_TRUE, Failed, LIST_LEN_MAY_KNOW, SPECIAL_VAR_NULL, TypVal,
+use memory::ThinCString;
+use typval::{
+    BOOL_VAR_FALSE, BOOL_VAR_TRUE, LIST_LEN_MAY_KNOW, ListRef, SPECIAL_VAR_NULL, TypVal,
+    tv_dict_alloc, tv_list_alloc,
 };
 
-mod error;
-mod scan;
-mod stack;
-
-use self::error::DecodeError;
-
-use self::scan::{parse_json_number, parse_json_string};
-use self::stack::{Container, Decoder, OpenContainer};
+use super::error::DecodeError;
+use super::scan::{parse_json_number, parse_json_string};
+use super::stack::{Container, Decoder, OpenContainer};
+use crate::special;
 
 const NULL_TV: TypVal = TypVal::Special(SPECIAL_VAR_NULL);
 
@@ -40,36 +31,16 @@ const fn bool_tv(value: bool) -> TypVal {
     TypVal::Bool(if value { BOOL_VAR_TRUE } else { BOOL_VAR_FALSE })
 }
 
-/// Decode `bytes` of JSON, assumed UTF-8, into `result`.
+/// The value `bytes` of JSON hold.
 ///
-/// Answers `Err` once the refusal has been said: the scanner, the string
-/// and number scanners and the value stack answer a `DecodeError`, and
-/// this is where it is reported. Every value on the decoder's stack is owned
-/// by it until it is stored, and the failure path clears whatever is left.
-pub fn json_decode_string(bytes: &[u8], result: &mut TypVal) -> Result<(), Failed> {
+/// A dictionary with a repeated key, or one holding a NUL, comes
+/// back as a special map (see [`special`]).
+pub fn decode(bytes: &[u8]) -> Result<TypVal, DecodeError> {
     let start = bytes
         .iter()
-        .position(|&b| !matches!(b, b' ' | TAB | NL | CAR));
-    let Some(start) = start else {
-        emsg_text(DecodeError::BlankString.to_string());
-        return Err(Failed);
-    };
-
-    result.overwrite(TypVal::Unknown);
-    let mut dec = Decoder::new(bytes);
-    match dec.document(start) {
-        Ok(decoded) => {
-            result.overwrite(decoded);
-            Ok(())
-        }
-        Err(refusal) => {
-            emsg_text(refusal.to_string());
-            while let Some(mut left) = dec.stack.pop() {
-                tv_clear(&mut left.val);
-            }
-            Err(Failed)
-        }
-    }
+        .position(|&b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+        .ok_or(DecodeError::BlankString)?;
+    Decoder::new(bytes).document(start)
 }
 
 /// What the scanner does after the byte under the cursor was handled.
@@ -105,7 +76,7 @@ impl Decoder<'_> {
         // Past the value: only whitespace may follow.
         let buf_len = self.buf.len();
         while p < buf_len {
-            if !matches!(self.buf[p], NL | b' ' | TAB | CAR) {
+            if !matches!(self.buf[p], b'\n' | b' ' | b'\t' | b'\r') {
                 return Err(DecodeError::TrailingCharacters(self.rest(p)));
             }
             p += 1;
@@ -129,7 +100,7 @@ impl Decoder<'_> {
                 b'}' | b']' => self.close(p)?,
                 b',' => self.comma(p)?,
                 b':' => self.colon(p)?,
-                b' ' | TAB | NL | CAR => {
+                b' ' | b'\t' | b'\n' | b'\r' => {
                     *p += 1;
                     Step::Rescan
                 }
@@ -145,7 +116,7 @@ impl Decoder<'_> {
                     self.took_value()
                 }
                 b'[' => {
-                    let list = tv_list_alloc(LIST_LEN_MAY_KNOW as ptrdiff_t);
+                    let list = tv_list_alloc(LIST_LEN_MAY_KNOW as isize);
                     self.open(OpenContainer::List(list), None, *p);
                     Step::Took
                 }
@@ -274,8 +245,8 @@ impl Decoder<'_> {
     fn open_dict(&mut self, at: usize) {
         if self.next_map_special {
             self.next_map_special = false;
-            let len = LIST_LEN_MAY_KNOW as ptrdiff_t;
-            let (special, pairs) = decode_create_map_special_dict(len);
+            let len = LIST_LEN_MAY_KNOW as isize;
+            let (special, pairs) = special::map(len);
             let dict = special.dict_shared().expect("a special map").clone();
             self.open_value(OpenContainer::Dict(dict), Some(pairs), special, at);
         } else {

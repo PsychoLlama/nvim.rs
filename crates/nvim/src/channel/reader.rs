@@ -13,7 +13,6 @@ use core::mem;
 use crate::channel::defs::{CallbackReader, Channel};
 use crate::channel::{ChannelPart, ChannelStream, channel_close};
 use crate::eval::callback_call;
-use crate::eval::encode::encode_list_write;
 use crate::eval::typval::TV_INITIAL_VALUE;
 use crate::eval::typval::{
     ListRef, callback_copy, callback_free, dict_find, tv_clear, tv_list_alloc,
@@ -23,6 +22,7 @@ use crate::os::libc::uint64_t;
 use crate::semsg;
 use crate::terminal::terminal_receive;
 use crate::types::{Callback, LIST_LEN_MAY_KNOW, VarNumber};
+use codec::lines;
 use eventloop::queue::put_id_event;
 
 use super::{channel_decref, with_channel};
@@ -255,6 +255,6 @@ fn channel_callback_call(id: uint64_t, reader: Option<bool>) {
 pub fn reader_lines(reader: &CallbackReader) -> ListRef {
     let l = tv_list_alloc(LIST_LEN_MAY_KNOW as isize);
     l.edit().push_bytes(Some(b""));
-    encode_list_write(&mut l.edit(), &reader.buffer);
+    lines::write(&mut l.edit(), &reader.buffer);
     l
 }

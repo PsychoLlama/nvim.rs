@@ -1,34 +1,27 @@
-//! msgpack bytes into a `TypVal`: upstream's `mpack_parse()` walk with its
-//! two typval callbacks, as one owned state machine.
+//! msgpack bytes into values.
 //!
-//! Tokens come off [`msgpack::Reader`]; the
-//! walk keeps an explicit stack of the containers still open, at most
-//! [`MAX_NESTING`] deep as upstream's parser is. Each node *owns* what it is
-//! building -- a list, a map's decoded pairs, a string's bytes -- and hands
-//! the finished value to the node below it when it closes, so nothing is ever
-//! half-written into a slot, and a parse abandoned part-way simply drops what
-//! it had.
+//! Tokens come off [`::msgpack::Reader`]; the decoder keeps a stack of the
+//! containers still open. Each owns what it is building -- a list, a map's
+//! pairs, a string's bytes -- and hands the finished value to the one around
+//! it when it closes, so a decode abandoned part-way drops what it had.
 //!
-//! What a node becomes is upstream's: most values are finished as their token
-//! arrives; `str`/`bin`/`ext` wait for their bytes, which arrive as chunks;
-//! and a `map` waits for every pair, because whether it can be a `Dict` is
-//! only knowable once every key has been decoded.
+//! A map waits for every pair, because only then is it known whether it can
+//! be a Dictionary.
 
 #![forbid(unsafe_code)]
 
-use super::{
-    MP_EXT, MP_INTEGER, create_special_dict, decode_create_map_special_dict, decode_owned_string,
+use ::msgpack::{Event, Reader, Stop, Token};
+use typval::{
+    BOOL_VAR_FALSE, BOOL_VAR_TRUE, DictItem, LIST_LEN_MAY_KNOW, ListRef, SPECIAL_VAR_NULL, TypVal,
+    VarNumber, tv_dict_alloc, tv_list_alloc,
 };
-use crate::eval::encode::encode_list_write;
-use crate::eval::typval::DictItem;
-use crate::eval::typval::{ListRef, tv_dict_alloc, tv_list_alloc};
-use crate::types::{
-    BOOL_VAR_FALSE, BOOL_VAR_TRUE, LIST_LEN_MAY_KNOW, SPECIAL_VAR_NULL, TypVal, VarNumber,
-};
-use msgpack::{Event, Reader, Stop, Token};
+
+use crate::lines;
+use crate::special::{self, Kind};
+use crate::string::string_or_blob_from_vec;
 
 /// How deep a value may nest, counting each string's bytes as one more
-/// level: upstream's `MPACK_MAX_OBJECT_DEPTH`.
+/// level.
 const MAX_NESTING: usize = 32;
 
 /// The most a container's header may reserve before its items arrive.
@@ -81,16 +74,15 @@ impl Node {
                 ..
             } => {
                 // `{_TYPE: ext, _VAL: [type, [bytes…]]}`.  The payload goes
-                // into a list of strings rather than a blob, as upstream's
-                // TODO notes.
+                // into a list of strings rather than a blob.
                 let list = tv_list_alloc(2);
                 list.edit().push_number(VarNumber::from(ext_type));
                 let payload = tv_list_alloc(LIST_LEN_MAY_KNOW as isize);
-                encode_list_write(&mut payload.edit(), &bytes);
+                lines::write(&mut payload.edit(), &bytes);
                 list.edit().push_list(Some(payload));
-                create_special_dict(MP_EXT, TypVal::list(Some(list)))
+                special::dictionary(Kind::Ext, TypVal::list(Some(list)))
             }
-            Node::Bytes { bytes, .. } => decode_owned_string(bytes),
+            Node::Bytes { bytes, .. } => string_or_blob_from_vec(bytes),
         }
     }
 }
@@ -101,7 +93,7 @@ impl Node {
 /// split across a four-element `{_TYPE: integer, _VAL: [sign, hi, mid, lo]}`
 /// list — one sign, then 2 + 31 + 31 bits — which is the same shape the
 /// msgpack encoder reads back.
-fn positive_integer_to_special_typval(val: u64) -> TypVal {
+fn unsigned_value(val: u64) -> TypVal {
     if let Ok(number) = VarNumber::try_from(val) {
         return TypVal::Number(number);
     }
@@ -115,7 +107,7 @@ fn positive_integer_to_special_typval(val: u64) -> TypVal {
         list.edit()
             .push_number(VarNumber::try_from(piece).expect("at most 31 bits"));
     }
-    create_special_dict(MP_INTEGER, TypVal::list(Some(list)))
+    special::dictionary(Kind::Integer, TypVal::list(Some(list)))
 }
 
 /// A decoded map: a `Dict` when every key is a non-empty string used once,
@@ -149,7 +141,7 @@ fn map_value(mut pairs: Vec<TypVal>) -> TypVal {
         }
     }
     let count = pairs.len() / 2;
-    let (special, list) = decode_create_map_special_dict(count.cast_signed());
+    let (special, list) = special::map(count.cast_signed());
     let mut pairs = pairs.into_iter();
     while let (Some(key), Some(value)) = (pairs.next(), pairs.next()) {
         let kv_pair = tv_list_alloc(2);
@@ -163,14 +155,21 @@ fn map_value(mut pairs: Vec<TypVal>) -> TypVal {
 /// A streaming msgpack-to-typval decoder: one object at a time, fed as many
 /// slices as it takes.
 #[derive(Debug)]
-pub(crate) struct MsgpackDecoder {
+pub struct Decoder {
     reader: Reader,
     stack: Vec<Node>,
 }
 
-impl MsgpackDecoder {
-    pub(crate) fn new() -> Self {
-        MsgpackDecoder {
+impl Default for Decoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Decoder {
+    /// A decoder at the start of an object.
+    pub fn new() -> Self {
+        Decoder {
             reader: Reader::new(),
             stack: Vec::new(),
         }
@@ -213,7 +212,7 @@ impl MsgpackDecoder {
             Token::Bool(true) => TypVal::Bool(BOOL_VAR_TRUE),
             Token::Bool(false) => TypVal::Bool(BOOL_VAR_FALSE),
             Token::Int(number) => TypVal::Number(number),
-            Token::Uint(number) => positive_integer_to_special_typval(number),
+            Token::Uint(number) => unsigned_value(number),
             Token::Float(float) => TypVal::Float(float),
             Token::Array(len) => {
                 let reserve = (len as usize).min(MAX_RESERVE);
@@ -278,13 +277,12 @@ impl MsgpackDecoder {
     /// Decode as much of `data` as it takes to finish one object, advancing
     /// `data` past what was used.
     ///
-    /// `Ok(Some(value))` is a whole object; `Ok(None)` (upstream's
-    /// `MPACK_EOF`) says `data` ran out first, everything in it consumed, and
+    /// `Ok(Some(value))` is a whole object; `Ok(None)` says `data` ran out first, everything in it consumed, and
     /// the next call resumes where this one stopped. `Err` is
     /// [`Stop::Invalid`] for bytes that are not msgpack and [`Stop::Full`]
     /// for a value nested too deep; the decoder is not to be fed again after
     /// either.
-    pub(crate) fn feed(&mut self, data: &mut &[u8]) -> Result<Option<TypVal>, Stop> {
+    pub fn feed(&mut self, data: &mut &[u8]) -> Result<Option<TypVal>, Stop> {
         while !data.is_empty() {
             // A refused token is left unread.
             let mut rest = *data;
@@ -303,11 +301,11 @@ impl MsgpackDecoder {
     }
 }
 
-/// Decode one complete msgpack object from `data` into `ret`.
+/// Decode one complete object from the start of `data`.
 ///
 /// `data` is advanced past the object. A stop is [`Stop::Pending`] when the
 /// bytes ran out mid-object, or why they were refused; the half-built value
 /// is dropped.
-pub(crate) fn unpack_typval(data: &mut &[u8]) -> Result<TypVal, Stop> {
-    MsgpackDecoder::new().feed(data)?.ok_or(Stop::Pending)
+pub fn decode(data: &mut &[u8]) -> Result<TypVal, Stop> {
+    Decoder::new().feed(data)?.ok_or(Stop::Pending)
 }

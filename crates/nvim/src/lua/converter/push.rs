@@ -1,7 +1,6 @@
 //! `push_typval()`: a Vimscript value as a Lua one.
 //!
-//! One [`TypvalSink`] over a [`Stack`], replacing the `TYPVAL_ENCODE_NAME
-//! lua` instantiation of `typval_encode.c.h`.  Every hook pushes exactly one
+//! One [`Sink`] over a [`Stack`].  Every hook pushes exactly one
 //! Lua value, and the containers are assembled on the Lua stack itself rather
 //! than in a buffer of the sink's own: a list holds its table *and* the index
 //! it is about to write, a dictionary its table *and* the pending key, so each
@@ -12,7 +11,7 @@
 //! room: `lua_checkstack` is asked before every value and `E5102` is the
 //! refusal.
 //!
-//! It reads `{_TYPE, _VAL}` special dictionaries (`ALLOW_SPECIALS`), so a value
+//! It reads `{_TYPE, _VAL}` special dictionaries (`READ_SPECIAL`), so a value
 //! that came from msgpack keeps its identity through Vimscript and back.
 
 #![forbid(unsafe_code)]
@@ -22,13 +21,12 @@ use crate::semsg;
 use core::ffi::{CStr, c_int};
 
 use super::create_typed_table;
-use crate::eval::typval_encode::{
-    Container, ConvPath, ConvType, Flow, Refused, TypvalSink, encode_typval,
-};
 use crate::eval::userfunc::FuncFlags;
 use crate::eval::userfunc::find_func;
 use crate::lua::refs::StackRefs;
+use crate::message::internal_error;
 use crate::types::{Failed, Float, OBJECT_TYPE_DICT, TypVal};
+use codec::{Container, Flow, Frames, Refused, Sink, walk};
 use luajit::abi::lua_Number;
 use luajit::stack::{At, Stack};
 
@@ -69,80 +67,70 @@ impl LuaSink<'_> {
     /// built, as an index from the top.
     ///
     /// Every enclosing container occupies two slots, so the frame `n` levels
-    /// down from the top sits `2n` below it.  Unlike the text sinks' marker search,
-    /// this one *does* match a `Pairs` frame: upstream's ternary here reads
-    /// `data.l.list` for everything that is not `kMPConvDict`, and a special
-    /// map's `_VAL` list lives in that member.
+    /// down from the top sits `2n` below it.
     ///
     /// `None` — no frame matched — is a list met as a `List` that a `Pairs`
     /// frame holds, and upstream pushes nothing at all in that case, leaving
     /// the value it promised missing.
-    fn backref(
-        path: &ConvPath<'_, '_>,
-        container: Container<'_>,
-        conv_type: ConvType,
-    ) -> Option<At> {
-        let depth = path.stack.len();
-        // Upstream scans from the top down; a container can be on the stack
-        // only once, so scanning up finds the same frame.
-        let found = path
-            .stack
-            .iter()
-            .position(|frame| frame.walks(conv_type, container))?;
+    fn backref(path: &Frames<'_>, container: Container<'_>) -> Option<At> {
+        let depth = path.len();
+        let found = path.iter().position(|frame| frame.walks(container))?;
         Some(At::from_top(len_as_int((depth - found) * 2)))
     }
 }
 
-impl TypvalSink for LuaSink<'_> {
-    const ALLOW_SPECIALS: bool = true;
-    const CONVERT_FN_NAME: &'static CStr = c"_typval_encode_lua_convert_one_value()";
+/// `E5102`: the Lua stack would not grow to this many slots.
+#[derive(Debug)]
+struct StackFull(c_int);
 
-    /// Make room for the next value, or refuse with `E5102`.
-    fn check_before(&mut self) -> Result<(), Refused> {
-        if !self.stack.reserve(VALUE_SLOTS) {
-            let wanted = self.stack.top().index() + VALUE_SLOTS;
-            semsg!("E5102: Lua failed to grow stack to {}", wanted);
-            return Err(Refused);
+impl Sink for LuaSink<'_> {
+    type Refusal = StackFull;
+    const READ_SPECIAL: bool = true;
+
+    /// Make room for the next value.
+    fn before_value(&mut self) -> Result<(), StackFull> {
+        if self.stack.reserve(VALUE_SLOTS) {
+            return Ok(());
         }
-        Ok(())
+        Err(StackFull(self.stack.top().index() + VALUE_SLOTS))
     }
 
-    fn conv_nil(&mut self) {
+    fn nil(&mut self) {
         self.push_nil();
     }
 
-    fn conv_bool(&mut self, num: bool) {
+    fn bool(&mut self, num: bool) {
         self.stack.push_boolean(num);
     }
 
-    fn conv_number(&mut self, num: i64) {
+    fn number(&mut self, num: i64) {
         self.stack.push_number(num as lua_Number);
     }
 
-    fn conv_unsigned_number(&mut self, num: u64) {
+    fn unsigned(&mut self, num: u64) {
         self.stack.push_number(num as lua_Number);
     }
 
-    fn conv_float(&mut self, flt: Float) -> Flow {
+    fn float(&mut self, flt: Float) -> Flow<StackFull> {
         self.stack.push_number(flt);
         Flow::Go
     }
 
     /// A Lua string is bytes, so this is the whole of it — NULs included.  It
     /// copies, which is why the walk's buffer-owning hooks need no override.
-    fn conv_string(&mut self, bytes: &[u8]) -> Flow {
+    fn string(&mut self, bytes: &[u8]) -> Flow<StackFull> {
         self.stack.push_bytes(bytes);
         Flow::Go
     }
 
     /// msgpack `ext` has no Lua image, so it comes out as nil.
-    fn conv_ext_string(&mut self, _bytes: &[u8], _ext_type: i8) -> Flow {
+    fn ext(&mut self, _bytes: &[u8], _ext_type: i8) -> Flow<StackFull> {
         self.push_nil();
         Flow::Go
     }
 
     /// A blob is bytes, and so is a Lua string.
-    fn conv_blob(&mut self, bytes: &[u8]) {
+    fn blob(&mut self, bytes: &[u8]) {
         self.stack.push_bytes(bytes);
     }
 
@@ -150,14 +138,14 @@ impl TypvalSink for LuaSink<'_> {
     /// same function; anything else is nil.  Either way the walk stops here,
     /// so a partial's arguments and self dictionary are never visited — which
     /// is why no `Partial` frame ever reaches [`LuaSink::backref`].
-    fn conv_func_start(
+    fn func_start(
         &mut self,
-        fun: Option<&CStr>,
+        name: Option<&CStr>,
         _prefix: &'static CStr,
-        _path: &ConvPath<'_, '_>,
-    ) -> Flow {
-        let luaref = fun
-            .and_then(|fun| find_func(fun.to_bytes()))
+        _path: &Frames<'_>,
+    ) -> Flow<StackFull> {
+        let luaref = name
+            .and_then(|name| find_func(name.to_bytes()))
             .filter(|func| func.has_flag(FuncFlags::LUAREF))
             .map(|func| func.luaref.get());
         match luaref {
@@ -167,14 +155,14 @@ impl TypvalSink for LuaSink<'_> {
         Flow::Stop
     }
 
-    fn conv_empty_list(&mut self) {
+    fn empty_list(&mut self) {
         self.stack.new_table(0, 0);
     }
 
     /// An empty table is ambiguous in Lua, so an empty dictionary carries a
     /// marker: the `vim.empty_dict()` metatable, or the `_TYPE` key when the
     /// caller asked for the special form.
-    fn conv_empty_dict(&mut self) {
+    fn empty_dict(&mut self) {
         if self.special {
             create_typed_table(self.stack, 0, 0, OBJECT_TYPE_DICT);
         } else {
@@ -186,49 +174,44 @@ impl TypvalSink for LuaSink<'_> {
 
     /// The table, then the index its first item will be stored under.
     ///
-    fn conv_list_start(&mut self, len: c_int) -> Flow {
-        self.stack.new_table(usize::try_from(len).unwrap_or(0), 0);
+    fn list_start(&mut self, len: usize) -> Flow<StackFull> {
+        self.stack.new_table(len, 0);
         self.stack.push_number(1.0);
         Flow::Go
     }
 
     /// Store the item just converted and push the next index.
     ///
-    fn conv_list_between_items(&mut self) {
+    fn list_next(&mut self) {
         let idx = self.stack.to_number(At::from_top(2));
         self.rawset();
         self.stack.push_number(idx + 1.0);
     }
 
-    fn conv_list_end(&mut self) {
+    fn list_end(&mut self) {
         self.rawset();
     }
 
-    fn conv_dict_start(&mut self, len: usize) -> Flow {
+    fn dict_start(&mut self, len: usize) -> Flow<StackFull> {
         self.stack.new_table(0, len);
         Flow::Go
     }
 
     /// The key is already on the stack and the value has just landed on top of
     /// it, so one `rawset` closes the pair.
-    fn conv_dict_between_items(&mut self) {
+    fn dict_next(&mut self) {
         self.rawset();
     }
 
-    fn conv_dict_end(&mut self) {
+    fn dict_end(&mut self) {
         self.rawset();
     }
 
     /// Lua tables are references, so a container that references itself is not
     /// a problem here: push the half-built table again and the cycle rebuilds
     /// itself.
-    fn conv_recurse(
-        &mut self,
-        container: Container<'_>,
-        conv_type: ConvType,
-        path: &ConvPath<'_, '_>,
-    ) -> Flow {
-        if let Some(at) = Self::backref(path, container, conv_type) {
+    fn recurse(&mut self, container: Container<'_>, path: &Frames<'_>) -> Flow<StackFull> {
+        if let Some(at) = Self::backref(path, container) {
             self.stack.push_value(at);
         }
         Flow::Go
@@ -248,9 +231,15 @@ pub fn push_typval(stack: &mut Stack, tv: &TypVal, special: bool) -> Result<(), 
         stack: &mut *stack,
         special,
     };
-    if !encode_typval(&mut sink, tv, c"nlua_push_typval argument") {
+    if let Err(refused) = walk(&mut sink, tv) {
         stack.set_top(initial);
         stack.push_nil();
+        match refused {
+            Refused::Unset => internal_error(c"_typval_encode_lua_convert_one_value()"),
+            Refused::Sink(StackFull(wanted)) => {
+                semsg!("E5102: Lua failed to grow stack to {}", wanted);
+            }
+        }
         return Err(Failed);
     }
     debug_assert!(stack.top().index() == initial.index() + 1);

@@ -12,7 +12,7 @@ use crate::option::defs::{OPT_VAL_TYPE_BOOLEAN, OPT_VAL_TYPE_NUMBER, OPT_VAL_TYP
 use crate::runtime::{SID_LUA, SID_STR};
 use core::ffi::CStr;
 
-use crate::eval::typval::{DictCursor, ListRef};
+use crate::eval::typval::DictCursor;
 
 use crate::ascii::ascii_iswhite;
 use crate::charset::skip;
@@ -25,9 +25,9 @@ use crate::eval::funcs::{tv_get_buf, tv_get_buf_from_arg};
 use crate::eval::typval::{DictItem, ScopeDictItem};
 use crate::eval::typval::{
     LockName, TV_INITIAL_VALUE, dict_is_watched, dict_watcher_notify, list_find_nr, list_find_str,
-    list_len, list_set_lock, tv_check_str_or_nr, tv_clear, tv_copy, tv_dict_alloc,
-    tv_dict_alloc_lock, tv_get_bool_chk, tv_get_number, tv_get_number_chk, tv_item_lock,
-    tv_list_alloc, value_check_lock,
+    list_len, tv_check_str_or_nr, tv_clear, tv_copy, tv_dict_alloc, tv_dict_alloc_lock,
+    tv_get_bool_chk, tv_get_number, tv_get_number_chk, tv_item_lock, tv_list_alloc,
+    value_check_lock,
 };
 use crate::eval::userfunc::{
     current_func_has_scope, funccal_scope, function_exists, list_func_vars, walk_scoped_funccals,
@@ -136,9 +136,6 @@ state_record! {
         entry: EMPTY_SCOPE_VAR,
         slots: [(0, 0); VIMVAR_COUNT],
     };
-    /// The `v:msgpack_types` lists, which the msgpack encoder and decoder
-    /// compare by identity.
-    pub(crate) MSGPACK_TYPE_LISTS: [Option<ListRef>; 8] = [const { None }; 8];
     /// The address of `v:lua`'s partial, which is set once and never
     /// replaced (`v:lua` is read-only): what [`is_lua_partial`] compares
     /// against, on every call through a partial.
@@ -300,9 +297,4 @@ pub(crate) static VIMVAR_ROWS: [VimVarRow; VIMVAR_COUNT] = [
     vv(c"useractive", VAR_NUMBER, VimVarFlags::RO),
     vv(c"startreason", VAR_STRING, VimVarFlags::RO),
     vv(c"cascading", VAR_BOOL, VimVarFlags::RO),
-];
-
-/// The eight `v:msgpack_types` keys, in `MessagePackType` order.
-const MSGPACK_TYPE_NAMES: [&CStr; 8] = [
-    c"nil", c"boolean", c"integer", c"float", c"string", c"array", c"map", c"ext",
 ];

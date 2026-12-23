@@ -7,7 +7,7 @@
 
 use std::mem::ManuallyDrop;
 
-use neovim::eval::encode::encode_list_write;
+use codec::lines;
 use neovim::eval::typval::{DictRef, list_first, tv_clear, tv_list_alloc};
 use neovim::types::{List, TypVal};
 
@@ -16,7 +16,7 @@ use crate::support::tv::{self, Payload, Tv, ValuePtr};
 
 // -------------------------------------------------------------- encode
 
-/// `describe('encode_list_write()')`, spec `encode_spec.lua`.
+/// `describe('lines::write()')`, spec `encode_spec.lua`.
 ///
 /// The sink `writefile()` and `msgpackdump()` write through: bytes are
 /// appended to the last item, and a newline starts a new one. The two
@@ -29,7 +29,7 @@ fn writing_to_a_list_splits_on_newlines_and_joins_on_nul() {
     // SAFETY: each list is this case's own and is freed.
     unsafe {
         let write = |l: *mut List, s: &[u8]| {
-            encode_list_write(&mut *l, s);
+            lines::write(&mut *l, s);
         };
         let ns = Tv::NullStr;
         let s = Tv::s;

@@ -17,10 +17,10 @@ use core::ffi::CStr;
 use core::ffi::c_int;
 
 use super::*;
-use crate::eval::typval::{DictRef, ListRef};
+use crate::eval::typval::DictRef;
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
-use crate::types::{Failed, MessagePackType};
+use crate::types::Failed;
 
 /// Build the `g:` and `v:` scopes and give the `v:` variables their first
 /// values.  Called once, at startup.
@@ -40,20 +40,13 @@ pub fn evalvars_init() {
     set_vim_var_nr(Vv::Version, VarNumber::from(vim_version));
     set_vim_var_nr(Vv::Versionlong, versionlong);
 
-    // `v:msgpack_types`: eight empty, locked lists, compared by identity
-    // by the msgpack encoder and decoder rather than by name.
+    // `v:msgpack_types`: the lists the JSON and msgpack codecs know a
+    // special dictionary by, which they compare by identity.
     let msgpack_types_dict = tv_dict_alloc();
-    for (i, name) in MSGPACK_TYPE_NAMES.iter().enumerate() {
-        let type_list = tv_list_alloc(0);
-        list_set_lock(Some(&mut type_list.edit()), VarLock::Fixed);
-        // The encoder and decoder compare these by *identity*, so the
-        // record keeps a reference of its own -- never given back, since
-        // `v:msgpack_types` lives as long as the process.
-        let kept = type_list.clone();
-        MSGPACK_TYPE_LISTS.with_mut(|lists| lists[i] = Some(kept));
-        let mut item = DictItem::boxed(name.to_bytes());
+    for kind in codec::special::Kind::ALL {
+        let mut item = DictItem::boxed(kind.name().as_bytes());
         item.di_flags |= DI_FLAGS_RO | DI_FLAGS_FIX;
-        item.di_tv.write_list(Some(type_list));
+        item.di_tv.write_list(Some(codec::special::type_list(kind)));
         if msgpack_types_dict.edit().add_item(item).is_err() {
             unreachable!("the msgpack type names are distinct");
         }
@@ -217,31 +210,6 @@ pub(crate) fn is_globvar_dict(dict: &Dict) -> bool {
             .dict_shared()
             .is_some_and(|globals| globals.holds(dict))
     })
-}
-
-/// Whether `list` is the `v:msgpack_types` list for `type_`.
-pub(crate) fn msgpack_type_list_is(type_: MessagePackType, list: &List) -> bool {
-    MSGPACK_TYPE_LISTS.with(|lists| {
-        lists[type_ as usize]
-            .as_ref()
-            .is_some_and(|l| l.holds(list))
-    })
-}
-
-/// Which `v:msgpack_types` list `list` is, as an index in `MessagePackType`
-/// order.
-pub(crate) fn msgpack_type_of(list: &List) -> Option<usize> {
-    MSGPACK_TYPE_LISTS.with(|lists| {
-        lists
-            .iter()
-            .position(|l| l.as_ref().is_some_and(|l| l.holds(list)))
-    })
-}
-
-/// The `v:msgpack_types` list for `type_`, as a reference of the caller's
-/// own, for a special dictionary's `_TYPE`.
-pub(crate) fn msgpack_type_list_ref(type_: MessagePackType) -> Option<ListRef> {
-    MSGPACK_TYPE_LISTS.with(|lists| lists[type_ as usize].clone())
 }
 
 /// Give script `id` its own `s:` scope.

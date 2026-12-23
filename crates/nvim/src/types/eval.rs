@@ -5,7 +5,6 @@
 use super::*;
 use crate::os::libc::int64_t;
 
-pub type MessagePackType = ::core::ffi::c_uint;
 /// A `v:` variable, by its slot in the `vimvars` table.
 ///
 /// `Vv::Count` is `v:count`, and the variant names are the `v:` names rather

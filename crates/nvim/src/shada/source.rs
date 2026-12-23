@@ -6,11 +6,10 @@
 use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
+use ::msgpack::Stop;
 use ::shada::{Input, Unwritable, Value};
-use msgpack::Stop;
 
 use super::ShadaError;
-use crate::eval::decode::{decode_string, unpack_typval};
 use crate::eval::encode::encode_vim_to_msgpack;
 use crate::fileio::buffered::ReadFile;
 use crate::message_fmt::msg_cstr;
@@ -18,6 +17,7 @@ use crate::msgpack_rpc::packer::pack_to_bytes;
 use crate::os::fs::os_strerror;
 use crate::semsg;
 use crate::types::{TypVal, VAR_BLOB};
+use codec::{msgpack, string_or_blob};
 
 /// Where entries come from: a ShaDa file, or a ShaDa string the context
 /// stack holds in memory.
@@ -67,11 +67,11 @@ pub struct ShadaValue(pub TypVal);
 
 impl Value for ShadaValue {
     fn unpack(bytes: &mut &[u8]) -> Result<Self, Stop> {
-        unpack_typval(bytes).map(ShadaValue)
+        msgpack::decode(bytes).map(ShadaValue)
     }
 
     fn from_string(bytes: &[u8], is_blob: bool) -> Self {
-        ShadaValue(decode_string(bytes, is_blob))
+        ShadaValue(string_or_blob(bytes, is_blob))
     }
 
     fn is_blob(&self) -> bool {

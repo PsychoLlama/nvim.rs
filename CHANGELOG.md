@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Reimplemented behind crate boundaries: `printf()`, and values as text and bytes (`string()`, `:echo`, JSON and msgpack).
+
 ## [2026.12.23-c88acef0a9]
 
 ### Changed

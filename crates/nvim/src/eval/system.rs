@@ -11,7 +11,6 @@
 
 use crate::ascii::NL;
 use crate::buffer::find_buf;
-use crate::eval::encode::encode_list_write;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{
     ListRef, NumBuf, list_iter, list_len, tv_get_number, tv_list_alloc, tv_list_alloc_ret,
@@ -37,6 +36,7 @@ use crate::types::{
     VarNumber, Vv,
 };
 use crate::types::{Handle, LineNr};
+use codec::lines;
 
 /// Why [`tv_to_argv`] built no vector. Either way it has been reported.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -113,7 +113,7 @@ fn string_to_list(output: &[u8], keepempty: bool) -> ListRef {
         _ => output,
     };
     let list = tv_list_alloc(LIST_LEN_MAY_KNOW as isize);
-    encode_list_write(&mut list.edit(), output);
+    lines::write(&mut list.edit(), output);
     list
 }
 

@@ -19,7 +19,6 @@ pub mod list;
 #[cfg(test)]
 pub(crate) mod test_fixture;
 pub mod typval;
-pub(crate) mod typval_encode;
 pub mod userfunc;
 mod value_host;
 pub(crate) use self::value_host::{HeldFunc, install as install_value_host};

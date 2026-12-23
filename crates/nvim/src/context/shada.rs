@@ -18,7 +18,6 @@ use crate::api::keysets::KeyDict_exec_opts;
 use crate::api::private::converter::object_into_vim;
 use crate::api::private::helpers::{VIML_INTERNAL_CALL, string_to_array};
 use crate::api::vimscript::exec_impl;
-use crate::eval::encode::encode_vim_list_to_buf;
 use crate::eval::userfunc::all_funcs;
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::keycodes::K_SPECIAL;
@@ -34,6 +33,7 @@ use crate::types::{ApiDict, ApiString, Array, Error, KeyValuePair, Object, VAR_L
 use crate::types::{ColNr, Pos, VarNumber};
 use crate::undo::node::VisualInfo;
 use crate::winlayer::BufId;
+use codec::lines;
 use core::ffi::{CStr, c_int};
 
 /// The `ContextTypeFlags` a `Context` can carry, one bit per section.
@@ -188,7 +188,7 @@ fn array_to_string(array: Array) -> Result<ApiString, Error> {
         list_tv.v_type() as ::core::ffi::c_uint == VAR_LIST as ::core::ffi::c_uint,
         "list_tv.v_type() == VAR_LIST"
     );
-    match encode_vim_list_to_buf(list_tv.list_ref().as_deref()) {
+    match lines::join(list_tv.list_ref().as_deref()) {
         // An empty list is the NULL string, as upstream's buffer was.
         Some(bytes) if bytes.is_empty() => Ok(ApiString::NULL),
         Some(bytes) => Ok(ApiString::from_bytes(&bytes)),

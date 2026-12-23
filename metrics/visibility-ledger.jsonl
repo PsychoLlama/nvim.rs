@@ -55,12 +55,11 @@
 {"path":"neovim::eval::eval0","kind":"fn","file":"crates/nvim/src/eval/expr/level.rs","tests":["crates/nvim/tests/unit/support/tv.rs"]}
 {"path":"neovim::eval::eval_to_number","kind":"fn","file":"crates/nvim/src/eval/entry.rs","tests":["crates/nvim/tests/unit/ex_docmd.rs","crates/nvim/tests/unit/normal.rs"]}
 {"path":"neovim::eval::eval_to_string","kind":"fn","file":"crates/nvim/src/eval/entry.rs","tests":["crates/nvim/tests/unit/ex_docmd.rs","crates/nvim/tests/unit/fold.rs","crates/nvim/tests/unit/normal.rs","crates/nvim/tests/unit/regexp.rs","crates/nvim/tests/unit/support.rs"]}
-{"path":"neovim::eval::decode::json_decode_string","kind":"fn","file":"crates/nvim/src/eval/decode/json/mod.rs","tests":["crates/nvim/tests/unit/eval_decode.rs"]}
-{"path":"neovim::eval::encode::encode_list_write","kind":"fn","file":"crates/nvim/src/eval/encode/mod.rs","tests":["crates/nvim/tests/unit/eval_encode.rs"]}
-{"path":"neovim::eval::encode::encode_tv2echo","kind":"fn","file":"crates/nvim/src/eval/encode/mod.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
-{"path":"neovim::eval::encode::encode_tv2json","kind":"fn","file":"crates/nvim/src/eval/encode/mod.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
-{"path":"neovim::eval::encode::encode_tv2string","kind":"fn","file":"crates/nvim/src/eval/encode/mod.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
-{"path":"neovim::eval::encode::encode_vim_to_msgpack","kind":"fn","file":"crates/nvim/src/eval/encode/msgpack.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
+{"path":"neovim::eval::decode::json_decode_string","kind":"fn","file":"crates/nvim/src/eval/decode.rs","tests":["crates/nvim/tests/unit/eval_decode.rs"]}
+{"path":"neovim::eval::encode::encode_tv2echo","kind":"fn","file":"crates/nvim/src/eval/encode.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
+{"path":"neovim::eval::encode::encode_tv2json","kind":"fn","file":"crates/nvim/src/eval/encode.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
+{"path":"neovim::eval::encode::encode_tv2string","kind":"fn","file":"crates/nvim/src/eval/encode.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
+{"path":"neovim::eval::encode::encode_vim_to_msgpack","kind":"fn","file":"crates/nvim/src/eval/encode.rs","tests":["crates/nvim/tests/unit/encode_sinks.rs"]}
 {"path":"neovim::eval::funcs::f_empty","kind":"fn","file":"crates/nvim/src/eval/funcs/container.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::funcs::f_substitute","kind":"fn","file":"crates/nvim/src/eval/funcs/strings.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}
 {"path":"neovim::eval::funcs::builtin::EvalFuncData","kind":"enum","file":"crates/nvim/src/eval/funcs/builtin.rs","tests":["crates/nvim/tests/unit/typval_value.rs"]}

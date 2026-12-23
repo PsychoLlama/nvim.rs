@@ -1,0 +1,51 @@
+[package]
+name = "nvim-codec"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vimscript values as text and bytes, and back: string() and :echo, JSON, msgpack, and readfile()-style lists of lines"
+# Neovim's eval/typval_encode.c.h, eval/encode.c and eval/decode.c.
+license = "Apache-2.0"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "codec"
+
+[dependencies]
+# The values.
+nvim-typval = { path = "../typval" }
+# The owned C strings a String value holds.
+nvim-memory = { path = "../memory" }
+# The cell the special dictionaries' type lists sit in.
+nvim-globalcell = { path = "../globalcell" }
+# Tokens and the resumable reader; the packer the encoder writes through.
+nvim-msgpack = { path = "../msgpack" }
+nvim-apivalue = { path = "../apivalue" }
+# A Float as text, and a Number read from it.
+nvim-printf = { path = "../printf" }
+nvim-vimlexpr = { path = "../vimlexpr" }
+# UTF-8 as Vim reads it.
+nvim-unicode = { path = "../unicode" }
+# Refusals, translated, and the argument shapes they format.
+nvim-i18n = { path = "../i18n" }
+nvim-logmsg = { path = "../logmsg" }
+thiserror = { version = "2", default-features = false, features = ["std"] }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+missing_docs = "deny"
+# The size assertions are skipped where field order is randomised.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(randomized_layout)'] }
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"
+significant_drop_tightening = "deny"

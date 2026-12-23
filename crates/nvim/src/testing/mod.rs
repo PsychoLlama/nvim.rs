@@ -23,7 +23,7 @@ use std::fs::File;
 use std::io::{BufReader, Bytes, Read};
 use std::os::unix::ffi::OsStrExt;
 
-use crate::eval::encode::{encode_tv2echo, push_float_g};
+use crate::eval::encode::encode_tv2echo;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{
     NumBuf, tv_check_for_float_or_nr_arg, tv_check_for_opt_string_arg, tv_equal, tv_get_float,
@@ -39,6 +39,7 @@ use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, BoolVarValue, TypVal, VAR_FLOAT, VAR_NUMBER, VarNumber, Vv,
 };
 use crate::ui::state::DID_BEEP;
+use codec::text::push_float;
 use i18n::gettext;
 
 /// Which `assert_*()` is reporting. Decides the wording of the message.
@@ -326,9 +327,9 @@ fn assert_inrange(args: &[TypVal]) -> bool {
             return true;
         }
         expected.extend_from_slice(b"range ");
-        push_float_g(&mut expected, lower);
+        push_float(&mut expected, lower);
         expected.extend_from_slice(b" - ");
-        push_float_g(&mut expected, upper);
+        push_float(&mut expected, upper);
         expected.push(b',');
     } else {
         // All three are read, in this order, whatever the first answers:

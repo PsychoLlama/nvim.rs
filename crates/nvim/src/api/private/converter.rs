@@ -1,8 +1,7 @@
 //! Between a Vimscript [`TypVal`] and an API [`Object`], in both directions.
 //!
-//! Out is `impl From<&TypVal> for Object`, whose body is one [`TypvalSink`]
-//! replacing the `TYPVAL_ENCODE_NAME object` instantiation of
-//! `typval_encode.c.h` — the seventh and last of them. Back in is
+//! Out is `impl From<&TypVal> for Object`, whose body is one
+//! [`codec::Sink`]. Back in is
 //! `impl From<Object> for TypVal`, which needs no walk at all: an `Object`
 //! tree is finite and shallow enough to recurse over.
 //!
@@ -10,7 +9,7 @@
 //! entry per *open container* — a converted value goes straight into the
 //! container below it rather than onto the stack of its own, so a leaf is
 //! moved once instead of twice and the walk's "between items" hooks have
-//! nothing to do. A container is sized up front — `conv_list_start`
+//! nothing to do. A container is sized up front — `list_start`
 //! reserves exactly the list's length — and every item is pushed into the
 //! reservation, so a container that ends up a different size than the walk
 //! announced is a `debug_assert`, not a write past an allocation.
@@ -30,15 +29,16 @@
 
 use crate::types::DictBuilder;
 use crate::types::api::{OBJECT_TYPE_BUFFER, OBJECT_TYPE_TABPAGE, OBJECT_TYPE_WINDOW};
-use core::ffi::{CStr, c_int};
+use codec::{Container, Flow, Frames, Refused, Sink, string_or_blob, walk};
+use core::convert::Infallible;
+use core::ffi::CStr;
 
-use crate::eval::decode::decode_string;
 use crate::eval::typval::{DictItem, DictKey};
 use crate::eval::typval::{tv_dict_alloc, tv_list_alloc};
-use crate::eval::typval_encode::{Container, ConvPath, ConvType, Flow, TypvalSink, encode_typval};
 use crate::eval::userfunc::FuncFlags;
 use crate::eval::userfunc::{find_func, register_luafunc};
 use crate::lua::executor::api_new_luaref;
+use crate::message::internal_error;
 use crate::types::{
     ApiDict, ApiString, Array, BOOL_VAR_FALSE, BOOL_VAR_TRUE, BoolVarValue, Error, Float, Integer,
     KeyValuePair, ListItem, OBJECT_TYPE_ARRAY, OBJECT_TYPE_BOOLEAN, OBJECT_TYPE_DICT,
@@ -115,57 +115,57 @@ impl ObjectSink {
     }
 }
 
-impl TypvalSink for ObjectSink {
-    const CONVERT_FN_NAME: &'static CStr = c"_typval_encode_object_convert_one_value()";
+impl Sink for ObjectSink {
+    type Refusal = Infallible;
 
-    fn conv_nil(&mut self) {
+    fn nil(&mut self) {
         self.emit(Object::Nil);
     }
 
-    fn conv_bool(&mut self, num: bool) {
+    fn bool(&mut self, num: bool) {
         self.emit(Object::Boolean(num));
     }
 
-    fn conv_number(&mut self, num: i64) {
+    fn number(&mut self, num: i64) {
         self.emit(Object::Integer(num as Integer));
     }
 
-    fn conv_unsigned_number(&mut self, num: u64) {
+    fn unsigned(&mut self, num: u64) {
         self.emit(Object::Integer(num.cast_signed()));
     }
 
-    fn conv_float(&mut self, flt: Float) -> Flow {
+    fn float(&mut self, flt: Float) -> Flow<Infallible> {
         self.emit(Object::Float(flt));
         Flow::Go
     }
 
-    fn conv_string(&mut self, bytes: &[u8]) -> Flow {
+    fn string(&mut self, bytes: &[u8]) -> Flow<Infallible> {
         self.emit(Object::string(ApiString::from_bytes(bytes)));
         Flow::Go
     }
 
     /// An `ext` value has no API image, so it comes out as nil.
-    fn conv_ext_string(&mut self, _bytes: &[u8], _ext_type: i8) -> Flow {
+    fn ext(&mut self, _bytes: &[u8], _ext_type: i8) -> Flow<Infallible> {
         self.emit(Object::Nil);
         Flow::Go
     }
 
     /// A blob is bytes, and so is a `String` object.
-    fn conv_blob(&mut self, bytes: &[u8]) {
+    fn blob(&mut self, bytes: &[u8]) {
         self.emit(Object::string(ApiString::from_bytes(bytes)));
     }
 
     /// A funcref that is really a Lua function goes back as a `LuaRef`;
     /// anything else is nil.  Either way the walk stops here, so a partial's
     /// arguments and self dictionary are never visited.
-    fn conv_func_start(
+    fn func_start(
         &mut self,
-        fun: Option<&CStr>,
+        name: Option<&CStr>,
         _prefix: &'static CStr,
-        _path: &ConvPath<'_, '_>,
-    ) -> Flow {
-        let luaref = fun
-            .and_then(|fun| find_func(fun.to_bytes()))
+        _path: &Frames<'_>,
+    ) -> Flow<Infallible> {
+        let luaref = name
+            .and_then(|name| find_func(name.to_bytes()))
             .filter(|func| func.has_flag(FuncFlags::LUAREF))
             .map(|func| api_new_luaref(func.luaref.get()));
         self.emit(match luaref {
@@ -175,25 +175,24 @@ impl TypvalSink for ObjectSink {
         Flow::Stop
     }
 
-    fn conv_empty_list(&mut self) {
+    fn empty_list(&mut self) {
         self.emit(Object::array(Array::new()));
     }
 
-    fn conv_empty_dict(&mut self) {
+    fn empty_dict(&mut self) {
         self.emit(Object::dict(ApiDict::new()));
     }
 
     /// Reserve the whole array now; the items push into the reservation.
-    fn conv_list_start(&mut self, len: c_int) -> Flow {
-        let len = usize::try_from(len).expect("a list length is never negative");
+    fn list_start(&mut self, len: usize) -> Flow<Infallible> {
         self.stack.push(Open::Array(Vec::with_capacity(len)));
         Flow::Go
     }
 
     /// Nothing: an item goes into the array as it converts.
-    fn conv_list_between_items(&mut self) {}
+    fn list_next(&mut self) {}
 
-    fn conv_list_end(&mut self) {
+    fn list_end(&mut self) {
         debug_assert!(matches!(
             self.stack.last(),
             Some(Open::Array(a)) if a.len() == a.capacity()
@@ -201,7 +200,7 @@ impl TypvalSink for ObjectSink {
         self.close();
     }
 
-    fn conv_dict_start(&mut self, len: usize) -> Flow {
+    fn dict_start(&mut self, len: usize) -> Flow<Infallible> {
         self.stack.push(Open::Dict(DictBuilder::with_capacity(len)));
         Flow::Go
     }
@@ -213,21 +212,21 @@ impl TypvalSink for ObjectSink {
     /// `ApiString` would be an `xmalloc` and an `xfree` per key, and half of
     /// the allocations a conversion makes are keys.
     ///
-    fn conv_dict_key(&mut self, key: &[u8]) -> Flow {
+    fn dict_key(&mut self, key: &[u8]) -> Flow<Infallible> {
         let dict = self.open_dict();
         debug_assert!(dict.len() < dict.capacity());
         dict.insert(DictKey::new(key), Object::Nil);
         Flow::Go
     }
 
-    /// Nothing: [`Self::conv_dict_key`] already claimed the entry, and this
+    /// Nothing: [`Self::dict_key`] already claimed the entry, and this
     /// sink refuses specials, so the `[key, value]` pair walk -- the only
     /// other caller -- never runs.
-    fn conv_dict_after_key(&mut self) {}
+    fn dict_after_key(&mut self) {}
 
-    fn conv_dict_between_items(&mut self) {}
+    fn dict_next(&mut self) {}
 
-    fn conv_dict_end(&mut self) {
+    fn dict_end(&mut self) {
         debug_assert!(matches!(
             self.stack.last(),
             Some(Open::Dict(d)) if d.len() == d.capacity()
@@ -237,12 +236,7 @@ impl TypvalSink for ObjectSink {
 
     /// An `Object` tree is acyclic, so a container that references itself
     /// cannot be represented: the second sighting becomes nil.
-    fn conv_recurse(
-        &mut self,
-        _container: Container<'_>,
-        _conv_type: ConvType,
-        _path: &ConvPath<'_, '_>,
-    ) -> Flow {
+    fn recurse(&mut self, _container: Container<'_>, _path: &Frames<'_>) -> Flow<Infallible> {
         self.emit(Object::Nil);
         Flow::Go
     }
@@ -257,11 +251,14 @@ impl TypvalSink for ObjectSink {
 /// `String`'s bytes would have to be re-terminated.
 pub fn vim_to_object(value: &TypVal) -> Object {
     let mut sink = ObjectSink::new();
-    // SAFETY: the caller's typval, walked by a sink that cannot fail on any
-    // value a live one can hold.
-    let name = c"vim_to_object argument";
-    let converted = encode_typval(&mut sink, value, name);
-    debug_assert!(converted);
+    match walk(&mut sink, value) {
+        Ok(()) => {}
+        Err(Refused::Unset) => {
+            internal_error(c"_typval_encode_object_convert_one_value()");
+            debug_assert!(false, "an unset value");
+        }
+        Err(Refused::Sink(never)) => match never {},
+    }
     debug_assert!(sink.stack.is_empty());
     // A `VAR_UNKNOWN` emits nothing, which upstream calls impossible and
     // then reads its stack's uninitialised first slot for; the answer is
@@ -308,7 +305,7 @@ fn object_to_vim(value: Object, take_luaref: bool) -> TypVal {
             if str.is_null() {
                 TypVal::string(None)
             } else {
-                decode_string(str.as_bytes(), false)
+                string_or_blob(str.as_bytes(), false)
             }
         }
         OBJECT_TYPE_ARRAY => {

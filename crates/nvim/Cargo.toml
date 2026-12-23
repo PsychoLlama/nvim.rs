@@ -50,6 +50,8 @@ nvim-globalcell = { path = "../globalcell" }
 # Lua CJSON ported to Rust (`vim.json`), over `nvim-luajit`'s stack; a
 # crate of this repo's own.
 nvim-cjson = { path = "../cjson" }
+# `string()`, JSON, msgpack and lists of lines: values as text and bytes.
+nvim-codec = { path = "../codec" }
 # libmpack's Lua binding ported to Rust (`vim.mpack`), over `nvim-luajit`'s
 # stack and `nvim-msgpack`'s codec; a crate of this repo's own.
 nvim-lmpack = { path = "../lmpack" }

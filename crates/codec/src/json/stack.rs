@@ -4,22 +4,16 @@
 //! [`Decoder::stack`] holds values not yet stored anywhere — including the
 //! containers themselves, which sit there until they close — and
 //! [`Decoder::containers`] says which of those are open and what each one is.
-//! [`Decoder::finish_value`] is upstream's `json_decoder_pop`: every scanned
-//! value goes through it, and it is where a plain dictionary discovers it has
-//! to be re-parsed as a special map.
-//!
-//! Upstream spells the stacks as two `kvec_t`s and passes them, the parse
-//! position and the three flag bytes as seven separate arguments to every
-//! scanning function.  They are one struct here.
+//! Every scanned value goes through [`Decoder::finish_value`], and it is
+//! where a plain dictionary discovers it has to be re-parsed as a special
+//! map.
 
 #![forbid(unsafe_code)]
 
-use super::error::DecodeError;
-use crate::eval::typval::DictItem;
-use crate::memory::ThinCString;
+use memory::ThinCString;
+use typval::{DictItem, DictRef, ListRef, TypVal, VAR_STRING, dict_find, tv_list_alloc};
 
-use crate::eval::typval::{DictRef, ListRef, dict_find, tv_clear, tv_list_alloc};
-use crate::types::{TypVal, VAR_STRING};
+use super::error::DecodeError;
 
 /// A container that is open: a handle on the value [`Decoder::stack`] holds.
 #[derive(Clone, Debug)]
@@ -85,11 +79,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// The document from `at` on, as a refusal quotes it: up to the first
-    /// NUL, where upstream's `%s`/`%.*s` stopped reading.
-    ///
-    /// A document joined from a List of lines is not NUL-terminated, and
-    /// upstream reads past its end here; the end of the document stops
-    /// this.
+    /// NUL, where a message ends.
     pub(crate) fn rest(&self, at: usize) -> ThinCString {
         let rest = &self.buf[at..];
         let shown = rest
@@ -115,11 +105,7 @@ impl<'a> Decoder<'a> {
             .clone()
     }
 
-    pub(crate) fn finish_value(
-        &mut self,
-        mut obj: Value,
-        at: &mut usize,
-    ) -> Result<(), DecodeError> {
+    pub(crate) fn finish_value(&mut self, obj: Value, at: &mut usize) -> Result<(), DecodeError> {
         if self.containers.is_empty() {
             self.stack.push(obj);
             return Ok(());
@@ -135,7 +121,6 @@ impl<'a> Decoder<'a> {
 
         if let OpenContainer::List(list) = &last.container {
             if !list.read().items().is_empty() && !obj.didcomma {
-                tv_clear(&mut obj.val);
                 return Err(DecodeError::CommaBeforeItem(self.rest(val_location)));
             }
             debug_assert!(last.special_val.is_none());
@@ -145,7 +130,6 @@ impl<'a> Decoder<'a> {
 
         if last.stack_index == self.stack.len().wrapping_sub(2) {
             if !obj.didcolon {
-                tv_clear(&mut obj.val);
                 return Err(DecodeError::ColonBeforeValue(self.rest(val_location)));
             }
             let key = self.stack.pop().expect("a dictionary key below the value");
@@ -177,7 +161,6 @@ impl<'a> Decoder<'a> {
         }
 
         if !obj.is_special_string && obj.val.v_type() != VAR_STRING {
-            tv_clear(&mut obj.val);
             return Err(DecodeError::StringKey(self.rest(*at)));
         }
         let plain = match (&last.special_val, &last.container) {
@@ -185,7 +168,6 @@ impl<'a> Decoder<'a> {
             _ => None,
         };
         if !obj.didcomma && plain.is_some_and(|dict| !dict.read().is_empty()) {
-            tv_clear(&mut obj.val);
             return Err(DecodeError::CommaBeforeKey(self.rest(val_location)));
         }
 
@@ -196,14 +178,10 @@ impl<'a> Decoder<'a> {
                     .string_ref()
                     .is_none_or(|key| dict_find(Some(&dict.read()), key.as_bytes()).is_some()))
         {
-            tv_clear(&mut obj.val);
             self.containers.pop();
             let reopened = &self.stack[last.stack_index];
             (self.didcomma, self.didcolon) = (reopened.didcomma, reopened.didcolon);
-            while self.stack.len() > last.stack_index {
-                let mut dropped = self.stack.pop().expect("the loop bound is the depth");
-                tv_clear(&mut dropped.val);
-            }
+            self.stack.truncate(last.stack_index);
             *at = last.at;
             self.next_map_special = true;
             return Ok(());

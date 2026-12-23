@@ -1,20 +1,18 @@
 //! Why a JSON document would not decode.
 //!
-//! The scanner and the value stack answer one of these where they refuse,
-//! and [`json_decode_string`](super::json_decode_string) says it once, as
-//! the boundary every caller goes through. Each refusal quotes the document
-//! from where it stopped, as upstream's `%.*s` did -- up to the first NUL,
-//! which is where the message ended.
+//! Each refusal quotes the document from where it stopped, up to the first
+//! NUL, where a message ends.
 
 #![forbid(unsafe_code)]
 
-use crate::memory::ThinCString;
-use crate::message_fmt::msg_cstr;
 use i18n::tr;
+use logmsg::arg::msg_cstr;
+use memory::ThinCString;
 
-/// A refusal, carrying the rest of the document it names.
+/// A refusal, carrying the document from where it stopped.
+#[allow(missing_docs, reason = "each variant's message says what it is")]
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum DecodeError {
+pub enum DecodeError {
     #[error("{}", tr!("E474: Attempt to decode a blank string"))]
     BlankString,
     #[error("{}", tr!("E474: No container to close: {}", msg_cstr(.0.as_cstr())))]

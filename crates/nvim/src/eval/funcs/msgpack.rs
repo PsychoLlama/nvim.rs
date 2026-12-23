@@ -2,11 +2,8 @@
 #![forbid(unsafe_code)]
 
 use super::wrappers::blob_alloc_ret;
-use crate::eval::decode::{MsgpackDecoder, json_decode_string, unpack_typval};
-use crate::eval::encode::{
-    ListRead, ListReader, encode_list_write, encode_tv2json, encode_vim_list_to_buf,
-    encode_vim_to_msgpack,
-};
+use crate::eval::decode::json_decode_string;
+use crate::eval::encode::{encode_tv2json, encode_vim_to_msgpack};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{NumBuf, tv_list_alloc};
 use crate::event::rstream::ARENA_BLOCK_SIZE;
@@ -14,9 +11,11 @@ use crate::message_fmt::msg_bytes;
 use crate::msgpack_rpc::packer::pack_to_bytes;
 use crate::semsg;
 use crate::types::{LIST_LEN_MAY_KNOW, List, TypVal, VAR_BLOB, VAR_LIST, VAR_STRING, VAR_UNKNOWN};
+use ::msgpack::Stop;
+use codec::lines;
+use codec::msgpack::{Decoder, decode};
 use core::ffi::CStr;
 use core::fmt::Write as _;
-use msgpack::Stop;
 
 /// `json_decode({expr})` — parse JSON from a String, or from a List of
 /// lines joined by NLs.
@@ -24,7 +23,7 @@ pub fn f_json_decode(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
     let mut numbuf = NumBuf::new();
     let joined;
     let text: &[u8] = if args[0].v_type() == VAR_LIST {
-        let Some(bytes) = encode_vim_list_to_buf(args[0].list_ref().as_deref()) else {
+        let Some(bytes) = lines::join(args[0].list_ref().as_deref()) else {
             semsg!("E474: Failed to convert list to string");
             return;
         };
@@ -85,7 +84,7 @@ pub fn f_msgpackdump(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
         blob_alloc_ret(result).bv_data = data;
     } else {
         let lines = tv_list_alloc(LIST_LEN_MAY_KNOW as isize);
-        encode_list_write(&mut lines.edit(), &data);
+        lines::write(&mut lines.edit(), &data);
         result.write_list(Some(lines));
     }
 }
@@ -110,10 +109,10 @@ fn msgpackparse_unpack_list(list: &List, ret_list: &mut List) {
         semsg!("E475: Invalid argument: List item is not a string");
         return;
     }
-    let mut reader = ListReader::new(list);
+    let mut reader = lines::Reader::new(list);
     // One arena block's worth at a time, as upstream reads.
     let mut buf = vec![0u8; ARENA_BLOCK_SIZE];
-    let mut decoder = MsgpackDecoder::new();
+    let mut decoder = Decoder::new();
     let mut status = Ok(());
     loop {
         let (rlret, read_bytes) = reader.read(&mut buf);
@@ -138,7 +137,7 @@ fn msgpackparse_unpack_list(list: &List, ret_list: &mut List) {
             }
         }
         let refused = status.is_err_and(|stop| stop != Stop::Pending);
-        if rlret == ListRead::Drained || refused {
+        if rlret == lines::Progress::Drained || refused {
             break;
         }
     }
@@ -149,9 +148,9 @@ fn msgpackparse_unpack_list(list: &List, ret_list: &mut List) {
 
 /// Unpack a Blob, which is already one contiguous buffer.
 fn msgpackparse_unpack_blob(mut data: &[u8], ret_list: &mut List) {
-    // `unpack_typval` advances the cursor past each object.
+    // `decode` advances the cursor past each object.
     while !data.is_empty() {
-        match unpack_typval(&mut data) {
+        match decode(&mut data) {
             Ok(value) => {
                 ret_list.push(value);
             }
@@ -269,14 +268,14 @@ mod tests {
         let bytes = bytes_of(&call(f_msgpackdump, vec![values, string_tv(b"B")]));
         for cut in 0..bytes.len() {
             let mut data = &bytes[..cut];
-            let value = unpack_typval(&mut data);
+            let value = decode(&mut data);
             if cut == 0 {
                 continue;
             }
             assert_eq!(value.err(), Some(Stop::Pending), "cut at {cut}");
         }
         let mut data = &bytes[..];
-        let tv = unpack_typval(&mut data).expect("a whole object");
+        let tv = decode(&mut data).expect("a whole object");
         assert!(data.is_empty());
         assert_eq!(
             crate::eval::encode::tv2string_bytes(&tv),

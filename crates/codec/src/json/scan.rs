@@ -7,23 +7,18 @@
 
 #![forbid(unsafe_code)]
 
-use crate::charset::{Str2NrBases, str2nr_in, string2float_in};
-use crate::eval::encode::{
-    SURROGATE_FIRST_CHAR, SURROGATE_HI_END, SURROGATE_HI_START, SURROGATE_LO_END,
-    SURROGATE_LO_START,
-};
-use crate::mbyte::Codepoint;
-use crate::message_fmt::msg_bytes;
-use crate::semsg;
-use core::ffi::c_int;
+use typval::{TypVal, VAR_STRING};
+use unicode::ascii::{ascii_isdigit, ascii_isxdigit};
+use unicode::{Codepoint, char_at, char_len, encode_char};
+use vimlexpr::number;
 
 use super::error::DecodeError;
 use super::stack::Decoder;
-use super::{BS, CAR, FF, NL, TAB};
-use crate::ascii::{ascii_isdigit, ascii_isxdigit};
-use crate::eval::decode::decode_owned_string;
-use crate::mbyte::{char_at, char_len, encode_char, utf_char2len};
-use crate::types::{TypVal, UVarNumber, VAR_STRING};
+use super::{
+    SURROGATE_FIRST_CHAR, SURROGATE_HI_END, SURROGATE_HI_START, SURROGATE_LO_END,
+    SURROGATE_LO_START,
+};
+use crate::string::string_or_blob_from_vec;
 
 /// Scan a double-quoted JSON string and store it.
 ///
@@ -55,10 +50,7 @@ pub(crate) fn parse_json_string(dec: &mut Decoder, at: &mut usize) -> Result<(),
                     if p + 4 >= e {
                         return fail(at, p, DecodeError::UnfinishedUnicode(dec.rest(0)));
                     }
-                    if !buf[p + 1..p + 5]
-                        .iter()
-                        .all(|&c| ascii_isxdigit(c_int::from(c)))
-                    {
+                    if !buf[p + 1..p + 5].iter().all(|&c| ascii_isxdigit(c)) {
                         return fail(at, p, DecodeError::FourHexDigits(dec.rest(p - 1)));
                     }
                     len += 3;
@@ -86,7 +78,7 @@ pub(crate) fn parse_json_string(dec: &mut Decoder, at: &mut usize) -> Result<(),
         // a byte that starts no complete sequence as itself.  U+00C3 is the
         // one real exception, spelled 0xC3 0x83.
         if ch >= 0x80
-            && c_int::from(byte) == ch.get()
+            && i32::from(byte) == ch.get()
             && !(ch == 0xc3 && p + 1 < e && buf[p + 1] == 0x83)
         {
             return fail(at, p, DecodeError::OnlyUtf8(dec.rest(p)));
@@ -94,14 +86,11 @@ pub(crate) fn parse_json_string(dec: &mut Decoder, at: &mut usize) -> Result<(),
         if ch.get() > 0x10ffff {
             return fail(at, p, DecodeError::Above10ffff(dec.rest(p)));
         }
-        let ch_len = usize::try_from(utf_char2len(ch)).unwrap_or(1);
+        let ch_len = ch.utf8_len();
         debug_assert!(ch_len == if ch != 0 { char_len(&buf[p..]) } else { 1 });
         len += ch_len;
         p += ch_len;
     }
-    // Upstream reaches `p > e` when `utf_ptr2char` read a lead byte whose
-    // continuation bytes ran past the document; the slice form answers such
-    // a byte as itself, which pass one refuses above.
     if p >= e || buf[p] != b'"' {
         return fail(at, p, DecodeError::StringEnd(dec.rest(0)));
     }
@@ -111,15 +100,15 @@ pub(crate) fn parse_json_string(dec: &mut Decoder, at: &mut usize) -> Result<(),
     let mut out: Vec<u8> = Vec::with_capacity(len + 1);
     // A `\uD800`-range escape is held back until the next escape says
     // whether it is the first half of a surrogate pair.
-    let mut fst_in_pair: c_int = 0;
-    let put_char = |out: &mut Vec<u8>, ch: c_int| {
+    let mut fst_in_pair: i32 = 0;
+    let put_char = |out: &mut Vec<u8>, ch: i32| {
         let mut encoded = [0u8; 6];
         let n = encode_char(Codepoint::new(ch), &mut encoded);
         out.extend_from_slice(&encoded[..n]);
     };
     // `PUT_FST_IN_PAIR`: emit a held-back high surrogate as the lone code
     // point it turned out to be.
-    let flush = |out: &mut Vec<u8>, fst: &mut c_int| {
+    let flush = |out: &mut Vec<u8>, fst: &mut i32| {
         if *fst != 0 {
             put_char(out, *fst);
             *fst = 0;
@@ -138,10 +127,10 @@ pub(crate) fn parse_json_string(dec: &mut Decoder, at: &mut usize) -> Result<(),
         }
         t += 1;
         if buf[t] == b'u' {
-            let what = Str2NrBases::HEX | Str2NrBases::FORCE;
-            let ch: UVarNumber = str2nr_in(&buf[t + 1..t + 5], what, true).magnitude;
+            let what = number::Bases::HEX | number::Bases::FORCE;
+            let ch = number::read(&buf[t + 1..t + 5], what, true).magnitude;
             t += 4;
-            let code = c_int::try_from(ch).expect("four hex digits");
+            let code = i32::try_from(ch).expect("four hex digits");
             if (SURROGATE_HI_START..=SURROGATE_HI_END).contains(&code) {
                 flush(&mut out, &mut fst_in_pair);
                 fst_in_pair = code;
@@ -159,11 +148,11 @@ pub(crate) fn parse_json_string(dec: &mut Decoder, at: &mut usize) -> Result<(),
                 b'\\' => b'\\',
                 b'/' => b'/',
                 b'"' => b'"',
-                b't' => TAB,
-                b'b' => BS,
-                b'n' => NL,
-                b'r' => CAR,
-                b'f' => FF,
+                b't' => b'\t',
+                b'b' => 0x08,
+                b'n' => b'\n',
+                b'r' => b'\r',
+                b'f' => 0x0c,
                 _ => unreachable!("pass one accepted no other escape"),
             });
         }
@@ -171,7 +160,7 @@ pub(crate) fn parse_json_string(dec: &mut Decoder, at: &mut usize) -> Result<(),
     }
     flush(&mut out, &mut fst_in_pair);
 
-    let obj = decode_owned_string(out);
+    let obj = string_or_blob_from_vec(out);
     // A string carrying an embedded NUL came back as a blob wrapped in a
     // special dictionary, which can be a dictionary value but not a key.
     let is_special_string = obj.v_type() != VAR_STRING;
@@ -218,29 +207,16 @@ pub(crate) fn parse_json_number(dec: &mut Decoder, at: &mut usize) -> Result<(),
     }
 
     let text = &buf[s..p];
-    let want = text.len();
-    let mut tv = TypVal::Number(0);
-    if fracs.is_some() || exps.is_some() {
-        let (parsed, got) = string2float_in(text);
-        tv.write_float(parsed);
-        if want != got {
-            let shown = msg_bytes(text);
-            semsg!(
-                "E685: internal error: while converting number \"{shown}\" to float \
-                 string2float consumed {got} bytes in place of {want}"
-            );
-        }
+    let tv = if fracs.is_some() || exps.is_some() {
+        // JSON's grammar for a number is inside Rust's, and either rounds
+        // to the nearest.
+        let parsed = str::from_utf8(text).ok().and_then(|text| text.parse().ok());
+        TypVal::Float(parsed.expect("the grammar was checked above"))
     } else {
-        let parsed = str2nr_in(text, Str2NrBases::NONE, true);
-        if want != parsed.len {
-            let (shown, got) = (msg_bytes(text), parsed.len);
-            semsg!(
-                "E685: internal error: while converting number \"{shown}\" to integer \
-                 vim_str2nr consumed {got} bytes in place of {want}"
-            );
-        }
-        tv.write_number(parsed.value);
-    }
+        let parsed = number::read(text, number::Bases::NONE, true);
+        debug_assert_eq!(parsed.len, text.len(), "the digits were checked above");
+        TypVal::Number(parsed.value)
+    };
 
     let value = dec.value(tv, false);
     if let Err(refusal) = dec.finish_value(value, &mut p) {
@@ -286,7 +262,7 @@ fn number_extent(buf: &[u8], ints: usize) -> Result<NumberExtent, usize> {
     if p >= e {
         return Ok(extent);
     }
-    while p < e && ascii_isdigit(c_int::from(buf[p])) {
+    while p < e && ascii_isdigit(buf[p]) {
         p += 1;
     }
     if p != ints + 1 && buf[ints] == b'0' {
@@ -299,7 +275,7 @@ fn number_extent(buf: &[u8], ints: usize) -> Result<NumberExtent, usize> {
     if buf[p] == b'.' {
         p += 1;
         extent.fracs = Some(p);
-        while p < e && ascii_isdigit(c_int::from(buf[p])) {
+        while p < e && ascii_isdigit(buf[p]) {
             p += 1;
         }
         extent.end = p;
@@ -314,7 +290,7 @@ fn number_extent(buf: &[u8], ints: usize) -> Result<NumberExtent, usize> {
             p += 1;
         }
         extent.exps = Some(p);
-        while p < e && ascii_isdigit(c_int::from(buf[p])) {
+        while p < e && ascii_isdigit(buf[p]) {
             p += 1;
         }
         extent.end = p;
@@ -322,10 +298,7 @@ fn number_extent(buf: &[u8], ints: usize) -> Result<NumberExtent, usize> {
     Ok(extent)
 }
 
-/// The `parse_json_*_fail` tail: publish the cursor and answer failure.
-///
-/// Both scanners write `*pp = p` on the way out whichever exit they take, so
-/// that the caller's own error reporting sees where the scan stopped.
+/// Publish where the scan stopped, and refuse.
 fn fail(at: &mut usize, p: usize, refusal: DecodeError) -> Result<(), DecodeError> {
     *at = p;
     Err(refusal)

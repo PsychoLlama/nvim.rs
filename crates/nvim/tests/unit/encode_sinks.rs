@@ -1,7 +1,7 @@
 //! What every kind of Vimscript value looks like through the four sinks that
 //! render one: `:echo`, `string()`, `json_encode()` and `msgpackdump()`.
 //!
-//! The walk (`eval/typval_encode/walk.rs`) and its six `TypvalSink`s are the
+//! The walk (`codec::walk`) and its five `codec::Sink`s are the
 //! largest reader of `TypVal`'s shape in the tree — `tv_clear` is one of
 //! them — and until now the only thing pinning three of them was the
 //! functional suite, which drives them through `eval()` and so cannot say

@@ -25,7 +25,6 @@ use core::ffi::CStr;
 
 use super::classify_table;
 use super::pop::TURN_SLOTS;
-use crate::eval::decode::{decode_create_map_special_dict, decode_string};
 use crate::eval::typval::{DictRef, ListRef, tv_dict_alloc, tv_list_alloc};
 use crate::eval::userfunc::register_luafunc;
 use crate::global_cell::GlobalCell;
@@ -37,6 +36,7 @@ use crate::types::{
     BOOL_VAR_FALSE, BOOL_VAR_TRUE, Failed, ListItem, LuaRef, OBJECT_TYPE_ARRAY, OBJECT_TYPE_DICT,
     OBJECT_TYPE_FLOAT, OBJECT_TYPE_NIL, SPECIAL_VAR_NULL, TypVal,
 };
+use codec::{special, string_or_blob};
 use i18n::gettext;
 use luajit::abi::lua_Number;
 use luajit::ffi::LUA_NOREF;
@@ -156,7 +156,7 @@ impl OpenValue {
                 // The `_VAL` of a map special is a list of two-element
                 // `[key, value]` lists, and the key is forced to a blob so
                 // that the NUL that put it here survives.
-                let key = decode_string(bytes, true);
+                let key = string_or_blob(bytes, true);
                 let pair = tv_list_alloc(2);
                 pair.edit().lv_items.push(ListItem::new(key));
                 pair.edit().lv_items.push(ListItem::new(value));
@@ -204,7 +204,7 @@ fn convert_top(stack: &mut Stack, open: &mut Vec<OpenValue>) -> Result<Converted
         Kind::String => {
             let bytes = stack.to_bytes(At::TOP).unwrap_or_default();
             // `decode_string` copies the Lua string's bytes.
-            Ok(Converted::Value(decode_string(bytes, false)))
+            Ok(Converted::Value(string_or_blob(bytes, false)))
         }
         Kind::Number => {
             let n = stack.to_number(At::TOP);
@@ -291,8 +291,7 @@ fn convert_table(stack: &mut Stack, open: &mut Vec<OpenValue>) -> Result<Convert
                 // A key with a NUL in it has no Vimscript dictionary image,
                 // so the whole table becomes the `{_TYPE = map, _VAL = [[k,
                 // v], …]}` special form and the walk descends into `_VAL`.
-                let (special, pairs) =
-                    decode_create_map_special_dict(table_props.string_keys_num.cast_signed());
+                let (special, pairs) = special::map(table_props.string_keys_num.cast_signed());
                 pairs.edit().lua_table_ref = table_ref;
                 open.push(OpenValue::Pairs {
                     special,
