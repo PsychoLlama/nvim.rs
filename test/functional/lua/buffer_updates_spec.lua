@@ -710,10 +710,11 @@ describe('lua: nvim_buf_attach on_bytes', function()
       feed('y<C-v>2j')
       feed('G0')
       feed('p')
+      -- The last two lines are new: a row each, not columns of a row there was.
       check_events {
         { 'test1', 'bytes', 1, 3, 2, 1, 5, 0, 0, 0, 0, 1, 1 },
-        { 'test1', 'bytes', 1, 3, 3, 0, 7, 0, 0, 0, 0, 3, 3 },
-        { 'test1', 'bytes', 1, 3, 4, 0, 10, 0, 0, 0, 0, 3, 3 },
+        { 'test1', 'bytes', 1, 3, 3, 0, 7, 0, 0, 0, 1, 0, 3 },
+        { 'test1', 'bytes', 1, 3, 4, 0, 10, 0, 0, 0, 1, 0, 3 },
       }
 
       feed('2G0')

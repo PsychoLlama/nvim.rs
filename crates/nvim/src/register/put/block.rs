@@ -13,6 +13,7 @@
 use crate::change::replace_in_line;
 use crate::cstr;
 use crate::extmark::EXTMARK_UNDO;
+use crate::extmark::{BCount, extmark_splice};
 use crate::mbyte::Codepoint;
 use crate::mbyte::{c_char_info, c_next_cluster, head_off};
 use crate::memline::ml_replace_buf_text;
@@ -239,10 +240,12 @@ impl Put {
         new.resize(new.len() + pad(land.endspaces), b' ');
         let buf = Buf::current();
         if is_appended {
+            // To the marks and `on_bytes` the whole line is new, with its
+            // line break.
             let _ = ml_replace_buf_text(buf, lnum, &new);
-            let size = ColNr::from_index(new.len() + 1);
+            let size = BCount::try_from(new.len() + 1).expect("an allocation fits in isize");
             let (row, zero) = (lnum.get() - 1, ColNr::ZERO);
-            extmark_splice_cols(buf, row, land.textcol, zero, size, EXTMARK_UNDO);
+            extmark_splice(buf, row, zero, 0, zero, 0, 1, zero, size, EXTMARK_UNDO);
         } else {
             let _ = replace_in_line(buf, lnum, land.textcol, pad(land.delcount), &new);
         }
