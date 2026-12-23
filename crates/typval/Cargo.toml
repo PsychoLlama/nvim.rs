@@ -26,6 +26,8 @@ nvim-i18n = { path = "../i18n" }
 nvim-logmsg = { path = "../logmsg" }
 # Case-folded comparison (`==?`).
 nvim-unicode = { path = "../unicode" }
+# A Float as a string.
+nvim-printf = { path = "../printf" }
 # Reading a String as a Number.
 nvim-vimlexpr = { path = "../vimlexpr" }
 # The API string a value converts into.

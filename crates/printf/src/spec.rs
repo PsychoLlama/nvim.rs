@@ -12,23 +12,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::semsg;
-use core::ffi::{CStr, c_int, c_uint};
+use core::ffi::{CStr, c_int};
 
-use crate::ascii::ascii_isdigit;
-use crate::message_fmt::{msg_bytes, msg_cstr};
-use i18n::gettext;
-
-/// The format string cannot be used, and the `E15xx` saying why has already
-/// been reported.
-///
-/// The positional pre-pass either types every `%N$` in the format or gives up
-/// on the whole format; there is no partial answer to carry.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct BadFormat;
+use crate::FormatError;
 
 /// A field width or precision may not exceed 1 MiB.
-pub(crate) const MAX_ALLOWED_STRING_WIDTH: c_int = 1048576;
+pub(super) const MAX_ALLOWED_STRING_WIDTH: c_int = 1048576;
 
 /// The byte at `at`, or the terminator past the end.
 pub(super) fn byte_at(fmt: &[u8], at: usize) -> u8 {
@@ -37,7 +26,7 @@ pub(super) fn byte_at(fmt: &[u8], at: usize) -> u8 {
 
 /// Whether the byte at `at` is a decimal digit.
 fn digit_at(fmt: &[u8], at: usize) -> bool {
-    ascii_isdigit(c_int::from(byte_at(fmt, at)))
+    byte_at(fmt, at).is_ascii_digit()
 }
 
 /// The classes a conversion plus its length modifier reduces to.
@@ -45,7 +34,7 @@ fn digit_at(fmt: &[u8], at: usize) -> bool {
 /// Two uses of one position must agree on it: `%1$d %1$s` names one
 /// argument as two different things.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum ArgType {
+enum ArgType {
     Unknown,
     Int,
     LongInt,
@@ -89,7 +78,7 @@ impl ArgType {
 /// `spec` starts *inside* a format string, at the first character after the
 /// flags/width/precision -- so it may open with a length modifier, and it
 /// runs on past the end of the conversion.
-pub(crate) fn format_typeof(spec: &[u8]) -> ArgType {
+fn format_typeof(spec: &[u8]) -> ArgType {
     let mut at = 0;
     // Allowed length modifiers: none, h, l, ll (recorded as 'L'), z.
     let mut length_modifier = 0;
@@ -140,9 +129,9 @@ pub(crate) fn format_typeof(spec: &[u8]) -> ArgType {
     }
 }
 
-/// The translated name of `spec`'s class, for an error message.
+/// The name of `spec`'s class, for an error message.
 fn format_typename(spec: &[u8]) -> &'static CStr {
-    gettext(format_typeof(spec).name())
+    format_typeof(spec).name()
 }
 
 /// Where in the format each position was typed: `types[n - 1]` is the offset
@@ -152,49 +141,40 @@ pub(super) type PosTypes = Vec<Option<usize>>;
 /// Record that positional argument `arg` (one-based) is used at the type
 /// the conversion at `fmt[spec..]` spells, growing `types` to fit and
 /// rejecting a position used at two incompatible types.
-fn adjust_types(
+fn adjust_types<'f>(
     types: &mut PosTypes,
-    arg: c_int,
-    fmt: &[u8],
+    arg: usize,
+    fmt: &'f [u8],
     spec: usize,
-) -> Result<(), BadFormat> {
-    let Ok(slot) = usize::try_from(arg - 1) else {
-        let spec = msg_bytes(&fmt[spec.min(fmt.len())..]);
-        semsg!("E1505: Invalid format specifier: {spec}");
-        return Err(BadFormat);
+) -> Result<(), FormatError<'f>> {
+    let Some(slot) = arg.checked_sub(1) else {
+        return Err(FormatError::InvalidSpecifier(&fmt[spec.min(fmt.len())..]));
     };
     if types.len() <= slot {
         types.resize(slot + 1, None);
     }
 
     if let Some(seen) = types[slot] {
-        let (seen_text, now_text) = (&fmt[seen..], &fmt[spec..]);
-        if byte_at(fmt, seen) == b'*' || byte_at(fmt, spec) == b'*' {
-            // One of the two uses this position as a `*` field width,
-            // so the *other* one has to be an integer. If both are,
-            // there is nothing left to check.
-            let other = if byte_at(fmt, spec) == b'*' {
-                seen
-            } else {
-                spec
-            };
-            if byte_at(fmt, other) != b'*' && !matches!(byte_at(fmt, other), b'd' | b'i') {
-                let was = msg_cstr(format_typename(seen_text));
-                let now = msg_cstr(format_typename(now_text));
-                semsg!(
-                    "E1502: Positional argument {} used as field width reused as different type: {was}/{now}",
-                    arg
-                );
-                return Err(BadFormat);
+        let (was, now) = (&fmt[seen..], &fmt[spec..]);
+        let width = |spec: &[u8]| byte_at(spec, 0) == b'*';
+        if width(was) || width(now) {
+            // One of the two uses this position as a `*` field width, so the
+            // *other* one has to be an integer. If both are, there is nothing
+            // left to check.
+            let other = if width(now) { was } else { now };
+            if !matches!(byte_at(other, 0), b'*' | b'd' | b'i') {
+                return Err(FormatError::WidthReused(
+                    arg,
+                    format_typename(was),
+                    format_typename(now),
+                ));
             }
-        } else if format_typeof(now_text) != format_typeof(seen_text) {
-            let now = msg_cstr(format_typename(now_text));
-            let was = msg_cstr(format_typename(seen_text));
-            semsg!(
-                "E1504: Positional argument {} type used inconsistently: {now}/{was}",
-                arg
-            );
-            return Err(BadFormat);
+        } else if format_typeof(now) != format_typeof(was) {
+            return Err(FormatError::TypeMismatch(
+                arg,
+                format_typename(now),
+                format_typename(was),
+            ));
         }
     }
 
@@ -202,75 +182,56 @@ fn adjust_types(
     Ok(())
 }
 
-/// `E1510`, quoting only the digits at `fmt[start..]` that overflowed.
-pub(crate) fn format_overflow_error(fmt: &[u8], start: usize) {
-    let mut end = start;
-    while digit_at(fmt, end) {
-        end += 1;
-    }
-    let digits = msg_bytes(&fmt[start.min(fmt.len())..end.min(fmt.len())]);
-    semsg!("E1510: Value too large: {digits}");
+/// The digits at `fmt[start..]`, which is what an overflow quotes.
+pub(super) fn digits_at(fmt: &[u8], start: usize) -> &[u8] {
+    let digits = fmt.get(start..).unwrap_or_default();
+    let len = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    &digits[..len]
 }
 
 /// Read the decimal number at `*at`, advancing it past the digits.
 ///
 /// The scan itself stops once the value passes `MAX_ALLOWED_STRING_WIDTH`,
 /// so an absurdly long run of digits cannot overflow the accumulator.
-/// `overflow_err` then decides between raising `E1510` (quoting the digits
-/// from `start`) and clamping -- `printf()` raises, an internal
-/// `vim_snprintf` clamps. The first byte is taken as a digit unchecked, as
+/// `checked` then decides between refusing it (quoting the digits from
+/// `start`) and clamping. The first byte is taken as a digit unchecked, as
 /// the C does: `%$d` reads `'$'` as one, and overflows.
-pub(crate) fn get_unsigned_int(
-    fmt: &[u8],
+pub(super) fn get_unsigned_int<'f>(
+    fmt: &'f [u8],
     start: usize,
     at: &mut usize,
-    overflow_err: bool,
-) -> Option<c_uint> {
-    let digit = |b: u8| (c_int::from(b) - c_int::from(b'0')).cast_unsigned();
+    checked: bool,
+) -> Result<usize, FormatError<'f>> {
+    const MAX: u32 = MAX_ALLOWED_STRING_WIDTH.cast_unsigned();
+    let digit = |b: u8| u32::from(b).wrapping_sub(u32::from(b'0'));
     let mut uj = digit(byte_at(fmt, *at));
     *at += 1;
-    while digit_at(fmt, *at) && uj < MAX_ALLOWED_STRING_WIDTH.cast_unsigned() {
+    while digit_at(fmt, *at) && uj < MAX {
         uj = 10u32
             .wrapping_mul(uj)
             .wrapping_add(digit(byte_at(fmt, *at)));
         *at += 1;
     }
-    if uj > MAX_ALLOWED_STRING_WIDTH.cast_unsigned() {
-        if overflow_err {
-            format_overflow_error(fmt, start);
-            return None;
+    if uj > MAX {
+        if checked {
+            return Err(FormatError::TooLarge(digits_at(fmt, start)));
         }
-        uj = MAX_ALLOWED_STRING_WIDTH.cast_unsigned();
+        uj = MAX;
     }
-    Some(uj)
+    Ok(uj as usize)
 }
 
 /// Walk `fmt` once, recording the type of every `%N$` position.
 ///
-/// `typed` is set for Vimscript's `printf()`, whose out-of-range widths are
-/// worth reporting; `argc` is how many arguments it was handed, which a
-/// position may not pass. On failure `types` is cleared, so the caller may
-/// simply stop.
-pub(crate) fn parse_fmt_types(
+/// `argc` is how many arguments a checked format was handed, which a
+/// position may not pass; `None` for a format that is not checked. A format
+/// that is refused leaves `types` part-way.
+pub(super) fn parse_fmt_types<'f>(
     types: &mut PosTypes,
-    fmt: &[u8],
-    typed: bool,
+    fmt: &'f [u8],
     argc: Option<usize>,
-) -> Result<(), BadFormat> {
-    let result = scan_fmt_types(types, fmt, typed, argc);
-    if result.is_err() {
-        types.clear();
-    }
-    result
-}
-
-/// `parse_fmt_types`' body; the caller owns the cleanup.
-fn scan_fmt_types(
-    types: &mut PosTypes,
-    fmt: &[u8],
-    typed: bool,
-    argc: Option<usize>,
-) -> Result<(), BadFormat> {
+) -> Result<(), FormatError<'f>> {
+    let checked = argc.is_some();
     // A format may address its arguments positionally (`%2$s`) or in
     // order, never both.
     let mut any_pos = false;
@@ -280,20 +241,10 @@ fn scan_fmt_types(
     macro_rules! check_pos_arg {
         () => {
             if any_pos && any_arg {
-                let arg0 = msg_bytes(fmt);
-                semsg!("E1500: Cannot mix positional and non-positional arguments: {arg0}");
-                return Err(BadFormat);
+                return Err(FormatError::MixedPositions(fmt));
             }
         };
     }
-    macro_rules! invalid_specifier {
-        () => {{
-            let arg0 = msg_bytes(fmt);
-            semsg!("E1505: Invalid format specifier: {arg0}");
-            return Err(BadFormat);
-        }};
-    }
-
     while p < fmt.len() {
         if fmt[p] != b'%' {
             // Skip to the next conversion in one step.
@@ -308,17 +259,17 @@ fn scan_fmt_types(
         p += 1; // step over the '%'
 
         // A leading run of digits followed by '$' is a position.
-        let mut pos_arg = -1;
+        let mut pos_arg = None;
         let mut ptype = p;
         while digit_at(fmt, ptype) {
             ptype += 1;
         }
         if byte_at(fmt, ptype) == b'$' {
             if byte_at(fmt, p) == b'0' {
-                invalid_specifier!(); // a '0' flag before the position
+                return Err(FormatError::InvalidSpecifier(fmt)); // a '0' flag before the position
             }
-            let uj = get_unsigned_int(fmt, pstart, &mut p, typed).ok_or(BadFormat)?;
-            pos_arg = uj.cast_signed();
+            let uj = get_unsigned_int(fmt, pstart, &mut p, checked)?;
+            pos_arg = Some(uj);
             any_pos = true;
             check_pos_arg!();
             p += 1; // step over the '$'
@@ -336,14 +287,14 @@ fn scan_fmt_types(
         if byte_at(fmt, arg) == b'*' {
             p += 1;
             if digit_at(fmt, p) {
-                let uj = get_unsigned_int(fmt, arg + 1, &mut p, typed).ok_or(BadFormat)?;
+                let uj = get_unsigned_int(fmt, arg + 1, &mut p, checked)?;
                 if byte_at(fmt, p) != b'$' {
-                    invalid_specifier!();
+                    return Err(FormatError::InvalidSpecifier(fmt));
                 }
                 p += 1;
                 any_pos = true;
                 check_pos_arg!();
-                adjust_types(types, uj.cast_signed(), fmt, arg)?;
+                adjust_types(types, uj, fmt, arg)?;
             } else {
                 any_arg = true;
                 check_pos_arg!();
@@ -352,9 +303,9 @@ fn scan_fmt_types(
             // A literal width. Read it only to reject a `$` after it:
             // that would be a position in a place one cannot appear.
             let digstart = p;
-            get_unsigned_int(fmt, digstart, &mut p, typed).ok_or(BadFormat)?;
+            get_unsigned_int(fmt, digstart, &mut p, checked)?;
             if byte_at(fmt, p) == b'$' {
-                invalid_specifier!();
+                return Err(FormatError::InvalidSpecifier(fmt));
             }
         }
 
@@ -364,28 +315,28 @@ fn scan_fmt_types(
             if byte_at(fmt, arg) == b'*' {
                 p += 1;
                 if digit_at(fmt, p) {
-                    let uj = get_unsigned_int(fmt, arg + 1, &mut p, typed).ok_or(BadFormat)?;
+                    let uj = get_unsigned_int(fmt, arg + 1, &mut p, checked)?;
                     if byte_at(fmt, p) != b'$' {
-                        invalid_specifier!();
+                        return Err(FormatError::InvalidSpecifier(fmt));
                     }
                     any_pos = true;
                     check_pos_arg!();
                     p += 1;
-                    adjust_types(types, uj.cast_signed(), fmt, arg)?;
+                    adjust_types(types, uj, fmt, arg)?;
                 } else {
                     any_arg = true;
                     check_pos_arg!();
                 }
             } else if digit_at(fmt, p) {
                 let digstart = p;
-                get_unsigned_int(fmt, digstart, &mut p, typed).ok_or(BadFormat)?;
+                get_unsigned_int(fmt, digstart, &mut p, checked)?;
                 if byte_at(fmt, p) == b'$' {
-                    invalid_specifier!();
+                    return Err(FormatError::InvalidSpecifier(fmt));
                 }
             }
         }
 
-        if pos_arg != -1 {
+        if pos_arg.is_some() {
             any_pos = true;
             check_pos_arg!();
             // The recorded type starts after the flags and width, not
@@ -405,17 +356,15 @@ fn scan_fmt_types(
 
         const KNOWN: &[u8] = b"i*duoDUOxXbBcsSpfFeEgG";
         if KNOWN.contains(&byte_at(fmt, p)) {
-            if pos_arg != -1 {
+            if let Some(pos_arg) = pos_arg {
                 adjust_types(types, pos_arg, fmt, ptype)?;
             } else {
                 any_arg = true;
                 check_pos_arg!();
             }
-        } else if pos_arg != -1 {
+        } else if pos_arg.is_some() {
             // A position on something that is not a conversion.
-            let arg0 = msg_bytes(fmt);
-            semsg!("E1500: Cannot mix positional and non-positional arguments: {arg0}");
-            return Err(BadFormat);
+            return Err(FormatError::MixedPositions(fmt));
         }
 
         if p < fmt.len() {
@@ -425,22 +374,12 @@ fn scan_fmt_types(
 
     // Every position from 1 to the highest one used must have been
     // typed, and must have an argument behind it.
-    for (arg_idx, typed_at) in types.iter().enumerate() {
+    for (at, typed_at) in types.iter().enumerate() {
         if typed_at.is_none() {
-            let arg1 = msg_bytes(fmt);
-            semsg!(
-                "E1501: format argument {} unused in $-style format: {arg1}",
-                arg_idx + 1
-            );
-            return Err(BadFormat);
+            return Err(FormatError::SkippedPosition(at + 1, fmt));
         }
-        if argc.is_some_and(|argc| arg_idx >= argc) {
-            let arg1 = msg_bytes(fmt);
-            semsg!(
-                "E1503: Positional argument {} out of bounds: {arg1}",
-                arg_idx + 1
-            );
-            return Err(BadFormat);
+        if argc.is_some_and(|argc| at >= argc) {
+            return Err(FormatError::PositionOutOfBounds(at + 1, fmt));
         }
     }
     Ok(())

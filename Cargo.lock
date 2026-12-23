@@ -47,6 +47,7 @@ dependencies = [
  "nvim-memory",
  "nvim-msgpack",
  "nvim-pos",
+ "nvim-printf",
  "nvim-regexp",
  "nvim-screengrid",
  "nvim-shada",
@@ -308,6 +309,16 @@ name = "nvim-pos"
 version = "0.0.0"
 
 [[package]]
+name = "nvim-printf"
+version = "0.0.0"
+dependencies = [
+ "nvim-cells",
+ "nvim-i18n",
+ "nvim-logmsg",
+ "nvim-unicode",
+]
+
+[[package]]
 name = "nvim-regexp"
 version = "0.0.0"
 dependencies = [
@@ -440,6 +451,7 @@ dependencies = [
  "nvim-i18n",
  "nvim-logmsg",
  "nvim-memory",
+ "nvim-printf",
  "nvim-unicode",
  "nvim-vimlexpr",
  "thiserror",

@@ -1,0 +1,39 @@
+[package]
+name = "nvim-printf"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Vim's printf(): C's conversions, `%N$` positions and widths in screen cells, over whatever holds the arguments"
+# Vim's strings.c (`vim_snprintf`, itself from a public-domain snprintf by
+# Mark Martinec), under the Vim license. See LICENSE.txt.
+license = "Apache-2.0 AND Vim"
+# See crates/nvim/Cargo.toml: list the package files by walking the
+# directory, not by reading the git index.
+include = ["**/*.rs", "Cargo.toml"]
+
+[lib]
+name = "printf"
+
+[dependencies]
+# How many cells text takes, which is what `%S` counts in.
+nvim-cells = { path = "../cells" }
+# Why a format was refused, in the user's language.
+nvim-i18n = { path = "../i18n" }
+# Bytes quoted in those messages.
+nvim-logmsg = { path = "../logmsg" }
+# Grapheme clusters, which `%.3S` never cuts.
+nvim-unicode = { path = "../unicode" }
+
+# See crates/nvim/Cargo.toml for each of these.
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+unused_qualifications = "deny"
+missing_docs = "deny"
+
+[lints.clippy]
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+ptr_as_ptr = "deny"

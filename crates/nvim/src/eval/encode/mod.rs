@@ -96,9 +96,9 @@ pub(crate) fn push_decimal(out: &mut Vec<u8>, n: impl Into<i128>) {
 
 /// Append `flt` as C's `%g` spells it.
 pub(crate) fn push_float_g(out: &mut Vec<u8>, flt: crate::types::Float) {
-    let mut numbuf = [0u8; crate::eval::typval::NUMBUFLEN];
-    let len = crate::strings::format_float_g(flt, &mut numbuf);
-    out.extend_from_slice(&numbuf[..len]);
+    let mut text = [0u8; 32];
+    let len = ::printf::format_g(flt, &mut text);
+    out.extend_from_slice(&text[..len]);
 }
 
 /// Append `byte` as two uppercase hexadecimal digits: `%02X`.

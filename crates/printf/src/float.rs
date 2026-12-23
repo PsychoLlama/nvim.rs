@@ -1,34 +1,40 @@
 //! The floating-point conversions.
 //!
 //! `%f`, `%F`, `%e`, `%E`, `%g` and `%G`, and the two trims `%g` needs
-//! afterwards.  Split out of [`super::emit`] for the file-size cap.
+//! afterwards.
 //!
-//! The digits are libc's, through `os::cshim::format_double` -- the one
-//! conversion the formatter still hands the C library, because glibc renders
-//! them more cheaply than Rust does; under Miri they are Rust's, which are
-//! the same (see `render_digits`).
+//! The digits are Rust's exact ones, `{:.N}` and `{:.Ne}`: correctly rounded,
+//! ties to even, which is what glibc prints; only the exponent is spelled
+//! differently, and [`render_exponent`] respells it.
 
 #![forbid(unsafe_code)]
 
-#[cfg(miri)]
-use super::emit::TmpWriter;
-use super::emit::{Args, Body, Conversion, TMP};
-use super::infinity_str;
-use crate::ascii::ascii_isdigit;
-use crate::narrow::float_as_usize;
-#[cfg(miri)]
 use core::fmt::Write as _;
+
+use crate::emit::{Body, Conversion, TMP, TmpWriter};
+
+/// `value` as Vim's `%g` formats it, written into `out` (no NUL); answers
+/// the length, which is never past 24.
+pub fn format_g(value: f64, out: &mut [u8]) -> usize {
+    let mut c = Conversion {
+        fmt_spec: b'g',
+        space_for_positive: true,
+        ..Conversion::default()
+    };
+    let mut tmp = [0u8; TMP];
+    let Body::Tmp(len) = render_float(&mut c, value, &mut tmp) else {
+        unreachable!("a float is rendered into the scratch buffer");
+    };
+    let len = len.min(out.len());
+    out[..len].copy_from_slice(&tmp[..len]);
+    len
+}
 
 /// `%f`, `%F`, `%e`, `%E`, `%g` and `%G`.
 ///
 /// `%g` is not rendered as such: it is resolved to `%f` or `%e` first, and
 /// the trailing zeros it would have dropped are removed afterwards.
-pub(super) fn render_float(
-    c: &mut Conversion,
-    args: &mut Args,
-    tmp: &mut [u8; TMP],
-) -> Body<'static> {
-    let f = args.next_float();
+pub(super) fn render_float(c: &mut Conversion, f: f64, tmp: &mut [u8; TMP]) -> Body<'static> {
     // Not `f.abs()`: the C tests `f < 0`, so -0.0 stays -0.0.
     let abs_f = if f < 0.0 { -f } else { f };
     let mut remove_trailing_zeroes = false;
@@ -68,14 +74,12 @@ pub(super) fn render_float(
         return Body::Tmp(3);
     }
 
-    // The C builds a libc format here: '%', an optional sign flag, an
-    // optional precision, and the conversion.
     let precision = if c.precision_specified {
         // Bound the precision so the result still fits `tmp`: a fixed
         // conversion also spends digits on the integer part.
         let mut max_prec = TMP - 10;
         if matches!(c.fmt_spec, b'f' | b'F') && abs_f > 1.0 {
-            max_prec -= float_as_usize(abs_f.log10());
+            max_prec -= whole_part(abs_f.log10());
         }
         c.precision = c.precision.min(max_prec);
         c.precision
@@ -86,9 +90,7 @@ pub(super) fn render_float(
     let sign = c
         .force_sign
         .then_some(if c.space_for_positive { b' ' } else { b'+' });
-    // libc has no `%F` for finite values that differs from `%f`.
-    let conv = if c.fmt_spec == b'F' { b'f' } else { c.fmt_spec };
-    let mut str_arg_l = render_digits(tmp, sign, precision, conv, f);
+    let mut str_arg_l = render_digits(tmp, sign, precision, c.fmt_spec, f);
     debug_assert!(str_arg_l < TMP);
 
     if remove_trailing_zeroes {
@@ -105,28 +107,20 @@ pub(super) fn render_float(
     Body::Tmp(str_arg_l)
 }
 
-/// `f` as C's `%<sign>.<precision><conv>` renders it, into `tmp`; answers
-/// the length. libc's digits: glibc's `printf` is markedly cheaper than
-/// Rust's exact formatter for the six-digit `%g` that `string()` of every
-/// Float pays (Rust falls back to its bignum Dragon for most of them,
-/// +0.3 % of `evalbench`), and the digits are the same either way.
-#[cfg(not(miri))]
-fn render_digits(
-    tmp: &mut [u8; TMP],
-    sign: Option<u8>,
-    precision: usize,
-    conv: u8,
-    f: f64,
-) -> usize {
-    crate::os::cshim::format_double(tmp, sign, precision, conv, f)
+/// `n` cut to a whole number, for the small positive logarithms the
+/// precision bound is made of. (Taking one off is exact at this size.)
+fn whole_part(mut n: f64) -> usize {
+    let mut whole = 0;
+    while n >= 1.0 {
+        n -= 1.0;
+        whole += 1;
+    }
+    whole
 }
 
-/// Under Miri, which cannot call the C library, the same digits from Rust's
-/// exact formatter: `{:.N}` and `{:.Ne}` are correctly rounded, ties to even,
-/// which is what glibc prints (held to libc by the formatter's oracle and a
-/// scratch comparison of 300,000 doubles at precisions up to 340); only the
-/// exponent is spelled differently, and [`render_exponent`] respells it.
-#[cfg(miri)]
+/// `f` as C's `%<sign>.<precision><conv>` renders it, `conv` one of
+/// `f F e E`, into `tmp`; answers the length. (`%F` differs from `%f` only
+/// for a value that is not finite.)
 fn render_digits(
     tmp: &mut [u8; TMP],
     sign: Option<u8>,
@@ -142,7 +136,7 @@ fn render_digits(
         out.buf[0] = sign;
         out.len = 1;
     }
-    if conv == b'f' {
+    if matches!(conv, b'f' | b'F') {
         let written = write!(out, "{f:.precision$}");
         debug_assert!(written.is_ok());
         out.len
@@ -154,7 +148,6 @@ fn render_digits(
 /// `f` as C's `%.{precision}e` (or `%E`) spells it, appended to `out`;
 /// answers the length written. Rust writes the mantissa C does but the
 /// exponent bare (`e3`, `e-7`); C writes a sign and at least two digits.
-#[cfg(miri)]
 fn render_exponent(mut out: TmpWriter, f: f64, precision: usize, upper: bool) -> usize {
     let start = out.len;
     let written = write!(out, "{f:.precision$e}");
@@ -240,10 +233,34 @@ fn trim_exponent_width(c: &Conversion, tmp: &mut [u8; TMP], len: usize) -> usize
     if let Some(tp) = tmp[..len].iter().position(|&b| b == e)
         && matches!(at(tp + 1), b'+' | b'-')
         && at(tp + 2) == b'0'
-        && ascii_isdigit(at(tp + 3))
-        && ascii_isdigit(at(tp + 4))
+        && at(tp + 3).is_ascii_digit()
+        && at(tp + 4).is_ascii_digit()
     {
         return delete_byte(tmp, tp + 2, len);
     }
     len
+}
+
+/// How infinity prints, for every combination of sign, forced sign, the
+/// space-for-positive flag, and the conversion's case.
+///
+/// The index is `positive * (1 + force_sign + force_sign * space)`, which
+/// is 0 for a negative value and 1, 2 or 3 for a positive one depending on
+/// which sign flags are set; an uppercase conversion adds 4.
+fn infinity_str(
+    positive: bool,
+    fmt_spec: u8,
+    force_sign: bool,
+    space_for_positive: bool,
+) -> &'static [u8] {
+    const TABLE: [&[u8]; 8] = [
+        b"-inf", b"inf", b"+inf", b" inf", b"-INF", b"INF", b"+INF", b" INF",
+    ];
+    let force_sign = usize::from(force_sign);
+    let mut idx =
+        usize::from(positive) * (1 + force_sign + force_sign * usize::from(space_for_positive));
+    if fmt_spec.is_ascii_uppercase() {
+        idx += 4;
+    }
+    TABLE[idx]
 }

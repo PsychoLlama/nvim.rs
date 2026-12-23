@@ -77,7 +77,11 @@ fn emsg_lnum_line() -> Option<CString> {
     {
         return None;
     }
-    let text = crate::formatted!(usize::MAX, gettext(c"line %4d:").to_bytes(), lnum);
+    let text = crate::formatted!(
+        usize::MAX,
+        gettext(c"line %4d:").to_bytes(),
+        i64::from(lnum)
+    );
     Some(CString::new(text).unwrap_or_default())
 }
 

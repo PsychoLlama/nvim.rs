@@ -59,9 +59,6 @@ pub trait ValueHost: Debug + Sync {
         args: &[crate::TypVal],
         result: &mut crate::TypVal,
     );
-    /// `value` as C's `%g` formats it, written into `buffer`; answers the
-    /// length, the terminator excluded.
-    fn format_float(&self, value: crate::Float, buffer: &mut [u8; super::NUMBUFLEN]) -> usize;
     /// A scope of shared borrows ended: a write the editor held back while
     /// a borrow held its target (`v:errmsg` and the other message rows) may
     /// go in now.
@@ -202,12 +199,6 @@ impl ValueHost for Quiet {
         false
     }
     fn call_callback(&self, _: &crate::Callback, _: &[crate::TypVal], _: &mut crate::TypVal) {}
-    fn format_float(&self, value: crate::Float, buffer: &mut [u8; crate::NUMBUFLEN]) -> usize {
-        let text = format!("{value}");
-        let len = text.len().min(buffer.len() - 1);
-        buffer[..len].copy_from_slice(&text.as_bytes()[..len]);
-        len
-    }
     fn reads_released(&self) {}
     fn emsg(&self, _: &CStr) -> bool {
         true

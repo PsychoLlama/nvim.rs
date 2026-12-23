@@ -207,7 +207,8 @@ impl WriteError {
                     c"E513: Write error, conversion failed in line %d (make 'fenc' empty to override)",
                 );
                 let mut msg = vec![0; 300];
-                let len = format_into(&mut msg, fmt.to_bytes(), &[FmtArg::from(lnum)]).min(299);
+                let len = format_into(&mut msg, fmt.to_bytes(), &[FmtArg::from(i64::from(lnum))])
+                    .min(299);
                 msg.truncate(len);
                 String::from_utf8_lossy(&msg).into_owned()
             }

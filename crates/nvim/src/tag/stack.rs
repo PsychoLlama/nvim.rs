@@ -244,7 +244,7 @@ pub fn do_tags(_excmd: &mut ExArg) {
             number + 1,
             item.cur_match + 1,
             tagname.as_bytes(),
-            item.fmark.mark.lnum,
+            i64::from(item.fmark.mark.lnum),
         );
         row.push(0);
         msg_display(cstr::in_bytes(&row), 0, false);

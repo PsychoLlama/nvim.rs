@@ -38,6 +38,7 @@ members = [
   "crates/multiqueue",
   "crates/nvim",
   "crates/pos",
+  "crates/printf",
   "crates/regexp",
   "crates/shada",
   "crates/slot",

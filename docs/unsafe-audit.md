@@ -9,10 +9,10 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **66 files**, holding **1,360 unchecked
+tree that code is confined to **66 files**, holding **1,359 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,167 of the editor's 1,233 source files (`crates/nvim/src`, the libuv
+other 1,164 of the editor's 1,230 source files (`crates/nvim/src`, the libuv
 declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the allocation family's `crates/memory/src`, the value model's `crates/typval/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, gettext's `crates/i18n/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 11 say so with `#![forbid(unsafe_code)]`, which the
@@ -24,7 +24,7 @@ four classes:
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
-- **The operating system — 14 files, 179 statements.** System calls the
+- **The operating system — 14 files, 178 statements.** System calls the
   standard library does not offer, or offers with different error text:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, signals, `dlopen` and `iconv`. (The PTY's libc calls sit with
@@ -93,7 +93,7 @@ in the sections below are the same measurement, by hand.
 | `crates/streams/src/`                 | foreign  |     7 |        275 |           53 | libuv: streams, sockets, children, the PTY  |
 | `event/`                              | foreign  |     2 |         40 |            1 | libuv: a channel's transport                |
 | `crates/tui/src/`                     | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
-| `os/`                                 | OS       |    13 |        160 |           10 | system calls                                |
+| `os/`                                 | OS       |    13 |        159 |           10 | system calls                                |
 | `crates/i18n/src/catalogue.rs`        | OS       |     1 |         19 |            2 | gettext                                     |
 | `memory/`                             | memory   |     1 |          4 |            2 | the allocation family's editor host         |
 | `crates/memory/src/`                  | memory   |     4 |         77 |           23 | the allocator, `xmalloc`, owned C strings   |
@@ -243,7 +243,7 @@ counted statement of their own (their unsafe is `slot_fields!`'s expansion).
   signals (`signal.rs` 5),
   `dlopen` for `libcall()` (`dl.rs` 13), `iconv` (`iconv.rs` 7), process
   inspection (`proc.rs` 7), and the C library surface the `libc` crate
-  lacks (`cshim.rs` 55: declarations — among them the three C globals
+  lacks (`cshim.rs` 54: declarations — among them the three C globals
   `environ`, `stdout` and `stderr`, `static mut` because C writes them — and the stand-ins the Miri lane runs instead of
   libc, one of them the C-variadic `snprintf`).
 - **Contract:** each region's `// SAFETY:` comment names the buffer and

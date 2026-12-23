@@ -125,7 +125,7 @@ impl NumBuf {
         match tv.v_type() {
             VAR_NUMBER => Ok(self.formatted(format_args!("{}", tv.number_or_zero()))),
             VAR_FLOAT => {
-                let len = host().format_float(tv.float_or_zero(), &mut self.0);
+                let len = printf::format_g(tv.float_or_zero(), &mut self.0);
                 Ok(self.terminated(len))
             }
             VAR_STRING => Ok(tv.string_cstr().unwrap_or(c"")),

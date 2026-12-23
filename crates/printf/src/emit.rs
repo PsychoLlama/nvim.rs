@@ -10,35 +10,27 @@
 //! - [`Sink`] is the destination.  The return value is the length the result
 //!   *would* have had, so counting continues after the buffer is full; that
 //!   is the whole reason `produced` and the buffer's length are separate.
-//! - [`Args`] is where a conversion's argument comes from -- an array of
-//!   typed values, or the `TypVal` array Vimscript's `printf()` passes
-//!   instead.  Both are indexed, so `%N$` only moves the index; the
-//!   positional pre-pass (see [`super::spec`]) is there to reject a format
-//!   that uses one position at two types.
+//! - [`Args`] is the next argument of the caller's [`Arguments`], which are
+//!   indexed, so `%N$` only moves the index; the positional pre-pass (see
+//!   [`super::spec`]) is there to reject a format that uses one position at
+//!   two types.
 //! - [`Body`] is where a rendered conversion ended up: in the scratch buffer,
 //!   in the format string itself (`%%`), or in the argument (`%s`).
 
 #![forbid(unsafe_code)]
 
-use crate::narrow::as_index;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use core::fmt::Write as _;
 use std::borrow::Cow;
 
-use super::float::render_float;
-use super::spec::{
-    MAX_ALLOWED_STRING_WIDTH, PosTypes, byte_at, format_overflow_error, get_unsigned_int,
-    parse_fmt_types,
-};
-use super::{FmtArg, tv_float, tv_nr, tv_ptr, tv_str};
-use crate::ascii::ascii_isdigit;
-use crate::eval::typval::NumBuf;
-use crate::mbyte::{cells_at, cluster_len};
-use crate::message::emsg;
-use crate::types::TypVal;
-use i18n::gettext;
+use cells::WidthRules;
+use unicode::text::cluster_len_in;
 
-const E_TOO_MANY_ARGS: &CStr = c"E767: Too many arguments to printf()";
+use crate::float::render_float;
+use crate::spec::{
+    MAX_ALLOWED_STRING_WIDTH, PosTypes, byte_at, digits_at, get_unsigned_int, parse_fmt_types,
+};
+use crate::{Arguments, FormatError};
 
 /// The scratch buffer one conversion is rendered into.
 pub(super) const TMP: usize = 350;
@@ -115,97 +107,51 @@ impl<'o> Sink<'o> {
 // The arguments
 // ---------------------------------------------------------------------
 
-/// Where a conversion's arguments come from.
-#[derive(Debug)]
-pub(in crate::strings) enum Source<'a> {
-    /// Values a Rust caller passed (the `formatted!` and `format_into!`
-    /// macros).
-    Values(&'a [FmtArg<'a>]),
-    /// Vimscript's `printf()` arguments, read with its type checks and its
-    /// errors.
-    Typvals(&'a [TypVal]),
-}
-
 /// The arguments of one `printf`, and the one-based index of the next.
-#[derive(Debug)]
-pub(super) struct Args<'a> {
-    src: Source<'a>,
-    arg_idx: c_int,
+struct Args<'a, A> {
+    from: &'a A,
+    arg_idx: usize,
 }
 
-impl<'a> Args<'a> {
-    fn typvals(&self) -> Option<&'a [TypVal]> {
-        match self.src {
-            Source::Typvals(tvs) => Some(tvs),
-            Source::Values(_) => None,
-        }
-    }
-
-    /// The value argument `arg_idx` names, moving the index on.
-    fn next_value(&mut self) -> Option<FmtArg<'a>> {
-        let Source::Values(values) = &self.src else {
-            return None;
-        };
-        let at = usize::try_from(self.arg_idx - 1).ok();
+impl<'a, A: Arguments> Args<'a, A> {
+    /// The index of the argument to read, moving on past it; `None`, having
+    /// said so, when there is none.
+    fn next(&mut self) -> Option<usize> {
+        let at = self
+            .arg_idx
+            .checked_sub(1)
+            .filter(|&at| at < self.from.count());
         self.arg_idx += 1;
-        values.get(at?).copied()
+        if at.is_none() && A::CHECKED {
+            self.from.refuse(FormatError::MissingArgument);
+        }
+        at
     }
 
     /// The next argument's 64 bits, as an integer conversion reads them;
     /// the caller narrows to the width its length modifier names, as the C
     /// narrowed what it read out of the `va_list`.
     fn next_bits(&mut self) -> u64 {
-        if let Some(tvs) = self.typvals() {
-            return tv_nr(tvs, &mut self.arg_idx).cast_unsigned();
-        }
-        match self.next_value() {
-            Some(FmtArg::Int(n)) => n.cast_unsigned(),
-            Some(FmtArg::UInt(n)) => n,
-            Some(FmtArg::Str(text)) => text.as_ptr().addr() as u64,
-            Some(FmtArg::Ptr(at)) => at.addr() as u64,
-            Some(FmtArg::Float(_)) | None => 0,
-        }
+        self.next().map_or(0, |at| self.from.bits(at))
     }
 
-    pub(super) fn next_float(&mut self) -> f64 {
-        if let Some(tvs) = self.typvals() {
-            return tv_float(tvs, &mut self.arg_idx);
-        }
-        match self.next_value() {
-            Some(FmtArg::Float(f)) => f,
-            Some(FmtArg::Int(n)) => n as f64,
-            Some(FmtArg::UInt(n)) => n as f64,
-            _ => 0.0,
-        }
+    fn next_float(&mut self) -> f64 {
+        self.next().map_or(0.0, |at| self.from.float(at))
     }
 
     /// The next argument's address, for `%p`.
     fn next_address(&mut self) -> usize {
-        if let Some(tvs) = self.typvals() {
-            return tv_ptr(tvs, &mut self.arg_idx);
-        }
-        match self.next_value() {
-            Some(FmtArg::Ptr(at)) => at.addr(),
-            Some(FmtArg::Str(text)) => text.as_ptr().addr(),
-            Some(FmtArg::Int(n)) => usize::try_from(n.cast_unsigned()).unwrap_or(usize::MAX),
-            Some(FmtArg::UInt(n)) => usize::try_from(n).unwrap_or(usize::MAX),
-            Some(FmtArg::Float(_)) | None => 0,
-        }
+        self.next().map_or(0, |at| self.from.address(at))
     }
 
-    /// The next argument's text, `None` for a null one. A pointer is never
-    /// read: it prints as a null one. A Number is rendered into `numbuf`.
-    fn next_string<'b>(&mut self, numbuf: &'b mut NumBuf) -> Option<Cow<'b, [u8]>>
+    /// The next argument's text, `None` for a null one. One that is not text
+    /// is rendered into `scratch`.
+    fn next_string<'b>(&mut self, scratch: &'b mut A::Scratch) -> Option<Cow<'b, [u8]>>
     where
         'a: 'b,
     {
-        if let Some(tvs) = self.typvals() {
-            return tv_str(tvs, &mut self.arg_idx, numbuf);
-        }
-        match self.next_value()? {
-            FmtArg::Str(text) => Some(Cow::Borrowed(text)),
-            _ => None,
-        }
+        let from = self.from;
+        self.next().and_then(|at| from.text(at, scratch))
     }
 }
 
@@ -215,7 +161,7 @@ impl<'a> Args<'a> {
 
 /// A parsed `%` conversion: everything between the `%` and the end of the
 /// specifier, plus the two padding counts the render step fills in.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Conversion {
     pub(super) min_field_width: usize,
     pub(super) precision: usize,
@@ -249,23 +195,23 @@ pub(super) enum Body<'b> {
 
 /// Read the number a `*` field width or precision refers to.
 ///
-/// `digstart` is only used to quote the offending digits in `E1510`; the
-/// value-array spelling clamps instead of raising, because an internal
-/// `vim_snprintf` has no user to blame.
-fn star_argument(args: &mut Args, fmt: &[u8], p: &mut usize, digstart: usize) -> Result<c_int, ()> {
-    let typed = args.typvals().is_some();
+/// `digstart` is only used to quote the offending digits; a format that is
+/// not checked clamps instead of raising, because there is no user to blame.
+fn star_argument<'f, A: Arguments>(
+    args: &mut Args<'_, A>,
+    fmt: &'f [u8],
+    p: &mut usize,
+    digstart: usize,
+) -> Result<c_int, FormatError<'f>> {
     // `*N$` addresses the width argument positionally.
-    if ascii_isdigit(c_int::from(byte_at(fmt, *p))) {
-        args.arg_idx = get_unsigned_int(fmt, digstart, p, typed)
-            .ok_or(())?
-            .cast_signed();
+    if byte_at(fmt, *p).is_ascii_digit() {
+        args.arg_idx = get_unsigned_int(fmt, digstart, p, A::CHECKED)?;
         *p += 1; // step over the '$'
     }
     let mut j = low32(args.next_bits()).cast_signed();
     if j > MAX_ALLOWED_STRING_WIDTH {
-        if typed {
-            format_overflow_error(fmt, digstart);
-            return Err(());
+        if A::CHECKED {
+            return Err(FormatError::TooLarge(digits_at(fmt, digstart)));
         }
         j = MAX_ALLOWED_STRING_WIDTH;
     }
@@ -277,38 +223,29 @@ fn star_argument(args: &mut Args, fmt: &[u8], p: &mut usize, digstart: usize) ->
 /// `*p` stands on the `%` of a conversion in `fmt`. Reads arguments as it
 /// goes: a `*` width or precision consumes one before the conversion's own
 /// argument.
-fn parse_conversion(args: &mut Args, fmt: &[u8], p: &mut usize) -> Result<Conversion, ()> {
-    let typed = args.typvals().is_some();
+fn parse_conversion<'f, A: Arguments>(
+    args: &mut Args<'_, A>,
+    fmt: &'f [u8],
+    p: &mut usize,
+) -> Result<Conversion, FormatError<'f>> {
     let mut c = Conversion {
-        min_field_width: 0,
-        precision: 0,
-        precision_specified: false,
-        zero_padding: false,
-        justify_left: false,
-        alternate_form: false,
-        force_sign: false,
         space_for_positive: true,
-        length_modifier: 0,
-        fmt_spec: 0,
-        zeros_to_pad: 0,
-        zero_insertion_ind: 0,
+        ..Conversion::default()
     };
     let at = |i: usize| byte_at(fmt, i);
-    let digit = |i: usize| ascii_isdigit(c_int::from(byte_at(fmt, i)));
+    let digit = |i: usize| byte_at(fmt, i).is_ascii_digit();
 
     *p += 1; // step over the '%'
 
     // A leading run of digits followed by '$' names the argument.
-    let mut pos_arg = -1;
+    let mut pos_arg = None;
     let mut ptype = *p;
     while digit(ptype) {
         ptype += 1;
     }
     if at(ptype) == b'$' {
         let digstart = *p;
-        pos_arg = get_unsigned_int(fmt, digstart, p, typed)
-            .ok_or(())?
-            .cast_signed();
+        pos_arg = Some(get_unsigned_int(fmt, digstart, p, A::CHECKED)?);
         *p += 1; // step over the '$'
     }
 
@@ -339,7 +276,7 @@ fn parse_conversion(args: &mut Args, fmt: &[u8], p: &mut usize) -> Result<Conver
         }
     } else if digit(*p) {
         let digstart = *p;
-        c.min_field_width = get_unsigned_int(fmt, digstart, p, typed).ok_or(())? as usize;
+        c.min_field_width = get_unsigned_int(fmt, digstart, p, A::CHECKED)?;
     }
 
     // Precision. A negative `*` precision is as good as none.
@@ -348,19 +285,16 @@ fn parse_conversion(args: &mut Args, fmt: &[u8], p: &mut usize) -> Result<Conver
         c.precision_specified = true;
         if digit(*p) {
             let digstart = *p;
-            c.precision = get_unsigned_int(fmt, digstart, p, typed).ok_or(())? as usize;
+            c.precision = get_unsigned_int(fmt, digstart, p, A::CHECKED)?;
         } else if at(*p) == b'*' {
             // Note the asymmetry with the width above: this `digstart`
             // includes the `*`, so `E1510` quotes it too.
             let digstart = *p;
             *p += 1;
             let j = star_argument(args, fmt, p, digstart)?;
-            if j >= 0 {
-                c.precision = as_index(j);
-            } else {
-                c.precision_specified = false;
-                c.precision = 0;
-            }
+            // (A negative one leaves the precision at 0, unspecified.)
+            c.precision_specified = j >= 0;
+            c.precision = usize::try_from(j).unwrap_or(0);
         }
     }
 
@@ -392,13 +326,16 @@ fn parse_conversion(args: &mut Args, fmt: &[u8], p: &mut usize) -> Result<Conver
         _ => {}
     }
 
-    // Every Vimscript Number is 64-bit, so an integer conversion with
-    // no length modifier still has to be read at the widest type.
-    if typed && c.length_modifier == 0 && matches!(c.fmt_spec, b'd' | b'u' | b'o' | b'x' | b'X') {
+    // A checked format's numbers are all 64-bit, so an integer conversion
+    // with no length modifier still has to be read at the widest type.
+    if A::CHECKED
+        && c.length_modifier == 0
+        && matches!(c.fmt_spec, b'd' | b'u' | b'o' | b'x' | b'X')
+    {
         c.length_modifier = b'L';
     }
 
-    if pos_arg != -1 {
+    if let Some(pos_arg) = pos_arg {
         args.arg_idx = pos_arg;
     }
     Ok(c)
@@ -414,13 +351,13 @@ fn parse_conversion(args: &mut Args, fmt: &[u8], p: &mut usize) -> Result<Conver
 /// precision bounds the cell count, and the field width is then corrected
 /// by the difference between bytes and cells so that padding still lines
 /// up on screen.
-fn render_string<'b, 'a: 'b>(
+fn render_string<'b, 'a: 'b, A: Arguments>(
     c: &mut Conversion,
-    args: &mut Args<'a>,
+    args: &mut Args<'a, A>,
     fmt: &'b [u8],
     p: usize,
     tmp: &mut [u8; TMP],
-    numbuf: &'b mut NumBuf,
+    scratch: &'b mut A::Scratch,
 ) -> Body<'b> {
     match c.fmt_spec {
         b'%' => Body::At(&fmt[p..=p]),
@@ -432,7 +369,7 @@ fn render_string<'b, 'a: 'b>(
         }
         // b's' | b'S'
         _ => {
-            let Some(text) = args.next_string(numbuf) else {
+            let Some(text) = args.next_string(scratch) else {
                 return Body::At(b"[NULL]");
             };
             // (The 2^31 clamp on the precision is upstream's, for a
@@ -447,16 +384,17 @@ fn render_string<'b, 'a: 'b>(
             };
 
             if c.fmt_spec == b'S' {
+                let widths = args.from.widths();
                 let mut cells: usize = 0;
                 let mut at = 0;
                 while at < text.len() {
                     let rest = &text[at..];
-                    let cell = cells_at(rest).cast_unsigned() as usize;
+                    let cell = usize::from(widths.cells_in(rest, 0));
                     if c.precision_specified && cells + cell > c.precision {
                         break;
                     }
                     cells += cell;
-                    at += cluster_len(rest);
+                    at += cluster_len_in(rest, 0, widths.joins());
                 }
                 str_arg_l = at;
                 if c.min_field_width != 0 {
@@ -506,7 +444,11 @@ impl core::fmt::Write for TmpWriter<'_> {
 /// bit by bit), and then `zero_insertion_ind` is moved past whatever must
 /// stay in front of the zeros -- a `-` sign, or an alternate-form `0x`
 /// prefix.
-fn render_integer(c: &mut Conversion, args: &mut Args, tmp: &mut [u8; TMP]) -> Body<'static> {
+fn render_integer<A: Arguments>(
+    c: &mut Conversion,
+    args: &mut Args<'_, A>,
+    tmp: &mut [u8; TMP],
+) -> Body<'static> {
     // `arg_sign` is 0 for zero, 1 for positive, -1 for negative; an
     // unsigned value is never negative.
     let mut arg_sign = 0;
@@ -678,28 +620,25 @@ fn emit_conversion(sink: &mut Sink, c: &Conversion, body: &[u8]) {
     }
 }
 
-/// The formatter: `fmt` (which holds no NUL) with the arguments `src` holds,
-/// into `out`.
+/// The formatter: `fmt`, which holds no NUL, with the arguments `from`
+/// holds, into `out`.
 ///
 /// Returns the length the result *would* have had, excluding the NUL, so an
 /// answer at or past `out.len()` means the output was truncated. A format the
 /// positional pass rejects answers 0 and leaves `out` alone; one a conversion
-/// rejects midway (an `E1510`) leaves what was written so far, unterminated.
-pub(in crate::strings) fn format(out: &mut [u8], fmt: &[u8], src: Source<'_>) -> usize {
-    let tvs = match src {
-        Source::Typvals(tvs) => Some(tvs),
-        Source::Values(_) => None,
-    };
+/// rejects midway ([`FormatError::TooLarge`]) leaves what was written so far, unterminated.
+pub fn format<A: Arguments>(out: &mut [u8], fmt: &[u8], from: &A) -> usize {
     let mut types = PosTypes::new();
-    if parse_fmt_types(&mut types, fmt, tvs.is_some(), tvs.map(<[TypVal]>::len)).is_err() {
+    let argc = A::CHECKED.then(|| from.count());
+    if let Err(error) = parse_fmt_types(&mut types, fmt, argc) {
+        from.refuse(error);
         return 0;
     }
-    let num_posarg = types.len();
 
-    let mut args = Args { src, arg_idx: 1 };
+    let mut args = Args { from, arg_idx: 1 };
     let mut sink = Sink::new(out);
     let mut tmp = [0u8; TMP];
-    let mut numbuf = NumBuf::new();
+    let mut scratch = A::Scratch::default();
     let mut p = 0;
 
     while p < fmt.len() {
@@ -714,18 +653,25 @@ pub(in crate::strings) fn format(out: &mut [u8], fmt: &[u8], src: Source<'_>) ->
             continue;
         }
 
-        let Ok(mut c) = parse_conversion(&mut args, fmt, &mut p) else {
-            return sink.produced;
+        let mut c = match parse_conversion(&mut args, fmt, &mut p) {
+            Ok(c) => c,
+            Err(error) => {
+                from.refuse(error);
+                return sink.produced;
+            }
         };
 
         let body = match c.fmt_spec {
             b'%' | b'c' | b's' | b'S' => {
-                render_string(&mut c, &mut args, fmt, p, &mut tmp, &mut numbuf)
+                render_string(&mut c, &mut args, fmt, p, &mut tmp, &mut scratch)
             }
             b'd' | b'u' | b'b' | b'B' | b'o' | b'x' | b'X' | b'p' => {
                 render_integer(&mut c, &mut args, &mut tmp)
             }
-            b'f' | b'F' | b'e' | b'E' | b'g' | b'G' => render_float(&mut c, &mut args, &mut tmp),
+            b'f' | b'F' | b'e' | b'E' | b'g' | b'G' => {
+                let f = args.next_float();
+                render_float(&mut c, f, &mut tmp)
+            }
             _ => {
                 // Not a conversion at all: the character is copied
                 // through, flags and width discarded.
@@ -748,14 +694,16 @@ pub(in crate::strings) fn format(out: &mut [u8], fmt: &[u8], src: Source<'_>) ->
     }
 
     sink.terminate();
-    // `printf()` complains about arguments it was not asked for.
-    let unused = if num_posarg != 0 {
-        num_posarg
-    } else {
-        usize::try_from(args.arg_idx - 1).unwrap_or(usize::MAX)
-    };
-    if tvs.is_some_and(|tvs| unused < tvs.len()) {
-        emsg(gettext(E_TOO_MANY_ARGS));
+    // A user hears about arguments the format did not ask for.
+    if A::CHECKED {
+        let used = if types.is_empty() {
+            args.arg_idx - 1
+        } else {
+            types.len()
+        };
+        if used < from.count() {
+            from.refuse(FormatError::UnusedArgument);
+        }
     }
     sink.produced
 }

@@ -7,7 +7,6 @@ use core::ffi::{CStr, c_int};
 
 use crate::eval::callback_call;
 use crate::eval::typval::Function;
-use crate::eval::typval::NUMBUFLEN;
 use crate::eval::typval::ValueHost;
 use crate::eval::userfunc::{
     func_ptr_unref, func_ref_name, func_unref_name, is_funccal_local_dict,
@@ -21,8 +20,7 @@ use crate::lua::executor::{api_new_luaref, release_luaref};
 use crate::message::emsg;
 use crate::message_fmt::report_emsg;
 use crate::os::input::{fast_breakcheck, line_breakcheck};
-use crate::strings::format_float_g;
-use crate::types::{Callback, Dict, Failed, Float, LuaRef, TypVal, UserFunc};
+use crate::types::{Callback, Dict, Failed, LuaRef, TypVal, UserFunc};
 use std::rc::Rc;
 
 /// The editor, as the value model sees it.
@@ -86,10 +84,6 @@ impl ValueHost for EditorValues {
 
     fn call_callback(&self, callback: &Callback, args: &[TypVal], result: &mut TypVal) {
         let _ = callback_call(callback, args, result);
-    }
-
-    fn format_float(&self, value: Float, buffer: &mut [u8; NUMBUFLEN]) -> usize {
-        format_float_g(value, buffer)
     }
 
     fn reads_released(&self) {

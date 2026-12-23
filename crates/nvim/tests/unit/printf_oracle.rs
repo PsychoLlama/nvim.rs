@@ -21,7 +21,7 @@ use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_ulong};
 use std::io::Write;
 
 use neovim::format_into;
-use neovim::strings::{FmtArg, format_into};
+use neovim::strings::FmtArg;
 
 use crate::support::corpus::{Digest, corpus};
 use crate::support::{Probe, editor_lock};

@@ -101,6 +101,7 @@ pub mod path;
 pub(crate) mod plines;
 pub mod popupmenu;
 pub mod pos;
+pub use ::printf::{format_into, formatted};
 pub mod profile;
 pub mod quickfix;
 pub mod regexp;

@@ -174,6 +174,7 @@ fn describe_char(c: Codepoint, spaced: bool, need_clear: &mut bool) {
     let digraph = digraph.unwrap_or([0; 3]);
     let room = IOSIZE as usize - line.len();
     let fmt = gettext(fmt).to_bytes();
+    let c = i64::from(c);
     let rest = crate::formatted!(room, fmt, c, c, c, cstr::in_bytes(&digraph));
     line.extend_from_slice(&rest);
     emit_line(&line, need_clear);
