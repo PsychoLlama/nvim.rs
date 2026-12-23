@@ -2299,6 +2299,18 @@ describe('api/buf', function()
 
   describe('nvim_buf_get_offset', function()
     local get_offset = api.nvim_buf_get_offset
+    it('counts a line just replaced in a buffer that is not current', function()
+      local buf = api.nvim_create_buf(true, false)
+      api.nvim_buf_set_lines(buf, 0, -1, true, { 'aaa', 'bbb', 'ccc' })
+      eq(8, get_offset(buf, 2))
+      fn.setbufline(buf, 1, 'aaaaaaaaaa')
+      eq(15, get_offset(buf, 2))
+
+      -- The empty line that stands in for no lines.
+      api.nvim_buf_set_lines(buf, 0, -1, true, {})
+      eq(1, get_offset(buf, 1))
+    end)
+
     it('works', function()
       api.nvim_buf_set_lines(0, 0, -1, true, { 'Some\r', 'exa\000mple', '', 'buf\rfer', 'text' })
       eq(5, api.nvim_buf_line_count(0))

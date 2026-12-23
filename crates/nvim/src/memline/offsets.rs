@@ -52,7 +52,7 @@ impl Buf {
         // does invalidate the cache for the time being.
         let can_cache = lnum != LineNr::ZERO && !crlf && b.ml().cached_lnum() == lnum;
         if lnum == LineNr::ZERO || b.ml().cached_lnum() < lnum || !no_ff {
-            ml_flush_line(Buf::current());
+            ml_flush_line(b);
         } else if can_cache && b.ml().cached_offset() > 0 {
             // Cut to the callers' `int`, as the walk's answer is.
             return Some(
