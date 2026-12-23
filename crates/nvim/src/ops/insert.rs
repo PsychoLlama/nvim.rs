@@ -26,7 +26,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::extmark::EXTMARK_UNDO;
+use crate::change::replace_in_line;
 use crate::mbyte::Codepoint;
 use crate::memline::MlFlags;
 use crate::narrow::len_as_int;
@@ -382,7 +382,7 @@ fn replay_change(op: &OpArg, bd: &mut BlockDef, mut pre_textlen: c_int, pre_inde
     // Every line the walk reaches is one of the region's, so it is a line of
     // the current buffer.  A later read flushes the line data, so the
     // inserted text is copied out before anything else touches the buffer.
-    let (ins_len, ins_text) = {
+    let ins_text = {
         let mut lines = Lines::current();
         let firstline = lines.line(op.start.lnum);
         // Auto-indenting may have changed the indent. If the cursor was past
@@ -396,15 +396,14 @@ fn replay_change(op: &OpArg, bd: &mut BlockDef, mut pre_textlen: c_int, pre_inde
         if ins_len <= 0 {
             return;
         }
-        // Clamped for the same reason as in `copy_first_line_to_block`, and
-        // the length taken from what was copied so the two cannot disagree.
+        // Clamped for the same reason as in `copy_first_line_to_block`.
         let at = usize::try_from(bd.textcol)
             .unwrap_or(0)
             .min(firstline.len());
         let end = (at + width(ins_len)).min(firstline.len());
         let text = firstline[at..end].to_vec();
         drop(firstline);
-        (len_as_int(text.len()), text)
+        text
     };
 
     let mut linenr = op.start.lnum + 1;
@@ -422,33 +421,10 @@ fn replay_change(op: &OpArg, bd: &mut BlockDef, mut pre_textlen: c_int, pre_inde
                 getvpos(Win::current(), &mut vpos, op.start_vcol);
             }
 
-            // Up to the block's column, then the pad, then the text, then
-            // the rest of the old line.  The borrow ends before
-            // `ml_replace` writes it back.
-            let line = {
-                let mut lines = Lines::current();
-                let oldp = lines.line(linenr);
-                let at = usize::try_from(bd.textcol).unwrap_or(0).min(oldp.len());
-                let mut line =
-                    Vec::with_capacity(oldp.len() + width(vpos.coladd) + width(ins_len) + 1);
-                line.extend_from_slice(&oldp[..at]);
-                line.resize(line.len() + width(vpos.coladd), b' ');
-                line.extend_from_slice(&ins_text);
-                line.extend_from_slice(&oldp[at..]);
-                line
-            };
-            let _ = ml_replace_buf_text(Buf::current(), linenr, &line);
-            let splice = vpos.coladd + ins_len;
-            let row = linenr.get() - 1;
-            let buffer = Buf::current();
-            extmark_splice_cols(
-                buffer,
-                row,
-                bd.textcol,
-                ColNr::ZERO,
-                ColNr::new(splice),
-                EXTMARK_UNDO,
-            );
+            // The pad, then the text.
+            let mut new = vec![b' '; width(vpos.coladd)];
+            new.extend_from_slice(&ins_text);
+            let _ = replace_in_line(Buf::current(), linenr, bd.textcol, 0, &new);
         }
         linenr += 1;
     }

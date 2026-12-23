@@ -20,6 +20,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::change::replace_in_line;
 use crate::extmark::EXTMARK_UNDO;
 use crate::guard::Suppress;
 use crate::mbyte::Codepoint;
@@ -250,36 +251,11 @@ fn delete_block(op: &mut OpArg) -> Result<(), UndoFailed> {
             // The line loses the block's text and gains the padding that
             // replaces the characters it only partly covers -- and a
             // deleted TAB can be replaced by more spaces than it took, so
-            // the line may *grow*.  Upstream sizes the allocation as
-            // `oldlen - n` in `size_t` and relies on the wraparound when it
-            // does; here the two parts are counted separately, which needs
-            // no wraparound and is the same allocation.
+            // the line may *grow*.
             let pad = bd.startspaces + bd.endspaces;
-            // The line minus the block plus the padding.  The borrow ends
-            // before `ml_replace` writes it back.
-            let line = {
-                let mut lines = Lines::current();
-                let oldp = lines.line(lnum);
-                let at = usize::try_from(bd.textcol).unwrap_or(0).min(oldp.len());
-                let after = at + usize::try_from(bd.textlen).unwrap_or(0);
-                let mut line =
-                    Vec::with_capacity(oldp.len() + usize::try_from(pad).unwrap_or(0) + 1);
-                line.extend_from_slice(&oldp[..at]);
-                line.resize(line.len() + usize::try_from(pad).unwrap_or(0), b' ');
-                line.extend_from_slice(&oldp[after.min(oldp.len())..]);
-                line
-            };
-            let _ = ml_replace_buf_text(Buf::current(), lnum, &line);
-            let row = lnum.get() - 1;
-            let buffer = Buf::current();
-            extmark_splice_cols(
-                buffer,
-                row,
-                bd.textcol,
-                ColNr::new(bd.textlen),
-                ColNr::new(pad),
-                EXTMARK_UNDO,
-            );
+            let pad = vec![b' '; usize::try_from(pad).unwrap_or(0)];
+            let len = usize::try_from(bd.textlen).unwrap_or(0);
+            let _ = replace_in_line(Buf::current(), lnum, bd.textcol, len, &pad);
         }
         lnum += 1;
     }

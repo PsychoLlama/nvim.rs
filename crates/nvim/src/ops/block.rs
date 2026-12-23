@@ -29,7 +29,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::extmark::EXTMARK_UNDO;
+use crate::change::replace_in_line;
 use crate::narrow::len_as_int;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
@@ -98,10 +98,9 @@ pub(crate) fn block_insert(op: &OpArg, s: &[u8], b_insert: bool, bdp: &mut Block
             offset = bdp.textcol + bdp.textlen;
         }
 
-        // The rebuilt line, and where the tail of the old one resumes. The
-        // borrow ends before `ml_replace` writes it back.
+        // What goes in, where, and how many bytes it replaces.
         let mut skipped = 0;
-        let (line, startcol) = {
+        let (new, startcol) = {
             let mut lines = Lines::current();
             let oldp = lines.line(lnum);
 
@@ -114,20 +113,16 @@ pub(crate) fn block_insert(op: &OpArg, s: &[u8], b_insert: bool, bdp: &mut Block
             debug_assert!(count >= 0);
 
             let at = usize::try_from(offset).unwrap_or(0).min(oldp.len());
-            let mut line = Vec::with_capacity(oldp.len() + width(spaces) + s.len() + 1);
-            line.extend_from_slice(&oldp[..at]);
-            line.resize(line.len() + width(spaces), b' ');
-            line.extend_from_slice(s);
+            let mut new = vec![b' '; width(spaces)];
+            new.extend_from_slice(s);
 
             let startcol = offset;
             offset += len_as_int(s.len());
-            let mut tail = at;
             if spaces > 0 && !bdp.is_short {
                 if byte_at(&oldp, at) == b'\t' {
                     // Post-padding: the rest of the TAB being split, which
                     // is then dropped rather than copied.
-                    line.resize(line.len() + width(ts_val - spaces), b' ');
-                    tail = at + 1;
+                    new.resize(new.len() + width(ts_val - spaces), b' ');
                     count += 1;
                     skipped = 1;
                 } else {
@@ -138,21 +133,11 @@ pub(crate) fn block_insert(op: &OpArg, s: &[u8], b_insert: bool, bdp: &mut Block
             if spaces > 0 {
                 offset += count;
             }
-            line.extend_from_slice(&oldp[tail.min(oldp.len())..]);
             drop(oldp);
-            (line, startcol)
+            (new, startcol)
         };
 
-        let _ = ml_replace_buf_text(Buf::current(), lnum, &line);
-        let splice = offset - startcol;
-        extmark_splice_cols(
-            Buf::current(),
-            lnum.get() - 1,
-            startcol,
-            ColNr::new(skipped),
-            ColNr::new(splice),
-            EXTMARK_UNDO,
-        );
+        let _ = replace_in_line(Buf::current(), lnum, startcol, skipped, &new);
 
         if lnum == op.end.lnum {
             // `']` goes to the end of the block, not the end of the insert

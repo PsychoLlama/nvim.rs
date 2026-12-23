@@ -11,12 +11,11 @@
 use crate::ascii::ascii_isdigit;
 use crate::buffer_updates::buf_updates_send_changes;
 use crate::change::changed_lines;
+use crate::change::replace_in_line;
 use crate::charset::skip;
 use crate::cstr::byte_at;
-use crate::extmark::EXTMARK_UNDO;
-use crate::extmark::extmark_splice_cols;
 use crate::mbyte::cluster_len;
-use crate::memline::{Lines, ml_replace_buf_text};
+use crate::memline::Lines;
 use crate::message::E_MODIFIABLE;
 use crate::message::emsg;
 use crate::ops::skip_comment;
@@ -77,39 +76,22 @@ pub(super) fn fold_add_marker(buffer: Buf, pos: Pos, marker: &[u8]) {
     if u_save(lnum - 1, lnum + 1).is_err() {
         return;
     }
-    // A copy, because the line is rewritten from it below.
     let text = Lines::in_buffer(buffer).line_copy(lnum);
     // Does the line already end inside a comment?
     let (_, line_is_comment) = skip_comment(&text, false, false, false);
 
-    let mut new = Vec::with_capacity(text.len() + marker.len() + cms.len() + 1);
-    new.extend_from_slice(&text);
-    let added = match text_at {
+    let mut new = Vec::with_capacity(marker.len() + cms.len());
+    match text_at {
         // No '%s' in 'commentstring', or the line already is a comment:
         // the marker goes on bare.
         Some(at) if !line_is_comment => {
             new.extend_from_slice(&cms[..at]);
             new.extend_from_slice(marker);
             new.extend_from_slice(&cms[at + 2..]);
-            marker.len() + cms.len() - 2
         }
-        _ => {
-            new.extend_from_slice(marker);
-            marker.len()
-        }
-    };
-    new.push(b'\0');
-    let _ = ml_replace_buf_text(buffer, lnum, &new[..new.len() - 1]);
-    if added != 0 {
-        extmark_splice_cols(
-            buffer,
-            lnum.get() - 1,
-            ColNr::from_index(text.len()),
-            ColNr::ZERO,
-            ColNr::from_index(added),
-            EXTMARK_UNDO,
-        );
+        _ => new.extend_from_slice(marker),
     }
+    let _ = replace_in_line(buffer, lnum, ColNr::from_index(text.len()), 0, &new);
 }
 
 impl Win {
@@ -144,8 +126,7 @@ pub(super) fn fold_del_marker(buffer: Buf, lnum: LineNr, marker: &[u8]) {
     // A copy: `u_save` may run autocommands, which may set 'commentstring'.
     let cms = buffer.read().b_p_cms.get();
     let text_at = cms.windows(2).position(|w| w == b"%s");
-    // A copy, because the line is rewritten from it below and `u_save` runs
-    // in between.
+    // A copy, because `u_save` runs before the line is changed.
     let text = Lines::in_buffer(buffer).line_copy(lnum);
 
     let Some(mut start) = (0..text.len()).find(|&at| text[at..].starts_with(marker)) else {
@@ -169,19 +150,7 @@ pub(super) fn fold_del_marker(buffer: Buf, lnum: LineNr, marker: &[u8]) {
     if u_save(lnum - 1, lnum + 1).is_err() {
         return;
     }
-    let mut new = Vec::with_capacity(text.len() - len + 1);
-    new.extend_from_slice(&text[..start]);
-    new.extend_from_slice(&text[start + len..]);
-    new.push(b'\0');
-    let _ = ml_replace_buf_text(buffer, lnum, &new[..new.len() - 1]);
-    extmark_splice_cols(
-        buffer,
-        lnum.get() - 1,
-        ColNr::from_index(start),
-        ColNr::from_index(len),
-        ColNr::ZERO,
-        EXTMARK_UNDO,
-    );
+    let _ = replace_in_line(buffer, lnum, ColNr::from_index(start), len, b"");
 }
 
 /// Parse 'foldmarker' and set "foldstartmarkerlen" and "foldendmarkerlen".

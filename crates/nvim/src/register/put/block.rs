@@ -10,10 +10,12 @@
 
 #![forbid(unsafe_code)]
 
+use crate::change::replace_in_line;
 use crate::cstr;
 use crate::extmark::EXTMARK_UNDO;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{c_char_info, c_next_cluster, head_off};
+use crate::memline::ml_replace_buf_text;
 use crate::narrow::len_as_int;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
@@ -182,12 +184,12 @@ impl Put {
         totlen: &mut size_t,
     ) -> Result<(), Stopped> {
         // Pasting past the end of the buffer appends empty lines.
-        let mut lines_appended = 0;
+        let mut is_appended = false;
         if Win::current().cursor().lnum() > Buf::current().line_count() {
             let last = Buf::current().line_count();
             ml_append_cstr(last, c"").map_err(|_| Stopped::NoLine)?;
             self.nr_lines += 1;
-            lines_appended = 1;
+            is_appended = true;
         }
 
         let lnum = Win::current().cursor().lnum();
@@ -218,42 +220,32 @@ impl Put {
         *totlen =
             pad(self.count) * pad(yanklen + spaces) + pad(land.startspaces) + pad(land.endspaces);
 
-        // Lay the new line out: the head of the old line, the block's left
+        // Lay out what goes in: the block's left
         // padding, `count` copies of the block's line each with its own right
-        // padding, the spaces replacing the back half of a split tab, and
-        // finally the rest of the old line.
-        let textcol = pad(land.textcol.get());
-        let mut newline = Vec::with_capacity(*totlen + old.len() + 1);
-        newline.extend_from_slice(&old[..textcol]);
-        newline.resize(newline.len() + pad(land.startspaces), b' ');
+        // padding, and the spaces replacing the back half of a split tab.
+        drop(old);
+        let mut new = Vec::with_capacity(*totlen);
+        new.resize(pad(land.startspaces), b' ');
         for j in 0..self.count {
-            newline.extend_from_slice(put);
+            new.extend_from_slice(put);
             // The block's right padding only goes in if there is text
             // behind it; otherwise it would be trailing white space.
             if (j < self.count - 1 || !land.shortline) && spaces > 0 {
-                newline.resize(newline.len() + pad(spaces), b' ');
+                new.resize(new.len() + pad(spaces), b' ');
             } else {
                 *totlen -= pad(spaces);
             }
         }
-        newline.resize(newline.len() + pad(land.endspaces), b' ');
-        // The rest of the old line.
-        newline.extend_from_slice(&old[textcol + pad(land.delcount)..]);
-        drop(old);
-        // Neither the buffer's line nor the register's holds a NUL.
-        let _ = ml_replace_owned(lnum, XString::from_vec(newline));
-
+        new.resize(new.len() + pad(land.endspaces), b' ');
         let buf = Buf::current();
-        let at = Win::current().cursor().lnum() - 1;
-        let inserted = len_as_int(*totlen) + lines_appended;
-        extmark_splice_cols(
-            buf,
-            at.get(),
-            land.textcol,
-            ColNr::new(land.delcount),
-            ColNr::new(inserted),
-            EXTMARK_UNDO,
-        );
+        if is_appended {
+            let _ = ml_replace_buf_text(buf, lnum, &new);
+            let size = ColNr::from_index(new.len() + 1);
+            let (row, zero) = (lnum.get() - 1, ColNr::ZERO);
+            extmark_splice_cols(buf, row, land.textcol, zero, size, EXTMARK_UNDO);
+        } else {
+            let _ = replace_in_line(buf, lnum, land.textcol, pad(land.delcount), &new);
+        }
 
         Win::current()
             .cursor()

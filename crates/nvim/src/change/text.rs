@@ -25,6 +25,8 @@ use crate::siemsg;
 use core::ffi::c_int;
 
 use super::*;
+use crate::extmark::EXTMARK_UNDO;
+use crate::memline::ml_replace_buf_owned;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::types::Failed;
@@ -179,6 +181,42 @@ pub fn ins_char_bytes(new: &[u8]) {
             .cursor()
             .set_col(Win::current().cursor().col() + len_as_int(charlen));
     }
+}
+
+/// Replace the `old_len` bytes from column `at` of line `lnum` with `new`, and
+/// move the extmarks along. Both are cut to what the line holds.
+///
+/// The caller has saved the line for undo, and still has to call one of the
+/// `changed_*` functions.
+pub(crate) fn replace_in_line(
+    buffer: Buf,
+    lnum: LineNr,
+    at: ColNr,
+    old_len: usize,
+    new: &[u8],
+) -> Result<(), Failed> {
+    let (line, at, old_len) = {
+        let mut lines = buffer.lines();
+        let old = lines.line(lnum);
+        let at = usize::try_from(at).unwrap_or(0).min(old.len());
+        let old_len = old_len.min(old.len() - at);
+        let mut line = XString::with_capacity(old.len() - old_len + new.len());
+        line.push_bytes(&old[..at]);
+        line.push_bytes(new);
+        line.push_bytes(&old[at + old_len..]);
+        drop(old);
+        (line, at, old_len)
+    };
+    ml_replace_buf_owned(buffer, lnum, line)?;
+    extmark_splice_cols(
+        buffer,
+        lnum.get() - 1,
+        ColNr::from_index(at),
+        ColNr::from_index(old_len),
+        ColNr::from_index(new.len()),
+        EXTMARK_UNDO,
+    );
+    Ok(())
 }
 
 /// Insert `text` at the cursor, all at once.
