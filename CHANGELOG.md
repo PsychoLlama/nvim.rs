@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2026.12.23-c88acef0a9]
+
 ### Changed
 
 - Reimplemented behind crate boundaries: the compositor (floats, the message area and the popup menu), highlight groups and `:highlight`, syntax highlighting, mappings and abbreviations, and Vimscript's values (numbers, strings, lists, dictionaries, blobs and partials).
@@ -587,7 +589,8 @@ Safety foundation: make undefined behavior observable, then structurally shrink 
 
 First tagged release (unstable). The c2rust transpile of Neovim from C to Rust, made to build and pass the functional, old, and unit suites, with the CalVer release pipeline in place. The starting point: ~1.21M lines of mostly `unsafe` Rust with no user-visible change from upstream.
 
-[Unreleased]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.17-7306372cb7...HEAD
+[Unreleased]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.23-c88acef0a9...HEAD
+[2026.12.23-c88acef0a9]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.17-7306372cb7...2026.12.23-c88acef0a9
 [2026.12.17-7306372cb7]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.14-23f2fd360d...2026.12.17-7306372cb7
 [2026.12.14-23f2fd360d]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.10-f22a2446cb...2026.12.14-23f2fd360d
 [2026.12.10-f22a2446cb]: https://github.com/PsychoLlama/nvim.rs/compare/2026.12.06-317b38e729...2026.12.10-f22a2446cb
