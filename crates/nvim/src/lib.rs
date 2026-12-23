@@ -132,7 +132,6 @@ pub(crate) mod ui_client;
 pub mod ui_compositor;
 pub mod undo;
 pub(crate) mod usercmd;
-pub mod variadic;
 pub(crate) mod version;
 pub mod viml;
 pub mod window;

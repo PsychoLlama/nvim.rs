@@ -3,7 +3,7 @@
 //! Everything else comes straight from that crate: modules `use libc::{..}`
 //! and link against the platform C library. What is left here is the genuine
 //! remainder -- glibc's `__ctype_b_loc` table, the `getc`/`putc`
-//! and `vsnprintf` prototypes the crate omits, `<wctype.h>`'s
+//! prototypes the crate omits, `<wctype.h>`'s
 //! `towupper`/`towlower`, `strtoimax`, `tzset`, and the four `static mut`
 //! globals -- plus the Rust stand-ins the `just miri` lane needs for the
 //! handful of string functions it reaches, which Miri cannot call through.
@@ -18,16 +18,18 @@
 // extern block below, and declaring the foreign surface is this file's
 // entire job.
 
-use ::libc::{FILE, intmax_t, size_t};
+#[cfg(miri)]
+use ::libc::size_t;
+use ::libc::{FILE, intmax_t};
 
 /// `wchar_t` widened for `towupper`/`towlower`. The `libc` crate has no
 /// `<wchar.h>` types, so this boundary owns its own argument type.
 pub type wint_t = ::core::ffi::c_uint;
 
-// Miri interprets MIR and cannot call the platform C library, so these six
+// Miri interprets MIR and cannot call the platform C library, so these five
 // take the Rust definitions further down instead of the crate's declarations.
 #[cfg(not(miri))]
-pub use ::libc::{memmove, snprintf, strchr, strncasecmp, strncmp, strstr};
+pub use ::libc::{memmove, strchr, strncasecmp, strncmp, strstr};
 
 /// `strncasecmp` over two C strings: at most `len` bytes, folded with the
 /// process locale's table. A `len` past the shorter string's end compares its
@@ -119,14 +121,6 @@ unsafe extern "C" {
     #[cfg(not(miri))]
     pub fn towupper(__wc: wint_t) -> wint_t;
 
-    /// Takes a `va_list`, which the `libc` crate has no spelling for.
-    pub fn vsnprintf(
-        __s: *mut ::core::ffi::c_char,
-        __maxlen: size_t,
-        __format: *const ::core::ffi::c_char,
-        __arg: ::core::ffi::VaList,
-    ) -> ::core::ffi::c_int;
-
     /// `<inttypes.h>`, which the `libc` crate does not cover.
     #[cfg(not(miri))]
     pub fn strtoimax(
@@ -148,168 +142,6 @@ unsafe extern "C" {
 // Miri interprets MIR and cannot call the platform C library, so the pure
 // string functions the `just miri` test lane reaches get Rust definitions
 // with C-locale semantics here. Same import path, link-time symbol otherwise.
-/// The exact format strings `vim_vsnprintf` constructs for the conversions it
-/// delegates to libc, plus literal text around plain `%s`/`%d`/`%i`/`%u`/
-/// `%c`/`%%` conversions -- what the editor's own message templates use.
-/// `%g` never reaches here (vim rewrites it to `%e`/`%f` first), and neither
-/// do inf/nan (vim formats those itself). Anything unrecognized is a loud
-/// panic rather than a silent wrong answer.
-///
-/// # Safety
-///
-/// As C's `snprintf`: `__s` must point at `__maxlen` writable bytes the
-/// caller owns, `__format` at a NUL-terminated format, and the variadic
-/// arguments must be exactly the ones its conversions name, at the types they
-/// name.
-#[cfg(miri)]
-pub unsafe extern "C" fn snprintf(
-    __s: *mut ::core::ffi::c_char,
-    __maxlen: size_t,
-    __format: *const ::core::ffi::c_char,
-    mut __args: ...
-) -> ::core::ffi::c_int {
-    fn exp_notation(v: f64, prec: usize, upper: bool) -> String {
-        let s = format!("{v:.prec$e}");
-        let (mantissa, exp) = s.split_once('e').expect("exponent in {:e} output");
-        let exp: i32 = exp.parse().expect("numeric exponent");
-        let e = if upper { 'E' } else { 'e' };
-        let sign = if exp < 0 { '-' } else { '+' };
-        format!("{mantissa}{e}{sign}{:02}", exp.abs())
-    }
-
-    let mut ap: ::core::ffi::VaList;
-    ap = __args.clone();
-    let whole = unsafe { ::core::ffi::CStr::from_ptr(__format) }
-        .to_str()
-        .expect("snprintf shim: non-UTF-8 format");
-    // One conversion at a time, the literal text between them copied: the
-    // editor's own messages (`"Error in %s:"`) reach here too, not only the
-    // single conversions `vim_vsnprintf` hands down.
-    let mut out = String::new();
-    let mut rest = whole;
-    while let Some(at) = rest.find('%') {
-        out.push_str(&rest[..at]);
-        let spec_len = 1 + rest[at + 1..]
-            .find(|c: char| !"+- #0123456789.lhz".contains(c))
-            .map_or(rest.len() - at - 1, |n| n + 1);
-        let fmt = &rest[at..at + spec_len];
-        rest = &rest[at + spec_len..];
-        let one = match fmt {
-            "%%" => "%".to_string(),
-            "%s" => {
-                let p = unsafe { ap.next_arg::<*const ::core::ffi::c_char>() };
-                unsafe { ::core::ffi::CStr::from_ptr(p) }
-                    .to_string_lossy()
-                    .into_owned()
-            }
-            // An integer conversion with an optional `-`/`0` flag, a width
-            // and an `l` length: `"line %4ld:"`, `"%3d"`.
-            _ if fmt.ends_with(['d', 'i', 'u', 'c'])
-                && !fmt.contains(['.', '+', ' ', '#', 'h', 'z']) =>
-            {
-                let body = &fmt[1..fmt.len() - 1];
-                let (left, body) = match body.strip_prefix('-') {
-                    Some(body) => (true, body),
-                    None => (false, body),
-                };
-                let (long, body) = match body.strip_suffix('l') {
-                    Some(body) => (true, body),
-                    None => (false, body),
-                };
-                let zero = body.starts_with('0');
-                let width: usize = if body.is_empty() {
-                    0
-                } else {
-                    body.parse()
-                        .unwrap_or_else(|_| panic!("snprintf shim: bad format {fmt:?}"))
-                };
-                let text = match (fmt.as_bytes()[fmt.len() - 1], long) {
-                    (b'c', _) => {
-                        char::from(unsafe { ap.next_arg::<::core::ffi::c_int>() } as u8).to_string()
-                    }
-                    (b'u', true) => unsafe { ap.next_arg::<::core::ffi::c_ulong>() }.to_string(),
-                    (b'u', false) => unsafe { ap.next_arg::<::core::ffi::c_uint>() }.to_string(),
-                    (_, true) => unsafe { ap.next_arg::<::core::ffi::c_long>() }.to_string(),
-                    (_, false) => unsafe { ap.next_arg::<::core::ffi::c_int>() }.to_string(),
-                };
-                if left {
-                    format!("{text:<width$}")
-                } else if zero {
-                    match text.strip_prefix('-') {
-                        Some(digits) => format!("-{digits:0>w$}", w = width.saturating_sub(1)),
-                        None => format!("{text:0>width$}"),
-                    }
-                } else {
-                    format!("{text:>width$}")
-                }
-            }
-            _ => match fmt {
-                "%p" => {
-                    let p = unsafe { ap.next_arg::<*mut ::core::ffi::c_void>() };
-                    if p.is_null() {
-                        "(nil)".to_string()
-                    } else {
-                        format!("{:#x}", p.addr())
-                    }
-                }
-                "%ld" => unsafe { ap.next_arg::<::core::ffi::c_long>() }.to_string(),
-                "%lu" => unsafe { ap.next_arg::<::core::ffi::c_ulong>() }.to_string(),
-                "%lo" => format!("{:o}", unsafe { ap.next_arg::<::core::ffi::c_ulong>() }),
-                "%lx" => format!("{:x}", unsafe { ap.next_arg::<::core::ffi::c_ulong>() }),
-                "%lX" => format!("{:X}", unsafe { ap.next_arg::<::core::ffi::c_ulong>() }),
-                ".%d" => format!(".{}", unsafe { ap.next_arg::<::core::ffi::c_int>() }),
-                _ => {
-                    // The float formats: %[+ ]?(\.\d+)?[fFeE], default precision 6.
-                    let rest = fmt
-                        .strip_prefix('%')
-                        .unwrap_or_else(|| panic!("snprintf shim: unsupported format {fmt:?}"));
-                    let (sign_flag, rest) = match rest.as_bytes().first() {
-                        Some(b'+') => (Some('+'), &rest[1..]),
-                        Some(b' ') => (Some(' '), &rest[1..]),
-                        _ => (None, rest),
-                    };
-                    let (prec, spec) = match rest.strip_prefix('.') {
-                        Some(r) => {
-                            let (digits, spec) = r.split_at(r.len() - 1);
-                            (
-                                digits.parse().unwrap_or_else(|_| {
-                                    panic!("snprintf shim: bad format {fmt:?}")
-                                }),
-                                spec,
-                            )
-                        }
-                        None => (6, rest),
-                    };
-                    let v = unsafe { ap.next_arg::<::core::ffi::c_double>() };
-                    let mut s = match spec {
-                        "f" | "F" => format!("{v:.prec$}"),
-                        "e" => exp_notation(v, prec, false),
-                        "E" => exp_notation(v, prec, true),
-                        _ => panic!("snprintf shim: unsupported format {fmt:?}"),
-                    };
-                    if let Some(sign) = sign_flag {
-                        if !s.starts_with('-') {
-                            s.insert(0, sign);
-                        }
-                    }
-                    s
-                }
-            },
-        };
-        out.push_str(&one);
-    }
-    out.push_str(rest);
-    let bytes = out.as_bytes();
-    if __maxlen > 0 {
-        let n = bytes.len().min(__maxlen - 1);
-        unsafe {
-            ::core::ptr::copy_nonoverlapping(bytes.as_ptr(), __s as *mut u8, n);
-            *__s.add(n) = 0;
-        }
-    }
-    bytes.len() as ::core::ffi::c_int
-}
-
 /// # Safety
 ///
 /// As C's `memmove`: `__dest` must point at `__n` writable bytes the caller

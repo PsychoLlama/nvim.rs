@@ -1785,29 +1785,6 @@ API_DIR = "crates/nvim/src/api/"
 # the doc block for what each counts and what retires it. Every one of them
 # decomposes per file, so `--dimension NAME` can list where the debt sits.
 
-# The C printf-family variadics: `variadic.rs` gives each a CArg-checked macro
-# of the same name.
-# `vim_snprintf*`/`printf_string` left when they stopped being variadics (their
-# macros build a typed argument array), and `nlua_push_errstr` when it began
-# taking its message whole.
-VARIADIC_CALLEES = (
-    "snprintf",
-    "fprintf",
-    "printf",
-    "sscanf",
-    "lua_pushfstring",
-    "luaL_error",
-)
-# The macros whose `unsafe { name!(..) }` is a wrapper of the callee `name`:
-# the variadics', and the editor formatter's, whose macros build the typed
-# argument array for the pointer fronts of the same name.
-ARGUMENT_MACROS = VARIADIC_CALLEES + (
-    "vim_snprintf",
-    "vim_snprintf_add",
-    "vim_snprintf_safelen",
-    "printf_string",
-)
-
 # Counted over every masked file, tree-wide.
 INSTRUMENTS = {
     # The `(` is what keeps the *pointer* forms apart from the `_len` ones
@@ -3294,11 +3271,6 @@ WRAPPER_CALL = re.compile(
     r"^([A-Za-z_][A-Za-z0-9_]*"
     r"(?:(?:::|\.)[A-Za-z_][A-Za-z0-9_]*|::<[^()]*>)*)\s*\($"
 )
-# The same for a variadic's checked macro (`vim_snprintf!(..)`), which is the
-# callee's call with its arguments bound: an `unsafe {}` around one alone is a
-# wrapper of that callee, and keying it by the macro would let the sweep onto
-# the macros book two hundred wrappers as retired.
-VARIADIC_MACRO_CALL = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*!\s*\($")
 # A path's generic arguments, stripped before the last segment is read.
 TURBOFISH = re.compile(r"::<.*$")
 PATH_SEPARATOR = re.compile(r"::(?!<)")
@@ -3396,9 +3368,6 @@ def wrapper_callee(body):
                 head = WRAPPER_CALL.match(text[: i + 1])
                 if head:
                     return callee_key(head.group(1))
-                head = VARIADIC_MACRO_CALL.match(text[: i + 1])
-                if head and head.group(1) in ARGUMENT_MACROS:
-                    return head.group(1)
                 return None
     return None
 
@@ -5513,8 +5482,7 @@ SELF_TEST_WRAPPERS = [
     # A method call is keyed by its name: the receiver's type is out of reach.
     ("fn f() {\n    unsafe { p.add(1) };\n}\n", [".add"]),
     ("fn f() {\n    unsafe { self.slots.at(i) };\n}\n", [".at"]),
-    # A variadic's checked macro is its callee's wrapper; any other macro is not.
-    ("fn f() {\n    unsafe { vim_snprintf!(b, n, f, a) };\n}\n", ["vim_snprintf"]),
+    # A macro is no wrapper of anything.
     ("fn f() {\n    unsafe { other!(p) };\n}\n", []),
     # The deref class, which is the caller's own obligation and no wrapper.
     ("fn f() {\n    let x = unsafe { *p };\n}\n", []),

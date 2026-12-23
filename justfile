@@ -209,9 +209,7 @@ doc *args:
 
 # Run the crate's Rust tests: the #[cfg(test)] modules (safe cores' pure
 # logic below the C-ABI shims), the doctests, then the integration tests
-# under tests/unit (`cargo-unit`). The editor's doctests are all
-# `compile_fail`: each is a call the compiler must refuse (the variadic gate
-# in `variadic.rs`), which no `#[cfg(test)]` can express; a library crate's
+# under tests/unit (`cargo-unit`). A library crate's doctests
 # (`nvim-xdiff`, `nvim-vterm`, `nvim-unicode`, `nvim-pos`, `nvim-regexp`,
 # `nvim-terminfo`, `nvim-termkey`, `nvim-keys`, `nvim-vimlexpr`,
 # `nvim-msgpack`, `nvim-marktree`, `nvim-errorformat`, `nvim-fuzzy`,
@@ -219,8 +217,8 @@ doc *args:
 # `nvim-luajit`, `nvim-cjson`, `nvim-eventloop`, `nvim-memfile`,
 # `nvim-denseset`, `nvim-cells`, `nvim-flags`, `nvim-tui`, `nvim-i18n`, `nvim-hashtab`, `nvim-spell`, `nvim-bracket`, `nvim-cindent`, `nvim-digraph`, `nvim-filename`, `nvim-filesearch`, `nvim-statusline`,
 # `nvim-tagsfile`, `nvim-folds`, `nvim-diffblocks`, `nvim-undotree`, `nvim-attrtable`,
-# `nvim-screengrid`, `nvim-printf`) are its
-# documented examples.
+# `nvim-screengrid`, `nvim-printf`)
+# are its documented examples.
 # Cargo will not mix `--doc` with `--lib`, so it is a run of its own, as are
 # the library crates' integration tests (`crates/*/tests`), which neither of
 # the two reaches.
