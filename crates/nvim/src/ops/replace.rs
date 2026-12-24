@@ -251,7 +251,7 @@ fn replace_block_line(op: &mut OpArg, bd: &mut BlockDef, c: Codepoint, had_ctrl_
             byte: bytes(new_len) + 1,
         },
     };
-    let written = write_lines(buf, baselnum, 1, &[line, after], &[splice], || {
+    let written = write_lines(buf, baselnum, 1, &[line, after], vec![splice], || {
         mark_adjust(baselnum + 1, MAXLNUM, 1, 0, EXTMARK_NOOP);
     });
     if written.is_err() {

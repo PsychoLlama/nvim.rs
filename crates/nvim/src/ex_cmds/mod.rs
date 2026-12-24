@@ -15,7 +15,7 @@
 //! | [`subst`] | `:substitute`, split again around its 1,220-line engine |
 //!
 //! What stays here is what the children share -- the flag constants, the
-//! `SortLine`/`SubResult`/`LineData` layouts, and `check_secure`,
+//! `SortLine`/`SubResult` layouts, and `check_secure`,
 //! `prepare_tagpreview`, `skip_vimgrep_pat` and `ex_oldfiles`, four helpers
 //! that belong to no one command and that other modules import by name.
 //!
@@ -39,7 +39,6 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::fire_autocmds;
 use crate::charset::{skip, vim_is_ident_char};
 use crate::cstr;
-use crate::extmark::BCount;
 use crate::guard::{SANDBOX, SECURE};
 use crate::message::{E_CURDIR, E_INTERR, E_SANDBOX};
 use crate::message::{emsg, msg_clr_eos, msg_end, msg_start, msg_str, msgmore};
@@ -184,18 +183,6 @@ pub type SubIgnoreType = ::core::ffi::c_uint;
 pub const SUB_MATCH_CASE: SubIgnoreType = 2;
 pub const SUB_IGNORE_CASE: SubIgnoreType = 1;
 pub const SUB_HONOR_OPTIONS: SubIgnoreType = 0;
-#[derive(Debug)]
-pub struct LineData {
-    pub start_col: ::core::ffi::c_int,
-    pub start: LPos,
-    pub end: LPos,
-    pub matchcols: ::core::ffi::c_int,
-    pub matchbytes: BCount,
-    pub subcols: ::core::ffi::c_int,
-    pub subbytes: BCount,
-    pub lnum_before: LineNr,
-    pub lnum_after: LineNr,
-}
 pub const VGR_FUZZY: ::core::ffi::c_int = 4;
 pub const VGR_NOJUMP: ::core::ffi::c_int = 2;
 pub const VGR_GLOBAL: ::core::ffi::c_int = 1;

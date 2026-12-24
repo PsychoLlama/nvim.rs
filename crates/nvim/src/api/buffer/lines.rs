@@ -181,7 +181,7 @@ pub fn nvim_buf_set_lines(
             old: rows(end - start, deleted_bytes),
             new: rows(len_as_int(new_len), inserted_bytes),
         };
-        write_lines(buffer, start, old_len, &lines, &[splice], || {
+        write_lines(buffer, start, old_len, &lines, vec![splice], || {
             let adjust: i32 = if end > start { MAXLNUM.get() } else { 0 };
             mark_adjust_buf(
                 buffer,

@@ -9,8 +9,8 @@
 //! back in the new order below the range before deleting the original.  The
 //! line *text* stays in the memline -- only one line at a time is copied back
 //! out of it -- while a text key, which the comparison needs over and over,
-//! is copied once as the array is built.  `:uniq` never reorders, so it walks
-//! the range once and deletes as it goes.
+//! is copied once as the array is built.  `:uniq` never reorders: it walks
+//! the range once to see which lines stay, and then deletes the others.
 //!
 //! Original: `src/nvim/ex_cmds.c`, Vim/Neovim, Vim license.
 
@@ -20,13 +20,13 @@ use super::LineCopy;
 use super::say;
 use super::{E_INTERR, MAXLNUM, RE_MAGIC};
 use crate::ascii::{ascii_isalpha, ascii_iswhite};
-use crate::change::changed_lines;
+use crate::change::{Splice, changed_lines, splice_lines};
 use crate::charset::Str2NrBases;
 use crate::charset::{skip, str2nr_scan};
 use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
 use crate::extmark::extmark_splice;
-use crate::extmark::{BCount, ExtmarkOp};
+use crate::extmark::{BCount, Extent};
 use crate::input::state::GOT_INT;
 use crate::insert::{BeginlineOpts, beginline};
 use crate::mark::mark_adjust;
@@ -695,6 +695,62 @@ fn finish_sort(line1: LineNr, line2: LineNr, count: size_t, placed: &Placed) {
     beginline(BeginlineOpts::WHITE | BeginlineOpts::FIX);
 }
 
+/// Delete the lines from `line1` to `line2` that are not in `kept`, which is
+/// in order, with the marks on them.
+fn delete_all_but(kept: &[LineNr], line1: LineNr, line2: LineNr) {
+    let buffer = Buf::current();
+    let mut splices = Vec::new();
+    // Each run of lines to delete: its first line as numbered now, where the
+    // splice has its number once the runs above are gone; and how many.
+    let mut runs: Vec<(LineNr, i32)> = Vec::new();
+    let mut deleted = 0;
+    let mut next = line1;
+    for &stays in kept.iter().chain([&(line2 + 1)]) {
+        let count = stays - next;
+        if count > 0 {
+            let mut lines = buffer.lines();
+            let bytes = next.through(stays - 1).map(|lnum| lines.line_len(lnum) + 1);
+            splices.push(Splice {
+                lnum: next - deleted,
+                col: ColNr::ZERO,
+                old: Extent {
+                    row: count,
+                    col: ColNr::ZERO,
+                    byte: bytes
+                        .map(|len| BCount::try_from(len.get()).expect("a length"))
+                        .sum(),
+                },
+                new: Extent::default(),
+            });
+            runs.push((next, count));
+            deleted += count;
+        }
+        next = stays + 1;
+    }
+    if deleted == 0 {
+        return;
+    }
+
+    for &(first, count) in runs.iter().rev() {
+        for lnum in first.through(first + count - 1).rev() {
+            let _ = ml_delete(lnum);
+        }
+    }
+    for splice in &splices {
+        let (first, count) = (splice.lnum, splice.old.row);
+        mark_adjust(
+            first,
+            first + count - 1,
+            MAXLNUM.get(),
+            -count,
+            EXTMARK_NOOP,
+        );
+    }
+    splice_lines(buffer, splices);
+    say::more(-deleted);
+    changed_lines(buffer, line1, ColNr::ZERO, line2 + 1, -deleted, true);
+}
+
 /// Which lines `:uniq` keeps.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum UniqMode {
@@ -804,7 +860,8 @@ fn uniq_range(args: &mut ExArg) {
 }
 
 /// [`uniq_range`] once the range is saved for undo: read the flags, then
-/// one pass deleting the lines the mode drops. `regmatch` is the frame's,
+/// one pass over the lines, and
+/// delete those the mode drops. `regmatch` is the frame's,
 /// as for [`sort_lines`].
 fn uniq_lines(args: &mut ExArg, regmatch: &mut Option<RegMatch>) {
     let (forceit, line1, line2) = (args.forceit, args.line1, args.line2);
@@ -815,8 +872,6 @@ fn uniq_lines(args: &mut ExArg, regmatch: &mut Option<RegMatch>) {
         UniqMode::Dedup
     };
     let mut use_match = false;
-    let mut change_occurred = false;
-    let mut deleted = 0;
 
     let order = match args.parse_uniq_flags(&mut mode, &mut use_match, regmatch) {
         Ok(order) => order,
@@ -833,15 +888,22 @@ fn uniq_lines(args: &mut ExArg, regmatch: &mut Option<RegMatch>) {
     };
     // The key of the line the next one is compared against.
     let (mut previous, mut current) = (LineCopy::new(), LineCopy::new());
+    // The lines looked at that are to stay, by the number they have now. The
+    // scan numbers the lines as if the others were gone.
+    let mut kept: Vec<LineNr> = Vec::new();
+    let mut unread = line1;
     let mut i = 0;
     while i < count {
-        let get_lnum = line1 + i;
-        // Read the key out of the line and compare it with the one
-        // before: the delete below invalidates the memline's copy.
+        let at = usize::try_from(i).expect("an index into the range");
+        if at == kept.len() {
+            kept.push(unread);
+            unread += 1;
+        }
+        // Read the key out of the line and compare it with the one before.
         {
             let mut lines = Lines::current();
-            let (start, end) = match_range(regmatch, &mut lines, get_lnum, use_match);
-            let text = lines.line(get_lnum);
+            let (start, end) = match_range(regmatch, &mut lines, kept[at], use_match);
+            let text = lines.line(kept[at]);
             // A line the pattern missed compares its whole text, which is
             // what upstream's "terminate at `end` only when there is an
             // end to terminate at" comes to.
@@ -855,17 +917,17 @@ fn uniq_lines(args: &mut ExArg, regmatch: &mut Option<RegMatch>) {
 
         let is_match =
             i > 0 && order.compare(current.with_nul(), previous.with_nul()) == Ordering::Equal;
-        let (delete_lnum, keep) = scan.step(mode, LineNr::new(i), count, get_lnum, is_match);
+        let lnum = line1 + i;
+        let (delete_lnum, keep) = scan.step(mode, LineNr::new(i), count, lnum, is_match);
         if keep {
             core::mem::swap(&mut previous, &mut current);
         }
 
         if delete_lnum > LineNr::ZERO {
-            let _ = ml_delete(delete_lnum);
-            i -= get_lnum - delete_lnum + 1;
+            let gone = usize::try_from(delete_lnum - line1).expect("a line of the range");
+            kept.remove(gone);
+            i -= lnum - delete_lnum + 1;
             count -= 1;
-            deleted += 1;
-            change_occurred = true;
         }
 
         fast_breakcheck();
@@ -875,29 +937,7 @@ fn uniq_lines(args: &mut ExArg, regmatch: &mut Option<RegMatch>) {
         i += 1;
     }
 
-    // Adjust marks for deleted lines and prepare for displaying.
-    mark_adjust(
-        line2 - deleted,
-        line2,
-        MAXLNUM.get(),
-        -deleted,
-        if change_occurred {
-            EXTMARK_UNDO
-        } else {
-            EXTMARK_NOOP
-        } as ExtmarkOp,
-    );
-    say::more(-deleted);
-    if change_occurred {
-        changed_lines(
-            Buf::current(),
-            line1,
-            ColNr::ZERO,
-            line2 + 1,
-            -deleted,
-            true,
-        );
-    }
+    delete_all_but(&kept, line1, line2);
     Win::current().cursor().set_lnum(line1);
     beginline(BeginlineOpts::WHITE | BeginlineOpts::FIX);
 }

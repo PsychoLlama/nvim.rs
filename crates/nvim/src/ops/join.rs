@@ -297,7 +297,7 @@ fn apply_join(count: size_t, setmark: bool, mut plan: JoinPlan) -> Result<(), Fa
 
     let mut joined = ::core::mem::take(&mut plan.joined);
     joined.push(0);
-    write_lines(buf, lnum, count, &[joined], &plan.seams, || {
+    write_lines(buf, lnum, count, &[joined], plan.seams, || {
         // Marks move from each deleted line onto the joined one. Not Vi
         // compatible -- Vi deletes them -- but better. If more spaces are
         // deleted than added, a mark inside them moves no further than what

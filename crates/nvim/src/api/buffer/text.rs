@@ -196,7 +196,7 @@ impl Replacement {
                 byte: self.new_byte,
             },
         };
-        write_lines(b, start_row, old_len, &self.lines, &[splice], || {
+        write_lines(b, start_row, old_len, &self.lines, vec![splice], || {
             mark_adjust_buf(
                 b,
                 start_row,

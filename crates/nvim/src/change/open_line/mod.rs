@@ -216,17 +216,26 @@ fn truncate_old_line(
         truncate_spaces(&mut saved_line);
     }
     let new_len = ColNr::from_index(saved_line.len());
+    let old_len = Buf::current()
+        .lines()
+        .line_len(Win::current().cursor().lnum());
     let _ = ml_replace_owned(
         Win::current().cursor().lnum(),
         XString::from_vec(saved_line),
     );
 
     let mut cols_spliced = 0;
-    if new_len < Win::current().cursor().col() {
-        // Trailing white space went as well as the split.
+    // Trailing white space went as well as the split; and in Virtual Replace,
+    // which moves no text down, so did everything after the cursor.
+    let end = if did_append {
+        Win::current().cursor().col()
+    } else {
+        old_len
+    };
+    if new_len < end {
         let cb = Buf::current();
         let row = Win::current().cursor().lnum() - 1;
-        let gone = Win::current().cursor().col() - new_len;
+        let gone = end - new_len;
         extmark_splice_cols(
             cb,
             row.get(),

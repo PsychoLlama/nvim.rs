@@ -25,9 +25,10 @@ use super::confirm::{Confirm, ask_confirm};
 use super::replace::{SubLine, build_replacement, commit_line};
 use super::{GLOBAL_NEED_BEGINLINE, SUB_FLAGS, do_sub_msg, show_sub};
 use crate::buffer_updates::buf_updates_send_changes;
+use crate::change::Splice;
 use crate::change::changed_lines;
 use crate::cursor::coladvance;
-use crate::ex_cmds::{LineData, PreviewLines, SubResult, print_line};
+use crate::ex_cmds::{PreviewLines, SubResult, print_line};
 use crate::ex_cmds::{SUB_NLINES, SUB_NSUBS};
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::state::GLOBAL_BUSY;
@@ -160,7 +161,7 @@ pub(super) struct Sub {
     pub lnum_start: LineNr,
     /// Per-match data, sent to `extmark_splice` in a batch once the line has
     /// been replaced.
-    pub line_matches: Vec<LineData>,
+    pub(super) line_matches: Vec<Splice>,
 }
 
 impl Sub {

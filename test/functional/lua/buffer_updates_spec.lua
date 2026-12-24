@@ -1568,6 +1568,51 @@ describe('lua: nvim_buf_attach on_bytes', function()
       }
     end)
 
+    it('deleting every line, which leaves an empty one', function()
+      local check_events = setup_eventcheck(verify, { 'a', 'b' })
+      api.nvim_buf_set_lines(0, 0, -1, true, {})
+      check_events {
+        { 'test1', 'bytes', 1, 3, 0, 0, 0, 2, 0, 4, 1, 0, 1 },
+      }
+    end)
+
+    it(':s that joins several lines', function()
+      local check_events = setup_eventcheck(verify, { 'a', 'bb', 'ccc', 'd' })
+      command([[1,3s/\n/-/]])
+      check_events {
+        { 'test1', 'bytes', 1, 3, 0, 1, 1, 1, 0, 1, 0, 1, 1 },
+        { 'test1', 'bytes', 1, 3, 0, 4, 4, 1, 0, 1, 0, 1, 1 },
+        { 'test1', 'bytes', 1, 3, 0, 8, 8, 1, 0, 1, 0, 1, 1 },
+      }
+      eq({ 'a-bb-ccc-d' }, api.nvim_buf_get_lines(0, 0, -1, true))
+    end)
+
+    it(':s that matches the end of the last line', function()
+      local check_events = setup_eventcheck(verify, { 'a', 'b' })
+      command([[2s/\n/-/]])
+      check_events {
+        { 'test1', 'bytes', 1, 3, 1, 1, 3, 0, 0, 0, 0, 1, 1 },
+      }
+    end)
+
+    it(':uniq', function()
+      local check_events = setup_eventcheck(verify, { 'a', 'a', 'b', 'c', 'c', 'c', 'd' })
+      command('uniq')
+      check_events {
+        { 'test1', 'bytes', 1, 3, 1, 0, 2, 1, 0, 2, 0, 0, 0 },
+        { 'test1', 'bytes', 1, 3, 3, 0, 6, 2, 0, 4, 0, 0, 0 },
+      }
+      eq({ 'a', 'b', 'c', 'd' }, api.nvim_buf_get_lines(0, 0, -1, true))
+    end)
+
+    it('a line break typed in Virtual Replace mode', function()
+      local check_events = setup_eventcheck(verify, { 'one two', 'three' })
+      feed('wgR<CR>')
+      check_events {
+        { 'test1', 'bytes', 1, 4, 0, 4, 4, 0, 3, 3, 0, 0, 0 },
+      }
+    end)
+
     it('backspacing over a line break and the space auto-formatting left', function()
       local check_events = setup_eventcheck(verify, { 'aaaa ', 'bbbb' })
       command('set textwidth=20 formatoptions=taw')

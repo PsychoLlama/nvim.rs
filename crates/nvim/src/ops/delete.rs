@@ -458,7 +458,7 @@ fn delete_chars_across_lines(op: &OpArg) -> Result<(), UndoFailed> {
         new: Extent::default(),
     };
     let count = usize::try_from(op.line_count).expect("a region of two lines or more");
-    let written = write_lines(buf, lnum, count, &[line], &[splice], || {
+    let written = write_lines(buf, lnum, count, &[line], vec![splice], || {
         // Marks go with the lines between, but those on the last line move
         // onto the first with what is left of it.
         let between = rows - 1;

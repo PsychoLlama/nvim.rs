@@ -14,7 +14,7 @@ use ::memline::ReplaceError;
 
 use super::changed_bytes;
 use crate::extmark::{CURBUF_SPLICE_PENDING, EXTMARK_UNDO, Extent, extmark_splice_cols, splice_at};
-use crate::memline::{ml_replace_buf_owned, ml_replace_lines};
+use crate::memline::{MlFlags, ml_replace_buf_owned, ml_replace_lines};
 use crate::memory::XString;
 use crate::types::{ColNr, Failed, LineNr};
 use crate::winlayer::Buf;
@@ -45,13 +45,31 @@ pub(crate) fn write_lines(
     first: LineNr,
     count: usize,
     lines: &[Vec<u8>],
-    splices: &[Splice],
+    splices: Vec<Splice>,
     move_marks: impl FnOnce(),
 ) -> Result<(), ReplaceError> {
-    let mut rows = buffer.line_count().get();
     ml_replace_lines(buffer, first, count, lines)?;
     move_marks();
-    for splice in splices {
+    splice_lines(buffer, splices);
+    Ok(())
+}
+
+/// The extmarks' part of [`write_lines`], for an edit that got its text into
+/// the buffer another way: all of it is there already, and the marks that name
+/// lines have moved.
+///
+/// When no line is left the last splice also gets the empty line that stands
+/// in, so that what the watchers hear adds up to the text there is.
+pub(crate) fn splice_lines(buffer: Buf, mut splices: Vec<Splice>) {
+    if buffer.ml_flags().has(MlFlags::EMPTY)
+        && let Some(last) = splices.last_mut()
+    {
+        last.new.row += 1;
+        last.new.byte += 1;
+    }
+    let added: i32 = splices.iter().map(|s| s.new.row - s.old.row).sum();
+    let mut rows = buffer.line_count().get() - added;
+    for splice in &splices {
         // The sign column counts the rows as they were before each splice.
         buffer.set_b_prev_line_count(rows);
         splice_at(buffer, splice.lnum, splice.col, splice.old, splice.new);
@@ -59,7 +77,6 @@ pub(crate) fn write_lines(
     }
     buffer.set_b_prev_line_count(0);
     buffer.set_deleted_bytes2(0);
-    Ok(())
 }
 
 /// Put `line` in the place of line `lnum`, and move the extmarks along: the

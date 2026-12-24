@@ -589,7 +589,8 @@ func Test_uniq_with_marks()
   %uniq
   call assert_equal(['cc', 'aa', 'bb'], getline(1, '$'))
   call assert_equal(1, line("'c"))
-  call assert_equal(0, line("'a"))
+  " Nvim.rs: the first line of a run stays, and its mark with it.
+  call assert_equal(3, line("'a"))
   call assert_equal(0, line("'b"))
   bw!
 endfunc

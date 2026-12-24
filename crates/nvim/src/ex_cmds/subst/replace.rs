@@ -19,16 +19,15 @@
 
 use super::SUB_FLAGS;
 use super::exec::{Sub, SubArgs, save_undo_once};
-use crate::change::{appended_lines, changed_bytes, deleted_lines};
+use crate::change::{Splice, appended_lines, changed_bytes, deleted_lines, write_lines};
+use crate::ex_cmds::CAR;
 use crate::ex_cmds::SUB_NSUBS;
-use crate::ex_cmds::{CAR, LineData};
 use crate::ex_eval::aborting;
-use crate::extmark::{BCount, EXTMARK_NOOP, EXTMARK_UNDO, extmark_splice};
+use crate::extmark::{BCount, EXTMARK_NOOP, Extent};
 use crate::guard::Lock;
 use crate::mark::mark_adjust;
 use crate::mbyte::cluster_len;
-use crate::memline::{Lines, ml_append_cstr, ml_delete, ml_get_len, ml_replace_buf_text};
-use crate::narrow::len_as_int;
+use crate::memline::{Lines, ml_append_cstr, ml_get_len};
 use crate::option::vars::p_magic;
 use crate::pos::MAXLNUM;
 use crate::regexp::{REGSUB_BACKSLASH, REGSUB_MAGIC};
@@ -275,8 +274,8 @@ pub(super) fn build_replacement(
     // Only now can we know where the match will actually start in the new
     // text.
     let start_at = st.new_line().len();
-    let start_col = len_as_int(start_at);
-    current_match.start.col = ColNr::from_index(start_at);
+    let start_col = ColNr::from_index(start_at);
+    current_match.start.col = start_col;
 
     {
         let _locked = Lock::text();
@@ -301,18 +300,8 @@ pub(super) fn build_replacement(
     // Remember the next character to be copied.
     st.copied = st.regmatch.endpos[0].col.as_usize();
 
+    let matched = matched_extent(st);
     st.adjust_sub_firstlnum();
-
-    // TODO(bfredl): this has some robustness issues, look into later.
-    let start: LPos = st.regmatch.startpos[0];
-    let end: LPos = st.regmatch.endpos[0];
-    let mut replaced_bytes = 0 as BCount;
-    let mut i = 0 as c_int;
-    while i < st.nmatch - 1 as c_int {
-        replaced_bytes += ml_get_len(st.lnum_start + i).get() as isize + 1 as BCount;
-        i += 1;
-    }
-    replaced_bytes += (end.col - start.col) as BCount;
 
     // Save the line number before processing newlines.
     let lnum_before_newlines = st.lnum;
@@ -322,63 +311,53 @@ pub(super) fn build_replacement(
     current_match.end.col = new_endcol;
     current_match.end.lnum = st.lnum;
 
-    let matchcols = end.col
-        - if end.lnum == start.lnum {
-            start.col
-        } else {
-            ColNr::ZERO
-        };
-    let subcols = new_endcol
-        - if st.lnum == st.lnum_start {
-            start_col
-        } else {
-            0 as c_int
-        };
+    let subcols = if st.lnum == st.lnum_start {
+        ColNr::new(new_endcol - start_col)
+    } else {
+        new_endcol
+    };
     save_undo_once(st);
 
     // Store the extmark data for this match; the whole batch is sent once the
     // line has been replaced.
-    st.line_matches.push(LineData {
-        start_col,
-        start,
-        end,
-        matchcols,
-        matchbytes: replaced_bytes,
-        subcols: subcols.get(),
-        subbytes: (st.sublen - 1 as c_int) as BCount,
-        lnum_before: lnum_before_newlines,
-        lnum_after: st.lnum,
+    st.line_matches.push(Splice {
+        lnum: lnum_before_newlines,
+        col: start_col,
+        old: matched,
+        new: Extent {
+            row: st.lnum - lnum_before_newlines,
+            col: subcols,
+            byte: BCount::try_from(st.sublen - 1).expect("a length"),
+        },
     });
 }
 
-/// Delete the lines a multi-line match consumed: their text has already been
-/// appended to the rebuilt line, so the buffer does not need it.
+/// The text of the buffer the match covers, before anything is replaced.
 ///
-/// Answers false when undo could not be saved.
-fn delete_matched_lines(st: &mut Sub) -> bool {
-    st.lnum += 1;
-    if u_savedel(st.lnum, st.nmatch_tl).is_err() {
-        return false;
+/// The line break after the last line is not text: a match of it ends where
+/// that line does.
+fn matched_extent(st: &Sub) -> Extent {
+    let (start, end): (LPos, LPos) = (st.regmatch.startpos[0], st.regmatch.endpos[0]);
+    let first = st.sub_firstlnum;
+    let mut row = end.lnum - start.lnum;
+    let mut end_col = end.col;
+    if row >= st.nmatch {
+        row = st.nmatch - 1;
+        end_col = ml_get_len(first + row);
     }
-    let mut i = LineNr::ZERO;
-    while i < LineNr::new(st.nmatch_tl) {
-        let _ = ml_delete(st.lnum);
-        i += 1;
+    let breaks: BCount = (0..row)
+        .map(|i| BCount::try_from(ml_get_len(first + i).get() + 1).expect("a length"))
+        .sum();
+    let across = BCount::try_from(end_col - start.col).expect("a column");
+    Extent {
+        row,
+        col: if row == 0 {
+            ColNr::new(end_col - start.col)
+        } else {
+            end_col
+        },
+        byte: breaks + across,
     }
-    mark_adjust(
-        st.lnum,
-        st.lnum + st.nmatch_tl - 1,
-        MAXLNUM.get(),
-        -st.nmatch_tl,
-        EXTMARK_NOOP,
-    );
-    if SUB_FLAGS.with(|flags| flags.do_ask) {
-        deleted_lines(st.lnum, st.nmatch_tl);
-    }
-    st.lnum -= 1;
-    st.line2 -= st.nmatch_tl; // the number of lines decreases
-    st.nmatch_tl = 0;
-    true
 }
 
 /// Put the rebuilt line into the buffer, with the extmark splices the
@@ -403,29 +382,26 @@ pub(super) fn commit_line(st: &mut Sub) -> bool {
     if u_savesub(st.lnum).is_err() {
         return false;
     }
-    // `lnum` is a line of the buffer; the memline copies the rebuilt line.
-    let _ = ml_replace_buf_text(Buf::current(), st.lnum, st.new_line().bytes());
-
-    // Call extmark_splice for each match on this line.
-    for m in &st.line_matches {
-        extmark_splice(
-            Buf::current(),
-            m.lnum_before.get() - 1 as c_int,
-            ColNr::new(m.start_col),
-            m.end.lnum.get() - m.start.lnum.get(),
-            ColNr::new(m.matchcols),
-            m.matchbytes,
-            m.lnum_after.get() - m.lnum_before.get(),
-            ColNr::new(m.subcols),
-            m.subbytes,
-            EXTMARK_UNDO,
-        );
-    }
-    // Reset the match data for the next line.
-    st.line_matches.clear();
-
-    if st.nmatch_tl > 0 && !delete_matched_lines(st) {
+    // The lines a multi-line match took in: what is left of the last one is
+    // at the end of the rebuilt line already.
+    let gone = core::mem::take(&mut st.nmatch_tl);
+    let below = st.lnum + 1;
+    if gone > 0 && u_savedel(below, gone).is_err() {
         return false;
+    }
+    let mut line = st.new_line().bytes().to_vec();
+    line.push(0);
+    let count = usize::try_from(gone).expect("a count of lines") + 1;
+    let splices = core::mem::take(&mut st.line_matches);
+    let _ = write_lines(Buf::current(), st.lnum, count, &[line], splices, || {
+        if gone > 0 {
+            let last = below + gone - 1;
+            mark_adjust(below, last, MAXLNUM.get(), -gone, EXTMARK_NOOP);
+        }
+    });
+    st.line2 -= gone; // the number of lines decreases
+    if gone > 0 && SUB_FLAGS.with(|flags| flags.do_ask) {
+        deleted_lines(below, gone);
     }
 
     // When asking, undo is saved each time, so the changed flag must be set
