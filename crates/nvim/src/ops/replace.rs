@@ -16,15 +16,16 @@
 #![forbid(unsafe_code)]
 
 use crate::ascii::{CAR, NL};
-use crate::extmark::EXTMARK_UNDO;
-use crate::guard::Suppress;
+use crate::change::{Splice, write_line, write_lines};
+use crate::extmark::{EXTMARK_NOOP, EXTMARK_UNDO, Extent};
+use crate::mark::mark_adjust;
 use crate::mbyte::Codepoint;
 use crate::memline::MlFlags;
 use crate::narrow::len_as_int;
 use crate::normal::defs::MotionType;
+use crate::pos::MAXLNUM;
 use crate::types::{Failed, Key};
 use crate::winlayer::{Buf, Win};
-use core::ffi::c_int;
 
 use super::*;
 use crate::cursor::getvpos;
@@ -192,7 +193,7 @@ fn replace_block_line(op: &mut OpArg, bd: &mut BlockDef, c: Codepoint, had_ctrl_
     // splits there, the replacement, the post-spaces and what is left of
     // the line after the block. Splitting, that tail becomes the next line,
     // NUL included.  The borrow ends before `ml_replace` writes it back.
-    let (line, after, newcols) = {
+    let (mut line, after, new_len) = {
         let mut lines = Lines::current();
         let oldp = lines.line(baselnum);
         let textcol = usize::try_from(bd.textcol).unwrap_or(0).min(oldp.len());
@@ -211,7 +212,7 @@ fn replace_block_line(op: &mut OpArg, bd: &mut BlockDef, c: Codepoint, had_ctrl_
             let mut after = Vec::with_capacity(tail.len() + 1);
             after.extend_from_slice(tail);
             after.push(0);
-            (line, Some(after), 0)
+            (line, Some(after), width(bd.startspaces))
         } else {
             for _ in 0..numc {
                 line.extend_from_slice(encoded);
@@ -222,41 +223,43 @@ fn replace_block_line(op: &mut OpArg, bd: &mut BlockDef, c: Codepoint, had_ctrl_
                 newcols += width(bd.endspaces);
                 line.extend_from_slice(tail);
             }
-            (line, None, len_as_int(newcols))
+            (line, None, newcols)
         };
         drop(oldp);
         out
     };
-    let newrows = c_int::from(after.is_some());
+    let (buf, col) = (Buf::current(), bd.textcol);
+    let Some(after) = after else {
+        let line = XString::from_vec(line);
+        let _ = write_line(buf, baselnum, line, col, width(bd.textlen), new_len);
+        return;
+    };
 
-    let _ = ml_replace_owned(baselnum, XString::from_vec(line));
-    let splice = Suppress::splice();
-    if let Some(after) = after {
-        let _ = ml_append_terminated(Win::current().cursor().lnum(), &after, false);
-        Win::current()
-            .cursor()
-            .set_lnum(Win::current().cursor().lnum() + 1);
-        appended_lines_mark(Win::current().cursor().lnum(), 1);
-        op.end.lnum += 1;
-    }
-    drop(splice);
-    let old_bytes = bd.textlen as BCount;
-    let new_bytes = (newrows + newcols) as BCount;
-    let row = baselnum.get() - 1;
-    let (col, len) = (bd.textcol, bd.textlen);
-    let op = EXTMARK_UNDO;
-    extmark_splice(
-        Buf::current(),
-        row,
+    line.push(0);
+    let bytes = |n: usize| BCount::try_from(n).expect("a line's length");
+    let splice = Splice {
+        lnum: baselnum,
         col,
-        0,
-        ColNr::new(len),
-        old_bytes,
-        newrows,
-        ColNr::new(newcols),
-        new_bytes,
-        op,
-    );
+        old: Extent {
+            row: 0,
+            col: ColNr::new(bd.textlen),
+            byte: bytes(width(bd.textlen)),
+        },
+        new: Extent {
+            row: 1,
+            col: ColNr::ZERO,
+            byte: bytes(new_len) + 1,
+        },
+    };
+    let written = write_lines(buf, baselnum, 1, &[line, after], &[splice], || {
+        mark_adjust(baselnum + 1, MAXLNUM, 1, 0, EXTMARK_NOOP);
+    });
+    if written.is_err() {
+        return;
+    }
+    Win::current().cursor().set_lnum(baselnum + 1);
+    changed_lines(buf, baselnum, col, baselnum + 1, 1, true);
+    op.end.lnum += 1;
 }
 
 /// The charwise and linewise arm: walk the region a character at a time.

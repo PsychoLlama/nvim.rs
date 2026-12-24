@@ -12,7 +12,7 @@ code, where the programmer promises what the compiler cannot verify. In this
 tree that code is confined to **66 files**, holding **1,340 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
-other 1,152 of the editor's 1,218 source files (`crates/nvim/src`, the libuv
+other 1,153 of the editor's 1,219 source files (`crates/nvim/src`, the libuv
 declarations' `crates/uv/src`, the cell's `crates/globalcell/src`, the slot pools' `crates/slot/src`, the allocation family's `crates/memory/src`, the value model's `crates/typval/src`, the event loop's `crates/eventloop/src`, the streams' `crates/streams/src`, the terminal client's `crates/tui/src`, gettext's `crates/i18n/src`, and the
 emulator's `crates/vterm/src`, which has none at all) contain no
 unsafe code, and all but 11 say so with `#![forbid(unsafe_code)]`, which the

@@ -12,12 +12,12 @@ use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cursor::{check_cursor_col, check_cursor_lnum, check_visual_pos};
 use crate::decoration::MT_META_LINES;
 use crate::ex_cmds::rename_buffer;
-use crate::extmark::{BCount, extmark_splice};
+use crate::extmark::BCount;
 use luajit::ffi::LUA_NOREF;
 
 use crate::mapping::{MAPTYPE_MAP, MAPTYPE_UNMAP, MAPTYPE_UNMAP_LHS, keymap_array, modify_keymap};
 use crate::mark::{mark_adjust_buf, mark_get};
-use crate::memline::{ReplaceError, ml_get_buf_len, ml_replace_lines};
+use crate::memline::{ReplaceError, ml_get_buf_len};
 
 use crate::api::keysets::{
     KeyDict_buf_attach, KeyDict_buf_delete, KeyDict_empty, KeyDict_keymap, KeyDict_keymap_del,

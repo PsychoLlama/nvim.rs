@@ -3,10 +3,10 @@
 //! [`do_join`] is two passes. The first ([`measure_join`]) walks the lines
 //! forwards, works out how much of each survives once [`skip_comment`] has
 //! trimmed a comment leader and how many spaces go in each seam, and builds
-//! the joined line as it goes, remembering where each line landed. The
-//! second ([`assemble_join`]) walks *backwards* over those landing columns,
-//! moving the marks -- upstream's order, which built the line from its end
-//! and so read every line twice -- and replaces the first line.
+//! the joined line as it goes, remembering where each line landed. Nothing
+//! has changed by then, so it can be interrupted. The second ([`apply_join`])
+//! puts the joined line in the place of them all, as one edit, and moves the
+//! marks to where their lines landed.
 //!
 //! The seam width is the fiddly part: normally one space, two after `.`, `?`
 //! or `!` under 'joinspaces', none before `)` or after a TAB, none at all for
@@ -16,12 +16,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::change::{COM_FIRST, COM_MIDDLE, COM_START};
-use crate::extmark::EXTMARK_UNDO;
-use crate::guard::Suppress;
+use crate::change::{COM_FIRST, COM_MIDDLE, COM_START, Splice, write_lines};
+use crate::extmark::{EXTMARK_NOOP, Extent};
+use crate::mark::mark_adjust;
 use crate::mbyte::Codepoint;
 use crate::narrow::len_as_int;
-use crate::winlayer::{Buf, Win};
+use crate::winlayer::Win;
 use core::ffi::c_int;
 
 use super::*;
@@ -29,6 +29,7 @@ use crate::ex_docmd::cmdmod_has;
 use crate::mbyte::char_at;
 use crate::option::cpo_has;
 use crate::option::defs::{CpoFlag, FoFlag};
+use crate::pos::MAXLNUM;
 use crate::types::Failed;
 
 /// Where the text of `line` starts once its comment leader is skipped, and
@@ -89,7 +90,7 @@ pub fn skip_comment(
     (0, is_comment)
 }
 
-/// What [`measure_join`] worked out and [`assemble_join`] replays.
+/// What [`measure_join`] worked out and [`apply_join`] does.
 #[derive(Debug)]
 struct JoinPlan {
     /// 'formatoptions' `j`: comment leaders are removed.
@@ -100,6 +101,8 @@ struct JoinPlan {
     /// at less what was skipped of it, and the bytes skipped less the
     /// spaces put in front of it -- `mark_col_adjust`'s two amounts.
     landed: Vec<(ColNr, c_int)>,
+    /// What each line break and the text skipped after it became.
+    seams: Vec<Splice>,
     /// Length of the joined line, spaces included.
     sumsize: c_int,
     /// Length of the *last* line joined, after skipping.
@@ -140,6 +143,7 @@ pub fn do_join(
         remove_comments,
         joined: Vec::new(),
         landed: Vec::with_capacity(count),
+        seams: Vec::with_capacity(count),
         sumsize: 0,
         currsize: 0,
         first_size: 0,
@@ -147,8 +151,7 @@ pub fn do_join(
     };
 
     measure_join(count, insert_space, setmark, &mut plan)?;
-    assemble_join(count, setmark, &mut plan);
-    Ok(())
+    apply_join(count, setmark, plan)
 }
 
 /// First pass: build the joined line without changing the buffer.
@@ -222,9 +225,23 @@ fn measure_join(
         }
 
         let added = spaces;
-        // The seam's extmark splice, made once this line is let go: it
-        // reads other lines' offsets, which refills the line cache.
-        let seam = (t > 0 && CURBUF_SPLICE_PENDING.get() == 0).then_some(plan.sumsize);
+        if t > 0 {
+            let bytes = |n: usize| BCount::try_from(n).expect("a line's length");
+            plan.seams.push(Splice {
+                lnum: Win::current().cursor().lnum(),
+                col: ColNr::new(plan.sumsize),
+                old: Extent {
+                    row: 1,
+                    col: ColNr::from_index(curr),
+                    byte: bytes(curr) + 1,
+                },
+                new: Extent {
+                    row: 0,
+                    col: ColNr::new(added),
+                    byte: bytes(width(added)),
+                },
+            });
+        }
 
         let text = &line[curr..];
         if t == 0 {
@@ -260,25 +277,6 @@ fn measure_join(
         }
         drop(line);
 
-        if let Some(seam) = seam {
-            let removed = ColNr::from_index(curr);
-            let row = Win::current().cursor().lnum().get() - 1;
-            let (old, new) = ((removed + 1).get() as isize, added as BCount);
-            let op = EXTMARK_UNDO;
-            extmark_splice(
-                Buf::current(),
-                row,
-                ColNr::new(seam),
-                1,
-                removed,
-                old,
-                0,
-                ColNr::new(added),
-                new,
-                op,
-            );
-        }
-
         line_breakcheck();
         if GOT_INT.get() {
             return Err(Failed);
@@ -287,66 +285,39 @@ fn measure_join(
     Ok(())
 }
 
-/// Second pass: move the marks onto the joined line and put it in place of
-/// the first.
-///
-/// Walks *backwards*, as upstream does: it built the line from its end, and
-/// moved each line's marks as it went.
+/// Second pass: put the joined line in the place of the `count` lines.
 ///
 /// `plan` must be as [`measure_join`] left it.
-fn assemble_join(count: size_t, setmark: bool, plan: &mut JoinPlan) {
+fn apply_join(count: size_t, setmark: bool, mut plan: JoinPlan) -> Result<(), Failed> {
     // The column the last line starts at, for the cursor below.
     let col = plan.sumsize - plan.currsize - plan.last_spaces;
+    let (win, buf) = (Win::current(), Win::current().buffer());
+    let lnum = win.cursor().lnum();
+    let gone = len_as_int(count) - 1;
 
-    // The four edits below are one splice as far as extmarks and the
-    // buffer-update RPC are concerned.
-    let splice = Suppress::splice();
-
-    // Marks move from each deleted line onto the joined one. Not Vi
-    // compatible -- Vi deletes them -- but better. If more spaces are
-    // deleted than added, a mark inside them moves no further than what
-    // was added.
-    for t in (0..count).rev() {
-        let (at, spaces_removed) = plan.landed[t];
-        let lnum = Win::current().cursor().lnum() + len_as_int(t);
-        mark_col_adjust(lnum, ColNr::ZERO, -len_as_int(t), at.get(), spaces_removed);
-    }
-
-    let joined = ::core::mem::take(&mut plan.joined);
-    let _ = ml_replace_owned(Win::current().cursor().lnum(), XString::from_vec(joined));
+    let mut joined = ::core::mem::take(&mut plan.joined);
+    joined.push(0);
+    write_lines(buf, lnum, count, &[joined], &plan.seams, || {
+        // Marks move from each deleted line onto the joined one. Not Vi
+        // compatible -- Vi deletes them -- but better. If more spaces are
+        // deleted than added, a mark inside them moves no further than what
+        // was added.
+        for t in (0..count).rev() {
+            let (at, spaces_removed) = plan.landed[t];
+            let t = len_as_int(t);
+            mark_col_adjust(lnum + t, ColNr::ZERO, -t, at.get(), spaces_removed);
+        }
+        mark_adjust(lnum + 1, lnum + gone, MAXLNUM.get(), -gone, EXTMARK_NOOP);
+    })
+    .map_err(|_| Failed)?;
 
     if setmark && !cmdmod_has(CmdModFlags::LOCKMARKS) {
-        let buf = Win::current().buffer();
-        buf.edit().b_op_end.lnum = Win::current().cursor().lnum();
+        buf.edit().b_op_end.lnum = lnum;
         buf.edit().b_op_end.col = ColNr::new(plan.sumsize);
     }
 
-    // Only the first line's change is reported here; `del_lines` reports
-    // the lines it deletes.
-    let (lnum, next) = (
-        Win::current().cursor().lnum(),
-        Win::current().cursor().lnum() + 1,
-    );
-    changed_lines(
-        Buf::current(),
-        lnum,
-        ColNr::new(plan.first_size),
-        next,
-        0,
-        true,
-    );
-
-    // Delete the following lines with the cursor moved there briefly.
-    // `del_lines` may move it up again if the last line went, so the line
-    // number is kept.
-    let joined_lnum = Win::current().cursor().lnum();
-    Win::current()
-        .cursor()
-        .set_lnum(Win::current().cursor().lnum() + 1);
-    del_lines(len_as_int(count) - 1, false);
-    Win::current().cursor().set_lnum(joined_lnum);
-    drop(splice);
-    Buf::current().set_deleted_bytes2(0);
+    let first_size = ColNr::new(plan.first_size);
+    changed_lines(buf, lnum, first_size, lnum + 1 + gone, -gone, true);
 
     // 'cpoptions' `q`: Vi puts the cursor at the column of the *first*
     // join, Vim at the column of the last.
@@ -360,4 +331,5 @@ fn assemble_join(count: size_t, setmark: bool, plan: &mut JoinPlan) {
     check_cursor_col(Win::current());
     Win::current().cursor().set_coladd(0);
     Win::current().set_w_set_curswant(true);
+    Ok(())
 }

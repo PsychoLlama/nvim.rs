@@ -215,7 +215,7 @@ describe('lua: nvim_buf_attach on_lines', function()
       'SMP 🤦 🦄🦃',
       'combining å بِيَّة',
     }
-    local check_events, verify_name = setup_eventcheck(verify, true, unicode_text)
+    local check_events = setup_eventcheck(verify, true, unicode_text)
 
     local tick = api.nvim_buf_get_changedtick(0)
 
@@ -247,13 +247,7 @@ describe('lua: nvim_buf_attach on_lines', function()
 
     feed('kJ')
     tick = tick + 1
-    -- verification fails with multiple line updates, sorry about that
-    verify_name ''
-    -- NB: this is inefficient (but not really wrong).
-    check_events {
-      { 'test1', 'lines', 1, tick, 4, 5, 5, 14, 5, 8 },
-      { 'test1', 'lines', 1, tick + 1, 5, 6, 5, 27, 20, 20 },
-    }
+    check_events { { 'test1', 'lines', 1, tick, 4, 6, 5, 41, 25, 28 } }
   end
 
   it('works with utf_sizes and unicode text', function()
@@ -362,6 +356,26 @@ describe('lua: nvim_buf_attach on_lines', function()
         {5:-- INSERT --}                            |
       ]],
     })
+  end)
+
+  it('the text and extmarks are complete when on_bytes runs', function()
+    api.nvim_buf_set_lines(0, 0, -1, true, { 'one', '  two', 'three' })
+    exec_lua(function()
+      local ns = vim.api.nvim_create_namespace('')
+      local mark = vim.api.nvim_buf_set_extmark(0, ns, 1, 2, {})
+      vim.api.nvim_buf_attach(0, false, {
+        on_bytes = function()
+          _G.seen = {
+            vim.api.nvim_buf_get_lines(0, 0, -1, true),
+            vim.api.nvim_buf_get_extmark_by_id(0, ns, mark, {}),
+          }
+        end,
+      })
+    end)
+    feed('ggJ')
+    eq({ { 'one two', 'three' }, { 0, 4 } }, exec_lua('return _G.seen'))
+    feed('0lvjhd')
+    eq({ { 'ohree' }, { 0, 1 } }, exec_lua('return _G.seen'))
   end)
 
   it('extmarks have moved when on_lines runs', function()
@@ -575,8 +589,8 @@ describe('lua: nvim_buf_attach on_bytes', function()
 
       feed '3J'
       check_events {
-        { 'test1', 'bytes', 1, 5, 0, 31, 31, 1, 0, 1, 0, 1, 1 },
-        { 'test1', 'bytes', 1, 5, 0, 47, 47, 1, 0, 1, 0, 1, 1 },
+        { 'test1', 'bytes', 1, 4, 0, 31, 31, 1, 0, 1, 0, 1, 1 },
+        { 'test1', 'bytes', 1, 4, 0, 47, 47, 1, 0, 1, 0, 1, 1 },
       }
     end)
 
@@ -688,7 +702,7 @@ describe('lua: nvim_buf_attach on_bytes', function()
       feed('vjwd')
 
       check_events {
-        { 'test1', 'bytes', 1, 10, 0, 1, 1, 1, 9, 23, 0, 0, 0 },
+        { 'test1', 'bytes', 1, 6, 0, 1, 1, 1, 9, 23, 0, 0, 0 },
       }
     end)
 
@@ -963,7 +977,7 @@ describe('lua: nvim_buf_attach on_bytes', function()
       -- check we can undo and redo a reload event.
       feed 'u'
       check_events {
-        { 'test1', 'bytes', 1, 8, 0, 10, 10, 0, 1, 1, 1, 0, 1 },
+        { 'test1', 'bytes', 1, 7, 0, 10, 10, 0, 1, 1, 1, 0, 1 },
       }
 
       feed 'u'
@@ -978,7 +992,7 @@ describe('lua: nvim_buf_attach on_bytes', function()
 
       feed '<c-r>'
       check_events {
-        { 'test1', 'bytes', 1, 14, 0, 10, 10, 1, 0, 1, 0, 1, 1 },
+        { 'test1', 'bytes', 1, 13, 0, 10, 10, 1, 0, 1, 0, 1, 1 },
       }
     end)
 
@@ -1225,8 +1239,8 @@ describe('lua: nvim_buf_attach on_bytes', function()
       -- Actually testing
       feed [[v%p]]
       check_events {
-        { 'test1', 'bytes', 1, 8, 0, 4, 4, 1, 1, 3, 0, 0, 0 },
-        { 'test1', 'bytes', 1, 8, 0, 4, 4, 0, 0, 0, 2, 0, 3 },
+        { 'test1', 'bytes', 1, 4, 0, 4, 4, 1, 1, 3, 0, 0, 0 },
+        { 'test1', 'bytes', 1, 5, 0, 4, 4, 0, 0, 0, 2, 0, 3 },
       }
     end)
 
@@ -1234,8 +1248,8 @@ describe('lua: nvim_buf_attach on_bytes', function()
       local check_events = setup_eventcheck(verify, { 'abc', '{', 'def', '}' })
       feed('ggyyjjvi{p')
       check_events {
-        { 'test1', 'bytes', 1, 6, 2, 0, 6, 1, 0, 4, 0, 0, 0 },
-        { 'test1', 'bytes', 1, 6, 2, 0, 6, 0, 0, 0, 2, 0, 5 },
+        { 'test1', 'bytes', 1, 3, 2, 0, 6, 1, 0, 4, 0, 0, 0 },
+        { 'test1', 'bytes', 1, 4, 2, 0, 6, 0, 0, 0, 2, 0, 5 },
       }
     end)
 
@@ -1540,7 +1554,27 @@ describe('lua: nvim_buf_attach on_bytes', function()
 
       command('delete')
       check_events {
-        { 'test1', 'bytes', 1, 5, 0, 0, 0, 1, 0, 8, 0, 0, 0 },
+        { 'test1', 'bytes', 1, 4, 0, 0, 0, 1, 0, 8, 0, 0, 0 },
+      }
+    end)
+
+    it('spaces that become tabs of the same length', function()
+      local check_events = setup_eventcheck(verify, { '1234567' })
+      command('set softtabstop=1 tabstop=8 noexpandtab')
+      feed('A<Tab>')
+      check_events {
+        { 'test1', 'bytes', 1, 3, 0, 7, 7, 0, 0, 0, 0, 1, 1 },
+        { 'test1', 'bytes', 1, 4, 0, 7, 7, 0, 1, 1, 0, 1, 1 },
+      }
+    end)
+
+    it('backspacing over a line break and the space auto-formatting left', function()
+      local check_events = setup_eventcheck(verify, { 'aaaa ', 'bbbb' })
+      command('set textwidth=20 formatoptions=taw')
+      feed('j0i<BS>')
+      check_events {
+        { 'test1', 'bytes', 1, 3, 0, 4, 4, 0, 1, 1, 0, 0, 0 },
+        { 'test1', 'bytes', 1, 4, 0, 4, 4, 1, 0, 1, 0, 0, 0 },
       }
     end)
 

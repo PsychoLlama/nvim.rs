@@ -3,8 +3,8 @@
 //! [`splice_impl`] is the one operation every buffer change goes
 //! through: given a start position, the extent of the text removed and the
 //! extent of the text inserted, it shifts every mark after the change,
-//! adjusts the ones inside it, and hands the same information to the buffer
-//! update callbacks.  [`adjust`] is the line-based wrapper the older callers
+//! adjusts the ones inside it, and then hands the same information to the
+//! buffer update callbacks.  [`adjust`] is the line-based wrapper the older callers
 //! use, [`splice`] the column-aware one, and [`move_region`] the form a
 //! `:move` needs, where text is removed from one place and inserted at
 //! another.
@@ -110,12 +110,17 @@ pub(crate) fn splice(
     splice_impl(buffer, start, old, new, undo);
 }
 
-/// The splice itself: tell the update callbacks, save and invalidate the
-/// marks the deletion covers, move the rest, and record an undo entry.
+/// The splice itself: save and invalidate the marks the deletion covers, move
+/// the rest, record an undo entry, and then tell the update callbacks, who find
+/// the marks where the text put them.
 pub(crate) fn splice_impl(buffer: Buf, start: Extent, old: Extent, new: Extent, undo: ExtmarkOp) {
     buffer.set_deleted_bytes2(0);
+    splice_marks(buffer, start, old, new, undo);
     send_splice(buffer, start, old, new);
+}
 
+/// The marks' half of [`splice_impl`].
+fn splice_marks(buffer: Buf, start: Extent, old: Extent, new: Extent, undo: ExtmarkOp) {
     if old.row > 0 || old.col > ColNr::ZERO {
         // Copy and invalidate the marks a delete would affect.
         // TODO(bfredl): be smart about marks already saved (important for
@@ -251,11 +256,15 @@ pub(crate) fn move_region(
     undo: ExtmarkOp,
 ) {
     buffer.set_deleted_bytes2(0);
-    // TODO(bfredl): this is not synced to the buffer state inside the
-    // callback. But unless the undo implementation gets smarter, it is not
-    // ensured anyway.
+    move_marks(buffer, start, extent, new, undo);
+    // Two events for one move: the text the first is told of already has the
+    // region at its new place.
     send_splice(buffer, start, extent, Extent::default());
+    send_splice(buffer, new, Extent::default(), extent);
+}
 
+/// The marks' half of [`move_region`].
+fn move_marks(buffer: Buf, start: Extent, extent: Extent, new: Extent, undo: ExtmarkOp) {
     let row1 = start.row.min(new.row);
     let row2 = start.row.max(new.row) + extent.row;
     signcols_count_range(buffer, row1, row2, 0, SignCountHalf::Subtract);
@@ -274,8 +283,6 @@ pub(crate) fn move_region(
     );
 
     signcols_count_range(buffer, row1, row2, 0, SignCountHalf::Add);
-
-    send_splice(buffer, new, Extent::default(), extent);
 
     if undo == EXTMARK_UNDO {
         let Some(link) = undo_header(buffer) else {

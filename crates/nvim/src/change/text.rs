@@ -9,10 +9,7 @@
 //! character of a line goes away, plus 'delcombine'. [`truncate_line`] and
 //! [`del_lines`] are the line-level pair.
 //!
-//! Under them all are [`write_line`] and [`replace_in_line`], which change part
-//! of one line and move the extmarks with it, and [`change_line`] and
-//! [`change_in_line`], which also tell the watchers. Marks always move before
-//! the watchers hear of the change.
+//! They write through [`super::edit`].
 
 #![forbid(unsafe_code)]
 
@@ -27,8 +24,6 @@ use crate::siemsg;
 use core::ffi::c_int;
 
 use super::*;
-use crate::extmark::EXTMARK_UNDO;
-use crate::memline::ml_replace_buf_owned;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::types::Failed;
@@ -177,88 +172,6 @@ pub fn ins_char_bytes(new: &[u8]) {
             .cursor()
             .set_col(Win::current().cursor().col() + len_as_int(charlen));
     }
-}
-
-/// Put `line` in the place of line `lnum`, and move the extmarks along: the
-/// two differ in the `old_len` bytes from column `at`, which are now `new_len`
-/// bytes. Under [`Suppress::splice`](crate::guard::Suppress::splice) the marks
-/// stay, for the caller to move.
-///
-/// The caller has saved the line for undo, and still has to call one of the
-/// `changed_*` functions.
-pub(crate) fn write_line(
-    buffer: Buf,
-    lnum: LineNr,
-    line: XString,
-    at: ColNr,
-    old_len: usize,
-    new_len: usize,
-) -> Result<(), Failed> {
-    ml_replace_buf_owned(buffer, lnum, line)?;
-    if CURBUF_SPLICE_PENDING.get() == 0 {
-        extmark_splice_cols(
-            buffer,
-            lnum.get() - 1,
-            at,
-            ColNr::from_index(old_len),
-            ColNr::from_index(new_len),
-            EXTMARK_UNDO,
-        );
-    }
-    Ok(())
-}
-
-/// [`write_line`] on the current buffer, telling everyone who watches it
-/// ([`changed_bytes`]).
-pub(crate) fn change_line(
-    lnum: LineNr,
-    line: XString,
-    at: ColNr,
-    old_len: usize,
-    new_len: usize,
-) -> Result<(), Failed> {
-    write_line(Buf::current(), lnum, line, at, old_len, new_len)?;
-    changed_bytes(lnum, at);
-    Ok(())
-}
-
-/// Replace the `old_len` bytes from column `at` of line `lnum` with `new`, and
-/// move the extmarks along ([`write_line`]). Both are cut to what the line
-/// holds.
-pub(crate) fn replace_in_line(
-    buffer: Buf,
-    lnum: LineNr,
-    at: ColNr,
-    old_len: usize,
-    new: &[u8],
-) -> Result<(), Failed> {
-    let (line, at, old_len) = {
-        let mut lines = buffer.lines();
-        let old = lines.line(lnum);
-        let at = usize::try_from(at).unwrap_or(0).min(old.len());
-        let old_len = old_len.min(old.len() - at);
-        let mut line = XString::with_capacity(old.len() - old_len + new.len());
-        line.push_bytes(&old[..at]);
-        line.push_bytes(new);
-        line.push_bytes(&old[at + old_len..]);
-        drop(old);
-        (line, at, old_len)
-    };
-    let at = ColNr::from_index(at);
-    write_line(buffer, lnum, line, at, old_len, new.len())
-}
-
-/// [`replace_in_line`] on the current buffer, telling everyone who watches it
-/// ([`changed_bytes`]).
-pub(crate) fn change_in_line(
-    lnum: LineNr,
-    at: ColNr,
-    old_len: usize,
-    new: &[u8],
-) -> Result<(), Failed> {
-    replace_in_line(Buf::current(), lnum, at, old_len, new)?;
-    changed_bytes(lnum, at);
-    Ok(())
 }
 
 /// Insert `text` at the cursor, all at once.

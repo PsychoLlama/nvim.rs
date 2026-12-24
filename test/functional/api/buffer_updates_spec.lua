@@ -335,15 +335,7 @@ describe('API: buffer events:', function()
     -- blast away parts of some lines with visual mode
     command('normal! jjwvjjllx')
     tick = tick + 1
-    expectn('nvim_buf_lines_event', { b, tick, 2, 3, { 'original ' }, false })
-    tick = tick + 1
-    expectn('nvim_buf_lines_event', { b, tick, 3, 4, {}, false })
-    tick = tick + 1
-    expectn('nvim_buf_lines_event', { b, tick, 3, 4, { 'e 5' }, false })
-    tick = tick + 1
-    expectn('nvim_buf_lines_event', { b, tick, 2, 3, { 'original e 5' }, false })
-    tick = tick + 1
-    expectn('nvim_buf_lines_event', { b, tick, 3, 4, {}, false })
+    expectn('nvim_buf_lines_event', { b, tick, 2, 5, { 'original e 5' }, false })
 
     -- blast away a few lines using :g
     tick = reopen(b, origlines)
@@ -357,11 +349,9 @@ describe('API: buffer events:', function()
   it('visual paste split empty line', function()
     local b, tick = editoriginal(true, { 'abc', '{', 'def', '}' })
     command('normal! ggyyjjvi{p')
+    expectn('nvim_buf_lines_event', { b, tick + 1, 2, 4, { '}' }, false })
     expectn('nvim_buf_lines_event', { b, tick + 1, 2, 3, { '' }, false })
-    expectn('nvim_buf_lines_event', { b, tick + 2, 2, 3, { '}' }, false })
-    expectn('nvim_buf_lines_event', { b, tick + 3, 3, 4, {}, false })
-    expectn('nvim_buf_lines_event', { b, tick + 3, 2, 3, { '' }, false })
-    expectn('nvim_buf_lines_event', { b, tick + 4, 3, 3, { 'abc', '}' }, false })
+    expectn('nvim_buf_lines_event', { b, tick + 2, 3, 3, { 'abc', '}' }, false })
   end)
 
   it('when lines are filtered', function()

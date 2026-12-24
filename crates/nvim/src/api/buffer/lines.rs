@@ -12,13 +12,14 @@
 use super::*;
 use crate::api::private::helpers::api_object_to_lines;
 use crate::api::private::helpers::api_try;
-use crate::extmark::EXTMARK_NOOP;
-use crate::extmark::EXTMARK_UNDO;
+use crate::change::{Splice, write_lines};
+use crate::extmark::{EXTMARK_NOOP, Extent};
 use crate::mark::MARK_ADJUST_API;
 use crate::memory::memchr_in;
 use crate::narrow::{len_as_int, len_as_integer};
 use crate::normal::{visual_active, visual_anchor, with_visual_anchor};
 use crate::winlayer::{Buf, tab_windows};
+use core::ffi::c_int;
 use luajit::stack::{At, Stack};
 
 pub fn nvim_buf_line_count(buf: BufferHandle) -> Result<Integer, Error> {
@@ -96,23 +97,13 @@ pub(crate) fn api_text_into(line: &mut Vec<u8>, text: &[u8]) {
     line.extend(text.iter().map(|&b| if b == 0 { b'\n' } else { b }));
 }
 
-/// Write `lines`, each NUL-terminated, over the `count` lines of `buffer`
-/// from `first` on, answering how many lines the buffer grew by. Undo, marks
-/// and redraw are the caller's.
-pub(super) fn write_lines(
-    buffer: Buf,
-    first: LineNr,
-    count: usize,
-    lines: &[Vec<u8>],
-) -> Result<i32, Error> {
-    ml_replace_lines(buffer, first, count, lines).map_err(|err| {
-        Error::exception(match err {
-            ReplaceError::Delete(_) => c"Failed to delete line",
-            ReplaceError::NoSuchRange | ReplaceError::Write(_) => c"Failed to replace line",
-            ReplaceError::Insert(_) => c"Failed to insert line",
-        })
-    })?;
-    Ok(len_as_int(lines.len()) - len_as_int(count))
+/// What a caller of the API is told when its lines could not be written.
+pub(super) fn write_error(err: ReplaceError) -> Error {
+    Error::exception(match err {
+        ReplaceError::Delete(_) => c"Failed to delete line",
+        ReplaceError::NoSuchRange | ReplaceError::Write(_) => c"Failed to replace line",
+        ReplaceError::Insert(_) => c"Failed to insert line",
+    })
 }
 
 /// Refuse to put `new_len` lines from `start` on when they would be numbered
@@ -176,41 +167,43 @@ pub fn nvim_buf_set_lines(
         }
         let deleted_bytes: BCount =
             get_region_bytecount(buffer, start, end, ColNr::ZERO, ColNr::ZERO);
-        let extra = write_lines(buffer, start, old_len, &lines)?;
+        let extra = len_as_int(new_len) - len_as_int(old_len);
         // Each line and its NUL, which `lines` holds.
         let inserted_bytes = byte_count(lines.iter().map(Vec::len).sum());
-        let adjust: i32 = if end > start { MAXLNUM.get() } else { 0 };
-        mark_adjust_buf(
-            buffer,
-            start,
-            end - 1,
-            adjust,
-            extra,
-            true,
-            MARK_ADJUST_API,
-            EXTMARK_NOOP,
-        );
-        if visual_active()
-            && Some(buffer) == Buf::current_or_none()
-            && visual_anchor().lnum >= start
-        {
-            if visual_anchor().lnum >= end {
-                with_visual_anchor(|a| a.lnum += extra);
+        let rows = |row: c_int, byte: BCount| Extent {
+            row,
+            col: ColNr::ZERO,
+            byte,
+        };
+        let splice = Splice {
+            lnum: start,
+            col: ColNr::ZERO,
+            old: rows(end - start, deleted_bytes),
+            new: rows(len_as_int(new_len), inserted_bytes),
+        };
+        write_lines(buffer, start, old_len, &lines, &[splice], || {
+            let adjust: i32 = if end > start { MAXLNUM.get() } else { 0 };
+            mark_adjust_buf(
+                buffer,
+                start,
+                end - 1,
+                adjust,
+                extra,
+                true,
+                MARK_ADJUST_API,
+                EXTMARK_NOOP,
+            );
+            if visual_active()
+                && Some(buffer) == Buf::current_or_none()
+                && visual_anchor().lnum >= start
+            {
+                if visual_anchor().lnum >= end {
+                    with_visual_anchor(|a| a.lnum += extra);
+                }
+                check_visual_pos();
             }
-            check_visual_pos();
-        }
-        extmark_splice(
-            buffer,
-            start.get() - 1,
-            ColNr::ZERO,
-            end - start,
-            ColNr::ZERO,
-            deleted_bytes,
-            len_as_int(new_len),
-            ColNr::ZERO,
-            inserted_bytes,
-            EXTMARK_UNDO,
-        );
+        })
+        .map_err(write_error)?;
         changed_lines(buffer, start, ColNr::ZERO, end, extra, true);
         for win in tab_windows() {
             if win.w_buffer() == buffer {

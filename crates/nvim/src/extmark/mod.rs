@@ -418,6 +418,11 @@ pub fn extmark_splice(
     splice::splice(buffer, start_row, start_col, old, new, undo);
 }
 
+/// [`extmark_splice`] on line `lnum`, recorded for undo.
+pub(crate) fn splice_at(buffer: Buf, lnum: LineNr, col: ColNr, old: Extent, new: Extent) {
+    splice::splice(buffer, lnum.get() - 1, col, old, new, EXTMARK_UNDO);
+}
+
 /// The single-line shorthand: the column delta is both the column count and
 /// the byte count.
 pub fn extmark_splice_cols(

@@ -7,6 +7,7 @@
 //! | file | question |
 //! | --- | --- |
 //! | `flag` | is the buffer modified, and was it modified *by the user* |
+//! | `edit` | write lines, and keep the marks in step with them |
 //! | `splice` | which lines moved, and who has to be told |
 //! | `text` | insert and delete bytes, characters and lines |
 //! | `open_line` | open a new line below or above, with its indent and leader |
@@ -89,12 +90,14 @@ use crate::ui::{ui_active, ui_has};
 use crate::undo::{curbuf_is_changed, u_clearline, u_save_cursor, u_savedel};
 
 // The carve of the transpiled module; see each child's docs.
+mod edit;
 mod flag;
 mod leader;
 mod open_line;
 mod splice;
 mod text;
 
+pub(crate) use self::edit::*;
 pub use self::flag::*;
 pub use self::leader::*;
 pub use self::open_line::*;

@@ -9,14 +9,14 @@
 
 use super::*;
 use crate::api::private::validate::err_out_of_range;
-use crate::extmark::EXTMARK_NOOP;
-use crate::extmark::EXTMARK_UNDO;
+use crate::change::{Splice, write_lines};
+use crate::extmark::{EXTMARK_NOOP, Extent};
 use crate::mark::MARK_ADJUST_API;
 use crate::memline::Lines;
 use crate::r#move::WinValid;
 use crate::narrow::{len_as_int, len_as_integer};
 
-use super::lines::{byte_count, check_line_room, line_span, write_lines};
+use super::lines::{byte_count, check_line_room, line_span, write_error};
 use crate::api::private::helpers::api_object_to_lines;
 use crate::normal::{set_visual_anchor, visual_active, visual_anchor, visual_mode};
 use crate::winlayer::{Buf, Win, tab_windows};
@@ -168,8 +168,8 @@ impl Replacement {
             return Err(Error::exception(c"Failed to save undo information"));
         }
         let old_len = line_span(start_row, end_row) + 1;
-        let extra = write_lines(b, start_row, old_len, &self.lines)?;
         let new_rows = len_as_int(self.lines.len());
+        let extra = new_rows - len_as_int(old_len);
 
         let col_extent: i32 = self.end_col
             - if end_row == start_row {
@@ -182,44 +182,49 @@ impl Replacement {
         } else {
             0
         };
-        mark_adjust_buf(
-            b,
-            start_row,
-            end_row - 1,
-            adjust,
-            extra,
-            true,
-            MARK_ADJUST_API,
-            EXTMARK_NOOP,
-        );
-        if visual_active() && b.raw() == Buf::current_raw() && !visual_mode().is_block() {
-            let mut anchor = visual_anchor();
-            fix_pos_col(
+        let splice = Splice {
+            lnum: start_row,
+            col: self.start_col,
+            old: Extent {
+                row: end_row - start_row,
+                col: ColNr::new(col_extent),
+                byte: self.old_byte,
+            },
+            new: Extent {
+                row: new_rows - 1,
+                col: self.last_len,
+                byte: self.new_byte,
+            },
+        };
+        write_lines(b, start_row, old_len, &self.lines, &[splice], || {
+            mark_adjust_buf(
                 b,
-                &mut anchor,
                 start_row,
-                self.start_col,
-                end_row,
-                self.end_col,
-                new_rows,
-                self.last_len.get(),
-                1,
+                end_row - 1,
+                adjust,
+                extra,
+                true,
+                MARK_ADJUST_API,
+                EXTMARK_NOOP,
             );
-            set_visual_anchor(anchor);
-            check_visual_pos();
-        }
-        extmark_splice(
-            b,
-            start_row.get() - 1,
-            self.start_col,
-            end_row - start_row,
-            ColNr::new(col_extent),
-            self.old_byte,
-            new_rows - 1,
-            self.last_len,
-            self.new_byte,
-            EXTMARK_UNDO,
-        );
+            if visual_active() && b.raw() == Buf::current_raw() && !visual_mode().is_block() {
+                let mut anchor = visual_anchor();
+                fix_pos_col(
+                    b,
+                    &mut anchor,
+                    start_row,
+                    self.start_col,
+                    end_row,
+                    self.end_col,
+                    new_rows,
+                    self.last_len.get(),
+                    1,
+                );
+                set_visual_anchor(anchor);
+                check_visual_pos();
+            }
+        })
+        .map_err(write_error)?;
         changed_lines(b, start_row, self.start_col, end_row + 1, extra, true);
         for win in tab_windows() {
             if win.w_buffer() != b {

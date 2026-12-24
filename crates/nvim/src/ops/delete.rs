@@ -13,16 +13,14 @@
 //!   'virtualedit', where nothing is deleted but the marks are set anyway.
 //!
 //! Of the three arms [`delete_chars`] is the delicate one: a charwise region
-//! that spans lines is deleted as a truncate, a line delete, a byte delete and
-//! a join, with `CURBUF_SPLICE_PENDING` held over the lot so that the four
-//! edits reach extmarks and the buffer-update RPC as the single splice
-//! [`get_region_bytecount`] measured up front.
+//! that spans lines leaves the head of its first line and the tail of its last,
+//! which become one line in a single edit.
 
 #![forbid(unsafe_code)]
 
-use crate::change::replace_in_line;
-use crate::extmark::EXTMARK_UNDO;
-use crate::guard::Suppress;
+use crate::change::{Splice, replace_in_line, write_lines};
+use crate::extmark::{EXTMARK_NOOP, Extent};
+use crate::mark::mark_adjust;
 use crate::mbyte::Codepoint;
 use crate::memline::MlFlags;
 use crate::normal::defs::MotionType;
@@ -35,6 +33,7 @@ use crate::insert::BeginlineOpts;
 use crate::normal::visual_select;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
+use crate::pos::MAXLNUM;
 use crate::register::RegName;
 use crate::register::is_append_register;
 use crate::types::Failed;
@@ -422,63 +421,60 @@ fn delete_chars_one_line(op: &OpArg) -> Result<(), UndoFailed> {
     Ok(())
 }
 
-/// Delete a charwise region that spans lines.
-///
-/// Four edits -- truncate the first line, delete the whole lines between,
-/// delete the head of the last, join what is left -- bracketed by
-/// `CURBUF_SPLICE_PENDING` so that extmarks and the buffer-update RPC see the
-/// one splice measured up front rather than four.
+/// Delete a charwise region that spans lines: what is left of the first and of
+/// the last line becomes one line.
 ///
 /// `op` must be charwise and span at least two lines.
 fn delete_chars_across_lines(op: &OpArg) -> Result<(), UndoFailed> {
-    // The region spans at least two lines; the cursor stays inside it
-    // through all four edits.
-    let above = Win::current().cursor().lnum() - 1;
-    let past = Win::current().cursor().lnum() + op.line_count;
-    // Save the deleted and changed lines for undo.
-    u_save(above, past)?;
-
-    let splice = Suppress::splice();
-    let startpos = Win::current().w_cursor();
-    let (lnum, col) = (startpos.lnum, startpos.col);
-    let buf = Buf::current();
-    let spanned = get_region_bytecount(buf, lnum, op.end.lnum, col, op.end.col);
-    let deleted_bytes = spanned + BCount::from(op.inclusive);
-
-    // From the cursor to the end of the line.
-    truncate_line(1);
-
-    let curpos = Win::current().w_cursor();
-    Win::current()
-        .cursor()
-        .set_lnum(Win::current().cursor().lnum() + 1);
-    del_lines(op.line_count - 2, false);
-
-    // From the start of the last line up to the region's end.
-    let n = op.end.col + 1 - c_int::from(!op.inclusive);
-    Win::current().cursor().set_col(ColNr::ZERO);
-    let fixpos = op.op_type == OpType::Delete && !op.is_visual;
-    let _ = del_bytes(n.get(), !op_virtual(), fixpos);
-
-    Win::current().set_w_cursor(curpos);
-    let _ = do_join(2, false, false, false, false);
-    drop(splice);
-
+    let (win, buf) = (Win::current(), Buf::current());
+    let Pos { lnum, col, .. } = win.w_cursor();
     let rows = op.line_count - 1;
-    let row = startpos.lnum.get() - 1;
-    let buf = Buf::current();
-    extmark_splice(
-        buf,
-        row,
+    let last = lnum + rows;
+    // Save the deleted and changed lines for undo.
+    u_save(lnum - 1, last + 1)?;
+
+    let end = op.end.col + 1 - c_int::from(!op.inclusive);
+    let (line, old) = {
+        let mut lines = buf.lines();
+        let mut line = lines.line(lnum)[..col.as_usize()].to_vec();
+        let last_line = lines.line(last);
+        // An inclusive region may end on the NUL.
+        let end = end.as_usize().min(last_line.len());
+        line.extend_from_slice(&last_line[end..]);
+        line.push(0);
+        drop(last_line);
+        let end = ColNr::from_index(end);
+        let old = Extent {
+            row: rows,
+            col: end,
+            byte: get_region_bytecount(buf, lnum, last, col, end),
+        };
+        (line, old)
+    };
+    let splice = Splice {
+        lnum,
         col,
-        rows,
-        n,
-        deleted_bytes,
-        0,
-        ColNr::ZERO,
-        0,
-        EXTMARK_UNDO,
-    );
+        old,
+        new: Extent::default(),
+    };
+    let count = usize::try_from(op.line_count).expect("a region of two lines or more");
+    let written = write_lines(buf, lnum, count, &[line], &[splice], || {
+        // Marks go with the lines between, but those on the last line move
+        // onto the first with what is left of it.
+        let between = rows - 1;
+        let max = MAXLNUM.get();
+        mark_adjust(lnum + 1, last - 1, max, -between, EXTMARK_NOOP);
+        mark_col_adjust(lnum + 1, ColNr::ZERO, -1, col.get(), 0);
+        mark_adjust(lnum + 1, lnum + 1, max, -1, EXTMARK_NOOP);
+    });
+    if written.is_err() {
+        return Ok(()); // it was reported
+    }
+    win.cursor().set_col(col);
+    check_cursor_col(win);
+    win.cursor().set_coladd(0);
+    win.set_w_set_curswant(true);
+    changed_lines(buf, lnum, col, last + 1, -rows, true);
     Ok(())
 }
 

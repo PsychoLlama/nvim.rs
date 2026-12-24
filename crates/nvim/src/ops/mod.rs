@@ -18,8 +18,8 @@ use crate::ascii::{
 };
 use crate::buffer::{buf_get_changedtick, col_text};
 use crate::change::{
-    ComFlags, appended_lines_mark, changed_bytes, changed_lines, del_bytes, del_char, del_lines,
-    get_last_leader_offset, get_leader_len, ins_char, ins_str, truncate_line,
+    ComFlags, changed_bytes, changed_lines, del_bytes, del_char, del_lines, get_last_leader_offset,
+    get_leader_len, ins_char, ins_str, truncate_line,
 };
 use crate::charset::{getwhitecols_curline, skip};
 use crate::cstr::byte_at;
@@ -30,8 +30,8 @@ use crate::cursor::{
 use crate::drawscreen::{UPD_INVERTED, redraw_curbuf_later, update_screen};
 use crate::eval::typval::{NUMBUFLEN, tv_clear};
 use crate::eval::{callback_call, set_ref_in_callback};
+use crate::extmark::extmark_splice_cols;
 use crate::extmark::{BCount, CURBUF_SPLICE_PENDING};
-use crate::extmark::{extmark_splice, extmark_splice_cols};
 use crate::fileio::EOL_DOS;
 use crate::fold::{delete_fold, fold_create, fold_open_cursor, op_fold_range};
 use crate::global_cell::GlobalCell;
@@ -49,9 +49,7 @@ use crate::insert::{AI_COL, CAN_SI, DID_AI, INS_START};
 use crate::insert::{beginline, display_dollar, edit};
 use crate::mark::mark_col_adjust;
 use crate::mbyte::{bomb_size, cluster_len, head_off, utf_char2cells, utf_eat_space};
-use crate::memline::{
-    Lines, dec, decl, gchar_pos, inc, ml_append_terminated, ml_get_len, ml_replace_owned,
-};
+use crate::memline::{Lines, dec, decl, gchar_pos, inc, ml_get_len};
 use crate::memory::XString;
 use crate::message::E_MODIFIABLE;
 use crate::message::state::{MSG_SCROLL, NO_LINES_MSG};
