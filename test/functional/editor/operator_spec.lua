@@ -81,6 +81,12 @@ describe('join', function()
     eq({ 'o1', 'x o2' }, api.nvim_buf_get_lines(0, 0, -1, true))
     eq(1, api.nvim_get_var('n'))
   end)
+
+  it("sets '. to where the lines meet", function()
+    api.nvim_buf_set_lines(0, 0, -1, true, { 'one', 'two', 'three' })
+    feed('ggJ')
+    eq({ 1, 3 }, api.nvim_buf_get_mark(0, '.'))
+  end)
 end)
 
 it('blockwise r<CR> moves the marks below it', function()
