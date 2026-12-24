@@ -677,20 +677,6 @@ impl<R: Report> MemLine<R> {
         self.empty = false;
     }
 
-    /// Swap the cached line's text for `text` (the line and its NUL), which
-    /// the memline now owns, keeping the line number.
-    ///
-    /// # Panics
-    /// While a running match holds lines of the buffer.
-    #[track_caller]
-    pub fn swap_cached_text(&mut self, text: Vec<u8>) {
-        self.refuse_while_held();
-        let textlen = ColNr::try_from(text.len()).expect("a line shorter than INT_MAX");
-        self.cached.text = CachedText::Owned(text);
-        self.cached.textlen = textlen;
-        self.empty = false;
-    }
-
     /// Whether the cached text is a replacement that has to be written back:
     /// `ML_LINE_DIRTY`.
     pub fn line_is_dirty(&self) -> bool {
@@ -1046,15 +1032,12 @@ mod tests {
     }
 
     #[test]
-    fn an_owned_line_can_be_shortened_and_swapped() {
+    fn an_owned_line_can_be_shortened() {
         let mut ml = MemLine::<Silent>::closed();
         ml.cache_replacement(b"one two\0".to_vec(), LineNr::ONE);
         ml.cached_bytes_mut()[3] = b'_';
         ml.set_cached_len(ColNr::new(4));
         assert_eq!(ml.cached_bytes(), b"one");
-        ml.swap_cached_text(b"two\0".to_vec());
-        assert_eq!(ml.cached_bytes(), b"two");
-        assert_eq!(ml.cached_lnum(), LineNr::ONE);
         assert!(ml.line_is_dirty());
     }
 

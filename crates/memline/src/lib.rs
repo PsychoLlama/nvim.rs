@@ -315,6 +315,22 @@ mod tests {
     }
 
     #[test]
+    fn a_shrinking_range_goes_from_its_end() {
+        let mut ml = fresh();
+        let mut host = Notes::default();
+        let old = [b"a\0".as_slice(), b"b\0", b"c\0"];
+        ml.replace_lines(LineNr::ONE, 1, &old, &mut host)
+            .expect("the only line");
+        host = Notes::default();
+        ml.replace_lines(LineNr::ONE, 3, &[b"x\0"], &mut host)
+            .expect("all three");
+        // The line that is written over is the first, with what is known of it.
+        assert_eq!(host.replaced, [b"a"]);
+        assert_eq!(host.deleted, [b"b", b"c"]);
+        assert_matches(&mut ml, &[b"x".to_vec()], &mut host);
+    }
+
+    #[test]
     fn a_range_that_is_not_there_changes_nothing() {
         let mut ml = fresh();
         let mut host = Notes::default();

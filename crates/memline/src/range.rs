@@ -31,6 +31,9 @@ impl<R: Report> MemLine<R> {
     /// `count` of zero they go in above `first`, which may then be one past
     /// the last line.
     ///
+    /// The first lines of the range are written over, so they keep their
+    /// [mark](crate::DB_MARKED), and the ones too many go.
+    ///
     /// A memline is never without lines: when no line is left, one empty
     /// line stands in and [`is_empty`](Self::is_empty) says so.
     ///
@@ -56,19 +59,19 @@ impl<R: Report> MemLine<R> {
 
         self.flush_line(host);
         let shared = count.min(lines.len());
-        for _ in shared..count {
-            if self.line_count() == LineNr::ONE {
-                self.empty_only_line(host).map_err(ReplaceError::Delete)?;
-            } else {
-                self.delete(first, host).map_err(ReplaceError::Delete)?;
-            }
-        }
         let (over, more) = lines.split_at(shared);
         let mut lnum = first;
         for line in over {
             self.write_line(lnum, line.as_ref(), host)
                 .map_err(ReplaceError::Write)?;
             lnum += 1;
+        }
+        for _ in shared..count {
+            if self.line_count() == LineNr::ONE {
+                self.empty_only_line(host).map_err(ReplaceError::Delete)?;
+            } else {
+                self.delete(lnum, host).map_err(ReplaceError::Delete)?;
+            }
         }
         for line in more {
             self.append(lnum - 1, line.as_ref(), 0, host)
