@@ -298,15 +298,27 @@ struct ShiftedLine {
 /// `op` must be blockwise, and the cursor must name the line.
 fn shift_block(op: &OpArg, amount: c_int) {
     let left = op.op_type == OpType::Lshift;
+    // Against the left margin 'vartabstop' has no step to the left: the block
+    // then moves by the step to the right.
+    let sw_val = match get_sw_value_indent(Buf::current(), left) {
+        0 => get_sw_value_indent(Buf::current(), false),
+        step => step,
+    };
     let old_state = STATE.get();
-    let old_col = Win::current().cursor().col();
-    let sw_val = get_sw_value_indent(Buf::current(), left);
     let old_p_ri = p_ri();
 
     // No 'revins' and no MODE_REPLACE while we rebuild the indent.
     P_RI.set(false);
     STATE.set(MODE_INSERT);
+    shift_block_line(op, amount, left, sw_val);
+    STATE.set(old_state);
+    P_RI.set(old_p_ri);
+}
 
+/// [`shift_block`] once the modes that get in its way are off. A line too
+/// short to reach the block is left alone.
+fn shift_block_line(op: &OpArg, amount: c_int, left: bool, sw_val: c_int) {
+    let old_col = Win::current().cursor().col();
     let mut bd = BlockDef::ZERO;
     let lnum = Win::current().cursor().lnum();
     block_prep(&mut bd, op, lnum, true);
@@ -344,9 +356,7 @@ fn shift_block(op: &OpArg, amount: c_int) {
         EXTMARK_UNDO,
     );
 
-    STATE.set(old_state);
     Win::current().cursor().set_col(old_col);
-    P_RI.set(old_p_ri);
 }
 
 /// `>` on one line of a blockwise region: widen the white space in front of
