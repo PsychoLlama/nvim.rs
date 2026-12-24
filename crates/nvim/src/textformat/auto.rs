@@ -15,6 +15,7 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
 
 use super::*;
+use crate::change::change_in_line;
 use crate::change::{del_char, get_leader_len};
 use crate::cstr::byte_at;
 use crate::cursor::{
@@ -22,8 +23,7 @@ use crate::cursor::{
     inc_cursor,
 };
 use crate::global_cell::GlobalCell;
-use crate::memline::{Lines, ml_replace_owned};
-use crate::memory::XString;
+use crate::memline::Lines;
 use crate::state::MODE_INSERT;
 use crate::state::mode::{SAVED_CURSOR, STATE};
 use crate::undo::u_save_cursor;
@@ -147,9 +147,7 @@ pub fn auto_format(trailblank: bool, prev_line: bool) {
         let lnum = Win::current().cursor().lnum();
         let len = get_cursor_line_len();
         if Win::current().cursor().col() == len {
-            let mut spaced = XString::from_bytes(&Lines::current().line(lnum));
-            spaced.push_byte(b' ');
-            let _ = ml_replace_owned(lnum, spaced);
+            let _ = change_in_line(lnum, len, 0, b" ");
             // Remove the space later.
             DID_ADD_SPACE.set(true);
         } else {

@@ -16,8 +16,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::change::change_in_line;
-
 use crate::memory::ThinCString;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;

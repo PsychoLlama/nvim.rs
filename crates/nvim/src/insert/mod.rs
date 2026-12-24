@@ -45,9 +45,8 @@ use crate::buffer::{
     buf_get_changedtick, buf_is_empty, buf_is_prompt, buf_is_quickfix, buf_meta_total, current_buf,
 };
 use crate::change::{
-    COM_MAX_LEN, COM_MIDDLE, appended_lines_mark, change_warning, changed_bytes, del_bytes,
-    del_char, get_leader_len, ins_bytes, ins_char, ins_char_bytes, ins_str, inserted_bytes,
-    open_line,
+    COM_MAX_LEN, COM_MIDDLE, appended_lines_mark, change_in_line, change_warning, changed_bytes,
+    del_bytes, del_char, get_leader_len, ins_bytes, ins_char, ins_char_bytes, ins_str, open_line,
 };
 use crate::charset::{byte2cells, char2cells, hex2nr, vim_isprintc, vim_iswordc};
 use crate::context::{CtxSwitch, CtxSwitchFlags};

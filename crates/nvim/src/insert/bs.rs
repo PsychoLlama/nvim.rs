@@ -314,16 +314,10 @@ fn bs_join_line() -> bool {
         // With `aw` in 'formatoptions' the space at the end of the line
         // has to go too, or auto-formatting would break the line again.
         if has_format_option(FoFlag::AUTO) && has_format_option(FoFlag::WHITE_PAR) {
-            let shorter = with_cursor_line(|line, _| {
-                line.strip_suffix(b" ").map(|head| {
-                    let mut newp = Vec::with_capacity(line.len());
-                    newp.extend_from_slice(head);
-                    newp.push(0);
-                    newp
-                })
-            });
-            if let Some(newp) = shorter {
-                Buf::current().ml().swap_cached_text(newp);
+            let space = with_cursor_line(|line, _| line.strip_suffix(b" ").map(<[u8]>::len));
+            if let Some(at) = space {
+                let lnum = Win::current().cursor().lnum();
+                let _ = change_in_line(lnum, ColNr::from_index(at), 1, b"");
             }
         }
 

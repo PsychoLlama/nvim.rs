@@ -182,9 +182,8 @@ pub(crate) fn ins_tab() -> bool {
 /// The walk is over a copy of the line, because it measures columns through
 /// the memline as it goes. In `MODE_VREPLACE` the copy is all that changes,
 /// and the result is replayed with `backspace_until_column` + `ins_bytes` so
-/// the replace stack sees an ordinary edit; otherwise the copy goes back into
-/// the cached line -- in place, as upstream writes its TABs through the
-/// cache, when no space was dropped.
+/// the replace stack sees an ordinary edit; otherwise what changed in the copy
+/// goes into the line.
 fn tab_spaces_to_tabs() {
     let mut pos = Pos::default();
     // In `MODE_VREPLACE` the cursor that moves is the copy in `pos`; the
@@ -286,30 +285,10 @@ fn tab_spaces_to_tabs() {
         let i = walk_col(&pos, vreplace) - fpos.col;
         // How many spaces go, when any do.
         let gone = usize::try_from(i).unwrap_or(0);
-        if i > 0 && !vreplace {
-            // Rebuild the line without them, its NUL included.
-            let mut newp = Vec::with_capacity(line.len() + 1 - gone);
-            newp.extend_from_slice(&line[..at]);
-            newp.extend_from_slice(&line[at + gone..]);
-            newp.push(0);
-            let _ = Lines::current().line(lnum);
-            Buf::current().ml().swap_cached_text(newp);
-            let old_len = walk_col(&pos, vreplace) - change_col;
-            let new_len = fpos.col - change_col;
-            inserted_bytes(fpos.lnum, change_col, old_len, new_len);
-        } else if i > 0 {
-            line.drain(at..at + gone);
-        } else if !vreplace {
-            // Only TABs went in: they are written over the spaces in the
-            // cached line, which keeps its length.
-            let _ = Lines::current().line(lnum);
-            let buffer = Buf::current();
-            let mut held = buffer.ml();
-            let cached = held.cached_bytes_mut();
-            if cached.len() == line.len() {
-                cached.copy_from_slice(&line);
-            }
-            drop(held);
+        line.drain(at..at + gone);
+        if !vreplace {
+            let (from, to) = (change_col.as_usize(), fpos.col.as_usize());
+            let _ = change_in_line(lnum, change_col, to + gone - from, &line[from..to]);
         }
         if i > 0 {
             // Each deleted space had an entry on the replace stack.
