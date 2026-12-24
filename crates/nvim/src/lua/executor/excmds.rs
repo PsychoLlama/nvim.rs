@@ -10,16 +10,14 @@
 use core::ffi::CStr;
 
 use super::{nlua_error, nlua_pcall, nlua_typval_exec, until_nul, with_main_stack};
-use crate::change::inserted_bytes;
+use crate::change::change_line;
 use crate::cursor::check_cursor;
 use crate::drawscreen::{UPD_NOT_VALID, redraw_curbuf_later};
 use crate::ex_getln::script_get;
 use crate::fileio::buffered::ReadFile;
 use crate::input::state::GOT_INT;
-use crate::memline::ml_replace_owned;
 use crate::memory::XString;
 use crate::message::{E_ARGREQ, emsg};
-use crate::narrow::len_as_int;
 use crate::runtime::cmd_source_buffer;
 use crate::types::{CmdIdx, ColNr, ExArg, Failed, LineNr};
 use crate::undo::u_save;
@@ -103,13 +101,13 @@ pub fn ex_luado(excmd: &mut ExArg) {
                 break;
             }
             stack.push_value(At::TOP);
-            let old_line_len = {
+            let old_len = {
                 let mut lines = Buf::current().lines();
                 let old_line = lines.line(l);
                 // A memline line holds no NUL (it stores one as an NL), so its
                 // length is where `lua_pushstring` would have stopped.
                 stack.push_bytes(&old_line);
-                len_as_int(old_line.len())
+                old_line.len()
             };
             stack.push_number(lua_Number::from(l));
             if nlua_pcall(stack, 2, 1).is_err() {
@@ -121,9 +119,8 @@ pub fn ex_luado(excmd: &mut ExArg) {
             }
             if stack.is_string(At::TOP) {
                 let new_line = stack.to_bytes(At::TOP).unwrap_or_default();
-                let new_line_len = len_as_int(new_line.len());
-                let _ = ml_replace_owned(l, nul_to_nl(new_line));
-                inserted_bytes(l, ColNr::ZERO, old_line_len, new_line_len);
+                let new_len = new_line.len();
+                let _ = change_line(l, nul_to_nl(new_line), ColNr::ZERO, old_len, new_len);
             }
             stack.pop(1);
             l += 1;

@@ -27,14 +27,12 @@ pub mod arith;
 use self::arith::{
     ColAdd, carried_coladd, checked_col, folded_line_span, gap_coladd, step_back, wrap_target_col,
 };
-use crate::change::inserted_bytes;
+use crate::change::change_in_line;
 use crate::cstr;
 use crate::drawscreen::UPD_NOT_VALID;
 use crate::mark::mark_mb_adjustpos;
 use crate::mbyte::{c_char_info, c_next_cluster, char_at, cluster_len, head_off};
-use crate::memline::ml_replace_owned;
 use crate::memline::{Lines, Moved, dec, inc, ml_get_len};
-use crate::memory::XString;
 use crate::r#move::{WinValid, changed_cline_bef_curs, set_valid_virtcol};
 use crate::normal::{set_visual_anchor, visual_active, visual_anchor};
 use crate::option::get_ve_flags;
@@ -265,7 +263,6 @@ fn coladvance2(win: Win, pos: &mut Pos, addspaces: bool, finetune: bool, wcol_ar
         // Read after the clamp, which may run the `_on_conceal` provider.
         let mut lines = buf.lines();
         let line = lines.line(lnum);
-        let linelen = ColNr::from_index(line.len());
         let (mut csarg, kind) = CharsizeArg::new(win, lnum, &line);
         let mut at = 0;
         let mut chr = c_char_info(&line, 0);
@@ -292,13 +289,9 @@ fn coladvance2(win: Win, pos: &mut Pos, addspaces: bool, finetune: bool, wcol_ar
             if cstr::byte_at(&line, idx.as_usize()) == 0 {
                 // Past the end of the line: pad it out with spaces.
                 let correct = wcol - col;
-                let size = i64::from(idx) + i64::from(correct);
-                let size = usize::try_from(size)
-                    .expect("padding past the line end gives a non-negative size");
                 let spaces = usize::try_from(correct).expect("a column past the cursor");
-                let newline = padded(&line, size, idx.as_usize(), spaces, 0, 0);
                 drop(line);
-                replace_padded(lnum, newline, idx.get(), 0, correct);
+                let _ = change_in_line(lnum, idx, 0, &vec![b' '; spaces]);
                 idx += correct;
                 col = wcol;
             } else {
@@ -308,14 +301,9 @@ fn coladvance2(win: Win, pos: &mut Pos, addspaces: bool, finetune: bool, wcol_ar
                 if -correct > csize {
                     return false;
                 }
-                let size = i64::from(linelen) - 1 + i64::from(csize);
-                let size = usize::try_from(size)
-                    .expect("a line with a character to split has a non-negative size");
-                let tail = usize::try_from(linelen - idx - 1).expect("STRICT_SUB overflow");
                 let spaces = usize::try_from(csize).expect("a character's width");
-                let newline = padded(&line, size, idx.as_usize(), spaces, 1, tail);
                 drop(line);
-                replace_padded(lnum, newline, idx.get(), 1, csize);
+                let _ = change_in_line(lnum, idx, 1, &vec![b' '; spaces]);
                 idx += csize - 1 + correct;
                 col += correct;
             }
@@ -342,32 +330,6 @@ fn coladvance2(win: Win, pos: &mut Pos, addspaces: bool, finetune: bool, wcol_ar
 
     mark_mb_adjustpos(buf, pos);
     wcol >= ColNr::ZERO && col >= wcol
-}
-
-/// Line `line` rewritten as: its first `idx` bytes, then `spaces` spaces, then
-/// `tail` of its bytes from `idx + skipped` on. `size` is the length the
-/// caller sized, which is exactly that.
-fn padded(
-    line: &[u8],
-    size: usize,
-    idx: usize,
-    spaces: usize,
-    skipped: usize,
-    tail: usize,
-) -> XString {
-    let from = idx + skipped;
-    let mut bytes = Vec::with_capacity(size + 1);
-    bytes.extend_from_slice(&line[..idx]);
-    bytes.resize(idx + spaces, b' ');
-    bytes.extend_from_slice(&line[from..from + tail]);
-    debug_assert_eq!(bytes.len(), size, "the caller sized the padded line");
-    XString::from_vec(bytes)
-}
-
-/// Put the line [`padded`] built in as line `lnum` of the current buffer.
-fn replace_padded(lnum: LineNr, newline: XString, idx: c_int, skipped: c_int, spaces: c_int) {
-    let _ = ml_replace_owned(lnum, newline);
-    inserted_bytes(lnum, ColNr::new(idx), skipped, spaces);
 }
 
 /// Set `pos` to the position at virtual column `wcol` in its own line,

@@ -14,7 +14,7 @@ use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::buffer::{buf_is_dontwrite, buf_is_empty, buf_is_prompt};
 use crate::buffer_updates::{buf_updates_changedtick, buf_updates_unload};
 use crate::change::{
-    change_warning, changed, changed_bytes, changed_lines, file_ff_differs, unchanged,
+    change_warning, changed, changed_bytes, changed_lines, file_ff_differs, unchanged, write_line,
 };
 use crate::cursor::{
     check_cursor, check_cursor_col, check_cursor_lnum, check_pos, coladvance, getviscol,
@@ -25,8 +25,8 @@ use crate::eval::typval::{tv_dict_alloc, tv_dict_alloc_ret, tv_list_alloc};
 use crate::ex_docmd::expr_map_locked;
 use crate::ex_docmd::state::GLOBAL_BUSY;
 use crate::ex_getln::{text_locked, text_locked_msg};
-use crate::extmark::{EXTMARK_MOVE, EXTMARK_NOOP, EXTMARK_SPLICE, EXTMARK_UNDO};
-use crate::extmark::{extmark_apply_undo, extmark_splice_cols};
+use crate::extmark::extmark_apply_undo;
+use crate::extmark::{EXTMARK_MOVE, EXTMARK_NOOP, EXTMARK_SPLICE};
 use crate::fold::fold_open_cursor;
 use crate::formatted;
 use crate::global_cell::GlobalCell;

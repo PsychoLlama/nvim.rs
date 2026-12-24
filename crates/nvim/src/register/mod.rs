@@ -42,7 +42,7 @@ use crate::ex_cmds2::check_fname;
 use crate::ex_docmd::state::{LAST_CMDLINE, NEW_LAST_CMDLINE};
 use crate::ex_getln::cmdline_paste_str;
 use crate::extmark::BCount;
-use crate::extmark::{extmark_splice, extmark_splice_cols};
+use crate::extmark::extmark_splice;
 use crate::file_search::file_name_at_cursor;
 use crate::global_cell::GlobalCell;
 use crate::highlight_group::HLF_8;

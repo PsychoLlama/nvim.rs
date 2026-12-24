@@ -6,9 +6,8 @@
 use super::*;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{ListRef, list_len};
-use crate::memline::{Lines, ml_append_text, ml_get_len, ml_replace_buf_text};
+use crate::memline::{Lines, ml_append_text};
 use crate::memory::{ThinCString, XString};
-use crate::narrow::len_as_int;
 use crate::os::libc::ptrdiff_t;
 use crate::types::{ColNr, LineNr, TypVal};
 use crate::types::{VAR_LIST, VAR_STRING};
@@ -119,11 +118,9 @@ impl LinesInto {
                 u_sync(true);
             }
             if !append && lnum <= Buf::current().line_count() {
-                let old_len = ml_get_len(lnum);
                 if u_savesub(lnum).is_ok()
-                    && ml_replace_buf_text(Buf::current(), lnum, text).is_ok()
+                    && change_in_line(lnum, ColNr::ZERO, usize::MAX, text).is_ok()
                 {
-                    inserted_bytes(lnum, ColNr::ZERO, old_len.get(), len_as_int(text.len()));
                     if is_curbuf && lnum == Win::current().cursor().lnum() {
                         check_cursor_col(Win::current());
                     }

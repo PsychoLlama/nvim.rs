@@ -20,7 +20,7 @@ use core::ffi::CStr;
 
 use super::*;
 use crate::ascii::{ascii_iswhite, ascii_iswhite_or_nul};
-use crate::change::{changed_lines, ins_bytes, ins_str};
+use crate::change::{changed_lines, ins_bytes, ins_str, write_line};
 use crate::charset::skip;
 use crate::cstr::byte_at;
 use crate::cursor::coladvance;
@@ -685,18 +685,12 @@ impl Retab {
         new_line.extend_from_slice(&scan.text[..as_index(self.start_col)]);
         new_line.extend((0..len).map(|i| if i < num_tabs { b'\t' } else { b' ' }));
         new_line.extend_from_slice(&scan.text[as_index(scan.col)..]);
-        if ml_replace_owned(scan.lnum, XString::from_bytes(&new_line)).is_ok() {
-            let lnum = scan.lnum.get() - 1;
-            let (old, new) = (old_len, new_len - 1);
-            extmark_splice_cols(
-                buf,
-                lnum,
-                ColNr::ZERO,
-                ColNr::new(old),
-                ColNr::new(new),
-                EXTMARK_UNDO,
-            );
-        }
+        let (line, old, new) = (
+            XString::from_bytes(&new_line),
+            scan.text.len(),
+            new_line.len(),
+        );
+        let _ = write_line(buf, scan.lnum, line, ColNr::ZERO, old, new);
         if self.first_line == LineNr::ZERO {
             self.first_line = scan.lnum;
         }

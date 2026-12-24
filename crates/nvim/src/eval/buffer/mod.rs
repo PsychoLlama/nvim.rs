@@ -37,7 +37,7 @@ pub use prompt::{
 use crate::buffer::{
     buf_ensure_loaded, buf_is_nofilename, buf_is_prompt, buflist_findlnum, find_buf,
 };
-use crate::change::{appended_lines_mark, changed_lines, deleted_lines_mark, inserted_bytes};
+use crate::change::{appended_lines_mark, change_in_line, changed_lines, deleted_lines_mark};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cursor::check_cursor_col;
 use crate::eval::funcs::{get_buf_arg, tv_get_buf, tv_get_buf_from_arg};

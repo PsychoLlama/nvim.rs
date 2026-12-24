@@ -364,6 +364,25 @@ describe('lua: nvim_buf_attach on_lines', function()
     })
   end)
 
+  it('extmarks have moved when on_lines runs', function()
+    api.nvim_buf_set_lines(0, 0, -1, true, { 'one two', 'one two' })
+    command('set shiftwidth=4 expandtab')
+    exec_lua(function()
+      local ns = vim.api.nvim_create_namespace('')
+      local mark = vim.api.nvim_buf_set_extmark(0, ns, 0, 4, {})
+      vim.api.nvim_buf_attach(0, false, {
+        on_lines = function()
+          _G.mark_col = vim.api.nvim_buf_get_extmark_by_id(0, ns, mark, {})[2]
+        end,
+      })
+    end)
+    feed('gg04l<C-v>>')
+    eq(8, exec_lua('return _G.mark_col'))
+    fn.setreg('a', 'xy', 'c')
+    feed('gg0"aP')
+    eq(10, exec_lua('return _G.mark_col'))
+  end)
+
   it('line lengths are correct when pressing TAB with folding #29119', function()
     api.nvim_buf_set_lines(0, 0, -1, true, { 'a', 'b' })
 
@@ -700,7 +719,7 @@ describe('lua: nvim_buf_attach on_bytes', function()
       feed '"ap'
       check_events {
         { 'test1', 'bytes', 1, 3, 0, 0, 0, 0, 3, 3, 0, 0, 0 },
-        { 'test1', 'bytes', 1, 5, 0, 0, 0, 0, 0, 0, 0, 3, 3 },
+        { 'test1', 'bytes', 1, 4, 0, 0, 0, 0, 0, 0, 0, 3, 3 },
       }
     end)
 
@@ -1188,10 +1207,10 @@ describe('lua: nvim_buf_attach on_bytes', function()
         { 'test1', 'bytes', 1, 3, 1, 1, 3, 0, 2, 2, 0, 0, 0 },
         { 'test1', 'bytes', 1, 3, 2, 1, 5, 0, 2, 2, 0, 0, 0 },
         { 'test1', 'bytes', 1, 3, 3, 1, 7, 0, 2, 2, 0, 0, 0 },
-        { 'test1', 'bytes', 1, 5, 0, 1, 1, 0, 0, 0, 0, 3, 3 },
-        { 'test1', 'bytes', 1, 6, 1, 1, 6, 0, 0, 0, 0, 3, 3 },
-        { 'test1', 'bytes', 1, 7, 2, 1, 11, 0, 0, 0, 0, 3, 3 },
-        { 'test1', 'bytes', 1, 8, 3, 1, 16, 0, 0, 0, 0, 3, 3 },
+        { 'test1', 'bytes', 1, 4, 0, 1, 1, 0, 0, 0, 0, 3, 3 },
+        { 'test1', 'bytes', 1, 5, 1, 1, 6, 0, 0, 0, 0, 3, 3 },
+        { 'test1', 'bytes', 1, 6, 2, 1, 11, 0, 0, 0, 0, 3, 3 },
+        { 'test1', 'bytes', 1, 7, 3, 1, 16, 0, 0, 0, 0, 3, 3 },
       }
     end)
 

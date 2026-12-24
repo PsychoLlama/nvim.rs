@@ -29,7 +29,7 @@
 
 use crate::types::Failed;
 
-use crate::change::inserted_bytes;
+use crate::change::change_line;
 use crate::cursor::check_cursor;
 use crate::cursor::get_cursor_line_len;
 use crate::eval::typval::{tv_dict_alloc, tv_list_alloc};
@@ -38,7 +38,7 @@ use crate::input::{
 };
 use crate::lua::executor::nlua_call_typval;
 use crate::mbyte::{c_cluster_len, head_off};
-use crate::memline::{Lines, ml_replace_owned};
+use crate::memline::Lines;
 use crate::memory::ThinCString;
 use crate::memory::XString;
 use crate::message::E_NO_SPELL;
@@ -300,7 +300,8 @@ fn apply_suggestion(sug: &Search, stp: &Suggestion, line: &[u8], col: usize) {
     redo_append_char(Key::ESC);
 
     let lnum = Win::current().cursor().lnum();
-    let _ = ml_replace_owned(lnum, XString::from_vec(newline));
-    Win::current().cursor().set_col(ColNr::from_index(col));
-    inserted_bytes(lnum, ColNr::from_index(col), stp.replaced_len, stp.word_len);
+    let at = ColNr::from_index(col);
+    Win::current().cursor().set_col(at);
+    let (old_len, new_len) = (as_index(stp.replaced_len), as_index(stp.word_len));
+    let _ = change_line(lnum, XString::from_vec(newline), at, old_len, new_len);
 }

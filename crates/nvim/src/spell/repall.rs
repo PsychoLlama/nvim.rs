@@ -5,12 +5,12 @@
 
 use core::ffi::c_int;
 
-use crate::change::inserted_bytes;
+use crate::change::change_line;
 use crate::cstr::tail;
 use crate::ex_cmds::{SUB_NLINES, SUB_NSUBS, do_sub_msg};
 use crate::global_cell::GlobalCell;
 use crate::input::state::GOT_INT;
-use crate::memline::{Lines, ml_replace_owned};
+use crate::memline::Lines;
 use crate::memory::XString;
 use crate::message::emsg;
 use crate::message_fmt::msg_bytes;
@@ -98,10 +98,8 @@ pub fn ex_spellrepall(_excmd: &mut ExArg) {
             out
         };
         if let Some(replaced) = replaced {
-            let _ = ml_replace_owned(Win::current().cursor().lnum(), replaced);
             let lnum = Win::current().cursor().lnum();
-            let (was, now) = (len_as_int(repl_from_len), len_as_int(repl_to_len));
-            inserted_bytes(lnum, col, was, now);
+            let _ = change_line(lnum, replaced, col, repl_from_len, repl_to_len);
 
             if Win::current().cursor().lnum() != prev_lnum {
                 SUB_NLINES.set(SUB_NLINES.get() + 1);

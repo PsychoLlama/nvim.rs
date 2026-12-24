@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::change::write_line;
 use crate::cursor::getvpos;
 use crate::extmark::{EXTMARK_NOOP, EXTMARK_UNDO};
 use crate::indent::SIN_NOMARK;
@@ -111,7 +112,7 @@ impl Put {
                     .unwrap_or(ColNr::ZERO)
                     .get();
 
-                let _ = ml_replace_owned(lnum, newline);
+                let _ = write_line(Buf::current(), lnum, newline, col, 0, totlen);
 
                 if lnum == Win::current().cursor().lnum() {
                     // Land the cursor on the last character put, keeping
@@ -123,16 +124,6 @@ impl Put {
                         .set_col(Win::current().cursor().col() + len_as_int(totlen - 1));
                 }
                 changed_bytes(lnum, col);
-                let inserted = len_as_int(totlen);
-                let buffer = Buf::current();
-                extmark_splice_cols(
-                    buffer,
-                    (lnum - 1).get(),
-                    col,
-                    ColNr::ZERO,
-                    ColNr::new(inserted),
-                    EXTMARK_UNDO,
-                );
                 if visual_active() {
                     lnum += 1;
                 }

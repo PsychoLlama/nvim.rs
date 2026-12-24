@@ -9,8 +9,10 @@
 //! character of a line goes away, plus 'delcombine'. [`truncate_line`] and
 //! [`del_lines`] are the line-level pair.
 //!
-//! Every one of these ends in [`inserted_bytes`], which is what turns the edit
-//! into an extmark splice and a buffer-update event.
+//! Under them all are [`write_line`] and [`replace_in_line`], which change part
+//! of one line and move the extmarks with it, and [`change_line`] and
+//! [`change_in_line`], which also tell the watchers. Marks always move before
+//! the watchers hear of the change.
 
 #![forbid(unsafe_code)]
 
@@ -161,13 +163,7 @@ pub fn ins_char_bytes(new: &[u8]) {
         newline
     };
 
-    let _ = ml_replace_owned(lnum, newline);
-    inserted_bytes(
-        lnum,
-        ColNr::from_index(col),
-        len_as_int(oldlen),
-        len_as_int(newlen),
-    );
+    let _ = change_line(lnum, newline, ColNr::from_index(col), oldlen, newlen);
 
     // In Insert or Replace mode with 'showmatch', briefly show the match
     // for a closing bracket.
@@ -183,11 +179,52 @@ pub fn ins_char_bytes(new: &[u8]) {
     }
 }
 
-/// Replace the `old_len` bytes from column `at` of line `lnum` with `new`, and
-/// move the extmarks along. Both are cut to what the line holds.
+/// Put `line` in the place of line `lnum`, and move the extmarks along: the
+/// two differ in the `old_len` bytes from column `at`, which are now `new_len`
+/// bytes. Under [`Suppress::splice`](crate::guard::Suppress::splice) the marks
+/// stay, for the caller to move.
 ///
 /// The caller has saved the line for undo, and still has to call one of the
 /// `changed_*` functions.
+pub(crate) fn write_line(
+    buffer: Buf,
+    lnum: LineNr,
+    line: XString,
+    at: ColNr,
+    old_len: usize,
+    new_len: usize,
+) -> Result<(), Failed> {
+    ml_replace_buf_owned(buffer, lnum, line)?;
+    if CURBUF_SPLICE_PENDING.get() == 0 {
+        extmark_splice_cols(
+            buffer,
+            lnum.get() - 1,
+            at,
+            ColNr::from_index(old_len),
+            ColNr::from_index(new_len),
+            EXTMARK_UNDO,
+        );
+    }
+    Ok(())
+}
+
+/// [`write_line`] on the current buffer, telling everyone who watches it
+/// ([`changed_bytes`]).
+pub(crate) fn change_line(
+    lnum: LineNr,
+    line: XString,
+    at: ColNr,
+    old_len: usize,
+    new_len: usize,
+) -> Result<(), Failed> {
+    write_line(Buf::current(), lnum, line, at, old_len, new_len)?;
+    changed_bytes(lnum, at);
+    Ok(())
+}
+
+/// Replace the `old_len` bytes from column `at` of line `lnum` with `new`, and
+/// move the extmarks along ([`write_line`]). Both are cut to what the line
+/// holds.
 pub(crate) fn replace_in_line(
     buffer: Buf,
     lnum: LineNr,
@@ -207,15 +244,20 @@ pub(crate) fn replace_in_line(
         drop(old);
         (line, at, old_len)
     };
-    ml_replace_buf_owned(buffer, lnum, line)?;
-    extmark_splice_cols(
-        buffer,
-        lnum.get() - 1,
-        ColNr::from_index(at),
-        ColNr::from_index(old_len),
-        ColNr::from_index(new.len()),
-        EXTMARK_UNDO,
-    );
+    let at = ColNr::from_index(at);
+    write_line(buffer, lnum, line, at, old_len, new.len())
+}
+
+/// [`replace_in_line`] on the current buffer, telling everyone who watches it
+/// ([`changed_bytes`]).
+pub(crate) fn change_in_line(
+    lnum: LineNr,
+    at: ColNr,
+    old_len: usize,
+    new: &[u8],
+) -> Result<(), Failed> {
+    replace_in_line(Buf::current(), lnum, at, old_len, new)?;
+    changed_bytes(lnum, at);
     Ok(())
 }
 
@@ -230,19 +272,7 @@ pub fn ins_str(text: &[u8]) {
         coladvance_force(getviscol());
     }
 
-    let col = Win::current().cursor().col().as_usize();
-
-    let newline = {
-        let mut lines = Buf::current().lines();
-        let old = lines.line(lnum);
-        let mut newline = XString::with_capacity(old.len() + text.len());
-        newline.push_bytes(&old[..col]);
-        newline.push_bytes(text);
-        newline.push_bytes(&old[col..]);
-        newline
-    };
-    let _ = ml_replace_owned(lnum, newline);
-    inserted_bytes(lnum, ColNr::from_index(col), 0, len_as_int(text.len()));
+    let _ = change_in_line(lnum, Win::current().cursor().col(), 0, text);
     Win::current()
         .cursor()
         .set_col(Win::current().cursor().col() + len_as_int(text.len()));
@@ -393,27 +423,19 @@ pub fn del_bytes(mut count: i32, fixpos_arg: bool, use_delcombine: bool) -> Resu
         let line = held
             .owned_bytes_with_nul_mut()
             .expect("an allocated line is owned");
-        let (col, count, movelen) = (
+        let (at, gone, moved) = (
             col.as_usize(),
             usize::try_from(count).expect("a character count to delete is never negative"),
             usize::try_from(movelen).expect("the bytes after the deletion are never negative"),
         );
-        line.copy_within(col + count..col + count + movelen, col);
+        line.copy_within(at + gone..at + gone + moved, at);
         drop(held);
         buffer.ml().set_cached_len(newlen + 1);
+        inserted_bytes(lnum, col, count, 0);
     } else {
-        let newline = {
-            let mut lines = Buf::current().lines();
-            let old = lines.line(lnum);
-            let mut newline = XString::with_capacity(newlen.as_usize());
-            newline.push_bytes(&old[..col.as_usize()]);
-            newline.push_bytes(&old[(col + count).as_usize()..]);
-            newline
-        };
-        let _ = ml_replace_owned(lnum, newline);
+        let count = usize::try_from(count).expect("a character count to delete is never negative");
+        let _ = change_in_line(lnum, col, count, b"");
     }
-
-    inserted_bytes(lnum, col, count, 0);
     Ok(())
 }
 
@@ -421,13 +443,7 @@ pub fn del_bytes(mut count: i32, fixpos_arg: bool, use_delcombine: bool) -> Resu
 pub fn truncate_line(fixpos: c_int) {
     let lnum = Win::current().cursor().lnum();
     let col = Win::current().cursor().col();
-    let mut lines = Buf::current().lines();
-    let old_len = lines.line_len(lnum);
-    let newp = XString::from_bytes(&lines.line(lnum)[..col.as_usize()]);
-    let deleted = old_len - col;
-
-    let _ = ml_replace_owned(lnum, newp);
-    inserted_bytes(lnum, col, deleted, 0);
+    let _ = change_in_line(lnum, col, usize::MAX, b"");
 
     // Don't leave the cursor past the end of the line.
     if fixpos != 0 && Win::current().cursor().col() > ColNr::ZERO {

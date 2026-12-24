@@ -16,6 +16,8 @@
 
 #![forbid(unsafe_code)]
 
+use crate::change::change_in_line;
+
 use crate::memory::ThinCString;
 use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
@@ -77,8 +79,7 @@ pub(crate) fn init_prompt(cmdchar_todo: Key) {
     if start().lnum == win.cursor().lnum() && prompt_missing {
         if empty {
             // The line is empty: the prompt *is* the line.
-            let _ = ml_replace_buf_text(Buf::current(), start().lnum, prompt);
-            inserted_bytes(start().lnum, ColNr::ZERO, 0, prompt_len);
+            let _ = change_in_line(start().lnum, ColNr::ZERO, 0, prompt);
         } else {
             // The line holds something else, so the prompt goes on a new
             // last line.

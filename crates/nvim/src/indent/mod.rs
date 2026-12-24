@@ -18,7 +18,6 @@
 
 use crate::ascii::{TAB, ascii_iswhite};
 use crate::cstr;
-use crate::extmark::{EXTMARK_UNDO, extmark_splice_cols};
 use crate::mbyte::Codepoint;
 use crate::narrow::{as_index, len_as_int, number_as_int};
 use crate::option::defs::FoFlag;
@@ -27,7 +26,7 @@ use crate::types::{ColNr, Failed, LineNr, OptInt, Pos};
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int, c_uint};
 
-use crate::change::{changed_bytes, get_leader_len};
+use crate::change::{changed_bytes, get_leader_len, write_line};
 use crate::charset::{byte2cells, char2cells, getwhitecols_curline, skip};
 use crate::cstr::byte_at;
 use crate::insert::get_nolist_virtcol;
@@ -717,16 +716,16 @@ pub fn set_indent(size: c_int, flags: c_int) -> bool {
     let mut retval = false;
     // Replace the line, unless undo fails.
     if flags & SIN_UNDO == 0 || u_savesub(lnum).is_ok() {
-        let _ = ml_replace_owned(lnum, XString::from_vec(line));
+        let line = XString::from_vec(line);
         if flags & SIN_NOMARK == 0 {
-            extmark_splice_cols(
-                buf,
-                lnum.get() - 1,
-                ColNr::new(skipcols),
-                old_offset - skipcols,
-                new_offset - skipcols,
-                EXTMARK_UNDO,
+            let from = ColNr::new(skipcols);
+            let (old, new) = (
+                (old_offset - skipcols).as_usize(),
+                (new_offset - skipcols).as_usize(),
             );
+            let _ = write_line(buf, lnum, line, from, old, new);
+        } else {
+            let _ = ml_replace_owned(lnum, line);
         }
         if flags & SIN_CHANGED != 0 {
             changed_bytes(lnum, ColNr::ZERO);

@@ -17,7 +17,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::extmark::EXTMARK_UNDO;
+use crate::change::write_line;
 use crate::indent::{INDENT_SET, SIN_CHANGED};
 use crate::memory::XString;
 use crate::narrow::{len_as_int, number_as_int};
@@ -343,18 +343,16 @@ fn shift_block_line(op: &OpArg, amount: c_int, left: bool, sw_val: c_int) {
         }
     };
 
-    let _ = ml_replace_owned(lnum, XString::from_vec(shifted.line));
-    changed_bytes(lnum, bd.textcol);
-    let (at, old, new) = (shifted.start_col, shifted.old_len, shifted.new_len);
-    let (buffer, row) = (Buf::current(), lnum.get() - 1);
-    extmark_splice_cols(
-        buffer,
-        row,
-        ColNr::new(at),
-        ColNr::new(old),
-        ColNr::new(new),
-        EXTMARK_UNDO,
-    );
+    let ShiftedLine {
+        line,
+        start_col,
+        old_len,
+        new_len,
+    } = shifted;
+    let (at, old, new) = (ColNr::new(start_col), width(old_len), width(new_len));
+    if write_line(Buf::current(), lnum, XString::from_vec(line), at, old, new).is_ok() {
+        changed_bytes(lnum, bd.textcol);
+    }
 
     Win::current().cursor().set_col(old_col);
 }

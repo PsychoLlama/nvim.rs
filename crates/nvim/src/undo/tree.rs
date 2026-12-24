@@ -5,9 +5,7 @@
 
 use super::*;
 use crate::input::cmdatom::atom_did_global_op;
-use crate::memline::ml_replace_buf_owned;
 use crate::memory::XString;
-use crate::narrow::len_as_int;
 use crate::types::{ColNr, LineNr};
 use crate::winlayer::{Buf, Win};
 use ::undotree::{Fault, KeptLine};
@@ -77,16 +75,8 @@ pub fn u_undoline() {
     // and the saved line goes in without a copy.
     let current = line_copy(buf, lnum);
     let (old_len, new_len) = (current.len(), saved.len());
-    let _ = ml_replace_buf_owned(buf, lnum, saved);
+    let _ = write_line(buf, lnum, saved, ColNr::ZERO, old_len, new_len);
     buf.undo_mut().line.text = Some(current);
-    extmark_splice_cols(
-        buf,
-        (lnum - 1).get(),
-        ColNr::ZERO,
-        ColNr::new(len_as_int(old_len)),
-        ColNr::new(len_as_int(new_len)),
-        EXTMARK_UNDO,
-    );
     changed_bytes(lnum, ColNr::ZERO);
     let win = Win::current();
     let KeptLine { lnum, col, .. } = buf.undo().line;
