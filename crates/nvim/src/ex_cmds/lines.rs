@@ -140,9 +140,6 @@ pub fn do_move(line1: LineNr, line2: LineNr, dest: LineNr) -> Result<(), Failed>
         );
     });
 
-    // Send an update regarding the new lines that were added.
-    buf_updates_send_changes(Buf::current(), dest + 1, int64_t::from(num_lines), 0);
-
     // Now we delete the original text -- webb
     u_save(line1 + extra - 1, line2 + extra + 1)?;
     for _ in line1.through(line2) {
@@ -177,6 +174,10 @@ pub fn do_move(line1: LineNr, line2: LineNr, dest: LineNr) -> Result<(), Failed>
         .cursor()
         .set_lnum(last_moved_line(line1, line2, dest));
 
+    // Two events for one move, as `on_bytes` got: the lines leave, then come
+    // back at their new place. The tick goes up between them.
+    let count = int64_t::from(num_lines);
+    buf_updates_send_changes(Buf::current(), line1, 0, count);
     if line1 < dest {
         let end = (dest + num_lines + 1).min(Buf::current().line_count() + 1);
         changed_lines(Buf::current(), line1, ColNr::ZERO, end, 0, false);
@@ -190,8 +191,7 @@ pub fn do_move(line1: LineNr, line2: LineNr, dest: LineNr) -> Result<(), Failed>
             false,
         );
     }
-    // Send nvim_buf_lines_event regarding lines that were deleted.
-    buf_updates_send_changes(Buf::current(), line1 + extra, 0, int64_t::from(num_lines));
+    buf_updates_send_changes(Buf::current(), dest + line_off + 1, count, 0);
 
     Ok(())
 }

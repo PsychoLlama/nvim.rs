@@ -10,10 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Reimplemented behind crate boundaries: `printf()`, and values as text and bytes (`string()`, `:echo`, JSON and msgpack).
 - A join, a delete over several lines or an API call that replaces lines is one change: one `on_lines` event and one step of `b:changedtick`. `on_bytes` runs once the text and the extmarks are final.
+- `:move` tells `on_lines` that the lines left, then that they came back, both after `on_bytes`; it used to report the copy first.
 
 ### Fixed
 
-- `:s` that joins lines, `:uniq` and several steps of insert mode told `on_bytes` and extmarks the wrong thing or nothing, which left treesitter and extmarks out of step with the text.
+- `:s` that joins lines, `:uniq`, Virtual Replace mode (`gR`) and several steps of insert mode told `on_bytes` and extmarks the wrong thing or nothing, which left treesitter and extmarks out of step with the text.
 - `'.` after `J` is where the lines meet, not the line below.
 
 ## [2026.12.23-c88acef0a9]

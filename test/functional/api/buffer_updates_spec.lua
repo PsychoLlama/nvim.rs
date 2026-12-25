@@ -626,23 +626,23 @@ describe('API: buffer events:', function()
     -- move text down towards the end of the file
     command('2,3move 4')
     tick = tick + 2
+    expectn('nvim_buf_lines_event', { b, tick, 1, 3, {}, false })
+    tick = tick + 1
     expectn(
       'nvim_buf_lines_event',
-      { b, tick, 4, 4, { 'original line 2', 'original line 3' }, false }
+      { b, tick, 2, 2, { 'original line 2', 'original line 3' }, false }
     )
-    tick = tick + 1
-    expectn('nvim_buf_lines_event', { b, tick, 1, 3, {}, false })
 
     -- move text up towards the start of the file
     tick = reopen(b, origlines)
     command('4,5move 2')
     tick = tick + 2
+    expectn('nvim_buf_lines_event', { b, tick, 3, 5, {}, false })
+    tick = tick + 1
     expectn(
       'nvim_buf_lines_event',
       { b, tick, 2, 2, { 'original line 4', 'original line 5' }, false }
     )
-    tick = tick + 1
-    expectn('nvim_buf_lines_event', { b, tick, 5, 7, {}, false })
   end)
 
   it('when you manually add/remove folds', function()
