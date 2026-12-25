@@ -82,6 +82,7 @@ mod frame;
 mod framesize;
 mod goto;
 mod order;
+mod plan;
 mod resize;
 mod screensize;
 mod size;

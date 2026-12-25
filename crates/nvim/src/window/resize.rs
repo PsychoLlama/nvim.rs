@@ -17,7 +17,9 @@
 use crate::narrow::number_as_int;
 use core::ffi::c_int;
 
-use super::arith::NextCurwin;
+use winlayout::Favored;
+
+use super::plan::Plan;
 use super::*;
 use crate::buffer::{buf_is_help, current_buf};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
@@ -466,42 +468,12 @@ pub(crate) fn comp_scroll(window: Win) {
 /// Give the command line the rows 'cmdheight' asks for, taking them from (or
 /// giving them back to) the frame at the bottom, from `command_height()`.
 pub fn command_height() {
-    let mut old_p_ch = number_as_int(TabPage::current().tp_ch_used());
-
-    // Find bottom frame with width of screen.
-    let mut frp = lastwin_nofloating(None).frame();
-    while frp.fr_width() != COLUMNS.get()
-        && let Some(parent) = frp.parent()
-    {
-        frp = parent;
-    }
-
-    // Avoid changing the height of a window with 'winfixheight' set.
-    while let Some(prev) = frp.prev()
-        && c_int::from(frp.fr_layout()) == FR_LEAF
-        && frp.win().is_some_and(|w| w.wo_wfh() != 0)
-    {
-        frp = prev;
-    }
-
-    let mut frp = Some(frp);
-    while p_ch() > OptInt::from(old_p_ch) && COMMAND_FRAME_HEIGHT.get() {
-        let Some(fr) = frp else {
-            err(WinError::NoRoom);
-            P_CH.set(OptInt::from(old_p_ch));
-            break;
-        };
-        let spare = fr.fr_height() - fr.min_height(NextCurwin::Unset);
-        let h = number_as_int(p_ch() - OptInt::from(old_p_ch)).min(spare);
-        fr.add_height(-h);
-        old_p_ch += h;
-        frp = fr.prev();
-    }
-    if p_ch() < OptInt::from(old_p_ch)
-        && COMMAND_FRAME_HEIGHT.get()
-        && let Some(fr) = frp
-    {
-        fr.add_height(number_as_int(OptInt::from(old_p_ch) - p_ch()));
+    let mut plan = Plan::of(current_topframe());
+    let fits = plan.tree.fit_cmdline();
+    plan.apply();
+    if fits.is_err() {
+        err(WinError::NoRoom);
+        P_CH.set(OptInt::from(plan.tree.cmdline().height));
     }
 
     // Recompute window positions, then let 'splitkeep' put the text back
@@ -529,21 +501,12 @@ pub fn command_height() {
 }
 
 impl FrameRef {
-    /// Add `n` rows to this frame and to every frame above it, from
-    /// `frame_add_height()`. Negative `n` takes them away.
-    fn add_height(self, n: c_int) {
-        new_height(self, self.fr_height() + n, false, false, false);
-        for fr in self.ancestors() {
-            fr.set_fr_height(fr.fr_height() + n);
-        }
-    }
-
     /// The nearest frame at or above `self` that has a row to spare, from
     /// `find_horizontally_resizable_frame()`. `None` when the layout is full.
     fn resizable_ancestor(self) -> Option<FrameRef> {
         let mut fp = self;
         let top = current_topframe();
-        while fp.fr_height() <= fp.min_height(NextCurwin::Unset) {
+        while fp.fr_height() <= fp.min_height(Favored::Current) {
             if fp == top {
                 return None;
             }
@@ -807,7 +770,7 @@ pub(crate) fn min_rows_of(tabpage: TabPage) -> c_int {
     if windows().next().is_none() {
         return MIN_LINES;
     }
-    let mut total = tabpage.topframe().min_height(NextCurwin::Unset);
+    let mut total = tabpage.topframe().min_height(Favored::Current);
     total += tabline_rows() + global_stl_rows();
     if cmdheight_of(tabpage) > 0 as OptInt {
         total += 1; // Include the last statusline.
@@ -836,7 +799,7 @@ pub(crate) fn min_rows_all_tabpages() -> c_int {
     }
     let mut total = 0;
     for tp in tabs() {
-        let mut n = tp.topframe().min_height(NextCurwin::Unset);
+        let mut n = tp.topframe().min_height(Favored::Current);
         if cmdheight_of(tp) > 0 as OptInt {
             n += 1;
         }
@@ -851,7 +814,7 @@ pub(crate) fn min_cols_for_all_tabpages() -> c_int {
         return crate::option::MIN_COLUMNS;
     }
     tabs()
-        .map(|tp| tp.topframe().min_width(NextCurwin::Unset))
+        .map(|tp| tp.topframe().min_width(Favored::Current))
         .max()
         .unwrap_or(0)
 }

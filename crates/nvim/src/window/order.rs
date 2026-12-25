@@ -6,7 +6,7 @@
 //! out of the tree and re-inserts it somewhere else (CTRL-W H/J/K/L and
 //! `nvim_win_set_config`), and [`win_move_after`] reorders two windows in the
 //! same frame.  [`make_windows`] answers how many windows will fit, and opens
-//! that many, and [`FrameRef::max_win_count`] is the same question for one frame.
+//! that many.
 //!
 //! Original: `src/nvim/window.c`, Vim/Neovim, Vim license.
 
@@ -363,35 +363,4 @@ fn move_after(win1: Win, win2: Win) {
     win1.set_w_pos_changed(true);
     win2.set_w_pos_changed(true);
     win_enter(win1, false);
-}
-
-impl FrameRef {
-    /// How many windows would fit in `height` rows of this frame: each costs
-    /// `'winminheight'` plus a status line,
-    /// plus its window bar where there is one.
-    pub(crate) fn max_win_count(self, height: c_int) -> c_int {
-        let per_win = number_as_int(p_wmh()) + STATUS_HEIGHT;
-        if c_int::from(self.fr_layout()) != FR_COL {
-            return height / (per_win + self.first_window().w_winbar_height());
-        }
-        if global_winbar_rows() != 0 {
-            // If a window bar is globally enabled, no need to check each window.
-            return height / (per_win + 1);
-        }
-
-        // First, try to fit all child frames of "fr" into "height".
-        let mut height = height;
-        let mut total = 0;
-        for frp in self.children() {
-            let cost = per_win + frp.first_window().w_winbar_height();
-            if OptInt::from(height) < OptInt::from(cost) {
-                break;
-            }
-            height -= cost;
-            total += 1;
-        }
-        // With room left over, use the default window-bar height (which is zero)
-        // for however many more would fit.
-        total + height / per_win
-    }
 }

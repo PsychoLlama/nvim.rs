@@ -20,7 +20,9 @@ use crate::winlayer::Buf;
 use core::ffi::c_int;
 use std::ffi::CString;
 
-use super::arith::NextCurwin;
+use winlayout::{Axis, Favored};
+
+use super::plan::Plan;
 use super::*;
 use crate::autocmd::{event_ignored, has_event};
 use crate::buffer::BufRef;
@@ -37,7 +39,7 @@ use crate::types::{LineNr, OptInt, SaveVEvent, TypVal, VarNumber};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::window::state::SKIP_WIN_FIX_SCROLL;
 use crate::winfloat::win_reconfig_floats;
-use crate::winlayer::{Win, windows};
+use crate::winlayer::{FrameRef, Win, windows};
 
 /// The rows the frame tree has to itself: the screen minus the command line,
 /// the tab line and a global status line.
@@ -68,6 +70,14 @@ pub fn win_new_screensize() {
     }
 }
 
+/// Give the windows the new size of the screen, those with `'winfixheight'` or
+/// `'winfixwidth'` last.
+fn resize_top(top: FrameRef, axis: Axis, size: c_int) {
+    let mut plan = Plan::of(top);
+    plan.tree.resize_top(axis, size);
+    plan.apply();
+}
+
 pub fn win_new_screen_rows() {
     new_screen_rows();
 }
@@ -78,13 +88,8 @@ pub(crate) fn new_screen_rows() {
         return; // not initialized yet
     }
     let top = current_topframe();
-    let h = frame_rows().max(top.min_height(NextCurwin::Unset));
-    // First try setting the heights of windows with 'winfixheight'; if that
-    // does not result in the right height, forget about that option.
-    new_height(top, h, false, true, false);
-    if !top.check_height(h) {
-        new_height(top, h, false, false, false);
-    }
+    let h = frame_rows().max(top.min_height(Favored::Current));
+    resize_top(top, Axis::Height, h);
     comp_positions();
     win_reconfig_floats();
     compute_cmdrow();
@@ -103,13 +108,7 @@ pub(crate) fn new_screen_cols() {
     if windows().next().is_none() {
         return; // not initialized yet
     }
-    let top = current_topframe();
-    // First try setting the widths of windows with 'winfixwidth'; if that does
-    // not result in the right width, forget about that option.
-    new_width(top, COLUMNS.get(), false, true);
-    if !top.check_width(COLUMNS.get()) {
-        new_width(top, COLUMNS.get(), false, false);
-    }
+    resize_top(current_topframe(), Axis::Width, COLUMNS.get());
     comp_positions();
     win_reconfig_floats();
 }

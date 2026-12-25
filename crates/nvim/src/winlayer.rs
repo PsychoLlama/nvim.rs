@@ -129,7 +129,7 @@
 //! holds a `&mut` — is a property of the API rather than of review.
 //!
 //! The walks — [`windows`], [`windows_in_tab`], [`tab_windows`], [`buffers`]
-//! and [`frames`], plus [`tabs`] and [`frames_back`] under them — are the C's
+//! and [`frames`], plus [`tabs`] under them — are the C's
 //! `FOR_ALL_WINDOWS_IN_TAB`, `FOR_ALL_TAB_WINDOWS`, `FOR_ALL_BUFFERS` and
 //! `FOR_ALL_FRAMES`. They are re-exported from the child [`walk`], which is
 //! `forbid(unsafe_code)` because a step is one of the accessors below and
@@ -164,8 +164,8 @@ pub(crate) use handles::{
 
 pub(crate) use walk::{
     buffers, buffers_back, cmdline_window, first_buffer, first_tab, first_window, frames,
-    frames_back, last_buffer, last_used_tab, last_window, prev_window, tab_windows, tabs, windows,
-    windows_back, windows_in_tab,
+    last_buffer, last_used_tab, last_window, prev_window, tab_windows, tabs, windows, windows_back,
+    windows_in_tab,
 };
 
 use core::mem::offset_of;

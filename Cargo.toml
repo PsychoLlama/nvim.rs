@@ -60,6 +60,7 @@ members = [
   "crates/uv",
   "crates/vimlexpr",
   "crates/vterm",
+  "crates/winlayout",
   "crates/xdiff",
 ]
 

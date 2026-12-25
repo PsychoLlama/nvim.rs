@@ -253,12 +253,6 @@ pub(crate) fn frames(first: Option<FrameRef>) -> impl Iterator<Item = FrameRef> 
     walk(first, FrameRef::next)
 }
 
-/// [`frames`] the other way, following `fr_prev`. The C spells this out as a
-/// `while` loop each time it needs it (`frame_setheight`'s second run, say).
-pub(crate) fn frames_back(first: Option<FrameRef>) -> impl Iterator<Item = FrameRef> {
-    walk(first, FrameRef::prev)
-}
-
 /// Every buffer, in list order: the C's `FOR_ALL_BUFFERS`.
 pub(crate) fn buffers() -> impl Iterator<Item = Buf> {
     walk(first_buffer(), Buf::next)

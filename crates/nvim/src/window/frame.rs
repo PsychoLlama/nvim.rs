@@ -115,13 +115,7 @@ pub(crate) fn winframe_remove(win: Win, tabpage: Option<TabPage>, keep_unflat: b
     let skip_fixed = !altfr.fixed_height();
     if alt.dir == b'v' {
         let taller = altfr.fr_height() + frp_close.fr_height();
-        new_height(
-            altfr,
-            taller,
-            Some(altfr) == frp_close.next(),
-            skip_fixed,
-            false,
-        );
+        new_height(altfr, taller, Some(altfr) == frp_close.next(), skip_fixed);
     } else {
         debug_assert!(alt.dir == b'h', "*dirp == 'h'");
         let wider = altfr.fr_width() + frp_close.fr_width();
@@ -279,14 +273,6 @@ impl FrameRef {
         parent.free();
     }
 
-    /// Whether `window` is one of the windows in this frame.
-    pub(crate) fn has_win(self, window: Option<Win>) -> bool {
-        if c_int::from(self.fr_layout()) == FR_LEAF {
-            return self.win() == window;
-        }
-        self.children().any(|child| child.has_win(window))
-    }
-
     /// The first window in this frame, following `fr_child` down to a leaf.
     pub(crate) fn first_window(mut self) -> Win {
         loop {
@@ -334,7 +320,7 @@ pub(crate) fn winframe_restore(window: Win, dir: u8, unflat_altfr: FrameRef) {
     if dir == b'v' {
         let shorter = unflat_altfr.fr_height() - frp.fr_height();
         let topfirst = Some(unflat_altfr) == frp.next();
-        new_height(unflat_altfr, shorter, topfirst, false, false);
+        new_height(unflat_altfr, shorter, topfirst, false);
     } else if dir == b'h' {
         let narrower = unflat_altfr.fr_width() - frp.fr_width();
         let leftfirst = Some(unflat_altfr) == frp.next();

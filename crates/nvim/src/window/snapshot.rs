@@ -211,7 +211,7 @@ impl FrameRef {
         fr.set_fr_height(self.fr_height());
         fr.set_fr_width(self.fr_width());
         if c_int::from(fr.fr_layout()) == FR_LEAF {
-            new_height(fr, fr.fr_height(), false, false, false);
+            new_height(fr, fr.fr_height(), false, false);
             new_width(fr, fr.fr_width(), false, false);
             wp = self.snapshot_window();
         }

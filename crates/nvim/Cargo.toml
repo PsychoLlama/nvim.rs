@@ -135,6 +135,8 @@ nvim-screengrid = { path = "../screengrid" }
 nvim-compositor = { path = "../compositor" }
 # The tree of changes that undo and redo walk.
 nvim-undotree = { path = "../undotree" }
+# How the screen is shared between windows.
+nvim-winlayout = { path = "../winlayout" }
 # The tree of folds.
 nvim-folds = { path = "../folds" }
 # Digraphs: the default table, the user's own, and typing one.

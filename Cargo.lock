@@ -68,6 +68,7 @@ dependencies = [
  "nvim-uv",
  "nvim-vimlexpr",
  "nvim-vterm",
+ "nvim-winlayout",
  "nvim-xdiff",
  "thiserror",
 ]
@@ -508,6 +509,10 @@ version = "0.0.0"
 dependencies = [
  "nvim-unicode",
 ]
+
+[[package]]
+name = "nvim-winlayout"
+version = "0.0.0"
 
 [[package]]
 name = "nvim-xdiff"

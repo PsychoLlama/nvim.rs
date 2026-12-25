@@ -234,9 +234,7 @@ slot_fields! {
     FrameRef => Frame {
         fr_layout, set_fr_layout: c_char;
         fr_width, set_fr_width: c_int;
-        fr_newwidth, set_fr_newwidth: c_int;
         fr_height, set_fr_height: c_int;
-        fr_newheight, set_fr_newheight: c_int;
         fr_parent, set_fr_parent: Option<FrameId>;
         fr_next, set_fr_next: Option<FrameId>;
         fr_prev, set_fr_prev: Option<FrameId>;

@@ -26,9 +26,7 @@ pub struct Frame {
     pub handle: Handle,
     pub fr_layout: ::core::ffi::c_char,
     pub fr_width: ::core::ffi::c_int,
-    pub fr_newwidth: ::core::ffi::c_int,
     pub fr_height: ::core::ffi::c_int,
-    pub fr_newheight: ::core::ffi::c_int,
     /// The four edges of the layout tree, as identities: the frame this one
     /// hangs off, its neighbours in that row or column, and its first child.
     /// `winlayer::FrameRef` resolves them; a freed frame's link reads `None`.

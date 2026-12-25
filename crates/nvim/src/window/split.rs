@@ -17,7 +17,6 @@ use crate::narrow::as_index;
 use crate::narrow::number_as_int;
 use core::ffi::{c_char, c_int};
 
-use super::arith::NextCurwin;
 use super::*;
 use crate::drawscreen::state::SC_COL;
 use crate::drawscreen::{UPD_NOT_VALID, comp_col, status_redraw_all};
@@ -38,6 +37,7 @@ use crate::ui::{ui_call_win_hide, ui_has};
 use crate::ui_compositor::ui_comp_remove_grid;
 use crate::winfloat::win_float_anchor_laststatus;
 use crate::winlayer::{FrameRef, Win, frames, tabs};
+use winlayout::Favored;
 
 pub fn win_split(size: c_int, flags: c_int) -> Result<(), Failed> {
     split(size, flags)
@@ -278,16 +278,16 @@ fn split_room_vertical(
     }
     let top = current_topframe();
     let (minwidth, available) = if toplevel {
-        (top.min_width(NextCurwin::NoWin), top.fr_width())
+        (top.min_width(Favored::Nobody), top.fr_width())
     } else if p_ea() {
         // With 'equalalways' the room is the whole screen's, so every frame in
         // every row above `oldwin` counts towards the minimum.
-        let mut min = oldwin.frame().min_width(NextCurwin::NoWin);
+        let mut min = oldwin.frame().min_width(Favored::Nobody);
         min += oldwin.frame().siblings_min_width();
         (min, top.fr_width())
     } else {
         let frame = oldwin.frame();
-        (frame.min_width(NextCurwin::NoWin), frame.fr_width())
+        (frame.min_width(Favored::Nobody), frame.fr_width())
     };
     needed = needed.saturating_add(minwidth);
     if available < needed {
@@ -347,17 +347,17 @@ fn split_room_horizontal(
     let top = current_topframe();
     let (minheight, available) = if toplevel {
         (
-            top.min_height(NextCurwin::NoWin) + need_status,
+            top.min_height(Favored::Nobody) + need_status,
             top.fr_height(),
         )
     } else if p_ea() {
-        let mut min = oldwin.frame().min_height(NextCurwin::NoWin) + need_status;
+        let mut min = oldwin.frame().min_height(Favored::Nobody) + need_status;
         min += oldwin.frame().siblings_min_height();
         (min, top.fr_height())
     } else {
         let frame = oldwin.frame();
         (
-            frame.min_height(NextCurwin::NoWin) + need_status,
+            frame.min_height(Favored::Nobody) + need_status,
             frame.fr_height(),
         )
     };
@@ -433,7 +433,7 @@ impl FrameRef {
         for frp in self.ancestors() {
             if c_int::from(frp.fr_layout()) == FR_ROW {
                 for frp2 in frp.children().filter(|frp2| *frp2 != prev) {
-                    total += frp2.min_width(NextCurwin::NoWin);
+                    total += frp2.min_width(Favored::Nobody);
                 }
             }
             prev = frp;
@@ -448,7 +448,7 @@ impl FrameRef {
         for frp in self.ancestors() {
             if c_int::from(frp.fr_layout()) == FR_COL {
                 for frp2 in frp.children().filter(|frp2| *frp2 != prev) {
-                    total += frp2.min_height(NextCurwin::NoWin);
+                    total += frp2.min_height(Favored::Nobody);
                 }
             }
             prev = frp;
@@ -468,9 +468,7 @@ impl FrameRef {
         let copy = new_frame();
         copy.set_fr_layout(self.fr_layout());
         copy.set_fr_width(self.fr_width());
-        copy.set_fr_newwidth(self.fr_newwidth());
         copy.set_fr_height(self.fr_height());
-        copy.set_fr_newheight(self.fr_newheight());
         copy.set_fr_parent(self.fr_parent());
         copy.set_fr_next(self.fr_next());
         copy.set_fr_prev(self.fr_prev());
@@ -725,7 +723,7 @@ fn size_horizontal(
                 curfrp.add_statusline();
             }
         }
-        new_height(curfrp, new_fr_height, flags & WSP_TOP != 0, false, false);
+        new_height(curfrp, new_fr_height, flags & WSP_TOP != 0, false);
     } else {
         new_win_height(oldwin, room.oldwin_height - (room.new_size + STATUS_HEIGHT));
     }
