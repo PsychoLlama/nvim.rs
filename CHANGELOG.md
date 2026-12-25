@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `:s` that joins lines, `:uniq`, Virtual Replace mode (`gR`) and several steps of insert mode told `on_bytes` and extmarks the wrong thing or nothing, which left treesitter and extmarks out of step with the text.
 - `'.` after `J` is where the lines meet, not the line below.
+- `CTRL-W =` or a split without room for `'winwidth'` or `'winheight'` could give `'winfixwidth'` and `'winfixheight'` windows a leftover size, so that windows overlapped or reached past the screen.
 
 ## [2026.12.23-c88acef0a9]
 

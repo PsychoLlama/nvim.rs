@@ -115,6 +115,9 @@ struct Share {
     next_curwin_size: c_int,
     extra_sep: c_int,
     has_next_curwin: bool,
+    /// There is not even the room `next_curwin` is owed, so that a pinned
+    /// frame gets its minimum like any other.
+    short: bool,
 }
 
 /// A row (widths) or a column (heights) of frames: equalize along `axis`
@@ -149,7 +152,7 @@ fn equal_line(
             len
         } else if skipped {
             axis.size(fr)
-        } else if axis.is_fixed(fr) {
+        } else if !sh.short && axis.is_fixed(fr) {
             wincount = 0; // doesn't count as a sizeable window
             axis.new_size(fr)
         } else {
@@ -217,7 +220,8 @@ fn share(axis: Axis, next_curwin: Win, topfr: FrameRef, pos: c_int, len: c_int) 
     let m = axis.min_size(topfr, NextCurwin::of(next_curwin));
     let mut room = len - m;
     let mut next_curwin_size;
-    if room < 0 {
+    let short = room < 0;
+    if short {
         // Less room than 'winwidth'/'winheight': all of it goes to the
         // current window.
         next_curwin_size = number_as_int(axis.wanted()) + room;
@@ -277,6 +281,7 @@ fn share(axis: Axis, next_curwin: Win, topfr: FrameRef, pos: c_int, len: c_int) 
         next_curwin_size,
         extra_sep,
         has_next_curwin,
+        short,
     }
 }
 
