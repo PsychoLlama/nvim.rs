@@ -51,11 +51,12 @@ impl Tree {
             reserved = room.all() - size;
         }
         let others = room.frames - self.size(axis, frame);
-        let only_fixed = match axis {
+        let few = match axis {
             Axis::Width => others < reserved,
             Axis::Height => others <= reserved,
         };
-        if take < 0 && only_fixed {
+        let mut beside = self.children(parent).iter().filter(|&&at| at != frame);
+        if take < 0 && (few || beside.all(|&at| self.is_fixed_window(axis, at))) {
             // Only such windows are left to take what this one gives.
             reserved = 0;
         }
@@ -80,7 +81,7 @@ impl Tree {
                     reserved -= old;
                     continue;
                 }
-                let new = reserved.max(old - take);
+                let new = reserved.max(old - take).max(least);
                 reserved = 0;
                 new
             } else {

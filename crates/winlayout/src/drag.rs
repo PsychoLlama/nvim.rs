@@ -67,12 +67,11 @@ impl Tree {
             let Some(column) = self.parent(row) else {
                 return false; // at the edge of the screen
             };
-            before = row;
-            row = column;
-            if let Some(parent) = self.parent(row) {
-                before = row;
-                row = parent;
-            }
+            let Some(parent) = self.parent(column) else {
+                return false;
+            };
+            before = column;
+            row = parent;
         }
         let after = self.beside(before, true);
         let room = if columns < 0 {

@@ -101,7 +101,7 @@ impl Tree {
             }
         }
         let left = self.settings.screen.rows - self.settings.cmdline.height - self.rows_around();
-        self.resize(height, top, rows.min(left), from_start, false);
+        self.resize(height, top, left, from_start, false);
     }
 
     /// The fewest rows that all of the screen can do with.

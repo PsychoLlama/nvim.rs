@@ -216,7 +216,7 @@ impl Tree {
                 let least = self.min_size(axis, child, Favored::Nobody);
                 let mut size = self.size(axis, child);
                 if next.is_some_and(|next| self.holds(child, next)) {
-                    room += limits.wanted - limits.minimum;
+                    room += self.min_size(axis, child, favor(next)) - least;
                     next_is_fixed = true;
                     size = size.max(limits.wanted);
                 } else {

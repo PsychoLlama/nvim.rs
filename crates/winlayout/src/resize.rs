@@ -94,12 +94,9 @@ impl Tree {
         let old = self.size(axis, child);
         let new = (old - missing).max(self.min_size(axis, child, Favored::Current));
         self.resize(axis, child, new, from_start, keep_fixed);
-        match axis {
-            // What it really gave: a frame with a 'winfixwidth' window in it may
-            // stay wider than asked (neovim #42783).
-            Axis::Width => old - self.size(axis, child),
-            Axis::Height => old - new,
-        }
+        // What it really gave: with a window in it that is to keep its size it
+        // may stay larger than asked (neovim #42783, there for widths only).
+        old - self.size(axis, child)
     }
 
     /// The frames in `frame` in the order in which they grow or shrink.
