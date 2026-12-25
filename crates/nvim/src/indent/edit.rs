@@ -20,6 +20,7 @@ use core::ffi::CStr;
 
 use super::*;
 use crate::ascii::{ascii_iswhite, ascii_iswhite_or_nul};
+use crate::buffer_updates::buf_updates_send_changes;
 use crate::change::{changed_lines, ins_bytes, ins_str, write_line};
 use crate::charset::skip;
 use crate::cstr::byte_at;
@@ -374,38 +375,55 @@ fn fix_replace_stack(mut start_col: c_int) {
 /// backspace over it and type the new one — always possible, because the
 /// whole line is replayed. `orig_line`/`orig_col` are what [`change_indent`]
 /// saved.
+///
+/// The indent is reported already. What the replay adds to that is the text
+/// after the cursor, which it ate or gave back to keep the rest in place.
 fn vreplace_restore(orig_line: XString, orig_col: ColNr) {
     let win = Win::current();
-    // The new line, but only up to the cursor.
+    let lnum = win.cursor().lnum();
+    // The new line; only the part up to the cursor is typed again.
     let new_col = win.cursor().col();
-    let new_line = {
-        let mut lines = Lines::current();
-        let line = lines.line(win.cursor().lnum());
-        line[..new_col.as_usize().min(line.len())].to_vec()
-    };
-    let _ = ml_replace_owned(win.cursor().lnum(), orig_line);
+    let reported = Lines::current().line(lnum).to_vec();
+    let head = new_col.as_usize().min(reported.len());
+    let _ = ml_replace_owned(lnum, orig_line);
     win.cursor().set_col(orig_col);
-    let splice = Suppress::splice();
-    backspace_until_column(0);
-    ins_bytes(&new_line);
-    drop(splice);
-    let delta = orig_col.get() - new_col.get();
-    extmark_splice_cols(
-        Buf::current(),
-        win.cursor().lnum().get() - 1,
-        new_col,
-        if delta < 0 {
-            ColNr::new(-delta)
-        } else {
-            ColNr::ZERO
-        },
-        if delta > 0 {
-            ColNr::new(delta)
-        } else {
-            ColNr::ZERO
-        },
-        EXTMARK_UNDO,
-    );
+    {
+        let _uncounted = Suppress::delete_count();
+        let _splice = Suppress::splice();
+        let _line_events = Suppress::line_events();
+        backspace_until_column(0);
+        ins_bytes(&reported[..head]);
+    }
+    let (at, old_len, new_len) = differing(&reported, &Lines::current().line(lnum), head);
+    if old_len != 0 || new_len != 0 {
+        extmark_splice_cols(
+            Buf::current(),
+            lnum.get() - 1,
+            ColNr::from_index(at),
+            ColNr::from_index(old_len),
+            ColNr::from_index(new_len),
+            EXTMARK_UNDO,
+        );
+    }
+    buf_updates_send_changes(Buf::current(), lnum, 1, 1);
+}
+
+/// Where two versions of a line start to differ, `limit` at the latest, and
+/// how many bytes of each differ. Never splits a character.
+fn differing(old: &[u8], new: &[u8], limit: usize) -> (usize, usize, usize) {
+    let continues = |line: &[u8], at: usize| line.get(at).is_some_and(|b| b & 0xc0 == 0x80);
+    let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let mut at = same.min(limit);
+    while at > 0 && (continues(old, at) || continues(new, at)) {
+        at -= 1;
+    }
+    let (old, new) = (&old[at..], &new[at..]);
+    let pairs = old.iter().rev().zip(new.iter().rev());
+    let mut tail = pairs.take_while(|(a, b)| a == b).count();
+    while tail > 0 && continues(old, old.len() - tail) {
+        tail -= 1;
+    }
+    (at, old.len() - tail, new.len() - tail)
 }
 
 /// Inserts an indent (`<Tab>`/`<C-t>`), deletes one (`<C-d>`) or sets one,
@@ -819,4 +837,22 @@ pub fn ex_retab(excmd: &mut ExArg) {
         }
     }
     coladvance(win, win.w_curswant());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::differing;
+
+    #[test]
+    fn differing_finds_what_was_eaten_after_the_cursor() {
+        assert_eq!(differing(b"    abthree", b"    abe", 6), (6, 4, 0));
+        assert_eq!(differing(b"abe", b"abthree", 2), (2, 0, 4));
+        assert_eq!(differing(b"same", b"same", 2), (2, 0, 0));
+        // The common prefix goes on past the limit.
+        assert_eq!(differing(b"aaaa", b"aaa", 1), (1, 1, 0));
+        // e-acute and e-grave share their first byte, a-acute and
+        // e-acute-with-another-lead their last.
+        assert_eq!(differing(b"x\xc3\xa9", b"x\xc3\xa8", 9), (1, 2, 2));
+        assert_eq!(differing(b"\xc3\xa9", b"\xc4\xa9", 0), (0, 2, 2));
+    }
 }

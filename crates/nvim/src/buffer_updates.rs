@@ -30,6 +30,7 @@ use crate::api::buffer::LineSink;
 use crate::buffer::buf_get_changedtick;
 use crate::ex_getln::state::CMDPREVIEW;
 use crate::extmark::BCount;
+use crate::global_cell::GlobalCell;
 use crate::guard::Lock;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::lua::executor::LuaRetMode;
@@ -40,6 +41,10 @@ use crate::os::libc::{int64_t, size_t, uint64_t};
 use crate::types::builders::ArrayBuf;
 use crate::types::{Array, BufUpdateCallbacks, ColNr, Integer, LineNr, LuaRef, Object};
 use crate::winlayer::{Buf, Win};
+
+/// Above zero, line changes are not sent
+/// ([`Suppress::line_events`](crate::guard::Suppress::line_events)).
+pub(crate) static LINE_EVENTS_OFF: GlobalCell<c_int> = GlobalCell::new(0);
 
 // ---------------------------------------------------------------------------
 // The two subscriber lists
@@ -525,6 +530,9 @@ pub fn buf_updates_send_changes(
 }
 
 fn send_changes(buffer: Buf, firstline: LineNr, num_added: int64_t, num_removed: int64_t) {
+    if LINE_EVENTS_OFF.get() != 0 {
+        return;
+    }
     let deleted = flush_deleted_bytes(buffer);
 
     if !active(buffer) {

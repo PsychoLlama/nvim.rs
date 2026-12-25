@@ -397,6 +397,27 @@ describe('lua: nvim_buf_attach on_lines', function()
     eq(10, exec_lua('return _G.mark_col'))
   end)
 
+  it('on_lines never sees text that Virtual Replace mode takes out again', function()
+    api.nvim_buf_set_lines(0, 0, -1, true, { 'one two', 'three four' })
+    command('set indentexpr=4')
+    exec_lua(function()
+      _G.seen = {}
+      vim.api.nvim_buf_attach(0, false, {
+        on_lines = function(_, buf)
+          table.insert(_G.seen, vim.api.nvim_buf_get_lines(buf, 0, -1, true))
+        end,
+      })
+    end)
+    feed('ggwgR<CR>')
+    eq({
+      { 'one ', 'three four' },
+      { 'one ', ' hree four' },
+      { 'one ', '  ree four' },
+      { 'one ', '   ee four' },
+      { 'one ', '    e four' },
+    }, exec_lua('return _G.seen'))
+  end)
+
   it('line lengths are correct when pressing TAB with folding #29119', function()
     api.nvim_buf_set_lines(0, 0, -1, true, { 'a', 'b' })
 
@@ -1611,6 +1632,30 @@ describe('lua: nvim_buf_attach on_bytes', function()
       check_events {
         { 'test1', 'bytes', 1, 4, 0, 4, 4, 0, 3, 3, 0, 0, 0 },
       }
+    end)
+
+    it('a line break typed in Virtual Replace mode on the last line', function()
+      local check_events = setup_eventcheck(verify, { '  one two' })
+      command('set autoindent')
+      feed('wwgR<CR>')
+      check_events {
+        { 'test1', 'bytes', 1, 3, 0, 6, 6, 0, 3, 3, 0, 0, 0 },
+        { 'test1', 'bytes', 1, 3, 0, 6, 6, 0, 0, 0, 1, 0, 1 },
+        { 'test1', 'bytes', 1, 4, 1, 0, 7, 0, 0, 0, 0, 1, 1 },
+        { 'test1', 'bytes', 1, 5, 1, 1, 8, 0, 0, 0, 0, 1, 1 },
+      }
+      eq({ '  one ', '  ' }, api.nvim_buf_get_lines(0, 0, -1, true))
+    end)
+
+    it('an indent changed in Virtual Replace mode', function()
+      local check_events = setup_eventcheck(verify, { 'one two' })
+      command('set shiftwidth=4 expandtab')
+      feed('$gR<C-t>')
+      check_events {
+        { 'test1', 'bytes', 1, 3, 0, 0, 0, 0, 0, 0, 0, 4, 4 },
+        { 'test1', 'bytes', 1, 14, 0, 10, 10, 0, 1, 1, 0, 0, 0 },
+      }
+      eq({ '    one tw' }, api.nvim_buf_get_lines(0, 0, -1, true))
     end)
 
     it('backspacing over a line break and the space auto-formatting left', function()

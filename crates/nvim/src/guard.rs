@@ -107,6 +107,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::autocmd::state::{AUTOCMD_NO_ENTER, AUTOCMD_NO_LEAVE, AutocmdField};
+use crate::buffer_updates::LINE_EVENTS_OFF;
 use crate::drawscreen::state::REDRAWING_DISABLED;
 use crate::ex_getln::state::CMDLINE_STAR;
 use crate::extmark::CURBUF_SPLICE_PENDING;
@@ -396,6 +397,14 @@ impl Suppress {
     /// where the code made three or four.
     pub(crate) fn splice() -> Bump {
         Bump::new(&CURBUF_SPLICE_PENDING)
+    }
+
+    /// `LINE_EVENTS_OFF` — nobody hears `on_lines` in this scope.
+    ///
+    /// For text that is only in the buffer to be worked on and is taken out
+    /// again. The caller reports what is left of it afterwards.
+    pub(crate) fn line_events() -> Bump {
+        Bump::new(&LINE_EVENTS_OFF)
     }
 
     /// `DISABLE_FOLD_UPDATE` — folds are not recomputed in this scope.

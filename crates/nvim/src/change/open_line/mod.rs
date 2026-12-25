@@ -10,7 +10,7 @@
 //! | the new line's text, blanks skipped | [`Opening::new_line_text`] |
 //! | put the new line in the buffer | [`Opening::put_new_line`], [`append_new_line`] |
 //! | apply the indent, feeding the replace stack | [`apply_new_indent`] |
-//! | shorten the old line and splice the extmarks | [`truncate_old_line`] |
+//! | shorten the old line, then report the split | [`cut_old_line`], [`Cut::report`] |
 //! | reindent with 'cindent'/'indentexpr'/'lisp' | [`reindent_new_line`] |
 //!
 //! Two things make it harder than that reads.
@@ -21,7 +21,8 @@
 //! line put back, and the text re-inserted character by character through
 //! `ins_bytes` so that every replaced byte reaches the replace stack. That is
 //! the `next_line` copy in [`Opening::cut`] and the end of
-//! [`Opening::put_new_line`].
+//! [`Opening::put_new_line`]. Whoever watches the buffer hears of the split
+//! once the original line is back, and never of the text that stood in for it.
 //!
 //! **It is reentrant with `textformat.rs`**: `internal_format` calls it to
 //! break a line, and `OPENLINE_FORMAT` is how it knows. The `did_do_comment`
@@ -186,110 +187,106 @@ fn apply_new_indent(
     }
 }
 
-/// Where [`truncate_old_line`] splices the extmarks of the line that was
-/// split.
+/// The old line after [`cut_old_line`], and what [`Cut::report`] needs to say
+/// so.
 #[derive(Debug)]
-struct Split {
+struct Cut {
+    /// The line, and the cursor column it was split at.
     lnum: LineNr,
-    mincol: ColNr,
+    col: ColNr,
+    /// The bytes that stayed on the line.
+    kept: ColNr,
+    /// Where the bytes that are gone from the buffer end: at the split if the
+    /// rest moved to the new line, at the old end of the line if not.
+    gone_to: ColNr,
+    /// Blanks after the split that went as well.
+    skipped: i32,
+    /// Where on the new line the text after the split starts.
+    new_col: ColNr,
+    /// How far left [`OPENLINE_MARKFIX`] moves the marks after the split.
     less_cols: i32,
-    less_cols_off: i32,
+    /// A line was added, rather than the next one overwritten.
+    did_append: bool,
+    fix_marks: bool,
 }
 
-/// Cut the old line off at the cursor and tell the extmark tree about both
-/// halves of the split.
+/// Cut the old line off at the cursor.
 ///
 /// `saved_line` becomes the buffer's line. The cursor must be back on the
-/// old line, and `did_append` describe what [`append_new_line`] did.
-fn truncate_old_line(
+/// old line. Nobody is told: that is [`Cut::report`].
+fn cut_old_line(
     mut saved_line: Vec<u8>,
     flags: c_int,
     trunc_line: bool,
-    split: Split,
+    layout: &Layout,
     did_append: bool,
-) {
-    saved_line.truncate(Win::current().cursor().col().as_usize());
+) -> Cut {
+    let lnum = Win::current().cursor().lnum();
+    let col = Win::current().cursor().col();
+    saved_line.truncate(col.as_usize());
     // Remove trailing white space, unless the caller asked to keep it --
     // and only when the line being left was auto-indented, so that white
     // space the user typed on purpose survives.
     if trunc_line && flags & OPENLINE_KEEPTRAIL == 0 {
         truncate_spaces(&mut saved_line);
     }
-    let new_len = ColNr::from_index(saved_line.len());
-    let old_len = Buf::current()
-        .lines()
-        .line_len(Win::current().cursor().lnum());
-    let _ = ml_replace_owned(
-        Win::current().cursor().lnum(),
-        XString::from_vec(saved_line),
-    );
+    let kept = ColNr::from_index(saved_line.len());
+    let old_len = Buf::current().lines().line_len(lnum);
+    let _ = ml_replace_owned(lnum, XString::from_vec(saved_line));
 
-    let mut cols_spliced = 0;
-    // Trailing white space went as well as the split; and in Virtual Replace,
-    // which moves no text down, so did everything after the cursor.
-    let end = if did_append {
-        Win::current().cursor().col()
+    // Virtual Replace moves no text down: a NL replaces the rest of the line.
+    // Its new line is reported empty, and filled by typing over it.
+    let moves_text = STATE.get() & VREPLACE_FLAG == 0;
+    let (gone_to, new_col) = if moves_text {
+        (col, col + layout.less_cols_off - layout.less_cols)
     } else {
-        old_len
+        (old_len, ColNr::ZERO)
     };
-    if new_len < end {
-        let cb = Buf::current();
-        let row = Win::current().cursor().lnum() - 1;
-        let gone = end - new_len;
-        extmark_splice_cols(
-            cb,
-            row.get(),
-            new_len,
-            ColNr::new(gone),
-            ColNr::ZERO,
-            EXTMARK_UNDO,
-        );
-        cols_spliced = gone;
+    Cut {
+        lnum,
+        col,
+        kept,
+        gone_to,
+        skipped: layout.less_cols_off,
+        new_col,
+        less_cols: layout.less_cols,
+        did_append,
+        fix_marks: flags & OPENLINE_MARKFIX != 0,
     }
+}
 
-    if did_append {
-        let Split {
-            lnum,
-            mincol,
-            less_cols,
-            less_cols_off,
-        } = split;
-        // Move the extmarks of the line the cursor is on; the
-        // mark_adjust() in `append_new_line` took care of the lines below.
-        let added = mincol - 1 + less_cols_off - less_cols;
+impl Cut {
+    /// Move the extmarks of the line that was split, and tell everyone who
+    /// watches the buffer.
+    fn report(self) {
         let cb = Buf::current();
-        let row = lnum - 1;
-        let at = mincol - 1 - cols_spliced;
-        let off = less_cols_off;
-        let old_b = off as BCount;
-        let new_b = (added.get() + 1) as BCount;
-        let undo = EXTMARK_UNDO;
-        let (cur_lnum, cur_col) = (
-            Win::current().cursor().lnum(),
-            Win::current().cursor().col(),
-        );
+        let row = self.lnum.get() - 1;
+        if self.kept < self.gone_to {
+            let gone = ColNr::new(self.gone_to - self.kept);
+            extmark_splice_cols(cb, row, self.kept, gone, ColNr::ZERO, EXTMARK_UNDO);
+        }
+        if !self.did_append {
+            changed_bytes(self.lnum, self.col);
+            return;
+        }
+        // The mark_adjust() in `append_new_line` took care of the lines below.
         extmark_splice(
             cb,
-            row.get(),
-            at,
+            row,
+            self.kept,
             0,
-            ColNr::new(off),
-            old_b,
+            ColNr::new(self.skipped),
+            self.skipped as BCount,
             1,
-            added,
-            new_b,
-            undo,
+            self.new_col,
+            (self.new_col.get() + 1) as BCount,
+            EXTMARK_UNDO,
         );
-        changed_lines(cb, cur_lnum, cur_col, cur_lnum + 1, 1, true);
+        changed_lines(cb, self.lnum, self.col, self.lnum + 1, 1, true);
         // Move marks that were after the break onto the new line.
-        if flags & OPENLINE_MARKFIX != 0 {
-            mark_col_adjust(cur_lnum, cur_col + off, 1, -less_cols, 0);
+        if self.fix_marks {
+            mark_col_adjust(self.lnum, self.col + self.skipped, 1, -self.less_cols, 0);
         }
-    } else {
-        changed_bytes(
-            Win::current().cursor().lnum(),
-            Win::current().cursor().col(),
-        );
     }
 }
 
@@ -377,9 +374,6 @@ struct Opening {
     flags: c_int,
     second_line_indent: c_int,
     do_si: bool,
-    /// Where the cursor was: the line split, and one past the column.
-    lnum: LineNr,
-    mincol: ColNr,
     /// A copy of the current line, so that it can be cut in two.
     saved_line: Vec<u8>,
     /// Virtual Replace's copy of the line it is about to start replacing.
@@ -440,7 +434,6 @@ impl Opening {
     fn cut(dir: c_int, flags: c_int, second_line_indent: c_int) -> Opening {
         let do_si = may_do_si();
         let lnum = Win::current().cursor().lnum();
-        let mincol = Win::current().cursor().col() + 1;
         let mut saved_line = Lines::current().line(lnum).to_vec();
         let col = Win::current()
             .cursor()
@@ -500,8 +493,6 @@ impl Opening {
             flags,
             second_line_indent,
             do_si,
-            lnum,
-            mincol,
             saved_line,
             next_line,
             extra,
@@ -686,7 +677,9 @@ impl Opening {
         has_leader: bool,
         do_cindent: bool,
     ) -> Result<(), Failed> {
+        let vreplace = STATE.get() & VREPLACE_FLAG != 0;
         let splice = Suppress::splice();
+        let line_events = vreplace.then(Suppress::line_events);
         let old_cursor = Win::current().w_cursor();
         if self.dir == BACKWARD {
             if let Some(moved) = move_prompt_down(&new_text) {
@@ -697,9 +690,9 @@ impl Opening {
                 .set_lnum(Win::current().cursor().lnum() - 1);
         }
 
+        let uncounted = Suppress::delete_count();
         let mut did_append = append_new_line(&new_text, old_cursor).ok_or(Failed)?;
 
-        let uncounted = Suppress::delete_count();
         if layout.newindent != 0 || DID_SI.get() {
             apply_new_indent(
                 layout.newindent,
@@ -720,17 +713,17 @@ impl Opening {
         }
 
         Win::current().set_w_cursor(old_cursor);
+        let mut unreported = None;
         if self.dir == FORWARD {
             if self.trunc_line || STATE.get() & MODE_INSERT != 0 {
-                let split = Split {
-                    lnum: self.lnum,
-                    mincol: self.mincol,
-                    less_cols: layout.less_cols,
-                    less_cols_off: layout.less_cols_off,
-                };
                 // The buffer owns the line now.
                 let line = core::mem::take(&mut self.saved_line);
-                truncate_old_line(line, self.flags, self.trunc_line, split, did_append);
+                let cut = cut_old_line(line, self.flags, self.trunc_line, &layout, did_append);
+                if vreplace {
+                    unreported = Some(cut);
+                } else {
+                    cut.report();
+                }
                 did_append = false;
             }
             // Put the cursor on the new line. `old_cursor`, not
@@ -755,22 +748,30 @@ impl Opening {
             );
             changed_lines(cb, at, ColNr::ZERO, at, 1, true);
         }
-        drop(splice);
+        // Virtual Replace is still working on text nobody is to hear of.
+        let splice = vreplace.then_some(splice);
 
         Win::current().cursor().set_col(layout.newcol);
         Win::current().cursor().set_coladd(0);
 
         reindent_new_line(has_leader, do_cindent);
 
-        if STATE.get() & VREPLACE_FLAG != 0 {
+        if vreplace {
             // Take what ended up on the new line back off, put the original
             // line back, and insert the new text character by character so
             // that each replaced byte reaches the replace stack.
             let at = Win::current().cursor().lnum();
             let new_text = Lines::current().line(at).to_vec();
             if let Some(next_line) = self.next_line.take() {
+                let _uncounted = Suppress::delete_count();
                 let _ = ml_replace_owned(at, next_line);
             }
+            drop(splice);
+            drop(line_events);
+            if let Some(cut) = unreported {
+                cut.report();
+            }
+            Win::current().cursor().set_lnum(at);
             Win::current().cursor().set_col(ColNr::ZERO);
             Win::current().cursor().set_coladd(0);
             ins_bytes(&new_text); // calls changed_bytes()
