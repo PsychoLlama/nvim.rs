@@ -21,7 +21,7 @@ This repo is an attempt to port neovim's `v0.13.0` codebase to safe, idiomatic R
 - [x] Migrate cross-cutting concerns to idiomatic Rust.
 - [x] Get the count of `unsafe` code as close to zero as possible.
 - [x] Quarantine the FFI boundary.
-- [ ] Break codebase into smaller crates.
+- [x] Break codebase into smaller crates.
 
 ## Caveats
 
