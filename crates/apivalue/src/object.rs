@@ -462,15 +462,6 @@ impl Object {
         }
     }
 
-    /// A mutable borrow of the dictionary the object owns.
-    #[inline]
-    pub fn as_dict_mut(&mut self) -> Option<&mut ApiDict> {
-        match self {
-            Object::Dict(v) => Some(v),
-            _ => None,
-        }
-    }
-
     /// The Lua registry reference, which stays the object's: releasing it
     /// twice is a use-after-free. [`Object::into_luaref`] takes it.
     #[inline]

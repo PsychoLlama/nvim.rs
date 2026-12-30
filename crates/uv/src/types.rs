@@ -249,9 +249,6 @@ pub struct uv_loop_s_timer_heap {
 }
 pub type uv_loop_t = uv_loop_s;
 pub type uv_mutex_t = pthread_mutex_t;
-/// glibc's `PTHREAD_MUTEX_INITIALIZER`, which is all-zero: what a `static`
-/// libuv mutex starts as before `uv_mutex_init` runs.
-pub const UV_MUTEX_INIT: uv_mutex_t = libc::PTHREAD_MUTEX_INITIALIZER;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub struct uv_tty_s {
@@ -389,8 +386,6 @@ pub const UV_RUN_DEFAULT: uv_run_mode = 0;
 pub const UV_RUN_ONCE: uv_run_mode = 1;
 pub const UV_RUN_NOWAIT: uv_run_mode = 2;
 pub type uv_rwlock_t = pthread_rwlock_t;
-/// glibc's `PTHREAD_RWLOCK_INITIALIZER`, which is all-zero.
-pub const UV_RWLOCK_INIT: uv_rwlock_t = libc::PTHREAD_RWLOCK_INITIALIZER;
 pub type uv_thread_t = pthread_t;
 pub type uv_shutdown_cb =
     Option<unsafe extern "C" fn(*mut uv_shutdown_t, ::core::ffi::c_int) -> ()>;
@@ -562,14 +557,6 @@ pub union uv_timer_s_u {
     pub fd: ::core::ffi::c_int,
     pub reserved: [*mut ::core::ffi::c_void; 4],
 }
-pub type uv_clock_id = ::core::ffi::c_uint;
-pub const UV_CLOCK_REALTIME: uv_clock_id = 1;
-#[repr(C)]
-#[derive(Debug)]
-pub struct uv_timespec64_t {
-    pub tv_sec: i64,
-    pub tv_nsec: i32,
-}
 pub type uv_timer_t = uv_timer_s;
 
 impl Default for uv_timer_s {
@@ -598,14 +585,6 @@ impl Default for uv_timer_s {
             start_id: 0,
         }
     }
-}
-/// libuv's own wall-clock struct, wide enough for a 64-bit `tv_sec` on every
-/// platform (`uv_gettimeofday` fills it).
-#[repr(C)]
-#[derive(Debug)]
-pub struct uv_timeval64_t {
-    pub tv_sec: i64,
-    pub tv_usec: i32,
 }
 #[derive(Copy, Clone, Default, Debug)]
 #[repr(C)]

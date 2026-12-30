@@ -20,13 +20,13 @@
 // entire job.
 
 use crate::types::{
-    addrinfo, sockaddr, uv_alloc_cb, uv_async_cb, uv_async_t, uv_buf_t, uv_clock_id, uv_close_cb,
-    uv_connect_cb, uv_connect_t, uv_connection_cb, uv_dirent_t, uv_file, uv_fs_cb, uv_fs_t,
-    uv_getaddrinfo_cb, uv_getaddrinfo_t, uv_gid_t, uv_handle_t, uv_handle_type, uv_idle_cb,
-    uv_idle_t, uv_lib_t, uv_loop_t, uv_mutex_t, uv_pipe_t, uv_process_options_t, uv_process_t,
-    uv_random_cb, uv_random_t, uv_read_cb, uv_req_type, uv_run_mode, uv_signal_cb, uv_signal_t,
-    uv_stream_t, uv_tcp_t, uv_thread_t, uv_timer_cb, uv_timer_t, uv_timespec64_t, uv_timeval64_t,
-    uv_tty_mode_t, uv_tty_t, uv_uid_t, uv_walk_cb, uv_write_cb, uv_write_t,
+    addrinfo, sockaddr, uv_alloc_cb, uv_async_cb, uv_async_t, uv_buf_t, uv_close_cb, uv_connect_cb,
+    uv_connect_t, uv_connection_cb, uv_dirent_t, uv_file, uv_fs_cb, uv_fs_t, uv_getaddrinfo_cb,
+    uv_getaddrinfo_t, uv_gid_t, uv_handle_t, uv_handle_type, uv_idle_cb, uv_idle_t, uv_lib_t,
+    uv_loop_t, uv_pipe_t, uv_process_options_t, uv_process_t, uv_random_cb, uv_random_t,
+    uv_read_cb, uv_req_type, uv_run_mode, uv_signal_cb, uv_signal_t, uv_stream_t, uv_tcp_t,
+    uv_thread_t, uv_timer_cb, uv_timer_t, uv_tty_mode_t, uv_tty_t, uv_uid_t, uv_walk_cb,
+    uv_write_cb, uv_write_t,
 };
 use libc::FILE;
 
@@ -50,7 +50,6 @@ unsafe extern "C" {
     pub fn uv_async_send(async_0: *mut uv_async_t) -> ::core::ffi::c_int;
     pub fn uv_chdir(dir: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn uv_close(handle: *mut uv_handle_t, close_cb_0: uv_close_cb);
-    pub fn uv_cwd(buffer: *mut ::core::ffi::c_char, size: *mut usize) -> ::core::ffi::c_int;
     pub fn uv_disable_stdio_inheritance();
     pub fn uv_dlclose(lib: *mut uv_lib_t);
     pub fn uv_dlerror(lib: *const uv_lib_t) -> *const ::core::ffi::c_char;
@@ -64,7 +63,6 @@ unsafe extern "C" {
         ptr: *mut *mut ::core::ffi::c_void,
     ) -> ::core::ffi::c_int;
     pub fn uv_err_name(err: ::core::ffi::c_int) -> *const ::core::ffi::c_char;
-    pub fn uv_exepath(buffer: *mut ::core::ffi::c_char, size: *mut usize) -> ::core::ffi::c_int;
     pub fn uv_freeaddrinfo(ai: *mut addrinfo);
     pub fn uv_fs_access(
         loop_0: *mut uv_loop_t,
@@ -121,14 +119,6 @@ unsafe extern "C" {
         tpl: *const ::core::ffi::c_char,
         cb: uv_fs_cb,
     ) -> ::core::ffi::c_int;
-    pub fn uv_fs_open(
-        loop_0: *mut uv_loop_t,
-        req: *mut uv_fs_t,
-        path: *const ::core::ffi::c_char,
-        flags: ::core::ffi::c_int,
-        mode: ::core::ffi::c_int,
-        cb: uv_fs_cb,
-    ) -> ::core::ffi::c_int;
     pub fn uv_fs_read(
         loop_0: *mut uv_loop_t,
         req: *mut uv_fs_t,
@@ -136,12 +126,6 @@ unsafe extern "C" {
         bufs: *const uv_buf_t,
         nbufs: ::core::ffi::c_uint,
         offset: i64,
-        cb: uv_fs_cb,
-    ) -> ::core::ffi::c_int;
-    pub fn uv_fs_realpath(
-        loop_0: *mut uv_loop_t,
-        req: *mut uv_fs_t,
-        path: *const ::core::ffi::c_char,
         cb: uv_fs_cb,
     ) -> ::core::ffi::c_int;
     pub fn uv_fs_rename(
@@ -203,9 +187,7 @@ unsafe extern "C" {
         service: *const ::core::ffi::c_char,
         hints: *const addrinfo,
     ) -> ::core::ffi::c_int;
-    pub fn uv_gettimeofday(tv: *mut uv_timeval64_t) -> ::core::ffi::c_int;
     pub safe fn uv_guess_handle(file: uv_file) -> uv_handle_type;
-    pub fn uv_clock_gettime(clock_id: uv_clock_id, ts: *mut uv_timespec64_t) -> ::core::ffi::c_int;
     pub safe fn uv_hrtime() -> u64;
     pub fn uv_idle_init(_: *mut uv_loop_t, idle: *mut uv_idle_t) -> ::core::ffi::c_int;
     pub fn uv_idle_start(idle: *mut uv_idle_t, cb: uv_idle_cb) -> ::core::ffi::c_int;
@@ -219,7 +201,6 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
     pub fn uv_loop_close(loop_0: *mut uv_loop_t) -> ::core::ffi::c_int;
     pub fn uv_loop_init(loop_0: *mut uv_loop_t) -> ::core::ffi::c_int;
-    pub fn uv_mutex_init_recursive(handle: *mut uv_mutex_t) -> ::core::ffi::c_int;
     pub fn uv_now(_: *const uv_loop_t) -> u64;
     pub fn uv_os_homedir(buffer: *mut ::core::ffi::c_char, size: *mut usize) -> ::core::ffi::c_int;
     pub fn uv_os_setenv(

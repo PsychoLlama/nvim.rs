@@ -9,8 +9,7 @@ use core::ffi::{CStr, c_int};
 
 use super::{At, CFunction, Stack};
 use crate::ffi::{
-    lua_Debug, lua_getinfo, lua_getstack, lua_iscfunction, lua_tocfunction, luaL_callmeta,
-    luaL_getmetafield,
+    lua_Debug, lua_getinfo, lua_getstack, lua_iscfunction, lua_tocfunction, luaL_getmetafield,
 };
 
 /// One frame of the running call stack, as `lua_getinfo(L, "nSl", ..)`
@@ -33,17 +32,6 @@ impl Stack {
     #[inline]
     pub fn get_metafield(&mut self, at: At, name: &CStr) -> bool {
         unsafe { luaL_getmetafield(self.l(), at.0, name.as_ptr()) != 0 }
-    }
-
-    /// `luaL_callmeta`: call metamethod `name` of the value at `at` with the
-    /// value as its argument, push its one result and answer `true`; `false`
-    /// when there is no such metamethod, having pushed nothing.
-    ///
-    /// The call is not protected: an error in the metamethod unwinds through
-    /// the caller, as `lua_call` does.
-    #[inline]
-    pub fn call_meta(&mut self, at: At, name: &CStr) -> bool {
-        unsafe { luaL_callmeta(self.l(), at.0, name.as_ptr()) != 0 }
     }
 
     /// Whether the value at `at` is the C function `function`, closure or

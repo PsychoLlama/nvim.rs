@@ -173,15 +173,6 @@ impl Token {
         }
     }
 
-    /// The value of an integer token, when an `i64` holds it.
-    pub fn as_i64(&self) -> Option<i64> {
-        match *self {
-            Token::Uint(v) => i64::try_from(v).ok(),
-            Token::Int(v) => Some(v),
-            _ => None,
-        }
-    }
-
     /// The bytes of this token: the shortest form msgpack has for it.
     /// Nothing for a [`Token::Chunk`], which has no header.
     pub fn encode(&self) -> Encoded {

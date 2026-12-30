@@ -50,11 +50,6 @@ unsafe extern "C-unwind" {
         numarg: ::core::ffi::c_int,
         extramsg: *const ::core::ffi::c_char,
     ) -> ::core::ffi::c_int;
-    pub fn luaL_callmeta(
-        L: *mut lua_State,
-        obj: ::core::ffi::c_int,
-        e: *const ::core::ffi::c_char,
-    ) -> ::core::ffi::c_int;
     pub fn luaL_checkinteger(L: *mut lua_State, numArg: ::core::ffi::c_int) -> lua_Integer;
     pub fn luaL_checklstring(
         L: *mut lua_State,

@@ -86,13 +86,6 @@ impl List {
         self.lv_copy_id
     }
 
-    /// Mark this list with `copy_id`, which the caller reserved from
-    /// `get_copyID`.
-    #[inline(always)]
-    pub fn set_copy_id(&mut self, copy_id: CopyId) {
-        self.lv_copy_id = copy_id;
-    }
-
     /// Register a cursor standing on the first item, and answer the id it
     /// is known by from here on.
     pub fn watch_add(&mut self) -> u32 {

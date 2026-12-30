@@ -326,12 +326,6 @@ impl LineNr {
         self.0
     }
 
-    /// Whether this is [`ZERO`](Self::ZERO).
-    #[inline(always)]
-    pub const fn is_zero(self) -> bool {
-        self.0 == 0
-    }
-
     /// The line's 0-based index into a list of the buffer's lines.
     ///
     /// Debug builds assert that this is a line (at least 1).

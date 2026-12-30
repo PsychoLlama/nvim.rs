@@ -107,12 +107,6 @@ impl Line {
         &mut self.vcols
     }
 
-    /// All three to change at once.
-    #[inline]
-    pub fn parts_mut(&mut self) -> (&mut [Glyph], &mut [Attr], &mut [ColNr]) {
-        (&mut self.glyphs, &mut self.attrs, &mut self.vcols)
-    }
-
     /// Set one column.
     #[inline]
     pub fn set(&mut self, col: usize, glyph: Glyph, attr: Attr, vcol: ColNr) {

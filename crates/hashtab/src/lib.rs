@@ -346,19 +346,6 @@ fn rehash_into<E: SlotEntry>(old: &[HashItem<E>], new: &mut [HashItem<E>], used:
     }
 }
 
-/// Empty a live table, releasing its slots and giving it a fresh array of the
-/// initial size. What the entries named is the caller's.
-pub fn hash_reset<E: SlotEntry>(ht: &mut HashTab<E>) {
-    *ht = HashTab::init();
-}
-
-/// Release the table's slots, leaving it with none. Nothing may probe the
-/// table again until [`hash_reset`] gives it a new array. What the entries
-/// named is the caller's.
-pub fn hash_clear<E: SlotEntry>(ht: &mut HashTab<E>) {
-    ht.drop_slots();
-}
-
 /// Grow, shrink, or compact (drop tombstones from) the slot array when the
 /// load factors say so; `minitems` forces room for that many items up front.
 ///
@@ -409,8 +396,7 @@ pub struct HashItem<E: SlotEntry> {
 // pointed at, which is what costs a dictionary no allocation.
 #[derive(Debug)]
 enum Slots<E: SlotEntry> {
-    /// No array at all: a [`HashTab::new`], or a table
-    /// [`hash_clear`] emptied.
+    /// No array at all: a [`HashTab::new`].
     None,
     /// The small run, in the table itself.
     Inline([HashItem<E>; HT_INIT_SIZE]),
@@ -510,8 +496,7 @@ impl<E: SlotEntry> Default for HashTab<E> {
 
 impl<E: SlotEntry> HashTab<E> {
     /// A table with no slots at all: the state a `HashTab` field has
-    /// before [`HashTab::init`] gives it its first array, and
-    /// the one it is left in by [`hash_clear`].
+    /// before [`HashTab::init`] gives it its first array.
     ///
     /// `const`, so a table can be a `static` or a `const` field initialiser.
     /// It allocates nothing.
@@ -568,11 +553,6 @@ impl<E: SlotEntry> HashTab<E> {
     ) {
         let old = ::core::mem::replace(&mut self.slots, Slots::with_size(size));
         rehash(old.as_slice(), self.slots.as_mut_slice());
-    }
-
-    /// Release the table's slots, leaving it with none.
-    fn drop_slots(&mut self) {
-        self.slots = Slots::None;
     }
 }
 

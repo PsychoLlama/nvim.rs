@@ -117,12 +117,6 @@ pub fn dict_find<'a>(d: Option<&'a Dict>, key: &[u8]) -> Option<&'a DictItem> {
     d?.find(key)
 }
 
-/// [`dict_find`] with the item writable.
-#[inline]
-pub fn dict_find_mut<'a>(d: Option<&'a mut Dict>, key: &[u8]) -> Option<&'a mut DictItem> {
-    d?.find_mut(key)
-}
-
 /// Whether `d` has `key`; a NULL dictionary has none.
 #[inline]
 pub fn dict_has_key(d: Option<&Dict>, key: &[u8]) -> bool {

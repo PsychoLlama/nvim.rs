@@ -526,13 +526,6 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// The same lexer, reading with `flags` instead.
-    #[must_use]
-    pub fn with_flags(mut self, flags: LexFlags) -> Self {
-        self.flags = flags;
-        self
-    }
-
     /// Where the next token starts.
     pub fn position(&self) -> Position {
         self.input.position()
@@ -541,11 +534,6 @@ impl<'a> Lexer<'a> {
     /// The bytes `token` covers.
     pub fn text(&self, token: &Token) -> &'a [u8] {
         self.input.text(token.start, token.len)
-    }
-
-    /// The input, with its cursor where the lexer has got to.
-    pub fn into_input(self) -> Input<'a> {
-        self.input
     }
 }
 
