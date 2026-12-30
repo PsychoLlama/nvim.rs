@@ -22,9 +22,7 @@
 use crate::ascii::{TAB, ascii_iswhite};
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::{AUTOCMD_BUSY, LAST_CURSORMOVED, LAST_CURSORMOVED_WIN};
-use crate::buffer::{
-    buf_inc_changedtick, buf_is_dontwrite, buf_is_prompt, buf_meta_total, current_buf,
-};
+use crate::buffer::{buf_inc_changedtick, buf_is_dontwrite, buf_is_prompt, buf_meta_total};
 use crate::buffer_updates::buf_updates_send_changes;
 use crate::charset::getwhitecols_curline;
 use crate::cursor::{check_cursor_lnum, check_visual_pos, coladvance_force, getviscol};
@@ -39,7 +37,7 @@ use crate::drawscreen::{
 };
 use crate::eval::vars::set_vim_var_string;
 use crate::extmark::{BCount, CURBUF_SPLICE_PENDING};
-use crate::extmark::{extmark_adjust, extmark_splice, extmark_splice_cols};
+use crate::extmark::{extmark_splice, extmark_splice_cols};
 use crate::fold::fold_update;
 use crate::highlight_group::HLF_W;
 use crate::indent::{
@@ -66,10 +64,7 @@ use crate::message::{
     msg_clr_eos, msg_delay, msg_end, msg_ext_set_kind, msg_source, msg_start, msg_str_hl,
     wait_return,
 };
-use crate::r#move::{
-    approximate_botline_win, changed_cline_bef_curs, changed_line_abv_curs_win,
-    invalidate_botline_win, set_topline, sms_marker_overlap,
-};
+use crate::r#move::{approximate_botline_win, set_topline};
 use crate::option::get_ve_flags;
 use crate::option::vars::{p_deco, p_paste, p_ri, p_sm, p_sr};
 use crate::options::OPT_VE_FLAG_ONEMORE;
@@ -86,7 +81,7 @@ use crate::strings::concat;
 use crate::textformat::{comp_textwidth, has_format_option};
 use crate::types::{CmdModFlags, ColNr, LineNr, Pos, Vv};
 use crate::ui::state::{ROWS, UI_MESSAGES};
-use crate::ui::{ui_active, ui_has};
+use crate::ui::{ui_count, ui_has};
 use crate::undo::{curbuf_is_changed, u_clearline, u_save_cursor, u_savedel};
 
 // The carve of the transpiled module; see each child's docs.

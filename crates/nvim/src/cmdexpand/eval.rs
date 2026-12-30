@@ -11,7 +11,7 @@
 use super::*;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::eval::funcs::builtin::EvalFuncData;
-use crate::eval::list::{cstr_of, string_tv};
+use crate::eval::list::cstr_of;
 use crate::eval::typval::{
     NumBuf, tv_check_for_string_arg, tv_dict_alloc_ret, tv_get_number_chk, tv_list_alloc,
     tv_list_alloc_ret,
@@ -172,7 +172,7 @@ pub fn f_getcompletion(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData
     );
     let mut retlist = tv_list_alloc_ret(result, xpc.match_count() as ptrdiff_t);
     for name in xpc.matches() {
-        retlist.push(string_tv(name.as_cstr().to_bytes()));
+        retlist.push(TypVal::string_from(name.as_cstr().to_bytes()));
     }
     drop(retlist);
     expand_cleanup(&mut xpc);
@@ -193,7 +193,7 @@ pub fn f_getcompletiontype(args: &[TypVal], result: &mut TypVal, _fptr: EvalFunc
     let cmdline_len = as_count(pat.len());
     set_cmd_context(&mut xpc, pat, cmdline_len, false);
     let name = cmdcomplete_type_to_str(xpc.context, xpc.arg.as_ref().map(XString::as_cstr));
-    *result = name.map_or(TypVal::string(None), |name| string_tv(&name));
+    *result = name.map_or(TypVal::string(None), |name| TypVal::string_from(&name));
 
     expand_cleanup(&mut xpc);
 }
@@ -220,7 +220,7 @@ pub fn f_cmdcomplete_info(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFunc
     // not an empty string, so the `None` case is spelled out.
     let orig = CMDLINE_ORIG.with(|line| {
         line.as_ref()
-            .map_or(TypVal::string(None), |line| string_tv(line))
+            .map_or(TypVal::string(None), |line| TypVal::string_from(line))
     });
     let mut ret = retdict.add_tv(b"cmdline_orig", &orig);
     if ret.is_ok() {
@@ -232,7 +232,8 @@ pub fn f_cmdcomplete_info(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFunc
     if ret.is_ok() {
         let li = tv_list_alloc(as_count(matches.len()) as ptrdiff_t);
         for name in &matches {
-            li.edit().push(string_tv(name.as_cstr().to_bytes()));
+            li.edit()
+                .push(TypVal::string_from(name.as_cstr().to_bytes()));
         }
         let _ = retdict.add_list(b"matches", Some(li));
     }

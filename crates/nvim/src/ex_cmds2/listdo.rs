@@ -36,7 +36,6 @@ use crate::input::state::GOT_INT;
 use crate::mark::setpcmark;
 use crate::memory::XString;
 use crate::message::emsg;
-use crate::r#move::validate_cursor;
 use crate::narrow::{as_index, len_as_int};
 use crate::normal::do_check_scrollbind;
 use crate::optionstr::OptString;
@@ -321,7 +320,7 @@ fn listdo_walk(excmd: &mut ExArg, list: ListDo) {
             ListDo::Windows => {
                 if execute {
                     // The cursor may have moved.
-                    validate_cursor(Win::current());
+                    Win::current().validate_cursor();
                     // Required when 'scrollbind' has been set.
                     if Win::current().wo_scb() != 0 {
                         do_check_scrollbind(true);

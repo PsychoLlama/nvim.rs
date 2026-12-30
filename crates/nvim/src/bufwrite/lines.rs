@@ -202,13 +202,13 @@ pub(crate) fn report_written(
     // and `set_keep_msg` write again.
     let (lnum, nchars) = (written.lnum, FileOffset::from(written.nchars));
     let mut report = Report::quoted_fname(buffer, Some(fname), IOSIZE as usize);
-    let note = |report: &mut Report, text: &'static CStr| report.push(translate(text).to_bytes());
+    let note = |report: &mut Report, text: &'static CStr| report.push(gettext(text).to_bytes());
 
     let mut insert_space = notes.conv_error || notes.notconverted || notes.converted;
     if notes.conv_error {
         note(&mut report, c" CONVERSION ERROR");
         if notes.conv_error_lnum != LineNr::ZERO {
-            let fmt = translate(c" in line %ld;");
+            let fmt = gettext(c" in line %ld;");
             report.push_fmt(fmt, &[i64::from(notes.conv_error_lnum).into()]);
         }
     } else if notes.notconverted {

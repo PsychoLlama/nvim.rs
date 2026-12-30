@@ -19,7 +19,7 @@
 use crate::autocmd::{block_autocmds, unblock_autocmds};
 use crate::global_cell::GlobalCell;
 use crate::window::{
-    close_tabpage, goto_tabpage_tp, valid_tabpage_win, win_alloc_ctx_win, win_append, win_goto,
+    close_tabpage, goto_tab, valid_tabpage_win, win_alloc_ctx_win, win_append, win_goto,
     win_init_empty, win_remove,
 };
 use crate::winfloat::win_config_float;
@@ -164,7 +164,7 @@ pub(super) fn ctx_win_rest(slot: usize) -> Win {
             for wp in windows_in_tab(tp) {
                 if Some(wp) == cw_win {
                     if !tp.is_current() {
-                        goto_tabpage_tp(tp, true, true);
+                        goto_tab(tp, true, true);
                     }
                     win_goto(wp);
                     // Nothing steps the walk after those two: the `break`

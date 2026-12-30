@@ -10,12 +10,10 @@ use crate::types::{ColNr, OptInt, VarNumber};
 use core::ffi::CStr;
 
 use super::*;
-use crate::buffer::buf_get_changedtick;
 use crate::charset::{getdigits_at, getdigits_int_at};
 use crate::global_cell::GlobalCell;
 use crate::mbyte::c_cluster_len;
 use crate::memory::XString;
-use crate::r#move::win_col_off2;
 use crate::narrow::number_as_int;
 use crate::option::vars::DY_FLAGS;
 use crate::option::vars::P_FLP;
@@ -272,7 +270,7 @@ pub fn get_breakindent_win(window: Win, line: &[u8]) -> c_int {
     let key = BreakindentKey {
         fnum: buf.handle().get(),
         ts: buf.b_p_ts(),
-        tick: buf_get_changedtick(buf),
+        tick: buf.b_changedtick(),
         listopt: win.w_briopt_list(),
         no_ts: win.wo_list() != 0 && win.read().w_p_lcs_chars.tab1 == ScreenChar::EMPTY,
         dy_uhex: DY_FLAGS.get() & OPT_DY_FLAG_UHEX as c_uint,
@@ -284,7 +282,7 @@ pub fn get_breakindent_win(window: Win, line: &[u8]) -> c_int {
         list: win.w_briopt_list(),
         vcol: win.w_briopt_vcol(),
     };
-    let col_off2 = win_col_off2(win);
+    let col_off2 = win.col_off2();
     let held = buf.read();
     let flp = local_or_global(&held.b_p_flp, P_FLP);
     // The window width minus its margins: what is left for text.

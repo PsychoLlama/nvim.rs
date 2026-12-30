@@ -52,7 +52,6 @@ use crate::message::state::{
 use crate::message::{E_NESTING, E_TOOCOMPL};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::mouse::{MousePos, comp_pos, find_win_inner, is_mouse_key};
-use crate::r#move::validate_cursor;
 use crate::normal::defs::OpArg;
 use crate::normal::{add_to_showcmd, normal_cmd, pop_showcmd, push_showcmd};
 use crate::option::vars::{

@@ -18,7 +18,7 @@ use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int, c_uint};
 
-use crate::buffer::{buf_is_prompt, current_buf};
+use crate::buffer::buf_is_prompt;
 use crate::drawscreen::redraw_buf_status_later;
 use crate::drawscreen::state::{NEED_MAKETITLE, REDRAW_TABLINE};
 use crate::eval::typval::{DictRef, callback_free, tv_dict_alloc};
@@ -196,7 +196,7 @@ pub(crate) fn install_buf_callback(mut slot: EditPart<'_, Buffer, Callback>, cb:
 /// Whether 'backspace' allows backspacing over `what`. A prompt buffer never
 /// lets the prompt itself be backspaced over.
 pub(crate) fn can_bs(what: BsFlag) -> bool {
-    if what == BsFlag::START && buf_is_prompt(current_buf()) {
+    if what == BsFlag::START && buf_is_prompt(Buf::current_or_none()) {
         return false;
     }
     // A multicursor replay may join lines only if the primary's own span

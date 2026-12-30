@@ -106,7 +106,7 @@ fn report_yank(op: &OpArg, yank_type: MotionType, yanklines: size_t) {
 
     // The message may be the first thing that scrolls, so make sure the
     // window is up to date before it is written.
-    update_topline(Win::current());
+    Win::current().update_topline();
     if MUST_REDRAW.get() != 0 {
         let _ = update_screen();
     }

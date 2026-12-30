@@ -59,7 +59,7 @@ pub fn make_windows(count: c_int, vertical: bool) -> c_int {
 
     // add status line now, otherwise first window will be too big
     if count > 1 {
-        last_status(true);
+        update_last_status(true);
     }
 
     // Don't execute autocommands while creating the windows: `curwin` and
@@ -100,7 +100,7 @@ pub(crate) fn exchange(prenum: c_int) {
         emsg(E_FLOATEXCHANGE);
         return;
     }
-    if is_only_window(cur, None) || text_or_buf_locked() {
+    if only_window(cur, None) || text_or_buf_locked() {
         beep_flush();
         return;
     }
@@ -159,7 +159,7 @@ pub(crate) fn exchange(prenum: c_int) {
     frame_fix_height(wp);
     frame_fix_width(cur);
     frame_fix_width(wp);
-    comp_positions();
+    win_comp_pos();
 
     if !wp.w_buffer().is_current() {
         reset_visual_and_resel();
@@ -179,7 +179,7 @@ pub(crate) fn rotate(upwards: bool, count: c_int) {
         emsg(E_FLOATEXCHANGE);
         return;
     }
-    if count <= 0 || is_only_window(Win::current(), None) {
+    if count <= 0 || only_window(Win::current(), None) {
         beep_flush();
         return;
     }
@@ -237,7 +237,7 @@ pub(crate) fn rotate(upwards: bool, count: c_int) {
         swap_field!(w2, w1, w_vsep_width, set_w_vsep_width);
         frame_fix_width(w1);
         frame_fix_width(w2);
-        comp_positions();
+        win_comp_pos();
     }
     if let Some(w1) = wp1 {
         w1.set_w_pos_changed(true);
@@ -245,7 +245,7 @@ pub(crate) fn rotate(upwards: bool, count: c_int) {
     if let Some(w2) = wp2 {
         w2.set_w_pos_changed(true);
     }
-    redraw_all(UPD_NOT_VALID);
+    redraw_all_later(UPD_NOT_VALID);
 }
 
 /// Why [`splitmove`] left the window where it was.
@@ -261,7 +261,7 @@ pub(crate) enum NotMoved {
 /// for `win_splitmove()` and CTRL-W H/J/K/L. Restores the old layout on failure.
 pub(crate) fn splitmove(window: Win, size: c_int, flags: c_int) -> Result<(), NotMoved> {
     let height = window.w_height();
-    if is_only_window(window, None) {
+    if only_window(window, None) {
         return Ok(());
     }
     if is_autocmd_window(Some(window)) {
@@ -280,8 +280,8 @@ pub(crate) fn splitmove(window: Win, size: c_int, flags: c_int) -> Result<(), No
         (dir, unflat_altfr) = (removed.dir, removed.unflat);
         debug_assert!(unflat_altfr.is_some(), "unflat_altfr != NULL");
         win_remove(window, None);
-        last_status(false);
-        comp_positions();
+        update_last_status(false);
+        win_comp_pos();
     }
 
     // The unflattened frame from above, resolved at each use rather than
@@ -305,21 +305,17 @@ pub(crate) fn splitmove(window: Win, size: c_int, flags: c_int) -> Result<(), No
     // Keep the window's height when it was moved horizontally. The identity
     // was taken before `win_split_ins` fired its autocommands.
     if size == 0 && flags & WSP_VERT == 0 && win_valid(window.id()) && !window.w_floating() {
-        setheight_win(height, window);
+        win_setheight_win(height, window);
         if p_ea() {
             let cur = Win::current();
-            equal(Some(cur), cur == window, b'v');
+            win_equal(Some(cur), cur == window, b'v');
         }
     }
     Ok(())
 }
 
-pub fn win_move_after(win1: Win, win2: Win) {
-    move_after(win1, win2);
-}
-
 /// Move window `win1` to just after window `win2`, both in the same frame.
-fn move_after(win1: Win, win2: Win) {
+pub fn win_move_after(win1: Win, win2: Win) {
     let (win1, win2) = (win1, win2);
     // Can't move the first window.
     if win1 == win2 {
@@ -357,7 +353,7 @@ fn move_after(win1: Win, win2: Win) {
         win1.frame().unlink();
         win_append(Some(win2), win1, None);
         win2.frame().append_sibling(win1.frame());
-        comp_positions(); // recompute window positions
+        win_comp_pos(); // recompute window positions
         Win::current().redraw_later(UPD_NOT_VALID);
     }
     win1.set_w_pos_changed(true);

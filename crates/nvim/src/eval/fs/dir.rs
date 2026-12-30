@@ -52,11 +52,6 @@ use std::ffi::CString;
 // The safe layer this family adds
 // ---------------------------------------------------------------------
 
-/// Whether the sandbox forbids touching the tree, having reported it.
-fn secure() -> bool {
-    check_secure()
-}
-
 /// Whether a deferred call can be registered, having reported if not.
 fn can_defer() -> bool {
     can_add_defer().is_ok()
@@ -121,7 +116,7 @@ impl Scope {
                 err0(E_INVARG);
                 return Err(Failed);
             }
-            argv[i] = number_as_int(number_of(arg));
+            argv[i] = number_as_int(arg.number_or_zero());
             // It is an error for a scope number to be less than -1.
             if argv[i] < -1 {
                 err0(E_INVARG);
@@ -198,11 +193,6 @@ impl Scope {
     }
 }
 
-/// The Number argument `tv` holds.
-fn number_of(tv: &TypVal) -> VarNumber {
-    tv.number_or_zero()
-}
-
 // ---------------------------------------------------------------------
 // The builtins
 // ---------------------------------------------------------------------
@@ -213,7 +203,7 @@ fn number_of(tv: &TypVal) -> VarNumber {
 pub fn f_chdir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     result.write_string(None);
-    if secure() {
+    if check_secure() {
         return;
     }
     if args[0].v_type() != VAR_STRING {
@@ -267,7 +257,7 @@ pub fn f_chdir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 pub fn f_delete(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     result.write_number(-1 as VarNumber);
-    if secure() {
+    if check_secure() {
         return;
     }
     let name = str_arg(args, 0, &mut numbuf);
@@ -301,7 +291,7 @@ pub fn f_filecopy(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     let mut numbuf2 = NumBuf::new();
     result.write_number(0);
-    if secure() || !is_string_arg(args, 0) || !is_string_arg(args, 1) {
+    if check_secure() || !is_string_arg(args, 0) || !is_string_arg(args, 1) {
         return;
     }
 
@@ -384,7 +374,7 @@ pub fn f_mkdir(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     // at each exit.
     let mut made = false;
     result.write_number(VarNumber::from(made));
-    if secure() {
+    if check_secure() {
         return;
     }
 
@@ -474,7 +464,7 @@ fn defer_delete(created: ThinCString, recurse: bool) {
 /// `rename({from}, {to})`: move a file, 0 on success.
 pub fn f_rename(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
-    if secure() {
+    if check_secure() {
         result.write_number(-1 as VarNumber);
         return;
     }

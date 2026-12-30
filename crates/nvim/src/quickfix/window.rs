@@ -17,8 +17,8 @@ use crate::ex_cmds::{EcmdFlags, edit_buffer_number};
 use crate::option::defs::OptionSetFlags;
 use crate::types::Handle;
 use crate::window::{
-    WSP_BELOW, WSP_BOT, WSP_NEWLOC, WSP_QUICKFIX, WSP_VERT, close, goto_win, setheight_win,
-    setwidth_win, split, tabline_rows, valid_win,
+    WSP_BELOW, WSP_BOT, WSP_NEWLOC, WSP_QUICKFIX, WSP_VERT, tabline_height, valid_win, win_close,
+    win_goto, win_setheight_win, win_setwidth_win, win_split,
 };
 use crate::winlayer::TabPage;
 use crate::winlayer::graph::switch_to;
@@ -75,17 +75,17 @@ fn goto_cwindow(qi: Qi, resize: bool, sz: c_int, vertsplit: bool) -> bool {
     let Some(win) = qf_find_win(qi) else {
         return false;
     };
-    goto_win(win);
+    win_goto(win);
     if resize {
         if vertsplit {
             if sz != win.w_width() {
-                setwidth_win(sz, Win::current());
+                win_setwidth_win(sz, Win::current());
             }
         } else if sz != win.w_height()
-            && win.w_height() + win.w_hsep_height() + win.w_status_height() + tabline_rows()
+            && win.w_height() + win.w_hsep_height() + win.w_status_height() + tabline_height()
                 < CMDLINE_ROW.get()
         {
-            setheight_win(sz, Win::current());
+            win_setheight_win(sz, Win::current());
         }
     }
     true
@@ -120,7 +120,7 @@ fn open_new_cwindow(qi: Qi, height: c_int) -> bool {
     // The current window becomes the previous window afterwards.
     let win = Win::current().id();
 
-    if split(height, split_flags(qi)).is_err() {
+    if win_split(height, split_flags(qi)).is_err() {
         return false; // not enough room for the window
     }
     // RESET_BINDING.
@@ -169,7 +169,7 @@ fn open_new_cwindow(qi: Qi, height: c_int) -> bool {
     // Only set the height when still in the same tab page and there is
     // no window to the side.
     if TabPage::current_raw() == prevtab && Win::current().w_width() == COLUMNS.get() {
-        setheight_win(height, Win::current());
+        win_setheight_win(height, Win::current());
     }
     Win::current().set_wo_wfh(c_int::from(true)); // 'winfixheight'
     if let Some(win) = valid_win(win) {
@@ -297,7 +297,7 @@ pub fn ex_cclose(excmd: &mut ExArg) {
         return;
     };
     if let Some(win) = qf_find_win(qi) {
-        let _ = close(win, false, false);
+        let _ = win_close(win, false, false);
     }
 }
 

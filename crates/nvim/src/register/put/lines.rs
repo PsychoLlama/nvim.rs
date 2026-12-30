@@ -117,8 +117,8 @@ impl Put {
                 if lnum == Win::current().cursor().lnum() {
                     // Land the cursor on the last character put, keeping
                     // w_virtcol right.
-                    changed_cline_bef_curs(Win::current());
-                    invalidate_botline_win(Win::current());
+                    Win::current().invalidate_above_cursor();
+                    Win::current().invalidate_botline();
                     Win::current()
                         .cursor()
                         .set_col(Win::current().cursor().col() + len_as_int(totlen - 1));

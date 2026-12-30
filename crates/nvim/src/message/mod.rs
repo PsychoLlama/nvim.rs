@@ -56,7 +56,7 @@ use crate::ascii::{BS, CAR, NL, TAB, ascii_iswhite};
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::has_event;
 use crate::charset::{
-    byte2cells, char2cells, ptr2cells_at, strsize, transchar_buf, transchar_byte_buf, vim_isprintc,
+    byte2cells, char2cells, ptr2cells_at, strsize, transchar_buf, transchar_byte_buf,
     vim_strsize_cstr,
 };
 use crate::cstr;
@@ -69,6 +69,7 @@ use crate::drawscreen::{
 use crate::eval::callback_call;
 use crate::eval::typval::tv_clear;
 use crate::eval::vars::{set_message_row, var_redir_str, with_vim_var_str};
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::ex_docmd::do_sleep;
 use crate::ex_docmd::state::GLOBAL_BUSY;
 use crate::ex_eval::cause_errthrow;
@@ -149,9 +150,9 @@ use crate::types::{
 use crate::ui::state::{COLUMNS, RESIZE_EVENTS, ROWS};
 use crate::ui::state::{UI_MESSAGES, UI_MULTIGRID};
 use crate::ui::{
-    ui_active, ui_call_grid_destroy, ui_call_grid_resize, ui_call_grid_scroll,
-    ui_call_msg_history_show, ui_call_msg_set_pos, ui_call_msg_show, ui_call_msg_showmode,
-    ui_cursor_goto, ui_flush, ui_grid_cursor_goto, ui_has, ui_line, ui_refresh, vim_beep,
+    ui_call_grid_destroy, ui_call_grid_resize, ui_call_grid_scroll, ui_call_msg_history_show,
+    ui_call_msg_set_pos, ui_call_msg_show, ui_call_msg_showmode, ui_count, ui_cursor_goto,
+    ui_flush, ui_grid_cursor_goto, ui_has, ui_line, ui_refresh, vim_beep,
 };
 use crate::ui_compositor::{ui_comp_put_grid, ui_comp_remove_grid};
 use core::ffi::{CStr, c_int, c_uint};
@@ -386,7 +387,7 @@ pub(crate) fn show_message(s: &CStr, hl_id: c_int, keep: bool, multiline: bool) 
 
     // Skip messages that do not match ":filter pattern", but never filter
     // when there is an error.
-    if !EMSG_ON_DISPLAY.get() && message_filtered(s) {
+    if !EMSG_ON_DISPLAY.get() && cmdmod_filters_out(s) {
         return true;
     }
 

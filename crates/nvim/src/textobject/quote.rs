@@ -31,7 +31,7 @@ use crate::normal::{
     with_visual_anchor,
 };
 use crate::optionstr::OptString;
-use crate::pos::{equalpos, lt};
+use crate::pos::equalpos;
 use crate::types::ColNr;
 
 /// The byte at column `col` of `line`; NUL past its end and before its
@@ -234,7 +234,7 @@ pub(crate) fn current_quote(
         if visual_anchor().lnum != Win::current().cursor().lnum() {
             return Err(NoObject);
         }
-        vis_bef_curs = lt(visual_anchor(), Win::current().w_cursor());
+        vis_bef_curs = visual_anchor().is_before(Win::current().w_cursor());
         vis_empty = equalpos(visual_anchor(), Win::current().w_cursor());
         if P_SEL.first_byte() == b'e' {
             if vis_bef_curs {

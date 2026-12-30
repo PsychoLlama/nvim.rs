@@ -299,7 +299,7 @@ pub(crate) fn get_userdefined_compl_info(
     STATE.set(save_state);
     Win::current().set_w_cursor(pos); // restore the cursor position
     check_cursor(Win::current()); // make sure the position is valid, just in case
-    validate_cursor(Win::current());
+    Win::current().validate_cursor();
     if !equalpos(Win::current().w_cursor(), pos) {
         emsg(gettext(E_COMPLDEL));
         return Err(Declined::Cancel);

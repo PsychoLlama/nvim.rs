@@ -216,7 +216,7 @@ impl Relayout {
         }
         win_remove(self.win, other_tab(expect_tab(self.win_tp)));
         if self.win_tp == Some(TabPage::current()) {
-            last_status(false);
+            update_last_status(false);
             win_comp_pos();
         }
         Ok(())
@@ -594,7 +594,7 @@ pub fn nvim_win_set_config(
     if fconfig.style == WIN_STYLE_MINIMAL && old_style != fconfig.style {
         win_set_minimal_style(w);
         didset_window_options(w, true);
-        changed_window_setting(w);
+        w.changed_window_setting();
     }
     if fconfig._cmdline_offset < c_int::MAX {
         CMDLINE_WIN.set(Some(w.id()));

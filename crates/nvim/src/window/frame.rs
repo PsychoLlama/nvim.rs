@@ -149,7 +149,7 @@ pub(crate) fn find_altwin(win: Win, tabpage: Option<TabPage>) -> Option<AltWin> 
         tabpage.is_none_or(|tp| !tp.is_current()),
         "tp == NULL || tp != curtab"
     );
-    if is_only_window(win, tabpage) {
+    if only_window(win, tabpage) {
         return None;
     }
     let frp_close = win.frame();
@@ -311,9 +311,9 @@ pub(crate) fn winframe_restore(window: Win, dir: u8, unflat_altfr: FrameRef) {
     if c_int::from(parent.fr_layout()) == FR_COL
         && let Some(prev) = frp.prev()
     {
-        if global_stl_rows() == 0 && window.w_status_height() == 0 {
+        if global_stl_height() == 0 && window.w_status_height() == 0 {
             prev.add_statusline();
-        } else if global_stl_rows() > 0 && window.w_hsep_height() == 0 {
+        } else if global_stl_height() > 0 && window.w_hsep_height() == 0 {
             prev.add_hsep();
         }
     }
@@ -344,7 +344,7 @@ pub(crate) fn alt_frame(win: Win, tabpage: Option<TabPage>) -> FrameRef {
         tabpage.is_none_or(|tp| !tp.is_current()),
         "tp == NULL || tp != curtab"
     );
-    if is_only_window(win, tabpage) {
+    if only_window(win, tabpage) {
         // Last window in this tab page, will go to next tab page.
         return alt_tab_page()
             .current_window()

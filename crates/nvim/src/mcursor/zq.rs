@@ -35,7 +35,7 @@ use crate::normal::defs::{CmdArg, MotionType, OpArg};
 use crate::normal::{end_visual_mode, visual_active};
 use crate::options::vars::P_WW;
 use crate::plines::{VcolEnd, getvcols};
-use crate::pos::{equalpos, lt, ltoreq};
+use crate::pos::{equalpos, ltoreq};
 use crate::register::RegName;
 use crate::search::{restore_search_patterns, save_search_patterns};
 use crate::strings::has_key;
@@ -204,7 +204,10 @@ fn mc_zq_first(
         // line too, at that column.
         let mut c = from;
         getvpos(win, &mut c, win.w_curswant());
-        if ltoreq(start, c) && ltoreq(c, bounds[1]) && (step.lnum == LineNr::ZERO || lt(c, step)) {
+        if ltoreq(start, c)
+            && ltoreq(c, bounds[1])
+            && (step.lnum == LineNr::ZERO || c.is_before(step))
+        {
             step = c;
         }
     }
@@ -254,7 +257,7 @@ fn mc_zq_run(keys: &[u8], search: bool, motion_type: MotionType, end: Pos, first
         if step.lnum == LineNr::ZERO || equalpos(step, prev) || equalpos(step, from) {
             break; // Failed, or did not advance (after the retry).
         }
-        if lt(step, prev) {
+        if step.is_before(prev) {
             // Wrapped around the end of the buffer ('wrapscan'), or went
             // backward.
             if !wrap || wrapped {
@@ -265,7 +268,7 @@ fn mc_zq_run(keys: &[u8], search: bool, motion_type: MotionType, end: Pos, first
         if if wrapped {
             ltoreq(first, step)
         } else {
-            lt(end, step)
+            end.is_before(step)
         } {
             break; // Back at the first step, or out of bounds.
         }

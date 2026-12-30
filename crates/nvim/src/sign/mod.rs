@@ -29,7 +29,6 @@ use crate::api::extmark::namespace_id_for;
 use crate::api::extmark::{describe_ns, nvim_create_namespace};
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
 use crate::buffer::find_buf;
-use crate::charset::vim_isprintc;
 use crate::cmdexpand::defs::Expand;
 use crate::cursor::check_cursor_lnum;
 use crate::decoration::defs::{DecorExt, DecorInline, DecorPriority, DecorSignHighlight};

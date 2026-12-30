@@ -36,7 +36,7 @@ use crate::ex_cmds::prepare_tagpreview;
 use crate::ex_docmd::argopt::get_tabpage_arg;
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::display::ex_redraw;
-use crate::ex_docmd::file::do_exbuffer;
+use crate::ex_docmd::file::ex_buffer;
 use crate::ex_docmd::file::set_browse_edit_arg;
 use crate::ex_docmd::onecmd::fresh_exarg;
 use crate::ex_docmd::path::findfunc_find_file;
@@ -60,8 +60,8 @@ use crate::types::{CmdLine, CmdModFlags, ExArg, Key};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::undo::buf_is_changed;
 use crate::window::{
-    WSP_VERT, do_window, enter, goto_tab_number, new_tabpage, setheight_win, setwidth_win, split,
-    tabpage_move, valid_win,
+    WSP_VERT, do_window, goto_tab_number, new_tabpage, tabpage_move, valid_win, win_enter,
+    win_setheight_win, win_setwidth_win, win_split,
 };
 use crate::winlayer::{Buf, TabPage, Win, tabs, windows, windows_in_tab};
 use i18n::gettext;
@@ -102,12 +102,6 @@ impl ExArg<'_> {
         // SAFETY: a live window or null.
         self.exedit(old_curwin.map(Win::id));
     }
-}
-
-/// `get_tabpage_arg()`: the tab page number the command names, setting
-/// `errmsg` when the argument is not one.
-fn tabpage_arg(excmd: &mut ExArg) -> c_int {
-    get_tabpage_arg(excmd)
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +182,7 @@ fn splitview(excmd: &mut ExArg) {
 
     if use_tab {
         open_tabpage(excmd, old_curwin);
-    } else if split(
+    } else if win_split(
         count(excmd, 0),
         vertical_flag(excmd.line.byte_at(excmd.line.cmd)),
     )
@@ -275,10 +269,6 @@ pub fn tabpage_new() {
 /// spells as a negative argument; the rest go to an absolute number that
 /// `get_tabpage_arg` works out.
 pub(crate) fn ex_tabnext(excmd: &mut ExArg) {
-    tabnext(excmd);
-}
-
-fn tabnext(excmd: &mut ExArg) {
     if is(excmd, CmdIdx::tabfirst) || is(excmd, CmdIdx::tabrewind) {
         goto_tab_number(1);
         return;
@@ -289,7 +279,7 @@ fn tabnext(excmd: &mut ExArg) {
         return;
     }
     if !is(excmd, CmdIdx::tabprevious) && !is(excmd, CmdIdx::tabNext) {
-        let tab_number = tabpage_arg(excmd);
+        let tab_number = get_tabpage_arg(excmd);
         if excmd.errmsg.is_none() {
             goto_tab_number(tab_number);
         }
@@ -326,11 +316,7 @@ fn tabnext(excmd: &mut ExArg) {
 
 /// `:tabmove`.
 pub(crate) fn ex_tabmove(excmd: &mut ExArg) {
-    tabmove(excmd);
-}
-
-fn tabmove(excmd: &mut ExArg) {
-    let tab_number = tabpage_arg(excmd);
+    let tab_number = get_tabpage_arg(excmd);
     if excmd.errmsg.is_none() {
         tabpage_move(tab_number);
     }
@@ -381,7 +367,11 @@ fn list_tab_windows(tabpage: TabPage, lastused_win: Option<Win>) {
             b' '
         });
         msg_char(b' ');
-        msg_char(if is_changed(wp.buffer()) { b'+' } else { b' ' });
+        msg_char(if buf_is_changed(wp.buffer()) {
+            b'+'
+        } else {
+            b' '
+        });
         msg_char(b' ');
         msg_display(fill_name(wp.buffer()).as_cstr(), 0, false);
         os_breakcheck();
@@ -411,11 +401,6 @@ fn msg_char(c: u8) {
     msg_putchar(Codepoint::from(c));
 }
 
-fn is_changed(buffer: Buf) -> bool {
-    // SAFETY: a live buffer.
-    buf_is_changed(buffer)
-}
-
 // ---------------------------------------------------------------------------
 // The screen, and window sizes.
 
@@ -437,10 +422,6 @@ pub(crate) fn ex_mode(excmd: &mut ExArg) {
 /// the sign, so the current size is simply added. No argument at all means
 /// "as large as possible".
 pub(crate) fn ex_resize(excmd: &mut ExArg) {
-    resize(excmd);
-}
-
-fn resize(excmd: &mut ExArg) {
     let mut wp = Win::current();
     if excmd.addr_count > 0 {
         // The count is a window number, clamped to the last window.
@@ -470,23 +451,19 @@ fn resize(excmd: &mut ExArg) {
         } else if n == 0 && empty {
             n = COLUMNS.get();
         }
-        setwidth_win(n, wp);
+        win_setwidth_win(n, wp);
     } else {
         if relative {
             n = n.saturating_add(wp.w_height());
         } else if n == 0 && empty {
             n = ROWS.get() - 1;
         }
-        setheight_win(n, wp);
+        win_setheight_win(n, wp);
     }
 }
 
 /// `:winsize` — two numbers, and nothing else.
 pub(crate) fn ex_winsize(excmd: &mut ExArg) {
-    winsize(excmd);
-}
-
-fn winsize(excmd: &mut ExArg) {
     if !excmd.line.byte_at(excmd.line.arg).is_ascii_digit() {
         let at = msg_bytes(excmd.line.arg());
         semsg!("E475: Invalid argument: {at}");
@@ -507,10 +484,6 @@ fn winsize(excmd: &mut ExArg) {
 
 /// `:wincmd` — one window command, spelled as a command line.
 pub(crate) fn ex_wincmd(excmd: &mut ExArg) {
-    wincmd(excmd);
-}
-
-fn wincmd(excmd: &mut ExArg) {
     // `CTRL-W g` takes a second character.
     let mut xchar = Key::NUL;
     let mut at;
@@ -583,7 +556,7 @@ pub(crate) fn ex_pedit(excmd: &mut ExArg) {
 pub(crate) fn ex_pbuffer(excmd: &mut ExArg) {
     let curwin_save = Win::current().id();
     prepare_preview_window();
-    do_exbuffer(excmd);
+    ex_buffer(excmd);
     back_to_current_window(curwin_save);
 }
 
@@ -604,7 +577,7 @@ fn back_to_current_window(curwin_save: WinId) {
         // The preview window is left drawn but not current.
         Win::current().validate_cursor();
         Win::current().redraw_later(UPD_VALID);
-        enter(saved, true);
+        win_enter(saved, true);
     }
     G_DO_TAGPREVIEW.set(0);
 }

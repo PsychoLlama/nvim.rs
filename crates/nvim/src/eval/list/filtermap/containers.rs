@@ -18,13 +18,15 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::typval::tv_clear;
+use crate::eval::vars::clear_vimvar;
+use crate::mbyte::cluster_len;
 use core::ffi::CStr;
 
 use super::{FilterMap, filter_map_one};
 use crate::eval::list::{
-    BlobArg, DictArg, ListArg, UNKNOWN_TV, char_len, check_fixed, check_lock, check_ro, clear_tv,
-    clear_vim_var, err, list_alloc_ret, number_arm, set_key_nr, set_key_string, set_key_type,
-    set_val, string_bytes, string_tv,
+    BlobArg, DictArg, ListArg, UNKNOWN_TV, check_fixed, check_lock, check_ro, err, list_alloc_ret,
+    number_arm, set_key_nr, set_key_string, set_key_type, set_val,
 };
 use crate::eval::typval::DictKey;
 use crate::message::state::DID_EMSG;
@@ -72,15 +74,15 @@ pub(crate) fn filter_map_dict(
         let mut rem = false;
         di.set_val();
         let ok = filter_map_one(expr, filtermap, &mut newtv, &mut rem);
-        clear_vim_var(Vv::Key);
+        clear_vimvar(Vv::Key);
         if !ok || DID_EMSG.get() != 0 {
-            clear_tv(&mut newtv);
+            tv_clear(&mut newtv);
             break;
         }
         if filtermap != FilterMap::MapNew && !di.still_holds(key.bytes()) {
             // The callback unlocked the dict and removed the entry: there
             // is nothing left to replace or remove.
-            clear_tv(&mut newtv);
+            tv_clear(&mut newtv);
             continue;
         }
         match filtermap {
@@ -91,7 +93,7 @@ pub(crate) fn filter_map_dict(
                 let added = d_ret
                     .expect("mapnew allocated one")
                     .add_tv(key.bytes(), &newtv);
-                clear_tv(&mut newtv);
+                tv_clear(&mut newtv);
                 if !added {
                     break;
                 }
@@ -162,11 +164,11 @@ pub(crate) fn filter_map_blob(
                 // The callback unlocked the blob and cut it short: this
                 // byte is gone, and so is the rest of the walk (upstream
                 // re-reads the length, but wrote past it first).
-                clear_tv(&mut newtv);
+                tv_clear(&mut newtv);
                 break;
             }
             if newtv.v_type() != VAR_NUMBER && newtv.v_type() != VAR_BOOL {
-                clear_tv(&mut newtv);
+                tv_clear(&mut newtv);
                 err(E_INVALBLOB);
                 break;
             }
@@ -214,33 +216,33 @@ pub(crate) fn filter_map_string(
     while at < s.len() {
         // `utfc_ptr2len` stops at the terminator, so the character always
         // fits; the clamp is what makes that a fact rather than a promise.
-        let len = char_len(&s[at..]).min(s.len() - at);
+        let len = cluster_len(&s[at..]).min(s.len() - at);
         let ch = &s[at..at + len];
-        let mut tv = string_tv(ch);
+        let mut tv = TypVal::string_from(ch);
 
         set_key_nr(idx);
         let mut newtv = UNKNOWN_TV;
         let mut rem = false;
         set_val(&mut tv);
         if !filter_map_one(expr, filtermap, &mut newtv, &mut rem) || DID_EMSG.get() != 0 {
-            clear_tv(&mut newtv);
-            clear_tv(&mut tv);
+            tv_clear(&mut newtv);
+            tv_clear(&mut tv);
             break;
         }
         if matches!(filtermap, FilterMap::Map | FilterMap::MapNew) {
             if newtv.v_type() != VAR_STRING {
-                clear_tv(&mut newtv);
-                clear_tv(&mut tv);
+                tv_clear(&mut newtv);
+                tv_clear(&mut tv);
                 err(E_STRING_REQUIRED);
                 break;
             }
-            out.extend_from_slice(string_bytes(&newtv));
+            out.extend_from_slice(newtv.string_bytes());
         } else if filtermap == FilterMap::Foreach || !rem {
             out.extend_from_slice(ch);
         }
 
-        clear_tv(&mut newtv);
-        clear_tv(&mut tv);
+        tv_clear(&mut newtv);
+        tv_clear(&mut tv);
 
         idx += 1;
         at += len;
@@ -297,7 +299,7 @@ pub(crate) fn filter_map_list(
             break;
         }
         if DID_EMSG.get() != 0 {
-            clear_tv(&mut newtv);
+            tv_clear(&mut newtv);
             break;
         }
         // The callback may have unlocked the list and moved or removed the
@@ -308,7 +310,7 @@ pub(crate) fn filter_map_list(
                 if filtermap == FilterMap::MapNew {
                     l_ret.expect("mapnew allocated one").append_owned(newtv);
                 } else {
-                    clear_tv(&mut newtv);
+                    tv_clear(&mut newtv);
                 }
                 cur = follower;
                 idx += 1;

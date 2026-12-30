@@ -332,22 +332,6 @@ pub(crate) fn do_in_path_visit(
     did_one
 }
 
-fn boolean_obj(value: bool) -> Object {
-    Object::Boolean(value)
-}
-
-pub(crate) fn integer_obj(value: Integer) -> Object {
-    Object::Integer(value)
-}
-
-fn string_obj(string: ApiString) -> Object {
-    Object::string(string)
-}
-
-fn dict_obj(dict: ApiDict) -> Object {
-    Object::dict(dict)
-}
-
 /// `nvim__runtime_inspect()`: the cached search path as it stands.
 ///
 /// Note that this reads the cache without validating it — see
@@ -363,20 +347,20 @@ pub fn runtime_inspect() -> Array {
         let mut entry = DictBuilder::with_capacity(5);
         entry.insert(
             c"path",
-            string_obj(ApiString::from_cstr(item.path.as_cstr())),
+            Object::string(ApiString::from_cstr(item.path.as_cstr())),
         );
         if item.after {
-            entry.insert(c"after", boolean_obj(true));
+            entry.insert(c"after", Object::Boolean(true));
         }
         if item.pack_inserted {
-            entry.insert(c"pack_inserted", boolean_obj(true));
+            entry.insert(c"pack_inserted", Object::Boolean(true));
         }
         if let Some(has_lua) = item.has_lua.get() {
-            entry.insert(c"has_lua", boolean_obj(has_lua));
+            entry.insert(c"has_lua", Object::Boolean(has_lua));
         }
         let pos_in_rtp = Integer::try_from(item.pos_in_rtp).unwrap_or(Integer::MAX);
-        entry.insert(c"pos_in_rtp", integer_obj(pos_in_rtp));
-        rv.push(dict_obj(entry.into()));
+        entry.insert(c"pos_in_rtp", Object::Integer(pos_in_rtp));
+        rv.push(Object::dict(ApiDict::from(entry)));
     }
     rv.into()
 }
@@ -441,7 +425,7 @@ fn runtime_get_named_common(lua: bool, pat: &Array, all: bool, path: &[SearchPat
             if !os_file_is_readable(found) {
                 continue;
             }
-            rv.push(string_obj(ApiString::from_cstr(found)));
+            rv.push(Object::string(ApiString::from_cstr(found)));
             if !all {
                 return rv.into();
             }

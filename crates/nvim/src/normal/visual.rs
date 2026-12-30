@@ -37,7 +37,7 @@ use crate::option::get_ve_flags;
 use crate::option::vars::{P_SEL, p_slm, p_smd};
 use crate::options::OPT_VE_FLAG_BLOCK;
 use crate::plines::{VcolEnd, getvcol, getvcols};
-use crate::pos::{equalpos, lt};
+use crate::pos::equalpos;
 use crate::state::mode::{FINISH_OP, MOTION_FORCE};
 use crate::state::{may_trigger_modechanged, virtual_active};
 use crate::textobject::{
@@ -48,7 +48,7 @@ use crate::types::{ColNr, LineNr, Pos};
 use core::ffi::c_int;
 
 use crate::memory::XString;
-use crate::r#move::{update_curswant_force, update_topline, validate_virtcol};
+use crate::r#move::update_curswant_force;
 use crate::register::RegName;
 
 /// Whether 'selection' is "exclusive": the character under the far end of the
@@ -391,7 +391,7 @@ pub(crate) fn get_visual_text(cmd_arg: Option<&mut CmdArg>) -> Option<VisualText
     // difference, inclusive.
     let (at, mut len) = if visual_mode().is_line() {
         (ColNr::ZERO, line.len())
-    } else if lt(cursor, anchor) {
+    } else if cursor.is_before(anchor) {
         (
             cursor.col,
             usize::try_from(anchor.col - cursor.col + 1).unwrap_or(usize::MAX),
@@ -699,7 +699,7 @@ pub(crate) fn n_start_visual_mode(c: Key) {
         && get_ve_flags(Win::current()) & OPT_VE_FLAG_BLOCK != 0
         && gchar_cursor() == TAB
     {
-        validate_virtcol(Win::current());
+        Win::current().validate_virtcol();
         coladvance(Win::current(), Win::current().w_virtcol());
     }
     set_visual_anchor(Win::current().w_cursor());
@@ -760,7 +760,7 @@ pub(crate) fn nv_gv_cmd(cmd_arg: &mut CmdArg) {
     set_visual_anchor(Win::current().w_cursor());
     Win::current().set_w_cursor(tpos);
     check_cursor(Win::current());
-    update_topline(Win::current());
+    Win::current().update_topline();
     if cmd_arg.arg != 0 {
         set_visual_select(true);
         VISUAL_SELECT_REG.set(RegName::UNNAMED);
@@ -779,7 +779,7 @@ pub(crate) fn adjust_for_sel(cmd_arg: &mut CmdArg) {
         && cmd_arg.op().inclusive()
         && sel_exclusive()
         && gchar_cursor() != Codepoint::NUL
-        && lt(visual_anchor(), Win::current().w_cursor())
+        && visual_anchor().is_before(Win::current().w_cursor())
     {
         inc_cursor();
         cmd_arg.op().edit().inclusive = false;
@@ -792,7 +792,7 @@ pub(crate) fn adjust_for_sel(cmd_arg: &mut CmdArg) {
 /// Answers whether the position moved to the previous line.
 pub(crate) fn unadjust_for_sel() -> bool {
     if sel_exclusive() && !equalpos(visual_anchor(), Win::current().w_cursor()) {
-        if lt(visual_anchor(), Win::current().w_cursor()) {
+        if visual_anchor().is_before(Win::current().w_cursor()) {
             return Win::current().cursor().modify(unadjust_for_sel_inner);
         }
         return with_visual_anchor(unadjust_for_sel_inner);

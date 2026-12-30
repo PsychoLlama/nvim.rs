@@ -46,8 +46,8 @@ use crate::winlayer::{FrameRef, Win, windows};
 fn frame_rows() -> c_int {
     let rows = OptInt::from(ROWS.get())
         - p_ch()
-        - OptInt::from(tabline_rows())
-        - OptInt::from(global_stl_rows());
+        - OptInt::from(tabline_height())
+        - OptInt::from(global_stl_height());
     c_int::try_from(rows).unwrap_or(c_int::MIN)
 }
 
@@ -62,7 +62,7 @@ pub fn win_new_screensize() {
             P_WINDOW.set(OptInt::from(ROWS.get() - 1));
         }
         OLD_ROWS.set(ROWS.get());
-        new_screen_rows();
+        win_new_screen_rows();
     }
     if OLD_COLUMNS.get() != COLUMNS.get() {
         OLD_COLUMNS.set(COLUMNS.get());
@@ -78,24 +78,20 @@ fn resize_top(top: FrameRef, axis: Axis, size: c_int) {
     plan.apply();
 }
 
-pub fn win_new_screen_rows() {
-    new_screen_rows();
-}
-
 /// Give the windows the new number of screen rows.
-pub(crate) fn new_screen_rows() {
+pub fn win_new_screen_rows() {
     if windows().next().is_none() {
         return; // not initialized yet
     }
     let top = current_topframe();
     let h = frame_rows().max(top.min_height(Favored::Current));
     resize_top(top, Axis::Height, h);
-    comp_positions();
+    win_comp_pos();
     win_reconfig_floats();
     compute_cmdrow();
     TabPage::current().set_tp_ch_used(p_ch());
     if !SKIP_WIN_FIX_SCROLL.get() {
-        fix_scroll(true);
+        win_fix_scroll(true);
     }
 }
 
@@ -105,7 +101,7 @@ pub(crate) fn new_screen_cols() {
         return; // not initialized yet
     }
     resize_top(current_topframe(), Axis::Width, COLUMNS.get());
-    comp_positions();
+    win_comp_pos();
     win_reconfig_floats();
 }
 
@@ -139,7 +135,7 @@ pub fn may_make_initial_scroll_size_snapshot() {
 /// A dictionary with the six numbers a `WinScrolled`/`WinResized` `v:event`
 /// entry carries.
 fn win_info_dict(deltas: [c_int; 6]) -> DictRef {
-    let d_held = new_dict();
+    let d_held = tv_dict_alloc();
     let keys = [
         c"width".to_bytes(),
         c"height".to_bytes(),
@@ -155,12 +151,6 @@ fn win_info_dict(deltas: [c_int; 6]) -> DictRef {
         debug_assert!(added.is_ok(), "a fresh dictionary rejected a key");
     }
     d_held
-}
-
-/// A fresh dictionary with one reference held, which is how upstream's
-/// `v:event` entries start.
-fn new_dict() -> DictRef {
-    tv_dict_alloc()
 }
 
 /// What [`scan_windows`] is collecting on this pass: the counts and first
@@ -324,7 +314,7 @@ pub fn may_trigger_win_scrolled_resized() {
     }
     let mut scroll_dict = None;
     if trigger_scroll {
-        let held = new_dict();
+        let held = tv_dict_alloc();
         scan_windows(&mut Scan::Deltas(&held));
         scroll_dict = Some(held);
     }
@@ -395,7 +385,7 @@ pub fn win_size_save() -> Vec<c_int> {
     let mut sizes = Vec::with_capacity(room);
     // The total number of rows first, so a restore can tell the screen did not
     // change size in between.
-    sizes.push(frame_rows() + global_stl_rows() - last_stl_rows(false));
+    sizes.push(frame_rows() + global_stl_height() - last_stl_height(false));
     for wp in windows() {
         sizes.push(wp.w_width() + wp.w_vsep_width());
         sizes.push(wp.w_height());
@@ -406,7 +396,7 @@ pub fn win_size_save() -> Vec<c_int> {
 pub fn win_size_restore(sizes: &[c_int]) {
     if windows().count() * 2 + 1 != sizes.len()
         || OptInt::from(sizes[0])
-            != OptInt::from(frame_rows() + global_stl_rows() - last_stl_rows(false))
+            != OptInt::from(frame_rows() + global_stl_height() - last_stl_height(false))
     {
         return;
     }
@@ -418,9 +408,9 @@ pub fn win_size_restore(sizes: &[c_int]) {
             i += 2;
             if !wp.w_floating() {
                 wp.frame().set_width(width, true);
-                setheight_win(height, wp);
+                win_setheight_win(height, wp);
             }
         }
     }
-    comp_positions();
+    win_comp_pos();
 }

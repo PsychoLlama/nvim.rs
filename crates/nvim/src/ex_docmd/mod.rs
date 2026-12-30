@@ -74,7 +74,7 @@ use crate::spell::{ex_spelldump, ex_spellinfo, ex_spellrepall};
 use crate::spellfile::{ex_mkspell, ex_spell};
 use crate::syntax::{ex_ownsyntax, ex_syntax, ex_syntime};
 use crate::tag::do_tags;
-use crate::types::{CmdAddr, ExArg, ExArgt, Handle, LineNr};
+use crate::types::{CmdAddr, ExArg, ExArgt, Handle};
 use crate::undo::{ex_undojoin, ex_undolist};
 use crate::usercmd::{ex_comclear, ex_command, ex_delcommand};
 use crate::version::{ex_intro, ex_version};
@@ -213,11 +213,6 @@ impl ExArg<'_> {
     ) -> Option<XString> {
         self.source.as_mut()?.next_line(c, indent, do_concat)
     }
-}
-
-/// The line number the message and breakpoint machinery reports.
-pub(crate) fn sourcing_lnum() -> LineNr {
-    crate::runtime::sourcing_lnum()
 }
 
 /// A command handler. A plain safe `fn`, not `extern "C"`: nothing outside

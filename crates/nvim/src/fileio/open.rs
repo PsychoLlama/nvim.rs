@@ -24,8 +24,6 @@ use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 use uv::{UV_EFBIG, UV_ENOENT};
 
-use crate::bufwrite::translate;
-
 use super::*;
 use crate::buffer::otherfile;
 use crate::option::defs::ShmFlag;
@@ -33,7 +31,7 @@ use crate::path::{MAXPATHL, fix_fname};
 
 /// `filemess` about the current buffer, with a translated note.
 fn filemess_note(fname: Option<&CStr>, note: &'static CStr) {
-    Buf::current().file_message(fname, translate(note), None);
+    Buf::current().file_message(fname, gettext(note), None);
 }
 
 /// One of the `*ReadPre`/`*ReadCmd` autocommands, which all take the same
@@ -242,7 +240,7 @@ pub(crate) fn open_source<'a>(
 
     // Create a swap file now, so that other Nvims are warned that we
     // are editing this file. Not for a "nofile" or "nowrite" buffer.
-    if !buf_is_dontwrite(current_buf()) {
+    if !buf_is_dontwrite(Buf::current_or_none()) {
         // On an error the file is closed with `input`.
         make_swap_file(how, swap_mode, file_info.as_ref(), &watch)?;
     }
@@ -450,7 +448,7 @@ fn cannot_open(
         } else {
             c"[Permission Denied]"
         };
-        Buf::current().file_message(sfname, translate(note), None);
+        Buf::current().file_message(sfname, gettext(note), None);
         Buf::current().edit().b_p_ro = c_int::from(true); // must use "w!" now
         return REFUSED;
     }
@@ -461,7 +459,7 @@ fn cannot_open(
 
     // Create a swap file now, so that other Nvims are warned that we are
     // editing this file. Not for a "nofile" or "nowrite" buffer type.
-    if !buf_is_dontwrite(current_buf()) {
+    if !buf_is_dontwrite(Buf::current_or_none()) {
         check_need_swap(how.newfile);
         // The SwapExists autocommand may mess things up.
         if watch.changed() {
@@ -474,7 +472,7 @@ fn cannot_open(
         } else {
             c"[New DIRECTORY]"
         };
-        Buf::current().file_message(sfname, translate(note), None);
+        Buf::current().file_message(sfname, gettext(note), None);
     }
     // Even though this is a new file, it might have been edited before and
     // deleted. Get the old marks.

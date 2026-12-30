@@ -256,11 +256,11 @@ pub(crate) fn fix_cursor(win: Win, lo: LineNr, hi: LineNr, extra: i32) {
             check_cursor_lnum(win);
         }
         check_cursor_col(win);
-        changed_cline_bef_curs(win);
+        win.invalidate_above_cursor();
         win.set_w_valid(win.w_valid().without(WinValid::BOTLINE_AP));
-        update_topline(win);
+        win.update_topline();
     } else {
-        invalidate_botline_win(win);
+        win.invalidate_botline();
     };
 }
 
@@ -345,6 +345,6 @@ fn fix_cursor_cols(
     );
     win.set_w_cursor(cursor);
     check_cursor_col(win);
-    changed_cline_bef_curs(win);
-    invalidate_botline_win(win);
+    win.invalidate_above_cursor();
+    win.invalidate_botline();
 }

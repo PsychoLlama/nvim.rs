@@ -28,7 +28,7 @@ use crate::memline::{Lines, Moved, decl, inc, incl};
 use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_SEL, P_WS, p_ws};
 use crate::option::{SavedCpo, cpo_has};
-use crate::pos::{equalpos, lt, ltoreq};
+use crate::pos::{equalpos, ltoreq};
 use crate::search::{BACKWARD, FORWARD, findmatch, findmatchlimit};
 use crate::types::{ColNr, Pos};
 use ::bracket::{Direction, Limits, Target};
@@ -89,7 +89,7 @@ pub(crate) fn current_block(
                 .cursor()
                 .set_col(Win::current().cursor().col() + 1);
         }
-    } else if lt(visual_anchor(), Win::current().w_cursor()) {
+    } else if visual_anchor().is_before(Win::current().w_cursor()) {
         old_start = visual_anchor();
         Win::current().set_w_cursor(visual_anchor()); // cursor at the low end
     } else {
@@ -172,8 +172,8 @@ pub(crate) fn current_block(
             // In Visual mode, a result no bigger than what we started with
             // extends to the next block out and excludes again. An empty area
             // is not expanded.
-            if lt(start_pos, old_start)
-                || lt(old_end, Win::current().w_cursor())
+            if start_pos.is_before(old_start)
+                || old_end.is_before(Win::current().w_cursor())
                 || equalpos(start_pos, Win::current().w_cursor())
                 || !visual_active()
             {
@@ -340,7 +340,7 @@ pub(crate) fn current_tagblock(
             dec_cursor();
             old_end = Win::current().w_cursor();
         }
-    } else if lt(visual_anchor(), Win::current().w_cursor()) {
+    } else if visual_anchor().is_before(Win::current().w_cursor()) {
         old_start = visual_anchor();
         Win::current().set_w_cursor(visual_anchor()); // cursor at the low end
     } else {
@@ -387,7 +387,7 @@ pub(crate) fn current_tagblock(
         let epat = [&b"</"[..], &name, NAMED_END_TAG_REST].concat();
         let found = search_tag_pair(&spat, &epat, FORWARD);
 
-        if !found || lt(Win::current().w_cursor(), old_end) {
+        if !found || Win::current().w_cursor().is_before(old_end) {
             // No other end, or it is before the previous one: this could
             // be an HTML tag with no matching end. Search backwards for
             // another start tag.
@@ -453,7 +453,7 @@ pub(crate) fn current_tagblock(
     if visual_active() {
         // An end before the start means there is no text between the
         // tags: select the character under the cursor.
-        if lt(end_pos, start_pos) {
+        if end_pos.is_before(start_pos) {
             Win::current().set_w_cursor(start_pos);
         } else if P_SEL.first_byte() == b'e' {
             inc_cursor();
@@ -465,7 +465,7 @@ pub(crate) fn current_tagblock(
     } else {
         op.start = start_pos;
         op.motion_type = MotionType::CharWise;
-        if lt(end_pos, start_pos) {
+        if end_pos.is_before(start_pos) {
             // No text between the tags: operate on an empty area.
             Win::current().set_w_cursor(start_pos);
             op.inclusive = false;

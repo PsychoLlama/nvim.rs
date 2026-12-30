@@ -138,7 +138,9 @@ impl<'a> NewEntry<'a> {
             cleared: false,
             // 1 marks a help entry; anything else that cannot be printed is
             // reported as no type at all.
-            kind: if self.kind != 1 && !vim_isprintc(Codepoint::from(self.kind.cast_unsigned())) {
+            kind: if self.kind != 1
+                && !cells::is_printable(Codepoint::from(self.kind.cast_unsigned()))
+            {
                 0
             } else {
                 self.kind

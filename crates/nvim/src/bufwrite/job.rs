@@ -518,7 +518,7 @@ impl WriteJob {
             && self.progress.unchanged_since_start(buf)
         {
             unchanged(buf, true, false);
-            let changedtick = buf_get_changedtick(buf);
+            let changedtick = buf.b_changedtick();
             if buf.b_last_changedtick() + 1 == changedtick {
                 // b:changedtick may have been incremented in unchanged(), but
                 // that must not fire TextChanged.
@@ -549,7 +549,7 @@ impl WriteJob {
             && !self.writer.conv_error
             && os_remove(path.as_cstr()) != 0
         {
-            emsg(translate(c"E207: Can't delete backup file"));
+            emsg(gettext(c"E207: Can't delete backup file"));
         }
     }
 }

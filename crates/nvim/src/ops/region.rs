@@ -14,7 +14,7 @@ use crate::memline::Lines;
 use crate::normal::defs::{MotionType, OpArg};
 use crate::normal::unadjust_for_sel_inner;
 use crate::ops::{BlockDef, OpType, block_def, charwise_block_def, reset_lbr, restore_lbr};
-use crate::pos::{equalpos, lt};
+use crate::pos::equalpos;
 use crate::state::mode::VIRTUAL_OP;
 use crate::types::{ColNr, LineNr, Pos};
 use crate::winlayer::{Buf, Win};
@@ -47,7 +47,7 @@ pub(crate) fn getregionpos_prep(
     block_width: c_int,
 ) -> Region {
     let mut inclusive = true;
-    if !lt(p1, p2) {
+    if !p1.is_before(p2) {
         core::mem::swap(&mut p1, &mut p2);
     }
     let mut op = OpArg::ZERO;

@@ -13,7 +13,8 @@
 //! offset.
 #![forbid(unsafe_code)]
 
-use super::addrtype::{arglist_len, get_cmd_default_range, loaded_buffer_range};
+use super::addrtype::{get_cmd_default_range, loaded_buffer_range};
+use crate::arglist::argcount;
 use crate::cstr::byte_at;
 use crate::ex_docmd::{CmdError, ex_msg, is_user_cmd};
 use crate::mark::{MARK_ALL, MARK_BUF_LOCAL};
@@ -271,7 +272,7 @@ fn whole_range(excmd: &mut ExArg) -> Result<(), CmdError> {
             return Err(CmdError::Message(ex_msg(E_INVRANGE)));
         }
         CmdAddr::Arguments => {
-            let len = arglist_len();
+            let len = argcount();
             excmd.number1 = c_int::from(len != 0);
             excmd.number2 = len;
         }
@@ -696,7 +697,7 @@ fn last_lnum(cmdidx: Option<CmdIdx>, addr_type: CmdAddr) -> Addr {
     Addr::At(match addr_type {
         CmdAddr::Lines | CmdAddr::Other => Buf::current().line_count(),
         CmdAddr::Windows => LineNr::new(current_win_nr(None)),
-        CmdAddr::Arguments => LineNr::new(arglist_len()),
+        CmdAddr::Arguments => LineNr::new(argcount()),
         CmdAddr::LoadedBuffers => LineNr::new(loaded_buffer_range().1),
         CmdAddr::Buffers => LineNr::new(tail().handle().get()),
         CmdAddr::Tabs => LineNr::new(current_tab_nr(None)),
@@ -746,7 +747,7 @@ pub(crate) fn invalid_range(excmd: &mut ExArg) -> Result<(), CmdError> {
         CmdAddr::Arguments => {
             // An empty argument list still accepts line 1, which is
             // what makes `:argdelete` on it report a better message.
-            let len = arglist_len();
+            let len = argcount();
             if excmd.number2 > len + c_int::from(len == 0) {
                 return invrange();
             }

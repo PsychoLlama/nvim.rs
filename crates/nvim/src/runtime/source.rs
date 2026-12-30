@@ -169,7 +169,7 @@ pub fn cmd_source_buffer(excmd: &ExArg, ex_lua: bool) {
 pub fn do_source_str(text: &CStr, traceback_name: &CStr) {
     // Upstream's `snprintf` into 256 bytes of "%s called at %s:%d", spelled
     // out: this runs for every `nvim_exec2()` from inside a script.
-    let decorated = sourcing_name_copy().map(|name| {
+    let decorated = sourcing_name_bytes().map(|name| {
         let lnum = sourcing_lnum().to_string();
         let mut text = Vec::with_capacity(256);
         text.extend_from_slice(traceback_name.to_bytes());
@@ -434,9 +434,9 @@ fn curbuf_is_lua() -> bool {
 fn range_is_lua(excmd: &ExArg) -> bool {
     let (handle, line1, line2) = (Buf::current().handle(), excmd.line1, excmd.line2);
     let args = Array::from(vec![
-        integer_obj(Integer::from(handle)),
-        integer_obj(Integer::from(line1)),
-        integer_obj(Integer::from(line2)),
+        Object::Integer(Integer::from(handle)),
+        Object::Integer(Integer::from(line1)),
+        Object::Integer(Integer::from(line2)),
     ]);
     let src = c"return require('vim._core.util').source_is_lua(...)";
     match nlua_exec_cstr(src, args, LuaRetMode::NilBool) {
@@ -591,7 +591,7 @@ fn source_bracket(
     }
     estack_pop();
     if p_verbose() > 1 {
-        let resumed = sourcing_name_copy();
+        let resumed = sourcing_name_bytes();
         verbose_enter();
         let fname = msg_cstr_opt(req.fname);
         smsg!(0, "finished sourcing {fname}");

@@ -178,7 +178,7 @@ impl Cells {
 
         if (self.char_len == 1 && c0 >= 0x80)
             || (self.char_len >= 1 && self.char_code == 0)
-            || (self.char_len > 1 && !vim_isprintc(Codepoint::new(self.char_code)))
+            || (self.char_len > 1 && !::cells::is_printable(Codepoint::new(self.char_code)))
         {
             // An illegal UTF-8 byte shows as `<xx>`; an unprintable
             // character as `?` or its fullwidth form.
@@ -187,7 +187,7 @@ impl Cells {
             let mut text = hex.map(|c| c.to_ne_bytes()[0]);
             let text = &mut text[..len];
             if window.wo_rl() != 0 {
-                mirror_ascii(text);
+                text.reverse();
             }
             // The first character is this cell; the rest is the run.
             self.char_code = c_char_info(text, 0).value;
@@ -257,7 +257,7 @@ impl Cells {
             self.slow_path(wlv, window, f, prev_at, mb_c);
         }
 
-        if !vim_isprintc(Codepoint::new(self.char_code)) {
+        if !::cells::is_printable(Codepoint::new(self.char_code)) {
             self.unprintable(wlv, window);
         }
 

@@ -148,7 +148,7 @@ pub enum Reach {
 /// The number of attached UIs. Never inlined: the `pub` callers are small
 /// enough to ship across crates, and would take the table's cell with them.
 #[inline(never)]
-fn ui_count() -> usize {
+pub(crate) fn ui_count() -> usize {
     UIS.with(Vec::len)
 }
 
@@ -251,11 +251,6 @@ pub fn ui_override() -> bool {
     any_ui(|ui| ui.override_0)
 }
 
-/// The number of attached UIs.
-pub fn ui_active() -> usize {
-    ui_count()
-}
-
 fn is_tui(ui: &RemoteUI) -> bool {
     ui.stdin_tty || ui.stdout_tty
 }
@@ -274,7 +269,7 @@ pub fn ui_refresh() {
     let inclusive = ui_override();
     // Start from all-true so the fold below is an intersection, but only if
     // there is something to intersect.
-    let mut ext_widgets = [ui_active() != 0; UI_EXT_COUNT as usize];
+    let mut ext_widgets = [ui_count() != 0; UI_EXT_COUNT as usize];
     UIS.with(|table| {
         for ui in table {
             width = width.min(ui.width);
@@ -320,7 +315,7 @@ pub fn ui_refresh() {
     }
     msg_ui_refresh();
 
-    if ui_active() == 0 {
+    if ui_count() == 0 {
         return;
     }
     if UPDATING_SCREEN.get() {
@@ -655,7 +650,7 @@ pub fn ui_current_col() -> c_int {
 /// so this is what makes a redraw visible.
 pub fn ui_flush() {
     assert!(!client::is_client(), "the UI client has no UIs of its own");
-    if ui_active() == 0 {
+    if ui_count() == 0 {
         return;
     }
 

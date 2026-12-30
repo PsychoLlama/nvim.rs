@@ -39,13 +39,9 @@ use crate::winfloat::win_float_anchor_laststatus;
 use crate::winlayer::{FrameRef, Win, frames, tabs};
 use winlayout::Favored;
 
-pub fn win_split(size: c_int, flags: c_int) -> Result<(), Failed> {
-    split(size, flags)
-}
-
 /// Split the current window, `flags` being the `WSP_*` set: which half the new
 /// window takes, whether it is vertical, and whether it is entered.
-pub(crate) fn split(size: c_int, flags: c_int) -> Result<(), Failed> {
+pub fn win_split(size: c_int, flags: c_int) -> Result<(), Failed> {
     let cur = Win::current();
     check_split_disallowed(cur)?;
     // When the ":tab" modifier was used, open a new tab page instead.
@@ -66,21 +62,11 @@ pub(crate) fn split(size: c_int, flags: c_int) -> Result<(), Failed> {
             drop_snapshot(TabPage::current(), idx);
         }
     }
-    match split_ins(size, flags, None, 0, None) {
+    match win_split_ins(size, flags, None, 0, None) {
         Ok(_) => Ok(()),
         Err(NotSplit::Refused(refusal)) => Err(refusal.into()),
         Err(NotSplit::AutocmdWindow) => unreachable!("only a window given to insert is refused"),
     }
-}
-
-pub(crate) fn win_split_ins(
-    size: c_int,
-    flags: c_int,
-    new_wp: Option<Win>,
-    dir: u8,
-    to_flatten: Option<FrameRef>,
-) -> Result<Win, NotSplit> {
-    split_ins(size, flags, new_wp, dir, to_flatten)
 }
 
 /// Why [`win_split_ins`] made or moved no window.
@@ -110,7 +96,7 @@ struct Room {
     /// `oldwin`'s text height, the status line it may just have gained
     /// excluded. Zero for a vertical split, which does not use it.
     oldwin_height: c_int,
-    /// Whether `set_fraction` has already been called on `oldwin`.
+    /// Whether `save_fraction` has already been called on `oldwin`.
     did_set_fraction: bool,
 }
 
@@ -120,7 +106,7 @@ struct Room {
 /// On a refusal nothing has moved, and when `new_wp` was given the layout and
 /// the sizes are exactly as they were. `to_flatten` is flattened just before
 /// the frames are reorganised, so a failure leaves it unflattened.
-fn split_ins(
+pub(crate) fn win_split_ins(
     size: c_int,
     flags: c_int,
     new_wp: Option<Win>,
@@ -154,7 +140,7 @@ fn split_ins(
     // Add a status line when 'laststatus' is 1 and the first window is split.
     let mut need_status = 0;
     let first = first_win();
-    if is_only_window(first, None) && p_ls() == 1 as OptInt && oldwin.w_status_height() == 0 {
+    if only_window(first, None) && p_ls() == 1 as OptInt && oldwin.w_status_height() == 0 {
         if OptInt::from(oldwin.w_height()) <= p_wmh() {
             return Err(err(WinError::NoRoom).into());
         }
@@ -194,7 +180,7 @@ fn split_ins(
         size_horizontal(flags, wp, oldwin, curfrp, frp, &room, before, toplevel);
     }
     if toplevel {
-        comp_positions();
+        win_comp_pos();
     }
     wp.redraw_later(UPD_NOT_VALID);
     oldwin.redraw_later(UPD_NOT_VALID);
@@ -216,9 +202,9 @@ fn split_ins(
             (false, b'h') => b'b',
             (false, _) => b'v',
         };
-        equal(Some(wp), true, axis);
+        win_equal(Some(wp), true, axis);
     } else if !is_autocmd_window(Some(wp)) {
-        fix_scroll(false);
+        win_fix_scroll(false);
     }
 
     // Don't change the window height/width to 'winheight'/'winwidth' when a
@@ -306,7 +292,7 @@ fn split_room_vertical(
     // Don't take columns for the new window from a 'winfixwidth' window: take
     // them from a window to the left or right instead, plus one separator.
     if oldwin.wo_wfw() != 0 {
-        setwidth_win(oldwin.w_width() + new_size + 1, oldwin);
+        win_setwidth_win(oldwin.w_width() + new_size + 1, oldwin);
     }
 
     // Only make all windows the same width if one of them (except oldwin) is
@@ -388,7 +374,7 @@ fn split_room_horizontal(
         // position, using the old height.
         save_fraction(*oldwin);
         did_set_fraction = true;
-        setheight_win(oldwin.w_height() + new_size + STATUS_HEIGHT, *oldwin);
+        win_setheight_win(oldwin.w_height() + new_size + STATUS_HEIGHT, *oldwin);
         // `w_height` now excludes the status line (vim 9.2.0871).
         oldwin_height = oldwin.w_height();
     }
@@ -622,18 +608,18 @@ fn size_vertical(
     // one.
     wp.set_wo_scr(Win::current().wo_scr());
     if need_status != 0 {
-        new_win_height(oldwin, oldwin.w_height() - 1);
+        win_new_height(oldwin, oldwin.w_height() - 1);
         oldwin.set_w_status_height(need_status);
     }
     if toplevel {
-        wp.set_w_winrow(tabline_rows());
+        wp.set_w_winrow(tabline_height());
         let stl = c_int::from(p_ls() == 1 as OptInt || p_ls() == 2 as OptInt);
-        new_win_height(wp, curfrp.fr_height() - stl);
+        win_new_height(wp, curfrp.fr_height() - stl);
         wp.set_w_status_height(stl);
         wp.set_w_hsep_height(0);
     } else {
         wp.set_w_winrow(oldwin.w_winrow());
-        new_win_height(wp, oldwin.w_height());
+        win_new_height(wp, oldwin.w_height());
         wp.set_w_status_height(oldwin.w_status_height());
         wp.set_w_hsep_height(oldwin.w_hsep_height());
     }
@@ -641,7 +627,7 @@ fn size_vertical(
 
     // "new_size" of the current window goes to the new window, use one column
     // for the vertical separator.
-    new_win_width(wp, room.new_size);
+    win_new_width(wp, room.new_size);
     if before {
         wp.set_w_vsep_width(1);
     } else {
@@ -660,7 +646,7 @@ fn size_vertical(
             false,
         );
     } else {
-        new_win_width(oldwin, oldwin.w_width() - (room.new_size + 1));
+        win_new_width(oldwin, oldwin.w_width() - (room.new_size + 1));
     }
     if before {
         wp.set_w_wincol(oldwin.w_wincol());
@@ -685,21 +671,21 @@ fn size_horizontal(
     toplevel: bool,
 ) {
     let (wp, oldwin, frp) = (window, oldwin, frp);
-    let is_stl_global = global_stl_rows() > 0;
+    let is_stl_global = global_stl_height() > 0;
     if toplevel {
         wp.set_w_wincol(0);
-        new_win_width(wp, COLUMNS.get());
+        win_new_width(wp, COLUMNS.get());
         wp.set_w_vsep_width(0);
     } else {
         wp.set_w_wincol(oldwin.w_wincol());
-        new_win_width(wp, oldwin.w_width());
+        win_new_width(wp, oldwin.w_width());
         wp.set_w_vsep_width(oldwin.w_vsep_width());
     }
     frp.set_fr_width(curfrp.fr_width());
 
     // "new_size" of the current window goes to the new window, use one line
     // for the status line.
-    new_win_height(wp, room.new_size);
+    win_new_height(wp, room.new_size);
     let old_status_height = oldwin.w_status_height();
     if before {
         wp.set_w_hsep_height(c_int::from(is_stl_global));
@@ -725,7 +711,7 @@ fn size_horizontal(
         }
         new_height(curfrp, new_fr_height, flags & WSP_TOP != 0, false);
     } else {
-        new_win_height(oldwin, room.oldwin_height - (room.new_size + STATUS_HEIGHT));
+        win_new_height(oldwin, room.oldwin_height - (room.new_size + STATUS_HEIGHT));
     }
     if before {
         wp.set_w_winrow(oldwin.w_winrow());
@@ -753,12 +739,8 @@ fn size_horizontal(
 // ---------------------------------------------------------------------------
 // Copying a window
 
-pub fn win_init(newp: Win, oldp: Win, flags: c_int) {
-    init(newp, oldp, flags);
-}
-
 /// Make window `newp` a copy of window `oldp`, from `win_init()`.
-fn init(newp: Win, oldp: Win, flags: c_int) {
+pub fn win_init(newp: Win, oldp: Win, flags: c_int) {
     let (newp, oldp) = (newp, oldp);
     let buf = oldp.buffer();
     newp.set_w_buffer(buf);

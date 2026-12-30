@@ -21,6 +21,7 @@ pub mod startuptime;
 
 // The report and the startuptime log were split out of this file; callers
 // name them where they have always been named.
+use crate::runtime::sourcing_lnum;
 pub use report::profile_dump;
 pub use startuptime::{time_finish, time_init, time_msg, time_push, time_start};
 pub(crate) use startuptime::{time_msg_at, time_pop};
@@ -563,11 +564,6 @@ fn with_current_script(f: impl FnOnce(&mut ScriptItem)) {
     if script_id_valid(sid) {
         with_script_item(sid, f);
     }
-}
-
-/// Line number being sourced/executed: the top of the exestack.
-fn sourcing_lnum() -> LineNr {
-    crate::runtime::sourcing_lnum()
 }
 
 /// All functions in the global function table with profiling data, in the

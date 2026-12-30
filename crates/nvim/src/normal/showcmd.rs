@@ -17,7 +17,6 @@ use crate::mcursor::{mc_replaying, mc_showcmd};
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 
-use crate::charset::vim_isprintc;
 use crate::cstr;
 use crate::drawscreen::setcursor;
 use crate::drawscreen::state::{REDRAW_TABLINE, SC_COL};
@@ -35,7 +34,6 @@ use crate::normal::{
 };
 use crate::option::vars::{P_SBR, P_SEL, p_ch, p_sc, p_sloc};
 use crate::plines::{VcolEnd, getvcols};
-use crate::pos::lt;
 use crate::statusline::{draw_tabline, hl_attr, win_redr_status};
 use crate::types::{ApiString, LineNr, Object, OptInt};
 use crate::ui::state::ROWS;
@@ -244,7 +242,7 @@ fn charwise_extent(sel: VisualSelection, cursor_bot: bool) -> (c_int, c_int) {
 
 /// Describe the Visual selection into the 'showcmd' buffer.
 fn show_visual_size(sel: VisualSelection) {
-    let cursor_bot = lt(sel.anchor, Win::current().w_cursor());
+    let cursor_bot = sel.anchor.is_before(Win::current().w_cursor());
     let (top, bot) = visual_line_range(sel, cursor_bot);
     let lines = (bot - top + 1) as c_int;
 
@@ -311,7 +309,7 @@ pub(crate) fn add_to_showcmd(c: Key) -> bool {
     let display;
     let wide = c
         .codepoint()
-        .filter(|&code| code > 0x7f_u8 && vim_isprintc(code));
+        .filter(|&code| code > 0x7f_u8 && cells::is_printable(code));
     let extra: &[u8] = if let Some(code) = wide {
         let n = encode_char(code, &mut mbyte_buf);
         &mbyte_buf[..n]

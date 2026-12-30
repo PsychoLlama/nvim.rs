@@ -585,13 +585,8 @@ fn append_sorted(
     placed
 }
 
-/// `:sort`.
-pub fn ex_sort(excmd: &mut ExArg) {
-    sort_range(excmd);
-}
-
 /// `:sort`, with the command's argument block borrowed.
-fn sort_range(args: &mut ExArg) {
+pub fn ex_sort(args: &mut ExArg) {
     let (line1, line2) = (args.line1, args.line2);
 
     // Sorting one line is really quick!
@@ -610,7 +605,7 @@ fn sort_range(args: &mut ExArg) {
     }
 }
 
-/// [`sort_range`] once the range is saved for undo: read the flags, sort
+/// [`ex_sort`] once the range is saved for undo: read the flags, sort
 /// the keys, append the lines in order and delete the originals.
 /// `regmatch` is the frame's, so that the pattern goes before the
 /// interrupt is reported.
@@ -834,13 +829,8 @@ impl UniqScan {
     }
 }
 
-/// `:uniq`.
-pub fn ex_uniq(excmd: &mut ExArg) {
-    uniq_range(excmd);
-}
-
 /// `:uniq`, with the command's argument block borrowed.
-fn uniq_range(args: &mut ExArg) {
+pub fn ex_uniq(args: &mut ExArg) {
     let (line1, line2) = (args.line1, args.line2);
 
     // Uniq one line is really quick!
@@ -859,7 +849,7 @@ fn uniq_range(args: &mut ExArg) {
     }
 }
 
-/// [`uniq_range`] once the range is saved for undo: read the flags, then
+/// [`ex_uniq`] once the range is saved for undo: read the flags, then
 /// one pass over the lines, and
 /// delete those the mode drops. `regmatch` is the frame's,
 /// as for [`sort_lines`].

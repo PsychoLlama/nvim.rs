@@ -150,7 +150,7 @@ fn menu_get_recursive(menu: &VimMenu, modes: c_int) -> Option<DictRef> {
         return None;
     }
 
-    let dict_held = dict_alloc();
+    let dict_held = tv_dict_alloc();
     let mut dict = dict_held.edit();
     let _ = dict.add_str(b"name", Some(&menu.dname));
     let _ = dict.add_number(b"priority", VarNumber::from(menu.priority));
@@ -171,14 +171,14 @@ fn menu_get_recursive(menu: &VimMenu, modes: c_int) -> Option<DictRef> {
     }
 
     if menu.children.is_empty() {
-        let commands_held = dict_alloc();
+        let commands_held = tv_dict_alloc();
         let _ = dict.add_dict(b"mappings", Some(commands_held.clone()));
         let mut commands = commands_held.edit();
         for (bit, mode) in MODE_CHARS.iter().enumerate() {
             if menu.modes & modes & (1 << bit) == 0 {
                 continue;
             }
-            let mapping_held = dict_alloc();
+            let mapping_held = tv_dict_alloc();
             let mut mapping = mapping_held.edit();
             let rhs = menu.strings[bit].as_deref().map(special_text);
             let _ = mapping.add_allocated_str(b"rhs", rhs);
@@ -284,7 +284,7 @@ pub(crate) fn show_menus(path: &[u8], modes: c_int) -> bool {
 
     // Hold the tree still while it is listed.
     with_menus_locked(|| {
-        put_title(c"\n--- Menus ---");
+        msg_title(c"\n--- Menus ---");
         match &listed {
             Some(node) => show_menus_recursive(node, modes, 0),
             None => show_children(&roots, modes, 0),
@@ -304,11 +304,11 @@ fn show_menus_recursive(node: &VimMenu, modes: c_int, depth: c_int) {
         return;
     }
     for _ in 0..depth {
-        put(c"  ");
+        msg_str(c"  ");
     }
     if node.priority != 0 {
-        put_num(node.priority);
-        put(c" ");
+        msg_outnum(node.priority);
+        msg_str(c" ");
     }
     // The same highlighting as for directories.
     put_trans(&node.name, HLF_D);
@@ -326,9 +326,9 @@ fn show_menus_recursive(node: &VimMenu, modes: c_int, depth: c_int) {
             return;
         }
         for _ in 0..depth + 2 {
-            put(c"  ");
+            msg_str(c"  ");
         }
-        put(mode);
+        msg_str(mode);
         put_char(match node.noremap[bit] {
             Remap::No => b'*',
             Remap::Script => b'&',
@@ -340,7 +340,7 @@ fn show_menus_recursive(node: &VimMenu, modes: c_int, depth: c_int) {
         } else {
             b' '
         });
-        put(c" ");
+        msg_str(c" ");
         match node.strings[bit].as_deref() {
             Some(rhs) if !rhs.is_empty() => put_special(rhs),
             _ => put_hl(c"<Nop>", HLF_8),
@@ -362,24 +362,12 @@ fn show_children(children: &[VimMenu], modes: c_int, depth: c_int) {
 
 // The message entry points this listing is built from.
 
-fn put(s: &CStr) {
-    msg_str(s);
-}
-
-fn put_title(s: &CStr) {
-    msg_title(s);
-}
-
 fn put_hl(s: &CStr, hl_id: c_int) {
     msg_str_hl(s, hl_id, false);
 }
 
 fn put_char(byte: u8) {
     msg_putchar(Codepoint::from(byte));
-}
-
-fn put_num(n: c_int) {
-    msg_outnum(n);
 }
 
 fn put_trans(s: &CStr, hl_id: c_int) {

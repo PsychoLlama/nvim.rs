@@ -166,11 +166,6 @@ fn write_blob(out: &mut WriteFile, blob: Option<&Blob>) -> Result<(), Failed> {
 // The builtin
 // ---------------------------------------------------------------------
 
-/// Whether the sandbox forbids writing, having reported it.
-fn secure() -> bool {
-    check_secure()
-}
-
 /// Whether a deferred call can be registered, having reported if not.
 fn can_defer() -> bool {
     can_add_defer().is_ok()
@@ -265,7 +260,7 @@ impl Flags {
 /// written to the file, 0 on success and -1 on failure.
 pub fn f_writefile(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     result.write_number(-1 as VarNumber);
-    if secure() || writable(args).is_err() {
+    if check_secure() || writable(args).is_err() {
         return;
     }
     let Ok(flags) = Flags::read(args) else {

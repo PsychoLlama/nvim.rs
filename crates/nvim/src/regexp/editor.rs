@@ -7,7 +7,7 @@ use ::regexp::{CursorAt, Env, Host, Problem};
 
 use super::{E_PATTERN_USES_MORE_MEMORY_THAN_MAXMEMPATTERN, REG_PREV_SUB};
 use crate::arabic::arabic_combine;
-use crate::charset::{vim_is_ident_char, vim_isfilec, vim_isprintc};
+use crate::charset::{vim_is_ident_char, vim_isfilec};
 use crate::input::state::GOT_INT;
 use crate::mark::{MARK_BUF_LOCAL, mark_get};
 use crate::mbyte::{CaseMap, Codepoint};
@@ -19,7 +19,6 @@ use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_SEL, p_mmp};
 use crate::os::input::fast_breakcheck;
 use crate::plines::win_linetabsize;
-use crate::pos::lt;
 use crate::profile::profile_passed_limit;
 use crate::siemsg;
 use crate::types::{ColNr, LPos, LineNr, ProfTime};
@@ -45,7 +44,7 @@ macro_rules! editor_policy {
         }
         #[inline(always)]
         fn is_print(&self, c: Codepoint) -> bool {
-            vim_isprintc(c)
+            ::cells::is_printable(c)
         }
         #[inline(always)]
         fn to_upper(&self, c: Codepoint) -> Codepoint {
@@ -192,7 +191,7 @@ impl Host for EditorHost {
         }
 
         let (top, bot, mode, curswant) = if let Some(sel) = visual_selection() {
-            let (top, bot) = if lt(sel.anchor, wp.w_cursor()) {
+            let (top, bot) = if sel.anchor.is_before(wp.w_cursor()) {
                 (sel.anchor, wp.w_cursor())
             } else {
                 (wp.w_cursor(), sel.anchor)
@@ -201,7 +200,7 @@ impl Host for EditorHost {
         } else {
             let buf = Buf::current();
             let (start, end) = (buf.b_visual().vi_start, buf.b_visual().vi_end);
-            let (top, mut bot) = if lt(start, end) {
+            let (top, mut bot) = if start.is_before(end) {
                 (start, end)
             } else {
                 (end, start)

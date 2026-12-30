@@ -41,7 +41,7 @@ use crate::eval::vars::{
     get_vim_var_list_handle, set_reg_var, set_vim_var_list, set_vim_var_nr, set_vim_var_string,
     vim_var_string,
 };
-use crate::eval::{eval_has_provider, eval_init, set_argv_var, timer_teardown};
+use crate::eval::{eval_has_provider, eval_init, set_argv_var, timer_stop_all};
 use crate::event::host::job_control_init;
 use crate::event::r#loop::close_main_loop;
 use crate::event::proc::{job_control_close, proc_teardown};
@@ -60,7 +60,6 @@ use crate::memline::list_swap_files;
 use crate::message::msg_put_ascii;
 use crate::message::state::{MSG_DIDOUT, MSG_ROW, MSG_SCROLL, NO_WAIT_RETURN};
 use crate::mouse::setmouse;
-use crate::r#move::update_topline;
 use crate::msgpack_rpc::server::{server_init, server_teardown};
 use crate::normal::{check_scrollbind, normal_enter};
 use crate::option::vars::{CB_FLAGS, P_LPL, P_SHADA, P_UC, P_UT, p_ch};
@@ -137,7 +136,7 @@ pub(crate) fn event_teardown() -> bool {
     server_teardown();
     channel_teardown();
     proc_teardown();
-    timer_teardown();
+    timer_stop_all();
     signal_teardown();
     terminal_teardown();
     job_control_close();
@@ -538,7 +537,7 @@ fn enter_editor(use_remote_ui: bool) {
     set_reg_var(get_default_register_name().byte());
 
     if Win::current().wo_diff() != 0 && Win::current().wo_scb() != 0 {
-        update_topline(Win::current());
+        Win::current().update_topline();
         check_scrollbind(0, 0);
         time_msg_at(c"diff scrollbinding");
     }

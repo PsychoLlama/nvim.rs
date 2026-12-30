@@ -3,7 +3,7 @@
 //! `create_funccal` / `cleanup_function_call` / `funccal_unref` own the
 //! funccall's lifetime -- including the case where a closure, an escaped
 //! `l:` or a returned `a:000` outlives the call that made it and the funccall
-//! has to be kept for the collector. `func_ptr_ref`/`func_ptr_unref` and the
+//! has to be kept for the collector. `UserFunc::retain`/`func_ptr_unref` and the
 //! `func_clear*` group own a function's editor-visible life: the counts that
 //! decide when it is cleared and taken out of the table. The `set_ref_in_*`
 //! group is what the garbage collector calls to mark everything reachable
@@ -428,7 +428,7 @@ pub(crate) fn create_funccal(func: &Rc<UserFunc>) -> Rc<FuncCall> {
         }
     });
     set_current_fc(Some(frame.id));
-    func_ptr_ref(func);
+    func.retain();
     frame
 }
 
@@ -474,11 +474,6 @@ pub(crate) fn func_ref_name(name: &CStr) {
         }
         None => {}
     }
-}
-
-/// Count a reference held by pointer.
-pub(crate) fn func_ptr_ref(func: &UserFunc) {
-    func.retain();
 }
 
 /// Whether anything outside `frame` still holds it.

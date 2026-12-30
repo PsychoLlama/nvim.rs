@@ -23,27 +23,11 @@ use super::{
     option_is_global_local, option_last_set, option_was_set, optval_type_name,
 };
 
-/// Append `key: value` to the dictionary.
-///
-fn push(dict: &mut DictBuilder, key: &'static CStr, value: Object) {
-    dict.insert(key, value);
-}
-
 /// A `String` value naming one of the option table's static strings, or
 /// nil's string -- the API's `NULL` string -- for an option with no
 /// abbreviation.
 fn name_value(name: Option<&CStr>) -> Object {
     Object::string(name.map_or(ApiString::NULL, ApiString::from_cstr))
-}
-
-/// A `Boolean` value.
-fn bool_value(b: bool) -> Object {
-    Object::Boolean(b)
-}
-
-/// An `Integer` value.
-fn int_value(n: Integer) -> Object {
-    Object::Integer(n)
 }
 
 /// The info dictionary for one option, looked up by name.
@@ -133,28 +117,40 @@ pub(crate) fn vimoption2dict(
         (c"name", name_value(Some(opt.fullname))),
         (c"shortname", name_value(opt.shortname)),
         (c"scope", name_value(Some(scope))),
-        (c"global_local", bool_value(option_is_global_local(opt_idx))),
-        (c"commalist", bool_value(opt.flags & OPT_FLAG_COMMA != 0)),
-        (c"flaglist", bool_value(opt.flags & OPT_FLAG_FLAG_LIST != 0)),
-        (c"was_set", bool_value(option_was_set(opt_idx))),
-        (c"last_set_sid", int_value(Integer::from(script_ctx.sc_sid))),
+        (
+            c"global_local",
+            Object::Boolean(option_is_global_local(opt_idx)),
+        ),
+        (
+            c"commalist",
+            Object::Boolean(opt.flags & OPT_FLAG_COMMA != 0),
+        ),
+        (
+            c"flaglist",
+            Object::Boolean(opt.flags & OPT_FLAG_FLAG_LIST != 0),
+        ),
+        (c"was_set", Object::Boolean(option_was_set(opt_idx))),
+        (
+            c"last_set_sid",
+            Object::Integer(Integer::from(script_ctx.sc_sid)),
+        ),
         (
             c"last_set_linenr",
-            int_value(Integer::from(script_ctx.sc_lnum)),
+            Object::Integer(Integer::from(script_ctx.sc_lnum)),
         ),
         (
             c"last_set_chan",
-            int_value(script_ctx.sc_chan.cast_signed()),
+            Object::Integer(script_ctx.sc_chan.cast_signed()),
         ),
         (c"type", name_value(Some(type_name))),
         (c"default", option_default(opt_idx).into_object()),
         (
             c"allows_duplicates",
-            bool_value(opt.flags & OPT_FLAG_NO_DUP == 0),
+            Object::Boolean(opt.flags & OPT_FLAG_NO_DUP == 0),
         ),
     ];
     for (key, value) in entries {
-        push(&mut dict, key, value);
+        dict.insert(key, value);
     }
 
     dict.into()

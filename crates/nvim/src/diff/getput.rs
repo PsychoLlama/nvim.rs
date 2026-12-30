@@ -14,6 +14,7 @@ use crate::bufwrite::E_BUFFER_CHANGED_UNEXPECTEDLY;
 use crate::charset::skip;
 use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
+use crate::extmark::extmark_adjust;
 use crate::message_fmt::msg_bytes;
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
@@ -45,7 +46,7 @@ fn writable_target(buffer: Buf, cmdidx: CmdIdx) -> bool {
 /// With a count the block is named by *buffer number* rather than by
 /// position, which is the only way to choose a side in a three-way diff.
 pub fn nv_diffgetput(put: bool, count: size_t) {
-    if buf_is_prompt(current_buf()) {
+    if buf_is_prompt(Buf::current_or_none()) {
         vim_beep(OPT_BO_FLAG_OPERATOR);
         return;
     }

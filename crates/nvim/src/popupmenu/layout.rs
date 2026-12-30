@@ -115,7 +115,7 @@ pub(crate) fn pum_compute_vertical_placement(
         let context_lines = match target_win.filter(|_| !cmdline_pum) {
             None => 0,
             Some(target) => {
-                validate_cheight(target);
+                target.validate_cheight();
                 let cline_visible_offset =
                     target.w_cline_row() + target.w_cline_height() - target.w_wrow();
                 3.min(cline_visible_offset)

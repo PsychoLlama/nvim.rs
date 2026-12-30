@@ -88,12 +88,6 @@ pub(crate) fn au_cleanup() {
     AU_NEED_CLEAN.set(false);
 }
 
-/// Run `f` over the autocommand list for `event`, for the API's readers.
-/// Nothing may run user code inside `f`.
-pub(crate) fn with_autocmds_for_event<R>(event: AutoEvent, f: impl FnOnce(&EventCmds) -> R) -> R {
-    with_event_cmds(event, f)
-}
-
 /// Drop every `<buffer=N>` autocommand naming `buffer`, which is being freed.
 pub fn aubuflocal_remove(buffer: Buf) {
     // A walk in progress may be about to match on this buffer number;

@@ -76,7 +76,7 @@ pub(crate) fn init_sign_text(text: &[u8], cells: &mut [ScreenChar; 2]) -> Result
         let rest = &text[at..];
         let cluster = crate::mbyte::c_cluster_cells(rest);
         let width = usize::try_from(cluster.cells).expect("a cell width is not negative");
-        if !vim_isprintc(Codepoint::new(cluster.value)) || used + width > width_limit {
+        if !cells::is_printable(Codepoint::new(cluster.value)) || used + width > width_limit {
             return Err(SignError::BadText(text.into()));
         }
         cells[used] = c_cluster_schar(rest).0;

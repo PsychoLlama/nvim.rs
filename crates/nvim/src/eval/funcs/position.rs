@@ -2,9 +2,11 @@
 //! `getpos()`/`setpos()` and the character-search state.
 #![forbid(unsafe_code)]
 
-use super::wrappers::{arg_bool, arg_lnum, arg_number, arg_number_chk};
+use super::wrappers::arg_number_chk;
 use crate::cursor::check_cursor;
 use crate::eval::funcs::builtin::EvalFuncData;
+use crate::eval::typval::tv_get_bool;
+use crate::eval::typval::tv_get_lnum;
 use crate::eval::typval::{
     NumBuf, tv_check_for_dict_arg, tv_check_for_opt_number_arg, tv_check_for_string_or_list_arg,
     tv_dict_alloc_ret, tv_get_number, tv_list_alloc_ret,
@@ -40,7 +42,7 @@ const END_OF_LINE: ColNr = ColNr::MAX;
 
 /// `byte2line({byte})` — which line a byte offset falls in.
 pub fn f_byte2line(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let mut boff = number_as_int(arg_number(&args[0])).saturating_sub(1);
+    let mut boff = number_as_int(tv_get_number(&args[0])).saturating_sub(1);
     result.write_number(if boff < 0 {
         -1
     } else {
@@ -53,7 +55,7 @@ pub fn f_byte2line(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// `line2byte({lnum})` — the byte offset a line starts at, one-based, or -1
 /// past the end. One past the last line is allowed: it is the buffer size.
 pub fn f_line2byte(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let lnum = arg_lnum(&args[0]);
+    let lnum = tv_get_lnum(&args[0]);
     let offset = if lnum < LineNr::ONE || lnum > Buf::current().line_count() + 1 {
         -1
     } else {
@@ -87,7 +89,7 @@ fn window_arg(args: &[TypVal], idx: usize) -> Option<Option<Win>> {
     if args.len() <= idx {
         return Some(Win::current_or_none());
     }
-    let (wp, _) = win_and_tab_by_id(number_as_int(arg_number(&args[idx])))?;
+    let (wp, _) = win_and_tab_by_id(number_as_int(tv_get_number(&args[idx])))?;
     check_cursor(wp);
     Some(Some(wp))
 }
@@ -164,7 +166,7 @@ pub fn f_virtcol(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
             vcol_end += 1;
         }
     }
-    if args.len() > 1 && arg_bool(&args[1]) != 0 {
+    if args.len() > 1 && tv_get_bool(&args[1]) != 0 {
         let mut l = tv_list_alloc_ret(result, 2);
         l.push_number(i64::from(vcol_start));
         l.push_number(i64::from(vcol_end));
@@ -179,7 +181,7 @@ pub fn f_line(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let fp = if args.len() <= 1 {
         var2fpos(&args[0], true, &mut fnum, false, Win::current())
     } else {
-        match win_and_tab_by_id(number_as_int(arg_number(&args[1]))) {
+        match win_and_tab_by_id(number_as_int(tv_get_number(&args[1]))) {
             None => None,
             Some((wp, _)) => {
                 // Resolving a position in another window moves its cursor,
@@ -331,7 +333,7 @@ fn set_cursorpos(args: &[TypVal], result: &mut TypVal, charcol: bool) {
             .get(1)
             .is_some_and(|arg| matches!(arg.v_type(), VAR_NUMBER | VAR_STRING))
     {
-        let mut lnum = arg_lnum(&args[0]);
+        let mut lnum = tv_get_lnum(&args[0]);
         if lnum < LineNr::ZERO {
             // Note that this reports and then carries on to the range
             // check below.

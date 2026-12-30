@@ -41,14 +41,12 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::state::{DID_CURSORHOLD, LAST_CURSORMOVED, LAST_CURSORMOVED_WIN};
 use crate::autocmd::{apply_autocmds, has_event};
 use crate::buffer::buf_is_cmdwin;
-use crate::buffer::{
-    buf_get_changedtick, buf_is_empty, buf_is_prompt, buf_is_quickfix, buf_meta_total, current_buf,
-};
+use crate::buffer::{buf_is_empty, buf_is_prompt, buf_is_quickfix, buf_meta_total};
 use crate::change::{
     COM_MAX_LEN, COM_MIDDLE, appended_lines_mark, change_in_line, change_warning, changed_bytes,
     del_bytes, del_char, get_leader_len, ins_bytes, ins_char, ins_char_bytes, ins_str, open_line,
 };
-use crate::charset::{byte2cells, char2cells, hex2nr, vim_isprintc, vim_iswordc};
+use crate::charset::{byte2cells, char2cells, hex2nr, vim_iswordc};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::cstr;
 use crate::cursor::{
@@ -125,8 +123,7 @@ use crate::mouse::{
 };
 use crate::r#move::{
     adjust_skipcol, curs_columns, do_check_cursorbind, pagescroll, scrolldown_clamp,
-    scrollup_clamp, set_topline, update_curswant, update_topline, validate_cursor,
-    validate_cursor_col, validate_virtcol,
+    scrollup_clamp, set_topline, update_curswant, validate_cursor_col,
 };
 use crate::normal::VISUAL_RESTART_SELECT;
 use crate::normal::{
@@ -185,7 +182,7 @@ use crate::ui::state::UI_MESSAGES;
 use crate::ui::{ui_cursor_shape, ui_flush, ui_has, vim_beep};
 use crate::undo::U_SYNC_ONCE;
 use crate::undo::{u_clearall, u_save, u_save_cursor, u_sync};
-use crate::window::{goto_tabpage, may_trigger_win_scrolled_resized};
+use crate::window::{goto_tab_number, may_trigger_win_scrolled_resized};
 use i18n::gettext;
 
 // The carve of the transpiled module; see each child's docs.

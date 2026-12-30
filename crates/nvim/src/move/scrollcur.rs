@@ -167,16 +167,11 @@ impl Win {
     }
 }
 
-/// [`Win::set_empty_rows`], for the callers still holding a raw window.
-pub fn set_empty_rows(window: Win, used: c_int) {
-    window.set_empty_rows(used);
-}
-
 impl Win {
     /// Record how much of the window is left over once `used` screen lines of
     /// text have been drawn: `w_empty_rows` below the last line, and
     /// `w_filler_rows` of them claimed by 'diff' filler.
-    pub(super) fn set_empty_rows(self, used: c_int) {
+    pub(crate) fn set_empty_rows(self, used: c_int) {
         self.set_w_filler_rows(0);
         if used == 0 {
             // A single line that does not fit.
@@ -196,16 +191,11 @@ impl Win {
     }
 }
 
-/// [`Win::scroll_cursor_bot`], for the callers still holding a raw window.
-pub fn scroll_cursor_bot(window: Win, min_scroll: c_int, set_topbot: bool) {
-    window.scroll_cursor_bot(min_scroll, set_topbot);
-}
-
 impl Win {
     /// Recompute `w_topline` to put the cursor at the bottom of the window,
     /// scrolling at least `min_scroll` lines. `set_topbot` sets `w_topline`
     /// and `w_botline` from the cursor line first, which is what `zb` wants.
-    pub(super) fn scroll_cursor_bot(self, min_scroll: c_int, set_topbot: bool) {
+    pub(crate) fn scroll_cursor_bot(self, min_scroll: c_int, set_topbot: bool) {
         let old_topline = self.w_topline();
         let old_skipcol = self.w_skipcol();
         let old_topfill = self.w_topfill();
@@ -324,7 +314,7 @@ impl Win {
                 // the whole window, the clipped ones have to be scrolled past
                 // before any other line can be.
                 let mut top_plines = self.plines_nofill(self.w_topline(), false);
-                let (width1, width2) = sms_widths(self);
+                let (width1, width2) = self.text_widths();
                 if width1 > 0 {
                     top_plines -= arith::top_skipped_plines(self.w_skipcol(), width1, width2);
                     if top_plines > self.w_view_height() {
@@ -593,17 +583,12 @@ impl Win {
     }
 }
 
-/// [`Win::cursor_correct`], for the callers still holding a raw window.
-pub fn cursor_correct(window: Win) {
-    window.cursor_correct();
-}
-
 impl Win {
     /// Move the cursor so that it is at least 'scrolloff' lines from the top
     /// and bottom of the window where possible, and where not, where
     /// [`Win::scroll_cursor_halfway`] would have put it. `w_topline` must be
     /// valid.
-    pub(super) fn cursor_correct(self) {
+    pub(crate) fn cursor_correct(self) {
         // How much context we would like above and below the cursor depends on
         // whether the first and last line of the file are on screen.
         let mut above_wanted = scrolloff_or_drag(self);
@@ -802,7 +787,7 @@ pub(super) fn scroll_with_sms(
             dir
         };
 
-        let (width1, width2) = sms_widths(win);
+        let (width1, width2) = win.text_widths();
         let count = if fixdir == FORWARD {
             let size = win.line_display_width(win.w_topline());
             arith::sms_fixup_count_forw(win.w_skipcol(), size, width1, width2)

@@ -2,11 +2,14 @@
 //! redrawing, `:redir`, highlighting and the digraph table.
 #![forbid(unsafe_code)]
 
+use crate::drawscreen::redraw_all_later;
+use crate::drawscreen::update_screen;
 use crate::env::expand_env;
 use crate::guard::{Allow, Saved, Suppress};
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
 use crate::state::MODE_HITRETURN;
+use crate::ui::ui_flush;
 use core::ffi::c_int;
 
 use crate::buffer::maketitle;
@@ -33,13 +36,12 @@ use crate::state::mode::STATE;
 use crate::message::{msg, msg_ext_set_kind};
 use i18n::gettext;
 
-use crate::r#move::{update_topline, validate_cursor};
 use crate::normal::visual_active;
 
 use crate::register::write_reg_contents;
 use crate::state::MODE_CMDLINE;
 use crate::statusline::draw_tabline;
-use crate::types::{ExArg, Failed, VarNumber, Vv};
+use crate::types::{ExArg, VarNumber, Vv};
 
 use crate::register::RegName;
 use crate::register::is_append_register;
@@ -154,8 +156,8 @@ pub(crate) fn ex_redraw(excmd: &mut ExArg) {
         return;
     }
     let lazyredraw_off = suspend_lazyredraw();
-    validate_cursor(Win::current());
-    update_topline(Win::current());
+    Win::current().validate_cursor();
+    Win::current().update_topline();
     if excmd.forceit {
         redraw_all_later(UPD_NOT_VALID);
         REDRAW_CMDLINE.set(true);
@@ -267,19 +269,4 @@ pub fn set_no_hlsearch(flag: bool) {
 pub(crate) fn ex_nohlsearch(_excmd: &mut ExArg) {
     set_no_hlsearch(true);
     redraw_all_later(UPD_SOME_VALID);
-}
-
-/// `redraw_all_later()` as checked code.
-fn redraw_all_later(redr_type: c_int) {
-    crate::drawscreen::redraw_all_later(redr_type)
-}
-
-/// `ui_flush()` as checked code.
-fn ui_flush() {
-    crate::ui::ui_flush()
-}
-
-/// `update_screen()` as checked code.
-fn update_screen() -> Result<(), Failed> {
-    crate::drawscreen::update_screen()
 }

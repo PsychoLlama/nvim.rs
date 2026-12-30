@@ -13,8 +13,7 @@ use crate::winlayer::{Buf, Win};
 
 use crate::ascii::ascii_iswhite;
 use crate::buffer::buf_is_cmdwin;
-use crate::buffer::{buf_is_prompt, buf_is_quickfix, current_buf};
-use crate::charset::vim_isprintc;
+use crate::buffer::{buf_is_prompt, buf_is_quickfix};
 use crate::cursor::{coladvance, gchar_cursor, with_cursor_rest};
 use crate::decoration::{decor_conceal_line, win_lines_concealed};
 use crate::eval::prompt_invoke_callback;
@@ -44,7 +43,6 @@ use crate::options::{
 };
 use crate::optionstr::OptStringRef as _;
 use crate::plines::{disp_vcol2vcol, linetabsize_disp, plines_win, vcol2disp_vcol, win_get_fill};
-use crate::pos::lt;
 use crate::quickfix::qf_view_result;
 use crate::search::{BACKWARD, FORWARD, check_linecomment, findmatchlimit, searchc};
 use crate::state::mode::{INS_AT_EOL, RESTART_EDIT};
@@ -54,10 +52,7 @@ use crate::types::{ColNr, Direction, LineNr};
 use ::bracket::{Limits, Target};
 use core::ffi::{c_int, c_uint};
 
-use crate::r#move::{
-    adjust_skipcol, cursor_correct, cursor_disp_vcol, validate_botline_win, validate_virtcol,
-    win_col_off2,
-};
+use crate::r#move::{adjust_skipcol, cursor_disp_vcol};
 
 /// Move `dist` *screen* lines, which is what `gj`/`gk` and `g$` past the first
 /// count mean, and what the arrow keys mean under 'wrap'.
@@ -85,7 +80,7 @@ pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: boo
     // The first screen row of a line can be narrower than the rest: only
     // it carries the number column and the signs.
     let col_off1 = wp.col_off();
-    let col_off2 = col_off1 - win_col_off2(wp);
+    let col_off2 = col_off1 - wp.col_off2();
     let width1 = win.w_view_width() - col_off1;
     let mut width2 = win.w_view_width() - col_off2;
     if width2 == 0 {
@@ -106,7 +101,7 @@ pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: boo
     if win.w_view_width() != 0 {
         if want == ColNr::MAX {
             atend = true;
-            validate_virtcol(wp);
+            wp.validate_virtcol();
             let virtcol = cursor_disp_vcol(wp);
             if width1 <= 0 {
                 want = ColNr::ZERO;
@@ -171,7 +166,7 @@ pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: boo
     coladvance(win, want_vcol);
 
     if win.cursor().col() > ColNr::ZERO && win.wo_wrap() != 0 {
-        validate_virtcol(wp);
+        wp.validate_virtcol();
         let mut virtcol = cursor_disp_vcol(wp);
         // 'showbreak' is drawn in front of every continuation row and is
         // not part of the text.
@@ -184,7 +179,7 @@ pub(crate) fn nv_screengo(op: Op, dir: c_int, mut dist: c_int, skip_conceal: boo
         if dir == FORWARD as c_int
             && virtcol < want
             && want <= ColNr::new(width1)
-            && !vim_isprintc(c)
+            && !cells::is_printable(c)
             && c > 255
         {
             let _ = oneright();
@@ -215,7 +210,7 @@ pub(crate) fn nv_scroll(cmd_arg: &mut CmdArg) {
     op.edit().motion_type = MotionType::LineWise;
     setpcmark();
     if cmdchar.is('L') {
-        validate_botline_win(wp);
+        wp.validate_botline();
         win.cursor().set_lnum(win.w_botline() - 1);
         if LineNr::new(count1) > win.cursor().lnum() {
             win.cursor().set_lnum(LineNr::ONE);
@@ -243,7 +238,7 @@ pub(crate) fn nv_scroll(cmd_arg: &mut CmdArg) {
             // Walk down counting screen rows until half the window's are
             // used up. Filler lines above the top line count against it.
             let mut used = -(win_get_fill(wp, win.w_topline()) - win.w_topfill());
-            validate_botline_win(wp);
+            wp.validate_botline();
             let half = (win.w_view_height() - win.w_empty_rows() + 1) / 2;
             n = 0;
             while (win.w_topline() + n) < Buf::current().line_count() {
@@ -288,7 +283,7 @@ pub(crate) fn nv_scroll(cmd_arg: &mut CmdArg) {
             .set_lnum((win.w_topline() + n).min(Buf::current().line_count()));
     }
     if op.op_type() == OpType::Nop {
-        cursor_correct(wp);
+        wp.cursor_correct();
     }
     beginline(BeginlineOpts::SOL | BeginlineOpts::FIX);
 }
@@ -473,16 +468,16 @@ pub(crate) fn nv_down(cmd_arg: &mut CmdArg) {
     // In three kinds of window `<CR>` means "act on this line" rather
     // than "move down".
     if cmd_arg.cmdchar == Key::CAR {
-        if buf_is_cmdwin(current_buf()) {
+        if buf_is_cmdwin(Buf::current_or_none()) {
             // Run the command line under the cursor.
             cmdwin_do_action("confirm");
             return;
         }
-        if buf_is_quickfix(current_buf()) {
+        if buf_is_quickfix(Buf::current_or_none()) {
             qf_view_result(false);
             return;
         }
-        if buf_is_prompt(current_buf())
+        if buf_is_prompt(Buf::current_or_none())
             && Win::current().cursor().lnum() == Buf::current().line_count()
         {
             prompt_invoke_callback();
@@ -753,7 +748,7 @@ pub(crate) fn nv_wordcmd(cmd_arg: &mut CmdArg) {
             cmd_arg.op().op_type() != OpType::Nop,
         )
     };
-    if lt(startpos, Win::current().w_cursor()) {
+    if startpos.is_before(Win::current().w_cursor()) {
         adjust_cursor(cmd_arg.op());
     }
     if moved.is_err() && cmd_arg.op().op_type() == OpType::Nop {

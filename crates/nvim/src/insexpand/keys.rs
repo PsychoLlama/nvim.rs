@@ -18,6 +18,7 @@ use crate::memline::Lines;
 use crate::option::defs::{BsFlag, ShmFlag};
 use crate::register::RegName;
 use crate::types::Key;
+use crate::winlayer::Buf;
 use crate::winlayer::Win;
 
 /// Delete one character before the cursor and show the subset of the matches
@@ -364,7 +365,7 @@ pub(crate) fn ins_compl_stop(c: Key, prev_mode: CtrlXMode, mut retval: bool) -> 
     COMPL_NUM_BESTS.set(0);
     COMPL_INS_END_COL.set(ColNr::ZERO);
 
-    if c == Key::CTRL_C && buf_is_cmdwin(current_buf()) {
+    if c == Key::CTRL_C && buf_is_cmdwin(Buf::current_or_none()) {
         // Avoid the popup menu remaining displayed when leaving the
         // command line window.
         let _ = update_screen();
@@ -445,7 +446,7 @@ pub fn ins_compl_prep(c: Key) -> bool {
 
     // Set "compl_get_longest" when finding the first matches.
     if ctrl_x_mode_not_defined_yet() || (ctrl_x_mode_normal() && !COMPL_STARTED.get()) {
-        COMPL_GET_LONGEST.set(get_cot_flags() & OPT_COT_FLAG_LONGEST as c_uint != 0);
+        COMPL_GET_LONGEST.set(completeopt_flags() & OPT_COT_FLAG_LONGEST as c_uint != 0);
         COMPL_USED_MATCH.set(true);
     }
 

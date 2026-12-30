@@ -222,7 +222,7 @@ fn getvvcol_impl(window: Win, pos: &mut Pos, disp: bool, end_at: VcolEnd) -> (Co
         .filter(|t| !t.is_empty())
     {
         let c = char_at(text);
-        if c != TAB && vim_isprintc(c) {
+        if c != TAB && cells::is_printable(c) {
             endadd = ptr2cells_at(text) - 1;
             if coladd > endadd {
                 // Past the end of the line.
@@ -245,7 +245,7 @@ pub(crate) fn getvcols(
     pos2: &mut Pos,
     end_at: VcolEnd,
 ) -> (ColNr, ColNr) {
-    let (first, second) = if lt(*pos1, *pos2) {
+    let (first, second) = if pos1.is_before(*pos2) {
         (pos1, pos2)
     } else {
         (pos2, pos1)

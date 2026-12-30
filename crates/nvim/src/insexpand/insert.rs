@@ -212,7 +212,7 @@ pub fn ins_compl_delete(new_leader: bool) {
 
     // TODO(vim): is this sufficient for redrawing?  Redrawing everything
     // causes flicker, thus we can't do that.
-    changed_cline_bef_curs(Win::current());
+    Win::current().invalidate_above_cursor();
     // Clear v:completed_item.
     set_vim_var_dict(Vv::CompletedItem, Some(tv_dict_alloc_lock(VarLock::Fixed)));
 }

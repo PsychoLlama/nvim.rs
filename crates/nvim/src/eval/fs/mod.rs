@@ -170,24 +170,10 @@ fn exe_path(p: &CStr) -> Option<ThinCString> {
     executable_path(p, true).map(ThinCString::from)
 }
 
-fn is_dir(p: &CStr) -> bool {
-    dir_exists(p)
-}
-
 /// The permission bits of `p` -- the whole `st_mode`, as upstream's
 /// `os_getperm` answers it -- or `None` when it has none.
 fn getperm(p: &CStr) -> Option<uint64_t> {
     file_info(p).map(|info| info.stat.st_mode)
-}
-
-/// The `stat` of what `p` names, following symlinks.
-fn stat(p: &CStr) -> Option<FileInfo> {
-    file_info(p)
-}
-
-/// As [`stat`], but of the symlink itself rather than what it points at.
-fn lstat(p: &CStr) -> Option<FileInfo> {
-    link_info(p)
 }
 
 /// The size the `stat` reports.
@@ -217,7 +203,7 @@ pub fn f_exepath(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 pub fn f_filereadable(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     let p = str_arg(args, 0, &mut numbuf);
-    let readable = !p.to_bytes().is_empty() && !is_dir(p) && os_file_is_readable(p);
+    let readable = !p.to_bytes().is_empty() && !dir_exists(p) && os_file_is_readable(p);
     result.write_number(VarNumber::from(readable));
 }
 
@@ -253,12 +239,12 @@ pub fn f_getfperm(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 pub fn f_getfsize(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     let fname = str_arg(args, 0, &mut numbuf);
-    result.write_number(match stat(fname) {
+    result.write_number(match file_info(fname) {
         None => -1 as VarNumber,
         Some(info) => {
             let filesize = size(&info);
             let answer = filesize.cast_signed();
-            if is_dir(fname) {
+            if dir_exists(fname) {
                 0 as VarNumber
             } else if answer.cast_unsigned() == filesize {
                 answer
@@ -273,7 +259,7 @@ pub fn f_getfsize(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// `getftime({fname})`: the modification time, or -1.
 pub fn f_getftime(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
-    let mtime = stat(str_arg(args, 0, &mut numbuf)).map(|info| info.stat.st_mtim.tv_sec);
+    let mtime = file_info(str_arg(args, 0, &mut numbuf)).map(|info| info.stat.st_mtim.tv_sec);
     result.write_number(mtime.map_or(-1 as VarNumber, |t| t as VarNumber));
 }
 
@@ -282,7 +268,7 @@ pub fn f_getftime(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 pub fn f_getftype(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     result.write_empty(VAR_STRING);
-    let named = lstat(str_arg(args, 0, &mut numbuf)).map(|info| {
+    let named = link_info(str_arg(args, 0, &mut numbuf)).map(|info| {
         // The `S_IS*` family, spelled out.
         match info.stat.st_mode & S_IFMT {
             0o100000 => c"file",
@@ -301,7 +287,7 @@ pub fn f_getftype(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// `isdirectory({directory})`: whether the name is a directory.
 pub fn f_isdirectory(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
-    result.write_number(VarNumber::from(is_dir(str_arg(args, 0, &mut numbuf))));
+    result.write_number(VarNumber::from(dir_exists(str_arg(args, 0, &mut numbuf))));
 }
 
 /// `browse({save}, {title}, {initdir}, {default})`: a stub -- there is no

@@ -51,10 +51,10 @@ use crate::state::MAP_ALL_MODES;
 use crate::syntax::syntax_clear;
 use crate::terminal::close_buf_terminal;
 use crate::types::TypVal;
-use crate::types::{Callback, ColNr, Handle, LineNr, Pos, Timestamp};
+use crate::types::{ColNr, Handle, LineNr, Pos, Timestamp};
 use crate::undo::u_clearall;
 use crate::usercmd::{Table, uc_clear};
-use crate::window::{free_wininfo, goto_tabpage_win, one_window};
+use crate::window::{free_wininfo, goto_tabpage_win, only_window};
 use crate::winlayer::graph::{FIRSTBUF, LASTBUF, leave_curbuf};
 use crate::winlayer::{Buf, TabPage, Win, defer_free_buffer, forget_buffer, tab_windows, windows};
 use slot::SlotBox;
@@ -94,17 +94,7 @@ fn valid_win(win: WinId) -> Option<Win> {
 
 /// Whether `win` is the only non-floating window of its tab page.
 fn is_only_window(win: Win) -> bool {
-    one_window(win, None)
-}
-
-/// Make `win` in `tabpage` current again, without firing autocommands.
-fn goto_win(tabpage: TabPage, win: Win) {
-    goto_tabpage_win(tabpage, win);
-}
-
-/// Remember `win`'s cursor as the buffer's last position.
-fn remember_last_cursor(win: Win) {
-    set_last_cursor(win);
+    only_window(win, None)
 }
 
 impl Win {
@@ -118,23 +108,6 @@ fn detach_updates(buffer: Buf) {
     buf_updates_unload(buffer, false);
 }
 
-fn free_update_callbacks(buffer: Buf) {
-    buf_free_callbacks(buffer);
-}
-
-fn diff_forget(buffer: Buf) {
-    diff_buf_delete(buffer);
-}
-
-/// Whether `'diffopt'` contains `hiddenoff`.
-fn diff_hidden_off() -> bool {
-    diffopt_hiddenoff()
-}
-
-fn free_extmarks(buffer: Buf) {
-    extmark_free_all(buffer);
-}
-
 fn free_user_commands(buffer: Buf) {
     uc_clear(Table::Buffer(buffer));
 }
@@ -142,10 +115,6 @@ fn free_user_commands(buffer: Buf) {
 /// Drop every buffer-local mapping (`abbrev` picks the abbreviation table).
 fn clear_mappings(buffer: Buf, abbrev: bool) {
     map_clear_mode(buffer, MAP_ALL_MODES, true, abbrev);
-}
-
-fn free_callback(cb: &mut Callback) {
-    callback_free(cb);
 }
 
 /// Move every mark in `buffer` up by `count` lines from line 1 -- what an
@@ -162,10 +131,6 @@ fn forget_lines(buffer: Buf, count: i32) {
         MARK_ADJUST_NORMAL,
         EXTMARK_NO_UNDO,
     );
-}
-
-fn free_undo(buffer: Buf) {
-    u_clearall(buffer);
 }
 
 /// Close the memline and delete the swap file.
@@ -198,10 +163,6 @@ fn rescue_changedtick(buffer: Buf) {
 
 fn release_vars(buffer: Buf) {
     release_var_scope(&mut buffer.edit().b_bufvar);
-}
-
-fn forget_autocmds(buffer: Buf) {
-    aubuflocal_remove(buffer);
 }
 
 /// Take the buffer's number out of the registry, so that nothing can look it
@@ -331,24 +292,6 @@ pub fn buf_close_terminal(buffer: Buf) {
 /// The answer is whether this call got to the end and unloaded `buffer`.
 pub fn close_buffer(
     win: Option<Win>,
-    buffer: Buf,
-    action: c_int,
-    abort_if_last: bool,
-    ignore_abort: bool,
-    set_context: bool,
-) -> bool {
-    close_buffer_inner(
-        win,
-        buffer,
-        action,
-        abort_if_last,
-        ignore_abort,
-        set_context,
-    )
-}
-
-fn close_buffer_inner(
-    win: Option<Win>,
     mut buffer: Buf,
     action: c_int,
     abort_if_last: bool,
@@ -358,7 +301,7 @@ fn close_buffer_inner(
     let mut how = Disposition::of(buffer, action);
     let win_id = win.map(Win::id);
     let is_curwin =
-        current_win().is_some_and(|wp| Some(wp.id()) == win_id && wp.w_buffer() == buffer);
+        Win::current_or_none().is_some_and(|wp| Some(wp.id()) == win_id && wp.w_buffer() == buffer);
     let the_curtab = TabPage::current();
     // Upstream's CHECK_CURBUF sits here; it is a no-op outside
     // ABORT_ON_INTERNAL_ERROR builds.
@@ -378,7 +321,7 @@ fn close_buffer_inner(
         // This used to be only for the current window, but then options like
         // 'foldmethod' may be lost with a ":only" command.
         if buffer.b_nwindows() == 1 {
-            remember_last_cursor(wp);
+            set_last_cursor(wp);
         }
         let cursor = wp.w_cursor();
         let lnum = if cursor.lnum == LineNr::ONE {
@@ -399,7 +342,7 @@ fn close_buffer_inner(
         };
         buffer = kept;
         // autocmds may abort script processing
-        if !ignore_abort && aborting_now() {
+        if !ignore_abort && aborting() {
             return false;
         }
         live_win = live_win.and_then(|wp| valid_win(wp.id()));
@@ -424,8 +367,8 @@ fn close_buffer_inner(
     let hiding_buf =
         buffer.b_nwindows() <= 0 || shows(live_win, buffer) && buffer.b_nwindows() == 1;
 
-    if diff_hidden_off() && !how.unload && hiding_buf {
-        diff_forget(buffer); // Clear 'diff' for hidden buffer.
+    if diffopt_hiddenoff() && !how.unload && hiding_buf {
+        diff_buf_delete(buffer); // Clear 'diff' for hidden buffer.
     }
 
     // Return when another window is displaying the buffer or when not unloaded.
@@ -496,7 +439,7 @@ fn close_buffer_inner(
     debug_assert!(
         live_win.and_then(|wp| valid_win(wp.id())).is_none()
             || !is_curwin
-            || win_id == current_win().map(Win::id),
+            || win_id == Win::current_or_none().map(Win::id),
         "closing curbuf for curwin leaves curwin current",
     );
     true
@@ -563,9 +506,9 @@ fn restore_curwin(was_curwin: bool, the_curwin: WinId, tabpage: TabPage) {
     let Some(wp) = valid_win(the_curwin) else {
         return;
     };
-    block_autocmds_now();
-    goto_win(tabpage, wp);
-    unblock_autocmds_now();
+    block_autocmds();
+    goto_tabpage_win(tabpage, wp);
+    unblock_autocmds();
 }
 
 /// The wipe arm: forget the buffer everywhere, unlink it from the buffer list
@@ -594,7 +537,7 @@ fn unlink_and_free(buffer: Buf, clear_w_buf: Option<Win>) {
 ///
 pub fn buf_clear_file(buffer: Buf) {
     buffer.set_line_count(LineNr::ONE);
-    unchanged_now(buffer, true, true);
+    unchanged(buffer, true, true);
     buffer.set_b_p_eof(0);
     buffer.set_b_start_eof(0);
     buffer.set_b_p_eol(1);
@@ -619,7 +562,7 @@ pub fn buf_clear_file(buffer: Buf) {
 pub fn buf_clear() {
     let buf = Buf::current();
     let line_count = buf.line_count();
-    free_extmarks(buf); // delete any extmarks
+    extmark_free_all(buf); // delete any extmarks
     mc_buf_free(buf); // the cursors died with their extmarks
     while !Buf::current().ml_flags().has(MlFlags::EMPTY) {
         delete_line(LineNr::ONE);
@@ -644,7 +587,7 @@ pub fn buf_clear() {
 /// deleted the buffer, aborted, or made it the current buffer.
 pub fn buf_freeall(buffer: Buf, flags: c_int) -> bool {
     let is_curbuf = buffer.raw() == Buf::current_raw();
-    let is_curwin = current_win().is_some_and(|wp| wp.w_buffer() == buffer);
+    let is_curwin = Win::current_or_none().is_some_and(|wp| wp.w_buffer() == buffer);
     let the_curwin = Win::current().id();
     let the_curtab = TabPage::current();
 
@@ -660,7 +603,7 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) -> bool {
     restore_curwin(is_curwin, the_curwin, the_curtab);
 
     // autocmds may abort script processing
-    if flags & BFA_IGNORE_ABORT == 0 && aborting_now() {
+    if flags & BFA_IGNORE_ABORT == 0 && aborting() {
         return false;
     }
 
@@ -675,27 +618,27 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) -> bool {
     // If curbuf, stop Visual mode just before freeing, but after the
     // autocommands that may restart it (vim 9.2.0252).
     if buf.raw() == Buf::current_raw() && visual_active() {
-        end_visual();
+        end_visual_mode();
     }
-    diff_forget(buf); // Can't use 'diff' for unloaded buffer.
+    diff_buf_delete(buf); // Can't use 'diff' for unloaded buffer.
 
     // Remove any ownsyntax, unless exiting.
-    if let Some(wp) = current_win().filter(|wp| wp.w_buffer() == buf) {
-        reset_syntax(wp);
+    if let Some(wp) = Win::current_or_none().filter(|wp| wp.w_buffer() == buf) {
+        reset_synblock(wp);
     }
 
     // No folds in an empty buffer.
     for win in tab_windows() {
         if win.w_buffer() == buf {
-            clear_window_folds(win);
+            clear_folding(win);
         }
     }
 
     // Autocommands may have opened another terminal. Block them this time.
     if buf.terminal().is_some() {
-        block_autocmds_now();
+        block_autocmds();
         buf_close_terminal(buf);
-        unblock_autocmds_now();
+        unblock_autocmds();
     }
 
     let count = buf.line_count();
@@ -711,7 +654,7 @@ pub fn buf_freeall(buffer: Buf, flags: c_int) -> bool {
 
     if flags & BFA_KEEP_UNDO == 0 {
         // free the memory allocated for undo and reset all undo information
-        free_undo(buf);
+        u_clearall(buf);
     }
     syntax_clear(buf.syntax()); // reset syntax info
     buf.edit().b_flags -= BufFlags::READERR; // a read error is no longer relevant
@@ -775,12 +718,12 @@ fn free_buffer(buffer: Buf) {
         rescue_changedtick(buffer);
     }
     release_vars(buffer);
-    forget_autocmds(buffer);
+    aubuflocal_remove(buffer);
     buffer.edit().additional_data = None;
     buffer.edit().b_prompt_text = None;
     buffer.edit().b_wininfo = Vec::new();
-    free_callback(&mut buffer.edit().b_prompt_callback);
-    free_callback(&mut buffer.edit().b_prompt_interrupt);
+    callback_free(&mut buffer.edit().b_prompt_callback);
+    callback_free(&mut buffer.edit().b_prompt_interrupt);
     buffer.edit().b_last_cursor.clear(0);
     buffer.edit().b_last_insert.clear(0);
     buffer.edit().b_last_change.clear(0);
@@ -826,7 +769,7 @@ pub(crate) fn free_buffer_stuff(buffer: Buf, free_flags: c_int) {
         buf_init_changedtick(buffer);
     }
     free_user_commands(buffer); // clear local user commands
-    free_extmarks(buffer); // delete any extmarks
+    extmark_free_all(buffer); // delete any extmarks
     mc_buf_free(buffer); // the cursors died with their extmarks
     buffer.edit().b_conceal_providers = 0;
     clear_mappings(buffer, false); // clear local mappings
@@ -841,7 +784,7 @@ pub(crate) fn free_buffer_stuff(buffer: Buf, free_flags: c_int) {
         edit.b_prevdir = None;
     }
 
-    free_update_callbacks(buffer);
+    buf_free_callbacks(buffer);
 }
 
 /// Wipe out `buffer` outright, with autocommands blocked unless `aucmd` says the
@@ -849,10 +792,10 @@ pub(crate) fn free_buffer_stuff(buffer: Buf, free_flags: c_int) {
 ///
 pub fn wipe_buffer(buffer: Buf, aucmd: bool) {
     if !aucmd {
-        block_autocmds_now();
+        block_autocmds();
     }
     close_buffer(None, buffer, DOBUF_WIPE, false, true, false);
     if !aucmd {
-        unblock_autocmds_now();
+        unblock_autocmds();
     }
 }

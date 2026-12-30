@@ -35,7 +35,7 @@
 pub(crate) mod state;
 use crate::ascii::ascii_iswhite;
 use crate::autocmd::{apply_autocmds, augroup_exists, block_autocmds, unblock_autocmds};
-use crate::buffer::{buf_get_changedtick, buf_is_empty, buf_is_prompt, current_buf, find_buf};
+use crate::buffer::{buf_is_empty, buf_is_prompt, find_buf};
 use crate::bufwrite::{WriteName, WriteRequest};
 use crate::change::{change_warning, changed_lines};
 use crate::context::{CtxSwitch, CtxSwitchFlags};
@@ -46,7 +46,6 @@ use crate::eval::typval::{tv_get_lnum, tv_get_number};
 use crate::eval::vars::{eval_diff, eval_patch};
 use crate::ex_cmds::{append_redir, ex_file};
 use crate::ex_docmd::{do_cmdline_cmd, get_address};
-use crate::extmark::extmark_adjust;
 use crate::fileio::{buf_check_timestamp, shorten_fnames, temp_name, vim_gettempdir};
 use crate::fold::{
     fold_update, fold_update_all, foldmethod_is_diff, foldmethod_is_manual, new_fold_level,
@@ -68,10 +67,7 @@ use crate::message::{
     E_DIFF_ANCHORS_WITH_HIDDEN_WINDOWS, E_FAILED_TO_FIND_ALL_DIFF_ANCHORS, E_INVRANGE, E_PREV_DIR,
     E_PROBLEM_CREATING_INTERNAL_DIFF,
 };
-use crate::r#move::{
-    changed_line_abv_curs, changed_line_abv_curs_win, changed_window_setting,
-    invalidate_botline_win, validate_cursor,
-};
+use crate::r#move::changed_line_abv_curs;
 use crate::normal::check_scrollbind;
 use crate::option::defs::OptVal;
 use crate::option::vars::{P_DEX, p_sbo, p_srr};
@@ -89,7 +85,7 @@ use crate::types::{
 use crate::ui::vim_beep;
 use crate::undo::{u_save, u_sync};
 use crate::window::{
-    WSP_VERT, frames_locked, scroll_to_fraction, set_fraction, win_split, win_valid,
+    WSP_VERT, frames_locked, save_fraction, scroll_to_fraction, win_split, win_valid,
 };
 
 // The carve of the transpiled module; see each child's docs.

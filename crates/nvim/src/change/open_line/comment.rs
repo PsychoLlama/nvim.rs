@@ -30,11 +30,6 @@ use crate::option::split_option_part;
 use crate::optionstr::OptStringRef;
 use crate::winlayer::{Buf, Win};
 
-/// The byte at `at` of `text` as the C's `int`, NUL past its end.
-fn at(text: &[u8], at: usize) -> u8 {
-    byte_at(text, at)
-}
-
 /// The byte before `at`, which at the very start of 'comments' is none --
 /// upstream reads the byte in front of the option there.
 fn before(text: &[u8], at: usize) -> u8 {
@@ -94,8 +89,8 @@ impl Repl {
 /// Step `p` to just past the next `:` of the 'comments' value, noting the `b`
 /// flag on the way.
 fn skip_flags(com: &[u8], p: &mut usize, require_blank: &mut bool) {
-    while at(com, *p) != 0 && before(com, *p) != b':' {
-        if at(com, *p) == COM_BLANK {
+    while byte_at(com, *p) != 0 && before(com, *p) != b':' {
+        if byte_at(com, *p) == COM_BLANK {
             *require_blank = true;
         }
         *p += 1;
@@ -109,8 +104,8 @@ fn skip_flags(com: &[u8], p: &mut usize, require_blank: &mut bool) {
 /// character of the end leader in `END_COMMENT_PENDING`.
 fn skip_flags_noting_auto_end(com: &[u8], p: &mut usize) -> bool {
     let mut auto_end = false;
-    while at(com, *p) != 0 && before(com, *p) != b':' {
-        if at(com, *p) == COM_AUTO_END {
+    while byte_at(com, *p) != 0 && before(com, *p) != b':' {
+        if byte_at(com, *p) == COM_AUTO_END {
             auto_end = true;
         }
         *p += 1;
@@ -132,7 +127,7 @@ fn plan_start_or_middle(
     has_extra: bool,
     mut require_blank: bool,
 ) {
-    let current_flag = at(com, p);
+    let current_flag = byte_at(com, p);
     if current_flag == COM_START {
         if dir == BACKWARD {
             // `O` on the start of a comment inserts no leader.
@@ -162,7 +157,7 @@ fn plan_start_or_middle(
     // The comment already ends on this line, so it needs no leader.
     if dir == FORWARD {
         let mut q = lead_len;
-        while at(saved_line, q) != 0 {
+        while byte_at(saved_line, q) != 0 {
             if saved_line[q..].starts_with(&lead_end) {
                 plan.comment_end = Some(q);
                 plan.lead_len = 0;
@@ -176,8 +171,8 @@ fn plan_start_or_middle(
         let middle_part = current_flag == COM_START;
         // <CR> immediately after the start leader wants a space after the
         // middle leader on the new line -- as does the `b` flag.
-        let after_leader = at(saved_line, lead_len);
-        let last_of_leader = at(saved_line, lead_len - 1);
+        let after_leader = byte_at(saved_line, lead_len);
+        let last_of_leader = byte_at(saved_line, lead_len - 1);
         if !ascii_iswhite(c_int::from(last_of_leader))
             && (has_extra && Win::current().cursor().col() == ColNr::new(plan.lead_len)
                 || !has_extra && after_leader == 0
@@ -204,7 +199,7 @@ fn plan_end(plan: &mut LeaderPlan, com: &[u8], mut p: usize, dir: c_int, saved_l
 
     // `O` on the end of a comment inserts the middle leader, which is the
     // item before this one -- so search backwards for it.
-    while p > 0 && at(com, p) != b',' {
+    while p > 0 && byte_at(com, p) != b',' {
         p -= 1;
     }
     let mut repl = p;
@@ -219,15 +214,15 @@ fn plan_end(plan: &mut LeaderPlan, com: &[u8], mut p: usize, dir: c_int, saved_l
     // Is automatic ending of the comment allowed?
     let mut p2 = p;
     let mut auto_end = false;
-    while at(com, p2) != 0 && at(com, p2) != b':' {
-        if at(com, p2) == COM_AUTO_END {
+    while byte_at(com, p2) != 0 && byte_at(com, p2) != b':' {
+        if byte_at(com, p2) == COM_AUTO_END {
             auto_end = true;
         }
         p2 += 1;
     }
     if auto_end {
         // The last character of the end leader is what will close it.
-        while at(com, p2) != 0 && at(com, p2) != b',' {
+        while byte_at(com, p2) != 0 && byte_at(com, p2) != b',' {
             p2 += 1;
         }
         END_COMMENT_PENDING.set(Some(before(com, p2)).filter(|&b| b != 0));
@@ -263,8 +258,8 @@ pub(crate) fn plan_leader(
     let held = buffer.read();
     let com = held.b_p_com.bytes();
     let mut p = lead_flags.offset();
-    while at(com, p) != 0 && at(com, p) != b':' {
-        let flag = at(com, p);
+    while byte_at(com, p) != 0 && byte_at(com, p) != b':' {
+        let flag = byte_at(com, p);
         if flag == COM_BLANK {
             require_blank = true;
         } else if flag == COM_START || flag == COM_MIDDLE {
@@ -296,8 +291,8 @@ fn leader_alignment(lead_flags: ComFlags) -> (u8, c_int) {
     let mut off = 0;
     lead_flags.with_rest(|com| {
         let mut p = 0;
-        while at(com, p) != 0 && at(com, p) != b':' {
-            let c = at(com, p);
+        while byte_at(com, p) != 0 && byte_at(com, p) != b':' {
+            let c = byte_at(com, p);
             if c == COM_RIGHT || c == COM_LEFT {
                 align = c;
                 p += 1;
@@ -577,8 +572,8 @@ pub(crate) fn indent_after_comment_end(
     do_si: bool,
     newindent: c_int,
 ) -> c_int {
-    if at(saved_line, comment_end) != b'*'
-        || at(saved_line, comment_end + 1) != b'/'
+    if byte_at(saved_line, comment_end) != b'*'
+        || byte_at(saved_line, comment_end + 1) != b'/'
         || (Buf::current().b_p_ai() == 0 && !do_si)
     {
         return newindent;

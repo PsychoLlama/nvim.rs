@@ -37,7 +37,7 @@ use crate::types::{Array, ExArg, Object, OptInt};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{UI_MESSAGES, UI_MULTIGRID};
 use crate::ui::ui_has;
-use crate::window::{LOWEST_WIN_ID, one_window};
+use crate::window::{LOWEST_WIN_ID, only_window};
 use crate::winlayer::{current_topframe, first_window};
 use i18n::gettext;
 
@@ -72,19 +72,13 @@ const fn terminated(text: &'static str) -> &'static CStr {
     }
 }
 
-/// `has("nvim-MAJOR[.MINOR[.PATCH]]")`: whether this build is that Nvim
-/// release or newer. `asked` is the text after the `nvim-`.
-pub(crate) fn has_nvim_version(asked: &[u8]) -> bool {
-    at_most_this_nvim(asked)
-}
-
 /// Whether `MAJOR[.MINOR[.PATCH]]` names this Nvim release or an older one.
 ///
 /// An absent component reads as 0, and each present one is read up to its
 /// first non-digit -- C's `atoi`, which is what this replaced, stopped
 /// there. A component that does not *start* with a digit is a hard no, so
 /// `0.` and `0.x` are false while `0.13.0-dev` is true.
-fn at_most_this_nvim(asked: &[u8]) -> bool {
+pub(crate) fn has_nvim_version(asked: &[u8]) -> bool {
     /// An absent component, or one that leads with digits.
     fn component(text: Option<&[u8]>) -> Option<c_int> {
         match text {
@@ -320,7 +314,7 @@ pub(crate) fn list_version() {
             msg_str(baseline.name);
         }
         version_msg(c"\n");
-        version_msg(translate(c"   system vimrc file: \""));
+        version_msg(gettext(c"   system vimrc file: \""));
         version_msg(SYS_VIMRC_FILE);
         version_msg(c"\"\n");
         for (label, dir) in [
@@ -330,7 +324,7 @@ pub(crate) fn list_version() {
             if dir.is_empty() {
                 continue;
             }
-            version_msg(translate(label));
+            version_msg(gettext(label));
             version_msg(dir);
             version_msg(c"\"\n");
         }
@@ -354,7 +348,7 @@ pub(crate) fn may_show_intro() -> bool {
         && Buf::current().read().name.is_unnamed()
         && Buf::current().handle() == Handle::new(1)
         && Win::current().handle() == Handle::new(LOWEST_WIN_ID)
-        && one_window(Win::current(), None)
+        && only_window(Win::current(), None)
         && !P_SHM.has_byte(ShmFlag::INTRO.byte())
 }
 
@@ -388,14 +382,6 @@ const INTRO_LINES: [&CStr; 18] = [
 /// minor of the Nvim release the bundled documentation describes.
 const NEWS_TEMPLATE: &CStr = c"type  :help news<Enter>     for v%s.%s notes ";
 
-/// The translation of `msg`, or `msg` itself when there is none.
-///
-/// `gettext` answers with a pointer into the loaded message catalogue, which
-/// nvim never unloads, so the result outlives every caller here.
-fn translate(msg: &'static CStr) -> &'static CStr {
-    gettext(msg)
-}
-
 /// [`NEWS_TEMPLATE`], translated and filled in.
 ///
 /// The C reached for `snprintf` on a string a translator supplied; splicing
@@ -405,7 +391,7 @@ fn news_line() -> CString {
     let minor = NVIM_VERSION_MINOR.to_string();
     let mut args = [major.as_bytes(), minor.as_bytes()].into_iter();
 
-    let mut rest = translate(NEWS_TEMPLATE).to_bytes();
+    let mut rest = gettext(NEWS_TEMPLATE).to_bytes();
     let mut line = Vec::with_capacity(rest.len());
     while let Some(at) = rest.windows(2).position(|pair| pair == b"%s") {
         line.extend_from_slice(&rest[..at]);
@@ -437,7 +423,7 @@ pub(crate) fn intro_message(colon: bool) {
         } else if line.is_empty() {
             c""
         } else {
-            translate(line)
+            gettext(line)
         };
         let row = top + len_as_int(i);
         if !mesg.is_empty() && row < ROWS.get() - 1 {
@@ -548,26 +534,26 @@ mod tests {
 
     #[test]
     fn nvim_version_omits_what_it_does_not_care_about() {
-        assert!(at_most_this_nvim(b"0"));
-        assert!(at_most_this_nvim(b"0.13"));
-        assert!(at_most_this_nvim(b"0.13.0"));
-        assert!(!at_most_this_nvim(b"0.13.1"));
-        assert!(!at_most_this_nvim(b"0.14"));
-        assert!(!at_most_this_nvim(b"1"));
+        assert!(has_nvim_version(b"0"));
+        assert!(has_nvim_version(b"0.13"));
+        assert!(has_nvim_version(b"0.13.0"));
+        assert!(!has_nvim_version(b"0.13.1"));
+        assert!(!has_nvim_version(b"0.14"));
+        assert!(!has_nvim_version(b"1"));
     }
 
     #[test]
     fn nvim_version_reads_each_component_as_atoi_did() {
         // Digits run out where the component does; the rest is ignored.
-        assert!(at_most_this_nvim(b"0.13.0-dev"));
-        assert!(at_most_this_nvim(b"00.012.0004"));
+        assert!(has_nvim_version(b"0.13.0-dev"));
+        assert!(has_nvim_version(b"00.012.0004"));
         // But a component that leads with anything else is not a version.
-        assert!(!at_most_this_nvim(b""));
-        assert!(!at_most_this_nvim(b"0."));
-        assert!(!at_most_this_nvim(b"0.x"));
-        assert!(!at_most_this_nvim(b" 0.12"));
+        assert!(!has_nvim_version(b""));
+        assert!(!has_nvim_version(b"0."));
+        assert!(!has_nvim_version(b"0.x"));
+        assert!(!has_nvim_version(b" 0.12"));
         // Absurdly long numbers saturate, so they read as newer, not older.
-        assert!(!at_most_this_nvim(b"99999999999999999999.0.0"));
+        assert!(!has_nvim_version(b"99999999999999999999.0.0"));
     }
 
     #[test]

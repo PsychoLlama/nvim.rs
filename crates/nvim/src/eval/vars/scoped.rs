@@ -325,12 +325,12 @@ pub fn f_settabvar(args: &[TypVal], _result: &mut TypVal, _fptr: EvalFuncData) {
     // autocommands that close this tab page.
     let save_curtab = TabPage::current().id();
     let save_lu_tp = LASTUSED_TABPAGE.get();
-    goto_tabpage_tp(tp, false, false);
+    goto_tab(tp, false, false);
 
     set_scoped_var(b"t:", varname, varp);
 
     if let Some(save_curtab) = valid_tab(save_curtab) {
-        goto_tabpage_tp(save_curtab, false, false);
+        goto_tab(save_curtab, false, false);
         // Going back must not count as a use of the previous tab page.
         if save_lu_tp.is_some_and(valid_tabpage) {
             LASTUSED_TABPAGE.set(save_lu_tp);

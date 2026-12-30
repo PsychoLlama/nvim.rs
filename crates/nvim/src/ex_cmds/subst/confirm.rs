@@ -20,9 +20,7 @@ use crate::memory::XString;
 use crate::message::IOSIZE;
 use crate::message::state::{MSG_DIDOUT, NEED_WAIT_RETURN};
 use crate::mouse::setmouse;
-use crate::r#move::{
-    do_check_cursorbind, scrolldown_clamp, scrollup_clamp, update_topline, validate_cursor,
-};
+use crate::r#move::{do_check_cursorbind, scrolldown_clamp, scrollup_clamp};
 use crate::narrow::len_as_int;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
@@ -103,8 +101,8 @@ fn prompt_visual(st: &Sub) -> Key {
     }
     SEARCH_HL_MATCH.set(true);
 
-    update_topline(Win::current());
-    validate_cursor(Win::current());
+    Win::current().update_topline();
+    Win::current().validate_cursor();
     redraw_later(Win::current(), UPD_SOME_VALID);
     show_cursor_info_later(true);
     let _ = update_screen();

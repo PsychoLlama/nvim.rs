@@ -3,12 +3,13 @@
 #![forbid(unsafe_code)]
 
 use super::tv_get_buf;
-use super::wrappers::{arg_number_chk, dict_alloc_ret};
+use super::wrappers::arg_number_chk;
 use crate::cmdexpand::defs::{Expand, ExpandContext};
 use crate::cmdexpand::{WildMode, WildOpts, expand_cleanup, expand_one};
 use crate::env::XdgVar;
 use crate::env::{get_appname, getenv_resolved, xdg_home, xdg_var};
 use crate::eval::funcs::builtin::EvalFuncData;
+use crate::eval::typval::tv_dict_alloc_ret;
 use crate::eval::typval::{NumBuf, dict_get_bool, dict_has_key, tv_list_alloc_ret};
 use crate::ex_cmds::check_secure;
 use crate::ex_docmd::{Expansion, eval_vars};
@@ -33,7 +34,7 @@ use core::ffi::c_int;
 
 /// `environ()` — the process environment as a Dictionary.
 pub fn f_environ(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    dict_alloc_ret(result);
+    tv_dict_alloc_ret(result);
     let env = copy_environment();
     // Walked backwards, so that when a name appears twice the *first*
     // entry is the one that survives the duplicate check below.
@@ -269,7 +270,7 @@ pub fn f_swapinfo(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     // The dict is allocated into the return value first, so `swapfile_dict`
     // has somewhere to write.
-    dict_alloc_ret(result);
+    tv_dict_alloc_ret(result);
     let fname = numbuf.string(&args[0]);
     swapfile_dict(fname, &mut result.dict_mut().expect("just allocated"));
 }

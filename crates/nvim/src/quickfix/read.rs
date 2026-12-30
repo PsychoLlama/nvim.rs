@@ -143,7 +143,7 @@ impl Reader {
             }
             Input::Value(tv) => {
                 if tv.v_type() == VAR_STRING as VarType {
-                    Source::Text(crate::eval::list::string_bytes(tv).to_vec(), 0)
+                    Source::Text(tv.string_bytes().to_vec(), 0)
                 } else if tv.v_type() == VAR_LIST as VarType {
                     match list_of(tv) {
                         Some(list) => Source::List(list, 0),
@@ -269,7 +269,7 @@ impl Reader {
         let Some(item) = items.get(*at) else {
             return Status::EndOfInput;
         };
-        let text = crate::eval::list::string_bytes(&item.li_tv).to_vec();
+        let text = item.li_tv.string_bytes().to_vec();
         *at += 1;
         drop(held);
         self.set_line(&text);

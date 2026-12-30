@@ -11,6 +11,7 @@ use crate::cmdexpand::Scored;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cmdexpand::fuzzy_sorted;
 use crate::cstr;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::input::Remap;
 use crate::keycodes::ModMask;
 use crate::keycodes::{SpecialKey, key_unescape};
@@ -37,12 +38,12 @@ static EXPAND_BUFFER: GlobalCell<bool> = GlobalCell::new(false);
 /// `local` marks a buffer-local mapping with `@`.
 pub(crate) fn showmap(mp: &MapBlock, local: bool) {
     let rhs = &mp.m_rhs;
-    let filtered = message_filtered(mp.m_keys.as_cstr())
-        && message_filtered(rhs.str.as_cstr())
+    let filtered = cmdmod_filters_out(mp.m_keys.as_cstr())
+        && cmdmod_filters_out(rhs.str.as_cstr())
         && rhs
             .desc
             .as_ref()
-            .is_none_or(|desc| message_filtered(desc.as_cstr()));
+            .is_none_or(|desc| cmdmod_filters_out(desc.as_cstr()));
     if filtered {
         return;
     }

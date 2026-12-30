@@ -659,7 +659,7 @@ impl Drop for CmdModScope {
     fn drop(&mut self) {
         // The clone shares the `:filter` pattern and program with the cell,
         // which is what lets `undo_cmdmod` free them while the cell still
-        // answers `message_filtered` for anything it says on the way out.
+        // answers `cmdmod_filters_out` for anything it says on the way out.
         let mut live = CMDMOD.with(Clone::clone);
         undo_cmdmod(&mut live);
         CMDMOD.set(core::mem::take(&mut self.saved));

@@ -54,8 +54,8 @@ use crate::search::FORWARD;
 use crate::terminal::buf_terminal_running;
 use crate::types::{CmdModFlags, ExArg, Failed, LineNr, OptInt};
 use crate::window::{
-    NotClosed, check_can_set_curbuf_forceit, last_window, one_window, swbuf_goto_win_with_buf,
-    win_close, win_locked, win_split,
+    check_can_set_curbuf_forceit, is_last_window, only_window, swbuf_goto_win_with_buf, win_close,
+    win_locked, win_split,
 };
 use crate::winlayer::{TabPage, buffers, first_window, last_window as last_listed_window, windows};
 use i18n::ngettext;
@@ -63,7 +63,7 @@ use i18n::ngettext;
 use super::expand::find_buf;
 use crate::normal::visual_active;
 
-/// A pristine `Cleanup` for [`enter_cleanup_now`] to fill in.
+/// A pristine `Cleanup` for [`enter_cleanup`] to fill in.
 const NO_CLEANUP: Cleanup = Cleanup {
     pending: 0,
     exception: None,
@@ -77,28 +77,8 @@ const NO_CLEANUP: Cleanup = Cleanup {
 // one-line body is the only unchecked line the neighbour costs, however many
 // times it is called.
 
-/// Reset the error/interrupt/exception state, so that `aborting()` answers
-/// false while a window or buffer is closed. Paired with [`leave_cleanup_now`].
-fn enter_cleanup_now(cs: &mut Cleanup) {
-    enter_cleanup(cs);
-}
-
-/// Restore what [`enter_cleanup_now`] saved, unless a new aborting error,
-/// interrupt or uncaught exception has discarded it.
-fn leave_cleanup_now(cs: &mut Cleanup) {
-    leave_cleanup(cs);
-}
-fn close_win(win: Win, free_buf: bool, force: bool) -> Result<(), NotClosed> {
-    win_close(win, free_buf, force)
-}
 fn window_locked(win: Win) -> bool {
     win_locked(win) != 0
-}
-fn is_last_window(win: Win) -> bool {
-    last_window(win)
-}
-fn is_autocmd_window(win: Win) -> bool {
-    is_ctx_win(win)
 }
 fn split_window() -> Result<(), Failed> {
     win_split(0, 0)
@@ -112,28 +92,15 @@ fn window_showing(buffer: Buf) -> bool {
 fn forget_jumps(win: Win, fnum: c_int) {
     win.forget_file_in_jumplist(Handle::from_number(fnum));
 }
-fn may_abandon(buffer: Buf, forceit: bool) -> bool {
-    can_abandon(buffer, forceit)
-}
-
 /// The "save changes?" dialog. Re-enters, and may free the buffer.
 fn ask_about_changes(buffer: Buf) {
     dialog_changed(buffer, false);
-}
-fn ask_about_terminal(buffer: Buf) -> bool {
-    dialog_close_terminal(buffer)
-}
-fn terminal_alive(buffer: Buf) -> bool {
-    buf_terminal_running(buffer)
 }
 fn is_quickfix(buffer: Buf) -> bool {
     buf_is_quickfix(Some(buffer))
 }
 fn recover_swapfile() {
     ml_recover(false);
-}
-fn put_message(msg: &CStr) {
-    msg_str(msg);
 }
 fn err_nobufnr(n: int64_t) {
     semsg!("E86: Buffer {n} does not exist");
@@ -195,14 +162,14 @@ pub fn goto_buffer(excmd: &mut ExArg, start: c_int, dir: c_int, count: c_int) {
 
     if SWAP_EXISTS_ACTION.get() == SEA_QUIT && split {
         // Reset the error state, so aborting() is false while the window
-        // closes; `leave_cleanup_now` restores it.
+        // closes; `leave_cleanup` restores it.
         let mut cs = NO_CLEANUP;
-        enter_cleanup_now(&mut cs);
+        enter_cleanup(&mut cs);
         // Quitting means closing the split window, nothing else.
-        let _ = close_win(Win::current(), true, false);
+        let _ = win_close(Win::current(), true, false);
         SWAP_EXISTS_ACTION.set(save_sea);
         SWAP_EXISTS_DID_QUIT.set(true);
-        leave_cleanup_now(&mut cs);
+        leave_cleanup(&mut cs);
     } else {
         handle_swap_exists(Some(old_curbuf));
     }
@@ -216,9 +183,9 @@ pub(crate) fn handle_swap_exists(old_curbuf: Option<BufRef>) {
 
     if SWAP_EXISTS_ACTION.get() == SEA_QUIT {
         // Reset the error state, so aborting() is false while the buffer
-        // closes; `leave_cleanup_now` restores it.
+        // closes; `leave_cleanup` restores it.
         let mut cs = NO_CLEANUP;
-        enter_cleanup_now(&mut cs);
+        enter_cleanup(&mut cs);
         // User selected Quit at ATTENTION prompt.  Go back to previous buffer.
         // If that buffer is gone or the same as the current one, open a new,
         // empty buffer.
@@ -241,10 +208,10 @@ pub(crate) fn handle_swap_exists(old_curbuf: Option<BufRef>) {
             Some(buf) => Some(buf),
             None => {
                 // Block autocommands here because curwin->w_buffer may be NULL.
-                block_autocmds_now();
+                block_autocmds();
                 let flags = BLN_CURBUF | BLN_LISTED;
                 let buf = buflist_new(None, None, LineNr::ONE, flags);
-                unblock_autocmds_now();
+                unblock_autocmds();
                 buf
             }
         };
@@ -255,17 +222,17 @@ pub(crate) fn handle_swap_exists(old_curbuf: Option<BufRef>) {
             }
         }
         // If "old_curbuf" is NULL we are in big trouble here...
-        leave_cleanup_now(&mut cs);
+        leave_cleanup(&mut cs);
     } else if SWAP_EXISTS_ACTION.get() == SEA_RECOVER {
         let mut cs = NO_CLEANUP;
-        enter_cleanup_now(&mut cs);
+        enter_cleanup(&mut cs);
         // User selected Recover at ATTENTION prompt.
         MSG_SCROLL.set(1);
         recover_swapfile();
-        put_message(c"\n"); // don't overwrite the last message
+        msg_str(c"\n"); // don't overwrite the last message
         CMDLINE_ROW.set(MSG_ROW.get());
         do_modelines(OptionSetFlags::NONE);
-        leave_cleanup_now(&mut cs);
+        leave_cleanup(&mut cs);
     }
     SWAP_EXISTS_ACTION.set(SEA_NONE);
 }
@@ -405,10 +372,10 @@ fn empty_curbuf(close_others: bool, forceit: c_int, action: c_int) -> Result<(),
             || windows()
                 .take_while(|wp| !wp.w_floating())
                 .any(|wp| !wp.w_buffer().is_current());
-        close_all_windows(buf, can_close_all_others);
+        close_windows(buf, can_close_all_others);
     }
 
-    set_pcmark();
+    setpcmark();
     let one = newlnum::ONE as LineNr;
     let flags = EcmdFlags::FORCEIT.when(forceit != 0);
     let retval = edit_file(0, None, one, flags, Win::current());
@@ -509,7 +476,7 @@ fn do_buffer_ext(
     }
 
     // Check if the current buffer may be abandoned.
-    if action == DOBUF_GOTO && !may_abandon(Buf::current(), forceit) {
+    if action == DOBUF_GOTO && !can_abandon(Buf::current(), forceit) {
         if confirming() && p_write() {
             let bufref = BufRef::of(buf);
             ask_about_changes(Buf::current());
@@ -518,7 +485,7 @@ fn do_buffer_ext(
                 return Err(Failed);
             }
         }
-        if is_changed(Buf::current()) {
+        if buf_is_changed(Buf::current()) {
             no_write_message();
             return Err(Failed);
         }
@@ -533,7 +500,7 @@ fn do_buffer_ext(
         win.set_wo_crb(0);
     }
 
-    if aborting_now() {
+    if aborting() {
         return Err(Failed); // autocmds may abort script processing
     }
 
@@ -571,10 +538,10 @@ type Located = Result<Option<Buf>, ()>;
 fn locate_arm(start: c_int, dir: c_int, count: c_int, flags: c_int, unload: bool) -> Located {
     let mut count = count;
     let from = match start {
-        s if s == DOBUF_FIRST => first_buf(),
+        s if s == DOBUF_FIRST => first_buffer(),
         // `DOBUF_LAST`, which c2rust dropped for want of a use.
-        2 => last_buf(),
-        _ => current_buf(),
+        2 => last_buffer(),
+        _ => Buf::current_or_none(),
     };
 
     if start == DOBUF_MOD {
@@ -585,16 +552,16 @@ fn locate_arm(start: c_int, dir: c_int, count: c_int, flags: c_int, unload: bool
         while count > 0 {
             count -= 1;
             loop {
-                let Some(next) = buf.next().or_else(first_buf) else {
+                let Some(next) = buf.next().or_else(first_buffer) else {
                     return Ok(None);
                 };
                 buf = next;
-                if buf == Buf::current() || is_changed(buf) {
+                if buf == Buf::current() || buf_is_changed(buf) {
                     break;
                 }
             }
         }
-        if !is_changed(buf) {
+        if !buf_is_changed(buf) {
             err(c"E84: No modified buffer found");
             return Err(());
         }
@@ -637,9 +604,9 @@ fn step_to_listed(buffer: Buf, dir: c_int, count: c_int, flags: c_int, unload: b
             bp = Some(buffer);
         }
         let step = if dir == FORWARD as c_int {
-            buffer.next().or_else(first_buf)
+            buffer.next().or_else(first_buffer)
         } else {
-            buffer.prev().or_else(last_buf)
+            buffer.prev().or_else(last_buffer)
         };
         let Some(next) = step else {
             return Ok(None);
@@ -704,7 +671,7 @@ fn unload_buffer(
 
     // When closing the current buffer stop Visual mode.
     if buffer.raw() == Buf::current_raw() && visual_active() {
-        end_visual();
+        end_visual_mode();
     }
 
     // If deleting the last (listed) buffer, make it empty.
@@ -719,9 +686,9 @@ fn unload_buffer(
     // a window with this buffer.
     while buffer.raw() == Buf::current_raw()
         && !(window_locked(Win::current()) || Win::current().buffer().b_locked() > 0)
-        && (last_listed_window().is_some_and(is_autocmd_window) || !is_last_window(Win::current()))
+        && (last_listed_window().is_some_and(is_ctx_win) || !is_last_window(Win::current()))
     {
-        if close_win(Win::current(), false, false).is_err() {
+        if win_close(Win::current(), false, false).is_err() {
             break;
         }
     }
@@ -733,7 +700,7 @@ fn unload_buffer(
             forget_jumps(Win::current(), buf_fnum);
         }
 
-        close_all_windows(buffer, false);
+        close_windows(buffer, false);
         // `close_windows` refuses to close the current tab page's last
         // non-floating window. If that still shows the buffer, retry the
         // delete from there.
@@ -741,7 +708,7 @@ fn unload_buffer(
             && buffer.raw() != Buf::current_raw()
             && bufref.valid()
             && holder.w_buffer() == buffer
-            && one_window(holder, None)
+            && only_window(holder, None)
         {
             // Into the holder without entering it: the caller keeps focus,
             // and BufEnter does not fire for the buffer being deleted. The
@@ -778,7 +745,7 @@ fn unload_buffer(
 /// `Some(FAIL)` means the caller must stop; the dialogs re-enter, so `bufref`
 /// re-validates `buf` after each.
 fn refuse_unload(buffer: Buf, bufref: BufRef, flags: c_int) -> Option<Result<(), Failed>> {
-    if flags & DOBUF_FORCEIT == 0 && is_changed(buffer) {
+    if flags & DOBUF_FORCEIT == 0 && buf_is_changed(buffer) {
         if confirming() && p_write() {
             ask_about_changes(buffer);
             // Autocommand deleted buffer, oops! It's not changed now.  If it's
@@ -787,7 +754,7 @@ fn refuse_unload(buffer: Buf, bufref: BufRef, flags: c_int) -> Option<Result<(),
             let Some(buf) = bufref.get() else {
                 return Some(Err(Failed));
             };
-            if is_changed(buf) {
+            if buf_is_changed(buf) {
                 return Some(Err(Failed));
             }
         } else {
@@ -797,9 +764,9 @@ fn refuse_unload(buffer: Buf, bufref: BufRef, flags: c_int) -> Option<Result<(),
         }
     }
 
-    if flags & DOBUF_FORCEIT == 0 && buffer.terminal().is_some() && terminal_alive(buffer) {
+    if flags & DOBUF_FORCEIT == 0 && buffer.terminal().is_some() && buf_terminal_running(buffer) {
         if confirming() {
-            if !ask_about_terminal(buffer) {
+            if !dialog_close_terminal(buffer) {
                 return Some(Err(Failed));
             }
         } else {

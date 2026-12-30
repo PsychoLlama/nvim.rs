@@ -53,12 +53,6 @@ use crate::window::lastwin_nofloating;
 
 static DID_SHOW_EXT_RULER: GlobalCell<bool> = GlobalCell::new(false);
 
-/// The screen grid itself, which is what everything but a floating window's
-/// status line and the ruler-in-the-message-area is drawn on.
-fn screen_canvas() -> GridRef {
-    default_grid_ref()
-}
-
 /// Where one of the four formats is drawn, and what it is drawn with.
 #[derive(Debug)]
 struct Target {
@@ -100,7 +94,7 @@ impl Target {
         let floating = win.is_some_and(|w| w.w_floating()) && !is_stl_global;
         // A floating window owns its grid allocation.
         let own = || win.expect("a float is a window").grid_alloc();
-        let canvas = if floating { own() } else { screen_canvas() };
+        let canvas = if floating { own() } else { default_grid_ref() };
 
         let Some(win) = win else {
             // 'tabline', always on the first row of the screen.
@@ -139,7 +133,7 @@ impl Target {
                 maxwidth,
                 fillchar: win.fcs_wbr(),
                 group,
-                attr: win_hl(win, group as c_int),
+                attr: win_hl_attr(win, group as c_int),
             };
             let wbr = local_or_global(&win.read().w_onebuf_opt.wo_wbr, P_WBR).get();
             let source = Source {
@@ -231,7 +225,7 @@ impl Target {
             maxwidth,
             fillchar,
             group,
-            attr: win_hl(win, group as c_int),
+            attr: win_hl_attr(win, group as c_int),
         };
         (target.maxwidth > 0).then_some((target, source))
     }
@@ -345,7 +339,7 @@ fn paint_chunks(
         let src = line.get(p..).unwrap_or_default();
         let tsize = transstr_into(src, textlen, &mut transbuf, true);
         match content.as_deref_mut() {
-            None => col += paint_text(col, &transbuf[..tsize], curattr),
+            None => col += grid_line_puts(col, &transbuf[..tsize], curattr),
             Some(content) => push_chunk(content, curattr, &transbuf[..tsize], curgroup),
         }
 
@@ -353,7 +347,7 @@ fn paint_chunks(
         p = run.start;
         (curattr, curgroup) = run_highlight(run, target, curattr, win);
         if curattr != target.attr {
-            curattr = combine_attr(target.attr, curattr);
+            curattr = hl_combine_attr(target.attr, curattr);
         }
     }
     (col, curattr)
@@ -367,7 +361,7 @@ fn run_highlight(run: &Run, target: &Target, curattr: c_int, win: Option<Win>) -
             // `%#Group#` and `%$Group$`.
             let new_attr = syn_id2attr(group);
             let attr = if run.layer == Layer::Combined {
-                combine_attr(curattr, new_attr)
+                hl_combine_attr(curattr, new_attr)
             } else {
                 new_attr
             };
@@ -480,8 +474,8 @@ fn draw_custom(window: Option<Win>, draw_winbar: bool, draw_ruler: bool, ui_even
         DID_SHOW_EXT_RULER.set(true);
         return;
     }
-    paint_fill(col, start_col + target.maxwidth, target.fillchar, curattr);
-    paint_flush();
+    grid_line_fill(col, start_col + target.maxwidth, target.fillchar, curattr);
+    grid_line_flush();
 }
 
 /// Redraw `window`'s window bar from `'winbar'`.
@@ -495,7 +489,7 @@ pub fn win_redr_winbar(window: Win) {
     ENTERED.set(true);
     let win = window;
     if win.w_winbar_height() != 0
-        && is_redrawing()
+        && redrawing()
         && (P_WBR.first_byte() != 0 || !win.read().w_onebuf_opt.wo_wbr.bytes().is_empty())
     {
         win_redr_custom(Some(window), true, false, false);

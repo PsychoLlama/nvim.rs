@@ -32,7 +32,6 @@ use crate::option::vars::{P_LISPWORDS, p_debug, p_paste};
 use crate::option::was_set_insecurely;
 use crate::optionstr::{OptString, OptStringRef};
 use crate::plines::win_charsize;
-use crate::pos::lt;
 use crate::runtime::state::CURRENT_SCTX;
 use crate::search::{findmatch, linewhite};
 use crate::state::MODE_INSERT;
@@ -143,7 +142,7 @@ fn enclosing_open() -> Option<Pos> {
         return findmatch(None, Codepoint::byte(b'['));
     };
     match findmatch(None, Codepoint::byte(b'[')) {
-        Some(square) if !lt(square, paren) => Some(square),
+        Some(square) if !square.is_before(paren) => Some(square),
         _ => Some(paren),
     }
 }

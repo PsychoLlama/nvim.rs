@@ -23,7 +23,7 @@ use core::ffi::c_int;
 use tui::client;
 
 use crate::autocmd::{block_autocmds, is_autocmd_blocked, unblock_autocmds};
-use crate::buffer::{BufRef, buf_get_changedtick, buf_set_changedtick};
+use crate::buffer::{BufRef, buf_set_changedtick};
 use crate::eval::garbage_collect;
 use crate::eval::gc::GARBAGE_COLLECT_AT_EXIT;
 use crate::eval::userfunc::invoke_all_defer;
@@ -44,7 +44,7 @@ use crate::startup::entry::event_teardown;
 use crate::startup::{EX_EXITVAL, EXITING, STDERR_ISATTY, STDOUT_ISATTY, V_DYING};
 use crate::state::mode::EXMODE_ACTIVE;
 use crate::types::{VAR_NUMBER, VarNumber, Vv};
-use crate::ui::{ui_active, ui_call_set_title, ui_flush};
+use crate::ui::{ui_call_set_title, ui_count, ui_flush};
 
 use crate::winlayer::{Buf, WinId, buffers, first_tab, first_window};
 /// Shut the process down. Every exit path ends here, including the ones that
@@ -97,7 +97,7 @@ pub fn os_exit(mut r: c_int) -> ! {
 /// Prompts and dialogs should not wait for a key: there is no chance of
 /// meaningful input. After a deadly signal, or exiting without a UI.
 pub(crate) fn input_unanswerable() -> bool {
-    V_DYING.get() != 0 || (EXITING.get() && ui_active() == 0)
+    V_DYING.get() != 0 || (EXITING.get() && ui_count() == 0)
 }
 
 pub fn getout(mut exitval: c_int) -> ! {
@@ -141,7 +141,7 @@ pub fn getout(mut exitval: c_int) -> ! {
                 // An autocommand may already have closed the buffer, so the
                 // window's buffer is looked up by number before it is read.
                 let live = wp.surviving_buffer();
-                if let Some(buffer) = live.filter(|b| buf_get_changedtick(*b) != -1) {
+                if let Some(buffer) = live.filter(|b| b.b_changedtick() != -1) {
                     let bufref = BufRef::of(buffer);
                     let fname = buffer.read().name.shown().map(XString::from_cstr);
                     let event = AutoEvent::BufWinLeave;

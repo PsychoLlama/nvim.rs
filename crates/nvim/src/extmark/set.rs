@@ -11,15 +11,16 @@
 
 #![forbid(unsafe_code)]
 
+use crate::extmark::buf_decor_remove;
+use crate::extmark::buf_put_decor;
+use crate::extmark::buf_signcols_count_range;
+use crate::extmark::decor_redraw;
 use crate::mcursor::mc_on_extmark_set;
 use core::ffi::c_int;
 
-use super::del::del_id;
+use super::del::extmark_del_id;
 use super::{
-    Buf, current_buf, decor_remove, invalidate_decor_state, ns_counter, ns_set_counter,
-    push_savepos, put_decor, redraw_decor, signcols_count_range, tree_clear_tags, tree_del_itr,
-    tree_get_alt, tree_lookup, tree_lookup_ns, tree_move, tree_put, tree_revise_meta,
-    tree_set_tags,
+    Buf, ns_counter, push_savepos, tree_del_itr, tree_lookup, tree_lookup_ns, tree_move, tree_put,
 };
 use crate::decoration::SignCountHalf;
 use crate::decoration::defs::{DecorHighlightInline, DecorInline};
@@ -70,7 +71,7 @@ impl Buf {
         let recorded = !no_undo && !self.undo().is_closed();
         if id == 0 {
             id = ns_counter(&mut self.extmark_ns(), ns_id) + 1;
-            ns_set_counter(&mut self.extmark_ns(), ns_id, id);
+            self.extmark_ns().insert(ns_id, id);
         } else {
             let mut iter = MarkCursor::default();
             let old_mark = tree_lookup_ns(&mut self.marktree(), ns_id, id, false, Some(&mut iter));
@@ -86,7 +87,7 @@ impl Buf {
                     );
                 }
                 if old_mark.is_paired() || end_row > -1 {
-                    del_id(self, ns_id, id);
+                    extmark_del_id(self, ns_id, id);
                 } else {
                     debug_assert!(iter.is_positioned(), "marktree_itr_valid(iter)");
                     if old_mark.pos.row == row
@@ -100,18 +101,19 @@ impl Buf {
                         // cleared it and, setting it, left the key out of
                         // order.)
                         if !mt_invalid(old_mark) && mt_decor_any(old_mark) {
-                            tree_clear_tags(&mut self.marktree(), &iter, MarkFlags::TAGS);
-                            decor_remove(self, row, row, col.get(), mt_decor(old_mark), true);
+                            self.marktree().clear_tags(&iter, MarkFlags::TAGS);
+                            buf_decor_remove(self, row, row, col.get(), mt_decor(old_mark), true);
                         }
                         // The gravity is the key's own already.
-                        tree_set_tags(&mut self.marktree(), &iter, flags.masked(MarkFlags::TAGS));
+                        self.marktree()
+                            .set_tags(&iter, flags.masked(MarkFlags::TAGS));
                         self.marktree().set_data(&iter, decor);
-                        tree_revise_meta(&mut self.marktree(), &mut iter, old_mark);
+                        self.marktree().recount(&mut iter, old_mark);
                         revised = true;
                     } else {
                         tree_del_itr(&mut self.marktree(), &mut iter, false);
                         if !mt_invalid(old_mark) {
-                            decor_remove(
+                            buf_decor_remove(
                                 self,
                                 old_mark.pos.row,
                                 old_mark.pos.row,
@@ -124,7 +126,7 @@ impl Buf {
                 }
             } else {
                 let highest = ns_counter(&mut self.extmark_ns(), ns_id).max(id);
-                ns_set_counter(&mut self.extmark_ns(), ns_id, highest);
+                self.extmark_ns().insert(ns_id, highest);
             }
         }
 
@@ -146,7 +148,7 @@ impl Buf {
                 end_col.get(),
                 end_right_gravity,
             );
-            invalidate_decor_state(self);
+            self.invalidate_decor_state();
 
             // Created: undo leaves the mark where the splice replay puts it
             // (it did not exist before the edit), but redo must re-apply the
@@ -163,8 +165,8 @@ impl Buf {
 
         if !decor_flags.is_empty() || decor.is_ext() {
             let last_row = if end_row > -1 { end_row } else { row };
-            put_decor(self, decor, row, last_row);
-            redraw_decor(self, row, last_row, col.get(), decor);
+            buf_put_decor(self, decor, row, last_row);
+            decor_redraw(self, row, last_row, col.get(), decor);
         }
 
         if let Some(idp) = idp {
@@ -241,30 +243,30 @@ pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr
     // Only the position before the undo needs redrawing here; the position
     // after it is marked changed anyway.
     if !invalid && mt_decor_any(key) && key.pos.row != row {
-        redraw_decor(buffer, key.pos.row, key.pos.row, key.pos.col, mt_decor(key));
+        decor_redraw(buffer, key.pos.row, key.pos.row, key.pos.col, mt_decor(key));
     }
 
     let mut row1 = 0;
     let mut row2 = 0;
     let mut alt_iter = iter.clone();
-    let alt = tree_get_alt(&mut buffer.marktree(), key, Some(&mut alt_iter));
+    let alt = buffer.marktree().other_half(key, Some(&mut alt_iter));
 
     if invalid {
-        tree_clear_tags(&mut buffer.marktree(), &iter, mark_tag::INVALID);
-        tree_clear_tags(&mut buffer.marktree(), &alt_iter, mark_tag::INVALID);
+        buffer.marktree().clear_tags(&iter, mark_tag::INVALID);
+        buffer.marktree().clear_tags(&alt_iter, mark_tag::INVALID);
         let (revised, old) = if key.is_end() {
             (&mut alt_iter, alt)
         } else {
             (&mut iter, key)
         };
-        tree_revise_meta(&mut buffer.marktree(), revised, old);
+        buffer.marktree().recount(revised, old);
     } else if !mt_invalid(key)
         && key.flags.has(mark_tag::DECOR_SIGNTEXT)
         && buffer.read().b_signcols.autom
     {
         row1 = alt.pos.row.min(key.pos.row.min(row));
         row2 = alt.pos.row.max(key.pos.row.max(row));
-        signcols_count_range(
+        buf_signcols_count_range(
             buffer,
             row1,
             last_line().min(row2),
@@ -278,7 +280,7 @@ pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr
     }
 
     if invalid {
-        put_decor(
+        buf_put_decor(
             buffer,
             mt_decor(key),
             row.min(alt.pos.row),
@@ -288,7 +290,7 @@ pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr
         && key.flags.has(mark_tag::DECOR_SIGNTEXT)
         && buffer.read().b_signcols.autom
     {
-        signcols_count_range(buffer, row1, last_line().min(row2), 0, SignCountHalf::Add);
+        buf_signcols_count_range(buffer, row1, last_line().min(row2), 0, SignCountHalf::Add);
     }
 }
 
@@ -296,5 +298,5 @@ pub(crate) fn extmark_setraw(buffer: Buf, mark: uint64_t, row: c_int, col: ColNr
 /// which upstream reads here even though every other line in
 /// [`extmark_setraw`] is about `buffer`.
 fn last_line() -> c_int {
-    (current_buf().line_count() - 1).get()
+    (Buf::current().line_count() - 1).get()
 }

@@ -36,7 +36,7 @@ pub(crate) struct CmdlineColorChunk {
 /// it, `cmdbuff[cmdlen]` is always a NUL, and a NULL `cmdbuff` means no
 /// command line is in use at all. All four live here instead, and the one
 /// operation that used to move the allocation out from under every pointer
-/// into it -- `realloc_cmdbuff` -- is [`CmdBuff::reserve`], which cannot be
+/// into it -- C's `realloc_cmdbuff` -- is [`CmdBuff::reserve`], which cannot be
 /// called for one command line and applied to another.
 ///
 /// The `Vec` is kept at its full allocated length rather than at the text's,

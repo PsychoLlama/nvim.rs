@@ -15,7 +15,6 @@
 use super::*;
 use crate::cmdexpand::defs::{ExpandContext, MatchExtra};
 use crate::env::getenv_resolved;
-use crate::eval::list::string_tv;
 use crate::eval::typval::{NumBuf, list_iter};
 use crate::eval::{call_func_retlist, call_func_retstr};
 use crate::fuzzy::{FUZZY_SCORE_NONE, fuzzy_match_str};
@@ -167,8 +166,8 @@ pub(crate) fn expand_shellcmd(filepat: &CStr, flagsarg: ExpandFlags) -> Vec<XStr
 /// does reaches back into the context.
 fn user_expand_args(expand: &Expand) -> [TypVal; 3] {
     [
-        string_tv(expand.pattern_span()),
-        string_tv(expand.line_cstr().to_bytes()),
+        TypVal::string_from(expand.pattern_span()),
+        TypVal::string_from(expand.line_cstr().to_bytes()),
         TypVal::Number(VarNumber::from(expand.col)),
     ]
 }

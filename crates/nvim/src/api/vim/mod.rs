@@ -17,9 +17,7 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{
     apply_autocmds, block_autocmds, may_trigger_vim_suspend_resume, unblock_autocmds,
 };
-use crate::buffer::{
-    buf_close_terminal, buf_get_changedtick, buflist_new, buflist_nr2name, do_buffer,
-};
+use crate::buffer::{buf_close_terminal, buflist_new, buflist_nr2name, do_buffer};
 use crate::channel::{
     ChannelRef, alloc_channel, channel_all_info, channel_decref, channel_info, channel_send,
     with_channel,
@@ -56,7 +54,7 @@ use crate::highlight_group::{
 };
 use crate::input::state::{TYPEBUF_WAS_FILLED, VGETC_BUSY};
 use crate::input::{ins_typebuf, paste_store};
-use crate::insexpand::get_cot_flags;
+use crate::insexpand::completeopt_flags;
 use crate::keycodes::ReplaceFlags;
 use crate::keycodes::replace_termcodes;
 use crate::log::{G_STATS, LOGLVL_DBG};
@@ -71,7 +69,6 @@ use crate::message::state::{
     DID_EMSG, LINES_LEFT, MSG_DIDANY, MSG_NO_MORE, MSG_SCROLL, NEED_WAIT_RETURN,
 };
 use crate::message::{msg_id_exists, msg_multihl, verbose_enter, verbose_leave, verbose_stop};
-use crate::r#move::{changed_window_setting, update_topline, validate_cursor};
 use crate::msgpack_rpc::channel::rpc_set_client_info;
 use crate::msgpack_rpc::unpacker::unpack;
 use crate::normal::reset_visual_and_resel;
@@ -108,7 +105,7 @@ use crate::types::{
 };
 use crate::ui::state::COLUMNS;
 use crate::ui::{ui_array, ui_call_screenshot, ui_flush};
-use crate::window::{goto_tabpage_tp, goto_tabpage_win, win_find_tabpage};
+use crate::window::{goto_tab, goto_tabpage_win, win_find_tabpage};
 use crate::winlayer::graph::{CMDWIN_BUF, CMDWIN_TYPE};
 use luajit::ffi::LUA_NOREF;
 

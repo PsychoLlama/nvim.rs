@@ -25,9 +25,7 @@ use crate::api::private::validate::{Bad, err_expected, err_invalid};
 use crate::api_error;
 use crate::option::defs::OptionSetFlags;
 use crate::path::MAXPATHL;
-use crate::statusline::{
-    SIGN_SHOW_MAX, StcLine, StlJob, fillchar_status_of, push, put, stl_is_global,
-};
+use crate::statusline::{SIGN_SHOW_MAX, StcLine, StlJob, fillchar_status_of, stl_is_global};
 use crate::winlayer::Win;
 use ::statusline::{Highlight, Layer, Run};
 
@@ -96,22 +94,14 @@ pub fn nvim_eval_statusline(
     };
     // The expander re-enters the editor; nothing is held across it.
     let built = job.run();
-    put(
-        &mut result,
-        c"width",
-        Object::integer(Integer::from(built.width)),
-    );
+    result.insert(c"width", Object::integer(Integer::from(built.width)));
     win.set_wo_crb(crb_save);
 
     if want_hl {
         let hl = highlight_dicts(&ctx, opts, &built.hl);
-        put(&mut result, c"highlights", Object::array(hl));
+        result.insert(c"highlights", Object::array(hl));
     }
-    put(
-        &mut result,
-        c"str",
-        Object::string(ApiString::from_bytes(&built.text)),
-    );
+    result.insert(c"str", Object::string(ApiString::from_bytes(&built.text)));
     Ok(result.into())
 }
 
@@ -267,16 +257,11 @@ fn highlight_dicts(ctx: &Context, opts: &KeyDict_eval_statusline, runs: &[Run]) 
     // opens the list.
     if runs.first().is_none_or(|run| run.start != 0) {
         let mut info = DictBuilder::with_capacity(3);
-        put(&mut info, c"start", Object::integer(0));
-        put(
-            &mut info,
-            c"group",
-            Object::string(ApiString::from_cstr(dfltname)),
-        );
-        let mut groups = Vec::with_capacity(1);
-        push(&mut groups, Object::string(ApiString::from_cstr(dfltname)));
-        put(&mut info, c"groups", Object::array(groups));
-        push(&mut values, Object::dict(info));
+        info.insert(c"start", Object::integer(0));
+        info.insert(c"group", Object::string(ApiString::from_cstr(dfltname)));
+        let groups = vec![Object::string(ApiString::from_cstr(dfltname))];
+        info.insert(c"groups", Object::array(groups));
+        values.push(Object::dict(info));
     }
 
     for run in runs {
@@ -304,20 +289,16 @@ fn highlight_dicts(ctx: &Context, opts: &KeyDict_eval_statusline, runs: &[Run]) 
         };
 
         let mut info = DictBuilder::with_capacity(3);
-        put(
-            &mut info,
-            c"start",
-            Object::integer(len_as_integer(run.start)),
-        );
+        info.insert(c"start", Object::integer(len_as_integer(run.start)));
         let (grp, comb) = (ApiString::from_cstr(grpname), ApiString::from_cstr(combine));
-        put(&mut info, c"group", Object::string(grp.clone()));
+        info.insert(c"group", Object::string(grp.clone()));
         let mut groups = Vec::with_capacity(1 + size_t::from(!ptr::eq(combine, grpname)));
         if !ptr::eq(combine, grpname) {
-            push(&mut groups, Object::string(comb));
+            groups.push(Object::string(comb));
         }
-        push(&mut groups, Object::string(grp));
-        put(&mut info, c"groups", Object::array(groups));
-        push(&mut values, Object::dict(info));
+        groups.push(Object::string(grp));
+        info.insert(c"groups", Object::array(groups));
+        values.push(Object::dict(info));
     }
     values.into()
 }
@@ -330,7 +311,7 @@ pub fn nvim__complete_set(
 ) -> Result<ApiDict, Error> {
     let mut rv = DictBuilder::with_capacity(2);
     let opts = &*opts;
-    if get_cot_flags() & OPT_COT_FLAG_POPUP == 0 {
+    if completeopt_flags() & OPT_COT_FLAG_POPUP == 0 {
         return Err(Error::exception(
             c"completeopt option does not include popup",
         ));
@@ -338,8 +319,8 @@ pub fn nvim__complete_set(
     if let Some(info) = opts.info.as_ref() {
         let win = pum_set_info(number_as_int(index), info.as_bytes());
         if let Some(win) = win {
-            put(&mut rv, c"winid", Object::window(win.handle()));
-            put(&mut rv, c"bufnr", Object::buffer(win.buffer().handle()));
+            rv.insert(c"winid", Object::window(win.handle()));
+            rv.insert(c"bufnr", Object::buffer(win.buffer().handle()));
         }
     }
     Ok(rv.into())

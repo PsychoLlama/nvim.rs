@@ -12,11 +12,13 @@
 #![forbid(unsafe_code)]
 
 use super::{
-    Container, DictArg, ListArg, char_len, check_lock, copy_tv, cstr_of_chk, err,
-    err_not_countable, number_of, starts_with_ic, string_bytes,
+    Container, DictArg, ListArg, check_lock, cstr_of_chk, err, err_not_countable, number_of,
+    starts_with_ic,
 };
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::NumBuf;
+use crate::eval::typval::tv_copy;
+use crate::mbyte::cluster_len;
 use crate::message::{E_INVARG, E_LISTBLOBREQ};
 use crate::narrow::number_as_int;
 use crate::os::libc::int64_t;
@@ -32,7 +34,7 @@ pub fn f_add(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
         Container::List(l) => {
             if !check_lock(l.locked(), c"add() argument") {
                 l.append_tv(&args[1]);
-                copy_tv(&args[0], result);
+                tv_copy(&args[0], result);
             }
         }
         Container::Blob(b) => {
@@ -43,7 +45,7 @@ pub fn f_add(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
                     // Upstream's `(uint8_t)n`: a Number wider than a byte
                     // wraps, and `add(0z, 300)` appending 0x2C is observable.
                     b.push(n.to_le_bytes()[0]);
-                    copy_tv(&args[0], result);
+                    tv_copy(&args[0], result);
                 }
             }
         }
@@ -74,7 +76,7 @@ fn count_string(hay: &[u8], needle: &[u8], ic: bool) -> VarNumber {
                 // terminator when the match ended the string.
                 at = (at + needle.len()).min(hay.len());
             } else {
-                at += char_len(&hay[at..]).min(hay.len() - at);
+                at += cluster_len(&hay[at..]).min(hay.len() - at);
             }
         }
     } else {
@@ -133,7 +135,7 @@ pub fn f_count(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     if !error {
         match Container::of(&args[0]) {
             Container::Str(_) => {
-                let hay = string_bytes(&args[0]);
+                let hay = args[0].string_bytes();
                 let mut numbuf = NumBuf::new();
                 if let Some(needle) = cstr_of_chk(&args[1], &mut numbuf) {
                     n = count_string(hay, needle.to_bytes(), ic);

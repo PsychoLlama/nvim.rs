@@ -9,12 +9,12 @@
 
 use super::*;
 use crate::charset::is_word_at;
-use crate::ex_docmd::sourcing_lnum;
 use crate::input::Remap;
 use crate::lua::executor::nlua_set_sctx;
 use crate::mapping::MapTwin;
 use crate::message::msg_put_ascii;
 use crate::message_fmt::{emsg_text, msg_bytes};
+use crate::runtime::sourcing_lnum;
 use crate::winlayer::Buf;
 use ::keymap::{Request, Walked, agrees};
 use core::ffi::c_int;

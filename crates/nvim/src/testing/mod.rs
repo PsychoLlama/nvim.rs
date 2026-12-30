@@ -9,13 +9,14 @@
 //!
 //! Every message is built the same way: [`prepare_assert_error`] opens a
 //! buffer with the sourcing position, [`fill_assert_error`] (or a literal)
-//! describes the failure, and [`report_assert_error`] publishes and releases
+//! describes the failure, and [`assert_error`] publishes and releases
 //! it.
 //!
 //! Ported from the C in `src/nvim/testing.c`.
 
 #![forbid(unsafe_code)]
 
+use crate::eval::vars::assert_error;
 use crate::memory::ThinCString;
 use crate::strings::has_bytes;
 use core::ffi::CStr;
@@ -70,7 +71,7 @@ mod report;
 mod tests;
 
 pub(crate) use fails::f_assert_fails;
-use report::{Expected, fill_assert_error, prepare_assert_error, push_lit, report_assert_error};
+use report::{Expected, fill_assert_error, prepare_assert_error, push_lit};
 
 // ---------------------------------------------------------------------------
 // The checks
@@ -84,7 +85,7 @@ fn assert_equal_common(args: &[TypVal], atype: AssertType) -> bool {
     let mut message = prepare_assert_error();
     let expected = Expected::Value(&args[0]);
     fill_assert_error(&mut message, args.get(2), expected, &args[1], atype);
-    report_assert_error(&message);
+    assert_error(&message);
     false
 }
 
@@ -104,7 +105,7 @@ fn assert_match_common(args: &[TypVal], atype: AssertType) -> bool {
     let mut message = prepare_assert_error();
     let expected = Expected::Value(&args[0]);
     fill_assert_error(&mut message, args.get(2), expected, &args[1], atype);
-    report_assert_error(&message);
+    assert_error(&message);
     false
 }
 
@@ -134,7 +135,7 @@ fn assert_bool(args: &[TypVal], is_true: bool) -> bool {
         actual,
         AssertType::Other,
     );
-    report_assert_error(&message);
+    assert_error(&message);
     false
 }
 
@@ -175,7 +176,7 @@ fn assert_beeps(args: &[TypVal], no_beep: bool) -> bool {
             },
         );
         message.extend_from_slice(cmd.to_bytes());
-        report_assert_error(&message);
+        assert_error(&message);
         held = false;
     }
 
@@ -309,7 +310,7 @@ fn assert_equalfile(args: &[TypVal]) -> bool {
         }
         push_lit(&mut message, c"\"");
     }
-    report_assert_error(&message);
+    assert_error(&message);
     false
 }
 
@@ -356,7 +357,7 @@ fn assert_inrange(args: &[TypVal]) -> bool {
         &args[2],
         AssertType::Other,
     );
-    report_assert_error(&message);
+    assert_error(&message);
     false
 }
 
@@ -403,7 +404,7 @@ pub(crate) fn f_assert_exception(args: &[TypVal], result: &mut TypVal, _fptr: Ev
     if thrown.is_empty() {
         let mut message = prepare_assert_error();
         push_lit(&mut message, c"v:exception is not set");
-        report_assert_error(&message);
+        assert_error(&message);
         result.write_number(1);
     } else if error.is_some_and(|error| !has_bytes(thrown, error.to_bytes())) {
         let mut message = prepare_assert_error();
@@ -416,7 +417,7 @@ pub(crate) fn f_assert_exception(args: &[TypVal], result: &mut TypVal, _fptr: Ev
             &exception,
             AssertType::Other,
         );
-        report_assert_error(&message);
+        assert_error(&message);
         result.write_number(1);
     }
 }
@@ -458,7 +459,7 @@ pub(crate) fn f_assert_report(args: &[TypVal], result: &mut TypVal, _fptr: EvalF
     let mut numbuf = NumBuf::new();
     let mut message = prepare_assert_error();
     message.extend_from_slice(numbuf.bytes(&args[0]));
-    report_assert_error(&message);
+    assert_error(&message);
     result.write_number(1);
 }
 

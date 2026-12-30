@@ -9,7 +9,7 @@ use crate::normal::defs::MotionType;
 use crate::types::{Handle, Key, LineNr};
 use crate::winlayer::{Buf, Win, windows};
 
-use crate::buffer::{buf_is_cmdwin, current_buf};
+use crate::buffer::buf_is_cmdwin;
 use crate::buffer::{buflist_getfile, fileinfo};
 use crate::cursor::check_cursor_col;
 use crate::drawscreen::state::{CLEAR_CMDLINE, MODE_DISPLAYED, REDRAW_MODE};
@@ -235,7 +235,7 @@ pub(crate) fn nv_esc(cmd_arg: &mut CmdArg) {
         && cmd_arg.op().regname().is_unnamed();
     // CTRL-C in the command-line window closes it and puts its line back on
     // the command line.
-    let cmdwin_cancel = cmd_arg.arg != 0 && buf_is_cmdwin(current_buf());
+    let cmdwin_cancel = cmd_arg.arg != 0 && buf_is_cmdwin(Buf::current_or_none());
     if cmdwin_cancel {
         cmdwin_do_action("cancel");
     } else if cmd_arg.arg != 0 {

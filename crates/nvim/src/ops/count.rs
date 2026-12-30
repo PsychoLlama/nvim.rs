@@ -179,7 +179,7 @@ pub fn cursor_pos_info(dict: Option<&mut Dict>) {
 ///
 /// `sel` must be the current window's selection.
 fn measure_selection(sel: VisualSelection) -> Selection {
-    let (mut min, mut max) = if lt(sel.anchor, Win::current().w_cursor()) {
+    let (mut min, mut max) = if sel.anchor.is_before(Win::current().w_cursor()) {
         (sel.anchor, Win::current().w_cursor())
     } else {
         (Win::current().w_cursor(), sel.anchor)
@@ -367,7 +367,7 @@ fn report_counts(counts: &PosCounts, selection: Option<&Selection>) -> String {
             Win::current().cursor().col() + 1,
             Win::current().w_virtcol() + 1,
         );
-        validate_virtcol(Win::current());
+        Win::current().validate_virtcol();
         let at = col_text(col.get(), virtcol.get());
         let width = linetabsize_str(&Lines::current().line(Win::current().cursor().lnum()));
         let of = col_text(get_cursor_line_len().get(), width);

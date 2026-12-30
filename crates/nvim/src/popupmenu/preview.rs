@@ -263,7 +263,7 @@ fn pum_show_info(info: &[u8], repeat: c_int, use_float: bool, prev_selected: c_i
         if !resized
             && Buf::current().b_nwindows() == 1
             && Buf::current().read().name.is_unnamed()
-            && buf_is_nofile(current_buf())
+            && buf_is_nofile(Buf::current_or_none())
             && Buf::current().read().b_p_bh.first_byte() == b'w'
         {
             // Already a "wipeout" buffer: just empty it.
@@ -354,7 +354,7 @@ fn pum_restore_window(curwin_save: WinId, curtab_save: TabId, resized: bool) -> 
         return resized;
     }
     if let Some(tp) = saved_tab.filter(|_| left_tab) {
-        goto_tabpage_tp(tp, false, false);
+        goto_tab(tp, false, false);
     }
 
     // On the first completion, with the preview window not resized, skip
@@ -363,7 +363,7 @@ fn pum_restore_window(curwin_save: WinId, curtab_save: TabId, resized: bool) -> 
         Win::current().set_w_redr_status(false);
     }
 
-    validate_cursor(Win::current());
+    Win::current().validate_cursor();
     redraw_later(Win::current(), UPD_SOME_VALID);
 
     // A resized preview window needs the buffer view updated, which only
@@ -372,7 +372,7 @@ fn pum_restore_window(curwin_save: WinId, curtab_save: TabId, resized: bool) -> 
         let no_sync = Suppress::undo_sync();
         win_enter(saved, true);
         drop(no_sync);
-        update_topline(Win::current());
+        Win::current().update_topline();
     }
 
     // Draw the screen before the menu goes back on top of it, with the
@@ -410,7 +410,7 @@ fn pum_restore_window(curwin_save: WinId, curtab_save: TabId, resized: bool) -> 
 /// menu's placement.
 pub(crate) fn pum_set_selected(n: c_int, repeat: c_int) -> bool {
     let prev_selected = PUM_SELECTED.replace(n);
-    let cot_flags = get_cot_flags();
+    let cot_flags = completeopt_flags();
     let use_float = cot_flags & OPT_COT_FLAG_POPUP != 0;
     let info = pum_selected_info();
 

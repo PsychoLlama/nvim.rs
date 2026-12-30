@@ -227,7 +227,7 @@ impl ComplOrigExtmarks {
 /// Start the completion `complete()` describes: `startcol` is where the
 /// matched text starts (1 is the first column) and `list` holds the matches.
 pub(crate) fn set_completion(mut startcol: ColNr, list: Option<&ListRef>) {
-    let cur_cot_flags = get_cot_flags();
+    let cur_cot_flags = completeopt_flags();
     let compl_longest = cur_cot_flags & OPT_COT_FLAG_LONGEST as c_uint != 0;
     let compl_no_insert = cur_cot_flags & OPT_COT_FLAG_NOINSERT as c_uint != 0;
     let compl_no_select = cur_cot_flags & OPT_COT_FLAG_NOSELECT as c_uint != 0;

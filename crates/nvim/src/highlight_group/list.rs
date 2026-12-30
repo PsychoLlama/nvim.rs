@@ -10,6 +10,7 @@
 use crate::charset::skip;
 use crate::cmdexpand::defs::Candidate;
 use crate::cstr;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::narrow::as_index;
 use crate::narrow::len_as_int;
 use core::ffi::{CStr, c_int};
@@ -21,7 +22,7 @@ use crate::highlight::state::{INCLUDE_DEFAULT, INCLUDE_LINK, INCLUDE_NONE};
 use crate::highlight::{HlAttrFlags, hl_get_font};
 use crate::input::state::GOT_INT;
 use crate::message::state::{MSG_COL, MSG_SILENT};
-use crate::message::{message_filtered, msg_advance, msg_clr_eos, msg_display, msg_str_hl};
+use crate::message::{msg_advance, msg_clr_eos, msg_display, msg_str_hl};
 use crate::option::vars::p_verbose;
 use crate::os::time::os_delay;
 use crate::ui::state::COLUMNS;
@@ -162,7 +163,7 @@ fn list_arg(id: c_int, didh: bool, value: ListValue, name: &CStr) -> bool {
 /// Prints the group with id `id` the way `:highlight {group}` does.
 pub(crate) fn highlight_list_one(id: c_int) {
     let entry = group(id);
-    if message_filtered(entry.name) {
+    if cmdmod_filters_out(entry.name) {
         return;
     }
     // Don't list a specialized `@a.b` group if its parent is used instead.

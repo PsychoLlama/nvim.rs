@@ -34,7 +34,7 @@ use crate::message::{
     verbose_leave, wait_return,
 };
 use crate::message_fmt::{emsg_text, msg_bytes};
-use crate::r#move::{set_topline, validate_cursor};
+use crate::r#move::set_topline;
 use crate::option::vars::p_magic;
 use crate::option::vars::{
     FDO_FLAGS, JOP_FLAGS, P_IC, P_SCS, P_WS, SWB_FLAGS, TC_FLAGS, p_enc, p_ic, p_scs, p_sft, p_tbs,

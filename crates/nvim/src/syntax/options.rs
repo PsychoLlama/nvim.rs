@@ -18,7 +18,6 @@ use crate::types::Failed;
 use core::ffi::{CStr, c_int};
 
 use crate::ascii::ascii_iswhite;
-use crate::charset::vim_isprintc;
 use crate::ex_docmd::ends_excmd;
 use crate::fold::fold_update_all;
 use crate::fold::foldmethod_is_syntax;
@@ -230,7 +229,7 @@ pub(crate) fn read_item_options(
                 // required the `=`, so the character starts at `at + 6`.
                 let cchar = &line[(at + 6).min(line.len())..];
                 *conceal_char = char_at(cchar).get();
-                if !vim_isprintc(Codepoint::new(*conceal_char)) {
+                if !cells::is_printable(Codepoint::new(*conceal_char)) {
                     return Err(SyntaxError::InvalidCchar);
                 }
                 // Upstream advances by `utfc_ptr2len(arg + 6) - 1` *before*

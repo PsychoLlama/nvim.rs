@@ -2,7 +2,7 @@
 //! `flatten()` and friends.
 #![forbid(unsafe_code)]
 
-use super::wrappers::{arg_copy, arg_number_chk};
+use super::wrappers::arg_number_chk;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::CopyWalk;
 use crate::eval::typval::FuncPtr;
@@ -179,7 +179,7 @@ pub fn f_get(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     if let Some(found) = found {
         result.overwrite(found);
     } else if args.len() > 2 {
-        arg_copy(&args[2], result);
+        tv_copy(&args[2], result);
     }
 }
 

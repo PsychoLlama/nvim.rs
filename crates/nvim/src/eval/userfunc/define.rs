@@ -13,6 +13,7 @@ use crate::cstr;
 use crate::lua::executor::nlua_set_sctx;
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_bytes;
+use crate::runtime::sourcing_lnum;
 use crate::runtime::{autoload_name_of, sourcing_name_bytes};
 use crate::semsg;
 use core::ffi::{c_char, c_int};

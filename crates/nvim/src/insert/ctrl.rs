@@ -89,12 +89,12 @@ pub(crate) fn ins_reg() {
     // Don't map the register name.  This also keeps the mode message
     // from being deleted when ESC is hit.
     let raw_key = Keys::unmapped_with_codes();
-    let mut regname = langmap_adjust(get_key());
+    let mut regname = langmap_adjust(plain_vgetc());
     if regname == Key::CTRL_R || regname == Key::CTRL_O || regname == Key::CTRL_P {
         // A third key follows, for a literal register insertion.
         literally = regname;
         add_to_showcmd_c(literally);
-        regname = langmap_adjust(get_key());
+        regname = langmap_adjust(plain_vgetc());
     }
     // A register is named by its character; a key that is not a byte
     // names none.
@@ -176,7 +176,7 @@ pub(crate) fn ins_ctrl_g() {
     // being deleted when ESC is hit.
     let c = {
         let _raw_key = Keys::unmapped_with_codes();
-        get_key()
+        plain_vgetc()
     };
 
     match c {
@@ -218,7 +218,7 @@ pub(crate) fn ins_ctrl_hat() {
         }
     }
     set_iminsert_global(Buf::current());
-    show_mode();
+    showmode();
     // Show or unshow the value of 'keymap' in status lines.
     status_redraw_curbuf();
 }
@@ -345,7 +345,7 @@ pub(crate) fn ins_esc(count: &mut c_int, cmdchar: Key, nomove: bool) -> bool {
     // While recording, and for CTRL-O, the new mode has to be displayed;
     // otherwise the mode message is removed.
     if REG_RECORDING.get() != 0 || !RESTART_EDIT.get().is_nul() {
-        show_mode();
+        showmode();
     } else if p_smd()
         && (GOT_INT.get() || !skip_showmode())
         && !(p_ch() == 0 && !ui_has(UI_MESSAGES))
@@ -385,7 +385,7 @@ pub(crate) fn ins_ctrl_() {
     } else {
         REVINS_SCOL.set(-1);
     }
-    show_mode();
+    showmode();
 }
 
 /// `<Insert>` in Insert mode: toggle between Insert and Replace.
@@ -410,7 +410,7 @@ pub(crate) fn ins_insert(replace_state: c_int) {
     }
     may_trigger_modechanged();
     redo_append_char(Key::from(SpecialKey::Ins));
-    show_mode();
+    showmode();
     ui_cursor_shape();
 }
 
@@ -445,22 +445,10 @@ pub(crate) fn set_can_cindent(val: bool) {
     CAN_CINDENT.set(val);
 }
 
-/// Show the mode message, if 'showmode' asks for one.
-#[inline(always)]
-fn show_mode() -> c_int {
-    showmode()
-}
-
 /// The character under the cursor, `NUL` at the end of the line.
 #[inline(always)]
 fn char_at_cursor() -> c_int {
     gchar_cursor().get()
-}
-
-/// Read the next key, waiting for it if need be.
-#[inline(always)]
-fn get_key() -> Key {
-    plain_vgetc()
 }
 
 /// Beep, or flash, for the 'belloff' reason `flag`.

@@ -19,7 +19,7 @@ use core::ffi::{CStr, c_int};
 
 use ::keys::{Host, MouseAction, MouseButton, NotationError};
 
-use crate::charset::{transchar, vim_isprintc};
+use crate::charset::transchar;
 use crate::cstr;
 use crate::eval::vars::var_string_value;
 use crate::mbyte::Codepoint;
@@ -52,7 +52,7 @@ impl Editor {
 
 impl Host for Editor {
     fn is_printable(&self, c: Codepoint) -> bool {
-        vim_isprintc(c)
+        cells::is_printable(c)
     }
 
     fn display_unprintable(&self, c: Codepoint) -> Vec<u8> {

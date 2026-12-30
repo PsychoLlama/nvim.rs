@@ -13,7 +13,7 @@ use crate::types::{LineNr, OBJECT_TYPE_ARRAY, OBJECT_TYPE_STRING, Object, VarNum
 use crate::winlayer::WinId;
 
 use crate::ascii::{ascii_isdigit, ascii_iswhite};
-use crate::charset::{ptr2cells_at, transstr_owned, vim_isprintc};
+use crate::charset::{ptr2cells_at, transstr_owned};
 use crate::eval::eval_foldtext;
 use crate::eval::vars::{set_vim_var_nr, set_vim_var_string};
 use crate::global_cell::GlobalCell;
@@ -143,7 +143,7 @@ fn printable(mut text: Vec<u8>) -> XString {
         let rest = &text[at..];
         let len = c_cluster_len(rest);
         if len > 1 {
-            if !vim_isprintc(char_at(rest)) {
+            if !cells::is_printable(char_at(rest)) {
                 break;
             }
             at += len - 1;

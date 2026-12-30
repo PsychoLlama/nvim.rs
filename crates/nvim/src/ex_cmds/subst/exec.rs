@@ -44,7 +44,6 @@ use crate::memory::XString;
 use crate::message::E_INTERR;
 use crate::message::{emsg, msg};
 use crate::message_fmt::msg_bytes;
-use crate::r#move::changed_window_setting;
 use crate::narrow::{len_as_int, number_as_int};
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::set_option_direct;
@@ -610,7 +609,7 @@ fn finish(st: &mut Sub, args: &SubArgs) -> c_int {
 
     if SUB_FLAGS.with(|flags| flags.do_ask) && has_any_folding(Win::current()) != 0 {
         // The cursor position may require updating.
-        changed_window_setting(Win::current());
+        Win::current().changed_window_setting();
     }
 
     // Restore the flag values: they can be used for ":&&".

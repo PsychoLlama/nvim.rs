@@ -9,7 +9,7 @@
 //!
 //! Upstream assembles the listing in `NameBuff` and `IObuff`, and
 //! the rule here is the one the rest of the tree already follows: fill them
-//! inside a `with_mut` borrow, then hand them on -- to `message_filtered`, to
+//! inside a `with_mut` borrow, then hand them on -- to `cmdmod_filters_out`, to
 //! `msg_display` -- through the cell rather than through a reference that is
 //! still outstanding, because those callees re-enter the message machinery.
 //!
@@ -19,6 +19,7 @@
 
 use crate::cstr;
 use crate::env::home_to_tilde;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::fileio::Report;
 use crate::formatted;
 use crate::mbyte::Codepoint;
@@ -36,10 +37,7 @@ use crate::mbyte::cp_bounds;
 use crate::memory::XString;
 use crate::message::IOSIZE;
 use crate::message::state::{MSG_COL, MSG_SCROLL, MSG_SCROLLED, NEED_WAIT_RETURN, NO_LINES_MSG};
-use crate::message::{
-    message_filtered, msg, msg_display, msg_ext_set_kind, msg_fit_head, msg_start, set_keep_msg,
-};
-use crate::r#move::validate_virtcol;
+use crate::message::{msg, msg_display, msg_ext_set_kind, msg_fit_head, msg_start, set_keep_msg};
 use crate::option::defs::{OptIndex, OptionSetFlags, ShmFlag, StlSyntax};
 use crate::option::shortmess;
 use crate::option::vars::{P_ICONSTRING, P_TITLESTRING, p_icon, p_ru, p_title, p_titlelen};
@@ -63,10 +61,6 @@ use i18n::{gettext, ngettext};
 
 use super::list::sort_by_last_used;
 use crate::message::msg_put_ascii;
-
-fn current_win() -> Win {
-    Win::current()
-}
 
 /// Whether `arg` contains the flag character `c` -- `:ls`'s argument is a
 /// set of them.
@@ -102,10 +96,10 @@ pub fn buflist_list(excmd: &mut ExArg) {
             continue;
         }
         // The name to show, then the message filter's verdict on it:
-        // `message_filtered` re-enters the regexp engine, and `show` the
+        // `cmdmod_filters_out` re-enters the regexp engine, and `show` the
         // message machinery, so the name is this frame's own.
         let name = fill_name(buf);
-        if message_filtered(name.as_cstr()) {
+        if cmdmod_filters_out(name.as_cstr()) {
             continue;
         }
         show(buf, has_flag(arg, b't'), &name);
@@ -165,7 +159,7 @@ fn skip(buffer: Buf, arg: &CStr, forceit: c_int) -> bool {
     let is_terminal = buffer.terminal().is_some();
     let job_running = buf_terminal_running(buffer);
     let loaded = buffer.ml().is_open();
-    let alt_fnum = current_win().w_alt_fnum();
+    let alt_fnum = Win::current().w_alt_fnum();
 
     buffer.b_p_bl() == 0 && forceit == 0 && !has_flag(arg, b'u')
         || has_flag(arg, b'u') && buffer.b_p_bl() != 0
@@ -228,7 +222,7 @@ fn show(buffer: Buf, by_time: bool, name: &XString) {
     let listed = if buffer.b_p_bl() != 0 { b' ' } else { b'u' };
     let current = if buffer.raw() == Buf::current_raw() {
         b'%'
-    } else if current_win().w_alt_fnum() == Some(buffer.handle()) {
+    } else if Win::current().w_alt_fnum() == Some(buffer.handle()) {
         b'#'
     } else {
         b' '
@@ -241,7 +235,7 @@ fn show(buffer: Buf, by_time: bool, name: &XString) {
         b'a'
     };
     let lnum = if buffer.raw() == Buf::current_raw() {
-        current_win().cursor().lnum()
+        Win::current().cursor().lnum()
     } else {
         buflist_findlnum(buffer)
     };
@@ -342,7 +336,7 @@ pub fn fileinfo(fullname: c_int, shorthelp: c_int, dont_truncate: bool) {
     let args = parts.map(Into::into);
     out.push_fmt(c"\"%s%s%s%s%s%s", &args);
 
-    let win = current_win();
+    let win = Win::current();
     let lines = buf.line_count();
     let cursor = win.cursor().lnum();
     if buf.ml_flags().has(MlFlags::EMPTY) {
@@ -367,7 +361,7 @@ pub fn fileinfo(fullname: c_int, shorthelp: c_int, dont_truncate: bool) {
                 percent.into(),
             ],
         );
-        validate_virtcol(win);
+        win.validate_virtcol();
         out.push(col_text(win.cursor().col().get() + 1, win.w_virtcol().get() + 1).as_bytes());
     }
 
@@ -478,7 +472,7 @@ fn build_stl(fmt: &[u8], opt: OptIndex, maxlen: c_int) -> Vec<u8> {
         opt_idx: opt,
         opt_scope: OptionSetFlags::NONE,
     };
-    current_win().build_stl_text(IOSIZE as usize, fmt.to_vec(), from, maxlen)
+    Win::current().build_stl_text(IOSIZE as usize, fmt.to_vec(), from, maxlen)
 }
 
 /// The default icon text: the buffer's name, its last 100 bytes cut at a
@@ -582,7 +576,7 @@ pub fn get_rel_pos(window: Win, room: usize) -> Vec<u8> {
 fn arg_number(window: Win) -> Option<(&'static CStr, c_int, c_int)> {
     // Upstream asks the CURRENT window for the argument list even when
     // reporting on another one.
-    let argcount = crate::arglist::wargcount(current_win());
+    let argcount = crate::arglist::wargcount(Win::current());
     if argcount <= 1 {
         // Nothing to do.
         return None;

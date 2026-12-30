@@ -31,19 +31,9 @@ use crate::message_fmt::{emsg_text, msg_bytes};
 // other file of the family reaches them through the `pub use self::store::*`
 // re-export.
 
-/// The translation of one of the editor's message strings, which are held as
-/// NUL-terminated `static` byte arrays.
-///
-/// Safe by construction: a `CStr` carries its terminator in the type, and
-/// what `gettext` answers is either that `static` or one of its own -- both
-/// of which outlive the report it is passed to.
-pub(crate) fn translate(msg: &'static CStr) -> &'static CStr {
-    gettext(msg)
-}
-
 /// Report one of the editor's `static` messages, translated.
 pub(crate) fn emsg_static(msg: &'static CStr) {
-    emsg(translate(msg));
+    emsg(gettext(msg));
 }
 
 /// Clear a value this frame owns, freeing whatever it holds.

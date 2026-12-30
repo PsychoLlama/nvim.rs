@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::tv_get_buf_from_arg;
-use super::wrappers::{arg_number, arg_number_chk};
+use super::wrappers::arg_number_chk;
 use crate::api::vim::nvim_feedkeys;
 use crate::buffer::buf_is_prompt;
 use crate::dialog::confirm_dialog;
@@ -12,6 +12,7 @@ use crate::dialog::{Button, DialogAnswer, DialogKind};
 use crate::drawscreen::state::CMDLINE_ROW;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::prompt_get_input;
+use crate::eval::typval::tv_get_number;
 use crate::eval::typval::{NumBuf, list_iter, list_len};
 use crate::ex_cmds::check_secure;
 use crate::ex_getln::get_user_input;
@@ -107,7 +108,7 @@ pub fn f_confirm(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// debugger is attached. Answers 0; there is no success value.
 pub fn f_debugbreak(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     result.write_number(0);
-    let pid = number_as_int(arg_number(&args[0]));
+    let pid = number_as_int(tv_get_number(&args[0]));
     if pid == 0 {
         emsg(gettext(E_INVARG));
         return;

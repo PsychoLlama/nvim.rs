@@ -2,9 +2,11 @@
 //! substituting, hashing, time formatting and spelling.
 #![forbid(unsafe_code)]
 
-use super::wrappers::{arg_bool_chk, arg_number, arg_number_chk, blob_alloc_ret, non_zero_arg};
+use super::wrappers::{arg_bool_chk, arg_number_chk, non_zero_arg};
 use crate::eval::do_string_sub;
 use crate::eval::funcs::builtin::EvalFuncData;
+use crate::eval::typval::tv_blob_alloc_ret;
+use crate::eval::typval::tv_get_number;
 use crate::eval::typval::{
     NumBuf, list_extend, list_len, tv_check_for_nonempty_string_arg, tv_check_for_string_arg,
     tv_check_num, tv_list_alloc_ret,
@@ -130,7 +132,7 @@ pub fn f_printf(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 
 /// `repeat({expr}, {count})` — for a List, a Blob or a String.
 pub fn f_repeat(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let n = arg_number(&args[1]);
+    let n = tv_get_number(&args[1]);
     match args[0].v_type() {
         VAR_LIST => repeat_list(args, result, n),
         VAR_BLOB => repeat_blob(args, result, n),
@@ -175,7 +177,7 @@ fn repeat_list(args: &[TypVal], result: &mut TypVal, n: VarNumber) {
 
 fn repeat_blob(args: &[TypVal], result: &mut TypVal, n: VarNumber) {
     let src = args[0].blob_bytes();
-    let mut out = blob_alloc_ret(result);
+    let mut out = tv_blob_alloc_ret(result);
     if src.is_empty() || n <= 0 || repeat_count_fits(len_as_integer(src.len()), n).is_err() {
         return;
     }
@@ -443,7 +445,7 @@ pub fn f_strftime(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     result.write_empty(VAR_STRING);
     let format = numbuf.string(&args[0]);
     let seconds: time_t = if args.len() > 1 {
-        arg_number(&args[1]) as time_t
+        tv_get_number(&args[1]) as time_t
     } else {
         os_time_raw()
     };

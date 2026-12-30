@@ -561,7 +561,7 @@ impl Win {
         static PREV_RIGHT_COL: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0);
 
         let width1 = self.w_view_width() - self.col_off();
-        let width2 = width1 + win_col_off2(self);
+        let width2 = width1 + self.col_off2();
         if SAVED_VCOL.get() == vcol.get()
             && PREV_WIN.get() == Some(self.id())
             && PREV_WIDTH1.get() == width1

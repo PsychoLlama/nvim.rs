@@ -67,8 +67,8 @@ use crate::types::{
     ScriptCtx, Timestamp, VarNumber, Vv,
 };
 use crate::window::{
-    check_lnums, check_lnums_nested, reset_lnums, snapshot_windows_scroll_size, unuse_tabpage,
-    use_tabpage,
+    adopt_tabpage, check_lnums, check_lnums_nested, reset_lnums, snapshot_windows_scroll_size,
+    stash_tabpage,
 };
 use crate::winlayer::free_deferred;
 use i18n::gettext;

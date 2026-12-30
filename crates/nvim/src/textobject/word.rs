@@ -29,7 +29,7 @@ use crate::normal::{
     VisualMode, set_visual_anchor, set_visual_mode, unadjust_for_sel, visual_active, visual_anchor,
     visual_mode,
 };
-use crate::pos::{clearpos, equalpos, lt, ltoreq};
+use crate::pos::{clearpos, equalpos, ltoreq};
 use crate::search::{BACKWARD, FORWARD};
 
 /// Whether [`cls`] should answer a WORD's classes rather than a word's.
@@ -371,7 +371,7 @@ pub(crate) fn current_word(
     // Correct the cursor when 'selection' is exclusive.
     if visual_active()
         && P_SEL.first_byte() == b'e'
-        && lt(visual_anchor(), Win::current().w_cursor())
+        && visual_anchor().is_before(Win::current().w_cursor())
     {
         dec_cursor();
     }
@@ -417,7 +417,7 @@ pub(crate) fn current_word(
     // Any count still left extends by that many more objects.
     while count > 0 {
         inclusive = true;
-        if visual_active() && lt(Win::current().w_cursor(), visual_anchor()) {
+        if visual_active() && Win::current().w_cursor().is_before(visual_anchor()) {
             // In Visual mode with the cursor at the start: move it back.
             if Win::current().cursor().modify(decl).is_stuck() {
                 return Err(NoObject);

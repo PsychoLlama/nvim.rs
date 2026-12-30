@@ -10,7 +10,7 @@ use std::rc::Rc;
 use crate::api::buffer::nvim_buf_set_lines;
 use crate::api::win_config::{BORDER_NONE, BORDER_SHADOW, parse_winborder};
 use crate::autocmd::{block_autocmds, unblock_autocmds};
-use crate::buffer::{buf_clear, buf_is_nofile, current_buf};
+use crate::buffer::{buf_clear, buf_is_nofile};
 use crate::charset::{ptr2cells_at, strsize, transstr_owned};
 use crate::cmdexpand::{cmdline_compl_is_fuzzy, cmdline_compl_pattern};
 use crate::drawscreen::state::{CMDLINE_ROW, REDRAWING_DISABLED};
@@ -34,7 +34,7 @@ use crate::highlight_group::{
 };
 use crate::input::{vgetc, vungetc};
 use crate::insexpand::{
-    compl_match_curr_select, get_cot_flags, ins_compl_active, ins_compl_leader_str,
+    compl_match_curr_select, completeopt_flags, ins_compl_active, ins_compl_leader_str,
 };
 use crate::mbyte::{c_cells_at, c_cluster_len, c_string_cells, strnicmp_in};
 use crate::memory::XString;
@@ -43,7 +43,7 @@ use crate::menu::{execute_menu, get_menu_mode_flag, menu_find};
 use crate::message::{E_MENU_ONLY_EXISTS_IN_ANOTHER_MODE, emsg};
 use crate::mouse::state::{MOUSE_COL, MOUSE_GRID, MOUSE_ROW};
 use crate::mouse::{MousePos, find_win_outer};
-use crate::r#move::{update_topline, validate_cheight, validate_cursor, validate_cursor_col};
+use crate::r#move::validate_cursor_col;
 use crate::option::defs::OptVal;
 use crate::option::set_option_value_give_err;
 use crate::option::vars::{CIA_FLAGS, p_mousemev, p_pb, p_ph, p_pmw, p_pumborder, p_pvh, p_pw};
@@ -73,7 +73,7 @@ use crate::ui::{
 };
 use crate::ui_compositor::{ui_comp_put_grid, ui_comp_remove_grid};
 use crate::undo::NO_U_SYNC;
-use crate::window::{goto_tabpage_tp, valid_tab, valid_win, win_enter, win_setheight};
+use crate::window::{goto_tab, valid_tab, valid_win, win_enter, win_setheight};
 use crate::winfloat::{win_config_float, win_float_close, win_float_find, win_float_special};
 use crate::winlayer::graph::CMDWIN_BUF;
 use crate::winlayer::{Win, windows};

@@ -15,16 +15,12 @@ use crate::drawscreen::UPD_NOT_VALID;
 use crate::option::vars::p_ead;
 use crate::winlayer::Win;
 
-pub fn win_equal(next_curwin: Option<Win>, current: bool, dir: u8) {
-    equal(next_curwin, current, dir);
-}
-
 /// Make all windows the same size, from `win_equal()`.
 ///
 /// `next_curwin` will soon be the current window, so it is the one that gets
 /// `'winheight'`/`'winwidth'` if there is room; `dir` is `'v'`, `'h'`, `'b'`
 /// or 0 to take it from `'eadirection'`.
-pub(crate) fn equal(next_curwin: Option<Win>, current: bool, dir: u8) {
+pub fn win_equal(next_curwin: Option<Win>, current: bool, dir: u8) {
     let only = match if dir == 0 { p_ead(cstr::first) } else { dir } {
         b'v' => Some(Axis::Height),
         b'h' => Some(Axis::Width),
@@ -35,9 +31,9 @@ pub(crate) fn equal(next_curwin: Option<Win>, current: bool, dir: u8) {
     let changed = plan.tree.equalize(next, current, only);
     plan.apply();
     if changed {
-        redraw_all(UPD_NOT_VALID);
+        redraw_all_later(UPD_NOT_VALID);
     }
     if !is_autocmd_window(next_curwin) {
-        fix_scroll(true);
+        win_fix_scroll(true);
     }
 }

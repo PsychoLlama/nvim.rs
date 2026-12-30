@@ -15,8 +15,7 @@ use crate::eval::buffer::find_buffer;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::funcs::builtin::{EvalFuncDef, WrongArity};
 use crate::eval::typval::{
-    CallFrame, Edit, NumBuf, Unconvertible, tv_blob_alloc_ret, tv_check_str_or_nr, tv_copy,
-    tv_dict_alloc_ret, tv_get_bool, tv_get_bool_chk, tv_get_lnum, tv_get_number, tv_get_number_chk,
+    CallFrame, NumBuf, Unconvertible, tv_check_str_or_nr, tv_get_bool_chk, tv_get_number_chk,
 };
 use crate::eval::userfunc::{
     FCERR_NONE, FCERR_NOTMETHOD, FCERR_TOOFEW, FCERR_TOOMANY, FCERR_UNKNOWN, MAX_FUNC_ARGS,
@@ -36,8 +35,8 @@ use crate::semsg;
 use crate::semsg_multiline;
 use crate::types::Handle;
 use crate::types::{
-    Array, BOOL_VAR_TRUE, Blob, Failed, Float, LineNr, TypVal, VAR_BOOL, VAR_FLOAT, VAR_NUMBER,
-    VAR_STRING, VarNumber,
+    Array, BOOL_VAR_TRUE, Failed, Float, TypVal, VAR_BOOL, VAR_FLOAT, VAR_NUMBER, VAR_STRING,
+    VarNumber,
 };
 use crate::winlayer::{Buf, Win, last_buffer};
 use core::ffi::{CStr, c_int};
@@ -56,11 +55,6 @@ use std::ffi::CString;
 // Nothing below adds behaviour. Each is the C entry point with the frame's
 // guarantee spelled in its signature.
 
-/// Argument `tv` as a Number, reporting for a value that has none.
-pub(crate) fn arg_number(tv: &TypVal) -> VarNumber {
-    tv_get_number(tv)
-}
-
 /// Argument `tv` as a Number.
 ///
 /// With an `error` the failure answer is 0 and the flag is set; without one
@@ -76,38 +70,12 @@ pub(crate) fn arg_number_chk(tv: &TypVal, error: Option<&mut bool>) -> VarNumber
     }
 }
 
-/// Argument `tv` as a boolean Number: -1 when it has no numeric form.
-pub(crate) fn arg_bool(tv: &TypVal) -> VarNumber {
-    tv_get_bool(tv)
-}
-
 /// Argument `tv` as a boolean Number, setting `error` when it has none.
 pub(crate) fn arg_bool_chk(tv: &TypVal, error: &mut bool) -> VarNumber {
     tv_get_bool_chk(tv).unwrap_or_else(|_| {
         *error = true;
         0
     })
-}
-
-/// Argument `tv` as a line number, resolving `"$"` and `"."` the way
-/// `line()` does.
-pub(crate) fn arg_lnum(tv: &TypVal) -> LineNr {
-    tv_get_lnum(tv)
-}
-
-/// Copy argument `tv` into `to`, taking a reference on what it points at.
-pub(crate) fn arg_copy(tv: &TypVal, to: &mut TypVal) {
-    tv_copy(tv, to)
-}
-
-/// Make `result` a fresh, empty Dictionary.
-pub(crate) fn dict_alloc_ret(result: &mut TypVal) {
-    tv_dict_alloc_ret(result)
-}
-
-/// Make `result` a fresh, empty Blob.
-pub(crate) fn blob_alloc_ret(result: &mut TypVal) -> Edit<'_, Blob> {
-    tv_blob_alloc_ret(result)
 }
 
 /// The table row for the builtin `name` spells.

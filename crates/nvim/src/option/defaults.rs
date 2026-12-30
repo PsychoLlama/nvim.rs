@@ -54,7 +54,7 @@ use crate::runtime::state::CURRENT_SCTX;
 use crate::spell::init_spell_chartab;
 use crate::types::OptInt;
 use crate::ui::state::ROWS;
-use crate::window::{last_status, win_comp_scroll};
+use crate::window::{update_last_status, win_comp_scroll};
 use crate::winlayer::{self, Buf};
 use i18n::{gettext_owned, set_codeset};
 
@@ -262,7 +262,7 @@ pub(crate) fn set_init_1(clean_arg: bool) {
     Buf::current().set_b_p_ul(OptInt::from(NO_LOCAL_UNDOLEVEL));
 
     check_buf_options(Buf::current());
-    last_status(false);
+    update_last_status(false);
     didset_options();
     init_spell_chartab();
 

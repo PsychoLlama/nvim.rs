@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::AUGROUP_ALL;
+use crate::winlayer::buffer;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -35,7 +36,7 @@ use eventloop::queue::{self as event_queue, ParkingQueue};
 use vterm::host::{Fallbacks, Fragment, StateCx};
 use vterm::{Attr, Terminator};
 
-use super::{Term, buf_for_handle, row_to_linenr, terminal_send};
+use super::{Term, row_to_linenr, terminal_send};
 
 /// The sequences vterm hands over rather than acting on itself, for the
 /// terminal they arrive at.
@@ -90,7 +91,7 @@ pub(crate) struct TermRequest {
 /// those rows is what makes it correct.
 ///
 fn emit_termrequest(mut request: TermRequest) {
-    let Some(buf) = buf_for_handle(request.buf_handle) else {
+    let Some(buf) = buffer(request.buf_handle) else {
         return;
     };
     let Some(term) = buf.terminal_handle() else {

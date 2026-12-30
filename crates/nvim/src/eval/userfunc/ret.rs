@@ -12,6 +12,7 @@ use crate::ex_eval::CsFlags;
 use crate::guard::Suppress;
 use crate::memory::XString;
 use crate::message_fmt::msg_bytes;
+use crate::runtime::sourcing_lnum;
 use crate::semsg;
 use crate::types::CmdIdx;
 use crate::types::ColNr;

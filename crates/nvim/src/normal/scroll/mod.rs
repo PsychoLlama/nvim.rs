@@ -26,10 +26,10 @@ use crate::option::vars::p_sbo;
 use crate::plines::plines_m_win_fill;
 use crate::state::mode::DID_SYNCBIND;
 use crate::types::{ColNr, Direction, LineNr};
-use crate::window::goto_tabpage;
+use crate::window::goto_tab_number;
 use core::ffi::c_int;
 
-use crate::r#move::{cursor_correct, pagescroll, scroll_redraw, scrolldown, scrollup};
+use crate::r#move::{pagescroll, scroll_redraw};
 use crate::search::{BACKWARD, FORWARD};
 
 mod zet;
@@ -123,13 +123,13 @@ pub(crate) fn check_scrollbind(vtopline_diff: i32, leftcol_diff: c_int) {
                     let new_vtopline = win.w_scbind_pos().min(max_vtopline).max(1);
                     let y = new_vtopline - curr_vtopline;
                     if y > 0 {
-                        scrollup(win, y, false);
+                        win.scrollup(y, false);
                     } else {
-                        scrolldown(win, -y, false);
+                        win.scrolldown(-y, false);
                     }
                 }
                 redraw_later(win, UPD_VALID);
-                cursor_correct(win);
+                win.cursor_correct();
                 win.set_w_redr_status(true);
             }
             if want_hor {
@@ -152,9 +152,9 @@ pub(crate) fn nv_page(cmd_arg: &mut CmdArg) {
     }
     if MOD_MASK.get().has(ModMask::CTRL) {
         if cmd_arg.arg == BACKWARD as c_int {
-            goto_tabpage(-cmd_arg.count1);
+            goto_tab_number(-cmd_arg.count1);
         } else {
-            goto_tabpage(cmd_arg.count0);
+            goto_tab_number(cmd_arg.count0);
         }
     } else {
         pagescroll(cmd_arg.arg as Direction, cmd_arg.count1, false);

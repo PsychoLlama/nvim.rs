@@ -2,7 +2,7 @@
 //!
 //! [`close_windows`] closes every window showing a given buffer,
 //! [`close_others`] is `:only`, and the predicates around them --
-//! [`last_window`], [`one_window`], [`can_close_floats`] -- are the
+//! [`is_last_window`], [`only_window`], [`can_close_floats`] -- are the
 //! questions asked before any of it.
 //! [`close_last_tabpage_window`] handles the case where the window being
 //! closed is the last one on its tab page, and the
@@ -14,16 +14,18 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::syntax::reset_synblock;
 use crate::types::CmdIdx;
 use crate::types::ColNr;
 use crate::types::Key;
+use crate::undo::buf_is_changed;
 use core::ffi::c_int;
 use core::ops::ControlFlow;
 
 use super::*;
 
 use crate::autocmd::state::AUTOCMD_BUSY;
-use crate::buffer::{BufRef, buf_is_prompt, close_buffer, is_changed, reset_syntax};
+use crate::buffer::{BufRef, buf_is_prompt, close_buffer};
 use crate::drawscreen::UPD_NOT_VALID;
 use crate::drawscreen::state::{CLEAR_CMDLINE, MODE_DISPLAYED};
 use crate::ex_cmds2::{can_abandon, dialog_changed};
@@ -38,10 +40,6 @@ use crate::state::mode::{RESTART_EDIT, STATE};
 use crate::types::{CmdModFlags, LineNr};
 use crate::winlayer::graph::{LASTUSED_TABPAGE, leave_curbuf};
 use crate::winlayer::{Win, WinId, first_buffer, first_window, tabs};
-
-pub fn entering_window(win: Win) {
-    enter_window(win);
-}
 
 /// Leaving a prompt window stops Insert mode, and remembers to restart it when
 /// the window is entered again. Only matters for a prompt buffer, and never in
@@ -69,7 +67,7 @@ pub(crate) fn leave_window(win: Win) {
 
 /// The other half of [`leave_window`]: restart Insert mode in a prompt window
 /// if that is how it was left.
-pub(crate) fn enter_window(win: Win) {
+pub fn entering_window(win: Win) {
     if !is_prompt(win) || is_autocmd_window(Some(win)) {
         return;
     }
@@ -88,12 +86,8 @@ fn is_prompt(win: Win) -> bool {
     buf_is_prompt(win.buffer_or_none())
 }
 
-pub fn win_init_empty(window: Win) {
-    init_empty(window);
-}
-
 /// Point `window` at the top of an empty buffer.
-pub(crate) fn init_empty(window: Win) {
+pub fn win_init_empty(window: Win) {
     window.redraw_later(UPD_NOT_VALID);
     window.set_w_lines_valid(0);
     window.cursor().set_lnum(LineNr::ONE);
@@ -113,23 +107,19 @@ pub(crate) fn init_empty(window: Win) {
 
 /// Init the current window. Called when a new file is being edited.
 pub fn curwin_init() {
-    init_empty(Win::current());
-}
-
-pub fn close_windows(buffer: Buf, keep_curwin: bool) {
-    close_all(buffer, keep_curwin);
+    win_init_empty(Win::current());
 }
 
 /// Close every window showing `buffer`, on this tab page and every other, unless
 /// there is only one non-floating window left.
-fn close_all(buffer: Buf, keep_curwin: bool) {
+pub fn close_windows(buffer: Buf, keep_curwin: bool) {
     let _redraw_off = Suppress::redraw();
     if close_all_here(buffer, keep_curwin).is_continue() {
         close_all_elsewhere(buffer);
     }
 }
 
-/// [`close_all`] on the current tab page. `Break` when the layout is locked:
+/// [`close_windows`] on the current tab page. `Break` when the layout is locked:
 /// one error message is enough, so the other tab pages are not tried.
 fn close_all_here(buffer: Buf, keep_curwin: bool) -> ControlFlow<()> {
     // Start from `lastwin` to close floating windows showing the buffer
@@ -141,10 +131,10 @@ fn close_all_here(buffer: Buf, keep_curwin: bool) -> ControlFlow<()> {
             break;
         }
         if wp.w_buffer() == buffer && (!keep_curwin || !wp.is_current()) && !locked(wp) {
-            if layout_locked(CmdIdx::SIZE) {
+            if window_layout_locked(CmdIdx::SIZE) {
                 return ControlFlow::Break(()); // Only give one error message.
             }
-            if close(wp, false, false).is_err() {
+            if win_close(wp, false, false).is_err() {
                 // Give up rather than loop forever.
                 break;
             }
@@ -157,7 +147,7 @@ fn close_all_here(buffer: Buf, keep_curwin: bool) -> ControlFlow<()> {
     ControlFlow::Continue(())
 }
 
-/// [`close_all`] on the tab pages other than the current one.
+/// [`close_windows`] on the tab pages other than the current one.
 fn close_all_elsewhere(buffer: Buf) {
     let mut tab = tabs().next();
     while let Some(tp) = tab {
@@ -167,10 +157,10 @@ fn close_all_elsewhere(buffer: Buf) {
             let mut cur = tp.tp_lastwin().and_then(WinId::get);
             while let Some(wp) = cur {
                 if wp.w_buffer() == buffer && !locked(wp) {
-                    if layout_locked(CmdIdx::SIZE) {
+                    if window_layout_locked(CmdIdx::SIZE) {
                         return; // Only give one error message.
                     }
-                    if close_othertab(wp, false, tp, false).is_err() {
+                    if win_close_othertab(wp, false, tp, false).is_err() {
                         // Give up rather than loop forever — on every tab
                         // page: `nexttp` was taken before the autocommands
                         // ran and may be gone.
@@ -193,17 +183,9 @@ fn locked(window: Win) -> bool {
     window.w_locked() > 0 || window.buffer().b_locked() > 0
 }
 
-pub fn last_window(win: Win) -> bool {
-    is_last_window(win)
-}
-
 /// Whether `win` is the last non-floating window that exists at all.
 pub(crate) fn is_last_window(win: Win) -> bool {
     only_window(win, None) && first_tab().next().is_none()
-}
-
-pub(crate) fn one_window(win: Win, tabpage: Option<TabPage>) -> bool {
-    only_window(win, tabpage)
 }
 
 /// Whether `win` is the only non-floating window of `tabpage`, or of the current
@@ -239,8 +221,8 @@ pub(crate) fn can_close_floats(tabpage: Option<TabPage>) -> bool {
     .expect("a window list has a tail");
     while wp.w_floating() {
         let buf = wp.buffer();
-        let need_hide = is_changed(buf) && buf.b_nwindows() <= 1;
-        if need_hide && !hides(buf) {
+        let need_hide = buf_is_changed(buf) && buf.b_nwindows() <= 1;
+        if need_hide && !buf_hide(buf) {
             return false;
         }
         wp = wp.prev().expect("a float is never the first window");
@@ -281,7 +263,7 @@ pub(crate) fn close_last_tabpage_window(win: Win, free_buf: bool, prev_curtab: T
         valid_tab(prev_curtab.id()).filter(|_| TabPage::current_raw() != prev_curtab.raw())
         && prev.tp_firstwin() == Some(win.id())
     {
-        let _ = close_othertab(win, free_buf, prev, false);
+        let _ = win_close_othertab(win, free_buf, prev, false);
     }
 
     // Entering the other tab page made the closed one the last used tab
@@ -291,7 +273,7 @@ pub(crate) fn close_last_tabpage_window(win: Win, free_buf: bool, prev_curtab: T
     {
         LASTUSED_TABPAGE.set(Some(lastused.id()));
     }
-    enter_window(Win::current());
+    entering_window(Win::current());
 
     // `goto_tab` above did not trigger *Enter autocommands: do that now.
     fire(AutoEvent::WinEnter, Buf::current());
@@ -311,7 +293,7 @@ pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> 
         return false;
     };
     // Free an independent synblock before the buffer is freed.
-    reset_syntax(win);
+    reset_synblock(win);
     // When a quickfix or location list window is closed and its buffer is shown
     // in only one window, unlist the buffer.
     if buf_is_quickfix(Some(buf)) && buf.b_nwindows() == 1 {
@@ -321,7 +303,7 @@ pub(crate) fn close_win_buffer(win: Win, action: c_int, abort_if_last: bool) -> 
     let bufref = BufRef::of(Buf::current());
     win.set_w_locked(win.w_locked() + 1);
     let retval = close_buffer(Some(win), buf, action, abort_if_last, true, true);
-    if valid_win_any_tab(win.id()) {
+    if win_valid_any_tab(win.id()) {
         win.set_w_locked(win.w_locked() - 1);
     }
     // Make sure `CURBUF` is valid: it can become invalid if 'bufhidden' is
@@ -350,7 +332,7 @@ pub(crate) fn unclose_win_buffer(win: Win, _bufref: BufRef) {
         if win.is_current() {
             first.make_current();
         }
-        init_empty(win);
+        win_init_empty(win);
     }
 }
 
@@ -366,7 +348,7 @@ fn close_all_others(message: bool, forceit: bool, ignore_pinned: bool) {
     let announce = message && !AUTOCMD_BUSY.get();
     if old_curwin.w_floating() {
         if announce {
-            err_raw(E_FLOATONLY);
+            emsg(E_FLOATONLY);
         }
         return;
     }
@@ -425,11 +407,11 @@ fn close_other(
     // autocommands messed this one up
     if wp.surviving_buffer().is_none() && valid_win(wp.id()).is_some() {
         wp.set_w_buffer(Buf::NULL);
-        let _ = close(wp, false, false);
+        let _ = win_close(wp, false, false);
         return Walk::Next;
     }
     // Check whether it is allowed to abandon this window.
-    let r = may_abandon(wp.buffer(), forceit);
+    let r = can_abandon(wp.buffer(), forceit);
     if valid_win(wp.id()).is_none() {
         return Walk::Restart;
     }
@@ -441,18 +423,13 @@ fn close_other(
                 return Walk::Restart;
             }
         }
-        if is_changed(wp.buffer()) {
+        if buf_is_changed(wp.buffer()) {
             return Walk::Next;
         }
     }
-    let free_buf = !hides(wp.buffer()) && !is_changed(wp.buffer());
-    let _ = close(wp, free_buf, false);
+    let free_buf = !buf_hide(wp.buffer()) && !buf_is_changed(wp.buffer());
+    let _ = win_close(wp, free_buf, false);
     Walk::Next
-}
-
-/// Whether `buffer` may be abandoned, saying why it may not.
-fn may_abandon(buffer: Buf, forceit: bool) -> bool {
-    can_abandon(buffer, forceit)
 }
 
 /// Put up the "Save changes?" dialogue for `buffer`, and act on the answer.

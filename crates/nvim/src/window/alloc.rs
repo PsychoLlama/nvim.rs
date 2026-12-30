@@ -308,7 +308,7 @@ pub fn win_alloc_first() {
     let first = alloc_tabpage();
     FIRST_TABPAGE.set(Some(first.id()));
     first.make_current();
-    unuse_tabpage(first);
+    stash_tabpage(first);
 }
 
 /// Give slot `idx` of the context-switch pool its hidden window.
@@ -362,7 +362,7 @@ pub(crate) fn win_alloc_firstwin(oldwin: Option<Win>) -> Result<(), Failed> {
     TOPFRAME.set(Some(frame.id()));
     frame.set_fr_width(COLUMNS.get());
     frame.set_fr_height(
-        ROWS.get() - c_int::try_from(p_ch()).unwrap_or(c_int::MAX) - global_stl_rows(),
+        ROWS.get() - c_int::try_from(p_ch()).unwrap_or(c_int::MAX) - global_stl_height(),
     );
     Ok(())
 }
@@ -381,8 +381,8 @@ pub fn win_init_size() {
     let top = current_topframe();
     let rows = OptInt::from(ROWS.get())
         - p_ch()
-        - OptInt::from(tabline_rows())
-        - OptInt::from(global_stl_rows());
+        - OptInt::from(tabline_height())
+        - OptInt::from(global_stl_height());
     let rows = c_int::try_from(rows).unwrap_or(c_int::MIN);
     win.set_w_height(rows);
     win.set_w_prev_height(rows);

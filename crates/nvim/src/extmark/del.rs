@@ -12,27 +12,19 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![forbid(unsafe_code)]
 
+use crate::extmark::buf_decor_remove;
+use crate::extmark::decor_free;
 use crate::mcursor::{mc_ns_cleared, mc_ns_clearing};
 use core::ffi::c_int;
 use core::mem;
 
-use super::{
-    Buf, decor_remove, free_decor, invalidate_decor_state, itr_current, itr_get, itr_next, ns_del,
-    ns_destroy, ns_has, tree_del_itr, tree_lookup, tree_lookup_ns,
-};
+use super::{Buf, itr_current, itr_get, ns_del, ns_has, tree_del_itr, tree_lookup, tree_lookup_ns};
 use crate::extmark::mark::{MarkCursor, MarkKey, mt_decor, mt_decor_any, mt_invalid};
 use crate::os::libc::uint32_t;
 use crate::types::ColNr;
 
-/// Remove the extmark `id` of namespace `ns_id`.
-///
-/// Answers false when there is no such mark.
-pub fn extmark_del_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> bool {
-    del_id(buffer, ns_id, id)
-}
-
 /// [`extmark_del_id`] for the callers that already hold a [`Buf`].
-pub(crate) fn del_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> bool {
+pub fn extmark_del_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> bool {
     let mut iter = MarkCursor::default();
     let key = tree_lookup_ns(&mut buffer.marktree(), ns_id, id, false, Some(&mut iter));
     if key.id != 0 {
@@ -58,12 +50,12 @@ pub(crate) fn del(buffer: Buf, iter: &mut MarkCursor, mut key: MarkKey, restore:
 
     if mt_decor_any(key) {
         if mt_invalid(key) {
-            free_decor(mt_decor(key));
+            decor_free(mt_decor(key));
         } else {
             if key.is_end() {
                 mem::swap(&mut key, &mut key2);
             }
-            decor_remove(
+            buf_decor_remove(
                 buffer,
                 key.pos.row,
                 key2.pos.row,
@@ -74,7 +66,7 @@ pub(crate) fn del(buffer: Buf, iter: &mut MarkCursor, mut key: MarkKey, restore:
         }
     }
 
-    invalidate_decor_state(buffer);
+    buffer.invalidate_decor_state();
 
     // TODO(bfredl): delete it from the current undo change, opportunistically?
 }
@@ -122,20 +114,20 @@ pub fn extmark_clear(
             marks_cleared_any = true;
             del(buffer, &mut iter, mark, true);
         } else {
-            itr_next(&mut buffer.marktree(), &mut iter);
+            buffer.marktree().next(&mut iter);
         }
     }
 
     if marks_cleared_all {
         if all_ns {
-            ns_destroy(&mut buffer.extmark_ns());
+            buffer.extmark_ns().clear();
         } else {
             ns_del(&mut buffer.extmark_ns(), ns_id);
         }
     }
 
     if marks_cleared_any {
-        invalidate_decor_state(buffer);
+        buffer.invalidate_decor_state();
         // Deleting the cursors' namespace deletes the cursors it tracked.
         mc_ns_cleared(buffer, ns_id);
     }

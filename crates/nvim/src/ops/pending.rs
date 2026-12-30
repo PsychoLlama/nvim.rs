@@ -223,7 +223,7 @@ fn start_visual_region(op: Op, gui_yank: bool) -> bool {
     // Both lines are the current buffer's -- one holds the cursor,
     // the other the Visual anchor. `unadjust_for_sel` only moves the cursor.
     if visual_select() && visual_mode().is_line() && op.op_type() != OpType::Delete {
-        if lt(visual_anchor(), Win::current().w_cursor()) {
+        if visual_anchor().is_before(Win::current().w_cursor()) {
             set_visual_anchor(visual_anchor().with_col(ColNr::ZERO));
             let lnum = Win::current().cursor().lnum();
             Win::current()
@@ -255,7 +255,7 @@ fn start_visual_region(op: Op, gui_yank: bool) -> bool {
 /// is why this is more than a swap.
 fn order_region(op: Op) {
     let win = Win::current();
-    if lt(op.start(), Win::current().w_cursor()) {
+    if op.start().is_before(Win::current().w_cursor()) {
         if !visual_active() {
             if let Some(first) = win.fold_first(op.start().lnum) {
                 op.edit().start.lnum = first;
@@ -667,7 +667,7 @@ fn run_change(cmd_arg: &mut CmdArg, op: Op, lbr_saved: c_int) {
     // The user is about to edit: 'linebreak' has to look as it did.
     restore_lbr(lbr_saved != 0);
     // Trigger TextChangedI.
-    Buf::current().set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
+    Buf::current().set_b_last_changedtick_i(Buf::current().b_changedtick());
 
     let (vis, vblock) = {
         let arg = op.read();
@@ -722,7 +722,7 @@ fn run_block_insert(cmd_arg: &mut CmdArg, op: Op, lbr_saved: c_int) {
     RESTART_EDIT.set(Key::NUL);
 
     restore_lbr(lbr_saved != 0);
-    Buf::current().set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
+    Buf::current().set_b_last_changedtick_i(Buf::current().b_changedtick());
 
     let (vis, vblock) = {
         let arg = op.read();

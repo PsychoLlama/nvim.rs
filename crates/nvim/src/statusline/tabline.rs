@@ -63,14 +63,10 @@ fn ui_ext_tabline_update() {
     for tp in tabs() {
         let mut info = DictBuilder::with_capacity(2);
         let (handle, cwp) = (tp.handle() as TabpageHandle, current_window_of(tp));
-        put(&mut info, c"tab", Object::tabpage(handle));
+        info.insert(c"tab", Object::tabpage(handle));
         let name = trans_bufname(cwp.buffer());
-        put(
-            &mut info,
-            c"name",
-            Object::string(ApiString::from_bytes(&name)),
-        );
-        push(&mut tab_infos, Object::dict(info));
+        info.insert(c"name", Object::string(ApiString::from_bytes(&name)));
+        tab_infos.push(Object::dict(info));
     }
 
     // Unlisted buffers are left out of the event.
@@ -78,14 +74,10 @@ fn ui_ext_tabline_update() {
     let mut bufs = Vec::with_capacity(listed().count());
     for buf in listed() {
         let mut info = DictBuilder::with_capacity(2);
-        put(&mut info, c"buffer", Object::buffer(buf.handle()));
+        info.insert(c"buffer", Object::buffer(buf.handle()));
         let name = trans_bufname(buf);
-        put(
-            &mut info,
-            c"name",
-            Object::string(ApiString::from_bytes(&name)),
-        );
-        push(&mut bufs, Object::dict(info));
+        info.insert(c"name", Object::string(ApiString::from_bytes(&name)));
+        bufs.push(Object::dict(info));
     }
 
     let (tab, buf) = (
@@ -140,7 +132,7 @@ fn draw_default_tabline() {
     // Without colours the tabs are separated by `|` and underlined with `_`.
     let use_sep_chars = T_COLORS.get() < 8;
 
-    view_line_start(default_gridview(), 0);
+    grid_line_start(default_gridview(), 0);
     let count = c_int::try_from(tabs().count()).unwrap_or(c_int::MAX);
     let tabwidth = if count > 0 {
         (COLUMNS.get() - 1 + count / 2) / count
@@ -159,16 +151,16 @@ fn draw_default_tabline() {
         let scol = col;
         let (cwp, current) = (current_window_of(tp), tp.tp_topframe() == TOPFRAME.get());
         if current {
-            attr = hl_combine_attr(attr_fill, win_hl(cwp, HLF_TPS));
+            attr = hl_combine_attr(attr_fill, win_hl_attr(cwp, HLF_TPS));
         }
         if use_sep_chars && col > 0 {
-            paint_schar(col, ScreenChar::ascii(b'|'), attr);
+            grid_line_put_schar(col, ScreenChar::ascii(b'|'), attr);
             col += 1;
         }
         if !current {
-            attr = hl_combine_attr(attr_fill, win_hl(cwp, HLF_TP));
+            attr = hl_combine_attr(attr_fill, win_hl_attr(cwp, HLF_TP));
         }
-        paint_schar(col, ScreenChar::ascii(b' '), attr);
+        grid_line_put_schar(col, ScreenChar::ascii(b' '), attr);
         col += 1;
 
         // How many windows the tab page holds, and whether any of their
@@ -194,10 +186,10 @@ fn draw_default_tabline() {
                 col += len;
             }
             if modified {
-                paint_schar(col, ScreenChar::ascii(b'+'), attr);
+                grid_line_put_schar(col, ScreenChar::ascii(b'+'), attr);
                 col += 1;
             }
-            paint_schar(col, ScreenChar::ascii(b' '), attr);
+            grid_line_put_schar(col, ScreenChar::ascii(b' '), attr);
             col += 1;
         }
 
@@ -205,7 +197,7 @@ fn draw_default_tabline() {
         if room > 0 {
             col += paint_bufname(col, room, attr, &trans_bufname(cwp.buffer()));
         }
-        paint_schar(col, ScreenChar::ascii(b' '), attr);
+        grid_line_put_schar(col, ScreenChar::ascii(b' '), attr);
         col += 1;
 
         // Record the tab page number for every cell of the label, so that
@@ -219,7 +211,7 @@ fn draw_default_tabline() {
     set_tab_clicks(col..COLUMNS.get(), CellClick::SwitchTab(0));
 
     let fill = if use_sep_chars { b'_' } else { b' ' };
-    paint_fill(col, COLUMNS.get(), ScreenChar::ascii(fill), attr_fill);
+    grid_line_fill(col, COLUMNS.get(), ScreenChar::ascii(fill), attr_fill);
 
     if p_sc() && c_int::from(P_SLOC.first_byte()) == c_int::from(b't') {
         paint_showcmd(col, tabcount, attr_nosel);
@@ -228,10 +220,10 @@ fn draw_default_tabline() {
 
     // An "X" to close the current tab, if there are several.
     if tabcount > 1 {
-        paint_schar(COLUMNS.get() - 1, ScreenChar::ascii(b'X'), attr_nosel);
+        grid_line_put_schar(COLUMNS.get() - 1, ScreenChar::ascii(b'X'), attr_nosel);
         set_tab_clicks(COLUMNS.get() - 1..COLUMNS.get(), CellClick::CloseTab(999));
     }
-    paint_flush();
+    grid_line_flush();
 }
 
 /// Draw the window count of a tab page, answering how many cells it took --
@@ -242,7 +234,11 @@ fn paint_wincount(col: c_int, wincount: c_int, attr: c_int, cwp: Win) -> Option<
     if col + len >= COLUMNS.get() - 3 {
         return None;
     }
-    paint_text(col, name.as_bytes(), combine_attr(attr, win_hl(cwp, HLF_T)));
+    grid_line_puts(
+        col,
+        name.as_bytes(),
+        hl_combine_attr(attr, win_hl_attr(cwp, HLF_T)),
+    );
     Some(len)
 }
 
@@ -259,7 +255,7 @@ fn paint_bufname(col: c_int, room: c_int, attr: c_int, name: &[u8]) -> c_int {
         len -= ptr2cells_at(&name[at..]);
         at += c_cluster_len(&name[at..]);
     }
-    paint_text(col, &name[at..], attr);
+    grid_line_puts(col, &name[at..], attr);
     len.min(COLUMNS.get() - col - 1)
 }
 
@@ -272,7 +268,7 @@ fn paint_showcmd(col: c_int, tabcount: c_int, attr: c_int) {
         return;
     }
     let sc = SHOWCMD_BUF.get();
-    paint_text(
+    grid_line_puts(
         COLUMNS.get() - width - c_int::from(tabcount > 1) * 2,
         sc.cells(usize::try_from(width).unwrap_or(0)),
         attr,

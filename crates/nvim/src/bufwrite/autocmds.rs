@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
-use crate::buffer::{BufFlags, buf_is_nofilename, current_buf};
+use crate::buffer::{BufFlags, buf_is_nofilename};
 use crate::ex_docmd::cmdmod_has;
 use crate::message_fmt::msg_bytes;
 use crate::semsg;
@@ -123,7 +123,7 @@ fn apply_pre(
     excmd: Option<&mut ExArg>,
     overwriting: bool,
 ) -> bool {
-    if overwriting && buf_is_nofilename(current_buf()) {
+    if overwriting && buf_is_nofilename(Buf::current_or_none()) {
         return true;
     }
     apply_autocmds_exarg(

@@ -53,16 +53,11 @@ use crate::strings::has_bytes;
 use crate::types::{
     ApiDict, ApiString, Array, Callback, CmdModFlags, Error, ExArg, KeyValuePair, Object, Vv,
 };
-use crate::ui::{ui_active, ui_flush};
+use crate::ui::{ui_count, ui_flush};
 
 /// An `Object` holding a copy of a string.
 fn obj_str(s: &CStr) -> Object {
     Object::string(ApiString::from_cstr(s))
-}
-
-/// An `Object` holding a boolean.
-fn obj_bool(b: bool) -> Object {
-    Object::Boolean(b)
 }
 
 /// An `Array` of `items`.
@@ -126,15 +121,15 @@ fn hand_over(
     listen_arg: Option<&CStr>,
 ) -> Result<(), Error> {
     // Stop the new server exiting when this channel closes.
-    let detach_opts = [entry(c"detach", obj_bool(true))];
+    let detach_opts = [entry(c"detach", Object::Boolean(true))];
     let detach_items = [Object::integer(0), Object::dict(dict_of(detach_opts))];
     rpc_call_with(id, c"nvim_chan_set", array_of(detach_items), None, drop)?;
 
     // `:restart {cmd}` runs {cmd} over there, once a UI has arrived.
     if !after_cmd.is_empty() {
         let opt_items = [
-            entry(c"once", obj_bool(true)),
-            entry(c"nested", obj_bool(true)),
+            entry(c"once", Object::Boolean(true)),
+            entry(c"nested", Object::Boolean(true)),
             entry(c"command", Object::string(ApiString::from_bytes(after_cmd))),
         ];
         let autocmd_items = [obj_str(c"UIEnter"), Object::dict(dict_of(opt_items))];
@@ -204,7 +199,7 @@ fn restart_server(excmd: &mut ExArg) {
     else {
         return;
     };
-    let no_ui = ui_active() == 0;
+    let no_ui = ui_count() == 0;
     // A copy: the variable is held across the job start below.
     let exepath = ThinCString::from_vec(vim_var_bytes(Vv::Progpath));
     let (words, listen_arg) = restart_argv(no_ui);
@@ -506,7 +501,7 @@ pub(crate) fn ex_connect(excmd: &mut ExArg) {
     }
     // The last UI, not detachable, and something would be lost: refuse.
     let detachable = with_channel(current, |channel| channel.detach);
-    if ui_active() == 1 && detachable == Some(false) && check_changed_any(false, false) {
+    if ui_count() == 1 && detachable == Some(false) && check_changed_any(false, false) {
         return;
     }
 
@@ -564,7 +559,7 @@ pub(crate) fn ex_connect(excmd: &mut ExArg) {
     };
 
     let detachable = with_channel(current, |channel| channel.detach);
-    let stop_server = !is_ssh && ui_active() == 1 && detachable == Some(false);
+    let stop_server = !is_ssh && ui_count() == 1 && detachable == Some(false);
 
     if let Err(err) = remote_ui_connect(current, &addr) {
         emsg(err.message_or_empty());

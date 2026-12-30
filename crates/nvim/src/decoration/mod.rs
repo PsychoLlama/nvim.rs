@@ -45,7 +45,6 @@ use crate::extmark::mark::{MarkKey, MetaIndex, mark_tag};
 use crate::global_cell::GlobalCell;
 use crate::grid::schar_get_first_codepoint;
 use crate::mbyte::Codepoint;
-use crate::r#move::changed_window_setting;
 use crate::os::libc::{uint8_t, uint16_t, uint32_t};
 use crate::types::{ColNr, LPos, LineNr, ScreenChar};
 use crate::winlayer::{self, Buf, Win};
@@ -528,7 +527,7 @@ pub(crate) fn decor_redraw_sh(buffer: Buf, row1: c_int, row2: c_int, sh: ShRedra
         // lines below it up or down. Also when opening/closing a fold.
         for wp in winlayer::windows() {
             if wp.w_buffer() == buffer {
-                changed_window_setting(wp);
+                wp.changed_window_setting();
             }
         }
     }

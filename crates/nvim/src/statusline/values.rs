@@ -35,7 +35,7 @@ use crate::quickfix::{MSG_LOCLIST, MSG_QFLIST};
 use crate::sign::{SignTextAttrs, push_sign_text};
 use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
-use crate::types::{ColNr, LineNr, ScreenChar, VarNumber, Vv};
+use crate::types::{ColNr, LineNr, ScreenChar, Vv};
 use crate::undo::buf_is_changed;
 use crate::winlayer::graph::{switch_buffer, switch_window};
 use crate::winlayer::{Buf, Win};
@@ -254,7 +254,7 @@ impl Env<'_> {
     fn fold_glyphs(&self, fdc: c_int, text: &mut Vec<u8>) -> c_int {
         let mut glyphs = [ScreenChar::EMPTY; 9];
         // The line the fold item describes is `v:lnum`, not the cursor line.
-        let lnum = number_as_lnum(vim_var(Vv::Lnum));
+        let lnum = number_as_lnum(get_vim_var_nr(Vv::Lnum));
         let stc = self.stc();
         let mut fold_vcol = stc.fold_vcol.get();
         fill_foldcolumn(
@@ -262,7 +262,7 @@ impl Env<'_> {
             stc.foldinfo,
             stc.lnum,
             fdc,
-            vim_var(Vv::Virtnum) < 0,
+            get_vim_var_nr(Vv::Virtnum) < 0,
             &mut fold_vcol,
             &mut glyphs,
         );
@@ -289,7 +289,7 @@ impl Env<'_> {
         // cover.
         let stc = self.stc();
         let sattr = stc.signs[i];
-        if sattr.text[0] == ScreenChar::EMPTY || vim_var(Vv::Virtnum) != 0 {
+        if sattr.text[0] == ScreenChar::EMPTY || get_vim_var_nr(Vv::Virtnum) != 0 {
             text.extend_from_slice(b"  ");
             return None;
         }
@@ -489,18 +489,18 @@ impl Env<'_> {
     /// and 'relativenumber' ask for, or the sign that is there instead of it.
     fn statuscol_number(&self, text: &mut Vec<u8>) -> Value {
         let (nu, rnu) = (self.win.wo_nu() != 0, self.win.wo_rnu() != 0);
-        if !(nu || rnu) || vim_var(Vv::Virtnum) != 0 {
+        if !(nu || rnu) || get_vim_var_nr(Vv::Virtnum) != 0 {
             return Value::default();
         }
         if self.win.w_maxscwidth() == SCL_NUM && self.number_column_has_sign() {
             return self.signs(1, text);
         }
         let int = |number| c_int::try_from(number).unwrap_or(c_int::MAX);
-        let relnum = int(vim_var(Vv::Relnum));
+        let relnum = int(get_vim_var_nr(Vv::Relnum));
         // With both options the cursor line has its own number, on the left.
         let is_cursor_line = nu && relnum == 0;
         let number = if !rnu || is_cursor_line {
-            int(vim_var(Vv::Lnum))
+            int(get_vim_var_nr(Vv::Lnum))
         } else {
             relnum
         };
@@ -538,11 +538,6 @@ fn set_str_var(name: &CStr, value: c_int) {
 /// `:unlet!` a variable this expansion published.
 pub(super) fn unlet(name: &CStr) {
     let _ = do_unlet(name.to_bytes(), true);
-}
-
-/// `v:lnum`, `v:relnum` and `v:virtnum`, which `'statuscolumn'` items read.
-fn vim_var(idx: Vv) -> VarNumber {
-    get_vim_var_nr(idx)
 }
 
 /// Whether the editor is in Insert mode, which `%c`/`%o` ask about.

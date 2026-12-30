@@ -29,7 +29,7 @@ fn redraw_status(window: Win, opts: &Redraw, flush: bool) -> bool {
     let has_statuscolumn = window.read().w_onebuf_opt.wo_stc.first_byte() != 0;
     if statuscolumn && has_statuscolumn {
         window.set_w_nrwidth_line_count(LineNr::ZERO);
-        changed_window_setting(window);
+        window.changed_window_setting();
     }
     let old_row_offset = window.w_grid().row_offset;
     win_grid_alloc(window);
@@ -159,8 +159,8 @@ pub fn nvim__redraw(opts: &mut KeyDict_redraw) -> Result<(), Error> {
         // Not while the cursor is on the command line, as `redraw()`.
         if STATE.get() & MODE_CMDLINE == 0 {
             let cur = Win::current();
-            validate_cursor(cur);
-            update_topline(cur);
+            cur.validate_cursor();
+            cur.update_topline();
         }
         let _ = update_screen();
     }

@@ -21,7 +21,6 @@ use crate::memline::{Lines, ml_append_bytes, ml_replace_buf_text};
 use crate::memory::XString;
 use crate::message::E_INTERR;
 use crate::message::{MSG_BUF_LEN, emsg, messaging, msg, set_keep_msg};
-use crate::r#move::update_topline;
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::set_option_direct;
 use crate::option::vars::{P_ICM, p_rdt, p_report, p_shm};
@@ -258,7 +257,7 @@ pub(crate) fn show_sub(
     }
 
     // Update the topline so that the main window is on the correct line.
-    update_topline(Win::current());
+    Win::current().update_topline();
 
     // Use the preview window only when inccommand=split and the range is more
     // than the current line.

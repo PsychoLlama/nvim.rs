@@ -94,7 +94,7 @@ fn pum_compute_text_attrs(text: &XString, hlf: Hlf, user_hlattr: c_int) -> Optio
             user_hlattr,
         )
     } else {
-        let in_fuzzy = get_cot_flags() & OPT_COT_FLAG_FUZZY != 0;
+        let in_fuzzy = completeopt_flags() & OPT_COT_FLAG_FUZZY != 0;
         // Read in place: nothing the walk calls reaches the completion.
         ins_compl_leader_str()
             .with_cstr(|leader| text_attrs_for(text, leader, in_fuzzy, hlf, user_hlattr))

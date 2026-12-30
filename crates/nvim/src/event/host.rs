@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use tui::client;
 
 use crate::input::state::GOT_INT;
@@ -25,7 +25,7 @@ static HOST: streams::Host = streams::Host {
     },
     take_block: block_vec,
     recycle_block,
-    translate,
+    translate: gettext,
 };
 
 /// Make the editor the host of every stream and child, and set up the
@@ -48,10 +48,6 @@ fn exit(status: c_int) {
             preserve_exit(None);
         }
     }
-}
-
-fn translate(msgid: &'static CStr) -> &'static CStr {
-    gettext(msgid)
 }
 
 #[cfg(test)]
@@ -77,6 +73,6 @@ mod tests {
     #[test]
     fn an_unknown_message_translates_to_itself() {
         let msgid = c"no catalogue has this streams message";
-        assert_eq!(translate(msgid), msgid);
+        assert_eq!(gettext(msgid), msgid);
     }
 }

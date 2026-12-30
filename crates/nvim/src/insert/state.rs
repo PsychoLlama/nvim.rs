@@ -162,7 +162,7 @@ fn insert_enter(s: &mut InsertState) {
             InsArrow::None
         });
         RESTART_EDIT.set(Key::NUL);
-        validate_virtcol(Win::current());
+        Win::current().validate_virtcol();
         update_curswant();
         restore_ctrl_o_column();
         INS_AT_EOL.set(false);
@@ -223,10 +223,8 @@ fn insert_enter(s: &mut InsertState) {
     // `ins_redraw` triggers TextChangedI only when the typeahead buffer
     // is empty, so `b_last_changedtick` is reset here when the event was
     // not blocked by `char_avail()` (`:norm!`, say) and did fire.
-    if !key_available()
-        && Buf::current().b_last_changedtick_i() == buf_get_changedtick(Buf::current())
-    {
-        Buf::current().set_b_last_changedtick(buf_get_changedtick(Buf::current()));
+    if !char_avail() && Buf::current().b_last_changedtick_i() == Buf::current().b_changedtick() {
+        Buf::current().set_b_last_changedtick(Buf::current().b_changedtick());
     }
 }
 
@@ -350,10 +348,10 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
     if FDO_FLAGS.get() & OPT_FDO_FLAG_INSERT as ::core::ffi::c_uint != 0 {
         fold_open_cursor();
     }
-    if !key_available() {
+    if !char_avail() {
         fold_check_close();
     }
-    if buf_is_prompt(current_buf()) {
+    if buf_is_prompt(Buf::current_or_none()) {
         init_prompt(s.cmdchar_todo);
         s.cmdchar_todo = Key::NUL;
     }
@@ -361,11 +359,11 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
     may_scroll_for_wrap(s);
 
     if s.count <= 1 {
-        update_topline(Win::current());
+        Win::current().update_topline();
     }
     s.did_backspace = false;
     if s.count <= 1 {
-        validate_cursor(Win::current());
+        Win::current().validate_cursor();
     }
 
     ins_redraw(true);
@@ -400,13 +398,13 @@ pub(crate) fn insert_check(s: &mut InsertState) -> Step {
         // Autocomplete: with a word character already before the cursor,
         // start completing without waiting for another key.
         if ins_compl_has_autocomplete()
-            && !key_available()
+            && !char_avail()
             && Win::current().cursor().col() > ColNr::ZERO
         {
             // The column is past 0, so there is a character before it.
             let before = char_before_cursor();
             s.c = before.map_or(Key::from_raw(-1), Key::from_code);
-            if before.is_some_and(vim_isprintc) {
+            if before.is_some_and(cells::is_printable) {
                 ins_compl_enable_autocomplete();
                 ins_compl_arm_autostart();
                 ins_compl_init_get_longest();
@@ -556,11 +554,11 @@ pub(crate) fn insert_execute(s: &mut InsertState, key: Key) -> Step {
     if cindent_on() && ctrl_x_mode_none() {
         s.line_is_white = inindent(0);
         if in_cinkeys(s.c, When::Instead, s.line_is_white) && stop_arrow_ok() {
-            c_expr_indent();
+            do_c_expr_indent();
             return Step::Go; // don't insert the key
         }
         if CAN_CINDENT.get() && in_cinkeys(s.c, When::Before, s.line_is_white) && stop_arrow_ok() {
-            c_expr_indent();
+            do_c_expr_indent();
         }
     }
 
@@ -703,7 +701,7 @@ pub(crate) fn insert_handle_key_post(s: &mut InsertState) {
         && in_cinkeys(s.c, When::After, s.line_is_white)
         && stop_arrow_ok()
     {
-        c_expr_indent();
+        do_c_expr_indent();
     }
 }
 
@@ -773,22 +771,10 @@ pub(crate) fn ins_need_undo_get() -> bool {
     INS_NEED_UNDO.get()
 }
 
-/// Is a character available to be read without waiting?
-#[inline(always)]
-fn key_available() -> bool {
-    char_avail()
-}
-
 /// Did the arrow-key check leave the insert in a state that can be undone?
 #[inline(always)]
 fn stop_arrow_ok() -> bool {
     stop_arrow().is_ok()
-}
-
-/// Re-indent the current line the way 'cindent'/'indentexpr' wants it.
-#[inline(always)]
-fn c_expr_indent() {
-    do_c_expr_indent()
 }
 
 #[cfg(test)]

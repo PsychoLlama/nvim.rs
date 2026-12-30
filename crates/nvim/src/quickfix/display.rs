@@ -12,7 +12,8 @@
 
 use super::*;
 use crate::charset::skip;
-use crate::cstr;
+use crate::cstr::owned;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::highlight_group::{HLF_D, HLF_N, HLF_QFL};
 use crate::memory::XString;
 use crate::message::IOSIZE;
@@ -113,11 +114,6 @@ impl Listed {
     }
 }
 
-/// A NUL-terminated copy of `bytes`, up to any NUL in them.
-fn owned_cstr(bytes: &[u8]) -> CString {
-    cstr::owned(bytes)
-}
-
 /// Print one entry of `:clist`, unless `:filter` rejects it.
 fn qf_list_entry(entry: &Listed, qf_idx: c_int, cursel: bool) {
     // "%2d %s": bytes, because a file name need not be UTF-8.
@@ -132,16 +128,16 @@ fn qf_list_entry(entry: &Listed, qf_idx: c_int, cursel: bool) {
     // one of them is filtered out.
     let mut filtered = true;
     if let Some(module) = &entry.module {
-        filtered = message_filtered(module.as_cstr());
+        filtered = cmdmod_filters_out(module.as_cstr());
     }
     if filtered && let Some(fname) = &entry.fname {
-        filtered = message_filtered(&owned_cstr(fname));
+        filtered = cmdmod_filters_out(&owned(fname));
     }
     if filtered && let Some(pattern) = &entry.pattern {
-        filtered = message_filtered(pattern.as_cstr());
+        filtered = cmdmod_filters_out(pattern.as_cstr());
     }
     if filtered {
-        filtered = message_filtered(entry.text.as_cstr());
+        filtered = cmdmod_filters_out(entry.text.as_cstr());
     }
     if filtered {
         return;
@@ -151,21 +147,21 @@ fn qf_list_entry(entry: &Listed, qf_idx: c_int, cursel: bool) {
         msg_put_ascii(b'\n');
     }
     let cursel = if cursel { HLF_QFL } else { QF_FILE_HL_ID.get() };
-    msg_display(&owned_cstr(&heading), cursel, false);
+    msg_display(&owned(&heading), cursel, false);
 
     // The position: "<lnum>[-<end>][ col <col>[-<end>]][ <type> <nr>]".
     if entry.has_lnum {
         msg_str_hl(c":", QF_SEP_HL_ID.get(), false);
     }
     if !entry.position.is_empty() {
-        msg_str_hl(&owned_cstr(&entry.position), QF_LINE_HL_ID.get(), false);
+        msg_str_hl(&owned(&entry.position), QF_LINE_HL_ID.get(), false);
     }
     msg_str_hl(c":", QF_SEP_HL_ID.get(), false);
 
     if let Some(pattern) = &entry.pattern {
         let mut out = Vec::new();
         qf_fmt_text(&mut out, pattern);
-        msg_str(&owned_cstr(&out));
+        msg_str(&owned(&out));
         msg_str_hl(c":", QF_SEP_HL_ID.get(), false);
     }
     msg_str(c" ");
@@ -179,7 +175,7 @@ fn qf_list_entry(entry: &Listed, qf_idx: c_int, cursel: bool) {
     };
     let mut line = Vec::new();
     qf_fmt_text(&mut line, text);
-    msg_prt_line(&owned_cstr(&line), false);
+    msg_prt_line(&owned(&line), false);
 }
 
 /// `:clist`/`:llist`: print the entries of the current list.
@@ -342,7 +338,7 @@ fn qf_msg(qi: Qi, which: c_int, lead: &str) {
     // Upstream builds this in an `IOSIZE` buffer.
     line.truncate(IOSIZE as usize - 1);
     let text = cut_middle(&line, COLUMNS.get() - 1, IOSIZE as usize);
-    msg(&owned_cstr(&text), 0);
+    msg(&owned(&text), 0);
 }
 
 /// `:colder`/`:cnewer`/`:lolder`/`:lnewer`: move up or down the stack.
@@ -434,11 +430,11 @@ pub(crate) fn qf_types(c: c_int, nr: c_int) -> CString {
 /// `qf_types`' tail: `name`, with ` %3d` of `nr` after it when there is one.
 fn numbered(name: &[u8], nr: c_int) -> CString {
     if nr <= 0 {
-        return cstr::owned(name);
+        return owned(name);
     }
     let mut text = name.to_vec();
     text.extend_from_slice(format!(" {nr:3}").as_bytes());
-    cstr::owned(&text)
+    owned(&text)
 }
 
 /// Open the entry under the cursor in the quickfix window, in a new window

@@ -149,7 +149,7 @@ pub(crate) fn stop_arrow() -> Result<(), Failed> {
         )));
 
         let jumped = INS_MOVED.get() == InsArrow::Jump;
-        if save_cursor_line().is_ok() {
+        if u_save_cursor().is_ok() {
             INS_MOVED.set(InsArrow::None);
             INS_NEED_UNDO.set(false);
         }
@@ -177,13 +177,13 @@ pub(crate) fn stop_arrow() -> Result<(), Failed> {
             // the text `".` and `i_CTRL-A` read restarts here, as in Vim.
             NEW_INSERT_SKIP.set(len_as_int(redo_keys(None).len()));
         }
-    } else if INS_NEED_UNDO.get() && save_cursor_line().is_ok() {
+    } else if INS_NEED_UNDO.get() && u_save_cursor().is_ok() {
         // A command or event may have moved the cursor before the next
         // edit. Pull the insert start back only when the cursor went above
         // it, so that later edits can decide whether an extra undo entry is
         // needed; advancing it would misplace `'[` after a register paste.
         let cursor = Win::current().w_cursor();
-        if crate::pos::lt(cursor, INS_START.get()) {
+        if cursor.is_before(INS_START.get()) {
             INS_START.set(cursor);
             let mut lines = Lines::current();
             INS_START_TEXTLEN.set(ColNr::new(linetabsize_str(&lines.line(cursor.lnum))));
@@ -381,7 +381,7 @@ pub(crate) fn ins_apply_autocmds(event: AutoEvent) -> bool {
 pub(crate) fn ins_autocmd_done(event: AutoEvent, origin: &CmdOrigin) {
     // If `u_savesub()` was called we are not prepared to start a new line:
     // a `u_save()` with no contents fixes that.
-    if event != AutoEvent::InsertLeave && origin.tick != buf_get_changedtick(Buf::current()) {
+    if event != AutoEvent::InsertLeave && origin.tick != Buf::current().b_changedtick() {
         let _ = u_save(
             Win::current().cursor().lnum(),
             Win::current().cursor().lnum() + 1,
@@ -401,10 +401,4 @@ pub(crate) fn ins_autocmd_done(event: AutoEvent, origin: &CmdOrigin) {
 #[inline(always)]
 fn char_at_cursor() -> c_int {
     gchar_cursor().get()
-}
-
-/// Save the cursor's line for undo, answering `Ok` when it was saved.
-#[inline(always)]
-fn save_cursor_line() -> Result<(), Failed> {
-    u_save_cursor()
 }

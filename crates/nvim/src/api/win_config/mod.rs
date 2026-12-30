@@ -20,7 +20,6 @@ use crate::guard::TEXTLOCK;
 use crate::highlight_group::{syn_check_group, syn_id2name};
 use crate::mbyte::{c_string_cells, c_string_cells_len};
 use crate::message::E_TEXTLOCK;
-use crate::r#move::changed_window_setting;
 use crate::option::didset_window_options;
 use crate::option::vars::{p_sb, p_spr, p_winborder};
 use crate::types::api::ERROR_TYPE_EXCEPTION;
@@ -36,11 +35,11 @@ use crate::ui::ui_has;
 use crate::ui_compositor::ui_comp_remove_grid;
 use crate::window::{
     WSP_ABOVE, WSP_BELOW, WSP_BOT, WSP_HOR, WSP_NOENTER, WSP_TOP, WSP_VERT,
-    check_split_disallowed_err, clear_float_config, find_altwin, goto_tabpage_win, last_status,
-    lastwin_nofloating, merge_win_config, one_window, win_append, win_comp_pos, win_find_tabpage,
-    win_goto, win_locked, win_remove, win_set_buf, win_setheight_win, win_setwidth_win,
-    win_split_ins, win_valid, win_valid_any_tab, window_layout_locked_err, winframe_remove,
-    winframe_restore,
+    check_split_disallowed_err, clear_float_config, find_altwin, goto_tabpage_win,
+    lastwin_nofloating, merge_win_config, only_window, update_last_status, win_append,
+    win_comp_pos, win_find_tabpage, win_goto, win_locked, win_remove, win_set_buf,
+    win_setheight_win, win_setwidth_win, win_split_ins, win_valid, win_valid_any_tab,
+    window_layout_locked_err, winframe_remove, winframe_restore,
 };
 use crate::winfloat::{
     win_config_float, win_float_find_altwin, win_new_float, win_set_minimal_style,

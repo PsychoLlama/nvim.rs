@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::defs::AutoEvent;
+use crate::buffer_updates::reset_subscribers;
 use crate::cstr;
 use core::ffi::{CStr, c_int};
 
@@ -80,29 +81,8 @@ pub(crate) const INIT_FMARK: FileMark = FileMark {
 // ---------------------------------------------------------------------------
 // The neighbours, wrapped
 
-fn is_diff_mode(buffer: Buf) -> bool {
-    diff_mode_buf(buffer)
-}
-
-/// The current buffer, which is null only before the first one is created.
-fn current_buf() -> Option<Buf> {
-    Buf::current_or_none()
-}
-
-fn current_win() -> Win {
-    Win::current()
-}
-
-fn current_last() -> Option<Buf> {
-    last_buffer()
-}
-
 fn fire_buf_event(event: AutoEvent, buffer: Buf) -> bool {
     fire_autocmds(event, false, Some(buffer))
-}
-
-fn copy_options_into(buffer: Buf, flags: c_int) {
-    buf_copy_options(buffer, flags);
 }
 
 // ---------------------------------------------------------------------------
@@ -147,9 +127,9 @@ pub fn buflist_new(
     // fresh one. This is the ONLY place a buffer structure is allocated.
     let mut reusable = None;
     if flags & BLN_CURBUF != 0 && curbuf_reusable() {
-        let cur = current_buf().expect("the editor always has a current buffer");
+        let cur = Buf::current_or_none().expect("the editor always has a current buffer");
         let bufref = BufRef::of(cur);
-        trigger_undo_ftplugin(cur, current_win());
+        trigger_undo_ftplugin(cur, Win::current());
         // It is as if this buffer were deleted. Watch out for autocommands
         // that change curbuf: if that happens, allocate a new buffer anyway.
         buf_freeall(cur, BFA_WIPE | BFA_DEL);
@@ -163,7 +143,7 @@ pub fn buflist_new(
     // Upstream re-reads `CURBUF` here: `buf_freeall`'s autocommands may have
     // made another buffer current, and then this one is not reusable after
     // all.
-    let reused_curbuf = reusable.is_some() && reusable == current_buf();
+    let reused_curbuf = reusable.is_some() && reusable == Buf::current_or_none();
     // The allocation of a fresh buffer, held here until `append_to_list`
     // gives it to the registry; `None` when the current buffer is reused,
     // which the registry has owned since it was made.
@@ -192,7 +172,7 @@ pub fn buflist_new(
         free_buffer_stuff(buf, BFF_INIT_CHANGEDTICK);
         // Init the options.
         buf.set_b_p_initialized(false);
-        copy_options_into(buf, BCO_ENTER);
+        buf_copy_options(buf, BCO_ENTER);
         // The keymaps have to be reloaded and b:keymap_name set.
         buf.set_b_kmap_state(buf.b_kmap_state() | KEYMAP_INIT);
     } else {
@@ -200,7 +180,7 @@ pub fn buflist_new(
         // current one, which is the branch this is.
         buf = buf.append_to_list(fresh.take().expect("a fresh buffer was allocated"));
         // Always copy the options from the current buffer.
-        copy_options_into(buf, BCO_ALWAYS);
+        buf_copy_options(buf, BCO_ALWAYS);
     }
 
     // The entry pushed above, which nothing since has replaced: the first
@@ -210,7 +190,7 @@ pub fn buflist_new(
     mark.mark.lnum = lnum;
     if let Some(entry) = buf.edit().b_wininfo.last_mut() {
         entry.wi_mark = mark;
-        entry.wi_win = Some(current_win().id());
+        entry.wi_win = Some(Win::current().id());
     }
 
     buf.edit().b_s.syntax.b_keywtab.clear();
@@ -231,7 +211,7 @@ pub fn buflist_new(
     fmarks_check_names(buf);
     // Init 'buflisted'.
     buf.set_b_p_bl(if flags & BLN_LISTED != 0 { 1 } else { 0 });
-    reset_update_subscribers(buf);
+    reset_subscribers(buf);
 
     if flags & BLN_DUMMY == 0 && !announce_new_buffer(buf, flags) {
         return None;
@@ -251,13 +231,13 @@ pub fn buflist_new(
 /// options, and list it if `BLN_LISTED` asked and it was not listed.
 fn reuse_entry(buffer: Buf, lnum: LineNr, flags: c_int) -> Option<Buf> {
     if lnum != LineNr::ZERO {
-        let win = (flags & BLN_NOCURWIN == 0).then(current_win);
+        let win = (flags & BLN_NOCURWIN == 0).then(Win::current);
         buflist_setfpos(buffer, win, lnum, ColNr::ZERO, false);
     }
     if flags & BLN_NOOPT == 0 {
         // Copy the options now, if 'cpo' doesn't have 's' and not done
         // already.
-        copy_options_into(buffer, 0);
+        buf_copy_options(buffer, 0);
     }
     if flags & BLN_LISTED != 0 && buffer.b_p_bl() == 0 {
         buffer.set_b_p_bl(1);
@@ -348,7 +328,7 @@ impl Buf {
         register_buffer(self.handle(), owned);
 
         self.set_b_next(None);
-        match current_last() {
+        match last_buffer() {
             // The buffer list is empty.
             None => {
                 self.set_b_prev(None);
@@ -374,12 +354,6 @@ impl Buf {
     }
 }
 
-/// `kv_destroy` + `kv_init` of the two buffer-update subscriber arrays: a
-/// reused buffer must not keep the old one's subscribers.
-fn reset_update_subscribers(buffer: Buf) {
-    crate::buffer_updates::reset_subscribers(buffer);
-}
-
 /// Fire `BufNew` and, when the buffer is listed, `BufAdd`. Answers false
 /// when the buffer did not survive them, or script processing was aborted.
 ///
@@ -401,7 +375,7 @@ fn announce_new_buffer(buffer: Buf, flags: c_int) -> bool {
 /// Whether the current buffer is empty, unnamed, unmodified and shown in
 /// only one window -- which means it can be reused.
 pub fn curbuf_reusable() -> bool {
-    let Some(buf) = current_buf() else {
+    let Some(buf) = Buf::current_or_none() else {
         return false;
     };
     let empty = !buf.ml().is_open() || buf_is_empty(buf);
@@ -540,7 +514,7 @@ pub fn buflist_getfile(
     }
 
     if !p_sol() && col != ColNr::ZERO {
-        let win = current_win();
+        let win = Win::current();
         win.cursor().set_col(col);
         check_cursor_col(win);
         win.cursor().set_coladd(0);
@@ -569,7 +543,7 @@ fn goto_existing_window(buffer: Buf) -> bool {
             return false;
         }
     }
-    let win = current_win();
+    let win = Win::current();
     win.set_wo_scb(0);
     win.set_wo_crb(0);
     true
@@ -580,7 +554,7 @@ pub(crate) fn buflist_getfpos() {
     let fm = buflist_findfmark(Buf::current());
     let (lnum, col) = (fm.mark.lnum, fm.mark.col);
 
-    let win = current_win();
+    let win = Win::current();
     win.cursor().set_lnum(lnum);
     check_cursor_lnum(win);
     if p_sol() {
@@ -691,9 +665,9 @@ fn match_shorthand(head: u8, diffmode: bool) -> Matched {
     let matched = if head == b'%' {
         Some(Buf::current().handle())
     } else {
-        current_win().w_alt_fnum()
+        Win::current().w_alt_fnum()
     };
-    if diffmode && !find_buf(matched).is_some_and(is_diff_mode) {
+    if diffmode && !find_buf(matched).is_some_and(diff_mode_buf) {
         return Matched::Nothing;
     }
     Matched::One(matched)
@@ -743,7 +717,7 @@ fn match_pattern(
                 // An invalid pattern.
                 regmatch.regprog.as_ref()?;
                 if (b.b_p_bl() != 0) != find_listed
-                    || diffmode && !is_diff_mode(b)
+                    || diffmode && !diff_mode_buf(b)
                     || buflist_match(&mut regmatch, b, false).is_none()
                 {
                     continue;

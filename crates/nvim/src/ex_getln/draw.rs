@@ -213,7 +213,7 @@ pub fn put_on_cmdline(text: &[u8], redraw: bool) {
     let mut len = ::core::ffi::c_int::try_from(text.len()).expect("a command line fits a c_int");
 
     let cc = Cc::current();
-    realloc_cmdbuff(cc, cc.len() + len + 1);
+    cc.reserve(cc.len() + len + 1);
 
     let pos = cc.cmdpos();
     if !cc.overstrike() {

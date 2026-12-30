@@ -2,9 +2,10 @@
 #![forbid(unsafe_code)]
 
 use super::tv_get_buf;
-use super::wrappers::{arg_number, dict_alloc_ret};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::DictRef;
+use crate::eval::typval::tv_dict_alloc_ret;
+use crate::eval::typval::tv_get_number;
 use crate::eval::typval::{
     NumBuf, tv_check_for_dict_arg, tv_check_for_string_arg, tv_dict_alloc, tv_list_alloc,
     tv_list_alloc_ret,
@@ -48,7 +49,7 @@ pub fn f_getchangelist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData
         // The value is coerced to a Number purely so that a bad type
         // reports; the result is thrown away and the argument is
         // resolved as a buffer instead.
-        VIM_IGNORED.set(number_as_int(arg_number(&args[0])));
+        VIM_IGNORED.set(number_as_int(tv_get_number(&args[0])));
         let _no_emsg = Suppress::emsg();
         tv_get_buf(&args[0], 0)
     };
@@ -130,7 +131,7 @@ pub fn f_getmarklist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
 pub fn f_gettagstack(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     // The dict is allocated before the window is resolved, so a bad window
     // still yields an empty dict rather than nothing.
-    dict_alloc_ret(result);
+    tv_dict_alloc_ret(result);
     let found = if args.is_empty() {
         Win::current_or_none()
     } else {

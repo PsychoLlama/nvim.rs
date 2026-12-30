@@ -29,7 +29,7 @@ pub fn nvim_buf_get_changedtick(buf: BufferHandle) -> Result<Integer, Error> {
     let Some(b) = find_buffer_by_handle(buf)? else {
         return Ok(-1 as Integer);
     };
-    Ok(buf_get_changedtick(b))
+    Ok(b.b_changedtick())
 }
 
 pub fn nvim_buf_get_keymap(buf: BufferHandle, mode: ApiString) -> Result<Array, Error> {

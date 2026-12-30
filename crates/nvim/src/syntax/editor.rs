@@ -11,7 +11,6 @@
 
 use core::ffi::c_int;
 
-use crate::buffer::buf_get_changedtick;
 use crate::charset::display::foldcase;
 use crate::drawscreen::state::display_tick;
 use crate::fold::fold_update_all;
@@ -124,7 +123,7 @@ impl Host for EditorSyntax {
 
     #[inline]
     fn changedtick(self) -> i64 {
-        buf_get_changedtick(self.buffer)
+        self.buffer.b_changedtick()
     }
 
     #[inline]

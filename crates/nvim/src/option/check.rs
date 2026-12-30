@@ -27,7 +27,6 @@ use crate::ex_getln::{check_opt_wim, derive_cedit_key};
 use crate::highlight::{HlAttrFlags, ns_hl_def};
 use crate::highlight_group::{highlight_changed, syn_check_group};
 use crate::indent::replace_tabstop_array;
-use crate::r#move::changed_window_setting;
 use crate::option::defs::{OptIndex, OptionSetFlags};
 use crate::option::vars::{
     P_BIN, P_ET, P_ML, P_SPS, P_TW, P_WIM, P_WM, WIM_FLAGS, p_et, p_ml, p_tw, p_wm,
@@ -399,7 +398,7 @@ pub(crate) fn check_redraw_for(buffer: Buf, win: Win, flags: uint32_t) {
         if flags & OPT_FLAG_HL_ONLY != 0 {
             redraw_later(win, UPD_NOT_VALID);
         } else {
-            changed_window_setting(win);
+            win.changed_window_setting();
         }
     }
     if flags & OPT_FLAG_REDR_BUF != 0 {

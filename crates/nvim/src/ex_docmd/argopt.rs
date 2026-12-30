@@ -5,6 +5,7 @@ use crate::cmdexpand::defs::Candidate;
 use crate::cmdexpand::expand_generic;
 use crate::dialog::{Answer, DialogKind, vim_dialog_yesno};
 use crate::ex_docmd::ex_msg;
+use crate::ex_docmd::skip_cmd_arg;
 use crate::ex_docmd::source::ex_errmsg;
 use crate::fileio::{BAD_DROP, BAD_KEEP};
 use crate::memory::XString;
@@ -40,7 +41,7 @@ use crate::os::fs::{CFile, dir_exists, os_mkdir, os_strerror, path_exists};
 use crate::cmdexpand::defs::{CompleteListItemGetter, Expand};
 use crate::os::libc::int32_t;
 use crate::regexp::RegMatch;
-use crate::types::{CmdLine, CmdModFlags, EcmdCmd, ExArg, Failed};
+use crate::types::{CmdModFlags, EcmdCmd, ExArg, Failed};
 use crate::window::{only_one_window, tabpage_index};
 
 /// Take a `+cmd` argument, and answer the command it names.
@@ -63,7 +64,7 @@ pub fn getargcmd(excmd: &mut ExArg) -> EcmdCmd {
             EcmdCmd::Dollar
         } else {
             let command = EcmdCmd::At(at);
-            at = skip_arg_at(&mut excmd.line, at, true);
+            at = skip_cmd_arg(&mut excmd.line, at, true);
             // The command is handed on as a NUL-terminated string of its own,
             // so the byte that ended it becomes its terminator.
             if excmd.line.byte_at(at) != 0 {
@@ -168,7 +169,7 @@ pub fn getargopt(excmd: &mut ExArg) -> Result<(), Failed> {
     if opt == Opt::Encoding {
         excmd.force_enc = Some(at - excmd.line.cmd);
     }
-    let end = skip_arg_at(&mut excmd.line, at, false);
+    let end = skip_cmd_arg(&mut excmd.line, at, false);
     excmd.line.arg = excmd.line.skip_white(end);
     excmd.line.terminate_at(end);
 
@@ -201,15 +202,6 @@ enum Opt {
     FileFormat,
     Encoding,
     BadChar,
-}
-
-/// [`skip_cmd_arg`] over a command line, answering where the argument ends.
-///
-/// `rembs` deletes the backslash of each escaped byte, in place, which
-/// shortens the line -- so the answer is an offset into what the line is
-/// *after* the walk.
-fn skip_arg_at(line: &mut CmdLine, at: usize, rembs: bool) -> usize {
-    crate::ex_docmd::scan::skip_cmd_arg(line, at, rembs)
 }
 
 /// The completion candidates for `++`.

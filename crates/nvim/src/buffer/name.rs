@@ -33,10 +33,6 @@ use crate::types::{CmdModFlags, Failed, LineNr};
 use crate::winlayer::{Buf, Win, tab_windows};
 use i18n::gettext;
 
-fn current_win() -> Win {
-    Win::current()
-}
-
 // ---------------------------------------------------------------------------
 // Looking a name up
 
@@ -175,7 +171,7 @@ pub fn buf_name_changed(b: Buf) {
         // The swap file's name follows the buffer's.
         ml_setname(b);
     }
-    let cur = current_win();
+    let cur = Win::current();
     if cur.w_buffer() == b {
         // Check the file name against the argument list.
         // SAFETY: a live window.
@@ -199,7 +195,7 @@ pub fn setaltfname(ffname: Option<&CStr>, sfname: Option<&CStr>, lnum: LineNr) -
     if let Some(buf) = buf
         && !cmdmod_has(CmdModFlags::KEEPALT)
     {
-        current_win().set_w_alt_fnum(Some(buf.handle()));
+        Win::current().set_w_alt_fnum(Some(buf.handle()));
     }
     buf
 }

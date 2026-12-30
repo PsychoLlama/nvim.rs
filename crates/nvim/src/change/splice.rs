@@ -25,6 +25,7 @@
 
 use crate::extmark::EXTMARK_NOOP;
 use crate::extmark::EXTMARK_UNDO;
+use crate::extmark::extmark_adjust;
 use crate::mark::JUMPLISTSIZE;
 use crate::mark::defs::FileMark;
 use crate::mcursor::mc_replaying;
@@ -46,7 +47,7 @@ pub(crate) fn changed_topline_skipcol(window: Win, line1: LineNr, line2: LineNr)
         && window.w_topline() >= line1
         && window.w_topline() <= line2
         && linetabsize_disp_eol(window, window.w_topline())
-            <= (window.w_skipcol() + sms_marker_overlap(window, -1)).get()
+            <= (window.w_skipcol() + window.marker_overlap(-1)).get()
     {
         window.set_w_skipcol(ColNr::ZERO);
     }
@@ -65,17 +66,16 @@ pub(crate) fn changed_lines_invalidate_win(
         let below =
             find_wl_entry(window, lnum).is_some_and(|entry| window.cursor().lnum() > entry.wl_lnum);
         if below {
-            changed_line_abv_curs_win(window);
+            window.invalidate_above_cursor();
         }
     }
-    if window.cursor().lnum() > lnum {
-        changed_line_abv_curs_win(window);
-    } else if window.cursor().lnum() == lnum && window.cursor().col() >= col {
-        changed_cline_bef_curs(window);
+    let cursor = window.cursor();
+    if cursor.lnum() > lnum || cursor.lnum() == lnum && cursor.col() >= col {
+        window.invalidate_above_cursor();
     }
     if window.w_botline() >= lnum {
         if xtra < 0 {
-            invalidate_botline_win(window);
+            window.invalidate_botline();
         } else {
             approximate_botline_win(window);
         }

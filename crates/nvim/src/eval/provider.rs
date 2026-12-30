@@ -10,6 +10,7 @@ use crate::guard::Depth;
 use crate::memory::ThinCString;
 use crate::message_fmt::{msg_bytes, msg_cstr};
 use crate::runtime::defs::{EStack, ETYPE_TOP, EstackInfo};
+use crate::runtime::innermost_frame;
 use crate::semsg;
 use crate::types::{ColNr, Failed, LineNr};
 use core::ffi::{CStr, c_int};
@@ -35,7 +36,7 @@ use crate::message::{E_INVARG, E_INVCHAN, E_INVCHANJOB};
 use crate::option::vars::p_lpl;
 use crate::os::libc::{ptrdiff_t, uint64_t};
 use crate::runtime::state::CURRENT_SCTX;
-use crate::runtime::{script_autoload_named, sourcing_name_copy};
+use crate::runtime::{script_autoload_named, sourcing_name_bytes};
 use crate::types::{Callback, ScriptCtx, TypVal, VAR_NUMBER, VAR_STRING, VarNumber};
 use crate::undo::u_clearall;
 use crate::winlayer::{Buf, Win};
@@ -55,14 +56,6 @@ pub(crate) static PROVIDER_CALLER_SCOPE: GlobalCell<CallerScope> = GlobalCell::n
     funccalp: None,
 });
 pub(crate) static PROVIDER_CALL_NESTING: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
-
-/// The top of the execution stack, which is where a provider records who
-/// called it.
-///
-/// The innermost execution-stack frame.
-fn top_estack() -> EStack {
-    crate::runtime::innermost_frame()
-}
 
 /// Read the three job callbacks and the two "buffered" flags out of the
 /// options dictionary, taking a reference to it for the readers. Answers
@@ -167,7 +160,7 @@ pub fn eval_call_provider(
 
     let scope = CallerScope {
         script_ctx: CURRENT_SCTX.get(),
-        es_entry: top_estack(),
+        es_entry: innermost_frame(),
         autocmd_fname: AUTOCMD_FNAME.with(Clone::clone),
         autocmd_match: AUTOCMD_MATCH.with(Clone::clone),
         autocmd_fname_full: AUTOCMD_FNAME_FULL.get(),
@@ -270,11 +263,11 @@ pub fn eval_has_provider(feat: &CStr) -> bool {
 /// `"<script>:<line>"` for the innermost execution-stack entry, or `"?"`
 /// when nothing is executing.
 pub fn eval_source_name_line() -> CString {
-    let Some(name) = sourcing_name_copy() else {
+    let Some(name) = sourcing_name_bytes() else {
         return c"?".to_owned();
     };
     let mut text = name;
-    text.extend_from_slice(format!(":{}", top_estack().es_lnum).as_bytes());
+    text.extend_from_slice(format!(":{}", innermost_frame().es_lnum).as_bytes());
     CString::new(text).unwrap_or_default()
 }
 

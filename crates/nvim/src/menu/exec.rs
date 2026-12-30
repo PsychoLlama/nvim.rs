@@ -57,7 +57,7 @@ pub(crate) fn execute_menu(range: Range, menu: MenuId, mode_idx: c_int) {
             MENU_INDEX_TERMINAL
         } else if STATE.get() & MODE_CMDLINE != 0 {
             MENU_INDEX_CMDLINE
-        } else if real_state() & MODE_VISUAL != 0 {
+        } else if get_real_state() & MODE_VISUAL != 0 {
             // Really in Visual mode: no guessing needed, the selection is
             // whatever is selected.
             MENU_INDEX_VISUAL
@@ -106,7 +106,7 @@ pub(crate) fn execute_menu(range: Range, menu: MenuId, mode_idx: c_int) {
             // MENU_INDEX_TIP cannot happen.
             _ => "Normal",
         };
-        semsg_name(tr!("E335: Menu not defined for {mode} mode"));
+        crate::message_fmt::emsg_text(tr!("E335: Menu not defined for {mode} mode"));
     }
 }
 
@@ -216,7 +216,7 @@ pub(crate) fn ex_emenu(excmd: &mut ExArg) {
             b'c' => MENU_INDEX_CMDLINE,
             _ => {
                 let arg = msg_bytes(arg);
-                semsg_name(tr!("E475: Invalid argument: {arg}"));
+                crate::message_fmt::emsg_text(tr!("E475: Invalid argument: {arg}"));
                 return;
             }
         };
@@ -231,7 +231,7 @@ pub(crate) fn ex_emenu(excmd: &mut ExArg) {
             }
             if not_found {
                 let path = msg_bytes(arg);
-                semsg_name(tr!("E334: Menu not found: {path}"));
+                crate::message_fmt::emsg_text(tr!("E334: Menu not found: {path}"));
             }
         }
     }
@@ -290,10 +290,6 @@ fn with_curbuf<R>(f: impl FnOnce(&Buffer) -> R) -> R {
 /// The script id of whatever is running, 0 for the user's own typing.
 fn script_id() -> c_int {
     CURRENT_SCTX.get().sc_sid
-}
-
-fn real_state() -> c_int {
-    get_real_state()
 }
 
 fn check_cursor_now() {

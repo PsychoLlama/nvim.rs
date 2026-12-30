@@ -11,7 +11,6 @@
 
 use super::*;
 use crate::buffer::{bare_buffer, free_bare_buffer};
-use crate::eval::list::{string_bytes, string_tv};
 use crate::eval::typval::{DictRef, ListRef};
 use crate::eval::typval::{dict_find, list_items};
 use crate::global_cell::{editor_state::Held, editor_state_lock};
@@ -110,7 +109,7 @@ fn items(entries: &[Item]) -> ListRef {
     for entry in entries {
         let d = tv_dict_alloc();
         d.edit()
-            .add_tv(b"text", &string_tv(entry.text.as_bytes()))
+            .add_tv(b"text", &TypVal::string_from(entry.text.as_bytes()))
             .unwrap();
         d.edit().add_number(b"lnum", entry.lnum).unwrap();
         if let Some(valid) = entry.valid {
@@ -131,7 +130,7 @@ fn what(numbers: &[(&str, VarNumber)], strings: &[(&str, &str)]) -> DictRef {
     }
     for (key, value) in strings {
         d.edit()
-            .add_tv(key.as_bytes(), &string_tv(value.as_bytes()))
+            .add_tv(key.as_bytes(), &TypVal::string_from(value.as_bytes()))
             .unwrap();
     }
     d
@@ -180,12 +179,11 @@ fn number(d: &DictRef, key: &str) -> VarNumber {
 }
 
 fn string(d: &DictRef, key: &str) -> Vec<u8> {
-    string_bytes(
-        &dict_find(Some(&d.read()), key.as_bytes())
-            .unwrap_or_else(|| panic!("no {key} in the answer"))
-            .di_tv,
-    )
-    .to_vec()
+    (dict_find(Some(&d.read()), key.as_bytes())
+        .unwrap_or_else(|| panic!("no {key} in the answer"))
+        .di_tv)
+        .string_bytes()
+        .to_vec()
 }
 
 /// The `text` of every item in the answer's `items`.
@@ -196,7 +194,11 @@ fn texts(d: &DictRef) -> Vec<Vec<u8>> {
         .iter()
         .map(|li| {
             let entry = li.li_tv.dict_ref().expect("an item is a dictionary");
-            string_bytes(&dict_find(Some(&entry), b"text").unwrap().di_tv).to_vec()
+            dict_find(Some(&entry), b"text")
+                .unwrap()
+                .di_tv
+                .string_bytes()
+                .to_vec()
         })
         .collect()
 }
@@ -285,7 +287,7 @@ fn a_parsed_list_starts_at_its_first_valid_entry() {
     let _f = Fixture::new(10);
     let lines = tv_list_alloc(MAY_KNOW);
     for line in ["banner", "3:one", "4:two"] {
-        lines.edit().push(string_tv(line.as_bytes()));
+        lines.edit().push(TypVal::string_from(line.as_bytes()));
     }
     let w = what(&[], &[("efm", "%l:%m")]);
     w.edit().add_list(b"lines", Some(lines)).unwrap();
@@ -369,7 +371,9 @@ fn context_and_user_data_come_back() {
     let _f = Fixture::new(10);
     let list = tv_list_alloc(MAY_KNOW);
     let d = tv_dict_alloc();
-    d.edit().add_tv(b"text", &string_tv(b"e")).unwrap();
+    d.edit()
+        .add_tv(b"text", &TypVal::string_from(b"e"))
+        .unwrap();
     d.edit().add_number(b"user_data", 42).unwrap();
     list.edit().push_dict(Some(d));
     let done = set_errorlist(None, Some(list), b' ', &title_of("t"), None);
@@ -407,7 +411,7 @@ fn lines_parse_into_a_throwaway_list() {
     set_list(&[item("kept", 1)], b' ', "t");
     let lines = tv_list_alloc(MAY_KNOW);
     for line in ["10:2:first", "  more", "20:4:second"] {
-        lines.edit().push(string_tv(line.as_bytes()));
+        lines.edit().push(TypVal::string_from(line.as_bytes()));
     }
     let w = what(&[], &[("efm", "%l:%c:%m")]);
     w.edit().add_list(b"lines", Some(lines)).unwrap();
@@ -419,7 +423,11 @@ fn lines_parse_into_a_throwaway_list() {
         .map(|li| {
             let d = li.li_tv.dict_ref().unwrap();
             let n = |k: &[u8]| dict_find(Some(&d), k).unwrap().di_tv.number_or_zero();
-            let text = string_bytes(&dict_find(Some(&d), b"text").unwrap().di_tv).to_vec();
+            let text = dict_find(Some(&d), b"text")
+                .unwrap()
+                .di_tv
+                .string_bytes()
+                .to_vec();
             (n(b"lnum"), n(b"col"), text)
         })
         .collect();
@@ -440,7 +448,7 @@ fn a_multiline_message_folds_into_one_entry() {
     let _f = Fixture::new(10);
     let lines = tv_list_alloc(MAY_KNOW);
     for line in ["E 10:first", "C second", "Z", "E 20:other", "Z"] {
-        lines.edit().push(string_tv(line.as_bytes()));
+        lines.edit().push(TypVal::string_from(line.as_bytes()));
     }
     let w = what(&[], &[("efm", "%EE %l:%m,%CC %m,%ZZ")]);
     w.edit().add_list(b"lines", Some(lines)).unwrap();
@@ -482,7 +490,7 @@ fn a_list_of_nothing_valid_starts_at_its_first_entry() {
     let _f = Fixture::new(10);
     let lines = tv_list_alloc(MAY_KNOW);
     for line in ["no", "match", "here"] {
-        lines.edit().push(string_tv(line.as_bytes()));
+        lines.edit().push(TypVal::string_from(line.as_bytes()));
     }
     let w = what(&[], &[("efm", "%l:%m")]);
     w.edit().add_list(b"lines", Some(lines)).unwrap();

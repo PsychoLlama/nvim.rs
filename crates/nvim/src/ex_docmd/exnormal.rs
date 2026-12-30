@@ -3,13 +3,14 @@
 //! state that re-entry disturbs.
 #![forbid(unsafe_code)]
 
-use super::edit::{ui_cursor_shape, update_topline_cursor};
+use super::edit::update_topline_cursor;
 use crate::guard::Depth;
 use crate::input::{Remap, ins_typebuf};
 use crate::keycodes::KS_SPECIAL;
 use crate::mbyte::cluster_len;
 use crate::message::{E_MODIFIABLE, E_SECURE, emsg};
 use crate::types::{CmdIdx, Key, LineNr};
+use crate::ui::ui_cursor_shape;
 use core::ffi::CStr;
 use i18n::gettext;
 use std::ffi::CString;
@@ -28,7 +29,6 @@ use crate::option::vars::p_mmd;
 use crate::state::mode::{FINISH_OP, FORCE_RESTART_EDIT, OPCOUNT, RESTART_EDIT, STATE};
 
 use crate::mouse::setmouse;
-use crate::r#move::check_cursor_moved;
 use crate::normal::{normal_cmd, set_cursor_for_append_to_line, visual_active, with_frame_op};
 use crate::ops::Op;
 
@@ -112,7 +112,7 @@ pub(crate) fn ex_normal(excmd: &mut ExArg) {
                 Win::current().cursor().set_lnum(excmd.line1);
                 excmd.line1 += 1;
                 Win::current().cursor().set_col(ColNr::ZERO);
-                check_cursor_moved(Win::current());
+                Win::current().check_cursor_moved();
             }
             exec_normal_cmd(keys, remap, false);
             if !(excmd.addr_count > 0 && excmd.line1 <= excmd.line2 && !GOT_INT.get()) {

@@ -16,13 +16,6 @@ use core::ffi::c_int;
 
 use super::FRACTION_MULT;
 
-/// Sort `'colorcolumn'`'s columns ascending, which is what upstream's
-/// `qsort(..., int_cmp)` does. Equal `int`s are indistinguishable, so an
-/// unstable sort cannot be told from `qsort`'s.
-pub(crate) fn sort_columns(columns: &mut [c_int]) {
-    columns.sort_unstable();
-}
-
 /// A requested window height plus the rows below it that are not text, from
 /// `win_setheight_win()`.
 ///
@@ -43,7 +36,7 @@ pub(crate) fn width_with_chrome(width: c_int, vsep_width: c_int) -> c_int {
 }
 
 /// Where the cursor sits in a window, as sixteen-thousandths of its height,
-/// from `set_fraction()`.
+/// from `save_fraction()`.
 ///
 /// A cursor on the first line counts as halfway down it, so two lines give
 /// 25%, three 17%, and the last line 75%, 83% and so on.
@@ -101,7 +94,7 @@ mod tests {
 
     // ----------------------------------------------------------- the cursor's row
     //
-    // `set_fraction()`: wp->w_fraction = (w_wrow * FRACTION_MULT + FRACTION_MULT/2)
+    // `save_fraction()`: wp->w_fraction = (w_wrow * FRACTION_MULT + FRACTION_MULT/2)
     //                                    / w_view_height
     // `scroll_to_fraction()`: wp->w_wrow = (w_fraction * height - 1) / FRACTION_MULT
 
@@ -166,7 +159,7 @@ mod tests {
     #[test]
     fn columns_come_back_ascending() {
         let mut cols = [30, 10, 20, 0, -1];
-        sort_columns(&mut cols);
+        cols.sort_unstable();
         assert_eq!(cols, [-1, 0, 10, 20, 30]);
     }
 
@@ -175,16 +168,16 @@ mod tests {
         // `check_colorcolumn()` drops them afterwards, and only trusts the sort to
         // have put them together.
         let mut cols = [20, 10, 20, 10, 20];
-        sort_columns(&mut cols);
+        cols.sort_unstable();
         assert_eq!(cols, [10, 10, 20, 20, 20]);
     }
 
     #[test]
     fn an_empty_or_single_column_list_is_left_alone() {
         let mut none: [c_int; 0] = [];
-        sort_columns(&mut none);
+        none.sort_unstable();
         let mut one = [7];
-        sort_columns(&mut one);
+        one.sort_unstable();
         assert_eq!(one, [7]);
     }
 }

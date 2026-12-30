@@ -4,7 +4,7 @@
 //! shows it, fire `WinClosed`, remove the frame and give its room to a
 //! neighbour, pick the window to enter next, and cope with the fact that any
 //! of those autocommands may have closed further windows or freed the buffer
-//! in hand.  [`close_othertab`] is the same for a window that is not on the
+//! in hand.  [`win_close_othertab`] is the same for a window that is not on the
 //! current tab page, and cannot simply enter it to do the work.
 //!
 //! Original: `src/nvim/window.c`, Vim/Neovim, Vim license.
@@ -49,15 +49,11 @@ use crate::winlayer::{FrameId, WinId, tabs};
 #[error("the window was not closed")]
 pub(crate) struct NotClosed;
 
-pub(crate) fn win_close(win: Win, free_buf: bool, force: bool) -> Result<(), NotClosed> {
-    close(win, free_buf, force)
-}
-
 /// Close window `win`, which must be on the current tab page, unloading its
 /// buffer with `free_buf`.
 ///
 /// Called by `:quit`, `:close`, `:xit`, `:wq` and `findtag()`.
-pub(crate) fn close(win: Win, free_buf: bool, force: bool) -> Result<(), NotClosed> {
+pub(crate) fn win_close(win: Win, free_buf: bool, force: bool) -> Result<(), NotClosed> {
     let mut closing = Closing::new(win, free_buf, force);
     may_close(win, force)?;
 
@@ -79,7 +75,7 @@ pub(crate) fn close(win: Win, free_buf: bool, force: bool) -> Result<(), NotClos
     // Fire WinClosed just before starting to free window-related resources.
     fire_winclosed(win);
     // The autocommand may have freed the window already.
-    if !valid_win_any_tab(win.id()) {
+    if !win_valid_any_tab(win.id()) {
         return Ok(());
     }
     closing.release_buffer(win)?;
@@ -103,7 +99,7 @@ fn may_close(win: Win, force: bool) -> Result<(), NotClosed> {
         err(WinError::LastWindow);
         return Err(NotClosed);
     }
-    if !win.w_floating() && layout_locked(CmdIdx::close) {
+    if !win.w_floating() && window_layout_locked(CmdIdx::close) {
         return Err(NotClosed);
     }
     if win.w_locked() > 0 || win.buffer_or_none().is_some_and(|buf| buf.b_locked() > 0) {
@@ -204,12 +200,12 @@ impl Closing {
         }
         // Autocommands may have moved to another tab page.
         if !self.prev_curtab.is_current()
-            && valid_win_any_tab(win.id())
+            && win_valid_any_tab(win.id())
             && win.buffer_or_none().is_none()
         {
             // The window has to be closed anyway, since the buffer is gone.
             if let Some(prev) = valid_tab(self.prev_curtab.id()) {
-                let _ = close_othertab(win, false, prev, self.force);
+                let _ = win_close_othertab(win, false, prev, self.force);
             }
             return Err(NotClosed);
         }
@@ -221,7 +217,7 @@ impl Closing {
         }
         if only_window(win, None) && (first_tab().next().is_none() || last_win().w_floating()) {
             if first_tab().next().is_some() {
-                err_raw(E_FLOATONLY);
+                emsg(E_FLOATONLY);
             }
             unclose_win_buffer(win, bufref);
             return Err(NotClosed);
@@ -288,7 +284,7 @@ impl Closing {
             Win::current().buffer().make_current();
             // The cursor position may be invalid if the buffer changed after
             // the window was last used.
-            revalidate_cursor(Win::current());
+            check_cursor(Win::current());
         }
         Freed {
             next: wp,
@@ -313,16 +309,16 @@ impl Closing {
                 // window, resize only that frame; otherwise resize all
                 // windows.
                 let same = Win::current().frame().fr_parent() == self.win_frame;
-                equal(Some(Win::current()), same, freed.dir);
+                win_equal(Some(Win::current()), same, freed.dir);
             } else {
-                comp_positions();
-                fix_scroll(false);
+                win_comp_pos();
+                win_fix_scroll(false);
             }
         } else if freed.had_cmdline_ruler && freed.next.w_status_height() > 0 {
             REDRAW_CMDLINE.set(true); // clear the cmdline 'ruler'
         }
         if let Some(buf) = freed.bufref.get() {
-            resize_terminal(buf);
+            buf_terminal_check_size(buf);
         }
     }
 
@@ -371,7 +367,7 @@ impl Closing {
 
         Win::current().set_w_pos_changed(true);
         if !freed.was_floating {
-            redraw_all(UPD_NOT_VALID);
+            redraw_all_later(UPD_NOT_VALID);
         }
     }
 }
@@ -394,18 +390,18 @@ fn close_the_floats(win: Win, force: bool) -> Result<(), NotClosed> {
         return Err(NotClosed);
     }
     if !force && !can_close_floats(None) {
-        err_raw(E_FLOATONLY);
+        emsg(E_FLOATONLY);
         return Err(NotClosed);
     }
     // Close the last window until there are no floating windows left. The
     // `force` flag is not actually used when closing a floating window.
     while last_win().w_floating() {
-        if close(last_win(), !hides(last_win().buffer()), true).is_err() {
+        if win_close(last_win(), !buf_hide(last_win().buffer()), true).is_err() {
             // Give up rather than loop forever.
             return Err(NotClosed);
         }
     }
-    if !valid_win_any_tab(win.id()) {
+    if !win_valid_any_tab(win.id()) {
         return Err(NotClosed); // already closed by autocommands
     }
     // Autocommands may have closed all other tab pages; check again.
@@ -497,15 +493,15 @@ fn away_from_preview(window: Win) -> Win {
 }
 
 pub(crate) fn trigger_winnewpre() {
-    window_lock();
+    window_layout_lock();
     fire_named(AutoEvent::WinNewPre, None, None);
-    window_unlock();
+    window_layout_unlock();
 }
 
 /// `WinClosed`, named after the window's own handle. Never re-entered.
 fn fire_winclosed(win: Win) {
     static RECURSIVE: GlobalCell<bool> = GlobalCell::new(false);
-    if RECURSIVE.get() || !event_wanted(AutoEvent::WinClosed) {
+    if RECURSIVE.get() || !has_event(AutoEvent::WinClosed) {
         return;
     }
     RECURSIVE.set(true);
@@ -523,41 +519,28 @@ fn fire_winclosed(win: Win) {
     RECURSIVE.set(false);
 }
 
-pub fn trigger_tabclosedpre(tabpage: TabPage) {
-    tabclosedpre(tabpage);
-}
-
 /// `TabClosedPre` for `tabpage`, fired from inside that tab page and never
 /// re-entered. Comes back to the tab page it started in, or to the first.
-fn tabclosedpre(tabpage: TabPage) {
+pub fn trigger_tabclosedpre(tabpage: TabPage) {
     static RECURSIVE: GlobalCell<bool> = GlobalCell::new(false);
     let ptp = TabPage::current();
     // Return quickly when there is no TabClosedPre autocommand to run, or one
     // is already running.
-    if !event_wanted(AutoEvent::TabClosedPre) || RECURSIVE.get() {
+    if !has_event(AutoEvent::TabClosedPre) || RECURSIVE.get() {
         return;
     }
     if let Some(tp) = valid_tab(tabpage.id()) {
         goto_tab(tp, false, false);
     }
     RECURSIVE.set(true);
-    window_lock();
+    window_layout_lock();
     fire_named(AutoEvent::TabClosedPre, None, None);
-    window_unlock();
+    window_layout_unlock();
     RECURSIVE.set(false);
     // The tab page may have been modified or deleted by the autocommands: try
     // to recover it, and fall back to the first tab page.
     let back = valid_tab(ptp.id()).unwrap_or_else(first_tab);
     goto_tab(back, false, false);
-}
-
-pub(crate) fn win_close_othertab(
-    win: Win,
-    free_buf: bool,
-    tabpage: TabPage,
-    force: bool,
-) -> Result<(), NotClosed> {
-    close_othertab(win, free_buf, tabpage, force)
 }
 
 /// Close window `win` in tab page `tabpage`, which is not the current one.
@@ -568,7 +551,7 @@ pub(crate) fn win_close_othertab(
 ///
 /// [`NotClosed`] when the window was not closed as a direct result of this
 /// call (through autocommands, say).
-pub(crate) fn close_othertab(
+pub(crate) fn win_close_othertab(
     win: Win,
     free_buf: bool,
     tabpage: TabPage,
@@ -578,7 +561,7 @@ pub(crate) fn close_othertab(
 
     // Commands that may call this already check the lock, but check again just
     // in case.
-    if layout_locked(CmdIdx::SIZE) {
+    if window_layout_locked(CmdIdx::SIZE) {
         return Err(NotClosed);
     }
     // Get here with `win->w_buffer == NULL` when `close()` detects that the tab
@@ -595,7 +578,7 @@ pub(crate) fn close_othertab(
         Ok(()) => Ok(()),
         Err(Stopped::AsIs) => Err(NotClosed),
         Err(Stopped::KeepOpen { bufref }) => {
-            if let Some(win) = valid_win_any_tab(win.id()).then_some(win) {
+            if let Some(win) = win_valid_any_tab(win.id()).then_some(win) {
                 unclose_win_buffer(win, bufref);
             }
             Err(NotClosed)
@@ -619,7 +602,7 @@ impl Stopped {
     };
 }
 
-/// The work of [`close_othertab`] once the refusals have passed: the floats,
+/// The work of [`win_close_othertab`] once the refusals have passed: the floats,
 /// the autocommands, the buffer, and then the window and perhaps its tab
 /// page.
 fn close_in_tab(win: Win, free_buf: bool, tabpage: TabPage, force: bool) -> Result<(), Stopped> {
@@ -634,14 +617,14 @@ fn close_in_tab(win: Win, free_buf: bool, tabpage: TabPage, force: bool) -> Resu
     if win.buffer_or_none().is_some() {
         fire_winclosed(win);
         // The autocommand may have freed the window already.
-        if !valid_win_any_tab(win.id()) {
+        if !win_valid_any_tab(win.id()) {
             return Err(Stopped::AsIs);
         }
     }
     if tabpage.tp_firstwin() == tabpage.tp_lastwin() && !tabpage.tp_did_tabclosedpre() {
-        tabclosedpre(tabpage);
+        trigger_tabclosedpre(tabpage);
         // The autocommand may have freed the window already.
-        if !valid_win_any_tab(win.id()) {
+        if !win_valid_any_tab(win.id()) {
             return Err(Stopped::AsIs);
         }
     }
@@ -661,13 +644,13 @@ fn close_in_tab(win: Win, free_buf: bool, tabpage: TabPage, force: bool) -> Resu
     }
     // Autocommands may have closed the window already, or
     // `nvim_win_set_config` moved it to a different tab page.
-    if !valid_win_in_tab(tabpage, win.id()) {
+    if !tabpage_win_valid(tabpage, win.id()) {
         return Err(keep_open);
     }
     // Autocommands may again leave only floats; check again, but this time
     // without bothering to close them.
     if tab_last_win(tabpage).w_floating() && only_window(win, Some(tabpage)) {
-        err_raw(E_FLOATONLY);
+        emsg(E_FLOATONLY);
         return Err(keep_open);
     }
     free_in_tab(win, tabpage)
@@ -677,19 +660,19 @@ fn close_in_tab(win: Win, free_buf: bool, tabpage: TabPage, force: bool) -> Resu
 /// them first, unless that is refused.
 fn close_floats_in_tab(win: Win, tabpage: TabPage, force: bool) -> Result<(), Stopped> {
     if !force && !can_close_floats(Some(tabpage)) {
-        err_raw(E_FLOATONLY);
+        emsg(E_FLOATONLY);
         return Err(Stopped::UNTOUCHED);
     }
     // Close the last window until there are no floating windows left.
     // The `force` flag is not actually used for a floating window.
     while tab_last_win(tabpage).w_floating() {
         let last = tab_last_win(tabpage);
-        if close_othertab(last, !hides(last.buffer()), tabpage, true).is_err() {
+        if win_close_othertab(last, !buf_hide(last.buffer()), tabpage, true).is_err() {
             // Give up rather than loop forever.
             return Err(Stopped::UNTOUCHED);
         }
     }
-    if !valid_win_any_tab(win.id()) {
+    if !win_valid_any_tab(win.id()) {
         return Err(Stopped::AsIs); // already closed by autocommands
     }
     Ok(())
@@ -701,7 +684,7 @@ fn free_in_tab(win: Win, tabpage: TabPage) -> Result<(), Stopped> {
     let mut free_tp_idx = 0;
     if tabpage.tp_firstwin() == tabpage.tp_lastwin() {
         free_tp_idx = tab_index(tabpage);
-        let h = tabline_rows();
+        let h = tabline_height();
         if FIRST_TABPAGE.get() == Some(tabpage.id()) {
             FIRST_TABPAGE.set(tabpage.tp_next());
         } else {
@@ -712,8 +695,8 @@ fn free_in_tab(win: Win, tabpage: TabPage) -> Result<(), Stopped> {
             ptp.set_tp_next(tabpage.tp_next());
         }
         REDRAW_TABLINE.set(true);
-        if h != tabline_rows() {
-            new_screen_rows();
+        if h != tabline_height() {
+            win_new_screen_rows();
         }
     }
 
@@ -736,11 +719,11 @@ fn free_in_tab(win: Win, tabpage: TabPage) -> Result<(), Stopped> {
     }
     free_mem(win, Some(tabpage));
     if let Some(buf) = bufref.get() {
-        resize_terminal(buf);
+        buf_terminal_check_size(buf);
     }
     if free_tp_idx > 0 {
         free_tab(tabpage);
-        if event_wanted(AutoEvent::TabClosed) {
+        if has_event(AutoEvent::TabClosed) {
             let prev_idx = number_name(free_tp_idx);
             let buf = bufref.get().unwrap_or_else(Buf::current);
             fire_named(AutoEvent::TabClosed, Some(&prev_idx), Some(buf));
@@ -756,11 +739,6 @@ fn tab_last_win(tabpage: TabPage) -> Win {
         .tp_lastwin()
         .and_then(WinId::get)
         .expect("a window list has a tail")
-}
-
-/// Whether any autocommand is listening for `event`.
-fn event_wanted(event: AutoEvent) -> bool {
-    has_event(event)
 }
 
 /// `n` in decimal, for the one-number event names.

@@ -156,7 +156,7 @@ pub(crate) fn cmdpreview_prepare(cpinfo: &mut CpInfo) {
                 save_b_changed: buf.b_changed(),
                 save_b_op_start: buf.b_op_start(),
                 save_b_op_end: buf.b_op_end(),
-                save_changedtick: buf_get_changedtick(buf),
+                save_changedtick: buf.b_changedtick(),
                 // The preview's changes get a tree of their own.
                 undo: buf.undo_mut().take(),
             };
@@ -250,7 +250,7 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
         buf.set_b_op_start(cp_bufinfo.save_b_op_start);
         buf.set_b_op_end(cp_bufinfo.save_b_op_end);
 
-        let tick = buf_get_changedtick(buf);
+        let tick = buf.b_changedtick();
         if cp_bufinfo.save_changedtick != tick {
             buf_set_changedtick(buf, cp_bufinfo.save_changedtick);
         }
@@ -269,7 +269,7 @@ pub(crate) fn cmdpreview_restore_state(cpinfo: &mut CpInfo) {
         restore_viewstate(win, &cp_wininfo.save_viewstate);
         win.set_wo_cul(cp_wininfo.save_w_p_cul);
         win.set_wo_cuc(cp_wininfo.save_w_p_cuc);
-        update_topline(win);
+        win.update_topline();
     }
 
     CMDMOD.set(cpinfo.save_cmdmod.clone());

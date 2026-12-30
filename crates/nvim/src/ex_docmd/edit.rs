@@ -2,6 +2,7 @@
 //! `:normal`, which re-enters the normal-mode state machine.
 #![forbid(unsafe_code)]
 
+use crate::ex_cmds::print_line;
 use crate::input::{Remap, ins_typebuf};
 use crate::memline::MlFlags;
 use crate::message::emsg;
@@ -14,6 +15,7 @@ use crate::register::{do_execreg, put_at_cursor};
 use crate::semsg;
 use crate::smsg;
 use crate::types::CmdIdx;
+use crate::undo::u_undo_and_forget;
 use core::ffi::c_int;
 use i18n::gettext;
 
@@ -41,10 +43,7 @@ use crate::state::mode::{DID_SYNCBIND, VIRTUAL_OP};
 
 use crate::memline::{goto_byte, ml_clearmarked, ml_setmarked};
 
-use crate::r#move::{
-    cursor_correct, cursor_valid, scrolldown, scrollup, update_curswant, update_topline,
-    validate_cursor,
-};
+use crate::r#move::{cursor_valid, update_curswant};
 use crate::normal::{end_visual_mode, get_vtopline, visual_active};
 
 use crate::option::{cpo_has, get_scrolloff_value};
@@ -119,13 +118,13 @@ pub(crate) fn ex_syncbind(_excmd: &mut ExArg) {
         if wp.wo_scb() != 0 {
             let y = vtopline.get() - get_vtopline(wp);
             if y > 0 {
-                scrollup(wp, y, true);
+                wp.scrollup(y, true);
             } else {
-                scrolldown(wp, -y, true);
+                wp.scrolldown(-y, true);
             }
             wp.set_w_scbind_pos(vtopline.get());
             redraw_later(wp, UPD_VALID);
-            cursor_correct(wp);
+            wp.cursor_correct();
             wp.set_w_redr_status(true);
         }
     }
@@ -514,9 +513,9 @@ pub(crate) fn ex_mark(excmd: &mut ExArg) {
 /// moved either.
 pub fn update_topline_cursor() {
     check_cursor(Win::current());
-    update_topline(Win::current());
+    Win::current().update_topline();
     if Win::current().wo_wrap() == 0 {
-        validate_cursor(Win::current());
+        Win::current().validate_cursor();
     }
     update_curswant();
 }
@@ -570,19 +569,4 @@ pub(crate) fn ex_folddo(excmd: &mut ExArg) {
     }
     global_exe(excmd.line.arg());
     ml_clearmarked();
-}
-
-/// `print_line()` as checked code.
-fn print_line(lnum: LineNr, use_number: bool, list: bool, first: bool) {
-    crate::ex_cmds::print_line(lnum, use_number, list, first)
-}
-
-/// `u_undo_and_forget()` as checked code.
-fn u_undo_and_forget(count: c_int, do_buf_event: bool) -> bool {
-    crate::undo::u_undo_and_forget(count, do_buf_event)
-}
-
-/// `ui_cursor_shape()` as checked code.
-pub(super) fn ui_cursor_shape() {
-    crate::ui::ui_cursor_shape()
 }

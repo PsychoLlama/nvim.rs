@@ -27,7 +27,6 @@ use luajit::ffi::LUA_NOREF;
 use slot::EditPart;
 
 use crate::api::buffer::LineSink;
-use crate::buffer::buf_get_changedtick;
 use crate::ex_getln::state::CMDPREVIEW;
 use crate::extmark::BCount;
 use crate::global_cell::GlobalCell;
@@ -105,7 +104,7 @@ impl<T: Clone> SubscriberList<T> {
 
     /// `kv_A(v, i) = x`. [`SubscriberList::at`]'s bound, for the same reason.
     /// The element types are plain records whose owned handles are released
-    /// by `free_update_callbacks`, not by dropping, so overwriting a live
+    /// by `buf_free_callbacks`, not by dropping, so overwriting a live
     /// slot releases nothing.
     fn set_at(&mut self, i: usize, value: T) {
         self.slots[i] = value;
@@ -177,10 +176,10 @@ pub(crate) fn has_callbacks(buffer: Buf) -> bool {
 // ---------------------------------------------------------------------------
 // The calls out of the module
 
-/// `b:changedtick`, as `buf_get_changedtick`.
+/// `b:changedtick`, as [`Buf::b_changedtick`].
 fn changedtick(buffer: Buf) -> Integer {
     // SAFETY: a live buffer, which is [`Buf`]'s promise.
-    buf_get_changedtick(buffer)
+    buffer.b_changedtick()
 }
 
 /// `rpc_send_event`, which only ever reads `args`.
@@ -285,10 +284,6 @@ pub fn buf_updates_register(
     cb: BufUpdateCallbacks,
     send_buffer: bool,
 ) -> bool {
-    register(buffer, channel_id, cb, send_buffer)
-}
-
-fn register(buffer: Buf, channel_id: uint64_t, cb: BufUpdateCallbacks, send_buffer: bool) -> bool {
     // Must fail if the buffer isn't loaded.
     if !buffer.ml().is_open() {
         return false;
@@ -363,10 +358,6 @@ fn send_end(buffer: Buf, channelid: uint64_t) {
 
 /// Detach `channelid` from `buffer`, if it is attached.
 pub fn buf_updates_unregister(buffer: Buf, channelid: uint64_t) {
-    unregister(buffer, channelid);
-}
-
-fn unregister(buffer: Buf, channelid: uint64_t) {
     if buffer.read().update_subscribers.is_none() {
         return;
     }
@@ -407,10 +398,6 @@ fn unregister(buffer: Buf, channelid: uint64_t) {
 /// Drop everything watching `buffer`, silently: the buffer itself is going
 /// away, so nobody is told.
 pub fn buf_free_callbacks(buffer: Buf) {
-    free_callbacks(buffer);
-}
-
-fn free_callbacks(buffer: Buf) {
     let Some(subscribers) = buffer.edit().update_subscribers.take() else {
         return;
     };
@@ -423,10 +410,6 @@ fn free_callbacks(buffer: Buf) {
 /// callback its `on_reload` (when the contents are coming back) or its
 /// `on_detach` (when they are not).
 pub fn buf_updates_unload(buffer: Buf, can_reload: bool) {
-    unload(buffer, can_reload);
-}
-
-fn unload(buffer: Buf, can_reload: bool) {
     if buffer.read().update_subscribers.is_none() {
         return;
     }
@@ -516,10 +499,6 @@ pub fn buf_updates_send_changes(
     num_added: int64_t,
     num_removed: int64_t,
 ) {
-    send_changes(buffer, firstline, num_added, num_removed);
-}
-
-fn send_changes(buffer: Buf, firstline: LineNr, num_added: int64_t, num_removed: int64_t) {
     if LINE_EVENTS_OFF.get() != 0 {
         return;
     }
@@ -566,7 +545,7 @@ fn send_changes(buffer: Buf, firstline: LineNr, num_added: int64_t, num_removed:
     // are frequent enough that a pile of them clears quickly.
     if badchannelid != 0 {
         elog_dead_channel(badchannelid);
-        unregister(buffer, badchannelid);
+        buf_updates_unregister(buffer, badchannelid);
     }
 
     // Notify each of the active callbacks.
@@ -677,10 +656,6 @@ fn send_splice(buffer: Buf, start: Corner, old: Corner, new: Corner) {
 /// and the 'inccommand' undo reaches that through `u_undo_and_forget(count,
 /// false)`, which suppresses the event outright.
 pub fn buf_updates_changedtick(buffer: Buf) {
-    changedtick_event(buffer);
-}
-
-fn changedtick_event(buffer: Buf) {
     // Notify each of the active channels.
     each_channel(buffer, |channel_id| changedtick_single(buffer, channel_id));
 

@@ -38,13 +38,11 @@ use crate::spellfile::spell_add_word;
 use crate::spellsuggest::spell_suggest;
 use crate::state::mode::FINISH_OP;
 use crate::types::{ColNr, Failed, LineNr, OptInt};
-use crate::window::{set_fraction, win_setheight};
+use crate::window::{save_fraction, win_setheight};
 use core::ffi::c_int;
 use i18n::gettext;
 
-use crate::r#move::{
-    changed_window_setting, scroll_cursor_bot, scroll_cursor_top, validate_botline_win,
-};
+use crate::r#move::scroll_cursor_top;
 use crate::search::{BACKWARD, FORWARD};
 
 /// Where the positioning commands put the cursor's line.
@@ -282,7 +280,7 @@ fn nv_zet_fold(cmd_arg: &mut CmdArg, nchar: Key, change: &mut FoldChange) -> boo
         Some(b'E') => {
             if foldmethod_is_manual(win) {
                 clear_folding(win);
-                changed_window_setting(win);
+                win.changed_window_setting();
             } else if foldmethod_is_marker(win) {
                 delete_fold(win, LineNr::ONE, Buf::current().line_count(), 1, false);
             } else {
@@ -444,7 +442,7 @@ pub(crate) fn nv_zet(cmd_arg: &mut CmdArg) {
                 // Without a count, `z+` starts from the line below the
                 // window rather than from the cursor.
                 if cmd_arg.count0 == 0 {
-                    validate_botline_win(win);
+                    win.validate_botline();
                     win.cursor()
                         .set_lnum(win.w_botline().min(Buf::current().line_count()));
                 }
@@ -457,7 +455,7 @@ pub(crate) fn nv_zet(cmd_arg: &mut CmdArg) {
                 // `z^` positions the line *above* the window, so with no
                 // count it first scrolls the current top out of sight.
                 if cmd_arg.count0 != 0 {
-                    scroll_cursor_bot(win, 0, true);
+                    win.scroll_cursor_bot(0, true);
                     win.cursor().set_lnum(win.w_topline());
                 } else if win.w_topline() == LineNr::ONE {
                     win.cursor().set_lnum(LineNr::ONE);
@@ -549,10 +547,10 @@ pub(crate) fn nv_zet(cmd_arg: &mut CmdArg) {
         match place {
             Place::Top => scroll_cursor_top(win, 0, 1),
             Place::Middle => win.scroll_cursor_halfway(true, false),
-            Place::Bottom => scroll_cursor_bot(win, 0, true),
+            Place::Bottom => win.scroll_cursor_bot(0, true),
         }
         redraw_later(win, UPD_VALID);
-        set_fraction(win);
+        save_fraction(win);
     }
 
     // The setters validate, redraw and synchronize diff windows as an

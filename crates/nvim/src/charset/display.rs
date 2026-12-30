@@ -14,6 +14,7 @@ use crate::ascii::CAR;
 use crate::cstr;
 use crate::fileio::EOL_MAC;
 use crate::mbyte::CaseMap;
+use crate::mbyte::c_display_width;
 use crate::mbyte::{Codepoint, EditorWidths};
 use crate::types::Key;
 use cells::{WidthRules, byte_cells};
@@ -27,7 +28,7 @@ use crate::option::vars::DY_FLAGS;
 use crate::os::libc::uint8_t;
 use crate::winlayer::Buf;
 
-use super::{NL, OPT_DY_FLAG_UHEX, TAB, transchar as render, unprintable_width, vim_isprintc};
+use super::{NL, OPT_DY_FLAG_UHEX, TAB, transchar as render, unprintable_width};
 
 /// A cursor over the characters of a C string's bytes.
 ///
@@ -152,7 +153,7 @@ fn transstr_len_in(s: &[u8], untab: bool) -> usize {
         }
         let l = cursor.char_len();
         if l > 1 {
-            if vim_isprintc(cursor.code()) {
+            if cells::is_printable(cursor.code()) {
                 len += l;
             } else {
                 // An unprintable multibyte character is spelled out one
@@ -196,7 +197,7 @@ pub fn transstr_into(s: &[u8], slen: Option<usize>, out: &mut [u8], untab: bool)
             if written + l > limit {
                 break;
             }
-            if vim_isprintc(cursor.code()) {
+            if cells::is_printable(cursor.code()) {
                 out[written..written + l].copy_from_slice(cursor.bytes(l));
                 written += l;
             } else {
@@ -342,7 +343,7 @@ fn render_char(buffer: Option<Buf>, c: Codepoint) -> render::Rendered {
         (None, c)
     };
     let body = match c.as_byte() {
-        Some(byte) if vim_isprintc(c) => render::Rendered::literal(byte),
+        Some(byte) if cells::is_printable(c) => render::Rendered::literal(byte),
         Some(byte) => render_nonprint(buffer, byte),
         None => render::hex_form(c),
     };
@@ -413,12 +414,6 @@ pub fn transchar_hex_into(out: &mut [u8], c: Codepoint) -> usize {
     rendered.len
 }
 
-/// Reverse `bytes` in place. Only correct for single-byte text; the callers
-/// use it on generated ASCII.
-pub(crate) fn mirror_ascii(bytes: &mut [u8]) {
-    bytes.reverse();
-}
-
 /// The display width of the byte `b`, or zero for a multibyte lead byte.
 pub fn byte2cells(b: u8) -> c_int {
     c_int::from(byte_width(b))
@@ -471,17 +466,10 @@ pub fn ptr2cells_at(bytes: &[u8]) -> c_int {
 
 /// The display width of the whole of `s`, the bytes of a C string.
 pub fn strsize(s: &[u8]) -> c_int {
-    strnsize(s, c_int::MAX)
+    c_display_width(s, c_int::MAX)
 }
 
 /// [`strsize`] of a string the caller owns.
 pub(crate) fn vim_strsize_cstr(s: &CStr) -> c_int {
     strsize(s.to_bytes())
-}
-
-/// The display width of the characters starting in the first `len` bytes of
-/// `s`, the bytes of a C string: a character that starts inside the bound is
-/// counted whole.
-pub fn strnsize(s: &[u8], len: c_int) -> c_int {
-    crate::mbyte::c_display_width(s, len)
 }

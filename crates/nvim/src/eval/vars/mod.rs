@@ -50,8 +50,8 @@ use crate::message::{
     E_STRING_REQUIRED,
 };
 use crate::message::{
-    internal_error, message_filtered, msg_advance, msg_bytes, msg_clr_eos, msg_display_bytes,
-    msg_ext_set_kind, msg_putchar, msg_start, msg_str,
+    internal_error, msg_advance, msg_bytes, msg_clr_eos, msg_display_bytes, msg_ext_set_kind,
+    msg_putchar, msg_start, msg_str,
 };
 use crate::option::defs::{OptIndex, OptVal};
 use crate::option::vars::p_verbose;
@@ -78,7 +78,7 @@ use crate::types::{
     VarNumber, VarType, VimVarFlags, Vv,
 };
 use crate::version::{highest_patch, min_vim_version};
-use crate::window::{find_tabpage, goto_tabpage_tp, prevwin_curwin, valid_tabpage};
+use crate::window::{find_tabpage, goto_tab, prevwin_curwin, valid_tabpage};
 use crate::winlayer::graph::LASTUSED_TABPAGE;
 
 // The carve of the transpiled module; see each child's docs.

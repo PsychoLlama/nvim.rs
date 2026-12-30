@@ -27,7 +27,7 @@ use crate::startup::input_unanswerable;
 use crate::state::mode::STATE;
 use crate::types::{Key, KeyKind};
 use crate::ui::state::UI_MESSAGES;
-use crate::ui::{ui_active, ui_has};
+use crate::ui::{ui_count, ui_has};
 use core::ffi::CStr;
 use core::num::NonZeroUsize;
 use i18n::gettext;
@@ -130,7 +130,7 @@ pub(crate) fn do_dialog(
     let retval;
     loop {
         // Use the default button when user input is unlikely or impossible.
-        if (ui_active() == 0 || input_unanswerable()) && input_available() == 0 {
+        if (ui_count() == 0 || input_unanswerable()) && input_available() == 0 {
             retval = DialogAnswer::Default;
             break;
         }

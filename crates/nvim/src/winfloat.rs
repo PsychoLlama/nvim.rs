@@ -44,7 +44,7 @@ use crate::memory::XString;
 use crate::message::E_INVARG;
 use crate::message::emsg;
 use crate::mouse::{MousePos, find_win_inner};
-use crate::r#move::{textpos2screenpos, validate_cursor};
+use crate::r#move::textpos2screenpos;
 use crate::option::defs::{OptVal, OptionSetFlags};
 use crate::option::vars::{p_ch, p_ls};
 use crate::option::vars::{p_pvp, p_winborder};
@@ -67,7 +67,7 @@ use crate::ui::state::UI_MULTIGRID;
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::ui_has;
 use crate::window::{
-    NotClosed, STATUS_HEIGHT, last_status, lastwin_nofloating, merge_win_config, win_alloc,
+    NotClosed, STATUS_HEIGHT, lastwin_nofloating, merge_win_config, update_last_status, win_alloc,
     win_append, win_close, win_comp_pos, win_enter, win_find_tabpage, win_free, win_init,
     win_remove, win_remove_status_line, win_set_buf, win_set_inner_size, winframe_remove,
 };
@@ -126,14 +126,6 @@ pub(crate) const WIN_CONFIG_INIT: WinConfig = WinConfig {
 // ---------------------------------------------------------------------------
 // The tab page
 
-fn current_tab() -> TabPage {
-    TabPage::current()
-}
-
-fn current_win() -> Win {
-    Win::current()
-}
-
 // ---------------------------------------------------------------------------
 // The walks
 
@@ -173,9 +165,6 @@ fn with_tail(value: &Option<XString>, tail: &'static CStr) -> XString {
 // every call site in this file is ordinary code. They collapse to nothing when
 // window.rs is itself rewritten.
 
-fn last_nofloat(tabpage: Option<TabPage>) -> Win {
-    lastwin_nofloating(tabpage)
-}
 fn tabpage_of(win: Win) -> Option<TabPage> {
     win_find_tabpage(win.id())
 }
@@ -185,7 +174,7 @@ fn alloc_window(after: Win) -> Win {
     win_alloc(Some(after), false)
 }
 fn init_window(win: Win) {
-    win_init(win, current_win(), 0);
+    win_init(win, Win::current(), 0);
 }
 
 /// Take `win` out of `tabpage`'s frame tree, handing its space to a neighbour. The
@@ -199,17 +188,8 @@ fn release_frame(win: &mut Win) {
     win.frame().free();
     win.set_w_frame(None);
 }
-fn remove_window(win: Win, tabpage: Option<TabPage>) {
-    win_remove(win, tabpage);
-}
 fn append_window(after: Win, win: Win, tabpage: Option<TabPage>) {
     win_append(Some(after), win, tabpage);
-}
-fn free_window(win: Win, tabpage: Option<TabPage>) {
-    win_free(win, tabpage);
-}
-fn update_last_status(morewin: bool) {
-    last_status(morewin);
 }
 fn recompute_positions() {
     win_comp_pos();
@@ -242,9 +222,6 @@ fn close_window(win: Win) -> Result<(), NotClosed> {
 fn enter_window(win: Win) {
     win_enter(win, false);
 }
-fn set_window_buf(win: Win, buffer: Buf) -> Result<(), Error> {
-    win_set_buf(win, buffer)
-}
 fn make_error(msg: &'static CStr) -> Error {
     Error::from_message(ERROR_TYPE_EXCEPTION, msg)
 }
@@ -252,12 +229,6 @@ fn make_error(msg: &'static CStr) -> Error {
 fn report_error(err: &Error) {
     // SAFETY: a set error's message is a string the API allocated.
     emsg(err.message_or_empty());
-}
-fn suppress_autocmds() {
-    block_autocmds();
-}
-fn resume_autocmds() {
-    unblock_autocmds();
 }
 fn parse_winhl(win: Win) {
     // SAFETY: a live window; a null pattern means "use the window's option".
@@ -291,7 +262,11 @@ fn set_bufhidden_wipe(buffer: Buf) {
 /// `win` is `None` to allocate a new window. `last` makes it the last window
 /// in the list, which only the autocommand window asks for. `fconfig` must
 /// already have been validated.
-fn new_float(win: Option<Win>, last: bool, fconfig: WinConfig) -> Result<Option<Win>, Error> {
+pub(crate) fn win_new_float(
+    win: Option<Win>,
+    last: bool,
+    fconfig: WinConfig,
+) -> Result<Option<Win>, Error> {
     let win = match win {
         None => match alloc_new_float(last, &fconfig)? {
             Some(win) => win,
@@ -325,7 +300,7 @@ fn alloc_new_float(last: bool, fconfig: &WinConfig) -> Result<Option<Win>, Error
     let mut tp_last = if last {
         last_window().expect("the editor always has a window")
     } else {
-        last_nofloat(None)
+        lastwin_nofloating(None)
     };
     if fconfig.window != Handle::NONE {
         debug_assert!(!last, "!last");
@@ -335,7 +310,7 @@ fn alloc_new_float(last: bool, fconfig: &WinConfig) -> Result<Option<Win>, Error
         let Some(parent_tp) = tabpage_of(parent) else {
             return Ok(None);
         };
-        tp_last = last_nofloat(parent_tp.into_other());
+        tp_last = lastwin_nofloating(parent_tp.into_other());
     }
     let win = alloc_window(tp_last);
     init_window(win);
@@ -358,33 +333,25 @@ fn unfloat_to_float(win: Win) -> Result<Win, Error> {
         true => first_window(),
         false => win_tp.tp_firstwin().and_then(WinId::get),
     };
-    if first_in_tab == Some(win) && last_nofloat(win_tp.into_other()) == win {
+    if first_in_tab == Some(win) && lastwin_nofloating(win_tp.into_other()) == win {
         return Err(make_error(c"Cannot change last window into float"));
     }
     let tp = win_tp.into_other();
     let mut win = win;
     remove_from_frame(win, tp);
     release_frame(&mut win);
-    remove_window(win, tp);
+    win_remove(win, tp);
     if win_tp.is_current() {
         update_last_status(false); // may need to remove last status line
         recompute_positions(); // recompute window positions
     }
-    append_window(last_nofloat(tp), win, tp);
+    append_window(lastwin_nofloating(tp), win, tp);
     Ok(win)
 }
 
 /// The two 'laststatus' values under which a float draws its own 'statusline'.
 fn show_statusline() -> bool {
     p_ls() == 1 as OptInt || p_ls() == 2 as OptInt
-}
-
-pub(crate) fn win_new_float(
-    window: Option<Win>,
-    last: bool,
-    fconfig: WinConfig,
-) -> Result<Option<Win>, Error> {
-    new_float(window, last, fconfig)
 }
 
 // ---------------------------------------------------------------------------
@@ -503,10 +470,10 @@ pub(crate) fn win_config_float(win: Win, mut fconfig: WinConfig) {
     win.set_w_height(fconfig.height.max(1));
 
     if fconfig.relative == FLOAT_RELATIVE_CURSOR {
-        let cur = current_win();
+        let cur = Win::current();
         // The cursor may have moved since the last redraw: `w_wrow`/`w_wcol`
         // are only current once validated.
-        validate_cursor(cur);
+        cur.validate_cursor();
         fconfig.relative = FLOAT_RELATIVE_WINDOW;
         fconfig.row += f64::from(cur.w_wrow());
         fconfig.col += f64::from(cur.w_wcol());
@@ -658,7 +625,7 @@ pub(crate) fn win_float_update_statusline() {
 }
 
 pub(crate) fn win_float_anchor_laststatus() {
-    for win in windows_in_tab(current_tab()) {
+    for win in windows_in_tab(TabPage::current()) {
         if win.config_relative() == FLOAT_RELATIVE_LASTSTATUS {
             win.set_w_pos_changed(true);
         }
@@ -725,17 +692,17 @@ fn handle_error_and_cleanup(win: Option<Win>, err: Option<Error>) -> Result<Win,
         report_error(&err);
     }
     if let Some(win) = win {
-        remove_window(win, None);
-        free_window(win, None);
+        win_remove(win, None);
+        win_free(win, None);
     }
-    resume_autocmds();
+    unblock_autocmds();
     Err(Failed)
 }
 
 /// Anchor a 'previewpopup' preview to the current cursor's screen cell.
 /// Called before the preview is entered, when it becomes the current window.
 pub(crate) fn win_float_anchor_preview(win: Win) {
-    let cur = current_win();
+    let cur = Win::current();
     let mut edit = win.edit();
     edit.w_wantline = cur.w_winrow() + cur.w_wrow();
     edit.w_wantcol = cur.w_wincol() + cur.w_wcol();
@@ -747,7 +714,7 @@ pub(crate) fn win_float_anchor_preview(win: Win) {
 /// its own. A preview with an unusable 'previewpopup' is `E474`.
 pub(crate) fn win_float_special(enter: bool, new_buf: bool, kind: WinKind) -> Result<Win, Failed> {
     let mut config = WIN_CONFIG_INIT;
-    let cur = current_win();
+    let cur = Win::current();
     config.col = f64::from(cur.w_wcol());
     config.row = f64::from(cur.w_wrow());
     config.relative = FLOAT_RELATIVE_EDITOR;
@@ -762,8 +729,8 @@ pub(crate) fn win_float_special(enter: bool, new_buf: bool, kind: WinKind) -> Re
         emsg(gettext(E_INVARG));
         return Err(Failed);
     }
-    suppress_autocmds();
-    let win = match new_float(None, false, config) {
+    block_autocmds();
+    let win = match win_new_float(None, false, config) {
         Ok(Some(win)) => win,
         Ok(None) => return handle_error_and_cleanup(None, None),
         Err(e) => return handle_error_and_cleanup(None, Some(e)),
@@ -783,11 +750,11 @@ pub(crate) fn win_float_special(enter: bool, new_buf: bool, kind: WinKind) -> Re
         };
         buf.edit().b_p_bl = 0; // unlist
         set_bufhidden_wipe(buf);
-        if let Err(e) = set_window_buf(win, buf) {
+        if let Err(e) = win_set_buf(win, buf) {
             return handle_error_and_cleanup(Some(win), Some(e));
         }
     }
-    resume_autocmds();
+    unblock_autocmds();
     win.set_wo_diff(0);
     win.set_wo_wrap(1); // 'wrap' is default on
     win.set_wo_so(0 as OptInt); // 'scrolloff' zero

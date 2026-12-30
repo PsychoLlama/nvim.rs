@@ -21,6 +21,7 @@ use crate::eval::AUTOLOAD_CHAR;
 use crate::eval::typval::ListRef;
 use crate::eval::typval::NumBuf;
 use crate::ex_docmd::SourceKind;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::ex_eval::CsFlags;
 use crate::formatted;
 use crate::mbyte::canonize;
@@ -162,7 +163,7 @@ pub fn ex_scriptnames(excmd: &mut ExArg) {
         let shortname = home_to_tilde(None, name.as_cstr(), MAXPATHL as usize, true);
         let row = formatted!(IOSIZE as usize, b"%3d: %s", listed, shortname.as_cstr());
         let row = cstr::owned(&row);
-        if !message_filtered(&row) {
+        if !cmdmod_filters_out(&row) {
             if MSG_COL.get() > 0 {
                 msg_put_ascii(b'\n');
             }

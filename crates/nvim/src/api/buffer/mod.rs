@@ -5,7 +5,7 @@ use crate::api::private::helpers::{
     buf_get_text, dict_get_value, dict_set_var, find_buffer_by_handle, normalize_index, set_mark,
     try_enter, try_leave,
 };
-use crate::buffer::{buf_ensure_loaded, buf_get_changedtick, buf_meta_total, do_buffer};
+use crate::buffer::{buf_ensure_loaded, buf_meta_total, do_buffer};
 use crate::buffer_updates::{buf_updates_register, buf_updates_unregister};
 use crate::change::changed_lines;
 use crate::context::{CtxSwitch, CtxSwitchFlags};
@@ -22,7 +22,6 @@ use crate::memline::{ReplaceError, ml_get_buf_len};
 use crate::api::keysets::{
     KeyDict_buf_attach, KeyDict_buf_delete, KeyDict_empty, KeyDict_keymap, KeyDict_keymap_del,
 };
-use crate::r#move::{changed_cline_bef_curs, invalidate_botline_win, update_topline};
 use crate::ops::get_region_bytecount;
 use crate::option::vars::{P_ACD, p_acd};
 use crate::os::libc::{size_t, uint64_t};

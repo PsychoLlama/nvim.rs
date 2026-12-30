@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 use super::address::{head, tail};
+use crate::arglist::argcount;
 use crate::narrow::len_as_int;
 use crate::quickfix::{qf_get_cur_idx, qf_get_cur_valid_idx, qf_get_valid_size};
 
@@ -16,7 +17,7 @@ use crate::winlayer::TabPage;
 
 use core::ffi::c_int;
 
-use crate::buffer::{buf_is_quickfix, current_buf};
+use crate::buffer::buf_is_quickfix;
 
 use crate::ex_docmd::CMDNAMES;
 use crate::ex_docmd::window::{current_tab_nr, current_win_nr};
@@ -79,7 +80,7 @@ impl ExArg<'_> {
         }
         // `:cc`/`:ll` in a quickfix window address the window's entries.
         if (self.cmdidx == CmdIdx::cc || self.cmdidx == CmdIdx::ll)
-            && buf_is_quickfix(current_buf())
+            && buf_is_quickfix(Buf::current_or_none())
         {
             self.set_kind_unread(CmdAddr::Other);
         }
@@ -101,7 +102,7 @@ pub fn get_cmd_default_range(excmd: &mut ExArg) -> c_int {
         }
         CmdAddr::Windows => current_win_nr(Win::current_or_none()),
         CmdAddr::Arguments => {
-            let len = arglist_len();
+            let len = argcount();
             if Win::current().w_arg_idx() + 1 < len {
                 Win::current().w_arg_idx() + 1
             } else {
@@ -147,7 +148,7 @@ pub fn set_cmd_dflall_range(excmd: &mut ExArg) {
         }
         CmdAddr::TabsRelative => excmd.number2 = 1,
         CmdAddr::Arguments => {
-            let len = arglist_len();
+            let len = argcount();
             excmd.number1 = c_int::from(len != 0);
             excmd.number2 = len;
         }
@@ -159,11 +160,6 @@ pub fn set_cmd_dflall_range(excmd: &mut ExArg) {
         }
         _ => {}
     }
-}
-
-/// How many files are in the current window's argument list.
-pub(super) fn arglist_len() -> c_int {
-    crate::arglist::argcount()
 }
 
 /// The numbers of the first and last *loaded* buffers.

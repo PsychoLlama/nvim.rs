@@ -129,7 +129,7 @@ pub fn f_diff_hl_id(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 
     let stale = !cache_results
         || lnum != PREV_LNUM.get()
-        || CHANGEDTICK.get() != buf_get_changedtick(Buf::current())
+        || CHANGEDTICK.get() != Buf::current().b_changedtick()
         || FNUM.get() != Buf::current().handle().get()
         || DIFF_FLAGS.get() != PREV_DIFF_FLAGS.get();
     if stale {
@@ -157,7 +157,7 @@ pub fn f_diff_hl_id(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
         });
         if cache_results {
             PREV_LNUM.set(lnum);
-            CHANGEDTICK.set(buf_get_changedtick(Buf::current()));
+            CHANGEDTICK.set(Buf::current().b_changedtick());
             FNUM.set(Buf::current().handle().get());
             PREV_DIFF_FLAGS.set(DIFF_FLAGS.get());
         }

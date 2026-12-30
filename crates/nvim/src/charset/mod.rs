@@ -47,12 +47,12 @@ pub mod transchar;
 // The display half was split out for size; its callers are spread over three
 // dozen modules and name it as `charset::*`.
 pub(crate) use display::{
-    CHAR_DISPLAY_LEN, CharDisplay, byte_width, mirror_ascii, trans_characters_in, transchar,
-    transchar_buf, transchar_byte, transchar_byte_buf, transchar_key, transchar_nonprint_form,
-    transstr_into, transstr_owned, vim_strsize_cstr, with_byte_cells,
+    CHAR_DISPLAY_LEN, CharDisplay, byte_width, trans_characters_in, transchar, transchar_buf,
+    transchar_byte, transchar_byte_buf, transchar_key, transchar_nonprint_form, transstr_into,
+    transstr_owned, vim_strsize_cstr, with_byte_cells,
 };
 pub use display::{byte2cells, char2cells};
-pub use display::{ptr2cells_at, strnsize, strsize, transchar_hex_into};
+pub use display::{ptr2cells_at, strsize, transchar_hex_into};
 
 mod digits;
 
@@ -320,11 +320,6 @@ pub fn vim_isfilec_or_wc(c: Codepoint) -> bool {
     // Upstream's `(char)c`: the wildcard test sees the low byte.
     let low = c.get().to_le_bytes()[0];
     vim_isfilec(c) || c.get() == c_int::from(b']') || has_wildcard(&[low][..usize::from(low != 0)])
-}
-
-/// Whether `c` displays as itself; see [`cells::is_printable`].
-pub fn vim_isprintc(c: Codepoint) -> bool {
-    cells::is_printable(c)
 }
 
 /// Read a Float out of `text`, answering it and how many bytes it consumed.

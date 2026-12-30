@@ -12,7 +12,6 @@ use core::ffi::{CStr, c_int};
 use std::fs::File;
 
 use super::report::Report;
-use crate::buffer::buf_get_changedtick;
 use crate::eval::vars::testing_enabled;
 use crate::memory::XString;
 use crate::message::{IOSIZE, IdMsgStyle, msg_progress};
@@ -144,7 +143,7 @@ impl WriteProgress {
             start: os_hrtime(),
             percent: -1,
             nchars: 0,
-            write_tick: buf_get_changedtick(buffer),
+            write_tick: buffer.b_changedtick(),
             changed: false,
         }
     }
@@ -153,12 +152,12 @@ impl WriteProgress {
     /// `b:changedtick` changes are measured against.
     pub(crate) fn restart_clock(&mut self, buffer: Buf) {
         self.start = os_hrtime();
-        self.write_tick = buf_get_changedtick(buffer);
+        self.write_tick = buffer.b_changedtick();
     }
 
     /// The buffer has not changed since the write started.
     pub(crate) fn unchanged_since_start(&self, buffer: Buf) -> bool {
-        buf_get_changedtick(buffer) == self.write_tick
+        buffer.b_changedtick() == self.write_tick
     }
 
     /// The write turned out slow: its progress message is out.

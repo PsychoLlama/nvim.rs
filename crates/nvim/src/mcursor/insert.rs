@@ -36,7 +36,6 @@ use crate::api::buffer::nvim_buf_set_text;
 use crate::api::private::helpers::LUA_INTERNAL_CALL;
 use crate::ascii::ESC;
 use crate::autocmd::{block_autocmds, unblock_autocmds};
-use crate::buffer::buf_get_changedtick;
 use crate::decoration::DECOR_INLINE_INIT;
 use crate::ex_docmd::state::CMDMOD;
 use crate::extmark::mark::MarkFlags;
@@ -51,7 +50,6 @@ use crate::keycodes::{K_SPECIAL, key_unescape};
 use crate::log::{LOGLVL_DBG, logmsg};
 use crate::memline::{dec, ml_region_text};
 use crate::popupmenu::pum_visible;
-use crate::pos::lt;
 use crate::state::MODE_INSERT;
 use crate::state::mode::STATE;
 use crate::types::ex_cmds::CmdModFlags;
@@ -451,8 +449,8 @@ pub(crate) fn mc_ins_cascade_restart() {
     // The primary inside its text: the same offset at each preview, only
     // the first line's column shifts.
     if let Some((rs, re)) = mc_region_mark_range(region)
-        && !lt(c, rs)
-        && lt(c, re)
+        && !c.is_before(rs)
+        && c.is_before(re)
     {
         let mut i = 0;
         while let Some(p) = span(|s| s.previews.get(i).cloned()) {
@@ -584,7 +582,7 @@ pub(crate) fn mc_ins_cascade() {
                 };
                 // A preview after `end` is safe. Else multiline old or new
                 // preview text could shift the primary's rows.
-                if !lt(end, rs)
+                if !end.is_before(rs)
                     && (re.lnum >= start.lnum || rs.lnum != re.lnum || start.lnum != end.lnum)
                 {
                     update = false;
@@ -656,7 +654,7 @@ pub(crate) fn mc_ins_commit() -> bool {
     }
     mc_ins_previews_clear();
 
-    if active && buf_get_changedtick(Buf::current()) == span(|s| s.origin.tick) {
+    if active && Buf::current().b_changedtick() == span(|s| s.origin.tick) {
         // Nothing changed: drop the covering undo entry
         // `mc_ins_cascade_start` added.
         u_forget_unchanged(Buf::current());
@@ -668,7 +666,7 @@ pub(crate) fn mc_ins_commit() -> bool {
     // The commit's edits belong to the session (TextChangedI already told
     // of it): absorb their ticks, so TextChanged(I) fires once per action.
     let buffer = Buf::current();
-    let tick = buf_get_changedtick(buffer);
+    let tick = buffer.b_changedtick();
     buffer.set_b_last_changedtick(tick);
     buffer.set_b_last_changedtick_i(tick);
     // The cursors were anchored at their insertion points; now the session

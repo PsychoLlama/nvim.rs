@@ -245,11 +245,11 @@ pub(crate) fn restore_layout(idx: c_int, close_curwin: bool) {
         && sn.snapshot_matches(top)
     {
         let wp = sn.restore_snapshot(top);
-        comp_positions();
+        win_comp_pos();
         if let Some(wp) = wp.filter(|_| close_curwin) {
-            goto_win(wp);
+            win_goto(wp);
         }
-        redraw_all(UPD_NOT_VALID);
+        redraw_all_later(UPD_NOT_VALID);
     }
     drop_snapshot(tp, idx);
 }
@@ -339,7 +339,7 @@ fn parse_colorcolumn(text: &[u8], tw: OptInt) -> Result<Vec<c_int>, OptError> {
     if cols.is_empty() {
         return Ok(cols);
     }
-    arith::sort_columns(&mut cols);
+    cols.sort_unstable();
     cols.dedup();
     cols.push(-1); // end marker
     Ok(cols)

@@ -14,14 +14,13 @@
 #![forbid(unsafe_code)]
 
 use crate::buffer::find_buf;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::ex_docmd::cmdmod_has;
 use crate::ex_docmd::state::{GLOBAL_BUSY, LISTCMD_BUSY};
 use crate::input::state::GOT_INT;
 use crate::mcursor::mc_replaying;
 use crate::memory::XString;
-use crate::message::{
-    message_filtered, msg_display, msg_display_bytes, msg_ext_set_kind, msg_str, msg_title,
-};
+use crate::message::{msg_display, msg_display_bytes, msg_ext_set_kind, msg_str, msg_title};
 use crate::option::vars::JOP_FLAGS;
 use crate::os::input::os_breakcheck;
 use crate::pos::equalpos;
@@ -74,7 +73,7 @@ pub fn setpcmark() {
     }
     // One PAST the newest entry: see the module docs.
     win.set_w_jumplistidx(win.w_jumplistlen());
-    let view = mark_view_make_at(win, win.w_pcmark());
+    let view = mark_view_make(win, win.w_pcmark());
     let newest = slot(win.w_jumplistlen() - 1);
     win.edit().w_jumplist[newest] = XFileMark {
         fmark: FileMark::fresh(win.w_pcmark(), Some(buf.handle()), view),
@@ -336,7 +335,7 @@ pub fn ex_jumps(_excmd: &mut ExArg) {
             let name = fm_getname(&fmark, 16)
                 .or_else(|| (i == win.w_jumplistidx()).then(|| XString::from_cstr(c"-invalid-")));
             if let Some(name) = name
-                && !message_filtered(name.as_cstr())
+                && !cmdmod_filters_out(name.as_cstr())
             {
                 msg_put_ascii(b'\n');
                 if GOT_INT.get() {

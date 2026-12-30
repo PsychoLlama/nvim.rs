@@ -18,7 +18,6 @@ use crate::eval::vars::set_vim_var_nr;
 use crate::indent::{get_indent_buf, get_sw_value};
 use crate::input::state::{GOT_INT, KEY_TYPED};
 use crate::mbyte::Codepoint;
-use crate::r#move::changed_window_setting;
 use crate::optionstr::OptString;
 use crate::os::input::line_breakcheck;
 use crate::strings::has_char;
@@ -133,7 +132,7 @@ pub(super) fn fold_update_computed(win: Win, mut top: LineNr, mut bot: LineNr) {
         win.set_w_fold_manual(true);
     }
     if changed && win.wo_fen() != 0 {
-        changed_window_setting(win);
+        win.changed_window_setting();
     }
     if let Some(last) = last {
         redraw_win_range_later(win, top, last);

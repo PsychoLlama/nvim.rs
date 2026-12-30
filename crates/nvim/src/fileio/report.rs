@@ -14,8 +14,6 @@ use crate::strings::{FmtArg, format_into};
 use crate::winlayer::Buf;
 use core::ffi::{CStr, c_int};
 
-use crate::bufwrite::translate;
-
 use super::*;
 use crate::message::IOSIZE;
 use crate::message::msg_put_ascii;
@@ -169,43 +167,43 @@ pub(crate) fn report_read(
     };
 
     if u64::from(out.perm.cast_unsigned()) & S_IFMT == 0o10000 {
-        note(&mut report, translate(c"[fifo]"));
+        note(&mut report, gettext(c"[fifo]"));
     }
     if u64::from(out.perm.cast_unsigned()) & S_IFMT == 0o140000 {
-        note(&mut report, translate(c"[socket]"));
+        note(&mut report, gettext(c"[socket]"));
     }
     if Buf::current().b_p_ro() != 0 {
         let ro = if shortmess(ShmFlag::RO) {
-            translate(c"[RO]")
+            gettext(c"[RO]")
         } else {
-            translate(c"[readonly]")
+            gettext(c"[readonly]")
         };
         note(&mut report, ro);
     }
     if out.read_no_eol_lnum != LineNr::ZERO {
-        note(&mut report, translate(c"[noeol]"));
+        note(&mut report, gettext(c"[noeol]"));
     }
     if out.ff_error == EOL_DOS {
-        note(&mut report, translate(c"[CR missing]"));
+        note(&mut report, gettext(c"[CR missing]"));
     }
     if out.split != 0 {
-        note(&mut report, translate(c"[long lines split]"));
+        note(&mut report, gettext(c"[long lines split]"));
     }
     if out.notconverted {
-        note(&mut report, translate(c"[NOT converted]"));
+        note(&mut report, gettext(c"[NOT converted]"));
     } else if out.converted {
-        note(&mut report, translate(c"[converted]"));
+        note(&mut report, gettext(c"[converted]"));
     }
     if out.conv_error != LineNr::ZERO {
-        let fmt = translate(c"[CONVERSION ERROR in line %ld]");
+        let fmt = gettext(c"[CONVERSION ERROR in line %ld]");
         report.push_fmt(fmt, &[int64_t::from(out.conv_error).into()]);
         noted = true;
     } else if out.illegal_byte > LineNr::ZERO {
-        let fmt = translate(c"[ILLEGAL BYTE in line %ld]");
+        let fmt = gettext(c"[ILLEGAL BYTE in line %ld]");
         report.push_fmt(fmt, &[int64_t::from(out.illegal_byte).into()]);
         noted = true;
     } else if out.error {
-        note(&mut report, translate(c"[READ ERRORS]"));
+        note(&mut report, gettext(c"[READ ERRORS]"));
     }
     if msg_add_fileformat(&mut report, out.fileformat) {
         noted = true;

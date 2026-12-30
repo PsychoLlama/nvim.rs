@@ -14,7 +14,6 @@
 #![forbid(unsafe_code)]
 
 use crate::autocmd::state::DID_CURSORHOLD;
-use crate::charset::vim_isprintc;
 use crate::cstr;
 use crate::digraph::get_digraph;
 use crate::drawscreen::showmode;
@@ -67,7 +66,7 @@ use core::ffi::{c_int, c_uint};
 
 use crate::input::cmdatom::{CmdFrameToken, atom_cmd_end, atom_cmd_spec, atom_cmd_start};
 use crate::input::{RedoPrep, prep_redo, redo_append_str};
-use crate::r#move::{do_check_cursorbind, validate_cursor};
+use crate::r#move::do_check_cursorbind;
 use crate::register::RegName;
 
 /// Where a row sorts: the magnitude of its character, so that a special key
@@ -510,11 +509,11 @@ pub(crate) fn normal_finish_command(ns: &mut NormalState, frame: CmdFrameToken) 
     Win::current().snap_cursor_to_char();
 
     if Win::current().wo_scb() != 0 && ns.toplevel {
-        validate_cursor(Win::current());
+        Win::current().validate_cursor();
         do_check_scrollbind(true);
     }
     if Win::current().wo_crb() != 0 && ns.toplevel {
-        validate_cursor(Win::current());
+        Win::current().validate_cursor();
         do_check_cursorbind();
     }
 
@@ -581,7 +580,7 @@ pub(crate) fn normal_execute(ns: &mut NormalState, key: Key) -> Step {
     // put back for insert mode to read and the command becomes a change.
     if visual_active()
         && visual_select()
-        && (ns.c.codepoint().is_some_and(vim_isprintc)
+        && (ns.c.codepoint().is_some_and(cells::is_printable)
             || ns.c == Key::NL
             || ns.c == Key::CAR
             || ns.c == SpecialKey::Kenter)

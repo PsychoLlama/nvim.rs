@@ -591,22 +591,17 @@ fn release(id: QfId) {
     let qi = id.stack();
     if qi.read().refcount.release() < 1 {
         wipe_qf_buffer(qi);
-        free_stack(id);
+        free_unreferenced_stack(id);
     }
 }
 
 /// Take a location list stack out of the table and free it, lists and all.
-fn free_stack(id: QfId) {
+pub(crate) fn free_unreferenced_stack(id: QfId) {
     debug_assert!(QF_STACKS.with(|stacks| stacks.global != Some(id)));
     let stack = QF_STACKS.with_mut(|stacks| stacks.table.remove(id.0));
     // Dropped out here rather than in the table's cell: what the lists hold
     // is released as they go.
     drop(stack);
-}
-
-/// Free a stack no window ever held — the throwaway `QFLT_INTERNAL` one.
-pub(crate) fn free_unreferenced_stack(id: QfId) {
-    free_stack(id);
 }
 
 /// Free the lists of the quickfix stack, leaving the stack itself.

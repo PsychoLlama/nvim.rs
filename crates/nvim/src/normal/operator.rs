@@ -11,9 +11,10 @@
 use crate::input::cmdatom::atom_macro_start;
 use crate::normal::defs::{CmdArg, MotionType};
 use crate::types::{Key, Vv};
+use crate::winlayer::Buf;
 use crate::winlayer::Win;
 
-use crate::buffer::{buf_is_prompt, current_buf};
+use crate::buffer::buf_is_prompt;
 use crate::eval::vars::{set_reg_var, set_vim_var_string};
 use crate::ex_docmd::do_cmdline_cmd;
 use crate::ex_getln::cmdwin_in_curtab;
@@ -207,7 +208,7 @@ pub(crate) fn nv_redo_or_register(cmd_arg: &mut CmdArg) {
 pub(crate) fn nv_operator(cmd_arg: &mut CmdArg) {
     let op_type = get_op_type(cmd_arg.cmdchar, cmd_arg.nchar);
     // A prompt buffer only lets its own last line be changed.
-    if buf_is_prompt(current_buf()) && op_is_change(op_type) && !prompt_curpos_editable() {
+    if buf_is_prompt(Buf::current_or_none()) && op_is_change(op_type) && !prompt_curpos_editable() {
         clear_op_beep(cmd_arg.op());
         return;
     }

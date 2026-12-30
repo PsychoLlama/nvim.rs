@@ -3,11 +3,11 @@
 //! [`set_inner_size`] is where a height or width finally lands on a `Window`: it
 //! resizes the grid, re-wraps the text, and keeps the view stable by
 //! remembering the cursor's [`save_fraction`] of the window and restoring it
-//! with [`to_fraction`] ([`fix_scroll`] and [`fix_cursor`] are the
+//! with [`scroll_to_fraction`] ([`win_fix_scroll`] and [`fix_cursor`] are the
 //! `'splitkeep'` half of the same problem).  The rest is the non-text
-//! bookkeeping: [`command_height`] for `'cmdheight'`, [`last_status`] and
+//! bookkeeping: [`command_height`] for `'cmdheight'`, [`update_last_status`] and
 //! [`FrameRef::set_last_status`] for `'laststatus'`, [`set_winbar`] for `'winbar'`,
-//! [`tabline_rows`] for `'showtabline'`, and [`min_rows_of`], which says how
+//! [`tabline_height`] for `'showtabline'`, and [`min_rows`], which says how
 //! few rows the layout can survive in.
 //!
 //! Original: `src/nvim/window.c`, Vim/Neovim, Vim license.
@@ -21,7 +21,7 @@ use winlayout::Favored;
 
 use super::plan::Plan;
 use super::*;
-use crate::buffer::{buf_is_help, current_buf};
+use crate::buffer::buf_is_help;
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::decoration::decor_conceal_line;
 use crate::drawscreen::NO_SCREEN;
@@ -32,10 +32,7 @@ use crate::insert::{cursor_down_inner, cursor_up_inner};
 use crate::mark::setmark;
 use crate::message::state::{MSG_ROW, MSG_SCROLLED};
 use crate::message::{msg_grid_validate, msg_grid_view};
-use crate::r#move::{
-    WinValid, changed_line_abv_curs_win, curs_columns, invalidate_botline_win, set_topline,
-    validate_botline_win, win_col_off2,
-};
+use crate::r#move::{WinValid, curs_columns, set_topline};
 use crate::option::get_scrolloff_value;
 use crate::option::vars::{P_CH, P_SPK, P_WBR, p_ch, p_ls, p_stal, p_wbr};
 use crate::options::WIN_OPT_SCROLL;
@@ -56,41 +53,6 @@ use crate::winlayer::{FrameRef, TabPage, Win, tabs, windows};
 // ---------------------------------------------------------------------------
 // The neighbours only this file reaches
 
-/// How many screen lines line `lnum` takes in `window`.
-fn plines(window: Win, lnum: LineNr, limit_winheight: bool) -> c_int {
-    plines_win(window, lnum, limit_winheight)
-}
-
-/// [`plines`] up to and including column `col` of the line.
-fn plines_to_col(window: Win, lnum: LineNr, col: ::core::ffi::c_long) -> c_int {
-    plines_win_col(window, lnum, col)
-}
-
-/// [`plines`] without the virtual lines a diff fills the window with.
-fn plines_nofill(window: Win, lnum: LineNr, limit_winheight: bool) -> c_int {
-    plines_win_nofill(window, lnum, limit_winheight)
-}
-
-/// Columns of `window` the text does not start in: `'number'`, signs and folds.
-fn col_off(window: Win) -> c_int {
-    window.col_off()
-}
-
-/// The extra indent a wrapped line gets from `'cpoptions'`'s `n` flag.
-fn col_off2(window: Win) -> c_int {
-    win_col_off2(window)
-}
-
-/// Forget everything cached below the window's last drawn line.
-fn invalidate_botline(window: Win) {
-    invalidate_botline_win(window);
-}
-
-/// Recompute the window's last drawn line.
-fn validate_botline(window: Win) {
-    validate_botline_win(window);
-}
-
 /// Move the cursor `n` lines down (or up, for [`cursor_up`]) without touching
 /// the view, as `'splitkeep'` needs to measure it.
 fn cursor_down(window: Win, n: c_int) {
@@ -109,10 +71,6 @@ fn scrolloff(window: Win) -> ::core::ffi::c_long {
 // ---------------------------------------------------------------------------
 // The cursor's place in the window
 
-pub fn set_fraction(window: Win) {
-    save_fraction(window);
-}
-
 /// Remember where the cursor is as a fraction of the window's height, so a
 /// resize can put it back in the same relative place.
 pub(crate) fn save_fraction(window: Win) {
@@ -124,14 +82,10 @@ pub(crate) fn save_fraction(window: Win) {
     }
 }
 
-pub fn win_fix_scroll(resize: bool) {
-    fix_scroll(resize);
-}
-
 /// Keep every window's scroll position across a layout change, the way
 /// `'splitkeep'` asks for -- "screen" holds the text still on the screen,
 /// "topline" holds the top line, and "cursor" (the default) does nothing here.
-pub(crate) fn fix_scroll(resize: bool) {
+pub fn win_fix_scroll(resize: bool) {
     if P_SPK.first_byte() == b'c' {
         return;
     }
@@ -155,14 +109,14 @@ pub(crate) fn fix_scroll(resize: bool) {
                     cursor_up(wp, -diff);
                 }
                 wp.set_w_fraction(FRACTION_MULT);
-                to_fraction(wp, wp.w_prev_height());
+                scroll_to_fraction(wp, wp.w_prev_height());
                 wp.set_w_cursor(cursor);
                 wp.set_w_valid(wp.w_valid().without(WinValid::WCOL));
             } else if wp.is_current() {
                 wp.set_w_valid(wp.w_valid().without(WinValid::CROW));
             }
-            invalidate_botline(wp);
-            validate_botline(wp);
+            wp.invalidate_botline();
+            wp.validate_botline();
         }
         wp.set_w_prev_height(wp.w_height());
         wp.set_w_prev_winrow(wp.w_winrow());
@@ -217,18 +171,14 @@ pub(crate) fn fix_cursor(normal: bool) {
             wp.cursor().set_lnum(nlnum);
         } else {
             wp.set_w_fraction(if nlnum == bot { FRACTION_MULT } else { 0 });
-            to_fraction(wp, wp.w_prev_height());
-            validate_botline(Win::current());
+            scroll_to_fraction(wp, wp.w_prev_height());
+            Win::current().validate_botline();
         }
     }
 }
 
-pub fn win_new_height(window: Win, height: c_int) {
-    new_win_height(window, height);
-}
-
 /// Give window `window` height `height`.
-pub(crate) fn new_win_height(window: Win, height: c_int) {
+pub fn win_new_height(window: Win, height: c_int) {
     // Don't want a negative height: happens when splitting a tiny window, and
     // is equalized away soon after.
     let height = height.max(0);
@@ -237,16 +187,12 @@ pub(crate) fn new_win_height(window: Win, height: c_int) {
     }
     window.set_w_height(height);
     window.set_w_pos_changed(true);
-    set_inner_size(window, true);
-}
-
-pub fn scroll_to_fraction(window: Win, prev_height: c_int) {
-    to_fraction(window, prev_height);
+    win_set_inner_size(window, true);
 }
 
 /// Put the cursor back at the [`save_fraction`] of the window it was at before
 /// the resize, scrolling the view to suit.
-pub(crate) fn to_fraction(window: Win, prev_height: c_int) {
+pub fn scroll_to_fraction(window: Win, prev_height: c_int) {
     let height = window.w_view_height();
     // Don't change `w_topline` when the window has no height, when
     // `'scrollbind'` is set on a window that is not current, or when the whole
@@ -259,12 +205,12 @@ pub(crate) fn to_fraction(window: Win, prev_height: c_int) {
         // position in the window as before (more or less).
         let mut lnum = window.cursor().lnum().max(LineNr::ONE); // can be 0 during startup
         window.set_w_wrow(arith::fraction_row(window.w_fraction(), height));
-        let mut line_size = plines_to_col(window, lnum, i64::from(window.cursor().col())) - 1;
+        let mut line_size = plines_win_col(window, lnum, i64::from(window.cursor().col())) - 1;
         let mut sline = window.w_wrow() - line_size;
 
         if sline >= 0 {
             // Make sure the whole cursor line is visible, if possible.
-            let rows = plines(window, lnum, false);
+            let rows = plines_win(window, lnum, false);
             if sline > window.w_view_height() - rows {
                 sline = window.w_view_height() - rows;
                 window.set_w_wrow(window.w_wrow() - (rows - line_size));
@@ -276,15 +222,15 @@ pub(crate) fn to_fraction(window: Win, prev_height: c_int) {
             // fit whole.
             window.set_w_wrow(line_size);
             if window.w_wrow() >= window.w_view_height()
-                && window.w_view_width() - col_off(window) > 0
+                && window.w_view_width() - window.col_off() > 0
             {
                 // The cursor must be visible: this overrides the scroll
                 // position.
-                let width1 = window.w_view_width() - col_off(window);
+                let width1 = window.w_view_width() - window.col_off();
                 let mut skipcol = ColNr::new(width1);
                 window.set_w_wrow(window.w_wrow() - 1);
                 while window.w_wrow() >= window.w_view_height() {
-                    let width2 = window.w_view_width() - col_off(window) + col_off2(window);
+                    let width2 = window.w_view_width() - window.col_off() + window.col_off2();
                     skipcol += width2;
                     window.set_w_wrow(window.w_wrow() - 1);
                 }
@@ -303,9 +249,9 @@ pub(crate) fn to_fraction(window: Win, prev_height: c_int) {
                 }
                 lnum -= 1;
                 line_size = if lnum == window.w_topline() {
-                    plines_nofill(window, lnum, true) + window.w_topfill()
+                    plines_win_nofill(window, lnum, true) + window.w_topfill()
                 } else {
-                    plines(window, lnum, true)
+                    plines_win(window, lnum, true)
                 };
                 sline -= line_size;
             }
@@ -330,16 +276,12 @@ pub(crate) fn to_fraction(window: Win, prev_height: c_int) {
         window.set_w_prev_fraction_row(window.w_wrow());
     }
     window.redraw_later(UPD_SOME_VALID);
-    invalidate_botline(window);
-}
-
-pub fn win_set_inner_size(window: Win, valid_cursor: bool) {
-    set_inner_size(window, valid_cursor);
+    window.invalidate_botline();
 }
 
 /// Give the window's *text area* the size its frame now implies, and tell the
 /// UI, the terminal and the view about it.
-pub(crate) fn set_inner_size(window: Win, valid_cursor: bool) {
+pub fn win_set_inner_size(window: Win, valid_cursor: bool) {
     let mut width = window.w_width_request();
     if width == 0 {
         width = window.w_width();
@@ -365,7 +307,7 @@ pub(crate) fn set_inner_size(window: Win, valid_cursor: bool) {
             }
         }
         window.set_w_view_height(height);
-        comp_scroll(window);
+        win_comp_scroll(window);
         if valid_cursor && !EXITING.get() && (keeps_cursor || window.w_floating()) {
             // With 'smoothscroll' `w_skipcol` is the scroll position: keep
             // it. Otherwise it only keeps the cursor visible and is computed
@@ -373,7 +315,7 @@ pub(crate) fn set_inner_size(window: Win, valid_cursor: bool) {
             if window.wo_sms() == 0 {
                 window.set_w_skipcol(ColNr::ZERO);
             }
-            to_fraction(window, prev_height);
+            scroll_to_fraction(window, prev_height);
         }
         window.redraw_later(UPD_SOME_VALID);
     }
@@ -381,8 +323,8 @@ pub(crate) fn set_inner_size(window: Win, valid_cursor: bool) {
         window.set_w_view_width(width);
         window.set_w_lines_valid(0);
         if valid_cursor {
-            changed_line_abv_curs_win(window);
-            invalidate_botline(window);
+            window.invalidate_above_cursor();
+            window.invalidate_botline();
             if window.is_current() && (keeps_cursor || window.w_floating()) {
                 curs_columns(window, 1);
             }
@@ -425,36 +367,24 @@ pub(crate) fn set_inner_size(window: Win, valid_cursor: bool) {
     }
 }
 
-pub fn win_new_width(window: Win, width: c_int) {
-    new_win_width(window, width);
-}
-
 /// Give window `window` width `width`.
-pub(crate) fn new_win_width(window: Win, width: c_int) {
+pub fn win_new_width(window: Win, width: c_int) {
     window.set_w_width(width.max(0));
     window.set_w_pos_changed(true);
-    set_inner_size(window, true);
-}
-
-pub fn win_default_scroll(window: Win) -> OptInt {
-    default_scroll(window)
+    win_set_inner_size(window, true);
 }
 
 /// The `'scroll'` a window gets when the option is not set by hand: half its
 /// height, and never less than one.
-pub(crate) fn default_scroll(window: Win) -> OptInt {
+pub fn win_default_scroll(window: Win) -> OptInt {
     OptInt::from((window.w_view_height() / 2).max(1))
-}
-
-pub fn win_comp_scroll(window: Win) {
-    comp_scroll(window);
 }
 
 /// Recompute `'scroll'` after a resize, marking it as set by the layout rather
 /// than by the user.
-pub(crate) fn comp_scroll(window: Win) {
+pub fn win_comp_scroll(window: Win) {
     let old = window.wo_scr();
-    window.set_wo_scr(default_scroll(window));
+    window.set_wo_scr(win_default_scroll(window));
     if window.wo_scr() != old {
         let ctx = &mut window.edit().w_onebuf_opt.wo_script_ctx[WIN_OPT_SCROLL as usize];
         ctx.sc_sid = SID_WINLAYOUT as ScriptId;
@@ -478,7 +408,7 @@ pub fn command_height() {
 
     // Recompute window positions, then let 'splitkeep' put the text back
     // where it was in a window the command line grew over or gave back to.
-    comp_positions();
+    win_comp_pos();
     win_fix_scroll(true);
     CMDLINE_ROW.set(ROWS.get() - number_as_int(p_ch()));
     REDRAW_CMDLINE.set(true);
@@ -535,9 +465,9 @@ impl FrameRef {
             if self.fr_height() == old_height {
                 return Err(err(WinError::NoRoom));
             }
-            comp_positions();
+            win_comp_pos();
         } else {
-            new_win_height(wp, wp.w_height() - 1);
+            win_new_height(wp, wp.w_height() - 1);
         }
         Ok(())
     }
@@ -552,7 +482,7 @@ impl FrameRef {
         if self.fr_height() == old_height {
             return Err(err(WinError::NoRoom));
         }
-        comp_positions();
+        win_comp_pos();
         Ok(())
     }
 
@@ -567,7 +497,7 @@ impl FrameRef {
         };
         if is_bottom_window(wp) {
             if wp.w_status_height() != 0 && (!statusline || is_stl_global) {
-                remove_status_line(wp, false);
+                win_remove_status_line(wp, false);
             } else if wp.w_status_height() == 0 && !is_stl_global && statusline {
                 // Add a status line, taking a row from wherever there is one.
                 wp.set_w_status_height(STATUS_HEIGHT);
@@ -580,7 +510,7 @@ impl FrameRef {
                 wp.set_w_prev_height(wp.w_height());
             }
         } else if wp.w_status_height() != 0 && is_stl_global {
-            remove_status_line(wp, true);
+            win_remove_status_line(wp, true);
         } else if wp.w_status_height() == 0 && !is_stl_global {
             wp.set_w_status_height(STATUS_HEIGHT);
             wp.set_w_hsep_height(0);
@@ -589,26 +519,18 @@ impl FrameRef {
     }
 }
 
-pub fn last_status(morewin: bool) {
-    update_last_status(morewin);
-}
-
 /// Add or remove the last window's status line, whichever `'laststatus'` and
 /// the number of windows now call for.
 pub(crate) fn update_last_status(morewin: bool) {
     // If the window has a status line and it is not needed, or the other way
     // round, add or remove one.
-    current_topframe().set_last_status(last_stl_rows(morewin) > 0, global_stl_rows() > 0);
+    current_topframe().set_last_status(last_stl_height(morewin) > 0, global_stl_height() > 0);
     win_float_anchor_laststatus();
-}
-
-pub fn win_remove_status_line(window: Win, add_hsep: bool) {
-    remove_status_line(window, add_hsep);
 }
 
 /// Take `window`'s status line away, giving its row either to a horizontal
 /// separator or back to the window's text.
-pub(crate) fn remove_status_line(window: Win, add_hsep: bool) {
+pub fn win_remove_status_line(window: Win, add_hsep: bool) {
     window.set_w_status_height(0);
     if add_hsep {
         window.set_w_hsep_height(1);
@@ -618,7 +540,7 @@ pub(crate) fn remove_status_line(window: Win, add_hsep: bool) {
         } else {
             window.w_height()
         };
-        new_win_height(window, text + STATUS_HEIGHT);
+        win_new_height(window, text + STATUS_HEIGHT);
     }
     comp_col();
     window.edit().w_click_defs.status = ClickLine::default();
@@ -658,7 +580,7 @@ pub(crate) fn set_winbar_win(
             }
         }
         window.set_w_winbar_height(winbar_height);
-        set_inner_size(window, valid_cursor);
+        win_set_inner_size(window, valid_cursor);
         if winbar_height == 0 {
             window.edit().w_click_defs.winbar = ClickLine::default();
         }
@@ -700,12 +622,8 @@ pub(crate) fn set_winbar_all(make_room: bool) {
     }
 }
 
-pub fn tabline_height() -> c_int {
-    tabline_rows()
-}
-
 /// The rows `'showtabline'` takes off the top of the screen.
-pub(crate) fn tabline_rows() -> c_int {
+pub fn tabline_height() -> c_int {
     // Tabline is always 0 when the UI draws it itself.
     if ui_has(UI_TABLINE) {
         return 0;
@@ -724,12 +642,8 @@ pub(crate) fn global_winbar_rows() -> c_int {
     c_int::from(P_WBR.first_byte() != 0)
 }
 
-pub(crate) fn global_stl_height() -> c_int {
-    global_stl_rows()
-}
-
 /// The rows a global status line (`'laststatus'` = 3) takes.
-pub(crate) fn global_stl_rows() -> c_int {
+pub(crate) fn global_stl_height() -> c_int {
     if p_ls() == 3 as OptInt {
         STATUS_HEIGHT
     } else {
@@ -737,14 +651,10 @@ pub(crate) fn global_stl_rows() -> c_int {
     }
 }
 
-pub fn last_stl_height(morewin: bool) -> c_int {
-    last_stl_rows(morewin)
-}
-
 /// Whether the last window gets a status line, given `'laststatus'` and
 /// whether a window is about to be added.
-pub(crate) fn last_stl_rows(morewin: bool) -> c_int {
-    let alone = is_only_window(first_window(), None);
+pub fn last_stl_height(morewin: bool) -> c_int {
+    let alone = only_window(first_window(), None);
     if p_ls() > 1 as OptInt || (p_ls() == 1 as OptInt && (morewin || !alone)) {
         STATUS_HEIGHT
     } else {
@@ -757,17 +667,13 @@ fn first_window() -> Win {
     windows().next().expect("a tab page has a window")
 }
 
-pub fn min_rows(tabpage: TabPage) -> c_int {
-    min_rows_of(tabpage)
-}
-
 /// The fewest rows tab page `tabpage` can be drawn in.
-pub(crate) fn min_rows_of(tabpage: TabPage) -> c_int {
+pub fn min_rows(tabpage: TabPage) -> c_int {
     if windows().next().is_none() {
         return MIN_LINES;
     }
     let mut total = tabpage.topframe().min_height(Favored::Current);
-    total += tabline_rows() + global_stl_rows();
+    total += tabline_height() + global_stl_height();
     if cmdheight_of(tabpage) > 0 as OptInt {
         total += 1; // Include the last statusline.
     }
@@ -784,12 +690,8 @@ fn cmdheight_of(tabpage: TabPage) -> OptInt {
     }
 }
 
-pub fn min_rows_for_all_tabpages() -> c_int {
-    min_rows_all_tabpages()
-}
-
 /// The fewest rows every tab page can be drawn in at once.
-pub(crate) fn min_rows_all_tabpages() -> c_int {
+pub fn min_rows_for_all_tabpages() -> c_int {
     if windows().next().is_none() {
         return MIN_LINES;
     }
@@ -801,7 +703,7 @@ pub(crate) fn min_rows_all_tabpages() -> c_int {
         }
         total = total.max(n);
     }
-    total + tabline_rows() + global_stl_rows()
+    total + tabline_height() + global_stl_height()
 }
 
 /// The fewest columns every tab page can be drawn in at once.
@@ -825,7 +727,10 @@ pub fn only_one_window() -> bool {
             if wp.w_buffer().is_null() || is_autocmd_window(Some(*wp)) {
                 return false;
             }
-            let (help, cur_help) = (buf_is_help(wp.buffer_or_none()), buf_is_help(current_buf()));
+            let (help, cur_help) = (
+                buf_is_help(wp.buffer_or_none()),
+                buf_is_help(Buf::current_or_none()),
+            );
             let skip = (help && !cur_help) || wp.w_floating() || wp.wo_pvw() != 0;
             !skip || wp.is_current()
         })

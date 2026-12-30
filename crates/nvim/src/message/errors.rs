@@ -24,7 +24,7 @@ use crate::guard::Suppress;
 use crate::log::{LOG_DEBUG, logmsg};
 use crate::mbyte::Codepoint;
 use crate::message_fmt::{msg_bytes as text_arg, msg_cstr};
-use crate::runtime::{estack_sfile, sourcing_lnum, sourcing_name_copy, with_sourcing_name};
+use crate::runtime::{estack_sfile, sourcing_lnum, sourcing_name_bytes, with_sourcing_name};
 use crate::types::Key;
 use crate::types::LineNr;
 use core::ffi::{CStr, c_int, c_long};
@@ -36,11 +36,6 @@ use std::ffi::CString;
 pub fn reset_last_sourcing() {
     LAST_SOURCING_NAME.set(None);
     LAST_SOURCING_LNUM.set(0);
-}
-
-/// The innermost script or function's name, when it has one.
-fn sourcing_name_text() -> Option<Vec<u8>> {
-    sourcing_name_copy()
 }
 
 /// Is the innermost script/function a different one from the last error's?
@@ -59,7 +54,7 @@ fn emsg_source_line() -> Option<CString> {
     }
     let sname = match estack_sfile(ESTACK_NONE) {
         Some(stack) => stack.as_cstr().to_bytes().to_vec(),
-        None => sourcing_name_text()?,
+        None => sourcing_name_bytes()?,
     };
     let text = crate::formatted!(usize::MAX, gettext(c"Error in %s:").to_bytes(), &sname[..]);
     Some(CString::new(text).unwrap_or_default())
@@ -106,7 +101,7 @@ pub fn msg_source(hl_id: c_int) {
     // the message changes.
     if !with_sourcing_name(|name| name.is_some()) || other_sourcing_name() {
         LAST_SOURCING_NAME.set(None);
-        if let Some(name) = sourcing_name_text() {
+        if let Some(name) = sourcing_name_bytes() {
             LAST_SOURCING_NAME.set(Some(XString::from_bytes(&name)));
             if !redirecting() {
                 msg_putchar_hl(Codepoint::byte(b'\n'), hl_id);
@@ -154,7 +149,7 @@ pub fn emsg_multiline(s: &CStr, kind: Option<&CStr>, hl_id: c_int, multiline: bo
         if IN_ASSERT_FAILS.get() && EMSG_ASSERT_FAILS_MSG.with(Option::is_none) {
             EMSG_ASSERT_FAILS_MSG.set(Some(XString::from_cstr(s)));
             EMSG_ASSERT_FAILS_LNUM.set(c_long::from(sourcing_lnum()));
-            let context = sourcing_name_text().unwrap_or_default();
+            let context = sourcing_name_bytes().unwrap_or_default();
             EMSG_ASSERT_FAILS_CONTEXT.set(Some(XString::from_bytes(&context)));
         }
 

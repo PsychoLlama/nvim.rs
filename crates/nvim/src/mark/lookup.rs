@@ -16,7 +16,6 @@ use crate::ex_docmd::state::LISTCMD_BUSY;
 use crate::insert::{BeginlineOpts, beginline};
 use crate::mark::defs::{MarkGet, MarkMove, MarkMoveRes};
 use crate::message::emsg;
-use crate::pos::lt;
 use crate::textobject::{findpar, findsent};
 use crate::types::{ColNr, Direction};
 use crate::winlayer::{Buf, Win};
@@ -185,7 +184,7 @@ pub fn mark_get_visual(buffer: Buf, name: u8) -> Option<FileMark> {
     let (start, end) = (buffer.b_visual().vi_start, buffer.b_visual().vi_end);
     // `'<` is whichever end comes FIRST, not whichever was set first: a
     // Visual selection made backwards still reports its marks in order.
-    let wants_start = (name == b'<') == lt(start, end) || end.lnum == LineNr::ZERO;
+    let wants_start = (name == b'<') == start.is_before(end) || end.lnum == LineNr::ZERO;
     let at = if wants_start && start.lnum != LineNr::ZERO {
         start
     } else {
@@ -234,13 +233,13 @@ pub fn getnextmark(startpos: Pos, dir: c_int, begin_line: bool) -> Option<FileMa
         }
         let nearer = match result {
             None => true,
-            Some(best) if dir == FORWARD as c_int => lt(mark.mark, best.mark),
-            Some(best) => lt(best.mark, mark.mark),
+            Some(best) if dir == FORWARD as c_int => mark.mark.is_before(best.mark),
+            Some(best) => best.mark.is_before(mark.mark),
         };
         let beyond = if dir == FORWARD as c_int {
-            lt(pos, mark.mark)
+            pos.is_before(mark.mark)
         } else {
-            lt(mark.mark, pos)
+            mark.mark.is_before(pos)
         };
         if nearer && beyond {
             result = Some(mark);

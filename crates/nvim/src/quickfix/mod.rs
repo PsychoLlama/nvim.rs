@@ -29,10 +29,10 @@ use crate::autocmd::{
 use crate::buffer::{
     BCO_ENTER, BCO_NOHELP, BLN_DUMMY, BLN_NOOPT, DOBUF_UNLOAD, DOBUF_WIPE, GETF_SETMARK,
     GETF_SWITCH, buf_is_help, buf_is_normal, buf_is_quickfix, buflist_getfile, close_buffer,
-    current_buf, do_modelines, find_buf, no_write_message, wipe_buffer,
+    do_modelines, find_buf, no_write_message, wipe_buffer,
 };
 use crate::change::changed_lines;
-use crate::charset::{getdigits_int_at, vim_isprintc};
+use crate::charset::getdigits_int_at;
 use crate::cursor::check_cursor;
 use crate::drawscreen::state::{CMDLINE_ROW, MUST_REDRAW};
 use crate::drawscreen::{
@@ -69,11 +69,10 @@ use crate::message::{
     E_WINFIXBUF_CANNOT_GO_TO_BUFFER,
 };
 use crate::message::{
-    emsg, internal_error, message_filtered, msg, msg_clr_eos, msg_display, msg_ext_set_kind,
-    msg_prt_line, msg_start, msg_str, msg_str_hl,
+    emsg, internal_error, msg, msg_clr_eos, msg_display, msg_ext_set_kind, msg_prt_line, msg_start,
+    msg_str, msg_str_hl,
 };
 use crate::message_fmt::{emsg_text, msg_bytes};
-use crate::r#move::update_topline;
 use crate::normal::reset_visual_and_resel;
 use crate::ops::get_region_bytecount;
 use crate::option::defs::OptVal;

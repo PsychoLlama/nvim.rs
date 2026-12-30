@@ -62,7 +62,7 @@ pub fn change_warning(buffer: Buf, col: c_int) {
     set_vim_var_string(Vv::Warningmsg, Some(gettext(W_READONLY).to_bytes()));
     msg_clr_eos();
     msg_end();
-    if MSG_SILENT.get() == 0 && !SILENT_MODE.get() && ui_active() != 0 {
+    if MSG_SILENT.get() == 0 && !SILENT_MODE.get() && ui_count() != 0 {
         // Give the user time to think about it.
         msg_delay(1002, true);
     }

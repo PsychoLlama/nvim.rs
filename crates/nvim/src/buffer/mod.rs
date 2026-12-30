@@ -79,7 +79,7 @@ use crate::os::libc::uint32_t;
 use crate::syntax::reset_synblock;
 use crate::types::{
     BfaFlags, BlnFlags, Buffer, BufferRef, DoBufAction, DoBufStart, ExArg, Failed, GetFileFlags,
-    LineNr, VarNumber,
+    LineNr,
 };
 use crate::window::{check_colorcolumn, close_windows, window_layout_lock, window_layout_unlock};
 use crate::winlayer::graph::leave_curbuf;
@@ -174,24 +174,20 @@ crate::flag_set! {
     const WRITE_MASK = 0x8 | 0x10 | 0x40;
 }
 pub const KEYMAP_INIT: ::core::ffi::c_short = 1;
-#[inline(always)]
-pub fn buf_get_changedtick(buffer: Buf) -> VarNumber {
-    buffer.b_changedtick()
-}
 static BUF_FREE_COUNT: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0 as ::core::ffi::c_int);
 static TOP_FILE_NUM: GlobalCell<::core::ffi::c_int> = GlobalCell::new(1 as ::core::ffi::c_int);
 
 /// Run `b:undo_ftplugin` with the buffer and the window pinned, so that what
 /// it does cannot close either out from under the caller.
 pub(crate) fn trigger_undo_ftplugin(buffer: Buf, win: Win) {
-    layout_lock();
+    window_layout_lock();
     buffer.set_b_locked(buffer.b_locked() + 1);
     win.set_w_locked(win.w_locked() + 1);
     // b:undo_ftplugin may be set, undo it
     run_cmdline(c"if exists('b:undo_ftplugin') | exe b:undo_ftplugin | endif");
     buffer.set_b_locked(buffer.b_locked() - 1);
     win.set_w_locked(win.w_locked() - 1);
-    layout_unlock();
+    window_layout_unlock();
 }
 
 // ---------------------------------------------------------------------------
@@ -304,26 +300,6 @@ pub(crate) fn err(msg: &'static CStr) {
     emsg(gettext(msg));
 }
 
-/// The current buffer, or `None` where the C tests `CURBUF != NULL`.
-pub(crate) fn current_buf() -> Option<Buf> {
-    Buf::current_or_none()
-}
-
-/// The current window, or `None` where the C tests `curwin != NULL`.
-pub(crate) fn current_win() -> Option<Win> {
-    Win::current_or_none()
-}
-
-/// The first buffer in the list, `None` before any exists.
-pub(crate) fn first_buf() -> Option<Buf> {
-    first_buffer()
-}
-
-/// The last buffer in the list, `None` before any exists.
-pub(crate) fn last_buf() -> Option<Buf> {
-    last_buffer()
-}
-
 /// `apply_autocmds(event, NULL, NULL, false, buf)`.
 ///
 /// **Everything the caller holds may be stale afterwards** -- take a
@@ -346,67 +322,14 @@ pub(crate) fn fire_named_win(event: AutoEvent, buffer: Buf, win: Option<Win>) ->
     crate::autocmd::apply_autocmds_win(event, name.clone(), name, false, Some(buffer), win)
 }
 
-pub(crate) fn block_autocmds_now() {
-    block_autocmds();
-}
-
-pub(crate) fn unblock_autocmds_now() {
-    unblock_autocmds();
-}
-
-/// Whether an error, interrupt or exception is unwinding the script.
-pub(crate) fn aborting_now() -> bool {
-    aborting()
-}
-
 /// `ml_delete()` on the current buffer.
 pub(crate) fn delete_line(lnum: LineNr) {
     let _ = ml_delete(lnum);
 }
 
-/// `unchanged()`: clear `'modified'`, and with `ff` the file-format flags.
-pub(crate) fn unchanged_now(buffer: Buf, ff: bool, always_inc_changedtick: bool) {
-    unchanged(buffer, ff, always_inc_changedtick);
-}
-
-pub(crate) fn end_visual() {
-    end_visual_mode();
-}
-
-/// `close_windows()`: close every window showing `buffer`.
-///
-/// Fires `WinClosed`/`BufWinLeave`; everything held may be stale afterwards.
-pub(crate) fn close_all_windows(buffer: Buf, keep_curwin: bool) {
-    close_windows(buffer, keep_curwin);
-}
-
 /// Re-check `'colorcolumn'` after `'textwidth'` changed under the window.
 pub(crate) fn recheck_colorcolumn(win: Win) {
     let _ = check_colorcolumn(None, Some(win));
-}
-
-pub(crate) fn clear_window_folds(win: Win) {
-    clear_folding(win);
-}
-
-pub(crate) fn invalidate_window_folds(win: Win) {
-    fold_update_all(win);
-}
-
-/// Drop the window's own syntax state (`:ownsyntax`).
-pub(crate) fn reset_syntax(win: Win) {
-    reset_synblock(win);
-}
-
-/// Remember the cursor position in the jump list.
-pub(crate) fn set_pcmark() {
-    // SAFETY: reads the current window and buffer, both set.
-    setpcmark();
-}
-
-/// Whether `buffer` has unsaved changes.
-pub(crate) fn is_changed(buffer: Buf) -> bool {
-    buf_is_changed(buffer)
 }
 
 /// `do_ecmd()`: edit `fname` (or buffer `fnum`) in `win`.
@@ -428,14 +351,6 @@ pub(crate) fn edit_file(
         flags,
         Some(win.id()),
     )
-}
-
-fn layout_lock() {
-    window_layout_lock();
-}
-
-fn layout_unlock() {
-    window_layout_unlock();
 }
 
 fn run_cmdline(cmd: &CStr) {

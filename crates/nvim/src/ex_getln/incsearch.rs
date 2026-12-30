@@ -643,7 +643,7 @@ pub(crate) fn may_do_command_line_next_incsearch(
     let mut t: Pos;
     if next_match {
         t = s.match_end;
-        if lt(s.match_start, s.match_end) {
+        if s.match_start.is_before(s.match_end) {
             // Start searching at the end of the match, not at the
             // beginning of the next column.
             decl(&mut t);
@@ -704,7 +704,7 @@ pub(crate) fn may_do_command_line_next_incsearch(
             s.search_start = t;
             incl(&mut s.search_start);
         }
-        if lt(t, s.search_start) && next_match {
+        if t.is_before(s.search_start) && next_match {
             // Wrapped around.
             s.search_start = t;
             if firstc == b'?' {
@@ -814,11 +814,11 @@ fn set_cursor_to_search_match() {
 /// C's `changed_cline_bef_curs(curwin); update_topline(curwin);`, the pair
 /// that follows every cursor move the preview makes.
 fn curwin_cursor_moved() {
-    changed_cline_bef_curs(Win::current());
-    update_topline(Win::current());
+    Win::current().invalidate_above_cursor();
+    Win::current().update_topline();
 }
 
 /// C's `validate_cursor(curwin)`.
 fn validate_curwin_cursor() {
-    validate_cursor(Win::current());
+    Win::current().validate_cursor();
 }

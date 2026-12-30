@@ -511,7 +511,6 @@ pub fn f_uniq(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::list::string_tv;
     use crate::global_cell::editor_state_lock;
     use crate::os::libc::ptrdiff_t;
     use crate::types::VarNumber;
@@ -536,7 +535,7 @@ mod tests {
         fn tv(&self) -> TypVal {
             match self {
                 N(n) => TypVal::Number(*n),
-                Str(s) => string_tv(s.as_bytes()),
+                Str(s) => TypVal::string_from(s.as_bytes()),
                 F(f) => TypVal::Float(*f),
             }
         }

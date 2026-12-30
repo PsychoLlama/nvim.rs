@@ -38,7 +38,7 @@ pub type BorderTextType = ::core::ffi::c_uint;
 /// One `nvim_buf_attach` subscription's Lua callbacks.
 ///
 /// Not `Copy`. Each `LuaRef` is a reference into the Lua registry that
-/// `free_update_callbacks` releases; a second copy would be a second release.
+/// `buf_free_callbacks` releases; a second copy would be a second release.
 #[derive(Clone, Debug)]
 pub struct BufUpdateCallbacks {
     pub on_lines: LuaRef,

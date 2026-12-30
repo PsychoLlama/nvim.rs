@@ -154,7 +154,7 @@ impl Host for ListHost {
             if prev.nr == -1 {
                 prev.nr = fields.nr;
             }
-            if vim_isprintc(Codepoint::from(fields.kind)) && prev.kind == 0 {
+            if cells::is_printable(Codepoint::from(fields.kind)) && prev.kind == 0 {
                 // Only printable characters allowed.
                 prev.kind = kind;
             }
@@ -248,7 +248,7 @@ impl<'a> EntryText<'a> {
             pattern: Some(self.pattern.as_cstr()),
             nr: fields.nr,
             // The byte as C's signed `char`, so that one past 0x7f reads as
-            // negative and `vim_isprintc` refuses it.
+            // negative and `is_printable` refuses it.
             kind: fields.kind.cast_signed(),
             user_data: None,
             valid: fields.valid,

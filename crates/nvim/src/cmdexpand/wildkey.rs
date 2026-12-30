@@ -23,7 +23,7 @@ use crate::option::vars::{P_LS, P_WMH, p_wmnu};
 use crate::option::wildchar;
 use crate::path::{SEPARATOR, is_path_separator};
 use crate::types::Key;
-use crate::window::last_status;
+use crate::window::update_last_status;
 use crate::winlayer::current_topframe;
 use core::ffi::c_int;
 
@@ -279,7 +279,7 @@ pub(crate) fn wildmenu_cleanup(cclp: Cc) {
     } else if let Some((laststatus, winminheight)) = SAVED_STATUS_OPTS.get() {
         P_LS.set(laststatus);
         P_WMH.set(winminheight);
-        last_status(false);
+        update_last_status(false);
         let _ = update_screen(); // redraw the screen NOW
         redrawcmd();
         SAVED_STATUS_OPTS.set(None);

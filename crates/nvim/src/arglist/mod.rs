@@ -58,8 +58,8 @@ use crate::ui::state::COLUMNS;
 use crate::undo::buf_is_changed;
 use crate::version::list_in_columns;
 use crate::window::{
-    check_can_set_curbuf_forceit, goto_tabpage_tp, lastwin_nofloating, tabpage_index,
-    valid_tabpage, win_close, win_enter, win_move_after, win_split, win_valid,
+    check_can_set_curbuf_forceit, lastwin_nofloating, tabpage_index, valid_tabpage, win_close,
+    win_enter, win_move_after, win_split, win_valid,
 };
 use crate::winlayer::graph::{FIRSTWIN, LASTUSED_TABPAGE, LASTWIN};
 use crate::winlayer::{Buf, Win, tab_windows};

@@ -15,7 +15,7 @@
 //! What stays here is the `w_valid` flag alphabet the five share, the
 //! `LineOff` cursor those flags guard, the small predicates that read or
 //! invalidate them (`validate_cursor`, `validate_virtcol`,
-//! `validate_cursor_col`, `changed_cline_bef_curs` and friends), `curs_rows`,
+//! `validate_cursor_col`, `invalidate_above_cursor` and friends), `curs_rows`,
 //! and the two `win_col_off` helpers that say how much of a window is not
 //! text.
 //!
@@ -453,11 +453,6 @@ pub fn set_valid_virtcol(win: Win, vcol: ColNr) {
     win.set_w_valid(win.w_valid() | WinValid::VIRTCOL);
 }
 
-/// [`Win::marker_overlap`], for the callers still holding a raw window.
-pub fn sms_marker_overlap(window: Win, extra2: c_int) -> c_int {
-    window.marker_overlap(extra2)
-}
-
 impl Win {
     /// Columns of buffer text the 'listchars' "precedes" or 'smoothscroll'
     /// `<<<` marker covers. `extra2` is the padding on a wrapped line's second
@@ -494,22 +489,10 @@ impl Win {
     }
 }
 
-/// The length of the cursor line changed *before* the cursor, so its screen
-/// height -- and with it `w_topline` and `w_crow` -- may have changed.
-/// `w_botline` is the caller's problem.
-pub fn changed_cline_bef_curs(window: Win) {
-    window.invalidate_above_cursor();
-}
-
-/// As [`changed_cline_bef_curs`], for a line *above* the cursor in the
+/// As [`Win::invalidate_above_cursor`], for a line *above* the cursor in the
 /// current window.
 pub fn changed_line_abv_curs() {
     Win::current().invalidate_above_cursor();
-}
-
-/// As [`changed_line_abv_curs`], for a given window.
-pub fn changed_line_abv_curs_win(window: Win) {
-    window.invalidate_above_cursor();
 }
 
 impl Win {
@@ -522,7 +505,7 @@ impl Win {
     }
 
     /// Forget everything that depends on the cursor line's screen height.
-    fn invalidate_above_cursor(self) {
+    pub(crate) fn invalidate_above_cursor(self) {
         self.set_w_valid(self.w_valid().without(
             WinValid::WROW
                 | WinValid::WCOL
@@ -563,16 +546,6 @@ impl Win {
     }
 }
 
-/// [`Win::validate_botline`], for the callers still holding a raw window.
-pub fn validate_botline_win(window: Win) {
-    window.validate_botline();
-}
-
-/// [`Win::invalidate_botline`], for the callers still holding a raw window.
-pub fn invalidate_botline_win(window: Win) {
-    window.invalidate_botline();
-}
-
 impl Win {
     /// Mark `w_botline` invalid, because the buffer changed.
     pub(super) fn invalidate_botline(self) {
@@ -592,12 +565,6 @@ pub fn approximate_botline_win(win: Win) {
 pub fn cursor_valid(win: Win) -> c_int {
     win.check_cursor_moved();
     c_int::from(win.w_valid().has_all(WinValid::WROW | WinValid::WCOL))
-}
-
-/// Make sure `w_wrow` and `w_wcol` are right. `w_topline` must already be --
-/// callers usually want `update_topline()` first.
-pub fn validate_cursor(window: Win) {
-    window.validate_cursor();
 }
 
 /// Compute `w_cline_row` and `w_cline_height` from the current `w_topline`.
@@ -683,16 +650,6 @@ fn curs_rows(win: Win) {
     win.set_w_valid(win.w_valid() | (WinValid::CROW | WinValid::CHEIGHT));
 }
 
-/// Make sure `w_virtcol` is right, and nothing else.
-pub fn validate_virtcol(window: Win) {
-    window.validate_virtcol();
-}
-
-/// [`Win::validate_cheight`], for the callers still holding a raw window.
-pub fn validate_cheight(window: Win) {
-    window.validate_cheight();
-}
-
 impl Win {
     /// Make sure `w_cline_height` is right, and nothing else.
     pub(super) fn validate_cheight(self) {
@@ -734,9 +691,4 @@ pub(crate) fn cursor_disp_vcol(win: Win) -> ColNr {
     }
     let mut pos = win.cursor().get();
     getvvcol_disp(win, &mut pos).1
-}
-
-/// The extra column offset a wrapped line's later screen lines get.
-pub fn win_col_off2(window: Win) -> c_int {
-    window.col_off2()
 }

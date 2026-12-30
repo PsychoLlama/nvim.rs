@@ -25,11 +25,11 @@ use crate::message_fmt::msg_cstr;
 use crate::narrow::number_as_int;
 use crate::window::valid_win;
 use crate::winlayer::WinId;
+use crate::winlayer::last_buffer;
 use core::ffi::CStr;
 use std::ffi::CString;
 
 use crate::autocmd::state::AU_NEW_CURBUF;
-use crate::buffer::current_buf;
 use crate::buffer::{
     BufRef, buflist_altfpos, buflist_findfmark_pos, buflist_new, close_buffer, find_buf,
     get_winopts,
@@ -123,7 +123,7 @@ pub(super) fn switch_to_other_buffer(
         if oldwin.is_some() {
             *oldwin = Win::current_or_none().map(Win::id);
         }
-        *old_curbuf = BufRef::of_opt(current_buf());
+        *old_curbuf = BufRef::of_opt(Buf::current_or_none());
     }
 
     // `buflist_new` answers `None` for a buffer its own autocommands wiped.
@@ -270,7 +270,7 @@ fn leave_for_buffer(
     } else if Win::current().w_buffer().is_null() {
         // New buffer was deleted.  The window has no buffer, so it must
         // enter some buffer: hopefully the last one is OK.
-        crate::buffer::last_buf().expect("the buffer list is never empty")
+        last_buffer().expect("the buffer list is never empty")
     } else {
         // New buffer has been deleted.
         delbuf_msg(new_name.as_deref());

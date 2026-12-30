@@ -211,7 +211,7 @@ impl Jump<'_> {
             && win_valid(saved.id())
         {
             // Put the cursor back where it was.
-            validate_cursor(Win::current());
+            Win::current().validate_cursor();
             redraw_later(Win::current(), UPD_VALID);
             win_enter(saved, true);
         }

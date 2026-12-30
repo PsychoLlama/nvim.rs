@@ -20,10 +20,10 @@
 
 use super::*;
 use crate::charset::atoi;
-use crate::ex_docmd::sourcing_lnum;
 use crate::input::Remap;
 use crate::lua::executor::{nlua_set_sctx, release_luaref};
 use crate::mapping::{MapId, MapTables, MapTwin};
+use crate::runtime::sourcing_lnum;
 use crate::winlayer::Buf;
 use crate::winlayer::buffers;
 use core::ffi::c_int;

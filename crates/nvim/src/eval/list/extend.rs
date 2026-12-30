@@ -11,10 +11,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::typval::tv_copy;
 use crate::narrow::number_as_int;
 use core::ffi::CStr;
 
-use super::{Container, DictArg, ListArg, check_lock, copy_tv, cstr_of, cstr_of_chk, number_of};
+use super::{Container, DictArg, ListArg, check_lock, cstr_of, cstr_of_chk, number_of};
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{ListRef, NumBuf};
 use crate::message_fmt::msg_cstr;
@@ -62,7 +63,7 @@ fn extend_dict(args: &[TypVal], arg_errmsg: &'static CStr, is_new: bool, result:
     if is_new {
         result.write_dict(held);
     } else {
-        copy_tv(&args[0], result);
+        tv_copy(&args[0], result);
     }
 }
 
@@ -150,7 +151,7 @@ fn finish_extend_list(args: &[TypVal], is_new: bool, held: Option<ListRef>, resu
     if is_new {
         result.write_list(held);
     } else {
-        copy_tv(&args[0], result);
+        tv_copy(&args[0], result);
     }
 }
 
@@ -219,7 +220,7 @@ pub fn f_insert(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
                 return;
             }
             b.insert_byte(before, u8::try_from(val).expect("checked to 0..=255"));
-            copy_tv(&args[0], result);
+            tv_copy(&args[0], result);
         }
         Container::List(l) => {
             if check_lock(l.locked(), c"insert() argument") {
@@ -242,7 +243,7 @@ pub fn f_insert(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
                 }
             }
             l.insert_tv(&args[1], item);
-            copy_tv(&args[0], result);
+            tv_copy(&args[0], result);
         }
         _ => {
             let arg0 = "insert()";

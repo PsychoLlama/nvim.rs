@@ -14,15 +14,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::extmark::buf_decor_remove;
 use core::ffi::c_int;
 
 use super::del::del;
 use super::set::extmark_setraw;
 use super::splice::{move_region, splice_impl};
-use super::{
-    Buf, EXTMARK_NO_UNDO, EXTMARK_UNDO, Extent, current_buf, decor_remove, itr_current, itr_get,
-    itr_next, tree_get_altpos, tree_revise_meta, tree_set_tags,
-};
+use super::{Buf, EXTMARK_NO_UNDO, EXTMARK_UNDO, Extent, itr_current, itr_get};
 use crate::extmark::mark::{
     MarkCursor, MarkPos, mark_tag, mt_decor, mt_invalid, mt_invalidate, mt_no_undo,
 };
@@ -92,7 +90,7 @@ impl Buf {
             let mut invalidated = false;
             if !only_copy && !mt_invalid(mark) && mt_invalidate(mark) && !mark.is_end() {
                 let mut end_iter = iter.clone();
-                let endpos = tree_get_altpos(&mut self.marktree(), mark, Some(&mut end_iter));
+                let endpos = self.marktree().other_pos(mark, Some(&mut end_iter));
                 // Invalidate unpaired marks in deleted lines, and paired marks
                 // whose entire range has been deleted.
                 let unpaired_gone = !mark.is_paired() && mark.pos.row < hi.row;
@@ -107,10 +105,10 @@ impl Buf {
                     }
                     copy = true;
                     invalidated = true;
-                    tree_set_tags(&mut self.marktree(), &iter, mark_tag::INVALID);
-                    tree_set_tags(&mut self.marktree(), &end_iter, mark_tag::INVALID);
-                    tree_revise_meta(&mut self.marktree(), &mut iter, mark);
-                    decor_remove(
+                    self.marktree().set_tags(&iter, mark_tag::INVALID);
+                    self.marktree().set_tags(&end_iter, mark_tag::INVALID);
+                    self.marktree().recount(&mut iter, mark);
+                    buf_decor_remove(
                         self,
                         mark.pos.row,
                         endpos.row,
@@ -140,14 +138,14 @@ impl Buf {
                 saved.push(ExtmarkUndoObject::SavePos(pos));
             }
 
-            itr_next(&mut self.marktree(), &mut iter);
+            self.marktree().next(&mut iter);
         }
     }
 }
 
 /// Undo or redo one recorded extmark operation.
 pub fn extmark_apply_undo(undo_info: &ExtmarkUndoObject, undo: bool) {
-    let buf = current_buf();
+    let buf = Buf::current();
     if let ExtmarkUndoObject::Splice(splice) = undo_info {
         // A splice: any text operation that changes position except `:move`.
         let start = Extent {

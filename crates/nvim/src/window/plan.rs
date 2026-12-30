@@ -123,8 +123,8 @@ impl Plan {
             match step {
                 Step::Row(row) => win.set_w_winrow(row),
                 Step::Column(column) => win.set_w_wincol(column),
-                Step::Height(height) => new_win_height(win, height),
-                Step::Width(width) => new_win_width(win, width),
+                Step::Height(height) => win_new_height(win, height),
+                Step::Width(width) => win_new_width(win, width),
                 Step::NoSeparatorBelow => win.set_w_hsep_height(0),
                 Step::NoSeparatorRight => win.set_w_vsep_width(0),
                 Step::Frame(..) | Step::Cmdline(..) => {}
@@ -180,8 +180,8 @@ fn settings() -> Settings {
         screen: Screen {
             rows: ROWS.get(),
             columns: COLUMNS.get(),
-            tabline: tabline_rows(),
-            global_status: global_stl_rows(),
+            tabline: tabline_height(),
+            global_status: global_stl_height(),
             global_winbar: global_winbar_rows() != 0,
             no_last_status: p_ls() == 0,
         },

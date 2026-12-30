@@ -4,8 +4,8 @@ use crate::ascii::TAB;
 use crate::ascii::ascii_iswhite;
 use crate::buffer::{buf_is_quickfix, buf_meta_total};
 use crate::charset::{
-    CHAR_DISPLAY_LEN, CharDisplay, byte2cells, mirror_ascii, transchar_buf, transchar_hex_into,
-    transstr_into, vim_isbreak, vim_isprintc,
+    CHAR_DISPLAY_LEN, CharDisplay, byte2cells, transchar_buf, transchar_hex_into, transstr_into,
+    vim_isbreak,
 };
 use crate::cursor::get_cursor_rel_lnum;
 use crate::decoration::defs::VirtText;
@@ -52,7 +52,6 @@ use crate::mbyte::{
 };
 use crate::memline::gchar_pos;
 use crate::message::state::DID_EMSG;
-use crate::r#move::{set_empty_rows, validate_virtcol, win_col_off2};
 use crate::narrow::as_index;
 use crate::option::vars::DY_FLAGS;
 use crate::option::{MAX_NUMBERWIDTH, OPT_FLAG_INSECURE};
@@ -316,7 +315,7 @@ fn decor_providers_setup(
 ) -> ::core::ffi::c_int {
     let rem_vcols = if window.wo_wrap() != 0 {
         let width = window.w_view_width() - window.col_off();
-        let width2 = width + win_col_off2(window);
+        let width2 = width + window.col_off2();
         let first_row_width = if draw_from_line_start { width } else { width2 };
         first_row_width + (rows_to_draw - 1) * width2
     } else {
@@ -325,7 +324,7 @@ fn decor_providers_setup(
 
     // Called here because the line pointer has to be invalidated anyway.
     decor_providers_invoke_line(window, (lnum - 1).get());
-    validate_virtcol(window);
+    window.validate_virtcol();
 
     invoke_range_next(window, lnum, col, rem_vcols + 1)
 }
@@ -371,11 +370,11 @@ fn invoke_range_next(
             (lnum - 1).get(),
             end_col.get(),
         );
-        validate_virtcol(window);
+        window.validate_virtcol();
         end_col.get()
     } else {
         decor_providers_invoke_range(window, (lnum - 1).get(), begin_col.get(), lnum.get(), 0);
-        validate_virtcol(window);
+        window.validate_virtcol();
         ::core::ffi::c_int::MAX
     }
 }

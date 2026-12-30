@@ -58,13 +58,9 @@ const TRY_STATE: TryState = TryState::INIT;
 use crate::api_error;
 use crate::optionstr::OptStringRef;
 
-pub fn win_set_buf(win: Win, buffer: Buf) -> Result<(), Error> {
-    set_buf(win, buffer)
-}
-
 /// Show `buffer` in `win`: switch to the window, switch its buffer with the
 /// autocommands that implies, and switch back.
-fn set_buf(win: Win, buffer: Buf) -> Result<(), Error> {
+pub fn win_set_buf(win: Win, buffer: Buf) -> Result<(), Error> {
     let tab = win_find_tabpage(win.id());
     let _redraw_off = Suppress::redraw();
 
@@ -100,13 +96,9 @@ fn set_buf(win: Win, buffer: Buf) -> Result<(), Error> {
     caught
 }
 
-pub fn win_fdccol_count(window: Win) -> c_int {
-    fdccol_count(window)
-}
-
 /// The columns `'foldcolumn'` asks for in `window`, `auto[:N]` resolved against how
 /// deeply its folds are nested.
-fn fdccol_count(window: Win) -> c_int {
+pub fn win_fdccol_count(window: Win) -> c_int {
     let held = window.read();
     let fdc = held.w_onebuf_opt.wo_fdc.bytes();
     // `'foldcolumn'` is vetted by its own `did_set_*`, so the first four
@@ -147,13 +139,9 @@ pub fn clear_float_config(fconfig: &mut WinConfig, free_fields: bool) {
 // ---------------------------------------------------------------------------
 // Telling the UI where a window sits
 
-pub fn ui_ext_win_position(window: Win, validate: bool) {
-    ext_win_position(window, validate);
-}
-
 /// Tell the UI where `wp` is: its position on the screen for an ordinary
 /// window, and where its own grid is anchored for a float.
-fn ext_win_position(window: Win, validate: bool) {
+pub fn ui_ext_win_position(window: Win, validate: bool) {
     let wp = window;
     wp.set_w_pos_changed(false);
     if !wp.w_floating() {
@@ -191,9 +179,9 @@ fn ext_win_position(window: Win, validate: bool) {
             anchor_to_window(parent, &c, validate, &mut grid, &mut row, &mut col);
         }
     } else if c.relative as c_uint == FLOAT_RELATIVE_LASTSTATUS as c_uint {
-        row += Float::from(ROWS.get() - number_as_int(p_ch()) - last_stl_rows(false));
+        row += Float::from(ROWS.get() - number_as_int(p_ch()) - last_stl_height(false));
     } else if c.relative as c_uint == FLOAT_RELATIVE_TABLINE as c_uint {
-        row += Float::from(tabline_rows());
+        row += Float::from(tabline_height());
     }
 
     // A changed 'zindex' means the float has to move within the compositor's
@@ -284,7 +272,7 @@ fn anchor_to_window(
     col: &mut Float,
 ) {
     if parent.w_pos_changed() && parent.grid_alloc().is_allocated() && win_valid(parent.id()) {
-        ext_win_position(parent, validate);
+        ui_ext_win_position(parent, validate);
     }
     let (mut row_off, mut col_off) = (0, 0);
     win_grid_alloc(parent);
@@ -308,13 +296,9 @@ fn anchor_to_window(
     *col += Float::from(tcol - 1);
 }
 
-pub fn ui_ext_win_viewport(window: Win) {
-    ext_win_viewport(window);
-}
-
 /// Tell the UI which part of its buffer `window` shows, and how far the text
 /// scrolled since the last time it was told.
-fn ext_win_viewport(window: Win) {
+pub fn ui_ext_win_viewport(window: Win) {
     if !((window.is_current() || ui_has(UI_MULTIGRID))
         && window.w_viewport_invalid()
         && window.w_redr_type() == 0)

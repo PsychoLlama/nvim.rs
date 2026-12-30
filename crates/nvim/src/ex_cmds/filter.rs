@@ -16,6 +16,7 @@
 use super::say;
 use super::{buf_autocmd, check_secure};
 use crate::autocmd::defs::AutoEvent;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::extmark::EXTMARK_NOOP;
 use crate::memline::Lines;
 use crate::types::{ColNr, Pos};
@@ -45,11 +46,11 @@ use crate::message::msg_ext_no_fast;
 use crate::message::state::{INFO_MESSAGE, MSG_COL, MSG_DIDOUT, MSG_ROW, MSG_SCROLL, MSG_SILENT};
 use crate::message::{E_NOPREV, E_NOTMP};
 use crate::message::{
-    MSG_BUF_LEN, PromptRedraw, emsg, message_filtered, msg, msg_bytes, msg_display,
-    msg_ext_set_kind, msg_prt_line, set_keep_msg, wait_return,
+    MSG_BUF_LEN, PromptRedraw, emsg, msg, msg_bytes, msg_display, msg_ext_set_kind, msg_prt_line,
+    set_keep_msg, wait_return,
 };
 use crate::message_fmt::{msg_cstr, to_message};
-use crate::r#move::{changed_line_abv_curs, invalidate_botline_win};
+use crate::r#move::changed_line_abv_curs;
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
 use crate::option::vars::{P_SHQ, p_report, p_sh, p_srr, p_stmp, p_warn};
@@ -273,7 +274,7 @@ fn do_filter(
     Win::current().cursor().set_lnum(line1);
     Win::current().cursor().set_col(ColNr::ZERO);
     changed_line_abv_curs();
-    invalidate_botline_win(Win::current());
+    Win::current().invalidate_botline();
 
     if filter.set_up_transport() {
         filter.run(args, cmd);
@@ -806,7 +807,7 @@ pub fn print_line(lnum: LineNr, use_number: bool, list: bool, first: bool) {
 
     // apply :filter /pat/
     let line = Lines::current().line_copy(lnum);
-    if message_filtered(line.as_cstr()) {
+    if cmdmod_filters_out(line.as_cstr()) {
         return;
     }
 

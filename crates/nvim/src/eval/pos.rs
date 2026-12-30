@@ -12,7 +12,6 @@ use crate::buffer::find_buf;
 use crate::eval::typval::{NumBuf, list_find_nr, list_len};
 use crate::mbyte::{char_count, cluster_len};
 use crate::memline::{Lines, ml_get_buf_len};
-use crate::r#move::{update_topline, validate_botline_win};
 use crate::normal::{visual_active, visual_anchor};
 use crate::types::{ColNr, Failed, LineNr, Pos, TypVal, VAR_LIST};
 
@@ -179,14 +178,14 @@ pub fn var2fpos(
     if first == b'w' && dollar_lnum {
         // The "w_valid" flags are not reset when moving the cursor, so the
         // view is brought up to date before either endpoint is read.
-        update_topline(wp);
+        wp.update_topline();
         pos.col = ColNr::ZERO;
         if second == b'0' {
             pos.lnum = wp.w_topline().max(LineNr::ONE);
             return Some(pos);
         }
         if second == b'$' {
-            validate_botline_win(wp);
+            wp.validate_botline();
             pos.lnum = if wp.w_botline() > LineNr::ZERO {
                 wp.w_botline() - 1
             } else {

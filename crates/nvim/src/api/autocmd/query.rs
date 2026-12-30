@@ -47,7 +47,7 @@ pub fn nvim_get_autocmds(opts: &mut KeyDict_get_autocmds) -> Result<Array, Error
         }
         // Building a row runs no user code, so it is done with the table
         // held; the order is the table's, which is the order they fire in.
-        with_autocmds_for_event(event, |cmds| {
+        with_event_cmds(event, |cmds| {
             for (ac, ap) in cmds.live() {
                 if id != -1 && ac.id != int64_t::from(id) {
                     continue;

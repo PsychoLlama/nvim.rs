@@ -13,6 +13,7 @@
 
 use crate::charset::byte2cells;
 use crate::cstr;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{c_cells_at, c_cluster_len};
 use crate::memory::XString;
@@ -72,7 +73,7 @@ fn dis_special(
     if arg.is_some_and(|arg| !arg.to_bytes().contains(&name.byte())) {
         return;
     }
-    if GOT_INT.get() || message_filtered(text) {
+    if GOT_INT.get() || cmdmod_filters_out(text) {
         return;
     }
     msg_str(label);
@@ -84,7 +85,7 @@ fn dis_register(yb: &YankReg, name: RegName, type_0: u8, hl_id: c_int) {
     let lines = yb.lines.as_slice();
 
     // 'msgfilter': show the register if any of its lines survives.
-    let do_show = lines.iter().any(|line| !message_filtered(line.as_cstr()));
+    let do_show = lines.iter().any(|line| !cmdmod_filters_out(line.as_cstr()));
     if !do_show && !lines.is_empty() {
         return;
     }
@@ -203,7 +204,7 @@ pub fn ex_display(excmd: &mut ExArg) {
         let alt = buflist_name_nr(None)
             .and_then(|(alt, _)| alt.read().name.shown().map(XString::from_cstr));
         if let Some(fname) = alt
-            && !message_filtered(fname.as_cstr())
+            && !cmdmod_filters_out(fname.as_cstr())
         {
             msg_str(c"\n  c  \"#   ");
             dis_msg(&fname, false);

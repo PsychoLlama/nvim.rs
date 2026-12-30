@@ -429,7 +429,7 @@ fn do_arg_all(count: c_int, forceit: bool, keep_tabs: bool) {
     drop(no_enter);
     if Some(last_curtab) != aall.new_curtab {
         if let Some(tp) = valid_tab(last_curtab) {
-            goto_tabpage_tp(tp, true, true);
+            goto_tab(tp, true, true);
         }
         if let Some(win) = valid_win(last_curwin) {
             win_enter(win, false);
@@ -437,7 +437,7 @@ fn do_arg_all(count: c_int, forceit: bool, keep_tabs: bool) {
     }
     // Go to the window holding the first argument.
     if let Some(tp) = aall.new_curtab.and_then(valid_tab) {
-        goto_tabpage_tp(tp, true, true);
+        goto_tab(tp, true, true);
     }
     // Set the last used tab page to where we started.
     if valid_tabpage(new_lu_tp) {

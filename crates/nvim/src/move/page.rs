@@ -17,7 +17,6 @@ use crate::winlayer::WinId;
 use core::ffi::c_int;
 
 use super::*;
-use crate::buffer::buf_get_changedtick;
 use crate::cursor::check_cursor;
 use crate::diff::diff_get_corresponding_line;
 use crate::drawscreen::UPD_VALID;
@@ -201,7 +200,7 @@ pub fn do_check_cursorbind() {
     let seen = (
         Some(old_curwin.id()),
         Some(curbuf.handle()),
-        buf_get_changedtick(curbuf),
+        curbuf.b_changedtick(),
         old_curwin.w_cursor(),
     );
     let prev = PREV.get();

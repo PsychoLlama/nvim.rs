@@ -56,19 +56,6 @@ fn last_win() -> Win {
     last_window().expect("the editor always has a window")
 }
 
-fn current_win() -> Win {
-    Win::current()
-}
-
-fn current_tab() -> TabPage {
-    TabPage::current()
-}
-
-fn set_pcmark() {
-    // SAFETY: pushes the current position on the jump list.
-    setpcmark();
-}
-
 /// Make `tabpage` the current tab page, with autocommands.
 fn goto_tab(tabpage: TabPage) {
     goto_tab_page(tabpage, true, true);
@@ -88,10 +75,6 @@ fn close_win(win: Win, free_buf: bool) -> Result<(), NotClosed> {
     win_close(win, free_buf, false)
 }
 
-fn move_win_after(win: Win, after: Win) {
-    win_move_after(win, after);
-}
-
 fn split_below_room() -> Result<(), Failed> {
     win_split(0, WSP_ROOM | WSP_BELOW)
 }
@@ -109,28 +92,8 @@ fn is_valid(win: Win) -> bool {
     win_valid(win.id())
 }
 
-fn is_aucmd(win: Win) -> bool {
-    is_ctx_win(win)
-}
-
 fn tab_index() -> c_int {
     tabpage_index(None)
-}
-
-fn tabline_rows() -> c_int {
-    tabline_height()
-}
-
-fn global_stl_rows() -> c_int {
-    global_stl_height()
-}
-
-fn buf_changed(buffer: Buf) -> bool {
-    buf_is_changed(buffer)
-}
-
-fn buf_hidden(buffer: Buf) -> bool {
-    buf_hide(buffer)
 }
 
 fn auto_write(buffer: Buf) -> Result<(), Failed> {
@@ -186,7 +149,7 @@ pub fn ex_buffer_all(excmd: &mut ExArg) {
     // Stop Visual mode: the cursor and "VIsual" may very well be invalid
     // after switching to another buffer.
     reset_visual_and_resel();
-    set_pcmark();
+    setpcmark();
 
     close_superfluous_windows(had_tab, &mut open_wins);
 
@@ -226,7 +189,7 @@ fn close_superfluous_windows(had_tab: c_int, open_wins: &mut c_int) {
         goto_tab(first_tab().expect("there is always a first tab page"));
     }
     loop {
-        let mut tpnext = current_tab().next();
+        let mut tpnext = TabPage::current().next();
         // Try to close floating windows first.
         let mut wp = walk_head();
         while let Some(w) = wp {
@@ -270,8 +233,8 @@ fn should_close(win: Win, had_tab: c_int) -> bool {
         OptInt::from(win.w_height() + win.w_hsep_height() + win.w_status_height())
             < OptInt::from(ROWS.get())
                 - p_ch()
-                - OptInt::from(tabline_rows())
-                - OptInt::from(global_stl_rows())
+                - OptInt::from(tabline_height())
+                - OptInt::from(global_stl_height())
     } else {
         win.w_width() != COLUMNS.get()
     };
@@ -279,7 +242,7 @@ fn should_close(win: Win, had_tab: c_int) -> bool {
     (buf.b_nwindows() > 1 || win.w_floating() || too_small || had_tab > 0 && win != first_win())
         && first_win() != last_win()
         && !(is_locked(win) || buf.b_locked() > 0)
-        && !is_aucmd(win)
+        && !is_ctx_win(win)
 }
 
 impl Buf {
@@ -304,7 +267,7 @@ impl Buf {
             let wp = windows().find(|win| !win.w_floating() && win.w_buffer() == self);
             // If the buffer already has a window, move it.
             if let Some(win) = wp {
-                move_win_after(win, current_win());
+                win_move_after(win, Win::current());
             }
             wp
         };
@@ -334,7 +297,7 @@ impl Buf {
                 // The user selected Quit at the ATTENTION prompt; close this
                 // window.
                 with_clean_error_state(|| {
-                    let _ = close_win(current_win(), true);
+                    let _ = close_win(Win::current(), true);
                     *open_wins -= 1;
                     SWAP_EXISTS_ACTION.set(SEA_NONE);
                     SWAP_EXISTS_DID_QUIT.set(true);
@@ -366,15 +329,15 @@ fn close_extra_windows(count: i32, open_wins: &mut c_int) {
     let mut wp = last_window();
     while LineNr::new(*open_wins) > LineNr::new(count) {
         let Some(win) = wp else { break };
-        let r = (buf_hidden(win.buffer())
-            || !buf_changed(win.buffer())
+        let r = (buf_hide(win.buffer())
+            || !buf_is_changed(win.buffer())
             || auto_write(win.buffer()).is_ok())
-            && !is_aucmd(win);
+            && !is_ctx_win(win);
         if !is_valid(win) {
             // A BufWrite autocommand made the window invalid; start over.
             wp = last_window();
         } else if r {
-            let free_buf = !buf_hidden(win.buffer());
+            let free_buf = !buf_hide(win.buffer());
             let _ = close_win(win, free_buf);
             *open_wins -= 1;
             wp = last_window();

@@ -144,15 +144,9 @@ pub(crate) fn has_sourcing_name() -> bool {
     with_sourcing_name(|name| name.is_some())
 }
 
-/// The name of the innermost frame, copied -- `None` when nothing is
-/// executing.
-pub(crate) fn sourcing_name_copy() -> Option<Vec<u8>> {
-    sourcing_name_bytes()
-}
-
 /// Run `f` over the innermost frame's name, borrowed -- `None` when nothing
 /// is executing or the frame has no name. For a reader that only compares
-/// or prints it, which [`sourcing_name_copy`] would make allocate.
+/// or prints it, which [`sourcing_name_bytes`] would make allocate.
 ///
 /// `f` must not push onto or pop the execution stack: the stack is borrowed
 /// for the call, and the cell catches a nested borrow.

@@ -300,7 +300,7 @@ impl Cells {
                 window.w_view_height(),
                 HLF_AT,
             );
-            set_empty_rows(window, wlv.row);
+            window.set_empty_rows(wlv.row);
             wlv.row = f.endrow;
         }
         // The line got too long for the screen.

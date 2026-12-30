@@ -2,7 +2,6 @@
 //! bridges to the script hosts.
 #![forbid(unsafe_code)]
 
-use super::wrappers::arg_number;
 use crate::ascii::ascii_isdigit;
 use crate::autocmd::{au_exists, autocmd_supported};
 use crate::env::expand_env;
@@ -11,13 +10,14 @@ use crate::eval::HeldFunc;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::gc::{GARBAGE_COLLECT_AT_EXIT, WANT_GARBAGE_COLLECT};
 use crate::eval::typval::FuncPtr;
+use crate::eval::typval::tv_get_number;
 use crate::eval::typval::{
     ListRef, NumBuf, PartialRef, list_iter, list_len, tv_check_for_dict_arg, tv_check_for_list_arg,
 };
 use crate::eval::typval::{ReadScope, index_of};
 use crate::eval::userfunc::{MAX_FUNC_ARGS, TFN_INT, TFN_NO_AUTOLOAD, TFN_NO_DEREF, TFN_QUIET};
 use crate::eval::userfunc::{
-    emsg_funcname, find_func, func_call, func_exists, func_ptr_ref, func_ref_name, func_unref_name,
+    emsg_funcname, find_func, func_call, func_exists, func_ref_name, func_unref_name,
     function_exists, save_function_name, scriptlocal_funcname, trans_function_name,
     translated_function_exists,
 };
@@ -435,14 +435,14 @@ fn common_function(args: &[TypVal], result: &mut TypVal, is_funcref: bool) {
     }
 
     if let Some(func) = arg_pt.and_then(HeldFunc::user_func) {
-        func_ptr_ref(&func);
+        func.retain();
         pt.pt_func = Some(FuncPtr::new(func));
     } else if is_funcref {
         let trans_name = trans_name.as_deref().unwrap_or_default();
         let func = find_func(trans_name);
         pt.pt_func = func.clone().map(FuncPtr::new);
         if let Some(func) = &func {
-            func_ptr_ref(func);
+            func.retain();
         }
     } else {
         pt.pt_name = name;
@@ -468,7 +468,7 @@ pub fn f_function(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 pub fn f_garbagecollect(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let _rettv = result;
     WANT_GARBAGE_COLLECT.set(true);
-    if !args.is_empty() && arg_number(&args[0]) == 1 {
+    if !args.is_empty() && tv_get_number(&args[0]) == 1 {
         GARBAGE_COLLECT_AT_EXIT.set(true);
     }
 }
@@ -561,14 +561,13 @@ pub fn f_rubyeval(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::list::string_tv;
     use crate::eval::typval::{tv_clear, tv_copy, tv_dict_alloc, tv_list_alloc};
     use crate::global_cell::editor_state_lock;
 
     /// `function("len", rest...)`, as the builtin answers it. `len` is a
     /// builtin, so the name resolves without defining anything.
     fn function(rest: Vec<TypVal>) -> TypVal {
-        let mut argv = vec![string_tv(b"len")];
+        let mut argv = vec![TypVal::string_from(b"len")];
         argv.extend(rest);
         let mut result = TypVal::Number(0);
         f_function(&argv, &mut result, EvalFuncData::None);

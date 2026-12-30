@@ -15,7 +15,7 @@ use super::say;
 use super::{CAR, NL};
 use crate::ascii::ascii_iswhite;
 use crate::change::changed_lines;
-use crate::charset::{transchar, transchar_nonprint_form, vim_isprintc};
+use crate::charset::{transchar, transchar_nonprint_form};
 use crate::cstr;
 use crate::digraph::get_digraph_for_char;
 use crate::fileio::EOL_MAC;
@@ -110,7 +110,7 @@ pub(crate) fn describe_cursor_char() {
 fn describe_byte(c: u8, cval: u8, need_clear: &mut bool) {
     // The `  <x>` form of a printable character outside ASCII, in the
     // twenty bytes upstream gives it.
-    let nonprint = if vim_isprintc(Codepoint::from(c)) && !(b' '..=b'~').contains(&c) {
+    let nonprint = if cells::is_printable(Codepoint::from(c)) && !(b' '..=b'~').contains(&c) {
         let raw = transchar_nonprint_form(Buf::current_or_none(), c);
         crate::formatted!(20, b"  <%s>", cstr::in_bytes(&raw))
     } else {

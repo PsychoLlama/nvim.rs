@@ -36,14 +36,14 @@ use crate::os::libc::{ptrdiff_t, uint64_t};
 use crate::types::Buffer;
 use core::ffi::c_int;
 use slot::EditPart;
+pub(crate) use splice::extmark_adjust;
 
 use crate::buffer_updates::buf_updates_send_splice;
-use crate::decoration::defs::DecorInline;
 use crate::decoration::{
-    SignCountHalf, buf_decor_remove, buf_put_decor, buf_signcols_count_range, decor_free,
-    decor_redraw, decor_type_flags,
+    buf_decor_remove, buf_put_decor, buf_signcols_count_range, decor_free, decor_redraw,
+    decor_type_flags,
 };
-use crate::extmark::mark::{MarkCursor, MarkFlags, MarkKey, MarkPair, MarkPos, MarkTree};
+use crate::extmark::mark::{MarkCursor, MarkKey, MarkPos, MarkTree};
 use crate::global_cell::GlobalCell;
 use crate::os::libc::{int32_t, uint32_t};
 use crate::types::buffer::ExtmarkNs;
@@ -89,11 +89,6 @@ impl Buf {
     }
 }
 
-/// The buffer the editor is working in -- `CURBUF`.
-fn current_buf() -> Buf {
-    Buf::current()
-}
-
 // ---------------------------------------------------------------------------
 // The tree, as this family calls it
 //
@@ -101,16 +96,6 @@ fn current_buf() -> Buf {
 // (a key with row -1 and id 0, a pair id of zero), so these wrappers are
 // where the two meet. An `Option<&mut MarkCursor>` is the C's "or NULL"
 // argument.
-
-/// Set `tags` on the key the iterator is on; [`tree_revise_meta`] follows.
-fn tree_set_tags(tree: &mut MarkTree, iter: &MarkCursor, tags: MarkFlags) {
-    tree.set_tags(iter, tags)
-}
-
-/// Clear `tags` on the key the iterator is on; [`tree_revise_meta`] follows.
-fn tree_clear_tags(tree: &mut MarkTree, iter: &MarkCursor, tags: MarkFlags) {
-    tree.clear_tags(iter, tags)
-}
 
 fn tree_put(tree: &mut MarkTree, key: MarkKey, end_row: c_int, end_col: c_int, end_right: bool) {
     if end_row < 0 {
@@ -140,24 +125,8 @@ fn tree_lookup_ns(
         .unwrap_or(MarkKey::INVALID)
 }
 
-fn tree_get_alt(tree: &mut MarkTree, mark: MarkKey, iter: Option<&mut MarkCursor>) -> MarkKey {
-    tree.other_half(mark, iter)
-}
-
-fn tree_get_altpos(tree: &mut MarkTree, mark: MarkKey, iter: Option<&mut MarkCursor>) -> MarkPos {
-    tree.other_pos(mark, iter)
-}
-
 fn tree_move(tree: &mut MarkTree, iter: &mut MarkCursor, row: c_int, col: c_int) {
     tree.move_to(iter, MarkPos::new(row, col))
-}
-
-fn tree_revise_meta(tree: &mut MarkTree, iter: &MarkCursor, old_key: MarkKey) {
-    tree.recount(iter, old_key)
-}
-
-fn tree_clear(tree: &mut MarkTree) {
-    tree.clear()
 }
 
 fn tree_splice(
@@ -202,18 +171,9 @@ fn itr_get_overlap(tree: &mut MarkTree, row: c_int, col: c_int, iter: &mut MarkC
     tree.seek_overlap(iter, MarkPos::new(row, col))
 }
 
-/// One more range covering the position [`itr_get_overlap`] was given.
-fn itr_step_overlap(tree: &mut MarkTree, iter: &mut MarkCursor) -> Option<MarkPair> {
-    tree.next_overlap(iter)
-}
-
 /// The key the iterator is on, or `MarkKey::INVALID` (row -1) past the end.
 fn itr_current(tree: &MarkTree, iter: &MarkCursor) -> MarkKey {
     tree.key(iter).unwrap_or(MarkKey::INVALID)
-}
-
-fn itr_next(tree: &mut MarkTree, iter: &mut MarkCursor) -> bool {
-    tree.next(iter)
 }
 
 // ---------------------------------------------------------------------------
@@ -222,51 +182,11 @@ fn itr_next(tree: &mut MarkTree, iter: &mut MarkCursor) -> bool {
 // Every one of these wants a live buffer, which is [`Buf`]'s promise, so
 // these wrappers are safe too.
 
-fn decor_remove(
-    buffer: Buf,
-    row1: c_int,
-    row2: c_int,
-    col1: c_int,
-    decor: DecorInline,
-    free: bool,
-) {
-    buf_decor_remove(buffer, row1, row2, col1, decor, free)
-}
-
-fn put_decor(buffer: Buf, decor: DecorInline, row: c_int, row2: c_int) {
-    buf_put_decor(buffer, decor, row, row2)
-}
-
-fn redraw_decor(buffer: Buf, row1: c_int, row2: c_int, col1: c_int, decor: DecorInline) {
-    decor_redraw(buffer, row1, row2, col1, decor)
-}
-
-fn free_decor(decor: DecorInline) {
-    decor_free(decor)
-}
-
-fn type_flags(decor: DecorInline) -> ExtmarkType {
-    decor_type_flags(decor)
-}
-
-fn invalidate_decor_state(buffer: Buf) {
-    buffer.invalidate_decor_state()
-}
-
-fn signcols_count_range(buffer: Buf, row1: c_int, row2: c_int, add: c_int, half: SignCountHalf) {
-    buf_signcols_count_range(buffer, row1, row2, add, half)
-}
-
 /// The highest extmark id handed out in namespace `key`, registering the
 /// namespace at 0 if it was not there -- upstream's `map_put_ref` followed by
 /// a read of the slot.
 fn ns_counter(map: &mut ExtmarkNs, key: uint32_t) -> uint32_t {
     *map.entry(key).or_insert(0)
-}
-
-/// Store `value` as namespace `key`'s highest id.
-fn ns_set_counter(map: &mut ExtmarkNs, key: uint32_t, value: uint32_t) {
-    map.insert(key, value);
 }
 
 /// Whether the buffer holds, or has held, an extmark in namespace `key`.
@@ -279,13 +199,6 @@ fn ns_del(map: &mut ExtmarkNs, key: uint32_t) {
     map.remove(&key);
 }
 
-/// Forget every namespace. The table is a `Buffer` field, so it keeps its
-/// allocation -- which is what upstream's `map_destroy` plus the `MAP_INIT`
-/// it always wrote over it amounted to.
-fn ns_destroy(map: &mut ExtmarkNs) {
-    map.clear();
-}
-
 /// `ml_find_line_or_offset(buf, lnum, NULL, true)`: the byte offset of a
 /// line, counted with the file format's line endings ignored. Upstream's -1
 /// for an offset it cannot answer goes into the splice arithmetic as it did
@@ -294,16 +207,10 @@ fn line_offset(buffer: Buf, lnum: LineNr) -> c_int {
     buffer.find_line_or_offset(lnum, None, true).unwrap_or(-1)
 }
 
-/// The undo change that what happens to `buffer` is recorded against, made if need
-/// be (`u_force_change`). `None` when the change is not undoable.
-fn undo_header(buffer: Buf) -> Option<Link> {
-    u_force_change(buffer)
-}
-
 /// Record the raw mark `mark`'s positions in the open undo block, for
 /// [`extmark_apply_undo`] to replay. A row of -1 skips that direction.
 fn push_savepos(buffer: Buf, mark: uint64_t, undo: (c_int, ColNr), redo: (c_int, ColNr)) {
-    let Some(link) = undo_header(buffer) else {
+    let Some(link) = u_force_change(buffer) else {
         return;
     };
     buffer.with_undo_marks(link, |list| {
@@ -374,18 +281,6 @@ fn last_splice(list: &mut [ExtmarkUndoObject]) -> Option<&mut ExtmarkSplice> {
 // Their bodies are in [`splice`], which forbids `unsafe` -- so the one line
 // each that turns the caller's `Buffer *` into a [`Buf`] lives here, in the
 // file already spending the row.
-
-/// Adjust extmark rows for inserted or deleted rows; columns stay fixed.
-pub fn extmark_adjust(
-    buffer: Buf,
-    line1: LineNr,
-    line2: LineNr,
-    amount: i32,
-    amount_after: i32,
-    undo: ExtmarkOp,
-) {
-    splice::adjust(buffer, line1, line2, amount, amount_after, undo);
-}
 
 /// Adjust extmarks after a text edit, and emit the `on_bytes` event
 /// (`:h api-buffer-updates`).
@@ -518,7 +413,7 @@ pub struct ExtmarkSplice {
 }
 pub type ExtmarkType = u16;
 /// `nvim_buf_get_extmarks`' type filter bits, as a decoration's
-/// `type_flags` holds them.
+/// `decor_type_flags` holds them.
 pub const EXTMARK_NONE: ExtmarkType = 1;
 pub(crate) const EXTMARK_SIGN: ExtmarkType = 2;
 pub(crate) const EXTMARK_VIRT_TEXT: ExtmarkType = 8;

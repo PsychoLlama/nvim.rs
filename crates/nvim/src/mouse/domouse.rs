@@ -54,7 +54,7 @@ use crate::normal::{
 };
 use crate::ops::Op;
 use crate::option::vars::p_smd;
-use crate::pos::{equalpos, lt};
+use crate::pos::equalpos;
 use crate::register::defs::{PUT_CURSEND, PUT_FIXINDENT};
 use crate::register::{RegName, do_put, insert_reg, register_key, yank_register_mline};
 use crate::search::{FORWARD, findmatch};
@@ -65,7 +65,7 @@ use crate::types::Vv;
 use crate::types::{Direction, Key};
 use crate::ui::state::COLUMNS;
 use crate::ui::{MOUSE_VISUAL, ui_mouse_has};
-use crate::window::{goto_tabpage, tabpage_move};
+use crate::window::{goto_tab_number, tabpage_move};
 use core::ops::ControlFlow;
 
 /// Whether the last click was in the tab page line, so that its release is
@@ -226,7 +226,7 @@ pub(crate) fn do_mouse(
         extend_visual_block(win, start_visual, end_visual);
     } else if STATE.get() & MODE_INSERT != 0 && visual_active() {
         // If Visual mode started in insert mode, execute "CTRL-O".
-        stuff_char(Key::CTRL_O);
+        stuff_readbuf_char(Key::CTRL_O);
     }
 
     dispatch_action(
@@ -391,12 +391,12 @@ fn modifier_shortcuts(is_click: bool, which_button: c_int, count: c_int) -> Opti
     // CTRL right mouse button does CTRL-T.
     if is_click && mods.has(ModMask::CTRL) && which_button == MOUSE_RIGHT {
         if STATE.get() & MODE_INSERT != 0 {
-            stuff_char(Key::CTRL_O);
+            stuff_readbuf_char(Key::CTRL_O);
         }
         if count > 1 {
             stuff_readbuf_number(count);
         }
-        stuff_char(Key::CTRL_T);
+        stuff_readbuf_char(Key::CTRL_T);
         GOT_CLICK.set(false); // ignore drag&release now
         if STATE.get() & MODE_INSERT == 0 {
             exec_stuffed(None);
@@ -450,17 +450,17 @@ fn middle_button_insert(op: Option<Op>, mut regname: RegName, fixindent: bool) -
         // text with the clipboard.
         if visual_active() {
             if visual_select() {
-                stuff_char(Key::CTRL_G);
+                stuff_readbuf_char(Key::CTRL_G);
                 stuff_readbuf(b"\"+p");
             } else {
                 // The register has to travel in the keys `exec_stuffed`
                 // runs: `"ay<MiddleMouse>`.
                 if !regname.is_unnamed() {
-                    stuff_char(Key::ascii(b'"'));
-                    stuff_char(register_key(regname));
+                    stuff_readbuf_char(Key::ascii(b'"'));
+                    stuff_readbuf_char(register_key(regname));
                 }
-                stuff_char(Key::ascii(b'y'));
-                stuff_char(SpecialKey::Middlemouse.into());
+                stuff_readbuf_char(Key::ascii(b'y'));
+                stuff_readbuf_char(SpecialKey::Middlemouse.into());
             }
             exec_stuffed(None);
             return Some(false);
@@ -559,7 +559,7 @@ fn tab_line_click(
             CellClick::SwitchTab(number) => {
                 // Go to specified tab page, or next one if not clicking on a
                 // label.
-                goto_tabpage(number);
+                goto_tab_number(number);
                 // It's like clicking on the status line of a window.
                 if !old_curwin.is_current() {
                     end_visual_mode();
@@ -752,9 +752,9 @@ fn dispatch_action(a: Action, win: Win) {
     if buf.b_help() && double_click {
         // A double click in a help window jumps to the clicked tag.
         if STATE.get() & MODE_INSERT != 0 {
-            stuff_char(Key::CTRL_O);
+            stuff_readbuf_char(Key::CTRL_O);
         }
-        stuff_char(Key::CTRL_RSB);
+        stuff_readbuf_char(Key::CTRL_RSB);
         GOT_CLICK.set(false); // ignore drag&release now
         if STATE.get() & MODE_INSERT == 0 {
             exec_stuffed(None);
@@ -766,9 +766,9 @@ fn dispatch_action(a: Action, win: Win) {
         // Shift-Mouse click searches for the next occurrence of the word
         // under the mouse pointer.
         if STATE.get() & MODE_INSERT != 0 || (visual_active() && visual_select()) {
-            stuff_char(Key::CTRL_O);
+            stuff_readbuf_char(Key::CTRL_O);
         }
-        stuff_char(Key::ascii(if which_button == MOUSE_LEFT {
+        stuff_readbuf_char(Key::ascii(if which_button == MOUSE_LEFT {
             b'*'
         } else {
             b'#'
@@ -834,7 +834,7 @@ impl Win {
             if !matched && (is_click || is_drag) {
                 // When not found a match or when dragging: extend to include a
                 // word.
-                if lt(self.w_cursor(), ORIG_CURSOR.get()) {
+                if self.w_cursor().is_before(ORIG_CURSOR.get()) {
                     self.with_cursor_copy(find_start_of_word);
                     with_visual(find_end_of_word);
                 } else {
@@ -890,7 +890,7 @@ impl Win {
         if op.motion_type() == MotionType::LineWise {
             set_visual_mode(VisualMode::LINE);
         } else if sel_exclusive() {
-            if lt(self.w_cursor(), visual_anchor()) {
+            if self.w_cursor().is_before(visual_anchor()) {
                 with_visual_anchor(|visual| visual.col += 1);
             } else {
                 self.cursor().set_col(self.cursor().col() + 1);
@@ -909,11 +909,6 @@ impl Win {
 
 // ---------------------------------------------------------------------------
 // One wrapper per neighbouring entry point
-
-/// Push `c` back onto the input, so it is read as the next key.
-fn stuff_char(c: Key) {
-    stuff_readbuf_char(c);
-}
 
 /// Whether a clipboard provider is loaded, so that an unnamed register should
 /// become the `*` one.

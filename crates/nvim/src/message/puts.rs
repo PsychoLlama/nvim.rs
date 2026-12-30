@@ -10,7 +10,6 @@
 
 use super::*;
 use crate::eval::typval::TV_INITIAL_VALUE;
-use crate::ex_docmd::cmdmod_filters_out;
 use crate::grid::default_grid_ref;
 use crate::mbyte::{cells_at, char_at, char_len, cluster_len, string_cells};
 use crate::os::cshim::{write_c_stderr, write_c_stdout};
@@ -390,15 +389,10 @@ pub(crate) fn msg_bytes_to_grid(bytes: &[u8], hl_id: c_int, recurse: bool) {
     msg_check();
 }
 
-/// Whether `:filter pattern` was used and `msg` does not match it.
-pub(crate) fn message_filtered(msg: &CStr) -> bool {
-    cmdmod_filters_out(msg)
-}
-
 /// Whether messages should be printed to stdout/stderr rather than drawn:
 /// batch mode (`-es`/`-Es`/`-l`), or no UI and not embedded.
 pub fn msg_use_printf() -> c_int {
-    c_int::from(!EMBEDDED_MODE.get() && ui_active() == 0 && !ui_has(UI_MESSAGES))
+    c_int::from(!EMBEDDED_MODE.get() && ui_count() == 0 && !ui_has(UI_MESSAGES))
 }
 
 /// Print a message when there is no valid screen.

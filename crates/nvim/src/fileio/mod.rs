@@ -18,7 +18,7 @@ use crate::autocmd::{
 use crate::buffer::state::SWAP_EXISTS_ACTION;
 use crate::buffer::{
     BufFlags, buf_contents_changed, buf_is_dontwrite, buf_is_empty, buf_is_nofilename,
-    buf_is_normal, buflist_new, current_buf, do_modelines, wipe_buffer,
+    buf_is_normal, buflist_new, do_modelines, wipe_buffer,
 };
 use crate::buffer_updates::buf_updates_unload;
 use crate::change::{appended_lines_mark, save_file_ff, unchanged};
@@ -56,7 +56,6 @@ use crate::message::{
     set_keep_msg,
 };
 use crate::message_fmt::msg_bytes;
-use crate::r#move::update_topline;
 use crate::narrow::len_as_int;
 use crate::option::defs::{OptVal, OptionSetFlags, ShmFlag};
 use crate::option::vars::{P_FFS, p_ar, p_enc, p_fencs, p_ffs, p_fic, p_ur, p_verbose};

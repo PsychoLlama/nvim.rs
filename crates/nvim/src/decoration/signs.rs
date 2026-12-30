@@ -83,7 +83,7 @@ pub fn buf_put_decor_sh(buffer: Buf, idx: uint32_t, row1: c_int, row2: c_int) {
         sh.has_text()
     });
     if has_text {
-        buf_signcols_count(buffer, row1, row2, 1, SignCountHalf::Both);
+        buf_signcols_count_range(buffer, row1, row2, 1, SignCountHalf::Both);
         may_force_numberwidth_recompute(buffer, false);
     }
 }
@@ -98,7 +98,7 @@ pub fn buf_remove_decor_sh(buffer: Buf, row1: c_int, row2: c_int, idx: uint32_t)
         return;
     }
     if buffer.meta_total(MT_META_SIGN_TEXT) != 0 {
-        buf_signcols_count(buffer, row1, row2, -1, SignCountHalf::Both);
+        buf_signcols_count_range(buffer, row1, row2, -1, SignCountHalf::Both);
     } else {
         may_force_numberwidth_recompute(buffer, true);
         buffer.edit().b_signcols.count[0] = 0;
@@ -285,8 +285,12 @@ fn width_index(width: c_int) -> usize {
     usize::try_from(width - 1).expect("a positive sign column width")
 }
 
-/// Re-counts the signs on rows `row1..=row2` and folds the difference into
-/// `buffer.b_signcols`, the histogram `'signcolumn'`'s `auto:N` reads.
+/// [`buf_signcols_count_range`] for a buffer already promised live.
+///
+/// `b_signcols.count[w - 1]` is how many rows show exactly `w` signs, so the
+/// widest row is `max`. `add` says what just happened to the range — 1 for an
+/// added sign, -1 for a deleted one, 0 for a range being counted from scratch
+/// — and `half` is which side of a marktree splice this call is doing.
 pub fn buf_signcols_count_range(
     buffer: Buf,
     row1: c_int,
@@ -294,16 +298,6 @@ pub fn buf_signcols_count_range(
     add: c_int,
     half: SignCountHalf,
 ) {
-    buf_signcols_count(buffer, row1, row2, add, half);
-}
-
-/// [`buf_signcols_count_range`] for a buffer already promised live.
-///
-/// `b_signcols.count[w - 1]` is how many rows show exactly `w` signs, so the
-/// widest row is `max`. `add` says what just happened to the range — 1 for an
-/// added sign, -1 for a deleted one, 0 for a range being counted from scratch
-/// — and `half` is which side of a marktree splice this call is doing.
-fn buf_signcols_count(buffer: Buf, row1: c_int, row2: c_int, add: c_int, half: SignCountHalf) {
     if !buffer.read().b_signcols.autom || row2 < row1 || buffer.meta_total(MT_META_SIGN_TEXT) == 0 {
         return;
     }

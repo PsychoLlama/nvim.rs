@@ -46,16 +46,15 @@ use crate::eval::typval::DictItem;
 use crate::eval::typval::{
     BlobRef, DictCursor, DictRef, ListRef, LockName, NumBuf, blob_copy, blob_remove, dict_copy,
     dict_extend, index_of, list_copy, list_extend, list_index, list_remove,
-    tv_check_for_string_or_list_or_blob_arg, tv_clear, tv_copy, tv_dict_alloc_ret,
-    tv_dict_item_remove, tv_dict_remove, tv_equal, tv_get_number_chk, tv_list_alloc_ret,
-    value_check_lock,
+    tv_check_for_string_or_list_or_blob_arg, tv_dict_alloc_ret, tv_dict_item_remove,
+    tv_dict_remove, tv_equal, tv_get_number_chk, tv_list_alloc_ret, value_check_lock,
 };
 use crate::eval::vars::{
-    clear_vimvar, prepare_vimvar, restore_vimvar, set_vim_var_nr, set_vim_var_string,
-    set_vim_var_tv, set_vim_var_type, var_check_fixed_named, var_check_ro_named, with_vim_var,
+    prepare_vimvar, set_vim_var_nr, set_vim_var_string, set_vim_var_tv, set_vim_var_type,
+    var_check_fixed_named, var_check_ro_named, with_vim_var,
 };
 use crate::ex_docmd::do_cmdline_cmd;
-use crate::mbyte::{cluster_len, strnicmp_in};
+use crate::mbyte::strnicmp_in;
 use crate::memory::ThinCString;
 use crate::message::emsg;
 use crate::message_fmt::msg_cstr;
@@ -349,7 +348,7 @@ impl<'a> Item<'a> {
     #[inline(always)]
     pub(crate) fn equals(self, needle: &TypVal, ic: bool) -> bool {
         let list = self.list.0.expect("an item of a live list");
-        equal(&list.read().items()[self.at].li_tv, needle, ic)
+        tv_equal(&list.read().items()[self.at].li_tv, needle, ic)
     }
 }
 
@@ -593,7 +592,7 @@ impl<'a> DictItemRef<'a> {
     /// Whether the value equals `needle`, `ic` ignoring case.
     #[inline(always)]
     pub(crate) fn equals(self, needle: &TypVal, ic: bool) -> bool {
-        equal(&self.read().di_tv, needle, ic)
+        tv_equal(&self.read().di_tv, needle, ic)
     }
 }
 
@@ -694,18 +693,6 @@ impl<'a> BlobArg<'a> {
 // Values, errors, and the evaluator
 // ---------------------------------------------------------------------
 
-/// Copy `from` into `to`, taking a reference to whatever it holds.
-#[inline(always)]
-pub(crate) fn copy_tv(from: &TypVal, to: &mut TypVal) {
-    tv_copy(from, to);
-}
-
-/// Release whatever `tv` holds and leave it `VAR_UNKNOWN`.
-#[inline(always)]
-pub(crate) fn clear_tv(tv: &mut TypVal) {
-    tv_clear(tv);
-}
-
 /// `tv` as a Number, setting `error` (and reporting one) if it is not.
 #[inline(always)]
 pub(crate) fn number_of(tv: &TypVal, error: &mut bool) -> VarNumber {
@@ -728,19 +715,6 @@ pub(crate) fn number_arm(tv: &TypVal) -> VarNumber {
     }
 }
 
-/// Whether `a` and `b` are equal, `ic` ignoring case in strings.
-#[inline(always)]
-fn equal(a: &TypVal, b: &TypVal, ic: bool) -> bool {
-    tv_equal(a, b, ic)
-}
-
-/// The bytes of a String `tv`; empty for `v:_null_string`, and for anything
-/// that is not a String at all.
-#[inline(always)]
-pub(crate) fn string_bytes(tv: &TypVal) -> &[u8] {
-    tv.string_bytes()
-}
-
 /// `tv` as a NUL-terminated string, coercing what can be coerced.
 ///
 /// A Number has no string of its own, so the caller lends `buf` for it to be
@@ -757,12 +731,6 @@ pub(crate) fn cstr_of<'a>(tv: &'a TypVal, buf: &'a mut NumBuf) -> &'a CStr {
 #[inline(always)]
 pub(crate) fn cstr_of_chk<'a>(tv: &'a TypVal, buf: &'a mut NumBuf) -> Option<&'a CStr> {
     buf.string_chk(tv).ok()
-}
-
-/// A `VAR_STRING` owning a fresh copy of `bytes`, NUL-terminated.
-#[inline(always)]
-pub(crate) fn string_tv(bytes: &[u8]) -> TypVal {
-    TypVal::string_from(bytes)
 }
 
 /// Whether `lock` forbids a change, reporting `E741`/`E742` naming `what`,
@@ -820,12 +788,6 @@ pub(crate) fn push_vim_var(argv: &mut CallFrame<'_, 2>, idx: Vv) {
     argv.push_owned(with_vim_var(idx, TypVal::copy_for_call));
 }
 
-/// Release whatever the `v:` variable `idx` holds.
-#[inline(always)]
-pub(crate) fn clear_vim_var(idx: Vv) {
-    clear_vimvar(idx);
-}
-
 /// Copy `tv` into `v:val`, for the walks over values of their own making.
 #[inline(always)]
 pub(crate) fn set_val(tv: &mut TypVal) {
@@ -862,12 +824,6 @@ pub(crate) fn save_vim_var(idx: Vv) -> TypVal {
     save
 }
 
-/// Put back what [`save_vim_var`] took.
-#[inline(always)]
-pub(crate) fn restore_vim_var(idx: Vv, save: &mut TypVal) {
-    restore_vimvar(idx, save);
-}
-
 /// Evaluate `expr` -- a Funcref, a partial or an expression string -- with
 /// `v:key` and `v:val` as its two arguments, into `newtv`.  This is where the
 /// family re-enters the evaluator, and so where anything may happen to the
@@ -882,13 +838,6 @@ pub(crate) fn eval_expr(expr: &TypVal, argv: &CallFrame<'_, 2>, newtv: &mut TypV
 #[inline(always)]
 pub(crate) fn run_cmd(cmd: Option<&CStr>) {
     let _ = do_cmdline_cmd(cmd.unwrap_or(c""));
-}
-
-/// The length in bytes of the character `s` starts with, combining
-/// characters included.
-#[inline(always)]
-pub(crate) fn char_len(s: &[u8]) -> usize {
-    cluster_len(s)
 }
 
 /// Whether `hay` starts with `needle`, case-insensitively and multibyte

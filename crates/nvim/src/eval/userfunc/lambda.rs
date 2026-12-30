@@ -15,6 +15,7 @@ use crate::eval::typval::FuncPtr;
 use crate::eval::typval::{DictRef, PartialRef};
 use crate::memory::ThinCString;
 use crate::message_fmt::msg_bytes;
+use crate::runtime::sourcing_lnum;
 use crate::semsg;
 use crate::strings::find_bytes;
 use core::cell::{Cell, RefCell};
@@ -295,7 +296,7 @@ pub fn make_partial(selfdict: &DictRef, result: &mut TypVal) {
             func_ref_name(name);
             part.pt_name = Some(name.clone());
         } else if let Some(func) = ret_pt.user_func() {
-            func_ptr_ref(&func);
+            func.retain();
             part.pt_func = Some(FuncPtr::new(func));
         }
         part.pt_argv = ret_pt.pt_argv.clone();

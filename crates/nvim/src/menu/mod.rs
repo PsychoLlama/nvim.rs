@@ -139,7 +139,7 @@ impl MenuError {
             MenuError::Msg(msg) => emsg_c(msg),
             MenuError::NoMenu(name) => {
                 let shown = msg_bytes(name);
-                semsg_name(tr!("E329: No menu \"{shown}\""));
+                crate::message_fmt::emsg_text(tr!("E329: No menu \"{shown}\""));
             }
         }
     }
@@ -197,36 +197,14 @@ pub(crate) const MODE_CHARS: [&CStr; MENU_MODES] =
 
 pub(crate) static E_NOTSUBMENU: &CStr = c"E327: Part of menu-item path is not sub-menu";
 
-/// The translated text of one of the shared `e_*` message constants. The
-/// `_c` message macros want a `printf` format string, which a
-/// `format_args!` literal cannot be.
-pub(crate) fn message(msg: &'static CStr) -> &'static CStr {
-    gettext(msg)
-}
-
-/// [`message`] for a message this module owns.
-pub(crate) fn message_str(msg: &'static CStr) -> &'static CStr {
-    gettext(msg)
-}
-
 /// `emsg(_(msg))`.
 pub(crate) fn emsg_c(msg: &'static CStr) {
-    emsg(message_str(msg));
+    emsg(gettext(msg));
 }
 
 /// `emsg(_(msg))` for one of the shared `e_*` constants.
 pub(crate) fn emsg_shared(msg: &'static CStr) {
-    emsg(message(msg));
-}
-
-/// `semsg(fmt, arg)` for the five messages that interpolate a menu name.
-///
-/// A menu name is arbitrary bytes -- the sweep defines one out of invalid
-/// UTF-8 -- so these stay on vim's own `printf`, which copies them through,
-/// rather than moving to a `format_args!` literal that would have to lose
-/// the bytes it cannot decode.
-pub(crate) fn semsg_name(message: String) {
-    crate::message_fmt::emsg_text(message);
+    emsg(gettext(msg));
 }
 
 /// While non-zero no menu may be added or removed, so that the listing
@@ -251,10 +229,6 @@ pub(crate) fn with_menus_locked<R>(f: impl FnOnce() -> R) -> R {
 // ---------------------------------------------------------------------------
 // The Dicts `menu_get()` and `menu_info()` answer with
 // ---------------------------------------------------------------------------
-
-pub(crate) fn dict_alloc() -> DictRef {
-    tv_dict_alloc()
-}
 
 pub(crate) fn list_alloc() -> ListRef {
     tv_list_alloc(LIST_LEN_MAY_KNOW as ptrdiff_t)

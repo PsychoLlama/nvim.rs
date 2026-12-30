@@ -39,7 +39,7 @@ use crate::pos::equalpos;
 use crate::search::state::{NO_HLSEARCH, SearchItArg};
 use crate::search::{Hit, SEARCH_ECHO, SEARCH_MARK, SEARCH_MSG, SEARCH_OPT, do_search};
 use crate::state::virtual_active;
-use crate::window::goto_tabpage_lastused;
+use crate::window::goto_last_used_tab;
 use core::ffi::c_int;
 use i18n::gettext;
 
@@ -288,7 +288,7 @@ pub(crate) fn nv_pcmark(cmd_arg: &mut CmdArg) {
     }
     // CTRL-TAB is the last-used tab page, not a jump.
     if cmd_arg.cmdchar == Key::TAB && MOD_MASK.get() == ModMask::CTRL {
-        if !goto_tabpage_lastused() {
+        if !goto_last_used_tab() {
             clear_op_beep(cmd_arg.op());
         }
         return;

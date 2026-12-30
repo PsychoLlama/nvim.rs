@@ -53,7 +53,7 @@ pub(crate) fn ex_menutranslate(excmd: &mut ExArg) {
     {
         TRANSLATIONS.with_mut(Vec::clear);
         // And every "menutrans_" global variable with them.
-        clear_menutrans_vars();
+        del_menutrans_vars();
         return;
     }
 
@@ -296,8 +296,4 @@ fn find_by_name<'a>(tree: &'a [VimMenu], menu_name: &[u8]) -> Option<&'a VimMenu
 
 fn ends_of_command(p: &[u8]) -> bool {
     ends_excmd(crate::cstr::byte_at(p, 0))
-}
-
-fn clear_menutrans_vars() {
-    del_menutrans_vars();
 }

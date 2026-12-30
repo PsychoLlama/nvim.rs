@@ -221,8 +221,3 @@ pub fn timer_stop_all() {
         timer_stop(id.cast_signed());
     }
 }
-
-/// Shut the timers down at exit.
-pub fn timer_teardown() {
-    timer_stop_all()
-}

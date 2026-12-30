@@ -251,7 +251,7 @@ fn key_ctrl_o(s: &mut InsertState) -> Next {
         insert_do_complete(s);
         return Next::Continue;
     }
-    if check_abbr(Key::CTRL_O, true) {
+    if echeck_abbr(Key::CTRL_O, true) {
         return Next::Continue;
     }
     ins_ctrl_o();
@@ -380,7 +380,7 @@ fn key_vertical(s: &mut InsertState, up: bool, by_page: bool) -> Next {
 /// 'dictionary'.
 fn key_ctrl_k(s: &mut InsertState) -> Next {
     if ctrl_x_mode_dictionary() {
-        if compl_option_ok(true) {
+        if check_compl_option(true) {
             insert_do_complete(s);
         }
         return Next::Continue;
@@ -397,10 +397,10 @@ fn key_ctrl_k(s: &mut InsertState) -> Next {
 /// here wants them.
 fn key_end_insert(s: &mut InsertState) -> Next {
     // An abbreviation ending in `<Esc>` is expanded instead.
-    if s.c == Key::ESC && check_abbr(Key::ESC, true) {
+    if s.c == Key::ESC && echeck_abbr(Key::ESC, true) {
         return Next::Continue;
     }
-    if s.c == Key::CTRL_C && buf_is_cmdwin(current_buf()) {
+    if s.c == Key::CTRL_C && buf_is_cmdwin(Buf::current_or_none()) {
         // Close the command-line window and put its line back on the
         // command line.
         cmdwin_do_action("cancel");
@@ -435,7 +435,7 @@ fn key_shift(s: &mut InsertState) -> Next {
         return Next::Continue;
     }
     if s.c == Key::CTRL_T && ctrl_x_mode_thesaurus() {
-        if compl_option_ok(false) {
+        if check_compl_option(false) {
             insert_do_complete(s);
         }
         return Next::Continue;
@@ -468,7 +468,7 @@ fn key_tab(s: &mut InsertState) -> Next {
 /// something else, do that instead.
 fn key_eol(s: &mut InsertState) -> Next {
     // In a quickfix or location-list window, `<CR>` jumps to the entry.
-    if buf_is_quickfix(current_buf()) && s.c == Key::CAR {
+    if buf_is_quickfix(Buf::current_or_none()) && s.c == Key::CAR {
         if Win::current().w_llist_ref().is_none() {
             let _ = do_cmdline_cmd(c".cc");
         } else {
@@ -477,7 +477,7 @@ fn key_eol(s: &mut InsertState) -> Next {
         return Next::Continue;
     }
     // In the command-line window it runs the line under the cursor.
-    if s.c == Key::CAR && buf_is_cmdwin(current_buf()) {
+    if s.c == Key::CAR && buf_is_cmdwin(Buf::current_or_none()) {
         cmdwin_do_action("confirm");
         return Next::Leave;
     }
@@ -616,7 +616,7 @@ fn insert_normal_char(s: &mut InsertState) {
     // itself.  A character above 0x100 needs no CTRL-V in front of it.
     let code = s.c.codepoint();
     if code.is_some_and(vim_iswordc)
-        || (!check_abbr(s.c, code.is_some_and(|c| c.get() >= 0x100)) && s.c != Key::CTRL_RSB)
+        || (!echeck_abbr(s.c, code.is_some_and(|c| c.get() >= 0x100)) && s.c != Key::CTRL_RSB)
     {
         insert_special(s.c, false, false);
         REVINS_LEGAL.set(REVINS_LEGAL.get() + 1);
@@ -685,25 +685,11 @@ fn autoformat(prev_line: bool) {
 /// Is the current buffer a prompt buffer?
 #[inline(always)]
 fn in_prompt_buf() -> bool {
-    buf_is_prompt(current_buf())
-}
-
-/// Did `c` end an abbreviation?  If so it has been stuffed back along with
-/// the expansion, and the key must not be inserted here.  `literal` says it
-/// goes back without a CTRL-V in front.
-#[inline(always)]
-fn check_abbr(c: Key, literal: bool) -> bool {
-    echeck_abbr(c, literal)
-}
-
-/// Is 'complete' set to something this completion mode can use?
-#[inline(always)]
-fn compl_option_ok(cpt_only: bool) -> bool {
-    check_compl_option(cpt_only)
+    buf_is_prompt(Buf::current_or_none())
 }
 
 /// Is `c` a character that can be shown on the screen?
 #[inline(always)]
 fn printable(c: Key) -> bool {
-    c.codepoint().is_some_and(vim_isprintc)
+    c.codepoint().is_some_and(cells::is_printable)
 }

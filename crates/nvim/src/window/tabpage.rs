@@ -3,7 +3,7 @@
 //! [`win_new_tabpage`] takes the current window out of the layout and gives
 //! it a tab page of its own; [`leave_tab`] and [`enter_tab`] save and restore
 //! the whole window layout around a switch, which is what makes a tab page a
-//! layout rather than a list of windows.  [`goto_tabpage`] and [`goto_tab`]
+//! layout rather than a list of windows.  [`goto_tab_number`] and [`goto_tab`]
 //! are the entry points, [`tabpage_move`] reorders them, and
 //! [`valid_tab`]/[`find_tabpage`]/[`tab_index`] are the lookups the rest of
 //! the editor asks.
@@ -53,10 +53,6 @@ use crate::winlayer::{WinId, forget_tabpage, register_tabpage, tabs};
 use slot::SlotBox;
 use std::ffi::CString;
 
-pub fn unuse_tabpage(tabpage: TabPage) {
-    stash_tabpage(tabpage);
-}
-
 /// Store the layout the globals currently describe in `tabpage`. To be used before
 /// [`adopt_tabpage`].
 pub(crate) fn stash_tabpage(tabpage: TabPage) {
@@ -68,10 +64,6 @@ pub(crate) fn stash_tabpage(tabpage: TabPage) {
     // the command line keeps it in step for the current tab too; this
     // catches a no-display context switch, which bypasses that.
     tabpage.set_tp_ch_used(p_ch());
-}
-
-pub fn use_tabpage(tabpage: TabPage) {
-    adopt_tabpage(tabpage);
 }
 
 /// Point the layout globals at `tabpage`. May want to call [`stash_tabpage`] first.
@@ -210,7 +202,7 @@ pub(crate) fn new_tabpage(
     enter: bool,
 ) -> Result<(TabPage, Win), NoTabPage> {
     let old_curtab = TabPage::current();
-    if layout_locked(CmdIdx::tabnew) {
+    if window_layout_locked(CmdIdx::tabnew) {
         return Err(NoTabPage::Refused(Failed));
     }
     let newtp = alloc_tabpage();
@@ -267,19 +259,19 @@ pub(crate) fn new_tabpage(
 
     win_init_size();
     let firstw = first_win();
-    firstw.set_w_winrow(tabline_rows());
+    firstw.set_w_winrow(tabline_height());
     firstw.set_w_prev_winrow(firstw.w_winrow());
-    comp_scroll(Win::current());
+    win_comp_scroll(Win::current());
     newtp.set_tp_topframe(TOPFRAME.get());
     update_last_status(false);
-    resize_terminal(Buf::current());
+    buf_terminal_check_size(Buf::current());
 
     let name = filename;
     if enter {
-        redraw_all(UPD_NOT_VALID);
+        redraw_all_later(UPD_NOT_VALID);
         check_tabpage_windows(old_curtab);
         LASTUSED_TABPAGE.set(Some(old_curtab.id()));
-        enter_window(Win::current());
+        entering_window(Win::current());
         fire(AutoEvent::WinNew, Buf::current());
         fire(AutoEvent::WinEnter, Buf::current());
         fire_named(AutoEvent::TabNew, name, Some(Buf::current()));
@@ -289,7 +281,7 @@ pub(crate) fn new_tabpage(
         adopt_tabpage(old_curtab);
         REDRAW_TABLINE.set(true); // the tabline may have been added, or changed
         if TabPage::current().tp_old_rows_avail() != rows_avail() {
-            new_screen_rows();
+            win_new_screen_rows();
         }
         // Trigger autocommands in the context of the new window, letting
         // the switch handle things like resetting `VIsual_active`.
@@ -319,8 +311,8 @@ fn in_window(tabpage: TabPage, body: impl FnOnce()) {
 fn rows_avail() -> int64_t {
     (OptInt::from(ROWS.get())
         - p_ch()
-        - OptInt::from(tabline_rows())
-        - OptInt::from(global_stl_rows())) as int64_t
+        - OptInt::from(tabline_height())
+        - OptInt::from(global_stl_height())) as int64_t
 }
 
 /// Open a new tab page if `:tab cmd` was used. It edits the same buffer, as
@@ -377,16 +369,12 @@ pub fn valid_tabpage_win(tpc: TabPage) -> c_int {
     let Some(tp) = valid_tab(tpc.id()) else {
         return 0; // shouldn't happen
     };
-    c_int::from(windows_in_tab(tp).any(|wp| valid_win_any_tab(wp.id())))
-}
-
-pub fn close_tabpage(tab: TabPage) {
-    close_tab(tab);
+    c_int::from(windows_in_tab(tp).any(|wp| win_valid_any_tab(wp.id())))
 }
 
 /// Close tab page `tab`, which must have no windows left in it. There must be
 /// another tab page or this will crash.
-fn close_tab(tab: TabPage) {
+pub fn close_tabpage(tab: TabPage) {
     let id = tab.id();
     let ptp = if FIRST_TABPAGE.get() == Some(id) {
         FIRST_TABPAGE.set(tab.tp_next());
@@ -533,7 +521,7 @@ fn enter_tab(
 
     update_last_status(false); // a status line may appear or disappear
     win_float_update_statusline();
-    comp_positions(); // recompute `w_winrow` for all windows
+    win_comp_pos(); // recompute `w_winrow` for all windows
     DIFF_NEED_SCROLLBIND.set(true);
     // A click in a window is not usable for a following drag.
     reset_dragwin();
@@ -541,7 +529,7 @@ fn enter_tab(
     // The tabline may have appeared or disappeared, so the frames may need
     // resizing; the same when the editor was resized.
     if TabPage::current().tp_old_rows_avail() != rows_avail() || old_off != first_win().w_winrow() {
-        new_screen_rows();
+        win_new_screen_rows();
     }
     if TabPage::current().tp_old_columns() != int64_t::from(COLUMNS.get()) {
         if starting.get() == 0 {
@@ -561,7 +549,7 @@ fn enter_tab(
             fire(AutoEvent::BufEnter, Buf::current());
         }
     }
-    redraw_all(UPD_NOT_VALID);
+    redraw_all_later(UPD_NOT_VALID);
 }
 
 /// `:set cmdheight=n`, without the frame resizing.
@@ -603,10 +591,6 @@ fn config_float(window: Win) {
     win_config_float(window, config);
 }
 
-pub fn goto_tabpage(n: c_int) {
-    goto_tab_number(n);
-}
-
 /// Go to tab page `n`, as `:tab N` and `Ngt` ask it: zero is the next one,
 /// negative counts backwards, and 9999 is the last.
 pub(crate) fn goto_tab_number(n: c_int) {
@@ -618,7 +602,7 @@ pub(crate) fn goto_tab_number(n: c_int) {
     // If there is only one it can't work.
     if first_tab().next().is_none() {
         if n > 1 {
-            beep();
+            beep_flush();
         }
         return;
     }
@@ -646,20 +630,12 @@ pub(crate) fn goto_tab_number(n: c_int) {
     } else {
         // Go to tab page `n`.
         let Some(tp) = nth_tabpage(n) else {
-            beep();
+            beep_flush();
             return;
         };
         tp
     };
     goto_tab(tp, true, true);
-}
-
-pub fn goto_tabpage_tp(
-    tabpage: TabPage,
-    trigger_enter_autocmds: bool,
-    trigger_leave_autocmds: bool,
-) {
-    goto_tab(tabpage, trigger_enter_autocmds, trigger_leave_autocmds);
 }
 
 /// Go to tab page `tabpage`. Note: does not update the GUI tab.
@@ -685,10 +661,6 @@ pub(crate) fn goto_tab(
     SKIP_WIN_FIX_SCROLL.set(false);
 }
 
-pub fn goto_tabpage_lastused() -> bool {
-    goto_last_used_tab()
-}
-
 /// Go to the last accessed tab page, if there still is one.
 pub(crate) fn goto_last_used_tab() -> bool {
     let Some(tp) = last_used_tab() else {
@@ -709,7 +681,7 @@ pub(crate) fn goto_tab_win(tabpage: TabPage, window: Win) {
     if tabpage.is_current()
         && let Some(wp) = valid_win(window.id())
     {
-        enter(wp, true);
+        win_enter(wp, true);
     }
 }
 

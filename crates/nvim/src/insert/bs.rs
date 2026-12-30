@@ -34,7 +34,6 @@ use crate::winlayer::{Buf, Win};
 use core::ffi::c_int;
 
 use super::*;
-use crate::memline::Moved;
 use crate::option::cpo_has;
 use crate::option::defs::{BsFlag, CpoFlag, FoFlag};
 use crate::types::Failed;
@@ -122,7 +121,7 @@ fn bs_blocked() -> bool {
     let start = INS_START_ORIG.get();
     (cursor.lnum == LineNr::ONE && cursor.col == ColNr::ZERO)
         || (!can_bs(BsFlag::START)
-            && ((INS_MOVED.get().moved() && !buf_is_prompt(current_buf()))
+            && ((INS_MOVED.get().moved() && !buf_is_prompt(Buf::current_or_none()))
                 || (cursor.lnum == start.lnum && cursor.col <= start.col)))
         || (!can_bs(BsFlag::INDENT)
             && !INS_MOVED.get().moved()
@@ -154,7 +153,7 @@ pub(crate) fn ins_bs(c: Key, mode: Backspace, inserted_space: &mut bool) -> bool
     }
     END_COMMENT_PENDING.set(None); // after BS, don't auto-end a comment
     if REVINS_ON.get() {
-        cursor_forward(); // put the cursor after the last inserted character
+        inc_cursor(); // put the cursor after the last inserted character
     }
 
     // In 'virtualedit': BACKSPACE_CHAR eats one virtual space,
@@ -185,7 +184,7 @@ pub(crate) fn ins_bs(c: Key, mode: Backspace, inserted_space: &mut bool) -> bool
         DID_AI.set(false);
     } else {
         if REVINS_ON.get() {
-            cursor_back(); // put the cursor on the last inserted character
+            dec_cursor(); // put the cursor on the last inserted character
         }
 
         // Keep the indent: CTRL-U stops at the first non-blank if there
@@ -301,7 +300,7 @@ fn bs_join_line() -> bool {
     // In Replace mode, on the line the replacing started on, only the
     // cursor moves.
     if STATE.get() & REPLACE_FLAG != 0 && Win::current().cursor().lnum() <= lnum {
-        cursor_back();
+        dec_cursor();
         return true;
     }
 
@@ -323,10 +322,10 @@ fn bs_join_line() -> bool {
 
         let _ = do_join(2, false, false, false, false);
         if temp == 0 && char_at_cursor() != 0 {
-            cursor_forward();
+            inc_cursor();
         }
     } else {
-        cursor_back();
+        dec_cursor();
     }
 
     if STATE.get() & REPLACE_FLAG != 0 {
@@ -408,7 +407,7 @@ fn bs_one_shiftwidth(in_indent: bool) {
 
     // Delete until at or before `want_col`.
     while Win::current().cursor().col() > want_col {
-        cursor_back();
+        dec_cursor();
         if STATE.get() & REPLACE_FLAG != 0 {
             // Don't delete before the insert point in Replace mode.
             if Win::current().cursor().lnum() != INS_START.get().lnum
@@ -455,7 +454,7 @@ fn bs_delete_chars(mut mode: Backspace, mincol: ColNr) {
     let mut is_word = 0;
     loop {
         if !REVINS_ON.get() {
-            cursor_back(); // put the cursor on the character to delete
+            dec_cursor(); // put the cursor on the character to delete
         }
         let cc = char_at_cursor();
         let prev_cclass = cclass;
@@ -472,9 +471,9 @@ fn bs_delete_chars(mut mode: Backspace, mincol: ColNr) {
         {
             // The end of the word.
             if !REVINS_ON.get() {
-                cursor_forward();
+                inc_cursor();
             } else if STATE.get() & REPLACE_FLAG != 0 {
-                cursor_back();
+                dec_cursor();
             }
             break;
         }
@@ -495,7 +494,7 @@ fn bs_delete_chars(mut mode: Backspace, mincol: ColNr) {
             // With combining characters and 'delcombine' set, move the
             // cursor back -- but never before the base character.
             if has_composing {
-                cursor_forward();
+                inc_cursor();
             }
             if REVINS_CHARS.get() != 0 {
                 REVINS_CHARS.set(REVINS_CHARS.get() - 1);
@@ -527,18 +526,6 @@ fn bs_delete_chars(mut mode: Backspace, mincol: ColNr) {
 #[inline(always)]
 fn beep_backspace() {
     vim_beep(OPT_BO_FLAG_BACKSPACE as ::core::ffi::c_uint)
-}
-
-/// Step the cursor one character forward, over a line break if need be.
-#[inline(always)]
-fn cursor_forward() -> Moved {
-    inc_cursor()
-}
-
-/// Step the cursor one character back, over a line break if need be.
-#[inline(always)]
-fn cursor_back() -> Moved {
-    dec_cursor()
 }
 
 /// Delete the character under the cursor, leaving the cursor where it is.

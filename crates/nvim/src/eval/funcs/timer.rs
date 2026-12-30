@@ -1,7 +1,6 @@
 //! Time: the `timer_*()` family, `wait()` and the `reltime()` clock.
 #![forbid(unsafe_code)]
 
-use super::wrappers::arg_number;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::TV_INITIAL_VALUE;
 use crate::eval::typval::{
@@ -188,7 +187,7 @@ pub fn f_timer_info(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     if args.is_empty() {
         add_timer_info_all(&list);
     } else {
-        add_timer_info(&list, arg_number(&args[0]));
+        add_timer_info(&list, tv_get_number(&args[0]));
     }
 }
 
@@ -201,8 +200,8 @@ pub fn f_timer_pause(args: &[TypVal], _unused: &mut TypVal, _fptr: EvalFuncData)
     }
     // Read before the timer is looked up, as the C does: the coercion
     // of the second argument can report its own error.
-    let paused = arg_number(&args[1]) != 0;
-    timer_pause(arg_number(&args[0]), paused);
+    let paused = tv_get_number(&args[1]) != 0;
+    timer_pause(tv_get_number(&args[0]), paused);
 }
 
 /// `timer_start({time}, {callback} [, {options}])` — the new timer's id, or
@@ -229,7 +228,7 @@ pub fn f_timer_start(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
     if callback_from_typval(&mut callback, &args[1]).is_err() {
         return;
     }
-    result.write_number(timer_start(arg_number(&args[0]), repeat, callback).cast_signed());
+    result.write_number(timer_start(tv_get_number(&args[0]), repeat, callback).cast_signed());
 }
 
 /// `timer_stop({id})`.
@@ -237,7 +236,7 @@ pub fn f_timer_stop(args: &[TypVal], _result: &mut TypVal, _fptr: EvalFuncData) 
     if tv_check_for_number_arg(args, 0).is_err() {
         return;
     }
-    timer_stop(arg_number(&args[0]));
+    timer_stop(tv_get_number(&args[0]));
 }
 
 /// `timer_stopall()`.

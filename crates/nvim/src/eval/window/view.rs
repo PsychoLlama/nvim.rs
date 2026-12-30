@@ -141,14 +141,14 @@ pub fn f_win_splitmove(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData
 /// `wincol()` — the cursor's screen column within the window, one-based.
 pub fn f_wincol(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let win = Win::current();
-    validate_cursor(win);
+    win.validate_cursor();
     result.write_number(VarNumber::from(win.w_wcol() + 1));
 }
 
 /// `winline()` — the cursor's screen row within the window, one-based.
 pub fn f_winline(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let win = Win::current();
-    validate_cursor(win);
+    win.validate_cursor();
     result.write_number(VarNumber::from(win.w_wrow() + 1));
 }
 
@@ -237,10 +237,10 @@ pub fn f_winrestview(args: &[TypVal], _result: &mut TypVal, _fptr: EvalFuncData)
     check_cursor(win);
     win_new_height(win, win.w_height());
     win_new_width(win, win.w_width());
-    changed_window_setting(win);
+    win.changed_window_setting();
     let line_count = Buf::current().line_count();
     win.set_w_topline(restored_topline(win.w_topline(), line_count));
-    check_topfill(win, true);
+    win.check_topfill(true);
 }
 
 /// The line `winrestview()` leaves `w_topline` at: a saved view from a buffer

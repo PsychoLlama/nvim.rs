@@ -34,7 +34,7 @@ use crate::ex_getln::text_or_buf_locked;
 use crate::file_search::do_autocmd_dirchanged;
 use crate::fileio::shorten_fnames;
 use crate::mouse::setmouse;
-use crate::r#move::{changed_line_abv_curs, update_topline};
+use crate::r#move::changed_line_abv_curs;
 use crate::normal::{reset_visual_and_resel, visual_active};
 use crate::option::buf_copy_options;
 use crate::option::vars::{P_SPK, p_acd, p_wh, p_wiw};
@@ -48,14 +48,10 @@ use crate::undo::u_sync;
 use crate::winlayer::graph::PREVWIN;
 use crate::winlayer::{first_window, frames, tabs, windows_in_tab};
 
-pub fn win_goto(window: Win) {
-    goto_win(window);
-}
-
 /// Make `window` the current window and redraw what the move uncovers.
-pub(crate) fn goto_win(window: Win) {
+pub fn win_goto(window: Win) {
     if text_or_buf_locked() {
-        beep();
+        beep_flush();
         return;
     }
 
@@ -70,7 +66,7 @@ pub(crate) fn goto_win(window: Win) {
     let Some(window) = valid_win(window.id()) else {
         return;
     };
-    enter(window, true);
+    win_enter(window, true);
 }
 
 /// The tab page `win` is on, or null.
@@ -145,7 +141,7 @@ pub(crate) fn goto_ver(up: bool, count: c_int) {
         up,
         count,
     ) {
-        goto_win(win);
+        win_goto(win);
     }
 }
 
@@ -163,7 +159,7 @@ pub(crate) fn goto_hor(left: bool, count: c_int) {
         left,
         count,
     ) {
-        goto_win(win);
+        win_goto(win);
     }
 }
 
@@ -248,15 +244,11 @@ fn neighbor(
     foundfr.win()
 }
 
-pub fn win_enter(window: Win, undo_sync: bool) {
-    enter(window, undo_sync);
-}
-
 /// Make `window` the current window.
 ///
 /// Autocommands may close it immediately, so the caller must re-check it with
 /// [`valid_win`].
-pub(crate) fn enter(window: Win, undo_sync: bool) {
+pub fn win_enter(window: Win, undo_sync: bool) {
     let sync = if undo_sync { WEE_UNDO_SYNC } else { 0 };
     let enter = WEE_TRIGGER_ENTER_AUTOCMDS;
     enter_ext(window, sync | enter | WEE_TRIGGER_LEAVE_AUTOCMDS);
@@ -301,7 +293,7 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
     // Might need to scroll the old window before switching, e.g. when the
     // cursor was moved.
     if split_keep_cursor() && !curwin_invalid {
-        update_topline(Win::current());
+        Win::current().update_topline();
     }
     // may have to copy the buffer options when 'cpo' contains 'S'
     if !window.w_buffer().is_current() {
@@ -315,7 +307,7 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
     window.make_current();
     window.buffer().make_current();
 
-    revalidate_cursor(Win::current());
+    check_cursor(Win::current());
     if !virtual_active(Win::current()) {
         Win::current().cursor().set_coladd(0);
     }
@@ -328,7 +320,7 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
         fix_cursor(state & (MODE_NORMAL | MODE_CMDLINE | MODE_TERMINAL) != 0);
     }
     update_cwd(CdCause::Window);
-    enter_window(Win::current());
+    entering_window(Win::current());
 
     // Careful: autocommands may close the window and make `window` invalid.
     if flags & WEE_TRIGGER_NEW_AUTOCMDS != 0 {
@@ -352,7 +344,7 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
     if Win::current().w_hl_attr_normal() != Win::current().w_hl_attr_normalnc() {
         Win::current().redraw_later(UPD_NOT_VALID);
     }
-    if let Some(prev) = current_prevwin()
+    if let Some(prev) = prev_window()
         && prev.w_hl_attr_normal() != prev.w_hl_attr_normalnc()
     {
         prev.redraw_later(UPD_NOT_VALID);
@@ -361,20 +353,20 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
     // set window height to desired minimal value
     let cur = Win::current();
     if OptInt::from(cur.w_height()) < p_wh() && cur.wo_wfh() == 0 && !cur.w_floating() {
-        setheight_win(number_as_int(p_wh()), cur);
+        win_setheight_win(number_as_int(p_wh()), cur);
     } else if cur.w_height() == 0 {
-        setheight_win(1, cur);
+        win_setheight_win(1, cur);
     }
     // set window width to desired minimal value
     let cur = Win::current();
     if OptInt::from(cur.w_width()) < p_wiw() && cur.wo_wfw() == 0 && !cur.w_floating() {
-        setwidth_win(number_as_int(p_wiw()), cur);
+        win_setwidth_win(number_as_int(p_wiw()), cur);
     }
 
     // Conceal the cursor line in the previous window, reveal it in the
     // current one.
     if !curwin_invalid
-        && let Some(prev) = current_prevwin()
+        && let Some(prev) = prev_window()
         && prev.wo_cole() > 0
         && !conceal_cursor_line(prev)
     {
@@ -394,11 +386,6 @@ pub(crate) fn enter_ext(window: Win, flags: c_int) {
 /// scrolls the text instead.
 fn split_keep_cursor() -> bool {
     P_SPK.first_byte() == b'c'
-}
-
-/// The window CTRL-W p goes back to, `None` when there is none.
-fn current_prevwin() -> Option<Win> {
-    prev_window()
 }
 
 /// Whose own directory [`own_dir`] reads and [`set_own_dir`] writes.
@@ -521,26 +508,22 @@ fn chdir_to(dir: &CStr, scope: CdScope, cause: CdCause, cwd: &CStr) {
     }
 }
 
-pub fn buf_jump_open_win(buffer: Buf) -> Option<Win> {
-    jump_open_win(buffer)
-}
-
 /// Enter the first window of the current tab page showing `buffer`, if there is
 /// one.
-pub(crate) fn jump_open_win(buffer: Buf) -> Option<Win> {
+pub fn buf_jump_open_win(buffer: Buf) -> Option<Win> {
     if Win::current().w_buffer() == buffer {
-        enter(Win::current(), false);
+        win_enter(Win::current(), false);
         return Some(Win::current());
     }
     let wp = windows().find(|wp| wp.w_buffer() == buffer)?;
-    enter(wp, false);
+    win_enter(wp, false);
     Some(wp)
 }
 
-/// [`jump_open_win`] over every tab page, the current one first.
+/// [`buf_jump_open_win`] over every tab page, the current one first.
 pub(crate) fn jump_open_tab(buffer: Buf) -> Option<Win> {
     // First try the current tab page.
-    if let Some(wp) = jump_open_win(buffer) {
+    if let Some(wp) = buf_jump_open_win(buffer) {
         return Some(wp);
     }
     for tp in tabs() {

@@ -16,7 +16,7 @@ use crate::ascii::TAB;
 use crate::ascii::{
     ascii_isalpha, ascii_isbdigit, ascii_isdigit, ascii_isspace, ascii_iswhite, ascii_isxdigit,
 };
-use crate::buffer::{buf_get_changedtick, col_text};
+use crate::buffer::col_text;
 use crate::change::{
     ComFlags, changed_bytes, changed_lines, del_bytes, del_char, del_lines, get_last_leader_offset,
     get_leader_len, ins_char, ins_str, truncate_line,
@@ -56,7 +56,6 @@ use crate::message::state::{MSG_SCROLL, NO_LINES_MSG};
 use crate::message::{emsg, msg, msg_keep_text, msg_start, msgmore};
 use crate::mouse::setmouse;
 use crate::mouse::state::MOUSE_DRAGGING;
-use crate::r#move::validate_virtcol;
 use crate::normal::defs::{CmdArg, OpArg};
 use crate::normal::{VISUAL_RESELECT, VISUAL_SELECT_REG};
 use crate::normal::{
@@ -70,7 +69,7 @@ use crate::os::input::{line_breakcheck, os_breakcheck};
 use crate::os::libc::{int32_t, int64_t, size_t, ssize_t};
 use crate::plines::CharsizeArg;
 use crate::plines::{VcolEnd, getvcols, getvvcol, linetabsize_str, win_charsize};
-use crate::pos::{MAXCOL, equalpos, lt, ltoreq};
+use crate::pos::{MAXCOL, equalpos, ltoreq};
 use crate::register::YREG_YANK;
 use crate::register::defs::BlockDef;
 use crate::register::{

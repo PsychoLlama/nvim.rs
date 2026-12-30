@@ -16,12 +16,10 @@ use std::rc::Rc;
 
 use crate::ascii::{ascii_iswhite, ascii_iswhite_or_nul};
 use crate::autocmd::has_event;
+use crate::buffer::buf_is_cmdwin;
 use crate::buffer::buf_spname;
-use crate::buffer::{buf_is_cmdwin, current_buf};
 use crate::change::{deleted_lines_mark, ins_bytes, ins_char, ins_char_bytes, ins_str, open_line};
-use crate::charset::{
-    ptr2cells_at, strsize, vim_is_ident_char, vim_isfilec, vim_isprintc, vim_iswordc,
-};
+use crate::charset::{ptr2cells_at, strsize, vim_is_ident_char, vim_isfilec, vim_iswordc};
 use crate::cmdexpand::defs::Expand;
 use crate::cmdexpand::{addstar, expand_cmdline, set_cmd_context};
 use crate::cursor::{check_cursor, dec_cursor, get_cursor_line_len, inc_cursor};
@@ -62,7 +60,7 @@ use crate::message::{E_INVARG, E_LISTREQ, E_PATNOTF};
 use crate::message::{
     emsg, internal_error, msg_clr_cmdline, msg_delay, msg_ext_set_kind, msg_progress,
 };
-use crate::r#move::{changed_cline_bef_curs, curs_columns, validate_cursor};
+use crate::r#move::curs_columns;
 use crate::option::vars::p_magic;
 use crate::option::vars::{
     COT_FLAGS, P_IC, P_SCS, P_WS, p_ac, p_acl, p_act, p_cpt, p_cto, p_dict, p_fic, p_ic, p_inf,

@@ -2,7 +2,7 @@
 //!
 //! [`prepare_assert_error`] opens the buffer with the sourcing position,
 //! [`fill_assert_error`] says what was expected and what arrived, and the
-//! caller publishes it with [`report_assert_error`]. Unprintable bytes are
+//! caller publishes it with [`assert_error`]. Unprintable bytes are
 //! escaped on the way in, and a long run of one character is collapsed, so
 //! that a failure over binary data is still readable.
 //!
@@ -11,11 +11,11 @@
 #![forbid(unsafe_code)]
 
 use crate::runtime::defs::ESTACK_NONE;
+use crate::runtime::sourcing_lnum;
 use core::ffi::CStr;
 
 use crate::eval::encode::{encode_tv2echo, encode_tv2string};
 use crate::eval::typval::{tv_dict_alloc, tv_equal};
-use crate::eval::vars::assert_error;
 use crate::mbyte::{char_at, char_len};
 use crate::memory::ThinCString;
 use crate::runtime::estack_sfile;
@@ -26,11 +26,6 @@ use super::AssertType;
 /// Append a literal message part.
 pub(super) fn push_lit(message: &mut Vec<u8>, text: &'static CStr) {
     message.extend_from_slice(text.to_bytes());
-}
-
-/// Line number being sourced or executed: the top of the exestack.
-pub(super) fn sourcing_lnum() -> LineNr {
-    crate::runtime::sourcing_lnum()
 }
 
 /// A fresh message, opened with the sourcing position: `script line N: `.
@@ -51,11 +46,6 @@ pub(super) fn prepare_assert_error() -> Vec<u8> {
         push_lit(&mut message, c": ");
     }
     message
-}
-
-/// Publish `message` as one `v:errors` entry.
-pub(super) fn report_assert_error(message: &[u8]) {
-    assert_error(message);
 }
 
 // ---------------------------------------------------------------------------

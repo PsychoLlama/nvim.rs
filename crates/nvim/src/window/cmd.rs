@@ -13,8 +13,10 @@
 
 use crate::autocmd::defs::AutoEvent;
 use crate::buffer::GETF_ALT;
+use crate::buffer::find_buffer_by_name;
 use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};
 use crate::keycodes::SpecialKey;
+use crate::mark::setpcmark;
 use crate::narrow::number_as_int;
 use crate::normal::FIND_IDENT;
 use crate::search::{ACTION_SPLIT, FIND_ANY, FIND_DEFINE, find_pattern_in_path};
@@ -25,7 +27,7 @@ use std::ffi::CString;
 
 use super::*;
 
-use crate::buffer::{buflist_getfile, find_buf, set_pcmark};
+use crate::buffer::{buflist_getfile, find_buf};
 use crate::cursor::check_cursor_lnum;
 use crate::ex_docmd::state::CMDMOD;
 use crate::ex_getln::curbuf_locked;
@@ -101,16 +103,12 @@ const IDENT_DEFINE: Key = Key::ascii(b'd');
 const EXTENDED: Key = Key::ascii(b'g');
 const DETACH: Key = Key::ascii(b'e');
 
-pub fn do_window(nchar: Key, prenum: c_int, xchar: Key) {
-    window_command(nchar, prenum, xchar);
-}
-
 /// One CTRL-W command: `nchar` is the letter, `prenum` the count before it
 /// (zero for none), and `xchar` the second letter of a CTRL-W g command when
 /// it has already been read.
-fn window_command(nchar: Key, prenum: c_int, xchar: Key) {
+pub fn do_window(nchar: Key, prenum: c_int, xchar: Key) {
     let Some(command) = WindowCommand::of(nchar) else {
-        beep();
+        beep_flush();
         return;
     };
     if command.ends_visual() {
@@ -129,7 +127,7 @@ fn window_command(nchar: Key, prenum: c_int, xchar: Key) {
             None => {
                 err(WinError::NoPreviewWindow);
             }
-            Some(wp) => goto_win(wp),
+            Some(wp) => win_goto(wp),
         },
         WindowCommand::Only => run_with_count(c"only", prenum),
         WindowCommand::Cycle => cycle_windows(nchar, prenum),
@@ -138,17 +136,19 @@ fn window_command(nchar: Key, prenum: c_int, xchar: Key) {
         WindowCommand::Left => goto_hor(true, prenum1),
         WindowCommand::Right => goto_hor(false, prenum1),
         WindowCommand::ToNewTab => move_to_new_tabpage(prenum),
-        WindowCommand::Top => goto_win(first_win()),
-        WindowCommand::Bottom => goto_win(lastwin_nofloating(None)),
+        WindowCommand::Top => win_goto(first_win()),
+        WindowCommand::Bottom => win_goto(lastwin_nofloating(None)),
         WindowCommand::LastUsed => goto_last_used(),
         WindowCommand::Exchange => exchange(prenum),
         WindowCommand::RotateDown => rotate(false, prenum1),
         WindowCommand::RotateUp => rotate(true, prenum1),
         WindowCommand::MoveToEdge => move_to_edge(nchar, prenum),
         WindowCommand::Equalise => equalise(),
-        WindowCommand::Taller => setheight_win(Win::current().w_height() + prenum1, Win::current()),
+        WindowCommand::Taller => {
+            win_setheight_win(Win::current().w_height() + prenum1, Win::current())
+        }
         WindowCommand::Shorter => {
-            setheight_win(Win::current().w_height() - prenum1, Win::current())
+            win_setheight_win(Win::current().w_height() - prenum1, Win::current())
         }
         WindowCommand::SetHeight => {
             let height = if prenum != 0 {
@@ -156,13 +156,17 @@ fn window_command(nchar: Key, prenum: c_int, xchar: Key) {
             } else {
                 ROWS.get() - number_as_int(MIN_SET_CH.get())
             };
-            setheight_win(height, Win::current());
+            win_setheight_win(height, Win::current());
         }
-        WindowCommand::Wider => setwidth_win(Win::current().w_width() + prenum1, Win::current()),
-        WindowCommand::Narrower => setwidth_win(Win::current().w_width() - prenum1, Win::current()),
+        WindowCommand::Wider => {
+            win_setwidth_win(Win::current().w_width() + prenum1, Win::current())
+        }
+        WindowCommand::Narrower => {
+            win_setwidth_win(Win::current().w_width() - prenum1, Win::current())
+        }
         WindowCommand::SetWidth => {
             let width = if prenum != 0 { prenum } else { COLUMNS.get() };
-            setwidth_win(width, Win::current());
+            win_setwidth_win(width, Win::current());
         }
         WindowCommand::TagPreview => {
             G_DO_TAGPREVIEW.set(tagpreview_height(prenum));
@@ -338,8 +342,8 @@ impl WindowCommand {
 fn goto_last_used() {
     let prev = prev_window().filter(|wp| !wp.config_hide() && wp.read().w_config.focusable);
     match prev {
-        None => beep(),
-        Some(wp) => goto_win(wp),
+        None => beep_flush(),
+        Some(wp) => win_goto(wp),
     }
 }
 
@@ -354,7 +358,7 @@ fn equalise() {
     } else {
         b'b'
     };
-    equal(None, false, dir);
+    win_equal(None, false, dir);
 }
 
 /// CTRL-W s / CTRL-W v. Splitting the quickfix window opens a new buffer in
@@ -363,7 +367,7 @@ fn split_or_new(nchar: Key, prenum: c_int, flags: c_int) {
     if buf_is_quickfix(Some(Buf::current())) {
         new_window(nchar, prenum);
     } else {
-        let _ = split(prenum, flags);
+        let _ = win_split(prenum, flags);
     }
 }
 
@@ -375,7 +379,7 @@ fn split_alternate(prenum: c_int) {
     } else {
         Handle::from_number(prenum)
     };
-    if find_buffer(fnum).is_none() {
+    if find_buf(fnum).is_none() {
         if prenum == 0 {
             err(WinError::NoAlternate);
         } else {
@@ -383,7 +387,7 @@ fn split_alternate(prenum: c_int) {
         }
         return;
     }
-    if !buffer_locked() && split(0, 0).is_ok() {
+    if !curbuf_locked() && win_split(0, 0).is_ok() {
         open_buffer_here(fnum);
     }
 }
@@ -417,9 +421,9 @@ fn run_with_count(cmd: &CStr, prenum: c_int) {
 /// CTRL-W w / CTRL-W W -- the `prenum`th window, or the next or previous one,
 /// wrapping around the list.
 fn cycle_windows(nchar: Key, prenum: c_int) {
-    // `ONE_WINDOW`, which counts floats, and not `one_window()`, which does not.
+    // `ONE_WINDOW`, which counts floats, and not `only_window()`, which does not.
     if FIRSTWIN.get() == LASTWIN.get() && prenum != 1 {
-        beep(); // just one window
+        beep_flush(); // just one window
         return;
     }
     let wp = if prenum != 0 {
@@ -429,7 +433,7 @@ fn cycle_windows(nchar: Key, prenum: c_int) {
     } else {
         next_focusable()
     };
-    goto_win(wp);
+    win_goto(wp);
 }
 
 /// Whether the cursor may be put in `window`: a hidden or unfocusable float is
@@ -500,7 +504,7 @@ fn move_to_new_tabpage(prenum: c_int) {
     let newtab = TabPage::current().id();
     goto_tab(oldtab, true, true);
     if Win::current().id() == wp {
-        let _ = close(Win::current(), false, false);
+        let _ = win_close(Win::current(), false, false);
     }
     if let Some(newtab) = valid_tab(newtab) {
         goto_tab(newtab, true, true);
@@ -512,7 +516,7 @@ fn move_to_new_tabpage(prenum: c_int) {
 /// right.
 fn move_to_edge(nchar: Key, prenum: c_int) {
     if only_window(Win::current(), None) {
-        beep();
+        beep_flush();
         return;
     }
     let sideways = nchar == MOVE_LEFT || nchar == MOVE_RIGHT;
@@ -555,7 +559,7 @@ fn goto_file(nchar: Key, prenum1: c_int) {
     };
     let oldtab = TabPage::current();
     let oldwin = Win::current();
-    set_pcmark();
+    setpcmark();
 
     // If 'switchbuf' has "useopen" or "usetab" and the file is already open in
     // a window, jump to it.
@@ -564,7 +568,7 @@ fn goto_file(nchar: Key, prenum1: c_int) {
     if SWB_FLAGS.get() & jump != 0 && CMDMOD.with(|m| m.cmod_tab) == 0 {
         wp = find_buffer_by_name(name.as_cstr()).and_then(swbuf_goto_win);
     }
-    if wp.is_none() && split(0, 0).is_ok() {
+    if wp.is_none() && win_split(0, 0).is_ok() {
         let cur = Win::current();
         cur.set_wo_scb(0);
         cur.set_wo_crb(0);
@@ -573,7 +577,7 @@ fn goto_file(nchar: Key, prenum1: c_int) {
             // aborted edit leaves `got_int` set, which would make the close
             // fail and leave the split behind (vim 9.2.0566).
             let old_got_int = GOT_INT.replace(false);
-            let _ = close(Win::current(), false, false);
+            let _ = win_close(Win::current(), false, false);
             GOT_INT.set(GOT_INT.get() || old_got_int);
             goto_tab_win(oldtab, oldwin);
         } else {
@@ -583,7 +587,7 @@ fn goto_file(nchar: Key, prenum1: c_int) {
     if wp.is_some() && nchar == FILE_LINE && lnum >= LineNr::ZERO {
         let cur = Win::current();
         cur.cursor().set_lnum(lnum);
-        revalidate_cursor_lnum(cur);
+        check_cursor_lnum(cur);
         first_non_blank();
     }
 }
@@ -626,12 +630,12 @@ fn window_g_command(prenum: c_int, prenum1: c_int, xchar: Key) {
         TO_NEW_TAB => goto_tab_number(-prenum1), // gT: the previous one
         Key::CTRL_I => {
             if !goto_last_used_tab() {
-                beep();
+                beep_flush();
             }
         }
         // CTRL-W ge: detach the window into an external UI window
         DETACH => detach_window(),
-        _ => beep(),
+        _ => beep_flush(),
     }
 }
 
@@ -646,7 +650,7 @@ fn g_jump_to_tag(prenum: c_int, xchar: Key) {
 /// CTRL-W ge -- hand the current window to the UI as an external window.
 fn detach_window() {
     if Win::current().w_floating() || !ui_has(UI_MULTIGRID) {
-        beep();
+        beep_flush();
         return;
     }
     let config = WinConfig {
@@ -657,10 +661,10 @@ fn detach_window() {
     };
     match win_new_float(Win::current_or_none(), false, config) {
         Ok(Some(_)) => {}
-        Ok(None) => beep(),
+        Ok(None) => beep_flush(),
         Err(e) => {
-            err_raw(e.message_or_empty());
-            beep();
+            emsg(e.message_or_empty());
+            beep_flush();
         }
     }
 }
@@ -685,27 +689,12 @@ fn langmap_adjust(c: Key) -> Key {
     }
 }
 
-/// Buffer `fnum`, if there is one.
-fn find_buffer(fnum: Option<Handle>) -> Option<Buf> {
-    find_buf(fnum)
-}
-
-/// The buffer whose name `name` expands to, if there is one.
-fn find_buffer_by_name(name: &CStr) -> Option<Buf> {
-    crate::buffer::find_buffer_by_name(name)
-}
-
 /// Edit buffer `fnum` in the current window, remembering the alternate file.
 fn open_buffer_here(fnum: Option<Handle>) {
     let _ = buflist_getfile(fnum, LineNr::ZERO, GETF_ALT, 0);
 }
 
-/// Whether the current buffer may not be changed right now.
-fn buffer_locked() -> bool {
-    curbuf_locked()
-}
-
-/// [`buffer_locked`] with the text lock as well, saying why when it holds.
+/// [`curbuf_locked`] with the text lock as well, saying why when it holds.
 fn text_or_buffer_locked() -> bool {
     check_text_or_curbuf_locked(None)
 }
@@ -720,11 +709,6 @@ fn grab_filename(prenum1: c_int, lnum: &mut LineNr) -> Option<XString> {
 fn edit_file(name: &CStr) -> Result<(), Failed> {
     let lnum = newlnum::LASTL as LineNr;
     do_ecmd(None, Some(name), None, None, lnum, EcmdFlags::HIDE, None)
-}
-
-/// Clamp `window`'s cursor line into its buffer.
-fn revalidate_cursor_lnum(window: Win) {
-    check_cursor_lnum(window);
 }
 
 /// Put the cursor on the first non-blank of its line.

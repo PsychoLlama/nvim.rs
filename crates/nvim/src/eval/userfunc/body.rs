@@ -12,6 +12,7 @@ use crate::cstr::byte_at;
 use crate::ex_docmd::check_for_word_in;
 use crate::memory::XString;
 use crate::runtime::sourced_lnum_of;
+use crate::runtime::sourcing_lnum;
 use crate::semsg;
 use crate::swmsg;
 use core::ffi::c_int;

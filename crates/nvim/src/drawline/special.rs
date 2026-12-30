@@ -372,7 +372,7 @@ impl Cells {
         }
         if DY_FLAGS.get() & OPT_DY_FLAG_UHEX != 0 && window.wo_rl() != 0 {
             // Reverse "<12>".
-            mirror_ascii(text);
+            text.reverse();
         }
         (wlv.extra_fill, wlv.extra_last) = (ScreenChar::EMPTY, ScreenChar::EMPTY);
         // The first byte is this cell; the rest is the run.

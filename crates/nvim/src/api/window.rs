@@ -27,7 +27,6 @@ use crate::api::private::validate::{
 use crate::lua::executor::nlua_call_ref_onto;
 use crate::message::E_AUTOCMD_CLOSE;
 use crate::message::emsg;
-use crate::r#move::{update_topline, validate_cursor};
 use crate::narrow::number_as_int;
 use crate::os::libc::{int64_t, size_t};
 use crate::plines::win_get_fill;
@@ -106,8 +105,8 @@ pub fn nvim_win_set_cursor(win: WindowHandle, pos: Array) -> Result<(), Error> {
         None,
         CtxSwitchFlags::NO_EVENTS | CtxSwitchFlags::NO_DISPLAY,
     );
-    update_topline(Win::current());
-    validate_cursor(Win::current());
+    Win::current().update_topline();
+    Win::current().validate_cursor();
     switch.restore();
     w.redraw_later(UPD_VALID);
     w.set_w_redr_status(true);

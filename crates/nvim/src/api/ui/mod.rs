@@ -59,7 +59,7 @@ use crate::ui::state::{
     UI_CMDLINE, UI_EXT_COUNT, UI_HL_STATE, UI_LINEGRID, UI_MESSAGES, UI_MULTIGRID, UI_POPUPMENU,
 };
 use crate::ui::{
-    Reach, each_ui_reached, ui_active, ui_attach_impl, ui_call_ui_send, ui_can_attach_more,
+    Reach, each_ui_reached, ui_attach_impl, ui_call_ui_send, ui_can_attach_more, ui_count,
     ui_detach_impl, ui_grid_resize, ui_is_attached, ui_refresh, ui_set_ext_option, with_ui,
 };
 use core::ffi::CStr;
@@ -141,7 +141,7 @@ pub(crate) fn ui_detach_others(keep_chan: u64) -> usize {
 /// Used at startup by `--embed` without `--headless`, where the editor must
 /// not draw anything until it knows the terminal size.
 pub fn remote_ui_wait_for_attach() {
-    eventloop::wait(Drain::Events, -1, || ui_active() != 0);
+    eventloop::wait(Drain::Events, -1, || ui_count() != 0);
 }
 
 /// Attaches the calling channel as a UI of `width` by `height` cells.

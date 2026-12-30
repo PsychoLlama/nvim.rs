@@ -184,7 +184,7 @@ fn walk_display(bytes: &[u8], emit: &mut impl FnMut(Shown<'_>)) -> c_int {
         let len = cluster_len(rest);
         if len > 1 {
             let c = char_at(rest);
-            if vim_isprintc(c) {
+            if cells::is_printable(c) {
                 cells += cells_at(rest);
             } else {
                 if at > run {

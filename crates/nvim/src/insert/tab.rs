@@ -97,7 +97,7 @@ pub(crate) fn ins_tab() -> bool {
     if INS_START_BLANK_VCOL.get() == ColNr::MAX
         && Win::current().cursor().lnum() == INS_START.get().lnum
     {
-        INS_START_BLANK_VCOL.set(nolist_virtcol());
+        INS_START_BLANK_VCOL.set(get_nolist_virtcol());
     }
     if echeck_abbr(Key::TAB, true) {
         return false;
@@ -117,7 +117,7 @@ pub(crate) fn ins_tab() -> bool {
             || (tabstops(StopList::Tab) == 1 && Buf::current().first_tab_stop() != sw_value())
             || (tabstops(StopList::Tab) == 0
                 && Buf::current().b_p_ts() != OptInt::from(sw_value())));
-    let soft_tab = tabstops(StopList::SoftTab) != 0 || sts_value() != 0;
+    let soft_tab = tabstops(StopList::SoftTab) != 0 || get_sts_value() != 0;
     if Buf::current().b_p_et() == 0 && !smart_tab && !soft_tab {
         // Nothing special: insert TAB like a normal character.
         return true;
@@ -137,13 +137,13 @@ pub(crate) fn ins_tab() -> bool {
     let mut temp = if p_sta() && ind {
         // A tab in the indent uses 'shiftwidth'.
         let sw = sw_value();
-        sw - nolist_virtcol().get() % sw
+        sw - get_nolist_virtcol().get() % sw
     } else if tabstops(StopList::SoftTab) > 0 || Buf::current().b_p_sts() != 0 {
-        let sts = OptInt::from(sts_value());
-        Buf::current().stop_padding(StopList::SoftTab, nolist_virtcol(), sts)
+        let sts = OptInt::from(get_sts_value());
+        Buf::current().stop_padding(StopList::SoftTab, get_nolist_virtcol(), sts)
     } else {
         let ts = Buf::current().b_p_ts();
-        Buf::current().stop_padding(StopList::Tab, nolist_virtcol(), ts)
+        Buf::current().stop_padding(StopList::Tab, get_nolist_virtcol(), ts)
     };
 
     // The first space goes in with `ins_char`, which in Replace mode
@@ -165,7 +165,7 @@ pub(crate) fn ins_tab() -> bool {
 
     // With 'expandtab' off, put TABs back where the spaces will do.
     if Buf::current().b_p_et() == 0
-        && (tabstops(StopList::SoftTab) > 0 || sts_value() > 0 || (p_sta() && ind))
+        && (tabstops(StopList::SoftTab) > 0 || get_sts_value() > 0 || (p_sta() && ind))
     {
         tab_spaces_to_tabs();
     }
@@ -384,22 +384,10 @@ fn stop_arrow_failed() -> bool {
     stop_arrow().is_err()
 }
 
-/// The cursor's virtual column, as it would be with 'list' off.
-#[inline(always)]
-fn nolist_virtcol() -> ColNr {
-    get_nolist_virtcol()
-}
-
 /// The effective 'shiftwidth' of the current buffer.
 #[inline(always)]
 fn sw_value() -> c_int {
     get_sw_value(Buf::current())
-}
-
-/// The effective 'softtabstop' of the current buffer.
-#[inline(always)]
-fn sts_value() -> c_int {
-    get_sts_value()
 }
 
 /// How many stops the current buffer's `which` list holds.

@@ -54,7 +54,7 @@ use crate::types::ApiString;
 use crate::types::{Handle, Integer, LIST_LEN_MAY_KNOW, LineNr, OptInt, VarLock, Vv};
 use crate::ui::ui_call_error_exit;
 use crate::window::{
-    goto_tabpage, make_tabpages, make_windows, only_one_window, win_close, win_count, win_enter,
+    goto_tab_number, make_tabpages, make_windows, only_one_window, win_close, win_count, win_enter,
     win_equal,
 };
 
@@ -256,7 +256,7 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
         passes += 1;
         if dorewind {
             if parm.window_layout == WIN_TABS.cast_signed() {
-                goto_tabpage(1);
+                goto_tab_number(1);
             } else {
                 first_win().make_current();
             }
@@ -264,7 +264,7 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
             if TabPage::current().next().is_none() {
                 break;
             }
-            goto_tabpage(0);
+            goto_tab_number(0);
         } else {
             let Some(next) = Win::current().next() else {
                 break;
@@ -308,7 +308,7 @@ pub(crate) fn create_windows(parm: &mut MainParams) {
     }
 
     if parm.window_layout == WIN_TABS.cast_signed() {
-        goto_tabpage(1);
+        goto_tab_number(1);
     } else if parm.window_count > 1 || !win_valid(startup_curwin.id()) {
         // -o/-O, or the scripts' window was closed: the first window.
         first_win().make_current();
@@ -355,7 +355,7 @@ pub(crate) fn edit_buffers(parm: &MainParams) {
                 if TabPage::current().next().is_none() {
                     break;
                 }
-                goto_tabpage(0);
+                goto_tab_number(0);
                 if i == 1 {
                     p_shm_save = Some(p_shm(CStr::to_owned));
                     let mut shm = b"F".to_vec();
@@ -406,7 +406,7 @@ pub(crate) fn edit_buffers(parm: &MainParams) {
     }
 
     if parm.window_layout == WIN_TABS.cast_signed() {
-        goto_tabpage(1);
+        goto_tab_number(1);
     }
     // The release order is load-bearing: entering the first non-preview
     // window below fires `WinEnter`/`BufEnter` but still no `WinLeave`.

@@ -12,6 +12,7 @@ use super::*;
 use crate::grid::{SCHAR_BUF_SIZE, default_grid_ref, default_gridview, schar_text};
 use crate::narrow::len_as_integer;
 use crate::narrow::number_as_int;
+use crate::runtime::sourcing_name_bytes;
 use crate::window::Z_INDEX_MESSAGES;
 use crate::winlayer::Win;
 use core::ffi::{c_int, c_uint};
@@ -294,7 +295,7 @@ pub(crate) fn inc_msg_scrolled() {
     if with_vim_var_str(Vv::Scrollstart, CStr::is_empty) {
         // v:scrollstart is empty: set it to the script/function name and
         // line number the scrolling started at.
-        let start = match crate::runtime::sourcing_name_copy() {
+        let start = match sourcing_name_bytes() {
             None => gettext(c"Unknown").to_bytes().to_vec(),
             Some(name) => {
                 // Upstream sizes the buffer for the name and forty bytes.

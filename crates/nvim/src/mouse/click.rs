@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::eval::typval::TV_INITIAL_VALUE;
+use crate::window::global_stl_height;
 
 use super::*;
 use crate::cstr;
@@ -25,7 +26,7 @@ use crate::mouse::state::{MOUSE_GRID, MOUSE_ROW};
 use crate::normal::{visual_active, visual_anchor, visual_mode};
 use crate::option::vars::p_ch;
 use crate::plines::getvcol;
-use crate::pos::{lt, ltoreq};
+use crate::pos::ltoreq;
 use crate::types::{OptInt, TypVal};
 use crate::ui::state::ROWS;
 use crate::ui::ui_flush;
@@ -182,8 +183,8 @@ fn leaves_selection(m_pos_flag: c_int, mut m_pos: Pos) -> bool {
             || (visual.lnum < cursor.lnum
                 && (m_pos.lnum < visual.lnum || cursor.lnum < m_pos.lnum));
     }
-    if (ltoreq(cursor, visual) && (lt(m_pos, cursor) || lt(visual, m_pos)))
-        || (lt(visual, cursor) && (lt(m_pos, visual) || lt(cursor, m_pos)))
+    if (ltoreq(cursor, visual) && (m_pos.is_before(cursor) || visual.is_before(m_pos)))
+        || (visual.is_before(cursor) && (m_pos.is_before(visual) || cursor.is_before(m_pos)))
     {
         return true;
     }

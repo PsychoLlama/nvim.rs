@@ -116,7 +116,7 @@ pub(crate) fn current_search(count: c_int, forward: bool) -> Result<(), NoMatch>
     // Correct the cursor when 'selection' is exclusive.
     if visual_active()
         && P_SEL.first_byte() == b'e'
-        && lt(visual_anchor(), Win::current().w_cursor())
+        && visual_anchor().is_before(Win::current().w_cursor())
     {
         dec_cursor();
     }
@@ -125,7 +125,7 @@ pub(crate) fn current_search(count: c_int, forward: bool) -> Result<(), NoMatch>
     // Visual area, skip the first backward search, or it would not
     // move.
     let skip_first_backward =
-        forward && visual_active() && lt(Win::current().w_cursor(), visual_anchor());
+        forward && visual_active() && Win::current().w_cursor().is_before(visual_anchor());
 
     let orig_pos = Win::current().w_cursor(); // where the cursor started
     let mut pos = orig_pos; // position after the pattern
@@ -161,7 +161,7 @@ pub(crate) fn current_search(count: c_int, forward: bool) -> Result<(), NoMatch>
 
     // Put the cursor after the match.
     Win::current().set_w_cursor(found.end);
-    if lt(visual_anchor(), found.end) && forward {
+    if visual_anchor().is_before(found.end) && forward {
         if skip_first_backward {
             // Put the cursor on the start of the match.
             Win::current().set_w_cursor(found.start);
@@ -169,7 +169,7 @@ pub(crate) fn current_search(count: c_int, forward: bool) -> Result<(), NoMatch>
             // Put the cursor on the last character of the match.
             dec_cursor();
         }
-    } else if visual_active() && lt(Win::current().w_cursor(), visual_anchor()) && forward {
+    } else if visual_active() && Win::current().w_cursor().is_before(visual_anchor()) && forward {
         Win::current().set_w_cursor(found.start);
     }
     set_visual_active(true);

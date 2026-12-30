@@ -16,12 +16,22 @@ use crate::autocmd::fire_autocmds;
 use crate::buffer::DOBUF_DEL;
 use crate::buffer::DOBUF_UNLOAD;
 use crate::buffer::DOBUF_WIPE;
+use crate::buffer::buf_hide;
 use crate::ex_cmds2::CCGD_AW;
 use crate::ex_cmds2::CCGD_EXCMD;
 use crate::ex_cmds2::CCGD_FORCEIT;
+use crate::ex_cmds2::check_changed_any;
+use crate::ex_docmd::check_more;
+use crate::ex_docmd::not_exiting;
+use crate::ex_getln::curbuf_locked;
+use crate::ex_getln::text_locked;
+use crate::ex_getln::text_locked_msg;
 use crate::message::emsg;
+use crate::startup::getout;
 use crate::types::CmdIdx;
 use crate::types::WinKind;
+use crate::window::close_others;
+use crate::window::only_one_window;
 use crate::winfloat::win_float_close;
 use crate::winlayer::TabPage;
 use core::ffi::CStr;
@@ -56,8 +66,8 @@ use crate::ui::{ui_call_error_exit, ui_call_suspend, ui_flush};
 use crate::undo::{buf_is_changed, curbuf_is_changed};
 
 use crate::window::{
-    find_tabpage, goto_tabpage, trigger_tabclosedpre, valid_tabpage, win_close, win_close_othertab,
-    win_goto, win_valid, window_layout_locked,
+    find_tabpage, goto_tab_number, trigger_tabclosedpre, valid_tabpage, win_close,
+    win_close_othertab, win_goto, win_valid, window_layout_locked,
 };
 
 use crate::winlayer::{Buf, Win, WinId, first_tab, first_window, last_window, tabs, windows};
@@ -379,7 +389,7 @@ pub(crate) fn ex_tabonly(excmd: &mut ExArg) {
     if excmd.errmsg.is_some() {
         return;
     }
-    goto_tabpage(tab_number);
+    goto_tab_number(tab_number);
 
     // Close the first tab page that is not this one, and start again —
     // closing one may close others through autocommands, so the list
@@ -575,57 +585,7 @@ fn only_tab() -> bool {
     first_tab().is_none_or(|tp| tp.next().is_none())
 }
 
-/// `buf_hide()` as checked code.
-fn buf_hide(buffer: Buf) -> bool {
-    crate::buffer::buf_hide(buffer)
-}
-
-/// `check_changed_any()` as checked code.
-fn check_changed_any(hidden: bool, unload: bool) -> bool {
-    crate::ex_cmds2::check_changed_any(hidden, unload)
-}
-
 /// Whether leaving would abandon no unedited argument-list file.
 fn may_leave(forceit: bool) -> bool {
     crate::ex_docmd::argopt::unedited_files(forceit).is_none()
-}
-
-/// The refusal to leave such a file: E173, or the 'confirm' dialog's "No".
-fn check_more(forceit: bool) -> Result<(), Failed> {
-    crate::ex_docmd::argopt::check_more(forceit)
-}
-
-/// `close_others()` as checked code.
-fn close_others(message: c_int, forceit: c_int, ignore_pinned: bool) {
-    crate::window::close_others(message, forceit, ignore_pinned)
-}
-
-/// `curbuf_locked()` as checked code.
-fn curbuf_locked() -> bool {
-    crate::ex_getln::curbuf_locked()
-}
-
-/// `getout()` as checked code.
-fn getout(exitval: c_int) -> ! {
-    crate::startup::getout(exitval)
-}
-
-/// `not_exiting()` as checked code.
-fn not_exiting(save_exiting: bool) {
-    crate::ex_docmd::source::not_exiting(save_exiting)
-}
-
-/// `only_one_window()` as checked code.
-fn only_one_window() -> bool {
-    crate::window::only_one_window()
-}
-
-/// `text_locked()` as checked code.
-fn text_locked() -> bool {
-    crate::ex_getln::text_locked()
-}
-
-/// `text_locked_msg()` as checked code.
-fn text_locked_msg() {
-    crate::ex_getln::text_locked_msg()
 }

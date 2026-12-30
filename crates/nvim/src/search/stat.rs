@@ -83,7 +83,7 @@ impl Counted {
     /// Whether the remembered numbers still describe the current buffer,
     /// pattern and cursor position.
     fn still_holds(&self, cursor_pos: Pos) -> bool {
-        VarNumber::from(self.chgtick) == buf_get_changedtick(Buf::current())
+        VarNumber::from(self.chgtick) == Buf::current().b_changedtick()
             && self.pat.as_deref().is_some_and(last_used_pattern_is)
             && equalpos(self.at, cursor_pos)
             && self.buf == Some(Buf::current().id())
@@ -102,7 +102,7 @@ impl Counted {
     /// Record what the numbers were counted from.
     fn remember(&mut self, at: Pos) {
         self.pat = last_search_pat();
-        self.chgtick = number_as_int(buf_get_changedtick(Buf::current()));
+        self.chgtick = number_as_int(Buf::current().b_changedtick());
         self.buf = Some(Buf::current().id());
         self.at = at;
     }
@@ -207,8 +207,8 @@ fn update_search_stat(
 
     // Having moved past the remembered position in the direction
     // opposite to the search means the count wrapped around.
-    let wraparound =
-        (dirc == '?' as c_int && lt(c.at, pos)) || (dirc == '/' as c_int && lt(pos, c.at));
+    let wraparound = (dirc == '?' as c_int && c.at.is_before(pos))
+        || (dirc == '/' as c_int && pos.is_before(c.at));
 
     // If anything relevant changed, the count has to be recomputed.
     if !c.still_holds(cursor_pos)
@@ -286,7 +286,7 @@ fn update_search_stat(
             c.cnt += 1;
             if ltoreq(c.at, pos) {
                 c.cur = c.cnt;
-                if lt(pos, endpos) {
+                if pos.is_before(endpos) {
                     c.exact_match = true;
                 }
             }

@@ -127,15 +127,10 @@ impl ComItem {
     }
 }
 
-/// The byte at `at` of `text` as the C's `int`, NUL past its end.
-fn at(text: &[u8], at: usize) -> u8 {
-    byte_at(text, at)
-}
-
 /// How many bytes of white space start at `from`.
 fn white_run(text: &[u8], from: usize) -> usize {
     let mut n = 0;
-    while ascii_iswhite(c_int::from(at(text, from + n))) {
+    while ascii_iswhite(c_int::from(byte_at(text, from + n))) {
         n += 1;
     }
     n
@@ -148,17 +143,17 @@ fn white_run(text: &[u8], from: usize) -> usize {
 /// not match, since a line may mix tabs and spaces.
 fn leader_match(line: &[u8], i: usize, leader: &[u8]) -> Option<usize> {
     let mut skip = 0;
-    if ascii_iswhite(c_int::from(at(leader, 0))) {
-        if i == 0 || !ascii_iswhite(c_int::from(at(line, i - 1))) {
+    if ascii_iswhite(c_int::from(byte_at(leader, 0))) {
+        if i == 0 || !ascii_iswhite(c_int::from(byte_at(line, i - 1))) {
             return None; // missing white space
         }
         skip = white_run(leader, 0);
     }
     let mut j = 0;
-    while at(leader, skip + j) != 0 && at(leader, skip + j) == at(line, i + j) {
+    while byte_at(leader, skip + j) != 0 && byte_at(leader, skip + j) == byte_at(line, i + j) {
         j += 1;
     }
-    if at(leader, skip + j) != 0 {
+    if byte_at(leader, skip + j) != 0 {
         return None; // the leader ran past what the line has
     }
     Some(j)
@@ -167,7 +162,7 @@ fn leader_match(line: &[u8], i: usize, leader: &[u8]) -> Option<usize> {
 /// Whether the `b` flag is satisfied at `i`: there must be white space or the
 /// end of the line after the leader.
 fn blank_after(line: &[u8], i: usize) -> bool {
-    ascii_iswhite(c_int::from(at(line, i))) || at(line, i) == 0
+    ascii_iswhite(c_int::from(byte_at(line, i))) || byte_at(line, i) == 0
 }
 
 /// [`get_leader_len`] when only the length is wanted.
@@ -208,7 +203,7 @@ pub fn get_leader_len(
     let mut i = white_run(line, 0); // leading white space is ignored
 
     // Repeat to match several nested comment strings.
-    while at(line, i) != 0 {
+    while byte_at(line, i) != 0 {
         let mut found_one = false;
         let mut list = com;
         while !list.is_empty() {
@@ -358,7 +353,7 @@ pub fn get_last_leader_offset(line: &[u8], skip_first: bool) -> (c_int, Option<C
                 // is white space: otherwise C's `*` would look like the
                 // middle of a comment wherever it appears.
                 let mut k = 0;
-                while k <= i && ascii_iswhite(c_int::from(at(line, k))) {
+                while k <= i && ascii_iswhite(c_int::from(byte_at(line, k))) {
                     k += 1;
                 }
                 if k < i {

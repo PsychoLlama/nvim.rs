@@ -11,11 +11,12 @@
 #![forbid(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use crate::extmark::decor_free;
+use crate::extmark::decor_type_flags;
 use core::ffi::c_int;
 
 use super::{
-    Buf, EXTMARK_NONE, free_decor, itr_current, itr_get, itr_get_ext, itr_get_overlap, itr_next,
-    itr_step_overlap, ns_destroy, tree_clear, tree_get_alt, tree_lookup_ns, type_flags,
+    Buf, EXTMARK_NONE, itr_current, itr_get, itr_get_ext, itr_get_overlap, tree_lookup_ns,
 };
 use crate::extmark::ExtmarkType;
 use crate::extmark::mark::{MarkCursor, MarkPair, MarkPos, mt_decor, mt_decor_any};
@@ -49,7 +50,7 @@ pub fn extmark_get(
         }
 
         while under_limit(&array) {
-            let Some(pair) = itr_step_overlap(&mut buffer.marktree(), &mut iter) else {
+            let Some(pair) = buffer.marktree().next_overlap(&mut iter) else {
                 break;
             };
             push_mark(&mut array, ns_id, type_filter, pair);
@@ -72,10 +73,10 @@ pub fn extmark_get(
             break;
         }
         if !mark.is_end() {
-            let end = tree_get_alt(&mut buffer.marktree(), mark, None);
+            let end = buffer.marktree().other_half(mark, None);
             push_mark(&mut array, ns_id, type_filter, MarkPair::new(mark, end));
         }
-        itr_next(&mut buffer.marktree(), &mut iter);
+        buffer.marktree().next(&mut iter);
     }
     array
 }
@@ -90,7 +91,7 @@ fn push_mark(array: &mut Vec<MarkPair>, ns_id: uint32_t, type_filter: ExtmarkTyp
         if !mt_decor_any(mark.start) {
             return;
         }
-        if type_flags(mt_decor(mark.start)) & type_filter == 0 {
+        if decor_type_flags(mt_decor(mark.start)) & type_filter == 0 {
             return;
         }
     }
@@ -106,7 +107,7 @@ pub fn extmark_from_id(buffer: Buf, ns_id: uint32_t, id: uint32_t) -> MarkPair {
         return MarkPair::new(mark, mark);
     }
     debug_assert!(mark.pos.row >= 0, "mark.pos.row >= 0");
-    let end = tree_get_alt(&mut buffer.marktree(), mark, None);
+    let end = buffer.marktree().other_half(mark, None);
 
     MarkPair::new(mark, end)
 }
@@ -136,16 +137,16 @@ pub fn extmark_free_all(buffer: Buf) {
 
         // Don't free mark.decor twice for a paired mark.
         if !(mark.is_paired() && mark.is_end()) {
-            free_decor(mt_decor(mark));
+            decor_free(mt_decor(mark));
         }
 
-        itr_next(&mut buffer.marktree(), &mut iter);
+        buffer.marktree().next(&mut iter);
     }
 
-    tree_clear(&mut buffer.marktree());
+    buffer.marktree().clear();
 
     buffer.edit().b_signcols.max = 0;
     buffer.edit().b_signcols.count = [0; 9];
 
-    ns_destroy(&mut buffer.extmark_ns());
+    buffer.extmark_ns().clear();
 }

@@ -44,7 +44,7 @@ use crate::tag::state::G_TAG_AT_CURSOR;
 use crate::tag::{TagCmd, do_tag};
 use crate::types::{ColNr, Failed, LineNr};
 use crate::undo::curbuf_is_changed;
-use crate::window::check_can_set_curbuf_disabled;
+use crate::window::winfixbuf_allows;
 use core::ffi::{CStr, c_int};
 use i18n::gettext;
 
@@ -359,7 +359,7 @@ pub(crate) fn nv_tagpop(cmd_arg: &mut CmdArg) {
 
 /// `gf`, `gF` and `[f`: edit the file named under the cursor.
 pub(crate) fn nv_gotofile(cmd_arg: &mut CmdArg) {
-    if check_text_or_curbuf_locked(Some(cmd_arg.op())) || check_can_set_curbuf_disabled().is_err() {
+    if check_text_or_curbuf_locked(Some(cmd_arg.op())) || winfixbuf_allows().is_err() {
         return;
     }
     // `gF` also takes a line number off the end of the name.

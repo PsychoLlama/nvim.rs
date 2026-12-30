@@ -779,7 +779,7 @@ fn goto_match(
         && !saved.is_current()
     {
         // Return the cursor to where it was.
-        validate_cursor(Win::current());
+        Win::current().validate_cursor();
         redraw_later(Win::current(), UPD_VALID);
         win_enter(saved, true);
     }

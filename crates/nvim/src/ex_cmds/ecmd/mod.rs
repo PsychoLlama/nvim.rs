@@ -26,7 +26,7 @@ mod switch;
 use self::switch::{Switch, delbuf_msg, switch_to_other_buffer};
 use crate::arglist::check_arg_idx;
 use crate::autocmd::defs::AutoEvent;
-use crate::buffer::{BFA_KEEP_UNDO, KEYMAP_INIT, current_buf};
+use crate::buffer::{BFA_KEEP_UNDO, KEYMAP_INIT};
 use crate::ex_cmds::say;
 use crate::ex_cmds2::{CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT, CCGD_MULTWIN};
 use crate::fileio::{READ_KEEP_UNDO, READ_NOWINENTER, ReadFlags};
@@ -60,7 +60,7 @@ use crate::keymap::keymap_init;
 use crate::mark::set_last_cursor;
 use crate::message::msg_check_for_delay;
 use crate::message::state::{MSG_LISTDO_OVERWRITE, MSG_SCROLL, MSG_SCROLLED_IGN};
-use crate::r#move::{changed_line_abv_curs, update_topline};
+use crate::r#move::changed_line_abv_curs;
 use crate::normal::reset_visual;
 use crate::option::defs::{OptionSetFlags, ShmFlag};
 use crate::option::vars::{p_awa, p_sol, p_ur, p_verbose};
@@ -247,7 +247,7 @@ pub(crate) fn do_ecmd(
         .map(CStr::to_owned);
     let mut frame = Frame {
         oldwin,
-        old_curbuf: BufRef::of_opt(current_buf()),
+        old_curbuf: BufRef::of_opt(Buf::current_or_none()),
         redraw_off: None,
         did_set_swapcommand: false,
     };
@@ -752,7 +752,7 @@ fn recenter(so: ScrollOff, topline: LineNr, has_command: bool) {
         // force the cursor to be vertically centered in the window
         so.set(999);
     }
-    update_topline(Win::current());
+    Win::current().update_topline();
     Win::current().set_w_scbind_pos(plines_m_win_fill(
         Win::current(),
         LineNr::ONE,

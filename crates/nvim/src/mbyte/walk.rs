@@ -61,7 +61,7 @@ pub fn char_count(bytes: &[u8]) -> usize {
 /// as an escape whose cells are not the character's.
 fn coladd_drops(text: &[u8]) -> bool {
     text.first().is_none_or(|&byte| byte != TAB)
-        && vim_isprintc(char_at(text))
+        && ::cells::is_printable(char_at(text))
         && ptr2cells_at(text) > 1
 }
 

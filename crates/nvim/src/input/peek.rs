@@ -73,7 +73,7 @@ fn esc_leaves_insert(at: &mut CursorAt) -> bool {
     if deleted {
         unshowmode(true);
     }
-    validate_cursor(Win::current());
+    Win::current().validate_cursor();
     let win = Win::current();
     let old_wcol = win.w_wcol();
     let old_wrow = win.w_wrow();

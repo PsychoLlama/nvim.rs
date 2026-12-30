@@ -97,7 +97,7 @@ fn ends_change() -> bool {
 pub(crate) fn ins_left() {
     let end_change = ends_change();
     may_open_fold_hor();
-    hide_dollar();
+    undisplay_dollar();
 
     let tpos = Win::current().w_cursor();
     if oneleft().is_ok() {
@@ -129,7 +129,7 @@ pub(crate) fn ins_left() {
 /// `<Home>`, and `<C-Home>` -- which goes to the first line first.
 pub(crate) fn ins_home(c: Key) {
     may_open_fold_hor();
-    hide_dollar();
+    undisplay_dollar();
 
     let tpos = Win::current().w_cursor();
     if c == SpecialKey::CHome {
@@ -150,7 +150,7 @@ pub(crate) fn ins_home(c: Key) {
 /// `<End>`, and `<C-End>` -- which goes to the last line first.
 pub(crate) fn ins_end(c: Key) {
     may_open_fold_hor();
-    hide_dollar();
+    undisplay_dollar();
 
     let tpos = Win::current().w_cursor();
     if c == SpecialKey::CEnd {
@@ -173,7 +173,7 @@ pub(crate) fn ins_end(c: Key) {
 pub(crate) fn ins_s_left() {
     let end_change = ends_change();
     may_open_fold_hor();
-    hide_dollar();
+    undisplay_dollar();
 
     if Win::current().cursor().lnum() > LineNr::ONE || Win::current().cursor().col() > ColNr::ZERO {
         start_arrow_changing(InsertEnd::cursor(), end_change, SpecialKey::SLeft.into());
@@ -189,7 +189,7 @@ pub(crate) fn ins_s_left() {
 pub(crate) fn ins_right() {
     let end_change = ends_change();
     may_open_fold_hor();
-    hide_dollar();
+    undisplay_dollar();
 
     if gchar_cursor() != Codepoint::NUL || virtual_active(Win::current()) {
         start_arrow_changing(InsertEnd::cursor(), end_change, SpecialKey::Right.into());
@@ -238,7 +238,7 @@ pub(crate) fn ins_s_right() {
     // every step stops at the NUL.
     let end_change = ends_change();
     may_open_fold_hor();
-    hide_dollar();
+    undisplay_dollar();
 
     if Win::current().cursor().lnum() < Buf::current().line_count()
         || gchar_cursor() != Codepoint::NUL
@@ -261,7 +261,7 @@ pub(crate) fn ins_s_right() {
 pub(crate) fn ins_updown(up: bool, startcol: bool) {
     let old_topline = Win::current().w_topline();
     let old_topfill = Win::current().w_topfill();
-    hide_dollar();
+    undisplay_dollar();
 
     let tpos = Win::current().w_cursor();
     let moved = if up {
@@ -295,13 +295,13 @@ pub(crate) fn ins_updown(up: bool, startcol: bool) {
 /// `<PageUp>` and `<PageDown>` in Insert mode -- or, with CTRL, the previous
 /// and next tab page.
 pub(crate) fn ins_page(back: bool) {
-    hide_dollar();
+    undisplay_dollar();
 
     if MOD_MASK.get().has(ModMask::CTRL) {
         // <C-PageUp>/<C-PageDown>: another tab page, if there is one.
         if first_tab().is_some_and(|tp| tp.next().is_some()) {
             start_arrow_at(InsertEnd::cursor(), Key::NUL);
-            goto_tabpage(if back { -1 } else { 0 });
+            goto_tab_number(if back { -1 } else { 0 });
         }
         return;
     }
@@ -320,12 +320,6 @@ pub(crate) fn ins_page(back: bool) {
 #[inline(always)]
 fn beep_cursor() {
     vim_beep(OPT_BO_FLAG_CURSOR as ::core::ffi::c_uint)
-}
-
-/// Take the `$` 'cpoptions' puts at the end of a change off the screen.
-#[inline(always)]
-fn hide_dollar() {
-    undisplay_dollar()
 }
 
 /// End the undoable insert before `move_key` (`NUL` for an uncaptured

@@ -284,11 +284,11 @@ pub fn ins_compl_accept_char(c: Codepoint) -> bool {
         // Command line and omni completion take just about any printable
         // character, but do stop at white space.
         CtrlXMode::Cmdline | CtrlXMode::CmdlineCtrlX | CtrlXMode::Omni => {
-            let isprintc = vim_isprintc(c);
+            let isprintc = cells::is_printable(c);
             isprintc && !ascii_iswhite(c)
         }
         // For whole-line completion a space can be part of the line.
-        CtrlXMode::WholeLine => vim_isprintc(c),
+        CtrlXMode::WholeLine => cells::is_printable(c),
         _ => vim_iswordc(c),
     }
 }
@@ -374,11 +374,6 @@ pub(crate) fn ins_compl_long_shown_match() -> bool {
 pub(crate) fn completeopt_flags() -> c_uint {
     let local = Buf::current_or_none().map_or(0, |buf| buf.b_cot_flags());
     if local != 0 { local } else { COT_FLAGS.get() }
-}
-
-/// [`completeopt_flags`] under the name the rest of the editor calls it by.
-pub fn get_cot_flags() -> c_uint {
-    completeopt_flags()
 }
 
 pub fn ins_compl_active() -> bool {

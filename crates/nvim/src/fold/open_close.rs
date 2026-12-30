@@ -12,7 +12,6 @@ use crate::cursor::check_cursor_col;
 use crate::diff::diff_lnum_win;
 use crate::drawscreen::{UPD_INVERTED, redraw_buf_later, redraw_curbuf_later};
 use crate::message::emsg;
-use crate::r#move::changed_window_setting;
 use crate::option::vars::p_fcl;
 use crate::os::libc::int64_t;
 use crate::types::{ColNr, Failed, LineNr, Pos};
@@ -122,7 +121,7 @@ pub(super) fn new_fold_level_win(win: Win) {
         win.with_folds(Folds::follow_level);
         win.set_w_fold_manual(false);
     }
-    changed_window_setting(win);
+    win.changed_window_setting();
 }
 
 /// Apply 'foldlevel' to all folds that don't contain the cursor.
@@ -135,7 +134,7 @@ pub fn fold_check_close() {
     let (lnum, level) = (win.cursor().lnum(), win.wo_fdl());
     let changed = win.with_folds(|folds| folds.close_others(lnum, level));
     if changed {
-        changed_window_setting(win);
+        win.changed_window_setting();
     }
 }
 
@@ -176,7 +175,7 @@ pub fn fold_create(window: Win, start_pos: Pos, end_pos: Pos) {
     if win.with_folds(|folds| folds.create(span, foldlevel)) {
         win.set_w_fold_manual(true);
     }
-    changed_window_setting(win);
+    win.changed_window_setting();
 }
 
 /// `start` — delete all folds from start to end when not 0
@@ -215,7 +214,7 @@ pub fn delete_fold(window: Win, start: LineNr, end: LineNr, recursive: c_int, ha
         }
         lnum = span.last + 1;
         did_one = true;
-        changed_window_setting(win);
+        win.changed_window_setting();
     }
     if !did_one {
         emsg_nofold();
@@ -286,7 +285,7 @@ impl Win {
             self.set_w_fold_manual(true);
         }
         if changed == Changed::Some {
-            changed_window_setting(self);
+            self.changed_window_setting();
         }
         changed
     }

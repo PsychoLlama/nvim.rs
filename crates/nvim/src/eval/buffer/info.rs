@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::buffer::buf_get_changedtick;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::{DictRef, ListRef};
 use crate::os::libc::ptrdiff_t;
@@ -37,7 +36,7 @@ fn get_buffer_info(buffer: Buf) -> DictRef {
     nr(c"loaded", VarNumber::from(buffer.ml().is_open()));
     nr(c"listed", VarNumber::from(buffer.b_p_bl()));
     nr(c"changed", VarNumber::from(buf_is_changed(buffer)));
-    nr(c"changedtick", buf_get_changedtick(buffer));
+    nr(c"changedtick", buffer.b_changedtick());
     nr(
         c"hidden",
         VarNumber::from(buffer.ml().is_open() && buffer.b_nwindows() == 0),

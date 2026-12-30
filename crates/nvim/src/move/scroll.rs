@@ -30,12 +30,6 @@ impl Win {
     }
 }
 
-/// The window's first and later screen lines' text widths, which every
-/// `'smoothscroll'` arm below works in.
-pub(super) fn sms_widths(win: Win) -> (c_int, c_int) {
-    win.text_widths()
-}
-
 /// Whether this window scrolls by screen line rather than by buffer line.
 fn do_sms(win: Win) -> bool {
     win.wo_wrap() != 0 && win.wo_sms() != 0
@@ -50,7 +44,7 @@ impl Win {
         }
 
         let so = self.scrolloff();
-        let (width1, width2) = sms_widths(self);
+        let (width1, width2) = self.text_widths();
         let mut so_cols = arith::scrolloff_cols(so, width1, width2);
         let space_cols = (self.w_view_height() - 1) * width2;
         let size = if so == 0 {
@@ -180,25 +174,15 @@ pub(super) fn scroll_redraw_cur(win: Win, up: bool, count: i32) {
     win.redraw_later(UPD_VALID);
 }
 
-/// [`Win::scrolldown`], for the callers still holding a raw window.
-pub fn scrolldown(window: Win, line_count: i32, byfold: bool) -> bool {
-    window.scrolldown(line_count, byfold)
-}
-
-/// [`Win::scrollup`], for the callers still holding a raw window.
-pub fn scrollup(window: Win, line_count: i32, byfold: bool) -> bool {
-    window.scrollup(line_count, byfold)
-}
-
 impl Win {
     /// Scroll the window down by `line_count` logical lines -- CTRL-Y.
     /// `byfold` counts a closed fold as one line. Answers whether the cursor
     /// had to be moved.
-    pub(super) fn scrolldown(self, line_count: i32, byfold: bool) -> bool {
+    pub(crate) fn scrolldown(self, line_count: i32, byfold: bool) -> bool {
         // Total screen lines scrolled, which is what the cursor row moves by.
         let mut done = 0;
         let do_sms = do_sms(self);
-        let (width1, width2) = if do_sms { sms_widths(self) } else { (0, 0) };
+        let (width1, width2) = if do_sms { self.text_widths() } else { (0, 0) };
 
         // Make sure `w_topline` is at the first of a sequence of folded lines.
         self.set_w_topline(
@@ -330,13 +314,13 @@ impl Win {
     /// Scroll the window up by `line_count` logical lines -- CTRL-E.
     /// `byfold` counts a closed fold as one line. Answers whether the visible
     /// range changed.
-    pub(super) fn scrollup(self, line_count: i32, byfold: bool) -> bool {
+    pub(crate) fn scrollup(self, line_count: i32, byfold: bool) -> bool {
         let topline = self.w_topline();
         let botline = self.w_botline();
         let do_sms = do_sms(self);
 
         if do_sms || (byfold && self.lines_concealed()) || self.may_fill() {
-            let (width1, width2) = sms_widths(self);
+            let (width1, width2) = self.text_widths();
             let mut size = if do_sms {
                 self.line_display_width(self.w_topline())
             } else {
@@ -448,7 +432,7 @@ pub fn adjust_skipcol() {
         return;
     }
 
-    let (width1, width2) = sms_widths(win);
+    let (width1, width2) = win.text_widths();
     if width1 <= 0 {
         // No text will be displayed.
         return;
@@ -510,11 +494,6 @@ pub fn adjust_skipcol() {
         }
         win.redraw_later(UPD_NOT_VALID);
     }
-}
-
-/// [`Win::check_topfill`], for the callers still holding a raw window.
-pub fn check_topfill(window: Win, down: bool) {
-    window.check_topfill(down);
 }
 
 impl Win {

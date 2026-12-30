@@ -143,22 +143,14 @@ const M_ONLYONE: &::core::ffi::CStr = c"Already only one window";
 static SPLIT_DISALLOWED: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0 as ::core::ffi::c_int);
 static CLOSE_DISALLOWED: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0 as ::core::ffi::c_int);
 static FRAME_LOCKED: GlobalCell<::core::ffi::c_int> = GlobalCell::new(0 as ::core::ffi::c_int);
+/// Forbid splitting and closing windows until [`window_layout_unlock`].
 pub(crate) fn window_layout_lock() {
-    window_lock();
-}
-
-pub(crate) fn window_layout_unlock() {
-    window_unlock();
-}
-
-/// Forbid splitting and closing windows until [`window_unlock`].
-fn window_lock() {
     SPLIT_DISALLOWED.set(SPLIT_DISALLOWED.get() + 1);
     CLOSE_DISALLOWED.set(CLOSE_DISALLOWED.get() + 1);
 }
 
-/// Undo one [`window_lock`].
-fn window_unlock() {
+/// Undo one [`window_layout_lock`].
+pub(crate) fn window_layout_unlock() {
     SPLIT_DISALLOWED.set(SPLIT_DISALLOWED.get() - 1);
     CLOSE_DISALLOWED.set(CLOSE_DISALLOWED.get() - 1);
 }
@@ -167,14 +159,10 @@ pub fn frames_locked() -> bool {
     FRAME_LOCKED.get() != 0
 }
 
-pub fn window_layout_locked(cmd: CmdIdx) -> bool {
-    layout_locked(cmd)
-}
-
 /// Whether an autocommand has forbidden this change to the window layout,
 /// reporting the reason itself.
-fn layout_locked(cmd: CmdIdx) -> bool {
-    match locked_err(cmd) {
+pub fn window_layout_locked(cmd: CmdIdx) -> bool {
+    match window_layout_locked_err(cmd) {
         Ok(()) => false,
         Err(e) => {
             // The refusal's message is already translated; it is not a msgid.
@@ -184,13 +172,9 @@ fn layout_locked(cmd: CmdIdx) -> bool {
     }
 }
 
-pub fn window_layout_locked_err(cmd: CmdIdx) -> Result<(), Error> {
-    locked_err(cmd)
-}
-
-/// [`layout_locked`], answering the reason instead of putting it in the
+/// [`window_layout_locked`], answering the reason instead of putting it in the
 /// message area.
-fn locked_err(cmd: CmdIdx) -> Result<(), Error> {
+pub fn window_layout_locked_err(cmd: CmdIdx) -> Result<(), Error> {
     if SPLIT_DISALLOWED.get() <= 0 && CLOSE_DISALLOWED.get() <= 0 {
         return Ok(());
     }
@@ -202,20 +186,14 @@ fn locked_err(cmd: CmdIdx) -> Result<(), Error> {
     Err(make_err(msg))
 }
 
-/// Whether the current window may show another buffer: its 'winfixbuf'
-/// refuses, out loud.
-pub(crate) fn check_can_set_curbuf_disabled() -> Result<(), WinError> {
-    winfixbuf_allows()
-}
-
-/// [`check_can_set_curbuf_disabled`], which a `!` overrides.
+/// [`winfixbuf_allows`], which a `!` overrides.
 pub(crate) fn check_can_set_curbuf_forceit(forceit: bool) -> Result<(), WinError> {
     if forceit { Ok(()) } else { winfixbuf_allows() }
 }
 
 /// Whether the current window's `'winfixbuf'` lets another buffer in, saying
 /// so if it does not.
-fn winfixbuf_allows() -> Result<(), WinError> {
+pub(crate) fn winfixbuf_allows() -> Result<(), WinError> {
     if Win::current().wo_wfb() != 0 {
         return Err(err(WinError::WinFixBuf));
     }
@@ -238,7 +216,7 @@ fn swbuf_goto_win(buffer: Buf) -> Option<Win> {
     let flag = |f: ::core::ffi::c_uint| SWB_FLAGS.get() & f != 0;
     let mut wp = None;
     if flag(OPT_SWB_FLAG_USEOPEN) {
-        wp = jump_open_win(buffer);
+        wp = buf_jump_open_win(buffer);
     }
     if wp.is_none() && flag(OPT_SWB_FLAG_USETAB) {
         wp = jump_open_tab(buffer);
@@ -271,15 +249,11 @@ static MIN_SET_CH: GlobalCell<OptInt> = GlobalCell::new(1 as OptInt);
 
 /// Whether `win` is a window on the **current tab page**.
 pub(crate) fn win_valid(win: WinId) -> bool {
-    valid_win_in_tab(TabPage::current(), win)
-}
-
-pub(crate) fn tabpage_win_valid(tabpage: TabPage, win: WinId) -> bool {
-    valid_win_in_tab(tabpage, win)
+    tabpage_win_valid(TabPage::current(), win)
 }
 
 /// Whether `win` is on `tabpage`'s window list.
-fn valid_win_in_tab(tabpage: TabPage, win: WinId) -> bool {
+pub(crate) fn tabpage_win_valid(tabpage: TabPage, win: WinId) -> bool {
     windows_in_tab(tabpage).any(|wp| wp.id() == win)
 }
 
@@ -287,12 +261,8 @@ pub fn win_find_by_handle(handle: Handle) -> Option<Win> {
     windows().find(|wp| wp.handle() == handle)
 }
 
-pub(crate) fn win_valid_any_tab(win: WinId) -> bool {
-    valid_win_any_tab(win)
-}
-
 /// Whether `win` is on the window list of any tab page.
-fn valid_win_any_tab(win: WinId) -> bool {
+pub(crate) fn win_valid_any_tab(win: WinId) -> bool {
     tab_windows().any(|wp| wp.id() == win)
 }
 
@@ -390,22 +360,6 @@ fn err(refusal: WinError) -> WinError {
     refusal
 }
 
-/// Mark every window on the screen for redrawing at `redraw_type`.
-fn redraw_all(redraw_type: ::core::ffi::c_int) {
-    redraw_all_later(redraw_type);
-}
-
-/// Whether `win` is the only non-floating window of its tab page.
-fn is_only_window(win: Win, tabpage: Option<TabPage>) -> bool {
-    only_window(win, tabpage)
-}
-
-/// `emsg()` over a message the caller has already translated, or that upstream
-/// deliberately does not translate.
-fn err_raw(msg: &::core::ffi::CStr) {
-    emsg(msg);
-}
-
 /// "Already only one window", the answer to `:only` and CTRL-W T when there is
 /// nothing to do.
 fn only_one_message() {
@@ -455,28 +409,6 @@ fn fire(event: AutoEvent, buffer: Buf) -> bool {
 fn fire_named(event: AutoEvent, name: Option<&::core::ffi::CStr>, buffer: Option<Buf>) -> bool {
     let name = name.map(XString::from_cstr);
     apply_autocmds(event, name.clone(), name, false, buffer)
-}
-
-/// Ring the bell and drop the typeahead, the family's answer to a move that
-/// cannot be made.
-fn beep() {
-    beep_flush();
-}
-
-/// Whether `buffer` may be left in a window that is closing (`'hidden'`,
-/// `'bufhidden'`).
-fn hides(buffer: Buf) -> bool {
-    buf_hide(buffer)
-}
-
-/// Clamp the cursor of `win` back into its buffer.
-fn revalidate_cursor(win: Win) {
-    check_cursor(win);
-}
-
-/// Tell a terminal buffer its window changed size, if `buffer` has one.
-fn resize_terminal(buffer: Buf) {
-    buf_terminal_check_size(buffer);
 }
 
 /// Run one Ex command line, as if the user had typed it.

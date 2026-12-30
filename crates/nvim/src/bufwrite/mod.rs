@@ -25,7 +25,7 @@ use i18n::tr_plural;
 use std::ffi::CString;
 
 use crate::autocmd::apply_autocmds_exarg;
-use crate::buffer::{BufFlags, buf_get_changedtick, buf_is_nofilename, buf_set_file_id};
+use crate::buffer::{BufFlags, buf_is_nofilename, buf_set_file_id};
 use crate::change::unchanged;
 use crate::context::{CtxSwitch, CtxSwitchFlags};
 use crate::dialog::ask_yesno;
@@ -130,11 +130,6 @@ pub(crate) enum WriteError {
 #[cfg(not(randomized_layout))]
 const _: () = assert!(size_of::<WriteError>() <= 16);
 
-/// The translated form of a literal message.
-pub(crate) fn translate(msg: &'static CStr) -> &'static CStr {
-    gettext(msg)
-}
-
 impl WriteError {
     /// Report the error, against the already-quoted file name in `fname`.
     /// With `progress_id` (a slow write) it ends that progress message with
@@ -170,16 +165,16 @@ impl WriteError {
         let iobuff = msg_cstr(fname);
         // A numbered error: `E502: "name" is a directory`.
         let numbered = |num: &'static CStr, msg: &'static CStr| {
-            let (num, msg) = (msg_cstr(num), msg_cstr(translate(msg)));
+            let (num, msg) = (msg_cstr(num), msg_cstr(gettext(msg)));
             format!("{num}: {iobuff}{msg}")
         };
         // A message whose single `%s` takes the text of libuv error `arg`;
         // the message is deliberately its own format string here.
         let with_errno = |msg: &'static CStr, arg: c_int| {
             let why = msg_cstr(os_strerror(arg));
-            tr_plural!(translate(msg), why)
+            tr_plural!(gettext(msg), why)
         };
-        let plain = |msg: &'static CStr| translate(msg).to_string_lossy().into_owned();
+        let plain = |msg: &'static CStr| gettext(msg).to_string_lossy().into_owned();
         match *self {
             Self::IsDirectory => numbered(c"E502", c"is a directory"),
             Self::NotWritable => numbered(c"E503", c"is not a file or writable device"),
@@ -203,7 +198,7 @@ impl WriteError {
             }
             Self::ConversionFailed(lnum) => {
                 // Upstream formats into 300 bytes.
-                let fmt = translate(
+                let fmt = gettext(
                     c"E513: Write error, conversion failed in line %d (make 'fenc' empty to override)",
                 );
                 let mut msg = vec![0; 300];
@@ -513,9 +508,9 @@ impl Buf {
             return;
         }
         let hl_id = HLF_E;
-        let warning = translate(c"\nWARNING: Original file may be lost or damaged\n");
+        let warning = gettext(c"\nWARNING: Original file may be lost or damaged\n");
         msg_str_hl(warning, hl_id, true);
-        let advice = translate(c"don't quit the editor until the file is successfully written!");
+        let advice = gettext(c"don't quit the editor until the file is successfully written!");
         msg_str_hl(advice, hl_id, true);
         // Update the timestamp to avoid an "overwrite changed file" prompt
         // when writing again.

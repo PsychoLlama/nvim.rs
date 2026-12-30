@@ -30,11 +30,6 @@ use crate::types::{LineNr, OptInt};
 use crate::window::state::SKIP_UPDATE_TOPLINE;
 use crate::winlayer::{Win, tab_windows};
 
-/// [`Win::update_topline`], for the callers still holding a raw window.
-pub fn update_topline(window: Win) {
-    window.update_topline();
-}
-
 impl Win {
     /// Move `w_topline` so that the cursor is on the screen, with 'scrolloff'
     /// lines of context above and below it where the buffer allows.
@@ -144,8 +139,7 @@ fn update_topline_win(win: Win) {
                     if eof_pressure {
                         win.scroll_cursor_halfway(true, true);
                     } else {
-                        scroll_cursor_bot(
-                            win,
+                        win.scroll_cursor_bot(
                             arith::scrolljump_lines(p_sj(), win.w_view_height()),
                             false,
                         );
@@ -199,7 +193,7 @@ fn check_topline(win: Win) -> bool {
             // top-left marker covers.
             let mut pos = win.cursor().get();
             let vcol = getvvcol_disp(win, &mut pos).0;
-            let overlap = sms_marker_overlap(win, -1);
+            let overlap = win.marker_overlap(-1);
             if win.w_skipcol() + overlap > vcol {
                 return true;
             }
@@ -320,22 +314,17 @@ pub fn update_curswant() {
     }
 }
 
-/// [`Win::check_cursor_moved`], for the callers still holding a raw window.
-pub fn check_cursor_moved(window: Win) {
-    window.check_cursor_moved();
-}
-
 impl Win {
     /// Notice that the cursor moved since the last check, and drop the
     /// `w_valid` flags that no longer hold.
-    pub(super) fn check_cursor_moved(self) {
+    pub(crate) fn check_cursor_moved(self) {
         check_cursor_moved_win(self);
     }
 
     /// A window setting changed in a way that needs the cursor position,
     /// `w_botline` and `w_topline` recomputed and the window redrawn --
     /// 'wrap' or folding, for instance.
-    pub(super) fn changed_window_setting(self) {
+    pub(crate) fn changed_window_setting(self) {
         self.set_w_lines_valid(0);
         self.invalidate_above_cursor();
         self.set_w_valid(
@@ -406,13 +395,7 @@ fn check_cursor_moved_win(win: Win) {
     }
 }
 
-/// [`Win::changed_window_setting`], for the callers still holding a raw
-/// window.
-pub fn changed_window_setting(window: Win) {
-    window.changed_window_setting();
-}
-
-/// [`changed_window_setting`] for every window of every tab page.
+/// [`Win::changed_window_setting`] for every window of every tab page.
 pub fn changed_window_setting_all() {
     for win in tab_windows() {
         win.changed_window_setting();

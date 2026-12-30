@@ -66,7 +66,7 @@
 //!   `apply_cmdmod`/`undo_cmdmod`, `do_cmdline_start`/`do_cmdline_end`,
 //!   `verbose_enter`/`verbose_leave`, `incr_quickfix_busy`/`decr_quickfix_busy`,
 //!   `save_last_search_pattern`/`restore_last_search_pattern`,
-//!   `ui_busy_start`/`ui_busy_stop`, `window_lock`/`window_unlock` — are
+//!   `ui_busy_start`/`ui_busy_stop`, `window_layout_lock`/`window_layout_unlock` — are
 //!   the *public* form of a guard already; wrapping the counter would just
 //!   move the pairing problem to their own callers.
 //! - **`buf_write` releases `NO_WAIT_RETURN` inside a callee.** The

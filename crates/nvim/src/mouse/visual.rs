@@ -20,7 +20,6 @@ use crate::input::state::MOD_MASK;
 use crate::normal::{
     VisualMode, set_visual_anchor, set_visual_mode, visual_active, visual_anchor, visual_mode,
 };
-use crate::pos::lt;
 use crate::state::mode::STATE;
 use crate::state::{MODE_INSERT, MODE_NORMAL};
 use crate::types::Pos;
@@ -66,7 +65,7 @@ pub(crate) fn visual_jump_flags(
     // Remember the start and end of visual before moving the cursor.
     let corners = (is_click && visual_active()).then(|| {
         let (cursor, visual) = (old_curwin.w_cursor(), visual_anchor());
-        if lt(cursor, visual) {
+        if cursor.is_before(visual) {
             (cursor, visual)
         } else {
             (visual, cursor)
@@ -110,9 +109,9 @@ pub(crate) fn extend_visual_block(win: Win, mut start_visual: Pos, mut end_visua
     // click is after the end of visual, change the end.  If the click is
     // inside the visual, change the closest side.
     let cursor = win.w_cursor();
-    set_visual_anchor(if lt(cursor, start_visual) {
+    set_visual_anchor(if cursor.is_before(start_visual) {
         end_visual
-    } else if lt(end_visual, cursor) {
+    } else if end_visual.is_before(cursor) {
         start_visual
     } else if end_visual.lnum == start_visual.lnum {
         // In the same line, compare column number.

@@ -8,7 +8,6 @@ use super::{conceal_cursor_line, redraw_win_range_later};
 use crate::change::{changed_lines_invalidate_win, changed_topline_skipcol};
 use crate::decoration::decor_conceal_line;
 use crate::global_cell::GlobalCell;
-use crate::r#move::changed_window_setting;
 use crate::normal::{visual_active, visual_anchor};
 use crate::optionstr::OptString;
 use crate::plines::has_extconceal;
@@ -25,7 +24,7 @@ pub(crate) fn conceal_redraw_cursor_line(window: Win) {
     let lnum = window.cursor().lnum();
     conceal_reveal_changed(window, lnum, lnum);
     if decor_conceal_line(window, (lnum - 1).get(), true) {
-        changed_window_setting(window);
+        window.changed_window_setting();
     }
 }
 

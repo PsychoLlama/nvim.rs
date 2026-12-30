@@ -27,7 +27,7 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{apply_autocmds, has_event};
 use crate::buffer::DOBUF_FIRST;
 use crate::buffer::DOBUF_WIPE;
-use crate::buffer::{buf_get_changedtick, do_buffer};
+use crate::buffer::do_buffer;
 use crate::cursor::coladvance;
 use crate::cursor_shape::{SHAPE_CURSOR, parse_shape_opt};
 use crate::drawscreen::state::{CLEAR_CMDLINE, MUST_REDRAW, REDRAW_CMDLINE, REDRAW_MODE};
@@ -43,7 +43,7 @@ use crate::input::{map_execute_lua, merge_modifiers, paste_repeat};
 use crate::insert::STOP_INSERT_MODE;
 use crate::keycodes::SpecialKey;
 use crate::memory::XString;
-use crate::r#move::{set_topline, validate_cursor};
+use crate::r#move::set_topline;
 use crate::options::OPT_CULOPT_FLAG_NUMBER;
 use crate::os::libc::uint8_t;
 use crate::state::Step;
@@ -118,16 +118,6 @@ impl TerminalState {
     }
 }
 
-/// The window the editor is working in.
-fn current_win() -> Win {
-    Win::current()
-}
-
-/// The buffer the editor is working in.
-fn current_buf() -> Buf {
-    Buf::current()
-}
-
 /// Tell the child whether it has focus, so it can show its own cursor
 /// accordingly.
 fn terminal_focus(term: Term, focus: bool) {
@@ -145,7 +135,7 @@ fn set_terminal_winopts(s: &mut TerminalState) {
         s.save_curwin.is_none(),
         "terminal window options saved twice"
     );
-    let wp = current_win();
+    let wp = Win::current();
     s.save_curwin = Some(wp.id());
     s.save_w_p_cul = wp.wo_cul() != 0;
     s.save_w_p_culopt = None;
@@ -253,7 +243,7 @@ fn restore_saved_winopts(s: &mut TerminalState) {
 /// Returns whether it was left by `CTRL-\ CTRL-O`, which the caller turns
 /// into a single normal-mode command before coming back.
 pub(crate) fn terminal_enter() -> bool {
-    let buf = current_buf();
+    let buf = Buf::current();
     let term = buf
         .terminal_handle()
         .expect("terminal mode entered on a buffer with no terminal");
@@ -273,8 +263,8 @@ pub(crate) fn terminal_enter() -> bool {
     showmode();
     ui_cursor_shape();
     terminal_focus(s.term, true);
-    let buf = current_buf();
-    buf.set_b_last_changedtick_i(buf_get_changedtick(buf));
+    let buf = Buf::current();
+    buf.set_b_last_changedtick_i(buf.b_changedtick());
 
     s.term.read().retain();
     // SAFETY: TermEnter against a live buffer; nothing of the terminal or
@@ -299,8 +289,8 @@ pub(crate) fn terminal_enter() -> bool {
     let _ = parse_shape_opt(SHAPE_CURSOR);
     unset_terminal_winopts(s);
     terminal_focus(s.term, false);
-    let buf = current_buf();
-    buf.set_b_last_changedtick(buf_get_changedtick(buf));
+    let buf = Buf::current();
+    buf.set_b_last_changedtick(buf.b_changedtick());
     if buf.terminal() == Some(s.term) && !s.close {
         terminal_check_cursor(s.term);
     }
@@ -317,7 +307,7 @@ pub(crate) fn terminal_enter() -> bool {
         s.term.read().retain();
     }
 
-    let buffer = Some(current_buf());
+    let buffer = Some(Buf::current());
 
     apply_autocmds(AutoEvent::TermLeave, None, None, false, buffer);
     if s.close {
@@ -341,8 +331,8 @@ pub(crate) fn terminal_enter() -> bool {
 /// normal mode it has to sit *on* a character rather than after one, so it
 /// steps back — forward in a right-to-left window.
 pub(super) fn terminal_check_cursor(term: Term) {
-    let win = current_win();
-    let buf = current_buf();
+    let win = Win::current();
+    let buf = Buf::current();
     let cursor_line = LineNr::new(row_to_linenr(term, term.read().cursor.row.get()));
     win.cursor().set_lnum(buf.line_count().min(cursor_line));
 
@@ -379,14 +369,14 @@ pub(super) fn terminal_check_cursor(term: Term) {
 /// Returns false once the current buffer has no terminal at all, which is
 /// how the mode loop learns to stop.
 fn terminal_check_focus(s: &mut TerminalState) -> bool {
-    if current_buf().terminal().is_none() {
+    if Buf::current().terminal().is_none() {
         return false;
     }
-    if s.save_curwin != Some(current_win().id()) {
+    if s.save_curwin != Some(Win::current().id()) {
         unset_terminal_winopts(s);
         set_terminal_winopts(s);
     }
-    if Some(s.term) != current_buf().terminal() {
+    if Some(s.term) != Buf::current().terminal() {
         terminal_focus(s.term, false);
         // The terminal being left was already finished; nothing else will
         // come back to close it.
@@ -398,7 +388,7 @@ fn terminal_check_focus(s: &mut TerminalState) -> bool {
             close_cb.expect("every terminal's channel sets a close callback")(owner);
             s.close = false;
         }
-        s.term = current_buf()
+        s.term = Buf::current()
             .terminal_handle()
             .expect("checked to be a terminal buffer above");
         s.term.read().pending.cursor.set(true);
@@ -414,7 +404,7 @@ pub(crate) fn terminal_check(s: &mut TerminalState) -> Step {
     debug_assert!(
         !s.close
             || (s.term.read().buf_handle.get() == Handle::NONE
-                && Some(s.term) != current_buf().terminal()),
+                && Some(s.term) != Buf::current().terminal()),
         "a terminal marked closed is still the current buffer's"
     );
     if STOP_INSERT_MODE.get() || !terminal_check_focus(s) {
@@ -423,20 +413,20 @@ pub(crate) fn terminal_check(s: &mut TerminalState) -> Step {
     terminal_check_refresh();
     terminal_check_cursor(s.term);
     // SAFETY: a live window.
-    validate_cursor(current_win());
+    Win::current().validate_cursor();
 
     // TextChangedT observers can close the terminal.
     s.term.read().retain();
     // SAFETY: reads the editor's own event table.
     let observed = has_event(AutoEvent::TextChangedT);
-    let buf = current_buf();
+    let buf = Buf::current();
     // SAFETY: a live buffer's own change counter.
-    if observed && buf.b_last_changedtick_i() != buf_get_changedtick(buf) {
+    if observed && buf.b_last_changedtick_i() != buf.b_changedtick() {
         // SAFETY: TextChangedT against a live buffer; nothing of the
         // terminal or the session is borrowed across it.
         apply_autocmds(AutoEvent::TextChangedT, None, None, false, Some(buf));
-        let buf = current_buf();
-        buf.set_b_last_changedtick_i(buf_get_changedtick(buf));
+        let buf = Buf::current();
+        buf.set_b_last_changedtick_i(buf.b_changedtick());
     }
     may_trigger_win_scrolled_resized();
     s.term.read().release();
@@ -450,7 +440,7 @@ pub(crate) fn terminal_check(s: &mut TerminalState) -> Step {
     }
     terminal_check_cursor(s.term);
     // SAFETY: a live window.
-    validate_cursor(current_win());
+    Win::current().validate_cursor();
     show_cursor_info_later(false);
     if MUST_REDRAW.get() != 0 {
         let _ = update_screen();

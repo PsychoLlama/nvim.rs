@@ -67,8 +67,8 @@ pub fn diff_set_topline(fromwin: Win, towin: Win) {
         towin.set_w_topline(LineNr::ONE);
         towin.set_w_topfill(0);
     }
-    invalidate_botline_win(towin);
-    changed_line_abv_curs_win(towin);
+    towin.invalidate_botline();
+    towin.invalidate_above_cursor();
     towin.check_topfill(false);
     // `has_folding` writes the first line of the fold only when there is one.
     if let Some(first) = towin.fold_first(towin.w_topline()) {

@@ -6,6 +6,7 @@
 use crate::eval::vars::{set_vim_var_owned, vim_var_string};
 use crate::message::{IOSIZE, MSG_BUF_LEN, emsg};
 use crate::runtime::defs::ETYPE_EXCEPT;
+use crate::runtime::sourcing_lnum;
 use i18n::gettext;
 
 use crate::guard::Suppress;
@@ -24,8 +25,6 @@ use crate::eval::vars::set_vim_var_string;
 use crate::memory::{ThinCString, XString};
 use crate::runtime::SourceCookie;
 use crate::types::{FuncCall, Object};
-
-use crate::ex_docmd::sourcing_lnum;
 
 use crate::ex_docmd::state::{EX_NORMAL_BUSY, GLOBAL_BUSY};
 use crate::ex_docmd::{CMDLINE_CALL_DEPTH, SavedDebugState};

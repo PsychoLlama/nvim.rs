@@ -400,7 +400,7 @@ pub(crate) fn decor_range_add_from_inline(
     let ext = match decor {
         DecorInline::Hl(hl) => {
             let sh = HlSource::inline(hl);
-            add_sh(
+            decor_range_add_sh(
                 start_row, start_col, end_row, end_col, sh, owned, ns, mark_id, 0,
             );
             return;
@@ -426,7 +426,7 @@ pub(crate) fn decor_range_add_from_inline(
             conceal_char: item.text[0],
             url: if item.url.is_some() { idx } else { NO_ENTRY },
         });
-        add_sh(
+        decor_range_add_sh(
             start_row, start_col, end_row, end_col, sh, owned, ns, mark_id, 0,
         );
     }
@@ -537,40 +537,9 @@ pub fn decor_range_add_virt(
     with_state(|state| decor_range_insert(state, range));
 }
 
-/// Adds the range a highlight (or a `ui_watched` mark) occupies. A sign is
-/// not a range — it is drawn in the sign column, not over the text — so it is
-/// dropped here.
-///
-/// One `sh` can produce two ranges: a highlight and a UI-watched position.
-/// An `owned` range takes over the store entry holding `sh`'s URL.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn decor_range_add_sh(
-    start_row: c_int,
-    start_col: c_int,
-    end_row: c_int,
-    end_col: c_int,
-    sh: HlSource,
-    owned: bool,
-    ns: uint32_t,
-    mark_id: uint32_t,
-    subpriority: DecorPriority,
-) {
-    add_sh(
-        start_row,
-        start_col,
-        end_row,
-        end_col,
-        sh,
-        owned,
-        ns,
-        mark_id,
-        subpriority,
-    );
-}
-
 /// [`decor_range_add_sh`].
 #[allow(clippy::too_many_arguments)]
-fn add_sh(
+pub(crate) fn decor_range_add_sh(
     start_row: c_int,
     start_col: c_int,
     end_row: c_int,

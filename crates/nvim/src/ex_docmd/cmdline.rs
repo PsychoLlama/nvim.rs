@@ -18,17 +18,18 @@ use crate::ex_eval::flag::{CSTP_ERROR, CSTP_INTERRUPT, CSTP_THROW};
 use crate::ex_getln::{ui_ext_cmdline_block_append, ui_ext_cmdline_block_leave};
 use crate::message::emsg;
 use crate::profile::PROF_YES;
+use crate::runtime::sourcing_lnum;
 use core::ffi::{CStr, c_int};
 use i18n::gettext;
 
 use crate::debugger::{dbg_breakpoint, dbg_find_breakpoint_named, do_debug};
 
+use crate::ex_docmd::DoCmdOpts;
 use crate::ex_docmd::onecmd::do_one_cmd;
 use crate::ex_docmd::source::{
     LineSource, LoopLines, ReadLines, SourceKind, StoredLine, do_cmdline_end, do_cmdline_start,
     handle_did_throw, msg_verbose_cmd, restore_dbg_stuff, save_dbg_stuff,
 };
-use crate::ex_docmd::{DoCmdOpts, sourcing_lnum};
 
 use crate::ex_docmd::SavedDebugState;
 use crate::ex_eval::{CsFlags, CsLoopFlags};

@@ -22,11 +22,14 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::typval::tv_clear;
+use crate::eval::typval::tv_copy;
+use crate::eval::vars::clear_vimvar;
+use crate::eval::vars::restore_vimvar;
 use core::ffi::CStr;
 
 use super::{
-    Container, clear_tv, clear_vim_var, copy_tv, err_not_container, eval_expr, number_of,
-    push_vim_var, restore_vim_var, run_cmd, save_vim_var, string_bytes,
+    Container, err_not_container, eval_expr, number_of, push_vim_var, run_cmd, save_vim_var,
 };
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::CallFrame;
@@ -90,7 +93,7 @@ pub(crate) fn filter_map_one(
     newtv.write_empty(VAR_UNKNOWN);
 
     let retval = eval_one(expr, filtermap, newtv, rem);
-    clear_vim_var(Vv::Val);
+    clear_vimvar(Vv::Val);
     retval
 }
 
@@ -112,14 +115,14 @@ fn eval_one(expr: &TypVal, filtermap: FilterMap, newtv: &mut TypVal, rem: &mut b
             // filter(): when expr is zero remove the item.
             let mut error = false;
             *rem = number_of(newtv, &mut error) == 0;
-            clear_tv(newtv);
+            tv_clear(newtv);
             // On a type error nothing has been removed; stop the loop
             // without an answer.  tv_get_number_chk gave the message.
             if error {
                 return false;
             }
         }
-        FilterMap::Foreach => clear_tv(newtv),
+        FilterMap::Foreach => tv_clear(newtv),
         FilterMap::Map | FilterMap::MapNew => {}
     }
     true
@@ -133,7 +136,7 @@ fn filter_map(args: &[TypVal], result: &mut TypVal, filtermap: FilterMap) {
 
     // map(), filter(), foreach() return the first argument, also on failure.
     if filtermap != FilterMap::MapNew && !matches!(container, Container::Str(_)) {
-        copy_tv(arg, result);
+        tv_copy(arg, result);
     }
     if matches!(container, Container::Other) {
         err_not_container(filtermap.func_name());
@@ -160,13 +163,13 @@ fn filter_map(args: &[TypVal], result: &mut TypVal, filtermap: FilterMap) {
     match container {
         Container::Dict(d) => filter_map_dict(d, filtermap, arg_errmsg, expr, result),
         Container::Blob(b) => filter_map_blob(b, filtermap, arg_errmsg, expr, result),
-        Container::Str(_) => filter_map_string(string_bytes(&args[0]), filtermap, expr, result),
+        Container::Str(_) => filter_map_string(args[0].string_bytes(), filtermap, expr, result),
         Container::List(l) => filter_map_list(l, filtermap, arg_errmsg, expr, result),
         Container::Other => unreachable!("reported above"),
     }
 
-    restore_vim_var(Vv::Key, &mut save_key);
-    restore_vim_var(Vv::Val, &mut save_val);
+    restore_vimvar(Vv::Key, &mut save_key);
+    restore_vimvar(Vv::Val, &mut save_val);
 
     DID_EMSG.set(DID_EMSG.get() | save_did_emsg);
 }

@@ -52,7 +52,7 @@ pub fn show_cursor_info_later(force: bool) {
     let empty_line =
         STATE.get() & MODE_INSERT == 0 && wp.buffer().lines().line(wp.cursor().lnum()).is_empty();
 
-    validate_virtcol(wp);
+    wp.validate_virtcol();
 
     let visual_moved = visual_active()
         && (visual_mode().raw() != wp.w_stl_visual_mode()

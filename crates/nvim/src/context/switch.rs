@@ -27,7 +27,7 @@ use crate::window::leave_window;
 use super::ctxwin::{ctx_win_claim, ctx_win_prep, ctx_win_rest};
 use super::dirs::SavedDirs;
 use crate::autocmd::{block_autocmds, unblock_autocmds};
-use crate::buffer::{BufRef, buf_is_prompt, current_buf};
+use crate::buffer::{BufRef, buf_is_prompt};
 use crate::cursor::{check_cursor, check_pos};
 use crate::eval::vars::vars_clear;
 use crate::global_cell::GlobalCell;
@@ -36,7 +36,7 @@ use crate::option::vars::p_acd;
 use crate::pos::equalpos;
 use crate::types::{BufferRef, CdCause, Handle, Key, Pos};
 use crate::window::{
-    entering_window, goto_tabpage_tp, unuse_tabpage, update_cwd, use_tabpage, valid_tab, valid_win,
+    adopt_tabpage, entering_window, goto_tab, stash_tabpage, update_cwd, valid_tab, valid_win,
     win_find_by_handle, win_valid,
 };
 use crate::winlayer::graph::PREVWIN;
@@ -60,7 +60,7 @@ crate::flag_set! {
     /// either way.
     const KEEP_DIRS = 2;
     /// Leave the display alone: no redraw, and another tab page is only
-    /// half entered (`use_tabpage`, not `goto_tabpage_tp`).
+    /// half entered (`adopt_tabpage`, not `goto_tab`).
     const NO_DISPLAY = 4;
     /// Block autocommands until the switch ends.
     const NO_EVENTS = 8;
@@ -208,7 +208,7 @@ impl CtxSwitch {
     /// Record the window and buffer the switch made current.
     fn entered(&mut self) {
         self.new_curwin = Win::current().handle();
-        self.new_curbuf = BufRef::of_opt(current_buf()).record();
+        self.new_curbuf = BufRef::of_opt(Buf::current_or_none()).record();
     }
 
     /// Make `win` the current window, after making `tab` the current tab
@@ -238,10 +238,10 @@ impl CtxSwitch {
                 curtab: Some(TabPage::current().id()),
             };
             if flags.has(CtxSwitchFlags::NO_DISPLAY) {
-                unuse_tabpage(TabPage::current());
-                use_tabpage(tab);
+                stash_tabpage(TabPage::current());
+                adopt_tabpage(tab);
             } else {
-                goto_tabpage_tp(tab, false, false);
+                goto_tab(tab, false, false);
             }
         }
         let Some(win) = valid_win(win.id()) else {
@@ -404,16 +404,16 @@ impl CtxSwitch {
     fn restore_win(&self, curtab: Option<TabId>) {
         if let Some(back) = curtab.and_then(valid_tab) {
             if self.flags.has(CtxSwitchFlags::NO_DISPLAY) {
-                // `unuse_tabpage` writes the current window back into the
+                // `stash_tabpage` writes the current window back into the
                 // tab page it is leaving; that is the wrong window here,
                 // because the switch only half entered this one.
                 let leaving = TabPage::current();
                 let old_tp_curwin = leaving.tp_curwin();
-                unuse_tabpage(leaving);
+                stash_tabpage(leaving);
                 leaving.set_tp_curwin(old_tp_curwin);
-                use_tabpage(back);
+                adopt_tabpage(back);
             } else {
-                goto_tabpage_tp(back, false, false);
+                goto_tab(back, false, false);
             }
         }
         self.restore_curwin(None);
@@ -469,7 +469,7 @@ impl CtxSwitch {
         self.restore_curwin(first_window());
         // May need to restore insert mode for a prompt buffer.
         entering_window(Win::current());
-        if buf_is_prompt(current_buf()) {
+        if buf_is_prompt(Buf::current_or_none()) {
             Buf::current().set_b_prompt_insert(self.prompt_insert);
         }
 
@@ -582,7 +582,7 @@ fn curwin_outside_curtab() -> bool {
 /// The current buffer's `b_prompt_insert` when it is a prompt buffer, for a
 /// hidden-window restore to give back.
 fn current_prompt_insert() -> Key {
-    if buf_is_prompt(current_buf()) {
+    if buf_is_prompt(Buf::current_or_none()) {
         Buf::current().b_prompt_insert()
     } else {
         Key::default()

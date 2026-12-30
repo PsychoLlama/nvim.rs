@@ -36,7 +36,6 @@ use crate::insert::{
     backspace_until_column, get_nolist_virtcol, set_can_cindent, undisplay_dollar,
 };
 use crate::mbyte::{utf_allow_break, utf_allow_break_before};
-use crate::r#move::update_topline;
 use crate::narrow::len_as_int;
 use crate::os::input::line_breakcheck;
 use crate::search::{FORWARD, check_linecomment};
@@ -362,7 +361,7 @@ pub fn internal_format(
     win.set_wo_lbr(has_lbr);
 
     if !format_only && haveto_redraw {
-        update_topline(win);
+        win.update_topline();
         redraw_curbuf_later(UPD_VALID);
     }
 }

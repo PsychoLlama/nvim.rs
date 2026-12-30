@@ -27,7 +27,7 @@ use crate::winlayer::{Buf, Win};
 
 use crate::autocmd::state::{LAST_CURSORMOVED, LAST_CURSORMOVED_WIN};
 use crate::autocmd::{apply_autocmds, has_event};
-use crate::buffer::{buf_get_changedtick, fileinfo};
+use crate::buffer::fileinfo;
 use crate::diff::diff_update;
 use crate::diff::state::DIFF_NEED_SCROLLBIND;
 use crate::drawscreen::state::{
@@ -81,7 +81,7 @@ use crate::types::Pos;
 use crate::ui::{ui_cursor_shape, ui_flush};
 use crate::window::{may_make_initial_scroll_size_snapshot, may_trigger_win_scrolled_resized};
 
-use crate::r#move::{update_curswant, update_topline, validate_cursor};
+use crate::r#move::update_curswant;
 
 /// Every running normal-mode frame's operator, owned at a fixed address,
 /// and the innermost `normal_enter`'s: upstream's `current_oap`, which
@@ -467,10 +467,10 @@ fn normal_check_cursor_moved() {
 fn normal_check_text_changed() {
     if !FINISH_OP.get()
         && has_event(AutoEvent::TextChanged)
-        && Buf::current().b_last_changedtick() != buf_get_changedtick(Buf::current())
+        && Buf::current().b_last_changedtick() != Buf::current().b_changedtick()
     {
         fire_on_curbuf(AutoEvent::TextChanged);
-        Buf::current().set_b_last_changedtick(buf_get_changedtick(Buf::current()));
+        Buf::current().set_b_last_changedtick(Buf::current().b_changedtick());
     }
 }
 
@@ -491,8 +491,8 @@ fn normal_check_folds() {
 /// The idle redraw: scroll the cursor into view, update the screen, and put
 /// back the message the last command left to be shown.
 fn normal_redraw() {
-    update_topline(Win::current());
-    validate_cursor(Win::current());
+    Win::current().update_topline();
+    Win::current().validate_cursor();
     show_cursor_info_later(false);
     if MUST_REDRAW.get() != 0 {
         let _ = update_screen();
@@ -539,8 +539,8 @@ pub(crate) fn normal_check(ns: &mut NormalState) -> Step {
         setcursor();
     } else if DO_REDRAW.get() || stuff_empty() {
         terminal_check_refresh();
-        update_topline(Win::current());
-        validate_cursor(Win::current());
+        Win::current().update_topline();
+        Win::current().validate_cursor();
         normal_check_cursor_moved();
         normal_check_text_changed();
         normal_check_window_scrolled();

@@ -366,12 +366,12 @@ fn seed_first_autocmd(event: AutoEvent) {
     {
         let save_curtab = TabPage::current();
         for tp in tabs() {
-            unuse_tabpage(TabPage::current());
-            use_tabpage(tp);
+            stash_tabpage(TabPage::current());
+            adopt_tabpage(tp);
             snapshot_windows_scroll_size();
         }
-        unuse_tabpage(TabPage::current());
-        use_tabpage(save_curtab);
+        stash_tabpage(TabPage::current());
+        adopt_tabpage(save_curtab);
     }
 }
 

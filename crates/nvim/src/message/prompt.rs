@@ -79,7 +79,7 @@ pub(crate) fn wait_return(redraw: PromptRedraw) {
     if MSG_SILENT.get() != 0 {
         return;
     }
-    if (HEADLESS_MODE.get() && ui_active() == 0) || input_unanswerable() {
+    if (HEADLESS_MODE.get() && ui_count() == 0) || input_unanswerable() {
         return;
     }
     // Inside vgetc().code() we can't wait for a typed character at all.
@@ -354,7 +354,7 @@ pub(crate) fn do_more_prompt(typed_char: Key) -> bool {
     // hit-return prompt nobody asked us to. Nor when no one can answer it:
     // `--headless` without `--embed` or a UI, or `input_unanswerable`.
     let no_need_more =
-        (HEADLESS_MODE.get() && !EMBEDDED_MODE.get() && ui_active() == 0) || input_unanswerable();
+        (HEADLESS_MODE.get() && !EMBEDDED_MODE.get() && ui_count() == 0) || input_unanswerable();
     if no_need_more
         || MORE_PROMPT_BUSY.get()
         || (STATE.get() == MODE_HITRETURN && typed_char.is_nul())

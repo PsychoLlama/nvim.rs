@@ -12,7 +12,6 @@
 use super::*;
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
-use crate::eval::list::string_tv;
 use crate::eval::typval::NumBuf;
 use crate::input::Remap;
 use crate::keycodes::KE_WILD;
@@ -111,7 +110,7 @@ pub fn f_getcmdcomplpat(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncDa
     })
     .flatten();
     *result = match pattern {
-        Some(pattern) => string_tv(&pattern),
+        Some(pattern) => TypVal::string_from(&pattern),
         None => TypVal::string(None),
     };
 }
@@ -123,7 +122,7 @@ pub fn f_getcmdcompltype(_args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncD
     })
     .flatten();
     *result = match name {
-        Some(name) => string_tv(&name),
+        Some(name) => TypVal::string_from(&name),
         None => TypVal::string(None),
     };
 }

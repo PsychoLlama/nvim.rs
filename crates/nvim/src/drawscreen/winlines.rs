@@ -711,7 +711,7 @@ fn draw_unfinished_last_line(window: Win, w: &Walk) {
             HLF_AT,
         );
     }
-    set_empty_rows(window, w.srow);
+    window.set_empty_rows(w.srow);
     window.set_w_botline(w.lnum);
 }
 
@@ -739,7 +739,7 @@ fn draw_end_of_buffer(window: Win, buffer: Buf, rg: &Regions, w: &Walk) {
         window.w_view_height(),
         HLF_EOB,
     );
-    set_empty_rows(window, w.row);
+    window.set_empty_rows(w.row);
 }
 
 /// Scroll `line_count` screen rows at window row `row`.

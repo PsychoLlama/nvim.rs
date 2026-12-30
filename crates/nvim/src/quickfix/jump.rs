@@ -270,7 +270,7 @@ fn screen_col_to_idx(vcol: c_int) -> ColNr {
 /// Say which entry of how many the jump landed on, and what it said.
 fn qf_jump_print_msg(qi: Qi, qf_index: c_int, at: usize, old_curbuf: Buf, old_lnum: LineNr) {
     if MSG_SCROLLED.get() == 0 {
-        update_topline(Win::current());
+        Win::current().update_topline();
         if MUST_REDRAW.get() != 0 {
             let _ = update_screen();
         }
@@ -341,7 +341,7 @@ fn qf_jump_open_window(qi: Qi, at: usize, newwin: bool, opened_window: &mut bool
         return Jumped::Aborted;
     }
 
-    if buf_is_quickfix(current_buf()) && !*opened_window {
+    if buf_is_quickfix(Buf::current_or_none()) && !*opened_window {
         let fnum = started.qfl.read().entries[at].fnum;
         if fnum.is_none() {
             return Jumped::Nowhere;

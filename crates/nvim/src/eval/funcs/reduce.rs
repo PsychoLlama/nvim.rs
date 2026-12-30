@@ -1,7 +1,6 @@
 //! Folding a sequence down to one value: `reduce()`, `max()`, `min()`.
 #![forbid(unsafe_code)]
 
-use super::wrappers::arg_copy;
 use super::{E_MISSING_FUNCTION_ARGUMENT, E_STRING_LIST_OR_BLOB_REQUIRED};
 use crate::eval::VARNUMBER_MAX;
 use crate::eval::VARNUMBER_MIN;
@@ -192,7 +191,7 @@ fn reduce_string(args: &[TypVal], expr: &TypVal, result: &mut TypVal) {
     } else if tv_check_for_string_arg(args, 2).is_err() {
         return;
     } else {
-        arg_copy(&args[2], result);
+        tv_copy(&args[2], result);
     }
     while at < text.len() {
         let len = cluster_len(&text[at..]);

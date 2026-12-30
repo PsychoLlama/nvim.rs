@@ -7,13 +7,13 @@
 
 #![cfg(not(miri))]
 
-use neovim::mbyte::Codepoint;
+use neovim::mbyte::{Codepoint, c_display_width};
 use std::ffi::c_int;
 
 use neovim::charset::display::{foldcase, trans_characters_in, transstr_into, transstr_owned};
 use neovim::charset::{
     Str2NrBases, backslash_halved, escapes_next, getdigits_at, getdigits_int_at, hexhex_at,
-    is_word_at, ptr2cells_at, skip, str2nr_scan, strnsize, strsize, transchar_hex_into,
+    is_word_at, ptr2cells_at, skip, str2nr_scan, strsize, transchar_hex_into,
 };
 use neovim::ex_docmd::do_cmdline_cmd;
 use neovim::types::typval::{UVarNumber, VarNumber};
@@ -197,7 +197,7 @@ fn the_display_forms() {
         let c = until_nul(text);
         d.add(i64::from(strsize(text)));
         for n in [0, 1, 2, 5, c_int::try_from(text.len()).unwrap(), 1000] {
-            d.add(i64::from(strnsize(text, n)));
+            d.add(i64::from(c_display_width(text, n)));
         }
         for untab in [false, true] {
             // `transstr_len`, gone with its one caller: the length

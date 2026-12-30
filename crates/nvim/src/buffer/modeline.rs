@@ -39,24 +39,13 @@ use crate::winlayer::Buf;
 // ---------------------------------------------------------------------------
 // The neighbours, wrapped
 
-fn current_buf() -> Buf {
-    Buf::current()
-}
-
 /// A copy of line `lnum` of the current buffer, with its NUL terminator, so
 /// that the one-past-the-end reads upstream's `s[1]`/`s[2]`/`s[3]` tests make
 /// are in bounds here too.
 fn buffer_line(lnum: LineNr) -> Vec<u8> {
-    let mut line = current_buf().lines().line(lnum).to_vec();
+    let mut line = Buf::current().lines().line(lnum).to_vec();
     line.push(0);
     line
-}
-
-/// `try_getdigits`: the decimal number at `line[off]`, and the offset past
-/// it. Answers `None` when the value did not fit, which is upstream's
-/// "this is not a version-guarded modeline after all".
-fn version_at(line: &[u8], off: usize) -> Option<(intmax_t, usize)> {
-    try_getdigits_at(line, off)
 }
 
 /// `do_set` over the option list at `text[off..]`, up to its terminator.
@@ -76,10 +65,6 @@ fn push_estack(lnum: LineNr) {
     );
 }
 
-fn pop_estack() {
-    estack_pop();
-}
-
 /// `line[i]`, or NUL past the end. Upstream reads a NUL-terminated string,
 /// where every byte after the terminator is unreachable rather than absent.
 fn at(line: &[u8], i: usize) -> u8 {
@@ -96,7 +81,7 @@ fn at(line: &[u8], i: usize) -> u8 {
 pub fn do_modelines(flags: OptionSetFlags) {
     static ENTERED: GlobalCell<c_int> = GlobalCell::new(0);
 
-    if current_buf().b_p_ml() == 0 {
+    if Buf::current().b_p_ml() == 0 {
         return;
     }
     let mut nmlines = number_as_int(p_mls());
@@ -112,8 +97,8 @@ pub fn do_modelines(flags: OptionSetFlags) {
     let _entered = Depth::of(&ENTERED);
 
     let mut lnum: LineNr = LineNr::ONE;
-    while current_buf().b_p_ml() != 0
-        && lnum <= current_buf().line_count()
+    while Buf::current().b_p_ml() != 0
+        && lnum <= Buf::current().line_count()
         && lnum <= LineNr::new(nmlines)
     {
         if chk_modeline(lnum, flags).is_err() {
@@ -122,11 +107,11 @@ pub fn do_modelines(flags: OptionSetFlags) {
         lnum += 1;
     }
 
-    lnum = current_buf().line_count();
-    while current_buf().b_p_ml() != 0
+    lnum = Buf::current().line_count();
+    while Buf::current().b_p_ml() != 0
         && lnum > LineNr::ZERO
         && lnum > LineNr::new(nmlines)
-        && lnum > current_buf().line_count() - nmlines
+        && lnum > Buf::current().line_count() - nmlines
     {
         if chk_modeline(lnum, flags).is_err() {
             nmlines = 0;
@@ -207,7 +192,7 @@ fn version_guard_matches(line: &[u8], s: usize) -> Option<bool> {
     } else {
         s + 3
     };
-    let (vers, e) = version_at(line, digits_at)?;
+    let (vers, e) = try_getdigits_at(line, digits_at)?;
 
     let vim_version = intmax_t::from(min_vim_version());
     Some(
@@ -282,7 +267,7 @@ fn apply_modeline(text: &mut [u8], lnum: LineNr, flags: OptionSetFlags) -> Resul
         s = if e == line_end { e } else { e + 1 };
     }
 
-    pop_estack();
+    estack_pop();
     retval
 }
 

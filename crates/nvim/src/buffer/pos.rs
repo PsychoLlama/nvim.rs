@@ -36,10 +36,6 @@ impl WinInfo {
     }
 }
 
-fn current_win() -> Win {
-    Win::current()
-}
-
 /// Remember `lnum`/`col` (and, with `copy_options`, the window-local options
 /// and folds) as where `win` was in `buffer`.
 ///
@@ -113,7 +109,7 @@ fn wininfo_other_tab_diff(entry: &WinInfo) -> bool {
 /// `need_options` skips entries whose options were never saved;
 /// `skip_diff_buffer` skips windows whose `'diff'` is another tab page's.
 fn find_wininfo(buffer: Buf, need_options: bool, skip_diff_buffer: bool) -> Option<usize> {
-    let cur = Some(current_win());
+    let cur = Some(Win::current());
     let list = &buffer.read().b_wininfo;
     let found = list.iter().position(|e| {
         e.window() == cur
@@ -143,7 +139,7 @@ fn find_wininfo(buffer: Buf, need_options: bool, skip_diff_buffer: bool) -> Opti
 /// in this window; failing that, to the most recently used window's; failing
 /// that, to the window's own global values.
 pub fn get_winopts(buffer: Buf) {
-    let cur = current_win();
+    let cur = Win::current();
     clear_winopt(&mut cur.edit().w_onebuf_opt);
     clear_folding(cur);
 

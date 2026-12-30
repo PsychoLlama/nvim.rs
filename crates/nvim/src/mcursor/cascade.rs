@@ -21,7 +21,6 @@ use super::{
     mc_track_upd, set_cascading,
 };
 use crate::api::vim::nvim_feedkeys;
-use crate::buffer::buf_get_changedtick;
 use crate::context::{
     CTX_COUNT, CTX_CURSOR, CTX_MARKS, CTX_MERGE_REG, CTX_REGS, CTX_VISUAL, Context, ctx_free,
     ctx_load, ctx_save,
@@ -38,7 +37,7 @@ use crate::input::cmdatom::{
 };
 use crate::input::state::GOT_INT;
 use crate::input::{RedoState, restore_redobuff, save_redobuff};
-use crate::r#move::{set_topline, update_topline};
+use crate::r#move::set_topline;
 use crate::normal::{
     VisualState, set_visual_active, set_visual_select, visual_active, visual_anchor, visual_mode,
 };
@@ -149,7 +148,7 @@ pub(super) fn mc_sandbox_leave(mut sb: Sandbox) {
         if topline_valid {
             set_topline(win, topline.lnum.min(Buf::current().line_count()));
             // Scroll (minimally) if an edit moved the primary off the view.
-            update_topline(win);
+            win.update_topline();
         }
     }
     ctx_free(&mut sb.primary);
@@ -333,7 +332,7 @@ fn mc_execute(idx: usize, atom: &CmdAtom, overlap: u32) {
     // the label must replay (re-run the mapping at the cursor, as for
     // vim-surround's `ds'`).
     let beeps = DID_BEEP.get();
-    let tick = buf_get_changedtick(Buf::current());
+    let tick = Buf::current().b_changedtick();
     let keys = atom.keys.as_deref().unwrap_or_default();
     let mode: &[u8] = if atom.remap { b"ix" } else { b"nix" };
     nvim_feedkeys(
@@ -345,7 +344,7 @@ fn mc_execute(idx: usize, atom: &CmdAtom, overlap: u32) {
     if atom.kind == CmdAtomType::InsertSpan
         && super::insert::mc_ins_span_first()
         && DID_BEEP.get() != beeps
-        && buf_get_changedtick(Buf::current()) == tick
+        && Buf::current().b_changedtick() == tick
     {
         // The insert-entering command failed (`ct;` found no `;`): drop the
         // cursor (`mc_cleanup` sweeps it, its registers with it, ungathered,

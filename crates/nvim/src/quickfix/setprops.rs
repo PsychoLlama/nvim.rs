@@ -16,7 +16,7 @@
 
 use super::*;
 use crate::eval::EditorCallback;
-use crate::eval::list::{cstr_of, string_bytes};
+use crate::eval::list::cstr_of;
 use crate::eval::typval::{ListRef, TV_INITIAL_VALUE};
 use crate::eval::typval::{NumBuf, dict_has_key};
 use crate::memory::XString;
@@ -368,7 +368,7 @@ fn qf_setprop_get_qfidx(qi: Qi, what: &What, action: u8, newlist: &mut bool) -> 
             } else if action != b' ' {
                 *newlist = false;
             }
-        } else if nr.v_type() == VAR_STRING && string_bytes(nr) == b"$" {
+        } else if nr.v_type() == VAR_STRING && nr.string_bytes() == b"$" {
             if !qi.is_empty() {
                 qf_idx = qi.list_count() - 1;
             } else if *newlist {
@@ -441,7 +441,7 @@ fn qf_setprop_items_from_lines(
             if efm.string_ref().is_none() {
                 return Err(QfError::BadValue);
             }
-            XString::from_bytes(string_bytes(efm))
+            XString::from_bytes(efm.string_bytes())
         }
     };
 

@@ -9,7 +9,7 @@ use super::composite::{atom_composite_end, atom_composite_start, atom_is_user_cm
 use super::keyclass::{KeyClass, atom_key_class};
 use super::visual::atom_visual_span;
 use super::{ATOMS, AtomState, CmdAtom, CmdOrigin};
-use crate::buffer::{BufRef, buf_get_changedtick};
+use crate::buffer::BufRef;
 use crate::context::ctxwin::is_ctx_win;
 use crate::ex_docmd::state::EX_NORMAL_BUSY;
 use crate::ex_getln::state::CMDLINE_STAR;
@@ -146,7 +146,7 @@ pub(crate) fn atom_origin() -> CmdOrigin {
         win: Some(win.id()),
         pos,
         mcursor: mc_mark_at(buf, pos, 0),
-        tick: buf_get_changedtick(buf),
+        tick: buf.b_changedtick(),
         maptick: MAPTICK.get(),
     }
 }
@@ -156,7 +156,7 @@ pub(crate) fn atom_origin_changed(origin: &CmdOrigin) -> bool {
     origin
         .buf
         .get()
-        .is_some_and(|buf| buf_get_changedtick(buf) != origin.tick)
+        .is_some_and(|buf| buf.b_changedtick() != origin.tick)
 }
 
 /// Whether the cursor moved in the buffer it started in; false when the
@@ -192,7 +192,7 @@ pub(crate) fn atom_origin_pos(buffer: Buf) -> Pos {
         (s.composite.open
             && origin.buf.is(Some(buffer))
             && origin.buf.valid()
-            && buf_get_changedtick(buffer) == origin.tick)
+            && buffer.b_changedtick() == origin.tick)
             .then_some(origin.pos)
     });
     if let Some(pos) = pending {

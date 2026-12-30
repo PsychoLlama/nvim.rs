@@ -21,6 +21,7 @@ use crate::charset::Str2NrBases;
 use crate::charset::skip;
 use crate::charset::{str2nr_in, trans_characters_in};
 use crate::cstr;
+use crate::cstr::byte_at;
 use crate::cursor_shape::{SHAPE_CURSOR, parse_shape_opt};
 use crate::keycodes::ParseFlags;
 use crate::keycodes::{SpecialKey, parse_key};
@@ -28,7 +29,7 @@ use crate::memory::{ThinCString, XString};
 use crate::option::defs::{OPT_VAL_TYPE_BOOLEAN, OPT_VAL_TYPE_NUMBER};
 use crate::optionstr::OptString;
 use crate::types::CmdIdx;
-use crate::window::{last_status, win_new_screen_rows};
+use crate::window::{update_last_status, win_new_screen_rows};
 use crate::winfloat::win_float_update_statusline;
 use crate::winlayer::{Buf, Win};
 use core::ffi::{CStr, c_int};
@@ -81,14 +82,9 @@ enum Prefix {
     Inv,
 }
 
-/// The byte at `i` of the command line, its end reading as the terminator.
-fn at(arg: &[u8], i: usize) -> u8 {
-    cstr::byte_at(arg, i)
-}
-
 /// Whether the byte at `i` is a space or a tab.
 fn white_at(arg: &[u8], i: usize) -> bool {
-    ascii_iswhite(c_int::from(at(arg, i)))
+    ascii_iswhite(c_int::from(byte_at(arg, i)))
 }
 
 /// `:set`, `:setlocal` and `:setglobal`.
@@ -107,10 +103,10 @@ pub(crate) fn ex_set(excmd: &mut ExArg) {
 
 /// The operator at `arg[p..]`, if the two characters there are one.
 fn get_op(arg: &[u8], p: usize) -> SetOp {
-    if at(arg, p) == b'\0' || at(arg, p + 1) != b'=' {
+    if byte_at(arg, p) == b'\0' || byte_at(arg, p + 1) != b'=' {
         return OP_NONE;
     }
-    match at(arg, p) {
+    match byte_at(arg, p) {
         b'+' => OP_ADDING,
         b'^' => OP_PREPENDING,
         b'-' => OP_REMOVING,
@@ -192,7 +188,7 @@ pub(crate) fn tty_option_end(text: &[u8]) -> Option<usize> {
     if text == b"term" || text == b"ttytype" {
         return Some(text.len());
     }
-    let at = |i: usize| cstr::byte_at(text, i);
+    let at = |i: usize| byte_at(text, i);
     let delimit = at(0) == b'<';
     let mut p = usize::from(delimit);
     if at(p) == b't' && at(p + 1) == b'_' && at(p + 2) != b'\0' && at(p + 3) != b'\0' {
@@ -331,10 +327,10 @@ fn get_option_newval(
 /// key; everything else is `[-]0-9` in any of the bases `vim_str2nr` reads.
 fn take_number(opt_idx: OptIndex, arg: &[u8], errmsg: &mut Option<OptError>) -> Option<OptInt> {
     let is_key_option = matches!(opt_idx, OPT_WILDCHAR | OPT_WILDCHARM);
-    let first = c_int::from(at(arg, 0));
+    let first = c_int::from(byte_at(arg, 0));
     let looks_like_key = first == c_int::from(b'<')
         || first == c_int::from(b'^')
-        || (first != 0 && (at(arg, 1) == 0 || white_at(arg, 1)) && !ascii_isdigit(first));
+        || (first != 0 && (byte_at(arg, 1) == 0 || white_at(arg, 1)) && !ascii_isdigit(first));
     if is_key_option && looks_like_key {
         let key = OptInt::from(string_to_key(arg));
         if key == 0 {
@@ -350,7 +346,7 @@ fn take_number(opt_idx: OptIndex, arg: &[u8], errmsg: &mut Option<OptError>) -> 
     }
     let parsed = str2nr_in(arg, Str2NrBases::ALL, true);
     let len = parsed.len;
-    if len == 0 || (at(arg, len) != 0 && !white_at(arg, len)) {
+    if len == 0 || (byte_at(arg, len) != 0 && !white_at(arg, len)) {
         *errmsg = Some(E_NUMBER_REQUIRED_AFTER_EQUAL.into());
         return None;
     }
@@ -391,7 +387,7 @@ fn do_one_set_option(
     if op != OP_NONE {
         q += 1;
     }
-    let nextchar = at(arg, q);
+    let nextchar = byte_at(arg, q);
 
     let flags = get_option(opt_idx).flags;
     let varp = get_varp_scope(opt_idx, opt_flags);
@@ -410,11 +406,11 @@ fn do_one_set_option(
         *p = q;
         // `:set opt&vi` and `:set opt&vim` both mean `:set opt&` here;
         // nvim has no separate Vi default.
-        if nextchar == b'&' && at(arg, *p + 1) == b'v' && at(arg, *p + 2) == b'i' {
-            *p += if at(arg, *p + 3) == b'm' { 3 } else { 2 };
+        if nextchar == b'&' && byte_at(arg, *p + 1) == b'v' && byte_at(arg, *p + 2) == b'i' {
+            *p += if byte_at(arg, *p + 3) == b'm' { 3 } else { 2 };
         }
         // Nothing may follow the ones that take no value.
-        if one_of(b"?!&<") && at(arg, *p + 1) != 0 && !white_at(arg, *p + 1) {
+        if one_of(b"?!&<") && byte_at(arg, *p + 1) != 0 && !white_at(arg, *p + 1) {
             *errmsg = Some(E_TRAILING.into());
             return;
         }
@@ -505,7 +501,7 @@ fn show_one(opt_idx: OptIndex, opt_flags: OptionSetFlags, varp: OptSlot, did_sho
 /// statusline and the screen rows they derive are patched here.
 fn didset_options_all() {
     parse_shape_opt(SHAPE_CURSOR).expect("the default 'guicursor' parses");
-    last_status(false);
+    update_last_status(false);
     win_float_update_statusline();
     win_new_screen_rows();
 }
@@ -519,19 +515,19 @@ pub(crate) fn do_set(arg: &[u8], opt_flags: OptionSetFlags) -> Result<(), Failed
     let mut did_show = false;
     let mut p = 0;
 
-    if at(arg, 0) == 0 {
+    if byte_at(arg, 0) == 0 {
         showoptions(false, opt_flags);
         did_show = true;
     }
-    while at(arg, p) != 0 {
+    while byte_at(arg, p) != 0 {
         // "all" is only the keyword when it is a whole word, and never
         // in a modeline.
         let is_all = arg[p..].starts_with(b"all")
-            && !at(arg, p + 3).is_ascii_alphabetic()
+            && !byte_at(arg, p + 3).is_ascii_alphabetic()
             && !opt_flags.has(OptionSetFlags::MODELINE);
         if is_all {
             p += 3;
-            if at(arg, p) == b'&' {
+            if byte_at(arg, p) == b'&' {
                 p += 1;
                 set_options_default(opt_flags);
                 didset_options_all();
@@ -552,7 +548,7 @@ pub(crate) fn do_set(arg: &[u8], opt_flags: OptionSetFlags) -> Result<(), Failed
             for _ in 0..2 {
                 p = skip_to_white_escaped(arg, p);
                 p = skip::white_from(arg, p);
-                if at(arg, p) != b'=' {
+                if byte_at(arg, p) != b'=' {
                     break;
                 }
             }
@@ -580,11 +576,11 @@ pub(crate) fn do_set(arg: &[u8], opt_flags: OptionSetFlags) -> Result<(), Failed
 /// CTRL-V hides the byte after it -- upstream's `skiptowhite_esc`.
 fn skip_to_white_escaped(arg: &[u8], mut p: usize) -> usize {
     loop {
-        let byte = at(arg, p);
+        let byte = byte_at(arg, p);
         if byte == 0 || ascii_iswhite(c_int::from(byte)) {
             return p;
         }
-        let escapes = (byte == b'\\' || byte == CTRL_V) && at(arg, p + 1) != 0;
+        let escapes = (byte == b'\\' || byte == CTRL_V) && byte_at(arg, p + 1) != 0;
         p += 1 + usize::from(escapes);
     }
 }
@@ -624,11 +620,11 @@ fn emsg_rejected_argument(errmsg: &OptError, arg: &[u8]) {
 /// to the end of the line, terminator included, which is what the key name
 /// is read out of. Zero for anything that is not a key.
 fn find_key_len(arg: &[u8], len: usize, text: &[u8], has_lt: bool) -> c_int {
-    if len >= 4 && at(arg, 0) == b't' && at(arg, 1) == b'_' {
+    if len >= 4 && byte_at(arg, 0) == b't' && byte_at(arg, 1) == b'_' {
         // A `t_xx` termcap name, which is two bytes packed into one
         // negative key code.
-        if !has_lt || at(arg, 4) == b'>' {
-            return -(c_int::from(at(arg, 2)) + (c_int::from(at(arg, 3)) << 8));
+        if !has_lt || byte_at(arg, 4) == b'>' {
+            return -(c_int::from(byte_at(arg, 2)) + (c_int::from(byte_at(arg, 3)) << 8));
         }
         return 0;
     }
@@ -646,23 +642,23 @@ fn find_key_len(arg: &[u8], len: usize, text: &[u8], has_lt: bool) -> c_int {
 /// The key a 'wildchar'-like option's value names: `<xx>`, `^x`, or the
 /// first byte taken literally.
 pub(crate) fn string_to_key(arg: &[u8]) -> c_int {
-    if at(arg, 0) == b'<' && at(arg, 1) != 0 {
+    if byte_at(arg, 0) == b'<' && byte_at(arg, 1) != 0 {
         // From the `<` on, terminator and all: the C measured the rest of
         // the line from the `<` and read one byte past it.
         let mut text = arg.to_vec();
         text.push(0);
         return find_key_len(&arg[1..], arg.len(), &text, true);
     }
-    if at(arg, 0) == b'^' && at(arg, 1) != 0 {
+    if byte_at(arg, 0) == b'^' && byte_at(arg, 1) != 0 {
         // CTRL-x, where NUL would be ambiguous with "no key".
-        let key = c_int::from(at(arg, 1).to_ascii_uppercase()) ^ 0x40;
+        let key = c_int::from(byte_at(arg, 1).to_ascii_uppercase()) ^ 0x40;
         return if key == 0 {
             SpecialKey::Zero.code()
         } else {
             key
         };
     }
-    c_int::from(at(arg, 0))
+    c_int::from(byte_at(arg, 0))
 }
 
 /// The value `arg` — `=` and a value, as the command line spells it —

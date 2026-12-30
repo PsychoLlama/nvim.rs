@@ -168,7 +168,7 @@ pub(crate) fn win_update(window: Win) {
     // every window showing that buffer -- including this one.
     for win in winlayer::windows() {
         if win.w_buffer() == buf && win_redraw_signcols(win) {
-            changed_line_abv_curs_win(win);
+            win.invalidate_above_cursor();
             redraw_later(win, UPD_NOT_VALID);
         }
     }
@@ -177,7 +177,7 @@ pub(crate) fn win_update(window: Win) {
 
     // Validate `w_virtcol` here: it can change the redraw type, which is
     // why the type is read again from the window afterwards.
-    validate_virtcol(win);
+    win.validate_virtcol();
     rg.redr_type = win.w_redr_type();
 
     window.init_search_hl();
@@ -205,7 +205,7 @@ pub(crate) fn win_update(window: Win) {
     if win.w_nrwidth() != nrwidth_new {
         // Every line's columns shift; nothing can be reused.
         rg.redr_type = UPD_NOT_VALID;
-        changed_line_abv_curs_win(win);
+        win.invalidate_above_cursor();
         win.set_w_nrwidth(nrwidth_new);
     } else {
         find_changed_lines(win, buf, &mut rg);
@@ -317,7 +317,7 @@ fn clamp_skipcol(window: Win) {
         return;
     }
     let width1 = window.w_view_width() - window.col_off();
-    let width2 = width1 + win_col_off2(window);
+    let width2 = width1 + window.col_off2();
 
     // The first screen row of a wrapped line is `width1` wide and every
     // later one `width2`, so the valid skip columns are that series.
@@ -859,7 +859,7 @@ fn finish_botline(window: Win, buffer: Buf, old_botline: LineNr, nrwidth_before:
         {
             RECURSIVE.set(true);
             Win::current().set_w_valid(Win::current().w_valid().without(WinValid::TOPLINE));
-            update_topline(Win::current()); // may invalidate w_botline again
+            Win::current().update_topline(); // may invalidate w_botline again
             // A new redraw, either from a moved topline or a reset skipcol.
             if MUST_REDRAW.get() != 0 {
                 // Do not update for the buffer changes a second time.

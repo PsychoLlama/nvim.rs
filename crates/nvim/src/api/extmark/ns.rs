@@ -155,13 +155,13 @@ pub fn nvim__ns_set(ns_id: Integer, opts: &mut KeyDict_ns_opts) -> Result<(), Er
             if windows.contains(&wp_0) && !window_shows_ns(win, number_as_u32(ns_id)) {
                 show_ns_in_window(win, number_as_u32(ns_id));
                 if buffer_uses_ns(win, number_as_u32(ns_id)) {
-                    changed_window_setting(win);
+                    win.changed_window_setting();
                 }
             }
             if window_shows_ns(win, number_as_u32(ns_id)) && !windows.contains(&wp_0) {
                 hide_ns_in_window(win, number_as_u32(ns_id));
                 if buffer_uses_ns(win, number_as_u32(ns_id)) {
-                    changed_window_setting(win);
+                    win.changed_window_setting();
                 }
             }
         }
@@ -170,14 +170,14 @@ pub fn nvim__ns_set(ns_id: Integer, opts: &mut KeyDict_ns_opts) -> Result<(), Er
         NAMESPACE_LOCALSCOPE.with_mut(|scoped| scoped.insert(number_as_u32(ns_id)));
         for win in tab_windows() {
             if buffer_uses_ns(win, number_as_u32(ns_id)) {
-                changed_window_setting(win);
+                win.changed_window_setting();
             }
         }
     } else if !set_scoped && ns_is_local(number_as_u32(ns_id)) {
         NAMESPACE_LOCALSCOPE.with_mut(|scoped| scoped.remove(&(number_as_u32(ns_id))));
         for win in tab_windows() {
             if buffer_uses_ns(win, number_as_u32(ns_id)) {
-                changed_window_setting(win);
+                win.changed_window_setting();
             }
         }
     }

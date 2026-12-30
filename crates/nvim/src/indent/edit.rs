@@ -41,7 +41,6 @@ use crate::memline::Lines;
 use crate::memline::ml_replace_owned;
 use crate::message::{E_INTERR, E_MODIFIABLE, E_RESULTING_TEXT_TOO_LONG};
 use crate::message::{IdMsgStyle, emsg, msg_progress};
-use crate::r#move::changed_cline_bef_curs;
 use crate::ops::shift_line;
 use crate::option::set_option_value;
 use crate::option::vars::{p_paste, p_report};
@@ -485,7 +484,7 @@ pub fn change_indent(type_0: c_int, amount: c_int, round: c_int, call_changed_by
     win.set_wo_list(save_p_list);
     win.cursor().set_col(ColNr::new(new_cursor_col.max(0)));
     win.set_w_set_curswant(true);
-    changed_cline_bef_curs(win);
+    win.invalidate_above_cursor();
     if STATE.get() & MODE_INSERT != 0 {
         adjust_insert_start(insstart_less);
     }

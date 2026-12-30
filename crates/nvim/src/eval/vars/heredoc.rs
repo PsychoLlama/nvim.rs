@@ -281,9 +281,9 @@ pub(crate) fn heredoc_get(
                 eval_failed = true;
                 continue;
             };
-            list.edit().push(owned_string(&evaluated));
+            list.edit().push(TypVal::string_from(&evaluated));
         } else {
-            list.edit().push(owned_string(line));
+            list.edit().push(TypVal::string_from(line));
         }
     }
 
@@ -295,9 +295,4 @@ pub(crate) fn heredoc_get(
     // The partly built list goes with the handle, which is its only
     // reference.
     if eval_failed { Err(Failed) } else { Ok(list) }
-}
-
-/// A String value owning a copy of `text`.
-fn owned_string(text: &[u8]) -> TypVal {
-    TypVal::string_from(text)
 }

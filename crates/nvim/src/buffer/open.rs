@@ -43,7 +43,7 @@ use crate::option::defs::{CpoFlag, OptionSetFlags, ShmFlag};
 use crate::os::libc::int64_t;
 use crate::pos::MAXLNUM;
 use crate::startup::{READONLYMODE, V_DYING, getout};
-use crate::types::{ColNr, ExArg, Failed, LineNr, OptInt, VarNumber};
+use crate::types::{ColNr, ExArg, Failed, LineNr, OptInt};
 use crate::winlayer::buffers;
 
 // ---------------------------------------------------------------------------
@@ -86,52 +86,13 @@ fn names_of(buffer: Buf) -> (Option<CString>, Option<CString>) {
     )
 }
 
-/// Open the memline (and the swap file) for `buffer`.
-fn open_memline(buffer: Buf) -> Result<(), Failed> {
-    ml_open(buffer)
-}
-
-fn set_changed(buffer: Buf) {
-    changed(buffer);
-}
-
-/// Remember the file format the buffer was read with.
-fn save_fileformat(buffer: Buf) {
-    save_file_ff(buffer);
-}
-
 fn init_chartab(buffer: Buf) {
     let _ = buf_init_isk_chartab(buffer);
-}
-
-fn parse_cindent_options(buffer: Buf) {
-    parse_cino(buffer);
-}
-
-/// Populate `*local-additions*` in `help.txt`.
-fn collect_local_additions() {
-    get_local_additions();
-}
-
-fn empty_buffer(buffer: Buf) -> bool {
-    buf_is_empty(buffer)
-}
-
-/// `b:changedtick`.
-fn changedtick(buffer: Buf) -> VarNumber {
-    buf_get_changedtick(buffer)
 }
 
 /// Leave the editor with exit code `n` -- never returns.
 fn bail_out(n: c_int) {
     getout(n);
-}
-
-/// Fill in `args` with the file format and encoding of `buffer`, as the reload
-/// paths need.
-fn prepare_exarg(args: &mut ExArg, buffer: Buf) {
-    // SAFETY: a local to fill in.
-    prep_exarg(args, buffer);
 }
 
 /// Whether line `lnum` of `buffer` differs from the current buffer's.
@@ -252,10 +213,10 @@ fn read_buffer(
         // Set or reset 'modified' before executing autocommands, so that it
         // can be changed there.
         let buf = Buf::current();
-        if !READONLYMODE.get() && !empty_buffer(buf) {
-            set_changed(buf);
+        if !READONLYMODE.get() && !buf_is_empty(buf) {
+            changed(buf);
         } else if retval.is_ok() {
-            unchanged_now(buf, false, true);
+            unchanged(buf, false, true);
         }
         fire_autocmds_retval(AutoEvent::StdinReadPost, Buf::current(), &mut retval);
     }
@@ -271,7 +232,7 @@ pub fn buf_ensure_loaded(buffer: Buf) -> bool {
     }
     let bufref = BufRef::of(buffer);
     // Make sure the buffer is in a window. Reading nothing is no failure.
-    let status = buffer.run_in(|| open_buffer_inner(false, None, ReadFlags::NONE));
+    let status = buffer.run_in(|| open_buffer(false, None, ReadFlags::NONE));
     // Autocommands may have wiped out or unloaded the buffer (#42443).
     status.is_ok() && bufref.valid() && buffer.ml().is_open()
 }
@@ -283,14 +244,6 @@ pub fn buf_ensure_loaded(buffer: Buf) -> bool {
 /// `readfile()`.
 ///
 pub fn open_buffer(
-    read_stdin: bool,
-    excmd: Option<&mut ExArg>,
-    flags_arg: ReadFlags,
-) -> Result<Loaded, Failed> {
-    open_buffer_inner(read_stdin, excmd, flags_arg)
-}
-
-fn open_buffer_inner(
     read_stdin: bool,
     mut excmd: Option<&mut ExArg>,
     flags_arg: ReadFlags,
@@ -312,7 +265,7 @@ fn open_buffer_inner(
         buf.set_b_p_ro(1);
     }
 
-    if open_memline(buf).is_err() {
+    if ml_open(buf).is_err() {
         return no_memfile(old_tw).map(|()| Loaded::Read);
     }
 
@@ -370,7 +323,7 @@ fn open_buffer_inner(
         }
         // Help buffer: populate *local-additions* in help.txt
         if buf_is_help(Some(Buf::current())) {
-            collect_local_additions();
+            get_local_additions();
         }
     } else if read_stdin {
         let save_bin = buf.b_p_bin();
@@ -405,7 +358,7 @@ fn open_buffer_inner(
     // if first time loading this buffer, init b_chartab[]
     if buf.b_flags().has(BufFlags::NEVERLOADED) {
         init_chartab(buf);
-        parse_cindent_options(buf);
+        parse_cino(buf);
     }
 
     // Set/reset the Changed flag first, autocmds may change the buffer.
@@ -417,27 +370,27 @@ fn open_buffer_inner(
     // interrupted and 'cpoptions' contains 'i' set changed flag.
     if GOT_INT.get() && cpo_has(CpoFlag::INTMOD)
         || buf.b_modified_was_set()
-        || aborting_now() && cpo_has(CpoFlag::INTMOD)
+        || aborting() && cpo_has(CpoFlag::INTMOD)
     {
-        set_changed(buf);
+        changed(buf);
     } else if retval.is_ok() && !read_stdin && !read_fifo {
-        unchanged_now(buf, false, true);
+        unchanged(buf, false, true);
     }
     // `changed()` notifies the `b:changedtick` watchers, which can re-enter
     // Lua and leave another buffer current -- so from here on `CURBUF` and
     // `curwin` are re-read at each step, exactly as upstream reads the globals.
-    save_fileformat(Buf::current()); // keep this fileformat
+    save_file_ff(Buf::current()); // keep this fileformat
 
     // Set last_changedtick to avoid triggering a TextChanged autocommand right
     // after it was added.
     let buf = Buf::current();
-    let tick = changedtick(buf);
+    let tick = buf.b_changedtick();
     buf.set_b_last_changedtick(tick);
     buf.set_b_last_changedtick_i(tick);
     buf.set_b_last_changedtick_pum(tick);
 
     // require "!" to overwrite the file, because it wasn't read completely
-    if aborting_now() {
+    if aborting() {
         Buf::current().set_b_flags(Buf::current().b_flags() | BufFlags::READERR);
     }
 
@@ -447,7 +400,7 @@ fn open_buffer_inner(
 
     // Need to update automatic folding.  Do this before the autocommands, they
     // may use the fold info.
-    invalidate_window_folds(Win::current());
+    fold_update_all(Win::current());
 
     // need to set w_topline, unless some autocommand already did that.
     let win = Win::current();
@@ -496,7 +449,7 @@ fn detect_directory_filetype(old_curbuf: BufRef) -> Result<(), Failed> {
     }
     let opened = BufRef::of(Buf::current());
     let _ = do_doautocmd(c"filetypedetect BufRead", false, None);
-    if !opened.valid() || !old_curbuf.is(Buf::current_or_none()) || aborting_now() {
+    if !opened.valid() || !old_curbuf.is(Buf::current_or_none()) || aborting() {
         return Err(Failed);
     }
     Ok(())
@@ -514,7 +467,7 @@ fn no_memfile(old_tw: OptInt) -> Result<(), Failed> {
 
     // If there is no memfile at all, exit.  This is OK, since there are no
     // changes to lose.
-    if current_buf().is_none() {
+    if Buf::current_or_none().is_none() {
         err(c"E82: Cannot allocate any buffer, exiting...");
         // Don't try to do any saving, with "curbuf" NULL almost nothing will
         // work.
@@ -547,13 +500,13 @@ pub fn buf_contents_changed(buffer: Buf) -> bool {
     let newbuf = newbuf.expect("`buflist_new` has just answered a buffer");
 
     let mut ea = ExArg::default();
-    prepare_exarg(&mut ea, buffer);
+    prep_exarg(&mut ea, buffer);
     newbuf.run_in(|| {
-        block_autocmds_now();
+        block_autocmds();
         let read = ReadFlags::NEW | ReadFlags::DUMMY;
         let ((ffname, fname), last) = (names_of(buffer), MAXLNUM);
         let (ffname, fname) = (ffname.as_deref(), fname.as_deref());
-        if open_memline(Buf::current()).is_ok()
+        if ml_open(Buf::current()).is_ok()
             && read_file(
                 ffname,
                 fname,
@@ -575,6 +528,6 @@ pub fn buf_contents_changed(buffer: Buf) -> bool {
         // dummy is not in any window, so `close_buffer` cannot have run.
         wipe_buffer(newbuf, false);
     }
-    unblock_autocmds_now();
+    unblock_autocmds();
     differ
 }

@@ -107,7 +107,7 @@ pub fn nvim__buf_set_conceal_provider(buf: BufferHandle, enabled: Boolean) -> Re
     }
     for wp in crate::winlayer::tab_windows() {
         if wp.w_buffer() == b {
-            changed_window_setting(wp);
+            wp.changed_window_setting();
         }
     }
     Ok(())

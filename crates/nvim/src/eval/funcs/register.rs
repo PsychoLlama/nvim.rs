@@ -2,10 +2,11 @@
 //! recording state.
 #![forbid(unsafe_code)]
 
-use super::wrappers::{arg_number_chk, dict_alloc_ret};
+use super::wrappers::arg_number_chk;
 use crate::cstr;
 use crate::eval::funcs::builtin::EvalFuncData;
 use crate::eval::typval::Edit;
+use crate::eval::typval::tv_dict_alloc_ret;
 use crate::eval::typval::{NumBuf, dict_get_number, dict_len, list_iter, tv_list_alloc};
 use crate::eval::vars::with_vim_var_str;
 use crate::input::state::{REG_EXECUTING, REG_RECORDED, REG_RECORDING};
@@ -92,7 +93,7 @@ pub fn f_getreginfo(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     if regname == b'@' {
         regname = RegName::QUOTE;
     }
-    dict_alloc_ret(result);
+    tv_dict_alloc_ret(result);
     // Reading `"*`/`"+` runs the provider, so the answer's dictionary is
     // only borrowed between the reads.
     let list = get_reg_contents_list(regname, G_REG_EXPR_SRC.cast_signed());

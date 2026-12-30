@@ -424,7 +424,7 @@ pub(crate) fn expand_by_function(type_0: CtrlXMode, base: ComplStr, cb: Option<&
 
     Win::current().set_w_cursor(pos); // restore the cursor position
     check_cursor(Win::current()); // make sure the position is valid, just in case
-    validate_cursor(Win::current());
+    Win::current().validate_cursor();
     if !equalpos(Win::current().w_cursor(), pos) {
         emsg(gettext(E_COMPLDEL));
     } else if let Some(list) = &matchlist {

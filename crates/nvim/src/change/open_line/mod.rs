@@ -81,7 +81,7 @@ fn white_run(text: &[u8]) -> usize {
 /// the marks (`CmdModFlags::LOCKMARKS`) for the move, so that
 /// `b_prompt_start` stays where it is.
 fn move_prompt_down(text: &[u8]) -> Option<XString> {
-    if !buf_is_prompt(current_buf())
+    if !buf_is_prompt(Buf::current_or_none())
         || Win::current().cursor().lnum() != Buf::current().read().b_prompt_start.mark.lnum
     {
         return None;

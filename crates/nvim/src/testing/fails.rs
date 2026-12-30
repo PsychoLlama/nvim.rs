@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::eval::vars::assert_error;
 use crate::strings::has_bytes;
 use core::ffi::{CStr, c_int};
 
@@ -32,9 +33,7 @@ use crate::types::{TypVal, VAR_LIST, VAR_NUMBER, VAR_STRING, VAR_UNKNOWN, VarNum
 use crate::ui::state::ROWS;
 use i18n::gettext;
 
-use super::report::{
-    Expected, fill_assert_error, prepare_assert_error, push_lit, report_assert_error,
-};
+use super::report::{Expected, fill_assert_error, prepare_assert_error, push_lit};
 use super::{
     AssertType, E_ASSERT_FAILS_FIFTH_ARGUMENT, E_ASSERT_FAILS_FOURTH_ARGUMENT,
     E_ASSERT_FAILS_SECOND_ARG, assert_append_cmd_or_arg,
@@ -203,7 +202,7 @@ fn report_fails_mismatch(args: &[TypVal], cmd: &[u8], context: &CStr, mismatch: 
     );
     push_lit(&mut message, c": ");
     assert_append_cmd_or_arg(&mut message, args, cmd);
-    report_assert_error(&message);
+    assert_error(&message);
 }
 
 /// Put the message and screen state back the way `assert_fails()` found it.
@@ -261,7 +260,7 @@ pub(crate) fn f_assert_fails(args: &[TypVal], result: &mut TypVal, _fptr: EvalFu
         let mut message = prepare_assert_error();
         push_lit(&mut message, c"command did not fail: ");
         assert_append_cmd_or_arg(&mut message, args, cmd.to_bytes());
-        report_assert_error(&message);
+        assert_error(&message);
         result.write_number(1);
     } else if args.len() > 1 {
         // Copies: matching a pattern can raise an error of its own, and

@@ -8,11 +8,11 @@ use crate::message::state::NO_WAIT_RETURN;
 use crate::narrow::number_as_int;
 use crate::normal::SHOWCMD_COLS;
 use crate::option::MIN_COLUMNS;
-use crate::ui::ui_active;
+use crate::ui::ui_count;
 use core::ffi::c_int;
 
 use crate::buffer::{buf_meta_total, maketitle};
-use crate::charset::{vim_isprintc, vim_strsize_cstr};
+use crate::charset::vim_strsize_cstr;
 use crate::cmdexpand::cmdline_pum_display;
 use crate::decoration::defs::{DecorVirtText, DecorVirtText_data, VirtTextChunk};
 use crate::decoration::{
@@ -70,11 +70,7 @@ use crate::message::{
     msg_grid_ref, msg_grid_set_pos, msg_grid_validate, msg_reset_scroll, msg_scrollsize,
     msg_str_hl, msg_use_grid, repeat_message,
 };
-use crate::r#move::{
-    changed_line_abv_curs, changed_line_abv_curs_win, curs_columns, invalidate_botline_win,
-    plines_correct_topline, set_empty_rows, update_curswant, update_topline, validate_cursor,
-    validate_virtcol, win_col_off2,
-};
+use crate::r#move::{changed_line_abv_curs, curs_columns, plines_correct_topline, update_curswant};
 use crate::normal::{clear_showcmd, do_check_scrollbind};
 use crate::option::vars::{
     DY_FLAGS, P_CH, P_COLUMNS, P_LINES, p_ch, p_hls, p_icon, p_lz, p_paste, p_rdt, p_ri, p_ru,
@@ -340,7 +336,7 @@ pub fn update_screen() -> Result<(), Failed> {
         || (MSG_SCROLLED.get() != 0
             && NEED_WAIT_RETURN.get()
             && NO_WAIT_RETURN.get() != 0
-            && ui_active() != 0)
+            && ui_count() != 0)
     {
         return Err(Failed);
     }
@@ -651,7 +647,7 @@ pub fn setcursor_mayforce(window: Win, force: bool) {
     if !force && !redrawing() {
         return;
     }
-    validate_cursor(window);
+    window.validate_cursor();
 
     let mut row = window.w_wrow();
     let mut col = window.w_wcol();
@@ -664,7 +660,7 @@ pub fn setcursor_mayforce(window: Win, force: bool) {
             .get(usize::try_from(window.cursor().col()).unwrap_or(0)..)
             .unwrap_or_default();
         let cells = if c_cells_at(cursor) == 2
-            && vim_isprintc(Codepoint::new(c_char_info(cursor, 0).value))
+            && cells::is_printable(Codepoint::new(c_char_info(cursor, 0).value))
         {
             2
         } else {

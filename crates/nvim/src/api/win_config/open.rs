@@ -98,7 +98,7 @@ impl Opening {
         if self.style == WIN_STYLE_MINIMAL {
             win_set_minimal_style(window);
             didset_window_options(window, true);
-            changed_window_setting(window);
+            window.changed_window_setting();
         }
         Ok(window.handle())
     }
@@ -351,7 +351,7 @@ pub(crate) fn win_split_flags(split: WinSplit, toplevel: bool) -> ::core::ffi::c
 pub(crate) fn win_can_move_tp(window: Win, tabpage: TabPage) -> Result<(), Error> {
     let w = window;
     let other_tab = (!tabpage.is_current()).then_some(tabpage);
-    if one_window(w, other_tab) {
+    if only_window(w, other_tab) {
         return Err(Error::exception(c"Cannot move last non-floating window"));
     }
     if win_locked(w) != 0 {

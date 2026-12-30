@@ -47,11 +47,6 @@ static REDIR_TARGET: GlobalCell<Option<Vec<u8>>> = GlobalCell::new(None);
 /// The text collected so far.
 static REDIR_TEXT: GlobalCell<Vec<u8>> = GlobalCell::new(Vec::new());
 
-/// An owned String value holding `text`.
-fn string_value(text: &[u8]) -> TypVal {
-    TypVal::string_from(text)
-}
-
 /// Start capturing messages into the variable `name`, appending to it rather
 /// than replacing it when `append`.
 pub(crate) fn var_redir_start(name: &[u8], append: bool) -> Result<(), Failed> {
@@ -95,7 +90,7 @@ pub(crate) fn var_redir_start(name: &[u8], append: bool) -> Result<(), Failed> {
     // appending to it -- an empty string.
     let called_emsg_before = CALLED_EMSG.get();
     DID_EMSG.set(0);
-    let mut tv = string_value(b"");
+    let mut tv = TypVal::string_from(b"");
     let op = if append { b'.' } else { b'=' };
     set_var_lval(&mut lval, &mut tv, true, false, Some(op));
     clear_local(&mut tv);
@@ -142,7 +137,7 @@ pub fn var_redir_stop() {
     let text = REDIR_TEXT.take();
     // The collected text up to its first NUL, as the C string it was.
     let text = &text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())];
-    let mut tv = string_value(text);
+    let mut tv = TypVal::string_from(text);
     // Resolve the name again: inside a Dict or List it may have moved since.
     let (mut lval, end) = get_lval(&target, None, false, false, 0, FNE_CHECK_START);
     if end.is_ok() && lval.has_name() {

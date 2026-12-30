@@ -12,7 +12,7 @@ use crate::narrow::len_as_int;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 
-use crate::buffer::{buf_get_changedtick, buf_is_prompt, current_buf};
+use crate::buffer::buf_is_prompt;
 use crate::change::OPENLINE_DO_COM;
 use crate::change::{changed_lines, del_chars, deleted_lines, ins_char, ins_char_bytes, open_line};
 use crate::cursor::{
@@ -66,7 +66,7 @@ use i18n::gettext;
 
 /// Refuse a change in a prompt buffer that is not on its own editable line.
 fn prompt_refuses(cmd_arg: &mut CmdArg) -> bool {
-    if buf_is_prompt(current_buf()) && !prompt_curpos_editable() {
+    if buf_is_prompt(Buf::current_or_none()) && !prompt_curpos_editable() {
         clear_op_beep(cmd_arg.op());
         return true;
     }
@@ -439,7 +439,7 @@ pub(crate) fn n_opencmd(cmd_arg: &mut CmdArg) {
         win.has_folding(lnum, None, Some(&mut edge));
     }
     win.cursor().set_lnum(edge);
-    Buf::current().set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
+    Buf::current().set_b_last_changedtick_i(Buf::current().b_changedtick());
     let undo_first = win.cursor().lnum() - i32::from(opening_above);
     let undo_last = win.cursor().lnum() + i32::from(!opening_above);
     let dir = if opening_above {
@@ -566,7 +566,7 @@ pub(crate) fn invoke_edit(cmd_arg: &mut CmdArg, repl: bool, cmd: Key, startln: b
     RESTART_EDIT.set(Key::NUL);
     // `o` and `O` already recorded the tick before opening the line.
     if !cmd_arg.cmdchar.is('O') && !cmd_arg.cmdchar.is('o') {
-        Buf::current().set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
+        Buf::current().set_b_last_changedtick_i(Buf::current().b_changedtick());
     }
     let session = atom_ins_start(cmd, cmd_arg.count1, VisualIns::None, false);
     let busy = edit(cmd, startln, cmd_arg.count1) == Ok(true);
@@ -635,7 +635,7 @@ pub(crate) fn nv_put_opt(cmd_arg: &mut CmdArg, fix_indent: bool) {
         }
         return;
     }
-    if buf_is_prompt(current_buf()) && !prompt_curpos_editable() {
+    if buf_is_prompt(Buf::current_or_none()) && !prompt_curpos_editable() {
         // On the prompt's own line, put in front of the prompt text
         // rather than refusing.
         if win.cursor().lnum() == Buf::current().read().b_prompt_start.mark.lnum {
@@ -797,7 +797,7 @@ pub(crate) fn nv_open(cmd_arg: &mut CmdArg) {
         nv_diffgetput(false, usize::try_from(cmd_arg.opcount).unwrap_or(0));
     } else if visual_active() {
         v_swap_corners(cmd_arg.cmdchar);
-    } else if buf_is_prompt(current_buf())
+    } else if buf_is_prompt(Buf::current_or_none())
         && Win::current().cursor().lnum() < Buf::current().read().b_prompt_start.mark.lnum
     {
         clear_op_beep(cmd_arg.op());

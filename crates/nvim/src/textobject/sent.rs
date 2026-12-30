@@ -26,7 +26,7 @@ use crate::memline::{Lines, Moved, decl, gchar_pos, inc, incl};
 use crate::normal::{VisualMode, set_visual_anchor, set_visual_mode, visual_active, visual_anchor};
 use crate::option::cpo_has;
 use crate::option::defs::CpoFlag;
-use crate::pos::{equalpos, lt};
+use crate::pos::equalpos;
 use crate::search::{BACKWARD, FORWARD};
 use crate::types::{Direction, Pos};
 
@@ -258,13 +258,13 @@ fn findsent_forward(mut count: c_int, mut at_start_sent: bool) {
 /// to be empty -- `is` on a single space before a sentence, which would
 /// otherwise never move.
 fn extend_sentences(mut count: c_int, include: bool, start_pos: Pos, mut pos: Pos) {
-    if lt(start_pos, visual_anchor()) {
+    if start_pos.is_before(visual_anchor()) {
         // The cursor is at the start of the Visual area. Work out where
         // that is: in the white space before a sentence, inside one or
         // just after it, or exactly at the start of one.
         let mut at_start_sent = true;
         decl(&mut pos);
-        while lt(pos, Win::current().w_cursor()) {
+        while pos.is_before(Win::current().w_cursor()) {
             if !ascii_iswhite(gchar_pos(&pos)) {
                 at_start_sent = false;
                 break;
@@ -307,7 +307,7 @@ fn extend_sentences(mut count: c_int, include: bool, start_pos: Pos, mut pos: Po
         if !equalpos(pos, Win::current().w_cursor()) {
             // Not just before a sentence.
             at_start_sent = false;
-            while lt(pos, Win::current().w_cursor()) {
+            while pos.is_before(Win::current().w_cursor()) {
                 if !ascii_iswhite(gchar_pos(&pos)) {
                     at_start_sent = true;
                     break;

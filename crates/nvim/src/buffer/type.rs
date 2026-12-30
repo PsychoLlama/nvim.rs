@@ -224,7 +224,7 @@ pub fn buf_is_empty(buffer: Buf) -> bool {
 }
 
 pub fn buf_inc_changedtick(buffer: Buf) {
-    buf_set_changedtick(buffer, buf_get_changedtick(buffer) + 1 as VarNumber);
+    buf_set_changedtick(buffer, buffer.b_changedtick() + 1 as VarNumber);
 }
 
 /// Set `b:changedtick`, telling any `b:` watcher about the change.

@@ -18,7 +18,7 @@ fn get_win_info(window: Win, tpnr: c_int, winnr: c_int) -> DictRef {
     let buf = window.buffer();
     // "botline" is one past the last displayed line, hence the -1; the row
     // and column counts are zero-based inside and one-based to vimscript.
-    validate_botline_win(window);
+    window.validate_botline();
     let (dict, textoff) = (tv_dict_alloc(), window.col_off());
     let (quickfix, terminal) = (buf_is_quickfix(Some(buf)), buf_is_terminal(Some(buf)));
     let nr = |key: &CStr, value: VarNumber| {

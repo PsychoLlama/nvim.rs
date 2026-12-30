@@ -1,10 +1,10 @@
 //! Serialisation: the `msgpack*()` and `json_*()` families.
 #![forbid(unsafe_code)]
 
-use super::wrappers::blob_alloc_ret;
 use crate::eval::decode::json_decode_string;
 use crate::eval::encode::{encode_tv2json, encode_vim_to_msgpack};
 use crate::eval::funcs::builtin::EvalFuncData;
+use crate::eval::typval::tv_blob_alloc_ret;
 use crate::eval::typval::{NumBuf, tv_list_alloc};
 use crate::event::rstream::ARENA_BLOCK_SIZE;
 use crate::message_fmt::msg_bytes;
@@ -81,7 +81,7 @@ pub fn f_msgpackdump(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
     drop(list);
     if args.len() > 1 && numbuf.bytes(&args[1]) == b"B" {
         // The Blob adopts the packed bytes as they are; nothing copies.
-        blob_alloc_ret(result).bv_data = data;
+        tv_blob_alloc_ret(result).bv_data = data;
     } else {
         let lines = tv_list_alloc(LIST_LEN_MAY_KNOW as isize);
         lines::write(&mut lines.edit(), &data);
@@ -185,7 +185,6 @@ mod tests {
     //! a truncated stream.
 
     use super::*;
-    use crate::eval::list::string_tv;
     use crate::eval::typval::{ListRef, tv_dict_alloc, tv_list_alloc};
     use crate::global_cell::editor_state_lock;
 
@@ -208,7 +207,7 @@ mod tests {
         let d = tv_dict_alloc();
         d.edit().add_number(b"n", -300).expect("fresh key");
         d.edit()
-            .add_value(b"s", string_tv(b"a\nb"))
+            .add_value(b"s", TypVal::string_from(b"a\nb"))
             .expect("fresh key");
         d.edit()
             .add_list(
@@ -230,8 +229,11 @@ mod tests {
     #[test]
     fn msgpack_round_trips_through_a_blob_and_a_list_of_lines() {
         let _serial = editor_state_lock();
-        let values = TypVal::list(Some(list(vec![sample(), string_tv(b"x")])));
-        let blob = call(f_msgpackdump, vec![values.clone(), string_tv(b"B")]);
+        let values = TypVal::list(Some(list(vec![sample(), TypVal::string_from(b"x")])));
+        let blob = call(
+            f_msgpackdump,
+            vec![values.clone(), TypVal::string_from(b"B")],
+        );
         let bytes = bytes_of(&blob);
         assert_eq!(bytes[0], 0x93, "a three-item array first");
 
@@ -250,7 +252,10 @@ mod tests {
             crate::eval::encode::tv2string_bytes(&back),
             crate::eval::encode::tv2string_bytes(&call(
                 f_msgpackparse,
-                vec![call(f_msgpackdump, vec![back.clone(), string_tv(b"B")])]
+                vec![call(
+                    f_msgpackdump,
+                    vec![back.clone(), TypVal::string_from(b"B")]
+                )]
             ))
         );
     }
@@ -261,11 +266,14 @@ mod tests {
         let _serial = editor_state_lock();
         let d = tv_dict_alloc();
         d.edit()
-            .add_value(b"k", string_tv(b"value"))
+            .add_value(b"k", TypVal::string_from(b"value"))
             .expect("fresh key");
         d.edit().add_number(b"n", 1 << 40).expect("fresh key");
         let values = TypVal::list(Some(list(vec![TypVal::dict(Some(d))])));
-        let bytes = bytes_of(&call(f_msgpackdump, vec![values, string_tv(b"B")]));
+        let bytes = bytes_of(&call(
+            f_msgpackdump,
+            vec![values, TypVal::string_from(b"B")],
+        ));
         for cut in 0..bytes.len() {
             let mut data = &bytes[..cut];
             let value = decode(&mut data);
@@ -286,7 +294,9 @@ mod tests {
     #[test]
     fn json_round_trips_its_containers_and_scalars() {
         let _serial = editor_state_lock();
-        let doc = string_tv(b"{\"a\": [1, -25, \"x\\u00e9\", null, true, {}], \"b\": {\"c\": []}}");
+        let doc = TypVal::string_from(
+            b"{\"a\": [1, -25, \"x\\u00e9\", null, true, {}], \"b\": {\"c\": []}}",
+        );
         let value = call(f_json_decode, vec![doc]);
         let text = call(f_json_encode, vec![value]);
         assert_eq!(
@@ -294,7 +304,10 @@ mod tests {
             "{\"a\": [1, -25, \"x\u{e9}\", null, true, {}], \"b\": {\"c\": []}}".as_bytes()
         );
         // A List of lines is joined with newlines first.
-        let lines = TypVal::list(Some(list(vec![string_tv(b"[1,"), string_tv(b"2]")])));
+        let lines = TypVal::list(Some(list(vec![
+            TypVal::string_from(b"[1,"),
+            TypVal::string_from(b"2]"),
+        ])));
         let value = call(f_json_decode, vec![lines]);
         assert_eq!(crate::eval::encode::tv2string_bytes(&value), b"[1, 2]");
     }

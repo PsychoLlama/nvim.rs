@@ -23,6 +23,7 @@ use super::{Scope, Table};
 use crate::cmdexpand::defs::ExpandContext;
 use crate::cstr;
 use crate::eval::last_set_msg;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::highlight_group::{HLF_8, HLF_D};
 use crate::input::state::GOT_INT;
 use crate::lua::executor::{api_new_luaref, funcref_description};
@@ -30,8 +31,8 @@ use crate::mbyte::Codepoint;
 use crate::message::msg_display_bytes;
 use crate::message::msg_put_ascii;
 use crate::message::{
-    message_filtered, msg, msg_display, msg_display_keys, msg_ext_set_kind, msg_putchar, msg_str,
-    msg_str_hl, msg_title,
+    msg, msg_display, msg_display_keys, msg_ext_set_kind, msg_putchar, msg_str, msg_str_hl,
+    msg_title,
 };
 use crate::narrow::len_as_integer;
 use crate::option::vars::p_verbose;
@@ -164,7 +165,7 @@ pub(super) fn uc_list(wanted: &[u8]) {
     for scope in Scope::BOTH {
         let mut interrupted = false;
         for row in rows(scope.table(), wanted) {
-            if message_filtered(&row.name) {
+            if cmdmod_filters_out(&row.name) {
                 continue;
             }
             if !found {

@@ -21,7 +21,7 @@
 //! The buffer can be wiped while the child is still running, and the child
 //! can exit while the buffer is still on screen, so nothing here holds a
 //! `Buffer` across anything that might run autocommands — `buf_handle` plus
-//! [`buf_for_handle`] is the pattern throughout. `refcount` is the other
+//! [`buffer`] is the pattern throughout. `refcount` is the other
 //! half: it is raised around anything that can run Vimscript, and
 //! [`terminal_destroy`] only frees at zero. The terminal itself is reached
 //! through [`Term`], the handle `winlayer` keeps beside `Win` and `Buf`,
@@ -69,7 +69,8 @@ use crate::types::builders::DictBuf;
 use crate::types::{
     BufferHandle, ColNr, Handle, LineNr, Object, Pos, RefcountSize, SaveVEvent, VarNumber,
 };
-use crate::winlayer::{self, Buf, Win, tab_windows, windows};
+use crate::winlayer::buffer;
+use crate::winlayer::{Buf, Win, tab_windows, windows};
 use core::ffi::{CStr, c_int};
 use eventloop::Event;
 use eventloop::queue::{self as event_queue, ParkingQueue, put_id_event_on_main_loop};
@@ -154,12 +155,7 @@ fn write_to_emulator(term: Term, bytes: &[u8]) {
 
 /// The buffer this terminal draws into, `None` once it has been wiped.
 fn term_buf(term: Term) -> Option<Buf> {
-    buf_for_handle(term.read().buf_handle.get())
-}
-
-/// The buffer a handle names, `None` once it has been wiped.
-fn buf_for_handle(handle: Handle) -> Option<Buf> {
-    winlayer::buffer(handle)
+    buffer(term.read().buf_handle.get())
 }
 
 /// Create a terminal for `buffer` and wire it to vterm.
@@ -472,7 +468,7 @@ fn handle_of(word: u64) -> Handle {
 /// The child behind buffer `handle`'s terminal was stopped or resumed:
 /// redraw its last line, once the refresh queue gets here.
 fn terminal_state_change_event(handle: u64, _: u64) {
-    let buf = buf_for_handle(handle_of(handle));
+    let buf = buffer(handle_of(handle));
     if let Some(buf) = buf
         && buf.terminal().is_some()
     {
@@ -602,7 +598,7 @@ fn on_sync_flush(handle: u64, _: u64) {
     if EXITING.get() {
         return;
     }
-    let Some(term) = buf_for_handle(handle_of(handle)).and_then(Buf::terminal_handle) else {
+    let Some(term) = buffer(handle_of(handle)).and_then(Buf::terminal_handle) else {
         return;
     };
     block_autocmds();

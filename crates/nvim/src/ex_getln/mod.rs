@@ -11,10 +11,8 @@ use crate::api::vim::nvim_create_buf;
 use crate::ascii::{ascii_isspace, ascii_iswhite};
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{apply_autocmds, block_autocmds, has_event, unblock_autocmds};
-use crate::buffer::{
-    buf_clear, buf_get_changedtick, buf_set_changedtick, buf_valid, do_buffer, find_buf,
-};
-use crate::charset::{ptr2cells_at, vim_is_ident_char, vim_isprintc, vim_iswordc};
+use crate::buffer::{buf_clear, buf_set_changedtick, buf_valid, do_buffer, find_buf};
+use crate::charset::{ptr2cells_at, vim_is_ident_char, vim_iswordc};
 use crate::cmdexpand::defs::{Expand, ExpandContext};
 use crate::cmdexpand::state::WILD_MENU_SHOWING;
 use crate::cmdexpand::{
@@ -86,7 +84,6 @@ use crate::message::{
 };
 use crate::mouse::setmouse;
 use crate::mouse::state::{MOUSE_COL, MOUSE_ROW};
-use crate::r#move::{changed_cline_bef_curs, update_topline, validate_cursor};
 use crate::option::defs::{OptSet, OptVal};
 use crate::option::vars::p_magic;
 use crate::option::vars::{
@@ -108,7 +105,7 @@ use crate::os::libc::{size_t, uint8_t};
 use crate::path::is_path_separator;
 use crate::popupmenu::state::PUM_WANT;
 use crate::popupmenu::{pum_check_clear, pum_ext_want_done};
-use crate::pos::{MAXCOL, MAXLNUM, clearpos, equalpos, lt};
+use crate::pos::{MAXCOL, MAXLNUM, clearpos, equalpos};
 use crate::profile::profile_setlimit;
 use crate::regexp::Magic;
 use crate::regexp::{MAGIC_ALL, MAGIC_ON};

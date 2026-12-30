@@ -27,7 +27,6 @@ use crate::ex_getln::state::CMDPREVIEW;
 use crate::highlight_group::init_highlight;
 use crate::indent::briopt_check;
 use crate::message::{messagesopt_changed, msg_grid_validate};
-use crate::r#move::validate_virtcol;
 use crate::option::defs::{OptError, OptSet, OptionSetFlags};
 use crate::option::vars::{
     BREAKAT_FLAGS, P_BG, P_MOUSESCROLL, P_MOUSESCROLL_HOR, P_MOUSESCROLL_VERT, VE_FLAGS, WIM_FLAGS,
@@ -262,7 +261,7 @@ pub fn did_set_virtualedit(args: &mut OptSet) -> Result<(), OptError> {
     store(mask);
     if value != old_bytes(args) {
         // What column the cursor may sit in just changed.
-        validate_virtcol(wp);
+        wp.validate_virtcol();
         coladvance(wp, wp.w_virtcol());
     }
     Ok(())

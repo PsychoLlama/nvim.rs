@@ -2,7 +2,10 @@
 //! recovering, and the buffer list.
 #![forbid(unsafe_code)]
 
+use crate::buffer::buf_hide;
+use crate::buffer::goto_buffer;
 use crate::buffer::{DOBUF_CURRENT, DOBUF_FIRST, DOBUF_LAST, DOBUF_MOD};
+use crate::ex_cmds::do_bang;
 use crate::ex_cmds::{EcmdFlags, do_ecmd, newlnum};
 use crate::ex_cmds2::{CCGD_AW, CCGD_EXCMD, CCGD_FORCEIT, CCGD_MULTWIN};
 use crate::file_search::{FileNameOpts, find_nth_file_in_path};
@@ -21,7 +24,7 @@ use core::ffi::{CStr, c_int};
 use i18n::gettext;
 
 use crate::arglist::check_arg_idx;
-use crate::buffer::{buf_is_prompt, current_buf, maketitle, otherfile, setaltfname};
+use crate::buffer::{buf_is_prompt, maketitle, otherfile, setaltfname};
 
 use crate::drawscreen::{UPD_VALID, redraw_curbuf_later};
 
@@ -79,13 +82,8 @@ pub(crate) fn is_other_file(fnum: c_int, ffname: Option<&CStr>) -> bool {
     otherfile(ffname)
 }
 
-/// `:buffer`.
-pub(crate) fn ex_buffer(excmd: &mut ExArg) {
-    do_exbuffer(excmd);
-}
-
 /// `:buffer`, shared with `:pbuffer`.
-pub(crate) fn do_exbuffer(excmd: &mut ExArg) {
+pub(crate) fn ex_buffer(excmd: &mut ExArg) {
     // The buffer was already resolved from the argument by
     // `execute_cmd0`'s `ExArgt::BUFNAME` handling, so anything left is junk.
     if excmd.line.byte_at(excmd.line.arg) != 0 {
@@ -217,7 +215,7 @@ pub(crate) fn ex_edit(excmd: &mut ExArg) {
     {
         return;
     }
-    if buf_is_prompt(current_buf())
+    if buf_is_prompt(Buf::current_or_none())
         && excmd.cmdidx == CmdIdx::edit
         && excmd.line.byte_at(excmd.line.arg) == 0
     {
@@ -467,20 +465,4 @@ pub(crate) fn ex_shada(excmd: &mut ExArg) {
 /// `:fclose` — close a floating window by its handle.
 pub(crate) fn ex_fclose(excmd: &mut ExArg) {
     win_float_remove(excmd.forceit, excmd.number1);
-}
-
-/// `buf_hide()` as checked code.
-fn buf_hide(buffer: Buf) -> bool {
-    crate::buffer::buf_hide(buffer)
-}
-
-/// `do_bang()` as checked code.
-fn do_bang(addr_count: c_int, args: &mut ExArg, forceit: bool, do_in: bool, do_out: bool) {
-    crate::ex_cmds::do_bang(addr_count, args, forceit, do_in, do_out)
-}
-
-/// `goto_buffer()` as checked code.
-fn goto_buffer(excmd: &mut ExArg, start: c_int, dir: c_int, count: c_int) {
-    // SAFETY: the pointers are the command line's own, and live for the call.
-    crate::buffer::goto_buffer(excmd, start, dir, count)
 }

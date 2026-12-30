@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::charset::skip;
+use crate::cstr::byte_at;
 use crate::input::Remap;
 use crate::message_fmt::msg_bytes;
 use core::ffi::c_int;
@@ -23,7 +24,6 @@ use std::rc::Rc;
 use super::*;
 use crate::ascii::ascii_isdigit;
 use crate::charset::getdigits_int_at;
-use crate::cstr;
 use crate::keycodes::replace_termcodes;
 
 use crate::ascii::{CTRL_BSL, CTRL_C, CTRL_G, CTRL_O};
@@ -68,11 +68,6 @@ pub(crate) fn ex_menu(excmd: &mut ExArg) {
     do_menu(&text, modes, noremap, unmenu, ranged);
 }
 
-/// The byte at `i`, or a NUL past the end.
-fn at(bytes: &[u8], i: usize) -> u8 {
-    cstr::byte_at(bytes, i)
-}
-
 /// The body of [`ex_menu`], once the command name has been read.
 fn do_menu(arg: &[u8], modes: c_int, mut noremap: Remap, unmenu: bool, ranged: Option<c_int>) {
     let mut arg = arg;
@@ -96,10 +91,10 @@ fn do_menu(arg: &[u8], modes: c_int, mut noremap: Remap, unmenu: bool, ranged: O
     let pri_tab = take_priorities(&mut arg, ranged);
 
     let mut enable = Enable::Unchanged;
-    if arg.starts_with(b"enable") && ascii_iswhite(at(arg, 6)) {
+    if arg.starts_with(b"enable") && ascii_iswhite(byte_at(arg, 6)) {
         enable = Enable::On;
         arg = skip::past_white(&arg[6..]);
-    } else if arg.starts_with(b"disable") && ascii_iswhite(at(arg, 7)) {
+    } else if arg.starts_with(b"disable") && ascii_iswhite(byte_at(arg, 7)) {
         enable = Enable::Off;
         arg = skip::past_white(&arg[7..]);
     }
@@ -112,7 +107,7 @@ fn do_menu(arg: &[u8], modes: c_int, mut noremap: Remap, unmenu: bool, ranged: O
 
     if arg[0] == b'.' {
         let path = msg_bytes(arg);
-        semsg_name(tr!("E475: Invalid argument: {path}"));
+        crate::message_fmt::emsg_text(tr!("E475: Invalid argument: {path}"));
         return;
     }
 
@@ -125,7 +120,7 @@ fn do_menu(arg: &[u8], modes: c_int, mut noremap: Remap, unmenu: bool, ranged: O
     }
     if !map_to.is_empty() && (unmenu || enable != Enable::Unchanged) {
         let rest = msg_bytes(map_to);
-        semsg_name(tr!("E488: Trailing characters: {rest}"));
+        crate::message_fmt::emsg_text(tr!("E488: Trailing characters: {rest}"));
         return;
     }
 
@@ -189,9 +184,9 @@ fn take_priorities(arg: &mut &[u8], ranged: Option<c_int>) -> [c_int; MENUDEPTH 
         .iter()
         .take_while(|&&b| ascii_isdigit(c_int::from(b)) || b == b'.')
         .count();
-    if ascii_iswhite(at(arg, digits)) {
+    if ascii_iswhite(byte_at(arg, digits)) {
         for slot in pri_tab.iter_mut().take(MENUDEPTH) {
-            if ascii_iswhite(at(arg, 0)) {
+            if ascii_iswhite(byte_at(arg, 0)) {
                 break;
             }
             let (number, past) = getdigits_int_at(arg, 0, false, 0);
@@ -201,7 +196,7 @@ fn take_priorities(arg: &mut &[u8], ranged: Option<c_int>) -> [c_int; MENUDEPTH 
             } else {
                 number
             };
-            if at(arg, 0) == b'.' {
+            if byte_at(arg, 0) == b'.' {
                 *arg = &arg[1..];
             }
         }

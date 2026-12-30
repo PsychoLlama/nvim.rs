@@ -1,12 +1,12 @@
 //! Setting a window's size explicitly -- `:resize`, and dragging a
 //! separator.
 //!
-//! [`setheight_win`] and [`setwidth_win`] are the `:resize` /
+//! [`win_setheight_win`] and [`win_setwidth_win`] are the `:resize` /
 //! `:vertical resize` entry points; [`FrameRef::set_height`] and
 //! [`FrameRef::set_width`] take the room from the frames around the one being
 //! sized, as [`winlayout`] works it out. [`win_drag_status_line`] and
 //! [`win_drag_vsep_line`] are the mouse forms,
-//! and [`comp_positions`]/[`FrameRef::compute_position`] recompute every window's screen
+//! and [`win_comp_pos`]/[`FrameRef::compute_position`] recompute every window's screen
 //! position afterwards.
 //!
 //! Original: `src/nvim/window.c`, Vim/Neovim, Vim license.
@@ -29,14 +29,10 @@ use crate::ui::state::{COLUMNS, ROWS};
 use crate::winfloat::win_config_float;
 use crate::winlayer::{FrameRef, Win, windows_back};
 
-pub fn win_comp_pos() -> c_int {
-    comp_positions()
-}
-
 /// Recompute every window's screen position from the frame tree, and answer
 /// the row the command line starts on.
-pub(crate) fn comp_positions() -> c_int {
-    let mut row = tabline_rows();
+pub fn win_comp_pos() -> c_int {
+    let mut row = tabline_height();
     let mut col = 0;
     current_topframe().compute_position(&mut row, &mut col);
     // A float anchored to a window may have moved with it. Floats sit at the
@@ -47,7 +43,7 @@ pub(crate) fn comp_positions() -> c_int {
             win.set_w_pos_changed(true);
         }
     }
-    row + global_stl_rows()
+    row + global_stl_height()
 }
 
 impl FrameRef {
@@ -106,20 +102,16 @@ impl FrameRef {
 }
 
 pub fn win_setheight(height: c_int) {
-    setheight_win(height, Win::current());
-}
-
-pub fn win_setheight_win(height: c_int, win: Win) {
-    setheight_win(height, win);
+    win_setheight_win(height, Win::current());
 }
 
 /// Give `win` height `height`, moving the other windows around it to fit,
 /// its top edge staying put.
-pub(crate) fn setheight_win(height: c_int, win: Win) {
+pub fn win_setheight_win(height: c_int, win: Win) {
     setheight_win_anchored(height, win, true);
 }
 
-/// [`setheight_win`], keeping the top edge put with `from_top` and the
+/// [`win_setheight_win`], keeping the top edge put with `from_top` and the
 /// bottom one without: see [`FrameRef::set_height`].
 pub(crate) fn setheight_win_anchored(height: c_int, win: Win, from_top: bool) {
     // Always keep the current window at least one line high, even when
@@ -139,28 +131,24 @@ pub(crate) fn setheight_win_anchored(height: c_int, win: Win, from_top: bool) {
         let chrome = arith::height_with_chrome(height, win.w_hsep_height(), win.w_status_height());
         win.frame().set_height(chrome, from_top);
         // Recompute the window positions.
-        comp_positions();
-        fix_scroll(true);
-        redraw_all(UPD_NOT_VALID);
+        win_comp_pos();
+        win_fix_scroll(true);
+        redraw_all_later(UPD_NOT_VALID);
         REDRAW_CMDLINE.set(true);
     }
 }
 
 pub fn win_setwidth(width: c_int) {
-    setwidth_win(width, Win::current());
-}
-
-pub fn win_setwidth_win(width: c_int, window: Win) {
-    setwidth_win(width, window);
+    win_setwidth_win(width, Win::current());
 }
 
 /// Give `window` width `width`, moving the other windows around it to fit,
 /// its left edge staying put.
-pub(crate) fn setwidth_win(width: c_int, window: Win) {
+pub fn win_setwidth_win(width: c_int, window: Win) {
     setwidth_win_anchored(width, window, true);
 }
 
-/// [`setwidth_win`], keeping the left edge put with `from_left` and the
+/// [`win_setwidth_win`], keeping the left edge put with `from_left` and the
 /// right one without.
 pub(crate) fn setwidth_win_anchored(width: c_int, window: Win, from_left: bool) {
     // Always keep the current window at least one column wide, even when
@@ -180,8 +168,8 @@ pub(crate) fn setwidth_win_anchored(width: c_int, window: Win, from_left: bool) 
             from_left,
         );
         // Recompute the window positions.
-        comp_positions();
-        redraw_all(UPD_NOT_VALID);
+        win_comp_pos();
+        redraw_all_later(UPD_NOT_VALID);
     }
 }
 
@@ -190,7 +178,7 @@ pub fn did_set_winminheight(_args: &mut OptSet) -> Result<(), OptError> {
     // Loop until there is a 'winminheight' that is possible.
     while p_wmh() > 0 as OptInt {
         let room = ROWS.get() - number_as_int(p_ch());
-        if room >= min_rows_all_tabpages() {
+        if room >= min_rows_for_all_tabpages() {
             break;
         }
         P_WMH.set(p_wmh() - 1);
@@ -217,37 +205,29 @@ pub fn did_set_winminwidth(_args: &mut OptSet) -> Result<(), OptError> {
     Ok(())
 }
 
-pub fn win_drag_status_line(dragwin: Win, offset: c_int) {
-    drag_status_line(dragwin, offset);
-}
-
 /// Move the status line below `dragwin` by `offset` rows, taking the room from
 /// the frames below it (or above, for a negative offset).
-fn drag_status_line(dragwin: Win, offset: c_int) {
+pub fn win_drag_status_line(dragwin: Win, offset: c_int) {
     let mut plan = Plan::around(dragwin.frame());
     let ix = plan.ix(dragwin.frame());
     if !plan.tree.drag_status_line(ix, offset) {
         return;
     }
     plan.apply();
-    comp_positions();
-    fix_scroll(true);
-    redraw_all(UPD_SOME_VALID);
+    win_comp_pos();
+    win_fix_scroll(true);
+    redraw_all_later(UPD_SOME_VALID);
     showmode();
 }
 
+/// [`win_drag_status_line`] for the separator right of `dragwin`.
 pub fn win_drag_vsep_line(dragwin: Win, offset: c_int) {
-    drag_vsep_line(dragwin, offset);
-}
-
-/// [`drag_status_line`] for the separator right of `dragwin`.
-fn drag_vsep_line(dragwin: Win, offset: c_int) {
     let mut plan = Plan::around(dragwin.frame());
     let ix = plan.ix(dragwin.frame());
     if !plan.tree.drag_separator(ix, offset) {
         return;
     }
     plan.apply();
-    comp_positions();
-    redraw_all(UPD_NOT_VALID);
+    win_comp_pos();
+    redraw_all_later(UPD_NOT_VALID);
 }

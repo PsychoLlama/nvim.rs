@@ -88,7 +88,8 @@ pub(crate) fn op_insert(op: &mut OpArg, count1: c_int) {
 
     // When a TAB was inserted and the characters in front of it were
     // folded into it too, the cursor's column may have been *reduced*.
-    if t1.lnum == Buf::current().b_op_start_orig().lnum && lt(Buf::current().b_op_start_orig(), t1)
+    if t1.lnum == Buf::current().b_op_start_orig().lnum
+        && Buf::current().b_op_start_orig().is_before(t1)
     {
         op.start = Buf::current().b_op_start_orig();
     }

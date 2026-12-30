@@ -22,14 +22,9 @@ pub fn equalpos(a: Pos, b: Pos) -> bool {
     a.lnum == b.lnum && a.col == b.col && a.coladd == b.coladd
 }
 
-/// Whether `a` comes strictly before `b`.
-pub fn lt(a: Pos, b: Pos) -> bool {
-    a.is_before(b)
-}
-
 /// Whether `a` comes before `b`, or is the same place.
 pub fn ltoreq(a: Pos, b: Pos) -> bool {
-    lt(a, b) || equalpos(a, b)
+    a.is_before(b) || equalpos(a, b)
 }
 
 /// Reset a position to line 0, column 0 — the "no position" the editor uses.
@@ -53,11 +48,11 @@ mod tests {
 
     #[test]
     fn orders_by_line_then_column_then_coladd() {
-        assert!(lt(pos(1, 9, 9), pos(2, 0, 0)));
-        assert!(lt(pos(2, 0, 9), pos(2, 1, 0)));
-        assert!(lt(pos(2, 1, 0), pos(2, 1, 1)));
-        assert!(!lt(pos(2, 1, 1), pos(2, 1, 1)));
-        assert!(!lt(pos(2, 0, 0), pos(1, 9, 9)));
+        assert!(pos(1, 9, 9).is_before(pos(2, 0, 0)));
+        assert!(pos(2, 0, 9).is_before(pos(2, 1, 0)));
+        assert!(pos(2, 1, 0).is_before(pos(2, 1, 1)));
+        assert!(!pos(2, 1, 1).is_before(pos(2, 1, 1)));
+        assert!(!pos(2, 0, 0).is_before(pos(1, 9, 9)));
     }
 
     #[test]

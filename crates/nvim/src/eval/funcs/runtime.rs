@@ -2,7 +2,7 @@
 //! of the feature and status queries.
 #![forbid(unsafe_code)]
 
-use super::wrappers::{arg_lnum, arg_number, arg_number_chk, non_zero_arg};
+use super::wrappers::{arg_number_chk, non_zero_arg};
 use crate::api::private::converter::object_into_vim;
 use crate::api::private::helpers::api_metadata;
 use crate::ascii::ascii_iswhite;
@@ -10,6 +10,8 @@ use crate::autocmd::state::AUTOCMD_BUSY;
 use crate::cmdexpand::cmdline_pum_active;
 use crate::cmdexpand::state::WILD_MENU_SHOWING;
 use crate::eval::funcs::builtin::EvalFuncData;
+use crate::eval::typval::tv_get_lnum;
+use crate::eval::typval::tv_get_number;
 use crate::eval::typval::{NumBuf, tv_dict_alloc_ret, tv_list_alloc_ret};
 use crate::eval::vars::{get_vim_var_nr, set_vim_var_nr};
 use crate::eval::{get_callback_depth, has_provider_from_vimscript};
@@ -394,7 +396,7 @@ pub fn f_state(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// `nextnonblank({lnum})` — the first line at or after `{lnum}` that is not
 /// blank, or 0.
 pub fn f_nextnonblank(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let mut lnum = arg_lnum(&args[0]);
+    let mut lnum = tv_get_lnum(&args[0]);
     let mut lines = Lines::current();
     loop {
         if lnum < LineNr::ZERO || lnum > lines.count() {
@@ -412,7 +414,7 @@ pub fn f_nextnonblank(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData)
 /// `prevnonblank({lnum})` — the last line at or before `{lnum}` that is not
 /// blank, or 0.
 pub fn f_prevnonblank(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let mut lnum = arg_lnum(&args[0]);
+    let mut lnum = tv_get_lnum(&args[0]);
     let mut lines = Lines::current();
     if lnum < LineNr::ONE || lnum > lines.count() {
         lnum = LineNr::ZERO;
@@ -468,7 +470,7 @@ pub fn f_shiftwidth(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 /// window order.
 pub fn f_tabpagebuflist(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let tab = if !args.is_empty() {
-        find_tabpage(number_as_int(arg_number(&args[0])))
+        find_tabpage(number_as_int(tv_get_number(&args[0])))
     } else {
         Some(TabPage::current())
     };

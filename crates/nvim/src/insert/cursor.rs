@@ -65,14 +65,14 @@ pub(crate) fn beginline(flags: BeginlineOpts) {
         }
         win.set_w_set_curswant(true);
     }
-    adjust_skipcol_now();
+    adjust_skipcol();
 }
 
 /// Move one character right; answers `Err` at the end of the line.
 pub(crate) fn oneright() -> Result<(), Failed> {
     let win = Win::current();
 
-    if virtual_edit(win) {
+    if virtual_active(win) {
         // In 'virtualedit' the step is a *screen* column, so a wide
         // character has to be stepped over whole -- except a TAB, whose
         // width the cursor is allowed to sit inside.
@@ -84,7 +84,7 @@ pub(crate) fn oneright() -> Result<(), Failed> {
                 1
             }
         });
-        coladvance_win(win, viscol() + width);
+        coladvance_win(win, getviscol() + width);
         win.set_w_set_curswant(true);
         // OK if the cursor moved, FAIL otherwise (at the window edge).
         return if prevpos.col != win.cursor().col() || prevpos.coladd != win.cursor().coladd() {
@@ -111,7 +111,7 @@ pub(crate) fn oneright() -> Result<(), Failed> {
         .set_col(win.cursor().col() + ColNr::try_from(l).unwrap_or(ColNr::MAX).get());
 
     win.set_w_set_curswant(true);
-    adjust_skipcol_now();
+    adjust_skipcol();
     Ok(())
 }
 
@@ -119,8 +119,8 @@ pub(crate) fn oneright() -> Result<(), Failed> {
 pub(crate) fn oneleft() -> Result<(), Failed> {
     let win = Win::current();
 
-    if virtual_edit(win) {
-        let v = viscol();
+    if virtual_active(win) {
+        let v = getviscol();
         if v == ColNr::ZERO {
             return Err(Failed);
         }
@@ -131,7 +131,7 @@ pub(crate) fn oneleft() -> Result<(), Failed> {
         let mut width = 1;
         loop {
             coladvance_win(win, v - width);
-            if viscol() < v {
+            if getviscol() < v {
                 break;
             }
             width += 1;
@@ -146,7 +146,7 @@ pub(crate) fn oneleft() -> Result<(), Failed> {
         }
 
         win.set_w_set_curswant(true);
-        adjust_skipcol_now();
+        adjust_skipcol();
         return Ok(());
     }
 
@@ -158,7 +158,7 @@ pub(crate) fn oneleft() -> Result<(), Failed> {
     win.cursor().set_col(win.cursor().col() - 1);
     // The byte to the left may be the tail of a multi-byte character.
     mb_adjust_cursor();
-    adjust_skipcol_now();
+    adjust_skipcol();
     Ok(())
 }
 
@@ -174,7 +174,7 @@ pub(crate) fn cursor_up_inner(win: Win, mut n: i32, skip_conceal: bool) {
 
     if n >= lnum.get() {
         lnum = LineNr::ONE;
-    } else if lines_concealed(win) {
+    } else if win_lines_concealed(win) {
         // Count each sequence of folded lines as one logical line: go to
         // the start of the fold the cursor is in first.
         fold_start(win, lnum, &mut lnum);
@@ -218,7 +218,7 @@ pub(crate) fn cursor_up(n: i32, upd_topline: bool) -> Result<(), Failed> {
     coladvance_win(win, want);
 
     if upd_topline {
-        update_topline(win); // make sure w_topline is valid
+        win.update_topline(); // make sure w_topline is valid
     }
     Ok(())
 }
@@ -234,7 +234,7 @@ pub(crate) fn cursor_down_inner(win: Win, mut n: c_int, skip_conceal: bool) {
 
     if lnum + n >= line_count {
         lnum = line_count;
-    } else if lines_concealed(win) {
+    } else if win_lines_concealed(win) {
         let mut last: LineNr = LineNr::ZERO;
         while n != 0 {
             n -= 1;
@@ -274,15 +274,9 @@ pub(crate) fn cursor_down(n: c_int, upd_topline: bool) -> Result<(), Failed> {
     coladvance_win(win, want);
 
     if upd_topline {
-        update_topline(win); // make sure w_topline is valid
+        win.update_topline(); // make sure w_topline is valid
     }
     Ok(())
-}
-
-/// Keep 'smoothscroll''s skipped column in range after a cursor move.
-#[inline(always)]
-fn adjust_skipcol_now() {
-    adjust_skipcol()
 }
 
 /// Move `win`'s cursor to virtual column `vcol` of its line.
@@ -306,25 +300,7 @@ fn with_cursor_tail<R>(f: impl FnOnce(&[u8]) -> R) -> R {
 /// the one a 'virtualedit' cursor may not sit inside.
 #[inline(always)]
 fn printable_not_tab(tail: &[u8]) -> bool {
-    byte_at(tail, 0) != b'\t' && vim_isprintc(char_at(tail))
-}
-
-/// The cursor's virtual column.
-#[inline(always)]
-fn viscol() -> ColNr {
-    getviscol()
-}
-
-/// Is 'virtualedit' letting `win`'s cursor stand where no character is?
-#[inline(always)]
-fn virtual_edit(win: Win) -> bool {
-    virtual_active(win)
-}
-
-/// Does `win` hide any of its lines, by a fold or a decoration?
-#[inline(always)]
-fn lines_concealed(win: Win) -> bool {
-    win_lines_concealed(win)
+    byte_at(tail, 0) != b'\t' && cells::is_printable(char_at(tail))
 }
 
 /// Is the line *before* `lnum` hidden by a `conceal_lines` decoration?

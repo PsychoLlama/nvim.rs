@@ -112,7 +112,7 @@ fn create_buf(listed: Boolean, scratch: Boolean) -> BufferHandle {
         return Handle::NONE;
     }
     let b = buf.expect("`buflist_new` answered a buffer");
-    let tick = buf_get_changedtick(b);
+    let tick = b.b_changedtick();
     b.set_b_last_changedtick(tick);
     b.set_b_last_changedtick_i(tick);
     b.set_b_last_changedtick_pum(tick);
@@ -183,7 +183,7 @@ pub fn nvim_set_current_tabpage(tabpage: TabpageHandle) -> Result<(), Error> {
         return Ok(());
     };
     api_try(|| {
-        goto_tabpage_tp(tp, true, true);
+        goto_tab(tp, true, true);
     })?;
     Ok(())
 }

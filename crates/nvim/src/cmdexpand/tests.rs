@@ -14,7 +14,6 @@ use super::*;
 use crate::buffer::{bare_buffer, free_bare_buffer};
 use crate::cmdexpand::defs::ExpandContext;
 use crate::eval::funcs::builtin::EvalFuncData;
-use crate::eval::list::{string_bytes, string_tv};
 use crate::eval::typval::{list_items, tv_clear};
 use crate::global_cell::{editor_state::Held, editor_state_lock};
 use crate::input::state::GOT_INT;
@@ -83,15 +82,15 @@ impl Drop for Fixture {
 /// `getcompletion(pattern, kind)`, as the list of byte strings it answers.
 fn complete(pattern: &str, kind: &str) -> Vec<String> {
     let args = [
-        string_tv(pattern.as_bytes()),
-        string_tv(kind.as_bytes()),
+        TypVal::string_from(pattern.as_bytes()),
+        TypVal::string_from(kind.as_bytes()),
         TypVal::Number(1),
     ];
     let mut result = TypVal::Number(0);
     f_getcompletion(&args, &mut result, EvalFuncData::None);
     let answer = list_items(result.list_ref().as_deref())
         .iter()
-        .map(|li| String::from_utf8_lossy(string_bytes(&li.li_tv)).into_owned())
+        .map(|li| String::from_utf8_lossy(li.li_tv.string_bytes()).into_owned())
         .collect();
     tv_clear(&mut result);
     answer
@@ -99,10 +98,10 @@ fn complete(pattern: &str, kind: &str) -> Vec<String> {
 
 /// `getcompletiontype(cmdline)`.
 fn complete_type(cmdline: &str) -> String {
-    let args = [string_tv(cmdline.as_bytes())];
+    let args = [TypVal::string_from(cmdline.as_bytes())];
     let mut result = TypVal::Number(0);
     f_getcompletiontype(&args, &mut result, EvalFuncData::None);
-    let answer = String::from_utf8_lossy(string_bytes(&result)).into_owned();
+    let answer = String::from_utf8_lossy(result.string_bytes()).into_owned();
     tv_clear(&mut result);
     answer
 }

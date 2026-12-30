@@ -150,7 +150,7 @@ impl LinesInto {
                 }
             }
             check_cursor_col(Win::current());
-            update_topline(Win::current());
+            Win::current().update_topline();
         }
     }
 }

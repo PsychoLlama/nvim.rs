@@ -86,11 +86,11 @@ impl FrameRef {
         if let Some(win) = self.win() {
             if add && win.w_vsep_width() == 0 {
                 if win.w_width() > 0 {
-                    new_win_width(win, win.w_width() - 1);
+                    win_new_width(win, win.w_width() - 1);
                 }
                 win.set_w_vsep_width(1 as c_int);
             } else if !add && win.w_vsep_width() == 1 {
-                new_win_width(win, win.w_width() + 1);
+                win_new_width(win, win.w_width() + 1);
                 win.set_w_vsep_width(0 as c_int);
             }
         } else if c_int::from(self.fr_layout()) == FR_COL {

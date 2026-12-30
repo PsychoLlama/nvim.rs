@@ -23,7 +23,6 @@
 use crate::mbyte::Codepoint;
 use std::fs::File;
 
-use crate::bufwrite::translate;
 use crate::cstr;
 use crate::mbyte::{
     ENC_2BYTE, ENC_2WORD, ENC_4BYTE, ENC_ENDIAN_L, ENC_LATIN1, ENC_UNICODE, ICONV_EINVAL, char_at,
@@ -133,17 +132,17 @@ pub(crate) fn readfile_charconvert(
     let mut errmsg: Option<&CStr> = None;
     let mut tmpname = temp_name();
     match &tmpname {
-        None => errmsg = Some(translate(c"Can't find temp file for conversion")),
+        None => errmsg = Some(gettext(c"Can't find temp file for conversion")),
         Some(name) => {
             // Close the input file; errors are ignored.
             *input = None;
             if eval_charconvert(fenc, c"utf-8", fname, name.as_cstr()).is_err() {
-                errmsg = Some(translate(c"Conversion with 'charconvert' failed"));
+                errmsg = Some(gettext(c"Conversion with 'charconvert' failed"));
             }
             if errmsg.is_none() {
                 *input = open_for_read(name.as_cstr()).ok();
                 if input.is_none() {
-                    errmsg = Some(translate(c"can't read output of 'charconvert'"));
+                    errmsg = Some(gettext(c"can't read output of 'charconvert'"));
                 }
             }
         }

@@ -2,7 +2,9 @@
 //! queries and the highlight-group lookups.
 #![forbid(unsafe_code)]
 
-use super::wrappers::{arg_lnum, arg_number, arg_number_chk};
+use super::wrappers::arg_number_chk;
+use crate::eval::typval::tv_get_lnum;
+use crate::eval::typval::tv_get_number;
 use crate::mbyte::Codepoint;
 use crate::narrow::number_as_col;
 use crate::narrow::number_as_int;
@@ -215,7 +217,7 @@ fn attr_selector(what: &[u8]) -> Option<Attr> {
 pub fn f_syn_id_attr(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     let mut numbuf = NumBuf::new();
     let mut color: HlColorText = [0; 20];
-    let id = number_as_int(arg_number(&args[0]));
+    let id = number_as_int(tv_get_number(&args[0]));
     let what = numbuf.string(&args[1]);
 
     // "cterm" or "gui"; anything else, including an absent argument,
@@ -245,9 +247,9 @@ pub fn f_syn_id_attr(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) 
 /// `synID({lnum}, {col}, {trans})` — the syntax id at a position, 0 off the
 /// buffer or when the `{trans}` argument does not coerce.
 pub fn f_syn_id(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let lnum = arg_lnum(&args[0]);
+    let lnum = tv_get_lnum(&args[0]);
     // Wraps because the C's does; `col` is only used as a range test.
-    let col = number_as_col(arg_number(&args[1]).wrapping_sub(1));
+    let col = number_as_col(tv_get_number(&args[1]).wrapping_sub(1));
     let mut transerr = false;
     let trans = number_as_int(arg_number_chk(&args[2], Some(&mut transerr)));
 
@@ -265,7 +267,7 @@ pub fn f_syn_id(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
 
 /// `synIDtrans({id})` — the id the group's `:hi link` chain ends at.
 pub fn f_syn_id_trans(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
-    let id = number_as_int(arg_number(&args[0]));
+    let id = number_as_int(tv_get_number(&args[0]));
     result.write_number(VarNumber::from(if id > 0 {
         syn_get_final_id(id)
     } else {
@@ -281,9 +283,9 @@ pub fn f_synconcealed(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData)
     // Cleared first: an out-of-range position answers an empty List,
     // not a three-item one.
     result.write_list(None);
-    let lnum = arg_lnum(&args[0]);
+    let lnum = tv_get_lnum(&args[0]);
     // Wraps because the C's does.
-    let col = number_as_col(arg_number(&args[1]).wrapping_sub(1));
+    let col = number_as_col(tv_get_number(&args[1]).wrapping_sub(1));
 
     // Note the `<=`: unlike synID(), the position one past the end of
     // the line is in range here.
@@ -326,9 +328,9 @@ pub fn f_synstack(args: &[TypVal], result: &mut TypVal, _fptr: EvalFuncData) {
     // An out-of-range position answers an empty List, not a List of no
     // items.
     result.write_list(None);
-    let lnum = arg_lnum(&args[0]);
+    let lnum = tv_get_lnum(&args[0]);
     // Wraps because the C's does.
-    let col = number_as_col(arg_number(&args[1]).wrapping_sub(1));
+    let col = number_as_col(tv_get_number(&args[1]).wrapping_sub(1));
 
     if lnum >= LineNr::ONE
         && lnum <= Buf::current().line_count()

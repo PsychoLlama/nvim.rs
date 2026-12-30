@@ -19,6 +19,7 @@
 
 use crate::cstr;
 use crate::env::home_to_tilde;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::global_cell::field;
 use crate::keycodes::ModMask;
 use crate::mbyte::Codepoint;
@@ -38,9 +39,7 @@ use crate::input::state::GOT_INT;
 use crate::keycodes::key_notation;
 use crate::memory::XString;
 use crate::message::state::INFO_MESSAGE;
-use crate::message::{
-    message_filtered, msg_advance, msg_display, msg_ext_set_kind, msg_str, msg_title,
-};
+use crate::message::{msg_advance, msg_display, msg_ext_set_kind, msg_str, msg_title};
 use crate::mouse::setmouse;
 use crate::option::defs::{OptIndex, OptVal, OptionSetFlags};
 use crate::options::{
@@ -103,7 +102,7 @@ pub(crate) fn showoptions(all: bool, opt_flags: OptionSetFlags) {
         items.clear();
         for opt_idx in all_options() {
             let opt = get_option(opt_idx);
-            if message_filtered(opt.fullname) {
+            if cmdmod_filters_out(opt.fullname) {
                 continue;
             }
             // An explicit `:setlocal`/`:setglobal` listing skips the

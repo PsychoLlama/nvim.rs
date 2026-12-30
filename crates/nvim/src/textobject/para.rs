@@ -57,7 +57,7 @@ pub fn findpar(dir: c_int, mut count: c_int, what: u8, both: bool) -> Option<boo
                     fold_skipped = true;
                 }
             }
-            if !first && did_skip && line_starts_para(curr, what, both) {
+            if !first && did_skip && starts_para(curr, what, both) {
                 break;
             }
             if fold_skipped {
@@ -194,15 +194,15 @@ fn extend_paragraphs(mut start_lnum: LineNr, count: c_int, include: bool) -> Res
         let mut prev_start_is_white = -1;
         for _ in 0..2 {
             start_lnum += dir;
-            let start_is_white = c_int::from(line_is_white(start_lnum));
+            let start_is_white = c_int::from(linewhite(start_lnum));
             if prev_start_is_white == start_is_white {
                 start_lnum -= dir;
                 break;
             }
             while start_lnum != LineNr::new(limit(dir)) {
-                if start_is_white != c_int::from(line_is_white(start_lnum + dir))
+                if start_is_white != c_int::from(linewhite(start_lnum + dir))
                     || (start_is_white == 0
-                        && line_starts_para(start_lnum + if dir > 0 { 1 } else { 0 }, 0, false))
+                        && starts_para(start_lnum + if dir > 0 { 1 } else { 0 }, 0, false))
                 {
                     break;
                 }
@@ -242,13 +242,13 @@ pub(crate) fn current_par(
     }
 
     // Back to the start of the paragraph, or of the run of white lines.
-    let white_in_front = line_is_white(start_lnum);
+    let white_in_front = linewhite(start_lnum);
     while start_lnum > LineNr::ONE {
         if white_in_front {
-            if !line_is_white(start_lnum - 1) {
+            if !linewhite(start_lnum - 1) {
                 break; // stop at the first white line
             }
-        } else if line_is_white(start_lnum - 1) || line_starts_para(start_lnum, 0, false) {
+        } else if linewhite(start_lnum - 1) || starts_para(start_lnum, 0, false) {
             break; // stop at the paragraph's first line
         }
         start_lnum -= 1;
@@ -256,7 +256,7 @@ pub(crate) fn current_par(
 
     // Past the end of any white lines.
     let mut end_lnum = start_lnum;
-    while end_lnum <= Buf::current().line_count() && line_is_white(end_lnum) {
+    while end_lnum <= Buf::current().line_count() && linewhite(end_lnum) {
         end_lnum += 1;
     }
     end_lnum -= 1;
@@ -278,14 +278,14 @@ pub(crate) fn current_par(
             return Err(NoObject);
         }
         if !include {
-            do_white = line_is_white(end_lnum + 1);
+            do_white = linewhite(end_lnum + 1);
         }
         if include || !do_white {
             end_lnum += 1;
             // On to the end of the paragraph.
             while end_lnum < Buf::current().line_count()
-                && !line_is_white(end_lnum + 1)
-                && !line_starts_para(end_lnum + 1, 0, false)
+                && !linewhite(end_lnum + 1)
+                && !starts_para(end_lnum + 1, 0, false)
             {
                 end_lnum += 1;
             }
@@ -295,7 +295,7 @@ pub(crate) fn current_par(
         }
         // On to the end of the white lines after the paragraph.
         if include || do_white {
-            while end_lnum < Buf::current().line_count() && line_is_white(end_lnum + 1) {
+            while end_lnum < Buf::current().line_count() && linewhite(end_lnum + 1) {
                 end_lnum += 1;
             }
         }
@@ -303,8 +303,8 @@ pub(crate) fn current_par(
 
     // With no empty lines at the end, take some at the start instead --
     // unless that has been done already.
-    if !white_in_front && !line_is_white(end_lnum) && include {
-        while start_lnum > LineNr::ONE && line_is_white(start_lnum - 1) {
+    if !white_in_front && !linewhite(end_lnum) && include {
+        while start_lnum > LineNr::ONE && linewhite(start_lnum - 1) {
             start_lnum -= 1;
         }
     }
@@ -329,16 +329,6 @@ pub(crate) fn current_par(
     Win::current().cursor().set_lnum(end_lnum);
     Win::current().cursor().set_col(ColNr::ZERO);
     Ok(())
-}
-
-/// [`linewhite`] for a line of the current buffer.
-fn line_is_white(lnum: LineNr) -> bool {
-    linewhite(lnum)
-}
-
-/// [`starts_para`] for a line of the current buffer.
-fn line_starts_para(lnum: LineNr, para: u8, both: bool) -> bool {
-    starts_para(lnum, para, both)
 }
 
 #[cfg(test)]

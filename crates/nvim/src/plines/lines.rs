@@ -88,7 +88,7 @@ pub(crate) fn plines_win_nofold(window: Win, lnum: LineNr) -> c_int {
         return 1;
     }
     col -= int64_t::from(width);
-    width += win_col_off2(window);
+    width += window.col_off2();
     let lines = (col + int64_t::from(width - 1)) / int64_t::from(width) + 1;
     match c_int::try_from(lines) {
         Ok(lines) if lines > 0 => lines,
@@ -157,7 +157,7 @@ pub(crate) fn plines_win_col(window: Win, lnum: LineNr, column: c_long) -> c_int
 
     lines += 1;
     if col > ColNr::new(width) {
-        lines += (col - width).get() / (width + win_col_off2(window)) + 1;
+        lines += (col - width).get() / (width + window.col_off2()) + 1;
     }
     lines
 }
@@ -218,7 +218,7 @@ impl Win {
     ) -> (int64_t, int64_t) {
         let first_width = self.w_view_width() - self.col_off();
         let width1 = first_width.max(0);
-        let width2 = (first_width + win_col_off2(self)).max(0);
+        let width2 = (first_width + self.col_off2()).max(0);
 
         let mut height_sum_fill: int64_t = 0;
         let mut height_cur_nofill: int64_t = 0;

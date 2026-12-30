@@ -82,7 +82,7 @@ pub fn validate_cedit(args: &OptSet) -> Result<(), OptError> {
         .as_bytes();
     if !value.is_empty() {
         let n = string_to_key(value);
-        if n == 0 || vim_isprintc(Codepoint::new(n)) {
+        if n == 0 || cells::is_printable(Codepoint::new(n)) {
             return Err(E_INVARG.into());
         }
     }

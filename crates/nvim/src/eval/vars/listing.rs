@@ -10,6 +10,7 @@
 use crate::cstr;
 use crate::eval::FNE_CHECK_START;
 use crate::eval::FNE_INCL_BR;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::mbyte::Codepoint;
 use crate::semsg;
 use crate::winlayer::TabPage;
@@ -49,7 +50,7 @@ pub(crate) fn list_dict_vars(dict: &DictRef, prefix: &CStr, empty: bool, first: 
         let mut name = prefix.to_bytes().to_vec();
         name.extend_from_slice(&key);
         name.truncate(IOSIZE as usize - 1);
-        if cstr::with_terminated(&name, message_filtered) {
+        if cstr::with_terminated(&name, cmdmod_filters_out) {
             continue;
         }
         if empty || value.v_type() != VAR_STRING || value.string_ref().is_some() {

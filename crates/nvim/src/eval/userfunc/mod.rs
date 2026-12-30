@@ -47,8 +47,8 @@ use crate::message::{
     E_INVARG2, E_INVRANGE, E_TOOFEWARG, E_TOOMANYARG, E_UNKNOWN_FUNCTION_STR, E_USINGSID,
 };
 use crate::message::{
-    emsg, internal_error, message_filtered, msg_clr_eos, msg_ext_set_kind, msg_outnum,
-    msg_prt_line, msg_start, msg_str, verbose_enter_scroll, verbose_leave_scroll,
+    emsg, internal_error, msg_clr_eos, msg_ext_set_kind, msg_outnum, msg_prt_line, msg_start,
+    msg_str, verbose_enter_scroll, verbose_leave_scroll,
 };
 use crate::message_fmt::msg_bytes;
 use crate::option::vars::{p_ic, p_mfd, p_verbose};
@@ -169,11 +169,6 @@ crate::flag_set! {
     /// Not Vimscript: the body is a Lua reference, and the funcref can go
     /// back to the API as a `LuaRef`.
     const LUAREF = 0x800;
-}
-
-/// The line number the innermost exec-stack entry is on.
-pub(crate) fn sourcing_lnum() -> LineNr {
-    crate::runtime::sourcing_lnum()
 }
 
 /// Fills in a call's arguments once its user function is known: the

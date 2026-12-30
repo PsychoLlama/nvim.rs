@@ -145,7 +145,7 @@ pub(crate) fn ins_compl_add(
     // The direction is ignored under `longest` + `fuzzy`, because matches
     // are inserted sorted by score.
     let by_score = cot_fuzzy() && score != FUZZY_SCORE_NONE && COMPL_GET_LONGEST.get();
-    let preselect = item.preselect && get_cot_flags() & OPT_COT_FLAG_PRESELECT != 0;
+    let preselect = item.preselect && completeopt_flags() & OPT_COT_FLAG_PRESELECT != 0;
     let added = MATCHES.with_mut(|list| {
         let id = list.push(item);
         list.link(id, dir, by_score);

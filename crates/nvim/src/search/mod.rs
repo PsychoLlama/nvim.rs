@@ -12,7 +12,6 @@
 
 use crate::ascii::TAB;
 use crate::autocmd::defs::AutoEvent;
-use crate::buffer::buf_get_changedtick;
 use crate::charset::{skip, vim_isfilec, vim_iswordc};
 use crate::cmdhist::add_to_history;
 use crate::cursor::{check_cursor, dec_cursor, inc_cursor};
@@ -52,7 +51,6 @@ use crate::message::{
     msg_str_hl, msg_title, verbose_enter, verbose_leave,
 };
 use crate::mouse::setmouse;
-use crate::r#move::validate_cursor;
 use crate::normal::defs::{CmdArg, OpArg};
 use crate::normal::may_start_select;
 use crate::option::shortmess;
@@ -65,7 +63,7 @@ use crate::os::input::{fast_breakcheck, line_breakcheck};
 use crate::os::libc::{int64_t, size_t};
 use crate::os::time::{os_delay, os_time};
 use crate::path::{EQUAL_FILES, path_full_compare};
-use crate::pos::{clearpos, equalpos, lt, ltoreq};
+use crate::pos::{clearpos, equalpos, ltoreq};
 use crate::profile::{profile_passed_limit, profile_setlimit};
 use crate::regexp::{
     Refused, skip_regexp_copy, skip_regexp_in_place, skip_regexp_magic, vim_regcomp,

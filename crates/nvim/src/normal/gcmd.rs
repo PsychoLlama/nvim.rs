@@ -40,15 +40,12 @@ use crate::textobject::bckend_word;
 use crate::types::{ColNr, LineNr};
 use crate::ui::vim_beep;
 use crate::undo::undo_time;
-use crate::window::{goto_tabpage, goto_tabpage_lastused};
+use crate::window::{goto_last_used_tab, goto_tab_number};
 use ::undotree::Goal;
 use core::ffi::c_int;
 
 use crate::ascii::{CTRL_A, CTRL_G, CTRL_H, CTRL_RSB, CTRL_X, TAB};
-use crate::r#move::{
-    WinValid, adjust_skipcol, cursor_disp_vcol, sms_marker_overlap, update_curswant_force,
-    validate_cheight, validate_virtcol, win_col_off2,
-};
+use crate::r#move::{WinValid, adjust_skipcol, cursor_disp_vcol, update_curswant_force};
 
 /// `£`, which is `g#` on a keyboard that has it.
 const POUND_BYTE: u8 = 0xa3;
@@ -67,8 +64,8 @@ pub(crate) fn nv_g_home_m_cmd(cmd_arg: &mut CmdArg) {
         // A wrapped line's first screen row can be narrower than the rest,
         // so the row the cursor is on decides where its start is.
         let width1 = win.w_view_width() - win.col_off();
-        let width2 = width1 + win_col_off2(win);
-        validate_virtcol(win);
+        let width2 = width1 + win.col_off2();
+        win.validate_virtcol();
         let virtcol = cursor_disp_vcol(win);
         i = 0;
         if virtcol >= ColNr::new(width1) && width2 > 0 {
@@ -77,7 +74,7 @@ pub(crate) fn nv_g_home_m_cmd(cmd_arg: &mut CmdArg) {
         if win.w_skipcol() > ColNr::ZERO && win.cursor().lnum() == win.w_topline() {
             // 'smoothscroll' hides part of the top row behind its marker;
             // the text starts after it.
-            let overlap = sms_marker_overlap(win, win.w_view_width() - width2);
+            let overlap = win.marker_overlap(win.w_view_width() - width2);
             if overlap > 0 && i == win.w_skipcol().get() {
                 i += overlap;
             }
@@ -88,7 +85,7 @@ pub(crate) fn nv_g_home_m_cmd(cmd_arg: &mut CmdArg) {
     if cmd_arg.nchar.is('m') {
         i += (win.w_view_width() - win.col_off()
             + if win.wo_wrap() != 0 && i > 0 {
-                win_col_off2(win)
+                win.col_off2()
             } else {
                 0
             })
@@ -119,7 +116,7 @@ pub(crate) fn nv_g_home_m_cmd(cmd_arg: &mut CmdArg) {
     // Inside a closed fold the wanted column is the one that was asked
     // for, not the one the fold's single displayed line has.
     if has_any_folding(win) != 0 {
-        validate_cheight(win);
+        win.validate_cheight();
         if win.w_cline_folded() {
             update_curswant_force();
         }
@@ -166,8 +163,8 @@ pub(crate) fn nv_g_dollar_cmd(cmd_arg: &mut CmdArg) {
         win.set_w_curswant(ColNr::MAX);
         if cmd_arg.count1 == 1 {
             let width1 = win.w_view_width() - col_off;
-            let width2 = width1 + win_col_off2(win);
-            validate_virtcol(win);
+            let width2 = width1 + win.col_off2();
+            win.validate_virtcol();
             let virtcol = cursor_disp_vcol(win);
             let mut i = width1 - 1;
             if virtcol >= ColNr::new(width1) {
@@ -461,17 +458,17 @@ pub(crate) fn nv_g_cmd(cmd_arg: &mut CmdArg) {
         // `gt`/`gT`: the next or previous tab page.
         Some(b't') => {
             if !check_clear_op(op) {
-                goto_tabpage(cmd_arg.count0);
+                goto_tab_number(cmd_arg.count0);
             }
         }
         Some(b'T') => {
             if !check_clear_op(op) {
-                goto_tabpage(-cmd_arg.count1);
+                goto_tab_number(-cmd_arg.count1);
             }
         }
         // `g<Tab>`: the tab page used before this one.
         Some(TAB) => {
-            if !check_clear_op(op) && !goto_tabpage_lastused() {
+            if !check_clear_op(op) && !goto_last_used_tab() {
                 clear_op_beep(op);
             }
         }

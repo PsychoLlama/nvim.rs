@@ -35,7 +35,6 @@ use crate::log::{LOGLVL_ERR, logmsg};
 use crate::lua::executor::LuaRetMode;
 use crate::lua::executor::{nlua_call_ref_reporting, release_luaref};
 use crate::message_fmt::msg_bytes;
-use crate::r#move::validate_botline_win;
 use crate::msg_schedule_semsg_multiline;
 use crate::narrow::number_as_int;
 use crate::types::Handle;
@@ -313,7 +312,7 @@ pub(crate) fn decor_providers_invoke_win(window: Win) {
     });
 
     if provider_count() > 0 {
-        validate_botline_win(window);
+        window.validate_botline();
     }
     let botline: LineNr = window.w_botline().min(window.w_buffer().line_count());
 

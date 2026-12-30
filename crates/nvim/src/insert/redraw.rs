@@ -87,25 +87,25 @@ pub(crate) fn ins_redraw(ready: bool) {
         // TextChangedI it is taken after the fixup, which also absorbs the
         // multicursor edits.
         if popup {
-            buf.set_b_last_changedtick_pum(buf_get_changedtick(Buf::current()));
+            buf.set_b_last_changedtick_pum(Buf::current().b_changedtick());
             ins_autocmd_done(event, &origin);
         } else {
             ins_autocmd_done(event, &origin);
-            buf.set_b_last_changedtick_i(buf_get_changedtick(Buf::current()));
+            buf.set_b_last_changedtick_i(Buf::current().b_changedtick());
         }
     };
 
     if ready
         && has_event(AutoEvent::TextChangedI)
         && !pum_visible()
-        && buf.b_last_changedtick_i() != buf_get_changedtick(Buf::current())
+        && buf.b_last_changedtick_i() != Buf::current().b_changedtick()
     {
         fire_text_changed(AutoEvent::TextChangedI, false);
     }
     if ready
         && has_event(AutoEvent::TextChangedP)
         && pum_visible()
-        && buf.b_last_changedtick_pum() != buf_get_changedtick(Buf::current())
+        && buf.b_last_changedtick_pum() != Buf::current().b_changedtick()
     {
         fire_text_changed(AutoEvent::TextChangedP, true);
     }
@@ -143,8 +143,8 @@ pub(crate) fn edit_putchar(c: Codepoint, highlight: bool) {
         return;
     }
 
-    update_topline(win); // just in case w_topline isn't valid
-    validate_cursor(win);
+    win.update_topline(); // just in case w_topline isn't valid
+    win.validate_cursor();
     let attr = if highlight { hl_attr(HLF_8) } else { 0 };
 
     PC_ROW.set(win.w_wrow());
@@ -256,6 +256,6 @@ pub(crate) fn get_nolist_virtcol() -> ColNr {
         win.set_w_cursor(cursor);
         return vcol;
     }
-    validate_virtcol(win);
+    win.validate_virtcol();
     win.w_virtcol()
 }

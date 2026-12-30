@@ -57,8 +57,7 @@ use crate::types::{ColNr, LineNr, Pos, TypVal, VarNumber};
 use crate::ui::state::COLUMNS;
 use crate::ui::{ui_check_mouse, ui_cursor_shape};
 use crate::window::{
-    self, find_tabpage, tabpage_move, win_drag_status_line, win_drag_vsep_line, win_enter,
-    win_valid,
+    find_tabpage, tabpage_move, win_drag_status_line, win_drag_vsep_line, win_enter, win_valid,
 };
 use crate::winlayer::{Buf, Win, first_tab};
 
@@ -171,11 +170,6 @@ fn set_mouse_topline(win: Win) {
 //
 // One method per projection off the window pointer or call into a neighbouring
 // module, each resting on the promise `Win`'s constructor took.
-
-/// The rows a global status line takes, zero when each window has its own.
-fn global_stl_height() -> c_int {
-    window::global_stl_height()
-}
 
 /// The leftmost and rightmost virtual column two positions span.
 fn vcols_between(win: Win, mut first: Pos, mut second: Pos) -> (ColNr, ColNr) {

@@ -10,6 +10,7 @@
 // The globals here keep upstream's spelling; upper-casing them is a per-module rewrite.
 
 use crate::cstr;
+use crate::ex_docmd::cmdmod_filters_out;
 use crate::message_fmt::msg_bytes;
 use crate::regexp::OwnedProg;
 use crate::semsg;
@@ -36,7 +37,7 @@ pub(crate) fn list_functions(mut pattern: Option<&mut OwnedProg>) {
             // functions and ask the pattern.
             let name = func.name().as_cstr();
             let show = match pattern.as_deref_mut() {
-                None => !message_filtered(name) && !func_name_refcount(name.to_bytes()),
+                None => !cmdmod_filters_out(name) && !func_name_refcount(name.to_bytes()),
                 Some(pattern) => {
                     !cstr::first(name).is_ascii_digit() && pattern.exec(name, 0, p_ic()).is_some()
                 }

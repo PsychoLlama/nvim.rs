@@ -21,7 +21,7 @@ use crate::autocmd::AUGROUP_ALL;
 use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{aucmd_defer, has_event};
 use crate::buffer::{buf_is_prompt, buflist_new, find_buf};
-use crate::charset::{ptr2cells_at, vim_isprintc};
+use crate::charset::ptr2cells_at;
 use crate::cstr;
 use crate::env::expand_env_escaped;
 use crate::ex_docmd::ex_msg;
@@ -121,7 +121,7 @@ pub(crate) static NAMEDFM: GlobalCell<[XFileMark; 36]> = GlobalCell::new([XFileM
 /// Answers `Ok` on success, `Err` if bad name given.
 pub fn setmark(c: u8) -> Result<(), Failed> {
     let (win, buf) = (Win::current(), Buf::current());
-    let view = mark_view_make_at(win, win.w_cursor());
+    let view = mark_view_make(win, win.w_cursor());
     setmark_pos(c, win.w_cursor(), true, Some(buf.handle()), view)
 }
 
@@ -324,13 +324,9 @@ pub fn mark_view_restore(fm: Option<&FileMark>) {
     win.set_w_skipcol(if keep { skipcol } else { ColNr::ZERO });
 }
 
-pub fn mark_view_make(window: Win, pos: Pos) -> FileMarkView {
-    mark_view_make_at(window, pos)
-}
-
 /// The view [`mark_view_make`] records: how far below the window's topline the
 /// position sits, and where the window was scrolled to sideways.
-fn mark_view_make_at(window: Win, pos: Pos) -> FileMarkView {
+pub fn mark_view_make(window: Win, pos: Pos) -> FileMarkView {
     FileMarkView {
         topline_offset: pos.lnum - window.w_topline(),
         skipcol: window.w_skipcol(),
@@ -521,7 +517,7 @@ pub fn mark_mb_adjustpos(buffer: Buf, pos: &mut Pos) {
     let at = &line[col..];
     if pos.coladd == 1
         && cstr::byte_at(at, 0) != TAB
-        && vim_isprintc(char_at(at))
+        && cells::is_printable(char_at(at))
         && ptr2cells_at(at) > 1
     {
         pos.coladd = 0;

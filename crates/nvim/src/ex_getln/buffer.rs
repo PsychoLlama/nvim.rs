@@ -1,6 +1,6 @@
 //! The command line's own text buffer, and pasting into it.
 //!
-//! [`realloc_cmdbuff`] is the one every caller has to be careful of: it may
+//! [`CmdBuff::reserve`] is the one every caller has to be careful of: it may
 //! move the buffer, so nothing may hold a pointer into it across a call.
 //! [`cmdline_paste`] and [`ccheck_abbr`] are the two writers that go through
 //! the register and abbreviation machinery, and the `*_fnameescape` helpers
@@ -77,7 +77,7 @@ impl Cc {
         with: &[u8],
         extra: ::core::ffi::c_int,
     ) {
-        realloc_cmdbuff(self, self.len() + extra);
+        self.reserve(self.len() + extra);
         self.with_mut(|line| line.cmdbuff.splice(from, to, with));
     }
 
@@ -205,18 +205,6 @@ pub fn cmdline_at_end() -> bool {
 /// Close the command line: C's `dealloc_cmdbuff`.
 pub(crate) fn dealloc_cmdbuff() {
     Cc::current().close();
-}
-
-/// Make room for `len` bytes of command line, terminator included.
-///
-/// C's `realloc_cmdbuff`, and it may still *move* the buffer, but only when
-/// the buffer it is asked to grow is the one being written -- `Cc` carries
-/// which. `xp_pattern` is the one pointer into it upstream knows about and
-/// re-derives here; anything else holding a pointer or an offset into the
-/// text across a call is a bug, which is why the completion code keeps
-/// indices.
-pub(crate) fn realloc_cmdbuff(cc: Cc, len: ::core::ffi::c_int) {
-    cc.reserve(len);
 }
 
 /// Suspend `ccline` onto the saved stack, because obtaining the `=` register

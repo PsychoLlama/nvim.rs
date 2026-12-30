@@ -46,7 +46,6 @@ use crate::memfile::mf_close_file;
 use crate::memline::{ml_open_file, ml_open_files};
 use crate::message::E_INVARG;
 use crate::message::{msg, msg_source};
-use crate::r#move::changed_window_setting;
 use crate::normal::{do_check_scrollbind, get_vtopline};
 use crate::option::defs::{OptError, OptIndex, OptSet, OptVal, OptionSetFlags};
 use crate::option::vars::{
@@ -67,8 +66,8 @@ use crate::types::{Buffer, ColNr, LineNr, OptInt, Vv};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::undo::{NO_LOCAL_UNDOLEVEL, buf_is_changed, u_compute_hash, u_read_undo, u_sync_buf};
 use crate::window::{
-    STATUS_HEIGHT, check_window_colorcolumn, command_height, global_stl_height, last_status,
-    min_rows, new_height, tabline_height, win_comp_pos, win_equal, win_new_screen_rows,
+    STATUS_HEIGHT, check_window_colorcolumn, command_height, global_stl_height, min_rows,
+    new_height, tabline_height, update_last_status, win_comp_pos, win_equal, win_new_screen_rows,
     win_setheight, win_setwidth,
 };
 use crate::winfloat::win_float_update_statusline;
@@ -157,7 +156,7 @@ pub(crate) fn did_set_arabic(args: &mut OptSet) -> Result<(), OptError> {
     if win.wo_arab() == 0 {
         if !p_tbidi() && win.wo_rl() != 0 {
             win.set_wo_rl(0);
-            changed_window_setting(win);
+            win.changed_window_setting();
         }
         // SAFETY: a live window's buffer is live.
         let buf = win.buffer();
@@ -171,7 +170,7 @@ pub(crate) fn did_set_arabic(args: &mut OptSet) -> Result<(), OptError> {
         // Arabic needs.
         if win.wo_rl() == 0 {
             win.set_wo_rl(1);
-            changed_window_setting(win);
+            win.changed_window_setting();
         }
         if !p_arshape() {
             P_ARSHAPE.set(true);
@@ -342,7 +341,7 @@ pub(crate) fn did_set_laststatus(args: &mut OptSet) -> Result<(), OptError> {
         win_comp_pos();
     }
     status_redraw_curbuf();
-    last_status(false);
+    update_last_status(false);
     win_float_update_statusline();
     Ok(())
 }
@@ -643,7 +642,7 @@ pub(crate) fn did_set_foldenable(args: &mut OptSet) -> Result<(), OptError> {
     for wp in winlayer::windows() {
         if wp != win && foldmethod_is_diff(wp) && wp.wo_scb() != 0 {
             wp.set_wo_fen(enabled);
-            changed_window_setting(wp);
+            wp.changed_window_setting();
         }
     }
     Ok(())

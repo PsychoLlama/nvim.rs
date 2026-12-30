@@ -65,35 +65,10 @@ use crate::window::update_cwd;
 // ---------------------------------------------------------------------------
 // The neighbours, wrapped
 
-/// Whether `buffer` may stay loaded when it is no longer shown -- `'hidden'`,
-/// `'bufhidden'` or a `:hide` modifier.
-fn may_hide(buffer: Buf) -> bool {
-    buf_hide(buffer)
-}
-
 /// Sync the undo state, so that what follows starts a new change.
 fn sync_undo() {
     // SAFETY: reads the current buffer's undo tree.
     u_sync(false);
-}
-
-/// Remember `win`'s cursor position for the alternate file.
-fn remember_altfpos(win: Win) {
-    buflist_altfpos(win);
-}
-
-/// Restore the window-local options `win` last used with this buffer.
-fn restore_winopts(buffer: Buf) {
-    get_winopts(buffer);
-}
-
-/// Copy the buffer-local option values into `buffer`.
-fn copy_options_into(buffer: Buf, flags: c_int) {
-    buf_copy_options(buffer, flags);
-}
-
-fn diff_add(buffer: Buf) {
-    diff_buf_add(buffer);
 }
 
 /// Load the buffer that has just been made current.
@@ -110,22 +85,6 @@ fn check_timestamp(buffer: Buf) {
 /// Whether the cursor is in the indent of its line.
 fn cursor_in_indent() -> bool {
     inindent(0)
-}
-
-/// Put the cursor back where this window last was in this buffer.
-fn restore_position() {
-    buflist_getfpos();
-}
-
-/// Re-check the argument-list index after the buffer changed.
-fn recheck_arg_idx(win: Win) {
-    // SAFETY: a live window.
-    check_arg_idx(win);
-}
-
-/// Rebuild `'title'` and `'icon'`.
-fn rebuild_title() {
-    maketitle();
 }
 
 /// Scroll so that the cursor line sits in the middle of the window.
@@ -173,14 +132,14 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     let old_tw: OptInt = Buf::current().b_p_tw();
 
     if update_jumplist {
-        set_pcmark();
+        setpcmark();
     }
 
     let win = Win::current();
     if !cmdmod_has(CmdModFlags::KEEPALT) {
         win.set_w_alt_fnum(Some(Buf::current().handle())); // remember alternate file
     }
-    remember_altfpos(win); // remember curpos
+    buflist_altfpos(win); // remember curpos
 
     // Don't restart Select mode after switching to another buffer.
     VISUAL_RESELECT.set(0);
@@ -193,7 +152,7 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     // Autocommands may delete the current buffer and/or the buffer we want to
     // go to.  In those cases don't close the buffer.
     if !fire(AutoEvent::BufLeave, Buf::current())
-        || prevbufref.valid() && newbufref.valid() && !aborting_now()
+        || prevbufref.valid() && newbufref.valid() && !aborting()
     {
         leave_prevbuf(prevbufref, action, unload);
     }
@@ -206,7 +165,7 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
     // wiped and a new one allocated at the same address would pass an address
     // comparison, the hazard `BufferRef` carries `br_buf_free_count` for.
     let valid = buffer.id().valid();
-    if valid && buffer.raw() != Buf::current_raw() && !aborting_now()
+    if valid && buffer.raw() != Buf::current_raw() && !aborting()
         || Win::current().w_buffer().is_null()
     {
         // If the buffer is not valid but curwin->w_buffer is NULL we must enter
@@ -214,7 +173,7 @@ pub fn set_curbuf(buffer: Buf, action: c_int, update_jumplist: bool) {
         enter_buffer(if valid {
             buffer
         } else {
-            last_buf().expect("the buffer list is never empty")
+            last_buffer().expect("the buffer list is never empty")
         });
         if old_tw != Buf::current().b_p_tw() {
             recheck_colorcolumn(Win::current());
@@ -238,13 +197,13 @@ fn leave_prevbuf(prevbufref: BufRef, action: c_int, unload: bool) {
         .get()
         .expect("the caller has just revalidated the buffer");
     if prevbuf == Win::current().w_buffer() {
-        reset_syntax(Win::current());
+        reset_synblock(Win::current());
     }
     if unload {
-        close_all_windows(prevbuf, false);
+        close_windows(prevbuf, false);
     }
     // `close_windows` fires `WinClosed` and `BufWinLeave`, so ask again.
-    let Some(prevbuf) = prevbufref.get().filter(|_| !aborting_now()) else {
+    let Some(prevbuf) = prevbufref.get().filter(|_| !aborting()) else {
         return;
     };
 
@@ -257,7 +216,7 @@ fn leave_prevbuf(prevbufref: BufRef, action: c_int, unload: bool) {
     }
     let how = if unload {
         action
-    } else if action == DOBUF_GOTO && !may_hide(prevbuf) && !is_changed(prevbuf) {
+    } else if action == DOBUF_GOTO && !buf_hide(prevbuf) && !buf_is_changed(prevbuf) {
         DOBUF_UNLOAD
     } else {
         0
@@ -275,7 +234,7 @@ pub(crate) fn enter_buffer(buffer: Buf) {
     // curwin's buffer are valid; when they are not, buf_freeall() has done
     // it already.
     if visual_active() {
-        end_visual();
+        end_visual_mode();
     }
 
     // The window lets go of the buffer it still shows, if any: close_buffer()
@@ -291,17 +250,17 @@ pub(crate) fn enter_buffer(buffer: Buf) {
     buffer.set_b_nwindows(buffer.b_nwindows() + 1);
 
     // Copy buffer and window local option values.  Not for a help buffer.
-    copy_options_into(buffer, BCO_ENTER | BCO_NOHELP);
+    buf_copy_options(buffer, BCO_ENTER | BCO_NOHELP);
     if !buffer.b_help() {
-        restore_winopts(buffer);
+        get_winopts(buffer);
     } else {
         // Remove all folds in the window.
-        clear_window_folds(win);
+        clear_folding(win);
     }
-    invalidate_window_folds(win); // update folds (later).
+    fold_update_all(win); // update folds (later).
 
     if win.wo_diff() != 0 {
-        diff_add(Buf::current());
+        diff_buf_add(Buf::current());
     }
 
     win.set_w_s(buffer.syntax_block());
@@ -344,11 +303,11 @@ pub(crate) fn enter_buffer(buffer: Buf) {
     // If autocommands did not change the cursor position, restore cursor lnum
     // and possibly cursor col.
     if Win::current().cursor().lnum() == LineNr::ONE && cursor_in_indent() {
-        restore_position();
+        buflist_getfpos();
     }
 
-    recheck_arg_idx(Win::current()); // check for valid arg_idx
-    rebuild_title();
+    check_arg_idx(Win::current()); // check for valid arg_idx
+    maketitle();
     win_float_update_preview(Win::current());
     // when autocmds didn't change it
     let win = Win::current();
@@ -400,7 +359,7 @@ pub fn do_autochdir() -> bool {
 
 pub fn no_write_message_buf(buffer: Buf) {
     if buffer.terminal().is_some() && job_running(buffer) {
-        err_static(E_JOB_STILL_RUNNING_ADD_BANG_TO_END_THE_JOB);
+        err(E_JOB_STILL_RUNNING_ADD_BANG_TO_END_THE_JOB);
     } else {
         let nr = buffer.handle().get();
         semsg!("E89: No write since last change for buffer {nr} (add ! to override)");
@@ -410,23 +369,18 @@ pub fn no_write_message_buf(buffer: Buf) {
 pub fn no_write_message() {
     let buf = Buf::current();
     if buf.terminal().is_some() && job_running(buf) {
-        err_static(E_JOB_STILL_RUNNING_ADD_BANG_TO_END_THE_JOB);
+        err(E_JOB_STILL_RUNNING_ADD_BANG_TO_END_THE_JOB);
     } else {
-        err_static(E_NO_WRITE_SINCE_LAST_CHANGE_ADD_BANG_TO_OVERRIDE);
+        err(E_NO_WRITE_SINCE_LAST_CHANGE_ADD_BANG_TO_OVERRIDE);
     }
 }
 
 pub fn no_write_message_nobang(buffer: Buf) {
     if buffer.terminal().is_some() && job_running(buffer) {
-        err_static(E_JOB_STILL_RUNNING);
+        err(E_JOB_STILL_RUNNING);
     } else {
-        err_static(E_NO_WRITE_SINCE_LAST_CHANGE);
+        err(E_NO_WRITE_SINCE_LAST_CHANGE);
     }
-}
-
-/// `emsg(_(msg))` over one of `main.rs`'s message statics.
-fn err_static(msg: &'static CStr) {
-    err(msg);
 }
 
 // ---------------------------------------------------------------------------
@@ -436,7 +390,7 @@ fn err_static(msg: &'static CStr) {
 /// number the dictionary owns, holding the buffer's counter.
 pub(crate) fn buf_init_changedtick(buffer: Buf) {
     let mut item = DictItem::boxed(b"changedtick");
-    item.di_tv = TypVal::Number(buf_get_changedtick(buffer));
+    item.di_tv = TypVal::Number(buffer.b_changedtick());
     item.di_lock = VarLock::Fixed;
     item.di_flags |= DI_FLAGS_RO | DI_FLAGS_FIX;
     let vars = buffer.read().b_bufvar.di_tv.dict_handle();

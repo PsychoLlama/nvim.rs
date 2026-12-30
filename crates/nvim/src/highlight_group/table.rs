@@ -12,7 +12,6 @@ use crate::types::Handle;
 use crate::winlayer::Win;
 use core::ffi::{CStr, c_int};
 
-use crate::charset::vim_isprintc;
 use crate::cursor_shape::cursor_mode_uses_syn_id;
 use crate::global_cell::GlobalCell;
 use crate::highlight::hl_get_syn_attr;
@@ -147,7 +146,7 @@ pub(crate) fn syn_id2name(id: c_int) -> &'static CStr {
 /// already reads as "no highlight", and the ones that refuse on it (`:syntax`,
 /// `:highlight`, `matchadd()`, the options) follow it with their own message.
 pub(crate) fn syn_check_group(name: &[u8]) -> c_int {
-    let printable = |byte: u8| vim_isprintc(Codepoint::new(c_int::from(byte)));
+    let printable = |byte: u8| cells::is_printable(Codepoint::new(c_int::from(byte)));
     let checked = GROUPS.with_mut(|table| table.check(name, &printable));
     // Said outside the borrow: a message can run code.
     for why in checked.parent_refused {

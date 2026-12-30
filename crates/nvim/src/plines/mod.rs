@@ -18,7 +18,7 @@
 
 use crate::ascii::TAB;
 use crate::buffer::buf_meta_total;
-use crate::charset::{byte_width, byte2cells, vim_isbreak, vim_isprintc, with_byte_cells};
+use crate::charset::{byte_width, byte2cells, vim_isbreak, with_byte_cells};
 use crate::cstr::byte_at;
 use crate::decoration::{
     MT_META_INLINE, decor_conceal_line, mark_virt_chain, ns_in_win, with_decor_virt,
@@ -33,10 +33,9 @@ use crate::indent::get_breakindent_win;
 use crate::mbyte::Codepoint;
 use crate::mbyte::{CharInfo, MB_MAXCHAR};
 use crate::mbyte::{c_cells_in, c_char_info, c_cluster_len, c_next_cluster, char_at};
-use crate::r#move::win_col_off2;
 use crate::narrow::number_as_int;
 use crate::os::libc::{int32_t, int64_t, uint32_t};
-use crate::pos::{MAXCOL, lt, ltoreq};
+use crate::pos::{MAXCOL, ltoreq};
 use crate::state::mode::STATE;
 use crate::state::{MODE_NORMAL, virtual_active};
 use crate::types::{ColNr, LineNr, Pos, ScreenChar};
@@ -657,7 +656,7 @@ fn in_win_border(window: Win, vcol: ColNr) -> bool {
         return true;
     }
     // Width of the wrapped screen lines after it.
-    let width2 = width1 + win_col_off2(window);
+    let width2 = width1 + window.col_off2();
     if width2 <= 0 {
         return false;
     }

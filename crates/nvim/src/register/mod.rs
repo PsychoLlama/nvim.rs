@@ -63,10 +63,9 @@ use crate::memory::XString;
 use crate::message::state::{MSG_EXT_SKIP_FLUSH, REDIR_REG};
 use crate::message::{E_NOINSTEXT, E_NOLASTCMD, E_NOPREVRE, E_RESULTING_TEXT_TOO_LONG};
 use crate::message::{
-    emsg, emsg_invreg, message_filtered, msg, msg_display_bytes, msg_ext_set_kind, msg_putchar,
-    msg_str, msg_str_hl, msg_title, msgmore,
+    emsg, emsg_invreg, msg, msg_display_bytes, msg_ext_set_kind, msg_putchar, msg_str, msg_str_hl,
+    msg_title, msgmore,
 };
-use crate::r#move::{changed_cline_bef_curs, invalidate_botline_win, update_topline};
 use crate::normal::defs::OpArg;
 use crate::ops::{adjust_cursor_eol, get_op_char};
 use crate::option::get_ve_flags;

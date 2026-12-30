@@ -22,8 +22,8 @@ use crate::autocmd::defs::AutoEvent;
 use crate::autocmd::{augroup_exists_of, do_doautocmd};
 use crate::buffer::{
     BufFlags, BufRef, buf_dontwrite_msg, buf_hide, buf_is_dontwrite, buf_is_nofilename,
-    buf_name_changed, buflist_findname, current_buf, do_autochdir, do_modelines, fileinfo,
-    no_write_message, no_write_message_buf, otherfile, setaltfname,
+    buf_name_changed, buflist_findname, do_autochdir, do_modelines, fileinfo, no_write_message,
+    no_write_message_buf, otherfile, setaltfname,
 };
 use crate::bufwrite::{WriteName, WriteRequest};
 use crate::channel::channel_job_running;
@@ -152,7 +152,7 @@ pub fn ex_file(excmd: &mut ExArg) {
 /// `:update` -- write only when there is something to write.
 pub fn ex_update(excmd: &mut ExArg) {
     if curbuf_is_changed()
-        || (!buf_is_nofilename(current_buf())
+        || (!buf_is_nofilename(Buf::current_or_none())
             && Buf::current()
                 .read()
                 .name
@@ -396,7 +396,7 @@ pub fn do_write(args: &mut ExArg) -> Result<(), Failed> {
 /// readonly mode, no file name, an unwritable target, or a "nofile"/"nowrite"
 /// buffer that cannot be written implicitly.
 fn cannot_write_curbuf(args: &mut ExArg) -> bool {
-    buf_dontwrite_msg(current_buf())
+    buf_dontwrite_msg(Buf::current_or_none())
         || check_fname().is_err()
         || check_writable(
             own_name(Buf::current().read().name.full())

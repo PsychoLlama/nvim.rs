@@ -95,7 +95,7 @@ fn command_line_handle_ctrl_bsl(s: &mut CommandLineState) -> CtrlBsl {
         if let Some(p) = p {
             let text = p.as_cstr().to_bytes();
             let len = ::core::ffi::c_int::try_from(text.len()).unwrap_or(::core::ffi::c_int::MAX);
-            realloc_cmdbuff(cc, len + 1);
+            cc.reserve(len + 1);
             cc.with_mut(|line| line.cmdbuff.write_text(text));
 
             // Restore the cursor, or use the position set with
@@ -123,7 +123,7 @@ pub(crate) fn command_line_end_wildmenu(s: &mut CommandLineState, key_is_wc: boo
             s.skip_pum_redraw = s.skip_pum_redraw
                 && !key_is_wc
                 && !c.codepoint().is_some_and(ascii_iswhite)
-                && (c.codepoint().is_some_and(vim_isprintc)
+                && (c.codepoint().is_some_and(cells::is_printable)
                     || c == SpecialKey::Bs
                     || c == Key::CTRL_H
                     || c == SpecialKey::Del

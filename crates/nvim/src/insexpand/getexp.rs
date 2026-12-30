@@ -445,7 +445,7 @@ pub(crate) fn get_next_filename_completion() {
     let pattern = compl_pattern().with_cstr(XString::from_cstr);
     let mut flags =
         ExpandFlags::FILE | ExpandFlags::DIR | ExpandFlags::ADDSLASH | ExpandFlags::SILENT;
-    if get_cot_flags() & OPT_COT_FLAG_PATHOPT != 0 {
+    if completeopt_flags() & OPT_COT_FLAG_PATHOPT != 0 {
         // 'completeopt' "pathopt": also look in 'path'.
         flags |= ExpandFlags::PATH;
     }

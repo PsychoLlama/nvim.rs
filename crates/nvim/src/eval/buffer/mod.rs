@@ -56,7 +56,6 @@ use core::ffi::{CStr, c_int};
 use crate::buffer::buf_is_cmdwin;
 use crate::buffer::state::SWAP_EXISTS_ACTION;
 use crate::message::state::DID_EMSG;
-use crate::r#move::update_topline;
 use crate::normal::{set_visual_active, visual_active};
 use crate::path::path_with_url;
 use crate::sign::{buf_has_signs, get_buffer_signs};

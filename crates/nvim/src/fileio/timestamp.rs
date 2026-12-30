@@ -38,13 +38,6 @@ static ALREADY_WARNED: GlobalCell<bool> = GlobalCell::new(false);
 /// re-enter itself from an autocommand.
 static BUSY: GlobalCell<bool> = GlobalCell::new(false);
 
-/// `gettext` on a literal.
-macro_rules! translate {
-    ($msg:literal $(,)?) => {
-        crate::bufwrite::translate($msg)
-    };
-}
-
 /// Why a buffer's file no longer matches what was read from it.
 ///
 /// Upstream carries the name as a string and dispatches on its characters —
@@ -442,7 +435,7 @@ pub(crate) fn buf_check_timestamp(buffer: Buf) -> TimestampCheck {
                         Reason::Deleted => {
                             // Only give the message once.
                             if prev_b_mtime != -1 {
-                                mesg = Some(translate!(c"E211: File \"%s\" no longer available"));
+                                mesg = Some(gettext(c"E211: File \"%s\" no longer available"));
                             }
                         }
                         _ => {
@@ -453,16 +446,16 @@ pub(crate) fn buf_check_timestamp(buffer: Buf) -> TimestampCheck {
                             // buffer was changed too.
                             match reason {
                                 Reason::Conflict => {
-                                    mesg = Some(translate!(c"W12: Warning: File \"%s\" has changed and the buffer was changed in Vim as well"));
-                                    mesg2 = translate!(c"See \":help W12\" for more info.");
+                                    mesg = Some(gettext(c"W12: Warning: File \"%s\" has changed and the buffer was changed in Vim as well"));
+                                    mesg2 = gettext(c"See \":help W12\" for more info.");
                                 }
                                 Reason::Changed => {
-                                    mesg = Some(translate!(c"W11: Warning: File \"%s\" has changed since editing started"));
-                                    mesg2 = translate!(c"See \":help W11\" for more info.");
+                                    mesg = Some(gettext(c"W11: Warning: File \"%s\" has changed since editing started"));
+                                    mesg2 = gettext(c"See \":help W11\" for more info.");
                                 }
                                 Reason::Mode => {
-                                    mesg = Some(translate!(c"W16: Warning: Mode of file \"%s\" has changed since editing started"));
-                                    mesg2 = translate!(c"See \":help W16\" for more info.");
+                                    mesg = Some(gettext(c"W16: Warning: Mode of file \"%s\" has changed since editing started"));
+                                    mesg2 = gettext(c"See \":help W16\" for more info.");
                                 }
                                 _ => {
                                     // Only the timestamp changed. Store it, to
@@ -481,7 +474,7 @@ pub(crate) fn buf_check_timestamp(buffer: Buf) -> TimestampCheck {
         && buffer.read().name.full().is_some_and(path_exists)
     {
         retval = TimestampCheck::Changed;
-        mesg = Some(translate!(
+        mesg = Some(gettext(
             c"W13: Warning: File \"%s\" has been created after editing started",
         ));
         buffer.set_b_flags(buffer.b_flags() | BufFlags::NEW_W);
@@ -667,7 +660,7 @@ pub fn buf_reload(buffer: Buf, orig_mode: c_int, reload_options: bool) {
     Win::current().set_w_topline(old_topline.min(Buf::current().line_count()));
     Win::current().set_w_cursor(old_cursor);
     check_cursor(Win::current());
-    update_topline(Win::current());
+    Win::current().update_topline();
     // Other windows on the buffer may now be past its end.
     check_lnums(false);
     Buf::current().set_b_keep_filetype(false);

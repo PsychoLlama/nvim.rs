@@ -35,7 +35,7 @@ fn is_word_char<H: Host>(rex: Rex<'_, H>) -> bool {
 /// Whether the character at the input is printable. Its own function, as
 /// the twin of [`is_word_char`], because inlining it into [`class_matches`]
 /// costs the NFA's class states: measured +0.13 % on rebench's `nfa` phase
-/// and +0.21 % on `search` with the two `vim_isprintc` calls in place.
+/// and +0.21 % on `search` with the two `is_printable` calls in place.
 fn is_printable<H: Host>(rex: Rex<'_, H>) -> bool {
     rex.host().is_print(Codepoint::new(input(rex)))
 }

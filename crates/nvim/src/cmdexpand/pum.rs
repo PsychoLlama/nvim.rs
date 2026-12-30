@@ -36,7 +36,7 @@ use crate::statusline::{fillchar_status_of, hl_attr};
 use crate::ui::state::{COLUMNS, ROWS};
 use crate::ui::state::{UI_CMDLINE, UI_POPUPMENU, UI_WILDMENU};
 use crate::ui::ui_has;
-use crate::window::{global_stl_height, last_status};
+use crate::window::{global_stl_height, update_last_status};
 use crate::winlayer::graph::CMDLINE_WIN;
 use crate::winlayer::{Win, current_topframe, last_window};
 use core::ffi::{CStr, c_int, c_uint};
@@ -395,7 +395,7 @@ pub(crate) fn redraw_wildmenu(
                     SAVED_STATUS_OPTS.set(Some((p_ls(), p_wmh())));
                     P_LS.set(2);
                     P_WMH.set(0);
-                    last_status(false);
+                    update_last_status(false);
                 }
                 WILD_MENU_SHOWING.set(WM_SHOWN);
             }

@@ -169,9 +169,9 @@ fn remove_suffixed(name: &CStr, suffix: &CStr) {
 /// current buffer.
 pub fn ex_diffsplit(excmd: &mut ExArg) {
     let old_curwin = Win::current();
-    let old_curbuf = BufRef::of_opt(current_buf());
-    validate_cursor(old_curwin);
-    set_fraction(old_curwin);
+    let old_curbuf = BufRef::of_opt(Buf::current_or_none());
+    old_curwin.validate_cursor();
+    save_fraction(old_curwin);
     cmdmod_set_tab(0);
     let vertical = DIFF_FLAGS.get() & DIFF_VERTICAL != 0;
     let flags = if vertical { WSP_VERT } else { 0 };
@@ -276,7 +276,7 @@ pub fn diff_win_options(window: Win, addbuf: bool) {
     window.set_wo_fen(1);
     window.set_wo_fdl(0 as OptInt);
     fold_update_all(window);
-    changed_window_setting(window);
+    window.changed_window_setting();
     if !p_sbo(|value| value.to_bytes().contains(&b'h')) {
         let _ = do_cmdline_cmd(c"set sbo+=hor");
     }
@@ -336,7 +336,7 @@ pub fn ex_diffoff(excmd: &mut ExArg) {
                 fold_update_all(wp);
             }
             wp.set_w_topfill(0);
-            changed_window_setting(wp);
+            wp.changed_window_setting();
             diff_buf_adjust(wp);
         }
         diffwin = diffwin || wp.wo_diff() != 0;

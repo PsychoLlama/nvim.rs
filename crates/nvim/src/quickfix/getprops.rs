@@ -11,7 +11,6 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::eval::list::string_tv;
 use crate::option::vars::P_EFM;
 use crate::quickfix::model::QfId;
 use crate::types::Handle;
@@ -26,7 +25,7 @@ fn add_nr(dict: &mut Dict, key: &str, value: VarNumber) -> Result<(), KeyTaken> 
 /// Add a copy of `value` under `key`, or the empty string for `None` — which
 /// is what every caller here wants for a field it never set.
 fn add_str(dict: &mut Dict, key: &str, value: Option<&[u8]>) -> Result<(), KeyTaken> {
-    Ok(dict.add_tv(key.as_bytes(), &string_tv(value.unwrap_or(b"")))?)
+    Ok(dict.add_tv(key.as_bytes(), &TypVal::string_from(value.unwrap_or(b"")))?)
 }
 
 /// Add a list under `key`, which takes over the reference.
@@ -142,7 +141,7 @@ fn qf_get_list_from_lines(what: &Dict, lines: &TypVal, retdict: &mut Dict) -> Re
             if efm_di.di_tv.string_ref().is_none() {
                 return Err(QfError::BadValue);
             }
-            crate::memory::XString::from_bytes(crate::eval::list::string_bytes(&efm_di.di_tv))
+            crate::memory::XString::from_bytes(efm_di.di_tv.string_bytes())
         }
     };
 
@@ -250,9 +249,7 @@ fn qf_getprop_qfidx(qi: Qi, what: &Dict) -> Option<c_int> {
                     .ok()
                     .filter(|&idx| idx >= 0 && idx < qi.list_count());
             }
-        } else if di.di_tv.v_type() == VAR_STRING
-            && crate::eval::list::string_bytes(&di.di_tv) == b"$"
-        {
+        } else if di.di_tv.v_type() == VAR_STRING && di.di_tv.string_bytes() == b"$" {
             // Get the last list.
             qf_idx = Some(qi.list_count() - 1);
         } else {

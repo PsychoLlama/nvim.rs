@@ -33,7 +33,7 @@ use crate::drawscreen::UPD_NOT_VALID;
 use crate::mark::mark_mb_adjustpos;
 use crate::mbyte::{c_char_info, c_next_cluster, char_at, cluster_len, head_off};
 use crate::memline::{Lines, Moved, dec, inc, ml_get_len};
-use crate::r#move::{WinValid, changed_cline_bef_curs, set_valid_virtcol};
+use crate::r#move::{WinValid, set_valid_virtcol};
 use crate::normal::{set_visual_anchor, visual_active, visual_anchor};
 use crate::option::get_ve_flags;
 use crate::options::{OPT_VE_FLAG_ALL, OPT_VE_FLAG_ONEMORE};
@@ -104,7 +104,7 @@ impl Win {
 
     #[inline(always)]
     fn cursor_line_changed(self) {
-        changed_cline_bef_curs(self);
+        self.invalidate_above_cursor();
     }
 
     #[inline(always)]

@@ -34,16 +34,14 @@
 
 pub(crate) mod state;
 use crate::cstr;
+use crate::mbyte::c_display_width;
 use crate::narrow::{as_index, len_as_int};
 use crate::statusline::state::TAB_PAGE_CLICK_DEFS;
-use crate::types::DictBuilder;
 use ::statusline::Click;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 
-use crate::charset::strnsize;
 use crate::drawscreen::redrawing;
 use crate::eval::vars::set_vim_var_nr;
-use crate::grid::defs::GridView;
 use crate::grid::{
     GridRef, grid_adjust, grid_line_fill, grid_line_flush, grid_line_put_schar, grid_line_puts,
     grid_line_start, screengrid_line_start,
@@ -58,7 +56,7 @@ use crate::optionstr::OptStringRef;
 use crate::path::MAXPATHL;
 use crate::sign::SignTextAttrs;
 use crate::statusline::defs::{CellClick, ClickLine, StatusCol};
-use crate::types::{LineNr, Object, ScreenChar, Vv};
+use crate::types::{LineNr, ScreenChar, Vv};
 use crate::window::global_stl_height;
 use crate::winlayer::Win;
 
@@ -187,7 +185,7 @@ pub(crate) fn fill_click_defs(
     for (start, click) in clicks {
         // A region before `from` measures nothing, as a negative length did.
         let bytes = len_as_int(start.saturating_sub(from));
-        len += strnsize(text.get(from..).unwrap_or_default(), bytes);
+        len += c_display_width(text.get(from..).unwrap_or_default(), bytes);
         debug_assert!(len <= width, "len <= width");
         let claimed = core::mem::replace(&mut cur, click);
         if col < len {
@@ -229,72 +227,10 @@ pub(crate) fn with_tab_click_defs<R>(f: impl FnOnce(&mut ClickLine) -> R) -> R {
 // Painting
 // ---------------------------------------------------------------------------
 
-/// Begin a batch on `row` of a window-relative view.
-///
-/// The batch API underneath is a global: this (or [`screengrid_line_start`]
-/// for the callers that already hold the grid) opens the one batch there is
-/// and [`paint_flush`] closes it. Everything between the two addresses cells
-/// of that line by column, which is why the `paint_*` family is free
-/// functions rather than methods on the grid.
-pub(crate) fn view_line_start(view: GridView, row: c_int) {
-    grid_line_start(view, row);
-}
-
-/// Put one glyph in the open batch.
-pub(crate) fn paint_schar(col: c_int, sc: ScreenChar, attr: c_int) {
-    grid_line_put_schar(col, sc, attr);
-}
-
-/// Put `text` in the open batch, answering how many cells it took.
-pub(crate) fn paint_text(col: c_int, text: &[u8], attr: c_int) -> c_int {
-    grid_line_puts(col, text, attr)
-}
-
-/// Fill `col..end_col` with one glyph, answering where it stopped.
-pub(crate) fn paint_fill(col: c_int, end_col: c_int, sc: ScreenChar, attr: c_int) -> c_int {
-    grid_line_fill(col, end_col, sc, attr)
-}
-
-/// Close the batch, sending the line to the UI.
-pub(crate) fn paint_flush() {
-    grid_line_flush();
-}
-
-/// Whether the screen may be redrawn right now -- C's `redrawing()`, which
-/// only reads globals.
-pub(crate) fn is_redrawing() -> bool {
-    redrawing()
-}
-
-/// The attribute `group` has in `win`, i.e. C's `win_hl_attr` -- [`hl_attr`]
-/// unless the window carries a `'winhighlight'` override.
-pub(crate) fn win_hl(win: Win, group: c_int) -> c_int {
-    win_hl_attr(win, group)
-}
-
-/// Two attributes layered, i.e. C's `hl_combine_attr`.
-pub(crate) fn combine_attr(under: c_int, over: c_int) -> c_int {
-    hl_combine_attr(under, over)
-}
-
 /// Whether `'laststatus'` puts one status line at the bottom of the screen
 /// instead of one per window.
 pub(crate) fn stl_is_global() -> bool {
     global_stl_height() > 0
-}
-
-/// C's `PUT_C`: put `key` in a dictionary that was sized up front.
-///
-/// Safe because every caller in this module sizes the dictionary from the
-/// same expression that decides how many keys it puts; the debug assertion
-/// inside catches a mismatch.
-pub(crate) fn put(dict: &mut DictBuilder, key: &'static CStr, value: Object) {
-    dict.insert(key, value);
-}
-
-/// C's `ADD_C`. See [`put`].
-pub(crate) fn push(array: &mut Vec<Object>, value: Object) {
-    array.push(value);
 }
 
 // ---------------------------------------------------------------------------

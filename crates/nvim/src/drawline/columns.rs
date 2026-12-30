@@ -495,7 +495,7 @@ impl WinLineVars {
                 .iter()
                 .position(|c| is_white(c) || *c == b'\0')
                 .unwrap_or(buf.len() - start);
-            mirror_ascii(&mut buf[start..start + len]);
+            buf[start..start + len].reverse();
         }
         self.draw_col_buf(
             window,
@@ -707,7 +707,7 @@ impl WinLineVars {
             if self.row == self.startrow {
                 // The first row of a line whose top is scrolled off: the
                 // indent is measured from the second row's left edge.
-                num -= win_col_off2(window);
+                num -= window.col_off2();
                 if self.extra_todo < 0 {
                     num = 0;
                 }

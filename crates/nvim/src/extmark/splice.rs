@@ -4,7 +4,7 @@
 //! through: given a start position, the extent of the text removed and the
 //! extent of the text inserted, it shifts every mark after the change,
 //! adjusts the ones inside it, and then hands the same information to the
-//! buffer update callbacks.  [`adjust`] is the line-based wrapper the older callers
+//! buffer update callbacks.  [`extmark_adjust`] is the line-based wrapper the older callers
 //! use, [`splice`] the column-aware one, and [`move_region`] the form a
 //! `:move` needs, where text is removed from one place and inserted at
 //! another.
@@ -18,11 +18,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::extmark::buf_signcols_count_range;
+use crate::undo::u_force_change;
 use core::ffi::c_int;
 
 use super::{
-    Buf, EXTMARK_UNDO, Extent, last_splice, line_offset, send_splice, signcols_count_range,
-    splice_pending, tree_move_region, tree_splice, undo_header,
+    Buf, EXTMARK_UNDO, Extent, last_splice, line_offset, send_splice, splice_pending,
+    tree_move_region, tree_splice,
 };
 use crate::decoration::SignCountHalf;
 use crate::extmark::mark::MarkPos;
@@ -32,7 +34,7 @@ use crate::types::{ColNr, LineNr};
 
 /// [`extmark_adjust`](super::extmark_adjust) for the callers that already
 /// hold a [`Buf`].
-pub(crate) fn adjust(
+pub(crate) fn extmark_adjust(
     buffer: Buf,
     line1: LineNr,
     line2: LineNr,
@@ -127,7 +129,7 @@ fn splice_marks(buffer: Buf, start: Extent, old: Extent, new: Extent, undo: Extm
         // the merge below).
         let end_row = start.row + old.row;
         let end_col = old.col + if old.row != 0 { 0 } else { start.col.get() };
-        let header = undo_header(buffer);
+        let header = u_force_change(buffer);
         let lo = MarkPos {
             row: start.row,
             col: start.col.get(),
@@ -155,7 +157,7 @@ fn splice_marks(buffer: Buf, start: Extent, old: Extent, new: Extent, undo: Extm
         } else {
             buffer.line_count().get()
         };
-        signcols_count_range(
+        buf_signcols_count_range(
             buffer,
             start.row,
             (count - 1).min(start.row + old.row),
@@ -180,11 +182,11 @@ fn splice_marks(buffer: Buf, start: Extent, old: Extent, new: Extent, undo: Extm
 
     if old.row > 0 || new.row > 0 {
         let row2 = (buffer.line_count() - 1).min(LineNr::new(start.row + new.row));
-        signcols_count_range(buffer, start.row, row2.get(), 0, SignCountHalf::Add);
+        buf_signcols_count_range(buffer, start.row, row2.get(), 0, SignCountHalf::Add);
     }
 
     if undo == EXTMARK_UNDO {
-        let Some(link) = undo_header(buffer) else {
+        let Some(link) = u_force_change(buffer) else {
             return;
         };
         buffer.with_undo_marks(link, |list| {
@@ -267,7 +269,7 @@ pub(crate) fn move_region(
 fn move_marks(buffer: Buf, start: Extent, extent: Extent, new: Extent, undo: ExtmarkOp) {
     let row1 = start.row.min(new.row);
     let row2 = start.row.max(new.row) + extent.row;
-    signcols_count_range(buffer, row1, row2, 0, SignCountHalf::Subtract);
+    buf_signcols_count_range(buffer, row1, row2, 0, SignCountHalf::Subtract);
 
     let at = MarkPos {
         row: start.row,
@@ -282,10 +284,10 @@ fn move_marks(buffer: Buf, start: Extent, extent: Extent, new: Extent, undo: Ext
         new.col,
     );
 
-    signcols_count_range(buffer, row1, row2, 0, SignCountHalf::Add);
+    buf_signcols_count_range(buffer, row1, row2, 0, SignCountHalf::Add);
 
     if undo == EXTMARK_UNDO {
-        let Some(link) = undo_header(buffer) else {
+        let Some(link) = u_force_change(buffer) else {
             return;
         };
 

@@ -98,10 +98,10 @@ fn check_mtime(buffer: Buf, file_info: &FileInfo) -> bool {
     MSG_SILENT.set(0); // must give this prompt
     // Not emsg(): that would flush the buffers.
     msg(
-        translate(c"WARNING: The file has been changed since reading it!!!"),
+        gettext(c"WARNING: The file has been changed since reading it!!!"),
         HLF_E,
     );
-    if !ask_yesno(translate(c"Do you really want to write to it")) {
+    if !ask_yesno(gettext(c"Do you really want to write to it")) {
         return false;
     }
     MSG_SCROLL.set(0); // always overwrite the file message now
@@ -579,7 +579,7 @@ pub(crate) fn apply_patchmode(
     if let Some(path) = &backup.path {
         match &org {
             None => {
-                emsg(translate(c"E205: Patchmode: can't save original file"));
+                emsg(gettext(c"E205: Patchmode: can't save original file"));
             }
             Some(org) if !path_exists(org.as_cstr()) => {
                 // A rename that fails leaves the backup where it is.
@@ -600,9 +600,7 @@ pub(crate) fn apply_patchmode(
             open_for_write(org.as_cstr(), &mut options, mode).ok()
         });
         if touched.is_none() {
-            emsg(translate(
-                c"E206: Patchmode: can't touch empty original file",
-            ));
+            emsg(gettext(c"E206: Patchmode: can't touch empty original file"));
         }
     }
     if let Some(org) = &org {

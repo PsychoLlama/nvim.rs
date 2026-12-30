@@ -19,6 +19,7 @@ mod ring;
 
 use crate::cmdexpand::defs::{Candidate, Expand};
 use crate::cstr;
+use crate::ex_docmd::cmdmod_filters_out;
 use ring::EMPTY_RING;
 pub use ring::{HistEntry, Ring};
 use std::ffi::CString;
@@ -35,9 +36,7 @@ use crate::input::state::{GOT_INT, MAPTICK};
 use crate::memory::ThinCString;
 use crate::message::IOSIZE;
 use crate::message::msg_put_ascii;
-use crate::message::{
-    cut_middle, message_filtered, msg, msg_display_bytes, msg_ext_set_kind, msg_title,
-};
+use crate::message::{cut_middle, msg, msg_display_bytes, msg_ext_set_kind, msg_title};
 use crate::message_fmt::emsg_text;
 use crate::narrow::number_as_int;
 use crate::option::vars::p_hi;
@@ -478,7 +477,7 @@ fn list_one_history(histype: HistoryType, first: c_int, last: c_int) {
         }
         if let Some(entry) = hist_entry_text(histype, i) {
             let num = number_at(i);
-            if num >= first && num <= last && !message_filtered(&entry.text) {
+            if num >= first && num <= last && !cmdmod_filters_out(&entry.text) {
                 print_history_entry(entry.text.to_bytes(), num, i == idx);
             }
         }
