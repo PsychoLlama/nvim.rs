@@ -719,11 +719,10 @@ fn flush_stream(child: Child, stream: Reader) {
         max_bytes = stream.num_bytes + read_ahead;
     }
 
-    // Not immutable: the events processed in the body reach the stream's own
+    // The events processed in the body reach the stream's own
     // callbacks, which are what advance `num_bytes` and can close it. An
     // interrupt stops the drain: a detached child of an exited pty process
     // can keep writing forever.
-    #[allow(clippy::while_immutable_condition)]
     while !stream.s.closed && stream.num_bytes < max_bytes && !(host().interrupted)() {
         let num_bytes = stream.num_bytes;
 

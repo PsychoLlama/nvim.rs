@@ -180,7 +180,6 @@ pub fn f_mapset(args: &[TypVal], _result: &mut TypVal, _fptr: EvalFuncData) {
 /// buffers", i.e. the global tables.  `maptype` is `MAPTYPE_MAP` to set a
 /// mapping, `MAPTYPE_UNMAP` to remove the one matching `lhs` (or whose RHS is
 /// `lhs`), or `MAPTYPE_UNMAP_LHS` to match `lhs` only.
-#[allow(clippy::too_many_arguments)] // the API dispatcher's own signature
 pub fn modify_keymap(
     channel_id: uint64_t,
     mut buffer: BufferHandle,

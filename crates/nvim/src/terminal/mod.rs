@@ -253,8 +253,6 @@ pub(crate) fn terminal_alloc(buffer: Buf, mut opts: TerminalOptions) -> Term {
 
     if !buffer.ml_flags().has(MlFlags::EMPTY) {
         let line_count = buffer.line_count();
-        // Not immutable: ml_delete_buf() mutates b_ml behind the pointer.
-        #[allow(clippy::while_immutable_condition)]
         while !buffer.ml_flags().has(MlFlags::EMPTY) {
             let _ = ml_delete_buf(buffer, LineNr::ONE, false);
         }

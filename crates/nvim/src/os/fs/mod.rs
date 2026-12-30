@@ -74,8 +74,6 @@ const R_OK: c_int = 4;
 const W_OK: c_int = 2;
 const X_OK: c_int = 1;
 
-/// `fcntl(2)`'s close-on-exec commands and flag.
-
 /// What [`os_nodetype`] answers: an ordinary file or directory, something
 /// writable like a character device or socket, or something that is neither.
 pub const NODE_NORMAL: c_int = 0;

@@ -24,9 +24,7 @@ use crate::os::libc::{size_t, uint64_t};
 use crate::startup::exit::os_exit;
 use crate::startup::{MainParams, WIN_TABS};
 use crate::types::{ApiDict, ApiString, Array, Integer, Object};
-
-/// How long to wait for the server to answer the connection, in ms.
-const CONNECT_TIMEOUT_MS: c_int = 500;
+use crate::ui_client::CONNECT_TIMEOUT_MS;
 
 /// The Lua entry point that does the actual work, in the *server*.
 const CS_REMOTE: &CStr = c"return vim._cs_remote(...)";

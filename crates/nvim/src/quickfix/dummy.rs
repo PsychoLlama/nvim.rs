@@ -129,7 +129,6 @@ impl Buf {
     /// stays around as an ordinary one.
     pub(crate) fn wipe_dummy(self, dirname_start: Option<&CStr>) {
         // Note: `win_close` drops `b_nwindows` behind the handle.
-        #[allow(clippy::while_immutable_condition)]
         while self.b_nwindows() > 0 {
             // Only close the window if it is not the last one, and only when
             // closing it actually worked — otherwise this would spin.

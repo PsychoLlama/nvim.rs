@@ -194,7 +194,6 @@ impl ChannelStream {
 
 /// A job's child, started through libuv or behind a pty. Both begin with
 /// the `Proc` the process layer works on.
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum JobProc {
     Uv(LibuvProc),

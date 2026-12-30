@@ -150,7 +150,6 @@ fn mark_insert_point(from: LineNr) -> Pos {
 ///
 /// `Err` carries the answer `readfile` should give: why it failed, or a
 /// directory, or `Ok` when an autocommand did the reading itself.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn open_source<'a>(
     fname: Option<&'a CStr>,
     sfname: Option<&'a CStr>,

@@ -190,7 +190,6 @@ const CONTEXT_ARG_BUFFER: usize = 0;
 /// Work out what to complete when completing a mapping or abbreviation name,
 /// for command `cmd` whose argument starts at `arg` in the completion's
 /// line. Answers no next command.
-#[allow(clippy::too_many_arguments)] // upstream's `set_context_in_*` shape
 pub fn set_context_in_map_cmd(
     expand: &mut Expand,
     cmd: &CStr,

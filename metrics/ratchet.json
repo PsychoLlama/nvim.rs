@@ -48,7 +48,7 @@
   "labeled_blocks": 0,
   "long_fns": 0,
   "safety_on_safe_fns": 0,
-  "dup_consts": 5,
+  "dup_consts": 4,
   "types_files": 14,
   "untested_dirs": 0,
   "cchar_scratch": 0,

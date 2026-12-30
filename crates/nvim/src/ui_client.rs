@@ -34,7 +34,7 @@ const _: () = assert!(client::MAX_ATTR_ID == MAX_ATTRS);
 
 /// How long to wait for the server's socket, in milliseconds: long enough
 /// for a slow network (#42331).
-const CONNECT_TIMEOUT_MS: c_int = 500;
+pub(crate) const CONNECT_TIMEOUT_MS: c_int = 500;
 
 /// Run the built-in UI on the channel the client was given. `server_addr` is
 /// the server's address (`--server`), or `None` when this process started

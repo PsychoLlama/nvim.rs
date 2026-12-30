@@ -328,10 +328,7 @@ impl BtOp {
     pub(crate) fn has_newline_form(self) -> bool {
         const FIRST: c_int = BtOp::Any.code();
         const LAST: c_int = BtOp::Nupper.code();
-        #[allow(clippy::manual_range_contains)]
-        {
-            self.code() >= FIRST && self.code() <= LAST
-        }
+        self.code() >= FIRST && self.code() <= LAST
     }
 
     /// The byte a node holds for this opcode, `\_x` form or not.

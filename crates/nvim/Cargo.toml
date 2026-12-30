@@ -68,8 +68,6 @@ nvim-unicode = { path = "../unicode" }
 # for one, and the measuring of text. The editor has the one table
 # (`grid/schar.rs`), and its options are the width rules (`mbyte/cells.rs`).
 nvim-cells = { path = "../cells" }
-# The set the TUI numbers its hyperlinks with.
-nvim-denseset = { path = "../denseset" }
 # Keys, their `<>` notation and their `K_SPECIAL` bytes, asking a host
 # the editor implements (`keycodes/mod.rs`); a crate of this repo's own.
 nvim-keys = { path = "../keys" }
@@ -201,9 +199,6 @@ nvim-eventloop = { path = "../eventloop" }
 # libuv, declared: its functions, struct layouts and error codes. It is also
 # what links the library; a crate of this repo's own.
 nvim-uv = { path = "../uv" }
-# What the terminal sends back: its bytes read as keys, mouse events and
-# reports (libtermkey, ported); a crate of this repo's own.
-nvim-termkey = { path = "../termkey" }
 # The terminal emulator behind `:terminal`: libvterm, ported; a crate of
 # this repo's own.
 nvim-vterm = { path = "../vterm" }
@@ -320,10 +315,8 @@ ptr_as_ptr = "deny"
 # Starting a thread or installing a panic hook: the paths off the main thread
 # that `GlobalCell`'s soundness rests on keeping audited (clippy.toml).
 disallowed_methods = "deny"
-# `tui/tui.rs`, `vterm/vterm.rs`, `viml/parser/parser.rs` and
-# `types/types.rs` are ports of upstream's `tui/tui.c`, `vterm/vterm.c`,
-# `viml/parser/parser.c` and `types_defs.h`. The repeated name is the mapping back to the C, which is
-# worth more than the nesting costs.
+# `types/types.rs` is the port of upstream's `types_defs.h`. The repeated name
+# is the mapping back to the C, which is worth more than the nesting costs.
 module_inception = "allow"
 # A guard marked `#[clippy::has_significant_drop]` (a memline line, a slot's
 # read or edit, a value's `Read`/`Edit`) lives to the end of its scope, and a

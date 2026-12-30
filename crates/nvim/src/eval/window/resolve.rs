@@ -31,7 +31,7 @@ pub(crate) fn arg_number(args: &[TypVal], i: usize) -> VarNumber {
     tv_get_number(&args[i])
 }
 
-/// Argument `i` as a Number, answering 0 for a value that has none.
+/// Argument `i` as a Number, answering -1 for a value that has none.
 pub(crate) fn arg_number_chk(args: &[TypVal], i: usize) -> VarNumber {
     tv_get_number_chk(&args[i]).unwrap_or(-1)
 }
