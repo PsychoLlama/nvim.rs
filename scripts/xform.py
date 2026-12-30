@@ -123,9 +123,17 @@ def lexed(src: bytes):
             # `b'\\''` is a backslash, a quote and then the terminator, and
             # reading the middle one as the terminator left the last quote
             # to open a string that swallowed the rest of `indent_c/decl.rs`.
-            k = i + 3 if src[i + 1 : i + 2] == b"\\" else i + 1
-            while src[k : k + 1] not in (b"'", b"", b"\n") and k < i + 12:
-                k += 1
+            # An unescaped literal holds exactly one character: a search for
+            # the next quote read `'c>(&'` in `<'c>(&'c self)` as a literal
+            # and hid the parenthesis in it.
+            if src[i + 1 : i + 2] == b"\\":
+                k = i + 3
+                while src[k : k + 1] not in (b"'", b"", b"\n") and k < i + 12:
+                    k += 1
+            else:
+                k = i + 2
+                while src[k : k + 1] and src[k] & 0xC0 == 0x80:
+                    k += 1
             if src[k : k + 1] == b"'":
                 out.append((b"'", i, k + 1))
                 i = k + 1
