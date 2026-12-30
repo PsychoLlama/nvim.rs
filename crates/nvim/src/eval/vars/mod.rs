@@ -114,10 +114,6 @@ pub(crate) type ScopeLister = fn(&mut bool);
 // `semsg!` arguments.
 pub const E_LETUNEXP: &CStr = c"E18: Unexpected characters in :let";
 pub const E_DOUBLE_SEMICOLON_IN_LIST_OF_VARIABLES: &CStr = c"E452: Double ; in list of variables";
-pub const E_LOCK_UNLOCK: &CStr = c"E940: Cannot lock or unlock variable %s";
-pub const E_SETTING_V_STR_TO_VALUE_WITH_WRONG_TYPE: &CStr =
-    c"E963: Setting v:%s to value with wrong type";
-pub const E_MISSING_END_MARKER_STR: &CStr = c"E990: Missing end marker '%s'";
 pub const E_CANNOT_USE_HEREDOC_HERE: &CStr = c"E991: Cannot use =<< here";
 
 /// A scope's entry before its dictionary exists: what a bare `g:` or `v:`

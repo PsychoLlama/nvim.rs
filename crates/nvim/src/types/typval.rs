@@ -42,11 +42,6 @@ impl RefcountSize {
         self.0 -= 1;
         self.0
     }
-
-    /// Whether somebody other than the caller holds a reference.
-    pub const fn is_shared(self) -> bool {
-        self.0 > 1
-    }
 }
 
 #[cfg(test)]
@@ -102,7 +97,6 @@ mod refcount_tests {
 
         let mut sized = RefcountSize::ONE;
         sized.retain();
-        assert!(sized.is_shared());
         assert_eq!(sized.release(), 1);
         assert_eq!(sized.release(), 0);
         assert_eq!(sized, RefcountSize::ZERO);

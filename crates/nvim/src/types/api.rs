@@ -17,12 +17,6 @@ pub use apivalue::{
     OBJECT_TYPE_TABPAGE, OBJECT_TYPE_WINDOW, Object, ObjectType,
 };
 
-#[derive(Debug)]
-pub struct AdditionalDataBuilder {
-    pub size: usize,
-    pub capacity: usize,
-    pub items: *mut ::core::ffi::c_char,
-}
 pub type BufferHandle = Handle;
 pub type ErrorType = ::core::ffi::c_int;
 /// What an [`Error`](super::Error) carries, and the one value that means it

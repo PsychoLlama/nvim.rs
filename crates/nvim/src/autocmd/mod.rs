@@ -98,7 +98,6 @@ pub const AUGROUP_DELETED: ::core::ffi::c_int = -4;
 pub const AUGROUP_ALL: ::core::ffi::c_int = -3;
 pub const AUGROUP_ERROR: ::core::ffi::c_int = -2;
 pub const AUGROUP_DEFAULT: ::core::ffi::c_int = -1;
-pub const BUFLOCAL_PAT_LEN: ::core::ffi::c_uint = 25;
 /// `e_autocommand_nesting_too_deep`.  A `GlobalCell` holding a transmuted
 /// byte array upstream, because c2rust had no `CStr`; nothing writes it.
 const E_AUTOCOMMAND_NESTING_TOO_DEEP: &CStr = c"E218: Autocommand nesting too deep";

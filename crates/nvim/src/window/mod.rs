@@ -63,7 +63,7 @@ use crate::message::{
 use crate::option::vars::SWB_FLAGS;
 use crate::options::{OPT_SWB_FLAG_USEOPEN, OPT_SWB_FLAG_USETAB};
 use crate::terminal::buf_terminal_check_size;
-use crate::types::{Error, Handle, OptInt, Window};
+use crate::types::{Error, Handle, OptInt};
 use crate::ui_compositor::ui_comp_remove_grid;
 use crate::winlayer::graph::{FIRST_TABPAGE, FIRSTWIN, LASTWIN};
 use crate::winlayer::{
@@ -136,7 +136,6 @@ pub const SNAP_COUNT: ::core::ffi::c_int = 3 as ::core::ffi::c_int;
 pub const FR_LEAF: ::core::ffi::c_int = 0;
 pub const FR_ROW: ::core::ffi::c_int = 1;
 pub const FR_COL: ::core::ffi::c_int = 2;
-pub const NOWIN: *mut Window = -1 as ::core::ffi::c_int as *mut Window;
 static E_CANNOT_CLOSE_LAST_WINDOW: &::core::ffi::CStr = c"E444: Cannot close last window";
 static E_CANNOT_SPLIT_WINDOW_WHEN_CLOSING_BUFFER: &::core::ffi::CStr =
     c"E1159: Cannot split a window when closing the buffer";

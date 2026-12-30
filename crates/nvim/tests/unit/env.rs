@@ -7,8 +7,8 @@
 //! most work. Everything here goes through [`Env`], a
 //! [`Sandbox`](crate::support::Sandbox) that takes the editor lock for the
 //! case and puts every variable it touched back the way it found it — `$PATH`
-//! above all, because `setenv_append_path` rewrites it and the filesystem
-//! cases in this same binary look programs up along it.
+//! above all, because the filesystem cases in this same binary look programs
+//! up along it.
 //!
 //! Reads use `std::env`, which is the block the editor reads too; writes use
 //! the entry points under test, which is what the spec did too (`env_set`
@@ -21,7 +21,7 @@ use std::ffi::{CStr, c_int};
 use neovim::env::expand::expand_env_bounded;
 use neovim::os::env::{
     env_exists, env_get_bounded, env_get_within, env_name_at, getenv_owned, hostname_into,
-    process_id, setenv_append_path, shell_is_cmdexe,
+    process_id,
 };
 use neovim::path::MAXPATHL;
 
@@ -38,12 +38,6 @@ impl Env {
         Env {
             sandbox: Sandbox::globals(),
         }
-    }
-
-    /// Remember `name`'s current value, once, so the sandbox's drop can put
-    /// it back — for a variable the *entry point* is about to rewrite.
-    fn remember(&mut self, name: &str) {
-        self.sandbox.remember_env(name);
     }
 
     fn set(&mut self, name: &str, value: &str) -> bool {
@@ -173,61 +167,6 @@ fn unsetting_a_variable_leaves_nothing_behind() {
     assert_eq!(env.raw(name), None);
     assert_eq!(env.get(name), None);
     assert!(!env.exists(name, false));
-}
-
-/// `#7377`: the directory holding `fname` joins `$PATH`, and the separator is
-/// added only when there is not one there already.
-#[test]
-fn appending_to_the_path_adds_one_separator_and_only_for_an_absolute_name() {
-    let mut env = Env::new();
-    env.remember("PATH");
-
-    let original = env.raw("PATH").expect("$PATH is set");
-    assert!(setenv_append_path(&cstr("/foo/bar/baz.exe")).is_ok());
-    assert_eq!(env.raw("PATH"), Some(format!("{original}:/foo/bar")));
-
-    assert!(env.set("PATH", "/a/b/c:"));
-    assert!(setenv_append_path(&cstr("/foo/bar/baz.exe")).is_ok());
-    assert_eq!(env.raw("PATH"), Some("/a/b/c:/foo/bar".to_string()));
-
-    // A relative name has no directory to add, and `$PATH` is left alone.
-    let before = env.raw("PATH");
-    assert!(setenv_append_path(&cstr("foo/bar/baz.exe")).is_err());
-    assert_eq!(env.raw("PATH"), before);
-}
-
-/// The Windows shell test, which runs everywhere because it is pure string
-/// work: `cmd`, `cmd.exe`, either case, or `$COMSPEC` resolving to one.
-#[test]
-fn only_cmd_and_cmd_exe_look_like_cmd_exe() {
-    let mut env = Env::new();
-    let is_cmdexe = |sh: &str| shell_is_cmdexe(sh.as_bytes());
-    for yes in ["cmd.exe", "cmd", "CMD.EXE", "CMD"] {
-        assert!(is_cmdexe(yes), "{yes:?}");
-    }
-    for no in ["", "powershell", " cmd.exe ", "cm", "md", "cmd.ex"] {
-        assert!(!is_cmdexe(no), "{no:?}");
-    }
-
-    // `$COMSPEC` is followed, and only its last component counts.
-    env.set("COMSPEC", "/foo/bar/cmd.exe");
-    assert!(is_cmdexe("$COMSPEC"));
-    env.set("COMSPEC", "/foo/bar/cmd");
-    assert!(
-        !is_cmdexe("$COMSPEC"),
-        "the bare name is only accepted when it is `sh` itself"
-    );
-
-    // The spec also claimed `C:\system32\cmd.exe` was recognised. It is not,
-    // on this platform: `path_tail` splits on `/` and nothing else, so the
-    // whole string is the last component. The spec's assertion never ran —
-    // it wrote `$COMSPEC` with `overwrite` off, so the value under test was
-    // still the `/foo/bar/cmd.exe` set on the line before.
-    env.set("COMSPEC", r"C:\system32\cmd.exe");
-    assert!(
-        !is_cmdexe("$COMSPEC"),
-        "a backslash is not a separator here"
-    );
 }
 
 /// The three readers answer the same questions, and each loses something

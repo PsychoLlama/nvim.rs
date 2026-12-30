@@ -68,7 +68,6 @@ pub use self::undo::*;
 
 pub(crate) static CURBUF_SPLICE_PENDING: GlobalCell<c_int> = GlobalCell::new(0 as c_int);
 
-pub const EXTMARK_SAVE_POS: UndoObjectType = 3;
 pub const EXTMARK_MOVE: UndoObjectType = 1;
 pub const EXTMARK_SPLICE: UndoObjectType = 0;
 pub const EXTMARK_NO_UNDO: ExtmarkOp = 2;

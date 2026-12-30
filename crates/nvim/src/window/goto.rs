@@ -537,10 +537,6 @@ pub(crate) fn jump_open_win(buffer: Buf) -> Option<Win> {
     Some(wp)
 }
 
-pub fn buf_jump_open_tab(buffer: Buf) -> Option<Win> {
-    jump_open_tab(buffer)
-}
-
 /// [`jump_open_win`] over every tab page, the current one first.
 pub(crate) fn jump_open_tab(buffer: Buf) -> Option<Win> {
     // First try the current tab page.

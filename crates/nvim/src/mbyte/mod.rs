@@ -53,7 +53,7 @@
 //! | `mb_charlen`, `mb_charlen_len` | [`char_count`] | | grapheme clusters in the text |
 //! | `utf_cp_bounds`, `utf_cp_bounds_len` | [`cp_bounds`] | | both ends of the codepoint covering a byte |
 //! | `utf_head_off`, `mb_off_next`, `mb_prevptr` | [`head_off`] | [`c_head_off`], [`c_off_next`], [`c_prev_start`] | where the cluster covering a byte starts and ends |
-//! | `mb_utflen`, `mb_utf_index_to_bytes` | [`utf_lengths`], [`utf_index_to_byte`] | [`c_utf_lengths`], [`c_utf_index_to_byte`] | codepoint and UTF-16 counts |
+//! | `mb_utflen`, `mb_utf_index_to_bytes` | [`utf_lengths`] | [`c_utf_lengths`], [`c_utf_index_to_byte`] | codepoint and UTF-16 counts |
 //! | `utf_ambiguous_width` | [`ambiguous_width_at`] | [`c_ambiguous_width`] | whether the drawn width may differ |
 //! | `utf_strnicmp`, `mb_strcmp_ic` | [`strnicmp_in`], [`strcmp_ic_in`] | | case-insensitive comparison |
 //! | `utf_iscomposing` | [`iscomposing`] | | whether two codepoints cluster |
@@ -314,11 +314,6 @@ pub(crate) fn unescape_at(text: &[u8]) -> Option<([u8; MB_MAXCHAR], usize)> {
 pub struct CharBoundsOff {
     pub begin_off: int8_t,
     pub end_off: int8_t,
-}
-#[derive(Copy, Clone, Debug)]
-pub struct StrCharInfo {
-    pub ptr: *mut ::core::ffi::c_char,
-    pub chr: CharInfo,
 }
 /// A conversion plan (`VimConv::setup`). Neither `Copy` nor `Clone`: `vc_fd`
 /// owns an iconv descriptor, which dropping the plan closes.

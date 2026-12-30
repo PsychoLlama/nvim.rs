@@ -343,20 +343,10 @@ pub fn c_utf_lengths(bytes: &[u8], len: usize) -> (usize, usize) {
     unicode::text::utf_lengths_in(CBytes(bytes), len)
 }
 
-/// The byte offset just past the character at index `index` of `text[..len]`,
-/// counted in codepoints or in UTF-16 code units, or `None` if there are
-/// fewer. Counted the way [`utf_lengths`] counts.
-pub fn utf_index_to_byte(
-    text: &[u8],
-    len: usize,
-    index: usize,
-    use_utf16_units: bool,
-) -> Option<usize> {
-    unicode::text::utf_index_to_byte_in(text, len, index, use_utf16_units)
-}
-
-/// [`utf_index_to_byte`] over the bytes of a C string, which end at their
-/// first NUL: upstream's `mb_utf_index_to_bytes`.
+/// The byte offset just past the character at index `index` of the first `len`
+/// bytes of a C string, counted in codepoints or in UTF-16 code units, or
+/// `None` if there are fewer. Counted the way [`utf_lengths`] counts; the
+/// string ends at its first NUL. Upstream's `mb_utf_index_to_bytes`.
 pub fn c_utf_index_to_byte(
     bytes: &[u8],
     len: usize,

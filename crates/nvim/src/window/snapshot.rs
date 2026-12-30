@@ -110,10 +110,6 @@ fn snapshot_of(tabpage: TabPage, idx: c_int) -> Option<FrameRef> {
     tabpage.tp_snapshot()[as_index(idx)].and_then(FrameId::get)
 }
 
-pub fn make_snapshot(idx: c_int) {
-    take_snapshot(idx);
-}
-
 /// Save the current layout in slot `idx` of the current tab page.
 pub(crate) fn take_snapshot(idx: c_int) {
     let tp = TabPage::current();
@@ -239,10 +235,6 @@ pub(crate) fn snapshot_curwin(idx: c_int) -> Option<Win> {
     snapshot_of(TabPage::current(), idx).and_then(FrameRef::snapshot_curwin)
 }
 
-pub fn restore_snapshot(idx: c_int, close_curwin: c_int) {
-    restore_layout(idx, close_curwin != 0);
-}
-
 /// Put the layout saved in slot `idx` back, if it still fits the screen.
 pub(crate) fn restore_layout(idx: c_int, close_curwin: bool) {
     let tp = TabPage::current();
@@ -355,10 +347,6 @@ fn parse_colorcolumn(text: &[u8], tw: OptInt) -> Result<Vec<c_int>, OptError> {
 
 // ---------------------------------------------------------------------------
 // Odds and ends
-
-pub fn get_last_winid() -> c_int {
-    LAST_WIN_ID.get()
-}
 
 pub fn win_locked(window: Win) -> c_int {
     c_int::from(window.w_locked() > 0)

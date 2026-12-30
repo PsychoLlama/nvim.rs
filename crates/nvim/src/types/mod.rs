@@ -19,12 +19,12 @@ pub mod vim;
 pub mod window;
 
 pub use self::api::{
-    AdditionalDataBuilder, ApiDict, Array, Boolean, BufferHandle, DictBuilder,
-    ERROR_TYPE_EXCEPTION, ERROR_TYPE_NONE, ERROR_TYPE_VALIDATION, ErrorType, HLGroupID, HlMessage,
-    Integer, KeyValuePair, LuaRef, MessageType, OBJECT_TYPE_ARRAY, OBJECT_TYPE_BOOLEAN,
-    OBJECT_TYPE_BUFFER, OBJECT_TYPE_DICT, OBJECT_TYPE_FLOAT, OBJECT_TYPE_INTEGER,
-    OBJECT_TYPE_LUA_REF, OBJECT_TYPE_NIL, OBJECT_TYPE_STRING, OBJECT_TYPE_TABPAGE,
-    OBJECT_TYPE_WINDOW, Object, ObjectType, TabpageHandle, WindowHandle,
+    ApiDict, Array, Boolean, BufferHandle, DictBuilder, ERROR_TYPE_EXCEPTION, ERROR_TYPE_NONE,
+    ERROR_TYPE_VALIDATION, ErrorType, HLGroupID, HlMessage, Integer, KeyValuePair, LuaRef,
+    MessageType, OBJECT_TYPE_ARRAY, OBJECT_TYPE_BOOLEAN, OBJECT_TYPE_BUFFER, OBJECT_TYPE_DICT,
+    OBJECT_TYPE_FLOAT, OBJECT_TYPE_INTEGER, OBJECT_TYPE_LUA_REF, OBJECT_TYPE_NIL,
+    OBJECT_TYPE_STRING, OBJECT_TYPE_TABPAGE, OBJECT_TYPE_WINDOW, Object, ObjectType, TabpageHandle,
+    WindowHandle,
 };
 pub use self::api_error::Error;
 pub(crate) use self::buffer::KeymapEntry;

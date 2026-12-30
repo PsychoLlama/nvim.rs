@@ -47,15 +47,6 @@ impl Handle {
         self.0 == 0
     }
 
-    /// The id, widened to the wire's `Integer`: `From`, for a `const fn`.
-    #[allow(
-        clippy::cast_lossless,
-        reason = "`From` is not callable in a `const fn`"
-    )]
-    pub const fn to_integer(self) -> Integer {
-        self.0 as Integer
-    }
-
     /// A buffer number as Vimscript and the C structs carry one: 0 names
     /// no buffer, so it is `None`.
     pub const fn from_number(n: c_int) -> Option<Self> {

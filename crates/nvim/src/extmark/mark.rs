@@ -106,10 +106,6 @@ pub fn mt_decor_sign(key: MarkKey) -> bool {
         .has(mark_tag::DECOR_SIGNTEXT.or(mark_tag::DECOR_SIGNHL))
 }
 
-pub fn mt_conceal(key: MarkKey) -> bool {
-    key.flags.has(mark_tag::DECOR_CONCEAL)
-}
-
 pub fn mt_decor(key: MarkKey) -> DecorInline {
     key.data
 }

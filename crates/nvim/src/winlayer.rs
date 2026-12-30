@@ -278,17 +278,6 @@ impl Win {
         Self::from_stamp(raw, Stamp::new(id, generation))
     }
 
-    /// The window `raw` names, `None` for null.
-    ///
-    /// # Safety
-    /// `raw` must be null, or stay a live window for as long as the value is
-    /// used.
-    #[inline(always)]
-    pub unsafe fn from_raw(raw: *mut Window) -> Option<Self> {
-        // SAFETY: the caller's promise, narrowed by the null test.
-        (!raw.is_null()).then(|| unsafe { Self::new(raw) })
-    }
-
     /// The null window. [`Buf::NULL`].
     pub(crate) const NULL: Self = Self::from_stamp(ptr::null_mut(), Stamp::NONE);
 
@@ -478,17 +467,6 @@ impl Buf {
         // of its type's pool.
         let (id, generation) = unsafe { ((*raw).handle, slot::generation_at(raw)) };
         Self::from_stamp(raw, Stamp::new(id, generation))
-    }
-
-    /// The buffer `raw` names, `None` for null.
-    ///
-    /// # Safety
-    /// `raw` must be null, or stay a live buffer for as long as the value is
-    /// used.
-    #[inline(always)]
-    pub unsafe fn from_raw(raw: *mut Buffer) -> Option<Self> {
-        // SAFETY: the caller's promise, narrowed by the null test.
-        (!raw.is_null()).then(|| unsafe { Self::new(raw) })
     }
 
     /// The buffer `owner` holds -- one not yet given to the registry, or one
@@ -700,18 +678,6 @@ impl TabPage {
     #[inline(always)]
     pub(crate) fn generation(self) -> u32 {
         self.stamp.generation()
-    }
-
-    /// The tab page `raw` names, `None` for null — which is how the window
-    /// family spells "the current one" throughout.
-    ///
-    /// # Safety
-    /// `raw` must be null, or stay a live tab page for as long as the value is
-    /// used.
-    #[inline(always)]
-    pub unsafe fn from_raw(raw: *mut Tabpage) -> Option<Self> {
-        // SAFETY: the caller's promise, narrowed by the null test.
-        (!raw.is_null()).then(|| unsafe { Self::new(raw) })
     }
 
     /// The tab page the editor is working in. [`Win::current`].

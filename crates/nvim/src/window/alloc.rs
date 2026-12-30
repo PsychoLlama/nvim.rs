@@ -110,7 +110,6 @@ fn zeroed_window() -> Win {
             w_ns_hl_active: Handle::NONE,
             w_ns_hl_attr: None,
             w_ns_set: id_set(),
-            w_hl_id_normal: 0,
             w_hl_attr_normal: 0,
             w_hl_attr_normalnc: 0,
             w_hl_needs_update: false,
@@ -129,7 +128,6 @@ fn zeroed_window() -> Win {
             w_old_cursor_lcol: ColNr::ZERO,
             w_old_visual_lnum: LineNr::ZERO,
             w_old_visual_col: ColNr::ZERO,
-            w_old_curswant: ColNr::ZERO,
             w_last_cursor_lnum_rnu: LineNr::ZERO,
             w_p_lcs_chars: LcsChars::default(),
             w_p_fcs_chars: FcsChars::default(),
@@ -567,10 +565,6 @@ fn forget_wininfo(buffer: Buf, window: Win) {
         let mut gone = infos.remove(pos_null.max(pos_wip));
         free_wininfo(&mut gone);
     }
-}
-
-pub fn win_free_grid(window: Win, reinit: bool) {
-    free_grid(window, reinit);
 }
 
 /// Give up the window's own grid, optionally leaving it zeroed for reuse.

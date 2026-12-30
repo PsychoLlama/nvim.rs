@@ -160,21 +160,7 @@ impl<'a> Cursor<'a> {
 #[derive(Debug)]
 pub struct Marks<'c, 'a> {
     cursor: &'c mut Cursor<'a>,
-    step: Step,
     done: bool,
-}
-
-/// How a [`Marks`] walk advances.
-#[derive(Debug)]
-enum Step {
-    /// Plain `marktree_itr_next`.
-    All,
-    /// `marktree_itr_next_filter` up to a stop position.
-    Filtered {
-        stop_row: c_int,
-        stop_col: c_int,
-        filter: &'static MetaCount,
-    },
 }
 
 impl<'c, 'a> Iterator for Marks<'c, 'a> {
@@ -185,14 +171,7 @@ impl<'c, 'a> Iterator for Marks<'c, 'a> {
             return None;
         }
         let mark = self.cursor.current();
-        self.done = match self.step {
-            Step::All => !self.cursor.step(),
-            Step::Filtered {
-                stop_row,
-                stop_col,
-                filter,
-            } => !self.cursor.step_filter(stop_row, stop_col, filter),
-        };
+        self.done = !self.cursor.step();
         Some(mark)
     }
 }
@@ -202,35 +181,7 @@ impl<'a> Cursor<'a> {
     pub fn marks<'c>(&'c mut self) -> Marks<'c, 'a> {
         Marks {
             cursor: self,
-            step: Step::All,
             done: false,
         }
-    }
-
-    /// Every mark `filter` wants from where the walk stands, up to
-    /// (`stop_row`, `stop_col`).
-    pub fn filtered_marks<'c>(
-        &'c mut self,
-        stop_row: c_int,
-        stop_col: c_int,
-        filter: &'static MetaCount,
-    ) -> Marks<'c, 'a> {
-        Marks {
-            cursor: self,
-            step: Step::Filtered {
-                stop_row,
-                stop_col,
-                filter,
-            },
-            done: false,
-        }
-    }
-
-    /// Every range covering the position [`Cursor::seek_overlap`] was given.
-    pub fn overlaps<'c>(&'c mut self) -> impl Iterator<Item = MarkPair> + 'c
-    where
-        'a: 'c,
-    {
-        ::core::iter::from_fn(move || self.step_overlap())
     }
 }

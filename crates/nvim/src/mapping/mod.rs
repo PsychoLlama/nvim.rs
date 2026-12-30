@@ -179,11 +179,6 @@ pub const E_ABBREVIATION_ALREADY_EXISTS_FOR_STR: &CStr =
 pub const E_MAPPING_ALREADY_EXISTS_FOR_STR: &CStr = c"E227: Mapping already exists for %s";
 pub const E_ENTRIES_MISSING_IN_MAPSET_DICT_ARGUMENT: &CStr =
     c"E460: Entries missing in mapset() dict argument";
-pub const E_ILLEGAL_MAP_MODE_STRING_STR: &CStr = c"E1276: Illegal map mode string: '%s'";
-
-/// The largest value a `'langmap'` pair's target can have and still fit in
-/// `LANGMAP_MAPCHAR`.
-pub const UCHAR_MAX: ::core::ffi::c_int = 255;
 
 /// A Lua callback a mapping calls instead of inserting its right-hand side.
 ///

@@ -339,21 +339,6 @@ impl CmdLine {
         CmdLine::from_vec(text)
     }
 
-    /// The buffer back, terminator included, leaving the cursors behind.
-    pub fn into_vec(self) -> Vec<u8> {
-        self.text
-    }
-
-    /// How many bytes the buffer holds, terminator included.
-    pub fn len(&self) -> usize {
-        self.text.len()
-    }
-
-    /// Is there no line at all?
-    pub fn is_empty(&self) -> bool {
-        self.text.is_empty()
-    }
-
     /// The whole buffer, every string in it and every terminator.
     pub fn buffer(&self) -> &[u8] {
         &self.text
@@ -401,15 +386,6 @@ impl CmdLine {
     /// The command's argument.
     pub fn arg(&self) -> &[u8] {
         self.rest_of(self.arg)
-    }
-
-    /// A NUL-terminated copy of the argument, for a callee that walks a
-    /// `char *` of its own -- and may cut it into words in place -- while the
-    /// command is lent on or the line changes under it.
-    pub fn arg_copy(&self) -> Vec<u8> {
-        let mut copy = self.arg().to_vec();
-        copy.push(0);
-        copy
     }
 
     /// The command after the `|`, if there is one.
@@ -577,23 +553,6 @@ impl CmdLine {
     /// dance, with the lifetime written down.
     pub fn take_over(&mut self, new: Vec<u8>) {
         self.retired = Some(::core::mem::replace(&mut self.text, new));
-    }
-
-    /// Does `p` point into the live buffer?
-    pub fn contains(&self, p: *const ::core::ffi::c_char) -> bool {
-        let base = self.text.as_ptr().addr();
-        (base..=base + self.text.len()).contains(&p.addr())
-    }
-
-    /// Where `p`, which must point into the live buffer, is.
-    ///
-    /// # Panics
-    /// In a debug build, if `p` is not inside the line. A cursor taken from
-    /// somewhere else is the mistake this type exists to make impossible,
-    /// and a wrapped offset would only hide it.
-    pub fn offset_of(&self, p: *const ::core::ffi::c_char) -> usize {
-        debug_assert!(self.contains(p), "a cursor from outside the line");
-        p.addr() - self.text.as_ptr().addr()
     }
 }
 
@@ -849,6 +808,6 @@ mod tests {
         line.terminate_at(10);
         assert_eq!(line.rest_of(0), b"let x = 1 ");
         assert_eq!(line.rest_of(11), b" echo x");
-        assert_eq!(line.rest_of(line.len()), b"");
+        assert_eq!(line.rest_of(line.buffer().len()), b"");
     }
 }

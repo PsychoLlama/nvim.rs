@@ -462,7 +462,6 @@ pub(crate) fn ins_compl_build_pum() -> Option<c_int> {
                 pum_text: extra(CPT_ABBR).unwrap_or_else(|| m.text.clone()),
                 pum_kind: extra(CPT_KIND),
                 pum_info: extra(CPT_INFO),
-                pum_cpt_source_idx: m.cpt_source_idx,
                 pum_user_abbr_hlattr: user_attr(m.user_abbr_hl_id),
                 pum_user_kind_hlattr: user_attr(m.user_kind_hl_id),
                 pum_extra: extra(CPT_MENU).or_else(|| m.fname.as_deref().cloned()),

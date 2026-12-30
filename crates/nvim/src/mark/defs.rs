@@ -112,21 +112,6 @@ pub struct SavedMark {
 }
 
 impl SavedMark {
-    /// A mark that is not set, with every field zero.
-    pub const ZERO: Self = Self {
-        mark: Pos {
-            lnum: LineNr::ZERO,
-            col: ColNr::ZERO,
-            coladd: 0,
-        },
-        fnum: Handle::NONE,
-        timestamp: 0,
-        view: FileMarkView {
-            topline_offset: 0,
-            skipcol: ColNr::ZERO,
-        },
-    };
-
     /// What `fm` holds, but its extra data.
     #[inline]
     pub fn of(fm: &FileMark) -> Self {

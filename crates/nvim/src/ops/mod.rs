@@ -114,11 +114,6 @@ pub(crate) use self::region::*;
 pub(crate) use self::replace::*;
 pub use self::shift::*;
 
-/// `CmdArg::retval`: normal mode must not act on what the operator left.
-pub const CA_COMMAND_BUSY: ::core::ffi::c_int = 1;
-/// `CmdArg::retval`: leave `op.end` where the motion put it.
-pub const CA_NO_ADJ_OP_END: ::core::ffi::c_int = 2;
-
 /// The operator a normal-mode frame is pending on: a handle to its slot in
 /// the frame table, checked at every dereference.
 ///

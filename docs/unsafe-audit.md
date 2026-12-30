@@ -9,7 +9,7 @@ have to change for it to go.
 
 Rust checks memory safety at compile time everywhere except inside `unsafe`
 code, where the programmer promises what the compiler cannot verify. In this
-tree that code is confined to **66 files**, holding **1,340 unchecked
+tree that code is confined to **66 files**, holding **1,331 unchecked
 statements** — every one of them on the _perimeter_ ([docs/perimeter.md](perimeter.md)),
 the list of modules where the program meets something it does not own. The
 other 1,154 of the editor's 1,220 source files (`crates/nvim/src`, the libuv
@@ -24,12 +24,12 @@ four classes:
   editor links: LuaJIT and its libraries, libuv (the event loop, processes,
   sockets, the terminal's I/O) and tree-sitter. The unsafe is the
   call itself, and the reads of what the library answers.
-- **The operating system — 14 files, 159 statements.** System calls the
+- **The operating system — 14 files, 153 statements.** System calls the
   standard library does not offer, or offers with different error text:
   libuv's file-system calls, the environment, locales, the user database,
   clocks, signals, `dlopen` and `iconv`. (The PTY's libc calls sit with
   the streams and children they serve, in the foreign class.)
-- **Raw memory — 16 files, 237 statements.** The few primitives every safe
+- **Raw memory — 16 files, 234 statements.** The few primitives every safe
   type above them is built on: the allocator, the `xmalloc` family and the
   owned C strings, the checked cell that replaces C's global variables, the
   type-stable slots handles check their target's liveness against, and
@@ -53,7 +53,7 @@ four classes:
 - Every file's count of unchecked statements is ratcheted: it may shrink and
   never grow without an explicit, justified override. A statement is what the
   code _does_ — splitting a block into smaller ones does not lower it.
-- Every `unsafe fn` (161) carries a `# Safety` section saying what its caller
+- Every `unsafe fn` (157) carries a `# Safety` section saying what its caller
   must guarantee; the ratchet fails on one without. An `unsafe fn` whose
   signature shows no raw pointer needs a row in
   [docs/unsafe-fn-allowlist.md](unsafe-fn-allowlist.md), with the class of
@@ -93,13 +93,13 @@ in the sections below are the same measurement, by hand.
 | `crates/streams/src/`                 | foreign  |     7 |        275 |           53 | libuv: streams, sockets, children, the PTY  |
 | `event/`                              | foreign  |     2 |         40 |            1 | libuv: a channel's transport                |
 | `crates/tui/src/`                     | foreign  |     4 |         47 |            3 | the terminal's libuv handles                |
-| `os/`                                 | OS       |    13 |        140 |            9 | system calls                                |
+| `os/`                                 | OS       |    13 |        134 |            8 | system calls                                |
 | `crates/i18n/src/catalogue.rs`        | OS       |     1 |         19 |            2 | gettext                                     |
 | `memory/`                             | memory   |     1 |          4 |            2 | the allocation family's editor host         |
 | `crates/memory/src/`                  | memory   |     4 |         77 |           23 | the allocator, `xmalloc`, owned C strings   |
 | `crates/globalcell/src/lib.rs`        | memory   |     1 |         13 |            1 | the cell under every global                 |
 | `crates/slot/src/`                    | memory   |     2 |         42 |           10 | type-stable slots and their checked handles |
-| `winlayer.rs`, `winlayer/`            | memory   |     6 |         65 |            9 | window, buffer and terminal handles         |
+| `winlayer.rs`, `winlayer/`            | memory   |     6 |         62 |            6 | window, buffer and terminal handles         |
 | `crates/typval/src/{handle,store}.rs` | memory   |     2 |         36 |            5 | Vimscript value handles                     |
 | `harness.rs`                          | test ABI |     1 |          8 |            5 | editor symbols the harnesses resolve        |
 

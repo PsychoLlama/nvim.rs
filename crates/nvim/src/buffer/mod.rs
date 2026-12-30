@@ -140,12 +140,6 @@ pub const BCO_ENTER: ::core::ffi::c_int = 1;
 pub const BFF_INIT_CHANGEDTICK: ::core::ffi::c_int = 2;
 pub const BFF_CLEAR_WIN_INFO: ::core::ffi::c_int = 1;
 pub const BCO_ALWAYS: ::core::ffi::c_int = 2;
-#[derive(Debug)]
-pub struct BufMatch {
-    /// Matched and sorted within the one expansion call.
-    pub buf: Buf,
-    pub match_0: *mut ::core::ffi::c_char,
-}
 
 crate::flag_set! {
     /// What has and has not happened to a buffer -- upstream's `BF_*`, the

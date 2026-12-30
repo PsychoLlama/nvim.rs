@@ -78,7 +78,7 @@ use crate::types::{CmdAddr, ExArg, ExArgt, Handle, LineNr};
 use crate::undo::{ex_undojoin, ex_undolist};
 use crate::usercmd::{ex_comclear, ex_command, ex_delcommand};
 use crate::version::{ex_intro, ex_version};
-use core::ffi::{CStr, c_int, c_uint, c_void};
+use core::ffi::{CStr, c_int, c_uint};
 use std::ffi::CString;
 
 // Generated from `ex_cmds.lua`; see `tools/apigen` and `just apigen`.
@@ -253,7 +253,6 @@ pub struct SavedDebugState {
     pub(crate) current_exception: Option<ExcId>,
 }
 
-pub const NULL_1: *mut c_void = ::core::ptr::null_mut::<c_void>();
 pub const EXIT_FAILURE: c_int = 1 as c_int;
 pub const EXFLAG_LIST: c_int = 0x1 as c_int;
 pub const EXFLAG_NR: c_int = 0x2 as c_int;

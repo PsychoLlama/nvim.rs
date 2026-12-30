@@ -269,7 +269,7 @@ fn fetch_line_by_walk<'a>(buffer: Buf, mut held: MlRef<'a>, lnum: LineNr) -> (Ml
 }
 
 /// Book the cached line, which the caller is about to change, as deleted
-/// text (`ml_add_deleted_len_buf`).
+/// text.
 #[inline]
 fn book_deleted_line(buffer: Buf, held: MlRef<'_>) {
     let text = buffer.lend_line(held, false);

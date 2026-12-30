@@ -31,8 +31,6 @@ use tui::redraw::{self, Progress};
 
 pub mod protocol;
 
-pub const UNPACK_TYPE_STRING_ARRAY: c_int = -1;
-
 /// A channel's decoder: the walk in progress, the header it read, and the
 /// message it is assembling.
 #[derive(Debug)]

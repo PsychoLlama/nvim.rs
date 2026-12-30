@@ -107,11 +107,6 @@ impl Lines {
         Lines(buffer)
     }
 
-    /// The buffer whose cache this is.
-    pub fn buffer(&self) -> Buf {
-        self.0
-    }
-
     /// How many lines the buffer has.
     pub fn count(&self) -> LineNr {
         self.0.line_count()
@@ -526,17 +521,6 @@ pub fn ml_append_bytes(buffer: Buf, lnum: LineNr, line: &[u8]) -> Result<(), Lin
     copy.extend_from_slice(line);
     copy.push(0);
     ml_append_buf_terminated(buffer, lnum, &copy, false)
-}
-
-/// Book the bytes of `text`, up to `len` of them, as deleted from the current
-/// buffer, for the buffer-update callbacks.
-pub fn ml_add_deleted_len(text: &[u8], len: usize) {
-    ml_add_deleted_len_buf(Buf::current(), text, len);
-}
-
-/// [`ml_add_deleted_len`] for an arbitrary buffer.
-pub fn ml_add_deleted_len_buf(buffer: Buf, text: &[u8], len: usize) {
-    book_deleted(buffer, deleted_counts(buffer, text, len));
 }
 
 /// What deleting `text` (its first `len` bytes) adds to `buffer`'s deleted

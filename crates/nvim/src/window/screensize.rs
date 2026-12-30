@@ -99,10 +99,6 @@ pub(crate) fn new_screen_rows() {
     }
 }
 
-pub fn win_new_screen_cols() {
-    new_screen_cols();
-}
-
 /// Give the windows the new number of screen columns.
 pub(crate) fn new_screen_cols() {
     if windows().next().is_none() {

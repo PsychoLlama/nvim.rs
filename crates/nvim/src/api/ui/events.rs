@@ -155,10 +155,6 @@ serialize! {
         => c"_set_restart_on_crash_exit";
 }
 
-/// Nothing. A UI is stopped by closing its channel, not by an event; this
-/// exists so that the sink table has something to name.
-pub fn remote_ui_stop(_ui: &mut RemoteUI) {}
-
 /// Whether `ui` speaks the modern grid protocol.
 pub(super) fn linegrid(ui: &RemoteUI) -> bool {
     ui.ui_ext[UI_LINEGRID as usize]

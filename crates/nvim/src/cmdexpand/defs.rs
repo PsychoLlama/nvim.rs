@@ -442,45 +442,6 @@ impl Expand {
     pub fn line_cstr(&self) -> &::core::ffi::CStr {
         self.line.as_cstr()
     }
-
-    /// The address of position `at` in the line, for a parser that walks it
-    /// as a C string: the line is NUL-terminated, and `at` is checked to be
-    /// in it, so a walk from here that stops at the NUL stays in bounds.
-    ///
-    /// Valid until [`line`](Self::line) is replaced or grown, which nothing
-    /// does while the context is being worked out.
-    ///
-    /// # Panics
-    ///
-    /// When `at` is past the line's terminator.
-    pub fn line_ptr_at(&mut self, at: usize) -> *mut ::core::ffi::c_char {
-        assert!(
-            at <= self.line.len(),
-            "not a position in the completion's line"
-        );
-        self.line.as_mut_ptr().wrapping_add(at)
-    }
-
-    /// The offset of `at` in [`line`](Self::line), for a parser that walked
-    /// it through [`line_ptr_at`](Self::line_ptr_at).
-    ///
-    /// # Panics
-    ///
-    /// When `at` is not inside the line or at its terminator: an address
-    /// from anywhere else is a bug, not an offset.
-    pub fn offset_of(&self, at: *const ::core::ffi::c_char) -> usize {
-        let offset = at.addr().wrapping_sub(self.line.as_ptr().addr());
-        assert!(
-            offset <= self.line.len(),
-            "not a position in the completion's line"
-        );
-        offset
-    }
-
-    /// Put the pattern at `at`, a position a parser reached in the line.
-    pub fn set_pattern_at(&mut self, at: *const ::core::ffi::c_char) {
-        self.pattern = self.offset_of(at);
-    }
 }
 
 impl Default for Expand {

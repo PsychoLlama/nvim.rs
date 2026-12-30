@@ -380,5 +380,4 @@ pub(crate) mod say {
         msgmore(n)
     }
 }
-pub const DBL_MAX: ::core::ffi::c_double = __DBL_MAX__;
 pub const __DBL_MAX__: ::core::ffi::c_double = 1.7976931348623157e+308f64;

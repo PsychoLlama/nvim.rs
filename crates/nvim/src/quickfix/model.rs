@@ -91,11 +91,6 @@ impl QfStack {
         self.list(self.current)
     }
 
-    /// [`current_list`](Self::current_list), writable.
-    pub fn current_list_mut(&mut self) -> &mut QfList {
-        self.list_mut(self.current)
-    }
-
     /// The slot of the list whose id is `id`, if it is still on the stack.
     pub fn find_list(&self, id: ::core::ffi::c_uint) -> Option<::core::ffi::c_int> {
         let count = slot(self.list_count);

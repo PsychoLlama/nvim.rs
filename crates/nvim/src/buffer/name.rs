@@ -12,8 +12,7 @@
 #![forbid(unsafe_code)]
 
 use crate::types::Handle;
-use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
+use core::ffi::{CStr, c_int};
 use std::ffi::CString;
 
 use super::*;
@@ -23,7 +22,6 @@ use crate::ex_docmd::cmdmod_has;
 use crate::mark::fmarks_check_names;
 use crate::memline::{ml_setname, ml_timestamp};
 use crate::memory::XString;
-use crate::message::E_NOALT;
 use crate::message::emsg;
 use crate::os::fs::FileID;
 use crate::os::fs::{dir_exists, file_id};
@@ -204,20 +202,6 @@ pub fn setaltfname(ffname: Option<&CStr>, sfname: Option<&CStr>, lnum: LineNr) -
         current_win().set_w_alt_fnum(Some(buf.handle()));
     }
     buf
-}
-
-/// The alternate file's name (the buffer's own storage, so read before
-/// anything runs), null when there is none.
-pub fn getaltfname(errmsg: bool) -> *mut c_char {
-    match buflist_name_nr(None) {
-        Some((alt, _)) => alt.read().name.shown_ptr(),
-        None => {
-            if errmsg {
-                emsg(gettext(E_NOALT));
-            }
-            ptr::null_mut()
-        }
-    }
 }
 
 /// Record the alternate cursor position for the current buffer in `win`,

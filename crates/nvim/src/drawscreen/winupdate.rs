@@ -814,7 +814,6 @@ fn remember_visual_area(window: Win, buffer: Buf) {
         window.set_w_old_cursor_lnum(Win::current().cursor().lnum());
         window.set_w_old_visual_lnum(sel.anchor.lnum);
         window.set_w_old_visual_col(sel.anchor.col);
-        window.set_w_old_curswant(Win::current().w_curswant());
     } else {
         window.set_w_old_visual_mode(0);
         window.set_w_old_cursor_lnum(LineNr::ZERO);

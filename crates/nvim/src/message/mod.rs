@@ -34,7 +34,6 @@
 //! | `msg_puts_printf` | [`msg_bytes_to_stdio`] | `&[u8]` |
 //! | `msg_outtrans` | [`msg_display`] | `&CStr` |
 //! | `msg_outtrans_len` | [`msg_display_bytes`] | `&[u8]` |
-//! | `msg_outtrans_one` | [`msg_display_char`] | `&[u8]`, answers bytes |
 //! | `msg_outtrans_special` | [`msg_display_keys`] | `&CStr` |
 //! | `msg_outtrans_long` | [`msg_display_elided`] | `&CStr` |
 //!

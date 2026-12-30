@@ -33,30 +33,19 @@ pub struct __va_list_tag {
     pub overflow_arg_area: *mut ::core::ffi::c_void,
     pub reg_save_area: *mut ::core::ffi::c_void,
 }
-pub type cc_t = ::core::ffi::c_uchar;
-pub type gid_t = ::core::ffi::c_uint;
-pub type iconv_t = *mut ::core::ffi::c_void;
 pub type int16_t = i16;
 pub type int32_t = i32;
 pub type int64_t = i64;
 pub type int8_t = i8;
 pub type intmax_t = ::libc::intmax_t;
-pub type intptr_t = isize;
-pub type mode_t = ::core::ffi::c_uint;
 pub type off_t = ::core::ffi::c_long;
-pub type pid_t = ::core::ffi::c_int;
 pub type ptrdiff_t = isize;
-pub type sa_family_t = ::core::ffi::c_ushort;
 pub type size_t = usize;
-pub type speed_t = ::core::ffi::c_uint;
-pub type tcflag_t = ::core::ffi::c_uint;
 pub type ssize_t = isize;
 pub type time_t = ::core::ffi::c_long;
-pub type uid_t = ::core::ffi::c_uint;
+pub type uintptr_t = usize;
 pub type uint16_t = u16;
 pub type uint32_t = u32;
 pub type uint64_t = u64;
 pub type uint8_t = u8;
 pub type uintmax_t = ::libc::uintmax_t;
-pub type uintptr_t = usize;
-pub type va_list = __gnuc_va_list;

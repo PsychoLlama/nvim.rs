@@ -24,11 +24,6 @@ use core::ffi::c_int;
 
 pub(crate) use unicode::{CLASS_PUNCT, CLASS_WORD, WordSet};
 
-/// Does `c` have a visible glyph? See [`unicode::is_printable`].
-pub fn utf_printable(c: Codepoint) -> bool {
-    unicode::is_printable(c)
-}
-
 /// The character class of `c`, deciding Latin-1 with `chartab`, a buffer's
 /// four-word `'iskeyword'` bitmap (`b_chartab`).
 ///

@@ -91,7 +91,6 @@ pub(crate) fn cmdline_pum_create(
                 pum_info: field(|e| &e.info),
                 pum_extra: field(|e| &e.menu),
                 pum_kind: field(|e| &e.kind),
-                pum_cpt_source_idx: 0,
                 pum_user_abbr_hlattr: -1,
                 pum_user_kind_hlattr: -1,
             }

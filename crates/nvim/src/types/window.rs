@@ -109,7 +109,6 @@ pub struct Window {
     /// The namespaces this window shows, when they are window-local.
     /// Membership only.
     pub(crate) w_ns_set: IdSet<uint32_t>,
-    pub w_hl_id_normal: ::core::ffi::c_int,
     pub w_hl_attr_normal: ::core::ffi::c_int,
     pub w_hl_attr_normalnc: ::core::ffi::c_int,
     /// Whether the window's highlight namespace has to be re-resolved
@@ -144,7 +143,6 @@ pub struct Window {
     pub w_old_cursor_lcol: ColNr,
     pub w_old_visual_lnum: LineNr,
     pub w_old_visual_col: ColNr,
-    pub w_old_curswant: ColNr,
     pub w_last_cursor_lnum_rnu: LineNr,
     pub w_p_lcs_chars: LcsChars,
     pub w_p_fcs_chars: FcsChars,

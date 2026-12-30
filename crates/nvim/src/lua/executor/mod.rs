@@ -66,14 +66,9 @@ pub enum LuaRetMode {
     Object,
     /// The first result read as a boolean: nil or `false` is false.
     NilBool,
-    /// The first result kept in the registry: a `LuaRef` to it.
-    LuaRef,
     /// Every result, as an `Array`.
     Multi,
 }
-
-/// `call_func`'s answers: the two this module can produce.
-pub type FuncErrorType = ::core::ffi::c_uint;
 
 // -- The editor-wide state --------------------------------------------------
 

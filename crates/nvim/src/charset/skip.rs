@@ -112,20 +112,6 @@ pub fn digits(s: &[u8]) -> usize {
     count(s, ascii_isdigit)
 }
 
-/// How many leading bytes of `s` are hexadecimal digits.
-///
-/// The slice form of upstream's `skiphex`.
-pub fn hex(s: &[u8]) -> usize {
-    count(s, ascii_isxdigit)
-}
-
-/// How many leading bytes of `s` are binary digits.
-///
-/// The slice form of upstream's `skipbin`.
-pub fn bin(s: &[u8]) -> usize {
-    count(s, ascii_isbdigit)
-}
-
 /// How many bytes of `s` come before the first decimal digit.
 ///
 /// The slice form of upstream's `skiptodigit`.
@@ -190,8 +176,6 @@ mod tests {
                 to_white(s),
                 to_white_esc(s),
                 digits(s),
-                hex(s),
-                bin(s),
                 to_digit(s),
                 to_hex(s),
                 to_bin(s),
@@ -206,8 +190,6 @@ mod tests {
     fn a_slice_of_nothing_but_the_skipped_class_is_skipped_whole() {
         assert_eq!(white(b" \t \t"), 4);
         assert_eq!(digits(b"90210"), 5);
-        assert_eq!(hex(b"dEadBeef01"), 10);
-        assert_eq!(bin(b"1001"), 4);
         assert_eq!(to_white(b"nowhitespace"), 12);
     }
 
@@ -216,8 +198,6 @@ mod tests {
         assert_eq!(white(b"  x  "), 2);
         assert_eq!(to_white(b"ab cd"), 2);
         assert_eq!(digits(b"12ab"), 2);
-        assert_eq!(hex(b"12abg"), 4);
-        assert_eq!(bin(b"1012"), 3);
         assert_eq!(to_digit(b"abc1"), 3);
         assert_eq!(to_hex(b"zzz1F"), 3);
         assert_eq!(to_bin(b"xy01"), 2);

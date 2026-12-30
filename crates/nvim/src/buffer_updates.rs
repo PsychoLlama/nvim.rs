@@ -345,11 +345,6 @@ fn send_whole_buffer(buffer: Buf, channel_id: uint64_t) {
     send_event(channel_id, c"nvim_buf_lines_event", args.array());
 }
 
-/// Whether anything is watching `buffer`.
-pub fn buf_updates_active(buffer: Buf) -> bool {
-    active(buffer)
-}
-
 fn active(buffer: Buf) -> bool {
     buffer
         .read()
@@ -358,11 +353,6 @@ fn active(buffer: Buf) -> bool {
         .is_some_and(|subscribers| {
             subscribers.channels.len() != 0 || subscribers.callbacks.len() != 0
         })
-}
-
-/// Tell one channel it is no longer attached.
-pub fn buf_updates_send_end(buffer: Buf, channelid: uint64_t) {
-    send_end(buffer, channelid);
 }
 
 fn send_end(buffer: Buf, channelid: uint64_t) {
@@ -715,20 +705,10 @@ fn changedtick_event(buffer: Buf) {
     });
 }
 
-/// `nvim_buf_changedtick_event` for one channel.
-pub fn buf_updates_changedtick_single(buffer: Buf, channel_id: uint64_t) {
-    changedtick_single(buffer, channel_id);
-}
-
 fn changedtick_single(buffer: Buf, channel_id: uint64_t) {
     let mut args = ArrayBuf::<2>::new();
     args.push(Object::buffer(buffer.handle()));
     args.push(Object::integer(changedtick(buffer)));
     // Don't try and clean up dead channels here.
     send_event(channel_id, c"nvim_buf_changedtick_event", args.array());
-}
-
-/// Release one attachment's Lua references.
-pub fn buffer_update_callbacks_free(cb: BufUpdateCallbacks) {
-    callbacks_free(cb);
 }

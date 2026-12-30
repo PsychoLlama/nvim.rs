@@ -40,7 +40,6 @@ pub struct PumItem {
     pub pum_kind: Option<crate::memory::XString>,
     pub pum_extra: Option<crate::memory::XString>,
     pub pum_info: Option<crate::memory::XString>,
-    pub pum_cpt_source_idx: ::core::ffi::c_int,
     pub pum_user_abbr_hlattr: ::core::ffi::c_int,
     pub pum_user_kind_hlattr: ::core::ffi::c_int,
 }

@@ -2338,7 +2338,6 @@ COPY_KEEPERS = {
     "crates/marktree/src/key.rs::Pos": "value",
     "crates/marktree/src/tree.rs::PathStep": "value",
     "crates/unicode/src/lib.rs::CharInfo": "value",
-    "crates/nvim/src/mbyte/mod.rs::StrCharInfo": "handle: a text position and its char",
     "crates/memline/src/state.rs::ChunkSize": "value",
     "crates/memline/src/state.rs::InfoPtr": "value",
     "crates/nvim/src/log.rs::NvimStats": "value",

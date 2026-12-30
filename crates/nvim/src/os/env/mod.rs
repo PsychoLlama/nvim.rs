@@ -24,16 +24,13 @@ use crate::global_cell::GlobalCell;
 use crate::log::{LOGLVL_ERR, logmsg};
 use crate::memory::XString;
 use crate::message::IOSIZE;
-use crate::message::internal_error;
 use crate::message_fmt::msg_cstr;
 use crate::os::cshim::environ;
 use crate::os::fs::{dirname_within, os_err_name, os_strerror, realpath};
 use crate::os::libc::{int64_t, size_t};
 use crate::os::state::{DIDSET_VIM, DIDSET_VIMRUNTIME};
 use crate::path::MAXPATHL;
-use crate::path::{path_is_absolute, tail_start_with_separators};
 use crate::startup::NVIM_TESTING;
-use crate::types::Failed;
 use ::libc::{uname, utsname};
 use core::ffi::{CStr, c_int};
 use std::ffi::{CString, OsStr};
@@ -58,8 +55,6 @@ pub(crate) const ENV_TEST_LOG: &CStr = c"__NVIM_TEST_LOG";
 const EXPAND_BUF_LEN: size_t = 256;
 /// `$PATH`'s separator.
 pub(crate) const ENV_SEPCHAR: u8 = b':';
-/// No prescribed maximum for `$PATH` on Unix.
-const MAX_ENVPATHLEN: usize = c_int::MAX as usize;
 
 /// Where the build installed nvim's Lua runtime files; empty when it did not
 /// say.
@@ -315,59 +310,6 @@ pub fn get_env_name(_expand: &Expand, idx: usize) -> Option<Candidate> {
     name.truncate(EXPAND_BUF_LEN - 1);
     let name = CString::new(name).expect("a variable name holds no NUL");
     Some(Candidate::Owned(name))
-}
-
-/// Why [`setenv_append_path`] left `$PATH` alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PathNotAppended {
-    /// `fname` was relative, which no caller should hand in: said as an
-    /// internal error.
-    NotAbsolute(Failed),
-    /// `$PATH` would grow past what the environment holds; nothing said.
-    TooLong,
-}
-
-/// Append the directory holding `fname` to `$PATH`.
-pub fn setenv_append_path(fname: &CStr) -> Result<(), PathNotAppended> {
-    if !path_is_absolute(fname) {
-        internal_error(c"os_setenv_append_path()");
-        return Err(PathNotAppended::NotAbsolute(Failed));
-    }
-    let dir = &fname.to_bytes()[..tail_start_with_separators(fname.to_bytes())];
-    debug_assert!(dir.len() + 1 < MAXPATHL as usize);
-    let path = getenv_owned(c"PATH")
-        .map(|path| path.to_vec())
-        .unwrap_or_default();
-    if path.len() + dir.len() + 2 >= MAX_ENVPATHLEN {
-        return Err(PathNotAppended::TooLong);
-    }
-    let mut joined = path;
-    if joined.last().is_some_and(|&last| last != ENV_SEPCHAR) {
-        joined.push(ENV_SEPCHAR);
-    }
-    joined.extend_from_slice(dir);
-    env_set(c"PATH", &cstr::owned(&joined));
-    Ok(())
-}
-
-/// Whether the shell `sh` looks like it resolves to `cmd.exe`: `cmd` or
-/// `cmd.exe` in any case, or a path ending in `cmd.exe`, or `$COMSPEC`
-/// naming one.
-pub fn shell_is_cmdexe(sh: &[u8]) -> bool {
-    let tail_is_cmdexe = |path: &[u8]| path[tail_start(path)..].eq_ignore_ascii_case(b"cmd.exe");
-    if sh.is_empty() {
-        return false;
-    }
-    if sh.eq_ignore_ascii_case(b"$COMSPEC") {
-        return tail_is_cmdexe(&env_get_bounded(c"COMSPEC"));
-    }
-    sh.eq_ignore_ascii_case(b"cmd.exe") || sh.eq_ignore_ascii_case(b"cmd") || tail_is_cmdexe(sh)
-}
-
-/// Where `path_tail` would say the last component of `path` starts.
-fn tail_start(path: &[u8]) -> usize {
-    let tail = crate::path::path_tail(&cstr::owned(path)).to_bytes().len();
-    path.len() - tail
 }
 
 /// [`env_set`] plus the side effects: `$HOME` is resolved again and

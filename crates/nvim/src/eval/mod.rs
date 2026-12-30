@@ -33,7 +33,7 @@ pub(crate) use crate::message::E_INVALBLOB;
 use crate::os::libc::uint64_t;
 use crate::registry::SlotTable;
 use crate::types::{ExprType, Failed, Timer};
-use core::ffi::{CStr, c_int, c_uint};
+use core::ffi::{CStr, c_int};
 
 mod entry;
 pub use self::entry::*;
@@ -82,13 +82,8 @@ pub const EXPR_GREATER: ExprType = 3;
 pub const EXPR_NEQUAL: ExprType = 2;
 pub const EXPR_EQUAL: ExprType = 1;
 pub const EXPR_UNKNOWN: ExprType = 0;
-pub const GLV_STOP: GlvStatus = 2;
-pub type GlvStatus = c_uint;
-pub const GLV_OK: GlvStatus = 1;
-pub const GLV_FAIL: GlvStatus = 0;
 pub const VARNUMBER_MAX: crate::types::VarNumber = crate::types::VarNumber::MAX;
 pub const VARNUMBER_MIN: crate::types::VarNumber = crate::types::VarNumber::MIN;
-pub const NOTDONE: c_int = 2 as c_int;
 
 /// What a parser that is allowed to *decline* answers, in the shape `?`
 /// composes with: `Result<Parsed, Failed>`.

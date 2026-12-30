@@ -165,38 +165,20 @@ pub(crate) struct KeymapEntry {
 ///   allocation, *or* the very pointer `b_ffname` holds (`fname_expand`
 ///   makes them one when no short name was supplied and `fix_fname`
 ///   answers its argument), *or* null. That is why every free of it in the
-///   C reads `if (buf->b_sfname != buf->b_ffname)` first, and why
-///   [`ShortName`] has three arms rather than being an `Option`.
+///   C reads `if (buf->b_sfname != buf->b_ffname)` first. Here it is its own
+///   allocation or nothing.
 /// * `b_fname` is **never** an allocation of its own: every assignment to
 ///   it in the tree is `b_fname = b_sfname`, except `shorten_buf_fname`'s
 ///   `b_fname = b_ffname`. It is a *choice* between the other two, which
 ///   is what [`Shown`] records.
-///
-/// The three pointer accessors answer exactly the addresses upstream's
-/// three fields hold, aliasing included: `shown_ptr` is `full_ptr` or
-/// `short_ptr` and never a third address, so the identity tests the editor
-/// makes ("did the caller hand me this buffer's own name?",
-/// `fileio::open`) still mean what they meant.
 #[derive(Default, Debug)]
 pub struct BufName {
     /// `b_ffname`.
     full: Option<XString>,
     /// `b_sfname`.
-    short: ShortName,
+    short: Option<XString>,
     /// Which of the two `b_fname` names.
     shown: Shown,
-}
-
-/// The short name: its own allocation, the full name's, or nothing.
-#[derive(Default, Debug)]
-enum ShortName {
-    /// A null `b_sfname`.
-    #[default]
-    Unset,
-    /// `b_sfname == b_ffname`: one allocation, named twice.
-    SameAsFull,
-    /// `b_sfname` is the buffer's own second allocation.
-    Own(XString),
 }
 
 /// Which name `b_fname` is.
@@ -217,11 +199,7 @@ impl BufName {
 
     /// The name as it was given (`b_sfname`), or `None` when there is none.
     pub fn short(&self) -> Option<&CStr> {
-        match &self.short {
-            ShortName::Unset => None,
-            ShortName::SameAsFull => self.full(),
-            ShortName::Own(short) => Some(short.as_cstr()),
-        }
+        self.short.as_ref().map(XString::as_cstr)
     }
 
     /// The name the editor *shows* (`b_fname`), or `None` for an unnamed
@@ -238,16 +216,6 @@ impl BufName {
         Self::address(self.full())
     }
 
-    /// `b_sfname` as the `char *` a C callee takes; null for no name.
-    pub fn short_ptr(&self) -> *mut c_char {
-        Self::address(self.short())
-    }
-
-    /// `b_fname` as the `char *` a C callee takes; null for no name.
-    pub fn shown_ptr(&self) -> *mut c_char {
-        Self::address(self.shown())
-    }
-
     /// A name's address for a C callee, or null when there is none.
     fn address(name: Option<&CStr>) -> *mut c_char {
         name.map_or(ptr::null_mut(), |name| name.as_ptr().cast_mut())
@@ -257,13 +225,6 @@ impl BufName {
     /// `buf->b_fname == NULL`.
     pub fn is_unnamed(&self) -> bool {
         self.shown().is_none()
-    }
-
-    /// Whether the short name is the buffer's own second allocation —
-    /// upstream's `buf->b_sfname != buf->b_ffname`, which guards every
-    /// free of it.
-    pub fn short_is_own(&self) -> bool {
-        matches!(self.short, ShortName::Own(_))
     }
 
     /// Show the full name — `shorten_buf_fname`'s `b_fname = b_ffname`.
@@ -286,37 +247,21 @@ impl BufName {
     /// `setfname` does when it was handed none.
     pub fn set(&mut self, full: XString, short: Option<XString>) {
         self.full = Some(full);
-        self.short = match short {
-            Some(short) => ShortName::Own(short),
-            None => ShortName::Unset,
-        };
-        self.shown = Shown::Short;
-    }
-
-    /// Give the buffer a full name whose short form is the same allocation
-    /// — `fname_expand`'s "no short name given, use ffname".
-    pub fn set_shared(&mut self, full: XString) {
-        self.full = Some(full);
-        self.short = ShortName::SameAsFull;
+        self.short = short;
         self.shown = Shown::Short;
     }
 
     /// Replace the short name, releasing the old one if it was the
     /// buffer's own, and show it.
     pub fn set_short(&mut self, short: Option<XString>) {
-        self.short = match short {
-            Some(short) => ShortName::Own(short),
-            None => ShortName::Unset,
-        };
+        self.short = short;
         self.shown = Shown::Short;
     }
 
     /// Drop the short name if it is an allocation of its own, leaving the
     /// full name alone: `shorten_buf_fname`'s opening move.
     pub fn drop_own_short(&mut self) {
-        if let ShortName::Own(_) = self.short {
-            self.short = ShortName::Unset;
-        }
+        self.short = None;
     }
 }
 

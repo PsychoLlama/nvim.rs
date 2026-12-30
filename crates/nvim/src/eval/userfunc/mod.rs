@@ -104,7 +104,6 @@ pub(crate) use self::table::*;
 /// How many arguments a call may carry, and how many locals live in the
 /// funccall's own `fc_fixvar` array before one has to be allocated.
 pub const MAX_FUNC_ARGS: c_int = 20;
-pub const FIXVAR_CNT: c_int = 12;
 
 /// `trans_function_name` flags.
 pub const TFN_NO_DEREF: c_int = 8;
@@ -130,12 +129,8 @@ pub const MSG_BUF_CLEN: c_int = MSG_BUF_LEN / 6;
 pub const E_FUNCEXTS: &CStr = c"E122: Function %s already exists, add ! to replace it";
 pub const E_FUNCDICT: &CStr = c"E717: Dictionary entry already exists";
 pub const E_FUNCREF: &CStr = c"E718: Funcref required";
-pub const E_NOFUNC: &CStr = c"E130: Unknown function: %s";
 pub const E_FUNCTION_LIST_WAS_MODIFIED: &CStr = c"E454: Function list was modified";
 pub const E_FUNCTION_NESTING_TOO_DEEP: &CStr = c"E1058: Function nesting too deep";
-pub const E_NO_WHITE_SPACE_ALLOWED_BEFORE_STR_STR: &CStr =
-    c"E1068: No white space allowed before '%s': %s";
-pub const E_MISSING_HEREDOC_END_MARKER_STR: &CStr = c"E1145: Missing heredoc end marker: %s";
 pub const E_CANNOT_USE_PARTIAL_WITH_DICTIONARY_FOR_DEFER: &CStr =
     c"E1300: Cannot use a partial with dictionary for :defer";
 /// The arguments of the calls currently in progress, innermost last.

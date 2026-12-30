@@ -122,8 +122,6 @@ fn the_skippers() {
             for offset in [
                 skip::white(c),
                 skip::digits(c),
-                skip::bin(c),
-                skip::hex(c),
                 skip::to_digit(&text[i..]),
                 skip::to_white(c),
                 skip::to_white_esc(c),
@@ -138,7 +136,7 @@ fn the_skippers() {
             d.add(i64::from(ptr2cells_at(&text[i..])));
         }
     });
-    assert_eq!(got, 0xd22b63655c7bd5a5, "skippers");
+    assert_eq!(got, 0x79f66c34d83e2e25, "skippers");
 }
 
 #[test]

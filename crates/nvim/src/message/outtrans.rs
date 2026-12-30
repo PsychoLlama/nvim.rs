@@ -97,22 +97,6 @@ pub fn msg_display(text: &CStr, hl_id: c_int, hist: bool) -> c_int {
     msg_display_bytes(text.to_bytes(), hl_id, hist)
 }
 
-/// Show the character at the start of `bytes`, answering how many bytes of
-/// it were shown.
-pub fn msg_display_char(bytes: &[u8], hl_id: c_int, hist: bool) -> usize {
-    let len = cluster_len(bytes);
-    if len > 1 {
-        msg_display_bytes(&bytes[..len], hl_id, hist);
-        return len;
-    }
-    // Past the end of the slice this reads a NUL, which renders as `^@` --
-    // what the pointer form showed at the terminator, and what every caller
-    // that walks up to a bound already expects.
-    let rendered = transchar_byte_buf(None, cstr::byte_at(bytes, 0));
-    msg_str_hl(cstr::in_bytes(&rendered), hl_id, hist);
-    1
-}
-
 /// Show `bytes`, NULs included, translating what cannot be displayed.
 ///
 /// Printable runs are handed to [`msg_bytes`] whole; only the characters

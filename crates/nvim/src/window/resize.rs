@@ -719,10 +719,6 @@ pub(crate) fn tabline_rows() -> c_int {
     }
 }
 
-pub fn global_winbar_height() -> c_int {
-    global_winbar_rows()
-}
-
 /// The rows a global `'winbar'` takes off every window.
 pub(crate) fn global_winbar_rows() -> c_int {
     c_int::from(P_WBR.first_byte() != 0)

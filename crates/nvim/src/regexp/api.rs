@@ -489,22 +489,6 @@ fn regexec_holder(matches: &mut RegMatch, line: &CStr, col: usize, nl: bool) -> 
     matched
 }
 
-/// [`vim_regexec`] against a program the caller keeps in a slot of its own,
-/// which the fall back to the backtracking engine replaces in place. No
-/// program, no match.
-pub fn vim_regexec_prog(
-    prog: &mut Option<OwnedProg>,
-    ignore_case: bool,
-    line: &CStr,
-    col: usize,
-) -> bool {
-    let Some(prog) = prog else {
-        return false;
-    };
-    let mut matches = RegMatch::new(None, ignore_case);
-    regexec_string(prog, &mut matches, line, col, false)
-}
-
 /// Run `rmp`'s program over `buffer` starting at line `lnum`, column `col`.
 /// Answers the number of lines the match spans, or zero for no match (and
 /// for no program). `tm` bounds how long the NFA engine may spend; a

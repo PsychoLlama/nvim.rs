@@ -8,7 +8,7 @@
 //!
 //! Two reasons every case takes the editor lock. The `getpw*` family is not
 //! reentrant — each call hands back a pointer into one static `passwd` entry
-//! that the next call invalidates — and `os_get_usernames` reads `$USER`
+//! that the next call invalidates — and the user the cases expect is `$USER`,
 //! from the process environment. `cargo test` runs cases on threads; the LuaJIT harness forked
 //! a child per case and never had to think about either.
 
@@ -16,7 +16,7 @@
 
 use std::ffi::CString;
 
-use neovim::os::users::{os_get_usernames, uname_within, user_home_dir, username_named_within};
+use neovim::os::users::{uname_within, user_home_dir, username_named_within};
 
 use crate::support::{cstr, editor_lock};
 
@@ -33,21 +33,6 @@ const ROOM: usize = 100;
 /// Bytes the database answered, as text.
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).expect("a user name is text")
-}
-
-#[test]
-fn every_username_includes_the_one_running_the_tests() {
-    let _editor = editor_lock();
-    let names: Vec<String> = os_get_usernames()
-        .into_iter()
-        .map(|name| String::from_utf8_lossy(&name).into_owned())
-        .collect();
-    assert!(!names.is_empty(), "the password database is not empty");
-    assert!(
-        names.contains(&current_username()),
-        "{:?} is not in {names:?}",
-        current_username()
-    );
 }
 
 #[test]

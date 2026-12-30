@@ -39,8 +39,8 @@ use crate::api::ui::{
     remote_ui_hl_attr_define, remote_ui_hl_group_set, remote_ui_mode_change,
     remote_ui_mode_info_set, remote_ui_mouse_off, remote_ui_mouse_on, remote_ui_msg_set_pos,
     remote_ui_option_set, remote_ui_raw_line, remote_ui_screenshot, remote_ui_set_icon,
-    remote_ui_set_restart_on_crash_exit, remote_ui_set_title, remote_ui_stop, remote_ui_suspend,
-    remote_ui_ui_send, remote_ui_update_menu, remote_ui_visual_bell, remote_ui_win_viewport,
+    remote_ui_set_restart_on_crash_exit, remote_ui_set_title, remote_ui_suspend, remote_ui_ui_send,
+    remote_ui_update_menu, remote_ui_visual_bell, remote_ui_win_viewport,
     remote_ui_win_viewport_margins,
 };
 use crate::global_cell::GlobalCell;
@@ -249,7 +249,6 @@ broadcast! {
     fn ui_call_screenshot(path: ApiString) => remote_ui_screenshot, All, c"screenshot";
     fn ui_call_option_set(name: ApiString, value: Object)
         => remote_ui_option_set, All, c"option_set";
-    fn ui_call_stop() => remote_ui_stop, All, c"stop";
     fn ui_call_ui_send(content: ApiString) => remote_ui_ui_send, All, c"ui_send";
     fn ui_call_default_colors_set(
         rgb_fg: Integer,

@@ -2,7 +2,7 @@ count	callee	no_raw	defs	def
 23	CStr::from_ptr	0	0	
 12	.as_ref	0	0	
 12	Reader::new	0	1	crates/streams/src/rstream.rs
-11	Box::from_raw	0	6	
+11	Box::from_raw	0	3	
 11	zeroed	0	0	
 10	from_raw_parts	0	0	
 9	Child::new	0	1	crates/streams/src/proc.rs
@@ -32,7 +32,6 @@ count	callee	no_raw	defs	def
 4	uv_timer_stop	0	0	
 4	xfree	0	1	crates/memory/src/lib.rs
 3	.get_unchecked_mut	0	0	
-3	Self::new	0	9	
 3	Stack::above_top	0	1	crates/luajit/src/stack/mod.rs
 3	ThinCString::from_raw	0	1	crates/memory/src/thin_cstring.rs
 3	XString::from_raw	0	1	crates/memory/src/xstring.rs

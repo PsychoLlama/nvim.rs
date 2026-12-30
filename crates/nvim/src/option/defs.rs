@@ -175,12 +175,6 @@ impl OptStr {
         }
     }
 
-    /// The bytes as a pointer, for the C-signature callees that still take
-    /// one. It points into this value and lives as long as it does.
-    pub fn data(&self) -> *const ::core::ffi::c_char {
-        self.as_cstr().as_ptr()
-    }
-
     /// The byte count, not counting the terminator.
     pub fn len(&self) -> usize {
         self.as_bytes().len()

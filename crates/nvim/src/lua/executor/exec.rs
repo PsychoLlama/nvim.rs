@@ -17,7 +17,6 @@ use super::{fast_pcall, nlua_error, nlua_pcall, with_main_stack};
 use crate::ex_cmds::check_secure;
 use crate::lua::converter::{pop_object, pop_typval, push_object, push_typval};
 use crate::lua::executor::LuaRetMode;
-use crate::lua::refs::StackRefs;
 use crate::message_fmt::msg_bytes_opt;
 use crate::narrow::len_as_int;
 use crate::types::{
@@ -332,11 +331,6 @@ fn nlua_call_pop_retval(stack: &mut Stack, mode: LuaRetMode, pretop: At) -> Resu
             let bool_value = stack.to_boolean(At::TOP);
             stack.pop(1);
             Ok(Object::boolean(bool_value))
-        }
-        LuaRetMode::LuaRef => {
-            let reference = stack.reference(At::TOP);
-            stack.pop(1);
-            Ok(Object::luaref(reference))
         }
         LuaRetMode::Object => pop_object(stack, false),
         LuaRetMode::Multi => {

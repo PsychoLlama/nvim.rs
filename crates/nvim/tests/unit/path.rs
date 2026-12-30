@@ -19,7 +19,7 @@ use std::path::Path;
 use neovim::option::vars::P_FIC;
 use neovim::path::{
     BOTH_FILES_MISSING, DIFFERENT_FILES, EQUAL_FILE_NAMES, EQUAL_FILES, ONE_FILE_MISSING,
-    invocation_path_tail, invocation_program_name, path_fix_case, path_fnamecmp, path_fnamencmp,
+    invocation_path_tail, invocation_program_name, path_fnamecmp, path_fnamencmp,
     path_full_compare, path_full_dir_name, path_guess_exepath, path_is_absolute,
     path_shorten_fname, path_tail, path_try_shorten_fname, path_with_extension, path_with_url,
     pathcmp, vim_full_name,
@@ -375,20 +375,6 @@ fn a_file_name_is_made_absolute_or_handed_back_with_a_failure() {
         ),
         (Ok(()), expected)
     );
-}
-
-/// `path_fix_case` corrects a name's case against the file system on Windows
-/// and macOS. This is neither, and the case-sensitive answer is that a name
-/// is already the name it is.
-#[test]
-fn fixing_the_case_of_a_name_does_nothing_on_a_case_sensitive_system() {
-    let sandbox = Sandbox::dir("path-fix-case");
-    sandbox.mkdir("CamelCase");
-    for name in ["camelcase", "cAMELcASE", "CamelCase"] {
-        let mut buf = name.as_bytes().to_vec();
-        path_fix_case(&mut buf);
-        assert_eq!(text(&buf), name);
-    }
 }
 
 #[test]

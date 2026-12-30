@@ -159,15 +159,6 @@ fn best_match(users: &[CString], name: &[u8]) -> UserMatch {
     result
 }
 
-/// Every user name on the system, in the order the password database lists
-/// them (with `$USER` last when the enumeration missed it).
-pub fn os_get_usernames() -> Vec<Vec<u8>> {
-    all_usernames()
-        .into_iter()
-        .map(CString::into_bytes)
-        .collect()
-}
-
 /// The name of the user running this process, cut to `room - 1` bytes as a
 /// buffer of `room` would cut it: the decimal uid when the user database has
 /// no name for it.

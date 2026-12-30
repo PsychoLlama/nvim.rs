@@ -497,12 +497,6 @@ impl CFile {
         Ok(())
     }
 
-    /// The stream, for a writer that still takes a `FILE *`. It stays open
-    /// for as long as `self` lives.
-    pub fn as_ptr(&self) -> *mut FILE {
-        self.stream.as_ptr()
-    }
-
     /// Close the stream now, answering whether the close succeeded -- a
     /// write error the buffering hid shows up here, and dropping cannot
     /// say so.

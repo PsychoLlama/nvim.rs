@@ -313,12 +313,6 @@ impl Win {
         columns(self, pos, false)
     }
 
-    /// The first virtual column of the character at `pos`.
-    #[inline(always)]
-    pub fn vcol(self, pos: PosRef) -> ColNr {
-        self.vcol_span(pos).0
-    }
-
     /// [`Win::vcol_span`] with 'virtualedit' taken into account.
     #[inline(always)]
     pub fn virtual_vcol_span(self, pos: PosRef) -> (ColNr, ColNr) {

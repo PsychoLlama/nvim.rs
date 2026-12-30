@@ -24,7 +24,6 @@ slot_fields! {
         w_ns_hl_winhl, set_w_ns_hl_winhl: c_int;
         w_ns_hl_active, set_w_ns_hl_active: NS;
         w_ns_hl_attr, set_w_ns_hl_attr: Option<&'static crate::highlight::state::HlAttrTable>;
-        w_hl_id_normal, set_w_hl_id_normal: c_int;
         w_hl_attr_normal, set_w_hl_attr_normal: c_int;
         w_hl_attr_normalnc, set_w_hl_attr_normalnc: c_int;
         w_hl_needs_update, set_w_hl_needs_update: bool;
@@ -40,7 +39,6 @@ slot_fields! {
         w_old_cursor_lcol, set_w_old_cursor_lcol: ColNr;
         w_old_visual_lnum, set_w_old_visual_lnum: LineNr;
         w_old_visual_col, set_w_old_visual_col: ColNr;
-        w_old_curswant, set_w_old_curswant: ColNr;
         w_last_cursor_lnum_rnu, set_w_last_cursor_lnum_rnu: LineNr;
         w_topline, set_w_topline: LineNr;
         w_topline_was_set, set_w_topline_was_set: bool;
@@ -188,10 +186,6 @@ slot_fields! {
         wo_so, set_wo_so: OptInt = w_onebuf_opt.wo_so;
         wo_winbl, set_wo_winbl: OptInt = w_onebuf_opt.wo_winbl;
         wo_wrap_flags, set_wo_wrap_flags: uint32_t = w_onebuf_opt.wo_wrap_flags;
-        wo_stl_flags, set_wo_stl_flags: uint32_t = w_onebuf_opt.wo_stl_flags;
-        wo_wbr_flags, set_wo_wbr_flags: uint32_t = w_onebuf_opt.wo_wbr_flags;
-        wo_fde_flags, set_wo_fde_flags: uint32_t = w_onebuf_opt.wo_fde_flags;
-        wo_fdt_flags, set_wo_fdt_flags: uint32_t = w_onebuf_opt.wo_fdt_flags;
     }
 }
 

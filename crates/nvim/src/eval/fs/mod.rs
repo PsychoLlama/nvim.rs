@@ -62,9 +62,6 @@ pub use self::path::*;
 pub use self::read::*;
 pub use self::write::*;
 
-pub const SEEK_SET: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
-pub const SEEK_END: ::core::ffi::c_int = 2 as ::core::ffi::c_int;
-
 // ---------------------------------------------------------------------
 // The safe layer
 // ---------------------------------------------------------------------

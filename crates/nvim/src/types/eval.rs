@@ -259,11 +259,6 @@ impl Vv {
 
     /// Every `v:` variable, in table order.
     pub const ALL: [Vv; Self::COUNT] = ALL_VIM_VARS;
-
-    /// This variable's row in the `vimvars` table.
-    pub const fn index(self) -> usize {
-        self as usize
-    }
 }
 
 const ALL_VIM_VARS: [Vv; Vv::COUNT] = [

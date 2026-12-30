@@ -141,10 +141,6 @@ pub(crate) fn alloc_tabpage() -> TabPage {
     tp
 }
 
-pub fn free_tabpage(tabpage: TabPage) {
-    free_tab(tabpage);
-}
-
 /// Free `tabpage` and everything hanging off it.
 pub(crate) fn free_tab(tabpage: TabPage) {
     // The allocation, out of the registry from here on. `tabpage` is still the

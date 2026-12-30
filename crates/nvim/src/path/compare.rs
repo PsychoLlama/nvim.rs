@@ -5,9 +5,6 @@
 //! consulting the file system when it has to. [`pathcmp`] is the text-only
 //! comparison that sorts and matches names, treating a path separator as
 //! less than any other byte so `"foo/bar"` sorts before `"foo-bar"`.
-//! [`path_fix_case`] replaces a name's last component with the spelling the
-//! file system actually uses, which is what makes completion look right on a
-//! case-insensitive volume.
 
 #![forbid(unsafe_code)]
 
@@ -17,7 +14,7 @@ use core::ffi::c_int;
 use std::ffi::CStr;
 
 use super::*;
-use crate::os::fs::{file_id, link_info};
+use crate::os::fs::file_id;
 use crate::path::MAXPATHL;
 
 /// Compare two file names, by identity where the file system can say and by
@@ -56,57 +53,6 @@ pub fn path_full_compare(s1: &CStr, s2: &CStr, checkname: bool, expandenv: bool)
         (Some(_), Some(_)) => DIFFERENT_FILES,
         _ => ONE_FILE_MISSING,
     }
-}
-
-/// Rewrite the last component of `name` with the spelling the file system
-/// holds, when the two differ only in case.
-///
-/// Nothing happens unless a directory entry matches case-insensitively, is
-/// the same byte length — a longer name would not fit where this one is —
-/// and turns out to be the same file.
-pub fn path_fix_case(name: &mut [u8]) {
-    let Some(file_info) = cstr::with_terminated(name, link_info) else {
-        return;
-    };
-
-    // Open the directory the file is in.
-    let mut dir = Directory::default();
-    let head = match name.iter().rposition(|&b| b == b'/') {
-        None => {
-            if !os_scandir(&mut dir, c".") {
-                return;
-            }
-            0
-        }
-        Some(at) => {
-            if !cstr::with_terminated(&name[..at], |dir_name| os_scandir(&mut dir, dir_name)) {
-                return;
-            }
-            at + 1
-        }
-    };
-
-    while let Some(entry) = os_scandir_next(&mut dir) {
-        let entry = entry.to_bytes();
-        // Only names that differ in case and are the same byte length.
-        // TODO(upstream): accept a different length name.
-        if !name[head..].eq_ignore_ascii_case(entry) {
-            continue;
-        }
-        // Then check it really is this file, and not a second one whose
-        // name happens to fold to the same thing.
-        let mut newname = name[..head].to_vec();
-        newname.extend_from_slice(entry);
-        newname.truncate(MAXPATHL as usize);
-        let same = cstr::with_terminated(&newname, link_info)
-            .is_some_and(|info| info.same_file_as(&file_info));
-        if same {
-            let entry = entry.to_vec();
-            name[head..].copy_from_slice(&entry);
-            break;
-        }
-    }
-    os_closedir(&mut dir);
 }
 
 /// Are `f1` and `f2` in the same directory? `f1` may be a short name; `f2`
