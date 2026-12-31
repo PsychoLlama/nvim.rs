@@ -24,7 +24,7 @@ use crate::option::vars::{p_ch, p_ls, p_wh, p_wiw, p_wmh, p_wmw};
 use crate::options::OPT_CMDHEIGHT;
 use crate::types::OptInt;
 use crate::ui::state::{COLUMNS, ROWS};
-use crate::winlayer::{FrameId, FrameRef, TabPage, Win, WinId};
+use crate::winlayer::{FrameId, FrameRef, TabId, TabPage, Win, WinId, tabs};
 
 /// A change to the layout in the making.
 #[derive(Debug)]
@@ -33,6 +33,8 @@ pub(crate) struct Plan {
     pub(crate) tree: Tree,
     /// The frames in it, in the order of [`FrameIx::index`].
     frames: Vec<(FrameIx, FrameId, Option<WinId>)>,
+    /// The tab page the tree is of, when it is not the current one.
+    other_tab: Option<TabId>,
 }
 
 impl Plan {
@@ -43,9 +45,11 @@ impl Plan {
 
     /// A plan for `top` and what is in it.
     pub(crate) fn of(top: FrameRef) -> Self {
+        let other_tab = tabs().find(|tab| !tab.is_current() && tab.topframe() == top);
         let mut plan = Plan {
-            tree: Tree::new(settings()),
+            tree: Tree::new(settings(other_tab.map(|tab| (tab, top)))),
             frames: Vec::new(),
+            other_tab: other_tab.map(TabPage::id),
         };
         plan.copy(None, top);
         if let Some(current) = Win::current_or_none() {
@@ -114,7 +118,10 @@ impl Plan {
     fn size_windows(&self, steps: &[(FrameIx, Step)]) {
         for &(ix, step) in steps {
             if let Step::Cmdline(line, fits) = step {
-                set_cmdline(line, fits);
+                match self.other_tab {
+                    None => set_cmdline(line, fits),
+                    Some(tab) => set_cmdline_of(tab, line, fits),
+                }
                 continue;
             }
             let Some(win) = self.frames[ix.index()].2.and_then(WinId::get) else {
@@ -149,6 +156,17 @@ fn set_cmdline(line: Cmdline, fits: Result<(), NoRoom>) {
     MIN_SET_CH.set(OptInt::from(line.minimum));
 }
 
+/// [`set_cmdline`] for a tab page that is not the current one: its command
+/// line gets its height when the tab page is entered.
+fn set_cmdline_of(tab: TabId, line: Cmdline, fits: Result<(), NoRoom>) {
+    if fits.is_err() {
+        err(WinError::NoRoom);
+    }
+    if let Some(tab) = tab.get() {
+        tab.set_tp_ch_used(OptInt::from(line.height));
+    }
+}
+
 fn window(win: Win) -> Window {
     Window {
         width: win.w_width(),
@@ -164,10 +182,31 @@ fn window(win: Win) -> Window {
     }
 }
 
-/// The options and the screen, as they are now.
-fn settings() -> Settings {
+/// The options and the screen, as they are now. `other` is the tab page the
+/// tree is of, and its top frame, when it is not the current one.
+fn settings(other: Option<(TabPage, FrameRef)>) -> Settings {
     // Some of these take any number.
     let int = |n: OptInt| c_int::try_from(n).unwrap_or(c_int::MAX);
+    let cmdline = if let Some((tab, top)) = other {
+        let height = int(tab.tp_ch_used());
+        let rows_around = tabline_height() + global_stl_height();
+        Cmdline {
+            height,
+            // The height may have been set since the frames were made to fit.
+            fitted: ROWS.get() - rows_around - top.fr_height(),
+            minimum: height.min(int(MIN_SET_CH.get())),
+            row: ROWS.get() - height,
+            resizes_windows: true,
+        }
+    } else {
+        Cmdline {
+            height: int(p_ch()),
+            fitted: int(TabPage::current().tp_ch_used()),
+            minimum: int(MIN_SET_CH.get()),
+            row: CMDLINE_ROW.get(),
+            resizes_windows: COMMAND_FRAME_HEIGHT.get(),
+        }
+    };
     Settings {
         width: Limits {
             wanted: int(p_wiw()),
@@ -185,12 +224,6 @@ fn settings() -> Settings {
             global_winbar: global_winbar_rows() != 0,
             no_last_status: p_ls() == 0,
         },
-        cmdline: Cmdline {
-            height: int(p_ch()),
-            fitted: int(TabPage::current().tp_ch_used()),
-            minimum: int(MIN_SET_CH.get()),
-            row: CMDLINE_ROW.get(),
-            resizes_windows: COMMAND_FRAME_HEIGHT.get(),
-        },
+        cmdline,
     }
 }

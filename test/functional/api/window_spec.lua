@@ -292,6 +292,22 @@ describe('API/win', function()
   end)
 
   describe('resize', function()
+    it('of a window in another tab page keeps the command line of this one', function()
+      command('set laststatus=2')
+      local other = api.nvim_get_current_win()
+      command('tabnew')
+      local height = api.nvim_win_get_height(0)
+      api.nvim_win_set_height(other, 7)
+      eq(1, api.nvim_get_option_value('cmdheight', {}))
+      command('set cmdheight=0 | redraw')
+      eq(height + 1, api.nvim_win_get_height(0))
+      command('tabnext | redraw')
+      local lines = api.nvim_get_option_value('lines', {})
+      local cmdheight = api.nvim_get_option_value('cmdheight', {})
+      -- The tab line and the status line are the other two.
+      eq(lines, api.nvim_win_get_height(other) + cmdheight + 2)
+    end)
+
     local function heights(wins)
       return vim.tbl_map(api.nvim_win_get_height, wins)
     end
