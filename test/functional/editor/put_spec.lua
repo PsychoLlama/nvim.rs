@@ -912,4 +912,20 @@ describe('put command', function()
       Line of words 2]])
     end)
   end)
+
+  it('Vp over the only line, an empty one, leaves no empty line', function()
+    reset()
+    fn.setreg('a', { 'a', 'b' }, 'V')
+    for _, set_first in ipairs({ false, true }) do
+      command('enew!')
+      if set_first then
+        fn.setline(1, 'text')
+        fn.setline(1, '')
+      end
+      feed('V"ap')
+      eq({ 'a', 'b' }, fn.getline(1, '$'))
+      feed('u')
+      eq({ '' }, fn.getline(1, '$'))
+    end
+  end)
 end)

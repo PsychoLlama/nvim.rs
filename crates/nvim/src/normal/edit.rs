@@ -7,12 +7,12 @@ use crate::cstr;
 use crate::input::cmdatom::{VisualIns, atom_ins_end, atom_ins_start};
 use crate::keycodes::SpecialKey;
 use crate::mbyte::Codepoint;
-use crate::memline::{ML_DEL_MESSAGE, MlFlags};
+use crate::memline::ML_DEL_MESSAGE;
 use crate::narrow::len_as_int;
 use crate::types::Key;
 use crate::winlayer::{Buf, Win};
 
-use crate::buffer::buf_is_prompt;
+use crate::buffer::{buf_is_empty, buf_is_prompt};
 use crate::change::OPENLINE_DO_COM;
 use crate::change::{changed_lines, del_chars, deleted_lines, ins_char, ins_char_bytes, open_line};
 use crate::cursor::{
@@ -726,8 +726,8 @@ pub(crate) fn nv_put_opt(cmd_arg: &mut CmdArg, fix_indent: bool) {
             do_pending_operator(cmd_arg, 0, false);
             atom_suppress(false);
             // The delete may have left the buffer with one empty line
-            // that the put should not keep.
-            emptied = Buf::current().ml_flags().has(MlFlags::EMPTY);
+            // that the put should not keep, or had only that to start with.
+            emptied = buf_is_empty(Buf::current());
             drop(silenced);
             cmd_arg.op().edit().regname = regname;
         }
